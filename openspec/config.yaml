@@ -46,7 +46,10 @@ rules:
       pacotes, compilação cruzada, proteção de calor, rede do cabo) ou quando a task é uma prova
       com caminho incerto; sonnet para código bem especificado com teste de unidade claro,
       documentação e mudanças mecânicas conferidas por manifesto ou checksum; haiku só para
-      buscas largas de apoio, nunca para um nó. Na dúvida, opus.
+      buscas largas de apoio, nunca para um nó. Na dúvida, opus. Os nomes opus/sonnet/haiku
+      continuam válidos nas changes ativas; no Antigravity equivalem a: opus <-> neon (parâmetro
+      pro ou inherit no invoke_subagent), sonnet <-> hydrogen (parâmetro flash ou inherit no
+      invoke_subagent), haiku <-> flash_lite.
     - >-
       Os modelos são propostos, não decididos: logo abaixo da tabela, a linha
       "Modelos: propostos, aguardando aprovação do usuário" só muda para "Modelos aprovados
@@ -82,12 +85,14 @@ operations:
         principal); nós com CPU numa fila única, nunca dois builds pesados ao mesmo tempo;
         merges um por vez, seguidos da suíte de unidade completa e das suítes de shell; um nó
         só começa com todas as dependências mescladas. Cada subagente é criado com o modelo da
-        coluna "modelo" do nó (parâmetro model da ferramenta Agent). Antes de cada onda,
+        coluna "modelo" do nó (parâmetro model da ferramenta Agent no Claude Code; no
+        Antigravity, parâmetro Model do invoke_subagent com o mapeamento opus <-> neon/pro,
+        sonnet <-> hydrogen/flash ou inherit, haiku <-> flash_lite). Antes de cada onda,
         mostrar ao usuário os nós dela com o modelo de cada um e esperar a aprovação ou as
         trocas, mesmo que a tabela já esteja aprovada; uma troca vira a nova linha da tabela
         (e a data de aprovação é atualizada). Nenhum subagente é criado sem essa aprovação.
-        Mais de um subagente ao mesmo tempo, ou
-        a ferramenta Workflow, só com o pedido do usuário para aquela onda.
+        Mais de um subagente ao mesmo tempo, ou a ferramenta Workflow / run_workflow, só com o
+        pedido do usuário para aquela onda.
       - >-
         Antes de cada janela de aparelho, avisar o usuário quais provas ela cobre e o que ele
         precisa ligar ou fazer.

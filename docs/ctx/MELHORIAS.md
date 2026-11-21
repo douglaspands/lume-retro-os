@@ -546,6 +546,34 @@ O texto abaixo é a proposta original.
 - **Para o hub:** tratar prefixos que só limitam a execução (`timeout`, `nice`, `ionice`) como
   transparentes, sem nunca estender isso a quem troca de usuário ou de shell.
 
+### M-32. Paridade completa do Antigravity (hooks oficiais, `toolCall`, `defer` → `ask`) — protótipo local (`.venv/…/ctx/policy.py` + `scripts/guardrail.py`)
+
+- **Problema (2026-11-21, change `antigravity-parity`):** no `ctx` 0.5.0, o suporte ao Antigravity
+  estava em formato legado não validado: `.agents/hooks.json` usava `{"hooks": {"PreToolUse": [{"command": "scripts/venv-python scripts/guardrail.py"}]}}`
+  (que falhava silenciosamente aberto), `scripts/guardrail.py` não lia `payload["toolCall"]`
+  (`name`, `args`) nem `workspacePaths`, mapeava `defer` para `force_ask` (ignorando *Always Allow*)
+  e citava ferramentas genéricas no coaching de `[file_tools]`. Além disso, o Antigravity carregava
+  `AGENTS.md` e `GEMINI.md` duplicados quando eram arquivos distintos.
+- **Feito (protótipo local + projeto):**
+  - `.agents/hooks.json` e `ctx/policy.py` (`build_antigravity_hooks`, `validate_antigravity_hooks`,
+    `AGY_HOOK_COMMAND = "../scripts/venv-python ../scripts/guardrail.py"`, `FILE_TOOLS_TEXT["antigravity"]`
+    com `read_file`/`edit_file`/`write_file`): formato oficial `{"ctx-guardrail": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "../scripts/venv-python ../scripts/guardrail.py", "timeout": 10}]}]}}`
+    (CWD do hook é `.agents/`). `ctx doctor` agora valida esse formato e rejeita o legado.
+  - `scripts/guardrail.py`: detecta Antigravity por `toolCall`/`hookEventName`, extrai `toolCall.name`
+    e `toolCall.args`, usa `workspacePaths[0]` como fallback de `cwd`, mapeia `defer` → `"ask"`
+    (respeita *Always Allow*) e `ask` forte → `"force_ask"`, e cita `read_file`/`edit_file`/`write_file`
+    em `DEFAULT_FILE_TOOL_MESSAGES["antigravity"]`. Testes em `tests/unit/test_guardrail_antigravity.py`.
+  - `policy.toml`: diretórios `~/.gemini/antigravity-cli/brain/**`, `~/.gemini/antigravity/brain/**`
+    e `~/.gemini/antigravity-ide/brain/**` em `paths.harness_allow`; skills globais/builtin em
+    `paths.readonly_system`.
+  - `GEMINI.md -> AGENTS.md` (symlink relativo): o Antigravity deduplica pelo caminho resolvido,
+    economizando ~20 KB de contexto por sessão; `ctx rule sync` preserva o symlink ao gravar.
+- **Para o hub (`agent-harness-hub`):** incorporar `build_antigravity_hooks`, `validate_antigravity_hooks`,
+  o parse de `toolCall`/`workspacePaths`, o mapeamento `defer` → `"ask"` e os caminhos `brain/**` /
+  `skills/**` no template padrão. **Próximo passo:** adicionar parser de transcripts do Antigravity
+  (`<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`) em `ctx recall`
+  e `ctx metrics` / `ctx evaluate` para medir adoção e economia também nas sessões do Antigravity.
+
 ## Avaliação de 2026-11-14
 
 `ctx evaluate` (31 sessões, sem a marca de provisório): **não compensa**. Saldo ≈ −46.486

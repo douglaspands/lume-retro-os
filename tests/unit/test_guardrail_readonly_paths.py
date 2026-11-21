@@ -49,3 +49,24 @@ def test_writing_the_card_and_any_data_access_ask():
     assert write(f"{HOME}/data/other/x.txt") == "ask"
     # a read-only command mixing an allowed path and a ~/data path asks
     assert cmd(f"rg -n x {CARD}/events.log {HOME}/data/vm/disk.img") == "ask"
+
+
+def test_antigravity_brain_paths_allow_read_and_write():
+    for base in (
+        f"{HOME}/.gemini/antigravity-cli/brain/conv-1",
+        f"{HOME}/.gemini/antigravity/brain/conv-1",
+        f"{HOME}/.gemini/antigravity-ide/brain/conv-1",
+    ):
+        assert read(f"{base}/plan.md") == "allow"
+        assert write(f"{base}/plan.md") == "allow"
+
+
+def test_antigravity_skills_paths_are_readonly_and_writes_outside_brain_ask():
+    for path in (
+        f"{HOME}/.gemini/config/skills/docx/SKILL.md",
+        f"{HOME}/.gemini/antigravity-cli/builtin/skills/run-workflow/SKILL.md",
+        f"{HOME}/.gemini/skills/custom/SKILL.md",
+    ):
+        assert read(path) == "allow"
+        assert write(path) == "ask"
+    assert write(f"{HOME}/.gemini/settings.json") == "ask"

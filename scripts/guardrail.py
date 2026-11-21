@@ -6,7 +6,7 @@ Compatível com (detecção automática pelo formato do evento):
 - Codex        (.codex/hooks.json      · PreToolUse        · hookSpecificOutput; Bash e apply_patch; sem "ask")
 - Cursor       (.cursor/hooks.json     · beforeShellExecution / beforeReadFile · permission allow|deny|ask)
 - Gemini CLI   (.gemini/settings.json  · BeforeTool        · decision allow|deny; sem "ask")
-- Google Antigravity (.agents/hooks.json · decision allow|force_ask|deny)
+- Google Antigravity (.agents/hooks.json · decision allow|ask|force_ask|deny)
 
 Decisões internas:
 - allow : autonomia total (operação segura dentro do escopo).
@@ -14,7 +14,7 @@ Decisões internas:
 - deny  : bloqueio imediato (segredos, padrões destrutivos, encadeamento shell, toolchains proibidos,
           coaching One-Shot de comandos ineficientes).
 - defer : baixo risco sem aprovação explícita; o Claude Code segue o próprio modo de permissão
-          (resposta vazia `{}`), e o Antigravity recebe `force_ask`.
+          (resposta vazia `{}`), e o Antigravity recebe `ask` (respeitando cache Always Allow).
 
 100% biblioteca padrão do Python 3.11+ (zero dependências externas).
 """
@@ -69,6 +69,8 @@ CURSOR_EVENTS = {"beforeShellExecution", "beforeReadFile", "beforeMCPExecution",
 
 def detect_harness(payload: dict[str, Any]) -> str:
     """Identifica o harness pelo formato do evento recebido no stdin."""
+    if "toolCall" in payload or "hookEventName" in payload:
+        return "antigravity"
     event = payload.get("hook_event_name")
     if event == "BeforeTool":
         return "gemini"
@@ -110,8 +112,9 @@ def format_response(harness: str | bool, decision: str, reason: str, ask_fallbac
             )
 
     if harness == "antigravity":
-        # AGY protojson: "allow", "force_ask", "deny" (defer preserva o comportamento original: force_ask)
-        return {"decision": "force_ask" if decision in ("ask", "defer") else decision, "reason": reason}
+        # AGY protojson: "allow", "ask" (respects Always Allow), "force_ask" (strong ask), "deny"
+        agy_map = {"ask": "force_ask", "defer": "ask"}
+        return {"decision": agy_map.get(decision, decision), "reason": reason}
 
     if harness == "cursor":
         # Cursor: permission allow|deny|ask (sem modo "seguir o padrão": defer vira ask)
@@ -672,8 +675,14 @@ DEFAULT_FILE_TOOL_MESSAGES = {
         ),
     },
     "antigravity": {
-        "read": "Leitura de arquivo via shell bloqueada (file_tools=coach). Use a ferramenta nativa de leitura de arquivos do harness.",
-        "write": "Escrita de arquivo via shell bloqueada (file_tools=coach). Use a ferramenta nativa de edição/criação de arquivos do harness.",
+        "read": (
+            "Leitura de arquivo via shell bloqueada (file_tools=coach). Use a ferramenta read_file "
+            "(StartLine/EndLine para trechos); para localizar, ctx search ou rg -n."
+        ),
+        "write": (
+            "Escrita de arquivo via shell bloqueada (file_tools=coach). Use edit_file "
+            "(substituição exata de trecho) ou write_file (arquivo novo ou reescrita completa)."
+        ),
     },
     "gemini": {
         "read": "Leitura de arquivo via shell bloqueada (file_tools=coach). Use a ferramenta read_file.",
@@ -1014,8 +1023,13 @@ def extract_request(payload: dict[str, Any], harness: str) -> tuple[str, str, st
         if event == "beforeReadFile":
             return "file", str(payload.get("file_path") or ""), "Read"
 
-    tool_name = str(payload.get("tool_name") or payload.get("name") or "")
-    tool_args = payload.get("tool_args") or payload.get("tool_input") or payload.get("args") or {}
+    tool_call = payload.get("toolCall")
+    if isinstance(tool_call, dict):
+        tool_name = str(tool_call.get("name") or "")
+        tool_args = tool_call.get("args") or {}
+    else:
+        tool_name = str(payload.get("tool_name") or payload.get("name") or "")
+        tool_args = payload.get("tool_args") or payload.get("tool_input") or payload.get("args") or {}
 
     if harness == "codex" and tool_name == "apply_patch":
         patch = tool_args.get("command", "") if isinstance(tool_args, dict) else str(tool_args)
@@ -1164,7 +1178,11 @@ def main() -> None:
     policy = load_policy()
     harness_cfg = policy.get("harnesses", {}).get(harness, {})
     ask_fallback = harness_cfg.get("ask_fallback", "deny") if isinstance(harness_cfg, dict) else "deny"
-    cwd_raw = payload.get("cwd") or (payload.get("workspace_roots") or [None])[0]
+    cwd_raw = (
+        payload.get("cwd")
+        or (payload.get("workspacePaths") or [None])[0]
+        or (payload.get("workspace_roots") or [None])[0]
+    )
     cwd = Path(cwd_raw) if isinstance(cwd_raw, str) and cwd_raw else None
 
     kind, value, tool_name = extract_request(payload, harness)

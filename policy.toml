@@ -214,6 +214,10 @@ readonly_system = [
     "/proc/meminfo",
     # bring-up: cartões montados pelo leitor USB (logs de boot, dumps do aparelho)
     "/run/media",
+    # Antigravity global and builtin skills (read-only)
+    "~/.gemini/config/skills/**",
+    "~/.gemini/antigravity-cli/builtin/**",
+    "~/.gemini/skills/**",
 ]
 
 # Comandos só de leitura aceitos nos caminhos de readonly_system dentro de ~/data
@@ -224,6 +228,9 @@ harness_allow = [
     "/tmp/claude-{uid}/**",
     "~/.claude/projects/**",
     "~/.claude/plans/**",
+    "~/.gemini/antigravity-cli/brain/**",
+    "~/.gemini/antigravity/brain/**",
+    "~/.gemini/antigravity-ide/brain/**",
 ]
 
 [toolchains.python]

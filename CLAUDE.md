@@ -14,7 +14,7 @@ Este repositório é gerenciado pelo **motor `ctx`** com governança multi-harne
 ### 2. Cache de Ferramentas, Toolchains Sandbox-Safe e Receitas One-Shot
 - **Zero turnos de sondagem**: NÃO rode `which`, `whereis` ou `--version`. Consulte `.ctx/bins.json`.
 - Ferramentas pré-verificadas disponíveis no ambiente:
-  `asdf`, `cargo`, `cat`, `cp`, `dnf`, `docker`, `fd`, `git`, `go`, `head`, `hostnamectl`, `ip`, `journalctl`, `jq`, `ls`, `lsattr`, `node`, `npm`, `npx`, `podman`, `pwd`, `pytest`, `python`, `python3`, `rg`, `rpm`, `rustc`, `sha256sum`, `sqlite3`, `sync`, `systemctl`, `tail`, `tree`, `uv`, `wc`
+  `cargo`, `cat`, `cp`, `dnf`, `docker`, `fd`, `git`, `go`, `head`, `hostnamectl`, `ip`, `journalctl`, `jq`, `ls`, `lsattr`, `podman`, `pwd`, `python`, `python3`, `rg`, `rm`, `rpm`, `rustc`, `sha256sum`, `sqlite3`, `sync`, `systemctl`, `tail`, `tree`, `uv`, `wc`
 - **Toolchains**:
 - **Python**: Invoque via `uv run` ou `.venv/bin/ctx` ou `.venv/bin/python` ou `.venv/bin/python3`. Proibido: `python`, `python3`, `/usr/bin/python`, `/usr/bin/python3`, `/usr/local/bin/python`, `/usr/local/bin/python3`. (Python deve ser executado via 'uv run' ou pelo .venv do workspace ('.venv/bin/ctx' / '.venv/bin/python'), nunca pelo python global. Sem uv, o python da máquina serve só para criar o venv: 'python3 -m venv .venv'.)
 - **Nodejs**: Invoque via `asdf exec`. Proibido: `/usr/bin/node`, `/usr/bin/npm`, `/usr/bin/npx`, `/usr/local/bin/node`. (Node.js/npm/npx devem usar a versão gerenciada pelo asdf (~/.asdf/shims ou 'asdf exec').)
@@ -35,7 +35,7 @@ Este repositório é gerenciado pelo **motor `ctx`** com governança multi-harne
 ### 3. Decisões do Guardrail
 - `deny`: segredos (`paths.deny`), padrões destrutivos, encadeamento shell, toolchains proibidos e comandos ineficientes (coaching).
 - `ask` (forte): `sudo`, instalação de pacotes, `systemctl start/stop/restart`, `git push`, wrappers (`env`, `xargs`, `sh -c`…), redirecionamento `>`, `tee`, `--privileged`, escrita em arquivos protegidos ou fora do workspace e qualquer acesso a `~/data`.
-- `defer`: baixo risco fora da whitelist (comandos/filtros não listados, leitura fora do workspace) — o Claude Code segue o próprio modo de permissão; o Antigravity pergunta (`force_ask`).
+- `defer`: baixo risco fora da whitelist (comandos/filtros não listados, leitura fora do workspace) — o Claude Code segue o próprio modo de permissão; o Antigravity pergunta (`ask`, respeitando *Always Allow*).
 
 ### 4. Comandos Atômicos (sem encadeamento shell)
 - É **proibido** encadear comandos shell com `&&`, `||`, `;`, `&`, subshells `$()` ou backticks: o guardrail recusa (`deny`).

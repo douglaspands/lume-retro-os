@@ -14,7 +14,7 @@ Este repositório é gerenciado pelo **motor `ctx`** com governança multi-harne
 ### 2. Cache de Ferramentas, Toolchains Sandbox-Safe e Receitas One-Shot
 - **Zero turnos de sondagem**: NÃO rode `which`, `whereis` ou `--version`. Consulte `.ctx/bins.json`.
 - Ferramentas pré-verificadas disponíveis no ambiente:
-  `asdf`, `cargo`, `cat`, `cp`, `dnf`, `docker`, `fd`, `git`, `go`, `head`, `hostnamectl`, `ip`, `journalctl`, `jq`, `ls`, `lsattr`, `node`, `npm`, `npx`, `podman`, `pwd`, `pytest`, `python`, `python3`, `rg`, `rpm`, `rustc`, `sha256sum`, `sqlite3`, `sync`, `systemctl`, `tail`, `tree`, `uv`, `wc`
+  `cargo`, `cat`, `cp`, `dnf`, `docker`, `fd`, `git`, `go`, `head`, `hostnamectl`, `ip`, `journalctl`, `jq`, `ls`, `lsattr`, `podman`, `pwd`, `python`, `python3`, `rg`, `rm`, `rpm`, `rustc`, `sha256sum`, `sqlite3`, `sync`, `systemctl`, `tail`, `tree`, `uv`, `wc`
 - **Toolchains**:
 - **Python**: Invoque via `uv run` ou `.venv/bin/ctx` ou `.venv/bin/python` ou `.venv/bin/python3`. Proibido: `python`, `python3`, `/usr/bin/python`, `/usr/bin/python3`, `/usr/local/bin/python`, `/usr/local/bin/python3`. (Python deve ser executado via 'uv run' ou pelo .venv do workspace ('.venv/bin/ctx' / '.venv/bin/python'), nunca pelo python global. Sem uv, o python da máquina serve só para criar o venv: 'python3 -m venv .venv'.)
 - **Nodejs**: Invoque via `asdf exec`. Proibido: `/usr/bin/node`, `/usr/bin/npm`, `/usr/bin/npx`, `/usr/local/bin/node`. (Node.js/npm/npx devem usar a versão gerenciada pelo asdf (~/.asdf/shims ou 'asdf exec').)
@@ -35,7 +35,7 @@ Este repositório é gerenciado pelo **motor `ctx`** com governança multi-harne
 ### 3. Decisões do Guardrail
 - `deny`: segredos (`paths.deny`), padrões destrutivos, encadeamento shell, toolchains proibidos e comandos ineficientes (coaching).
 - `ask` (forte): `sudo`, instalação de pacotes, `systemctl start/stop/restart`, `git push`, wrappers (`env`, `xargs`, `sh -c`…), redirecionamento `>`, `tee`, `--privileged`, escrita em arquivos protegidos ou fora do workspace e qualquer acesso a `~/data`.
-- `defer`: baixo risco fora da whitelist (comandos/filtros não listados, leitura fora do workspace) — o Claude Code segue o próprio modo de permissão; o Antigravity pergunta (`force_ask`).
+- `defer`: baixo risco fora da whitelist (comandos/filtros não listados, leitura fora do workspace) — o Claude Code segue o próprio modo de permissão; o Antigravity pergunta (`ask`, respeitando *Always Allow*).
 
 ### 4. Comandos Atômicos (sem encadeamento shell)
 - É **proibido** encadear comandos shell com `&&`, `||`, `;`, `&`, subshells `$()` ou backticks: o guardrail recusa (`deny`).
@@ -47,8 +47,10 @@ Este repositório é gerenciado pelo **motor `ctx`** com governança multi-harne
 - **Armazenamento Btrfs No-COW**: Em caso de manipulação de bancos de dados pesados, datasets volumosos ou imagens de VM, pergunte ao usuário se autoriza utilizar `~/data` (`chattr +C` / No-COW para evitar fragmentação no Btrfs).
 
 ### 6. Ferramentas Nativas de Arquivo
-- **Se o seu harness tem ferramentas nativas de arquivo** (ex.: `Read`/`Edit`/`Write` no Claude Code), use-as para ler, editar e criar arquivos; não use `cat`/`head`/`tail`/`sed -n` para ler nem `sed -i`, `>`, `>>`, heredoc ou `tee` para escrever.
-- **Se o harness só tem shell** (ex.: Codex), leia trechos delimitados (`sed -n 'A,Bp' arquivo`, `rg -n -C 2`) em vez de arquivos inteiros e aplique mudanças pelo mecanismo de patch do harness (ex.: `apply_patch`), não por redirecionamento.
+- **Ler**: ferramenta `read_file` (use `StartLine`/`EndLine` para trechos indicados pelo `ctx search`).
+- **Editar**: `edit_file` (substituição exata). **Criar/reescrever**: `write_file`.
+- **Não use o shell para isso**: nada de `cat`/`head`/`tail`/`sed -n` para ler, nem `sed -i`, `>`, `>>`, heredoc (`<<EOF`) ou `tee` para escrever. O terminal fica para executar programas, testes, git e buscas (`ctx search`, `rg`).
+- O guardrail está em modo `coach`: leitura/escrita de arquivo via shell recebe `deny` com a ferramenta correta.
 
 ### 7. Índice saudável, memória, upstream e receitas
 - **Busca nunca trava**: `.venv/bin/ctx search` não escreve no índice e para em 3 s (`--timeout`); ao estourar devolve o `rg` equivalente pronto — rode-o. Algo lento ou estranho: `.venv/bin/ctx doctor` e, se falhar, `.venv/bin/ctx doctor --fix`.
@@ -68,6 +70,26 @@ Este repositório é gerenciado pelo **motor `ctx`** com governança multi-harne
 - Documentação (`docs/`, `README.md`) e a conversa com o usuário continuam em português.
 - Código novo ou alterado já segue a regra. Scripts antigos com comentários em português são traduzidos quando forem tocados.
 
+## Ambiente Python: o `.venv` do repositório, gerido pelo uv (regra do projeto)
+
+- O `.venv/` é criado e mantido pelo `uv` a partir do `pyproject.toml` e está no
+  `.gitignore`. Python e módulos sempre dele: `uv run ...` ou `.venv/bin/<ferramenta>`.
+- Para instalar ou atualizar dependências use **`uv sync --inexact`**: o `ctx`
+  (agent-harness-hub) mora no mesmo venv sem estar no `pyproject`, e um `uv sync` exato o
+  removeria (e com ele o guardrail). Dependência nova do projeto entra no `pyproject.toml`.
+
+## Arquivos temporários: só dentro do repositório (regra do projeto)
+
+- Todo arquivo temporário do projeto (scripts de apoio, saídas intermediárias, rascunhos de
+  patch, saídas de teste manual) vai em `./cache/` (No-COW, fora do git pelo `.gitignore`),
+  por exemplo `./cache/tmp/`. **Nunca** fora do repositório local: nada em `~/.claude/jobs/`,
+  `/tmp` ou outra pasta do usuário, mesmo que o harness sugira.
+- Exceção: artefatos e scratch internos do próprio harness (`~/.gemini/antigravity-cli/brain/**`,
+  `~/.claude/plans/**`, etc., liberados em `paths.harness_allow`) servem apenas para planos e
+  artefatos de conversa, não para saídas temporárias do projeto.
+- `./cache/` é rascunho; o que vale guardar vai para o lugar certo do projeto (`src/`,
+  `tests/`, `docs/`, `out/`). Não confundir com `./.cache/` (cache do build).
+
 ## Planejamento e execução em grafo (regra do projeto)
 
 - Todo plano de execução (o `tasks.md` de uma change, ou um plano de várias etapas fora do
@@ -82,15 +104,30 @@ Este repositório é gerenciado pelo **motor `ctx`** com governança multi-harne
   de uma delas bloqueia os nós das outras e atualiza as tarefas abertas delas.
 - Executar onda por onda: o código de nós independentes vai em paralelo, cada um na sua
   worktree em `out/worktrees/<nó>`; builds numa fila única; as provas que precisam do usuário
-  ficam juntas em janelas de aparelho. Vários subagentes ao mesmo tempo só com o pedido do
-  usuário para aquela onda.
-- Cada subagente usa o modelo da coluna "modelo" do nó: o mais capaz para o que pode deixar o
-  console sem boot, corromper o build ou passar uma versão errada, e para provas de caminho
-  incerto; o intermediário para código bem especificado, documentação e mudanças mecânicas; o
-  mais leve só para buscas. Na dúvida, o mais capaz.
+  ficam juntas em janelas de aparelho. Vários subagentes ao mesmo tempo, ou as ferramentas
+  `Workflow` / `run_workflow`, só com o pedido do usuário para aquela onda.
+- Cada subagente usa o modelo da coluna "modelo" do nó: o mais capaz (`opus` / `neon`, tier
+  `pro` no `invoke_subagent`) para o que pode deixar o console sem boot, corromper o build ou
+  passar uma versão errada, e para provas de caminho incerto; o intermediário (`sonnet` /
+  `hydrogen`, tier `flash` ou `inherit`) para código bem especificado, documentação e mudanças
+  mecânicas; o mais leve (`haiku` / `flash_lite`) só para buscas. Na dúvida, o mais capaz.
 - **O usuário aprova os modelos:** ao escrever o grafo, e de novo antes de cada onda, mostrar
   os nós com o modelo de cada um e esperar a aprovação ou as trocas pedidas; a troca entra na
   tabela do `tasks.md`. Nenhum subagente é criado sem essa aprovação.
+
+## Teste sem o console: perguntar pelo emulador x86 (regra do projeto)
+
+- Sempre que um teste ou uma prova precisar de um console (GA36 ou R36S) e ele não estiver no
+  cabo, **perguntar ao usuário se é para testar no emulador x86** (a imagem `vm`:
+  `lume build vm`, `lume vm`, `lume test-vm`) antes de seguir ou de deixar a prova para
+  depois. Nunca decidir sozinho por um lado ou pelo outro.
+- Nesse cenário o teste fica **exclusivo no emulador**: o resultado vale só para a `vm` e diz
+  isso no registro (tarefa, bring-up, relatório). A prova no aparelho continua pendente e a
+  tarefa só é marcada `[x]` depois dela.
+- Antes de rodar, conferir os limites conhecidos da `vm`: fora do ciclo de build desde a
+  `build-speed` (P-81), `test-vm` só com o driver da NVIDIA no PC (memória do projeto), sem
+  bateria, sem cpufreq nem DRAM do console, controle só se houver um gamepad no PC ou um
+  dispositivo virtual da QEMU.
 
 ## Pendências (regra do projeto)
 

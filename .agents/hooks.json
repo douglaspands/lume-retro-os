@@ -1,8 +1,15 @@
 {
-  "hooks": {
+  "ctx-guardrail": {
     "PreToolUse": [
       {
-        "command": "scripts/venv-python scripts/guardrail.py"
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../scripts/venv-python ../scripts/guardrail.py",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }
