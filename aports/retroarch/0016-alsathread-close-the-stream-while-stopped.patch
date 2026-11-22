@@ -1,0 +1,293 @@
+From: Lume Retro OS
+Subject: [PATCH] alsathread: close the playback stream while stopped, so the speaker amplifier goes off
+
+Patch 0014 makes the alsa driver close its stream when stopped (menu open, or
+the game paused), so DAPM switches the speaker amplifier off (~12 mA on the
+GA36). The threaded driver, alsathread, still kept the stream open: its stop
+only set a flag, and the worker thread went on writing a period of silence
+every period, so the amplifier stayed on and the thread woke the CPU the
+whole time the game was paused or the menu open.
+
+  alsa_thread_stop    asks the worker to park and waits for it (at most
+                      500 ms: the worker is at most one period away, inside
+                      snd_pcm_writei); the worker, which owns the stream
+                      while running, closes it (alsa_free_pcm: drop + close)
+                      and sleeps on a condition variable, writing nothing;
+                      what was queued for the closed stream is dropped
+  alsa_thread_start   only marks the driver running, as upstream: the stream
+                      is not opened yet, so the menu closing over a paused
+                      game keeps the amplifier off
+  alsa_thread_write   opens the stream again before the first samples, with
+                      the device, rate and latency of the first open, on the
+                      main thread (the stream keeps the game process as its
+                      owner in /proc/asound), and lets the worker go
+  alsa_thread_write_avail  a closed stream reports an empty buffer
+  alsa_thread_free    wakes a parked worker so it ends
+
+Pausing the game stops the audio driver through runloop_pause_checks
+(audio_driver_stop, patch 0014), whatever the driver: nothing to add there.
+
+diff --git a/audio/drivers/alsathread.c b/audio/drivers/alsathread.c
+--- a/audio/drivers/alsathread.c
++++ b/audio/drivers/alsathread.c
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include <stdlib.h>
++#include <string.h>
+ #include <boolean.h>
+ 
+ #include <alsa/asoundlib.h>
+@@ -434,9 +435,28 @@ microphone_driver_t microphone_alsathread = {
+ };
+ #endif
+ 
++/* How long a stop waits for the worker to close the stream, in steps of
++ * 100 ms: the worker is at most one period away (inside snd_pcm_writei). */
++#define ALSA_THREAD_PARK_WAIT_STEPS 5
++#define ALSA_THREAD_PARK_WAIT_STEP_US 100000
++
+ typedef struct alsa_thread
+ {
+    alsa_thread_info_t info;
++   /* What the stream was opened with, to open it again after a stop: the
++    * stream is closed while stopped (info.pcm is NULL) so the codec and the
++    * speaker amplifier power down. */
++   char *device;
++   unsigned rate;
++   unsigned latency;
++   /* Stop and start of the worker, guarded by info.cond_lock: the stop sets
++    * park_request, the worker closes the stream, sets parked and sleeps on
++    * park_cond; the first write opens the stream again (on the main thread,
++    * so the stream keeps the game process as its owner) and clears both
++    * flags. */
++   scond_t *park_cond;
++   bool park_request;
++   bool parked;
+    bool nonblock;
+    bool is_paused;
+ } alsa_thread_t;
+@@ -444,7 +464,8 @@ typedef struct alsa_thread
+ static void alsa_worker_thread(void *data)
+ {
+    alsa_thread_t *alsa = (alsa_thread_t*)data;
+-   uint8_t        *buf = (uint8_t *)calloc(1, alsa->info.stream_info.period_size);
++   size_t     buf_size = alsa->info.stream_info.period_size;
++   uint8_t        *buf = (uint8_t *)calloc(1, buf_size);
+    uintptr_t thread_id = sthread_get_current_thread_id();
+ 
+    if (!buf)
+@@ -459,6 +480,44 @@ static void alsa_worker_thread(void *data)
+       size_t avail;
+       size_t fifo_size;
+       snd_pcm_sframes_t frames;
++
++      /* Stopped: close the stream, so the codec path and the speaker
++       * amplifier power down (DAPM, on close), and sleep until the first
++       * write opens it again or the driver is freed. Nothing is written and
++       * the CPU is not woken while stopped. */
++      slock_lock(alsa->info.cond_lock);
++      if (alsa->park_request && !alsa->info.thread_dead)
++      {
++         if (alsa->info.pcm)
++         {
++            alsa_free_pcm(alsa->info.pcm);
++            alsa->info.pcm = NULL;
++            RARCH_LOG("[ALSA] Stream closed while stopped.\n");
++         }
++         /* Only the reopen clears parked: a stop that comes before this
++          * thread wakes finds it running and waits for it to park again. */
++         alsa->parked = true;
++         scond_broadcast(alsa->park_cond);
++         while (alsa->parked && !alsa->info.thread_dead)
++            scond_wait(alsa->park_cond, alsa->info.cond_lock);
++         slock_unlock(alsa->info.cond_lock);
++         continue;
++      }
++      slock_unlock(alsa->info.cond_lock);
++
++      /* The stream opened again may have a larger period. */
++      if (alsa->info.stream_info.period_size > buf_size)
++      {
++         uint8_t *larger = (uint8_t *)realloc(buf, alsa->info.stream_info.period_size);
++         if (!larger)
++         {
++            RARCH_ERR("[ALSA] [playback thread %u] Failed to allocate audio buffer.\n", thread_id);
++            break;
++         }
++         buf      = larger;
++         buf_size = alsa->info.stream_info.period_size;
++      }
++
+       slock_lock(alsa->info.fifo_lock);
+       avail     = FIFO_READ_AVAIL(alsa->info.buffer);
+       fifo_size = MIN(alsa->info.stream_info.period_size, avail);
+@@ -498,6 +557,7 @@ end:
+    slock_lock(alsa->info.cond_lock);
+    alsa->info.thread_dead = true;
+    scond_signal(alsa->info.cond);
++   scond_broadcast(alsa->park_cond);
+    slock_unlock(alsa->info.cond_lock);
+    free(buf);
+    RARCH_DBG("[ALSA] [playback thread %p] Ending playback worker thread...\n", thread_id);
+@@ -515,7 +575,18 @@ static void alsa_thread_free(void *data)
+ 
+    if (alsa)
+    {
++      /* A parked worker sleeps on park_cond: wake it to end. */
++      if (alsa->info.worker_thread)
++      {
++         slock_lock(alsa->info.cond_lock);
++         alsa->info.thread_dead = true;
++         scond_broadcast(alsa->park_cond);
++         slock_unlock(alsa->info.cond_lock);
++      }
+       alsa_thread_free_info_members(&alsa->info);
++      if (alsa->park_cond)
++         scond_free(alsa->park_cond);
++      free(alsa->device);
+       free(alsa);
+    }
+ }
+@@ -539,11 +610,17 @@ static void *alsa_thread_init(const char *device,
+             latency, 2, &alsa->info.stream_info, new_rate, 0) < 0)
+       goto error;
+ 
++   alsa->device  = device ? strdup(device) : NULL;
++   alsa->rate    = (new_rate && *new_rate) ? *new_rate : rate;
++   alsa->latency = latency;
++
+    alsa->info.fifo_lock = slock_new();
+    alsa->info.cond_lock = slock_new();
+    alsa->info.cond      = scond_new();
++   alsa->park_cond      = scond_new();
+    alsa->info.buffer    = fifo_new(alsa->info.stream_info.buffer_size);
+-   if (!alsa->info.fifo_lock || !alsa->info.cond_lock || !alsa->info.cond || !alsa->info.buffer)
++   if (!alsa->info.fifo_lock || !alsa->info.cond_lock || !alsa->info.cond
++         || !alsa->park_cond || !alsa->info.buffer)
+       goto error;
+ 
+    alsa->info.worker_thread = sthread_create(alsa_worker_thread, alsa);
+@@ -563,6 +640,47 @@ error:
+    return NULL;
+ }
+ 
++/* Opens the stream the stop closed, with what it was first opened with, and
++ * lets the worker go. Called on the main thread while the worker is parked,
++ * so nothing else touches the stream. The kernel powers the codec and the
++ * speaker amplifier up while the stream is prepared, before the first
++ * sample, so the sound starts whole. */
++static bool alsa_thread_reopen(alsa_thread_t *alsa)
++{
++   bool opened   = false;
++   unsigned rate = alsa->rate;
++
++   slock_lock(alsa->info.cond_lock);
++   /* Not parked yet: a stop that timed out, the worker still inside a write.
++    * Drop these samples; it parks when its write returns. */
++   if (alsa->parked && !alsa->info.thread_dead)
++   {
++      if (!alsa->info.pcm)
++      {
++         if (alsa_init_pcm(&alsa->info.pcm, alsa->device,
++                  SND_PCM_STREAM_PLAYBACK, alsa->rate, alsa->latency, 2,
++                  &alsa->info.stream_info, &rate, 0) < 0)
++            alsa->info.pcm = NULL;
++         else
++         {
++            if (rate != alsa->rate)
++               RARCH_WARN("[ALSA] Stream opened again at %u Hz instead of %u Hz.\n",
++                     rate, alsa->rate);
++            RARCH_LOG("[ALSA] Stream opened again.\n");
++         }
++      }
++      if (alsa->info.pcm)
++      {
++         alsa->park_request = false;
++         alsa->parked       = false;
++         scond_broadcast(alsa->park_cond);
++         opened             = true;
++      }
++   }
++   slock_unlock(alsa->info.cond_lock);
++   return opened;
++}
++
+ static ssize_t alsa_thread_write(void *data, const void *s, size_t len)
+ {
+    ssize_t _len = 0;
+@@ -571,6 +689,13 @@ static ssize_t alsa_thread_write(void *data, const void *s, size_t len)
+    if (alsa->info.thread_dead)
+       return -1;
+ 
++   /* A write while stopped (menu sounds, or the game resumed) starts the
++    * driver again, and the stream closed by the stop is opened again.
++    * park_request is written only on this thread. */
++   alsa->is_paused = false;
++   if (alsa->park_request && !alsa_thread_reopen(alsa))
++      return -1;
++
+    if (alsa->nonblock)
+    {
+       size_t avail;
+@@ -619,11 +744,38 @@ static bool alsa_thread_alive(void *data)
+    return !alsa->is_paused;
+ }
+ 
++/* Stop closes the stream instead of only marking the driver paused: upstream
++ * the worker kept writing a period of silence each period, so the stream
++ * stayed open, the speaker amplifier on (DAPM powers it down only when the
++ * stream's hardware parameters are freed, on hw_free or close) and the CPU
++ * woken while the game was paused or the menu open. The worker closes the
++ * stream itself (it owns it while running) and parks; this waits for it a
++ * bounded time, and a worker still inside a write closes it when the write
++ * returns. */
+ static bool alsa_thread_stop(void *data)
+ {
++   unsigned steps      = 0;
+    alsa_thread_t *alsa = (alsa_thread_t*)data;
+-   if (alsa)
+-      alsa->is_paused = true;
++
++   if (!alsa || alsa->is_paused)
++      return true;
++   alsa->is_paused = true;
++
++   slock_lock(alsa->info.cond_lock);
++   alsa->park_request = true;
++   while (!alsa->parked && !alsa->info.thread_dead
++         && steps++ < ALSA_THREAD_PARK_WAIT_STEPS)
++      scond_wait_timeout(alsa->park_cond, alsa->info.cond_lock,
++            ALSA_THREAD_PARK_WAIT_STEP_US);
++   if (!alsa->parked && !alsa->info.thread_dead)
++      RARCH_WARN("[ALSA] Playback thread busy, the stream closes after its write.\n");
++   slock_unlock(alsa->info.cond_lock);
++
++   /* What was queued for the closed stream is dropped, as alsa.c drops it. */
++   slock_lock(alsa->info.fifo_lock);
++   fifo_clear(alsa->info.buffer);
++   slock_unlock(alsa->info.fifo_lock);
++
+    return true;
+ }
+ 
+@@ -633,6 +785,9 @@ static void alsa_thread_set_nonblock_state(void *data, bool state)
+    alsa->nonblock = state;
+ }
+ 
++/* Start does not open the stream: the first write does. A start with
++ * nothing to play (the menu closed over a paused game) keeps the speaker
++ * amplifier off. */
+ static bool alsa_thread_start(void *data, bool is_shutdown)
+ {
+    alsa_thread_t *alsa = (alsa_thread_t*)data;
+@@ -648,6 +803,9 @@ static size_t alsa_thread_write_avail(void *data)
+    alsa_thread_t *alsa = (alsa_thread_t*)data;
+    if (alsa->info.thread_dead)
+       return 0;
++   /* Closed while stopped: the buffer is empty. */
++   if (alsa->park_request)
++      return alsa->info.stream_info.buffer_size;
+    slock_lock(alsa->info.fifo_lock);
+    _len = FIFO_WRITE_AVAIL(alsa->info.buffer);
+    slock_unlock(alsa->info.fifo_lock);

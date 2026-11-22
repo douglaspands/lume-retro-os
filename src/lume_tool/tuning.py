@@ -45,6 +45,15 @@ seconds with at least one underrun: a state XRUN, a new trigger_time or a hw_ptr
 back, on the stream owned by the game process. A kernel with `xrun_counter` is used as is
 (exact count). Through dmix (alsa-lib shared memory key 0x0056a4d5) the hardware stream never
 underruns, so the metric is then reported as not measured and no variant is accepted on it.
+
+The threaded driver (audio_driver=alsathread) hides its underruns from that file: its worker
+writes a whole period every time, padding with silence what the game did not write, so ALSA
+never underruns while the sound gaps. RetroArch patch 0017 counts those padded periods and
+GET_STATUS reports the count (`,audio_short=<n>`) while that driver is in use. The sampler
+asks GET_STATUS once a second too, in the background (nc waits up to 1 s for the answer),
+and keeps only that number; each interval in which it grew is one more failure second, added
+to the ALSA ones (source `<alsa source>+short-periods`). With the alsa driver the field is
+absent and nothing changes.
 """
 from __future__ import annotations
 
@@ -573,8 +582,16 @@ snap() {
 		while read -r k t; do echo "tis ${p##*/} $k $t"; done < "$p/stats/time_in_state"
 	done
 }
+short() {
+	r=$(printf GET_STATUS | nc -u -w1 127.0.0.1 __PORT__ 2>/dev/null)
+	case "$r" in *,audio_short=*)
+		n=${r##*,audio_short=}; n=${n%%[!0-9]*}
+		[ -n "$n" ] && echo "short $1 $n" ;;
+	esac
+}
 pcm() {
 	read -r up rest < /proc/uptime
+	short "$up" &
 	for s in /proc/asound/card*/pcm*p/sub*/status; do
 		[ -r "$s" ] || continue
 		echo "pcm $up $s"
@@ -586,16 +603,21 @@ i=0
 while [ $i -lt __SECONDS__ ]; do pcm; sleep 1; i=$((i + 1)); done
 pcm
 snap end
+wait
 [ -d /proc/$P ] || echo "error process ended during the measurement"
 """
+
+RA_CMD_PORT = 55355                 # network_cmd_port of retroarch-lume.cfg
 
 
 def sampler_command(process: str, seconds: int) -> str:
     """The measurement window, run on the console (blocks `seconds`). Prints only numbers,
-    /proc paths and ALSA state names: nothing about the game."""
+    /proc paths and ALSA state names: nothing about the game (of the GET_STATUS answer only
+    the `audio_short` number is kept, on the console)."""
     if process not in PROCESSES:
         raise TuningError(f"unknown process {process}")
-    return SAMPLER.replace("__PROC__", process).replace("__SECONDS__", str(int(seconds)))
+    return (SAMPLER.replace("__PROC__", process).replace("__SECONDS__", str(int(seconds)))
+            .replace("__PORT__", str(RA_CMD_PORT)))
 
 
 METRIC_COLUMN = re.compile(r"^(uptime_s|frontend|fps|fps_nominal|temp_[A-Za-z0-9_]+_c|"
@@ -642,6 +664,7 @@ class Window:
     tis1: dict = field(default_factory=dict)
     pcm: list = field(default_factory=list)          # PcmSample
     shm_keys: set = field(default_factory=set)
+    short: list = field(default_factory=list)        # (uptime, GET_STATUS audio_short)
 
 
 def parse_window(text: str) -> Window:
@@ -684,6 +707,11 @@ def parse_window(text: str) -> Window:
         elif tag == "pcm" and len(parts) == 3:
             pcm = PcmSample(float(parts[1]), parts[2], {})
             w.pcm.append(pcm)
+        elif tag == "short" and len(parts) == 3:
+            try:
+                w.short.append((float(parts[1]), int(parts[2])))
+            except ValueError:
+                pass
     if pid is None or "start" not in snaps or "end" not in snaps:
         raise TuningError("incomplete measurement (no process or no start/end snapshot)")
     w.pid, w.t0, w.t1 = pid, snaps["start"], snaps["end"]
@@ -749,10 +777,33 @@ def mean_clock_mhz(w: Window) -> float | None:
     return _mean(means)
 
 
+def short_period_seconds(w: Window) -> int | None:
+    """The sampler intervals (one a second) in which the alsathread worker padded a period
+    with silence: GET_STATUS `audio_short` grew (RetroArch patch 0017). None without the
+    counter (another audio driver, or an older RetroArch)."""
+    ss = sorted(w.short)
+    if len(ss) < 2:
+        return None
+    count = 0
+    for (_, prev), (_, cur) in zip(ss, ss[1:]):
+        if cur > prev or (cur < prev and cur > 0):   # lower: driver started again, from 0
+            count += 1
+    return count
+
+
 def audio_failures(w: Window) -> tuple[int | None, str]:
     """(count, source) of the game's playback stream in the window. `source` is
     `xrun_counter` (exact, debug kernels), `alsa-status` (seconds with an underrun) or, with
-    count None, why it was not measured: `dmix` or `no-stream`."""
+    count None, why it was not measured: `dmix` or `no-stream`. With the alsathread counter
+    in the window, its seconds are added and the source gets `+short-periods`."""
+    count, source = _alsa_failures(w)
+    short = short_period_seconds(w)
+    if count is None or short is None:
+        return count, source
+    return count + short, source + "+short-periods"
+
+
+def _alsa_failures(w: Window) -> tuple[int | None, str]:
     if DMIX_IPC_KEY in w.shm_keys:
         return None, "dmix"
     by_path: dict[str, list[PcmSample]] = {}

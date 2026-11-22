@@ -1,0 +1,124 @@
+From: Lume Retro OS
+Subject: [PATCH] alsathread: count the periods padded with silence, reported by GET_STATUS
+
+The alsathread worker writes one whole period to ALSA every time: when the
+game has written less than a period, it fills the rest with silence ("If
+underrun, fill rest with silence"). The sound gaps, but ALSA never underruns,
+so the ALSA status the tuning tool samples (lume_tool.tuning, audio failures)
+showed no failure while the sound crackled.
+
+The worker now counts those periods once a whole period has been read since
+the stream started (the start itself, an empty buffer, is not counted). The
+count lives in the audio driver state; GET_STATUS reports it as
+",audio_short=<n>" while a driver that counts it is in use, after ",crc32="
+(the content name still ends at the last ",crc32=") and before ",frames=",
+which stays last (patch 0004, lume-logd). The sampler of the tuning tool
+reads it each second, as it reads the ALSA status.
+
+diff --git a/audio/audio_driver.h b/audio/audio_driver.h
+--- a/audio/audio_driver.h
++++ b/audio/audio_driver.h
+@@ -253,6 +253,14 @@ typedef struct
+    retro_time_t last_flush_time;
+    /* Exponential moving average */
+    retro_time_t avg_flush_delta;
++
++   /* Lume: playback periods the audio driver padded with silence because
++    * the core had not written a whole period, an underrun ALSA never sees
++    * (audio/drivers/alsathread.c). GET_STATUS reports it while a driver
++    * that counts it is in use. Written by the driver's thread, read by the
++    * main thread: one word, no lock. */
++   volatile unsigned lume_short_periods;
++   bool lume_short_periods_counted;
+ } audio_driver_state_t;
+
+ bool audio_driver_enable_callback(void);
+diff --git a/audio/drivers/alsathread.c b/audio/drivers/alsathread.c
+--- a/audio/drivers/alsathread.c
++++ b/audio/drivers/alsathread.c
+@@ -464,9 +464,13 @@ typedef struct alsa_thread
+ static void alsa_worker_thread(void *data)
+ {
+    alsa_thread_t *alsa = (alsa_thread_t*)data;
++   audio_driver_state_t *audio_st = audio_state_get_ptr();
+    size_t     buf_size = alsa->info.stream_info.period_size;
+    uint8_t        *buf = (uint8_t *)calloc(1, buf_size);
+    uintptr_t thread_id = sthread_get_current_thread_id();
++   /* A short period counts only after a whole one since the stream started:
++    * the start itself (an empty buffer) is not an underrun. */
++   bool primed         = false;
+
+    if (!buf)
+    {
+@@ -500,6 +504,7 @@ static void alsa_worker_thread(void *data)
+          scond_broadcast(alsa->park_cond);
+          while (alsa->parked && !alsa->info.thread_dead)
+             scond_wait(alsa->park_cond, alsa->info.cond_lock);
++         primed       = false;
+          slock_unlock(alsa->info.cond_lock);
+          continue;
+       }
+@@ -525,6 +530,16 @@ static void alsa_worker_thread(void *data)
+       scond_signal(alsa->info.cond);
+       slock_unlock(alsa->info.fifo_lock);
+
++      /* A period padded with silence is an underrun ALSA never sees (the
++       * stream always gets a whole period): count it for GET_STATUS. */
++      if (fifo_size < alsa->info.stream_info.period_size)
++      {
++         if (primed)
++            audio_st->lume_short_periods++;
++      }
++      else
++         primed = true;
++
+       /* If underrun, fill rest with silence. */
+       memset(buf + fifo_size, 0, alsa->info.stream_info.period_size - fifo_size);
+
+@@ -575,6 +590,8 @@ static void alsa_thread_free(void *data)
+
+    if (alsa)
+    {
++      audio_state_get_ptr()->lume_short_periods_counted = false;
++
+       /* A parked worker sleeps on park_cond: wake it to end. */
+       if (alsa->info.worker_thread)
+       {
+@@ -623,6 +640,8 @@ static void *alsa_thread_init(const char *device,
+          || !alsa->park_cond || !alsa->info.buffer)
+       goto error;
+
++   audio_state_get_ptr()->lume_short_periods = 0;
++
+    alsa->info.worker_thread = sthread_create(alsa_worker_thread, alsa);
+    if (!alsa->info.worker_thread)
+    {
+@@ -630,6 +649,8 @@ static void *alsa_thread_init(const char *device,
+       goto error;
+    }
+
++   audio_state_get_ptr()->lume_short_periods_counted = true;
++
+    return alsa;
+
+ error:
+diff --git a/command.c b/command.c
+--- a/command.c
++++ b/command.c
+@@ -1114,7 +1114,15 @@ bool command_get_status(command_t *cmd, const char* arg)
+        * (difference between two replies over their time difference). It
+        * comes last so parsers that cut at ",crc32=" keep working. */
+       _len    += snprintf(reply + _len, sizeof(reply) - _len,
+-            ",crc32=%lx,frames=%llu\n", (unsigned long)content_get_crc(),
++            ",crc32=%lx", (unsigned long)content_get_crc());
++      /* Lume: the periods the audio driver padded with silence (an
++       * underrun ALSA never sees, alsathread), only from a driver that
++       * counts them; before the frame counter, which stays last. */
++      if (audio_state_get_ptr()->lume_short_periods_counted)
++         _len += snprintf(reply + _len, sizeof(reply) - _len,
++               ",audio_short=%u", audio_state_get_ptr()->lume_short_periods);
++      _len    += snprintf(reply + _len, sizeof(reply) - _len,
++            ",frames=%llu\n",
+             (unsigned long long)video_state_get_ptr()->frame_count);
+    }
+    else

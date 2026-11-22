@@ -273,6 +273,61 @@ def test_audio_uses_xrun_counter_when_the_kernel_has_it():
     assert tuning.audio_failures(tuning.parse_window(text)) == (6, "xrun_counter")
 
 
+def test_alsathread_padded_periods_count_as_audio_failures():
+    # game-experience-tuning 7.6 b: alsathread pads short periods with silence, so ALSA sees
+    # no underrun; GET_STATUS audio_short (RetroArch patch 0017) grows instead, and each
+    # sampled interval in which it grew is one failure second, added to the ALSA ones
+    pcm = [(1000 + i, "RUNNING", "990.5", 48000 * i) for i in range(5)]
+    text = window_text(pcm=pcm) + "".join(
+        f"short {1000 + i}.5 {n}\n" for i, n in enumerate((7, 7, 9, 9, 15)))
+    w = tuning.parse_window(text)
+    assert tuning.short_period_seconds(w) == 2
+    assert tuning.audio_failures(w) == (2, "alsa-status+short-periods")
+    # added to the seconds ALSA itself saw
+    xrun = list(pcm)
+    xrun[2] = (1002, "XRUN", "990.5", 96000)
+    w = tuning.parse_window(window_text(pcm=xrun) + "short 1000 0\nshort 1001 3\n")
+    assert tuning.audio_failures(w) == (2, "alsa-status+short-periods")
+    # the samples come from background jobs: out of order, sorted by uptime
+    w = tuning.parse_window(window_text(pcm=pcm) + "short 1002 5\nshort 1000 5\nshort 1001 5\n")
+    assert tuning.audio_failures(w) == (0, "alsa-status+short-periods")
+    # a counter lower than the last: the driver started again from 0
+    w = tuning.parse_window(window_text(pcm=pcm) + "short 1000 50\nshort 1001 2\nshort 1002 0\n")
+    assert tuning.short_period_seconds(w) == 1
+
+
+def test_without_the_counter_audio_failures_are_unchanged():
+    # the alsa driver (or an older RetroArch) prints no audio_short: no special case
+    pcm = [(1000 + i, "RUNNING", "990.5", 48000 * i) for i in range(3)]
+    w = tuning.parse_window(window_text(pcm=pcm) + "short 1000 4\n")   # one sample: no interval
+    assert tuning.short_period_seconds(w) is None
+    assert tuning.audio_failures(w) == (0, "alsa-status")
+    # not measured stays not measured
+    w = tuning.parse_window(window_text(pcm=pcm, shm=(tuning.DMIX_IPC_KEY,))
+                            + "short 1000 0\nshort 1001 9\n")
+    assert tuning.audio_failures(w) == (None, "dmix")
+
+
+@pytest.mark.parametrize("reply, out", [
+    ("GET_STATUS PLAYING snes,Some Game, audio_short=1,crc32=1a2b,audio_short=42,frames=900\n",
+     "short 12.5 42\n"),
+    ("GET_STATUS PLAYING snes,Some Game,crc32=1a2b,frames=900\n", ""),
+    ("", ""),
+])
+def test_sampler_keeps_only_the_short_period_number(tmp_path, reply, out):
+    # the GET_STATUS answer carries the game name: only the number leaves the console
+    nc = tmp_path / "nc"
+    nc.write_text(f"#!/bin/sh\ncat >/dev/null\nprintf '%s' {tuning.shlex.quote(reply)}\n")
+    nc.chmod(0o755)
+    cmd = tuning.sampler_command("retroarch", 1)
+    fn = cmd.split("short() {", 1)[1].split("\n}\n", 1)[0]
+    script = "short() {" + fn + "\n}\nshort 12.5\n"
+    r = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True,
+                       env={"PATH": f"{tmp_path}:/usr/bin:/bin"})
+    assert r.stdout == out
+    assert "Some Game" not in r.stdout
+
+
 def test_audio_not_measured_through_dmix_or_without_the_stream():
     pcm = [(1000, "RUNNING", "1.0", 10)]
     w = tuning.parse_window(window_text(pcm=pcm, shm=(tuning.DMIX_IPC_KEY,)))
@@ -630,6 +685,10 @@ def test_metrics_command_keeps_only_allowed_columns_of_the_window(fake_root):
 def test_sampler_is_valid_sh_and_names_the_process():
     cmd = tuning.sampler_command("retroarch", 120)
     assert "pidof retroarch" in cmd and "-lt 120" in cmd
+    # the alsathread counter is asked in the background, so the 1 s pace holds, and the
+    # jobs end before the sampler does
+    assert 'short "$up" &' in cmd and "nc -u -w1 127.0.0.1 55355" in cmd
+    assert cmd.index("snap end") < cmd.index("\nwait\n")
     subprocess.run(["sh", "-n", "-c", cmd], check=True)
     with pytest.raises(TuningError):
         tuning.sampler_command("bash", 1)
