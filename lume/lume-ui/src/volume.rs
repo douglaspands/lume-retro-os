@@ -2,9 +2,11 @@
 //! conversion to a mixer control. Pure integer functions.
 //!
 //! The scale is perceptual: a percent is a gain in dB under the loudest clean position of
-//! the control. 100 is 0 dB, each 5% is 1.5 to 3 dB, 5% is about -39 dB, 0 is mute.
+//! the control. 100 is 0 dB, 0 is mute. On the GA36 curve each 5% is 1.5 to 3 dB and 5% is
+//! about -39 dB; the R36S has its own curve (task 13.2, measured 2026-11-22): 5% is -70.5 dB,
+//! steps of 1.5 to 4.5 dB, and its reference is raw 231 (-9 dB of the Master).
 //! This is a mirror of `aports/lume-input/volume.h` (lume-input applies the keys); the
-//! test `tests/unit/test_volume_scale.py` checks that the two curve tables agree.
+//! test `tests/unit/test_volume_scale.py` checks that the curve tables agree.
 //!
 //! Level file: `ROMS/system/audio/level-<output>` (`speaker` or `headphones`), one decimal
 //! integer 0-100 and a newline. The GA36 uses only `speaker`.
@@ -12,43 +14,71 @@
 pub const STEP_PCT: i32 = 5;
 pub const DEFAULT_PCT: i32 = 70;
 
-/// Gain in milli-dB at 0%, 5%, 10% ... 100%; 0% is mute, its value only keeps the table regular.
+/// GA36 curve (the default one): gain in milli-dB at 0%, 5%, 10% ... 100%; 0% is mute, its
+/// value only keeps the table regular.
 pub const CURVE_MDB: [i32; 21] = [
     -96000, -39000, -36000, -33000, -30000, -28000, -26000, -24000, -22000, -20000, -18000,
     -16000, -14000, -12000, -10000, -8000, -6000, -4500, -3000, -1500, 0,
 ];
 
+/// R36S curve (task 13.2, measured by ear on the R36S on 2026-11-22): 5% is -70.5 dB (raw 42 of
+/// the Master), steps of 1.5 dB at the top growing to 4.5 dB at the bottom.
+pub const CURVE_R36S_MDB: [i32; 21] = [
+    -96000, -70500, -66000, -61500, -57000, -52500, -48000, -43500, -39000, -35000, -31000,
+    -27000, -23000, -19000, -15500, -12000, -9000, -6000, -3500, -1500, 0,
+];
+
+/// Which gain table a control uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Curve {
+    Ga36,
+    R36s,
+}
+
+impl Curve {
+    pub fn table(self) -> &'static [i32; 21] {
+        match self {
+            Curve::Ga36 => &CURVE_MDB,
+            Curve::R36s => &CURVE_R36S_MDB,
+        }
+    }
+}
+
 /// A mixer control as data: raw limits as amixer prints them, the raw of 0 dB (the loudest
-/// clean position) and the milli-dB of one raw step.
+/// clean position), the milli-dB of one raw step and its gain curve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Control {
     pub lo: i32,
     pub hi: i32,
     pub reference: i32,
     pub mdb_step: i32,
+    pub curve: Curve,
 }
 
 /// GA36 analog `Headphone` of `GA36MB`: 0-63, 1 dB per step (the driver's TLV, 63 is 0 dB);
 /// 54 (-9 dB) is the loudest clean one on the speaker (judged by the user, 2026-11-18).
-pub const GA36_HEADPHONE: Control = Control { lo: 0, hi: 63, reference: 54, mdb_step: 1000 };
-/// R36S digital `Master` of `rk817int` (0-255, -95 dB to 0 dB), until the 2.5 R36S measurement.
-pub const R36S_MASTER: Control = Control { lo: 0, hi: 255, reference: 255, mdb_step: 373 };
+pub const GA36_HEADPHONE: Control = Control { lo: 0, hi: 63, reference: 54, mdb_step: 1000, curve: Curve::Ga36 };
+/// R36S digital `Master` of `rk817int` (0-255, -95 dB to 0 dB, 0.3725 dB per step). Measured by
+/// ear on 2026-11-22 (task 13.2): 0 dB (raw 255) distorts, the loudest clean one is -9 dB = raw
+/// 231 (the reference); the minimum has to be about -79 dB = raw 42, so it has its own curve.
+pub const R36S_MASTER: Control = Control { lo: 0, hi: 255, reference: 231, mdb_step: 373, curve: Curve::R36s };
 /// GA36 digital `DAC`, the control of the old volume: 0-192, 0.75 dB per step, 160 is 0 dB.
-pub const GA36_DAC_OLD: Control = Control { lo: 0, hi: 192, reference: 160, mdb_step: 750 };
+pub const GA36_DAC_OLD: Control = Control { lo: 0, hi: 192, reference: 160, mdb_step: 750, curve: Curve::Ga36 };
 
-/// Gain of a percent in milli-dB (<= 0); 1-4% hold the 5% gain, 0 is mute (the lowest value).
-pub fn db(pct: i32) -> i32 {
+/// Gain of a percent in milli-dB (<= 0) on a curve table; 1-4% hold the 5% gain, 0 is mute
+/// (the lowest value).
+pub fn db(t: &[i32; 21], pct: i32) -> i32 {
     if pct <= 0 {
-        return CURVE_MDB[0];
+        return t[0];
     }
     if pct >= 100 {
         return 0;
     }
     if pct < STEP_PCT {
-        return CURVE_MDB[1];
+        return t[1];
     }
     let (i, f) = ((pct / STEP_PCT) as usize, pct % STEP_PCT);
-    CURVE_MDB[i] + (f * (CURVE_MDB[i + 1] - CURVE_MDB[i]) + STEP_PCT / 2) / STEP_PCT
+    t[i] + (f * (t[i + 1] - t[i]) + STEP_PCT / 2) / STEP_PCT
 }
 
 /// The raw position of a percent: 0 is the minimum, any other percent stays above it.
@@ -56,15 +86,15 @@ pub fn raw(c: &Control, pct: i32) -> i32 {
     if pct <= 0 {
         return c.lo;
     }
-    let raw = c.reference - (-db(pct) + c.mdb_step / 2) / c.mdb_step;
+    let raw = c.reference - (-db(c.curve.table(), pct) + c.mdb_step / 2) / c.mdb_step;
     raw.min(c.reference).max(c.lo + 1)
 }
 
 /// The percent (1-100) nearest to a gain in milli-dB; ties go to the lower percent.
-pub fn pct_from_db(mdb: i32) -> i32 {
+pub fn pct_from_db(t: &[i32; 21], mdb: i32) -> i32 {
     let mut best = (1, i32::MAX);
     for p in 1..=100 {
-        let d = (db(p) - mdb).abs();
+        let d = (db(t, p) - mdb).abs();
         if d < best.1 {
             best = (p, d);
         }
@@ -80,7 +110,7 @@ pub fn pct_from_raw(c: &Control, raw: i32) -> i32 {
     } else if raw >= c.reference {
         100
     } else {
-        pct_from_db((raw - c.reference) * c.mdb_step)
+        pct_from_db(c.curve.table(), (raw - c.reference) * c.mdb_step)
     }
 }
 
@@ -108,14 +138,28 @@ mod tests {
             assert!((1..=100).all(|p| raw(&c, p) > c.lo));
             assert!((1..=100).all(|p| raw(&c, p) >= raw(&c, p - 1)));
             // the round trip keeps the gain within one raw step
-            assert!((1..=100).all(|p| (db(pct_from_raw(&c, raw(&c, p))) - db(p)).abs() <= c.mdb_step));
+            let t = c.curve.table();
+            assert!((1..=100).all(|p| (db(t, pct_from_raw(&c, raw(&c, p))) - db(t, p)).abs() <= c.mdb_step));
+            assert!((1..=100).all(|p| db(t, p) >= db(t, p - 1)));
+            // the first step down from 100 is small
+            assert!(-db(t, 95) <= 2000);
+            assert_eq!(db(t, 0), t[0]);
         }
-        assert!((1..=100).all(|p| db(p) >= db(p - 1)));
-        // the first step down from 100 is small
-        assert!(-db(95) <= 2000);
-        assert_eq!(db(0), CURVE_MDB[0]);
         assert_eq!(pct_from_raw(&GA36_HEADPHONE, 63), 100);
         assert_eq!(pct_from_raw(&GA36_HEADPHONE, 0), 0);
+    }
+
+    #[test]
+    fn r36s_master_range_of_task_13_2() {
+        // measured by ear on 2026-11-22: 100% is raw 231, 5% is raw 42 (-79 dB of the Master)
+        let c = R36S_MASTER;
+        assert_eq!((raw(&c, 100), raw(&c, 5), raw(&c, 0)), (231, 42, 0));
+        // a raw above the new ref (255 from an older boot) reads back as 100%
+        assert_eq!((pct_from_raw(&c, 255), pct_from_raw(&c, 232), pct_from_raw(&c, 231)), (100, 100, 100));
+        // 1-5% hold the same gain, so the read-back of raw 42 is the lowest of them
+        assert_eq!(pct_from_raw(&c, 42), 1);
+        // the GA36 curve is untouched
+        assert_eq!(raw(&GA36_HEADPHONE, 5), 15);
     }
 
     #[test]

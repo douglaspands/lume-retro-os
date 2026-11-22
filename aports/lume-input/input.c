@@ -396,7 +396,8 @@ static int load_profile(const char *path, struct profile *p)
 	}
 	while (fgets(line, sizeof(line), f)) {
 		char *s, *arg, *hash;
-		int a, b;
+		char curve_name[16];
+		int a, b, got;
 
 		n++;
 		hash = strchr(line, '#');
@@ -463,10 +464,16 @@ static int load_profile(const char *path, struct profile *p)
 			if (p->mixer_step < 1 || p->mixer_step > 25)
 				goto bad;
 		} else if (!strcmp(s, "mixer_scale") &&
-			   sscanf(arg, "%d %d %d %d", &p->scale.lo, &p->scale.hi, &p->scale.ref,
-				  &p->scale.mdb_step) == 4) {
+			   (got = sscanf(arg, "%d %d %d %d %15s", &p->scale.lo, &p->scale.hi, &p->scale.ref,
+					 &p->scale.mdb_step, curve_name)) >= 4) {
 			if (p->scale.lo >= p->scale.ref || p->scale.ref > p->scale.hi || p->scale.mdb_step < 1)
 				goto bad;
+			/* an optional fifth word picks the curve (task 13.2); none is the GA36 one */
+			if (got == 5) {
+				if (strcmp(curve_name, "r36s"))
+					goto bad;
+				p->scale.curve = vol_curve_r36s_mdb;
+			}
 			p->has_scale = 1;
 		} else if (!strcmp(s, "mixer_switch") && !*arg) {
 			p->mixer_switch = 1;
@@ -943,7 +950,7 @@ static int level_unsaved(const char *amixer, const struct profile *p)
  * mixer_switch, the switch off at 0% (the DAPM then powers the output down) and on at any
  * other level; then the mixer_keep control (GA36: DAC 160 on). Both switches are set at
  * every step, so a switch found off (J1, 2026-11-18) comes back on with the next key. */
-static void level_apply(const char *amixer, const struct profile *p, int pct)
+static void level_apply(const char *amixer, const struct profile *p, int pct, const char *out)
 {
 	char v[32];
 
@@ -953,9 +960,12 @@ static void level_apply(const char *amixer, const struct profile *p, int pct)
 	if (*p->keep_ctl)
 		mixer_set(amixer, p->mixer_card, p->keep_ctl, p->keep_val);
 	/* the amplifier switch (GA36 "Speaker"): off at 0%, or it hisses with the gain at the
-	 * minimum (measured 2026-11-18); on at any other level */
+	 * minimum (measured 2026-11-18); on at any other level. On the R36S ("Internal
+	 * Speakers", measured 2026-11-22) the amplifier also stays off while the active output
+	 * is the headphones: the jack service owns that, we never switch it on then. */
 	if (*p->amp_ctl)
-		mixer_set(amixer, p->mixer_card, p->amp_ctl, pct > 0 ? "on" : "off");
+		mixer_set(amixer, p->mixer_card, p->amp_ctl,
+			  pct > 0 && !strcmp(out, "speaker") ? "on" : "off");
 }
 
 /* One volume step. With a scale (device-fixes D9): 5% of the user scale on the active
@@ -984,7 +994,7 @@ static void volume(const struct profile *p, int up)
 			int saved = level_read(out);
 			int v = vol_step(saved >= 0 ? saved : level_unsaved(amixer, p), up, p->mixer_step);
 
-			level_apply(amixer, p, v);
+			level_apply(amixer, p, v, out);
 			if (v != saved)
 				level_save(out, v);
 			ra_level(0, v);

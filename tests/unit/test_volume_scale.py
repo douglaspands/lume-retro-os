@@ -24,7 +24,7 @@ int main(int argc, char **argv)
 	int p;
 
 	for (p = 0; p <= 100; p++)
-		printf("%d %d %d %d\n", p, vol_db(p), vol_raw(c, p), vol_pct_from_raw(c, vol_raw(c, p)));
+		printf("%d %d %d %d\n", p, vol_db(vol_curve_of(c), p), vol_raw(c, p), vol_pct_from_raw(c, vol_raw(c, p)));
 	if (!strcmp(argv[1], "steps")) {
 		for (p = 0; p <= 100; p++)
 			printf("step %d %d %d\n", p, vol_step(p, 1, 5), vol_step(p, 0, 5));
@@ -50,7 +50,7 @@ SHELL_HARNESS = r"""
 . "$1"
 p=0
 while [ $p -le 100 ]; do
-	echo "raw $p $(vol_raw 0 54 1000 $p) $(vol_raw 0 255 373 $p)"
+	echo "raw $p $(vol_raw 0 54 1000 $p) $(vol_raw 0 231 373 $p "$CURVE_R36S")"
 	p=$((p + 1))
 done
 r=0
@@ -61,8 +61,12 @@ done
 """
 
 
-def _table(text: str) -> list[int]:
-    body = re.search(r"CURVE_MDB[^=]*=\s*\[(.*?)\];|vol_curve_mdb\[[^\]]*\]\s*=\s*\{(.*?)\};", text, re.S)
+def _table(text: str, r36s: bool = False) -> list[int]:
+    if r36s:
+        pat = r"CURVE_R36S_MDB[^=]*=\s*\[(.*?)\];|vol_curve_r36s_mdb\[[^\]]*\]\s*=\s*\{(.*?)\};"
+    else:
+        pat = r"\bCURVE_MDB[^=]*=\s*\[(.*?)\];|\bvol_curve_mdb\[[^\]]*\]\s*=\s*\{(.*?)\};"
+    body = re.search(pat, text, re.S)
     nums = body.group(1) or body.group(2)
     return [int(n) for n in re.findall(r"-?\d+", nums)]
 
@@ -89,13 +93,21 @@ def run(tmp_path_factory):
 def test_c_and_rust_curves_agree():
     c, rs = _table(HEADER.read_text()), _table(RUST.read_text())
     assert c == rs and len(c) == 21
+    # the R36S curve (task 13.2) agrees in C, Rust and the shell library
+    cr, rr = _table(HEADER.read_text(), True), _table(RUST.read_text(), True)
+    assert cr == rr and len(cr) == 21
+    shell_r36s = re.search(r'^CURVE_R36S="([^"]*)"$', SHELL_LIB.read_text(), re.M).group(1)
+    assert [int(n) for n in shell_r36s.split()] == cr
+    # the GA36 table did not move with task 13.2 (bit for bit)
+    assert c == [-96000, -39000, -36000, -33000, -30000, -28000, -26000, -24000, -22000, -20000, -18000,
+                 -16000, -14000, -12000, -10000, -8000, -6000, -4500, -3000, -1500, 0]
     # the doc shows the same numbers (dB = mdB / 1000)
     doc = DOC.read_text()
     for i in range(1, 21):
         assert f"| {i * 5} | {c[i] / 1000:.1f}".replace(".", ",") in doc, i * 5
 
 
-@pytest.mark.parametrize("console,ref,lo", [("ga36", 54, 0), ("r36s", 255, 0)])
+@pytest.mark.parametrize("console,ref,lo", [("ga36", 54, 0), ("r36s", 231, 0)])
 def test_scale_ends_and_monotonic(run, console, ref, lo):
     rows, _ = run(console)
     assert rows[0][1] == lo                    # 0 is mute: the control minimum
@@ -104,9 +116,17 @@ def test_scale_ends_and_monotonic(run, console, ref, lo):
     assert all(rows[p][0] >= rows[p - 1][0] for p in range(1, 101))   # dB never falls with the percent up
     assert all(rows[p][1] >= rows[p - 1][1] for p in range(1, 101))   # nor the raw position
     assert rows[100][0] - rows[95][0] <= 2000   # the first step down from 100 is small
-    # every 5% step is 1.5 to 3 dB from 100 down to 5%
-    assert all(1500 <= rows[p][0] - rows[p - 5][0] <= 3000 for p in range(10, 101, 5))
-    assert -42000 <= rows[5][0] <= -38000      # the useful end is near -40 dB
+    steps = [rows[p][0] - rows[p - 5][0] for p in range(10, 101, 5)]   # dB of each 5% step, bottom up
+    if console == "ga36":
+        # every 5% step is 1.5 to 3 dB from 100 down to 5%; the useful end is near -40 dB
+        assert all(1500 <= s <= 3000 for s in steps)
+        assert -42000 <= rows[5][0] <= -38000
+    else:
+        # task 13.2 (measured 2026-11-22): 5% is -70.5 dB = raw 42 (-79 dB of the Master, within
+        # one raw step); no 5% step above 4.5 dB, none under 1.5 dB, growing towards the bottom
+        assert abs(rows[5][1] - 42) <= 1 and rows[5][0] == -70500
+        assert all(1500 <= s <= 4500 for s in steps)
+        assert all(a >= b for a, b in zip(steps, steps[1:]))   # steps grow towards the bottom
     assert all(rows[p][2] == p or abs(rows[p][2] - p) <= 5 for p in range(5, 101))  # read back near the percent
 
 

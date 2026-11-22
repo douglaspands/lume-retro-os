@@ -12,41 +12,46 @@ VOL_DEFAULT_PCT=70
 # Gain curve in milli-dB at 0, 5, 10 ... 100 percent (same table as volume.h)
 CURVE="-96000 -39000 -36000 -33000 -30000 -28000 -26000 -24000 -22000 -20000 -18000 -16000 -14000 -12000 -10000 -8000 -6000 -4500 -3000 -1500 0"
 
-curve_at() {  # <index 0..20>
+# R36S curve (task 13.2, measured by ear on the R36S on 2026-11-22): 5% is -70.5 dB (raw 42
+# of the Master with ref 231). The functions below take it as an optional last argument
+# ("$CURVE_R36S"); without it they use the GA36 curve above.
+CURVE_R36S="-96000 -70500 -66000 -61500 -57000 -52500 -48000 -43500 -39000 -35000 -31000 -27000 -23000 -19000 -15500 -12000 -9000 -6000 -3500 -1500 0"
+
+curve_at() {  # <index 0..20> [curve table, default GA36]
 	local n=$(($1 + 1))
-	set -- $CURVE
+	set -- ${2:-$CURVE}
 	eval "echo \${$n}"
 }
 
-vol_db() {  # <percent> -> milli-dB (<= 0)
-	local pct=$1 i f a b
-	[ "$pct" -le 0 ] && { curve_at 0; return; }
+vol_db() {  # <percent> [curve] -> milli-dB (<= 0)
+	local pct=$1 t=${2:-$CURVE} i f a b
+	[ "$pct" -le 0 ] && { curve_at 0 "$t"; return; }
 	[ "$pct" -ge 100 ] && { echo 0; return; }
-	[ "$pct" -lt 5 ] && { curve_at 1; return; }
+	[ "$pct" -lt 5 ] && { curve_at 1 "$t"; return; }
 	i=$((pct / 5)) f=$((pct % 5))
-	a=$(curve_at "$i") b=$(curve_at $((i + 1)))
+	a=$(curve_at "$i" "$t") b=$(curve_at $((i + 1)) "$t")
 	echo $((a + (f * (b - a) + 2) / 5))
 }
 
-vol_raw() {  # <lo> <ref> <mdb step> <percent> -> raw position (0% is lo, the rest above it)
+vol_raw() {  # <lo> <ref> <mdb step> <percent> [curve] -> raw position (0% is lo, the rest above it)
 	local lo=$1 ref=$2 step=$3 pct=$4 db raw
 	[ "$pct" -le 0 ] && { echo "$lo"; return; }
-	db=$(vol_db "$pct")
+	db=$(vol_db "$pct" "$5")
 	raw=$((ref - (-db + step / 2) / step))
 	[ "$raw" -gt "$ref" ] && raw=$ref
 	[ "$raw" -lt $((lo + 1)) ] && raw=$((lo + 1))
 	echo "$raw"
 }
 
-vol_pct_from_db() {  # <milli-dB> -> nearest percent 1-100 (ties to the lower one)
-	local mdb=$1 i=1 a b f d bd best
+vol_pct_from_db() {  # <milli-dB> [curve] -> nearest percent 1-100 (ties to the lower one)
+	local mdb=$1 t=${2:-$CURVE} i=1 a b f d bd best
 	# 1-5% share the 5% gain: the lowest of them wins the tie
-	[ "$mdb" -le "$(curve_at 1)" ] && { echo 1; return; }
+	[ "$mdb" -le "$(curve_at 1 "$t")" ] && { echo 1; return; }
 	[ "$mdb" -ge 0 ] && { echo 100; return; }
-	while [ "$i" -lt 19 ] && [ "$mdb" -gt "$(curve_at $((i + 1)))" ]; do
+	while [ "$i" -lt 19 ] && [ "$mdb" -gt "$(curve_at $((i + 1)) "$t")" ]; do
 		i=$((i + 1))
 	done
-	a=$(curve_at "$i") b=$(curve_at $((i + 1)))
+	a=$(curve_at "$i" "$t") b=$(curve_at $((i + 1)) "$t")
 	best=$((i * 5)) bd=$((mdb - a))
 	[ "$bd" -lt 0 ] && bd=$((-bd))
 	f=1
@@ -60,11 +65,11 @@ vol_pct_from_db() {  # <milli-dB> -> nearest percent 1-100 (ties to the lower on
 	echo "$best"
 }
 
-vol_pct_from_raw() {  # <lo> <ref> <mdb step> <raw> -> percent (lo is 0, ref and above 100)
+vol_pct_from_raw() {  # <lo> <ref> <mdb step> <raw> [curve] -> percent (lo is 0, ref and above 100)
 	local lo=$1 ref=$2 step=$3 raw=$4
 	[ "$raw" -le "$lo" ] && { echo 0; return; }
 	[ "$raw" -ge "$ref" ] && { echo 100; return; }
-	vol_pct_from_db $(((raw - ref) * step))
+	vol_pct_from_db $(((raw - ref) * step)) "$5"
 }
 
 level_read() {  # <output> -> the saved percent, empty without a valid file
