@@ -33,7 +33,13 @@
 #      musb never comes back after freeze and the PC loses the console)
 #   8b. wakeup sources (task 8.1): each `nowake <device folder under /sys>` line of the console
 #      file whose power/wakeup is `enabled` is set to `disabled`, so only the power button
-#      wakes the console (the charger plug, the battery and the RTC alarm do not)
+#      wakes the console (the charger plug, the battery and the RTC alarm do not).
+#      Test wake override (game-experience-tuning 9.5): if /run/lume/sleep.test-wake exists
+#      (regular file, not a symlink, owned by root, mode 0600) with positive integer seconds,
+#      the RTC is kept out of `nowake`, `/sys/class/rtc/rtc0/wakealarm` is cleared and armed
+#      with `+<seconds>`, the file is deleted, and `sleep OK test wake armed <s>` is logged.
+#      Wrong owner, mode, or content is ignored and logged; without the file, behavior is
+#      unchanged.
 #   9. the mode of the console (/usr/share/lume/sleep/<board>.conf: freeze, or mem = `deep`
 #      to mem_sleep first); `sleep OK suspend <mode>`, status `suspended <seq> <mode>`, and the
 #      write to /sys/power/state, where the console sleeps until the power button
@@ -63,8 +69,8 @@
 # SL_STEP, SL_GUARD (centiseconds), SL_USB_DELAY, SL_POWEROFF, SL_POWEROFF_WAIT,
 # SL_SESSION_PID, SL_CLOCK, SL_NMCLI, SL_SYNC, SL_TIMEOUT, SL_POWER_FIFO, SL_UPTIME, SL_SELF,
 # SL_TRACE (one line per step and per sysfs write), SL_PERSIST, SL_MOUNT, SL_CARDID,
-# SL_REBOOT, SL_SYSRQ, SL_RO_TRIES, SL_CARD_TRIES, BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT,
-# MOUNTS_FILE.
+# SL_REBOOT, SL_SYSRQ, SL_RO_TRIES, SL_CARD_TRIES, SL_TEST_WAKE, SL_RTC_DIR, BOARD_FILE,
+# LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE.
 
 SL_LIBDIR=${SL_LIBDIR:-/usr/libexec/lume}
 # lib.sh creates /run/lume when sourced (silenced for the tests, which have no /run access)
@@ -105,6 +111,8 @@ SL_SYSRQ=${SL_SYSRQ:-/proc/sysrq-trigger}
 SL_RO_TRIES=${SL_RO_TRIES:-5}
 SL_CARD_TRIES=${SL_CARD_TRIES:-5}
 SL_UDC_FILE=$SL_SYS/kernel/config/usb_gadget/lume/UDC
+SL_TEST_WAKE=${SL_TEST_WAKE:-$SL_RUN/sleep.test-wake}
+SL_RTC_DIR=${SL_RTC_DIR:-$SL_SYS/class/rtc/rtc0}
 # private state, outside the folder the game group writes to (root only)
 SL_SEQ_FILE=$SL_RUN/sleep.seq
 SL_STATUS_FILE=$SL_RUN/sleep.status
@@ -456,7 +464,132 @@ sl_steps_down() {
 			fi
 		fi
 	fi
+	sl_test_wake_read
 	sl_nowake_down
+}
+
+# Test wake (game-experience-tuning 9.5): /run/lume/sleep.test-wake (regular file, not a
+# symlink, owned by root, mode 0600) holds positive integer seconds until RTC wake. Invalid
+# files are ignored and logged; SL_TEST_WAKE_SECS stays empty so normal nowake behavior holds.
+sl_test_wake_read() {
+	local f=$SL_TEST_WAKE uid mode l cr secs= bad=
+	SL_TEST_WAKE_SECS= SL_TEST_WAKE_ARMED= SL_TEST_WAKE_RESTORE=
+	[ -e "$f" ] || [ -L "$f" ] || return 0
+	if [ -L "$f" ]; then
+		sl_trace "test wake ignored: symlink"
+		sl_event FAIL "test wake: symlink ignored"
+		return 0
+	fi
+	if [ ! -f "$f" ]; then
+		sl_trace "test wake ignored: not a regular file"
+		sl_event FAIL "test wake: not a regular file, ignored"
+		return 0
+	fi
+	uid=$(stat -c %u "$f" 2>/dev/null)
+	if [ "$uid" != "$SL_OWNER" ]; then
+		sl_trace "test wake ignored: owner ${uid:-?} != $SL_OWNER"
+		sl_event FAIL "test wake: owner ${uid:-?} is not $SL_OWNER, ignored"
+		return 0
+	fi
+	mode=$(stat -c %a "$f" 2>/dev/null)
+	case $mode in
+	600 | 0600) ;;
+	*)
+		sl_trace "test wake ignored: mode ${mode:-?} != 0600"
+		sl_event FAIL "test wake: mode ${mode:-?} is not 0600, ignored"
+		return 0
+		;;
+	esac
+	cr=$(printf '\r')
+	while IFS= read -r l || [ -n "$l" ]; do
+		case $l in *"$cr") l=${l%"$cr"} ;; esac
+		set -f
+		# shellcheck disable=SC2086
+		set -- $l
+		set +f
+		[ "$#" = 0 ] && continue
+		if [ "$#" -gt 1 ] || [ -n "$secs" ]; then
+			bad=1
+			break
+		fi
+		secs=$1
+	done <"$f" 2>/dev/null
+	while case $secs in 0?*) secs=${secs#0} ;; *) false ;; esac; do :; done
+	case $secs in
+	'' | 0 | *[!0-9]*) bad=1 ;;
+	esac
+	[ -n "$bad" ] || [ "${#secs}" -le 7 ] || bad=1
+	if [ -n "$bad" ]; then
+		sl_trace "test wake ignored: invalid duration"
+		sl_event FAIL "test wake: invalid duration, ignored"
+		return 0
+	fi
+	SL_TEST_WAKE_SECS=$secs
+}
+
+# True when <sys_dev_dir> is the RTC device used for test wake (matched by canonical sysfs
+# device path when class/rtc/rtc0/device exists, else by *rtc* device name in minimal fake trees).
+sl_rtc_dev_match() {
+	local dev=$1 rtc_dev=$SL_RTC_DIR/device dev_real rtc_real
+	if [ -e "$rtc_dev" ]; then
+		rtc_real=$(readlink -f "$rtc_dev" 2>/dev/null)
+		dev_real=$(readlink -f "$dev" 2>/dev/null)
+		[ -n "$rtc_real" ] && [ "$dev_real" = "$rtc_real" ]
+		return $?
+	fi
+	case ${dev##*/} in
+	*rtc*) return 0 ;;
+	esac
+	return 1
+}
+
+sl_nowake_disable_file() {
+	local f=$1 v=
+	[ -f "$f" ] || return 0
+	read -r v <"$f" 2>/dev/null
+	[ "$v" = enabled ] || return 0
+	if sl_write "$f" disabled; then
+		SL_NOWAKE="$SL_NOWAKE $f"
+	else
+		sl_event FAIL "wakeup: ${f#"$SL_SYS"/} not disabled ($SL_ERR)"
+	fi
+}
+
+sl_test_wake_arm() {
+	local secs=$1 alarm=$SL_RTC_DIR/wakealarm wakeup=$SL_RTC_DIR/device/power/wakeup v=
+	rm -f "$SL_TEST_WAKE"
+	if [ -f "$wakeup" ]; then
+		read -r v <"$wakeup" 2>/dev/null
+		if [ "$v" != enabled ]; then
+			if sl_write "$wakeup" enabled; then
+				SL_TEST_WAKE_RESTORE=$wakeup
+			else
+				sl_event FAIL "test wake: ${wakeup#"$SL_SYS"/} not enabled ($SL_ERR)"
+				return 1
+			fi
+		fi
+	fi
+	if [ ! -e "$alarm" ]; then
+		sl_trace "test wake failed: missing wakealarm"
+		sl_event FAIL "test wake: ${alarm#"$SL_SYS"/} missing"
+		return 1
+	fi
+	if sl_write "$alarm" 0 && sl_write "$alarm" "+$secs"; then
+		SL_TEST_WAKE_ARMED=1
+		sl_event OK "test wake armed $secs"
+		return 0
+	fi
+	sl_event FAIL "test wake: $SL_ERR"
+	return 1
+}
+
+sl_test_wake_disarm_rtc() {
+	if [ -n "$SL_TEST_WAKE_RESTORE" ]; then
+		sl_write "$SL_TEST_WAKE_RESTORE" disabled >/dev/null 2>&1 || true
+		SL_TEST_WAKE_RESTORE=
+	else
+		sl_nowake_disable_file "$SL_RTC_DIR/device/power/wakeup"
+	fi
 }
 
 # 8b. the wakeup sources that must not wake the console (task 8.1, D11). The console file
@@ -469,7 +602,7 @@ sl_steps_down() {
 # the axp20x-pek driver makes itself a wakeup source, on the R36S the RK817 interrupt line
 # wakes through `wakeup-source` on the PMIC node (the DTS).
 sl_nowake_down() {
-	local l v f b
+	local l f b
 	SL_NOWAKE=
 	b=$(board)
 	[ -r "$SL_CONF/${b:-none}.conf" ] || return 0
@@ -489,14 +622,10 @@ sl_nowake_down() {
 		# shellcheck disable=SC2086
 		for f in "$SL_SYS"/$2/power/wakeup; do
 			[ -f "$f" ] || continue
-			v=
-			read -r v <"$f" 2>/dev/null
-			[ "$v" = enabled ] || continue
-			if sl_write "$f" disabled; then
-				SL_NOWAKE="$SL_NOWAKE $f"
-			else
-				sl_event FAIL "wakeup: ${f#"$SL_SYS"/} not disabled ($SL_ERR)"
+			if [ -n "$SL_TEST_WAKE_SECS" ] && sl_rtc_dev_match "${f%/power/wakeup}"; then
+				continue
 			fi
+			sl_nowake_disable_file "$f"
 		done
 	done <"$SL_CONF/$b.conf"
 }
@@ -508,6 +637,9 @@ sl_nowake_up() {
 		sl_write "$f" enabled || sl_event FAIL "wakeup: ${f#"$SL_SYS"/} not enabled again ($SL_ERR)"
 	done
 	set +f
+	if [ -n "$SL_TEST_WAKE_RESTORE" ]; then
+		sl_write "$SL_TEST_WAKE_RESTORE" disabled || sl_event FAIL "wakeup: ${SL_TEST_WAKE_RESTORE#"$SL_SYS"/} not disabled again ($SL_ERR)"
+	fi
 }
 
 # the gadget bound again, in the background ~1 s after the wake (it never delays the screen)
@@ -588,6 +720,9 @@ sl_suspend() {
 	elif [ "$SL_MODE" = mem ] && ! sl_write "$SL_SYS/power/mem_sleep" deep; then
 		why="write /sys/power/mem_sleep deep failed ($SL_ERR)"
 	else
+		if [ -n "$SL_TEST_WAKE_SECS" ] && ! sl_test_wake_arm "$SL_TEST_WAKE_SECS"; then
+			sl_test_wake_disarm_rtc
+		fi
 		sl_status "suspended $seq $SL_MODE"
 		sl_event OK "suspend $SL_MODE"
 		sl_uptime
@@ -602,6 +737,9 @@ sl_suspend() {
 	sl_card_up "$slept"
 	sl_status "resuming $seq"
 	sl_steps_up
+	if [ -n "$SL_TEST_WAKE_ARMED" ] && [ -z "$slept" ] && [ -e "$SL_RTC_DIR/wakealarm" ]; then
+		sl_write "$SL_RTC_DIR/wakealarm" 0 >/dev/null 2>&1 || true
+	fi
 	sl_phase "resume $seq"
 	sl_status awake
 	if [ -n "$why" ]; then

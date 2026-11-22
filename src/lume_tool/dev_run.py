@@ -25,6 +25,10 @@ Step types:
   button sequence), then wait for the lume-run lines within the step timeout: open = `game OK <system> ...
   start` (fails fast on `game FAIL <system> ... start-failed`), close = `game OK|FAIL
   <system> ... end=` (either means the game ended).
+- suspend: creates `/run/lume/sleep.test-wake` (root:0, 0600) with `wake_after`, requests
+  suspend in `/run/lume/sleep/suspend`, drops the SSH master channel, waits for the console
+  to go down and return over SSH, and confirms `sleep OK test wake armed <wake_after>` and
+  `sleep OK resume after`.
 
 Privacy: a game name only exists in events.log after `content=`. The filter that cuts every
 line at ` content=` runs ON THE CONSOLE (awk), and again locally as a second guard, so the
@@ -49,7 +53,13 @@ EVENTS_LOG = "/storage/logs/events.log"
 POLL_S = 1.0
 COUNT_MARK = "@@count "
 GAME_CATEGORY = "game"
+SLEEP_CATEGORY = "sleep"
 EVENTS_PENDING = "/run/lume/logs/events.pending"
+TEST_WAKE_FILE = "/run/lume/sleep.test-wake"
+SLEEP_DIR = "/run/lume/sleep"
+SLEEP_STATUS = "/run/lume/sleep.status"
+SLEEP_REQUEST = f"{SLEEP_DIR}/suspend"
+SUSPEND_GONE_TIMEOUT = 20.0
 
 
 # lume-run lines (lume/lume-run/src/events.rs), after the PC-side cut at ` content=`:
@@ -103,6 +113,34 @@ def process_command(name: str) -> str:
     return f"pidof {shlex.quote(name)} >/dev/null 2>&1 && echo present || echo absent"
 
 
+def test_wake_armed_pattern(wake_after: int) -> str:
+    return rf"\bOK test wake armed {int(wake_after)}$"
+
+
+def resume_after_pattern() -> str:
+    return r"\bOK resume after \d+$"
+
+
+def suspend_command(wake_after: int) -> str:
+    """Remote command: check lume-sleep is active and awake, write /run/lume/sleep.test-wake
+    atomically as root (0600), and trigger suspend."""
+    secs = int(wake_after)
+    if secs < 1:
+        raise ValueError(f"wake_after must be >= 1, got {wake_after!r}")
+    tmp = "/run/lume/.sleep.test-wake.tmp.$$"
+    return (
+        f"test -d {SLEEP_DIR} || {{ echo 'lume-sleep is not running' >&2; exit 2; }}; "
+        f"if [ -f {SLEEP_STATUS} ]; then "
+        f"st=$(cat {SLEEP_STATUS} 2>/dev/null); "
+        "[ \"$st\" = awake ] || { echo \"lume-sleep busy ($st)\" >&2; exit 3; }; "
+        "fi; "
+        f"umask 077 && printf '%s\\n' {secs} > {tmp} && "
+        f"chown 0:0 {tmp} && chmod 0600 {tmp} && mv -f {tmp} {TEST_WAKE_FILE} || "
+        f"{{ rm -f {tmp}; exit 1; }}; "
+        f": > {SLEEP_REQUEST}"
+    )
+
+
 @dataclass
 class Context:
     """Everything a step handler needs; every console action is injectable for the tests."""
@@ -118,6 +156,8 @@ class Context:
     close_game: object = None     # close_game()                  (node 3.2)
     home: object = None           # home(): Dock focused on Favorites
     push_love: object = None      # push_love(source, dest): pack a game dir and send it
+    probe: object = None          # probe() -> bool: whether the console answers SSH (no mux)
+    drop_channel: object = None   # drop_channel(): close shared SSH master around suspend
     console: str | None = None    # ga36 | r36s, the console that answered (for play)
     start_lines: int = 0          # events.log line count when the run started
     seen: int = field(default=0)  # lines already read by wait_event
@@ -126,6 +166,8 @@ class Context:
     game_end: str | None = None      # OK | FAIL of the last close_game
 
     def __post_init__(self):
+        from lume_tool.push import Remote
+
         host = self.host
         self.run = self.run or (lambda c: dev.run_capture(host, c))
         self.keys = self.keys or (
@@ -134,6 +176,8 @@ class Context:
         self.shot = self.shot or self._default_shot
         self.play = self.play or self._default_play
         self.push_love = self.push_love or self._default_push_love
+        self.probe = self.probe or (lambda: Remote(host).answers())
+        self.drop_channel = self.drop_channel or (lambda: Remote(host).drop_channel())
         games = dev_game.GameDriver(self.run, lambda seq: self.keys(seq),
                                     sleep=lambda s: self.sleep(s), now=lambda: self.now())
         self.open_game = self.open_game or games.open
@@ -331,11 +375,84 @@ def do_home(ctx: Context, step) -> None:
         raise StepFailed(str(e)) from None
 
 
+def _check_suspend_events(ctx: Context, wake_after: int, armed: bool, resumed: bool
+                          ) -> tuple[bool, bool]:
+    armed_re = re.compile(test_wake_armed_pattern(wake_after))
+    resumed_re = re.compile(resume_after_pattern())
+    for line in read_new_events(ctx):
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        cat = parts[2]
+        if cat == "boot" and len(parts) >= 5 and parts[3] == "OK" and parts[4] == "started:":
+            raise StepFailed("the console rebooted instead of resuming")
+        if cat != SLEEP_CATEGORY:
+            continue
+        if len(parts) >= 4 and parts[3] == "FAIL":
+            if "test wake:" in line:
+                raise StepFailed("RTC test wake failed on the console (sleep FAIL test wake)")
+            if "suspend " in line:
+                raise StepFailed("the console failed to suspend (sleep FAIL suspend)")
+        if armed_re.search(line):
+            armed = True
+        if resumed_re.search(line):
+            resumed = True
+    return armed, resumed
+
+
+def do_suspend(ctx: Context, step) -> None:
+    wake_after = int(step.fields["wake_after"])
+    end = _deadline(ctx, step)
+    try:
+        ctx.run(suspend_command(wake_after))
+    except dev.DevError as e:
+        raise StepFailed(str(e)) from None
+    ctx.drop_channel()
+
+    gone_end = min(end, ctx.now() + SUSPEND_GONE_TIMEOUT)
+    while ctx.probe():
+        if ctx.now() >= end:
+            raise StepFailed(
+                f"timeout after {step.timeout:g}s waiting for the console to suspend")
+        if ctx.now() >= gone_end:
+            try:
+                _check_suspend_events(ctx, wake_after, False, False)
+            except dev.DevError:
+                pass
+            raise StepFailed(
+                f"the console still answers {SUSPEND_GONE_TIMEOUT:g}s after requesting suspend")
+        ctx.sleep(POLL_S)
+
+    while True:
+        if ctx.now() >= end:
+            raise StepFailed(
+                f"timeout after {step.timeout:g}s waiting for the console to wake")
+        ctx.sleep(POLL_S)
+        if ctx.probe():
+            break
+    ctx.drop_channel()
+
+    armed, resumed = False, False
+    while True:
+        try:
+            armed, resumed = _check_suspend_events(ctx, wake_after, armed, resumed)
+        except dev.DevError as e:
+            raise StepFailed(str(e)) from None
+        if armed and resumed:
+            return
+        if resumed and not armed:
+            raise StepFailed("the console resumed without confirming test wake armed")
+        if ctx.now() >= end:
+            raise StepFailed(
+                f"timeout after {step.timeout:g}s waiting for sleep resume confirmation")
+        ctx.sleep(POLL_S)
+
+
 HANDLERS = {
     "keys": do_keys, "play": do_play, "wait_event": do_wait_event,
     "wait_process": do_wait_process, "shot": do_shot, "sh": do_sh,
     "open_game": do_open_game, "close_game": do_close_game, "home": do_home,
-    "push_love": do_push_love,
+    "push_love": do_push_love, "suspend": do_suspend,
 }
 
 

@@ -69,6 +69,11 @@ name = "send a love game"
 type = "push_love"
 source = "tests/device/love-probe"
 dest = "/storage/roms/love/x.love"
+
+[[step]]
+name = "suspend and wake"
+type = "suspend"
+wake_after = 5
 """
 
 
@@ -165,11 +170,33 @@ def test_script_console_not_listed():
     ('pattern = "boot OK"', 'pattern = "("', "pattern"),
     ('consoles = ["ga36", "r36s"]', 'consoles = ["gba"]', "consoles"),
     ('consoles = ["ga36", "r36s"]', 'consoles = []', "consoles"),
+    ('wake_after = 5', 'wake_after = 0', "wake_after"),
+    ('wake_after = 5', 'wake_after = -3', "wake_after"),
+    ('wake_after = 5', 'wake_after = true', "wake_after"),
+    ('wake_after = 5', 'wake_after = "5"', "wake_after"),
+    ('wake_after = 5', '', "needs `wake_after`"),
 ])
 def test_script_refused(old, new, msg):
     assert old in GOOD
     with pytest.raises(scripts.ScriptError, match=msg):
         scripts.loads(GOOD.replace(old, new, 1))
+
+
+def test_suspend_timeout_defaults_from_wake_after():
+    s = scripts.loads('''
+consoles = ["ga36"]
+[[step]]
+name = "sleep"
+type = "suspend"
+wake_after = 5
+[[step]]
+name = "sleep explicit"
+type = "suspend"
+wake_after = 90
+timeout = 200
+''')
+    assert s.steps[0].timeout == 65.0
+    assert s.steps[1].timeout == 200.0
 
 
 def test_script_missing_field_and_no_steps():

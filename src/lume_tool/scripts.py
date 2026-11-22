@@ -6,7 +6,7 @@
     [[step]]
     name = "open the menu"                 # the step label: never a game
     type = "keys"                          # keys|play|wait_event|wait_process|shot|sh|
-                                           # open_game|close_game|home|push_love
+                                           # open_game|close_game|home|push_love|suspend
     timeout = 30                           # seconds, > 0; default depends on the type
     sequence = "fn+start,wait:500"         # type fields below
 
@@ -22,6 +22,8 @@ Type fields (all required unless marked optional):
     home          (none): back to the Dock, focus on Favorites (the launcher home)
     push_love     source (a game directory under tests/device/, packed into a reproducible
                   .love), dest (absolute console path ending in .love)
+    suspend       wake_after (integer >= 1, seconds until RTC test wake; default timeout
+                  is wake_after + 60)
 
 Privacy: game names and ROM paths never go in a script. The keys `game`, `rom`, `path`,
 `content` and `title` are refused anywhere, and a step `name` must not look like a ROM file
@@ -43,6 +45,8 @@ ROM_EXTENSIONS = (
     ".pbp", ".a26", ".a78", ".lnx", ".ws", ".wsc", ".ngp", ".ngc", ".col", ".sg", ".fds",
 )
 
+SUSPEND_TIMEOUT_MARGIN = 60
+
 # type -> (default timeout in seconds, required fields, optional fields)
 TYPES: dict[str, tuple[int, tuple[str, ...], tuple[str, ...]]] = {
     "keys": (60, ("sequence",), ()),
@@ -55,6 +59,7 @@ TYPES: dict[str, tuple[int, tuple[str, ...], tuple[str, ...]]] = {
     "close_game": (30, (), ()),
     "home": (30, (), ()),
     "push_love": (60, ("source", "dest"), ()),
+    "suspend": (60, ("wake_after",), ()),
 }
 DEST_RE = re.compile(r"/[A-Za-z0-9_./-]+")
 COMMON = ("name", "type", "timeout")
@@ -140,8 +145,13 @@ def _validate_step(i: int, step: object) -> Step:
         if key == "position":
             if isinstance(v, bool) or not isinstance(v, int) or v < 1:
                 raise ScriptError(f"{where}: `position` must be an integer >= 1")
+        elif key == "wake_after":
+            if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                raise ScriptError(f"{where}: `wake_after` must be an integer >= 1")
         else:
             _str(fields, key, where)
+    if stype == "suspend" and "timeout" not in step:
+        timeout = fields["wake_after"] + SUSPEND_TIMEOUT_MARGIN
     if stype == "keys":
         from lume_tool.dev import DevError, parse_sequence   # the `keys` step reuses it
         try:

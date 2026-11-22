@@ -284,6 +284,134 @@ sleep 0.8
 check "wakeup: the image files list the charger, the battery and the RTC, never the power key" \
 	'grep -qx "nowake class/power_supply/axp20x-usb" aports/lume-power/files/usr/share/lume/sleep/ga36.conf && grep -qx "nowake class/power_supply/rk817-charger" aports/lume-power/files/usr/share/lume/sleep/r36s.conf && ! grep -E "^nowake .*(pek|pwrkey|0020|i2c)" aports/lume-power/files/usr/share/lume/sleep/*.conf'
 
+### 5c. RTC test wake (game-experience-tuning task 9.5)
+test_wake_sys() {
+	nowake_sys
+	mkdir -p "$SYS/class/rtc/rtc0"
+	: >"$SYS/class/rtc/rtc0/wakealarm"
+	ln -s ../../../bus/platform/devices/rtc.1.auto "$SYS/class/rtc/rtc0/device"
+	cat >"$W/conf/ga36.conf" <<'EOF'
+mode freeze
+nowake class/power_supply/usb
+nowake class/power_supply/bat
+nowake bus/platform/devices/rtc.*
+EOF
+}
+test_wake_run() {
+	rm -f "$SYS/power/state" "$W/state.fifo" "$W/asleep"
+	mkfifo "$W/state.fifo"
+	ln -s "$W/state.fifo" "$SYS/power/state"
+	(
+		n=0
+		while [ $n -lt 200 ] && ! grep -q "^write power/state" "$T"; do sleep 0.05; n=$((n + 1)); done
+		for d in class/power_supply/usb class/power_supply/bat \
+			bus/platform/devices/rtc.1.auto bus/platform/devices/rtc.2.auto; do
+			printf '%s=%s|' "${d##*/}" "$(cat "$SYS/$d/power/wakeup")"
+		done >"$W/asleep"
+		read -r _ <"$W/state.fifo"
+	) &
+	RD=$!
+	fake_input ok
+	request suspend
+	stop_input
+	wait "$RD"
+	rm -f "$SYS/power/state" "$W/state.fifo"
+	fifo_lines >/dev/null
+	sleep 0.8
+}
+
+# valid root-owned 0600 file: keeps rtc0 out of nowake, arms wakealarm, removes file
+fresh
+test_wake_sys
+printf '5\n' >"$W/run/sleep.test-wake"
+chown 0:0 "$W/run/sleep.test-wake"
+chmod 600 "$W/run/sleep.test-wake"
+test_wake_run
+check "test wake: valid root 0600 file keeps rtc0 enabled while charger/bat/other rtc go disabled" \
+	'[ "$(cat "$W/asleep")" = "usb=disabled|bat=disabled|rtc.1.auto=enabled|rtc.2.auto=disabled|" ]'
+check "test wake: wakealarm cleared with 0 then armed with +5, file removed, event emitted" \
+	'grep -qx "write class/rtc/rtc0/wakealarm 0" "$T" && grep -qx "write class/rtc/rtc0/wakealarm +5" "$T" && [ "$(grep -n "^write class/rtc/rtc0/wakealarm 0$" "$T" | cut -d: -f1)" -lt "$(grep -n "^write class/rtc/rtc0/wakealarm +5$" "$T" | cut -d: -f1)" ] && [ "$(cat "$SYS/class/rtc/rtc0/wakealarm")" = "+5" ] && [ ! -e "$W/run/sleep.test-wake" ] && has_event "OK test wake armed 5"'
+rm -f "$W/asleep"
+
+# next suspend without file returns to normal: RTC goes into nowake again
+fresh
+test_wake_sys
+test_wake_run
+check "test wake: without the file, RTC goes back into nowake as normal" \
+	'[ "$(cat "$W/asleep")" = "usb=disabled|bat=disabled|rtc.1.auto=disabled|rtc.2.auto=disabled|" ] && ! grep -q "wakealarm" "$T" && ! events | grep -q "test wake"'
+rm -f "$W/asleep"
+
+# rtc0 starting disabled is enabled for the test wake and restored disabled on resume
+fresh
+test_wake_sys
+echo disabled >"$SYS/bus/platform/devices/rtc.1.auto/power/wakeup"
+printf '3\n' >"$W/run/sleep.test-wake"
+chown 0:0 "$W/run/sleep.test-wake"
+chmod 600 "$W/run/sleep.test-wake"
+test_wake_run
+check "test wake: disabled rtc0 wakeup is enabled while asleep and restored on resume" \
+	'[ "$(cat "$W/asleep")" = "usb=disabled|bat=disabled|rtc.1.auto=enabled|rtc.2.auto=disabled|" ] && [ "$(cat "$SYS/bus/platform/devices/rtc.1.auto/power/wakeup")" = disabled ] && has_event "OK test wake armed 3"'
+rm -f "$W/asleep"
+
+# wrong owner (nobody) is ignored and logged; RTC stays in nowake
+fresh
+test_wake_sys
+printf '5\n' >"$W/run/sleep.test-wake"
+chown nobody "$W/run/sleep.test-wake"
+chmod 600 "$W/run/sleep.test-wake"
+test_wake_run
+check "test wake: file owned by non-root is ignored, logged, and RTC stays disabled" \
+	'[ "$(cat "$W/asleep")" = "usb=disabled|bat=disabled|rtc.1.auto=disabled|rtc.2.auto=disabled|" ] && ! grep -q "wakealarm" "$T" && [ ! -s "$SYS/class/rtc/rtc0/wakealarm" ] && events | grep -q " sleep FAIL test wake: owner .* is not 0, ignored"'
+rm -f "$W/asleep"
+
+# wrong permissions (0644) is ignored and logged; RTC stays in nowake
+fresh
+test_wake_sys
+printf '5\n' >"$W/run/sleep.test-wake"
+chown 0:0 "$W/run/sleep.test-wake"
+chmod 644 "$W/run/sleep.test-wake"
+test_wake_run
+check "test wake: file with mode 0644 is ignored, logged, and RTC stays disabled" \
+	'[ "$(cat "$W/asleep")" = "usb=disabled|bat=disabled|rtc.1.auto=disabled|rtc.2.auto=disabled|" ] && ! grep -q "wakealarm" "$T" && has_event "FAIL test wake: mode 644 is not 0600, ignored"'
+rm -f "$W/asleep"
+
+# symlink is ignored and logged; RTC stays in nowake
+fresh
+test_wake_sys
+printf '5\n' >"$W/wake.target"
+chown 0:0 "$W/wake.target"
+chmod 600 "$W/wake.target"
+ln -s "$W/wake.target" "$W/run/sleep.test-wake"
+test_wake_run
+check "test wake: symlink is ignored, logged, and RTC stays disabled" \
+	'[ "$(cat "$W/asleep")" = "usb=disabled|bat=disabled|rtc.1.auto=disabled|rtc.2.auto=disabled|" ] && ! grep -q "wakealarm" "$T" && has_event "FAIL test wake: symlink ignored"'
+rm -f "$W/asleep" "$W/wake.target"
+
+# invalid content (0, negative, non-numeric, extra token) is ignored and logged
+for bad_val in "0" "-4" "abc" "5 10" ""; do
+	fresh
+	test_wake_sys
+	printf '%s\n' "$bad_val" >"$W/run/sleep.test-wake"
+	chown 0:0 "$W/run/sleep.test-wake"
+	chmod 600 "$W/run/sleep.test-wake"
+	test_wake_run
+	check "test wake: invalid duration ($bad_val) is ignored and RTC stays disabled" \
+		'[ "$(cat "$W/asleep")" = "usb=disabled|bat=disabled|rtc.1.auto=disabled|rtc.2.auto=disabled|" ] && ! grep -q "wakealarm" "$T" && has_event "FAIL test wake: invalid duration, ignored"'
+	rm -f "$W/asleep"
+done
+
+# missing wakealarm logs failure and disables RTC wakeup without creating a spurious file
+fresh
+test_wake_sys
+rm -f "$SYS/class/rtc/rtc0/wakealarm"
+printf '5\n' >"$W/run/sleep.test-wake"
+chown 0:0 "$W/run/sleep.test-wake"
+chmod 600 "$W/run/sleep.test-wake"
+test_wake_run
+check "test wake: missing wakealarm logs failure, consumes file, and disables RTC" \
+	'[ "$(cat "$W/asleep")" = "usb=disabled|bat=disabled|rtc.1.auto=disabled|rtc.2.auto=disabled|" ] && [ ! -e "$SYS/class/rtc/rtc0/wakealarm" ] && [ ! -e "$W/run/sleep.test-wake" ] && has_event "FAIL test wake: class/rtc/rtc0/wakealarm missing"'
+rm -f "$W/asleep" "$W/conf/ga36.conf"
+
 ### 6. what is missing is skipped: no clock hook, no Wi-Fi, no gadget, no backlight, no lume-power
 fresh
 rm -rf "$SYS/class/backlight" "$SYS/kernel"

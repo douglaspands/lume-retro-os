@@ -499,11 +499,15 @@ pub enum Event {
     Poweroff,
     /// `FAIL refused request: <name>`.
     Refused(String),
+    /// `OK test wake armed <s>`: RTC alarm armed for one automated test suspension.
+    TestWake(u64),
+    /// `FAIL test wake: <reason>`: invalid test-wake file or alarm write failure.
+    TestWakeFailed(String),
 }
 
 impl Event {
     pub fn ok(&self) -> bool {
-        matches!(self, Event::Suspend(_) | Event::Resume(_) | Event::Poweroff)
+        matches!(self, Event::Suspend(_) | Event::Resume(_) | Event::Poweroff | Event::TestWake(_))
     }
 
     pub fn detail(&self) -> String {
@@ -514,6 +518,8 @@ impl Event {
             Event::StepFailed(step, why) => format!("{}: {}", step.as_str(), one_line(why)),
             Event::Poweroff => "poweroff: power button held".into(),
             Event::Refused(name) => format!("refused request: {}", sanitize(name)),
+            Event::TestWake(s) => format!("test wake armed {s}"),
+            Event::TestWakeFailed(why) => format!("test wake: {}", one_line(why)),
         }
     }
 
@@ -531,6 +537,10 @@ impl Event {
             }
         } else if let Some(s) = detail.strip_prefix("resume after ") {
             Event::Resume(s.parse().ok()?)
+        } else if let Some(s) = detail.strip_prefix("test wake armed ") {
+            Event::TestWake(s.parse::<u64>().ok().filter(|&n| n > 0)?)
+        } else if let Some(why) = detail.strip_prefix("test wake: ") {
+            Event::TestWakeFailed(why.into())
         } else if detail == "poweroff: power button held" {
             Event::Poweroff
         } else if let Some(n) = detail.strip_prefix("refused request: ") {
@@ -748,6 +758,8 @@ mod tests {
             Event::StepFailed(Step::Clients, "0/1 answered within 2s".into()),
             Event::Poweroff,
             Event::Refused("reboot".into()),
+            Event::TestWake(5),
+            Event::TestWakeFailed("owner 1000 is not 0, ignored".into()),
         ];
         for e in evs {
             let status = if e.ok() { "OK" } else { "FAIL" };
@@ -755,8 +767,12 @@ mod tests {
         }
         assert_eq!(Event::Suspend(Mode::Freeze).detail(), "suspend freeze");
         assert_eq!(Event::Resume(600).detail(), "resume after 600");
+        assert_eq!(Event::TestWake(5).detail(), "test wake armed 5");
         assert_eq!(Event::StepFailed(Step::Sync, "a\nb".into()).detail(), "sync: a b");
         assert_eq!(Event::parse("FAIL", "suspend freeze"), None);
+        assert_eq!(Event::parse("FAIL", "test wake armed 5"), None);
+        assert_eq!(Event::parse("OK", "test wake armed 0"), None);
+        assert_eq!(Event::parse("OK", "test wake: bad mode"), None);
         assert_eq!(Event::parse("OK", "usb: x"), None);
         assert_eq!(Event::parse("FAIL", "disk: x"), None);
     }

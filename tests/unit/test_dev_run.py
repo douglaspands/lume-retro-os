@@ -30,6 +30,9 @@ class FakeConsole:
         self.processes = set(processes)
         self.cmds = []
         self.keys = []
+        self.probe_answers = [True]
+        self.probe_calls = 0
+        self.drops = 0
 
     def __call__(self, cmd):
         self.cmds.append(cmd)
@@ -44,7 +47,17 @@ class FakeConsole:
         m = re.match(r"pidof (\S+) ", cmd)
         if m:
             return "present\n" if m.group(1) in self.processes else "absent\n"
+        if dev_run.TEST_WAKE_FILE in cmd and dev_run.SLEEP_REQUEST in cmd:
+            return ""
         raise AssertionError(cmd)
+
+    def probe(self):
+        idx = min(self.probe_calls, len(self.probe_answers) - 1)
+        self.probe_calls += 1
+        return self.probe_answers[idx]
+
+    def drop_channel(self):
+        self.drops += 1
 
 
 def make(text, console=None, clock=None, **kw):
@@ -52,7 +65,8 @@ def make(text, console=None, clock=None, **kw):
     clock = clock or Clock()
     console = console or FakeConsole()
     ctx = dev_run.Context("h", run=console, sleep=clock.sleep, now=clock.now,
-                          keys=lambda seq: console.keys.append(seq), **kw)
+                          keys=lambda seq: console.keys.append(seq),
+                          probe=console.probe, drop_channel=console.drop_channel, **kw)
     return script, ctx, console, clock
 
 
@@ -335,3 +349,135 @@ def test_resolve_script(tmp_path):
 def test_cmd_run_bad_script_is_a_dev_error(tmp_path):
     with pytest.raises(dev.DevError):
         dev_run.cmd_run("h", str(tmp_path / "missing.toml"), None)
+
+
+def _suspend_script(wake_after=5, extra=""):
+    return hdr(f'''
+[[step]]
+name = "suspend and wake"
+type = "suspend"
+wake_after = {wake_after}
+{extra}''')
+
+
+def test_suspend_step_arms_test_wake_and_waits_for_return(capsys):
+    class SuspendConsole(FakeConsole):
+        def __call__(self, cmd):
+            if dev_run.TEST_WAKE_FILE in cmd and dev_run.SLEEP_REQUEST in cmd:
+                self.cmds.append(cmd)
+                return ""
+            return super().__call__(cmd)
+
+        def probe(self):
+            idx = self.probe_calls
+            self.probe_calls += 1
+            # Still shutting down on call 0, asleep on calls 1..2, back on call 3
+            if idx == 0:
+                return True
+            if idx in (1, 2):
+                return False
+            if idx == 3 and not any("test wake armed" in l for l in self.pending):
+                self.pending.append("2026-11-21T10:00:01 10 sleep OK test wake armed 5")
+                self.pending.append("2026-11-21T10:00:01 10 sleep OK suspend freeze")
+                self.pending.append("2026-11-21T10:00:06 10 sleep OK resume after 5")
+            return True
+
+    console = SuspendConsole()
+    script, ctx, _, clock = make(_suspend_script(5), console=console)
+    assert dev_run.run_script(script, ctx, "ga36") == 0
+    assert capsys.readouterr().out.splitlines() == ["passo 1 suspend and wake: ok"]
+    suspend_cmds = [c for c in console.cmds if dev_run.SLEEP_REQUEST in c]
+    assert len(suspend_cmds) == 1
+    cmd = suspend_cmds[0]
+    assert "chown 0:0" in cmd and "chmod 0600" in cmd and "printf '%s\\n' 5" in cmd
+    assert f": > {dev_run.SLEEP_REQUEST}" in cmd
+    assert console.drops == 2
+    assert clock.t >= 2
+
+
+def test_suspend_fails_if_lume_sleep_command_fails(capsys):
+    class BrokenConsole(FakeConsole):
+        def __call__(self, cmd):
+            if dev_run.SLEEP_REQUEST in cmd:
+                raise dev.DevError("on the console, `...` failed (2): lume-sleep is not running")
+            return super().__call__(cmd)
+
+    script, ctx, _, _ = make(_suspend_script(5), console=BrokenConsole())
+    assert dev_run.run_script(script, ctx, "ga36") == 1
+    assert "lume-sleep is not running" in capsys.readouterr().out
+
+
+def test_suspend_fails_when_console_stays_up(capsys):
+    console = FakeConsole()
+    console.probe_answers = [True]
+    script, ctx, _, clock = make(_suspend_script(5), console=console)
+    assert dev_run.run_script(script, ctx, "ga36") == 1
+    out = capsys.readouterr().out
+    assert "FALHOU (the console still answers" in out
+    assert clock.t >= dev_run.SUSPEND_GONE_TIMEOUT
+
+
+def test_suspend_fails_on_wake_timeout(capsys):
+    console = FakeConsole()
+    console.probe_answers = [False]
+    script, ctx, _, clock = make(_suspend_script(5, "timeout = 4\n"), console=console)
+    assert dev_run.run_script(script, ctx, "ga36") == 1
+    assert "FALHOU (timeout after 4s waiting for the console to wake)" in capsys.readouterr().out
+    assert clock.t >= 4
+
+
+@pytest.mark.parametrize("events,expected", [
+    (["2026-11-21T10:00:01 10 sleep FAIL test wake: mode 644 is not 0600, ignored"],
+     "RTC test wake failed"),
+    (["2026-11-21T10:00:01 10 sleep OK test wake armed 5",
+      "2026-11-21T10:00:02 10 sleep FAIL suspend freeze: write /sys/power/state failed (Busy)"],
+     "failed to suspend"),
+    (["2026-11-21T10:00:01 10 sleep OK test wake armed 5",
+      "2026-11-21T10:00:20 11 boot OK started: ga36 20261121"],
+     "rebooted instead of resuming"),
+    (["2026-11-21T10:00:06 10 sleep OK resume after 5"],
+     "without confirming test wake armed"),
+])
+def test_suspend_fails_on_bad_sleep_events(capsys, events, expected):
+    class EventConsole(FakeConsole):
+        def __call__(self, cmd):
+            if dev_run.SLEEP_REQUEST in cmd:
+                self.cmds.append(cmd)
+                return ""
+            return super().__call__(cmd)
+
+        def probe(self):
+            idx = self.probe_calls
+            self.probe_calls += 1
+            if idx == 0:
+                return False
+            self.pending.extend(e for e in events if e not in self.pending)
+            return True
+
+    script, ctx, _, _ = make(_suspend_script(5), console=EventConsole())
+    assert dev_run.run_script(script, ctx, "ga36") == 1
+    out = capsys.readouterr().out
+    assert expected in out
+    assert "2026-11-21" not in out   # raw log lines are never leaked
+
+
+def test_suspend_default_hooks_wire_remote(monkeypatch):
+    from lume_tool import push
+    seen = []
+
+    class FakeRemote:
+        def __init__(self, host):
+            seen.append(("init", host))
+
+        def answers(self):
+            seen.append(("answers", None))
+            return True
+
+        def drop_channel(self):
+            seen.append(("drop", None))
+
+    monkeypatch.setattr(push, "Remote", FakeRemote)
+    ctx = dev_run.Context("10.55.0.1")
+    ctx.drop_channel()
+    assert ctx.probe() is True
+    assert ("drop", None) in seen and ("answers", None) in seen

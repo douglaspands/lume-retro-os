@@ -461,6 +461,9 @@ sequence = "fn+start,wait:500"
 | `sh` | `command` | 30 s |
 | `open_game` | `system`, `position` (inteiro >= 1) | 60 s |
 | `close_game` | nenhum | 30 s |
+| `home` | nenhum | 30 s |
+| `push_love` | `source` (`tests/device/...`), `dest` (caminho `.love`) | 60 s |
+| `suspend` | `wake_after` (inteiro >= 1, segundos até o alarme RTC) | `wake_after` + 60 s |
 
 Tipo ou campo desconhecido é erro. **Privacidade:** os campos `game`, `rom`, `path`, `content` e
 `title` são recusados em qualquer lugar do roteiro, e o `name` de um passo não pode terminar
@@ -485,7 +488,10 @@ para o cartão) a cada ~1 s, e só vê as linhas escritas depois do início do r
 deduplica pela linha cortada inteira, que tem hora e boot; o que já estava em qualquer dos dois
 arquivos no início nunca casa) (`category` é o 3o campo da linha, `pattern` é uma regex); `wait_process` usa `pidof`;
 `shot` faz o `dev shot --compare`; `sh` passa com saída 0 (a saída não é impressa); `play`
-usa o `dev play`; `open_game`/`close_game` estão descritos abaixo. **Privacidade:** o filtro que corta cada linha do `events.log` em
+usa o `dev play`; `suspend` grava `/run/lume/sleep.test-wake` (`0600`, dono root) com
+`wake_after`, cria `/run/lume/sleep/suspend`, solta o canal SSH compartilhado, espera o console
+parar de responder e voltar pelo cabo, e confirma `sleep OK test wake armed <wake_after>` e
+`sleep OK resume after`; `open_game`/`close_game` estão descritos abaixo. **Privacidade:** o filtro que corta cada linha do `events.log` em
 ` content=` roda no próprio console e de novo no PC, e nenhuma linha do log é impressa; o nome
 do jogo nunca sai do console. Código em `src/lume_tool/dev_run.py`.
 
