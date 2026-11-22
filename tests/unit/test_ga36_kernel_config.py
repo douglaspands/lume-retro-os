@@ -176,6 +176,12 @@ def test_fragment_gives_the_overlay_upper_layer_xattrs():
     assert _options(FRAGMENT).get("CONFIG_TMPFS_XATTR") == "y"
 
 
+def test_fragment_enables_rtc_wakealarm_sysfs():
+    # game-experience-tuning 9.5: sunxi_defconfig disables RTC_INTF_SYSFS, hiding
+    # /sys/class/rtc/rtc0/wakealarm needed for automated RTC test wakes in lume-sleep.
+    assert _options(FRAGMENT).get("CONFIG_RTC_INTF_SYSFS") == "y"
+
+
 def test_kernel_image_does_not_carry_the_build_time_or_machine():
     # the same inputs must give the same zImage/Image, or `lume push` resends it every
     # time (the R36S Image changed between two builds that only touched the GA36)
