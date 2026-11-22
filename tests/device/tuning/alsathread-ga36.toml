@@ -17,7 +17,7 @@ name = "alsathread"
 retroarch = { audio_driver = "alsathread" }
 
 [[core]]
-core = "fbalpha2012_neogeo"
+core = "fbalpha2012"
 system = "neogeo"
 positions = [1, 2, 3]
 
@@ -53,7 +53,7 @@ name = "alsathread"
 retroarch = { audio_driver = "alsathread" }
 
 [[core]]
-core = "fbalpha2012_cps2"
+core = "fbalpha2012"
 system = "cps2"
 positions = [1, 2, 3]
 
