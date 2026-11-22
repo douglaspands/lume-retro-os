@@ -5,15 +5,16 @@ mudou a imagem: são dados reunidos para uma decisão posterior.
 
 ## O que o kernel do Lume usa hoje
 
-A tabela de pontos de operação (OPP) da CPU do `sun8i-a33.dtsi` do Linux mainline, que o DTS do
-GA36 não altera (`board/ga36/dts/sun8i-a33-ga36-mb-v1.2.dtsi`, "the CPU OPPs ... stay as in the
-mainline"):
+A tabela de pontos de operação (OPP) da CPU do `sun8i-a33.dtsi` do Linux mainline, mais os dois
+pontos que o DTS do GA36 acrescenta desde a `game-experience-tuning` 12.1 (2026-11-21,
+`board/ga36/dts/sun8i-a33-ga36-mb-v1.2.dtsi`, `&cpu0_opp_table`):
 
-| Clock | Tensão (vdd-cpu) |
-|---|---|
-| 120, 240, 312, 408, 480, 504, 600, 648 MHz | 1,04 V |
-| 720, 816 MHz | 1,10 V |
-| 912, 1008 MHz | 1,20 V |
+| Clock | Tensão (vdd-cpu) | Origem |
+|---|---|---|
+| 120, 240, 312, 408, 480, 504, 600, 648 MHz | 1,04 V | mainline |
+| 720, 816 MHz | 1,10 V | mainline |
+| 912, 1008 MHz | 1,20 V | mainline |
+| 1104, 1200 MHz | 1,32 V | DTS do GA36 (P-11, prova no boot 249) |
 
 - Regulador da CPU: DCDC3 do PMIC AXP223 (`reg_dcdc3`, `vdd-cpu`), limitado no DTS do GA36 a
   **1,04 V a 1,32 V** (`regulator-min/max-microvolt`).
@@ -77,5 +78,9 @@ também (~3 min, boot 234): a tensão da CPU **não** é a causa; sobram o core,
   imagem do GA36) para confirmar que o kernel pede 1,20 V e o PMIC entrega.
 - Subir a tensão de 912/1008 MHz para 1,25–1,30 V (dentro do limite de 1,32 V do DTS), por patch
   do DTS do GA36, e repetir o teste.
-- Habilitar 1104/1200 MHz a 1,32 V só no GA36 (como o upstream recomenda, por placa) — mais
-  desempenho, mais calor e bateria; só depois de a estabilidade estar resolvida.
+- ~~Habilitar 1104/1200 MHz a 1,32 V só no GA36~~: feito na `game-experience-tuning` 12.1.
+- O driver do AXP223 não declara a velocidade de subida do DCDC3 (`axp20x-regulator.c` só a tem
+  no AXP209), então o kernel não espera a tensão estabilizar antes de subir o clock (salto de até
+  280 mV, de 1,04 para 1,32 V). Se aparecer travamento em troca rápida de clock, a saída é
+  `regulator-settling-time-up-us` no `&reg_dcdc3`. `regulator-ramp-delay` **não** serve: o
+  driver responde `-ENOTSUPP` e o regulador nem é registrado.
