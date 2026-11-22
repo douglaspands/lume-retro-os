@@ -67,6 +67,14 @@ def test_fixed_config_holds_only_what_keeps_the_system_working():
     assert not _keys(CFG) & _keys(FACTORY)
 
 
+def test_only_the_save_state_pop_up_of_retroarch_is_on():
+    # device-fixes 9.8 turns RetroArch's pop-ups off; the save state one stays on until the
+    # Lume screen shows its own (the user, 2026-11-22; P-99)
+    on = {k for k in _keys(CFG) if k.startswith("notification_show_")
+          and f'{k} = "true"' in CFG}
+    assert on == {"notification_show_save_state"}
+
+
 def test_only_the_installed_cores_info_files_are_read():
     # 15.1: RetroArch reads every info file on each start; the image keeps only the ones of
     # the installed cores and points RetroArch there
