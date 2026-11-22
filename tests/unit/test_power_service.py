@@ -179,12 +179,15 @@ class Service:
     def sysfs(self, rel):
         return (self.sys / rel).read_text().strip()
 
-    def set_battery(self, capacity, status="Discharging", mv=None, vfile="voltage_now"):
+    def set_battery(self, capacity, status="Discharging", mv=None, vfile="voltage_now",
+                    ua=None, ifile="current_now"):
         bat = self.sys / "class/power_supply/axp20x-battery"
         (bat / "capacity").write_text(f"{capacity}\n")
         (bat / "status").write_text(f"{status}\n")
         if mv is not None:
             (bat / vfile).write_text(f"{mv * 1000}\n")
+        if ua is not None:
+            (bat / ifile).write_text(f"{ua}\n")
 
     def set_card_mode(self, mode):
         self.mounts.write_text(f"/dev/mmcblk0p3 {self.card_dir} exfat {mode},relatime 0 0\n")
@@ -398,10 +401,10 @@ def test_power_state_content(tmp_path, services):
 
 
 def test_battery_default_line_without_battery_entry(tmp_path, services):
-    conf = R36S_CONF.read_text().replace("battery warn=10 critical=5 critical_mv=3450", "")
+    conf = R36S_CONF.read_text().replace("battery warn=10 critical=5 critical_mv=3450 ir_mohm=110", "")
     assert not any(line.split("#")[0].split()[:1] == ["battery"] for line in conf.splitlines())
     s = services(tmp_path, conf=conf, board="r36s").start()
-    assert "battery default warn=10 critical=5 critical_mv=3450" in s.state()
+    assert "battery default warn=10 critical=5 critical_mv=3450 ir_mohm=110" in s.state()
     assert not any(x.startswith("game_min") for x in s.state())
 
 
@@ -532,7 +535,7 @@ def test_critical_needs_two_readings_in_a_row_while_discharging(tmp_path, servic
     s.send("menu")
     s.wait_event("profile: menu -> menu", count=4)
     assert s.poweroff.read_text() == "off\n"  # only once
-    assert "power OK shutdown: battery critical (2%, ? mV)" in s.events()
+    assert "power OK shutdown: battery critical (2%, ? mV, est ? mV)" in s.events()
 
 
 def test_suspend_applies_the_lowest_and_resume_restores_the_exact_scenario(tmp_path, services):
@@ -579,7 +582,7 @@ def test_critical_battery_during_the_suspend_powers_off(tmp_path, services):
     assert not s.poweroff.exists()
     s.set_battery(2)  # the ticks keep reading the battery: two readings in a row
     s.wait(lambda: s.poweroff.exists(), "poweroff during the suspend", timeout=6)
-    assert "power OK shutdown: battery critical (2%, ? mV)" in s.events()
+    assert "power OK shutdown: battery critical (2%, ? mV, est ? mV)" in s.events()
 
 
 def test_battery_read_on_the_tick_without_messages(tmp_path, services):
@@ -604,7 +607,7 @@ def test_critical_by_capacity_writes_the_mark_before_the_poweroff(tmp_path, serv
     s.send("idle")
     s.wait_event("shutdown: battery critical")
     s.wait(lambda: s.poweroff.exists(), "poweroff")
-    assert "power OK shutdown: battery critical (5%, 3700 mV)" in s.events()
+    assert "power OK shutdown: battery critical (5%, 3700 mV, est 3700 mV)" in s.events()
     assert mark.read_text() == "7\n"  # the boot number of this boot
     assert (tmp_path / "mark-at-poweroff").read_text() == "7\n"
     assert not list(s.card_logs.glob("*.tmp"))
@@ -618,7 +621,7 @@ def test_critical_by_voltage_with_the_gauge_still_high(tmp_path, services):
     s.send("idle")
     s.wait_event("shutdown: battery critical")
     s.wait(lambda: s.poweroff.exists(), "poweroff")
-    assert "power OK shutdown: battery critical (40%, 3450 mV)" in s.events()
+    assert "power OK shutdown: battery critical (40%, 3450 mV, est 3450 mV)" in s.events()
     assert not any("warning" in e for e in s.events())  # 40% is above the warning
     assert (s.card_logs / ".lowbattery-r36s").read_text() == "7\n"
 
@@ -629,7 +632,7 @@ def test_the_rk817_voltage_avg_counts_too(tmp_path, services):
     s.send("menu")
     s.wait_event("profile: menu -> menu")
     s.send("idle")
-    s.wait_event("shutdown: battery critical (30%, 3400 mV)")
+    s.wait_event("shutdown: battery critical (30%, 3400 mV, est 3400 mV)")
 
 
 def test_a_single_voltage_spike_does_not_shut_down(tmp_path, services):
@@ -667,25 +670,72 @@ def test_not_charging_without_a_charger_online_is_discharging(tmp_path, services
     s.start()
     s.set_battery(40, "Not charging", mv=3400)
     s.wait(lambda: s.poweroff.exists(), "poweroff with Not charging and no charger", timeout=6)
-    assert "power OK shutdown: battery critical (40%, 3400 mV)" in s.events()
+    assert "power OK shutdown: battery critical (40%, 3400 mV, est 3400 mV)" in s.events()
     assert (s.card_logs / ".lowbattery-r36s").read_text() == "7\n"
 
 
-def test_not_charging_with_a_charger_online_never_shuts_down(tmp_path, services):
+def test_not_charging_with_a_charger_online_ignores_the_percent(tmp_path, services):
+    # right after a deep discharge the gauge reads about 0% while it charges
     s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
     (s.sys / "class/power_supply/axp20x-usb/online").write_text("1\n")
     s.start()
-    s.set_battery(1, "Not charging", mv=3300)
+    s.set_battery(1, "Not charging", mv=3800)
     time.sleep(2.5)  # two ticks or more
     assert not s.poweroff.exists()
     assert not any("shutdown" in e or "warning" in e for e in s.events())
+
+
+def test_not_charging_with_a_weak_charger_shuts_down_on_the_voltage(tmp_path, services):
+    # task 14.1: a weak PC charger that cannot hold the battery still gets the shutdown
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    (s.sys / "class/power_supply/axp20x-usb/online").write_text("1\n")
+    s.start()
+    s.set_battery(40, "Not charging", mv=3400)
+    s.wait(lambda: s.poweroff.exists(), "poweroff on the voltage with a charger", timeout=6)
+    assert "power OK shutdown: battery critical (?%, 3400 mV, est 3400 mV)" in s.events()
+
+
+def test_the_voltage_is_compensated_for_the_load_current(tmp_path, services):
+    # boot 253 of task 14.1: 3.42 V at 1.5 A out is a battery near 3.585 V at rest
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1).start()
+    s.set_battery(53, mv=3420, vfile="voltage_avg", ua=-1500000, ifile="current_avg")
+    time.sleep(2.5)
+    assert not s.poweroff.exists()
+    # 3.35 V at 0.9 A out: est 3.449 V, at the limit
+    s.set_battery(53, mv=3350, vfile="voltage_avg", ua=-900000, ifile="current_avg")
+    s.wait(lambda: s.poweroff.exists(), "poweroff on the estimate", timeout=6)
+    assert "power OK shutdown: battery critical (53%, 3350 mV, est 3449 mV)" in s.events()
+
+
+def test_a_charge_current_lowers_the_estimate(tmp_path, services):
+    # AXP current_now: positive while charging; a weak charger flips the status
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1).start()
+    s.set_battery(30, mv=3500, ua=500000, ifile="current_now")
+    s.wait(lambda: s.poweroff.exists(), "poweroff", timeout=6)
+    assert "power OK shutdown: battery critical (30%, 3500 mV, est 3445 mV)" in s.events()
+
+
+def test_ir_mohm_0_and_a_garbage_current_mean_no_compensation(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1,
+                 card="battery warn=10 critical=5 critical_mv=3450 ir_mohm=0\n")
+    s.start()
+    assert "battery card warn=10 critical=5 critical_mv=3450 ir_mohm=0" in s.state()
+    s.set_battery(53, mv=3420, ua=-1500000, ifile="current_now")
+    s.wait(lambda: s.poweroff.exists(), "poweroff without compensation", timeout=6)
+    assert "power OK shutdown: battery critical (53%, 3420 mV, est 3420 mV)" in s.events()
+    (tmp_path / "b").mkdir()
+    t = services(tmp_path / "b", conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    t.start()
+    t.set_battery(53, mv=3420, ua="-1.5", ifile="current_now")
+    t.wait(lambda: t.poweroff.exists(), "poweroff with a garbage current", timeout=6)
+    assert "power OK shutdown: battery critical (53%, 3420 mV, est 3420 mV)" in t.events()
 
 
 def test_charging_never_shuts_down_even_under_both_limits(tmp_path, services):
     s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
     (s.sys / "class/power_supply/axp20x-usb/online").write_text("1\n")  # the charger
     s.start()
-    for st in ("Charging", "Full", "Not charging"):
+    for st in ("Charging", "Full"):
         s.set_battery(1, st, mv=3300)
         time.sleep(2.5)  # two ticks or more
     assert not s.poweroff.exists()
@@ -724,7 +774,7 @@ def test_critical_mv_from_the_card_and_switched_off(tmp_path, services):
     s.send("reload")
     s.set_battery(40, mv=3550)
     s.wait(lambda: s.poweroff.exists(), "poweroff at the card's 3600 mV", timeout=6)
-    assert "power OK shutdown: battery critical (40%, 3550 mV)" in s.events()
+    assert "power OK shutdown: battery critical (40%, 3550 mV, est 3550 mV)" in s.events()
 
 
 def test_idle_service_does_not_spin(tmp_path, services):
@@ -1108,7 +1158,7 @@ def test_ga36_conf_initial_values():
     # on the kernel default until P-108
     r36s = [line.split("#")[0].split() for line in R36S_CONF.read_text().splitlines()]
     assert [e for e in r36s if e] == [
-        ["battery", "warn=10", "critical=5", "critical_mv=3450"],
+        ["battery", "warn=10", "critical=5", "critical_mv=3450", "ir_mohm=110"],
         ["profile", "menu", "governor=schedutil", "rate_limit_us=100000"],
         ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"],
     ]

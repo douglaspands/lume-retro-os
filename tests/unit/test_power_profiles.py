@@ -247,7 +247,14 @@ def test_battery_critical_mv_is_optional_and_checked(tmp_path):
                      ("battery warn=10 critical=5 critical_mv=4001\n", False),
                      ("battery warn=10 critical=5 critical_mv=3.4\n", False),
                      ("battery warn=10 critical=5 critical_mv=\n", False),
-                     ("battery warn=10 critical=5 critical_v=3450\n", False)):
+                     ("battery warn=10 critical=5 critical_v=3450\n", False),
+                     ("battery warn=10 critical=5 ir_mohm=0\n", True),
+                     ("battery warn=10 critical=5 critical_mv=3450 ir_mohm=110\n", True),
+                     ("battery warn=10 critical=5 ir_mohm=500\n", True),
+                     ("battery warn=10 critical=5 ir_mohm=501\n", False),
+                     ("battery warn=10 critical=5 ir_mohm=-5\n", False),
+                     ("battery warn=10 critical=5 ir_mohm=0110\n", False),
+                     ("battery warn=10 critical=5 ir_mohm=\n", False)):
         c = write(tmp_path / "power.conf", card)
         rc, out, _ = run(sys, f'pp_load "{img}" "{c}"')
         got = lines(out)
@@ -256,7 +263,7 @@ def test_battery_critical_mv_is_optional_and_checked(tmp_path):
         else:
             assert rc == 1, card
             assert ("refused card battery - battery needs warn=<0..100> critical=<=warn> "
-                    "[critical_mv=<0|3000..4000>]") in got, (card, got)
+                    "[critical_mv=<0|3000..4000>] [ir_mohm=<0..500>]") in got, (card, got)
             # the image line stays in force
             assert "battery image warn=10 critical=5 critical_mv=3450" in got, (card, got)
 

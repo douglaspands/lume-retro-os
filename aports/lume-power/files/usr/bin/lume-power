@@ -15,7 +15,8 @@
 #   `read -t` sleeps until a message or the timeout and never sees an end of file (no busy
 #   loop when no writer is connected);
 # - wakes up on each message and at most every $PW_TICK s (60) to read the battery (D7): two
-#   readings in a row at or under `critical` (%) or `critical_mv` (mV) power the console off,
+#   readings in a row at or under `critical` (%) or `critical_mv` (mV, on the open-circuit
+#   estimate v - I x `ir_mohm`) power the console off,
 #   with the cause marked on the card first (P-122, pw_battery);
 # - applies a profile on top of the kernel default captured at its first start in this boot
 #   (governor, cpuinfo_min/max, every core, the GPU devfreq max_freq), in the D4 order, never
@@ -470,16 +471,19 @@ pw_load() {
 	PW_WARN=10
 	PW_CRITICAL=5
 	PW_CRIT_MV=3450
+	# internal resistance for the open-circuit estimate (task 14.1: 80-165 mOhm measured)
+	PW_IR_MOHM=110
 	if pw_rec battery; then
 		for kv in $PW_F; do
 			case $kv in
 			warn=*) PW_WARN=${kv#warn=} ;;
 			critical=*) PW_CRITICAL=${kv#critical=} ;;
 			critical_mv=*) PW_CRIT_MV=${kv#critical_mv=} ;;
+			ir_mohm=*) PW_IR_MOHM=${kv#ir_mohm=} ;;
 			esac
 		done
 	else
-		PW_HEAD="$PW_HEAD${PW_NL}battery default warn=$PW_WARN critical=$PW_CRITICAL critical_mv=$PW_CRIT_MV"
+		PW_HEAD="$PW_HEAD${PW_NL}battery default warn=$PW_WARN critical=$PW_CRITICAL critical_mv=$PW_CRIT_MV ir_mohm=$PW_IR_MOHM"
 	fi
 	[ "$PW_ENABLED" = 1 ] || pw_event OK "disabled: enabled 0"
 }
@@ -695,7 +699,7 @@ pw_lowbat_mark() {
 }
 
 pw_battery() {
-	local cap st mv crit=0
+	local cap st mv uv ua est crit=0 vonly=0
 	[ "$PW_DOWN" != 1 ] || return 0
 	if [ -z "$PW_BAT" ] || [ ! -r "$PW_BAT/status" ]; then
 		pw_battery_find || return 0
@@ -707,11 +711,11 @@ pw_battery() {
 	"Not charging")
 		# the RK817 says so when its average current reads 0 (stale near empty), the AXP when
 		# no discharge current flows: discharging unless a charger is online, as the initramfs
-		# boot guard decides (initramfs/lib/battery.sh)
-		if pw_charger_online; then
-			PW_CRITN=0
-			return 0
-		fi
+		# boot guard decides (initramfs/lib/battery.sh). With a charger online only the
+		# estimated voltage counts: a weak charger that cannot hold the battery still gets the
+		# protective shutdown, while the gauge's percent (about 0 after a deep discharge) does
+		# not shut a charging console down
+		! pw_charger_online || vonly=1
 		;;
 	Charging | Full)
 		PW_WARNED=0 PW_CRITN=0
@@ -722,27 +726,42 @@ pw_battery() {
 		return 0
 		;;
 	esac
-	pw_read "$PW_BAT/capacity"
-	cap=$PW_V
-	pp_is_uint "$cap" || cap=
+	cap=
+	if [ "$vonly" = 0 ]; then
+		pw_read "$PW_BAT/capacity"
+		cap=$PW_V
+		pp_is_uint "$cap" || cap=
+	fi
 	# the voltage in mV: voltage_now, or voltage_avg on the RK817 of the R36S (it has no
 	# voltage_now, as lume-logd reads it); below 2.5 V it is no reading (0 before a measurement)
 	pw_read "$PW_BAT/voltage_now"
 	[ -n "$PW_V" ] || pw_read "$PW_BAT/voltage_avg"
-	mv=
-	! pp_is_uint "$PW_V" || [ "$PW_V" -lt 2500000 ] || mv=$((PW_V / 1000))
+	mv= uv=
+	! pp_is_uint "$PW_V" || [ "$PW_V" -lt 2500000 ] || uv=$PW_V
+	[ -z "$uv" ] || mv=$((uv / 1000))
+	# the open-circuit estimate (task 14.1: the voltage sags 80-165 mOhm under load):
+	# est = v - I x ir_mohm, with the power_supply sign of both drivers (rk817 current_avg and
+	# axp20x current_now: positive charging, negative discharging), so a discharge raises it and
+	# a charge lowers it; current_now, else current_avg; no current reading, no compensation
+	pw_read "$PW_BAT/current_now"
+	[ -n "$PW_V" ] || pw_read "$PW_BAT/current_avg"
+	ua=$PW_V
+	pp_is_uint "${ua#-}" || ua=
+	est=$mv
+	# mA x mOhm = uV
+	[ -z "$uv" ] || [ -z "$ua" ] || est=$(((uv - ua / 1000 * PW_IR_MOHM) / 1000))
 	[ -n "$cap$mv" ] || return 0
 	# critical at or under either limit, whichever comes first: the fuel gauge is not reliable
 	# near empty, the voltage is what the PMIC cuts on (P-122)
 	[ -z "$cap" ] || [ "$cap" -gt "$PW_CRITICAL" ] || crit=1
-	[ -z "$mv" ] || [ "$PW_CRIT_MV" = 0 ] || [ "$mv" -gt "$PW_CRIT_MV" ] || crit=1
+	[ -z "$est" ] || [ "$PW_CRIT_MV" = 0 ] || [ "$est" -gt "$PW_CRIT_MV" ] || crit=1
 	if [ "$crit" = 1 ]; then
 		# two readings in a row (a load spike is not the end of the battery); the second one
 		# comes PW_CRIT_TICK s after the first (priority_wait), not a whole PW_TICK
 		PW_CRITN=$((PW_CRITN + 1))
 		if [ "$PW_CRITN" -ge 2 ]; then
 			PW_DOWN=1
-			pw_event OK "shutdown: battery critical (${cap:-?}%, ${mv:-?} mV)"
+			pw_event OK "shutdown: battery critical (${cap:-?}%, ${mv:-?} mV, est ${est:-?} mV)"
 			pw_lowbat_mark
 			$PW_POWEROFF 3>&-
 			return 0

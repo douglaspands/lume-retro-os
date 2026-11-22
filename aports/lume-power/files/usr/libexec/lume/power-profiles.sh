@@ -13,8 +13,9 @@
 #   core <core> <profile>         exception per libretro core
 #   game <key> <profile>          profile of one game (D18); ONLY in the card file. <key> is the
 #                                 16 hex digits of lume_core::power::game_key (never a name)
-#   battery warn=<%> critical=<%> [critical_mv=<mV>]   critical_mv: 0 (off) or 3000..4000,
-#                                 default 3450 (lume-power)
+#   battery warn=<%> critical=<%> [critical_mv=<mV>] [ir_mohm=<mOhm>]
+#                                 critical_mv: 0 (off) or 3000..4000, default 3450; ir_mohm:
+#                                 0..500 (0: no compensation), default 110 (lume-power)
 #   enabled 0|1
 #   idle after=<seconds>          0 disables
 #   limit game_min=<khz>          game clock floor; ONLY in the image file (ignored on the card)
@@ -323,11 +324,20 @@ _pp_validate() {
 					_pv_bad=1
 				fi
 				;;
+			# optional internal resistance in mOhm for the voltage estimate: 0..500, 0 = none
+			ir_mohm=*)
+				_pv_ir=${_pv_kv#ir_mohm=}
+				# no leading zero: lume-power uses it in shell arithmetic (010 would be octal)
+				case $_pv_ir in 0?*) _pv_ir=x ;; esac
+				if ! pp_is_uint "$_pv_ir" || [ ${#_pv_ir} -gt 3 ] || [ "$_pv_ir" -gt 500 ]; then
+					_pv_bad=1
+				fi
+				;;
 			*) _pv_bad=1 ;;
 			esac
 		done
 		if [ $_pv_bad = 1 ] || ! pp_is_uint "$_pv_w" || ! pp_is_uint "$_pv_c" || [ "$_pv_w" -gt 100 ] || [ "$_pv_c" -gt "$_pv_w" ]; then
-			_pp_no "battery needs warn=<0..100> critical=<=warn> [critical_mv=<0|3000..4000>]"
+			_pp_no "battery needs warn=<0..100> critical=<=warn> [critical_mv=<0|3000..4000>] [ir_mohm=<0..500>]"
 		fi
 		;;
 	idle)
