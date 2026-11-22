@@ -3,13 +3,15 @@
  *
  * The scale is perceptual: a percent is a gain in dB under the loudest clean position of
  * the control, not a share of its raw range. 100 = the loudest clean position (0 dB), each
- * 5% is 1.5 to 3 dB, 5% is about -39 dB (the useful end), 0 = mute (the control at its
- * minimum and the output switch off; the caller does the switch).
+ * 5% is 1.5 to 3 dB on the GA36 curve, 5% is about -39 dB (the useful end), 0 = mute (the
+ * control at its minimum and the output switch off; the caller does the switch). The R36S
+ * has its own curve (task 13.2): 5% is -70.5 dB, steps of 1.5 to 4.5 dB.
  *
- * The same curve table lives in lume/lume-ui/src/volume.rs (the launcher shows and sets the
- * same percent); tests/unit/test_volume_scale.py checks that the two tables agree. Each
- * control is data: raw range, the raw of 0 dB (the loudest clean one) and the milli-dB of
- * one raw step.
+ * The same curve tables live in lume/lume-ui/src/volume.rs (the launcher shows and sets the
+ * same percent) and in lume-audio's volume.sh; tests/unit/test_volume_scale.py checks that
+ * they agree. Each control is data: raw range, the raw of 0 dB (the loudest clean one), the
+ * milli-dB of one raw step and its curve (the "mixer_scale" line of the profile picks the
+ * R36S one with a fifth word, "r36s").
  *
  * Level file: ROMS/system/audio/level-<output>, output = speaker | headphones; one decimal
  * integer 0-100 and a newline. The GA36 uses only "speaker" (its jack has a mechanical
@@ -18,48 +20,66 @@
 #ifndef LUME_VOLUME_H
 #define LUME_VOLUME_H
 
+#include <stddef.h>
+
 #define VOL_STEP_PCT 5
 #define VOL_POINTS 21
 #define VOL_DEFAULT_PCT 70	/* when no level file exists and the old level cannot be read */
 
-/* gain in milli-dB at 0%, 5%, 10% ... 100% (index = percent / 5); 0% is mute, its value
- * only keeps the table regular */
+/* GA36 curve (the default one): gain in milli-dB at 0%, 5%, 10% ... 100% (index = percent /
+ * 5); 0% is mute, its value only keeps the table regular */
 static const int vol_curve_mdb[VOL_POINTS] = {
 	-96000, -39000, -36000, -33000, -30000, -28000, -26000, -24000, -22000, -20000, -18000,
 	-16000, -14000, -12000, -10000, -8000, -6000, -4500, -3000, -1500, 0,
+};
+
+/* R36S curve (task 13.2, measured on the R36S by ear on 2026-11-22): the useful range is
+ * 70.5 dB under the reference (5% is -70.5 dB, raw 42 of the Master), steps of 1.5 dB at the
+ * top growing to 4.5 dB at the bottom */
+static const int vol_curve_r36s_mdb[VOL_POINTS] = {
+	-96000, -70500, -66000, -61500, -57000, -52500, -48000, -43500, -39000, -35000, -31000,
+	-27000, -23000, -19000, -15500, -12000, -9000, -6000, -3500, -1500, 0,
 };
 
 struct vol_control {
 	int lo, hi;	/* raw limits as amixer prints them */
 	int ref;	/* raw of 0 dB: the loudest clean position */
 	int mdb_step;	/* milli-dB of one raw step */
+	const int *curve;	/* gain table of the control; NULL is the GA36 one */
 };
+
+static inline const int *vol_curve_of(const struct vol_control *c)
+{
+	return c->curve ? c->curve : vol_curve_mdb;
+}
 
 /* GA36 analog headphone gain (also feeds the speaker amplifier): 0-63, 1 dB per step (the
  * driver's TLV, 63 is 0 dB), 54 (-9 dB) is the loudest clean one on the speaker with a
  * full-scale game (judged by the user, 2026-11-18; 55 and up distort) */
-static const struct vol_control VOL_GA36_HEADPHONE = { 0, 63, 54, 1000 };
+static const struct vol_control VOL_GA36_HEADPHONE = { 0, 63, 54, 1000, NULL };
 /* R36S digital Master of the RK817 (rk817_codec.c: 0-255, -95 dB .. 0 dB, so 0.3725 dB per
- * step), kept until the 2.5 R36S measurement */
-static const struct vol_control VOL_R36S_MASTER = { 0, 255, 255, 373 };
+ * step). Measured by ear on 2026-11-22 (task 13.2) with a game on the speaker: 0 dB (raw 255)
+ * distorts, the loudest clean one is -9 dB = raw 231, so that is the ref; the minimum has to
+ * be about -79 dB = raw 42, 70.5 dB under the ref, hence its own curve. */
+static const struct vol_control VOL_R36S_MASTER = { 0, 255, 231, 373, vol_curve_r36s_mdb };
 /* GA36 digital DAC, the control of the old volume: 0-192, 0.75 dB per step, 160 is 0 dB */
-static const struct vol_control VOL_GA36_DAC_OLD = { 0, 192, 160, 750 };
+static const struct vol_control VOL_GA36_DAC_OLD = { 0, 192, 160, 750, NULL };
 
 /* Gain of a percent in milli-dB (<= 0); 1-4% hold the 5% gain, 0 is mute (the lowest value). */
-static inline int vol_db(int pct)
+static inline int vol_db(const int *t, int pct)
 {
 	int i, f;
 
 	if (pct <= 0)
-		return vol_curve_mdb[0];
+		return t[0];
 	if (pct >= 100)
 		return 0;
 	if (pct < VOL_STEP_PCT)
-		return vol_curve_mdb[1];
+		return t[1];
 	i = pct / VOL_STEP_PCT;
 	f = pct % VOL_STEP_PCT;
 	/* linear in dB between two table points, rounded to the nearest milli-dB */
-	return vol_curve_mdb[i] + (f * (vol_curve_mdb[i + 1] - vol_curve_mdb[i]) + VOL_STEP_PCT / 2) / VOL_STEP_PCT;
+	return t[i] + (f * (t[i + 1] - t[i]) + VOL_STEP_PCT / 2) / VOL_STEP_PCT;
 }
 
 /* The raw position of a percent: 0 is the minimum, any other percent stays above it. */
@@ -69,7 +89,7 @@ static inline int vol_raw(const struct vol_control *c, int pct)
 
 	if (pct <= 0)
 		return c->lo;
-	db = vol_db(pct);
+	db = vol_db(vol_curve_of(c), pct);
 	raw = c->ref - (-db + c->mdb_step / 2) / c->mdb_step;
 	if (raw > c->ref)
 		raw = c->ref;
@@ -79,12 +99,12 @@ static inline int vol_raw(const struct vol_control *c, int pct)
 }
 
 /* The percent (1-100) nearest to a gain in milli-dB; ties go to the lower percent. */
-static inline int vol_pct_from_db(int mdb)
+static inline int vol_pct_from_db(const int *t, int mdb)
 {
 	int p, best = 1, bd = 1 << 30;
 
 	for (p = 1; p <= 100; p++) {
-		int d = vol_db(p) - mdb;
+		int d = vol_db(t, p) - mdb;
 
 		if (d < 0)
 			d = -d;
@@ -104,7 +124,7 @@ static inline int vol_pct_from_raw(const struct vol_control *c, int raw)
 		return 0;
 	if (raw >= c->ref)
 		return 100;
-	return vol_pct_from_db((raw - c->ref) * c->mdb_step);
+	return vol_pct_from_db(vol_curve_of(c), (raw - c->ref) * c->mdb_step);
 }
 
 /* One key step of `step` percent, on the grid of the step: up from 87 is 90, down from 87

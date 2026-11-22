@@ -110,7 +110,7 @@ out=$(BOARD_FILE="$W/board" $MIXER)
 rc=$?
 check "r36s: exit 0 when every control is set" '[ "$rc" = 0 ]'
 check "r36s: playback mux on the speaker" 'grep -qxF -e "-c rk817int -q sset Playback Mux SPK" "$FAKE_LOG"'
-check "r36s: no file: the default 70% on the Master (228), as the jack service" 'grep -qxF -e "-c rk817int -q sset Master 228" "$FAKE_LOG"'
+check "r36s: no file: the default 70% on the Master (189, R36S curve of task 13.2), as the jack service" 'grep -qxF -e "-c rk817int -q sset Master 189" "$FAKE_LOG"'
 check "r36s: speaker pin switch on" 'grep -qxF -e "-c rk817int -q sset Internal Speakers on" "$FAKE_LOG"'
 check "r36s: no headphone switch (it does not exist on the card)" '! grep -q "sset Headphones" "$FAKE_LOG"'
 check "r36s: only the speaker is a pin switch in the DTS" 'grep -q "simple-audio-card,pin-switches = \"Internal Speakers\";" board/r36s/dts/rk3326-r36s-v5.dts'
@@ -120,11 +120,12 @@ echo 50 > "$W/audio/level-speaker"
 echo 100 > "$W/audio/level-headphones"
 : > "$FAKE_LOG"
 BOARD_FILE="$W/board" $MIXER >/dev/null
-check "r36s: the speaker level (50% = Master 207), not the headphones one" 'grep -qxF -e "-c rk817int -q sset Master 207" "$FAKE_LOG"'
+check "r36s: the speaker level (50% = Master 148, task 13.2), not the headphones one" 'grep -qxF -e "-c rk817int -q sset Master 148" "$FAKE_LOG"'
 echo 0 > "$W/audio/level-speaker"
 : > "$FAKE_LOG"
 BOARD_FILE="$W/board" $MIXER >/dev/null
 check "r36s: 0% is the Master minimum" 'grep -qxF -e "-c rk817int -q sset Master 0" "$FAKE_LOG"'
+check "r36s: boot at 0% leaves the speaker amplifier off (no hiss)" 'grep -qxF -e "-c rk817int -q sset Internal Speakers off" "$FAKE_LOG" && ! grep -qxF -e "-c rk817int -q sset Internal Speakers on" "$FAKE_LOG"'
 rm -f "$W/audio/level-speaker" "$W/audio/level-headphones"
 
 ### other boards: nothing is touched

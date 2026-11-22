@@ -179,10 +179,16 @@ fn ctl_and_rest(rest: &str) -> Option<(String, Vec<String>)> {
     (!ctl.is_empty()).then(|| (ctl, words[n..].iter().map(|w| w.to_string()).collect()))
 }
 
+/// "<lo> <hi> <ref> <mdB per step> [r36s]": the optional fifth word picks the R36S curve
+/// (task 13.2); without it the control uses the GA36 curve. Any other word is no control.
 fn control_of(v: &[String]) -> Option<volume::Control> {
-    let n: Vec<i32> = v.iter().map(|w| w.parse().ok()).collect::<Option<_>>()?;
+    let (nums, curve) = match v {
+        [a @ .., w] if a.len() == 4 => (a, if w == "r36s" { volume::Curve::R36s } else { return None }),
+        _ => (v, volume::Curve::Ga36),
+    };
+    let n: Vec<i32> = nums.iter().map(|w| w.parse().ok()).collect::<Option<_>>()?;
     let [lo, hi, reference, mdb_step] = n[..] else { return None };
-    (lo < reference && reference <= hi && mdb_step > 0).then_some(volume::Control { lo, hi, reference, mdb_step })
+    (lo < reference && reference <= hi && mdb_step > 0).then_some(volume::Control { lo, hi, reference, mdb_step, curve })
 }
 
 /// The mixer lines of the lume-input profile of this board ("mixer <card> <control, may
@@ -284,7 +290,9 @@ impl Mixer {
             v.push([vec![ctl.clone()], values.clone()].concat());
         }
         if let Some(amp) = &self.amp {
-            v.push(vec![amp.clone(), if pct > 0 { "on" } else { "off" }.into()]);
+            // off at 0%, and (R36S, 2026-11-22) never on while the output is the headphones
+            let on = pct > 0 && self.output_name() == "speaker";
+            v.push(vec![amp.clone(), if on { "on" } else { "off" }.into()]);
         }
         v
     }
@@ -763,8 +771,17 @@ mod tests {
         // 0% is mute: the minimum and the switch off, the amplifier off too (7.5); the DAC
         // stays on at 0 dB
         assert_eq!(ga36.set_args(0), vec![s(&["Headphone", "0", "off"]), s(&["DAC", "160", "on"]), s(&["Speaker", "off"])]);
-        // R36S: the Master on the scale, no switch, no amplifier line (until 7.1)
-        assert_eq!(profile_mixer("r36s").set_args(70), vec![s(&["Master", "228"])]);
+        // R36S: the Master on the scale, no switch; task 13.2 (2026-11-22): ref 231 and the R36S
+        // curve, 70% is -15.5 dB = raw 189 (was 228); the "Internal Speakers" amplifier is off at
+        // 0% and while the output is the headphones, on otherwise
+        let sp = |on: &str| s(&["Internal Speakers", on]);
+        let r = temp_mixer("r36s", "amp");
+        assert_eq!(r.set_args(70), vec![s(&["Master", "189"]), sp("on")]);
+        assert_eq!(r.set_args(100), vec![s(&["Master", "231"]), sp("on")]);
+        assert_eq!(r.set_args(5), vec![s(&["Master", "42"]), sp("on")]);
+        assert_eq!(r.set_args(0), vec![s(&["Master", "0"]), sp("off")]);
+        std::fs::write(&r.output_file, "headphones\n").unwrap();
+        assert_eq!(r.set_args(70), vec![s(&["Master", "189"]), sp("off")]);
         assert_eq!(profile_mixer("vm").set_args(40), vec![s(&["Master", "40%"])]);
     }
 }
