@@ -21,9 +21,9 @@
 #  - R36S: the digital "Master" of the RK817 (0-255, 255 = 0 dB) until task 7.1, with the
 #    speaker level (the jack service applies the headphones one on insertion); 70% without
 #    a file, as the jack service. Measured by ear on 2026-11-22 (task 13.2): 0 dB (255)
-#    distorts, so 100% is raw 231 (-9 dB, the loudest clean one, speaker and headphones) and
-#    5% is raw 94 (-60 dB absolute, task 13.4: the game is gone below it, only the speaker
-#    hiss is left), on the R36S curve of volume.sh.
+#    distorts, so on the speaker 100% is raw 215 (-15 dB, the loudest clean one) and 5% is
+#    raw 94 (-60 dB absolute, task 13.4: the game is gone below it, only the amplifier hiss
+#    is left), on the speaker curve of volume.sh (the headphones one is the jack service's).
 # The file is not written here (no card write on the boot path): lume-input and the
 # launcher write it on the first change.
 #
@@ -81,7 +81,7 @@ case "$board" in
 		pct=$(level_read speaker) from=level-speaker
 		[ -z "$pct" ] && pct=$VOL_DEFAULT_PCT from=default
 		echo "mixer: speaker level $pct% ($from)"
-		set_ctl "$c" 'Master' "$(vol_raw 0 231 373 "$pct" "$CURVE_R36S")"
+		set_ctl "$c" 'Master' "$(vol_raw 0 215 373 "$pct" "$CURVE_R36S_SPEAKER")"
 		# the amplifier follows the level: off at 0% or it hisses (measured 2026-11-22)
 		if [ "$pct" -gt 0 ]; then set_ctl "$c" 'Internal Speakers' on; else set_ctl "$c" 'Internal Speakers' off; fi
 		;;

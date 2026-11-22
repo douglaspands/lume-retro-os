@@ -52,16 +52,22 @@ say() {
 }
 
 # R36S digital Master of the RK817: raw 0-255, 255 is 0 dB, 373 milli-dB per step (volume.h
-# VOL_R36S_MASTER, the "mixer_scale" of r36s.conf). Measured by ear on 2026-11-22 (task 13.2):
-# 255 distorts, the loudest clean one is raw 231 (-9 dB, the ref) and the 5% end is raw 94
-# (-60 dB absolute, task 13.4: the game is gone below it, only the speaker hiss is left), on
-# the R36S curve of volume.sh. Task 7.1 replaces this control with the analog one: change
-# only raw_of_percent and set_output_gain (and the same control in r36s.conf and in the mixer
-# service).
-MASTER_LO=0 MASTER_REF=231 MASTER_STEP=373
+# VOL_R36S_SPEAKER and VOL_R36S_HEADPHONES, the "mixer_scale" and "mixer_scale_headphones" of
+# r36s.conf). Measured by ear on 2026-11-22 (tasks 13.2, 13.4): 255 distorts on both outputs.
+# Speaker: the loudest clean one is raw 215 (-15 dB, the ref) and the 5% end is raw 94 (-60 dB
+# absolute: the game is gone below it, only the amplifier hiss is left). Headphones: the ref is
+# raw 231 (-9 dB) and the 5% end is raw 105 (-56 dB absolute). Each output has its curve in
+# volume.sh. Task 7.1 replaces this control with the analog one: change only raw_of_percent
+# and set_output_gain (and the same control in r36s.conf and in the mixer service).
+MASTER_LO=0 MASTER_STEP=373
+SPEAKER_REF=215 HEADPHONES_REF=231
 
-raw_of_percent() {  # <percent> -> raw of the control
-	vol_raw "$MASTER_LO" "$MASTER_REF" "$MASTER_STEP" "$1" "$CURVE_R36S"
+raw_of_percent() {  # <speaker|headphones> <percent> -> raw of the control on that output
+	if [ "$1" = headphones ]; then
+		vol_raw "$MASTER_LO" "$HEADPHONES_REF" "$MASTER_STEP" "$2" "$CURVE_R36S_HEADPHONES"
+	else
+		vol_raw "$MASTER_LO" "$SPEAKER_REF" "$MASTER_STEP" "$2" "$CURVE_R36S_SPEAKER"
+	fi
 }
 
 set_output_gain() {  # <raw> : the one place that writes the volume control
@@ -79,7 +85,7 @@ apply_level() {  # <speaker|headphones>
 	local out=$1 pct raw
 	pct=$(level_read "$out")
 	[ -z "$pct" ] && pct=$VOL_DEFAULT_PCT
-	raw=$(raw_of_percent "$pct")
+	raw=$(raw_of_percent "$out" "$pct")
 	if set_output_gain "$raw"; then
 		say "jack: $out level $pct%, volume control $raw"
 	else

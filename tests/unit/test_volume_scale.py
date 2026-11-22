@@ -20,7 +20,8 @@ HARNESS = r"""
 #include "volume.h"
 int main(int argc, char **argv)
 {
-	const struct vol_control *c = !strcmp(argv[1], "ga36") ? &VOL_GA36_HEADPHONE : &VOL_R36S_MASTER;
+	const struct vol_control *c = !strcmp(argv[1], "r36s-speaker") ? &VOL_R36S_SPEAKER :
+		!strcmp(argv[1], "r36s-headphones") ? &VOL_R36S_HEADPHONES : &VOL_GA36_HEADPHONE;
 	int p;
 
 	for (p = 0; p <= 100; p++)
@@ -50,7 +51,7 @@ SHELL_HARNESS = r"""
 . "$1"
 p=0
 while [ $p -le 100 ]; do
-	echo "raw $p $(vol_raw 0 54 1000 $p) $(vol_raw 0 231 373 $p "$CURVE_R36S")"
+	echo "raw $p $(vol_raw 0 54 1000 $p) $(vol_raw 0 215 373 $p "$CURVE_R36S_SPEAKER") $(vol_raw 0 231 373 $p "$CURVE_R36S_HEADPHONES")"
 	p=$((p + 1))
 done
 r=0
@@ -61,9 +62,11 @@ done
 """
 
 
-def _table(text: str, r36s: bool = False) -> list[int]:
+def _table(text: str, r36s: str = "") -> list[int]:
+    """The curve table of a source: the GA36 one, or an R36S one ("speaker" or "headphones")."""
     if r36s:
-        pat = r"CURVE_R36S_MDB[^=]*=\s*\[(.*?)\];|vol_curve_r36s_mdb\[[^\]]*\]\s*=\s*\{(.*?)\};"
+        pat = (rf"CURVE_R36S_{r36s.upper()}_MDB[^=]*=\s*\[(.*?)\];|"
+               rf"vol_curve_r36s_{r36s}_mdb\[[^\]]*\]\s*=\s*\{{(.*?)\}};")
     else:
         pat = r"\bCURVE_MDB[^=]*=\s*\[(.*?)\];|\bvol_curve_mdb\[[^\]]*\]\s*=\s*\{(.*?)\};"
     body = re.search(pat, text, re.S)
@@ -93,11 +96,19 @@ def run(tmp_path_factory):
 def test_c_and_rust_curves_agree():
     c, rs = _table(HEADER.read_text()), _table(RUST.read_text())
     assert c == rs and len(c) == 21
-    # the R36S curve (task 13.2) agrees in C, Rust and the shell library
-    cr, rr = _table(HEADER.read_text(), True), _table(RUST.read_text(), True)
-    assert cr == rr and len(cr) == 21
-    shell_r36s = re.search(r'^CURVE_R36S="([^"]*)"$', SHELL_LIB.read_text(), re.M).group(1)
-    assert [int(n) for n in shell_r36s.split()] == cr
+    # the R36S curves (tasks 13.2, 13.4: one per output) agree in C, Rust and the shell library
+    for out in ("speaker", "headphones"):
+        cr, rr = _table(HEADER.read_text(), out), _table(RUST.read_text(), out)
+        assert cr == rr and len(cr) == 21, out
+        shell_r36s = re.search(rf'^CURVE_R36S_{out.upper()}="([^"]*)"$', SHELL_LIB.read_text(), re.M).group(1)
+        assert [int(n) for n in shell_r36s.split()] == cr, out
+    # the exact tables of 2026-11-22 (by ear on the R36S)
+    assert _table(HEADER.read_text(), "speaker") == [
+        -96000, -45000, -41500, -38500, -35500, -32500, -30000, -27500, -25000, -22500, -20000,
+        -17500, -15000, -13000, -11000, -9000, -7000, -5000, -3000, -1500, 0]
+    assert _table(HEADER.read_text(), "headphones") == [
+        -96000, -47000, -43500, -40000, -36500, -33000, -30000, -27500, -25000, -22500, -20000,
+        -17500, -15000, -13000, -11000, -9000, -7000, -5000, -3000, -1500, 0]
     # the GA36 table did not move with task 13.2 (bit for bit)
     assert c == [-96000, -39000, -36000, -33000, -30000, -28000, -26000, -24000, -22000, -20000, -18000,
                  -16000, -14000, -12000, -10000, -8000, -6000, -4500, -3000, -1500, 0]
@@ -107,7 +118,7 @@ def test_c_and_rust_curves_agree():
         assert f"| {i * 5} | {c[i] / 1000:.1f}".replace(".", ",") in doc, i * 5
 
 
-@pytest.mark.parametrize("console,ref,lo", [("ga36", 54, 0), ("r36s", 231, 0)])
+@pytest.mark.parametrize("console,ref,lo", [("ga36", 54, 0), ("r36s-speaker", 215, 0), ("r36s-headphones", 231, 0)])
 def test_scale_ends_and_monotonic(run, console, ref, lo):
     rows, _ = run(console)
     assert rows[0][1] == lo                    # 0 is mute: the control minimum
@@ -122,10 +133,13 @@ def test_scale_ends_and_monotonic(run, console, ref, lo):
         assert all(1500 <= s <= 3000 for s in steps)
         assert -42000 <= rows[5][0] <= -38000
     else:
-        # tasks 13.2 and 13.4 (measured 2026-11-22, speaker and headphones): 5% is -51 dB under
-        # the ref = raw 94 (-60 dB absolute, within one raw step); no 5% step above 4 dB, none
-        # under 1.5 dB, growing towards the bottom
-        assert abs(rows[5][1] - 94) <= 1 and rows[5][0] == -51000
+        # tasks 13.2 and 13.4 (measured 2026-11-22): speaker 100% is raw 215 (-15 dB) and 5% is
+        # -45 dB under it = raw 94 (-60 dB absolute); headphones 100% is raw 231 (-9 dB) and
+        # 5% is -47 dB under it = raw 105 (-56 dB absolute); each within one raw step; no 5%
+        # step above 3.5 dB at the bottom or 4 dB anywhere, none under 1.5 dB, growing
+        # towards the bottom
+        end_db, end_raw = (-45000, 94) if console == "r36s-speaker" else (-47000, 105)
+        assert abs(rows[5][1] - end_raw) <= 1 and rows[5][0] == end_db
         assert all(1500 <= s <= 4000 for s in steps)
         assert all(a >= b for a, b in zip(steps, steps[1:]))   # steps grow towards the bottom
     assert all(rows[p][2] == p or abs(rows[p][2] - p) <= 5 for p in range(5, 101))  # read back near the percent
@@ -135,6 +149,17 @@ def test_ga36_headphone_raw_values(run):
     rows, _ = run("ga36")
     # 1 dB per step (the driver's TLV), 100% is 54 (-9 dB), the loudest clean one (2026-11-18)
     assert rows[100][1] == 54 and rows[95][1] == 52 and rows[50][1] == 36 and rows[5][1] == 15
+
+
+def test_r36s_raw_per_5_percent_on_each_output(run):
+    """Tasks 13.2 and 13.4 (by ear on the R36S, 2026-11-22): the raw of every 5% on the Master."""
+    speaker = [94, 104, 112, 120, 128, 135, 141, 148, 155, 161, 168, 175, 180, 186, 191, 196, 202, 207, 211, 215]
+    headphones = [105, 114, 124, 133, 143, 151, 157, 164, 171, 177, 184, 191, 196, 202, 207, 212, 218, 223, 227, 231]
+    for console, want in (("r36s-speaker", speaker), ("r36s-headphones", headphones)):
+        rows, _ = run(console)
+        assert [rows[p][1] for p in range(5, 101, 5)] == want, console
+        assert all(rows[p][1] == want[0] for p in range(1, 5)), console   # 1-4% hold the 5% gain
+        assert rows[0][1] == 0, console
 
 
 @pytest.fixture(scope="module")
@@ -175,9 +200,11 @@ def test_shell_services_use_the_same_scale(harness_exe):
     shell_conv = {int(l.split()[1]): int(l.split()[2]) for l in out if l.startswith("conv ")}
     out = subprocess.run([str(harness_exe), "ga36"], capture_output=True, text=True, check=True).stdout
     ga36 = {int(l.split()[0]): int(l.split()[2]) for l in out.splitlines() if l[0].isdigit()}
-    out = subprocess.run([str(harness_exe), "r36s"], capture_output=True, text=True, check=True).stdout
-    r36s = {int(l.split()[0]): int(l.split()[2]) for l in out.splitlines() if l[0].isdigit()}
-    assert shell_raw == {p: (ga36[p], r36s[p]) for p in range(101)}
+    out = subprocess.run([str(harness_exe), "r36s-speaker"], capture_output=True, text=True, check=True).stdout
+    r36s_sp = {int(l.split()[0]): int(l.split()[2]) for l in out.splitlines() if l[0].isdigit()}
+    out = subprocess.run([str(harness_exe), "r36s-headphones"], capture_output=True, text=True, check=True).stdout
+    r36s_hp = {int(l.split()[0]): int(l.split()[2]) for l in out.splitlines() if l[0].isdigit()}
+    assert shell_raw == {p: (ga36[p], r36s_sp[p], r36s_hp[p]) for p in range(101)}
     assert shell_conv == {r: c for r, c in _lines(harness_exe, "convert", "conv")}
 
 

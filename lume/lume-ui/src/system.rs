@@ -157,6 +157,9 @@ pub struct Mixer {
     /// `mixer_scale` (device-fixes 7.2): the control on the perceptual scale of volume.rs,
     /// with one level per output; None: amixer's own percent (the vm)
     pub scale: Option<volume::Control>,
+    /// `mixer_scale_headphones` (R36S, task 13.4): the control description while the active
+    /// output is the headphones; None: `scale` serves every output
+    pub scale_headphones: Option<volume::Control>,
     /// `mixer_switch`: 0% turns the control's switch off, any other level on
     pub switch: bool,
     /// `mixer_keep <control> <values>`: set again with every level (GA36: DAC 160 on)
@@ -179,11 +182,19 @@ fn ctl_and_rest(rest: &str) -> Option<(String, Vec<String>)> {
     (!ctl.is_empty()).then(|| (ctl, words[n..].iter().map(|w| w.to_string()).collect()))
 }
 
-/// "<lo> <hi> <ref> <mdB per step> [r36s]": the optional fifth word picks the R36S curve
-/// (task 13.2); without it the control uses the GA36 curve. Any other word is no control.
+/// "<lo> <hi> <ref> <mdB per step> [curve]": the optional fifth word picks an R36S curve
+/// (`r36s-speaker` or `r36s-headphones`, tasks 13.2 and 13.4); without it the control uses the
+/// GA36 curve. Any other word is no control.
 fn control_of(v: &[String]) -> Option<volume::Control> {
     let (nums, curve) = match v {
-        [a @ .., w] if a.len() == 4 => (a, if w == "r36s" { volume::Curve::R36s } else { return None }),
+        [a @ .., w] if a.len() == 4 => (
+            a,
+            match w.as_str() {
+                "r36s-speaker" => volume::Curve::R36sSpeaker,
+                "r36s-headphones" => volume::Curve::R36sHeadphones,
+                _ => return None,
+            },
+        ),
         _ => (v, volume::Curve::Ga36),
     };
     let n: Vec<i32> = nums.iter().map(|w| w.parse().ok()).collect::<Option<_>>()?;
@@ -197,6 +208,7 @@ pub fn board_mixer(profile: &Path) -> Option<Mixer> {
     let text = std::fs::read_to_string(profile).ok()?;
     let mut m: Option<Mixer> = None;
     let (mut scale, mut switch, mut keep, mut old, mut amp) = (None, false, None, None, None);
+    let mut scale_hp = None;
     for line in text.lines().map(|l| l.split('#').next().unwrap_or("").trim()) {
         let (key, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         match key {
@@ -207,6 +219,7 @@ pub fn board_mixer(profile: &Path) -> Option<Mixer> {
                     card: card.to_string(),
                     ctl,
                     scale: None,
+                    scale_headphones: None,
                     switch: false,
                     keep: None,
                     amp: None,
@@ -216,6 +229,9 @@ pub fn board_mixer(profile: &Path) -> Option<Mixer> {
                 });
             }
             "mixer_scale" => scale = control_of(&rest.split_whitespace().map(String::from).collect::<Vec<_>>()),
+            "mixer_scale_headphones" => {
+                scale_hp = control_of(&rest.split_whitespace().map(String::from).collect::<Vec<_>>())
+            }
             "mixer_switch" => switch = true,
             "mixer_keep" => keep = ctl_and_rest(rest),
             "mixer_amp" => amp = Some(rest.trim().to_string()).filter(|c| !c.is_empty()),
@@ -223,7 +239,7 @@ pub fn board_mixer(profile: &Path) -> Option<Mixer> {
             _ => {}
         }
     }
-    m.map(|m| Mixer { scale, switch, keep, amp, old, ..m })
+    m.map(|m| Mixer { scale, scale_headphones: scale_hp, switch, keep, amp, old, ..m })
 }
 
 /// The first channel's raw value of an `amixer sget` output ("Playback 160 [83%]").
@@ -251,6 +267,15 @@ impl Mixer {
         if text.trim() == "headphones" { "headphones" } else { "speaker" }
     }
 
+    /// The control description of the active output (task 13.4): the headphones one while the
+    /// output is the headphones and the profile has it, else `scale`.
+    fn scale_of_output(&self) -> Option<&volume::Control> {
+        match (&self.scale_headphones, self.output_name()) {
+            (Some(h), "headphones") => Some(h),
+            _ => self.scale.as_ref(),
+        }
+    }
+
     fn level_file(&self) -> PathBuf {
         self.level_dir.join(format!("level-{}", self.output_name()))
     }
@@ -265,7 +290,7 @@ impl Mixer {
     /// it is not at its 0 dB, else the control's own position, else 70%; without a scale,
     /// amixer's own percent.
     pub fn level_with(&self, sget: impl Fn(&str) -> Option<String>) -> Option<u8> {
-        let Some(scale) = &self.scale else { return parse_percent(&sget(&self.ctl)?) };
+        let Some(scale) = self.scale_of_output() else { return parse_percent(&sget(&self.ctl)?) };
         if let Some(v) = std::fs::read_to_string(self.level_file()).ok().as_deref().and_then(parse_level) {
             return Some(v);
         }
@@ -280,7 +305,9 @@ impl Mixer {
 
     /// The amixer "sset" argument lists that apply a level (after "-c <card> -q sset").
     pub fn set_args(&self, pct: u8) -> Vec<Vec<String>> {
-        let Some(scale) = &self.scale else { return vec![vec![self.ctl.clone(), format!("{}%", pct.min(100))]] };
+        let Some(scale) = self.scale_of_output() else {
+            return vec![vec![self.ctl.clone(), format!("{}%", pct.min(100))]];
+        };
         let mut first = vec![self.ctl.clone(), volume::raw(scale, pct.min(100) as i32).to_string()];
         if self.switch {
             first.push(if pct > 0 { "on" } else { "off" }.into());
@@ -694,7 +721,9 @@ mod tests {
         assert_eq!(ga36.old, Some(("DAC".into(), volume::GA36_DAC_OLD)));
         let r36s = profile_mixer("r36s");
         assert_eq!((r36s.card.as_str(), r36s.ctl.as_str()), ("rk817int", "Master"));
-        assert_eq!(r36s.scale, Some(volume::R36S_MASTER));
+        assert_eq!(r36s.scale, Some(volume::R36S_SPEAKER));
+        assert_eq!(r36s.scale_headphones, Some(volume::R36S_HEADPHONES));
+        assert_eq!(ga36.scale_headphones, None);
         assert!(!r36s.switch && r36s.keep.is_none() && r36s.old.is_none());
         let vm = profile_mixer("vm");
         assert_eq!((vm.card.as_str(), vm.ctl.as_str(), vm.scale), ("0", "Master", None));
@@ -771,18 +800,26 @@ mod tests {
         // 0% is mute: the minimum and the switch off, the amplifier off too (7.5); the DAC
         // stays on at 0 dB
         assert_eq!(ga36.set_args(0), vec![s(&["Headphone", "0", "off"]), s(&["DAC", "160", "on"]), s(&["Speaker", "off"])]);
-        // R36S: the Master on the scale, no switch; task 13.2 (2026-11-22): ref 231 and the R36S
-        // curve (13.4: 5% is -51 dB = raw 94), 70% is -12 dB = raw 199 (was 228); the
-        // "Internal Speakers" amplifier is off at
-        // 0% and while the output is the headphones, on otherwise
+        // R36S: the Master on the scale of the active output, no switch (tasks 13.2, 13.4,
+        // 2026-11-22). Speaker: ref raw 215, 70% is -11 dB = raw 186, 5% is raw 94. Headphones:
+        // ref raw 231, 70% is -11 dB = raw 202, 5% is raw 105. The "Internal Speakers"
+        // amplifier is off at 0% and while the output is the headphones, on otherwise.
         let sp = |on: &str| s(&["Internal Speakers", on]);
         let r = temp_mixer("r36s", "amp");
-        assert_eq!(r.set_args(70), vec![s(&["Master", "199"]), sp("on")]);
-        assert_eq!(r.set_args(100), vec![s(&["Master", "231"]), sp("on")]);
+        assert_eq!(r.set_args(70), vec![s(&["Master", "186"]), sp("on")]);
+        assert_eq!(r.set_args(100), vec![s(&["Master", "215"]), sp("on")]);
         assert_eq!(r.set_args(5), vec![s(&["Master", "94"]), sp("on")]);
         assert_eq!(r.set_args(0), vec![s(&["Master", "0"]), sp("off")]);
         std::fs::write(&r.output_file, "headphones\n").unwrap();
-        assert_eq!(r.set_args(70), vec![s(&["Master", "199"]), sp("off")]);
+        assert_eq!(r.set_args(70), vec![s(&["Master", "202"]), sp("off")]);
+        assert_eq!(r.set_args(100), vec![s(&["Master", "231"]), sp("off")]);
+        assert_eq!(r.set_args(5), vec![s(&["Master", "105"]), sp("off")]);
+        // the read-back of an unsaved level uses the curve of the active output: Master raw
+        // 172 is 46% on the headphones and 58% on the speaker
+        let sget = |_: &str| Some("  Front Left: Playback 172 [67%]\n".to_string());
+        assert_eq!(r.level_with(sget), Some(46));
+        std::fs::write(&r.output_file, "speaker\n").unwrap();
+        assert_eq!(r.level_with(sget), Some(58));
         assert_eq!(profile_mixer("vm").set_args(40), vec![s(&["Master", "40%"])]);
     }
 }

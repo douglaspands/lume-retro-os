@@ -202,6 +202,9 @@ struct profile {
 	int mixer_step;	/* % of the user scale with a scale, else amixer's own percent */
 	int has_scale;	/* "mixer_scale": the control on the perceptual scale of volume.h */
 	struct vol_control scale;
+	int has_scale_hp;	/* "mixer_scale_headphones": its own control description while the
+				 * active output is the headphones (R36S, task 13.4); else `scale` */
+	struct vol_control scale_hp;
 	int mixer_switch;	/* "mixer_switch": 0% turns the control's switch off */
 	char keep_ctl[64], keep_val[64];	/* "mixer_keep <control> <values>" ("" none) */
 	char amp_ctl[64];	/* "mixer_amp <control>": the amplifier switch, off at 0% ("" none) */
@@ -379,6 +382,33 @@ static char *trim(char *s)
 	return s;
 }
 
+/* "<lo> <hi> <ref> <mdB per step> [curve]": the curve word is optional (none is the GA36
+ * curve) and is "r36s-speaker" or "r36s-headphones" (tasks 13.2, 13.4). 0 or -1. */
+static int parse_scale(const char *arg, struct vol_control *c)
+{
+	char word[24];
+	int got = sscanf(arg, "%d %d %d %d %23s", &c->lo, &c->hi, &c->ref, &c->mdb_step, word);
+
+	c->curve = NULL;
+	if (got < 4 || c->lo >= c->ref || c->ref > c->hi || c->mdb_step < 1)
+		return -1;
+	if (got == 5) {
+		if (!strcmp(word, "r36s-speaker"))
+			c->curve = vol_curve_r36s_speaker_mdb;
+		else if (!strcmp(word, "r36s-headphones"))
+			c->curve = vol_curve_r36s_headphones_mdb;
+		else
+			return -1;
+	}
+	return 0;
+}
+
+/* The control description of the active output: the headphones one when the profile has it. */
+static const struct vol_control *scale_for(const struct profile *p, const char *out)
+{
+	return p->has_scale_hp && !strcmp(out, "headphones") ? &p->scale_hp : &p->scale;
+}
+
 /* Reads a profile; prints the offending line and returns -1 on error. */
 static int load_profile(const char *path, struct profile *p)
 {
@@ -396,8 +426,7 @@ static int load_profile(const char *path, struct profile *p)
 	}
 	while (fgets(line, sizeof(line), f)) {
 		char *s, *arg, *hash;
-		char curve_name[16];
-		int a, b, got;
+		int a, b;
 
 		n++;
 		hash = strchr(line, '#');
@@ -463,18 +492,10 @@ static int load_profile(const char *path, struct profile *p)
 			memmove(p->mixer_ctl, c, strlen(c) + 1);
 			if (p->mixer_step < 1 || p->mixer_step > 25)
 				goto bad;
-		} else if (!strcmp(s, "mixer_scale") &&
-			   (got = sscanf(arg, "%d %d %d %d %15s", &p->scale.lo, &p->scale.hi, &p->scale.ref,
-					 &p->scale.mdb_step, curve_name)) >= 4) {
-			if (p->scale.lo >= p->scale.ref || p->scale.ref > p->scale.hi || p->scale.mdb_step < 1)
-				goto bad;
-			/* an optional fifth word picks the curve (task 13.2); none is the GA36 one */
-			if (got == 5) {
-				if (strcmp(curve_name, "r36s"))
-					goto bad;
-				p->scale.curve = vol_curve_r36s_mdb;
-			}
+		} else if (!strcmp(s, "mixer_scale") && parse_scale(arg, &p->scale) == 0) {
 			p->has_scale = 1;
+		} else if (!strcmp(s, "mixer_scale_headphones") && parse_scale(arg, &p->scale_hp) == 0) {
+			p->has_scale_hp = 1;
 		} else if (!strcmp(s, "mixer_switch") && !*arg) {
 			p->mixer_switch = 1;
 		} else if (!strcmp(s, "mixer_keep") &&
@@ -934,7 +955,7 @@ static void level_save(const char *out, int pct)
 /* The level when level-<output> does not exist yet (the one-time conversion of task 3.4):
  * the old control while it still holds a level of the old system (not at its 0 dB), else
  * the position of the control itself; 70% when neither can be read. */
-static int level_unsaved(const char *amixer, const struct profile *p)
+static int level_unsaved(const char *amixer, const struct profile *p, const char *out)
 {
 	int lo, hi, cur;
 
@@ -942,7 +963,7 @@ static int level_unsaved(const char *amixer, const struct profile *p)
 	    cur != p->old.ref)
 		return vol_convert_old(&p->old, cur);
 	if (mixer_get(amixer, p->mixer_card, p->mixer_ctl, &lo, &hi, &cur) == 0)
-		return vol_pct_from_raw(&p->scale, cur);
+		return vol_pct_from_raw(scale_for(p, out), cur);
 	return VOL_DEFAULT_PCT;
 }
 
@@ -954,7 +975,7 @@ static void level_apply(const char *amixer, const struct profile *p, int pct, co
 {
 	char v[32];
 
-	snprintf(v, sizeof(v), "%d%s", vol_raw(&p->scale, pct),
+	snprintf(v, sizeof(v), "%d%s", vol_raw(scale_for(p, out), pct),
 		 p->mixer_switch ? (pct > 0 ? " on" : " off") : "");
 	mixer_set(amixer, p->mixer_card, p->mixer_ctl, v);
 	if (*p->keep_ctl)
@@ -992,7 +1013,7 @@ static void volume(const struct profile *p, int up)
 		if (p->has_scale) {
 			const char *out = audio_output();
 			int saved = level_read(out);
-			int v = vol_step(saved >= 0 ? saved : level_unsaved(amixer, p), up, p->mixer_step);
+			int v = vol_step(saved >= 0 ? saved : level_unsaved(amixer, p, out), up, p->mixer_step);
 
 			level_apply(amixer, p, v, out);
 			if (v != saved)

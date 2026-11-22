@@ -659,12 +659,13 @@ def test_volume_keys_change_the_mixer_and_are_not_forwarded(r36s):
         assert c.recv(16) == b"volume"
     time.sleep(0.2)
     # device-fixes 7.2: 5% of the user scale on the Master (volume.h, 3.4); no level file and
-    # a Master that cannot be read: 70%, so 75% (-9.5 dB, raw 206), then back to 70% (raw 199);
-    # tasks 13.2 and 13.4, 2026-11-22: ref 231 and the R36S curve (was 234 and 228 on ref 255)
+    # a Master that cannot be read: 70%, so 75% (-9 dB, raw 191), then back to 70% (raw 186);
+    # tasks 13.2 and 13.4, 2026-11-22: the speaker ref 215 and its R36S curve (the output file
+    # is absent here: the speaker; was 234 and 228 on ref 255)
     # from the saved file; the speaker amplifier follows every step (on above 0%, 13.2 addition)
     assert r36s.amixer_calls() == [
-        "-c rk817int sget Master", "-c rk817int -q sset Master 206",
-        "-c rk817int -q sset Internal Speakers on", "-c rk817int -q sset Master 199",
+        "-c rk817int sget Master", "-c rk817int -q sset Master 191",
+        "-c rk817int -q sset Internal Speakers on", "-c rk817int -q sset Master 186",
         "-c rk817int -q sset Internal Speakers on"]
     assert r36s.level() == "70\n"
     assert r36s.keys() == []
@@ -682,14 +683,14 @@ def test_r36s_each_output_has_its_own_level(r36s):
     r36s.release("volume-keys", CODES["KEY_VOLUMEUP"])
     assert c.recv(16) == b"volume"
     assert r36s.ra.recv(64) == b"LUME_LEVEL right 35 4db3ff"
-    assert r36s.ctl_state("Master")[0] == 151      # 35% = -30 dB on the R36S curve of 13.4 (ref 231)
+    assert r36s.ctl_state("Master")[0] == 157      # headphones 35% = -27.5 dB under the ref 231 (13.4 headphones curve)
     assert r36s.level("headphones") == "35\n" and r36s.level("speaker") == "70\n"
     r36s.output.write_text("speaker\n")
     r36s.press("volume-keys", CODES["KEY_VOLUMEDOWN"])
     r36s.release("volume-keys", CODES["KEY_VOLUMEDOWN"])
     assert c.recv(16) == b"volume"
     assert r36s.ra.recv(64) == b"LUME_LEVEL right 65 4db3ff"
-    assert r36s.ctl_state("Master")[0] == 192      # 65% = -14.5 dB on the R36S curve of 13.4 (ref 231)
+    assert r36s.ctl_state("Master")[0] == 180      # speaker 65% = -13 dB under the ref 215 (13.4 speaker curve)
     assert r36s.level("headphones") == "35\n" and r36s.level("speaker") == "65\n"
     # an unknown word in the output file is the speaker
     r36s.output.write_text("hdmi\n")
@@ -735,9 +736,31 @@ def test_r36s_speaker_amplifier_never_comes_on_with_the_headphones(r36s):
     for key in ("KEY_VOLUMEUP", "KEY_VOLUMEUP", "KEY_VOLUMEDOWN"):
         _r36s_vol(r36s, key, c)
         assert r36s.ctl_state("Internal Speakers")[1] == "off"
-    assert r36s.ctl_state("Master")[0] == 94   # 0 -> 5 -> 10 -> 5%
+    assert r36s.ctl_state("Master")[0] == 105   # headphones: 0 -> 5 -> 10 -> 5% (raw 105)
     assert "sset Internal Speakers on" not in "\n".join(r36s.amixer_calls())
     c.close()
+
+
+@pytest.mark.parametrize("output,pct,raw", [("speaker", 60, 175), ("headphones", 50, 177)])
+def test_r36s_unsaved_level_reads_back_on_the_curve_of_the_active_output(r36s, output, pct, raw):
+    # no level file: the Master (raw 172) is 58% on the speaker curve and 46% on the headphones
+    # one, so a key up is 60% (raw 175 on ref 215) or 50% (raw 177 on ref 231), task 13.4
+    c = r36s.client()
+    r36s.output.write_text(f"{output}\n")
+    r36s.ctl("Master", 172, lim="0 - 255")
+    _r36s_vol(r36s, "KEY_VOLUMEUP", c)
+    assert r36s.ctl_state("Master")[0] == raw
+    assert r36s.level(output) == f"{pct}\n"
+    c.close()
+
+
+def test_r36s_profile_has_a_control_per_output():
+    prof = _profile("r36s")
+    assert re.search(r"^mixer_scale 0 255 215 373 r36s-speaker$", prof, re.M)
+    assert re.search(r"^mixer_scale_headphones 0 255 231 373 r36s-headphones$", prof, re.M)
+    # the GA36 profile is untouched: one control, the default curve
+    assert re.search(r"^mixer_scale 0 63 54 1000$", _profile("ga36"), re.M)
+    assert "mixer_scale_headphones" not in _profile("ga36")
 
 
 def test_fn_volume_keys_change_the_backlight(r36s):
@@ -1099,6 +1122,8 @@ def test_ga36_full_scale_in_5_percent_steps(daemon_exe, tmp_path):
 def test_bad_mixer_scale_lines_are_refused(daemon_exe, tmp_path):
     for line in ("mixer_scale 63 0 63 1500", "mixer_scale 0 63 64 1500", "mixer_scale 0 63 63 0",
                  "mixer_scale 0 63 54 1000 nope",   # unknown curve word (task 13.2)
+                 "mixer_scale 0 63 54 1000 r36s",   # the one-curve word of 13.2 is gone (13.4)
+                 "mixer_scale_headphones 0 255 255 373 nope",
                  "mixer_switch on", "mixer_amp", "mixer_keep 160 on", "mixer_old DAC 0 192 160"):
         prof = tmp_path / "p.conf"
         prof.write_text(f"name Pad\nsource Pad\npassthrough\n{line}\n")

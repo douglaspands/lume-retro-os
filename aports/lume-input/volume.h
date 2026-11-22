@@ -5,13 +5,15 @@
  * the control, not a share of its raw range. 100 = the loudest clean position (0 dB), each
  * 5% is 1.5 to 3 dB on the GA36 curve, 5% is about -39 dB (the useful end), 0 = mute (the
  * control at its minimum and the output switch off; the caller does the switch). The R36S
- * has its own curve (tasks 13.2, 13.4): 5% is -51 dB, steps of 1.5 to 4 dB.
+ * has one curve per output (tasks 13.2, 13.4): 5% is -45 dB (speaker) or -47 dB (headphones)
+ * under its ref, steps of 1.5 to 3.5 dB.
  *
  * The same curve tables live in lume/lume-ui/src/volume.rs (the launcher shows and sets the
  * same percent) and in lume-audio's volume.sh; tests/unit/test_volume_scale.py checks that
  * they agree. Each control is data: raw range, the raw of 0 dB (the loudest clean one), the
- * milli-dB of one raw step and its curve (the "mixer_scale" line of the profile picks the
- * R36S one with a fifth word, "r36s").
+ * milli-dB of one raw step and its curve (the "mixer_scale" line of the profile picks an
+ * R36S one with a fifth word, "r36s-speaker"; "mixer_scale_headphones" is the same line for
+ * the headphones output, and without it every output uses "mixer_scale").
  *
  * Level file: ROMS/system/audio/level-<output>, output = speaker | headphones; one decimal
  * integer 0-100 and a newline. The GA36 uses only "speaker" (its jack has a mechanical
@@ -33,13 +35,18 @@ static const int vol_curve_mdb[VOL_POINTS] = {
 	-16000, -14000, -12000, -10000, -8000, -6000, -4500, -3000, -1500, 0,
 };
 
-/* R36S curve (tasks 13.2 and 13.4, measured on the R36S by ear on 2026-11-22, speaker and
- * headphones): the useful range is 51 dB under the reference (5% is -51 dB, raw 94 of the
- * Master = -60 dB absolute; below that the game is gone and only the speaker amplifier hiss
- * is left), steps of 1.5 dB at the top growing to 4 dB at the bottom */
-static const int vol_curve_r36s_mdb[VOL_POINTS] = {
-	-96000, -51000, -47000, -43000, -39000, -36000, -33000, -30000, -27000, -24500, -22000,
-	-19500, -17000, -14500, -12000, -9500, -7000, -5000, -3000, -1500, 0,
+/* R36S curves, one per output (tasks 13.2 and 13.4, measured on the R36S by ear on
+ * 2026-11-22). Speaker: 100% is -15 dB absolute, 5% is -60 dB absolute (45 dB under its
+ * ref; below -64 only the amplifier hiss is left). Headphones: 100% is -9 dB absolute, 5% is
+ * -56 dB absolute (47 dB under its ref; gone at -65). Steps of 1.5 dB at the top growing to
+ * 3.5 dB at the bottom. */
+static const int vol_curve_r36s_speaker_mdb[VOL_POINTS] = {
+	-96000, -45000, -41500, -38500, -35500, -32500, -30000, -27500, -25000, -22500, -20000,
+	-17500, -15000, -13000, -11000, -9000, -7000, -5000, -3000, -1500, 0,
+};
+static const int vol_curve_r36s_headphones_mdb[VOL_POINTS] = {
+	-96000, -47000, -43500, -40000, -36500, -33000, -30000, -27500, -25000, -22500, -20000,
+	-17500, -15000, -13000, -11000, -9000, -7000, -5000, -3000, -1500, 0,
 };
 
 struct vol_control {
@@ -59,11 +66,12 @@ static inline const int *vol_curve_of(const struct vol_control *c)
  * full-scale game (judged by the user, 2026-11-18; 55 and up distort) */
 static const struct vol_control VOL_GA36_HEADPHONE = { 0, 63, 54, 1000, NULL };
 /* R36S digital Master of the RK817 (rk817_codec.c: 0-255, -95 dB .. 0 dB, so 0.3725 dB per
- * step). Measured by ear on 2026-11-22 (task 13.2) with a game on the speaker: 0 dB (raw 255)
- * distorts, the loudest clean one is -9 dB = raw 231, so that is the ref (speaker and
- * headphones); the game is audible down to -60 dB absolute and gone at -64, so the 5% end is
- * -60 dB = raw 94, 51 dB under the ref (task 13.4), hence its own curve. */
-static const struct vol_control VOL_R36S_MASTER = { 0, 255, 231, 373, vol_curve_r36s_mdb };
+ * step), one control description per output (measured by ear on 2026-11-22, tasks 13.2 and
+ * 13.4): the speaker's loudest clean one is -15 dB = raw 215, the headphones' is -9 dB = raw
+ * 231 (0 dB, raw 255, distorts on both). The 5% ends are raw 94 (speaker) and raw 105
+ * (headphones). */
+static const struct vol_control VOL_R36S_SPEAKER = { 0, 255, 215, 373, vol_curve_r36s_speaker_mdb };
+static const struct vol_control VOL_R36S_HEADPHONES = { 0, 255, 231, 373, vol_curve_r36s_headphones_mdb };
 /* GA36 digital DAC, the control of the old volume: 0-192, 0.75 dB per step, 160 is 0 dB */
 static const struct vol_control VOL_GA36_DAC_OLD = { 0, 192, 160, 750, NULL };
 
