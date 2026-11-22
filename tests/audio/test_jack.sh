@@ -32,7 +32,7 @@ events 4 > "$W/evdev"
 : > "$FAKE_LOG"
 out=$(JACK_EVDEV="$W/evdev" $JACK)
 check "speaker: the mux is set to SPK" 'grep -qxF -e "-c rk817int -q sset Playback Mux SPK" "$FAKE_LOG"'
-check "speaker: no level file, the default 70% (raw 189, R36S curve of task 13.2) is applied" 'grep -qxF -e "-c rk817int -q sset Master 189" "$FAKE_LOG"'
+check "speaker: no level file, the default 70% (raw 199, R36S curve of task 13.4) is applied" 'grep -qxF -e "-c rk817int -q sset Master 199" "$FAKE_LOG"'
 check "speaker: the speaker amplifier is switched on" 'grep -qxF -e "-c rk817int -q sset Internal Speakers on" "$FAKE_LOG"'
 check "speaker: set only once (amplifier, mux and level, no more writes per event)" '[ "$(grep -c "" "$FAKE_LOG")" = 3 ]'
 check "speaker: logged in English" 'printf "%s\n" "$out" | grep -qx "jack: headphones off, playback mux SPK, speaker amplifier on"'
@@ -53,7 +53,7 @@ check "headphones: the active output is written for lume-input (7.2)" '[ "$(cat 
 echo off > "$W/state"
 : > "$FAKE_LOG"
 JACK_EVDEV="$W/evdev" $JACK >/dev/null
-check "speaker: 50% (-31 dB) is raw 148" 'grep -qxF -e "-c rk817int -q sset Master 148" "$FAKE_LOG"'
+check "speaker: 50% (-22 dB) is raw 172" 'grep -qxF -e "-c rk817int -q sset Master 172" "$FAKE_LOG"'
 check "speaker: unplugged above 0% the amplifier comes on" 'grep -qxF -e "-c rk817int -q sset Internal Speakers on" "$FAKE_LOG"'
 echo 0 > "$W/audio/level-speaker"
 : > "$FAKE_LOG"
@@ -63,19 +63,19 @@ check "speaker: unplugged at 0% the amplifier stays off (no hiss, 2026-11-22)" '
 echo 5 > "$W/audio/level-speaker"
 : > "$FAKE_LOG"
 JACK_EVDEV="$W/evdev" $JACK >/dev/null
-check "speaker: 5% (-70.5 dB) is raw 42" 'grep -qxF -e "-c rk817int -q sset Master 42" "$FAKE_LOG"'
+check "speaker: 5% (-51 dB, -60 dB absolute) is raw 94" 'grep -qxF -e "-c rk817int -q sset Master 94" "$FAKE_LOG"'
 echo 3 > "$W/audio/level-speaker"
 : > "$FAKE_LOG"
 JACK_EVDEV="$W/evdev" $JACK >/dev/null
-check "speaker: 1-4% hold the 5% gain" 'grep -qxF -e "-c rk817int -q sset Master 42" "$FAKE_LOG"'
+check "speaker: 1-4% hold the 5% gain" 'grep -qxF -e "-c rk817int -q sset Master 94" "$FAKE_LOG"'
 echo 72 > "$W/audio/level-speaker"
 : > "$FAKE_LOG"
 JACK_EVDEV="$W/evdev" $JACK >/dev/null
-check "speaker: between two table points the curve is linear in dB (72% = -14.1 dB, raw 193)" 'grep -qxF -e "-c rk817int -q sset Master 193" "$FAKE_LOG"'
+check "speaker: between two table points the curve is linear in dB (72% = -11 dB, raw 202)" 'grep -qxF -e "-c rk817int -q sset Master 202" "$FAKE_LOG"'
 echo 250 > "$W/audio/level-speaker"
 : > "$FAKE_LOG"
 JACK_EVDEV="$W/evdev" $JACK >/dev/null
-check "speaker: a level above 100 is not valid, the default 70% (raw 189)" 'grep -qxF -e "-c rk817int -q sset Master 189" "$FAKE_LOG"'
+check "speaker: a level above 100 is not valid, the default 70% (raw 199)" 'grep -qxF -e "-c rk817int -q sset Master 199" "$FAKE_LOG"'
 echo 100 > "$W/audio/level-speaker"
 echo off > "$W/state"
 echo r36s > "$W/board"

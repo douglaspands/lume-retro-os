@@ -12,10 +12,11 @@ VOL_DEFAULT_PCT=70
 # Gain curve in milli-dB at 0, 5, 10 ... 100 percent (same table as volume.h)
 CURVE="-96000 -39000 -36000 -33000 -30000 -28000 -26000 -24000 -22000 -20000 -18000 -16000 -14000 -12000 -10000 -8000 -6000 -4500 -3000 -1500 0"
 
-# R36S curve (task 13.2, measured by ear on the R36S on 2026-11-22): 5% is -70.5 dB (raw 42
-# of the Master with ref 231). The functions below take it as an optional last argument
-# ("$CURVE_R36S"); without it they use the GA36 curve above.
-CURVE_R36S="-96000 -70500 -66000 -61500 -57000 -52500 -48000 -43500 -39000 -35000 -31000 -27000 -23000 -19000 -15500 -12000 -9000 -6000 -3500 -1500 0"
+# R36S curve (tasks 13.2, 13.4, measured by ear on the R36S on 2026-11-22, speaker and
+# headphones): 5% is -51 dB (raw 94 of the Master with ref 231 = -60 dB absolute; below it
+# the game is gone and only the speaker hiss is left). The functions below take it as an
+# optional last argument ("$CURVE_R36S"); without it they use the GA36 curve above.
+CURVE_R36S="-96000 -51000 -47000 -43000 -39000 -36000 -33000 -30000 -27000 -24500 -22000 -19500 -17000 -14500 -12000 -9500 -7000 -5000 -3000 -1500 0"
 
 curve_at() {  # <index 0..20> [curve table, default GA36]
 	local n=$(($1 + 1))

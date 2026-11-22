@@ -21,8 +21,9 @@
 #  - R36S: the digital "Master" of the RK817 (0-255, 255 = 0 dB) until task 7.1, with the
 #    speaker level (the jack service applies the headphones one on insertion); 70% without
 #    a file, as the jack service. Measured by ear on 2026-11-22 (task 13.2): 0 dB (255)
-#    distorts, so 100% is raw 231 (-9 dB, the loudest clean one) and 5% is raw 42 (-79 dB),
-#    on the R36S curve of volume.sh.
+#    distorts, so 100% is raw 231 (-9 dB, the loudest clean one, speaker and headphones) and
+#    5% is raw 94 (-60 dB absolute, task 13.4: the game is gone below it, only the speaker
+#    hiss is left), on the R36S curve of volume.sh.
 # The file is not written here (no card write on the boot path): lume-input and the
 # launcher write it on the first change.
 #

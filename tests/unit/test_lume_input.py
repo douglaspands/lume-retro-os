@@ -659,12 +659,12 @@ def test_volume_keys_change_the_mixer_and_are_not_forwarded(r36s):
         assert c.recv(16) == b"volume"
     time.sleep(0.2)
     # device-fixes 7.2: 5% of the user scale on the Master (volume.h, 3.4); no level file and
-    # a Master that cannot be read: 70%, so 75% (-12 dB, raw 199), then back to 70% (raw 189);
-    # task 13.2, 2026-11-22: ref 231 and the R36S curve (was 234 and 228 on ref 255)
+    # a Master that cannot be read: 70%, so 75% (-9.5 dB, raw 206), then back to 70% (raw 199);
+    # tasks 13.2 and 13.4, 2026-11-22: ref 231 and the R36S curve (was 234 and 228 on ref 255)
     # from the saved file; the speaker amplifier follows every step (on above 0%, 13.2 addition)
     assert r36s.amixer_calls() == [
-        "-c rk817int sget Master", "-c rk817int -q sset Master 199",
-        "-c rk817int -q sset Internal Speakers on", "-c rk817int -q sset Master 189",
+        "-c rk817int sget Master", "-c rk817int -q sset Master 206",
+        "-c rk817int -q sset Internal Speakers on", "-c rk817int -q sset Master 199",
         "-c rk817int -q sset Internal Speakers on"]
     assert r36s.level() == "70\n"
     assert r36s.keys() == []
@@ -682,14 +682,14 @@ def test_r36s_each_output_has_its_own_level(r36s):
     r36s.release("volume-keys", CODES["KEY_VOLUMEUP"])
     assert c.recv(16) == b"volume"
     assert r36s.ra.recv(64) == b"LUME_LEVEL right 35 4db3ff"
-    assert r36s.ctl_state("Master")[0] == 114      # 35% = -43.5 dB on the R36S curve of 13.2 (ref 231)
+    assert r36s.ctl_state("Master")[0] == 151      # 35% = -30 dB on the R36S curve of 13.4 (ref 231)
     assert r36s.level("headphones") == "35\n" and r36s.level("speaker") == "70\n"
     r36s.output.write_text("speaker\n")
     r36s.press("volume-keys", CODES["KEY_VOLUMEDOWN"])
     r36s.release("volume-keys", CODES["KEY_VOLUMEDOWN"])
     assert c.recv(16) == b"volume"
     assert r36s.ra.recv(64) == b"LUME_LEVEL right 65 4db3ff"
-    assert r36s.ctl_state("Master")[0] == 180      # 65% = -19 dB on the R36S curve of 13.2 (ref 231)
+    assert r36s.ctl_state("Master")[0] == 192      # 65% = -14.5 dB on the R36S curve of 13.4 (ref 231)
     assert r36s.level("headphones") == "35\n" and r36s.level("speaker") == "65\n"
     # an unknown word in the output file is the speaker
     r36s.output.write_text("hdmi\n")
@@ -716,11 +716,11 @@ def test_r36s_speaker_amplifier_is_off_at_zero_and_on_above(r36s):
     r36s.ctl("Master", 100, lim="0 - 255")
     r36s.ctl("Internal Speakers", 1, lim="0 - 1")
     _r36s_vol(r36s, "KEY_VOLUMEDOWN", c)   # 5%
-    assert r36s.ctl_state("Master")[0] == 42 and r36s.ctl_state("Internal Speakers")[1] == "on"
+    assert r36s.ctl_state("Master")[0] == 94 and r36s.ctl_state("Internal Speakers")[1] == "on"
     _r36s_vol(r36s, "KEY_VOLUMEDOWN", c)   # 0%
     assert r36s.ctl_state("Master")[0] == 0 and r36s.ctl_state("Internal Speakers")[1] == "off"
     _r36s_vol(r36s, "KEY_VOLUMEUP", c)     # 5% again: on
-    assert r36s.ctl_state("Master")[0] == 42 and r36s.ctl_state("Internal Speakers")[1] == "on"
+    assert r36s.ctl_state("Master")[0] == 94 and r36s.ctl_state("Internal Speakers")[1] == "on"
     c.close()
 
 
@@ -735,7 +735,7 @@ def test_r36s_speaker_amplifier_never_comes_on_with_the_headphones(r36s):
     for key in ("KEY_VOLUMEUP", "KEY_VOLUMEUP", "KEY_VOLUMEDOWN"):
         _r36s_vol(r36s, key, c)
         assert r36s.ctl_state("Internal Speakers")[1] == "off"
-    assert r36s.ctl_state("Master")[0] == 42   # 0 -> 5 -> 10 -> 5%
+    assert r36s.ctl_state("Master")[0] == 94   # 0 -> 5 -> 10 -> 5%
     assert "sset Internal Speakers on" not in "\n".join(r36s.amixer_calls())
     c.close()
 

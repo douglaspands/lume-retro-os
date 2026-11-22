@@ -3,8 +3,8 @@
 //!
 //! The scale is perceptual: a percent is a gain in dB under the loudest clean position of
 //! the control. 100 is 0 dB, 0 is mute. On the GA36 curve each 5% is 1.5 to 3 dB and 5% is
-//! about -39 dB; the R36S has its own curve (task 13.2, measured 2026-11-22): 5% is -70.5 dB,
-//! steps of 1.5 to 4.5 dB, and its reference is raw 231 (-9 dB of the Master).
+//! about -39 dB; the R36S has its own curve (tasks 13.2, 13.4, measured 2026-11-22): 5% is
+//! -51 dB, steps of 1.5 to 4 dB, and its reference is raw 231 (-9 dB of the Master).
 //! This is a mirror of `aports/lume-input/volume.h` (lume-input applies the keys); the
 //! test `tests/unit/test_volume_scale.py` checks that the curve tables agree.
 //!
@@ -21,11 +21,12 @@ pub const CURVE_MDB: [i32; 21] = [
     -16000, -14000, -12000, -10000, -8000, -6000, -4500, -3000, -1500, 0,
 ];
 
-/// R36S curve (task 13.2, measured by ear on the R36S on 2026-11-22): 5% is -70.5 dB (raw 42 of
-/// the Master), steps of 1.5 dB at the top growing to 4.5 dB at the bottom.
+/// R36S curve (tasks 13.2, 13.4, measured by ear on the R36S on 2026-11-22, speaker and
+/// headphones): 5% is -51 dB (raw 94 of the Master, -60 dB absolute; below it the game is gone
+/// and only the speaker hiss is left), steps of 1.5 dB at the top growing to 4 dB.
 pub const CURVE_R36S_MDB: [i32; 21] = [
-    -96000, -70500, -66000, -61500, -57000, -52500, -48000, -43500, -39000, -35000, -31000,
-    -27000, -23000, -19000, -15500, -12000, -9000, -6000, -3500, -1500, 0,
+    -96000, -51000, -47000, -43000, -39000, -36000, -33000, -30000, -27000, -24500, -22000,
+    -19500, -17000, -14500, -12000, -9500, -7000, -5000, -3000, -1500, 0,
 ];
 
 /// Which gain table a control uses.
@@ -60,7 +61,7 @@ pub struct Control {
 pub const GA36_HEADPHONE: Control = Control { lo: 0, hi: 63, reference: 54, mdb_step: 1000, curve: Curve::Ga36 };
 /// R36S digital `Master` of `rk817int` (0-255, -95 dB to 0 dB, 0.3725 dB per step). Measured by
 /// ear on 2026-11-22 (task 13.2): 0 dB (raw 255) distorts, the loudest clean one is -9 dB = raw
-/// 231 (the reference); the minimum has to be about -79 dB = raw 42, so it has its own curve.
+/// 231 (the reference); the 5% end is -60 dB absolute = raw 94 (task 13.4), so it has its own curve.
 pub const R36S_MASTER: Control = Control { lo: 0, hi: 255, reference: 231, mdb_step: 373, curve: Curve::R36s };
 /// GA36 digital `DAC`, the control of the old volume: 0-192, 0.75 dB per step, 160 is 0 dB.
 pub const GA36_DAC_OLD: Control = Control { lo: 0, hi: 192, reference: 160, mdb_step: 750, curve: Curve::Ga36 };
@@ -151,13 +152,14 @@ mod tests {
 
     #[test]
     fn r36s_master_range_of_task_13_2() {
-        // measured by ear on 2026-11-22: 100% is raw 231, 5% is raw 42 (-79 dB of the Master)
+        // measured by ear on 2026-11-22: 100% is raw 231, 5% is raw 94 (-60 dB of
+        // the Master, task 13.4)
         let c = R36S_MASTER;
-        assert_eq!((raw(&c, 100), raw(&c, 5), raw(&c, 0)), (231, 42, 0));
+        assert_eq!((raw(&c, 100), raw(&c, 5), raw(&c, 0)), (231, 94, 0));
         // a raw above the new ref (255 from an older boot) reads back as 100%
         assert_eq!((pct_from_raw(&c, 255), pct_from_raw(&c, 232), pct_from_raw(&c, 231)), (100, 100, 100));
-        // 1-5% hold the same gain, so the read-back of raw 42 is the lowest of them
-        assert_eq!(pct_from_raw(&c, 42), 1);
+        // 1-5% hold the same gain, so the read-back of raw 94 is the lowest of them
+        assert_eq!(pct_from_raw(&c, 94), 1);
         // the GA36 curve is untouched
         assert_eq!(raw(&GA36_HEADPHONE, 5), 15);
     }

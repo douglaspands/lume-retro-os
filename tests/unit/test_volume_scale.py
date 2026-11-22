@@ -122,10 +122,11 @@ def test_scale_ends_and_monotonic(run, console, ref, lo):
         assert all(1500 <= s <= 3000 for s in steps)
         assert -42000 <= rows[5][0] <= -38000
     else:
-        # task 13.2 (measured 2026-11-22): 5% is -70.5 dB = raw 42 (-79 dB of the Master, within
-        # one raw step); no 5% step above 4.5 dB, none under 1.5 dB, growing towards the bottom
-        assert abs(rows[5][1] - 42) <= 1 and rows[5][0] == -70500
-        assert all(1500 <= s <= 4500 for s in steps)
+        # tasks 13.2 and 13.4 (measured 2026-11-22, speaker and headphones): 5% is -51 dB under
+        # the ref = raw 94 (-60 dB absolute, within one raw step); no 5% step above 4 dB, none
+        # under 1.5 dB, growing towards the bottom
+        assert abs(rows[5][1] - 94) <= 1 and rows[5][0] == -51000
+        assert all(1500 <= s <= 4000 for s in steps)
         assert all(a >= b for a, b in zip(steps, steps[1:]))   # steps grow towards the bottom
     assert all(rows[p][2] == p or abs(rows[p][2] - p) <= 5 for p in range(5, 101))  # read back near the percent
 

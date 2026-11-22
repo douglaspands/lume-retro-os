@@ -772,16 +772,17 @@ mod tests {
         // stays on at 0 dB
         assert_eq!(ga36.set_args(0), vec![s(&["Headphone", "0", "off"]), s(&["DAC", "160", "on"]), s(&["Speaker", "off"])]);
         // R36S: the Master on the scale, no switch; task 13.2 (2026-11-22): ref 231 and the R36S
-        // curve, 70% is -15.5 dB = raw 189 (was 228); the "Internal Speakers" amplifier is off at
+        // curve (13.4: 5% is -51 dB = raw 94), 70% is -12 dB = raw 199 (was 228); the
+        // "Internal Speakers" amplifier is off at
         // 0% and while the output is the headphones, on otherwise
         let sp = |on: &str| s(&["Internal Speakers", on]);
         let r = temp_mixer("r36s", "amp");
-        assert_eq!(r.set_args(70), vec![s(&["Master", "189"]), sp("on")]);
+        assert_eq!(r.set_args(70), vec![s(&["Master", "199"]), sp("on")]);
         assert_eq!(r.set_args(100), vec![s(&["Master", "231"]), sp("on")]);
-        assert_eq!(r.set_args(5), vec![s(&["Master", "42"]), sp("on")]);
+        assert_eq!(r.set_args(5), vec![s(&["Master", "94"]), sp("on")]);
         assert_eq!(r.set_args(0), vec![s(&["Master", "0"]), sp("off")]);
         std::fs::write(&r.output_file, "headphones\n").unwrap();
-        assert_eq!(r.set_args(70), vec![s(&["Master", "189"]), sp("off")]);
+        assert_eq!(r.set_args(70), vec![s(&["Master", "199"]), sp("off")]);
         assert_eq!(profile_mixer("vm").set_args(40), vec![s(&["Master", "40%"])]);
     }
 }

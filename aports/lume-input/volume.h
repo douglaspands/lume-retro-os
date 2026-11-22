@@ -5,7 +5,7 @@
  * the control, not a share of its raw range. 100 = the loudest clean position (0 dB), each
  * 5% is 1.5 to 3 dB on the GA36 curve, 5% is about -39 dB (the useful end), 0 = mute (the
  * control at its minimum and the output switch off; the caller does the switch). The R36S
- * has its own curve (task 13.2): 5% is -70.5 dB, steps of 1.5 to 4.5 dB.
+ * has its own curve (tasks 13.2, 13.4): 5% is -51 dB, steps of 1.5 to 4 dB.
  *
  * The same curve tables live in lume/lume-ui/src/volume.rs (the launcher shows and sets the
  * same percent) and in lume-audio's volume.sh; tests/unit/test_volume_scale.py checks that
@@ -33,12 +33,13 @@ static const int vol_curve_mdb[VOL_POINTS] = {
 	-16000, -14000, -12000, -10000, -8000, -6000, -4500, -3000, -1500, 0,
 };
 
-/* R36S curve (task 13.2, measured on the R36S by ear on 2026-11-22): the useful range is
- * 70.5 dB under the reference (5% is -70.5 dB, raw 42 of the Master), steps of 1.5 dB at the
- * top growing to 4.5 dB at the bottom */
+/* R36S curve (tasks 13.2 and 13.4, measured on the R36S by ear on 2026-11-22, speaker and
+ * headphones): the useful range is 51 dB under the reference (5% is -51 dB, raw 94 of the
+ * Master = -60 dB absolute; below that the game is gone and only the speaker amplifier hiss
+ * is left), steps of 1.5 dB at the top growing to 4 dB at the bottom */
 static const int vol_curve_r36s_mdb[VOL_POINTS] = {
-	-96000, -70500, -66000, -61500, -57000, -52500, -48000, -43500, -39000, -35000, -31000,
-	-27000, -23000, -19000, -15500, -12000, -9000, -6000, -3500, -1500, 0,
+	-96000, -51000, -47000, -43000, -39000, -36000, -33000, -30000, -27000, -24500, -22000,
+	-19500, -17000, -14500, -12000, -9500, -7000, -5000, -3000, -1500, 0,
 };
 
 struct vol_control {
@@ -59,8 +60,9 @@ static inline const int *vol_curve_of(const struct vol_control *c)
 static const struct vol_control VOL_GA36_HEADPHONE = { 0, 63, 54, 1000, NULL };
 /* R36S digital Master of the RK817 (rk817_codec.c: 0-255, -95 dB .. 0 dB, so 0.3725 dB per
  * step). Measured by ear on 2026-11-22 (task 13.2) with a game on the speaker: 0 dB (raw 255)
- * distorts, the loudest clean one is -9 dB = raw 231, so that is the ref; the minimum has to
- * be about -79 dB = raw 42, 70.5 dB under the ref, hence its own curve. */
+ * distorts, the loudest clean one is -9 dB = raw 231, so that is the ref (speaker and
+ * headphones); the game is audible down to -60 dB absolute and gone at -64, so the 5% end is
+ * -60 dB = raw 94, 51 dB under the ref (task 13.4), hence its own curve. */
 static const struct vol_control VOL_R36S_MASTER = { 0, 255, 231, 373, vol_curve_r36s_mdb };
 /* GA36 digital DAC, the control of the old volume: 0-192, 0.75 dB per step, 160 is 0 dB */
 static const struct vol_control VOL_GA36_DAC_OLD = { 0, 192, 160, 750, NULL };
