@@ -21,7 +21,9 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0010-quit-label-follows-the-frontend.patch", "0011-lume-level-line.patch",
            "0012-lume-hud-hint-menu.patch", "0013-lume-menu-lock.patch",
            "0014-alsa-close-the-stream-while-paused.patch",
-           "0015-udev-joypad-read-only-fallback.patch"]
+           "0015-udev-joypad-read-only-fallback.patch",
+           "0016-alsathread-close-the-stream-while-stopped.patch",
+           "0017-alsathread-count-short-periods.patch"]
 
 
 def test_a_read_only_pad_is_still_opened():
@@ -34,7 +36,8 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "gfx/widgets/gfx_widget_volume.c", "menu/menu_setting.c", "configuration.c",
            "configuration.h", "retroarch.c", "runloop.c", "audio/audio_driver.c", "msg_hash.c",
            "command.h", "gfx/gfx_widgets.c", "gfx/gfx_widgets.h", "menu/menu_driver.c",
-           "menu/menu_driver.h", "input/drivers_joypad/udev_joypad.c"]
+           "menu/menu_driver.h", "input/drivers_joypad/udev_joypad.c",
+           "audio/drivers/alsathread.c", "audio/audio_driver.h"]
 
 
 def test_patches_are_listed_in_order_with_matching_checksums():
@@ -102,9 +105,16 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     alsa = (tmp_path / "audio/drivers/alsa.c").read_text()
     assert "snd_pcm_wait(alsa->pcm, -1)" not in alsa
     assert "alsa->stalled ? 0 : ALSA_WRITE_TIMEOUT_MS" in alsa
-    # 0004: GET_STATUS ends with the frame counter, after crc32 (logd cuts at ",crc32=")
+    # 0004: GET_STATUS ends with the frame counter, after crc32 (logd cuts at ",crc32=");
+    # 0017 puts the alsathread counter in between, so the frame counter stays last
     command = (tmp_path / "command.c").read_text()
-    assert '",crc32=%lx,frames=%llu\\n"' in command
+    assert '",crc32=%lx,frames=%llu\\n"' in (APORT / "0004-status-frame-count.patch").read_text()
+    status = command.split("bool command_get_status(command_t *cmd, const char* arg)\n{", 1)[1]
+    status = status.split("\n}\n", 1)[0]
+    assert (status.index('",crc32=%lx"') < status.index('",audio_short=%u"')
+            < status.index('",frames=%llu\\n"'))
+    assert status.index("if (audio_state_get_ptr()->lume_short_periods_counted)") < status.index(
+        '",audio_short=%u"')
     # 0005: volume keys in 5% steps capped at 0 dB; the widget shows no dB; menu stops at 0 dB
     assert "level            = MIN(level, 100.0f);" in command
     # only the mixer volume (not touched) keeps the +12 dB cap
@@ -198,6 +208,51 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     paused, resumed = pause.split("\n   if (is_paused)\n   {", 1)[1].split("\n   else\n", 1)
     assert "audio_driver_stop();" in paused
     assert "audio_driver_start" not in resumed                 # the first write opens it
+    # 0016 (game-experience-tuning 7.6 a): the same for alsathread. The pause above calls the
+    # generic audio_driver_stop, so it covers this driver too. Stopped, the worker closes the
+    # stream and sleeps (no silence written, no busy loop); a start opens nothing; the first
+    # write opens it again on the main thread and wakes the worker
+    thr = (tmp_path / "audio/drivers/alsathread.c").read_text()
+    playback = thr.split("typedef struct alsa_thread\n{", 1)[1]   # the microphone is above
+    worker = playback.split("static void alsa_worker_thread(void *data)\n{", 1)[1]
+    worker = worker.split("\n}\n", 1)[0]
+    park = worker.split("if (alsa->park_request && !alsa->info.thread_dead)", 1)[1]
+    park = park.split("continue;", 1)[0]
+    assert park.index("alsa_free_pcm(alsa->info.pcm);") < park.index("alsa->parked = true;")
+    assert "while (alsa->parked && !alsa->info.thread_dead)" in park
+    assert "scond_wait(alsa->park_cond, alsa->info.cond_lock);" in park
+    assert "alsa->parked = false" not in park                 # only the reopen clears it
+    assert worker.index("continue;") < worker.index("snd_pcm_writei(")
+    stop = playback.split("static bool alsa_thread_stop(void *data)\n{", 1)[1].split("\n}\n", 1)[0]
+    assert "alsa->park_request = true;" in stop and "scond_wait_timeout(alsa->park_cond" in stop
+    assert "fifo_clear(alsa->info.buffer);" in stop
+    start = playback.split("static bool alsa_thread_start(void *data, bool is_shutdown)\n{", 1)[1]
+    start = start.split("\n}\n", 1)[0]
+    assert "alsa_init_pcm" not in start and "reopen" not in start and "park" not in start
+    write = playback.split("static ssize_t alsa_thread_write(void *data, const void *s, size_t len)\n{",
+                           1)[1].split("\n}\n", 1)[0]
+    assert write.index("if (alsa->park_request && !alsa_thread_reopen(alsa))") < write.index(
+        "fifo_write(")
+    reopen = playback.split("static bool alsa_thread_reopen(alsa_thread_t *alsa)\n{", 1)[1]
+    reopen = reopen.split("\n}\n", 1)[0]
+    assert "alsa->device," in reopen and "alsa->latency" in reopen
+    assert reopen.index("alsa_init_pcm(") < reopen.index("alsa->parked       = false;")
+    assert "scond_broadcast(alsa->park_cond);" in reopen
+    avail = playback.split("static size_t alsa_thread_write_avail(void *data)\n{", 1)[1]
+    avail = avail.split("\n}\n", 1)[0]
+    assert avail.index("if (alsa->park_request)") < avail.index("FIFO_WRITE_AVAIL(")
+    free_fn = playback.split("static void alsa_thread_free(void *data)\n{", 1)[1].split("\n}\n", 1)[0]
+    # a parked worker is woken before the join, or the free would hang
+    assert free_fn.index("scond_broadcast(alsa->park_cond);") < free_fn.index(
+        "alsa_thread_free_info_members(")
+    assert "free(alsa->device);" in free_fn and "scond_free(alsa->park_cond);" in free_fn
+    # 0017 (7.6 b): padded periods are counted once primed, reported by GET_STATUS
+    assert "volatile unsigned lume_short_periods;" in (tmp_path / "audio/audio_driver.h").read_text()
+    count = worker.split("if (fifo_size < alsa->info.stream_info.period_size)", 1)[1]
+    assert count.index("audio_st->lume_short_periods++;") < count.index("primed = true;")
+    assert count.index("primed = true;") < count.index("memset(buf + fifo_size, 0,")
+    assert "lume_short_periods_counted = true;" in playback
+    assert "lume_short_periods_counted = false;" in free_fn
 
 
 @pytest.mark.skipif(not SRC.exists(), reason="needs the cached RetroArch tarball")
@@ -253,6 +308,21 @@ def test_alsa_close_patch_touches_only_the_driver_and_the_pause():
     assert "-      int ret = snd_pcm_pause(alsa->pcm, 1);" in text
     assert "snd_pcm_pause(" not in "".join(ln for ln in text.splitlines(True) if ln.startswith("+"))
     assert "[ALSA] Stream closed while stopped." in text and "[ALSA] Stream opened again." in text
+
+
+def test_alsathread_patches_touch_only_the_driver_and_the_status():
+    # game-experience-tuning 7.6: 0016 is alsathread only (the pause already stops any driver,
+    # 0014); 0017 adds the counter to the driver state and the GET_STATUS reply
+    close = (APORT / "0016-alsathread-close-the-stream-while-stopped.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", close, re.M) == ["audio/drivers/alsathread.c"]
+    assert "[ALSA] Stream closed while stopped." in close and "[ALSA] Stream opened again." in close
+    added = "".join(ln for ln in close.splitlines(True) if ln.startswith("+"))
+    assert "snd_pcm_pause(" not in added and "usleep" not in added and "sleep(" not in added
+    count = (APORT / "0017-alsathread-count-short-periods.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", count, re.M) == [
+        "audio/audio_driver.h", "audio/drivers/alsathread.c", "command.c"]
+    # the microphone worker (mic->info) is not touched
+    assert "mic->" not in close and "mic->" not in count
 
 
 KERNEL = cache_dir() / "src/linux-6.18.62/sound/soc"

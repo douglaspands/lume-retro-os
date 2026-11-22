@@ -5,7 +5,7 @@
 # pkgrel alto para o repositório local vencer o pacote do Alpine.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=115
+pkgrel=116
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -29,6 +29,8 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0013-lume-menu-lock.patch
 	0014-alsa-close-the-stream-while-paused.patch
 	0015-udev-joypad-read-only-fallback.patch
+	0016-alsathread-close-the-stream-while-stopped.patch
+	0017-alsathread-count-short-periods.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -73,6 +75,12 @@ options="!check" # No tests
 # pausing it, and pausing the game stops the driver too; the first samples after the pause
 # open it again. Only a closed stream lets DAPM switch the speaker amplifier off: a paused
 # or underrun one keeps it on (~12 mA on the GA36; device-fixes 7.3, D9).
+# 0016: the same for the threaded driver (audio_driver=alsathread): stopped, its worker
+# closes the stream and sleeps instead of writing silence every period; the first write
+# opens it again (game-experience-tuning 7.6 a).
+# 0017: the alsathread worker counts the periods it pads with silence (an underrun ALSA
+# never sees) and GET_STATUS reports them as ",audio_short=<n>" before ",frames=", so the
+# tuning tool counts its audio failures (game-experience-tuning 7.6 b).
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -130,4 +138,6 @@ dc91434f4555c7c244e4c45877291d591679674776172256c65efafe8831c7287608c3a5e34e196c
 ecb97380d1e19e657168dff1e0edc156f9f1433b774e5f42be4ca24fe53b13816a13597757c2e4d8681bfbdc10536545790e7eaba29d17245e110fd67d7b50dc  0013-lume-menu-lock.patch
 b2e121b73d8286e3f76beec31f0afc11e6a55fc72dc2d55c3478c18ec0848442c1653701c1bc267c8a63298b9810c059255780c26c1e369af7d0184f427244d2  0014-alsa-close-the-stream-while-paused.patch
 b91c9bacc243f5098bd828244e41b5aaa282567345e10f552f256eb686266546e25bee78c76e749ca72b7f2684fefbd979faf4b6a6e44394d39d1a438669b11c  0015-udev-joypad-read-only-fallback.patch
+54ee03ddd01d1183d491aea8a3a953a74d2348d91df385f1ed9f7d3bea14efc74876fbd3d51ddf86961e21b1e5f2a7ce732ca1d7c2380450d9fa011e67f37d30  0016-alsathread-close-the-stream-while-stopped.patch
+7148b4c9c2ad2622f822aafc70570df739f06c23eaf4d23364b0cfb6bb8fbb166984e75fb98fd71fc1f9d719edd199f1ddc50c641050c2a39eda84def9f4cadb  0017-alsathread-count-short-periods.patch
 "
