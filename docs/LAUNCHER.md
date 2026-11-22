@@ -259,14 +259,34 @@ lista). Nenhum outro nó dos dois DTS tem `wakeup-source` (botões, analógicos,
 | GA36 | `1f00000.rtc` | `nowake`: nada no sistema arma alarme (sem `rtcwake`, sem timers de alarme) |
 | GA36 | `alarmtimer` | nada a fazer: só arma o RTC acima |
 | GA36 | `mmc0` | nada a fazer: detecção do cartão, e o cartão de boot é fixo (`non-removable`) |
-| GA36 | `musb-hdrc.2.auto` | não dá para desligar: o driver arma a interrupção como despertar no probe, sem olhar o `power/wakeup`; o gadget já sai do UDC antes (passo 8) e o VBUS da porta não chega ao kernel |
+| GA36 | `musb-hdrc.2.auto` | não acorda pelo cabo (ver nota abaixo): o `probe` arma `enable_irq_wake`, mas o gadget sai do UDC antes (passo 8), não há leitura de VBUS na porta OTG e o `musb_suspend` desliga as interrupções e zera `MUSB_DEVCTL` |
 | R36S | `rk805-pwrkey` pelo PMIC `0-0020` | acorda (`wakeup-source` no DTS) |
 | R36S | `rk817-charger`, `rk817-battery` | `nowake`; as interrupções de ligar e tirar o carregador dividem a linha do PMIC e não se mascaram pelo sysfs: conferir na J1 do R36S |
-| R36S | `rk808-rtc.*` | `nowake`: nada arma alarme |
+| R36S | `rk808-rtc.*` | `nowake`: nada arma alarme (exceto `sleep.test-wake` de teste) |
+| R36S | `usb20_otg` (`dwc2`) | não acorda pelo cabo (ver nota abaixo): sem `snps,need-phy-for-wake`, gadget solto antes, sem VBUS da porta OTG (`vbus-always-on`) e `dwc2_suspend` desconecta (`DCTL_SFTDISCON`) e desliga PHY e clock |
 
-As opções do kernel não mudam: o GA36 suspende em `s2idle` com o `sunxi_defconfig` (J1), e o
-R36S fica com o `defconfig` arm64 (`SUSPEND`, PSCI, `rk805-pwrkey` como módulo) até a J1 dele
-dizer se o `mem` serve.
+As opções do kernel seguem: no GA36 entra `CONFIG_RTC_INTF_SYSFS=y` sobre o `sunxi_defconfig`
+(para o `/sys/class/rtc/rtc0/wakealarm` do modo de teste abaixo), e o R36S fica com o
+`defconfig` arm64 (`SUSPEND`, PSCI, `rk805-pwrkey` como módulo) até a J1 dele dizer se o `mem`
+serve.
+
+**Modo de teste pelo RTC (`game-experience-tuning` 9.5):** para provas automáticas de suspensão
+(`lume dev run`, passo `suspend` com `wake_after`), o arquivo `/run/lume/sleep.test-wake`
+(arquivo comum, não symlink, dono `root`, modo `0600`, inteiro positivo em segundos) faz a
+suspensão seguinte manter o RTC (`rtc0`) fora da lista `nowake`, zerar e armar
+`/sys/class/rtc/rtc0/wakealarm` com `+<s>`, apagar o arquivo e registrar
+`sleep OK test wake armed <s>`. Arquivo com outro dono, modo, symlink ou conteúdo inválido é
+ignorado e registrado (`sleep FAIL test wake: ...`). Sem o arquivo, nada muda no uso normal.
+
+**Despertar pelo cabo USB não é viável (investigação da 9.5):** além de nenhuma das duas placas
+levar o VBUS da porta OTG ao kernel (`axp20x-usb` lê só a entrada DC no GA36; `u2phy_otg` usa
+`rockchip,vbus-always-on` no R36S) e de o `lume-sleep` soltar o gadget do UDC antes de dormir
+(necessário no GA36 porque senão o `musb` volta preso em `b_peripheral`), os próprios drivers
+não mantêm recepção ativa no sono: no GA36 o `musb_suspend` chama `musb_disable_interrupts`
+(`MUSB_INTRUSBE = 0`) e zera `MUSB_DEVCTL` (`sunxi_musb_ops` não marca `MUSB_PRESERVE_SESSION`);
+no R36S o `usb20_otg` não tem `snps,need-phy-for-wake`, entra em `dwc2_hsotg_core_disconnect`
+(`DCTL_SFTDISCON`), chama `__dwc2_lowlevel_hw_disable` (desliga PHY e `otg` clock) e fica no
+domínio `PX30_PD_USB`. Por isso só o despertar pelo alarme do RTC atende às provas automáticas.
 
 **Dois achados da J1 no GA36 que o `lume-sleep` (8.3) e o `lume-input` (8.2) cumprem:**
 
@@ -522,7 +542,8 @@ leem o controle no perfil do `lume-input` (`/usr/share/lume/input/<placa>.conf`)
 | Linha | Uso |
 |---|---|
 | `mixer <placa> <controle> 5` | o controle do volume e o passo, em % da escala |
-| `mixer_scale <lo> <hi> <ref> <mdB por passo>` | o controle na escala desta seção (sem ela, o `amixer` em % puro, como na `vm`) |
+| `mixer_scale <lo> <hi> <ref> <mdB por passo> [curva]` | o controle na escala desta seção (sem a linha, o `amixer` em % puro, como na `vm`). Sem a 5ª palavra vale a curva do GA36; no R36S ela é `r36s-speaker` ou `r36s-headphones` |
+| `mixer_scale_headphones <lo> <hi> <ref> <mdB por passo> [curva]` | (R36S) a mesma linha, só para a saída fones; sem ela, todas as saídas usam `mixer_scale` |
 | `mixer_switch` | 0% desliga a chave do controle (mudo; o DAPM desliga a saída); qualquer outro nível a liga |
 | `mixer_keep <controle> <valores>` | reaplicado a cada passo (GA36: `DAC 160 on`, o digital em 0 dB e ligado) |
 | `mixer_amp <controle>` | a chave do amplificador (GA36: `Speaker`): 0% a desliga (senão o amplificador chia com o ganho no mínimo), qualquer outro nível a liga; o `mixer` do boot, o `lume-input` e as Configurações a aplicam |
@@ -560,13 +581,52 @@ tabela a curva é linear em dB; de 1% a 4% vale o ganho de 5%.
 | 95 | -1,5 |
 | 100 | 0,0 |
 
+**Curvas do R36S (tarefas 13.2 e 13.4, medidas de ouvido em 2026-11-22).** A tabela acima é a
+do GA36. O R36S tem uma curva e um `ref` por saída, escolhidos pela saída ativa
+(`/run/lume/audio/output`):
+
+- alto-falante: 100% é -15 dB absolutos (posição 215; -12 dB e acima ficaram altos demais em
+  dois jogos) e 5% é -60 dB absolutos (posição 94, 45 dB abaixo do `ref`); abaixo de -64 dB o
+  jogo some e só o chiado do amplificador fica;
+- fones: 100% é -9 dB absolutos (posição 231; 255, 0 dB, distorce) e 5% é -56 dB absolutos
+  (posição 105, 47 dB abaixo do `ref`); some em -65 dB.
+
+Passos de 1,5 dB no topo, crescendo até 3,5 dB embaixo; 0% é mudo, de 1% a 4% vale o ganho
+de 5%. O número lido de volta da posição bruta (nível não salvo) usa a curva da saída
+ativa. As tabelas estão em `volume.h`, `volume.rs` e `volume.sh`.
+
+| % | alto-falante dB | alto-falante posição | fones dB | fones posição |
+|---|---|---|---|---|
+| 5 | -45,0 | 94 | -47,0 | 105 |
+| 10 | -41,5 | 104 | -43,5 | 114 |
+| 15 | -38,5 | 112 | -40,0 | 124 |
+| 20 | -35,5 | 120 | -36,5 | 133 |
+| 25 | -32,5 | 128 | -33,0 | 143 |
+| 30 | -30,0 | 135 | -30,0 | 151 |
+| 35 | -27,5 | 141 | -27,5 | 157 |
+| 40 | -25,0 | 148 | -25,0 | 164 |
+| 45 | -22,5 | 155 | -22,5 | 171 |
+| 50 | -20,0 | 161 | -20,0 | 177 |
+| 55 | -17,5 | 168 | -17,5 | 184 |
+| 60 | -15,0 | 175 | -15,0 | 191 |
+| 65 | -13,0 | 180 | -13,0 | 196 |
+| 70 | -11,0 | 186 | -11,0 | 202 |
+| 75 | -9,0 | 191 | -9,0 | 207 |
+| 80 | -7,0 | 196 | -7,0 | 212 |
+| 85 | -5,0 | 202 | -5,0 | 218 |
+| 90 | -3,0 | 207 | -3,0 | 223 |
+| 95 | -1,5 | 211 | -1,5 | 227 |
+| 100 | 0,0 | 215 | 0,0 | 231 |
+
+(dB abaixo do `ref` da saída.)
+
 **Controle (dado).** A posição bruta do controle é `ref - round(-dB / dB_por_passo)`, com no
 mínimo `lo + 1` fora do mudo:
 
 | Console | Controle | Faixa | 0 dB (`ref`) | dB por passo | Origem |
 |---|---|---|---|---|---|
 | GA36 | `Headphone` de `GA36MB` (analógico; alimenta também o alto-falante) | 0 a 63 | 54 | 1 | o passo pelo TLV do driver (63 é 0 dB); o 54 (−9 dB) é o mais alto limpo no alto-falante com um jogo em volume cheio, julgado pelo usuário em 2026-11-18 (55 e acima distorcem; o tom de teste da 2.5 era baixo demais para mostrar) |
-| R36S | `Master` de `rk817int` (digital) | 0 a 255 | 255 | ~0,373 | `rk817_codec.c` (-95 dB a 0 dB), até a medição da 2.5 do R36S; a 7.1 pode trocar o controle |
+| R36S | `Master` de `rk817int` (digital), um controle por saída | 0 a 255 | alto-falante 215, fones 231 | ~0,373 | `rk817_codec.c` (-95 dB a 0 dB); medido de ouvido em 2026-11-22 (255, 0 dB, distorce nas duas saídas); curva própria de cada saída; a 7.1 pode trocar o controle |
 | antigo | `DAC` de `GA36MB` (digital) | 0 a 192 | 160 | 0,75 | só para a conversão abaixo |
 
 **Conversão única.** Se `level-<saída>` não existe, o nível sai do controle de hoje: o

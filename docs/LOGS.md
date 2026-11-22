@@ -30,6 +30,8 @@ ROMS/logs/
   .suspended-<console>    marca da suspensão: o número do boot que dorme nesse console
                           (<console> é a placa e, se houver, o número de série: ga36,
                           r36s-<série>); apagada ao acordar com o mesmo cartão
+  .lowbattery-<console>   marca do desligamento por bateria crítica: o número do boot que o
+                          lume-power desligou; lida e apagada pelo boot seguinte desse console
 ```
 
 `<n>` é o número do boot e é o mesmo em todas as pastas: `boot/boot-12.log`,
@@ -119,14 +121,14 @@ Uma linha por evento:
 | `kernel` | mensagens de erro do kernel no boot (quantidade e as 3 primeiras) |
 | `temperature` | zona acima do limite passivo (`FAIL`); de volta 5 °C abaixo (`OK`) |
 | `battery` | abaixo de 10% (`FAIL`) |
-| `shutdown` | limpo; anterior limpo ou abrupto (detectado no boot seguinte: `FAIL previous abrupt (boot <n>): power loss or crash`, ou `: it was suspended` quando o boot anterior ficou suspenso e não acordou, pela marca da suspensão: bateria acabou dormindo, ou o cartão foi tirado do console suspenso); no desligamento pelo menu, a sessão remonta a `/storage` só leitura (ou a desmonta) depois da última gravação, para o volume ficar limpo (device-fixes D2), e só a falha das duas vira evento (`FAIL storage: remount read-only and unmount failed; ROMS stays marked dirty and is checked at the next boot`); o sucesso fica só no log do kernel (`lume: storage: remounted read-only`, ou `unmounted (remount read-only failed)`) |
+| `shutdown` | limpo; anterior limpo ou abrupto (detectado no boot seguinte: `FAIL previous abrupt (boot <n>): power loss or crash`, ou `: it was suspended` quando o boot anterior ficou suspenso e não acordou, pela marca da suspensão: bateria acabou dormindo, ou o cartão foi tirado do console suspenso); desligado pelo `lume-power` na bateria crítica, pela marca `.lowbattery-<console>` (game-experience-tuning 14.2, P-122): `OK previous: low battery (boot <n>)` quando o desligamento terminou limpo (no lugar do `previous clean`), ou `FAIL previous abrupt (boot <n>): low battery, the power off did not finish` sem o `.clean` (a bateria morreu no meio do desligamento); a marca é apagada nesse boot, e uma marca de um boot mais antigo (o cartão foi para outro console no meio) só é apagada; com a `ROMS` só leitura (console suspenso) a marca não é gravada e vale a linha da suspensão; no desligamento pelo menu, a sessão remonta a `/storage` só leitura (ou a desmonta) depois da última gravação, para o volume ficar limpo (device-fixes D2), e só a falha das duas vira evento (`FAIL storage: remount read-only and unmount failed; ROMS stays marked dirty and is checked at the next boot`); o sucesso fica só no log do kernel (`lume: storage: remounted read-only`, ou `unmounted (remount read-only failed)`) |
 | `clock` | `lume-clock` (device-fixes D15, hora que só anda para a frente): depois do `frontend`, o serviço `lume-clock` restaura a hora como a maior entre a gravada em `ROMS/system/clock`, a data do build (`/boot/VERSION`), o RTC válido (depois da data do build) e a hora do sistema (`OK restored <fonte>`, fonte `saved`, `build`, `rtc` ou `system`); uma fonte real corrigiu a hora, o RTC e o arquivo do cartão (`OK set by <fonte>`, fonte `pc` no `lume push` e no `lume dev`, `ntp` quando o Wi-Fi conecta e a imagem tem `ntpd`); `FAIL ...: could not set the system time`. O `save` (no desligamento da sessão, antes de a `ROMS` ficar só leitura, e na suspensão) não gera evento |
 | `logs` | logs só na RAM, sem a partição de jogos |
 | `push` | `lume push --hot`: fragmento extraído na camada em RAM até o reboot (`OK hot <fragmento> <versão>`); reinício de serviço que falhou (`FAIL hot <fragmento> <versão> restart <serviços>`) |
 | `usb` | a porta OTG mudou de estado (`OK otg: <estado>`, com os campos da linha `usb:` do `trace/`); um PC configurou o gadget "Lume" (`OK device: connected`, `udc` em `configured`) e foi desligado (`OK device: disconnected`); a rede `usb0` segue o estado do UDC, não o VBUS: sobe quando o UDC fica `configured` (também ao voltar a `configured`) e cai quando ele sai (`OK network: up on usb0 ...`, `OK network: down on usb0`); VBUS 0 com o UDC ainda `configured` é leitura falsa do PMIC e não derruba a rede (`OK vbus glitch: <fonte>:0 while the UDC is configured, network kept`, e `OK vbus glitch over: ...` quando volta); na VM, sem porta OTG, não há evento |
 
-| `power` | `lume-power` (game-governor, ver "Energia" abaixo): troca de perfil (`OK profile: <cenário> -> <perfil>`, sem nome de jogo); perfis desligados (`OK disabled: enabled 0`); linha ou perfil recusado (`FAIL <origem>: rejected <tipo> <nome>: <motivo>`, origem `image` ou `card`); arquivo da imagem recusado inteiro (`FAIL image: whole file refused, game_min <khz> is not an OPP (floor <khz>)`); `FAIL image profiles file unreadable`; console sem arquivo de perfis ou sem cpufreq, como a VM (`OK no profiles file for <console>: kernel default`, `OK no cpufreq: kernel default`); escrita no sysfs recusada pelo kernel (`FAIL write <caminho> <valor> failed`); modo manual da medição (`OK manual: <perfil>`, `OK auto`; as trocas nele saem como `profile: <cenário> -> <perfil> (manual)`); aviso de bateria fraca, uma vez por descarga (`OK warning: battery <n>%`); desligamento por bateria crítica (`OK shutdown: battery critical`); controlador pela carga ao parar (`OK controller: <khz>=<s>s ... up=<n> down=<n> end=<motivo>`, o tempo em cada degrau; no modo por gargalo, `OK controller: cpu: ... gpu: ... up=<n> down=<n> bottleneck cpu=<n> gpu=<n> pacing=<n> thermal=<n> memory=<n> sync=<n> mem_min=<kB>k end=<motivo>`) ou ao cair/recusar (`FAIL controller: exit <código>: <última linha>`), seguido de `OK profile: game -> <perfil> (without controller)` |
-| `sleep` | `lume-sleep` (device-fixes D11, protocolo em [`docs/LAUNCHER.md`](LAUNCHER.md#protocolo-do-sono-para-quem-programa); formato em `lume/lume-core/src/sleep.rs`): suspensão, logo antes de gravar em `/sys/power/state` (`OK suspend <modo>`, modo `freeze` ou `mem`); volta (`OK resume after <s>`, segundos inteiros suspenso pela `/proc/uptime`, que conta o tempo suspenso); o kernel recusou e tudo voltou com a tela acesa (`FAIL suspend <modo>: <motivo>`, por exemplo `write /sys/power/state failed (Device or resource busy)`; sem linha de `resume`); um passo falhou e a sequência seguiu (`FAIL <passo>: <motivo>`, passo `clients`, `audio`, `clock`, `sync`, `backlight`, `wifi`, `governor` ou `usb`; os clientes que não responderam em 2 s saem como `FAIL clients: <a>/<n> answered within 2s`, e o `lume-input` mudo como `FAIL clients: lume-input did not answer within 3s`); desligamento pelo botão segurado (`OK poweroff: power button held`); nome desconhecido na pasta dos pedidos (`FAIL refused request: <nome>`, só letras, dígitos, `.`, `_` e `-`, até 32 caracteres). O pedido em dobro e o toque que acordou o console não geram evento, só uma linha no log do kernel. **Cartão trocado durante o sono** (game-experience-tuning D11): os passos `persist` (o `persist flush` antes do `sync`) e `card` (`FAIL card: suspend mark not written (<motivo>)`; `FAIL card: /storage not read-only (<motivo>); checked at the wake all the same`, um arquivo aberto para escrita depois de 5 tentativas; `FAIL card: no fingerprint (<motivo>); not checked at the wake`; `FAIL card: /storage not writable again (<motivo>)`). O cartão que mudou não gera evento no boot em que mudou (o console reinicia sem gravar nada): o boot seguinte registra, pela marca da suspensão, `FAIL card changed during suspend: boot <n> slept here while the card started elsewhere (boots <a> to <b>)` no console que dormia, e `FAIL card left a suspended console: <console>, boot <n>` no primeiro boot do outro console com o cartão tirado de um console suspenso |
+| `power` | `lume-power` (game-governor, ver "Energia" abaixo): troca de perfil (`OK profile: <cenário> -> <perfil>`, sem nome de jogo); perfis desligados (`OK disabled: enabled 0`); linha ou perfil recusado (`FAIL <origem>: rejected <tipo> <nome>: <motivo>`, origem `image` ou `card`); arquivo da imagem recusado inteiro (`FAIL image: whole file refused, game_min <khz> is not an OPP (floor <khz>)`); `FAIL image profiles file unreadable`; console sem arquivo de perfis ou sem cpufreq, como a VM (`OK no profiles file for <console>: kernel default`, `OK no cpufreq: kernel default`); escrita no sysfs recusada pelo kernel (`FAIL write <caminho> <valor> failed`); modo manual da medição (`OK manual: <perfil>`, `OK auto`; as trocas nele saem como `profile: <cenário> -> <perfil> (manual)`); aviso de bateria fraca, uma vez por descarga (`OK warning: battery <n>%`); desligamento por bateria crítica, com a carga, a tensão lida e a estimada em repouso da última leitura (`OK shutdown: battery critical (<n>%, <mV> mV, est <mV> mV)`, `?` no valor que não deu para ler) e, se a marca da causa não pôde ser gravada no cartão, `FAIL low battery mark not written: .lowbattery-<console>`; controlador pela carga ao parar (`OK controller: <khz>=<s>s ... up=<n> down=<n> end=<motivo>`, o tempo em cada degrau; no modo por gargalo, `OK controller: cpu: ... gpu: ... up=<n> down=<n> bottleneck cpu=<n> gpu=<n> pacing=<n> thermal=<n> memory=<n> sync=<n> mem_min=<kB>k end=<motivo>`) ou ao cair/recusar (`FAIL controller: exit <código>: <última linha>`), seguido de `OK profile: game -> <perfil> (without controller)` |
+| `sleep` | `lume-sleep` (device-fixes D11, protocolo em [`docs/LAUNCHER.md`](LAUNCHER.md#protocolo-do-sono-para-quem-programa); formato em `lume/lume-core/src/sleep.rs`): suspensão, logo antes de gravar em `/sys/power/state` (`OK suspend <modo>`, modo `freeze` ou `mem`); volta (`OK resume after <s>`, segundos inteiros suspenso pela `/proc/uptime`, que conta o tempo suspenso); modo de teste pelo RTC com `/run/lume/sleep.test-wake` (`OK test wake armed <s>`, ou `FAIL test wake: <motivo>` se dono/modo/duração forem inválidos ou o `wakealarm` falhar); o kernel recusou e tudo voltou com a tela acesa (`FAIL suspend <modo>: <motivo>`, por exemplo `write /sys/power/state failed (Device or resource busy)`; sem linha de `resume`); um passo falhou e a sequência seguiu (`FAIL <passo>: <motivo>`, passo `clients`, `audio`, `clock`, `sync`, `backlight`, `wifi`, `governor` ou `usb`; os clientes que não responderam em 2 s saem como `FAIL clients: <a>/<n> answered within 2s`, e o `lume-input` mudo como `FAIL clients: lume-input did not answer within 3s`); desligamento pelo botão segurado (`OK poweroff: power button held`); nome desconhecido na pasta dos pedidos (`FAIL refused request: <nome>`, só letras, dígitos, `.`, `_` e `-`, até 32 caracteres). O pedido em dobro e o toque que acordou o console não geram evento, só uma linha no log do kernel. **Cartão trocado durante o sono** (game-experience-tuning D11): os passos `persist` (o `persist flush` antes do `sync`) e `card` (`FAIL card: suspend mark not written (<motivo>)`; `FAIL card: /storage not read-only (<motivo>); checked at the wake all the same`, um arquivo aberto para escrita depois de 5 tentativas; `FAIL card: no fingerprint (<motivo>); not checked at the wake`; `FAIL card: /storage not writable again (<motivo>)`). O cartão que mudou não gera evento no boot em que mudou (o console reinicia sem gravar nada): o boot seguinte registra, pela marca da suspensão, `FAIL card changed during suspend: boot <n> slept here while the card started elsewhere (boots <a> to <b>)` no console que dormia, e `FAIL card left a suspended console: <console>, boot <n>` no primeiro boot do outro console com o cartão tirado de um console suspenso |
 
 | `card` | `lume-card` (device-fixes D4, pedidos em [`docs/LAUNCHER.md`](LAUNCHER.md#pedidos-de-manutenção-do-cartão-interface-congelada)): TRIM iniciado (`OK trim: started`); concluído (`OK trim: <bytes> bytes trimmed`); falhou (`FAIL trim: <motivo>`, a última linha do `fstrim`, ou `no games partition`, ou `last-trim not written`); pedido com outro em andamento, apagado sem rodar (`FAIL trim: busy, request dropped`); verificação pedida para o próximo boot (`OK check-next-boot: requested for the next boot`) ou não gravada (`FAIL check-next-boot: <motivo>`); nome desconhecido na pasta dos pedidos, apagado (`FAIL refused request: <nome>`, só letras, dígitos, `.`, `_` e `-`, até 32 caracteres, o resto vira `?`) |
 
@@ -199,12 +201,65 @@ subindo, o máximo primeiro), governor, parâmetros do governor, núcleos a mais
 `max_freq` da GPU; só escreve o que muda. Cenário sem perfil, perfil recusado e `enabled 0`
 ficam no padrão do kernel; no jogo, sempre com `scaling_min_freq` no `game_min`. A bateria (a
 fonte `power_supply` do tipo `Battery`) é lida a cada mensagem e a cada 60 s, sem processo novo.
+
+**Bateria (D7; game-experience-tuning 14.2, P-122):** lê `status`, `capacity`, a tensão
+(`voltage_now`, ou `voltage_avg` no RK817 do R36S, que não tem `voltage_now`; abaixo de 2,5 V
+não é leitura) e a corrente (`current_now`, ou `current_avg` no RK817). A tensão comparada é
+uma **estimativa da tensão em repouso**, porque sob carga ela cai muito (80 a 165 mΩ medidos na
+14.1: 3,53 V a 1,30 A contra 3,61 V a 0,37 A) e o medidor de carga do RK817 erra feio (53% a
+3,42 V no início de um boot, 29% a 2,86 V no corte):
+`est = tensão - corrente × ir_mohm` (padrão 110 mΩ). Os dois drivers usam o sinal do
+`power_supply`: corrente positiva carregando, negativa descarregando (`rk817_charger`:
+`current_avg` do ADC com sinal; `axp20x_battery`: `current_now` = corrente de carga, ou menos
+a de descarga). Assim a descarga sobe a estimativa e a carga a baixa. Sem leitura de corrente,
+ou com `ir_mohm=0`, não há compensação. Conta com `Discharging` e com `Not charging` sem
+nenhuma outra fonte com `online` 1 (o RK817 diz `Not charging` quando a corrente média lê 0,
+como a trava do boot decide). `Not charging` **com** carregador: só a tensão estimada conta
+(um carregador fraco que não segura a bateria, como a USB do PC na 14.1, ainda leva ao
+desligamento de proteção; a porcentagem, que fica perto de 0 depois de uma descarga funda, não
+desliga um console carregando, e não há aviso). `Charging` e `Full` zeram o aviso e a contagem,
+qualquer outro estado (`Unknown`) só zera a contagem. Aviso uma vez por descarga em `warn`
+(10%). Leitura **crítica** = carga <= `critical` (5%) **ou** tensão estimada <= `critical_mv`
+(3450 mV), o que vier primeiro. Duas leituras críticas seguidas desligam (um pico de carga não
+basta); depois da primeira, a segunda vem em 10 s (`PW_CRIT_TICK`), não nos 60 s de sempre,
+porque perto do fim a tensão cai depressa e o PMIC poderia cortar antes. Ao desligar: o evento
+`power OK shutdown: battery critical (<n>%, <mV> mV, est <mV> mV)` (a tensão lida e a
+estimada), a marca `ROMS/logs/.lowbattery-<console>` com o número do boot (como a da suspensão;
+só com a `ROMS` montada para escrita) e o `poweroff`. O boot seguinte troca o `previous clean`
+por `shutdown OK previous: low battery (boot <n>)` e apaga a marca.
+
+**Trava no boot (initramfs, `initramfs/lib/battery.sh`):** logo depois de montar `/proc`, `/sys`
+e `/dev`, antes de procurar o cartão, criar ou montar qualquer partição, o `init` lê a fonte
+`Battery` (`status`, `capacity`, `voltage_now` ou `voltage_avg`, `current_now` ou `current_avg`,
+com o `read` do shell, sem processo novo nem espera) e estima a tensão em repouso como o
+`lume-power` (`BAT_IR_MOHM=110`). Desliga na hora (`poweroff -f` do busybox), sem gravar nada no
+cartão, com uma linha no log do kernel
+(`lume: battery: <n>% <mV> mV est <mV> mV <charging|discharging>, below the boot minimum (7% or 3500 mV est); powering off`):
+- **descarregando** (`Discharging`, ou `Not charging` sem nenhuma outra fonte com `online` 1):
+  abaixo de **7% ou 3,50 V estimados**;
+- **carregando** (`Charging`, `Full`, ou `Not charging` com carregador): abaixo de **3,50 V
+  estimados**; a porcentagem não conta aqui, porque logo depois de uma descarga funda o medidor
+  lê perto de 0% e bloquearia todo boot enquanto carrega. Com o console desligado o PMIC segue
+  carregando. Era o laço da 14.1: num carregador fraco (VBUS de 4,5 V com quedas) o console
+  subia a 0% e 3,07 V "Charging", o `lume-power` desligava em 2% e o RK817 religava 40 s
+  depois.
+
+O boot que não passou da trava não conta no `.boot`. Sem fonte de bateria (VM), estado
+desconhecido ou valores ilegíveis, segue normal. Os limites ficam acima do crítico do
+`lume-power` (5% e 3,45 V) de propósito: a bateria se recupera um pouco em repouso depois do
+desligamento, e sem essa folga o console ligaria de novo para ser desligado um minuto depois (o
+laço de boots do P-122). **Risco conhecido:** se o RK817 religar sozinho logo depois do
+`poweroff` com o VBUS presente, a trava vira um laço curto só no initramfs (alguns segundos por
+volta, nenhuma gravação no cartão, nada no `events.log`; só a linha no log do kernel) até a
+bateria passar de 3,50 V estimados; é aceito, e se aparecer na prova a linha da trava se repete
+no console serial.
 **Suspensão (D11):** de `suspend` a `resume` as mensagens `menu`, `idle`, `game`, `end` e
 `controller` esperam (são descartadas); `reload` e `manual` valem, sobre o perfil `suspend`, que
 vence até o modo manual. Mensagem desconhecida é ignorada. Eventos: `power OK profile: <cenário
 anterior> -> suspend` ao entrar e `power OK profile: suspend -> <perfil>` ao voltar (o perfil
 restaurado, ex. `gba`, `menu`). Ao entrar e ao sair a bateria é lida na hora (duas leituras
-seguidas no crítico desligam, como sempre: `power OK shutdown: battery critical`). Com a
+seguidas no crítico desligam, como sempre: `power OK shutdown: battery critical (<n>%, <mV> mV, est <mV> mV)`;
+com a `ROMS` só leitura a marca `.lowbattery-<console>` não é gravada). Com a
 suspensão em `freeze` o processo também congela, então a leitura a cada 60 s só ocorre se algo
 acordar o console; o que vale é a leitura da entrada e da saída (a conferir no aparelho, J2 e J3).
 Eventos gravados antes de o `lume-logd` numerar o boot esperam em `/run/lume/power.early` e
@@ -280,7 +335,10 @@ profile <nome> chave=valor...   governor min max cores gpu_min gpu_max up_thresh
 class <sistema> <perfil>        perfil da classe do sistema
 core <core> <perfil>            exceção por core
 game <chave> <perfil>           perfil de um jogo (só no cartão; chave de 16 dígitos hex)
-battery warn=<%> critical=<%>
+battery warn=<%> critical=<%> [critical_mv=<mV>] [ir_mohm=<mΩ>]
+                                critical <= warn <= 100; critical_mv 0 (desliga o limite de
+                                tensão) ou 3000..4000, padrão 3450; ir_mohm 0..500 (0: sem
+                                compensação pela corrente), padrão 110
 enabled 0|1
 idle after=<segundos>           0 desliga
 limit game_min=<khz>            piso de jogo; só no arquivo da imagem
@@ -329,7 +387,7 @@ profile <origem> <nome> chave=valor...  # perfis em vigor, com o piso já em min
 class <origem> <sistema> <perfil>
 core <origem> <core> <perfil>
 game card <chave> <perfil>              # perfis por jogo, só a chave
-battery <origem> warn=5 critical=3     # battery default ... sem linha battery
+battery <origem> warn=10 critical=5 critical_mv=3450 ir_mohm=110   # default sem linha battery
 idle default after=120                  # idle <origem> after=<s>
 scenario game                           # boot, menu, idle ou game
 current heavy                           # perfil em vigor, - se nenhum
