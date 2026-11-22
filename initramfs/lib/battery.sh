@@ -25,6 +25,10 @@
 # at 5% or 3.45 V, and the boot asks for 7% and 3.50 V. The gap keeps a battery that recovers
 # at rest after that shutdown from letting the console boot back, only to be shut down again a
 # minute later.
+# Switched off in the image (BAT_GUARD=0) until the gauge and the estimate are calibrated
+# (P-127; the user, 2026-11-22: without calibration it is not good), like lume-power's power
+# off (PW_BAT_SHUTDOWN). 1 turns it on (the tests).
+BAT_GUARD=${BAT_GUARD:-0}
 BOOT_MIN_PCT=7
 BOOT_MIN_UV=3500000
 # internal resistance for the estimate, mOhm (the same default as lume-power's ir_mohm)
@@ -56,6 +60,7 @@ bat_read_signed() {
 # on. A few sysfs reads with the shell's own read, no process, no wait.
 battery_guard() {
 	local root="${1:-/sys/class/power_supply}" d t bat="" st mode cap uv ua est mv emv low=""
+	[ "$BAT_GUARD" = 1 ] || return 0
 	for d in "$root"/*; do
 		read -r t 2>/dev/null < "$d/type" || continue
 		[ "$t" = Battery ] && { bat=$d; break; }

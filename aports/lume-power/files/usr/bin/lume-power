@@ -17,7 +17,9 @@
 # - wakes up on each message and at most every $PW_TICK s (60) to read the battery (D7): two
 #   readings in a row at or under `critical` (%) or `critical_mv` (mV, on the open-circuit
 #   estimate v - I x `ir_mohm`) power the console off,
-#   with the cause marked on the card first (P-122, pw_battery);
+#   with the cause marked on the card first (P-122, pw_battery); the power off is switched
+#   off in the image (PW_BAT_SHUTDOWN=0) until the battery is calibrated (P-127, P-129): the
+#   low battery warning stays;
 # - applies a profile on top of the kernel default captured at its first start in this boot
 #   (governor, cpuinfo_min/max, every core, the GPU devfreq max_freq), in the D4 order, never
 #   taking cpu0 offline; a game always gets scaling_min_freq >= game_min (D3), also with a
@@ -34,6 +36,7 @@
 # Environment for the tests: PP_SYS (sysfs root), PW_RUN, PW_SHARE, PW_CARD, PW_TICK,
 # PW_LIBDIR, PW_RA_PORT, PW_POWEROFF, PW_GROUP, PW_TRACE (file that receives one line
 # "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_CTL_BIN, PW_CRIT_TICK,
+# PW_BAT_SHUTDOWN,
 # BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE, RA_USER_CFG.
 
 PW_LIBDIR=${PW_LIBDIR:-/usr/libexec/lume}
@@ -43,6 +46,10 @@ PW_CARD=${PW_CARD:-/storage/system/lume/power.conf}
 PW_TICK=${PW_TICK:-60}
 # seconds to the second reading after a first critical one (pw_battery, priority_wait)
 PW_CRIT_TICK=${PW_CRIT_TICK:-10}
+# the low battery power off (P-122): 0 in the image until the gauge and the open-circuit
+# estimate are calibrated (P-127; the user, 2026-11-22: without calibration it is not good);
+# 1 turns it on (the tests). The warning does not depend on it.
+PW_BAT_SHUTDOWN=${PW_BAT_SHUTDOWN:-0}
 PW_RA_PORT=${PW_RA_PORT:-55355}
 PW_POWEROFF=${PW_POWEROFF:-poweroff}
 PW_GROUP=${PW_GROUP:-game}
@@ -755,6 +762,7 @@ pw_battery() {
 	# near empty, the voltage is what the PMIC cuts on (P-122)
 	[ -z "$cap" ] || [ "$cap" -gt "$PW_CRITICAL" ] || crit=1
 	[ -z "$est" ] || [ "$PW_CRIT_MV" = 0 ] || [ "$est" -gt "$PW_CRIT_MV" ] || crit=1
+	[ "$PW_BAT_SHUTDOWN" = 1 ] || crit=0
 	if [ "$crit" = 1 ]; then
 		# two readings in a row (a load spike is not the end of the battery); the second one
 		# comes PW_CRIT_TICK s after the first (priority_wait), not a whole PW_TICK

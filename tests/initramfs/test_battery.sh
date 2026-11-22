@@ -33,6 +33,13 @@ mkps() {
 run() { battery_guard "$PS" 2>"$W/log"; }
 off() { [ -s "$W/calls" ]; }
 
+### 0. the image ships the guard switched off (P-127, the user, 2026-11-22): nothing happens
+check "the guard is off by default in the library" 'grep -q "^BAT_GUARD=\${BAT_GUARD:-0}$" ../../initramfs/lib/battery.sh'
+mkps axp20x-battery Discharging 1 voltage_now 3000000; run
+check "off by default: 1% and 3.0 V discharging boots on, no log" '! off && [ ! -s "$W/log" ]'
+# the rest of the file covers the guard switched on
+BAT_GUARD=1
+
 ### 1. below the minimum while discharging: one log line and the power off
 mkps axp20x-battery Discharging 6 voltage_now 3700000; run
 check "6% discharging: powers off" 'off'

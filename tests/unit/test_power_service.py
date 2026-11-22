@@ -112,6 +112,8 @@ class Service:
             "PW_LIBDIR": str(lib),
             "PW_RA_PORT": str(ra_port),
             "PW_POWEROFF": str(fake_poweroff),
+            # the image ships the power off switched off (P-127); the tests cover it on
+            "PW_BAT_SHUTDOWN": "1",
             "PW_GROUP": str(os.getgid()),
             "PW_TRACE": str(self.trace),
             "BOARD_FILE": str(tmp / "board"),
@@ -611,6 +613,26 @@ def test_critical_by_capacity_writes_the_mark_before_the_poweroff(tmp_path, serv
     assert mark.read_text() == "7\n"  # the boot number of this boot
     assert (tmp_path / "mark-at-poweroff").read_text() == "7\n"
     assert not list(s.card_logs.glob("*.tmp"))
+
+
+def test_the_image_default_warns_but_never_powers_off(tmp_path, services):
+    # P-127/P-129 (the user, 2026-11-22): without a calibrated gauge the power off stays
+    # switched off in the image; the warning still comes once
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    del s.env["PW_BAT_SHUTDOWN"]
+    s.start()
+    s.set_battery(3, mv=3300)  # under both limits
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    s.send("idle")
+    s.wait_event("profile: idle -> idle")
+    s.send("menu")
+    s.wait_event("profile: menu -> menu", count=2)
+    s.wait_event("warning: battery 3%")
+    time.sleep(0.3)
+    assert not s.poweroff.exists()
+    assert not any("shutdown" in e for e in s.events())
+    assert not (s.card_logs / ".lowbattery-r36s").exists()
 
 
 def test_critical_by_voltage_with_the_gauge_still_high(tmp_path, services):
