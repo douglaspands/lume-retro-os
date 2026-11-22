@@ -144,13 +144,56 @@ def test_variants(name, compatible):
 
 
 @pytest.mark.parametrize("forbidden", [
-    "cpu0_opp_table", "opp-table-cpu", "operating-points", "thermal-zones", "trips",
+    "opp-table-cpu", "operating-points", "thermal-zones", "trips",
     "cooling-maps", "polling-delay", "#cooling-cells", "&ths",
 ])
-def test_mainline_cpu_thermal_untouched(forbidden):
-    # CPU OPPs and thermal zones come from sun8i-a33.dtsi unchanged (up to 1008 MHz)
+def test_mainline_thermal_untouched(forbidden):
+    # Thermal zones, sensor (&ths), and the base opp-table-cpu declaration come from
+    # sun8i-a33.dtsi unchanged
     for src in ALL_SOURCES:
         assert forbidden not in _code(src)
+
+
+CPU_EXTRA_OPPS = (1_104_000_000, 1_200_000_000)
+CPU_MAX_HZ = 1_200_000_000
+CPU_MAX_UV = 1_320_000
+
+
+def test_cpu_opps_only_add_1104_and_1200_mhz_at_up_to_1v32():
+    # D12 (task 12.1): only the two official 1.32 V OPPs above mainline (1104 and 1200 MHz)
+    # are added in the common DTSI; no variant DTS or extra &cpu0_opp_table block may alter OPPs
+    for name in VARIANTS:
+        assert "cpu0_opp_table" not in _code((DTS_DIR / name).read_text()), name
+    assert len(re.findall(r"&cpu0_opp_table\b", _code(DTSI))) == 1
+
+    table = _node("cpu0_opp_table")
+    opp_pattern = re.compile(r"opp-(\d+)\s*\{\s*([^}]*)\}\s*;")
+    opps = opp_pattern.findall(table)
+    assert [int(hz) for hz, _ in opps] == list(CPU_EXTRA_OPPS)
+    assert not opp_pattern.sub("", table).strip()
+
+    all_opp_nodes = [
+        int(hz) for src in ALL_SOURCES for hz in re.findall(r"\bopp-(\d+)\s*\{", _code(src))
+    ]
+    assert sorted(all_opp_nodes) == sorted([*CPU_EXTRA_OPPS, *(int(hz) for hz in GPU_OPPS)])
+
+    dcdc3 = _node("reg_dcdc3")
+    dcdc3_min = int(re.search(r"regulator-min-microvolt = <(\d+)>", dcdc3).group(1))
+    dcdc3_max = int(re.search(r"regulator-max-microvolt = <(\d+)>", dcdc3).group(1))
+    assert dcdc3_max <= CPU_MAX_UV
+
+    for hz_str, body in opps:
+        hz = int(hz_str)
+        assert hz <= CPU_MAX_HZ
+        hz_match = re.search(r"opp-hz = /bits/ 64 <(\d+)>;", body)
+        assert hz_match and int(hz_match.group(1)) == hz, (hz, body)
+        assert "clock-latency-ns = <244144>;" in body
+        uv_match = re.search(r"opp-microvolt = <([^>]+)>;", body)
+        assert uv_match, f"opp-microvolt missing for {hz}"
+        volts = [int(v) for v in uv_match.group(1).split()]
+        assert len(volts) in (1, 3)
+        assert all(dcdc3_min <= uv <= CPU_MAX_UV and uv <= dcdc3_max for uv in volts), (hz, volts)
+        assert len([ln for ln in body.strip().splitlines() if ln.strip()]) == 3
 
 
 GPU_OPPS = ("144000000", "240000000", "384000000")   # sun8i-a33.dtsi, unchanged
