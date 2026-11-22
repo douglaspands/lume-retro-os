@@ -14,7 +14,9 @@
 # - creates the FIFO $PW_RUN/power (group game, 0620) and keeps it open read-write itself, so
 #   `read -t` sleeps until a message or the timeout and never sees an end of file (no busy
 #   loop when no writer is connected);
-# - wakes up on each message and at most every $PW_TICK s (60) to read the battery (D7);
+# - wakes up on each message and at most every $PW_TICK s (60) to read the battery (D7): two
+#   readings in a row at or under `critical` (%) or `critical_mv` (mV) power the console off,
+#   with the cause marked on the card first (P-122, pw_battery);
 # - applies a profile on top of the kernel default captured at its first start in this boot
 #   (governor, cpuinfo_min/max, every core, the GPU devfreq max_freq), in the D4 order, never
 #   taking cpu0 offline; a game always gets scaling_min_freq >= game_min (D3), also with a
@@ -30,14 +32,16 @@
 #
 # Environment for the tests: PP_SYS (sysfs root), PW_RUN, PW_SHARE, PW_CARD, PW_TICK,
 # PW_LIBDIR, PW_RA_PORT, PW_POWEROFF, PW_GROUP, PW_TRACE (file that receives one line
-# "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_CTL_BIN, BOARD_FILE,
-# LOGS_RAM, RA_USER_CFG.
+# "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_CTL_BIN, PW_CRIT_TICK,
+# BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE, RA_USER_CFG.
 
 PW_LIBDIR=${PW_LIBDIR:-/usr/libexec/lume}
 PW_RUN=${PW_RUN:-/run/lume}
 PW_SHARE=${PW_SHARE:-/usr/share/lume/power}
 PW_CARD=${PW_CARD:-/storage/system/lume/power.conf}
 PW_TICK=${PW_TICK:-60}
+# seconds to the second reading after a first critical one (pw_battery, priority_wait)
+PW_CRIT_TICK=${PW_CRIT_TICK:-10}
 PW_RA_PORT=${PW_RA_PORT:-55355}
 PW_POWEROFF=${PW_POWEROFF:-poweroff}
 PW_GROUP=${PW_GROUP:-game}
@@ -222,11 +226,15 @@ priority_apply() {
 priority_wait() {
 	local rem
 	PW_WAIT=$PW_TICK
+	# a first critical battery reading: the second one in PW_CRIT_TICK s. Near the end the
+	# voltage falls fast and a whole PW_TICK could let the PMIC cut first (P-122); a few
+	# seconds still filter a load spike
+	[ "$PW_CRITN" = 0 ] || [ "$PW_CRIT_TICK" -ge "$PW_WAIT" ] || PW_WAIT=$PW_CRIT_TICK
 	[ "$PW_PRIO_N" -gt 0 ] || return 0
 	pw_uptime
 	rem=$(((PW_PRIO_DUE - PW_UP + 99) / 100))
 	[ "$rem" -ge 1 ] || rem=1
-	[ "$rem" -ge "$PW_TICK" ] || PW_WAIT=$rem
+	[ "$rem" -ge "$PW_WAIT" ] || PW_WAIT=$rem
 }
 
 # priority_tick: runs a pending application that is due; a game that already ended cancels it
@@ -457,17 +465,21 @@ pw_load() {
 	! pw_rec enabled || PW_ENABLED=$PW_F
 	PW_FLOOR=
 	! pw_head game_min || PW_FLOOR=$PW_F
-	PW_WARN=5
-	PW_CRITICAL=3
+	# defaults (P-122, user decision 2026-11-22): warn at 10%, power off at 5% or 3.45 V;
+	# the initramfs boot guard asks for 7% and 3.50 V (initramfs/lib/battery.sh)
+	PW_WARN=10
+	PW_CRITICAL=5
+	PW_CRIT_MV=3450
 	if pw_rec battery; then
 		for kv in $PW_F; do
 			case $kv in
 			warn=*) PW_WARN=${kv#warn=} ;;
 			critical=*) PW_CRITICAL=${kv#critical=} ;;
+			critical_mv=*) PW_CRIT_MV=${kv#critical_mv=} ;;
 			esac
 		done
 	else
-		PW_HEAD="$PW_HEAD${PW_NL}battery default warn=$PW_WARN critical=$PW_CRITICAL"
+		PW_HEAD="$PW_HEAD${PW_NL}battery default warn=$PW_WARN critical=$PW_CRITICAL critical_mv=$PW_CRIT_MV"
 	fi
 	[ "$PW_ENABLED" = 1 ] || pw_event OK "disabled: enabled 0"
 }
@@ -642,6 +654,17 @@ pw_battery_find() {
 	return 1
 }
 
+# pw_charger_online: 0 when any power_supply other than the battery reports online 1
+pw_charger_online() {
+	local d
+	for d in "$PP_SYS"/class/power_supply/*; do
+		[ "$d" != "$PW_BAT" ] || continue
+		pw_read "$d/online"
+		[ "$PW_V" != 1 ] || return 0
+	done
+	return 1
+}
+
 pw_show_msg() {
 	local m
 	case $(ui_lang) in
@@ -652,19 +675,44 @@ pw_show_msg() {
 	printf 'SHOW_MSG %s' "$m" | nc -u -w1 127.0.0.1 "$PW_RA_PORT" >/dev/null 2>&1 3>&-
 }
 
+# pw_lowbat_mark: the cause of the shutdown on the card, like the suspension mark (logs.sh,
+# lowbat_mark): ROMS/logs/.lowbattery-<console id> with the boot number, read and removed by the
+# next boot of this console (logd start: `shutdown OK previous: low battery (boot <n>)`).
+# Nothing without ROMS (boot 0) or with ROMS read-only (lume-sleep keeps it so while suspended).
+pw_lowbat_mark() {
+	local m
+	boot_n_var
+	[ "$BOOT_N" != 0 ] || return 0
+	logs_on_disk || return 0
+	m=$(lowbat_mark)
+	if { printf '%s\n' "$BOOT_N" >"$m.tmp" && mv -f "$m.tmp" "$m"; } 2>/dev/null; then
+		fsync "$m" 2>/dev/null
+	else
+		rm -f "$m.tmp"
+		pw_event FAIL "low battery mark not written: ${m##*/}"
+	fi
+	return 0
+}
+
 pw_battery() {
-	local cap st
+	local cap st mv crit=0
 	[ "$PW_DOWN" != 1 ] || return 0
-	if [ -z "$PW_BAT" ] || [ ! -r "$PW_BAT/capacity" ]; then
+	if [ -z "$PW_BAT" ] || [ ! -r "$PW_BAT/status" ]; then
 		pw_battery_find || return 0
 	fi
-	pw_read "$PW_BAT/capacity"
-	cap=$PW_V
 	pw_read "$PW_BAT/status"
 	st=$PW_V
-	pp_is_uint "$cap" || return 0
 	case $st in
 	Discharging) ;;
+	"Not charging")
+		# the RK817 says so when its average current reads 0 (stale near empty), the AXP when
+		# no discharge current flows: discharging unless a charger is online, as the initramfs
+		# boot guard decides (initramfs/lib/battery.sh)
+		if pw_charger_online; then
+			PW_CRITN=0
+			return 0
+		fi
+		;;
 	Charging | Full)
 		PW_WARNED=0 PW_CRITN=0
 		return 0
@@ -674,17 +722,35 @@ pw_battery() {
 		return 0
 		;;
 	esac
-	if [ "$cap" -le "$PW_CRITICAL" ]; then
+	pw_read "$PW_BAT/capacity"
+	cap=$PW_V
+	pp_is_uint "$cap" || cap=
+	# the voltage in mV: voltage_now, or voltage_avg on the RK817 of the R36S (it has no
+	# voltage_now, as lume-logd reads it); below 2.5 V it is no reading (0 before a measurement)
+	pw_read "$PW_BAT/voltage_now"
+	[ -n "$PW_V" ] || pw_read "$PW_BAT/voltage_avg"
+	mv=
+	! pp_is_uint "$PW_V" || [ "$PW_V" -lt 2500000 ] || mv=$((PW_V / 1000))
+	[ -n "$cap$mv" ] || return 0
+	# critical at or under either limit, whichever comes first: the fuel gauge is not reliable
+	# near empty, the voltage is what the PMIC cuts on (P-122)
+	[ -z "$cap" ] || [ "$cap" -gt "$PW_CRITICAL" ] || crit=1
+	[ -z "$mv" ] || [ "$PW_CRIT_MV" = 0 ] || [ "$mv" -gt "$PW_CRIT_MV" ] || crit=1
+	if [ "$crit" = 1 ]; then
+		# two readings in a row (a load spike is not the end of the battery); the second one
+		# comes PW_CRIT_TICK s after the first (priority_wait), not a whole PW_TICK
 		PW_CRITN=$((PW_CRITN + 1))
 		if [ "$PW_CRITN" -ge 2 ]; then
 			PW_DOWN=1
-			pw_event OK "shutdown: battery critical"
+			pw_event OK "shutdown: battery critical (${cap:-?}%, ${mv:-?} mV)"
+			pw_lowbat_mark
 			$PW_POWEROFF 3>&-
 			return 0
 		fi
 	else
 		PW_CRITN=0
 	fi
+	[ -n "$cap" ] || return 0
 	if [ "$cap" -le "$PW_WARN" ] && [ "$PW_WARNED" != 1 ]; then
 		PW_WARNED=1
 		pw_event OK "warning: battery $cap%"

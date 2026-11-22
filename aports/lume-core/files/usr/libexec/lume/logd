@@ -1,7 +1,7 @@
 #!/bin/sh
 # lume-logd (D14): diagnostic logs in ROMS/logs/.
 #
-#   logd start  boot counter, previous shutdown (clean or abrupt), logs.conf with the
+#   logd start  boot counter, previous shutdown (clean, low battery or abrupt), logs.conf with the
 #               defaults and the boot events (ROMS, kernel)
 #   logd run    loop: hardware snapshot (once), metrics every interval s and a batch
 #               flush every flush s
@@ -30,8 +30,15 @@ cmd_start() {
 		# the suspension marks (game-experience-tuning D11): a card that changed while this
 		# console slept, or a card taken from a console that still sleeps
 		suspend_marks "$prev" "$(suspend_mark)"
+		# the low battery mark (game-experience-tuning 14.2): lume-power powered the previous
+		# boot off at the critical level; clean when the shutdown finished
+		lowbat_marks "$prev" "$(lowbat_mark)"
 		if [ -n "$prev" ]; then
-			if [ -f "$CLEAN_MARK" ]; then
+			if [ -n "$LOWBAT_PREV" ] && [ -f "$CLEAN_MARK" ]; then
+				event shutdown OK "previous: low battery (boot $prev)"
+			elif [ -n "$LOWBAT_PREV" ]; then
+				event shutdown FAIL "previous abrupt (boot $prev): low battery, the power off did not finish"
+			elif [ -f "$CLEAN_MARK" ]; then
 				event shutdown OK "previous clean (boot $prev)"
 			elif [ -n "$SUSPENDED_PREV" ]; then
 				event shutdown FAIL "previous abrupt (boot $prev): it was suspended"

@@ -2031,14 +2031,14 @@ fn idle_timeout_comes_from_the_state_then_power_conf_then_120() {
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     let (state, conf) = (d.join("power.state"), d.join("power.conf"));
-    assert_eq!(lume_ui::app::idle_config(&state, &conf), (120, 5));
+    assert_eq!(lume_ui::app::idle_config(&state, &conf), (120, 10));
     fs::write(&conf, "idle after=45\nbattery warn=8 critical=3\n").unwrap();
     assert_eq!(lume_ui::app::idle_config(&state, &conf), (45, 8));
     fs::write(&conf, "idle after=0\n").unwrap();
-    assert_eq!(lume_ui::app::idle_config(&state, &conf), (0, 5));
-    // the service's merged state wins
-    fs::write(&state, "idle card after=300\nbattery card warn=10 critical=4\n").unwrap();
-    assert_eq!(lume_ui::app::idle_config(&state, &conf), (300, 10));
+    assert_eq!(lume_ui::app::idle_config(&state, &conf), (0, 10));
+    // the service's merged state wins (also with the voltage key of game-experience-tuning 14.2)
+    fs::write(&state, "idle card after=300\nbattery card warn=12 critical=4 critical_mv=3450\n").unwrap();
+    assert_eq!(lume_ui::app::idle_config(&state, &conf), (300, 12));
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -2046,46 +2046,47 @@ fn idle_timeout_comes_from_the_state_then_power_conf_then_120() {
 fn low_battery_warning_once_per_discharge() {
     let c = card("lowbat", 3, false);
     let mut a = app(&c, FakeSystem { batt: Some((50, false)), ..Default::default() });
-    assert_eq!(a.warn_level, 5);
+    // the default level: the lume-power default (game-experience-tuning 14.2)
+    assert_eq!(a.warn_level, 10);
     let mut canvas = FakeCanvas::new(640, 480);
     a.draw(&mut canvas);
     assert!(!canvas.texts.iter().any(|(t, _)| t.starts_with("Low battery")));
     // above the level: nothing
-    a.handle(Ev::Battery(6, false));
-    assert_eq!(a.wait(), None, "no toast at 6%");
+    a.handle(Ev::Battery(11, false));
+    assert_eq!(a.wait(), None, "no toast at 11%");
     // at the level while discharging: the toast, 4 s, with the level
-    assert!(a.handle(Ev::Battery(5, false)));
+    assert!(a.handle(Ev::Battery(10, false)));
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(cv.has_text("Low battery 5%"), "{:?}", cv.texts);
+    assert!(cv.has_text("Low battery 10%"), "{:?}", cv.texts);
     let wait = a.wait().expect("toast timer");
     assert!(wait > Duration::from_millis(3500) && wait <= Duration::from_secs(4), "{wait:?}");
     // once: the next readings of the same discharge show nothing new
     a.handle(Ev::Tick);
-    assert!(a.handle(Ev::Battery(4, false)), "the level changed: a frame");
+    assert!(a.handle(Ev::Battery(9, false)), "the level changed: a frame");
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(cv.texts.iter().any(|(t, _)| t == "Low battery 5%"), "still the first toast, not a second one");
-    assert!(!cv.texts.iter().any(|(t, _)| t == "Low battery 4%"));
+    assert!(cv.texts.iter().any(|(t, _)| t == "Low battery 10%"), "still the first toast, not a second one");
+    assert!(!cv.texts.iter().any(|(t, _)| t == "Low battery 9%"));
     // charging arms it again; the next discharge at the level warns again
-    assert!(a.handle(Ev::Battery(4, true)));
-    a.handle(Ev::Battery(4, false));
+    assert!(a.handle(Ev::Battery(9, true)));
+    a.handle(Ev::Battery(9, false));
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(cv.has_text("Low battery 4%"), "{:?}", cv.texts);
+    assert!(cv.has_text("Low battery 9%"), "{:?}", cv.texts);
     // a level above the limit arms it too
     a.handle(Ev::Battery(30, false));
-    a.handle(Ev::Battery(5, false));
+    a.handle(Ev::Battery(10, false));
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(cv.has_text("Low battery 5%"));
+    assert!(cv.has_text("Low battery 10%"));
     // the service's level
-    let mut b = app(&c, FakeSystem { batt: Some((9, false)), ..Default::default() });
-    b.warn_level = 10;
-    b.handle(Ev::Battery(9, false));
+    let mut b = app(&c, FakeSystem { batt: Some((14, false)), ..Default::default() });
+    b.warn_level = 15;
+    b.handle(Ev::Battery(14, false));
     let mut cv = FakeCanvas::new(640, 480);
     b.draw(&mut cv);
-    assert!(cv.has_text("Low battery 9%"));
+    assert!(cv.has_text("Low battery 14%"));
     // starting already low shows it from the first frame; charging does not
     let d = app(&c, FakeSystem { batt: Some((3, false)), ..Default::default() });
     assert!(d.wait().is_some());

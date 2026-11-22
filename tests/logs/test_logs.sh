@@ -831,6 +831,37 @@ check "suspend mark: the console id keeps two consoles of one model apart" \
 rm -f "$LOGS_DIR"/.suspended-*
 check "suspend mark: the console id is the board, then the serial number" \
 	'[ "$(BOARD_FILE=$W/board console_id)" = ga36 ] && [ "$(BOARD_FILE=$W/board suspend_mark)" = "$LOGS_DIR/.suspended-ga36" ]'
+### Low battery mark (game-experience-tuning 14.2, P-122): lume-power marks the cause before
+### its critical power off; the next boot of the console names it and removes the mark
+rm -f "$LOGS_RAM"/*.pending "$LOGS_DIR"/events*.log "$LOGS_DIR"/.lowbattery-* "$LOGS_DIR/.clean"
+echo r36s > "$W/board"
+check "low battery mark: named like the suspension mark" \
+	'[ "$(BOARD_FILE=$W/board lowbat_mark)" = "$LOGS_DIR/.lowbattery-r36s" ]'
+echo 10 > "$LOGS_DIR/.boot"
+echo 10 > "$LOGS_DIR/.lowbattery-r36s"        # boot 10 powered off at the critical level
+: > "$LOGS_DIR/.clean"                         # and its shutdown finished
+BOARD_FILE=$W/board cmd_start >/dev/null 2>&1
+check "low battery mark: a clean low battery power off is OK with the cause" \
+	'grep -q " 11 shutdown OK previous: low battery (boot 10)$" "$LOGS_DIR/events.log" && ! grep -q "previous clean\|previous abrupt" "$LOGS_DIR/events.log"'
+check "low battery mark: removed" '[ ! -e "$LOGS_DIR/.lowbattery-r36s" ]'
+BOARD_FILE=$W/board cmd_start >/dev/null 2>&1
+check "low battery mark: the boot after is an ordinary one again" \
+	'grep -q " 12 shutdown FAIL previous abrupt (boot 11): power loss or crash$" "$LOGS_DIR/events.log"'
+echo 12 > "$LOGS_DIR/.lowbattery-r36s"        # the battery died during the power off
+BOARD_FILE=$W/board cmd_start >/dev/null 2>&1
+check "low battery mark: a power off that did not finish is abrupt with the cause" \
+	'grep -q " 13 shutdown FAIL previous abrupt (boot 12): low battery, the power off did not finish$" "$LOGS_DIR/events.log" && [ ! -e "$LOGS_DIR/.lowbattery-r36s" ]'
+echo 9 > "$LOGS_DIR/.lowbattery-r36s"         # an old mark: the card went elsewhere since
+echo 13 > "$LOGS_DIR/.lowbattery-ga36"        # the other console's mark of the last boot
+: > "$LOGS_DIR/.clean"
+BOARD_FILE=$W/board cmd_start >/dev/null 2>&1
+check "low battery mark: an old own mark is only removed, another console's is left" \
+	'grep -q " 14 shutdown OK previous clean (boot 13)$" "$LOGS_DIR/events.log" && [ ! -e "$LOGS_DIR/.lowbattery-r36s" ] && [ "$(cat "$LOGS_DIR/.lowbattery-ga36")" = 13 ]'
+echo 14 > "$LOGS_DIR/.suspended-r36s"         # suspension mark of the same boot: unaffected
+BOARD_FILE=$W/board cmd_start >/dev/null 2>&1
+check "low battery mark: the suspension mark keeps its own line" \
+	'grep -q " 15 shutdown FAIL previous abrupt (boot 14): it was suspended$" "$LOGS_DIR/events.log" && [ ! -e "$LOGS_DIR/.suspended-r36s" ]'
+rm -f "$LOGS_DIR"/.lowbattery-* "$LOGS_DIR"/.suspended-* "$LOGS_DIR/.clean"
 # ROMS read-only (lume-sleep while the console sleeps): nothing is flushed, the lines wait
 printf '/dev/mmcblk0p3 /storage exfat ro,relatime 0 0\n' > "$W/mounts"
 event test OK "while read-only"

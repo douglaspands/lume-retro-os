@@ -21,6 +21,11 @@ stty -F /dev/tty1 -echo 2>/dev/null
 . /lib/storage.sh
 . /lib/slots.sh
 . /lib/brightness.sh
+. /lib/battery.sh
+
+# Battery boot guard (game-experience-tuning 14.2, P-122): discharging below the boot minimum,
+# power off now, before anything touches the card (lib/battery.sh)
+battery_guard
 
 # Console of this initramfs (written by the build, one initramfs per hardware layer)
 BOARD=$(cat /etc/board 2>/dev/null)

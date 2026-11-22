@@ -119,6 +119,26 @@ suspend_marks() {
 	return 0
 }
 
+# The low battery mark of this console (game-experience-tuning 14.2, P-122):
+# ROMS/logs/.lowbattery-<id> with the boot number, written by lume-power right before its
+# critical battery power off, so the next boot knows the cause (lowbat_marks).
+lowbat_mark() { echo "$LOGS_DIR/.lowbattery-$(console_id)"; }
+
+# lowbat_marks <previous boot> <own mark>: reads and removes the own mark. Sets LOWBAT_PREV
+# when it names the previous boot of the card (that boot ended in the low battery power off).
+# A mark of an older boot (the card went to another console since) only goes away. The marks
+# of other consoles stay until their console boots again.
+lowbat_marks() {
+	local prev=$1 own=$2 n=""
+	LOWBAT_PREV=""
+	[ -f "$own" ] || return 0
+	{ read -r n < "$own"; } 2>/dev/null
+	n=${n%%[!0-9]*}
+	rm -f "$own"
+	[ -n "$n" ] && [ "$n" = "$prev" ] && LOWBAT_PREV=1
+	return 0
+}
+
 # Number of this boot (0 without ROMS): boot_n prints it, boot_n_var sets BOOT_N without a
 # subshell.
 boot_n_var() {

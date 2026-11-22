@@ -96,6 +96,12 @@ class Service:
         ra_cfg = tmp / "retroarch.cfg"
         if lang is not None:
             ra_cfg.write_text(f'user_language = "{lang}"\n')
+        # ROMS: the card's logs folder, read-write in a fake mount table (the low battery mark)
+        self.card_dir = tmp / "storage"
+        self.card_logs = self.card_dir / "logs"
+        self.card_logs.mkdir(parents=True)
+        self.mounts = tmp / "mounts"
+        self.set_card_mode("rw")
         self.env = {
             **os.environ,
             "PP_SYS": str(self.sys),
@@ -110,6 +116,11 @@ class Service:
             "PW_TRACE": str(self.trace),
             "BOARD_FILE": str(tmp / "board"),
             "LOGS_RAM": str(self.logs),
+            "LOGS_DIR": str(self.card_logs),
+            "LOGS_MOUNT": str(self.card_dir),
+            "MOUNTS_FILE": str(self.mounts),
+            "SOC0_DIR": str(tmp / "no-soc0"),
+            "DT_ROOT": str(tmp / "no-device-tree"),
             "RA_USER_CFG": str(ra_cfg),
             "RA_FACTORY_CFG": str(tmp / "none.cfg"),
         }
@@ -168,10 +179,15 @@ class Service:
     def sysfs(self, rel):
         return (self.sys / rel).read_text().strip()
 
-    def set_battery(self, capacity, status="Discharging"):
+    def set_battery(self, capacity, status="Discharging", mv=None, vfile="voltage_now"):
         bat = self.sys / "class/power_supply/axp20x-battery"
         (bat / "capacity").write_text(f"{capacity}\n")
         (bat / "status").write_text(f"{status}\n")
+        if mv is not None:
+            (bat / vfile).write_text(f"{mv * 1000}\n")
+
+    def set_card_mode(self, mode):
+        self.mounts.write_text(f"/dev/mmcblk0p3 {self.card_dir} exfat {mode},relatime 0 0\n")
 
 
 @pytest.fixture
@@ -382,9 +398,10 @@ def test_power_state_content(tmp_path, services):
 
 
 def test_battery_default_line_without_battery_entry(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text().replace("battery warn=5 critical=3", ""),
-                 board="r36s").start()
-    assert "battery default warn=5 critical=3" in s.state()
+    conf = R36S_CONF.read_text().replace("battery warn=10 critical=5 critical_mv=3450", "")
+    assert not any(line.split("#")[0].split()[:1] == ["battery"] for line in conf.splitlines())
+    s = services(tmp_path, conf=conf, board="r36s").start()
+    assert "battery default warn=10 critical=5 critical_mv=3450" in s.state()
     assert not any(x.startswith("game_min") for x in s.state())
 
 
@@ -515,7 +532,7 @@ def test_critical_needs_two_readings_in_a_row_while_discharging(tmp_path, servic
     s.send("menu")
     s.wait_event("profile: menu -> menu", count=4)
     assert s.poweroff.read_text() == "off\n"  # only once
-    assert "power OK shutdown: battery critical" in s.events()
+    assert "power OK shutdown: battery critical (2%, ? mV)" in s.events()
 
 
 def test_suspend_applies_the_lowest_and_resume_restores_the_exact_scenario(tmp_path, services):
@@ -562,13 +579,152 @@ def test_critical_battery_during_the_suspend_powers_off(tmp_path, services):
     assert not s.poweroff.exists()
     s.set_battery(2)  # the ticks keep reading the battery: two readings in a row
     s.wait(lambda: s.poweroff.exists(), "poweroff during the suspend", timeout=6)
-    assert "power OK shutdown: battery critical" in s.events()
+    assert "power OK shutdown: battery critical (2%, ? mV)" in s.events()
 
 
 def test_battery_read_on_the_tick_without_messages(tmp_path, services):
     s = services(tmp_path, conf=PROFILES, tick=1).start()
     s.set_battery(1)
     s.wait(lambda: s.poweroff.exists(), "poweroff from two ticks", timeout=6)
+
+
+# --- low battery shutdown (game-experience-tuning 14.2, P-122) ---------------------------------
+
+def test_critical_by_capacity_writes_the_mark_before_the_poweroff(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    # the fake poweroff records whether the mark was already on the card when it ran
+    mark = s.card_logs / ".lowbattery-r36s"
+    fake = tmp_path / "fake-poweroff"
+    fake.write_text(f"#!/bin/sh\ncat '{mark}' > '{tmp_path}/mark-at-poweroff'\necho off >> '{s.poweroff}'\n")
+    s.start()
+    s.set_battery(5, mv=3700)
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    assert not s.poweroff.exists() and not mark.exists()
+    s.send("idle")
+    s.wait_event("shutdown: battery critical")
+    s.wait(lambda: s.poweroff.exists(), "poweroff")
+    assert "power OK shutdown: battery critical (5%, 3700 mV)" in s.events()
+    assert mark.read_text() == "7\n"  # the boot number of this boot
+    assert (tmp_path / "mark-at-poweroff").read_text() == "7\n"
+    assert not list(s.card_logs.glob("*.tmp"))
+
+
+def test_critical_by_voltage_with_the_gauge_still_high(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s").start()
+    s.set_battery(40, mv=3450)  # at the limit: critical
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    s.send("idle")
+    s.wait_event("shutdown: battery critical")
+    s.wait(lambda: s.poweroff.exists(), "poweroff")
+    assert "power OK shutdown: battery critical (40%, 3450 mV)" in s.events()
+    assert not any("warning" in e for e in s.events())  # 40% is above the warning
+    assert (s.card_logs / ".lowbattery-r36s").read_text() == "7\n"
+
+
+def test_the_rk817_voltage_avg_counts_too(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s").start()
+    s.set_battery(30, mv=3400, vfile="voltage_avg")
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    s.send("idle")
+    s.wait_event("shutdown: battery critical (30%, 3400 mV)")
+
+
+def test_a_single_voltage_spike_does_not_shut_down(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s").start()
+    s.set_battery(40, mv=3400)  # a load spike
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    s.set_battery(40, mv=3700)  # recovered at the next reading
+    s.send("idle")
+    s.wait_event("profile: idle -> idle")
+    s.set_battery(40, mv=3400)
+    s.send("menu")
+    s.wait_event("profile: menu -> menu", count=2)
+    time.sleep(0.3)
+    assert not s.poweroff.exists()
+    assert not any("shutdown" in e for e in s.events())
+    assert not (s.card_logs / ".lowbattery-r36s").exists()
+
+
+def test_the_second_reading_comes_sooner_after_a_first_critical_one(tmp_path, services):
+    # PW_TICK 60 s: without the shorter second reading nothing would happen in the test time
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    s.env["PW_CRIT_TICK"] = "1"
+    s.start()
+    s.set_battery(4, mv=3600)
+    s.send("menu")  # first critical reading
+    s.wait_event("profile: menu -> menu")
+    s.wait(lambda: s.poweroff.exists(), "poweroff from the short second reading", timeout=6)
+
+
+def test_not_charging_without_a_charger_online_is_discharging(tmp_path, services):
+    # the RK817 says "Not charging" when its average current reads 0 (stale near empty)
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    (s.sys / "class/power_supply/axp20x-usb/online").write_text("0\n")
+    s.start()
+    s.set_battery(40, "Not charging", mv=3400)
+    s.wait(lambda: s.poweroff.exists(), "poweroff with Not charging and no charger", timeout=6)
+    assert "power OK shutdown: battery critical (40%, 3400 mV)" in s.events()
+    assert (s.card_logs / ".lowbattery-r36s").read_text() == "7\n"
+
+
+def test_not_charging_with_a_charger_online_never_shuts_down(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    (s.sys / "class/power_supply/axp20x-usb/online").write_text("1\n")
+    s.start()
+    s.set_battery(1, "Not charging", mv=3300)
+    time.sleep(2.5)  # two ticks or more
+    assert not s.poweroff.exists()
+    assert not any("shutdown" in e or "warning" in e for e in s.events())
+
+
+def test_charging_never_shuts_down_even_under_both_limits(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    (s.sys / "class/power_supply/axp20x-usb/online").write_text("1\n")  # the charger
+    s.start()
+    for st in ("Charging", "Full", "Not charging"):
+        s.set_battery(1, st, mv=3300)
+        time.sleep(2.5)  # two ticks or more
+    assert not s.poweroff.exists()
+    assert not any("shutdown" in e for e in s.events())
+    assert not (s.card_logs / ".lowbattery-r36s").exists()
+
+
+def test_no_mark_with_the_card_read_only_but_still_the_poweroff(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    s.set_card_mode("ro")  # lume-sleep keeps ROMS read-only while suspended
+    s.start()
+    s.set_battery(3, mv=3300)
+    s.wait(lambda: s.poweroff.exists(), "poweroff", timeout=6)
+    assert not list(s.card_logs.iterdir())
+    assert not any("mark not written" in e for e in s.events())
+
+
+def test_mark_not_written_is_logged(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    s.card_logs.rmdir()  # ROMS read-write but no logs folder: the write fails
+    s.start()
+    s.set_battery(3, mv=3300)
+    s.wait(lambda: s.poweroff.exists(), "poweroff", timeout=6)
+    s.wait_event("power FAIL low battery mark not written: .lowbattery-r36s")
+
+
+def test_critical_mv_from_the_card_and_switched_off(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1,
+                 card="battery warn=10 critical=5 critical_mv=0\n")
+    s.start()
+    assert "battery card warn=10 critical=5 critical_mv=0" in s.state()
+    s.set_battery(40, mv=3100)  # the voltage limit is off: only the percent counts
+    time.sleep(2.5)
+    assert not s.poweroff.exists()
+    s.card.write_text("battery warn=10 critical=5 critical_mv=3600\n")
+    s.send("reload")
+    s.set_battery(40, mv=3550)
+    s.wait(lambda: s.poweroff.exists(), "poweroff at the card's 3600 mV", timeout=6)
+    assert "power OK shutdown: battery critical (40%, 3550 mV)" in s.events()
 
 
 def test_idle_service_does_not_spin(tmp_path, services):
@@ -952,7 +1108,7 @@ def test_ga36_conf_initial_values():
     # on the kernel default until P-108
     r36s = [line.split("#")[0].split() for line in R36S_CONF.read_text().splitlines()]
     assert [e for e in r36s if e] == [
-        ["battery", "warn=5", "critical=3"],
+        ["battery", "warn=10", "critical=5", "critical_mv=3450"],
         ["profile", "menu", "governor=schedutil", "rate_limit_us=100000"],
         ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"],
     ]

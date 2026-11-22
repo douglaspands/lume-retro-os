@@ -235,6 +235,32 @@ def test_enabled_and_idle_values_are_checked(tmp_path):
     assert any(x.startswith("refused card battery -") for x in got)
 
 
+def test_battery_critical_mv_is_optional_and_checked(tmp_path):
+    sys = make_sysfs(tmp_path / "sys")
+    img = write(tmp_path / "x.conf", "profile boot governor=performance\n"
+                "battery warn=10 critical=5 critical_mv=3450\n")
+    for card, ok in (("battery warn=10 critical=5\n", True),
+                     ("battery warn=10 critical=5 critical_mv=0\n", True),
+                     ("battery warn=10 critical=5 critical_mv=3000\n", True),
+                     ("battery warn=10 critical=5 critical_mv=4000\n", True),
+                     ("battery warn=10 critical=5 critical_mv=2999\n", False),
+                     ("battery warn=10 critical=5 critical_mv=4001\n", False),
+                     ("battery warn=10 critical=5 critical_mv=3.4\n", False),
+                     ("battery warn=10 critical=5 critical_mv=\n", False),
+                     ("battery warn=10 critical=5 critical_v=3450\n", False)):
+        c = write(tmp_path / "power.conf", card)
+        rc, out, _ = run(sys, f'pp_load "{img}" "{c}"')
+        got = lines(out)
+        if ok:
+            assert rc == 0 and f"battery card {card.split(' ', 1)[1].strip()}" in got, (card, got)
+        else:
+            assert rc == 1, card
+            assert ("refused card battery - battery needs warn=<0..100> critical=<=warn> "
+                    "[critical_mv=<0|3000..4000>]") in got, (card, got)
+            # the image line stays in force
+            assert "battery image warn=10 critical=5 critical_mv=3450" in got, (card, got)
+
+
 def test_gpu_min_and_controller_auto(tmp_path):
     sys = make_sysfs(tmp_path / "sys")
     img = write(tmp_path / "x.conf",

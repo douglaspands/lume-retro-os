@@ -365,9 +365,10 @@ pub struct App<S: SystemAdapter> {
 
 /// The idle timeout (seconds; 0 switches it off) and the low-battery level (percent):
 /// from the service's published state when it exists (already merged and validated), else
-/// from `power.conf`, else the defaults (120 s, 5%).
+/// from `power.conf`, else the defaults (120 s, 10%: the `lume-power` default and the image
+/// profiles' `battery warn=10`, game-experience-tuning 14.2).
 pub fn idle_config(state: &std::path::Path, conf: &std::path::Path) -> (u32, u8) {
-    const DEFAULT: (u32, u8) = (120, 5);
+    const DEFAULT: (u32, u8) = (120, 10);
     if let Some(st) = lume_core::powerstate::PowerState::read(state) {
         return (st.idle_after, st.battery.map_or(DEFAULT.1, |(w, _)| w.min(100) as u8));
     }
@@ -461,7 +462,7 @@ impl<S: SystemAdapter> App<S> {
             last_input: Instant::now(),
             idle: false,
             idle_user: None,
-            warn_level: 5,
+            warn_level: 10,
             warned: false,
             power_fifo: lume_core::power::fifo_path(),
         };
