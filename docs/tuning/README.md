@@ -169,7 +169,8 @@ não achado), fica **inconclusivo** e não entra na imagem.
 ## Ajustes aceitos e o que entrou na imagem (tarefa 8.1)
 
 Uma linha "aceito" do relatório é candidata; entra na imagem só com a decisão do usuário, que
-fica registrada aqui. Estado no GA36 em 2026-11-20:
+fica registrada aqui. Nenhum nome de jogo, caminho de ROM nem resultado por jogo entra em
+`docs/tuning/`. Estado nos dois consoles (2026-11-20):
 
 | Ajuste | Relatório | Decisão |
 |---|---|---|
@@ -184,7 +185,10 @@ fica registrada aqui. Estado no GA36 em 2026-11-20:
 
 Medidos também: as opções do `fbneo` e do `mame2003_plus` nos jogos lentos (7.3, todas
 recusadas: limite da CPU do A33), as variáveis do LÖVE (7.4, recusadas) e o R36S (7.5, nenhuma
-chave aceita). **Velocidade no R36S:** a tela de 59,02 Hz fica dentro dos 5% de
+chave aceita). Com isso, nenhuma chave de desempenho entra no `retroarch-core.keys` (ficam só a
+trava do menu e o `video_threaded=false` do PS1 por estabilidade), nenhuma opção de desempenho
+entra nos `.opt` de fábrica (ficam só as de BIOS e abertura da 1.5) e o `love.toml` segue sem
+`[runner.env]`. **Velocidade no R36S:** a tela de 59,02 Hz fica dentro dos 5% de
 `audio_max_timing_skew`, e o RetroArch põe o core no ritmo dela; a velocidade é medida contra a
 taxa da tela nesse caso (`tuning.target_fps`).
 
