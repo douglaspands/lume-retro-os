@@ -1,0 +1,71 @@
+# alsathread before the ear test (game-experience-tuning 7.6, 2026-11-22): the cores of the 7.6
+# list, three games per system (positions 1 to 3, asked by the user: vary the games), with the
+# RetroArch patches 0016 (the stream closes while stopped) and 0017 (padded periods counted in
+# GET_STATUS `audio_short`, so the audio failures of alsathread are no longer invisible).
+# video_threaded stays as the board sets it (pcsx_rearmed_lume keeps false, retroarch-core.keys).
+# Run: .venv/bin/python tests/device/tuning_ab.py alsathread-ga36 --console ga36 --measure 60
+description = "A/B: audio_driver alsa (default) against alsathread on the 7.6 cores, three games each"
+consoles = ["ga36"]
+
+[[core]]
+core = "pcsx_rearmed_lume"
+system = "psx"
+positions = [1, 2, 3]
+
+[[core.variant]]
+name = "alsathread"
+retroarch = { audio_driver = "alsathread" }
+
+[[core]]
+core = "fbalpha2012_neogeo"
+system = "neogeo"
+positions = [1, 2, 3]
+
+[[core.variant]]
+name = "alsathread"
+retroarch = { audio_driver = "alsathread" }
+
+[[core]]
+core = "gambatte"
+system = "gbc"
+positions = [1, 2, 3]
+
+[[core.variant]]
+name = "alsathread"
+retroarch = { audio_driver = "alsathread" }
+
+[[core]]
+core = "gambatte"
+system = "gb"
+positions = [1, 2, 3]
+
+[[core.variant]]
+name = "alsathread"
+retroarch = { audio_driver = "alsathread" }
+
+[[core]]
+core = "mednafen_pce_fast"
+system = "pcengine"
+positions = [1, 2, 3]
+
+[[core.variant]]
+name = "alsathread"
+retroarch = { audio_driver = "alsathread" }
+
+[[core]]
+core = "fbalpha2012_cps2"
+system = "cps2"
+positions = [1, 2, 3]
+
+[[core.variant]]
+name = "alsathread"
+retroarch = { audio_driver = "alsathread" }
+
+[[core]]
+core = "snes9x2005_plus_lume"
+system = "snes"
+positions = [1, 2, 3]
+
+[[core.variant]]
+name = "alsathread"
+retroarch = { audio_driver = "alsathread" }
