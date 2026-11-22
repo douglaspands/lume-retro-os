@@ -33,12 +33,23 @@ mkps() {
 run() { battery_guard "$PS" 2>"$W/log"; }
 off() { [ -s "$W/calls" ]; }
 
-### 0. the image ships the guard switched off (P-127, the user, 2026-11-22): nothing happens
-check "the guard is off by default in the library" 'grep -q "^BAT_GUARD=\${BAT_GUARD:-0}$" ../../initramfs/lib/battery.sh'
+### 0. the image runs the emergency guard (the user, 2026-11-22): voltage only, 3.30 V est
+check "image defaults: guard on, no percent rule, 3.30 V" \
+	'[ "$BAT_GUARD" = 1 ] && [ "$BOOT_MIN_PCT" = 0 ] && [ "$BOOT_MIN_UV" = 3300000 ]'
+mkps rk817-battery Discharging 1 voltage_avg 3420000 0 current_avg -1500000; run
+check "emergency: 1% but 3.42 V at 1.5 A out (3.585 V est, boot 253) boots" '! off'
+mkps rk817-battery Discharging 29 voltage_avg 2860000 0 current_avg -400000; run
+check "emergency: the gauge at 29% with 2.86 V (2.90 V est, boot 253 end) powers off" \
+	'off && grep -qx "lume: battery: 29% 2860 mV est 2904 mV discharging, below the boot minimum (3300 mV est); powering off" "$W/log"'
+mkps rk817-battery Charging 0 voltage_avg 3070000 1 current_avg 875000; run
+check "emergency: charging at 0% and 3.07 V (the loop of 14.1) powers off" 'off'
+mkps rk817-battery Charging 0 voltage_avg 3500000 1 current_avg 875000; run
+check "emergency: charging at 0% and 3.50 V (3.40 V est) boots" '! off'
+BAT_GUARD=0
 mkps axp20x-battery Discharging 1 voltage_now 3000000; run
-check "off by default: 1% and 3.0 V discharging boots on, no log" '! off && [ ! -s "$W/log" ]'
-# the rest of the file covers the guard switched on
-BAT_GUARD=1
+check "BAT_GUARD=0: 3.0 V discharging boots on, no log" '! off && [ ! -s "$W/log" ]'
+# the rest of the file covers the calibrated guard (P-127): 7% and 3.50 V
+BAT_GUARD=1 BOOT_MIN_PCT=7 BOOT_MIN_UV=3500000
 
 ### 1. below the minimum while discharging: one log line and the power off
 mkps axp20x-battery Discharging 6 voltage_now 3700000; run
@@ -117,8 +128,8 @@ check "init: after /sys is mounted" '[ "$(line_of "^battery_guard$")" -gt "$(lin
 check "init: before the disk search, setup_storage and every mount of the card" \
 	'[ "$(line_of "^battery_guard$")" -lt "$(line_of "find_disk()")" ] && [ "$(line_of "^battery_guard$")" -lt "$(line_of "setup_storage")" ] && [ "$(line_of "^battery_guard$")" -lt "$(line_of "mount_roms()")" ]'
 check "lib: no sleep, no mount, no wait, no write" '! grep -v "^[[:space:]]*#" ../../initramfs/lib/battery.sh | grep -Eq "sleep|mount|wait|udevadm|settle|> *\""'
-check "lib: thresholds tied to lume-power critical (5% and 3.45 V)" \
-	'grep -q "^BOOT_MIN_PCT=7$" ../../initramfs/lib/battery.sh && grep -q "^BOOT_MIN_UV=3500000$" ../../initramfs/lib/battery.sh && grep -q "^BAT_IR_MOHM=110$" ../../initramfs/lib/battery.sh'
+check "lib: emergency defaults in the image (voltage only, 3.30 V) and the 110 mOhm estimate" \
+	'grep -q "^BAT_GUARD=\${BAT_GUARD:-1}$" ../../initramfs/lib/battery.sh && grep -q "^BOOT_MIN_PCT=\${BOOT_MIN_PCT:-0}$" ../../initramfs/lib/battery.sh && grep -q "^BOOT_MIN_UV=\${BOOT_MIN_UV:-3300000}$" ../../initramfs/lib/battery.sh && grep -q "^BAT_IR_MOHM=110$" ../../initramfs/lib/battery.sh'
 check "initramfs build copies battery.sh" 'grep -q "\"battery.sh\"" ../../src/lume_tool/initramfs.py'
 
 rm -rf "$W"

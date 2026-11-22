@@ -202,12 +202,16 @@ subindo, o máximo primeiro), governor, parâmetros do governor, núcleos a mais
 ficam no padrão do kernel; no jogo, sempre com `scaling_min_freq` no `game_min`. A bateria (a
 fonte `power_supply` do tipo `Battery`) é lida a cada mensagem e a cada 60 s, sem processo novo.
 
-**Desligados na imagem até a calibração (decisão do usuário, 2026-11-22, P-127 e P-129):** o
-desligamento por bateria crítica do `lume-power` (`PW_BAT_SHUTDOWN=0`) e a trava do boot
-(`BAT_GUARD=0` em `initramfs/lib/battery.sh`) ficam desligados, porque sem a calibração do
-medidor e da estimativa em repouso eles não são confiáveis; só o **aviso** de bateria fraca
-(`warn`, 10%) vale. O que segue descreve as duas proteções ligadas (os testes as ligam), como
-voltam depois da P-127.
+**Na imagem até a calibração (decisões do usuário, 2026-11-22, P-127 e P-129):** o
+desligamento por bateria crítica do `lume-power` fica desligado (`PW_BAT_SHUTDOWN=0`), porque sem
+a calibração do medidor e da estimativa em repouso ele não é confiável; vale o **aviso** de
+bateria fraca (`warn`, 10%). A trava do boot fica só na versão **de emergência**, para um console
+com a bateria vazia não ficar tentando ligar: só a tensão estimada, **abaixo de 3,30 V**, com ou
+sem carregador, sem a regra da porcentagem (`BAT_GUARD=1`, `BOOT_MIN_PCT=0`,
+`BOOT_MIN_UV=3300000` em `initramfs/lib/battery.sh`; meia bateria estimou 3,59 V no boot 253).
+A linha do log do kernel fica `below the boot minimum (3300 mV est)`. O que segue descreve as
+proteções calibradas (5% ou 3,45 V no `lume-power`, 7% ou 3,50 V no boot), que os testes cobrem
+e que voltam com a P-127.
 
 **Bateria (D7; game-experience-tuning 14.2, P-122):** lê `status`, `capacity`, a tensão
 (`voltage_now`, ou `voltage_avg` no RK817 do R36S, que não tem `voltage_now`; abaixo de 2,5 V

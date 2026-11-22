@@ -25,12 +25,16 @@
 # at 5% or 3.45 V, and the boot asks for 7% and 3.50 V. The gap keeps a battery that recovers
 # at rest after that shutdown from letting the console boot back, only to be shut down again a
 # minute later.
-# Switched off in the image (BAT_GUARD=0) until the gauge and the estimate are calibrated
-# (P-127; the user, 2026-11-22: without calibration it is not good), like lume-power's power
-# off (PW_BAT_SHUTDOWN). 1 turns it on (the tests).
-BAT_GUARD=${BAT_GUARD:-0}
-BOOT_MIN_PCT=7
-BOOT_MIN_UV=3500000
+# The image runs the EMERGENCY guard only (the user, 2026-11-22): until the gauge and the
+# estimate are calibrated (P-127), lume-power does not power off (PW_BAT_SHUTDOWN=0) and the
+# guard does not use the percentage (BOOT_MIN_PCT=0: the gauge read 29% at 2.86 V). It still
+# keeps a console whose battery is really empty from trying to boot over and over (P-122): at
+# 3.30 V estimated the battery is empty (half a battery estimated 3.59 V at boot 253, 14.1),
+# with or without a charger. The calibrated values (7% and 3.50 V, tied to lume-power's 5% and
+# 3.45 V) come back with P-127; the tests cover both. BAT_GUARD=0 switches the guard off.
+BAT_GUARD=${BAT_GUARD:-1}
+BOOT_MIN_PCT=${BOOT_MIN_PCT:-0}
+BOOT_MIN_UV=${BOOT_MIN_UV:-3300000}
 # internal resistance for the estimate, mOhm (the same default as lume-power's ir_mohm)
 BAT_IR_MOHM=110
 # a voltage below this is not a reading (0 from a driver that has not measured yet): ignored
@@ -96,13 +100,15 @@ battery_guard() {
 	est=$uv
 	# mA x mOhm = uV
 	[ -z "$uv" ] || [ -z "$ua" ] || est=$((uv - ua / 1000 * BAT_IR_MOHM))
-	[ "$mode" = discharging ] && [ -n "$cap" ] && [ "$cap" -lt "$BOOT_MIN_PCT" ] && low=1
+	[ "$mode" = discharging ] && [ "$BOOT_MIN_PCT" -gt 0 ] && [ -n "$cap" ] && [ "$cap" -lt "$BOOT_MIN_PCT" ] && low=1
 	[ -n "$est" ] && [ "$est" -lt "$BOOT_MIN_UV" ] && low=1
 	[ -n "$low" ] || return 0
 	mv="?" emv="?"
 	[ -z "$uv" ] || mv=$((uv / 1000))
 	[ -z "$est" ] || emv=$((est / 1000))
-	log "battery: ${cap:-?}% $mv mV est $emv mV $mode, below the boot minimum ($BOOT_MIN_PCT% or $((BOOT_MIN_UV / 1000)) mV est); powering off"
+	t="$((BOOT_MIN_UV / 1000)) mV est"
+	[ "$BOOT_MIN_PCT" = 0 ] || t="$BOOT_MIN_PCT% or $t"
+	log "battery: ${cap:-?}% $mv mV est $emv mV $mode, below the boot minimum ($t); powering off"
 	${BAT_POWEROFF:-poweroff -f}
 	log "ERROR: battery: power off failed; booting on"
 	return 0
