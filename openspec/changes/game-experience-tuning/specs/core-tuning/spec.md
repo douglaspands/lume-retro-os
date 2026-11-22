@@ -115,3 +115,19 @@ resultado por jogo, para a otimização por compilação comparar contra o estad
 #### Scenario: Comparação da otimização por compilação
 - **WHEN** a otimização por compilação de um core é medida
 - **THEN** o relatório de afinação traz a base afinada desse core em cada console para a comparação
+
+### Requirement: Frequências de 1104 e 1200 MHz no GA36
+O DTS do GA36 MUST expor os pontos de operação de `1104 MHz` e `1200 MHz` a `1,32 V` (dentro do
+limite de `reg_dcdc3` e da faixa recomendada do A33), mantendo as zonas térmicas do mainline
+intocadas e sem habilitar níveis de overclock acima de `1200 MHz`. Esses pontos MUST ser usados
+sob demanda pelo controlador de energia (`lume-powerctl`) e MUST permanecer na imagem apenas após
+confirmação da tensão real do DCDC3, medição A/B contra o teto de `1008 MHz` e estabilidade sob
+carga contínua.
+
+#### Scenario: Jogo leve não sobe para 1200 MHz
+- **WHEN** um jogo que já roda a 100% abaixo de `1008 MHz` roda no GA36 com os OPPs novos
+- **THEN** o controlador de energia mantém o clock baixo sem subir a `1104` ou `1200 MHz`
+
+#### Scenario: Jogo limitado por CPU usa 1104 ou 1200 MHz
+- **WHEN** um jogo pesado atinge gargalo de CPU no GA36
+- **THEN** o controlador de energia sobe o clock até `1104` ou `1200 MHz` a `1,32 V` confirmados no DCDC3, sem travamento em carga contínua

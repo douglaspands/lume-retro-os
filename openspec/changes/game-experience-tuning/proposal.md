@@ -44,6 +44,10 @@ jogos de LÖVE não sabem o idioma do sistema.
 - **Listas de jogos corrompidas:** investigar os seis `gamelist.xml` encontrados com lixo binário
   no cartão do GA36 em 2026-11-19 (contra o requisito de gravação atômica) e corrigir a causa se
   ela for do sistema.
+- **Clock de 1104 e 1200 MHz no GA36 (P-11):** habilitar no DTS do GA36 os dois pontos de operação
+  acima do mainline (`1104` e `1200 MHz` a `1,32 V`, dentro da faixa recomendada do A33 e do limite
+  já definido em `reg_dcdc3`), usados sob demanda pelo `lume-powerctl` quando um jogo tiver gargalo
+  de CPU; níveis de overclock acima disso (`1344`/`1536 MHz`) ficam fora de escopo.
 
 ## Capabilities
 
@@ -75,3 +79,5 @@ jogos de LÖVE não sabem o idioma do sistema.
   (sem nome de jogo nem resultado por jogo).
 - Aparelhos: GA36 (no cabo agora) e R36S, nas janelas de aparelho; builds de pacotes para
   armv7, aarch64 e x86_64.
+- `board/ga36/dts/sun8i-a33-ga36-mb-v1.2.dtsi` e `tests/unit/test_ga36_dts.py` (OPPs de `1104` e
+  `1200 MHz` a `1,32 V` no `&cpu0_opp_table`, rebuild do DTB/kernel do GA36).

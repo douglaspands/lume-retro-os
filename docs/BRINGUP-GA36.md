@@ -600,16 +600,22 @@ na lista). Os detalhes e as medições estão no `tasks.md` da change e em `docs
 | Cartão limpo (4.3) | **pendente**: precisa de um segundo cartão vazio | - |
 | Cores novos (10.5, 11.5) | um jogo de cada sistema abre no core novo (`fbalpha2012` no arcade, CPS-1, CPS-2 e Neo Geo; os três `_lume`); os `_lume` usam as pastas de opções do core do upstream (o RetroArch nomeia a pasta pelo `library_name` do core) | 231 |
 | Despertar normal (9.3) | acordou rápido (com o usuário), `resume after 19`; a `ROMS` não ficou só leitura antes de suspender (`Resource busy`): tarefa 9.4 | 230 |
+| OPPs 1104 e 1200 MHz a 1,32 V (12.1–12.3, D12 / P-11) | `scaling_available_frequencies` inclui `1104000` e `1200000`; `vdd-cpu` (`reg_dcdc3`) confirmado em `1,20 V` a `1008 MHz` e `1,32 V` a `1104`/`1200 MHz`. A/B (`1008` vs `1200 MHz`, 60 s cada): `mame2003_plus` (`arcade #5`) `48,7 → 53,5 fps` (`82,8% → 93,7%`, falhas `52–53 → 41`, `+3,6 °C`, `+35 mA`), `fbneo` (`arcade #2`) `37,4 → 44,3 fps` (`66,4% → 79,6%`, `+3,6 °C`, `+59 mA`), `picodrive` (`sega32x #1`) `19,9 → 23,2 fps` (`33,4% → 39,0%`, `+3,4 °C`, `+62 mA`); controle leve `fceumm` (`nes #1`) ficou em `720 MHz` (`1,10 V`, `100,3%`, `0` falhas) sem subir para `1104`/`1200 MHz`. Carga contínua de `15 min` em 4 núcleos a 100%: sem travamento e `dmesg` limpo, temperatura estabilizada em `73,4–77,6 °C` pelo controle térmico do mainline (`1104`/`1008 MHz`) | 249 (build `20261121-211932`) |
 
 **Travamento com o FBNeo (P-115):** o jogo de arcade nº 4 trava o console inteiro no `fbneo`
 depois de 3 a 6,5 min, a 1008, 912 e 816 MHz (a tensão da CPU não é a causa); no
 `mame2003_plus`, o core dele no cartão, roda 12 min sem travar. O console reinicia sozinho e o
 cartão sai limpo em todos os casos.
 
-**Suspensão sem o usuário perto:** o `lume-sleep` desliga o despertar pelo RTC, pelo
+**Suspensão sem o usuário perto:** no uso normal o `lume-sleep` desliga o despertar pelo RTC, pelo
 carregador e pela bateria; só o botão acorda o console, e o cabo some junto com o gadget USB.
-O kernel do GA36 não tem `/sys/power/pm_test` nem `/sys/power/wake_lock`. Não pedir suspensão
-pelo cabo sem alguém para apertar o botão.
+O kernel do GA36 não tem `/sys/power/pm_test` nem `/sys/power/wake_lock`, e o despertar pelo
+cabo USB não é viável (`musb_suspend` desliga as interrupções em `MUSB_INTRUSBE`, zera
+`MUSB_DEVCTL`, não há leitura de VBUS da porta OTG e o gadget sai do UDC antes do sono). Para
+provas automáticas (`game-experience-tuning` 9.5), `CONFIG_RTC_INTF_SYSFS=y` entrou no fragmento
+do GA36 para expor `/sys/class/rtc/rtc0/wakealarm`, e o `lume-sleep` aceita `/run/lume/sleep.test-wake`
+(usado pelo passo `suspend` com `wake_after` do `lume dev run` — depende de reconstruir e
+enviar o kernel e o `lume-power` antes de pedir sem alguém perto).
 
 ## 5. Checklist de conferência
 

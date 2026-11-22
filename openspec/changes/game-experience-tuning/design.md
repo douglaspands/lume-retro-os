@@ -230,7 +230,30 @@ descongelamento.
   suspended console` (a marca fica para o console dono); o desligamento anterior suspenso sai
   como `previous abrupt (boot <n>): it was suspended`.
 
+### D12. Clocks de 1104 e 1200 MHz a 1,32 V no GA36 (P-11)
+O `sun8i-a33.dtsi` do Linux mainline para em `1008 MHz` (`1,20 V`) apenas porque nem toda placa
+A33 declara `cpu-supply`, e o patch upstream registra que `1104` e `1200 MHz` pedem `1,32 V` e
+devem ser habilitados por placa (`docs/referencia/a33-cpu-tensao.md`). No GA36:
+
+- `board/ga36/dts/sun8i-a33-ga36-mb-v1.2.dtsi` já liga `cpu-supply = <&reg_dcdc3>` com
+  `regulator-max-microvolt = <1320000>`, dentro da faixa recomendada do datasheet do A33 (até
+  `1,40 V`), e o firmware de fábrica opera até `1200 MHz`.
+- Adicionam-se apenas `opp-1104000000` e `opp-1200000000` com `opp-microvolt = <1320000>` em
+  `&cpu0_opp_table` no `sun8i-a33-ga36-mb-v1.2.dtsi`; `thermal-zones`, `trips` e `&ths` do
+  mainline permanecem intocados. Os níveis de overclock real (`1344` e `1536 MHz`) ficam fora de
+  escopo.
+- Como o `lume-powerctl` (`controller=auto`) lê `scaling_available_frequencies` dinamicamente e só
+  sobe o clock da CPU sob gargalo real, jogos leves mantêm clocks baixos (bateria primeiro) e só
+  cores limitados por CPU alcançam `1104`/`1200 MHz`.
+- A permanência na imagem depende de: (1) leitura confirmando `1,32 V` reais no DCDC3 em
+  `1104`/`1200 MHz`; (2) ganho medido em A/B (`1008` vs `1200 MHz`) nos jogos pesados limitados
+  por CPU; e (3) estabilidade sob carga contínua (≥15 min) com temperatura dentro do limite.
+
 ## Risks / Trade-offs
+
+- [Instabilidade ou calor extra a 1104/1200 MHz no GA36 (D12)] → só entra após confirmar `1,32 V`
+  reais no DCDC3, carga contínua de ≥15 min sem travamento e medição A/B de temperatura/bateria;
+  volta atrás imediata pelo DTB anterior sem tocar no restante da imagem.
 
 - [Medição com ruído maior que o ganho] → ordem A, B, A e o critério do spec (melhora acima da
   variação entre os dois A); sem ganho claro, nada muda.
