@@ -1,0 +1,57 @@
+#!/bin/bash
+#
+# SPDX-License-Identifier: MIT
+#
+# control.txt of Lume Retro OS: the control folder the PortMaster port scripts source
+# (game-experience-tuning D18, task 18.3a). Written by Lume in the format of PortMaster's
+# control.txt (PortMaster-GUI, MIT, https://github.com/PortsMaster/PortMaster-GUI; thanks to
+# its authors and to JohnnyonFlame, dhwz, romadu and shantigilbert, credited there). Lume is
+# compatible with the PortMaster scripts; it is not PortMaster and does not pretend to be any
+# other system: CFW_NAME is Lume (device_info.txt).
+#
+# The ports find this folder as $XDG_DATA_HOME/PortMaster (the image links
+# /home/game/.local/share/PortMaster here), before /roms/ports/PortMaster. It is read-only
+# and has no binary of its own: gptokeyb is the client of lume-input (D18-a).
+# Written for bash and the busybox sh alike (the tests source it with both).
+
+# Lume draws through KMS: no virtual terminal to clear
+CUR_TTY=/dev/null
+
+# the card's ROMS folder: GAMEDIR=/$directory/ports/<port>, the real path, no link at the root
+export directory="storage/roms"
+
+[ -n "${controlfolder:-}" ] || controlfolder="/usr/share/lume/ports/control"
+export controlfolder
+
+if [ -f "/etc/os-release" ]; then
+  . /etc/os-release
+fi
+
+# No sudo on Lume: every port runs as the game user, inside the game's cgroup.
+export ESUDO=""
+export ESUDOKILL="-1"
+export ESUDOKILL2="-1"
+export PM_CAN_MOUNT="N"
+export SDL_GAMECONTROLLERCONFIG_FILE="$controlfolder/gamecontrollerdb.txt"
+
+SDLDBFILE="$SDL_GAMECONTROLLERCONFIG_FILE"
+SDLDBUSERFILE="$SDL_GAMECONTROLLERCONFIG_FILE"
+
+# The SDL mapping of the controls: the lines of the virtual gamepad of each console (generated
+# from the lume-input profiles, the same GUID SDL computes for it); SDL picks the line of the
+# pad it sees. External pads are known to SDL by its own database.
+get_controls() {
+  ANALOGSTICKS="${ANALOG_STICKS:-2}"
+  LOWRES="N"
+  DEVICE="${LUME_PAD_GUID:-}"
+  param_device="lume"
+  export SDL_GAMECONTROLLERCONFIG_FILE="$controlfolder/gamecontrollerdb.txt"
+  sdl_controllerconfig="$(grep -v '^#' "$SDL_GAMECONTROLLERCONFIG_FILE")"
+}
+
+. "$controlfolder/device_info.txt"
+. "$controlfolder/funcs.txt"
+
+# gptokeyb and gptokeyb2: the client of lume-input (no uinput, no LD_PRELOAD)
+export GPTOKEYB="$controlfolder/gptokeyb $ESUDOKILL"
+export GPTOKEYB2="$controlfolder/gptokeyb2 $ESUDOKILL2"
