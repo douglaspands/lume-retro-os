@@ -64,6 +64,10 @@ pub struct System {
     pub emulators: Vec<Emulator>,
     #[serde(default)]
     pub romset: Option<String>,
+    /// How many folder levels below `roms/<id>/` the scan enters (0 = only the folder itself);
+    /// absent = the default of 8
+    #[serde(default)]
+    pub scan_depth: Option<u32>,
     /// BIOS files of the folder itself (neogeo.zip in roms/neogeo/): not games
     #[serde(skip)]
     pub folder_bios: Vec<String>,
@@ -118,6 +122,14 @@ fn valid_system_id(id: &str) -> bool {
 }
 
 impl System {
+    /// Default scan depth below `roms/<id>/`.
+    pub const DEFAULT_SCAN_DEPTH: u32 = 8;
+
+    /// Folder levels the indexer enters below the system folder.
+    pub fn max_scan_depth(&self) -> u32 {
+        self.scan_depth.unwrap_or(Self::DEFAULT_SCAN_DEPTH)
+    }
+
     /// Default libretro core on `arch`.
     pub fn default_core(&self, arch: &str) -> Option<&str> {
         self.core_by_arch.get(arch).or(self.core.as_ref()).map(String::as_str)
@@ -276,6 +288,7 @@ impl Catalog {
                 alt_cores: Vec::new(),
                 emulators: cs.emulators,
                 romset: None,
+                scan_depth: None,
                 folder_bios: Vec::new(),
             });
         }

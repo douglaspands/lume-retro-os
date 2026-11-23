@@ -33,6 +33,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `emulators` | lista de `{runner, core?}` | emuladores que não são cores do RetroArch, depois dos cores (ver abaixo) |
 | `bios` | lista de `{files, required, note}` | BIOS aceitas em `ROMS/bios/` (a do Neo Geo, `neogeo.zip`, vai em `roms/neogeo/`, como diz a `note`); `files` são nomes alternativos |
 | `romset` | texto ou `null` | `null` nos sistemas comuns; nos de arcade, o romset que o core padrão aceita (o `LEIA-ME.txt` o imprime) |
+| `scan_depth` | inteiro de 0 a 8, **opcional** | quantos níveis de subpasta o indexador entra abaixo de `roms/<id>/` (0 = só a própria pasta); sem o campo, 8. Só o `ports` usa `0`: os `.sh` auxiliares de cada port e a pasta `PortMaster/` não viram jogos |
 
 Regras:
 

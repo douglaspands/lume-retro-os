@@ -149,9 +149,12 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                 "emulators", "bios", "romset"}
     for s in systems:
         sid = s.get("id", "?")
-        if set(s) != required:
-            errs.append(f"{sid}: invalid fields {sorted(set(s) ^ required)}")
+        if set(s) - {"scan_depth"} != required:
+            errs.append(f"{sid}: invalid fields {sorted((set(s) - {'scan_depth'}) ^ required)}")
             continue
+        depth = s.get("scan_depth", 8)
+        if not isinstance(depth, int) or isinstance(depth, bool) or not 0 <= depth <= 8:
+            errs.append(f"{sid}: scan_depth must be an integer from 0 to 8")
         if not _ID.match(sid):
             errs.append(f"{sid}: id must be [a-z0-9]+")
         if sid in seen_ids or s["name"] in seen_names:

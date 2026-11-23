@@ -57,7 +57,7 @@ pub fn scan(system_dir: &Path, system: &System) -> Vec<RomFile> {
                 if depth == 0 && MEDIA_DIRS.contains(&name.to_lowercase().as_str()) {
                     continue;
                 }
-                if depth < 8 {
+                if depth < system.max_scan_depth() {
                     walk(&e.path(), &child_rel, system, depth + 1, out);
                 }
             } else if meta.is_file() && system.accepts(&name) {

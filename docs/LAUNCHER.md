@@ -589,6 +589,18 @@ próprio PortMaster traz (`pylibs.zip`), a plataforma `default` do PortMaster e 
 
 Um port feito para musl (compilado no Alpine) e os ports LÖVE rodam pelo mesmo caminho.
 
+**O que o indexador mostra em Ports.** O catálogo dá ao `ports` `scan_depth = 0` (ver
+`docs/CATALOG.md`): só os `.sh` direto em `roms/ports/` viram jogo, que é como o PortMaster
+instala (`roms/ports/<Nome>.sh` + `roms/ports/<nome>/`). Os `.sh` auxiliares dentro da pasta de
+um port e tudo em `PortMaster/` ficam de fora, e o `PortMaster.sh` aparece como entrada (é o
+jeito de abrir o app). Teste: `ports_scan_only_the_top_folder` em `lume/lume-index/tests/scan.rs`.
+
+**Pacotes na imagem** (`rootfs/packages.txt`, slot `runtime`): `bash`, `python3`, `sdl2_ttf`,
+`sdl2_image`, `sdl2_mixer` e `sdl2_gfx` (todos existem no Alpine 3.24; o `sdl2` do Alpine 3.24 é o
+`sdl2-compat` sobre o SDL3, que o `love` já traz). Instalados, somam cerca de 52 MiB sobre o que
+o `love` já puxa (a maior parte é o `python3`), antes da compressão do squashfs; o limite da
+soma dos slots por console continua 448 MiB e é conferido no build.
+
 ## Adicionar um emulador pelo cartão (runner)
 
 Um **runner** diz como abrir um jogo. Um arquivo por runner em `ROMS/system/lume/runners.d/`:
