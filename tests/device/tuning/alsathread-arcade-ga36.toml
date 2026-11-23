@@ -1,0 +1,24 @@
+# alsathread on two arcade games chosen by the user (game-experience-tuning 7.6, 2026-11-22):
+# positions 1 and 5 of the arcade folder of the test set, each in the core the card gives it
+# (the per-game core of ROMS/system/lume/games/arcade.toml). Near 100% a few frames matter.
+# Run: .venv/bin/python tests/device/tuning_ab.py alsathread-arcade-ga36 --console ga36 --measure 60
+description = "A/B: audio_driver alsa (default) against alsathread on arcade games 1 and 5"
+consoles = ["ga36"]
+
+[[core]]
+core = "fbalpha2012"
+system = "arcade"
+position = 1
+
+[[core.variant]]
+name = "alsathread"
+retroarch = { audio_driver = "alsathread" }
+
+[[core]]
+core = "mame2003_plus"
+system = "arcade"
+position = 5
+
+[[core.variant]]
+name = "alsathread"
+retroarch = { audio_driver = "alsathread" }
