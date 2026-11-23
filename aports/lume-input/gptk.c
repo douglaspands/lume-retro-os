@@ -12,21 +12,30 @@
  * ("gptk_replaced"). No uinput here: only lume-input (root) creates input devices.
  *
  * The command line of gptokeyb is understood: -1 / 1 / -k / -sudokill <app> (kill mode:
- * hotkey+start ends the port, through the system quit), -c [file] (no file: the defaults),
+ * hotkey+start ends that app only, as gptokeyb does (util.cpp, doKillMode): SIGTERM to every
+ * process whose command line matches <app> (pkill -f, an extended regular expression), up to
+ * 3 s for them to go, then SIGKILL to the ones left, and this client ends; the port's script
+ * goes on, its cleanup included (D19-d). Without an app name hotkey+start is the system quit,
+ * which ends the whole port like Fn+Start), -c [file] (no file: the defaults),
  * -hotkey <button> and the HOTKEY variable, xbox360 (not supported: the console pad is a game
  * controller already, so nothing is loaded), textinput (not supported, the mapping still
  * loads), -x11 and -v (ignored). A gptokeyb2 .ini file is read the same way: the lines of
  * its [config] and [controls] sections (other sections are states of gptokeyb2, skipped).
  *
- * The protocol: "gptk_begin", one "gptk_line <line>" per line, "gptk_on [kill]
+ * The protocol: "gptk_begin", one "gptk_line <line>" per line, "gptk_on [kill|kill=app]
  * [hotkey=back|l3|none]"; the client answers "suspend <seq>" with "suspend_ok <seq>" (the
- * sleep protocol counts every client). LUME_INPUT_SOCKET replaces /run/lume/input.sock (tests).
+ * sleep protocol counts every client) and "gptk_kill" by ending the app. LUME_INPUT_SOCKET
+ * replaces /run/lume/input.sock (tests).
  *
  * usage: gptokeyb [-1|-k|-sudokill APP] [-c [FILE]] [-hotkey BUTTON] [xbox360] [textinput]
  */
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <regex.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +47,7 @@
 #define PROG "gptokeyb (Lume)"
 #define DEFAULT_SOCKET "/run/lume/input.sock"
 #define LINE_MAX_LEN 200
+#define KILL_WAIT_MS 3000	/* gptokeyb's sleep(3) between the SIGTERM and the SIGKILL */
 
 static int sock = -1;
 
@@ -101,9 +111,74 @@ static int send_file(const char *path, int *lines)
 	return 0;
 }
 
+/* Sends `sig` to every process (but this one) whose command line, its arguments joined by
+ * spaces, matches the app as pkill -f does; the number signalled (0 only counts them). The
+ * processes of other users answer EPERM and are not counted. */
+static int signal_app(const char *app, int sig)
+{
+	DIR *proc = opendir("/proc");
+	struct dirent *d;
+	regex_t re;
+	int literal = regcomp(&re, app, REG_EXTENDED | REG_NOSUB) != 0, n = 0;
+	pid_t self = getpid();
+
+	if (!proc) {
+		if (!literal)
+			regfree(&re);
+		return 0;
+	}
+	while ((d = readdir(proc))) {
+		char path[64], cmd[4096];
+		ssize_t len;
+		pid_t pid;
+		int fd, hit;
+
+		if (strspn(d->d_name, "0123456789") != strlen(d->d_name))
+			continue;
+		pid = (pid_t)atoi(d->d_name);
+		if (pid == self)
+			continue;
+		snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+		fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+		len = read(fd, cmd, sizeof(cmd) - 1);
+		close(fd);
+		if (len <= 0)
+			continue;	/* a kernel thread or a zombie: no command line */
+		while (len > 0 && cmd[len - 1] == 0)
+			len--;
+		cmd[len] = 0;
+		for (ssize_t i = 0; i < len; i++)
+			if (!cmd[i])
+				cmd[i] = ' ';
+		hit = literal ? strstr(cmd, app) != NULL : regexec(&re, cmd, 0, NULL, 0) == 0;
+		if (hit && kill(pid, sig) == 0)
+			n++;
+	}
+	closedir(proc);
+	if (!literal)
+		regfree(&re);
+	return n;
+}
+
+/* hotkey+start with the app named: the app ends, the port's script goes on. */
+static void kill_app(const char *app)
+{
+	fprintf(stderr, "[GPTK]: Killing: %s\n", app);
+	signal_app(app, SIGTERM);
+	for (int waited = 0; waited < KILL_WAIT_MS && signal_app(app, 0); waited += 100)
+		usleep(100000);
+	if (signal_app(app, 0)) {
+		fprintf(stderr, "[GPTK]: Forcefully Killing: %s\n", app);
+		signal_app(app, SIGKILL);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	const char *file = NULL, *hotkey = getenv("HOTKEY"), *path = getenv("LUME_INPUT_SOCKET");
+	const char *app = NULL;
 	struct sockaddr_un addr = { .sun_family = AF_UNIX };
 	int kill_mode = 0, xbox = 0, lines = 0, rc;
 	char on[64], buf[128];
@@ -112,9 +187,13 @@ int main(int argc, char **argv)
 		const char *a = argv[i];
 
 		if (!strcmp(a, "-1") || !strcmp(a, "1") || !strcmp(a, "-k") || !strcmp(a, "-sudokill")) {
-			kill_mode = 1;
-			if (i + 1 < argc)
-				i++;	/* the name of the app: the cgroup of the port ends it all */
+			/* as gptokeyb: kill mode only with the next word, taken as the app whatever it
+			 * is; an empty name (pkill -f '' would end every process of the port) is the
+			 * system quit */
+			if (i + 1 < argc) {
+				kill_mode = 1;
+				app = argv[++i];
+			}
 		} else if (!strcmp(a, "-c")) {
 			if (i + 1 < argc)
 				file = argv[++i];
@@ -155,7 +234,10 @@ int main(int argc, char **argv)
 		else if (rc < 0)
 			return 1;
 	}
-	snprintf(on, sizeof(on), "gptk_on%s hotkey=%s", kill_mode ? " kill" : "", hotkey_word(hotkey));
+	if (app && !*app)
+		app = NULL;
+	snprintf(on, sizeof(on), "gptk_on%s hotkey=%s",
+		 !kill_mode ? "" : app ? " kill=app" : " kill", hotkey_word(hotkey));
 	if (send_msg(on) < 0)
 		return 1;
 	fprintf(stderr, "[GPTK]: " PROG ": %d line(s) handed to lume-input\n", lines);
@@ -171,6 +253,10 @@ int main(int argc, char **argv)
 		buf[n] = 0;
 		if (!strcmp(buf, "gptk_replaced"))
 			return 0;
+		if (!strcmp(buf, "gptk_kill") && app) {
+			kill_app(app);
+			return 0;	/* as gptokeyb: it ends after the kill, the mapping with it */
+		}
 		if (sscanf(buf, "suspend %lu", &seq) == 1) {
 			char ok[48];
 

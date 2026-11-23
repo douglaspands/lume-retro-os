@@ -9,9 +9,11 @@
 # and lume-evrec (virtual-gamepad D2): record and replay the virtual gamepad, as root.
 # And the gptokeyb client of the ports (game-experience-tuning 18.3a, D18-a): it hands a
 # port's .gptk to lume-input, which plays the role of gptokeyb (keys and mouse from the pad).
+# And lume-persona (game-experience-tuning D19, 18.7a): port-run starts a port through it, and
+# lume-input publishes the built-in pad as ArkOS's "GO-Super Gamepad" while the port runs.
 pkgname=lume-input
 pkgver=1.0
-pkgrel=15
+pkgrel=16
 pkgdesc="Built-in controls of the console: one gamepad, Fn+Start and volume (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -25,6 +27,7 @@ replaces="lume-padmerge"
 provides="lume-padmerge=$pkgver-r$pkgrel"
 source="input.c
 	gptk.c
+	persona.c
 	volume.h
 	shot.c
 	evrec.c
@@ -41,6 +44,7 @@ build() {
 	${CC:-cc} $CFLAGS $LDFLAGS -Wall -Wextra -Werror -o lume-shot shot.c -lz
 	${CC:-cc} $CFLAGS $LDFLAGS -Wall -Wextra -Werror -o lume-evrec evrec.c
 	${CC:-cc} $CFLAGS $LDFLAGS -Wall -Wextra -Werror -o gptokeyb gptk.c
+	${CC:-cc} $CFLAGS $LDFLAGS -Wall -Wextra -Werror -o lume-persona persona.c
 }
 
 package() {
@@ -48,6 +52,7 @@ package() {
 	install -Dm755 lume-shot "$pkgdir"/usr/bin/lume-shot
 	install -Dm755 lume-evrec "$pkgdir"/usr/bin/lume-evrec
 	install -Dm755 gptokeyb "$pkgdir"/usr/libexec/lume/gptokeyb
+	install -Dm755 lume-persona "$pkgdir"/usr/libexec/lume/lume-persona
 	install -Dm755 "$srcdir"/lume-input.initd "$pkgdir"/etc/init.d/lume-input
 	install -Dm644 "$srcdir"/61-lume-input.rules \
 		"$pkgdir"/usr/lib/udev/rules.d/61-lume-input.rules
@@ -57,13 +62,14 @@ package() {
 }
 
 sha512sums="
-63f7ea0cc675406748c7f2c42823f4604cfca4fafbc63f77ffb5a3d339dae793d2a46adf6c6407fd3a6be974337a389b5e42a004bb17ca34cf022968c4668abb  input.c
-bf7a6906485b3f701ab2eec4375b4770a9a271ef37632e8deeaa5f236f9bb03b8338bf6c7281298d3642e5640a4b60a183f6bafd1134ca4c2687c50881c68361  gptk.c
+6a3ca1b73308d03f506349235195adfa4e5093a1763207b01e3d687ff96964241552eb698e215bfa3fcf8dc14a4794caa27db328e3fdeb5f969314dd0bb1233f  input.c
+3f75660c05cd6f46044db5105d3f02acb8d9dff16ba759abb5900f286a8f252924620f8e33af2262d26f03bce8c20d06c5dd73d86ea96f5eaacdba8232770907  gptk.c
+3641bcedee62c5b45bca1b4959bc80365de0ab440220a9fb8fa912884335fce8d2e74b39ddacc84316abb5beac3405f4f5ac0b3517d6cf13f8780e315a595345  persona.c
 a36933cdf8e36c3e9569f30833da1a662cdb4cb8f039025ef970e6b85f68bbccf40aa5e21067392ec814491106b19705755f2565ae32530d304d390354eae940  volume.h
 e447e4b14314e8b6579bda892f515f241b043407343ef066b1e868fb21812a28b1be634eae449f8d7d0999babcd7c0274bd2f0c607f0434da3a56a069d225f03  shot.c
 49c57e09ae31616cf2f0dfc104d892e5fea36c82444d2a32a6fca492a55cb42f5b0308c10ed792016d27c00c3972717db358410363344d2c94e3fa3267c113cf  evrec.c
 f6c6211de265ddc9564e9090cf128adeca596515bd5d242aa4297cbde16ec76784642b480dabdb13fc17fe6ff80a54b7846241f76d0919d244ed4eb06c84d5c0  lume-input.initd
-35c9c0020415a9f9b63ad24263bda1711a29ca398dd461d8157b57e230b4723025b0aff6248addd2c85e6b307e1c1f42f7285b4718fc3399a98289b61ca78dd2  61-lume-input.rules
+1a91462ef23d0618a7a560a68c80b10474a237e6bfdecbc846d466ad279104b753294d63d0ad0dc2b4091b839c9ef59d843e594cec89028007e5342ace853f93  61-lume-input.rules
 fefd3125401aa12a704c55e75d6d6dc42e65c58b78a1fea16000f3f36d9569135f9160ddf07d6588c07d24d2a518e1f4f68373fa7ba92e6edf7448ac2e37e78a  ga36.conf
 772fa85e9f2460f34b24d1678536b7bc24fd91d160d9265bd8d441530944b103b26cd53974da889da61078d529d61febd30376556a90e9580b68c655fbd492cb  r36s.conf
 535c52e9d8f1ae514073b8590e12380d8e49974d4354326153526c8dd333f2d208edc9e66289d364288ff33669230e3d2a586937fe446a96e9a16db77c038727  vm.conf

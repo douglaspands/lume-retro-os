@@ -52,8 +52,8 @@ def test_aport_for_every_target_in_the_common_list_and_checksummed():
     assert re.search(r'^arch="x86_64 armv7 aarch64"$', apkbuild, re.M)
     # zlib-dev: the PNG of lume-shot, built by the same aport (lume-launcher D12)
     assert re.search(r'^makedepends="linux-headers zlib-dev"', apkbuild, re.M)
-    for name in ("input.c", "gptk.c", "volume.h", "lume-input.initd", "61-lume-input.rules", "ga36.conf",
-                 "r36s.conf", "vm.conf"):
+    for name in ("input.c", "gptk.c", "persona.c", "volume.h", "lume-input.initd", "61-lume-input.rules",
+                 "ga36.conf", "r36s.conf", "vm.conf"):
         digest = hashlib.sha512((APORT / name).read_bytes()).hexdigest()
         assert f"{digest}  {name}" in apkbuild, name
     assert "lume-input" in (REPO_ROOT / "rootfs/packages.txt").read_text().split()
@@ -186,6 +186,7 @@ def test_udev_rule_makes_builtin_and_virtual_nodes_read_only_for_the_games():
         dev("GA36-MB Gamepad", "0019"),                    # GA36 kernel gamepad (BUS_HOST)
         dev("GA36-MB Gamepad", "0006", kernel="event17"),   # GA36 virtual pad (BUS_VIRTUAL)
         dev("R36S Gamepad", "0006", kernel="event12"),      # R36S virtual pad
+        dev("GO-Super Gamepad", "0019", kernel="event13"),  # the ArkOS persona (D19)
     ]
     for d in read_only:
         assert _mode(d) == "0640", d
@@ -1846,7 +1847,7 @@ def test_a_gptk_mapping_turns_a_button_into_a_key_and_keeps_the_pad(r36s, gptk_e
                            (CODES["BTN_B"], 1), (CODES["BTN_B"], 0)]
     _end(proc)
     err = r36s.stop()
-    assert "gptokeyb mapping on (3 line(s), 0 ignored, kill on, hotkey back)" in err
+    assert "gptokeyb mapping on (3 line(s), 0 ignored, kill app, hotkey back)" in err
     assert "gptokeyb mapping off (client gone, 0 key(s) released)" in err
 
 
@@ -1910,8 +1911,9 @@ def test_two_loads_in_a_row_the_newer_one_wins(r36s, gptk_exe):
 
 
 def test_hotkey_is_held_back_and_combines_and_kill_mode_quits(r36s, gptk_exe):
+    # kill mode without an app name ("" as pkill -f '' ends everything): the system quit
     c = r36s.client()
-    proc = _load(r36s, gptk_exe, "back = esc\na_hk = f4\nstart = enter\n", "-1", "game.bin")
+    proc = _load(r36s, gptk_exe, "back = esc\na_hk = f4\nstart = enter\n", "-1", "")
     # hotkey alone: its own key, pressed and let go when it is let go
     r36s.press("gpio-keys", R36S_SELECT)
     assert _kbd_keys(r36s) == []
@@ -2066,3 +2068,391 @@ def test_raw_protocol_needs_a_begin_and_a_long_line_is_safe(r36s):
     err = r36s.stop()
     assert "gptokeyb mapping refused: no gptk_begin from this client" in err
     assert "hotkey none" in err and "gptokeyb mapping off (asked" in err
+
+
+# ---- gptokeyb's kill (game-experience-tuning D19-d, task 18.7a) ----
+# "-1 <app>": hotkey+start ends that app only (SIGTERM, up to 3 s, SIGKILL) and the port's
+# script goes on; Fn+Start still ends the whole port.
+
+def _kill_port(d: Daemon, exe, app_body: str) -> tuple[subprocess.Popen, object]:
+    """A port in the PortMaster template: "$GPTOKEYB <app> -c port.gptk &", the app, then the
+    script's own cleanup (after.txt). The app's name is unique to this test."""
+    app = d.dir / f"lumekillapp{os.getpid()}"
+    app.write_text("#!/bin/sh\n" + app_body)
+    app.chmod(0o755)
+    (d.dir / "port.gptk").write_text("start = enter\n")
+    script = d.dir / "port.sh"
+    script.write_text(f'"{exe}" -1 {app.name} -c "{d.dir}/port.gptk" &\n'
+                      f'"{app}"\n'
+                      f'echo after > "{d.dir}/after.txt"\n'
+                      'wait\n')
+    proc = subprocess.Popen(["sh", str(script)], cwd=d.dir, stderr=subprocess.PIPE, text=True,
+                            env={**os.environ, "LUME_INPUT_SOCKET": str(d.sock)})
+    time.sleep(0.5)
+    return proc, d.dir / "after.txt"
+
+
+APP_LOOP = "while :; do sleep 0.1; done\n"   # no long child left holding the test's pipes
+
+
+def test_gptokeyb_kill_ends_only_the_app_and_the_script_goes_on(r36s, gptk_exe):
+    menu = r36s.client()
+    proc, after = _kill_port(r36s, gptk_exe, APP_LOOP)
+    assert not after.exists()
+    r36s.press("gpio-keys", R36S_SELECT)
+    r36s.press("gpio-keys", R36S_START)
+    r36s.release("gpio-keys", R36S_START)
+    r36s.release("gpio-keys", R36S_SELECT)
+    assert proc.wait(timeout=5) == 0, "the script ended by itself, after its cleanup"
+    assert after.read_text() == "after\n"
+    assert _recv_all(menu) == [], "no system quit: lume-run does not end the port"
+    assert "[GPTK]: Killing: lumekillapp" in proc.stderr.read()
+    menu.close()
+    err = r36s.stop()
+    assert "gptokeyb hotkey+start: the port's app is ended" in err
+    assert "gptokeyb mapping on (1 line(s), 0 ignored, kill app" in err
+    assert "gptokeyb mapping off (client gone" in err
+
+
+def test_gptokeyb_kill_forces_an_app_that_ignores_sigterm_after_3_s(r36s, gptk_exe):
+    proc, after = _kill_port(r36s, gptk_exe, "trap '' TERM\nwhile :; do sleep 0.1; done\n")
+    start = time.monotonic()
+    r36s.press("gpio-keys", R36S_SELECT)
+    r36s.press("gpio-keys", R36S_START)
+    assert proc.wait(timeout=8) == 0
+    assert 2.8 <= time.monotonic() - start < 6
+    assert after.exists()
+    assert "[GPTK]: Forcefully Killing: lumekillapp" in proc.stderr.read()
+
+
+def test_fn_start_still_ends_the_whole_port_with_a_kill_mapping(r36s, gptk_exe):
+    menu = r36s.client()
+    proc, after = _kill_port(r36s, gptk_exe, APP_LOOP)
+    r36s.press("gpio-keys", FN)
+    r36s.press("gpio-keys", R36S_START)
+    r36s.release("gpio-keys", R36S_START)
+    r36s.release("gpio-keys", FN)
+    assert _recv_all(menu) == [b"quit"]          # lume-run ends the cgroup (not in this test)
+    assert proc.poll() is None and not after.exists(), "gptokeyb killed nothing"
+    # the port's own hotkey+start then ends the app, as before
+    r36s.press("gpio-keys", R36S_SELECT)
+    r36s.press("gpio-keys", R36S_START)
+    assert proc.wait(timeout=5) == 0 and after.exists()
+    menu.close()
+
+
+# ---- the ArkOS persona (game-experience-tuning D19, task 18.7a) ----
+# While a port's connection holds it, the built-in pad goes out as ArkOS's "GO-Super Gamepad"
+# (in --test mode: OUT.persona, described in OUT.persona.dev); the board's pad comes back when
+# the last holder is gone.
+
+PERSONA_KEYS = {  # the board's code (the label) -> ArkOS's code (the R36S DTS of dArkOS)
+    "BTN_A": "BTN_EAST", "BTN_B": "BTN_SOUTH", "BTN_X": "BTN_NORTH", "BTN_Y": "BTN_WEST",
+    "BTN_TL": "BTN_TL", "BTN_TR": "BTN_TR", "BTN_TL2": "BTN_TL2", "BTN_TR2": "BTN_TR2",
+    "BTN_DPAD_UP": "BTN_DPAD_UP", "BTN_DPAD_DOWN": "BTN_DPAD_DOWN", "BTN_DPAD_LEFT": "BTN_DPAD_LEFT",
+    "BTN_DPAD_RIGHT": "BTN_DPAD_RIGHT", "BTN_SELECT": "BTN_TRIGGER_HAPPY1",
+    "BTN_START": "BTN_TRIGGER_HAPPY2", "BTN_THUMBL": "BTN_TRIGGER_HAPPY3",
+    "BTN_THUMBR": "BTN_TRIGGER_HAPPY4", "BTN_MODE": "BTN_TRIGGER_HAPPY5"}
+PERSONA_DB = ("190000004b4800000011000000010000,GO-Super Gamepad,a:b1,b:b0,back:b12,dpdown:b9,"
+              "dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,"
+              "lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,"
+              "rightx:a2,righty:a3,start:b13,x:b2,y:b3,platform:Linux,")
+
+
+@pytest.fixture(scope="module")
+def persona_exe(tmp_path_factory):
+    if CC is None:
+        pytest.skip("no C compiler")
+    exe = tmp_path_factory.mktemp("persona") / "lume-persona"
+    r = subprocess.run([CC, "-Wall", "-Wextra", "-Werror", "-o", str(exe), str(APORT / "persona.c")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return exe
+
+
+def _persona_dev(d: Daemon) -> dict:
+    lines = (d.dir / "out.persona.dev").read_text().splitlines()
+    dev = {"key": [], "abs": []}
+    for line in lines:
+        word, rest = line.split(" ", 1)
+        if word in ("key", "abs"):
+            dev[word].append(tuple(int(x, 0) for x in rest.split()))
+        else:
+            dev[word] = rest
+    return dev
+
+
+def _pevents(d: Daemon) -> list[tuple[int, int, int]]:
+    f = d.dir / "out.persona"
+    data = f.read_bytes() if f.exists() else b""
+    return [EVENT.unpack_from(data, i)[2:] for i in range(0, len(data), EVENT.size)]
+
+
+def _pkeys(d: Daemon) -> list[tuple[int, int]]:
+    return [(c, v) for t, c, v in _pevents(d) if t == EV_KEY]
+
+
+def _persona_on(d: Daemon) -> socket.socket:
+    c = d.client()
+    c.send(b"persona arkos")
+    assert c.recv(64) == b"persona_on arkos"
+    return c
+
+
+def _sdl_index(keys: list[int]) -> dict[int, int]:
+    """SDL's Linux joystick numbering: BTN_JOYSTICK (0x120) up to KEY_MAX, then BTN_MISC up to
+    BTN_JOYSTICK."""
+    order = sorted(k for k in keys if k >= 0x120) + sorted(k for k in keys if 0x100 <= k < 0x120)
+    return {k: i for i, k in enumerate(order)}
+
+
+def test_the_persona_is_the_arkos_pad_and_has_no_keyboard_keys(r36s):
+    c = _persona_on(r36s)
+    dev = _persona_dev(r36s)
+    assert dev["name"] == "GO-Super Gamepad"
+    assert dev["id"] == "0x19 0x484b 0x1100 0x100"           # BUS_HOST, the DTS product/revision
+    assert dev["phys"] == "odroidgo3-joypad/input0"
+    keys = sorted(k for (k,) in dev["key"])
+    assert keys == sorted(CODES[v] for v in PERSONA_KEYS.values())
+    assert all(k >= 0x100 for k in keys), "no KEY_* on the ArkOS pad"
+    assert dev["abs"] == [(0, -1800, 1800, 32, 32), (1, -1800, 1800, 32, 32),
+                          (3, -1800, 1800, 32, 32), (4, -1800, 1800, 32, 32)]
+    # the raw SDL indices of PortMaster's line for it
+    idx = _sdl_index(keys)
+    db = dict(kv.split(":") for kv in PERSONA_DB.split(",")[2:-2])
+    by_label = {"a": "BTN_EAST", "b": "BTN_SOUTH", "x": "BTN_NORTH", "y": "BTN_WEST",
+                "leftshoulder": "BTN_TL", "rightshoulder": "BTN_TR", "lefttrigger": "BTN_TL2",
+                "righttrigger": "BTN_TR2", "dpup": "BTN_DPAD_UP", "dpdown": "BTN_DPAD_DOWN",
+                "dpleft": "BTN_DPAD_LEFT", "dpright": "BTN_DPAD_RIGHT", "back": "BTN_TRIGGER_HAPPY1",
+                "start": "BTN_TRIGGER_HAPPY2", "leftstick": "BTN_TRIGGER_HAPPY3",
+                "rightstick": "BTN_TRIGGER_HAPPY4", "guide": "BTN_TRIGGER_HAPPY5"}
+    for label, code in by_label.items():
+        assert db[label] == f"b{idx[CODES[code]]}", label
+    assert _recv_all(c) == [], "the persona's connection is never written to"
+    c.close()
+
+
+def test_the_persona_sends_the_arkos_codes_by_label_and_the_board_pad_comes_back(r36s):
+    c = _persona_on(r36s)
+    sources = [k for k in _keymap("r36s") if k != "BTN_TRIGGER_HAPPY5"]
+    for src in sources:
+        r36s.press("gpio-keys", CODES[src])
+        r36s.release("gpio-keys", CODES[src])
+    # on the R36S the ArkOS codes are the DTS codes of the buttons themselves
+    want = []
+    for src in sources:
+        want += [(CODES[src], 1), (CODES[src], 0)]
+    assert _pkeys(r36s) == want
+    assert r36s.keys() == [], "the board's pad is gone meanwhile"
+    # the sticks: the board's range (0..1023 here, centre 511) scaled to -1800..1800
+    r36s.send(ADC, (EV_ABS, 0, 1023), (EV_ABS, 1, 0), (EV_ABS, 3, 511), (EV_ABS, 4, 767), SYN)
+    assert [(c_, v) for t, c_, v in _pevents(r36s) if t == EV_ABS] == [
+        (0, 1800), (1, -1800), (3, 0), (4, 901)]
+    c.close()
+    time.sleep(0.2)
+    r36s.press("gpio-keys", CODES["BTN_EAST"])
+    assert r36s.keys() == [(CODES["BTN_A"], 1)]
+    assert len(_pkeys(r36s)) == len(want)
+    err = r36s.stop()
+    assert 'persona arkos on ("GO-Super Gamepad" published, 0 key(s) released)' in err
+    assert "persona arkos ends (client gone)" in err
+    assert 'persona off ("R36S Gamepad" published' in err
+
+
+def test_ga36_takes_the_same_persona_by_label(ga36):
+    pad = "GA36-MB Gamepad"
+    c = _persona_on(ga36)
+    for lume, arkos in PERSONA_KEYS.items():
+        if lume == "BTN_MODE":
+            continue
+        ga36.press(pad, CODES[lume])
+        ga36.release(pad, CODES[lume])
+        assert _pkeys(ga36)[-2:] == [(CODES[arkos], 1), (CODES[arkos], 0)], lume
+    assert ga36.keys() == []
+    c.close()
+
+
+def test_keys_held_when_the_persona_switches_are_let_go(r36s):
+    r36s.press("gpio-keys", CODES["BTN_EAST"])           # A held on the board's pad
+    c = _persona_on(r36s)
+    assert r36s.keys() == [(CODES["BTN_A"], 1), (CODES["BTN_A"], 0)]
+    r36s.release("gpio-keys", CODES["BTN_EAST"])         # its release goes nowhere
+    r36s.press("gpio-keys", CODES["BTN_SOUTH"])          # B held on the persona
+    c.close()
+    time.sleep(0.2)
+    assert _pkeys(r36s) == [(CODES["BTN_SOUTH"], 1), (CODES["BTN_SOUTH"], 0)]
+    r36s.release("gpio-keys", CODES["BTN_SOUTH"])
+    assert r36s.keys() == [(CODES["BTN_A"], 1), (CODES["BTN_A"], 0)]
+
+
+def test_fn_chords_volume_and_the_menu_work_under_the_persona(r36s):
+    menu = r36s.client()
+    holder = _persona_on(r36s)
+    r36s.press("gpio-keys", FN)
+    r36s.release("gpio-keys", FN)
+    r36s.press("gpio-keys", FN)
+    r36s.press("gpio-keys", R36S_START)
+    r36s.release("gpio-keys", R36S_START)
+    r36s.release("gpio-keys", FN)
+    r36s.press("gpio-keys", CODES["KEY_VOLUMEUP"])
+    r36s.release("gpio-keys", CODES["KEY_VOLUMEUP"])
+    got = _recv_all(menu)
+    assert got[:2] == [b"fn_tap", b"quit"] and got[2].startswith(b"volume")
+    assert _pkeys(r36s) == [], "the Fn and its chords never go out"
+    # a capture (the Lume menu over the port): nav words, nothing to the persona
+    menu.send(b"capture on")
+    time.sleep(0.1)
+    r36s.press("gpio-keys", CODES["BTN_EAST"])
+    r36s.release("gpio-keys", CODES["BTN_EAST"])
+    assert _recv_all(menu) == [b"nav a"] and _pkeys(r36s) == []
+    menu.send(b"capture off")
+    # a tap of a keyboard key has nowhere to go
+    menu.send(b"tap KEY_F2")
+    time.sleep(0.15)
+    assert [e for e in _pevents(r36s) if e != SYN] == []   # only the sources' empty reports
+    assert _recv_all(holder) == []
+    holder.close()
+    menu.close()
+    assert 'tap refused: "KEY_F2"' in r36s.stop()
+
+
+def test_the_gptokeyb_role_maps_by_button_under_the_persona(r36s, gptk_exe):
+    holder = _persona_on(r36s)
+    proc = _load(r36s, gptk_exe, "a = space\nback = esc\n")
+    r36s.press("gpio-keys", R36S_A)
+    r36s.release("gpio-keys", R36S_A)
+    r36s.press("gpio-keys", R36S_SELECT)
+    r36s.release("gpio-keys", R36S_SELECT)
+    assert _kbd_keys(r36s) == [(K["SPACE"], 1), (K["SPACE"], 0), (K["ESC"], 1), (K["ESC"], 0)]
+    assert _pkeys(r36s) == [(CODES["BTN_EAST"], 1), (CODES["BTN_EAST"], 0),
+                            (CODES["BTN_TRIGGER_HAPPY1"], 1), (CODES["BTN_TRIGGER_HAPPY1"], 0)]
+    _end(proc)
+    holder.close()
+
+
+def test_the_persona_lasts_while_any_process_of_the_port_holds_it(r36s, persona_exe):
+    env = {**os.environ, "LUME_INPUT_SOCKET": str(r36s.sock), "LUME_PERSONA_LINK": ""}
+    # the script ends at once, a process it left behind holds the persona for 0.8 s more
+    proc = subprocess.run([str(persona_exe), "arkos", "sh", "-c", "sleep 0.8 >/dev/null 2>&1 & exit 5"],
+                          env=env,
+                          capture_output=True, text=True, timeout=5)
+    assert proc.returncode == 5, proc.stderr
+    r36s.press("gpio-keys", CODES["BTN_EAST"])
+    r36s.release("gpio-keys", CODES["BTN_EAST"])
+    assert _pkeys(r36s) == [(CODES["BTN_EAST"], 1), (CODES["BTN_EAST"], 0)]
+    time.sleep(1.0)
+    r36s.press("gpio-keys", CODES["BTN_EAST"])
+    assert r36s.keys() == [(CODES["BTN_A"], 1)], "the board's pad is back with the last holder gone"
+
+
+def test_two_ports_in_a_row_and_a_crash_never_leave_the_persona_on(r36s, persona_exe):
+    env = {**os.environ, "LUME_INPUT_SOCKET": str(r36s.sock), "LUME_PERSONA_LINK": ""}
+    for script in ("exit 0", "kill -9 $$"):              # a clean end, then a crash
+        r = subprocess.run([str(persona_exe), "arkos", "sh", "-c", script], env=env,
+                           capture_output=True, text=True, timeout=5)
+        assert r.returncode in (0, -9), r.stderr
+        time.sleep(0.2)
+    r36s.press("gpio-keys", CODES["BTN_EAST"])
+    assert r36s.keys() == [(CODES["BTN_A"], 1)]
+    err = r36s.stop()
+    assert err.count("persona arkos on") == 2 and err.count("persona arkos ends (client gone)") == 2
+
+
+def test_a_newer_port_takes_the_persona_over(r36s):
+    old = _persona_on(r36s)
+    new = _persona_on(r36s)
+    old.close()                                          # the older port finishes closing
+    time.sleep(0.2)
+    r36s.press("gpio-keys", CODES["BTN_EAST"])
+    assert _pkeys(r36s) == [(CODES["BTN_EAST"], 1)] and r36s.keys() == []
+    new.send(b"persona off")
+    time.sleep(0.2)
+    r36s.release("gpio-keys", CODES["BTN_EAST"])
+    r36s.press("gpio-keys", CODES["BTN_EAST"])
+    assert r36s.keys() == [(CODES["BTN_A"], 1)]
+    new.close()
+    err = r36s.stop()
+    assert "persona arkos kept: a newer port holds it" in err and "persona arkos ends (asked)" in err
+
+
+def test_the_sleep_does_not_wait_for_the_persona_and_lets_go_of_its_keys(ga36):
+    pad = "GA36-MB Gamepad"
+    menu = ga36.client()
+    holder = _persona_on(ga36)
+    ga36.press(pad, CODES["BTN_A"])
+    ga36.phase("suspend 4")
+    assert b"suspend 4" in _recv_all(menu)
+    menu.send(b"suspend_ok 4")
+    assert _clients_file(ga36, 4) == "suspend 4 ok 1/1\n"
+    ga36.phase("resume 4")
+    assert _pkeys(ga36) == [(CODES["BTN_EAST"], 1), (CODES["BTN_EAST"], 0)]
+    assert _recv_all(holder) == []
+    holder.close()
+    menu.close()
+
+
+def test_external_pads_keep_their_own_identity_under_the_persona(ext_r36s):
+    d, pads = ext_r36s
+    holder = _persona_on(d)
+    pads.press("pad1", SOUTH)
+    assert pads.keys("pad1") == [(SOUTH, 1)], "the clone is the pad itself, as on ArkOS"
+    assert _pkeys(d) == []
+    holder.close()
+
+
+def test_the_persona_is_refused_without_a_pad_or_for_another_system(daemon_exe, tmp_path, persona_exe):
+    vm = Daemon(daemon_exe, tmp_path, "vm", ["AT Translated Set 2 keyboard"])
+    try:
+        c = vm.client()
+        c.send(b"persona arkos")
+        assert c.recv(64) == b"persona_refused"
+        c.close()
+        env = {**os.environ, "LUME_INPUT_SOCKET": str(vm.sock), "LUME_PERSONA_LINK": ""}
+        r = subprocess.run([str(persona_exe), "muos", "sh", "-c", "exit 3"], env=env,
+                           capture_output=True, text=True, timeout=5)
+        assert r.returncode == 3 and "persona muos not on" in r.stderr
+    finally:
+        err = vm.stop()
+    assert 'persona "arkos" refused' in err and 'persona "muos" refused' in err
+    assert not (tmp_path / "out.persona.dev").exists()
+
+
+def test_lume_persona_runs_the_port_without_the_daemon(persona_exe, tmp_path):
+    env = {**os.environ, "LUME_INPUT_SOCKET": str(tmp_path / "none.sock")}
+    r = subprocess.run([str(persona_exe), "arkos", "sh", "-c", "exit 4"], env=env,
+                       capture_output=True, text=True, timeout=5)
+    assert r.returncode == 4 and "no input daemon" in r.stderr
+    r = subprocess.run([str(persona_exe), "arkos"], capture_output=True, text=True, timeout=5)
+    assert r.returncode == 2 and "usage" in r.stderr
+
+
+def test_the_persona_waits_for_its_link_then_holds_a_high_descriptor(r36s, persona_exe):
+    link = r36s.dir / "by-path-link"
+    env = {**os.environ, "LUME_INPUT_SOCKET": str(r36s.sock), "LUME_PERSONA_LINK": str(link)}
+    start = time.monotonic()
+    r = subprocess.run([str(persona_exe), "arkos", "sh", "-c", "ls /proc/$$/fd"], env=env,
+                       capture_output=True, text=True, timeout=5)
+    assert 0.9 <= time.monotonic() - start < 3, "up to 1 s for the udev link"
+    assert "did not appear within 1 s" in r.stderr
+    assert "250" in r.stdout.split()
+
+
+def test_udev_rule_links_the_persona_like_arkos():
+    rule = [line for line in (APORT / "61-lume-input.rules").read_text().splitlines()
+            if "SYMLINK" in line and not line.startswith("#")]
+    assert len(rule) == 1
+    for part in ('KERNEL=="event[0-9]*"', 'ACTION!="remove"', 'DEVPATH=="/devices/virtual/*"',
+                 'ATTRS{name}=="GO-Super Gamepad"', 'ATTRS{id/bustype}=="0019"',
+                 'ATTRS{phys}=="odroidgo3-joypad/input0"', 'ENV{ID_INPUT_JOYSTICK}="1"',
+                 'SYMLINK+="input/by-path/platform-odroidgo3-joypad-event-joystick"'):
+        assert part in rule[0], part
+    # the persona's values in the daemon, and the helper in the package
+    for part in ('#define PERSONA_NAME "GO-Super Gamepad"', "#define PERSONA_VENDOR 0x484b",
+                 "#define PERSONA_PRODUCT 0x1100", "#define PERSONA_VERSION 0x0100",
+                 "#define PERSONA_ABS_MAX 1800", "setup.id.bustype = BUS_HOST;"):
+        assert part in SOURCE, part
+    apkbuild = (APORT / "APKBUILD").read_text()
+    assert "-o lume-persona persona.c" in apkbuild
+    assert '"$pkgdir"/usr/libexec/lume/lume-persona' in apkbuild
+    port_run = (REPO_ROOT / "aports/lume-games/files/usr/libexec/lume/port-run").read_text()
+    assert 'exec "$PERSONA" arkos "${LUME_BASH:-/bin/bash}" "$rom"' in port_run

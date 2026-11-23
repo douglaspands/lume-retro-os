@@ -24,3 +24,11 @@ SUBSYSTEM=="input", KERNEL=="event[0-9]*", ACTION!="remove", ENV{ID_INPUT_JOYSTI
 SUBSYSTEM=="input", KERNEL=="event[0-9]*", ENV{ID_BUS}!="usb", ATTRS{name}=="gpio-keys|adc-joystick|adc-keys|volume-keys|rk805 pwrkey|axp20x-pek|1c22800.lradc|GA36-MB Gamepad", MODE="0640"
 # the virtual gamepad published by lume-input (any board name, BUS_VIRTUAL)
 SUBSYSTEM=="input", KERNEL=="event[0-9]*", ATTRS{name}=="R36S Gamepad|GA36-MB Gamepad", ATTRS{id/bustype}=="0006", MODE="0640"
+
+# The ArkOS persona of the built-in pad while a port runs (game-experience-tuning D19): the
+# "GO-Super Gamepad" lume-input publishes (a virtual device) with the ids of the odroidgo3-joypad
+# driver (BUS_HOST 0x19). Read-only like the other built-in nodes, a joystick for SDL, and the
+# by-path link the ports test (ArkOS's real node has it; arkos4clone's 99-odroidgo3.rules
+# makes the same one on the clones). udev drops the link with the node at the port's end.
+SUBSYSTEM=="input", KERNEL=="event[0-9]*", ATTRS{name}=="GO-Super Gamepad", ATTRS{id/bustype}=="0019", MODE="0640"
+SUBSYSTEM=="input", KERNEL=="event[0-9]*", ACTION!="remove", DEVPATH=="/devices/virtual/*", ATTRS{name}=="GO-Super Gamepad", ATTRS{id/bustype}=="0019", ATTRS{phys}=="odroidgo3-joypad/input0", ENV{ID_INPUT}="1", ENV{ID_INPUT_JOYSTICK}="1", SYMLINK+="input/by-path/platform-odroidgo3-joypad-event-joystick"
