@@ -100,6 +100,52 @@ livre antes. Se o `~/.cache/lume` for um symlink, use o caminho real dele no `st
 `mv`, e no fim remova o symlink (`rm ~/.cache/lume`) e a pasta vazia de destino (`rmdir`).
 Para voltar atrás, mova as pastas de volta ou exporte `LUME_CACHE` com o caminho antigo.
 
+## Gerar tudo do zero
+
+Do clone ao cartão gravado, só com a CLI:
+
+1. **Requisitos** (veja [Requisitos](#requisitos)): `podman` rootless, `qemu-user-static` com
+   o binfmt de armv7 e aarch64 e [`uv`](https://docs.astral.sh/uv/). Cerca de 17 GB livres
+   para o cache.
+2. **Ambiente Python:** `uv sync` na raiz do clone.
+3. **Áreas de boot de fábrica, só na primeira vez:** copie os cartões originais do GA36 e do
+   R36S e aponte `LUME_GA36_FACTORY` e `LUME_R36S_FACTORY` para as cópias, como em
+   [Bootloaders dos aparelhos](#requisitos). O build as extrai para `.cache/vendor/` e, daí
+   em diante, não precisa mais das variáveis.
+4. **Conferir o PC:** `uv run lume doctor` confere o que o build precisa e diz a correção
+   exata de cada item. Cada linha é `OK`, `WARN` ou `FAIL`; só um `FAIL` impede o build
+   (código de saída 1).
+5. **Gerar e gravar:**
+
+   ```sh
+   LUME_GA36_FACTORY=ga36-boot-area.img LUME_R36S_FACTORY=r36s-card.img \
+     uv run lume release --flash /dev/sdX --roms var/roms_default   # primeira vez
+   uv run lume release --flash /dev/sdX --roms var/roms_default     # depois
+   uv run lume release                                              # só o build, sem cartão
+   ```
+
+   O `release` roda o `doctor` (e para se algo der `FAIL`), faz o mesmo build do
+   `lume build console` e, com `--flash`, grava o cartão inteiro como o
+   `lume flash console /dev/sdX --full` (com a mesma confirmação). Com `--roms`, copia a
+   pasta de jogos para a `ROMS` do cartão recém-gravado, sem sobrescrever nada. No fim, mostra
+   o id do build, se o cartão foi gravado e o tempo.
+6. **Primeiro boot:** ponha o cartão no console e ligue. O GA36 e o R36S usam o mesmo cartão
+   (um de cada vez); o primeiro boot só confere a `ROMS` que o `flash` já criou. Para mais
+   sobre o cartão, veja [Gravar o cartão](#gravar-o-cartão) e [O cartão](#o-cartão).
+
+| Argumento | O que faz |
+|---|---|
+| `--lang CODE` | idioma de fábrica do menu: `en` (padrão), `pt_BR`, `pt_PT`, `es`, `fr`, `de`, `it` |
+| `--clean` | roda todas as etapas do build, mesmo as de entradas inalteradas |
+| `--jobs N` | tarefas em paralelo (padrão: `LUME_JOBS`, senão metade dos núcleos) |
+| `--flash /dev/sdX` | depois do build, grava o cartão inteiro (`flash console --full`); o disco precisa ser removível |
+| `--yes` | com `--flash`: não pede a confirmação do nome do dispositivo |
+| `--roms PASTA` | com `--flash`: copia a pasta de jogos (por exemplo `var/roms_default`, com `roms/<sistema>/` e `bios/`) para a `ROMS` do cartão; recusado sem `--flash` |
+
+Variáveis: `LUME_GA36_FACTORY` e `LUME_R36S_FACTORY` (primeira vez), `LUME_CACHE` (cache
+em outro disco), `LUME_JOBS`. Para só atualizar um cartão já gravado sem apagar os jogos,
+use `uv run lume flash console /dev/sdX --update`.
+
 ## Uso rápido
 
 ```sh
