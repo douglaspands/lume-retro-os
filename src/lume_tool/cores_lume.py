@@ -72,6 +72,8 @@ CORES = (
     "libretro-fbneo", "libretro-fbalpha2012", "libretro-fbalpha2012-cps1",
     "libretro-fbalpha2012-cps2", "libretro-fbalpha2012-neogeo", "libretro-pcsx-rearmed",
     "libretro-mednafen-pce-fast", "libretro-mame2003-plus", "libretro-mame2000",
+    # Atari 2600, packaged but NOT in the image until P-132 (section 16 of game-experience-tuning)
+    "libretro-stella",
 )
 
 VARIANTS = tuple(Variant(c) for c in CORES) + (

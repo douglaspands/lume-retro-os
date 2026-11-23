@@ -1,0 +1,29 @@
+# Lume Retro OS local package (not in Alpine).
+# Stella (stella): the Atari 2600 core (game-experience-tuning section 16, P-132). Default
+# upstream build (src/os/libretro Makefile, platform unix, -O3 and -flto of the Makefile), no
+# per-CPU flags. NOT in the image: no ROMs to prove it yet, the catalog entry waits for P-132.
+# The commit is the tag 7.0c of stella-emu/stella (the newest release, 2026-11-23). The info
+# file comes from libretro-core-info (stella_libretro.info).
+pkgname=libretro-stella
+pkgver=7.0c
+pkgrel=0
+_commit="c4016ea4891cb0f90979cb35182214af4c1cb4e7"
+pkgdesc="Atari 2600 core for libretro (Stella)"
+url="https://github.com/stella-emu/stella"
+arch="all"
+license="GPL-2.0-or-later"
+makedepends="linux-headers"
+source="$pkgname-$_commit.tar.gz::https://github.com/stella-emu/stella/archive/$_commit.tar.gz"
+builddir="$srcdir/stella-$_commit/src/os/libretro"
+options="!check" # No tests
+
+build() {
+	make -f Makefile
+}
+
+package() {
+	install -Dm644 stella_libretro.so "$pkgdir"/usr/lib/libretro/stella_libretro.so
+}
+sha512sums="
+cc754fdc5c3130df16247847cdaa576c6dfec7402601e32025b3fd6883308c6ce7704797abf5de912a5c6d90f6f2e5e139bdf28401abcff4fa3a576f5139accd  libretro-stella-c4016ea4891cb0f90979cb35182214af4c1cb4e7.tar.gz
+"
