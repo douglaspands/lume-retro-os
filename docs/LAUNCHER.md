@@ -570,8 +570,14 @@ Fn, o volume e o botão de energia nunca são mapeados; o menu do Lume e a suspe
   `deadzone_mode`, `deadzone_scale`, `mouse_scale`, `mouse_delay`, `dpad_mouse_step`,
   `mouse_slow_scale`; um botão que o arquivo não cita fica com o padrão do `gptokeyb`. Do
   `gptokeyb2` (`.ini`) valem as linhas das seções `[config]` e `[controls]`.
-- Com `-1`/`-k` (o padrão do `$GPTOKEYB`), Select+Start encerra o port: é o mesmo "quit" do
-  Fn+Start.
+- Com `-1`/`-k`/`-sudokill <programa>` (o padrão do `$GPTOKEYB`), Select+Start encerra **só o
+  programa**, como o `gptokeyb` original (`util.cpp`, `doKillMode`; decisão D19-d): o cliente manda
+  SIGTERM a todo processo cuja linha de comando casa com `<programa>` (como `pkill -f`, expressão
+  regular estendida), espera até 3 s, manda SIGKILL aos que sobraram e sai. O script do port
+  **continua** e roda o que vem depois do programa (copiar saves, `pm_finish`). Com o nome vazio
+  (`$GPTOKEYB "" ...`) Select+Start é o "quit" do sistema. O **Fn+Start** e o "Encerrar jogo"
+  continuam encerrando o port inteiro (o cgroup). Com `HOTKEY=guide` não há hotkey (o guide é o Fn):
+  o Fn+Start encerra.
 - Não valem: `repeat`, o botão `guide` (é o Fn), gatilhos analógicos (L2/R2 dos consoles são
   botões), os modos de texto (`textinput`, `TEXTINPUT*`), o modo `xbox360` (o controle do console
   já é um controle de jogo; o cliente não carrega nada) e os controles externos.
@@ -579,9 +585,48 @@ Fn, o volume e o botão de energia nunca são mapeados; o menu do Lume e a suspe
   pelo socket (`root:game 0660`). Nenhum programa de um port cria dispositivos de entrada (a
   decisão D18-b, abrir o `uinput` ao grupo `input`, ficou desnecessária).
 - Protocolo (cliente para o daemon): `gptk_begin`, uma `gptk_line <linha>` por linha,
-  `gptk_on [kill] [hotkey=back|l3|none]`, `gptk_off`; o daemon responde `gptk_replaced` ao
-  cliente cujo mapeamento outro substituiu. O cliente responde `suspend <seq>` com
+  `gptk_on [kill|kill=app] [hotkey=back|l3|none]`, `gptk_off`; o daemon responde `gptk_replaced`
+  ao cliente cujo mapeamento outro substituiu e `gptk_kill` (hotkey+Start com `kill=app`) ao
+  cliente que deve encerrar o programa. O cliente responde `suspend <seq>` com
   `suspend_ok <seq>` como qualquer cliente.
+
+**O controle do ArkOS enquanto um port roda (D19, tarefa 18.7a).** Os ports feitos ou testados no
+ArkOS, no dArkOS e nos derivados (AmberELEC, ROCKNIX, arkos4clone) esperam o controle embutido como
+esses sistemas o publicam: o "GO-Super Gamepad" do driver `odroidgo3-joypad`. Por isso o
+`port-run` abre o port por `/usr/libexec/lume/lume-persona arkos bash <script>` e, **só enquanto o
+port roda e nos dois consoles** (D19-a, D19-b), o `lume-input` publica o controle exatamente assim;
+o "R36S Gamepad"/"GA36-MB Gamepad" some nesse tempo e volta no fim. RetroArch, `lume-ui` e o boot
+nunca veem a persona. Valores, das fontes oficiais (sem leitura do cartão de fábrica):
+
+| Item | Valor | Fonte |
+|---|---|---|
+| Nome, produto, versão | `GO-Super Gamepad`, 0x1100, 0x0100 | DTS do R36S do dArkOS para clones (`djparentx/dArkOSen-R36S`, `rk3326-r36s-linux.dts`: `joypad-name`, `joypad-product`, `joypad-revision`) |
+| Barramento, fabricante | `BUS_HOST` 0x19, 0x484B | `odroidgo3-joypad.c` (`AmberELEC/kernel_rg351`, `joypad_input_setup`) |
+| A, B, X, Y | `BTN_EAST`, `BTN_SOUTH`, `BTN_NORTH`, `BTN_WEST` (pelo rótulo) | `linux,code` do DTS |
+| L1, R1, L2, R2, direcional | `BTN_TL`, `BTN_TR`, `BTN_TL2`, `BTN_TR2`, `BTN_DPAD_*` | idem |
+| Select, Start, L3, R3, F5 | `BTN_TRIGGER_HAPPY1` a `5` (o F5 é declarado mas nunca sai: é o Fn) | idem |
+| Analógicos | `ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY`, -1800 a 1800, fuzz e flat 32 | `ADC_MAX_VOLTAGE / 2` × `button-adc-scale` 2; `button-adc-fuzz`/`-flat` |
+| Teclas de teclado, vibração, *hat* | nenhuma | o driver não tem `KEY_*` nem *hat*; o `FF_RUMBLE` dele não é copiado (o R36S não tem motor) |
+| Nó | `/dev/input/by-path/platform-odroidgo3-joypad-event-joystick`, `0640`, `ID_INPUT_JOYSTICK=1` | regra do udev `61-lume-input.rules` (como a `99-odroidgo3.rules` do arkos4clone) |
+| Linha SDL | `190000004b4800000011000000010000,GO-Super Gamepad,a:b1,b:b0,...` | `gamecontrollerdb.txt` do PortMaster |
+
+- **Como liga e desliga:** o `lume-persona` conecta no socket do `lume-input`, pede
+  `persona arkos`, espera `persona_on arkos` (até 2 s) e o link `by-path` (até 1 s) e faz `exec`
+  do `bash` com a conexão aberta (descritor 250). A persona vale enquanto **qualquer processo do
+  port** segura essa conexão; quando o último some (fim do script, `cgroup.kill`, uma queda) o
+  `lume-input` volta ao controle do console. Uma queda não deixa a persona ligada. O daemon nunca
+  escreve nessa conexão e a suspensão não espera por ela. Sem o `lume-input` (ou numa recusa, como
+  na `vm`, que não tem controle) o port roda com o controle do console.
+- **O que não muda:** o Fn e os atalhos do Fn, o volume, o brilho, o botão de energia, o menu do
+  Lume (captura) e a suspensão funcionam igual; o papel do `gptokeyb` mapeia pelo botão (o rótulo),
+  não pelo código que sai, e vale igual com a persona; um toque de tecla (`tap KEY_*`) é recusado
+  (o controle do ArkOS não tem teclas).
+- **Controles externos** ficam com a identidade deles (o clone de cada um): o ArkOS só dá a
+  persona ao controle embutido, e um controle USB nele aparece como ele mesmo.
+- Protocolo: `persona arkos` / `persona off` (cliente), `persona_on arkos` / `persona_refused`
+  (daemon, só para quem pediu).
+- A linha SDL e o `DEVICE`/`param_device="ogs"` da pasta de controle são da tarefa 18.7b; até lá a
+  pasta de controle ainda entrega a linha do controle do Lume.
 
 **O app PortMaster.** Não vem na imagem: o usuário copia a pasta `PortMaster/` e o
 `PortMaster.sh` da release do PortMaster para `ROMS/roms/ports/`, e o `PortMaster.sh` aparece em

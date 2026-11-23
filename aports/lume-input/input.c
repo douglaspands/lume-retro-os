@@ -69,17 +69,23 @@
  *    (--probe tells it which pads are taken); a pad without a central button is left alone;
  *  - the gptokeyb role (game-experience-tuning 18.3a, D18-a): the gptokeyb client of a port
  *    (gptk.c) loads the port's .gptk; while it stays connected the built-in pad also goes out
- *    as keys and mouse moves on a keyboard of its own (see "the gptokeyb role" below).
+ *    as keys and mouse moves on a keyboard of its own (see "the gptokeyb role" below);
+ *  - the ArkOS persona (game-experience-tuning D19, task 18.7a): while a port runs, the
+ *    built-in pad is published as the "GO-Super Gamepad" of ArkOS and its derivatives
+ *    instead of the board's own (see "the ArkOS persona" below).
  *
  * The socket protocol (SOCK_SEQPACKET, one message per packet, lume_core::input mirrors it):
  *   daemon -> client: quit | app_menu | save_state | load_state | screenshot | hud |
  *                     fn_tap | fn_hold <button>=<action>... | fn_release |
  *                     volume [<pct>] | brightness [<pct>] | nav up|down|left|right|a|b |
  *                     power_tap | power_hold | suspend <seq> | resume <seq> |
- *                     gptk_replaced (only to the client whose mapping a newer one replaced)
+ *                     gptk_replaced (only to the client whose mapping a newer one replaced) |
+ *                     gptk_kill (only to the gptokeyb client: hotkey+start, kill=app) |
+ *                     persona_on <name> | persona_refused (only to the asking client)
  *   client -> daemon: tap KEY_<name> | capture on | capture off | suspend_ok <seq> |
- *                     gptk_begin | gptk_line <line> | gptk_on [kill] [hotkey=back|l3|none] |
- *                     gptk_off
+ *                     gptk_begin | gptk_line <line> |
+ *                     gptk_on [kill|kill=app] [hotkey=back|l3|none] | gptk_off |
+ *                     persona arkos | persona off
  *
  * Profile lines of the chords: "fn <code>", "fn_hold_ms <ms>" (default 500) and
  * "chord <code> <action>" in output codes; the older "quit <code>" reads as "chord <code> quit".
@@ -99,7 +105,8 @@
  * input device and no uinput (the host tests use it). With --external DIR the external pads
  * are the FIFOs DIR/<name>.ev that appear there (a writer closing it is the pad going away),
  * their capabilities the code names in DIR/<name>.caps (written first), their clones the
- * files DIR/<name>.out; /dev/input is not watched. LUME_INPUT_AMIXER replaces amixer,
+ * files DIR/<name>.out; /dev/input is not watched. The ArkOS persona goes to OUT.persona,
+ * described in OUT.persona.dev (name, ids, phys, keys and axes). LUME_INPUT_AMIXER replaces amixer,
  * LUME_INPUT_BACKLIGHT replaces /sys/class/backlight, LUME_SLEEP_DIR replaces the sleep
  * folder /run/lume/sleep, LUME_INPUT_LEVEL_DIR the level folder /storage/system/audio and
  * LUME_INPUT_AUDIO_OUTPUT the active output file /run/lume/audio/output.
@@ -261,9 +268,19 @@ static int tap_code = -1;
 static long long tap_at;
 /* D11: between "phase suspend" and "phase resume" nothing is forwarded */
 static int asleep;
+/* a client that asked for the persona never reads again (its connection is only held by the
+ * port's processes): nothing is sent to it and the sleep does not wait for it */
+static int client_quiet[MAX_CLIENTS];
+/* the ArkOS persona (D19): on while persona_fd (the port's connection) is open */
+static int persona_on;
+static int persona_fd = -1;
+static int pad_out = -1;		/* the virtual gamepad, whichever is published */
+static const struct profile *prof;	/* the board profile, for the persona's axes */
 static void reply_gone(int fd);
 static void gptk_gone(int fd);
 static int gptk_release(void);
+static void persona_gone(int fd);
+static int persona_event(struct input_event *ev);
 
 static long long now_ms(void)
 {
@@ -739,11 +756,15 @@ static int create_device(const struct profile *p)
 static unsigned char out_down[KEY_MAX + 1];
 
 /* One event to a device whose held keys are `down` (the virtual gamepad, or the clone of an
- * external pad). */
+ * external pad). The virtual gamepad keeps its held keys by the board's own codes; with the
+ * persona on, what goes out is the persona's code and range (a key it does not have is
+ * dropped). */
 static void emit_to(int out, unsigned char *down, unsigned short type, unsigned short code, int value)
 {
 	struct input_event ev = { .type = type, .code = code, .value = value };
 
+	if (down == out_down && persona_on && !persona_event(&ev))
+		return;
 	if (type == EV_KEY && code <= KEY_MAX)
 		down[code] = value != 0;
 	if (write(out, &ev, sizeof(ev)) != (ssize_t)sizeof(ev))
@@ -798,7 +819,17 @@ static void accept_client(int lfd)
 		close(c);
 		return;
 	}
+	client_quiet[nclients] = 0;
 	clients[nclients++] = c;
+}
+
+/* The slot of a connected client; -1 when it is not one. */
+static int client_slot(int fd)
+{
+	for (int i = 0; i < nclients; i++)
+		if (clients[i] == fd)
+			return i;
+	return -1;
 }
 
 static void capture_end(const char *why)
@@ -815,8 +846,10 @@ static void drop_client(int i)
 		capture_end("client gone");
 	reply_gone(clients[i]);
 	gptk_gone(clients[i]);
+	persona_gone(clients[i]);
 	close(clients[i]);
 	clients[i] = clients[--nclients];
+	client_quiet[i] = client_quiet[nclients];
 }
 
 /* A message to every client: an action of a chord ("quit" for Fn+Start; with no client the
@@ -828,7 +861,9 @@ static void send_all(const char *msg, int drop)
 	size_t len = strlen(msg);
 
 	for (int i = 0; i < nclients;) {
-		if (send(clients[i], msg, len, MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)len && drop)
+		if (client_quiet[i])
+			i++;	/* the persona's connection: nobody reads it */
+		else if (send(clients[i], msg, len, MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)len && drop)
 			drop_client(i);
 		else
 			i++;
@@ -1675,7 +1710,8 @@ static void reply_start(unsigned int seq)
 	send_all(msg, 1);
 	nwaiting = 0;
 	for (int i = 0; i < nclients; i++)
-		waiting[nwaiting++] = clients[i];
+		if (!client_quiet[i])
+			waiting[nwaiting++] = clients[i];
 	wait_total = nwaiting;
 	wait_answered = 0;
 	wait_deadline = now_ms() + CLIENT_REPLY_MS;
@@ -2149,7 +2185,9 @@ static void sleep_events(const struct profile *p, struct chord *c, int out)
  * add_shift, mouse_slow, deadzone, deadzone_x, deadzone_y, deadzone_mode (default or any
  * scaled mode), deadzone_scale, mouse_scale, mouse_delay (deadzone_delay), dpad_mouse_step,
  * mouse_slow_scale; the hotkey (back by default, or l3) is held back until it is let go
- * without a combo; with kill mode, hotkey+start is the system quit (the same as Fn+Start).
+ * without a combo; with kill mode, hotkey+start ends the app the client named (D19-d), or is
+ * the system quit (the same as Fn+Start) when no app was named. The mapping works on the
+ * board's own codes, before the persona's translation, so it is the same with the persona on.
  * Not supported (ignored): "repeat", the guide button (it is the Fn), analog triggers (the
  * consoles' L2/R2 are buttons), the text input modes, the xbox360 mode, external pads. */
 
@@ -2476,6 +2514,8 @@ static void gptk_on(const struct profile *p, int fd, char *opts)
 	for (w = strtok_r(opts, " ", &save); w; w = strtok_r(NULL, " ", &save)) {
 		if (!strcmp(w, "kill"))
 			gptk_stage.kill = 1;
+		else if (!strcmp(w, "kill=app"))
+			gptk_stage.kill = 2;
 		else if (!strncmp(w, "hotkey=", 7))
 			gptk_stage.hotkey = !strcmp(w + 7, "back") ? G_BACK : !strcmp(w + 7, "l3") ? G_L3 : -1;
 	}
@@ -2503,7 +2543,7 @@ static void gptk_on(const struct profile *p, int fd, char *opts)
 	gptk_fd = fd;
 	gptk_release();
 	logline("gptokeyb mapping on (%d line(s), %d ignored, kill %s, hotkey %s)", gptk.lines,
-		gptk.ignored, gptk.kill ? "on" : "off",
+		gptk.ignored, gptk.kill == 2 ? "app" : gptk.kill ? "on" : "off",
 		gptk.hotkey == G_BACK ? "back" : gptk.hotkey == G_L3 ? "l3" : "none");
 }
 
@@ -2546,10 +2586,21 @@ static int gptk_hk_slot(int s)
 	return -1;
 }
 
-/* Hotkey + start in kill mode: the quit of the system (lume-run ends the port's cgroup). */
+/* Hotkey + start in kill mode. With the app named (D19-d, as gptokeyb's -1/-k/-sudokill): the
+ * client ends that app only ("gptk_kill": SIGTERM, 3 s, SIGKILL) and the port's script goes
+ * on, its cleanup included. Without a name: the quit of the system (lume-run ends the port's
+ * cgroup, as Fn+Start does). */
 static void gptk_kill(void)
 {
 	gst.hk_combo = gst.start_combo = 1;
+	if (gptk.kill == 2) {
+		const char *msg = "gptk_kill";
+
+		logline("gptokeyb hotkey+start: the port's app is ended");
+		if (send(gptk_fd, msg, strlen(msg), MSG_NOSIGNAL | MSG_DONTWAIT) < 0)
+			logline("gptk_kill not delivered: %s", strerror(errno));
+		return;
+	}
 	logline("gptokeyb hotkey+start: quit");
 	send_all("quit", 1);
 }
@@ -2769,6 +2820,246 @@ static void key_event(const struct profile *p, struct chord *c, int out, int cod
 	emit(out, EV_KEY, code, value);
 }
 
+/* ---- the ArkOS persona (game-experience-tuning D19, task 18.7a) ----
+ *
+ * Ports made or tested on ArkOS, dArkOS and their derivatives (AmberELEC, ROCKNIX, arkos4clone
+ * on the RK3326) expect the built-in pad of the R36S as those systems publish it: the
+ * "GO-Super Gamepad" of the odroidgo3-joypad driver. While a port runs, lume-input publishes
+ * the pad exactly so, on both consoles (D19-a, D19-b), and the board's own pad ("R36S
+ * Gamepad", "GA36-MB Gamepad") is gone meanwhile; RetroArch, lume-ui and the boot never see
+ * the persona. The values, from the official sources, no factory card read:
+ *  - name "GO-Super Gamepad", product 0x1100, version 0x0100: the joypad node of the R36S DTS
+ *    of dArkOS for the clones (djparentx/dArkOSen-R36S, rk3326-r36s-linux.dts: joypad-name,
+ *    joypad-product, joypad-revision);
+ *  - BUS_HOST (0x19) and vendor 0x484B: odroidgo3-joypad.c (AmberELEC/kernel_rg351,
+ *    joypad_input_setup: input->id.bustype, input->id.vendor);
+ *  - the keys: the linux,code of each button of that DTS (A is BTN_EAST, B BTN_SOUTH, X
+ *    BTN_NORTH, Y BTN_WEST, L1/R1/L2/R2 BTN_TL..BTN_TR2, the d-pad BTN_DPAD_*, F1..F5 =
+ *    Select, Start, L3, R3 and the guide BTN_TRIGGER_HAPPY1..5), and nothing else (no KEY_*);
+ *  - the sticks ABS_X, ABS_Y, ABS_RX, ABS_RY from -1800 to 1800 (ADC_MAX_VOLTAGE / 2 times
+ *    button-adc-scale 2), fuzz and flat 32 (button-adc-fuzz, button-adc-flat), no hat;
+ *  - phys "odroidgo3-joypad/input0" (DRV_NAME"/input0"); the udev rule gives the node the
+ *    link /dev/input/by-path/platform-odroidgo3-joypad-event-joystick the ports look for;
+ *  - PortMaster's gamecontrollerdb.txt line for it: GUID 190000004b4800000011000000010000.
+ * Not copied: the rumble (EV_FF; the R36S has no motor, and a game's upload would wait on
+ * the daemon) and the guide reaching the games: F5 is the Fn of the console, the system's
+ * button, so BTN_TRIGGER_HAPPY5 is declared (the SDL indices stay those of ArkOS) but never
+ * pressed.
+ *
+ * Everything before the output keeps the board's own codes (the Fn and its chords, the
+ * volume, the power, a capture, the sleep, the gptokeyb role): only what goes out to the
+ * virtual gamepad is translated (emit_to), by the button's label, the same on both consoles.
+ * The external pads keep their own identity: ArkOS has only the built-in pad, and a pad
+ * plugged into it shows up as itself, which the clones already are.
+ *
+ * The switch: the port runner (port-run, through lume-persona) connects, sends
+ * "persona arkos" and gets "persona_on arkos" once the persona exists; then it execs the
+ * port with that connection still open, so it lasts while any process of the port holds it.
+ * The last holder gone (the script's end, the cgroup killed, a crash), "persona off" or this
+ * daemon's end bring the board's pad back: nothing can leave the persona on. The connection
+ * is never written to again (client_quiet). A newer port's connection takes the persona over
+ * from an older one still closing. */
+
+#define PERSONA_NAME "GO-Super Gamepad"
+#define PERSONA_PHYS "odroidgo3-joypad/input0"
+#define PERSONA_VENDOR 0x484b
+#define PERSONA_PRODUCT 0x1100
+#define PERSONA_VERSION 0x0100
+#define PERSONA_ABS_MAX 1800
+#define PERSONA_FUZZ 32
+#define PERSONA_FLAT 32
+
+/* the board's code (the label) -> the persona's code */
+static const struct keymap PERSONA_KEYS[] = {
+	{ BTN_A, BTN_EAST }, { BTN_B, BTN_SOUTH }, { BTN_X, BTN_NORTH }, { BTN_Y, BTN_WEST },
+	{ BTN_TL, BTN_TL }, { BTN_TR, BTN_TR }, { BTN_TL2, BTN_TL2 }, { BTN_TR2, BTN_TR2 },
+	{ BTN_DPAD_UP, BTN_DPAD_UP }, { BTN_DPAD_DOWN, BTN_DPAD_DOWN },
+	{ BTN_DPAD_LEFT, BTN_DPAD_LEFT }, { BTN_DPAD_RIGHT, BTN_DPAD_RIGHT },
+	{ BTN_SELECT, BTN_TRIGGER_HAPPY1 }, { BTN_START, BTN_TRIGGER_HAPPY2 },
+	{ BTN_THUMBL, BTN_TRIGGER_HAPPY3 }, { BTN_THUMBR, BTN_TRIGGER_HAPPY4 },
+	{ BTN_MODE, BTN_TRIGGER_HAPPY5 },
+};
+static const unsigned short PERSONA_AXES[] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
+
+/* An event of the virtual gamepad as the persona sends it; 0 when the persona has no such
+ * key or axis (it is dropped). The sticks: the calibrated value of the board's range, scaled
+ * around its centre to -1800..1800. */
+static int persona_event(struct input_event *ev)
+{
+	if (ev->type == EV_KEY) {
+		for (size_t i = 0; i < ARRAY_SIZE(PERSONA_KEYS); i++)
+			if (PERSONA_KEYS[i].from == ev->code) {
+				ev->code = PERSONA_KEYS[i].to;
+				return 1;
+			}
+		return 0;
+	}
+	if (ev->type == EV_ABS) {
+		int i = prof ? axis_index(prof, ev->code) : -1, half;
+		long long v;
+
+		if (i < 0)
+			return 0;
+		half = (cal[i].max - cal[i].min) / 2;
+		if (half <= 0)
+			return 0;
+		v = (long long)(ev->value - cal[i].centre) * PERSONA_ABS_MAX / half;
+		ev->value = (int)(v < -PERSONA_ABS_MAX ? -PERSONA_ABS_MAX : v > PERSONA_ABS_MAX ? PERSONA_ABS_MAX : v);
+		return 1;
+	}
+	return 1;	/* EV_SYN */
+}
+
+/* The persona's device: uinput, or in the tests OUT.persona with OUT.persona.dev telling
+ * what a real one would declare. */
+static int persona_create(void)
+{
+	struct uinput_setup setup;
+	int fd;
+
+	if (test_out_path) {
+		char path[512];
+		FILE *f;
+
+		snprintf(path, sizeof(path), "%s.persona.dev", test_out_path);
+		f = fopen(path, "we");
+		if (!f)
+			return -1;
+		fprintf(f, "name %s\nid 0x%x 0x%x 0x%x 0x%x\nphys %s\n", PERSONA_NAME, BUS_HOST,
+			PERSONA_VENDOR, PERSONA_PRODUCT, PERSONA_VERSION, PERSONA_PHYS);
+		for (size_t i = 0; i < ARRAY_SIZE(PERSONA_KEYS); i++)
+			fprintf(f, "key 0x%x\n", PERSONA_KEYS[i].to);
+		for (size_t i = 0; i < ARRAY_SIZE(PERSONA_AXES); i++)
+			fprintf(f, "abs 0x%x %d %d %d %d\n", PERSONA_AXES[i], -PERSONA_ABS_MAX,
+				PERSONA_ABS_MAX, PERSONA_FUZZ, PERSONA_FLAT);
+		fclose(f);
+		snprintf(path, sizeof(path), "%s.persona", test_out_path);
+		return open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+	}
+	fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	ioctl(fd, UI_SET_EVBIT, EV_SYN);
+	ioctl(fd, UI_SET_EVBIT, EV_KEY);
+	for (size_t i = 0; i < ARRAY_SIZE(PERSONA_KEYS); i++)
+		ioctl(fd, UI_SET_KEYBIT, PERSONA_KEYS[i].to);
+	ioctl(fd, UI_SET_EVBIT, EV_ABS);
+	for (size_t i = 0; i < ARRAY_SIZE(PERSONA_AXES); i++) {
+		struct uinput_abs_setup abs = {
+			.code = PERSONA_AXES[i],
+			.absinfo = { .minimum = -PERSONA_ABS_MAX, .maximum = PERSONA_ABS_MAX,
+				     .fuzz = PERSONA_FUZZ, .flat = PERSONA_FLAT },
+		};
+
+		ioctl(fd, UI_ABS_SETUP, &abs);
+	}
+	ioctl(fd, UI_SET_PHYS, PERSONA_PHYS);
+	memset(&setup, 0, sizeof(setup));
+	setup.id.bustype = BUS_HOST;
+	setup.id.vendor = PERSONA_VENDOR;
+	setup.id.product = PERSONA_PRODUCT;
+	setup.id.version = PERSONA_VERSION;
+	snprintf(setup.name, sizeof(setup.name), "%s", PERSONA_NAME);
+	if (ioctl(fd, UI_DEV_SETUP, &setup) < 0 || ioctl(fd, UI_DEV_CREATE) < 0) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+/* Publishes the persona (1) or the board's pad (0) in place of the other, under the same
+ * descriptor: the new device is made first, so a failure keeps the old one (the console never
+ * stays without a pad). Nothing stays held on the old one; the sticks are sent as they are. */
+static int pad_switch(int to)
+{
+	int fd, old, released;
+
+	if (to == persona_on)
+		return 0;
+	fd = to ? persona_create()
+		: test_out_path ? open(test_out_path, O_WRONLY | O_APPEND | O_CLOEXEC) : create_device(prof);
+	old = fd >= 0 ? fcntl(pad_out, F_DUPFD_CLOEXEC, 0) : -1;
+	if (fd < 0 || old < 0) {
+		logline("persona %s: no %s device (%s)", to ? "on refused" : "off failed",
+			to ? "persona" : "board", strerror(errno));
+		if (fd >= 0) {
+			if (!test_out_path)
+				ioctl(fd, UI_DEV_DESTROY);
+			close(fd);
+		}
+		return -1;
+	}
+	released = release_held(pad_out);
+	tap_code = -1;	/* released above */
+	if (dup3(fd, pad_out, O_CLOEXEC) < 0) {
+		/* the old pad stays as it was */
+		logline("persona: dup3 failed (%s)", strerror(errno));
+		if (!test_out_path)
+			ioctl(fd, UI_DEV_DESTROY);
+		close(fd);
+		close(old);
+		return -1;
+	}
+	/* the same descriptor is the new device now: the old one goes away */
+	if (!test_out_path)
+		ioctl(old, UI_DEV_DESTROY);
+	close(old);
+	close(fd);
+	persona_on = to;
+	sync_axes(prof, pad_out);
+	logline("persona %s (\"%s\" published, %d key(s) released)", to ? "arkos on" : "off",
+		to ? PERSONA_NAME : prof->name, released);
+	return 0;
+}
+
+static void persona_reply(int fd, const char *msg)
+{
+	if (send(fd, msg, strlen(msg), MSG_NOSIGNAL | MSG_DONTWAIT) < 0)
+		logline("%s not delivered: %s", msg, strerror(errno));
+}
+
+/* "persona arkos" from a port's runner: the client is quiet from now on (whatever the
+ * answer, it execs the port and never reads again). */
+static void persona_ask(int fd, const char *name)
+{
+	int slot = client_slot(fd);
+
+	if (slot >= 0)
+		client_quiet[slot] = 1;
+	reply_gone(fd);		/* a sleep notice it got does not wait for it */
+	if (strcmp(name, "arkos") != 0 || prof->passthrough) {
+		/* the vm keyboard has no pad to dress */
+		logline("persona \"%.32s\" refused", name);
+		persona_reply(fd, "persona_refused");
+		return;
+	}
+	if (!persona_on && pad_switch(1) < 0) {
+		persona_reply(fd, "persona_refused");
+		return;
+	}
+	if (persona_fd >= 0 && persona_fd != fd)
+		logline("persona arkos kept: a newer port holds it");
+	persona_fd = fd;
+	persona_reply(fd, "persona_on arkos");
+}
+
+/* The holder of the persona hung up or asked "persona off": the board's pad comes back. */
+static void persona_end(const char *why)
+{
+	persona_fd = -1;
+	if (!persona_on)
+		return;
+	logline("persona arkos ends (%s)", why);
+	if (pad_switch(0) < 0)
+		logline("warning: the board's pad could not come back; the persona stays");
+}
+
+static void persona_gone(int fd)
+{
+	if (fd == persona_fd)
+		persona_end("client gone");
+}
+
 /* ---- the client messages: tap and capture (D2, D11) ---- */
 
 static void capture_start(int fd, int out)
@@ -2805,6 +3096,11 @@ static void client_message(const struct profile *p, int fd, char *msg, int out)
 	} else if (!strcmp(m, "gptk_off")) {
 		if (fd == gptk_fd)
 			gptk_drop("asked");
+	} else if (!strcmp(m, "persona off")) {
+		if (fd == persona_fd)
+			persona_end("asked");
+	} else if (!strncmp(m, "persona ", 8)) {
+		persona_ask(fd, trim(m + 8));
 	} else if (!strcmp(m, "capture on")) {
 		capture_start(fd, out);
 	} else if (!strcmp(m, "capture off")) {
@@ -2816,7 +3112,8 @@ static void client_message(const struct profile *p, int fd, char *msg, int out)
 		if (asleep)
 			return;	/* D11: nothing reaches the game until the resume */
 		code = parse_code(trim(m + 4));
-		if (strncmp(trim(m + 4), "KEY_", 4) || code < 0 || !tappable(code)) {
+		if (strncmp(trim(m + 4), "KEY_", 4) || code < 0 || !tappable(code) || persona_on) {
+			/* the persona has no keyboard keys (ArkOS's pad has none) */
 			logline("tap refused: \"%s\"", m + 4);
 			return;
 		}
@@ -3453,6 +3750,9 @@ int main(int argc, char **argv)
 		       : create_device(&p);
 	if (out < 0)
 		return 1;
+	/* the persona swaps the device behind this same descriptor (pad_switch) */
+	pad_out = out;
+	prof = &p;
 	for (int s = 0; s < p.nsrc; s++)
 		if (p.src[s].fd >= 0 && !test_out)
 			ioctl(p.src[s].fd, EVIOCGRAB, 1);

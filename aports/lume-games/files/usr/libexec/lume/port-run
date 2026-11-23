@@ -12,12 +12,14 @@
 #  - a port the PortMaster app installed (a <folder>/port.json naming this script) is checked
 #    first: a runtime (.squashfs) or a glibc program of this architecture cannot run on Lume
 #    (musl, P-56). Then a notice says so on the screen and the port is not started;
-#  - exec bash on the script: the shebang is not followed, so #!/bin/bash and
-#    #!/usr/bin/env bash work alike (a POSIX sh script runs the same under bash).
+#  - exec bash on the script, through lume-persona (the ArkOS pad while the port runs): the
+#    shebang is not followed, so #!/bin/bash and #!/usr/bin/env bash work alike (a POSIX sh
+#    script runs the same under bash).
 #
 # usage: port-run SCRIPT
-# LUME_PORTS_CONTROL (the control folder), LUME_BASH (the shell), LUME_LOVE (the LOVE binary of
-# the notice), LUME_LIB (lib.sh) and LUME_UNAME_M change for the tests.
+# LUME_PORTS_CONTROL (the control folder), LUME_BASH (the shell), LUME_PERSONA (lume-persona),
+# LUME_LOVE (the LOVE binary of the notice), LUME_LIB (lib.sh) and LUME_UNAME_M change for the
+# tests.
 set -u
 
 rom="${1:-}"
@@ -108,4 +110,13 @@ if [ -n "$reason" ]; then
 	exit 3
 fi
 
+# The ArkOS persona (D19, task 18.7a): through lume-persona the built-in pad is ArkOS's
+# "GO-Super Gamepad" for as long as any process of the port lives, and the board's pad comes
+# back after it (lume-input drops the persona with the last holder of the connection, so a
+# crash cannot leave it on). Without lume-persona or lume-input the port runs with the board's
+# pad.
+PERSONA="${LUME_PERSONA:-/usr/libexec/lume/lume-persona}"
+if [ -x "$PERSONA" ]; then
+	exec "$PERSONA" arkos "${LUME_BASH:-/bin/bash}" "$rom"
+fi
 exec "${LUME_BASH:-/bin/bash}" "$rom"

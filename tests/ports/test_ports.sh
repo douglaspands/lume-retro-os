@@ -95,9 +95,14 @@ chmod +x "$W/love"
 printf '#!/bin/sh\nexec %s "$@"\n' "$([ -n "$BASH_BIN" ] && echo "$BASH_BIN" || echo "busybox sh")" > "$W/port-shell"
 chmod +x "$W/port-shell"
 mkdir -p "$W/notice"
+# a stand-in for lume-persona (D19): records the persona asked and the command, then runs it
+PERSONA_LOG=$W/persona.log
+printf '#!/bin/sh\necho "$*" >> "%s"\nshift\nexec "$@"\n' "$PERSONA_LOG" > "$W/persona"
+chmod +x "$W/persona"
+PERSONA_BIN=$W/persona
 pr() {
 	HOME=$W/home XDG_DATA_HOME= LUME_PORTS_CONTROL=$CONTROL LUME_PORTS_NOTICE=$W/notice \
-		LUME_BASH=$W/port-shell \
+		LUME_BASH=$W/port-shell LUME_PERSONA=$PERSONA_BIN \
 		LUME_LOVE=$W/love LUME_LIB=$W/none LUME_UNAME_M=aarch64 LUME_BOARD=r36s \
 		LUME_MEMINFO=$W/meminfo-r36s busybox sh "$PR" "$@"
 }
@@ -139,6 +144,15 @@ check "port-run: the port found the Lume control folder" 'grep -qx "folder=$W/ho
 check "port-run: GAMEDIR on the card" 'grep -qx "gamedir=/storage/roms/ports/templateport" "$P/ran.txt"'
 check "port-run: GPTOKEYB through the found folder" 'grep -qx "gptokeyb=$W/home/.local/share/PortMaster/gptokeyb -1" "$P/ran.txt"'
 check "port-run: SDL mapping exported" 'grep -qx "sdlfile=$W/home/.local/share/PortMaster/gamecontrollerdb.txt" "$P/ran.txt" && grep -qx "sdl=06000000091200005336000001000000" "$P/ran.txt"'
+check "port-run: the port runs through lume-persona arkos (D19)" '[ "$(cat "$PERSONA_LOG")" = "arkos $W/port-shell $P/Template Port.sh" ]'
+
+# without lume-persona (or lume-input) the port runs all the same, with the board's pad
+rm -f "$P/ran.txt"
+: > "$PERSONA_LOG"
+PERSONA_BIN=$W/no-such-persona
+pr "$P/Template Port.sh" 2> "$W/err1b"
+PERSONA_BIN=$W/persona
+check "port-run: no lume-persona, the port still runs" '[ -f "$P/ran.txt" ] && [ ! -s "$PERSONA_LOG" ]'
 
 # the glibc check: a port the PortMaster app installed (port.json names its script)
 elf() {  # $1 file, $2 e_machine as octal escapes, $3 text inside
@@ -152,9 +166,11 @@ mkport() {  # $1 script, $2 folder, $3 json attr
 mkport "Glibc Game.sh" glibcgame '"arch": ["aarch64"], "runtime": null'
 elf "$P/glibcgame/game.aarch64" '\267' /lib/ld-linux-aarch64.so.1
 : > "$LOVE_LOG"
+: > "$PERSONA_LOG"
 pr "$P/Glibc Game.sh" 2> "$W/err2"
 rc=$?
 check "glibc port: not started, exit 3" '[ "$rc" = 3 ] && [ ! -f "$P/glibcgame.ran" ]'
+check "glibc port: no persona asked" '[ ! -s "$PERSONA_LOG" ]'
 check "glibc port: the notice is shown (en, glibc)" 'grep -qx "$W/notice en glibc" "$LOVE_LOG"'
 check "glibc port: one log line, without the port's name" 'grep -q "needs a glibc program" "$W/err2" && ! grep -qi "glibc game\|glibcgame" "$W/err2"'
 
