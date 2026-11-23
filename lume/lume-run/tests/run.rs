@@ -719,10 +719,12 @@ fn menu_reset_and_end_go_through_the_runner() {
     d.send("nav a");
     d.send("nav up");
     d.send("nav a");
-    // unpaused, PLAYING confirmed, then the RESET in a frame of its own, then checked running
-    // (sent back to back, the RESET landed in the unpause frame and the game stayed paused)
+    // the RESET while still paused (RetroArch runs 8 frames and pauses again), PAUSED seen,
+    // then the unpause and PLAYING confirmed (an unpause and a RESET sent together left the
+    // game paused on the GA36); lume-run waits ~300 ms after the RESET
+    std::thread::sleep(Duration::from_millis(1000));
     let plain = ra.plain();
-    assert_eq!(&plain[plain.len() - 4..], ["PAUSE_TOGGLE", "GET_STATUS", "RESET", "GET_STATUS"]);
+    assert_eq!(&plain[plain.len() - 4..], ["RESET", "GET_STATUS", "PAUSE_TOGGLE", "GET_STATUS"]);
     assert_eq!(*ra.state.lock().unwrap(), "PLAYING");
     // the RetroArch menu item: closes the Lume menu, then MENU_TOGGLE
     d.send("fn_tap");

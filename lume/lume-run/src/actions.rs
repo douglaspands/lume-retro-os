@@ -109,19 +109,32 @@ pub fn wait_status(port: u16, want: Status) -> bool {
     })
 }
 
-/// The menu's Reset on a RetroArch runner: the game unpaused first (the caller closed the menu),
-/// then the RESET in a frame of its own, and the game left running (a RESET that lands while
-/// paused leaves the game paused, seen on the GA36 2026-11-23).
-pub fn reset_retroarch(port: u16, cmd: &str, log: &dyn Fn(&str)) {
-    if !wait_status(port, Status::Playing) {
-        log("reset: RetroArch not PLAYING after the menu closed");
-    }
+/// How long RetroArch takes to pause again after a RESET received while paused: it runs 8
+/// frames to blank the core's output (`run_frames_and_pause`, retroarch.c CMD_EVENT_RESET),
+/// about 150 ms at 54 Hz; waited with margin.
+const RESET_SETTLE: Duration = Duration::from_millis(300);
+
+/// The menu's Reset on a RetroArch runner, with the game still paused by the menu (the caller
+/// closed the menu without resuming): the RESET while paused, which RetroArch handles by
+/// running 8 frames and pausing again, then, when the menu had paused it, the unpause and a
+/// check that the game runs (GA36 2026-11-23: an unpause and a RESET sent together left the
+/// game paused, because the RESET landed while paused and RetroArch paused again).
+pub fn reset_retroarch(port: u16, cmd: &str, menu_paused: bool, log: &dyn Fn(&str)) {
     ra_send(port, cmd);
-    std::thread::sleep(PAUSE_CHECK_GAP * 4);
-    if ra_status(port, STATUS_WAIT) == Some(Status::Paused) {
-        log("reset: the game was left paused: unpausing it");
-        ra_send(port, "PAUSE_TOGGLE");
+    std::thread::sleep(RESET_SETTLE);
+    if !menu_paused {
+        return;
     }
+    if !wait_status(port, Status::Paused) {
+        log("reset: RetroArch not PAUSED again after the RESET");
+    }
+    for _ in 0..2 {
+        ra_send(port, "PAUSE_TOGGLE");
+        if wait_status(port, Status::Playing) {
+            return;
+        }
+    }
+    log("reset: the game stays paused after the RESET");
 }
 
 /// Undoes the menu's pause.
