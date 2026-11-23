@@ -10,8 +10,10 @@
 #    virtual gamepad (SDL_GAMECONTROLLERCONFIG[_FILE]) for a port that never calls
 #    get_controls;
 #  - a port the PortMaster app installed (a <folder>/port.json naming this script) is checked
-#    first: a runtime (.squashfs) or a glibc program of this architecture cannot run on Lume
-#    (musl, P-56). Then a notice says so on the screen and the port is not started;
+#    first: a runtime (.squashfs), or a glibc program of this architecture with no musl one
+#    next to it, cannot run on Lume (musl, P-56). A port that ships both builds
+#    (name.<arch>.musl and name.<arch>.glibc) runs: its script picks by libc. Otherwise a
+#    notice says so on the screen and the port is not started;
 #  - exec bash on the script, through lume-persona (the ArkOS pad while the port runs): the
 #    shebang is not followed, so #!/bin/bash and #!/usr/bin/env bash work alike (a POSIX sh
 #    script runs the same under bash).
@@ -38,7 +40,9 @@ rom="$PWD/$name"
 export PORT_RUNNER=lume
 export HOME="${HOME:-/home/game}"
 export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-export SDL_GAMECONTROLLERCONFIG_FILE="$CONTROL/gamecontrollerdb.txt"
+# the user's own controller database when there is one, as PortMaster's control.txt does
+export SDL_GAMECONTROLLERCONFIG_FILE="$HOME/.config/SDL-GameControllerDB/gamecontrollerdb.txt"
+[ -f "$SDL_GAMECONTROLLERCONFIG_FILE" ] || SDL_GAMECONTROLLERCONFIG_FILE="$CONTROL/gamecontrollerdb.txt"
 SDL_GAMECONTROLLERCONFIG=$(grep -v '^#' "$SDL_GAMECONTROLLERCONFIG_FILE" 2>/dev/null)
 export SDL_GAMECONTROLLERCONFIG
 
@@ -63,6 +67,14 @@ glibc_elf() {
 	return 1
 }
 
+# Is $1 an ELF of machine $2 built for musl (not glibc, and it names musl: its loader
+# ld-musl-*, or a static program that carries the name)?
+musl_elf() {
+	[ "$(head -c 4 "$1" 2>/dev/null | od -An -c 2>/dev/null | tr -d ' \n')" = "177ELF" ] || return 1
+	[ "$(od -An -tu2 -j18 -N2 "$1" 2>/dev/null | tr -d ' \n')" = "$2" ] || return 1
+	grep -q -F 'musl' "$1" 2>/dev/null
+}
+
 # Why a PortMaster-installed port cannot run here: "runtime", "glibc" or nothing.
 port_check() {
 	local pj portdir mach found
@@ -78,19 +90,26 @@ port_check() {
 		[ -n "$mach" ] || continue
 		portdir=${pj%/port.json}
 		# the programs and libraries of the port (no data files: they are never ELF)
+		# a port may ship both builds (name.<arch>.musl and name.<arch>.glibc) and its script
+		# picks by libc: only a port with a glibc ELF of this arch and no musl one is refused
 		found=$(find "$portdir" -maxdepth 3 -type f \( -name '*.so' -o -name '*.so.*' \
 			-o ! -name '*.*' -o -name '*.aarch64' -o -name '*.armhf' -o -name '*.arm64' \
-			-o -name '*.bin' -o -name '*.elf' \) 2>/dev/null | head -n 400 |
+			-o -name '*.bin' -o -name '*.elf' -o -name '*.musl' -o -name '*.glibc' \) 2>/dev/null |
+			head -n 400 |
 			while IFS= read -r f; do
 				if glibc_elf "$f" "$mach"; then
 					echo glibc
-					break
+				elif musl_elf "$f" "$mach"; then
+					echo musl
 				fi
 			done)
-		if [ -n "$found" ]; then
+		case "$found" in
+		*musl*) ;;
+		*glibc*)
 			echo glibc
 			return 0
-		fi
+			;;
+		esac
 	done
 	return 0
 }

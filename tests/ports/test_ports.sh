@@ -23,7 +23,7 @@ export LUME_DRM=$W/drm
 # --- the control folder, sourced as a port does (control.txt then mod_<CFW>.txt) ---
 # $1: the shell, $2: board, $3: uname -m; prints the variables a port reads
 profile() {
-	LUME_BOARD=$2 LUME_UNAME_M=$3 LUME_MEMINFO=$W/meminfo-$2 controlfolder=$CONTROL "$1" -c '
+	HOME=$W/home LUME_BYPATH=$W/bypath LUME_BOARD=$2 LUME_UNAME_M=$3 LUME_MEMINFO=$W/meminfo-$2 controlfolder=$CONTROL "$1" -c '
 		. "$controlfolder/control.txt"
 		[ -f "$controlfolder/mod_${CFW_NAME}.txt" ] && . "$controlfolder/mod_${CFW_NAME}.txt"
 		get_controls
@@ -39,6 +39,10 @@ profile() {
 		echo "GPTOKEYB2=$GPTOKEYB2"
 		echo "CAPS=$DEVICE_CAPABILITIES"
 		echo "GLIBC=$CFW_GLIBC"
+		echo "DEVICE=$DEVICE"
+		echo "PARAM=$param_device"
+		echo "RALOC=$raloc"
+		echo "RACONF=$raconf"
 		echo "SDLDB=$SDL_GAMECONTROLLERCONFIG_FILE"
 		echo "SDL=$sdl_controllerconfig" | head -n 1
 		echo "SDLLINES=$(printf "%s\n" "$sdl_controllerconfig" | wc -l | tr -d " ")"
@@ -50,6 +54,11 @@ profile() {
 		echo "TTY=$CUR_TTY"
 	'
 }
+
+# the ArkOS persona's link of the by-path folder (lume-input's udev rule makes it)
+mkdir -p "$W/bypath" "$W/home"
+: > "$W/bypath/platform-odroidgo3-joypad-event-joystick"
+PERSONA_LINE='190000004b4800000011000000010000,GO-Super Gamepad,a:b1,b:b0,back:b12,dpdown:b9,dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,rightx:a2,righty:a3,start:b13,x:b2,y:b3,platform:Linux,'
 
 for sh in busybox ${BASH_BIN:+"$BASH_BIN"}; do
 	if [ "$sh" = busybox ]; then run="busybox sh"; tag=busybox; else run=$sh; tag=bash; fi
@@ -66,8 +75,10 @@ for sh in busybox ${BASH_BIN:+"$BASH_BIN"}; do
 	check "$tag: GPTOKEYB2 has no LD_PRELOAD" 'echo "$O" | grep -qx "GPTOKEYB2=$CONTROL/gptokeyb2 -1"'
 	check "$tag: capabilities" 'echo "$O" | grep "^CAPS=" | grep -q "aarch64 640x480 4:3 restore analog_0 analog_1 analog_2 1gb"'
 	check "$tag: no glibc" 'echo "$O" | grep -qx "GLIBC=0.0.0"'
-	check "$tag: SDL line of the R36S pad first" 'echo "$O" | grep -q "^SDL=06000000091200005336000001000000,R36S Gamepad,a:b0,"'
-	check "$tag: SDL mapping without comments" 'echo "$O" | grep -qx "SDLLINES=2"'
+	check "$tag: SDL line of the ArkOS pad (GO-Super Gamepad), PortMaster's own" 'echo "$O" | grep -qx "SDL=$PERSONA_LINE"'
+	check "$tag: SDL mapping without comments, one line" 'echo "$O" | grep -qx "SDLLINES=1"'
+	check "$tag: DEVICE and param_device as PortMaster sets them for the pad" 'echo "$O" | grep -qx "DEVICE=190000004b4800000011000000010000" && echo "$O" | grep -qx "PARAM=ogs"'
+	check "$tag: RetroArch location and config" 'echo "$O" | grep -qx "RALOC=/usr/bin" && echo "$O" | grep -qx "RACONF=--config $W/home/.config/retroarch/retroarch.cfg"'
 	check "$tag: LOVE ports use the system love" 'echo "$O" | grep -qx "LOVE_RUN=/usr/bin/love"'
 	check "$tag: mod_Lume sets Godot full screen" 'echo "$O" | grep -qx "GODOT_OPTS=--resolution 640x480 -f"'
 	check "$tag: funcs version and helpers" 'echo "$O" | grep -qx "FUNCS=5" && echo "$O" | grep -qx "HELPER=ok" && echo "$O" | grep -qx "MSG=hello"'
@@ -143,7 +154,18 @@ check "port-run: PORT_RUNNER=lume" 'grep -qx "runner=lume" "$P/ran.txt"'
 check "port-run: the port found the Lume control folder" 'grep -qx "folder=$W/home/.local/share/PortMaster" "$P/ran.txt" && grep -qx "cfw=Lume" "$P/ran.txt"'
 check "port-run: GAMEDIR on the card" 'grep -qx "gamedir=/storage/roms/ports/templateport" "$P/ran.txt"'
 check "port-run: GPTOKEYB through the found folder" 'grep -qx "gptokeyb=$W/home/.local/share/PortMaster/gptokeyb -1" "$P/ran.txt"'
-check "port-run: SDL mapping exported" 'grep -qx "sdlfile=$W/home/.local/share/PortMaster/gamecontrollerdb.txt" "$P/ran.txt" && grep -qx "sdl=06000000091200005336000001000000" "$P/ran.txt"'
+check "port-run: SDL mapping exported" 'grep -qx "sdlfile=$W/home/.local/share/PortMaster/gamecontrollerdb.txt" "$P/ran.txt" && grep -qx "sdl=190000004b4800000011000000010000" "$P/ran.txt"'
+
+# the user's own controller database wins, as in PortMaster's control.txt
+mkdir -p "$W/home/.config/SDL-GameControllerDB"
+printf '# mine\n03000000deadbeef00000000000000aa,My Pad,a:b0,platform:Linux,\n' > "$W/home/.config/SDL-GameControllerDB/gamecontrollerdb.txt"
+rm -f "$P/ran.txt"
+pr "$P/Template Port.sh" 2> "$W/err1c"
+check "port-run: the user's controller database is the SDL file" 'grep -qx "sdlfile=$W/home/.config/SDL-GameControllerDB/gamecontrollerdb.txt" "$P/ran.txt" && grep -qx "sdl=03000000deadbeef00000000000000aa" "$P/ran.txt"'
+rm -rf "$W/home/.config/SDL-GameControllerDB"
+rm -f "$P/ran.txt"
+: > "$PERSONA_LOG"
+pr "$P/Template Port.sh" 2> "$W/err1d"
 check "port-run: the port runs through lume-persona arkos (D19)" '[ "$(cat "$PERSONA_LOG")" = "arkos $W/port-shell $P/Template Port.sh" ]'
 
 # without lume-persona (or lume-input) the port runs all the same, with the board's pad
@@ -198,6 +220,30 @@ elf "$P/glibclib/libs.aarch64/libbar.so" '\267' libc.so.6
 pr "$P/Glibc Lib.sh" 2> "$W/err6"
 rc=$?
 check "a glibc library of this architecture: not started" '[ "$rc" = 3 ] && [ ! -f "$P/glibclib.ran" ]'
+
+# both builds shipped (name.<arch>.musl and name.<arch>.glibc): the script picks, it runs
+mkport "Both Libc.sh" bothlibc '"arch": ["aarch64"], "runtime": null'
+elf "$P/bothlibc/game.aarch64.glibc" '\267' /lib/ld-linux-aarch64.so.1
+elf "$P/bothlibc/game.aarch64.musl" '\267' /lib/ld-musl-aarch64.so.1
+: > "$LOVE_LOG"
+pr "$P/Both Libc.sh" 2> "$W/err8"
+check "a port with a musl and a glibc binary runs" '[ -f "$P/bothlibc.ran" ] && [ ! -s "$LOVE_LOG" ]'
+
+# the same two binaries but the runtime squashfs: still refused
+mkport "Both Runtime.sh" bothruntime '"arch": ["aarch64"], "runtime": ["frt_3.5.2.squashfs"]'
+elf "$P/bothruntime/game.aarch64.glibc" '\267' /lib/ld-linux-aarch64.so.1
+elf "$P/bothruntime/game.aarch64.musl" '\267' /lib/ld-musl-aarch64.so.1
+pr "$P/Both Runtime.sh" 2> "$W/err9"
+rc=$?
+check "both binaries but a runtime squashfs: not started" '[ "$rc" = 3 ] && [ ! -f "$P/bothruntime.ran" ]'
+
+# a musl binary of another architecture does not make a glibc one of this arch run
+mkport "Wrong Musl.sh" wrongmusl '"arch": ["aarch64"]'
+elf "$P/wrongmusl/game.aarch64.glibc" '\267' /lib/ld-linux-aarch64.so.1
+elf "$P/wrongmusl/game.armhf.musl" '\050' /lib/ld-musl-armhf.so.1
+pr "$P/Wrong Musl.sh" 2> "$W/err10"
+rc=$?
+check "a musl binary of another arch does not count: not started" '[ "$rc" = 3 ] && [ ! -f "$P/wrongmusl.ran" ]'
 
 printf '#!/bin/sh\necho plain > plain.ran\n' > "$P/Plain.sh"
 pr "$P/Plain.sh"
