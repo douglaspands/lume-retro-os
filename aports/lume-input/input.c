@@ -2547,17 +2547,14 @@ static void gptk_on(const struct profile *p, int fd, char *opts)
 		gptk.hotkey == G_BACK ? "back" : gptk.hotkey == G_L3 ? "l3" : "none");
 }
 
-/* The slot of a button of the virtual gamepad (output codes); -1 for any other key. The face
- * buttons go by position, as the ports' SDL line (the user, 2026-11-23: an Xbox-style game's A
- * is the bottom button): gptokeyb's "a" is the bottom button, written B on both consoles
- * (Nintendo labels), "b" the right one (A), "x" the left one (Y), "y" the top one (X). */
+/* The slot of a button of the virtual gamepad (output codes); -1 for any other key. */
 static int gptk_button_slot(int code)
 {
 	switch (code) {
-	case BTN_B: return G_A;
-	case BTN_A: return G_B;
-	case BTN_Y: return G_X;
-	case BTN_X: return G_Y;
+	case BTN_A: return G_A;
+	case BTN_B: return G_B;
+	case BTN_X: return G_X;
+	case BTN_Y: return G_Y;
 	case BTN_TL: return G_L1;
 	case BTN_TR: return G_R1;
 	case BTN_TL2: return G_L2;

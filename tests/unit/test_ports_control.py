@@ -18,10 +18,7 @@ CODES = {"BTN_A": 0x130, "BTN_B": 0x131, "BTN_X": 0x133, "BTN_Y": 0x134, "BTN_TL
          "BTN_DPAD_UP": 0x220, "BTN_DPAD_DOWN": 0x221, "BTN_DPAD_LEFT": 0x222,
          "BTN_DPAD_RIGHT": 0x223, "BTN_TRIGGER_HAPPY1": 0x2C0, "BTN_TRIGGER_HAPPY2": 0x2C1,
          "BTN_TRIGGER_HAPPY3": 0x2C2, "BTN_TRIGGER_HAPPY4": 0x2C3, "BTN_TRIGGER_HAPPY5": 0x2C4}
-# the board's code (the printed letter, Nintendo layout on both consoles) -> SDL's button. The
-# face buttons go by POSITION in the ports (the user, 2026-11-23): SDL's a is the bottom button
-# (written B), b the right one (A), x the left one (Y), y the top one (X)
-SDL_BUTTON = {"BTN_A": "b", "BTN_B": "a", "BTN_X": "y", "BTN_Y": "x", "BTN_TL": "leftshoulder",
+SDL_BUTTON = {"BTN_A": "a", "BTN_B": "b", "BTN_X": "x", "BTN_Y": "y", "BTN_TL": "leftshoulder",
               "BTN_TR": "rightshoulder", "BTN_TL2": "lefttrigger", "BTN_TR2": "righttrigger",
               "BTN_SELECT": "back", "BTN_START": "start", "BTN_MODE": "guide",
               "BTN_THUMBL": "leftstick", "BTN_THUMBR": "rightstick", "BTN_DPAD_UP": "dpup",
@@ -54,22 +51,18 @@ def _persona_line() -> str:
     return ",".join([guid, name, *(f"{k}:{fields[k]}" for k in sorted(fields)), "platform:Linux", ""])
 
 
-# PortMaster's own line maps the face buttons by letter (a:b1,b:b0,x:b2,y:b3); Lume's swaps only
-# those four, by position (the user's decision, 2026-11-23); everything else is PortMaster's
 PORTMASTER_LINE = ("190000004b4800000011000000010000,GO-Super Gamepad,a:b1,b:b0,back:b12,dpdown:b9,"
                    "dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,"
                    "lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,"
                    "rightx:a2,righty:a3,start:b13,x:b2,y:b3,platform:Linux,")
-LUME_LINE = (PORTMASTER_LINE.replace("a:b1,b:b0,", "a:b0,b:b1,").replace("x:b2,y:b3,", "x:b3,y:b2,"))
 
 
-def test_gamecontrollerdb_is_the_persona_line_by_position_and_matches_input_c():
+def test_gamecontrollerdb_is_portmasters_line_of_the_persona_and_matches_input_c():
     lines = [line for line in (CONTROL / "gamecontrollerdb.txt").read_text().splitlines()
              if line and not line.startswith("#")]
-    assert lines == [LUME_LINE]
-    assert LUME_LINE != PORTMASTER_LINE and "a:b0," in LUME_LINE and "y:b2," in LUME_LINE
+    assert lines == [PORTMASTER_LINE]
     # the persona codes in input.c give the same line (GUID without name CRC, SDL indices)
-    assert _persona_line() == LUME_LINE
+    assert _persona_line() == PORTMASTER_LINE
 
 
 def test_get_controls_is_keyed_on_the_by_path_link_like_portmasters():
