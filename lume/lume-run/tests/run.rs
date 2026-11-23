@@ -719,9 +719,11 @@ fn menu_reset_and_end_go_through_the_runner() {
     d.send("nav a");
     d.send("nav up");
     d.send("nav a");
-    // unpaused before the reset, so RetroArch carries it out
+    // unpaused, PLAYING confirmed, then the RESET in a frame of its own, then checked running
+    // (sent back to back, the RESET landed in the unpause frame and the game stayed paused)
     let plain = ra.plain();
-    assert_eq!(&plain[plain.len() - 2..], ["PAUSE_TOGGLE", "RESET"]);
+    assert_eq!(&plain[plain.len() - 4..], ["PAUSE_TOGGLE", "GET_STATUS", "RESET", "GET_STATUS"]);
+    assert_eq!(*ra.state.lock().unwrap(), "PLAYING");
     // the RetroArch menu item: closes the Lume menu, then MENU_TOGGLE
     d.send("fn_tap");
     d.send("nav down");

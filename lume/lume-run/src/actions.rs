@@ -99,6 +99,31 @@ pub fn pause(pause: Option<&ActionForm>, port: u16, pgid: libc::pid_t, log: &dyn
     }
 }
 
+/// Waits until RetroArch reports `want`, with the same short checks as the pause; false when
+/// it never does. RetroArch acts on a network command on its next frame, so two commands sent
+/// back to back land in the same frame: the menu's Reset waits for PLAYING before the RESET.
+pub fn wait_status(port: u16, want: Status) -> bool {
+    (0..PAUSE_CHECKS).any(|_| {
+        std::thread::sleep(PAUSE_CHECK_GAP);
+        ra_status(port, STATUS_WAIT) == Some(want)
+    })
+}
+
+/// The menu's Reset on a RetroArch runner: the game unpaused first (the caller closed the menu),
+/// then the RESET in a frame of its own, and the game left running (a RESET that lands while
+/// paused leaves the game paused, seen on the GA36 2026-11-23).
+pub fn reset_retroarch(port: u16, cmd: &str, log: &dyn Fn(&str)) {
+    if !wait_status(port, Status::Playing) {
+        log("reset: RetroArch not PLAYING after the menu closed");
+    }
+    ra_send(port, cmd);
+    std::thread::sleep(PAUSE_CHECK_GAP * 4);
+    if ra_status(port, STATUS_WAIT) == Some(Status::Paused) {
+        log("reset: the game was left paused: unpausing it");
+        ra_send(port, "PAUSE_TOGGLE");
+    }
+}
+
 /// Undoes the menu's pause.
 pub fn resume(how: Paused, port: u16, pgid: libc::pid_t) {
     match how {

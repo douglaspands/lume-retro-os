@@ -756,7 +756,12 @@ impl Run {
             }
             Effect::Reset => {
                 self.menu_effect(Effect::Close, l, pid, input, ov);
-                if !actions::run(l.action("reset"), self.ra_port, pid, input, &log) {
+                // RetroArch: the RESET only after the unpause took effect, never in its frame
+                if let (Some(lume_core::runner::ActionForm::RetroarchPause), Some(lume_core::runner::ActionForm::RetroarchCmd(cmd))) =
+                    (l.action("pause"), l.action("reset"))
+                {
+                    actions::reset_retroarch(self.ra_port, cmd, &log);
+                } else if !actions::run(l.action("reset"), self.ra_port, pid, input, &log) {
                     log(&format!("action reset not supported by runner {}", l.runner));
                 }
             }
