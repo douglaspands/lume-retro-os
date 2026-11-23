@@ -158,6 +158,21 @@ def populate_roms(root: Path, language: str = lang.DEFAULT) -> None:
         dest.write_text(text)
 
 
+def copy_roms(src: Path, root: Path) -> int:
+    """Merge the folder `src` (roms/<system>/, bios/, ... as in var/roms_default/) into a
+    mounted ROMS. Never overwrites or deletes; returns the number of files copied."""
+    copied = 0
+    for path in sorted(src.rglob("*")):
+        dest = root / path.relative_to(src)
+        if path.is_dir():
+            dest.mkdir(parents=True, exist_ok=True)
+        elif path.is_file() and not dest.exists():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
+            copied += 1
+    return copied
+
+
 def _part_node(device: str, n: int) -> str:
     return f"{device}p{n}" if device[-1].isdigit() else f"{device}{n}"
 
@@ -195,7 +210,7 @@ def _mount_roms(node: str, wait: float = 5.0) -> str:
                      f"{(r.stdout + r.stderr).strip() or 'not mounted'}")
 
 
-def _create_roms(device: str, img: Path, language: str) -> None:
+def _create_roms(device: str, img: Path, language: str, roms: Path | None = None) -> None:
     """Partition 2 (exFAT, label ROMS) on the rest of the card, with folders and config."""
     with img.open("rb") as f:
         image_mbr = Mbr.parse(f.read(SECTOR))
@@ -219,6 +234,8 @@ def _create_roms(device: str, img: Path, language: str) -> None:
                    stdout=subprocess.DEVNULL, env=_ENV)
     mp = _mount_roms(node)
     populate_roms(Path(mp), language)
+    if roms is not None:
+        print(f"ROMS: copied {copy_roms(roms, Path(mp))} file(s) from {roms}")
     subprocess.run(["sync", "-f", mp], check=False, env=_ENV)
     subprocess.run(["udisksctl", "unmount", "-b", node], check=True,
                    stdout=subprocess.DEVNULL, env=_ENV)
@@ -550,7 +567,9 @@ def _rereadpt(device: str) -> None:
 
 
 def flash(target: ImageTarget, device: str, update: bool = False, build: str = "latest",
-          yes: bool = False, eject: bool = False) -> int:
+          yes: bool = False, eject: bool = False, roms: Path | None = None) -> int:
+    if roms is not None and update:
+        raise FlashError("a folder of games is copied only on a full write (not --update)")
     if warning := sudo_warning():
         print(warning, file=sys.stderr)
     build_dir, zst = find_build(target, build)
@@ -604,7 +623,7 @@ def flash(target: ImageTarget, device: str, update: bool = False, build: str = "
     bar.finish()
 
     if not update:
-        _create_roms(device, img, build_language_of(build_dir))
+        _create_roms(device, img, build_language_of(build_dir), roms)
     mark_flashed(build_dir)
 
     if eject:
@@ -633,9 +652,9 @@ def main_eject(device: str) -> int:
 
 
 def main_flash(target: ImageTarget, device: str, update: bool, build: str, yes: bool,
-               eject: bool = False) -> int:
+               eject: bool = False, roms: Path | None = None) -> int:
     try:
-        return flash(target, device, update, build, yes, eject)
+        return flash(target, device, update, build, yes, eject, roms)
     except (FlashError, subprocess.CalledProcessError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
