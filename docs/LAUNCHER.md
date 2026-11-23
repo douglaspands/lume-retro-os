@@ -531,9 +531,11 @@ tudo o que o script abre fica no cgroup do jogo e sai junto.
 - antes disso, um port instalado pelo app PortMaster (uma pasta com `port.json` que cita o
   script) é conferido: se ele pede um *runtime* do PortMaster (`.squashfs`, sempre glibc) ou traz
   um programa ou uma biblioteca glibc da arquitetura do console (carregador `ld-linux-*` ou
-  `libc.so.6`), o port não abre e uma tela avisa, no idioma do sistema, que ele foi feito para
-  glibc e não roda no Lume (sai com qualquer botão ou em 10 s). O log ganha uma linha sem o nome
-  do port. Um script sem `port.json` não é conferido.
+  `libc.so.6`) **e nenhum binário musl dessa arquitetura**, o port não abre e uma tela avisa, no
+  idioma do sistema, que ele foi feito para glibc e não roda no Lume (sai com qualquer botão ou em
+  10 s). Um port que traz os dois (`nome.<arq>.musl` e `nome.<arq>.glibc`) abre: o script escolhe
+  pela libc (a recusa do runtime `.squashfs` continua). O log ganha uma linha sem o nome do port.
+  Um script sem `port.json` não é conferido.
 
 **A pasta de controle do Lume.** Os scripts do PortMaster procuram a pasta de controle e fazem
 `source` do `control.txt`. A imagem tem a do Lume em `/usr/share/lume/ports/control/` (só
@@ -543,12 +545,12 @@ crédito em `licenses/`); nada imita outro sistema:
 
 | Arquivo | O que diz |
 |---|---|
-| `control.txt` | `directory="storage/roms"` (`GAMEDIR=/storage/roms/ports/<pasta>`), sem `sudo` (`ESUDO=""`, `ESUDOKILL="-1"`), `CUR_TTY=/dev/null`, `get_controls` com a linha SDL do controle virtual, `GPTOKEYB`/`GPTOKEYB2` = o cliente do `lume-input` |
+| `control.txt` | `directory="storage/roms"` (`GAMEDIR=/storage/roms/ports/<pasta>`), sem `sudo` (`ESUDO=""`, `ESUDOKILL="-1"`), `CUR_TTY=/dev/null`, `get_controls` pelo link `by-path` do controle do ArkOS (`DEVICE`, `param_device="ogs"`), `raloc`/`raconf` do RetroArch do Lume, `GPTOKEYB`/`GPTOKEYB2` = o cliente do `lume-input` |
 | `device_info.txt` | `CFW_NAME=Lume`, `DEVICE_NAME` (`GA36`, `R36S`, `vm`), `DEVICE_ARCH` (`armhf` no GA36, `aarch64` no R36S), 640x480, `ANALOG_STICKS`, `DEVICE_RAM`, `CFW_GLIBC=0.0.0` e as `DEVICE_CAPABILITIES` com que o app PortMaster filtra o catálogo |
 | `funcs.txt` | `pm_message` e `pm_show_error` só no log, `pm_finish` encerra o cliente `gptokeyb`, `bind_directories`/`bind_files` por link (sem `mount`) |
 | `mod_Lume.txt` | `GODOT_OPTS` em tela cheia e um `pm_platform_helper` vazio |
 | `libgl_Lume.txt` | só as bibliotecas do próprio port (`libs.<arch>`): o GLES é o nativo do Mesa, sem gl4es |
-| `gamecontrollerdb.txt` | a linha SDL do controle virtual de cada console, tirada do perfil do `lume-input` (GUID do `uinput`, botões na ordem do SDL, a/b/x/y pelos rótulos) |
+| `gamecontrollerdb.txt` | a linha SDL do PortMaster para o "GO-Super Gamepad", a persona do ArkOS que o `lume-input` publica enquanto um port roda (D19, abaixo) |
 | `runtimes/love_11.5/love.txt` | `LOVE_RUN=/usr/bin/love`: os ports LÖVE usam o LÖVE 11.5 do sistema e rodam nos dois consoles |
 | `utils/pm_launch.txt` | o lançador do app PortMaster (abaixo) |
 
@@ -625,8 +627,19 @@ nunca veem a persona. Valores, das fontes oficiais (sem leitura do cartão de f�
   persona ao controle embutido, e um controle USB nele aparece como ele mesmo.
 - Protocolo: `persona arkos` / `persona off` (cliente), `persona_on arkos` / `persona_refused`
   (daemon, só para quem pediu).
-- A linha SDL e o `DEVICE`/`param_device="ogs"` da pasta de controle são da tarefa 18.7b; até lá a
-  pasta de controle ainda entrega a linha do controle do Lume.
+- **A pasta de controle acompanha a persona (tarefa 18.7b).** O `gamecontrollerdb.txt` tem só a
+  linha do PortMaster para o "GO-Super Gamepad" (a do quadro acima, inteira; um teste confere que
+  ela sai dos códigos da persona no `input.c`). O `get_controls` olha o link `by-path` como o
+  `control.txt` do PortMaster: com ele presente, `DEVICE=190000004b4800000011000000010000` e
+  `param_device="ogs"`; sem ele (fora do `port-run`) usa os argumentos, como o original. O banco do
+  próprio usuário (`~/.config/SDL-GameControllerDB/gamecontrollerdb.txt`) vale se existir, no
+  `get_controls` e no `port-run`; a pasta de controle é só leitura, então não há a cópia em `/tmp`
+  do original. `raloc="/usr/bin"` e `raconf="--config ~/.config/retroarch/retroarch.cfg"` apontam
+  o RetroArch e a configuração do Lume. A imagem cria o link `/roms` -> `/storage/roms` (os ports
+  do ArkOS escrevem em `/roms/ports/...`) e o RetroArch ganhou o autoconfig
+  `GO-Super Gamepad.cfg`, com os índices da linha SDL, para um port que o abra. Sem a persona (sem
+  `lume-persona`, `vm`) o SDL não tem linha para o controle do console e usa a própria.
+  `CFW_NAME` continua `Lume`.
 
 **O app PortMaster.** Não vem na imagem: o usuário copia a pasta `PortMaster/` e o
 `PortMaster.sh` da release do PortMaster para `ROMS/roms/ports/`, e o `PortMaster.sh` aparece em

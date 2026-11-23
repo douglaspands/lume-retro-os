@@ -1,7 +1,6 @@
-# The virtual gamepad of each Lume console for SDL (game-experience-tuning D18, task 18.3a),
-# from the lume-input profiles (aports/lume-input/<board>.conf): bus virtual, the profile's
-# vendor and product, version 1; buttons in SDL's evdev order (codes from BTN_JOYSTICK up);
-# a/b/x/y are the printed labels, as the handheld lines of the SDL database. Checked against
-# the profiles by tests/unit/test_ports_control.py.
-06000000091200005336000001000000,R36S Gamepad,a:b0,b:b1,back:b8,dpdown:b14,dpleft:b15,dpright:b16,dpup:b13,guide:b10,leftshoulder:b4,leftstick:b11,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b12,righttrigger:b7,rightx:a2,righty:a3,start:b9,x:b2,y:b3,platform:Linux,
-06000000091200003336000001000000,GA36-MB Gamepad,a:b0,b:b1,back:b8,dpdown:b14,dpleft:b15,dpright:b16,dpup:b13,guide:b10,leftshoulder:b4,leftstick:b11,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b12,righttrigger:b7,rightx:a2,righty:a3,start:b9,x:b2,y:b3,platform:Linux,
+# The pad of the ports (game-experience-tuning D19, task 18.7b): while a port runs, lume-input
+# publishes the built-in pad of both consoles as ArkOS's "GO-Super Gamepad" (the ArkOS persona,
+# 18.7a), so this file has exactly PortMaster's line for it (PortMaster-GUI, MIT): the same
+# GUID, name and mapping that every PortMaster port script is tested with. Checked against the
+# persona codes of aports/lume-input/input.c by tests/unit/test_ports_control.py.
+190000004b4800000011000000010000,GO-Super Gamepad,a:b1,b:b0,back:b12,dpdown:b9,dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,rightx:a2,righty:a3,start:b13,x:b2,y:b3,platform:Linux,

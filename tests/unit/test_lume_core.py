@@ -147,6 +147,7 @@ ADDED_AFTER_MOVE = {
         "control.txt", "device_info.txt", "funcs.txt", "mod_Lume.txt", "libgl_Lume.txt",
         "gamecontrollerdb.txt", "gptokeyb", "gptokeyb2", "runtimes/love_11.5/love.txt",
         "utils/pm_launch.txt", "licenses/LICENSE-PortMaster.txt")),
+    "usr/share/libretro/autoconfig/udev/GO-Super Gamepad.cfg",  # D19: the ArkOS pad of the ports
 }
 
 

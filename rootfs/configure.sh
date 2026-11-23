@@ -15,6 +15,8 @@ getent group seat >/dev/null && addgroup game seat
 mkdir -p /home/game/.local/share
 ln -sfn /usr/share/lume/ports/control /home/game/.local/share/PortMaster
 chown game:game /home/game/.local /home/game/.local/share
+# The ports of ArkOS write /roms/ports/... (D19, 18.7b): the card's ROMS folder is /storage/roms.
+ln -sfn /storage/roms /roms
 
 # root without a password: on the debug serial (securetty) and over ssh on the USB cable
 # (dropbear -B on 10.55.0.1 only, usb-device-access D4); never on another interface of a
