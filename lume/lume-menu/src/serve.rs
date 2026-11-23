@@ -9,17 +9,88 @@
 //!         menu -                      give the screen back to the game
 //!         bar TEXT | bar -            the status bar, renewed every second, or off
 //!         hint TEXT | hint -          the chord hint ("Fn+B\tName|..."), or off
+//!         level left|right PCT RRGGBB the volume (right) or brightness (left) line along the
+//!                                     edge, gone LEVEL_SHOWN after the last one (18.5)
 //!         end of stdin                everything off and given back, exit
 //! stdout  "menu ok" once the menu's first picture is on the screen, "menu fail WHY" when it
 //!         is not (lume-run then uses RetroArch's widget), "menu closed" after "menu -"
 //! ```
 //!
-//! The bar and the hint answer nothing: their failures go to the log, once per new reason.
+//! The bar, the hint and the level answer nothing: their failures go to the log, once per new
+//! reason. The hint and the level line share one plane (a third one may not exist on the
+//! consoles): the plane shows the box around both, drawn together into a menu buffer, the
+//! space between them transparent. The level line is the only thing that ends on its own: the
+//! caller polls stdin until `level_deadline` and calls `expire`, and without a line it waits
+//! without a timeout as before.
 
 use crate::bar;
 use crate::draw::{self, Fonts, Image};
 use crate::drm::{self, Buffer, Card, FbCmd2, GameFile, PlaneSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long the level line stays after the last `level`: RetroArch's LUME_LEVEL widget's
+/// (patch 0011), so the line looks the same over every runner
+pub const LEVEL_SHOWN: Duration = Duration::from_millis(1500);
+/// The track under the level: the launcher's muted gray at 30% (patch 0011, lume-ui)
+const LEVEL_TRACK: u32 = 0x9aa0aa;
+const LEVEL_TRACK_ALPHA: u32 = 77;
+
+/// The level line on the screen and when it goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LevelLine {
+    left: bool,
+    pct: u32,
+    rgb: u32,
+    until: Instant,
+}
+
+/// `left|right PCT RRGGBB`; None for a broken line. A percent above 100 is 100.
+fn parse_level(arg: &str) -> Option<(bool, u32, u32)> {
+    let mut w = arg.split_whitespace();
+    let left = match w.next()? {
+        "left" => true,
+        "right" => false,
+        _ => return None,
+    };
+    let pct = w.next()?.parse::<u8>().ok()?.min(100) as u32;
+    let hex = w.next()?;
+    let rgb = (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten()?;
+    w.next().is_none().then_some((left, pct, rgb))
+}
+
+/// The line's width: 5 px at 640 wide, never thinner than 3 (patch 0011, lume-ui's edge_w).
+pub fn level_width(screen_w: u32) -> u32 {
+    (screen_w / 128).max(3)
+}
+
+/// The line's box on the plane (x, y, w, h): its width rounded up to an even size (some display
+/// engines want them, as the hint's), the extra column transparent, on the inner side.
+fn level_box(sw: u32, sh: u32, left: bool) -> (u32, u32, u32, u32) {
+    let w = (level_width(sw) + 1) & !1;
+    (if left { 0 } else { sw - w }, 0, w, sh)
+}
+
+/// Premultiplied ARGB8888, little endian (B G R A).
+fn premul(rgb: u32, a: u32) -> [u8; 4] {
+    let c = |shift: u32| (((rgb >> shift) & 0xff) * a / 255) as u8;
+    [c(0), c(8), c(16), a as u8]
+}
+
+/// The level line into a buffer: a faint track the full height, filled from the bottom in its
+/// color (patch 0011, lume-ui's draw_edge_level).
+fn draw_level(px: &mut [u8], pitch: usize, sw: u32, sh: u32, l: &LevelLine) {
+    let lw = level_width(sw);
+    let x = if l.left { 0 } else { sw - lw };
+    let filled = (sh * l.pct + 50) / 100;
+    let (track, fill) = (premul(LEVEL_TRACK, LEVEL_TRACK_ALPHA), premul(l.rgb, 255));
+    for y in 0..sh {
+        let c = if y >= sh - filled { fill } else { track };
+        let o = y as usize * pitch + x as usize * 4;
+        for p in px[o..o + lw as usize * 4].chunks_exact_mut(4) {
+            p.copy_from_slice(&c);
+        }
+    }
+}
 
 /// The two overlays of ours, each on a plane of its own above the game's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +153,10 @@ pub struct Server<G: Gpu> {
     base_key: Option<(String, Vec<String>)>,
     /// the last failure logged for each overlay (a new line only when it changes)
     last_err: [Option<String>; 2],
+    /// the hint's text while it shows (drawn again when the level line comes or goes)
+    hint_text: Option<String>,
+    /// the level line while it shows, on the hint's plane
+    level: Option<LevelLine>,
 }
 
 fn other(i: Option<usize>) -> usize {
@@ -107,6 +182,21 @@ impl<G: Gpu> Server<G> {
             hint_front: None,
             base_key: None,
             last_err: [None, None],
+            hint_text: None,
+            level: None,
+        }
+    }
+
+    /// When the level line goes (None: nothing ends on its own, wait without a timeout).
+    pub fn level_deadline(&self) -> Option<Instant> {
+        self.level.map(|l| l.until)
+    }
+
+    /// The level line off once its time is over (the hint, if any, stays).
+    pub fn expire(&mut self, now: Instant) {
+        if self.level.is_some_and(|l| now >= l.until) {
+            self.level = None;
+            self.draw_top();
         }
     }
 
@@ -161,6 +251,8 @@ impl<G: Gpu> Server<G> {
 
     /// Everything off, the buffers freed (a new screen size).
     fn release(&mut self) {
+        self.hint_text = None;
+        self.level = None;
         self.overlay_off(Slot::Hint);
         self.overlay_off(Slot::Bar);
         if self.menu_open {
@@ -180,6 +272,7 @@ impl<G: Gpu> Server<G> {
             "menu" => self.menu(arg, out),
             "bar" => self.bar(arg),
             "hint" => self.hint(arg),
+            "level" => self.level(arg, Instant::now()),
             "" => {}
             _ => eprintln!("lume-menu: unknown command {cmd:?}"),
         }
@@ -189,6 +282,8 @@ impl<G: Gpu> Server<G> {
     /// that is lume-run ended (killed) while the game was stopped for it: the caller wakes
     /// the game up, nobody else will (lume-hud-actions 3.5).
     pub fn finish(&mut self) -> bool {
+        self.hint_text = None;
+        self.level = None;
         self.overlay_off(Slot::Hint);
         self.overlay_off(Slot::Bar);
         if self.menu_open {
@@ -222,7 +317,10 @@ impl<G: Gpu> Server<G> {
                 Ok(s) => s,
                 Err(e) => return out(&format!("menu fail {e}")),
             };
-            // the hint shares the menu's buffers, and the menu covers the screen anyway
+            // the hint and the level line share the menu's buffers, and the menu covers the
+            // screen anyway (the game is stopped under it)
+            self.hint_text = None;
+            self.level = None;
             self.overlay_off(Slot::Hint);
             if let Err(e) = self.gpu.take(&mut self.frame, w as usize, h as usize) {
                 self.gpu.give_back();
@@ -340,6 +438,32 @@ impl<G: Gpu> Server<G> {
 
     fn hint(&mut self, text: &str) {
         if text.trim() == "-" {
+            self.hint_text = None;
+        } else if self.menu_open {
+            return;
+        } else {
+            self.hint_text = Some(text.to_string());
+        }
+        self.draw_top();
+    }
+
+    /// `level left|right PCT RRGGBB` (task 18.5): the line, renewed for LEVEL_SHOWN. Not over
+    /// the menu, which covers the stopped game.
+    fn level(&mut self, arg: &str, now: Instant) {
+        let Some((left, pct, rgb)) = parse_level(arg) else {
+            return eprintln!("lume-menu: bad level line {arg:?}");
+        };
+        if self.menu_open {
+            return;
+        }
+        self.level = Some(LevelLine { left, pct, rgb, until: now + LEVEL_SHOWN });
+        self.draw_top();
+    }
+
+    /// The hint's plane with what it shows now: the hint's box, the level line, or the box
+    /// around both (transparent between them); off when neither shows.
+    fn draw_top(&mut self) {
+        if self.hint_text.is_none() && self.level.is_none() {
             return self.overlay_off(Slot::Hint);
         }
         if self.menu_open {
@@ -349,20 +473,40 @@ impl<G: Gpu> Server<G> {
             Ok(s) => s,
             Err(e) => return self.note(Slot::Hint, Some(e)),
         };
-        let rows = bar::hint_rows(text);
-        let (w, h) = bar::hint_size(&self.fonts, &rows, sh as f32);
-        let (w, h) = (w.min(sw), h.min(sh));
-        let (x, y) = ((sw - w) / 2, (sh - h) / 2);
+        let rows = self.hint_text.as_deref().map(bar::hint_rows);
+        let hint_box = rows.as_ref().map(|rows| {
+            let (w, h) = bar::hint_size(&self.fonts, rows, sh as f32);
+            let (w, h) = (w.min(sw), h.min(sh));
+            ((sw - w) / 2, (sh - h) / 2, w, h)
+        });
+        let line = self.level;
+        let line_box = line.map(|l| level_box(sw, sh, l.left));
+        let (x0, y0, x1, y1) = hint_box
+            .into_iter()
+            .chain(line_box)
+            .fold((u32::MAX, u32::MAX, 0, 0), |(a, b, c, d), (x, y, w, h)| (a.min(x), b.min(y), c.max(x + w), d.max(y + h)));
         // a box of the menu's buffer that is not on the screen (the menu is closed)
         let back = other(self.hint_front);
         let buf = self.menu_bufs[back];
         {
             let (px, pitch) = self.gpu.pixels(buf);
-            let off = y as usize * pitch + x as usize * 4;
-            let mut s = bar::Strip { px: &mut px[off..], w: w as usize, h: h as usize, pitch };
-            bar::draw_hint(&mut s, &self.fonts, &rows, sh as f32);
+            if line.is_some() {
+                // transparent first: the line's spare column and the space beside the hint
+                for y in y0..y1 {
+                    let o = y as usize * pitch + x0 as usize * 4;
+                    px[o..o + (x1 - x0) as usize * 4].fill(0);
+                }
+            }
+            if let (Some(rows), Some((x, y, w, h))) = (&rows, hint_box) {
+                let off = y as usize * pitch + x as usize * 4;
+                let mut s = bar::Strip { px: &mut px[off..], w: w as usize, h: h as usize, pitch };
+                bar::draw_hint(&mut s, &self.fonts, rows, sh as f32);
+            }
+            if let Some(l) = &line {
+                draw_level(px, pitch, sw, sh, l);
+            }
         }
-        let pic = Pic { buf, x: x as i32, y: y as i32, w, h, src_x: x, src_y: y };
+        let pic = Pic { buf, x: x0 as i32, y: y0 as i32, w: x1 - x0, h: y1 - y0, src_x: x0, src_y: y0 };
         match self.gpu.overlay(Slot::Hint, Some(pic)) {
             Ok(()) => {
                 self.hint_front = Some(back);
@@ -700,6 +844,117 @@ mod tests {
         assert!(s.menu_bufs.contains(&p.buf));
         assert_eq!((p.x as u32, p.y as u32), (p.src_x, p.src_y));
         assert_eq!((p.x as u32 * 2 + p.w, p.y as u32 * 2 + p.h), (640, 480), "centred");
+    }
+
+    fn px_at(s: &Server<Fake>, buf: usize, x: u32, y: u32) -> [u8; 4] {
+        let o = (y * s.gpu.screen.unwrap().0 + x) as usize * 4;
+        s.gpu.bufs[buf][o..o + 4].try_into().unwrap()
+    }
+
+    fn top(s: &Server<Fake>) -> Option<Pic> {
+        s.gpu.overlays.iter().rev().find(|o| o.0 == Slot::Hint).expect("the hint's plane was used").1
+    }
+
+    #[test]
+    fn level_lines_parse_like_retroarchs() {
+        assert_eq!(parse_level("right 40 4db3ff"), Some((false, 40, 0x4db3ff)));
+        assert_eq!(parse_level("left 100 FFFFFF"), Some((true, 100, 0xffffff)));
+        assert_eq!(parse_level("left 250 ffffff"), Some((true, 100, 0xffffff)), "above 100 is 100");
+        for bad in ["", "up 40 ffffff", "right x ffffff", "right 40", "right 40 fff", "right 40 4db3fg", "right 40 4db3ff x", "right -1 ffffff"] {
+            assert_eq!(parse_level(bad), None, "{bad:?}");
+        }
+        assert_eq!((level_width(640), level_width(320), level_width(1280)), (5, 3, 10));
+    }
+
+    #[test]
+    fn the_level_line_is_drawn_on_its_edge_and_goes_after_its_time() {
+        let Some(mut s) = server(Some((640, 480))) else { return };
+        assert_eq!(s.level_deadline(), None, "nothing to wait for");
+        let t = Instant::now();
+        run(&mut s, "level right 40 4db3ff");
+        let p = top(&s).expect("shown");
+        // 5 px on the right edge, in an even box of 6 (the inner column transparent)
+        assert_eq!((p.x, p.y, p.w, p.h, p.src_x, p.src_y), (634, 0, 6, 480, 634, 0));
+        assert!(s.menu_bufs.contains(&p.buf));
+        assert_eq!(px_at(&s, p.buf, 634, 240), [0, 0, 0, 0]);
+        // filled from the bottom: 40% of 480 = 192 rows in the color, the track above
+        assert_eq!(px_at(&s, p.buf, 639, 479), [0xff, 0xb3, 0x4d, 0xff]);
+        assert_eq!(px_at(&s, p.buf, 635, 288), [0xff, 0xb3, 0x4d, 0xff]);
+        assert_eq!(px_at(&s, p.buf, 635, 287), premul(LEVEL_TRACK, 77));
+        assert_eq!(px_at(&s, p.buf, 639, 0)[3], 77);
+        let end = s.level_deadline().expect("a line ends on its own");
+        assert!(end >= t + LEVEL_SHOWN && end <= Instant::now() + LEVEL_SHOWN);
+        // not yet: nothing changes
+        let n = s.gpu.overlays.len();
+        s.expire(end - Duration::from_millis(1));
+        assert_eq!(s.gpu.overlays.len(), n);
+        // a new key renews it; the brightness goes on the left edge
+        run(&mut s, "level left 65 ffffff");
+        let p = top(&s).unwrap();
+        assert_eq!((p.x, p.w, p.h), (0, 6, 480));
+        assert_eq!(px_at(&s, p.buf, 4, 479), [0xff; 4]);
+        assert_eq!(px_at(&s, p.buf, 5, 479), [0, 0, 0, 0]);
+        s.expire(s.level_deadline().unwrap());
+        assert_eq!(top(&s), None, "gone after its time");
+        assert_eq!(s.level_deadline(), None);
+        // nothing new allocated for it
+        assert_eq!(s.gpu.allocs, 4);
+    }
+
+    #[test]
+    fn the_level_line_shares_the_plane_with_the_hint_and_leaves_the_bar_alone() {
+        let Some(mut s) = server(Some((640, 480))) else { return };
+        run(&mut s, "bar FPS 60");
+        run(&mut s, "hint Fn+B\tMenu|Fn+Start\tEnd game");
+        let hint = top(&s).unwrap();
+        run(&mut s, "level right 50 4db3ff");
+        // one box around both, from the hint's left to the right edge, the full height
+        let both = top(&s).unwrap();
+        assert_eq!((both.x as u32, both.y, both.x as u32 + both.w, both.h), (hint.x as u32, 0, 640, 480));
+        let mid = (hint.x as u32 + hint.w / 2, hint.y as u32 + hint.h / 2);
+        assert!(px_at(&s, both.buf, mid.0, mid.1)[3] >= 200, "the hint's panel");
+        assert_eq!(px_at(&s, both.buf, hint.x as u32 + hint.w + 2, 10), [0, 0, 0, 0], "transparent between them");
+        assert_eq!(px_at(&s, both.buf, 639, 479), [0xff, 0xb3, 0x4d, 0xff]);
+        // the bar goes on renewing on its own plane meanwhile
+        run(&mut s, "bar FPS 59");
+        assert!(matches!(s.gpu.overlays.last(), Some((Slot::Bar, Some(_)))));
+        // the line goes: the hint alone again, as before
+        s.expire(Instant::now() + LEVEL_SHOWN);
+        let after = top(&s).unwrap();
+        assert_eq!((after.x, after.y, after.w, after.h), (hint.x, hint.y, hint.w, hint.h));
+        // the hint goes while a line shows: the line alone
+        run(&mut s, "level left 20 ffffff");
+        run(&mut s, "hint -");
+        let p = top(&s).unwrap();
+        assert_eq!((p.x, p.w, p.h), (0, 6, 480));
+        s.expire(Instant::now() + LEVEL_SHOWN);
+        assert_eq!(top(&s), None);
+        assert!(!s.gpu.overlays.iter().any(|o| o.0 == Slot::Bar && o.1.is_none()), "the bar was never taken away");
+        assert_eq!(s.gpu.allocs, 4);
+    }
+
+    #[test]
+    fn no_level_line_over_the_menu() {
+        let Some(mut s) = server(Some((64, 48))) else { return };
+        run(&mut s, "level right 50 4db3ff");
+        assert!(top(&s).is_some());
+        // the menu takes the line away with the hint, and none comes while it is open
+        run(&mut s, MENU);
+        assert_eq!(top(&s), None);
+        assert_eq!(s.level_deadline(), None, "no timer left behind");
+        let n = s.gpu.overlays.len();
+        run(&mut s, "level left 50 ffffff");
+        assert_eq!(s.gpu.overlays.len(), n);
+        assert_eq!(s.level_deadline(), None);
+        run(&mut s, "menu -");
+        // broken lines draw nothing
+        run(&mut s, "level up 50 ffffff");
+        assert_eq!(s.gpu.overlays.len(), n);
+        // the end of stdin takes a line away
+        run(&mut s, "level right 10 4db3ff");
+        s.finish();
+        assert_eq!(top(&s), None);
+        assert_eq!(s.level_deadline(), None);
     }
 
     #[test]

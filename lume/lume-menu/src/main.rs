@@ -117,9 +117,14 @@ fn serve(pgid: i32, hints: (String, String), warn: Option<String>) -> ExitCode {
     let mut buf = [0u8; 4096];
     let mut why_logged = String::new();
     loop {
-        // nothing runs here once the buffers are made: poll without a timeout
+        // nothing runs here once the buffers are made: poll without a timeout, unless the level
+        // line is on the screen and must go at its time (task 18.5)
         let since = started.elapsed();
-        let timeout = if srv.prepared() || since >= PREPARE_GIVE_UP { -1 } else { prepare_wait(since).as_millis() as i32 };
+        let mut timeout = if srv.prepared() || since >= PREPARE_GIVE_UP { -1 } else { prepare_wait(since).as_millis() as i32 };
+        if let Some(end) = srv.level_deadline() {
+            let ms = end.saturating_duration_since(Instant::now()).as_millis().min(i32::MAX as u128 - 1) as i32 + 1;
+            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+        }
         let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
         let r = unsafe { libc::poll(&mut p, 1, timeout) };
         if r < 0 {
@@ -129,6 +134,10 @@ fn serve(pgid: i32, hints: (String, String), warn: Option<String>) -> ExitCode {
             break;
         }
         if r == 0 {
+            srv.expire(Instant::now());
+            if srv.prepared() {
+                continue;
+            }
             match srv.prepare() {
                 Ok(_) => {}
                 Err(e) if e != why_logged => {
