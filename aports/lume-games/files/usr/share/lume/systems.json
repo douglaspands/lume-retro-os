@@ -166,6 +166,18 @@
       "romset": null
     },
     {
+      "id": "atari2600",
+      "name": "Atari 2600",
+      "abbr": "2600",
+      "extensions": ["a26", "bin", "zip"],
+      "core": "stella_lume",
+      "core_by_arch": {},
+      "alt_cores": ["stella"],
+      "emulators": [],
+      "bios": [],
+      "romset": null
+    },
+    {
       "id": "arcade",
       "name": "Arcade",
       "abbr": "ARC",
@@ -282,6 +294,8 @@
     "fbalpha2012": {"package": "libretro-fbalpha2012", "file": "fbalpha2012_libretro.so"},
     "mame2003_plus": {"package": "libretro-mame2003-plus", "file": "mame2003_plus_libretro.so"},
     "mednafen_pce_fast": {"package": "libretro-mednafen-pce-fast", "file": "mednafen_pce_fast_libretro.so"},
-    "pcsx_rearmed_lume": {"package": "libretro-pcsx-rearmed-lume", "file": "pcsx_rearmed_lume_libretro.so"}
+    "pcsx_rearmed_lume": {"package": "libretro-pcsx-rearmed-lume", "file": "pcsx_rearmed_lume_libretro.so"},
+    "stella_lume": {"package": "libretro-stella-lume", "file": "stella_lume_libretro.so"},
+    "stella": {"package": "libretro-stella", "file": "stella_libretro.so"}
   }
 }

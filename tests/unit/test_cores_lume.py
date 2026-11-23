@@ -50,14 +50,15 @@ def _sums(text: str) -> list[tuple[str, str]]:
 # --- the generator ---
 
 def test_every_core_of_the_image_has_a_lume_build():
-    # the 16 cores of the image (12 local aports and the 4 that come from Alpine) plus Stella,
-    # which is packaged but kept out of the image until P-132
+    # the 16 cores of the image (12 local aports and the 4 that come from Alpine) plus Stella
+    # (the Atari 2600, in the image since 16.3)
     assert len(PLAIN) == 17
     image = [p for p in _lines(REPO_ROOT / "rootfs/packages.txt")
              if p.startswith("libretro-") and p != "libretro-core-info"]
-    # each core of the image in one build only: the upstream one or its adopted _lume
+    # each core of the image in one build only: the upstream one or its adopted _lume (Stella
+    # has both, the upstream one as the alternative core until the A/B of 16.4)
     bases = [p.removesuffix("-lume") for p in image]
-    assert len(bases) == len(set(bases))
+    assert sorted(b for b in set(bases) if bases.count(b) > 1) == sorted(cl.UPSTREAM_ALSO_IN_IMAGE)
     assert set(bases) <= {v.upstream for v in PLAIN}
     assert {p for p in image if p.endswith("-lume")} == set(cl.ADOPTED)
     assert CYCLONE_IDS == ["libretro-mame2000-cyclone-lume", "libretro-mame2003-plus-cyclone-lume"]
@@ -260,7 +261,7 @@ def test_arch_and_placement_in_the_lists():
         # only the adopted _lume builds are in the image, in place of the upstream build
         assert (v.package in common) is (v.package in cl.ADOPTED), v.package
         if v.package in cl.ADOPTED:
-            assert v.upstream not in common, v.upstream
+            assert (v.upstream in common) is (v.upstream in cl.UPSTREAM_ALSO_IN_IMAGE), v.upstream
     ga36_text = (REPO_ROOT / "board/ga36/hw-packages.txt").read_text()
     for v in CYCLONE:
         assert v.package not in common and v.package not in r36s
