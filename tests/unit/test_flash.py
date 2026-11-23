@@ -191,6 +191,51 @@ def test_populate_roms_has_the_default_folders_and_factory_config(tmp_path):
     assert 'user_language = "0"' in (tmp_path / "system/retroarch/retroarch.cfg").read_text()
 
 
+def test_new_card_gets_ports_ready_for_the_games(tmp_path):
+    # game-experience-tuning 18.1: empty gamelist.xml (lume-index EMPTY) and images/
+    flash.populate_roms(tmp_path)
+    flash.ready_gamelists(tmp_path)
+    ports = tmp_path / "roms/ports"
+    assert (ports / "gamelist.xml").read_text() == (
+        '<?xml version="1.0"?>\n<gameList>\n</gameList>\n')
+    assert (ports / "images").is_dir() and not any((ports / "images").iterdir())
+    assert sorted(p.name for p in ports.iterdir()) == ["gamelist.xml", "images"]
+    # only ports: the other systems keep an empty folder
+    for other in ("nes", "snes", "psx"):
+        assert not any((tmp_path / "roms" / other).iterdir()), other
+
+
+def test_empty_gamelist_is_the_one_lume_index_writes():
+    rs = (flash.REPO_ROOT / "lume/lume-index/src/gamelist.rs").read_text()
+    escaped = flash.EMPTY_GAMELIST.replace('"', '\\"').replace("\n", "\\n")
+    assert f'pub const EMPTY: &str = "{escaped}";' in rs
+
+
+def test_gamelist_systems_match_the_initramfs():
+    storage = (flash.REPO_ROOT / "initramfs/lib/storage.sh").read_text()
+    assert f'GAMELIST_SYSTEMS="{" ".join(flash.GAMELIST_SYSTEMS)}"' in storage
+    assert flash.GAMELIST_SYSTEMS == ("ports",)
+
+
+def test_ports_of_the_user_or_of_the_copied_set_stay_untouched(tmp_path):
+    ports = tmp_path / "roms/ports"
+    (ports / "images").mkdir(parents=True)
+    (ports / "gamelist.xml").write_text("<gameList><game><path>./a.sh</path></game></gameList>")
+    (ports / "images/a.png").write_bytes(b"png")
+    flash.populate_roms(tmp_path)
+    flash.ready_gamelists(tmp_path)
+    assert (ports / "gamelist.xml").read_text() == (
+        "<gameList><game><path>./a.sh</path></game></gameList>")
+    assert (ports / "images/a.png").read_bytes() == b"png"
+
+
+def test_create_roms_readies_the_gamelists_after_the_copy():
+    # a gamelist of the --roms set must win over the empty one
+    import inspect
+    src = inspect.getsource(flash._create_roms)
+    assert src.index("copy_roms(") < src.index("ready_gamelists(")
+
+
 def test_mount_roms_takes_the_desktop_automount_that_won_the_race(monkeypatch):
     # what happened on 2026-11-11: the desktop automounted the fresh ROMS, our udisksctl
     # mount failed with "already mounted" and the folders were never created
