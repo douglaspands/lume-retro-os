@@ -60,6 +60,16 @@ Regras:
   do EmulationStation/ArkOS, para quem já tem as pastas. `cps3` ("CPS-3", `CPS3`) usa o `fbneo`
   com o romset do FBNeo, sem `core_by_arch` e sem core alternativo (regra do arcade). O
   Dock mostra a sigla de cada sistema (`abbr`), sem logotipo de fabricante: nenhum ícone novo.
+- **Atari 2600** (`game-experience-tuning` 16.3, P-132; decisão do usuário, 2026-11-23):
+  `atari2600` ("Atari 2600", `2600`, `.a26`, `.bin`, `.zip`; sem BIOS) usa o `stella_lume` (build
+  com as flags de CPU do console) como padrão e o `stella` (upstream) como alternativo, nos dois
+  consoles; os dois pacotes estão no `rootfs/packages.txt`. O A/B da tarefa 16.4 pode trocar o
+  padrão (uma linha, o `core` do sistema). `.bin` também é extensão do Mega Drive, mas cada
+  sistema lê só a própria pasta. **Controles:** o Stella já mapeia sozinho o Select e o Start do
+  RetroPad para o Select e o Reset do console, o direcional para o joystick e o botão `B` do
+  RetroPad (o rotulado B no GA36 e no R36S) para o disparo (`A` é o segundo disparo, só do
+  controle de Mega Drive); L/R e L2/R2 são as chaves de dificuldade e L3/R3 as de cor e
+  preto-e-branco. Nenhuma autoconfiguração nem remapeamento é necessário.
 
 ## Emuladores do launcher
 

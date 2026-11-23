@@ -155,7 +155,8 @@ def test_baseline_plan_file_is_valid():
     defaults = {catalog.default_core(s, "armv7") for s in cat["systems"] if s["core"]}
     tested = {c.core for c in plan.cores}
     # cps3 has no game in the test set: fbneo is measured on the arcade game whose core it is
-    assert defaults <= tested, defaults - tested
+    # stella_lume (Atari 2600, 16.3) has its own A/B plan in 16.4, with the user's ROMs
+    assert defaults - {"stella_lume"} <= tested, defaults - tested
 
 
 def test_love_runner_plan_file_is_valid():

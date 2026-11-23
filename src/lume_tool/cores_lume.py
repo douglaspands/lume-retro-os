@@ -72,7 +72,7 @@ CORES = (
     "libretro-fbneo", "libretro-fbalpha2012", "libretro-fbalpha2012-cps1",
     "libretro-fbalpha2012-cps2", "libretro-fbalpha2012-neogeo", "libretro-pcsx-rearmed",
     "libretro-mednafen-pce-fast", "libretro-mame2003-plus", "libretro-mame2000",
-    # Atari 2600, packaged but NOT in the image until P-132 (section 16 of game-experience-tuning)
+    # Atari 2600 (section 16 of game-experience-tuning, P-132)
     "libretro-stella",
 )
 
@@ -99,7 +99,13 @@ ADOPTED = (
     "libretro-snes9x2005-plus-lume",
     "libretro-genesis-plus-gx-lume",
     "libretro-pcsx-rearmed-lume",
+    # Atari 2600 (16.3, P-132): the default of the system until the A/B of 16.4 decides
+    "libretro-stella-lume",
 )
+
+# Adopted cores whose upstream build stays in the image too, as the alternative core of the
+# system in the catalog (Stella, until the A/B of 16.4)
+UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella",)
 
 
 class CoresLumeError(Exception):

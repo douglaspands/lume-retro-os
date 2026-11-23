@@ -22,7 +22,8 @@ mednafen_pce_fast = "Beetle PCE Fast"
 fbalpha2012 = "FB Alpha 2012"
 mame2003_plus = "MAME 2003-Plus"
 mame2000 = "MAME 2000 (0.37b5)"
-# Out of the image until P-132 (Atari 2600, section 16 of game-experience-tuning)
+# Atari 2600 (section 16 of game-experience-tuning, P-132); corename of stella_libretro.info
+# checked on 2026-11-23 against libretro-core-info (master)
 stella = "Stella"
 # The _lume builds (game-experience-tuning 11.1, lume_tool.cores_lume): the info file of the
 # upstream core with " (Lume)" added to the corename (" (Lume, Cyclone)" for the armv7 builds

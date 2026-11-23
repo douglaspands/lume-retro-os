@@ -132,3 +132,9 @@ libretro-mame2003-plus
 libretro-snes9x2005-plus-lume
 libretro-genesis-plus-gx-lume
 libretro-pcsx-rearmed-lume
+
+# Atari 2600 (game-experience-tuning 16.3, P-132, the user, 2026-11-23): the CPU-flag build is
+# the default of the system and the upstream build the alternative, so both are in the image
+# until the A/B of 16.4 decides (a one-line change of "core" in systems.json)
+libretro-stella-lume
+libretro-stella

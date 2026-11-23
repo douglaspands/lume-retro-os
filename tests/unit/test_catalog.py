@@ -18,7 +18,7 @@ def test_every_core_has_package_in_common_list():
 def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
-                   "sega32x", "gb", "gbc", "gba", "pcengine", "pcenginecd", "arcade", "cps1",
+                   "sega32x", "gb", "gbc", "gba", "pcengine", "pcenginecd", "atari2600", "arcade", "cps1",
                    "cps2", "cps3", "neogeo", "psx", "love", "ports"]
     by_id = {s["id"]: s for s in CAT["systems"]}
     # SNES (game-governor D15): snes9x2005_plus everywhere, no alternatives, no per-arch swap;
@@ -97,6 +97,16 @@ def test_systems_match_design_table():
     assert pce["bios"] == []
     assert pcecd["bios"][0]["files"] == ["syscard3.pce"]
     assert pcecd["bios"][0]["required"] is True
+    # Atari 2600 (16.3, P-132): the Stella _lume build by default, upstream Stella as the
+    # alternative, no BIOS; the A/B of 16.4 may swap them (the "core" line of the system)
+    a26 = by_id["atari2600"]
+    assert (a26["name"], a26["abbr"]) == ("Atari 2600", "2600")
+    assert a26["extensions"] == ["a26", "bin", "zip"]
+    assert a26["core"] == "stella_lume" and a26["alt_cores"] == ["stella"]
+    assert a26["bios"] == [] and a26["romset"] is None and a26["core_by_arch"] == {}
+    assert CAT["cores"]["stella_lume"] == {
+        "package": "libretro-stella-lume", "file": "stella_lume_libretro.so"}
+    assert CAT["cores"]["stella"] == {"package": "libretro-stella", "file": "stella_libretro.so"}
     # GBA: gpsp on every target (no mgba in this version)
     for arch in ("x86_64", "aarch64", "armv7"):
         assert catalog.default_core(by_id["gba"], arch) == "gpsp"
