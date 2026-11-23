@@ -5,8 +5,6 @@ import re
 import tomllib
 from pathlib import Path
 
-import pytest
-
 from lume_tool import scripts, tuning
 
 WORKTREE = Path(__file__).resolve().parents[2]
@@ -36,39 +34,15 @@ BIOS_FACTORY_OPTIONS = {
     ("PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
 }
 
-# Excluded by ear test (7.2) or rejected/not adopted across consoles (7.2-7.5).
+# Rejected or not adopted across consoles (7.2-7.5). alsathread left this list in 7.6: it is
+# the default audio driver since the user's ear test of 2026-11-22 (see the test below).
 EXCLUDED_KEYS = {
-    "alsathread",
     "audio_latency",
     "audio_resampler_quality",
     "video_max_swapchain_images",
     "mesa_glthread",
     "SDL_VIDEO_DOUBLE_BUFFER",
 }
-
-# Ear-approved alsathread entries of retroarch-core.keys (game-experience-tuning 7.6 c). The
-# A/B rows of alsathread were invalidated (its underruns were invisible to the tool before
-# RetroArch patch 0017), and the _lume cores have no rows of their own, so a GA36 core gets
-# `audio_driver=alsathread` only through the ear test: each entry maps the exact line to the
-# reference of its note, a text that must appear in docs/BRINGUP-GA36.md. alsathread stays
-# excluded for everything else. Example (not approved):
-#   ("ga36:gambatte", "audio_driver", "alsathread"): "7.6 ear test ga36:gambatte alsathread"
-EAR_APPROVED_ALSATHREAD: dict[tuple[str, str, str], str] = {}
-
-
-def _ear_approved(entry: tuple[str, str, str],
-                  approved: dict[tuple[str, str, str], str] = EAR_APPROVED_ALSATHREAD) -> bool:
-    """A retroarch-core.keys entry accepted by the 7.6 ear test instead of an A/B row."""
-    return entry in approved
-
-
-def _check_ear_approved(approved: dict[tuple[str, str, str], str], bringup: str) -> None:
-    """Every approved pair is `ga36:<one core> audio_driver=alsathread` with its note."""
-    for (who, key, value), ref in approved.items():
-        board, _, core = who.partition(":")
-        assert board == "ga36" and core and core != "*", who
-        assert (key, value) == ("audio_driver", "alsathread"), (who, key, value)
-        assert ref.strip() and ref in bringup, (who, ref)
 
 
 def _accepted_by_console() -> dict[str, dict[str, set[str]]]:
@@ -122,7 +96,7 @@ def test_core_keys_tuning_entries_have_accepted_report_rows():
     for who, key, value in _parse_core_keys():
         if who == "*" and (key.startswith("menu_show_") or key.startswith("content_show_")):
             continue
-        if (who, key, value) in STABILITY_CORE_KEYS or _ear_approved((who, key, value)):
+        if (who, key, value) in STABILITY_CORE_KEYS:
             continue
         assert key not in EXCLUDED_KEYS and value not in EXCLUDED_KEYS, (who, key, value)
         token = f"ra:{key}={value}"
@@ -169,53 +143,23 @@ def test_love_runner_env_entries_have_accepted_report_rows():
     assert env == {}
 
 
-def _without_ear_approved(core_keys: str,
-                          approved: dict[tuple[str, str, str], str] = EAR_APPROVED_ALSATHREAD) -> str:
-    """retroarch-core.keys without its ear-approved lines (comments included in the check)."""
-    kept = []
-    for raw in core_keys.splitlines():
-        line = raw.split("#", 1)[0].strip()
-        if line:
-            who, kv = line.split(None, 1)
-            key, _, value = kv.partition("=")
-            if _ear_approved((who, key, value), approved):
-                continue
-        kept.append(raw)
-    return "\n".join(kept)
-
-
-def test_ear_approved_alsathread_entries_are_ga36_cores_with_a_bringup_note():
-    _check_ear_approved(EAR_APPROVED_ALSATHREAD, BRINGUP_GA36.read_text(encoding="utf-8"))
-    # the ear test of 7.6 has not happened yet: nothing approved, nothing shipped
-    assert EAR_APPROVED_ALSATHREAD == {}
-    assert "alsathread" not in CORE_KEYS.read_text(encoding="utf-8")
-
-
-def test_ear_approval_mechanism_accepts_only_its_own_lines():
-    # a synthetic approval (never shipped) shows what passes and what does not
-    entry = ("ga36:gambatte", "audio_driver", "alsathread")
-    approved = {entry: "ear note ga36:gambatte"}
-    _check_ear_approved(approved, "... ear note ga36:gambatte ...")
-    assert _ear_approved(entry, approved)
-    for other in (("r36s:gambatte", "audio_driver", "alsathread"),
-                  ("ga36:snes9x", "audio_driver", "alsathread"),
-                  ("gambatte", "audio_driver", "alsathread")):
-        assert not _ear_approved(other, approved), other
-    keys = ("ga36:gambatte audio_driver=alsathread\n"
-            "ga36:snes9x audio_driver=alsathread\n# alsathread note\n")
-    assert _without_ear_approved(keys, approved) == (
-        "ga36:snes9x audio_driver=alsathread\n# alsathread note")
-    for bad, ref in ((("r36s:gambatte", "audio_driver", "alsathread"), "n"),
-                     (("ga36:*", "audio_driver", "alsathread"), "n"),
-                     (("ga36:gambatte", "audio_latency", "96"), "n"),
-                     (entry, "missing note")):
-        with pytest.raises(AssertionError):
-            _check_ear_approved({bad: ref}, "n")
+def test_alsathread_is_the_default_audio_driver_of_both_consoles():
+    # 7.6 (the user, 2026-11-22, after the ear test): alsathread is the default of every core
+    # on both consoles, measured on the GA36 (accepted rows in ga36.md) and inherited by the
+    # R36S by the user's decision; no per-core or per-console override undoes it
+    lume = (SHARE / "retroarch-lume.cfg").read_text(encoding="utf-8")
+    assert re.search(r'^audio_driver = "alsathread"$', lume, re.M)
+    assert 'audio_driver = "alsa"' not in lume
+    for board in CONSOLES:
+        assert "audio_driver" not in (SHARE / f"retroarch-{board}.cfg").read_text(encoding="utf-8")
+    assert "audio_driver" not in CORE_KEYS.read_text(encoding="utf-8")
+    assert _has_accepted(_accepted_by_console(), "ga36", None, "ra:audio_driver=alsathread")
+    assert "o som ficou melhor" in BRINGUP_GA36.read_text(encoding="utf-8")
 
 
 def test_invalidated_or_rejected_variants_are_not_shipped():
     shipped_texts = [
-        _without_ear_approved(CORE_KEYS.read_text(encoding="utf-8")),
+        CORE_KEYS.read_text(encoding="utf-8"),
         (SHARE / "retroarch-ga36.cfg").read_text(encoding="utf-8"),
         (SHARE / "retroarch-r36s.cfg").read_text(encoding="utf-8"),
         (SHARE / "retroarch-lume.cfg").read_text(encoding="utf-8"),

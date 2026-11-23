@@ -149,6 +149,14 @@ não medida e a variante fica "inconclusivo".
 stream do hardware não sofre underrun e a medida dá zero, mas o som picota igual quando o core
 não acompanha (o mesmo jogo lento estalou igual com `alsa` e com `alsathread`). Variante com
 `alsathread` não é medida por esta fonte; precisa de outra que veja o buffer do RetroArch.
+**Resolvido na 7.6 (2026-11-22):** o patch 0017 do RetroArch conta os períodos completados com
+silêncio (`audio_short` no `GET_STATUS`), e a ferramenta soma esses segundos às falhas
+(`alsa-status+short-periods`); a contagem fica parada com o jogo rodando limpo.
+
+**CPU somada com o `alsathread`:** a thread do som roda noutro núcleo, então a CPU somada dos 4
+núcleos sobe um pouco mesmo quando o núcleo do jogo trabalha menos; o item 4 do critério recusou
+por isso 11 das 21 linhas da 7.6 em que quadros, velocidade e som eram iguais ou melhores e o
+clock igual ou menor. A decisão do usuário (teste de ouvido) passou por cima dessa recusa.
 
 ## Critério de aceite (spec `core-tuning`, "Ajuste aceito só com ganho medido")
 
@@ -174,7 +182,7 @@ fica registrada aqui. Nenhum nome de jogo, caminho de ROM nem resultado por jogo
 
 | Ajuste | Relatório | Decisão |
 |---|---|---|
-| `audio_driver = "alsathread"` | "aceito" em vários cores | **fora**: ponto cego da medida de áudio (acima); o ouvido mostrou o mesmo picote |
+| `audio_driver = "alsathread"` | 2026-11-20: "aceito" em vários cores, mas no ponto cego; 2026-11-22 (7.6, com o patch 0017): ritmo cheio de 55,1 quadros/s em todos os cores medidos do GA36 (PS1 de ~46 a ~50), 0 falhas, clock igual ou menor; aceito em 10 de 21 linhas, recusado nas outras só pela CPU somada (acima) | **padrão nos dois consoles** (`retroarch-lume.cfg`; teste de ouvido do usuário em 2026-11-22: "o som ficou melhor"; o R36S herda sem medição própria, decisão do usuário) |
 | `video_max_swapchain_images = 2` | recusado em todos | fora |
 | `audio_resampler_quality = 1` | recusado (sem ganho acima do ruído) | fora |
 | `audio_latency = 96` | aceito só no `gambatte` (GBC: +1,4 quadros/s) no GA36; recusado no R36S (GBC e GB, sem ganho) | **fora** (recomendação; 32 ms a mais de atraso do som para um jogo de um console) |

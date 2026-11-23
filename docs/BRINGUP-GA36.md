@@ -617,6 +617,17 @@ do GA36 para expor `/sys/class/rtc/rtc0/wakealarm`, e o `lume-sleep` aceita `/ru
 (usado pelo passo `suspend` com `wake_after` do `lume dev run` — depende de reconstruir e
 enviar o kernel e o `lume-power` antes de pedir sem alguém perto).
 
+**`alsathread` como driver de som padrão (`game-experience-tuning` 7.6, 2026-11-22):** com os
+patches 0016 e 0017 do RetroArch (build `20261122-185728`), o amplificador (`Speaker` do DAPM)
+desliga na pausa também com o `alsathread` (stream `closed`, `Speaker: Off`) e volta ao
+despausar, e o `audio_short` fica parado com o jogo rodando limpo. Na medição A/B
+(`tests/device/tuning/alsathread-ga36.toml` e `alsathread-arcade-ga36.toml`, 3 jogos por sistema
+e os arcades nº 1 e nº 5), todos os cores foram ao ritmo cheio de 55,1 quadros/s da tela (de
+53,3-54,7 com o `alsa`; o PS1 de ~46 a ~50), sem falha de som e com clock igual ou menor, menos o
+arcade nº 5 (`mame2003_plus`, limitado pela CPU: 93,8% → 94,5%). Teste de ouvido do usuário:
+"o som ficou melhor"; o `alsathread` passou a ser o padrão dos dois consoles
+(`retroarch-lume.cfg`), o R36S por decisão do usuário, sem medição própria.
+
 ## 5. Checklist de conferência
 
 | Item | Como conferir | Onde ver |
