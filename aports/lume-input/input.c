@@ -64,14 +64,20 @@
  *    built-in Fn does not change). During a capture its buttons and its hat give the "nav"
  *    words; asleep it is read and dropped. A pad that goes away mid-gesture takes the hint
  *    away and releases what its clone held. The udev rule hides the real node from the games
- *    (--probe tells it which pads are taken); a pad without a central button is left alone.
+ *    (--probe tells it which pads are taken); a pad without a central button is left alone;
+ *  - the gptokeyb role (game-experience-tuning 18.3a, D18-a): the gptokeyb client of a port
+ *    (gptk.c) loads the port's .gptk; while it stays connected the built-in pad also goes out
+ *    as keys and mouse moves on a keyboard of its own (see "the gptokeyb role" below).
  *
  * The socket protocol (SOCK_SEQPACKET, one message per packet, lume_core::input mirrors it):
  *   daemon -> client: quit | app_menu | save_state | load_state | screenshot | hud |
  *                     fn_tap | fn_hold <button>=<action>... | fn_release |
  *                     volume | brightness | nav up|down|left|right|a|b |
- *                     power_tap | power_hold | suspend <seq> | resume <seq>
- *   client -> daemon: tap KEY_<name> | capture on | capture off | suspend_ok <seq>
+ *                     power_tap | power_hold | suspend <seq> | resume <seq> |
+ *                     gptk_replaced (only to the client whose mapping a newer one replaced)
+ *   client -> daemon: tap KEY_<name> | capture on | capture off | suspend_ok <seq> |
+ *                     gptk_begin | gptk_line <line> | gptk_on [kill] [hotkey=back|l3|none] |
+ *                     gptk_off
  *
  * Profile lines of the chords: "fn <code>", "fn_hold_ms <ms>" (default 500) and
  * "chord <code> <action>" in output codes; the older "quit <code>" reads as "chord <code> quit".
@@ -254,6 +260,8 @@ static long long tap_at;
 /* D11: between "phase suspend" and "phase resume" nothing is forwarded */
 static int asleep;
 static void reply_gone(int fd);
+static void gptk_gone(int fd);
+static int gptk_release(void);
 
 static long long now_ms(void)
 {
@@ -804,6 +812,7 @@ static void drop_client(int i)
 	if (clients[i] == capture_fd)
 		capture_end("client gone");
 	reply_gone(clients[i]);
+	gptk_gone(clients[i]);
 	close(clients[i]);
 	clients[i] = clients[--nclients];
 }
@@ -1960,7 +1969,7 @@ static void sleep_end(unsigned int seq, const struct profile *p, struct chord *c
 
 	reply_finish();
 	dropped = drain(p) + ext_drain();
-	released = release_held(out);
+	released = release_held(out) + gptk_release();
 	tap_code = -1;	/* released above */
 	sync_axes(p, out);
 	chord_reset(c);
@@ -2095,6 +2104,611 @@ static void sleep_events(const struct profile *p, struct chord *c, int out)
 		read_phase(p, c, out);
 }
 
+/* ---- the gptokeyb role (game-experience-tuning 18.3a, D18-a) ----
+ *
+ * The PortMaster scripts start "$GPTOKEYB <app> -c <port>.gptk &" so a game that only reads
+ * the keyboard and the mouse can be played with the pad. On Lume that command is the small
+ * client gptokeyb (gptk.c): it reads the .gptk file as the game user and hands its lines to
+ * this daemon over the input socket ("gptk_begin", "gptk_line <line>"..., "gptk_on [kill]
+ * [hotkey=<button>]"). From then on, while that client stays connected, the buttons and the
+ * sticks of the built-in pad also go out as keys and mouse moves on a keyboard of their own
+ * ("Lume gptokeyb", created then); the pad itself still reaches the game, as with gptokeyb,
+ * which never grabbed it. The client going away (pm_finish, the end of the port, the cgroup
+ * kill), "gptk_off" or a newer client loading its own mapping drops it: the held keys are
+ * let go and the keyboard is destroyed. The Fn, its chords, the volume and power keys are
+ * taken before this point and are never mapped; a capture (the Lume menu) and the sleep let
+ * go of everything here too.
+ *
+ * Supported of the .gptk format (our own parser of the "<button> = <value>" lines of
+ * gptokeyb, GPL-2.0, by its documentation; no code of it): the buttons back, start, a, b,
+ * x, y, l1, l2, l3, r1, r2, r3, up, down, left, right, the hotkey combos a_hk..r2_hk, the
+ * sticks left_analog_* and right_analog_* as keys or as the mouse (mouse_movement_up), the
+ * d-pad as the mouse, mouse_left / mouse_right / mouse_middle, add_alt / add_ctrl /
+ * add_shift, mouse_slow, deadzone, deadzone_x, deadzone_y, deadzone_mode (default or any
+ * scaled mode), deadzone_scale, mouse_scale, mouse_delay (deadzone_delay), dpad_mouse_step,
+ * mouse_slow_scale; the hotkey (back by default, or l3) is held back until it is let go
+ * without a combo; with kill mode, hotkey+start is the system quit (the same as Fn+Start).
+ * Not supported (ignored): "repeat", the guide button (it is the Fn), analog triggers (the
+ * consoles' L2/R2 are buttons), the text input modes, the xbox360 mode, external pads. */
+
+#define GPTK_NAME "Lume gptokeyb"
+#define GPTK_MOD_ALT 1
+#define GPTK_MOD_CTRL 2
+#define GPTK_MOD_SHIFT 4
+
+enum {
+	G_BACK, G_START, G_GUIDE, G_A, G_B, G_X, G_Y, G_L1, G_L2, G_L3, G_R1, G_R2, G_R3,
+	G_UP, G_DOWN, G_LEFT, G_RIGHT,
+	G_LA_UP, G_LA_DOWN, G_LA_LEFT, G_LA_RIGHT, G_RA_UP, G_RA_DOWN, G_RA_LEFT, G_RA_RIGHT,
+	G_A_HK, G_B_HK, G_X_HK, G_Y_HK, G_L1_HK, G_L2_HK, G_R1_HK, G_R2_HK,
+	G_SLOTS
+};
+
+static const char *const GPTK_SLOT[G_SLOTS] = {
+	"back", "start", "guide", "a", "b", "x", "y", "l1", "l2", "l3", "r1", "r2", "r3",
+	"up", "down", "left", "right",
+	"left_analog_up", "left_analog_down", "left_analog_left", "left_analog_right",
+	"right_analog_up", "right_analog_down", "right_analog_left", "right_analog_right",
+	"a_hk", "b_hk", "x_hk", "y_hk", "l1_hk", "l2_hk", "r1_hk", "r2_hk",
+};
+
+/* the key names of the .gptk values (lowercase, as gptokeyb writes them) */
+static const struct code_name GPTK_KEYS[] = {
+	{ "up", KEY_UP }, { "down", KEY_DOWN }, { "left", KEY_LEFT }, { "right", KEY_RIGHT },
+	{ "mouse_left", BTN_LEFT }, { "mouse_right", BTN_RIGHT }, { "mouse_middle", BTN_MIDDLE },
+	{ "space", KEY_SPACE }, { "esc", KEY_ESC }, { "end", KEY_END }, { "home", KEY_HOME },
+	{ "shift", KEY_LEFTSHIFT }, { "leftshift", KEY_LEFTSHIFT }, { "rightshift", KEY_RIGHTSHIFT },
+	{ "ctrl", KEY_LEFTCTRL }, { "leftctrl", KEY_LEFTCTRL }, { "rightctrl", KEY_RIGHTCTRL },
+	{ "alt", KEY_LEFTALT }, { "leftalt", KEY_LEFTALT }, { "rightalt", KEY_RIGHTALT },
+	{ "backspace", KEY_BACKSPACE }, { "enter", KEY_ENTER }, { "pageup", KEY_PAGEUP },
+	{ "pagedown", KEY_PAGEDOWN }, { "insert", KEY_INSERT }, { "delete", KEY_DELETE },
+	{ "capslock", KEY_CAPSLOCK }, { "tab", KEY_TAB }, { "pause", KEY_PAUSE }, { "menu", KEY_MENU },
+	{ "a", KEY_A }, { "b", KEY_B }, { "c", KEY_C }, { "d", KEY_D }, { "e", KEY_E }, { "f", KEY_F },
+	{ "g", KEY_G }, { "h", KEY_H }, { "i", KEY_I }, { "j", KEY_J }, { "k", KEY_K }, { "l", KEY_L },
+	{ "m", KEY_M }, { "n", KEY_N }, { "o", KEY_O }, { "p", KEY_P }, { "q", KEY_Q }, { "r", KEY_R },
+	{ "s", KEY_S }, { "t", KEY_T }, { "u", KEY_U }, { "v", KEY_V }, { "w", KEY_W }, { "x", KEY_X },
+	{ "y", KEY_Y }, { "z", KEY_Z },
+	{ "0", KEY_0 }, { "1", KEY_1 }, { "2", KEY_2 }, { "3", KEY_3 }, { "4", KEY_4 },
+	{ "5", KEY_5 }, { "6", KEY_6 }, { "7", KEY_7 }, { "8", KEY_8 }, { "9", KEY_9 },
+	{ "numpad0", KEY_KP0 }, { "numpad1", KEY_KP1 }, { "numpad2", KEY_KP2 }, { "numpad3", KEY_KP3 },
+	{ "numpad4", KEY_KP4 }, { "numpad5", KEY_KP5 }, { "numpad6", KEY_KP6 }, { "numpad7", KEY_KP7 },
+	{ "numpad8", KEY_KP8 }, { "numpad9", KEY_KP9 }, { "numpad*", KEY_KPASTERISK },
+	{ "numpad/", KEY_KPSLASH }, { "numpad+", KEY_KPPLUS }, { "numpad-", KEY_KPMINUS },
+	{ "numpad,", KEY_KPCOMMA }, { "numpad.", KEY_KPDOT }, { "numpadenter", KEY_KPENTER },
+	{ "f1", KEY_F1 }, { "f2", KEY_F2 }, { "f3", KEY_F3 }, { "f4", KEY_F4 }, { "f5", KEY_F5 },
+	{ "f6", KEY_F6 }, { "f7", KEY_F7 }, { "f8", KEY_F8 }, { "f9", KEY_F9 }, { "f10", KEY_F10 },
+	{ "f11", KEY_F11 }, { "f12", KEY_F12 },
+	/* symbols: the key that types them on a US layout (the shift is not added) */
+	{ "@", KEY_2 }, { "#", KEY_3 }, { "%", KEY_5 }, { "&", KEY_7 }, { "*", KEY_8 },
+	{ "-", KEY_MINUS }, { "+", KEY_EQUAL }, { "(", KEY_9 }, { ")", KEY_0 }, { "!", KEY_1 },
+	{ "\"", KEY_APOSTROPHE }, { "'", KEY_APOSTROPHE }, { ":", KEY_SEMICOLON },
+	{ ";", KEY_SEMICOLON }, { "/", KEY_SLASH }, { "?", KEY_SLASH }, { ".", KEY_DOT },
+	{ ",", KEY_COMMA }, { "~", KEY_GRAVE }, { "`", KEY_GRAVE }, { "|", KEY_BACKSLASH },
+	{ "{", KEY_LEFTBRACE }, { "}", KEY_RIGHTBRACE }, { "$", KEY_4 }, { "^", KEY_6 },
+	{ "_", KEY_MINUS }, { "=", KEY_EQUAL }, { "[", KEY_LEFTBRACE }, { "]", KEY_RIGHTBRACE },
+	{ "\\", KEY_BACKSLASH }, { "<", KEY_COMMA }, { ">", KEY_DOT },
+};
+
+struct gptk_cfg {
+	short key[G_SLOTS];
+	unsigned char mod[G_SLOTS];
+	int stick_mouse[2];	/* the left / right stick moves the mouse */
+	int dpad_mouse;
+	int slow_slot;		/* the button of mouse_slow, -1 none */
+	int deadzone, deadzone_x, deadzone_y, deadzone_scale, scaled;
+	int mouse_scale, mouse_delay, dpad_step, slow_scale;
+	int kill;		/* hotkey + start is the quit */
+	int hotkey;		/* slot of the hotkey (back by default), -1 none */
+	int lines, ignored;
+};
+
+static struct gptk_cfg gptk_stage, gptk;
+static int gptk_stage_fd = -1;	/* the client whose lines are being read */
+static int gptk_fd = -1;	/* the client whose mapping is on (-1: none) */
+static int gptk_out = -1;	/* its keyboard (uinput; in the tests a file) */
+static unsigned char gptk_down[KEY_MAX + 1];
+static const char *test_out_path;	/* --test OUT: the keyboard goes to OUT.gptk */
+static struct {
+	int pressed[G_SLOTS];	/* per button slot: the slot whose key went out, -1 none */
+	int hk_down, hk_combo, start_down, start_combo, slow;
+	int dpad[4];
+	int axis[4];		/* ABS_X, ABS_Y, ABS_RX, ABS_RY as -32768..32767 */
+	int dir[2][4];		/* a stick as keys: up, down, left, right held */
+	long long mouse_next;
+} gst;
+
+static void gptk_defaults(struct gptk_cfg *g)
+{
+	static const struct { int slot; short key; } DEF[] = {
+		{ G_BACK, KEY_ESC }, { G_START, KEY_ENTER }, { G_GUIDE, KEY_ENTER }, { G_A, KEY_X },
+		{ G_B, KEY_Z }, { G_X, KEY_C }, { G_Y, KEY_A }, { G_L1, KEY_RIGHTSHIFT },
+		{ G_L2, KEY_HOME }, { G_L3, BTN_LEFT }, { G_R1, KEY_LEFTSHIFT }, { G_R2, KEY_END },
+		{ G_R3, BTN_RIGHT }, { G_UP, KEY_UP }, { G_DOWN, KEY_DOWN }, { G_LEFT, KEY_LEFT },
+		{ G_RIGHT, KEY_RIGHT }, { G_LA_UP, KEY_W }, { G_LA_DOWN, KEY_S }, { G_LA_LEFT, KEY_A },
+		{ G_LA_RIGHT, KEY_D }, { G_RA_UP, KEY_END }, { G_RA_DOWN, KEY_HOME },
+		{ G_RA_LEFT, KEY_LEFT }, { G_RA_RIGHT, KEY_RIGHT }, { G_A_HK, KEY_ENTER },
+		{ G_B_HK, KEY_ESC }, { G_X_HK, KEY_C }, { G_Y_HK, KEY_A }, { G_L1_HK, KEY_ESC },
+		{ G_L2_HK, KEY_HOME }, { G_R1_HK, KEY_ENTER }, { G_R2_HK, KEY_END },
+	};
+
+	memset(g, 0, sizeof(*g));
+	for (size_t i = 0; i < ARRAY_SIZE(DEF); i++)
+		g->key[DEF[i].slot] = DEF[i].key;
+	g->slow_slot = -1;
+	g->deadzone = g->deadzone_x = g->deadzone_y = 15000;
+	g->deadzone_scale = 512;
+	g->mouse_scale = 512;
+	g->mouse_delay = 16;
+	g->dpad_step = 5;
+	g->slow_scale = 50;
+	g->hotkey = G_BACK;
+}
+
+static int gptk_slot(const char *name)
+{
+	for (int i = 0; i < G_SLOTS; i++)
+		if (!strcmp(GPTK_SLOT[i], name))
+			return i;
+	return -1;
+}
+
+static int gptk_keycode(const char *name)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(GPTK_KEYS); i++)
+		if (!strcmp(GPTK_KEYS[i].name, name))
+			return GPTK_KEYS[i].code;
+	return 0;
+}
+
+static int clamp_int(int v, int lo, int hi)
+{
+	return v < lo ? lo : v > hi ? hi : v;
+}
+
+/* One "<name> = <value>" line of a .gptk (only the first word of the value counts, as in
+ * gptokeyb); comments, section headers and anything not understood are skipped. */
+static void gptk_line(struct gptk_cfg *g, char *line)
+{
+	char *eq, *name, *value, *end;
+	int s, v;
+
+	line = trim(line);
+	if (!*line || *line == '#' || *line == '[')
+		return;
+	g->lines++;
+	eq = strchr(line, '=');
+	if (!eq) {
+		g->ignored++;
+		return;
+	}
+	*eq = 0;
+	name = trim(line);
+	value = trim(eq + 1);
+	for (end = value; *end && !isspace((unsigned char)*end); end++)
+		;
+	*end = 0;
+	if (*value == '"' && value[1] && value[strlen(value) - 1] == '"' && strlen(value) > 2) {
+		value[strlen(value) - 1] = 0;	/* a quoted value of gptokeyb2 */
+		value++;
+	}
+	v = atoi(value);
+	if (!strcmp(name, "deadzone"))
+		g->deadzone = clamp_int(v, 0, 32767);
+	else if (!strcmp(name, "deadzone_x"))
+		g->deadzone_x = clamp_int(v, 0, 32767);
+	else if (!strcmp(name, "deadzone_y"))
+		g->deadzone_y = clamp_int(v, 0, 32767);
+	else if (!strcmp(name, "deadzone_scale"))
+		g->deadzone_scale = clamp_int(v, 0, 4096);
+	else if (!strcmp(name, "deadzone_mode"))
+		g->scaled = strcmp(value, "default") != 0 && *value;
+	else if (!strcmp(name, "mouse_scale"))
+		g->mouse_scale = clamp_int(v, 1, 65536);
+	else if (!strcmp(name, "mouse_delay") || !strcmp(name, "deadzone_delay"))
+		g->mouse_delay = clamp_int(v, 1, 1000);
+	else if (!strcmp(name, "dpad_mouse_step"))
+		g->dpad_step = clamp_int(v, 0, 1000);
+	else if (!strcmp(name, "mouse_slow_scale"))
+		g->slow_scale = clamp_int(v, 1, 100);
+	else if ((s = gptk_slot(name)) < 0)
+		g->ignored++;	/* deadzone_triggers, repeat_delay, gptokeyb2 words... */
+	else if (!strcmp(value, "add_alt"))
+		g->mod[s] |= GPTK_MOD_ALT;
+	else if (!strcmp(value, "add_ctrl"))
+		g->mod[s] |= GPTK_MOD_CTRL;
+	else if (!strcmp(value, "add_shift"))
+		g->mod[s] |= GPTK_MOD_SHIFT;
+	else if (!strcmp(value, "repeat"))
+		g->ignored++;
+	else if (!strcmp(value, "mouse_slow")) {
+		g->key[s] = 0;
+		g->slow_slot = s;
+	} else if (!strncmp(value, "mouse_movement_", 15)) {
+		/* only the "up" line of a stick or the d-pad turns it into the mouse */
+		if (s == G_UP)
+			g->dpad_mouse = 1;
+		else if (s == G_LA_UP)
+			g->stick_mouse[0] = 1;
+		else if (s == G_RA_UP)
+			g->stick_mouse[1] = 1;
+		g->key[s] = 0;
+	} else
+		g->key[s] = (short)gptk_keycode(value);	/* unknown or "\"": unassigned */
+}
+
+/* The keyboard of a mapping: the keys of the value names, three mouse buttons, X and Y. */
+static int gptk_create(const struct profile *p)
+{
+	struct uinput_setup setup;
+	int fd;
+
+	if (test_out_path) {
+		char path[512];
+
+		snprintf(path, sizeof(path), "%s.gptk", test_out_path);
+		return open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+	}
+	fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	ioctl(fd, UI_SET_EVBIT, EV_SYN);
+	ioctl(fd, UI_SET_EVBIT, EV_KEY);
+	ioctl(fd, UI_SET_EVBIT, EV_REL);
+	ioctl(fd, UI_SET_RELBIT, REL_X);
+	ioctl(fd, UI_SET_RELBIT, REL_Y);
+	for (size_t i = 0; i < ARRAY_SIZE(GPTK_KEYS); i++)
+		ioctl(fd, UI_SET_KEYBIT, GPTK_KEYS[i].code);
+	ioctl(fd, UI_SET_KEYBIT, KEY_LEFTALT);
+	ioctl(fd, UI_SET_KEYBIT, KEY_LEFTCTRL);
+	ioctl(fd, UI_SET_KEYBIT, KEY_LEFTSHIFT);
+	memset(&setup, 0, sizeof(setup));
+	setup.id.bustype = BUS_VIRTUAL;
+	setup.id.vendor = p->vendor;
+	setup.id.product = 0x6b62;	/* "kb" */
+	setup.id.version = 1;
+	snprintf(setup.name, sizeof(setup.name), "%s", GPTK_NAME);
+	if (ioctl(fd, UI_DEV_SETUP, &setup) < 0 || ioctl(fd, UI_DEV_CREATE) < 0) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+static void gptk_emit(unsigned short type, unsigned short code, int value)
+{
+	if (gptk_out >= 0)
+		emit_to(gptk_out, gptk_down, type, code, value);
+}
+
+/* The key of a slot pressed (1) or let go (0), with its modifiers around it. */
+static void gptk_key(int slot, int value)
+{
+	static const struct { unsigned char bit; unsigned short code; } MODS[] = {
+		{ GPTK_MOD_CTRL, KEY_LEFTCTRL }, { GPTK_MOD_ALT, KEY_LEFTALT },
+		{ GPTK_MOD_SHIFT, KEY_LEFTSHIFT },
+	};
+	int key = gptk.key[slot];
+
+	if (key <= 0 || key > KEY_MAX)
+		return;
+	if (value) {
+		for (size_t i = 0; i < ARRAY_SIZE(MODS); i++)
+			if (gptk.mod[slot] & MODS[i].bit)
+				gptk_emit(EV_KEY, MODS[i].code, 1);
+		gptk_emit(EV_KEY, (unsigned short)key, 1);
+	} else {
+		gptk_emit(EV_KEY, (unsigned short)key, 0);
+		for (size_t i = 0; i < ARRAY_SIZE(MODS); i++)
+			if (gptk.mod[slot] & MODS[i].bit)
+				gptk_emit(EV_KEY, MODS[i].code, 0);
+	}
+	gptk_emit(EV_SYN, SYN_REPORT, 0);
+}
+
+/* Nothing stays held on the keyboard, the sticks and the combos back at rest. */
+static int gptk_release(void)
+{
+	int released = 0;
+
+	if (gptk_out >= 0)
+		released = release_held_to(gptk_out, gptk_down);
+	memset(&gst, 0, sizeof(gst));
+	for (int i = 0; i < G_SLOTS; i++)
+		gst.pressed[i] = -1;
+	return released;
+}
+
+static void gptk_drop(const char *why)
+{
+	int released;
+
+	if (gptk_fd < 0)
+		return;
+	released = gptk_release();
+	if (gptk_out >= 0) {
+		if (!test_out_path)
+			ioctl(gptk_out, UI_DEV_DESTROY);
+		close(gptk_out);
+	}
+	gptk_out = gptk_fd = -1;
+	logline("gptokeyb mapping off (%s, %d key(s) released)", why, released);
+}
+
+/* A client hung up: its mapping (or the lines it was sending) goes with it. */
+static void gptk_gone(int fd)
+{
+	if (fd == gptk_stage_fd)
+		gptk_stage_fd = -1;
+	if (fd == gptk_fd)
+		gptk_drop("client gone");
+}
+
+static void gptk_on(const struct profile *p, int fd, char *opts)
+{
+	char *w, *save = NULL;
+
+	if (gptk_stage_fd != fd) {
+		logline("gptokeyb mapping refused: no gptk_begin from this client");
+		return;
+	}
+	for (w = strtok_r(opts, " ", &save); w; w = strtok_r(NULL, " ", &save)) {
+		if (!strcmp(w, "kill"))
+			gptk_stage.kill = 1;
+		else if (!strncmp(w, "hotkey=", 7))
+			gptk_stage.hotkey = !strcmp(w + 7, "back") ? G_BACK : !strcmp(w + 7, "l3") ? G_L3 : -1;
+	}
+	if (gptk_fd >= 0 && gptk_fd != fd) {
+		const char *msg = "gptk_replaced";
+
+		if (send(gptk_fd, msg, strlen(msg), MSG_NOSIGNAL | MSG_DONTWAIT) < 0)
+			logline("gptk_replaced not delivered: %s", strerror(errno));
+		gptk_drop("replaced by a newer one");
+	} else if (gptk_fd == fd) {
+		gptk_drop("loaded again");
+	}
+	gptk = gptk_stage;
+	gptk_stage_fd = -1;
+	if (gptk.dpad_mouse)
+		gptk.key[G_UP] = gptk.key[G_DOWN] = gptk.key[G_LEFT] = gptk.key[G_RIGHT] = 0;
+	if (gptk.stick_mouse[0])
+		gptk.stick_mouse[1] = 0;	/* both: the left one, as gptokeyb */
+	memset(gptk_down, 0, sizeof(gptk_down));
+	gptk_out = gptk_create(p);
+	if (gptk_out < 0) {
+		logline("gptokeyb mapping refused: no keyboard (%s)", strerror(errno));
+		return;
+	}
+	gptk_fd = fd;
+	gptk_release();
+	logline("gptokeyb mapping on (%d line(s), %d ignored, kill %s, hotkey %s)", gptk.lines,
+		gptk.ignored, gptk.kill ? "on" : "off",
+		gptk.hotkey == G_BACK ? "back" : gptk.hotkey == G_L3 ? "l3" : "none");
+}
+
+/* The slot of a button of the virtual gamepad (output codes); -1 for any other key. */
+static int gptk_button_slot(int code)
+{
+	switch (code) {
+	case BTN_A: return G_A;
+	case BTN_B: return G_B;
+	case BTN_X: return G_X;
+	case BTN_Y: return G_Y;
+	case BTN_TL: return G_L1;
+	case BTN_TR: return G_R1;
+	case BTN_TL2: return G_L2;
+	case BTN_TR2: return G_R2;
+	case BTN_SELECT: return G_BACK;
+	case BTN_START: return G_START;
+	case BTN_THUMBL: return G_L3;
+	case BTN_THUMBR: return G_R3;
+	case BTN_DPAD_UP: return G_UP;
+	case BTN_DPAD_DOWN: return G_DOWN;
+	case BTN_DPAD_LEFT: return G_LEFT;
+	case BTN_DPAD_RIGHT: return G_RIGHT;
+	}
+	return -1;
+}
+
+static int gptk_hk_slot(int s)
+{
+	switch (s) {
+	case G_A: return G_A_HK;
+	case G_B: return G_B_HK;
+	case G_X: return G_X_HK;
+	case G_Y: return G_Y_HK;
+	case G_L1: return G_L1_HK;
+	case G_L2: return G_L2_HK;
+	case G_R1: return G_R1_HK;
+	case G_R2: return G_R2_HK;
+	}
+	return -1;
+}
+
+/* Hotkey + start in kill mode: the quit of the system (lume-run ends the port's cgroup). */
+static void gptk_kill(void)
+{
+	gst.hk_combo = gst.start_combo = 1;
+	logline("gptokeyb hotkey+start: quit");
+	send_all("quit", 1);
+}
+
+/* A button of the virtual gamepad while a mapping is on (it still goes to the pad too). */
+static void gptk_button(int code, int value)
+{
+	int s = gptk_button_slot(code), hk;
+
+	if (gptk_fd < 0 || s < 0 || value == 2)
+		return;
+	if (gptk.dpad_mouse && s >= G_UP && s <= G_RIGHT) {
+		gst.dpad[s - G_UP] = value != 0;
+		return;
+	}
+	if (s == gptk.slow_slot) {
+		gst.slow = value != 0;
+		return;
+	}
+	if (s == gptk.hotkey) {
+		/* held back: a combo, or its own key (pressed and let go) when let go alone */
+		if (value) {
+			gst.hk_down = 1;
+			gst.hk_combo = 0;
+			if (gptk.kill && gst.start_down)
+				gptk_kill();
+		} else if (gst.hk_down) {
+			gst.hk_down = 0;
+			if (!gst.hk_combo) {
+				gptk_key(s, 1);
+				gptk_key(s, 0);
+			}
+			gst.hk_combo = 0;
+		}
+		return;
+	}
+	if (s == G_START && gptk.kill) {
+		if (value) {
+			gst.start_down = 1;
+			gst.start_combo = 0;
+			if (gst.hk_down)
+				gptk_kill();
+		} else if (gst.start_down) {
+			gst.start_down = 0;
+			if (!gst.start_combo) {
+				gptk_key(s, 1);
+				gptk_key(s, 0);
+			}
+			gst.start_combo = 0;
+		}
+		return;
+	}
+	if (value) {
+		int use = s;
+
+		hk = gptk_hk_slot(s);
+		if (gst.hk_down && hk >= 0) {
+			use = hk;	/* hotkey + button: the _hk key (or nothing) */
+			gst.hk_combo = 1;
+		}
+		if (gst.pressed[s] >= 0)
+			gptk_key(gst.pressed[s], 0);
+		gst.pressed[s] = use;
+		gptk_key(use, 1);
+	} else if (gst.pressed[s] >= 0) {
+		gptk_key(gst.pressed[s], 0);
+		gst.pressed[s] = -1;
+	}
+}
+
+/* An axis of the virtual gamepad as the game got it (axis i of the profile). */
+static void gptk_axis(const struct profile *p, int i, int value)
+{
+	const struct axis_cal *a = &cal[i];
+	int half = (a->max - a->min) / 2, k, stick, *dir;
+	long long v;
+
+	if (gptk_fd < 0 || half <= 0)
+		return;
+	switch (p->axes[i]) {
+	case ABS_X: k = 0; break;
+	case ABS_Y: k = 1; break;
+	case ABS_RX: k = 2; break;
+	case ABS_RY: k = 3; break;
+	default: return;
+	}
+	v = (long long)(value - a->centre) * 32767 / half;
+	gst.axis[k] = (int)(v < -32768 ? -32768 : v > 32767 ? 32767 : v);
+	stick = k / 2;
+	if (gptk.stick_mouse[stick])
+		return;	/* the mouse timer reads it */
+	dir = gst.dir[stick];
+	{
+		int x = gst.axis[stick * 2], y = gst.axis[stick * 2 + 1], dz = gptk.deadzone;
+		int want[4] = { y < -dz, y > dz, x < -dz, x > dz };
+		int base = stick ? G_RA_UP : G_LA_UP;
+
+		for (int d = 0; d < 4; d++)
+			if (want[d] != dir[d]) {
+				dir[d] = want[d];
+				gptk_key(base + d, want[d]);
+			}
+	}
+}
+
+static long long isqrt_ll(long long n)
+{
+	long long r = 0, b = 1LL << 40;
+
+	while (b > n)
+		b >>= 2;
+	while (b) {
+		if (n >= r + b) {
+			n -= r + b;
+			r = (r >> 1) + b;
+		} else {
+			r >>= 1;
+		}
+		b >>= 2;
+	}
+	return r;
+}
+
+/* The mouse move of one tick (dx, dy); 0 when nothing moves it. */
+static int gptk_mouse(int *dx, int *dy)
+{
+	int stick = gptk.stick_mouse[0] ? 0 : gptk.stick_mouse[1] ? 1 : -1;
+
+	*dx = *dy = 0;
+	if (gptk_fd < 0 || capture_fd >= 0 || asleep)
+		return 0;
+	if (stick >= 0) {
+		long long x = gst.axis[stick * 2], y = gst.axis[stick * 2 + 1];
+
+		if (gptk.scaled) {
+			long long mag = isqrt_ll(x * x + y * y), dz = gptk.deadzone;
+
+			if (mag > dz && mag > 0 && dz < 32768) {
+				*dx = (int)(x * (mag - dz) * gptk.deadzone_scale / (mag * (32768 - dz)));
+				*dy = (int)(y * (mag - dz) * gptk.deadzone_scale / (mag * (32768 - dz)));
+			}
+		} else {
+			*dx = (int)((x > -gptk.deadzone_x && x < gptk.deadzone_x ? 0 : x) / gptk.mouse_scale);
+			*dy = (int)((y > -gptk.deadzone_y && y < gptk.deadzone_y ? 0 : y) / gptk.mouse_scale);
+		}
+	}
+	if (gptk.dpad_mouse) {
+		*dx += (gst.dpad[3] - gst.dpad[2]) * gptk.dpad_step;
+		*dy += (gst.dpad[1] - gst.dpad[0]) * gptk.dpad_step;
+	}
+	if (gst.slow) {
+		*dx = *dx * gptk.slow_scale / 100;
+		*dy = *dy * gptk.slow_scale / 100;
+	}
+	return *dx || *dy;
+}
+
+/* Milliseconds until the next mouse move; -1 when the mouse is still. */
+static long long gptk_mouse_due(long long now)
+{
+	int dx, dy;
+
+	if (!gptk_mouse(&dx, &dy))
+		return -1;
+	return gst.mouse_next > now ? gst.mouse_next - now : 0;
+}
+
+static void gptk_mouse_tick(long long now)
+{
+	int dx, dy;
+
+	if (!gptk_mouse(&dx, &dy) || now < gst.mouse_next)
+		return;
+	if (dx)
+		gptk_emit(EV_REL, REL_X, dx);
+	if (dy)
+		gptk_emit(EV_REL, REL_Y, dy);
+	gptk_emit(EV_SYN, SYN_REPORT, 0);
+	gst.mouse_next = now + gptk.mouse_delay;
+}
+
 static void key_event(const struct profile *p, struct chord *c, int out, int code, int value)
 {
 	if (code == KEY_POWER) {
@@ -2127,6 +2741,7 @@ static void key_event(const struct profile *p, struct chord *c, int out, int cod
 			capture_send(nav);
 		return;
 	}
+	gptk_button(code, value);	/* a mapping of a port (18.3a): keys too, the pad as ever */
 	if (value != 1 && code <= KEY_MAX && !out_down[code])
 		return;	/* the repeat or release of a press the game never got (asleep, a capture) */
 	emit(out, EV_KEY, code, value);
@@ -2141,8 +2756,8 @@ static void capture_start(int fd, int out)
 	capture_seen = now_ms();
 	if (capture_fd == fd)
 		return;	/* the renewal of every second */
-	/* nothing stays held in the game, on any pad */
-	released = release_held(out);
+	/* nothing stays held in the game, on any pad nor on the keyboard of a port */
+	released = release_held(out) + gptk_release();
 	for (int i = 0; i < MAX_EXTERNALS; i++)
 		if (ext[i].fd >= 0)
 			released += ext_release(&ext[i]);
@@ -2150,14 +2765,25 @@ static void capture_start(int fd, int out)
 	logline("capture on (%d key(s) released)", released);
 }
 
-static void client_message(int fd, char *msg, int out)
+static void client_message(const struct profile *p, int fd, char *msg, int out)
 {
 	char *m = trim(msg);
 	int code;
 
 	if (fd == capture_fd)
 		capture_seen = now_ms();
-	if (!strcmp(m, "capture on")) {
+	if (!strcmp(m, "gptk_begin")) {
+		gptk_defaults(&gptk_stage);
+		gptk_stage_fd = fd;
+	} else if (!strncmp(m, "gptk_line ", 10)) {
+		if (fd == gptk_stage_fd)
+			gptk_line(&gptk_stage, m + 10);
+	} else if (!strcmp(m, "gptk_on") || !strncmp(m, "gptk_on ", 8)) {
+		gptk_on(p, fd, m + 7);
+	} else if (!strcmp(m, "gptk_off")) {
+		if (fd == gptk_fd)
+			gptk_drop("asked");
+	} else if (!strcmp(m, "capture on")) {
 		capture_start(fd, out);
 	} else if (!strcmp(m, "capture off")) {
 		if (fd == capture_fd)
@@ -2208,6 +2834,7 @@ static void timers(const struct profile *p, struct chord *c, int out)
 	}
 	if (capture_fd >= 0 && now - capture_seen >= CAPTURE_IDLE_MS)
 		capture_end("no message in 2 s");
+	gptk_mouse_tick(now);
 }
 
 /* The poll timeout in ms (-1: none) for the next timer. */
@@ -2259,6 +2886,9 @@ static int next_timer(const struct profile *p, const struct chord *c, int base)
 		if (t < 0 || d < t)
 			t = d;
 	}
+	d = gptk_mouse_due(now);
+	if (d >= 0 && (t < 0 || d < t))
+		t = d;
 	return (int)t;
 }
 
@@ -2293,10 +2923,14 @@ static int forward(const struct profile *p, struct chord *c, const struct source
 			if (is_axis(p, ev[i].code) && capture_fd < 0) {
 				int ai = axis_index(p, ev[i].code);
 
-				if (cal_active)
+				if (cal_active) {
 					cal_add(ai, ev[i].value);	/* held back until the rest is known */
-				else
-					emit(out, EV_ABS, ev[i].code, cal_value(ai, ev[i].value));
+				} else {
+					int v = cal_value(ai, ev[i].value);
+
+					emit(out, EV_ABS, ev[i].code, v);
+					gptk_axis(p, ai, v);
+				}
 			}
 			break;
 		case EV_SYN:
@@ -2766,6 +3400,9 @@ int main(int argc, char **argv)
 		ext[i].fd = ext[i].out = -1;
 	if (load_profile(profile_path, &p) < 0)
 		return 1;
+	test_out_path = test_out;
+	for (int i = 0; i < G_SLOTS; i++)
+		gst.pressed[i] = -1;
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGCHLD, &chld, NULL);
@@ -2901,7 +3538,7 @@ int main(int argc, char **argv)
 		 * message above may have dropped a client and moved the others: each polled slot
 		 * is looked up again by its descriptor */
 		for (int at = cl_start; at < cl_end; at++) {
-			char buf[128];
+			char buf[256];	/* a "gptk_line" of a port's .gptk is the longest */
 			ssize_t got;
 			int i;
 
@@ -2919,7 +3556,7 @@ int main(int argc, char **argv)
 				continue;
 			}
 			buf[got] = 0;
-			client_message(clients[i], buf, out);
+			client_message(&p, clients[i], buf, out);
 		}
 		/* new clients last: the ones polled above keep their slots */
 		if (lfd >= 0 && (fds[live].revents & POLLIN))
@@ -2928,6 +3565,7 @@ int main(int argc, char **argv)
 	for (int i = 0; i < MAX_EXTERNALS; i++)
 		if (ext[i].fd >= 0)
 			ext_close(&ext[i], "let go (lume-input ends)");
+	gptk_drop("lume-input ends");
 	if (!test_out)
 		ioctl(out, UI_DEV_DESTROY);
 	close(out);

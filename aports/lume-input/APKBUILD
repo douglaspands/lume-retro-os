@@ -7,9 +7,11 @@
 # re-sent through a clone each, the central button being the Fn of that pad (P-120).
 # Also lume-shot (lume-launcher D12): a PNG of the screen through DRM, used over the cable,
 # and lume-evrec (virtual-gamepad D2): record and replay the virtual gamepad, as root.
+# And the gptokeyb client of the ports (game-experience-tuning 18.3a, D18-a): it hands a
+# port's .gptk to lume-input, which plays the role of gptokeyb (keys and mouse from the pad).
 pkgname=lume-input
 pkgver=1.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Built-in controls of the console: one gamepad, Fn+Start and volume (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -22,6 +24,7 @@ options="!check" # tested on the host (tests/unit/test_lume_input.py, test_lume_
 replaces="lume-padmerge"
 provides="lume-padmerge=$pkgver-r$pkgrel"
 source="input.c
+	gptk.c
 	volume.h
 	shot.c
 	evrec.c
@@ -37,12 +40,14 @@ build() {
 	${CC:-cc} $CFLAGS $LDFLAGS -Wall -Wextra -Werror -o lume-input input.c
 	${CC:-cc} $CFLAGS $LDFLAGS -Wall -Wextra -Werror -o lume-shot shot.c -lz
 	${CC:-cc} $CFLAGS $LDFLAGS -Wall -Wextra -Werror -o lume-evrec evrec.c
+	${CC:-cc} $CFLAGS $LDFLAGS -Wall -Wextra -Werror -o gptokeyb gptk.c
 }
 
 package() {
 	install -Dm755 lume-input "$pkgdir"/usr/bin/lume-input
 	install -Dm755 lume-shot "$pkgdir"/usr/bin/lume-shot
 	install -Dm755 lume-evrec "$pkgdir"/usr/bin/lume-evrec
+	install -Dm755 gptokeyb "$pkgdir"/usr/libexec/lume/gptokeyb
 	install -Dm755 "$srcdir"/lume-input.initd "$pkgdir"/etc/init.d/lume-input
 	install -Dm644 "$srcdir"/61-lume-input.rules \
 		"$pkgdir"/usr/lib/udev/rules.d/61-lume-input.rules
@@ -52,7 +57,8 @@ package() {
 }
 
 sha512sums="
-222044a7039571780c1fff70d4f184eaa058b758ad6ce974650fff3c0c73739907d75f7d1c670ef23f99c744deea786fe3fc58cfa5009782bd5b55c37e3a7ea6  input.c
+7ea801440c1b4182ab2d9cacadcd3c2aa96dd520dbbe6bbf972be598d1efd802a121f98a6e79c68928a77471f9947b434aca31b5c6baa1baa70e2e75507a7018  input.c
+bf7a6906485b3f701ab2eec4375b4770a9a271ef37632e8deeaa5f236f9bb03b8338bf6c7281298d3642e5640a4b60a183f6bafd1134ca4c2687c50881c68361  gptk.c
 a36933cdf8e36c3e9569f30833da1a662cdb4cb8f039025ef970e6b85f68bbccf40aa5e21067392ec814491106b19705755f2565ae32530d304d390354eae940  volume.h
 e447e4b14314e8b6579bda892f515f241b043407343ef066b1e868fb21812a28b1be634eae449f8d7d0999babcd7c0274bd2f0c607f0434da3a56a069d225f03  shot.c
 49c57e09ae31616cf2f0dfc104d892e5fea36c82444d2a32a6fca492a55cb42f5b0308c10ed792016d27c00c3972717db358410363344d2c94e3fa3267c113cf  evrec.c
