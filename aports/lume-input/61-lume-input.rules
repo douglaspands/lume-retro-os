@@ -6,6 +6,14 @@ SUBSYSTEM=="input", ATTRS{name}=="gpio-keys|adc-joystick", ENV{ID_INPUT_JOYSTICK
 # GA36: the kernel gamepad (BUS_HOST); the virtual one has the same name on BUS_VIRTUAL
 SUBSYSTEM=="input", ATTRS{name}=="GA36-MB Gamepad", ATTRS{id/bustype}=="0019", ENV{ID_INPUT_JOYSTICK}=""
 
+# External pads with a central button (P-120: BTN_MODE, the Xbox, Home or PS button) on USB
+# or Bluetooth are taken by lume-input: grabbed and re-sent through a clone of its own (under
+# /devices/virtual, phys "lume-input/fn") without the central button, which becomes the Fn of
+# that pad. The real node is hidden from the games (RetroArch lists ID_INPUT_JOYSTICK only),
+# or the pad would take two player ports. "lume-input --probe" applies the same test as the
+# daemon; a pad without a central button is left as it is.
+SUBSYSTEM=="input", KERNEL=="event[0-9]*", ACTION!="remove", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{id/bustype}=="0003|0005", DEVPATH!="/devices/virtual/*", PROGRAM=="/usr/bin/lume-input --probe $devnode", ENV{ID_INPUT_JOYSTICK}=""
+
 # Read-only nodes for the games (device-fixes D16, P-87): the user of the games is in the
 # input group and could inject events by writing to a node. Only lume-input (root) writes to
 # the built-in controls, the virtual gamepad and the power/volume buttons. Matched by name,
