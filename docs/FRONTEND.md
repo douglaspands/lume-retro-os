@@ -87,7 +87,9 @@ Atalhos do jogo (lume-hud-actions): o Fn nunca chega ao programa. O `lume-input`
 `lume-run` o gesto (`fn_tap`, `fn_hold`, `fn_release`) ou a ação do acorde (`app_menu`,
 `save_state`, `load_state`, `screenshot`, `hud`, `quit`), e o `lume-run` a executa pelo runner
 (tabela em `docs/LAUNCHER.md`). O menu do RetroArch abre por **Fn+B** ou pelo item do menu do
-Lume (toque no Fn); Start + Select é do jogo. Como frontend de reserva (`FRONTEND="retroarch"`,
+Lume (toque no Fn); Start + Select é do jogo. Num controle externo com botão central (Xbox,
+Home, PS), esse botão é o Fn daquele controle, com os mesmos gestos e atalhos (P-120; ver
+`docs/LAUNCHER.md`, "Controle externo"). Como frontend de reserva (`FRONTEND="retroarch"`,
 sem `lume-run`), o script do frontend devolve o Start + Select ao menu, o único caminho até ele
 dentro de um jogo.
 
