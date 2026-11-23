@@ -20,15 +20,17 @@
  *    flat of the source when absent). A rest farther than 20% of the span from the centre is a
  *    stick held at start: the centre is the rest and a warning is logged. The resume reads
  *    the sticks again through the same correction;
- *  - volume keys change the ALSA mixer in fixed steps and are not forwarded; "volume" then
- *    goes to the clients of the socket (the launcher shows the level). With "mixer_scale"
+ *  - volume keys change the ALSA mixer in fixed steps and are not forwarded; "volume <pct>"
+ *    then goes to the clients of the socket (the launcher shows the level, lume-run asks
+ *    lume-menu for the line over a game that is not RetroArch; a bare "volume" when the
+ *    level could not be read). With "mixer_scale"
  *    (device-fixes D9, task 7.2) the step is 5% of the user scale of volume.h on the
  *    active output (the "output" file of the jack service, "speaker" without it): the level
  *    is kept in <level dir>/level-<output>, 0% turns the control's switch off
  *    ("mixer_switch"), any other level turns it on, and "mixer_keep" re-applies a fixed
  *    control at every step (GA36: the DAC at 0 dB and on);
  *  - Fn+volume keys change the screen backlight in steps of 5% instead (never below 5%), and
- *    "brightness" goes to the clients;
+ *    "brightness <pct>" goes to the clients;
  *  - after either, "LUME_LEVEL" asks RetroArch (127.0.0.1:55355, patch 0011) to draw the
  *    launcher's level line over a running game;
  *  - a client may send "tap KEY_<name>" (a press and, 50 ms later, a release on the virtual
@@ -72,7 +74,7 @@
  * The socket protocol (SOCK_SEQPACKET, one message per packet, lume_core::input mirrors it):
  *   daemon -> client: quit | app_menu | save_state | load_state | screenshot | hud |
  *                     fn_tap | fn_hold <button>=<action>... | fn_release |
- *                     volume | brightness | nav up|down|left|right|a|b |
+ *                     volume [<pct>] | brightness [<pct>] | nav up|down|left|right|a|b |
  *                     power_tap | power_hold | suspend <seq> | resume <seq> |
  *                     gptk_replaced (only to the client whose mapping a newer one replaced)
  *   client -> daemon: tap KEY_<name> | capture on | capture off | suspend_ok <seq> |
@@ -879,6 +881,23 @@ static void ra_level(int left, long pct)
 	close(fd);
 }
 
+/* "volume <pct>" / "brightness <pct>" to the clients (task 18.5): lume-run draws the same
+ * line through lume-menu over a game that is not RetroArch. A level that could not be read
+ * (pct < 0) goes as the bare word, as before. */
+static void send_level(const char *what, long pct, int drop)
+{
+	char msg[32];
+
+	if (pct < 0) {
+		send_all(what, drop);
+		return;
+	}
+	if (pct > 100)
+		pct = 100;
+	snprintf(msg, sizeof(msg), "%s %ld", what, pct);
+	send_all(msg, drop);
+}
+
 /* ---- volume ---- */
 
 /* "amixer sget" of a control: the raw limits and the first channel's raw value. 0 if read. */
@@ -1051,7 +1070,7 @@ static void level_apply(const char *amixer, const struct profile *p, int pct, co
 
 /* One volume step. With a scale (device-fixes D9): 5% of the user scale on the active
  * output, from its saved level, applied, saved, and that percent drawn over a game. Without
- * one (the vm): amixer's own percent. Then "volume" goes to the clients (the launcher shows
+ * one (the vm): amixer's own percent. Then "volume <pct>" goes to the clients (the launcher shows
  * the level), also when the level was already at a limit. Runs in a child: the input loop
  * never waits. */
 static void volume(const struct profile *p, int up)
@@ -1066,6 +1085,7 @@ static void volume(const struct profile *p, int up)
 	pid = fork();
 	if (pid == 0) {
 		int null = open("/dev/null", O_RDWR);
+		long pct = -1;
 
 		signal(SIGCHLD, SIG_DFL);	/* this child waits for its own amixer */
 		if (null >= 0)
@@ -1078,17 +1098,19 @@ static void volume(const struct profile *p, int up)
 			level_apply(amixer, p, v, out);
 			if (v != saved)
 				level_save(out, v);
-			ra_level(0, v);
+			pct = v;
 		} else {
 			char step[16];
 			int lo, hi, cur;
 
 			snprintf(step, sizeof(step), "%d%%%c", p->mixer_step, up ? '+' : '-');
 			mixer_set(amixer, p->mixer_card, p->mixer_ctl, step);
-			if (mixer_get(amixer, p->mixer_card, p->mixer_ctl, &lo, &hi, &cur) == 0)
-				ra_level(0, ((long)(cur - lo) * 100 + (hi - lo) / 2) / (hi - lo));
+			if (mixer_get(amixer, p->mixer_card, p->mixer_ctl, &lo, &hi, &cur) == 0 && hi > lo)
+				pct = ((long)(cur - lo) * 100 + (hi - lo) / 2) / (hi - lo);
 		}
-		send_all("volume", 0);
+		if (pct >= 0)
+			ra_level(0, pct);
+		send_level("volume", pct, 0);
 		_exit(0);
 	}
 }
@@ -1276,7 +1298,7 @@ static void restore_backlight(const struct profile *p)
 /* One brightness step of 5% on the first backlight (the launcher's Settings use the same
  * steps and floor: never fully dark, the screen would look off). With a ceiling in the
  * profile (backlight_max) that level is 100% and nothing goes above it (GA36: above level 7
- * the panel flickers and shows broken parts, seen 2026-11-15). Then "brightness" goes to the
+ * the panel flickers and shows broken parts, seen 2026-11-15). Then "brightness <pct>" goes to the
  * clients, also at a limit. A sysfs write is quick: done in the main process. */
 static void brightness(const struct profile *p, int up)
 {
@@ -1312,7 +1334,7 @@ static void brightness(const struct profile *p, int up)
 	pct = (v * 100 + max / 2) / max;
 	brightness_save((int)pct);
 	ra_level(1, pct);
-	send_all("brightness", 1);
+	send_level("brightness", pct, 1);
 }
 
 /* ---- the Fn key: gestures and chords (D1, D13) ---- */

@@ -66,6 +66,19 @@ carregando, `BAT 74% + 0:50`, o tempo até encher). `--` é um valor que o apare
 Fora das Configurações, o volume aparece como uma linha na borda direita da tela e o brilho
 como uma linha branca na borda esquerda; as duas somem logo depois do último aperto.
 
+Sobre um jogo, a linha aparece em qualquer runner (tarefa 18.5 da `game-experience-tuning`). No
+RetroArch, quem a desenha é o próprio RetroArch (`LUME_LEVEL`, patch 0011, pedido pelo
+`lume-input`). Nos outros (um Port, um jogo LÖVE, um emulador nativo), o `lume-input` manda o
+nível ao `lume-run` (`volume 40`, `brightness 65`) e o `lume-run` pede a mesma linha ao
+`lume-menu --serve` do jogo (`level right 40 4db3ff`), nas cores do tema gravadas em
+`level-colors`. O `lume-run` trata como RetroArch o runner que declara `overlay = "retroarch"`, o
+`quit` `retroarch-cmd` ou o `pause` `retroarch-pause`, e nesse caso não pede nada: nunca aparecem
+duas linhas. O `lume-menu` desenha a linha igual à do RetroArch (5 px a 640x480, trilho cinza a
+30%, preenchida de baixo para cima) no mesmo plano de sobreposição da dica do Fn, junto com ela
+quando as duas aparecem, e a apaga 1,5 s depois do último aperto; a barra de status continua no
+plano dela. Sem linha na tela, o `lume-menu` volta a esperar sem nenhum temporizador. Com o menu
+do Lume aberto, a linha não aparece (o jogo está parado embaixo do menu).
+
 A busca ignora maiúsculas e acentos e exige todas as palavras: "super bros" acha "Súper Bros".
 
 **Fn+Start** funciona com qualquer programa aberto pelo launcher: RetroArch, LÖVE, um script de
