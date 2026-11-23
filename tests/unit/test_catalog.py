@@ -300,6 +300,18 @@ def test_new_folders_created_without_deleting(tmp_path):
     assert (old / "game.md").read_bytes() == b"x"
 
 
+def test_scan_depth_only_on_ports_and_validated():
+    # scan_depth is optional: only ports (helper scripts live in subfolders) sets it
+    assert {s["id"]: s["scan_depth"] for s in CAT["systems"] if "scan_depth" in s} == {"ports": 0}
+    assert catalog.validate(CAT) == []
+    bad = copy.deepcopy(CAT)
+    next(s for s in bad["systems"] if s["id"] == "ports")["scan_depth"] = 9
+    next(s for s in bad["systems"] if s["id"] == "nes")["scan_depth"] = "1"
+    errs = catalog.validate(bad)
+    assert any(e.startswith("ports:") and "scan_depth" in e for e in errs)
+    assert any(e.startswith("nes:") and "scan_depth" in e for e in errs)
+
+
 def test_validator_romset_must_be_null_or_text():
     bad = copy.deepcopy(CAT)
     next(s for s in bad["systems"] if s["id"] == "nes")["romset"] = ""

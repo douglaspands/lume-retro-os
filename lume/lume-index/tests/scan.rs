@@ -114,6 +114,34 @@ fn removed_rom_keeps_metadata_and_comes_back_with_cover() {
 }
 
 #[test]
+fn ports_scan_only_the_top_folder() {
+    // a synthetic PortMaster layout: scripts directly in roms/ports are games, the helper
+    // scripts of a port and the PortMaster folder are not
+    let ctx = card("ports");
+    let ports = ctx.roms().join("ports");
+    fs::create_dir_all(ports.join("foo/bin")).unwrap();
+    fs::create_dir_all(ports.join("PortMaster/utils")).unwrap();
+    fs::write(ports.join("Foo.sh"), b"#!/bin/bash").unwrap();
+    fs::write(ports.join("PortMaster.sh"), b"#!/bin/bash").unwrap();
+    fs::write(ports.join("foo/helper.sh"), b"x").unwrap();
+    fs::write(ports.join("foo/bin/run.sh"), b"x").unwrap();
+    fs::write(ports.join("foo/foo.gptk"), b"x").unwrap();
+    fs::write(ports.join("foo/port.json"), b"{}").unwrap();
+    fs::write(ports.join("PortMaster/harbourmaster.sh"), b"x").unwrap();
+    fs::write(ports.join("PortMaster/utils/pm.sh"), b"x").unwrap();
+    let sys = ctx.catalog.systems.iter().find(|s| s.id == "ports").unwrap();
+    let rels: Vec<String> = lume_index::scan(&ports, sys).into_iter().map(|f| f.rel).collect();
+    assert_eq!(rels, ["Foo.sh", "PortMaster.sh"]);
+    // other systems keep the default depth
+    let snes = ctx.catalog.systems.iter().find(|s| s.id == "snes").unwrap();
+    assert_eq!(snes.max_scan_depth(), 8);
+    fs::create_dir_all(snes_dir(&ctx).join("a/b")).unwrap();
+    fs::write(snes_dir(&ctx).join("a/b/Deep.sfc"), b"x").unwrap();
+    let rels: Vec<String> = lume_index::scan(&snes_dir(&ctx), snes).into_iter().map(|f| f.rel).collect();
+    assert!(rels.contains(&"a/b/Deep.sfc".to_string()));
+}
+
+#[test]
 fn truncated_index_is_rebuilt() {
     let ctx = card("truncated");
     scan(&ctx);

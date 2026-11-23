@@ -279,7 +279,8 @@
       "alt_cores": [],
       "emulators": [{"runner": "port"}],
       "bios": [],
-      "romset": null
+      "romset": null,
+      "scan_depth": 0
     }
   ],
   "cores": {
