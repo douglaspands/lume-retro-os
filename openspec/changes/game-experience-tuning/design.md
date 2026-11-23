@@ -514,6 +514,265 @@ execução, e nada do Lume depende de o PortMaster existir (regra do projeto aut
 "PortMaster" aparece só como "compatível com os scripts do PortMaster", nunca como marca do
 Lume.
 
+### D19. Controles compatíveis com ArkOS, dArkOS e derivados
+
+Estudo da tarefa 18.6 (2026-11-23), sem código. Pedido do usuário: os controles funcionam
+**exatamente** como no ArkOS, no dArkOS, no dArkOSSe (dArkOS dos clones do R36S) e nos derivados
+(AmberELEC e ROCKNIX no RK3326), para um port feito ou testado nesses sistemas rodar no Lume e
+vice-versa. O ponto de partida é o que a 18.3a entregou (D18, `docs/LAUNCHER.md`, "Ports e
+PortMaster"): o controle virtual do `lume-input`, a linha SDL dele na pasta de controle e o
+`gptokeyb` do Lume (cliente do `lume-input`).
+
+**Legenda.** **[V]** conferido em 2026-11-23 nas fontes: `PortsMaster/PortMaster-GUI`
+(`PortMaster/control.txt`, `device_info.txt`, `mod_ArkOS.txt`, `mod_dArkOS.txt`,
+`gamecontrollerdb.txt`, clone raso do `main`), `PortsMaster/gptokeyb` (`src/`), o driver
+`drivers/input/joystick/odroidgo3-joypad.c` (`AmberELEC/kernel_rg351`, o mesmo kernel 4.4 do
+ArkOS no RK3326), o DTS do R36S de um dArkOS para clones (`djparentx/dArkOSen-R36S`,
+`boot/dtb/soysauce/Y3506_V03_20241104/rk3326-r36s-linux.dts`), arquivos do
+`christianhaitian/dArkOS` (`retroarch/configs/controller/GO-Super Gamepad.cfg`,
+`hotkeydaemon/killer_daemon.py`), a regra `99-odroidgo3.rules` do `lcdyk0517/arkos4clone`, a
+busca de código do GitHub no `PortsMaster/PortMaster-New` (contagens são **mínimos**: a busca
+não indexa tudo) e o código deste repositório. **[S]** suposição, a conferir no aparelho.
+Nenhuma prova foi feita no console.
+
+#### (1) O controle: identidade, códigos e eixos
+
+No R36S o ArkOS e os derivados usam o driver `odroidgo3-joypad` do kernel 4.4. Ele publica um
+único dispositivo com nome, ids e códigos que vêm do DTS [V: `odroidgo3-joypad.c:1157-1165`,
+`input->id.bustype = BUS_HOST; vendor 0x484B; product/version = joypad-product/revision`; DTS
+do R36S: `joypad-name = "GO-Super Gamepad"`, `joypad-product = <0x1100>`,
+`joypad-revision = <0x100>`]. Os eixos vão de -1800 a 1800 (`adc->max = 1800/2 * scale`,
+`button-adc-scale = <2>`, `odroidgo3-joypad.c:953-957`), `fuzz` e `flat` 32, com
+`invert-absx`/`invert-absy` no DTS. O `adc-joystick` do kernel mainline do Lume não existe
+no ArkOS. **O mesmo nome "GO-Super Gamepad" está no AmberELEC, no ROCKNIX, no dArkOSRE e no
+arkos4clone** [V: os `GO-Super Gamepad.cfg` do RetroArch de cada um], então é a identidade de
+fato do controle do R36S no ecossistema.
+
+Os códigos de botão do DTS do ArkOS para o R36S [V: DTS citado; os mesmos no nosso
+`board/r36s/dts-vendor/darkosre-r36s.dts`, importado de um cartão dArkOSRE] e o que o SDL2
+numera (o driver de Linux do SDL numera as teclas de `BTN_JOYSTICK` para cima e depois as
+abaixo de `BTN_JOYSTICK`):
+
+| Botão (rótulo) | ArkOS: código | ArkOS: SDL | Lume hoje: código (`r36s.conf:14-30`) | Lume: SDL (`gamecontrollerdb.txt:6`) |
+|---|---|---|---|---|
+| B (baixo) | `BTN_SOUTH` 0x130 | b0 | `BTN_B` 0x131 | b1 |
+| A (direita) | `BTN_EAST` 0x131 | b1 | `BTN_A` 0x130 | b0 |
+| X (cima) | `BTN_NORTH` 0x133 | b2 | `BTN_X` 0x133 | b2 |
+| Y (esquerda) | `BTN_WEST` 0x134 | b3 | `BTN_Y` 0x134 | b3 |
+| L1 / R1 / L2 / R2 | 0x136 / 0x137 / 0x138 / 0x139 | b4-b7 | iguais | b4-b7 |
+| Cima / baixo / esquerda / direita | `BTN_DPAD_*` 0x220-0x223 | b8-b11 | iguais | b13-b16 |
+| Select (F1) | `BTN_TRIGGER_HAPPY1` 0x2c0 | b12 | `BTN_SELECT` 0x13a | b8 |
+| Start (F2) | `BTN_TRIGGER_HAPPY2` 0x2c1 | b13 | `BTN_START` 0x13b | b9 |
+| L3 (F3) | `BTN_TRIGGER_HAPPY3` 0x2c2 | b14 | `BTN_THUMBL` 0x13d | b11 |
+| R3 (F4) | `BTN_TRIGGER_HAPPY4` 0x2c3 | b15 | `BTN_THUMBR` 0x13e | b12 |
+| F5 (guide / Fn) | `BTN_TRIGGER_HAPPY5` 0x2c4 | b16, chega aos jogos | `BTN_MODE` 0x13c | b10, nunca sai (é o Fn) |
+| Teclas de teclado | nenhuma | — | `KEY_ESC`, `KEY_ENTER`, A-Z, F1-F12... (`input.c:705-708`, as teclas que um cliente pode "tocar") | b17 em diante |
+| Direcional | botões, sem *hat* | — | botões, sem *hat* | — |
+| Vibração | `EV_FF`/`FF_RUMBLE` declarado (`odroidgo3-joypad.c:1192`) | — | sem `EV_FF` | — |
+
+Achado importante: **as fontes do Lume já têm os códigos do ArkOS**. O `gpio-keys` do DTS do
+Lume usa 0x131 para o A, 0x130 para o B e 0x2c0-0x2c4 para F1-F5 (o mesmo do DTS de fábrica);
+é o perfil `r36s.conf` do `lume-input` que troca para `BTN_A`/`BTN_SELECT`/... para o RetroArch
+ter os mesmos índices nos dois consoles. Reproduzir o ArkOS é, no R36S, quase uma identidade.
+
+#### (2) SDL: a linha que os ports recebem
+
+- **ArkOS/dArkOS** [V: `control.txt:111-113` e `:152-166`]: com
+  `/dev/input/by-path/platform-odroidgo3-joypad-event-joystick` presente, `DEVICE=
+  190000004b4800000011000000010000` (barramento 0x19, fabricante 0x484b, produto 0x1100, versão
+  0x0100), `param_device="ogs"`, e o `get_controls` copia **só essa linha** do banco para
+  `/tmp/gamecontrollerdb.txt` (`SDL_GAMECONTROLLERCONFIG_FILE`), passa o `mapper.py` com o
+  `es_input.cfg` do EmulationStation se existir, e põe o conteúdo em `sdl_controllerconfig`.
+  A linha [V: `gamecontrollerdb.txt:1110`]: `190000004b4800000011000000010000,GO-Super
+  Gamepad,a:b1,b:b0,back:b12,dpdown:b9,dpleft:b10,dpright:b11,dpup:b8,guide:b16,
+  leftshoulder:b4,leftstick:b14,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,
+  rightstick:b15,righttrigger:b7,rightx:a2,righty:a3,start:b13,x:b2,y:b3,platform:Linux,`.
+- **Convenção A/B:** a linha é **pelos rótulos** ("a" do SDL = o A impresso, à direita): `a:b1`
+  aponta o `BTN_EAST`. O ArkOS não tem uma chave global "Nintendo/Xbox" para os ports; quem muda
+  é o `mapper.py` a partir do mapeamento do EmulationStation [V: `control.txt:160-162`]. Um port
+  do catálogo diz isso em comentário: "muOS, ArkOS/dArkOS, ROCKNIX, AmberELEC — fully
+  label-based" [V: busca no PortMaster-New].
+- **Lume** [V: `control.txt:43-50`, `gamecontrollerdb.txt:6-7`, `device_info.txt:22-27`]:
+  `DEVICE=06000000091200005336000001000000` (barramento virtual 0x06, 0x1209, 0x5336, versão 1),
+  `param_device="lume"`, as **duas** linhas (R36S e GA36) no `sdl_controllerconfig`, o arquivo
+  da pasta de controle como `SDL_GAMECONTROLLERCONFIG_FILE`, sem o banco do usuário
+  (`~/.config/SDL-GameControllerDB/gamecontrollerdb.txt`, que o original respeita,
+  `control.txt:80-81`). Também pelos rótulos: **no nível do `SDL_GameController` o resultado é
+  o mesmo** (o "a" é o A impresso, o "back" é o Select etc.).
+- **O que difere** está abaixo do `SDL_GameController`: nome, GUID, índices crus do
+  `SDL_Joystick` e códigos do evdev (tabela acima). O GUID do SDL ≥ 2.26 leva o CRC do nome nos
+  bytes 2-3; uma linha com CRC 0 casa com qualquer nome [S: conferir com o SDL da imagem, que no
+  Alpine 3.22 pode ser o `sdl2-compat` sobre o SDL3].
+
+#### (3) `gptokeyb`: o original contra o papel do `lume-input`
+
+| Ponto | `gptokeyb` original [V] | Lume (18.3a) | Igual? |
+|---|---|---|---|
+| Comando | `GPTOKEYB="$ESUDO $controlfolder/gptokeyb $ESUDOKILL"`, no ArkOS `sudo --preserve-env=... gptokeyb -sudokill` (`control.txt:50-51`, `:179`) | `$controlfolder/gptokeyb -1`, cliente do `lume-input` (`control.txt:56`) | argumentos equivalentes |
+| Leitura do controle | SDL `GameController` com o banco do `SDL_GAMECONTROLLERCONFIG_FILE`; não captura o controle | códigos de saída do controle virtual (`input.c:2511-2531`); não captura | igual no efeito |
+| Mapa padrão | `back`=Esc, `start`=Enter, `a`=X, `b`=Z, `x`=C, `y`=A, `l1`=RShift, `l2`=Home, `r1`=LShift, `r2`=End... (`structs.h:156-243`) | o mesmo (`input.c:2242-2253`) | sim |
+| Hotkey | `back` por padrão; `HOTKEY`/`-hotkey` muda (`gptokeyb.cpp:151-153`, `:209`) | `back` ou `l3`; `guide` vira "nenhum" (o guide é o Fn) | difere com `HOTKEY=guide` (há port que exporta) |
+| Matar (`-1`, `-k`, `-sudokill`) | hotkey+Start: `pkill -f <app>` (com `sudo` no `-sudokill`), espera 3 s, `pkill -9`, e o `gptokeyb` sai; **o script do port continua** (`util.cpp:393-428`) | hotkey+Start manda `quit` ao sistema: o `lume-run` encerra **o cgroup inteiro**, o script junto (`input.c:2549-2555`) | **não**: o que o script faz depois do binário (copiar saves, restaurar configuração, `pm_finish`) não roda |
+| `xbox360` | cria um controle Xbox 360 virtual | ignorado | não |
+| `textinput`, `TEXTINPUT*`, `repeat`, gatilhos analógicos | sim | ignorados | não |
+| `$GPTOKEYB2` | `env LD_PRELOAD=libinterpose.$DEVICE_ARCH.so gptokeyb2 -Z` (`control.txt:178`): a `libinterpose` separa controle e teclado para o jogo [S: o que ela intercepta] | o mesmo cliente, sem `LD_PRELOAD` | parcial |
+| Permissão | `sudo chmod 666 /dev/uinput` (`control.txt:172-176`) | só o `lume-input` (root) cria dispositivos | por desenho |
+
+#### (4) Variáveis que os ports leem
+
+| Variável | ArkOS/dArkOS no R36S | Lume (`control.txt`, `device_info.txt`) | Igual? | Impacto |
+|---|---|---|---|---|
+| `CFW_NAME` | `ArkOS`, `dArkOS`, `dArkOSRE`, `ArkOS AeUX`, `ArkOS wuMMLe` (título do plymouth ou `/etc/darkos_version`, `device_info.txt:66-104`) [V] | `Lume` | não, de propósito | ver abaixo |
+| `DEVICE_NAME` | 1ª linha de `~/.config/.DEVICE` (`device_info.txt:127-139`) [V]; o valor no R36S [S: `RG351MP` ou `R36S`] | `R36S`, `GA36` | [S] | baixo: os ports raramente ramificam por ele |
+| `DEVICE_ARCH` | `aarch64` | `aarch64` (R36S), `armhf` (GA36) | sim | — |
+| `ANALOG_STICKS` / `ANALOGSTICKS` | 2 | 2 | sim | — |
+| `DISPLAY_WIDTH`/`HEIGHT` | 640x480 | 640x480 | sim | — |
+| `DEVICE` (GUID) | `190000004b4800000011000000010000` | `06000000091200005336000001000000` | não | linhas SDL embutidas em scripts não casam |
+| `param_device` | `ogs` | `lume` | não | ports com `case $param_device` caem no ramo padrão (28+ scripts citam `param_device` [V]) |
+| `LOWRES` | `N` | `N` | sim | — |
+| `HOTKEY` | não definido (= `back`) | não definido | sim | — |
+| `directory` | `roms` (`roms2` com 2º cartão) | `storage/roms` | não | ports com `/roms` fixo falham (D18-f) |
+| `controlfolder` | `/opt/system/Tools/PortMaster` | `$XDG_DATA_HOME/PortMaster` | não | nenhum se o port usa o modelo oficial |
+| `ESUDO` / `ESUDOKILL` / `ESUDOKILL2` | `sudo --preserve-env=...` / `-sudokill` / `-Z` | `""` / `-1` / `-1` | não, de propósito | `$ESUDO cmd` roda como `game`; o `sudo` literal falha |
+| `raloc` / `raconf` | `/usr/local/bin` / `""` (`control.txt:56-67`) | não definidos | **não** | port que chama o RetroArch (`$raloc/retroarch`) quebra |
+| `CUR_TTY` | `/dev/tty0` | `/dev/null` | não | inofensivo |
+| `HOME` | `/home/ark` (usuário `ark`, `sudo` sem senha) [S] | `/home/game` | não | alguns ramos do ArkOS testam `HOME=/home/ark` |
+
+**Por que o `CFW_NAME` continua `Lume`.** Os ramos `*ArkOS*` dos ports do catálogo [V: 74+
+scripts citam ArkOS] **não tratam de controle**: criam zram/swap com `$ESUDO`, copiam
+`~/.asoundrc`, rodam `perfnorm`, fazem `LD_PRELOAD` de `/usr/lib/aarch64-linux-gnu/libSDL2-...`
+(caminho do Debian, glibc), usam `libs.arkos.<arch>` (glibc) e mudam o modo de tela; o
+`mod_dArkOS.txt` faz `sudo ln -sfv .../libMali.so ...` [V]. No Lume (musl, sem `sudo`, Mesa) isso
+quebraria mais do que ajuda. A compatibilidade dos controles não depende do `CFW_NAME`: depende
+do dispositivo, do GUID, do `param_device` e do `get_controls` (o único ramo do `control.txt` por
+sistema ligado a controle é o do RGB10MAX, `control.txt:114-118`).
+
+#### (5) Caminhos e convenções
+
+- `/roms/ports` (ArkOS) contra `/storage/roms/ports` (Lume, o mesmo do ROCKNIX e do AmberELEC);
+  o modelo oficial cita `/roms/ports/PortMaster` só como último lugar da pasta de controle.
+  Quantos ports gravam `/roms` fixo fora disso não foi contado [S].
+- `/dev/input`: no ArkOS o jogo lê o `event` do controle real (e os scripts acham pelo
+  `by-path`); o arkos4clone cria esse link por regra do udev nos clones cujo controle não o tem
+  [V: `99-odroidgo3.rules`]. **11+ scripts do catálogo** testam
+  `/dev/input/by-path/platform-odroidgo3-joypad-event-joystick` [V] para escolher configuração
+  ou controle; 9+ citam o nome "GO-Super Gamepad" e 6+ abrem `/dev/input/event*` direto [V]. No
+  Lume o controle virtual vem do `uinput` (sem `by-path`), com outro nome, e os nós são `0640`
+  (só leitura, `61-lume-input.rules:26`).
+- `sudo`, `python3`, `bash`: o ArkOS tem os três; o Lume tem `bash` e `python3` (18.3b), sem
+  `sudo` (de propósito).
+- Programas que leem o controle pelo evdev com os códigos do ArkOS (o `killer_daemon.py` do
+  dArkOS usa 704/705, Select/Start, [V]) não reconhecem o controle do Lume.
+
+#### (6) O sentido inverso: port feito no Lume rodando no ArkOS
+
+- Binário musl dinâmico não roda no ArkOS (glibc): um port feito para o Lume precisa ser estático
+  ou trazer o carregador do musl.
+- `/storage/roms` fixo quebra no ArkOS (funciona no ROCKNIX e no AmberELEC); use
+  `/$directory/ports`.
+- Linha SDL com "R36S Gamepad", GUID do Lume, índices crus do Lume (Select b8, Start b9,
+  direcional b13-b16) ou códigos do evdev do Lume (`BTN_A` = A impresso) ficam errados no ArkOS.
+- O Select+Start do Lume encerra o cgroup inteiro: um port com o nome errado do app no
+  `$GPTOKEYB "<app>"` sai bem no Lume e **fica preso** no ArkOS (o `gptokeyb` só mata o nome
+  dado).
+- Ramo por `CFW_NAME=Lume` ou `PORT_RUNNER=lume` é inofensivo no ArkOS (não casa).
+- Um `.gptk` que funciona no Lume funciona no ArkOS (o Lume aceita um subconjunto).
+- O Lume roda o port sem `sudo`; um port que precisa de root no ArkOS (`$ESUDO`) sem ter usado
+  `$ESUDO` no Lume continua certo, porque o Lume nunca é root: nada a mudar.
+
+Com as correções abaixo os itens de controle somem nos dois sentidos; o de binário e o de
+`/storage/roms` ficam como regra de empacotamento (`docs/LAUNCHER.md`).
+
+#### (7) Tabela-resumo
+
+| Item | ArkOS/dArkOS | Lume hoje | Igual? | Impacto nos ports | Correção (componente) | Risco |
+|---|---|---|---|---|---|---|
+| Nome do controle | `GO-Super Gamepad` [V] | `R36S Gamepad` | não | scripts e programas que procuram o nome; RetroArch dentro do port sem autoconfig | C1 (`lume-input`) | médio |
+| bus/vendor/product/version | 0x19/0x484b/0x1100/0x0100 [V] | 0x06/0x1209/0x5336/0x0001 | não | linha SDL embutida, GUID por `DEVICE` | C1, C2 | médio |
+| Códigos A/B | A=`BTN_EAST`, B=`BTN_SOUTH` [V] | A=`BTN_SOUTH`, B=`BTN_EAST` | não | evdev e `SDL_Joystick` cru com A e B trocados | C1 | médio |
+| Select/Start/L3/R3/F5 | `BTN_TRIGGER_HAPPY1-5` [V] | `BTN_SELECT/START/THUMBL/THUMBR/MODE` | não | índices crus diferentes (b8-b16 inteiros) | C1 | médio |
+| Fn/guide | F5 chega ao jogo como guide (b16) | Fn nunca sai | não | jogo que usa o guide não o vê | fica (o Fn é do sistema) | — |
+| Teclas `KEY_*` no controle | não | sim (b17+) | não | o controle pode ser visto também como teclado [S] | C1 (teclado à parte) | baixo |
+| Eixos | `ABS_X/Y/RX/RY`, -1800..1800, fuzz/flat 32 [V] | os mesmos códigos, faixa da fonte calibrada [S: faixa] | parcial | só quem lê o evdev cru | C1 (faixa do ArkOS) | baixo |
+| Direcional | botões | botões | sim | — | — | — |
+| Vibração | `FF_RUMBLE` declarado | não | não | jogo que exige FF [S: o R36S sem motor] | fica | — |
+| `by-path` do controle | `platform-odroidgo3-joypad-event-joystick` [V] | não existe | não | 11+ scripts escolhem por ele | C1 (regra do udev) | baixo |
+| Linha SDL / `get_controls` | a linha do PortMaster, só ela [V] | as duas linhas do Lume | parcial (igual no `GameController`) | linhas embutidas, GUID | C2 | baixo |
+| `param_device` | `ogs` [V] | `lume` | não | ramo padrão no lugar do `ogs` | C2 | baixo |
+| Banco do usuário | `~/.config/SDL-GameControllerDB` [V] | ignorado | não | ajuste do usuário perdido | C2 | baixo |
+| Matar pelo `gptokeyb` | só o app; o script segue [V] | o cgroup todo | não | pós-execução do script perdida | C3 (`lume-input`, `gptk.c`) | médio |
+| `HOTKEY=guide` | guide+Start mata [V] | sem hotkey | não | o atalho do port não existe; Fn+Start funciona | C3 | baixo |
+| `xbox360`, `textinput` | sim [V] | não | não | port que só aceita Xbox 360 [S] | C5 (depois) | médio |
+| `raloc`/`raconf` | definidos [V] | não definidos | não | port que chama o RetroArch | C4 (`control.txt`) | baixo |
+| `/roms` | sim | não (`/storage/roms`) | não | caminhos fixos | C4 (link na raiz, D18-f) | baixo |
+| `CFW_NAME` | ArkOS e família | `Lume` | não, de propósito | ramos de áudio, zram, glibc, `sudo` | fica | — |
+
+#### (8) Recomendação
+
+**Identidade do controle igual à do ArkOS só enquanto um port roda** ("persona" do
+`lume-input`), e o resto do sistema como está:
+
+- durante o runner `port`, o `lume-input` publica o controle **como o `odroidgo3-joypad` do
+  ArkOS no R36S**: nome `GO-Super Gamepad`, `BUS_HOST` 0x19, 0x484b/0x1100/0x0100, os códigos do
+  DTS do ArkOS (que já são os das fontes do R36S), eixos -1800..1800 com fuzz/flat 32, sem
+  `KEY_*`, e o link `/dev/input/by-path/platform-odroidgo3-joypad-event-joystick` por regra do
+  udev; o controle "R36S Gamepad" sai nesse tempo e volta no fim do port; o Fn, os atalhos, o
+  volume e o liga continuam do sistema;
+- fora dos ports nada muda: RetroArch (autoconfig e índices), `lume-ui` (`input.rs:51-58`),
+  `lume-menu`, `lume-evrec` e os testes seguem com os códigos de hoje; nada entra no boot (P-58);
+- a **linha SDL** dos ports passa a ser a do PortMaster (mesmo GUID, mesmos índices), então o
+  `SDL_GameController`, o `SDL_Joystick` cru, o evdev e o `by-path` ficam iguais ao ArkOS;
+- no **GA36** a mesma persona (decisão D19-b): o cartão é um só para os dois consoles, e um port
+  testado num R36S com ArkOS fica igual no GA36 (com o binário `armhf`);
+- `CFW_NAME` continua `Lume` (seção 4).
+
+Alternativa: mudar o controle do Lume para a identidade do ArkOS **sempre** (A). Dá o mesmo
+resultado nos ports, mas mexe no RetroArch (autoconfig), no `lume-ui`, nos atalhos do Fn, no
+`lume-evrec`, no selftest e em dezenas de testes, e muda o caminho de entrada de todos os jogos;
+o ganho a mais é só para quem rodar programas do ArkOS fora do console Ports. Não recomendada
+agora.
+
+#### (9) Correções, em ordem (grafo a aprovar; o `tasks.md` não foi alterado)
+
+| Nó | O quê | Depende de | Recursos | Modelo sugerido |
+|---|---|---|---|---|
+| C0 | Prova de referência no R36S com o cartão de fábrica (ArkOS/dArkOSRE): leituras da lista "No aparelho" abaixo, sem nome de jogo | — | R36S, USUARIO | opus (prova de caminho incerto) |
+| C1 | Persona `GO-Super Gamepad` no `lume-input`: perfil novo por placa (nome, ids, códigos, faixa dos eixos), troca do controle ao pedido do `port-run` (mensagem no socket, espera o nó aparecer antes do `exec bash`) e volta no fim (cliente fecha ou cgroup acaba); atalhos do Fn e o papel do `gptokeyb` por botão lógico, não pelo código de saída; regra do udev com o `by-path`, `ID_INPUT_JOYSTICK` e `0640`; o "R36S Gamepad" fora enquanto a persona vale; testes do `lume-input` | C0 (valores), D19-a | — | opus (entrada de todo o sistema) |
+| C2 | Pasta de controle: a linha exata do PortMaster no `gamecontrollerdb.txt`, `get_controls` com `DEVICE` = GUID do ArkOS, `param_device="ogs"`, só a linha do aparelho, banco do usuário respeitado como no original; `device_info.txt`; `test_ports_control.py` | C1 | — | sonnet |
+| C3 | Matar como o `gptokeyb`: com `-1`/`-k`/`-sudokill`, hotkey+Start faz o cliente `gptokeyb` dar `pkill -f <app>`, esperar 3 s, `pkill -9` e sair; o script do port segue; o `quit` do cgroup fica só no Fn+Start e no "Encerrar jogo"; `HOTKEY=guide` documentado (o Fn+Start já encerra) | C1 (mesmos arquivos) | — | opus (caminho de saída) |
+| C4 | `raloc="/usr/bin"`, `raconf=""` no `control.txt`; link `/roms -> /storage/roms` na raiz (rever D18-f); um `GO-Super Gamepad.cfg` do RetroArch escrito pelos códigos (para um port que abre o RetroArch) | C1 | — | sonnet |
+| C5 | (depois, se um port pedir) modo `xbox360` e `textinput` | C3 | — | opus |
+| C6 | Build e push (fila única), prova no R36S e no GA36 com um port de teste no modelo do PortMaster (`SDL_GameController`, `SDL_Joystick` cru, evdev e `by-path`) e com o port do usuário (18.4) | C1-C4 | CPU, R36S, GA36, USUARIO | opus |
+
+#### No aparelho (o que só o console responde)
+
+1. **R36S com o cartão de fábrica (ArkOS/dArkOSRE):** `/proc/bus/input/devices` (nome, `Bus`,
+   `Vendor`, `Product`, `Version`, `Phys`), `ls -l /dev/input/by-path/`, `udevadm info` do nó
+   (`ID_INPUT_JOYSTICK`/`KEYBOARD`), `evtest` (códigos, faixa, fuzz e flat de cada eixo, sinal
+   de cima/esquerda), o GUID que o SDL calcula (`sdl2-jstest --list` ou o log do PortMaster),
+   `~/.config/.DEVICE`, o título do plymouth, `id` do usuário e `ls -l /dev/uinput
+   /dev/input/event*`.
+2. **R36S e GA36 com o Lume de hoje:** as mesmas leituras no controle virtual; se o udev marca o
+   "R36S Gamepad" também como teclado (pelas `KEY_*`); o GUID e o mapeamento que o SDL da imagem
+   (`sdl2-compat`?) dá à linha do Lume.
+3. **Depois de C1-C4:** as mesmas leituras devem bater com as do item 1 (salvo o `Phys` e o
+   caminho em `/sys`), e o port de teste deve ver os mesmos índices nos dois sistemas.
+
+Se o console não estiver no cabo, perguntar antes pela `vm` (regra do projeto): lá só se
+confere o `lume-input` com fontes de teste, não o SDL do console.
+
+#### Decisões para o usuário aprovar
+
+- **D19-a** Persona ArkOS só durante os ports (recomendado) ou o controle do Lume sempre igual
+  ao do ArkOS.
+- **D19-b** A mesma persona `GO-Super Gamepad` também no GA36 (recomendado) ou só no R36S.
+- **D19-c** `CFW_NAME` continua `Lume` (recomendado): os ramos `ArkOS` dos ports são de
+  áudio, memória e glibc, não de controle.
+- **D19-d** Select+Start do `gptokeyb` mata só o app, como no original (recomendado); o
+  Fn+Start continua encerrando tudo.
+- **D19-e** Link `/roms -> /storage/roms` na raiz (recomendado agora, revendo o D18-f).
+- **D19-f** `xbox360`/`textinput` só quando um port pedir (recomendado).
+
 ## Risks / Trade-offs
 
 - [Instabilidade ou calor extra a 1104/1200 MHz no GA36 (D12)] → só entra após confirmar `1,32 V`
