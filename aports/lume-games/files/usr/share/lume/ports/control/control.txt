@@ -34,19 +34,41 @@ export ESUDOKILL2="-1"
 export PM_CAN_MOUNT="N"
 export SDL_GAMECONTROLLERCONFIG_FILE="$controlfolder/gamecontrollerdb.txt"
 
-SDLDBFILE="$SDL_GAMECONTROLLERCONFIG_FILE"
-SDLDBUSERFILE="$SDL_GAMECONTROLLERCONFIG_FILE"
+# RetroArch, for the ports that start it (D19, task 18.7b): Lume's binary and the config the
+# launcher keeps (frontends/retroarch), where ArkOS's control.txt sets its own.
+raloc="/usr/bin"
+raconf="--config ${HOME:-/home/game}/.config/retroarch/retroarch.cfg"
 
-# The SDL mapping of the controls: the lines of the virtual gamepad of each console (generated
-# from the lume-input profiles, the same GUID SDL computes for it); SDL picks the line of the
-# pad it sees. External pads are known to SDL by its own database.
+SDLDBFILE="${SDL_GAMECONTROLLERCONFIG_FILE}"
+[ -z "${SDLDBFILE}" ] && SDLDBFILE="${controlfolder}/gamecontrollerdb.txt"
+# the user's own controller database, as PortMaster looks for it
+SDLDBUSERFILE="${HOME:-/home/game}/.config/SDL-GameControllerDB/gamecontrollerdb.txt"
+[ ! -f "${SDLDBUSERFILE}" ] && SDLDBUSERFILE="${controlfolder}/gamecontrollerdb.txt"
+
+# The controls of the pad, keyed on the by-path link as PortMaster's control.txt is. While a
+# port runs lume-input publishes the built-in pad as ArkOS's "GO-Super Gamepad" and its udev
+# rule gives it the link of the odroidgo3-joypad driver: the same DEVICE and param_device
+# ("ogs") PortMaster sets for that pad. LUME_BYPATH replaces /dev/input/by-path in the tests.
 get_controls() {
-  ANALOGSTICKS="${ANALOG_STICKS:-2}"
+  ANALOGSTICKS="2"
   LOWRES="N"
-  DEVICE="${LUME_PAD_GUID:-}"
-  param_device="lume"
-  export SDL_GAMECONTROLLERCONFIG_FILE="$controlfolder/gamecontrollerdb.txt"
-  sdl_controllerconfig="$(grep -v '^#' "$SDL_GAMECONTROLLERCONFIG_FILE")"
+
+  if [ -e "${LUME_BYPATH:-/dev/input/by-path}/platform-odroidgo3-joypad-event-joystick" ]; then
+    DEVICE="190000004b4800000011000000010000"
+    param_device="ogs"
+  else
+    DEVICE="${1:-}"
+    param_device="${2:-}"
+  fi
+
+  # the lines of the pad in the user's database (the control folder's when there is none); the
+  # control folder is read-only, so no copy is made as PortMaster does in /tmp
+  export SDL_GAMECONTROLLERCONFIG_FILE="${SDLDBUSERFILE}"
+  if [ -n "${DEVICE}" ]; then
+    sdl_controllerconfig="$(grep -v '^#' "${SDLDBUSERFILE}" | grep -e "${DEVICE}")"
+  else
+    sdl_controllerconfig="$(grep -v '^#' "${SDLDBUSERFILE}")"
+  fi
 }
 
 . "$controlfolder/device_info.txt"

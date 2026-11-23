@@ -23,19 +23,16 @@ r36s)
   export DEVICE_NAME="R36S"
   export DEVICE_CPU="RK3326"
   export ANALOG_STICKS=2
-  export LUME_PAD_GUID="06000000091200005336000001000000"
   ;;
 ga36)
   export DEVICE_NAME="GA36"
   export DEVICE_CPU="A33"
   export ANALOG_STICKS=2
-  export LUME_PAD_GUID="06000000091200003336000001000000"
   ;;
 *)
   export DEVICE_NAME="vm"
   export DEVICE_CPU="x86_64"
   export ANALOG_STICKS=0
-  export LUME_PAD_GUID=""
   ;;
 esac
 

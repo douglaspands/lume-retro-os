@@ -1,6 +1,6 @@
-"""Ports (game-experience-tuning D18, task 18.3a): the Lume control folder of the PortMaster
-scripts, the SDL line of each console's virtual gamepad (from the lume-input profiles), the
-port runner and the PortMaster app launcher. The shell behaviour is in tests/ports/test_ports.sh."""
+"""Ports (game-experience-tuning D18, task 18.3a; D19, task 18.7b): the Lume control folder of the
+PortMaster scripts, the SDL line of the ArkOS persona pad (from the persona codes of lume-input),
+the port runner and the PortMaster app launcher. The shell behaviour is in tests/ports/test_ports.sh."""
 
 import re
 
@@ -14,44 +14,68 @@ INPUT = REPO_ROOT / "aports/lume-input"
 CODES = {"BTN_A": 0x130, "BTN_B": 0x131, "BTN_X": 0x133, "BTN_Y": 0x134, "BTN_TL": 0x136,
          "BTN_TR": 0x137, "BTN_TL2": 0x138, "BTN_TR2": 0x139, "BTN_SELECT": 0x13A,
          "BTN_START": 0x13B, "BTN_MODE": 0x13C, "BTN_THUMBL": 0x13D, "BTN_THUMBR": 0x13E,
+         "BTN_SOUTH": 0x130, "BTN_EAST": 0x131, "BTN_NORTH": 0x133, "BTN_WEST": 0x134,
          "BTN_DPAD_UP": 0x220, "BTN_DPAD_DOWN": 0x221, "BTN_DPAD_LEFT": 0x222,
-         "BTN_DPAD_RIGHT": 0x223}
-AXES = {"ABS_X": 0, "ABS_Y": 1, "ABS_RX": 3, "ABS_RY": 4}
+         "BTN_DPAD_RIGHT": 0x223, "BTN_TRIGGER_HAPPY1": 0x2C0, "BTN_TRIGGER_HAPPY2": 0x2C1,
+         "BTN_TRIGGER_HAPPY3": 0x2C2, "BTN_TRIGGER_HAPPY4": 0x2C3, "BTN_TRIGGER_HAPPY5": 0x2C4}
 SDL_BUTTON = {"BTN_A": "a", "BTN_B": "b", "BTN_X": "x", "BTN_Y": "y", "BTN_TL": "leftshoulder",
               "BTN_TR": "rightshoulder", "BTN_TL2": "lefttrigger", "BTN_TR2": "righttrigger",
               "BTN_SELECT": "back", "BTN_START": "start", "BTN_MODE": "guide",
               "BTN_THUMBL": "leftstick", "BTN_THUMBR": "rightstick", "BTN_DPAD_UP": "dpup",
               "BTN_DPAD_DOWN": "dpdown", "BTN_DPAD_LEFT": "dpleft", "BTN_DPAD_RIGHT": "dpright"}
-SDL_AXIS = {"ABS_X": "leftx", "ABS_Y": "lefty", "ABS_RX": "rightx", "ABS_RY": "righty"}
+# the persona's sticks: ABS_X, ABS_Y, ABS_RX, ABS_RY, in code order
+SDL_AXES = ["leftx", "lefty", "rightx", "righty"]
 
 
-def _sdl_line(board: str) -> str:
-    """The SDL2 mapping of a profile's virtual gamepad, as SDL's Linux driver numbers it: the
-    GUID of a uinput device (bus, vendor, product, version, little-endian, CRC 0), the buttons
-    in code order from BTN_JOYSTICK (the keyboard keys the device also declares are below it
-    and come after), the axes in code order."""
-    text = (INPUT / f"{board}.conf").read_text()
-    name = re.search(r"^name (.+)$", text, re.M).group(1)
-    vendor, product = (int(v, 0) for v in re.search(r"^id (\S+) (\S+)$", text, re.M).groups())
-    keys = sorted({CODES[k] for k in re.findall(r"^key \w+ (\w+)$", text, re.M)})
-    axes = sorted(AXES[a] for a in re.findall(r"^axis (\w+)$", text, re.M))
+def _define(source: str, name: str) -> int:
+    return int(re.search(rf"^#define {name} (\S+)$", source, re.M).group(1), 0)
+
+
+def _persona_line() -> str:
+    """The SDL2 mapping of the persona pad as SDL's Linux driver numbers it, built from what
+    input.c declares: the GUID of the device (bus BUS_HOST 0x19, vendor, product, version,
+    little-endian, CRC 0 since the name is left out), the buttons in code order from
+    BTN_JOYSTICK (the persona has no keyboard keys), the axes in code order."""
+    src = (INPUT / "input.c").read_text()
+    name = re.search(r'^#define PERSONA_NAME "(.+)"$', src, re.M).group(1)
+    block = re.search(r"PERSONA_KEYS\[\] = \{(.*?)\n\};", src, re.S).group(1)
+    pairs = re.findall(r"\{ (BTN_\w+), (BTN_\w+) \}", block)
     le = lambda v: f"{v & 0xff:02x}{v >> 8:02x}"  # noqa: E731
-    guid = f"{le(6)}0000{le(vendor)}0000{le(product)}0000{le(1)}0000"
-    by_code = {v: k for k, v in CODES.items()}
-    by_axis = {v: k for k, v in AXES.items()}
-    fields = {SDL_BUTTON[by_code[c]]: f"b{i}" for i, c in enumerate(keys)}
-    fields |= {SDL_AXIS[by_axis[a]]: f"a{i}" for i, a in enumerate(axes)}
+    guid = (f"{le(0x19)}0000{le(_define(src, 'PERSONA_VENDOR'))}0000"
+            f"{le(_define(src, 'PERSONA_PRODUCT'))}0000{le(_define(src, 'PERSONA_VERSION'))}0000")
+    keys = sorted(CODES[to] for _, to in pairs)
+    assert all(k >= 0x120 for k in keys)  # all after BTN_JOYSTICK: SDL numbers them from 0
+    index = {code: i for i, code in enumerate(keys)}
+    fields = {SDL_BUTTON[frm]: f"b{index[CODES[to]]}" for frm, to in pairs}
+    fields |= {axis: f"a{i}" for i, axis in enumerate(SDL_AXES)}
     return ",".join([guid, name, *(f"{k}:{fields[k]}" for k in sorted(fields)), "platform:Linux", ""])
 
 
-def test_gamecontrollerdb_has_the_line_of_each_console_from_its_profile():
+PORTMASTER_LINE = ("190000004b4800000011000000010000,GO-Super Gamepad,a:b1,b:b0,back:b12,dpdown:b9,"
+                   "dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,"
+                   "lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,"
+                   "rightx:a2,righty:a3,start:b13,x:b2,y:b3,platform:Linux,")
+
+
+def test_gamecontrollerdb_is_portmasters_line_of_the_persona_and_matches_input_c():
     lines = [line for line in (CONTROL / "gamecontrollerdb.txt").read_text().splitlines()
              if line and not line.startswith("#")]
-    assert lines == [_sdl_line("r36s"), _sdl_line("ga36")]
-    # the GUID device_info.txt hands to get_controls is the line's
-    info = (CONTROL / "device_info.txt").read_text()
-    for line in lines:
-        assert f'LUME_PAD_GUID="{line.split(",")[0]}"' in info
+    assert lines == [PORTMASTER_LINE]
+    # the persona codes in input.c give the same line (GUID without name CRC, SDL indices)
+    assert _persona_line() == PORTMASTER_LINE
+
+
+def test_get_controls_is_keyed_on_the_by_path_link_like_portmasters():
+    control = (CONTROL / "control.txt").read_text()
+    assert "platform-odroidgo3-joypad-event-joystick" in control
+    assert 'DEVICE="190000004b4800000011000000010000"' in control
+    assert 'param_device="ogs"' in control
+    # the user's own controller database, as upstream looks for it
+    assert '${HOME:-/home/game}/.config/SDL-GameControllerDB/gamecontrollerdb.txt' in control
+    # RetroArch of Lume (C4)
+    assert 'raloc="/usr/bin"' in control
+    assert "--config ${HOME:-/home/game}/.config/retroarch/retroarch.cfg" in control
+    assert "LUME_PAD_GUID" not in (CONTROL / "device_info.txt").read_text()
 
 
 def test_control_folder_files_credit_portmaster_and_stay_honest():
@@ -86,6 +110,32 @@ def test_the_image_links_the_control_folder_for_the_game_user():
     assert "chown game:game /home/game/.local /home/game/.local/share" in text
 
 
+def test_the_image_links_roms_to_the_card_for_the_ports_of_arkos():
+    # D19 (18.7b): ArkOS's ports write /roms/ports/...; the card's ROMS folder is /storage/roms
+    text = (REPO_ROOT / "rootfs/configure.sh").read_text()
+    assert "ln -sfn /storage/roms /roms" in text
+
+
+def test_retroarch_has_an_autoconfig_for_the_persona_pad():
+    auto = (REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/libretro/autoconfig/udev"
+            / "GO-Super Gamepad.cfg").read_text()
+    cfg = dict(re.findall(r'^(\w+) = "(.*)"$', auto, re.M))
+    assert cfg["input_device"] == "GO-Super Gamepad" and cfg["input_driver"] == "udev"
+    # the buttons are the SDL indices of the persona line
+    sdl = dict(f.split(":") for f in PORTMASTER_LINE.split(",")[2:-2])
+    for btn, field in (("a", "a"), ("b", "b"), ("x", "x"), ("y", "y"), ("l", "leftshoulder"),
+                       ("r", "rightshoulder"), ("l2", "lefttrigger"), ("r2", "righttrigger"),
+                       ("select", "back"), ("start", "start"), ("l3", "leftstick"),
+                       ("r3", "rightstick"), ("up", "dpup"), ("down", "dpdown"),
+                       ("left", "dpleft"), ("right", "dpright")):
+        assert cfg[f"input_{btn}_btn"] == sdl[field][1:], btn
+    # the Fn (the guide) never reaches a game: no menu button
+    assert "input_menu_toggle_btn" not in auto
+    for axis, field in (("l_x", "leftx"), ("l_y", "lefty"), ("r_x", "rightx"), ("r_y", "righty")):
+        n = sdl[field][1:]
+        assert cfg[f"input_{axis}_plus_axis"] == f"+{n}" and cfg[f"input_{axis}_minus_axis"] == f"-{n}"
+
+
 def test_port_runner_and_its_script():
     runner = (GAMES / "usr/share/lume/runners.d/port.toml").read_text()
     assert 'exec = ["/usr/libexec/lume/port-run", "{rom}"]' in runner
@@ -93,6 +143,8 @@ def test_port_runner_and_its_script():
     assert port_run.startswith("#!/bin/sh\n")
     assert 'exec "${LUME_BASH:-/bin/bash}" "$rom"' in port_run
     assert all(ord(c) < 128 for c in port_run)
+    # a port with a musl and a glibc binary of this arch runs: only "glibc and no musl" is refused
+    assert "musl_elf" in port_run and "*musl*) ;;" in port_run
     # the notice speaks the system's languages
     notice = (GAMES / "usr/share/lume/ports/notice/main.lua").read_text()
     for lang in ("en", "pt", "es"):
