@@ -144,6 +144,15 @@ fn stamp() -> String {
     }
 }
 
+/// The game is RetroArch, which draws the level line itself: lume-input sends it LUME_LEVEL
+/// on 127.0.0.1:55355 after every volume or brightness key (patch 0011). The launch file
+/// names no program, so this goes by what only RetroArch declares: its widgets
+/// (`overlay=retroarch`), its network QUIT or its network pause. A runner with none of them
+/// (a port, LÖVE, a native emulator) has nobody listening there: lume-menu draws the line.
+fn draws_level_itself(l: &Launch) -> bool {
+    l.overlay || l.quit == Quit::RetroarchCmd || matches!(l.action("pause"), Some(lume_core::runner::ActionForm::RetroarchPause))
+}
+
 /// The game's title for the menu: the ROM's name without folder and extension.
 fn game_title(l: &Launch) -> String {
     Path::new(&l.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| l.system.clone())
@@ -454,6 +463,26 @@ impl Run {
         }
     }
 
+    /// The volume (right edge) or brightness (left edge) line after a key of lume-input, over
+    /// a game RetroArch does not draw it on (task 18.5): to lume-menu, in the theme's colors of
+    /// `level-colors`. RetroArch gets LUME_LEVEL from lume-input itself (patch 0011), so it is
+    /// left alone there: one line, never two. A message without the percent (an older
+    /// lume-input) draws nothing.
+    fn level_line(&self, l: &Launch, pid: libc::pid_t, ov: &mut Overlay, left: bool, pct: Option<u8>) {
+        let Some(pct) = pct else { return };
+        if draws_level_itself(l) {
+            return;
+        }
+        let colors = std::fs::read_to_string(lume_core::input::level_colors_path()).unwrap_or_default();
+        let side = if left { "left" } else { "right" };
+        let line = format!("level {side} {pct} {}", lume_core::input::level_color(&colors, left));
+        match self.server(ov, pid).map(|s| s.send(&line)) {
+            Some(false) => self.server_ended(ov, "level line: lume-menu ended"),
+            None if self.menu_bin().is_none() => log("level line: no lume-menu, the line is not drawn"),
+            _ => {}
+        }
+    }
+
     /// lume-menu (D14): LUME_MENU_BIN, else /usr/bin/lume-menu; None when it is not there.
     fn menu_bin(&self) -> Option<PathBuf> {
         let p = env_path("LUME_MENU_BIN", "/usr/bin/lume-menu");
@@ -695,7 +724,8 @@ impl Run {
                     return Some(e);
                 }
             }
-            Message::Volume | Message::Brightness => {}
+            Message::Volume(pct) => self.level_line(l, pid, ov, false, pct),
+            Message::Brightness(pct) => self.level_line(l, pid, ov, true, pct),
             // the sleep protocol (device-fixes D11): the game is paused for the suspension and
             // continues on its own at the wake-up; the power taps are the daemon's business
             Message::Sleep(lume_core::sleep::Notice::Suspend(seq)) => {

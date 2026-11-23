@@ -859,6 +859,55 @@ fn hint_and_bar_are_drawn_by_the_system() {
     assert_eq!(menu_lines(&e).last().unwrap(), "closed");
 }
 
+#[test]
+fn the_level_line_is_drawn_by_lume_menu_over_a_game_that_is_not_retroarch() {
+    // task 18.5: a port or a LÖVE game has no RetroArch to draw LUME_LEVEL; lume-menu draws
+    // the line, in the theme's colors of level-colors
+    let e = setup("level", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    waiting_game(&e, "sigterm", "action=save_state key:KEY_F2\n");
+    fake_lume_menu(&e, "ok");
+    fs::create_dir_all(e.dir.join("storage/system/lume")).unwrap();
+    fs::write(e.dir.join("storage/system/lume/level-colors"), "volume=aabbcc\nbrightness=DDEEFF\n").unwrap();
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("volume 40");
+    d.send("brightness 65");
+    // an older lume-input (no percent): nothing to draw
+    d.send("volume");
+    fs::remove_file(e.dir.join("storage/system/lume/level-colors")).unwrap();
+    d.send("volume 100");
+    d.send("brightness 5");
+    assert_eq!(menu_lines(&e), ["level right 40 aabbcc", "level left 65 ddeeff", "level right 100 4db3ff", "level left 5 ffffff"]);
+    assert!(ra.cmds().is_empty(), "{:?}", ra.cmds());
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn the_level_line_is_left_to_retroarch() {
+    // RetroArch draws it from lume-input's LUME_LEVEL (patch 0011): nothing to lume-menu, so
+    // there is never a second line; any of RetroArch's declarations is enough
+    for (name, quit, extra) in [("level-ra", "retroarch-cmd", RA_ACTIONS), ("level-ra-overlay", "sigterm", "overlay=retroarch\n"),
+                                ("level-ra-pause", "sigterm", "action=pause retroarch-pause\n")] {
+        let e = setup(name, false);
+        let ra = FakeRa::new("PLAYING");
+        let listener = listen(&e.dir.join("input.sock"));
+        waiting_game(&e, quit, extra);
+        fake_lume_menu(&e, "ok");
+        let mut run = spawn_logged(&e, ra.port);
+        read_pid(&e.dir.join("game"), Duration::from_secs(5));
+        let d = Daemon::accept(&listener);
+        d.send("volume 40");
+        d.send("brightness 65");
+        assert!(!menu_lines(&e).iter().any(|l| l.starts_with("level")), "{name}: {:?}", menu_lines(&e));
+        fs::write(e.dir.join("exit"), "").unwrap();
+        assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    }
+}
+
 /// The lines lume-run sent to the fake lume-menu so far.
 fn menu_lines(e: &Env) -> Vec<String> {
     fs::read_to_string(e.dir.join("menu.lines")).unwrap_or_default().lines().map(String::from).collect()
