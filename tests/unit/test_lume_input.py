@@ -654,12 +654,13 @@ def test_fn_start_without_a_client_does_nothing(r36s):
 
 def test_volume_keys_change_the_mixer_and_are_not_forwarded(r36s):
     c = r36s.client()
-    for code in (CODES["KEY_VOLUMEUP"], CODES["KEY_VOLUMEDOWN"]):
+    for code, pct in ((CODES["KEY_VOLUMEUP"], 75), (CODES["KEY_VOLUMEDOWN"], 70)):
         r36s.press("volume-keys", code)
         r36s.send("volume-keys", (EV_KEY, code, 2), SYN)   # autorepeat: no extra step
         r36s.release("volume-keys", code)
-        # the launcher hears of each step, after the mixer changed
-        assert c.recv(16) == b"volume"
+        # the launcher hears of each step, after the mixer changed, with the new level
+        # (task 18.5: lume-run draws the line with it over a game that is not RetroArch)
+        assert c.recv(16) == f"volume {pct}".encode()
     time.sleep(0.2)
     # device-fixes 7.2: 5% of the user scale on the Master (volume.h, 3.4); no level file and
     # a Master that cannot be read: 70%, so 75% (-9 dB, raw 191), then back to 70% (raw 186);
@@ -684,14 +685,14 @@ def test_r36s_each_output_has_its_own_level(r36s):
     c = r36s.client()
     r36s.press("volume-keys", CODES["KEY_VOLUMEUP"])
     r36s.release("volume-keys", CODES["KEY_VOLUMEUP"])
-    assert c.recv(16) == b"volume"
+    assert c.recv(16) == b"volume 35"
     assert r36s.ra.recv(64) == b"LUME_LEVEL right 35 4db3ff"
     assert r36s.ctl_state("Master")[0] == 157      # headphones 35% = -27.5 dB under the ref 231 (13.4 headphones curve)
     assert r36s.level("headphones") == "35\n" and r36s.level("speaker") == "70\n"
     r36s.output.write_text("speaker\n")
     r36s.press("volume-keys", CODES["KEY_VOLUMEDOWN"])
     r36s.release("volume-keys", CODES["KEY_VOLUMEDOWN"])
-    assert c.recv(16) == b"volume"
+    assert c.recv(16) == b"volume 65"
     assert r36s.ra.recv(64) == b"LUME_LEVEL right 65 4db3ff"
     assert r36s.ctl_state("Master")[0] == 180      # speaker 65% = -13 dB under the ref 215 (13.4 speaker curve)
     assert r36s.level("headphones") == "35\n" and r36s.level("speaker") == "65\n"
@@ -699,7 +700,7 @@ def test_r36s_each_output_has_its_own_level(r36s):
     r36s.output.write_text("hdmi\n")
     r36s.press("volume-keys", CODES["KEY_VOLUMEDOWN"])
     r36s.release("volume-keys", CODES["KEY_VOLUMEDOWN"])
-    assert c.recv(16) == b"volume"
+    assert c.recv(16) == b"volume 60"
     assert r36s.level("speaker") == "60\n"
     # the R36S Master has no switch: never "on"/"off" on it
     assert not any("sset Master" in l and l.endswith((" on", " off")) for l in r36s.amixer_calls())
@@ -709,7 +710,7 @@ def test_r36s_each_output_has_its_own_level(r36s):
 def _r36s_vol(d, key, client):
     d.press("volume-keys", CODES[key])
     d.release("volume-keys", CODES[key])
-    assert client.recv(16) == b"volume"
+    assert client.recv(16).startswith(b"volume ")
 
 
 def test_r36s_speaker_amplifier_is_off_at_zero_and_on_above(r36s):
@@ -774,12 +775,14 @@ def test_fn_volume_keys_change_the_backlight(r36s):
     r36s.press("volume-keys", up)
     r36s.send("volume-keys", (EV_KEY, up, 2), SYN)   # autorepeat: no extra step
     r36s.release("volume-keys", up)
-    assert c.recv(16) == b"brightness"
+    assert c.recv(16) == b"brightness 65"
     assert level() == 166   # 60% + 5% of 255
+    seen = []
     for _ in range(14):   # down to the floor of 5%, and it stays there
         r36s.press("volume-keys", down)
         r36s.release("volume-keys", down)
-        assert c.recv(16) == b"brightness"
+        seen.append(c.recv(16))
+    assert seen == [f"brightness {p}".encode() for p in (60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5, 5, 5)]
     assert level() == 13
     r36s.release("gpio-keys", fn)
     # the mixer was not touched and Fn gave no tap (it was used)
@@ -787,7 +790,7 @@ def test_fn_volume_keys_change_the_backlight(r36s):
     assert r36s.keys() == []
     # without Fn, the volume again
     r36s.press("volume-keys", up)
-    assert c.recv(16) == b"volume"
+    assert c.recv(16).startswith(b"volume ")
     c.close()
 
 
@@ -804,12 +807,12 @@ def test_fn_volume_on_a_coarse_backlight_moves_one_level(r36s):
     for _ in range(11):
         r36s.press("volume-keys", down)
         r36s.release("volume-keys", down)
-        assert c.recv(16) == b"brightness"
+        assert c.recv(16) == f"brightness {level() * 10}".encode()
         seen.append(level())
     assert seen == [9, 8, 7, 6, 5, 4, 3, 2, 1, 1, 1]
     r36s.press("volume-keys", up)
     r36s.release("volume-keys", up)
-    assert c.recv(16) == b"brightness" and level() == 2
+    assert c.recv(16) == b"brightness 20" and level() == 2
     r36s.release("gpio-keys", fn)
     c.close()
 
@@ -823,7 +826,7 @@ def test_the_brightness_keys_save_the_level_on_the_card(r36s):
     r36s.press("gpio-keys", fn)
     r36s.press("volume-keys", up)
     r36s.release("volume-keys", up)
-    assert c.recv(16) == b"brightness"
+    assert c.recv(16) == b"brightness 65"
     assert bfile.read_text() == "65\n"   # 166 of 255
     assert [p.name for p in bfile.parent.iterdir()] == ["brightness"], "no temporary left"
     r36s.release("gpio-keys", fn)
@@ -1010,7 +1013,7 @@ def test_ga36_profile_keeps_the_codes(daemon_exe, tmp_path):
         for key, raw, pct in (("KEY_VOLUMEUP", 44, 70), ("KEY_VOLUMEUP", 46, 75), ("KEY_VOLUMEDOWN", 44, 70)):
             d.press("1c22800.lradc", CODES[key])
             d.release("1c22800.lradc", CODES[key])
-            assert c.recv(16) == b"volume"
+            assert c.recv(16) == f"volume {pct}".encode()
             assert d.ctl_state("Headphone") == (raw, "on")
             assert d.level() == f"{pct}\n"
             assert d.ra.recv(64) == f"LUME_LEVEL right {pct} 4db3ff".encode()
@@ -1031,7 +1034,7 @@ def _ga36(daemon_exe, tmp_path):
 def _vol(d, key, client):
     d.press("1c22800.lradc", CODES[key])
     d.release("1c22800.lradc", CODES[key])
-    assert client.recv(16) == b"volume"
+    assert client.recv(16).startswith(b"volume ")
 
 
 def test_ga36_old_dac_level_converts_once(daemon_exe, tmp_path):

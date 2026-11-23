@@ -11,7 +11,7 @@
 # port's .gptk to lume-input, which plays the role of gptokeyb (keys and mouse from the pad).
 pkgname=lume-input
 pkgver=1.0
-pkgrel=14
+pkgrel=15
 pkgdesc="Built-in controls of the console: one gamepad, Fn+Start and volume (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -57,7 +57,7 @@ package() {
 }
 
 sha512sums="
-7ea801440c1b4182ab2d9cacadcd3c2aa96dd520dbbe6bbf972be598d1efd802a121f98a6e79c68928a77471f9947b434aca31b5c6baa1baa70e2e75507a7018  input.c
+63f7ea0cc675406748c7f2c42823f4604cfca4fafbc63f77ffb5a3d339dae793d2a46adf6c6407fd3a6be974337a389b5e42a004bb17ca34cf022968c4668abb  input.c
 bf7a6906485b3f701ab2eec4375b4770a9a271ef37632e8deeaa5f236f9bb03b8338bf6c7281298d3642e5640a4b60a183f6bafd1134ca4c2687c50881c68361  gptk.c
 a36933cdf8e36c3e9569f30833da1a662cdb4cb8f039025ef970e6b85f68bbccf40aa5e21067392ec814491106b19705755f2565ae32530d304d390354eae940  volume.h
 e447e4b14314e8b6579bda892f515f241b043407343ef066b1e868fb21812a28b1be634eae449f8d7d0999babcd7c0274bd2f0c607f0434da3a56a069d225f03  shot.c
