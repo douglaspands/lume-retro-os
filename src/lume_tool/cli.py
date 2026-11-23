@@ -1,4 +1,4 @@
-"""Command line: `lume build|flash|push|eject|vm|pkg|test-vm|clean`."""
+"""Command line: `lume doctor|release|build|flash|push|eject|vm|pkg|test-vm|clean`."""
 
 from __future__ import annotations
 
@@ -48,6 +48,24 @@ def _parser() -> argparse.ArgumentParser:
                         "kernel/variants/<console>/NAME, archived as a build that `latest` "
                         "does not point to (send it with `lume push --build <id>`, undo it "
                         "with `lume push`)")
+
+    sub.add_parser("doctor", help="check what a full build needs (podman, binfmt, uv, disk, "
+                                  "factory boot areas, git) and how to fix what is missing")
+
+    r = sub.add_parser("release", help="doctor, then `build console`, then (with --flash) "
+                                       "`flash console --full` and (with --roms) the games")
+    r.add_argument("--lang", default=None, metavar="CODE",
+                   help=f"factory menu language ({', '.join(lang.LANGUAGES)}; default en)")
+    r.add_argument("--clean", action="store_true",
+                   help="run every build stage, even those whose inputs did not change")
+    r.add_argument("--flash", metavar="DEVICE",
+                   help="after the build, write the whole card, e.g. /dev/sdc (asks for "
+                        "confirmation unless --yes)")
+    r.add_argument("--yes", action="store_true",
+                   help="with --flash: do not ask for confirmation")
+    r.add_argument("--roms", type=Path, metavar="DIR",
+                   help="with --flash: copy this folder of games (e.g. var/roms_default) "
+                        "into the ROMS of the written card")
 
     f = sub.add_parser("flash", help="write a built image to the card (run it in a terminal)")
     f.add_argument("target", help=f"image: {', '.join(IMAGES)}")
@@ -188,7 +206,7 @@ def _parser() -> argparse.ArgumentParser:
     cl.add_argument("--check", action="store_true",
                     help="only list the generated files that are out of date (exit 1)")
 
-    for cmd in (b, u, k):
+    for cmd in (b, u, k, r):
         cmd.add_argument("--jobs", type=int, metavar="N",
                          help="parallel jobs for make, abuild, mksquashfs and zstd "
                               "(default: LUME_JOBS, else half the cores)")
@@ -322,6 +340,15 @@ def _main(args: argparse.Namespace) -> int:
 
             _heat_guarded(lambda: build_image_target(image, language=language))
             return 0
+        if args.command == "doctor":
+            from lume_tool.doctor import main_doctor
+
+            return main_doctor()
+        if args.command == "release":
+            from lume_tool.release_flow import main_release
+
+            return main_release(args.lang, args.clean, args.jobs, args.flash, args.yes,
+                                args.roms)
         if args.command == "flash":
             from lume_tool.flash import main_flash
 
