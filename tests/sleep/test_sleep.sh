@@ -600,7 +600,20 @@ check "card busy: no remount back, the mark removed" '! grep -q "remount,rw" "$C
 # task 9.4: who held the card open for writing, without a file name (a save names the game)
 check "card busy: the writers in the trace, two folders deep, no file name, no reader" \
 	'grep -qx "writer lume-logd 0102001 logs/trace" "$T" && grep -qx "writer retroarch 0100002 saves/nes" "$T" && [ "$(grep -c "^writer " "$T")" = 2 ] && ! grep -q "Game Name" "$T"'
+# task 9.6: the same lines reach the system trace (SL_TRACE is set only by these tests)
+check "card busy: the writers also in the system trace (trace.pending)" \
+	'grep -q "sleep: writer lume-logd 0102001 logs/trace$" "$LOGS_RAM/trace.pending" && grep -q "sleep: writer retroarch 0100002 saves/nes$" "$LOGS_RAM/trace.pending" && ! grep -q "Game Name" "$LOGS_RAM/trace.pending"'
 rm -rf "$W/proc"
+# busy with no writer at all (the 9.6 case on the GA36): said in the system trace
+card_fresh
+: >"$W/mount.busy"
+fake_input ok
+card_request
+stop_input
+check "card busy, no writer: the system trace says so" \
+	'grep -q "sleep: no writer open on $CARD$" "$LOGS_RAM/trace.pending"'
+fifo_lines >/dev/null
+sleep 0.8
 fifo_lines >/dev/null
 sleep 0.8
 

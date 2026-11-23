@@ -310,7 +310,7 @@ sl_mark_put() {
 # <flags> <path>", the path cut to its first two folders under the mount (a save or a ROM
 # would name the game). Read only when the read-only remount failed (task 9.4).
 sl_card_writers() {
-	local p f t fl comm rel
+	local p f t fl comm rel found=0
 	for p in "${SL_PROC:-/proc}"/[0-9]*; do
 		for f in "$p"/fd/*; do
 			t=$(readlink "$f" 2>/dev/null) || continue
@@ -325,8 +325,15 @@ sl_card_writers() {
 			rel=${t#"$LOGS_MOUNT"/}
 			case $rel in */*/*) rel=${rel%"${rel#*/*/}"}; rel=${rel%/} ;; */*) rel=${rel%/*} ;; *) rel=. ;; esac
 			sl_trace "writer $comm $fl $rel"
+			# the system trace too (9.6): SL_TRACE is set only by the tests, so without this
+			# line the diagnosis of a failed remount never reached the card
+			trace "sleep: writer $comm $fl $rel"
+			found=1
 		done
 	done
+	# busy with no file open for writing: the kernel holds something else (an unlinked inode
+	# still referenced, 9.6), worth saying so the trace is not read as "nothing found"
+	[ "$found" = 1 ] || trace "sleep: no writer open on $LOGS_MOUNT"
 }
 
 sl_card_down() {
