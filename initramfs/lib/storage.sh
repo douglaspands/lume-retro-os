@@ -250,11 +250,24 @@ setup_storage() {
 	esac
 }
 
-# Folder structure of the games contract. Only recreates what is missing.
+# Systems whose roms/<id>/ comes ready for the user to drop games in: an empty gamelist.xml
+# and images/ (game-experience-tuning 18.1). The same list as GAMELIST_SYSTEMS in
+# src/lume_tool/flash.py; the text is EMPTY of lume-index (lume/lume-index/src/gamelist.rs).
+GAMELIST_SYSTEMS="ports"
+EMPTY_GAMELIST='<?xml version="1.0"?>\n<gameList>\n</gameList>\n'
+
+# Folder structure of the games contract. Only recreates what is missing: on later boots
+# it only tests for existence and writes nothing (P-58).
 make_folders() {
-	local root="$1" s; shift
+	local root="$1" s d; shift
 	for s in "$@"; do mkdir -p "$root/roms/$s"; done
 	for s in bios saves states screenshots system; do mkdir -p "$root/$s"; done
+	for s in $GAMELIST_SYSTEMS; do
+		d="$root/roms/$s"
+		[ -d "$d" ] || continue    # only systems of the catalog
+		[ -d "$d/images" ] || mkdir "$d/images"
+		[ -e "$d/gamelist.xml" ] || printf "$EMPTY_GAMELIST" > "$d/gamelist.xml"
+	done
 }
 
 # SYSTEM of this console on BOOT (design D6 of r36s-single-card): on the single card each
