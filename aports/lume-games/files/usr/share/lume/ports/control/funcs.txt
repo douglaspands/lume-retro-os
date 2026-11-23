@@ -1,0 +1,74 @@
+#!/bin/sh
+#
+# SPDX-License-Identifier: MIT
+#
+# funcs.txt of Lume Retro OS (game-experience-tuning D18, task 18.3a): the functions the
+# PortMaster port scripts call, in the format of PortMaster's funcs.txt (PortMaster-GUI, MIT),
+# written by Lume. No portmsg and no PortMaster dialog (glibc binaries, and Lume draws by KMS):
+# the messages go to the port's log. No mount (ports run as the game user): bind_* link.
+
+if [ -n "${PM_FUNCS_VERSION:-}" ]; then
+  return 0
+fi
+
+export PM_FUNCS_VERSION=5
+export PM_SCRIPTNAME="$(basename "${PM_SCRIPTNAME:-$0}")"
+export PM_PORTNAME="${PM_PORTNAME:-${PM_SCRIPTNAME%.sh}}"
+export PM_VERSION="lume"
+export PM_RESOURCE_DIR="$controlfolder/resources"
+export PM_CAN_MOUNT="N"
+# PortMaster's own libs.<arch> do not exist here (they are glibc)
+export PM_LIBRARY_PATH=""
+
+bind_directories() {
+  # Usage: bind_directories ~/.config/Game $GAMEDIR/savedata (a link: no mount on Lume;
+  # on the exFAT card a link cannot be made, so the first one stays out of the card)
+  rm -f "$1"
+  mkdir -p "$(dirname "$1")"
+  ln -sfn "$2" "$1"
+}
+
+bind_files() {
+  # Usage: bind_files ~/.config_file $GAMEDIR/conf/.config_file
+  rm -f "$1"
+  mkdir -p "$(dirname "$1")"
+  ln -sfn "$2" "$1"
+}
+
+pm_begin_splash() {
+  :
+}
+
+pm_end_splash() {
+  :
+}
+
+pm_message() {
+  echo "$1"
+}
+
+pm_show_error() {
+  echo "$1" >&2
+}
+
+pm_message_close() {
+  :
+}
+
+pm_message_end() {
+  :
+}
+
+# the gptokeyb client of this port (only the game user's processes can be reached anyway)
+pm_gptokeyb_finish() {
+  pkill -f gptokeyb 2>/dev/null
+  return 0
+}
+
+pm_finish() {
+  pm_gptokeyb_finish
+}
+
+pm_platform_helper() {
+  :
+}

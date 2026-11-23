@@ -10,6 +10,11 @@ BOARD="$3"
 adduser -D -u 1000 -h /home/game -s /sbin/nologin game
 for g in video input audio; do addgroup game "$g"; done
 getent group seat >/dev/null && addgroup game seat
+# The Lume control folder of the PortMaster port scripts (game-experience-tuning D18, 18.3a):
+# the ports look for $XDG_DATA_HOME/PortMaster before /roms/ports/PortMaster.
+mkdir -p /home/game/.local/share
+ln -sfn /usr/share/lume/ports/control /home/game/.local/share/PortMaster
+chown game:game /home/game/.local /home/game/.local/share
 
 # root without a password: on the debug serial (securetty) and over ssh on the USB cable
 # (dropbear -B on 10.55.0.1 only, usb-device-access D4); never on another interface of a

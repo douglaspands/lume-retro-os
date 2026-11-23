@@ -1,6 +1,7 @@
 import copy
 
 from lume_tool import catalog, pkglists
+from lume_tool.paths import REPO_ROOT
 
 CAT = catalog.load()
 
@@ -178,7 +179,8 @@ def test_schema3_launcher_fields():
     assert by_id["love"]["extensions"] == ["love"] and by_id["love"]["core"] is None
     assert by_id["ports"]["extensions"] == ["sh"] and by_id["ports"]["core"] is None
     assert catalog.emulators(by_id["love"], "armv7") == [{"runner": "love"}]
-    assert catalog.emulators(by_id["ports"], "aarch64") == [{"runner": "sh"}]
+    # game-experience-tuning D18 (18.3a): the Ports go through port-run
+    assert catalog.emulators(by_id["ports"], "aarch64") == [{"runner": "port"}]
 
 
 def test_emulators_derived_from_core_fields():
@@ -206,12 +208,17 @@ def test_emulators_derived_from_core_fields():
 
 def test_image_runners_are_valid():
     runners = catalog.load_runners()
-    assert set(runners) == {"retroarch", "love", "sh"}
+    assert set(runners) == {"retroarch", "love", "sh", "port"}
     for r in runners.values():
         assert catalog.validate_runner(r) == [], r["id"]
     assert runners["retroarch"]["kind"] == "libretro"
     assert runners["retroarch"]["quit"] == "retroarch-cmd"
-    assert runners["love"]["quit"] == runners["sh"]["quit"] == "sigterm"
+    assert runners["love"]["quit"] == runners["sh"]["quit"] == runners["port"]["quit"] == "sigterm"
+    # the port runner (D18): port-run of lume-games, executable, given the script
+    assert runners["port"]["kind"] == "native" and runners["port"]["timeout"] == 3
+    assert runners["port"]["exec"] == ["/usr/libexec/lume/port-run", "{rom}"]
+    port_run = REPO_ROOT / "aports/lume-games/files/usr/libexec/lume/port-run"
+    assert port_run.is_file() and port_run.stat().st_mode & 0o111
     # lume-hud-actions D3: RetroArch declares every action and the overlay; the native
     # runners declare nothing (the system freezes them for the menu)
     assert runners["retroarch"]["overlay"] == "retroarch"
@@ -219,7 +226,7 @@ def test_image_runners_are_valid():
         "pause": "retroarch-pause", "app_menu": "retroarch-cmd:MENU_TOGGLE",
         "reset": "retroarch-cmd:RESET", "save_state": "retroarch-cmd:SAVE_STATE",
         "load_state": "retroarch-cmd:LOAD_STATE", "screenshot": "retroarch-cmd:SCREENSHOT"}
-    for native in ("love", "sh"):
+    for native in ("love", "sh", "port"):
         assert "actions" not in runners[native] and "overlay" not in runners[native]
 
 

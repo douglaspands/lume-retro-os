@@ -1,0 +1,14 @@
+#!/bin/sh
+#
+# SPDX-License-Identifier: MIT
+#
+# libgl_Lume.txt (game-experience-tuning D18, task 18.3a): the GL set-up of Lume Retro OS for
+# the PortMaster port scripts, in the format of PortMaster's libgl_<CFW>.txt (PortMaster-GUI,
+# MIT), written by Lume. Lume has the native GLES of Mesa (lima on the GA36, GLES2 only;
+# panfrost on the R36S) and no gl4es: only the port's own libraries are added.
+
+if [ -d "$PWD/libs.$DEVICE_ARCH" ]; then
+  export LD_LIBRARY_PATH="$PWD/libs.$DEVICE_ARCH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+elif [ -d "$PWD/libs" ]; then
+  export LD_LIBRARY_PATH="$PWD/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi

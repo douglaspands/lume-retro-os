@@ -137,6 +137,16 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/factory/retroarch/config/gpSP/gpSP.opt",
     "usr/share/lume/factory/retroarch/config/Genesis Plus GX/Genesis Plus GX.opt",
     "usr/share/lume/factory/retroarch/config/PCSX-ReARMed/PCSX-ReARMed.opt",
+    # game-experience-tuning 18.3a (D18): the port runner and the Lume control folder of the
+    # PortMaster scripts (lume-games)
+    "usr/libexec/lume/port-run",
+    "usr/share/lume/runners.d/port.toml",
+    "usr/share/lume/ports/notice/conf.lua",
+    "usr/share/lume/ports/notice/main.lua",
+    *(f"usr/share/lume/ports/control/{n}" for n in (
+        "control.txt", "device_info.txt", "funcs.txt", "mod_Lume.txt", "libgl_Lume.txt",
+        "gamecontrollerdb.txt", "gptokeyb", "gptokeyb2", "runtimes/love_11.5/love.txt",
+        "utils/pm_launch.txt", "licenses/LICENSE-PortMaster.txt")),
 }
 
 

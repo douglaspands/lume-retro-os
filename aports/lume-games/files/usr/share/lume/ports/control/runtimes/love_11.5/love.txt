@@ -1,0 +1,14 @@
+#!/bin/sh
+#
+# SPDX-License-Identifier: MIT
+#
+# love.txt (game-experience-tuning D18-h, task 18.3a): the LOVE 11.5 runtime of the PortMaster
+# port scripts, in the format of PortMaster's runtimes/love_11.5/love.txt (PortMaster-GUI,
+# MIT), written by Lume: the system's LOVE 11.5 (Alpine, musl), so the LOVE ports run on both
+# consoles without a glibc runtime.
+
+export LOVE_VERSION="11.5"
+export RUNTIME_DIR="$controlfolder/runtimes/love_$LOVE_VERSION"
+export LOVE_GPTK="love"
+export LOVE_BINARY="/usr/bin/love"
+export LOVE_RUN="/usr/bin/love"

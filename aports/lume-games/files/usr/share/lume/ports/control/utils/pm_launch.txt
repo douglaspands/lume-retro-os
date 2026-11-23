@@ -1,0 +1,62 @@
+#!/bin/bash
+#
+# SPDX-License-Identifier: MIT
+#
+# The PortMaster app on Lume Retro OS (game-experience-tuning D18-d, task 18.3a), written by
+# Lume in the place of PortMaster's utils/pm_launch.txt (PortMaster-GUI, MIT).
+#
+# The user installs PortMaster on the card (roms/ports/PortMaster/ and roms/ports/
+# PortMaster.sh, from the PortMaster release); nothing of it is in the image. Its
+# PortMaster.sh finds the Lume control folder first ($XDG_DATA_HOME/PortMaster) and sources
+# this file, which runs the app the user installed with the system's python3 and SDL2:
+# the PortMaster tools, ports and scripts folders are roms/ports/ (HM_*_DIR), the platform
+# is PortMaster's "default" (CFW_NAME=Lume has no platform of its own), the GUI loads the
+# system SDL2 (PYSDL2_DLL_PATH) and the Python libraries PortMaster bundles (pylibs.zip).
+# The autoinstall folder and the frontend refresh are not used: the launcher reads
+# roms/ports/ again by itself.
+#
+# What PortMaster downloads is glibc almost always: port-run checks an installed port and
+# shows a notice instead of starting one that needs glibc (D18).
+
+PM_LAUNCH_CFW="${1:-}"
+PM_DIR="${PM_DIR:-/storage/roms/ports/PortMaster}"
+
+source "$controlfolder/control.txt"
+[ -f "$controlfolder/mod_${CFW_NAME}.txt" ] && source "$controlfolder/mod_${CFW_NAME}.txt"
+get_controls
+
+export PYSDL2_DLL_PATH="/usr/lib"
+export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
+export HM_TOOLS_DIR="${PM_DIR%/*}"
+export HM_PORTS_DIR="/$directory/ports"
+export HM_SCRIPTS_DIR="/$directory/ports"
+
+if [ "${PM_LAUNCH_ENV_ONLY:-}" = "Y" ]; then
+  return 0
+fi
+
+if [ ! -f "$PM_DIR/pugwash" ]; then
+  echo "PortMaster is not installed in $PM_DIR (copy the PortMaster folder of its release there)" >&2
+  exit 1
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "python3 is missing: the PortMaster app cannot start" >&2
+  exit 1
+fi
+
+cd "$PM_DIR" || exit 1
+: > "$PM_DIR/log.txt"
+exec > >(tee "$PM_DIR/log.txt") 2>&1
+echo "Starting PortMaster on Lume ($DEVICE_NAME, $DEVICE_ARCH)."
+
+rm -f "$PM_DIR/.pugwash-reboot"
+while true; do
+  python3 ./pugwash $PORTMASTER_CMDS
+  if [ ! -f "$PM_DIR/.pugwash-reboot" ]; then
+    break
+  fi
+  rm -f "$PM_DIR/.pugwash-reboot"
+done
+
+unset SDL_GAMECONTROLLERCONFIG
+exit 0

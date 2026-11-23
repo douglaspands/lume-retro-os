@@ -1,0 +1,88 @@
+#!/bin/sh
+#
+# SPDX-License-Identifier: MIT
+#
+# device_info.txt of Lume Retro OS (game-experience-tuning D18, task 18.3a): the profile of
+# the console in the variables of PortMaster's device_info.txt (PortMaster-GUI, MIT), written
+# by Lume. Honest: CFW_NAME is Lume, the device is the GA36, the R36S or the vm, nothing
+# imitates another system. No probe, no cache file: a few reads, fast at every port start.
+# POSIX sh (bash and the busybox sh). LUME_BOARD, LUME_UNAME_M, LUME_MEMINFO and LUME_DRM
+# replace /etc/lume/board, uname -m, /proc/meminfo and /sys/class/drm for the tests.
+
+board="${LUME_BOARD:-}"
+[ -n "$board" ] || board="$(cat /etc/lume/board 2>/dev/null)"
+
+export CFW_NAME="Lume"
+export CFW_VERSION="${VERSION_ID:-unknown}"
+# no glibc on Lume (musl): the PortMaster app hides the ports that declare a minimum glibc
+export CFW_GLIBC="0.0.0"
+export DEVICE_KERNEL_VERSION="$(uname -r 2>/dev/null | cut -d- -f1)"
+
+case "$board" in
+r36s)
+  export DEVICE_NAME="R36S"
+  export DEVICE_CPU="RK3326"
+  export ANALOG_STICKS=2
+  export LUME_PAD_GUID="06000000091200005336000001000000"
+  ;;
+ga36)
+  export DEVICE_NAME="GA36"
+  export DEVICE_CPU="A33"
+  export ANALOG_STICKS=2
+  export LUME_PAD_GUID="06000000091200003336000001000000"
+  ;;
+*)
+  export DEVICE_NAME="vm"
+  export DEVICE_CPU="x86_64"
+  export ANALOG_STICKS=0
+  export LUME_PAD_GUID=""
+  ;;
+esac
+
+case "${LUME_UNAME_M:-$(uname -m)}" in
+aarch64|arm64) export DEVICE_ARCH="aarch64" ;;
+armv7*|armv8l|armhf|arm*) export DEVICE_ARCH="armhf" ;;
+x86_64|amd64) export DEVICE_ARCH="x86_64" ;;
+*) export DEVICE_ARCH="$(uname -m)" ;;
+esac
+export DEVICE_HAS_ARMHF="N" DEVICE_HAS_AARCH64="N" DEVICE_HAS_X86="N" DEVICE_HAS_X86_64="N"
+case "$DEVICE_ARCH" in
+aarch64) DEVICE_HAS_AARCH64="Y" ;;
+armhf) DEVICE_HAS_ARMHF="Y" ;;
+x86_64) DEVICE_HAS_X86_64="Y" ;;
+esac
+
+# RAM in GiB, rounded up (the GA36's 512 MiB is 1, as PortMaster counts it)
+mem_kb="$(sed -n 's/^MemTotal: *\([0-9]*\) kB$/\1/p' "${LUME_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
+export DEVICE_RAM=$(( (${mem_kb:-1048576} + 1048575) / 1048576 ))
+export DEVICE_HAS_SWAP="N"
+export DEVICE_HAS_ZRAM="Y"
+
+# the panel of both consoles (and the vm's window); the mode of the screen when it can be read
+export DISPLAY_WIDTH=640 DISPLAY_HEIGHT=480 DISPLAY_ORIENTATION=0 DEVICE_REFRESH_RATE=60
+for modes in "${LUME_DRM:-/sys/class/drm}"/card*-*/modes; do
+  [ -r "$modes" ] || continue
+  mode="$(head -n 1 "$modes" 2>/dev/null)"
+  case "$mode" in
+  [0-9]*x[0-9]*)
+    DISPLAY_WIDTH="${mode%%x*}"
+    DISPLAY_HEIGHT="${mode#*x}"
+    DISPLAY_HEIGHT="${DISPLAY_HEIGHT%%[!0-9]*}"
+    break
+    ;;
+  esac
+done
+export ASPECT_X=4 ASPECT_Y=3
+
+# what the PortMaster app matches the ports' requirements against
+caps="$DEVICE_ARCH ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT} ${ASPECT_X}:${ASPECT_Y} restore"
+i=0
+while [ "$i" -le "$ANALOG_STICKS" ]; do
+  caps="$caps analog_$i"
+  i=$((i + 1))
+done
+for tier in 1 2 4; do
+  [ "$DEVICE_RAM" -ge "$tier" ] && caps="$caps ${tier}gb"
+done
+export DEVICE_CAPABILITIES="$caps"
+unset board mem_kb modes mode caps i tier

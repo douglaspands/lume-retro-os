@@ -1,0 +1,111 @@
+#!/bin/sh
+# port-run: the "port" runner of Lume Retro OS (game-experience-tuning D18, task 18.3a).
+# Runs a .sh of roms/ports/ (a Linux port, or a port written for PortMaster) as the game user,
+# inside the game's cgroup (lume-run), so Fn+Start and "End game" end it and everything it
+# started (the gptokeyb client included).
+#
+#  - cd to the script's folder (the PortMaster scripts expect it, and so do most others);
+#  - PORT_RUNNER=lume (informative), HOME/XDG_DATA_HOME of the game user (the ports find the
+#    Lume control folder as $XDG_DATA_HOME/PortMaster), the SDL mapping of the console's
+#    virtual gamepad (SDL_GAMECONTROLLERCONFIG[_FILE]) for a port that never calls
+#    get_controls;
+#  - a port the PortMaster app installed (a <folder>/port.json naming this script) is checked
+#    first: a runtime (.squashfs) or a glibc program of this architecture cannot run on Lume
+#    (musl, P-56). Then a notice says so on the screen and the port is not started;
+#  - exec bash on the script: the shebang is not followed, so #!/bin/bash and
+#    #!/usr/bin/env bash work alike (a POSIX sh script runs the same under bash).
+#
+# usage: port-run SCRIPT
+# LUME_PORTS_CONTROL (the control folder), LUME_BASH (the shell), LUME_LOVE (the LOVE binary of
+# the notice), LUME_LIB (lib.sh) and LUME_UNAME_M change for the tests.
+set -u
+
+rom="${1:-}"
+if [ -z "$rom" ] || [ ! -f "$rom" ]; then
+	echo "usage: port-run SCRIPT (a .sh file)" >&2
+	exit 2
+fi
+CONTROL="${LUME_PORTS_CONTROL:-/usr/share/lume/ports/control}"
+NOTICE="${LUME_PORTS_NOTICE:-/usr/share/lume/ports/notice}"
+
+dir=$(dirname -- "$rom")
+name=$(basename -- "$rom")
+cd "$dir" || exit 1
+rom="$PWD/$name"
+
+export PORT_RUNNER=lume
+export HOME="${HOME:-/home/game}"
+export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+export SDL_GAMECONTROLLERCONFIG_FILE="$CONTROL/gamecontrollerdb.txt"
+SDL_GAMECONTROLLERCONFIG=$(grep -v '^#' "$SDL_GAMECONTROLLERCONFIG_FILE" 2>/dev/null)
+export SDL_GAMECONTROLLERCONFIG
+
+# The ELF e_machine of this architecture (decimal), "" when unknown.
+machine() {
+	case "${LUME_UNAME_M:-$(uname -m)}" in
+	aarch64|arm64) echo 183 ;;
+	arm*) echo 40 ;;
+	x86_64|amd64) echo 62 ;;
+	esac
+}
+
+# Is $1 an ELF of machine $2 linked against glibc? (its loader /lib/ld-linux-*, or a library
+# that needs libc.so.6; musl's are ld-musl-* and libc.so)
+glibc_elf() {
+	[ "$(head -c 4 "$1" 2>/dev/null | od -An -c 2>/dev/null | tr -d ' \n')" = "177ELF" ] || return 1
+	[ "$(od -An -tu2 -j18 -N2 "$1" 2>/dev/null | tr -d ' \n')" = "$2" ] || return 1
+	head -c 4096 "$1" 2>/dev/null | grep -q 'ld-linux' && return 0
+	case "$1" in
+	*.so|*.so.*) grep -q -F 'libc.so.6' "$1" && return 0 ;;
+	esac
+	return 1
+}
+
+# Why a PortMaster-installed port cannot run here: "runtime", "glibc" or nothing.
+port_check() {
+	local pj portdir mach found
+	mach=$(machine)
+	for pj in ./*/port.json; do
+		[ -f "$pj" ] || continue
+		[ "$pj" = "./PortMaster/port.json" ] && continue	# the app runs on python3 (pm_launch.txt)
+		grep -q -F "\"$name\"" "$pj" || continue
+		if grep -Eq '"runtime"[[:space:]]*:[[:space:]]*(\[[[:space:]]*)?"[^"]' "$pj"; then
+			echo runtime
+			return 0
+		fi
+		[ -n "$mach" ] || continue
+		portdir=${pj%/port.json}
+		# the programs and libraries of the port (no data files: they are never ELF)
+		found=$(find "$portdir" -maxdepth 3 -type f \( -name '*.so' -o -name '*.so.*' \
+			-o ! -name '*.*' -o -name '*.aarch64' -o -name '*.armhf' -o -name '*.arm64' \
+			-o -name '*.bin' -o -name '*.elf' \) 2>/dev/null | head -n 400 |
+			while IFS= read -r f; do
+				if glibc_elf "$f" "$mach"; then
+					echo glibc
+					break
+				fi
+			done)
+		if [ -n "$found" ]; then
+			echo glibc
+			return 0
+		fi
+	done
+	return 0
+}
+
+reason=$(port_check)
+if [ -n "$reason" ]; then
+	# the port's name stays out of the log (it may name a commercial game)
+	echo "port-run: this port needs a glibc $([ "$reason" = runtime ] && echo runtime || echo program); Lume is musl only (P-56): not started" >&2
+	lang=en
+	if [ -f "${LUME_LIB:-/usr/libexec/lume/lib.sh}" ]; then
+		# shellcheck disable=SC1090
+		. "${LUME_LIB:-/usr/libexec/lume/lib.sh}" 2>/dev/null && lang=$(ui_lang)
+	fi
+	if [ -d "$NOTICE" ]; then
+		"${LUME_LOVE:-/usr/bin/love}" "$NOTICE" "$lang" "$reason" >/dev/null 2>&1
+	fi
+	exit 3
+fi
+
+exec "${LUME_BASH:-/bin/bash}" "$rom"

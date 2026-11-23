@@ -1,0 +1,15 @@
+#!/bin/sh
+#
+# SPDX-License-Identifier: MIT
+#
+# mod_Lume.txt (game-experience-tuning D18, task 18.3a): the hooks of Lume Retro OS for the
+# PortMaster port scripts ("source $controlfolder/mod_${CFW_NAME}.txt"), in the format of
+# PortMaster's mod_<CFW>.txt (PortMaster-GUI, MIT), written by Lume.
+
+# Godot ports: full screen at the panel's size
+export GODOT_OPTS="${GODOT_OPTS:-"--resolution ${DISPLAY_WIDTH:-640}x${DISPLAY_HEIGHT:-480} -f"}"
+
+# Nothing to stop or restart around a port: the game's cgroup holds it all
+pm_platform_helper() {
+  :
+}

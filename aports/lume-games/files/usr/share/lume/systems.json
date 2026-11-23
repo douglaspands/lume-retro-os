@@ -277,7 +277,7 @@
       "core": null,
       "core_by_arch": {},
       "alt_cores": [],
-      "emulators": [{"runner": "sh"}],
+      "emulators": [{"runner": "port"}],
       "bios": [],
       "romset": null
     }

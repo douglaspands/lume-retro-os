@@ -1,0 +1,11 @@
+# Ports (game-experience-tuning D18, task 18.3a): a .sh of roms/ports/, a Linux port or a port
+# written for PortMaster, run by port-run (bash, in the script's folder, the SDL mapping of
+# the console and the Lume control folder of the PortMaster scripts) as the game user. All it
+# starts stays in the game cgroup (the gptokeyb client too), so Fn+Start ends it all. No
+# actions: the Lume menu freezes the cgroup while it is open.
+[runner]
+id = "port"
+kind = "native"
+exec = ["/usr/libexec/lume/port-run", "{rom}"]
+quit = "sigterm"
+timeout = 3
