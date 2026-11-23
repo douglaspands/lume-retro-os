@@ -610,7 +610,7 @@ nunca veem a persona. Valores, das fontes oficiais (sem leitura do cartão de f�
 | Analógicos | `ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY`, -1800 a 1800, fuzz e flat 32 | `ADC_MAX_VOLTAGE / 2` × `button-adc-scale` 2; `button-adc-fuzz`/`-flat` |
 | Teclas de teclado, vibração, *hat* | nenhuma | o driver não tem `KEY_*` nem *hat*; o `FF_RUMBLE` dele não é copiado (o R36S não tem motor) |
 | Nó | `/dev/input/by-path/platform-odroidgo3-joypad-event-joystick`, `0640`, `ID_INPUT_JOYSTICK=1` | regra do udev `61-lume-input.rules` (como a `99-odroidgo3.rules` do arkos4clone) |
-| Linha SDL | `190000004b4800000011000000010000,GO-Super Gamepad,a:b1,b:b0,...` | `gamecontrollerdb.txt` do PortMaster |
+| Linha SDL | `190000004b4800000011000000010000,GO-Super Gamepad,a:b0,b:b1,...,x:b3,y:b2,...` | a do PortMaster (`a:b1,b:b0,x:b2,y:b3`, pela letra) com os quatro botões de face **pela posição** (decisão do usuário, 2026-11-23, só nos ports): o A do jogo é o botão de baixo (escrito B no console), o B o da direita (A), o X o da esquerda (Y), o Y o de cima (X), como num controle de Xbox; o gptokeyb segue a mesma regra |
 
 - **Como liga e desliga:** o `lume-persona` conecta no socket do `lume-input`, pede
   `persona arkos`, espera `persona_on arkos` (até 2 s) e o link `by-path` (até 1 s) e faz `exec`

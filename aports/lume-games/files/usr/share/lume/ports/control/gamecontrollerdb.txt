@@ -1,6 +1,9 @@
 # The pad of the ports (game-experience-tuning D19, task 18.7b): while a port runs, lume-input
 # publishes the built-in pad of both consoles as ArkOS's "GO-Super Gamepad" (the ArkOS persona,
-# 18.7a), so this file has exactly PortMaster's line for it (PortMaster-GUI, MIT): the same
-# GUID, name and mapping that every PortMaster port script is tested with. Checked against the
-# persona codes of aports/lume-input/input.c by tests/unit/test_ports_control.py.
-190000004b4800000011000000010000,GO-Super Gamepad,a:b1,b:b0,back:b12,dpdown:b9,dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,rightx:a2,righty:a3,start:b13,x:b2,y:b3,platform:Linux,
+# 18.7a): the same GUID, name, device and codes as ArkOS. The face buttons go by POSITION, not
+# by the printed letter (the user's decision, 2026-11-23): SDL's a/b/x/y are the bottom, right,
+# left and top buttons, as on an Xbox pad, so a game's A is the bottom button (written B on the
+# consoles). PortMaster's own line (PortMaster-GUI, MIT) maps by letter (a:b1,b:b0,x:b2,y:b3);
+# this one only swaps those four. Checked against the persona codes of
+# aports/lume-input/input.c by tests/unit/test_ports_control.py.
+190000004b4800000011000000010000,GO-Super Gamepad,a:b0,b:b1,back:b12,dpdown:b9,dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,rightx:a2,righty:a3,start:b13,x:b3,y:b2,platform:Linux,

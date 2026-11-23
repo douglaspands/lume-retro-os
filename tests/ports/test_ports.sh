@@ -58,7 +58,7 @@ profile() {
 # the ArkOS persona's link of the by-path folder (lume-input's udev rule makes it)
 mkdir -p "$W/bypath" "$W/home"
 : > "$W/bypath/platform-odroidgo3-joypad-event-joystick"
-PERSONA_LINE='190000004b4800000011000000010000,GO-Super Gamepad,a:b1,b:b0,back:b12,dpdown:b9,dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,rightx:a2,righty:a3,start:b13,x:b2,y:b3,platform:Linux,'
+PERSONA_LINE='190000004b4800000011000000010000,GO-Super Gamepad,a:b0,b:b1,back:b12,dpdown:b9,dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,rightx:a2,righty:a3,start:b13,x:b3,y:b2,platform:Linux,'
 
 for sh in busybox ${BASH_BIN:+"$BASH_BIN"}; do
 	if [ "$sh" = busybox ]; then run="busybox sh"; tag=busybox; else run=$sh; tag=bash; fi

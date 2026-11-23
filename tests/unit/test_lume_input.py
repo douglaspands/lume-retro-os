@@ -1777,6 +1777,9 @@ K = {"ESC": 1, "ENTER": 28, "SPACE": 57, "C": 46, "LEFTCTRL": 29, "W": 17, "S": 
      "X": 45, "F4": 62, "LEFTALT": 56}
 R36S_A, R36S_B = CODES["BTN_B"], CODES["BTN_A"]        # sources: BTN_EAST is A, BTN_SOUTH is B
 R36S_SELECT, R36S_START = CODES["BTN_TRIGGER_HAPPY1"], CODES["BTN_TRIGGER_HAPPY2"]
+# gptokeyb's face buttons go by position (the user, 2026-11-23): its "a" is the bottom button,
+# written B on the consoles, its "b" the right one, written A
+GPTK_A, GPTK_B = R36S_B, R36S_A
 
 
 @pytest.fixture(scope="module")
@@ -1836,15 +1839,15 @@ def test_aport_builds_and_installs_the_gptokeyb_client():
 
 def test_a_gptk_mapping_turns_a_button_into_a_key_and_keeps_the_pad(r36s, gptk_exe):
     proc = _load(r36s, gptk_exe, "# a comment\na = space\nb = c\nb = add_ctrl\n", "-1", "game.bin")
-    r36s.press("gpio-keys", R36S_A)
-    r36s.release("gpio-keys", R36S_A)
-    r36s.press("gpio-keys", R36S_B)
-    r36s.release("gpio-keys", R36S_B)
+    r36s.press("gpio-keys", GPTK_A)
+    r36s.release("gpio-keys", GPTK_A)
+    r36s.press("gpio-keys", GPTK_B)
+    r36s.release("gpio-keys", GPTK_B)
     assert _kbd_keys(r36s) == [(K["SPACE"], 1), (K["SPACE"], 0),
                                (K["LEFTCTRL"], 1), (K["C"], 1), (K["C"], 0), (K["LEFTCTRL"], 0)]
-    # the virtual gamepad still gets its buttons (gptokeyb never grabbed the pad)
-    assert r36s.keys() == [(CODES["BTN_A"], 1), (CODES["BTN_A"], 0),
-                           (CODES["BTN_B"], 1), (CODES["BTN_B"], 0)]
+    # the virtual gamepad still gets its buttons, by letter (gptokeyb never grabbed the pad)
+    assert r36s.keys() == [(CODES["BTN_B"], 1), (CODES["BTN_B"], 0),
+                           (CODES["BTN_A"], 1), (CODES["BTN_A"], 0)]
     _end(proc)
     err = r36s.stop()
     assert "gptokeyb mapping on (3 line(s), 0 ignored, kill app, hotkey back)" in err
@@ -1853,8 +1856,8 @@ def test_a_gptk_mapping_turns_a_button_into_a_key_and_keeps_the_pad(r36s, gptk_e
 
 def test_unmapped_buttons_keep_the_gptokeyb_defaults(r36s, gptk_exe):
     proc = _load(r36s, gptk_exe, "a = space\n")
-    r36s.press("gpio-keys", R36S_B)      # b = z by default
-    r36s.release("gpio-keys", R36S_B)
+    r36s.press("gpio-keys", GPTK_B)      # b = z by default
+    r36s.release("gpio-keys", GPTK_B)
     assert _kbd_keys(r36s) == [(K["Z"], 1), (K["Z"], 0)]
     _end(proc)
 
@@ -1880,14 +1883,14 @@ def test_the_fn_and_its_chords_are_never_mapped(r36s, gptk_exe):
 
 def test_the_mapping_goes_away_with_its_client_and_lets_go_of_held_keys(r36s, gptk_exe):
     proc = _load(r36s, gptk_exe, "a = space\n")
-    r36s.press("gpio-keys", R36S_A)           # held when the port ends
+    r36s.press("gpio-keys", GPTK_A)           # held when the port ends
     _end(proc)
     assert _kbd_keys(r36s) == [(K["SPACE"], 1), (K["SPACE"], 0)]
-    r36s.release("gpio-keys", R36S_A)
-    r36s.press("gpio-keys", R36S_A)
-    r36s.release("gpio-keys", R36S_A)
+    r36s.release("gpio-keys", GPTK_A)
+    r36s.press("gpio-keys", GPTK_A)
+    r36s.release("gpio-keys", GPTK_A)
     assert _kbd_keys(r36s) == [(K["SPACE"], 1), (K["SPACE"], 0)], "no mapping after the client"
-    assert r36s.keys()[-2:] == [(CODES["BTN_A"], 1), (CODES["BTN_A"], 0)]
+    assert r36s.keys()[-2:] == [(CODES["BTN_B"], 1), (CODES["BTN_B"], 0)]
     assert "gptokeyb mapping off (client gone, 1 key(s) released)" in r36s.stop()
 
 
@@ -1895,14 +1898,14 @@ def test_two_loads_in_a_row_the_newer_one_wins(r36s, gptk_exe):
     first = _load(r36s, gptk_exe, "a = space\n", name="one.gptk")
     second = _load(r36s, gptk_exe, "a = enter\n", name="two.gptk")
     assert first.wait(timeout=3) == 0, "the replaced client ends by itself"
-    r36s.press("gpio-keys", R36S_A)
-    r36s.release("gpio-keys", R36S_A)
+    r36s.press("gpio-keys", GPTK_A)
+    r36s.release("gpio-keys", GPTK_A)
     assert _kbd_keys(r36s) == [(K["ENTER"], 1), (K["ENTER"], 0)]
     _end(second)
     # and again after the second one ended: a third port loads its own
     third = _load(r36s, gptk_exe, "a = x\n", name="three.gptk")
-    r36s.press("gpio-keys", R36S_A)
-    r36s.release("gpio-keys", R36S_A)
+    r36s.press("gpio-keys", GPTK_A)
+    r36s.release("gpio-keys", GPTK_A)
     assert _kbd_keys(r36s)[2:] == [(K["X"], 1), (K["X"], 0)]
     _end(third)
     err = r36s.stop()
@@ -1921,8 +1924,8 @@ def test_hotkey_is_held_back_and_combines_and_kill_mode_quits(r36s, gptk_exe):
     assert _kbd_keys(r36s) == [(K["ESC"], 1), (K["ESC"], 0)]
     # hotkey + A: the a_hk key, and no esc
     r36s.press("gpio-keys", R36S_SELECT)
-    r36s.press("gpio-keys", R36S_A)
-    r36s.release("gpio-keys", R36S_A)
+    r36s.press("gpio-keys", GPTK_A)
+    r36s.release("gpio-keys", GPTK_A)
     r36s.release("gpio-keys", R36S_SELECT)
     assert _kbd_keys(r36s)[2:] == [(K["F4"], 1), (K["F4"], 0)]
     # Start alone in kill mode: held back too, then its key
@@ -1987,8 +1990,8 @@ def test_the_dpad_as_the_mouse_and_mouse_buttons(r36s, gptk_exe):
     r36s.press("gpio-keys", CODES["BTN_DPAD_LEFT"])
     time.sleep(0.1)
     r36s.release("gpio-keys", CODES["BTN_DPAD_LEFT"])
-    r36s.press("gpio-keys", R36S_A)
-    r36s.release("gpio-keys", R36S_A)
+    r36s.press("gpio-keys", GPTK_A)
+    r36s.release("gpio-keys", GPTK_A)
     moves = {(c, v) for t, c, v in _kbd(r36s) if t == EV_REL}
     assert moves == {(0, -7)}
     assert _kbd_keys(r36s) == [(0x110, 1), (0x110, 0)]   # BTN_LEFT; no arrow key
@@ -1999,18 +2002,19 @@ def test_a_capture_and_the_sleep_let_go_of_the_mapped_keys(ga36, gptk_exe):
     pad = "GA36-MB Gamepad"
     proc = _load(ga36, gptk_exe, "a = space\n")
     menu = ga36.client()
-    ga36.press(pad, CODES["BTN_A"])
+    a = CODES["BTN_B"]                         # gptokeyb's "a": the bottom button, written B
+    ga36.press(pad, a)
     menu.send(b"capture on")
     time.sleep(0.15)
     assert _kbd_keys(ga36) == [(K["SPACE"], 1), (K["SPACE"], 0)]
-    ga36.release(pad, CODES["BTN_A"])
-    ga36.press(pad, CODES["BTN_A"])            # captured: nav, no key
-    ga36.release(pad, CODES["BTN_A"])
+    ga36.release(pad, a)
+    ga36.press(pad, a)                         # captured: nav, no key
+    ga36.release(pad, a)
     menu.send(b"capture off")
     time.sleep(0.15)
     assert len(_kbd_keys(ga36)) == 2
     # the gptokeyb client answers the sleep notice like any client
-    ga36.press(pad, CODES["BTN_A"])
+    ga36.press(pad, a)
     ga36.phase("suspend 3")
     assert b"suspend 3" in _recv_all(menu)
     menu.send(b"suspend_ok 3")
@@ -2037,10 +2041,10 @@ def test_gptokeyb2_ini_sections_and_the_parser_limits(daemon_exe, gptk_exe, tmp_
         ini = ("[config]\ndeadzone = 9000\n[controls]\na = space\nb = \"enter\"\nx = repeat\n"
                "guide = esc\nnonsense line\n[controls:alt]\na = z\n")
         proc = _load(d, gptk_exe, ini, name="port.ini")
-        d.press("gpio-keys", R36S_A)
-        d.release("gpio-keys", R36S_A)
-        d.press("gpio-keys", R36S_B)
-        d.release("gpio-keys", R36S_B)
+        d.press("gpio-keys", GPTK_A)
+        d.release("gpio-keys", GPTK_A)
+        d.press("gpio-keys", GPTK_B)
+        d.release("gpio-keys", GPTK_B)
         assert _kbd_keys(d) == [(K["SPACE"], 1), (K["SPACE"], 0), (K["ENTER"], 1), (K["ENTER"], 0)]
         _end(proc)
     finally:
@@ -2058,8 +2062,8 @@ def test_raw_protocol_needs_a_begin_and_a_long_line_is_safe(r36s):
     c.send(b"gptk_line a =")
     c.send(b"gptk_on hotkey=guide")
     time.sleep(0.2)
-    r36s.press("gpio-keys", R36S_A)              # "a =" unassigned it
-    r36s.release("gpio-keys", R36S_A)
+    r36s.press("gpio-keys", GPTK_A)              # "a =" unassigned it
+    r36s.release("gpio-keys", GPTK_A)
     r36s.press("gpio-keys", R36S_SELECT)         # no hotkey: back is a plain key
     r36s.release("gpio-keys", R36S_SELECT)
     assert _kbd_keys(r36s) == [(K["ESC"], 1), (K["ESC"], 0)]
@@ -2319,12 +2323,12 @@ def test_fn_chords_volume_and_the_menu_work_under_the_persona(r36s):
 def test_the_gptokeyb_role_maps_by_button_under_the_persona(r36s, gptk_exe):
     holder = _persona_on(r36s)
     proc = _load(r36s, gptk_exe, "a = space\nback = esc\n")
-    r36s.press("gpio-keys", R36S_A)
-    r36s.release("gpio-keys", R36S_A)
+    r36s.press("gpio-keys", GPTK_A)                 # the bottom button: SDL's a, BTN_SOUTH
+    r36s.release("gpio-keys", GPTK_A)
     r36s.press("gpio-keys", R36S_SELECT)
     r36s.release("gpio-keys", R36S_SELECT)
     assert _kbd_keys(r36s) == [(K["SPACE"], 1), (K["SPACE"], 0), (K["ESC"], 1), (K["ESC"], 0)]
-    assert _pkeys(r36s) == [(CODES["BTN_EAST"], 1), (CODES["BTN_EAST"], 0),
+    assert _pkeys(r36s) == [(CODES["BTN_SOUTH"], 1), (CODES["BTN_SOUTH"], 0),
                             (CODES["BTN_TRIGGER_HAPPY1"], 1), (CODES["BTN_TRIGGER_HAPPY1"], 0)]
     _end(proc)
     holder.close()
