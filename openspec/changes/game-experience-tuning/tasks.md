@@ -325,6 +325,18 @@ O Lume não tem suporte a Atari (nenhum core nem sistema no catálogo). Pedido d
 
 - [ ] 16.1 Aport do `stella` libretro (commit fixo do upstream, `sha512sums`) e do build `_lume` com as flags de CPU de cada console, no padrão dos outros `libretro-*-lume` (id, `.so` e pacote com o sufixo `_lume`, `.info` com `(Lume)`), nos três arches; **não** entra no `rootfs/packages.txt` nem no `systems.json`. Verificação: testes de aport (`tests/unit/test_aports.py` e afins) passando, e um teste que garante que o pacote não está na imagem enquanto a P-132 estiver aberta.
 - [ ] 16.2 `lume pkg` dos dois pacotes nos três arches. Verificação: `.so` e `.info` em cada pacote, sem erro de build.
+  - 2026-11-23: armv7 pronto (`libretro-stella` 14 min; o `_lume` falhou na conferência de NEON porque o Makefile do Stella liga com `-flto` e o código sai na ligação, que só tinha o `LDFLAGS` do Alpine: o gerador passou a pôr as flags também no `LDFLAGS`, commit `87690bc`, e o `_lume` saiu com `Tag_Advanced_SIMD_arch: NEONv1 with Fused-MAC`); aarch64 em andamento.
+  - 2026-11-23, GA36 (boot 266, os dois pacotes instalados só na camada em RAM e o sistema `atari2600` acrescentado ao catálogo em RAM): os 15 jogos do conjunto do usuário abrem no `stella`, rodam 20 s e fecham; depois o 16º (pedido do usuário) entrou com a capa.
+
+**Decisão do usuário (2026-11-23): o Atari 2600 entra na imagem nesta change** (a P-132 deixa de esperar). Modelo aprovado para 16.3: `sonnet`.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda | Janela |
+|---|---|---|---|---|---|---|
+| 16.3 | 16.1 | — | AG | sonnet (aprovado pelo usuário, 2026-11-23) | 10 | |
+| 16.4 | 16.2, 16.3 | GA36, R36S | PR | — | 10 | J3 |
+
+- [ ] 16.3 O sistema `atari2600` no `systems.json` (nome "Atari 2600", pasta `roms/atari2600`, extensões `a26`, `bin`, `zip`; sem BIOS; o core padrão decidido pela 16.4, os dois como alternativos), os dois pacotes no `rootfs/packages.txt`, o teste `test_stella_out_of_image.py` trocado por um que exige o Atari na imagem e no catálogo, o mapeamento do controle (joystick no direcional, botão no A, Select e Reset do console nos botões Select e Start; ver como os outros sistemas fazem: opções do core, remap ou autoconfiguração), o ícone/logo do sistema no tema se os outros sistemas tiverem, e os testes de catálogo (`test_catalog.py`, `test_playlists.sh` e afins). Verificação: `pytest tests/unit` sem falhas novas.
+- [ ] 16.4 A/B `stella` contra `stella_lume` no GA36 em jogos variados do conjunto (inclui o de chip DPC), o padrão escolhido pelo resultado; o teste de abrir e fechar todos os jogos nos dois consoles com a imagem nova; o controle conferido (Select/Reset). Verificação: linhas no `docs/tuning/ga36.md` e anotação nos guias de bring-up.
 
 ## 17. Gerar a imagem inteira sem ajuda: `lume doctor`, `lume release` e o passo a passo (pedido do usuário, 2026-11-23)
 
