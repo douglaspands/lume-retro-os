@@ -314,6 +314,18 @@ O botão central (`BTN_MODE`: Xbox, e o Home/PS dos 8BitDo e PS) de um controle 
 - [x] 15.2 (2026-11-22: build `20261122-233616` do `lume-input` nos dois consoles, enviado pelo GA36: boot 265 limpo; o conjunto do R36S no cartão foi junto, já com o `alsathread` padrão da configuração, então o RetroArch aarch64 com os patches 0016 e 0017 foi construído em seguida (build `20261122-235246`) e enviado pelo GA36 (boot 266 limpo): os dois consoles têm agora o RetroArch com os patches. Falta o boot do R36S com este conjunto.) Build do `lume-input` (e do que mudar) nos dois consoles e envio. Verificação: boot limpo; suíte automática sem regressão no controle embutido.
 - [ ] 15.3 Prova com um controle externo pela OTG (R36S com 5 V na OTG; GA36 com hub alimentado, P-54): o botão central abre o menu do Lume no jogo e no launcher, segurar mostra a dica, botão central + Start encerra, botão central + B abre o menu do RetroArch, o botão central não chega ao jogo, os outros botões funcionam no jogo, e o Fn embutido continua igual. A OTG fica com o controle, então os registros são lidos depois, com o cabo do PC de volta. Verificação: anotado nos guias de bring-up e na P-120.
 
+## 16. Stella (Atari 2600) empacotado, fora da imagem (pedido do usuário, 2026-11-22)
+
+O Lume não tem suporte a Atari (nenhum core nem sistema no catálogo). Pedido do usuário: empacotar o core libretro do **Stella atual**, com as otimizações de CPU do GA36 e do R36S (build `_lume`, como os outros cores), **sem pôr na imagem**: o usuário não tem ROM para validar; a entrada no aparelho e no catálogo fica na P-132, até ele pedir a validação. Modelo aprovado: `sonnet`.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda | Janela |
+|---|---|---|---|---|---|---|
+| 16.1 | — | — | AG | sonnet (aprovado pelo usuário, 2026-11-22) | 9 | |
+| 16.2 | 16.1 | CPU, ARCH:armv7, ARCH:aarch64, ARCH:x86_64 | PR | — | 9 | |
+
+- [ ] 16.1 Aport do `stella` libretro (commit fixo do upstream, `sha512sums`) e do build `_lume` com as flags de CPU de cada console, no padrão dos outros `libretro-*-lume` (id, `.so` e pacote com o sufixo `_lume`, `.info` com `(Lume)`), nos três arches; **não** entra no `rootfs/packages.txt` nem no `systems.json`. Verificação: testes de aport (`tests/unit/test_aports.py` e afins) passando, e um teste que garante que o pacote não está na imagem enquanto a P-132 estiver aberta.
+- [ ] 16.2 `lume pkg` dos dois pacotes nos três arches. Verificação: `.so` e `.info` em cada pacote, sem erro de build.
+
 ## Workflow follow-up
 
 - Branch `feature/game-experience-tuning` a partir da `main`; merge na `main` por PR com squash, só quando o usuário pedir.
