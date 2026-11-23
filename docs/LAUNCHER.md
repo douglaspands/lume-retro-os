@@ -502,6 +502,93 @@ Campos lidos pelo launcher:
 scraper ou outro EmulationStation verem os mesmos dados. As pastas `images`, `img`, `media`,
 `videos` e `manuals` de cada console nunca são lidas como jogos.
 
+## Ports e PortMaster (change `game-experience-tuning`, D18)
+
+O console **Ports** abre os `.sh` de `ROMS/roms/ports/`: jogos de Linux compilados para ARM e
+ports no padrão do **PortMaster**, desde que sejam **compatíveis com musl** (o Lume é Alpine; o
+ambiente glibc é a pendência P-56). Fn+Start e "Encerrar jogo" saem como em qualquer console:
+tudo o que o script abre fica no cgroup do jogo e sai junto.
+
+**Como um port roda (runner `port`).** `/usr/libexec/lume/port-run <script>`:
+
+- entra na pasta do script, exporta `PORT_RUNNER=lume`, `HOME`/`XDG_DATA_HOME` do usuário
+  `game` e o mapeamento SDL do controle virtual do console (`SDL_GAMECONTROLLERCONFIG` e
+  `SDL_GAMECONTROLLERCONFIG_FILE`), e roda o script com o `bash` (o shebang não é seguido:
+  `#!/bin/bash`, `#!/usr/bin/env bash` e scripts POSIX rodam igual);
+- antes disso, um port instalado pelo app PortMaster (uma pasta com `port.json` que cita o
+  script) é conferido: se ele pede um *runtime* do PortMaster (`.squashfs`, sempre glibc) ou traz
+  um programa ou uma biblioteca glibc da arquitetura do console (carregador `ld-linux-*` ou
+  `libc.so.6`), o port não abre e uma tela avisa, no idioma do sistema, que ele foi feito para
+  glibc e não roda no Lume (sai com qualquer botão ou em 10 s). O log ganha uma linha sem o nome
+  do port. Um script sem `port.json` não é conferido.
+
+**A pasta de controle do Lume.** Os scripts do PortMaster procuram a pasta de controle e fazem
+`source` do `control.txt`. A imagem tem a do Lume em `/usr/share/lume/ports/control/` (só
+leitura) e o link `/home/game/.local/share/PortMaster` para ela, que os scripts acham antes de
+`/roms/ports/PortMaster`. Os arquivos são escritos pelo Lume no formato do PortMaster (MIT, com
+crédito em `licenses/`); nada imita outro sistema:
+
+| Arquivo | O que diz |
+|---|---|
+| `control.txt` | `directory="storage/roms"` (`GAMEDIR=/storage/roms/ports/<pasta>`), sem `sudo` (`ESUDO=""`, `ESUDOKILL="-1"`), `CUR_TTY=/dev/null`, `get_controls` com a linha SDL do controle virtual, `GPTOKEYB`/`GPTOKEYB2` = o cliente do `lume-input` |
+| `device_info.txt` | `CFW_NAME=Lume`, `DEVICE_NAME` (`GA36`, `R36S`, `vm`), `DEVICE_ARCH` (`armhf` no GA36, `aarch64` no R36S), 640x480, `ANALOG_STICKS`, `DEVICE_RAM`, `CFW_GLIBC=0.0.0` e as `DEVICE_CAPABILITIES` com que o app PortMaster filtra o catálogo |
+| `funcs.txt` | `pm_message` e `pm_show_error` só no log, `pm_finish` encerra o cliente `gptokeyb`, `bind_directories`/`bind_files` por link (sem `mount`) |
+| `mod_Lume.txt` | `GODOT_OPTS` em tela cheia e um `pm_platform_helper` vazio |
+| `libgl_Lume.txt` | só as bibliotecas do próprio port (`libs.<arch>`): o GLES é o nativo do Mesa, sem gl4es |
+| `gamecontrollerdb.txt` | a linha SDL do controle virtual de cada console, tirada do perfil do `lume-input` (GUID do `uinput`, botões na ordem do SDL, a/b/x/y pelos rótulos) |
+| `runtimes/love_11.5/love.txt` | `LOVE_RUN=/usr/bin/love`: os ports LÖVE usam o LÖVE 11.5 do sistema e rodam nos dois consoles |
+| `utils/pm_launch.txt` | o lançador do app PortMaster (abaixo) |
+
+**O `gptokeyb` é o `lume-input`.** Os ports chamam `$GPTOKEYB "<programa>" -c "<port>.gptk" &`
+para o controle virar teclado e mouse. No Lume, `gptokeyb` (e `gptokeyb2`) é um cliente pequeno
+(`/usr/libexec/lume/gptokeyb`) que lê o `.gptk` como usuário `game` e entrega as linhas ao
+`lume-input` pelo socket de entrada. Enquanto o cliente está conectado, o `lume-input` manda os
+botões e os analógicos do controle embutido também como teclas e mouse num teclado virtual
+próprio ("Lume gptokeyb"); o controle continua chegando ao jogo, como no `gptokeyb`. Quando o
+cliente sai (o `pm_finish` do port, o fim do port pelo cgroup, ou outro port carregando o seu
+mapeamento), o mapeamento cai, as teclas presas são soltas e o teclado some. O Fn, os atalhos do
+Fn, o volume e o botão de energia nunca são mapeados; o menu do Lume e a suspensão soltam tudo.
+
+- Do formato `.gptk` valem: os botões (`back`, `start`, `a`, `b`, `x`, `y`, `l1`, `l2`, `l3`,
+  `r1`, `r2`, `r3`, `up`, `down`, `left`, `right`), as combinações com o hotkey (`a_hk` a
+  `r2_hk`; o hotkey é o Select, ou o `l3` com `HOTKEY=l3`/`-hotkey l3`), os analógicos como teclas
+  ou como mouse (`left_analog_up = mouse_movement_up`), o direcional como mouse, `mouse_left`,
+  `mouse_right`, `add_alt`/`add_ctrl`/`add_shift`, `mouse_slow`, `deadzone`, `deadzone_x/y`,
+  `deadzone_mode`, `deadzone_scale`, `mouse_scale`, `mouse_delay`, `dpad_mouse_step`,
+  `mouse_slow_scale`; um botão que o arquivo não cita fica com o padrão do `gptokeyb`. Do
+  `gptokeyb2` (`.ini`) valem as linhas das seções `[config]` e `[controls]`.
+- Com `-1`/`-k` (o padrão do `$GPTOKEYB`), Select+Start encerra o port: é o mesmo "quit" do
+  Fn+Start.
+- Não valem: `repeat`, o botão `guide` (é o Fn), gatilhos analógicos (L2/R2 dos consoles são
+  botões), os modos de texto (`textinput`, `TEXTINPUT*`), o modo `xbox360` (o controle do console
+  já é um controle de jogo; o cliente não carrega nada) e os controles externos.
+- O `/dev/uinput` continua só do root: quem cria o teclado é o `lume-input`; o cliente só fala
+  pelo socket (`root:game 0660`). Nenhum programa de um port cria dispositivos de entrada (a
+  decisão D18-b, abrir o `uinput` ao grupo `input`, ficou desnecessária).
+- Protocolo (cliente para o daemon): `gptk_begin`, uma `gptk_line <linha>` por linha,
+  `gptk_on [kill] [hotkey=back|l3|none]`, `gptk_off`; o daemon responde `gptk_replaced` ao
+  cliente cujo mapeamento outro substituiu. O cliente responde `suspend <seq>` com
+  `suspend_ok <seq>` como qualquer cliente.
+
+**O app PortMaster.** Não vem na imagem: o usuário copia a pasta `PortMaster/` e o
+`PortMaster.sh` da release do PortMaster para `ROMS/roms/ports/`, e o `PortMaster.sh` aparece em
+**Ports**. Ele acha a pasta de controle do Lume e roda o `utils/pm_launch.txt` dela, que abre o
+app com o `python3` e o SDL2 do sistema (`PYSDL2_DLL_PATH=/usr/lib`), as bibliotecas Python que o
+próprio PortMaster traz (`pylibs.zip`), a plataforma `default` do PortMaster e as pastas
+`HM_TOOLS_DIR`, `HM_PORTS_DIR` e `HM_SCRIPTS_DIR` em `ROMS/roms/ports/`; o log fica em
+`ROMS/roms/ports/PortMaster/log.txt`. Limites:
+
+- **quase tudo o que o PortMaster baixa é glibc** e não roda no Lume: o port instala, mas ao
+  abrir mostra o aviso acima. O app esconde só os ports que declaram uma glibc mínima
+  (`CFW_GLIBC=0.0.0`); os demais aparecem como compatíveis pela arquitetura;
+- os programas que o PortMaster traz na própria pasta (`gptokeyb`, `portmsg`, `sdl2imgshow`,
+  `innoextract`, `xdelta3`...) são glibc e não são usados; a autoinstalação de `.zip` e a
+  atualização da lista do frontend não existem no Lume (o launcher relê `roms/ports/` sozinho);
+- runtimes `.squashfs` (Godot/`frt`, Mono, .NET, Java, Weston...) pedem `mount` como root e são
+  glibc: fora.
+
+Um port feito para musl (compilado no Alpine) e os ports LÖVE rodam pelo mesmo caminho.
+
 ## Adicionar um emulador pelo cartão (runner)
 
 Um **runner** diz como abrir um jogo. Um arquivo por runner em `ROMS/system/lume/runners.d/`:
@@ -524,7 +611,7 @@ MEU_EMULADOR_HOME = "/storage/bios/meu-emulador"
   espaço no nome chega como um argumento só.
 - O primeiro item é o caminho absoluto de um executável. Um arquivo com erro, ou que cite um
   executável que não existe, é ignorado e o log diz qual foi; os outros runners continuam.
-- Com o mesmo `id` de um runner da imagem (`retroarch`, `love`, `sh`), o do cartão vence.
+- Com o mesmo `id` de um runner da imagem (`retroarch`, `love`, `sh`, `port`), o do cartão vence.
 - `[runner.env]` (opcional) é uma tabela de nome e valor em texto; todo jogo daquele runner (e só
   ele) recebe essas variáveis, aplicadas depois de `LANG`, `LANGUAGE` e `TZ`, na ordem alfabética
   do nome. O nome segue `[A-Za-z_][A-Za-z0-9_]*` e nem o nome nem o valor aceitam o byte NUL; um
