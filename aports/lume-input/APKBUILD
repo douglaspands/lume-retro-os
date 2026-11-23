@@ -3,12 +3,13 @@
 # RetroArch autoconfig knows, turns Fn+Start into "quit" for the launcher and handles the
 # volume buttons. One profile per board in /usr/share/lume/input/. The power button: a tap
 # asks lume-sleep to suspend, held 2 s to power off, and the sleep notices go to the clients
-# (device-fixes D11).
+# (device-fixes D11). External pads with a central button (USB, Bluetooth) are grabbed and
+# re-sent through a clone each, the central button being the Fn of that pad (P-120).
 # Also lume-shot (lume-launcher D12): a PNG of the screen through DRM, used over the cable,
 # and lume-evrec (virtual-gamepad D2): record and replay the virtual gamepad, as root.
 pkgname=lume-input
 pkgver=1.0
-pkgrel=12
+pkgrel=13
 pkgdesc="Built-in controls of the console: one gamepad, Fn+Start and volume (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -51,12 +52,12 @@ package() {
 }
 
 sha512sums="
-b78b6a3b0baa9b2122966d351625770d387d7724aa254c16b2f731b0e91b7caef02b997f05e0adbacc84245c56e11a127af9e6f1459798969b7f0d539c5e0bd2  input.c
+222044a7039571780c1fff70d4f184eaa058b758ad6ce974650fff3c0c73739907d75f7d1c670ef23f99c744deea786fe3fc58cfa5009782bd5b55c37e3a7ea6  input.c
 a36933cdf8e36c3e9569f30833da1a662cdb4cb8f039025ef970e6b85f68bbccf40aa5e21067392ec814491106b19705755f2565ae32530d304d390354eae940  volume.h
 e447e4b14314e8b6579bda892f515f241b043407343ef066b1e868fb21812a28b1be634eae449f8d7d0999babcd7c0274bd2f0c607f0434da3a56a069d225f03  shot.c
 49c57e09ae31616cf2f0dfc104d892e5fea36c82444d2a32a6fca492a55cb42f5b0308c10ed792016d27c00c3972717db358410363344d2c94e3fa3267c113cf  evrec.c
 f6c6211de265ddc9564e9090cf128adeca596515bd5d242aa4297cbde16ec76784642b480dabdb13fc17fe6ff80a54b7846241f76d0919d244ed4eb06c84d5c0  lume-input.initd
-d86f1dd592ea901c5b8df0ec2ef7490954427279709c7be5d6bcb1e0a487ba95cbb7eecf0b7281eb78149dfa81f2447bcd4b1cfcf90f5446b68fd627ba256098  61-lume-input.rules
+35c9c0020415a9f9b63ad24263bda1711a29ca398dd461d8157b57e230b4723025b0aff6248addd2c85e6b307e1c1f42f7285b4718fc3399a98289b61ca78dd2  61-lume-input.rules
 fefd3125401aa12a704c55e75d6d6dc42e65c58b78a1fea16000f3f36d9569135f9160ddf07d6588c07d24d2a518e1f4f68373fa7ba92e6edf7448ac2e37e78a  ga36.conf
 772fa85e9f2460f34b24d1678536b7bc24fd91d160d9265bd8d441530944b103b26cd53974da889da61078d529d61febd30376556a90e9580b68c655fbd492cb  r36s.conf
 535c52e9d8f1ae514073b8590e12380d8e49974d4354326153526c8dd333f2d208edc9e66289d364288ff33669230e3d2a586937fe446a96e9a16db77c038727  vm.conf

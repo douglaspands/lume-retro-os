@@ -611,6 +611,23 @@ A linha `resume <seq>` sai a cada volta e conta o que o `lume-input` descartou a
 avisou `suspend` e não avisou `resume` em 60 s de tempo acordado: o controle volta sozinho e
 os clientes recebem `resume <seq>`, para o console não ficar sem controle.
 
+Os controles externos com botão central (P-120, `game-experience-tuning` 15.1) deixam uma
+linha ao entrar e outra ao sair (o nome é o do controle, nunca o de um jogo):
+
+```
+lume-input: external pad "Xbox 360 Controller" taken: its central button is its Fn, force feedback passed on
+lume-input: external pad "Xbox 360 Controller" gone
+lume-input: external pad "Xbox 360 Controller" let go (lume-input ends)
+lume-input: external pad "Xbox 360 Controller" not taken: cannot grab it (Device or resource busy)
+lume-input: external pad "Xbox 360 Controller" not taken: no clone (No such file or directory)
+lume-input: external pad "Xbox 360 Controller" not taken: 8 pads already
+lume-input: no watch on /dev/input: external pads are not taken (<motivo>)
+```
+
+Um `not taken` deixa o controle sem jogo: a regra do udev já o escondeu dos jogos (ver
+`docs/LAUNCHER.md`, "Controle externo"), então tirar e pôr o controle de novo é o caminho. Um
+controle sem botão central não deixa linha: fica com os jogos como sempre.
+
 ## Escolha do device tree no `boot/boot-<n>.log`
 
 O `lume-bootsel` do initramfs escolhe o DTB entre os de `BOOT/dtbs/<soc>/` (ver

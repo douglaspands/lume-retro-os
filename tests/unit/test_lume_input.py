@@ -3,6 +3,7 @@ r36s-single-card): the aport, the profiles against the board DTS and the RetroAr
 autoconfig, and the daemon itself run in --test mode, with FIFOs as the source devices and a
 file as the virtual gamepad, for the three profiles."""
 
+import errno
 import hashlib
 import os
 import re
@@ -225,7 +226,8 @@ def daemon_exe(tmp_path_factory):
 
 
 class Daemon:
-    def __init__(self, exe, tmp, board: str, sources: list[str], profile=None, env_extra=None):
+    def __init__(self, exe, tmp, board: str, sources: list[str], profile=None, env_extra=None,
+                 extra_args=None):
         self.dir = tmp
         self.out = tmp / "out"
         self.sock = tmp / "input.sock"
@@ -274,6 +276,7 @@ class Daemon:
             os.mkfifo(fifo)
             self.fifos[name] = fifo
             args += ["--source", f"{name}={fifo}"]
+        args += extra_args or []
         env = {**os.environ, "LUME_INPUT_AMIXER": str(amixer), "LUME_INPUT_BACKLIGHT": str(self.backlight),
                "LUME_INPUT_RA_PORT": str(self.ra.getsockname()[1]), "LUME_INPUT_LEVEL_COLORS": str(self.colors),
                "LUME_SLEEP_DIR": str(self.sleep),
@@ -1438,3 +1441,324 @@ def test_missing_required_source_and_bad_profile(daemon_exe, tmp_path):
     assert r.returncode == 1 and "bad.conf:3: bad line" in r.stderr
     r = subprocess.run([str(daemon_exe), "--bogus"], capture_output=True, text=True)
     assert r.returncode == 2 and "usage" in r.stderr
+
+
+# ---- external pads: the central button is their Fn (P-120, game-experience-tuning 15.1) ----
+
+R36S_SOURCES = ["gpio-keys", "adc-joystick", "volume-keys"]
+# an Xbox pad as the kernel's xpad shows it (the hat is the d-pad); a pad without BTN_MODE
+XBOX_CAPS = ("BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_SELECT BTN_START BTN_MODE "
+             "BTN_THUMBL BTN_THUMBR")
+NO_MODE_CAPS = "BTN_SOUTH BTN_EAST BTN_NORTH BTN_WEST BTN_TL BTN_TR BTN_SELECT BTN_START"
+MODE = CODES["BTN_MODE"]
+SOUTH, EAST, START = CODES["BTN_SOUTH"], CODES["BTN_EAST"], CODES["BTN_START"]
+ABS_HAT0X, ABS_HAT0Y = 0x10, 0x11
+# the same chords as the built-in Fn, without the volume keys an external pad does not have
+EXT_HOLD_MSG = b"fn_hold B=app_menu R1=save_state L1=load_state Y=screenshot X=hud Start=quit"
+
+
+class Pads:
+    """External pads in --external DIR: <name>.caps (the codes), the FIFO <name>.ev (the pad;
+    closing the writer is the unplug) and <name>.out (its clone)."""
+
+    def __init__(self, folder):
+        self.dir = folder
+        self.w = {}
+
+    def plug(self, name: str, caps: str = XBOX_CAPS, wait: float = 2.0) -> bool:
+        """True once the daemon has the pad open (it only opens the pads it takes)."""
+        (self.dir / f"{name}.caps").write_text(caps + "\n")
+        fifo = self.dir / f"{name}.ev"
+        os.mkfifo(fifo)
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            try:
+                self.w[name] = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+                time.sleep(0.05)
+                return True
+            except OSError as e:
+                if e.errno != errno.ENXIO:   # no reader yet
+                    raise
+                time.sleep(0.02)
+        return False
+
+    def unplug(self, name: str):
+        os.close(self.w.pop(name))
+        (self.dir / f"{name}.ev").unlink()
+        time.sleep(0.2)
+
+    def send(self, name: str, *events):
+        os.write(self.w[name], b"".join(EVENT.pack(0, 0, *e) for e in events))
+        time.sleep(0.15)
+
+    def press(self, name: str, code: int):
+        self.send(name, (EV_KEY, code, 1), SYN)
+
+    def release(self, name: str, code: int):
+        self.send(name, (EV_KEY, code, 0), SYN)
+
+    def events(self, name: str) -> list[tuple[int, int, int]]:
+        out = self.dir / f"{name}.out"
+        data = out.read_bytes() if out.exists() else b""
+        return [EVENT.unpack_from(data, i)[2:] for i in range(0, len(data), EVENT.size)]
+
+    def keys(self, name: str) -> list[tuple[int, int]]:
+        return [(c, v) for t, c, v in self.events(name) if t == EV_KEY]
+
+    def close_all(self):
+        for fd in self.w.values():
+            os.close(fd)
+        self.w.clear()
+
+
+def _with_pads(daemon_exe, tmp_path, board="r36s", sources=None, profile=None):
+    folder = tmp_path / "pads"
+    folder.mkdir()
+    d = Daemon(daemon_exe, tmp_path, board, sources or R36S_SOURCES, profile=profile,
+               extra_args=["--external", str(folder)])
+    return d, Pads(folder)
+
+
+@pytest.fixture
+def ext_r36s(daemon_exe, tmp_path):
+    d, pads = _with_pads(daemon_exe, tmp_path)
+    assert pads.plug("pad1")
+    yield d, pads
+    pads.close_all()
+    d.stop()
+
+
+def test_the_central_button_of_an_external_pad_opens_the_lume_menu_and_never_goes_out(ext_r36s):
+    d, pads = ext_r36s
+    c = d.client()
+    pads.press("pad1", MODE)
+    pads.release("pad1", MODE)
+    assert _recv_all(c) == [b"fn_tap"]
+    # only the empty reports of the button's SYN, as on the built-in pad
+    assert [e for e in pads.events("pad1") if e != SYN] == [] and d.events() == []
+    c.close()
+    assert 'external pad "pad1" taken: its central button is its Fn' in d.stop()
+
+
+def test_the_other_buttons_and_axes_of_an_external_pad_reach_its_clone(ext_r36s):
+    d, pads = ext_r36s
+    pads.press("pad1", SOUTH)
+    pads.release("pad1", SOUTH)
+    pads.send("pad1", (EV_ABS, 0, 1000), (EV_ABS, ABS_HAT0X, -1), SYN)
+    assert pads.events("pad1") == [(EV_KEY, SOUTH, 1), SYN, (EV_KEY, SOUTH, 0), SYN,
+                                   (EV_ABS, 0, 1000), (EV_ABS, ABS_HAT0X, -1), SYN]
+    # nothing of the external pad goes to the built-in virtual gamepad (player 1)
+    assert d.events() == []
+
+
+@pytest.mark.parametrize("button,action", [("BTN_EAST", b"app_menu"), ("BTN_TR", b"save_state"),
+                                           ("BTN_TL", b"load_state"), ("BTN_WEST", b"screenshot"),
+                                           ("BTN_NORTH", b"hud"), ("BTN_START", b"quit")])
+def test_central_button_chords_of_an_external_pad(ext_r36s, button, action):
+    # B (BTN_EAST on an Xbox pad) opens the RetroArch menu, Start ends the game
+    d, pads = ext_r36s
+    c = d.client()
+    code = CODES[button]
+    pads.press("pad1", MODE)
+    pads.press("pad1", code)
+    pads.send("pad1", (EV_KEY, code, 2), SYN)   # autorepeat: swallowed too
+    pads.release("pad1", code)
+    pads.release("pad1", MODE)
+    assert _recv_all(c) == [action]   # no fn_tap after a chord
+    assert pads.keys("pad1") == [] and d.keys() == []
+    # a key out of the table is reserved; let go of the central button, the keys work again
+    pads.press("pad1", MODE)
+    pads.press("pad1", SOUTH)
+    pads.release("pad1", SOUTH)
+    pads.release("pad1", MODE)
+    pads.press("pad1", SOUTH)
+    assert _recv_all(c) == [] and pads.keys("pad1") == [(SOUTH, 1)]
+    c.close()
+
+
+def test_holding_the_central_button_of_an_external_pad_shows_the_hint(ext_r36s):
+    d, pads = ext_r36s
+    c = d.client()
+    pads.press("pad1", MODE)
+    time.sleep(0.6)
+    pads.release("pad1", MODE)
+    assert _recv_all(c) == [EXT_HOLD_MSG, b"fn_release"]
+    # held, then a chord: the hint goes away first
+    pads.press("pad1", MODE)
+    time.sleep(0.6)
+    pads.press("pad1", START)
+    pads.release("pad1", START)
+    pads.release("pad1", MODE)
+    assert _recv_all(c) == [EXT_HOLD_MSG, b"fn_release", b"quit"]
+    assert pads.keys("pad1") == []
+    c.close()
+
+
+def test_two_external_pads_and_the_built_in_one_each_have_their_own_fn(daemon_exe, tmp_path):
+    # a long hold time, so no hint gets in the way of the overlapping gestures
+    prof = tmp_path / "r36s.conf"
+    prof.write_text(_profile("r36s").replace("fn_hold_ms 500", "fn_hold_ms 3000"))
+    run = tmp_path / "run"
+    run.mkdir()
+    d, pads = _with_pads(daemon_exe, run, profile=prof)
+    try:
+        assert pads.plug("pad1") and pads.plug("pad2")
+        c = d.client()
+        d.press("gpio-keys", FN)             # the built-in Fn held all along
+        pads.press("pad2", SOUTH)            # pad 2 plays on: its Fn is not held
+        pads.release("pad2", SOUTH)
+        pads.press("pad1", MODE)             # pad 1: central + Start ends the game
+        pads.press("pad1", START)
+        pads.release("pad1", START)
+        pads.release("pad1", MODE)
+        d.release("gpio-keys", FN)           # the built-in Fn made no chord: a tap
+        assert _recv_all(c) == [b"quit", b"fn_tap"]
+        assert pads.keys("pad2") == [(SOUTH, 1), (SOUTH, 0)]
+        assert pads.keys("pad1") == [] and d.keys() == []
+        # the central button of pad 1 held makes no chord of the built-in keys nor of pad 2's
+        pads.press("pad1", MODE)
+        d.press("gpio-keys", CODES["BTN_TRIGGER_HAPPY2"])
+        pads.press("pad2", START)
+        assert _recv_all(c) == []
+        assert d.keys() == [(START, 1)] and pads.keys("pad2")[-1] == (START, 1)
+        pads.release("pad1", MODE)
+        assert _recv_all(c) == [b"fn_tap"]
+        # the built-in chords are unchanged with the pads in
+        d.release("gpio-keys", CODES["BTN_TRIGGER_HAPPY2"])
+        d.press("gpio-keys", FN)
+        d.press("gpio-keys", CODES["BTN_SOUTH"])
+        d.release("gpio-keys", CODES["BTN_SOUTH"])
+        d.release("gpio-keys", FN)
+        assert _recv_all(c) == [b"app_menu"]
+        c.close()
+    finally:
+        pads.close_all()
+        d.stop()
+
+
+def test_an_external_pad_unplugged_mid_gesture_leaves_nothing_stuck(ext_r36s):
+    d, pads = ext_r36s
+    c = d.client()
+    pads.press("pad1", SOUTH)                     # held in the game
+    pads.send("pad1", (EV_ABS, ABS_HAT0Y, 1), SYN)  # d-pad down held
+    pads.press("pad1", MODE)
+    time.sleep(0.6)                               # the hint is on the screen
+    pads.unplug("pad1")
+    assert _recv_all(c) == [EXT_HOLD_MSG, b"fn_release"]
+    assert pads.events("pad1")[-4:] == [(EV_KEY, SOUTH, 0), SYN, (EV_ABS, ABS_HAT0Y, 0), SYN]
+    time.sleep(0.6)
+    assert _recv_all(c) == []                     # no timer of the gone pad
+    # plugged again: a new pad, with its own Fn
+    assert pads.plug("pad1")
+    assert pads.events("pad1") == []
+    pads.press("pad1", MODE)
+    pads.release("pad1", MODE)
+    assert _recv_all(c) == [b"fn_tap"]
+    c.close()
+    err = d.stop()
+    assert 'external pad "pad1" gone' in err
+    assert err.count('external pad "pad1" taken') == 2
+
+
+def test_a_pad_without_a_central_button_is_left_to_the_games(daemon_exe, tmp_path):
+    d, pads = _with_pads(daemon_exe, tmp_path)
+    try:
+        # never opened (the real one is neither grabbed nor hidden): no clone, no Fn
+        assert not pads.plug("plain", NO_MODE_CAPS, wait=0.5)
+        assert not (pads.dir / "plain.out").exists()
+    finally:
+        pads.close_all()
+        err = d.stop()
+    assert "plain" not in err
+
+
+def test_a_capture_turns_an_external_pad_into_nav(ext_r36s):
+    d, pads = ext_r36s
+    c = d.client()
+    pads.press("pad1", SOUTH)                         # held in the game
+    pads.send("pad1", (EV_ABS, ABS_HAT0X, 1), SYN)    # d-pad right held
+    c.send(b"capture on")
+    time.sleep(0.15)
+    # released at once on the clone: nothing stays stuck in the game
+    assert pads.events("pad1")[-4:] == [(EV_KEY, SOUTH, 0), SYN, (EV_ABS, ABS_HAT0X, 0), SYN]
+    before = len(pads.events("pad1"))
+    pads.send("pad1", (EV_ABS, ABS_HAT0X, 0), SYN, (EV_ABS, ABS_HAT0Y, -1), SYN,
+              (EV_ABS, ABS_HAT0Y, 0), SYN, (EV_ABS, 0, 900), SYN)
+    pads.release("pad1", SOUTH)
+    pads.press("pad1", SOUTH)
+    pads.release("pad1", SOUTH)
+    pads.press("pad1", EAST)
+    pads.release("pad1", EAST)
+    # BTN_SOUTH is BTN_A, BTN_EAST is BTN_B
+    assert _recv_all(c) == [b"nav up", b"nav a", b"nav b"]
+    # the central button still works: central + Start quits
+    pads.press("pad1", MODE)
+    pads.press("pad1", START)
+    pads.release("pad1", START)
+    pads.release("pad1", MODE)
+    assert _recv_all(c) == [b"quit"]
+    assert [e for e in pads.events("pad1")[before:] if e != SYN] == []
+    c.send(b"capture off")
+    time.sleep(0.1)
+    pads.press("pad1", SOUTH)
+    assert pads.keys("pad1")[-1] == (SOUTH, 1)
+    c.close()
+
+
+def test_an_external_pad_is_dropped_asleep_and_let_go_at_the_resume(ext_r36s):
+    d, pads = ext_r36s
+    d.sleep.mkdir()
+    time.sleep(0.2)
+    c = d.client()
+    pads.press("pad1", SOUTH)        # held when the console goes to sleep
+    d.phase("suspend 3")
+    assert c.recv(32) == b"suspend 3"
+    c.send(b"suspend_ok 3")
+    pads.press("pad1", EAST)
+    pads.press("pad1", MODE)
+    pads.release("pad1", MODE)
+    assert _recv_all(c) == []
+    assert pads.keys("pad1") == [(SOUTH, 1)]
+    d.phase("resume 3")
+    assert _recv_all(c) == [b"resume 3"]
+    assert pads.keys("pad1") == [(SOUTH, 1), (SOUTH, 0)]
+    c.close()
+
+
+def test_the_vm_keyboard_profile_gives_external_pads_the_gamepad_chords(daemon_exe, tmp_path):
+    d, pads = _with_pads(daemon_exe, tmp_path, board="vm", sources=["AT Translated Set 2 keyboard"])
+    try:
+        assert pads.plug("pad1")
+        c = d.client()
+        pads.press("pad1", MODE)
+        pads.press("pad1", START)
+        pads.release("pad1", START)
+        pads.release("pad1", MODE)
+        pads.press("pad1", MODE)
+        time.sleep(0.6)
+        pads.release("pad1", MODE)
+        assert _recv_all(c) == [b"quit", EXT_HOLD_MSG, b"fn_release"]
+        c.close()
+    finally:
+        pads.close_all()
+        d.stop()
+
+
+def test_probe_takes_only_external_pads_and_the_rule_hides_them(daemon_exe, tmp_path):
+    # not an input device: not taken (the real test is external_pad(), shared with the daemon)
+    f = tmp_path / "f"
+    f.write_text("")
+    for path in (f, tmp_path / "none"):
+        r = subprocess.run([str(daemon_exe), "--probe", str(path)], capture_output=True, text=True)
+        assert r.returncode == 1 and r.stdout == ""
+    rule = [line for line in (APORT / "61-lume-input.rules").read_text().splitlines()
+            if "--probe" in line and not line.startswith("#")]
+    assert len(rule) == 1
+    for part in ('KERNEL=="event[0-9]*"', 'ACTION!="remove"', 'ENV{ID_INPUT_JOYSTICK}=="1"',
+                 'ATTRS{id/bustype}=="0003|0005"', 'DEVPATH!="/devices/virtual/*"',
+                 'PROGRAM=="/usr/bin/lume-input --probe $devnode"', 'ENV{ID_INPUT_JOYSTICK}=""'):
+        assert part in rule[0], part
+    # the daemon's own test: USB or Bluetooth, never one of its clones, BTN_MODE and a pad button
+    assert '#define EXT_PHYS "lume-input/fn"' in SOURCE
+    assert "(bus == BUS_USB || bus == BUS_BLUETOOTH) && strcmp(phys, EXT_PHYS) != 0" in SOURCE
+    assert "bit_set(keys, BTN_MODE)" in SOURCE

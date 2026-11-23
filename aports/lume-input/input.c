@@ -53,7 +53,18 @@
  *    until it is seen let go (a press within 1 s of the resume is still the waking one, and a
  *    tap begun within that 1 s makes no request; a hold still powers off), and then the
  *    clients get "resume <seq>". With no "resume" within 60 s of awake time, the input comes back on
- *    its own (a stuck or dead lume-sleep must not leave the console without controls).
+ *    its own (a stuck or dead lume-sleep must not leave the console without controls);
+ *  - external pads (P-120, game-experience-tuning 15.1): a pad on USB or Bluetooth with a
+ *    central button (BTN_MODE: Xbox, Home, PS) is taken when it appears (inotify on
+ *    /dev/input, and a scan at start): grabbed and re-sent to the games through a clone of its
+ *    own (uinput, same name, ids and capabilities, phys "lume-input/fn", force feedback passed
+ *    back to the pad), so RetroArch's autoconfig and button indices stay those of the pad and
+ *    it keeps its own player port. Its central button never goes out: it is a Fn of that pad,
+ *    with the same gestures and the gamepad chords of the profile (each pad its own; the
+ *    built-in Fn does not change). During a capture its buttons and its hat give the "nav"
+ *    words; asleep it is read and dropped. A pad that goes away mid-gesture takes the hint
+ *    away and releases what its clone held. The udev rule hides the real node from the games
+ *    (--probe tells it which pads are taken); a pad without a central button is left alone.
  *
  * The socket protocol (SOCK_SEQPACKET, one message per packet, lume_core::input mirrors it):
  *   daemon -> client: quit | app_menu | save_state | load_state | screenshot | hud |
@@ -69,10 +80,18 @@
  *
  * usage: lume-input --profile FILE [--socket PATH] [--timeout SECONDS]
  *        lume-input --profile FILE --test OUT --source NAME=PATH... [--socket PATH]
+ *                   [--external DIR]
+ *        lume-input --probe DEVICE
  *        lume-input --list
  *
+ * --probe exits 0 when lume-input takes that event device as an external pad (the udev rule
+ * hides it from the games then), 1 otherwise.
+ *
  * --test runs the same loop with files or FIFOs as sources and a file as the output, with no
- * input device and no uinput (the host tests use it). LUME_INPUT_AMIXER replaces amixer,
+ * input device and no uinput (the host tests use it). With --external DIR the external pads
+ * are the FIFOs DIR/<name>.ev that appear there (a writer closing it is the pad going away),
+ * their capabilities the code names in DIR/<name>.caps (written first), their clones the
+ * files DIR/<name>.out; /dev/input is not watched. LUME_INPUT_AMIXER replaces amixer,
  * LUME_INPUT_BACKLIGHT replaces /sys/class/backlight, LUME_SLEEP_DIR replaces the sleep
  * folder /run/lume/sleep, LUME_INPUT_LEVEL_DIR the level folder /storage/system/audio and
  * LUME_INPUT_AUDIO_OUTPUT the active output file /run/lume/audio/output.
@@ -198,6 +217,11 @@ struct profile {
 	struct chord_entry chords[MAX_CHORDS];
 	int nchords;
 	char hold_msg[320];	/* "fn_hold B=app_menu ... Vol=brightness" */
+	/* the chords of an external pad's central button: the gamepad ones of the table (the
+	 * default gamepad table when it has none, the vm keyboard) */
+	struct chord_entry ext_chords[MAX_CHORDS];
+	int next_chords;
+	char ext_hold_msg[320];	/* "fn_hold B=app_menu ... Start=quit" (no volume keys) */
 	char mixer_card[64], mixer_ctl[64];
 	int mixer_step;	/* % of the user scale with a scale, else amixer's own percent */
 	int has_scale;	/* "mixer_scale": the control on the perceptual scale of volume.h */
@@ -346,28 +370,47 @@ static int add_chord(struct profile *p, int code, const char *action)
 	return 0;
 }
 
-static const char *chord_action(const struct profile *p, int code)
+static const char *chord_action(const struct chord_entry *chords, int n, int code)
 {
-	for (int i = 0; i < p->nchords; i++)
-		if (p->chords[i].code == code)
-			return p->chords[i].action;
+	for (int i = 0; i < n; i++)
+		if (chords[i].code == code)
+			return chords[i].action;
 	return NULL;
 }
 
 /* "fn_hold B=app_menu R1=save_state ... Vol=brightness": the chord table, so the hint on
- * the screen never keeps a second copy of it (D13). */
-static void build_hold_msg(struct profile *p)
+ * the screen never keeps a second copy of it (D13). An external pad has no volume keys. */
+static void build_hold_msg(const struct chord_entry *chords, int n, char *msg, size_t size, int vol)
 {
-	size_t len = (size_t)snprintf(p->hold_msg, sizeof(p->hold_msg), "fn_hold");
+	size_t len = (size_t)snprintf(msg, size, "fn_hold");
 
-	for (int i = 0; i < p->nchords && len < sizeof(p->hold_msg); i++) {
+	for (int i = 0; i < n && len < size; i++) {
 		char buf[16];
 
-		len += (size_t)snprintf(p->hold_msg + len, sizeof(p->hold_msg) - len, " %s=%s",
-					button_label(p->chords[i].code, buf, sizeof(buf)), p->chords[i].action);
+		len += (size_t)snprintf(msg + len, size - len, " %s=%s",
+					button_label(chords[i].code, buf, sizeof(buf)), chords[i].action);
 	}
-	if (len < sizeof(p->hold_msg))
-		snprintf(p->hold_msg + len, sizeof(p->hold_msg) - len, " Vol=brightness");
+	if (vol && len < size)
+		snprintf(msg + len, size - len, " Vol=brightness");
+}
+
+/* The chords of an external pad (P-120): the gamepad chords of the profile, in its order;
+ * a profile without any (the vm keyboard) gets the gamepad table of the consoles. */
+static void build_ext_chords(struct profile *p)
+{
+	static const struct chord_entry DEFAULT[] = {
+		{ BTN_B, "app_menu" }, { BTN_TR, "save_state" }, { BTN_TL, "load_state" },
+		{ BTN_Y, "screenshot" }, { BTN_X, "hud" }, { BTN_START, "quit" },
+	};
+
+	p->next_chords = 0;
+	for (int i = 0; i < p->nchords; i++)
+		if (p->chords[i].code >= BTN_MISC && p->chords[i].code != BTN_MODE)
+			p->ext_chords[p->next_chords++] = p->chords[i];
+	if (!p->next_chords)
+		for (size_t i = 0; i < ARRAY_SIZE(DEFAULT); i++)
+			p->ext_chords[p->next_chords++] = DEFAULT[i];
+	build_hold_msg(p->ext_chords, p->next_chords, p->ext_hold_msg, sizeof(p->ext_hold_msg), 0);
 }
 
 static char *trim(char *s)
@@ -535,7 +578,8 @@ static int load_profile(const char *path, struct profile *p)
 		fprintf(stderr, PROG ": %s: needs name, a source and keys (or passthrough)\n", path);
 		return -1;
 	}
-	build_hold_msg(p);
+	build_hold_msg(p->chords, p->nchords, p->hold_msg, sizeof(p->hold_msg), 1);
+	build_ext_chords(p);
 	return 0;
 bad:
 	fprintf(stderr, PROG ": %s:%d: bad line\n", path, n);
@@ -684,14 +728,21 @@ static int create_device(const struct profile *p)
 /* the keys the virtual device shows as held (a capture releases them) */
 static unsigned char out_down[KEY_MAX + 1];
 
-static void emit(int out, unsigned short type, unsigned short code, int value)
+/* One event to a device whose held keys are `down` (the virtual gamepad, or the clone of an
+ * external pad). */
+static void emit_to(int out, unsigned char *down, unsigned short type, unsigned short code, int value)
 {
 	struct input_event ev = { .type = type, .code = code, .value = value };
 
 	if (type == EV_KEY && code <= KEY_MAX)
-		out_down[code] = value != 0;
+		down[code] = value != 0;
 	if (write(out, &ev, sizeof(ev)) != (ssize_t)sizeof(ev))
 		return;	/* a full uinput queue drops the event, like the kernel would */
+}
+
+static void emit(int out, unsigned short type, unsigned short code, int value)
+{
+	emit_to(out, out_down, type, code, value);
 }
 
 static void emit_key(int out, unsigned short code, int value)
@@ -1276,12 +1327,12 @@ static long long hold_due(const struct profile *p, const struct chord *c, long l
 	return left > 0 ? left : 0;
 }
 
-/* Fn held long enough without another key: the hint of the chords. */
-static void hold_check(const struct profile *p, struct chord *c, long long now)
+/* Fn held long enough without another key: the hint of the chords (`msg`). */
+static void hold_check(const struct profile *p, struct chord *c, long long now, const char *msg)
 {
 	if (hold_due(p, c, now) == 0) {
 		c->fn_held = 1;
-		send_all(p->hold_msg, 1);
+		send_all(msg, 1);
 	}
 }
 
@@ -1294,6 +1345,75 @@ static void fn_used(struct chord *c)
 		send_all("fn_release", 1);
 	}
 }
+
+/* The Fn key itself (it never goes out; repeats are dropped): the tap and the end of a hold. */
+static void fn_key(struct chord *c, int value)
+{
+	if (value == 1) {
+		c->fn_down = 1;
+		c->fn_used = c->fn_held = 0;
+		c->fn_since = now_ms();
+	} else if (value == 0 && c->fn_down) {
+		if (c->fn_held)
+			send_all("fn_release", 1);
+		else if (!c->fn_used)
+			send_all("fn_tap", 1);
+		c->fn_down = c->fn_used = c->fn_held = 0;
+	}
+}
+
+/* Another key while the Fn rules: the repeats and release of a chord's key are swallowed, a
+ * press with the Fn held is a chord (its action, or nothing for a key out of the table). 1
+ * when the key was taken here. */
+static int chord_key(const struct profile *p, struct chord *c, int code, int value,
+		     const struct chord_entry *chords, int n, const char *hold_msg)
+{
+	const char *action;
+
+	if (code < 0 || code > KEY_MAX)
+		return 0;
+	if (value != 1 && c->swallow[code]) {
+		if (value == 0)
+			c->swallow[code] = 0;
+		return 1;
+	}
+	if (!c->fn_down || value != 1)
+		return 0;
+	/* hold_check runs first: a Fn held past fn_hold_ms shows the hint, then the chord takes
+	 * it away */
+	hold_check(p, c, now_ms(), hold_msg);
+	fn_used(c);
+	c->swallow[code] = 1;
+	action = chord_action(chords, n, code);
+	if (action)
+		send_all(action, 1);
+	return 1;	/* a chord out of the table is reserved: nothing */
+}
+
+/* ---- external pads (P-120): a Fn of their own on the central button ---- */
+
+#define MAX_EXTERNALS 8
+#define EXT_PHYS "lume-input/fn"	/* the phys of a clone: never taken, never hidden */
+#define EXT_FF_MAX 16			/* force feedback effects a clone offers */
+
+struct external {
+	int fd;		/* the pad, grabbed; -1: a free slot */
+	int out;	/* its clone (uinput; in the tests a file) */
+	int ff;		/* the clone passes force feedback back to the pad */
+	dev_t rdev;	/* the node (a test FIFO: its inode) */
+	ino_t ino;
+	char name[128];
+	struct chord c;
+	unsigned char down[KEY_MAX + 1];	/* keys the clone shows as held */
+	int hat_out[2];	/* ABS_HAT0X/Y as the clone shows them */
+	int hat_in[2];	/* their direction as read (the nav of a capture) */
+	int ff_id[EXT_FF_MAX];	/* effect of the clone -> effect of the pad (-1: none) */
+};
+
+static struct external ext[MAX_EXTERNALS];
+static const char *ext_dir = "/dev/input";
+static int ext_test;	/* --external DIR: FIFOs and files instead of devices and uinput */
+static int ext_ino = -1;	/* inotify on ext_dir */
 
 /* The "nav" word of a key during a capture (the gamepad codes and the VM keyboard of
  * lume-ui's input.rs); NULL for a key that navigates nothing. */
@@ -1533,19 +1653,58 @@ static void reply_start(unsigned int seq)
 		reply_finish();
 }
 
-/* Releases every key the virtual device shows as held; the number released. */
-static int release_held(int out)
+/* Releases every key a device shows as held; the number released. */
+static int release_held_to(int out, unsigned char *down)
 {
 	int released = 0;
 
 	for (int k = 0; k <= KEY_MAX; k++)
-		if (out_down[k]) {
-			emit(out, EV_KEY, (unsigned short)k, 0);
+		if (down[k]) {
+			emit_to(out, down, EV_KEY, (unsigned short)k, 0);
 			released++;
 		}
 	if (released)
-		emit(out, EV_SYN, SYN_REPORT, 0);
+		emit_to(out, down, EV_SYN, SYN_REPORT, 0);
 	return released;
+}
+
+static int release_held(int out)
+{
+	return release_held_to(out, out_down);
+}
+
+/* Nothing stays held on an external pad's clone: its keys up and its hat centred. The number
+ * of keys released. */
+static int ext_release(struct external *e)
+{
+	int released = release_held_to(e->out, e->down), moved = 0;
+
+	for (int a = 0; a < 2; a++)
+		if (e->hat_out[a]) {
+			emit_to(e->out, e->down, EV_ABS, (unsigned short)(ABS_HAT0X + a), 0);
+			e->hat_out[a] = 0;
+			moved = 1;
+		}
+	if (moved)
+		emit_to(e->out, e->down, EV_SYN, SYN_REPORT, 0);
+	return released;
+}
+
+/* Reads and drops everything queued on the external pads; the number of events dropped. */
+static int ext_drain(void)
+{
+	struct input_event ev[64];
+	int dropped = 0;
+
+	for (int i = 0; i < MAX_EXTERNALS; i++) {
+		ssize_t n;
+
+		if (ext[i].fd < 0)
+			continue;
+		for (int k = 0; k < 256 && (n = read(ext[i].fd, ev, sizeof(ev))) > 0; k++)
+			dropped += (int)((size_t)n / sizeof(ev[0]));
+	}
+	return dropped;
 }
 
 /* Fn back to rest; a hint on the screen goes away first. */
@@ -1782,6 +1941,9 @@ static int power_maybe_down(const struct profile *p)
 static void sleep_begin(unsigned int seq, struct chord *c)
 {
 	chord_reset(c);
+	for (int i = 0; i < MAX_EXTERNALS; i++)
+		if (ext[i].fd >= 0)
+			chord_reset(&ext[i].c);
 	pw.down = pw.held = pw.ignore = 0;
 	asleep = 1;
 	asleep_seq = seq;
@@ -1797,11 +1959,16 @@ static void sleep_end(unsigned int seq, const struct profile *p, struct chord *c
 	int dropped, released;
 
 	reply_finish();
-	dropped = drain(p);
+	dropped = drain(p) + ext_drain();
 	released = release_held(out);
 	tap_code = -1;	/* released above */
 	sync_axes(p, out);
 	chord_reset(c);
+	for (int i = 0; i < MAX_EXTERNALS; i++)
+		if (ext[i].fd >= 0) {
+			released += ext_release(&ext[i]);
+			chord_reset(&ext[i].c);
+		}
 	pw.down = pw.held = 0;
 	pw.ignore = power_maybe_down(p);
 	resumed_at = now_ms();
@@ -1930,8 +2097,6 @@ static void sleep_events(const struct profile *p, struct chord *c, int out)
 
 static void key_event(const struct profile *p, struct chord *c, int out, int code, int value)
 {
-	const char *action;
-
 	if (code == KEY_POWER) {
 		power_key(value);
 		return;
@@ -1949,37 +2114,11 @@ static void key_event(const struct profile *p, struct chord *c, int out, int cod
 		return;
 	}
 	if (p->fn >= 0 && code == p->fn) {
-		/* the Fn key never goes out; repeats are dropped */
-		if (value == 1) {
-			c->fn_down = 1;
-			c->fn_used = c->fn_held = 0;
-			c->fn_since = now_ms();
-		} else if (value == 0 && c->fn_down) {
-			if (c->fn_held)
-				send_all("fn_release", 1);
-			else if (!c->fn_used)
-				send_all("fn_tap", 1);
-			c->fn_down = c->fn_used = c->fn_held = 0;
-		}
+		fn_key(c, value);
 		return;
 	}
-	if (value != 1 && c->swallow[code]) {
-		/* the repeats and the release of a chord's key */
-		if (value == 0)
-			c->swallow[code] = 0;
+	if (chord_key(p, c, code, value, p->chords, p->nchords, p->hold_msg))
 		return;
-	}
-	if (c->fn_down && value == 1) {
-		/* hold_check runs first: a Fn held past fn_hold_ms shows the hint, then the
-		 * chord takes it away */
-		hold_check(p, c, now_ms());
-		fn_used(c);
-		c->swallow[code] = 1;
-		action = chord_action(p, code);
-		if (action)
-			send_all(action, 1);
-		return;	/* a chord out of the table is reserved: nothing */
-	}
 	if (capture_fd >= 0) {
 		/* D11: nothing reaches the game; the menu gets the navigation */
 		const char *nav = nav_word(code);
@@ -2002,8 +2141,11 @@ static void capture_start(int fd, int out)
 	capture_seen = now_ms();
 	if (capture_fd == fd)
 		return;	/* the renewal of every second */
-	/* nothing stays held in the game */
+	/* nothing stays held in the game, on any pad */
 	released = release_held(out);
+	for (int i = 0; i < MAX_EXTERNALS; i++)
+		if (ext[i].fd >= 0)
+			released += ext_release(&ext[i]);
 	capture_fd = fd;
 	logline("capture on (%d key(s) released)", released);
 }
@@ -2046,7 +2188,10 @@ static void timers(const struct profile *p, struct chord *c, int out)
 {
 	long long now = now_ms();
 
-	hold_check(p, c, now);
+	hold_check(p, c, now, p->hold_msg);
+	for (int i = 0; i < MAX_EXTERNALS; i++)
+		if (ext[i].fd >= 0)
+			hold_check(p, &ext[i].c, now, p->ext_hold_msg);
 	power_check(now);
 	cal_tick(p, out, now);
 	if (wait_seq && now >= wait_deadline)
@@ -2073,6 +2218,11 @@ static int next_timer(const struct profile *p, const struct chord *c, int base)
 	d = hold_due(p, c, now);
 	if (d >= 0 && (t < 0 || d < t))
 		t = d;
+	for (int i = 0; i < MAX_EXTERNALS; i++) {
+		d = ext[i].fd >= 0 ? hold_due(p, &ext[i].c, now) : -1;
+		if (d >= 0 && (t < 0 || d < t))
+			t = d;
+	}
 	if (tap_code >= 0) {
 		d = tap_at > now ? tap_at - now : 0;
 		if (t < 0 || d < t)
@@ -2158,11 +2308,418 @@ static int forward(const struct profile *p, struct chord *c, const struct source
 	return 0;
 }
 
+/* ---- external pads: found, taken, re-sent and let go (P-120) ---- */
+
+static int bit_set(const unsigned char *bits, int n)
+{
+	return (bits[n / 8] >> (n % 8)) & 1;
+}
+
+/* The pads lume-input takes: on USB or Bluetooth (the built-in controls are on the host bus,
+ * the virtual gamepad on the virtual one), not a clone of ours, with the central button and a
+ * gamepad button. A pad without the central button is left to the games as it is. */
+static int external_pad(int bus, const char *phys, const unsigned char *keys)
+{
+	return (bus == BUS_USB || bus == BUS_BLUETOOTH) && strcmp(phys, EXT_PHYS) != 0 &&
+	       bit_set(keys, BTN_MODE) && (bit_set(keys, BTN_SOUTH) || bit_set(keys, BTN_TRIGGER));
+}
+
+/* What a device is: its bus, name, phys and keys. 0 when it could be read. */
+static int device_caps(int fd, int *bus, char *name, size_t name_size, char *phys, size_t phys_size,
+		       unsigned char *keys, size_t keys_size)
+{
+	struct input_id id;
+
+	memset(keys, 0, keys_size);
+	name[0] = phys[0] = 0;
+	if (ioctl(fd, EVIOCGID, &id) < 0 || ioctl(fd, EVIOCGBIT(EV_KEY, keys_size), keys) < 0)
+		return -1;
+	*bus = id.bustype;
+	if (ioctl(fd, EVIOCGNAME(name_size - 1), name) < 0)
+		name[0] = 0;
+	if (ioctl(fd, EVIOCGPHYS(phys_size - 1), phys) < 0)
+		phys[0] = 0;
+	name[name_size - 1] = phys[phys_size - 1] = 0;
+	return 0;
+}
+
+/* --probe: the udev rule asks whether a node is a pad we take (exit 0) or not (1). */
+static int probe(const char *path)
+{
+	unsigned char keys[KEY_MAX / 8 + 1];
+	char name[128], phys[64];
+	int bus, fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC), take;
+
+	if (fd < 0)
+		return 1;
+	take = device_caps(fd, &bus, name, sizeof(name), phys, sizeof(phys), keys, sizeof(keys)) == 0 &&
+	       external_pad(bus, phys, keys);
+	close(fd);
+	return take ? 0 : 1;
+}
+
+/* The clone of a pad: the same name, ids, keys (the central button too, or RetroArch's
+ * button indices of the pad would shift), axes with their ranges, relative axes and
+ * properties; force feedback when the pad has it and could be opened for writing. */
+static int ext_clone(int fd, const char *name, int *ff)
+{
+	unsigned char evb[EV_MAX / 8 + 1] = { 0 }, keyb[KEY_MAX / 8 + 1] = { 0 };
+	unsigned char absb[ABS_MAX / 8 + 1] = { 0 }, relb[REL_MAX / 8 + 1] = { 0 };
+	unsigned char propb[INPUT_PROP_MAX / 8 + 1] = { 0 }, ffb[FF_MAX / 8 + 1] = { 0 };
+	struct uinput_setup setup;
+	struct input_id id;
+	int u, effects = 0;
+
+	*ff = 0;
+	if (ioctl(fd, EVIOCGID, &id) < 0 || ioctl(fd, EVIOCGBIT(0, sizeof(evb)), evb) < 0)
+		return -1;
+	u = open("/dev/uinput", O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (u < 0)
+		return -1;
+	ioctl(u, UI_SET_EVBIT, EV_SYN);
+	if (bit_set(evb, EV_KEY) && ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keyb)), keyb) >= 0) {
+		ioctl(u, UI_SET_EVBIT, EV_KEY);
+		for (int k = 0; k <= KEY_MAX; k++)
+			if (bit_set(keyb, k))
+				ioctl(u, UI_SET_KEYBIT, k);
+	}
+	if (bit_set(evb, EV_ABS) && ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(absb)), absb) >= 0) {
+		ioctl(u, UI_SET_EVBIT, EV_ABS);
+		for (int a = 0; a <= ABS_MAX; a++) {
+			struct uinput_abs_setup abs = { .code = (unsigned short)a };
+
+			if (bit_set(absb, a) && ioctl(fd, EVIOCGABS(a), &abs.absinfo) >= 0)
+				ioctl(u, UI_ABS_SETUP, &abs);
+		}
+	}
+	if (bit_set(evb, EV_REL) && ioctl(fd, EVIOCGBIT(EV_REL, sizeof(relb)), relb) >= 0) {
+		ioctl(u, UI_SET_EVBIT, EV_REL);
+		for (int r = 0; r <= REL_MAX; r++)
+			if (bit_set(relb, r))
+				ioctl(u, UI_SET_RELBIT, r);
+	}
+	if (ioctl(fd, EVIOCGPROP(sizeof(propb)), propb) >= 0)
+		for (int q = 0; q <= INPUT_PROP_MAX; q++)
+			if (bit_set(propb, q))
+				ioctl(u, UI_SET_PROPBIT, q);
+	if (bit_set(evb, EV_FF) && (fcntl(fd, F_GETFL) & O_ACCMODE) == O_RDWR &&
+	    ioctl(fd, EVIOCGBIT(EV_FF, sizeof(ffb)), ffb) >= 0 && ioctl(fd, EVIOCGEFFECTS, &effects) >= 0 &&
+	    effects > 0) {
+		ioctl(u, UI_SET_EVBIT, EV_FF);
+		for (int f = 0; f <= FF_MAX; f++)
+			if (bit_set(ffb, f))
+				ioctl(u, UI_SET_FFBIT, f);
+		*ff = 1;
+	}
+	ioctl(u, UI_SET_PHYS, EXT_PHYS);
+	memset(&setup, 0, sizeof(setup));
+	setup.id = id;
+	memcpy(setup.name, name, strnlen(name, sizeof(setup.name) - 1));	/* uinput's limit */
+	setup.ff_effects_max = *ff ? (unsigned int)(effects < EXT_FF_MAX ? effects : EXT_FF_MAX) : 0;
+	if (ioctl(u, UI_DEV_SETUP, &setup) < 0 || ioctl(u, UI_DEV_CREATE) < 0) {
+		close(u);
+		*ff = 0;
+		return -1;
+	}
+	return u;
+}
+
+/* The capabilities of a test pad: the code names in DIR/<name>.caps. */
+static int test_caps(const char *name, unsigned char *keys, size_t size)
+{
+	char path[512], word[64];
+	FILE *f;
+
+	memset(keys, 0, size);
+	snprintf(path, sizeof(path), "%s/%s.caps", ext_dir, name);
+	f = fopen(path, "re");
+	if (!f)
+		return -1;
+	while (fscanf(f, "%63s", word) == 1) {
+		int code = parse_code(word);
+
+		if (code >= 0 && (size_t)code / 8 < size)
+			keys[code / 8] |= (unsigned char)(1 << (code % 8));
+	}
+	fclose(f);
+	return 0;
+}
+
+/* The pad is gone (or the daemon ends): the hint goes away, nothing stays held in the game,
+ * the clone goes away. */
+static void ext_close(struct external *e, const char *why)
+{
+	chord_reset(&e->c);
+	ext_release(e);
+	if (!ext_test)
+		ioctl(e->out, UI_DEV_DESTROY);
+	close(e->out);
+	close(e->fd);
+	logline("external pad \"%s\" %s", e->name, why);
+	e->fd = e->out = -1;
+	e->ff = 0;
+}
+
+/* A node that appeared (or changed): taken when it is an external pad not taken yet. */
+static void ext_open(const char *file)
+{
+	unsigned char keys[KEY_MAX / 8 + 1];
+	char path[512], name[128], phys[64] = "";
+	struct external *e = NULL;
+	struct stat st;
+	int fd, bus = BUS_USB, out, ff = 0;
+
+	snprintf(path, sizeof(path), "%s/%s", ext_dir, file);
+	if (stat(path, &st) < 0)
+		return;
+	for (int i = 0; i < MAX_EXTERNALS; i++) {
+		struct input_id id;
+
+		if (ext[i].fd < 0) {
+			if (!e)
+				e = &ext[i];
+			continue;
+		}
+		if (ext_test ? ext[i].ino != st.st_ino : ext[i].rdev != st.st_rdev)
+			continue;
+		/* the same node: ours already, unless the pad behind it went away unseen */
+		if (ext_test || ioctl(ext[i].fd, EVIOCGID, &id) >= 0)
+			return;
+		ext_close(&ext[i], "gone");
+		if (!e)
+			e = &ext[i];
+	}
+	if (ext_test) {
+		snprintf(name, sizeof(name), "%.*s", (int)(strlen(file) - 3), file);
+		if (test_caps(name, keys, sizeof(keys)) < 0)
+			return;
+		fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	} else {
+		/* read-write: the force feedback goes back to the pad */
+		fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0)
+			fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	}
+	if (fd < 0)
+		return;
+	if (!ext_test && device_caps(fd, &bus, name, sizeof(name), phys, sizeof(phys), keys, sizeof(keys)) < 0) {
+		close(fd);
+		return;
+	}
+	if (!external_pad(bus, phys, keys)) {
+		close(fd);
+		return;
+	}
+	if (!e) {
+		logline("external pad \"%s\" not taken: %d pads already", name, MAX_EXTERNALS);
+		close(fd);
+		return;
+	}
+	if (!ext_test && ioctl(fd, EVIOCGRAB, 1) < 0) {
+		logline("external pad \"%s\" not taken: cannot grab it (%s)", name, strerror(errno));
+		close(fd);
+		return;
+	}
+	if (ext_test) {
+		char out_path[512];
+
+		snprintf(out_path, sizeof(out_path), "%s/%s.out", ext_dir, name);
+		out = open(out_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	} else {
+		out = ext_clone(fd, name, &ff);
+	}
+	if (out < 0) {
+		logline("external pad \"%s\" not taken: no clone (%s)", name, strerror(errno));
+		close(fd);	/* the grab ends with it */
+		return;
+	}
+	memset(e, 0, sizeof(*e));
+	e->fd = fd;
+	e->out = out;
+	e->ff = ff;
+	e->rdev = st.st_rdev;
+	e->ino = st.st_ino;
+	snprintf(e->name, sizeof(e->name), "%s", name);
+	for (int k = 0; k < EXT_FF_MAX; k++)
+		e->ff_id[k] = -1;
+	logline("external pad \"%s\" taken: its central button is its Fn%s", name,
+		ff ? ", force feedback passed on" : "");
+}
+
+/* The events of an external pad: everything to its clone but the central button, its Fn; a
+ * capture turns the buttons and the hat into "nav". -1 when the pad is gone. */
+static int ext_forward(const struct profile *p, struct external *e)
+{
+	struct input_event ev[64];
+	ssize_t n = read(e->fd, ev, sizeof(ev));
+
+	if (n < 0)
+		return errno == EAGAIN || errno == EINTR ? 0 : -1;
+	if (n == 0)
+		return -1;
+	if (asleep)
+		return 0;	/* D11: read and dropped until the resume */
+	for (size_t i = 0; i < (size_t)n / sizeof(ev[0]) && e->fd >= 0; i++) {
+		int code = ev[i].code, value = ev[i].value;
+
+		switch (ev[i].type) {
+		case EV_KEY:
+			if (code == BTN_MODE) {
+				fn_key(&e->c, value);
+				break;
+			}
+			if (chord_key(p, &e->c, code, value, p->ext_chords, p->next_chords, p->ext_hold_msg))
+				break;
+			if (capture_fd >= 0) {
+				const char *nav = nav_word(code);
+
+				if (nav && value != 0)
+					capture_send(nav);
+				break;
+			}
+			if (value != 1 && code <= KEY_MAX && !e->down[code])
+				break;	/* the repeat or release of a press the game never got */
+			emit_to(e->out, e->down, EV_KEY, (unsigned short)code, value);
+			break;
+		case EV_ABS:
+			if (code == ABS_HAT0X || code == ABS_HAT0Y) {
+				int a = code - ABS_HAT0X, dir = value > 0 ? 1 : value < 0 ? -1 : 0;
+
+				if (capture_fd >= 0 && dir && dir != e->hat_in[a])
+					capture_send(a ? (dir < 0 ? "nav up" : "nav down")
+						       : (dir < 0 ? "nav left" : "nav right"));
+				e->hat_in[a] = dir;
+				if (capture_fd >= 0)
+					break;
+				e->hat_out[a] = value;
+			}
+			if (capture_fd < 0)
+				emit_to(e->out, e->down, EV_ABS, (unsigned short)code, value);
+			break;
+		case EV_REL:
+			if (capture_fd < 0)
+				emit_to(e->out, e->down, EV_REL, (unsigned short)code, value);
+			break;
+		case EV_SYN:
+			if (code == SYN_REPORT)
+				emit_to(e->out, e->down, EV_SYN, SYN_REPORT, 0);
+			break;
+		}
+	}
+	return 0;
+}
+
+/* The force feedback a game asks of a clone, passed on to the pad: the upload and erase
+ * requests of uinput (the clone's effect ids mapped to the pad's) and the play events. */
+static void ext_ff(struct external *e)
+{
+	struct input_event ev;
+
+	while (read(e->out, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
+		if (ev.type == EV_UINPUT && ev.code == UI_FF_UPLOAD) {
+			struct uinput_ff_upload up = { .request_id = (unsigned int)ev.value };
+			struct ff_effect effect;
+			int id;
+
+			if (ioctl(e->out, UI_BEGIN_FF_UPLOAD, &up) < 0)
+				continue;
+			id = up.effect.id;
+			effect = up.effect;
+			effect.id = id >= 0 && id < EXT_FF_MAX ? (short)e->ff_id[id] : -1;
+			if (id < 0 || id >= EXT_FF_MAX) {
+				up.retval = -EINVAL;
+			} else if (ioctl(e->fd, EVIOCSFF, &effect) < 0) {
+				up.retval = -errno;
+			} else {
+				up.retval = 0;
+				e->ff_id[id] = effect.id;
+			}
+			ioctl(e->out, UI_END_FF_UPLOAD, &up);
+		} else if (ev.type == EV_UINPUT && ev.code == UI_FF_ERASE) {
+			struct uinput_ff_erase er = { .request_id = (unsigned int)ev.value };
+
+			if (ioctl(e->out, UI_BEGIN_FF_ERASE, &er) < 0)
+				continue;
+			er.retval = 0;
+			if (er.effect_id < EXT_FF_MAX && e->ff_id[er.effect_id] >= 0) {
+				if (ioctl(e->fd, EVIOCRMFF, e->ff_id[er.effect_id]) < 0)
+					er.retval = -errno;
+				e->ff_id[er.effect_id] = -1;
+			}
+			ioctl(e->out, UI_END_FF_ERASE, &er);
+		} else if (ev.type == EV_FF) {
+			/* play/stop an effect (its id mapped), or the gain and autocenter as they are */
+			struct input_event to = { .type = EV_FF, .code = ev.code, .value = ev.value };
+
+			if (ev.code < FF_GAIN) {
+				if (ev.code >= EXT_FF_MAX || e->ff_id[ev.code] < 0)
+					continue;
+				to.code = (unsigned short)e->ff_id[ev.code];
+			}
+			if (write(e->fd, &to, sizeof(to)) != (ssize_t)sizeof(to))
+				continue;	/* the pad is going away: the next read says so */
+		}
+	}
+}
+
+/* Does a name in the watched folder look like a pad node? */
+static int ext_candidate(const char *file)
+{
+	size_t n = strlen(file);
+
+	return ext_test ? n > 3 && !strcmp(file + n - 3, ".ev") : !strncmp(file, "event", 5);
+}
+
+/* The nodes already there (at start). */
+static void ext_scan(void)
+{
+	DIR *dir = opendir(ext_dir);
+	struct dirent *d;
+
+	if (!dir)
+		return;
+	while ((d = readdir(dir)))
+		if (ext_candidate(d->d_name))
+			ext_open(d->d_name);
+	closedir(dir);
+}
+
+/* Watch the folder of the nodes: a node created, or its owner changed by udev right after. */
+static void ext_watch(void)
+{
+	ext_ino = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	if (ext_ino < 0 || inotify_add_watch(ext_ino, ext_dir, IN_CREATE | IN_ATTRIB | IN_MOVED_TO) < 0) {
+		logline("no watch on %s: external pads are not taken (%s)", ext_dir, strerror(errno));
+		if (ext_ino >= 0)
+			close(ext_ino);
+		ext_ino = -1;
+		return;
+	}
+	ext_scan();
+}
+
+static void ext_events(void)
+{
+	char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+	ssize_t n;
+
+	while ((n = read(ext_ino, buf, sizeof(buf))) > 0)
+		for (char *at = buf; at < buf + n;) {
+			const struct inotify_event *ev = (const struct inotify_event *)(void *)at;
+
+			at += sizeof(*ev) + ev->len;
+			if (ev->len && ext_candidate(ev->name))
+				ext_open(ev->name);
+		}
+}
+
 static void usage(void)
 {
 	fprintf(stderr,
 		"usage: " PROG " --profile FILE [--socket PATH] [--timeout SECONDS]\n"
 		"       " PROG " --profile FILE --test OUT --source NAME=PATH... [--socket PATH]\n"
+		"                  [--external DIR]\n"
+		"       " PROG " --probe DEVICE\n"
 		"       " PROG " --list\n");
 }
 
@@ -2180,6 +2737,11 @@ int main(int argc, char **argv)
 		if (!strcmp(argv[i], "--list")) {
 			list_devices();
 			return 0;
+		} else if (i + 1 < argc && !strcmp(argv[i], "--probe")) {
+			return probe(argv[i + 1]);
+		} else if (i + 1 < argc && !strcmp(argv[i], "--external")) {
+			ext_dir = argv[++i];
+			ext_test = 1;
 		} else if (i + 1 < argc && !strcmp(argv[i], "--profile")) {
 			profile_path = argv[++i];
 		} else if (i + 1 < argc && !strcmp(argv[i], "--socket")) {
@@ -2196,10 +2758,12 @@ int main(int argc, char **argv)
 			return 2;
 		}
 	}
-	if (!profile_path) {
+	if (!profile_path || (ext_test && !test_out)) {
 		usage();
 		return 2;
 	}
+	for (int i = 0; i < MAX_EXTERNALS; i++)
+		ext[i].fd = ext[i].out = -1;
 	if (load_profile(profile_path, &p) < 0)
 		return 1;
 	sigaction(SIGTERM, &sa, NULL);
@@ -2249,10 +2813,14 @@ int main(int argc, char **argv)
 		logline("\"%s\" from %d of %d source(s), socket %s, volume %s", p.name, found, p.nsrc,
 			sock_path, p.mixer_step ? p.mixer_ctl : "off");
 	}
+	/* the external pads after the virtual gamepad: it is there before any clone */
+	if (!test_out || ext_test)
+		ext_watch();
 
 	while (!stop) {
-		struct pollfd fds[MAX_SOURCES + 2 + MAX_CLIENTS];
-		int src_idx[MAX_SOURCES], n = 0, live = 0;
+		struct pollfd fds[MAX_SOURCES + 3 + MAX_CLIENTS + 2 * MAX_EXTERNALS];
+		int src_idx[MAX_SOURCES], ext_at[MAX_EXTERNALS], ext_ff_at[MAX_EXTERNALS];
+		int n = 0, live = 0, cl_start, cl_end, ext_watch_at = -1;
 
 		for (int s = 0; s < p.nsrc; s++) {
 			if (p.src[s].fd < 0)
@@ -2265,8 +2833,25 @@ int main(int argc, char **argv)
 			break;
 		fds[n++] = (struct pollfd){ .fd = lfd, .events = POLLIN };
 		fds[n++] = (struct pollfd){ .fd = ino_fd, .events = POLLIN };
+		cl_start = n;
 		for (int i = 0; i < nclients; i++)
 			fds[n++] = (struct pollfd){ .fd = clients[i], .events = POLLIN };
+		cl_end = n;
+		if (ext_ino >= 0) {
+			ext_watch_at = n;
+			fds[n++] = (struct pollfd){ .fd = ext_ino, .events = POLLIN };
+		}
+		for (int i = 0; i < MAX_EXTERNALS; i++) {
+			ext_at[i] = ext_ff_at[i] = -1;
+			if (ext[i].fd < 0)
+				continue;
+			ext_at[i] = n;
+			fds[n++] = (struct pollfd){ .fd = ext[i].fd, .events = POLLIN };
+			if (ext[i].ff) {
+				ext_ff_at[i] = n;
+				fds[n++] = (struct pollfd){ .fd = ext[i].out, .events = POLLIN };
+			}
+		}
 		/* a timeout only while a timer runs (Fn held, a tap, a capture) */
 		if (poll(fds, n, next_timer(&p, &chord, test_out ? 50 : -1)) < 0) {
 			if (errno == EINTR)
@@ -2294,10 +2879,28 @@ int main(int argc, char **argv)
 		/* the phases of lume-sleep */
 		if (ino_fd >= 0 && (fds[live + 1].revents & POLLIN))
 			sleep_events(&p, &chord, out);
+		/* the external pads: their events, the force feedback asked of their clones, the
+		 * ones gone, then the new ones */
+		for (int i = 0; i < MAX_EXTERNALS; i++) {
+			short r;
+
+			if (ext_at[i] < 0 || ext[i].fd < 0)
+				continue;
+			r = fds[ext_at[i]].revents;
+			if (!((r & POLLIN) && ext_forward(&p, &ext[i]) == 0) &&
+			    (r & (POLLIN | POLLERR | POLLHUP | POLLNVAL))) {
+				ext_close(&ext[i], "gone");
+				continue;
+			}
+			if (ext_ff_at[i] >= 0 && (fds[ext_ff_at[i]].revents & POLLIN))
+				ext_ff(&ext[i]);
+		}
+		if (ext_watch_at >= 0 && (fds[ext_watch_at].revents & POLLIN))
+			ext_events();
 		/* the clients' messages; a client that hung up (lume-run between two games). A
 		 * message above may have dropped a client and moved the others: each polled slot
 		 * is looked up again by its descriptor */
-		for (int at = live + 2; at < n; at++) {
+		for (int at = cl_start; at < cl_end; at++) {
 			char buf[128];
 			ssize_t got;
 			int i;
@@ -2322,6 +2925,9 @@ int main(int argc, char **argv)
 		if (lfd >= 0 && (fds[live].revents & POLLIN))
 			accept_client(lfd);
 	}
+	for (int i = 0; i < MAX_EXTERNALS; i++)
+		if (ext[i].fd >= 0)
+			ext_close(&ext[i], "let go (lume-input ends)");
 	if (!test_out)
 		ioctl(out, UI_DEV_DESTROY);
 	close(out);

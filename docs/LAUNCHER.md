@@ -72,6 +72,60 @@ A busca ignora maiúsculas e acentos e exige todas as palavras: "super bros" ach
 Ports ou um emulador travado. Primeiro o programa recebe um pedido para sair (o RetroArch grava o
 save interno nessa hora); se não sair em alguns segundos, ele e tudo o que abriu são encerrados.
 
+### Controle externo: o botão central é o Fn dele (P-120)
+
+Num controle externo (USB pela OTG; Bluetooth quando a P-67 existir) que tem **botão central**
+(o botão Xbox, o Home dos 8BitDo, o PS), esse botão faz o papel do Fn, com os botões **do
+próprio controle**: tocar abre o menu do Lume (no jogo e no launcher), segurar mostra a dica,
+central + B abre o menu do RetroArch, central + Start encerra o jogo, e os outros atalhos da
+tabela acima valem do mesmo jeito (central + R1, L1, Y, X; os outros ficam reservados). O B e o
+Y são os dos rótulos de um controle Xbox (`BTN_EAST` e `BTN_WEST`). O botão central nunca chega
+ao jogo nem ao RetroArch. Cada controle externo tem o seu Fn, e o Fn do console continua igual:
+dois Fn ao mesmo tempo valem cada um sozinho (o central de um controle não transforma em atalho
+os botões de outro). Com o menu do Lume aberto, o direcional (também o digital em forma de
+chapéu) e os botões A e B do controle externo navegam nele. Um controle **sem** botão central
+fica como sempre foi, sem Fn.
+
+Como funciona (para quem programa; `aports/lume-input/input.c`, regra em
+`61-lume-input.rules`):
+
+- **Quem é externo:** um dispositivo de entrada no barramento USB ou Bluetooth, com `BTN_MODE`
+  e um botão de controle (`BTN_SOUTH` ou `BTN_TRIGGER`), que não seja uma cópia do próprio
+  `lume-input`. Os controles do console (barramento do host) e o controle virtual (barramento
+  virtual) nunca entram. O `lume-input` observa `/dev/input` (inotify) e olha tudo o que já
+  estava lá ao subir, depois de criar o controle virtual.
+- **Captura e cópia:** o controle externo é agarrado (`EVIOCGRAB`) e ganha uma **cópia própria**
+  pelo `uinput`, com o mesmo nome, os mesmos ids (barramento, fabricante, produto, versão) e as
+  mesmas capacidades (botões, eixos com as faixas, propriedades), com `phys` `lume-input/fn`. O
+  `BTN_MODE` continua declarado na cópia (sem ele os índices dos botões que o RetroArch dá ao
+  controle mudariam), mas nunca é enviado. Assim a autoconfiguração do RetroArch acha o perfil do
+  controle como antes. A vibração que o jogo pede à cópia vai ao controle (os pedidos de
+  `upload`/`erase` do `uinput`, com os ids dos efeitos traduzidos).
+- **Jogadores:** a cópia é um controle separado, não entra no controle virtual do console
+  (que é o jogador 1); cada controle externo continua sendo um jogador do RetroArch (2, 3...).
+  Conectado com um jogo aberto, ele entra na primeira porta livre, como antes. Ao abrir um jogo
+  com o controle já conectado, a ordem das portas é a da lista do `udev` (ordenada pelo
+  caminho do dispositivo), como antes desta mudança, que já não fixava o console no jogador 1;
+  fixar isso é uma decisão à parte (reserva de porta do RetroArch).
+- **O nó original some para os jogos:** a regra do udev apaga o `ID_INPUT_JOYSTICK` do nó real
+  quando `lume-input --probe <nó>` diz que ele é um controle que o `lume-input` pega (o mesmo
+  teste do daemon), antes de o RetroArch ver o nó; sem isso o controle ocuparia duas portas. A
+  cópia fica em `/devices/virtual` e nunca é escondida. Se o `lume-input` não conseguir pegar
+  um controle escondido (não deu para agarrar, sem `uinput`), ele fica sem jogo e o log diz
+  `not taken` (ver `docs/LOGS.md`).
+- **Desconectar:** o controle que some no meio de um gesto tira a dica da tela
+  (`fn_release`) e solta na cópia os botões e o chapéu que estavam apertados antes de ela
+  sumir; o RetroArch vê a cópia sair como via o controle sair. Plugar de novo cria outra cópia.
+- **Sono e menu:** dormindo, o controle externo é lido e descartado como o do console; na volta
+  a cópia solta o que ficou apertado. Com o menu do Lume aberto (captura), nada do controle
+  externo chega ao jogo, os botões apertados são soltos e os botões e o chapéu viram `nav`.
+- **Atalhos:** os do perfil que são botões de controle (os mesmos do console, na mesma ordem);
+  um perfil sem eles (o teclado da `vm`) dá ao controle externo a tabela de controle dos
+  consoles. A dica (`fn_hold ...`) do controle externo não traz o `Vol=brightness`, porque ele
+  não tem teclas de volume.
+- **Testes:** `tests/unit/test_lume_input.py` roda o daemon com `--external <pasta>`: cada
+  controle é um FIFO `<nome>.ev` com as capacidades em `<nome>.caps` e a cópia em `<nome>.out`.
+
 ## Suspender e desligar pelo botão de energia
 
 - **Tocar** no botão de energia (soltar antes de 1 s) suspende o console, com o launcher ou
