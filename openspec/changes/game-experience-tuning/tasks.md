@@ -326,6 +326,18 @@ O Lume não tem suporte a Atari (nenhum core nem sistema no catálogo). Pedido d
 - [ ] 16.1 Aport do `stella` libretro (commit fixo do upstream, `sha512sums`) e do build `_lume` com as flags de CPU de cada console, no padrão dos outros `libretro-*-lume` (id, `.so` e pacote com o sufixo `_lume`, `.info` com `(Lume)`), nos três arches; **não** entra no `rootfs/packages.txt` nem no `systems.json`. Verificação: testes de aport (`tests/unit/test_aports.py` e afins) passando, e um teste que garante que o pacote não está na imagem enquanto a P-132 estiver aberta.
 - [ ] 16.2 `lume pkg` dos dois pacotes nos três arches. Verificação: `.so` e `.info` em cada pacote, sem erro de build.
 
+## 17. Gerar a imagem inteira sem ajuda: `lume doctor`, `lume release` e o passo a passo (pedido do usuário, 2026-11-23)
+
+Pedido do usuário: regenerar a imagem e tudo que a envolve só com a CLI e os argumentos do README, sem precisar do Claude. A CLI já gera tudo (`lume build console` monta as imagens de container, o kernel, os pacotes e o cartão; `lume flash` grava), mas nada confere os pré-requisitos antes (o build falha no meio) e o README não tem um caminho único do clone ao cartão. Modelo aprovado: `sonnet`.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda | Janela |
+|---|---|---|---|---|---|---|
+| 17.1 | — | — | AG | sonnet (aprovado pelo usuário, 2026-11-23) | 9 | |
+| 17.2 | 17.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 9 | |
+
+- [ ] 17.1 (a) `lume doctor`: confere e explica, com a correção de cada item, `podman` rootless, o `qemu-user` no binfmt para armv7 e aarch64, o `.venv`/`uv`, o espaço livre do disco do cache (o README fala em ~17 GB), as áreas de boot de fábrica (no `.cache/vendor/` ou pelas variáveis `LUME_GA36_FACTORY`/`LUME_R36S_FACTORY`), a árvore do git sem alterações não commitadas (aviso), e sai com código 0 só com tudo certo; (b) `lume release`: roda o `doctor`, o `build console` (com `--lang`, `--clean` e `--jobs` repassados) e, com `--flash /dev/sdX`, o `flash console --full` no fim (com a confirmação do `flash`, ou `--yes`); com `--roms <pasta>` copia jogos livres de exemplo (`var/roms_default/`) para a `ROMS` do cartão gravado; (c) README: seção "Gerar tudo do zero" com o passo a passo do clone ao cartão (requisitos, `uv sync`, áreas de fábrica na primeira vez, `lume doctor`, `lume release`, gravar e primeiro boot), e a referência de cada argumento. Verificação: testes de unidade do `doctor` (cada falha simulada dá a mensagem e o código certos) e do `release` (a sequência de chamadas, sem build de verdade), e `pytest tests/unit` passando.
+- [ ] 17.2 Prova: `uv run lume doctor` e `uv run lume release` (sem `--flash`) num build de verdade, seguindo só o README. Verificação: o build termina e o `doctor` não aponta nada; o tempo anotado.
+
 ## Workflow follow-up
 
 - Branch `feature/game-experience-tuning` a partir da `main`; merge na `main` por PR com squash, só quando o usuário pedir.
