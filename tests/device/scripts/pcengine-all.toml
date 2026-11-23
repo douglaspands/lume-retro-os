@@ -1,0 +1,152 @@
+description = "TurboGrafx-16: every game of the test set opens in mednafen_pce_fast, keeps running 20 s with the default audio driver and closes (game-experience-tuning, 2026-11-22; no game is named)."
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "open pcengine game 1"
+type = "open_game"
+system = "pcengine"
+position = 1
+
+[[step]]
+name = "game 1 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 1"
+type = "close_game"
+
+[[step]]
+name = "open pcengine game 2"
+type = "open_game"
+system = "pcengine"
+position = 2
+
+[[step]]
+name = "game 2 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 2"
+type = "close_game"
+
+[[step]]
+name = "open pcengine game 3"
+type = "open_game"
+system = "pcengine"
+position = 3
+
+[[step]]
+name = "game 3 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 3"
+type = "close_game"
+
+[[step]]
+name = "open pcengine game 4"
+type = "open_game"
+system = "pcengine"
+position = 4
+
+[[step]]
+name = "game 4 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 4"
+type = "close_game"
+
+[[step]]
+name = "open pcengine game 5"
+type = "open_game"
+system = "pcengine"
+position = 5
+
+[[step]]
+name = "game 5 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 5"
+type = "close_game"
+
+[[step]]
+name = "open pcengine game 6"
+type = "open_game"
+system = "pcengine"
+position = 6
+
+[[step]]
+name = "game 6 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 6"
+type = "close_game"
+
+[[step]]
+name = "open pcengine game 7"
+type = "open_game"
+system = "pcengine"
+position = 7
+
+[[step]]
+name = "game 7 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 7"
+type = "close_game"
+
+[[step]]
+name = "open pcengine game 8"
+type = "open_game"
+system = "pcengine"
+position = 8
+
+[[step]]
+name = "game 8 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 8"
+type = "close_game"
+
+[[step]]
+name = "open pcengine game 9"
+type = "open_game"
+system = "pcengine"
+position = 9
+
+[[step]]
+name = "game 9 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 9"
+type = "close_game"
+
+[[step]]
+name = "open pcengine game 10"
+type = "open_game"
+system = "pcengine"
+position = 10
+
+[[step]]
+name = "game 10 runs in mednafen_pce_fast after 20 s"
+type = "sh"
+command = "sleep 20; pgrep -x retroarch >/dev/null && cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game OK pcengine retroarch ' | grep ' start' | tail -n 1 | grep -q ' mednafen_pce_fast start'"
+
+[[step]]
+name = "close game 10"
+type = "close_game"
