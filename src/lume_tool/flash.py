@@ -61,6 +61,11 @@ MIN_ROMS = 131072                   # 64 MiB, as the initramfs
 CATALOG = REPO_ROOT / "aports/lume-games/files/usr/share/lume/systems.json"
 FACTORY = REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume/factory"
 BASE_FOLDERS = ("bios", "saves", "states", "screenshots", "system")
+# systems whose roms/<id>/ comes ready for the games: an empty gamelist.xml and images/
+# (game-experience-tuning 18.1); the same list as GAMELIST_SYSTEMS in initramfs/lib/storage.sh
+GAMELIST_SYSTEMS = ("ports",)
+# EMPTY of lume-index (lume/lume-index/src/gamelist.rs), the format the launcher reads
+EMPTY_GAMELIST = '<?xml version="1.0"?>\n<gameList>\n</gameList>\n'
 
 
 class FlashError(RuntimeError):
@@ -137,7 +142,8 @@ def populate_roms(root: Path, language: str = lang.DEFAULT) -> None:
 
     roms/<id> for every system of the catalog and the base folders (make_folders in the
     initramfs), and system/retroarch/ from the factory config with the build's language
-    (what lume-persist seeds on a card without system/retroarch/).
+    (what lume-persist seeds on a card without system/retroarch/). The gamelists come
+    after the games are copied: ready_gamelists.
     """
     ids = [s["id"] for s in json.loads(CATALOG.read_text())["systems"]]
     for sid in ids:
@@ -156,6 +162,21 @@ def populate_roms(root: Path, language: str = lang.DEFAULT) -> None:
             text = re.sub(r'^user_language = .*$', f'user_language = "{retro}"', text,
                           flags=re.M)
         dest.write_text(text)
+
+
+def ready_gamelists(root: Path) -> None:
+    """An empty gamelist.xml and images/ in roms/<id>/ of the GAMELIST_SYSTEMS of the catalog,
+    as the first boot makes them (make_folders in the initramfs). Never over what is there,
+    so it runs after copy_roms: a gamelist of the copied set wins."""
+    ids = {s["id"] for s in json.loads(CATALOG.read_text())["systems"]}
+    for sid in GAMELIST_SYSTEMS:
+        folder = root / "roms" / sid
+        if sid not in ids:
+            continue
+        (folder / "images").mkdir(parents=True, exist_ok=True)
+        gamelist = folder / "gamelist.xml"
+        if not gamelist.exists():
+            gamelist.write_text(EMPTY_GAMELIST)
 
 
 def copy_roms(src: Path, root: Path) -> int:
@@ -236,6 +257,7 @@ def _create_roms(device: str, img: Path, language: str, roms: Path | None = None
     populate_roms(Path(mp), language)
     if roms is not None:
         print(f"ROMS: copied {copy_roms(roms, Path(mp))} file(s) from {roms}")
+    ready_gamelists(Path(mp))
     subprocess.run(["sync", "-f", mp], check=False, env=_ENV)
     subprocess.run(["udisksctl", "unmount", "-b", node], check=True,
                    stdout=subprocess.DEVNULL, env=_ENV)
