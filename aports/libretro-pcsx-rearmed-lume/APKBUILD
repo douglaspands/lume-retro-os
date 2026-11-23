@@ -57,6 +57,9 @@ build() {
 	if [ -n "$_lume_flags" ]; then
 		export CFLAGS="$CFLAGS $_lume_flags"
 		export CXXFLAGS="$CXXFLAGS $_lume_flags"
+		# and in the LDFLAGS: a core whose Makefile links with -flto (Stella) makes its code at
+		# the link, which would otherwise fall back to the distro default (armv7: no NEON)
+		export LDFLAGS="$LDFLAGS $_lume_flags"
 	fi
 	_upstream_build
 }
