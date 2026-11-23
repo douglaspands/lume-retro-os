@@ -173,7 +173,7 @@ Validação do usuário (2026-11-20): "está tudo funcionando, posso dar como va
 ## 8. Vencedores na imagem
 
 - [x] 8.1 Gravar os ajustes aceitos: chaves por core e por console no `retroarch-core.keys`, `.opt` de fábrica por core, `[runner.env]` do `love.toml`; `docs/tuning/README.md` explica o método e liga os relatórios, como base da P-10. Verificação: testes de unidade conferem que cada chave e opção gravada tem linha "aceito" no relatório do console dela.
-- [ ] 8.2 Segundo build e conferência (J3) nos dois consoles: cada core roda com os ajustes e repete as métricas do relatório dentro do ruído medido. Verificação: uma linha "conferido" por core e console em `docs/tuning/<console>.md`.
+- [ ] 8.2 (build `20261123-014204` feito pelo `lume release` em 2026-11-23, 55 min 57 s, sem erro, pico de 81,8 °C sem pausas; leva o Atari, Ports/PortMaster, as correções da 9.6 e a do Reiniciar do menu do Fn; falta gravar com o `lume push` e conferir nos dois consoles.) Segundo build e conferência (J3) nos dois consoles: cada core roda com os ajustes e repete as métricas do relatório dentro do ruído medido. Verificação: uma linha "conferido" por core e console em `docs/tuning/<console>.md`.
 
 ## 9. Investigação e distribuição
 
