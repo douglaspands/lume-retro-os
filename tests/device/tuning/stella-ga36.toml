@@ -1,0 +1,15 @@
+# Stella upstream against its _lume build (CPU flags) on the Atari 2600 (game-experience-tuning
+# 16.4, P-132): six games of the user's set, spread over the list (the DPC-chip one among them).
+# The A runs are the upstream core (the default of the RAM-only catalog of the test), the B runs
+# the _lume core for that game only. No game is named.
+# Run: .venv/bin/python tests/device/tuning_ab.py stella-ga36 --console ga36 --measure 60
+description = "Atari 2600: stella against stella_lume"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "stella"
+system = "atari2600"
+positions = [4, 8, 11, 12, 13, 14]
+
+[[core.variant]]
+core = "stella_lume"
