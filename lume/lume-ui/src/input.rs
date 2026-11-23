@@ -364,12 +364,13 @@ pub fn serve_socket(fd: &OwnedFd, level: &mut impl FnMut(Level) -> Option<u8>, s
         }
         let Ok(text) = std::str::from_utf8(&buf[..n as usize]) else { continue };
         match lume_core::input::parse(text) {
-            Some(Message::Volume) => {
+            // the launcher reads the level itself (the percent in the message is for lume-run)
+            Some(Message::Volume(_)) => {
                 if let Some(v) = level(Level::Volume) {
                     send(Sock::Level(Level::Volume, v));
                 }
             }
-            Some(Message::Brightness) => {
+            Some(Message::Brightness(_)) => {
                 if let Some(v) = level(Level::Brightness) {
                     send(Sock::Level(Level::Brightness, v));
                 }
@@ -411,7 +412,7 @@ mod tests {
         let mut fds = [0; 2];
         assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_SEQPACKET, 0, fds.as_mut_ptr()) }, 0);
         let (ours, daemon) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-        for m in [&b"quit"[..], b"volume", b"other", b"brightness", b"volume"] {
+        for m in [&b"quit"[..], b"volume", b"other", b"brightness 40", b"volume 55"] {
             assert_eq!(unsafe { libc::send(daemon.as_raw_fd(), m.as_ptr().cast(), m.len(), 0) }, m.len() as isize);
         }
         drop(daemon); // the daemon went away: serve returns

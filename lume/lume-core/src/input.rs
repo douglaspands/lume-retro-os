@@ -5,7 +5,7 @@
 //! ```text
 //! daemon -> client   quit | app_menu | save_state | load_state | screenshot | hud
 //!                    fn_tap | fn_hold <button>=<action>... | fn_release
-//!                    volume | brightness
+//!                    volume [<pct>] | brightness [<pct>]
 //!                    nav up|down|left|right|a|b          (only to the capturing client)
 //!                    power_tap | power_hold | suspend <seq> | resume <seq>   (sleep, D11)
 //! client -> daemon   tap KEY_<name> | capture on | capture off | suspend_ok <seq>
@@ -75,8 +75,11 @@ pub enum Message {
     FnTap,
     FnHold(Vec<HoldEntry>),
     FnRelease,
-    Volume,
-    Brightness,
+    /// after a volume key: the new level in percent (game-experience-tuning 18.5), None from
+    /// an older daemon or when it could not read the level
+    Volume(Option<u8>),
+    /// after Fn + a volume key: the new backlight level in percent, as Volume
+    Brightness(Option<u8>),
     Nav(Nav),
     /// `power_tap`, `power_hold`, `suspend <seq>`, `resume <seq>` (device-fixes D11).
     Sleep(crate::sleep::Notice),
@@ -95,8 +98,8 @@ pub fn parse(msg: &str) -> Option<Message> {
     Some(match (word, rest) {
         ("fn_tap", "") => Message::FnTap,
         ("fn_release", "") => Message::FnRelease,
-        ("volume", "") => Message::Volume,
-        ("brightness", "") => Message::Brightness,
+        ("volume", pct) => Message::Volume(level(pct)?),
+        ("brightness", pct) => Message::Brightness(level(pct)?),
         ("fn_hold", table) => Message::FnHold(
             table
                 .split_whitespace()
@@ -118,6 +121,34 @@ pub fn parse(msg: &str) -> Option<Message> {
         (w, "") => Message::Action(Action::parse(w)?),
         _ => return None,
     })
+}
+
+/// The percent after `volume` / `brightness`: Some(None) for the bare word, Some(Some(p))
+/// for 0-100, None (an unknown message) for anything else.
+fn level(arg: &str) -> Option<Option<u8>> {
+    if arg.is_empty() {
+        return Some(None);
+    }
+    arg.parse::<u8>().ok().filter(|p| *p <= 100).map(Some)
+}
+
+/// Where lume-ui leaves the theme's colors of the level lines (`volume=rrggbb`,
+/// `brightness=rrggbb`), read by lume-input for RetroArch and by lume-run for lume-menu.
+pub fn level_colors_path() -> std::path::PathBuf {
+    crate::paths::storage().join("system/lume/level-colors")
+}
+
+/// The color of a level line from the text of `level-colors`: the brightness (`left`) or the
+/// volume; the defaults of lume-input when the file has no valid one (white, the accent blue).
+pub fn level_color(colors: &str, left: bool) -> String {
+    let key = if left { "brightness=" } else { "volume=" };
+    colors
+        .lines()
+        .filter_map(|l| l.strip_prefix(key))
+        .filter_map(|v| v.get(..6).filter(|h| h.chars().all(|c| c.is_ascii_hexdigit())))
+        .last()
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_else(|| (if left { "ffffff" } else { "4db3ff" }).into())
 }
 
 /// `tap KEY_<name>`: a press and a release of a keyboard key on the virtual device (a runner
@@ -152,8 +183,12 @@ mod tests {
         }
         assert_eq!(parse("fn_tap"), Some(Message::FnTap));
         assert_eq!(parse("fn_release"), Some(Message::FnRelease));
-        assert_eq!(parse("volume"), Some(Message::Volume));
-        assert_eq!(parse("brightness"), Some(Message::Brightness));
+        assert_eq!(parse("volume"), Some(Message::Volume(None)));
+        assert_eq!(parse("brightness"), Some(Message::Brightness(None)));
+        assert_eq!(parse("volume 0"), Some(Message::Volume(Some(0))));
+        assert_eq!(parse("volume 75\n"), Some(Message::Volume(Some(75))));
+        assert_eq!(parse("brightness 100"), Some(Message::Brightness(Some(100))));
+        assert_eq!(parse("brightness 5"), Some(Message::Brightness(Some(5))));
         assert_eq!(parse("nav up"), Some(Message::Nav(Nav::Up)));
         assert_eq!(parse("nav b"), Some(Message::Nav(Nav::B)));
     }
@@ -182,9 +217,22 @@ mod tests {
 
     #[test]
     fn unknown_messages_are_ignored() {
-        for m in ["", "reboot", "nav sideways", "quit now", "fn_tap 2", "QUIT", "suspend", "resume 0", "power_tap x"] {
+        for m in ["", "reboot", "nav sideways", "quit now", "fn_tap 2", "QUIT", "suspend", "resume 0", "power_tap x",
+                  "volume 101", "volume -1", "volume x", "brightness 50 x", "brightness 5.5"] {
             assert_eq!(parse(m), None, "{m:?}");
         }
+    }
+
+    #[test]
+    fn level_colors_come_from_the_file_or_the_defaults() {
+        let text = "volume=AABBCC\nbrightness=123456\n";
+        assert_eq!(level_color(text, false), "aabbcc");
+        assert_eq!(level_color(text, true), "123456");
+        assert_eq!(level_color("", false), "4db3ff");
+        assert_eq!(level_color("", true), "ffffff");
+        // a broken value is skipped, as lume-input does
+        assert_eq!(level_color("volume=12zz56\nbrightness=abc\n", false), "4db3ff");
+        assert_eq!(level_color("volume=12zz56\nbrightness=abc\n", true), "ffffff");
     }
 
     #[test]
