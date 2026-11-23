@@ -1,0 +1,11 @@
+description = "Suspends the console with the RTC test wake armed and checks it comes back by itself (game-experience-tuning 9.5; someone near the console: if it does not wake, press the power button)."
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "suspend and wake by the RTC after 20 s"
+type = "suspend"
+wake_after = 20
