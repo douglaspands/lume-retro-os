@@ -229,7 +229,10 @@ impl Run {
         };
         loop {
             proc::reap_some(&mut self.helpers);
-            let r = proc::poll(&[child.pidfd.as_raw_fd(), self.sig.as_raw_fd()], None);
+            // a pending helper (lume-index --touch) is reaped within a second of its end, not
+            // left a zombie until the interface exits (9.6); no helper, no wake-up at all
+            let wait = if self.helpers.is_empty() { None } else { Some(Duration::from_secs(1)) };
+            let r = proc::poll(&[child.pidfd.as_raw_fd(), self.sig.as_raw_fd()], wait);
             if r[0] {
                 return Some(proc::reap(child.pid));
             }
