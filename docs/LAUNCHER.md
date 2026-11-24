@@ -671,6 +671,21 @@ Nenhuma linha de log traz o nome de um jogo ou de um arquivo. Teste: `tests/port
 (bloco "port home") e `game_end_hook_runs_after_a_killed_game` em `lume/lume-run/tests/run.rs`.
 A prova no console (o save continua depois de desligar e ligar) está pendente.
 
+**O save na pasta do port vai logo para o cartão (tarefa 18.9).** O `savesync` só cuida de
+`saves/` e `states/`; o save de um port fica na pasta dele (`roms/ports/<pasta>/conf/`,
+`savedata/`...) e podia ficar no cache de página até o próximo `sync`, perdido num corte de
+energia. O `port-run` sobe, dentro do cgroup do jogo (morre com o port), o
+`/usr/libexec/lume/port-sync`, que faz `sync -f` em cada arquivo fechado depois de uma escrita (ou
+movido para lá) na **pasta do próprio port**, até 3 níveis abaixo. A pasta é a que tem o
+`port.json` que cita o script (port instalado pelo app PortMaster) ou, sem ele, a que tem o nome
+do script no jeito do PortMaster (`Algum Jogo.sh` → `algumjogo/`, só letras e números, sem
+diferença de maiúsculas); sem nenhuma, não há vigia. Nunca a `roms/ports/` inteira (o inotify
+precisa de um watch por pasta). Rede de segurança: o `lume-run` faz o `syncfs` de `/storage`
+(`sync -f /storage`) depois do fim de qualquer jogo. Sem escrita não há `sync`: o cartão não é
+acordado à toa, e nada muda no boot. Sem log (a pasta pode ter o nome do jogo). Teste: bloco
+"port-sync" de `tests/ports/test_ports.sh`. A prova no console (o save sobrevive a um corte de
+energia logo depois de salvar) está pendente.
+
 **O app PortMaster.** Não vem na imagem: o usuário copia a pasta `PortMaster/` e o
 `PortMaster.sh` da release do PortMaster para `ROMS/roms/ports/`, e o `PortMaster.sh` aparece em
 **Ports**. Ele acha a pasta de controle do Lume e roda o `utils/pm_launch.txt` dela, que abre o

@@ -1,0 +1,11 @@
+#!/bin/sh
+# inotifyd handler of port-sync: <event> <directory> <file>. No log line (the path may name a
+# game).
+. "${LUME_LIBSH:-/usr/libexec/lume/lib.sh}"
+note_new_dir "$1" "$2" "$3"
+case "$1" in
+w|y)
+	[ -f "$2/$3" ] || exit 0
+	sync -f "$2/$3"
+	;;
+esac

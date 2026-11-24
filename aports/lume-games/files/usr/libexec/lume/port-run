@@ -20,7 +20,7 @@
 #
 # usage: port-run SCRIPT
 # LUME_PORTS_CONTROL (the control folder), LUME_BASH (the shell), LUME_PERSONA (lume-persona),
-# LUME_PORT_HOME (port-home), LUME_LOVE (the LOVE binary of the notice), LUME_LIB (lib.sh) and
+# LUME_PORT_HOME (port-home), LUME_PORT_SYNC (port-sync), LUME_LOVE (the LOVE binary of the notice), LUME_LIB (lib.sh) and
 # LUME_UNAME_M change for the tests.
 set -u
 
@@ -138,6 +138,42 @@ HOMESYNC="${LUME_PORT_HOME:-/usr/libexec/lume/port-home}"
 if [ -x "$HOMESYNC" ]; then
 	"$HOMESYNC" restore
 	"$HOMESYNC" watch </dev/null >/dev/null 2>&1 &
+fi
+
+# The port's own folder ($GAMEDIR of a PortMaster script, which port-run cannot read before
+# the script runs): the folder whose port.json names this script (a port the PortMaster app
+# installed), else the folder named as the script in PortMaster's way ("Some Game.sh" ->
+# somegame/, letters and digits, any case). Nothing when there is none.
+port_dir() {
+	local pj d key
+	for pj in ./*/port.json; do
+		[ -f "$pj" ] || continue
+		[ "$pj" = "./PortMaster/port.json" ] && continue
+		grep -q -F "\"$name\"" "$pj" && { echo "$PWD/${pj#./}" | sed 's|/port.json$||'; return 0; }
+	done
+	key=$(printf '%s' "${name%.sh}" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9')
+	[ -n "$key" ] || return 0
+	for d in ./*/; do
+		[ -d "$d" ] || continue
+		d=${d%/}
+		d=${d#./}
+		[ "$d" = PortMaster ] && continue
+		if [ "$(printf '%s' "$d" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9')" = "$key" ]; then
+			echo "$PWD/$d"
+			return 0
+		fi
+	done
+	return 0
+}
+
+# Saves written in the port's folder go to the card at once (task 18.9): port-sync runs
+# `sync -f` on each file closed there, inside this game's cgroup, so it ends with the port.
+PORTSYNC="${LUME_PORT_SYNC:-/usr/libexec/lume/port-sync}"
+if [ -x "$PORTSYNC" ]; then
+	gamedir=$(port_dir)
+	if [ -n "$gamedir" ]; then
+		"$PORTSYNC" "$gamedir" </dev/null >/dev/null 2>&1 &
+	fi
 fi
 
 # The ArkOS persona (D19, task 18.7a): through lume-persona the built-in pad is ArkOS's

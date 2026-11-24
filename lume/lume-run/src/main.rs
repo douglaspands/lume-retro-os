@@ -193,6 +193,22 @@ fn power_end(l: &Launch) {
     }
 }
 
+/// The net under the saves (game-experience-tuning 18.9): after any end of a game, what it
+/// left in the page cache of the card goes to it (`sync -f /storage`, syncfs of LUME_STORAGE).
+/// Nothing dirty, nothing written: the card is not woken for nothing.
+fn sync_storage() {
+    let dir = env_path("LUME_STORAGE", "/storage");
+    match std::fs::File::open(&dir) {
+        Ok(f) => {
+            if unsafe { libc::syncfs(f.as_raw_fd()) } != 0 {
+                log(&format!("syncfs of the storage failed: {}", std::io::Error::last_os_error()));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => log(&format!("storage not synced: {e}")),
+    }
+}
+
 impl Run {
     fn from_env() -> std::io::Result<Run> {
         let runtime = match std::env::var_os("XDG_RUNTIME_DIR") {
@@ -417,6 +433,7 @@ impl Run {
         // the cgroup is empty (or given up on): every end path of a started game comes here
         power_end(l);
         self.game_end_hook(l);
+        sync_storage();
         let secs = started.elapsed().as_secs();
         let ok = matches!(exit, Exit::Code(0)) || end == End::QuitCombo || end == End::MenuQuit;
         self.events.game(ok, l, end.as_str(), &exit.describe(), secs);

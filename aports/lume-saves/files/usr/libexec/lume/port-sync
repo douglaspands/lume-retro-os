@@ -1,0 +1,22 @@
+#!/bin/sh
+# port-sync DIR (game-experience-tuning 18.9): the saves of a port on the card at once. For
+# every file closed after a write (or moved in) under the port's folder DIR, up to
+# PORTSYNC_DEPTH (3: conf/, savedata/ and their subfolders) levels deep, runs `sync -f` on
+# it, as savesync does for saves/ and states/. Started by port-run in the background, inside
+# the game's cgroup, so it ends with the port (Fn+Start, "End game", cgroup.kill); lume-run
+# syncs /storage when any game ends, the net for what this misses. Only the port's own
+# folder is watched, never all of roms/ports (inotify needs one watch per folder). Waits on
+# inotifyd with no process while nothing changes (watch_tree, game-governor D20); a sync only
+# follows a write, so the card is never woken for nothing. Nothing is logged: the folder may
+# name a game.
+# PORTSYNC_LIBEXEC, PORTHOME_RUN, LUME_LIBSH and PORTSYNC_DEPTH only change for the tests.
+LIBEXEC=${PORTSYNC_LIBEXEC:-/usr/libexec/lume}
+# the game user's state folder (/run/lume belongs to root), as port-home
+LUME_RUN=${PORTHOME_RUN:-/run/user/1000/lume}
+export LUME_RUN
+. "${LUME_LIBSH:-$LIBEXEC/lib.sh}"
+[ -n "${1:-}" ] && [ -d "$1" ] || exit 0
+echo $$ > "$LUME_RUN/portsync.pid"
+WATCH_NAME=portsync
+WATCH_DEPTH=${PORTSYNC_DEPTH:-3}
+watch_tree "$LIBEXEC/port-sync-event" wyn "$1"
