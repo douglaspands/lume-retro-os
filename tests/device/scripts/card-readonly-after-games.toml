@@ -1,0 +1,87 @@
+description = """game-experience-tuning 9.6: after a game and a port the launcher keeps no replaced \
+index file mapped, and /storage can go read-only (what lume-sleep does before the console \
+sleeps). Opens and closes the first game of a system and the first port, twice, then checks \
+the maps of lume-ui and tries the remount (back to read-write right after). No game is named."""
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "start from the launcher home"
+type = "home"
+
+[[step]]
+name = "open the first nes game"
+type = "open_game"
+system = "nes"
+position = 1
+
+[[step]]
+name = "let it run"
+type = "sh"
+command = "sleep 10"
+
+[[step]]
+name = "close the game"
+type = "close_game"
+
+[[step]]
+name = "the launcher is back and the index is touched"
+type = "sh"
+command = "sleep 8"
+
+[[step]]
+name = "back to the launcher home"
+type = "home"
+
+[[step]]
+name = "open the first port"
+type = "open_game"
+system = "ports"
+position = 1
+
+[[step]]
+name = "let the port run"
+type = "sh"
+command = "sleep 15"
+
+[[step]]
+name = "close the port"
+type = "close_game"
+
+[[step]]
+name = "the launcher is back and the index is touched again"
+type = "sh"
+command = "sleep 8"
+
+[[step]]
+name = "back to the launcher home again"
+type = "home"
+
+[[step]]
+name = "open the first nes game again"
+type = "open_game"
+system = "nes"
+position = 1
+
+[[step]]
+name = "let it run again"
+type = "sh"
+command = "sleep 10"
+
+[[step]]
+name = "close the game again"
+type = "close_game"
+
+[[step]]
+name = "settle"
+type = "sh"
+command = "sleep 8"
+
+[[step]]
+name = "lume-ui maps no deleted file of the card"
+type = "sh"
+command = "p=$(pidof lume-ui); grep /storage /proc/$p/maps | grep deleted; ! grep -q '/storage.*(deleted)' /proc/$p/maps"
+
+[[step]]
+name = "the card goes read-only and back"
+type = "sh"
+command = "sync; mount -o remount,ro /storage; r=$?; grep ' /storage ' /proc/mounts; mount -o remount,rw /storage; echo ro=$r; [ $r = 0 ]"

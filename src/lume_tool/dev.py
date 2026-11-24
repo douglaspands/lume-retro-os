@@ -189,6 +189,12 @@ class Pads:
     board: str          # "ga36", "r36s" or "vm"
     virtual: int        # event number of the pad published by lume-input
     kernel: int | None  # event number of the kernel pad (None when absent)
+    persona: bool = False  # the virtual pad is the ArkOS persona (a port runs, D19)
+
+
+# While a port runs, lume-input publishes the built-in pad as ArkOS's (game-experience-tuning
+# D19): other name, bus BUS_HOST, other codes. The Fn chords still go through the kernel pad.
+PERSONA_NAME = "GO-Super Gamepad"
 
 
 def find_pads(devices: list[InputDevice]) -> Pads:
@@ -200,6 +206,14 @@ def find_pads(devices: list[InputDevice]) -> Pads:
                            if k.name == KERNEL_NAME[board] and k.bus != BUS_VIRTUAL
                            and k.event is not None), None)
             return Pads(board, d.event, kernel)
+    persona = next((d for d in devices if d.name == PERSONA_NAME and d.bus == BUS_HOST
+                    and d.event is not None), None)
+    if persona is not None:
+        for board, name in KERNEL_NAME.items():
+            kernel = next((k.event for k in devices if k.name == name and k.bus != BUS_VIRTUAL
+                           and k.event is not None), None)
+            if kernel is not None:
+                return Pads(board, persona.event, kernel, persona=True)
     raise DevError("no virtual gamepad on the console (is lume-input running?)")
 
 
@@ -279,6 +293,9 @@ def build_script(steps: list[Step], pads: Pads, machine: str,
                 raise DevError("no kernel gamepad found for a chord with the hotkey")
             event, table = pads.kernel, BOARD_KERNEL_CODES[pads.board]
         else:
+            if pads.persona:
+                raise DevError("a port runs (the pad is ArkOS's): only chords with the hotkey "
+                               "can be pressed, e.g. fn+start")
             event, table = pads.virtual, BOARD_CODES[pads.board]
         missing = [b for b in s.buttons if b not in table]
         if missing:

@@ -128,6 +128,27 @@ def test_find_pads_r36s():
     assert pads == dev.Pads("r36s", virtual=4, kernel=1)
 
 
+GA36_PORT_DEVICES = """\
+I: Bus=0019 Vendor=0000 Product=0000 Version=0000
+N: Name="GA36-MB Gamepad"
+H: Handlers=js0 event2
+
+I: Bus=0019 Vendor=484b Product=1100 Version=0100
+N: Name="GO-Super Gamepad"
+H: Handlers=js2 event4
+"""
+
+
+def test_find_pads_while_a_port_runs():
+    # D19: the virtual pad is ArkOS's persona; Fn chords still go to the kernel pad
+    pads = dev.find_pads(dev.parse_input_devices(GA36_PORT_DEVICES))
+    assert pads == dev.Pads("ga36", virtual=4, kernel=2, persona=True)
+    script = dev.build_script(dev.parse_sequence("fn+start"), pads, "armv7l")
+    assert "/dev/input/event2" in script and "/dev/input/event4" not in script
+    with pytest.raises(dev.DevError, match="a port runs"):
+        dev.build_script(dev.parse_sequence("a"), pads, "armv7l")
+
+
 def test_find_pads_missing():
     with pytest.raises(dev.DevError):
         dev.find_pads(dev.parse_input_devices(GA36_DEVICES.split("\n\n")[0]))
