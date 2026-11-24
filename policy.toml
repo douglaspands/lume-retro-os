@@ -12,6 +12,9 @@ version = "0.1.0"
 # Como os agentes invocam o motor ctx neste projeto (usado nas instruções geradas em AGENTS.md/CLAUDE.md/GEMINI.md).
 # Padrão: ".venv/bin/ctx" (kit instalado no .venv do projeto; funciona em sandbox). Alternativa: "ctx" (uv tool install).
 runner = ".venv/bin/ctx"
+# "compact": the short instruction block (docs/ctx/MELHORIAS.md, M-15; local prototype in the
+# .venv until the hub takes it); "full" is the generator's default
+instructions = "compact"
 
 [commands]
 # Comandos aprovados automaticamente (allow) para autonomia ágil dentro do repositório.

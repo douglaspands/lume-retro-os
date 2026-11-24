@@ -294,7 +294,7 @@ O texto abaixo é a proposta original.
 
   Só a busca ampla conta como desvio. O relatório mostra as três contagens.
 
-### M-15. Custo fixo das instruções por sessão — proposta (desenho no hub)
+### M-15. Custo fixo das instruções por sessão — protótipo (`instructions = "compact"`, 2026-11-23)
 
 - **Problema:** o bloco gerado no `CLAUDE.md`/`AGENTS.md`/`GEMINI.md` custa ≈ 1.744 tokens por
   sessão, mais que todo o ganho medido por sessão (≈ 940). Boa parte repete o que o guardrail já
@@ -302,6 +302,20 @@ O texto abaixo é a proposta original.
 - **Mudança proposta:** bloco curto (Turno 1: `status`/`map`/`search`; `recall` em sessão retomada;
   "o guardrail explica o resto"). O detalhe fica na skill `workspace-ctx`, carregada só quando
   usada. O `evaluate` mede o custo pelo tamanho real do bloco gerado, por harness ativo.
+- **Protótipo (2026-11-23, pedido do usuário depois da avaliação do dia):** chave
+  `[ctx].instructions = "compact"` no `policy.toml`, lida por `generate_instructions_markdown` no
+  `.venv/…/ctx/policy.py` (mudança local, como a M-32; um `ctx upgrade` ou reinstalação desfaz e
+  volta o bloco longo). O bloco curto tem seis itens e começa pela regra que mais custou: **um
+  `deny` é definitivo, não reformular para contornar**. Ficam: comandos atômicos com os exemplos
+  certos, ferramentas de arquivo, toolchains, sem sondagem, o que pergunta, e o `ctx` em uma linha
+  (busca ampla pelo `ctx search`, alvo conhecido pelo `rg` direto, `recall` em sessão retomada).
+  Saem: a lista de binários (está no `.ctx/bins.json`), a tabela de receitas (o guardrail ensina
+  no bloqueio), Container-First/Btrfs e o detalhe do índice (skill `workspace-ctx`). Tamanho do
+  bloco no `CLAUDE.md`: de 65 linhas para 14, cerca de 60% menos texto. Aplicado com
+  `ctx rule sync` (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`).
+- **A medir:** o custo de instruções por sessão no próximo `evaluate` (o relatório ainda usa uma
+  estimativa fixa; ver a segunda parte desta proposta) e se os bloqueios de `file-tools` e
+  `coach:*` sobem sem o texto longo.
 
 ### M-16. Upstream sem projetos declarados e downloads repetidos — proposta (desenho no hub, com M-27)
 
@@ -573,6 +587,58 @@ O texto abaixo é a proposta original.
   `skills/**` no template padrão. **Próximo passo:** adicionar parser de transcripts do Antigravity
   (`<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`) em `ctx recall`
   e `ctx metrics` / `ctx evaluate` para medir adoção e economia também nas sessões do Antigravity.
+
+### M-33. O bloqueio de encadeamento ensina com o próprio comando e marca a repetição — feita (guardrail do projeto)
+
+- **Problema (avaliação de 2026-11-23):** `chaining` é o bloqueio mais caro (237×, ≈ 59.250
+  tokens) e **236 se repetiram na mesma sessão**: a mensagem genérica não ensinava, e o agente
+  tentava outra forma encadeada do mesmo comando. O mesmo vale, em menor escala, para
+  `file-tools:read` (73×) e `coach:git_log_unbounded` (23×).
+- **Feito (pedido do usuário: "ensinar o agente a respeitar decisões"), em `scripts/guardrail.py`:**
+  - `chaining_suggestion`: o `deny` de encadeamento traz o comando recusado já dividido em
+    chamadas numeradas, prontas para copiar (`1) git add a.txt 2) git commit -m 'x y'`); `cd X`
+    seguido de `git` vira `git -C X`; `||` e `&` ganham a nota do que fazer (`run_in_background`);
+    `$()`/crase: rodar antes o comando de dentro. Script citado em aspas simples para `ssh`/`sh -c`
+    continua liberado e nunca é dividido.
+  - `repeat_count` e `repeat_preamble`: o hook conta os bloqueios por sessão e por regra
+    (`session_id` do Claude Code, `conversationId` do Antigravity) em `.ctx/deny-sessions.json`,
+    só ids de regra e contagens, nunca o comando, as últimas 20 sessões. Da 2ª vez em diante, o
+    motivo começa com "BLOQUEIO REPETIDO (Nª vez nesta sessão…): é uma decisão fixa do usuário e
+    não muda com outra forma do mesmo comando". Vale para toda regra de `deny`.
+  - `log_denial` grava `"repeat": true` no `.ctx/events.jsonl` para o `evaluate` separar o
+    primeiro bloqueio (custo de ensinar) da repetição (ensino que falhou).
+  - O bloco curto de instruções (M-15) começa pela mesma regra: um `deny` é definitivo.
+  - Testes: `tests/unit/test_guardrail_chaining_coach.py` (divisão, `git -C`, `||`/`&`, `$()`,
+    script citado, contagem por sessão e por regra, nada do comando guardado).
+- **A medir:** bloqueios de `chaining` repetidos na mesma sessão no próximo `evaluate` (meta:
+  de 236/237 para menos da metade) e a média de bloqueios por sessão.
+- **Para o hub:** a divisão do comando e o aviso de repetição no gerador do `guardrail.py`; o
+  `evaluate` contando `repeat` direto do evento, sem reconstruir pela sessão.
+
+## Avaliação de 2026-11-23
+
+`ctx evaluate` (194 sessões): **não compensa**. Saldo ≈ −372.226 tokens estimados (−1.919 por
+sessão); ganho ≈ 75.250 (301 chamadas) contra custo ≈ 447.476 (instruções 1.804 por sessão +
+bloqueios 97.500). Por recurso:
+- **compensam:** recall (35 de 35 consultas com resultado) e upstream em cache (54 chamadas, 4
+  servidas do cache; ainda 19 downloads manuais repetidos);
+- **marginais:** fatos (18, 10 com a fonte alterada, 1 consulta), receitas (82 execuções, 73 ok,
+  4 chamadas economizadas) e o coaching do guardrail (390 bloqueios; média por sessão de 2,1 para
+  1,9);
+- **não compensa:** a busca (109 `ctx search` contra 11.484 `rg`/`grep`/`sed`, adoção de 1% por
+  chamada, 58 de 194 sessões; p95 de 1.727 ms). Boa parte desses `rg` é de alvo conhecido ou fora
+  do índice (M-14).
+
+Bloqueios por regra: `chaining` 237 (≈ 59.250 tokens), `file-tools:read` 73, `file-tools:write`
+27, `coach:git_log_unbounded` 23, `destructive:mkfs` 12, `destructive:rm` 6,
+`coach:tree_unbounded` 4; 236 repetidos na mesma sessão. Por modelo: Opus 118 sessões (adoção de
+51%), Sonnet 76 (22%); a comparação com e sem ctx (+399% de chamadas no Opus) mistura sessões de
+tamanhos muito diferentes (as de build e console são do Opus) e não serve de prova.
+
+Feito na sequência (pedido do usuário): M-33 (o bloqueio ensina com o comando e marca a
+repetição) e o protótipo da M-15 (bloco de instruções curto). Próximo passo: repetir o
+`evaluate` depois de algumas sessões e comparar o custo de instruções, os bloqueios repetidos e a
+média por sessão com os números acima.
 
 ## Avaliação de 2026-11-14
 

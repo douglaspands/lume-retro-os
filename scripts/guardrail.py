@@ -783,6 +783,99 @@ def deny(rule: str, message: str) -> tuple[str, str]:
     return "deny", f"{message} [regra: {rule}]"
 
 
+# M-33: the chaining deny shows the denied command already split, so the agent copies the right
+# form instead of trying another chained variant (237 chaining denies, 236 repeated in a session).
+SPLIT_MAX_PARTS = 6
+SPLIT_MAX_CHARS = 160
+
+
+def chaining_suggestion(cmd: str) -> str:
+    """The atomic calls that replace a chained command, ready to copy ("" when it cannot split)."""
+    if "$(" in cmd or "`" in cmd:
+        return (
+            " Para este comando: rode primeiro o que está dentro do `$(…)`/crase numa chamada e use a saída "
+            "na chamada seguinte (ou leia o valor com a ferramenta de leitura)."
+        )
+    tokens = tokenize(cmd.replace("\n", " ; "))
+    if not tokens:
+        return ""
+    parts: list[list[str]] = [[]]
+    ops: set[str] = set()
+    for t in tokens:
+        if t in CHAIN_TOKENS:
+            ops.add(t)
+            parts.append([])
+        else:
+            parts[-1].append(t)
+    parts = [p for p in parts if p]
+    if len(parts) < 2 or ops & {"(", ")"}:
+        return ""
+    calls: list[str] = []
+    cd_dir = ""
+    for p in parts:
+        if p[0] == "cd" and len(p) == 2:
+            cd_dir = p[1]
+            continue
+        if cd_dir and p[0] == "git":
+            p = ["git", "-C", cd_dir, *p[1:]]
+        text = shlex.join(p)
+        calls.append(text if len(text) <= SPLIT_MAX_CHARS else text[: SPLIT_MAX_CHARS - 1] + "…")
+    if not calls:
+        return ""
+    shown = " ".join(f"{i}) `{c}`" for i, c in enumerate(calls[:SPLIT_MAX_PARTS], 1))
+    more = f" (+{len(calls) - SPLIT_MAX_PARTS})" if len(calls) > SPLIT_MAX_PARTS else ""
+    notes = []
+    if cd_dir:
+        notes.append(f"sem o `cd`: caminhos absolutos ou relativos a `{cd_dir}` (o `git` já foi com `-C`)")
+    if "||" in ops:
+        notes.append("`||`: rode a seguinte só se a anterior falhar")
+    if "&" in ops:
+        notes.append("`&`: use run_in_background na chamada, não `&`")
+    tail = f" ({'; '.join(notes)})" if notes else ""
+    return f" Para este comando, chamadas separadas: {shown}{more}{tail}."
+
+
+# M-33: the same rule denied again in the same session is a decision the agent did not learn;
+# the reason says so before the rule's own text. Only rule ids and counts are kept, never commands.
+DENY_SESSIONS_KEEP = 20
+
+
+def repeat_count(session: str, rule: str) -> int:
+    """Counts this deny of `rule` in `session` (.ctx/deny-sessions.json); 0 when not tracked."""
+    if not session or not rule:
+        return 0
+    try:
+        path = WORKSPACE_ROOT / ".ctx" / "deny-sessions.json"
+        if not path.parent.is_dir():
+            return 0
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                data = {}
+        except (OSError, ValueError):
+            data = {}
+        entry = data.pop(session, {"rules": {}})
+        rules = entry.setdefault("rules", {})
+        rules[rule] = int(rules.get(rule, 0)) + 1
+        entry["ts"] = round(time.time(), 3)
+        data[session] = entry
+        keep = sorted(data.items(), key=lambda kv: kv[1].get("ts", 0))[-DENY_SESSIONS_KEEP:]
+        path.write_text(json.dumps(dict(keep)), encoding="utf-8")
+        return rules[rule]
+    except Exception:  # noqa: BLE001 - the counter is optional
+        return 0
+
+
+def repeat_preamble(rule: str, count: int) -> str:
+    if count < 2:
+        return ""
+    return (
+        f"BLOQUEIO REPETIDO ({count}ª vez nesta sessão, regra `{rule}`): é uma decisão fixa do usuário "
+        "(CLAUDE.md/AGENTS.md) e não muda com outra forma do mesmo comando. Não reformule para contornar; "
+        "use exatamente a forma indicada a seguir e mantenha-a no resto da sessão. "
+    )
+
+
 def rule_of(reason: str) -> str:
     m = RULE_TAG_RE.search(reason)
     return m.group(1) if m else ""
@@ -825,7 +918,7 @@ def evaluate_shell_command(
                 "Em aspas duplas, `$(…)` e crase rodam na máquina LOCAL antes do ssh/sh -c. Passe o script em aspas "
                 "simples (ex.: ssh host 'x=$(cmd) ; echo $x'), que ele vai inteiro para o outro shell.",
             )
-        return deny("chaining", CHAINING_MESSAGE)
+        return deny("chaining", CHAINING_MESSAGE + chaining_suggestion(cmd_clean))
 
     raw_tokens = tokenize(cmd_clean)
     if raw_tokens is None:
@@ -1147,7 +1240,7 @@ def with_hint(response: dict[str, Any], decision: str, hint: str | None, harness
     return response
 
 
-def log_denial(rule: str, harness: str, policy: dict[str, Any]) -> None:
+def log_denial(rule: str, harness: str, policy: dict[str, Any], repeat: bool = False) -> None:
     """Grava o bloqueio (só o id da regra, nunca o comando) no .ctx/events.jsonl. Best-effort: nunca falha."""
     try:
         if not policy.get("metrics", {}).get("events_log", True) or os.environ.get("CTX_EVENTS_LOG") == "0":
@@ -1156,6 +1249,8 @@ def log_denial(rule: str, harness: str, policy: dict[str, Any]) -> None:
         if not path.parent.is_dir():
             return
         event = {"ts": round(time.time(), 3), "cmd": "guardrail", "decision": "deny", "rule": rule or "?", "harness": harness}
+        if repeat:
+            event["repeat"] = True
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(event) + "\n")
     except Exception:  # noqa: BLE001 - métrica é opcional
@@ -1196,7 +1291,11 @@ def main() -> None:
         decision, reason = "allow", "Ferramenta padrão autorizada."
 
     if decision == "deny":
-        log_denial(rule_of(reason), harness, policy)
+        rule = rule_of(reason)
+        session = str(payload.get("session_id") or payload.get("conversationId") or "")
+        count = repeat_count(session, rule)
+        reason = repeat_preamble(rule, count) + reason
+        log_denial(rule, harness, policy, repeat=count > 1)
     response = format_response(harness, decision, reason, ask_fallback=ask_fallback)
     if kind == "shell" and decision != "deny":
         response = with_hint(response, decision, record_and_suggest(value, policy), harness)
