@@ -1,0 +1,200 @@
+#!/bin/sh
+# port-home (game-experience-tuning 18.8): the game user's home of the ports kept on the card.
+#
+#   port-home restore   card -> RAM, once per boot, run by port-run before the first port
+#   port-home watch     inotifyd + 2 s debounce, RAM -> card (atomic); started by port-run in
+#                       the background, inside the game's cgroup, so it ends with the port
+#   port-home flush     RAM -> card now: the game-end hook (lume-run, after any end of a port,
+#                       a kill included) and the session at power off
+#
+# /home/game is the RAM layer. A port that writes to ~/.local/share/<game> or ~/.config/<game>
+# without pointing XDG_* or HOME elsewhere (the PortMaster standard assumes a home that
+# persists, as /home/ark on ArkOS) gets those two trees mirrored in ROMS/system/home/, in the
+# model of lume-persist. Not mirrored: links (bind_directories / bind_files: the script makes
+# them again at every start, and exFAT cannot hold a link), the PortMaster link,
+# ~/.config/retroarch (lume-persist keeps it), temporary files (*.tmp.*) and files over
+# PORTHOME_MAX_KB (a warning in the log: they stay in RAM).
+#
+# Who writes: the game user. ROMS is mounted with uid=1000,gid=1000 (initramfs/init), so the
+# game user may write ROMS/system/home itself and no root daemon is needed. Every copy to the
+# card is a temporary file in the same folder, fsync, then a rename (atomic_copy of lib.sh):
+# a kill in the middle (Fn+Start, "End game": cgroup.kill) leaves an old file plus a
+# temporary, never a half-written save; the temporaries are removed by the next flush. The
+# watcher dies with the port, so the last write-back is made outside the game's cgroup: by
+# lume-run's game-end hook once the cgroup is empty, and by the session at power off.
+#
+# Nothing runs at boot (P-58): the restore is made by the first port of the boot. A flush
+# before that restore does nothing (the RAM home would otherwise empty the card). ROMS
+# read-only (lume-sleep, D11): the flush waits, with the dirty mark kept. No ROMS: the home
+# stays in RAM, with one line in the log. Game and file names never reach the log.
+#
+# The PORTHOME_* variables, LUME_LIBSH and MOUNTS_FILE only change for the tests.
+LIBEXEC=${PORTHOME_LIBEXEC:-/usr/libexec/lume}
+# the state of the game user (the marker, the dirty mark, the FIFO of watch_tree): /run/lume
+# belongs to root, and the session (root) reads the same path at power off
+LUME_RUN=${PORTHOME_RUN:-/run/user/1000/lume}
+export LUME_RUN
+. "${LUME_LIBSH:-$LIBEXEC/lib.sh}"
+
+HOMEDIR=${PORTHOME_HOME:-/home/game}
+MOUNT=${PORTHOME_MOUNT:-/storage}
+CARD=${PORTHOME_CARD:-$MOUNT/system/home}
+MAX_KB=${PORTHOME_MAX_KB:-8192}
+DEBOUNCE=${PORTHOME_DEBOUNCE:-2}
+RESTORED=$LUME_RUN/porthome.restored
+DIRTY=$LUME_RUN/porthome.dirty
+# the mirrored trees, relative to the home
+TREES=".local/share .config"
+
+storage_ok() { mountpoint -q "$MOUNT"; }
+# ROMS writable (the same test as lume-persist: read-only while the console sleeps, D11)
+storage_rw() {
+	local dev mnt type opts rest
+	{
+		while read -r dev mnt type opts rest; do
+			[ "$mnt" = "$MOUNT" ] || continue
+			case ",$opts," in *,ro,*) return 1 ;; esac
+		done < "${MOUNTS_FILE:-/proc/mounts}"
+	} 2>/dev/null
+	return 0
+}
+
+# The regular files of tree $1 (relative paths), without the excluded parts; $2: "small"
+# (up to MAX_KB) or "big" (over it).
+files() {
+	local size
+	[ "$2" = big ] && size="+${MAX_KB}k" || size="-$((MAX_KB + 1))k"
+	(cd "$1" 2>/dev/null && find . \( -path ./retroarch -o -path ./PortMaster \) -prune \
+		-o -type f ! -name '*.tmp.*' -size "$size" -print)
+}
+
+# Copies the changed files of $1 to $2, atomically; with $3 = prune, removes from $2 what is
+# no longer in $1 (only files within the limit: a big file left on the card by hand stays).
+# Prints "<copied> <failed> <big>".
+copy_tree() {
+	local src="$1" dst="$2" big
+	big=$(files "$src" big | wc -l)
+	files "$src" small | {
+		n=0 f=0
+		while IFS= read -r rel; do
+			cmp -s "$src/$rel" "$dst/$rel" 2>/dev/null && continue
+			if atomic_copy "$src/$rel" "$dst/$rel" 2>/dev/null; then n=$((n + 1)); else f=$((f + 1)); fi
+		done
+		echo "$n $f $big"
+	}
+	[ "${3:-}" = prune ] && [ -d "$dst" ] || return 0
+	files "$dst" small | while IFS= read -r rel; do
+		[ -e "$src/$rel" ] || rm -f "$dst/$rel"
+	done
+	(cd "$dst" && find . -mindepth 1 -depth -type d) 2>/dev/null | while IFS= read -r rel; do
+		case "$rel" in ./retroarch|./retroarch/*|./PortMaster|./PortMaster/*) continue ;; esac
+		[ -d "$src/$rel" ] || rmdir "$dst/$rel" 2>/dev/null
+	done
+	return 0
+}
+
+# A warning only when the number changes (the debounced flush runs often).
+warn_once() {  # key count message
+	local f="$LUME_RUN/porthome.$1" old=""
+	[ -f "$f" ] && read -r old < "$f"
+	[ "$old" = "$2" ] && return 0
+	echo "$2" > "$f"
+	[ "$2" = 0 ] || log "port home: $3"
+}
+
+restore() {
+	local t big=0 fail=0
+	[ -e "$RESTORED" ] && return 0
+	if ! storage_ok; then
+		: > "$RESTORED"
+		log "port home: no ROMS, the home of the ports stays in RAM only"
+		return 0
+	fi
+	for t in $TREES; do
+		mkdir -p "$HOMEDIR/$t"
+		[ -d "$CARD/$t" ] || continue
+		# shellcheck disable=SC2046
+		set -- $(copy_tree "$CARD/$t" "$HOMEDIR/$t")
+		fail=$((fail + ${2:-0}))
+		big=$((big + ${3:-0}))
+	done
+	warn_once big-card "$big" "$big file(s) of ROMS/system/home over ${MAX_KB} KiB not restored"
+	# the marker only after a whole restore (a port killed during it, a full RAM): until
+	# then no flush runs, so a half-restored home never removes files from the card
+	if [ "$fail" -gt 0 ]; then
+		log "port home: $fail file(s) not restored; the home is not written back until a whole restore"
+		return 1
+	fi
+	: > "$RESTORED"
+	log "port home: restored from ROMS/system/home"
+}
+
+flush() {
+	local t big=0 fail=0 other
+	# never before the restore of this boot: the RAM home would empty the card
+	[ -e "$RESTORED" ] || return 0
+	storage_ok || return 0
+	if ! storage_rw; then
+		: > "$DIRTY"
+		return 1
+	fi
+	rm -f "$DIRTY"
+	# the temporaries a kill left in the middle of a copy
+	[ -d "$CARD" ] && find "$CARD" -type f -name '.*.tmp.*' -exec rm -f {} + 2>/dev/null
+	for t in $TREES; do
+		# a tree missing in RAM is never taken as "everything deleted"
+		[ -d "$HOMEDIR/$t" ] || continue
+		# shellcheck disable=SC2046
+		set -- $(copy_tree "$HOMEDIR/$t" "$CARD/$t" prune)
+		big=$((big + ${3:-0}))
+		fail=$((fail + ${2:-0}))
+	done
+	if [ "$fail" -gt 0 ]; then
+		# ROMS went read-only in the middle, or a name exFAT refuses: tried again later
+		: > "$DIRTY"
+		log "port home: $fail file(s) not written to ROMS/system/home"
+	fi
+	warn_once big "$big" "$big file(s) over ${MAX_KB} KiB stay in RAM only"
+	# the known limit: what a port writes to the home outside the two trees is not kept
+	other=$(cd "$HOMEDIR" 2>/dev/null && find . -mindepth 1 -maxdepth 1 ! -name .local ! -name .config \
+		! -name .cache ! -name '.ash_history' ! -name '.bash_history' | wc -l)
+	warn_once other "${other:-0}" "${other:-0} entr(y/ies) of the home outside .local/share and .config are not kept"
+	sync -f "$CARD" 2>/dev/null
+	[ "$fail" = 0 ]
+}
+
+# WATCH_TICK of watch_tree (as lume-persist): each "dirty" restarts a wait of DEBOUNCE
+# seconds; when it ends with no new change, RAM goes to the card. A dirty mark kept by a
+# read-only card is tried again at each idle timeout.
+tick() {
+	case $1 in
+	dirty) WATCH_WAIT=$DEBOUNCE ;;
+	'')
+		[ -e "$DIRTY" ] && flush
+		WATCH_WAIT=$WATCH_IDLE
+		;;
+	esac
+	return 0
+}
+
+[ -n "${PORTHOME_LIB:-}" ] && return 0   # tests: only the functions
+
+case "${1:-}" in
+restore) restore ;;
+flush) flush ;;
+watch)
+	[ -e "$RESTORED" ] && storage_ok || exit 0
+	echo $$ > "$LUME_RUN/porthome.pid"
+	# a write the port makes before inotifyd watches is caught by the first idle tick
+	: > "$DIRTY"
+	WATCH_TICK=tick
+	WATCH_NAME=porthome
+	set --
+	for t in $TREES; do
+		mkdir -p "$HOMEDIR/$t"
+		set -- "$@" "$HOMEDIR/$t"
+	done
+	watch_tree "$LIBEXEC/port-home-event" wymnd "$@"
+	;;
+*) echo "usage: $0 restore|watch|flush" >&2; exit 2 ;;
+esac

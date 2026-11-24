@@ -641,6 +641,36 @@ nunca veem a persona. Valores, das fontes oficiais (sem leitura do cartão de f�
   `lume-persona`, `vm`) o SDL não tem linha para o controle do console e usa a própria.
   `CFW_NAME` continua `Lume`.
 
+**Os saves dos ports (tarefa 18.8).** O padrão do PortMaster guarda o save na pasta do port
+(`$GAMEDIR/conf`, por `XDG_*` do script ou por `bind_directories`), no cartão, e continua assim.
+Um port que grava direto na home (`~/.local/share/<jogo>` ou `~/.config/<jogo>`) supõe uma home que
+persiste, como `/home/ark` no ArkOS; no Lume a `/home/game` é RAM. Por isso o conteúdo de
+`~/.local/share` e `~/.config` do usuário `game` é espelhado em **`ROMS/system/home/`**
+(`/usr/libexec/lume/port-home`, pacote `lume-saves`), com `HOME` e `XDG_*` sem mudança:
+
+- **volta para a RAM** pelo `port-run` antes do **primeiro port depois do boot** (nada novo no
+  boot, P-58);
+- **vai para o cartão** 2 s depois da última escrita, por um vigia que o `port-run` sobe dentro do
+  cgroup do jogo (morre com o port), e **ao fechar o port**, de qualquer jeito (fim normal,
+  Fn+Start, "Encerrar jogo"): o `lume-run` roda `/usr/libexec/lume/game-end port` fora do cgroup,
+  já vazio; o desligamento da sessão também grava. Cada arquivo vai por temporário + `rename` na
+  mesma pasta: um port morto no meio de uma cópia deixa o save anterior inteiro, nunca um pela
+  metade (o temporário some na gravação seguinte);
+- quem grava é o próprio usuário `game` (o exFAT de `ROMS` é montado com `uid=1000`), sem daemon
+  de root;
+- **fora do espelho:** os links (os `bind_directories`/`bind_files`, que o script refaz a cada
+  abertura; o exFAT não guarda link), o link `PortMaster`, `~/.config/retroarch` (o `lume-persist`
+  já guarda), os temporários (`*.tmp.*`) e arquivos acima de 8 MiB (ficam só na RAM, com um aviso
+  no log, para não encher a RAM do GA36);
+- com o cartão **só leitura** (o console dormindo, D11) a gravação espera, com a marca de sujo
+  mantida; **sem cartão** a home fica só na RAM, com uma linha no log;
+- **limite conhecido:** o que um port grava na home fora dessas duas pastas (por exemplo
+  `~/.jogo`) não persiste; o log diz quantos itens ficaram de fora, sem nomes.
+
+Nenhuma linha de log traz o nome de um jogo ou de um arquivo. Teste: `tests/ports/test_ports.sh`
+(bloco "port home") e `game_end_hook_runs_after_a_killed_game` em `lume/lume-run/tests/run.rs`.
+A prova no console (o save continua depois de desligar e ligar) está pendente.
+
 **O app PortMaster.** Não vem na imagem: o usuário copia a pasta `PortMaster/` e o
 `PortMaster.sh` da release do PortMaster para `ROMS/roms/ports/`, e o `PortMaster.sh` aparece em
 **Ports**. Ele acha a pasta de controle do Lume e roda o `utils/pm_launch.txt` dela, que abre o

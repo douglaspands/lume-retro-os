@@ -20,8 +20,8 @@
 #
 # usage: port-run SCRIPT
 # LUME_PORTS_CONTROL (the control folder), LUME_BASH (the shell), LUME_PERSONA (lume-persona),
-# LUME_LOVE (the LOVE binary of the notice), LUME_LIB (lib.sh) and LUME_UNAME_M change for the
-# tests.
+# LUME_PORT_HOME (port-home), LUME_LOVE (the LOVE binary of the notice), LUME_LIB (lib.sh) and
+# LUME_UNAME_M change for the tests.
 set -u
 
 rom="${1:-}"
@@ -127,6 +127,17 @@ if [ -n "$reason" ]; then
 		"${LUME_LOVE:-/usr/bin/love}" "$NOTICE" "$lang" "$reason" >/dev/null 2>&1
 	fi
 	exit 3
+fi
+
+# The port home (task 18.8): ~/.local/share and ~/.config of the game user come back from
+# ROMS/system/home before the first port of the boot, and a watcher started here, inside this
+# game's cgroup (it ends with the port, so nothing stays behind), writes them back 2 s after
+# the last change. The last write-back, after any end of the port (a kill too), is lume-run's
+# game-end hook, outside the cgroup (port-home has the details).
+HOMESYNC="${LUME_PORT_HOME:-/usr/libexec/lume/port-home}"
+if [ -x "$HOMESYNC" ]; then
+	"$HOMESYNC" restore
+	"$HOMESYNC" watch </dev/null >/dev/null 2>&1 &
 fi
 
 # The ArkOS persona (D19, task 18.7a): through lume-persona the built-in pad is ArkOS's

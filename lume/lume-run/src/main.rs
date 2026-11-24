@@ -21,7 +21,8 @@
 //!
 //! Environment (defaults in parentheses): LUME_UI (/usr/bin/lume-ui), LUME_INDEX
 //! (/usr/bin/lume-index), LUME_CGROUP (/sys/fs/cgroup/lume), LUME_INPUT_SOCK
-//! (/run/lume/input.sock), LUME_RA_PORT (55355), LUME_RUN (/run/lume), XDG_RUNTIME_DIR;
+//! (/run/lume/input.sock), LUME_RA_PORT (55355), LUME_RUN (/run/lume), LUME_GAME_END
+//! (/usr/libexec/lume/game-end), XDG_RUNTIME_DIR;
 //! for the game's environment (gameenv.rs) LUME_STORAGE (/storage), TIMEZONE_FILE
 //! (/etc/timezone) and ZONEINFO_DIR (/usr/share/zoneinfo).
 
@@ -55,6 +56,8 @@ const EXIT_MENU: i32 = 65;
 const EXIT_RESTART: i32 = 66;
 /// After cgroup.kill, how long the cgroup may take to empty
 const KILL_GRACE: Duration = Duration::from_secs(2);
+/// How long the next interface waits for the game-end hook (a few small files to the card)
+const GAME_END_WAIT: Duration = Duration::from_secs(10);
 
 fn log(msg: &str) {
     eprintln!("{PROG}: {msg}");
@@ -413,6 +416,7 @@ impl Run {
         drop(cg);
         // the cgroup is empty (or given up on): every end path of a started game comes here
         power_end(l);
+        self.game_end_hook(l);
         let secs = started.elapsed().as_secs();
         let ok = matches!(exit, Exit::Code(0)) || end == End::QuitCombo || end == End::MenuQuit;
         self.events.game(ok, l, end.as_str(), &exit.describe(), secs);
@@ -831,6 +835,32 @@ impl Run {
                 log("cgroup unavailable: killing the process group");
                 proc::kill_group(pid, libc::SIGKILL);
             }
+        }
+    }
+
+    /// The game-end hook (game-experience-tuning 18.8): LUME_GAME_END, else
+    /// /usr/libexec/lume/game-end, with the runner id, after any end of a game (a kill
+    /// included), outside the game's cgroup, which is empty by now. It writes back what the
+    /// game left in RAM (the port home). Waited for up to GAME_END_WAIT, then reaped in the
+    /// background; nothing when it is not installed.
+    fn game_end_hook(&mut self, l: &Launch) {
+        if l.menu {
+            return;
+        }
+        let hook = env_path("LUME_GAME_END", "/usr/libexec/lume/game-end");
+        if !hook.exists() {
+            return;
+        }
+        match proc::spawn(&[hook.to_string_lossy().into_owned(), l.runner.clone()]) {
+            Ok(c) => {
+                if proc::poll(&[c.pidfd.as_raw_fd()], Some(GAME_END_WAIT))[0] {
+                    proc::reap(c.pid);
+                } else {
+                    log("game-end hook still running: left in the background");
+                    self.helpers.push(c.pid);
+                }
+            }
+            Err(e) => log(&format!("game-end hook not started: {e}")),
         }
     }
 
