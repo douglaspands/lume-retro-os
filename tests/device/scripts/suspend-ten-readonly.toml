@@ -1,0 +1,93 @@
+description = """game-experience-tuning 9.5 and 9.6: ten suspends in a row woken by the RTC test \
+wake, five inside a game and five from the launcher, and none leaves the card writable while \
+the console sleeps (lume-sleep logs `sleep FAIL card:` when the read-only remount fails). \
+Someone near the console: if it does not wake, press the power button. No game is named."""
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "count the card failures before"
+type = "sh"
+command = "grep -c ' sleep FAIL card:' /storage/logs/events.log > /run/lume/test-card-fails || true; cat /run/lume/test-card-fails"
+
+[[step]]
+name = "start from the launcher home"
+type = "home"
+
+[[step]]
+name = "open the first nes game"
+type = "open_game"
+system = "nes"
+position = 1
+
+[[step]]
+name = "let it run"
+type = "sh"
+command = "sleep 8"
+
+[[step]]
+name = "in-game suspend 1"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "in-game suspend 2"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "in-game suspend 3"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "in-game suspend 4"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "in-game suspend 5"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "close the game"
+type = "close_game"
+
+[[step]]
+name = "the launcher is back"
+type = "sh"
+command = "sleep 8"
+
+[[step]]
+name = "back to the launcher home"
+type = "home"
+
+[[step]]
+name = "launcher suspend 1"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "launcher suspend 2"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "launcher suspend 3"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "launcher suspend 4"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "launcher suspend 5"
+type = "suspend"
+wake_after = 15
+
+[[step]]
+name = "no new card failure: the card was read-only in every sleep"
+type = "sh"
+command = "before=$(cat /run/lume/test-card-fails); now=$(grep -c ' sleep FAIL card:' /storage/logs/events.log); echo before=$before now=$now; grep ' sleep ' /storage/logs/events.log | tail -n 30; [ \"$now\" = \"$before\" ]"

@@ -85,3 +85,17 @@ command = "p=$(pidof lume-ui); grep /storage /proc/$p/maps | grep deleted; ! gre
 name = "the card goes read-only and back"
 type = "sh"
 command = "sync; mount -o remount,ro /storage; r=$?; grep ' /storage ' /proc/mounts; mount -o remount,rw /storage; echo ro=$r; [ $r = 0 ]"
+
+[[step]]
+name = "back to the launcher home before sleeping"
+type = "home"
+
+[[step]]
+name = "sleep and wake by the RTC after 20 s (someone near: the power key wakes it otherwise)"
+type = "suspend"
+wake_after = 20
+
+[[step]]
+name = "lume-sleep had the card read-only while the console slept"
+type = "sh"
+command = "tail -n 40 /storage/logs/events.log | grep ' sleep '; ! tail -n 40 /storage/logs/events.log | grep -q ' sleep FAIL card:'"
