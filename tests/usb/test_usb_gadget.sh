@@ -180,6 +180,28 @@ echo "not attached" > "$W/udc/musb-hdrc.2.auto/state"
 sleep 0.4
 check "pc: disconnect restarts lume-index once" '[ "$(grep -c "^rc-service lume-index restart$" "$LOG")" = 1 ] && grep -q "usb: PC disconnected (not attached): rescanning the game lists" $W/run.out'
 kill -TERM $RUN; wait $RUN
+
+### game-experience-tuning 9.7: the gadget left unbound (umtprd reopened FunctionFS) is bound
+### again, never while lume-sleep holds it
+mkdir -p "$W/sleep"
+echo "not attached" > "$W/udc/musb-hdrc.2.auto/state"
+rm -f "$EV"
+SLEEP_RUN="$W/sleep" $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+i=0; while [ ! -s "$G/UDC" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+echo "suspended 4 freeze" > "$W/sleep/sleep.status"
+echo "" > "$G/UDC"
+sleep 0.8
+check "unbound: left alone while lume-sleep has the console asleep" '[ -z "$(cat $G/UDC)" ]'
+echo awake > "$W/sleep/sleep.status"
+echo 123 > "$W/sleep/sleep.usb.pid"
+sleep 0.8
+check "unbound: left alone while lume-sleep's own rebind waits" '[ -z "$(cat $G/UDC)" ]'
+rm -f "$W/sleep/sleep.usb.pid"
+sleep 0.9
+check "unbound: bound again once awake with no rebind waiting" '[ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
+check "unbound: said and logged as a usb event" 'grep -q "usb: gadget bound again to musb-hdrc.2.auto (it was left unbound)" $W/run.out && grep -q "usb OK gadget bound again: it was left unbound" "$EV"'
+kill -TERM $RUN; wait $RUN
 rm -f "$W/udc/musb-hdrc.2.auto/state"
 
 ### USB network and root without a password (4.1, 4.2): the PC brings the NCM link up and down

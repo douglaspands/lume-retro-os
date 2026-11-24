@@ -513,6 +513,51 @@ pc_watch() {
 	return 0
 }
 
+# The gadget left unbound behind our back (game-experience-tuning 9.7): FunctionFS unbinds
+# the gadget from the UDC when umtprd closes and opens its ep0 again, as umtprd does after
+# an MTP session cut short (seen on the GA36: a suspend 5 s after the last wake, then
+# "uMTP Responder : Disconnected", "read descriptors", the UDC empty and the cable dead until
+# a reboot). Bound again once the console is awake (lume-sleep's status), lume-sleep has no
+# rebind of its own waiting, umtprd lives and wrote its descriptors, and the UDC was seen
+# empty on two rounds in a row. Read only while the PC does not have the gadget configured,
+# with the read builtin: one sysfs read per round.
+SLEEP_RUN=${SLEEP_RUN:-/run/lume}
+UNBOUND_SEEN=0
+gadget_watch() {
+	local cur="" st="" pid=""
+	read -r cur 2>/dev/null <"$GADGET/UDC" || return 0
+	if [ -n "$cur" ]; then
+		UNBOUND_SEEN=0
+		return 0
+	fi
+	read -r st _ 2>/dev/null <"$SLEEP_RUN/sleep.status"
+	case "$st" in
+	"" | awake) ;;
+	*) UNBOUND_SEEN=0; return 0 ;;
+	esac
+	if [ -e "$SLEEP_RUN/sleep.usb.pid" ]; then
+		UNBOUND_SEEN=0
+		return 0
+	fi
+	[ -e "$FFS_DIR/ep1" ] || return 0
+	read -r pid 2>/dev/null <"$USB_RUN/umtprd.pid"
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 0
+	UNBOUND_SEEN=$((UNBOUND_SEEN + 1))
+	[ "$UNBOUND_SEEN" -ge 2 ] || return 0
+	UNBOUND_SEEN=0
+	udc_find || return 0
+	if echo "$USB_UDC" >"$GADGET/UDC" 2>/dev/null; then
+		$IP link set "$USB_IF" up 2>/dev/null
+		say "gadget bound again to $USB_UDC (it was left unbound)"
+		event usb OK "gadget bound again: it was left unbound"
+		USB_FAST=3
+	else
+		say "ERROR: the gadget was left unbound and cannot be bound again"
+		event usb FAIL "gadget left unbound, not bound again"
+	fi
+	return 0
+}
+
 # seconds (1, 2, 0.1, 0.25) -> centiseconds in USB_CS
 to_cs() {
 	local i=${1%%.*} f=""
@@ -575,6 +620,7 @@ USB_ST_PREV="" USB_FAST=3
 usb_tick() {
 	udc_read_state
 	role_watch
+	[ "$USB_ST" = configured ] || gadget_watch
 	if [ "$USB_HAS_ST" = 1 ] && [ "$USB_ST" = "$USB_ST_PREV" ]; then
 		if [ "$USB_ST" != configured ]; then
 			return 0
