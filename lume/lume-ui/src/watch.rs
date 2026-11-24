@@ -1,6 +1,13 @@
 //! Index watcher (lume-launcher D4): inotify on cache/index/ for the GEN file that
 //! lume-index rewrites (temporary + rename) after a scan; `changed` runs on each new
 //! generation. The folder may not exist yet on a new card: then it waits for it.
+//!
+//! `changed` also runs once as soon as the watch is in place: a scan that bumped GEN between
+//! the interface's first load and the watch (lume-run touches the index right after a game,
+//! while the interface starts) would otherwise go unseen, and the interface would keep the
+//! replaced index files mapped. A mapped file that was deleted keeps the card from going
+//! read-only while the console sleeps (game-experience-tuning 9.6). The caller checks GEN, so
+//! the extra call is harmless.
 
 use std::path::Path;
 
@@ -19,6 +26,8 @@ pub fn gen(dir: &Path, mut changed: impl FnMut()) {
             unsafe { libc::close(fd) };
             return;
         }
+        // a GEN written before the watch existed
+        changed();
         let mut buf = [0u8; 4096];
         loop {
             let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
@@ -44,5 +53,27 @@ pub fn gen(dir: &Path, mut changed: impl FnMut()) {
             }
         }
         unsafe { libc::close(fd) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn checks_once_when_the_watch_starts_then_on_each_new_gen() {
+        let dir = std::env::temp_dir().join(format!("lume-ui-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let d = dir.clone();
+        std::thread::spawn(move || super::gen(&d, move || {
+            let _ = tx.send(());
+        }));
+        // the first call comes without any write: a GEN bumped before the watch is not missed
+        rx.recv_timeout(Duration::from_secs(5)).expect("initial check");
+        std::fs::write(dir.join("GEN"), b"2\n").unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).expect("call on GEN");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
