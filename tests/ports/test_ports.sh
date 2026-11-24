@@ -111,9 +111,13 @@ PERSONA_LOG=$W/persona.log
 printf '#!/bin/sh\necho "$*" >> "%s"\nshift\nexec "$@"\n' "$PERSONA_LOG" > "$W/persona"
 chmod +x "$W/persona"
 PERSONA_BIN=$W/persona
+PR_HOME=$W/home
+PORTHOME_BIN=$W/no-port-home
+PORTSYNC_BIN=$W/no-port-sync
 pr() {
-	HOME=$W/home XDG_DATA_HOME= LUME_PORTS_CONTROL=$CONTROL LUME_PORTS_NOTICE=$W/notice \
-		LUME_BASH=$W/port-shell LUME_PERSONA=$PERSONA_BIN \
+	HOME=$PR_HOME XDG_DATA_HOME= LUME_PORTS_CONTROL=$CONTROL LUME_PORTS_NOTICE=$W/notice \
+		LUME_BASH=$W/port-shell LUME_PERSONA=$PERSONA_BIN LUME_PORT_HOME=$PORTHOME_BIN \
+		LUME_PORT_SYNC=$PORTSYNC_BIN \
 		LUME_LOVE=$W/love LUME_LIB=$W/none LUME_UNAME_M=aarch64 LUME_BOARD=r36s \
 		LUME_MEMINFO=$W/meminfo-r36s busybox sh "$PR" "$@"
 }
@@ -252,6 +256,176 @@ check "a script without port.json runs as before" '[ "$(cat "$P/plain.ran")" = p
 pr 2> "$W/err7"
 rc=$?
 check "port-run without a script: usage, exit 2" '[ "$rc" = 2 ] && grep -q "usage: port-run" "$W/err7"'
+
+# --- the port home on the card (task 18.8) ---
+# ~/.local/share and ~/.config mirrored in ROMS/system/home: restored by port-run before the
+# first port, written back by a watcher 2 s (here 0.3 s) after the last write and by the
+# game-end hook. /proc stands for the mounted ROMS.
+LIBEXEC=$REPO/aports/lume-saves/files/usr/libexec/lume
+H=$W/ph/home
+CARDH=$W/ph/card
+RUNH=$W/ph/run
+P2=$W/ph/ports
+mkdir -p "$H/.local/share" "$H/.config/retroarch" "$RUNH" "$P2/std/conf" "$P2/raw"
+ln -s "$CONTROL" "$H/.local/share/PortMaster"
+echo 'video_driver = "gl"' > "$H/.config/retroarch/retroarch.cfg"
+cat > "$W/port-home" <<EOF
+#!/bin/sh
+export LUME_LIBSH=$REPO/aports/lume-core/files/usr/libexec/lume/lib.sh PORTHOME_LIBEXEC=$LIBEXEC \
+	PORTHOME_RUN=\${T_RUN:-$RUNH} PORTHOME_HOME=$H PORTHOME_MOUNT=\${T_MOUNT:-/proc} \
+	PORTHOME_CARD=$CARDH PORTHOME_DEBOUNCE=0.3 WATCH_IDLE=0.2 PORTHOME_MAX_KB=4
+exec busybox sh $LIBEXEC/port-home "\$@"
+EOF
+chmod +x "$W/port-home"
+PORTHOME_BIN=$W/port-home
+PR_HOME=$H
+now_ds() { read -r u _ </proc/uptime; echo $((${u%.*} * 10 + ${u#*.} / 10)); }
+until_ds() {  # tenths of a second, condition
+	local end=$(($(now_ds) + $1))
+	while ! eval "$2"; do
+		[ "$(now_ds)" -ge "$end" ] && return 1
+		sleep 0.1
+	done
+}
+stop_watch() {
+	[ -f "$RUNH/porthome.pid" ] && kill "$(cat "$RUNH/porthome.pid")" 2>/dev/null
+	until_ds 30 '[ ! -p "$RUNH/watch.porthome" ]'
+	rm -f "$RUNH/porthome.pid"
+}
+
+# a port in the PortMaster standard: its save goes to $GAMEDIR/conf through bind_directories
+cat > "$P2/Std.sh" <<EOF
+controlfolder=$CONTROL
+. "\$controlfolder/funcs.txt"
+GAMEDIR="\$PWD/std"
+bind_directories ~/.config/StdGame "\$GAMEDIR/conf"
+echo std1 > ~/.config/StdGame/save.dat
+EOF
+# a port off the standard: writes its save straight to ~/.local/share/<game>
+cat > "$P2/Raw.sh" <<'EOF'
+mkdir -p ~/.local/share/RawGame
+echo raw1 > ~/.local/share/RawGame/save.dat
+dd if=/dev/zero of=$HOME/.local/share/RawGame/big.bin bs=1024 count=8 2>/dev/null
+cat ~/.local/share/RawGame/save.dat > "$PWD/raw/seen.txt"
+EOF
+
+# a flush before any restore of the boot does nothing (the RAM home would empty the card)
+mkdir -p "$CARDH/.local/share/Kept"
+echo kept > "$CARDH/.local/share/Kept/file"
+"$W/port-home" flush
+check "port home: no flush before the restore of the boot" '[ -f "$CARDH/.local/share/Kept/file" ]'
+
+pr "$P2/Std.sh" > "$W/ph.out" 2>&1
+check "port home: restored once, at the first port" '[ -e "$RUNH/porthome.restored" ] && [ "$(cat "$H/.local/share/Kept/file")" = kept ] && grep -q "port home: restored" "$W/ph.out"'
+check "port home: the standard port keeps its save in GAMEDIR/conf" '[ "$(cat "$P2/std/conf/save.dat" 2>/dev/null)" = std1 ] && [ -L "$H/.config/StdGame" ]'
+until_ds 30 '[ -p "$RUNH/watch.porthome" ]'
+check "port home: the watcher runs after port-run" '[ -p "$RUNH/watch.porthome" ]'
+# on the console it ends with the port (cgroup.kill); here the test ends it
+stop_watch
+pr "$P2/Raw.sh" > "$W/ph2.out" 2>&1
+check "port home: no second restore" '! grep -q "port home: restored" "$W/ph2.out"'
+until_ds 50 '[ "$(cat "$CARDH/.local/share/RawGame/save.dat" 2>/dev/null)" = raw1 ]'
+check "port home: a save written to ~/.local/share reaches the card after the debounce" '[ "$(cat "$CARDH/.local/share/RawGame/save.dat" 2>/dev/null)" = raw1 ]'
+check "port home: no link reaches the card (bind_directories, PortMaster)" '[ ! -e "$CARDH/.config/StdGame" ] && [ ! -e "$CARDH/.local/share/PortMaster" ] && [ -z "$(find "$CARDH" -type l)" ]'
+check "port home: RetroArch's configuration stays with lume-persist" '[ ! -e "$CARDH/.config/retroarch" ]'
+check "port home: a file over the limit stays in RAM, counted for the log" '[ ! -e "$CARDH/.local/share/RawGame/big.bin" ] && [ "$(cat "$RUNH/porthome.big")" = 1 ]'
+stop_watch
+
+# the port killed before the debounce (Fn+Start): the game-end hook makes the last write-back,
+# and removes the temporary a kill left on the card
+echo raw2 > "$H/.local/share/RawGame/save.dat"
+: > "$CARDH/.local/share/RawGame/.save.dat.tmp.123"
+GAMEEND_LIBEXEC=$W busybox sh "$LIBEXEC/game-end" port
+check "game-end port: the last write-back" '[ "$(cat "$CARDH/.local/share/RawGame/save.dat")" = raw2 ]'
+check "game-end port: the temporary of a killed copy is removed" '[ ! -e "$CARDH/.local/share/RawGame/.save.dat.tmp.123" ]'
+echo raw3 > "$H/.local/share/RawGame/save.dat"
+GAMEEND_LIBEXEC=$W busybox sh "$LIBEXEC/game-end" sh
+check "game-end of another runner: no port flush" '[ "$(cat "$CARDH/.local/share/RawGame/save.dat")" = raw2 ]'
+
+# ROMS read-only (the console asleep, D11): the flush waits with the dirty mark kept
+printf 'none /proc proc ro,nosuid 0 0\n' > "$W/mounts-ro"
+MOUNTS_FILE=$W/mounts-ro "$W/port-home" flush
+rc=$?
+check "read-only ROMS: nothing written, the dirty mark kept" '[ "$rc" = 1 ] && [ -e "$RUNH/porthome.dirty" ] && [ "$(cat "$CARDH/.local/share/RawGame/save.dat")" = raw2 ]'
+"$W/port-home" flush
+check "writable again: written, the mark cleared" '[ "$(cat "$CARDH/.local/share/RawGame/save.dat")" = raw3 ] && [ ! -e "$RUNH/porthome.dirty" ]'
+
+# a file removed in RAM is removed from the card
+rm -rf "$H/.local/share/Kept"
+"$W/port-home" flush
+check "port home: a file removed in RAM leaves the card" '[ ! -e "$CARDH/.local/share/Kept" ]'
+
+# a new boot (the RAM layer empty): the save comes back before the port runs
+rm -rf "$H/.local/share/RawGame" "$RUNH"
+mkdir -p "$RUNH"
+printf 'cat ~/.local/share/RawGame/save.dat > "$PWD/raw/seen.txt"\n' > "$P2/Seen.sh"
+pr "$P2/Seen.sh" > "$W/ph3.out" 2>&1
+check "port home: after a reboot the save is back before the port runs" '[ "$(cat "$P2/raw/seen.txt")" = raw3 ]'
+stop_watch
+
+# no ROMS: the home stays in RAM, one line in the log
+T_RUN=$W/ph/run-nocard T_MOUNT=$W/ph/not-mounted "$W/port-home" restore > "$W/ph4.out" 2>&1
+check "no ROMS: home in RAM only, said in the log" 'grep -q "no ROMS, the home of the ports stays in RAM only" "$W/ph4.out"'
+check "port home: no game name in the log lines" '! grep -qi "rawgame\|stdgame\|kept" "$W/ph.out" "$W/ph3.out" "$W/ph4.out"'
+
+# --- the saves in the port's folder go to the card at once (task 18.9) ---
+# port-sync runs `sync -f` on each closed file of the port's own folder, 3 levels deep; a
+# stand-in for sync records the calls.
+PORTHOME_BIN=$W/no-port-home
+P3=$W/ps/ports
+RUNS=$W/ps/run
+mkdir -p "$W/bin" "$RUNS" "$P3/syncgame/conf" "$P3/othergame/conf" "$P3/jg/savedata"
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$W/sync.log" > "$W/bin/sync"
+chmod +x "$W/bin/sync"
+cat > "$W/port-sync" <<EOF
+#!/bin/sh
+export PATH=$W/bin:\$PATH LUME_LIBSH=$REPO/aports/lume-core/files/usr/libexec/lume/lib.sh \
+	PORTSYNC_LIBEXEC=$LIBEXEC PORTHOME_RUN=$RUNS WATCH_IDLE=0.2
+exec busybox sh $LIBEXEC/port-sync "\$@"
+EOF
+chmod +x "$W/port-sync"
+PORTSYNC_BIN=$W/port-sync
+stop_sync() {
+	[ -f "$RUNS/portsync.pid" ] && kill "$(cat "$RUNS/portsync.pid")" 2>/dev/null
+	until_ds 30 '[ ! -p "$RUNS/watch.portsync" ]'
+	rm -f "$RUNS/portsync.pid"
+}
+printf 'true\n' > "$P3/Sync Game.sh"
+: > "$W/sync.log"
+pr "$P3/Sync Game.sh" > /dev/null 2>&1
+until_ds 30 '[ -p "$RUNS/watch.portsync" ]'
+check "port-sync: started by port-run for the port's folder (by its name)" '[ -p "$RUNS/watch.portsync" ]'
+sleep 0.3
+echo s1 > "$P3/syncgame/conf/save.dat"
+mkdir -p "$P3/syncgame/a/b/c/d"
+echo deep > "$P3/syncgame/a/b/c/d/deep.dat"
+echo other > "$P3/othergame/conf/save.dat"
+until_ds 30 'grep -q "syncgame/conf/save.dat" "$W/sync.log"'
+sleep 0.5
+check "port-sync: a closed file in the port's folder is synced" 'grep -qx -- "-f $P3/syncgame/conf/save.dat" "$W/sync.log"'
+check "port-sync: deeper than 3 levels is not watched" '! grep -q "deep.dat" "$W/sync.log"'
+check "port-sync: another port's folder is not watched" '! grep -q "othergame" "$W/sync.log"'
+t0=$(now_ds)
+stop_sync
+check "port-sync: ends at once on TERM (the port's end), FIFO removed" '[ ! -p "$RUNS/watch.portsync" ] && [ $(($(now_ds) - t0)) -lt 10 ]'
+
+# a port the PortMaster app installed: its folder is the one whose port.json names the script
+printf 'true\n' > "$P3/Json Port.sh"
+printf '{"version": 4, "name": "jg.zip", "items": ["Json Port.sh", "jg/"], "attr": {"runtime": null}}\n' > "$P3/jg/port.json"
+: > "$W/sync.log"
+pr "$P3/Json Port.sh" > /dev/null 2>&1
+until_ds 30 '[ -p "$RUNS/watch.portsync" ]'
+sleep 0.3
+echo j1 > "$P3/jg/savedata/slot1"
+until_ds 30 'grep -q "jg/savedata/slot1" "$W/sync.log"'
+check "port-sync: the folder named by port.json is watched" 'grep -qx -- "-f $P3/jg/savedata/slot1" "$W/sync.log"'
+stop_sync
+
+# no folder of the port: no watcher (lume-run's sync of /storage at the end is the net)
+printf 'true\n' > "$P3/Lonely.sh"
+pr "$P3/Lonely.sh" > /dev/null 2>&1
+sleep 0.5
+check "port-sync: no port folder, no watcher" '[ ! -p "$RUNS/watch.portsync" ] && [ ! -f "$RUNS/portsync.pid" ]'
 
 rm -rf "$W"
 echo "--- $FAILS failure(s)"

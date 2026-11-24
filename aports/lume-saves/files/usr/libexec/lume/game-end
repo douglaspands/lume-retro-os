@@ -1,0 +1,11 @@
+#!/bin/sh
+# game-end RUNNER: run by lume-run after every end of a game, once the game's cgroup is empty
+# (a normal exit, Fn+Start, "End game", a kill), as the game user and outside that cgroup.
+#   port: the last write-back of the port home (port-home flush, game-experience-tuning 18.8),
+#         which the watcher inside the cgroup may not have made before it was killed
+# GAMEEND_LIBEXEC only changes for the tests.
+LIBEXEC=${GAMEEND_LIBEXEC:-/usr/libexec/lume}
+case "${1:-}" in
+port) [ -x "$LIBEXEC/port-home" ] && "$LIBEXEC/port-home" flush ;;
+esac
+exit 0

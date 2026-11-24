@@ -49,7 +49,8 @@ uptime_cs() {
 # inotifyd is not recursive. WATCH_TICK, when set, is called with each message, with "" when
 # WATCH_WAIT seconds passed with none, and with "restart" when inotifyd is started again; it
 # may change WATCH_WAIT (WATCH_IDLE, 10 s, by default). Every WATCH_WAIT the loop also checks
-# that inotifyd is alive (it exits when a watched directory is removed).
+# that inotifyd is alive (it exits when a watched directory is removed). WATCH_DEPTH, when set,
+# limits how deep below each directory the watched folders go (find -maxdepth).
 # Usage: WATCH_NAME=<name> watch_tree <handler> <events> <directory>...
 watch_tree() {
 	export WATCH_NAME="${WATCH_NAME:-watch}"
@@ -68,7 +69,7 @@ watch_tree() {
 		# One line per directory: names with spaces ("config/Genesis Plus GX") stay whole.
 		args=""
 		for d in "$@"; do
-			[ -d "$d" ] && args="$args$(find "$d" -type d | sed "s|\$|:$events|")$nl"
+			[ -d "$d" ] && args="$args$(find "$d" ${WATCH_DEPTH:+-maxdepth "$WATCH_DEPTH"} -type d | sed "s|\$|:$events|")$nl"
 		done
 		old_ifs=$IFS
 		IFS=$nl

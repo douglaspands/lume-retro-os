@@ -292,6 +292,31 @@ fn quit_combo_ends_a_stubborn_game_and_its_grandchild() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+/// game-experience-tuning 18.8: the game-end hook runs with the runner id after the game,
+/// a killed one too, once it is gone (the write-back of the port home).
+#[test]
+fn game_end_hook_runs_after_a_killed_game() {
+    let e = setup("gameend", false);
+    let hook = e.dir.join("game-end");
+    let d = e.dir.display();
+    fs::write(&hook, format!("#!/bin/sh\nkill -0 \"$(cat '{d}/game')\" 2>/dev/null && echo alive >> '{d}/hook'\necho \"$1\" >> '{d}/hook'\n")).unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let listener = listen(&e.dir.join("input.sock"));
+    let game = stubborn_game(&e);
+    e.step(1, 64, &launch("ports", "sigterm", 1, &["/bin/sh", &game]));
+    e.step(2, 64, &launch("ports", "sigterm", 1, &["/bin/true"]));
+    e.step(3, 65, &launch("ports", "sigterm", 1, &["/bin/true"]));
+    e.step(4, 0, "");
+    let mut run = e.spawn(&[("LUME_GAME_END", hook.to_string_lossy().into_owned())]);
+    let grand = read_pid(&e.dir.join("grand"), Duration::from_secs(5));
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    accept_and_quit(&listener);
+    assert_eq!(wait(&mut run, Duration::from_secs(10)), 0);
+    unsafe { libc::kill(grand, libc::SIGKILL) };
+    // the killed game and the normal one; never for the RetroArch menu without a game
+    assert_eq!(fs::read_to_string(e.dir.join("hook")).unwrap(), "fake\nfake\n");
+}
+
 #[test]
 fn quit_combo_without_cgroup_kills_the_process_group() {
     let e = setup("nocgroup", false);

@@ -156,6 +156,8 @@ release_storage() {
 # read-only; device-fixes D15), then the card is left clean.
 end_clean() {
 	"$LIBEXEC/persist" flush
+	# the home of the ports (game-experience-tuning 18.8): nothing when no port ran this boot
+	[ -x "$LIBEXEC/port-home" ] && "$LIBEXEC/port-home" flush
 	command -v lume-clock >/dev/null 2>&1 && lume-clock save
 	sync
 	release_storage

@@ -1,0 +1,10 @@
+#!/bin/sh
+# inotifyd handler of port-home watch: <event> <directory> <file>. LUME_RUN comes from
+# port-home (the game user's state folder).
+. "${LUME_LIBSH:-/usr/libexec/lume/lib.sh}"
+case "$3" in *.tmp.*) exit 0 ;; esac
+# lume-persist keeps RetroArch's configuration
+case "$2/" in */.config/retroarch/*) exit 0 ;; esac
+note_new_dir "$1" "$2" "$3"
+: > "$LUME_RUN/porthome.dirty"
+watch_wake dirty
