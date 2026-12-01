@@ -42,6 +42,55 @@ uptime_cs() {
 	LUME_UP=$((${u%.*} * 100 + 1${u#*.} - 100))
 }
 
+# Progress of a long task for the loading screens (launcher-adjustments 5.2; format frozen in
+# docs/LAUNCHER.md, "Protocolo do progresso", and lume-core's progress.rs): the file
+# $PROGRESS_DIR/<task> is written whole to a temporary and renamed in. <label> is the
+# translation key of the step (ld_e2), or "unit:<key>" for a counted unit ("Partition 2 of 3",
+# unit:ld_part); <title> is a key too. Keys only, never a game name or a path.
+# Nothing when the folder does not exist (the session makes it: no reader, no work) and never
+# a failure: a task never stops for its screen. The time is uptime_cs (a test may replace it).
+#   progress <task> <steps|bytes|indet> <step> <total> <label> [<title>] [<bytes> <bytes_total>]
+#   progress_end <task> done|fail    (the last write again with that state)
+#   progress_clear <task>
+PROGRESS_DIR=${PROGRESS_DIR:-$LUME_RUN/progress}
+progress() {
+	_pg_task=$1 _pg_bar=$2 _pg_step=$3 _pg_total=$4 _pg_label=$5 _pg_title=${6:-} \
+		_pg_bytes=${7:-} _pg_bytes_total=${8:-}
+	_progress_write run
+}
+progress_end() {
+	[ "${_pg_task:-}" = "$1" ] && _progress_write "$2"
+	return 0
+}
+progress_clear() {
+	[ -e "$PROGRESS_DIR/$1" ] && rm -f "$PROGRESS_DIR/$1"
+	return 0
+}
+_progress_write() {  # <state>
+	local d="$PROGRESS_DIR" tmp
+	[ -d "$d" ] || return 0
+	uptime_cs
+	tmp="$d/.$_pg_task.tmp.$$"
+	# noclobber: never through a link or a file someone else left under the temporary's name
+	set -C
+	{
+		printf 'v=1\nstate=%s\nbar=%s\nstep=%s\ntotal=%s\n' "$1" "$_pg_bar" "$_pg_step" "$_pg_total"
+		case "$_pg_label" in
+		unit:*) printf 'unit=%s\n' "${_pg_label#unit:}" ;;
+		*) printf 'text=%s\n' "$_pg_label" ;;
+		esac
+		[ -z "$_pg_title" ] || printf 'title=%s\n' "$_pg_title"
+		[ -z "$_pg_bytes" ] || printf 'bytes=%s\nbytes_total=%s\n' "$_pg_bytes" "$_pg_bytes_total"
+		printf 't=%s\npid=%s\n' "$LUME_UP" "$$"
+	} 2>/dev/null > "$tmp"
+	_pg_rc=$?
+	set +C
+	if [ "$_pg_rc" = 0 ]; then
+		mv -f "$tmp" "$d/$_pg_task" 2>/dev/null || rm -f "$tmp"
+	fi
+	return 0
+}
+
 # Watches the trees "$@" with inotifyd, which runs "<handler> <event> <dir> <file>" for each
 # event. While nothing changes no process is started (game-governor D20): the loop waits with
 # read -t on its FIFO $LUME_RUN/watch.<name>, and a handler wakes it with watch_wake.

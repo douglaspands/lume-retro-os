@@ -230,6 +230,51 @@ check "leftovers: an empty subtree logs nothing" '[ ! -s "$W/kmsg" ]'
 check "session: a failed frontend ends its leftovers before the restart" \
 	'grep -q "^	end_leftovers$" $S'
 
+### launcher-adjustments 5.2: the power screen's progress, step by step with a fake clock;
+### each step is recorded with the calls, so its place among them is checked
+mkdir -p "$W/progress"
+run_power() {  # $1: exit code of the frontend -> $CALLS with "progress <step> <title>" lines
+	: > "$CALLS"; : > "$W/kmsg"
+	rm -f "$LOGS_RAM"/*.pending "$W/progress/power"
+	(
+		PATH="$W/bin:$PATH"
+		SESSION_LIB=1
+		SESSION_LIBDIR=$L
+		STORAGE=$W/storage
+		PROGRESS_DIR=$W/progress
+		. aports/lume-core/files/usr/libexec/lume/session
+		uptime_cs() { LUME_UP=777; }
+		kmsg() { echo "$*" >> "$W/kmsg"; }
+		sync() { echo sync >> "$CALLS"; }
+		mountpoint() { echo "mountpoint $*" >> "$CALLS"; }
+		mount() { echo "mount $*" >> "$CALLS"; }
+		# lib.sh's progress, recording each call among the others
+		progress() {
+			echo "progress $3 ${6:-}" >> "$CALLS"
+			_pg_task=$1 _pg_bar=$2 _pg_step=$3 _pg_total=$4 _pg_label=$5 _pg_title=${6:-} \
+				_pg_bytes= _pg_bytes_total=
+			_progress_write run
+		}
+		rc=$1
+		closed_by=""
+		fail_times=""
+		frontend_ended
+	)
+}
+run_power 0
+check "power progress: closing, writing, unmounting around the clean steps" \
+	'[ "$(calls)" = "progress 1 off1|progress 2 off1|persist flush|lume-clock save|sync|progress 3 off1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|poweroff|" ]'
+check "power progress: the last step on file, with the fake clock" \
+	'[ "$(tr "\n" " " < "$W/progress/power")" = "v=1 state=run bar=steps step=3 total=3 text=ld_p3 title=off1 t=777 pid=$(sed -n "s/^pid=//p" "$W/progress/power") " ]'
+run_power 66
+check "reboot progress: the title is reboot1" \
+	'[ "$(calls)" = "progress 1 reboot1|progress 2 reboot1|persist flush|lume-clock save|sync|progress 3 reboot1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|reboot|" ]'
+check "session: the progress folder rides on the existing mkdir and chown" \
+	'grep -qx "mkdir -p /run/user/1000 \"\$PROGRESS_DIR\"" $S && grep -qx "chown game:game /run/user/1000 \"\$PROGRESS_DIR\"" $S'
+# no new process before the frontend: the lines that run before the loop, frozen
+check "session: the start before the loop has the same commands (no new fork on the boot path)" \
+	'[ "$(sed -n "/^\[ -n \"\${SESSION_LIB:-}\" \] && return 0/,/^while :; do/p" $S | grep -cv "^[[:space:]]*\(#\|$\)")" = 15 ]'
+
 rm -f "$W/bin/poweroff" "$W/bin/reboot" "$W/bin/lume-clock"
 check "session: the loop hands every end to frontend_ended, reboot called once" \
 	'grep -q "^	frontend_ended$" $S && [ "$(grep -c "^[[:space:]]*reboot$" $S)" = 1 ] && grep -q "^EXIT_RESTART=66$" $S'

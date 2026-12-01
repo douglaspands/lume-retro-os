@@ -31,6 +31,7 @@ mod events;
 mod gameenv;
 mod hud;
 mod launch;
+mod loading;
 mod menu;
 mod proc;
 mod states;
@@ -290,6 +291,9 @@ impl Run {
         }
         // game-experience-tuning D5: language and zone read now, the runner's variables last
         let env = gameenv::for_game(&l.env);
+        // the loading screens (launcher-adjustments 5.2): nothing without the progress folder,
+        // nothing for the RetroArch menu without a game
+        let (load_pub, exit_pub) = if l.menu { (None, None) } else { loading::publishers(&lume_core::progress::dir()) };
         let spawned = proc::spawn_game(&l.argv, &env, cg.as_ref().map(|c| c.dir.as_path()));
         let (child, in_cgroup) = match spawned {
             Ok(c) => c,
@@ -305,6 +309,10 @@ impl Run {
             log("cgroup unavailable: the forced end falls back to the process group");
         }
         self.status(&format!("game:{}", l.runner));
+        // only RetroArch answers GET_STATUS on the network port (the same test as the level line)
+        let port = draws_level_itself(l).then_some(self.ra_port);
+        let mut load = load_pub.map(|p| loading::LoadWatch::start(p, port, Instant::now()));
+        let mut exit_steps = exit_pub.map(loading::ExitSteps::new);
         self.events.game_start(l);
         let mut input = proc::connect_input(&self.input_sock);
         if input.is_none() {
@@ -344,14 +352,22 @@ impl Run {
             if let Some(i) = &input {
                 fds.push(i.as_raw_fd());
             }
+            // the replies of RetroArch while the game starts (loading.rs), always last
+            let load_idx = load.as_ref().and_then(|w| w.fd()).map(|fd| {
+                fds.push(fd);
+                fds.len() - 1
+            });
             // a picture of Fn+Y still running needs the tick that reaps it
             let ticking = ov.hud.is_some() || ov.menu.is_open() || !ov.shots.is_empty();
-            let wake = match (deadline, ticking) {
+            let mut wake = match (deadline, ticking) {
                 (Some(d), true) => Some(d.min(next_tick)),
                 (Some(d), false) => Some(d),
                 (None, true) => Some(next_tick),
                 (None, false) => None,
             };
+            if let Some(lw) = load.as_ref().and_then(|w| w.wake()) {
+                wake = Some(wake.map_or(lw, |w| w.min(lw)));
+            }
             let wait = wake.map(|d| d.saturating_duration_since(Instant::now()));
             let r = proc::poll(&fds, wait);
             if r[0] {
@@ -363,7 +379,13 @@ impl Run {
                 end = End::Session;
                 quit = true;
             }
-            if r.get(2) == Some(&true) {
+            if let Some(w) = load.as_mut() {
+                if load_idx.is_some_and(|i| r[i]) {
+                    w.on_readable();
+                }
+                w.tick(Instant::now());
+            }
+            if input.is_some() && r.get(2) == Some(&true) {
                 let fd = input.as_ref().map(|i| i.as_raw_fd());
                 match fd.and_then(proc::read_message) {
                     Some(m) => match lume_core::input::parse(&m) {
@@ -392,6 +414,9 @@ impl Run {
                 }
             }
             if quit && deadline.is_none() {
+                if let Some(x) = exit_steps.as_mut() {
+                    x.to(1);
+                }
                 self.close_overlays(l, child.pid, input.as_ref().map(|i| i.as_raw_fd()), &mut ov);
                 log(&format!("{}: asking the game to end ({})", end.as_str(), l.runner));
                 polite_quit(l, child.pid, self.ra_port);
@@ -408,6 +433,13 @@ impl Run {
                 next_tick = Instant::now() + TICK;
             }
         };
+        // a game that ended before its first frame failed its start; the end begins (saving)
+        if let Some(w) = load.as_mut() {
+            w.finish(lume_core::progress::State::Fail);
+        }
+        if let Some(x) = exit_steps.as_mut() {
+            x.to(1);
+        }
         // first of all: lume-menu takes its bar off the screen and frees its buffers, so the
         // launcher finds the screen as the game left it
         if let Some(s) = ov.server.take() {
@@ -438,6 +470,9 @@ impl Run {
         drop(cg);
         // the cgroup is empty (or given up on): every end path of a started game comes here
         power_end(l);
+        if let Some(x) = exit_steps.as_mut() {
+            x.to(2);
+        }
         self.game_end_hook(l);
         sync_storage();
         let secs = started.elapsed().as_secs();
@@ -445,6 +480,10 @@ impl Run {
         self.events.game(ok, l, end.as_str(), &exit.describe(), secs);
         if !l.menu && !l.path.is_empty() {
             self.touch(l, &states::changed(&l.states, &before));
+        }
+        // the interface comes next; it ends this task at its first frame (5.3)
+        if let Some(x) = exit_steps.as_mut() {
+            x.to(3);
         }
         !session_stop
     }

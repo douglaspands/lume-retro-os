@@ -9,7 +9,11 @@
 # Any other name is deleted and logged as refused. Every request file is deleted when picked
 # up. "card-event run-trim" is the background worker of the trim.
 #
-# Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_STORAGE, FSTRIM, MOUNTPOINT, LOGS_RAM.
+# The trim also publishes its progress for the long-task screen (task trim, indeterminate;
+# lib.sh progress, launcher-adjustments 5.2).
+#
+# Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_STORAGE, FSTRIM, MOUNTPOINT, LOGS_RAM,
+# PROGRESS_DIR.
 . "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${CARD_LIBDIR:-/usr/libexec/lume}/logs.sh"
 
@@ -43,9 +47,13 @@ run_trim() {
 		rm -f "$TRIM_PID"
 		return 0
 	fi
+	# the long-task screen (launcher-adjustments 5.2): fstrim tells nothing until it ends, so
+	# the bar is indeterminate
+	progress trim indet 0 0 ld_wait ld_ttrim
 	out=$($FSTRIM -v "$CARD_STORAGE" 2>&1)
 	rc=$?
 	if [ "$rc" = 0 ]; then
+		progress_end trim done
 		# util-linux: "/storage: 1.2 GiB (1288490188 bytes) trimmed on ..."; busybox: "... N bytes ..."
 		bytes=$(printf '%s\n' "$out" | sed -n 's/.*[( ]\([0-9][0-9]*\) bytes.*/\1/p' | tail -n 1)
 		bytes=${bytes:-0}
@@ -56,6 +64,7 @@ run_trim() {
 	else
 		reason=$(printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | tail -n 1)
 		reason=${reason:-exit $rc}
+		progress_end trim fail
 		set_status "fail $reason"
 		event card FAIL "trim: $reason"
 	fi

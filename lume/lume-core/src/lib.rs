@@ -17,6 +17,7 @@ pub mod paths;
 pub mod power;
 pub mod powerconf;
 pub mod powerstate;
+pub mod progress;
 pub mod runner;
 pub mod settings;
 pub mod sleep;

@@ -1213,3 +1213,73 @@ fn suspend_with_the_lume_menu_open_keeps_the_menu() {
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }
+
+// ---- launcher-adjustments 5.2: the progress of the loading screens ----
+
+/// The progress file of `task`, once `want` is in it (up to 5 s).
+fn progress_with(e: &Env, task: &str, want: &str) -> String {
+    let path = e.dir.join("run/progress").join(task);
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let text = fs::read_to_string(&path).unwrap_or_default();
+        if text.contains(want) {
+            return text;
+        }
+        assert!(Instant::now() < end, "{task}: no {want:?} in {text:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn retroarch_start_and_end_are_published_as_progress() {
+    let e = setup("progress-ra", false);
+    fs::create_dir_all(e.dir.join("run/progress")).unwrap();
+    let ra = FakeRa::new("PLAYING");
+    waiting_game(&e, "retroarch-cmd", RA_ACTIONS);
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    // the fake answers with its content and no frame counter: the start is done
+    let load = progress_with(&e, "load", "state=done\n");
+    assert!(ra.cmds().iter().any(|c| c == "GET_STATUS"), "{:?}", ra.cmds());
+    assert!(!load.contains("Alpha") && !load.contains("Secret"), "never a name: {load}");
+    // no more questions once the start is over
+    let asked = ra.cmds().len();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(ra.cmds().len(), asked);
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    let exit = progress_with(&e, "exit", "step=3\n");
+    assert!(exit.contains("state=run\nbar=steps\nstep=3\ntotal=3\ntext=ld_e3\n"), "{exit}");
+    let names: Vec<_> = fs::read_dir(e.dir.join("run/progress")).unwrap().map(|d| d.unwrap().file_name()).collect();
+    assert_eq!(names.len(), 2, "load and exit, no temporary: {names:?}");
+}
+
+#[test]
+fn a_runner_without_a_port_is_done_at_the_spawn_and_nothing_is_asked() {
+    let e = setup("progress-native", false);
+    fs::create_dir_all(e.dir.join("run/progress")).unwrap();
+    let ra = FakeRa::new("PLAYING");
+    waiting_game(&e, "sigterm", "");
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let load = progress_with(&e, "load", "state=done\n");
+    assert!(load.contains("step=1\n"), "{load}");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    progress_with(&e, "exit", "step=3\n");
+    assert!(ra.cmds().is_empty(), "{:?}", ra.cmds());
+}
+
+#[test]
+fn without_the_progress_folder_nothing_is_written_nor_asked() {
+    let e = setup("progress-none", false);
+    let ra = FakeRa::new("PLAYING");
+    waiting_game(&e, "retroarch-cmd", RA_ACTIONS);
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    std::thread::sleep(Duration::from_millis(200));
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    assert!(ra.cmds().is_empty(), "{:?}", ra.cmds());
+    assert!(!e.dir.join("run/progress").exists());
+}
