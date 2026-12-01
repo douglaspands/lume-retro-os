@@ -176,6 +176,48 @@ Regras desenhadas:
 | :--- | :--- |
 | Posição escolhida pelo usuário (A, B ou C) | **B, canto superior esquerdo** (escolhida em 2026-11-18, vista no Dock e na grade) |
 
+## Zona de risco do brilho (change `launcher-adjustments`, tarefa 2.4; P-95)
+
+O GA36 ficou com os 10 níveis de brilho liberados (sem `backlight_max`, só `backlight_boot 7` no `ga36.conf`). Os níveis altos podem quebrar a imagem do painel (hardware, P-95), então as duas barras de brilho mostram os níveis **a partir de um limite do perfil** (proposta: `backlight_warn 8`) como zona de risco. O brilho na zona continua permitido; a barra só avisa. Duas variações para o usuário escolher, nas duas barras:
+
+- **A · cor:** o trilho fica tingido na cor de risco (40%) do limite para cima; a parte preenchida acima do limite fica na cor de risco (abaixo dele, `accent`); o número do nível (linha da borda) e o valor "90%" (Configurações) ficam na cor de risco quando o nível está na zona.
+- **B · ponto:** um ponto de 1 em (16 px) na cor de risco **sobre o trilho, no limite**, com anel de 0,18 em na cor `panel-bg-opaque`; o preenchimento e os textos não mudam.
+
+A cor de risco é um token novo do tema: `caution` (âmbar, padrão) ou `warn` (vermelho, o mesmo `#ff8a80` do "Forçar fechamento"). Valores: Lume `caution #ffb74d`, `warn #ff8a80`; Material escuro `#FFB95C`, `#F2B8B5` (o `error` do M3); Material claro `#8B5000`, `#B3261E`. No Material escuro o vermelho do M3 (`#F2B8B5`, rosado) fica perto do `accent` lilás (`#D0BCFF`), por isso o âmbar é o padrão.
+
+Onde começa a zona: na linha da borda cada nível é um décimo do trilho, então a zona começa na divisa entre os níveis 7 e 8, a 70% de baixo. Nas Configurações a barra é em porcentagem (passos de 5%) e o `lume-input` arredonda `pct × 10 / 100` para o nível bruto, então o nível 8 começa em 75%: a zona e o ponto ficam em 75% da barra.
+
+**Como ver** (servir a pasta `prototipo/` por HTTP, por exemplo `.venv/bin/python -m http.server 8124 --directory docs/lume-launcher/prototipo`). Parâmetros novos (somados aos de cima, não salvos): `&brilho=cor|ponto|nenhum` (variação; sem o parâmetro, a barra aprovada na `device-fixes`, sem zona), `&cor=ambar|vermelho`, `&nivel=1-10` (nível atual), `&limite=1-10` (limite, padrão 8). Na barra de ferramentas das duas páginas: "Zona do brilho" (variação, cor, nível e limite). O tema `lume` (o da imagem) também abre no `index.html` com `&tema=lume`.
+- Linha da borda sobre um jogo (desenhada pelo `lume-menu` no aparelho): `jogo.html?tela=edge&brilho=cor&nivel=9&tema=lume` (e `brilho=ponto`, `tema=material-escuro|material-claro`); F2/F3 = Fn+Volume ▼▲ em qualquer tela.
+- Linha da borda sobre o launcher: `index.html?res=640x480&tela=edge&brilho=cor&nivel=9` (e `brilho=ponto`, `nivel=5`, `tema=...`).
+- Barra das Configurações: `index.html?res=640x480&tela=bri&brilho=cor&nivel=9` (e `brilho=ponto`, `idioma=en|es`, `tema=lume|material-escuro|material-claro`).
+
+Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage`, dividido pela escala; origem no canto superior esquerdo; 1em = 16 px), limite 8. Os retângulos são iguais nos três temas e nos três idiomas (a barra não tem texto novo); a linha da borda tem as mesmas medidas no `jogo.html` e no `index.html`.
+
+| Elemento | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Linha da borda: caixa (sem mudança) | 11,2 | 120,8 | 31,6 | 238,4 | `panel-bg-opaque` |
+| Número do nível | 20,8 | 128,8 | 12,4 | 24 | 19,2 px negrito; A: na cor de risco com nível ≥ limite, `fg` abaixo; B: sempre `fg` |
+| Trilho | 21,4 | 159,2 | 11,2 | 192 | A: `muted` a 30% de y 351,2 a 216,8 e cor de risco a 40% de 216,8 a 159,2 (70%); B: `muted` a 30% |
+| Preenchimento, nível 9 | 21,4 | 178,4 | 11,2 | 172,8 | A: `accent` até y 216,8 e cor de risco acima (corte em 77,78% do preenchimento); B: `accent` |
+| Preenchimento, nível 5 | 21,4 | 255,2 | 11,2 | 96 | `accent` nas duas |
+| B: ponto do limite (linha da borda) | 19,0 | 208,8 | 16 | 16 | centro em (27, 216,8), a divisa 7/8; passa 2,4 px de cada lado do trilho, dentro da caixa |
+| Configurações: valor "90%" | 298,5 | 81,6 | 311,1 | 28,1 | 25,6 px negrito; A: na cor de risco com 75% ou mais |
+| Configurações: barra | 298,5 | 112,1 | 311,1 | 8,8 | A: trilho `muted` a 30% até x 531,8 (75%) e cor de risco a 40% depois; B: sem mudança |
+| Configurações: preenchimento, 90% | 298,5 | 112,1 | 280 | 8,8 | A: `accent` até x 531,8 e cor de risco depois (corte em 83,33%); B: `accent` |
+| B: ponto do limite (Configurações) | 523,8 | 108,5 | 16 | 16 | centro em (531,8, 116,5); passa 3,6 px acima e abaixo da barra, sem encostar no texto |
+| Linha "Recomeçar o aprendizado" | 298,5 | 126,5 | 311,1 | 23,8 | não se desloca em A nem em B |
+
+Regras desenhadas:
+- **Nada se desloca:** as duas variações só pintam o trilho, o preenchimento e o texto que já existem, ou põem o ponto fora do fluxo; a caixa da linha da borda e as linhas do painel ficam onde estavam.
+- **O limite vem do perfil:** `backlight_warn` no `ga36.conf` (o R36S, sem o problema, não declara e não tem zona). Sem o limite, a barra é a de antes. O aprendizado do limite por aparelho fica na change do P-95.
+- **Sem texto novo:** nenhuma das duas variações escreve um aviso; se o usuário quiser uma frase (por exemplo na nota do painel Brilho), ela entra nos três idiomas.
+- Código do protótipo: `src/bri-risk.js` (as duas variações e os controles), regras `.rz`, `.risk` e `.rdot` no fim do `base.css`, tokens `warn` e `caution` em `src/themes.js` e nos dois temas Material.
+
+| Aprovação do usuário no navegador a 640x480 | pendente |
+| :--- | :--- |
+| Variação escolhida (A cor ou B ponto) e cor (âmbar ou vermelho) | pendente |
+
 ## Pontos técnicos a verificar
 - **Save states**: dependem do emulador. No RetroArch os estados ficam em slots; é preciso confirmar como iniciar já carregando um slot (opção de linha de comando ou configuração) e como o dArkOS organiza os arquivos. Emuladores standalone podem não ter isso.
 - **Capas**: vêm do `gamelist.xml` do ES (`<image>`), não do formato do RetroArch. Detalhes em [Gamelist e capas](gamelist-e-capas.md).
