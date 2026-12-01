@@ -302,7 +302,9 @@ Regras desenhadas:
 
 Protótipo: `prototipo/index.html`; o painel fica em `prototipo/src/bluetooth.js` (o motor só encaminha as teclas e redesenha), o estilo em `prototipo/bluetooth.css`, a simulação do aparelho em `Lume.system.bt` (`src/system.js`; no aparelho, BlueZ sob demanda, sem processo residente) e os textos no bloco `bt_*` do `src/i18n.js`. O tema `lume` (os `DEFAULTS` de `src/themes.js`, como no `jogo.html`) passou a ser registrado também no `index.html`, se nenhum arquivo de tema o registrar.
 
-**Parâmetros da URL** (somados aos de cima; estados congelados, sem temporizador, para a régua): `&tela=bt|bt-off|bt-panel|bt-actions|bt-forget|bt-scan|bt-found|bt-pairing|bt-connected|bt-failed|bt-pad|bt-pad-sheet`, com `&tema=lume|material-escuro|material-claro&idioma=pt-BR|en|es&res=640x480`.
+**Revisão de 2026-12-01** (pedido do usuário: "facilitar o pareamento, e também a possibilidade de esquecer as conexões para começar novamente"; escolhidos os quatro itens): (a) **"Parear fone" e "Parear controle"**, duas linhas fixas logo abaixo da chave; (b) **busca automática ao abrir o painel**; (c) **reconexão sozinha** do último fone e dos controles pareados ao ligar o Bluetooth (e o console), com os pareamentos guardados no cartão (o lado do sistema é a tarefa 7.4); (d) **"Esquecer todos os aparelhos"** no fim do painel, com a confirmação da regra (afirmativa em cima, Cancelar embaixo com o foco). O Esquecer de um aparelho continua na folha dele.
+
+**Parâmetros da URL** (somados aos de cima; estados congelados, sem temporizador, para a régua): `&tela=bt|bt-off|bt-panel|bt-actions|bt-forget|bt-scan|bt-found|bt-pairing|bt-connected|bt-failed|bt-pad|bt-pad-sheet` e, na revisão, `bt-autoscan|bt-reconnect|bt-pair-phones|bt-pair-pad|bt-pair-pairing|bt-pair-fail|bt-pair-fail-pad|bt-full|bt-forget-all`, com `&tema=lume|material-escuro|material-claro&idioma=pt-BR|en|es&res=640x480`. Exemplo: `index.html?res=640x480&tema=lume&idioma=pt-BR&tela=bt-pair-phones`.
 
 | Estado | O que mostra |
 | :--- | :--- |
@@ -318,17 +320,28 @@ Protótipo: `prototipo/index.html`; o painel fica em `prototipo/src/bluetooth.js
 | `bt-failed` | "Falhou" na linha (cor de erro fora do foco) e a nota do que fazer |
 | `bt-pad` | um controle conectado: a nota "Um controle conectado vira o próximo jogador." e o aviso curto "Controle: próximo jogador" |
 | `bt-pad-sheet` | folha do controle, com a mesma nota |
+| `bt-autoscan` | (b) painel recém-aberto: a busca começou sozinha ("Procurando… 12 s", barra), dois encontrados; foco na chave |
+| `bt-reconnect` | (c) Bluetooth recém-ligado: "Reconectando…" no fone e no controle pareados, a busca já correndo ("Aguardando aparelhos…"); foco no fone, com a nota dos pareamentos no cartão |
+| `bt-pair-phones` | (a) folha "Parear fone": o passo "Coloque o fone em modo de pareamento.", como fazer, "Procurando… 11 s" com barra, "Cancelar" com o foco |
+| `bt-pair-pad` | (a) o mesmo para "Parear controle" (13 s) |
+| `bt-pair-pairing` | (a) achou o primeiro fone: o nome e "Pareando…" no lugar da contagem (depois "Conectando…") |
+| `bt-pair-fail` | (a) 15 s sem nenhum fone: "Nada encontrado. Coloque em modo de pareamento e tente de novo." (cor `warn`), "Tentar de novo" com o foco, "Cancelar" embaixo |
+| `bt-pair-fail-pad` | (a) a mesma falha no modo controle |
+| `bt-full` | pior caso da lista: 3 pareados, busca no fim (4 s, barra) com 4 encontrados; foco em "Esquecer todos os aparelhos", lista rolada até ele |
+| `bt-forget-all` | (d) confirmação de Esquecer todos: "Esquecer todos" em cima, "Cancelar" embaixo com o foco |
 
-**Fluxo (só controle):** A no item Bluetooth entra no painel; ▲▼ movem (dão a volta), A age, B sai do painel (e para a busca). Linhas, de cima para baixo:
-- **Bluetooth** Ligado/Desligado: A troca; desligar desconecta tudo e esconde as listas (sem confirmação: volta com um A).
-- **Pareados:** ícone do tipo, nome, "Conectado" ou "Conectando…". A abre a folha: Conectar ou Desconectar, e Esquecer; Esquecer abre a confirmação vertical (Esquecer em cima, Cancelar com o foco; Cancelar e B voltam à folha). O foco acompanha o aparelho, não a posição.
-- **Procurar aparelhos:** só a pedido; 15 s com contagem regressiva ("Procurando… N s") e barra de progresso logo abaixo; A de novo para a busca. Escolher um aparelho também para a busca (o BlueZ pareia melhor sem descoberta).
+**Fluxo (só controle):** A no item Bluetooth entra no painel; ▲▼ movem (dão a volta: ▲ na chave vai a "Esquecer todos"), A age, B sai do painel (e para a busca). Linhas, de cima para baixo:
+- **Bluetooth** Ligado/Desligado: A troca; desligar desconecta tudo e esconde as listas (sem confirmação: volta com um A). Ligar reconecta sozinho o último fone e os controles pareados ("Reconectando…" na linha deles; quem não responder volta a ficar sem estado) e começa a busca. Nota com o foco na chave ligada: "Ao ligar, reconecta sozinho o último fone e os controles."
+- **Parear fone** e **Parear controle** (ícone do tipo; nota "Pareia o primeiro fone em modo de pareamento, sem escolher na lista."): A para a busca do painel e abre a folha do modo de pareamento: título, o passo "Coloque o fone (o controle) em modo de pareamento.", como ("Em geral: segure o botão de ligar ou do Bluetooth até a luz piscar." / "Em geral: segure o botão de parear até a luz piscar rápido."), e o estado: "Procurando… N s" com a barra (15 s); o primeiro aparelho **daquele tipo** que aparecer é pareado, confiado e conectado sem escolha ("<nome> Pareando…", "Conectando…"); um aparelho do outro tipo é ignorado. Deu certo: a folha fecha, o aparelho entra em Pareados como "Conectado" com o foco, e o aviso "Conectado a <nome>" ou "Controle: próximo jogador". Nada em 15 s: "Nada encontrado. Coloque em modo de pareamento e tente de novo.", com "Tentar de novo" (foco, A recomeça os 15 s) e "Cancelar"; se o pareamento falhar, a nota de falha de sempre. Durante a busca a única opção é "Cancelar"; B fecha a folha a qualquer momento (cancelar no meio do pareamento desfaz o pareamento).
+- **Pareados:** ícone do tipo, nome, "Conectado", "Conectando…" ou "Reconectando…". A abre a folha: Conectar ou Desconectar, e Esquecer; Esquecer abre a confirmação vertical (Esquecer em cima, Cancelar com o foco; Cancelar e B voltam à folha). O foco acompanha o aparelho, não a posição. Nota durante a reconexão: "Reconectando sozinho. Os pareamentos ficam no cartão, mesmo depois de reiniciar."
+- **Procurar aparelhos:** começa **sozinha ao abrir o painel** (e ao ligar o Bluetooth); 15 s com contagem regressiva ("Procurando… N s") e barra de progresso logo abaixo; A para a busca, e A de novo recomeça. B (sair do painel) para a busca. Escolher um aparelho também para a busca (o BlueZ pareia melhor sem descoberta).
 - **Encontrados:** fones (e caixas de som, A2DP) primeiro, depois controles, depois o resto; dentro do tipo, na ordem em que responderam. Sem nenhum: "Aguardando aparelhos…" durante a busca, "Nenhum aparelho encontrado" no fim. A = parear, confiar e conectar de uma vez: "Pareando…", "Conectando…", e o aparelho sobe para Pareados como "Conectado" (aviso "Conectado a <nome>", ou "Controle: próximo jogador"); se falhar, "Falhou" e a nota "Não pareou. Deixe o aparelho em modo de pareamento e tente de novo."; A tenta de novo.
-- **Notas no pé do painel** conforme o foco: busca ("A busca dura 15 s; fones aparecem primeiro." / "A para parar a busca."), fone ("Conectado, o som vai para o fone."), controle ("Um controle conectado vira o próximo jogador."), falha.
+- **Esquecer todos os aparelhos** (última linha, só com algum pareado, separada da lista como uma seção; nota "Os pareamentos ficam no cartão. Esquecer todos recomeça do zero."): A abre a confirmação vertical "Esquecer todos os aparelhos", "Apaga os N pareamentos do console e do cartão; cada aparelho precisará ser pareado de novo.", com **"Esquecer todos" em cima e "Cancelar" embaixo com o foco**; só ▲▼ movem o foco; Cancelar e B voltam ao painel. Confirmado: tudo desconectado e esquecido, aviso "Todos os aparelhos esquecidos", foco em "Parear fone".
+- **Notas no pé do painel** conforme o foco: chave, Parear fone/controle, busca ("A busca dura 15 s; fones aparecem primeiro." / "A para parar a busca."), fone ("Conectado, o som vai para o fone."), controle ("Um controle conectado vira o próximo jogador."), reconexão, falha, Esquecer todos.
 - **Ícones** (SVG em `currentColor`, cor `accent`; na linha em foco, a cor do texto do foco): fone de ouvido, controle e "outro" (a runa do Bluetooth). Na folha, o ícone grande no lugar da capa.
 - **Barra de status:** "BT" no topo do Dock enquanto houver um aparelho conectado (como antes).
 
-Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` dividido pela escala do `#stage`; origem no canto superior esquerdo da tela; 1em = 16 px), nos três temas e nos três idiomas (99 combinações dos 11 primeiros estados, 3 temas e 3 idiomas: nenhum texto cortado, nenhuma lista precisou rolar; `bt-pad-sheet` medido depois, nos três idiomas). Quando não diz o idioma, vale para os três (as medidas não mudam com o tema).
+**Régua de 2026-11-30, antes da revisão** (histórico: as linhas novas deslocam a lista; a régua atual é a de 2026-12-01, logo abaixo). Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` dividido pela escala do `#stage`; origem no canto superior esquerdo da tela; 1em = 16 px), nos três temas e nos três idiomas (99 combinações dos 11 primeiros estados, 3 temas e 3 idiomas: nenhum texto cortado, nenhuma lista precisou rolar; `bt-pad-sheet` medido depois, nos três idiomas). Quando não diz o idioma, vale para os três (as medidas não mudam com o tema).
 
 | Elemento | x | y | largura | altura | Fonte / cor |
 | :--- | ---: | ---: | ---: | ---: | :--- |
@@ -355,7 +368,54 @@ Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do 
 | "Cancelar" (embaixo, com o foco) | 94,4 | 275,2 | 451,2 | 39,2 | 20 px, `sel-bg` |
 | Aviso "Controle: próximo jogador" (pt) | 159,7 | 365,7 | 320,6 | 47,2 | toast do tema, 22,4 px, uma linha; en "Controller: next player" 280,7; es "Mando: siguiente jugador" 313,6 |
 
-Textos (pt / en / es): "Pareados" / "Paired" / "Vinculados"; "Procurar aparelhos" / "Search for devices" / "Buscar dispositivos"; "Pareando…" / "Pairing…" / "Vinculando…"; "Falhou" / "Failed" / "Falló"; "Esquecer" / "Forget" / "Olvidar"; tipos "Fone de ouvido" / "Headphones" / "Auriculares", "Controle" / "Controller" / "Mando", "Outro aparelho" / "Other device" / "Otro dispositivo".
+### Régua da revisão (2026-12-01)
+
+Medido no protótipo a 640x480, **escala 1:1** (janela de 672 x 630, escala medida = 1 em todas as telas), em 2026-12-01, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage`, dividido pela escala; origem no canto superior esquerdo; 1em = 16 px). Navegador: **Google Chrome headless (`/opt/google/chrome/chrome --headless=new`) pelo protocolo de depuração**, script de apoio fora do git (`cache/tmp/ruler71r/`). Conferido nos **21 estados × 3 temas × 3 idiomas (189 telas)**: nenhum texto cortado (só os nomes de aparelho têm reticências, de propósito), nada fora dos 640 × 480, nenhum erro de script, o foco sempre inteiro dentro da lista, e as duas confirmações (`bt-forget`, `bt-forget-all`) com a afirmativa em cima e o foco em "Cancelar" embaixo. **Os três temas dão os mesmos retângulos** (só as cores mudam); quando não diz o idioma, vale para os três. As fontes deste Chrome dão linhas de 25,8 px (eram 23,8 na régua de 2026-11-30, sem mudança de CSS), como já visto na régua da 12.1; a comparação com a `lume-ui` deve usar uma única fonte de medida.
+
+Fluxo conferido ao vivo no mesmo Chrome (com os temporizadores): abrir o painel começa a busca; "Parear fone" ignorou o "Controle sem fio" (3 s) e pareou o "Fone esportivo" (5 s), que subiu para Pareados com o foco e o aviso; "Parear controle" sem controle novo deu "Nada encontrado" aos 15 s, ▼ levou o foco a "Cancelar", "Tentar de novo" recomeçou a contagem, B fechou; ▲ na chave deu a volta até "Esquecer todos"; a confirmação abriu com "Cancelar" em foco, A em Cancelar voltou, ▲ e A esqueceram tudo; desligar e ligar mostrou "Reconectando…" nos dois pareados, o fone conectou aos ~2 s e o controle (simulado como desligado) desistiu aos 6 s; B saiu do painel e parou a busca.
+
+| Elemento | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Painel | 284,2 | 44,1 | 339,8 | 389 | `panel-bg`; título "Bluetooth" em y 53,7 (311,1 x 22,1) |
+| Área da lista | 298,5 | 81,6 | 311,1 | 296,8 | com nota de 2 linhas; 315,8 com nota de 1 linha; rola só o necessário para mostrar o foco |
+| Linha "Bluetooth Ligado" (chave) | 298,5 | 81,6 | 311,1 | 25,8 | 16 px |
+| "Parear fone" | 298,5 | 109 | 311,1 | 25,8 | 16 px; ícone do fone 20 x 20 em `accent` (no foco, `sel-fg`) |
+| "Parear controle" | 298,5 | 136,4 | 311,1 | 25,8 | idem, ícone do controle; passo das linhas 27,4 |
+| Rótulo "PAREADOS" | 298,5 | 168,5 | 311,1 | 19 | 13,6 px peso 600, maiúsculas, `muted` |
+| Pareados (1º e 2º) | 298,5 | 189,1 e 216,5 | 311,1 | 25,8 | estado à direita em `muted`: "Conectado", "Reconectando…" |
+| "Procurar aparelhos" (2 pareados) | 298,5 | 243,9 | 311,1 | 25,8 | busca: "Procurando…" e "N s"; barra em y 274,5 (301,5 x 8,8) |
+| "Esquecer todos os aparelhos" (`bt-panel`, sem busca) | 298,5 | 276,9 | 311,1 | 25,8 | 16 px, `fg`; margem de 5,6 px acima, como uma seção |
+| Idem em `bt-reconnect` (busca, "Aguardando aparelhos…") | 298,5 | 344,9 | 311,1 | 25,8 | termina em 370,7, dentro da lista (378,4) |
+| `bt-autoscan` (busca, 2 encontrados, foco na chave) | — | — | — | — | conteúdo 317 px para 296,8: "Esquecer todos" (y 372,3) fica meio cortado pela borda da lista até o foco descer |
+| Pior caso `bt-full` (3 pareados, busca com barra, 4 encontrados) | 298,5 | 352,5 | 311,1 | 25,8 | conteúdo 399 px para 296,8: a lista rola 102 px; "Esquecer todos" com o foco termina em 378,3 |
+| Nota no pé do painel, 2 linhas | 298,5 | 385,6 | 311,1 | 38 | 14,4 px `muted`; todas as notas novas cabem em 2 linhas nos três idiomas |
+| Folha "Parear fone", busca (pt, en) | 80 | 100 | 480 | 280,1 | ícone grande no lugar da capa (96 de largura, em x 94,4) |
+| Folha "Parear fone", busca (es, maior) | 80 | 86,5 | 480 | 307,1 | o "como" em 3 linhas |
+| Folha: título | 204,8 | 114,4 | 340,8 | 32,2 | 28 px peso 600 (pt) |
+| Folha: o passo ("Coloque o fone em modo de pareamento.") | 204,8 | 149,3 | 340,8 | 54 | 19,2 px peso 500, `fg`; 2 linhas (en controle: 1 linha, 27) |
+| Folha: como fazer | 204,8 | 208,1 | 340,8 | 54 | 19,2 px `muted`; 2 linhas (es: 3 linhas, 81) |
+| Folha: "Procurando… 11 s" | 204,8 | 273,7 | 340,8 | 27 | 19,2 px, números tabulares; barra em y 304,7 (340,8 x 8,8, `accent`) |
+| Folha: "Cancelar" (única opção, com o foco) | 204,8 | 323,5 | 340,8 | 42,2 | 20 px, `sel-bg` |
+| Folha pareando (`bt-pair-pairing`, pt) | 80 | 106,4 | 480 | 267,3 | linha "<nome> Pareando…" em y 280 (nome com reticências) |
+| Folha falha (`bt-pair-fail`, pt e en) | 80 | 71,8 | 480 | 336,5 | mensagem em `warn` em y 245,5 (2 linhas, 54); "Tentar de novo" (foco) em y 309,5 e "Cancelar" em y 351,6, 42,2 cada |
+| Folha falha, pior caso (es) | 80 | 58,3 | 480 | 363,5 | termina em y 421,8; "Reintentar" em y 323, "Cancelar" em y 365,1 |
+| Confirmação de Esquecer todos (folha) | 80 | 133,2 | 480 | 213,7 | título 28 px em y 147,6 (451,2 x 32,2, uma linha nos três idiomas); pergunta 19,2 px `muted` em y 182,5, 2 linhas |
+| "Esquecer todos" (em cima) | 94,4 | 248,1 | 451,2 | 42,2 | 20 px, `fg` |
+| "Cancelar" (embaixo, com o foco) | 94,4 | 290,3 | 451,2 | 42,2 | 20 px, `sel-bg` |
+| Confirmação de Esquecer um aparelho (sem mudança) | 80 | 146,7 | 480 | 186,7 | "Esquecer" em y 234,6, "Cancelar" (foco) em y 276,8 |
+| Aviso "Controle: próximo jogador" (pt) | 158,6 | 361,7 | 322,8 | 51,2 | en 279,2; es 316 de largura |
+
+Textos (pt / en / es): "Pareados" / "Paired" / "Vinculados"; "Procurar aparelhos" / "Search for devices" / "Buscar dispositivos"; "Pareando…" / "Pairing…" / "Vinculando…"; "Falhou" / "Failed" / "Falló"; "Esquecer" / "Forget" / "Olvidar"; tipos "Fone de ouvido" / "Headphones" / "Auriculares", "Controle" / "Controller" / "Mando", "Outro aparelho" / "Other device" / "Otro dispositivo". Revisão: "Parear fone" / "Pair headphones" / "Vincular auriculares"; "Parear controle" / "Pair controller" / "Vincular mando"; "Reconectando…" / "Reconnecting…" / "Reconectando…"; "Tentar de novo" / "Try again" / "Reintentar"; "Esquecer todos os aparelhos" / "Forget all devices" / "Olvidar todos los dispositivos"; "Esquecer todos" / "Forget all" / "Olvidar todos"; "Todos os aparelhos esquecidos" / "All devices forgotten" / "Todos los dispositivos olvidados" (o resto no bloco `bt_*` do `src/i18n.js`).
+
+Notas para a 7.3 e a 7.4: o modo de pareamento usa a mesma descoberta de 15 s e para a busca do painel (uma descoberta por vez); o filtro de tipo vem da classe do aparelho (A2DP para fone, HID gamepad para controle); a reconexão e os pareamentos no cartão são do sistema (7.4), o painel só mostra o estado; no simulado, o controle pareado "Controle" está desligado (`away`) e desiste da reconexão em 6 s.
+
+### Perguntas para o usuário (revisão de 2026-12-01)
+1. **Ordem das linhas:** "Parear fone" e "Parear controle" logo abaixo da chave, antes de Pareados (como está), ou depois de Pareados? Recomendo **como está**: são o caminho fácil e ficam no alto, a dois ▼ da chave.
+2. **A busca automática ao abrir lista tudo** (Encontrados com qualquer tipo), como a busca a pedido? Recomendo **sim**: é a mesma lista completa; o caminho sem escolha fica nas duas linhas de Parear.
+3. **Ligar o Bluetooth também começa a busca**, além de reconectar? Recomendo **sim** (mesma regra de abrir o painel); a alternativa é só reconectar e buscar a pedido, para poupar bateria.
+4. **"Esquecer todos" no fim do painel** (como pedido: ▲ na chave chega nele de uma vez, mas com a busca e muitos encontrados ele fica abaixo da dobra) ou logo depois de Pareados? Recomendo **no fim**, como pedido; aparece só com algum aparelho pareado.
+5. **Rótulos da confirmação:** "Esquecer todos" / "Cancelar" (como o Esquecer de um aparelho) ou "Sim" / "Não", como a tarefa cita? Recomendo **"Esquecer todos" / "Cancelar"**: diz o que acontece e segue a confirmação que já existe.
+6. **A falha do modo de pareamento** abre com o foco em "Tentar de novo" (A tenta de novo, como pedido), "Cancelar" embaixo. Não é uma confirmação de algo destrutivo, por isso o foco fica na ação; confirma?
 
 Notas de implementação para a 7.3: o aviso curto (`#toast`) ganhou `width: max-content` (no `bluetooth.css`), porque, centrado com `left: 50%`, ele encolhia para a metade direita da tela e quebrava "Controle: próximo jogador" em duas linhas; os avisos de uma linha não mudam de largura. Um fone por vez (uma saída de som, `bluez-alsa`, 7.2): conectar outro desconecta o anterior. Os nomes dos aparelhos do protótipo são inventados.
 
