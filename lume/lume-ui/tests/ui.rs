@@ -226,6 +226,79 @@ fn card_logo_on_the_dock_in_the_icon_color() {
     assert!(canvas.has_text("SNES"));
 }
 
+/// A red disc on transparency, `w` x `h` (2:1 when w = 2h), as an RGBA PNG.
+fn disc_png(path: &Path, w: u32, h: u32, rgb: [u8; 3]) {
+    let r = h as i32 * 45 / 100;
+    let logo = image::RgbaImage::from_fn(w, h, |x, y| {
+        let inside = (x as i32 - w as i32 / 2).pow(2) + (y as i32 - h as i32 / 2).pow(2) < r * r;
+        // transparent black around it: a straight shrink would darken the soft edge
+        if inside { image::Rgba([rgb[0], rgb[1], rgb[2], 255]) } else { image::Rgba([0, 0, 0, 0]) }
+    });
+    logo.save_with_format(path, ImageFormat::Png).unwrap();
+}
+
+#[test]
+fn colored_card_logo_before_the_mask_and_nes_as_mask() {
+    // launcher-adjustments D7: snes.color.png wins over snes.png of the same theme and is
+    // drawn with its own colors; nes has only the mask and stays flat in the icon color
+    let c = card("colorlogo", 3, false);
+    let icons = c.root.join("storage/system/lume/themes/lume/icons");
+    fs::create_dir_all(&icons).unwrap();
+    disc_png(&icons.join("snes.color.png"), 200, 100, [220, 20, 20]);
+    disc_png(&icons.join("snes.png"), 100, 100, [255, 255, 255]);
+    disc_png(&icons.join("nes.png"), 200, 100, [255, 255, 255]);
+    let mut a = app(&c, FakeSystem::default());
+    go_dock(&mut a, DockItem::System(1));
+    assert_eq!(a.lib.systems[1].id, "snes");
+    let mut canvas = FakeCanvas::new(640, 480);
+    a.draw(&mut canvas);
+    // the colored logo is a texture (recorded with no color), 2:1, inside 78% x 56% of the
+    // focused tile, which keeps its icon_sel_bg
+    let sel_tile = canvas.fills.iter().find(|(r, col)| *col == a.theme.color("icon_sel_bg") && r.w > 100).map(|(r, _)| *r).expect("focused tile");
+    let logo = canvas.fills.iter().find(|(r, col)| *col == lume_ui::canvas::Color::default() && sel_tile.contains(r)).map(|(r, _)| *r).expect("colored logo drawn");
+    assert_eq!(logo.w, logo.h * 2, "the 2:1 colored logo, not the 1:1 mask: {logo:?}");
+    assert!(logo.w <= sel_tile.w * 78 / 100 + 1 && logo.h <= sel_tile.h * 56 / 100 + 1, "{logo:?} in {sel_tile:?}");
+    // no mask in the focused tile: the colored logo replaced it
+    let sel_fg = a.theme.color("icon_sel_fg");
+    assert!(!canvas.fills.iter().any(|(r, col)| *col == sel_fg && sel_tile.contains(r) && r.w > 20), "mask drawn over the colored logo");
+    // NES (not focused): its mask in icon_fg, on a tile in icon_bg
+    let fg = a.theme.color("icon_fg");
+    let nes = canvas
+        .fills
+        .iter()
+        .find(|(r, col)| *col == fg && r.w > 10 && (r.w - 2 * r.h).abs() <= 1 && canvas.fills.iter().any(|(t, tc)| *tc == a.theme.color("icon_bg") && t.contains(r)))
+        .map(|(r, _)| *r);
+    assert!(nes.is_some(), "nes mask drawn in the icon color on its tile: {:?}", canvas.fills);
+    assert_eq!(a.icon_count(), 2);
+}
+
+#[test]
+fn icon_cache_stays_under_its_ceiling_with_large_logos() {
+    use lume_ui::app::{icon_rgba, ICON_CACHE_BYTES};
+    let c = card("biglogo", 3, false);
+    let icons = c.root.join("storage/system/lume/themes/lume/icons");
+    fs::create_dir_all(&icons).unwrap();
+    // large logos, a colored one and a mask: decoded already shrunk to the tile (192 px)
+    disc_png(&icons.join("snes.color.png"), 2400, 1200, [220, 20, 20]);
+    disc_png(&icons.join("nes.png"), 1600, 1600, [255, 255, 255]);
+    let mut a = app(&c, FakeSystem::default());
+    let mut canvas = FakeCanvas::new(640, 480);
+    for sys in [0, 1, 2, 0] {
+        go_dock(&mut a, DockItem::System(sys));
+        a.draw(&mut canvas);
+        assert!(a.icon_bytes() <= ICON_CACHE_BYTES, "{}", a.icon_bytes());
+    }
+    assert_eq!(a.icon_count(), 2);
+    assert_eq!(a.icon_bytes(), 192 * 96 * 4 + 192 * 192 * 4);
+    // the shrunk colored logo keeps its color, also at the soft edge (no dark fringe)
+    let (w, h, px) = icon_rgba(&icons.join("snes.color.png"), 192).unwrap();
+    assert_eq!((w, h, px.len()), (192, 96, 192 * 96 * 4));
+    let at = |x: u32, y: u32| &px[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize];
+    assert_eq!(at(96, 48), [220, 20, 20, 255]);
+    let edge = px.chunks(4).find(|p| p[3] >= 64 && p[3] < 255).expect("a soft edge");
+    assert!(edge[0] >= 200 && edge[1] <= 40, "edge {edge:?}");
+}
+
 #[test]
 fn footer_centered_and_counter_in_the_middle() {
     let c = card("footer", 12, false);

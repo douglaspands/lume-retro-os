@@ -3,7 +3,7 @@
 //! frame is needed, `draw` paints one frame, `wait` says how long the main loop may sleep
 //! (forever unless an animation, the System panel or a toast needs a wake-up).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -20,7 +20,16 @@ use crate::library::{GameRef, Library};
 use crate::lru::Lru;
 use crate::state::State;
 use crate::system::SystemAdapter;
-use crate::theme::{Theme, Themes};
+use crate::theme::{IconFile, Theme, Themes};
+
+/// A console logo of a card theme, decoded for the Dock: its texture, its size, and its kind
+/// (a colored image drawn with its own colors, or a mask painted in the icon color).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Logo {
+    pub tex: TextureId,
+    pub size: Rect,
+    pub color: bool,
+}
 
 /// lume-run codes (D1)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -331,8 +340,13 @@ pub struct App<S: SystemAdapter> {
     /// cover texture and the part of it that is the image
     thumbs: Lru<GameRef, (TextureId, Rect)>,
     free_list: Vec<TextureId>,
-    /// Dock icons of a card theme (icons/<system>.png), per system id; None: no icon
+    /// the launcher's own symbols (`@star`, `@gear`, ...), made once; None: not made
     icons: BTreeMap<String, Option<(TextureId, Rect)>>,
+    /// console logos of the card theme (masks and colored images), per system id, under the
+    /// fixed ceiling [`ICON_CACHE_BYTES`] (least recently used freed first)
+    logos: Lru<String, Logo>,
+    /// systems whose logo is missing or unreadable in the current theme (not looked up again)
+    no_logo: BTreeSet<String>,
     /// the picture of the save state slot on screen: its file and texture (one at a time)
     slot_pic: Option<(PathBuf, Option<(TextureId, Rect)>)>,
     pub jump: Jump,
@@ -448,6 +462,8 @@ impl<S: SystemAdapter> App<S> {
             thumbs: Lru::new(cache),
             free_list: Vec::new(),
             icons: BTreeMap::new(),
+            logos: Lru::new(ICON_CACHE_BYTES),
+            no_logo: BTreeSet::new(),
             slot_pic: None,
             jump: Jump { last: None, speed: 1 },
             exit: None,
@@ -1596,28 +1612,67 @@ impl<S: SystemAdapter> App<S> {
                 self.free_list.push(t);
             }
         }
+        for logo in self.logos.drain() {
+            self.free_list.push(logo.tex);
+        }
+        self.no_logo.clear();
     }
 
-    /// The Dock icon of a system: icons/<system>.png of the theme or a parent, card first
-    /// (only the user's card brings them; the distro has none), decoded once as a mask and
-    /// drawn flat in the icon color (as the prototype's logos). The Rect is its size.
-    fn icon(&mut self, c: &mut dyn Canvas, id: &str) -> Option<(TextureId, Rect)> {
-        if let Some(i) = self.icons.get(id) {
-            return *i;
+    /// The Dock logo of a system (D7 of launcher-adjustments): `icons/<system>.color.png`
+    /// (drawn with its own colors) before `icons/<system>.png` (a mask, drawn flat in the
+    /// icon color, as the prototype's logos), of the theme or a parent, card first (only the
+    /// user's card brings them; the distro has none). Decoded once, already shrunk to the
+    /// tile (at most ICON_PX a side), and kept in the logo cache under its byte ceiling.
+    fn icon(&mut self, c: &mut dyn Canvas, id: &str) -> Option<Logo> {
+        if let Some(l) = self.logos.get(&id.to_string()) {
+            return Some(*l);
         }
-        let made = self
-            .themes
-            .icon_dirs(&self.theme.id)
-            .into_iter()
-            .map(|d| d.join(format!("{id}.png")))
-            .find(|p| p.is_file())
-            .and_then(|p| {
-                let (w, h, alpha) = icon_mask(&p, ICON_PX)?;
-                let t = c.texture_mask(w, h, &alpha)?;
-                Some((t, Rect::new(0, 0, w as i32, h as i32)))
-            });
-        self.icons.insert(id.to_string(), made);
+        if self.no_logo.contains(id) {
+            return None;
+        }
+        let made = self.themes.icon_file(&self.theme.id, id).and_then(|f| {
+            let (w, h, tex, color) = match &f {
+                IconFile::Color(p) => {
+                    let (w, h, rgba) = icon_rgba(p, ICON_PX)?;
+                    (w, h, c.texture_rgba(w, h, &rgba)?, true)
+                }
+                IconFile::Mask(p) => {
+                    let (w, h, alpha) = icon_mask(p, ICON_PX)?;
+                    (w, h, c.texture_mask(w, h, &alpha)?, false)
+                }
+            };
+            Some(Logo { tex, size: Rect::new(0, 0, w as i32, h as i32), color })
+        });
+        match made {
+            Some(l) => {
+                // both kinds are RGBA textures in the backend (a mask is white with its alpha)
+                let bytes = l.size.w as usize * l.size.h as usize * 4;
+                let mut kept = true;
+                for old in self.logos.insert(id.to_string(), l, bytes) {
+                    // a logo larger than the whole ceiling comes straight back (cannot happen
+                    // at ICON_PX, kept safe): freed, not drawn
+                    kept &= old.tex != l.tex;
+                    c.free_texture(old.tex);
+                }
+                if !kept {
+                    return None;
+                }
+            }
+            None => {
+                self.no_logo.insert(id.to_string());
+            }
+        }
         made
+    }
+
+    /// Bytes of the console logos in the cache (both kinds), never above ICON_CACHE_BYTES.
+    pub fn icon_bytes(&self) -> usize {
+        self.logos.used()
+    }
+
+    /// How many console logos are in the cache.
+    pub fn icon_count(&self) -> usize {
+        self.logos.len()
     }
 
     /// The lines of an item's panel that take the focus (D14). Empty: the item is only read
@@ -2087,19 +2142,25 @@ impl<S: SystemAdapter> App<S> {
                 DockItem::Settings => ("@gear".to_string(), DOCK_SYMBOL, 0.0),
                 DockItem::Recent => ("@clock".to_string(), DOCK_SYMBOL, 0.0),
             };
-            let icon = if share > 0.0 { self.symbol(c, &key) } else { self.icon(c, &key) };
+            let icon = if share > 0.0 { self.symbol(c, &key).map(|(tex, size)| Logo { tex, size, color: false }) } else { self.icon(c, &key) };
             match icon {
-                Some((t, isz)) if share > 0.0 => {
+                Some(Logo { tex: t, size: isz, .. }) if share > 0.0 => {
                     let d = (size * share).round() as i32;
                     let cy = r.y as f32 + r.h as f32 * (0.5 - lift);
                     c.draw_mask(t, Rect::new(r.x + (r.w - d) / 2, (cy - d as f32 / 2.0).round() as i32, d, d * isz.h / isz.w.max(1)), fg);
                 }
-                Some((t, isz)) => {
-                    // the logo fits 78% x 56% of the tile (prototype), flat in the icon color
+                Some(Logo { tex: t, size: isz, color }) => {
+                    // the logo fits 78% x 56% of the tile (prototype): a colored one with its
+                    // own colors, a mask flat in the icon color
                     let (bw, bh) = (r.w as f64 * 0.78, r.h as f64 * 0.56);
                     let k = f64::min(bw / isz.w as f64, bh / isz.h as f64);
                     let (dw, dh) = ((isz.w as f64 * k) as i32, (isz.h as f64 * k) as i32);
-                    c.draw_mask(t, Rect::new(r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh), fg);
+                    let dst = Rect::new(r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
+                    if color {
+                        c.draw_texture(t, isz, dst);
+                    } else {
+                        c.draw_mask(t, dst, fg);
+                    }
                 }
                 None => {
                     let (_, abbr) = self.label(self.dock[idx]);
@@ -2493,11 +2554,15 @@ impl<S: SystemAdapter> App<S> {
         let cover_w = ef(10.0);
         let cpad = ef(0.4);
         // the cover's picture: a game's cover, or a console's logo of the card theme
+        let mut console_color = false;
         let pic = match cover {
             Cover::Game(g) => self.texture(c, g),
             Cover::Console(s) => {
                 let id = self.lib.systems[s].id.clone();
-                self.icon(c, &id)
+                self.icon(c, &id).map(|l| {
+                    console_color = l.color;
+                    (l.tex, l.size)
+                })
             }
             Cover::None | Cover::Narrow => None,
         };
@@ -2528,10 +2593,16 @@ impl<S: SystemAdapter> App<S> {
                     c.draw_texture(t, src, r_(cx - dw / 2.0, cy - dh / 2.0, dw, dh));
                 }
                 (Cover::Console(_), Some((t, isz))) => {
-                    // the logo 90% of the column, at most 4 em tall, flat in the text color
+                    // the logo 90% of the column, at most 4 em tall: a mask flat in the text
+                    // color, a colored logo with its own colors
                     let k = f32::min(aw * 0.9 / isz.w as f32, ef(4.0) / isz.h as f32);
                     let (dw, dh) = (isz.w as f32 * k, isz.h as f32 * k);
-                    c.draw_mask(t, r_(cx - dw / 2.0, cy - dh / 2.0, dw, dh), th.color("fg"));
+                    let dst = r_(cx - dw / 2.0, cy - dh / 2.0, dw, dh);
+                    if console_color {
+                        c.draw_texture(t, isz, dst);
+                    } else {
+                        c.draw_mask(t, dst, th.color("fg"));
+                    }
                 }
                 (Cover::Game(_) | Cover::Console(_), None) => {
                     // no picture: the system's abbreviation, 2 em bold
@@ -3185,9 +3256,13 @@ fn used_share(v: &str) -> Option<u32> {
 /// Largest side of a decoded Dock icon (the focused tile is about 170 px at 640x480).
 const ICON_PX: u32 = 192;
 
-/// A PNG as a mask fitting `max` x `max`: its alpha, or its brightness when it is opaque
-/// (a white logo on black). None if it is not a valid PNG or is too large to decode.
-pub fn icon_mask(path: &std::path::Path, max: u32) -> Option<(u32, u32, Vec<u8>)> {
+/// Ceiling in bytes of the console logo cache, masks and colored logos together (both are
+/// 4-byte RGBA textures in the backend): about 28 logos at the largest decoded size, more
+/// than the Dock shows at once.
+pub const ICON_CACHE_BYTES: usize = 4 << 20;
+
+/// A PNG decoded as RGBA (32 MiB at most) and its size fitting `max` x `max` (never enlarged).
+fn icon_decode(path: &std::path::Path, max: u32) -> Option<(image::RgbaImage, u32, u32)> {
     let mut reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(32 << 20);
@@ -3196,6 +3271,38 @@ pub fn icon_mask(path: &std::path::Path, max: u32) -> Option<(u32, u32, Vec<u8>)
     let (iw, ih) = img.dimensions();
     let k = f64::min(max as f64 / iw.max(1) as f64, max as f64 / ih.max(1) as f64).min(1.0);
     let (w, h) = (((iw as f64 * k).round() as u32).max(1), ((ih as f64 * k).round() as u32).max(1));
+    Some((img, w, h))
+}
+
+/// A colored logo (RGBA PNG) fitting `max` x `max`, with its own colors and transparency
+/// (straight alpha, 4 bytes per pixel). The shrink is done on premultiplied colors, so the
+/// transparent pixels around the logo do not darken its edges. None if it is not a valid
+/// PNG or is too large to decode.
+pub fn icon_rgba(path: &std::path::Path, max: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let (mut img, w, h) = icon_decode(path, max)?;
+    if (w, h) == img.dimensions() {
+        return Some((w, h, img.into_raw()));
+    }
+    for p in img.pixels_mut() {
+        let a = p[3] as u32;
+        for ch in 0..3 {
+            p[ch] = ((p[ch] as u32 * a + 127) / 255) as u8;
+        }
+    }
+    let mut small = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);
+    for p in small.pixels_mut() {
+        let a = p[3] as u32;
+        for ch in 0..3 {
+            p[ch] = if a == 0 { 0 } else { ((p[ch] as u32 * 255 + a / 2) / a).min(255) as u8 };
+        }
+    }
+    Some((w, h, small.into_raw()))
+}
+
+/// A PNG as a mask fitting `max` x `max`: its alpha, or its brightness when it is opaque
+/// (a white logo on black). None if it is not a valid PNG or is too large to decode.
+pub fn icon_mask(path: &std::path::Path, max: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let (img, w, h) = icon_decode(path, max)?;
     let small = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);
     let opaque = small.pixels().all(|p| p[3] == 255);
     let alpha = small

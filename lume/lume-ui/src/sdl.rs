@@ -178,6 +178,16 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
         Some(id)
     }
 
+    fn texture_rgba(&mut self, w: u32, h: u32, rgba: &[u8]) -> Option<TextureId> {
+        let mut t = self.creator.create_texture_static(PixelFormatEnum::ABGR8888, w, h).ok()?;
+        t.update(None, rgba, (w * 4) as usize).ok()?;
+        t.set_blend_mode(BlendMode::Blend);
+        let id = self.next;
+        self.next += 1;
+        self.textures.insert(id, t);
+        Some(id)
+    }
+
     fn draw_mask(&mut self, t: TextureId, dst: Rect, c: Color) {
         if let Some(tex) = self.textures.get_mut(&t) {
             tex.set_color_mod(c.r, c.g, c.b);

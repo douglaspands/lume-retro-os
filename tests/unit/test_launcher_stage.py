@@ -30,7 +30,7 @@ def test_card_has_a_folder_for_the_users_themes():
     assert 'if [ ! -d "$themes" ]' in init
     assert "cp /usr/share/lume/LEIA-ME-temas.txt" in init
     guide = (REPO_ROOT / "aports/lume-launcher-data/files/usr/share/lume/LEIA-ME-temas.txt").read_text()
-    for needed in ("theme.toml", "icons/", "extends", 'id = "meu-tema"', "_lume-original"):
+    for needed in ("theme.toml", "icons/", "extends", 'id = "meu-tema"', "_lume-original", ".color.png"):
         assert needed in guide, needed
     # the model of the original theme goes next to it, refreshed only when it differs
     assert "model=/usr/share/lume/theme-template/_lume-original/theme.toml" in init
@@ -134,3 +134,13 @@ def test_no_logo_files_in_the_package():
     assert not re.search(r"logo|\.png|\.svg", APKBUILD, re.I)
     themes = "".join(p.read_text() for p in files if p.suffix == ".toml" and "themes" in p.parts)
     assert not re.search(r"\.png|\.svg", themes, re.I)
+    # launcher-adjustments D7: colored logos (icons/<system>.color.png) come only from a card
+    # theme. The image's themes/ (and the card model) hold no PNG of any kind, not even an
+    # icons/ folder waiting for one.
+    share = REPO_ROOT / "aports/lume-launcher-data/files/usr/share/lume"
+    for top in ("themes", "theme-template"):
+        for p in (share / top).rglob("*"):
+            assert p.name != "icons", p
+            assert not p.name.lower().endswith(".png"), p
+            if p.is_file():
+                assert not p.read_bytes().startswith(b"\x89PNG"), p
