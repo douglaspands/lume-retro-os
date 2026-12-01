@@ -1406,17 +1406,35 @@ fn settings_lose_power_suspend_and_retroarch_and_wrap_at_games() {
 }
 
 #[test]
-fn dock_footer_shows_the_fn_hint_after_navigate_and_select() {
+fn dock_footer_shows_the_fn_hint_in_the_middle() {
+    // launcher-adjustments 13.2 (P-106, approved in 13.1 on 2026-12-01): the whole "Fn Menu"
+    // hint centered on the screen, over the Fn button; "◀▶ Navigate" on its left and
+    // "A Select" on its right at the usual gap, in the three languages
     let c = card("sys-hint", 3, false);
-    let mut a = app(&c, FakeSystem::default());
-    let mut cv = FakeCanvas::new(640, 480);
-    a.draw(&mut cv);
-    let t = |s: &str| cv.texts.iter().find(|(x, _)| x == s).map(|(_, r)| *r).unwrap_or_else(|| panic!("{s}"));
-    let (nav, sel, menu) = (t("Navigate"), t("Select"), t("Menu"));
-    assert!(nav.x < sel.x && sel.x < menu.x, "the third hint, after ◀▶ and A");
-    assert!((menu.y - 448).abs() <= 2 && menu.y == sel.y, "{menu:?} {sel:?}");
-    assert!(cv.has_text("Fn"));
+    // at 640: 1 em = 16 px; chip 1.48 em, chip-text 0.36 em, gap 1.44 em, ◀▶ chip 2.45 em
+    let (d, inner, between, nav_w) = (24, 6, 23, 39);
+    for lang in ["en", "pt", "es"] {
+        let mut a = lang_app(&c, lang);
+        let mut cv = FakeCanvas::new(640, 480);
+        a.draw(&mut cv);
+        let fn_label = cv.texts.iter().find(|(s, _)| s == "Fn").map(|(_, r)| *r).expect("the Fn chip");
+        let mut row: Vec<_> = cv.texts.iter().filter(|(_, r)| (r.y - 448).abs() <= 2).map(|(s, r)| (s.clone(), *r)).collect();
+        row.sort_by_key(|(_, r)| r.x);
+        assert_eq!(row.len(), 3, "{lang}: {row:?}");
+        let (nav, menu, sel) = (row[0].1, row[1].1, row[2].1);
+        // the Fn hint: its chip (centered on the label) and its text
+        let chip_left = fn_label.x + fn_label.w / 2 - d / 2;
+        assert_eq!(menu.x, chip_left + d + inner, "{lang}: the Fn hint's text right after its chip");
+        let center = (chip_left + menu.right()) as f32 / 2.0;
+        assert!((center - 320.0).abs() <= 1.0, "{lang}: Fn hint centered at {center}");
+        // the sides at the usual gap, nothing over the Fn hint, nothing off the screen
+        assert!((chip_left - nav.right() - between).abs() <= 1, "{lang}: left gap {}", chip_left - nav.right());
+        assert!((sel.x - d - inner - menu.right() - between).abs() <= 1, "{lang}: right gap {}", sel.x - d - inner - menu.right());
+        assert!(nav.x - inner - nav_w >= 0 && sel.right() <= 640, "{lang}: {nav:?} {sel:?}");
+        assert!(row[0].0 != row[1].0 && row[1].0 != row[2].0, "{lang}: {row:?}");
+    }
 }
+
 
 #[test]
 fn games_item_holds_update_lists() {
