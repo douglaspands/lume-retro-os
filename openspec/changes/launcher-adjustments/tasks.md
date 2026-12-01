@@ -28,34 +28,34 @@ menu do sistema da `device-fixes` já mesclado.
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda | Janela |
 |---|---|---|---|---|---|---|
-| 1.1 | — | — | AG | sonnet | 0 | |
-| 1.4 | — | — | AG | sonnet | 0 | |
-| 1.3 | 1.4 | USUARIO | AG+PR | sonnet | 1 | |
-| 2.2 | 1.1 | — | AG | sonnet | 1 | J1, J2 |
-| 2.1 | 1.1, 1.3, 1.4 | — | AG | sonnet | 2 | J1, J2 |
-| 3.1 | — | USUARIO | AG+PR | sonnet | 0 | |
-| 2.3 | 3.1 (protótipo) | — | AG | sonnet (a aprovar) | 2 | J1, J2 |
-| 2.4 | — | USUARIO | AG+PR | sonnet (a aprovar) | 0 (protótipo), 2 (código) | J1, J2 |
-| 3.2 | `device-fixes` 9.1 | — | AG | sonnet (a aprovar) | 1 | J1, J2 |
-| 3.3 | 3.1, 3.2 | — | AG | sonnet (a aprovar) | 2 | J1, J2 |
-| 5.1 | — | USUARIO | AG+PR | sonnet (a aprovar) | 0 | |
-| 5.2 | — | — | AG | opus (a aprovar: toca o boot e o fim da sessão) | 1 | J1, J2 |
-| 5.3 | 5.1, 5.2 | — | AG | sonnet (a aprovar) | 2 | J1, J2 |
-| 6.1 | — | USUARIO | AG+PR | sonnet (a aprovar) | 0 | |
-| 6.2 | — | GA36 | AG+PR | opus (a aprovar: root e senhas) | 1 | J1 |
-| 6.3 | 6.1, 6.2 | — | AG | sonnet (a aprovar) | 2 | J1, J2 |
-| 7.1 | — | USUARIO | AG+PR | sonnet (a aprovar) | 0 | |
-| 7.2 | `device-fixes` 3.4 | — | AG | opus (a aprovar: caminho de som do jogo) | 1 | J1, J2 |
-| 7.3 | 7.1, 7.2 | — | AG | sonnet (a aprovar) | 2 | J1, J2 |
-| 8.1 | — | USUARIO | AG+PR | sonnet (a aprovar) | 0 | |
-| 8.2 | 8.1, `device-fixes` 9.9 | — | AG | sonnet (a aprovar) | 1 | J1, J2 |
-| 9.1 | — | — | AG | sonnet (a aprovar) | 1 | J1, J2 |
-| 10.1 | — | — | AG | sonnet (a aprovar) | 1 | J1, J2 |
+| 1.1 | — | — | AG | opus | 0 | |
+| 1.4 | — | — | AG | opus | 0 | |
+| 1.3 | 1.4 | USUARIO | AG+PR | opus | 1 | |
+| 2.2 | 1.1 | — | AG | opus | 1 | J1, J2 |
+| 2.1 | 1.1, 1.3, 1.4 | — | AG | opus | 2 | J1, J2 |
+| 3.1 | — | USUARIO | AG+PR | opus | 0 | |
+| 2.3 | 3.1 (protótipo) | — | AG | opus | 2 | J1, J2 |
+| 2.4 | — | USUARIO | AG+PR | opus | 0 (protótipo), 2 (código) | J1, J2 |
+| 3.2 | `device-fixes` 9.1 | — | AG | opus | 1 | J1, J2 |
+| 3.3 | 3.1, 3.2 | — | AG | opus | 2 | J1, J2 |
+| 5.1 | — | USUARIO | AG+PR | opus | 0 | |
+| 5.2 | — | — | AG | opus | 1 | J1, J2 |
+| 5.3 | 5.1, 5.2 | — | AG | opus | 2 | J1, J2 |
+| 6.1 | — | USUARIO | AG+PR | opus | 0 | |
+| 6.2 | — | GA36 | AG+PR | opus | 1 | J1 |
+| 6.3 | 6.1, 6.2 | — | AG | opus | 2 | J1, J2 |
+| 7.1 | — | USUARIO | AG+PR | opus | 0 | |
+| 7.2 | `device-fixes` 3.4 | — | AG | opus | 1 | J1, J2 |
+| 7.3 | 7.1, 7.2 | — | AG | opus | 2 | J1, J2 |
+| 8.1 | — | USUARIO | AG+PR | opus | 0 | |
+| 8.2 | 8.1, `device-fixes` 9.9 | — | AG | opus | 1 | J1, J2 |
+| 9.1 | — | — | AG | opus | 1 | J1, J2 |
+| 10.1 | — | — | AG | opus | 1 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 7.3, 8.2, 9.1, 10.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
 
-Modelos aprovados pelo usuário em 2026-11-17.
+Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu opus em todos os nós.
 
 **Trilhas e caminho crítico:**
 
