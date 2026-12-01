@@ -736,4 +736,84 @@ Decisões do usuário em 2026-12-01 ("todas as opções de save state disponíve
 | Posição e tempos do aviso | pendente (recomendação: canto inferior esquerdo; 2 s, 1,5 s, 3 s) |
 | Atalho Fn+◀▶ e a linha da dica | pendente (recomendação: sim) |
 
+## Dica do Fn no meio da barra de baixo (change `launcher-adjustments`, tarefa 13.1; P-106, D11)
+
+Nos dois consoles o botão Fn fica no meio, embaixo da tela. Na tela principal (o Dock, a lista de consoles) a dica "Fn Menu" passa do fim da barra de dicas para o **centro**, com o centro em x = 320 a 640 de largura (sempre o meio da tela, em qualquer resolução); "◀▶ Navegar" fica à esquerda e "A Selecionar" à direita, encostadas na dica do centro com o mesmo espaço de sempre entre dicas (1,2 em, 23 px).
+
+- **Como fica:** a barra vira três colunas: os dois lados com larguras iguais (`minmax(0, 1fr)`), a dica do Fn no meio (`auto`), e o recuo da barra é igual dos dois lados; por isso o centro da coluna do meio é o centro da tela, seja qual for o texto dos lados. As outras dicas se dividem em duas metades: a primeira metade à esquerda, o resto à direita (no Dock, uma de cada lado). Sem o Fn na lista, a barra continua como antes (centrada, da esquerda para a direita). Código: `hints()` em `prototipo/src/engine.js` e `.hints.fnc` em `prototipo/base.css`.
+- **Hoje (antes):** "◀▶ Navegar · A Selecionar · Fn Menu" centradas em conjunto; o centro da dica do Fn ficava em x 466,4 (pt), 433,7 (en) e 471,9 (es), longe do botão. No `lume-ui` é a mesma ordem (`draw_hints` no Dock, `app.rs`; teste `dock_footer_shows_the_fn_hint_after_navigate_and_select`); a mudança do `lume-ui` é a 13.2.
+- **Onde o Fn aparece hoje:** só no Dock, no protótipo e no `lume-ui`. A grade de jogos, as Configurações, as capturas, os arquivos e as folhas não mostram a dica do Fn (o menu do sistema pelo Fn funciona em qualquer tela, mas a dica só é ensinada na tela principal).
+
+**Parâmetros da URL** (somados aos de sempre; servir a pasta `prototipo/` por HTTP; não ficam gravados):
+
+- `&fn=centro|fim`: `centro` (padrão) = a dica do Fn no meio; `fim` = como era (Fn no fim da barra), para comparar.
+- `&fnescopo=dock|todas`: `dock` (padrão) = só a tela principal mostra a dica do Fn; `todas` = a grade de jogos, as Configurações, as capturas e os arquivos também mostram "Fn Menu", no meio da barra.
+- `&fnalvo=dica|botao`: `dica` (padrão) = a dica inteira "Fn Menu" centrada; `botao` = só o círculo do Fn centrado, com o texto "Menu" logo à direita dele (o círculo fica exatamente sobre o botão físico; a dica inteira fica 28,5 px à direita do centro).
+
+**URLs para abrir** (com o servidor do protótipo, por exemplo na porta 8126):
+
+| O que ver | URL |
+| :--- | :--- |
+| Proposta (Dock, dica do Fn no meio) | `index.html?res=640x480&tema=lume&idioma=pt-BR` (trocar `tema=material-escuro|material-claro` e `idioma=en|es`) |
+| Como era, para comparar | `index.html?res=640x480&tema=lume&idioma=pt-BR&fn=fim` |
+| Variação: só o círculo do Fn no centro | `index.html?res=640x480&tema=lume&idioma=pt-BR&fnalvo=botao` |
+| Variação de escopo: grade de jogos | `index.html?res=640x480&tema=lume&idioma=es&fnescopo=todas&tela=clk-grid&relogio=off` |
+| Variação de escopo: Configurações (onde não cabe) | `index.html?res=640x480&tema=lume&idioma=pt-BR&fnescopo=todas&tela=set` |
+| Outras resoluções | os mesmos com `res=854x480` ou `res=720x720` |
+
+### Régua (medida em 2026-12-01)
+
+Método: `getBoundingClientRect` de cada dica relativo ao `#stage`, dividido pela escala; o protótipo aberto num `iframe` do tamanho exato para escala 1:1 (escala medida = 1 em todas as telas). Navegador: **Google Chrome 157 no Linux, pela extensão do Chrome** (página real, não headless). Fontes: a pilha do protótipo é `Roboto, "Segoe UI", system-ui, sans-serif`; **o Roboto não está instalado neste PC** (conferido pela largura do texto), então o texto saiu na fonte `system-ui` do Fedora. Como nas medições anteriores, outra fonte (o Roboto, ou o Chrome headless sem ele) dá larguras e alturas um pouco diferentes; **o centro da dica do Fn não depende da fonte** (vem da grade de três colunas), só as bordas das dicas dos lados mudam.
+
+Critérios: centro da dica do Fn = 320 ± 0,5 (ou W/2 em outras resoluções); nenhuma dica sobre outra; nada cortado (nenhum texto mais largo que a sua caixa, nenhum lado transbordando); nada além da largura; todas as dicas numa linha só.
+
+**Resultado da proposta (Dock, `fn=centro`, `fnalvo=dica`):** 3 temas × 3 idiomas × 3 resoluções = 27 telas, **27 dentro dos critérios**. Os retângulos são iguais nos três temas (os temas não mudam a fonte nem o tamanho das dicas).
+
+| Dock, 640x480 | ◀▶ Navegar (esq.) | Fn Menu (centro da dica) | A Selecionar (dir.) | Espaço até a dica do Fn | Altura | Folga até as bordas |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| pt-BR | começa em 133,5 | **319,99** | termina em 510,8 | 23,0 dos dois lados | 24,8 | 133,5 à esquerda, 129,2 à direita |
+| en | começa em 159,7 | **319,99** | termina em 471,6 | 23,0 | 24,8 | 159,7 / 168,4 |
+| es | começa em 133,5 | **319,99** ("Fn Menú") | termina em 521,7 ("Seleccionar", o texto mais longo) | 23,0 | 24,8 | 133,5 / 118,3 |
+
+| Dock, outras resoluções | Centro da dica do Fn | Meio da tela | Bordas das dicas (pt / en / es) | Altura |
+| :--- | ---: | ---: | :--- | ---: |
+| 854x480 | 426,99 | 427 | 240,5–617,8 / 266,7–578,6 / 240,5–628,7 | 24,8 |
+| 720x720 | 360,00 | 360 | 150,1–574,7 / 179,7–530,5 / 150,1–587,0 | 27,3 (espaço 25,9) |
+
+O círculo do Fn, na proposta `dica`, fica em x 291,5 (640), 398,5 (854) e 328,0 (720): 28,5 px (32 px no 720x720) à esquerda do meio, porque o texto "Menu" vem depois dele.
+
+**Variação `fnalvo=botao` (640x480, 3 temas × 3 idiomas, 9 telas, todas dentro dos critérios):** centro do círculo do Fn em **319,99**; "Menu" logo depois do círculo; dicas de 162,9 a 539,2 (pt), 189,2 a 500,0 (en) e 162,9 a 550,2 (es); espaço entre "◀▶ Navegar" e o círculo 16,3 px de cada lado (contando a margem do círculo, 23 px como antes).
+
+**Variação `fnescopo=todas` (Lume, 3 idiomas × 3 resoluções; grade `clk-grid`, Configurações em "Idioma" e em "Brilho"):**
+
+| Tela | 640x480 | 854x480 | 720x720 |
+| :--- | :--- | :--- | :--- |
+| Grade (A Selecionar, X Buscar · Fn Menu · Y Console, B Voltar) | cabe nos três idiomas, mas apertada: em es a primeira dica começa em x 2,7 (en 52,4, pt 13,6), dentro do recuo de 12,8 px da barra | cabe | cabe (es começa em x 3,0) |
+| Configurações em "Idioma" (▲▼ Navegar, ◀▶ para ajustar · Fn Menu · B Voltar) | **não cabe em pt e es**: o lado esquerdo começa em x −44,9 (cortado); en cabe (10,8) | cabe | **não cabe em pt e es** (−50,6) |
+| Configurações em "Brilho" (mais A Abrir à direita) | **não cabe em pt e es** (−44,9) | cabe | **não cabe em pt e es** |
+
+A versão anterior, `fn=fim`, foi medida para a comparação acima (centro do Fn em 466,4 / 433,7 / 471,9).
+
+### Escopo: recomendação
+
+**Recomendação: só a tela principal (`fnescopo=dock`, o que a spec pede) e a dica inteira centrada (`fnalvo=dica`).**
+
+- O Fn hoje só tem dica no Dock; as barras das outras telas listam as ações daquela tela. Pôr "Fn Menu" em todas acrescenta uma dica que não muda de tela para tela e tira lugar das que mudam.
+- Com o Fn no meio, cada lado tem só metade da barra (cerca de 290 px a 640): nas Configurações "▲▼ Navegar" e "◀▶ para ajustar" não cabem juntas à esquerda em pt e es (cortadas em x −44,9), e a grade fica sem folga em es. Para caber seria preciso encurtar textos ou mudar a divisão das dicas tela a tela, o que vai contra a barra simples de hoje.
+- Quem aprende o Fn no Dock usa o mesmo botão em qualquer tela: o botão está sempre no mesmo lugar, a dica não precisa estar.
+- A 13.2 fica menor e o teste dela é um só (o Dock), com as outras barras como hoje.
+- Sobre o alvo: `dica` é o que a spec descreve ("a dica 'Fn Menu' centrada") e fica simétrico na barra; o círculo fica 28,5 px (cerca de 3 mm na tela de 3,5") à esquerda do botão. `botao` alinha o círculo ao botão físico, mas deixa o conjunto torto para a direita. Ver no aparelho na J1/J2 se a diferença aparece.
+
+### Perguntas para o usuário
+
+1. A dica do Fn no meio da barra no Dock, com "◀▶ Navegar" à esquerda e "A Selecionar" à direita, encostadas nela (comparar com `&fn=fim`)? Recomendação: **sim**.
+2. Centrar a dica inteira "Fn Menu" ou só o círculo do Fn (`&fnalvo=botao`)? Recomendação: **a dica inteira**.
+3. A regra vale só para a tela principal ou também para a grade, as Configurações, as capturas e os arquivos (`&fnescopo=todas`)? Recomendação: **só a tela principal** (nas Configurações não cabe em pt e es a 640x480).
+
+| Aprovação do usuário no navegador a 640x480 | pendente |
+| :--- | :--- |
+| Dica do Fn no meio da barra do Dock (pergunta 1) | pendente (recomendação: sim) |
+| Dica inteira ou só o círculo no centro (pergunta 2) | pendente (recomendação: a dica inteira) |
+| Escopo: só o Dock ou todas as telas (pergunta 3) | pendente (recomendação: só o Dock) |
+
 Voltar: [Visão geral](visao-geral.md)
