@@ -214,6 +214,10 @@
         // logo oficial da marca (SVG copiado do tema de ES do usuário); sem logo, cai na sigla
         el.innerHTML = it.c.logo ? `<div class="lg"><img class="logo" alt="${it.c.abbr}" src="assets/logos/${set}/${it.c.id}.svg"></div>` : `<div>${it.c.abbr}</div>`;
         el.style.setProperty('--h', it.c.hue);
+        // launcher-adjustments 1.3 / D6: the theme's [systems.<id>] keys override the general icon tokens on this item only
+        const sy = themes.systemTokens(S.th, it.c.id);
+        for (const k in sy) el.style.setProperty('--' + k, sy[k]);
+        el.dataset.sys = it.c.id;
       }
       if (it.kind !== 'console') el.style.setProperty('--h', it.kind === 'fav' ? 45 : 210);
       dock.appendChild(el);
@@ -1023,6 +1027,8 @@
 
   BR.apply(stage);
   buildDock(); bindTools(); applyBri(); applyTheme(); applyRes(); checkBattery();
+  /* 1.3 review: &dock=<system id> starts the Dock focused on that system (with &consoles=catalogo for the whole catalog) */
+  if (QS.has('dock')) { const di = dockItems().findIndex(x => x.id === QS.get('dock')); if (di >= 0) { S.dock = di; renderDock(); } }
   demoScreen(QS.get('tela'));
   /* the clock text only changes once a minute: redraw just when it did (the device redraws once a minute, screen on only) */
   let clkShown = clockText();

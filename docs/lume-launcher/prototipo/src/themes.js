@@ -7,6 +7,7 @@
    Definição:
      { id, name, description, extends?: 'outro-id',
        tokens:   { ...só o que muda... },
+       systems:  { <system id>: { 'icon-bg', 'icon-fg', 'icon-sel-bg', 'icon-sel-fg' } },   // optional, D6 (Dock colours per console)
        features: { lite?: true }   // força o modo lite (sem transparência e sem animação)
      }
 */
@@ -53,23 +54,49 @@
 
   const registry = new Map();
 
+  /* launcher-adjustments D6: per system Dock colours, as [systems.<id>] in theme.toml. Only these four keys;
+     an unknown key is a warning and is dropped, an invalid colour is an error and that key falls to the inherited value. */
+  const SYSTEM_KEYS = ['icon-bg', 'icon-fg', 'icon-sel-bg', 'icon-sel-fg'];
+  const COLOR = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
+  function cleanSystems(def) {
+    const out = {};
+    for (const sid in (def.systems || {})) {
+      const row = def.systems[sid] || {}, keep = {};
+      for (const k in row) {
+        if (!SYSTEM_KEYS.includes(k)) console.warn(`[lume] theme "${def.id}": systems.${sid}.${k} is not a system key, ignored`);
+        else if (!COLOR.test(String(row[k]))) console.error(`[lume] theme "${def.id}": systems.${sid}.${k} = "${row[k]}" is not a colour, inherited value used`);
+        else keep[k] = row[k];
+      }
+      out[sid] = keep;
+    }
+    return out;
+  }
+
   function register(def) {
     if (!def || !def.id || !def.name) { console.warn('[lume] tema inválido: precisa de id e name', def); return; }
     const unknown = Object.keys(def.tokens || {}).filter(k => !(k in DEFAULTS));
     if (unknown.length) console.warn(`[lume] tema "${def.id}": tokens desconhecidos ignorados:`, unknown.join(', '));
-    registry.set(def.id, def);
+    registry.set(def.id, { ...def, systems: cleanSystems(def) });
   }
 
   /* resolve a cadeia de herança: DEFAULTS ← pai ← tema */
   function resolve(id, depth) {
     const def = registry.get(id); if (!def) return null;
-    if ((depth || 0) > 8) { console.warn('[lume] herança circular em', id); return { ...def, tokens: { ...DEFAULTS }, features: {} }; }
+    if ((depth || 0) > 8) { console.warn('[lume] herança circular em', id); return { ...def, tokens: { ...DEFAULTS }, systems: {}, features: {} }; }
     const parent = def.extends ? resolve(def.extends, (depth || 0) + 1) : null;
     const base = parent ? parent.tokens : DEFAULTS;
     const tokens = { ...base };
     for (const k in (def.tokens || {})) if (k in DEFAULTS) tokens[k] = def.tokens[k];
-    return { id: def.id, name: def.name, description: def.description || '', tokens, features: { ...(parent ? parent.features : {}), ...(def.features || {}) } };
+    /* systems merge one key at a time: the child's key, else the parent's (a general token of the child never wins over it) */
+    const systems = {};
+    for (const src of [parent ? parent.systems : {}, def.systems || {}])
+      for (const sid in src) systems[sid] = { ...(systems[sid] || {}), ...src[sid] };
+    return { id: def.id, name: def.name, description: def.description || '', tokens, systems, features: { ...(parent ? parent.features : {}), ...(def.features || {}) } };
   }
+
+  /* the system's own icon keys of a resolved theme ({} when it has no table): the caller sets them on the Dock item,
+     whose other keys inherit the general tokens of the stage (resolution: systems.<id>.<key>, then the general <key>) */
+  const systemTokens = (th, sid) => ({ ...((th && th.systems && th.systems[sid]) || {}) });
 
   /* aplica os tokens como variáveis CSS (--nome) no elemento raiz da tela */
   function apply(el, id) {
@@ -79,7 +106,7 @@
   }
 
   Lume.themes = {
-    DEFAULTS, register, resolve, apply,
+    DEFAULTS, SYSTEM_KEYS, register, resolve, apply, systemTokens,
     list: () => [...registry.values()].map(d => ({ id: d.id, name: d.name, description: d.description || '' }))
   };
 })();

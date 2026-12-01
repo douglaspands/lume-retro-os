@@ -1,7 +1,34 @@
-/* Lume theme of the image (themes/base.toml): its tokens are the DEFAULTS of src/themes.js, so it declares nothing.
-   Same registration as jogo.html. Listed after the Material themes, so the prototype default stays material-escuro. */
-Lume.themes.register({
-  id: 'lume', name: 'Lume (padrão da imagem)',
-  description: 'O tema da imagem: os tokens de themes/base.toml (os DEFAULTS de src/themes.js).',
-  tokens: {}
-});
+/* Lume theme of the image: a mirror of aports/lume-launcher-data/files/usr/share/lume/themes/lume/theme.toml
+   (the blue tones of the Lume TV launcher; shapes, sizes and positions from material-dark = material-escuro here).
+   Token names use '-' where the TOML uses '_'. Keep both files equal: the values below are copied, not derived.
+   Listed after the Material themes, so the prototype default stays material-escuro.
+   (jogo.html and carregamento.html still register their own 'lume' with the DEFAULTS of src/themes.js.) */
+(function () {
+  const sega = { 'icon-bg': '#117bbd', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#117bbd' };
+  const capcom = { 'icon-bg': '#15359e', 'icon-fg': '#fdd400', 'icon-sel-bg': '#fdd400', 'icon-sel-fg': '#15359e' };
+  Lume.themes.register({
+    id: 'lume', name: 'Lume (padrão da imagem)', extends: 'material-escuro',
+    description: 'O tema Lume da imagem (themes/lume/theme.toml): tons azuis do Lume TV e as cores oficiais de cada console no Dock ([systems.*], launcher-adjustments D6).',
+    tokens: {
+      'bg': '#0F171E', 'fg': '#F2F5F7', 'muted': '#AEB9C2',
+      'accent': '#4DB3FF', 'accent-fg': '#0F171E',
+      'icon-bg': '#1A252F', 'icon-fg': '#F2F5F7', 'icon-sel-bg': '#4DB3FF', 'icon-sel-fg': '#0F171E',
+      'tile-bg': '#17222C', 'tile-bg-sel': '#1F3040', 'tile-bg-opaque': '#17222C',
+      'panel-bg': '#1A252F', 'panel-bg-opaque': '#1A252F',
+      'sel-bg': '#4DB3FF', 'sel-fg': '#0F171E',
+      'nav-bg': '#4DB3FF', 'nav-fg': '#0F171E',
+      'toast-bg': '#1F3040', 'toast-fg': '#F2F5F7'
+    },
+    /* [systems.*] of theme.toml (sources in its comments; snes is "source: unconfirmed").
+       Systems left out (gb, gbc, gba, pcengine, pcenginecd, atari2600, arcade, ports) use the general icon tokens. */
+    systems: {
+      nes: { 'icon-bg': '#e60012', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e60012' },
+      snes: { 'icon-bg': '#4f43ae', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#4f43ae' },
+      mastersystem: sega, gamegear: sega, sg1000: sega, megadrive: sega, segacd: sega, sega32x: sega,
+      cps1: capcom, cps2: capcom, cps3: capcom,
+      neogeo: { 'icon-bg': '#0080bf', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#0080bf' },
+      psx: { 'icon-bg': '#0070d1', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#0070d1' },
+      love: { 'icon-bg': '#e74a99', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e74a99' }
+    }
+  });
+})();
