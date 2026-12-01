@@ -229,3 +229,61 @@ Regras desenhadas:
 - A tela de Configurações é do launcher ou chama a do dArkOS?
 
 Voltar: [Visão geral](visao-geral.md)
+
+## Modo avançado (change `launcher-adjustments`, tarefa 8.1; P-101)
+
+Protótipo: `prototipo/index.html`. O "Modo avançado" é o **último item das Configurações** (depois de Games), desligado de fábrica. Ligado, o menu do RetroArch durante o jogo deixa de ficar preso ao Menu rápido (a `lume_menu_lock` da `device-fixes` 9.9 desligada e os itens da tela principal de volta, tarefa 8.2), a partir do próximo jogo.
+
+**Telas:**
+- **Painel** (item em foco): título "Modo avançado", linhas Desligado / Ligado (a atual com ✓ e `sel-bg`, como o painel Tela), nota do estado ("Durante o jogo, o menu do RetroArch fica no Menu rápido." ou "Menu completo do RetroArch durante o jogo.") seguida de "Vale a partir do próximo jogo." e a nota "◀ ▶ para ajustar". ◀, ▶ ou A mudam o valor.
+- **Ligar → confirmação vertical:** título "Ligar o modo avançado?", o aviso em três linhas com marcador (menu completo do RetroArch durante o jogo, não só o Menu rápido; uma mudança errada no RetroArch afeta todos os jogos; vale a partir do próximo jogo), depois "Também libera (a decidir):" com os candidatos abaixo em etiquetas tracejadas (marcador de lugar, fáceis de trocar), e as opções **Ligar em cima, Cancelar embaixo com o foco**; só ▲▼ movem o foco, B ou Cancelar deixam como estava.
+- **Desligar → direto, sem confirmação (recomendado):** volta à trava na hora, com o aviso curto "Avançado: Desligado"; é a volta ao estado seguro, não perde nada e se desfaz com o mesmo item. Para comparar, `&avdesl=confirma` mostra a variante com confirmação ("Desligar o modo avançado?", "O menu do RetroArch volta a ficar no Menu rápido.", "Vale a partir do próximo jogo.", Desligar em cima, Cancelar com o foco).
+- **Aviso curto** depois de mudar: "Avançado: Ligado" / "Avançado: Desligado" (en "Advanced: On/Off", es "Avanzado: Activado/Desactivado"), uma linha nos três idiomas.
+
+**Parâmetros da URL** (somados aos de cima; o estado vindo da URL não é gravado): `&tela=adv|adv-on|adv-confirm|adv-confirm-off|adv-toast-on|adv-toast-off`, `&avancado=on|off` (estado inicial), `&avextra=ra,lang,notif,ssh,power` (quais candidatos aparecem no aviso, na ordem dada) ou `&avextra=none`, `&avdesl=confirma` (desligar também pede confirmação). Temas: `&tema=lume|material-escuro|material-claro` (o tema `lume`, os `DEFAULTS` de `src/themes.js`, entrou no `index.html` por `temas/lume.js`, depois dos Material, então o padrão do protótipo continua o Material escuro). Exemplo: `index.html?res=640x480&tema=lume&idioma=pt-BR&tela=adv-confirm`.
+
+**Onde editar os candidatos:** `ADV_EXTRA_ALL` no `src/engine.js` (bloco "launcher-adjustments 8.1") e as chaves `advX_<id>` nos três dicionários do `src/i18n.js`.
+
+### Candidatos: o que mais o modo libera (a decidir com o usuário)
+
+| id | Candidato | Hoje | A favor | Contra |
+| :--- | :--- | :--- | :--- | :--- |
+| `ra` | Item **RetroArch nas Configurações** (menu do RetroArch sem jogo, código de saída 65) | Saiu das Configurações na `device-fixes` D19; o `lume-ui` ainda tem `launch::retroarch_menu` | Ajustar o RetroArch para todos os jogos sem abrir um jogo; é o caminho que a D19 deixou para a P-101 | Mais uma porta para o RetroArch fora do Lume; as chaves fixas do `retroarch-lume.cfg` voltam a cada início, e uma mudança que "volta sozinha" confunde |
+| `lang` | **Idioma no menu do RetroArch** | Visível no menu completo; a 9.1(a) regrava o `user_language` antes de cada jogo | Menu do RetroArch completo, sem exceção | A troca é desfeita no jogo seguinte pela reconciliação da 9.1(a); **recomendo manter escondido mesmo no modo** (9.1(b)), o idioma vem do Lume |
+| `notif` | **Avisos do próprio RetroArch** (controle achado, remap ou override carregado, disco, captura...) | Desligados no `retroarch-lume.cfg` (`device-fixes` 9.8), menos o de save state | Útil para quem mexe em remaps, overrides e cheats: confirma que carregou | Quebra "o console fala só pelo Lume"; o caminho certo é mostrar esses eventos no estilo do Lume (P-99) |
+| `ssh` | **SSH pela Wi-Fi** (só chave, código na tela) | Opção no painel Wi-Fi, desligada de fábrica (`ssh_wifi` do `settings.toml`, lume-launcher D18) | Tira do painel Wi-Fi uma opção que só o usuário técnico usa e põe o acesso remoto atrás de um aviso | Muda o lugar de uma opção que já existe; quem já usa precisa ligar o modo para achá-la |
+| `power` | **CPU por jogo** (perfil de energia por jogo, `game <chave> <perfil>` do `power.conf`) | Só à mão no `ROMS/system/lume/power.conf`; o editor (`lume_core::powerconf`) já existe, sem tela | Dá controle de desempenho a quem quer, sem editar arquivo no PC | Tela nova (não é só "liberar"); vai contra "bateria primeiro" se virar clock fixo alto; o piso de jogo recusa valores e precisa explicar isso na tela |
+
+**Fora da lista de propósito:** o atualizador de cores do RetroArch (`menu_show_core_updater = "false"`): os cores dele são para glibc e não rodam no Alpine (musl), então fica escondido mesmo no modo avançado.
+
+Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage` dividido pela escala; origem no canto superior esquerdo; 1em = 16 px). Os três temas dão os mesmos retângulos (só as cores mudam); quando não diz o idioma, vale para os três.
+
+| Elemento | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Item "Modo avançado" em foco (13º item, com Wi-Fi e Bluetooth) | 16 | 383,9 | 255,4 | 26,7 | 16,8 px, `sel-bg` / `sel-fg`; a lista (y 44,1, altura 391,2) termina no item em y 410,6 |
+| Painel | 284,2 | 44,1 | 339,8 | 391,2 | como os outros painéis |
+| Linhas Desligado / Ligado | 298,5 | 81,6 e 105,4 | 311,1 | 23,8 | 16 px, a atual com ✓ em `sel-bg` |
+| Nota do estado + "Vale a partir do próximo jogo." | 298,5 | 136,4 | 311,1 | 34,0 (pt, e ligado nos três); 51,0 (en e es desligado) | 14,4 px `muted` |
+| Nota "◀ ▶ para ajustar" | 298,5 | 177,6 (194,6 en/es desligado) | 311,1 | 17,0 | 14,4 px `muted`; rodapé "▲▼ Navegar, ◀▶ para ajustar, B Voltar" |
+| Confirmação de ligar: folha (pt, en) | 32 | 70,4 | 576 | 339,2 | `panel-bg`, fundo `overlay` |
+| Confirmação de ligar: folha (es) | 32 | 58,4 | 576 | 363,2 | o 1º e o 2º itens do aviso quebram em duas linhas |
+| Título "Ligar o modo avançado?" (pt, en) | 46,4 | 84,8 | 547,2 | 32,2 | 28 px (`--fs-l`) peso 600 |
+| Aviso: 3 itens (pt, en) | 46,4 | 119,8 / 170,7 / 197,5 | 547,2 | 48 / 24 / 24 | 19,2 px (`--fs-s`), marcador `accent`; o 1º quebra em duas linhas nos três idiomas (es: 48 / 48 / 24) |
+| "Também libera (a decidir):" (pt, en) | 46,4 | 230,2 | 547,2 | 20 | 16 px `muted` |
+| Etiquetas dos candidatos (pt, en; es +12) | 46,4 | 254,2 e 283,5 (duas linhas) | 119 a 240 cada | 24,5 | 16 px `muted`, borda tracejada de 1 px `muted`, raio `radius-item`; 5 etiquetas em 2 linhas nos três idiomas |
+| "Ligar" (em cima; pt, en) | 46,4 | 316,8 | 547,2 | 39,2 | 20 px, `fg` (es "Activar" em y 328,8) |
+| "Cancelar" (embaixo, com o foco; pt, en) | 46,4 | 356,0 | 547,2 | 39,2 | 20 px, `sel-bg` (es em y 368,0) |
+| Confirmação de desligar (variante `&avdesl=confirma`): folha | 32 | 139,2 | 576 | 201,6 | 2 itens de aviso (y 188,5 e 215,4, 24 px cada); Desligar y 248, Cancelar y 287,2 |
+| Aviso curto, pt "Avançado: Ligado" / "Avançado: Desligado" | 203,0 / 185,7 | 365,7 | 234,0 / 268,5 | 47,2 | toast do tema (22,4 px, `toast-bg` / `toast-fg`), 2 s, uma linha |
+| Aviso curto, en "Advanced: On" / "Advanced: Off" | 222,5 / 221,3 | 365,7 | 195,0 / 197,5 | 47,2 | idem |
+| Aviso curto, es "Avanzado: Activado" / "Avanzado: Desactivado" | 192,5 / 173,4 | 365,7 | 255,0 / 293,1 | 47,2 | idem |
+
+Regras desenhadas:
+- **Ligar sempre pede confirmação** (Ligar em cima, Cancelar embaixo com o foco, regra de 2026-11-17); **desligar não pede** (recomendação: é a volta ao estado seguro; a variante com confirmação fica no protótipo para comparar).
+- O valor fica no cartão (no protótipo, no `localStorage`) e vale **a partir do próximo jogo**; um jogo aberto continua como começou.
+- O aviso curto de "Modo avançado ligado/desligado · no próximo jogo" quebrava em três linhas no toast do tema (largura máxima efetiva de 320 px); por isso o texto curto "Avançado: Ligado" e o "vale a partir do próximo jogo" ficou na nota do painel.
+
+| Aprovação do usuário no navegador a 640x480 | pendente |
+| :--- | :--- |
+| Candidatos que o modo libera | pendente (decidir quais dos 5 entram; recomendação: `ra` e `notif` sim, `lang` não, `ssh` e `power` para depois) |
+| Desligar com ou sem confirmação | pendente (recomendação: sem confirmação) |

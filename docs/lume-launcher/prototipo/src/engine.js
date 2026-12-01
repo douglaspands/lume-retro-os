@@ -56,6 +56,14 @@
   /* device-fixes 4.1 · D5 card panel (simulated; on the device it reads statvfs, last-trim and last-check, keyed by boot number) */
   const CARD = { boot: 152, free: '58,4 GB', trim: 150, check: 140, run: 'idle', out: 'ok', bytes: '1,2 GB', pending: false };
   if (['idle', 'running', 'ok', 'fail'].includes(QS.get('cartao'))) { CARD.run = QS.get('cartao'); if (CARD.run === 'fail') CARD.out = 'fail'; }
+  /* launcher-adjustments 8.1 · "Modo avançado" (P-101): off from the factory; on = the full RetroArch menu during a game
+     (lume_menu_lock off), from the next game. EXTRA = what else the mode unlocks, still to be decided with the user:
+     each id is a placeholder line of the warning (i18n key 'advX_<id>'); edit this list to add, drop or reorder them.
+     Review overrides (not saved): &avancado=on|off, &avextra=ra,lang,notif,ssh,power|none, &avdesl=confirma (turning off asks too). */
+  const ADV_EXTRA_ALL = ['ra', 'lang', 'notif', 'ssh', 'power'];
+  const ADV = { on: load('adv', false), extra: ADV_EXTRA_ALL.slice(), offAsks: QS.get('avdesl') === 'confirma' };
+  if (['on', 'off'].includes(QS.get('avancado'))) ADV.on = QS.get('avancado') === 'on';
+  if (QS.has('avextra')) ADV.extra = QS.get('avextra') === 'none' ? [] : QS.get('avextra').split(',').filter(x => ADV_EXTRA_ALL.includes(x));
   /* save states válidos para o jogo COM um core: save state é específico do core, então trocar o emulador troca a lista.
      Saves reais só valem para o core a que pertencem; jogos sem nenhum save real ganham inventados (por core) se a opção estiver ligada. */
   const savesOf = (g, core) => { const real = data.savesFor(g, core); return real.length || g.saves.length ? real : (env.demo ? data.demoSaves(g, core) : []); };
@@ -374,6 +382,7 @@
     `<div class="opt${i === cur ? ' sel' : ''}${o.dis ? ' dis' : ''}"><span class="l">${o.th ? `<img class="sth" alt="" src="${o.th}">` : ''}<span class="lt">${o.l}</span></span><span class="v${o.ovr ? ' ov' : ''}">${o.cyc && i === cur ? '‹ ' + o.v + ' ›' : (o.v || '')}</span></div>`).join('');
   function renderMenu() {
     const m = S.menu;
+    if (m.kind === 'adv') return renderAdvConfirm(m);   // 8.1: vertical confirmation with the warning
     if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
       const rs = m.kind === 'reset', st = m.kind === 'settime';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1)
       m.opts = [{ k: 'yes', l: t(st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
@@ -417,6 +426,7 @@
       if (m.kind === 'power') { closeMenu(); if (o.k === 'yes') shutdown(); return; }
       if (m.kind === 'reset') { closeMenu(); if (o.k === 'yes') resetLearning(); return; }
       if (m.kind === 'settime') { const dt = m.dt; closeMenu(); if (o.k === 'yes') applyTime(dt); return; }   // Cancelar returns to the fields, as they were
+      if (m.kind === 'adv') { const to = m.to; closeMenu(); if (o.k === 'yes') setAdv(to); return; }   // 8.1: Cancelar keeps the mode as it was
       if (o.cyc) { cycleOpt(m, o.k, 1); renderMenu(); return; }
       if (m.kind === 'console') {                    // única ação não cíclica do menu do console: limpar as opções próprias dos jogos
         if (o.k === 'clear') { gamesOf(m.cid).forEach(g => { delete GOV[g.id]; }); save('gov', GOV); toast(t('cleared')); renderMenu(); renderGames(); }
@@ -629,6 +639,31 @@
       `<div class="row act${i === 0 ? ' sel' : ''}"><span>${t('resetLearn')}</span></div><p class="note">${t('adj')}</p>`;
   }
 
+  /* ------------------------------------------------------------ Modo avançado (launcher-adjustments 8.1, P-101) */
+  /* Settings panel: Desligado / Ligado, like "Tela". Turning it on always asks (vertical confirmation, Ligar on top,
+     Cancelar below and focused); turning it off goes straight back to the lock with a toast (recommended: it returns to
+     the safe state), or asks too with &avdesl=confirma. On the device: the frontend script writes lume_menu_lock (8.2). */
+  function advPanel() {
+    return `<h3>${t('adv')}</h3>` + [false, true].map(v => `<div class="row${v === ADV.on ? ' sel' : ''}"><span>${t(v ? 'on' : 'off')}</span><span>${v === ADV.on ? '✓' : ''}</span></div>`).join('') +
+      `<p class="note">${t(ADV.on ? 'advOnNote' : 'advOffNote')} ${t('advW3')}</p><p class="note">${t('adj')}</p>`;
+  }
+  function advToggle() {
+    const to = !ADV.on;
+    if (to || ADV.offAsks) { S.menu = { kind: 'adv', to, i: 1 }; renderMenu(); $('#o-menu').classList.add('on'); }
+    else setAdv(false);
+  }
+  function setAdv(on) {                                // simulated; on the device the value lives on the card (8.2)
+    ADV.on = on; save('adv', on);
+    toast(t(on ? 'advOnDone' : 'advOffDone'), 2000); renderSettings();   // short toast: "from the next game" is in the panel note
+  }
+  function renderAdvConfirm(m) {
+    m.opts = [{ k: 'yes', l: t(m.to ? 'advOnBtn' : 'advOffBtn') }, { k: 'no', l: t('no') }];
+    const w = m.to ? ['advW1', 'advW2', 'advW3'] : ['advOffW', 'advW3'];
+    const extra = m.to && ADV.extra.length ? `<div class="advmore">${t('advMore')}</div><div class="advx">${ADV.extra.map(x => `<span>${t('advX_' + x)}</span>`).join('')}</div>` : '';
+    $('#o-menu .sheet').innerHTML = `<div class="sbody adv"><h2>${t(m.to ? 'advAsk' : 'advOffAsk')}</h2><ul class="advw">${w.map(k => `<li>${t(k)}</li>`).join('')}</ul>${extra}` +
+      m.opts.map((o, i) => `<div class="opt${i === m.i ? ' sel' : ''}"><span class="l">${o.l}</span></div>`).join('') + '</div>';
+  }
+
   /* ------------------------------------------------------------ Capturas (imagens salvas pelo RetroArch) */
   let SC = 2, SR = 2;                                // capturas são paisagem: poucas e grandes; syncGrid() ajusta à tela
   function openShots() { S.s = 0; S.stop = 0; show('shots'); renderShots(); }
@@ -676,7 +711,7 @@
   }
 
   /* ------------------------------------------------------------ Configurações */
-  const setKeys = () => { const a = []; if (env.wifi) a.push('wifi'); if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'clock', 'settime', 'vol', 'bri', 'system', 'card', 'gamesRow'); return a; };   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
+  const setKeys = () => { const a = []; if (env.wifi) a.push('wifi'); if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'clock', 'settime', 'vol', 'bri', 'system', 'card', 'gamesRow'); a.push('adv'); return a; };   // 8.1: Modo avançado last   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
   const tn = id => { const k = 'th_' + id, v = t(k); return v === k ? ((themes.list().find(x => x.id === id) || {}).name || id) : v; };   // nome do tema no idioma atual
   const bar = v => `<div class="bar"><i style="width:${v}%"></i></div>`;
   function openSettings() { S.si = 0; S.sub = null; show('set'); renderSettings(); }
@@ -689,7 +724,7 @@
     $('#s-set .ghead').innerHTML = `${CLK_B}<span>${t('set')}</span>${CLK_C}<span class="r">${CLK_A}<span class="batt"></span></span>`;
     $('#s-set .slist').innerHTML = keys.map((k, i) => `<div class="sitem${i === S.si ? ' sel' : ''}">${t(k)}</div>`).join('');
     $('#s-set .spanel').innerHTML = S.sub ? subPanel() : panel(keys[S.si]);
-    const cur = keys[S.si], adj = ['lang', 'theme', 'lite', 'clock', 'vol', 'bri'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime'].includes(cur);
+    const cur = keys[S.si], adj = ['lang', 'theme', 'lite', 'clock', 'vol', 'bri', 'adv'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime'].includes(cur);
     hints($('#s-set .hints'), S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
       : S.sub ? [['▲▼', t('move')], ['A', t('sel')], ['B', t('back')]]
       : [['▲▼', t('move')], ...(adj ? [['◀▶', t('adj').replace('◀ ▶ ', '')]] : []), ...(act ? [['A', t('openf')]] : []), ['B', t('back')]]);
@@ -709,6 +744,7 @@
     if (k === 'card') return cardPanel(-1);
     if (k === 'gamesRow') return `<h3>${t('gamesRow')}</h3><div class="row act"><span>${t('refresh')}</span></div><p class="note">${t('open')}</p>`;
     if (k === 'system') return sysPanel();
+    if (k === 'adv') return advPanel();
     return '';
   }
   function subPanel() {
@@ -776,6 +812,7 @@
     else if (k === 'bri') { P.bri = Math.max(5, Math.min(100, P.bri + dir * 5)); save('bri', P.bri); applyBri(); }
     else if (k === 'lang') { P.lang = LANGS[(LANGS.findIndex(l => l[0] === P.lang) + dir + LANGS.length) % LANGS.length][0]; save('lang', P.lang); renderDock(); }
     else if (k === 'lite') { env.lite = !env.lite; save('lite', env.lite); applyTheme(); return; }   // liga/desliga; applyTheme aplica a classe e redesenha
+    else if (k === 'adv') { advToggle(); return; }    // 8.1: ◀, ▶ or A; turning on asks first
     else if (k === 'clock') { CLK.on = !CLK.on; save('clkon', CLK.on); $('#clkpos').value = CLK.on ? CLK.pos : 'off'; }
     else if (k === 'theme') { const l = themes.list(); env.theme = l[(l.findIndex(x => x.id === env.theme) + dir + l.length) % l.length].id; applyTheme(); return; }   // troca na hora; applyTheme redesenha tudo
     else return;
@@ -944,6 +981,11 @@
     else if (n === 'hold') showHint();
     else if (n === 'edge') { BL.stick = true; P.bri = BR.R.level ? BR.R.level * 10 : 80; applyBri(); showEdge(); }
     else if (n === 'report') { P.bri = 80; applyBri(); reportFailure(3600000); }
+    /* 8.1 · Modo avançado: panel off / on, the confirmations, the toasts (state not saved) */
+    else if (n === 'adv' || n === 'adv-on') { ADV.on = n === 'adv-on'; go('adv'); }
+    else if (n === 'adv-confirm') { ADV.on = false; go('adv'); advToggle(); }
+    else if (n === 'adv-confirm-off') { ADV.on = true; ADV.offAsks = true; go('adv'); advToggle(); }
+    else if (n === 'adv-toast-on' || n === 'adv-toast-off') { ADV.on = n === 'adv-toast-on'; go('adv'); toast(t(ADV.on ? 'advOnDone' : 'advOffDone'), 3600000); }
     const cs = $('#cardst'); if (cs) cs.value = CARD.run;
   }
 
