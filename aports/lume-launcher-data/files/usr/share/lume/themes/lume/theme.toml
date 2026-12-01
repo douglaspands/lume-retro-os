@@ -32,3 +32,119 @@ nav_bg = "#4DB3FF"
 nav_fg = "#0F171E"
 toast_bg = "#1F3040"
 toast_fg = "#F2F5F7"
+
+# Per system Dock colors (launcher-adjustments D6): the official logo colors of each system
+# of the catalog. Every color comes from a logo the maker publishes on its own site (read
+# from the vector file or sampled from its raster, 2026-11-30); the comment names it. A
+# system with no confirmed source is left out and uses the general icon_* tokens above, or
+# says "source: unconfirmed". Focus inverts the pair. Contrast of icon_fg on icon_bg (and
+# of the focus pair) is at least 3:1 (tests/unit/test_lume_theme_system_colors.py).
+# Not covered: gb, gbc, gba, pcengine, pcenginecd (no official source found), atari2600
+# (atari.com refuses automated reads), arcade and ports (no maker logo).
+
+# source: the red of the Nintendo logo on www.nintendo.co.jp (#e60012 in the site's
+# shared stylesheet, also the "Nintendo" wordmark of the NES logo); white letters
+[systems.nes]
+icon_bg = "#e60012"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#e60012"
+
+# source: unconfirmed. Purple of the North American Super NES logo as given in the D6
+# example; no brand guide or official logo file with this value was found.
+[systems.snes]
+icon_bg = "#4f43ae"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#4f43ae"
+
+# source: the SEGA logo in the header of www.sega.co.jp (vector file, fill #117bbd, white
+# letters). The same SEGA blue for every Sega system: their own console logos have no
+# official color reference.
+[systems.mastersystem]
+icon_bg = "#117bbd"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#117bbd"
+
+# source: SEGA logo, www.sega.co.jp (see mastersystem)
+[systems.gamegear]
+icon_bg = "#117bbd"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#117bbd"
+
+# source: SEGA logo, www.sega.co.jp (see mastersystem)
+[systems.sg1000]
+icon_bg = "#117bbd"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#117bbd"
+
+# source: SEGA logo, www.sega.co.jp (see mastersystem)
+[systems.megadrive]
+icon_bg = "#117bbd"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#117bbd"
+
+# source: SEGA logo, www.sega.co.jp (see mastersystem)
+[systems.segacd]
+icon_bg = "#117bbd"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#117bbd"
+
+# source: SEGA logo, www.sega.co.jp (see mastersystem)
+[systems.sega32x]
+icon_bg = "#117bbd"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#117bbd"
+
+# source: the CAPCOM logo icon of www.capcom.com (64 px raster, sampled: blue #15359e,
+# yellow letters #fdd400; the US trademark 85538272 claims blue and yellow). The CP System
+# boards are Capcom's, so cps1, cps2 and cps3 share it.
+[systems.cps1]
+icon_bg = "#15359e"
+icon_fg = "#fdd400"
+icon_sel_bg = "#fdd400"
+icon_sel_fg = "#15359e"
+
+# source: CAPCOM logo, www.capcom.com (see cps1)
+[systems.cps2]
+icon_bg = "#15359e"
+icon_fg = "#fdd400"
+icon_sel_bg = "#fdd400"
+icon_sel_fg = "#15359e"
+
+# source: CAPCOM logo, www.capcom.com (see cps1)
+[systems.cps3]
+icon_bg = "#15359e"
+icon_fg = "#fdd400"
+icon_sel_bg = "#fdd400"
+icon_sel_fg = "#15359e"
+
+# source: the NEOGEO mini logo on snk-corp.co.jp/us/neogeomini (vector file, blue #0080bf
+# with white letters; the logo also has a gold #828056 that fails 3:1 on the blue)
+[systems.neogeo]
+icon_bg = "#0080bf"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#0080bf"
+
+# source: the PlayStation logo in the navigation bar of www.playstation.com (inline
+# vector, fill #0070d1); white letters
+[systems.psx]
+icon_bg = "#0070d1"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#0070d1"
+
+# source: the LOVE (love2d) app icon of the official logo pack love2d.org/logos.zip (pink #e74a99,
+# blue #27aae1, white heart). White on the blue is below 3:1, so the pink half is used.
+[systems.love]
+icon_bg = "#e74a99"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#e74a99"
