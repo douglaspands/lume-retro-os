@@ -46,3 +46,22 @@
 #o-wkb .key.on { box-shadow: inset 0 0 0 .12em var(--accent); }
 #o-wkb .key.dis { opacity: .4; }
 #o-wkb .hints { gap: 1em; }
+/* 2026-12-01 revision: the password is visible while typing (Select hides it); a USB/Bluetooth keyboard note */
+#o-wkb .kq.shown .kt { letter-spacing: .02em; }
+#o-wkb .wkn { font-size: .9em; color: var(--muted); text-align: center; }
+#o-wkb .wkn b { color: var(--fg); font-weight: 600; }
+
+/* "Esquecer todas as redes": the last row, a little apart from the add rows */
+.row.wrow.wgap { margin-top: .5em; }
+
+/* WPS sheet: waiting line with the countdown, then the progress bar (elapsed / 120 s) */
+#o-wsheet .wwps { display: flex; justify-content: space-between; gap: 1em; font-size: var(--fs-s); }
+#o-wsheet .wwps .wcnt { font-variant-numeric: tabular-nums; color: var(--muted); }
+#o-wsheet .wbar { height: .55em; margin: .35em 0 .8em; border-radius: 1em; background: color-mix(in srgb, var(--muted) 30%, transparent); overflow: hidden; }
+#o-wsheet .wbar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+
+/* "Adicionar pelo cartão" sheet: the folder and the two lines in monospace, the note, an error line */
+#o-wsheet .wcard .sub { margin-bottom: .25em; }
+#o-wsheet .wcode { font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: 1em; line-height: 1.35; padding: .25em .6em; margin-bottom: .4em; border-radius: var(--radius-item); background: var(--tile-bg-opaque); overflow-wrap: anywhere; }
+#o-wsheet .wnote { font-size: .9em; color: var(--muted); margin: .1em 0 .5em; }
+#o-wsheet .werr { font-size: .9em; color: var(--warn); margin: -.2em 0 .5em; overflow-wrap: anywhere; }

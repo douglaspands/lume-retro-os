@@ -89,6 +89,69 @@
       }, CONNECT_MS);
     },
     disconnect() { WIFI_SIM.conn = null; },
-    forget(ssid) { const n = netOf(ssid); if (n) n.saved = false; if (WIFI_SIM.conn === ssid) WIFI_SIM.conn = null; }
+    forget(ssid) { const n = netOf(ssid); if (n) n.saved = false; if (WIFI_SIM.conn === ssid) WIFI_SIM.conn = null; },
+    /* 6.1 revision (2026-12-01): forget every saved network at once (start over) */
+    forgetAll() { WIFI_SIM.nets.forEach(n => { n.saved = false; }); WIFI_SIM.conn = null; },
+    /* WPS push button: cb('ok', ssid) | cb('timeout') | cb('refused'); returns a cancel function.
+       The sim answers after WPS_OK_MS with sim.wps ('ok' by default); a timeout waits the whole WPS_S. */
+    wps(cb) {
+      const r = WIFI_SIM.wps, ms = r === 'timeout' ? WPS_S * 1000 : WPS_OK_MS;
+      const id = setTimeout(() => {
+        if (r !== 'ok') return cb(r);
+        const n = netOf(WIFI_SIM.wpsNet); n.saved = true; WIFI_SIM.conn = n.ssid; cb('ok', n.ssid);
+      }, ms);
+      return () => clearTimeout(id);
+    },
+    wpsSeconds: () => WPS_S,
+    /* Add from the card: every *.txt in ROMS/system/network/ (sim.cardFiles = [{ file, text }]).
+       cb({ added: [ssid], errors: [{ file, reason: 'name'|'pass' }] }). A file without a name line is
+       not a network file (e.g. the README) and stays; an imported file is removed; a file with an error
+       stays so it can be fixed on the PC. On the device lume-netd does it (root, task 6.4). */
+    importCard(cb) {
+      setTimeout(() => {
+        const added = [], errors = [];
+        WIFI_SIM.cardFiles = WIFI_SIM.cardFiles.filter(f => {
+          const nets = parseNetFile(f.text);
+          if (!nets.length) return true;
+          const bad = nets.map(checkNet).find(Boolean);
+          if (bad) { errors.push({ file: f.file, reason: bad }); return true; }
+          nets.forEach(x => {
+            let n = netOf(x.ssid);
+            if (!n) { n = { ssid: x.ssid, sig: 0, lock: !!x.pass, ip: '10.0.0.2' }; WIFI_SIM.nets.push(n); }
+            n.saved = true; if (x.pass) n.key = x.pass;
+            added.push(x.ssid);
+          });
+          return false;
+        });
+        cb({ added, errors });
+      }, CARD_MS);
+    }
   });
+  const WPS_S = 120, WPS_OK_MS = 6000, CARD_MS = 300;
+  WIFI_SIM.wps = 'ok'; WIFI_SIM.wpsNet = 'Cafe_5G'; WIFI_SIM.cardFiles = [];
+  /* The card file format, forgiving: "key = value" or "key: value" lines, any case, spaces trimmed,
+     optional quotes, UTF-8 with or without BOM, CRLF or LF, "#" comments. A name line starts a network
+     (several per file allowed); no password line = open network. Keys in en, pt and es. */
+  const KEY_NAME = ['name', 'ssid', 'network', 'nome', 'rede', 'nombre', 'red'];
+  const KEY_PASS = ['password', 'pass', 'psk', 'key', 'senha', 'contraseña', 'contrasena', 'clave'];
+  function parseNetFile(text) {
+    const nets = []; let cur = null;
+    text.replace(/^﻿/, '').split(/\r\n|\r|\n/).forEach(line => {
+      const s = line.trim(); if (!s || s[0] === '#') return;
+      const m = s.match(/^([^=:]+?)\s*[=:]\s*(.*)$/); if (!m) return;
+      const k = m[1].trim().toLowerCase(); let v = m[2].trim();
+      if (v.length >= 2 && ((v[0] === '"' && v.endsWith('"')) || (v[0] === "'" && v.endsWith("'")))) v = v.slice(1, -1);
+      if (KEY_NAME.includes(k)) { cur = { ssid: v, pass: null }; nets.push(cur); }
+      else if (KEY_PASS.includes(k) && cur) cur.pass = v || null;
+    });
+    return nets;
+  }
+  function checkNet(x) {                             // the same rules as lume-core valid_psk and SSID_MAX
+    const len = new TextEncoder().encode(x.ssid).length;
+    if (!len || len > 32) return 'name';
+    if (x.pass == null) return null;
+    const p = x.pass, ascii = /^[\x20-\x7e]*$/.test(p);
+    return ascii && ((p.length >= 8 && p.length <= 63) || /^[0-9a-fA-F]{64}$/.test(p)) ? null : 'pass';
+  }
+  Lume.system.wifi.parseNetFile = parseNetFile;
 })();

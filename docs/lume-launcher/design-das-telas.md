@@ -374,24 +374,35 @@ Protótipo: `prototipo/index.html`, código em `prototipo/src/wifi.js` (painel e
 | `wifi-off` | Wi-Fi desligado |
 | `wifi-scan` | Procurando redes (congelado; a primeira tecla termina a busca) |
 | `wifi-list` | Lista: conectada, salvas e próximas, foco numa rede com cadeado |
-| `wifi-kb`, `wifi-kb-upper`, `wifi-kb-sym`, `wifi-kb-show` | Teclado da senha: minúsculas, maiúsculas, símbolos, senha revelada (opcional) |
+| `wifi-kb`, `wifi-kb-upper`, `wifi-kb-sym` | Teclado da senha: minúsculas, maiúsculas, símbolos; desde a revisão de 2026-12-01 a senha aparece em texto |
+| `wifi-kb-show` | Igual ao `wifi-kb` (a senha visível virou o padrão); mantido para os links antigos |
+| `wifi-kb-hide` | Teclado depois do Select: senha em pontos, a nota diz "Select mostra a senha" |
 | `wifi-connecting` | Conectando (congelado; a primeira tecla conclui) |
 | `wifi-wrong` | Senha incorreta (folha de confirmação) |
 | `wifi-connected` | Conectado à rede nova, com o endereço IP e o aviso curto |
 | `wifi-saved` | Folha de uma rede salva: Conectar, Esquecer |
 | `wifi-forget` | Confirmação de Esquecer |
 | `wifi-noadapter` | Sem adaptador (a caixa "Dongle Wi-Fi" da barra também liga e desliga) |
+| `wifi-add` | Revisão de 2026-12-01: o painel rolado até a seção "Adicionar rede", foco em "Arquivo no cartão" |
+| `wifi-card` | Folha "Adicionar pelo cartão": a pasta, as duas linhas do arquivo, a nota; um `cafe.txt` espera no cartão (A em "Ler o cartão agora" salva a Cafe_5G e conecta) |
+| `wifi-card-err` | A mesma folha com a linha de erro: "vizinho.txt: a senha precisa ter de 8 a 63 caracteres comuns." (o arquivo fica no cartão) |
+| `wifi-card-added` | Depois da leitura: Cafe_5G conectada e o aviso "Cartão: Cafe_5G salva" |
+| `wifi-wps` | Folha do WPS: "Esperando o roteador…", 87 s, barra em 27,5 % (congelada; a primeira tecla solta a contagem; o simulado conecta à Cafe_5G 6 s depois) |
+| `wifi-wps-fail` | WPS sem resposta em 2 min: "Tentar de novo" em cima, "Cancelar" embaixo com o foco |
+| `wifi-wps-refused` | WPS recusado pelo roteador, com a mesma escolha |
+| `wifi-forget-all-row` | O painel rolado até o fim, foco em "Esquecer todas as redes" |
+| `wifi-forget-all` | Confirmação: "Esquecer todas" em cima, "Cancelar" embaixo com o foco |
 
 Redes inventadas: Casa (salva, conectada), Escritorio (salva, fora de alcance), Cafe_5G e Vizinho (com cadeado), Biblioteca (aberta). Senhas do simulado: Cafe_5G `cafe1234`, Vizinho `vizinho9`; qualquer outra dá "Senha incorreta".
 
 **Telas e regras desenhadas:**
 - **Lista das Configurações:** o item Wi-Fi fica sempre na lista (antes só aparecia com o adaptador); sem adaptador, o painel diz "Nenhum adaptador Wi-Fi" e A não entra.
-- **Painel (à direita, como Cartão e Brilho):** título fixo e corpo que rola sozinho para manter o foco visível. Linhas: chave Wi-Fi (Ligado/Desligado, A ou ◀▶ mudam); seção "Conectado" com o nome em negrito, o sinal e, embaixo, `IP 192.168.0.42` (durante a conexão a seção diz "Conectando…" e o IP fica "—"); "Redes salvas" (nome, cadeado e sinal, ou "fora de alcance"); "Redes próximas" (nome, cadeado se protegida, sinal de 4 barras; "Procurando…" ou "Nenhuma rede encontrada." quando vazia); por último a ação "Procurar redes". ▲▼ movem e dão a volta, B volta à lista.
+- **Painel (à direita, como Cartão e Brilho):** título fixo e corpo que rola sozinho para manter o foco visível. Linhas: chave Wi-Fi (Ligado/Desligado, A ou ◀▶ mudam); seção "Conectado" com o nome em negrito, o sinal e, embaixo, `IP 192.168.0.42` (durante a conexão a seção diz "Conectando…" e o IP fica "—"); "Redes salvas" (nome, cadeado e sinal, ou "fora de alcance"); "Redes próximas" (nome, cadeado se protegida, sinal de 4 barras; "Procurando…" ou "Nenhuma rede encontrada." quando vazia); a ação "Procurar redes"; desde 2026-12-01, a seção "Adicionar rede" ("Botão WPS do roteador", "Arquivo no cartão") e, por último, "Esquecer todas as redes" (só quando há rede salva). ▲▼ movem e dão a volta, B volta à lista. Na prévia (lista das Configurações) as linhas de ação não aparecem.
 - **Busca só sob demanda:** uma ao entrar no painel e outra pela ação "Procurar redes"; nada no boot. Ao ligar o Wi-Fi, procura e conecta sozinho à rede salva em alcance de melhor sinal.
 - **A numa rede:** próxima com cadeado abre o teclado da senha; próxima aberta conecta direto; salva abre a folha "Conectar / Esquecer"; a conectada abre "Desconectar / Esquecer". As folhas de ação são estreitas e começam no primeiro item; B fecha.
-- **Confirmações (regra de 2026-11-17):** "Esquecer a rede X" (Esquecer em cima, Cancelar embaixo com o foco) e "Senha incorreta" ("Tentar de novo" em cima, Cancelar com o foco). Só ▲▼ mudam o foco. "Tentar de novo" reabre o teclado com a senha digitada (em pontos), para corrigir um erro de digitação.
-- **Teclado da senha (tela cheia, as mesmas peças do teclado da busca):** cabeçalho "Senha de Cafe_5G" com cadeado; campo com a senha em pontos (os últimos 22 caracteres, com "…" antes), o cursor e a contagem "n / 63", mais "mín. 8" enquanto faltar; OK fica apagado abaixo de 8. Camadas: minúsculas (Y ou ⇧ liga as maiúsculas, fixas até desligar) e símbolos (X ou `#+=`; `ABC` volta), com os 95 caracteres ASCII imprimíveis. Linhas: números; qwertyuiop; asdfghjkl; zxcvbnm; ⇧, `#+=`, Espaço, ⌫, OK. Na camada de símbolos: `! @ # $ % ^ & * ( ) ~`, `- _ = + [ ] { } \ | `` ` ``, `; : ' " , . < > / ?`. Controle: d-pad move (◀▶ dão a volta; ▲▼ mantêm a posição relativa entre linhas de tamanhos diferentes), A digita, B apaga (com o campo vazio, volta ao painel), Y maiúsculas, X símbolos, Start conecta, Select revela ou esconde a senha (opcional, pendente da decisão do usuário). No protótipo: o teclado físico digita direto, F6 = Start, F7 = Select (e os botões 9 e 8 do gamepad).
-- **Senha:** nunca aparece em texto (só em pontos, salvo o Select opcional), e o backend recebe a senha só por valor; no aparelho, nem em argumento de processo nem em log (tarefa 6.2).
+- **Confirmações (regra de 2026-11-17):** "Esquecer a rede X" (Esquecer em cima, Cancelar embaixo com o foco) e "Senha incorreta" ("Tentar de novo" em cima, Cancelar com o foco). Só ▲▼ mudam o foco. "Tentar de novo" reabre o teclado com a senha digitada, para corrigir um erro de digitação.
+- **Teclado da senha (tela cheia, as mesmas peças do teclado da busca):** cabeçalho "Senha de Cafe_5G" com cadeado; campo com a senha **em texto** desde a revisão de 2026-12-01 (Select passa para pontos e volta; os últimos 22 caracteres, com "…" antes), o cursor e a contagem "n / 63", mais "mín. 8" enquanto faltar; OK fica apagado abaixo de 8. Camadas: minúsculas (Y ou ⇧ liga as maiúsculas, fixas até desligar) e símbolos (X ou `#+=`; `ABC` volta), com os 95 caracteres ASCII imprimíveis. Linhas: números; qwertyuiop; asdfghjkl; zxcvbnm; ⇧, `#+=`, Espaço, ⌫, OK. Na camada de símbolos: `! @ # $ % ^ & * ( ) ~`, `- _ = + [ ] { } \ | `` ` ``, `; : ' " , . < > / ?`. Controle: d-pad move (◀▶ dão a volta; ▲▼ mantêm a posição relativa entre linhas de tamanhos diferentes), A digita, B apaga (com o campo vazio, volta ao painel), Y maiúsculas, X símbolos, Start conecta, Select esconde ou mostra a senha. No protótipo: o teclado físico digita direto, F6 = Start, F7 = Select (e os botões 9 e 8 do gamepad).
+- **Senha:** visível só na tela, enquanto se digita (decisão do usuário, 2026-12-01: errar a senha às cegas no d-pad custa mais do que alguém olhar a tela); o backend recebe a senha só por valor; no aparelho, nunca em argumento de processo nem em log (tarefa 6.2). "Tentar de novo" reabre o teclado com a senha digitada, também visível.
 - **Status do Dock:** o ícone de Wi-Fi acompanha o estado (some desligado, desconectado ou sem adaptador).
 
 Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` dividido pela escala do palco; origem no canto superior esquerdo; pt-BR, Material escuro; as posições são as mesmas nos três temas e nos três idiomas). Conferido nas 14 telas × 3 temas × 3 idiomas (126 combinações): nenhum texto cortado, nada fora dos 640 px, o corpo do painel não precisou rolar com as 5 redes do simulado.
@@ -426,6 +437,75 @@ Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do 
 | Linha de 11 símbolos | 33,0 a 607,0 | 198,4 | 574 | 43,7 | a linha mais larga, cabe com 16 px de folga |
 | Espaço / ⇧ / OK | 256,1 / 117,0 / 459,4 | 343,9 | 135,2 / 55,2 / 63,5 | 43,7 | idem |
 | Teclado: rodapé | 16 | 438,5 | 608 | 38,3 | A Digitar, B Apagar, Y Aa, X #+=, Start OK; 461 px de largura em pt e es, 440 em en |
+
+### Revisão de 2026-12-01: cadastro mais fácil e começar de novo
+
+Pedido do usuário: "A interface wifi precisa facilitar o cadastro de senha, e também a possibilidade de esquecer as conexões para começar novamente." Escolhidas as cinco ideias (a) a (e), todas no protótipo (`src/wifi.js`, `wifi.css`, `Lume.system.wifi` em `src/system.js` e o bloco `wifi_*` do `src/i18n.js`, separado para a junção com o Bluetooth ficar limpa). O código do `lume-ui` e do `lume-netd` fica para as tarefas 6.3 e 6.4.
+
+**Ordem do painel (Wi-Fi ligado):** chave; Conectado; Redes salvas; Redes próximas; "Procurar redes"; seção **"Adicionar rede"** com "Botão WPS do roteador" e "Arquivo no cartão"; por último **"Esquecer todas as redes"** (afastada 8 px, só quando há rede salva). Com as 5 redes do simulado o corpo passa a rolar (já rolava pelo foco; a régua confere que a linha em foco fica sempre dentro do corpo). Desligado, o painel continua só com a chave e a nota.
+
+**(a) Arquivo no cartão.** No PC, o usuário cria um arquivo de texto `.txt` (qualquer nome) em `ROMS/system/network/`:
+
+```
+rede = MinhaRede
+senha = minhasenha
+```
+
+- Formato tolerante: linhas `chave = valor` ou `chave: valor`; chaves sem diferença de maiúsculas, em en, pt ou es (`name`/`ssid`/`network`/`nome`/`rede`/`nombre`/`red` para o nome; `password`/`pass`/`psk`/`key`/`senha`/`contraseña`/`contrasena`/`clave` para a senha); espaços nas pontas ignorados; aspas opcionais (para um nome com espaço na ponta); UTF-8 com ou sem BOM; fim de linha do Windows ou do Linux; linhas com `#` e linhas sem `=`/`:` ignoradas. Sem linha de senha = rede aberta. Cada linha de nome começa uma rede nova, então um arquivo pode ter várias.
+- Regras iguais às do `lume-core` (`valid_psk`, `SSID_MAX`): nome de 1 a 32 bytes; senha de 8 a 63 caracteres ASCII imprimíveis ou 64 dígitos hexadecimais.
+- Sem choque com o que o `lume-netd` guarda na mesma pasta: ele usa `<ssid em hex>.wifi` e `radio` (ver `aports/lume-net/files/usr/libexec/lume/netd`); a entrada é só `*.txt`. Um `.txt` sem linha de nome não é arquivo de rede (o `LEIA-ME.txt` que a imagem pode pôr ali, por exemplo) e fica intocado.
+- Quando é lido: ao abrir o painel, ao ligar o Wi-Fi e pela ação "Ler o cartão agora" da folha. Cada arquivo bom vira rede salva (o `<hex>.wifi` do `lume-netd`) e **o arquivo de entrada é apagado do cartão** depois de salvo, para a senha não ficar em dois lugares. O aviso diz "Cartão: MinhaRede salva"; se a rede estiver em alcance, conecta sozinha (mesmo trocando a atual: quem escreveu o arquivo pediu essa rede; ver as perguntas).
+- Arquivo com erro: **fica no cartão** para ser corrigido no PC; o aviso "Arquivo do cartão com erro" e, na folha, a linha em `warn` "vizinho.txt: a senha precisa ter de 8 a 63 caracteres comuns." (ou "o nome da rede falta ou passa de 32 caracteres."). A senha errada (de 8 a 63, mas não a do roteador) só aparece ao conectar, como "Senha incorreta".
+- A folha "Adicionar pelo cartão" (A na linha "Arquivo no cartão") explica a pasta, mostra as duas linhas com as chaves e o exemplo no idioma da tela (pt `rede`/`senha`, en `name`/`password`, es `red`/`contraseña`) e a nota "O Lume lê o arquivo ao abrir este painel e ao ligar o Wi-Fi: a rede fica salva, conecta sozinha e o arquivo sai do cartão." Opções: "Ler o cartão agora" (com o foco: não é confirmação, nada se perde) e "Fechar"; B fecha. Com uma rede salva, a folha fecha sozinha; com erro, fica aberta mostrando o erro.
+- No aparelho (6.4): o `lume-netd` (root) lê os `.txt`, valida, grava o `<hex>.wifi`, apaga a entrada e responde ao `lume-ui` só com os nomes salvos e os erros (o nome do arquivo e o motivo); a senha nunca volta pelo pedido nem entra em log.
+
+**(b) WPS (botão do roteador).** A em "Botão WPS do roteador" abre a folha "Conectar pelo WPS": "Aperte o botão WPS do roteador. O Lume espera até 2 min.", a linha "Esperando o roteador…" com a contagem regressiva em segundos à direita (números tabulares) e a barra de progresso (tempo passado / 120 s, `accent` sobre `muted` a 30 %), e a opção única "Cancelar" com o foco (A ou B cancelam). Conectou: a folha fecha, a rede entra em "Conectado" e nas salvas, aviso "Conectado a <rede>". Passaram os 120 s: folha "O WPS não conectou" / "O roteador não respondeu em 2 min. Aperte o botão WPS e tente de novo."; recusado: "O roteador recusou. Se o WPS estiver desligado nele, use a senha ou o arquivo no cartão."; nos dois, "Tentar de novo" em cima e "Cancelar" embaixo com o foco. Simulado: `Lume.system.wifi.wps(cb)` devolve a função de cancelar; `sim.wps = 'ok'|'timeout'|'refused'`, conecta à Cafe_5G 6 s depois no `ok`. No aparelho, o caminho (o `wpa_cli wps_pbc` por trás do NetworkManager ou o suporte a WPS do `nmcli`) fica para a 6.4, que precisa provar com o dongle.
+
+**(c) Teclado USB ou Bluetooth.** Um teclado físico digita direto no campo da senha (no aparelho: teclas imprimíveis digitam, Backspace apaga, Enter = OK, Esc = voltar). A tela diz isso numa linha `muted` de 14,4 px entre o campo e as teclas: "**Select** oculta a senha · Um teclado USB ou Bluetooth também digita aqui." No protótipo, o teclado do PC faz esse papel (Enter e Esc continuam A e B do protótipo).
+
+**(d) Senha visível ao digitar.** O teclado abre com a senha em texto; Select passa para pontos e volta (a linha de cima diz "Select mostra a senha" quando oculta). O rodapé continua com cinco dicas (A, B, Y, X, Start): com uma sexta ("Select Ocultar") as dicas não cabiam nos 608 px em pt e es e quebravam em duas linhas, por isso o Select foi para a linha da nota. Senha nunca em log nem em argumento de processo (6.2).
+
+**(e) Esquecer todas as redes.** Última linha do painel, só com rede salva. A abre a confirmação "Esquecer todas as redes?" / "Redes salvas: 2. As senhas serão apagadas e o Wi-Fi desconecta.", com **"Esquecer todas" em cima** e **"Cancelar" embaixo com o foco**; só ▲▼ mudam o foco (◀▶ não fazem nada, conferido). Confirmado: todas as salvas e a conexão somem, aviso "Redes esquecidas", foco volta à chave e a linha some. O Esquecer de uma rede (folha da rede) continua igual. No aparelho (6.4): um verbo `forget-all` do `lume-netd` que apaga os perfis e todos os `<hex>.wifi` (o arquivo `radio` fica).
+
+Textos (pt / en / es): "Adicionar rede" / "Add a network" / "Añadir red"; "Botão WPS do roteador" / "Router WPS button" / "Botón WPS del router"; "Arquivo no cartão" / "File on the card" / "Archivo en la tarjeta"; "Esquecer todas as redes" / "Forget all networks" / "Olvidar todas las redes"; "Esquecer todas" / "Forget all" / "Olvidar todas"; "Ler o cartão agora" / "Read the card now" / "Leer la tarjeta ahora"; "Conectar pelo WPS" / "Connect with WPS" / "Conectar con WPS"; "Esperando o roteador…" / "Waiting for the router…" / "Esperando al router…".
+
+Medido em 2026-12-01 no Google Chrome headless (`/opt/google/chrome/chrome --headless=new`, comandado pelo protocolo DevTools com um script Node no `cache/tmp/`), com a pasta `prototipo/` servida em `http://127.0.0.1:8771`, a 640x480 (`&res=640x480`), pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage` dividido pela escala do palco; origem no canto superior esquerdo; 1em = 16 px). Conferidos os 24 estados `wifi*` (os 15 antigos e os 9 novos) × 3 temas (lume, material-escuro, material-claro) × 3 idiomas = 216 combinações: nenhum texto cortado, nada fora dos 640 x 480, a linha em foco sempre dentro da área visível do corpo do painel; nenhum erro de JavaScript. As posições não mudam com o tema e só o aviso curto muda com o idioma. Fluxos conferidos com teclas simuladas: ◀ não move o foco na confirmação, ▲ leva a "Esquecer todas", A esquece tudo; A em "Ler o cartão agora" salva e conecta; o arquivo com erro continua com erro; o WPS conecta 6 s depois de soltar a contagem; "Tentar de novo" reabre a contagem e B cancela; F7 (Select) passa a senha para pontos; o teclado físico digita. Neste Chrome as linhas do painel medem 25,8 px (a tabela de cima, de 2026-11-30, diz 23,8): a diferença vem da fonte do navegador e vale para todas as linhas, antigas e novas.
+
+| Elemento (pt-BR, Material escuro) | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Corpo do painel que rola | 298,5 | 81,6 | 311,1 | 342 | com as 5 redes do simulado, as últimas linhas ficam abaixo e o corpo rola pelo foco |
+| Rótulo "Adicionar rede" (`wifi-add`, rolado) | 302,9 | 343,8 | 302,4 | 19 | 14,4 px `muted`, como os outros rótulos |
+| "Botão WPS do roteador" / "Arquivo no cartão" (`wifi-add`) | 298,5 | 365,2 / 393,4 | 311,1 | 25,8 | 16 px; em foco `sel-bg` / `sel-fg` |
+| "Esquecer todas as redes" (`wifi-forget-all-row`, rolado até o fim) | 298,5 | 398,2 | 311,1 | 25,8 | 16 px; 8 px de folga acima; termina em y 424, dentro do corpo |
+| Folha "Adicionar pelo cartão" (`wifi-card`) | 32 | 64,8 | 576 | 350,5 | `panel-bg`, largura das confirmações; termina em y 415,3 |
+| Folha: título | 46,4 | 79,1 | 547,2 | 32,2 | 28 px peso 600 |
+| Folha: "No PC, crie um arquivo .txt nesta pasta do cartão:" | 46,4 | 114,1 | 547,2 | 27 | 19,2 px `muted`, uma linha nos três idiomas |
+| Folha: `ROMS/system/network/` | 46,4 | 145,9 | 547,2 | 29,6 | 16 px monoespaçada, fundo `tile-bg-opaque` |
+| Folha: "com estas duas linhas:" | 46,4 | 181,9 | 547,2 | 27 | 19,2 px `muted` |
+| Folha: `rede = MinhaRede` / `senha = minhasenha` | 46,4 | 213,7 | 547,2 | 51,2 | 16 px monoespaçada, duas linhas |
+| Folha: nota "O Lume lê o arquivo…" | 46,4 | 271,3 | 547,2 | 38 | 14,4 px `muted`, duas linhas nos três idiomas |
+| Folha: "Ler o cartão agora" (foco) / "Fechar" | 46,4 | 316,5 / 358,7 | 547,2 | 42,2 | 20 px; foco `sel-bg` |
+| Folha com erro (`wifi-card-err`) | 32 | 53,1 | 576 | 373,8 | linha do erro em y 301,9, 547,2 x 19, 14,4 px `warn`; opções em y 328,1 e 370,3; termina em y 426,9 |
+| Aviso "Cartão: Cafe_5G salva" (`wifi-card-added`) | 184,2 | 361,7 | 271,7 | 51,2 | toast do tema, uma linha; en "Card: Cafe_5G saved" 258,9; es "Tarjeta: Cafe_5G guardada" 321,7 |
+| Folha do WPS (`wifi-wps`) | 32 | 140,7 | 576 | 198,7 | título 28 px em y 155,1; "Aperte o botão WPS…" 19,2 px `muted` em y 190, uma linha |
+| WPS: "Esperando o roteador…" e "87 s" | 46,4 | 228,6 | 547,2 | 27 | 19,2 px; contagem à direita em `muted`, números tabulares |
+| WPS: barra | 46,4 | 261,2 | 547,2 | 8,8 | trilho `muted` a 30 %, preenchimento `accent` 150,5 px = 33/120 |
+| WPS: "Cancelar" (foco, única opção) | 46,4 | 282,8 | 547,2 | 42,2 | 20 px, `sel-bg` |
+| Confirmação "Esquecer todas as redes?" e WPS falhou (`wifi-forget-all`, `wifi-wps-fail`, `wifi-wps-refused`) | 32 | 133,2 | 576 | 213,7 | título em y 147,6; texto 19,2 px `muted` em y 182,5, duas linhas (54) nos três idiomas |
+| Afirmativa em cima ("Esquecer todas" / "Tentar de novo") / "Cancelar" embaixo com o foco | 46,4 | 248,1 / 290,3 | 547,2 | 42,2 | 20 px; Cancelar em `sel-bg` |
+| Teclado: campo da senha (texto visível) | 16 | 49,4 | 608 | 57,6 | `cafe12` em texto: 94,4 px de largura (em pontos, 77,7) |
+| Teclado: linha "Select oculta a senha · Um teclado USB ou Bluetooth também digita aqui." | 16 | 114,2 | 608 | 19 | 14,4 px `muted`, "Select" em `fg` peso 600; uma linha nos três idiomas |
+| Teclado: linhas de teclas | 16 | 158,4 a 364,4 | 608 | 46,7 | passo 51,5; o bloco centrado desceu com a nota |
+| Teclado: rodapé | 16 | 436,4 | 608 | 40,4 | cinco dicas numa linha nos três idiomas (com uma sexta, "Select", quebrava em pt e es) |
+
+**Perguntas para o usuário (com a recomendação):**
+1. Formato do arquivo: `rede = ...` / `senha = ...` num `.txt` de qualquer nome, aceitando as chaves em pt, en e es? *Recomendo assim* (o mais fácil de escrever no Bloco de Notas). Alternativa: um único `redes.txt` com várias redes (já funciona: cada linha de nome começa uma rede).
+2. O arquivo é apagado do cartão depois de salvo (a senha fica só no `<hex>.wifi` do `lume-netd`)? *Recomendo apagar*; o arquivo com erro fica.
+3. A rede do arquivo conecta mesmo quando outra já está conectada? *Recomendo sim* (quem escreveu o arquivo quer essa rede); a outra opção é só salvar e conectar quando não houver conexão.
+4. Tempo do WPS: 2 min (a janela do botão nos roteadores)? *Recomendo 120 s*, com a contagem e a barra.
+5. Na folha do cartão, o foco começa em "Ler o cartão agora" (não é confirmação, nada se perde)? *Recomendo sim*; "Fechar" embaixo e B também fecha.
+6. "Esquecer todas as redes" também com o Wi-Fi desligado? *Recomendo não por enquanto* (desligado, o painel só mostra a chave); se quiser começar de novo sem ligar o rádio, a linha pode aparecer ali também.
+7. Pôr na imagem um `LEIA-ME.txt` em `ROMS/system/network/` com o mesmo exemplo? *Recomendo sim* (é ignorado na leitura por não ter linha de nome).
 
 | Aprovação do usuário no navegador a 640x480 | pendente |
 | :--- | :--- |
