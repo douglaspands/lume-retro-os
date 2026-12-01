@@ -1,9 +1,9 @@
 /* launcher-adjustments 12.1 · save state slots in the game menu (P-121, D10).
-   The engine only forwards the keys and asks for the HTML; this file draws the slot screen in
-   two variations for the user to choose from:
-     grade (default) = a fixed maximum: Auto + 9 numbered slots, all on screen, empty ones too;
-     lista (&slots=lista) = a scrollable list with "New slot" on top and the big picture of the
-                            focused slot on the right (no fixed maximum).
+   The engine only forwards the keys and asks for the HTML; this file draws the slot screen:
+   a scrollable list with no maximum (user's decision, 2026-12-01): "New slot" on top, then Auto, then the
+   saved slots in number order, and the big picture of the focused slot on the right.
+   X deletes the focused slot (Auto too; "New slot" has nothing to delete) after the standard vertical
+   confirmation: Yes on top, No below and focused (project rule, 2026-11-17).
    Shown numbers start at 1: "Slot 1" is RetroArch's slot 0 (the file "<game>.state"); &numero=ra
    shows RetroArch's own index instead, for comparison.
    Sample pictures are drawn blocks (no third-party art). Strings: the ss_* block of src/i18n.js. */
@@ -11,8 +11,7 @@
   'use strict';
   const Lume = (window.Lume = window.Lume || {});
   const QS = new URLSearchParams(location.search);
-  const GRID_MAX = 9;                                   // numbered slots of the fixed grid (plus Auto = 10 places)
-  const state = { variant: QS.get('slots') === 'lista' ? 'lista' : 'grade', raNum: QS.get('numero') === 'ra' };
+  const state = { raNum: QS.get('numero') === 'ra' };
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const num = k => (state.raNum ? +k : +k + 1);
   const label = (t, k) => (k === 'a' ? t('auto') : t('slot') + ' ' + num(k));
@@ -41,72 +40,72 @@
       d(2, '25', '08', '12'), d(4, '22', '23', '58'), d(7, '14', '17', '30')];
   }
 
-  /* the slots on screen for a variation, from the saves of the effective core ({k, d, th}) */
+  /* the rows on screen, from the saves of the effective core ({k, d, th}) */
   function model(list) {
     const by = new Map(list.map(s => [s.k, s]));
-    if (state.variant === 'grade') return ['a', ...Array.from({ length: GRID_MAX }, (_, i) => String(i))].map(k => ({ k, s: by.get(k) || null }));
     const nums = list.filter(s => s.k !== 'a').map(s => +s.k).sort((a, b) => a - b);
     let free = 0; while (nums.includes(free)) free++;      // first free index: what "New slot" will use
     return [{ k: 'new', ra: String(free) }, ...(by.has('a') ? [{ k: 'a', s: by.get('a') }] : []), ...nums.map(n => ({ k: String(n), s: by.get(String(n)) }))];
   }
-  const LIST_ROWS = 6;                                  // visible rows of the list variation at 640x480
+  const LIST_ROWS = 6;                                  // visible rows at 640x480
 
   function picBox(c, cls) {
     return c.s && c.s.th ? `<span class="${cls}"><img alt="" src="${c.s.th}"></span>` : `<span class="${cls} e">${c.k === 'new' ? '<i>+</i>' : ''}</span>`;
   }
   function hintsHtml(t, c) {
-    const act = !c ? '' : c.k === 'new' || (!c.s && c.k !== 'a') ? t('ss_fresh') : c.s ? t('ss_start') : '';
-    const nav = state.variant === 'grade' ? '<b class="nav">▲▼</b><b class="nav">◀▶</b>' : '<b class="nav">▲▼</b>';
-    return `<div class="hints ss-hints"><span>${nav}${t('ss_nav')}</span>${act ? `<span><b>A</b>${act}</span>` : ''}<span><b>B</b>${t('back')}</span></div>`;
+    const act = c.k === 'new' ? t('ss_fresh') : t('ss_start');
+    const del = c.k === 'new' ? '' : `<span><b>X</b>${t('ss_del')}</span>`;   // "New slot" has nothing to delete
+    return `<div class="hints ss-hints"><span><b class="nav">▲▼</b>${t('ss_nav')}</span><span><b>A</b>${act}</span>${del}<span><b>B</b>${t('back')}</span></div>`;
+  }
+  /* the delete confirmation: the standard vertical one of the prototype (title, line, Yes on top, No focused) */
+  function confirmHtml(m, t) {
+    const c = m.del.c, name = label(t, c.k);
+    return `<div class="sbody ss-ask"><h2>${esc(t('ss_delAsk').replace('{n}', name))}</h2><div class="sub">${esc(c.s.dfull || c.s.d)} · ${esc(t('ss_delNote'))}</div>` +
+      [t('ss_yes'), t('ss_no')].map((x, i) => `<div class="opt${i === m.del.i ? ' sel' : ''}"><span class="l">${esc(x)}</span></div>`).join('') + '</div>';
   }
   /* m = the engine's game menu ({ i }), ctx = { t, title, core, list } */
   function html(m, ctx) {
     const t = ctx.t, cells = model(ctx.list);
     m.ss = cells; m.i = Math.max(0, Math.min(m.i, cells.length - 1));
+    if (m.del) return confirmHtml(m, t);
     const cur = cells[m.i];
-    let body;
-    if (state.variant === 'grade') {
-      body = '<div class="ss-grid">' + cells.map((c, i) => `<div class="ss-cell${i === m.i ? ' sel' : ''}${c.s ? '' : ' empty'}">${picBox(c, 'ss-pic')}` +
-        `<span class="ss-tx"><span class="ss-n">${esc(label(t, c.k))}</span><span class="ss-d">${c.s ? esc(c.s.d) : t('ss_empty')}</span></span></div>`).join('') + '</div>';
-    } else {
-      const top = Math.max(0, Math.min(m.i - LIST_ROWS + 2, cells.length - LIST_ROWS));   // keeps one row of context below the focus
-      m.top = top;
-      const rows = cells.slice(top, top + LIST_ROWS).map((c, j) => {
-        const i = top + j, name = c.k === 'new' ? t('ss_new') : label(t, c.k);
-        const sub = c.k === 'new' ? label(t, c.ra) + ' · ' + t('ss_empty') : esc(c.s.d);
-        return `<div class="ss-row${i === m.i ? ' sel' : ''}${c.k === 'new' ? ' new' : ''}">${picBox(c, 'ss-th')}<span class="ss-tx"><span class="ss-n">${esc(name)}</span><span class="ss-d">${sub}</span></span></div>`;
-      }).join('');
-      const more = cells.length > LIST_ROWS ? `<div class="ss-more">${top > 0 ? '▲' : ''}${top + LIST_ROWS < cells.length ? ' ▼' : ''}</div>` : '';
-      const big = cur.k === 'new'
-        ? `<div class="ss-big e"><span>${esc(t('ss_newNote').replace('{n}', label(t, cur.ra)))}</span></div><div class="ss-cap">${esc(label(t, cur.ra))} · ${t('ss_empty')}</div>`
-        : `<div class="ss-big"><img alt="" src="${cur.s.th || ''}"></div><div class="ss-cap">${esc(label(t, cur.k))} · ${esc(cur.s.dfull || cur.s.d)}</div>`;
-      body = `<div class="ss-body"><div class="ss-list">${rows}${more}</div><div class="ss-right">${big}</div></div>`;
-    }
-    const count = state.variant === 'lista' ? `<span class="ss-cnt">${m.i + 1} / ${cells.length}</span>` : '';
+    const top = Math.max(0, Math.min(m.i - LIST_ROWS + 2, cells.length - LIST_ROWS));   // keeps one row of context below the focus
+    m.top = top;
+    const rows = cells.slice(top, top + LIST_ROWS).map((c, j) => {
+      const i = top + j, name = c.k === 'new' ? t('ss_new') : label(t, c.k);
+      const sub = c.k === 'new' ? label(t, c.ra) + ' · ' + t('ss_empty') : esc(c.s.d);
+      return `<div class="ss-row${i === m.i ? ' sel' : ''}${c.k === 'new' ? ' new' : ''}">${picBox(c, 'ss-th')}<span class="ss-tx"><span class="ss-n">${esc(name)}</span><span class="ss-d">${sub}</span></span></div>`;
+    }).join('');
+    const more = cells.length > LIST_ROWS ? `<div class="ss-more">${top > 0 ? '▲' : ''}${top + LIST_ROWS < cells.length ? ' ▼' : ''}</div>` : '';
+    const big = cur.k === 'new'
+      ? `<div class="ss-big e"><span>${esc(t('ss_newNote').replace('{n}', label(t, cur.ra)))}</span></div><div class="ss-cap">${esc(label(t, cur.ra))} · ${t('ss_empty')}</div>`
+      : `<div class="ss-big"><img alt="" src="${cur.s.th || ''}"></div><div class="ss-cap">${esc(label(t, cur.k))} · ${esc(cur.s.dfull || cur.s.d)}</div>`;
+    const body = `<div class="ss-body"><div class="ss-list">${rows}${more}</div><div class="ss-right">${big}</div></div>`;
+    const count = `<span class="ss-cnt">${m.i + 1} / ${cells.length}</span>`;
     return `<div class="ss-head"><span class="ss-t">${esc(ctx.title)}</span><span class="ss-c">${t('ss_title')} · ${esc(ctx.core)}</span>${count}</div>` + body + hintsHtml(t, cur);
   }
-  /* returns null (moved or nothing), 'back', { slot: k } (start from a state) or { fresh: k } (start from the beginning, quick slot k) */
+  /* returns null (moved or nothing), 'back', { slot: k } (start from a state), { fresh: k } (start from the beginning,
+     quick slot k) or { remove: k } (delete confirmed: the engine removes the state and its picture, then redraws) */
   function key(m, k) {
     const n = m.ss.length, c = m.ss[m.i];
+    if (m.del) {                                        // only ▲▼ move the choice (D8); B = No
+      if (k === 'U') m.del.i = 0;
+      else if (k === 'D') m.del.i = 1;
+      else if (k === 'B') m.del = null;
+      else if (k === 'A') { const r = m.del.i === 0 ? { remove: m.del.c.k } : null; m.del = null; return r; }
+      return null;
+    }
     if (k === 'B') return 'back';
-    if (k === 'A') {
-      if (c.k === 'new') return { fresh: c.ra };
-      if (c.s) return { slot: c.k };
-      return c.k === 'a' ? null : { fresh: c.k };      // Auto is written on exit only: nothing to start there
-    }
-    if (state.variant === 'grade') {                    // 2 columns, row by row; no wrap
-      if (k === 'L' && m.i % 2) m.i--;
-      else if (k === 'R' && m.i % 2 === 0 && m.i + 1 < n) m.i++;
-      else if (k === 'U' && m.i >= 2) m.i -= 2;
-      else if (k === 'D' && m.i + 2 < n) m.i += 2;
-    } else {
-      if (k === 'U') m.i = (m.i + n - 1) % n;
-      else if (k === 'D') m.i = (m.i + 1) % n;
-      else if (k === 'PL') m.i = Math.max(0, m.i - LIST_ROWS);
-      else if (k === 'PR') m.i = Math.min(n - 1, m.i + LIST_ROWS);
-    }
+    if (k === 'A') return c.k === 'new' ? { fresh: c.ra } : { slot: c.k };
+    if (k === 'X') { if (c.k !== 'new') m.del = { c, i: 1 }; return null; }   // the focus starts on No
+    if (k === 'U') m.i = (m.i + n - 1) % n;
+    else if (k === 'D') m.i = (m.i + 1) % n;
+    else if (k === 'PL') m.i = Math.max(0, m.i - LIST_ROWS);
+    else if (k === 'PR') m.i = Math.min(n - 1, m.i + LIST_ROWS);
     return null;
   }
+  /* after a delete the focused index stays (the next row moves up into it); on the last row it goes to the new last one */
+  function afterRemove(m, n) { m.i = Math.min(m.i, n - 1); }
 
   /* styles live here so the shared index.html only gains one script line */
   const css = `
@@ -117,22 +116,17 @@
   .ss-head .ss-t { font-weight: 700; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
   .ss-head .ss-c { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
   .ss-head .ss-cnt { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
-  .ss-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(5, 1fr); gap: .3em .5em; }
-  .ss-cell, .ss-row { display: flex; align-items: center; gap: .6em; padding: .25em .4em; border-radius: var(--radius-item); min-width: 0; min-height: 0; }
-  .ss-cell.sel, .ss-row.sel { background: var(--sel-bg); color: var(--sel-fg); }
-  .ss-pic, .ss-th { flex: none; display: grid; place-items: center; border-radius: .25em; overflow: hidden; background: var(--tile-bg-opaque); }
-  .ss-pic { width: 4.5em; height: 3.375em; }
-  .ss-th { width: 3.6em; height: 2.7em; }
-  .ss-pic img, .ss-th img { width: 100%; height: 100%; object-fit: cover; display: block; image-rendering: pixelated; }
-  .ss-pic.e, .ss-th.e { background: transparent; border: .125em dashed color-mix(in srgb, var(--muted) 70%, transparent); color: var(--muted); }
-  .ss-pic.e i, .ss-th.e i { font-style: normal; font-size: 1.6em; font-weight: 700; line-height: 1; }
-  .sel .ss-pic.e, .sel .ss-th.e { border-color: currentColor; color: inherit; }
+  .ss-row { display: flex; align-items: center; gap: .6em; padding: .25em .4em; border-radius: var(--radius-item); min-width: 0; min-height: 0; }
+  .ss-row.sel { background: var(--sel-bg); color: var(--sel-fg); }
+  .ss-th { flex: none; display: grid; place-items: center; border-radius: .25em; overflow: hidden; background: var(--tile-bg-opaque); width: 3.6em; height: 2.7em; }
+  .ss-th img { width: 100%; height: 100%; object-fit: cover; display: block; image-rendering: pixelated; }
+  .ss-th.e { background: transparent; border: .125em dashed color-mix(in srgb, var(--muted) 70%, transparent); color: var(--muted); }
+  .ss-th.e i { font-style: normal; font-size: 1.6em; font-weight: 700; line-height: 1; }
+  .sel .ss-th.e { border-color: currentColor; color: inherit; }
   .ss-tx { display: flex; flex-direction: column; min-width: 0; font-size: var(--fs-s); line-height: 1.2; }
   .ss-n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ss-d { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sel .ss-d { color: inherit; opacity: .85; }
-  .ss-cell.empty .ss-n { color: var(--muted); }
-  .ss-cell.empty.sel .ss-n { color: inherit; }
   .ss-body { flex: 1; min-height: 0; display: flex; gap: .8em; }
   .ss-list { width: 46%; flex: none; display: flex; flex-direction: column; gap: .2em; position: relative; }
   .ss-more { position: absolute; right: .2em; bottom: -.1em; font-size: .9em; color: var(--muted); }
@@ -144,5 +138,5 @@
   .ss-hints { padding: .2em 0 .1em; }`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
-  Lume.slots = { state, html, key, label, sampleSaves, pic, GRID_MAX };
+  Lume.slots = { state, html, key, label, sampleSaves, pic, afterRemove };
 })();

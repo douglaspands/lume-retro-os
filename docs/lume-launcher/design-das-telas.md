@@ -614,14 +614,19 @@ Varredura no navegador: as três fontes x sem falha, etapa e shell x progresso 0
 
 ## Slots de save state, avisos no jogo e troca de slot pelo Fn (change `launcher-adjustments`, tarefa 12.1; P-121, D10)
 
-Protótipo: a tela de slots do menu do jogo em `prototipo/index.html`, com o código em `prototipo/src/slots.js` (o motor só encaminha as teclas e pede o HTML; o estilo é injetado pelo próprio arquivo); os avisos e a dica do Fn em `prototipo/jogo.html`; os textos no bloco `ss_*` do `src/i18n.js` (en, pt, es; o `jogo.html` passou a carregar o `src/i18n.js` para eles). O jogo de exemplo é "Jogo de exemplo" e as imagens dos slots são blocos desenhados (nenhuma arte de terceiros, nenhum nome de jogo).
+Protótipo: a tela de slots do menu do jogo em `prototipo/index.html`, com o código em `prototipo/src/slots.js` (o motor só encaminha as teclas e pede o HTML; o estilo é injetado pelo próprio arquivo); os avisos, a dica do Fn e o menu do Lume com os itens de estado em `prototipo/jogo.html`; os textos no bloco `ss_*` do `src/i18n.js` (en, pt, es; o `jogo.html` passou a carregar o `src/i18n.js` para eles). O jogo de exemplo é "Jogo de exemplo" e as imagens dos slots são blocos desenhados (nenhuma arte de terceiros, nenhum nome de jogo).
 
-### (a) Os slots no menu do jogo: duas variações
+Revisão de 2026-12-01 (itens d a f, decisões do usuário "todas as opções de save state disponíveis"): a grade fixa saiu do protótipo (código, seletor "Slots" da barra de ferramentas, estados `slots-grade*` e o parâmetro `&slots=`); ficaram a lista rolável, o apagar slot e os itens de estado no menu do Lume.
 
-Hoje (`lume-ui`, `Overlay::Slots`): só os slots que existem, lista à esquerda e a imagem do slot em foco à direita, sem data; o protótipo antigo listava "Slot 0, 1, 2, Auto" com a data à direita. Nas duas variações novas cada slot tem **imagem, data e hora** (a data do arquivo, dd/mm hh:mm nos três idiomas, como o resto do protótipo), e o slot **Auto** (o `.state.auto`, gravado ao sair) continua, sempre primeiro.
+### (a) Os slots no menu do jogo: lista rolável (d)
 
-- **Grade fixa (`&slots=grade`, padrão):** máximo fixo de **10 lugares: Auto + Slot 1 a 9**, numa grade de 2 colunas × 5 linhas, **todos na tela, sem rolagem**. Slot vazio: moldura tracejada no lugar da imagem, o nome em `muted` e "Vazio" no lugar da data. ▲▼◀▶ movem (sem dar a volta); A num slot gravado inicia dele; **A num slot vazio "Começar aqui"**: o jogo começa do início com esse slot como o atual (o Fn+R1 grava nele); A no Auto vazio não faz nada (a dica do A some).
-- **Lista rolável (`&slots=lista`):** sem máximo. Primeira linha **"Novo slot"** (o primeiro número livre; A começa do início com ele como atual), depois o Auto e os slots gravados em ordem de número; cada linha com miniatura, nome, data e hora; à direita a imagem grande do slot em foco e, embaixo, "Slot N · dd/mm/aaaa hh:mm"; no "Novo slot", a moldura tracejada com "O jogo começa do início; Fn+R1 grava no Slot N." 6 linhas visíveis, ▲▼ dão a volta, L1/R1 (PgUp/PgDn) pulam 6; ▲ ▼ pequenos no pé da lista quando há mais, e "n / N" no canto do cabeçalho.
+Hoje (`lume-ui`, `Overlay::Slots`): só os slots que existem, lista à esquerda e a imagem do slot em foco à direita, sem data; o protótipo antigo listava "Slot 0, 1, 2, Auto" com a data à direita. Na tela nova cada slot tem **imagem, data e hora** (a data do arquivo, dd/mm hh:mm nos três idiomas, como o resto do protótipo), e o slot **Auto** (o `.state.auto`, gravado ao sair) continua, logo depois do "Novo slot".
+
+- **Lista rolável, sem máximo (decisão do usuário, 2026-12-01):** primeira linha **"Novo slot"** (o primeiro número livre; A começa do início com ele como atual: o Fn+R1 grava nele), depois o Auto e os slots gravados em ordem de número; cada linha com miniatura, nome, data e hora; à direita a imagem grande do slot em foco e, embaixo, "Slot N · dd/mm/aaaa hh:mm"; no "Novo slot", a moldura tracejada com "O jogo começa do início; Fn+R1 grava no Slot N." 6 linhas visíveis, ▲▼ dão a volta, L1/R1 (PgUp/PgDn) pulam 6; ▲ ▼ pequenos no pé da lista quando há mais, e "n / N" no canto do cabeçalho. A num slot gravado (ou no Auto) inicia dele.
+- **Apagar um slot (e):** o botão **X** abre a confirmação de sempre, a mesma folha vertical das outras confirmações do protótipo (Desligar, Recomeçar o aprendizado, Acertar a hora): título "Apagar o Slot N?" (ou "Apagar o Auto?"), a linha "dd/mm/aaaa hh:mm · O estado e a imagem saem do cartão.", **"Sim" em cima e "Não" embaixo, com o foco no Não** (regra de toda confirmação). Só ▲▼ mudam a escolha (◀▶ não fazem nada, como na D8); A no Sim apaga o estado e a imagem juntos, a lista se refaz e aparece o aviso curto "Slot N apagado"; A no Não ou B voltam à lista sem mudança, com o foco no mesmo slot. O Auto também pode ser apagado. O "Novo slot" não tem o que apagar: nele o X não faz nada e a dica do X some.
+  - **Foco depois de apagar:** fica na mesma posição, que passa a ser o slot seguinte (a lista sobe uma linha); se o apagado era o último, o foco vai para o novo último. O "n / N" e o "Novo slot" (primeiro número livre) se atualizam: apagar o Slot 1 faz o "Novo slot" virar o Slot 1.
+  - **Por que X:** no mapa de teclas do protótipo o X é a busca só na grade de jogos e o Y são as opções do console na grade; na folha do jogo e na lista de slots nenhum dos dois tem uso. O X é o botão de ação secundária do Lume (a busca da grade), longe do A (iniciar) na diagonal do losango, o que dificulta apagar por engano; o Y fica livre para algo futuro da folha. No teclado do protótipo o X é `/` ou `Delete`.
+  - **Rodapé:** ▲▼ Navegar · A Iniciar (no "Novo slot": Começar aqui) · X Apagar (some no "Novo slot") · B Voltar.
 - **Numeração:** os números mostrados começam em 1: "Slot 1" é o slot 0 do RetroArch (o arquivo `<jogo>.state`), "Slot 2" o `.state1`, e assim por diante; `&numero=ra` mostra o índice do próprio RetroArch, para comparar. O aviso no jogo usa a mesma numeração.
 - B volta ao menu do jogo, com o foco em "Iniciar de um save state". A linha "Iniciar de um save state" continua apagada quando o core efetivo não tem nenhum save (como hoje).
 
@@ -638,55 +643,96 @@ Um cartão pequeno num canto, por cima do jogo (que continua rodando), desenhado
 | Falha: erro de gravação | Não foi possível gravar / Slot 3 · erro no cartão | "!" | 3 s |
 
 - **Posição:** canto **inferior esquerdo** (recomendação; é onde o RetroArch punha os avisos, e o centro, o topo com a barra de status e a borda esquerda do brilho já são do sistema). Para comparar: `&aviso=bl|br|tl|tr` ou o seletor "Aviso"; no alto, com a barra de status ligada, o cartão desce para baixo dela (y 40).
-- O jogo não pausa e nada escurece; o menu do Lume aberto esconde os avisos (as teclas do Fn de estado não valem com ele aberto). Runner sem save state (port): nenhum aviso.
+- O jogo não pausa e nada escurece; o menu do Lume aberto esconde os avisos (as teclas do Fn de estado não valem com ele aberto; abrir o menu com um aviso na tela apaga o aviso). Runner sem save state (port): nenhum aviso.
+
+### (b2) Gravar, carregar e escolher o slot pelo menu do Lume (f)
+
+O menu do Lume (o toque no Fn durante o jogo, `lume-run/src/menu.rs`, desenhado pelo `lume-menu`) ganha três itens logo depois de "Voltar ao jogo":
+
+| Ordem | Item (pt / en / es) | O que faz |
+| ---: | :--- | :--- |
+| 1 | Voltar ao jogo / Back to game / Volver al juego | fecha o menu (foco inicial, como hoje) |
+| 2 | **Gravar estado** / Save state / Guardar estado | fecha o menu **primeiro** (a imagem do slot é a do jogo, não a do menu) e depois grava no slot atual; aviso "Estado gravado" ou "Não foi possível gravar" |
+| 3 | **Carregar estado** / Load state / Cargar estado | fecha o menu e carrega o slot atual; aviso "Estado carregado" ou, no slot vazio, "Nada para carregar" |
+| 4 | **◀ Slot N ▶**, com a data e hora do slot à direita ou "Vazio" / "Empty" / "Vacío" | ◀▶ trocam o slot atual (o mesmo ciclo do Fn+◀▶: até um vazio depois do último usado, e volta ao 1); A não faz nada; com o foco nele a dica do rodapé troca "A Escolher" por "◀▶ Trocar de slot" |
+| 5 | Encerrar jogo | confirmação (Sim em cima, Não com o foco) |
+| 6 | Reiniciar | confirmação |
+| 7 | Menu do RetroArch | |
+
+- **Ordem (proposta):** os três itens de estado logo depois de "Voltar ao jogo" (são as ações de jogo mais usadas no menu) e os quatro itens de 2026-11-17 **na ordem que o usuário aprovou** (Voltar ao jogo, Encerrar jogo, Reiniciar, Menu do RetroArch). A alternativa com o Encerrar no fim (Voltar, Gravar, Carregar, Slot, Reiniciar, Menu do RetroArch, Encerrar jogo) fica no protótipo para comparar: `&ordem=fim` ou o seletor "Ordem". O "Gravar" vem antes do "Carregar" e do slot porque gravar no slot já escolhido é o caso comum; o slot embaixo deles, encostado nos dois, mostra qual slot os dois usam.
+- **Carregar num slot vazio (decisão proposta):** o item **não fica apagado**; A fecha o menu e mostra o aviso de falha "Nada para carregar · Slot N · vazio", igual ao Fn+L1. Motivos: a spec pede o aviso de falha ao carregar um slot vazio "pelo menu do Lume ou pelos atalhos do Fn"; um item apagado que muda a cada ◀▶ no slot pisca enquanto o usuário escolhe; e a linha do slot logo abaixo já mostra "Vazio", então o usuário vê antes de apertar.
+- **Port (runner sem save state) e "RetroArch não responde":** nenhum dos três itens (o port mostra só Voltar ao jogo e Encerrar jogo, como antes). O menu reserva do RetroArch (`LUME_MENU`) também não os tem (D10).
+- **Altura:** com 7 itens a linha do item baixa de 47,2 para 41,2 px (altura de linha 1,3 em vez de 1,6) e o painel perde 12 px de margem de baixo, para o painel (y 57,8 a 422,3) não encostar nas dicas do rodapé (y 433,8). Com 2 a 4 itens (port, confirmações, "não responde") nada muda.
+- Os textos dos três itens estão no bloco `ss_*` (`ss_save`, `ss_load`; o slot usa `slot`, `ss_empty` e `ss_slotHint`). Atenção: a dica dos acordes (texto do `lume_core::gametext`) diz "Fn+R1 Salvar estado"; o item novo diz "Gravar estado", como o aviso "Estado gravado". Fica para o usuário decidir se a dica passa a "Gravar estado" também (no `gametext`, na 12.3).
 
 ### (c) O atalho de troca de slot
 
 - **Fn+◀ / Fn+▶ = slot anterior / próximo** (`STATE_SLOT_MINUS` / `STATE_SLOT_PLUS` no RetroArch, a conferir no fixado, tarefa 12.3). Não colide: a tabela de acordes de hoje (`aports/lume-input/ga36.conf` e `r36s.conf`) tem só B, R1, L1, Y, X e Start; o Fn+Volume é tratado à parte e o Fn+Select está reservado; o direcional fica livre com o Fn. Fn+▲▼ ficam livres (reservados para depois).
-- Grade fixa: dá a volta em Slot 1..9 (o Auto não entra: só é gravado ao sair). Lista: vai até um slot vazio depois do último usado e volta ao 1.
+- Ciclo (regra da lista, 2026-12-01): vai até um slot vazio depois do último usado e volta ao 1 (o Auto não entra: só é gravado ao sair). Com os slots de exemplo (1, 2, 3, 5 e 8 gravados): Slot 1 → … → Slot 9 (vazio) → Slot 1. A linha "◀ Slot N ▶" do menu do Lume usa o mesmo ciclo.
 - **Dica dos acordes (segurar o Fn):** linha nova **"Fn+◀▶ Trocar de slot: Slot N"** entre Fn+L1 e Fn+Y, com o slot atual (o que o Fn+R1 e o Fn+L1 usam). Ordem: Fn+B, Fn+R1, Fn+L1, Fn+◀▶, Fn+Y, Fn+X, Fn+Start.
 
 ### Parâmetros da URL (servir a pasta `prototipo/` por HTTP)
 
-- Slots, sobre o Dock (nenhum jogo do catálogo na tela): `index.html?res=640x480&tema=lume|material-escuro|material-claro&idioma=pt-BR|en|es&tela=<estado>`, com `slots-grade` (foco no Slot 1), `slots-grade-vazio` (foco no Slot 4, vazio), `slots-grade-nenhum` (nenhum save), `slots-lista` (foco no Slot 1), `slots-lista-novo` (foco em "Novo slot"), `slots-lista-muitos` (Auto + 14 slots, foco no Slot 10, lista rolada). Mais `&numero=ra`. Pelo caminho normal: grade → A num jogo → "Iniciar de um save state", com a variação do seletor "Slots" ou `&slots=lista`.
-- Avisos: `jogo.html?tema=…&idioma=pt|en|es&tela=n-saved|n-loaded|n-slot|n-slot-empty|n-fail-empty|n-fail-write&aviso=bl|br|tl|tr&barra&limpo` (o aviso fica parado na tela); a dica: `&tela=hint`. Ao vivo, em `tela=game`: S = Fn+R1, L = Fn+L1, `,` e `.` = Fn+◀ e Fn+▶; a caixa "Erro de gravação" (ou `&erro`) faz a próxima gravação falhar; `&slot=N` escolhe o slot atual; `&slots=lista` troca o ciclo do Fn+◀▶.
+- Slots, sobre o Dock (nenhum jogo do catálogo na tela): `index.html?res=640x480&tema=lume|material-escuro|material-claro&idioma=pt-BR|en|es&tela=<estado>`, com `slots-lista` (foco no Slot 1), `slots-lista-novo` (foco em "Novo slot", sem a dica do X), `slots-lista-auto` (foco no Auto), `slots-lista-muitos` (Auto + 14 slots, foco no Slot 10, lista rolada), `slots-lista-nenhum` (nenhum save: só o "Novo slot"), `slots-lista-apagar` (confirmação de apagar o Slot 1, foco no Não) e `slots-lista-apagar-auto` (a mesma, do Auto). Mais `&numero=ra`. Ao vivo: X (`/` ou `Delete` no teclado) apaga; ▲ e Enter no Sim confirmam. Pelo caminho normal: grade → A num jogo → "Iniciar de um save state". Os estados `slots-grade*` e o `&slots=` saíram (2026-12-01).
+- Menu do Lume no jogo: `jogo.html?tema=…&idioma=pt|en|es&tela=<estado>&limpo`, com `menu` (os 7 itens, foco em Voltar ao jogo), `menu-slot` (foco em "◀ Slot N ▶", a dica ◀▶), `menu-vazio` (slot atual vazio, o Slot 4; foco em Carregar estado: Enter mostra a falha), `menu-port` (port: só Voltar ao jogo e Encerrar jogo; o mesmo que `native`), `silent`, `confirm`, `confirm-reset`. Mais `&ordem=fim` (Encerrar no fim) e `&slot=N`. Ao vivo: F1 abre o menu; ←→ na linha do slot trocam; Enter em Gravar ou Carregar fecha o menu e mostra o aviso.
+- Avisos: `jogo.html?tema=…&idioma=pt|en|es&tela=n-saved|n-loaded|n-slot|n-slot-empty|n-fail-empty|n-fail-write&aviso=bl|br|tl|tr&barra&limpo` (o aviso fica parado na tela); a dica: `&tela=hint`. Ao vivo, em `tela=game`: S = Fn+R1, L = Fn+L1, `,` e `.` = Fn+◀ e Fn+▶; a caixa "Erro de gravação" (ou `&erro`) faz a próxima gravação falhar; `&slot=N` escolhe o slot atual.
 
 ### Régua a 640x480
 
-Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage`, dividido pela escala; origem no canto superior esquerdo; 1em = 16 px). Conferido nos 3 temas × 3 idiomas (6 estados de slots e 7 do jogo em cada): os retângulos são iguais nos três temas, nenhum texto cortado e nada fora dos 640 px.
+Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage`, dividido pela escala; origem no canto superior esquerdo; 1em = 16 px). Conferido nos 3 temas × 3 idiomas (6 estados de slots e 7 do jogo em cada): os retângulos são iguais nos três temas, nenhum texto cortado e nada fora dos 640 px. As linhas da grade fixa saíram da tabela com a grade (2026-12-01).
 
 | Elemento | x | y | largura | altura | Fonte / cor |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| Folha dos slots (as duas variações) | 16 | 53,2 | 608 | 420,4 | `panel-bg`, fundo `overlay`; abaixo da faixa do cabeçalho (a bateria à vista), 6,4 px acima da borda de baixo |
-| Cabeçalho "Jogo de exemplo  Save states · Snes9x" | 28 | 62,8 | 584 | 24 | 19,2 px; nome em negrito, o resto `muted`; "n / N" à direita só na lista |
-| Grade: célula Auto / Slot 1 (1ª linha) | 28 / 324 | 93,2 | 288 | 64,2 | passo vertical 69,0 (5 linhas, a última em y 369,2); em foco `sel-bg` / `sel-fg` |
-| Grade: imagem (gravado ou moldura vazia) | 34,4 | 98,3 | 72 | 54 | 4:3; vazia com tracejado de 2 px `muted` a 70% |
-| Grade: nome + data | 116 | 102,3 | até 196 | 46,1 | 19,2 px; nome peso 600, data `muted` com números tabulares |
+| Folha dos slots | 16 | 53,2 | 608 | 420,4 | `panel-bg`, fundo `overlay`; abaixo da faixa do cabeçalho (a bateria à vista), 6,4 px acima da borda de baixo |
+| Cabeçalho "Jogo de exemplo  Save states · Snes9x" | 28 | 62,8 | 584 | 24 | 19,2 px; nome em negrito, o resto `muted`; "n / N" à direita |
 | Lista: linha (6 visíveis) | 28 | 93,2 a 379,4 | 268,6 | 54,1 | passo 57,2; miniatura 57,6 × 43,2 em x 34,4 |
 | Lista: imagem grande | 309,4 | 93,2 | 302,6 | 226,9 | 4:3, `tile-bg-opaque`; "Novo slot": tracejado com a nota em 19,2 px `muted` |
 | Lista: legenda "Slot 10 · 19/11/2026 17:03" | 309,4 | 325,7 | 302,6 | 24 | 19,2 px, números tabulares |
-| Rodapé da folha (▲▼ ◀▶ Navegar, A Iniciar ou Começar aqui, B Voltar) | 28 | 439,9 | 584 | 30,6 | as dicas do tema |
+| Rodapé da folha (▲▼ Navegar, A Iniciar ou Começar aqui, B Voltar) | 28 | 439,9 | 584 | 30,6 | as dicas do tema |
 | Aviso no canto inferior esquerdo | 12 | 409,2 | 190,5 a 299,6 (pt: 190,5 slot vazio, 236,3 gravado, 275,7 carregado, 290,2 erro; en até 275,7; es até 299,6) | 58,8 | largura máxima 384 |
 | Aviso: imagem / textos | 22,4 / 89,6 | 417,0 / 415,5 | 57,6 / até 280 | 43,2 / 46,1 | 2 linhas de 19,2 px |
 | Aviso no alto com a barra (`tl` / `tr`) | 12 / 352,3 | 40 | 275,7 | 58,8 | a barra ocupa y 0 a 28 |
 | Aviso inferior direito (`br`) | 352,3 | 409,2 | 275,7 | 58,8 | |
 | Dica dos acordes com a linha nova (pt) | 171,8 | 83,9 | 296,5 (en 281,1, es 312,2) | 312,2 | 7 linhas de 39,6 px; a linha "Trocar de slot: Slot 1" em y 221,7 |
 
+**Revisão d–f, medida em 2026-12-01** com o mesmo método, no Google Chrome headless pelo protocolo de depuração (a extensão do Chrome não estava conectada; script de apoio fora do git), em 3 temas × 3 idiomas: 7 estados de slots (`slots-lista`, `-novo`, `-auto`, `-muitos`, `-nenhum`, `-apagar`, `-apagar-auto`) e 11 do jogo (`menu`, `menu-slot`, `menu-vazio`, `menu-port`, `confirm`, `menu&ordem=fim`, `menu-slot&ordem=fim` e os quatro avisos `n-saved`, `n-loaded`, `n-fail-empty`, `n-fail-write`), 162 telas: **nenhum texto cortado, nada fora dos 640 × 480, nenhum erro de script**; os retângulos são iguais nos três temas. As fontes desse Chrome dão alturas de linha um pouco diferentes das de 2026-11-30 sem mudança de CSS da lista (cabeçalho 27 em vez de 24, linha da lista 53,2 em vez de 54,1, passo 56,4, primeira linha em y 96,2, imagem grande em y 96,2, legenda em y 328,7, rodapé em y 437,7 com 32,7; aviso gravado em pt 238,1 em vez de 236,3); a comparação com o aparelho deve usar uma única fonte de medida.
+
+| Elemento (2026-12-01) | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Rodapé da lista com X (pt): ▲▼ Navegar / A Iniciar / X Apagar / B Voltar | 92,7 / 238,3 / 346,9 / 464,6 | 441,5 | 122,6 / 85,5 / 94,7 / 82,7 | 27 | as dicas do tema; en de 106,1 a 533,9, es de 94,8 a 545,1 (dentro da folha, 28 a 612) |
+| Rodapé no "Novo slot" (sem X, pt) | 117,3 / 262,9 / 440 | 441,5 | 122,6 / 154,1 / 82,7 | 27 | en de 138,4 a 501,6; es de 116,7 a 523,3 |
+| Confirmação de apagar (folha) | 32 | 146,7 | 576 | 186,7 | a folha padrão das confirmações (`panel-bg`, largura máxima 36 em), centrada; a lista some por baixo do fundo `overlay` |
+| Título "Apagar o Slot 1?" / "Apagar o Auto?" | 46,4 | 161,1 | 547,2 | 32,2 | 28 px (`--fs-l`) peso 600 |
+| Linha "28/11/2026 21:40 · O estado e a imagem saem do cartão." | 46,4 | 196 | 547,2 | 27 | 19,2 px `muted`; a frase mais longa (es) cabe sem corte |
+| Sim / Não (foco no Não) | 46,4 | 234,6 / 276,8 | 547,2 | 42,2 | 20 px; em foco `sel-bg` / `sel-fg` |
+| Menu do Lume, 7 itens (painel) | 165,7 | 57,8 | 308,5 | 364,5 | `panel-bg-opaque`; termina em y 422,3, 11,5 px acima das dicas; margem de baixo 8 px (era 20) |
+| Título do menu | 173,7 | 57,8 | 292,5 | 59,2 | 22,4 px peso 600, como antes |
+| Itens (Voltar, Gravar, Carregar, ◀ Slot N ▶, Encerrar, Reiniciar, Menu do RetroArch) | 173,7 | 125,9 a 373,1 | 292,5 | 41,2 | passo 41,2 (altura de linha 1,3 em vez de 1,6); 20 px |
+| Data do slot na linha "◀ Slot 1 ▶" | 357,2 | 257,1 | 93,1 ("28/11 21:40"; "Vazio" 42,1, "Empty" 50,6, "Vacío" 42,2) | 26 | 17 px, números tabulares, alinhada à direita do item (borda em 450,3) |
+| Dicas do menu: A Escolher / B Voltar (pt) | 214,3 / 343 | 440,5 | 105,6 / 82,7 | 27 | como antes |
+| Dicas com o foco no slot: ◀▶ Trocar de slot / B Voltar | 184,2 / 373,1 | 440,5 | 165,8 / 82,7 | 27 | en 197,1 (150,7); es 173 (185,3) |
+| Menu do port (2 itens) e confirmações | 165,7 / 170 | 148,7 | 308,5 / 300 | 182,6 | sem mudança: itens de 47,2 |
+
 ### Perguntas para o usuário
 
-1. Grade fixa (10 lugares, tudo na tela) ou lista rolável (sem máximo, com "Novo slot")? Recomendação: **grade fixa**: tudo à vista, sem rolar, e o Fn+◀▶ tem um ciclo curto e previsível; 9 slots mais o Auto cobrem o uso num portátil.
+1. ~~Grade fixa ou lista rolável?~~ Respondida em 2026-12-01: **lista rolável** (a grade saiu do protótipo).
 2. Numeração começando em 1 (Slot 1 = slot 0 do RetroArch) ou o índice do RetroArch? Recomendação: **começar em 1**.
-3. "Começar aqui" num slot vazio (grade) / "Novo slot" (lista): manter? Recomendação: **sim**, é o jeito de escolher onde o Fn+R1 grava sem entrar no jogo primeiro.
+3. "Novo slot" no topo da lista: manter? Recomendação: **sim**, é o jeito de escolher onde o Fn+R1 grava sem entrar no jogo primeiro.
 4. Canto do aviso e tempos (2 s; 1,5 s na troca; 3 s na falha)? Recomendação: **inferior esquerdo** e esses tempos.
 5. Fn+◀▶ para trocar de slot, e Fn+▲▼ livres? Recomendação: **sim**.
 6. ~~Fica para depois: apagar um slot pelo menu, gravar e carregar também pelo menu do Lume.~~ Respondida em 2026-12-01: entra nesta change (tarefa 12.1, itens d a f).
+7. Botão de apagar: **X** (com a dica "X Apagar", que some no "Novo slot")? Recomendação: **sim** (ver "Por que X").
+8. Ordem do menu do Lume: os itens de estado depois de "Voltar ao jogo" e os quatro de antes na ordem aprovada em 2026-11-17 (Encerrar em 5º), ou o Encerrar no fim (`&ordem=fim`)? Recomendação: **a ordem aprovada**, para não mudar o lugar do Encerrar que o usuário já conhece.
+9. Carregar num slot vazio pelo menu: item normal com o aviso de falha (como o Fn+L1), ou item apagado? Recomendação: **aviso de falha** (o que a spec pede; a linha do slot já mostra "Vazio").
+10. Texto do Fn+R1 na dica dos acordes: continua "Salvar estado" (o `gametext` de hoje) ou passa a "Gravar estado", como o item do menu e o aviso? Recomendação: **"Gravar estado"** nos dois (na 12.3).
+11. Depois de apagar, o aviso curto "Slot N apagado": manter? Recomendação: **sim**, é a confirmação de que a ação aconteceu.
 
-Decisões do usuário em 2026-12-01 ("todas as opções de save state disponíveis"): **lista rolável** (a grade sai); **apagar slot** na lista, com confirmação; o **menu do Lume no jogo** ganha Gravar estado, Carregar estado e ◀ Slot N ▶. O protótipo ainda precisa dessas três partes (revisão da 12.1).
+Decisões do usuário em 2026-12-01 ("todas as opções de save state disponíveis"): **lista rolável** (a grade sai); **apagar slot** na lista, com confirmação; o **menu do Lume no jogo** ganha Gravar estado, Carregar estado e ◀ Slot N ▶. As três partes estão no protótipo desde a revisão d–f (2026-12-01).
 
 | Aprovação do usuário no navegador a 640x480 | pendente (revisão d–f) |
 | :--- | :--- |
 | Variação dos slots (grade fixa ou lista rolável) | **lista rolável** (usuário, 2026-12-01) |
-| Apagar slot e itens de estado no menu do Lume | decididos (usuário, 2026-12-01); tela no protótipo pendente |
+| Apagar slot e itens de estado no menu do Lume | decididos (usuário, 2026-12-01); telas no protótipo (revisão d–f), aprovação pendente: botão X, ordem do menu, Carregar no slot vazio |
 | Posição e tempos do aviso | pendente (recomendação: canto inferior esquerdo; 2 s, 1,5 s, 3 s) |
 | Atalho Fn+◀▶ e a linha da dica | pendente (recomendação: sim) |
 
