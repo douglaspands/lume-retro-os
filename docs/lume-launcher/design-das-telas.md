@@ -493,7 +493,7 @@ Regras desenhadas:
 Protótipo: `prototipo/index.html`. O tema `lume` do protótipo (`temas/lume.js`) agora espelha o `themes/lume/theme.toml` da imagem: herda do Material escuro (formas, tamanhos, posições), tem os tons azuis do Lume TV nos tokens gerais e a tabela `systems` com as cores por console da tarefa 1.4, copiada do `[systems.*]` (os nomes usam `-` onde o TOML usa `_`). Os dois arquivos precisam ficar iguais; nenhum valor é derivado.
 
 - **Desenho:** o tile do sistema usa `icon-bg` e a sigla `icon-fg`; em foco, `icon-sel-bg` e `icon-sel-fg` (o par invertido). A resolução é a do `lume-ui` (D6), uma chave por vez: `systems.<id>.<chave>` do tema e da cadeia `extends`, depois o token geral. No protótipo, `Lume.themes.systemTokens(tema, id)` devolve só as chaves do sistema, e o `buildDock` as põe no próprio item (as outras herdam do palco).
-- **Sem tabela** (gb, gbc, gba, pcengine, pcenginecd, atari2600, arcade, ports, e Favoritos, Arquivos, Capturas e Configurações): os tokens gerais do tema, `icon_bg` `#1A252F` com `icon_fg` `#F2F5F7`; em foco `#4DB3FF` com `#0F171E`.
+- **Sem tabela** (só Favoritos, Arquivos, Capturas e Configurações; desde a tarefa 14.1 todos os sistemas do catálogo têm cores): os tokens gerais do tema, `icon_bg` `#1A252F` com `icon_fg` `#F2F5F7`; em foco `#4DB3FF` com `#0F171E`.
 - **Temas Material:** sem tabela; todos os itens com a cor geral, como antes (conferido: nenhum item recebe cor própria, um só conjunto de cores no Material escuro, `#2B2930`/`#E6E0E9`, foco `#4F378B`/`#EADDFF`).
 - **Sem logotipos:** o protótipo mostra a sigla do catálogo (`abbr` do `systems.json`); nenhum arquivo de logo entra no repositório. Com um `catalog.js` local que tenha logos, o `<img>` ainda usa o `logo-filter` do tema e não a cor do sistema (a máscara pintada com `icon_fg` é do `lume-ui`, D6).
 - **Validação no protótipo** (como D6): chave fora das quatro vira aviso no console e é ignorada; cor inválida vira erro e a chave cai para a herdada.
@@ -516,9 +516,27 @@ Contraste pela fórmula do WCAG 2.x, calculado no protótipo em 2026-11-30. "Fun
 | neogeo (NEO) | `#0080bf` / `#ffffff` | `#ffffff` / `#0080bf` | 4,34 | 4,17 | logo NEOGEO mini em snk-corp.co.jp/us/neogeomini (vetor; o dourado `#828056` ficou de fora, abaixo de 3:1) |
 | psx (PS1) | `#0070d1` / `#ffffff` | `#ffffff` / `#0070d1` | 4,95 | 3,65 | logo PlayStation na barra de www.playstation.com (vetor, `#0070d1`) |
 | love (LÖVE) | `#e74a99` / `#ffffff` | `#ffffff` / `#e74a99` | 3,60 | 5,03 | ícone do LÖVE no pacote oficial love2d.org/logos.zip (metade rosa; branco no azul `#27aae1` fica abaixo de 3:1) |
-| sem tabela (gb, gbc, gba, pcengine, pcenginecd, atari2600, arcade, ports) | `#1A252F` / `#F2F5F7` | `#4DB3FF` / `#0F171E` | 14,21 (foco 7,93) | 1,16 | tokens gerais do tema Lume |
+| gb (GB) | `#e60012` / `#ffffff` | `#ffffff` / `#e60012` | 4,80 | 3,76 | vermelho Nintendo de www.nintendo.co.jp (como nes); o logo GAME BOY da página da Nintendo (`n02/dmg/gblogo.gif`) é branco, sem cor |
+| gbc (GBC) | `#009494` / `#ffffff` | `#ffffff` / `#009494` | 3,71 | 4,88 | logo GAME BOY COLOR em www.nintendo.co.jp/n02/dmg/hardware/color/ (raster amostrado); das cinco letras de COLOR, o verde-azulado, que nenhum outro sistema usa |
+| gba (GBA) | `#13007c` / `#ffffff` | `#ffffff` / `#13007c` | 15,92 | 1,14 | logo GAME BOY ADVANCE em www.nintendo.co.jp/n08/ (`gba_hlogo.gif`, raster amostrado, anil) |
+| pcengine (TG16), pcenginecd (TGCD) | `#ee3c20` / `#ffffff` | `#ffffff` / `#ee3c20` | 3,96 | 4,56 | logo PC Engine no site do PC Engine mini da Konami, dona atual da marca (www.konami.com/games/pcemini/, raster amostrado); o mesmo vermelho para o CD |
+| atari2600 (2600) | `#e41b23` / `#ffffff` | `#ffffff` / `#e41b23` | 4,69 | 3,86 | ícone do logo ATARI em atari-investisseurs.fr, site de investidores da Atari SA (raster amostrado; a folha de estilo do site usa `#e21c2b`); atari.com recusa leitura automática |
+| arcade (ARC) | `#4DB3FF` / `#0F171E` | `#F2F5F7` / `#0F171E` | 7,93 (foco 16,51) | 7,93 | paleta Lume (sem logo de fabricante): `accent` como tile, sigla no `bg`, foco no `fg` |
+| ports (PORTS) | `#AEB9C2` / `#0F171E` | `#F2F5F7` / `#0F171E` | 9,05 (foco 16,51) | 9,05 | paleta Lume (sem logo de fabricante): `muted` como tile, sigla no `bg`, foco no `fg` |
+| sem tabela (Favoritos, Arquivos, Capturas, Configurações) | `#1A252F` / `#F2F5F7` | `#4DB3FF` / `#0F171E` | 14,21 (foco 7,93) | 1,16 | tokens gerais do tema Lume |
 
-Pontos para a revisão: o tile dos CPS (1,75) e o tile geral (1,16) quase somem contra o fundo, como os tiles gerais de hoje; o foco de quase todos os sistemas com tabela é **branco**, então o item em foco se distingue pelo tamanho (×1,8) e pela cor da sigla, não pela cor do tile.
+Pontos para a revisão: o tile dos CPS (1,75), o do GBA (1,14) e o tile geral (1,16) quase somem contra o fundo, como os tiles gerais de hoje; o foco de quase todos os sistemas com tabela é **branco**, então o item em foco se distingue pelo tamanho (×1,8) e pela cor da sigla, não pela cor do tile. O tile do arcade fora de foco tem a mesma cor (`#4DB3FF`) do foco dos itens gerais; nes e gb, e pcengine e pcenginecd, ficam com o mesmo par, como os Sega e os CPS.
+
+| Cores dos demais consoles (14.1) | pendente |
+| :--- | :--- |
+| gb | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=gb&idioma=pt-BR` |
+| gbc | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=gbc&idioma=pt-BR` |
+| gba | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=gba&idioma=pt-BR` |
+| pcengine | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=pcengine&idioma=pt-BR` |
+| pcenginecd | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=pcenginecd&idioma=pt-BR` |
+| atari2600 | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=atari2600&idioma=pt-BR` |
+| arcade | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=arcade&idioma=pt-BR` |
+| ports | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=ports&idioma=pt-BR` |
 
 ### Régua a 640x480
 
