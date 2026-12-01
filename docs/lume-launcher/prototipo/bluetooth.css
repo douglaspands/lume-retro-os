@@ -21,3 +21,15 @@
 /* a centred toast shrinks to the right half of the stage (left: 50%) and wrapped "Controle: próximo jogador";
    max-content keeps one line up to the max-width of 92% (single-line toasts keep their width) */
 #toast { width: max-content; }
+/* revision of 2026-12-01: "Forget all devices" closes the list, set apart like a section */
+.btall { margin-top: .35em; }
+.btall .btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* pair mode sheet: the step, how to do it, then the live status (countdown and bar, the device, or the failure) */
+.btpm .btstep { font-size: var(--fs-s); font-weight: 500; }
+#o-bt .btpm .note { margin-top: .25em; }
+.btpm .btps { display: flex; justify-content: space-between; gap: .8em; margin-top: .6em; font-size: var(--fs-s); }
+.btpm .btps .btn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btpm .btps.bad { color: var(--warn); }
+.btpm .bar.btbar { margin: .25em 0 .1em; }
+.btpm .opt { margin-top: .5em; }
+.btpm .opt + .opt { margin-top: 0; }
