@@ -254,6 +254,11 @@ class Daemon:
             ' *) echo "$v" > "$f.raw" ;; esac; done ;;\n'
             "esac\n")
         amixer.chmod(0o755)
+        # the headset's level program (launcher-adjustments 7.2): only logged
+        self.btaudio_log = tmp / "btaudio.log"
+        btaudio = tmp / "btaudio"
+        btaudio.write_text(f'#!/bin/sh\necho "$*" >> "{self.btaudio_log}"\n')
+        btaudio.chmod(0o755)
         # the levels of the outputs (task 7.2) and the active output the jack service writes
         self.levels = tmp / "audio"
         self.output = tmp / "audio-output"
@@ -282,6 +287,7 @@ class Daemon:
                "LUME_INPUT_RA_PORT": str(self.ra.getsockname()[1]), "LUME_INPUT_LEVEL_COLORS": str(self.colors),
                "LUME_SLEEP_DIR": str(self.sleep),
                "LUME_INPUT_LEVEL_DIR": str(self.levels), "LUME_INPUT_AUDIO_OUTPUT": str(self.output),
+               "LUME_INPUT_BTAUDIO": str(btaudio),
                "LUME_INPUT_BRIGHTNESS_FILE": str(tmp / "display" / "brightness"),
                # no calibration window unless a test asks for one (D17)
                "LUME_INPUT_CAL_MS": "0", **(env_extra or {})}
@@ -705,6 +711,59 @@ def test_r36s_each_output_has_its_own_level(r36s):
     assert r36s.level("speaker") == "60\n"
     # the R36S Master has no switch: never "on"/"off" on it
     assert not any("sset Master" in l and l.endswith((" on", " off")) for l in r36s.amixer_calls())
+    c.close()
+
+
+def _btaudio_calls(d) -> list[str]:
+    return d.btaudio_log.read_text().splitlines() if d.btaudio_log.exists() else []
+
+
+def test_r36s_volume_keys_go_to_the_bluetooth_headset(r36s):
+    # launcher-adjustments 7.2: while the btaudio service says "bluetooth", the keys move
+    # level-bluetooth on the same 5% grid and "btaudio volume <pct>" applies it; no control of
+    # the board changes (the speaker amplifier stays as it is)
+    r36s.levels.mkdir()
+    (r36s.levels / "level-speaker").write_text("70\n")
+    (r36s.levels / "level-headphones").write_text("30\n")
+    r36s.output.write_text("bluetooth\n")
+    r36s.ctl("Master", 100, lim="0 - 255")
+    c = r36s.client()
+    r36s.press("volume-keys", CODES["KEY_VOLUMEUP"])
+    r36s.release("volume-keys", CODES["KEY_VOLUMEUP"])
+    # no level-bluetooth yet: 70%, so one key up is 75%
+    assert c.recv(16) == b"volume 75"
+    assert r36s.ra.recv(64) == b"LUME_LEVEL right 75 4db3ff"
+    r36s.press("volume-keys", CODES["KEY_VOLUMEDOWN"])
+    r36s.release("volume-keys", CODES["KEY_VOLUMEDOWN"])
+    assert c.recv(16) == b"volume 70"
+    time.sleep(0.2)
+    assert _btaudio_calls(r36s) == ["volume 75", "volume 70"]
+    assert r36s.level("bluetooth") == "70\n"
+    assert r36s.level("speaker") == "70\n" and r36s.level("headphones") == "30\n"
+    assert r36s.amixer_calls() == []
+    assert r36s.ctl_state("Master")[0] == 100
+    # the headset dropped: the wired output is back and the keys move it again
+    r36s.output.write_text("speaker\n")
+    r36s.press("volume-keys", CODES["KEY_VOLUMEDOWN"])
+    r36s.release("volume-keys", CODES["KEY_VOLUMEDOWN"])
+    assert c.recv(16) == b"volume 65"
+    assert r36s.ctl_state("Master")[0] == 180
+    assert _btaudio_calls(r36s) == ["volume 75", "volume 70"]
+    c.close()
+
+
+def test_bluetooth_headset_mute_and_top_stay_on_the_grid(r36s):
+    r36s.levels.mkdir()
+    (r36s.levels / "level-bluetooth").write_text("5\n")
+    r36s.output.write_text("bluetooth\n")
+    c = r36s.client()
+    _r36s_vol(r36s, "KEY_VOLUMEDOWN", c)
+    _r36s_vol(r36s, "KEY_VOLUMEDOWN", c)    # already at 0%: stays
+    (r36s.levels / "level-bluetooth").write_text("100\n")
+    _r36s_vol(r36s, "KEY_VOLUMEUP", c)
+    time.sleep(0.2)
+    assert _btaudio_calls(r36s) == ["volume 0", "volume 0", "volume 100"]
+    assert r36s.level("bluetooth") == "100\n"
     c.close()
 
 

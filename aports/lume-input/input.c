@@ -28,7 +28,9 @@
  *    active output (the "output" file of the jack service, "speaker" without it): the level
  *    is kept in <level dir>/level-<output>, 0% turns the control's switch off
  *    ("mixer_switch"), any other level turns it on, and "mixer_keep" re-applies a fixed
- *    control at every step (GA36: the DAC at 0 dB and on);
+ *    control at every step (GA36: the DAC at 0 dB and on). While the active output is
+ *    "bluetooth" (a headset, launcher-adjustments 7.2) the level is level-bluetooth and
+ *    "btaudio volume <pct>" applies it to the headset; no control of the board changes;
  *  - Fn+volume keys change the screen backlight in steps of 5% instead (never below 5%), and
  *    "brightness <pct>" goes to the clients;
  *  - after either, "LUME_LEVEL" asks RetroArch (127.0.0.1:55355, patch 0011) to draw the
@@ -109,7 +111,8 @@
  * described in OUT.persona.dev (name, ids, phys, keys and axes). LUME_INPUT_AMIXER replaces amixer,
  * LUME_INPUT_BACKLIGHT replaces /sys/class/backlight, LUME_SLEEP_DIR replaces the sleep
  * folder /run/lume/sleep, LUME_INPUT_LEVEL_DIR the level folder /storage/system/audio and
- * LUME_INPUT_AUDIO_OUTPUT the active output file /run/lume/audio/output.
+ * LUME_INPUT_AUDIO_OUTPUT the active output file /run/lume/audio/output and
+ * LUME_INPUT_BTAUDIO the headset's level program /usr/libexec/lume/btaudio.
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -1006,19 +1009,49 @@ static void mixer_set(const char *amixer, const char *card, const char *ctl, con
 }
 
 /* The active output: "headphones" when the jack service wrote it (R36S, device-fixes D10),
- * else "speaker" (the GA36 has one level: its jack switch is mechanical). */
+ * "bluetooth" while a Bluetooth headset is the output (the btaudio service, launcher-
+ * adjustments 7.2), else "speaker" (the GA36 has one wired level: its jack switch is
+ * mechanical). */
 static const char *audio_output(void)
 {
 	const char *path = getenv("LUME_INPUT_AUDIO_OUTPUT");
 	char buf[32] = "";
 	FILE *f = fopen(path ? path : "/run/lume/audio/output", "re");
+	const char *out;
 
 	if (f) {
 		if (!fgets(buf, sizeof(buf), f))
 			buf[0] = 0;
 		fclose(f);
 	}
-	return !strcmp(trim(buf), "headphones") ? "headphones" : "speaker";
+	out = trim(buf);
+	if (!strcmp(out, "headphones"))
+		return "headphones";
+	return !strcmp(out, "bluetooth") ? "bluetooth" : "speaker";
+}
+
+/* The level of the Bluetooth headset (launcher-adjustments 7.2): "btaudio volume <pct>"
+ * converts the user scale to the headset's control (bluealsa, in dB) and applies it; no
+ * control of the board is touched. Waited for (this runs in the volume child).
+ * LUME_INPUT_BTAUDIO changes the program for the tests. */
+static void bt_level_apply(int pct)
+{
+	const char *bt = getenv("LUME_INPUT_BTAUDIO");
+	char v[16];
+	pid_t pid;
+
+	snprintf(v, sizeof(v), "%d", pct);
+	pid = fork();
+	if (pid == 0) {
+		int null = open("/dev/null", O_RDWR);
+
+		if (null >= 0)
+			dup2(null, 1);
+		execl(bt ? bt : "/usr/libexec/lume/btaudio", "btaudio", "volume", v, (char *)NULL);
+		_exit(127);
+	}
+	if (pid > 0)
+		waitpid(pid, NULL, 0);
 }
 
 static const char *level_dir(void)
@@ -1125,7 +1158,17 @@ static void volume(const struct profile *p, int up)
 		signal(SIGCHLD, SIG_DFL);	/* this child waits for its own amixer */
 		if (null >= 0)
 			dup2(null, 2);
-		if (p->has_scale) {
+		if (!strcmp(audio_output(), "bluetooth")) {
+			/* a Bluetooth headset (7.2): its own level, on the same 5% grid; 70%
+			 * the first time, as the wired outputs without a file */
+			int saved = level_read("bluetooth");
+			int v = vol_step(saved >= 0 ? saved : VOL_DEFAULT_PCT, up, p->mixer_step);
+
+			bt_level_apply(v);
+			if (v != saved)
+				level_save("bluetooth", v);
+			pct = v;
+		} else if (p->has_scale) {
 			const char *out = audio_output();
 			int saved = level_read(out);
 			int v = vol_step(saved >= 0 ? saved : level_unsaved(amixer, p, out), up, p->mixer_step);
