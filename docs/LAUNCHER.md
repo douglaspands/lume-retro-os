@@ -1194,7 +1194,8 @@ de tela); nenhum outro programa deve montar esses arquivos à mão.
 - **No cartão:** `ROMS/system/network/<hex>.wifi`, com `ssid <hex>` e, se houver, `psk <senha>`
   (o mesmo formato do pedido), gravado só depois de a rede conectar; e
   `ROMS/system/network/radio` (`on` ou `off`). O cartão é exFAT: quem tem o cartão lê as senhas,
-  como em qualquer portátil que guarda o Wi-Fi no cartão. No boot o serviço recria cada perfil
+  como em qualquer portátil que guarda o Wi-Fi no cartão. Decisão do usuário (2026-12-01):
+  aceito assim, sem embaralhar a senha nem criar uma partição Linux para ela. No boot o serviço recria cada perfil
   a partir desses campos conferidos, nunca copiando um arquivo do cartão para o `/etc`; arquivo
   fora do formato é ignorado e contado no log.
 - **Tempo:** o serviço atende um pedido por vez; um `status` pedido durante um `connect` espera
