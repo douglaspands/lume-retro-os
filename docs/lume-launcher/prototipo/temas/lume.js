@@ -6,6 +6,7 @@
 (function () {
   const sega = { 'icon-bg': '#117bbd', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#117bbd' };
   const capcom = { 'icon-bg': '#15359e', 'icon-fg': '#fdd400', 'icon-sel-bg': '#fdd400', 'icon-sel-fg': '#15359e' };
+  const pce = { 'icon-bg': '#ee3c20', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#ee3c20' };
   Lume.themes.register({
     id: 'lume', name: 'Lume (padrão da imagem)', extends: 'material-escuro',
     description: 'O tema Lume da imagem (themes/lume/theme.toml): tons azuis do Lume TV e as cores oficiais de cada console no Dock ([systems.*], launcher-adjustments D6).',
@@ -20,15 +21,22 @@
       'toast-bg': '#1F3040', 'toast-fg': '#F2F5F7'
     },
     /* [systems.*] of theme.toml (sources in its comments; snes is "source: unconfirmed").
-       Systems left out (gb, gbc, gba, pcengine, pcenginecd, atari2600, arcade, ports) use the general icon tokens. */
+       Every catalog system has a table; arcade and ports take colors of the Lume palette (task 14.1). */
     systems: {
       nes: { 'icon-bg': '#e60012', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e60012' },
       snes: { 'icon-bg': '#4f43ae', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#4f43ae' },
       mastersystem: sega, gamegear: sega, sg1000: sega, megadrive: sega, segacd: sega, sega32x: sega,
+      gb: { 'icon-bg': '#e60012', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e60012' },
+      gbc: { 'icon-bg': '#009494', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#009494' },
+      gba: { 'icon-bg': '#13007c', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#13007c' },
+      pcengine: pce, pcenginecd: pce,
+      atari2600: { 'icon-bg': '#e41b23', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e41b23' },
+      arcade: { 'icon-bg': '#4DB3FF', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' },
       cps1: capcom, cps2: capcom, cps3: capcom,
       neogeo: { 'icon-bg': '#0080bf', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#0080bf' },
       psx: { 'icon-bg': '#0070d1', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#0070d1' },
-      love: { 'icon-bg': '#e74a99', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e74a99' }
+      love: { 'icon-bg': '#e74a99', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e74a99' },
+      ports: { 'icon-bg': '#AEB9C2', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' }
     }
   });
 })();

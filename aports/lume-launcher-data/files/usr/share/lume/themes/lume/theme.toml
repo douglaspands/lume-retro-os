@@ -39,8 +39,8 @@ toast_fg = "#F2F5F7"
 # system with no confirmed source is left out and uses the general icon_* tokens above, or
 # says "source: unconfirmed". Focus inverts the pair. Contrast of icon_fg on icon_bg (and
 # of the focus pair) is at least 3:1 (tests/unit/test_lume_theme_system_colors.py).
-# Not covered: gb, gbc, gba, pcengine, pcenginecd (no official source found), atari2600
-# (atari.com refuses automated reads), arcade and ports (no maker logo).
+# Every system of the catalog has a table (task 14.1, 2026-12-01). arcade and ports have
+# no maker logo: they take colors of the Lume palette above ("source: Lume palette").
 
 # source: the red of the Nintendo logo on www.nintendo.co.jp (#e60012 in the site's
 # shared stylesheet, also the "Nintendo" wordmark of the NES logo); white letters
@@ -102,6 +102,66 @@ icon_fg = "#ffffff"
 icon_sel_bg = "#ffffff"
 icon_sel_fg = "#117bbd"
 
+# source: the Nintendo red of www.nintendo.co.jp (see nes). The GAME BOY logo of the maker's
+# own page (www.nintendo.co.jp/n02/dmg/gblogo.gif) is a white wordmark with no color, so
+# the maker's red is used.
+[systems.gb]
+icon_bg = "#e60012"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#e60012"
+
+# source: the GAME BOY COLOR logo on www.nintendo.co.jp/n02/dmg/hardware/color/ (raster,
+# sampled: the five COLOR letters are red #bd0031, blue #3142ad, green, yellow #f7d600 and
+# teal #009494). The teal letter is used: it is the one no other system of the catalog has.
+[systems.gbc]
+icon_bg = "#009494"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#009494"
+
+# source: the GAME BOY ADVANCE logo on www.nintendo.co.jp/n08/ (gba_hlogo.gif, raster,
+# sampled: indigo #13007c); white letters
+[systems.gba]
+icon_bg = "#13007c"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#13007c"
+
+# source: the PC Engine logo of the PC Engine mini site of Konami, the current owner of the
+# brand (www.konami.com/games/pcemini/, gate_pcengine.png, raster, sampled: red #ee3c20);
+# white letters
+[systems.pcengine]
+icon_bg = "#ee3c20"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#ee3c20"
+
+# source: PC Engine logo, www.konami.com/games/pcemini/ (see pcengine): the CD-ROM2 system
+# has no logo color of its own on an official site
+[systems.pcenginecd]
+icon_bg = "#ee3c20"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#ee3c20"
+
+# source: the ATARI logo icon of atari-investisseurs.fr, the investor site of Atari SA
+# (cropped-LOGOATARI-270x270.png, raster, sampled: red #e41b23 with white Fuji and letters;
+# the site's stylesheet uses the close #e21c2b). atari.com refuses automated reads.
+[systems.atari2600]
+icon_bg = "#e41b23"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#e41b23"
+
+# source: Lume palette (no maker logo): the accent #4DB3FF of the theme as the tile with
+# the bg #0F171E letters; focus on the fg #F2F5F7
+[systems.arcade]
+icon_bg = "#4DB3FF"
+icon_fg = "#0F171E"
+icon_sel_bg = "#F2F5F7"
+icon_sel_fg = "#0F171E"
+
 # source: the CAPCOM logo icon of www.capcom.com (64 px raster, sampled: blue #15359e,
 # yellow letters #fdd400; the US trademark 85538272 claims blue and yellow). The CP System
 # boards are Capcom's, so cps1, cps2 and cps3 share it.
@@ -148,3 +208,11 @@ icon_bg = "#e74a99"
 icon_fg = "#ffffff"
 icon_sel_bg = "#ffffff"
 icon_sel_fg = "#e74a99"
+
+# source: Lume palette (no maker logo): the muted #AEB9C2 of the theme as the tile with
+# the bg #0F171E letters; focus on the fg #F2F5F7
+[systems.ports]
+icon_bg = "#AEB9C2"
+icon_fg = "#0F171E"
+icon_sel_bg = "#F2F5F7"
+icon_sel_fg = "#0F171E"
