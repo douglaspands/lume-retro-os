@@ -557,9 +557,9 @@ Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do 
 
 Outras telas: a 854x480 a régua vertical é a mesma (item em foco em x 340,6); a 720x720 tudo escala 1,125 (cabeçalho 59,8, bateria y 18,0, área do Dock y 42,1, item em foco 194,4 em y 168,9, rodapé y 677,6). Nada corta nem sobrepõe nas três.
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+| Aprovação do usuário no navegador a 640x480 | **aprovada em 2026-12-01** (Dock do tema Lume com as cores por console, tarefa 1.3) |
 | :--- | :--- |
-| Cor do SNES (fonte não confirmada) | pendente (manter o roxo do exemplo da D6 ou tirar o snes da tabela) |
+| Cor do SNES (fonte não confirmada) | mantida como está no protótipo (roxo do exemplo da D6), com a aprovação da 1.3 em 2026-12-01 |
 | Altura unificada do cabeçalho do Dock (3.1(a)) | ajustada em 2026-11-30; aprovação pendente, junto com a da 3.1 |
 
 ### Tema Lume Marcas (14.2)
