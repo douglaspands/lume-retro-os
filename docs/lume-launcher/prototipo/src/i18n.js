@@ -198,6 +198,55 @@
     }
   };
   for (const l in SS) Object.assign(dict[l], SS[l]);
+  /* launcher-adjustments 6.1 revision (2026-12-01) · Wi-Fi: add from the card, WPS, forget all, keyboard note (src/wifi.js); one block so it merges cleanly */
+  const WF = {
+    'pt-BR': {
+      wifi_add: 'Adicionar rede', wifi_wps: 'Botão WPS do roteador', wifi_card: 'Arquivo no cartão',
+      wifi_forgetAll: 'Esquecer todas as redes', wifi_forgetAllQ: 'Esquecer todas as redes?', wifi_forgetAllAsk: 'Redes salvas: {n}. As senhas serão apagadas e o Wi-Fi desconecta.',
+      wifi_forgetAllYes: 'Esquecer todas', wifi_forgotAll: 'Redes esquecidas',
+      wifi_cardTitle: 'Adicionar pelo cartão', wifi_cardHow: 'No PC, crie um arquivo .txt nesta pasta do cartão:', wifi_cardLines: 'com estas duas linhas:',
+      wifi_cardKName: 'rede', wifi_cardKPass: 'senha', wifi_cardVName: 'MinhaRede', wifi_cardVPass: 'minhasenha',
+      wifi_cardNote: 'O Lume lê o arquivo ao abrir este painel e ao ligar o Wi-Fi: a rede fica salva, conecta sozinha e o arquivo sai do cartão.',
+      wifi_cardRead: 'Ler o cartão agora', wifi_close: 'Fechar',
+      wifi_cardAdded: 'Cartão: {s} salva', wifi_cardNone: 'Nenhuma rede nova no cartão', wifi_cardBad: 'Arquivo do cartão com erro',
+      wifi_errName: 'o nome da rede falta ou passa de 32 caracteres.', wifi_errPass: 'a senha precisa ter de 8 a 63 caracteres comuns.',
+      wifi_wpsTitle: 'Conectar pelo WPS', wifi_wpsHow: 'Aperte o botão WPS do roteador. O Lume espera até 2 min.', wifi_wpsWait: 'Esperando o roteador…',
+      wifi_wpsFail: 'O WPS não conectou', wifi_wpsTimeout: 'O roteador não respondeu em 2 min. Aperte o botão WPS e tente de novo.',
+      wifi_wpsRefused: 'O roteador recusou. Se o WPS estiver desligado nele, use a senha ou o arquivo no cartão.',
+      wifi_kbNote: 'Um teclado USB ou Bluetooth também digita aqui.', wifi_hide: 'oculta a senha', wifi_show: 'mostra a senha'
+    },
+    'en': {
+      wifi_add: 'Add a network', wifi_wps: 'Router WPS button', wifi_card: 'File on the card',
+      wifi_forgetAll: 'Forget all networks', wifi_forgetAllQ: 'Forget all networks?', wifi_forgetAllAsk: 'Saved networks: {n}. Their passwords will be erased and Wi-Fi disconnects.',
+      wifi_forgetAllYes: 'Forget all', wifi_forgotAll: 'All networks forgotten',
+      wifi_cardTitle: 'Add from the card', wifi_cardHow: 'On a PC, create a .txt file in this folder of the card:', wifi_cardLines: 'with these two lines:',
+      wifi_cardKName: 'name', wifi_cardKPass: 'password', wifi_cardVName: 'MyNetwork', wifi_cardVPass: 'mypassword',
+      wifi_cardNote: 'Lume reads the file when this panel opens and when Wi-Fi turns on: the network is saved, connects by itself and the file leaves the card.',
+      wifi_cardRead: 'Read the card now', wifi_close: 'Close',
+      wifi_cardAdded: 'Card: {s} saved', wifi_cardNone: 'No new network on the card', wifi_cardBad: 'Card file with an error',
+      wifi_errName: 'the network name is missing or longer than 32 characters.', wifi_errPass: 'the password needs 8 to 63 plain characters.',
+      wifi_wpsTitle: 'Connect with WPS', wifi_wpsHow: 'Press the WPS button on the router. Lume waits up to 2 min.', wifi_wpsWait: 'Waiting for the router…',
+      wifi_wpsFail: 'WPS did not connect', wifi_wpsTimeout: 'The router did not answer in 2 min. Press its WPS button and try again.',
+      wifi_wpsRefused: 'The router refused. If WPS is off on it, use the password or the file on the card.',
+      wifi_kbNote: 'A USB or Bluetooth keyboard also types here.', wifi_hide: 'hides the password', wifi_show: 'shows the password'
+    },
+    'es': {
+      wifi_add: 'Añadir red', wifi_wps: 'Botón WPS del router', wifi_card: 'Archivo en la tarjeta',
+      wifi_forgetAll: 'Olvidar todas las redes', wifi_forgetAllQ: '¿Olvidar todas las redes?', wifi_forgetAllAsk: 'Redes guardadas: {n}. Se borrarán las contraseñas y el Wi-Fi se desconecta.',
+      wifi_forgetAllYes: 'Olvidar todas', wifi_forgotAll: 'Redes olvidadas',
+      wifi_cardTitle: 'Añadir desde la tarjeta', wifi_cardHow: 'En el PC, crea un archivo .txt en esta carpeta de la tarjeta:', wifi_cardLines: 'con estas dos líneas:',
+      wifi_cardKName: 'red', wifi_cardKPass: 'contraseña', wifi_cardVName: 'MiRed', wifi_cardVPass: 'miclave123',
+      wifi_cardNote: 'Lume lee el archivo al abrir este panel y al activar el Wi-Fi: la red queda guardada, se conecta sola y el archivo sale de la tarjeta.',
+      wifi_cardRead: 'Leer la tarjeta ahora', wifi_close: 'Cerrar',
+      wifi_cardAdded: 'Tarjeta: {s} guardada', wifi_cardNone: 'Ninguna red nueva en la tarjeta', wifi_cardBad: 'Archivo de la tarjeta con error',
+      wifi_errName: 'falta el nombre de la red o tiene más de 32 caracteres.', wifi_errPass: 'la contraseña necesita de 8 a 63 caracteres comunes.',
+      wifi_wpsTitle: 'Conectar con WPS', wifi_wpsHow: 'Pulsa el botón WPS del router. Lume espera hasta 2 min.', wifi_wpsWait: 'Esperando al router…',
+      wifi_wpsFail: 'El WPS no conectó', wifi_wpsTimeout: 'El router no respondió en 2 min. Pulsa su botón WPS e inténtalo de nuevo.',
+      wifi_wpsRefused: 'El router lo rechazó. Si tiene el WPS desactivado, usa la contraseña o el archivo en la tarjeta.',
+      wifi_kbNote: 'Un teclado USB o Bluetooth también escribe aquí.', wifi_hide: 'oculta la contraseña', wifi_show: 'muestra la contraseña'
+    }
+  };
+  for (const l in WF) Object.assign(dict[l], WF[l]);
   Lume.i18n = {
     langs: [['pt-BR', 'Português (Brasil)'], ['en', 'English'], ['es', 'Español']],
     dict,
