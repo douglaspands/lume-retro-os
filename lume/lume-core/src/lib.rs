@@ -7,6 +7,7 @@
 pub mod atomic;
 pub mod cardreq;
 pub mod catalog;
+pub mod clock;
 pub mod events;
 pub mod gametext;
 pub mod input;

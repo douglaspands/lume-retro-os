@@ -1007,3 +1007,41 @@ Cancelar a verificação não tem verbo: no painel Cartão do `lume-ui`, A de no
 próximo boot" apaga direto o arquivo `check-next-boot` da `ROMS` (e o pedido, se o serviço ainda
 não o pegou). O `lume-ui` também apaga o `status` antigo ao pedir um `trim`, para não ler a
 resposta da rodada anterior.
+
+## Pedido de acerto da hora (interface congelada, change `launcher-adjustments`, 3.2)
+
+O `lume-ui` roda como `game` e não pode mudar a hora. O acerto à mão das Configurações vira um
+pedido ao serviço `lume-clock` (root), que depois do `restore` fica esperando em `inotifyd` na
+pasta `/run/lume/clock/` (sem laço, sem CPU parado; depois do `frontend`, nada no caminho do
+boot). O módulo `lume-core::clock` lê e escreve tudo isto (`request_clock_set(epoch)`,
+`read_status()`, `clock_was_set()`); nenhum outro programa deve montar esses caminhos à mão.
+
+- **Pasta:** `/run/lume/clock/`, `root:game` e modo `0770`: só o root e o grupo `game` criam
+  arquivos nela. O serviço cria a pasta ao subir e a apaga ao parar; sem a pasta, o
+  `request_clock_set` falha com `NotFound` (não há quem atenda).
+- **Pedido:** o arquivo `set`, com **uma linha**: a hora em segundos desde 1970 (UTC), em decimal.
+  O `lume-ui` grava um temporário oculto e o renomeia para `set` (escrita atômica) e apaga o
+  `status` anterior antes.
+- **Conferência (pelo serviço):** o pedido primeiro é movido para `/run/lume/clock-work/` (só do
+  root, `0700`), para que não seja trocado durante a conferência; é recusado se não for arquivo
+  comum (link simbólico, pasta), se o dono não for o usuário `game`, se tiver mais de 16 bytes ou
+  mais de uma linha, se não for só dígitos, se passar de 2100-01-01 ou se for anterior à data do
+  build da imagem. Pedido aceito: `lume-clock set <epoch> manual` (hora do sistema, RTC,
+  `ROMS/system/clock` e a marca abaixo). Pedido em dobro: o `inotifyd` atende um por vez, e o
+  segundo evento do mesmo arquivo não acha nada. Outro nome de arquivo é apagado e registrado.
+- **Resposta:** `/run/lume/clock/status`, uma linha:
+
+| Conteúdo | Significado |
+|---|---|
+| `ok <epoch>` | hora acertada |
+| `fail <motivo>` | recusado ou não acertado: `not a regular file`, `not owned by game`, `too large`, `more than one line`, `not an epoch`, `out of range`, `before the build date`, `could not set the time` |
+
+- **Marca "hora acertada por uma fonte real":** `ROMS/system/clock-set`
+  (`/storage/system/clock-set`), uma linha `<fonte> <epoch>`: a fonte (`pc` no `lume push` e no
+  `lume dev`, `ntp` pela rede, `manual` pelas Configurações) e a hora que ela acertou. Gravada
+  pelo `lume-clock` (atômica) a cada acerto por uma fonte real; apagada quando o `restore` só
+  tem a data do build (nada real guardado). O `lume-ui` mostra o relógio só com a marca válida
+  (`clock_was_set()`); arquivo ausente ou com outro conteúdo vale "nunca acertada".
+
+Os caminhos seguem `LUME_RUN` (padrão `/run/lume`) e `LUME_STORAGE` (padrão `/storage`).
+Eventos na categoria `clock` (ver `docs/LOGS.md`).

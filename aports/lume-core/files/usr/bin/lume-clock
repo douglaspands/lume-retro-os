@@ -9,15 +9,21 @@
 #   lume-clock restore          system time = the largest of the saved time, the build date
 #                               (/boot/VERSION "date:"), the RTC when it is valid (after the
 #                               build date) and the system time itself; then writes the RTC
-#   lume-clock set <epoch> <source>   a real source (the PC over the cable): sets the system
-#                               time and the RTC, saves it
+#   lume-clock set <epoch> <source>   a real source (the PC over the cable, `pc`; the launcher's
+#                               Settings, `manual`): sets the system time and the RTC, saves it
 #   lume-clock ntp              a real source (Wi-Fi up): busybox ntpd -q when the image has
 #                               it, then the same as `set`; silent no-op without ntpd
+# A real source also writes the mark ROMS/system/clock-set, one line "<source> <epoch>" (the
+# source and the time it set): "the time was set by a real source since the image". The
+# launcher shows its clock only with the mark (launcher-adjustments 3.2). A restore that falls
+# back to the build date (nothing real remembered) removes it.
 # Called by: the session (save, before the card is remounted read-only), lume-sleep (save),
 # the lume-clock service (restore, after the frontend: nothing on the boot path), the
-# NetworkManager dispatcher hook (ntp) and `lume push` / `lume dev` (set).
+# NetworkManager dispatcher hook (ntp), `lume push` / `lume dev` (set ... pc) and the
+# launcher's requests through clock-request (set ... manual).
 # Nothing here ever draws on the screen. LUME_CLOCK_LIB=1 loads only the functions (tests).
 CLOCK_FILE=${CLOCK_FILE:-/storage/system/clock}
+CLOCK_MARK_FILE=${CLOCK_MARK_FILE:-${CLOCK_FILE%/*}/clock-set}
 VERSION_FILE=${VERSION_FILE:-/boot/VERSION}
 RTC_EPOCH_FILE=${RTC_EPOCH_FILE:-/sys/class/rtc/rtc0/since_epoch}
 LIBEXEC=${LUME_LIBEXEC:-/usr/libexec/lume}
@@ -96,20 +102,37 @@ clock_restore() {
 		set_system "$best" || { event clock FAIL "restore: could not set the system time"; return 1; }
 	fi
 	rtc_write
+	# only the build date is left: the time is no longer one a real source gave
+	[ "$src" = build ] && rm -f "$CLOCK_MARK_FILE" 2>/dev/null
 	event clock OK "restored $src"
 	return 0
 }
 
-# A real source corrected the time: RTC and card follow it.
+# clock_mark <source>: the mark "set by a real source", "<source> <epoch>" (atomic)
+clock_mark() {
+	local tmp="$CLOCK_MARK_FILE.tmp.$$"
+	[ -d "$CLOCK_MARK_FILE" ] && return 1   # mv would put the mark inside it
+	mkdir -p "$(dirname "$CLOCK_MARK_FILE")" 2>/dev/null || return 1
+	if echo "$1 $(now)" > "$tmp" 2>/dev/null && mv "$tmp" "$CLOCK_MARK_FILE" 2>/dev/null; then
+		return 0
+	fi
+	rm -f "$tmp" 2>/dev/null
+	return 1
+}
+
+# A real source corrected the time: RTC, card and the mark follow it.
 clock_finish_set() {  # <source>
 	rtc_write
 	clock_save --force
+	clock_mark "$1" || event clock FAIL "set by $1: could not write the mark"
 	event clock OK "set by $1"
 }
 
 clock_set() {  # <epoch> <source>
 	local e="$1" src="${2:-pc}" b
 	is_epoch "$e" || { echo "lume-clock: bad epoch '$e'" >&2; return 2; }
+	# the source goes into the mark and the log: one lowercase word
+	case "$src" in '' | *[!a-z]*) echo "lume-clock: bad source '$src'" >&2; return 2 ;; esac
 	b=$(build_epoch)
 	if [ "$e" -le "$b" ]; then
 		echo "lume-clock: refusing a time before the build date" >&2

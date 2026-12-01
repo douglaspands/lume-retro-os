@@ -1,0 +1,136 @@
+#!/bin/sh
+# Manual time set requests of the launcher (launcher-adjustments 3.2, interface in
+# docs/LAUNCHER.md "Pedido de acerto da hora"). lume-ui runs as the user "game" and cannot set
+# the clock; it writes the request and this root service sets it with `lume-clock set <epoch>
+# manual` (system time, RTC, ROMS/system/clock and the mark ROMS/system/clock-set).
+#
+#   clock-request run                 the daemon: makes the request folder (root:game, 0770, so
+#                                     only root and the game group can create files in it),
+#                                     serves a request left before it came up, then waits in
+#                                     inotifyd (blocked in the kernel: no loop, no CPU)
+#   clock-request <event> <dir> <file>   the inotifyd handler
+#
+# The request is the file "set" in /run/lume/clock/ holding one line, the epoch in decimal
+# seconds (UTC); the launcher writes a hidden temporary and renames it to "set". The handler
+# first moves it into a folder only root can reach (so the game user cannot swap it while it is
+# checked), then refuses anything that is not: a regular file (no symlink), owned by the user
+# game, at most 16 bytes, a single line of digits, after the build date and before 2100. The
+# answer is /run/lume/clock/status: "ok <epoch>" or "fail <reason>". Every refusal is logged
+# (clock FAIL request refused: <reason>); any other file name is deleted and logged.
+#
+# Environment for the tests: CLOCK_LIBDIR, CLOCK_BIN, CLOCK_REQ_DIR, CLOCK_REQ_WORK,
+# CLOCK_REQ_USER, CLOCK_REQ_GROUP; LUME_CLOCK_REQ_LIB=1 loads only the functions.
+CLOCK_LIBDIR=${CLOCK_LIBDIR:-/usr/libexec/lume}
+CLOCK_BIN=${CLOCK_BIN:-/usr/bin/lume-clock}
+. "$CLOCK_LIBDIR/lib.sh"
+. "$CLOCK_LIBDIR/logs.sh"
+# only the functions of lume-clock (clock_set, build_epoch): the same process, no fork
+LUME_CLOCK_LIB=1
+. "$CLOCK_BIN"
+
+CLOCK_REQ_DIR=${CLOCK_REQ_DIR:-$LUME_RUN/clock}
+# root only (0700): where a request is checked, out of the game group's reach
+CLOCK_REQ_WORK=${CLOCK_REQ_WORK:-$LUME_RUN/clock-work}
+CLOCK_REQ_USER=${CLOCK_REQ_USER:-game}
+CLOCK_REQ_GROUP=${CLOCK_REQ_GROUP:-game}
+CLOCK_REQ_MAX_BYTES=16
+
+req_status() {
+	printf '%s\n' "$1" > "$CLOCK_REQ_DIR/.status.tmp.$$" &&
+		mv -f "$CLOCK_REQ_DIR/.status.tmp.$$" "$CLOCK_REQ_DIR/status"
+}
+
+req_refuse() {  # <reason>
+	req_status "fail $1"
+	event clock FAIL "request refused: $1"
+	return 1
+}
+
+# req_check <file>: prints the epoch of a valid request; otherwise refuses with the reason
+req_check() {
+	local f="$1" uid want size e b
+	[ -L "$f" ] && { req_refuse "not a regular file"; return 1; }
+	[ -f "$f" ] || { req_refuse "not a regular file"; return 1; }
+	uid=$(stat -c %u "$f" 2>/dev/null)
+	want=$(id -u "$CLOCK_REQ_USER" 2>/dev/null)
+	if [ -z "$uid" ] || [ -z "$want" ] || [ "$uid" != "$want" ]; then
+		req_refuse "not owned by $CLOCK_REQ_USER"
+		return 1
+	fi
+	size=$(stat -c %s "$f" 2>/dev/null)
+	if [ -z "$size" ] || [ "$size" -gt "$CLOCK_REQ_MAX_BYTES" ]; then
+		req_refuse "too large"
+		return 1
+	fi
+	# a single line: at most one newline, and only at the end
+	if [ "$(tr -cd '\n' < "$f" | wc -c)" -gt 1 ]; then
+		req_refuse "more than one line"
+		return 1
+	fi
+	e=$(cat "$f")
+	case "$e" in
+	'' | *[!0-9]*) req_refuse "not an epoch"; return 1 ;;
+	esac
+	is_epoch "$e" || { req_refuse "out of range"; return 1; }
+	b=$(build_epoch)
+	[ "$e" -gt "$b" ] || { req_refuse "before the build date"; return 1; }
+	echo "$e"
+}
+
+# req_handle <event> <dir> <file>: one inotifyd event
+req_handle() {
+	local name="$3" work e shown
+	# only closed writes and files moved in are requests
+	case "$1" in w | y) ;; *) return 0 ;; esac
+	# our own files (the status and its temporary) and the launcher's temporaries
+	case "$name" in status | .* | '') return 0 ;; esac
+	if [ "$name" != set ]; then
+		[ -e "$CLOCK_REQ_DIR/$name" ] || [ -L "$CLOCK_REQ_DIR/$name" ] || return 0
+		rm -rf "$CLOCK_REQ_DIR/$name"
+		shown=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-32)
+		event clock FAIL "refused request: $shown"
+		return 0
+	fi
+	mkdir -p "$CLOCK_REQ_WORK" && chmod 0700 "$CLOCK_REQ_WORK" || {
+		event clock FAIL "request: no work folder"
+		return 0
+	}
+	work="$CLOCK_REQ_WORK/set.$$"
+	rm -rf "$work"
+	# taken already (a second event for the same file) or gone: nothing to do
+	mv -f "$CLOCK_REQ_DIR/set" "$work" 2>/dev/null || return 0
+	if e=$(req_check "$work"); then
+		if clock_set "$e" manual 2>/dev/null; then
+			req_status "ok $e"
+		else
+			req_refuse "could not set the time"
+		fi
+	fi
+	rm -rf "$work"
+	return 0
+}
+
+# req_run: the daemon (does not return)
+req_run() {
+	local f
+	mkdir -p "$CLOCK_REQ_DIR"
+	chown "root:$CLOCK_REQ_GROUP" "$CLOCK_REQ_DIR" 2>/dev/null ||
+		log "clock: cannot give $CLOCK_REQ_DIR to the group $CLOCK_REQ_GROUP"
+	chmod 0770 "$CLOCK_REQ_DIR"
+	rm -f "$CLOCK_REQ_DIR"/status "$CLOCK_REQ_DIR"/.status.tmp.*
+	rm -rf "$CLOCK_REQ_WORK"
+	# a request made before the service came up
+	for f in "$CLOCK_REQ_DIR"/*; do
+		[ -e "$f" ] || [ -L "$f" ] || continue
+		req_handle w "$CLOCK_REQ_DIR" "${f##*/}"
+	done
+	exec inotifyd "$0" "$CLOCK_REQ_DIR:wy"
+}
+
+[ -n "${LUME_CLOCK_REQ_LIB:-}" ] && return 0   # tests: only the functions
+
+case "${1:-}" in
+run) req_run ;;
+*) req_handle "$@" ;;
+esac
+exit 0

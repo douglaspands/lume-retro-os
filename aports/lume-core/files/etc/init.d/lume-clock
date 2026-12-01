@@ -1,16 +1,28 @@
 #!/sbin/openrc-run
 # Clock that only moves forward (device-fixes D15): restores the time as the largest of the
-# one saved on the card, the build date and the RTC. A oneshot after the frontend, so nothing
-# is added to the boot path; see /usr/bin/lume-clock.
+# one saved on the card, the build date and the RTC; see /usr/bin/lume-clock. Then serves the
+# launcher's manual time set requests in /run/lume/clock/ (launcher-adjustments 3.2), waiting
+# in inotifyd: no loop, no CPU while idle; see /usr/libexec/lume/clock-request. After the
+# frontend, so nothing is added to the boot path.
 
-description="Restore the system time (saved on the card, build date, RTC)"
+description="Restore the system time (saved on the card, build date, RTC) and serve the launcher's time set requests"
+command=/usr/libexec/lume/clock-request
+command_args=run
+command_background=yes
+pidfile=/run/lume-clock.pid
 
 depend() {
 	need localmount lume-persist
 	after frontend
 }
 
-start() {
+start_pre() {
 	/usr/bin/lume-clock restore
+	return 0
+}
+
+stop_post() {
+	# no folder: a request written now finds no service instead of waiting forever
+	rm -rf /run/lume/clock /run/lume/clock-work
 	return 0
 }
