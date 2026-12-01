@@ -6,14 +6,14 @@
 # cache/lock, so a restart (usb-gadget, when the PC lets go of the card) never runs two
 # scans at once. Its summary line (games per system, no names) goes to the syslog.
 # After the frontend (build-speed D20): the scan does not compete with the launcher start.
+#
+# The scan is a one-shot job, not a daemon: started through start-stop-daemon without
+# RC_SVCNAME, OpenRC does not track it as the service's daemon, so the service stays
+# "started" when the scan ends instead of turning "crashed" (launcher-adjustments, found on
+# the GA36 on 2026-12-01). stop() still ends a scan that is running.
 
 description="Launcher game lists"
-command=/usr/bin/lume-index
-command_user="game:game"
-command_background=yes
 pidfile=/run/lume-index.pid
-output_logger="logger -t lume-index"
-error_logger="logger -t lume-index"
 
 depend() {
 	need localmount
@@ -40,5 +40,20 @@ start() {
 		mkdir -p "$themes/_lume-original"
 		cp "$model" "$themes/_lume-original/theme.toml"
 	fi
-	default_start
+	ebegin "Scanning the game lists in the background"
+	env -u RC_SVCNAME start-stop-daemon --start --background \
+		--make-pidfile --pidfile "$pidfile" --user game:game \
+		--stdout-logger "logger -t lume-index" --stderr-logger "logger -t lume-index" \
+		--exec /usr/bin/lume-index
+	eend $?
+}
+
+stop() {
+	# a scan still running is ended; one that already finished is not an error
+	if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+		env -u RC_SVCNAME start-stop-daemon --stop --quiet --pidfile "$pidfile" \
+			--exec /usr/bin/lume-index
+	fi
+	rm -f "$pidfile"
+	return 0
 }

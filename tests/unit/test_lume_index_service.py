@@ -11,12 +11,32 @@ CONFIGURE = (REPO_ROOT / "rootfs/configure.sh").read_text()
 GADGET = (REPO_ROOT / "aports/lume-usb/files/usr/libexec/lume/usb-gadget").read_text()
 
 
+def _func(name):
+    return re.search(rf"^{name}\(\) \{{(.*?)^\}}", INIT, re.S | re.M).group(1)
+
+
 def test_runs_in_the_background_as_the_game_user():
     assert INIT.startswith("#!/sbin/openrc-run\n")
-    assert "command=/usr/bin/lume-index" in INIT
-    assert 'command_user="game:game"' in INIT
-    assert "command_background=yes" in INIT
+    start = _func("start")
+    assert "start-stop-daemon --start --background" in start
+    assert "--user game:game" in start
+    assert "--exec /usr/bin/lume-index" in start
+    assert '--stdout-logger "logger -t lume-index"' in start
     assert INIT_PATH.stat().st_mode & 0o111
+
+
+def test_the_scan_is_a_one_shot_job_not_a_tracked_daemon():
+    # launcher-adjustments (GA36, 2026-12-01): as an OpenRC daemon (command_background) the
+    # service turned "crashed" every time the scan ended. Without RC_SVCNAME the scan is not
+    # recorded as the service's daemon, and the service stays "started".
+    assert "command_background" not in INIT
+    assert not re.search(r"^command=", INIT, re.M)
+    start, stop = _func("start"), _func("stop")
+    assert "env -u RC_SVCNAME start-stop-daemon --start" in start
+    # stop ends a running scan, and a finished one is not an error (no log noise)
+    assert 'kill -0 "$(cat "$pidfile")"' in stop
+    assert "env -u RC_SVCNAME start-stop-daemon --stop" in stop
+    assert stop.rstrip().endswith("return 0")
 
 
 def test_order_after_the_card_and_the_frontend():
@@ -30,7 +50,7 @@ def test_order_after_the_card_and_the_frontend():
 def test_without_roms_it_starts_nothing():
     start = re.search(r"^start\(\) \{(.*?)^\}", INIT, re.S | re.M).group(1)
     assert "mountpoint -q /storage" in start and "return 0" in start
-    assert start.index("mountpoint") < start.index("default_start")
+    assert start.index("mountpoint") < start.index("start-stop-daemon --start")
 
 
 def test_enabled_in_the_default_runlevel():
