@@ -19,7 +19,7 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0005-volume-percent-steps.patch", "0006-reset-to-distro-defaults.patch",
            "0007-config-autosave.patch", "0009-network-commands-on-localhost.patch",
            "0010-quit-label-follows-the-frontend.patch", "0011-lume-level-line.patch",
-           "0012-lume-hud-hint-menu.patch", "0013-lume-menu-lock.patch",
+           "0012-lume-menu-widget.patch", "0013-lume-menu-lock.patch",
            "0014-alsa-close-the-stream-while-paused.patch",
            "0015-udev-joypad-read-only-fallback.patch",
            "0016-alsathread-close-the-stream-while-stopped.patch",
@@ -152,14 +152,20 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     assert "&gfx_widget_lume_level," in (tmp_path / "gfx/gfx_widgets.c").read_text()
     assert "extern const gfx_widget_t gfx_widget_lume_level;" in (tmp_path / "gfx/gfx_widgets.h").read_text()
     assert "#define LUME_LEVEL_DURATION 1500" in widget
-    # 0012 (lume-hud-actions D8): the bar, the hint and the menu, registered commands and one
-    # graphics widget that hides 3 s after the last command
+    # 0012 (lume-hud-actions D14): only the reserve menu, a registered command and a graphics
+    # widget that hides 3 s after the last command; the bar and the hint are the system's
+    # (lume-menu) since 2026-11-17, so LUME_HUD and LUME_HINT are gone (launcher-adjustments
+    # 10.1)
     h = (tmp_path / "command.h").read_text()
-    for name, fn in (("LUME_HUD", "command_lume_hud"), ("LUME_HINT", "command_lume_hint"),
-                     ("LUME_MENU", "command_lume_menu")):
-        assert re.search(rf'\{{ "{name}", +{fn},', h), name
-    assert "gfx_widget_lume_show(GFX_WIDGET_LUME_MENU, arg);" in command
-    assert "&gfx_widget_lume," in (tmp_path / "gfx/gfx_widgets.c").read_text()
+    lume = re.findall(r'\{ "(LUME_\w+)", +(\w+),', h)
+    assert lume == [("LUME_LEVEL", "command_lume_level"), ("LUME_MENU", "command_lume_menu")]
+    assert "gfx_widget_lume_menu_show(arg);" in command
+    gfx = (tmp_path / "gfx/gfx_widgets.c").read_text() + (tmp_path / "gfx/gfx_widgets.h").read_text()
+    for gone in ("LUME_HUD", "LUME_HINT", "command_lume_hud", "command_lume_hint",
+                 "gfx_widget_lume_hud", "gfx_widget_lume_hint", "GFX_WIDGET_LUME_"):
+        assert gone not in command + h + gfx + widget, gone
+    assert "&gfx_widget_lume_menu," in gfx
+    assert "extern const gfx_widget_t gfx_widget_lume_menu;" in gfx
     assert "#define LUME_WIDGET_TIMEOUT 3000" in widget
     # "-" hides, so lume-run never sends a bare command (RetroArch reads past its end)
     assert 'string_is_equal(text, "-")' in widget

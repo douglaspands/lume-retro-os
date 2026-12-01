@@ -878,7 +878,9 @@ fn hint_and_bar_are_drawn_by_the_system() {
     d.send("hud");
     assert_eq!(menu_lines(&e).last().unwrap(), "bar -");
     assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/hud")).unwrap(), "0\n");
-    assert!(!ra.cmds().iter().any(|c| c.starts_with("LUME_HUD")), "{:?}", ra.cmds());
+    // RetroArch has no bar or hint widget since launcher-adjustments 10.1 (patch 0012 keeps
+    // only LUME_MENU): neither command may ever go to it
+    assert!(!ra.cmds().iter().any(|c| c.starts_with("LUME_HUD") || c.starts_with("LUME_HINT")), "{:?}", ra.cmds());
     // the same process all along, ended with the game
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);

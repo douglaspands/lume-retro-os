@@ -1,0 +1,306 @@
+From: Lume Retro OS
+Subject: [PATCH] gfx_widgets: LUME_MENU, the reserve Lume menu over the game
+
+lume-run owns the Lume menu over a game (lume-hud-actions D13); the system
+draws it (lume-menu, a DRM plane over RetroArch). When lume-menu fails,
+lume-run falls back to this network command (D14), drawn as a graphics widget
+(gfx_widget_lume_menu, kept in gfx_widget_volume.c so the build files do not
+change, like 0011):
+
+  LUME_MENU <title|item|...|focus>  the game dimmed, a panel with a title
+                                    and the focused row filled
+
+RetroArch interprets nothing: "-" (or no text) hides the widget, and it hides
+by itself 3 s after its last command, so a dead lume-run leaves nothing on
+the screen. Nothing pauses the game here; lume-run pauses it for the menu
+(GET_STATUS + PAUSE_TOGGLE). The command channel listens on 127.0.0.1 only
+(patch 0009).
+
+The status bar (LUME_HUD) and the chord hint (LUME_HINT) of the first version
+were removed (launcher-adjustments 10.1): the system draws them (lume-menu)
+and lume-run never sent them since 2026-11-17.
+
+diff --git a/command.c b/command.c
+index 3d71f7d..353b4e8 100644
+--- a/command.c
++++ b/command.c
+@@ -756,6 +756,18 @@ bool command_lume_level(command_t *cmd, const char* arg)
+    return true;
+ }
+ 
++/* Lume: the reserve Lume menu over the game, sent by lume-run when lume-menu
++ * fails (lume-hud-actions D14). RetroArch only draws the text it gets; "-"
++ * (or nothing) hides it, and it hides by itself 3 s after the last command. */
++bool command_lume_menu(command_t *cmd, const char* arg)
++{
++#if defined(HAVE_GFX_WIDGETS)
++   if (gfx_widgets_ready())
++      gfx_widget_lume_menu_show(arg);
++#endif
++   return true;
++}
++
+ 
+ bool command_load_state_slot(command_t *cmd, const char *arg)
+ {
+diff --git a/command.h b/command.h
+index ec62c86..4442517 100644
+--- a/command.h
++++ b/command.h
+@@ -427,6 +427,7 @@ bool command_get_status(command_t *cmd, const char* arg);
+ bool command_get_config_param(command_t *cmd, const char* arg);
+ bool command_show_osd_msg(command_t *cmd, const char* arg);
+ bool command_lume_level(command_t *cmd, const char* arg);
++bool command_lume_menu(command_t *cmd, const char* arg);
+ bool command_load_state_slot(command_t *cmd, const char* arg);
+ bool command_play_replay_slot(command_t *cmd, const char* arg);
+ bool command_seek_replay(command_t *cmd, const char *arg);
+@@ -449,6 +450,7 @@ static const struct cmd_action_map action_map[] = {
+    { "GET_CONFIG_PARAM", command_get_config_param, "<param name>" },
+    { "SHOW_MSG",         command_show_osd_msg,     "No argument" },
+    { "LUME_LEVEL",       command_lume_level,       "<left|right> <percent> <rrggbb>" },
++   { "LUME_MENU",        command_lume_menu,        "<title|item|...|focus> (- hides)" },
+ #if defined(HAVE_CHEEVOS)
+    /* These functions use achievement addresses and only work if a game with achievements is
+     * loaded. READ_CORE_MEMORY and WRITE_CORE_MEMORY are preferred and use system addresses. */
+diff --git a/gfx/gfx_widgets.c b/gfx/gfx_widgets.c
+index 15fd03e..3d9ef84 100644
+--- a/gfx/gfx_widgets.c
++++ b/gfx/gfx_widgets.c
+@@ -58,6 +58,7 @@ static const gfx_widget_t* const widgets[] = {
+ #endif
+    &gfx_widget_volume,
+    &gfx_widget_lume_level,
++   &gfx_widget_lume_menu,
+ #ifdef HAVE_CHEEVOS
+    &gfx_widget_achievement_popup,
+    &gfx_widget_leaderboard_display,
+diff --git a/gfx/gfx_widgets.h b/gfx/gfx_widgets.h
+index 1879687..883019a 100644
+--- a/gfx/gfx_widgets.h
++++ b/gfx/gfx_widgets.h
+@@ -372,6 +372,9 @@ void gfx_widget_volume_update_and_show(float new_volume,
+ /* Lume: a level line on the left or right edge (percent 0-100, rgb 0xrrggbb) */
+ void gfx_widget_lume_level_show(bool left, unsigned percent, unsigned rgb);
+ 
++/* Lume: the reserve Lume menu (text from lume-run, "-" hides it) */
++void gfx_widget_lume_menu_show(const char *text);
++
+ void gfx_widgets_iterate(
+       void *data_disp,
+       void *settings_data,
+@@ -428,6 +431,7 @@ dispgfx_widget_t *dispwidget_get_ptr(void);
+ extern const gfx_widget_t gfx_widget_screenshot;
+ extern const gfx_widget_t gfx_widget_volume;
+ extern const gfx_widget_t gfx_widget_lume_level;
++extern const gfx_widget_t gfx_widget_lume_menu;
+ extern const gfx_widget_t gfx_widget_generic_message;
+ extern const gfx_widget_t gfx_widget_libretro_message;
+ extern const gfx_widget_t gfx_widget_progress_message;
+diff --git a/gfx/widgets/gfx_widget_volume.c b/gfx/widgets/gfx_widget_volume.c
+index e6b6bd2..b35c6c4 100644
+--- a/gfx/widgets/gfx_widget_volume.c
++++ b/gfx/widgets/gfx_widget_volume.c
+@@ -15,8 +15,14 @@
+  *  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <stdlib.h>
++#include <string.h>
++
+ #include <retro_miscellaneous.h>
++#include <compat/strl.h>
++#include <string/stdstring.h>
+ 
++#include "../font_driver.h"
+ #include "../gfx_widgets.h"
+ #include "../gfx_animation.h"
+ #include "../gfx_display.h"
+@@ -484,3 +490,187 @@ const gfx_widget_t gfx_widget_lume_level = {
+    NULL, /* iterate */
+    gfx_widget_lume_level_frame
+ };
++
++/* Lume: the reserve Lume menu over the game (lume-hud-actions D13, D14), drawn
++ * only when lume-menu (the system-drawn menu) fails. lume-run owns the items
++ * and the state; RetroArch only draws the text it gets:
++ *   LUME_MENU <title|item|...|focus>  a dimmed screen and a panel with the
++ *                                     focused row filled
++ * "-" (or no text) hides it; it also hides 3 s after its last command, so a
++ * dead lume-run leaves nothing on the screen. Nothing here pauses the game:
++ * lume-run pauses it for the menu. Sizes are those of 640x480 and scale with
++ * the screen height. */
++#define LUME_WIDGET_TIMEOUT 3000
++#define LUME_TEXT_MAX       1024
++#define LUME_ROWS_MAX       12
++/* the tokens of the launcher's default theme (lume themes/base.toml): panel_bg,
++ * accent (sel_bg), accent_fg (sel_fg), fg, muted, overlay */
++#define LUME_SURFACE        0x1b1f25
++#define LUME_SURFACE_ALPHA  0.90f
++#define LUME_ACCENT         0x4cc2ff
++#define LUME_ON_ACCENT      0x001018
++#define LUME_TEXT           0xf0f0f0
++#define LUME_MUTED          0x9aa0aa
++#define LUME_OVERLAY_ALPHA  0.67f
++
++struct gfx_widget_lume_menu_state
++{
++   char text[LUME_TEXT_MAX];
++   float timer;
++   bool visible;
++};
++
++static struct gfx_widget_lume_menu_state p_w_lume_menu_st;
++
++static void gfx_widget_lume_menu_timer_end(void *userdata)
++{
++   p_w_lume_menu_st.visible = false;
++}
++
++void gfx_widget_lume_menu_show(const char *text)
++{
++   gfx_timer_ctx_entry_t entry;
++   struct gfx_widget_lume_menu_state *state = &p_w_lume_menu_st;
++
++   if (!text || !*text || string_is_equal(text, "-"))
++   {
++      uintptr_t tag = (uintptr_t)&state->timer;
++      gfx_animation_kill_by_tag(&tag);
++      state->visible = false;
++      return;
++   }
++   strlcpy(state->text, text, sizeof(state->text));
++   state->visible = true;
++
++   entry.cb       = gfx_widget_lume_menu_timer_end;
++   entry.duration = LUME_WIDGET_TIMEOUT;
++   entry.userdata = NULL;
++   gfx_animation_timer_start(&state->timer, &entry);
++}
++
++/* Splits `s` (a copy) at '|' into at most `max` fields; returns the count. */
++static unsigned gfx_widget_lume_split(char *s, char **fields, unsigned max)
++{
++   unsigned n = 0;
++   char *p    = s;
++   while (n < max)
++   {
++      char *bar  = strchr(p, '|');
++      fields[n++] = p;
++      if (!bar)
++         break;
++      *bar = '\0';
++      p    = bar + 1;
++   }
++   return n;
++}
++
++static float gfx_widget_lume_width(gfx_widget_font_data_t *font, const char *s)
++{
++   return (float)font_driver_get_message_width(font->font, s, strlen(s), 1.0f);
++}
++
++static void gfx_widget_lume_quad(gfx_display_t *p_disp, void *userdata,
++      unsigned vw, unsigned vh, float x, float y, float w, float h,
++      unsigned rgb, float a)
++{
++   float c[16];
++   gfx_widget_lume_level_color(c, rgb, a);
++   gfx_display_draw_quad(p_disp, userdata, vw, vh,
++         (int)x, (int)y, (unsigned)w, (unsigned)h, vw, vh, c, NULL);
++}
++
++static void gfx_widget_lume_text(gfx_widget_font_data_t *font, const char *s,
++      float x, float row_y, float row_h, unsigned vw, unsigned vh,
++      unsigned rgb, enum text_alignment align)
++{
++   gfx_widgets_draw_text(font, s, x,
++         row_y + row_h / 2.0f + font->line_centre_offset,
++         vw, vh, (rgb << 8) | 0xff, align, false);
++}
++
++static void gfx_widget_lume_menu_draw(dispgfx_widget_t *w, gfx_display_t *p_disp,
++      void *userdata, unsigned vw, unsigned vh, float s)
++{
++   char copy[LUME_TEXT_MAX];
++   char *f[LUME_ROWS_MAX + 2];
++   gfx_widget_font_data_t *bold = &w->gfx_widget_fonts.bold;
++   gfx_widget_font_data_t *font = &w->gfx_widget_fonts.regular;
++   unsigned n, i, items, focus;
++   float pad     = 20.0f * s;
++   float row_h   = font->line_height * 1.8f;
++   float title_h = bold->line_height * 2.0f;
++   float pw, ph, px, py, content = 0;
++
++   strlcpy(copy, p_w_lume_menu_st.text, sizeof(copy));
++   n = gfx_widget_lume_split(copy, f, LUME_ROWS_MAX + 2);
++   if (n < 3)
++      return; /* a title, an item and the focus at least */
++   items = n - 2;
++   focus = (unsigned)strtoul(f[n - 1], NULL, 10);
++   if (focus >= items)
++      focus = items - 1;
++
++   content = gfx_widget_lume_width(bold, f[0]);
++   for (i = 1; i <= items; i++)
++   {
++      float iw = gfx_widget_lume_width(font, f[i]) + pad;
++      if (iw > content)
++         content = iw;
++   }
++   pw = content + pad * 2;
++   if (pw < 300.0f * s)
++      pw = 300.0f * s;
++   if (pw > vw - 32.0f * s)
++      pw = vw - 32.0f * s;
++   ph = title_h + row_h * items + pad;
++   px = (vw - pw) / 2.0f;
++   py = (vh - ph) / 2.0f;
++
++   /* the game stays visible, dimmed: the menu belongs to the system */
++   gfx_widget_lume_quad(p_disp, userdata, vw, vh, 0, 0, vw, vh, 0x000000, LUME_OVERLAY_ALPHA);
++   gfx_widget_lume_quad(p_disp, userdata, vw, vh, px, py, pw, ph, LUME_SURFACE, LUME_SURFACE_ALPHA);
++   gfx_widget_lume_quad(p_disp, userdata, vw, vh, px, py + title_h - 1.0f * s,
++         pw, 1.0f * s, LUME_MUTED, 0.35f);
++   gfx_widget_lume_quad(p_disp, userdata, vw, vh,
++         px + 8.0f * s, py + title_h + row_h * focus + 3.0f * s,
++         pw - 16.0f * s, row_h - 6.0f * s, LUME_ACCENT, 1.0f);
++
++   gfx_widget_lume_text(bold, f[0], px + pad, py, title_h, vw, vh,
++         LUME_TEXT, TEXT_ALIGN_LEFT);
++   for (i = 0; i < items; i++)
++      gfx_widget_lume_text(font, f[i + 1], px + pad, py + title_h + row_h * i,
++            row_h, vw, vh, i == focus ? LUME_ON_ACCENT : LUME_TEXT,
++            TEXT_ALIGN_LEFT);
++   gfx_widgets_flush_text(vw, vh, bold);
++   gfx_widgets_flush_text(vw, vh, font);
++}
++
++static void gfx_widget_lume_menu_frame(void* data, void *user_data)
++{
++   video_frame_info_t *video_info;
++
++   if (!p_w_lume_menu_st.visible)
++      return;
++   video_info = (video_frame_info_t*)data;
++   gfx_widget_lume_menu_draw((dispgfx_widget_t*)user_data,
++         (gfx_display_t*)video_info->disp_userdata, video_info->userdata,
++         video_info->width, video_info->height, video_info->height / 480.0f);
++}
++
++static void gfx_widget_lume_menu_free(void)
++{
++   uintptr_t tag = (uintptr_t)&p_w_lume_menu_st.timer;
++   gfx_animation_kill_by_tag(&tag);
++   p_w_lume_menu_st.visible = false;
++}
++
++const gfx_widget_t gfx_widget_lume_menu = {
++   NULL, /* init */
++   gfx_widget_lume_menu_free,
++   NULL, /* context_reset */
++   NULL, /* context_destroy */
++   NULL, /* layout */
++   NULL, /* iterate */
++   gfx_widget_lume_menu_frame
++};
