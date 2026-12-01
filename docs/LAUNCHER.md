@@ -799,7 +799,8 @@ boot. **GA36:** a entrada do fone tem uma chave mecânica e nenhuma detecção, 
 (`lume-audio`) troca o `Playback Mux` (`SPK`/`HP`) a cada encaixe ou retirada do fone, grava a
 saída ativa em `/run/lume/audio/output` (`speaker` ou `headphones`) e aplica o nível da saída
 nova pela conversão desta seção (no `Master` digital até a 7.1 medir um ganho analógico). No
-GA36 o `jack` não faz nada: chave mecânica, um nível só.
+GA36 o `jack` não faz nada: chave mecânica, um nível só. Um fone Bluetooth é uma saída a mais,
+`bluetooth`, com o próprio `level-bluetooth` nos dois consoles (ver "Fone Bluetooth" abaixo).
 
 **Quem mexe (7.2).** As teclas de volume (`lume-input`) e a linha Volume das Configurações
 (`lume-ui`) andam de 5 em 5% na grade (de 87%, sobe para 90% e desce para 85%), na saída ativa
@@ -917,6 +918,91 @@ pelo `lume-input`), em `lume/lume-ui/src/volume.rs` (Rust, usado pelo launcher) 
 o teste `tests/unit/test_volume_scale.py` confere que as três tabelas e esta são iguais, e que
 o shell dá as mesmas posições e a mesma conversão do C. Quem usa o formato são as tarefas 7.1,
 7.2 e 7.4.
+
+## Fone Bluetooth (change `launcher-adjustments`, tarefa 7.2; P-67)
+
+**Pacotes.** `bluez-alsa`, `bluez-alsa-openrc` e `bluez-alsa-utils` (Alpine v3.24, versão
+4.3.1), sem PulseAudio nem PipeWire. O `bluealsa` e o serviço `lume-btaudio` (`lume-audio`)
+sobem **sob demanda**, junto com o Bluetooth (o painel da 7.3); nenhum dos dois está num
+runlevel, nada novo no caminho do boot. Um fone por vez: o painel desconecta o anterior, e o
+`btaudio` segue sempre o último fone que apareceu.
+
+**Como o som troca de saída sem reiniciar o jogo.** O RetroArch abre sempre o dispositivo
+`default` do ALSA. O `btaudio` acompanha o `bluealsa-cli monitor` (um evento por sinal do
+D-Bus, sem laço de espera) e, quando aparece o PCM A2DP de um fone
+(`/org/bluealsa/hci0/dev_XX_XX_XX_XX_XX_XX/a2dpsrc/sink`), reescreve por renomeação o arquivo
+`/run/lume/audio/asound-route.conf` com um `pcm.!default` = `plug` sobre `bluealsa`
+(`device` = o endereço do fone, `profile "a2dp"`); quando o PCM some (o fone caiu, foi
+desconectado, ou o `bluealsa` parou), volta o arquivo a só comentários, e o `default` volta a
+ser o do console. O script do frontend (`frontends/retroarch`) põe esse arquivo depois do
+`alsa.conf` em `ALSA_CONFIG_PATH` quando ele existe. O ALSA relê a configuração no próximo
+`snd_pcm_open` quando um arquivo dessa lista muda (dispositivo, inode e mtime; os arquivos
+carregados por `@hooks`, como o `/etc/asound.conf`, não contam, por isso o arquivo é de topo).
+O patch 0018 do RetroArch fecha a volta: o driver `alsathread` pergunta ao ALSA uma vez por
+segundo, tocando, se a configuração mudou (`snd_config_update`, um `stat` por arquivo), e um
+erro de escrita (o fone sumiu) não mata mais o som: o fluxo fica "perdido", o buffer continua
+sendo esvaziado no ritmo do período (o jogo nunca espera um aparelho morto), e o laço principal
+reabre o driver de áudio (`CMD_EVENT_AUDIO_REINIT`) quando a rota mudou, ou depois de 3 s. A
+reabertura renegocia a taxa e o formato da saída nova (o SBC do fone pode ser 44,1 kHz e o
+alto-falante 48 kHz); uma reabertura depois de pausa (patch 0016) que volte com outra taxa ou
+outro formato também passa pela reabertura completa, em vez de tocar na taxa errada.
+
+**Limitação conhecida.** O `ALSA_CONFIG_PATH` só entra num jogo aberto depois de o `btaudio`
+rodar pela primeira vez no boot (o arquivo fica em `/run`, que o usuário `game` não cria). Um
+jogo aberto antes disso não segue o fone; segue a partir do próximo jogo. Como o Bluetooth se
+liga pelas Configurações do launcher, o caso comum (ligar, conectar, abrir o jogo) está coberto.
+
+**Arquivos em `/run/lume/audio`.**
+
+| Arquivo | Conteúdo |
+|---|---|
+| `asound-route.conf` | a rota do `default` (acima); criado quando o `btaudio` sobe, nunca apagado |
+| `bluetooth` | `<endereço> <caminho do PCM>` enquanto um fone é a saída |
+| `output` | a saída ativa: `bluetooth` enquanto há fone; senão a com fio |
+| `output-wired` | a saída com fio que o `jack` achou (`speaker` ou `headphones`); o `btaudio` a devolve a `output` quando o fone sai |
+
+Enquanto há fone, o `jack` (R36S) continua trocando o `Playback Mux` e grava a saída com fio em
+`output-wired`, mas não muda `output`.
+
+**Volume.** `bluetooth` é uma saída a mais na escala desta página: `level-bluetooth` no cartão,
+70% na primeira vez, na mesma grade de 5%. As teclas (`lume-input`) e a linha Volume das
+Configurações (`lume-ui`) gravam o nível e chamam `btaudio volume <pct>`, que aplica o ganho da
+curva padrão (a tabela do GA36 acima) no controle `A2DP` do fone pelo plugin CTL do `bluealsa`
+(`amixer -D bluealsa:DEV=<endereço> -q -- sset A2DP -10.00dB`; o controle vai de 0 a 127 com
+escala em dB declarada, TLV). 0% é o fundo do controle (posição 0, -96 dB). Nenhum controle do
+console muda enquanto o fone é a saída.
+
+**Registro.** Cada mensagem vai também ao log do kernel com o prefixo `lume-`
+(`lume-btaudio: headset AA:BB:CC:DD:EE:FF connected, default output bluetooth`,
+`... headset level 70%, volume control -10.00dB`, `... headset disconnected, default output
+speaker`, `... bluealsa monitor ended, stopping`). O RetroArch registra `[ALSA] Output changed:
+the audio driver opens again.` e `[Audio] Output changed, reinitializing the audio driver.`
+
+**O que só o aparelho prova (J1).** Os testes do PC usam um `bluealsa-cli` e um `amixer` falsos
+(`tests/audio/test_btaudio.sh`) e conferem o patch contra o fonte do RetroArch 1.22.2. Ficam
+para a J1, nos dois consoles:
+
+1. O caminho D-Bus do PCM do `bluealsa` 4.3.1 (`.../a2dpsrc/sink`) e a saída do `monitor`
+   (`PCMAdded <caminho>`); o perfil `a2dp-source` ligado no `bluealsa` do pacote (as opções do
+   `conf.d/bluealsa` do Alpine); o nome do serviço OpenRC (`bluealsa`) que o `lume-btaudio`
+   pede.
+2. O plugin PCM do `bluealsa` no subpacote `bluez-alsa` (não no `-utils`) e o `ctl.bluealsa`
+   com `DEV=` (o `20-bluealsa.conf` em `/etc/alsa/conf.d`, que o `alsa.conf` do Alpine lê).
+3. Som do launcher e de um jogo no fone; conectar com o jogo rodando passa o som para o fone
+   em até ~1 s; desligar o fone com o jogo rodando volta ao alto-falante em até ~3 s, sem
+   travar o jogo (o que o `bluealsa` 4.3.1 devolve ao `snd_pcm_writei` quando o fone cai:
+   erro, ou uma escrita que bloqueia; um bloqueio prende o laço do `alsathread` e o jogo, e
+   seria o caso de mudar a abordagem). O alto-falante sem Bluetooth tem que continuar igual.
+4. As teclas de volume mexem no fone (dB declarado pelo TLV do `A2DP`; volume nativo AVRCP ou
+   o volume por software do `bluealsa`), e a barra mostra o nível.
+5. **Latência do A2DP.** (a) a reportada: `bluealsa-cli info <caminho do PCM>` (o atraso do
+   codec e do transporte) mais o `audio_latency` do RetroArch (64 ms) e o buffer do `plug`;
+   (b) a medida: um teste de sincronia (um clarão na tela junto com um clique, por exemplo o
+   teste de atraso do menu de um jogo ou de um homebrew livre), filmado em câmera lenta (240
+   fps) com o fone encostado no microfone do celular, contando os quadros entre o clarão e o
+   clique; repetir com o alto-falante para tirar o atraso da tela; 5 medidas por saída, a
+   mediana no `docs/BRINGUP-GA36.md` e no `docs/BRINGUP-R36S.md`. Se passar de ~200 ms,
+   avaliar o `audio_latency` menor com o fone (só com a medida, sem chute).
 
 ## Brilho salvo (change `device-fixes`, 9.15 e 9.16)
 
