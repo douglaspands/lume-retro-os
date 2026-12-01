@@ -36,8 +36,9 @@ número é tamanho ou contagem): um tema com outro token, ou com o tipo errado, 
 a imagem traz a base; um tema do cartão não a muda. Sem a base (imagem quebrada), o erro vai
 para o log e as cores aparecem em magenta.
 
-Um tema do cartão pode trazer `icons/<sistema>.png` para o Dock. A distro não traz nenhum
-ícone nem logotipo de fabricante: sem ícone, cada console é um tile com a sigla (`abbr` do
+Um tema do cartão pode trazer `icons/<sistema>.png` (máscara) ou `icons/<sistema>.color.png`
+(logo colorido) para o Dock. A distro não traz nenhum ícone nem logotipo de fabricante, nem
+máscara nem logo colorido: sem ícone, cada console é um tile com a sigla (`abbr` do
 catálogo).
 
 - Os logos fazem parte do tema (escolha do usuário, 2026-11-15): a pasta
@@ -49,8 +50,29 @@ catálogo).
   ninguém, continua com os logos do tema padrão até ter `icons/` própria.
 - O PNG é lido como máscara: vale a transparência (ou o brilho, num PNG sem transparência,
   como um logo branco sobre preto). O logo é pintado numa cor só, a do texto do ícone
-  (`icon_fg`, ou `icon_sel_fg` no foco), e cabe em 78% x 56% do tile. Um logo branco ou preto
-  com fundo transparente funciona em qualquer tema.
+  (`icon_fg`, ou `icon_sel_fg` no foco, já resolvidos para o sistema, ver
+  [Cores por console](#cores-por-console)), e cabe em 78% x 56% do tile. Um logo branco ou
+  preto com fundo transparente funciona em qualquer tema.
+
+### Logo colorido (`icons/<sistema>.color.png`)
+
+Um PNG RGBA com o sufixo `.color.png` é desenhado como imagem, com as cores do arquivo, no
+lugar da máscara pintada (change `launcher-adjustments`, D7). O tile continua com o
+`icon_bg`/`icon_sel_bg` do sistema, e o logo cabe nos mesmos 78% x 56%. Um tema pode misturar
+os dois tipos: por exemplo, `snes.color.png` e só `nes.png`.
+
+Ordem de busca do logo de um sistema, tema a tema, na mesma ordem da máscara (o tema, cada
+tema da cadeia `extends` e por último o tema padrão; em cada tema, o cartão antes da imagem):
+
+1. `icons/<sistema>.color.png` do tema;
+2. `icons/<sistema>.png` do mesmo tema;
+3. o próximo tema da ordem, de novo pelos passos 1 e 2.
+
+O colorido vence a máscara só dentro do mesmo tema: a máscara de um tema filho vem antes do
+logo colorido do tema pai. Sem nenhum dos dois, o tile mostra a sigla.
+
+**A distro não traz logos coloridos**: os temas da imagem não têm PNG nenhum em `themes/`; o
+logo colorido é só de tema do cartão.
 
 ## Arquivo
 
@@ -73,7 +95,47 @@ accent = "#6750A4"
 - **Herança**: a cadeia vai até o `base.toml`; um tema declara só o que muda. Herança
   circular é recusada.
 - **Validação**: token desconhecido, cor inválida, tipo errado ou `cols`/`rows` fora de 1 a 8
-  recusam o tema. O launcher registra o erro no log e usa o `default` do `base.toml` (`lume`).
+  em `[tokens]` recusam o tema. O launcher registra o erro no log e usa o `default` do
+  `base.toml` (`lume`). Os erros em `[systems.*]` não recusam o tema (ver abaixo).
+
+## Cores por console
+
+O tema pode dar ao item do Dock de cada sistema as suas cores, numa tabela
+`[systems.<id>]` (o `<id>` é o do catálogo `systems.json`), com até quatro chaves:
+
+| Chave | Uso |
+|---|---|
+| `icon_bg` | fundo do tile do sistema, sem foco |
+| `icon_fg` | máscara do logo e sigla, sem foco |
+| `icon_sel_bg` | fundo do tile do sistema, em foco |
+| `icon_sel_fg` | máscara do logo e sigla, em foco |
+
+```toml
+[theme]
+id = "meu-tema"
+extends = "lume"
+
+[systems.snes]
+icon_bg = "#4f43ae"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#4f43ae"
+
+[systems.megadrive]
+icon_bg = "#000000"            # só o fundo; o resto vem da herança
+```
+
+- **Resolução, uma chave por vez**: `systems.<id>.<chave>` do tema, depois o de cada tema da
+  cadeia `extends`, depois o token geral `<chave>` (que já tem a cadeia até o `base.toml`).
+  Um tema pode mudar só o `icon_bg` de um sistema e herdar as outras três. Um token geral de
+  um tema filho não passa na frente do `[systems.*]` do pai.
+- **Sistema sem tabela** usa os tokens gerais `icon_bg`, `icon_fg`, `icon_sel_bg` e
+  `icon_sel_fg`, como antes.
+- **Validação** (não recusa o tema; vai para o log no carregamento):
+  - sistema que não está no catálogo: aviso (o tema pode ser de outra versão); as cores dele
+    valem mesmo assim;
+  - chave fora das quatro: aviso, e a chave é ignorada;
+  - cor inválida: erro, e aquela chave cai para o valor herdado.
 
 O `lume` usa os tons azuis do Lume TV launcher (`themes/lume/theme.css` do projeto
 `douglaspands/lume-tv-launcher`, do mesmo autor) e herda do `material-dark` as formas, os
