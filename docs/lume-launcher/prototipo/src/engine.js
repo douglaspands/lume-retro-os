@@ -173,7 +173,7 @@
     stage.classList.remove('clk-a', 'clk-b', 'clk-c'); stage.classList.add('clk-' + CLK.pos);
     const ct = clockText(); document.querySelectorAll('.clk').forEach(e => { e.textContent = ct; });
     document.querySelectorAll('.batt').forEach(e => (e.innerHTML = battHtml(BAT.p, BAT.st)));
-    const net = (env.wifi && S.wifiConn >= 0 ? ICON_WIFI : '') + (env.bt && S.btConn.length ? '<span>BT</span>' : '');
+    const net = (env.wifi && S.wifiConn >= 0 ? ICON_WIFI : '') + (env.bt && BT.connected() ? '<span>BT</span>' : '');
     document.querySelectorAll('.net').forEach(e => (e.innerHTML = net));
   }
   /* low-battery warning: the theme's short toast, once per discharge at or below WARN_AT (re-armed by charging or a higher level) */
@@ -715,6 +715,8 @@
   const tn = id => { const k = 'th_' + id, v = t(k); return v === k ? ((themes.list().find(x => x.id === id) || {}).name || id) : v; };   // nome do tema no idioma atual
   const bar = v => `<div class="bar"><i style="width:${v}%"></i></div>`;
   function openSettings() { S.si = 0; S.sub = null; show('set'); renderSettings(); }
+  /* launcher-adjustments 7.1: the Bluetooth panel lives in src/bluetooth.js; the engine only routes input and redraws */
+  const BT = Lume.btPanel({ t, toast, esc: s => esc(s), stage, rerender: () => renderSettings(), isOpen: () => S.screen === 'set' && !!S.sub && S.sub.k === 'bt' });
 
   function renderSettings() {
     const keys = setKeys(); S.si = Math.min(S.si, keys.length - 1);
@@ -733,7 +735,7 @@
   const pick = (title, items, cur, label) => `<h3>${title}</h3>` + items.map(x => `<div class="row${x === cur ? ' sel' : ''}"><span>${label(x)}</span><span>${x === cur ? '✓' : ''}</span></div>`).join('') + `<p class="note">${t('adj')}</p>`;
   function panel(k) {
     if (k === 'wifi') return `<h3>${t('wifi')}</h3><div class="row"><span class="muted">${t('adapter')}</span><span>wlan0</span></div><div class="row"><span class="muted">Status</span><span>${S.wifiConn >= 0 ? t('connected') + ': ' + NETS[S.wifiConn].n : t('disconnected')}</span></div><p class="note">${t('open')}</p>`;
-    if (k === 'bt') return `<h3>${t('bt')}</h3><div class="row"><span class="muted">${t('adapter')}</span><span>hci0</span></div><div class="row"><span class="muted">${t('devq')}</span><span>${S.btConn.length} ${t('connected').toLowerCase()}</span></div><p class="note">${t('open')}</p>`;
+    if (k === 'bt') return BT.preview();
     if (k === 'lang') return pick(t('lang'), LANGS.map(l => l[0]), P.lang, c => LANGS.find(l => l[0] === c)[1]);
     if (k === 'theme') return pick(t('theme'), themes.list().map(x => x.id), env.theme, tn);
     if (k === 'lite') return pick(t('lite'), [false, true], env.lite, v => t(v ? 'on' : 'off')) + `<p class="note">${t('liteNote')}</p>`;
@@ -753,7 +755,7 @@
     if (k === 'bri') return briPanel(i);
     if (k === 'settime') return timePanel(S.sub.f);
     if (k === 'wifi') return `<h3>${t('wifi')} · ${t('netq')}</h3>` + NETS.map((n, j) => `<div class="row${j === i ? ' sel' : ''}"><span>${n.n}</span><span>${j === S.wifiConn ? '✓ ' : ''}${'▂▄▆'.slice(0, n.q)}</span></div>`).join('');
-    if (k === 'bt') return `<h3>${t('bt')} · ${t('devq')}</h3>` + DEVS.map((d, j) => `<div class="row${j === i ? ' sel' : ''}"><span>${d.ic} ${d.n}</span><span>${S.btConn.includes(j) ? '✓' : ''}</span></div>`).join('');
+    if (k === 'bt') return BT.panel(S.sub);
     return sysPanel();
   }
   /* "Acertar a hora": fields in the order y, mo, d, h, mi (ISO-like, the same in every language); f = focused field, -1 = preview only.
@@ -821,6 +823,7 @@
   function settingsKey(k) {
     const keys = setKeys();
     if (S.sub) {
+      if (S.sub.k === 'bt') { if (BT.key(k) === 'exit') S.sub = null; renderSettings(); return; }   // 7.1: the panel handles its own keys
       if (S.sub.k === 'settime') { timeKey(k); renderSettings(); return; }
       const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? [0, 1] : S.sub.k === 'bri' ? [0] : null;
       if (k === 'B') { S.sub = null; stopSys(); }
@@ -979,6 +982,7 @@
     else if (n === 'sys-reboot' || n === 'sys-power') { openSys(); S.fnm.confirm = { kind: n === 'sys-reboot' ? 'reboot' : 'power', i: 1 }; renderSys(); }
     else if (n === 'sys-grid' || n === 'sys-sheet') { S.dock = 1; openGames(); if (n === 'sys-sheet') openMenu(); openSys(); }   // over the game grid / over an open game sheet
     else if (n === 'hold') showHint();
+    else if (/^bt(-|$)/.test(n || '')) { go('bt', n === 'bt' ? null : { i: 0 }); if (n !== 'bt') { BT.demo(n, S.sub); renderSettings(); } }   // 7.1 Bluetooth states
     else if (n === 'edge') { BL.stick = true; P.bri = BR.R.level ? BR.R.level * 10 : 80; applyBri(); showEdge(); }
     else if (n === 'report') { P.bri = 80; applyBri(); reportFailure(3600000); }
     /* 8.1 · Modo avançado: panel off / on, the confirmations, the toasts (state not saved) */

@@ -293,6 +293,70 @@ Regras desenhadas:
 | Aprovação do usuário no navegador a 640x480 | pendente (tela a tela, com o tipo de barra de cada uma) |
 | :--- | :--- |
 
+## Bluetooth nas Configurações (change `launcher-adjustments`, tarefa 7.1; P-67)
+
+Protótipo: `prototipo/index.html`; o painel fica em `prototipo/src/bluetooth.js` (o motor só encaminha as teclas e redesenha), o estilo em `prototipo/bluetooth.css`, a simulação do aparelho em `Lume.system.bt` (`src/system.js`; no aparelho, BlueZ sob demanda, sem processo residente) e os textos no bloco `bt_*` do `src/i18n.js`. O tema `lume` (os `DEFAULTS` de `src/themes.js`, como no `jogo.html`) passou a ser registrado também no `index.html`, se nenhum arquivo de tema o registrar.
+
+**Parâmetros da URL** (somados aos de cima; estados congelados, sem temporizador, para a régua): `&tela=bt|bt-off|bt-panel|bt-actions|bt-forget|bt-scan|bt-found|bt-pairing|bt-connected|bt-failed|bt-pad|bt-pad-sheet`, com `&tema=lume|material-escuro|material-claro&idioma=pt-BR|en|es&res=640x480`.
+
+| Estado | O que mostra |
+| :--- | :--- |
+| `bt` | lista das Configurações com Bluetooth em foco: prévia (Ligado/Desligado, quem está conectado, "A para abrir") |
+| `bt-off` | painel aberto, Bluetooth desligado: só a chave e a nota "Ligue o Bluetooth para ver e parear aparelhos." |
+| `bt-panel` | painel aberto: chave, "Pareados" (Fone sem fio conectado, Controle), "Procurar aparelhos" |
+| `bt-actions` | folha de um pareado: Desconectar (ou Conectar) e Esquecer |
+| `bt-forget` | confirmação de Esquecer: "Esquecer" em cima, "Cancelar" embaixo com o foco |
+| `bt-scan` | busca em andamento: "Procurando… 9 s", barra em 40%, encontrados até ali (fone primeiro) |
+| `bt-found` | busca terminada, 5 encontrados: fones, depois controles, depois o resto |
+| `bt-pairing` | escolhido um fone: "Pareando…" na linha (depois "Conectando…") |
+| `bt-connected` | o fone passou para Pareados, "Conectado"; o outro fone foi desconectado (uma saída de som por vez) |
+| `bt-failed` | "Falhou" na linha (cor de erro fora do foco) e a nota do que fazer |
+| `bt-pad` | um controle conectado: a nota "Um controle conectado vira o próximo jogador." e o aviso curto "Controle: próximo jogador" |
+| `bt-pad-sheet` | folha do controle, com a mesma nota |
+
+**Fluxo (só controle):** A no item Bluetooth entra no painel; ▲▼ movem (dão a volta), A age, B sai do painel (e para a busca). Linhas, de cima para baixo:
+- **Bluetooth** Ligado/Desligado: A troca; desligar desconecta tudo e esconde as listas (sem confirmação: volta com um A).
+- **Pareados:** ícone do tipo, nome, "Conectado" ou "Conectando…". A abre a folha: Conectar ou Desconectar, e Esquecer; Esquecer abre a confirmação vertical (Esquecer em cima, Cancelar com o foco; Cancelar e B voltam à folha). O foco acompanha o aparelho, não a posição.
+- **Procurar aparelhos:** só a pedido; 15 s com contagem regressiva ("Procurando… N s") e barra de progresso logo abaixo; A de novo para a busca. Escolher um aparelho também para a busca (o BlueZ pareia melhor sem descoberta).
+- **Encontrados:** fones (e caixas de som, A2DP) primeiro, depois controles, depois o resto; dentro do tipo, na ordem em que responderam. Sem nenhum: "Aguardando aparelhos…" durante a busca, "Nenhum aparelho encontrado" no fim. A = parear, confiar e conectar de uma vez: "Pareando…", "Conectando…", e o aparelho sobe para Pareados como "Conectado" (aviso "Conectado a <nome>", ou "Controle: próximo jogador"); se falhar, "Falhou" e a nota "Não pareou. Deixe o aparelho em modo de pareamento e tente de novo."; A tenta de novo.
+- **Notas no pé do painel** conforme o foco: busca ("A busca dura 15 s; fones aparecem primeiro." / "A para parar a busca."), fone ("Conectado, o som vai para o fone."), controle ("Um controle conectado vira o próximo jogador."), falha.
+- **Ícones** (SVG em `currentColor`, cor `accent`; na linha em foco, a cor do texto do foco): fone de ouvido, controle e "outro" (a runa do Bluetooth). Na folha, o ícone grande no lugar da capa.
+- **Barra de status:** "BT" no topo do Dock enquanto houver um aparelho conectado (como antes).
+
+Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` dividido pela escala do `#stage`; origem no canto superior esquerdo da tela; 1em = 16 px), nos três temas e nos três idiomas (99 combinações dos 11 primeiros estados, 3 temas e 3 idiomas: nenhum texto cortado, nenhuma lista precisou rolar; `bt-pad-sheet` medido depois, nos três idiomas). Quando não diz o idioma, vale para os três (as medidas não mudam com o tema).
+
+| Elemento | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Item "Bluetooth" da lista em foco | 16 | 72,5 | 255,4 | 26,7 | 16,8 px, `sel-bg` / `sel-fg` (segundo item, depois de Wi-Fi) |
+| Painel | 284,2 | 44,1 | 339,8 | 391,2 | `panel-bg`, padding 9,6 / 14,4 px |
+| Título "Bluetooth" | 298,5 | 53,7 | 311,1 | 22,1 | 19,2 px peso 600 |
+| Linha "Bluetooth Ligado" (chave) | 298,5 | 81,6 | 311,1 | 23,8 | 16 px; valor à direita em `muted` (no foco, `sel-fg`) |
+| Rótulo "PAREADOS" | 298,5 | 111,7 | 311,1 | 16 | 13,6 px peso 600, maiúsculas, `muted` |
+| Aparelho pareado (1º; o 2º em y 154,7, passo 25,4) | 298,5 | 129,3 | 311,1 | 23,8 | 16 px; ícone 20 x 20 em x 303,3, `accent`; nome com reticências; estado à direita em `muted` |
+| "Procurar aparelhos" (com 2 pareados) | 298,5 | 180,1 | 311,1 | 23,8 | 16 px; na busca "Procurando…" e "N s" à direita (números tabulares) |
+| Barra da busca | 303,3 | 208,7 | 301,5 | 8,8 | trilho `muted` a 30%, preenchimento `accent` = tempo passado / 15 s |
+| Rótulo "ENCONTRADOS" (durante a busca; 210,3 sem a barra) | 298,5 | 225,5 | 311,1 | 16 | como "PAREADOS" |
+| Encontrados (busca terminada, 5 aparelhos) | 298,5 | 227,9 a 329,5 | 311,1 | 23,8 | passo 25,4; "Pareando…", "Conectando…" em `muted`; "Falhou" em `#ff8a80` fora do foco |
+| Área da lista (pior caso: 3 pareados e 4 encontrados, `bt-pad`) | 298,5 | 81,6 | 311,1 | 303 | a última linha termina em y 353,3; a lista rola só o necessário para mostrar o foco se passar disso |
+| Nota no pé do painel, 1 linha | 298,5 | 408,7 | 311,1 | 17 | 14,4 px `muted`; colada no pé do painel |
+| Nota no pé do painel, 2 linhas (falha, controle, desligado) | 298,5 | 391,7 | 311,1 | 34 | idem; nos três idiomas cabem em 2 linhas |
+| Folha de um pareado (fone) | 80 | 151,2 | 480 | 177,7 | `panel-bg`, largura máxima 30em; ícone grande no lugar da capa (96 x 148,9 em x 94,4, ícone 57,6 px `accent`) |
+| Folha: nome (título) | 204,8 | 165,6 | 340,8 | 32,2 | 28 px (`--fs-l`) peso 600 |
+| Folha: tipo · estado ("Fone de ouvido · Conectado") | 204,8 | 200,5 | 340,8 | 24 | 19,2 px `muted` |
+| Folha: "Desconectar"/"Conectar" (foco inicial) e "Esquecer" | 204,8 | 236,1 e 275,2 | 340,8 | 39,2 | 20 px; foco `sel-bg` |
+| Folha do controle (com a nota) | 80 | 122,4 | 480 | 235,2 | opções em y 207,3 e 246,5; nota em y 295,2, 340,8 x 48 (19,2 px `muted`, 2 linhas) |
+| Confirmação de Esquecer (folha) | 80 | 151,2 | 480 | 177,7 | título "Esquecer: <nome>" 28 px em y 165,6; pergunta 19,2 px `muted` em y 200,5 |
+| "Esquecer" (em cima) | 94,4 | 236,1 | 451,2 | 39,2 | 20 px, `fg` |
+| "Cancelar" (embaixo, com o foco) | 94,4 | 275,2 | 451,2 | 39,2 | 20 px, `sel-bg` |
+| Aviso "Controle: próximo jogador" (pt) | 159,7 | 365,7 | 320,6 | 47,2 | toast do tema, 22,4 px, uma linha; en "Controller: next player" 280,7; es "Mando: siguiente jugador" 313,6 |
+
+Textos (pt / en / es): "Pareados" / "Paired" / "Vinculados"; "Procurar aparelhos" / "Search for devices" / "Buscar dispositivos"; "Pareando…" / "Pairing…" / "Vinculando…"; "Falhou" / "Failed" / "Falló"; "Esquecer" / "Forget" / "Olvidar"; tipos "Fone de ouvido" / "Headphones" / "Auriculares", "Controle" / "Controller" / "Mando", "Outro aparelho" / "Other device" / "Otro dispositivo".
+
+Notas de implementação para a 7.3: o aviso curto (`#toast`) ganhou `width: max-content` (no `bluetooth.css`), porque, centrado com `left: 50%`, ele encolhia para a metade direita da tela e quebrava "Controle: próximo jogador" em duas linhas; os avisos de uma linha não mudam de largura. Um fone por vez (uma saída de som, `bluez-alsa`, 7.2): conectar outro desconecta o anterior. Os nomes dos aparelhos do protótipo são inventados.
+
+| Aprovação do usuário no navegador a 640x480 | pendente |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
 
 ## Modo avançado (change `launcher-adjustments`, tarefa 8.1; P-101)
