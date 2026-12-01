@@ -51,7 +51,12 @@ menu do sistema da `device-fixes` já mesclado.
 | 8.2 | 8.1, `device-fixes` 9.9 | — | AG | opus | 1 | J1, J2 |
 | 9.1 | — | — | AG | opus | 1 | J1, J2 |
 | 10.1 | — | — | AG | opus | 1 | J1, J2 |
-| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 7.3, 8.2, 9.1, 10.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
+| 11.1 | 5.1 | USUARIO | AG+PR | opus | 1 | |
+| 11.2 | 5.1, 5.2, 11.1 | — | AG | opus | 2 | J1, J2 |
+| 12.1 | — | USUARIO | AG+PR | opus | 1 | |
+| 12.2 | 12.1 | — | AG | opus | 2 | J1, J2 |
+| 12.3 | 12.1 | — | AG | opus | 2 | J1, J2 |
+| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 7.3, 8.2, 9.1, 10.1, 11.2, 12.2, 12.3 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
 
@@ -72,8 +77,8 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 
 **Ondas:**
 - Onda 0: 1.1, 1.4, 3.1, 5.1, 6.1, 7.1, 8.1 (AG, em paralelo; os protótipos terminam com a aprovação do usuário).
-- Onda 1: 1.3 (termina com a aprovação do usuário), 2.2, 3.2, 5.2, 6.2, 7.2, 8.2, 9.1, 10.1.
-- Onda 2: 2.1, 2.3, 3.3, 5.3, 6.3, 7.3.
+- Onda 1: 1.3 (termina com a aprovação do usuário), 2.2, 3.2, 5.2, 6.2, 7.2, 8.2, 9.1, 10.1, 11.1 e 12.1 (protótipos, terminam com a aprovação do usuário).
+- Onda 2: 2.1, 2.3, 3.3, 5.3, 6.3, 7.3, 11.2, 12.2, 12.3.
 - Onda 3: 4.1 (build dos pacotes, fila única de CPU).
 - Onda 4: 4.2 (janela J1). Onda 5: 4.3 (janela J2).
 
@@ -107,7 +112,7 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 
 - [ ] 5.1 Protótipo das telas de carregamento (`docs/lume-launcher/prototipo/`): (1) inicialização do sistema; (2) carregamento do jogo, do A no launcher até o primeiro quadro; (3) finalização do jogo, da gravação da SRAM até a volta ao launcher; (4) encerramento e reinício do sistema; (5) tarefa demorada genérica (verificação e TRIM do cartão, indexação das listas, `push`, migrações). Todas com barra de progresso; **o tipo de barra de cada tela é decidido com o usuário tela a tela** (por etapas conhecidas, por bytes, ou indeterminada quando não há como medir); temas, três idiomas e medidas a 640x480 no `design-das-telas.md`. Verificação: o usuário aprova cada tela e o tipo de barra no navegador (aprovação anotada com a data).
 - [ ] 5.2 Fonte do progresso: um protocolo único e barato para quem tem etapas publicar o andamento (por exemplo um arquivo em `/run/lume/progress/` com etapa, total e texto, lido pela tela), usado pelo boot (só as etapas que ele já registra: nada novo no caminho do boot, P-58), pelo `lume-run` (core carregado, conteúdo carregado, primeiro quadro pelo contador de quadros), pelo fim da sessão (gravar, `sync`, remontar, desligar) e pelos scripts demorados. Verificação: testes do formato e de cada publicador com relógio falso; o boot não fica mais lento (tempo de boot medido antes e depois na J1).
-- [ ] 5.3 Desenho das telas no sistema (o `lume-ui` ou uma tela leve própria onde o `lume-ui` ainda não roda, como no initramfs e no fim do boot), no tema ativo, com a barra aprovada na 5.1. Verificação: testes de tela de cada uma com o progresso falso da 5.2 e a régua igual à tabela da 5.1; no aparelho, J1 e J2 (cada tela vista, sem piscar entre elas e o launcher ou o jogo).
+- [ ] 5.3 Desenho das telas no sistema (o `lume-ui` ou uma tela leve própria onde o `lume-ui` ainda não roda, como no fim da sessão e no desligar; a tela de inicialização é o splash da 11.2), no tema ativo, com a barra aprovada na 5.1. Verificação: testes de tela de cada uma com o progresso falso da 5.2 e a régua igual à tabela da 5.1; no aparelho, J1 e J2 (cada tela vista, sem piscar entre elas e o launcher ou o jogo).
 
 ## 6. Wi-Fi completo nas Configurações (P-66, incluído pelo usuário em 2026-11-18)
 
@@ -134,11 +139,22 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 
 - [ ] 10.1 O patch `aports/retroarch/0012-lume-hud-hint-menu.patch` (da `lume-hud-actions` 4.3 e 4.5) acrescentou os comandos `LUME_HUD` e `LUME_HINT` e os widgets da barra e da dica no RetroArch; desde a mudança de escopo de 2026-11-17/18 (tudo sobre o jogo vem do sistema) quem desenha a barra e a dica é o `lume-menu`, e o `lume-run` nunca manda esses comandos (`lume/lume-run/tests/run.rs` garante). Fazer: tirar do patch os comandos `LUME_HUD` e `LUME_HINT` e os dois widgets, mantendo o `LUME_MENU` (reserva do menu quando o `lume-menu` falha, D14 da `lume-hud-actions`); `pkgrel` novo do `retroarch`; os comentários do `lume-menu/src/bar.rs` e do `lume-run/src/menu.rs` que citam os comandos atualizados. Verificação: `tests/unit/test_retroarch_patches.py` (o patch aplica sobre a versão fixada, só o `LUME_MENU` registrado); o build do RetroArch nas duas arquiteturas entra na 4.1; no aparelho, pelo cabo, a barra e a dica do `lume-menu` continuam e o menu de reserva ainda abre com o `lume-menu` ausente (J1, J2).
 
+## 11. Splash de boot com saída pelo R2 (P-12, incluída pelo usuário em 2026-11-30; D9)
+
+- [ ] 11.1 Protótipo do splash (`docs/lume-launcher/prototipo/carregamento.html`, a partir da tela de inicialização da 5.1): mostrar ou não a dica "R2: console"; a tela do console depois do R2 (o log desde o começo e as mensagens seguintes, como aparecem no painel a 640x480); a troca automática numa falha (etapa com erro, shell de emergência); temas e três idiomas, régua a 640x480 no `design-das-telas.md`. Verificação: o usuário aprova no navegador (aprovação anotada com a data).
+- [ ] 11.2 Splash no sistema: o kernel sem texto no painel (o log continua no buffer, na serial e no arquivo do boot); o splash a partir do initramfs até o launcher desenhar, sem piscar, com as etapas da 5.2 e nada novo no caminho do boot (P-58); o R2 lido pelo evdev em qualquer momento do splash; no R2 ou numa falha (etapa com erro, shell de emergência) o splash sai e o console mostra o log desde o começo (`/dev/kmsg` e o log do boot) e segue até o launcher; o boot seguinte volta ao splash. Verificação: testes com entrada e boot falsos (R2 sai, falha sai, sem R2 fica até o launcher), o log do boot com as mesmas linhas com e sem splash; tempo de boot medido antes e depois (não aumenta); no aparelho, J1 e J2: splash do ligar ao Dock, R2 no meio do boot mostra o console, uma falha provocada mostra o erro sem o R2.
+
+## 12. Mais slots de save state e avisos na tela (P-121, incluída pelo usuário em 2026-11-30; D10)
+
+- [ ] 12.1 Protótipo: (a) os save states do menu do jogo com mais slots (número máximo ou lista rolável, a decidir), cada um com a imagem, a data e a hora; (b) os avisos sobre o jogo (`jogo.html`, na camada do menu do Lume): estado gravado, carregado, slot trocado e falha (slot vazio, erro de gravação), com o slot e o tempo na tela; (c) o atalho do Fn para trocar de slot durante o jogo (proposta: Fn+direcional) e o lugar dele na dica dos acordes; temas, três idiomas, régua a 640x480 no `design-das-telas.md`. Verificação: o usuário aprova no navegador (aprovação anotada com a data).
+- [ ] 12.2 `lume-ui` e `lume-core`: os slots no menu do jogo como aprovados (quantidade, rolagem, imagem, data e hora do arquivo), dentro do registro de core (D7 da `lume-launcher`); textos en/pt/es. Verificação: testes de unidade e de tela (vários slots, slot vazio, data do arquivo, régua igual à tabela da 12.1); no aparelho, J1 e J2.
+- [ ] 12.3 Avisos no jogo: o `lume-run` confere o arquivo do slot depois de cada ação de estado (gravar, carregar, trocar de slot) e passa o resultado ao `lume-menu`, que desenha o aviso; o atalho de troca de slot na tabela do `lume-input` e o slot no RetroArch pelo comando de rede (nomes conferidos no RetroArch fixado); runner sem save state não mostra aviso. Verificação: testes com RetroArch falso (gravou: aviso de sucesso; slot vazio: aviso de falha; erro de escrita: falha), testes de tela do `lume-menu` e do `lume-input`; no aparelho, J1 e J2.
+
 ## 4. Build e provas nos consoles
 
-- [ ] 4.1 Build dos pacotes mudados (`lume-launcher`, `lume-core`, o `retroarch` da 10.1 e o pacote do tema, se separado) nas duas arquiteturas, um `lume pkg` por vez sob a proteção de calor, e `lume push` para o cartão. Verificação: os `.apk` novos com o `pkgrel` novo no repositório local e o `push` terminando com `ok`.
-- [ ] 4.2 Janela J1 no GA36 (D8): (a) o Dock com as cores por console contra o protótipo, com capturas pelo `lume-shot`; (b) a linha de volume e brilho sobre um jogo do RetroArch, nas cores do tema; (c) tempo até o primeiro quadro de um jogo; (d) um tema do cartão com um logo colorido. Verificação: resultado anotado no `docs/BRINGUP-GA36.md`, sem nome de jogo; o que falhar vira tarefa aqui.
-- [ ] 4.3 Janela J2 no R36S, com o mesmo cartão: as mesmas provas da 4.2, mais as medições da 9.6 da `lume-launcher` (CPU e memória com o launcher parado, tempo do fim do jogo até a grade, tempo de boot), o nome do sensor de temperatura no painel Sistema (`soc-thermal` esperado) e a mancha clara nas bordas num fundo liso (observar; se aparecer, captura e registro na P-70). Verificação: resultado anotado no `docs/BRINGUP-R36S.md`, sem nome de jogo; P-70, P-72, P-74, P-84 e P-107 movidos para "Concluídas" no `docs/PENDENCIAS.md` com o nome desta change (o que sobrar da P-70 vira P-NN nova).
+- [ ] 4.1 Build dos pacotes mudados (`lume-launcher`, `lume-core`, o `retroarch` da 10.1 e o pacote do tema, se separado) nas duas arquiteturas, um `lume pkg` por vez sob a proteção de calor, e, por causa da 11.2 (initramfs e linha do kernel), o build da imagem de cada console; `lume push` para o cartão. Verificação: os `.apk` novos com o `pkgrel` novo no repositório local, a imagem nova de cada console e o `push` terminando com `ok`.
+- [ ] 4.2 Janela J1 no GA36 (D8): (a) o Dock com as cores por console contra o protótipo, com capturas pelo `lume-shot`; (b) a linha de volume e brilho sobre um jogo do RetroArch, nas cores do tema; (c) tempo até o primeiro quadro de um jogo; (d) um tema do cartão com um logo colorido; (e) o splash do ligar ao Dock, o R2 no meio do boot e uma falha provocada, com o tempo de boot antes e depois; (f) os slots no menu do jogo e os avisos ao gravar, carregar e trocar de slot. Verificação: resultado anotado no `docs/BRINGUP-GA36.md`, sem nome de jogo; o que falhar vira tarefa aqui.
+- [ ] 4.3 Janela J2 no R36S, com o mesmo cartão: as mesmas provas da 4.2, mais as medições da 9.6 da `lume-launcher` (CPU e memória com o launcher parado, tempo do fim do jogo até a grade, tempo de boot), o nome do sensor de temperatura no painel Sistema (`soc-thermal` esperado) e a mancha clara nas bordas num fundo liso (observar; se aparecer, captura e registro na P-70). Verificação: resultado anotado no `docs/BRINGUP-R36S.md`, sem nome de jogo; P-12, P-70, P-72, P-74, P-84, P-107 e P-121 movidos para "Concluídas" no `docs/PENDENCIAS.md` com o nome desta change (o que sobrar da P-70 vira P-NN nova).
 
 ## Workflow follow-up
 

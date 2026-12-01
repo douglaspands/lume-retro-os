@@ -35,6 +35,17 @@ eventos `fn_tap`, `fn_hold` e `fn_release` do `lume-input`.
   jogo, o tempo até o primeiro quadro, as medições do R36S (9.6 da `lume-launcher`), o sensor de
   temperatura, e o Desligar do r27 no GA36 (fecha o P-71). O que falhar vira tarefa aqui.
 
+- **Splash de boot (P-12, incluída pelo usuário em 2026-11-30)**: do primeiro desenho possível
+  até o launcher, a tela mostra o splash do Lume em vez do texto do sistema. O R2, em qualquer
+  momento do splash, fecha o splash e mostra o console com as mensagens do boot desde o começo,
+  e o boot segue no console até o launcher; uma falha no boot (erro numa etapa, shell de
+  emergência) troca sozinha para o console com o erro. O splash não atrasa o boot nem apaga o
+  log.
+- **Mais slots de save state e avisos na tela (P-121, incluída pelo usuário em 2026-11-30)**:
+  o menu do jogo ganha mais slots, cada um com a imagem, a data e a hora; gravar, carregar ou
+  trocar de slot durante o jogo mostra um aviso curto do Lume, também quando a ação falha. Quem
+  desenha o aviso é o sistema (`lume-menu`), não o RetroArch.
+
 Fora do escopo: Wi-Fi completo (P-66) e Bluetooth (P-67) nas Configurações, tema Lume próprio
 (P-13), miniaturas e wallpaper por sistema (P-17), e tudo o que acontece com o jogo aberto
 (change `lume-hud-actions`).
@@ -62,5 +73,9 @@ Fora do escopo: Wi-Fi completo (P-66) e Bluetooth (P-67) nas Configurações, te
 - Documentação: `docs/LAUNCHER.md`, `docs/lume-launcher/formato-de-tema.md`,
   `docs/lume-launcher/design-das-telas.md`, guias de bring-up; pendências P-70, P-71, P-72,
   P-74 e P-84 atualizadas no `docs/PENDENCIAS.md`.
+- Splash (P-12): o initramfs, a linha do kernel (console sem texto no painel) e o fim do boot;
+  pede o build da imagem de cada console, não só dos pacotes.
+- Slots e avisos (P-121): `lume-ui`, `lume-core` (estados), `lume-run` e `lume-menu`.
+- Pendências P-12 e P-121 fechadas por esta change.
 - Depende da `lume-hud-actions` (eventos do Fn no `lume-input`).
 - Provas no GA36 e no R36S (o mesmo cartão, um console de cada vez).

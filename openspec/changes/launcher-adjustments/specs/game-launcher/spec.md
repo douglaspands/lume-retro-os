@@ -86,6 +86,40 @@ As Configurações MUST oferecer um "Modo avançado", desligado de fábrica, que
 - **WHEN** o usuário liga o Modo avançado e abre o menu do RetroArch num jogo
 - **THEN** ele consegue sair do Quick Menu para a tela principal do RetroArch, e com o modo desligado não consegue
 
+### Requirement: Splash de boot com saída para o console
+O boot MUST mostrar o splash do Lume no lugar das mensagens do sistema, do primeiro ponto em que a imagem desenha na tela até o launcher. Apertar o R2 em qualquer momento do splash MUST fechar o splash e mostrar o console com as mensagens do boot desde o começo; o boot MUST continuar no console até o launcher. Quando uma etapa do boot falha ou o boot para no shell de emergência, o splash MUST dar lugar ao console com o erro, sem o R2. O splash MUST NOT deixar o boot mais lento e MUST NOT apagar nem encurtar o log do boot.
+
+#### Scenario: Boot normal
+- **WHEN** o console liga sem nenhum botão apertado
+- **THEN** a tela não mostra texto do sistema e o splash fica até o Dock aparecer, sem piscar entre eles
+
+#### Scenario: R2 no meio do boot
+- **WHEN** o usuário aperta o R2 com o splash na tela
+- **THEN** o splash some, o console mostra as mensagens do boot desde o começo e o boot continua no console até o launcher
+
+#### Scenario: Falha no boot
+- **WHEN** uma etapa do boot falha ou o boot para no shell de emergência
+- **THEN** o console aparece sozinho, com o erro na tela, sem precisar do R2
+
+#### Scenario: Boot sem atraso
+- **WHEN** o console liga com o splash
+- **THEN** o tempo de boot até o launcher não aumenta em relação ao boot sem ele, e o log do boot tem as mesmas linhas
+
+### Requirement: Slots de save state e avisos na tela
+O menu do jogo MUST oferecer mais slots de save state por jogo, cada um com a imagem, a data e a hora, na quantidade e na forma aprovadas no protótipo. Durante o jogo, gravar, carregar ou trocar de slot, pelo menu do Lume ou pelos atalhos do Fn, MUST mostrar um aviso curto do Lume com o slot e o resultado, também quando a ação falha (slot vazio, erro de gravação). O aviso MUST ser desenhado pelo sistema, não pelo RetroArch. Um runner sem save state MUST NOT mostrar esses avisos.
+
+#### Scenario: Gravar pelo atalho
+- **WHEN** o usuário aperta Fn+R1 num jogo do RetroArch
+- **THEN** o estado é gravado no slot atual e aparece o aviso "Estado gravado" com o número do slot
+
+#### Scenario: Carregar um slot vazio
+- **WHEN** o usuário carrega um slot sem estado gravado
+- **THEN** aparece o aviso de falha com o slot, e o jogo continua de onde estava
+
+#### Scenario: Vários slots no menu do jogo
+- **WHEN** o usuário abre os save states de um jogo com vários estados gravados
+- **THEN** cada slot aparece com a imagem, a data e a hora em que foi gravado
+
 ## MODIFIED Requirements
 
 ### Requirement: Ícones de console próprios

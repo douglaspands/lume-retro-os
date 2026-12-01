@@ -48,7 +48,8 @@ Estado atual que o desenho reaproveita:
 
 > **2026-11-18 (decisão do usuário):** D1 a D4 passaram para a change `device-fixes` (D19 de
 > lá), com o Suspender no menu do sistema e o RetroArch fora das Configurações. Ficam aqui só
-> como histórico; esta change implementa D5 (só o Dock com as cores), D6, D7 e D8.
+> como histórico; esta change implementa D5 (só o Dock com as cores), D6, D7 e D8, e, desde
+> 2026-11-30, D9 (splash, P-12) e D10 (slots e avisos, P-121).
 
 ### D1. Menu do sistema como camada própria no `lume-ui`
 
@@ -173,6 +174,42 @@ As provas da P-70 e da P-71 viram as janelas desta change, com o build que já t
 
 O que falhar vira tarefa desta change; o que exigir change própria vira P-NN.
 
+### D9. Splash de boot com saída pelo R2 (P-12, 2026-11-30)
+
+- O kernel deixa de escrever no painel (console quieto na tela); o log continua no buffer, na
+  serial e no arquivo do boot. Antes do initramfs (U-Boot e kernel, ~1,5 s) a tela fica sem
+  texto.
+- A tela de inicialização da 5.1 é o splash. Ele começa no initramfs, o primeiro ponto em que a
+  imagem desenha, e fica até o launcher desenhar (passagem sem piscar, como na 5.3). A barra
+  usa as etapas que o boot já registra (5.2): nada novo no caminho do boot (P-58).
+- O splash lê o R2 pelo evdev, **em qualquer momento** (decisão do usuário, 2026-11-30). No R2,
+  ou numa falha (etapa com erro, shell de emergência), o splash sai e o console mostra o log
+  desde o começo, relido do `/dev/kmsg` e do log do boot, e continua mostrando as mensagens até
+  o launcher. Só esse boot fica no console; o seguinte volta ao splash.
+- A dica "R2: console" na tela (mostrar ou não) se decide no protótipo (11.1).
+
+```
+ initramfs --> splash (etapas da 5.2) --+-- fim do boot --> launcher (sem piscar)
+                                        |
+             R2 | etapa com erro | shell de emergência
+                                        v
+                 console: log desde o começo, mensagens até o launcher
+```
+
+### D10. Slots de save state e avisos no jogo (P-121, 2026-11-30)
+
+- O Fn+R1 e o Fn+L1 já gravam e carregam (o `lume-run` manda `SAVE_STATE` e `LOAD_STATE` ao
+  RetroArch). Depois de cada ação o `lume-run` confere o arquivo do slot (gravado: o arquivo
+  mudou; carregar: o arquivo existe) e passa o resultado ao `lume-menu`, que desenha o aviso
+  curto na camada do menu do Lume (a mesma família da P-99), nos três idiomas.
+- A troca de slot durante o jogo ganha um atalho do Fn (proposta: Fn+direcional), na tabela do
+  `lume-input`, decidido no protótipo; o slot vai ao RetroArch pelo comando de rede
+  (`STATE_SLOT_PLUS`/`MINUS` ou equivalente, conferidos no RetroArch fixado).
+- O menu do jogo mostra mais slots, com a imagem, a data e a hora do arquivo, dentro do registro
+  de core (D7 da `lume-launcher`); a quantidade (número máximo ou lista rolável) se decide no
+  protótipo (12.1).
+- Runner sem save state: nenhum aviso.
+
 ## Risks / Trade-offs
 
 - [A `lume-hud-actions` atrasa e os eventos do Fn não existem] → Esta change não começa o
@@ -187,6 +224,12 @@ O que falhar vira tarefa desta change; o que exigir change própria vira P-NN.
   contada), sem desligar nem perder dados.
 - [Cor oficial com pouco contraste no foco] → O teste de contraste por sistema no tema Lume; o
   `icon_sel_*` pode inverter as cores do sistema.
+- [O splash esconde um problema do boot] → R2 a qualquer momento e a troca automática para o
+  console numa falha; o log do boot fica igual com e sem splash (teste).
+- [O splash atrasa o boot] → Só as etapas já registradas; tempo de boot medido antes e depois
+  na J1 e na J2.
+- [Aviso de estado gravado sem o estado no cartão] → O aviso sai da conferência do arquivo do
+  slot, não do envio do comando.
 - [Logo colorido grande estoura a memória do cache] → Mesmo teto em bytes do cache de ícones;
   o logo é reduzido ao tamanho do tile na decodificação.
 
