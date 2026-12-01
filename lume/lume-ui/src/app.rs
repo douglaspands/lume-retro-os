@@ -2384,14 +2384,16 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The game list, measured on the prototype at 640x480 (1 em = 16 px, w / 40):
-    /// - header band 3.325 em: the list name (`list_title_px`, bold) at (1.75 em, 0.7 em), the
-    ///   counter in the middle and the battery ending 1.75 em from the right, both at 1 em
-    ///   (`status_px`);
+    /// - header band 3.325 em: the list name (`list_title_px`, bold) at (1.75 em, 0.7 em) and
+    ///   the battery ending 1.75 em from the right (`status_px`);
     /// - tiles from (1 em, 3.525 em), 0.7 em apart, down to 0.4 em above the name band; the
     ///   cover only, 0.4 em inside its tile; the focused tile 3% larger with a 0.2 em accent
     ///   outline 0.05 em away;
-    /// - the focused game's name centered in a 2.106 em band (`list_name_px`) above the hints
-    ///   band (2.394 em).
+    /// - the focused game's name centered in a 2.106 em band (`list_name_px`) above the
+    ///   counter's line;
+    /// - the counter "n / N" in its own 1.4375 em line just above the hints band (2.394 em),
+    ///   its right edge 1.2 em from the right (`status_px`, muted; launcher-adjustments 2.3,
+    ///   approved 2026-12-01: x 620.8, line y 418.7 at 640x480).
     ///
     /// While searching (TV launcher style) the header band is the search bar, the keyboard
     /// sits above the hints, and the tiles that are left fill the space between, filtered as
@@ -2410,7 +2412,11 @@ impl<S: SystemAdapter> App<S> {
         let name_px = th.num("list_name_px") as f32 * em;
         let hints_top = h - e(2.394);
         let kb_rect = kb.map(|_| self.keyboard_rect(w, hints_top));
-        let name_top = kb_rect.map_or(hints_top, |r| r.y) - e(2.106);
+        // the counter's line sits on the hints band (none while the keyboard is open: the
+        // search bar shows the live count)
+        let counter_h = if kb.is_some() { 0.0 } else { 1.4375 * em };
+        let counter_top = hints_top as f32 - counter_h;
+        let name_top = kb_rect.map_or(counter_top.round() as i32, |r| r.y) - e(2.106);
         let top = e(3.525);
         let bottom = name_top - e(0.4);
         let cols = th.num("cols").max(1.0) as i32;
@@ -2438,18 +2444,20 @@ impl<S: SystemAdapter> App<S> {
         if kb.is_some() {
             self.draw_search_bar(c, w, &filter, items.len());
         } else {
-            // header: the list name on the left, the counter in the middle, the battery right
-            // and, with a filter on, the filter just left of the battery
-            let count = if items.is_empty() { String::new() } else { format!("{} / {}", focus + 1, items.len()) };
-            let cw = c.text_width_medium(&count, status_px);
+            // header: the list name on the left, the battery right and, with a filter on, the
+            // filter just left of the battery (the counter is in its line above the hints)
             let batt_x = self.draw_status_battery(c, w);
             if !filter.is_empty() {
                 let right = if batt_x < w - e(1.75) { batt_x - e(1.0) } else { w - e(1.75) };
-                c.text(&format!("“{filter}”"), right, e(1.0), status_px, th.color("accent"), Align::Right, right - w / 2 - cw / 2 - e(1.0));
+                c.text(&format!("“{filter}”"), right, e(1.0), status_px, th.color("accent"), Align::Right, right - w / 2 - e(1.0));
             }
-            c.text_bold(&title, e(1.75), e(0.7), title_px, th.color("fg"), Align::Left, w / 2 - cw / 2 - e(2.75));
+            c.text_bold(&title, e(1.75), e(0.7), title_px, th.color("fg"), Align::Left, w / 2 - e(2.75));
             if !items.is_empty() {
-                c.text_medium(&count, w / 2, e(1.0), status_px, th.color("muted"), Align::Center, cw + 1);
+                let count = format!("{} / {}", focus + 1, items.len());
+                let cw = c.text_width_medium(&count, status_px);
+                // the text's top in its line, centered by Roboto's line height (1.172 of the size)
+                let ty = (counter_top + (counter_h - status_px * 1.172) / 2.0).round() as i32;
+                c.text_medium(&count, w - e(1.2), ty, status_px, th.color("muted"), Align::Right, cw + 1);
             }
         }
         if items.is_empty() {

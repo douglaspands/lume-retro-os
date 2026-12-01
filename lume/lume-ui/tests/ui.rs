@@ -346,9 +346,11 @@ fn icon_cache_stays_under_its_ceiling_with_large_logos() {
 }
 
 #[test]
-fn footer_centered_and_counter_in_the_middle() {
+fn footer_centered_and_counter_above_the_hints_on_the_right() {
+    // launcher-adjustments 2.3 (approved 2026-12-01): the counter leaves the header for its
+    // own line between the focused name and the hints, right-aligned at x 620.8
     let c = card("footer", 12, false);
-    let mut a = app(&c, FakeSystem::default());
+    let mut a = app(&c, FakeSystem { batt: Some((82, false)), ..Default::default() });
     go_dock(&mut a, DockItem::System(1));
     press(&mut a, Action::A);
     let mut canvas = FakeCanvas::new(640, 480);
@@ -359,7 +361,20 @@ fn footer_centered_and_counter_in_the_middle() {
     // the first button's chip starts a little left of its letter
     assert!((left - (640 - right)).abs() <= 12, "left {left}, right {}", 640 - right);
     let count = canvas.texts.iter().find(|(t, _)| t == "1 / 12").unwrap().1;
-    assert!((count.x + count.w / 2 - 320).abs() <= 2, "{count:?}");
+    assert!((count.right() as f32 - 620.8).abs() <= 1.0, "right edge {count:?}");
+    // inside its line (418.7 to 441.7): under the focused name, over the hints
+    assert!(count.y >= 418 && count.bottom() <= 442, "{count:?}");
+    let name = canvas.texts.iter().find(|(s, _)| s == "Game 0000").unwrap().1;
+    assert!(name.bottom() <= 419, "name {name:?} over the counter's line");
+    // nothing of it left in the header
+    assert!(!canvas.texts.iter().any(|(t, r)| t.contains(" / ") && r.y < 50));
+    // the search results (a filter on, keyboard closed) keep the same line
+    a.search("game 000");
+    assert_eq!(a.grid.as_ref().unwrap().items.len(), 10);
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    let n = cv.texts.iter().find(|(t, _)| t == "1 / 10").map(|(_, r)| *r).expect("counter in the results");
+    assert!((n.right() as f32 - 620.8).abs() <= 1.0 && n.y >= 418, "{n:?}");
 }
 
 #[test]
@@ -422,10 +437,10 @@ fn battery_in_the_status_bar_of_every_screen() {
     press(&mut a, Action::A);
     a.draw(&mut canvas);
     assert!(canvas.has_text("82%"), "list");
-    // the counter sits left of the battery, both on the header line
+    // the battery on the header line; the counter is in its line above the hints (2.3)
     let pct = canvas.texts.iter().find(|(t, _)| t == "82%").unwrap().1;
     let count = canvas.texts.iter().find(|(t, _)| t == "1 / 3").unwrap().1;
-    assert!(count.right() < pct.x && pct.right() <= 640 && pct.y < 40, "{count:?} {pct:?}");
+    assert!(pct.right() <= 640 && pct.y < 40 && count.y > 400, "{count:?} {pct:?}");
     // a change redraws; the same reading does not
     assert!(a.handle(Ev::Battery(81, true)));
     assert!(!a.handle(Ev::Battery(81, true)));
@@ -458,24 +473,27 @@ fn grid_matches_the_prototype_ruler() {
     let title = a.lib.systems[1].name.clone();
     let t = canvas.texts.iter().find(|(s, _)| *s == title).unwrap().1;
     assert!(near(t.x, 28.0) && near(t.y, 11.2) && near(t.h, 28.0), "title {t:?}");
+    // the counter (2.3): its own line 418.7-441.7, right edge at 620.8, 19.2 px
     let count = canvas.texts.iter().find(|(s, _)| s == "2 / 12").unwrap().1;
-    assert!(near(count.y, 16.0) && near(count.h, 19.2) && (count.x + count.w / 2 - 320).abs() <= 1, "counter {count:?}");
+    assert!(near(count.right(), 620.8) && near(count.h, 19.2) && count.y >= 418 && count.bottom() <= 442, "counter {count:?}");
     let batt = canvas.texts.iter().find(|(s, _)| s == "82%").unwrap().1;
     assert!(near(batt.right(), 612.0) && near(batt.y, 16.0), "battery {batt:?}");
-    // the unfocused tiles: the first and the third of the first row
+    // the unfocused tiles: the first and the third of the first row; the grid lost the
+    // counter's 23 px line, still 2 rows (tiles 155.9 tall instead of 167.0)
     let tiles: Vec<_> = canvas.fills.iter().filter(|(_, col)| *col == a.theme.color("tile_bg")).map(|(r, _)| *r).collect();
     let first = tiles.iter().find(|r| near(r.x, 16.0)).copied().expect("first tile");
-    assert!(near(first.y, 56.4) && near(first.w, 143.6) && near(first.h, 167.0), "tile {first:?}");
+    assert!(near(first.y, 56.4) && near(first.w, 143.6) && near(first.h, 155.9), "tile {first:?}");
     let third = tiles.iter().find(|r| r.y == first.y && r.x > 300).copied().unwrap();
     assert!(near(third.x, 16.0 + 2.0 * (143.6 + 11.2)), "third {third:?}");
     let second_row = tiles.iter().find(|r| r.y > 200).copied().unwrap();
-    assert!(near(second_row.y, 56.4 + 167.0 + 11.2), "second row {second_row:?}");
+    assert!(near(second_row.y, 56.4 + 155.9 + 11.2), "second row {second_row:?}");
+    assert_eq!(a.rows, 2);
     // the focused tile: 3% larger, about its center
     let sel = canvas.fills.iter().find(|(_, col)| *col == a.theme.color("tile_bg_sel")).map(|(r, _)| *r).unwrap();
-    assert!(near(sel.w, 147.9) && near(sel.h, 172.0) && near(sel.y, 53.9), "focused {sel:?}");
-    // the focused name, 22.4 px in the band 408-441.7
+    assert!(near(sel.w, 147.9) && near(sel.h, 160.6) && near(sel.y, 54.1), "focused {sel:?}");
+    // the focused name, 22.4 px in the band 385.0-418.7
     let name = canvas.texts.iter().find(|(s, _)| s == "Game 0001").unwrap().1;
-    assert!(near(name.h, 22.4) && name.y >= 408 && name.bottom() <= 442, "name {name:?}");
+    assert!(near(name.h, 22.4) && name.y >= 385 && name.bottom() <= 419, "name {name:?}");
     // the hint circles
     let chip = canvas.fills.iter().find(|(r, col)| *col == a.theme.color("accent") && r.w == r.h && r.y > 440).map(|(r, _)| *r).unwrap();
     assert!(near(chip.w, 23.7) && near(chip.y, 449.6), "chip {chip:?}");
@@ -1753,7 +1771,8 @@ fn grid_shows_covers_only_and_the_focused_name_above_the_hints() {
     assert_eq!(names.len(), 1, "{names:?}");
     assert_eq!(names[0].0, "Game 0001");
     let hint = canvas.texts.iter().find(|(t, _)| t == "Select").unwrap();
-    assert!(names[0].1.y < hint.1.y && hint.1.y - names[0].1.y < 60, "{:?} {:?}", names[0].1, hint.1);
+    // (the counter's 23 px line sits between the name and the hints since 2.3)
+    assert!(names[0].1.y < hint.1.y && hint.1.y - names[0].1.y < 64, "{:?} {:?}", names[0].1, hint.1);
     assert!(canvas.has_text("2 / 12"));
     // a tile is a box: portrait, at least as tall as wide
     let tiles: Vec<_> = canvas.fills.iter().filter(|(r, col)| r.y > 40 && r.w > 100 && *col == a.theme.color("tile_bg")).collect();
