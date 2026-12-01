@@ -550,7 +550,8 @@ mod tests {
         (t, dir)
     }
 
-    const PARENT: &str = "[theme]\nid = \"parent\"\nextends = \"lume\"\n[systems.snes]\nicon_bg = \"#4f43ae\"\nicon_fg = \"#ffffff\"\nicon_sel_bg = \"#ffffff\"\nicon_sel_fg = \"#4f43ae\"\n";
+    // extends material-dark, which has no [systems]: only the tables of these tests count
+    const PARENT: &str = "[theme]\nid = \"parent\"\nextends = \"material-dark\"\n[systems.snes]\nicon_bg = \"#4f43ae\"\nicon_fg = \"#ffffff\"\nicon_sel_bg = \"#ffffff\"\nicon_sel_fg = \"#4f43ae\"\n";
 
     #[test]
     fn system_colors_inherit_one_key_at_a_time() {
