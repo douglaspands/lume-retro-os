@@ -589,7 +589,7 @@ Tema `lume-marcas` da imagem (en "Lume Brands", pt e es "Lume Marcas"; D12), ao 
 
 Ponto para a revisão: várias marcas ficam perto de 3:1 (vermelhos e azuis escuros sobre o azul-escuro do tile), e no foco o tom escurecido sobre o `#4DB3FF` também fica perto de 3:1. Se a leitura ficar fraca, a saída é pedir mais de 3:1 (por exemplo 4,5:1) e derivar tons mais afastados da marca.
 
-| Tema Lume Marcas (14.2) | **aprovação do usuário pendente** |
+| Tema Lume Marcas (14.2) | **aprovado pelo usuário em 2026-12-01**, com o piso de contraste de 3:1 |
 | :--- | :--- |
 | nes | `index.html?res=640x480&tema=lume-marcas&consoles=catalogo&dock=nes&idioma=pt-BR` |
 | snes | `index.html?res=640x480&tema=lume-marcas&consoles=catalogo&dock=snes&idioma=pt-BR` |
