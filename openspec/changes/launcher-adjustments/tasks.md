@@ -43,10 +43,12 @@ menu do sistema da `device-fixes` já mesclado.
 | 5.3 | 5.1, 5.2 | — | AG | opus | 2 | J1, J2 |
 | 6.1 | — | USUARIO | AG+PR | opus | 0 | |
 | 6.2 | — | GA36 | AG+PR | opus | 1 | J1 |
-| 6.3 | 6.1, 6.2 | — | AG | opus | 2 | J1, J2 |
+| 6.4 | 6.1 (revisão), 6.2 | — | AG | opus | 2 | J1 |
+| 6.3 | 6.1, 6.2, 6.4 | — | AG | opus | 2 | J1, J2 |
 | 7.1 | — | USUARIO | AG+PR | opus | 0 | |
 | 7.2 | `device-fixes` 3.4 | — | AG | opus | 1 | J1, J2 |
-| 7.3 | 7.1, 7.2 | — | AG | opus | 2 | J1, J2 |
+| 7.4 | 7.1 (revisão), 7.2 | — | AG | opus | 2 | J1 |
+| 7.3 | 7.1, 7.2, 7.4 | — | AG | opus | 2 | J1, J2 |
 | 8.1 | — | USUARIO | AG+PR | opus | 0 | |
 | 8.2 | 8.1, `device-fixes` 9.9 | — | AG | opus | 1 | J1, J2 |
 | 9.1 | — | — | AG | opus | 1 | J1, J2 |
@@ -60,7 +62,7 @@ menu do sistema da `device-fixes` já mesclado.
 | 13.2 | 13.1 | — | AG | opus | 3 | J1, J2 |
 | 14.1 | 1.4 | USUARIO | AG+PR | opus | 2 | J1, J2 |
 | 14.2 | 14.1, 2.2 | USUARIO | AG+PR | opus | 3 | J1, J2 |
-| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 7.3, 8.2, 9.1, 10.1, 11.2, 12.2, 12.3, 13.2, 14.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
+| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 7.3, 7.4, 8.2, 9.1, 10.1, 11.2, 12.2, 12.3, 13.2, 14.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
 
@@ -82,7 +84,7 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 **Ondas:**
 - Onda 0: 1.1, 1.4, 3.1, 5.1, 6.1, 7.1, 8.1 (AG, em paralelo; os protótipos terminam com a aprovação do usuário).
 - Onda 1: 1.3 (termina com a aprovação do usuário), 2.2, 3.2, 5.2, 6.2, 7.2, 8.2, 9.1, 10.1, 11.1 e 12.1 (protótipos, terminam com a aprovação do usuário).
-- Onda 2: 2.1, 2.3, 3.3, 5.3, 6.3, 7.3, 11.2, 12.2, 12.3, 13.1 e 14.1 (protótipos, terminam com a aprovação do usuário).
+- Onda 2: 2.1, 2.3, 3.3, 5.3, 6.4, 6.3, 7.4, 7.3, 11.2, 12.2, 12.3, 13.1 e 14.1 (protótipos, terminam com a aprovação do usuário).
 - Onda 3: 13.2 e 14.2, depois 4.1 (build dos pacotes, fila única de CPU).
 - Onda 4: 4.2 (janela J1). Onda 5: 4.3 (janela J2).
 
@@ -122,15 +124,17 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 
 ## 6. Wi-Fi completo nas Configurações (P-66, incluído pelo usuário em 2026-11-18)
 
-- [ ] 6.1 Protótipo do painel Wi-Fi: ligar e desligar, rede conectada (nome e endereço), procurar redes (nome, sinal, cadeado), redes salvas com Conectar e Esquecer, e o teclado da tela para a senha (maiúsculas, números e símbolos, mostrada como pontos); temas, três idiomas, régua a 640x480. Verificação: o usuário aprova no navegador.
+- [ ] 6.1 (**Revisão pedida pelo usuário em 2026-12-01**, "facilitar o cadastro de senha e poder esquecer as conexões para começar de novo"; escolhido: (a) **cadastro pelo cartão**: um arquivo de texto que o usuário escreve no PC em `ROMS/system/network/` (nome da rede e senha), lido ao abrir o painel e ao ligar o Wi-Fi, que vira rede salva e conecta sozinha, com o `LEIA-ME` dizendo o formato e o painel dizendo onde pôr o arquivo; (b) **WPS**: a linha "Conectar pelo botão WPS" (aperta o botão do roteador, conecta sem senha, com contagem e falha clara); (c) **teclado USB ou Bluetooth** digitando direto no campo da senha; (d) **senha visível ao digitar** por padrão no teclado da tela (Select esconde); (e) **"Esquecer todas as redes"** no fim do painel, com a confirmação "Sim" em cima e "Não" em foco embaixo, mantendo o Esquecer de uma rede.) Protótipo do painel Wi-Fi: ligar e desligar, rede conectada (nome e endereço), procurar redes (nome, sinal, cadeado), redes salvas com Conectar e Esquecer, e o teclado da tela para a senha (maiúsculas, números e símbolos, mostrada como pontos); temas, três idiomas, régua a 640x480. Verificação: o usuário aprova no navegador.
 - [ ] 6.2 Acesso à rede pelo usuário `game`: conferir no GA36 se o `nmcli` liga, procura, conecta e apaga sem polkit e se as redes sobrevivem ao reboot; senão, o ajudante root `lume-netd` (verbos fixos, socket em `/run/lume/`, senha por stdin ou arquivo `0600`, nunca em argumento nem log); autoconexão no boot e quando o adaptador aparece, fora do caminho do boot. Verificação: testes com backend falso (lista, conectar, senha errada, esquecer, argv sem a senha). Feito (2026-12-01): o `nmcli` funciona sem polkit, mas o perfil some no reboot (`/etc` na RAM), então entrou o `lume-netd`, com as redes em `ROMS/system/network/`; senhas em texto no cartão exFAT aceitas pelo usuário (opção a). Falta a prova com o dongle (J1).
-- [ ] 6.3 `lume-ui`, painel Wi-Fi e teclado da tela, com as chamadas numa thread com tempo limite. Verificação: testes de tela com o backend falso; no aparelho (J1), conectar com o dongle RTL8821CU, reboot com a rede salva, e a prova do SSH pela rede (código novo derruba o antigo, `root` sem senha recusado).
+- [ ] 6.4 `lume-netd` e `lume-core::wifi` para a revisão da 6.1: (a) importar o arquivo de rede do cartão (formato da 6.1, validado como o `valid_psk`; arquivo ruim é recusado com uma linha no log sem a senha; o importado vira rede salva e o arquivo de entrada sai do cartão); (b) o verbo `wps` (WPS por botão, pelo `wpa_supplicant`/NetworkManager, com tempo limite) que salva a rede obtida; (c) o verbo `forget-all` (apaga todas as redes salvas no cartão e no NetworkManager). Verificação: testes com backend falso (arquivo válido, inválido, sem senha no log nem em argv; WPS ok, tempo esgotado; esquecer todas); no aparelho (J1), uma rede pelo arquivo do cartão e o WPS num roteador que tenha.
+- [ ] 6.3 `lume-ui`, painel Wi-Fi e teclado da tela, com as chamadas numa thread com tempo limite; com a revisão da 6.1 (cadastro pelo cartão, WPS, teclado físico no campo da senha, senha visível, Esquecer todas). Verificação: testes de tela com o backend falso; no aparelho (J1), conectar com o dongle RTL8821CU, reboot com a rede salva, e a prova do SSH pela rede (código novo derruba o antigo, `root` sem senha recusado).
 
 ## 7. Bluetooth nas Configurações, com foco em fone (P-67, incluído pelo usuário em 2026-11-18)
 
-- [ ] 7.1 Protótipo do painel Bluetooth: ligar e desligar, pareados (Conectar, Desconectar, Esquecer), procurar só a pedido (15 s, fones primeiro), escolher = parear, confiar e conectar. Verificação: o usuário aprova no navegador.
+- [ ] 7.1 (**Revisão pedida pelo usuário em 2026-12-01**, "facilitar o pareamento e poder esquecer as conexões para começar de novo"; escolhido: (a) **"Parear fone" e "Parear controle"**, linhas fixas no painel: a busca começa sozinha e pareia, confia e conecta o primeiro aparelho daquele tipo em modo de pareamento, sem escolher na lista, com o passo "Coloque o aparelho em modo de pareamento" na tela; a lista completa continua em "Procurar aparelhos"; (b) **busca automática ao abrir o painel** (os 15 s de hoje, sem pedir); (c) **reconectar sozinho** ao último fone e aos controles pareados ao ligar o console ou o Bluetooth (pede a 7.4); (d) **"Esquecer todos os aparelhos"** no fim do painel, com a confirmação "Sim" em cima e "Não" em foco embaixo, mantendo o Esquecer de um aparelho.) Protótipo do painel Bluetooth: ligar e desligar, pareados (Conectar, Desconectar, Esquecer), procurar só a pedido (15 s, fones primeiro), escolher = parear, confiar e conectar. Verificação: o usuário aprova no navegador.
 - [ ] 7.2 Som no fone Bluetooth com `bluez-alsa` (sem PulseAudio nem PipeWire): o ALSA padrão vai para o fone enquanto conectado e volta ao alto-falante quando ele cai, sem reiniciar o jogo; as teclas de volume mexem no fone (uma saída a mais na escala da `device-fixes` 3.4); latência do A2DP medida. Verificação: testes com backend falso da troca de saída; no aparelho (J1), som do launcher e de um jogo no fone e a volta ao alto-falante.
-- [ ] 7.3 `lume-ui`, painel Bluetooth; um controle pareado pelo painel continua virando o jogador seguinte. Verificação: testes de tela com backend falso; no aparelho (J1), parear um fone e um controle.
+- [ ] 7.4 Pareamentos do Bluetooth no cartão e reconexão (achado de 2026-12-01: nada guarda o `/var/lib/bluetooth`, então os pareamentos se perdem no reboot, como as redes antes do `lume-netd`): os pareamentos do BlueZ guardados no cartão (pasta em `ROMS/system/`, restaurada antes do `bluetoothd` subir, fora do caminho do boot, P-58) e gravados a cada pareamento ou esquecimento; reconexão automática do último fone e dos controles ao ligar o Bluetooth; o pedido "esquecer todos" (apaga os pareamentos no cartão e no BlueZ); o modo "parear o primeiro de um tipo" da 7.1 (a). Verificação: testes com backend falso (guardar, restaurar, esquecer todos, primeiro fone em modo de pareamento escolhido, controle ignorado no modo fone); no aparelho (J1), parear um fone, reboot e o fone volta sozinho.
+- [ ] 7.3 `lume-ui`, painel Bluetooth; um controle pareado pelo painel continua virando o jogador seguinte; com a revisão da 7.1 (Parear fone e Parear controle, busca ao abrir, Esquecer todos). Verificação: testes de tela com backend falso; no aparelho (J1), parear um fone e um controle.
 
 ## 8. Modo avançado: acesso completo ao RetroArch (P-101, incluído pelo usuário em 2026-11-18)
 
