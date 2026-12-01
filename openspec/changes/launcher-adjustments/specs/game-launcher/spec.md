@@ -106,7 +106,7 @@ O boot MUST mostrar o splash do Lume no lugar das mensagens do sistema, do prime
 - **THEN** o tempo de boot até o launcher não aumenta em relação ao boot sem ele, e o log do boot tem as mesmas linhas
 
 ### Requirement: Slots de save state e avisos na tela
-O menu do jogo MUST oferecer mais slots de save state por jogo, cada um com a imagem, a data e a hora, na quantidade e na forma aprovadas no protótipo. Durante o jogo, gravar, carregar ou trocar de slot, pelo menu do Lume ou pelos atalhos do Fn, MUST mostrar um aviso curto do Lume com o slot e o resultado, também quando a ação falha (slot vazio, erro de gravação). O aviso MUST ser desenhado pelo sistema, não pelo RetroArch. Um runner sem save state MUST NOT mostrar esses avisos.
+O menu do jogo MUST oferecer slots de save state sem número máximo, numa lista rolável, cada um com a imagem, a data e a hora, e MUST permitir apagar um slot depois de uma confirmação. O menu do Lume durante o jogo MUST oferecer gravar o estado, carregar o estado e escolher o slot atual, além dos atalhos do Fn. Durante o jogo, gravar, carregar ou trocar de slot, pelo menu do Lume ou pelos atalhos do Fn, MUST mostrar um aviso curto do Lume com o slot e o resultado, também quando a ação falha (slot vazio, erro de gravação). O aviso MUST ser desenhado pelo sistema, não pelo RetroArch. Um runner sem save state MUST NOT mostrar esses avisos.
 
 #### Scenario: Gravar pelo atalho
 - **WHEN** o usuário aperta Fn+R1 num jogo do RetroArch
@@ -119,6 +119,14 @@ O menu do jogo MUST oferecer mais slots de save state por jogo, cada um com a im
 #### Scenario: Vários slots no menu do jogo
 - **WHEN** o usuário abre os save states de um jogo com vários estados gravados
 - **THEN** cada slot aparece com a imagem, a data e a hora em que foi gravado
+
+#### Scenario: Gravar pelo menu do Lume
+- **WHEN** o usuário abre o menu do Lume num jogo do RetroArch, escolhe o Slot 3 e depois "Gravar estado"
+- **THEN** o menu fecha, o estado do jogo é gravado no Slot 3 e aparece o aviso "Estado gravado" com o Slot 3
+
+#### Scenario: Apagar um slot
+- **WHEN** o usuário apaga um slot na lista de save states e confirma com "Sim"
+- **THEN** o estado e a imagem do slot saem do cartão e o slot some da lista; com "Não", nada muda
 
 ## MODIFIED Requirements
 

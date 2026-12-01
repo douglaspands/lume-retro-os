@@ -206,9 +206,19 @@ O que falhar vira tarefa desta change; o que exigir change própria vira P-NN.
   `lume-input`, decidido no protótipo; o slot vai ao RetroArch pelo comando de rede
   (`STATE_SLOT_PLUS`/`MINUS` ou equivalente, conferidos no RetroArch fixado).
 - O menu do jogo mostra mais slots, com a imagem, a data e a hora do arquivo, dentro do registro
-  de core (D7 da `lume-launcher`); a quantidade (número máximo ou lista rolável) se decide no
-  protótipo (12.1).
-- Runner sem save state: nenhum aviso.
+  de core (D7 da `lume-launcher`). Decisão do usuário (2026-12-01): **lista rolável, sem
+  máximo**, com "Novo slot" (a variação `&slots=lista` do protótipo 12.1).
+- Todas as opções de save state ficam à mão (usuário, 2026-12-01), não só pelos atalhos:
+  - o menu do Lume no jogo (`lume-run/src/menu.rs`, desenhado pelo `lume-menu`) ganha
+    **Gravar estado**, **Carregar estado** e a **escolha do slot atual** (◀ Slot N ▶), com os
+    mesmos avisos dos atalhos; a ação fecha o menu e volta ao jogo antes de gravar, para a
+    imagem do slot ser a do jogo e não a do menu;
+  - a lista de slots do launcher (`lume-ui`) **apaga um slot**, com a confirmação de sempre
+    ("Sim" em cima, "Não" embaixo com o foco); o Auto também pode ser apagado; a imagem e o
+    arquivo do estado saem juntos;
+  - o menu reserva do RetroArch (`LUME_MENU`, patch 0012) não ganha esses itens: ele só existe
+    quando o `lume-menu` falha, e o caminho dele continua curto.
+- Runner sem save state: nenhum aviso e nenhum dos itens de estado no menu.
 
 ## Risks / Trade-offs
 

@@ -679,11 +679,14 @@ Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do 
 3. "Começar aqui" num slot vazio (grade) / "Novo slot" (lista): manter? Recomendação: **sim**, é o jeito de escolher onde o Fn+R1 grava sem entrar no jogo primeiro.
 4. Canto do aviso e tempos (2 s; 1,5 s na troca; 3 s na falha)? Recomendação: **inferior esquerdo** e esses tempos.
 5. Fn+◀▶ para trocar de slot, e Fn+▲▼ livres? Recomendação: **sim**.
-6. Fica para depois (não está no protótipo): apagar um slot pelo menu, gravar e carregar também pelo menu do Lume (hoje ele só tem Voltar ao jogo, Encerrar, Reiniciar e Menu do RetroArch).
+6. ~~Fica para depois: apagar um slot pelo menu, gravar e carregar também pelo menu do Lume.~~ Respondida em 2026-12-01: entra nesta change (tarefa 12.1, itens d a f).
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+Decisões do usuário em 2026-12-01 ("todas as opções de save state disponíveis"): **lista rolável** (a grade sai); **apagar slot** na lista, com confirmação; o **menu do Lume no jogo** ganha Gravar estado, Carregar estado e ◀ Slot N ▶. O protótipo ainda precisa dessas três partes (revisão da 12.1).
+
+| Aprovação do usuário no navegador a 640x480 | pendente (revisão d–f) |
 | :--- | :--- |
-| Variação dos slots (grade fixa ou lista rolável) | pendente (recomendação: grade fixa, Auto + 9) |
+| Variação dos slots (grade fixa ou lista rolável) | **lista rolável** (usuário, 2026-12-01) |
+| Apagar slot e itens de estado no menu do Lume | decididos (usuário, 2026-12-01); tela no protótipo pendente |
 | Posição e tempos do aviso | pendente (recomendação: canto inferior esquerdo; 2 s, 1,5 s, 3 s) |
 | Atalho Fn+◀▶ e a linha da dica | pendente (recomendação: sim) |
 
