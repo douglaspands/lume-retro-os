@@ -18,7 +18,7 @@
       ld_game: 'Jogo de exemplo', ld_sys: 'Console de exemplo',
       /* launcher-adjustments 11.1: boot splash hint and the launcher placeholder (carregamento.html) */
       ld_r2: 'console', ld_dock: 'Launcher (Dock)',
-      fav:'Favoritos', set: 'Configurações', setsub: 'Ajustes do aparelho', games: 'jogos', files: 'Arquivos', shots: 'Capturas', imgs: 'imagens',
+      fav:'Favoritos', set: 'Configurações', setsub: 'Ajustes do aparelho', games: 'jogos', game: 'jogo', files: 'Arquivos', shots: 'Capturas', imgs: 'imagens',
       sel: 'Selecionar', back: 'Voltar', move: 'Navegar', view: 'Ver', openf: 'Abrir', up: 'Subir', adj: '◀ ▶ para ajustar', open: 'A para abrir',
       play: 'Iniciar', state: 'Iniciar de um save state', nosave: 'sem saves', favAdd: 'Incluir em favoritos', favDel: 'Remover dos favoritos',
       emu: 'Emulador', aspect: 'Aspecto', coreAspect: 'Do core', shader: 'Shader',
@@ -62,7 +62,7 @@
       ld_game: 'Sample game', ld_sys: 'Sample console',
       /* launcher-adjustments 11.1: boot splash hint and the launcher placeholder (carregamento.html) */
       ld_r2: 'console', ld_dock: 'Launcher (Dock)',
-      fav:'Favorites', set: 'Settings', setsub: 'Device settings', games: 'games', files: 'Files', shots: 'Screenshots', imgs: 'images',
+      fav:'Favorites', set: 'Settings', setsub: 'Device settings', games: 'games', game: 'game', files: 'Files', shots: 'Screenshots', imgs: 'images',
       sel: 'Select', back: 'Back', move: 'Move', view: 'View', openf: 'Open', up: 'Up', adj: '◀ ▶ to adjust', open: 'A to open',
       play: 'Start', state: 'Start from save state', nosave: 'no saves', favAdd: 'Add to favorites', favDel: 'Remove from favorites',
       emu: 'Emulator', aspect: 'Aspect', coreAspect: 'Core', shader: 'Shader',
@@ -106,7 +106,7 @@
       ld_game: 'Juego de ejemplo', ld_sys: 'Consola de ejemplo',
       /* launcher-adjustments 11.1: boot splash hint and the launcher placeholder (carregamento.html) */
       ld_r2: 'consola', ld_dock: 'Launcher (Dock)',
-      fav:'Favoritos', set: 'Ajustes', setsub: 'Ajustes del equipo', games: 'juegos', files: 'Archivos', shots: 'Capturas', imgs: 'imágenes',
+      fav:'Favoritos', set: 'Ajustes', setsub: 'Ajustes del equipo', games: 'juegos', game: 'juego', files: 'Archivos', shots: 'Capturas', imgs: 'imágenes',
       sel: 'Seleccionar', back: 'Volver', move: 'Navegar', view: 'Ver', openf: 'Abrir', up: 'Subir', adj: '◀ ▶ para ajustar', open: 'A para abrir',
       play: 'Iniciar', state: 'Iniciar desde save state', nosave: 'sin saves', favAdd: 'Añadir a favoritos', favDel: 'Quitar de favoritos',
       emu: 'Emulador', aspect: 'Aspecto', coreAspect: 'Del core', shader: 'Shader',

@@ -514,7 +514,7 @@ fn dock_ruler(name: &str, theme: Option<&str>) {
     assert!(near(star.w, 172.8 * 0.42), "star {star:?}");
     let name = canvas.texts.iter().find(|(s, _)| s == "Favorites").unwrap().1;
     assert!(near(name.y, 306.3) && near(name.h, 33.6), "name {name:?}");
-    let sub = canvas.texts.iter().find(|(s, _)| s.ends_with(" games")).unwrap().1;
+    let sub = canvas.texts.iter().find(|(s, _)| s.ends_with(" games") || s.ends_with(" game")).unwrap().1;
     assert!(near(sub.y, 348.2) && near(sub.h, 22.4), "subtitle {sub:?}");
     // the battery: the one spot of every screen (the list's), not the prototype's Dock spot
     let batt = canvas.texts.iter().find(|(s, _)| s == "82%").unwrap().1;
@@ -1686,7 +1686,8 @@ fn search_screen_types_erases_and_closes() {
     // the screen shows the typed text, the live count and its own hints
     a.draw(&mut canvas);
     assert!(canvas.has_text("Z"));
-    assert!(canvas.has_text("1 games"));
+    assert!(canvas.has_text("1 game"), "one result: singular");
+    assert!(!canvas.has_text("1 games"));
     assert!(canvas.has_text("OK"));
     assert!(!canvas.has_text("Search"), "the grid hints are not drawn under the search");
     // last row: space, backspace, clear, OK

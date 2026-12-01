@@ -510,6 +510,12 @@ impl<S: SystemAdapter> App<S> {
         self.texts.get(key).to_string()
     }
 
+    /// "1 game" / "N games" in the launcher's language (the three languages share the rule:
+    /// singular only for exactly one).
+    pub fn games_count(&self, n: usize) -> String {
+        format!("{n} {}", self.tr(if n == 1 { "game" } else { "games" }))
+    }
+
     fn build_dock(&mut self) {
         self.dock = std::iter::once(DockItem::Favorites)
             .chain((0..self.lib.systems.len()).map(DockItem::System))
@@ -2234,9 +2240,9 @@ impl<S: SystemAdapter> App<S> {
         let name_y = (line + 6.544 * em).round() as i32;
         c.text(&name, w / 2, name_y, name_px, th.color("fg"), Align::Center, w - 2 * em as i32);
         let sub = match self.dock[self.dock_focus] {
-            DockItem::System(s) => format!("{} {}", self.lib.systems[s].index.len(), self.tr("games")),
-            DockItem::Favorites => format!("{} {}", self.lib.favorites().len(), self.tr("games")),
-            DockItem::Recent => format!("{} {}", self.lib.recents(RECENT_MAX).len(), self.tr("games")),
+            DockItem::System(s) => self.games_count(self.lib.systems[s].index.len()),
+            DockItem::Favorites => self.games_count(self.lib.favorites().len()),
+            DockItem::Recent => self.games_count(self.lib.recents(RECENT_MAX).len()),
             DockItem::Settings => self.tr("dock_settings_sub"),
         };
         c.text(&sub, w / 2, name_y + (2.62 * em).round() as i32, sub_px, th.color("muted"), Align::Center, w - 2 * em as i32);
@@ -2505,7 +2511,7 @@ impl<S: SystemAdapter> App<S> {
         let right = if batt_x < w - e(1.75) { batt_x - e(1.0) } else { w - e(1.0) };
         let field = Rect::new(e(1.0), e(0.5), right - e(1.0), e(2.4));
         c.fill(field, th.em("radius_item", w).min(field.h / 2), th.color("panel_bg_opaque"));
-        let count_txt = format!("{count} {}", self.tr("games"));
+        let count_txt = self.games_count(count);
         let cw = c.text_width(&count_txt, status_px);
         c.text(&count_txt, field.right() - e(1.0), field.y + (field.h - status_px as i32) / 2, status_px, th.color("muted"), Align::Right, cw + 1);
         let room = field.w - e(3.0) - cw;

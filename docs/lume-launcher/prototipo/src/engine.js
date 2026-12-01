@@ -33,6 +33,7 @@
   if (['pt-BR', 'en', 'es'].includes(QS.get('idioma'))) P.lang = QS.get('idioma');   // review override, not saved
   if (/^\d+x\d+$/.test(QS.get('res') || '')) env.res = QS.get('res');
   const t = k => i18n.t(P.lang, k);
+  const nGames = n => n + ' ' + t(n === 1 ? 'game' : 'games');   // singular only for one, in the three languages
   /* launcher-adjustments 3.1 · clock (P-102). pos = review variant (a: next to the battery, b: top left, c: centred);
      on = the "Mostrar relógio" setting (saved); set = the time was ever set (false = never: no clock, even when on).
      Review overrides (not saved): &relogio=a|b|c|off, &hora=nunca (never set) or &hora=HH:MM (frozen, for the ruler). */
@@ -267,11 +268,11 @@
       el.classList.toggle('sel', d === 0);
     }
     const it = dockItems()[S.dock]; let name, sub;
-    if (it.kind === 'fav') { name = t('fav'); sub = favList().length + ' ' + t('games'); }
+    if (it.kind === 'fav') { name = t('fav'); sub = nGames(favList().length); }
     else if (it.kind === 'set') { name = t('set'); sub = t('setsub'); }
     else if (it.kind === 'shots') { name = t('shots'); sub = data.shots.length + ' ' + t('imgs'); }
     else if (it.kind === 'files') { name = t('files'); sub = '/' + files.rootName; }
-    else { name = it.c.sub; sub = gamesOf(it.id).length + ' ' + t('games'); }
+    else { name = it.c.sub; sub = nGames(gamesOf(it.id).length); }
     $('#dock-label h1').textContent = name; $('#dock-label p').textContent = sub;
     hints($('#s-dock .hints'), [['◀▶', t('move')], ['A', t('sel')], ['Fn', t('menuHint')]]);   // D19: the Fn hint in the Dock footer
     status();
@@ -337,7 +338,7 @@
   function openSearch() { S.kb = { text: S.q || '', r: 1, c: 0 }; renderKb(); $('#o-kb').classList.add('on'); }
   function renderKb() {
     const kb = S.kb, n = filterGames(kbBase(), kb.text).length;                  // contagem ao vivo, a cada letra
-    $('#o-kb').innerHTML = `<div class="kq"><span class="kt">${esc(kb.text)}<i class="cur"></i></span><span class="kc">${n} ${t('games')}</span></div><div class="kk">` +
+    $('#o-kb').innerHTML = `<div class="kq"><span class="kt">${esc(kb.text)}<i class="cur"></i></span><span class="kc">${nGames(n)}</span></div><div class="kk">` +
       KB_ROWS.map((row, r) => `<div class="kr">${row.map((k, c) => `<span class="key${k.length > 1 ? ' w' : ''}${r === kb.r && c === kb.c ? ' sel' : ''}">${kbLabel(k)}</span>`).join('')}</div>`).join('') + '</div><div class="hints"></div>';
     hints($('#o-kb .hints'), [['A', t('sel')], ['B', 'OK']]);
   }
