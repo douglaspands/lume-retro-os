@@ -39,11 +39,13 @@ Medido no protótipo (`prototipo/index.html`) a 640x480, escala 1:1 (px da tela 
 
 | Elemento | x | y | largura | altura | Fonte / cor |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| Barra de status | 0 | 0 | 640 | 37,4 | 19,2 px (`--fs-s`), padding 6,7 / 17,3 px |
-| Grupo da bateria (ícone + texto), 82% | 533,2 | 6,7 | 89,5 | 24,0 | cor `--fg` do tema, espaço entre os dois 6,7 px |
-| Ícone da bateria | 533,2 | 9,6 | 39,1 | 18,2 | viewBox 30x14, 1 unidade = 1,3 px |
-| Texto da porcentagem, 82% | 579,0 | 6,7 | 43,7 | 24,0 | 19,2 px, números tabulares |
-| Marca de carga (raio) dentro do ícone | 546,8 | 13,0 | 9,5 | 11,5 | cor `--fg`, contorno de 1,1 unidade na cor `--bg` do tema |
+| Barra de status (cabeçalho do Dock) | 0 | 0 | 640 | 53,2 | 19,2 px (`--fs-s`), altura de linha 1,1, padding lateral 17,3 px; mesma altura do cabeçalho da grade, capturas e arquivos (1,9 × 28 px); margem de baixo −15,8 px, então a área do Dock continua começando em y 37,4 |
+| Grupo da bateria (ícone + texto), 82% | 533,2 | 16,0 | 89,5 | 21,1 | cor `--fg` do tema, espaço entre os dois 6,7 px |
+| Ícone da bateria | 533,2 | 17,5 | 39,1 | 18,2 | viewBox 30x14, 1 unidade = 1,3 px |
+| Texto da porcentagem, 82% | 579,0 | 16,0 | 43,7 | 21,1 | 19,2 px, números tabulares |
+| Marca de carga (raio) dentro do ícone | 546,8 | 20,9 | 9,5 | 11,5 | cor `--fg`, contorno de 1,1 unidade na cor `--bg` do tema |
+
+**Altura unificada (change `launcher-adjustments`, decisão 3.1(a) do usuário, 2026-11-30; medido em 2026-11-30):** o cabeçalho do Dock passou a ter a altura do cabeçalho da grade, então a bateria, o relógio e os ícones de Wi-Fi/Bluetooth do Dock ficam no mesmo y das outras telas: o texto desce 9,3 px (y 6,7 → 16,0, altura 24,0 → 21,1, pela altura de linha 1,1 da grade) e o ícone da bateria 7,9 px (y 9,6 → 17,5). O x não muda (bateria do Dock em 533,2; na grade 522,3, pelo padding lateral de 1 em da fonte de 28 px). Os ícones do Dock, o nome em foco e as dicas não se movem (área do Dock em y 37,4, item em foco em y 89,1, nome em y 306,2, dicas em y 441,7, iguais aos de antes). Valores antigos do Dock: barra 37,4 de altura, grupo y 6,7 (altura 24,0), ícone y 9,6, raio y 13,0. As Configurações têm cabeçalho menor (fonte 22,4 px, 42,5 de altura) e a bateria delas fica em y 10,7, x 527,9.
 | Aviso de bateria fraca (toast), en | 214,0 | 365,7 | 212,0 | 47,2 | 22,4 px (`--fs-m`), fundo `toast-bg` e texto `toast-fg` do tema, 4 s |
 | Aviso, pt-BR ("Bateria fraca 5%") | centrado | 365,7 | 221,5 | 47,2 | idem |
 | Aviso, es ("Batería baja 5%") | centrado | 365,7 | 211,2 | 47,2 | idem |
@@ -148,12 +150,15 @@ Medido no protótipo a 640x480, escala 1:1, em 2026-11-18, pelos retângulos do 
 
 | Elemento | x | y | largura | altura | Fonte / cor |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| Relógio A na Dock | 463,1 | 6,7 | 54,8 | 24,0 | 19,2 px; a bateria fica em x 533,2 (89,5 x 24,0) |
-| Relógio A na grade, busca e Configurações | 452,2 | 16,0 | 54,8 | 21,1 | idem; a bateria nesses cabeçalhos fica em x 522,3, y 16,0 (89,7 x 21,1) |
-| Relógio B na Dock | 17,3 | 6,7 | 54,8 | 24,0 | os ícones de Wi-Fi e Bluetooth passam a começar em x 87,4 |
-| Relógio B na grade, busca e Configurações | 28,0 | 16,0 | 54,8 | 21,1 | o título passa a começar em x 99,6 |
-| Relógio C na Dock | 292,6 | 6,7 | 54,8 | 24,0 | centro da tela (320) |
-| Relógio C na grade, busca e Configurações | 292,6 | 16,0 | 54,8 | 21,1 | idem |
+| Relógio A na Dock | 463,1 | 16,0 | 54,8 | 21,1 | 19,2 px; a bateria fica em x 533,2, y 16,0 (89,5 x 21,1). Antes da decisão (a) de 2026-11-30: y 6,7, altura 24,0 |
+| Relógio A na grade e busca | 452,2 | 16,0 | 54,8 | 21,1 | idem; a bateria nesses cabeçalhos fica em x 522,3, y 16,0 (89,7 x 21,1) |
+| Relógio A nas Configurações | 457,8 | 10,7 | 54,8 | 21,1 | cabeçalho de 42,5 px (fonte 22,4 px); bateria em x 527,9, y 10,7 (medido em 2026-11-30; a linha antiga juntava as Configurações à grade) |
+| Relógio B na Dock | 17,3 | 16,0 | 54,8 | 21,1 | os ícones de Wi-Fi e Bluetooth passam a começar em x 87,4 (y 16,0). Antes: y 6,7, altura 24,0 |
+| Relógio B na grade e busca | 28,0 | 16,0 | 54,8 | 21,1 | o título passa a começar em x 99,6 |
+| Relógio B nas Configurações | 22,4 | 10,7 | 54,8 | 21,1 | idem |
+| Relógio C na Dock | 292,6 | 16,0 | 54,8 | 21,1 | centro da tela (320). Antes: y 6,7, altura 24,0 |
+| Relógio C na grade e busca | 292,6 | 16,0 | 54,8 | 21,1 | idem |
+| Relógio C nas Configurações | 292,6 | 10,7 | 54,8 | 21,1 | idem |
 | Lista das Configurações: "Mostrar relógio" (depois de Tela; com Wi-Fi e Bluetooth ligados) | 16 | 185,7 | 255,4 | 26,7 | 16,8 px; "Acertar a hora" em y 214,0; passo 28,3; a lista tem 12 itens e termina em y 382,3 |
 | Painel "Mostrar relógio": linhas Ligado / Desligado | 298,5 | 81,6 e 105,4 | 311,1 | 23,8 | 16 px, a escolhida em `sel-bg`; nota "A hora ainda não foi acertada…" quando nunca acertada |
 | Painel "Acertar a hora": painel | 284,2 | 44,1 | 339,8 | 391,2 | como os outros painéis |
@@ -437,7 +442,7 @@ Protótipo: `prototipo/index.html`. O "Modo avançado" é o **último item das C
 - **Desligar → direto, sem confirmação (recomendado):** volta à trava na hora, com o aviso curto "Avançado: Desligado"; é a volta ao estado seguro, não perde nada e se desfaz com o mesmo item. Para comparar, `&avdesl=confirma` mostra a variante com confirmação ("Desligar o modo avançado?", "O menu do RetroArch volta a ficar no Menu rápido.", "Vale a partir do próximo jogo.", Desligar em cima, Cancelar com o foco).
 - **Aviso curto** depois de mudar: "Avançado: Ligado" / "Avançado: Desligado" (en "Advanced: On/Off", es "Avanzado: Activado/Desactivado"), uma linha nos três idiomas.
 
-**Parâmetros da URL** (somados aos de cima; o estado vindo da URL não é gravado): `&tela=adv|adv-on|adv-confirm|adv-confirm-off|adv-toast-on|adv-toast-off`, `&avancado=on|off` (estado inicial), `&avextra=ra,lang,notif,ssh,power` (quais candidatos aparecem no aviso, na ordem dada) ou `&avextra=none`, `&avdesl=confirma` (desligar também pede confirmação). Temas: `&tema=lume|material-escuro|material-claro` (o tema `lume`, os `DEFAULTS` de `src/themes.js`, entrou no `index.html` por `temas/lume.js`, depois dos Material, então o padrão do protótipo continua o Material escuro). Exemplo: `index.html?res=640x480&tema=lume&idioma=pt-BR&tela=adv-confirm`.
+**Parâmetros da URL** (somados aos de cima; o estado vindo da URL não é gravado): `&tela=adv|adv-on|adv-confirm|adv-confirm-off|adv-toast-on|adv-toast-off`, `&avancado=on|off` (estado inicial), `&avextra=ra,lang,notif,ssh,power` (quais candidatos aparecem no aviso, na ordem dada) ou `&avextra=none`, `&avdesl=confirma` (desligar também pede confirmação). Temas: `&tema=lume|material-escuro|material-claro` (o tema `lume` entrou no `index.html` por `temas/lume.js`, depois dos Material; era os `DEFAULTS` de `src/themes.js` e, desde a 1.3, espelha o `theme.toml` da imagem, então o padrão do protótipo continua o Material escuro). Exemplo: `index.html?res=640x480&tema=lume&idioma=pt-BR&tela=adv-confirm`.
 
 **Onde editar os candidatos:** `ADV_EXTRA_ALL` no `src/engine.js` (bloco "launcher-adjustments 8.1") e as chaves `advX_<id>` nos três dicionários do `src/i18n.js`.
 
@@ -484,3 +489,59 @@ Regras desenhadas:
 | :--- | :--- |
 | Candidatos que o modo libera | pendente (decidir quais dos 5 entram; recomendação: `ra` e `notif` sim, `lang` não, `ssh` e `power` para depois) |
 | Desligar com ou sem confirmação | pendente (recomendação: sem confirmação) |
+
+## Dock com as cores de cada console (change `launcher-adjustments`, tarefa 1.3; D5, D6)
+
+Protótipo: `prototipo/index.html`. O tema `lume` do protótipo (`temas/lume.js`) agora espelha o `themes/lume/theme.toml` da imagem: herda do Material escuro (formas, tamanhos, posições), tem os tons azuis do Lume TV nos tokens gerais e a tabela `systems` com as cores por console da tarefa 1.4, copiada do `[systems.*]` (os nomes usam `-` onde o TOML usa `_`). Os dois arquivos precisam ficar iguais; nenhum valor é derivado.
+
+- **Desenho:** o tile do sistema usa `icon-bg` e a sigla `icon-fg`; em foco, `icon-sel-bg` e `icon-sel-fg` (o par invertido). A resolução é a do `lume-ui` (D6), uma chave por vez: `systems.<id>.<chave>` do tema e da cadeia `extends`, depois o token geral. No protótipo, `Lume.themes.systemTokens(tema, id)` devolve só as chaves do sistema, e o `buildDock` as põe no próprio item (as outras herdam do palco).
+- **Sem tabela** (gb, gbc, gba, pcengine, pcenginecd, atari2600, arcade, ports, e Favoritos, Arquivos, Capturas e Configurações): os tokens gerais do tema, `icon_bg` `#1A252F` com `icon_fg` `#F2F5F7`; em foco `#4DB3FF` com `#0F171E`.
+- **Temas Material:** sem tabela; todos os itens com a cor geral, como antes (conferido: nenhum item recebe cor própria, um só conjunto de cores no Material escuro, `#2B2930`/`#E6E0E9`, foco `#4F378B`/`#EADDFF`).
+- **Sem logotipos:** o protótipo mostra a sigla do catálogo (`abbr` do `systems.json`); nenhum arquivo de logo entra no repositório. Com um `catalog.js` local que tenha logos, o `<img>` ainda usa o `logo-filter` do tema e não a cor do sistema (a máscara pintada com `icon_fg` é do `lume-ui`, D6).
+- **Validação no protótipo** (como D6): chave fora das quatro vira aviso no console e é ignorada; cor inválida vira erro e a chave cai para a herdada.
+
+**Parâmetros da URL** (somados aos de cima; não são gravados): `&consoles=catalogo` mostra os 22 sistemas do catálogo da imagem (`lume-games` `systems.json`: id, nome e sigla, sem jogos reais) no lugar dos 4 de demonstração; `&dock=<id do sistema>` abre o Dock com o foco nele. Exemplos (servir a pasta `prototipo/` por HTTP):
+- Lume: `index.html?res=640x480&tema=lume&consoles=catalogo&dock=snes&idioma=pt-BR` (trocar `dock=` por `nes`, `megadrive`, `cps1`, `neogeo`, `psx`, `love`, `gba`).
+- Material escuro (comparação, uma cor só): `index.html?res=640x480&tema=material-escuro&consoles=catalogo&dock=snes&idioma=pt-BR`.
+- Idiomas: `&idioma=en` e `&idioma=es` (só o nome em foco, "24 juegos" e as dicas mudam; as siglas e as cores não). Outras telas: `&res=854x480` e `&res=720x720`.
+
+### Cores por sistema (do `theme.toml`)
+
+Contraste pela fórmula do WCAG 2.x, calculado no protótipo em 2026-11-30. "Fundo" é o contraste do tile (`icon_bg`) contra o `bg` do tema (`#0F171E`), só para informação (o teste da 1.4 exige 3:1 entre sigla e tile).
+
+| Sistema (sigla) | `icon_bg` / `icon_fg` | Foco `icon_sel_bg` / `icon_sel_fg` | Contraste sigla/tile (foco igual) | Tile/fundo | Fonte (comentário do `theme.toml`) |
+| :--- | :--- | :--- | ---: | ---: | :--- |
+| nes (NES) | `#e60012` / `#ffffff` | `#ffffff` / `#e60012` | 4,80 | 3,76 | vermelho do logo Nintendo em www.nintendo.co.jp (folha de estilo do site) |
+| snes (SNES) | `#4f43ae` / `#ffffff` | `#ffffff` / `#4f43ae` | 7,65 | 2,36 | **não confirmada**: roxo do logo norte-americano do Super NES, do exemplo da D6; sem guia de marca nem arquivo oficial |
+| mastersystem (SMS), gamegear (GG), sg1000 (SG), megadrive (MD), segacd (SCD), sega32x (32X) | `#117bbd` / `#ffffff` | `#ffffff` / `#117bbd` | 4,57 | 3,95 | logo SEGA no cabeçalho de www.sega.co.jp (vetor, `#117bbd`); o mesmo azul para todos os Sega |
+| cps1 (CPS1), cps2 (CPS2), cps3 (CPS3) | `#15359e` / `#fdd400` | `#fdd400` / `#15359e` | 7,17 | 1,75 | ícone do logo CAPCOM em www.capcom.com (raster amostrado; marca US 85538272 reivindica azul e amarelo) |
+| neogeo (NEO) | `#0080bf` / `#ffffff` | `#ffffff` / `#0080bf` | 4,34 | 4,17 | logo NEOGEO mini em snk-corp.co.jp/us/neogeomini (vetor; o dourado `#828056` ficou de fora, abaixo de 3:1) |
+| psx (PS1) | `#0070d1` / `#ffffff` | `#ffffff` / `#0070d1` | 4,95 | 3,65 | logo PlayStation na barra de www.playstation.com (vetor, `#0070d1`) |
+| love (LÖVE) | `#e74a99` / `#ffffff` | `#ffffff` / `#e74a99` | 3,60 | 5,03 | ícone do LÖVE no pacote oficial love2d.org/logos.zip (metade rosa; branco no azul `#27aae1` fica abaixo de 3:1) |
+| sem tabela (gb, gbc, gba, pcengine, pcenginecd, atari2600, arcade, ports) | `#1A252F` / `#F2F5F7` | `#4DB3FF` / `#0F171E` | 14,21 (foco 7,93) | 1,16 | tokens gerais do tema Lume |
+
+Pontos para a revisão: o tile dos CPS (1,75) e o tile geral (1,16) quase somem contra o fundo, como os tiles gerais de hoje; o foco de quase todos os sistemas com tabela é **branco**, então o item em foco se distingue pelo tamanho (×1,8) e pela cor da sigla, não pela cor do tile.
+
+### Régua a 640x480
+
+Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage` dividido pela escala; origem no canto superior esquerdo; 1em = 16 px), tema Lume, `&consoles=catalogo`. As cores não mudam nenhum retângulo: o Material escuro e o Lume dão a mesma régua do Dock (o Lume herda as formas e tamanhos dele), e o idioma só muda o texto.
+
+| Elemento | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Cabeçalho (barra de status) | 0 | 0 | 640 | 53,2 | ver "Barra de status" acima (altura unificada, decisão 3.1(a)) |
+| Bateria, 82% | 533,2 | 16,0 | 89,5 | 21,1 | 19,2 px, `fg` |
+| Relógio B / A / C | 17,3 / 463,1 / 292,6 | 16,0 | 54,8 | 21,1 | 19,2 px negrito, `fg` |
+| Área do Dock | 0 | 37,4 | 640 | 404,3 | igual à de antes da mudança do cabeçalho |
+| Item em foco (ex.: SNES, PS1, NES) | 233,6 | 89,1 | 172,8 | 172,8 | escala 1,8 de 6 em; `icon-sel-bg` do sistema; sigla 26,9 px × 1,8 (48,4 px) peso 800 em `icon-sel-fg` |
+| Vizinhos (foco PS1: NEO e LÖVE) | 95,5 e 414,4 | 116,9 | 130,1 | 130,1 | `icon-bg` / `icon-fg` do sistema |
+| Segundos vizinhos (foco PS1: CPS3 e PORTS) | 6,0 e 552,5 | 148,4 | 81,5 | 81,5 | idem, opacidade 0,68 |
+| Nome em foco | 16 | 306,2 | 608 | 38,6 | 33,6 px (`--fs-xl`), `fg` |
+| Contagem ("24 jogos") | 16 | 348,2 | 608 | 27 | 22,4 px, `muted` |
+| Rodapé (◀▶ Navegar, A Selecionar, Fn Menu) | 0 | 441,7 | 640 | 38,3 | 19,2 px; en: dicas em x 164,1 / 282,1 / 391,4 |
+
+Outras telas: a 854x480 a régua vertical é a mesma (item em foco em x 340,6); a 720x720 tudo escala 1,125 (cabeçalho 59,8, bateria y 18,0, área do Dock y 42,1, item em foco 194,4 em y 168,9, rodapé y 677,6). Nada corta nem sobrepõe nas três.
+
+| Aprovação do usuário no navegador a 640x480 | pendente |
+| :--- | :--- |
+| Cor do SNES (fonte não confirmada) | pendente (manter o roxo do exemplo da D6 ou tirar o snes da tabela) |
+| Altura unificada do cabeçalho do Dock (3.1(a)) | ajustada em 2026-11-30; aprovação pendente, junto com a da 3.1 |
