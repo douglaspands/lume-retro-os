@@ -23,8 +23,12 @@ pub fn aspect_index(name: &str) -> Option<u32> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Slot {
+    /// start from the state of RetroArch slot N
     N(u32),
+    /// start from the Auto state
     Auto,
+    /// "New slot": from the beginning, with RetroArch slot N as the current one
+    Fresh(u32),
 }
 
 pub struct Request {
@@ -115,6 +119,8 @@ pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path:
                 extra.extend(set("savestate_auto_load=true"));
                 extra.extend(set("state_slot=0"));
             }
+            // "New slot": nothing loaded, Fn+R1 saves to the new slot
+            Some(Slot::Fresh(n)) => extra.extend(set(&format!("state_slot={n}"))),
             None => extra.extend(set("state_slot=0")),
         }
         // an empty shader is "None" chosen over a console default
@@ -256,6 +262,10 @@ mod tests {
         let auto = game(&d, &cat, &ra, "gba", "G.gba", &eff("gpsp", None, None), Some(Slot::Auto));
         assert!(auto.argv.contains(&"savestate_auto_load=true".to_string()));
         assert!(auto.argv.contains(&"state_slot=0".to_string()));
+        // "New slot": the current slot is the new one, nothing is loaded
+        let fresh = game(&d, &cat, &ra, "gba", "G.gba", &eff("gpsp", None, None), Some(Slot::Fresh(4)));
+        assert!(fresh.argv.contains(&"state_slot=4".to_string()));
+        assert!(!fresh.argv.contains(&"-e".to_string()) && !fresh.argv.contains(&"savestate_auto_load=true".to_string()));
     }
 
     #[test]

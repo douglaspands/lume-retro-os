@@ -11,6 +11,7 @@ pub mod library;
 pub mod lru;
 #[cfg(feature = "sdl")]
 pub mod sdl;
+pub mod slots;
 pub mod state;
 pub mod system;
 pub mod theme;
