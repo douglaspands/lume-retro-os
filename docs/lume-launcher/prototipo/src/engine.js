@@ -106,6 +106,7 @@
       <label title="Atalhos: F1 (toque = menu do sistema, segurar = dica), F2/F3 (Fn+Volume), F4 (Fn+Select)"><button id="fntap" type="button">Fn toque</button> <button id="fnhold" type="button" title="Segure o botão do mouse para ver a dica">Fn segurar</button> <button id="fnup" type="button">Fn+Vol ▲</button> <button id="fndn" type="button">Fn+Vol ▼</button> <button id="fnrep" type="button">Fn+Select</button></label>
       ${BR.toolsHtml()}
       <label title="Inventa save states (com miniatura) em alguns jogos que não têm, para avaliar a tela"><input type="checkbox" id="demo"> Save states de demonstração</label>
+      <label title="12.1: variação da tela de slots (também &slots=grade|lista)">Slots <select id="ssvar"><option value="grade">grade fixa (10)</option><option value="lista">lista rolável</option></select></label>
       <label title="Mostra a tela no tamanho físico aproximado de 3,5 polegadas, para avaliar legibilidade"><input type="checkbox" id="real"> Tamanho real 3,5″</label>
       <label title="Densidade de pixels do seu monitor (ex.: 24″ Full HD ≈ 92, 27″ QHD ≈ 109)">ppi do monitor <input type="number" id="ppi" min="50" max="400"></label>
     </div>
@@ -382,6 +383,14 @@
     `<div class="opt${i === cur ? ' sel' : ''}${o.dis ? ' dis' : ''}"><span class="l">${o.th ? `<img class="sth" alt="" src="${o.th}">` : ''}<span class="lt">${o.l}</span></span><span class="v${o.ovr ? ' ov' : ''}">${o.cyc && i === cur ? '‹ ' + o.v + ' ›' : (o.v || '')}</span></div>`).join('');
   function renderMenu() {
     const m = S.menu;
+    /* 12.1: the save state slots take a sheet of their own (src/slots.js) */
+    const ssOn = !!(m.slots && window.Lume.slots);
+    $('#o-menu').classList.toggle('ss', ssOn); $('#o-menu .sheet').classList.toggle('ss', ssOn);
+    if (ssOn) {
+      const o = eff(m.g), list = m.sample || savesOf(m.g, o.core);
+      $('#o-menu .sheet').innerHTML = window.Lume.slots.html(m, { t, title: m.g.title, core: o.core, list });
+      return;
+    }
     if (m.kind === 'adv') return renderAdvConfirm(m);   // 8.1: vertical confirmation with the warning
     if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
       const rs = m.kind === 'reset', st = m.kind === 'settime';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1)
@@ -417,6 +426,14 @@
   }
   function menuKey(k) {
     const m = S.menu;
+    if (m.slots && window.Lume.slots) {                // 12.1: slot screen keys (src/slots.js)
+      const r = window.Lume.slots.key(m, k);
+      if (r === 'back') { if (m.sample) closeMenu(); else { m.slots = false; m.i = 1; renderMenu(); } }
+      else if (r && r.slot) launch(m.g, r.slot);
+      else if (r && r.fresh) launch(m.g, null, t('ss_freshNote').replace('{n}', window.Lume.slots.label(t, r.fresh)));
+      else renderMenu();
+      return;
+    }
     if (k === 'U') { m.i = (m.i + m.opts.length - 1) % m.opts.length; renderMenu(); }
     else if (k === 'D') { m.i = (m.i + 1) % m.opts.length; renderMenu(); }
     else if ((k === 'L' || k === 'R') && m.opts[m.i] && m.opts[m.i].cyc) { cycleOpt(m, m.opts[m.i].k, k === 'R' ? 1 : -1); renderMenu(); }
@@ -442,12 +459,13 @@
       } else if (o.k.startsWith('slot:')) launch(m.g, o.k.slice(5));
     }
   }
-  function launch(g, slot) {
+  function launch(g, slot, note) {                    // note (12.1): the caption of "start here" on an empty slot
     closeMenu(); S.launching = true;
     const el = $('#launch');
     const o = eff(g);                                  // o que o runner receberia: core, aspecto e, se for RetroArch, shader
     const cfg = [o.core, o.aspect === 'core' ? t('coreAspect') : '4:3'].concat(data.isRetroarch(o.core) && o.shader !== 'none' ? [t('sh_' + o.shader)] : []).join(' · ');
-    el.innerHTML = `${t('launching')} <b>${esc(g.title)}</b>${slot ? '<br><small>' + slotName(slot) + '</small>' : ''}<small>${cfg}</small><small>${t('launchNote')}</small>`;
+    const cap = note || (slot ? (window.Lume.slots ? window.Lume.slots.label(t, slot) : slotName(slot)) : '');
+    el.innerHTML = `${t('launching')} <b>${esc(g.title)}</b>${cap ? '<br><small>' + esc(cap) + '</small>' : ''}<small>${cfg}</small><small>${t('launchNote')}</small>`;
     el.classList.add('on');
     setTimeout(() => { el.classList.remove('on'); S.launching = false; }, 1800);
   }
@@ -937,6 +955,8 @@
     w.onchange = () => { env.wifi = w.checked; save('dwifi', env.wifi); renderAll(); };
     b.onchange = () => { env.bt = b.checked; save('dbt', env.bt); renderAll(); };
     const dm = $('#demo'); dm.checked = env.demo; dm.onchange = () => { env.demo = dm.checked; save('demo', env.demo); renderAll(); };
+    const sv = $('#ssvar'), SL = window.Lume.slots;   // 12.1 slot screen variation (not saved)
+    if (sv && SL) { sv.value = SL.state.variant; sv.onchange = () => { SL.state.variant = sv.value; if (S.menu && S.menu.slots) { S.menu.i = 0; renderMenu(); } }; }
     const rl = $('#real'), pp = $('#ppi'); rl.checked = env.real; pp.value = env.ppi;
     rl.onchange = () => { env.real = rl.checked; save('real', env.real); applyRes(); };
     pp.onchange = () => { env.ppi = Math.max(50, Math.min(400, +pp.value || 96)); save('ppi', env.ppi); applyRes(); };
@@ -1000,6 +1020,16 @@
     else if (n === 'adv-confirm') { ADV.on = false; go('adv'); advToggle(); }
     else if (n === 'adv-confirm-off') { ADV.on = true; ADV.offAsks = true; go('adv'); advToggle(); }
     else if (n === 'adv-toast-on' || n === 'adv-toast-off') { ADV.on = n === 'adv-toast-on'; go('adv'); toast(t(ADV.on ? 'advOnDone' : 'advOffDone'), 3600000); }
+    /* 12.1 · save state slots of a sample game ("Jogo de exemplo", drawn pictures), over the Dock: no catalog game on screen */
+    else if (/^slots-(grade|lista)/.test(n || '')) {
+      const SL = window.Lume.slots, c = CONSOLES[0], v = n.split('-')[1], x = n.split('-')[2] || '';
+      SL.state.variant = v; const sv = $('#ssvar'); if (sv) sv.value = v;
+      const g = { id: 'sample:slots', cid: c.id, abbr: c.abbr, title: t('ss_sample'), img: null, saves: [] };
+      const sample = SL.sampleSaves(x === 'nenhum' ? 'none' : x === 'muitos' ? 'many' : '');
+      /* focus: grade -> Slot 1 (vazio: Slot 4, empty); lista -> Slot 1 (novo: "New slot"; muitos: Slot 10, scrolled) */
+      const i = v === 'grade' ? (x === 'vazio' ? 4 : x === 'nenhum' ? 1 : 1) : (x === 'novo' ? 0 : x === 'muitos' ? 11 : 2);
+      S.menu = { g, i, slots: true, sample }; renderMenu(); $('#o-menu').classList.add('on');
+    }
     const cs = $('#cardst'); if (cs) cs.value = CARD.run;
   }
 

@@ -12,7 +12,7 @@ for (const l of langs) {
   if (missing.length || empty.length) { bad++; console.log(`${l}: faltando [${missing.join(', ')}] vazias [${empty.join(', ')}]`); }
 }
 /* chaves usadas no motor, no formato t('chave'), precisam existir (as dinâmicas, como t('sh_' + x), são conferidas por prefixo) */
-const src = ['engine.js', 'bluetooth.js', 'wifi.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')).join('\n');   // panels split out of the engine count too
+const src = ['engine.js', 'bluetooth.js', 'wifi.js', 'slots.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')).join('\n');   // panels split out of the engine count too
 const used = new Set([...src.matchAll(/\bt\('([A-Za-z_-]+)'\)/g)].map(m => m[1]));
 const unknown = [...used].filter(k => !all.has(k));
 if (unknown.length) { bad++; console.log('chaves usadas no engine.js e ausentes no dicionário: ' + unknown.join(', ')); }

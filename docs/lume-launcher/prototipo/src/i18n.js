@@ -164,6 +164,28 @@
     }
   };
   for (const l in BT) Object.assign(dict[l], BT[l]);
+  /* launcher-adjustments 12.1 · save state slots (src/slots.js) and the notices over the game (jogo.html); one block so it merges cleanly */
+  const SS = {
+    'pt-BR': {
+      ss_title: 'Save states', ss_nav: 'Navegar', ss_start: 'Iniciar', ss_fresh: 'Começar aqui', ss_empty: 'Vazio', ss_new: 'Novo slot',
+      ss_newNote: 'O jogo começa do início; Fn+R1 grava no {n}.', ss_freshNote: 'Do início, gravando no {n}',
+      ss_saved: 'Estado gravado', ss_loaded: 'Estado carregado', ss_failEmpty: 'Nada para carregar', ss_failWrite: 'Não foi possível gravar',
+      ss_writeErr: 'erro no cartão', ss_slotHint: 'Trocar de slot', ss_sample: 'Jogo de exemplo'
+    },
+    'en': {
+      ss_title: 'Save states', ss_nav: 'Navigate', ss_start: 'Start', ss_fresh: 'Start here', ss_empty: 'Empty', ss_new: 'New slot',
+      ss_newNote: 'The game starts from the beginning; Fn+R1 saves to {n}.', ss_freshNote: 'From the start, saving to {n}',
+      ss_saved: 'State saved', ss_loaded: 'State loaded', ss_failEmpty: 'Nothing to load', ss_failWrite: 'Could not save',
+      ss_writeErr: 'card error', ss_slotHint: 'Change slot', ss_sample: 'Sample game'
+    },
+    'es': {
+      ss_title: 'Estados guardados', ss_nav: 'Navegar', ss_start: 'Iniciar', ss_fresh: 'Empezar aquí', ss_empty: 'Vacío', ss_new: 'Slot nuevo',
+      ss_newNote: 'El juego empieza desde el principio; Fn+R1 guarda en el {n}.', ss_freshNote: 'Desde el principio, guardando en el {n}',
+      ss_saved: 'Estado guardado', ss_loaded: 'Estado cargado', ss_failEmpty: 'Nada que cargar', ss_failWrite: 'No se pudo guardar',
+      ss_writeErr: 'error en la tarjeta', ss_slotHint: 'Cambiar de slot', ss_sample: 'Juego de ejemplo'
+    }
+  };
+  for (const l in SS) Object.assign(dict[l], SS[l]);
   Lume.i18n = {
     langs: [['pt-BR', 'Português (Brasil)'], ['en', 'English'], ['es', 'Español']],
     dict,
