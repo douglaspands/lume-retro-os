@@ -145,8 +145,11 @@ pub fn backlight_value(pct: u8, max: u64, ceiling: Option<u64>) -> u64 {
 
 /// The level folder on the card (`ROMS/system/audio`, frozen in docs/LAUNCHER.md).
 pub const LEVEL_DIR: &str = "/storage/system/audio";
-/// The active output written by the jack service (R36S); absent: the speaker.
+/// The active output written by the jack service (R36S) and by btaudio ("bluetooth" while a
+/// headset is the output, launcher-adjustments 7.2); absent: the speaker.
 pub const OUTPUT_FILE: &str = "/run/lume/audio/output";
+/// The program that applies a level to the Bluetooth headset ("btaudio volume <pct>").
+pub const BTAUDIO: &str = "/usr/libexec/lume/btaudio";
 
 /// The mixer of the board, from the lume-input profile (the same lines lume-input reads, so
 /// the Settings row and the volume keys move the same control on the same scale).
@@ -171,6 +174,8 @@ pub struct Mixer {
     pub old: Option<(String, volume::Control)>,
     pub level_dir: PathBuf,
     pub output_file: PathBuf,
+    /// `btaudio`: applies the level while the output is a Bluetooth headset
+    pub btaudio: PathBuf,
 }
 
 /// The words of a profile line after its key: the control (every word before the first
@@ -226,6 +231,7 @@ pub fn board_mixer(profile: &Path) -> Option<Mixer> {
                     old: None,
                     level_dir: LEVEL_DIR.into(),
                     output_file: OUTPUT_FILE.into(),
+                    btaudio: BTAUDIO.into(),
                 });
             }
             "mixer_scale" => scale = control_of(&rest.split_whitespace().map(String::from).collect::<Vec<_>>()),
@@ -261,10 +267,15 @@ pub fn this_board_mixer() -> Option<Mixer> {
 }
 
 impl Mixer {
-    /// The active output: "headphones" when the jack service says so, else "speaker".
+    /// The active output: "headphones" when the jack service says so, "bluetooth" while a
+    /// headset is the output (btaudio, launcher-adjustments 7.2), else "speaker".
     pub fn output_name(&self) -> &'static str {
         let text = std::fs::read_to_string(&self.output_file).unwrap_or_default();
-        if text.trim() == "headphones" { "headphones" } else { "speaker" }
+        match text.trim() {
+            "headphones" => "headphones",
+            "bluetooth" => "bluetooth",
+            _ => "speaker",
+        }
     }
 
     /// The control description of the active output (task 13.4): the headphones one while the
@@ -274,6 +285,10 @@ impl Mixer {
             (Some(h), "headphones") => Some(h),
             _ => self.scale.as_ref(),
         }
+    }
+
+    fn bluetooth(&self) -> bool {
+        self.output_name() == "bluetooth"
     }
 
     fn level_file(&self) -> PathBuf {
@@ -290,6 +305,11 @@ impl Mixer {
     /// it is not at its 0 dB, else the control's own position, else 70%; without a scale,
     /// amixer's own percent.
     pub fn level_with(&self, sget: impl Fn(&str) -> Option<String>) -> Option<u8> {
+        if self.bluetooth() {
+            // a headset (7.2): its saved level, 70% the first time; the board's mixer is not it
+            let saved = std::fs::read_to_string(self.level_file()).ok();
+            return Some(saved.as_deref().and_then(parse_level).unwrap_or(volume::DEFAULT_PCT as u8));
+        }
         let Some(scale) = self.scale_of_output() else { return parse_percent(&sget(&self.ctl)?) };
         if let Some(v) = std::fs::read_to_string(self.level_file()).ok().as_deref().and_then(parse_level) {
             return Some(v);
@@ -303,8 +323,12 @@ impl Mixer {
         Some(own.map_or(volume::DEFAULT_PCT, |raw| volume::pct_from_raw(scale, raw)) as u8)
     }
 
-    /// The amixer "sset" argument lists that apply a level (after "-c <card> -q sset").
+    /// The amixer "sset" argument lists that apply a level (after "-c <card> -q sset"); none
+    /// while the output is a Bluetooth headset (btaudio applies it, `set`).
     pub fn set_args(&self, pct: u8) -> Vec<Vec<String>> {
+        if self.bluetooth() {
+            return Vec::new();
+        }
         let Some(scale) = self.scale_of_output() else {
             return vec![vec![self.ctl.clone(), format!("{}%", pct.min(100))]];
         };
@@ -326,6 +350,13 @@ impl Mixer {
 
     /// Applies a level to the mixer and, with a scale, saves it for the active output.
     pub fn set(&self, pct: u8) {
+        if self.bluetooth() {
+            let _ = Command::new(&self.btaudio).args(["volume", &pct.min(100).to_string()]).status();
+            if let Err(e) = self.save(pct) {
+                lume_core::log::line("lume-ui", &format!("volume not saved: {e}"));
+            }
+            return;
+        }
         for args in self.set_args(pct) {
             let _ = Command::new("amixer").args(["-c", &self.card, "-q", "sset"]).args(&args).status();
         }
@@ -802,5 +833,34 @@ mod tests {
         std::fs::write(&r.output_file, "speaker\n").unwrap();
         assert_eq!(r.level_with(sget), Some(58));
         assert_eq!(profile_mixer("vm").set_args(40), vec![s(&["Master", "40%"])]);
+    }
+
+    #[test]
+    fn a_bluetooth_headset_has_its_own_level_applied_by_btaudio() {
+        // launcher-adjustments 7.2: "bluetooth" in the output file (btaudio) is one more output
+        // on the same scale: level-bluetooth, 70% the first time, applied by "btaudio volume"
+        // and never by the board's amixer
+        use std::os::unix::fs::PermissionsExt;
+        for board in ["ga36", "r36s"] {
+            let mut m = temp_mixer(board, &format!("bt-{board}"));
+            let dir = m.output_file.parent().unwrap().to_path_buf();
+            let log = dir.join("btaudio.log");
+            let fake = dir.join("btaudio");
+            std::fs::write(&fake, format!("#!/bin/sh\necho \"$*\" >> \"{}\"\n", log.display())).unwrap();
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+            m.btaudio = fake;
+            m.save(40).unwrap();                       // the wired output's level
+            std::fs::write(&m.output_file, "bluetooth\n").unwrap();
+            assert_eq!(m.output_name(), "bluetooth");
+            assert_eq!(m.level_with(|_| panic!("no amixer for the headset")), Some(70));
+            assert!(m.set_args(55).is_empty());
+            m.set(55);
+            assert_eq!(std::fs::read_to_string(&log).unwrap(), "volume 55\n");
+            assert_eq!(std::fs::read_to_string(m.level_dir.join("level-bluetooth")).unwrap(), "55\n");
+            assert_eq!(m.level_with(|_| None), Some(55));
+            // the headset dropped: the wired level is untouched
+            std::fs::write(&m.output_file, "speaker\n").unwrap();
+            assert_eq!(m.level_with(|_| None), Some(40));
+        }
     }
 }

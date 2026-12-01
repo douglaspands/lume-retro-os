@@ -1,0 +1,301 @@
+From: Lume Retro OS
+Subject: [PATCH] alsathread: follow the output behind the default device (Bluetooth headset)
+
+A Bluetooth headset (bluez-alsa, launcher-adjustments 7.2) is an output that
+comes and goes while a game runs. The device RetroArch opens stays "default";
+lume's btaudio service rewrites the ALSA configuration file that says where
+"default" goes (the headset while it is connected, the speaker otherwise) and
+the frontend script lists that file in ALSA_CONFIG_PATH. ALSA rereads its
+configuration when a file of that list changes, but only on the next
+snd_pcm_open: a stream already open stays where it was, and upstream the
+worker ended on the first write error, so the game went on without sound
+when the headset dropped.
+
+  worker, while playing  once a second asks ALSA whether its configuration
+                         changed (snd_config_update: a stat of each file of
+                         ALSA_CONFIG_PATH, only alsa.conf without the
+                         variable); if so, asks the main loop to open the
+                         driver again (audio_driver_state_t.lume_reroute)
+  worker, write error    the device went away (-ENODEV, -EBADFD) or failed:
+                         the stream is closed and "lost" instead of ending
+                         the worker; the fifo is still drained at the period
+                         rate, so a blocking write never waits on a dead
+                         device, and the main loop opens the driver again
+                         once the configuration changed (the service routed
+                         the default device back to the speaker) or after
+                         3 s (the same output came back, or the device's own
+                         error)
+  reopen after a stop    (patch 0016) a stream opened again at another rate
+                         or sample format than the first open (the default
+                         device moved while the game was stopped) is closed:
+                         the driver's resampler and samples do not fit it,
+                         and playing them would sound wrong; the main loop
+                         opens the driver again instead (upstream 0016 only
+                         warned and played at the wrong rate)
+  runloop_iterate        lume_reroute: CMD_EVENT_AUDIO_REINIT on the main
+                         thread, what the menu does when the audio device
+                         setting changes; the new output gets its own rate
+                         and format
+
+Without ALSA_CONFIG_PATH (Bluetooth never turned on) nothing changes for the
+speaker but the stat of alsa.conf once a second; a write error, which ended
+the sound for the rest of the run, now reopens the driver after 3 s.
+
+diff --git a/audio/audio_driver.h b/audio/audio_driver.h
+--- a/audio/audio_driver.h
++++ b/audio/audio_driver.h
+@@ -261,6 +261,12 @@ typedef struct
+     * main thread: one word, no lock. */
+    volatile unsigned lume_short_periods;
+    bool lume_short_periods_counted;
++
++   /* Lume: the output behind the audio device changed (a Bluetooth headset
++    * connected or dropped, audio/drivers/alsathread.c): the main loop opens
++    * the audio driver again (runloop_iterate, CMD_EVENT_AUDIO_REINIT).
++    * Set by the driver's thread, cleared by the main thread. */
++   volatile bool lume_reroute;
+ } audio_driver_state_t;
+
+ bool audio_driver_enable_callback(void);
+diff --git a/audio/drivers/alsathread.c b/audio/drivers/alsathread.c
+--- a/audio/drivers/alsathread.c
++++ b/audio/drivers/alsathread.c
+@@ -24,6 +24,8 @@
+
+ #include <rthreads/rthreads.h>
+ #include <queues/fifo_queue.h>
++#include <features/features_cpu.h>
++#include <retro_timers.h>
+ #include <string/stdstring.h>
+ #include <asm-generic/errno.h>
+
+@@ -440,6 +442,12 @@ microphone_driver_t microphone_alsathread = {
+ #define ALSA_THREAD_PARK_WAIT_STEPS 5
+ #define ALSA_THREAD_PARK_WAIT_STEP_US 100000
+
++/* Lume: how often the worker asks ALSA whether its configuration changed
++ * (the default device moved to another output), and how long a lost stream
++ * waits for that change before the driver is opened again anyway. */
++#define ALSA_THREAD_ROUTE_CHECK_US 1000000
++#define ALSA_THREAD_LOST_WAIT_US 3000000
++
+ typedef struct alsa_thread
+ {
+    alsa_thread_info_t info;
+@@ -457,10 +465,46 @@ typedef struct alsa_thread
+    scond_t *park_cond;
+    bool park_request;
+    bool parked;
++   /* Lume: the output behind the device can change while the game runs (a
++    * Bluetooth headset connects or drops; the device stays "default", the
++    * ALSA configuration says where it goes). has_float is the sample format
++    * of the first open, which the whole driver keeps. A stream that fails
++    * (its device went away) is lost: closed, the fifo still drained at the
++    * period rate so the game never waits, until the main loop opens the
++    * driver again (audio_driver_state_t.lume_reroute). Both times are
++    * cpu_features_get_time_usec(). The worker owns lost and the times;
++    * the reopen clears lost while the worker is parked. */
++   bool has_float;
++   bool lost;
++   retro_time_t lost_since;
++   retro_time_t route_checked;
+    bool nonblock;
+    bool is_paused;
+ } alsa_thread_t;
+
++/* Lume: true once a second at most, when ALSA reread its configuration
++ * because a file of ALSA_CONFIG_PATH changed (lume's btaudio service
++ * rewrites the one that routes the default device). Without that variable
++ * only alsa.conf is watched, and it never changes. */
++static bool alsa_thread_route_changed(alsa_thread_t *alsa, retro_time_t now)
++{
++   if (now - alsa->route_checked < ALSA_THREAD_ROUTE_CHECK_US)
++      return false;
++   alsa->route_checked = now;
++   return snd_config_update() > 0;
++}
++
++/* Lume: asks the main loop to open the audio driver again (runloop.c). */
++static void alsa_thread_reroute(const char *why)
++{
++   audio_driver_state_t *audio_st = audio_state_get_ptr();
++
++   if (audio_st->lume_reroute)
++      return;
++   RARCH_LOG("[ALSA] %s: the audio driver opens again.\n", why);
++   audio_st->lume_reroute = true;
++}
++
+ static void alsa_worker_thread(void *data)
+ {
+    alsa_thread_t *alsa = (alsa_thread_t*)data;
+@@ -523,6 +567,33 @@ static void alsa_worker_thread(void *data)
+          buf_size = alsa->info.stream_info.period_size;
+       }
+
++      /* Lost stream: what the game writes is dropped at the period rate, so
++       * a blocking write never waits on a device that is gone, and the main
++       * loop opens the driver again once the output changed, or after
++       * ALSA_THREAD_LOST_WAIT_US (the same output came back, or an error
++       * of the device itself). */
++      if (alsa->lost)
++      {
++         retro_time_t now = cpu_features_get_time_usec();
++         unsigned period_ms = alsa->rate
++            ? (unsigned)(alsa->info.stream_info.period_frames * 1000 / alsa->rate)
++            : 10;
++
++         slock_lock(alsa->info.fifo_lock);
++         avail     = FIFO_READ_AVAIL(alsa->info.buffer);
++         fifo_size = MIN(alsa->info.stream_info.period_size, avail);
++         fifo_read(alsa->info.buffer, buf, fifo_size);
++         scond_signal(alsa->info.cond);
++         slock_unlock(alsa->info.fifo_lock);
++
++         if (alsa_thread_route_changed(alsa, now))
++            alsa_thread_reroute("Output changed after the stream was lost");
++         else if (now - alsa->lost_since >= ALSA_THREAD_LOST_WAIT_US)
++            alsa_thread_reroute("Stream lost");
++         retro_sleep(period_ms ? period_ms : 1);
++         continue;
++      }
++
+       slock_lock(alsa->info.fifo_lock);
+       avail     = FIFO_READ_AVAIL(alsa->info.buffer);
+       fifo_size = MIN(alsa->info.stream_info.period_size, avail);
+@@ -554,18 +625,35 @@ static void alsa_worker_thread(void *data)
+             RARCH_ERR("[ALSA] [playback thread %u] Failed to recover from error: %s.\n",
+                thread_id,
+                snd_strerror(frames));
+-            break;
++            frames = -ENODEV;
+          }
+-
+-         continue;
++         else
++            continue;
+       }
+-      else if (frames < 0)
++
++      if (frames < 0)
+       {
++         /* Lume: the device went away (a Bluetooth headset dropped:
++          * -ENODEV or -EBADFD) or failed. Upstream the worker ended here and
++          * the game went on without sound; now the stream is closed and lost,
++          * and the main loop opens the driver again (above). */
+          RARCH_ERR("[ALSA] [playback thread %u] Error writing audio to device: %s.\n",
+             thread_id,
+             snd_strerror(frames));
+-         break;
++         slock_lock(alsa->info.cond_lock);
++         alsa_free_pcm(alsa->info.pcm);
++         alsa->info.pcm  = NULL;
++         alsa->lost      = true;
++         alsa->lost_since = cpu_features_get_time_usec();
++         slock_unlock(alsa->info.cond_lock);
++         primed          = false;
++         continue;
+       }
++
++      /* Lume: the default device moved to another output (a headset
++       * connected): the main loop opens the driver again on it. */
++      if (alsa_thread_route_changed(alsa, cpu_features_get_time_usec()))
++         alsa_thread_reroute("Output changed");
+    }
+
+ end:
+@@ -601,6 +689,8 @@ static void alsa_thread_free(void *data)
+          slock_unlock(alsa->info.cond_lock);
+       }
+       alsa_thread_free_info_members(&alsa->info);
++      /* Lume: after the join, so the ended worker cannot ask again. */
++      audio_state_get_ptr()->lume_reroute = false;
+       if (alsa->park_cond)
+          scond_free(alsa->park_cond);
+       free(alsa->device);
+@@ -630,6 +720,8 @@ static void *alsa_thread_init(const char *device,
+    alsa->device  = device ? strdup(device) : NULL;
+    alsa->rate    = (new_rate && *new_rate) ? *new_rate : rate;
+    alsa->latency = latency;
++   alsa->has_float     = alsa->info.stream_info.has_float;
++   alsa->route_checked = cpu_features_get_time_usec();
+
+    alsa->info.fifo_lock = slock_new();
+    alsa->info.cond_lock = slock_new();
+@@ -671,6 +763,10 @@ static bool alsa_thread_reopen(alsa_thread_t *alsa)
+    bool opened   = false;
+    unsigned rate = alsa->rate;
+
++   /* Lume: the main loop opens the whole driver again this frame. */
++   if (audio_state_get_ptr()->lume_reroute)
++      return false;
++
+    slock_lock(alsa->info.cond_lock);
+    /* Not parked yet: a stop that timed out, the worker still inside a write.
+     * Drop these samples; it parks when its write returns. */
+@@ -678,20 +774,39 @@ static bool alsa_thread_reopen(alsa_thread_t *alsa)
+    {
+       if (!alsa->info.pcm)
+       {
++         alsa_stream_info_t first = alsa->info.stream_info;
++
+          if (alsa_init_pcm(&alsa->info.pcm, alsa->device,
+                   SND_PCM_STREAM_PLAYBACK, alsa->rate, alsa->latency, 2,
+                   &alsa->info.stream_info, &rate, 0) < 0)
+-            alsa->info.pcm = NULL;
+-         else
+          {
+-            if (rate != alsa->rate)
+-               RARCH_WARN("[ALSA] Stream opened again at %u Hz instead of %u Hz.\n",
+-                     rate, alsa->rate);
+-            RARCH_LOG("[ALSA] Stream opened again.\n");
++            alsa->info.pcm         = NULL;
++            alsa->info.stream_info = first;
+          }
++         else if (rate != alsa->rate
++               || alsa->info.stream_info.has_float != alsa->has_float)
++         {
++            /* Lume: the default device now stands for another output (the
++             * ALSA configuration changed while the game was stopped) with
++             * another rate or sample format: the resampler and the samples
++             * of this driver do not fit it, and playing them would sound
++             * wrong. Close it; the main loop opens the driver again. */
++            RARCH_LOG("[ALSA] Stream opened again at %u Hz (%s) instead of %u Hz (%s).\n",
++                  rate, alsa->info.stream_info.has_float ? "float" : "s16",
++                  alsa->rate, alsa->has_float ? "float" : "s16");
++            alsa_free_pcm(alsa->info.pcm);
++            alsa->info.pcm         = NULL;
++            alsa->info.stream_info = first;
++            slock_unlock(alsa->info.cond_lock);
++            alsa_thread_reroute("Output changed while stopped");
++            return false;
++         }
++         else
++            RARCH_LOG("[ALSA] Stream opened again.\n");
+       }
+       if (alsa->info.pcm)
+       {
++         alsa->lost         = false;
+          alsa->park_request = false;
+          alsa->parked       = false;
+          scond_broadcast(alsa->park_cond);
+diff --git a/runloop.c b/runloop.c
+--- a/runloop.c
++++ b/runloop.c
+@@ -7231,6 +7231,16 @@ int runloop_iterate(void)
+    /* Lume: save the main config shortly after a setting changed */
+    config_autosave_tick(current_time);
+
++   /* Lume: the output behind the audio device changed (a Bluetooth headset
++    * connected or dropped): open the audio driver again, on the main thread,
++    * so the new output gets its own rate and sample format */
++   if (audio_st->lume_reroute)
++   {
++      audio_st->lume_reroute = false;
++      RARCH_LOG("[Audio] Output changed, reinitializing the audio driver.\n");
++      command_event(CMD_EVENT_AUDIO_REINIT, NULL);
++   }
++
+    if (runloop_st->frame_time.callback)
+    {
+       /* Updates frame timing if frame timing callback is in use by the core.

@@ -23,7 +23,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0014-alsa-close-the-stream-while-paused.patch",
            "0015-udev-joypad-read-only-fallback.patch",
            "0016-alsathread-close-the-stream-while-stopped.patch",
-           "0017-alsathread-count-short-periods.patch"]
+           "0017-alsathread-count-short-periods.patch",
+           "0018-alsathread-follow-the-output.patch"]
 
 
 def test_a_read_only_pad_is_still_opened():
@@ -259,6 +260,29 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     assert count.index("primed = true;") < count.index("memset(buf + fifo_size, 0,")
     assert "lume_short_periods_counted = true;" in playback
     assert "lume_short_periods_counted = false;" in free_fn
+    # 0018 (launcher-adjustments 7.2): the output behind "default" can change (a Bluetooth
+    # headset). A write error no longer ends the worker: the stream is lost, the fifo still
+    # drained (a blocking write never waits on a dead device); a changed ALSA configuration or
+    # a lost stream asks the main loop to reinitialize the driver; a reopen at another rate or
+    # format is closed instead of played
+    assert "volatile bool lume_reroute;" in (tmp_path / "audio/audio_driver.h").read_text()
+    assert "break;" not in worker.split("snd_pcm_writei(", 1)[1]
+    lost = worker.split("if (alsa->lost)\n", 1)[1].split("continue;", 1)[0]
+    assert lost.index("fifo_read(") < lost.index("scond_signal(alsa->info.cond);")
+    assert "alsa_thread_reroute(" in lost and "retro_sleep(" in lost
+    assert worker.index("if (alsa->lost)\n") < worker.index("snd_pcm_writei(")
+    failed = worker.split("if (frames < 0)\n", 1)[1].split("continue;", 1)[0]
+    assert "alsa_free_pcm(alsa->info.pcm);" in failed and "alsa->lost      = true;" in failed
+    route = playback.split("static bool alsa_thread_route_changed(", 1)[1].split("\n}\n", 1)[0]
+    assert "ALSA_THREAD_ROUTE_CHECK_US" in route and "snd_config_update() > 0" in route
+    assert "rate != alsa->rate" in reopen and "has_float != alsa->has_float" in reopen
+    assert reopen.index("lume_reroute") < reopen.index("alsa_init_pcm(")
+    assert "alsa->lost         = false;" in reopen
+    assert free_fn.index("alsa_thread_free_info_members(") < free_fn.index("lume_reroute = false;")
+    iterate = loop.split("int runloop_iterate(void)\n{", 1)[1].split("\n}\n", 1)[0]
+    hook = iterate.split("if (audio_st->lume_reroute)", 1)[1].split("}", 1)[0]
+    assert hook.index("audio_st->lume_reroute = false;") < hook.index(
+        "command_event(CMD_EVENT_AUDIO_REINIT, NULL);")
 
 
 @pytest.mark.skipif(not SRC.exists(), reason="needs the cached RetroArch tarball")
@@ -329,6 +353,17 @@ def test_alsathread_patches_touch_only_the_driver_and_the_status():
         "audio/audio_driver.h", "audio/drivers/alsathread.c", "command.c"]
     # the microphone worker (mic->info) is not touched
     assert "mic->" not in close and "mic->" not in count
+    # 0018 (launcher-adjustments 7.2): the driver, its state flag and the main-loop hook only
+    follow = (APORT / "0018-alsathread-follow-the-output.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", follow, re.M) == [
+        "audio/audio_driver.h", "audio/drivers/alsathread.c", "runloop.c"]
+    assert "mic->" not in follow
+    added = "".join(ln for ln in follow.splitlines(True) if ln.startswith("+"))
+    # the reinit is the main loop's (never from the driver's thread), the check is bounded
+    assert "command_event(" not in added.split("+++ b/runloop.c", 1)[0]
+    assert "command_event(CMD_EVENT_AUDIO_REINIT, NULL);" in added.split("+++ b/runloop.c", 1)[1]
+    assert "#define ALSA_THREAD_ROUTE_CHECK_US 1000000" in added
+    assert "#define ALSA_THREAD_LOST_WAIT_US 3000000" in added
 
 
 KERNEL = cache_dir() / "src/linux-6.18.62/sound/soc"

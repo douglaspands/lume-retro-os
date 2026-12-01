@@ -1,0 +1,208 @@
+#!/bin/sh
+# Bluetooth headset output (launcher-adjustments 7.2): bluez-alsa only, no PulseAudio or
+# PipeWire. One headset at a time (the panel of 7.3 disconnects the previous one).
+#
+#   btaudio               watch bluealsa (bluealsa-cli monitor): an A2DP playback PCM of a
+#                         headset that appears routes the default ALSA device to it; when it
+#                         goes away (the headset dropped, was disconnected or bluealsa
+#                         stopped) the default device goes back to the wired output
+#   btaudio volume <pct>  applies a level of the user scale (docs/LAUNCHER.md "Volume por
+#                         saida") to the connected headset; lume-input (volume keys) and
+#                         lume-ui (Settings) call it while the active output is "bluetooth"
+#   btaudio stop          back to the wired output (the init script's stop_post)
+#
+# How the running game follows (no restart): the default device stays "default"; this
+# service rewrites ROUTE_FILE (by rename), a top-level ALSA configuration file the frontend
+# script lists in ALSA_CONFIG_PATH. ALSA rereads its configuration on the next open when a
+# file of that list changed (dev, inode, mtime), and RetroArch's alsathread driver (patch
+# 0018) checks once a second while playing and on a write error, and reinitializes the audio
+# driver. Without a headset the file has no definition (comments only), so "default" is the
+# board's own default device, as with no file at all.
+#
+# State, all under AUDIO_DIR (/run/lume/audio, RAM):
+#   asound-route.conf  the route (above); created when this service starts, never removed
+#   bluetooth          "<address> <PCM path>" while a headset is the output
+#   output             the active output for the volume keys: "bluetooth" while a headset
+#                      is connected, else the wired one
+#   output-wired       the wired output the jack service found (speaker or headphones)
+#
+# Every message also goes to the kernel log (KMSG), so the logd trace keeps it.
+#
+# Nothing of this runs at boot: the service starts with Bluetooth (on demand, 7.3).
+#
+# Environment for the tests: BLUEALSA_CLI, AMIXER, KMSG (default /dev/kmsg), AUDIO_DIR
+# (default /run/lume/audio), LEVEL_DIR (default /storage/system/audio), AUDIO_LIBDIR
+# (volume.sh, default this folder).
+BLUEALSA_CLI=${BLUEALSA_CLI:-bluealsa-cli}
+AMIXER=${AMIXER:-amixer}
+KMSG=${KMSG:-/dev/kmsg}
+AUDIO_DIR=${AUDIO_DIR:-/run/lume/audio}
+ROUTE_FILE=$AUDIO_DIR/asound-route.conf
+BT_FILE=$AUDIO_DIR/bluetooth
+OUTPUT_FILE=$AUDIO_DIR/output
+WIRED_FILE=$AUDIO_DIR/output-wired
+. "${AUDIO_LIBDIR:-${0%/*}}/volume.sh"
+# The headset's volume control: bluealsa's CTL plugin in single device mode names it after
+# the profile ("A2DP"), 0-127 with a dB scale (TLV), so amixer takes the level in dB.
+BT_CTL=A2DP
+
+say() {
+	echo "$1"
+	[ -w "$KMSG" ] && echo "lume-$1" > "$KMSG" 2>/dev/null
+	return 0
+}
+
+# A file written whole: a hidden temporary file renamed over it (a new inode, which is what
+# ALSA notices for the route file). The same text is not written again, so a running game
+# does not reopen its sound for nothing.
+put() {  # <file> <text>
+	[ -f "$1" ] && [ "$(cat "$1" 2>/dev/null)" = "$2" ] && return 0
+	mkdir -p "${1%/*}" 2>/dev/null
+	printf '%s\n' "$2" > "${1%/*}/.${1##*/}.tmp" 2>/dev/null &&
+		mv -f "${1%/*}/.${1##*/}.tmp" "$1" 2>/dev/null
+}
+
+# "/org/bluealsa/hci0/dev_AA_BB_CC_DD_EE_FF/a2dpsrc/sink" -> "AA:BB:CC:DD:EE:FF". Only the
+# A2DP source role playing to a remote sink (a headset or speaker) is an output; the rest
+# (a phone streaming to us, HFP/HSP microphones) is not.
+headset_address() {  # <PCM path>
+	local dev
+	case "$1" in
+	*/a2dpsrc/sink) ;;
+	*) return 1 ;;
+	esac
+	dev=${1%/a2dpsrc/sink}
+	dev=${dev##*/dev_}
+	case "$dev" in
+	[0-9A-Fa-f][0-9A-Fa-f]_[0-9A-Fa-f][0-9A-Fa-f]_[0-9A-Fa-f][0-9A-Fa-f]_[0-9A-Fa-f][0-9A-Fa-f]_[0-9A-Fa-f][0-9A-Fa-f]_[0-9A-Fa-f][0-9A-Fa-f]) ;;
+	*) return 1 ;;
+	esac
+	echo "$dev" | tr _ :
+}
+
+route_wired() {
+	put "$ROUTE_FILE" "# lume btaudio: no Bluetooth headset, the default device is the board's own"
+}
+
+# The default device on the headset: plug converts what the game plays (rate, format) to what
+# the A2DP codec of this connection takes.
+route_headset() {  # <address>
+	put "$ROUTE_FILE" "# lume btaudio: the default device is the Bluetooth headset $1
+pcm.!default {
+	type plug
+	slave.pcm {
+		type bluealsa
+		device \"$1\"
+		profile \"a2dp\"
+	}
+	hint.description \"Bluetooth headset\"
+}"
+}
+
+# The level of the user scale as the headset control takes it: 0% is the bottom of the
+# control (raw 0, -96 dB), any other level its gain in dB on the default curve of volume.sh.
+bt_volume_value() {  # <percent> -> "0" or "-12.00dB"
+	local mdb a
+	[ "$1" -le 0 ] && { echo 0; return; }
+	mdb=$(vol_db "$1")
+	a=${mdb#-}
+	if [ "$mdb" -lt 0 ]; then
+		printf '%s%d.%02ddB\n' - $((a / 1000)) $((a % 1000 / 10))
+	else
+		echo 0.00dB
+	fi
+}
+
+bt_volume() {  # <percent>
+	local addr value
+	addr=$(cut -d ' ' -f 1 "$BT_FILE" 2>/dev/null)
+	[ -n "$addr" ] || { say "btaudio: no headset connected, level $1% not applied"; return 1; }
+	value=$(bt_volume_value "$1")
+	# "--": a negative dB value is not an option
+	if "$AMIXER" -D "bluealsa:DEV=$addr" -q -- sset "$BT_CTL" "$value" >/dev/null 2>&1; then
+		say "btaudio: headset level $1%, volume control $value"
+	else
+		say "btaudio: FAILED to set the headset level $1%"
+		return 1
+	fi
+}
+
+connect() {  # <PCM path>
+	local addr cur pct
+	addr=$(headset_address "$1") || return 0
+	[ "$(cat "$BT_FILE" 2>/dev/null)" = "$addr $1" ] && return 0
+	# the wired output, for the way back (the jack service keeps it current on the R36S)
+	if [ ! -f "$WIRED_FILE" ]; then
+		cur=$(cat "$OUTPUT_FILE" 2>/dev/null)
+		case "$cur" in
+		headphones) put "$WIRED_FILE" headphones ;;
+		*) put "$WIRED_FILE" speaker ;;
+		esac
+	fi
+	put "$BT_FILE" "$addr $1"
+	route_headset "$addr"
+	put "$OUTPUT_FILE" bluetooth
+	pct=$(level_read bluetooth)
+	[ -z "$pct" ] && pct=$VOL_DEFAULT_PCT
+	say "btaudio: headset $addr connected, default output bluetooth"
+	bt_volume "$pct"
+	return 0
+}
+
+disconnect() {  # <why>
+	local out
+	[ -f "$BT_FILE" ] || return 0
+	rm -f "$BT_FILE"
+	route_wired
+	out=$(cat "$WIRED_FILE" 2>/dev/null)
+	[ "$out" = headphones ] || out=speaker
+	put "$OUTPUT_FILE" "$out"
+	say "btaudio: headset $1, default output $out"
+}
+
+case "${1:-}" in
+volume)
+	case "${2:-}" in
+	'' | *[!0-9]*) echo "usage: btaudio volume <0-100>" >&2; exit 2 ;;
+	esac
+	[ "$2" -gt 100 ] && set -- volume 100
+	bt_volume "$2"
+	exit $?
+	;;
+stop)
+	disconnect "service stopped"
+	route_wired
+	exit 0
+	;;
+'') ;;
+*) echo "usage: btaudio [volume <0-100> | stop]" >&2; exit 2 ;;
+esac
+
+# A headset already connected when the service starts (bluealsa was up before it, or the
+# service restarted); the state of a headset that is gone is undone
+found=""
+for p in $("$BLUEALSA_CLI" list-pcms 2>/dev/null); do
+	headset_address "$p" >/dev/null && found=$p
+done
+if [ -n "$found" ]; then
+	connect "$found"
+else
+	disconnect "not connected at start"
+	route_wired
+fi
+say "btaudio: watching bluealsa"
+# One line per D-Bus signal; the loop sleeps in read. A PCM of another headset replaces the
+# current one (one headset at a time); only the removal of the current one goes back to the
+# wired output.
+"$BLUEALSA_CLI" monitor 2>/dev/null | while read -r event path _; do
+	case "$event" in
+	PCMAdded) connect "$path" ;;
+	PCMRemoved)
+		[ "$(cut -d ' ' -f 2 "$BT_FILE" 2>/dev/null)" = "$path" ] && disconnect disconnected
+		;;
+	esac
+done
+# bluealsa went away: its PCMs with it
+disconnect "lost (bluealsa stopped)"
+say "btaudio: bluealsa monitor ended, stopping"
+exit 1

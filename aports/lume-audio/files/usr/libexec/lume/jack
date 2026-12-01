@@ -20,7 +20,8 @@
 # service runs under supervise-daemon, whose stdout goes nowhere.
 #
 # The active output goes to OUTPUT_FILE ("speaker" or "headphones"), so the volume keys
-# (lume-input) and the launcher change the level of that output (task 7.2).
+# (lume-input) and the launcher change the level of that output (task 7.2); not while a
+# Bluetooth headset is the output (see set_output).
 #
 # Environment for the tests: BOARD_FILE, AMIXER, JACK_EVDEV (the event device to read),
 # INPUT_SYSFS (default /sys/class/input), KMSG (default /dev/kmsg), LEVEL_DIR (default
@@ -74,9 +75,15 @@ set_output_gain() {  # <raw> : the one place that writes the volume control
 	"$AMIXER" -c "$CARD" -q sset 'Master' "$1" >/dev/null 2>&1
 }
 
-# The active output for lume-input and the launcher, written by rename (never half a word)
+# The active output for lume-input and the launcher, written by rename (never half a word).
+# The wired output always goes to OUTPUT_FILE-wired too; while a Bluetooth headset is the
+# output (the btaudio service wrote "bluetooth" next to it, launcher-adjustments 7.2) the
+# active output stays "bluetooth", and btaudio puts the wired one back when the headset goes.
 set_output() {  # <speaker|headphones>
 	mkdir -p "${OUTPUT_FILE%/*}" 2>/dev/null
+	echo "$1" > "$OUTPUT_FILE-wired.tmp" 2>/dev/null &&
+		mv -f "$OUTPUT_FILE-wired.tmp" "$OUTPUT_FILE-wired" 2>/dev/null
+	[ -f "${OUTPUT_FILE%/*}/bluetooth" ] && return 0
 	echo "$1" > "$OUTPUT_FILE.tmp" 2>/dev/null && mv -f "$OUTPUT_FILE.tmp" "$OUTPUT_FILE" 2>/dev/null
 	return 0
 }

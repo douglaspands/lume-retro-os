@@ -56,6 +56,12 @@ networkmanager-cli
 wpa_supplicant
 bluez
 bluez-openrc
+# Bluetooth headset (launcher-adjustments 7.2): bluez-alsa, no PulseAudio or PipeWire. The
+# daemon (bluealsa, -openrc) and the ALSA plugins; -utils brings bluealsa-cli, whose "monitor"
+# the lume-btaudio service follows. Started on demand with Bluetooth, never at boot.
+bluez-alsa
+bluez-alsa-openrc
+bluez-alsa-utils
 
 # Core scripts and settings (aports/lume-core, a noarch fragment): logs, session, frontend
 # service, hostname/issue/motd
