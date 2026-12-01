@@ -1901,44 +1901,311 @@ fn game_menu_start_states_settings_favorite() {
     assert_eq!(a.lib.favorites().len(), 1);
 }
 
+// ---- the save state list (launcher-adjustments 12.2) ----
+
+/// The states folder and file stem of the first NES game of the grid (its name is never
+/// written in the tests), with `files` made in it ("<stem><suffix>"; a ".png" suffix is a
+/// picture); the dock is left on NES.
+fn nes_states(c: &Card, a: &mut App<FakeSystem>, files: &[&str]) -> (PathBuf, String) {
+    go_dock(a, DockItem::System(0));
+    press(a, Action::A);
+    let g = a.grid.as_ref().unwrap().items[0];
+    a.grid.as_mut().unwrap().focus = 0;
+    let stem = Path::new(a.lib.path(g)).file_stem().unwrap().to_string_lossy().into_owned();
+    let dir = c.root.join("storage/states/nes");
+    fs::create_dir_all(&dir).unwrap();
+    for f in files {
+        let p = dir.join(format!("{stem}{f}"));
+        if f.ends_with(".png") {
+            RgbImage::from_pixel(256, 224, Rgb([200, 30, 30])).save_with_format(&p, ImageFormat::Png).unwrap();
+        } else {
+            fs::write(&p, "x").unwrap();
+        }
+    }
+    (dir, stem)
+}
+
+/// From the grid on the game: its menu, then "Save states".
+fn open_slots(a: &mut App<FakeSystem>) {
+    press(a, Action::A);
+    press(a, Action::Down);
+    press(a, Action::A);
+}
+
+fn drawn(a: &mut App<FakeSystem>) -> FakeCanvas {
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    cv
+}
+
+fn set_mtime(p: &Path, secs: u64) -> std::time::SystemTime {
+    let t = std::time::UNIX_EPOCH + Duration::from_secs(secs);
+    fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    t
+}
+
 #[test]
 fn save_states_show_their_picture() {
     let c = card("statepic", 3, false);
     let mut a = app(&c, FakeSystem::default());
-    // two states of the first NES game (by name: Super Mario Bros); one has a picture
-    let states = c.root.join("storage/states/nes");
-    fs::create_dir_all(&states).unwrap();
-    fs::write(states.join("Super Mario Bros.state1"), "x").unwrap();
-    fs::write(states.join("Super Mario Bros.state2"), "x").unwrap();
-    RgbImage::from_pixel(256, 224, Rgb([200, 30, 30])).save_with_format(states.join("Super Mario Bros.state1.png"), ImageFormat::Png).unwrap();
-    go_dock(&mut a, DockItem::System(0));
-    press(&mut a, Action::A);
-    let first = a.grid.as_ref().unwrap().items.iter().position(|r| a.lib.name(*r) == "Super Mario Bros").unwrap();
-    a.grid.as_mut().unwrap().focus = first;
-    press(&mut a, Action::A);
-    press(&mut a, Action::Down);
-    press(&mut a, Action::A); // Save states
+    // two states (RetroArch 1 and 2: "Slot 2" and "Slot 3"); one has a picture
+    nes_states(&c, &mut a, &[".state1", ".state2", ".state1.png"]);
+    // one canvas all along: it counts the textures alive (from the game menu, with its star)
     let mut canvas = FakeCanvas::new(640, 480);
+    press(&mut a, Action::A);
     a.draw(&mut canvas);
-    assert!(canvas.has_text("Slot 1") && canvas.has_text("Slot 2"));
-    // the panel starts under the header band (53.2), clear of the battery
-    let panel = canvas.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 500).map(|(r, _)| *r).unwrap();
-    assert!((panel.y - 53).abs() <= 1, "{panel:?}");
-    let live = canvas.live_textures;
-    assert!(live >= 1, "the picture of slot 1 is a texture");
+    let base = canvas.live_textures;
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    a.draw(&mut canvas);
+    // "New slot" is RetroArch 0, the first free one; its big frame has the note
+    assert!(canvas.has_text("New slot") && canvas.has_text("Slot 1 · Empty") && canvas.has_text("Slot 2") && canvas.has_text("Slot 3"));
+    assert!(canvas.texts.iter().any(|(t, _)| t.contains("Fn+R1")), "{:?}", canvas.texts);
+    // the row picture of slot 2 is a texture
+    assert_eq!(canvas.live_textures, base + 1);
+    // slot 2: its picture big too
+    press(&mut a, Action::Down);
+    a.draw(&mut canvas);
     assert!(!canvas.has_text("No picture"));
-    // slot 2 has none: a note, and the previous picture is freed
+    assert_eq!(canvas.live_textures, base + 2);
+    // slot 3 has none: a note, and the big picture is freed (the row's stays)
     press(&mut a, Action::Down);
     a.draw(&mut canvas);
     assert!(canvas.has_text("No picture"));
-    assert_eq!(canvas.live_textures, live - 1);
-    // the list wraps; B goes back to the game menu on Save states
+    assert_eq!(canvas.live_textures, base + 1);
+    // the list wraps; B goes back to the game menu on Save states, and the pictures go
     press(&mut a, Action::Down);
     a.draw(&mut canvas);
-    assert!(!canvas.has_text("No picture"));
+    assert!(canvas.has_text("1 / 3"));
     press(&mut a, Action::B);
     a.draw(&mut canvas);
     assert!(canvas.has_text("Start game"));
+    assert_eq!(canvas.live_textures, base);
+    press(&mut a, Action::A);
+    assert!(drawn(&mut a).has_text("Slot 1 · Empty"), "A on Save states opens the list again");
+}
+
+#[test]
+fn save_state_list_matches_the_prototype_ruler() {
+    let c = card("slots-ruler", 3, false);
+    let mut a = lang_app(&c, "pt");
+    let (dir, stem) = nes_states(&c, &mut a, &[".state", ".state1", ".state4", ".state.auto", ".state.png"]);
+    let t1 = set_mtime(&dir.join(format!("{stem}.state1")), 1_780_000_000);
+    open_slots(&mut a);
+    let cv = drawn(&mut a);
+    let near = |v: i32, b: f32| (v as f32 - b).abs() <= 1.0;
+    let t = |cv: &FakeCanvas, s: &str| cv.texts.iter().rev().find(|(x, _)| x == s).map(|(_, r)| *r).unwrap_or_else(|| panic!("{s}: {:?}", cv.texts));
+    // the sheet 608 x 420.4 at (16, 53.2): under the header band, 0.4 em above the bottom
+    let sheet = panel(&a, &cv, 500);
+    assert!(near(sheet.x, 16.0) && near(sheet.y, 53.2) && near(sheet.w, 608.0) && near(sheet.h, 420.4), "{sheet:?}");
+    // header at (28, 62.8), 24 tall (19.2 px text): the game, then "Save states · core", "n / N" ending at 612
+    let name = a.lib.name(a.grid.as_ref().unwrap().items[0]).to_string();
+    let head = t(&cv, &name);
+    assert!(near(head.x, 28.0) && near(head.y, 62.8 + (24.0 - 19.2 * 1.172) / 2.0) && near(head.h, 19.2), "{head:?}");
+    let count = t(&cv, "1 / 5");
+    assert!(near(count.right(), 612.0) && count.y == head.y, "{count:?}");
+    let sub = cv.texts.iter().find(|(s, _)| s.starts_with("Save states · ")).map(|(_, r)| *r).expect("Save states · core");
+    assert!(sub.x > head.right() && sub.y == head.y && sub.right() < count.x, "{sub:?}");
+    // rows: "Novo slot" (RetroArch 2 is free: "Slot 3"), Auto, Slot 1, Slot 2, Slot 5
+    for s in ["Novo slot", "Slot 3 · Vazio", "Auto", "Slot 1", "Slot 2", "Slot 5"] {
+        assert!(cv.has_text(s), "{s}");
+    }
+    // the focused row (the pill) 268.6 x 54.1 at (28, 93.2); the next ones every 57.2
+    let sel_bg = a.theme.color("sel_bg");
+    let pill = |cv: &FakeCanvas| cv.fills.iter().rev().find(|(r, col)| *col == sel_bg && r.w > 200 && r.w < 300).map(|(r, _)| *r).expect("pill");
+    let p = pill(&cv);
+    assert!(near(p.x, 28.0) && near(p.y, 93.2) && near(p.w, 268.6) && near(p.h, 54.1), "{p:?}");
+    // the row's name and date: after the 57.6 x 43.2 thumbnail at x 34.4 (0.6 em gap)
+    let new = t(&cv, "Novo slot");
+    assert!(near(new.x, 34.4 + 57.6 + 9.6) && near(new.y, 93.2 + 4.0 + (23.04 - 19.2 * 1.172) / 2.0), "{new:?}");
+    let row_date = cv.texts.iter().find(|(s, r)| s == "Slot 3 · Vazio" && r.x < 300).map(|(_, r)| *r).unwrap();
+    assert!(near(row_date.y, new.y as f32 + 23.04), "{row_date:?}");
+    // the same under the big frame (the caption)
+    assert!(cv.texts.iter().any(|(s, r)| s == "Slot 3 · Vazio" && near(r.x, 309.4)));
+    // "Novo slot": no X hint, A is "Começar aqui"; the big frame has the note
+    assert!(cv.has_text("Começar aqui") && !cv.has_text("Apagar") && cv.has_text("Navegar") && cv.has_text("Voltar"));
+    assert!(cv.texts.iter().any(|(s, _)| s.contains("Fn+R1")), "the note of the new slot");
+    // the slot 2 row: its file date (dd/mm hh:mm)
+    let stamp = lume_core::states::Stamp::local(t1).unwrap();
+    let date = t(&cv, &stamp.short());
+    assert!(near(date.y, t(&cv, "Slot 2").y as f32 + 23.04), "{date:?}");
+    // focus on Auto: the pill one pitch lower, the big picture's box and the hints with X
+    press(&mut a, Action::Down);
+    let cv = drawn(&mut a);
+    let p = pill(&cv);
+    assert!(near(p.y, 93.2 + 57.28), "{p:?}");
+    let big = cv.fills.iter().find(|(r, col)| *col == a.theme.color("tile_bg_opaque") && r.w > 250).map(|(r, _)| *r).expect("big picture");
+    assert!(near(big.x, 309.4) && near(big.y, 93.2) && near(big.w, 302.6) && near(big.h, 226.9), "{big:?}");
+    assert!(cv.has_text("Iniciar") && cv.has_text("Apagar") && !cv.has_text("Começar aqui"));
+    assert!(cv.has_text("2 / 5"));
+    // the caption under it at (309.4, 325.7): "Slot N · dd/mm/aaaa hh:mm"
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Down);
+    let cv = drawn(&mut a);
+    let cap = t(&cv, &format!("Slot 2 · {}", stamp.full()));
+    assert!(near(cap.x, 309.4) && near(cap.y, 325.7 + (24.0 - 19.2 * 1.172) / 2.0), "{cap:?}");
+    // the hint chips inside the sheet's footer (y 439.9, 30.6 tall), centered as a whole
+    // (the grid's own chips under the sheet sit lower, at 450)
+    let chips: Vec<_> = cv.fills.iter().filter(|(r, col)| *col == a.theme.color("accent") && r.w < 30 && r.y > 430 && r.y < 448).map(|(r, _)| *r).collect();
+    assert_eq!(chips.len(), 3, "A, X, B: {chips:?}");
+    assert!(chips.iter().all(|r| near(r.y, 439.9 + 3.2 + (25.8 - 23.68) / 2.0) && r.bottom() <= 470), "{chips:?}");
+    let (l, r) = (t(&cv, "Navegar").x - 50, t(&cv, "Voltar").right());
+    assert!(((l + r) / 2 - 320).abs() <= 8, "{l} {r}");
+    // nothing of the list is cut (the grid under it may cut its own names)
+    assert!(!cv.clipped.iter().any(|s| s.starts_with("Slot")), "{:?}", cv.clipped);
+}
+
+#[test]
+fn save_state_list_scrolls_and_jumps_six() {
+    let c = card("slots-scroll", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    let mut files: Vec<String> = (0..14).map(|i| if i == 0 { ".state".to_string() } else { format!(".state{i}") }).collect();
+    files.push(".state.auto".into());
+    let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+    nes_states(&c, &mut a, &refs);
+    open_slots(&mut a);
+    // 16 rows: New slot (RetroArch 14: "Slot 15"), Auto, Slot 1..14; six on screen
+    let visible = |cv: &FakeCanvas| -> Vec<u32> { (1..=15).filter(|n| cv.has_text(&format!("Slot {n}"))).collect() };
+    let cv = drawn(&mut a);
+    assert!(cv.has_text("1 / 16") && cv.has_text("New slot") && cv.has_text("Slot 15 · Empty"));
+    assert_eq!(visible(&cv), [1, 2, 3, 4]);
+    // only ▼ at the list's foot: the small triangle in the muted color
+    let marks = |cv: &FakeCanvas| cv.fills.iter().filter(|(r, col)| *col == a.theme.color("muted") && r.x > 250 && r.x < 300 && r.y > 410 && r.y < 440).count();
+    assert!(marks(&cv) > 0);
+    press(&mut a, Action::R1);
+    let cv = drawn(&mut a);
+    assert!(cv.has_text("7 / 16"));
+    assert_eq!(visible(&cv), [1, 2, 3, 4, 5, 6]);
+    press(&mut a, Action::R1);
+    press(&mut a, Action::R1);
+    let cv = drawn(&mut a);
+    assert!(cv.has_text("16 / 16"));
+    assert_eq!(visible(&cv), [9, 10, 11, 12, 13, 14]);
+    press(&mut a, Action::L1);
+    assert!(drawn(&mut a).has_text("10 / 16"));
+    press(&mut a, Action::L1);
+    press(&mut a, Action::L1);
+    assert!(drawn(&mut a).has_text("1 / 16"));
+    press(&mut a, Action::Up);
+    let cv = drawn(&mut a);
+    assert!(cv.has_text("16 / 16") && cv.has_text("Slot 14"), "up wraps to the last");
+    press(&mut a, Action::Down);
+    assert!(drawn(&mut a).has_text("1 / 16"), "down wraps to the top");
+}
+
+#[test]
+fn deleting_a_slot_asks_first_and_removes_only_its_files() {
+    let c = card("slots-del", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    let (dir, stem) = nes_states(&c, &mut a, &[".state", ".state.png", ".state1", ".state.auto"]);
+    let f = |s: &str| dir.join(format!("{stem}{s}"));
+    let when = set_mtime(&f(".state"), 1_780_000_000);
+    let path = a.lib.path(a.grid.as_ref().unwrap().items[0]).to_string();
+    let lume = c.root.join("storage/system/lume");
+    lume_core::states::record(&lume, "nes", &path, "fceumm", &["0", "1"]).unwrap();
+    open_slots(&mut a);
+    // rows: New slot (Slot 3), Auto, Slot 1, Slot 2; X on "New slot" does nothing
+    press(&mut a, Action::X);
+    assert!(!drawn(&mut a).has_text("Yes"));
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Down); // Slot 1
+    press(&mut a, Action::X);
+    let cv = drawn(&mut a);
+    let stamp = lume_core::states::Stamp::local(when).unwrap();
+    assert!(cv.has_text("Delete Slot 1?") && cv.has_text(&format!("{} · The state and its picture leave the card.", stamp.full())));
+    // the standard confirmation: Yes on top, No below and focused, the sheet of every confirmation
+    let near = |v: i32, b: f32| (v as f32 - b).abs() <= 1.0;
+    let t = |s: &str| cv.texts.iter().find(|(x, _)| x == s).map(|(_, r)| *r).unwrap();
+    assert!(t("Yes").y < t("No").y);
+    let sheet = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w == 576).map(|(r, _)| *r).expect("confirmation");
+    assert!(near(sheet.x, 32.0) && near(sheet.y, 151.2) && near(sheet.h, 177.7), "{sheet:?}");
+    let pill = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("sel_bg") && r.w > 500).map(|(r, _)| *r).unwrap();
+    assert!(near(pill.x, 46.4) && near(pill.y, 275.3) && near(pill.h, 39.2), "No is focused: {pill:?}");
+    // A on No: nothing deleted, the list with the same focus
+    press(&mut a, Action::A);
+    let cv = drawn(&mut a);
+    assert!(!cv.has_text("Yes") && cv.has_text("3 / 4"));
+    assert!(f(".state").exists() && f(".state.png").exists());
+    // B is No too; left and right do not move the choice
+    press(&mut a, Action::X);
+    press(&mut a, Action::Left);
+    press(&mut a, Action::Right);
+    press(&mut a, Action::A);
+    assert!(f(".state").exists());
+    press(&mut a, Action::X);
+    press(&mut a, Action::B);
+    assert!(f(".state").exists() && a.overlay_open());
+    assert!(drawn(&mut a).has_text("3 / 4"), "B in the confirmation stays in the list");
+    // Yes: the state and its picture leave the card, nothing else
+    press(&mut a, Action::X);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert!(!f(".state").exists() && !f(".state.png").exists());
+    assert!(f(".state1").exists() && f(".state.auto").exists());
+    let rec = lume_core::states::cores(&lume, "nes", &path);
+    assert!(!rec.contains_key("0") && rec.contains_key("1"), "{rec:?}");
+    // the notice, the focus in the same place (now Slot 2), and "New slot" is Slot 1 again
+    let cv = drawn(&mut a);
+    assert!(cv.has_text("Slot 1 deleted"));
+    assert!(cv.has_text("3 / 3") && cv.has_text("Slot 1 · Empty") && cv.texts.iter().any(|(s, _)| s.starts_with("Slot 2 · ")), "{:?}", cv.texts);
+    // the last row deleted: the focus goes to the new last one
+    press(&mut a, Action::X);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert!(!f(".state1").exists());
+    assert!(drawn(&mut a).has_text("2 / 2"));
+    // Auto can be deleted too; then only "New slot" is left
+    press(&mut a, Action::X);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert!(!f(".state.auto").exists());
+    let cv = drawn(&mut a);
+    assert!(cv.has_text("1 / 1") && cv.has_text("New slot") && cv.has_text("Auto deleted"));
+    // back in the game menu, "Save states" is dimmed again: A does not open the list
+    press(&mut a, Action::B);
+    assert!(drawn(&mut a).has_text("no save states"));
+    press(&mut a, Action::A);
+    assert!(drawn(&mut a).has_text("Start game"));
+}
+
+#[test]
+fn new_slot_starts_from_the_beginning_on_the_free_slot() {
+    let c = card("slots-new", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    nes_states(&c, &mut a, &[".state", ".state1", ".state3"]);
+    open_slots(&mut a);
+    press(&mut a, Action::A);
+    assert_eq!(a.exit, Some(Exit::Launch));
+    let launch = fs::read_to_string(c.root.join("run/launch")).unwrap();
+    // RetroArch 2 ("Slot 3") is the first free one: the current slot, nothing loaded
+    assert!(launch.lines().any(|l| l == "arg=state_slot=2"), "{launch}");
+    assert!(!launch.lines().any(|l| l == "arg=-e"), "{launch}");
+}
+
+#[test]
+fn save_state_texts_in_every_language() {
+    for (lang, new, empty, fresh, ask, yes, no, del) in [
+        ("en", "New slot", "Slot 2 · Empty", "Start here", "Delete Slot 1?", "Yes", "No", "Delete"),
+        ("pt", "Novo slot", "Slot 2 · Vazio", "Começar aqui", "Apagar o Slot 1?", "Sim", "Não", "Apagar"),
+        ("es", "Slot nuevo", "Slot 2 · Vacío", "Empezar aquí", "¿Borrar el Slot 1?", "Sí", "No", "Borrar"),
+    ] {
+        let c = card("slots-lang", 3, false);
+        let mut a = lang_app(&c, lang);
+        nes_states(&c, &mut a, &[".state"]);
+        open_slots(&mut a);
+        let cv = drawn(&mut a);
+        assert!(cv.has_text(new) && cv.has_text(empty) && cv.has_text(fresh) && !cv.has_text(del), "{lang}: {:?}", cv.texts);
+        press(&mut a, Action::Down);
+        assert!(drawn(&mut a).has_text(del), "{lang}");
+        press(&mut a, Action::X);
+        let cv = drawn(&mut a);
+        assert!(cv.has_text(ask) && cv.has_text(yes) && cv.has_text(no), "{lang}: {:?}", cv.texts);
+        // the longest line of the confirmation (es) fits; only with the image's Roboto (LUME_FONT):
+        // the stand-in width of the tests is wider than any real font
+        if lume_ui::font::Font::bundled().is_some() {
+            assert!(!cv.clipped.iter().any(|s| s == ask || s.contains(" · ")), "{lang}: {:?}", cv.clipped);
+        }
+    }
 }
 
 #[test]

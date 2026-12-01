@@ -18,6 +18,7 @@ use crate::input::Action;
 use crate::launch::{self, Dirs, Slot, ASPECTS};
 use crate::library::{GameRef, Library};
 use crate::lru::Lru;
+use crate::slots::{Outcome, SlotList, SlotRow};
 use crate::state::State;
 use crate::system::SystemAdapter;
 use crate::theme::{IconFile, Theme, Themes};
@@ -30,6 +31,10 @@ pub struct Logo {
     pub size: Rect,
     pub color: bool,
 }
+
+/// The small picture of a save state row: its file, the file's date and the texture with the
+/// picture's part of it (None: no picture or not decodable).
+type SlotThumb = (PathBuf, Option<std::time::SystemTime>, Option<(TextureId, Rect)>);
 
 /// lume-run codes (D1)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,8 +216,9 @@ enum Overlay {
     /// game menu (Some(game)) or console options (None) of a system; `sub`: the game's
     /// Settings submenu (emulator, aspect, shader)
     Menu { sys: usize, game: Option<GameRef>, focus: usize, sub: bool },
-    /// save states of a game with the picture of the focused one
-    Slots { game: GameRef, slots: Vec<String>, focus: usize },
+    /// save states of a game: the scrollable list, the picture of the focused one and the
+    /// delete confirmation (launcher-adjustments 12.2)
+    Slots(SlotList),
     Keyboard { focus: usize },
 }
 
@@ -349,6 +355,9 @@ pub struct App<S: SystemAdapter> {
     no_logo: BTreeSet<String>,
     /// the picture of the save state slot on screen: its file and texture (one at a time)
     slot_pic: Option<(PathBuf, Option<(TextureId, Rect)>)>,
+    /// the small pictures of the slot rows on screen, by file and date (freed when they leave
+    /// the screen or the list closes)
+    slot_thumbs: Vec<SlotThumb>,
     pub jump: Jump,
     pub exit: Option<Exit>,
     /// suspended (D11): no frame until `resume`
@@ -465,6 +474,7 @@ impl<S: SystemAdapter> App<S> {
             logos: Lru::new(ICON_CACHE_BYTES),
             no_logo: BTreeSet::new(),
             slot_pic: None,
+            slot_thumbs: Vec::new(),
             jump: Jump { last: None, speed: 1 },
             exit: None,
             sleeping: false,
@@ -1299,28 +1309,62 @@ impl<S: SystemAdapter> App<S> {
 
     /// Save state slots of a game split by the effective core (D7, the lume registry).
     fn slots(&self, g: GameRef) -> lume_core::states::Slots {
+        self.saved_states(g).1
+    }
+
+    /// The states prefix of a game (states/<folder>/<game>).
+    fn states_prefix(&self, g: GameRef) -> PathBuf {
+        self.dirs.states_prefix(&self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g)))
+    }
+
+    /// The state files of a game and their split by the effective core.
+    fn saved_states(&self, g: GameRef) -> (Vec<lume_core::states::Saved>, lume_core::states::Slots) {
         let eff = self.effective(g.sys, Some(g));
-        let rom = self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g));
-        let prefix = self.dirs.states_prefix(&rom);
-        let base = prefix.file_name().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
-        let existing: Vec<String> = std::fs::read_dir(prefix.parent().unwrap_or(&prefix))
-            .map(|d| {
-                d.flatten()
-                    .filter_map(|e| {
-                        let name = e.file_name().to_string_lossy().into_owned();
-                        let rest = name.strip_prefix(&base)?.strip_prefix(".state")?;
-                        match rest {
-                            "" => Some("0".to_string()),
-                            ".auto" => Some("auto".to_string()),
-                            n if n.chars().all(|c| c.is_ascii_digit()) => Some(n.trim_start_matches('0').to_string()).map(|s| if s.is_empty() { "0".into() } else { s }),
-                            _ => None,
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let saved = lume_core::states::existing(&self.states_prefix(g));
+        let keys: Vec<String> = saved.iter().map(|s| s.key.clone()).collect();
         let recorded = lume_core::states::cores(&self.card, &self.lib.systems[g.sys].id, self.lib.path(g));
-        lume_core::states::usable(&existing, &recorded, eff.emulator.core.as_deref().unwrap_or(""))
+        let slots = lume_core::states::usable(&keys, &recorded, eff.emulator.core.as_deref().unwrap_or(""));
+        (saved, slots)
+    }
+
+    /// The rows of the save state list: "New slot" (the first RetroArch slot with no state of
+    /// any core, so a new state never overwrites another core's), Auto, then the slots of the
+    /// effective core by number, each with its file date.
+    fn slot_rows(&self, g: GameRef) -> Vec<SlotRow> {
+        let (saved, slots) = self.saved_states(g);
+        let mut rows = vec![SlotRow::New(lume_core::states::first_free(&saved))];
+        // `saved` is already Auto first, then by number
+        for s in saved.iter().filter(|s| slots.usable.contains(&s.key)) {
+            rows.push(SlotRow::Saved { key: s.key.clone(), stamp: s.modified.and_then(lume_core::states::Stamp::local) });
+        }
+        rows
+    }
+
+    /// Deletes one slot of the list (state and picture, only inside the game's states folder),
+    /// forgets its core and shows "Slot N deleted"; the list is read again.
+    fn delete_slot(&mut self, list: &mut SlotList, key: &str) {
+        let g = list.game;
+        let prefix = self.states_prefix(g);
+        match lume_core::states::delete(&self.dirs.storage.join("states"), &prefix, key) {
+            Ok(()) => {
+                let id = self.lib.systems[g.sys].id.clone();
+                if let Err(e) = lume_core::states::forget(&self.card, &id, self.lib.path(g), key) {
+                    lume_core::log::line("lume-ui", &format!("state registry not updated: {e}"));
+                }
+                let name = self.slot_name(key);
+                self.toast = Some((self.texts.n("ss_deleted", name), Instant::now() + TOAST));
+            }
+            Err(e) => lume_core::log::line("lume-ui", &format!("save state not deleted: {e}")),
+        }
+        list.replace_rows(self.slot_rows(g));
+    }
+
+    /// "Slot N" (numbered from 1) or "Auto" for a RetroArch slot key.
+    fn slot_name(&self, key: &str) -> String {
+        match crate::slots::shown_number(key) {
+            Some(n) => self.texts.n("slot", n),
+            None => self.tr("slot_auto"),
+        }
     }
 
     fn shaders(&self) -> Vec<String> {
@@ -1449,8 +1493,9 @@ impl<S: SystemAdapter> App<S> {
                         Row::StartState => {
                             let g = game.unwrap();
                             let s = self.slots(g);
+                            // dimmed when the effective core has no state (D7)
                             if !s.usable.is_empty() {
-                                return Some(Overlay::Slots { game: g, slots: s.usable, focus: 0 });
+                                return Some(Overlay::Slots(SlotList::new(g, self.slot_rows(g))));
                             }
                         }
                         Row::Settings => return Some(Overlay::Menu { sys, game, focus: 0, sub: true }),
@@ -1474,22 +1519,19 @@ impl<S: SystemAdapter> App<S> {
                 }
                 Some(Overlay::Menu { sys, game, focus, sub })
             }
-            Overlay::Slots { game, slots, mut focus } => {
-                match a {
-                    Action::B => return Some(Overlay::Menu { sys: game.sys, game: Some(game), focus: 1, sub: false }),
-                    Action::Up => focus = (focus + slots.len() - 1) % slots.len(),
-                    Action::Down => focus = (focus + 1) % slots.len(),
-                    Action::A => {
-                        let slot = match slots[focus].as_str() {
-                            "auto" => Slot::Auto,
-                            n => Slot::N(n.parse().unwrap_or(0)),
-                        };
+            Overlay::Slots(mut list) => {
+                let game = list.game;
+                match list.key(a) {
+                    Outcome::Stay => {}
+                    // back on "Save states" of the game menu
+                    Outcome::Back => return Some(Overlay::Menu { sys: game.sys, game: Some(game), focus: 1, sub: false }),
+                    Outcome::Start(slot) => {
                         self.launch(game, Some(slot));
                         return None;
                     }
-                    _ => {}
+                    Outcome::Delete(key) => self.delete_slot(&mut list, &key),
                 }
-                Some(Overlay::Slots { game, slots, focus })
+                Some(Overlay::Slots(list))
             }
             Overlay::Keyboard { mut focus } => {
                 let row_len = |r: usize| if r < KEYS.len() { KEYS[r].chars().count() } else { KEY_ACTIONS };
@@ -1890,10 +1932,17 @@ impl<S: SystemAdapter> App<S> {
             Screen::Grid => self.draw_grid(c, w, h),
             Screen::Settings => self.draw_settings(c, w, h),
         }
+        // the save state pictures live only while their list is open
+        if !matches!(self.overlay, Some(Overlay::Slots(_))) {
+            self.free_slot_pictures(c, &[]);
+            if let Some((_, Some((t, _)))) = self.slot_pic.take() {
+                c.free_texture(t);
+            }
+        }
         if let Some(ov) = &self.overlay {
             let ov = match ov {
                 Overlay::Menu { sys, game, focus, sub } => Overlay::Menu { sys: *sys, game: *game, focus: *focus, sub: *sub },
-                Overlay::Slots { game, slots, focus } => Overlay::Slots { game: *game, slots: slots.clone(), focus: *focus },
+                Overlay::Slots(list) => Overlay::Slots(list.clone()),
                 Overlay::Keyboard { focus } => Overlay::Keyboard { focus: *focus },
             };
             self.draw_overlay(c, &ov, w, h);
@@ -2226,6 +2275,12 @@ impl<S: SystemAdapter> App<S> {
     /// letter bold (0.85 of the text), 0.36 em, then the text (`hint_px`, muted); 1.44 em
     /// between hints.
     fn draw_hints(&self, c: &mut dyn Canvas, w: i32, h: i32, hints: &[(&str, String)]) {
+        self.draw_hints_shifted(c, w, h, hints, 0);
+    }
+
+    /// The hints `dy` pixels off their band (the save state list keeps them inside its sheet).
+    fn draw_hints_shifted(&self, c: &mut dyn Canvas, w: i32, h: i32, hints: &[(&str, String)], dy: i32) {
+        let h = h + dy;
         let th = &self.theme;
         let em = w as f32 / 40.0;
         let px = th.num("hint_px") as f32 * em;
@@ -2757,7 +2812,7 @@ impl<S: SystemAdapter> App<S> {
                 };
                 self.draw_sheet(c, w, h, cover, &title, &subtitle, &out, *focus);
             }
-            Overlay::Slots { game, slots, focus } => self.draw_slots(c, *game, slots, *focus, w, h),
+            Overlay::Slots(list) => self.draw_slots(c, list, w, h),
             Overlay::Keyboard { .. } => {}
         }
     }
@@ -2829,52 +2884,219 @@ impl<S: SystemAdapter> App<S> {
         }
     }
 
-    /// The save states of a game: the slots on the left, the picture RetroArch saved with the
-    /// focused one on the right (savestate_thumbnail_enable), or a note when there is none.
-    fn draw_slots(&mut self, c: &mut dyn Canvas, game: GameRef, slots: &[String], focus: usize, w: i32, h: i32) {
+    /// The save state list (launcher-adjustments 12.2), as the approved prototype at 640x480
+    /// (1 em = 16 px; ruler of 2026-11-30 in `design-das-telas.md`):
+    /// - the sheet from (1 em, 3.325 em) to 1 em from the right and 0.4 em from the bottom
+    ///   (608 x 420.4: the battery stays in sight), padding 0.6 / 0.75 / 0.2 em, 0.4 em gaps;
+    /// - the header line (1.2 em text, line 1.5 em): the game bold, "Save states · core"
+    ///   muted, "n / N" on the right;
+    /// - the list 46% wide, 6 rows of 0.5 em + two 1.44 em lines (54.1), 0.2 em apart: the
+    ///   thumbnail 3.6 x 2.7 em 0.4 em in, the name and the date 0.6 em after it; small ▲ ▼ at
+    ///   its foot when more rows are off screen;
+    /// - 0.8 em to the right, the focused slot's picture (4:3, the rest of the width) and its
+    ///   caption 0.35 em under it; "New slot": a dashed frame with the note;
+    /// - the hints inside the sheet, in its last 1.9125 em.
+    ///
+    /// X opens the standard vertical confirmation over it (Yes on top, No focused).
+    fn draw_slots(&mut self, c: &mut dyn Canvas, l: &SlotList, w: i32, h: i32) {
         let th = self.theme.clone();
-        let px = th.em("label_px", w) as f32;
-        let margin = w / 40;
-        let row_h = (px * 1.9) as i32;
-        // below the header band (3.325 em, the list's: the battery stays in sight) and 0.4 em
-        // above the hints band, as the Settings panel
         let em = w as f32 / 40.0;
-        let top = (3.325 * em).round() as i32;
-        let bottom = h - (2.394 * em).round() as i32 - (0.4 * em).round() as i32;
-        let panel = Rect::new(margin, top, w - 2 * margin, bottom - top);
+        let ef = |v: f32| v * em;
+        let r_ = |x: f32, y: f32, rw: f32, rh: f32| Rect::new(x.round() as i32, y.round() as i32, (x + rw).round() as i32 - x.round() as i32, (y + rh).round() as i32 - y.round() as i32);
+        let (fg, muted, sel_bg, sel_fg) = (th.color("fg"), th.color("muted"), th.color("sel_bg"), th.color("sel_fg"));
+        let px = ef(1.2);
+        // a text's top in a line box, centered by Roboto's line height (1.172 of the size)
+        let text_y = |top: f32, line: f32| (top + (line - px * 1.172) / 2.0).round() as i32;
         c.fill(Rect::new(0, 0, w, h), 0, th.color("overlay"));
-        c.fill(panel, th.em("radius_panel", w), th.color("panel_bg"));
-        let title = format!("{} · {}", self.lib.name(game), self.tr("start_state"));
-        c.text(&title, panel.x + 24, panel.y + (px * 0.6) as i32, px, th.color("muted"), Align::Left, panel.w - 48);
-        let top = panel.y + (px * 2.2) as i32;
-        let list = Rect::new(panel.x + 12, top, panel.w * 2 / 5 - 12, panel.bottom() - top - 12);
-        let visible = (list.h / row_h).max(1) as usize;
-        let first = focus.saturating_sub(visible - 1);
-        for (i, s) in slots.iter().enumerate().skip(first).take(visible) {
-            let row = Rect::new(list.x, list.y + (i - first) as i32 * row_h, list.w, row_h - 4);
-            let fg = if i == focus {
-                c.fill(row, th.em("radius_item", w).min(row.h / 2), th.color("sel_bg"));
-                th.color("sel_fg")
-            } else {
-                th.color("fg")
+        let (sx, sy) = (ef(1.0), ef(3.325));
+        let (sw, sh) = (w as f32 - 2.0 * sx, h as f32 - sy - ef(0.4));
+        c.fill(r_(sx, sy, sw, sh), th.em("radius_panel", w), th.color("panel_bg"));
+        let (cx, cy, cw) = (sx + ef(0.75), sy + ef(0.6), sw - ef(1.5));
+        // header: the game, "Save states · core", and "n / N" on the right
+        let head_h = ef(1.5);
+        let n = l.rows.len();
+        let count = format!("{} / {}", (l.focus + 1).min(n), n);
+        let count_w = c.text_width(&count, px);
+        let right = (cx + cw).round() as i32;
+        c.text(&count, right, text_y(cy, head_h), px, muted, Align::Right, count_w + 1);
+        let eff = self.effective(l.game.sys, Some(l.game));
+        let sub = format!("{} · {}", self.tr("start_state"), launch::emulator_label(&eff.emulator));
+        let name = self.lib.name(l.game).to_string();
+        let gap = ef(0.5).round() as i32;
+        let avail = cw.round() as i32 - count_w - gap;
+        let sub_w = c.text_width(&sub, px);
+        let name_max = (avail - gap - sub_w).max(avail / 2);
+        let used = c.text_bold(&name, cx.round() as i32, text_y(cy, head_h), px, fg, Align::Left, name_max);
+        c.text(&sub, cx.round() as i32 + used + gap, text_y(cy, head_h), px, muted, Align::Left, (avail - used - gap).max(0));
+        // body and footer
+        let by = cy + head_h + ef(0.4);
+        let foot_h = ef(1.9125);
+        let foot_y = sy + sh - ef(0.2) - foot_h;
+        let body_bottom = foot_y - ef(0.4);
+        let line = px * 1.2;
+        let row_h = ef(0.5) + 2.0 * line;
+        let pitch = row_h + ef(0.2);
+        let lw = cw * 0.46;
+        let top = l.top();
+        let shown: Vec<usize> = (top..n.min(top + crate::slots::ROWS)).collect();
+        // the small pictures of the rows on screen (the others are freed)
+        let prefix = self.states_prefix(l.game);
+        let thumbs: Vec<Option<(PathBuf, Option<std::time::SystemTime>)>> = shown
+            .iter()
+            .map(|&i| match &l.rows[i] {
+                SlotRow::Saved { key, .. } => lume_core::states::picture_file(&prefix, key).map(|p| {
+                    let m = std::fs::metadata(&p).ok().and_then(|m| m.modified().ok());
+                    (p, m)
+                }),
+                SlotRow::New(_) => None,
+            })
+            .collect();
+        let keep: Vec<PathBuf> = thumbs.iter().flatten().map(|(p, _)| p.clone()).collect();
+        self.free_slot_pictures(c, &keep);
+        for (j, &i) in shown.iter().enumerate() {
+            let row = &l.rows[i];
+            let sel = i == l.focus;
+            let ry = by + j as f32 * pitch;
+            if sel {
+                c.fill(r_(cx, ry, lw, row_h), th.em("radius_item", w), sel_bg);
+            }
+            let (name_col, date_col) = if sel { (sel_fg, sel_bg.under(Color { a: 217, ..sel_fg })) } else { (fg, muted) };
+            let tb = r_(cx + ef(0.4), ry + (row_h - ef(2.7)) / 2.0, ef(3.6), ef(2.7));
+            match row {
+                SlotRow::New(_) => {
+                    let col = if sel { sel_fg } else { muted };
+                    dashed_frame(c, tb, ef(0.125).round().max(1.0) as i32, col);
+                    let plus = ef(1.6);
+                    c.text_bold("+", tb.x + tb.w / 2, tb.y + ((tb.h as f32 - plus * 1.172) / 2.0).round() as i32, plus, col, Align::Center, tb.w);
+                }
+                SlotRow::Saved { .. } => {
+                    c.fill(tb, ef(0.25).round() as i32, th.color("tile_bg_opaque"));
+                    if let Some(Some((p, m))) = thumbs.get(j) {
+                        if let Some((t, src)) = self.slot_thumb(c, p, *m) {
+                            // the picture fills the box (cropped to its shape)
+                            let k = f32::max(tb.w as f32 / src.w as f32, tb.h as f32 / src.h as f32);
+                            let (vw, vh) = ((tb.w as f32 / k).round() as i32, (tb.h as f32 / k).round() as i32);
+                            let crop = Rect::new(src.x + (src.w - vw) / 2, src.y + (src.h - vh) / 2, vw.min(src.w), vh.min(src.h));
+                            c.draw_texture(t, crop, tb);
+                        }
+                    }
+                }
+            }
+            let (title, date) = match row {
+                SlotRow::New(k) => (self.tr("ss_new"), format!("{} · {}", self.slot_name(&k.to_string()), self.tr("ss_empty"))),
+                SlotRow::Saved { key, stamp } => (self.slot_name(key), stamp.map(|s| s.short()).unwrap_or_default()),
             };
-            let label = if s == "auto" { self.tr("slot_auto") } else { self.texts.n("slot", s) };
-            c.text(&label, row.x + 16, row.y + (row.h - px as i32) / 2, px, fg, Align::Left, row.w - 24);
+            let tx = tb.right() + ef(0.6).round() as i32;
+            let tw = (cx + lw - ef(0.4)).round() as i32 - tx;
+            let ty0 = ry + ef(0.25);
+            c.text_bold(&title, tx, text_y(ty0, line), px, name_col, Align::Left, tw);
+            c.text(&date, tx, text_y(ty0 + line, line), px, date_col, Align::Left, tw);
         }
-        // the picture of the focused slot, kept in its shape
-        let pic = Rect::new(list.right() + margin, top, panel.right() - 12 - list.right() - margin, list.h);
-        c.fill(pic, th.em("radius_tile", w), th.color("tile_bg_opaque"));
-        match slots.get(focus).and_then(|s| self.slot_picture(c, game, s)) {
-            Some((t, src)) => {
-                let area = pic.inset(6);
-                let k = f64::min(area.w as f64 / src.w as f64, area.h as f64 / src.h as f64);
-                let (dw, dh) = ((src.w as f64 * k) as i32, (src.h as f64 * k) as i32);
-                c.draw_texture(t, src, Rect::new(area.x + (area.w - dw) / 2, area.y + (area.h - dh) / 2, dw, dh));
+        // more rows above or below: small ▲ ▼ at the list's foot, on the right
+        if n > crate::slots::ROWS {
+            let (tw, tht) = (ef(0.6).round() as i32, ef(0.45).round() as i32);
+            let y = (body_bottom - ef(0.35)).round() as i32;
+            let x_down = (cx + lw - ef(0.55)).round() as i32;
+            if top + crate::slots::ROWS < n {
+                triangle(c, x_down, y, tw, tht, Dir::Down, muted);
             }
-            None => {
-                c.text(&self.tr("no_picture"), pic.x + pic.w / 2, pic.y + (pic.h - px as i32) / 2, px * 0.9, th.color("muted"), Align::Center, pic.w - 16);
+            if top > 0 {
+                triangle(c, x_down - ef(0.95).round() as i32, y, tw, tht, Dir::Up, muted);
             }
         }
+        // the focused slot's picture and its caption
+        let rx = cx + lw + ef(0.8);
+        let rw = cx + cw - rx;
+        let big = r_(rx, by, rw, rw * 0.75);
+        let caption = match l.focused() {
+            Some(SlotRow::New(k)) => {
+                dashed_frame(c, big, ef(0.125).round().max(1.0) as i32, muted);
+                let slot = self.slot_name(&k.to_string());
+                let note = self.texts.n("ss_new_note", &slot);
+                let lines = wrap(c, &note, px, big.w - 2 * ef(1.0).round() as i32);
+                let lh = px * 1.25;
+                let y0 = big.y as f32 + (big.h as f32 - lines.len() as f32 * lh) / 2.0;
+                for (k, ln) in lines.iter().enumerate() {
+                    c.text(ln, big.x + big.w / 2, text_y(y0 + k as f32 * lh, lh), px, muted, Align::Center, big.w - 2 * ef(1.0).round() as i32);
+                }
+                format!("{slot} · {}", self.tr("ss_empty"))
+            }
+            Some(SlotRow::Saved { key, stamp }) => {
+                c.fill(big, th.em("radius_tile", w), th.color("tile_bg_opaque"));
+                match self.slot_picture(c, l.game, key) {
+                    Some((t, src)) => {
+                        // kept in its shape
+                        let k = f32::min(big.w as f32 / src.w as f32, big.h as f32 / src.h as f32);
+                        let (dw, dh) = ((src.w as f32 * k).round() as i32, (src.h as f32 * k).round() as i32);
+                        c.draw_texture(t, src, Rect::new(big.x + (big.w - dw) / 2, big.y + (big.h - dh) / 2, dw, dh));
+                    }
+                    None => {
+                        c.text(&self.tr("no_picture"), big.x + big.w / 2, text_y(big.y as f32 + (big.h as f32 - line) / 2.0, line), px, muted, Align::Center, big.w - 16);
+                    }
+                }
+                match stamp {
+                    Some(s) => format!("{} · {}", self.slot_name(key), s.full()),
+                    None => self.slot_name(key),
+                }
+            }
+            None => String::new(),
+        };
+        let cap_y = by + rw * 0.75 + ef(0.35);
+        c.text(&caption, rx.round() as i32, text_y(cap_y, head_h), px, fg, Align::Left, rw.round() as i32);
+        // the hints inside the sheet: X only where there is something to delete
+        let focused_new = matches!(l.focused(), Some(SlotRow::New(_)) | None);
+        let mut hints = vec![(NAV_UD, self.tr("hint_navigate")), ("A", self.tr(if focused_new { "ss_fresh" } else { "ss_start" }))];
+        if !focused_new {
+            hints.push(("X", self.tr("ss_delete")));
+        }
+        hints.push(("B", self.tr("hint_back")));
+        // the chips centered in the footer's content (0.2 em top padding, 0.1 em bottom)
+        let chip_y = (foot_y + ef(0.2) + (foot_h - ef(0.3) - ef(1.48)) / 2.0).round() as i32;
+        self.draw_hints_shifted(c, w, h, &hints, chip_y - (h - ef(1.9).round() as i32));
+        // the delete confirmation: the standard vertical sheet over the list
+        if let (Some(choice), Some(SlotRow::Saved { key, stamp })) = (l.ask, l.focused()) {
+            let title = self.texts.n("ss_delete_ask", self.slot_name(key));
+            let note = self.tr("ss_delete_note");
+            let sub = match stamp {
+                Some(s) => format!("{} · {note}", s.full()),
+                None => note,
+            };
+            let plain = |label: String| SheetRow { label, value: SheetValue::None, enabled: true, cycle: false };
+            let rows = [plain(self.tr("yes")), plain(self.tr("no"))];
+            self.draw_sheet(c, w, h, Cover::None, &title, &sub, &rows, choice);
+        }
+    }
+
+    /// The small picture of a slot row (`<state file>.png`, fit in 120 x 90), decoded once
+    /// while the row is on screen; a new date of the file decodes it again.
+    fn slot_thumb(&mut self, c: &mut dyn Canvas, path: &std::path::Path, modified: Option<std::time::SystemTime>) -> Option<(TextureId, Rect)> {
+        if let Some(i) = self.slot_thumbs.iter().position(|(p, _, _)| p == path) {
+            if self.slot_thumbs[i].1 == modified {
+                return self.slot_thumbs[i].2;
+            }
+            if let (_, _, Some((t, _))) = self.slot_thumbs.remove(i) {
+                c.free_texture(t);
+            }
+        }
+        let tile = lume_index::thumbs::Tile { w: 120, h: 90 };
+        let pic = lume_index::thumbs::render(path, tile).and_then(|px| {
+            let (cw, ch) = (u16::from_le_bytes([px[0], px[1]]) as i32, u16::from_le_bytes([px[2], px[3]]) as i32);
+            let t = c.texture_rgb565(tile.w as u32, tile.h as u32, &px[4..])?;
+            Some((t, Rect::new((tile.w as i32 - cw) / 2, (tile.h as i32 - ch) / 2, cw.max(1), ch.max(1))))
+        });
+        self.slot_thumbs.push((path.to_path_buf(), modified, pic));
+        pic
+    }
+
+    /// Frees the small slot pictures whose file is not in `keep`.
+    fn free_slot_pictures(&mut self, c: &mut dyn Canvas, keep: &[PathBuf]) {
+        self.slot_thumbs.retain(|(p, _, pic)| {
+            let stay = keep.contains(p);
+            if let (false, Some((t, _))) = (stay, pic) {
+                c.free_texture(*t);
+            }
+            stay
+        });
     }
 
     /// The picture of one save state slot (`<state file>.png`), decoded once per slot shown;
@@ -3382,6 +3604,44 @@ fn triangle(c: &mut dyn Canvas, cx: i32, cy: i32, w: i32, h: i32, dir: Dir, colo
             }
         }
     }
+}
+
+/// A dashed frame `t` px wide just inside `r` (the empty slot boxes), with fills only.
+fn dashed_frame(c: &mut dyn Canvas, r: Rect, t: i32, color: crate::canvas::Color) {
+    let dash = (t * 3).max(3);
+    let mut x = r.x;
+    while x < r.right() {
+        let len = dash.min(r.right() - x);
+        c.fill(Rect::new(x, r.y, len, t), 0, color);
+        c.fill(Rect::new(x, r.bottom() - t, len, t), 0, color);
+        x += 2 * dash;
+    }
+    let mut y = r.y + dash * 2;
+    while y < r.bottom() - t {
+        let len = dash.min(r.bottom() - t - y);
+        c.fill(Rect::new(r.x, y, t, len), 0, color);
+        c.fill(Rect::new(r.right() - t, y, t, len), 0, color);
+        y += 2 * dash;
+    }
+}
+
+/// `text` broken at spaces into lines no wider than `max_w` (a word wider than that keeps
+/// its own line).
+fn wrap(c: &mut dyn Canvas, text: &str, px: f32, max_w: i32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        if !cur.is_empty() && c.text_width(&next, px) > max_w {
+            lines.push(std::mem::replace(&mut cur, word.to_string()));
+        } else {
+            cur = next;
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
 }
 
 /// The backspace icon centered on (cx, cy), `size` wide: a left arrow head made of 1 px
