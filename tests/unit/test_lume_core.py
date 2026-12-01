@@ -19,6 +19,7 @@ CORE = {
     "etc/conf.d/dmesg", "etc/conf.d/frontend", "etc/hostname", "etc/init.d/frontend",
     "etc/init.d/lume-logd", "etc/issue", "etc/motd",
     "etc/init.d/lume-clock", "usr/bin/lume-clock",   # device-fixes 9.1
+    "usr/libexec/lume/clock-request",                 # launcher-adjustments 3.2
     "usr/libexec/lume/bootlog", "usr/libexec/lume/frontends/lume",
     "usr/libexec/lume/frontends/retroarch", "usr/libexec/lume/lib.sh",
     "usr/libexec/lume/logd", "usr/libexec/lume/logs.sh", "usr/libexec/lume/rc-tee",
@@ -124,6 +125,8 @@ ADDED_AFTER_MOVE = {
     "usr/bin/lume-clock",
     "etc/init.d/lume-clock",
     "etc/NetworkManager/dispatcher.d/90-lume-clock",
+    # launcher-adjustments 3.2: the launcher's manual time set requests (lume-core)
+    "usr/libexec/lume/clock-request",
     # device-fixes 7.2: the volume scale of the shell services (lume-audio: mixer, jack)
     "usr/libexec/lume/volume.sh",
     # device-fixes 5.3: the card maintenance requests (lume-saves)
