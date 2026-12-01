@@ -523,6 +523,52 @@ fn game_environment_has_language_zone_and_runner_variables() {
     }
 }
 
+/// A fake RetroArch: copies the config it was given ($1) to $2 (what the game saw), then
+/// writes $3 into it (a language picked in RetroArch's own menu, saved on exit).
+const RA_CFG_RUNNER: &str = "#!/bin/sh\ncp \"$1\" \"$2\"\n[ -n \"$3\" ] && printf '%s\\n' \"$3\" > \"$1\"\nexit 0\n";
+
+#[test]
+fn retroarch_language_is_reconciled_before_each_retroarch_run() {
+    // launcher-adjustments 9.1: the launcher language rules, RetroArch follows
+    let e = setup("ralang", false);
+    let settings = e.dir.join("storage/system/lume/settings.toml");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(&settings, "language = \"pt\"\n").unwrap();
+    let cfg = e.dir.join("home/.config/retroarch/retroarch.cfg");
+    fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+    // a factory-restored config
+    fs::write(&cfg, "video_driver = \"gl\"\nuser_language = \"0\"\n").unwrap();
+    let runner = e.dir.join("ra-runner");
+    fs::write(&runner, RA_CFG_RUNNER).unwrap();
+    fs::set_permissions(&runner, fs::Permissions::from_mode(0o755)).unwrap();
+    let (r, c) = (runner.display().to_string(), cfg.display().to_string());
+    let seen = |n: u32| e.dir.join(format!("seen-{n}"));
+    let game = |runner_id: &str, args: &[&str]| {
+        let mut l = format!("kind=game\nsystem=nes\nrunner={runner_id}\ncore=fceumm\nquit=sigterm\ntimeout=2\n");
+        for a in args {
+            l.push_str(&format!("arg={a}\n"));
+        }
+        l
+    };
+    // 1: the game sees "7"; in RetroArch's menu the user picks German ("4")
+    e.step(1, 64, &game("retroarch", &[&r, &c, &seen(1).display().to_string(), "user_language = \"4\""]));
+    // 2: undone before the next RetroArch game
+    e.step(2, 64, &game("retroarch", &[&r, &c, &seen(2).display().to_string(), ""]));
+    // 3: a runner that is not RetroArch never touches the config
+    e.step(3, 64, &game("sh", &[&r, &c, &seen(3).display().to_string(), "user_language = \"3\""]));
+    e.step(4, 0, "");
+    let extra = [("LUME_STORAGE", e.dir.join("storage").display().to_string()), ("LUME_RA_CFG", c.clone())];
+    let mut child = e.spawn(&extra);
+    assert_eq!(wait(&mut child, Duration::from_secs(10)), 0);
+    assert_eq!(e.ui_runs(), 4);
+    assert_eq!(fs::read_to_string(seen(1)).unwrap(), "video_driver = \"gl\"\nuser_language = \"7\"\n");
+    assert_eq!(fs::read_to_string(seen(2)).unwrap(), "user_language = \"7\"\n");
+    // game 2 left the config as it was ("7"): equal, so nothing was rewritten before game 3,
+    // and game 3 (not RetroArch) saw it and changed it without lume-run undoing it
+    assert_eq!(fs::read_to_string(seen(3)).unwrap(), "user_language = \"7\"\n");
+    assert_eq!(fs::read_to_string(&cfg).unwrap(), "user_language = \"3\"\n");
+}
+
 #[test]
 fn fifo_without_reader_does_not_stop_the_game() {
     let e = setup("noreader", false);

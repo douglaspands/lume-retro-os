@@ -1694,6 +1694,30 @@ fn favorites_and_recents() {
 }
 
 #[test]
+fn retroarch_language_follows_the_launcher_at_start() {
+    // launcher-adjustments 9.1: the launcher in pt and a factory-restored RetroArch config ("0")
+    let c = card("ra-lang", 1, false);
+    let settings = c.root.join("storage/system/lume/settings.toml");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(&settings, "language = \"pt\"\n").unwrap();
+    let ra = c.root.join("home/.config/retroarch/retroarch.cfg");
+    fs::create_dir_all(ra.parent().unwrap()).unwrap();
+    fs::write(&ra, "video_driver = \"gl\"\nuser_language = \"0\"\n").unwrap();
+    let a = app(&c, FakeSystem::default());
+    a.reconcile_language();
+    assert_eq!(fs::read_to_string(&ra).unwrap(), "video_driver = \"gl\"\nuser_language = \"7\"\n");
+    // already equal: the file is not written again
+    let before = fs::metadata(&ra).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    app(&c, FakeSystem::default()).reconcile_language();
+    assert_eq!(fs::metadata(&ra).unwrap().modified().unwrap(), before);
+    // no RetroArch config yet: none is created (the frontend makes it from the factory copy)
+    fs::remove_file(&ra).unwrap();
+    app(&c, FakeSystem::default()).reconcile_language();
+    assert!(!ra.exists());
+}
+
+#[test]
 fn settings_adapters_and_language() {
     let c = card("settings", 3, false);
     let mut a = app(&c, FakeSystem { vol: 50, bri: 80, ..Default::default() });

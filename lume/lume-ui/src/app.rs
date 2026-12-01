@@ -1651,6 +1651,12 @@ impl<S: SystemAdapter> App<S> {
         }
     }
 
+    /// At the launcher start: RetroArch's `user_language` follows the launcher language
+    /// (launcher-adjustments 9.1); rewritten, with one log line, only when it differs.
+    pub fn reconcile_language(&self) {
+        lume_core::settings::reconcile_and_log("lume-ui", &self.ra_cfg, &self.settings.language);
+    }
+
     /// Picks option `i` of a choice list (language, theme).
     fn choose(&mut self, row: SetRow, i: usize) {
         match row {
