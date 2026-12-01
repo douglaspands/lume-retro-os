@@ -229,6 +229,17 @@ O que falhar vira tarefa desta change; o que exigir change própria vira P-NN.
 - O protótipo (13.1) decide se a regra vale também na grade de jogos e nas Configurações; o
   texto mais longo dos três idiomas não pode encostar na dica do centro.
 
+### D12. Cores dos demais consoles e o tema "Lume Marcas" (2026-12-01)
+
+- O tema Lume passa a ter cor para todo o catálogo: os sistemas com marca (Game Boy, Game Boy
+  Color, GBA, PC Engine e CD, Atari 2600) na cor dela, com a fonte anotada como na 1.4; Arcade e
+  Ports, que não têm marca, com uma cor própria do Lume.
+- Tema novo **"Lume Marcas"** (`lume-marcas`) na imagem, herdando do Lume, que continua o
+  padrão: tiles no azul geral do Lume e o símbolo do console na cor da marca. Decisão do usuário:
+  os logos reais vêm **só do cartão** (`ROMS/themes/lume-marcas/icons/<sistema>.color.png`,
+  colocados pelo usuário); sem logo, o tile mostra a sigla na cor da marca. A regra da D7 e da
+  `frontend-session` continua: nenhum logotipo de fabricante no repositório nem na imagem.
+
 ## Risks / Trade-offs
 
 - [A `lume-hud-actions` atrasa e os eventos do Fn não existem] → Esta change não começa o

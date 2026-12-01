@@ -58,7 +58,9 @@ menu do sistema da `device-fixes` já mesclado.
 | 12.3 | 12.1 | — | AG | opus | 2 | J1, J2 |
 | 13.1 | — | USUARIO | AG+PR | opus | 2 | |
 | 13.2 | 13.1 | — | AG | opus | 3 | J1, J2 |
-| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 7.3, 8.2, 9.1, 10.1, 11.2, 12.2, 12.3, 13.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
+| 14.1 | 1.4 | USUARIO | AG+PR | opus | 2 | J1, J2 |
+| 14.2 | 14.1, 2.2 | USUARIO | AG+PR | opus | 3 | J1, J2 |
+| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 7.3, 8.2, 9.1, 10.1, 11.2, 12.2, 12.3, 13.2, 14.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
 
@@ -80,8 +82,8 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 **Ondas:**
 - Onda 0: 1.1, 1.4, 3.1, 5.1, 6.1, 7.1, 8.1 (AG, em paralelo; os protótipos terminam com a aprovação do usuário).
 - Onda 1: 1.3 (termina com a aprovação do usuário), 2.2, 3.2, 5.2, 6.2, 7.2, 8.2, 9.1, 10.1, 11.1 e 12.1 (protótipos, terminam com a aprovação do usuário).
-- Onda 2: 2.1, 2.3, 3.3, 5.3, 6.3, 7.3, 11.2, 12.2, 12.3 e 13.1 (protótipo, termina com a aprovação do usuário).
-- Onda 3: 13.2, depois 4.1 (build dos pacotes, fila única de CPU).
+- Onda 2: 2.1, 2.3, 3.3, 5.3, 6.3, 7.3, 11.2, 12.2, 12.3, 13.1 e 14.1 (protótipos, terminam com a aprovação do usuário).
+- Onda 3: 13.2 e 14.2, depois 4.1 (build dos pacotes, fila única de CPU).
 - Onda 4: 4.2 (janela J1). Onda 5: 4.3 (janela J2).
 
 **Janelas de aparelho:**
@@ -157,10 +159,15 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 - [ ] 13.1 Protótipo: na tela principal (a lista de consoles, o Dock) a dica do Fn fica no centro da barra de dicas de baixo, sob o meio da tela, alinhada ao botão Fn dos dois consoles; as outras dicas dos lados ("◀▶ Navegar" à esquerda, "A Selecionar" à direita); o texto mais longo dos três idiomas não encosta na dica do centro; decidir se a regra vale também nas outras telas que mostram o Fn (grade de jogos, Configurações). Temas claro e escuro, três idiomas, régua a 640x480 no `design-das-telas.md`. Verificação: o usuário aprova no navegador (aprovação anotada com a data).
 - [ ] 13.2 `lume-ui`: a barra de dicas como aprovada na 13.1 (a dica do Fn centrada nas telas decididas), com a régua igual à tabela da 13.1; a referência `home` do `lume dev shot` (`tests/device/shots/<console>/home.png`) regravada na J1/J2. Verificação: testes de tela (posição do centro da dica do Fn = 320 px, nos três idiomas, sem sobrepor as outras dicas); no aparelho, J1 e J2.
 
+## 14. Cores dos demais consoles e o tema "Lume Marcas" (pedido do usuário em 2026-12-01; D12)
+
+- [ ] 14.1 Tema Lume: `[systems.*]` para os sistemas do catálogo que ainda não têm cor: gb, gbc, gba, pcengine, pcenginecd e atari2600 na cor da marca (fonte anotada em comentário, como na 1.4: guia de marca ou logo oficial; cor não confirmada fica marcada como tal), arcade e ports (sem marca) com uma cor própria do Lume; contraste sigla/tile de 3:1 no mínimo (teste da 1.4); o `temas/lume.js` do protótipo igual ao `theme.toml`; a tabela "Cores por sistema" do `design-das-telas.md` com as linhas novas. Verificação: testes do tema (Rust e protótipo) e o usuário aprova no navegador (`&consoles=catalogo`, aprovação anotada com a data).
+- [ ] 14.2 Tema "Lume Marcas" (id `lume-marcas`; en "Lume Brands", es "Lume Marcas"), na imagem ao lado do Lume, que continua o padrão: herda do Lume, com os tiles no azul geral do Lume (sem o fundo colorido por console) e a sigla na cor da marca de cada sistema (tom mais claro da mesma marca quando a cor não dá 3:1 no tile azul, anotado); os logos reais vêm só do cartão, em `ROMS/themes/lume-marcas/icons/<sistema>.color.png` (o usuário coloca; nenhum logo de fabricante no repositório nem na imagem, D7), e um sistema sem logo no cartão mostra a sigla; o `LEIA-ME-temas.txt` explica onde pôr os logos desse tema; o protótipo mostra o tema (`tema=lume-marcas`, com as siglas) e um `catalog.js` local com logos continua fora do git. Verificação: testes de tela (tema carrega, herança, sigla na cor da marca, logo `.color.png` do cartão no lugar da sigla, sistema sem logo com a sigla, contraste), três idiomas no nome do tema, régua igual à do Dock; o usuário aprova no navegador; no aparelho, J1 com logos do usuário no cartão.
+
 ## 4. Build e provas nos consoles
 
 - [ ] 4.1 Build dos pacotes mudados (`lume-launcher`, `lume-core`, o `retroarch` da 10.1 e o pacote do tema, se separado) nas duas arquiteturas, um `lume pkg` por vez sob a proteção de calor, e, por causa da 11.2 (initramfs e linha do kernel), o build da imagem de cada console; `lume push` para o cartão. Verificação: os `.apk` novos com o `pkgrel` novo no repositório local, a imagem nova de cada console e o `push` terminando com `ok`.
-- [ ] 4.2 Janela J1 no GA36 (D8): (a) o Dock com as cores por console contra o protótipo, com capturas pelo `lume-shot`; (b) a linha de volume e brilho sobre um jogo do RetroArch, nas cores do tema; (c) tempo até o primeiro quadro de um jogo; (d) um tema do cartão com um logo colorido; (e) o splash do ligar ao Dock, o R2 no meio do boot e uma falha provocada, com o tempo de boot antes e depois; (f) os slots no menu do jogo e os avisos ao gravar, carregar e trocar de slot, e os itens de estado no menu do Lume; (g) a dica do Fn no meio da barra de baixo, sob o botão Fn. Verificação: resultado anotado no `docs/BRINGUP-GA36.md`, sem nome de jogo; o que falhar vira tarefa aqui.
+- [ ] 4.2 Janela J1 no GA36 (D8): (a) o Dock com as cores por console contra o protótipo, com capturas pelo `lume-shot`; (b) a linha de volume e brilho sobre um jogo do RetroArch, nas cores do tema; (c) tempo até o primeiro quadro de um jogo; (d) um tema do cartão com um logo colorido; (e) o splash do ligar ao Dock, o R2 no meio do boot e uma falha provocada, com o tempo de boot antes e depois; (f) os slots no menu do jogo e os avisos ao gravar, carregar e trocar de slot, e os itens de estado no menu do Lume; (g) a dica do Fn no meio da barra de baixo, sob o botão Fn; (h) as cores dos demais consoles no tema Lume e o tema "Lume Marcas" com logos coloridos do usuário no cartão (e um sistema sem logo, com a sigla). Verificação: resultado anotado no `docs/BRINGUP-GA36.md`, sem nome de jogo; o que falhar vira tarefa aqui.
 - [ ] 4.3 Janela J2 no R36S, com o mesmo cartão: as mesmas provas da 4.2, mais as medições da 9.6 da `lume-launcher` (CPU e memória com o launcher parado, tempo do fim do jogo até a grade, tempo de boot), o nome do sensor de temperatura no painel Sistema (`soc-thermal` esperado) e a mancha clara nas bordas num fundo liso (observar; se aparecer, captura e registro na P-70). Verificação: resultado anotado no `docs/BRINGUP-R36S.md`, sem nome de jogo; P-12, P-70, P-72, P-74, P-84, P-106, P-107 e P-121 movidos para "Concluídas" no `docs/PENDENCIAS.md` com o nome desta change (o que sobrar da P-70 vira P-NN nova).
 
 ## Workflow follow-up
