@@ -593,15 +593,24 @@ struct FakeRa {
     port: u16,
     got: Arc<Mutex<Vec<String>>>,
     state: Arc<Mutex<&'static str>>,
+    /// with `watching`: each command and what the watched file held when it arrived
+    seen: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl FakeRa {
     fn new(state: &'static str) -> FakeRa {
+        FakeRa::watching(state, None)
+    }
+
+    /// A fake RetroArch that notes, for each command, the text of `watch` at that moment (the
+    /// lines of the fake lume-menu: what was on the screen when the command came).
+    fn watching(state: &'static str, watch: Option<PathBuf>) -> FakeRa {
         let s = UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = s.local_addr().unwrap().port();
         let got = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::new(Mutex::new(Vec::new()));
         let st = Arc::new(Mutex::new(state));
-        let (g, st2) = (got.clone(), st.clone());
+        let (g, st2, seen2) = (got.clone(), st.clone(), seen.clone());
         std::thread::spawn(move || {
             let mut buf = [0u8; 512];
             while let Ok((n, from)) = s.recv_from(&mut buf) {
@@ -617,10 +626,18 @@ impl FakeRa {
                 if cmd == "GET_STATUS" && *state != "mute" {
                     let _ = s.send_to(format!("GET_STATUS {} snes,Alpha,crc32=0", *state).as_bytes(), from);
                 }
+                if let Some(w) = &watch {
+                    seen2.lock().unwrap().push((cmd.clone(), fs::read_to_string(w).unwrap_or_default()));
+                }
                 g.lock().unwrap().push(cmd);
             }
         });
-        FakeRa { port, got, state: st }
+        FakeRa { port, got, state: st, seen }
+    }
+
+    /// What the watched file held when `cmd` first arrived.
+    fn seen_at(&self, cmd: &str) -> Option<String> {
+        self.seen.lock().unwrap().iter().find(|(c, _)| c == cmd).map(|(_, w)| w.clone())
     }
 
     fn cmds(&self) -> Vec<String> {
@@ -689,7 +706,14 @@ fn proc_state(pid: i32) -> char {
 }
 
 fn spawn_logged(e: &Env, port: u16) -> Child {
+    spawn_logged_with(e, port, &[])
+}
+
+fn spawn_logged_with(e: &Env, port: u16, extra: &[(&str, &str)]) -> Child {
     let mut c = Command::new(env!("CARGO_BIN_EXE_lume-run"));
+    for (k, v) in extra {
+        c.env(k, v);
+    }
     c.env("FAKE", &e.dir)
         .env("XDG_RUNTIME_DIR", e.dir.join("xdg"))
         .env("LUME_UI", e.dir.join("ui"))
@@ -1282,4 +1306,234 @@ fn without_the_progress_folder_nothing_is_written_nor_asked() {
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
     assert!(ra.cmds().is_empty(), "{:?}", ra.cmds());
     assert!(!e.dir.join("run/progress").exists());
+}
+
+// ---- launcher-adjustments 12.3: the save state slots and the notices (D10) ----
+
+/// A RetroArch game with its state files under `storage/states/snes/Secret Name`; the prefix.
+fn slots_game(e: &Env) -> PathBuf {
+    let dir = e.dir.join("storage/states/snes");
+    fs::create_dir_all(&dir).unwrap();
+    let prefix = dir.join("Secret Name");
+    waiting_game(e, "retroarch-cmd", &format!("{RA_ACTIONS}states={}\n", prefix.display()));
+    prefix
+}
+
+/// The notices lume-run sent to the fake lume-menu so far.
+fn notes(e: &Env) -> Vec<String> {
+    menu_lines(e).into_iter().filter(|l| l.starts_with("note ")).collect()
+}
+
+fn wait_notes(e: &Env, n: usize) -> Vec<String> {
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let got = notes(e);
+        if got.len() >= n {
+            return got;
+        }
+        assert!(Instant::now() < end, "only {got:?} after 5 s");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// "Slot N · hh:mm" with any time (the clock of the test)
+fn is_slot_time(sub: &str, slot: &str) -> bool {
+    sub.strip_prefix(&format!("{slot} · ")).is_some_and(|t| t.len() == 5 && t.as_bytes()[2] == b':')
+}
+
+#[test]
+fn a_save_shows_its_notice_and_a_write_error_its_failure() {
+    let e = setup("slots-save", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let prefix = slots_game(&e);
+    fake_lume_menu(&e, "ok");
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_SAVE_WAIT_MS", "600")]);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    // Fn+R1: SAVE_STATE, and the fake RetroArch writes the slot's file and its picture
+    d.send("save_state");
+    ra.wait_for("SAVE_STATE");
+    let state = PathBuf::from(format!("{}.state", prefix.display()));
+    fs::write(&state, b"state").unwrap();
+    fs::write(format!("{}.state.png", prefix.display()), b"png").unwrap();
+    let n = wait_notes(&e, 1);
+    let parts: Vec<&str> = n[0].strip_prefix("note ok 2000 ").expect(&n[0]).split('|').collect();
+    assert_eq!(parts[0], "State saved");
+    assert!(is_slot_time(parts[1], "Slot 1"), "{n:?}");
+    assert_eq!(parts[2], format!("{}.state.png", prefix.display()), "the slot's picture");
+    // the card is full or protected: the file never changes, the failure after the wait
+    d.send("save_state");
+    let n = wait_notes(&e, 2);
+    assert_eq!(n[1], "note fail 3000 Could not save|Slot 1 · card error|");
+    assert_eq!(ra.plain(), ["SAVE_STATE", "SAVE_STATE"], "no slot step: the game started on Slot 1");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    assert!(stderr(&e).contains("save: the file of slot 1 did not change"), "{}", stderr(&e));
+}
+
+#[test]
+fn loading_an_empty_slot_shows_the_failure_and_sends_nothing() {
+    let e = setup("slots-load", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let prefix = slots_game(&e);
+    fake_lume_menu(&e, "ok");
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("load_state");
+    assert_eq!(wait_notes(&e, 1), ["note fail 3000 Nothing to load|Slot 1 · empty|"]);
+    assert!(ra.plain().is_empty(), "{:?}", ra.plain());
+    // a saved slot: LOAD_STATE and "State loaded" with the file's date
+    fs::write(format!("{}.state", prefix.display()), b"state").unwrap();
+    d.send("load_state");
+    let n = wait_notes(&e, 2);
+    assert!(n[1].starts_with("note ok 2000 State loaded|Slot 1 · ") && n[1].ends_with('|'), "{n:?}");
+    assert_eq!(ra.plain(), ["LOAD_STATE"]);
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn fn_left_and_right_move_retroarchs_slot_and_show_it() {
+    let e = setup("slots-step", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let prefix = slots_game(&e);
+    // Slot 1 and Slot 2 saved: the cycle is Slot 1, 2, 3 (empty), back to 1
+    fs::write(format!("{}.state", prefix.display()), b"a").unwrap();
+    fs::write(format!("{}.state1", prefix.display()), b"b").unwrap();
+    fs::write(format!("{}.state1.png", prefix.display()), b"png").unwrap();
+    fake_lume_menu(&e, "ok");
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("slot_next");
+    let n = wait_notes(&e, 1);
+    let parts: Vec<&str> = n[0].strip_prefix("note slot 1500 ").expect(&n[0]).split('|').collect();
+    assert_eq!(parts[0], "◀ Slot 2 ▶");
+    assert!(parts[1].len() == "28/11 21:40".len() && parts[1].contains('/'), "the file's date: {n:?}");
+    assert_eq!(parts[2], format!("{}.state1.png", prefix.display()));
+    d.send("slot_next");
+    assert_eq!(wait_notes(&e, 2)[1], "note slot 1500 ◀ Slot 3 ▶|Empty|");
+    // past the empty slot: back to Slot 1, RetroArch two steps down
+    d.send("slot_next");
+    assert!(wait_notes(&e, 3)[2].starts_with("note slot 1500 ◀ Slot 1 ▶|"));
+    d.send("slot_prev");
+    assert_eq!(wait_notes(&e, 4)[3], "note slot 1500 ◀ Slot 3 ▶|Empty|");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(ra.plain(), ["STATE_SLOT_PLUS", "STATE_SLOT_PLUS", "STATE_SLOT_MINUS", "STATE_SLOT_MINUS", "STATE_SLOT_PLUS", "STATE_SLOT_PLUS"]);
+    // the hint shows the current slot between Fn+L1 and Fn+Y
+    d.send("fn_hold B=app_menu R1=save_state L1=load_state Left=slot_prev Right=slot_next Y=screenshot X=hud Start=quit");
+    let hint = menu_lines(&e).into_iter().rev().find(|l| l.starts_with("hint ")).unwrap();
+    assert_eq!(hint, "hint Fn+B\tFake menu|Fn+R1\tSave state|Fn+L1\tLoad state|Fn+◀▶\tChange slot: Slot 3|Fn+Y\tScreenshot|Fn+X\tStatus bar|Fn+Start\tEnd game");
+    d.send("fn_release");
+    // a save now goes to Slot 3 (RetroArch's slot 2), already there: no step before it
+    d.send("save_state");
+    ra.wait_for("SAVE_STATE");
+    assert_eq!(ra.plain().len(), 7);
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn save_from_the_menu_closes_it_before_save_state() {
+    let e = setup("slots-menu", false);
+    let listener = listen(&e.dir.join("input.sock"));
+    let ra = FakeRa::watching("PLAYING", Some(e.dir.join("menu.lines")));
+    let prefix = slots_game(&e);
+    // Slot 1 saved: the cycle is Slot 1 and Slot 2 (empty)
+    fs::write(format!("{}.state", prefix.display()), b"a").unwrap();
+    fake_lume_menu(&e, "ok");
+    let mut run = spawn_logged(&e, ra.port);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("fn_tap");
+    // the 7 items (12.1 f): the slot row with its date at the right and its own footer hint
+    let open = menu_lines(&e).last().unwrap().clone();
+    let (head, tail) = open.split_once("◀ Slot 1 ▶\t").expect(&open);
+    assert_eq!(head, "menu Secret Name|Back to game|Save state|Load state|");
+    let (date, rest) = tail.split_once('\t').unwrap();
+    assert!(date.len() == "28/11 21:40".len() && date.contains('/'), "{open}");
+    assert_eq!(rest, "Change slot|End game|Reset|Fake menu|0");
+    // ▶ on the slot row: the row shows Slot 2; nothing to RetroArch while the game is stopped
+    for n in ["nav down", "nav down", "nav down", "nav right"] {
+        d.send(n);
+    }
+    assert_eq!(menu_lines(&e).last().unwrap(),
+               "menu Secret Name|Back to game|Save state|Load state|◀ Slot 2 ▶\tEmpty\tChange slot|End game|Reset|Fake menu|3");
+    assert_eq!(proc_state(pid), 'T');
+    assert!(!ra.plain().iter().any(|c| c.starts_with("STATE_SLOT")), "{:?}", ra.plain());
+    assert!(notes(&e).is_empty(), "no notice over the menu");
+    // Save state: the menu closes first, then RetroArch's slot moves and SAVE_STATE goes
+    d.send("nav up");
+    d.send("nav up");
+    d.send("nav a");
+    ra.wait_for("SAVE_STATE");
+    let screen = ra.seen_at("SAVE_STATE").unwrap();
+    assert_eq!(screen.lines().filter(|l| l.starts_with("menu")).next_back(), Some("menu -"), "the menu was gone: {screen}");
+    let plain = ra.plain();
+    assert_eq!(&plain[plain.len() - 3..], ["PAUSE_TOGGLE", "STATE_SLOT_PLUS", "SAVE_STATE"]);
+    // the save lands in Slot 2: its notice
+    fs::write(format!("{}.state1", prefix.display()), b"state").unwrap();
+    let n = wait_notes(&e, 1);
+    assert!(n[0].starts_with("note ok 2000 State saved|Slot 2 · "), "{n:?}");
+    // Load state on an empty slot from the menu: the failure, nothing to RetroArch
+    // (Slot 2 is saved now: the cycle has Slot 3, empty)
+    *ra.state.lock().unwrap() = "PLAYING";
+    d.send("fn_tap");
+    for n in ["nav down", "nav down", "nav down", "nav right", "nav up", "nav a"] {
+        d.send(n);
+    }
+    let n = wait_notes(&e, 2);
+    assert_eq!(n[1], "note fail 3000 Nothing to load|Slot 3 · empty|");
+    assert!(!ra.plain().contains(&"LOAD_STATE".to_string()));
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn a_runner_without_state_files_gets_no_state_items_nor_notices() {
+    // RetroArch's actions but no `states=` (the menu without a game, or an older interface)
+    let e = setup("slots-none", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    waiting_game(&e, "retroarch-cmd", RA_ACTIONS);
+    fake_lume_menu(&e, "ok");
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("save_state");
+    d.send("slot_next");
+    d.send("fn_tap");
+    assert_eq!(menu_lines(&e).last().unwrap(), "menu Secret Name|Back to game|End game|Reset|Fake menu|0");
+    d.send("nav b");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(notes(&e).is_empty(), "{:?}", notes(&e));
+    assert_eq!(ra.plain().iter().filter(|c| c.starts_with("STATE_SLOT")).count(), 0);
+    assert!(ra.plain().contains(&"SAVE_STATE".to_string()), "the plain command, as before");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    assert!(stderr(&e).contains("action slot_next not supported by runner fake"), "{}", stderr(&e));
+}
+
+#[test]
+fn the_reserve_menu_of_retroarch_has_no_state_items() {
+    // lume-menu fails: RetroArch's LUME_MENU (patch 0012) keeps its short list (D10)
+    let e = setup("slots-reserve", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    slots_game(&e);
+    fake_lume_menu(&e, "fail no plane");
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("fn_tap");
+    ra.wait_for("LUME_MENU");
+    let menu = ra.cmds().into_iter().find(|c| c.starts_with("LUME_MENU ")).unwrap();
+    assert_eq!(menu, "LUME_MENU Secret Name|Back to game|End game|Reset|Fake menu|0");
+    d.send("nav b");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }

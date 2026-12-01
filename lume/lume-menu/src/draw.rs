@@ -29,6 +29,16 @@ pub mod px {
     pub const TEXT_X: f32 = 24.0;
     /// 276 px for 4 items in the measured panel: 68 + 3 x 47.6 + 46 + 19.2
     pub const BOTTOM_PAD: f32 = 19.2;
+    /// More than 4 items (the save state items, launcher-adjustments 12.1 f): rows of 41.2 px
+    /// (line height 1.3 instead of 1.6) and a smaller margin below, so the 7-item panel (y 57.8
+    /// to 422.3, 364.5 high) stays clear of the hints at y 433.8 (design-das-telas.md, ruler of
+    /// 2026-12-01): 68 + 6 x 41.2 + 39.6 + 9.7 = 364.5
+    pub const ROW_STEP_MANY: f32 = 41.2;
+    pub const ROW_H_MANY: f32 = 39.6;
+    pub const BOTTOM_PAD_MANY: f32 = 9.7;
+    /// the value at the right of a row (the slot's date): 17 px, at least 16 px from the label
+    pub const VALUE_SIZE: f32 = 17.0;
+    pub const VALUE_GAP: f32 = 16.0;
     pub const HINT_Y: f32 = 443.0;
     pub const HINT_SIZE: f32 = 19.2;
     pub const HINT_BADGE: f32 = 23.0;
@@ -37,8 +47,74 @@ pub mod px {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuState {
     pub title: String,
+    /// `label`, or `label\tvalue\thint` for a row with a value at its right and its own footer
+    /// hint in place of A's while focused (the slot row: "◀ Slot 1 ▶", the date, "Change slot")
     pub items: Vec<String>,
     pub focus: usize,
+}
+
+/// The label, the value and the focused hint of an item.
+pub fn cells(item: &str) -> (&str, Option<&str>, Option<&str>) {
+    let mut it = item.splitn(3, '\t');
+    let label = it.next().unwrap_or("");
+    let value = it.next().filter(|v| !v.is_empty());
+    let hint = it.next().filter(|h| !h.is_empty());
+    (label, value, hint)
+}
+
+/// The rows' step, height and bottom margin for `n` items.
+fn rows(n: usize) -> (f32, f32, f32) {
+    if n > 4 {
+        (px::ROW_STEP_MANY, px::ROW_H_MANY, px::BOTTOM_PAD_MANY)
+    } else {
+        (px::ROW_STEP, px::ROW_H, px::BOTTOM_PAD)
+    }
+}
+
+/// ◀ and ▶ (the slot row, the hint of Fn+◀▶, the notice): drawn as triangles when the font
+/// has no glyph for them (Roboto has none, as for ★ in lume-ui's glyphs.rs).
+fn triangle_of(c: char) -> Option<bool> {
+    match c {
+        '◀' => Some(true),
+        '▶' => Some(false),
+        _ => None,
+    }
+}
+
+/// The advance of a drawn triangle at `size`.
+fn triangle_advance(size: f32) -> f32 {
+    (0.55 * size).round() + 0.2 * size
+}
+
+/// A filled triangle pointing left or right, as a glyph: its bitmap sits on the middle of the
+/// lower-case letters (4x4 supersampled).
+fn triangle(left: bool, size: f32) -> (fontdue::Metrics, Vec<u8>) {
+    let (w, h) = ((0.55 * size).round().max(3.0) as usize, (0.62 * size).round().max(3.0) as usize);
+    let mut bitmap = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let mut hits = 0u32;
+            for sy in 0..4 {
+                for sx in 0..4 {
+                    let fx = (x as f32 + (sx as f32 + 0.5) / 4.0) / w as f32;
+                    let fy = (y as f32 + (sy as f32 + 0.5) / 4.0) / h as f32;
+                    // the point's distance along the arrow, 0 at the base, 1 at the tip
+                    let along = if left { 1.0 - fx } else { fx };
+                    hits += ((fy - 0.5).abs() <= 0.5 * (1.0 - along)) as u32;
+                }
+            }
+            bitmap.push((hits * 255 / 16) as u8);
+        }
+    }
+    let m = fontdue::Metrics {
+        xmin: (0.1 * size).round() as i32,
+        ymin: (0.02 * size).round() as i32,
+        width: w,
+        height: h,
+        advance_width: triangle_advance(size),
+        ..Default::default()
+    };
+    (m, bitmap)
 }
 
 /// Parses `title|item|...|focus`; None for anything shorter or a bad focus.
@@ -86,7 +162,10 @@ impl Fonts {
     pub(crate) fn glyph<R>(&self, font: &fontdue::Font, c: char, size: f32, f: impl FnOnce(&fontdue::Metrics, &[u8]) -> R) -> R {
         let key = (font as *const fontdue::Font as usize, c, (size * 8.0).round() as u32);
         let mut cache = self.cache.borrow_mut();
-        let (m, bitmap) = cache.entry(key).or_insert_with(|| font.rasterize(c, size));
+        let (m, bitmap) = cache.entry(key).or_insert_with(|| match triangle_of(c) {
+            Some(left) if font.lookup_glyph_index(c) == 0 => triangle(left, size),
+            _ => font.rasterize(c, size),
+        });
         f(m, bitmap)
     }
 }
@@ -191,7 +270,12 @@ pub fn mix_into(dst: &mut [u8], from: &[u8], to: &[u8], a: u32) {
 }
 
 pub fn text_width(font: &fontdue::Font, s: &str, size: f32) -> f32 {
-    s.chars().map(|c| font.metrics(c, size).advance_width).sum()
+    s.chars()
+        .map(|c| match triangle_of(c) {
+            Some(_) if font.lookup_glyph_index(c) == 0 => triangle_advance(size),
+            _ => font.metrics(c, size).advance_width,
+        })
+        .sum()
 }
 
 /// The panel's rectangle for a state (x, y, w, h) on a w x h screen.
@@ -199,10 +283,16 @@ pub fn panel_rect(fonts: &Fonts, st: &MenuState, w: f32, h: f32) -> (f32, f32, f
     let s = h / 480.0;
     let mut content = text_width(&fonts.medium, &st.title, px::TITLE_SIZE * s);
     for i in &st.items {
-        content = content.max(text_width(&fonts.regular, i, px::ITEM_SIZE * s));
+        let (label, value, _) = cells(i);
+        let mut iw = text_width(&fonts.regular, label, px::ITEM_SIZE * s);
+        if let Some(v) = value {
+            iw += px::VALUE_GAP * s + text_width(&fonts.regular, v, px::VALUE_SIZE * s);
+        }
+        content = content.max(iw);
     }
+    let (step, row_h, bottom) = rows(st.items.len());
     let pw = (content + 2.0 * px::TEXT_X * s).max(px::PANEL_MIN_W * s).min(w - 32.0 * s);
-    let ph = (px::ITEMS_TOP + px::ROW_STEP * (st.items.len() as f32 - 1.0) + px::ROW_H + px::BOTTOM_PAD) * s;
+    let ph = (px::ITEMS_TOP + step * (st.items.len() as f32 - 1.0) + row_h + bottom) * s;
     (((w - pw) / 2.0).round(), ((h - ph) / 2.0).round(), pw.round(), ph.round())
 }
 
@@ -210,13 +300,13 @@ pub fn panel_rect(fonts: &Fonts, st: &MenuState, w: f32, h: f32) -> (f32, f32, f
 /// words of A and B ("Escolher", "Voltar"); `warn` is the item drawn in the warning color
 /// out of focus ("Force close").
 pub fn draw(img: &mut Image, fonts: &Fonts, st: &MenuState, hints: (&str, &str), warn: Option<&str>) {
-    draw_base(img, fonts, st, hints);
-    draw_items(img, fonts, st, warn);
+    draw_base(img, fonts, st);
+    draw_items(img, fonts, st, hints, warn);
 }
 
-/// What does not change with the focus: the dimmed game, the panel, the title, the A/B
-/// hints. Drawn once per list; a move of the focus only redraws the items over a copy.
-pub fn draw_base(img: &mut Image, fonts: &Fonts, st: &MenuState, hints: (&str, &str)) {
+/// What does not change with the focus: the dimmed game, the panel, the title. Drawn once per
+/// list; a move of the focus only redraws the items and the hints over a copy.
+pub fn draw_base(img: &mut Image, fonts: &Fonts, st: &MenuState) {
     let (w, h) = (img.w as f32, img.h as f32);
     let s = h / 480.0;
     img.dim(OVERLAY.1);
@@ -224,41 +314,58 @@ pub fn draw_base(img: &mut Image, fonts: &Fonts, st: &MenuState, hints: (&str, &
     img.round_rect(x, y, pw, ph, px::PANEL_RADIUS * s, PANEL, 1.0);
     img.text(fonts, &fonts.medium, &st.title, px::TITLE_SIZE * s, x + px::TEXT_X * s, y, px::TITLE_H * s, FG);
     img.round_rect(x + px::ROW_INSET * s, y + px::TITLE_H * s - 1.0, pw - 2.0 * px::ROW_INSET * s, 1.0, 0.0, MUTED, 0.35);
-    draw_hints(img, fonts, hints);
 }
 
-/// The items and the focused row, over the base.
-pub fn draw_items(img: &mut Image, fonts: &Fonts, st: &MenuState, warn: Option<&str>) {
+/// The items, the focused row and the footer hints, over the base. A row with a value shows
+/// it at its right; a focused row with its own hint ("◀▶ Change slot") puts it in place of
+/// A's in the footer.
+pub fn draw_items(img: &mut Image, fonts: &Fonts, st: &MenuState, hints: (&str, &str), warn: Option<&str>) {
     let (w, h) = (img.w as f32, img.h as f32);
     let s = h / 480.0;
     let (x, y, pw, _) = panel_rect(fonts, st, w, h);
+    let (step, row_h, _) = rows(st.items.len());
+    let mut first = ("A", hints.0);
     for (i, item) in st.items.iter().enumerate() {
-        let ry = y + (px::ITEMS_TOP + px::ROW_STEP * i as f32) * s;
+        let (label, value, hint) = cells(item);
+        let ry = y + (px::ITEMS_TOP + step * i as f32) * s;
         let focused = i == st.focus;
         if focused {
-            img.round_rect(x + px::ROW_INSET * s, ry, pw - 2.0 * px::ROW_INSET * s, px::ROW_H * s, px::ROW_RADIUS * s, ACCENT, 1.0);
+            img.round_rect(x + px::ROW_INSET * s, ry, pw - 2.0 * px::ROW_INSET * s, row_h * s, px::ROW_RADIUS * s, ACCENT, 1.0);
+            if let Some(hint) = hint {
+                first = ("◀▶", hint);
+            }
         }
         let color = if focused { ACCENT_FG } else if Some(item.as_str()) == warn { WARN } else { FG };
-        img.text(fonts, &fonts.regular, item, px::ITEM_SIZE * s, x + px::TEXT_X * s, ry, px::ROW_H * s, color);
+        img.text(fonts, &fonts.regular, label, px::ITEM_SIZE * s, x + px::TEXT_X * s, ry, row_h * s, color);
+        if let Some(v) = value {
+            let vs = px::VALUE_SIZE * s;
+            let vx = x + pw - px::TEXT_X * s - text_width(&fonts.regular, v, vs);
+            img.text(fonts, &fonts.regular, v, vs, vx, ry, row_h * s, if focused { ACCENT_FG } else { MUTED });
+        }
     }
+    draw_hints(img, fonts, [first, ("B", hints.1)]);
 }
 
-/// The A / B hints at the bottom, like the launcher's footer.
-fn draw_hints(img: &mut Image, fonts: &Fonts, hints: (&str, &str)) {
+/// The footer hints at the bottom, like the launcher's: a round badge with the button's
+/// letter, or a pill with ◀▶, then the word.
+fn draw_hints(img: &mut Image, fonts: &Fonts, hints: [(&str, &str); 2]) {
     let (w, h) = (img.w as f32, img.h as f32);
     let s = h / 480.0;
     let size = px::HINT_SIZE * s;
     let badge = px::HINT_BADGE * s;
     let gap = 0.35 * 16.0 * s;
     let space = 1.2 * 16.0 * s;
-    let total = 2.0 * (badge + gap) + text_width(&fonts.regular, hints.0, size) + space + text_width(&fonts.regular, hints.1, size);
+    let key_size = size * 0.85;
+    let badge_w = |key: &str| (text_width(&fonts.bold, key, key_size) + 0.5 * badge).max(badge);
+    let total: f32 = hints.iter().map(|(k, word)| badge_w(k) + gap + text_width(&fonts.regular, word, size)).sum::<f32>() + space;
     let mut pen = (w - total) / 2.0;
     let top = px::HINT_Y * s;
-    for (letter, word) in [("A", hints.0), ("B", hints.1)] {
-        img.round_rect(pen, top, badge, badge, badge / 2.0, ACCENT, 1.0);
-        let lw = text_width(&fonts.bold, letter, size * 0.85);
-        img.text(fonts, &fonts.bold, letter, size * 0.85, pen + (badge - lw) / 2.0, top, badge, ACCENT_FG);
-        pen += badge + gap;
+    for (key, word) in hints {
+        let bw = badge_w(key);
+        img.round_rect(pen, top, bw, badge, badge / 2.0, ACCENT, 1.0);
+        let lw = text_width(&fonts.bold, key, key_size);
+        img.text(fonts, &fonts.bold, key, key_size, pen + (bw - lw) / 2.0, top, badge, ACCENT_FG);
+        pen += bw + gap;
         img.text(fonts, &fonts.regular, word, size, pen, top, badge, MUTED);
         pen += text_width(&fonts.regular, word, size) + space;
     }
@@ -377,6 +484,73 @@ mod tests {
             }
         }
         std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn items_carry_a_value_and_a_hint() {
+        assert_eq!(cells("Voltar ao jogo"), ("Voltar ao jogo", None, None));
+        assert_eq!(cells("◀ Slot 1 ▶\t28/11 21:40\tTrocar de slot"), ("◀ Slot 1 ▶", Some("28/11 21:40"), Some("Trocar de slot")));
+        assert_eq!(cells("◀ Slot 2 ▶\tVazio"), ("◀ Slot 2 ▶", Some("Vazio"), None));
+        // the 7 rows of 12.1 f; 4 or fewer keep the rows of 2026-11-17
+        assert_eq!(rows(7), (41.2, 39.6, 9.7));
+        assert_eq!(rows(4), (47.6, 46.0, 19.2));
+        assert_eq!(rows(2), (47.6, 46.0, 19.2));
+    }
+
+    #[test]
+    fn the_arrows_are_drawn_when_the_font_has_none() {
+        let (m, b) = triangle(true, 20.0);
+        assert_eq!((m.width, m.height), (11, 12));
+        assert_eq!(b.len(), 11 * 12);
+        // pointing left: the tip on the left edge's middle, the base on the right
+        let at = |x: usize, y: usize| b[y * 11 + x];
+        assert!(at(10, 2) == 255 && at(10, 9) == 255, "the base, full height on the right");
+        assert!(at(0, 0) == 0 && at(0, 11) == 0, "the corners left of the tip are empty");
+        assert!(at(1, 6) > 0, "the tip");
+        let (_, r) = triangle(false, 20.0);
+        assert!(r[2 * 11] == 255 && r[10] == 0, "▶ mirrors it");
+        assert!((triangle_advance(20.0) - 15.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn layout_with_the_state_items_matches_the_ruler() {
+        let Some(f) = fonts().or_else(crate::bar::tests::fonts) else {
+            eprintln!("skipped: no Roboto on this host");
+            return;
+        };
+        let line = "Exemplo de Jogo (Rev 1)|Voltar ao jogo|Gravar estado|Carregar estado|◀ Slot 1 ▶\t28/11 21:40\tTrocar de slot|Encerrar jogo|Reiniciar|Menu do RetroArch";
+        let st = parse(&format!("{line}|3")).unwrap();
+        // design-das-telas.md, ruler of 2026-12-01: the 7-item panel from y 57.8, 364.5 high,
+        // ending 11.5 px above the hints (y 433.8)
+        let (x, y, w, h) = panel_rect(&f, &st, 640.0, 480.0);
+        assert_eq!((y, h), (58.0, 365.0));
+        assert!(y + h < 433.8 - 8.0);
+        assert!(w >= 300.0 && x == ((640.0 - w) / 2.0).round());
+        let mut buf = vec![0u8; 640 * 480 * 4];
+        let mut img = Image { px: &mut buf, w: 640, h: 480, pitch: 640 * 4 };
+        draw(&mut img, &f, &st, ("Escolher", "Voltar"), None);
+        // the focused slot row (4th, step 41.2) in the accent; the 3rd row is not
+        let row = |i: f32| (y + 68.0 + 41.2 * i) as usize;
+        assert_eq!(img.get(x as usize + 12, row(3.0) + 3), ACCENT);
+        assert_ne!(img.get(x as usize + 12, row(2.0) + 3), ACCENT);
+        // the date at the right of the row: text pixels near the panel's right edge, none in
+        // the middle between the label and the date
+        let right = (x + w) as usize - 24;
+        let ink = |x0: usize, x1: usize| (x0..x1).any(|xx| (row(3.0)..row(3.0) + 39).any(|yy| img.get(xx, yy) != ACCENT));
+        assert!(ink(right - 40, right), "the date");
+        // the footer: "◀▶" in a pill instead of the A badge, the B badge after it
+        let accent = |img: &Image| (443..466).map(|yy| (0..640).filter(|&xx| img.get(xx, yy) == ACCENT).count()).sum::<usize>();
+        let pill = accent(&img);
+        if let Ok(dir) = std::env::var("LUME_MENU_PNG") {
+            write_ppm(&img, &std::path::Path::new(&dir).join("menu-slots-pt.ppm"));
+        }
+        // the same list with the focus on Back: the round A badge again, smaller than the pill
+        let st = parse(&format!("{line}|0")).unwrap();
+        let mut buf2 = vec![0u8; 640 * 480 * 4];
+        let mut img2 = Image { px: &mut buf2, w: 640, h: 480, pitch: 640 * 4 };
+        draw(&mut img2, &f, &st, ("Escolher", "Voltar"), None);
+        let badges = accent(&img2);
+        assert!(badges < pill, "{badges} < {pill}");
     }
 
     #[test]

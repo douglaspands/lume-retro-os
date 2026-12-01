@@ -11,20 +11,23 @@
 //!         hint TEXT | hint -          the chord hint ("Fn+B\tName|..."), or off
 //!         level left|right PCT RRGGBB the volume (right) or brightness (left) line along the
 //!                                     edge, gone LEVEL_SHOWN after the last one (18.5)
+//!         note ok|fail|slot MS T|S|P  the save state notice at the bottom left, gone after MS
+//!         note -                      (launcher-adjustments 12.3, note.rs), or off
 //!         end of stdin                everything off and given back, exit
 //! stdout  "menu ok" once the menu's first picture is on the screen, "menu fail WHY" when it
 //!         is not (lume-run then uses RetroArch's widget), "menu closed" after "menu -"
 //! ```
 //!
-//! The bar, the hint and the level answer nothing: their failures go to the log, once per new
-//! reason. The hint and the level line share one plane (a third one may not exist on the
-//! consoles): the plane shows the box around both, drawn together into a menu buffer, the
-//! space between them transparent. The level line is the only thing that ends on its own: the
-//! caller polls stdin until `level_deadline` and calls `expire`, and without a line it waits
+//! The bar, the hint, the level and the notice answer nothing: their failures go to the log,
+//! once per new reason. The hint, the level line and the notice share one plane (a third one
+//! may not exist on the consoles): the plane shows the box around them, drawn together into a
+//! menu buffer, the space between them transparent. The level line and the notice end on their
+//! own: the caller polls stdin until `deadline` and calls `expire`, and without them it waits
 //! without a timeout as before.
 
 use crate::bar;
 use crate::draw::{self, Fonts, Image};
+use crate::note;
 use crate::drm::{self, Buffer, Card, FbCmd2, GameFile, PlaneSet};
 use std::time::{Duration, Instant};
 
@@ -157,6 +160,8 @@ pub struct Server<G: Gpu> {
     hint_text: Option<String>,
     /// the level line while it shows, on the hint's plane
     level: Option<LevelLine>,
+    /// the save state notice while it shows (12.3), on the hint's plane too
+    note: Option<note::Note>,
 }
 
 fn other(i: Option<usize>) -> usize {
@@ -184,18 +189,33 @@ impl<G: Gpu> Server<G> {
             last_err: [None, None],
             hint_text: None,
             level: None,
+            note: None,
         }
     }
 
-    /// When the level line goes (None: nothing ends on its own, wait without a timeout).
-    pub fn level_deadline(&self) -> Option<Instant> {
-        self.level.map(|l| l.until)
+    /// When the level line or the notice goes (None: nothing ends on its own, wait without a
+    /// timeout).
+    pub fn deadline(&self) -> Option<Instant> {
+        let a = self.level.map(|l| l.until);
+        let b = self.note.as_ref().map(|n| n.until);
+        match (a, b) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
-    /// The level line off once its time is over (the hint, if any, stays).
+    /// The level line and the notice off once their time is over (the hint, if any, stays).
     pub fn expire(&mut self, now: Instant) {
+        let mut gone = false;
         if self.level.is_some_and(|l| now >= l.until) {
             self.level = None;
+            gone = true;
+        }
+        if self.note.as_ref().is_some_and(|n| now >= n.until) {
+            self.note = None;
+            gone = true;
+        }
+        if gone {
             self.draw_top();
         }
     }
@@ -253,6 +273,7 @@ impl<G: Gpu> Server<G> {
     fn release(&mut self) {
         self.hint_text = None;
         self.level = None;
+        self.note = None;
         self.overlay_off(Slot::Hint);
         self.overlay_off(Slot::Bar);
         if self.menu_open {
@@ -273,6 +294,7 @@ impl<G: Gpu> Server<G> {
             "bar" => self.bar(arg),
             "hint" => self.hint(arg),
             "level" => self.level(arg, Instant::now()),
+            "note" => self.note(arg, Instant::now()),
             "" => {}
             _ => eprintln!("lume-menu: unknown command {cmd:?}"),
         }
@@ -284,6 +306,7 @@ impl<G: Gpu> Server<G> {
     pub fn finish(&mut self) -> bool {
         self.hint_text = None;
         self.level = None;
+        self.note = None;
         self.overlay_off(Slot::Hint);
         self.overlay_off(Slot::Bar);
         if self.menu_open {
@@ -317,10 +340,12 @@ impl<G: Gpu> Server<G> {
                 Ok(s) => s,
                 Err(e) => return out(&format!("menu fail {e}")),
             };
-            // the hint and the level line share the menu's buffers, and the menu covers the
-            // screen anyway (the game is stopped under it)
+            // the hint, the level line and the notice share the menu's buffers, and the menu
+            // covers the screen anyway (the game is stopped under it); opening the menu hides
+            // a notice for good (12.1)
             self.hint_text = None;
             self.level = None;
+            self.note = None;
             self.overlay_off(Slot::Hint);
             if let Err(e) = self.gpu.take(&mut self.frame, w as usize, h as usize) {
                 self.gpu.give_back();
@@ -337,12 +362,12 @@ impl<G: Gpu> Server<G> {
         if self.base_key.as_ref() != Some(&key) {
             self.base.copy_from_slice(&self.frame);
             let mut img = Image { px: &mut self.base, w, h, pitch: w * 4 };
-            draw::draw_base(&mut img, &self.fonts, &st, (&self.hints.0, &self.hints.1));
+            draw::draw_base(&mut img, &self.fonts, &st);
             self.base_key = Some(key);
         }
         self.next.copy_from_slice(&self.base);
         let mut img = Image { px: &mut self.next, w, h, pitch: w * 4 };
-        draw::draw_items(&mut img, &self.fonts, &st, self.warn.as_deref());
+        draw::draw_items(&mut img, &self.fonts, &st, (&self.hints.0, &self.hints.1), self.warn.as_deref());
         // the first picture fades in over a few frames (the user asked for a smoother
         // appearance, J2 on the GA36); later ones are drawn off the screen and swapped in
         let steps: &[u32] = if first { &[72, 140, 200, 256] } else { &[256] };
@@ -382,7 +407,8 @@ impl<G: Gpu> Server<G> {
         eprintln!("lume-menu: {} in {} ms", if first { "shown" } else { "redraw" }, t.elapsed().as_millis());
     }
 
-    fn note(&mut self, slot: Slot, err: Option<String>) {
+    /// A failure of an overlay in the log, once per new reason.
+    fn log_err(&mut self, slot: Slot, err: Option<String>) {
         let i = slot as usize;
         match err {
             Some(e) if self.last_err[i].as_ref() != Some(&e) => {
@@ -417,7 +443,7 @@ impl<G: Gpu> Server<G> {
         }
         let (w, h) = match self.ready() {
             Ok(s) => s,
-            Err(e) => return self.note(Slot::Bar, Some(e)),
+            Err(e) => return self.log_err(Slot::Bar,Some(e)),
         };
         let bh = bar::height(h);
         let back = other(self.bar_front);
@@ -430,9 +456,9 @@ impl<G: Gpu> Server<G> {
         match self.gpu.overlay(Slot::Bar, Some(Pic { buf, x: 0, y: 0, w, h: bh, src_x: 0, src_y: 0 })) {
             Ok(()) => {
                 self.bar_front = Some(back);
-                self.note(Slot::Bar, None);
+                self.log_err(Slot::Bar,None);
             }
-            Err(e) => self.note(Slot::Bar, Some(e)),
+            Err(e) => self.log_err(Slot::Bar,Some(e)),
         }
     }
 
@@ -460,10 +486,28 @@ impl<G: Gpu> Server<G> {
         self.draw_top();
     }
 
-    /// The hint's plane with what it shows now: the hint's box, the level line, or the box
-    /// around both (transparent between them); off when neither shows.
+    /// `note ok|fail|slot MS TITLE|SUB|PICTURE` (12.3): the save state notice, at the bottom
+    /// left for MS; a new one replaces it (one notice, no queue); `note -` takes it away. Not
+    /// over the menu, which hides the notices.
+    fn note(&mut self, arg: &str, now: Instant) {
+        if arg.trim() == "-" {
+            self.note = None;
+            return self.draw_top();
+        }
+        let Some(n) = note::parse(arg, now) else {
+            return eprintln!("lume-menu: bad note line {arg:?}");
+        };
+        if self.menu_open {
+            return;
+        }
+        self.note = Some(n);
+        self.draw_top();
+    }
+
+    /// The hint's plane with what it shows now: the hint's box, the level line, the notice, or
+    /// the box around them (transparent between them); off when none shows.
     fn draw_top(&mut self) {
-        if self.hint_text.is_none() && self.level.is_none() {
+        if self.hint_text.is_none() && self.level.is_none() && self.note.is_none() {
             return self.overlay_off(Slot::Hint);
         }
         if self.menu_open {
@@ -471,7 +515,7 @@ impl<G: Gpu> Server<G> {
         }
         let (sw, sh) = match self.ready() {
             Ok(s) => s,
-            Err(e) => return self.note(Slot::Hint, Some(e)),
+            Err(e) => return self.log_err(Slot::Hint, Some(e)),
         };
         let rows = self.hint_text.as_deref().map(bar::hint_rows);
         let hint_box = rows.as_ref().map(|rows| {
@@ -481,17 +525,20 @@ impl<G: Gpu> Server<G> {
         });
         let line = self.level;
         let line_box = line.map(|l| level_box(sw, sh, l.left));
+        let note_box = self.note.as_ref().map(|n| note::rect(&self.fonts, n, sw, sh));
         let (x0, y0, x1, y1) = hint_box
             .into_iter()
             .chain(line_box)
+            .chain(note_box)
             .fold((u32::MAX, u32::MAX, 0, 0), |(a, b, c, d), (x, y, w, h)| (a.min(x), b.min(y), c.max(x + w), d.max(y + h)));
         // a box of the menu's buffer that is not on the screen (the menu is closed)
         let back = other(self.hint_front);
         let buf = self.menu_bufs[back];
         {
             let (px, pitch) = self.gpu.pixels(buf);
-            if line.is_some() {
-                // transparent first: the line's spare column and the space beside the hint
+            if line.is_some() || note_box.is_some() {
+                // transparent first: the line's spare column, the notice's corners and the
+                // space between the pieces
                 for y in y0..y1 {
                     let o = y as usize * pitch + x0 as usize * 4;
                     px[o..o + (x1 - x0) as usize * 4].fill(0);
@@ -502,6 +549,11 @@ impl<G: Gpu> Server<G> {
                 let mut s = bar::Strip { px: &mut px[off..], w: w as usize, h: h as usize, pitch };
                 bar::draw_hint(&mut s, &self.fonts, rows, sh as f32);
             }
+            if let (Some(n), Some((x, y, w, h))) = (&self.note, note_box) {
+                let off = y as usize * pitch + x as usize * 4;
+                let mut s = bar::Strip { px: &mut px[off..], w: w as usize, h: h as usize, pitch };
+                note::draw(&mut s, &self.fonts, n, sh as f32);
+            }
             if let Some(l) = &line {
                 draw_level(px, pitch, sw, sh, l);
             }
@@ -510,9 +562,9 @@ impl<G: Gpu> Server<G> {
         match self.gpu.overlay(Slot::Hint, Some(pic)) {
             Ok(()) => {
                 self.hint_front = Some(back);
-                self.note(Slot::Hint, None);
+                self.log_err(Slot::Hint, None);
             }
-            Err(e) => self.note(Slot::Hint, Some(e)),
+            Err(e) => self.log_err(Slot::Hint, Some(e)),
         }
     }
 }
@@ -869,7 +921,7 @@ mod tests {
     #[test]
     fn the_level_line_is_drawn_on_its_edge_and_goes_after_its_time() {
         let Some(mut s) = server(Some((640, 480))) else { return };
-        assert_eq!(s.level_deadline(), None, "nothing to wait for");
+        assert_eq!(s.deadline(), None, "nothing to wait for");
         let t = Instant::now();
         run(&mut s, "level right 40 4db3ff");
         let p = top(&s).expect("shown");
@@ -882,7 +934,7 @@ mod tests {
         assert_eq!(px_at(&s, p.buf, 635, 288), [0xff, 0xb3, 0x4d, 0xff]);
         assert_eq!(px_at(&s, p.buf, 635, 287), premul(LEVEL_TRACK, 77));
         assert_eq!(px_at(&s, p.buf, 639, 0)[3], 77);
-        let end = s.level_deadline().expect("a line ends on its own");
+        let end = s.deadline().expect("a line ends on its own");
         assert!(end >= t + LEVEL_SHOWN && end <= Instant::now() + LEVEL_SHOWN);
         // not yet: nothing changes
         let n = s.gpu.overlays.len();
@@ -894,9 +946,9 @@ mod tests {
         assert_eq!((p.x, p.w, p.h), (0, 6, 480));
         assert_eq!(px_at(&s, p.buf, 4, 479), [0xff; 4]);
         assert_eq!(px_at(&s, p.buf, 5, 479), [0, 0, 0, 0]);
-        s.expire(s.level_deadline().unwrap());
+        s.expire(s.deadline().unwrap());
         assert_eq!(top(&s), None, "gone after its time");
-        assert_eq!(s.level_deadline(), None);
+        assert_eq!(s.deadline(), None);
         // nothing new allocated for it
         assert_eq!(s.gpu.allocs, 4);
     }
@@ -941,11 +993,11 @@ mod tests {
         // the menu takes the line away with the hint, and none comes while it is open
         run(&mut s, MENU);
         assert_eq!(top(&s), None);
-        assert_eq!(s.level_deadline(), None, "no timer left behind");
+        assert_eq!(s.deadline(), None, "no timer left behind");
         let n = s.gpu.overlays.len();
         run(&mut s, "level left 50 ffffff");
         assert_eq!(s.gpu.overlays.len(), n);
-        assert_eq!(s.level_deadline(), None);
+        assert_eq!(s.deadline(), None);
         run(&mut s, "menu -");
         // broken lines draw nothing
         run(&mut s, "level up 50 ffffff");
@@ -954,7 +1006,79 @@ mod tests {
         run(&mut s, "level right 10 4db3ff");
         s.finish();
         assert_eq!(top(&s), None);
-        assert_eq!(s.level_deadline(), None);
+        assert_eq!(s.deadline(), None);
+    }
+
+    #[test]
+    fn the_notice_is_a_card_at_the_bottom_left_gone_after_its_time() {
+        let Some(mut s) = server(Some((640, 480))) else { return };
+        assert_eq!(s.deadline(), None);
+        let t = Instant::now();
+        run(&mut s, "note ok 2000 Estado gravado|Slot 1 · 21:40|");
+        let p = top(&s).expect("shown");
+        assert!(s.menu_bufs.contains(&p.buf));
+        // design-das-telas.md: x 12, y 409.2, 58.8 high (even box)
+        assert_eq!((p.x, p.y, p.h, p.src_x, p.src_y), (12, 408, 60, 12, 408));
+        assert!(p.w > 150 && p.w <= 384, "{}", p.w);
+        assert_eq!(px_at(&s, p.buf, 12, 408)[3], 0, "the rounded corner is transparent");
+        assert_eq!(px_at(&s, p.buf, 13, 438), [(ACCENT_B), (ACCENT_G), (ACCENT_R), 0xff], "the stripe");
+        let end = s.deadline().unwrap();
+        assert!(end >= t + Duration::from_millis(2000) && end <= Instant::now() + Duration::from_millis(2000));
+        // a new notice replaces it (one notice, no queue) and restarts its time
+        run(&mut s, "note slot 1500 ◀ Slot 2 ▶|Vazio|");
+        let end2 = s.deadline().unwrap();
+        assert!(end2 < end, "1.5 s from now is before the 2 s of the first one");
+        s.expire(end2);
+        assert_eq!(top(&s), None, "gone after its time");
+        assert_eq!(s.deadline(), None);
+        // a failure: the warning stripe
+        run(&mut s, "note fail 3000 Nada para carregar|Slot 6 · vazio|");
+        let p = top(&s).unwrap();
+        assert_eq!(px_at(&s, p.buf, 13, 438), [0x80, 0x8a, 0xff, 0xff]);
+        run(&mut s, "note -");
+        assert_eq!(top(&s), None);
+        assert_eq!(s.gpu.allocs, 4, "nothing allocated for it");
+    }
+
+    const ACCENT_R: u8 = (draw::ACCENT >> 16) as u8;
+    const ACCENT_G: u8 = (draw::ACCENT >> 8) as u8;
+    const ACCENT_B: u8 = draw::ACCENT as u8;
+
+    #[test]
+    fn the_menu_hides_the_notice_and_none_comes_over_it() {
+        let Some(mut s) = server(Some((640, 480))) else { return };
+        run(&mut s, "note ok 2000 Estado gravado|Slot 1 · 21:40|");
+        assert!(top(&s).is_some());
+        run(&mut s, MENU);
+        assert_eq!(top(&s), None);
+        assert_eq!(s.deadline(), None, "no timer left behind");
+        let n = s.gpu.overlays.len();
+        run(&mut s, "note fail 3000 Nada para carregar|Slot 6 · vazio|");
+        assert_eq!(s.gpu.overlays.len(), n, "not over the menu");
+        run(&mut s, "menu -");
+        assert_eq!(s.deadline(), None, "and not later either");
+        // broken lines draw nothing
+        run(&mut s, "note maybe 2000 A|B|");
+        run(&mut s, "note ok 2000");
+        assert_eq!(s.gpu.overlays.len(), n);
+    }
+
+    #[test]
+    fn the_notice_shares_the_plane_with_the_hint() {
+        let Some(mut s) = server(Some((640, 480))) else { return };
+        run(&mut s, "hint Fn+B\tMenu|Fn+Start\tEnd game");
+        let hint = top(&s).unwrap();
+        run(&mut s, "note slot 1500 ◀ Slot 3 ▶|Vazio|");
+        let both = top(&s).unwrap();
+        // one box from the notice's left to the hint's right, down to the notice's bottom
+        assert_eq!((both.x, both.y as u32), (12, hint.y as u32));
+        assert_eq!(both.y as u32 + both.h, 468);
+        assert_eq!(both.x as u32 + both.w, (hint.x as u32 + hint.w).max(both.x as u32 + both.w));
+        assert_eq!(px_at(&s, both.buf, 13, 300), [0, 0, 0, 0], "transparent above the notice");
+        // the hint goes: the notice alone
+        run(&mut s, "hint -");
+        let p = top(&s).unwrap();
+        assert_eq!((p.x, p.y, p.h), (12, 408, 60));
     }
 
     #[test]

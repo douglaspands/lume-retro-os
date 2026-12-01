@@ -67,12 +67,14 @@ def test_fixed_config_holds_only_what_keeps_the_system_working():
     assert not _keys(CFG) & _keys(FACTORY)
 
 
-def test_only_the_save_state_pop_up_of_retroarch_is_on():
-    # device-fixes 9.8 turns RetroArch's pop-ups off; the save state one stays on until the
-    # Lume screen shows its own (the user, 2026-11-22; P-99)
+def test_every_pop_up_of_retroarch_is_off():
+    # device-fixes 9.8 turns RetroArch's pop-ups off; the save state one stayed on until the
+    # Lume screen showed its own (the user, 2026-11-22; P-99): the notices of
+    # launcher-adjustments 12.3 (lume-run checks the slot's file, lume-menu draws them)
     on = {k for k in _keys(CFG) if k.startswith("notification_show_")
           and f'{k} = "true"' in CFG}
-    assert on == {"notification_show_save_state"}
+    assert on == set()
+    assert 'notification_show_save_state = "false"' in CFG
 
 
 def test_only_the_installed_cores_info_files_are_read():
