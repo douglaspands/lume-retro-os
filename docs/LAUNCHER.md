@@ -1007,3 +1007,78 @@ Cancelar a verificação não tem verbo: no painel Cartão do `lume-ui`, A de no
 próximo boot" apaga direto o arquivo `check-next-boot` da `ROMS` (e o pedido, se o serviço ainda
 não o pegou). O `lume-ui` também apaga o `status` antigo ao pedir um `trim`, para não ler a
 resposta da rodada anterior.
+
+## Protocolo do progresso (para quem programa; formato congelado, `launcher-adjustments` 5.2)
+
+As telas de carregamento (boot, jogo abrindo, jogo fechando, desligar e tarefas demoradas;
+tarefa 5.1, P-100) leem o andamento de quem trabalha por um protocolo só. O código é o
+`lume-core::progress` (Rust: formato, `Publisher`, `Reader`, a leitura do boot) e as funções
+`progress`, `progress_end` e `progress_clear` do `lib.sh` (shell).
+
+**Arquivo:** um por tarefa, `/run/lume/progress/<tarefa>` (tmpfs; segue `LUME_RUN`, e no shell
+`PROGRESS_DIR`). Quem publica escreve o arquivo inteiro num temporário `.<tarefa>.tmp.<pid>` e o
+renomeia por cima (`rename`): quem lê nunca vê meio arquivo. O temporário é criado só se não
+existir (`O_EXCL` no Rust, `set -C` no shell), para nunca escrever através de um link deixado ali.
+A pasta é criada pela sessão (`session`), do usuário `game`, no mesmo `mkdir` e no mesmo `chown`
+que ela já fazia (nenhum processo novo antes do frontend). **Sem a pasta, quem publica não faz
+nada** (ninguém lê): o `lume-run` nem pergunta nada ao RetroArch.
+
+**Conteúdo:** linhas `chave=valor`, nesta ordem:
+
+| Chave | Valor |
+|---|---|
+| `v` | `1` (quem lê ignora outra versão e fica com o último estado bom) |
+| `state` | `run`, `done` ou `fail` |
+| `bar` | `steps` (por etapas), `bytes` ou `indet` (indeterminada): a barra que a tela desenha |
+| `step`, `total` | etapa atual (a partir de 1) e o número de etapas; `0` e `0` quando não há etapas |
+| `text` **ou** `unit` | chave de tradução da etapa (`ld_e2`), ou de uma unidade contada (`unit=ld_part`: a tela mostra "Partição 2 de 3") |
+| `title` | opcional: chave de tradução do título (`ld_tfsck`, `off1`) |
+| `bytes`, `bytes_total` | só com `bar=bytes` |
+| `t` | uptime da escrita em centésimos de segundo (`/proc/uptime`, o relógio de quem publica) |
+| `pid` | quem publica: uma tarefa em `run` cujo processo sumiu morreu sem terminar (`Reader::orphan`) |
+
+Textos são **só chaves de tradução** (`[a-z][a-z0-9_]*`, até 32 caracteres; a tela traduz),
+nunca o nome de um jogo nem um caminho: quem publica recusa (Rust) e quem lê descarta o arquivo.
+Chaves desconhecidas são ignoradas (campos novos não quebram leitores antigos). A barra por
+etapas enche pelas etapas **concluídas** (etapa 2 de 3 = 1/3); `done` é cheia.
+
+**Tarefas e quem publica:**
+
+| Tarefa | Quem | Etapas |
+|---|---|---|
+| `boot` | ninguém escreve: ver abaixo | `ld_b1` sistema, `ld_b2` cartão, `ld_b3` serviços, `ld_b4` launcher |
+| `load` | `lume-run`, a cada jogo | `ld_l1` no spawn; `ld_l2` quando o RetroArch responde sem conteúdo (`GET_STATUS CONTENTLESS`); `ld_l3` com o conteúdo carregado e o contador de quadros em 0; `done` no primeiro quadro (`frames>=1`, patch 0004). Pergunta a cada 50 ms, por um socket próprio, só enquanto o jogo abre; desiste em 60 s (`done`, linha `loading: no first frame within 60 s` no log do frontend). RetroArch sem o contador: `done` com o conteúdo. Runner sem porta de rede: `done` logo no spawn. Jogo que acaba antes do primeiro quadro: `fail` |
+| `exit` | `lume-run` | `ld_e1` ao pedir o fim (ou ao ver o jogo acabar), `ld_e2` antes do gancho de fim e do `syncfs`, `ld_e3` antes de abrir o launcher; quem termina é o launcher, no primeiro quadro dele (5.3). O `lume-run` apaga `load` e `exit` antigos a cada jogo |
+| `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS`; título `off1` ou `reboot1` |
+| `trim` | `card-event` (`lume-card`) | indeterminada, `text=ld_wait`, título `ld_ttrim`; `done` ou `fail` no fim. Exemplo para as outras tarefas demoradas (`fsck`, `index`, `push`, `migrate`), ligadas na 5.3 |
+
+**O boot não tem arquivo.** No initramfs ainda não existe `/run`, e o OpenRC monta um tmpfs novo
+sobre o `/run` da raiz, que esconderia o que fosse escrito antes. Por isso o boot não escreve
+nada a mais (P-58): as etapas são as linhas que ele **já** grava no log do kernel, e o splash
+(11.2) lê o `/dev/kmsg` e as converte (`progress::boot_mark` e `BootTracker`):
+
+| Linha do log do kernel | Etapa |
+|---|---|
+| `lume: console: ...` (initramfs) | 1 |
+| `lume: boot disk at ...` (initramfs) | 2 |
+| `lume: root: ...` (initramfs, `slots.sh`) | 3 |
+| `lume: frontend started: ...` (sessão) | 4 |
+| `lume: ERROR: ...` | erro (o boot segue; o splash decide, 11.2) |
+| `lume: opening emergency shell ...`, `lume: frontend stopped after ...` | `fail` |
+
+O teste `tests/unit/test_progress_boot.py` confere que essas linhas continuam sendo gravadas pelo
+boot, na ordem, e que nem o initramfs nem os serviços do boot chamam o progresso.
+
+**Shell:**
+
+```sh
+. /usr/libexec/lume/lib.sh
+progress fsck steps 2 3 unit:ld_part ld_tfsck   # <tarefa> <steps|bytes|indet> <etapa> <total> <texto|unit:chave> [título] [bytes total]
+progress_end fsck done                           # a última escrita de novo, com done ou fail
+progress_clear fsck                              # apaga o arquivo
+```
+
+Nunca falham nem param a tarefa. **Rust:** `Publisher::new(&progress::dir(), "load")` (None sem a
+pasta), `step`, `end`, `clear`; `Reader::new(&dir, "load").poll()` devolve `Changed` só quando o
+estado mudou (a tela redesenha só nessa hora; ler o arquivo de algumas centenas de bytes no tmpfs
+a cada quadro, ou algumas vezes por segundo na barra por bytes, é o custo inteiro).

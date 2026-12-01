@@ -83,6 +83,26 @@ check "fail: status has the reason" '[ "$(cat "$W/card/status")" = "fail fstrim:
 check "fail: last-trim untouched" '[ "$(cat "$W/storage/system/card/last-trim")" = 150 ]'
 check "fail: failure event" 'events | grep -q " 151 card FAIL trim: fstrim: /storage: the discard operation is not supported$"'
 
+### launcher-adjustments 5.2: the trim publishes its progress (indeterminate) when the folder
+### exists; done or fail at the end; nothing without the folder (the runs above)
+check "progress: nothing without the folder" '[ ! -e "$W/progress" ]'
+mkdir -p "$W/progress"
+export PROGRESS_DIR="$W/progress" FAKE_MODE=slow
+rm -f "$W/card/status"
+request trim
+sleep 0.5
+check "progress: running trim is indeterminate with the title" \
+	'[ "$(sed -n "2,7p" "$W/progress/trim" | tr "\n" " ")" = "state=run bar=indet step=0 total=0 text=ld_wait title=ld_ttrim " ]'
+wait_status
+check "progress: done at the end" 'grep -qx "state=done" "$W/progress/trim"'
+export FAKE_MODE=fail
+rm -f "$W/card/status"
+request trim
+wait_status
+check "progress: fail when fstrim fails" 'grep -qx "state=fail" "$W/progress/trim"'
+check "progress: no temporary left" '[ "$(ls -A "$W/progress")" = trim ]'
+unset PROGRESS_DIR
+
 ### no games partition
 rm -f "$W/card/status"
 export MOUNTPOINT="$W/nomount"

@@ -34,6 +34,8 @@ kmsg() {
 
 stopping=""
 child=""
+# title key of the power screen: off1 (power off) or reboot1 (restart)
+POWER_TITLE=off1
 closed_by=""
 trap 'stopping=1; [ -n "$child" ] && kill "$child" 2>/dev/null' TERM INT
 trap 'closed_by="the power button"; [ -n "$child" ] && kill "$child" 2>/dev/null' USR1
@@ -155,16 +157,21 @@ release_storage() {
 # goes to the card, then the clock while ROMS is still writable (release_storage remounts it
 # read-only; device-fixes D15), then the card is left clean.
 end_clean() {
+	# the power screen (launcher-adjustments 5.2): writing to the card, then unmounting it
+	progress power steps 2 3 ld_e2 "$POWER_TITLE"
 	"$LIBEXEC/persist" flush
 	# the home of the ports (game-experience-tuning 18.8): nothing when no port ran this boot
 	[ -x "$LIBEXEC/port-home" ] && "$LIBEXEC/port-home" flush
 	command -v lume-clock >/dev/null 2>&1 && lume-clock save
 	sync
+	progress power steps 3 3 ld_p3 "$POWER_TITLE"
 	release_storage
 }
 
 # Exit 0 of the frontend, or the power button held (SIGUSR1, $closed_by): power off.
 power_off() {
+	POWER_TITLE=off1
+	progress power steps 1 3 ld_p1 "$POWER_TITLE"
 	kmsg "frontend closed by ${closed_by:-user}: saving and powering off"
 	event frontend OK "$FRONTEND closed by ${closed_by:-user}: shutting down"
 	end_clean
@@ -173,6 +180,8 @@ power_off() {
 
 # Exit 66 of the frontend (Restart in the system menu, device-fixes D19): reboot.
 restart() {
+	POWER_TITLE=reboot1
+	progress power steps 1 3 ld_p1 "$POWER_TITLE"
 	kmsg "frontend closed by user: saving and rebooting"
 	event frontend OK "$FRONTEND closed by user: rebooting"
 	end_clean
@@ -238,8 +247,10 @@ fail_times=""
 
 [ -n "${SESSION_LIB:-}" ] && return 0   # tests: only the functions
 
-mkdir -p /run/user/1000
-chown game:game /run/user/1000
+# the progress folder of the loading screens (launcher-adjustments 5.2) rides on the same
+# mkdir and chown: no new process before the frontend starts
+mkdir -p /run/user/1000 "$PROGRESS_DIR"
+chown game:game /run/user/1000 "$PROGRESS_DIR"
 chmod 700 /run/user/1000
 chown game:game "$TTY"
 chvt 1

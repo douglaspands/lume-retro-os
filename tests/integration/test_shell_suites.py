@@ -32,6 +32,7 @@ pytestmark = pytest.mark.skipif(shutil.which("podman") is None, reason="sem podm
     "tests/card/test_card.sh",            # device-fixes 5.3
     "tests/clock/test_clock.sh",          # device-fixes 9.1
     "tests/sleep/test_sleep.sh",          # device-fixes 8.3
+    "tests/progress/test_progress.sh",    # launcher-adjustments 5.2
 ])
 def test_shell_suite(script):
     cmd = Container(
