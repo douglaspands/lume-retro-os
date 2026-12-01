@@ -1,5 +1,7 @@
-"""launcher-adjustments task 1.4: the per system Dock colors of the Lume theme (D6)."""
+"""launcher-adjustments tasks 1.4 and 14.2: the per system Dock colors of the Lume and the
+Lume Brands themes (D6, D12)."""
 
+import colorsys
 import json
 import re
 import tomllib
@@ -77,3 +79,91 @@ def test_every_system_table_names_its_source():
             comment.append(lines[j])
             j -= 1
         assert any("source:" in c for c in comment), m.group(1)
+
+
+# launcher-adjustments task 14.2 (D12): the Lume Brands theme (lume-marcas). The tiles are
+# the general Lume pair; the symbol carries the brand color of the Lume table, or a tone of
+# the same hue derived for 3:1 and named in the comment.
+MARCAS = THEME.parent.parent / "lume-marcas/theme.toml"
+NO_BRAND = {"arcade", "ports"}
+
+
+def marcas() -> dict:
+    return tomllib.loads(MARCAS.read_text(encoding="utf-8"))
+
+
+def marcas_comments() -> dict:
+    """The comment block above each [systems.<id>] header of lume-marcas."""
+    lines = MARCAS.read_text(encoding="utf-8").splitlines()
+    out = {}
+    for i, line in enumerate(lines):
+        m = re.fullmatch(r"\[systems\.([a-z0-9_]+)\]", line.strip())
+        if not m:
+            continue
+        j, block = i - 1, []
+        while j >= 0 and lines[j].startswith("#"):
+            block.append(lines[j])
+            j -= 1
+        out[m.group(1)] = "\n".join(reversed(block))
+    return out
+
+
+def hue(hex_color: str) -> float:
+    r, g, b = (int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return colorsys.rgb_to_hls(r, g, b)[0]
+
+
+def test_lume_marcas_extends_lume_and_has_its_names():
+    head = marcas()["theme"]
+    assert head["id"] == "lume-marcas"
+    assert head["extends"] == "lume"
+    assert head["name"] == {"en": "Lume Brands", "pt": "Lume Marcas", "es": "Lume Marcas"}
+    assert "tokens" not in marcas(), "every general token comes from Lume"
+
+
+def test_lume_marcas_overrides_every_lume_system_in_full():
+    # per key resolution (D6) would inherit Lume's colored tiles for a missing key
+    systems = marcas()["systems"]
+    assert sorted(systems) == sorted(system_tables())
+    for sid, table in systems.items():
+        assert sorted(table) == sorted(TOKENS), sid
+
+
+@pytest.mark.parametrize("system", sorted(system_tables()))
+def test_lume_marcas_tiles_are_the_general_lume_pair(system):
+    general = tomllib.loads(THEME.read_text(encoding="utf-8"))["tokens"]
+    table = marcas()["systems"][system]
+    assert table["icon_bg"].lower() == general["icon_bg"].lower()
+    assert table["icon_sel_bg"].lower() == general["icon_sel_bg"].lower()
+
+
+@pytest.mark.parametrize("system", sorted(system_tables()))
+def test_lume_marcas_symbol_contrast_is_at_least_3_to_1(system):
+    table = marcas()["systems"][system]
+    normal = contrast_ratio(table["icon_fg"], table["icon_bg"])
+    focus = contrast_ratio(table["icon_sel_fg"], table["icon_sel_bg"])
+    assert normal >= MIN_CONTRAST, (system, "icon_fg/icon_bg", round(normal, 2))
+    assert focus >= MIN_CONTRAST, (system, "icon_sel_fg/icon_sel_bg", round(focus, 2))
+
+
+@pytest.mark.parametrize("system", sorted(set(system_tables()) - NO_BRAND))
+def test_lume_marcas_symbol_is_the_brand_color_or_a_named_derived_tone(system):
+    brand = system_tables()[system]["icon_bg"].lower()
+    table = marcas()["systems"][system]
+    comment = marcas_comments()[system]
+    assert f"brand: {brand}" in comment, (system, comment)
+    for token, verb, where in (("icon_fg", "lightened", "tile"), ("icon_sel_fg", "darkened", "focus")):
+        value = table[token].lower()
+        if value == brand:
+            continue
+        note = f"derived: {verb} from {brand} for 3:1 on the Lume {where}"
+        assert note in comment, (system, token, value, comment)
+        # the same brand hue, only the lightness moved
+        assert abs(hue(value) - hue(brand)) < 0.02, (system, token, value, brand)
+        # derived only when the brand color itself misses 3:1 there
+        assert contrast_ratio(brand, table[token.replace("_fg", "_bg")]) < MIN_CONTRAST, (system, token)
+
+
+def test_lume_marcas_names_no_logo_file():
+    # D7: the image brings no logo; the theme file only points to the card's folder
+    assert not re.search(r"\.png|\.svg", MARCAS.read_text(encoding="utf-8"), re.I)

@@ -418,7 +418,7 @@ mod tests {
     fn image_themes_load_and_inherit() {
         let t = image_themes();
         assert_eq!(t.default, "lume");
-        assert_eq!(t.list(), ["lume", "material-dark", "material-light"]);
+        assert_eq!(t.list(), ["lume", "lume-marcas", "material-dark", "material-light"]);
         // no choice is the default theme
         let lume = t.load("").unwrap();
         assert_eq!(lume.id, "lume");
@@ -447,6 +447,62 @@ mod tests {
         }
         assert_eq!(t.name("material-dark", "pt"), "Escuro");
         assert_eq!(t.name("", "en"), "Lume");
+        assert_eq!(t.name("lume-marcas", "en"), "Lume Brands");
+        assert_eq!(t.name("lume-marcas", "pt"), "Lume Marcas");
+        assert_eq!(t.name("lume-marcas", "es"), "Lume Marcas");
+    }
+
+    /// The general Lume pair of the Dock (unfocused tile, focus) and the brand colors of the
+    /// Lume theme kept as they are in Lume Marcas (the others are derived tones, see its file).
+    #[test]
+    fn lume_marcas_is_lume_with_brand_symbols_on_the_general_tiles() {
+        let t = image_themes();
+        let lume = t.load("lume").unwrap();
+        let marcas = t.load("lume-marcas").unwrap();
+        assert!(marcas.notes.is_empty(), "{:?}", marcas.notes);
+        // Lume stays the default; every general token, shape and size is Lume's
+        assert_eq!(t.default, "lume");
+        assert_eq!(marcas.colors, lume.colors);
+        assert_eq!(marcas.nums, lume.nums);
+        // every system of the Lume table is overridden in full: no colored tile of Lume leaks
+        assert_eq!(marcas.systems.keys().collect::<Vec<_>>(), lume.systems.keys().collect::<Vec<_>>());
+        for (sys, keys) in &marcas.systems {
+            assert_eq!(keys.len(), SYSTEM_TOKENS.len(), "{sys}: {keys:?}");
+            assert_eq!(marcas.system_color(sys, "icon_bg"), lume.color("icon_bg"), "{sys}");
+            assert_eq!(marcas.system_color(sys, "icon_sel_bg"), lume.color("icon_sel_bg"), "{sys}");
+        }
+        assert_eq!(lume.color("icon_bg"), Color::rgb(0x1A, 0x25, 0x2F));
+        assert_eq!(lume.color("icon_sel_bg"), Color::rgb(0x4D, 0xB3, 0xFF));
+        // the symbol in the brand color: Lume's tile color of the system becomes the letters
+        for sys in ["nes", "megadrive", "gbc", "pcengine", "atari2600", "neogeo", "psx", "love"] {
+            assert_eq!(marcas.system_color(sys, "icon_fg"), lume.system_color(sys, "icon_bg"), "{sys}");
+        }
+        for sys in ["snes", "gba", "cps1"] {
+            assert_eq!(marcas.system_color(sys, "icon_sel_fg"), lume.system_color(sys, "icon_bg"), "{sys}");
+        }
+        // a brand too dark for the tile gets a lighter tone (gba indigo #13007c)
+        assert_eq!(marcas.system_color("gba", "icon_fg"), Color::rgb(0x69, 0x4e, 0xff));
+    }
+
+    #[test]
+    fn lume_marcas_logos_come_from_its_card_folder_only() {
+        // a card folder themes/lume-marcas/icons/ with no theme.toml: the image's theme stays
+        let card = std::env::temp_dir().join(format!("lume-marcas-icons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&card);
+        let icons = card.join("lume-marcas/icons");
+        std::fs::create_dir_all(&icons).unwrap();
+        std::fs::write(icons.join("snes.color.png"), b"png").unwrap();
+        let mut t = image_themes();
+        t.dirs.insert(0, card.clone());
+        assert_eq!(t.list(), ["lume", "lume-marcas", "material-dark", "material-light"]);
+        assert_eq!(t.load("lume-marcas").unwrap().id, "lume-marcas", "an icons-only folder does not hide the theme");
+        assert_eq!(t.icon_dirs("lume-marcas")[..2], [icons.clone(), share().join("themes/lume-marcas/icons")]);
+        assert_eq!(t.icon_file("lume-marcas", "snes"), Some(IconFile::Color(icons.join("snes.color.png"))));
+        // a system with no logo: none (the Dock shows the acronym); the image brings none
+        assert_eq!(t.icon_file("lume-marcas", "nes"), None);
+        assert_eq!(image_themes().icon_file("lume-marcas", "snes"), None);
+        // Lume's own logos do not show the Lume Marcas ones
+        assert_eq!(t.icon_file("lume", "snes"), None);
     }
 
     #[test]

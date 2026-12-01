@@ -129,7 +129,7 @@ icon_sel_bg = "#ffffff"
 icon_sel_fg = "#13007c"
 
 # source: the PC Engine logo of the PC Engine mini site of Konami, the current owner of the
-# brand (www.konami.com/games/pcemini/, gate_pcengine.png, raster, sampled: red #ee3c20);
+# brand (www.konami.com/games/pcemini/, gate_pcengine PNG raster, sampled: red #ee3c20);
 # white letters
 [systems.pcengine]
 icon_bg = "#ee3c20"
@@ -146,7 +146,7 @@ icon_sel_bg = "#ffffff"
 icon_sel_fg = "#ee3c20"
 
 # source: the ATARI logo icon of atari-investisseurs.fr, the investor site of Atari SA
-# (cropped-LOGOATARI-270x270.png, raster, sampled: red #e41b23 with white Fuji and letters;
+# (cropped-LOGOATARI-270x270 PNG raster, sampled: red #e41b23 with white Fuji and letters;
 # the site's stylesheet uses the close #e21c2b). atari.com refuses automated reads.
 [systems.atari2600]
 icon_bg = "#e41b23"

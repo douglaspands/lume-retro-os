@@ -562,6 +562,44 @@ Outras telas: a 854x480 a régua vertical é a mesma (item em foco em x 340,6); 
 | Cor do SNES (fonte não confirmada) | pendente (manter o roxo do exemplo da D6 ou tirar o snes da tabela) |
 | Altura unificada do cabeçalho do Dock (3.1(a)) | ajustada em 2026-11-30; aprovação pendente, junto com a da 3.1 |
 
+### Tema Lume Marcas (14.2)
+
+Tema `lume-marcas` da imagem (en "Lume Brands", pt e es "Lume Marcas"; D12), ao lado do Lume, que continua o padrão. Herda do `lume` (todos os tokens gerais, formas e tamanhos), com os tiles no azul geral do Lume e a sigla de cada console na cor da marca da tabela acima. Arquivos: `themes/lume-marcas/theme.toml` e, no protótipo, `temas/lume-marcas.js` (espelho; os nomes nos três idiomas em `src/i18n.js`, chave `th_lume-marcas`).
+
+- **Herança:** `extends = "lume"`, pedido do usuário. Como a resolução é chave a chave (D6), um sistema que não declarasse `icon_bg` herdaria o tile colorido do Lume; por isso cada sistema declara as quatro chaves: `icon_bg` `#1A252F` e `icon_sel_bg` `#4DB3FF` (os tokens gerais do Lume) e a sigla na cor da marca. A alternativa (herdar do Material escuro e copiar os tokens do Lume) duplicaria os ~20 tokens gerais e se afastaria do Lume a cada ajuste dele; com o `extends`, só o par do tile fica repetido, e um teste confere que ele é igual aos tokens gerais do Lume.
+- **Cor da sigla:** a cor do tile do sistema no Lume (a cor da marca). Abaixo de 3:1 sobre o tile `#1A252F`, ela é clareada (luminosidade HLS, mesmo matiz e saturação) até 3:1; abaixo de 3:1 sobre o foco `#4DB3FF`, escurecida até 3:1. O comentário do `theme.toml` dá a original e a derivada.
+- **Logos:** a imagem não traz nenhum (D7). Os do usuário vêm só do cartão, em `ROMS/system/lume/themes/lume-marcas/icons/<sistema>.color.png` (pasta só com `icons/`, sem `theme.toml`), desenhados com as cores deles sobre o tile azul; um sistema sem logo mostra a sigla na cor da marca. Pela cadeia de busca dos logos, um logo em `themes/lume/icons/` também vale no Lume Marcas quando ele não tem o próprio. No protótipo, `logo-set: color` e `logo-filter: none` fazem o papel do `.color.png` com um `catalog.js` local (fora do git); sem ele, as siglas.
+- **No aparelho:** o `lume-ui` já carrega o tema, os nomes e os logos do cartão; o Dock pinta tile e sigla com os tokens por sistema só a partir da tarefa 2.1 (até lá, as cores gerais do Lume).
+
+| Sistema (sigla) | Marca (tile no Lume) | `icon_fg` sobre `#1A252F` | Contraste | Foco: `icon_sel_fg` sobre `#4DB3FF` | Contraste | Tom derivado |
+| :--- | :--- | :--- | ---: | :--- | ---: | :--- |
+| nes (NES), gb (GB) | `#e60012` | `#e60012` | 3,24 | `#b8000e` | 3,02 | foco escurecido |
+| snes (SNES) | `#4f43ae` | `#6c62c2` | 3,09 | `#4f43ae` | 3,35 | sigla clareada |
+| mastersystem, gamegear, sg1000, megadrive, segacd, sega32x | `#117bbd` | `#117bbd` | 3,40 | `#0d5d8e` | 3,10 | foco escurecido |
+| gbc (GBC) | `#009494` | `#009494` | 4,20 | `#006161` | 3,19 | foco escurecido |
+| gba (GBA) | `#13007c` | `#694eff` | 3,06 | `#13007c` | 6,98 | sigla clareada |
+| pcengine (TG16), pcenginecd (TGCD) | `#ee3c20` | `#ee3c20` | 3,93 | `#af230d` | 3,00 | foco escurecido |
+| atari2600 (2600) | `#e41b23` | `#e41b23` | 3,32 | `#b2151b` | 3,05 | foco escurecido |
+| cps1, cps2, cps3 | `#15359e` | `#3e65e5` | 3,11 | `#15359e` | 4,52 | sigla clareada |
+| neogeo (NEO) | `#0080bf` | `#0080bf` | 3,59 | `#005e8c` | 3,09 | foco escurecido |
+| psx (PS1) | `#0070d1` | `#0070d1` | 3,14 | `#005aa8` | 3,04 | foco escurecido |
+| love (LÖVE) | `#e74a99` | `#e74a99` | 4,33 | `#aa1761` | 3,06 | foco escurecido |
+| arcade (ARC) | sem marca | `#4DB3FF` (`accent`) | 6,82 | `#0F171E` (`bg`) | 7,93 | paleta Lume |
+| ports (PORTS) | sem marca | `#AEB9C2` (`muted`) | 7,79 | `#0F171E` (`bg`) | 7,93 | paleta Lume |
+
+Ponto para a revisão: várias marcas ficam perto de 3:1 (vermelhos e azuis escuros sobre o azul-escuro do tile), e no foco o tom escurecido sobre o `#4DB3FF` também fica perto de 3:1. Se a leitura ficar fraca, a saída é pedir mais de 3:1 (por exemplo 4,5:1) e derivar tons mais afastados da marca.
+
+| Tema Lume Marcas (14.2) | **aprovação do usuário pendente** |
+| :--- | :--- |
+| nes | `index.html?res=640x480&tema=lume-marcas&consoles=catalogo&dock=nes&idioma=pt-BR` |
+| snes | `index.html?res=640x480&tema=lume-marcas&consoles=catalogo&dock=snes&idioma=pt-BR` |
+| megadrive | `index.html?res=640x480&tema=lume-marcas&consoles=catalogo&dock=megadrive&idioma=pt-BR` |
+| gba | `index.html?res=640x480&tema=lume-marcas&consoles=catalogo&dock=gba&idioma=pt-BR` |
+| cps1 | `index.html?res=640x480&tema=lume-marcas&consoles=catalogo&dock=cps1&idioma=pt-BR` |
+| psx | `index.html?res=640x480&tema=lume-marcas&consoles=catalogo&dock=psx&idioma=pt-BR` |
+| arcade | `index.html?res=640x480&tema=lume-marcas&consoles=catalogo&dock=arcade&idioma=pt-BR` |
+| Configurações > Tema (en) | `index.html?res=640x480&tema=lume-marcas&idioma=en` |
+
 ## Splash de boot com saída pelo R2 (change `launcher-adjustments`, tarefa 11.1; D9, P-12)
 
 Protótipo: `prototipo/carregamento.html?tela=boot` (a tela 1 da 5.1 **é** o splash). Decisões do usuário de 2026-11-30: o R2 vale **em qualquer momento** do splash; uma falha mostra o console sozinha; o boot seguinte volta ao splash.

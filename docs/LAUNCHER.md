@@ -460,7 +460,9 @@ catálogo.
 
 A lista fica à esquerda; à direita, o painel do item em foco mostra o valor, a barra do nível
 ou o que o item faz. Idioma (vale também para o RetroArch e para as mensagens do sistema),
-Tema (Lume, o padrão, e Material escuro e claro), Tela (mostrar ou não o percentual ao lado
+Tema (Lume, o padrão; Lume Marcas, com a sigla de cada console na cor da marca e os logos que
+você puser em `ROMS/system/lume/themes/lume-marcas/icons/<sistema>.color.png`; e Material
+escuro e claro), Tela (mostrar ou não o percentual ao lado
 da bateria), Volume, Brilho, Sistema (modelo, CPU,
 memória, cartão, bateria e a memória do próprio launcher, lidos só enquanto o item está
 selecionado) e Games (com **Atualizar listas**: A atualiza); a lista dá a volta em Games. Wi-Fi e

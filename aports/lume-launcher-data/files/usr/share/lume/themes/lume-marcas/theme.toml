@@ -1,0 +1,214 @@
+# Lume Brands (launcher-adjustments task 14.2, D12): the Lume theme with the Dock tiles in the
+# general Lume blue and each console's symbol in its brand color. Lume stays the default.
+#
+# It extends lume: every general token, shape and size comes from there. Per system key
+# resolution (D6) inherits the Lume [systems.*] tables (the colored tiles), so each system
+# below declares all four keys: icon_bg / icon_sel_bg are the general Lume pair (icon_bg
+# #1A252F, icon_sel_bg #4DB3FF), icon_fg / icon_sel_fg the brand color of the Lume table.
+# A brand color under 3:1 on the tile is lightened (HLS lightness, same hue and saturation)
+# and one under 3:1 on the focus is darkened, until it reaches 3:1; the comment names it.
+# Tests: tests/unit/test_lume_theme_system_colors.py.
+#
+# Logos: the image brings none (D7). The user's own colored logos go on the card, in the
+# icons folder of this theme (see LEIA-ME-temas.txt); a system with no logo shows its
+# acronym in the brand color.
+[theme]
+id = "lume-marcas"
+name = { en = "Lume Brands", pt = "Lume Marcas", es = "Lume Marcas" }
+extends = "lume"
+
+# brand: #e60012 (the Lume theme's tile for nes, source there)
+# derived: darkened from #e60012 for 3:1 on the Lume focus
+# contrast: 3.24:1 on the tile, 3.02:1 on the focus
+[systems.nes]
+icon_bg = "#1A252F"
+icon_fg = "#e60012"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#b8000e"
+
+# brand: #4f43ae (the Lume theme's tile for snes, source there)
+# derived: lightened from #4f43ae for 3:1 on the Lume tile
+# contrast: 3.09:1 on the tile, 3.35:1 on the focus
+[systems.snes]
+icon_bg = "#1A252F"
+icon_fg = "#6c62c2"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#4f43ae"
+
+# brand: #117bbd (the Lume theme's tile for mastersystem, source there)
+# derived: darkened from #117bbd for 3:1 on the Lume focus
+# contrast: 3.40:1 on the tile, 3.10:1 on the focus
+[systems.mastersystem]
+icon_bg = "#1A252F"
+icon_fg = "#117bbd"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#0d5d8e"
+
+# brand: #117bbd (the Lume theme's tile for gamegear, source there)
+# derived: darkened from #117bbd for 3:1 on the Lume focus
+# contrast: 3.40:1 on the tile, 3.10:1 on the focus
+[systems.gamegear]
+icon_bg = "#1A252F"
+icon_fg = "#117bbd"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#0d5d8e"
+
+# brand: #117bbd (the Lume theme's tile for sg1000, source there)
+# derived: darkened from #117bbd for 3:1 on the Lume focus
+# contrast: 3.40:1 on the tile, 3.10:1 on the focus
+[systems.sg1000]
+icon_bg = "#1A252F"
+icon_fg = "#117bbd"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#0d5d8e"
+
+# brand: #117bbd (the Lume theme's tile for megadrive, source there)
+# derived: darkened from #117bbd for 3:1 on the Lume focus
+# contrast: 3.40:1 on the tile, 3.10:1 on the focus
+[systems.megadrive]
+icon_bg = "#1A252F"
+icon_fg = "#117bbd"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#0d5d8e"
+
+# brand: #117bbd (the Lume theme's tile for segacd, source there)
+# derived: darkened from #117bbd for 3:1 on the Lume focus
+# contrast: 3.40:1 on the tile, 3.10:1 on the focus
+[systems.segacd]
+icon_bg = "#1A252F"
+icon_fg = "#117bbd"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#0d5d8e"
+
+# brand: #117bbd (the Lume theme's tile for sega32x, source there)
+# derived: darkened from #117bbd for 3:1 on the Lume focus
+# contrast: 3.40:1 on the tile, 3.10:1 on the focus
+[systems.sega32x]
+icon_bg = "#1A252F"
+icon_fg = "#117bbd"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#0d5d8e"
+
+# brand: #e60012 (the Lume theme's tile for gb, source there)
+# derived: darkened from #e60012 for 3:1 on the Lume focus
+# contrast: 3.24:1 on the tile, 3.02:1 on the focus
+[systems.gb]
+icon_bg = "#1A252F"
+icon_fg = "#e60012"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#b8000e"
+
+# brand: #009494 (the Lume theme's tile for gbc, source there)
+# derived: darkened from #009494 for 3:1 on the Lume focus
+# contrast: 4.20:1 on the tile, 3.19:1 on the focus
+[systems.gbc]
+icon_bg = "#1A252F"
+icon_fg = "#009494"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#006161"
+
+# brand: #13007c (the Lume theme's tile for gba, source there)
+# derived: lightened from #13007c for 3:1 on the Lume tile
+# contrast: 3.06:1 on the tile, 6.98:1 on the focus
+[systems.gba]
+icon_bg = "#1A252F"
+icon_fg = "#694eff"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#13007c"
+
+# brand: #ee3c20 (the Lume theme's tile for pcengine, source there)
+# derived: darkened from #ee3c20 for 3:1 on the Lume focus
+# contrast: 3.93:1 on the tile, 3.00:1 on the focus
+[systems.pcengine]
+icon_bg = "#1A252F"
+icon_fg = "#ee3c20"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#af230d"
+
+# brand: #ee3c20 (the Lume theme's tile for pcenginecd, source there)
+# derived: darkened from #ee3c20 for 3:1 on the Lume focus
+# contrast: 3.93:1 on the tile, 3.00:1 on the focus
+[systems.pcenginecd]
+icon_bg = "#1A252F"
+icon_fg = "#ee3c20"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#af230d"
+
+# brand: #e41b23 (the Lume theme's tile for atari2600, source there)
+# derived: darkened from #e41b23 for 3:1 on the Lume focus
+# contrast: 3.32:1 on the tile, 3.05:1 on the focus
+[systems.atari2600]
+icon_bg = "#1A252F"
+icon_fg = "#e41b23"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#b2151b"
+
+# no brand: the Lume accent #4DB3FF as the letters; focus with the Lume bg #0F171E letters
+# contrast: 6.82:1 on the tile, 7.93:1 on the focus
+[systems.arcade]
+icon_bg = "#1A252F"
+icon_fg = "#4DB3FF"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#0F171E"
+
+# brand: #15359e (the Lume theme's tile for cps1, source there)
+# derived: lightened from #15359e for 3:1 on the Lume tile
+# contrast: 3.11:1 on the tile, 4.52:1 on the focus
+[systems.cps1]
+icon_bg = "#1A252F"
+icon_fg = "#3e65e5"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#15359e"
+
+# brand: #15359e (the Lume theme's tile for cps2, source there)
+# derived: lightened from #15359e for 3:1 on the Lume tile
+# contrast: 3.11:1 on the tile, 4.52:1 on the focus
+[systems.cps2]
+icon_bg = "#1A252F"
+icon_fg = "#3e65e5"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#15359e"
+
+# brand: #15359e (the Lume theme's tile for cps3, source there)
+# derived: lightened from #15359e for 3:1 on the Lume tile
+# contrast: 3.11:1 on the tile, 4.52:1 on the focus
+[systems.cps3]
+icon_bg = "#1A252F"
+icon_fg = "#3e65e5"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#15359e"
+
+# brand: #0080bf (the Lume theme's tile for neogeo, source there)
+# derived: darkened from #0080bf for 3:1 on the Lume focus
+# contrast: 3.59:1 on the tile, 3.09:1 on the focus
+[systems.neogeo]
+icon_bg = "#1A252F"
+icon_fg = "#0080bf"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#005e8c"
+
+# brand: #0070d1 (the Lume theme's tile for psx, source there)
+# derived: darkened from #0070d1 for 3:1 on the Lume focus
+# contrast: 3.14:1 on the tile, 3.04:1 on the focus
+[systems.psx]
+icon_bg = "#1A252F"
+icon_fg = "#0070d1"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#005aa8"
+
+# brand: #e74a99 (the Lume theme's tile for love, source there)
+# derived: darkened from #e74a99 for 3:1 on the Lume focus
+# contrast: 4.33:1 on the tile, 3.06:1 on the focus
+[systems.love]
+icon_bg = "#1A252F"
+icon_fg = "#e74a99"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#aa1761"
+
+# no brand: the Lume muted #AEB9C2 as the letters; focus with the Lume bg #0F171E letters
+# contrast: 7.79:1 on the tile, 7.93:1 on the focus
+[systems.ports]
+icon_bg = "#1A252F"
+icon_fg = "#AEB9C2"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#0F171E"

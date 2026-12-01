@@ -58,4 +58,21 @@ ficam numa pasta so com icons/ (sem theme.toml): themes/lume/icons/snes.png
 ou themes/lume/icons/snes.color.png. A imagem nao traz logos: eles vem so
 do cartao.
 
+Tema Lume Marcas (lume-marcas)
+------------------------------
+
+Vem na imagem, ao lado do Lume (que continua o padrao): os icones no azul
+do Lume e a sigla de cada console na cor da marca dele. A imagem nao traz
+nenhum logo. Para ver os logos reais, coloque os seus nesta pasta, numa
+pasta so com icons/ (sem theme.toml):
+
+  themes/lume-marcas/icons/snes.color.png
+  themes/lume-marcas/icons/megadrive.color.png
+
+Use o nome <sistema>.color.png (o id do sistema, a pasta dele em roms/):
+o logo e desenhado com as cores dele, sobre o icone azul. Um console sem
+logo mostra a sigla na cor da marca. Como o tema herda do Lume, um logo
+que voce puser em themes/lume/icons/ tambem vale nele, se nao houver um
+proprio em themes/lume-marcas/icons/.
+
 Esta pasta e o cartao sao seus: o sistema nunca apaga nada daqui.
