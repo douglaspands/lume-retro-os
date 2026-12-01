@@ -93,9 +93,10 @@ class Service:
         fake_poweroff = tmp / "fake-poweroff"
         fake_poweroff.write_text(f"#!/bin/sh\necho off >> '{self.poweroff}'\n")
         fake_poweroff.chmod(0o755)
-        ra_cfg = tmp / "retroarch.cfg"
+        # the language of the messages: the launcher's (ui_lang, launcher-adjustments 9.1)
+        settings = tmp / "settings.toml"
         if lang is not None:
-            ra_cfg.write_text(f'user_language = "{lang}"\n')
+            settings.write_text(f'language = "{lang}"\n')
         # ROMS: the card's logs folder, read-write in a fake mount table (the low battery mark)
         self.card_dir = tmp / "storage"
         self.card_logs = self.card_dir / "logs"
@@ -123,7 +124,7 @@ class Service:
             "MOUNTS_FILE": str(self.mounts),
             "SOC0_DIR": str(tmp / "no-soc0"),
             "DT_ROOT": str(tmp / "no-device-tree"),
-            "RA_USER_CFG": str(ra_cfg),
+            "LUME_SETTINGS": str(settings),
             "RA_FACTORY_CFG": str(tmp / "none.cfg"),
         }
         self.proc = None
@@ -463,7 +464,7 @@ def test_battery_warning_once_and_not_while_charging(tmp_path, services):
     ra.settimeout(5)
     port = ra.getsockname()[1]
     try:
-        s = services(tmp_path, conf=PROFILES, ra_port=port, lang="7").start()
+        s = services(tmp_path, conf=PROFILES, ra_port=port, lang="pt").start()
         s.send("game nes fceumm")
         s.wait_event("profile: game -> game")
         # charging at the warning level: nothing
