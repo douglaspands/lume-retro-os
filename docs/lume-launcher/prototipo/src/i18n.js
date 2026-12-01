@@ -16,6 +16,8 @@
       ld_pu1: 'Recebendo os arquivos', ld_pu2: 'Conferindo os arquivos', ld_pu3: 'Instalando',
       ld_part: 'Partição', ld_folder: 'Pasta', ld_step: 'Etapa', ld_of: 'de', ld_wait: 'Aguarde…', ld_keepon: 'Não desligue o aparelho.',
       ld_game: 'Jogo de exemplo', ld_sys: 'Console de exemplo',
+      /* launcher-adjustments 11.1: boot splash hint and the launcher placeholder (carregamento.html) */
+      ld_r2: 'console', ld_dock: 'Launcher (Dock)',
       fav:'Favoritos', set: 'Configurações', setsub: 'Ajustes do aparelho', games: 'jogos', files: 'Arquivos', shots: 'Capturas', imgs: 'imagens',
       sel: 'Selecionar', back: 'Voltar', move: 'Navegar', view: 'Ver', openf: 'Abrir', up: 'Subir', adj: '◀ ▶ para ajustar', open: 'A para abrir',
       play: 'Iniciar', state: 'Iniciar de um save state', nosave: 'sem saves', favAdd: 'Incluir em favoritos', favDel: 'Remover dos favoritos',
@@ -58,6 +60,8 @@
       ld_pu1: 'Receiving files', ld_pu2: 'Verifying files', ld_pu3: 'Installing',
       ld_part: 'Partition', ld_folder: 'Folder', ld_step: 'Step', ld_of: 'of', ld_wait: 'Please wait…', ld_keepon: 'Do not turn off the device.',
       ld_game: 'Sample game', ld_sys: 'Sample console',
+      /* launcher-adjustments 11.1: boot splash hint and the launcher placeholder (carregamento.html) */
+      ld_r2: 'console', ld_dock: 'Launcher (Dock)',
       fav:'Favorites', set: 'Settings', setsub: 'Device settings', games: 'games', files: 'Files', shots: 'Screenshots', imgs: 'images',
       sel: 'Select', back: 'Back', move: 'Move', view: 'View', openf: 'Open', up: 'Up', adj: '◀ ▶ to adjust', open: 'A to open',
       play: 'Start', state: 'Start from save state', nosave: 'no saves', favAdd: 'Add to favorites', favDel: 'Remove from favorites',
@@ -100,6 +104,8 @@
       ld_pu1: 'Recibiendo los archivos', ld_pu2: 'Comprobando los archivos', ld_pu3: 'Instalando',
       ld_part: 'Partición', ld_folder: 'Carpeta', ld_step: 'Paso', ld_of: 'de', ld_wait: 'Espera…', ld_keepon: 'No apagues el equipo.',
       ld_game: 'Juego de ejemplo', ld_sys: 'Consola de ejemplo',
+      /* launcher-adjustments 11.1: boot splash hint and the launcher placeholder (carregamento.html) */
+      ld_r2: 'consola', ld_dock: 'Launcher (Dock)',
       fav:'Favoritos', set: 'Ajustes', setsub: 'Ajustes del equipo', games: 'juegos', files: 'Archivos', shots: 'Capturas', imgs: 'imágenes',
       sel: 'Seleccionar', back: 'Volver', move: 'Navegar', view: 'Ver', openf: 'Abrir', up: 'Subir', adj: '◀ ▶ para ajustar', open: 'A para abrir',
       play: 'Iniciar', state: 'Iniciar desde save state', nosave: 'sin saves', favAdd: 'Añadir a favoritos', favDel: 'Quitar de favoritos',

@@ -41,6 +41,22 @@
     /* the bytes line keeps its height when empty, so the bar sits at the same y for every bar type */
     .ld-bytes { min-height: 1.25em; }
     .ld-note:empty, .ld-sub:empty { display: none; }
+    /* launcher-adjustments 11.1 (D9): the boot screen is the splash. Discreet "R2 console" hint at the bottom
+       (?dica=discreta) or none (?dica=nenhuma); it does not move the centered block. */
+    .ld-hint { position: absolute; left: 0; right: 0; bottom: 1em; text-align: center; font-size: 1em; line-height: 1.25; color: var(--muted); }
+    .ld-hint b { font-weight: 700; padding: 0 .3em; margin-right: .2em; border: 1px solid currentColor; border-radius: .3em; }
+    /* the console after R2 or a failure: plain text, no theme, a fixed cell grid like the kernel framebuffer console
+       (cols = floor(w / cell w), rows = floor(h / cell h), newest line at the bottom once the screen is full) */
+    .con { position: absolute; inset: 0; z-index: 2; background: #000; color: #aaa; overflow: hidden;
+      font-family: "DejaVu Sans Mono", "Liberation Mono", ui-monospace, monospace; font-weight: 400; font-variant-ligatures: none; }
+    .con[hidden] { display: none; }
+    .con .cl { position: absolute; left: 0; right: 0; white-space: pre; }
+    .con .g { color: #55ff55; } .con .b { color: #5555ff; } .con .r { color: #ff5555; }
+    /* the error line: white on red, in the log and pinned on the last row (?fixo=1) */
+    .con .cl.hl { background: #aa0000; color: #fff; }
+    .con .cl.hl span { color: #fff; }
+    .con .cur { background: #aaa; animation: con-blink 1s steps(1) infinite; }
+    @keyframes con-blink { 50% { background: transparent; } }
     /* ?limpo: only the device screen, for the ruler capture */
     body.limpo #tools, body.limpo #themedesc { display: none; }
     body.limpo #fit { padding: 0; }
@@ -71,10 +87,18 @@
     <label>Resolução <select id="res"><option>640x480</option><option>854x480</option><option>720x720</option></select></label>
     <label><input type="checkbox" id="anim"> Animar</label>
     <label>Progresso <input type="range" id="prog" min="0" max="100" value="50"></label>
+    <span id="wboot">
+      <label>Falha <select id="fail"><option value="">nenhuma</option><option value="etapa">etapa com erro</option><option value="shell">shell de emergência</option></select></label>
+      <label>Dica <select id="hint"><option value="discreta">discreta (R2 console)</option><option value="nenhuma">nenhuma</option></select></label>
+      <label>Fonte do console <select id="font"><option value="8x16">8x16 (80x30)</option><option value="12x22">12x22 (53x21)</option><option value="16x32">16x32 (40x15)</option></select></label>
+      <label><input type="checkbox" id="pin"> Erro fixo embaixo</label>
+      <button id="r2btn" type="button">R2 (tecla R)</button>
+      <button id="newboot" type="button">Novo boot</button>
+    </span>
   </div>
   <div id="themedesc"></div>
   <div id="fit"><div id="box" style="position:relative">
-    <div id="stage"><div class="ld" id="ld"></div></div>
+    <div id="stage"><div class="ld" id="ld"></div><div class="con" id="con" hidden></div></div>
   </div></div>
 
   <script src="src/themes.js"></script>
@@ -130,6 +154,142 @@
     const def = () => st.screen === 'task' ? TASKS[st.task] : SCREENS[st.screen];
     const bar = () => def().bars.includes(st.bar) ? st.bar : def().rec;
 
+    /* ---------- launcher-adjustments 11.1 (D9): boot splash with the way out to the console ----------
+       R2 (keyboard R, gamepad button 7) at any moment of the splash, or a failure (a step with an error,
+       the emergency shell), drops the splash and shows the console: the boot log from the beginning, then
+       the boot keeps going in text until the launcher. The next boot comes back to the splash. */
+    const FONTS = { '8x16': [8, 16], '12x22': [12, 22], '16x32': [16, 32] };   // kernel console fonts (VGA8x16, SUN12x22, TER16x32)
+    Object.assign(st, {
+      con: QS.has('console'),
+      fail: ['etapa', 'shell'].includes(QS.get('falha')) ? QS.get('falha') : null,
+      hint: QS.get('dica') === 'nenhuma' ? 'nenhuma' : 'discreta',
+      font: FONTS[QS.get('fonte')] ? QS.get('fonte') : '12x22',
+      pin: QS.get('fixo') !== '0',
+      phase: 'boot'   // boot | dock (the launcher drew: the splash or the console is gone)
+    });
+    /* boot time (s) -> splash progress: the four steps of 5.2 (system, card, services, launcher).
+       The splash starts with the initramfs (1.49 s); the kernel lines before it are already in the buffer. */
+    const STEP_T = [[1.49, 3.5], [3.5, 7.8], [7.8, 19.2], [19.2, 20.41]];
+    function pAt(tm) {
+      if (tm < STEP_T[0][0]) return 0;
+      for (let k = 0; k < STEP_T.length; k++) { const [a, b] = STEP_T[k]; if (tm < b) return 25 * k + 25 * (tm - a) / (b - a); }
+      return 100;
+    }
+    const SHELL_P = 20, ETAPA_T = 13.0;
+    const failP = () => st.fail === 'shell' ? SHELL_P : st.fail === 'etapa' ? pAt(ETAPA_T) : Infinity;
+    /* Made-up but realistic boot log (no serials, no user data). kind: k = kernel/kmsg line with timestamp,
+       ke = kmsg error, s = OpenRC service [name, status], r = raw text, e = raw error, p = shell prompt.
+       tag: n = not in the shell case, N = normal only, E = step failure only, S = shell only (p = SHELL_P). */
+    const LOG = [
+      [0, 'k', 'Booting Linux on physical CPU 0x0'],
+      [0, 'k', 'Linux version 6.12.20 (builder@lume) (gcc 14.2.0, GNU ld 2.43.1) #1 SMP PREEMPT'],
+      [0, 'k', 'Kernel command line: console=ttyS0,115200 root=PARTUUID=5e1f0a2c-01 rootwait'],
+      [0, 'k', 'Memory: 492316K/524288K available (7168K kernel code, 1024K rwdata, 2048K rodata, 1024K init, 256K bss)'],
+      [0.002291, 'k', 'smp: Brought up 1 node, 4 CPUs'],
+      [0.118402, 'k', 'clocksource: Switched to clocksource arch_sys_counter'],
+      [0.390112, 'k', 'sunxi-mmc 1c0f000.mmc: initialized, max. request size: 16384 KB'],
+      [0.533118, 'k', 'mmc0: new high speed SDXC card at address 59b4'],
+      [0.541772, 'k', 'mmcblk0: mmc0:59b4 SD64G 58.2 GiB'],
+      [0.549310, 'k', ' mmcblk0: p1 p2'],
+      [0.802215, 'k', '[drm] Initialized sun4i-drm 1.0.0 for display-engine on minor 0'],
+      [0.861004, 'k', 'Console: switching to colour frame buffer device {fb}'],
+      [0.980443, 'k', 'input: gpio-keys as /devices/platform/gpio-keys/input/input0'],
+      [1.024556, 'k', 'input: adc-keys as /devices/platform/adc-keys/input/input1'],
+      [1.210881, 'k', 'axp20x-battery-power-supply: battery present'],
+      [1.402337, 'k', 'Freeing unused kernel memory: 1024K'],
+      [1.490117, 'k', 'Run /init as init process'],
+      [1.531006, 'k', 'lume: console: ga36'],
+      [1.538412, 'k', 'lume: searching for boot disk (PARTUUID=5e1f0a2c-01)...'],
+      [11.541120, 'ke', 'lume: ERROR: boot disk not found within 10s', , 'S'],
+      [11.548003, 'k', 'lume: opening emergency shell on console', , 'S'],
+      [11.6, 'r', '', , 'S'],
+      [11.6, 'p', '~ # ', , 'S'],
+      [1.602218, 'k', 'lume: boot disk at /dev/mmcblk0', , 'n'],
+      [2.618554, 'k', 'lume: ROMS check: clean', , 'n'],
+      [2.914320, 'k', 'lume: device tree: keeping the running one (rule)', , 'n'],
+      [3.180031, 'k', 'lume: slots: lume (build 20261124-003156)', , 'n'],
+      [3.192517, 'k', 'lume: slots: runtime (build 20261124-003156)', , 'n'],
+      [3.204889, 'k', 'lume: slots: base (build 20261124-003156)', , 'n'],
+      [3.497712, 'k', 'lume: root mounted (overlay, 32 MiB tmpfs)', , 'n'],
+      [7.736590, 'k', 'lume: ROMS mounted at /storage', , 'n'],
+      [7.802114, 'k', 'lume: switching to the root filesystem', , 'n'],
+      [7.95, 'r', '   OpenRC 0.55.1 is starting up Linux 6.12.20 (armv7l)', , 'n'],
+      [7.96, 'r', '', , 'n'],
+      [8.10, 'r', ' * /proc is already mounted', , 'n'],
+      [8.30, 's', 'Mounting /run', 'ok', 'n'],
+      [8.90, 's', 'Starting udev', 'ok', 'n'],
+      [9.60, 's', 'Waiting for uevents to be processed', 'ok', 'n'],
+      [10.40, 's', 'Mounting local filesystems', 'ok', 'n'],
+      [10.60, 's', 'Setting hostname', 'ok', 'n'],
+      [10.90, 's', 'Starting lume-zram', 'ok', 'n'],
+      [11.40, 's', 'Starting dbus', 'ok', 'n'],
+      [11.80, 's', 'Starting seatd', 'ok', 'n'],
+      [12.10, 's', 'Starting lume-logd', 'ok', 'n'],
+      [12.60, 's', 'Starting lume-persist', 'ok', 'n'],
+      [ETAPA_T, 's', 'Starting lume-savesync', 'ok', 'N'],
+      [ETAPA_T, 's', 'Starting lume-savesync', '!!', 'E'],
+      [ETAPA_T, 'e', ' * ERROR: lume-savesync failed to start', , 'E'],
+      [13.60, 's', 'Starting lume-input', 'ok', 'n'],
+      [14.20, 's', 'Starting lume-mixer', 'ok', 'n'],
+      [14.90, 's', 'Starting lume-power', 'ok', 'n'],
+      [15.50, 's', 'Starting lume-card', 'ok', 'n'],
+      [16.30, 's', 'Starting lume-usb', 'ok', 'n'],
+      [17.10, 's', 'Starting lume-hwsummary', 'ok', 'n'],
+      [18.60, 's', 'Starting frontend', 'ok', 'n'],
+      [20.41, 'k', 'lume: frontend started: lume', , 'n']
+    ];
+    const inCase = tag => !tag || (tag === 'n' ? st.fail !== 'shell' : tag === 'N' ? !st.fail : tag === 'E' ? st.fail === 'etapa' : st.fail === 'shell');
+    const lineP = L => L[4] === 'S' ? SHELL_P : pAt(L[0]);
+    const errLine = () => { const L = LOG.find(x => (x[1] === 'e' || x[1] === 'ke') && inCase(x[4])); return L ? (L[1] === 'ke' ? kts(L[0]) + L[2] : L[2]) : ''; };
+    const kts = tm => `[${tm.toFixed(6).padStart(12)}] `;
+    function grid() {
+      const [w, h] = st.res.split('x').map(Number), [cw, ch] = FONTS[st.font];
+      return { cw, ch, cols: Math.floor(w / cw), rows: Math.floor(h / ch) };
+    }
+    /* the log up to the current progress, wrapped at the console width like the framebuffer console */
+    function conRows(cols, rows) {
+      const out = [], push = (segs, cls) => out.push({ segs, cls: cls || '' });
+      const wrap = (s, cls) => { if (!s.length) return push([], cls); for (let i = 0; i < s.length; i += cols) push([[s.slice(i, i + cols), '']], cls); };
+      for (const L of LOG) {
+        if (!inCase(L[4]) || lineP(L) > st.p) continue;
+        const [tm, kind, text, status] = L;
+        if (kind === 'k' || kind === 'ke') wrap(kts(tm) + text.replace('{fb}', `${cols}x${rows}`), kind === 'ke' ? 'hl' : '');
+        else if (kind === 'r') wrap(text);
+        else if (kind === 'e') wrap(text, 'hl');
+        else if (kind === 'p') push([[text, ''], [' ', 'cur']]);
+        else {
+          /* OpenRC: " * Starting x ...", status right-aligned one column before the edge */
+          const main = ` * ${text} ...`, stat = [['[ ', 'b'], [status, status === 'ok' ? 'g' : 'r'], [' ]', 'b']];
+          const pad = cols - 1 - main.length - 6;
+          if (pad >= 1) push([[' * ', 'g'], [main.slice(3), ''], [' '.repeat(pad), '']].concat(stat));
+          else { wrap(main); push([[' '.repeat(Math.max(0, cols - 7)), '']].concat(stat)); }
+        }
+      }
+      return out;
+    }
+    const CON_FONT = '"DejaVu Sans Mono", "Liberation Mono", ui-monospace, monospace';
+    let advRatio = 0;
+    /* font size that fills the cell (85% of the height, or the width), letter spacing to land exactly on the cell width */
+    function conFont(cw, ch) {
+      if (!advRatio) { const c = document.createElement('canvas').getContext('2d'); c.font = `100px ${CON_FONT}`; advRatio = c.measureText('MMMMMMMMMM').width / 1000; }
+      const fs = Math.round(Math.min(ch * 0.85, cw / advRatio) * 100) / 100;
+      return { fs, ls: Math.round((cw - fs * advRatio) * 1000) / 1000 };
+    }
+    const conRow = (r, y, ch) => `<div class="cl ${r.cls}" style="top:${y}px;height:${ch}px;line-height:${ch}px"><span class="t">` +
+      r.segs.map(([s, c]) => c ? `<span class="${c}">${esc(s)}</span>` : esc(s)).join('') + '</span></div>';
+    function renderConsole() {
+      const g = grid(), f = conFont(g.cw, g.ch), con = $('#con');
+      const pinOn = st.fail === 'etapa' && st.pin && st.p >= failP();
+      const all = conRows(g.cols, g.rows), room = g.rows - (pinOn ? 1 : 0), vis = all.slice(Math.max(0, all.length - room));
+      con.style.fontSize = f.fs + 'px'; con.style.letterSpacing = f.ls + 'px';
+      con.innerHTML = vis.map((r, i) => conRow(r, i * g.ch, g.ch)).join('') +
+        (pinOn ? conRow({ segs: [[errLine().slice(0, g.cols), '']], cls: 'hl pin' }, (g.rows - 1) * g.ch, g.ch) : '');
+      Object.assign(con.dataset, { cols: g.cols, rows: g.rows, cell: `${g.cw}x${g.ch}`, fs: f.fs, ls: f.ls, lines: all.length });
+    }
+    /* R2: leaves the splash at any moment of it (also before the first step and while the launcher is coming up) */
+    function r2() { if (st.screen !== 'boot' || st.con || st.phase !== 'boot') return; st.con = true; render(); }
+    function newBoot() { st.phase = 'boot'; st.p = 0; st.con = false; hold = 0; render(); }
+
     /* sizes with the decimal mark of the language (MB with one decimal below 10) */
     function size(b) {
       const mb = b / 1e6, nf = new Intl.NumberFormat(LANG[st.lang], { maximumFractionDigits: mb < 10 ? 1 : 0, minimumFractionDigits: mb < 10 ? 1 : 0 });
@@ -161,14 +321,23 @@
 
     function render() {
       Lume.themes.apply(stage, st.theme);
+      const boot = st.screen === 'boot';
+      if (boot && st.fail === 'shell') st.p = Math.min(st.p, SHELL_P);   // the emergency shell stops the boot
+      if (boot && st.fail && st.p >= failP()) st.con = true;              // a failure shows the console by itself
       const b = bar(), m = model();
       const barCls = 'ld-bar ' + (b === 'etapas' ? 'steps' : b === 'indet' ? 'indet' : 'bytes') + (b === 'indet' && !st.anim ? ' frozen' : '');
       const fillStyle = m.fill === null ? (st.anim ? '' : `left:${st.p * 1.3 - 30}%`) : `width:${m.fill}%`;
-      $('#ld').innerHTML = head() +
+      $('#ld').innerHTML = boot && st.phase === 'dock' ? `<div class="ld-sub">${esc(t('ld_dock'))}</div>` : head() +
         `<div class="${barCls}"><i style="${fillStyle}"></i></div>` +
         `<div class="ld-info"><span class="txt">${esc(m.txt)}</span><span class="num">${esc(m.num)}</span></div>` +
         `<div class="ld-bytes">${esc(m.bytes)}</div>` +
-        `<div class="ld-note">${st.screen === 'task' ? esc(t('ld_keepon')) : ''}</div>`;
+        `<div class="ld-note">${st.screen === 'task' ? esc(t('ld_keepon')) : ''}</div>` +
+        (boot && st.hint === 'discreta' ? `<div class="ld-hint"><b>R2</b>${esc(t('ld_r2'))}</div>` : '');
+      const showCon = boot && st.con && st.phase === 'boot';
+      $('#con').hidden = !showCon;
+      if (showCon) renderConsole();
+      $('#wboot').style.display = boot ? '' : 'none';
+      $('#fail').value = st.fail || ''; $('#hint').value = st.hint; $('#font').value = st.font; $('#pin').checked = st.pin;
       /* tools */
       const d = def();
       $('#bar').innerHTML = d.bars.map(x => `<option value="${x}">${BAR_NAMES[x]}${x === d.rec ? ' (recomendada)' : ''}</option>`).join('');
@@ -178,7 +347,9 @@
       $('#wtask').style.display = st.screen === 'task' ? '' : 'none';
       $('#wact').style.display = st.screen === 'power' ? '' : 'none';
       $('#themedesc').textContent = `Telas de carregamento (launcher-adjustments 5.1). Barra: ${BAR_NAMES[b]}; recomendada para esta tela: ${BAR_NAMES[d.rec]}. ` +
-        'Parâmetros: ?tela=boot|load|exit|power|task&barra=etapas|bytes|indet&tarefa=fsck|trim|index|push|migrate&acao=off|reboot&tema&idioma&res&progresso=0..100&limpo';
+        'Parâmetros: ?tela=boot|load|exit|power|task&barra=etapas|bytes|indet&tarefa=fsck|trim|index|push|migrate&acao=off|reboot&tema&idioma&res&progresso=0..100&limpo' +
+        (boot ? `. Splash (11.1): R2 = tecla R ou botão 7 do gamepad; &console&falha=etapa|shell&dica=nenhuma|discreta&fonte=8x16|12x22|16x32&fixo=0|1. ` +
+          `Agora: ${st.phase === 'dock' ? 'launcher' : st.con ? 'console' : 'splash'}${st.fail ? ', falha ' + st.fail : ''}.` : '');
     }
 
     function applyRes() {
@@ -195,13 +366,25 @@
     /* ruler: rects in stage pixels (getBoundingClientRect / scale), origin at the top left of the screen */
     window.ldMeasure = function () {
       const s = parseFloat(stage.dataset.scale) || 1, o = stage.getBoundingClientRect(), r1 = v => Math.round(v * 10) / 10;
-      const sel = ['.ld-logo', '.ld-cover', '.ld-power', '.ld-title', '.ld-sub', '.ld-bar', '.ld-info .txt', '.ld-info .num', '.ld-bytes', '.ld-note'];
-      return sel.map(q => {
-        const el = $(q); if (!el || !el.offsetParent && getComputedStyle(el).display === 'none') return null;
+      const sel = ['.ld-logo', '.ld-cover', '.ld-power', '.ld-title', '.ld-sub', '.ld-bar', '.ld-info .txt', '.ld-info .num', '.ld-bytes', '.ld-note', '.ld-hint'];
+      const rect = (q, el) => { const r = el.getBoundingClientRect(); return { el: q, x: r1((r.left - o.left) / s), y: r1((r.top - o.top) / s), w: r1(r.width / s), h: r1(r.height / s) }; };
+      const out = sel.map(q => {
+        const el = $('#ld ' + q); if (!el || $('#con').hidden === false) return null;
         const r = el.getBoundingClientRect(); if (!r.width && !r.height) return null;
-        return { el: q, x: r1((r.left - o.left) / s), y: r1((r.top - o.top) / s), w: r1(r.width / s), h: r1(r.height / s),
-          fs: getComputedStyle(el).fontSize, text: el.textContent.slice(0, 40), overflow: el.scrollWidth > el.clientWidth + 1 };
+        return Object.assign(rect(q, el), { fs: getComputedStyle(el).fontSize, text: el.textContent.slice(0, 40), overflow: el.scrollWidth > el.clientWidth + 1 });
       }).filter(Boolean);
+      /* console: the grid, the widest row (text span) and the pinned error row */
+      const con = $('#con');
+      if (!con.hidden) {
+        const rows = [...con.querySelectorAll('.cl')], spans = rows.map(r => r.querySelector('.t'));
+        const widest = spans.reduce((a, e) => e.getBoundingClientRect().width > (a ? a.getBoundingClientRect().width : -1) ? e : a, null);
+        const pin = con.querySelector('.pin'), last = rows.filter(r => !r.classList.contains('pin')).pop();
+        out.push(Object.assign({ el: '#con' }, con.dataset, { shown: rows.length }));
+        if (widest) out.push(Object.assign(rect('widest row', widest), { chars: widest.textContent.length, text: widest.textContent.slice(0, 40) }));
+        if (last) out.push(Object.assign(rect('last log row', last), { text: last.textContent.trim().slice(0, 50) }));
+        if (pin) out.push(Object.assign(rect('pinned error', pin), { text: pin.textContent.trim().slice(0, 50) }));
+      }
+      return out;
     };
 
     $('#theme').innerHTML = Lume.themes.list().map(x => `<option value="${x.id}">${x.name}</option>`).join('');
@@ -215,16 +398,51 @@
     $('#anim').onchange = e => { st.anim = e.target.checked; render(); };
     $('#prog').oninput = e => { st.anim = false; st.p = parseFloat(e.target.value); render(); };
     addEventListener('resize', applyRes);
+    $('#fail').onchange = e => { st.fail = e.target.value || null; newBoot(); };
+    $('#hint').onchange = e => { st.hint = e.target.value; render(); };
+    $('#font').onchange = e => { st.font = e.target.value; render(); };
+    $('#pin').onchange = e => { st.pin = e.target.checked; render(); };
+    $('#r2btn').onclick = () => r2();
+    $('#newboot').onclick = () => newBoot();
+    addEventListener('keydown', e => {
+      if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+      if (e.key === 'r' || e.key === 'R') { e.preventDefault(); r2(); }
+    });
+    /* gamepad R2 = button 7 of the standard mapping (an analog trigger: pressed or past half) */
+    let padT = null, padLast = false;
+    addEventListener('gamepadconnected', () => {
+      if (padT) return;
+      padT = setInterval(() => {
+        const gp = (navigator.getGamepads && navigator.getGamepads() || [])[0], b = gp && gp.buttons[7];
+        const now = !!b && (b.pressed || b.value > .5);
+        if (now && !padLast) r2();
+        padLast = now;
+      }, 90);
+    });
+    addEventListener('gamepaddisconnected', () => { clearInterval(padT); padT = null; });
 
-    /* simulated progress: ~6 s to the end, 1 s full, then again */
+    /* simulated progress: ~6 s to the end, 1 s full, then again. Boot screen: after the end the launcher
+       draws (placeholder, 2 s) and the next boot starts on the splash again, without the failure. */
     let hold = 0;
     setInterval(() => {
       if (!st.anim) return;
-      if (st.p >= 100) { if (++hold < 10) return; hold = 0; st.p = 0; } else st.p = Math.min(100, st.p + 100 / 60);
+      const boot = st.screen === 'boot';
+      if (boot && st.phase === 'dock') { if (++hold < 20) return; hold = 0; st.fail = null; newBoot(); return; }
+      if (boot && st.fail === 'shell' && st.p >= SHELL_P) return;   // emergency shell: nothing goes on
+      if (st.p >= 100) {
+        if (++hold < (boot && st.con ? 15 : 10)) return;
+        hold = 0;
+        if (boot) { st.phase = 'dock'; render(); return; }
+        st.p = 0;
+      } else st.p = Math.min(100, st.p + 100 / 60, boot && st.fail === 'shell' ? SHELL_P : 100);
       update();
     }, 100);
     /* tick: change only the fill and the texts, so the indeterminate animation and the step transition keep running */
     function update() {
+      if (st.screen === 'boot') {
+        if (!st.con && st.fail && st.p >= failP()) { render(); return; }   // the failure switch: whole redraw once
+        if (st.con) { renderConsole(); $('#prog').value = String(st.p); return; }
+      }
       const m = model(), i = $('#ld .ld-bar i');
       if (m.fill !== null) i.style.width = m.fill + '%';
       $('#ld .ld-info .txt').textContent = m.txt; $('#ld .ld-info .num').textContent = m.num; $('#ld .ld-bytes').textContent = m.bytes;
