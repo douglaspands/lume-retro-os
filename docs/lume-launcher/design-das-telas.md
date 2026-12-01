@@ -527,7 +527,7 @@ Contraste pela fórmula do WCAG 2.x, calculado no protótipo em 2026-11-30. "Fun
 
 Pontos para a revisão: o tile dos CPS (1,75), o do GBA (1,14) e o tile geral (1,16) quase somem contra o fundo, como os tiles gerais de hoje; o foco de quase todos os sistemas com tabela é **branco**, então o item em foco se distingue pelo tamanho (×1,8) e pela cor da sigla, não pela cor do tile. O tile do arcade fora de foco tem a mesma cor (`#4DB3FF`) do foco dos itens gerais; nes e gb, e pcengine e pcenginecd, ficam com o mesmo par, como os Sega e os CPS.
 
-| Cores dos demais consoles (14.1) | pendente |
+| Cores dos demais consoles (14.1) | **aprovadas pelo usuário em 2026-12-01** |
 | :--- | :--- |
 | gb | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=gb&idioma=pt-BR` |
 | gbc | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=gbc&idioma=pt-BR` |
