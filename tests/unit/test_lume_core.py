@@ -130,6 +130,9 @@ ADDED_AFTER_MOVE = {
     "etc/NetworkManager/dispatcher.d/90-lume-clock",
     # launcher-adjustments 3.2: the launcher's manual time set requests (lume-core)
     "usr/libexec/lume/clock-request",
+    # launcher-adjustments 6.2: the launcher's Wi-Fi requests and saved networks (lume-net)
+    "usr/libexec/lume/netd",
+    "etc/init.d/lume-netd",
     # device-fixes 7.2: the volume scale of the shell services (lume-audio: mixer, jack)
     "usr/libexec/lume/volume.sh",
     # device-fixes 5.3: the card maintenance requests (lume-saves)

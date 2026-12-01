@@ -1132,6 +1132,78 @@ boot). O módulo `lume-core::clock` lê e escreve tudo isto (`request_clock_set(
 Os caminhos seguem `LUME_RUN` (padrão `/run/lume`) e `LUME_STORAGE` (padrão `/storage`).
 Eventos na categoria `clock` (ver `docs/LOGS.md`).
 
+## Pedidos de Wi-Fi (interface congelada, change `launcher-adjustments`, 6.2)
+
+O NetworkManager aceita ordens do usuário `game` (`auth-polkit=false`), mas a raiz do sistema
+tem uma camada em RAM: uma rede salva pelo `nmcli` e o estado do rádio somem no reboot
+(conferido no GA36 em 2026-11-30, perfil de teste criado como `game` e ausente depois do
+reboot). Por isso o painel Wi-Fi fala com o serviço root `lume-netd`, que guarda as redes e o
+rádio no cartão e atende verbos fixos. O módulo `lume-core::wifi` faz tudo isto (`Client`, que
+implementa o trait `Wifi`, espelho do `Lume.system.wifi` do protótipo: `status`, `set_on`,
+`saved`, `scan`, `connect`, `disconnect`, `forget`; e `Fake`, o backend simulado para os testes
+de tela); nenhum outro programa deve montar esses arquivos à mão.
+
+- **Serviço:** `lume-netd` (`/usr/libexec/lume/netd`), depois do `frontend` e do
+  `networkmanager`, nada no caminho do boot. Ao subir, recria os perfis a partir do cartão e
+  repõe o rádio desligado, se for o caso; depois espera em `inotifyd` (sem laço, sem CPU
+  parado). A autoconexão é a do próprio NetworkManager: com os perfis carregados, ele conecta
+  sozinho quando o dongle aparece (perfis com `autoconnect=true`).
+- **Pasta:** `/run/lume/net/`, `root:game` e modo `0770`; sem ela o cliente devolve
+  `NoService`. O serviço a apaga ao parar.
+- **Pedido:** `req.<id>` (`id` de 1 a 20 dígitos, único por chamada), gravado como temporário
+  oculto de modo `0600` e renomeado, até 512 bytes, linhas `<chave> <valor>`:
+
+| Linha | Quando |
+|---|---|
+| `verb <verbo>` | sempre: `status`, `on`, `off`, `scan`, `connect`, `disconnect`, `forget`, `saved` |
+| `ssid <hex>` | `connect` e `forget`: os bytes do SSID em hexadecimal minúsculo (1 a 32 bytes) |
+| `psk <senha>` | só `connect`, opcional: 8 a 63 caracteres ASCII imprimíveis ou 64 dígitos hex |
+
+- **Conferência (pelo serviço):** o pedido é movido para `/run/lume/net-work/` (só do root,
+  `0700`) antes de ser lido; é recusado se não for arquivo comum, se o dono não for `game`, se
+  passar de 512 bytes, se tiver chave desconhecida, chave repetida, linha sem valor, verbo
+  desconhecido, campo que o verbo não leva, SSID fora do formato ou senha fora da regra. O SSID
+  em hexadecimal nunca chega ao shell como texto livre. Outro nome de arquivo na pasta é
+  apagado e registrado.
+- **Resposta:** `reply.<id>`, escrita na pasta do root e movida para o lugar (o `game` não
+  consegue pôr um link onde o root escreve). Primeira linha `ok` ou `fail <motivo>`; depois,
+  as linhas de dados:
+
+| Verbo | Linhas depois do `ok` |
+|---|---|
+| `status` | `radio on\|off`, `device <interface>` (ou `device -` sem dongle), `state connected\|connecting\|disconnected\|unavailable\|...`, e conectado: `ssid <hex>`, `ip <endereço>` |
+| `scan` | `net <sinal 0-100> <cadeado 0\|1> <em uso 0\|1> <hex>`, uma por ponto de acesso (o cliente junta o mesmo SSID e ordena pelo sinal); redes ocultas ficam de fora |
+| `saved` | `saved <hex>`, uma por rede salva |
+| `on`, `off`, `connect`, `disconnect`, `forget` | nenhuma |
+
+| Motivo do `fail` | Significado |
+|---|---|
+| `auth` | senha errada; nada é salvo, e a senha antiga de uma rede já salva volta |
+| `range` | rede fora do alcance; nada é salvo |
+| `timeout` | o NetworkManager desistiu (30 s) |
+| `nodevice` | sem dongle Wi-Fi |
+| `not connected` | `disconnect` sem conexão |
+| `networkmanager down` | o NetworkManager não respondeu |
+| os da conferência | `not a regular file`, `not owned by game`, `too large`, `bad line`, `unknown field`, `field twice`, `unknown verb`, `unexpected field`, `bad ssid`, `bad password` |
+
+- **A senha:** só dentro do pedido `0600`. O serviço a lê com o `read` do shell e a grava com
+  `printf` (embutidos, sem processo) no perfil do NetworkManager
+  (`/etc/NetworkManager/system-connections/lume-wifi-<hex>.nmconnection`, root `0600`) e na
+  cópia do cartão; o `nmcli` só recebe o nome do perfil. Nunca vai para argumento de processo
+  nem para log; o `Secret` do cliente apaga os bytes ao ser descartado e não aparece no `Debug`.
+- **No cartão:** `ROMS/system/network/<hex>.wifi`, com `ssid <hex>` e, se houver, `psk <senha>`
+  (o mesmo formato do pedido), gravado só depois de a rede conectar; e
+  `ROMS/system/network/radio` (`on` ou `off`). O cartão é exFAT: quem tem o cartão lê as senhas,
+  como em qualquer portátil que guarda o Wi-Fi no cartão. No boot o serviço recria cada perfil
+  a partir desses campos conferidos, nunca copiando um arquivo do cartão para o `/etc`; arquivo
+  fora do formato é ignorado e contado no log.
+- **Tempo:** o serviço atende um pedido por vez; um `status` pedido durante um `connect` espera
+  por ele. O cliente espera 10 s pelos verbos rápidos, 25 s pelo `scan` e 45 s pelo `connect`,
+  retira o pedido que ainda não foi pego ao desistir, e o `lume-ui` faz as chamadas numa thread
+  (`wifi::in_thread`), nunca no laço da tela.
+
+Eventos na categoria `wifi` (ver `docs/LOGS.md`), sem senha e sem nome de rede.
+
 ## Protocolo do progresso (para quem programa; formato congelado, `launcher-adjustments` 5.2)
 
 As telas de carregamento (boot, jogo abrindo, jogo fechando, desligar e tarefas demoradas;
