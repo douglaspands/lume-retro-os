@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>lume-launcher · telas de carregamento</title>
+  <link rel="stylesheet" href="base.css">
+  <style>
+    /* launcher-adjustments 5.1: loading screens with a progress bar (P-100).
+       Ruler at 640x480: 1em = 16 px. The measures of this page go to the table in
+       docs/lume-launcher/design-das-telas.md ("Telas de carregamento"). */
+    .ld { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 0 2em; text-align: center; background: var(--bg); color: var(--fg); }
+    /* boot: the wordmark with an accent dot, no image to load (nothing new on the boot path, P-58) */
+    .ld-logo { display: flex; align-items: center; gap: .3em; font-size: 3.5em; font-weight: 800; letter-spacing: .03em; line-height: 1.1; }
+    .ld-mark { width: .42em; height: .42em; border-radius: 50%; background: var(--accent); }
+    /* game: cover placeholder drawn with blocks (the real app shows the gamelist cover) */
+    .ld-cover { position: relative; width: 6.5em; height: 8.5em; border-radius: var(--radius-tile); background: var(--tile-bg-opaque);
+      box-shadow: 0 .4em 1.2em #0006; overflow: hidden; flex: none; }
+    .ld-cover i { position: absolute; display: block; border-radius: .2em; }
+    .ld-title { font-size: var(--fs-l); font-weight: 600; line-height: 1.2; margin-top: .55em; max-width: 100%;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ld-sub { font-size: var(--fs-s); color: var(--muted); line-height: 1.25; }
+    .ld-power { width: 3.5em; height: 3.5em; color: var(--accent); flex: none; }
+    .ld-power svg { width: 100%; height: 100%; display: block; }
+    /* the bar: track in muted at 30%, fill in accent, as the Brightness bar but thicker */
+    .ld-bar { position: relative; width: 24em; max-width: 100%; height: .75em; margin-top: 1.5em; border-radius: 1em; overflow: hidden;
+      background: color-mix(in srgb, var(--muted) 30%, transparent); flex: none; }
+    .ld-bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 1em; background: var(--accent); }
+    .ld-bar.steps i { transition: width var(--t) ease; }
+    .ld-bar.indet i { width: 30%; animation: ld-slide 1.6s linear infinite; }
+    .ld-bar.indet.frozen i { animation: none; }
+    @keyframes ld-slide { from { left: -30%; } to { left: 100%; } }
+    /* text lines use --fs-s (1.2em), so 20em here = the 24em of the bar */
+    .ld-info { width: 20em; max-width: 100%; display: flex; justify-content: space-between; gap: 1em; margin-top: .5em;
+      font-size: var(--fs-s); line-height: 1.25; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .ld-info .txt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+    .ld-info .num { flex: none; color: var(--fg); }
+    .ld-bytes { width: 20em; max-width: 100%; text-align: left; font-size: var(--fs-s); line-height: 1.25; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .ld-note { margin-top: 1.2em; font-size: var(--fs-s); line-height: 1.25; color: var(--muted); }
+    /* the bytes line keeps its height when empty, so the bar sits at the same y for every bar type */
+    .ld-bytes { min-height: 1.25em; }
+    .ld-note:empty, .ld-sub:empty { display: none; }
+    /* ?limpo: only the device screen, for the ruler capture */
+    body.limpo #tools, body.limpo #themedesc { display: none; }
+    body.limpo #fit { padding: 0; }
+    body.limpo #stage { border-radius: 0; box-shadow: none; }
+  </style>
+</head>
+<body>
+  <div id="tools">
+    <b style="color:#fff;letter-spacing:.04em">carregamento</b>
+    <label>Tela <select id="screen">
+      <option value="boot">1 · Inicialização do sistema</option>
+      <option value="load">2 · Carregamento do jogo</option>
+      <option value="exit">3 · Finalização do jogo</option>
+      <option value="power">4 · Desligar / reiniciar</option>
+      <option value="task">5 · Tarefa demorada</option>
+    </select></label>
+    <label>Barra <select id="bar"></select></label>
+    <label id="wtask">Tarefa <select id="task">
+      <option value="fsck">Verificar o cartão</option>
+      <option value="trim">Otimizar o cartão (TRIM)</option>
+      <option value="index">Indexar as listas</option>
+      <option value="push">push (atualização)</option>
+      <option value="migrate">Migrações</option>
+    </select></label>
+    <label id="wact">Ação <select id="act"><option value="off">Desligar</option><option value="reboot">Reiniciar</option></select></label>
+    <label>Tema <select id="theme"></select></label>
+    <label>Idioma <select id="lang"><option value="pt">pt</option><option value="en">en</option><option value="es">es</option></select></label>
+    <label>Resolução <select id="res"><option>640x480</option><option>854x480</option><option>720x720</option></select></label>
+    <label><input type="checkbox" id="anim"> Animar</label>
+    <label>Progresso <input type="range" id="prog" min="0" max="100" value="50"></label>
+  </div>
+  <div id="themedesc"></div>
+  <div id="fit"><div id="box" style="position:relative">
+    <div id="stage"><div class="ld" id="ld"></div></div>
+  </div></div>
+
+  <script src="src/themes.js"></script>
+  <script src="src/i18n.js"></script>
+  <script src="temas/material-escuro.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    /* the image theme (themes/base.toml) is the DEFAULTS of src/themes.js */
+    Lume.themes.register({ id: 'lume', name: 'Lume (padrão da imagem)', description: 'Os tokens de themes/base.toml.', tokens: {} });
+  })();
+  </script>
+  <script src="temas/material-claro.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    const $ = s => document.querySelector(s), stage = $('#stage'), box = $('#box');
+    const QS = new URLSearchParams(location.search);
+    const LANG = { pt: 'pt-BR', en: 'en', es: 'es' };
+
+    /* Bar types offered per screen: only the ones the system can actually measure.
+       rec = the recommendation shown to the user (decided screen by screen, task 5.1). */
+    const SCREENS = {
+      boot:  { bars: ['etapas', 'indet'], rec: 'etapas', steps: ['ld_b1', 'ld_b2', 'ld_b3', 'ld_b4'] },
+      load:  { bars: ['etapas', 'bytes', 'indet'], rec: 'etapas', steps: ['ld_l1', 'ld_l2', 'ld_l3'], bytesLabel: 'ld_lread', bytes: 540e6 },
+      exit:  { bars: ['etapas', 'bytes', 'indet'], rec: 'etapas', steps: ['ld_e1', 'ld_e2', 'ld_e3'], bytesLabel: 'ld_e2', bytes: 4.1e6 },
+      power: { bars: ['etapas', 'indet'], rec: 'etapas', steps: ['ld_p1', 'ld_e2', 'ld_p3'] }
+    };
+    /* long tasks: steps are either named (steps) or counted units (unit + total) */
+    const TASKS = {
+      fsck:    { title: 'ld_tfsck', bars: ['etapas', 'indet'], rec: 'etapas', unit: 'ld_part', total: 3 },
+      trim:    { title: 'ld_ttrim', bars: ['etapas', 'indet'], rec: 'indet', unit: 'ld_part', total: 3 },
+      index:   { title: 'ld_tindex', bars: ['etapas', 'indet'], rec: 'etapas', unit: 'ld_folder', total: 18 },
+      push:    { title: 'ld_tpush', bars: ['etapas', 'bytes', 'indet'], rec: 'bytes', steps: ['ld_pu1', 'ld_pu2', 'ld_pu3'], bytesLabel: 'ld_pu1', bytes: 432e6 },
+      migrate: { title: 'ld_tmigrate', bars: ['etapas', 'indet'], rec: 'etapas', unit: 'ld_step', total: 4 }
+    };
+    const BAR_NAMES = { etapas: 'por etapas', bytes: 'por bytes', indet: 'indeterminada' };
+
+    const st = {
+      screen: (SCREENS[QS.get('tela')] || QS.get('tela') === 'task') ? QS.get('tela') : 'boot',
+      task: TASKS[QS.get('tarefa')] ? QS.get('tarefa') : 'fsck',
+      act: QS.get('acao') === 'reboot' ? 'reboot' : 'off',
+      theme: QS.get('tema') || 'lume',
+      lang: LANG[QS.get('idioma')] ? QS.get('idioma') : 'pt',
+      res: /^\d+x\d+$/.test(QS.get('res') || '') ? QS.get('res') : '640x480',
+      bar: QS.get('barra'),
+      anim: !QS.has('progresso'),
+      p: QS.has('progresso') ? Math.max(0, Math.min(100, parseFloat(QS.get('progresso')) || 0)) : 0
+    };
+    if (QS.has('limpo')) document.body.classList.add('limpo');
+    const t = k => Lume.i18n.t(LANG[st.lang], k);
+    const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const def = () => st.screen === 'task' ? TASKS[st.task] : SCREENS[st.screen];
+    const bar = () => def().bars.includes(st.bar) ? st.bar : def().rec;
+
+    /* sizes with the decimal mark of the language (MB with one decimal below 10) */
+    function size(b) {
+      const mb = b / 1e6, nf = new Intl.NumberFormat(LANG[st.lang], { maximumFractionDigits: mb < 10 ? 1 : 0, minimumFractionDigits: mb < 10 ? 1 : 0 });
+      return nf.format(mb) + ' MB';
+    }
+    const POWER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>';
+    const COVER = [[12, 14, 80, 40, 'var(--accent)'], [12, 62, 52, 10, 'var(--muted)'], [12, 78, 36, 10, 'var(--muted)'], [60, 96, 32, 32, 'var(--icon-bg)']];
+
+    function head() {
+      const d = def();
+      if (st.screen === 'boot') return '<div class="ld-logo"><i class="ld-mark"></i>lume</div>';
+      if (st.screen === 'load' || st.screen === 'exit')
+        return `<div class="ld-cover">${COVER.map(([x, y, w, h, c]) => `<i style="left:${x / 16}em;top:${y / 16}em;width:${w / 16}em;height:${h / 16}em;background:${c}"></i>`).join('')}</div>` +
+          `<div class="ld-title">${esc(t('ld_game'))}</div><div class="ld-sub">${esc(t('ld_sys'))}</div>`;
+      if (st.screen === 'power')
+        return `<div class="ld-power">${POWER_SVG}</div><div class="ld-title">${esc(t(st.act === 'reboot' ? 'reboot1' : 'off1'))}</div>`;
+      return `<div class="ld-title">${esc(t(d.title))}</div>`;
+    }
+
+    /* progress p (0..100) -> fill, text, number, bytes line */
+    function model() {
+      const d = def(), b = bar(), p = st.p;
+      const n = d.steps ? d.steps.length : d.total, k = Math.min(n - 1, Math.floor(p * n / 100));
+      const unitText = d.unit ? `${t(d.unit)} ${k + 1} ${t('ld_of')} ${n}` : '';
+      if (b === 'etapas') return { fill: p >= 100 ? 100 : 100 * k / n, txt: d.steps ? t(d.steps[k]) : unitText, num: d.steps ? `${k + 1}/${n}` : '', bytes: '' };
+      if (b === 'bytes') return { fill: p, txt: t(d.bytesLabel), num: Math.round(p) + '%', bytes: `${size(d.bytes * p / 100)} ${t('ld_of')} ${size(d.bytes)}` };
+      return { fill: null, txt: unitText || t('ld_wait'), num: '', bytes: '' };
+    }
+
+    function render() {
+      Lume.themes.apply(stage, st.theme);
+      const b = bar(), m = model();
+      const barCls = 'ld-bar ' + (b === 'etapas' ? 'steps' : b === 'indet' ? 'indet' : 'bytes') + (b === 'indet' && !st.anim ? ' frozen' : '');
+      const fillStyle = m.fill === null ? (st.anim ? '' : `left:${st.p * 1.3 - 30}%`) : `width:${m.fill}%`;
+      $('#ld').innerHTML = head() +
+        `<div class="${barCls}"><i style="${fillStyle}"></i></div>` +
+        `<div class="ld-info"><span class="txt">${esc(m.txt)}</span><span class="num">${esc(m.num)}</span></div>` +
+        `<div class="ld-bytes">${esc(m.bytes)}</div>` +
+        `<div class="ld-note">${st.screen === 'task' ? esc(t('ld_keepon')) : ''}</div>`;
+      /* tools */
+      const d = def();
+      $('#bar').innerHTML = d.bars.map(x => `<option value="${x}">${BAR_NAMES[x]}${x === d.rec ? ' (recomendada)' : ''}</option>`).join('');
+      $('#bar').value = b; $('#screen').value = st.screen; $('#task').value = st.task; $('#act').value = st.act;
+      $('#theme').value = st.theme; $('#lang').value = st.lang; $('#res').value = st.res;
+      $('#anim').checked = st.anim; $('#prog').value = String(st.p);
+      $('#wtask').style.display = st.screen === 'task' ? '' : 'none';
+      $('#wact').style.display = st.screen === 'power' ? '' : 'none';
+      $('#themedesc').textContent = `Telas de carregamento (launcher-adjustments 5.1). Barra: ${BAR_NAMES[b]}; recomendada para esta tela: ${BAR_NAMES[d.rec]}. ` +
+        'Parâmetros: ?tela=boot|load|exit|power|task&barra=etapas|bytes|indet&tarefa=fsck|trim|index|push|migrate&acao=off|reboot&tema&idioma&res&progresso=0..100&limpo';
+    }
+
+    function applyRes() {
+      const [w, h] = st.res.split('x').map(Number);
+      stage.style.width = w + 'px'; stage.style.height = h + 'px';
+      stage.style.fontSize = (Math.min(w / 640, h / 480) * 16) + 'px';   // same rule as engine.js
+      const s = QS.has('limpo') ? 1 : Math.min((innerWidth - 32) / w, (innerHeight - 150) / h, 1.6);
+      stage.style.position = 'absolute'; stage.style.left = '0'; stage.style.top = '0';
+      stage.style.transformOrigin = '0 0'; stage.style.transform = `scale(${s})`;
+      box.style.width = (w * s) + 'px'; box.style.height = (h * s) + 'px';
+      stage.dataset.scale = String(s);
+    }
+
+    /* ruler: rects in stage pixels (getBoundingClientRect / scale), origin at the top left of the screen */
+    window.ldMeasure = function () {
+      const s = parseFloat(stage.dataset.scale) || 1, o = stage.getBoundingClientRect(), r1 = v => Math.round(v * 10) / 10;
+      const sel = ['.ld-logo', '.ld-cover', '.ld-power', '.ld-title', '.ld-sub', '.ld-bar', '.ld-info .txt', '.ld-info .num', '.ld-bytes', '.ld-note'];
+      return sel.map(q => {
+        const el = $(q); if (!el || !el.offsetParent && getComputedStyle(el).display === 'none') return null;
+        const r = el.getBoundingClientRect(); if (!r.width && !r.height) return null;
+        return { el: q, x: r1((r.left - o.left) / s), y: r1((r.top - o.top) / s), w: r1(r.width / s), h: r1(r.height / s),
+          fs: getComputedStyle(el).fontSize, text: el.textContent.slice(0, 40), overflow: el.scrollWidth > el.clientWidth + 1 };
+      }).filter(Boolean);
+    };
+
+    $('#theme').innerHTML = Lume.themes.list().map(x => `<option value="${x.id}">${x.name}</option>`).join('');
+    $('#screen').onchange = e => { st.screen = e.target.value; st.bar = null; render(); };
+    $('#bar').onchange = e => { st.bar = e.target.value; render(); };
+    $('#task').onchange = e => { st.task = e.target.value; st.bar = null; render(); };
+    $('#act').onchange = e => { st.act = e.target.value; render(); };
+    $('#theme').onchange = e => { st.theme = e.target.value; render(); };
+    $('#lang').onchange = e => { st.lang = e.target.value; render(); };
+    $('#res').onchange = e => { st.res = e.target.value; applyRes(); render(); };
+    $('#anim').onchange = e => { st.anim = e.target.checked; render(); };
+    $('#prog').oninput = e => { st.anim = false; st.p = parseFloat(e.target.value); render(); };
+    addEventListener('resize', applyRes);
+
+    /* simulated progress: ~6 s to the end, 1 s full, then again */
+    let hold = 0;
+    setInterval(() => {
+      if (!st.anim) return;
+      if (st.p >= 100) { if (++hold < 10) return; hold = 0; st.p = 0; } else st.p = Math.min(100, st.p + 100 / 60);
+      update();
+    }, 100);
+    /* tick: change only the fill and the texts, so the indeterminate animation and the step transition keep running */
+    function update() {
+      const m = model(), i = $('#ld .ld-bar i');
+      if (m.fill !== null) i.style.width = m.fill + '%';
+      $('#ld .ld-info .txt').textContent = m.txt; $('#ld .ld-info .num').textContent = m.num; $('#ld .ld-bytes').textContent = m.bytes;
+      $('#prog').value = String(st.p);
+    }
+
+    applyRes(); render();
+  })();
+  </script>
+</body>
+</html>

@@ -7,7 +7,16 @@
   const Lume = (window.Lume = window.Lume || {});
   const dict = {
     'pt-BR': {
-      fav: 'Favoritos', set: 'Configurações', setsub: 'Ajustes do aparelho', games: 'jogos', files: 'Arquivos', shots: 'Capturas', imgs: 'imagens',
+      /* launcher-adjustments 5.1: loading screens (carregamento.html) */
+      ld_b1: 'Iniciando o sistema', ld_b2: 'Montando o cartão', ld_b3: 'Iniciando os serviços', ld_b4: 'Abrindo o launcher',
+      ld_l1: 'Abrindo o emulador', ld_l2: 'Carregando o jogo', ld_l3: 'Iniciando o jogo', ld_lread: 'Lendo o jogo',
+      ld_e1: 'Salvando o jogo', ld_e2: 'Gravando no cartão', ld_e3: 'Voltando ao launcher',
+      ld_p1: 'Fechando os apps', ld_p3: 'Desmontando o cartão',
+      ld_tfsck: 'Verificando o cartão', ld_ttrim: 'Otimizando o cartão', ld_tindex: 'Atualizando as listas', ld_tpush: 'Recebendo uma atualização', ld_tmigrate: 'Atualizando as configurações',
+      ld_pu1: 'Recebendo os arquivos', ld_pu2: 'Conferindo os arquivos', ld_pu3: 'Instalando',
+      ld_part: 'Partição', ld_folder: 'Pasta', ld_step: 'Etapa', ld_of: 'de', ld_wait: 'Aguarde…', ld_keepon: 'Não desligue o aparelho.',
+      ld_game: 'Jogo de exemplo', ld_sys: 'Console de exemplo',
+      fav:'Favoritos', set: 'Configurações', setsub: 'Ajustes do aparelho', games: 'jogos', files: 'Arquivos', shots: 'Capturas', imgs: 'imagens',
       sel: 'Selecionar', back: 'Voltar', move: 'Navegar', view: 'Ver', openf: 'Abrir', up: 'Subir', adj: '◀ ▶ para ajustar', open: 'A para abrir',
       play: 'Iniciar', state: 'Iniciar de um save state', nosave: 'sem saves', favAdd: 'Incluir em favoritos', favDel: 'Remover dos favoritos',
       emu: 'Emulador', aspect: 'Aspecto', coreAspect: 'Do core', shader: 'Shader',
@@ -35,7 +44,16 @@
       adv: 'Modo avançado', advOffNote: 'Durante o jogo, o menu do RetroArch fica no Menu rápido.', advOnNote: 'Menu completo do RetroArch durante o jogo.', advAsk: 'Ligar o modo avançado?', advW1: 'Menu completo do RetroArch durante o jogo, não só o Menu rápido.', advW2: 'Uma mudança errada no RetroArch afeta todos os jogos.', advW3: 'Vale a partir do próximo jogo.', advMore: 'Também libera (a decidir):', advX_ra: 'RetroArch nas Configurações', advX_lang: 'Idioma no RetroArch', advX_notif: 'Avisos do RetroArch', advX_ssh: 'SSH pela Wi-Fi', advX_power: 'CPU por jogo', advOnBtn: 'Ligar', advOffBtn: 'Desligar', advOffAsk: 'Desligar o modo avançado?', advOffW: 'O menu do RetroArch volta a ficar no Menu rápido.', advOnDone: 'Avançado: Ligado', advOffDone: 'Avançado: Desligado', th_lume: 'Lume'
     },
     'en': {
-      fav: 'Favorites', set: 'Settings', setsub: 'Device settings', games: 'games', files: 'Files', shots: 'Screenshots', imgs: 'images',
+      /* launcher-adjustments 5.1: loading screens (carregamento.html) */
+      ld_b1: 'Starting the system', ld_b2: 'Mounting the card', ld_b3: 'Starting services', ld_b4: 'Opening the launcher',
+      ld_l1: 'Opening the emulator', ld_l2: 'Loading the game', ld_l3: 'Starting the game', ld_lread: 'Reading the game',
+      ld_e1: 'Saving the game', ld_e2: 'Writing to the card', ld_e3: 'Back to the launcher',
+      ld_p1: 'Closing apps', ld_p3: 'Unmounting the card',
+      ld_tfsck: 'Checking the card', ld_ttrim: 'Optimizing the card', ld_tindex: 'Refreshing the lists', ld_tpush: 'Receiving an update', ld_tmigrate: 'Updating settings',
+      ld_pu1: 'Receiving files', ld_pu2: 'Verifying files', ld_pu3: 'Installing',
+      ld_part: 'Partition', ld_folder: 'Folder', ld_step: 'Step', ld_of: 'of', ld_wait: 'Please wait…', ld_keepon: 'Do not turn off the device.',
+      ld_game: 'Sample game', ld_sys: 'Sample console',
+      fav:'Favorites', set: 'Settings', setsub: 'Device settings', games: 'games', files: 'Files', shots: 'Screenshots', imgs: 'images',
       sel: 'Select', back: 'Back', move: 'Move', view: 'View', openf: 'Open', up: 'Up', adj: '◀ ▶ to adjust', open: 'A to open',
       play: 'Start', state: 'Start from save state', nosave: 'no saves', favAdd: 'Add to favorites', favDel: 'Remove from favorites',
       emu: 'Emulator', aspect: 'Aspect', coreAspect: 'Core', shader: 'Shader',
@@ -63,7 +81,16 @@
       adv: 'Advanced mode', advOffNote: 'During a game, the RetroArch menu stays on the Quick Menu.', advOnNote: 'Full RetroArch menu during a game.', advAsk: 'Turn on advanced mode?', advW1: 'Full RetroArch menu during a game, not only the Quick Menu.', advW2: 'A wrong change in RetroArch affects every game.', advW3: 'Takes effect from the next game.', advMore: 'Also unlocks (to be decided):', advX_ra: 'RetroArch in Settings', advX_lang: 'RetroArch language', advX_notif: 'RetroArch notifications', advX_ssh: 'SSH over Wi-Fi', advX_power: 'CPU per game', advOnBtn: 'Turn on', advOffBtn: 'Turn off', advOffAsk: 'Turn off advanced mode?', advOffW: 'The RetroArch menu goes back to the Quick Menu only.', advOnDone: 'Advanced: On', advOffDone: 'Advanced: Off', th_lume: 'Lume'
     },
     'es': {
-      fav: 'Favoritos', set: 'Ajustes', setsub: 'Ajustes del equipo', games: 'juegos', files: 'Archivos', shots: 'Capturas', imgs: 'imágenes',
+      /* launcher-adjustments 5.1: loading screens (carregamento.html) */
+      ld_b1: 'Iniciando el sistema', ld_b2: 'Montando la tarjeta', ld_b3: 'Iniciando los servicios', ld_b4: 'Abriendo el launcher',
+      ld_l1: 'Abriendo el emulador', ld_l2: 'Cargando el juego', ld_l3: 'Iniciando el juego', ld_lread: 'Leyendo el juego',
+      ld_e1: 'Guardando el juego', ld_e2: 'Escribiendo en la tarjeta', ld_e3: 'Volviendo al launcher',
+      ld_p1: 'Cerrando las apps', ld_p3: 'Desmontando la tarjeta',
+      ld_tfsck: 'Verificando la tarjeta', ld_ttrim: 'Optimizando la tarjeta', ld_tindex: 'Actualizando las listas', ld_tpush: 'Recibiendo una actualización', ld_tmigrate: 'Actualizando los ajustes',
+      ld_pu1: 'Recibiendo los archivos', ld_pu2: 'Comprobando los archivos', ld_pu3: 'Instalando',
+      ld_part: 'Partición', ld_folder: 'Carpeta', ld_step: 'Paso', ld_of: 'de', ld_wait: 'Espera…', ld_keepon: 'No apagues el equipo.',
+      ld_game: 'Juego de ejemplo', ld_sys: 'Consola de ejemplo',
+      fav:'Favoritos', set: 'Ajustes', setsub: 'Ajustes del equipo', games: 'juegos', files: 'Archivos', shots: 'Capturas', imgs: 'imágenes',
       sel: 'Seleccionar', back: 'Volver', move: 'Navegar', view: 'Ver', openf: 'Abrir', up: 'Subir', adj: '◀ ▶ para ajustar', open: 'A para abrir',
       play: 'Iniciar', state: 'Iniciar desde save state', nosave: 'sin saves', favAdd: 'Añadir a favoritos', favDel: 'Quitar de favoritos',
       emu: 'Emulador', aspect: 'Aspecto', coreAspect: 'Del core', shader: 'Shader',
