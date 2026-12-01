@@ -51,6 +51,16 @@
       { id: 'snes', abbr: 'SNES', sub: 'Super Nintendo', hue: 265 }, { id: 'gba', abbr: 'GBA', sub: 'Game Boy Advance', hue: 235 },
       { id: 'psx', abbr: 'PS1', sub: 'PlayStation', hue: 205 }, { id: 'megadrive', abbr: 'MD', sub: 'Mega Drive', hue: 15 }
     ].map(c => Object.assign(c, { cores: CORES[c.id] || ['Padrão'] }));
+    /* launcher-adjustments 1.3 review: &consoles=catalogo lists every system of the image catalog
+       (lume-games systems.json: id, name and abbr), to see the Dock colours per console of the Lume theme */
+    if (new URLSearchParams(location.search).get('consoles') === 'catalogo') CONSOLES = [
+      ['nes', 'NES', 'NES'], ['snes', 'SNES', 'Super Nintendo'], ['mastersystem', 'SMS', 'Master System'], ['gamegear', 'GG', 'Game Gear'],
+      ['sg1000', 'SG', 'SG-1000'], ['megadrive', 'MD', 'Mega Drive'], ['segacd', 'SCD', 'Sega CD'], ['sega32x', '32X', 'Sega 32X'],
+      ['gb', 'GB', 'Game Boy'], ['gbc', 'GBC', 'Game Boy Color'], ['gba', 'GBA', 'Game Boy Advance'], ['pcengine', 'TG16', 'TurboGrafx-16'],
+      ['pcenginecd', 'TGCD', 'TurboGrafx-CD'], ['atari2600', '2600', 'Atari 2600'], ['arcade', 'ARC', 'Arcade'], ['cps1', 'CPS1', 'CPS-1'],
+      ['cps2', 'CPS2', 'CPS-2'], ['cps3', 'CPS3', 'CPS-3'], ['neogeo', 'NEO', 'Neo Geo'], ['psx', 'PS1', 'PlayStation'],
+      ['love', 'LÖVE', 'LÖVE'], ['ports', 'PORTS', 'Ports']
+    ].map(([id, abbr, sub]) => ({ id, abbr, sub, hue: hash(id) % 360, cores: CORES[id] || ['Padrão'] }));
     const WA = ['Super', 'Turbo', 'Mega', 'Astro', 'Pixel', 'Ninja', 'Cosmic', 'Dragon', 'Shadow', 'Rocket', 'Golden', 'Crystal'];
     const WB = ['Runner', 'Quest', 'Fighters', 'Racer', 'Kingdom', 'Blaster', 'Legends', 'Adventure', 'Island', 'Warriors', 'Odyssey', 'Heroes'];
     const cache = {};

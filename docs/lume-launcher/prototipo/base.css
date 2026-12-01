@@ -32,6 +32,11 @@ body { background: #0b0b0f; color: #ddd; font-family: system-ui, sans-serif; dis
 .screen.on { display: flex; }
 
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: .35em .9em; font-size: var(--fs-s); color: var(--muted); }
+/* launcher-adjustments 3.1(a), user 2026-11-30: the Dock header has the height of the .ghead of the grid, shots and files
+   (font --fs-l, line-height 1.1, padding .4em: 1.9 x --fs-l; here --fs-l / 1.2 is that font in this box, whose font is --fs-s),
+   so its battery, clock and icons sit at the same y as theirs (16.0 px at 640x480). The negative bottom margin keeps the Dock
+   area where it was: 2.3375em of the stage (37.4 px at 640x480, the old header height), written in this box's em. */
+.topbar { line-height: 1.1; padding-top: 0; padding-bottom: 0; height: calc(var(--fs-l) / 1.2 * 1.9); margin-bottom: calc(2.3375em / 1.2 - var(--fs-l) / 1.2 * 1.9); }
 .topbar .r { display: flex; gap: .8em; align-items: center; }
 /* bateria horizontal: ícone desenhado com currentColor, na cor do texto principal do tema (branco no escuro) */
 .batt { display: inline-flex; align-items: center; gap: .35em; color: var(--fg); }
