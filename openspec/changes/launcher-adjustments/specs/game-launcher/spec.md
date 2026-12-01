@@ -128,6 +128,13 @@ O menu do jogo MUST oferecer slots de save state sem número máximo, numa lista
 - **WHEN** o usuário apaga um slot na lista de save states e confirma com "Sim"
 - **THEN** o estado e a imagem do slot saem do cartão e o slot some da lista; com "Não", nada muda
 
+### Requirement: Dica do Fn no meio da barra de baixo
+Na tela principal do launcher (a lista de consoles), a dica do Fn MUST ficar no centro horizontal da barra de dicas de baixo, alinhada ao botão Fn do console, com as outras dicas dos lados, sem se sobrepor a elas em nenhum dos três idiomas.
+
+#### Scenario: Dica do Fn centrada
+- **WHEN** a lista de consoles está na tela, em qualquer idioma
+- **THEN** a dica "Fn Menu" aparece centrada sob o meio da tela, com "◀▶ Navegar" à esquerda e "A Selecionar" à direita
+
 ## MODIFIED Requirements
 
 ### Requirement: Ícones de console próprios

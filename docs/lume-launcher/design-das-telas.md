@@ -729,7 +729,7 @@ Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do 
 
 Decisões do usuário em 2026-12-01 ("todas as opções de save state disponíveis"): **lista rolável** (a grade sai); **apagar slot** na lista, com confirmação; o **menu do Lume no jogo** ganha Gravar estado, Carregar estado e ◀ Slot N ▶. As três partes estão no protótipo desde a revisão d–f (2026-12-01).
 
-| Aprovação do usuário no navegador a 640x480 | pendente (revisão d–f) |
+| Aprovação do usuário no navegador a 640x480 | **aprovada em 2026-12-01**, lista rolável (pergunta 1) e as recomendações das perguntas 2 a 11 |
 | :--- | :--- |
 | Variação dos slots (grade fixa ou lista rolável) | **lista rolável** (usuário, 2026-12-01) |
 | Apagar slot e itens de estado no menu do Lume | decididos (usuário, 2026-12-01); telas no protótipo (revisão d–f), aprovação pendente: botão X, ordem do menu, Carregar no slot vazio |

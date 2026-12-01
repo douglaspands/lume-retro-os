@@ -220,6 +220,15 @@ O que falhar vira tarefa desta change; o que exigir change própria vira P-NN.
     quando o `lume-menu` falha, e o caminho dele continua curto.
 - Runner sem save state: nenhum aviso e nenhum dos itens de estado no menu.
 
+### D11. A dica do Fn no meio da barra de baixo (P-106, 2026-12-01)
+
+- Nos dois consoles o botão Fn fica no meio, embaixo da tela; a dica dele passa ao centro da
+  barra de dicas da tela principal (a lista de consoles), com o centro em x = 320, e as outras
+  dicas dos lados. A barra de dicas do `lume-ui` ganha um lugar fixo no centro, em vez de só
+  empilhar da esquerda para a direita.
+- O protótipo (13.1) decide se a regra vale também na grade de jogos e nas Configurações; o
+  texto mais longo dos três idiomas não pode encostar na dica do centro.
+
 ## Risks / Trade-offs
 
 - [A `lume-hud-actions` atrasa e os eventos do Fn não existem] → Esta change não começa o
