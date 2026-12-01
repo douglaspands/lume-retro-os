@@ -1,0 +1,79 @@
+"""launcher-adjustments task 1.4: the per system Dock colors of the Lume theme (D6)."""
+
+import json
+import re
+import tomllib
+
+import pytest
+
+from lume_tool.paths import REPO_ROOT
+
+THEME = REPO_ROOT / "aports/lume-launcher-data/files/usr/share/lume/themes/lume/theme.toml"
+CATALOG = REPO_ROOT / "aports/lume-games/files/usr/share/lume/systems.json"
+TOKENS = ("icon_bg", "icon_fg", "icon_sel_bg", "icon_sel_fg")
+MIN_CONTRAST = 3.0
+
+
+def relative_luminance(hex_color: str) -> float:
+    """WCAG 2 relative luminance of an #rrggbb color."""
+    channels = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def contrast_ratio(a: str, b: str) -> float:
+    la, lb = sorted((relative_luminance(a), relative_luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def system_tables() -> dict:
+    return tomllib.loads(THEME.read_text(encoding="utf-8")).get("systems", {})
+
+
+def test_contrast_formula_matches_wcag():
+    assert contrast_ratio("#ffffff", "#000000") == pytest.approx(21.0)
+    assert contrast_ratio("#777777", "#777777") == pytest.approx(1.0)
+    # a known WCAG reference pair: #767676 on white is 4.54:1
+    assert contrast_ratio("#767676", "#ffffff") == pytest.approx(4.54, abs=0.01)
+
+
+def test_lume_theme_has_system_colors():
+    assert system_tables(), "the Lume theme has no [systems.*] tables"
+
+
+def test_every_system_exists_in_the_catalog():
+    catalog = {s["id"] for s in json.loads(CATALOG.read_text(encoding="utf-8"))["systems"]}
+    unknown = sorted(set(system_tables()) - catalog)
+    assert not unknown, f"systems not in systems.json: {unknown}"
+
+
+@pytest.mark.parametrize("system", sorted(system_tables()))
+def test_system_has_the_four_valid_colors(system):
+    table = system_tables()[system]
+    assert sorted(table) == sorted(TOKENS), system
+    for token in TOKENS:
+        assert re.fullmatch(r"#[0-9a-fA-F]{6}", table[token]), (system, token, table[token])
+
+
+@pytest.mark.parametrize("system", sorted(system_tables()))
+def test_system_contrast_is_at_least_3_to_1(system):
+    table = system_tables()[system]
+    normal = contrast_ratio(table["icon_fg"], table["icon_bg"])
+    focus = contrast_ratio(table["icon_sel_fg"], table["icon_sel_bg"])
+    assert normal >= MIN_CONTRAST, (system, "icon_fg/icon_bg", round(normal, 2))
+    assert focus >= MIN_CONTRAST, (system, "icon_sel_fg/icon_sel_bg", round(focus, 2))
+
+
+def test_every_system_table_names_its_source():
+    # each [systems.<id>] header is preceded by a comment block with "source:"
+    lines = THEME.read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines):
+        m = re.fullmatch(r"\[systems\.([a-z0-9_]+)\]", line.strip())
+        if not m:
+            continue
+        j = i - 1
+        comment = []
+        while j >= 0 and lines[j].startswith("#"):
+            comment.append(lines[j])
+            j -= 1
+        assert any("source:" in c for c in comment), m.group(1)
