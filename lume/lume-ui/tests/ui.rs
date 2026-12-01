@@ -78,6 +78,19 @@ fn go_dock(a: &mut App<FakeSystem>, want: DockItem) {
     a.dock_focus = a.dock.iter().position(|d| *d == want).unwrap();
 }
 
+/// The tile colors of the Dock (`icon_bg`, or `icon_sel_bg` for the focused one): the
+/// general one and every system's own (launcher-adjustments D6).
+fn tile_colors(a: &App<FakeSystem>, focused: bool) -> Vec<lume_ui::canvas::Color> {
+    let token = if focused { "icon_sel_bg" } else { "icon_bg" };
+    let mut v = vec![a.theme.color(token)];
+    v.extend(a.lib.systems.iter().map(|s| a.theme.system_color(&s.id, token)));
+    v
+}
+
+fn is_tile(a: &App<FakeSystem>, col: lume_ui::canvas::Color) -> bool {
+    tile_colors(a, false).contains(&col) || tile_colors(a, true).contains(&col)
+}
+
 #[test]
 fn dock_rotates_and_skips_empty_systems() {
     let c = card("dock", 3, false);
@@ -217,10 +230,11 @@ fn card_logo_on_the_dock_in_the_icon_color() {
     let mut canvas = FakeCanvas::new(640, 480);
     a.draw(&mut canvas);
     // the focused tile shows the logo (2:1, inside 78% x 56% of the tile) in its icon color
-    let sel = a.theme.color("icon_sel_fg");
+    // (the system's own, D6)
+    let sel = a.theme.system_color("nes", "icon_sel_fg");
     let logo = canvas.fills.iter().find(|(r, col)| *col == sel && r.w > 50 && r.w < 300).map(|(r, _)| *r).expect("logo drawn");
     assert_eq!(logo.w, logo.h * 2, "{logo:?}");
-    let tile = canvas.fills.iter().find(|(r, col)| *col == a.theme.color("icon_sel_bg") && r.contains(&logo)).map(|(r, _)| *r).expect("on its tile");
+    let tile = canvas.fills.iter().find(|(r, col)| *col == a.theme.system_color("nes", "icon_sel_bg") && r.contains(&logo)).map(|(r, _)| *r).expect("on its tile");
     assert!(logo.w <= tile.w * 78 / 100 + 1 && logo.h <= tile.h * 56 / 100 + 1, "{logo:?} in {tile:?}");
     // a system without a logo keeps its abbreviation
     assert!(canvas.has_text("SNES"));
@@ -253,20 +267,21 @@ fn colored_card_logo_before_the_mask_and_nes_as_mask() {
     let mut canvas = FakeCanvas::new(640, 480);
     a.draw(&mut canvas);
     // the colored logo is a texture (recorded with no color), 2:1, inside 78% x 56% of the
-    // focused tile, which keeps its icon_sel_bg
-    let sel_tile = canvas.fills.iter().find(|(r, col)| *col == a.theme.color("icon_sel_bg") && r.w > 100).map(|(r, _)| *r).expect("focused tile");
+    // focused tile, which keeps its icon_sel_bg (the system's own, D6; the only square of
+    // the focused size)
+    let sel_tile = canvas.fills.iter().find(|(r, col)| *col == a.theme.system_color("snes", "icon_sel_bg") && r.w > 150 && r.w == r.h).map(|(r, _)| *r).expect("focused tile");
     let logo = canvas.fills.iter().find(|(r, col)| *col == lume_ui::canvas::Color::default() && sel_tile.contains(r)).map(|(r, _)| *r).expect("colored logo drawn");
     assert_eq!(logo.w, logo.h * 2, "the 2:1 colored logo, not the 1:1 mask: {logo:?}");
     assert!(logo.w <= sel_tile.w * 78 / 100 + 1 && logo.h <= sel_tile.h * 56 / 100 + 1, "{logo:?} in {sel_tile:?}");
     // no mask in the focused tile: the colored logo replaced it
-    let sel_fg = a.theme.color("icon_sel_fg");
+    let sel_fg = a.theme.system_color("snes", "icon_sel_fg");
     assert!(!canvas.fills.iter().any(|(r, col)| *col == sel_fg && sel_tile.contains(r) && r.w > 20), "mask drawn over the colored logo");
-    // NES (not focused): its mask in icon_fg, on a tile in icon_bg
-    let fg = a.theme.color("icon_fg");
+    // NES (not focused): its mask in its icon_fg, on a tile in its icon_bg
+    let fg = a.theme.system_color("nes", "icon_fg");
     let nes = canvas
         .fills
         .iter()
-        .find(|(r, col)| *col == fg && r.w > 10 && (r.w - 2 * r.h).abs() <= 1 && canvas.fills.iter().any(|(t, tc)| *tc == a.theme.color("icon_bg") && t.contains(r)))
+        .find(|(r, col)| *col == fg && r.w > 10 && (r.w - 2 * r.h).abs() <= 1 && canvas.fills.iter().any(|(t, tc)| *tc == a.theme.system_color("nes", "icon_bg") && t.contains(r)))
         .map(|(r, _)| *r);
     assert!(nes.is_some(), "nes mask drawn in the icon color on its tile: {:?}", canvas.fills);
     assert_eq!(a.icon_count(), 2);
@@ -503,7 +518,9 @@ fn dock_ruler(name: &str, theme: Option<&str>) {
     let fills = |col: &str| canvas.fills.iter().filter(|(_, c)| *c == a.theme.color(col)).map(|(r, _)| *r).collect::<Vec<_>>();
     let sel = fills("icon_sel_bg").into_iter().find(|r| r.w > 100).unwrap();
     assert!(near(sel.x, 233.6) && near(sel.y, 89.1) && near(sel.w, 172.8), "focused {sel:?}");
-    let icons = fills("icon_bg");
+    // the neighbors are consoles: each tile in its own color (D6)
+    let bgs = tile_colors(&a, false);
+    let icons: Vec<_> = canvas.fills.iter().filter(|(_, c)| bgs.contains(c)).map(|(r, _)| *r).collect();
     let n1 = icons.iter().find(|r| r.x > 400 && r.w > 100).copied().unwrap();
     assert!(near(n1.x, 414.4) && near(n1.y, 116.9) && near(n1.w, 130.1), "neighbor {n1:?}");
     let n2 = icons.iter().find(|r| r.x > 540 && r.x < 600).copied().unwrap();
@@ -537,6 +554,89 @@ fn dock_symbols_have_one_size() {
         let sel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("icon_sel_bg") && r.w > 100).map(|(r, _)| *r).unwrap();
         let sym = cv.fills.iter().find(|(r, col)| *col == a.theme.color("icon_sel_fg") && sel.contains(r) && r.w > 40).map(|(r, _)| *r).unwrap();
         assert!((sym.w as f32 - 172.8 * 0.42).abs() <= 1.0, "{item:?}: {sym:?}");
+    }
+}
+
+/// The Dock of `theme` with a Mega Drive game added to the card, focused on `focus`.
+fn dock_colors_app(name: &str, theme: Option<&str>) -> (Card, App<FakeSystem>) {
+    let c = card(name, 3, false);
+    let md = c.root.join("storage/roms/megadrive");
+    fs::create_dir_all(&md).unwrap();
+    fs::write(md.join("Game A.md"), "md").unwrap();
+    let ctx = lume_index::Ctx { storage: c.root.join("storage"), catalog: c.catalog.clone(), tile: lume_index::DEFAULT_TILE };
+    for (_, r) in lume_index::update_all(&ctx, &[], false, |_, _, _| {}) {
+        r.unwrap();
+    }
+    if let Some(id) = theme {
+        choose_theme(&c, id);
+    }
+    let a = app(&c, FakeSystem::default());
+    (c, a)
+}
+
+/// The tile (a square fill) under the text `abbr`, and the text's color.
+fn tile_of(cv: &FakeCanvas, abbr: &str) -> (lume_ui::canvas::Rect, lume_ui::canvas::Color, lume_ui::canvas::Color) {
+    let (_, t) = cv.texts.iter().find(|(s, _)| s == abbr).unwrap_or_else(|| panic!("{abbr} drawn"));
+    let mid = lume_ui::canvas::Rect::new(t.x + t.w / 2, t.y + t.h / 2, 1, 1);
+    // the smallest square holding the text's center: the tile, not a background behind it
+    let (r, col) = cv.fills.iter().filter(|(r, _)| r.w == r.h && r.w > 40 && r.contains(&mid)).min_by_key(|(r, _)| r.w).copied().unwrap_or_else(|| panic!("tile of {abbr}"));
+    (r, col, cv.text_color(abbr).unwrap())
+}
+
+#[test]
+fn dock_colors_per_console_in_the_lume_theme() {
+    // launcher-adjustments 2.1 (D6): the tile and the acronym use the system's resolved
+    // tokens, normal and focused, as the table approved in 1.3 (2026-12-01)
+    use lume_ui::canvas::Color;
+    let hex = |s: &str| Color::parse(s).unwrap();
+    let (_c, mut a) = dock_colors_app("dockcolors", None);
+    assert_eq!(a.theme.id, "lume");
+    let snes = a.lib.systems.iter().position(|s| s.id == "snes").unwrap();
+    let md = a.lib.systems.iter().position(|s| s.id == "megadrive").expect("megadrive on the Dock");
+    // SNES focused, Mega Drive beside it
+    go_dock(&mut a, DockItem::System(snes));
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    let (sel, bg, fg) = tile_of(&cv, "SNES");
+    assert!(sel.w > 150, "focused {sel:?}");
+    assert_eq!((bg, fg), (hex("#ffffff"), hex("#4f43ae")), "SNES focused");
+    let (r, bg, fg) = tile_of(&cv, "MD");
+    assert!(r.w < 150, "neighbor {r:?}");
+    assert_eq!((bg, fg), (hex("#117bbd"), hex("#ffffff")), "Mega Drive");
+    // Mega Drive focused, SNES beside it
+    go_dock(&mut a, DockItem::System(md));
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    let (sel, bg, fg) = tile_of(&cv, "MD");
+    assert!(sel.w > 150, "focused {sel:?}");
+    assert_eq!((bg, fg), (hex("#ffffff"), hex("#117bbd")), "Mega Drive focused");
+    let (_, bg, fg) = tile_of(&cv, "SNES");
+    assert_eq!((bg, fg), (hex("#4f43ae"), hex("#ffffff")), "SNES");
+    // the launcher's own items keep the general colors
+    go_dock(&mut a, DockItem::Favorites);
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    let general = (a.theme.color("icon_sel_bg"), a.theme.color("icon_sel_fg"));
+    assert_eq!(general, (hex("#4DB3FF"), hex("#0F171E")));
+    let sel = cv.fills.iter().find(|(r, col)| *col == general.0 && r.w > 150 && r.w == r.h).map(|(r, _)| *r).expect("Favorites in the general focus color");
+    assert!(cv.fills.iter().any(|(r, col)| *col == general.1 && sel.contains(r) && r.w > 40), "the star in the general color");
+}
+
+#[test]
+fn dock_in_one_color_without_a_systems_table() {
+    // a theme with no [systems.*] (Material dark) draws every console as before: the
+    // general tokens, normal and focused
+    let (_c, mut a) = dock_colors_app("dockcolors-material", Some("material-dark"));
+    assert_eq!(a.theme.id, "material-dark");
+    let snes = a.lib.systems.iter().position(|s| s.id == "snes").unwrap();
+    go_dock(&mut a, DockItem::System(snes));
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    let (_, bg, fg) = tile_of(&cv, "SNES");
+    assert_eq!((bg, fg), (a.theme.color("icon_sel_bg"), a.theme.color("icon_sel_fg")));
+    for abbr in ["NES", "MD"] {
+        let (_, bg, fg) = tile_of(&cv, abbr);
+        assert_eq!((bg, fg), (a.theme.color("icon_bg"), a.theme.color("icon_fg")), "{abbr}");
     }
 }
 
@@ -637,7 +737,7 @@ fn fn_volume_keys_show_a_white_line_on_the_left() {
     assert!(cv.fills.iter().any(|(r, _)| r.x == 0 && r.w == 5 && r.h == 480), "the track");
     assert!(!cv.has_text("65%"));
     // the Dock's icons keep clear of it (5 px line and the 8 px gap)
-    let icons: Vec<_> = cv.fills.iter().filter(|(r, col)| (*col == a.theme.color("icon_bg") || *col == a.theme.color("icon_sel_bg")) && r.w > 40 && r.y < 400).map(|(r, _)| *r).collect();
+    let icons: Vec<_> = cv.fills.iter().filter(|(r, col)| is_tile(&a, *col) && r.w > 40 && r.y < 400).map(|(r, _)| *r).collect();
     assert!(!icons.is_empty() && icons.iter().all(|r| r.x >= 13), "{icons:?}");
     // it goes away after its time, like the volume's
     let wait = a.wait().unwrap();
@@ -2312,7 +2412,7 @@ fn volume_keys_show_a_bar_or_the_settings_percent() {
     // the Dock's icons stop a gap (8 px) before the line
     // (the focused icon may share the accent with the hint circles and the line: the icons
     // are the large shapes of the Dock band)
-    let icons: Vec<_> = canvas.fills.iter().filter(|(r, col)| (*col == a.theme.color("icon_bg") || *col == a.theme.color("icon_sel_bg")) && r.w > 40 && r.y < 400 && r.x < 630).map(|(r, _)| *r).collect();
+    let icons: Vec<_> = canvas.fills.iter().filter(|(r, col)| is_tile(&a, *col) && r.w > 40 && r.y < 400 && r.x < 630).map(|(r, _)| *r).collect();
     assert!(!icons.is_empty() && icons.iter().all(|r| r.right() <= 640 - 5 - 8), "{icons:?}");
     // at 100% the line runs the full height
     a.handle(Ev::Volume(100));

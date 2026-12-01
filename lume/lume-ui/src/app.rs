@@ -2192,7 +2192,16 @@ impl<S: SystemAdapter> App<S> {
                 continue;
             }
             let focused = idx == self.dock_focus;
-            let (bg, fg) = if focused { (th.color("icon_sel_bg"), th.color("icon_sel_fg")) } else { (th.color("icon_bg"), th.color("icon_fg")) };
+            // a console uses its own colors from the theme (`[systems.<id>]`, D6), resolved one
+            // key at a time; the launcher's items and themes without the table use the general ones
+            let (bg_key, fg_key) = if focused { ("icon_sel_bg", "icon_sel_fg") } else { ("icon_bg", "icon_fg") };
+            let (bg, fg) = match self.dock[idx] {
+                DockItem::System(s) => {
+                    let id = &self.lib.systems[s].id;
+                    (th.system_color(id, bg_key), th.system_color(id, fg_key))
+                }
+                _ => (th.color(bg_key), th.color(fg_key)),
+            };
             c.fill(r, (th.num("radius_icon") as f32 * em * size / base).round() as i32, bg);
             // the content of the icon: a card logo, a symbol of the launcher, or the abbreviation
             // the launcher's own symbols all the same size, the star's (user's request,
