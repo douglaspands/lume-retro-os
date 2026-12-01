@@ -15,16 +15,57 @@
 //!
 //! Themes live in /usr/share/lume/themes/<id>/theme.toml and on the card in
 //! ROMS/system/lume/themes/<id>/theme.toml (the card wins). A card theme may bring
-//! icons/<system>.png for the Dock; the distro brings none. An invalid theme is logged and
-//! the default one is used.
+//! icons/<system>.png (a mask) or icons/<system>.color.png (a colored logo) for the Dock;
+//! the distro brings none. An invalid theme is logged and the default one is used.
+//!
+//! Per-system Dock colors (launcher-adjustments D6): a `[systems.<id>]` table with any of
+//! the four [`SYSTEM_TOKENS`]. Each key resolves on its own: the system's key in the theme,
+//! then in each theme of its `extends` chain, then the general token (see
+//! [`Theme::system_color`]). A bad entry never refuses the theme: an unknown system or key
+//! is a warning, an invalid color is an error and that key keeps the inherited value.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::canvas::Color;
 
 /// The base of every theme, in the image's themes folder.
 pub const BASE_FILE: &str = "base.toml";
+
+/// The tokens a theme may set per system in `[systems.<id>]` (the Dock item's colors).
+pub const SYSTEM_TOKENS: [&str; 4] = ["icon_bg", "icon_fg", "icon_sel_bg", "icon_sel_fg"];
+
+/// Per-system colors: system id -> token -> color (only the keys some theme of the chain set).
+pub type SystemColors = BTreeMap<String, BTreeMap<String, Color>>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    Warning,
+    Error,
+}
+
+/// A problem found while loading a theme that does not refuse it (logged on load).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note {
+    pub severity: Severity,
+    pub text: String,
+}
+
+/// The Dock logo of a system in a theme: a colored RGBA image (`icons/<system>.color.png`,
+/// drawn with its own colors) or a mask (`icons/<system>.png`, painted in the icon color).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IconFile {
+    Color(PathBuf),
+    Mask(PathBuf),
+}
+
+impl IconFile {
+    pub fn path(&self) -> &Path {
+        match self {
+            IconFile::Color(p) | IconFile::Mask(p) => p,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
@@ -33,6 +74,10 @@ pub struct Theme {
     pub nums: BTreeMap<String, f64>,
     /// Folder of the theme (for icons/<system>.png)
     pub dir: Option<PathBuf>,
+    /// `[systems.<id>]` colors of the theme and its chain, already merged key by key
+    pub systems: SystemColors,
+    /// warnings and errors of the load that did not refuse the theme
+    pub notes: Vec<Note>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -41,6 +86,16 @@ struct ThemeFile {
     theme: ThemeHead,
     #[serde(default)]
     tokens: toml::Table,
+    #[serde(default)]
+    systems: toml::Table,
+}
+
+/// A theme file with its chain applied, before the tokens are checked.
+struct Resolved {
+    table: toml::Table,
+    dir: PathBuf,
+    systems: SystemColors,
+    notes: Vec<Note>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -65,6 +120,13 @@ struct BaseFile {
 impl Theme {
     pub fn color(&self, k: &str) -> Color {
         self.colors.get(k).copied().unwrap_or(Color::rgb(255, 0, 255))
+    }
+
+    /// A Dock color of a system: `systems.<system>.<token>` of the theme or of its chain,
+    /// else the general `<token>`. `token` is one of [`SYSTEM_TOKENS`]; any other token is
+    /// the general one.
+    pub fn system_color(&self, system: &str, token: &str) -> Color {
+        self.systems.get(system).and_then(|m| m.get(token)).copied().unwrap_or_else(|| self.color(token))
     }
 
     pub fn num(&self, k: &str) -> f64 {
@@ -103,7 +165,34 @@ impl Theme {
                 return Err(format!("{k}: out of range"));
             }
         }
-        Ok(Theme { id: id.to_string(), colors, nums, dir })
+        Ok(Theme { id: id.to_string(), colors, nums, dir, systems: SystemColors::new(), notes: Vec::new() })
+    }
+}
+
+/// Merges the `[systems]` of one theme file (`src`, for the notes) over the inherited ones,
+/// key by key. `known`: the catalog's system ids (None: not checked).
+fn merge_systems(into: &mut SystemColors, raw: &toml::Table, known: Option<&BTreeSet<String>>, src: &str, notes: &mut Vec<Note>) {
+    let mut note = |severity, text: String| notes.push(Note { severity, text: format!("{src}: {text}") });
+    for (sys, v) in raw {
+        if known.is_some_and(|k| !k.contains(sys)) {
+            note(Severity::Warning, format!("system {sys} is not in the catalog"));
+        }
+        let Some(keys) = v.as_table() else {
+            note(Severity::Error, format!("systems.{sys} is not a table; ignored"));
+            continue;
+        };
+        for (k, v) in keys {
+            if !SYSTEM_TOKENS.contains(&k.as_str()) {
+                note(Severity::Warning, format!("systems.{sys}.{k} is not a system token; ignored"));
+                continue;
+            }
+            match v.as_str().and_then(Color::parse) {
+                Some(c) => {
+                    into.entry(sys.clone()).or_default().insert(k.clone(), c);
+                }
+                None => note(Severity::Error, format!("systems.{sys}.{k}: bad color {v}; using the inherited value")),
+            }
+        }
     }
 }
 
@@ -114,9 +203,18 @@ pub struct Themes {
     pub base: toml::Table,
     /// the default theme id (themes/base.toml of the image)
     pub default: String,
+    /// system ids of the catalog, to warn about `[systems.<id>]` of an unknown system
+    /// (None: not checked)
+    pub catalog: Option<BTreeSet<String>>,
 }
 
 impl Themes {
+    /// Checks `[systems.<id>]` against these catalog system ids from now on.
+    pub fn with_catalog<I: IntoIterator<Item = String>>(mut self, ids: I) -> Themes {
+        self.catalog = Some(ids.into_iter().collect());
+        self
+    }
+
     pub fn new(card: &Path, share: &Path) -> Themes {
         Themes::from_dirs(vec![card.join("themes"), share.join("themes")], &share.join("themes").join(BASE_FILE))
     }
@@ -128,10 +226,10 @@ impl Themes {
             .map_err(|e| e.to_string())
             .and_then(|t| toml::from_str::<BaseFile>(&t).map_err(|e| e.message().to_string()));
         match parsed {
-            Ok(b) => Themes { dirs, base: b.tokens, default: b.default },
+            Ok(b) => Themes { dirs, base: b.tokens, default: b.default, catalog: None },
             Err(e) => {
                 lume_core::log::line("lume-ui", &format!("theme base {} not loaded: {e}", base.display()));
-                Themes { dirs, base: toml::Table::new(), default: String::new() }
+                Themes { dirs, base: toml::Table::new(), default: String::new(), catalog: None }
             }
         }
     }
@@ -183,6 +281,11 @@ impl Themes {
     /// themes/<id>/icons/ gives icons to that theme even without a theme.toml there (the
     /// image's own themes bring none: no manufacturer logo in the distro).
     pub fn icon_dirs(&self, id: &str) -> Vec<PathBuf> {
+        self.icon_dir_groups(id).into_iter().flatten().collect()
+    }
+
+    /// [`Themes::icon_dirs`] grouped per theme (its card and image folders).
+    fn icon_dir_groups(&self, id: &str) -> Vec<Vec<PathBuf>> {
         let mut out = Vec::new();
         let mut seen: Vec<String> = Vec::new();
         let mut cur = Some(self.chosen(id).to_string());
@@ -193,7 +296,7 @@ impl Themes {
             }
             depth += 1;
             seen.push(id.clone());
-            out.extend(self.dirs.iter().map(|d| d.join(&id).join("icons")));
+            out.push(self.dirs.iter().map(|d| d.join(&id).join("icons")).collect());
             cur = self
                 .file(&id)
                 .and_then(|p| std::fs::read_to_string(p).ok())
@@ -201,9 +304,30 @@ impl Themes {
                 .and_then(|f| f.theme.extends);
         }
         if !out.is_empty() && !self.default.is_empty() && !seen.contains(&self.default) {
-            out.extend(self.dirs.iter().map(|d| d.join(&self.default).join("icons")));
+            out.push(self.dirs.iter().map(|d| d.join(&self.default).join("icons")).collect());
         }
         out
+    }
+
+    /// The Dock logo of `system` in the theme `id` (launcher-adjustments D7): per theme of
+    /// the [`Themes::icon_dirs`] order (the theme, its `extends` chain, the default theme),
+    /// `icons/<system>.color.png` first and then `icons/<system>.png`, card before image.
+    /// A colored logo of a theme wins over its mask, never over a mask of a theme that comes
+    /// earlier in the order. None: no logo (the Dock shows the abbreviation).
+    pub fn icon_file(&self, id: &str, system: &str) -> Option<IconFile> {
+        if system.is_empty() || system.contains(['/', '\\']) || system.starts_with('.') {
+            return None;
+        }
+        let color = format!("{system}.color.png");
+        let mask = format!("{system}.png");
+        self.icon_dir_groups(id).into_iter().find_map(|group| {
+            group
+                .iter()
+                .map(|d| d.join(&color))
+                .find(|p| p.is_file())
+                .map(IconFile::Color)
+                .or_else(|| group.iter().map(|d| d.join(&mask)).find(|p| p.is_file()).map(IconFile::Mask))
+        })
     }
 
     /// Display name of a theme in `lang` (then English, then the id).
@@ -218,7 +342,7 @@ impl Themes {
         head.get(lang).or_else(|| head.get("en")).cloned().unwrap_or_else(|| id.to_string())
     }
 
-    fn resolve(&self, id: &str, depth: u32) -> Result<(toml::Table, PathBuf), String> {
+    fn resolve(&self, id: &str, depth: u32) -> Result<Resolved, String> {
         if depth > 8 {
             return Err("circular extends".into());
         }
@@ -228,20 +352,34 @@ impl Themes {
         if file.theme.id != id {
             return Err(format!("{}: id {} does not match the folder", path.display(), file.theme.id));
         }
-        let mut table = match &file.theme.extends {
-            Some(parent) => self.resolve(parent, depth + 1)?.0,
-            None => self.base.clone(),
+        let mut r = match &file.theme.extends {
+            Some(parent) => self.resolve(parent, depth + 1)?,
+            None => Resolved { table: self.base.clone(), dir: PathBuf::new(), systems: SystemColors::new(), notes: Vec::new() },
         };
         for (k, v) in file.tokens {
-            table.insert(k, v);
+            r.table.insert(k, v);
         }
-        Ok((table, path.parent().unwrap().to_path_buf()))
+        merge_systems(&mut r.systems, &file.systems, self.catalog.as_ref(), &path.display().to_string(), &mut r.notes);
+        r.dir = path.parent().unwrap().to_path_buf();
+        Ok(r)
     }
 
+    /// The theme `id` (empty: the default one). Its warnings and errors that do not refuse
+    /// it (in `[systems]`) go to the log and stay in [`Theme::notes`].
     pub fn load(&self, id: &str) -> Result<Theme, String> {
         let id = self.chosen(id);
-        let (table, dir) = self.resolve(id, 0)?;
-        Theme::from_table(id, &self.base, &table, Some(dir))
+        let r = self.resolve(id, 0)?;
+        let mut theme = Theme::from_table(id, &self.base, &r.table, Some(r.dir))?;
+        for n in &r.notes {
+            let level = match n.severity {
+                Severity::Warning => "warning",
+                Severity::Error => "error",
+            };
+            lume_core::log::line("lume-ui", &format!("theme {id}: {level}: {}", n.text));
+        }
+        theme.systems = r.systems;
+        theme.notes = r.notes;
+        Ok(theme)
     }
 
     /// The theme `id` (empty: the default one), or the default one when it is invalid
@@ -256,6 +394,8 @@ impl Themes {
                     colors: BTreeMap::new(),
                     nums: BTreeMap::new(),
                     dir: None,
+                    systems: SystemColors::new(),
+                    notes: Vec::new(),
                 }))
             }
         }
@@ -395,6 +535,139 @@ mod tests {
             assert!(t.load(id).is_err(), "{id}");
             assert_eq!(t.load_or_default(id).id, t.default, "{id}");
         }
+    }
+
+    /// Image themes with a card folder holding `themes` (id, theme.toml body) in front.
+    fn card_themes(tag: &str, themes: &[(&str, &str)]) -> (Themes, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("lume-themes-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (id, body) in themes {
+            std::fs::create_dir_all(dir.join(id)).unwrap();
+            std::fs::write(dir.join(id).join("theme.toml"), body).unwrap();
+        }
+        let mut t = image_themes();
+        t.dirs.insert(0, dir.clone());
+        (t, dir)
+    }
+
+    const PARENT: &str = "[theme]\nid = \"parent\"\nextends = \"lume\"\n[systems.snes]\nicon_bg = \"#4f43ae\"\nicon_fg = \"#ffffff\"\nicon_sel_bg = \"#ffffff\"\nicon_sel_fg = \"#4f43ae\"\n";
+
+    #[test]
+    fn system_colors_inherit_one_key_at_a_time() {
+        let (t, _) = card_themes(
+            "sys-inherit",
+            &[
+                ("parent", PARENT),
+                ("child", "[theme]\nid = \"child\"\nextends = \"parent\"\n[systems.snes]\nicon_bg = \"#102030\"\n"),
+                // a general token of a child does not beat a system key of its parent
+                ("grandchild", "[theme]\nid = \"grandchild\"\nextends = \"child\"\n[tokens]\nicon_fg = \"#00ff00\"\n"),
+            ],
+        );
+        let c = t.load("child").unwrap();
+        assert!(c.notes.is_empty(), "{:?}", c.notes);
+        assert_eq!(c.system_color("snes", "icon_bg"), Color::rgb(0x10, 0x20, 0x30));
+        assert_eq!(c.system_color("snes", "icon_fg"), Color::rgb(0xff, 0xff, 0xff));
+        assert_eq!(c.system_color("snes", "icon_sel_bg"), Color::rgb(0xff, 0xff, 0xff));
+        assert_eq!(c.system_color("snes", "icon_sel_fg"), Color::rgb(0x4f, 0x43, 0xae));
+        let g = t.load("grandchild").unwrap();
+        assert_eq!(g.system_color("snes", "icon_fg"), Color::rgb(0xff, 0xff, 0xff));
+        assert_eq!(g.system_color("snes", "icon_bg"), Color::rgb(0x10, 0x20, 0x30));
+        assert_eq!(g.system_color("nes", "icon_fg"), Color::rgb(0, 0xff, 0));
+    }
+
+    #[test]
+    fn a_system_without_a_table_uses_the_general_tokens() {
+        let (t, _) = card_themes("sys-general", &[("parent", PARENT)]);
+        let p = t.load("parent").unwrap();
+        for k in SYSTEM_TOKENS {
+            assert_eq!(p.system_color("nes", k), p.color(k), "{k}");
+        }
+        // the Material themes bring no [systems]: every system has the general colors
+        let dark = t.load("material-dark").unwrap();
+        assert!(dark.systems.is_empty());
+        for k in SYSTEM_TOKENS {
+            assert_eq!(dark.system_color("snes", k), dark.color(k), "{k}");
+        }
+    }
+
+    #[test]
+    fn a_bad_system_entry_is_logged_and_does_not_refuse_the_theme() {
+        let (t, _) = card_themes(
+            "sys-bad",
+            &[
+                ("parent", PARENT),
+                (
+                    "child",
+                    "[theme]\nid = \"child\"\nextends = \"parent\"\n[systems.snes]\nicon_fg = \"blue\"\nicon_sel_bg = 3\nglow = \"#ffffff\"\n[systems.nes]\nicon_bg = \"#zzzzzz\"\n[systems.vectrex2000]\nicon_bg = \"#123456\"\n",
+                ),
+            ],
+        );
+        let t = t.with_catalog(["snes", "nes"].map(String::from));
+        let c = t.load("child").unwrap();
+        // invalid color: the inherited value (the parent's system key, else the general token)
+        assert_eq!(c.system_color("snes", "icon_fg"), Color::rgb(0xff, 0xff, 0xff));
+        assert_eq!(c.system_color("snes", "icon_sel_bg"), Color::rgb(0xff, 0xff, 0xff));
+        assert_eq!(c.system_color("nes", "icon_bg"), c.color("icon_bg"));
+        let errors: Vec<_> = c.notes.iter().filter(|n| n.severity == Severity::Error).map(|n| n.text.as_str()).collect();
+        assert_eq!(errors.len(), 3, "{errors:?}");
+        assert!(errors.iter().any(|e| e.contains("systems.snes.icon_fg") && e.contains("inherited")), "{errors:?}");
+        assert!(errors.iter().any(|e| e.contains("systems.nes.icon_bg")), "{errors:?}");
+        // unknown key and system outside the catalog: warnings; the system's colors still apply
+        let warnings: Vec<_> = c.notes.iter().filter(|n| n.severity == Severity::Warning).map(|n| n.text.as_str()).collect();
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("systems.snes.glow")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("vectrex2000") && w.contains("catalog")), "{warnings:?}");
+        assert_eq!(c.system_color("vectrex2000", "icon_bg"), Color::rgb(0x12, 0x34, 0x56));
+        assert!(!c.systems["snes"].contains_key("glow"));
+        // and it is the chosen theme, not the default one
+        assert_eq!(t.load_or_default("child").id, "child");
+    }
+
+    #[test]
+    fn every_catalog_system_of_the_image_themes_is_known() {
+        let catalog = lume_core::catalog::Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
+        let t = image_themes().with_catalog(catalog.systems.iter().map(|s| s.id.clone()));
+        for id in t.list() {
+            let th = t.load(&id).unwrap();
+            assert!(th.notes.is_empty(), "{id}: {:?}", th.notes);
+        }
+    }
+
+    #[test]
+    fn a_colored_logo_wins_over_the_mask_of_the_same_theme() {
+        let (t, card) = card_themes("icon-color", &[("parent", PARENT), ("child", "[theme]\nid = \"child\"\nextends = \"parent\"\n")]);
+        let icons = card.join("child/icons");
+        std::fs::create_dir_all(&icons).unwrap();
+        for f in ["snes.png", "snes.color.png", "nes.png"] {
+            std::fs::write(icons.join(f), b"png").unwrap();
+        }
+        assert_eq!(t.icon_file("child", "snes"), Some(IconFile::Color(icons.join("snes.color.png"))));
+        assert_eq!(t.icon_file("child", "nes"), Some(IconFile::Mask(icons.join("nes.png"))));
+        assert_eq!(t.icon_file("child", "gb"), None);
+        assert_eq!(t.icon_file("child", "../snes"), None);
+        assert_eq!(t.icon_file("child", "snes").unwrap().path(), icons.join("snes.color.png"));
+    }
+
+    #[test]
+    fn logo_lookup_walks_the_extends_chain() {
+        let (t, card) = card_themes("icon-chain", &[("parent", PARENT), ("child", "[theme]\nid = \"child\"\nextends = \"parent\"\n")]);
+        let child = card.join("child/icons");
+        let parent = card.join("parent/icons");
+        let default = card.join("lume/icons");
+        for d in [&child, &parent, &default] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        // the child's mask comes before the parent's colored logo (theme order first)
+        std::fs::write(child.join("snes.png"), b"png").unwrap();
+        std::fs::write(parent.join("snes.color.png"), b"png").unwrap();
+        // only in the parent, only in the default theme
+        std::fs::write(parent.join("nes.color.png"), b"png").unwrap();
+        std::fs::write(default.join("gb.png"), b"png").unwrap();
+        assert_eq!(t.icon_file("child", "snes"), Some(IconFile::Mask(child.join("snes.png"))));
+        assert_eq!(t.icon_file("child", "nes"), Some(IconFile::Color(parent.join("nes.color.png"))));
+        assert_eq!(t.icon_file("child", "gb"), Some(IconFile::Mask(default.join("gb.png"))));
+        // the parent alone sees its own colored logo
+        assert_eq!(t.icon_file("parent", "snes"), Some(IconFile::Color(parent.join("snes.color.png"))));
     }
 
     #[test]

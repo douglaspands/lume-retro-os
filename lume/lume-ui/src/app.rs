@@ -403,7 +403,7 @@ impl<S: SystemAdapter> App<S> {
         let card = p.storage.join("system/lume");
         let settings_path = card.join("settings.toml");
         let settings = Settings::load(&settings_path);
-        let themes = Themes::new(&card, &p.share);
+        let themes = Themes::new(&card, &p.share).with_catalog(catalog.systems.iter().map(|s| s.id.clone()));
         let theme = themes.load_or_default(&settings.theme);
         let cache = theme.num("cache_bytes") as usize;
         let lib = Library::load(&card, &catalog);
