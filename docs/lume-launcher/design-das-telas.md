@@ -186,4 +186,69 @@ Regras desenhadas:
 - Favoritos guardam o caminho da ROM. Se a ROM for movida, o favorito quebra; definir como tratar.
 - A tela de Configurações é do launcher ou chama a do dArkOS?
 
+## Telas de carregamento com barra de progresso (change `launcher-adjustments`, tarefa 5.1; P-100)
+
+Protótipo: `prototipo/carregamento.html` (servir a pasta `prototipo/` por HTTP). Parâmetros da URL: `?tela=boot|load|exit|power|task&barra=etapas|bytes|indet&tarefa=fsck|trim|index|push|migrate&acao=off|reboot&tema=lume|material-escuro|material-claro&idioma=pt|en|es&res=640x480|854x480|720x720&progresso=0..100&limpo`. Sem `barra`, a tela abre com a barra recomendada; sem `progresso`, o progresso é simulado (cerca de 6 s até o fim, 1 s cheio e recomeça); com `progresso=N` a tela fica congelada nesse ponto (para a régua). `limpo` deixa só a tela, sem a barra de ferramentas. Na barra de ferramentas: Tela, Barra (só os tipos possíveis naquela tela, com "(recomendada)"), Tarefa, Ação, Tema, Idioma, Resolução, Animar e o controle de Progresso. No console do navegador, `ldMeasure()` devolve os retângulos da régua.
+
+**Desenho comum das cinco telas:** fundo `bg` do tema, tudo centrado na vertical e na horizontal; a barra tem 24 em (384 px) x 0,75 em (12 px), trilho `muted` a 30% e preenchimento `accent`, cantos redondos (como a barra do Brilho, mais grossa). Embaixo da barra, uma linha de 19,2 px (`--fs-s`): à esquerda o texto da etapa em `muted` (com reticências se não couber), à direita o número em `fg` (`2/3` nas etapas com nome, `50%` nos bytes, vazio na indeterminada). Embaixo, a linha dos bytes (`270 MB de 540 MB`, com a vírgula ou o ponto do idioma), que guarda a altura mesmo vazia para a barra ficar no mesmo lugar em qualquer tipo. A barra indeterminada é um trecho de 30% que corre da esquerda para a direita em 1,6 s.
+
+**Os três tipos de barra:**
+- **Por etapas:** a barra enche pela fração das etapas **concluídas** (na etapa 2 de 3 ela está em 1/3), o texto diz a etapa atual. Redesenha só quando a etapa muda: é o tipo mais barato.
+- **Por bytes:** a barra enche pela fração dos bytes, com a porcentagem e "X MB de Y MB". Precisa de um total conhecido antes e de uma leitura periódica (a tela redesenha algumas vezes por segundo).
+- **Indeterminada:** não mede nada; o trecho corre sem parar enquanto a espera dura. Precisa de animação contínua (custo de CPU e bateria a cada quadro) e não diz quanto falta.
+
+### As cinco telas e a recomendação
+
+| Tela | URL de exemplo | Tipos oferecidos | Recomendação e motivo |
+| :--- | :--- | :--- | :--- |
+| 1. Inicialização do sistema | `carregamento.html?tela=boot` | etapas, indeterminada | **Por etapas:** o boot já registra as etapas (sistema, cartão montado, serviços, launcher), em número fixo; não há bytes para medir, e a animação da indeterminada gastaria CPU no caminho do boot (P-58). Marca: a palavra "lume" com o ponto `accent`, sem imagem para carregar. |
+| 2. Carregamento do jogo | `carregamento.html?tela=load` | etapas, bytes, indeterminada | **Por etapas:** são as três que o `lume-run` sabe (emulador aberto, jogo carregado, primeiro quadro pelo contador de quadros, tarefa 5.2); a maioria dos jogos carrega em menos de 1 s. Por bytes seria possível só com a leitura do RetroArch no `/proc/<pid>/io` contra o tamanho do arquivo, e não é linear em `.zip`/`.chd`. Capa (no protótipo, blocos desenhados), nome do jogo e do console. |
+| 3. Finalização do jogo | `carregamento.html?tela=exit` | etapas, bytes, indeterminada | **Por etapas:** salvar o jogo (SRAM), gravar no cartão (`sync`), voltar ao launcher. Por bytes seria a queda do `Dirty` + `Writeback` do `/proc/meminfo` durante o `sync`, mas a SRAM tem poucos KB e o `sync` costuma ser curto. |
+| 4. Desligar e reiniciar | `carregamento.html?tela=power` e `...&acao=reboot` | etapas, indeterminada | **Por etapas:** fechar os apps, gravar no cartão, desmontar o cartão; o fim da sessão publica cada uma (5.2). Título "Desligando…" ou "Reiniciando…" (os mesmos textos do menu do sistema), ícone de energia em `accent`. |
+| 5. Tarefa demorada | `carregamento.html?tela=task&tarefa=…` | depende da tarefa (abaixo) | Título = nome da tarefa (28 px); embaixo, "Não desligue o aparelho." em `muted`. |
+
+Tipo recomendado para cada tarefa demorada (o que cada uma consegue medir):
+
+| Tarefa | `tarefa=` | Tipos oferecidos | Recomendação e motivo |
+| :--- | :--- | :--- | :--- |
+| Verificação do cartão | `fsck` | etapas, indeterminada | **Por etapas, uma por partição** ("Partição 2 de 3"): o número de partições é conhecido; o `fsck.vfat`/`fsck.exfat` não publica fração (o `e2fsck -C` publica, só na ext4). |
+| Otimização do cartão (TRIM) | `trim` | etapas, indeterminada | **Indeterminada, com a partição no texto:** o `fstrim` não publica nada, e quase todo o tempo fica na partição grande das ROMs, então a barra por partição ficaria parada em 2/3. |
+| Indexação das listas | `index` | etapas, indeterminada | **Por etapas, uma por pasta de console** ("Pasta 5 de 18"): a lista de pastas é conhecida antes de começar. |
+| `push` (atualização recebida) | `push` | etapas, bytes, indeterminada | **Por bytes:** o tamanho total vem antes da cópia; as etapas (receber, conferir, instalar) ficam como alternativa. |
+| Migrações | `migrate` | etapas, indeterminada | **Por etapas, uma por migração** ("Etapa 2 de 4"): a lista de migrações pendentes é conhecida. |
+
+### Régua a 640x480
+
+Medido no protótipo a 640x480, escala 1:1 (`limpo`), em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage`, dividido pela escala; origem no canto superior esquerdo; 1em = 16 px), tema `lume`, pt-BR, `progresso=50`. O tamanho de fonte é o computado. A barra fica no mesmo y para os três tipos de uma tela.
+
+| Elemento | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Barra (todas as telas) | 128 | ver abaixo | 384 | 12 | trilho `muted` a 30%, preenchimento `accent`, raio 1em |
+| Texto da etapa (todas) | 128 | barra + 21,6 | até 384 − número − 19,2 | 24 | 19,2 px, `muted`, reticências |
+| Número (`2/3`, `50%`) | 480,2 (`2/3`) / 468,3 (`50%`) | idem | 31,8 / 43,7 | 24 | 19,2 px, `fg`, números tabulares, alinhado à direita em x 512 |
+| Linha dos bytes | 128 | barra + 45,6 | 384 | 24 | 19,2 px, `muted`; vazia nos outros tipos, mas com a altura guardada |
+| **1. Boot:** marca "lume" | 226,9 | 162,4 | 186,3 | 61,6 | 56 px peso 800, `fg`; ponto `accent` de 0,42 em |
+| 1. Boot: barra | 128 | 248 | 384 | 12 | texto em y 269,6 ("Iniciando os serviços", 190,9 px; es 200,6 px) |
+| **2 e 3. Jogo:** capa | 268 | 88,7 | 104 | 136 | `tile-bg-opaque`, raio `radius-tile`, sombra |
+| 2 e 3. Jogo: nome | 204,3 | 240,1 | 231,4 | 33,6 | 28 px (`--fs-l`) peso 600, `fg`, uma linha com reticências |
+| 2 e 3. Jogo: console | 227,3 | 273,7 | 185,5 | 24 | 19,2 px, `muted` |
+| 2 e 3. Jogo: barra | 128 | 321,7 | 384 | 12 | texto em y 343,3; bytes em y 367,3 |
+| **4. Desligar:** ícone | 292 | 140,7 | 56 | 56 | traço `accent` |
+| 4. Desligar: título | 230,1 | 212,1 | 179,8 | 33,6 | 28 px peso 600 ("Desligando…"; es "Reiniciando…" 184,4) |
+| 4. Desligar: barra | 128 | 269,7 | 384 | 12 | texto em y 291,3 |
+| **5. Tarefa:** título | 129 (`push`, 382 de largura) / 179,9 (`index`, 280,1) | 160,6 | até 576 | 33,6 | 28 px peso 600, centrado |
+| 5. Tarefa: barra | 128 | 218,2 | 384 | 12 | texto em y 239,8; bytes em y 263,8 |
+| 5. Tarefa: "Não desligue o aparelho." | 206,5 | 310,8 | 227 | 24 | 19,2 px, `muted` |
+
+Larguras de texto conferidas nos três idiomas: o maior texto de etapa tem 269,3 px a 19,2 px (cabe ao lado do número nos 384 px); o maior título tem 403,4 px a 28 px (pt "Atualizando as configurações"; es "Recibiendo una actualización" 396,5 px), dentro dos 576 px úteis. A 854x480 (1em = 16 px) o bloco fica igual e centrado; a 720x720 (1em = 18 px) tudo cresce 1,125x e fica centrado na altura. Varredura no navegador (1008 combinações: as 5 telas, as 5 tarefas, os 3 tipos de barra, os 3 idiomas, as 3 resoluções, temas `lume` e Material escuro; o Material claro só troca as cores do escuro): nenhum texto cortado e nenhum conteúdo maior que a tela. Vistos na tela: boot (`lume`, pt), reiniciar (Material claro, es) e `push` por bytes (Material escuro, 720x720).
+
+Regras desenhadas:
+- **Nada novo no caminho do boot (P-58):** a tela 1 usa só as etapas que o boot já registra e só redesenha quando uma etapa muda.
+- **Sem tela preta entre as telas:** o carregamento do jogo fica até o primeiro quadro, e a finalização fica até o launcher desenhar.
+- **Bateria:** a barra por etapas é a recomendada sempre que há etapas, por redesenhar só na troca de etapa; a indeterminada fica para quando não há o que medir (TRIM).
+- Textos novos no `src/i18n.js` com o prefixo `ld_` (en, pt, es); "Desligando…" e "Reiniciando…" reaproveitam `off1` e `reboot1`.
+
+| Aprovação do usuário no navegador a 640x480 | pendente (tela a tela, com o tipo de barra de cada uma) |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
