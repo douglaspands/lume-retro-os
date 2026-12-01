@@ -11,11 +11,14 @@
   /* Bluetooth (launcher-adjustments 7.1, simulated). On the device: BlueZ (bluetoothctl or D-Bus), called on demand
      only, no resident process in the launcher. type: 'audio' (headphones, speakers: A2DP sink) | 'gamepad' | 'other'.
      Device names are made up. Only one audio device is connected at a time (one ALSA output, bluez-alsa, task 7.2). */
-  const BT = { on: true, SCAN_S: 15 };
-  const DEVS = [{ id: 'aa01', n: 'Fone sem fio', type: 'audio', conn: true }, { id: 'aa02', n: 'Controle', type: 'gamepad', conn: false }];
+  /* lastAudio: the headphones connected last, reconnected by themselves when Bluetooth turns on (with every paired
+     controller). Pairings are kept on the card (task 7.4), so they survive a reboot. */
+  const BT = { on: true, SCAN_S: 15, lastAudio: 'aa01' };
+  /* away: switched off or out of range, so a reconnect attempt gives up (prototype only) */
+  const DEVS = [{ id: 'aa01', n: 'Fone sem fio', type: 'audio', conn: true }, { id: 'aa02', n: 'Controle', type: 'gamepad', conn: false, away: true }];
   const NEARBY = [{ id: 'bb01', n: 'Teclado mini', type: 'other', at: 2, fail: true }, { id: 'bb02', n: 'Controle sem fio', type: 'gamepad', at: 3 },
     { id: 'bb03', n: 'Fone esportivo', type: 'audio', at: 5 }, { id: 'bb04', n: 'Caixa de som', type: 'audio', at: 8 }, { id: 'bb05', n: 'Relógio', type: 'other', at: 11 }];
-  const btLink = d => { if (d.type === 'audio') DEVS.forEach(x => { if (x.type === 'audio') x.conn = false; }); d.conn = true; };
+  const btLink = d => { if (d.type === 'audio') { DEVS.forEach(x => { if (x.type === 'audio') x.conn = false; }); BT.lastAudio = d.id; } d.conn = true; };
   /* discovery for SCAN_S seconds: onFound(device) as each one answers, onTick(secondsLeft), onDone(); returns stop() */
   function btScan(onFound, onTick, onDone) {
     let s = 0; const seen = new Set(DEVS.map(d => d.id));
@@ -35,8 +38,21 @@
   }
   function btConnect(id, onDone) { setTimeout(() => { const d = DEVS.find(x => x.id === id); if (d) btLink(d); onDone(!!d); }, 1000); }
   const btDisconnect = id => { const d = DEVS.find(x => x.id === id); if (d) d.conn = false; };
-  const btForget = id => { const i = DEVS.findIndex(x => x.id === id); if (i >= 0) DEVS.splice(i, 1); };
+  const btForget = id => { const i = DEVS.findIndex(x => x.id === id); if (i >= 0) DEVS.splice(i, 1); if (BT.lastAudio === id) BT.lastAudio = null; };
+  /* forget all: erases every pairing, in BlueZ and on the card (task 7.4) */
+  const btForgetAll = () => { DEVS.length = 0; BT.lastAudio = null; };
   const btPower = on => { BT.on = on; if (!on) DEVS.forEach(d => { d.conn = false; }); };
+  /* after Bluetooth (or the console) turns on: reconnect the last headphones and every paired controller.
+     onStart(ids) at once, onDone(id, ok) per device; a device that is away gives up after a few seconds. Returns stop(). */
+  function btReconnect(onStart, onDone) {
+    const ids = DEVS.filter(d => !d.conn && (d.type === 'gamepad' || d.id === BT.lastAudio)).map(d => d.id);
+    onStart(ids);
+    const timers = ids.map((id, i) => setTimeout(() => {
+      const d = DEVS.find(x => x.id === id); const ok = !!d && BT.on && !d.away;
+      if (ok) btLink(d); onDone(id, ok);
+    }, DEVS.find(x => x.id === id).away ? 6000 : 1800 + i * 700));
+    return () => timers.forEach(clearTimeout);
+  }
 
   /* inicia a amostragem de CPU/memória; devolve o valor atual e uma função para parar */
   function startMetrics(onTick) {
@@ -53,7 +69,7 @@
     return { value: s, stop: () => clearInterval(timer) };
   }
 
-  Lume.system = { wifi: { networks: NETS }, bt: { devices: DEVS, state: BT, nearby: NEARBY, scan: btScan, pair: btPair, connect: btConnect, disconnect: btDisconnect, forget: btForget, power: btPower, link: btLink }, startMetrics };
+  Lume.system = { wifi: { networks: NETS }, bt: { devices: DEVS, state: BT, nearby: NEARBY, scan: btScan, pair: btPair, connect: btConnect, disconnect: btDisconnect, forget: btForget, forgetAll: btForgetAll, power: btPower, reconnect: btReconnect, link: btLink }, startMetrics };
 
   /* launcher-adjustments 6.1 · simulated Wi-Fi backend. On the device: nmcli as user `game` or the root helper
      lume-netd (task 6.2), called from a thread with a timeout, hence the callbacks. The password is only passed by

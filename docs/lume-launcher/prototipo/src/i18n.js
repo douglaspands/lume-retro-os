@@ -148,7 +148,17 @@
       bt_connect: 'Conectar', bt_disconnect: 'Desconectar', bt_forget: 'Esquecer', bt_forgetAsk: 'Para usar de novo, será preciso parear.', bt_forgotten: 'Aparelho esquecido',
       bt_offNote: 'Ligue o Bluetooth para ver e parear aparelhos.', bt_scanNote: 'A busca dura 15 s; fones aparecem primeiro.', bt_stopNote: 'A para parar a busca.',
       bt_failNote: 'Não pareou. Deixe o aparelho em modo de pareamento e tente de novo.', bt_failToast: 'Não foi possível parear',
-      bt_padNote: 'Um controle conectado vira o próximo jogador.', bt_padToast: 'Controle: próximo jogador', bt_audioNote: 'Conectado, o som vai para o fone.'
+      bt_padNote: 'Um controle conectado vira o próximo jogador.', bt_padToast: 'Controle: próximo jogador', bt_audioNote: 'Conectado, o som vai para o fone.',
+      bt_pairAudio: 'Parear fone', bt_pairPad: 'Parear controle',
+      bt_pmStepAudio: 'Coloque o fone em modo de pareamento.', bt_pmStepPad: 'Coloque o controle em modo de pareamento.',
+      bt_pmHowAudio: 'Em geral: segure o botão de ligar ou do Bluetooth até a luz piscar.', bt_pmHowPad: 'Em geral: segure o botão de parear até a luz piscar rápido.',
+      bt_pmNone: 'Nada encontrado. Coloque em modo de pareamento e tente de novo.', bt_retry: 'Tentar de novo',
+      bt_pairAudioNote: 'Pareia o primeiro fone em modo de pareamento, sem escolher na lista.', bt_pairPadNote: 'Pareia o primeiro controle em modo de pareamento, sem escolher na lista.',
+      bt_reconnecting: 'Reconectando…', bt_onNote: 'Ao ligar, reconecta sozinho o último fone e os controles.',
+      bt_reconnectNote: 'Reconectando sozinho. Os pareamentos ficam no cartão, mesmo depois de reiniciar.',
+      bt_forgetAll: 'Esquecer todos os aparelhos', bt_forgetAllYes: 'Esquecer todos',
+      bt_forgetAllAsk: 'Apaga os {n} pareamentos do console e do cartão; cada aparelho precisará ser pareado de novo.',
+      bt_forgetAllNote: 'Os pareamentos ficam no cartão. Esquecer todos recomeça do zero.', bt_forgotAll: 'Todos os aparelhos esquecidos'
     },
     'en': {
       bt_paired: 'Paired', bt_found: 'Found', bt_scan: 'Search for devices', bt_scanning: 'Searching…', bt_wait: 'Waiting for devices…', bt_none: 'No devices found',
@@ -157,7 +167,17 @@
       bt_connect: 'Connect', bt_disconnect: 'Disconnect', bt_forget: 'Forget', bt_forgetAsk: 'You will need to pair it again to use it.', bt_forgotten: 'Device forgotten',
       bt_offNote: 'Turn Bluetooth on to see and pair devices.', bt_scanNote: 'The search lasts 15 s; headphones come first.', bt_stopNote: 'A to stop the search.',
       bt_failNote: 'Pairing failed. Put the device in pairing mode and try again.', bt_failToast: 'Could not pair',
-      bt_padNote: 'A connected controller becomes the next player.', bt_padToast: 'Controller: next player', bt_audioNote: 'When connected, sound goes to the headphones.'
+      bt_padNote: 'A connected controller becomes the next player.', bt_padToast: 'Controller: next player', bt_audioNote: 'When connected, sound goes to the headphones.',
+      bt_pairAudio: 'Pair headphones', bt_pairPad: 'Pair controller',
+      bt_pmStepAudio: 'Put the headphones in pairing mode.', bt_pmStepPad: 'Put the controller in pairing mode.',
+      bt_pmHowAudio: 'Usually: hold the power or Bluetooth button until the light blinks.', bt_pmHowPad: 'Usually: hold the pairing button until the light blinks fast.',
+      bt_pmNone: 'Nothing found. Put it in pairing mode and try again.', bt_retry: 'Try again',
+      bt_pairAudioNote: 'Pairs the first headphones in pairing mode, no list to pick from.', bt_pairPadNote: 'Pairs the first controller in pairing mode, no list to pick from.',
+      bt_reconnecting: 'Reconnecting…', bt_onNote: 'When on, it reconnects the last headphones and the controllers.',
+      bt_reconnectNote: 'Reconnecting by itself. Pairings stay on the card, even after a restart.',
+      bt_forgetAll: 'Forget all devices', bt_forgetAllYes: 'Forget all',
+      bt_forgetAllAsk: 'Erases the {n} pairings from the console and the card; each device will need to be paired again.',
+      bt_forgetAllNote: 'Pairings stay on the card. Forget all to start over.', bt_forgotAll: 'All devices forgotten'
     },
     'es': {
       bt_paired: 'Vinculados', bt_found: 'Encontrados', bt_scan: 'Buscar dispositivos', bt_scanning: 'Buscando…', bt_wait: 'Esperando dispositivos…', bt_none: 'Ningún dispositivo encontrado',
@@ -166,7 +186,17 @@
       bt_connect: 'Conectar', bt_disconnect: 'Desconectar', bt_forget: 'Olvidar', bt_forgetAsk: 'Para usarlo de nuevo habrá que vincularlo.', bt_forgotten: 'Dispositivo olvidado',
       bt_offNote: 'Activa el Bluetooth para ver y vincular dispositivos.', bt_scanNote: 'La búsqueda dura 15 s; los auriculares salen primero.', bt_stopNote: 'A para detener la búsqueda.',
       bt_failNote: 'No se vinculó. Pon el dispositivo en modo de vinculación e inténtalo de nuevo.', bt_failToast: 'No se pudo vincular',
-      bt_padNote: 'Un mando conectado pasa a ser el siguiente jugador.', bt_padToast: 'Mando: siguiente jugador', bt_audioNote: 'Conectados, el sonido va a los auriculares.'
+      bt_padNote: 'Un mando conectado pasa a ser el siguiente jugador.', bt_padToast: 'Mando: siguiente jugador', bt_audioNote: 'Conectados, el sonido va a los auriculares.',
+      bt_pairAudio: 'Vincular auriculares', bt_pairPad: 'Vincular mando',
+      bt_pmStepAudio: 'Pon los auriculares en modo de vinculación.', bt_pmStepPad: 'Pon el mando en modo de vinculación.',
+      bt_pmHowAudio: 'Normalmente: mantén el botón de encendido o de Bluetooth hasta que la luz parpadee.', bt_pmHowPad: 'Normalmente: mantén el botón de vincular hasta que la luz parpadee rápido.',
+      bt_pmNone: 'No se encontró nada. Ponlo en modo de vinculación e inténtalo de nuevo.', bt_retry: 'Reintentar',
+      bt_pairAudioNote: 'Vincula los primeros auriculares en modo de vinculación, sin elegir en la lista.', bt_pairPadNote: 'Vincula el primer mando en modo de vinculación, sin elegir en la lista.',
+      bt_reconnecting: 'Reconectando…', bt_onNote: 'Al activarlo, reconecta solo los últimos auriculares y los mandos.',
+      bt_reconnectNote: 'Reconectando solo. Los vínculos se guardan en la tarjeta, incluso al reiniciar.',
+      bt_forgetAll: 'Olvidar todos los dispositivos', bt_forgetAllYes: 'Olvidar todos',
+      bt_forgetAllAsk: 'Borra los {n} vínculos de la consola y de la tarjeta; habrá que vincular cada dispositivo de nuevo.',
+      bt_forgetAllNote: 'Los vínculos se guardan en la tarjeta. Olvidar todos empieza de cero.', bt_forgotAll: 'Todos los dispositivos olvidados'
     }
   };
   for (const l in BT) Object.assign(dict[l], BT[l]);
