@@ -11,6 +11,7 @@ Lume.themes.register({
     'tile-bg': '#F3EDF7', 'tile-bg-sel': '#E6E0E9', 'tile-bg-opaque': '#F3EDF7',
     'panel-bg': '#ECE6F0', 'panel-bg-opaque': '#ECE6F0',
     'sel-bg': '#E8DEF8', 'sel-fg': '#1D192B',
-    'toast-bg': '#322F35', 'toast-fg': '#F5EFF7'
+    'toast-bg': '#322F35', 'toast-fg': '#F5EFF7',
+    'warn': '#B3261E', 'caution': '#8B5000'                                  /* M3 error (light); amber tone 40 */
   }
 });

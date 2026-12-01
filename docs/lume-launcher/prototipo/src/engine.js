@@ -50,6 +50,9 @@
   /* device-fixes 4.1 · D12: the learned limit is NOT drawn (the red dot was dropped by the user, 2026-11-18); it only lives in the log.
      BL.stick keeps the edge line up for the ruler (?tela=edge). */
   const BL = { stick: false };
+  /* launcher-adjustments 2.4: brightness risk zone (src/bri-risk.js); &nivel=N sets the level for review (not saved) */
+  const BR = window.Lume.briRisk;
+  if (BR.R.level) P.bri = BR.R.level * 10;
   /* device-fixes 4.1 · D5 card panel (simulated; on the device it reads statvfs, last-trim and last-check, keyed by boot number) */
   const CARD = { boot: 152, free: '58,4 GB', trim: 150, check: 140, run: 'idle', out: 'ok', bytes: '1,2 GB', pending: false };
   if (['idle', 'running', 'ok', 'fail'].includes(QS.get('cartao'))) { CARD.run = QS.get('cartao'); if (CARD.run === 'fail') CARD.out = 'fail'; }
@@ -93,6 +96,7 @@
       <label title="Estado 'hora nunca acertada': o relógio não aparece. Também &hora=nunca (ou &hora=HH:MM para congelar a hora)"><input type="checkbox" id="tnever"> Hora nunca acertada</label>
       <label title="Cartão (4.1): estado do 'Otimizar agora'. Também ?cartao=idle|running|ok|fail">Cartão <select id="cardst"><option value="idle">ocioso</option><option value="running">otimizando</option><option value="ok">ok (bytes)</option><option value="fail">falha</option></select></label>
       <label title="Atalhos: F1 (toque = menu do sistema, segurar = dica), F2/F3 (Fn+Volume), F4 (Fn+Select)"><button id="fntap" type="button">Fn toque</button> <button id="fnhold" type="button" title="Segure o botão do mouse para ver a dica">Fn segurar</button> <button id="fnup" type="button">Fn+Vol ▲</button> <button id="fndn" type="button">Fn+Vol ▼</button> <button id="fnrep" type="button">Fn+Select</button></label>
+      ${BR.toolsHtml()}
       <label title="Inventa save states (com miniatura) em alguns jogos que não têm, para avaliar a tela"><input type="checkbox" id="demo"> Save states de demonstração</label>
       <label title="Mostra a tela no tamanho físico aproximado de 3,5 polegadas, para avaliar legibilidade"><input type="checkbox" id="real"> Tamanho real 3,5″</label>
       <label title="Densidade de pixels do seu monitor (ex.: 24″ Full HD ≈ 92, 27″ QHD ≈ 109)">ppi do monitor <input type="number" id="ppi" min="50" max="400"></label>
@@ -526,7 +530,7 @@
   let edgeT;
   function renderEdge() {
     const l = lvl();
-    $('#o-edge').innerHTML = `<span class="en">${l}</span><div class="etrack"><i style="height:${l * 10}%"></i></div>`;
+    $('#o-edge').innerHTML = BR.edgeHtml(l);      // 2.4: risk zone (A colour, B dot) or the plain line
   }
   function showEdge() {                              // the line on the left edge (Fn+Volume); stays up with ?tela=edge for the ruler
     renderEdge(); $('#o-edge').classList.add('on'); clearTimeout(edgeT);
@@ -535,7 +539,7 @@
   function fnVolume(dir) {
     if (S.fnm) return;                               // brightness is ignored under the system menu
     hideHint();                                      // a brightness event hides the Fn hold hint
-    P.bri = Math.max(10, Math.min(100, lvl() * 10 + dir * 10)); save('bri', P.bri); applyBri(); showEdge();
+    P.bri = Math.max(10, Math.min(100, lvl() * 10 + dir * 10)); save('bri', P.bri); applyBri(); showEdge(); BR.syncLevel(lvl());
     if (S.screen === 'set') renderSettings();
   }
   function reportFailure(ms) {                       // Fn+Select: "the screen failed now"; the limit (log only) drops one level below the current
@@ -621,7 +625,7 @@
       <div class="row act${i === 1 ? ' sel' : ''}"><span>${t('checkNext')}</span><span class="st">${CARD.pending ? t('checkSet') : ''}</span></div>`;
   }
   function briPanel(i) {
-    return `<h3>${t('bri')}</h3><div class="big">${P.bri}%</div>${bar(P.bri)}` +
+    return `<h3>${t('bri')}</h3><div class="big${BR.bigCls(P.bri)}">${P.bri}%</div>${BR.barHtml(P.bri)}` +
       `<div class="row act${i === 0 ? ' sel' : ''}"><span>${t('resetLearn')}</span></div><p class="note">${t('adj')}</p>`;
   }
 
@@ -910,6 +914,8 @@
     $('#fnhold').onmouseup = $('#fnhold').onmouseleave = () => { if (fnShown) { hideHint(); fnShown = false; } };
     $('#fnup').onclick = () => fnVolume(1); $('#fndn').onclick = () => fnVolume(-1); $('#fnrep').onclick = () => reportFailure();
     addEventListener('resize', applyRes);
+    /* 2.4 review controls: risk-zone variation, colour, current level, threshold */
+    BR.bindTools(stage, () => lvl(), v => { P.bri = v * 10; applyBri(); }, () => { if (S.screen === 'set') renderSettings(); if ($('#o-edge').classList.contains('on')) renderEdge(); });
   }
   /* ?tela=<name> jumps straight to a 4.1 screen, for the ruler and for review */
   function demoScreen(n) {
@@ -936,7 +942,7 @@
     else if (n === 'sys-reboot' || n === 'sys-power') { openSys(); S.fnm.confirm = { kind: n === 'sys-reboot' ? 'reboot' : 'power', i: 1 }; renderSys(); }
     else if (n === 'sys-grid' || n === 'sys-sheet') { S.dock = 1; openGames(); if (n === 'sys-sheet') openMenu(); openSys(); }   // over the game grid / over an open game sheet
     else if (n === 'hold') showHint();
-    else if (n === 'edge') { BL.stick = true; P.bri = 80; applyBri(); showEdge(); }
+    else if (n === 'edge') { BL.stick = true; P.bri = BR.R.level ? BR.R.level * 10 : 80; applyBri(); showEdge(); }
     else if (n === 'report') { P.bri = 80; applyBri(); reportFailure(3600000); }
     const cs = $('#cardst'); if (cs) cs.value = CARD.run;
   }
@@ -959,6 +965,7 @@
     im.dataset.fb = '1'; im.src = art(Object.assign({}, g, { img: null }));
   }, true);
 
+  BR.apply(stage);
   buildDock(); bindTools(); applyBri(); applyTheme(); applyRes(); checkBattery();
   demoScreen(QS.get('tela'));
   /* the clock text only changes once a minute: redraw just when it did (the device redraws once a minute, screen on only) */

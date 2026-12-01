@@ -45,6 +45,8 @@
     /* grade de jogos e painéis */
     'tile-bg': '#ffffff18', 'tile-bg-sel': '#ffffff30', 'tile-bg-opaque': '#22262c', 'tile-border': '0',
     'panel-bg': '#1b1f25e6', 'panel-bg-opaque': '#1b1f25', 'panel-border': '0',
+    /* risk colours (launcher-adjustments 2.4): warn = red (the "Force close" red), caution = amber; the brightness risk zone uses one */
+    'warn': '#ff8a80', 'caution': '#ffb74d',
     /* efeitos (desligados no modo lite) */
     'blur': 'none', 't': '.2s'
   };
