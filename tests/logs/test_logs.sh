@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tarefa 5.5: logs.sh (configuração, descarga em lote e rotação) em busybox, com os
-# caminhos apontados para um diretório temporário. Também o ui_lang do lib.sh (idioma
-# das mensagens para o usuário, lido do user_language do RetroArch).
+# caminhos apontados para um diretório temporário. Also lib.sh's ui_lang (the language of
+# the messages for the user: the launcher's, from its settings.toml, as lume-ui reads it).
 set -u
 cd "$(dirname "$0")/../.."
 W=$(mktemp -d)
@@ -10,7 +10,7 @@ check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1${3:+ ($3)}"; FAI
 
 export LOGS_DIR=$W/storage/logs LOGS_RAM=$W/ram LOGS_CONF=$W/storage/system/etc/logs.conf
 export LOGS_MOUNT=/ FRONTEND_LOG=$W/frontend.log
-export RA_USER_CFG=$W/retroarch.cfg RA_FACTORY_CFG=$W/factory.cfg
+export LUME_SETTINGS=$W/settings.toml RA_FACTORY_CFG=$W/factory.cfg RA_USER=$W/retroarch.cfg
 . aports/lume-core/files/usr/libexec/lume/lib.sh
 . aports/lume-core/files/usr/libexec/lume/logs.sh
 mkdir -p "$LOGS_RAM" "$LOGS_DIR/boot" "$LOGS_DIR/hw" "$LOGS_DIR/metrics" "$LOGS_DIR/frontend" \
@@ -95,18 +95,31 @@ event test OK "no roms"
 logs_flush
 check "sem ROMS: evento fica na RAM" 'grep -q "no roms" $LOGS_RAM/events.pending && ! grep -q "no roms" $LOGS_DIR/events*.log'
 
-### Idioma das mensagens para o usuário (user_language do RetroArch)
-check "ui_lang: sem configuração, inglês" '[ "$(ui_lang)" = en ]'
+### Language of the messages for the user: the launcher's (launcher-adjustments 9.1)
+check "ui_lang: no settings and no factory config, English" '[ "$(ui_lang)" = en ]'
 echo 'user_language = "7"' > "$RA_FACTORY_CFG"
-check "ui_lang: padrão de fábrica pt_BR" '[ "$(ui_lang)" = pt ]'
-printf 'menu_driver = "ozone"\nuser_language = "3"\n' > "$RA_USER_CFG"
-check "ui_lang: escolha do usuário (espanhol) vence a fábrica" '[ "$(ui_lang)" = es ]'
-echo 'user_language = "0"' > "$RA_USER_CFG"
-check "ui_lang: inglês" '[ "$(ui_lang)" = en ]'
-echo 'user_language = "4"' > "$RA_USER_CFG"
-check "ui_lang: idioma sem texto (alemão) cai no inglês" '[ "$(ui_lang)" = en ]'
-echo 'user_language = "8"' > "$RA_USER_CFG"
-check "ui_lang: português de Portugal usa o texto em português" '[ "$(ui_lang)" = pt ]'
+check "ui_lang: setting missing, the build language (factory pt_BR)" '[ "$(ui_lang)" = pt ]'
+echo 'user_language = "8"' > "$RA_FACTORY_CFG"
+check "ui_lang: factory Portuguese of Portugal uses the Portuguese texts" '[ "$(ui_lang)" = pt ]'
+echo 'user_language = "4"' > "$RA_FACTORY_CFG"
+check "ui_lang: factory language without texts (German) falls back to English" '[ "$(ui_lang)" = en ]'
+echo 'user_language = "7"' > "$RA_FACTORY_CFG"
+printf 'battery_percent = false\n' > "$LUME_SETTINGS"
+check "ui_lang: settings without a language, the build language" '[ "$(ui_lang)" = pt ]'
+printf 'language = "xx"\n' > "$LUME_SETTINGS"
+check "ui_lang: invalid language, the build language" '[ "$(ui_lang)" = pt ]'
+printf 'theme = "x"\nlanguage = "es"\nbattery_percent = true\n' > "$LUME_SETTINGS"
+check "ui_lang: the launcher language (es) wins over the factory" '[ "$(ui_lang)" = es ]'
+printf 'language = "en"\n' > "$LUME_SETTINGS"
+check "ui_lang: the launcher in English over a pt build" '[ "$(ui_lang)" = en ]'
+printf 'language="pt"' > "$LUME_SETTINGS"
+check "ui_lang: no spaces and no final newline" '[ "$(ui_lang)" = pt ]'
+printf 'language = "es"\n' > "$LUME_SETTINGS"
+echo 'user_language = "7"' > "$RA_USER"
+export RA_USER_CFG=$RA_USER
+check "ui_lang: RetroArch's own user_language is not read" '[ "$(ui_lang)" = es ]'
+unset RA_USER_CFG
+rm -f "$LUME_SETTINGS" "$RA_FACTORY_CFG"
 
 ### Rastreio do frontend (trace/): descarga, teto no cartão e na RAM
 LOGS_MOUNT=/

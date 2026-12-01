@@ -121,25 +121,42 @@ cartão, a linha de fábrica que ainda não está no registro.
 - **Cartão novo** (arquivo nascido da cópia de fábrica): todos registrados como aplicados.
 
 O `user_language` fica de fora: só entra quando falta, para o idioma do build nunca trocar o
-escolhido (ver Idioma). As chaves fixas entram depois, então uma chave da placa que também é
+escolhido; quem o acerta é a reconciliação com o idioma do launcher (ver Idioma). As chaves fixas entram depois, então uma chave da placa que também é
 padrão de fábrica (`video_threaded`) fica sempre com o valor da placa. Sem cartão gravável,
 nada é aplicado. Custo por início: uma leitura do registro num `awk` por par de arquivos, nada
 gravado quando não há linha nova.
 
 ## Idioma
 
-O idioma da interface é o `user_language` do RetroArch, persistido em
-`ROMS/system/retroarch/retroarch.cfg`. No launcher, o item Idioma das Configurações grava o
-idioma dele (`ROMS/system/lume/settings.toml`) e também esse `user_language`; no RetroArch de
-reserva, o idioma é escolhido em Configurações → Usuário → Idioma. O padrão de fábrica vem do
-`--lang` do build (`lume build <alvo> --lang pt_BR`; sem ele, inglês) e fica na configuração
-de fábrica do usuário, não no `retroarch-lume.cfg`, para a escolha no menu valer. O idioma do
-build só chega a cartões novos (sem `ROMS/system/retroarch/`), pela configuração de fábrica. A
-escolha feita no menu nunca é sobrescrita, nem por um build com outro idioma: para trocar, use o menu. As mensagens do sistema para o usuário (como a
-tela de falha do frontend) seguem esse valor (`ui_lang` em `lib.sh`), com texto em
-inglês, português e espanhol; os outros idiomas caem no inglês. Os logs são sempre em
-inglês ([LOGS.md](LOGS.md)). Um frontend alternativo que tenha um idioma próprio não
-muda as mensagens do sistema.
+**O idioma vem do Lume.** O idioma que manda é o do launcher, o `language` de
+`ROMS/system/lume/settings.toml` (en, pt ou es), escolhido em Configurações → Idioma. O RetroArch
+sempre segue: o `user_language` do `retroarch.cfg` do usuário (persistido em
+`ROMS/system/retroarch/retroarch.cfg`) é regravado, com a mesma escrita atômica e uma linha no
+log, quando não corresponde ao idioma do launcher (en → 0, es → 3, pt → 7):
+
+- na troca em Configurações → Idioma;
+- ao subir o launcher (`lume-ui`);
+- antes de cada execução do RetroArch aberta pelo launcher (jogo ou menu, pelo `lume-run`).
+
+Isso cobre o `retroarch.cfg` restaurado de fábrica (`user_language = "0"`), o cartão vindo de
+outro console e uma troca feita fora do Lume: uma troca de idioma feita no próprio RetroArch
+(Configurações → Usuário → Idioma) vale só até o jogo seguinte, quando a reconciliação a desfaz.
+Já igual, nada é gravado. Sem `retroarch.cfg` ainda, nada é criado: o script do frontend faz o
+arquivo a partir da cópia de fábrica. No RetroArch de reserva (sem o launcher) não há
+reconciliação, e o idioma escolhido no menu dele vale até o launcher voltar.
+
+Sem `language` no `settings.toml` (cartão novo), o idioma do launcher é o do build: o `--lang`
+(`lume build <alvo> --lang pt_BR`; sem ele, inglês) fica no `user_language` da configuração de
+fábrica do usuário, não no `retroarch-lume.cfg`, e chega a cartões novos (sem
+`ROMS/system/retroarch/`) por essa cópia; o launcher lê o mesmo valor (7 e 8 → pt, 3 → es, os
+outros → en). O idioma escolhido no launcher nunca é sobrescrito,
+nem por um build com outro idioma.
+
+As mensagens do sistema para o usuário (como a tela de falha do frontend) seguem o idioma do
+launcher, da mesma fonte e com o mesmo padrão (`ui_lang` em `lib.sh`, que lê o
+`settings.toml` e não o `user_language`), com texto em inglês, português e espanhol. Os logs
+são sempre em inglês ([LOGS.md](LOGS.md)). Um frontend alternativo que tenha um idioma próprio
+não muda as mensagens do sistema.
 
 ## Exemplo
 

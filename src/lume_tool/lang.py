@@ -1,10 +1,10 @@
 """Default interface language, chosen at build time (`lume build <target> --lang <code>`).
 
 The value becomes RetroArch's factory `user_language` (factory/retroarch/retroarch.cfg, the
-user config seed, not the --appendconfig file). The user can still change it in the menu,
-and the choice is persisted. Without `--lang`, English.
-System messages for the user follow the same value (ui_lang in lib.sh); logs are always
-in English.
+user config seed, not the --appendconfig file). It is also the launcher's language while its
+settings.toml names none (lume-core Settings::load, ui_lang in lib.sh); once the user picks
+a language in the launcher, that one rules and RetroArch follows it (FRONTEND.md, Idioma).
+Without `--lang`, English. Logs are always in English.
 """
 
 from __future__ import annotations

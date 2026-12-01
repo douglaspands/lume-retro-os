@@ -29,14 +29,25 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The settings of the file; without a valid `language` in it, the build's language (the
+    /// factory RetroArch config, `lume build --lang`), English without one.
     pub fn load(path: &Path) -> Settings {
-        let mut s: Settings = std::fs::read_to_string(path)
-            .ok()
-            .and_then(|t| toml::from_str(&t).ok())
-            .unwrap_or_default();
-        if !LANGUAGES.contains(&s.language.as_str()) {
-            s.language = Settings::default().language;
-        }
+        Settings::load_or(path, || build_language(&crate::paths::retroarch_factory_cfg()))
+    }
+
+    /// `load` with the language used when the file names none (read only then).
+    pub fn load_or(path: &Path, default_language: impl FnOnce() -> &'static str) -> Settings {
+        let text = std::fs::read_to_string(path).ok();
+        let explicit = text
+            .as_deref()
+            .and_then(|t| toml::from_str::<toml::Table>(t).ok())
+            .and_then(|t| t.get("language").and_then(|v| v.as_str().map(String::from)))
+            .filter(|l| LANGUAGES.contains(&l.as_str()));
+        let mut s: Settings = text.and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
+        s.language = match explicit {
+            Some(l) => l,
+            None => default_language().into(),
+        };
         s
     }
 
@@ -52,6 +63,104 @@ pub fn retroarch_language(lang: &str) -> u32 {
         "es" => 3,
         "pt" => 7,
         _ => 0,
+    }
+}
+
+/// Launcher language of a RetroArch `user_language` value: 7 and 8 (Portuguese of Brazil and
+/// of Portugal) use the Portuguese texts, 3 the Spanish ones, any other value English. The
+/// same table as `ui_lang` in lib.sh.
+pub fn language_of_retroarch(value: u32) -> &'static str {
+    match value {
+        7 | 8 => "pt",
+        3 => "es",
+        _ => "en",
+    }
+}
+
+/// The `user_language` value of a RetroArch config text (`user_language = "N"`, quotes
+/// optional; the last line wins, as RetroArch reads it); None without a valid one.
+pub fn retroarch_language_in(text: &str) -> Option<u32> {
+    text.lines()
+        .filter_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            (k.trim() == "user_language").then(|| v.trim().trim_matches('"').parse().ok())?
+        })
+        .last()
+}
+
+/// The build's language: the `user_language` of the factory RetroArch config, English when
+/// the file or the line is missing.
+pub fn build_language(factory_cfg: &Path) -> &'static str {
+    let v = std::fs::read_to_string(factory_cfg).ok().and_then(|t| retroarch_language_in(&t));
+    language_of_retroarch(v.unwrap_or(0))
+}
+
+/// Writes `user_language` into the user's RetroArch config, atomically (every `user_language`
+/// line replaced in place, appended when missing), so the next game and the system messages
+/// follow the launcher language (lume-launcher D10).
+pub fn set_retroarch_language(cfg: &Path, value: u32) -> io::Result<()> {
+    let text = std::fs::read_to_string(cfg).unwrap_or_default();
+    let line = format!("user_language = \"{value}\"");
+    let mut found = false;
+    let mut out: Vec<String> = text
+        .lines()
+        .map(|l| {
+            if l.split('=').next().map(str::trim) == Some("user_language") {
+                found = true;
+                line.clone()
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    if !found {
+        out.push(line);
+    }
+    crate::atomic::write(cfg, (out.join("\n") + "\n").as_bytes())
+}
+
+/// What `reconcile_retroarch_language` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reconciled {
+    /// the config already had the launcher's value: nothing written
+    Equal,
+    /// no config yet: nothing written (the frontend script makes it from the factory copy,
+    /// which carries the build's language, the launcher's default)
+    NoConfig,
+    /// `user_language` rewritten (`from`: the old value, None when the line was missing)
+    Rewritten { from: Option<u32>, to: u32 },
+}
+
+/// The launcher language rules, RetroArch follows (launcher-adjustments 9.1): when the
+/// config's `user_language` is not the value of `lang` (a factory-restored config, a card
+/// from another console, a change made in RetroArch's own menu), it is rewritten with
+/// `set_retroarch_language`. Equal, nothing is written.
+pub fn reconcile_retroarch_language(cfg: &Path, lang: &str) -> io::Result<Reconciled> {
+    let text = match std::fs::read_to_string(cfg) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Reconciled::NoConfig),
+        Err(e) => return Err(e),
+    };
+    let want = retroarch_language(lang);
+    let have = retroarch_language_in(&text);
+    // the value of `lang` exactly: 8 (Portugal) is rewritten for a launcher in pt (7)
+    if have == Some(want) {
+        return Ok(Reconciled::Equal);
+    }
+    set_retroarch_language(cfg, want)?;
+    Ok(Reconciled::Rewritten { from: have, to: want })
+}
+
+/// `reconcile_retroarch_language` with its log line (one when it wrote or failed, none
+/// when equal), for the launcher start (lume-ui) and before each RetroArch run (lume-run).
+pub fn reconcile_and_log(program: &str, cfg: &Path, lang: &str) {
+    match reconcile_retroarch_language(cfg, lang) {
+        Ok(Reconciled::Rewritten { from, to }) => {
+            let from = from.map(|v| v.to_string()).unwrap_or_else(|| "none".into());
+            crate::log::line(program, &format!("RetroArch user_language {from} -> {to} (launcher language {lang})"));
+        }
+        Ok(_) => {}
+        Err(e) => crate::log::line(program, &format!("RetroArch language not reconciled: {e}")),
     }
 }
 
@@ -85,6 +194,78 @@ mod tests {
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(!text.contains("volume") && !text.contains("brightness"));
         std::fs::write(&p, "not toml [").unwrap();
-        assert_eq!(Settings::load(&p), Settings::default());
+        assert_eq!(Settings::load_or(&p, || "en"), Settings::default());
+    }
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("lume-settings-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn without_a_language_the_build_language_is_the_default() {
+        let d = tmp("build");
+        let (p, factory) = (d.join("settings.toml"), d.join("retroarch.cfg"));
+        std::fs::write(&factory, "video_driver = \"gl\"\nuser_language = \"7\"\n").unwrap();
+        assert_eq!(build_language(&factory), "pt");
+        let build = || build_language(&factory);
+        // no file, a file without the key, an invalid value: the build's language
+        assert_eq!(Settings::load_or(&p, build).language, "pt");
+        std::fs::write(&p, "battery_percent = false\n").unwrap();
+        assert_eq!(Settings::load_or(&p, build).language, "pt");
+        std::fs::write(&p, "language = \"xx\"\n").unwrap();
+        assert_eq!(Settings::load_or(&p, build).language, "pt");
+        // a language picked in the launcher wins, English included
+        std::fs::write(&p, "language = \"en\"\n").unwrap();
+        assert_eq!(Settings::load_or(&p, build).language, "en");
+        // no factory config, or one without the line: English
+        assert_eq!(build_language(&d.join("missing.cfg")), "en");
+        std::fs::write(&factory, "video_driver = \"gl\"\n").unwrap();
+        assert_eq!(build_language(&factory), "en");
+        for (v, l) in [(0, "en"), (3, "es"), (7, "pt"), (8, "pt"), (4, "en")] {
+            assert_eq!(language_of_retroarch(v), l, "{v}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn retroarch_language_line_is_read_as_retroarch_reads_it() {
+        assert_eq!(retroarch_language_in("user_language = \"7\"\n"), Some(7));
+        assert_eq!(retroarch_language_in("user_language=3\n"), Some(3));
+        assert_eq!(retroarch_language_in("user_language = \"0\"\nuser_language = \"3\"\n"), Some(3));
+        assert_eq!(retroarch_language_in("user_language_x = \"3\"\n"), None);
+        assert_eq!(retroarch_language_in("user_language = \"\"\n"), None);
+        assert_eq!(retroarch_language_in(""), None);
+    }
+
+    #[test]
+    fn reconcile_rewrites_only_a_different_language() {
+        let d = tmp("reconcile");
+        let cfg = d.join("retroarch.cfg");
+        // no config yet: nothing is created (the frontend makes it from the factory copy)
+        assert_eq!(reconcile_retroarch_language(&cfg, "pt").unwrap(), Reconciled::NoConfig);
+        assert!(!cfg.exists());
+        // a factory-restored config ("0") with the launcher in pt: rewritten to "7", the rest kept
+        std::fs::write(&cfg, "video_driver = \"gl\"\nuser_language = \"0\"\nmenu_driver = \"ozone\"\n").unwrap();
+        assert_eq!(reconcile_retroarch_language(&cfg, "pt").unwrap(), Reconciled::Rewritten { from: Some(0), to: 7 });
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), "video_driver = \"gl\"\nuser_language = \"7\"\nmenu_driver = \"ozone\"\n");
+        // already equal: nothing is written (the file is not touched)
+        let before = std::fs::metadata(&cfg).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(reconcile_retroarch_language(&cfg, "pt").unwrap(), Reconciled::Equal);
+        assert_eq!(std::fs::metadata(&cfg).unwrap().modified().unwrap(), before);
+        // a change made in RetroArch's menu (Portuguese of Portugal, German) is undone
+        std::fs::write(&cfg, "user_language = \"8\"\n").unwrap();
+        assert_eq!(reconcile_retroarch_language(&cfg, "pt").unwrap(), Reconciled::Rewritten { from: Some(8), to: 7 });
+        std::fs::write(&cfg, "user_language = \"4\"\n").unwrap();
+        assert_eq!(reconcile_retroarch_language(&cfg, "es").unwrap(), Reconciled::Rewritten { from: Some(4), to: 3 });
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), "user_language = \"3\"\n");
+        // a card from another console without the line: appended
+        std::fs::write(&cfg, "video_driver = \"gl\"\n").unwrap();
+        assert_eq!(reconcile_retroarch_language(&cfg, "en").unwrap(), Reconciled::Rewritten { from: None, to: 0 });
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), "video_driver = \"gl\"\nuser_language = \"0\"\n");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

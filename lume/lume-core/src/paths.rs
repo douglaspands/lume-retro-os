@@ -36,6 +36,21 @@ pub fn runtime() -> PathBuf {
     }
 }
 
+/// RetroArch's user config, the one the frontend script gives it (`$HOME/.config/retroarch/
+/// retroarch.cfg`, /home/game without HOME); LUME_RA_CFG moves it for the tests.
+pub fn retroarch_cfg() -> PathBuf {
+    if let Some(p) = std::env::var_os("LUME_RA_CFG") {
+        return PathBuf::from(p);
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/home/game"));
+    home.join(".config/retroarch/retroarch.cfg")
+}
+
+/// RetroArch's factory user config, with the build's language (`lume build --lang`).
+pub fn retroarch_factory_cfg() -> PathBuf {
+    share().join("factory/retroarch/retroarch.cfg")
+}
+
 /// Launcher folder on the card (`ROMS/system/lume`).
 pub fn card() -> PathBuf {
     storage().join("system/lume")

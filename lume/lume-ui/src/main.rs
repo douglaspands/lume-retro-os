@@ -27,13 +27,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| "/home/game".into());
     let paths = Paths {
         storage: lume_core::paths::storage(),
         share: lume_core::paths::share(),
         cores: lume_core::paths::cores_dir(),
         runtime: lume_core::paths::runtime(),
-        ra_cfg: home.join(".config/retroarch/retroarch.cfg"),
+        ra_cfg: lume_core::paths::retroarch_cfg(),
     };
     let _ = std::fs::create_dir_all(&paths.runtime);
     let card = paths.storage.join("system/lume");
@@ -51,6 +50,8 @@ fn main() -> ExitCode {
     if let Some(out) = std::env::var_os("LUME_SCREENSHOT") {
         return screenshot(&mut app, font, std::path::Path::new(&out));
     }
+    // RetroArch's language follows the launcher's (9.1); not in a screenshot run on a PC
+    app.reconcile_language();
     // GLES first: on lima (GA36) the default "opengl" renderer only clears the screen, no
     // tiles and no text (seen with lume-shot, 2026-11-14). SDL falls back to the other
     // renderers when GLES is missing; SDL_RENDER_DRIVER in the environment still wins.

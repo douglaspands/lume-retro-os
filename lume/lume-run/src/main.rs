@@ -282,6 +282,12 @@ impl Run {
         let started = Instant::now();
         // power service: the scenario changes before the game's exec (non-blocking, never fails)
         power_game(l);
+        // launcher-adjustments 9.1: RetroArch's user_language follows the launcher language
+        // before each RetroArch run (game or menu), undoing a change made in its own menu
+        if l.runner == "retroarch" {
+            let lang = lume_core::gametext::language(&lume_core::paths::card());
+            lume_core::settings::reconcile_and_log("lume-run", &lume_core::paths::retroarch_cfg(), &lang);
+        }
         // game-experience-tuning D5: language and zone read now, the runner's variables last
         let env = gameenv::for_game(&l.env);
         let spawned = proc::spawn_game(&l.argv, &env, cg.as_ref().map(|c| c.dir.as_path()));

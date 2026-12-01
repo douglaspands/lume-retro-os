@@ -487,28 +487,9 @@ impl SystemAdapter for RealSystem {
     }
 }
 
-/// Writes `user_language` into the user's RetroArch config, atomically, so the next game and
-/// the system messages (ui_lang in lib.sh) follow the launcher language (D10).
-pub fn set_retroarch_language(cfg: &Path, value: u32) -> std::io::Result<()> {
-    let text = std::fs::read_to_string(cfg).unwrap_or_default();
-    let line = format!("user_language = \"{value}\"");
-    let mut found = false;
-    let mut out: Vec<String> = text
-        .lines()
-        .map(|l| {
-            if l.split('=').next().map(str::trim) == Some("user_language") {
-                found = true;
-                line.clone()
-            } else {
-                l.to_string()
-            }
-        })
-        .collect();
-    if !found {
-        out.push(line);
-    }
-    lume_core::atomic::write(cfg, (out.join("\n") + "\n").as_bytes())
-}
+/// Writes `user_language` into the user's RetroArch config (lume-core, shared with lume-run's
+/// reconciliation before each RetroArch run).
+pub use lume_core::settings::set_retroarch_language;
 
 /// The test adapter.
 #[derive(Default)]
@@ -684,13 +665,13 @@ mod tests {
     }
 
     #[test]
-    fn language_is_written_for_retroarch_and_lib_sh() {
+    fn language_is_written_for_retroarch() {
         let p = std::env::temp_dir().join(format!("lume-ra-{}.cfg", std::process::id()));
         std::fs::write(&p, "video_driver = \"gl\"\nuser_language = \"0\"\n").unwrap();
         set_retroarch_language(&p, 3).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
         assert_eq!(text, "video_driver = \"gl\"\nuser_language = \"3\"\n");
-        // the same parsing as ui_lang in lib.sh: user_language = "N" -> es
+        // the line as RetroArch reads it: user_language = "N" -> es
         let v = text.lines().find_map(|l| l.strip_prefix("user_language = \"")).unwrap().trim_end_matches('"');
         assert_eq!(v, "3");
         std::fs::remove_file(&p).unwrap();

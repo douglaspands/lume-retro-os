@@ -178,18 +178,33 @@ dtb_in_use() {
 	echo "$id (${reason:-reason unknown})"
 }
 
-# Language of the messages for the user: RetroArch's user_language (picked in the menu and
-# persisted by lume-persist). Logs are always in English. Texts in en, pt and es (the same
-# languages as the "Shut Down" label); any other language falls back to English.
-# RETRO_LANGUAGE_*: 3 = Spanish, 7 = Brazilian Portuguese, 8 = European Portuguese.
-RA_USER_CFG=${RA_USER_CFG:-/home/game/.config/retroarch/retroarch.cfg}
+# Language of the messages for the user: the launcher's language, the same source as lume-ui
+# (launcher-adjustments 9.1): `language` of ROMS/system/lume/settings.toml (en, pt or es);
+# without a valid one, the build's language (the user_language of the factory RetroArch
+# config, `lume build --lang`), as lume-core's Settings::load. RetroArch's own user_language
+# follows the launcher (lume-ui and lume-run rewrite it), it is not read here. Logs are always
+# in English. RETRO_LANGUAGE_*: 3 = Spanish, 7 = Brazilian Portuguese, 8 = European
+# Portuguese; any other falls back to English. The settings file is read by the shell itself
+# (no process); the factory file only when the setting is missing.
+LUME_SETTINGS=${LUME_SETTINGS:-${LUME_STORAGE:-/storage}/system/lume/settings.toml}
 RA_FACTORY_CFG=${RA_FACTORY_CFG:-/usr/share/lume/factory/retroarch/retroarch.cfg}
 ui_lang() {
-	local cfg v=""
-	for cfg in "$RA_USER_CFG" "$RA_FACTORY_CFG"; do
-		v=$(sed -n 's/^user_language *= *"\{0,1\}\([0-9][0-9]*\)"\{0,1\} *$/\1/p' "$cfg" 2>/dev/null | tail -n 1)
-		[ -n "$v" ] && break
-	done
+	local l k v=""
+	if [ -r "$LUME_SETTINGS" ]; then
+		while IFS= read -r l || [ -n "$l" ]; do
+			case $l in language*=*) ;; *) continue ;; esac
+			k=${l%%=*}
+			k=${k%"${k##*[! 	]}"}
+			[ "$k" = language ] || continue
+			v=${l#*=}
+			v=${v#"${v%%[! 	]*}"}
+			v=${v%"${v##*[! 	]}"}
+			v=${v#\"}
+			v=${v%\"}
+		done < "$LUME_SETTINGS"
+		case $v in en|pt|es) echo "$v"; return 0 ;; esac
+	fi
+	v=$(sed -n 's/^user_language *= *"\{0,1\}\([0-9][0-9]*\)"\{0,1\} *$/\1/p' "$RA_FACTORY_CFG" 2>/dev/null | tail -n 1)
 	case "$v" in 7|8) echo pt ;; 3) echo es ;; *) echo en ;; esac
 }
 
