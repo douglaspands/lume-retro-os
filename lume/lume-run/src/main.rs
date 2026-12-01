@@ -22,7 +22,8 @@
 //! Environment (defaults in parentheses): LUME_UI (/usr/bin/lume-ui), LUME_INDEX
 //! (/usr/bin/lume-index), LUME_CGROUP (/sys/fs/cgroup/lume), LUME_INPUT_SOCK
 //! (/run/lume/input.sock), LUME_RA_PORT (55355), LUME_RUN (/run/lume), LUME_GAME_END
-//! (/usr/libexec/lume/game-end), XDG_RUNTIME_DIR;
+//! (/usr/libexec/lume/game-end), LUME_SAVE_WAIT_MS (5000: how long a save may take before its
+//! failure notice, slots.rs), XDG_RUNTIME_DIR;
 //! for the game's environment (gameenv.rs) LUME_STORAGE (/storage), TIMEZONE_FILE
 //! (/etc/timezone) and ZONEINFO_DIR (/usr/share/zoneinfo).
 
@@ -34,6 +35,7 @@ mod launch;
 mod loading;
 mod menu;
 mod proc;
+mod slots;
 mod states;
 mod sysmenu;
 
@@ -132,10 +134,40 @@ struct Overlay {
     stopped_for_menu: bool,
     /// how the suspension paused the game (None: not paused by a suspension)
     sleep_paused: Option<actions::Paused>,
+    /// the save state slots (12.3): only for a runner whose save and load are RetroArch's
+    /// network commands and whose state files lume-run knows (`states=`); None otherwise
+    slots: Option<slots::Slots>,
+    /// the slot steps, saves and loads for RetroArch, one every slots::GAP
+    queue: slots::Queue,
+    /// a SAVE_STATE sent, waiting for its file
+    save_wait: Option<slots::SaveWait>,
+}
+
+/// The slots of a game: RetroArch's save and load by network command, and a states prefix.
+fn game_slots(l: &Launch) -> Option<slots::Slots> {
+    use lume_core::runner::ActionForm::RetroarchCmd;
+    let ra = |a: &str| matches!(l.action(a), Some(RetroarchCmd(_)));
+    (!l.menu && !l.states.is_empty() && ra("save_state") && ra("load_state")).then(|| slots::Slots::new(&l.states, slots::start_slot(&l.argv)))
+}
+
+/// How long a save may take before its failure notice (LUME_SAVE_WAIT_MS, for the tests)
+fn save_wait() -> Duration {
+    std::env::var("LUME_SAVE_WAIT_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(slots::SAVE_WAIT)
 }
 
 /// After lume-menu ended or did not start, how long before starting it again
 const SERVER_RETRY: Duration = Duration::from_secs(10);
+
+/// When the slots need the loop again: the next queued command (not while the menu stops the
+/// game), the next look at a pending save's file.
+fn slot_wake(ov: &Overlay) -> Option<Instant> {
+    let q = if ov.menu.is_open() { None } else { ov.queue.due() };
+    let w = ov.save_wait.as_ref().map(|_| Instant::now() + slots::CHECK_EVERY);
+    match (q, w) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
 
 /// Local time as `YYMMDD-HHMMSS`, the suffix of a screenshot's name (RetroArch's own style,
 /// so the pictures of both ways sort together).
@@ -333,6 +365,9 @@ impl Run {
             menu_drawn: false,
             stopped_for_menu: false,
             sleep_paused: None,
+            slots: game_slots(l),
+            queue: slots::Queue::default(),
+            save_wait: None,
         };
         // lume-menu now, so its buffers are made as soon as the game has a screen, before the
         // game fills the CMA (device-fixes 9.14); idle on its stdin after that
@@ -367,6 +402,10 @@ impl Run {
             };
             if let Some(lw) = load.as_ref().and_then(|w| w.wake()) {
                 wake = Some(wake.map_or(lw, |w| w.min(lw)));
+            }
+            // the slot commands and a save waiting for its file (12.3)
+            if let Some(sw) = slot_wake(&ov) {
+                wake = Some(wake.map_or(sw, |w| w.min(sw)));
             }
             let wait = wake.map(|d| d.saturating_duration_since(Instant::now()));
             let r = proc::poll(&fds, wait);
@@ -412,6 +451,9 @@ impl Run {
                         input = None;
                     }
                 }
+            }
+            if !quit && deadline.is_none() {
+                self.slot_work(l, child.pid, &mut ov);
             }
             if quit && deadline.is_none() {
                 if let Some(x) = exit_steps.as_mut() {
@@ -595,15 +637,106 @@ impl Run {
 
     /// The menu's state on the screen: to lume-menu when it draws, else RetroArch's widget.
     fn draw_menu(&self, ov: &mut Overlay) {
-        let t = ov.menu.draw_text();
         if ov.menu_drawn {
+            let t = ov.menu.draw_text();
             // the menu closes through close_sysmenu
             if t.is_empty() || ov.server.as_mut().is_some_and(|s| s.send(&format!("menu {t}"))) {
                 return;
             }
             self.server_ended(ov, "lume-menu gone: the menu falls back to RetroArch's widget");
         }
+        // the reserve menu has no save state items (D10)
+        ov.menu.set_reserve(true);
+        let t = ov.menu.draw_text();
         self.ra(&if t.is_empty() { "LUME_MENU -".to_string() } else { format!("LUME_MENU {t}") });
+    }
+
+    /// The menu's slot row from the current slot (none without slots).
+    fn refresh_slot_row(&self, ov: &mut Overlay) {
+        let row = ov.slots.as_ref().map(|s| (slots::label(&ov.lang, s.cur), s.row_value(&ov.lang)));
+        ov.menu.set_slot_row(row);
+    }
+
+    /// A notice to lume-menu (nothing to draw it with: the log says so).
+    fn notice(&self, ov: &mut Overlay, pid: libc::pid_t, n: &slots::Notice) {
+        match self.server(ov, pid).map(|s| s.send(&n.line())) {
+            Some(true) => {}
+            Some(false) => self.server_ended(ov, "notice not shown: lume-menu ended"),
+            None => log(&format!("notice not shown (no lume-menu): {}", n.title)),
+        }
+    }
+
+    /// Fn+R1 / Fn+L1 or the menu's Save state / Load state: RetroArch's slot brought to the
+    /// current one, then the command (the queue keeps the gap between them).
+    fn queue_state(&self, ov: &mut Overlay, save: bool) {
+        let Some(s) = ov.slots.as_mut() else { return };
+        for c in s.sync() {
+            ov.queue.push(slots::Job::Step(c));
+        }
+        let slot = s.cur;
+        ov.queue.push(if save { slots::Job::Save(slot) } else { slots::Job::Load(slot) });
+    }
+
+    /// ◀ or ▶ of the slot: the current slot moves, RetroArch follows, the notice (Fn+◀▶ only:
+    /// the menu shows the slot on its own row).
+    fn slot_step(&self, ov: &mut Overlay, pid: libc::pid_t, d: i32, notice: bool) {
+        let Some(s) = ov.slots.as_mut() else { return };
+        s.step(d);
+        for c in s.sync() {
+            ov.queue.push(slots::Job::Step(c));
+        }
+        let n = s.notice_slot(&ov.lang);
+        self.refresh_slot_row(ov);
+        if notice {
+            self.notice(ov, pid, &n);
+        }
+    }
+
+    /// The slot commands that are due, and the check of a pending save (D10: after each action
+    /// lume-run checks the slot's file and passes the result to lume-menu).
+    fn slot_work(&self, l: &Launch, pid: libc::pid_t, ov: &mut Overlay) {
+        let now = Instant::now();
+        if !ov.menu.is_open() {
+            if let Some(job) = ov.queue.pop_due(now) {
+                use lume_core::runner::ActionForm::RetroarchCmd;
+                match job {
+                    slots::Job::Step(c) => self.ra(c),
+                    slots::Job::Save(slot) => {
+                        if let (Some(RetroarchCmd(cmd)), Some(s)) = (l.action("save_state"), ov.slots.as_ref()) {
+                            ov.save_wait = Some(slots::SaveWait::new(s, slot, now, save_wait()));
+                            self.ra(cmd);
+                        }
+                    }
+                    slots::Job::Load(slot) => {
+                        if let (Some(RetroarchCmd(cmd)), Some(s)) = (l.action("load_state"), ov.slots.as_ref()) {
+                            // load: the file exists, else nothing goes to RetroArch
+                            let n = if s.stamp(slot).is_some() {
+                                self.ra(cmd);
+                                s.notice_loaded(&ov.lang, slot)
+                            } else {
+                                log(&format!("load: slot {} is empty", slot + 1));
+                                s.notice_nothing_to_load(&ov.lang, slot)
+                            };
+                            self.notice(ov, pid, &n);
+                        }
+                    }
+                }
+            }
+        }
+        let done = match (ov.save_wait.as_mut(), ov.slots.as_ref()) {
+            (Some(w), Some(s)) => w.check(s, now).map(|ok| (ok, w.slot)),
+            _ => None,
+        };
+        if let (Some((ok, slot)), Some(s)) = (done, ov.slots.as_ref()) {
+            ov.save_wait = None;
+            let n = if ok {
+                s.notice_saved(&ov.lang, slot)
+            } else {
+                log(&format!("save: the file of slot {} did not change", slot + 1));
+                s.notice_not_saved(&ov.lang, slot)
+            };
+            self.notice(ov, pid, &n);
+        }
     }
 
     /// Opens the system-drawn menu (D14): the group stopped, lume-menu on the game's screen.
@@ -741,8 +874,14 @@ impl Run {
                     self.menu_effect(menu::Effect::Close, l, pid, input, ov);
                 }
                 let name = a.as_str();
+                let has_slots = ov.slots.is_some();
                 if a == Action::Screenshot {
                     self.screenshot(l, pid, ov);
+                } else if has_slots && matches!(a, Action::SaveState | Action::LoadState) {
+                    // the current slot's file is checked after the command (12.3)
+                    self.queue_state(ov, a == Action::SaveState);
+                } else if has_slots && matches!(a, Action::SlotPrev | Action::SlotNext) {
+                    self.slot_step(ov, pid, if a == Action::SlotPrev { -1 } else { 1 }, true);
                 } else if !actions::run(l.action(name), self.ra_port, pid, input, &log) {
                     log(&format!("action {name} not supported by runner {}", l.runner));
                 }
@@ -766,7 +905,8 @@ impl Run {
                     // the bar and the picture are the system's, so they are always listed
                     let declared = |a: &str| matches!(a, "hud" | "screenshot") || l.action(a).is_some();
                     let app = lume_core::gametext::app_name(&l.runner);
-                    let text = menu::hint_text(&ov.lang, &app, &table, &declared);
+                    let slot = ov.slots.as_ref().map(|s| s.cur);
+                    let text = menu::hint_text(&ov.lang, &app, &table, &declared, slot);
                     match self.server(ov, pid).map(|s| s.send(&format!("hint {text}"))) {
                         Some(true) => ov.hint = Some(text),
                         Some(false) => self.server_ended(ov, "hint not shown: lume-menu ended"),
@@ -818,6 +958,9 @@ impl Run {
         use menu::Effect;
         match e {
             Effect::Open => {
+                // the state items with the current slot; the system draws them (not the reserve)
+                self.refresh_slot_row(ov);
+                ov.menu.set_reserve(false);
                 let r = actions::pause(l.action("pause"), self.ra_port, pid, &log);
                 ov.paused = Some(r.paused);
                 if r.unresponsive {
@@ -849,7 +992,14 @@ impl Run {
                 if let Some(p) = ov.paused.take() {
                     actions::resume(p, self.ra_port, pid);
                 }
+                // the unpause reaches RetroArch before any slot command
+                ov.queue.hold_until(Instant::now() + slots::GAP);
             }
+            // after the Close: the picture of the slot is the game's, not the menu's (D10)
+            Effect::SaveState => self.queue_state(ov, true),
+            Effect::LoadState => self.queue_state(ov, false),
+            // RetroArch follows when the menu closes (the game is stopped under it)
+            Effect::Slot(d) => self.slot_step(ov, pid, d, false),
             Effect::Reset => {
                 // RetroArch: the RESET while still paused, then the unpause (reset_retroarch)
                 if let (Some(lume_core::runner::ActionForm::RetroarchPause), Some(lume_core::runner::ActionForm::RetroarchCmd(cmd))) =

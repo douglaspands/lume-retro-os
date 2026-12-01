@@ -24,6 +24,17 @@ pub enum Text {
     /// the footer hints of the menu: A, B
     HintSelect,
     HintBack,
+    /// the save state slots (launcher-adjustments 12.3, D10): "Slot" before the number shown
+    /// (from 1), the hint of ◀▶ on the slot row and of Fn+◀▶, an empty slot
+    Slot,
+    ChangeSlot,
+    Empty,
+    /// the notices after a state action (line 1, and "card error" for line 2)
+    StateSaved,
+    StateLoaded,
+    NothingToLoad,
+    CouldNotSave,
+    CardError,
 }
 
 /// The display name of a runner for "<App> menu" and "<App> is not responding".
@@ -53,12 +64,21 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             No => "Não",
             Yes => "Sim",
             NotResponding => return format!("{app} não responde"),
-            SaveState => "Salvar estado",
+            // "Gravar estado" everywhere: the menu item, the hint and the notice (12.1)
+            SaveState => "Gravar estado",
             LoadState => "Carregar estado",
             Screenshot => "Capturar a tela",
             StatusBar => "Barra de status",
             HintSelect => "Escolher",
             HintBack => "Voltar",
+            Slot => "Slot",
+            ChangeSlot => "Trocar de slot",
+            Empty => "Vazio",
+            StateSaved => "Estado gravado",
+            StateLoaded => "Estado carregado",
+            NothingToLoad => "Nada para carregar",
+            CouldNotSave => "Não foi possível gravar",
+            CardError => "erro no cartão",
         },
         "es" => match t {
             BackToGame => "Volver al juego",
@@ -77,6 +97,14 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             StatusBar => "Barra de estado",
             HintSelect => "Elegir",
             HintBack => "Volver",
+            Slot => "Slot",
+            ChangeSlot => "Cambiar de slot",
+            Empty => "Vacío",
+            StateSaved => "Estado guardado",
+            StateLoaded => "Estado cargado",
+            NothingToLoad => "Nada que cargar",
+            CouldNotSave => "No se pudo guardar",
+            CardError => "error en la tarjeta",
         },
         _ => match t {
             BackToGame => "Back to game",
@@ -95,6 +123,14 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             StatusBar => "Status bar",
             HintSelect => "Select",
             HintBack => "Back",
+            Slot => "Slot",
+            ChangeSlot => "Change slot",
+            Empty => "Empty",
+            StateSaved => "State saved",
+            StateLoaded => "State loaded",
+            NothingToLoad => "Nothing to load",
+            CouldNotSave => "Could not save",
+            CardError => "card error",
         },
     };
     s.into()
@@ -113,7 +149,8 @@ mod tests {
     fn every_text_in_the_three_languages() {
         use Text::*;
         let all = [BackToGame, Reset, AppMenu, EndGame, ForceClose, ConfirmReset, ConfirmEnd, No, Yes,
-                   NotResponding, SaveState, LoadState, Screenshot, StatusBar, HintSelect, HintBack];
+                   NotResponding, SaveState, LoadState, Screenshot, StatusBar, HintSelect, HintBack, Slot,
+                   ChangeSlot, Empty, StateSaved, StateLoaded, NothingToLoad, CouldNotSave, CardError];
         for lang in crate::settings::LANGUAGES {
             for t in all {
                 let s = text(lang, t, "RetroArch");
@@ -125,5 +162,22 @@ mod tests {
         assert_eq!(text("xx", BackToGame, ""), "Back to game");
         assert_eq!(app_name("retroarch"), "RetroArch");
         assert_eq!(app_name("sh"), "Sh");
+    }
+
+    #[test]
+    fn save_state_wording_matches_the_prototype() {
+        use Text::*;
+        // "Gravar estado" everywhere in pt (12.1: the Fn+R1 hint no longer says "Salvar")
+        assert_eq!(text("pt", SaveState, ""), "Gravar estado");
+        assert_eq!(text("en", SaveState, ""), "Save state");
+        assert_eq!(text("es", SaveState, ""), "Guardar estado");
+        // the notices and the slot row of the prototype's ss_* texts
+        for (lang, saved, fail, hint) in [("pt", "Estado gravado", "Nada para carregar", "Trocar de slot"),
+                                          ("en", "State saved", "Nothing to load", "Change slot"),
+                                          ("es", "Estado guardado", "Nada que cargar", "Cambiar de slot")] {
+            assert_eq!(text(lang, StateSaved, ""), saved);
+            assert_eq!(text(lang, NothingToLoad, ""), fail);
+            assert_eq!(text(lang, ChangeSlot, ""), hint);
+        }
     }
 }

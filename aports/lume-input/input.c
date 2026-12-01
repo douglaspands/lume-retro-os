@@ -78,6 +78,7 @@
  *
  * The socket protocol (SOCK_SEQPACKET, one message per packet, lume_core::input mirrors it):
  *   daemon -> client: quit | app_menu | save_state | load_state | screenshot | hud |
+ *                     slot_prev | slot_next (Fn+Left/Right: the save state slot, 12.3) |
  *                     fn_tap | fn_hold <button>=<action>... | fn_release |
  *                     volume [<pct>] | brightness [<pct>] | nav up|down|left|right|a|b |
  *                     power_tap | power_hold | suspend <seq> | resume <seq> |
@@ -364,6 +365,7 @@ static const char *button_label(int code, char *buf, size_t size)
 		{ "Start", BTN_START }, { "Start", KEY_ENTER },
 		{ "Up", BTN_DPAD_UP }, { "Down", BTN_DPAD_DOWN },
 		{ "Left", BTN_DPAD_LEFT }, { "Right", BTN_DPAD_RIGHT },
+		{ "Left", KEY_LEFT }, { "Right", KEY_RIGHT },
 	};
 	const char *n;
 
@@ -430,6 +432,7 @@ static void build_ext_chords(struct profile *p)
 {
 	static const struct chord_entry DEFAULT[] = {
 		{ BTN_B, "app_menu" }, { BTN_TR, "save_state" }, { BTN_TL, "load_state" },
+		{ BTN_DPAD_LEFT, "slot_prev" }, { BTN_DPAD_RIGHT, "slot_next" },
 		{ BTN_Y, "screenshot" }, { BTN_X, "hud" }, { BTN_START, "quit" },
 	};
 
@@ -3580,7 +3583,23 @@ static int ext_forward(const struct profile *p, struct external *e)
 		case EV_ABS:
 			if (code == ABS_HAT0X || code == ABS_HAT0Y) {
 				int a = code - ABS_HAT0X, dir = value > 0 ? 1 : value < 0 ? -1 : 0;
+				int neg = a ? BTN_DPAD_UP : BTN_DPAD_LEFT, pos = a ? BTN_DPAD_DOWN : BTN_DPAD_RIGHT;
 
+				/* the hat is the d-pad of these pads: with the central button held a
+				 * direction is a chord, as the d-pad's buttons are (Fn+Left/Right: the save
+				 * state slot, 12.3); its way back to the middle is swallowed with it */
+				if (e->c.fn_down && dir && dir != e->hat_in[a]) {
+					chord_key(p, &e->c, dir < 0 ? neg : pos, 1, p->ext_chords, p->next_chords,
+						  p->ext_hold_msg);
+					e->hat_in[a] = dir;
+					break;
+				}
+				if (!dir && (e->c.swallow[neg] || e->c.swallow[pos])) {
+					chord_key(p, &e->c, neg, 0, p->ext_chords, p->next_chords, p->ext_hold_msg);
+					chord_key(p, &e->c, pos, 0, p->ext_chords, p->next_chords, p->ext_hold_msg);
+					e->hat_in[a] = 0;
+					break;
+				}
 				if (capture_fd >= 0 && dir && dir != e->hat_in[a])
 					capture_send(a ? (dir < 0 ? "nav up" : "nav down")
 						       : (dir < 0 ? "nav left" : "nav right"));

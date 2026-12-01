@@ -29,15 +29,16 @@ os atalhos e **segurar + outro botão** faz o atalho. Um atalho nunca vira toque
 
 | Gesto | O que faz |
 |---|---|
-| Tocar no Fn | abre e fecha o **menu do Lume** sobre o jogo, com o jogo pausado: Voltar ao jogo, Encerrar jogo, Reiniciar, Menu do RetroArch (Reiniciar e Encerrar pedem confirmação: Sim em cima, Não embaixo e em foco). Com o menu aberto, os botões não chegam ao jogo |
-| Segurar o Fn (meio segundo) | mostra a lista dos atalhos que valem neste jogo; soltar a esconde |
+| Tocar no Fn | abre e fecha o **menu do Lume** sobre o jogo, com o jogo pausado: Voltar ao jogo, Gravar estado, Carregar estado, ◀ Slot N ▶, Encerrar jogo, Reiniciar, Menu do RetroArch (Reiniciar e Encerrar pedem confirmação: Sim em cima, Não embaixo e em foco). Com o menu aberto, os botões não chegam ao jogo |
+| Segurar o Fn (meio segundo) | mostra a lista dos atalhos que valem neste jogo, com o slot atual na linha do Fn+◀▶; soltar a esconde |
 | Fn+B | menu do RetroArch (abre e fecha) |
-| Fn+R1 / Fn+L1 | salva / carrega o estado no slot rápido (o slot com que o jogo abriu; pela grade, o 0) |
+| Fn+R1 / Fn+L1 | grava / carrega o estado no slot atual (o slot com que o jogo abriu, o Slot 1 pela grade, ou o escolhido pelo Fn+◀▶ ou no menu do Lume), com um aviso na tela |
+| Fn+◀ / Fn+▶ | slot anterior / seguinte, com o aviso "◀ Slot N ▶" e a data do slot (ou "Vazio"); Fn+▲ e Fn+▼ ficam livres |
 | Fn+Y | foto do jogo em `ROMS/screenshots/`, com data e hora no nome, sem a barra nem os menus |
 | Fn+X | mostra e esconde a barra de status no topo (continua ligada no jogo seguinte) |
 | Fn+Start | encerra o jogo na hora, também com o menu aberto (saída de emergência) |
 
-Os outros Fn + botão (Fn+A, Fn+Select...) ficam reservados e não fazem nada. Start + Select
+Os outros Fn + botão (Fn+A, Fn+Select, Fn+▲▼...) ficam reservados e não fazem nada. Start + Select
 voltou a ser do jogo. Se o programa do jogo travar, o toque no Fn mostra "Forçar fechamento".
 A barra, a lista de atalhos e o menu aparecem nos jogos do RetroArch; num Port ou num jogo LÖVE,
 só Fn+Start vale nesta versão (os outros atalhos só deixam uma linha no log).
@@ -78,6 +79,53 @@ duas linhas. O `lume-menu` desenha a linha igual à do RetroArch (5 px a 640x480
 quando as duas aparecem, e a apaga 1,5 s depois do último aperto; a barra de status continua no
 plano dela. Sem linha na tela, o `lume-menu` volta a esperar sem nenhum temporizador. Com o menu
 do Lume aberto, a linha não aparece (o jogo está parado embaixo do menu).
+
+### Save states no jogo: slot atual, menu do Lume e avisos (change `launcher-adjustments`, 12.3; D10)
+
+O **slot atual** é o que o Fn+R1, o Fn+L1 e os itens "Gravar estado" e "Carregar estado" do menu
+do Lume usam. Os números mostrados começam em 1: o Slot 1 é o slot 0 do RetroArch (o arquivo
+`<jogo>.state`), o Slot 2 é o `.state1`, e assim por diante. O jogo abre no slot de onde foi
+iniciado (pela lista de save states) ou no Slot 1. O Fn+◀▶ e o ◀▶ na linha "◀ Slot N ▶" do menu
+andam no mesmo ciclo: até um slot vazio depois do último usado, e de volta ao Slot 1 (o Auto,
+gravado ao sair, não entra no ciclo).
+
+No menu do Lume, os três itens vêm logo depois de "Voltar ao jogo": **Gravar estado** e
+**Carregar estado** fecham o menu primeiro (a imagem do slot é a do jogo, não a do menu) e depois
+gravam ou carregam; **◀ Slot N ▶** mostra a data e a hora do slot à direita, ou "Vazio", e com o
+foco nela a dica do rodapé troca "A Escolher" por "◀▶ Trocar de slot" (o A não faz nada ali).
+"Carregar estado" num slot vazio não fica apagado: mostra o aviso "Nada para carregar". Com 7
+itens as linhas do menu ficam mais baixas (passo de 41,2 px a 640x480, régua em
+`docs/lume-launcher/design-das-telas.md`). Um runner sem save state (Port, LÖVE), o menu "RetroArch
+não responde" e o menu reserva do RetroArch (`LUME_MENU`, patch 0012, quando o `lume-menu` falha)
+não têm esses itens nem avisos.
+
+Depois de cada ação de estado (pelo Fn ou pelo menu), o `lume-run` confere o arquivo do slot e
+manda o aviso ao `lume-menu`, que o desenha no canto inferior esquerdo, por cima do jogo (que
+continua rodando), no mesmo plano da dica do Fn:
+
+| Aviso | Linhas (pt) | Tempo |
+| :--- | :--- | ---: |
+| Gravado (o arquivo mudou) | Estado gravado / Slot N · hh:mm, com a imagem nova | 2 s |
+| Carregado (o arquivo existe) | Estado carregado / Slot N · dd/mm hh:mm, com a imagem do slot | 2 s |
+| Slot trocado | ◀ Slot N ▶ / dd/mm hh:mm ou Vazio (moldura tracejada) | 1,5 s |
+| Slot vazio ao carregar | Nada para carregar / Slot N · vazio, com "!" | 3 s |
+| Erro de gravação (o arquivo não mudou em 5 s) | Não foi possível gravar / Slot N · erro no cartão, com "!" | 3 s |
+
+Um aviso novo substitui o anterior (sem fila); abrir o menu do Lume apaga o aviso. O pop-up de
+save state do próprio RetroArch foi desligado (`notification_show_save_state = "false"`), como os
+outros (P-99).
+
+Para quem programa: o RetroArch 1.22.2 não tem comando de rede que escolha o slot pelo número; só
+`STATE_SLOT_PLUS` e `STATE_SLOT_MINUS` (conferidos no `command.h` do fixado), lidos na borda de
+subida de cada quadro. Por isso o `lume-run` guarda o slot atual e leva o do RetroArch até ele um
+passo por vez, com 100 ms entre os comandos (`lume-run/src/slots.rs`), e só com o jogo rodando
+(com o menu aberto o jogo está parado: os passos saem quando ele fecha). O carregar de um slot
+vazio não manda nada ao RetroArch. O aviso vai ao `lume-menu` como `note ok|fail|slot MS
+TÍTULO|LINHA2|IMAGEM` (`lume-menu/src/note.rs`); `LUME_SAVE_WAIT_MS` muda a espera da gravação
+nos testes. Limite conhecido: a cada passo o RetroArch mostra o seu próprio aviso "State slot: N"
+(numerado a partir de 0, `runloop.c`), que nenhuma opção do `retroarch.cfg` desliga sem desligar
+também os widgets (de que o `LUME_MENU` precisa): tirá-lo pede um patch; e se o slot for trocado
+no menu do próprio RetroArch, o `lume-run` não fica sabendo.
 
 A busca ignora maiúsculas e acentos e exige todas as palavras: "super bros" acha "Súper Bros".
 

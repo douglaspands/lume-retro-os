@@ -16,6 +16,7 @@
 mod bar;
 mod draw;
 mod drm;
+mod note;
 mod serve;
 
 use std::io::Write;
@@ -118,10 +119,10 @@ fn serve(pgid: i32, hints: (String, String), warn: Option<String>) -> ExitCode {
     let mut why_logged = String::new();
     loop {
         // nothing runs here once the buffers are made: poll without a timeout, unless the level
-        // line is on the screen and must go at its time (task 18.5)
+        // line (task 18.5) or a notice (12.3) is on the screen and must go at its time
         let since = started.elapsed();
         let mut timeout = if srv.prepared() || since >= PREPARE_GIVE_UP { -1 } else { prepare_wait(since).as_millis() as i32 };
-        if let Some(end) = srv.level_deadline() {
+        if let Some(end) = srv.deadline() {
             let ms = end.saturating_duration_since(Instant::now()).as_millis().min(i32::MAX as u128 - 1) as i32 + 1;
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }

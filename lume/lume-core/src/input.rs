@@ -4,6 +4,7 @@
 //!
 //! ```text
 //! daemon -> client   quit | app_menu | save_state | load_state | screenshot | hud
+//!                    slot_prev | slot_next
 //!                    fn_tap | fn_hold <button>=<action>... | fn_release
 //!                    volume [<pct>] | brightness [<pct>]
 //!                    nav up|down|left|right|a|b          (only to the capturing client)
@@ -28,11 +29,22 @@ pub enum Action {
     LoadState,
     Screenshot,
     Hud,
+    /// Fn+◀ / Fn+▶: the previous / next save state slot (launcher-adjustments 12.3, D10)
+    SlotPrev,
+    SlotNext,
 }
 
 impl Action {
-    pub const ALL: [Action; 6] =
-        [Action::AppMenu, Action::SaveState, Action::LoadState, Action::Screenshot, Action::Hud, Action::Quit];
+    pub const ALL: [Action; 8] = [
+        Action::AppMenu,
+        Action::SaveState,
+        Action::LoadState,
+        Action::SlotPrev,
+        Action::SlotNext,
+        Action::Screenshot,
+        Action::Hud,
+        Action::Quit,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -42,6 +54,8 @@ impl Action {
             Action::LoadState => "load_state",
             Action::Screenshot => "screenshot",
             Action::Hud => "hud",
+            Action::SlotPrev => "slot_prev",
+            Action::SlotNext => "slot_next",
         }
     }
 
@@ -178,6 +192,8 @@ mod tests {
     fn valid_messages() {
         assert_eq!(parse("quit"), Some(Message::Action(Action::Quit)));
         assert_eq!(parse("save_state\n"), Some(Message::Action(Action::SaveState)));
+        assert_eq!(parse("slot_prev"), Some(Message::Action(Action::SlotPrev)));
+        assert_eq!(parse("slot_next"), Some(Message::Action(Action::SlotNext)));
         for a in Action::ALL {
             assert_eq!(parse(a.as_str()), Some(Message::Action(a)));
         }

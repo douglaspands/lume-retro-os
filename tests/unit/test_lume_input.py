@@ -82,6 +82,7 @@ def test_every_r36s_dts_button_is_mapped():
 
 
 CHORDS = {"BTN_B": "app_menu", "BTN_TR": "save_state", "BTN_TL": "load_state",
+          "BTN_DPAD_LEFT": "slot_prev", "BTN_DPAD_RIGHT": "slot_next",
           "BTN_Y": "screenshot", "BTN_X": "hud", "BTN_START": "quit"}
 
 
@@ -95,6 +96,9 @@ def test_both_consoles_publish_the_same_buttons_under_the_old_names():
         assert re.search(r"^fn BTN_MODE$", _profile(board), re.M)
         # lume-hud-actions D1: the chord table of the proposal, and no older "quit" line
         assert _chords(board) == CHORDS, board
+        # launcher-adjustments 12.1: the hint's order is the table's (Fn+B, Fn+R1, Fn+L1,
+        # Fn+◀▶, Fn+Y, Fn+X, Fn+Start); Fn+Up and Fn+Down stay free
+        assert list(_chords(board)) == list(CHORDS), board
         assert re.search(r"^fn_hold_ms 500$", _profile(board), re.M)
         assert not re.search(r"^quit ", _profile(board), re.M)
         assert re.findall(r"^axis (\w+)$", _profile(board), re.M) == ["ABS_X", "ABS_Y", "ABS_RX", "ABS_RY"]
@@ -105,6 +109,7 @@ def test_both_consoles_publish_the_same_buttons_under_the_old_names():
     vm = _profile("vm")
     assert "passthrough" in vm and re.search(r"^fn KEY_F1$", vm, re.M)
     assert _chords("vm") == {"KEY_Z": "app_menu", "KEY_W": "save_state", "KEY_Q": "load_state",
+                             "KEY_LEFT": "slot_prev", "KEY_RIGHT": "slot_next",
                              "KEY_A": "screenshot", "KEY_S": "hud", "KEY_ENTER": "quit"}
 
 
@@ -453,8 +458,8 @@ def test_a_bad_deadzone_line_is_refused(daemon_exe, tmp_path):
 
 
 FN =CODES["BTN_TRIGGER_HAPPY5"]   # the R36S Fn (BTN_MODE out)
-HOLD_MSG = (b"fn_hold B=app_menu R1=save_state L1=load_state Y=screenshot X=hud Start=quit "
-            b"Vol=brightness")
+HOLD_MSG = (b"fn_hold B=app_menu R1=save_state L1=load_state Left=slot_prev Right=slot_next "
+            b"Y=screenshot X=hud Start=quit Vol=brightness")
 
 
 def _recv_all(c: socket.socket, wait: float = 0.3) -> list[bytes]:
@@ -504,7 +509,9 @@ def test_fn_held_then_a_chord_takes_the_hint_away_first(r36s):
 
 @pytest.mark.parametrize("button,action", [("BTN_TR", b"save_state"), ("BTN_TL", b"load_state"),
                                            ("BTN_SOUTH", b"app_menu"), ("BTN_WEST", b"screenshot"),
-                                           ("BTN_NORTH", b"hud"), ("BTN_TRIGGER_HAPPY2", b"quit")])
+                                           ("BTN_NORTH", b"hud"), ("BTN_TRIGGER_HAPPY2", b"quit"),
+                                           ("BTN_DPAD_LEFT", b"slot_prev"),
+                                           ("BTN_DPAD_RIGHT", b"slot_next")])
 def test_a_quick_chord_sends_only_its_action(r36s, button, action):
     # R36S sources: BTN_SOUTH is B, BTN_WEST is Y, BTN_NORTH is X, HAPPY2 is Start
     c = r36s.client()
@@ -521,7 +528,8 @@ def test_a_quick_chord_sends_only_its_action(r36s, button, action):
 
 def test_a_chord_out_of_the_table_is_reserved(r36s):
     c = r36s.client()
-    for button in ("BTN_EAST", "BTN_TRIGGER_HAPPY1"):   # Fn+A, Fn+Select
+    # Fn+A, Fn+Select; Fn+Up and Fn+Down stay free (launcher-adjustments 12.1)
+    for button in ("BTN_EAST", "BTN_TRIGGER_HAPPY1", "BTN_DPAD_UP", "BTN_DPAD_DOWN"):
         r36s.press("gpio-keys", FN)
         r36s.press("gpio-keys", CODES[button])
         r36s.release("gpio-keys", CODES[button])
@@ -1517,7 +1525,8 @@ MODE = CODES["BTN_MODE"]
 SOUTH, EAST, START = CODES["BTN_SOUTH"], CODES["BTN_EAST"], CODES["BTN_START"]
 ABS_HAT0X, ABS_HAT0Y = 0x10, 0x11
 # the same chords as the built-in Fn, without the volume keys an external pad does not have
-EXT_HOLD_MSG = b"fn_hold B=app_menu R1=save_state L1=load_state Y=screenshot X=hud Start=quit"
+EXT_HOLD_MSG = (b"fn_hold B=app_menu R1=save_state L1=load_state Left=slot_prev Right=slot_next "
+                b"Y=screenshot X=hud Start=quit")
 
 
 class Pads:
@@ -1636,6 +1645,27 @@ def test_central_button_chords_of_an_external_pad(ext_r36s, button, action):
     pads.release("pad1", MODE)
     pads.press("pad1", SOUTH)
     assert _recv_all(c) == [] and pads.keys("pad1") == [(SOUTH, 1)]
+    c.close()
+
+
+def test_the_hat_of_an_external_pad_changes_the_slot_with_its_central_button(ext_r36s):
+    # launcher-adjustments 12.3: the hat is the d-pad of these pads; with the central button
+    # held, left/right are Fn+◀▶ (the save state slot) and up/down are reserved; the hat's way
+    # back to the middle never reaches the game
+    d, pads = ext_r36s
+    c = d.client()
+    pads.press("pad1", MODE)
+    for x in (-1, 0, 1, 0):
+        pads.send("pad1", (EV_ABS, ABS_HAT0X, x), SYN)
+    pads.send("pad1", (EV_ABS, ABS_HAT0Y, -1), SYN)
+    pads.send("pad1", (EV_ABS, ABS_HAT0Y, 0), SYN)
+    pads.release("pad1", MODE)
+    assert _recv_all(c) == [b"slot_prev", b"slot_next"]   # no fn_tap after the chords
+    assert [e for e in pads.events("pad1") if e[0] == EV_ABS] == []
+    # without the central button the hat is the game's again
+    pads.send("pad1", (EV_ABS, ABS_HAT0X, 1), SYN)
+    assert [e for e in pads.events("pad1") if e[0] == EV_ABS] == [(EV_ABS, ABS_HAT0X, 1)]
+    assert _recv_all(c) == []
     c.close()
 
 

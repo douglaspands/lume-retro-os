@@ -47,7 +47,7 @@ impl Strip<'_> {
     }
 
     /// `color` (opaque) over the pixel at coverage `a` (0-256), premultiplied.
-    fn blend(&mut self, x: i32, y: i32, color: u32, a: u32) {
+    pub(crate) fn blend(&mut self, x: i32, y: i32, color: u32, a: u32) {
         if x < 0 || y < 0 || x as usize >= self.w || y as usize >= self.h || a == 0 {
             return;
         }
@@ -189,7 +189,7 @@ pub fn draw_hint(strip: &mut Strip, fonts: &Fonts, rows: &[(String, String)], sc
 }
 
 impl Strip<'_> {
-    fn text_in_row(&mut self, fonts: &Fonts, font: &fontdue::Font, s: &str, size: f32, x: f32, top: f32, row_h: f32, color: u32) {
+    pub(crate) fn text_in_row(&mut self, fonts: &Fonts, font: &fontdue::Font, s: &str, size: f32, x: f32, top: f32, row_h: f32, color: u32) {
         let lm = font.horizontal_line_metrics(size);
         let (asc, desc) = lm.map(|m| (m.ascent, m.descent)).unwrap_or((size * 0.93, -size * 0.24));
         let baseline = top + (row_h - (asc - desc)) / 2.0 + asc;
