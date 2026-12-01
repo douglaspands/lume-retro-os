@@ -54,4 +54,41 @@
   }
 
   Lume.system = { wifi: { networks: NETS }, bt: { devices: DEVS, state: BT, nearby: NEARBY, scan: btScan, pair: btPair, connect: btConnect, disconnect: btDisconnect, forget: btForget, power: btPower, link: btLink }, startMetrics };
+
+  /* launcher-adjustments 6.1 · simulated Wi-Fi backend. On the device: nmcli as user `game` or the root helper
+     lume-netd (task 6.2), called from a thread with a timeout, hence the callbacks. The password is only passed by
+     value to connect(); it never goes into a process argument or a log. Made-up networks; sig 0 = out of range.
+     Simulated passwords: Cafe_5G "cafe1234", Vizinho "vizinho9" (anything else = wrong password). */
+  const WIFI_SIM = {
+    on: true, conn: 'Casa',
+    nets: [
+      { ssid: 'Casa', sig: 4, lock: true, saved: true, ip: '192.168.0.42' },
+      { ssid: 'Cafe_5G', sig: 3, lock: true, key: 'cafe1234', ip: '10.0.8.23' },
+      { ssid: 'Biblioteca', sig: 2, lock: false, ip: '172.16.4.117' },
+      { ssid: 'Vizinho', sig: 1, lock: true, key: 'vizinho9', ip: '192.168.1.15' },
+      { ssid: 'Escritorio', sig: 0, lock: true, saved: true, ip: '10.1.0.9' }
+    ]
+  };
+  const SCAN_MS = 1200, CONNECT_MS = 1500;
+  const netOf = ssid => WIFI_SIM.nets.find(n => n.ssid === ssid);
+  const netView = n => ({ ssid: n.ssid, sig: n.sig, lock: n.lock, saved: !!n.saved });
+  Object.assign(Lume.system.wifi, {
+    sim: WIFI_SIM,                                   // prototype only: the review screens (?tela=wifi-*) set it directly
+    status: () => ({ on: WIFI_SIM.on, conn: WIFI_SIM.conn, ip: WIFI_SIM.conn ? netOf(WIFI_SIM.conn).ip : '' }),
+    setOn(on) { WIFI_SIM.on = !!on; if (!on) WIFI_SIM.conn = null; },
+    saved: () => WIFI_SIM.nets.filter(n => n.saved).map(netView),
+    scan(cb) { setTimeout(() => cb(WIFI_SIM.nets.filter(n => n.sig > 0).sort((a, b) => b.sig - a.sig).map(netView)), SCAN_MS); },
+    /* cb(result): 'ok' | 'auth' (wrong password) | 'range' (out of range). pass = null for a saved or open network */
+    connect(ssid, pass, cb) {
+      WIFI_SIM.conn = null;
+      setTimeout(() => {
+        const n = netOf(ssid);
+        if (!n || n.sig === 0) return cb('range');
+        if (n.lock && !n.saved && pass !== n.key) return cb('auth');
+        n.saved = true; WIFI_SIM.conn = ssid; cb('ok');
+      }, CONNECT_MS);
+    },
+    disconnect() { WIFI_SIM.conn = null; },
+    forget(ssid) { const n = netOf(ssid); if (n) n.saved = false; if (WIFI_SIM.conn === ssid) WIFI_SIM.conn = null; }
+  });
 })();
