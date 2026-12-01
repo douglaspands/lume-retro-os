@@ -484,3 +484,71 @@ Regras desenhadas:
 | :--- | :--- |
 | Candidatos que o modo libera | pendente (decidir quais dos 5 entram; recomendação: `ra` e `notif` sim, `lang` não, `ssh` e `power` para depois) |
 | Desligar com ou sem confirmação | pendente (recomendação: sem confirmação) |
+
+## Splash de boot com saída pelo R2 (change `launcher-adjustments`, tarefa 11.1; D9, P-12)
+
+Protótipo: `prototipo/carregamento.html?tela=boot` (a tela 1 da 5.1 **é** o splash). Decisões do usuário de 2026-11-30: o R2 vale **em qualquer momento** do splash; uma falha mostra o console sozinha; o boot seguinte volta ao splash.
+
+**Fluxo:**
+
+```
+ (U-Boot e kernel, ~1,5 s: tela sem texto)
+ initramfs --> splash (etapas da 5.2) --+-- fim do boot --> launcher (sem piscar)
+                                        |
+         R2 | etapa com erro | shell de emergência
+                                        v
+     console: log desde o começo, o boot segue em texto até "lume: frontend started"
+                                        v
+                    launcher; o boot seguinte volta ao splash
+```
+
+- **R2 em qualquer momento:** do primeiro desenho do splash (início do initramfs) até o launcher desenhar, inclusive com a barra cheia em "Abrindo o launcher". O console mostra o log **desde o começo** (as linhas do kernel anteriores ao splash, relidas do buffer) e continua recebendo as linhas novas, a mais nova embaixo. No protótipo: tecla **R** (ou `r`), o botão 7 do gamepad (R2 no mapeamento padrão do navegador) ou o botão "R2 (tecla R)" da barra de ferramentas. `&console` sem `progresso` simula o R2 segurado desde o ligar (o console desde o começo). No sistema, um R2 segurado antes do splash existir é lido pelo estado das teclas do evdev quando ele abre.
+- **Etapa com erro** (`&falha=etapa`): um serviço do OpenRC falha (no protótipo, `lume-savesync`: `[ !! ]` e ` * ERROR: lume-savesync failed to start`). O console aparece sozinho com a linha do erro embaixo, em destaque (branco sobre vermelho), e o boot continua em texto até o launcher. Com `&fixo=1` (padrão) a linha do erro fica **fixa na última linha** da tela enquanto o log rola acima dela; `&fixo=0` deixa só o destaque dentro do log, que sobe com as linhas seguintes.
+- **Shell de emergência** (`&falha=shell`): o initramfs não acha o disco (`lume: ERROR: boot disk not found within 10s`, em destaque), abre o shell (`lume: opening emergency shell on console`) e para no prompt `~ # ` com o cursor piscando. O splash fica parado na etapa 1 até a falha (no protótipo, aos 20% do progresso).
+- **Fim:** depois de `lume: frontend started: lume` o console fica até o launcher desenhar (no protótipo, um marcador "Launcher (Dock)" por 2 s) e então começa o boot seguinte, de novo no splash e sem a falha (só aquele boot ficou no console).
+- **Dica no splash** (`&dica=`): `discreta` (padrão do protótipo) mostra embaixo, centrada, a tecla **R2** num contorno fino e a palavra "console" (es "consola"), 16 px em `muted`, sem mexer no bloco centrado; `nenhuma` não mostra nada (o R2 continua valendo).
+
+**Parâmetros da URL** (somados aos da 5.1): `?tela=boot&console&falha=etapa|shell&dica=nenhuma|discreta&fonte=8x16|12x22|16x32&fixo=0|1`, com `&tema=lume|material-escuro|material-claro&idioma=pt|en|es&progresso=0..100&limpo`. Com `progresso=N` tudo congela nesse ponto (o console mostra o log até ali; com `falha` e N depois do ponto da falha, o console já aparece sozinho). Na barra de ferramentas (só na tela 1): Falha, Dica, Fonte do console, Erro fixo embaixo, R2 e Novo boot. Exemplos:
+
+| Estado | URL |
+| :--- | :--- |
+| Splash com a dica discreta | `carregamento.html?tela=boot&dica=discreta` |
+| Splash sem dica | `carregamento.html?tela=boot&dica=nenhuma` |
+| R2 no meio do boot (congelado) | `carregamento.html?tela=boot&console&progresso=60&limpo` |
+| R2 desde o ligar (animado) | `carregamento.html?tela=boot&console` |
+| Etapa com erro (animado: splash, troca sozinha, segue até o launcher) | `carregamento.html?tela=boot&falha=etapa` |
+| Etapa com erro, linha fixa (régua) | `carregamento.html?tela=boot&falha=etapa&progresso=70&limpo` |
+| Shell de emergência | `carregamento.html?tela=boot&falha=shell` |
+
+**O console:** texto puro, sem tema e sem tradução (os logs são em inglês, regra do projeto): fundo preto, texto cinza `#aaa` como o console do kernel, as cores do OpenRC (`*` verde, colchetes azuis, `ok` verde, `!!` vermelho) e o erro em branco sobre `#aa0000`. Grade fixa de células, como o console de framebuffer: colunas = largura ÷ largura da célula, linhas = altura ÷ altura da célula; linha maior que a tela quebra na coluna seguinte; o status do OpenRC fica alinhado à direita, uma coluna antes da borda. As linhas do kernel e do initramfs levam o carimbo `[    1.538412]` do `/dev/kmsg`; as do OpenRC vêm sem carimbo, como na tela. As mensagens inventadas seguem as reais (`lume: ...` do `initramfs/init`, os serviços de `aports/*/etc/init.d`, `lume: frontend started: lume` da `session`), sem número de série nem dado do usuário.
+
+| Fonte (`&fonte=`) | Fonte do kernel | Grade a 640x480 | Sobra | Observação |
+| :--- | :--- | :--- | :--- | :--- |
+| `8x16` | VGA8x16 (a padrão do kernel nessa resolução) | 80 x 30 | 0 / 0 px | linhas do kernel inteiras, mas letra de 16 px (~1,8 mm no painel de 3,5") |
+| `12x22` (**padrão do protótipo, recomendada**) | SUN12x22 | 53 x 21 | 4 px à direita, 18 px embaixo | legível no painel; as linhas longas do kernel quebram em duas |
+| `16x32` | TER16x32 | 40 x 15 | 0 / 0 px | grande, mas 15 linhas mostram pouco do log; o status do OpenRC cabe na mesma linha |
+
+### Régua a 640x480
+
+Medido no protótipo a 640x480, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage`, dividido pela escala; origem no canto superior esquerdo; 1em = 16 px). `ldMeasure()` devolve também o `#con` (colunas, linhas, célula, fonte, espaçamento), a linha mais larga, a última linha do log e a linha fixa do erro. Os três temas e os três idiomas dão os mesmos retângulos no splash (só as cores e a palavra mudam); o console não depende de tema nem de idioma.
+
+| Elemento | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Splash: marca, barra e texto da etapa | — | — | — | — | iguais à tela 1 da 5.1 (marca y 162,4; barra y 248) |
+| Dica discreta "R2 console" (bloco do texto) | 272,4 | 443 | 95,1 (es 95,0) | 22 | 16 px `muted`, 1 em acima da borda de baixo; "R2" peso 700 com contorno de 1 px, 32,2 px de largura |
+| Console 12x22: célula | 0 | 0 | 12 | 22 | fonte monoespaçada de 18,7 px, espaçamento 0,778 px para cair em 12 px por letra |
+| Console 12x22: linha cheia (52 letras + status) | 0 | n x 22 | 623,7 | 22 | a maior linha cabe nos 640 px (53 letras = 635,6 px no shell) |
+| Console 12x22: última linha do log, com a linha fixa | 0 | 418 | 640 | 22 | a linha fixa do erro em y 440, altura 22, branco sobre `#aa0000` |
+| Console 12x22: última linha do log, sem linha fixa | 0 | 440 | 640 | 22 | 18 px pretos embaixo (480 − 21 x 22) |
+| Console 8x16: célula / última linha | 0 | 464 (fixa) / 448 (log) | 8 | 16 | 13,33 px, 80 letras = 639,9 px |
+| Console 16x32: célula / última linha | 0 | 448 | 16 | 32 | 26,66 px, 40 letras = 639,9 px |
+
+Varredura no navegador: as três fontes x sem falha, etapa e shell x progresso 0, 10, 30, 59, 70, 85 e 100, com o R2: nenhuma linha passa dos 640 px. Vistos na tela: splash com a dica (Material claro, es), R2 no meio do boot (`lume`, pt, animado até o launcher e o boot seguinte no splash), etapa com erro animada (Material escuro, en, sem dica) e o shell de emergência (8x16 e 12x22).
+
+**Decisões para o usuário:**
+- Dica no splash: `discreta` ou `nenhuma` (recomendação: discreta, não custa nada e ensina o atalho).
+- Fonte do console: `8x16`, `12x22` ou `16x32` (recomendação: `12x22`; no sistema é a fonte do console do kernel ou a do programa do splash em modo texto, na 11.2).
+- Linha do erro fixa embaixo na etapa com erro (`fixo=1`) ou só o destaque dentro do log (`fixo=0`) (recomendação: fixa; a fixa é desenhada pelo programa do splash, o console puro do kernel não teria).
+
+| Aprovação do usuário no navegador a 640x480 | pendente |
+| :--- | :--- |
