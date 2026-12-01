@@ -23,3 +23,4 @@ pub mod settings;
 pub mod sleep;
 pub mod states;
 pub mod text;
+pub mod wifi;

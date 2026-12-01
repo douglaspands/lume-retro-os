@@ -1,0 +1,503 @@
+#!/bin/sh
+# lume-netd: Wi-Fi requests of the launcher (launcher-adjustments 6.2, interface in
+# docs/LAUNCHER.md "Pedidos de Wi-Fi"). lume-ui runs as the user "game". NetworkManager lets
+# game drive it (auth-polkit=false), but the root layer is RAM: a profile saved by nmcli and
+# the radio state are gone after a reboot (seen on the GA36 on 2026-11-30). This root service
+# keeps the saved networks and the radio state on the card and serves a fixed set of verbs:
+#
+#   status on off scan connect disconnect forget saved
+#
+#   netd run                       the daemon: request folder root:game 0770, restore of the
+#                                  card (profiles, radio), pending requests, then inotifyd
+#                                  (blocked in the kernel: no loop, no CPU while idle)
+#   netd restore                   only the restore of the card
+#   netd <event> <dir> <file>      the inotifyd handler
+#
+# A request is the file "req.<id>" (id: 1 to 20 digits) in /run/lume/net/, written by the
+# launcher as a hidden temporary renamed into place, mode 0600, at most 512 bytes, lines
+# "<key> <value>":
+#
+#   verb <verb>        always
+#   ssid <hex>         connect, forget: the SSID bytes in hex (1 to 32 bytes)
+#   psk <password>     connect only, optional: 8 to 63 printable ASCII or 64 hex digits
+#
+# The handler moves it into a folder only root reaches (/run/lume/net-work, 0700) before
+# checking it: a regular file (no symlink), owned by game, the size, known keys only, each key
+# once. The answer is "reply.<id>": "ok" or "fail <reason>" on the first line, then data lines
+# (see the verbs below). The password never goes into a process argument nor a log: it is
+# read with the read builtin and written with printf (builtins, no process) into the keyfile
+# of NetworkManager (root 0600) and into the card copy; nmcli only ever gets the profile name.
+#
+# Saved networks on the card: ROMS/system/network/<hex>.wifi ("ssid <hex>" and the optional
+# "psk <password>", the same format as a request); the radio state: ROMS/system/network/radio
+# ("on" or "off"). The card is exFAT: anyone holding it reads the passwords, as on any
+# handheld that keeps Wi-Fi on the card. The restore builds every keyfile again from those
+# checked fields, never copying a file of the card into /etc.
+#
+# Events in the category "wifi" (docs/LOGS.md): never a password nor an SSID.
+#
+# Environment for the tests: NETD_LIBDIR, NMCLI, NETD_DIR, NETD_WORK, NETD_USER, NETD_GROUP,
+# NM_CONN, NETD_CARD, NETD_UUID, NETD_WAIT, NETD_NM_TRIES; LUME_NETD_LIB=1 loads only the
+# functions.
+NETD_LIBDIR=${NETD_LIBDIR:-/usr/libexec/lume}
+. "$NETD_LIBDIR/lib.sh"
+. "$NETD_LIBDIR/logs.sh"
+
+NMCLI=${NMCLI:-nmcli}
+NETD_DIR=${NETD_DIR:-$LUME_RUN/net}
+NETD_WORK=${NETD_WORK:-$LUME_RUN/net-work}
+NETD_USER=${NETD_USER:-game}
+NETD_GROUP=${NETD_GROUP:-game}
+NM_CONN=${NM_CONN:-/etc/NetworkManager/system-connections}
+NETD_CARD=${NETD_CARD:-/storage/system/network}
+NETD_UUID=${NETD_UUID:-/proc/sys/kernel/random/uuid}
+# seconds nmcli waits for a connection to come up
+NETD_WAIT=${NETD_WAIT:-30}
+# tries, one second apart, for NetworkManager to answer at the start
+NETD_NM_TRIES=${NETD_NM_TRIES:-30}
+NETD_MAX_BYTES=512
+# profiles of this service: lume-wifi-<hex>
+NETD_PREFIX=lume-wifi-
+
+# ---- fields -------------------------------------------------------------------------------
+
+# valid_hex <ssid hex>: 2 to 64 lowercase hex digits, an even count
+valid_hex() {
+	case "$1" in '' | *[!0-9a-f]*) return 1 ;; esac
+	[ ${#1} -le 64 ] && [ $((${#1} % 2)) = 0 ]
+}
+
+# valid_psk <password>: WPA-PSK, 8 to 63 printable ASCII characters or 64 hex digits
+valid_psk() {
+	case "$1" in *[!\ -~]*) return 1 ;; esac
+	[ ${#1} -ge 8 ] || return 1
+	[ ${#1} -le 63 ] && return 0
+	[ ${#1} = 64 ] || return 1
+	case "$1" in *[!0-9a-fA-F]*) return 1 ;; esac
+	return 0
+}
+
+# parse_fields <file>: F_VERB, F_SSID, F_PSK (F_HAS_PSK=1 when given); on a refusal REASON
+# holds why. Only builtins: the password never reaches a process.
+parse_fields() {
+	local line key val
+	F_VERB="" F_SSID="" F_PSK="" F_HAS_PSK=0 REASON=""
+	while IFS= read -r line || [ -n "$line" ]; do
+		key=${line%% *}
+		[ "$key" = "$line" ] && { REASON="bad line"; return 1; }
+		val=${line#* }
+		case "$key" in
+		verb)
+			[ -z "$F_VERB" ] || { REASON="field twice"; return 1; }
+			F_VERB=$val ;;
+		ssid)
+			[ -z "$F_SSID" ] || { REASON="field twice"; return 1; }
+			F_SSID=$val ;;
+		psk)
+			[ "$F_HAS_PSK" = 0 ] || { REASON="field twice"; return 1; }
+			F_PSK=$val F_HAS_PSK=1 ;;
+		*) REASON="unknown field"; return 1 ;;
+		esac
+	done < "$1"
+	return 0
+}
+
+# check_fields: the fields fit the verb
+check_fields() {
+	case "$F_VERB" in
+	connect | forget)
+		valid_hex "$F_SSID" || { REASON="bad ssid"; return 1; } ;;
+	status | on | off | scan | disconnect | saved)
+		[ -z "$F_SSID" ] || { REASON="unexpected field"; return 1; } ;;
+	*) REASON="unknown verb"; return 1 ;;
+	esac
+	if [ "$F_HAS_PSK" = 1 ]; then
+		[ "$F_VERB" = connect ] || { REASON="unexpected field"; return 1; }
+		valid_psk "$F_PSK" || { REASON="bad password"; return 1; }
+	fi
+	return 0
+}
+
+# check_file <file>: a regular file of NETD_USER, not larger than NETD_MAX_BYTES
+check_file() {
+	local uid want size
+	[ -L "$1" ] && { REASON="not a regular file"; return 1; }
+	[ -f "$1" ] || { REASON="not a regular file"; return 1; }
+	uid=$(stat -c %u "$1" 2>/dev/null)
+	want=$(id -u "$NETD_USER" 2>/dev/null)
+	if [ -z "$uid" ] || [ -z "$want" ] || [ "$uid" != "$want" ]; then
+		REASON="not owned by $NETD_USER"
+		return 1
+	fi
+	size=$(stat -c %s "$1" 2>/dev/null)
+	if [ -z "$size" ] || [ "$size" -gt "$NETD_MAX_BYTES" ]; then
+		REASON="too large"
+		return 1
+	fi
+	return 0
+}
+
+# ---- NetworkManager -----------------------------------------------------------------------
+
+# ssid_list <hex>: the SSID as the byte list of a keyfile ("76;105;" ...)
+ssid_list() {
+	local h=$1 out=""
+	while [ -n "$h" ]; do
+		out="$out$((0x${h%"${h#??}"}));"
+		h=${h#??}
+	done
+	echo "$out"
+}
+
+# keyfile_escape <password>: the GKeyFile string escapes (backslash, then every space)
+keyfile_escape() {
+	local s=$1 out="" c
+	while [ -n "$s" ]; do
+		c=${s%"${s#?}"}
+		s=${s#?}
+		case "$c" in
+		\\) out="$out\\\\" ;;
+		' ') out="$out\\s" ;;
+		*) out="$out$c" ;;
+		esac
+	done
+	ESCAPED=$out
+}
+
+# write_keyfile <hex> <has psk> <file>: the profile, root 0600; the password from F_PSK
+write_keyfile() {
+	local hex=$1 has=$2 f=$3 uuid=""
+	[ -r "$NETD_UUID" ] && read -r uuid < "$NETD_UUID"
+	mkdir -p "${f%/*}"
+	rm -f "$f.tmp"
+	(umask 077; : > "$f.tmp") || return 1
+	{
+		printf '[connection]\nid=%s%s\n' "$NETD_PREFIX" "$hex"
+		[ -n "$uuid" ] && printf 'uuid=%s\n' "$uuid"
+		printf 'type=wifi\nautoconnect=true\n\n[wifi]\nmode=infrastructure\nssid=%s\n' "$(ssid_list "$hex")"
+		if [ "$has" = 1 ]; then
+			keyfile_escape "$F_PSK"
+			printf '\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=%s\n' "$ESCAPED"
+			ESCAPED=""
+		fi
+		printf '\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n'
+	} >> "$f.tmp" || { rm -f "$f.tmp"; return 1; }
+	chown 0:0 "$f.tmp" 2>/dev/null
+	chmod 0600 "$f.tmp"
+	mv -f "$f.tmp" "$f"
+}
+
+keyfile_of() { echo "$NM_CONN/$NETD_PREFIX$1.nmconnection"; }
+card_of() { echo "$NETD_CARD/$1.wifi"; }
+
+# card_save <hex> <has psk>: ROMS/system/network/<hex>.wifi, atomic, then sync
+card_save() {
+	local f
+	f=$(card_of "$1")
+	mkdir -p "$NETD_CARD" || return 1
+	rm -f "$f.tmp"
+	{
+		printf 'ssid %s\n' "$1"
+		if [ "$2" = 1 ]; then printf 'psk %s\n' "$F_PSK"; fi
+	} > "$f.tmp" || { rm -f "$f.tmp"; return 1; }
+	mv -f "$f.tmp" "$f" || return 1
+	sync
+}
+
+# wifi_dev: the first Wi-Fi device NetworkManager knows in DEV and its state in DEV_STATE
+wifi_dev() {
+	local out line rest
+	DEV="" DEV_STATE=""
+	out=$("$NMCLI" -t -f DEVICE,TYPE,STATE device 2>/dev/null) || return 1
+	while IFS= read -r line; do
+		rest=${line#*:}
+		case "$rest" in
+		wifi:*)
+			case "${line%%:*}" in p2p*) continue ;; esac
+			DEV=${line%%:*} DEV_STATE=${rest#wifi:}
+			return 0 ;;
+		esac
+	done <<EOF
+$out
+EOF
+	return 1
+}
+
+# nm_reason <nmcli output> <exit code>: the reason word of a failed connection
+nm_reason() {
+	[ "$2" = 3 ] && { echo timeout; return; }
+	case "$1" in
+	*[Ss]ecrets* | *[Aa]uth* | *[Pp]assword* | *supplicant*) echo auth ;;
+	*[Tt]imeout* | *timed\ out*) echo timeout ;;
+	*"No network"* | *[Nn]ot\ found* | *"not be found"* | *[Nn]ot\ available* | *[Nn]o\ suitable*) echo range ;;
+	*) echo error ;;
+	esac
+}
+
+# ---- verbs: each adds its data lines to DATA (put) and returns 0, or sets REASON and returns
+# 1; they run in the handler's own shell (no subshell), so REASON reaches it
+
+put() { DATA="$DATA$1
+"; }
+
+verb_status() {
+	local radio line ip=""
+	radio=$("$NMCLI" radio wifi 2>/dev/null) || { REASON="networkmanager down"; return 1; }
+	case "$radio" in enabled) put "radio on" ;; *) put "radio off" ;; esac
+	if ! wifi_dev; then
+		put "device -"
+		put "state unavailable"
+		return 0
+	fi
+	put "device $DEV"
+	put "state ${DEV_STATE%% *}"
+	case "$DEV_STATE" in
+	connected*)
+		while IFS= read -r line; do
+			case "$line" in "*:"?*) put "ssid ${line#*:}"; break ;; esac
+		done <<EOF
+$("$NMCLI" -t -f IN-USE,SSID-HEX device wifi list --rescan no 2>/dev/null)
+EOF
+		ip=$("$NMCLI" -g IP4.ADDRESS device show "$DEV" 2>/dev/null)
+		ip=${ip%%/*}
+		ip=${ip%% *}
+		[ -n "$ip" ] && put "ip $ip"
+		;;
+	esac
+	return 0
+}
+
+# verb_radio on|off: the radio, and the state on the card
+verb_radio() {
+	"$NMCLI" radio wifi "$1" >/dev/null 2>&1 || { REASON="networkmanager down"; return 1; }
+	mkdir -p "$NETD_CARD" && echo "$1" > "$NETD_CARD/radio.tmp" &&
+		mv -f "$NETD_CARD/radio.tmp" "$NETD_CARD/radio" && sync ||
+		event wifi FAIL "radio $1: state not saved on the card"
+	event wifi OK "radio $1"
+	return 0
+}
+
+# scan: "net <signal 0-100> <secure 0|1> <in use 0|1> <ssid hex>" per network, as nmcli
+# lists them (the launcher merges the same SSID and sorts); hidden networks are left out
+verb_scan() {
+	local out line use sig sec hex
+	wifi_dev || { REASON=nodevice; return 1; }
+	out=$("$NMCLI" -t -f IN-USE,SIGNAL,SECURITY,SSID-HEX device wifi list --rescan yes 2>/dev/null) ||
+		{ REASON="scan failed"; return 1; }
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		use=${line%%:*}; line=${line#*:}
+		sig=${line%%:*}; line=${line#*:}
+		sec=${line%%:*}; hex=${line#*:}
+		case "$sig" in '' | *[!0-9]*) continue ;; esac
+		case "$hex" in '' | *[!0-9A-Fa-f]*) continue ;; esac
+		[ ${#hex} -le 64 ] || continue
+		case "$sec" in '' | --) sec=0 ;; *) sec=1 ;; esac
+		[ "$use" = "*" ] && use=1 || use=0
+		put "net $sig $sec $use $hex"
+	done <<EOF
+$out
+EOF
+	return 0
+}
+
+verb_saved() {
+	local f n
+	for f in "$NM_CONN/$NETD_PREFIX"*.nmconnection; do
+		[ -f "$f" ] || continue
+		n=${f##*/$NETD_PREFIX}
+		n=${n%.nmconnection}
+		valid_hex "$n" && put "saved $n"
+	done
+	return 0
+}
+
+# connect: a new password (or a network not saved yet) makes the profile first; the old one
+# comes back when the new one does not connect, and only a profile that connected goes to
+# the card
+verb_connect() {
+	local hex=$F_SSID f name out rc reason backup=""
+	wifi_dev || { REASON=nodevice; return 1; }
+	f=$(keyfile_of "$hex")
+	name=$NETD_PREFIX$hex
+	if [ "$F_HAS_PSK" = 1 ] || [ ! -f "$f" ]; then
+		if [ -f "$f" ]; then
+			backup=$NETD_WORK/backup.$$
+			cp -p "$f" "$backup"
+		fi
+		write_keyfile "$hex" "$F_HAS_PSK" "$f" || { REASON="profile not written"; return 1; }
+		"$NMCLI" connection load "$f" >/dev/null 2>&1
+		NEW=1
+	else
+		NEW=0
+	fi
+	out=$("$NMCLI" -w "$NETD_WAIT" connection up id "$name" 2>&1)
+	rc=$?
+	if [ "$rc" = 0 ]; then
+		rm -f "$backup"
+		if [ "$NEW" = 1 ]; then
+			card_save "$hex" "$F_HAS_PSK" || event wifi FAIL "connect: not saved on the card"
+		fi
+		event wifi OK "connected"
+		return 0
+	fi
+	reason=$(nm_reason "$out" "$rc")
+	if [ "$NEW" = 1 ]; then
+		if [ -n "$backup" ]; then
+			mv -f "$backup" "$f"
+		else
+			"$NMCLI" connection delete id "$name" >/dev/null 2>&1
+			rm -f "$f"
+		fi
+		"$NMCLI" connection load "$f" >/dev/null 2>&1
+	fi
+	REASON=$reason
+	return 1
+}
+
+verb_disconnect() {
+	wifi_dev || { REASON=nodevice; return 1; }
+	"$NMCLI" device disconnect "$DEV" >/dev/null 2>&1 || { REASON="not connected"; return 1; }
+	event wifi OK "disconnected"
+	return 0
+}
+
+verb_forget() {
+	local hex=$F_SSID
+	"$NMCLI" connection delete id "$NETD_PREFIX$hex" >/dev/null 2>&1
+	rm -f "$(keyfile_of "$hex")" "$(card_of "$hex")"
+	sync
+	event wifi OK "forgot a network"
+	return 0
+}
+
+# ---- requests ------------------------------------------------------------------------------
+
+# reply <id> <text>: written in the root folder, then moved into place (game cannot plant a
+# link where root writes)
+reply() {
+	local tmp="$NETD_WORK/.reply.$$"
+	printf '%s\n' "$2" > "$tmp" || return 1
+	chgrp "$NETD_GROUP" "$tmp" 2>/dev/null
+	chmod 0640 "$tmp"
+	mv -f "$tmp" "$NETD_DIR/reply.$1"
+}
+
+# req_handle <event> <dir> <file>: one inotifyd event
+req_handle() {
+	local name="$3" id work data shown
+	case "$1" in w | y) ;; *) return 0 ;; esac
+	# our answers, the launcher's temporaries
+	case "$name" in reply.* | .* | '') return 0 ;; esac
+	id=${name#req.}
+	case "$name" in req.*) ;; *) id="" ;; esac
+	case "$id" in '' | *[!0-9]*) id="" ;; esac
+	if [ -z "$id" ] || [ ${#id} -gt 20 ]; then
+		[ -e "$NETD_DIR/$name" ] || [ -L "$NETD_DIR/$name" ] || return 0
+		rm -rf "$NETD_DIR/$name"
+		shown=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-32)
+		event wifi FAIL "refused request: $shown"
+		return 0
+	fi
+	mkdir -p "$NETD_WORK" && chmod 0700 "$NETD_WORK" || {
+		event wifi FAIL "request: no work folder"
+		return 0
+	}
+	work="$NETD_WORK/req.$id"
+	rm -rf "$work"
+	# taken already (a second event for the same file) or gone: nothing to do
+	mv -f "$NETD_DIR/$name" "$work" 2>/dev/null || return 0
+	if ! check_file "$work" || ! parse_fields "$work" || ! check_fields; then
+		rm -rf "$work"
+		F_PSK=""
+		reply "$id" "fail $REASON"
+		event wifi FAIL "request refused: $REASON"
+		return 0
+	fi
+	rm -f "$work"
+	DATA="" REASON=""
+	case "$F_VERB" in
+	on | off) verb_radio "$F_VERB" ;;
+	*) verb_"$F_VERB" ;;
+	esac
+	if [ $? = 0 ]; then
+		reply "$id" "ok${DATA:+
+${DATA%
+}}"
+	else
+		reply "$id" "fail ${REASON:-error}"
+		event wifi FAIL "$F_VERB: ${REASON:-error}"
+	fi
+	F_PSK="" DATA=""
+	return 0
+}
+
+# ---- restore -------------------------------------------------------------------------------
+
+# nm_ready: NetworkManager answers (it starts after the frontend, as this does)
+nm_ready() {
+	local i=0
+	while [ "$i" -lt "$NETD_NM_TRIES" ]; do
+		"$NMCLI" -t -f RUNNING general >/dev/null 2>&1 && return 0
+		i=$((i + 1))
+		sleep 1
+	done
+	return 1
+}
+
+# restore: every checked network of the card becomes a profile again; the radio state
+restore() {
+	local f hex n=0 bad=0 state=""
+	mkdir -p "$NM_CONN"
+	for f in "$NETD_CARD"/*.wifi; do
+		[ -e "$f" ] || continue
+		hex=${f##*/}
+		hex=${hex%.wifi}
+		if ! valid_hex "$hex" || [ -L "$f" ] || [ ! -f "$f" ] ||
+			[ "$(stat -c %s "$f" 2>/dev/null || echo 99999)" -gt "$NETD_MAX_BYTES" ] ||
+			! parse_fields "$f" || [ "$F_VERB" != "" ] || [ "$F_SSID" != "$hex" ] ||
+			{ [ "$F_HAS_PSK" = 1 ] && ! valid_psk "$F_PSK"; }; then
+			bad=$((bad + 1))
+			continue
+		fi
+		write_keyfile "$hex" "$F_HAS_PSK" "$(keyfile_of "$hex")" && n=$((n + 1))
+	done
+	F_PSK=""
+	[ "$bad" -gt 0 ] && event wifi FAIL "restore: $bad saved network(s) refused"
+	if ! nm_ready; then
+		event wifi FAIL "restore: networkmanager does not answer"
+		return 1
+	fi
+	[ "$n" -gt 0 ] && "$NMCLI" connection reload >/dev/null 2>&1
+	[ -r "$NETD_CARD/radio" ] && read -r state < "$NETD_CARD/radio"
+	[ "$state" = off ] && "$NMCLI" radio wifi off >/dev/null 2>&1
+	event wifi OK "restored networks=$n radio=${state:-on}"
+	return 0
+}
+
+# req_run: the daemon (does not return)
+req_run() {
+	local f
+	mkdir -p "$NETD_DIR"
+	chown "root:$NETD_GROUP" "$NETD_DIR" 2>/dev/null ||
+		log "netd: cannot give $NETD_DIR to the group $NETD_GROUP"
+	chmod 0770 "$NETD_DIR"
+	rm -f "$NETD_DIR"/reply.* "$NETD_DIR"/.reply.*
+	rm -rf "$NETD_WORK"
+	mkdir -p "$NETD_WORK" && chmod 0700 "$NETD_WORK"
+	restore
+	for f in "$NETD_DIR"/*; do
+		[ -e "$f" ] || [ -L "$f" ] || continue
+		req_handle w "$NETD_DIR" "${f##*/}"
+	done
+	exec inotifyd "$0" "$NETD_DIR:wy"
+}
+
+[ -n "${LUME_NETD_LIB:-}" ] && return 0   # tests: only the functions
+
+case "${1:-}" in
+run) req_run ;;
+restore) restore ;;
+*) req_handle "$@" ;;
+esac
+exit 0

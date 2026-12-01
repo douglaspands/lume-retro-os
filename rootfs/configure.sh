@@ -74,11 +74,12 @@ done
 # After the frontend (build-speed D20, "after frontend" in their depend() or conf.d): the
 # game lists, the card maintenance requests (lume-card, device-fixes D4), suspend and power
 # off by the power button (lume-sleep, device-fixes D11), the clock restore (lume-clock,
-# device-fixes D15) and Wi-Fi by USB dongle (usb-device-access D9). dbus has no order
+# device-fixes D15), Wi-Fi by USB dongle (usb-device-access D9) and the saved Wi-Fi networks
+# with the launcher's Wi-Fi requests (lume-netd, launcher-adjustments 6.2). dbus has no order
 # (NetworkManager needs it). bluetooth only on the consoles, below (the vm kernel has no
 # Bluetooth, so bluetoothd would crash there).
 for s in lume-playlists lume-index lume-clock lume-sleep lume-card dbus networkmanager \
-	lume-ssh-wifi; do
+	lume-ssh-wifi lume-netd; do
 	add "$s" default
 done
 # Board services that live in the common overlay. lume-vmnet (virtual-gamepad 3.3): the vm's
