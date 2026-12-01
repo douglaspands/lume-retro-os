@@ -866,10 +866,10 @@ A versão anterior, `fn=fim`, foi medida para a comparação acima (centro do Fn
 2. Centrar a dica inteira "Fn Menu" ou só o círculo do Fn (`&fnalvo=botao`)? Recomendação: **a dica inteira**.
 3. A regra vale só para a tela principal ou também para a grade, as Configurações, as capturas e os arquivos (`&fnescopo=todas`)? Recomendação: **só a tela principal** (nas Configurações não cabe em pt e es a 640x480).
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+| Aprovação do usuário no navegador a 640x480 | **aprovada em 2026-12-01** (a proposta padrão, com as recomendações) |
 | :--- | :--- |
-| Dica do Fn no meio da barra do Dock (pergunta 1) | pendente (recomendação: sim) |
-| Dica inteira ou só o círculo no centro (pergunta 2) | pendente (recomendação: a dica inteira) |
-| Escopo: só o Dock ou todas as telas (pergunta 3) | pendente (recomendação: só o Dock) |
+| Dica do Fn no meio da barra do Dock (pergunta 1) | sim |
+| Dica inteira ou só o círculo no centro (pergunta 2) | a dica inteira (`fnalvo=dica`) |
+| Escopo: só o Dock ou todas as telas (pergunta 3) | só o Dock (`fnescopo=dock`) |
 
 Voltar: [Visão geral](visao-geral.md)
