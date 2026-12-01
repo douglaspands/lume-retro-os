@@ -63,6 +63,17 @@ body { background: #0b0b0f; color: #ddd; font-family: system-ui, sans-serif; dis
 .hints b { display: inline-grid; place-items: center; min-width: 1.45em; height: 1.45em; padding: 0 .25em; border-radius: 50%; background: var(--hint-bg); color: var(--hint-fg); margin-right: .35em; font-size: .85em; }
 
 .hints b.nav { background: var(--nav-bg); color: var(--nav-fg); }      /* setas: cor tonal do tema, não invertida */
+/* launcher-adjustments 13.1 · D11 (P-106): Fn hint in the middle of the bar, its centre at the screen centre (x = 320 at 640 wide).
+   The side columns are minmax(0, 1fr), equal whatever their text, and the padding is symmetric, so the middle column is centred. */
+.hints.fnc { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 1.2em; justify-content: stretch; }
+.hints .hside { display: flex; gap: 1.2em; align-items: center; min-width: 0; white-space: nowrap; }
+.hints .hside.l { justify-content: flex-end; }
+.hints .hside.r { justify-content: flex-start; }
+.hints .fnh { white-space: nowrap; }
+/* &fnalvo=botao: only the round badge in the middle column; its label sits right after it, as in a normal hint */
+.hints.fnb { column-gap: 0; }
+.hints.fnb .fnh b { margin: 0 .35em; }
+.hints.fnb .hside.l { margin-right: calc(1.2em - .35em); }
 
 /* ---------- Dock ---------- */
 #dock-area { position: relative; flex: 1; }

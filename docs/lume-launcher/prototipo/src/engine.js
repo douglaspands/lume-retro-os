@@ -130,7 +130,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-running|card-ok|card-fail|card-check|bri|bri-act|reset|edge|report · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-running|card-ok|card-fail|card-check|bri|bri-act|reset|edge|report · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -182,7 +182,27 @@
     else if (BAT.warned && !force) return;
     BAT.warned = true; toast(t('lowbatt') + ' ' + BAT.p + '%', 4000);
   }
-  const hints = (el, items) => { el.innerHTML = items.map(([k, v]) => `<span><b${/[◀▶▲▼]/.test(k) ? ' class="nav"' : ''}>${k}</b>${v}</span>`).join(''); };   // setas ganham a classe .nav
+  /* launcher-adjustments 13.1 · D11 (P-106): the Fn hint sits in the middle of the bottom bar, under the physical Fn button.
+     Review overrides (not saved): &fn=centro|fim (centro = new layout, fim = old: Fn last in the row);
+     &fnescopo=dock|todas (dock = only the console list shows the Fn hint; todas = the game grid, Settings, screenshots and files too);
+     &fnalvo=dica|botao (dica = the whole "Fn Menu" hint centred; botao = only the round Fn badge centred, its label to the right). */
+  const FN = { pos: QS.get('fn') === 'fim' ? 'fim' : 'centro', scope: QS.get('fnescopo') === 'todas' ? 'todas' : 'dock', target: QS.get('fnalvo') === 'botao' ? 'botao' : 'dica' };
+  const chip = ([k, v], cls) => `<span${cls ? ` class="${cls}"` : ''}><b${/[◀▶▲▼]/.test(k) ? ' class="nav"' : ''}>${k}</b>${v}</span>`;   // setas ganham a classe .nav
+  const hints = (el, items) => {
+    const fi = items.findIndex(([k]) => k === 'Fn');
+    const centred = FN.pos === 'centro' && fi >= 0;
+    el.classList.toggle('fnc', centred);
+    el.classList.toggle('fnb', centred && FN.target === 'botao');
+    if (!centred) { el.innerHTML = items.map(it => chip(it)).join(''); return; }
+    /* three columns: the side groups take equal widths (minmax(0, 1fr)), so the middle column's centre is the bar's centre;
+       the other hints split in two, the first half on the left (pressed against the centre), the rest on the right.
+       botao: the middle column holds only the Fn badge; its label opens the right group */
+    const rest = items.filter((_, i) => i !== fi), half = Math.ceil(rest.length / 2);
+    const mid = FN.target === 'botao' ? `<span class="fnh"><b>Fn</b></span>` : chip(items[fi], 'fnh');
+    const lab = FN.target === 'botao' ? `<span class="fnl">${items[fi][1]}</span>` : '';
+    el.innerHTML = `<div class="hside l">${rest.slice(0, half).map(it => chip(it)).join('')}</div>${mid}<div class="hside r">${lab}${rest.slice(half).map(it => chip(it)).join('')}</div>`;
+  };
+  const withFn = items => FN.scope === 'todas' ? [...items, ['Fn', t('menuHint')]] : items;   // 13.1 scope variant
   let toastT;
   function toast(msg, ms) { const e = $('#toast'); e.textContent = msg; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), ms || 1600); }
   function show(name) {
@@ -301,7 +321,7 @@
       }
       grid.innerHTML = html; $('#gtitle').textContent = list[S.g].title;
     }
-    hints($('#s-games .hints'), [['A', t('sel')], ['X', t('search')], ...(it.kind === 'console' ? [['Y', t('console')]] : []), ['B', t('back')]]);
+    hints($('#s-games .hints'), withFn([['A', t('sel')], ['X', t('search')], ...(it.kind === 'console' ? [['Y', t('console')]] : []), ['B', t('back')]]));
     status();
   }
   function ensureEmpty(on) {
@@ -513,7 +533,7 @@
       }
       box.innerHTML = h;
     }
-    hints($('#s-files .hints'), [['A', t('openf')], ['B', S.fp.length ? t('up') : t('back')]]);
+    hints($('#s-files .hints'), withFn([['A', t('openf')], ['B', S.fp.length ? t('up') : t('back')]]));
     status();
   }
   function filesKey(k) {
@@ -715,7 +735,7 @@
       for (let i = S.stop * SC; i < Math.min(list.length, (S.stop + SR) * SC); i++) h += `<div class="tile${i === S.s ? ' sel' : ''}"><img alt="" decoding="async" src="${list[i].url}"></div>`;
       grid.innerHTML = h; $('#stitle').textContent = list[S.s].title + ' · ' + list[S.s].d;
     }
-    hints($('#s-shots .hints'), [['A', t('view')], ['B', t('back')]]);
+    hints($('#s-shots .hints'), withFn([['A', t('view')], ['B', t('back')]]));
     status();
   }
   function renderView() {
@@ -767,9 +787,9 @@
     $('#s-set .slist').innerHTML = keys.map((k, i) => `<div class="sitem${i === S.si ? ' sel' : ''}">${t(k)}</div>`).join('');
     $('#s-set .spanel').innerHTML = S.sub ? subPanel() : panel(keys[S.si]);
     const cur = keys[S.si], adj = ['lang', 'theme', 'lite', 'clock', 'vol', 'bri', 'adv'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime'].includes(cur);
-    hints($('#s-set .hints'), S.sub && S.sub.k === 'wifi' ? wf().hints() : S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
+    hints($('#s-set .hints'), withFn(S.sub && S.sub.k === 'wifi' ? wf().hints() : S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
       : S.sub ? [['▲▼', t('move')], ['A', t('sel')], ['B', t('back')]]
-      : [['▲▼', t('move')], ...(adj ? [['◀▶', t('adj').replace('◀ ▶ ', '')]] : []), ...(act ? [['A', t('openf')]] : []), ['B', t('back')]]);
+      : [['▲▼', t('move')], ...(adj ? [['◀▶', t('adj').replace('◀ ▶ ', '')]] : []), ...(act ? [['A', t('openf')]] : []), ['B', t('back')]]));
     status();
   }
   const pick = (title, items, cur, label) => `<h3>${title}</h3>` + items.map(x => `<div class="row${x === cur ? ' sel' : ''}"><span>${label(x)}</span><span>${x === cur ? '✓' : ''}</span></div>`).join('') + `<p class="note">${t('adj')}</p>`;
