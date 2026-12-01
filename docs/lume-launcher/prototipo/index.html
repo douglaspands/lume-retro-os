@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>lume-launcher · protótipo</title>
   <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="bluetooth.css">
 </head>
 <body>
   <div id="app"></div>
@@ -24,6 +25,11 @@
        O primeiro da lista é o padrão. material-claro precisa vir depois de material-escuro (extends). -->
   <script src="temas/material-escuro.js"></script>
   <script src="temas/material-claro.js"></script>
+  <!-- the image's default theme (themes/base.toml = the DEFAULTS of src/themes.js), as in jogo.html; only if no theme file registered it -->
+  <script>if (!Lume.themes.resolve('lume')) Lume.themes.register({ id: 'lume', name: 'Lume (padrão da imagem)', description: 'Os tokens de themes/base.toml.', tokens: {} });</script>
+
+  <!-- painéis separados do motor (launcher-adjustments 7.1: Bluetooth) -->
+  <script src="src/bluetooth.js"></script>
 
   <script src="src/engine.js"></script>
 </body>

@@ -8,7 +8,35 @@
   const Lume = (window.Lume = window.Lume || {});
 
   const NETS = [{ n: 'Casa_5G', q: 3 }, { n: 'Vizinho_2G', q: 1 }, { n: 'Cafe_Livre', q: 2 }, { n: 'Escritorio', q: 2 }];
-  const DEVS = [{ n: 'Controle BT Pro', ic: '🎮' }, { n: 'Fone sem fio', ic: '🎧' }, { n: 'Teclado mini', ic: '⌨' }];
+  /* Bluetooth (launcher-adjustments 7.1, simulated). On the device: BlueZ (bluetoothctl or D-Bus), called on demand
+     only, no resident process in the launcher. type: 'audio' (headphones, speakers: A2DP sink) | 'gamepad' | 'other'.
+     Device names are made up. Only one audio device is connected at a time (one ALSA output, bluez-alsa, task 7.2). */
+  const BT = { on: true, SCAN_S: 15 };
+  const DEVS = [{ id: 'aa01', n: 'Fone sem fio', type: 'audio', conn: true }, { id: 'aa02', n: 'Controle', type: 'gamepad', conn: false }];
+  const NEARBY = [{ id: 'bb01', n: 'Teclado mini', type: 'other', at: 2, fail: true }, { id: 'bb02', n: 'Controle sem fio', type: 'gamepad', at: 3 },
+    { id: 'bb03', n: 'Fone esportivo', type: 'audio', at: 5 }, { id: 'bb04', n: 'Caixa de som', type: 'audio', at: 8 }, { id: 'bb05', n: 'Relógio', type: 'other', at: 11 }];
+  const btLink = d => { if (d.type === 'audio') DEVS.forEach(x => { if (x.type === 'audio') x.conn = false; }); d.conn = true; };
+  /* discovery for SCAN_S seconds: onFound(device) as each one answers, onTick(secondsLeft), onDone(); returns stop() */
+  function btScan(onFound, onTick, onDone) {
+    let s = 0; const seen = new Set(DEVS.map(d => d.id));
+    const step = () => { NEARBY.forEach(d => { if (d.at <= s && !seen.has(d.id)) { seen.add(d.id); onFound(Object.assign({}, d)); } }); onTick(BT.SCAN_S - s); };
+    step();
+    const timer = setInterval(() => { s++; if (s >= BT.SCAN_S) { clearInterval(timer); onDone(); } else step(); }, 1000);
+    return () => clearInterval(timer);
+  }
+  /* pair + trust + connect in one go; onStep('pair'|'connect'), onDone(ok). A device marked fail never pairs. */
+  function btPair(d, onStep, onDone) {
+    onStep('pair');
+    setTimeout(() => {
+      if (d.fail) { onDone(false); return; }
+      onStep('connect');
+      setTimeout(() => { const p = { id: d.id, n: d.n, type: d.type, conn: false }; DEVS.push(p); btLink(p); onDone(true); }, 1000);
+    }, 1500);
+  }
+  function btConnect(id, onDone) { setTimeout(() => { const d = DEVS.find(x => x.id === id); if (d) btLink(d); onDone(!!d); }, 1000); }
+  const btDisconnect = id => { const d = DEVS.find(x => x.id === id); if (d) d.conn = false; };
+  const btForget = id => { const i = DEVS.findIndex(x => x.id === id); if (i >= 0) DEVS.splice(i, 1); };
+  const btPower = on => { BT.on = on; if (!on) DEVS.forEach(d => { d.conn = false; }); };
 
   /* inicia a amostragem de CPU/memória; devolve o valor atual e uma função para parar */
   function startMetrics(onTick) {
@@ -25,5 +53,5 @@
     return { value: s, stop: () => clearInterval(timer) };
   }
 
-  Lume.system = { wifi: { networks: NETS }, bt: { devices: DEVS }, startMetrics };
+  Lume.system = { wifi: { networks: NETS }, bt: { devices: DEVS, state: BT, nearby: NEARBY, scan: btScan, pair: btPair, connect: btConnect, disconnect: btDisconnect, forget: btForget, power: btPower, link: btLink }, startMetrics };
 })();

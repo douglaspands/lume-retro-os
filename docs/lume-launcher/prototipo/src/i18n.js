@@ -88,6 +88,37 @@
       fDate: 'Fecha', fTime: 'Hora', fY: 'Año', fMo: 'Mes', fD: 'Día', fH: 'Hora', fMi: 'Min', timeNote: '▲▼ cambian el valor, ◀▶ cambian de campo, L1/R1 saltan.', chg: 'Cambiar', fld: 'Campo', apply: 'Ajustar', timeDone: 'Hora ajustada'
     }
   };
+  /* launcher-adjustments 7.1 · Bluetooth panel (src/bluetooth.js); kept in one block so it merges cleanly */
+  const BT = {
+    'pt-BR': {
+      bt_paired: 'Pareados', bt_found: 'Encontrados', bt_scan: 'Procurar aparelhos', bt_scanning: 'Procurando…', bt_wait: 'Aguardando aparelhos…', bt_none: 'Nenhum aparelho encontrado',
+      bt_pairing: 'Pareando…', bt_connecting: 'Conectando…', bt_failed: 'Falhou', bt_noneConn: 'Nenhum',
+      bt_audio: 'Fone de ouvido', bt_gamepad: 'Controle', bt_other: 'Outro aparelho',
+      bt_connect: 'Conectar', bt_disconnect: 'Desconectar', bt_forget: 'Esquecer', bt_forgetAsk: 'Para usar de novo, será preciso parear.', bt_forgotten: 'Aparelho esquecido',
+      bt_offNote: 'Ligue o Bluetooth para ver e parear aparelhos.', bt_scanNote: 'A busca dura 15 s; fones aparecem primeiro.', bt_stopNote: 'A para parar a busca.',
+      bt_failNote: 'Não pareou. Deixe o aparelho em modo de pareamento e tente de novo.', bt_failToast: 'Não foi possível parear',
+      bt_padNote: 'Um controle conectado vira o próximo jogador.', bt_padToast: 'Controle: próximo jogador', bt_audioNote: 'Conectado, o som vai para o fone.'
+    },
+    'en': {
+      bt_paired: 'Paired', bt_found: 'Found', bt_scan: 'Search for devices', bt_scanning: 'Searching…', bt_wait: 'Waiting for devices…', bt_none: 'No devices found',
+      bt_pairing: 'Pairing…', bt_connecting: 'Connecting…', bt_failed: 'Failed', bt_noneConn: 'None',
+      bt_audio: 'Headphones', bt_gamepad: 'Controller', bt_other: 'Other device',
+      bt_connect: 'Connect', bt_disconnect: 'Disconnect', bt_forget: 'Forget', bt_forgetAsk: 'You will need to pair it again to use it.', bt_forgotten: 'Device forgotten',
+      bt_offNote: 'Turn Bluetooth on to see and pair devices.', bt_scanNote: 'The search lasts 15 s; headphones come first.', bt_stopNote: 'A to stop the search.',
+      bt_failNote: 'Pairing failed. Put the device in pairing mode and try again.', bt_failToast: 'Could not pair',
+      bt_padNote: 'A connected controller becomes the next player.', bt_padToast: 'Controller: next player', bt_audioNote: 'When connected, sound goes to the headphones.'
+    },
+    'es': {
+      bt_paired: 'Vinculados', bt_found: 'Encontrados', bt_scan: 'Buscar dispositivos', bt_scanning: 'Buscando…', bt_wait: 'Esperando dispositivos…', bt_none: 'Ningún dispositivo encontrado',
+      bt_pairing: 'Vinculando…', bt_connecting: 'Conectando…', bt_failed: 'Falló', bt_noneConn: 'Ninguno',
+      bt_audio: 'Auriculares', bt_gamepad: 'Mando', bt_other: 'Otro dispositivo',
+      bt_connect: 'Conectar', bt_disconnect: 'Desconectar', bt_forget: 'Olvidar', bt_forgetAsk: 'Para usarlo de nuevo habrá que vincularlo.', bt_forgotten: 'Dispositivo olvidado',
+      bt_offNote: 'Activa el Bluetooth para ver y vincular dispositivos.', bt_scanNote: 'La búsqueda dura 15 s; los auriculares salen primero.', bt_stopNote: 'A para detener la búsqueda.',
+      bt_failNote: 'No se vinculó. Pon el dispositivo en modo de vinculación e inténtalo de nuevo.', bt_failToast: 'No se pudo vincular',
+      bt_padNote: 'Un mando conectado pasa a ser el siguiente jugador.', bt_padToast: 'Mando: siguiente jugador', bt_audioNote: 'Conectados, el sonido va a los auriculares.'
+    }
+  };
+  for (const l in BT) Object.assign(dict[l], BT[l]);
   Lume.i18n = {
     langs: [['pt-BR', 'Português (Brasil)'], ['en', 'English'], ['es', 'Español']],
     dict,
