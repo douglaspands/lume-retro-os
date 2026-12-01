@@ -135,7 +135,10 @@ pub struct FakeCanvas {
     pub fills: Vec<(Rect, Color)>,
     /// Texts of the last frame that did not fit their room (drawn with an ellipsis)
     pub clipped: Vec<String>,
+    /// The color of each text of the last frame, in the order of `texts`
+    pub text_colors: Vec<Color>,
     current_clipped: Vec<String>,
+    current_text_colors: Vec<Color>,
     current_texts: Vec<(String, Rect)>,
     current_fills: Vec<(Rect, Color)>,
     font: Option<crate::font::Font>,
@@ -158,6 +161,11 @@ impl FakeCanvas {
     pub fn has_text(&self, s: &str) -> bool {
         self.texts.iter().any(|(t, _)| t == s)
     }
+
+    /// The color of the text `s` in the last frame (the first one drawn).
+    pub fn text_color(&self, s: &str) -> Option<Color> {
+        self.texts.iter().position(|(t, _)| t == s).and_then(|i| self.text_colors.get(i).copied())
+    }
 }
 
 impl Canvas for FakeCanvas {
@@ -167,6 +175,7 @@ impl Canvas for FakeCanvas {
 
     fn clear(&mut self, _c: Color) {
         self.current_texts.clear();
+        self.current_text_colors.clear();
         self.current_fills.clear();
         self.current_clipped.clear();
     }
@@ -217,7 +226,7 @@ impl Canvas for FakeCanvas {
         }
     }
 
-    fn text(&mut self, s: &str, x: i32, y: i32, px: f32, _c: Color, align: Align, max_w: i32) -> i32 {
+    fn text(&mut self, s: &str, x: i32, y: i32, px: f32, c: Color, align: Align, max_w: i32) -> i32 {
         let full = self.text_width(s, px);
         let w = full.min(max_w);
         let left = match align {
@@ -227,6 +236,7 @@ impl Canvas for FakeCanvas {
         };
         // a text wider than its room is recorded with its full width: the tests look for it
         self.current_texts.push((s.to_string(), Rect::new(left, y, full, px as i32)));
+        self.current_text_colors.push(c);
         if full > max_w {
             self.current_clipped.push(s.to_string());
         }
@@ -243,6 +253,7 @@ impl Canvas for FakeCanvas {
     fn present(&mut self) {
         self.frames += 1;
         self.texts = std::mem::take(&mut self.current_texts);
+        self.text_colors = std::mem::take(&mut self.current_text_colors);
         self.fills = std::mem::take(&mut self.current_fills);
         self.clipped = std::mem::take(&mut self.current_clipped);
     }
