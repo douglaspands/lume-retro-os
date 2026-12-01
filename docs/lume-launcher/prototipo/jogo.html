@@ -59,8 +59,10 @@
       <option value="hud">Barra de status (Fn+X)</option>
       <option value="hud-charging">Barra carregando</option>
       <option value="game">Só o jogo</option>
+      <option value="edge">Linha do brilho (Fn+Volume)</option>
     </select></label>
     <label><input type="checkbox" id="withhud"> Barra junto</label>
+    <span id="brtools"></span>
   </div>
   <div id="themedesc">Telas do sistema sobre um jogo (lume-hud-actions 1.3). 640x480; ↑↓ ←→ navegam, Enter = A, Esc = B, F1 = toque no Fn, segure F1 = dica.</div>
   <div id="fit"><div id="box" style="position:relative">
@@ -69,12 +71,40 @@
       <div id="hud"></div>
       <div id="hint"></div>
       <div id="lmenu"><div class="panel"></div></div>
+      <div id="o-edge"></div>
     </div>
   </div></div>
 
   <script src="src/themes.js"></script>
   <script src="temas/material-escuro.js"></script>
   <script src="temas/material-claro.js"></script>
+  <script src="src/bri-risk.js"></script>
+  <script>
+  /* launcher-adjustments 2.4: the Fn+Volume brightness line over a game (drawn by lume-menu on the device),
+     with the risk zone of src/bri-risk.js. ?tela=edge keeps it up; F2/F3 = Fn+Volume down/up from any view. */
+  (function () {
+    'use strict';
+    const BR = Lume.briRisk, stage = document.getElementById('stage'), edge = document.getElementById('o-edge');
+    const view = () => document.getElementById('view').value;
+    let level = BR.R.level || 8, hideT = null, temp = false;
+    const draw = () => { BR.apply(stage); edge.innerHTML = BR.edgeHtml(level); };
+    function sync() { draw(); edge.classList.toggle('on', view() === 'edge' || temp); }
+    addEventListener('keyup', () => setTimeout(sync, 0));   // the page script below may change the view on a key
+    document.getElementById('brtools').innerHTML = BR.toolsHtml();
+    addEventListener('DOMContentLoaded', () => {
+      BR.bindTools(stage, () => level, v => { level = v; }, draw);
+      document.getElementById('view').addEventListener('change', sync);
+      sync();
+    });
+    addEventListener('keydown', e => {
+      if (e.key !== 'F2' && e.key !== 'F3') return;
+      e.preventDefault();
+      level = Math.max(1, Math.min(10, level + (e.key === 'F3' ? 1 : -1))); BR.syncLevel(level); draw();
+      temp = true; edge.classList.add('on'); clearTimeout(hideT);
+      hideT = setTimeout(() => { temp = false; sync(); }, 1600);
+    });
+  })();
+  </script>
   <script>
   (function () {
     'use strict';

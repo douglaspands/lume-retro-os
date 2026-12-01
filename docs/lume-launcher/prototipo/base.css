@@ -207,3 +207,16 @@ body { background: #0b0b0f; color: #ddd; font-family: system-ui, sans-serif; dis
 #stage.lite .sheet, #stage.lite .spanel { background: var(--panel-bg-opaque); }
 #stage.lite .overlay { background: #000c; }
 #stage.lite #bgfx { background: none; }
+
+/* launcher-adjustments 2.4: brightness risk zone (src/bri-risk.js). --risk = the theme's caution (amber) or warn (red).
+   A (.brisk-cor): the zone tinted on the track, the fill above the threshold in --risk, the level number in --risk.
+   B (.brisk-ponto): a dot on the track at the threshold, ringed with the opaque panel colour. */
+.etrack.rz { background: linear-gradient(to top, color-mix(in srgb, var(--muted) 30%, transparent) 0 var(--zone), color-mix(in srgb, var(--risk) 40%, transparent) var(--zone)); }
+.etrack i.risk { background: linear-gradient(to top, var(--accent) 0 var(--split), var(--risk) var(--split)); }
+.bar.rz { background: linear-gradient(to right, color-mix(in srgb, var(--muted) 30%, transparent) 0 var(--zone), color-mix(in srgb, var(--risk) 40%, transparent) var(--zone)); }
+.bar.rz i.risk { background: linear-gradient(to right, var(--accent) 0 var(--split), var(--risk) var(--split)); }
+#o-edge .en.risk, .big.risk { color: var(--risk); }
+.rdot { position: absolute; display: block; width: 1em; height: 1em; box-sizing: border-box; border-radius: 50%; background: var(--risk); border: .18em solid var(--panel-bg-opaque); }
+.etrack .rdot { left: 50%; transform: translate(-50%, 50%); }
+.rbar { position: relative; }                       /* no BFC: the bar margins still collapse, so the rows below do not move */
+.rbar .rdot { top: 50%; transform: translate(-50%, -50%); }
