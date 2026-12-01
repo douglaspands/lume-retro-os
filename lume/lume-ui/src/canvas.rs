@@ -88,6 +88,9 @@ pub trait Canvas {
     /// A mask texture (one alpha byte per pixel), drawn in one color by `draw_mask`: flat
     /// icons such as the console logos of a card theme, like the glyphs.
     fn texture_mask(&mut self, w: u32, h: u32, alpha: &[u8]) -> Option<TextureId>;
+    /// A texture with its own colors and transparency (RGBA, 4 bytes per pixel, straight
+    /// alpha), blended when drawn by `draw_texture`: the colored logos of a card theme.
+    fn texture_rgba(&mut self, w: u32, h: u32, rgba: &[u8]) -> Option<TextureId>;
     fn free_texture(&mut self, t: TextureId);
     /// The `src` part of a texture into `dst`.
     fn draw_texture(&mut self, t: TextureId, src: Rect, dst: Rect);
@@ -189,6 +192,12 @@ impl Canvas for FakeCanvas {
     }
 
     fn texture_mask(&mut self, _w: u32, _h: u32, _alpha: &[u8]) -> Option<TextureId> {
+        self.textures += 1;
+        self.live_textures += 1;
+        Some(self.textures)
+    }
+
+    fn texture_rgba(&mut self, _w: u32, _h: u32, _rgba: &[u8]) -> Option<TextureId> {
         self.textures += 1;
         self.live_textures += 1;
         Some(self.textures)
