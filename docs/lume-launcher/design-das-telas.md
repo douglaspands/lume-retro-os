@@ -186,4 +186,72 @@ Regras desenhadas:
 - Favoritos guardam o caminho da ROM. Se a ROM for movida, o favorito quebra; definir como tratar.
 - A tela de Configurações é do launcher ou chama a do dArkOS?
 
+## Wi-Fi nas Configurações e teclado da senha (change `launcher-adjustments`, tarefa 6.1; P-66)
+
+Protótipo: `prototipo/index.html`, código em `prototipo/src/wifi.js` (painel e teclado), `prototipo/wifi.css` e o backend simulado em `prototipo/src/system.js` (`Lume.system.wifi`: `status`, `setOn`, `saved`, `scan`, `connect`, `disconnect`, `forget`, assíncronos como as chamadas reais numa thread com tempo limite). O tema `lume` (os `DEFAULTS` de `src/themes.js`, igual ao `jogo.html`) entrou no `index.html` por `temas/lume.js`.
+
+**Parâmetros da URL** (somados aos de cima; servir a pasta `prototipo/` por HTTP): `index.html?res=640x480&tema=lume|material-escuro|material-claro&idioma=pt-BR|en|es&tela=<estado>`, com `<estado>`:
+
+| `tela=` | Estado |
+| :--- | :--- |
+| `wifi` | Item Wi-Fi em foco na lista, painel só em prévia (conectado a "Casa") |
+| `wifi-off` | Wi-Fi desligado |
+| `wifi-scan` | Procurando redes (congelado; a primeira tecla termina a busca) |
+| `wifi-list` | Lista: conectada, salvas e próximas, foco numa rede com cadeado |
+| `wifi-kb`, `wifi-kb-upper`, `wifi-kb-sym`, `wifi-kb-show` | Teclado da senha: minúsculas, maiúsculas, símbolos, senha revelada (opcional) |
+| `wifi-connecting` | Conectando (congelado; a primeira tecla conclui) |
+| `wifi-wrong` | Senha incorreta (folha de confirmação) |
+| `wifi-connected` | Conectado à rede nova, com o endereço IP e o aviso curto |
+| `wifi-saved` | Folha de uma rede salva: Conectar, Esquecer |
+| `wifi-forget` | Confirmação de Esquecer |
+| `wifi-noadapter` | Sem adaptador (a caixa "Dongle Wi-Fi" da barra também liga e desliga) |
+
+Redes inventadas: Casa (salva, conectada), Escritorio (salva, fora de alcance), Cafe_5G e Vizinho (com cadeado), Biblioteca (aberta). Senhas do simulado: Cafe_5G `cafe1234`, Vizinho `vizinho9`; qualquer outra dá "Senha incorreta".
+
+**Telas e regras desenhadas:**
+- **Lista das Configurações:** o item Wi-Fi fica sempre na lista (antes só aparecia com o adaptador); sem adaptador, o painel diz "Nenhum adaptador Wi-Fi" e A não entra.
+- **Painel (à direita, como Cartão e Brilho):** título fixo e corpo que rola sozinho para manter o foco visível. Linhas: chave Wi-Fi (Ligado/Desligado, A ou ◀▶ mudam); seção "Conectado" com o nome em negrito, o sinal e, embaixo, `IP 192.168.0.42` (durante a conexão a seção diz "Conectando…" e o IP fica "—"); "Redes salvas" (nome, cadeado e sinal, ou "fora de alcance"); "Redes próximas" (nome, cadeado se protegida, sinal de 4 barras; "Procurando…" ou "Nenhuma rede encontrada." quando vazia); por último a ação "Procurar redes". ▲▼ movem e dão a volta, B volta à lista.
+- **Busca só sob demanda:** uma ao entrar no painel e outra pela ação "Procurar redes"; nada no boot. Ao ligar o Wi-Fi, procura e conecta sozinho à rede salva em alcance de melhor sinal.
+- **A numa rede:** próxima com cadeado abre o teclado da senha; próxima aberta conecta direto; salva abre a folha "Conectar / Esquecer"; a conectada abre "Desconectar / Esquecer". As folhas de ação são estreitas e começam no primeiro item; B fecha.
+- **Confirmações (regra de 2026-11-17):** "Esquecer a rede X" (Esquecer em cima, Cancelar embaixo com o foco) e "Senha incorreta" ("Tentar de novo" em cima, Cancelar com o foco). Só ▲▼ mudam o foco. "Tentar de novo" reabre o teclado com a senha digitada (em pontos), para corrigir um erro de digitação.
+- **Teclado da senha (tela cheia, as mesmas peças do teclado da busca):** cabeçalho "Senha de Cafe_5G" com cadeado; campo com a senha em pontos (os últimos 22 caracteres, com "…" antes), o cursor e a contagem "n / 63", mais "mín. 8" enquanto faltar; OK fica apagado abaixo de 8. Camadas: minúsculas (Y ou ⇧ liga as maiúsculas, fixas até desligar) e símbolos (X ou `#+=`; `ABC` volta), com os 95 caracteres ASCII imprimíveis. Linhas: números; qwertyuiop; asdfghjkl; zxcvbnm; ⇧, `#+=`, Espaço, ⌫, OK. Na camada de símbolos: `! @ # $ % ^ & * ( ) ~`, `- _ = + [ ] { } \ | `` ` ``, `; : ' " , . < > / ?`. Controle: d-pad move (◀▶ dão a volta; ▲▼ mantêm a posição relativa entre linhas de tamanhos diferentes), A digita, B apaga (com o campo vazio, volta ao painel), Y maiúsculas, X símbolos, Start conecta, Select revela ou esconde a senha (opcional, pendente da decisão do usuário). No protótipo: o teclado físico digita direto, F6 = Start, F7 = Select (e os botões 9 e 8 do gamepad).
+- **Senha:** nunca aparece em texto (só em pontos, salvo o Select opcional), e o backend recebe a senha só por valor; no aparelho, nem em argumento de processo nem em log (tarefa 6.2).
+- **Status do Dock:** o ícone de Wi-Fi acompanha o estado (some desligado, desconectado ou sem adaptador).
+
+Medido no protótipo a 640x480, escala 1:1, em 2026-11-30, pelos retângulos do DOM (`getBoundingClientRect` dividido pela escala do palco; origem no canto superior esquerdo; pt-BR, Material escuro; as posições são as mesmas nos três temas e nos três idiomas). Conferido nas 14 telas × 3 temas × 3 idiomas (126 combinações): nenhum texto cortado, nada fora dos 640 px, o corpo do painel não precisou rolar com as 5 redes do simulado.
+
+| Elemento | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Painel Wi-Fi | 284,2 | 44,1 | 339,8 | 391,2 | `panel-bg`, como os outros painéis |
+| Título "Wi-Fi" | 298,5 | 53,7 | 311,1 | 22,1 | 19,2 px peso 600 |
+| Corpo que rola | 298,5 | 81,6 | 311,1 | 344,2 | overflow escondido, rola pelo foco |
+| Linha da chave Wi-Fi | 298,5 | 81,6 | 311,1 | 23,8 | 16 px; em foco `sel-bg` / `sel-fg` |
+| Chave (interruptor) | 512,9 | 84,3 | 33,6 | 18,4 | ligado `accent` com bolinha `accent-fg`; desligado `muted` a 45% com bolinha `fg` |
+| Rótulo de seção ("Conectado", "Redes salvas", "Redes próximas") | 302,9 | 111,8 / 177,6 / 226,3 | 302,4 | 17 | 14,4 px `muted` |
+| Rede conectada (bloco de 2 linhas) | 298,5 | 130,3 | 311,1 | 40,8 | nome 16 px negrito + sinal; em foco `sel-bg` no bloco todo |
+| Linha do IP | 298,5 | 152,2 | 311,1 | 17 | 14,4 px `muted`, números tabulares |
+| Rede salva (1ª) | 298,5 | 196,0 | 311,1 | 23,8 | 16 px; "fora de alcance" 14,4 px `muted` |
+| Rede próxima (1ª, em foco) | 298,5 | 244,7 | 311,1 | 23,8 | 16 px; passo 23,8 |
+| Cadeado | 568,0 | 249,8 | 11,6 | 13,6 | `currentColor` |
+| Sinal (4 barras) | 586,8 | 249,4 | 18,0 | 14,4 | barras apagadas a 28% |
+| Ação "Procurar redes" (com 3 redes próximas) | 298,5 | 318,5 | 311,1 | 23,8 | 16 px; à direita "Procurando…" `muted` durante a busca |
+| "Procurando…" na seção vazia (`wifi-scan`) | 298,5 | 244,7 | 311,1 | 23,8 | 16 px `muted`; a ação fica em y 270,9 |
+| Nota "O Wi-Fi está desligado." / "Conecte um adaptador…" | 298,5 | 112,6 | 311,1 | 17 / 34 | 14,4 px `muted` |
+| Rodapé do painel | 0 | 441,7 | 640 | 38,3 | ▲▼ Navegar, A Selecionar, B Voltar |
+| Folha de ação (Conectar / Esquecer) | 192 | 151,2 | 256 | 177,7 | largura mínima 16em, máxima 22em; título 28 px, linha de baixo 19,2 px `muted` |
+| Folha de ação: 1º item (em foco) / 2º | 206,4 | 236,1 / 275,2 | 227,2 | 39,2 | 20 px |
+| Confirmação (Senha incorreta, Esquecer) | 32 | 151,2 | 576 | 177,7 | igual às outras confirmações: título 28 px, pergunta 19,2 px `muted` |
+| Confirmação: afirmativa em cima / Cancelar com o foco | 46,4 | 236,1 / 275,2 | 547,2 | 39,2 | 20 px; Cancelar em `sel-bg` |
+| Aviso curto "Conectado a Cafe_5G" | 182,6 | 365,7 | 274,8 | 47,2 | toast do tema, 22,4 px |
+| Teclado: cabeçalho "Senha de Cafe_5G" | 16 | 11,2 | 608 | 27 | 22,4 px; "Senha de" `muted`, nome em negrito |
+| Teclado: campo da senha | 16 | 45,4 | 608 | 53,6 | `panel-bg-opaque`; pontos 28 px; contagem 19,2 px `muted` à direita (x 472,9, largura 125,9 com "mín. 8") |
+| Teclado: linha de números | 16 | 149,9 | 608 | 43,7 | linhas em y 149,9, 198,4, 246,9, 295,4, 343,9 (passo 48,5) |
+| Tecla (1) | 59,3 | 149,9 | 47,8 | 43,7 | 20,8 px, `tile-bg-opaque`; em foco `sel-bg`; ⇧ e `#+=` ligados com contorno `accent`; OK abaixo de 8 a 40% |
+| Linha de 11 símbolos | 33,0 a 607,0 | 198,4 | 574 | 43,7 | a linha mais larga, cabe com 16 px de folga |
+| Espaço / ⇧ / OK | 256,1 / 117,0 / 459,4 | 343,9 | 135,2 / 55,2 / 63,5 | 43,7 | idem |
+| Teclado: rodapé | 16 | 438,5 | 608 | 38,3 | A Digitar, B Apagar, Y Aa, X #+=, Start OK; 461 px de largura em pt e es, 440 em en |
+
+| Aprovação do usuário no navegador a 640x480 | pendente |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
