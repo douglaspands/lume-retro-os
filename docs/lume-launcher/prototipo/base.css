@@ -200,6 +200,14 @@ body { background: #0b0b0f; color: #ddd; font-family: system-ui, sans-serif; dis
 #launch.on { display: grid; }
 #launch small { display: block; opacity: .6; margin-top: .5em; font-size: var(--fs-s); }
 
+/* launcher-adjustments 8.1 · Modo avançado: the warning of the confirmation; the "to be decided" items are dashed chips */
+.sbody.adv .advw { list-style: none; font-size: var(--fs-s); line-height: 1.25; margin-bottom: .45em; }
+.sbody.adv .advw li { position: relative; padding-left: .9em; margin-bottom: .15em; }
+.sbody.adv .advw li::before { content: '•'; position: absolute; left: 0; color: var(--accent); }
+.sbody.adv .advmore { font-size: 1em; color: var(--muted); margin-bottom: .25em; }
+.sbody.adv .advx { display: flex; flex-wrap: wrap; gap: .3em .4em; margin-bottom: .55em; }
+.sbody.adv .advx span { font-size: 1em; padding: .08em .5em; border: 1px dashed var(--muted); border-radius: var(--radius-item); color: var(--muted); white-space: nowrap; }
+
 /* modo lite: sem transparência, sem desfoque, sem animação */
 #stage.lite { --blur: none; --t: 0s; }
 #stage.lite .tile, #stage.lite .sheet, #stage.lite .spanel, #stage.lite .ditem { backdrop-filter: none; -webkit-backdrop-filter: none; }

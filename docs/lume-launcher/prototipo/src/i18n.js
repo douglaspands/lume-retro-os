@@ -31,7 +31,8 @@
       reported: 'Falha registrada',
       resetLearn: 'Recomeçar o aprendizado', resetAsk: 'O limite deste aparelho será apagado.', yesNo: 'Sim', resetDone: 'Aprendizado recomeçado',
       clock: 'Mostrar relógio', settime: 'Acertar a hora', clockNever: 'A hora ainda não foi acertada: o relógio só aparece depois de acertar.',
-      fDate: 'Data', fTime: 'Hora', fY: 'Ano', fMo: 'Mês', fD: 'Dia', fH: 'Hora', fMi: 'Min', timeNote: '▲▼ mudam o valor, ◀▶ trocam de campo, L1/R1 saltam.', chg: 'Alterar', fld: 'Campo', apply: 'Acertar', timeDone: 'Hora acertada'
+      fDate: 'Data', fTime: 'Hora', fY: 'Ano', fMo: 'Mês', fD: 'Dia', fH: 'Hora', fMi: 'Min', timeNote: '▲▼ mudam o valor, ◀▶ trocam de campo, L1/R1 saltam.', chg: 'Alterar', fld: 'Campo', apply: 'Acertar', timeDone: 'Hora acertada',
+      adv: 'Modo avançado', advOffNote: 'Durante o jogo, o menu do RetroArch fica no Menu rápido.', advOnNote: 'Menu completo do RetroArch durante o jogo.', advAsk: 'Ligar o modo avançado?', advW1: 'Menu completo do RetroArch durante o jogo, não só o Menu rápido.', advW2: 'Uma mudança errada no RetroArch afeta todos os jogos.', advW3: 'Vale a partir do próximo jogo.', advMore: 'Também libera (a decidir):', advX_ra: 'RetroArch nas Configurações', advX_lang: 'Idioma no RetroArch', advX_notif: 'Avisos do RetroArch', advX_ssh: 'SSH pela Wi-Fi', advX_power: 'CPU por jogo', advOnBtn: 'Ligar', advOffBtn: 'Desligar', advOffAsk: 'Desligar o modo avançado?', advOffW: 'O menu do RetroArch volta a ficar no Menu rápido.', advOnDone: 'Avançado: Ligado', advOffDone: 'Avançado: Desligado', th_lume: 'Lume'
     },
     'en': {
       fav: 'Favorites', set: 'Settings', setsub: 'Device settings', games: 'games', files: 'Files', shots: 'Screenshots', imgs: 'images',
@@ -58,7 +59,8 @@
       reported: 'Failure logged',
       resetLearn: 'Restart learning', resetAsk: 'This device’s limit will be erased.', yesNo: 'Yes', resetDone: 'Learning restarted',
       clock: 'Show clock', settime: 'Set the time', clockNever: 'The time has not been set yet: the clock appears only after it is set.',
-      fDate: 'Date', fTime: 'Time', fY: 'Year', fMo: 'Month', fD: 'Day', fH: 'Hour', fMi: 'Min', timeNote: '▲▼ change the value, ◀▶ switch field, L1/R1 jump.', chg: 'Change', fld: 'Field', apply: 'Set time', timeDone: 'Time set'
+      fDate: 'Date', fTime: 'Time', fY: 'Year', fMo: 'Month', fD: 'Day', fH: 'Hour', fMi: 'Min', timeNote: '▲▼ change the value, ◀▶ switch field, L1/R1 jump.', chg: 'Change', fld: 'Field', apply: 'Set time', timeDone: 'Time set',
+      adv: 'Advanced mode', advOffNote: 'During a game, the RetroArch menu stays on the Quick Menu.', advOnNote: 'Full RetroArch menu during a game.', advAsk: 'Turn on advanced mode?', advW1: 'Full RetroArch menu during a game, not only the Quick Menu.', advW2: 'A wrong change in RetroArch affects every game.', advW3: 'Takes effect from the next game.', advMore: 'Also unlocks (to be decided):', advX_ra: 'RetroArch in Settings', advX_lang: 'RetroArch language', advX_notif: 'RetroArch notifications', advX_ssh: 'SSH over Wi-Fi', advX_power: 'CPU per game', advOnBtn: 'Turn on', advOffBtn: 'Turn off', advOffAsk: 'Turn off advanced mode?', advOffW: 'The RetroArch menu goes back to the Quick Menu only.', advOnDone: 'Advanced: On', advOffDone: 'Advanced: Off', th_lume: 'Lume'
     },
     'es': {
       fav: 'Favoritos', set: 'Ajustes', setsub: 'Ajustes del equipo', games: 'juegos', files: 'Archivos', shots: 'Capturas', imgs: 'imágenes',
@@ -85,7 +87,8 @@
       reported: 'Fallo registrado',
       resetLearn: 'Reiniciar el aprendizaje', resetAsk: 'Se borrará el límite de este equipo.', yesNo: 'Sí', resetDone: 'Aprendizaje reiniciado',
       clock: 'Mostrar reloj', settime: 'Ajustar la hora', clockNever: 'La hora aún no se ha ajustado: el reloj solo aparece después de ajustarla.',
-      fDate: 'Fecha', fTime: 'Hora', fY: 'Año', fMo: 'Mes', fD: 'Día', fH: 'Hora', fMi: 'Min', timeNote: '▲▼ cambian el valor, ◀▶ cambian de campo, L1/R1 saltan.', chg: 'Cambiar', fld: 'Campo', apply: 'Ajustar', timeDone: 'Hora ajustada'
+      fDate: 'Fecha', fTime: 'Hora', fY: 'Año', fMo: 'Mes', fD: 'Día', fH: 'Hora', fMi: 'Min', timeNote: '▲▼ cambian el valor, ◀▶ cambian de campo, L1/R1 saltan.', chg: 'Cambiar', fld: 'Campo', apply: 'Ajustar', timeDone: 'Hora ajustada',
+      adv: 'Modo avanzado', advOffNote: 'Durante el juego, el menú de RetroArch se queda en el Menú rápido.', advOnNote: 'Menú completo de RetroArch durante el juego.', advAsk: '¿Activar el modo avanzado?', advW1: 'Menú completo de RetroArch durante el juego, no solo el Menú rápido.', advW2: 'Un cambio erróneo en RetroArch afecta a todos los juegos.', advW3: 'Se aplica desde el próximo juego.', advMore: 'También libera (por decidir):', advX_ra: 'RetroArch en Ajustes', advX_lang: 'Idioma de RetroArch', advX_notif: 'Avisos de RetroArch', advX_ssh: 'SSH por Wi-Fi', advX_power: 'CPU por juego', advOnBtn: 'Activar', advOffBtn: 'Desactivar', advOffAsk: '¿Desactivar el modo avanzado?', advOffW: 'El menú de RetroArch vuelve a quedarse en el Menú rápido.', advOnDone: 'Avanzado: Activado', advOffDone: 'Avanzado: Desactivado', th_lume: 'Lume'
     }
   };
   Lume.i18n = {
