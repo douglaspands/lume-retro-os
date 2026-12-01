@@ -273,6 +273,37 @@ fn colored_card_logo_before_the_mask_and_nes_as_mask() {
 }
 
 #[test]
+fn lume_marcas_card_logo_replaces_the_acronym_and_others_keep_it() {
+    // launcher-adjustments 14.2: the image brings no logo; the user's colored logo in the
+    // card folder themes/lume-marcas/icons/ (no theme.toml there) replaces the acronym, and
+    // a system without one keeps its acronym. The PNG is synthetic (a red disc).
+    let c = card("marcaslogo", 3, false);
+    choose_theme(&c, "lume-marcas");
+    let icons = c.root.join("storage/system/lume/themes/lume-marcas/icons");
+    fs::create_dir_all(&icons).unwrap();
+    disc_png(&icons.join("snes.color.png"), 200, 100, [220, 20, 20]);
+    let mut a = app(&c, FakeSystem::default());
+    assert_eq!(a.theme.id, "lume-marcas");
+    // the theme's colors: the general Lume tiles, the brand color on the symbol
+    let lume = lume_ui::theme::Themes::new(&c.root.join("storage/system/lume"), &repo().join("aports/lume-launcher-data/files/usr/share/lume")).load("lume").unwrap();
+    for sys in ["nes", "snes"] {
+        assert_eq!(a.theme.system_color(sys, "icon_bg"), lume.color("icon_bg"), "{sys}");
+        assert_eq!(a.theme.system_color(sys, "icon_sel_bg"), lume.color("icon_sel_bg"), "{sys}");
+    }
+    assert_eq!(a.theme.system_color("nes", "icon_fg"), lume.system_color("nes", "icon_bg"));
+    go_dock(&mut a, DockItem::System(1));
+    assert_eq!(a.lib.systems[1].id, "snes");
+    let mut canvas = FakeCanvas::new(640, 480);
+    a.draw(&mut canvas);
+    let sel_tile = canvas.fills.iter().find(|(r, col)| *col == a.theme.color("icon_sel_bg") && r.w > 100).map(|(r, _)| *r).expect("focused tile");
+    let logo = canvas.fills.iter().find(|(r, col)| *col == lume_ui::canvas::Color::default() && sel_tile.contains(r)).map(|(r, _)| *r).expect("colored logo drawn");
+    assert_eq!(logo.w, logo.h * 2, "{logo:?}");
+    assert!(!canvas.has_text("SNES"), "the logo replaces the acronym");
+    assert!(canvas.has_text("NES"), "a system without a logo keeps its acronym");
+    assert_eq!(a.icon_count(), 1);
+}
+
+#[test]
 fn icon_cache_stays_under_its_ceiling_with_large_logos() {
     use lume_ui::app::{icon_rgba, ICON_CACHE_BYTES};
     let c = card("biglogo", 3, false);
@@ -441,8 +472,29 @@ fn grid_matches_the_prototype_ruler() {
 /// the battery ending at 622.7; the arrows' chip 39.2 x 23.7 at y 449.6. One pixel allowed.
 #[test]
 fn dock_matches_the_prototype_ruler() {
-    let c = card("dockruler", 12, false);
+    dock_ruler("dockruler", None);
+}
+
+/// Lume Marcas (launcher-adjustments 14.2) keeps the Dock of Lume: the same ruler.
+#[test]
+fn dock_of_lume_marcas_matches_the_prototype_ruler() {
+    dock_ruler("dockruler-marcas", Some("lume-marcas"));
+}
+
+/// Chooses the theme `id` on the card's settings, as Settings > Theme saves it.
+fn choose_theme(c: &Card, id: &str) {
+    let dir = c.root.join("storage/system/lume");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("settings.toml"), format!("theme = \"{id}\"\n")).unwrap();
+}
+
+fn dock_ruler(name: &str, theme: Option<&str>) {
+    let c = card(name, 12, false);
+    if let Some(id) = theme {
+        choose_theme(&c, id);
+    }
     let mut a = app(&c, FakeSystem { batt: Some((82, false)), ..Default::default() });
+    assert_eq!(a.theme.id, theme.unwrap_or("lume"));
     go_dock(&mut a, DockItem::Favorites);
     a.handle(Ev::Tick);
     let mut canvas = FakeCanvas::new(640, 480);
@@ -561,6 +613,9 @@ fn level_colors_follow_the_theme_for_the_line_over_a_game() {
     press(&mut a, Action::A);
     a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Theme).unwrap();
     press(&mut a, Action::Right);
+    press(&mut a, Action::Right); // Lume Brands: the same accent as Lume
+    assert_eq!(a.theme.id, "lume-marcas");
+    assert_eq!(fs::read_to_string(&path).unwrap(), expect(&a));
     press(&mut a, Action::Right);
     assert_eq!(a.theme.id, "material-dark");
     assert_eq!(fs::read_to_string(&path).unwrap(), expect(&a));
@@ -643,11 +698,15 @@ fn settings_match_the_prototype_ruler() {
     let lume = text("Lume")[0];
     assert!(near(lume.x, 298.6 + 13.44) && near(lume.y, opt + 3.36) && near(lume.h, 16.8), "option {lume:?}");
     assert_eq!(lume.h, lang.h, "the panel's text is the list's size");
+    let brands = text("Lume Brands")[0];
+    assert!(near(brands.y, opt + 28.3 + 3.36), "second option {brands:?}");
     let dark = text("Dark")[0];
-    assert!(near(dark.y, opt + 28.3 + 3.36), "second option {dark:?}");
-    // the note: one more line under the three options, the same size
+    // two pitches from the first option (the panel's top, 49.6 + 37.5, is a fraction of a
+    // pixel above the ruler's, so measured from the first line)
+    assert!(near(dark.y - lume.y, 2.0 * 28.3), "third option {dark:?} after {lume:?}");
+    // the note: one more line under the four options, the same size
     let note = text("to adjust").into_iter().find(|r| r.x > 280).unwrap();
-    assert!(near(note.y, opt + 3.0 * 28.3 + 3.36) && near(note.h, 16.8), "note {note:?}");
+    assert!(near(note.y, opt + 4.0 * 28.3 + 3.36) && near(note.h, 16.8), "note {note:?}");
     // the hints: ▲▼ Navigate, ◀▶ to adjust, B Back
     let ud = canvas.fills.iter().find(|(r, col)| *col == a.theme.color("nav_bg") && r.y > 440 && r.w > 41).map(|(r, _)| *r).unwrap();
     assert!(near(ud.w, 42.3) && near(ud.y, 449.6), "▲▼ chip {ud:?}");
@@ -1596,6 +1655,9 @@ fn default_theme_comes_from_the_image_and_cycles() {
     a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Theme).unwrap();
     press(&mut a, Action::Right); // into the panel, on the chosen theme
     assert_eq!(a.settings.theme, "", "entering changes nothing");
+    press(&mut a, Action::Right);
+    assert_eq!(a.settings.theme, "lume-marcas");
+    assert_eq!(a.set_row_texts(SetRow::Theme).1, "‹Lume Brands ›");
     press(&mut a, Action::Right);
     assert_eq!(a.settings.theme, "material-dark");
     assert_eq!(a.theme.id, "material-dark");

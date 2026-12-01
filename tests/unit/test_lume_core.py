@@ -133,6 +133,8 @@ ADDED_AFTER_MOVE = {
     # launcher-adjustments 6.2: the launcher's Wi-Fi requests and saved networks (lume-net)
     "usr/libexec/lume/netd",
     "etc/init.d/lume-netd",
+    # launcher-adjustments 14.2: the Lume Brands image theme (lume-launcher-data)
+    "usr/share/lume/themes/lume-marcas/theme.toml",
     # device-fixes 7.2: the volume scale of the shell services (lume-audio: mixer, jack)
     "usr/libexec/lume/volume.sh",
     # device-fixes 5.3: the card maintenance requests (lume-saves)
