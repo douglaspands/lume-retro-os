@@ -672,10 +672,13 @@
   }
 
   /* ------------------------------------------------------------ Configurações */
-  const setKeys = () => { const a = []; if (env.wifi) a.push('wifi'); if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'clock', 'settime', 'vol', 'bri', 'system', 'card', 'gamesRow'); return a; };   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
+  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'clock', 'settime', 'vol', 'bri', 'system', 'card', 'gamesRow'); return a; };   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
   const tn = id => { const k = 'th_' + id, v = t(k); return v === k ? ((themes.list().find(x => x.id === id) || {}).name || id) : v; };   // nome do tema no idioma atual
   const bar = v => `<div class="bar"><i style="width:${v}%"></i></div>`;
   function openSettings() { S.si = 0; S.sub = null; show('set'); renderSettings(); }
+  /* launcher-adjustments 6.1 · the Wi-Fi panel lives in src/wifi.js; created on first use (its helpers are defined above) */
+  let WF = null;
+  const wf = () => WF || (WF = Lume.wifiUi({ t, esc, hints, toast, S, env, $, stage, redraw: () => { if (S.screen === 'set') renderSettings(); } }));
 
   function renderSettings() {
     const keys = setKeys(); S.si = Math.min(S.si, keys.length - 1);
@@ -686,14 +689,14 @@
     $('#s-set .slist').innerHTML = keys.map((k, i) => `<div class="sitem${i === S.si ? ' sel' : ''}">${t(k)}</div>`).join('');
     $('#s-set .spanel').innerHTML = S.sub ? subPanel() : panel(keys[S.si]);
     const cur = keys[S.si], adj = ['lang', 'theme', 'lite', 'clock', 'vol', 'bri'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime'].includes(cur);
-    hints($('#s-set .hints'), S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
+    hints($('#s-set .hints'), S.sub && S.sub.k === 'wifi' ? wf().hints() : S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
       : S.sub ? [['▲▼', t('move')], ['A', t('sel')], ['B', t('back')]]
       : [['▲▼', t('move')], ...(adj ? [['◀▶', t('adj').replace('◀ ▶ ', '')]] : []), ...(act ? [['A', t('openf')]] : []), ['B', t('back')]]);
     status();
   }
   const pick = (title, items, cur, label) => `<h3>${title}</h3>` + items.map(x => `<div class="row${x === cur ? ' sel' : ''}"><span>${label(x)}</span><span>${x === cur ? '✓' : ''}</span></div>`).join('') + `<p class="note">${t('adj')}</p>`;
   function panel(k) {
-    if (k === 'wifi') return `<h3>${t('wifi')}</h3><div class="row"><span class="muted">${t('adapter')}</span><span>wlan0</span></div><div class="row"><span class="muted">Status</span><span>${S.wifiConn >= 0 ? t('connected') + ': ' + NETS[S.wifiConn].n : t('disconnected')}</span></div><p class="note">${t('open')}</p>`;
+    if (k === 'wifi') return wf().panel(true);
     if (k === 'bt') return `<h3>${t('bt')}</h3><div class="row"><span class="muted">${t('adapter')}</span><span>hci0</span></div><div class="row"><span class="muted">${t('devq')}</span><span>${S.btConn.length} ${t('connected').toLowerCase()}</span></div><p class="note">${t('open')}</p>`;
     if (k === 'lang') return pick(t('lang'), LANGS.map(l => l[0]), P.lang, c => LANGS.find(l => l[0] === c)[1]);
     if (k === 'theme') return pick(t('theme'), themes.list().map(x => x.id), env.theme, tn);
@@ -712,7 +715,7 @@
     if (k === 'card') return cardPanel(i);
     if (k === 'bri') return briPanel(i);
     if (k === 'settime') return timePanel(S.sub.f);
-    if (k === 'wifi') return `<h3>${t('wifi')} · ${t('netq')}</h3>` + NETS.map((n, j) => `<div class="row${j === i ? ' sel' : ''}"><span>${n.n}</span><span>${j === S.wifiConn ? '✓ ' : ''}${'▂▄▆'.slice(0, n.q)}</span></div>`).join('');
+    if (k === 'wifi') return wf().panel(false);
     if (k === 'bt') return `<h3>${t('bt')} · ${t('devq')}</h3>` + DEVS.map((d, j) => `<div class="row${j === i ? ' sel' : ''}"><span>${d.ic} ${d.n}</span><span>${S.btConn.includes(j) ? '✓' : ''}</span></div>`).join('');
     return sysPanel();
   }
@@ -781,6 +784,7 @@
     const keys = setKeys();
     if (S.sub) {
       if (S.sub.k === 'settime') { timeKey(k); renderSettings(); return; }
+      if (S.sub.k === 'wifi') { if (wf().key(k) === 'exit') { wf().leave(); S.sub = null; } renderSettings(); return; }
       const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? [0, 1] : S.sub.k === 'bri' ? [0] : null;
       if (k === 'B') { S.sub = null; stopSys(); }
       else if (k === 'A' && S.sub.k === 'card') { if (S.sub.i === 0) trimNow(); else { CARD.pending = !CARD.pending; } }   // "Verificar no próximo boot": one request; A again cancels (prototype choice)
@@ -800,7 +804,8 @@
     else if (k === 'R') { adjust(keys[S.si], 1); return; }
     else if (k === 'A') {
       const key = keys[S.si];
-      if (key === 'wifi' || key === 'bt' || key === 'card' || key === 'bri') S.sub = { k: key, i: 0 };
+      if (key === 'wifi') { if (wf().open()) S.sub = { k: key, i: 0 }; }
+      else if (key === 'bt' || key === 'card' || key === 'bri') S.sub = { k: key, i: 0 };
       else if (key === 'settime') openTime();
       else if (key === 'gamesRow') { toast(t('refreshed')); return; }   // "Atualizar listas": a panel action that A runs
       else if (key === 'system') return;                  // sem submenu: as estatísticas já estão no painel
@@ -871,7 +876,7 @@
   function poll() {
     const gp = (navigator.getGamepads && navigator.getGamepads() || [])[0]; if (!gp) return;
     const b = i => gp.buttons[i] && gp.buttons[i].pressed;
-    const now = { L: b(14) || gp.axes[0] < -.6, R: b(15) || gp.axes[0] > .6, U: b(12) || gp.axes[1] < -.6, D: b(13) || gp.axes[1] > .6, A: b(0), B: b(1), PL: b(4), PR: b(5), Y: b(3), X: b(2) };
+    const now = { L: b(14) || gp.axes[0] < -.6, R: b(15) || gp.axes[0] > .6, U: b(12) || gp.axes[1] < -.6, D: b(13) || gp.axes[1] > .6, A: b(0), B: b(1), PL: b(4), PR: b(5), Y: b(3), X: b(2), SE: b(8), ST: b(9) };
     for (const k in now) if (now[k] && !last[k]) press(k);
     last = now;
   }
@@ -935,6 +940,11 @@
     else if (n === 'sys') openSys();                                      // over the Dock
     else if (n === 'sys-reboot' || n === 'sys-power') { openSys(); S.fnm.confirm = { kind: n === 'sys-reboot' ? 'reboot' : 'power', i: 1 }; renderSys(); }
     else if (n === 'sys-grid' || n === 'sys-sheet') { S.dock = 1; openGames(); if (n === 'sys-sheet') openMenu(); openSys(); }   // over the game grid / over an open game sheet
+    else if (/^wifi(-|$)/.test(n || '')) {                                 // 6.1 Wi-Fi panel states (src/wifi.js)
+      env.wifi = n !== 'wifi-noadapter'; $('#dwifi').checked = env.wifi;   // review only, not saved
+      go('wifi'); if (n !== 'wifi' && n !== 'wifi-noadapter') S.sub = { k: 'wifi', i: 0 };
+      wf().demo(n); renderSettings();
+    }
     else if (n === 'hold') showHint();
     else if (n === 'edge') { BL.stick = true; P.bri = 80; applyBri(); showEdge(); }
     else if (n === 'report') { P.bri = 80; applyBri(); reportFailure(3600000); }

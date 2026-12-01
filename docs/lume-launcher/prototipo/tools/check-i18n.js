@@ -12,7 +12,7 @@ for (const l of langs) {
   if (missing.length || empty.length) { bad++; console.log(`${l}: faltando [${missing.join(', ')}] vazias [${empty.join(', ')}]`); }
 }
 /* chaves usadas no motor, no formato t('chave'), precisam existir (as dinâmicas, como t('sh_' + x), são conferidas por prefixo) */
-const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'engine.js'), 'utf8');
+const src = ['engine.js', 'wifi.js'].map(f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')).join('\n');   // wifi.js: launcher-adjustments 6.1
 const used = new Set([...src.matchAll(/\bt\('([A-Za-z_-]+)'\)/g)].map(m => m[1]));
 const unknown = [...used].filter(k => !all.has(k));
 if (unknown.length) { bad++; console.log('chaves usadas no engine.js e ausentes no dicionário: ' + unknown.join(', ')); }

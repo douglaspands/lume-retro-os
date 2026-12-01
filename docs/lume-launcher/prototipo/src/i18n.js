@@ -31,7 +31,12 @@
       reported: 'Falha registrada',
       resetLearn: 'Recomeçar o aprendizado', resetAsk: 'O limite deste aparelho será apagado.', yesNo: 'Sim', resetDone: 'Aprendizado recomeçado',
       clock: 'Mostrar relógio', settime: 'Acertar a hora', clockNever: 'A hora ainda não foi acertada: o relógio só aparece depois de acertar.',
-      fDate: 'Data', fTime: 'Hora', fY: 'Ano', fMo: 'Mês', fD: 'Dia', fH: 'Hora', fMi: 'Min', timeNote: '▲▼ mudam o valor, ◀▶ trocam de campo, L1/R1 saltam.', chg: 'Alterar', fld: 'Campo', apply: 'Acertar', timeDone: 'Hora acertada'
+      fDate: 'Data', fTime: 'Hora', fY: 'Ano', fMo: 'Mês', fD: 'Dia', fH: 'Hora', fMi: 'Min', timeNote: '▲▼ mudam o valor, ◀▶ trocam de campo, L1/R1 saltam.', chg: 'Alterar', fld: 'Campo', apply: 'Acertar', timeDone: 'Hora acertada',
+      wSaved: 'Redes salvas', wScan: 'Procurar redes', wScanning: 'Procurando…', wConnecting: 'Conectando…', wOffNote: 'O Wi-Fi está desligado.',
+      wNoAd: 'Nenhum adaptador Wi-Fi', wNoAdNote: 'Conecte um adaptador USB de Wi-Fi: o painel aparece sozinho.', wOut: 'fora de alcance', wNone: 'Nenhuma rede encontrada.',
+      wConnect: 'Conectar', wDisconnect: 'Desconectar', wForget: 'Esquecer', wForgetQ: 'Esquecer a rede', wForgetAsk: 'A senha salva será apagada.', wForgot: 'Rede esquecida',
+      wWrong: 'Senha incorreta', wWrongAsk: 'Não foi possível conectar a', wRetry: 'Tentar de novo', wPass: 'Senha de', wMin: 'mín. 8',
+      wType: 'Digitar', wDel: 'Apagar', wSavedTag: 'Rede salva', wOpenNet: 'aberta', wSecured: 'protegida'
     },
     'en': {
       fav: 'Favorites', set: 'Settings', setsub: 'Device settings', games: 'games', files: 'Files', shots: 'Screenshots', imgs: 'images',
@@ -58,7 +63,12 @@
       reported: 'Failure logged',
       resetLearn: 'Restart learning', resetAsk: 'This device’s limit will be erased.', yesNo: 'Yes', resetDone: 'Learning restarted',
       clock: 'Show clock', settime: 'Set the time', clockNever: 'The time has not been set yet: the clock appears only after it is set.',
-      fDate: 'Date', fTime: 'Time', fY: 'Year', fMo: 'Month', fD: 'Day', fH: 'Hour', fMi: 'Min', timeNote: '▲▼ change the value, ◀▶ switch field, L1/R1 jump.', chg: 'Change', fld: 'Field', apply: 'Set time', timeDone: 'Time set'
+      fDate: 'Date', fTime: 'Time', fY: 'Year', fMo: 'Month', fD: 'Day', fH: 'Hour', fMi: 'Min', timeNote: '▲▼ change the value, ◀▶ switch field, L1/R1 jump.', chg: 'Change', fld: 'Field', apply: 'Set time', timeDone: 'Time set',
+      wSaved: 'Saved networks', wScan: 'Scan for networks', wScanning: 'Scanning…', wConnecting: 'Connecting…', wOffNote: 'Wi-Fi is off.',
+      wNoAd: 'No Wi-Fi adapter', wNoAdNote: 'Plug in a USB Wi-Fi adapter: the panel appears on its own.', wOut: 'out of range', wNone: 'No networks found.',
+      wConnect: 'Connect', wDisconnect: 'Disconnect', wForget: 'Forget', wForgetQ: 'Forget network', wForgetAsk: 'The saved password will be erased.', wForgot: 'Network forgotten',
+      wWrong: 'Wrong password', wWrongAsk: 'Could not connect to', wRetry: 'Try again', wPass: 'Password for', wMin: 'min. 8',
+      wType: 'Type', wDel: 'Delete', wSavedTag: 'Saved network', wOpenNet: 'open', wSecured: 'secured'
     },
     'es': {
       fav: 'Favoritos', set: 'Ajustes', setsub: 'Ajustes del equipo', games: 'juegos', files: 'Archivos', shots: 'Capturas', imgs: 'imágenes',
@@ -85,7 +95,12 @@
       reported: 'Fallo registrado',
       resetLearn: 'Reiniciar el aprendizaje', resetAsk: 'Se borrará el límite de este equipo.', yesNo: 'Sí', resetDone: 'Aprendizaje reiniciado',
       clock: 'Mostrar reloj', settime: 'Ajustar la hora', clockNever: 'La hora aún no se ha ajustado: el reloj solo aparece después de ajustarla.',
-      fDate: 'Fecha', fTime: 'Hora', fY: 'Año', fMo: 'Mes', fD: 'Día', fH: 'Hora', fMi: 'Min', timeNote: '▲▼ cambian el valor, ◀▶ cambian de campo, L1/R1 saltan.', chg: 'Cambiar', fld: 'Campo', apply: 'Ajustar', timeDone: 'Hora ajustada'
+      fDate: 'Fecha', fTime: 'Hora', fY: 'Año', fMo: 'Mes', fD: 'Día', fH: 'Hora', fMi: 'Min', timeNote: '▲▼ cambian el valor, ◀▶ cambian de campo, L1/R1 saltan.', chg: 'Cambiar', fld: 'Campo', apply: 'Ajustar', timeDone: 'Hora ajustada',
+      wSaved: 'Redes guardadas', wScan: 'Buscar redes', wScanning: 'Buscando…', wConnecting: 'Conectando…', wOffNote: 'El Wi-Fi está desactivado.',
+      wNoAd: 'Ningún adaptador Wi-Fi', wNoAdNote: 'Conecta un adaptador USB de Wi-Fi: el panel aparece solo.', wOut: 'fuera de alcance', wNone: 'No se encontraron redes.',
+      wConnect: 'Conectar', wDisconnect: 'Desconectar', wForget: 'Olvidar', wForgetQ: 'Olvidar la red', wForgetAsk: 'Se borrará la contraseña guardada.', wForgot: 'Red olvidada',
+      wWrong: 'Contraseña incorrecta', wWrongAsk: 'No se pudo conectar a', wRetry: 'Reintentar', wPass: 'Contraseña de', wMin: 'mín. 8',
+      wType: 'Escribir', wDel: 'Borrar', wSavedTag: 'Red guardada', wOpenNet: 'abierta', wSecured: 'protegida'
     }
   };
   Lume.i18n = {
