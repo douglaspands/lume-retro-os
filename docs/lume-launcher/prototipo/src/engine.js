@@ -106,7 +106,6 @@
       <label title="Atalhos: F1 (toque = menu do sistema, segurar = dica), F2/F3 (Fn+Volume), F4 (Fn+Select)"><button id="fntap" type="button">Fn toque</button> <button id="fnhold" type="button" title="Segure o botão do mouse para ver a dica">Fn segurar</button> <button id="fnup" type="button">Fn+Vol ▲</button> <button id="fndn" type="button">Fn+Vol ▼</button> <button id="fnrep" type="button">Fn+Select</button></label>
       ${BR.toolsHtml()}
       <label title="Inventa save states (com miniatura) em alguns jogos que não têm, para avaliar a tela"><input type="checkbox" id="demo"> Save states de demonstração</label>
-      <label title="12.1: variação da tela de slots (também &slots=grade|lista)">Slots <select id="ssvar"><option value="grade">grade fixa (10)</option><option value="lista">lista rolável</option></select></label>
       <label title="Mostra a tela no tamanho físico aproximado de 3,5 polegadas, para avaliar legibilidade"><input type="checkbox" id="real"> Tamanho real 3,5″</label>
       <label title="Densidade de pixels do seu monitor (ex.: 24″ Full HD ≈ 92, 27″ QHD ≈ 109)">ppi do monitor <input type="number" id="ppi" min="50" max="400"></label>
     </div>
@@ -131,7 +130,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / = buscar (lista de jogos) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-running|card-ok|card-fail|card-check|bri|bri-act|reset|edge|report · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-running|card-ok|card-fail|card-check|bri|bri-act|reset|edge|report · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -387,9 +386,10 @@
     `<div class="opt${i === cur ? ' sel' : ''}${o.dis ? ' dis' : ''}"><span class="l">${o.th ? `<img class="sth" alt="" src="${o.th}">` : ''}<span class="lt">${o.l}</span></span><span class="v${o.ovr ? ' ov' : ''}">${o.cyc && i === cur ? '‹ ' + o.v + ' ›' : (o.v || '')}</span></div>`).join('');
   function renderMenu() {
     const m = S.menu;
-    /* 12.1: the save state slots take a sheet of their own (src/slots.js) */
-    const ssOn = !!(m.slots && window.Lume.slots);
-    $('#o-menu').classList.toggle('ss', ssOn); $('#o-menu .sheet').classList.toggle('ss', ssOn);
+    /* 12.1: the save state slots take a sheet of their own (src/slots.js); the delete confirmation (m.del) uses the
+       standard confirmation sheet, so the full-size slot sheet style is off while it is up */
+    const ssOn = !!(m.slots && window.Lume.slots), ssBig = ssOn && !m.del;
+    $('#o-menu').classList.toggle('ss', ssBig); $('#o-menu .sheet').classList.toggle('ss', ssBig);
     if (ssOn) {
       const o = eff(m.g), list = m.sample || savesOf(m.g, o.core);
       $('#o-menu .sheet').innerHTML = window.Lume.slots.html(m, { t, title: m.g.title, core: o.core, list });
@@ -435,6 +435,10 @@
       if (r === 'back') { if (m.sample) closeMenu(); else { m.slots = false; m.i = 1; renderMenu(); } }
       else if (r && r.slot) launch(m.g, r.slot);
       else if (r && r.fresh) launch(m.g, null, t('ss_freshNote').replace('{n}', window.Lume.slots.label(t, r.fresh)));
+      else if (r && r.remove) {                        // delete confirmed: the state and its picture leave the card together
+        const name = window.Lume.slots.label(t, r.remove);
+        removeSave(m, r.remove); renderMenu(); toast(t('ss_deleted').replace('{n}', name));
+      }
       else renderMenu();
       return;
     }
@@ -462,6 +466,17 @@
         renderGames(); renderDock();
       } else if (o.k.startsWith('slot:')) launch(m.g, o.k.slice(5));
     }
+  }
+  /* 12.1 (e): drops slot k of the effective core from the prototype's data (sample list, catalog saves or demo saves);
+     on the device lume-core removes "<game>.state<N>" and its ".png" together, only inside the game's states folder */
+  function removeSave(m, k) {
+    if (m.sample) { const j = m.sample.findIndex(s => s.k === k); if (j >= 0) m.sample.splice(j, 1); }
+    else {
+      const o = eff(m.g), list = savesOf(m.g, o.core), s = list.find(x => x.k === k);
+      if (s) { m.g.saves = m.g.saves.filter(x => x !== s && !(x.k === k && (x.core === s.core))); const j = list.indexOf(s); if (j >= 0 && s.demo) list.splice(j, 1); }
+    }
+    const o = eff(m.g);
+    window.Lume.slots.afterRemove(m, 1 + (m.sample || savesOf(m.g, o.core)).length);   // rows = "New slot" + the saves left
   }
   function launch(g, slot, note) {                    // note (12.1): the caption of "start here" on an empty slot
     closeMenu(); S.launching = true;
@@ -918,7 +933,7 @@
     else if (S.screen === 'files') filesKey(k);
     else if (S.screen === 'set') settingsKey(k);
   }
-  const KEYS = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'U', ArrowDown: 'D', Enter: 'A', z: 'A', Z: 'A', Escape: 'B', Backspace: 'B', x: 'B', X: 'B', PageUp: 'PL', PageDown: 'PR', '[': 'PL', ']': 'PR', y: 'Y', Y: 'Y', '/': 'X' };
+  const KEYS = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'U', ArrowDown: 'D', Enter: 'A', z: 'A', Z: 'A', Escape: 'B', Backspace: 'B', x: 'B', X: 'B', PageUp: 'PL', PageDown: 'PR', '[': 'PL', ']': 'PR', y: 'Y', Y: 'Y', '/': 'X', Delete: 'X' };
   addEventListener('keydown', e => {
     if (e.target && e.target.tagName === 'SELECT') return;
     if (S.kb) {                                        // teclado físico (só para o protótipo): digita direto na busca
@@ -959,8 +974,6 @@
     w.onchange = () => { env.wifi = w.checked; save('dwifi', env.wifi); renderAll(); };
     b.onchange = () => { env.bt = b.checked; save('dbt', env.bt); renderAll(); };
     const dm = $('#demo'); dm.checked = env.demo; dm.onchange = () => { env.demo = dm.checked; save('demo', env.demo); renderAll(); };
-    const sv = $('#ssvar'), SL = window.Lume.slots;   // 12.1 slot screen variation (not saved)
-    if (sv && SL) { sv.value = SL.state.variant; sv.onchange = () => { SL.state.variant = sv.value; if (S.menu && S.menu.slots) { S.menu.i = 0; renderMenu(); } }; }
     const rl = $('#real'), pp = $('#ppi'); rl.checked = env.real; pp.value = env.ppi;
     rl.onchange = () => { env.real = rl.checked; save('real', env.real); applyRes(); };
     pp.onchange = () => { env.ppi = Math.max(50, Math.min(400, +pp.value || 96)); save('ppi', env.ppi); applyRes(); };
@@ -1025,14 +1038,16 @@
     else if (n === 'adv-confirm-off') { ADV.on = true; ADV.offAsks = true; go('adv'); advToggle(); }
     else if (n === 'adv-toast-on' || n === 'adv-toast-off') { ADV.on = n === 'adv-toast-on'; go('adv'); toast(t(ADV.on ? 'advOnDone' : 'advOffDone'), 3600000); }
     /* 12.1 · save state slots of a sample game ("Jogo de exemplo", drawn pictures), over the Dock: no catalog game on screen */
-    else if (/^slots-(grade|lista)/.test(n || '')) {
-      const SL = window.Lume.slots, c = CONSOLES[0], v = n.split('-')[1], x = n.split('-')[2] || '';
-      SL.state.variant = v; const sv = $('#ssvar'); if (sv) sv.value = v;
+    else if (/^slots-lista/.test(n || '')) {
+      const SL = window.Lume.slots, c = CONSOLES[0], x = n.split('-').slice(2).join('-');
       const g = { id: 'sample:slots', cid: c.id, abbr: c.abbr, title: t('ss_sample'), img: null, saves: [] };
       const sample = SL.sampleSaves(x === 'nenhum' ? 'none' : x === 'muitos' ? 'many' : '');
-      /* focus: grade -> Slot 1 (vazio: Slot 4, empty); lista -> Slot 1 (novo: "New slot"; muitos: Slot 10, scrolled) */
-      const i = v === 'grade' ? (x === 'vazio' ? 4 : x === 'nenhum' ? 1 : 1) : (x === 'novo' ? 0 : x === 'muitos' ? 11 : 2);
-      S.menu = { g, i, slots: true, sample }; renderMenu(); $('#o-menu').classList.add('on');
+      /* focus: Slot 1 (novo: "New slot"; auto / apagar-auto: Auto; muitos: Slot 10, scrolled; nenhum: "New slot" alone);
+         apagar*: the delete confirmation of the focused slot, No focused */
+      const i = { novo: 0, nenhum: 0, auto: 1, 'apagar-auto': 1, muitos: 11 }[x] ?? 2;
+      S.menu = { g, i, slots: true, sample }; renderMenu();
+      if (x.startsWith('apagar')) { window.Lume.slots.key(S.menu, 'X'); renderMenu(); }
+      $('#o-menu').classList.add('on');
     }
     const cs = $('#cardst'); if (cs) cs.value = CARD.run;
   }

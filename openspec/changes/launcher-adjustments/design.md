@@ -207,7 +207,7 @@ O que falhar vira tarefa desta change; o que exigir change própria vira P-NN.
   (`STATE_SLOT_PLUS`/`MINUS` ou equivalente, conferidos no RetroArch fixado).
 - O menu do jogo mostra mais slots, com a imagem, a data e a hora do arquivo, dentro do registro
   de core (D7 da `lume-launcher`). Decisão do usuário (2026-12-01): **lista rolável, sem
-  máximo**, com "Novo slot" (a variação `&slots=lista` do protótipo 12.1).
+  máximo**, com "Novo slot" (a lista do protótipo 12.1; a grade fixa saiu dele na revisão d–f).
 - Todas as opções de save state ficam à mão (usuário, 2026-12-01), não só pelos atalhos:
   - o menu do Lume no jogo (`lume-run/src/menu.rs`, desenhado pelo `lume-menu`) ganha
     **Gravar estado**, **Carregar estado** e a **escolha do slot atual** (◀ Slot N ▶), com os

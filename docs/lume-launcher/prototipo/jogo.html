@@ -38,6 +38,10 @@
     .row-btns { display: flex; gap: .5em; padding: 0 .25em; }
     .row-btns .opt { flex: 1; justify-content: center; }
     #lmenu .hints { position: absolute; left: 0; right: 0; bottom: .3em; }
+    /* 12.1 (f): the menu with the save state items (7 rows): rows a little shorter so the panel stays clear of the hints */
+    #lmenu .panel.many { padding-bottom: .5em; }
+    #lmenu .panel.many .opt { line-height: 1.3em; }
+    #lmenu .opt .v { font-variant-numeric: tabular-nums; }
     /* launcher-adjustments 12.1: the save state notice over the game (drawn by lume-menu, P-121, D10).
        A small card in one corner (&aviso=bl|tl|tr|br, default bl); below the status bar when it is on top. */
     #note { position: absolute; display: none; align-items: center; gap: .6em; max-width: 24em; padding: .4em .8em .4em .4em;
@@ -69,10 +73,12 @@
     <label>Idioma <select id="lang"><option value="pt">pt</option><option value="en">en</option><option value="es">es</option></select></label>
     <label>Tela <select id="view">
       <option value="menu">Menu do Lume (toque no Fn)</option>
+      <option value="menu-slot">Menu do Lume, foco em ◀ Slot N ▶</option>
+      <option value="menu-vazio">Menu do Lume, slot atual vazio</option>
       <option value="confirm">Confirmação (Encerrar)</option>
       <option value="confirm-reset">Confirmação (Reiniciar)</option>
       <option value="silent">App sem resposta</option>
-      <option value="native">Port (sem Reiniciar nem menu do app)</option>
+      <option value="native">Port (sem save state, Reiniciar nem menu do app)</option>
       <option value="hint">Dica dos acordes (segurar o Fn)</option>
       <option value="hud">Barra de status (Fn+X)</option>
       <option value="hud-charging">Barra carregando</option>
@@ -87,10 +93,11 @@
     </select></label>
     <label title="12.1: canto do aviso (também &aviso=bl|tl|tr|br)">Aviso <select id="npos"><option value="bl">inferior esq.</option><option value="br">inferior dir.</option><option value="tl">superior esq.</option><option value="tr">superior dir.</option></select></label>
     <label title="12.1: a próxima gravação falha (cartão cheio ou protegido)"><input type="checkbox" id="werr"> Erro de gravação</label>
+    <label title="12.1 (f): ordem do menu do Lume com os itens de estado (também &ordem=fim)">Ordem <select id="order"><option value="">Encerrar logo após os itens de estado</option><option value="fim">Encerrar no fim</option></select></label>
     <label><input type="checkbox" id="withhud"> Barra junto</label>
     <span id="brtools"></span>
   </div>
-  <div id="themedesc">Telas do sistema sobre um jogo (lume-hud-actions 1.3). 640x480; ↑↓ ←→ navegam, Enter = A, Esc = B, F1 = toque no Fn, segure F1 = dica. Save state (12.1): S = Fn+R1, L = Fn+L1, , e . = Fn+◀ e Fn+▶.</div>
+  <div id="themedesc">Telas do sistema sobre um jogo (lume-hud-actions 1.3). 640x480; ↑↓ ←→ navegam, Enter = A, Esc = B, F1 = toque no Fn, segure F1 = dica. Save state (12.1): S = Fn+R1, L = Fn+L1, , e . = Fn+◀ e Fn+▶; no menu do Lume, ←→ na linha "◀ Slot N ▶" trocam o slot e Gravar/Carregar fecham o menu antes do aviso.</div>
   <div id="fit"><div id="box" style="position:relative">
     <div id="stage" style="width:640px;height:480px;font-size:16px">
       <div id="game"></div>
@@ -168,14 +175,16 @@
     /* launcher-adjustments 12.1 · save state notices (P-121, D10). On the device lume-run sends the command to RetroArch,
        checks the slot file (saved: the file changed; load: the file exists) and lume-menu draws this card.
        Simulated slots: shown numbers start at 1 (RetroArch slot 0 = "Slot 1"; &numero=ra shows RetroArch's index).
-       Slot cycle: grade (default) = Slot 1..9, wraps; &slots=lista = up to one empty slot after the last used one. */
+       Slot cycle (the list of the game menu, user's decision 2026-12-01): up to one empty slot after the last used one,
+       then back to Slot 1. The Lume menu's "◀ Slot N ▶" row uses the same cycle. */
     const tt = k => Lume.i18n.t(st.lang === 'pt' ? 'pt-BR' : st.lang, k);
     const SS = { cur: 0, files: { 0: '28/11 21:40', 1: '27/11 19:05', 2: '25/11 08:12', 4: '22/11 23:58', 7: '14/11 17:30' },
       pos: ['bl', 'br', 'tl', 'tr'].includes(QS.get('aviso')) ? QS.get('aviso') : 'bl', werr: QS.has('erro'),
-      list: QS.get('slots') === 'lista', raNum: QS.get('numero') === 'ra' };
+      raNum: QS.get('numero') === 'ra', endLast: QS.get('ordem') === 'fim' };
     if (/^\d+$/.test(QS.get('slot') || '')) SS.cur = Math.max(0, parseInt(QS.get('slot'), 10) - (SS.raNum ? 0 : 1));
     const slotLabel = i => tt('slot') + ' ' + (SS.raNum ? i : i + 1);
-    const slotCount = () => (SS.list ? Math.max(-1, ...Object.keys(SS.files).map(Number)) + 2 : 9);
+    const slotCount = () => Math.max(-1, ...Object.keys(SS.files).map(Number)) + 2;   // up to the last used one + one empty
+    const slotStep = d => { const n = slotCount(); SS.cur = (SS.cur + d + n) % n; };
     const p2 = n => String(n).padStart(2, '0');
     const nowHM = frozen => (frozen ? '21:40' : p2(new Date().getHours()) + ':' + p2(new Date().getMinutes()));
     /* the picture of a slot: the sample game's blocks, the player moved a little per slot (no third-party art) */
@@ -203,7 +212,7 @@
       if (st.view.startsWith('n-')) { st.view = 'game'; render(); }
       if (a === 'save') { if (SS.werr) return note('fail-write'); SS.files[SS.cur] = '30/11 ' + nowHM(); note('saved'); }
       else if (a === 'load') note(SS.cur in SS.files ? 'loaded' : 'fail-empty');
-      else { const n = slotCount(); SS.cur = (SS.cur + (a === 'next' ? 1 : n - 1)) % n; note('slot'); }
+      else { slotStep(a === 'next' ? 1 : -1); note('slot'); }
     }
 
     /* grupos separados por "|" (o texto do LUME_HUD): rótulo na cor de destaque, divisória fina */
@@ -214,10 +223,17 @@
         return `<b style="color:var(--accent)">${l}</b>&nbsp;${v.join(' ')}`;
       }).join('<i style="display:inline-block;width:1px;height:1em;margin:0 .55em;background:var(--muted);opacity:.6"></i>');
     }
+    /* the menu rows as { k, l, v }. Port (native) and "not responding" (silent): no save state items.
+       12.1 (f): the state items come right after "Back to game"; the four items of 2026-11-17 keep the order the user
+       approved (Back, End, Reset, RetroArch menu). &ordem=fim moves "End game" to the bottom, for comparison. */
     function items() {
-      if (st.view === 'native') return [t('back'), t('end')];
-      if (st.view === 'silent') return [t('back'), t('end'), t('force')];
-      return [t('back'), t('end'), t('reset'), t('app')];   // a ordem pedida pelo usuário (2026-11-17)
+      const it = k => ({ k, l: t(k) });
+      if (st.view === 'native') return [it('back'), it('end')];
+      if (st.view === 'silent') return [it('back'), it('end'), it('force')];
+      const has = SS.cur in SS.files;
+      const ss = [{ k: 'ss-save', l: tt('ss_save') }, { k: 'ss-load', l: tt('ss_load') },
+        { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
+      return SS.endLast ? [it('back'), ...ss, it('reset'), it('app'), it('end')] : [it('back'), ...ss, it('end'), it('reset'), it('app')];
     }
     function render() {
       Lume.themes.apply(stage, st.theme);
@@ -231,32 +247,46 @@
       $('#note').classList.toggle('hud', v.startsWith('hud') || st.withHud);
       if (v.startsWith('n-')) note(v.slice(2), true);
       else if (noteFrozen) { noteFrozen = false; $('#note').classList.remove('on'); }
+      if (onMenu) { clearTimeout(noteT); $('#note').classList.remove('on'); }   // the open Lume menu hides the notices
       $('#npos').value = SS.pos; $('#werr').checked = SS.werr;
       $('#lmenu').classList.toggle('on', onMenu);
-      const p = $('#lmenu .panel'), hints = `<div class="hints"><span><b>A</b>${t('choose')}</span><span><b>B</b>${t('ret')}</span></div>`;
+      const p = $('#lmenu .panel'), it = onMenu && !v.startsWith('confirm') ? items() : [];
+      const onSlot = it.length && (it[Math.min(st.focus, it.length - 1)] || {}).k === 'ss-slot';   // on "◀ Slot N ▶" the A hint becomes ◀▶
+      const hints = `<div class="hints">${onSlot ? `<span><b class="nav">◀▶</b>${esc(tt('ss_slotHint'))}</span>` : `<span><b>A</b>${t('choose')}</span>`}<span><b>B</b>${t('ret')}</span></div>`;
+      p.classList.toggle('many', it.length > 4);
       if (v.startsWith('confirm')) {
         const q = v === 'confirm' ? t('askEnd') : t('askReset');
         /* regra de toda confirmação (usuário, 2026-11-17): Sim em cima ou à esquerda, Não embaixo com o foco */
         p.innerHTML = `<h2>${esc(q)}</h2>` + [t('yes'), t('no')].map((x, i) => `<div class="opt${i === Math.min(st.focus, 1) ? ' sel' : ''}"><span class="l"><span class="lt">${esc(x)}</span></span></div>`).join('');
       } else if (onMenu) {
-        const it = items(), f = Math.min(st.focus, it.length - 1);
+        const f = Math.min(st.focus, it.length - 1);
         p.innerHTML = `<h2>${esc(v === 'silent' ? t('silent') : 'Exemplo de Jogo (Rev 1)')}</h2>` +
-          it.map((x, i) => `<div class="opt${i === f ? ' sel' : ''}${x === t('force') ? ' warn' : ''}"><span class="l"><span class="lt">${esc(x)}</span></span></div>`).join('');
+          it.map((x, i) => `<div class="opt${i === f ? ' sel' : ''}${x.k === 'force' ? ' warn' : ''}"><span class="l"><span class="lt">${esc(x.l)}</span></span>${x.v ? `<span class="v">${esc(x.v)}</span>` : ''}</div>`).join('');
       }
       $('#lmenu').insertAdjacentHTML('beforeend', '');
       $('#lmenu .hints') && $('#lmenu .hints').remove();
       if (onMenu) $('#lmenu').insertAdjacentHTML('beforeend', hints);
       $('#theme').value = st.theme; $('#lang').value = st.lang; $('#view').value = st.view; $('#withhud').checked = st.withHud;
+      $('#order').value = SS.endLast ? 'fim' : '';
+    }
+    /* view aliases for review (12.1 f): menu-slot = focus on "◀ Slot N ▶"; menu-vazio = current slot empty (Slot 4),
+       focus on "Carregar estado"; menu-port = the port runner (native) */
+    function setView(v) {
+      st.focus = v === 'silent' ? 2 : v.startsWith('confirm') ? 1 : 0;
+      if (v === 'menu-port') v = 'native';
+      else if (v === 'menu-slot') { v = 'menu'; st.focus = 3; }
+      else if (v === 'menu-vazio') { v = 'menu'; SS.cur = 3; st.focus = 2; }
+      st.view = v;
     }
     $('#theme').innerHTML = Lume.themes.list().map(x => `<option value="${x.id}">${x.name}</option>`).join('');
     $('#theme').onchange = e => { st.theme = e.target.value; render(); };
     $('#lang').onchange = e => { st.lang = e.target.value; render(); };
-    $('#view').onchange = e => { st.view = e.target.value; st.focus = st.view === 'silent' ? 2 : st.view.startsWith('confirm') ? 1 : 0; render(); };
+    $('#view').onchange = e => { setView(e.target.value); render(); };
+    $('#order').onchange = e => { SS.endLast = e.target.value === 'fim'; render(); };
     $('#withhud').onchange = e => { st.withHud = e.target.checked; render(); };
     $('#npos').onchange = e => { SS.pos = e.target.value; render(); };
     $('#werr').onchange = e => { SS.werr = e.target.checked; };
-    if (st.view === 'silent') st.focus = 2;
-    if (st.view.startsWith('confirm')) st.focus = 1;
+    setView(st.view);
     if (QS.has('foco')) st.focus = parseInt(QS.get('foco'), 10) || 0;
     /* teclado: o mesmo comportamento da máquina de estados do lume-run (menu.rs) */
     let f1Down = 0, holdT = null, prevView = 'game';
@@ -266,14 +296,18 @@
       const ch = { s: 'save', S: 'save', l: 'load', L: 'load', ',': 'prev', '.': 'next' }[e.key];   // 12.1 simulated Fn chords
       if (ch) { e.preventDefault(); chord(ch); return; }
       const menu = ['menu', 'silent', 'native'].includes(st.view), conf = st.view.startsWith('confirm');
-      const n = conf ? 2 : items().length;
-      if (e.key === 'ArrowUp' || (conf && e.key === 'ArrowLeft')) st.focus = Math.max(0, st.focus - 1);
+      const n = conf ? 2 : items().length, cur = menu ? (items()[st.focus] || {}).k : null;
+      if (menu && cur === 'ss-slot' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) slotStep(e.key === 'ArrowRight' ? 1 : -1);   // ◀▶ change the current slot
+      else if (e.key === 'ArrowUp' || (conf && e.key === 'ArrowLeft')) st.focus = Math.max(0, st.focus - 1);
       else if (e.key === 'ArrowDown' || (conf && e.key === 'ArrowRight')) st.focus = Math.min(n - 1, st.focus + 1);
       else if (e.key === 'Escape') { if (conf) { st.view = 'menu'; st.focus = 0; } else if (menu) st.view = 'game'; }
       else if (e.key === 'Enter' && menu) {
-        const x = items()[st.focus];
-        if (x === t('end')) { st.view = 'confirm'; st.focus = 1; }
-        else if (x === t('reset')) { st.view = 'confirm-reset'; st.focus = 1; }
+        if (cur === 'end') { st.view = 'confirm'; st.focus = 1; }
+        else if (cur === 'reset') { st.view = 'confirm-reset'; st.focus = 1; }
+        else if (cur === 'ss-slot') return;                              // A does nothing on the slot row
+        else if (cur === 'ss-save' || cur === 'ss-load') {               // 12.1 (f): the menu closes FIRST, then the same notice as Fn+R1 / Fn+L1
+          e.preventDefault(); st.view = 'game'; st.focus = 0; render(); chord(cur === 'ss-save' ? 'save' : 'load'); return;
+        }
         else st.view = 'game';
       } else if (e.key === 'Enter' && conf) { st.view = st.focus ? 'menu' : 'game'; st.focus = 0; }
       else return;

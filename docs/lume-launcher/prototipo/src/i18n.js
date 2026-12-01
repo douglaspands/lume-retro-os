@@ -176,19 +176,25 @@
       ss_title: 'Save states', ss_nav: 'Navegar', ss_start: 'Iniciar', ss_fresh: 'Começar aqui', ss_empty: 'Vazio', ss_new: 'Novo slot',
       ss_newNote: 'O jogo começa do início; Fn+R1 grava no {n}.', ss_freshNote: 'Do início, gravando no {n}',
       ss_saved: 'Estado gravado', ss_loaded: 'Estado carregado', ss_failEmpty: 'Nada para carregar', ss_failWrite: 'Não foi possível gravar',
-      ss_writeErr: 'erro no cartão', ss_slotHint: 'Trocar de slot', ss_sample: 'Jogo de exemplo'
+      ss_writeErr: 'erro no cartão', ss_slotHint: 'Trocar de slot', ss_sample: 'Jogo de exemplo',
+      ss_del: 'Apagar', ss_delAsk: 'Apagar o {n}?', ss_delNote: 'O estado e a imagem saem do cartão.', ss_deleted: '{n} apagado',
+      ss_yes: 'Sim', ss_no: 'Não', ss_save: 'Gravar estado', ss_load: 'Carregar estado'
     },
     'en': {
       ss_title: 'Save states', ss_nav: 'Navigate', ss_start: 'Start', ss_fresh: 'Start here', ss_empty: 'Empty', ss_new: 'New slot',
       ss_newNote: 'The game starts from the beginning; Fn+R1 saves to {n}.', ss_freshNote: 'From the start, saving to {n}',
       ss_saved: 'State saved', ss_loaded: 'State loaded', ss_failEmpty: 'Nothing to load', ss_failWrite: 'Could not save',
-      ss_writeErr: 'card error', ss_slotHint: 'Change slot', ss_sample: 'Sample game'
+      ss_writeErr: 'card error', ss_slotHint: 'Change slot', ss_sample: 'Sample game',
+      ss_del: 'Delete', ss_delAsk: 'Delete {n}?', ss_delNote: 'The state and its picture leave the card.', ss_deleted: '{n} deleted',
+      ss_yes: 'Yes', ss_no: 'No', ss_save: 'Save state', ss_load: 'Load state'
     },
     'es': {
       ss_title: 'Estados guardados', ss_nav: 'Navegar', ss_start: 'Iniciar', ss_fresh: 'Empezar aquí', ss_empty: 'Vacío', ss_new: 'Slot nuevo',
       ss_newNote: 'El juego empieza desde el principio; Fn+R1 guarda en el {n}.', ss_freshNote: 'Desde el principio, guardando en el {n}',
       ss_saved: 'Estado guardado', ss_loaded: 'Estado cargado', ss_failEmpty: 'Nada que cargar', ss_failWrite: 'No se pudo guardar',
-      ss_writeErr: 'error en la tarjeta', ss_slotHint: 'Cambiar de slot', ss_sample: 'Juego de ejemplo'
+      ss_writeErr: 'error en la tarjeta', ss_slotHint: 'Cambiar de slot', ss_sample: 'Juego de ejemplo',
+      ss_del: 'Borrar', ss_delAsk: '¿Borrar el {n}?', ss_delNote: 'El estado y su imagen salen de la tarjeta.', ss_deleted: '{n} borrado',
+      ss_yes: 'Sí', ss_no: 'No', ss_save: 'Guardar estado', ss_load: 'Cargar estado'
     }
   };
   for (const l in SS) Object.assign(dict[l], SS[l]);
