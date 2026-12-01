@@ -82,6 +82,8 @@ base = [
     "wpa_supplicant",
     "bluez",
     "bluez-openrc",
+    "bluez-alsa",
+    "bluez-alsa-*",
     "linux-firmware-*",
     "linux-virt",
 ]

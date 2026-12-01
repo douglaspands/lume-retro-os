@@ -234,6 +234,14 @@ if [ -z "${LUME_LAUNCHER:-}" ]; then
 	merge_fixed "$USER_CFG" "$RESERVE_KEYS"
 fi
 
+# Bluetooth headset (launcher-adjustments 7.2): once the btaudio service ran in this boot, its
+# route file says where the "default" ALSA device goes (the headset or the board's own). Listed
+# after alsa.conf, ALSA rereads it when btaudio rewrites it, and RetroArch (patch 0018) moves
+# the running game's sound without a restart. Without the file (Bluetooth not used since the
+# boot) nothing changes; a game opened before it follows from the next game on.
+ROUTE=${LUME_ALSA_ROUTE:-/run/lume/audio/asound-route.conf}
+[ -f "$ROUTE" ] && export ALSA_CONFIG_PATH="${LUME_ALSA_CONF:-/usr/share/alsa/alsa.conf}:$ROUTE"
+
 # keys of this run only
 RUN_KEYS=${XDG_RUNTIME_DIR:-/tmp}/retroarch-run.cfg
 : > "$RUN_KEYS"

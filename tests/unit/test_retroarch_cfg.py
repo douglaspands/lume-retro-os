@@ -250,6 +250,7 @@ FAKE_RETROARCH = """#!/bin/sh
 echo "$@"
 echo "defaults=$LUME_RETROARCH_DEFAULTS"
 echo "quit=$LUME_RETROARCH_QUIT"
+echo "alsa=${ALSA_CONFIG_PATH:-unset}"
 cfg=$(echo "$@" | sed 's/.*--config \\([^ ]*\\).*/\\1/')
 grep -E '^(aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core) ' "$cfg" | sed 's/^/during: /'
 # what RetroArch does with -e: the slot becomes the current one, saved with the config
@@ -327,6 +328,20 @@ def test_frontend_writes_fixed_keys_into_the_user_config_without_appendconfig(tm
     assert 'input_enable_hotkey = "nul"' in lines                # the board file wins
     assert 'video_refresh_rate = "55.687557"' in lines
     assert sum(1 for line in lines if line.startswith("input_enable_hotkey ")) == 1
+
+
+def test_alsa_follows_the_bluetooth_route_only_once_btaudio_wrote_it(tmp_path):
+    # launcher-adjustments 7.2: the route file of btaudio goes after alsa.conf in
+    # ALSA_CONFIG_PATH (ALSA rereads it when it changes, patch 0018); without the file (no
+    # Bluetooth since the boot) the variable is not set and ALSA is as upstream
+    route = tmp_path / "audio/asound-route.conf"
+    env = {"LUME_ALSA_ROUTE": str(route)}
+    out, _, _ = _frontend(tmp_path, "ga36", "", env_extra=env)
+    assert "alsa=unset" in out.splitlines()
+    route.parent.mkdir()
+    route.write_text("# lume btaudio: no Bluetooth headset, the default device is the board's own\n")
+    out, _, _ = _frontend(tmp_path, "ga36", None, env_extra=env)
+    assert f"alsa=/usr/share/alsa/alsa.conf:{route}" in out.splitlines()
 
 
 def test_frontend_merge_is_stable_across_starts(tmp_path):

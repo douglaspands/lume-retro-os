@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# Bluetooth headset output (launcher-adjustments 7.2): the default ALSA device follows a
+# headset of bluez-alsa. In no runlevel: started on demand with Bluetooth (the panel of the
+# Settings, 7.3), never on the boot path. Stopping it routes the sound back to the wired
+# output.
+
+description="Route the default ALSA output to a Bluetooth headset (bluez-alsa)"
+supervisor="supervise-daemon"
+command="/usr/libexec/lume/btaudio"
+respawn_delay=2
+respawn_max=5
+
+depend() {
+	need bluealsa
+	after lume-jack
+}
+
+stop_post() {
+	/usr/libexec/lume/btaudio stop >/dev/null 2>&1
+	return 0
+}

@@ -5,7 +5,9 @@
 set -u
 cd "$(dirname "$0")/../.."
 JACK="busybox sh aports/lume-audio/files/usr/libexec/lume/jack"
-W=$(mktemp -d)
+command -v busybox >/dev/null 2>&1 || JACK="sh aports/lume-audio/files/usr/libexec/lume/jack"
+# the scratch folder goes under $1 when given (a host run keeps it inside the repository)
+W=$(mktemp -d "${1:-/tmp}/jack.XXXXXX")
 FAILS=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; FAILS=$((FAILS + 1)); fi; }
 
@@ -159,6 +161,28 @@ check "ga36: mechanical switch, no detection: returns at once without reading th
 echo r36s > "$W/board"
 
 check "service: enabled only on the R36S" 'grep -q "r36s) add lume-jack default[;]" rootfs/configure.sh'
+
+### a Bluetooth headset is the output (launcher-adjustments 7.2): the jack keeps the wired
+### output in output-wired for btaudio's way back and leaves the active output "bluetooth"
+cat > "$W/amixer" <<'EOF'
+#!/bin/sh
+case "$*" in
+*cget*iface=CARD*) echo "  : values=$(cat "$FAKE_STATE")" ;;
+*) echo "$*" >> "$FAKE_LOG" ;;
+esac
+exit 0
+EOF
+echo bluetooth > "$OUTPUT_FILE"
+echo "AA:BB:CC:DD:EE:FF /org/bluealsa/hci0/dev_AA_BB_CC_DD_EE_FF/a2dpsrc/sink" > "${OUTPUT_FILE%/*}/bluetooth"
+echo on > "$W/state"
+events 1 > "$W/evdev"
+JACK_EVDEV="$W/evdev" $JACK >/dev/null
+check "bluetooth: the active output stays bluetooth while the headset is the output" '[ "$(cat "$OUTPUT_FILE")" = bluetooth ]'
+check "bluetooth: the wired output (headphones) goes to output-wired" '[ "$(cat "$OUTPUT_FILE-wired")" = headphones ] && [ ! -e "$OUTPUT_FILE-wired.tmp" ]'
+rm "${OUTPUT_FILE%/*}/bluetooth"
+echo off > "$W/state"
+JACK_EVDEV="$W/evdev" $JACK >/dev/null
+check "no bluetooth: the active output and output-wired are the wired one again" '[ "$(cat "$OUTPUT_FILE")" = speaker ] && [ "$(cat "$OUTPUT_FILE-wired")" = speaker ]'
 
 rm -rf "$W"
 echo "failures: $FAILS"
