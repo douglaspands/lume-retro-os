@@ -10,9 +10,10 @@
 //!    |<--Yes: reset (back to the game) or the polite quit; No/B: list
 //! ```
 //!
-//! The drawing is a text line (`LUME_MENU title|item|...|focus`, `LUME_HINT b\tl|...`) for
-//! RetroArch's widgets (patch 0012), the reserve path of D14 while the system-drawn menu
-//! (lume-menu) waits for its proof on the consoles.
+//! The drawing is a text line: `title|item|...|focus` for the menu and `b\tl|...` for the
+//! hint, both for lume-menu (the system draws them). Only the menu has a reserve path (D14):
+//! when lume-menu fails, the same menu line goes to RetroArch's `LUME_MENU` widget (patch
+//! 0012); the hint has no RetroArch widget since launcher-adjustments 10.1.
 
 use lume_core::gametext::{text, Text};
 use lume_core::input::{HoldEntry, Nav};

@@ -1,6 +1,7 @@
 //! The status bar drawn in software into an ARGB8888 strip (lume-hud-actions D6; drawn by the
-//! system since 2026-11-17, so it shows over any game). The layout is the one of RetroArch's
-//! LUME_HUD widget that the user approved on the GA36: groups separated by `|`, the first word
+//! system since 2026-11-17, so it shows over any game). The layout is the one of the RetroArch
+//! bar widget that the user approved on the GA36 (the old `LUME_HUD` command of patch 0012,
+//! removed in launcher-adjustments 10.1): groups separated by `|`, the first word
 //! of each (the label) in the accent and bold, the rest in the text color, spread over the
 //! whole width with a thin muted divider in the middle of each space; a black strip at 60%.
 //!
