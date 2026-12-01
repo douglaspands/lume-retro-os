@@ -2316,9 +2316,37 @@ impl<S: SystemAdapter> App<S> {
             _ => d,
         };
         let widths: Vec<i32> = hints.iter().map(|(btn, text)| c.text_width(text, px) + if btn.is_empty() { 0 } else { chip_w(btn) + inner }).collect();
-        let total = widths.iter().sum::<i32>() + between * (hints.len() as i32 - 1).max(0);
-        let mut x = (w - total) / 2;
-        for ((btn, text), hw) in hints.iter().zip(&widths) {
+        // the left edge of each hint: all of them centered as one row, or, when the Fn hint is
+        // in the bar, the Fn hint centered on the screen (over the Fn button of both consoles,
+        // P-106, launcher-adjustments 13.1) with the first half of the others to its left and
+        // the rest to its right, at the usual gap
+        let mut xs = vec![0; hints.len()];
+        match hints.iter().position(|(btn, _)| *btn == "Fn") {
+            Some(f) => {
+                xs[f] = w / 2 - widths[f] / 2;
+                let others: Vec<usize> = (0..hints.len()).filter(|&i| i != f).collect();
+                let (left, right) = others.split_at(others.len() / 2);
+                let mut x = xs[f];
+                for &i in left.iter().rev() {
+                    x -= between + widths[i];
+                    xs[i] = x;
+                }
+                let mut x = xs[f] + widths[f];
+                for &i in right {
+                    xs[i] = x + between;
+                    x = xs[i] + widths[i];
+                }
+            }
+            None => {
+                let total = widths.iter().sum::<i32>() + between * (hints.len() as i32 - 1).max(0);
+                let mut x = (w - total) / 2;
+                for (i, hw) in widths.iter().enumerate() {
+                    xs[i] = x;
+                    x += hw + between;
+                }
+            }
+        }
+        for ((btn, text), &x) in hints.iter().zip(&xs) {
             let mut tx = x;
             if *btn == NAV_LR || *btn == NAV_UD {
                 let nav_w = chip_w(btn);
@@ -2344,7 +2372,6 @@ impl<S: SystemAdapter> App<S> {
             }
             let tw = c.text_width(text, px);
             c.text(text, tx, ty, px, th.color("muted"), Align::Left, tw + 1);
-            x += hw + between;
         }
     }
 
