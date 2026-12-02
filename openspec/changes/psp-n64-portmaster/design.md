@@ -99,10 +99,14 @@ base, liga as pastas de bibliotecas da base também nos caminhos multiarquitetur
 por caminho completo, larga os privilégios (`setgroups`, `setgid`, `setuid` para `game`,
 `PR_SET_NO_NEW_PRIVS`) e faz `exec`. Ele é filho do `lume-run`, então continua no cgroup do jogo (Fn+Start). O musl ignora o
 `ld.so.cache`, então o `bash`, o `gptokeyb` e as ferramentas do Lume continuam funcionando no mesmo
-namespace, e só os binários glibc usam a base. Subcomando `lume-glibc runtime <nome>`: monta um
-runtime do PortMaster (`$controlfolder/libs/<nome>.squashfs`, nomes numa lista fixa) dentro do
-namespace já criado, só se o processo estiver num namespace aberto pelo próprio ajudante; o
-`funcs.txt` do Lume troca o `$ESUDO mount` dos scripts por essa chamada. *Alternativa:* `chroot`
+namespace, e só os binários glibc usam a base. Os runtimes do PortMaster
+(`<nome>.squashfs`, nomes numa lista fixa) são montados **antes** de largar o root, pelo
+`lume-glibc run --runtime <nome>` que o `port-run` monta a partir do runtime declarado no
+`port.json`, porque o `NO_NEW_PRIVS` impede o port de voltar a ser root (decisão do usuário,
+2026-12-02); o subcomando `lume-glibc runtime <nome>`, chamado pelo `funcs.txt` do Lume no lugar
+do `$ESUDO mount`, só confere que o runtime já está montado. Os arquivos de runtime vêm do
+cartão (graváveis por `game`) e o kernel os lê como root: aceito por ora, com a conferência por
+sha256 como pendência. *Alternativa:* `chroot`
 ou `pivot_root` na base com as pastas do Lume ligadas: obriga a levar o carregador musl e as
 bibliotecas das ferramentas do Lume para dentro, e os scripts do PortMaster misturam as duas;
 é a forma 3 da D0, reserva medida.

@@ -24,7 +24,7 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 6 |
 | 4.3 | 4.1 | R36S, USUARIO | PR | — | 6 |
 
-Modelos aprovados pelo usuário em 2026-12-02: todos os nós AG em opus ("opus aprovado"), com subagentes em paralelo por onda. A onda 1 (2.1, 2.2, 2.3, 3.1, 3.2, 3.3) está liberada; as ondas seguintes ainda são mostradas antes de começar, como manda a regra.
+Modelos aprovados pelo usuário em 2026-12-02: todos os nós AG em opus ("opus aprovado"), com subagentes em paralelo por onda. A onda 1 (2.1, 2.2, 2.3, 3.1, 3.2, 3.3) está liberada. Onda 2 (2.4, 2.5, 3.4) aprovada pelo usuário em 2026-12-02, opus, em paralelo; as ondas seguintes ainda são mostradas antes de começar, como manda a regra.
 
 Os nós 1.1 (campo `experimental_archs`), 1.2 (protótipo da marca) e 1.3 (marca no `lume-ui`)
 saíram em 2026-12-02 por decisão do usuário ("tirar tudo, inclusive o campo"): sem marca de
@@ -78,6 +78,8 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 - [ ] 4.3 J2 no R36S com o usuário: as mesmas medições como alvo oficial, o Apotris pela base aarch64 e o Starcatcher com o runtime Godot (os cores já vão só no build `_lume`, D1). Verificação: medições e decisões anotadas.
 
 ## Workflow follow-up
+
+- Abrir uma P-NN no `docs/PENDENCIAS.md` para conferir o sha256 de cada runtime do PortMaster contra uma lista fixa no `lume-glibc` (os squashfs vêm do cartão, graváveis por `game`, e o kernel os lê como root; aceito por ora, decisão do usuário, 2026-12-02).
 
 - Mover a P-18, a P-56 e a parte da P-88 para "Concluídas" no `docs/PENDENCIAS.md` com o nome da change, ao arquivar.
 - Arquivar a change depois das janelas J1 e J2.
