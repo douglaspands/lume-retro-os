@@ -2093,19 +2093,23 @@ impl<S: SystemAdapter> App<S> {
         }))
     }
 
-    /// The clock at `x` in the header (19.2 px bold, `fg`, its top at 1 em: the battery's
-    /// line), position B of 3.1; returns where what follows it starts (x without a clock).
-    fn draw_clock(&self, c: &mut dyn Canvas, w: i32, x: i32) -> i32 {
+    /// The clock centered at the top (19.2 px bold, `fg`, its top at 1 em: the battery's
+    /// line), position C of 3.1 (the user's choice, 2026-12-02, in place of B). Returns where
+    /// the left part of the header must end with the clock on screen (3.2 em before the middle,
+    /// or 1 em before a wider clock); None without a clock (the header keeps its own limits).
+    fn draw_clock(&self, c: &mut dyn Canvas, w: i32) -> Option<i32> {
+        let em = w as f32 / 40.0;
+        let limit = w / 2 - (3.2 * em).round() as i32;
         let Some(t) = self.clock_text() else {
             *self.clock_drawn.borrow_mut() = None;
-            return x;
+            return None;
         };
-        let em = w as f32 / 40.0;
         let px = self.theme.num("status_px") as f32 * em;
         let tw = c.text_width_bold(&t, px);
+        let x = w / 2 - tw / 2;
         c.text_bold(&t, x, em.round() as i32, px, self.theme.color("fg"), Align::Left, tw + 1);
         *self.clock_drawn.borrow_mut() = Some(t);
-        x + tw + (1.05 * em).round() as i32
+        Some(limit.min(x - em.round() as i32))
     }
 
     /// Frees the textures the cache let go (call with the canvas before drawing).
@@ -2448,8 +2452,8 @@ impl<S: SystemAdapter> App<S> {
         c.text(&sub, w / 2, name_y + (2.62 * em).round() as i32, sub_px, th.color("muted"), Align::Center, w - 2 * em as i32);
         // status bar: the battery at the top right (regular weight here, as the prototype)
         self.draw_status_battery(c, w);
-        // the clock at the top left (3.1, position B), the battery's mirror (1.75 em in)
-        self.draw_clock(c, w, (1.75 * em).round() as i32);
+        // the clock centered at the top (3.1, position C)
+        self.draw_clock(c, w);
         // the Fn button opens the system menu (D19): the third hint, after ◀▶ and A
         self.draw_hints(c, w, h, &[(NAV_LR, self.tr("hint_navigate")), ("A", self.tr("hint_select")), ("Fn", self.tr("hint_menu"))]);
     }
@@ -2644,9 +2648,9 @@ impl<S: SystemAdapter> App<S> {
                 let right = if batt_x < w - e(1.75) { batt_x - e(1.0) } else { w - e(1.75) };
                 c.text(&format!("“{filter}”"), right, e(1.0), status_px, th.color("accent"), Align::Right, right - w / 2 - e(1.0));
             }
-            // the clock first (3.1, position B): the title moves right
-            let tx = self.draw_clock(c, w, e(1.75));
-            c.text_bold(&title, tx, e(0.7), title_px, th.color("fg"), Align::Left, w / 2 - e(1.0) - tx);
+            // the clock centered (3.1, position C): the title ends before it
+            let end = self.draw_clock(c, w).unwrap_or(w / 2 - e(1.0));
+            c.text_bold(&title, e(1.75), e(0.7), title_px, th.color("fg"), Align::Left, end - e(1.75));
             if !items.is_empty() {
                 let count = format!("{} / {}", focus + 1, items.len());
                 let cw = c.text_width_medium(&count, status_px);
@@ -2748,12 +2752,9 @@ impl<S: SystemAdapter> App<S> {
         // the battery keeps its spot; the bar ends 1 em before it (the whole width without one)
         let batt_x = self.draw_status_battery(c, w);
         let right = if batt_x < w - e(1.75) { batt_x - e(1.0) } else { w - e(1.0) };
-        // the clock before the bar (3.1, position B), the bar starts after it
-        let left = match self.clock_text() {
-            Some(_) => self.draw_clock(c, w, e(1.75)) - e(0.05),
-            None => e(1.0),
-        };
-        let field = Rect::new(left, e(0.5), right - left, e(2.4));
+        // the clock centered (3.1, position C): the bar ends 1 em before it
+        let right = self.draw_clock(c, w).unwrap_or(right);
+        let field = Rect::new(e(1.0), e(0.5), right - e(1.0), e(2.4));
         c.fill(field, th.em("radius_item", w).min(field.h / 2), th.color("panel_bg_opaque"));
         let count_txt = self.games_count(count);
         let cw = c.text_width(&count_txt, status_px);
@@ -3428,9 +3429,9 @@ impl<S: SystemAdapter> App<S> {
         // header
         let title_px = ef(1.4);
         let batt_x = self.draw_status_battery(c, w);
-        // the clock first (3.1, position B), on the battery's line; the title moves right
-        let tx = self.draw_clock(c, w, e(1.4));
-        c.text_bold(&self.tr("settings"), tx, e(0.5625), title_px, th.color("fg"), Align::Left, batt_x - e(1.0) - tx);
+        // the clock centered (3.1, position C), on the battery's line; the title ends before it
+        let end = self.draw_clock(c, w).unwrap_or(batt_x - e(1.0));
+        c.text_bold(&self.tr("settings"), e(1.4), e(0.5625), title_px, th.color("fg"), Align::Left, end - e(1.4));
         // the list and the panel: as far under the header line (the title's 1.4 em at 0.5625 em,
         // Roboto's line 1.172 of the size: the battery ends there too) as they end above the
         // hints' chips (1.9 em from the bottom): 0.894 em both (user's request, 2026-11-15;

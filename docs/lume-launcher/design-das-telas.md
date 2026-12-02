@@ -179,7 +179,7 @@ Regras desenhadas:
 
 | Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-02** |
 | :--- | :--- |
-| Posição escolhida pelo usuário (A, B ou C) | **B, canto superior esquerdo** (escolhida em 2026-11-18, vista no Dock e na grade) |
+| Posição escolhida pelo usuário (A, B ou C) | **C, centralizado no topo** (trocada pelo usuário em 2026-12-02, depois de ver a B no GA36; antes: B, canto superior esquerdo, escolhida em 2026-11-18). No Rust: centralizado na linha da bateria em todas as telas; o título da grade e das Configurações e a barra de busca terminam 3,2 em antes do meio (ou 1 em antes do relógio) |
 
 ### Revisão 15.6 (2026-12-02): o relógio dentro de "Tela" e a hora no jogo
 

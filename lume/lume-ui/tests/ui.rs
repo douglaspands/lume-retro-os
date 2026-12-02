@@ -2795,40 +2795,39 @@ fn clock_rect(cv: &FakeCanvas) -> Option<lume_ui::canvas::Rect> {
 }
 
 #[test]
-fn clock_top_left_on_every_screen_and_the_title_moves_right() {
+fn clock_centered_on_every_screen_and_the_left_side_ends_before_it() {
+    // position C of 3.1 (the user's choice, 2026-12-02): centered, on the battery's line
     let c = card("clock-place", 3, false);
     let mut a = clock_app(&c);
-    let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.0;
-    // the Dock: 1.75 em in, on the battery's line (19.2 px)
+    let centered = |r: lume_ui::canvas::Rect| (r.x + r.w / 2 - 320).abs() <= 1;
     let cv = draw_texts(&mut a);
     let r = clock_rect(&cv).expect("clock on the Dock");
     let batt = cv.texts.iter().find(|(t, _)| t == "82%").map(|(_, r)| *r).unwrap();
-    assert!(near(r.x, 28.0) && r.y == batt.y && near(r.h, 19.2), "dock {r:?} battery {batt:?}");
-    // the game list: the same spot, the list name after it (0.75 em before was 28 px)
+    assert!(centered(r) && r.y == batt.y && (r.h as f32 - 19.2).abs() <= 1.0, "dock {r:?} battery {batt:?}");
+    // the game list: the list name where it always was, limited to half the screen - 3.2 em
     go_dock(&mut a, DockItem::System(1));
     press(&mut a, Action::A);
     let cv = draw_texts(&mut a);
     let r = clock_rect(&cv).expect("clock on the list");
-    assert!(near(r.x, 28.0) && r.y == batt.y, "grid {r:?}");
-    let clock_end = r.right();
-    let title = cv.texts.iter().find(|(t, tr)| tr.y < 30 && tr.x > clock_end && tr.x < 320 && t != "82%").map(|(_, r)| *r).unwrap();
-    assert!(title.x >= r.right() + 15 && title.x <= r.right() + 18, "title after the clock: {title:?}");
-    // the search bar starts after it
+    assert!(centered(r) && r.y == batt.y, "grid {r:?}");
+    let title = cv.texts.iter().find(|(t, tr)| tr.y < 30 && tr.x < 100 && t != "82%").map(|(_, r)| *r).unwrap();
+    assert!(title.x == 28 && title.right() <= 320 - 51, "title {title:?}");
+    // the search bar ends before it
     press(&mut a, Action::X);
     let cv = draw_texts(&mut a);
     let r = clock_rect(&cv).expect("clock on the search");
-    let bar = cv.fills.iter().find(|(f, col)| *col == a.theme.color("panel_bg_opaque") && f.y < 20 && f.w > 200).map(|(f, _)| *f).unwrap();
-    assert!(bar.x > r.right(), "search bar {bar:?} after the clock {r:?}");
+    let bar = cv.fills.iter().find(|(f, col)| *col == a.theme.color("panel_bg_opaque") && f.y < 20 && f.w > 100).map(|(f, _)| *f).unwrap();
+    assert!(centered(r) && bar.right() < r.x, "search bar {bar:?} before the clock {r:?}");
     press(&mut a, Action::B);
     press(&mut a, Action::B);
-    // the Settings: 1.4 em in, the title after it
+    // the Settings: the title at 1.4 em, the clock centered
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
     let cv = draw_texts(&mut a);
     let r = clock_rect(&cv).expect("clock on the Settings");
-    assert!(near(r.x, 22.4), "settings {r:?}");
+    assert!(centered(r), "settings {r:?}");
     let title = cv.texts.iter().find(|(t, _)| t == "Settings").map(|(_, r)| *r).unwrap();
-    assert!(title.x > r.right(), "title {title:?}");
+    assert!((title.x as f32 - 22.4).abs() <= 1.0 && title.right() < r.x, "title {title:?}");
 }
 
 #[test]
