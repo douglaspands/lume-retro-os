@@ -51,8 +51,8 @@ def _sums(text: str) -> list[tuple[str, str]]:
 
 def test_every_core_of_the_image_has_a_lume_build():
     # the 16 cores of the image (12 local aports and the 4 that come from Alpine) plus Stella
-    # (the Atari 2600, in the image since 16.3)
-    assert len(PLAIN) == 17
+    # (the Atari 2600, in the image since 16.3) and Mupen64Plus-Next (N64, psp-n64-portmaster 2.2)
+    assert len(PLAIN) == 18
     image = [p for p in _lines(REPO_ROOT / "rootfs/packages.txt")
              if p.startswith("libretro-") and p != "libretro-core-info"]
     # each core of the image in one build only: the upstream one or its adopted _lume (Stella

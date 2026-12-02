@@ -135,3 +135,74 @@ def test_ppsspp_arm_mode_on_armv7():
     # same reason and same pattern as picodrive (the JIT calls C functions in ARM mode)
     assert "-marm" in _build_env("libretro-ppsspp", "armv7").split()
     assert "-marm" not in _build_env("libretro-ppsspp", "aarch64").split()
+
+
+# --- Mupen64Plus-Next (psp-n64-portmaster 2.2) ---
+
+MUPEN_COMMIT = "8623e490a8773fcb6c10f424cebbdb0ac44e88ea"
+MUPEN_SHA512 = ("878966c5932b4e969c989f2d0b03a0311e5a9fff1c396dc7723e29c13c637e55"
+                "1970eaddb2855865698739928fa42705d487bf7ed3bb25c533dd32ea2b2b7b45")
+# CARCH -> (make variables, -marm): GLES 3 where the GPU has it (panfrost, the vm), GLES 2
+# on the Mali-400 (lima); the dynarec of the architecture; nothing heavy or Vulkan
+MUPEN_MAKE = {
+    "armv7": ({"ARCH": "arm", "WITH_DYNAREC": "arm", "FORCE_GLES": "1"}, True),
+    "aarch64": ({"ARCH": "aarch64", "WITH_DYNAREC": "aarch64", "FORCE_GLES3": "1"}, False),
+    "x86_64": ({"ARCH": "x86_64", "WITH_DYNAREC": "x86_64", "FORCE_GLES3": "1"}, False),
+}
+
+
+def _mupen_make(name: str, carch: str) -> tuple[list[str], dict[str, str]]:
+    """Source the APKBUILD for CARCH with a stub make; return (CFLAGS, make variables)."""
+    apkbuild = REPO_ROOT / "aports" / name / "APKBUILD"
+    script = (
+        'CFLAGS="-Os"\nCXXFLAGS="-Os"\nexport CFLAGS CXXFLAGS\n'
+        'make() { printf "%s\\n" "$CFLAGS"; printf "%s\\n" "$CXXFLAGS"; '
+        'for a; do printf "%s\\n" "$a"; done; }\n'
+        '. "$1"\n'
+        "build\n"
+    )
+    out = subprocess.run(["sh", "-c", script, "sh", str(apkbuild)],
+                         env={"CARCH": carch, "PATH": "/usr/bin:/bin"},
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    assert out[0] == out[1]                        # C and C++ get the same flags
+    return out[0].split(), dict(a.split("=", 1) for a in out[2:])
+
+
+@pytest.mark.parametrize("carch", sorted(MUPEN_MAKE))
+def test_mupen64plus_next_flags_per_arch(carch):
+    expected, marm = MUPEN_MAKE[carch]
+    cflags, make = _mupen_make("libretro-mupen64plus-next", carch)
+    assert {k: make[k] for k in expected} == expected
+    assert not {"FORCE_GLES", "FORCE_GLES3"} - set(expected) & set(make)  # one GLES only
+    # the Makefile's own Linux target, with the heavy plugins off
+    assert make["platform"] == "unix"
+    assert [make[k] for k in ("HAVE_PARALLEL_RSP", "HAVE_PARALLEL_RDP", "HAVE_THR_AL", "LLE")] == ["0"] * 4
+    # version pinned (the default runs git in the builder)
+    assert make["GIT_VERSION"] == " " + MUPEN_COMMIT[:7]
+    assert ("-marm" in cflags) is marm and "-mthumb" not in cflags
+    assert cflags[0] == "-Os"                      # distro flags kept (environment, not make)
+    # the _lume build: same make variables, the CPU flags of the console instead
+    lume_cflags, lume_make = _mupen_make("libretro-mupen64plus-next-lume", carch)
+    assert lume_make == make
+    assert ("-mcpu=cortex-a7" in lume_cflags) is (carch == "armv7")
+    assert ("-mcpu=cortex-a35" in lume_cflags) is (carch == "aarch64")
+
+
+def test_mupen64plus_next_aport():
+    name = "libretro-mupen64plus-next"
+    text = _apkbuild(name)
+    assert re.search(r'^arch="armv7 aarch64 x86_64"$', text, re.M)
+    assert f'_commit="{MUPEN_COMMIT}"' in text
+    assert "https://github.com/libretro/mupen64plus-libretro-nx/archive/$_commit.tar.gz" in text
+    assert re.findall(r"^([0-9a-f]{128})  (\S+)$", text, re.M) == [
+        (MUPEN_SHA512, f"{name}-{MUPEN_COMMIT}.tar.gz")]
+    # the x86_64 dynarec is NASM assembly; GLES and EGL from mesa-dev
+    assert "mesa-dev" in re.search(r'^makedepends="([^"]*)"$', text, re.M).group(1)
+    assert re.search(r'^x86_64\).*makedepends="\$makedepends nasm"', text, re.M)
+    package = text.split("package() {", 1)[1].split("\n}", 1)[0]
+    assert "/usr/lib/libretro/mupen64plus_next_libretro.so" in package
+    # upstream pristine: no patch yet (a change goes in a numbered patch in source=)
+    assert not list((REPO_ROOT / "aports" / name).glob("*.patch"))
+    for t in ("vm", "r36s", "ga36"):
+        assert name in local_aports(get_target(t))
+        assert f"{name}-lume" in local_aports(get_target(t))

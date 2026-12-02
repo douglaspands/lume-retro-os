@@ -74,6 +74,8 @@ CORES = (
     "libretro-mednafen-pce-fast", "libretro-mame2003-plus", "libretro-mame2000",
     # Atari 2600 (section 16 of game-experience-tuning, P-132)
     "libretro-stella",
+    # Nintendo 64 (psp-n64-portmaster 2.2)
+    "libretro-mupen64plus-next",
 )
 
 VARIANTS = tuple(Variant(c) for c in CORES) + (

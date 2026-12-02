@@ -48,3 +48,7 @@ mame2000_lume = "MAME 2000 (0.37b5) (Lume)"
 mame2000_cyclone_lume = "MAME 2000 (0.37b5) (Lume, Cyclone)"
 mame2003_plus_cyclone_lume = "MAME 2003-Plus (Lume, Cyclone)"
 stella_lume = "Stella (Lume)"
+# Nintendo 64 (psp-n64-portmaster 2.2); corename of mupen64plus_next_libretro.info checked on
+# 2026-12-02 against libretro-core-info (master); the core reports the same library_name
+mupen64plus_next = "Mupen64Plus-Next"
+mupen64plus_next_lume = "Mupen64Plus-Next (Lume)"

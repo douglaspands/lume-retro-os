@@ -148,6 +148,8 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/factory/retroarch/config/gpSP/gpSP.opt",
     "usr/share/lume/factory/retroarch/config/Genesis Plus GX/Genesis Plus GX.opt",
     "usr/share/lume/factory/retroarch/config/PCSX-ReARMed/PCSX-ReARMed.opt",
+    # psp-n64-portmaster 2.2: the light factory options of the N64 core (lume-retroarch-cfg)
+    "usr/share/lume/factory/retroarch/config/Mupen64Plus-Next/Mupen64Plus-Next.opt",
     # game-experience-tuning 18.3a (D18): the port runner and the Lume control folder of the
     # PortMaster scripts (lume-games)
     "usr/libexec/lume/port-run",

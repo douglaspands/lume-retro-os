@@ -39,6 +39,17 @@ USER_CHOICE_FACTORY_OPTIONS = {
     ("gpSP", "gpsp_frame_mixing"),  # launcher-adjustments 15.1: the GBA LCD ghosting, 2026-12-01
 }
 
+# The starting options of a core new in the image, set by the design of its change and
+# measured in the device windows of that change (no tuning report row yet)
+NEW_CORE_FACTORY_OPTIONS = {
+    # psp-n64-portmaster 2.2 (D3): light GLideN64 defaults, measured in J1/J2 (4.2, 4.3)
+    ("Mupen64Plus-Next", "mupen64plus-rdp-plugin"),
+    ("Mupen64Plus-Next", "mupen64plus-rsp-plugin"),
+    ("Mupen64Plus-Next", "mupen64plus-43screensize"),
+    ("Mupen64Plus-Next", "mupen64plus-ThreadedRenderer"),
+    ("Mupen64Plus-Next", "mupen64plus-EnableFBEmulation"),
+}
+
 # Rejected or not adopted across consoles (7.2-7.5). alsathread left this list in 7.6: it is
 # the default audio driver since the user's ear test of 2026-11-22 (see the test below).
 EXCLUDED_KEYS = {
@@ -128,7 +139,8 @@ def test_factory_opt_tuning_entries_have_accepted_report_rows():
             m = re.match(r'^([A-Za-z0-9_-]+)\s*=\s*"(.*)"$', line)
             assert m, (opt_file, line)
             key, value = m.group(1), m.group(2)
-            if (folder.name, key) in BIOS_FACTORY_OPTIONS | USER_CHOICE_FACTORY_OPTIONS:
+            if (folder.name, key) in (BIOS_FACTORY_OPTIONS | USER_CHOICE_FACTORY_OPTIONS
+                                      | NEW_CORE_FACTORY_OPTIONS):
                 continue
             cores = by_corename[folder.name]
             token = f"opt:{key}={value}"
