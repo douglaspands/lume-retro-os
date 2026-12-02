@@ -2,7 +2,8 @@
 # lume-persist (D7): selective persistence of the RetroArch configuration.
 #
 #   persist restore   at boot: factory seed, card -> RAM, time zone and hostname
-#   persist watch     daemon: inotifyd + 2 s debounce, RAM -> card (atomic)
+#   persist watch     daemon: factory BIOS assets to the card once, then inotifyd + 2 s
+#                     debounce, RAM -> card (atomic)
 #   persist flush     syncs everything now (before powering off)
 #
 # RetroArch writes to ~game/.config/retroarch, in the RAM layer. Only this folder,
@@ -17,6 +18,8 @@ FACTORY=${PERSIST_FACTORY:-/usr/share/lume/factory/retroarch}
 DIRTY=$LUME_RUN/persist.dirty
 DEBOUNCE=${PERSIST_DEBOUNCE:-2}
 LIBEXEC=${PERSIST_LIBEXEC:-/usr/libexec/lume}
+BIOS=${PERSIST_BIOS:-/storage/bios}
+BIOS_SEED=${PERSIST_BIOS_SEED:-/usr/share/lume/bios-seed}
 
 storage_ok() { mountpoint -q "${PERSIST_MOUNT:-/storage}"; }
 # ROMS writable: lume-sleep keeps it read-only while the console sleeps and until the card is
@@ -69,6 +72,36 @@ restore() {
 	fi
 }
 
+# Factory BIOS assets (psp-n64-portmaster D3): every file under BIOS_SEED (one folder per core,
+# as the core looks for it in the system directory, e.g. PPSSPP/) that ROMS/bios/ lacks is
+# copied there. A file already on the card is never touched (the user may have replaced it),
+# so a second run copies nothing, and a file the user deleted comes back. exFAT has no links:
+# real copies, each one atomic (a cut copy leaves no partial file under the real name). Runs at
+# the start of the watch daemon, in the background, off the boot path: with nothing missing it
+# costs one find over the seed tree and a stat per file.
+seed_bios() {
+	[ -d "$BIOS_SEED" ] || return 0
+	storage_rw || return 0
+	local list rel n=0 failed=0
+	list=$(cd "$BIOS_SEED" && find . -type f ! -name '*.tmp.*')
+	[ -n "$list" ] || return 0
+	while IFS= read -r rel; do
+		[ -e "$BIOS/$rel" ] && continue
+		if atomic_copy "$BIOS_SEED/$rel" "$BIOS/$rel"; then
+			n=$((n + 1))
+		else
+			failed=$((failed + 1))
+			log "bios: could not copy ${rel#./} to $BIOS"
+		fi
+	done <<EOF
+$list
+EOF
+	[ "$n" -gt 0 ] && log "bios: $n factory files copied to $BIOS"
+	[ "$failed" -gt 0 ] && log "bios: $failed factory files missing from $BIOS"
+	[ "$n" -gt 0 ] && sync
+	return 0
+}
+
 flush() {
 	storage_ok && storage_rw || return 0
 	rm -f "$DIRTY"
@@ -98,6 +131,7 @@ restore) restore ;;
 flush) flush ;;
 watch)
 	storage_ok || exit 0
+	seed_bios
 	WATCH_TICK=tick
 	WATCH_NAME=persist
 	watch_tree "$LIBEXEC/persist-event" wymnd "$RAM"
