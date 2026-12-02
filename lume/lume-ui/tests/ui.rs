@@ -400,7 +400,8 @@ fn battery_in_the_status_bar_of_every_screen() {
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
     let bar = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg_opaque") && r.y < 20 && r.w > 300).map(|(r, _)| *r).unwrap();
-    assert!(bar.right() < on_list.x - 30, "the bar {bar:?} ends before the battery {on_list:?}");
+    // (the percent is the battery's left part since 2026-12-02: the bar ends 1 em before it)
+    assert!(bar.right() <= on_list.x - 16, "the bar {bar:?} ends before the battery {on_list:?}");
     press(&mut a, Action::B);
     // over a menu it stays, undimmed: drawn after the dimming layer, the inside of its
     // stroke in the dimmed background
@@ -478,7 +479,9 @@ fn grid_matches_the_prototype_ruler() {
     let count = canvas.texts.iter().find(|(s, _)| s == "2 / 12").unwrap().1;
     assert!(near(count.right(), 620.8) && near(count.h, 19.2) && count.y >= 418 && count.bottom() <= 442, "counter {count:?}");
     let batt = canvas.texts.iter().find(|(s, _)| s == "82%").unwrap().1;
-    assert!(near(batt.right(), 612.0) && near(batt.y, 16.0), "battery {batt:?}");
+    // since 2026-12-02 the icon ends 1 em from the right (624) and the percent sits left of
+    // it: 0.35 of the text before the icon's 29 units (1.303 px each) -> right edge 579.5
+    assert!(near(batt.right(), 579.5) && near(batt.y, 16.0), "battery {batt:?}");
     // the unfocused tiles: the first and the third of the first row; the grid lost the
     // counter's 23 px line, still 2 rows (tiles 155.9 tall instead of 167.0)
     let tiles: Vec<_> = canvas.fills.iter().filter(|(_, col)| *col == a.theme.color("tile_bg")).map(|(r, _)| *r).collect();
@@ -554,7 +557,9 @@ fn dock_ruler(name: &str, theme: Option<&str>) {
     assert!(near(sub.y, 348.2) && near(sub.h, 22.4), "subtitle {sub:?}");
     // the battery: the one spot of every screen (the list's), not the prototype's Dock spot
     let batt = canvas.texts.iter().find(|(s, _)| s == "82%").unwrap().1;
-    assert!(near(batt.right(), 612.0) && near(batt.y, 16.0), "battery {batt:?}");
+    // since 2026-12-02 the icon ends 1 em from the right (624) and the percent sits left of
+    // it: 0.35 of the text before the icon's 29 units (1.303 px each) -> right edge 579.5
+    assert!(near(batt.right(), 579.5) && near(batt.y, 16.0), "battery {batt:?}");
     let nav = fills("nav_bg").into_iter().find(|r| r.y > 440).unwrap();
     assert!(near(nav.w, 39.2) && near(nav.h, 23.7) && near(nav.y, 449.6), "nav chip {nav:?}");
     assert!(canvas.has_text("Navigate") && canvas.has_text("Select"));
@@ -794,7 +799,9 @@ fn settings_match_the_prototype_ruler() {
     assert!(near(title.x, 22.4) && near(title.y, 9.0) && near(title.h, 22.4), "title {title:?}");
     // the battery: the one spot of every screen (the list's)
     let batt = text("82%")[0];
-    assert!(near(batt.right(), 612.0) && near(batt.y, 16.0), "battery {batt:?}");
+    // since 2026-12-02 the icon ends 1 em from the right (624) and the percent sits left of
+    // it: 0.35 of the text before the icon's 29 units (1.303 px each) -> right edge 579.5
+    assert!(near(batt.right(), 579.5) && near(batt.y, 16.0), "battery {batt:?}");
     // the list: Language first, Theme second and focused
     // the list and the panel from 49.6 (user's request, 2026-11-15: the same 14.3 px under
     // the header line, 35.25, as between the panel and the hints' chips; the prototype: 44.1)
@@ -1687,17 +1694,19 @@ fn display_option_hides_the_battery_percent() {
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
     assert!(cv.has_text("Display") && cv.has_text("Battery percentage") && cv.has_text("On"));
-    // ◀▶ turns it off: no percent, the icon alone ends where the percent ended
-    let pct = cv.texts.iter().find(|(t, _)| t == "82%").map(|(_, r)| *r).unwrap();
+    // ◀▶ turns it off: no percent, the icon stays where it was (the percent is on its left
+    // since 2026-12-02), ending 1 em from the right
+    let fg = a.theme.color("fg");
+    let icon_end = |cv: &FakeCanvas| cv.fills.iter().filter(|(r, col)| *col == fg && r.y < 45 && r.x > 500).map(|(r, _)| r.right()).max().unwrap();
+    let with_pct = icon_end(&cv);
+    assert!((with_pct - 624).abs() <= 1, "icon ends at {with_pct}");
     press(&mut a, Action::A); // into the panel
     press(&mut a, Action::Right);
     assert!(!a.settings.battery_percent);
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
     assert!(!cv.has_text("82%") && cv.has_text("Off"));
-    let fg = a.theme.color("fg");
-    let icon_right = cv.fills.iter().filter(|(r, col)| *col == fg && r.y < 45 && r.x > 500).map(|(r, _)| r.right()).max().unwrap();
-    assert!((icon_right - pct.right()).abs() <= 1, "icon ends at {icon_right}, the percent ended at {}", pct.right());
+    assert_eq!(icon_end(&cv), with_pct, "the icon does not move");
     // saved: a new start keeps it off; ◀▶ again turns it back on
     let b = app(&c, FakeSystem { batt: Some((82, false)), ..Default::default() });
     assert!(!b.settings.battery_percent);
@@ -1744,13 +1753,15 @@ fn show_clock_switch_lives_in_display_with_the_never_set_note() {
 fn network_icons_next_to_the_battery_on_every_screen() {
     let c = card("netbar", 3, false);
     let mut a = app(&c, FakeSystem { batt: Some((82, false)), net: (true, true), ..Default::default() });
-    // the icons of the status bar: the text-colored marks right of the middle, in its band
+    // the icons of the status bar: since 2026-12-02 right of the battery, at the right end
+    // (the text-colored marks past the battery's body, which starts 0.35 of the text after
+    // the percent and is 35 px wide)
     let marks = |a: &mut App<FakeSystem>| {
         let mut cv = FakeCanvas::new(640, 480);
         a.draw(&mut cv);
         let fg = a.theme.color("fg");
         let pct = cv.texts.iter().find(|(t, _)| t == "82%").map(|(_, r)| *r).unwrap();
-        let mut icons: Vec<_> = cv.fills.iter().filter(|(r, col)| *col == fg && r.y < 45 && r.x > 400 && r.right() < pct.x - 40 && r.h > 10).map(|(r, _)| *r).collect();
+        let mut icons: Vec<_> = cv.fills.iter().filter(|(r, col)| *col == fg && r.y < 45 && r.x > pct.right() + 45 && r.h > 10).map(|(r, _)| *r).collect();
         icons.sort_by_key(|r| r.x);
         icons.dedup();
         icons
@@ -1762,6 +1773,7 @@ fn network_icons_next_to_the_battery_on_every_screen() {
     assert!((wifi.h - 17).abs() <= 1 && (wifi.w - 25).abs() <= 1, "wifi {wifi:?}");
     assert!((bt.h - 17).abs() <= 1 && (bt.w - 12).abs() <= 1, "bt {bt:?}");
     assert!((bt.x - wifi.right() - 10).abs() <= 1, "0.5 of the text between them");
+    assert!((bt.right() - 624).abs() <= 1, "the icons end 1 em from the right: {bt:?}");
     // the same rects on a list, over a menu, and in the Settings
     go_dock(&mut a, DockItem::System(0));
     press(&mut a, Action::A);

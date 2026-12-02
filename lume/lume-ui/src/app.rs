@@ -2225,8 +2225,9 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The status bar's battery, in one place on every screen (user's choice, 2026-11-15:
-    /// the prototype moved it per screen): the game list's spot, ending 1.75 em from the
-    /// right edge with the text's top at 1 em, `status_px`, medium. Returns where it starts.
+    /// the prototype moved it per screen): the percent, the icon, then Wi-Fi and Bluetooth,
+    /// ending 1 em from the right edge (the tiles' edge, 2026-12-02) with the text's top at
+    /// 1 em, `status_px`, medium. Returns where it starts.
     fn draw_status_battery(&mut self, c: &mut dyn Canvas, w: i32) -> i32 {
         self.draw_status_battery_on(c, w, self.theme.color("bg"))
     }
@@ -2236,28 +2237,34 @@ impl<S: SystemAdapter> App<S> {
     fn draw_status_battery_on(&mut self, c: &mut dyn Canvas, w: i32, under: crate::canvas::Color) -> i32 {
         let em = w as f32 / 40.0;
         let px = self.theme.num("status_px") as f32 * em;
-        let (right, y) = (w - (1.75 * em).round() as i32, em.round() as i32);
-        let mut left = self.draw_battery(c, right, y, px, under);
-        // Wi-Fi and Bluetooth, when connected, just left of the battery, in the text color:
-        // the prototype's icons 0.9 of the text tall and centered on its line, 0.5 of the text
-        // between them and 0.8 before the battery (its gaps in .net and the header)
+        // the right end at 1 em, the tiles' right edge (the user, 2026-12-02: was 1.75 em)
+        let (mut right, y) = (w - em.round() as i32, em.round() as i32);
+        // Wi-Fi and Bluetooth, when connected, at the right end, right of the battery (the user,
+        // 2026-12-02: they were left of it), in the text color: 0.9 of the text tall and
+        // centered on its line, 0.5 of the text between them and 0.8 before the battery
         let (wifi, bt) = self.network;
         let ih = (px * 0.9).round() as i32;
         let iy = y + ((px * 1.1 - ih as f32) / 2.0).round() as i32;
         let fg = self.theme.color("fg");
-        let mut gap = if self.battery.is_some() { (px * 0.8).round() as i32 } else { 0 };
+        let mut drawn = false;
         for (on, key) in [(bt, "@bt"), (wifi, "@wifi")] {
             if !on {
                 continue;
             }
             if let Some((t, size)) = self.symbol(c, key) {
                 let iw = (ih as f32 * size.w as f32 / size.h as f32).round() as i32;
-                left -= gap + iw;
-                c.draw_mask(t, Rect::new(left, iy, iw, ih), fg);
-                gap = (px * 0.5).round() as i32;
+                if drawn {
+                    right -= (px * 0.5).round() as i32;
+                }
+                right -= iw;
+                c.draw_mask(t, Rect::new(right, iy, iw, ih), fg);
+                drawn = true;
             }
         }
-        left
+        if drawn && self.battery.is_some() {
+            right -= (px * 0.8).round() as i32;
+        }
+        self.draw_battery(c, right, y, px, under)
     }
 
     /// The battery right-aligned at `right` with the text top at `y`, as the prototype: its
@@ -2271,15 +2278,16 @@ impl<S: SystemAdapter> App<S> {
         let th = &self.theme;
         let fg = th.color("fg");
         let s = px * 0.95 / 14.0; // icon units to pixels
-        // the percent (Settings > Display), else the icon alone ends at `right`
-        let x0 = if self.settings.battery_percent {
+        // the icon ends at `right`; the percent (Settings > Display) left of it (the user,
+        // 2026-12-02: it was on the right of the icon)
+        let x0 = right as f32 - 29.0 * s;
+        let mut start = x0.round() as i32;
+        if self.settings.battery_percent {
             let label = format!("{level}%");
             let tw = c.text_width_medium(&label, px);
-            c.text_medium(&label, right - tw, y, px, fg, Align::Left, tw + 1);
-            (right - tw) as f32 - px * 0.35 - 30.0 * s
-        } else {
-            right as f32 - 29.0 * s
-        };
+            start = (x0 - px * 0.35).round() as i32 - tw;
+            c.text_medium(&label, start, y, px, fg, Align::Left, tw + 1);
+        }
         let y0 = y as f32 + (px * 1.1 - 14.0 * s) / 2.0;
         // a rect from icon units (left, top, right, bottom), its edges rounded
         let rect = |l: f32, t: f32, r: f32, b: f32| {
@@ -2309,7 +2317,7 @@ impl<S: SystemAdapter> App<S> {
                 c.draw_mask(t, mark, fg);
             }
         }
-        x0.round() as i32
+        start
     }
 
     fn label(&self, item: DockItem) -> (String, String) {
@@ -2583,7 +2591,7 @@ impl<S: SystemAdapter> App<S> {
 
     /// The game list, measured on the prototype at 640x480 (1 em = 16 px, w / 40):
     /// - header band 3.325 em: the list name (`list_title_px`, bold) at (1.75 em, 0.7 em) and
-    ///   the battery ending 1.75 em from the right (`status_px`);
+    ///   the battery ending 1 em from the right (`status_px`; 1.75 em before 2026-12-02);
     /// - tiles from (1 em, 3.525 em), 0.7 em apart, down to 0.4 em above the name band; the
     ///   cover only, 0.4 em inside its tile; the focused tile 3% larger with a 0.2 em accent
     ///   outline 0.05 em away;
@@ -2646,7 +2654,7 @@ impl<S: SystemAdapter> App<S> {
             // filter just left of the battery (the counter is in its line above the hints)
             let batt_x = self.draw_status_battery(c, w);
             if !filter.is_empty() {
-                let right = if batt_x < w - e(1.75) { batt_x - e(1.0) } else { w - e(1.75) };
+                let right = if batt_x < w - e(1.0) { batt_x - e(1.0) } else { w - e(1.0) };
                 c.text(&format!("“{filter}”"), right, e(1.0), status_px, th.color("accent"), Align::Right, right - w / 2 - e(1.0));
             }
             // the clock centered (3.1, position C): the title ends before it
@@ -2754,7 +2762,7 @@ impl<S: SystemAdapter> App<S> {
         let status_px = th.num("status_px") as f32 * em;
         // the battery keeps its spot; the bar ends 1 em before it (the whole width without one)
         let batt_x = self.draw_status_battery(c, w);
-        let right = if batt_x < w - e(1.75) { batt_x - e(1.0) } else { w - e(1.0) };
+        let right = if batt_x < w - e(1.0) { batt_x - e(1.0) } else { w - e(1.0) };
         // the clock centered (3.1, position C): the bar ends 1 em before it
         let right = self.draw_clock(c, w).unwrap_or(right);
         let field = Rect::new(e(1.0), e(0.5), right - e(1.0), e(2.4));
