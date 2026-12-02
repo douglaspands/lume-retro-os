@@ -1,0 +1,257 @@
+"""Unit tests of the glibc base builder (psp-n64-portmaster 3.1, D4), without building."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from lume_tool import glibc_base as gb
+from lume_tool.cli import _parser
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _pkgs(*names_versions: tuple[str, str]) -> list[gb.Package]:
+    return [gb.Package(n, v, "armhf", "0" * 64) for n, v in names_versions]
+
+
+def _full_set(libc: str = "2.36-9+deb12u13") -> list[gb.Package]:
+    pairs = [(n, "1.0-1") for n in gb.PACKAGES if n != "libc6"]
+    return _pkgs(("libc6", libc), ("libgcc-s1", "12.2.0-14"), ("libgbm1", "22.3.6-1"), *pairs)
+
+
+# --- pinned inputs and paths -----------------------------------------------------------------
+
+def test_snapshot_is_a_fixed_timestamp():
+    assert re.fullmatch(r"\d{8}T\d{6}Z", gb.SNAPSHOT)
+    assert gb.SNAPSHOT_URL.endswith("/archive/debian/" + gb.SNAPSHOT)
+    assert gb.SUITE == "bookworm"
+
+
+def test_base_squashfs_path_convention(tmp_path):
+    assert gb.base_squashfs_path(tmp_path, "armhf") == \
+        tmp_path / "glibc/armhf/glibc-armhf.squashfs"
+    assert gb.base_squashfs_path(tmp_path, "arm64") == \
+        tmp_path / "glibc/arm64/glibc-arm64.squashfs"
+    with pytest.raises(ValueError):
+        gb.base_squashfs_path(tmp_path, "amd64")
+
+
+def test_arches_match_the_consoles():
+    assert gb.ARCHES["armhf"].gallium == "lima"
+    assert gb.ARCHES["armhf"].console == "ga36"
+    assert gb.ARCHES["armhf"].loader == "ld-linux-armhf.so.3"
+    assert gb.ARCHES["arm64"].gallium == "panfrost"
+    assert gb.ARCHES["arm64"].console == "r36s"
+    assert gb.ARCHES["arm64"].loader == "ld-linux-aarch64.so.1"
+
+
+# --- package list ----------------------------------------------------------------------------
+
+def test_package_list_has_the_libraries_and_nothing_forbidden():
+    for need in ("libc6", "libstdc++6", "libsdl2-2.0-0", "libasound2", "libdrm2",
+                 "libglvnd0", "libegl1", "libgles2"):
+        assert need in gb.PACKAGES
+    assert not [p for p in gb.PACKAGES if gb.forbidden_package(p)]
+
+
+@pytest.mark.parametrize("name", ["bash", "dash", "busybox", "coreutils", "python3",
+                                  "python3.11-minimal", "libpython3.11", "perl-base",
+                                  "libllvm15", "libgl1-mesa-dri", "libegl-mesa0",
+                                  "mesa-libgallium"])
+def test_forbidden_packages(name):
+    assert gb.forbidden_package(name)
+
+
+def test_check_packages_refuses_shell_python_and_llvm():
+    gb.check_packages(_full_set())
+    for extra in ("bash", "python3", "libllvm15", "libegl-mesa0"):
+        with pytest.raises(gb.GlibcBaseError, match=extra):
+            gb.check_packages(_full_set() + _pkgs((extra, "1")))
+
+
+def test_check_packages_requires_the_asked_ones():
+    pkgs = [p for p in _full_set() if p.name != "libsdl2-2.0-0"]
+    with pytest.raises(gb.GlibcBaseError, match="libsdl2-2.0-0"):
+        gb.check_packages(pkgs)
+
+
+def test_parse_packages_sorted():
+    text = "libz\t1\tarmhf\t" + "a" * 64 + "\nlibc6\t2.36-9\tarmhf\t" + "b" * 64 + "\n\n"
+    names = [p.name for p in gb.parse_packages(text)]
+    assert names == ["libc6", "libz"]
+    with pytest.raises(gb.GlibcBaseError):
+        gb.parse_packages("libc6 2.36\n")
+
+
+# --- VERSION ---------------------------------------------------------------------------------
+
+def test_glibc_version_from_libc6():
+    assert gb.glibc_version(_full_set("2.36-9+deb12u13")) == "2.36"
+    assert gb.glibc_version(_full_set("1:2.37-1")) == "2.37"
+    with pytest.raises(gb.GlibcBaseError, match="older"):
+        gb.glibc_version(_full_set("2.31-13"))
+    with pytest.raises(gb.GlibcBaseError):
+        gb.glibc_version(_pkgs(("libstdc++6", "12")))
+
+
+def test_write_version(tmp_path):
+    path = gb.write_version(tmp_path, "2.36")
+    assert path == tmp_path / "VERSION"
+    assert path.read_text() == "2.36\n"
+
+
+# --- Mesa ------------------------------------------------------------------------------------
+
+def test_mesa_source_follows_aports():
+    mesa = gb.mesa_source()
+    apkbuild = (ROOT / "aports/mesa/APKBUILD").read_text()
+    assert f"pkgver={mesa.version}\n" in apkbuild
+    assert mesa.tarball == f"mesa-{mesa.version}.tar.xz"
+    assert f"{mesa.sha512}  {mesa.tarball}" in apkbuild
+
+
+@pytest.mark.parametrize("debarch,driver", [("armhf", "lima"), ("arm64", "panfrost")])
+def test_mesa_options_one_driver_no_llvm(debarch, driver):
+    opts = gb.mesa_options(gb.ARCHES[debarch])
+    assert f"-Dgallium-drivers={driver}" in opts
+    assert "-Dllvm=disabled" in opts
+    assert "-Dshared-llvm=disabled" in opts
+    assert "-Dvulkan-drivers=" in opts
+    assert "-Dglvnd=enabled" in opts
+    assert "-Dgbm=enabled" in opts
+    assert not [o for o in opts if "llvmpipe" in o or o == "-Dllvm=enabled"]
+    assert f"--libdir=lib/{gb.ARCHES[debarch].triplet}" in opts
+
+
+def test_panfrost_uses_the_host_clc_programs():
+    assert "-Dmesa-clc=system" in gb.mesa_options(gb.ARCHES["arm64"])
+    assert "-Dprecomp-compiler=system" in gb.mesa_options(gb.ARCHES["arm64"])
+    assert not [o for o in gb.mesa_options(gb.ARCHES["armhf"]) if "clc" in o]
+
+
+def test_cross_file():
+    text = gb.cross_file(gb.ARCHES["armhf"])
+    assert "c = 'arm-linux-gnueabihf-gcc'" in text
+    assert "cpu_family = 'arm'" in text
+    assert "/usr/lib/arm-linux-gnueabihf/pkgconfig" in text
+    assert "cpu_family = 'aarch64'" in gb.cross_file(gb.ARCHES["arm64"])
+
+
+# --- command lines ---------------------------------------------------------------------------
+
+def test_mmdebstrap_argv_library_only():
+    argv = gb.mmdebstrap_argv(gb.ARCHES["arm64"], "/work/root")
+    assert argv[0] == "mmdebstrap"
+    assert "--variant=extract" in argv     # no essential set, no maintainer scripts
+    assert "--architectures=arm64" in argv
+    include = next(a for a in argv if a.startswith("--include="))
+    assert include.removeprefix("--include=").split(",") == list(gb.PACKAGES)
+    assert argv[-3:-1] == ["bookworm", "/work/root"]
+    assert gb.SNAPSHOT_URL in argv[-1]
+
+
+def test_ldconfig_cache_names_the_mounted_paths():
+    arch = gb.ARCHES["armhf"]
+    argv = gb.ldconfig_argv(arch, "/x/sbin/ldconfig", "/work/stage")
+    assert argv[:4] == ["/x/sbin/ldconfig", "-X", "-r", "/work/stage"]
+    assert argv[argv.index("-C") + 1] == "/opt/lume-glibc/etc/ld.so.cache"
+    assert gb.ld_so_conf(arch).split() == [
+        "/opt/lume-glibc/lib/arm-linux-gnueabihf",
+        "/opt/lume-glibc/usr/lib/arm-linux-gnueabihf"]
+
+
+def test_apt_setup_pins_the_snapshot():
+    text = gb.apt_setup("bookworm", backports=True)
+    assert f"{gb.SNAPSHOT_URL} bookworm main" in text
+    assert f"{gb.SNAPSHOT_URL} bookworm-backports main" in text
+    assert "Pin-Priority: 1001" in text
+    assert "--allow-downgrades" in text
+    assert "deb.debian.org" not in text
+
+
+@pytest.mark.parametrize("debarch", ["armhf", "arm64"])
+def test_base_script(debarch):
+    arch = gb.ARCHES[debarch]
+    mesa = gb.MesaSource("26.1.6", "mesa-26.1.6.tar.xz", "0" * 128)
+    script = gb.base_script(arch, mesa, 4)
+    assert f"dpkg --add-architecture {debarch}" in script
+    assert "--variant=extract" in script
+    assert "--cross-file /work/cross.ini" in script
+    assert "-Dllvm=disabled" in script
+    assert "ninja -C _build -j 4" in script
+    assert "llvm-" not in script and "libclang" not in script
+    assert f"apt-get download libc-bin:{debarch}" in script
+    assert f"/opt/lume-glibc/{arch.loader}" in script
+    assert ("PATH=/tools/bin" in script) == (debarch == "arm64")
+    assert "/work/packages.tsv" in script
+
+
+def test_tools_script_builds_only_host_programs():
+    mesa = gb.MesaSource("26.1.6", "mesa-26.1.6.tar.xz", "0" * 128)
+    script = gb.tools_script(mesa, 2)
+    assert "trixie" in script
+    for prog in gb.TOOL_PROGRAMS:
+        assert prog in script
+    assert "-Dinstall-mesa-clc=true" in script
+    assert "-Dinstall-precomp-compiler=true" in script
+    assert "ld-linux-x86-64.so.2" in script
+
+
+def test_squash_script_reproducible():
+    script = gb.squash_script("armhf", 3)
+    assert "mksquashfs /glibc/work/stage/opt/lume-glibc /glibc/glibc-armhf.squashfs" in script
+    for opt in ("-mkfs-time 0", "-all-time 0", "-comp zstd", "-all-root", "-no-xattrs",
+                "-noappend", "-processors 3"):
+        assert opt in script
+
+
+# --- tree check and manifest -----------------------------------------------------------------
+
+def _tree(base: Path, arch: gb.Arch, version: str) -> None:
+    for rel in gb.required_files(arch, version):
+        p = base / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x")
+
+
+def test_check_tree_ok_and_refusals(tmp_path):
+    arch = gb.ARCHES["arm64"]
+    _tree(tmp_path, arch, "26.1.6")
+    gb.check_tree(tmp_path, arch, "26.1.6")
+
+    (tmp_path / "usr/bin").mkdir(parents=True)
+    with pytest.raises(gb.GlibcBaseError, match="program folder usr/bin"):
+        gb.check_tree(tmp_path, arch, "26.1.6")
+    (tmp_path / "usr/bin").rmdir()
+
+    (tmp_path / "usr/lib/aarch64-linux-gnu/libLLVM-15.so.1").write_text("x")
+    with pytest.raises(gb.GlibcBaseError, match="libLLVM"):
+        gb.check_tree(tmp_path, arch, "26.1.6")
+    (tmp_path / "usr/lib/aarch64-linux-gnu/libLLVM-15.so.1").unlink()
+
+    (tmp_path / "usr/lib/aarch64-linux-gnu/libgbm.so.1").unlink()
+    with pytest.raises(gb.GlibcBaseError, match="missing usr/lib/aarch64-linux-gnu/libgbm"):
+        gb.check_tree(tmp_path, arch, "26.1.6")
+
+
+def test_manifest_text():
+    arch = gb.ARCHES["armhf"]
+    mesa = gb.MesaSource("26.1.6", "mesa-26.1.6.tar.xz", "0" * 128)
+    text = gb.manifest_text(arch, mesa, "2.36", gb.parse_packages(
+        "libc6\t2.36-9\tarmhf\t" + "c" * 64 + "\n"), "d" * 64, 1234)
+    assert f"snapshot={gb.SNAPSHOT}\n" in text
+    assert "glibc=2.36\n" in text
+    assert "mesa=26.1.6 gallium=lima,kmsro llvm=no\n" in text
+    assert "sha256=" + "d" * 64 + "\n" in text
+    assert "libc6=2.36-9 armhf " + "c" * 64 + "\n" in text
+    assert gb.manifest_path("armhf") == ROOT / "rootfs/glibc/manifest-armhf.txt"
+
+
+def test_cli_build_glibc_arguments():
+    args = _parser().parse_args(["build-glibc", "--arch", "arm64", "--jobs", "2"])
+    assert (args.command, args.arch, args.jobs) == ("build-glibc", "arm64", 2)
+    with pytest.raises(SystemExit):
+        _parser().parse_args(["build-glibc", "--arch", "amd64"])

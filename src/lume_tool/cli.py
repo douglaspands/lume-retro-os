@@ -1,4 +1,4 @@
-"""Command line: `lume doctor|release|build|flash|push|eject|vm|pkg|test-vm|clean`."""
+"""Command line: `lume doctor|release|build|flash|push|eject|vm|pkg|build-glibc|test-vm|clean`."""
 
 from __future__ import annotations
 
@@ -206,7 +206,13 @@ def _parser() -> argparse.ArgumentParser:
     cl.add_argument("--check", action="store_true",
                     help="only list the generated files that are out of date (exit 1)")
 
-    for cmd in (b, u, k, r):
+    g = sub.add_parser("build-glibc", help="build the glibc base of the PortMaster ports "
+                                           "(.cache/glibc/<arch>/glibc-<arch>.squashfs and "
+                                           "rootfs/glibc/manifest-<arch>.txt)")
+    g.add_argument("--arch", required=True, choices=("armhf", "arm64"),
+                   help="armhf (GA36) or arm64 (R36S)")
+
+    for cmd in (b, u, k, r, g):
         cmd.add_argument("--jobs", type=int, metavar="N",
                          help="parallel jobs for make, abuild, mksquashfs and zstd "
                               "(default: LUME_JOBS, else half the cores)")
@@ -293,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _main(args: argparse.Namespace) -> int:
     try:
-        if args.command in ("build", "pkg", "push"):
+        if args.command in ("build", "pkg", "push", "build-glibc"):
             from lume_tool import jobs
 
             jobs.set_jobs(args.jobs)  # the option beats LUME_JOBS
@@ -384,6 +390,15 @@ def _main(args: argparse.Namespace) -> int:
 
             _heat_guarded(lambda: build_packages(target, args.names, checksum=args.checksum,
                                                  force=args.force))
+            return 0
+        if args.command == "build-glibc":
+            from lume_tool.glibc_base import GlibcBaseError, build_glibc_base
+
+            try:
+                _heat_guarded(lambda: build_glibc_base(args.arch))
+            except GlibcBaseError as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 1
             return 0
         if args.command == "cores-lume":
             from lume_tool.cores_lume import main as cores_lume_main

@@ -1,0 +1,638 @@
+"""The glibc base of the PortMaster ports (psp-n64-portmaster, design D0 and D4).
+
+One read-only squashfs per console architecture (`armhf` on the GA36, `arm64` on the R36S)
+with libraries only: Debian 12 (bookworm, glibc 2.36) pinned by a snapshot.debian.org date,
+plus Mesa compiled here in the same version as `aports/mesa`, with only the console's
+gallium driver (`lima` or `panfrost`, `kmsro` comes with them) and without LLVM. The helper
+`lume-glibc` (D6) mounts it at `/opt/lume-glibc` while a glibc port runs; nothing else uses it.
+
+Stages (each one a podman container, all on linux/amd64; the target binaries are never run
+except the static `ldconfig`, through qemu-user binfmt):
+
+1. tools (arm64 only): Debian 13 builds the host programs Mesa needs to precompile the
+   panfrost OpenCL shaders (`mesa_clc`, `vtn_bindgen2`, `panfrost_compile`). They link LLVM,
+   but only at build time; they are bundled with their library closure and their own
+   loader, so they run inside the bookworm container of stage 2. `lima` needs none of them.
+2. base (bookworm): cross-compiles Mesa against bookworm's glibc and libraries; extracts the
+   runtime libraries with `mmdebstrap --variant=extract`; overlays Mesa; keeps only the
+   library folders; generates `etc/ld.so.cache` for the folders as mounted at
+   `/opt/lume-glibc`; lists the packages used.
+3. host (Python): checks the tree (no shell, Python nor LLVM; the files the ports need),
+   writes `VERSION` with the glibc version.
+4. squash (the Alpine x86_64 builder): mksquashfs with fixed times and owners, zstd.
+5. host: the manifest (snapshot, Mesa, packages, sha256 of the squashfs), versioned in
+   `rootfs/glibc/manifest-<debarch>.txt`.
+
+How dpkg's essential set is avoided: `--variant=extract` installs nothing by default (not
+even the `Essential: yes` packages: no shell, coreutils, perl or dpkg) and only unpacks the
+packages given with `--include` and their dependencies, without running maintainer scripts.
+The tree is then cut down to the library folders, and the result is checked again for any
+program (bin/sbin folders, interpreters, `libLLVM`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import shlex
+from dataclasses import dataclass
+from pathlib import Path
+
+from lume_tool.paths import REPO_ROOT
+
+# --- pinned inputs ---------------------------------------------------------------------------
+
+# The archive as it was right after the last bookworm point release (12.15, 2026-07-11).
+SNAPSHOT = "20260712T000000Z"
+SNAPSHOT_URL = "http://snapshot.debian.org/archive/debian/" + SNAPSHOT
+SUITE = "bookworm"
+TOOLS_SUITE = "trixie"            # stage 1 only: LLVM, libclc and SPIRV-Tools for mesa_clc
+TOOLS_LLVM = "19"
+# The images only provide apt; every package is downgraded/upgraded to the snapshot (pin 1001)
+BASE_IMAGE = "docker.io/library/debian:bookworm-slim"
+TOOLS_IMAGE = "docker.io/library/debian:trixie-slim"
+GLIBC_MIN = (2, 35)               # spec glibc-ports: "glibc 2.35 or newer"
+
+MOUNT_POINT = "/opt/lume-glibc"
+MESA_APKBUILD = REPO_ROOT / "aports/mesa/APKBUILD"
+MANIFEST_DIR = REPO_ROOT / "rootfs/glibc"
+
+
+@dataclass(frozen=True)
+class Arch:
+    debarch: str          # Debian architecture name
+    triplet: str          # Debian multiarch folder
+    cpu_family: str       # meson host_machine
+    cpu: str
+    gallium: str          # the console's GPU driver (kmsro is enabled by meson with it)
+    loader: str           # file name of the glibc dynamic loader
+    console: str
+
+
+ARCHES: dict[str, Arch] = {
+    "armhf": Arch("armhf", "arm-linux-gnueabihf", "arm", "armv7", "lima",
+                  "ld-linux-armhf.so.3", "ga36"),
+    "arm64": Arch("arm64", "aarch64-linux-gnu", "aarch64", "aarch64", "panfrost",
+                  "ld-linux-aarch64.so.1", "r36s"),
+}
+
+# Runtime libraries asked for (their Depends come along). libgbm1 arrives as a dependency
+# of libsdl2-2.0-0 and is overwritten by our libgbm.so.1 (REPLACED_BY_MESA).
+PACKAGES = (
+    "libc6",
+    "libstdc++6",
+    "libsdl2-2.0-0",       # KMSDRM video through libgbm/libdrm/EGL
+    "libasound2",
+    "libdrm2",
+    "libglvnd0",
+    "libegl1",             # glvnd libEGL.so.1, dispatches to our libEGL_mesa.so.0
+    "libgles2",            # glvnd libGLESv2.so.2
+    "libexpat1",           # what our Mesa links besides libdrm
+    "zlib1g",
+    "libzstd1",
+)
+REPLACED_BY_MESA = ("libgbm1",)
+
+# Never in the base: programs (D0, spec glibc-ports) and Debian's Mesa (pulls libLLVM, ~100 MiB)
+FORBIDDEN_PACKAGES = (
+    "bash", "dash", "busybox", "coreutils", "util-linux", "findutils", "sed", "grep",
+    "perl", "perl-base", "dpkg", "apt", "libc-bin", "debconf",
+)
+FORBIDDEN_PACKAGE_PATTERNS = (
+    r"python.*", r"libpython.*", r"libllvm.*", r"llvm.*", r"libclang.*",
+    r"mesa-.*", r"libgl1-mesa-dri", r"libegl-mesa0", r"libglapi-mesa", r"libgles2-mesa.*",
+    r"libglx-mesa0", r"libosmesa.*",
+)
+# File names that must not be in the result, whatever brought them
+FORBIDDEN_FILES = (r"libLLVM.*", r"libclang.*", r"libpython.*", r"python[0-9.]*",
+                   r"bash", r"dash", r"sh", r"busybox", r"perl", r"ldconfig.*")
+PROGRAM_DIRS = ("bin", "sbin", "usr/bin", "usr/sbin", "usr/libexec", "usr/games")
+
+# What the base keeps of the extracted tree (relative to its root), besides the loader link
+KEEP = ("lib/{triplet}", "usr/lib/{triplet}", "usr/share/glvnd", "usr/share/drirc.d",
+        "usr/share/alsa")
+
+
+class GlibcBaseError(RuntimeError):
+    pass
+
+
+def get_arch(debarch: str) -> Arch:
+    try:
+        return ARCHES[debarch]
+    except KeyError:
+        raise ValueError(f"unknown glibc base architecture {debarch!r}: use "
+                         f"{', '.join(ARCHES)}") from None
+
+
+# --- paths -----------------------------------------------------------------------------------
+
+def arch_dir(cache_dir: Path, debarch: str) -> Path:
+    """<cache>/glibc/<debarch>/"""
+    return Path(cache_dir) / "glibc" / debarch
+
+
+def base_squashfs_path(cache_dir: Path, debarch: str) -> Path:
+    """<cache>/glibc/<debarch>/glibc-<debarch>.squashfs (the input of the `glibc` slot)."""
+    get_arch(debarch)
+    return arch_dir(cache_dir, debarch) / f"glibc-{debarch}.squashfs"
+
+
+def tools_dir(cache_dir: Path) -> Path:
+    """<cache>/glibc/tools/: the bundled mesa_clc, vtn_bindgen2 and panfrost_compile."""
+    return Path(cache_dir) / "glibc" / "tools"
+
+
+def manifest_path(debarch: str, root: Path = MANIFEST_DIR) -> Path:
+    return root / f"manifest-{debarch}.txt"
+
+
+# --- Mesa ------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class MesaSource:
+    version: str
+    tarball: str
+    sha512: str
+
+
+def mesa_source(apkbuild: Path = MESA_APKBUILD) -> MesaSource:
+    """Version and checksum of the Mesa tarball of `aports/mesa` (the same version, D4)."""
+    text = apkbuild.read_text()
+    m = re.search(r"^pkgver=(\S+)$", text, re.M)
+    if not m:
+        raise GlibcBaseError(f"{apkbuild}: no pkgver")
+    version = m.group(1)
+    tarball = f"mesa-{version}.tar.xz"
+    m = re.search(r"^([0-9a-f]{128})\s+" + re.escape(tarball) + r"$", text, re.M)
+    if not m:
+        raise GlibcBaseError(f"{apkbuild}: no sha512 for {tarball}")
+    return MesaSource(version, tarball, m.group(1))
+
+
+def mesa_options(arch: Arch) -> list[str]:
+    """meson options of the target Mesa: one gallium driver, EGL/GBM/GLES, glvnd, no LLVM."""
+    opts = [
+        "--prefix=/usr",
+        f"--libdir=lib/{arch.triplet}",
+        "--buildtype=release",
+        "-Db_ndebug=true",
+        "-Db_lto=false",
+        f"-Dgallium-drivers={arch.gallium}",
+        "-Dvulkan-drivers=",
+        "-Dplatforms=",
+        "-Dglx=disabled",
+        "-Degl=enabled",
+        "-Dgbm=enabled",
+        "-Dglvnd=enabled",
+        "-Dopengl=true",
+        "-Dgles1=disabled",
+        "-Dgles2=enabled",
+        "-Dllvm=disabled",
+        "-Dshared-llvm=disabled",
+        "-Ddraw-use-llvm=false",
+        "-Dgallium-rusticl=false",
+        "-Dgallium-va=disabled",
+        "-Dvideo-codecs=",
+        "-Dlibunwind=disabled",
+        "-Dlmsensors=disabled",
+        "-Dvalgrind=disabled",
+        "-Dallow-kcmp=enabled",
+        "-Dexpat=enabled",
+        "-Dxmlconfig=enabled",
+        "-Dzstd=enabled",
+        "-Dshader-cache=enabled",
+        "-Dbuild-tests=false",
+        "-Dtools=",
+    ]
+    if arch.gallium == "panfrost":
+        # panfrost precompiles OpenCL shaders: use the stage 1 programs, not an LLVM here
+        opts += ["-Dmesa-clc=system", "-Dprecomp-compiler=system"]
+    return opts
+
+
+def tools_options() -> list[str]:
+    """meson options of the stage 1 build (host programs only, amd64, LLVM allowed)."""
+    return [
+        "--prefix=/usr",
+        "--buildtype=release",
+        "-Db_ndebug=true",
+        "-Dgallium-drivers=panfrost",
+        "-Dvulkan-drivers=",
+        "-Dplatforms=",
+        "-Dglx=disabled",
+        "-Dllvm=enabled",
+        "-Dshared-llvm=enabled",
+        "-Ddraw-use-llvm=false",
+        "-Dmesa-clc=enabled",
+        "-Dinstall-mesa-clc=true",
+        "-Dprecomp-compiler=enabled",
+        "-Dinstall-precomp-compiler=true",
+        "-Dmesa-clc-bundle-headers=enabled",
+        "-Dstatic-libclc=all",
+        "-Dgallium-rusticl=false",
+        "-Dgallium-va=disabled",
+        "-Dvideo-codecs=",
+        "-Dbuild-tests=false",
+    ]
+
+
+TOOL_PROGRAMS = ("mesa_clc", "vtn_bindgen2", "panfrost_compile")
+
+
+def cross_file(arch: Arch) -> str:
+    """meson cross file for bookworm's cross gcc and the target's multiarch pkg-config dirs."""
+    t = arch.triplet
+    return (
+        "[binaries]\n"
+        f"c = '{t}-gcc'\n"
+        f"cpp = '{t}-g++'\n"
+        f"ar = '{t}-ar'\n"
+        f"strip = '{t}-strip'\n"
+        "pkg-config = 'pkg-config'\n"
+        "\n"
+        "[properties]\n"
+        f"pkg_config_libdir = ['/usr/lib/{t}/pkgconfig', '/usr/share/pkgconfig']\n"
+        "\n"
+        "[host_machine]\n"
+        "system = 'linux'\n"
+        f"cpu_family = '{arch.cpu_family}'\n"
+        f"cpu = '{arch.cpu}'\n"
+        "endian = 'little'\n"
+    )
+
+
+# --- apt and mmdebstrap ----------------------------------------------------------------------
+
+def apt_setup(suite: str, components: str = "main", backports: bool = False) -> str:
+    """Shell that points apt at the snapshot only and moves every package to its version."""
+    lines = [f"deb [check-valid-until=no] {SNAPSHOT_URL} {suite} {components}"]
+    if backports:
+        lines.append(f"deb [check-valid-until=no] {SNAPSHOT_URL} {suite}-backports "
+                     f"{components}")
+    sources = "\\n".join(lines)
+    return (
+        "rm -f /etc/apt/sources.list.d/*\n"
+        f"printf '{sources}\\n' > /etc/apt/sources.list\n"
+        "printf 'Acquire::Check-Valid-Until \"false\";\\n"
+        "APT::Install-Recommends \"false\";\\nAPT::Install-Suggests \"false\";\\n'"
+        " > /etc/apt/apt.conf.d/90lume\n"
+        # pin 1001: the image may be newer than the snapshot; everything goes to the snapshot
+        f"printf 'Package: *\\nPin: release n={suite}\\nPin-Priority: 1001\\n'"
+        " > /etc/apt/preferences.d/90lume\n"
+        "apt-get update\n"
+        "apt-get -y --allow-downgrades dist-upgrade\n"
+    )
+
+
+def build_packages(arch: Arch) -> list[str]:
+    """Packages of the stage 2 container: cross gcc, target -dev libraries, mmdebstrap."""
+    a = arch.debarch
+    return [
+        f"crossbuild-essential-{a}", "pkgconf", "ninja-build", "bison", "flex",
+        "python3-mako", "python3-yaml", "python3-packaging", "xz-utils", "mmdebstrap",
+        f"libdrm-dev:{a}", f"libexpat1-dev:{a}", f"zlib1g-dev:{a}", f"libzstd-dev:{a}",
+        f"libglvnd-dev:{a}",
+    ]
+
+
+def tools_packages() -> list[str]:
+    v = TOOLS_LLVM
+    return [
+        "build-essential", "pkgconf", "meson", "ninja-build", "bison", "flex",
+        "python3-mako", "python3-yaml", "python3-packaging", "xz-utils",
+        f"llvm-{v}-dev", f"libclang-{v}-dev", f"libclang-cpp{v}-dev", f"libclc-{v}-dev",
+        f"libllvmspirvlib-{v}-dev", "spirv-tools", "libdrm-dev", "libexpat1-dev",
+        "zlib1g-dev", "libzstd-dev",
+    ]
+
+
+def mmdebstrap_argv(arch: Arch, target: str) -> list[str]:
+    """Library-only extraction: no essential set, no maintainer scripts (see module doc)."""
+    return [
+        "mmdebstrap",
+        "--variant=extract",
+        f"--architectures={arch.debarch}",
+        "--include=" + ",".join(PACKAGES),
+        "--aptopt=Acquire::Check-Valid-Until \"false\"",
+        "--aptopt=APT::Install-Recommends \"false\"",
+        "--skip=download/empty",       # keep the .deb files: the package list comes from them
+        SUITE,
+        target,
+        f"deb [check-valid-until=no] {SNAPSHOT_URL} {SUITE} main",
+    ]
+
+
+def ldconfig_argv(arch: Arch, ldconfig: str, stage: str) -> list[str]:
+    """The target's static ldconfig (qemu-user) in a root where the base sits at MOUNT_POINT:
+    the cache names the libraries by their mounted paths."""
+    return [ldconfig, "-X", "-r", stage, "-f", "/etc/ld.so.conf",
+            "-C", f"{MOUNT_POINT}/etc/ld.so.cache"]
+
+
+def ld_so_conf(arch: Arch) -> str:
+    return (f"{MOUNT_POINT}/lib/{arch.triplet}\n"
+            f"{MOUNT_POINT}/usr/lib/{arch.triplet}\n")
+
+
+# --- container scripts -----------------------------------------------------------------------
+
+def _q(argv: list[str]) -> str:
+    return " ".join(shlex.quote(a) for a in argv)
+
+
+def tools_script(mesa: MesaSource, jobs: int) -> str:
+    """Stage 1 (Debian 13, amd64): build and bundle mesa_clc, vtn_bindgen2, panfrost_compile.
+
+    Volumes: /src (distfiles, read only use), /tools (output: bin/ wrappers, libexec/, lib/).
+    """
+    progs = " ".join(TOOL_PROGRAMS)
+    return (
+        apt_setup(TOOLS_SUITE)
+        + "apt-get -y install " + " ".join(tools_packages()) + "\n"
+        + "rm -rf /build /inst\nmkdir -p /build /inst\n"
+        + f"tar -xJf /src/{mesa.tarball} -C /build\n"
+        + f"cd /build/mesa-{mesa.version}\n"
+        + "meson setup _build " + _q(tools_options()) + "\n"
+        + f"ninja -C _build -j {jobs}\n"
+        + "DESTDIR=/inst meson install -C _build --no-rebuild\n"
+        + "rm -rf /tools/bin /tools/libexec /tools/lib\n"
+        + "mkdir -p /tools/bin /tools/libexec /tools/lib\n"
+        + f"for p in {progs}; do\n"
+        + "  cp /inst/usr/bin/$p /tools/libexec/$p\n"
+        # the library closure and the loader, so bookworm can run trixie's binaries
+        + "  ldd /tools/libexec/$p | awk '/=> \\// {print $3} /^\\t\\/.*ld-linux/ {print $1}'"
+        + " | while read -r l; do cp -L \"$l\" /tools/lib/; done\n"
+        + "  printf '#!/bin/sh\\nd=$(dirname \"$0\")/..\\n"
+        + "exec \"$d/lib/ld-linux-x86-64.so.2\" --library-path \"$d/lib\" "
+        + "\"$d/libexec/%s\" \"$@\"\\n' \"$p\" > /tools/bin/$p\n"
+        + "  chmod 755 /tools/bin/$p\n"
+        + "done\n"
+    )
+
+
+def base_script(arch: Arch, mesa: MesaSource, jobs: int) -> str:
+    """Stage 2 (Debian 12, amd64): Mesa cross build, library extraction, ld.so.cache.
+
+    Volumes: /src (distfiles), /work (cache/glibc/<debarch>/work), /tools (stage 1, arm64).
+    Output: /work/stage/opt/lume-glibc/ (the base tree) and /work/packages.tsv.
+    """
+    a, t = arch.debarch, arch.triplet
+    base = f"/work/stage{MOUNT_POINT}"
+    keep = " ".join(k.format(triplet=t) for k in KEEP)
+    path_tools = "export PATH=/tools/bin:$PATH\n" if arch.gallium == "panfrost" else ""
+    return (
+        f"dpkg --add-architecture {a}\n"
+        + apt_setup(SUITE, backports=True)
+        + "apt-get -y install " + " ".join(build_packages(arch)) + "\n"
+        # Mesa 26 needs meson >= 1.4: bookworm has 1.0, bookworm-backports a newer one
+        + f"apt-get -y install -t {SUITE}-backports meson\n"
+        + path_tools
+        # 1. Mesa for the target, against bookworm's glibc
+        + "rm -rf /work/build /work/mesa /work/root /work/stage /work/packages.tsv\n"
+        + "mkdir -p /work/build /work/mesa /work/stage\n"
+        + f"tar -xJf /src/{mesa.tarball} -C /work/build\n"
+        + "cat > /work/cross.ini <<'EOF'\n" + cross_file(arch) + "EOF\n"
+        + f"cd /work/build/mesa-{mesa.version}\n"
+        + "meson setup _build --cross-file /work/cross.ini " + _q(mesa_options(arch)) + "\n"
+        + f"ninja -C _build -j {jobs}\n"
+        + "DESTDIR=/work/mesa meson install -C _build --no-rebuild --strip\n"
+        + "cd /work\n"
+        # 2. the Debian libraries (extract variant: no essential set, no scripts)
+        + _q(mmdebstrap_argv(arch, "/work/root")) + "\n"
+        + "for d in /work/root/var/cache/apt/archives/*.deb; do\n"
+        + "  printf '%s\\t%s\\t%s\\t%s\\n' \"$(dpkg-deb -f \"$d\" Package)\" "
+        + "\"$(dpkg-deb -f \"$d\" Version)\" \"$(dpkg-deb -f \"$d\" Architecture)\" "
+        + "\"$(sha256sum \"$d\" | cut -d' ' -f1)\"\n"
+        + "done | LC_ALL=C sort > /work/packages.tsv\n"
+        # 3. our Mesa over it (libgbm.so.1 replaces Debian's), only the library folders kept
+        + "cp -a /work/mesa/. /work/root/\n"
+        + f"mkdir -p {base}\n"
+        + f"for k in {keep}; do\n"
+        + "  if [ -e \"/work/root/$k\" ]; then\n"
+        + f"    mkdir -p \"{base}/$(dirname \"$k\")\"\n"
+        + f"    cp -a \"/work/root/$k\" \"{base}/$k\"\n"
+        + "  fi\n"
+        + "done\n"
+        + f"rm -rf {base}/usr/lib/{t}/pkgconfig\n"
+        + f"find {base} -name '*.a' -delete\n"
+        + f"find {base} -name '*.la' -delete\n"
+        # absolute links would leave the mount: make them relative inside the base
+        + f"find {base} -type l | while read -r l; do\n"
+        + "  d=$(readlink \"$l\")\n"
+        + "  case \"$d\" in /*) ln -sfn \"$(realpath -sm --relative-to=\"$(dirname \"$l\")\" "
+        + f"\"{base}$d\")\" \"$l\" ;; esac\n"
+        + "done\n"
+        # the loader at the root of the base, for the helper's bind mount (D6)
+        + f"ln -sfn lib/{t}/{arch.loader} {base}/{arch.loader}\n"
+        # 4. ld.so.cache with the mounted paths, by the target's static ldconfig
+        + "rm -rf /work/libc-bin\nmkdir -p /work/libc-bin\n"
+        + f"cd /work/libc-bin\napt-get download libc-bin:{a}\n"
+        + "dpkg-deb -x libc-bin_*.deb /work/libc-bin/x\ncd /work\n"
+        + "mkdir -p /work/stage/etc\n"
+        + "printf '" + ld_so_conf(arch).replace("\n", "\\n") + "' > /work/stage/etc/ld.so.conf\n"
+        + f"mkdir -p {base}/etc\n"
+        + _q(ldconfig_argv(arch, "/work/libc-bin/x/sbin/ldconfig", "/work/stage")) + "\n"
+    )
+
+
+SQUASH_OPTIONS_EXTRA = "-all-root -no-xattrs"
+
+
+def squash_options() -> str:
+    from lume_tool.rootfs import SQUASHFS_OPTIONS
+
+    return f"{SQUASHFS_OPTIONS} {SQUASH_OPTIONS_EXTRA}"
+
+
+def squash_script(debarch: str, jobs: int) -> str:
+    """Stage 4 (Alpine builder): the base tree into a reproducible squashfs.
+
+    Volume: /glibc (cache/glibc/<debarch>). Directory input: mksquashfs sorts the entries.
+    """
+    return (
+        f"rm -f /glibc/glibc-{debarch}.squashfs\n"
+        f"mksquashfs /glibc/work/stage{MOUNT_POINT} /glibc/glibc-{debarch}.squashfs "
+        f"{squash_options()} -processors {jobs}\n"
+    )
+
+
+# --- host checks, VERSION and manifest -------------------------------------------------------
+
+@dataclass(frozen=True)
+class Package:
+    name: str
+    version: str
+    arch: str
+    sha256: str
+
+
+def parse_packages(text: str) -> list[Package]:
+    out = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("\t")
+        if len(parts) != 4:
+            raise GlibcBaseError(f"bad package line: {line!r}")
+        out.append(Package(*parts))
+    return sorted(out, key=lambda p: p.name)
+
+
+def forbidden_package(name: str) -> bool:
+    return name in FORBIDDEN_PACKAGES or any(
+        re.fullmatch(p, name) for p in FORBIDDEN_PACKAGE_PATTERNS)
+
+
+def check_packages(packages: list[Package]) -> None:
+    names = {p.name for p in packages}
+    bad = sorted(n for n in names if forbidden_package(n))
+    if bad:
+        raise GlibcBaseError("forbidden packages in the glibc base: " + ", ".join(bad))
+    missing = sorted(set(PACKAGES) - names)
+    if missing:
+        raise GlibcBaseError("packages missing from the glibc base: " + ", ".join(missing))
+
+
+def glibc_version(packages: list[Package]) -> str:
+    """Upstream glibc version of the libc6 package (`2.36-9+deb12u13` -> `2.36`)."""
+    for p in packages:
+        if p.name == "libc6":
+            upstream = p.version.split(":", 1)[-1].split("-", 1)[0]
+            if not re.fullmatch(r"\d+\.\d+(\.\d+)?", upstream):
+                raise GlibcBaseError(f"libc6 version {p.version!r} not understood")
+            if tuple(int(x) for x in upstream.split(".")[:2]) < GLIBC_MIN:
+                raise GlibcBaseError(f"glibc {upstream} older than "
+                                     f"{'.'.join(map(str, GLIBC_MIN))}")
+            return upstream
+    raise GlibcBaseError("libc6 is not in the glibc base")
+
+
+def write_version(base: Path, version: str) -> Path:
+    """`VERSION` at the root of the base (read by port-run for CFW_GLIBC, D7)."""
+    path = base / "VERSION"
+    path.write_text(version + "\n")
+    return path
+
+
+def required_files(arch: Arch, mesa_version: str) -> list[str]:
+    t = arch.triplet
+    return [
+        arch.loader,
+        f"lib/{t}/libc.so.6",
+        f"usr/lib/{t}/libstdc++.so.6",
+        f"usr/lib/{t}/libSDL2-2.0.so.0",
+        f"usr/lib/{t}/libasound.so.2",
+        f"usr/lib/{t}/libdrm.so.2",
+        f"usr/lib/{t}/libEGL.so.1",
+        f"usr/lib/{t}/libGLESv2.so.2",
+        f"usr/lib/{t}/libEGL_mesa.so.0",
+        f"usr/lib/{t}/libgbm.so.1",
+        f"usr/lib/{t}/libgallium-{mesa_version}.so",
+        "usr/share/glvnd/egl_vendor.d/50_mesa.json",
+        "etc/ld.so.cache",
+    ]
+
+
+def check_tree(base: Path, arch: Arch, mesa_version: str) -> None:
+    """The base holds the files the ports need and no program (D0, spec glibc-ports)."""
+    problems = []
+    for rel in required_files(arch, mesa_version):
+        if not (base / rel).exists() and not (base / rel).is_symlink():
+            problems.append(f"missing {rel}")
+    for d in PROGRAM_DIRS:
+        if (base / d).exists():
+            problems.append(f"program folder {d}")
+    for path in sorted(base.rglob("*")):
+        if any(re.fullmatch(p, path.name) for p in FORBIDDEN_FILES):
+            problems.append(f"forbidden file {path.relative_to(base)}")
+    if problems:
+        raise GlibcBaseError("glibc base check failed: " + "; ".join(problems))
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def manifest_text(arch: Arch, mesa: MesaSource, glibc: str, packages: list[Package],
+                  squashfs_sha256: str, size: int) -> str:
+    lines = [
+        f"# glibc base of the PortMaster ports, {arch.debarch} ({arch.console})",
+        "# generated by `lume build-glibc`; reviewed in git (psp-n64-portmaster D4)",
+        f"snapshot={SNAPSHOT}",
+        f"suite={SUITE}",
+        f"glibc={glibc}",
+        f"mesa={mesa.version} gallium={arch.gallium},kmsro llvm=no",
+        f"replaced_by_mesa={','.join(REPLACED_BY_MESA)}",
+        f"squashfs=glibc-{arch.debarch}.squashfs",
+        f"size={size}",
+        f"sha256={squashfs_sha256}",
+        "",
+        "# package=version arch sha256(.deb)",
+    ]
+    lines += [f"{p.name}={p.version} {p.arch} {p.sha256}" for p in packages]
+    return "\n".join(lines) + "\n"
+
+
+# --- the build -------------------------------------------------------------------------------
+
+def _distfile(cache: Path, mesa: MesaSource) -> Path:
+    path = cache / "distfiles" / mesa.tarball
+    if not path.is_file():
+        raise GlibcBaseError(f"{path} is missing: fetch it with `lume pkg <target> mesa "
+                             "--checksum` or copy the Mesa release tarball there")
+    digest = hashlib.sha512(path.read_bytes()).hexdigest()
+    if digest != mesa.sha512:
+        raise GlibcBaseError(f"{path}: sha512 differs from aports/mesa/APKBUILD")
+    return path
+
+
+def build_glibc_base(debarch: str, cache: Path | None = None,
+                     manifest_root: Path = MANIFEST_DIR) -> Path:
+    """Build `glibc-<debarch>.squashfs` and its manifest; returns the squashfs path."""
+    from lume_tool import jobs
+    from lume_tool.container import Container, ensure_builder
+    from lume_tool.paths import cache_dir, ensure_dir
+    from lume_tool.targets import TARGETS
+
+    arch = get_arch(debarch)
+    cache = Path(cache) if cache is not None else cache_dir()
+    mesa = mesa_source()
+    distfile = _distfile(cache, mesa)
+    n = jobs.jobs()
+    work = ensure_dir(arch_dir(cache, debarch) / "work")
+    volumes = {distfile.parent: "/src", work: "/work"}
+
+    if arch.gallium == "panfrost":
+        tools = ensure_dir(tools_dir(cache))
+        Container(image=TOOLS_IMAGE, platform="linux/amd64",
+                  volumes={distfile.parent: "/src", tools: "/tools"}).sh(
+            tools_script(mesa, n))
+        volumes[tools] = "/tools"
+
+    Container(image=BASE_IMAGE, platform="linux/amd64", volumes=volumes).sh(
+        base_script(arch, mesa, n))
+
+    base = work / "stage" / MOUNT_POINT.lstrip("/")
+    packages = parse_packages((work / "packages.tsv").read_text())
+    check_packages(packages)
+    glibc = glibc_version(packages)
+    write_version(base, glibc)
+    check_tree(base, arch, mesa.version)
+
+    # mksquashfs does not depend on the target arch: the x86_64 builder, like the slots
+    Container(image=ensure_builder(TARGETS["vm"]),
+              volumes={arch_dir(cache, debarch): "/glibc"}).sh(squash_script(debarch, n))
+
+    out = base_squashfs_path(cache, debarch)
+    manifest = manifest_path(debarch, manifest_root)
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(manifest_text(arch, mesa, glibc, packages, sha256_file(out),
+                                      out.stat().st_size))
+    print(f"glibc base {debarch}: {out} ({out.stat().st_size} bytes), glibc {glibc}, "
+          f"manifest {manifest}", flush=True)
+    return out
