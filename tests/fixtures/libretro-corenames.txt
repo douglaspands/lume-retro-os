@@ -25,6 +25,10 @@ mame2000 = "MAME 2000 (0.37b5)"
 # Atari 2600 (section 16 of game-experience-tuning, P-132); corename of stella_libretro.info
 # checked on 2026-11-23 against libretro-core-info (master)
 stella = "Stella"
+# Nintendo 64, the alternative core (psp-n64-portmaster 2.3); corename of
+# parallel_n64_libretro.info checked on 2026-12-02 against libretro-core-info (master), the
+# same as the library_name the core reports (libretro/libretro.c)
+parallel_n64 = "ParaLLEl N64"
 # The _lume builds (game-experience-tuning 11.1, lume_tool.cores_lume): the info file of the
 # upstream core with " (Lume)" added to the corename (" (Lume, Cyclone)" for the armv7 builds
 # with the Cyclone and DrZ80 assembly CPU cores); a test checks every line against the line of
@@ -48,3 +52,4 @@ mame2000_lume = "MAME 2000 (0.37b5) (Lume)"
 mame2000_cyclone_lume = "MAME 2000 (0.37b5) (Lume, Cyclone)"
 mame2003_plus_cyclone_lume = "MAME 2003-Plus (Lume, Cyclone)"
 stella_lume = "Stella (Lume)"
+parallel_n64_lume = "ParaLLEl N64 (Lume)"

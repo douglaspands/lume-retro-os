@@ -135,3 +135,81 @@ def test_ppsspp_arm_mode_on_armv7():
     # same reason and same pattern as picodrive (the JIT calls C functions in ARM mode)
     assert "-marm" in _build_env("libretro-ppsspp", "armv7").split()
     assert "-marm" not in _build_env("libretro-ppsspp", "aarch64").split()
+
+
+# --- psp-n64-portmaster 2.3: ParaLLEl N64, the alternative N64 core ---
+
+PARALLEL_N64_COMMIT = "cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d"
+PARALLEL_N64_OPT = (REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume/factory/retroarch"
+                    / "config/ParaLLEl N64/ParaLLEl N64.opt")
+
+
+def _parallel_n64_make(carch: str) -> tuple[list[str], list[str], list[str]]:
+    """Source the aport for CARCH with a stub make; return (CFLAGS, CXXFLAGS, make args)."""
+    apkbuild = REPO_ROOT / "aports/libretro-parallel-n64/APKBUILD"
+    script = (
+        'CFLAGS="-Os -fstack-clash-protection"\nCXXFLAGS="-Os -fstack-clash-protection"\n'
+        'make() { printf "%s\\n" "$CFLAGS" "$CXXFLAGS"; for a in "$@"; do printf "%s\\n" "$a"; done; }\n'
+        '. "$1"\nbuild\n'
+    )
+    out = subprocess.run(["sh", "-c", script, "sh", str(apkbuild)],
+                         env={"CARCH": carch, "PATH": "/usr/bin:/bin"},
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    return out[0].split(), out[1].split(), out[2:]
+
+
+def test_parallel_n64_aport_pinned():
+    text = _apkbuild("libretro-parallel-n64")
+    assert re.search(r'^arch="armv7 aarch64 x86_64"$', text, re.M)
+    assert f'_commit="{PARALLEL_N64_COMMIT}"' in text
+    assert "https://github.com/libretro/parallel-n64/archive/$_commit.tar.gz" in text
+    sums = re.findall(r"^([0-9a-f]{128})  (\S+)$", text, re.M)
+    assert sums == [(sums[0][0], f"libretro-parallel-n64-{PARALLEL_N64_COMMIT}.tar.gz")]
+    package = text.split("package() {", 1)[1].split("\n}", 1)[0]
+    assert "/usr/lib/libretro/parallel_n64_libretro.so" in package
+    # upstream stays pristine: a change would be a numbered patch in source=
+    source = re.search(r'^source="([^"]*)"$', text, re.M | re.S).group(1).split()
+    assert all(re.match(r"^\d{4}-[\w.-]+\.patch$", s) for s in source[1:])
+    for t in ("vm", "r36s", "ga36"):
+        names = local_aports(get_target(t))
+        assert "libretro-parallel-n64" in names and "libretro-parallel-n64-lume" in names
+
+
+@pytest.mark.parametrize("carch,dynarec,cflags", [
+    ("armv7", "arm", ["-marm", "-mfpu=neon"]),
+    ("aarch64", "aarch64", []),
+    ("x86_64", "x86_64", []),
+])
+def test_parallel_n64_gles2_without_parallel_rdp(carch, dynarec, cflags):
+    cf, cxxf, args = _parallel_n64_make(carch)
+    # the distro flags first; -marm (and NEON) only on armv7, in C and C++ alike
+    for got in (cf, cxxf):
+        assert got[:2] == ["-Os", "-fstack-clash-protection"] and got[2:] == cflags
+    # GLES2 (GLideN64 off), no ParaLLEl-RDP (Vulkan) nor ParaLLEl RSP, dynarec named
+    # (the Makefile takes it from uname -m otherwise), the default unix platform (the board
+    # platforms add their own CPU flags)
+    assert {"FORCE_GLES=1", "HAVE_PARALLEL=0", "HAVE_PARALLEL_RSP=0",
+            f"WITH_DYNAREC={dynarec}"} <= set(args)
+    assert not [a for a in args if a.startswith(("platform=", "GLES3=", "HAVE_PARALLEL=1",
+                                                 "CFLAGS=", "CXXFLAGS=", "NATIVE_MARCH"))]
+    assert ("HAVE_NEON=1" in args) is (carch == "armv7")
+    # the upstream commit in the core's version string, not the project's (git rev-parse)
+    assert f'GIT_VERSION=" {PARALLEL_N64_COMMIT[:7]}"' in args
+    text = _apkbuild("libretro-parallel-n64")
+    assert ("nasm" in text) and re.search(r'^x86_64\).*makedepends="\$makedepends nasm"', text, re.M)
+
+
+def test_parallel_n64_factory_options():
+    # light starting options, keys and values of the pinned commit
+    # (libretro/libretro_core_options.h): glN64 through GL (GLES2), HLE RSP, dynarec, 320x240
+    lines = PARALLEL_N64_OPT.read_text().splitlines()
+    assert lines == [
+        'parallel-n64-gfxplugin = "gln64"',
+        'parallel-n64-gln64-API = "opengl"',
+        'parallel-n64-rspplugin = "hle"',
+        'parallel-n64-cpucore = "dynamic_recompiler"',
+        'parallel-n64-screensize = "320x240"',
+    ]
+    # the folder is the library_name the core reports, also the corename of its .info
+    corenames = (REPO_ROOT / "tests/fixtures/libretro-corenames.txt").read_text()
+    assert 'parallel_n64 = "ParaLLEl N64"' in corenames

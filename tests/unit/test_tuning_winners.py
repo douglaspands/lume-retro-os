@@ -39,6 +39,18 @@ USER_CHOICE_FACTORY_OPTIONS = {
     ("gpSP", "gpsp_frame_mixing"),  # launcher-adjustments 15.1: the GBA LCD ghosting, 2026-12-01
 }
 
+# Starting options of the N64 alternative core (psp-n64-portmaster 2.3), not measured yet: the
+# lightest renderer the GLES2-only build has (glN64, its GL path: RetroArch has no Vulkan),
+# HLE RSP, the dynarec, the 320x240 internal resolution. The J1/J2 windows (4.2, 4.3) measure
+# them and the accepted ones get their report rows.
+PARALLEL_N64_STARTING_OPTIONS = {
+    ("ParaLLEl N64", "parallel-n64-gfxplugin"),
+    ("ParaLLEl N64", "parallel-n64-gln64-API"),
+    ("ParaLLEl N64", "parallel-n64-rspplugin"),
+    ("ParaLLEl N64", "parallel-n64-cpucore"),
+    ("ParaLLEl N64", "parallel-n64-screensize"),
+}
+
 # Rejected or not adopted across consoles (7.2-7.5). alsathread left this list in 7.6: it is
 # the default audio driver since the user's ear test of 2026-11-22 (see the test below).
 EXCLUDED_KEYS = {
@@ -128,7 +140,8 @@ def test_factory_opt_tuning_entries_have_accepted_report_rows():
             m = re.match(r'^([A-Za-z0-9_-]+)\s*=\s*"(.*)"$', line)
             assert m, (opt_file, line)
             key, value = m.group(1), m.group(2)
-            if (folder.name, key) in BIOS_FACTORY_OPTIONS | USER_CHOICE_FACTORY_OPTIONS:
+            if (folder.name, key) in (BIOS_FACTORY_OPTIONS | USER_CHOICE_FACTORY_OPTIONS
+                                      | PARALLEL_N64_STARTING_OPTIONS):
                 continue
             cores = by_corename[folder.name]
             token = f"opt:{key}={value}"
