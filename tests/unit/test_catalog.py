@@ -331,6 +331,33 @@ def test_screen_aspect_on_the_tv_consoles_and_validated():
         assert any(e.startswith(f"{sid}:") and "screen_aspect" in e for e in errs)
 
 
+def test_experimental_archs_accepts_a_valid_list():
+    # psp-n64-portmaster D2: optional, absent means "experimental nowhere"
+    nes = next(s for s in CAT["systems"] if s["id"] == "nes")
+    assert not any(catalog.experimental_on(nes, a) for a in catalog.ARCHES)
+    good = copy.deepcopy(CAT)
+    gnes = next(s for s in good["systems"] if s["id"] == "nes")
+    gnes["experimental_archs"] = ["armv7"]
+    next(s for s in good["systems"] if s["id"] == "snes")["experimental_archs"] = []
+    next(s for s in good["systems"] if s["id"] == "psx")["experimental_archs"] = [
+        "armv7", "aarch64", "x86_64"]
+    assert catalog.validate(good) == []
+    assert catalog.experimental_on(gnes, "armv7")
+    assert not catalog.experimental_on(gnes, "aarch64")
+    assert not catalog.experimental_on(gnes, "x86_64")
+
+
+def test_experimental_archs_refuses_invalid_values():
+    bad = copy.deepcopy(CAT)
+    next(s for s in bad["systems"] if s["id"] == "nes")["experimental_archs"] = ["armhf"]
+    next(s for s in bad["systems"] if s["id"] == "snes")["experimental_archs"] = ["armv7", "armv7"]
+    next(s for s in bad["systems"] if s["id"] == "psx")["experimental_archs"] = "armv7"
+    next(s for s in bad["systems"] if s["id"] == "gb")["experimental_archs"] = [7]
+    errs = catalog.validate(bad)
+    for sid in ("nes", "snes", "psx", "gb"):
+        assert any(e.startswith(f"{sid}:") and "experimental_archs" in e for e in errs), sid
+
+
 def test_validator_romset_must_be_null_or_text():
     bad = copy.deepcopy(CAT)
     next(s for s in bad["systems"] if s["id"] == "nes")["romset"] = ""
