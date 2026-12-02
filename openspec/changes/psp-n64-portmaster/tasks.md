@@ -21,8 +21,9 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 2.6 | 2.1, 2.2, 2.3, 2.4, 2.5 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 |
 | 3.5 | 3.1, 3.2, 3.3, 3.4, 2.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
 | 4.1 | 2.6, 3.5 | GA36, CPU | PR | — | 5 |
-| 4.2 | 4.1 | GA36, USUARIO | PR | — | 6 |
-| 4.3 | 4.1 | R36S, USUARIO | PR | — | 6 |
+| 2.7 | 4.1 | CPU, ARCH:armv7, ARCH:aarch64 | AG | opus (a aprovar) | 6 |
+| 4.2 | 4.1, 2.7 | GA36, USUARIO | PR | — | 7 |
+| 4.3 | 4.1, 2.7 | R36S, USUARIO | PR | — | 7 |
 
 Modelos aprovados pelo usuário em 2026-12-02: todos os nós AG em opus ("opus aprovado"), com subagentes em paralelo por onda. A onda 1 (2.1, 2.2, 2.3, 3.1, 3.2, 3.3) está liberada. Onda 2 (2.4, 2.5, 3.4) aprovada pelo usuário em 2026-12-02, opus, em paralelo; as ondas seguintes ainda são mostradas antes de começar, como manda a regra.
 
@@ -42,8 +43,8 @@ caminho crítico: 3.3 → 3.4 → 3.5 → 4.1 → 4.2
 ```
 
 **Ondas:** 1 = 2.1, 2.2, 2.3, 3.1, 3.2, 3.3 (subagentes em paralelo, cada um na sua worktree
-`out/worktrees/<nó>`); 2 = 2.4, 2.5, 3.4; 3 = 2.6 (build); 4 = 3.5 (build); 5 = 4.1; 6 = 4.2 e
-4.3. Merges um por vez, cada um
+`out/worktrees/<nó>`); 2 = 2.4, 2.5, 3.4; 3 = 2.6 (build); 4 = 3.5 (build); 5 = 4.1; 6 = 2.7
+(FFmpeg enxuto do PPSSPP, com o build); 7 = 4.2 e 4.3. Merges um por vez, cada um
 seguido da suíte de unidade e das suítes de shell.
 
 **Janelas de aparelho:** 4.1 (GA36 no cabo, sem o usuário: build, push, provas automáticas por
@@ -64,6 +65,8 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 - [x] 2.6 Build dos cores nas duas arquiteturas (`lume build --console ga36` e `--console r36s` dos aports das 2.1 a 2.4; RetroArch não muda), com o vigia de temperatura; `tests/cores/load_cores.sh` carrega cada `.so` novo; medir o slot `runtime` contra o teto de 448 MiB (se passar, os cores novos vão para slots `core-*`, P-80). Verificação: builds sem erro, `load_cores.sh` passando, tamanhos anotados aqui.
   - 2026-12-02: builds `20261202-112753` (GA36) e `20261202-113506` (R36S), sem erro depois do `!fhs` do `lume-glibc` (o abuild recusa `/opt`). PPSSPP 37 min no armv7 (sem cache) e 21 min no aarch64 (com ccache); `parallel_n64` 9 e 7 min. Slots GA36: base 47,9, runtime 311,1, lume 3,3 = 362,3 MiB; R36S: base 56,7, runtime 319,2, lume 3,5 = 379,4 MiB (teto 448). O `base` cresceu ~19 MiB pelas bibliotecas do `ffmpeg6` que o PPSSPP puxa (codecs que ele não usa: x264, x265, aom, rav1e, libvpx...). `load_cores.sh` por qemu: 14/14 no armv7 e 14/14 no aarch64, `ppsspp_lume` e `parallel_n64_lume` inclusive. GA36 recebeu o build pelo `lume push` (boot 293, frontend em 22 s) e os jogos de teste de N64 e PSP pelo `lume dev roms push`.
 
+- [ ] 2.7 FFmpeg enxuto do PPSSPP (pedido do usuário, 2026-12-02; depois da 4.1, antes das janelas J1/J2): o `ffmpeg6` do Alpine põe ~19 MiB no slot `base` (x264, x265, aom, rav1e, libvpx, dav1d e outros que o PPSSPP não usa). Compilar no aport `libretro-ppsspp` (e, pelo gerador, no `-lume`) um FFmpeg estático só com os decodificadores e demuxers que o PPSSPP usa (vídeo H.264 e MPEG-4 dos PMF/MPEG, áudio AAC, MP3, ATRAC3 e ATRAC3+; sem codificadores, rede, dispositivos nem filtros), por um patch ou pela opção de FFmpeg próprio do upstream; tirar o `ffmpeg6-dev` das dependências. Verificação: `test_aports.py` (sem `ffmpeg6` em depends/makedepends, lista de decodificadores), build das duas arquiteturas, `load_cores.sh`, o slot `base` de volta perto dos 28,9 MiB (GA36) e, na J1, uma cena de vídeo com som de cada jogo de PSP do conjunto de teste.
+
 ## 3. Ambiente glibc dos ports (forma 2, D0)
 
 - [x] 3.1 Construtor da base (`src/lume_tool/glibc_base.py`, D4): `mmdebstrap` do Debian 12 por snapshot numa data fixa, só bibliotecas (`libc6`, `libstdc++6`, `libsdl2-2.0-0`, `libasound2`, `libdrm2`, `libglvnd`), o Mesa compilado na versão do `aports/mesa` só com `lima` (armhf) ou `panfrost` (arm64) e `kmsro`, sem LLVM; `ld.so.cache` gerado para as pastas da base montada em `/opt/lume-glibc`; `VERSION` com a glibc; manifesto de pacotes; squashfs reproduzível (`-mkfs-time 0 -all-time 0`, zstd). Verificação: testes de unidade do construtor (lista de pacotes, sem `libLLVM`, sem shell/Python, `VERSION`, comandos montados) sem rodar o build.
@@ -75,7 +78,7 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 ## 4. Provas no aparelho
 
 - [ ] 4.1 GA36 no cabo, sem o usuário: build e `lume push`; provas automáticas por `lume dev`: os cores novos carregam no RetroArch do console, o jogo de PSP de exemplo e os de N64 do conjunto de teste privado do usuário (`var/roms_test`, um só jogo de PSP, escolhido pelo usuário) (copiados para o cartão e apagados das capturas, sem nome nem caminho em nenhum registro) abrem e o FPS vai para as métricas, o Apotris abre pela base armhf (captura de tela sem nome de jogo do usuário), Fn+Start encerra cada um, nenhuma montagem da base sobra depois e o boot não mudou de tempo. Verificação: eventos e capturas anotados aqui.
-- [ ] 4.2 J1 no GA36 com o usuário: medir N64 e PSP no GA36 (5 minutos por jogo do conjunto de teste, CPU, temperatura e `slow` pelas métricas) e o Apotris; os dois sistemas ficam no GA36 mesmo com desempenho baixo (decisão do usuário, 2026-12-02), a medição só serve para as opções de fábrica. Verificação: medições anotadas.
+- [ ] 4.2 J1 no GA36 com o usuário: medir N64 e PSP no GA36 (5 minutos por jogo do conjunto de teste, CPU, temperatura e `slow` pelas métricas; no PSP, uma cena de vídeo com som por jogo, que prova o FFmpeg da 2.7) e o Apotris; os dois sistemas ficam no GA36 mesmo com desempenho baixo (decisão do usuário, 2026-12-02), a medição só serve para as opções de fábrica. Verificação: medições anotadas.
 - [ ] 4.3 J2 no R36S com o usuário: as mesmas medições como alvo oficial, o Apotris pela base aarch64 e o Starcatcher com o runtime Godot (os cores já vão só no build `_lume`, D1). Verificação: medições e decisões anotadas.
 
 ## Workflow follow-up
