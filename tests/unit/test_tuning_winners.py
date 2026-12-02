@@ -53,6 +53,13 @@ NEW_CORE_FACTORY_OPTIONS = {
     ("Mupen64Plus-Next", "mupen64plus-43screensize"),
     ("Mupen64Plus-Next", "mupen64plus-ThreadedRenderer"),
     ("Mupen64Plus-Next", "mupen64plus-EnableFBEmulation"),
+    # psp-n64-portmaster 2.3: the lightest renderer of the GLES2-only build (glN64 through its
+    # GL path: RetroArch has no Vulkan), HLE RSP, the dynarec, 320x240
+    ("ParaLLEl N64", "parallel-n64-gfxplugin"),
+    ("ParaLLEl N64", "parallel-n64-gln64-API"),
+    ("ParaLLEl N64", "parallel-n64-rspplugin"),
+    ("ParaLLEl N64", "parallel-n64-cpucore"),
+    ("ParaLLEl N64", "parallel-n64-screensize"),
 }
 
 # Rejected or not adopted across consoles (7.2-7.5). alsathread left this list in 7.6: it is

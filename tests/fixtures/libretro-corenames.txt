@@ -28,6 +28,10 @@ stella = "Stella"
 # PSP (psp-n64-portmaster 2.1); corename of ppsspp_libretro.info checked on 2026-12-02 against
 # libretro-core-info (master)
 ppsspp = "PPSSPP"
+# Nintendo 64, the alternative core (psp-n64-portmaster 2.3); corename of
+# parallel_n64_libretro.info checked on 2026-12-02 against libretro-core-info (master), the
+# same as the library_name the core reports (libretro/libretro.c)
+parallel_n64 = "ParaLLEl N64"
 # The _lume builds (game-experience-tuning 11.1, lume_tool.cores_lume): the info file of the
 # upstream core with " (Lume)" added to the corename (" (Lume, Cyclone)" for the armv7 builds
 # with the Cyclone and DrZ80 assembly CPU cores); a test checks every line against the line of
@@ -56,3 +60,4 @@ ppsspp_lume = "PPSSPP (Lume)"
 # 2026-12-02 against libretro-core-info (master); the core reports the same library_name
 mupen64plus_next = "Mupen64Plus-Next"
 mupen64plus_next_lume = "Mupen64Plus-Next (Lume)"
+parallel_n64_lume = "ParaLLEl N64 (Lume)"

@@ -79,6 +79,8 @@ CORES = (
     "libretro-ppsspp",
     # Nintendo 64 (psp-n64-portmaster 2.2)
     "libretro-mupen64plus-next",
+    # Nintendo 64, the alternative core (psp-n64-portmaster 2.3)
+    "libretro-parallel-n64",
 )
 
 VARIANTS = tuple(Variant(c) for c in CORES) + (

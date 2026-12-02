@@ -1,0 +1,57 @@
+# Lume Retro OS local aport: the ParaLLEl N64 core (Nintendo 64) for libretro, the
+# alternative core of the n64 system (psp-n64-portmaster 2.3). Upstream source as it is, at a
+# fixed commit; changes only as 000N-*.patch files on top (none so far).
+#
+# Pinned commit: the upstream has no tags and is in a long rewrite of its renderers (several
+# commits a day). cb83dd0 is the newest commit whose upstream CI (core checks and the GL
+# renderers, release and asan-ubsan) had passed on 2026-12-02; the next one only changes the
+# desktop GL path, which this GLES build does not compile. Move it on purpose, measured.
+#
+# Build: GLES2 only (RetroArch here has GLES/EGL/KMS and no Vulkan): FORCE_GLES=1 gives
+# -DHAVE_OPENGLES2 and turns GLideN64 off (it needs GLES3), leaving glN64, Glide64, Rice and
+# Angrylion; HAVE_PARALLEL=0 and HAVE_PARALLEL_RSP=0 leave ParaLLEl-RDP (Vulkan) and the
+# ParaLLEl RSP (x86_64 JIT) out. The plugins still carry their own Vulkan path, chosen at run
+# time only when the frontend gives a Vulkan context, which this RetroArch never does.
+# platform stays the default (unix): the ARM board platforms of the Makefile add their own
+# -mcpu/-mfpu flags. The dynarec is named per architecture, because the Makefile takes it from
+# `uname -m` (armv7l/armv8l on the armv7 builder, which matches no dynarec).
+pkgname=libretro-parallel-n64
+pkgver=0_git20261202
+pkgrel=0
+_commit="cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d"
+pkgdesc="Nintendo 64 core for libretro (ParaLLEl N64, GLES2 renderers)"
+url="https://github.com/libretro/parallel-n64"
+arch="armv7 aarch64 x86_64"
+license="GPL-2.0-or-later"
+makedepends="mesa-dev linux-headers"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archive/$_commit.tar.gz"
+builddir="$srcdir/parallel-n64-$_commit"
+options="!check" # no tests for the libretro target
+
+case "$CARCH" in
+# Only in this core, on armv7 (the rest of the packages keep the Alpine defaults):
+#  -marm: the gcc of Alpine armv7 makes Thumb-2 by default, and the ARM dynarec calls C
+#         functions with BL in ARM mode (same reason as pcsx_rearmed and picodrive);
+#  -mfpu=neon: the Alpine armv7 default is vfpv3-d16, without NEON, which the linkage
+#         assembly of the dynarec and the NEON paths expect. The A33 has NEON.
+armv7) _make_opts="WITH_DYNAREC=arm HAVE_NEON=1"; _cflags="-marm -mfpu=neon" ;;
+aarch64) _make_opts="WITH_DYNAREC=aarch64" ;;
+# the x86_64 dynarec (ari64) is assembled with nasm
+x86_64) _make_opts="WITH_DYNAREC=x86_64"; makedepends="$makedepends nasm" ;;
+esac
+
+build() {
+	# GIT_VERSION: the build tree is inside the project's git checkout, so the Makefile's
+	# `git rev-parse` would name the project's commit; name the upstream one instead
+	CFLAGS="$CFLAGS $_cflags" CXXFLAGS="$CXXFLAGS $_cflags" make \
+		FORCE_GLES=1 HAVE_PARALLEL=0 HAVE_PARALLEL_RSP=0 \
+		GIT_VERSION="\" ${_commit%"${_commit#???????}"}\"" $_make_opts
+}
+
+package() {
+	install -Dm644 parallel_n64_libretro.so "$pkgdir"/usr/lib/libretro/parallel_n64_libretro.so
+}
+
+sha512sums="
+3f5966cf5e6f88bc147a35cbcbbb4f7684cd87e5d2f0f273bdff1d21388dc280e83a36905c559e2c2d7fdc4234c619085e14c52919f72de9235a1caeda959eea  libretro-parallel-n64-cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d.tar.gz
+"
