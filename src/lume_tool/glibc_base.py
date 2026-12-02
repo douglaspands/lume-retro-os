@@ -13,8 +13,10 @@ except the static `ldconfig`, through qemu-user binfmt):
    panfrost OpenCL shaders (`mesa_clc`, `vtn_bindgen2`, `panfrost_compile`). They link LLVM,
    but only at build time; they are bundled with their library closure and their own
    loader, so they run inside the bookworm container of stage 2. `lima` needs none of them.
-2. base (bookworm): cross-compiles Mesa against bookworm's glibc and libraries; extracts the
-   runtime libraries with `mmdebstrap --variant=extract`; overlays Mesa; keeps only the
+2. base (bookworm): cross-compiles Mesa, then SDL2 against it (KMSDRM, GLES through EGL,
+   ALSA, udev; no X11, wayland or pulse: Debian's libsdl2 would drag the whole desktop
+   chain), against bookworm's glibc and libraries; extracts the runtime libraries with
+   `mmdebstrap --variant=extract`; overlays Mesa and SDL2; keeps only the
    library folders; generates `etc/ld.so.cache` for the folders as mounted at
    `/opt/lume-glibc`; lists the packages used.
 3. host (Python): checks the tree (no shell, Python nor LLVM; the files the ports need),
@@ -76,13 +78,13 @@ ARCHES: dict[str, Arch] = {
                   "ld-linux-aarch64.so.1", "r36s"),
 }
 
-# Runtime libraries asked for (their Depends come along). libgbm1 arrives as a dependency
-# of libsdl2-2.0-0 and is overwritten by our libgbm.so.1 (REPLACED_BY_MESA).
+# Runtime libraries asked for (their Depends come along). SDL2 and Mesa are ours, so
+# Debian's libsdl2-2.0-0 (X11, wayland, pulse, dbus, systemd) and libgbm1 never come in.
 PACKAGES = (
     "libc6",
     "libstdc++6",
-    "libsdl2-2.0-0",       # KMSDRM video through libgbm/libdrm/EGL
-    "libasound2",
+    "libasound2",          # our SDL2 dlopens libasound.so.2
+    "libudev1",            # our SDL2 dlopens libudev.so.1 (evdev input discovery)
     "libdrm2",
     "libglvnd0",
     "libegl1",             # glvnd libEGL.so.1, dispatches to our libEGL_mesa.so.0
@@ -91,21 +93,50 @@ PACKAGES = (
     "zlib1g",
     "libzstd1",
 )
-REPLACED_BY_MESA = ("libgbm1",)
 
-# Never in the base: programs (D0, spec glibc-ports) and Debian's Mesa (pulls libLLVM, ~100 MiB)
+# SDL2 built here, the way dArkOS does (rk3326_core_builds scripts/sdl2.sh): KMSDRM, GLES
+# through EGL, ALSA; no X11, wayland, pulse, desktop GL or Vulkan.
+SDL2_VERSION = "2.32.10"
+SDL2_TARBALL = f"SDL2-{SDL2_VERSION}.tar.gz"
+SDL2_URL = (f"https://github.com/libsdl-org/SDL/releases/download/release-{SDL2_VERSION}/"
+            f"{SDL2_TARBALL}")
+SDL2_SHA512 = ("b67ebdb46bc3b41c974113937e15445e47a6e115692761e2812c3965e85b9ca4"
+               "d804633de6369fa3dd36cc77f5d08655570c1707245b2c46f88114aa3238fd1b")
+SDL2_OPTIONS = (
+    "-DSDL_SHARED=ON", "-DSDL_STATIC=OFF", "-DSDL_TEST=OFF", "-DSDL_RPATH=OFF",
+    "-DSDL_CCACHE=OFF",
+    # video: KMSDRM with GLES 1/2 through EGL (our Mesa, glvnd); nothing else
+    "-DSDL_KMSDRM=ON", "-DSDL_OPENGLES=ON", "-DSDL_OPENGL=OFF", "-DSDL_VULKAN=OFF",
+    "-DSDL_X11=OFF", "-DSDL_WAYLAND=OFF", "-DSDL_WAYLAND_SHARED=OFF",
+    "-DSDL_WAYLAND_LIBDECOR=OFF", "-DSDL_RPI=OFF", "-DSDL_VIVANTE=OFF", "-DSDL_DIRECTFB=OFF",
+    # audio: ALSA only, dlopened
+    "-DSDL_ALSA=ON", "-DSDL_ALSA_SHARED=ON", "-DSDL_PULSEAUDIO=OFF", "-DSDL_PIPEWIRE=OFF",
+    "-DSDL_JACK=OFF", "-DSDL_ESD=OFF", "-DSDL_ARTS=OFF", "-DSDL_NAS=OFF", "-DSDL_SNDIO=OFF",
+    "-DSDL_OSS=OFF", "-DSDL_FUSIONSOUND=OFF", "-DSDL_LIBSAMPLERATE=OFF",
+    # desktop services
+    "-DSDL_DBUS=OFF", "-DSDL_IBUS=OFF",
+    # input: evdev devices found through libudev (dlopened; eudev runs on the console)
+    "-DSDL_LIBUDEV=ON", "-DSDL_HIDAPI_LIBUSB=OFF",
+)
+
+# Never in the base: programs (D0, spec glibc-ports), Debian's Mesa (pulls libLLVM,
+# ~100 MiB) and Debian's SDL2 with its desktop chain (we build our own)
 FORBIDDEN_PACKAGES = (
     "bash", "dash", "busybox", "coreutils", "util-linux", "findutils", "sed", "grep",
-    "perl", "perl-base", "dpkg", "apt", "libc-bin", "debconf",
+    "perl", "perl-base", "dpkg", "apt", "libc-bin", "debconf", "libgbm1",
 )
 FORBIDDEN_PACKAGE_PATTERNS = (
     r"python.*", r"libpython.*", r"libllvm.*", r"llvm.*", r"libclang.*",
     r"mesa-.*", r"libgl1-mesa-dri", r"libegl-mesa0", r"libglapi-mesa", r"libgles2-mesa.*",
     r"libglx-mesa0", r"libosmesa.*",
+    r"libsdl2.*", r"libx11.*", r"libxcb.*", r"libwayland-.*", r"libpulse.*", r"libdbus.*",
+    r"libsystemd.*", r"libdecor.*", r"libpipewire.*", r"libjack.*", r"libsndio.*",
 )
 # File names that must not be in the result, whatever brought them
 FORBIDDEN_FILES = (r"libLLVM.*", r"libclang.*", r"libpython.*", r"python[0-9.]*",
-                   r"bash", r"dash", r"sh", r"busybox", r"perl", r"ldconfig.*")
+                   r"bash", r"dash", r"sh", r"busybox", r"perl", r"ldconfig.*",
+                   r"libX11.*", r"libxcb.*", r"libwayland-.*", r"libpulse.*",
+                   r"libdbus-.*", r"libsystemd.*", r"libdecor-.*")
 PROGRAM_DIRS = ("bin", "sbin", "usr/bin", "usr/sbin", "usr/libexec", "usr/games")
 
 # What the base keeps of the extracted tree (relative to its root), besides the loader link
@@ -262,6 +293,23 @@ def cross_file(arch: Arch) -> str:
     )
 
 
+def sdl2_cmake_argv(arch: Arch, source: str, build: str) -> list[str]:
+    """cmake configure of SDL2 for the target (cross gcc, multiarch libdir, our Mesa)."""
+    t = arch.triplet
+    return [
+        "cmake", "-S", source, "-B", build, "-G", "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_SYSTEM_NAME=Linux",
+        f"-DCMAKE_SYSTEM_PROCESSOR={arch.cpu_family}",
+        f"-DCMAKE_C_COMPILER={t}-gcc",
+        f"-DCMAKE_CXX_COMPILER={t}-g++",
+        f"-DCMAKE_LIBRARY_ARCHITECTURE={t}",
+        "-DCMAKE_INSTALL_PREFIX=/usr",
+        f"-DCMAKE_INSTALL_LIBDIR=lib/{t}",
+        *SDL2_OPTIONS,
+    ]
+
+
 # --- apt and mmdebstrap ----------------------------------------------------------------------
 
 def apt_setup(suite: str, components: str = "main", backports: bool = False) -> str:
@@ -292,7 +340,7 @@ def build_packages(arch: Arch) -> list[str]:
         f"crossbuild-essential-{a}", "pkgconf", "ninja-build", "bison", "flex",
         "python3-mako", "python3-yaml", "python3-packaging", "xz-utils", "mmdebstrap",
         f"libdrm-dev:{a}", f"libexpat1-dev:{a}", f"zlib1g-dev:{a}", f"libzstd-dev:{a}",
-        f"libglvnd-dev:{a}",
+        f"libglvnd-dev:{a}", "cmake", f"libasound2-dev:{a}", f"libudev-dev:{a}",
     ]
 
 
@@ -372,7 +420,8 @@ def tools_script(mesa: MesaSource, jobs: int) -> str:
 
 
 def base_script(arch: Arch, mesa: MesaSource, jobs: int) -> str:
-    """Stage 2 (Debian 12, amd64): Mesa cross build, library extraction, ld.so.cache.
+    """Stage 2 (Debian 12, amd64): Mesa and SDL2 cross builds, library extraction,
+    ld.so.cache.
 
     Volumes: /src (distfiles), /work (cache/glibc/<debarch>/work), /tools (stage 1, arm64).
     Output: /work/stage/opt/lume-glibc/ (the base tree) and /work/packages.tsv.
@@ -381,32 +430,43 @@ def base_script(arch: Arch, mesa: MesaSource, jobs: int) -> str:
     base = f"/work/stage{MOUNT_POINT}"
     keep = " ".join(k.format(triplet=t) for k in KEEP)
     path_tools = "export PATH=/tools/bin:$PATH\n" if arch.gallium == "panfrost" else ""
+    sdl2_src = f"/work/build/SDL2-{SDL2_VERSION}"
     return (
         f"dpkg --add-architecture {a}\n"
         + apt_setup(SUITE, backports=True)
         + "apt-get -y install " + " ".join(build_packages(arch)) + "\n"
         # Mesa 26 needs meson >= 1.4: bookworm has 1.0, bookworm-backports a newer one
-        + f"apt-get -y install -t {SUITE}-backports meson\n"
+        # (pkg/release: the 1001 pin of bookworm would win over -t)
+        + f"apt-get -y install meson/{SUITE}-backports\n"
         + path_tools
+        + f"export PKG_CONFIG_LIBDIR=/usr/lib/{t}/pkgconfig:/usr/share/pkgconfig\n"
         # 1. Mesa for the target, against bookworm's glibc
-        + "rm -rf /work/build /work/mesa /work/root /work/stage /work/packages.tsv\n"
-        + "mkdir -p /work/build /work/mesa /work/stage\n"
+        + "rm -rf /work/build /work/mesa /work/sdl2 /work/root /work/stage /work/packages.tsv\n"
+        + "mkdir -p /work/build /work/mesa /work/sdl2 /work/stage\n"
         + f"tar -xJf /src/{mesa.tarball} -C /work/build\n"
         + "cat > /work/cross.ini <<'EOF'\n" + cross_file(arch) + "EOF\n"
         + f"cd /work/build/mesa-{mesa.version}\n"
         + "meson setup _build --cross-file /work/cross.ini " + _q(mesa_options(arch)) + "\n"
         + f"ninja -C _build -j {jobs}\n"
         + "DESTDIR=/work/mesa meson install -C _build --no-rebuild --strip\n"
+        # also into this throwaway container: SDL2 builds against our gbm.pc and EGL
+        + "meson install -C _build --no-rebuild\n"
+        # 2. SDL2 for the target (KMSDRM, GLES via EGL, ALSA, udev; no desktop chain)
+        + f"tar -xzf /src/{SDL2_TARBALL} -C /work/build\n"
+        + _q(sdl2_cmake_argv(arch, sdl2_src, f"{sdl2_src}/_build")) + "\n"
+        + f"ninja -C {sdl2_src}/_build -j {jobs}\n"
+        + f"DESTDIR=/work/sdl2 cmake --install {sdl2_src}/_build --strip\n"
         + "cd /work\n"
-        # 2. the Debian libraries (extract variant: no essential set, no scripts)
+        # 3. the Debian libraries (extract variant: no essential set, no scripts)
         + _q(mmdebstrap_argv(arch, "/work/root")) + "\n"
         + "for d in /work/root/var/cache/apt/archives/*.deb; do\n"
         + "  printf '%s\\t%s\\t%s\\t%s\\n' \"$(dpkg-deb -f \"$d\" Package)\" "
         + "\"$(dpkg-deb -f \"$d\" Version)\" \"$(dpkg-deb -f \"$d\" Architecture)\" "
         + "\"$(sha256sum \"$d\" | cut -d' ' -f1)\"\n"
         + "done | LC_ALL=C sort > /work/packages.tsv\n"
-        # 3. our Mesa over it (libgbm.so.1 replaces Debian's), only the library folders kept
+        # 4. our Mesa and SDL2 over it, only the library folders kept
         + "cp -a /work/mesa/. /work/root/\n"
+        + "cp -a /work/sdl2/. /work/root/\n"
         + f"mkdir -p {base}\n"
         + f"for k in {keep}; do\n"
         + "  if [ -e \"/work/root/$k\" ]; then\n"
@@ -414,7 +474,7 @@ def base_script(arch: Arch, mesa: MesaSource, jobs: int) -> str:
         + f"    cp -a \"/work/root/$k\" \"{base}/$k\"\n"
         + "  fi\n"
         + "done\n"
-        + f"rm -rf {base}/usr/lib/{t}/pkgconfig\n"
+        + f"rm -rf {base}/usr/lib/{t}/pkgconfig {base}/usr/lib/{t}/cmake\n"
         + f"find {base} -name '*.a' -delete\n"
         + f"find {base} -name '*.la' -delete\n"
         # absolute links would leave the mount: make them relative inside the base
@@ -425,7 +485,7 @@ def base_script(arch: Arch, mesa: MesaSource, jobs: int) -> str:
         + "done\n"
         # the loader at the root of the base, for the helper's bind mount (D6)
         + f"ln -sfn lib/{t}/{arch.loader} {base}/{arch.loader}\n"
-        # 4. ld.so.cache with the mounted paths, by the target's static ldconfig
+        # 5. ld.so.cache with the mounted paths, by the target's static ldconfig
         + "rm -rf /work/libc-bin\nmkdir -p /work/libc-bin\n"
         + f"cd /work/libc-bin\napt-get download libc-bin:{a}\n"
         + "dpkg-deb -x libc-bin_*.deb /work/libc-bin/x\ncd /work\n"
@@ -567,7 +627,8 @@ def manifest_text(arch: Arch, mesa: MesaSource, glibc: str, packages: list[Packa
         f"suite={SUITE}",
         f"glibc={glibc}",
         f"mesa={mesa.version} gallium={arch.gallium},kmsro llvm=no",
-        f"replaced_by_mesa={','.join(REPLACED_BY_MESA)}",
+        f"sdl2={SDL2_VERSION} sha512={SDL2_SHA512}",
+        f"sdl2_options={' '.join(SDL2_OPTIONS)}",
         f"squashfs=glibc-{arch.debarch}.squashfs",
         f"size={size}",
         f"sha256={squashfs_sha256}",
@@ -580,14 +641,38 @@ def manifest_text(arch: Arch, mesa: MesaSource, glibc: str, packages: list[Packa
 
 # --- the build -------------------------------------------------------------------------------
 
+def sha512_file(path: Path) -> str:
+    h = hashlib.sha512()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _distfile(cache: Path, mesa: MesaSource) -> Path:
     path = cache / "distfiles" / mesa.tarball
     if not path.is_file():
         raise GlibcBaseError(f"{path} is missing: fetch it with `lume pkg <target> mesa "
                              "--checksum` or copy the Mesa release tarball there")
-    digest = hashlib.sha512(path.read_bytes()).hexdigest()
-    if digest != mesa.sha512:
+    if sha512_file(path) != mesa.sha512:
         raise GlibcBaseError(f"{path}: sha512 differs from aports/mesa/APKBUILD")
+    return path
+
+
+def _sdl2_distfile(distfiles: Path) -> Path:
+    """The pinned SDL2 release tarball in the distfiles, downloaded when missing."""
+    import urllib.request
+
+    path = distfiles / SDL2_TARBALL
+    if not path.is_file():
+        print(f"+ download {SDL2_URL}", flush=True)
+        part = path.with_suffix(".part")
+        with urllib.request.urlopen(SDL2_URL, timeout=120) as r, part.open("wb") as f:
+            while chunk := r.read(1 << 20):
+                f.write(chunk)
+        part.replace(path)
+    if sha512_file(path) != SDL2_SHA512:
+        raise GlibcBaseError(f"{path}: sha512 differs from glibc_base.SDL2_SHA512")
     return path
 
 
@@ -603,6 +688,7 @@ def build_glibc_base(debarch: str, cache: Path | None = None,
     cache = Path(cache) if cache is not None else cache_dir()
     mesa = mesa_source()
     distfile = _distfile(cache, mesa)
+    _sdl2_distfile(distfile.parent)
     n = jobs.jobs()
     work = ensure_dir(arch_dir(cache, debarch) / "work")
     volumes = {distfile.parent: "/src", work: "/work"}

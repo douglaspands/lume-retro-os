@@ -19,7 +19,7 @@ def _pkgs(*names_versions: tuple[str, str]) -> list[gb.Package]:
 
 def _full_set(libc: str = "2.36-9+deb12u13") -> list[gb.Package]:
     pairs = [(n, "1.0-1") for n in gb.PACKAGES if n != "libc6"]
-    return _pkgs(("libc6", libc), ("libgcc-s1", "12.2.0-14"), ("libgbm1", "22.3.6-1"), *pairs)
+    return _pkgs(("libc6", libc), ("libgcc-s1", "12.2.0-14"), *pairs)
 
 
 # --- pinned inputs and paths -----------------------------------------------------------------
@@ -51,30 +51,40 @@ def test_arches_match_the_consoles():
 # --- package list ----------------------------------------------------------------------------
 
 def test_package_list_has_the_libraries_and_nothing_forbidden():
-    for need in ("libc6", "libstdc++6", "libsdl2-2.0-0", "libasound2", "libdrm2",
+    for need in ("libc6", "libstdc++6", "libasound2", "libudev1", "libdrm2",
                  "libglvnd0", "libegl1", "libgles2"):
         assert need in gb.PACKAGES
     assert not [p for p in gb.PACKAGES if gb.forbidden_package(p)]
+    assert not [p for p in gb.PACKAGES if p.startswith("libsdl")]   # SDL2 is ours
 
 
 @pytest.mark.parametrize("name", ["bash", "dash", "busybox", "coreutils", "python3",
                                   "python3.11-minimal", "libpython3.11", "perl-base",
                                   "libllvm15", "libgl1-mesa-dri", "libegl-mesa0",
-                                  "mesa-libgallium"])
+                                  "mesa-libgallium", "libgbm1", "libsdl2-2.0-0",
+                                  "libx11-6", "libxcb1", "libwayland-client0",
+                                  "libpulse0", "libdbus-1-3", "libsystemd0",
+                                  "libdecor-0-0", "libpipewire-0.3-0"])
 def test_forbidden_packages(name):
     assert gb.forbidden_package(name)
 
 
-def test_check_packages_refuses_shell_python_and_llvm():
+def test_udev_and_alsa_are_allowed():
+    assert not gb.forbidden_package("libudev1")
+    assert not gb.forbidden_package("libasound2")
+
+
+def test_check_packages_refuses_shell_python_llvm_and_desktop_chain():
     gb.check_packages(_full_set())
-    for extra in ("bash", "python3", "libllvm15", "libegl-mesa0"):
+    for extra in ("bash", "python3", "libllvm15", "libegl-mesa0", "libsdl2-2.0-0",
+                  "libpulse0", "libx11-6"):
         with pytest.raises(gb.GlibcBaseError, match=extra):
             gb.check_packages(_full_set() + _pkgs((extra, "1")))
 
 
 def test_check_packages_requires_the_asked_ones():
-    pkgs = [p for p in _full_set() if p.name != "libsdl2-2.0-0"]
-    with pytest.raises(gb.GlibcBaseError, match="libsdl2-2.0-0"):
+    pkgs = [p for p in _full_set() if p.name != "libasound2"]
+    with pytest.raises(gb.GlibcBaseError, match="libasound2"):
         gb.check_packages(pkgs)
 
 
@@ -140,6 +150,32 @@ def test_cross_file():
     assert "cpu_family = 'aarch64'" in gb.cross_file(gb.ARCHES["arm64"])
 
 
+# --- SDL2 ------------------------------------------------------------------------------------
+
+def test_sdl2_pinned_release():
+    assert re.fullmatch(r"2\.32\.\d+", gb.SDL2_VERSION)
+    assert re.fullmatch(r"[0-9a-f]{128}", gb.SDL2_SHA512)
+    assert gb.SDL2_URL.endswith(f"/release-{gb.SDL2_VERSION}/SDL2-{gb.SDL2_VERSION}.tar.gz")
+
+
+@pytest.mark.parametrize("debarch", ["armhf", "arm64"])
+def test_sdl2_cmake_argv(debarch):
+    arch = gb.ARCHES[debarch]
+    argv = gb.sdl2_cmake_argv(arch, "/s", "/s/_build")
+    assert argv[:7] == ["cmake", "-S", "/s", "-B", "/s/_build", "-G", "Ninja"]
+    assert f"-DCMAKE_C_COMPILER={arch.triplet}-gcc" in argv
+    assert f"-DCMAKE_INSTALL_LIBDIR=lib/{arch.triplet}" in argv
+    assert f"-DCMAKE_LIBRARY_ARCHITECTURE={arch.triplet}" in argv
+    for on in ("KMSDRM", "OPENGLES", "ALSA", "ALSA_SHARED", "LIBUDEV", "SHARED"):
+        assert f"-DSDL_{on}=ON" in argv
+    for off in ("X11", "WAYLAND", "WAYLAND_SHARED", "WAYLAND_LIBDECOR", "PULSEAUDIO",
+                "PIPEWIRE", "JACK", "ESD", "NAS", "SNDIO", "DBUS", "IBUS", "VULKAN",
+                "OPENGL", "STATIC", "RPATH"):
+        assert f"-DSDL_{off}=OFF" in argv
+    names = [a.split("=")[0] for a in argv if a.startswith("-DSDL_")]
+    assert len(names) == len(set(names))
+
+
 # --- command lines ---------------------------------------------------------------------------
 
 def test_mmdebstrap_argv_library_only():
@@ -187,6 +223,13 @@ def test_base_script(debarch):
     assert f"/opt/lume-glibc/{arch.loader}" in script
     assert ("PATH=/tools/bin" in script) == (debarch == "arm64")
     assert "/work/packages.tsv" in script
+    # SDL2 after Mesa, against the Mesa installed in the container, then into the base
+    assert script.index("meson install -C _build --no-rebuild\n") < \
+        script.index(f"tar -xzf /src/{gb.SDL2_TARBALL}")
+    assert "-DSDL_KMSDRM=ON" in script
+    assert "cp -a /work/sdl2/. /work/root/" in script
+    assert f"meson/{gb.SUITE}-backports" in script
+    assert "libsdl2" not in script
 
 
 def test_tools_script_builds_only_host_programs():
@@ -232,6 +275,13 @@ def test_check_tree_ok_and_refusals(tmp_path):
         gb.check_tree(tmp_path, arch, "26.1.6")
     (tmp_path / "usr/lib/aarch64-linux-gnu/libLLVM-15.so.1").unlink()
 
+    for lib in ("libX11.so.6", "libpulse.so.0", "libwayland-client.so.0", "libdbus-1.so.3",
+                "libsystemd.so.0", "libdecor-0.so.0", "libxcb.so.1"):
+        (tmp_path / "usr/lib/aarch64-linux-gnu" / lib).write_text("x")
+        with pytest.raises(gb.GlibcBaseError, match=re.escape(lib)):
+            gb.check_tree(tmp_path, arch, "26.1.6")
+        (tmp_path / "usr/lib/aarch64-linux-gnu" / lib).unlink()
+
     (tmp_path / "usr/lib/aarch64-linux-gnu/libgbm.so.1").unlink()
     with pytest.raises(gb.GlibcBaseError, match="missing usr/lib/aarch64-linux-gnu/libgbm"):
         gb.check_tree(tmp_path, arch, "26.1.6")
@@ -246,6 +296,8 @@ def test_manifest_text():
     assert "glibc=2.36\n" in text
     assert "mesa=26.1.6 gallium=lima,kmsro llvm=no\n" in text
     assert "sha256=" + "d" * 64 + "\n" in text
+    assert f"sdl2={gb.SDL2_VERSION} sha512={gb.SDL2_SHA512}\n" in text
+    assert "sdl2_options=" + " ".join(gb.SDL2_OPTIONS) + "\n" in text
     assert "libc6=2.36-9 armhf " + "c" * 64 + "\n" in text
     assert gb.manifest_path("armhf") == ROOT / "rootfs/glibc/manifest-armhf.txt"
 
