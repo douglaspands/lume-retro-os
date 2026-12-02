@@ -14,8 +14,17 @@ board="${LUME_BOARD:-}"
 
 export CFW_NAME="Lume"
 export CFW_VERSION="${VERSION_ID:-unknown}"
-# no glibc on Lume (musl): the PortMaster app hides the ports that declare a minimum glibc
-export CFW_GLIBC="0.0.0"
+# The glibc of the console's glibc base (psp-n64-portmaster D7): read at every port start from
+# the base's VERSION, which exists only inside the namespace lume-glibc opens for a glibc port
+# (the base mounted at /opt/lume-glibc); elsewhere (a musl port, the system) no glibc, 0.0.0.
+# LUME_GLIBC_BASE replaces /opt/lume-glibc for the tests.
+CFW_GLIBC="0.0.0"
+glibc_v=""
+{ read -r glibc_v <"${LUME_GLIBC_BASE:-/opt/lume-glibc}/VERSION"; } 2>/dev/null || :
+case "$glibc_v" in
+[0-9]*.[0-9]*) case "$glibc_v" in *[!0-9.]*) ;; *) CFW_GLIBC="$glibc_v" ;; esac ;;
+esac
+export CFW_GLIBC
 export DEVICE_KERNEL_VERSION="$(uname -r 2>/dev/null | cut -d- -f1)"
 
 case "$board" in
@@ -82,4 +91,4 @@ for tier in 1 2 4; do
   [ "$DEVICE_RAM" -ge "$tier" ] && caps="$caps ${tier}gb"
 done
 export DEVICE_CAPABILITIES="$caps"
-unset board mem_kb modes mode caps i tier
+unset board mem_kb modes mode caps i tier glibc_v

@@ -2544,4 +2544,6 @@ def test_udev_rule_links_the_persona_like_arkos():
     assert "-o lume-persona persona.c" in apkbuild
     assert '"$pkgdir"/usr/libexec/lume/lume-persona' in apkbuild
     port_run = (REPO_ROOT / "aports/lume-games/files/usr/libexec/lume/port-run").read_text()
-    assert 'exec "$PERSONA" arkos "${LUME_BASH:-/bin/bash}" "$rom"' in port_run
+    # the command is bash on the script, behind lume-glibc run for a glibc port (psp-n64 D7)
+    assert 'set -- "${LUME_BASH:-/bin/bash}" "$rom"' in port_run
+    assert 'exec "$PERSONA" arkos "$@"' in port_run
