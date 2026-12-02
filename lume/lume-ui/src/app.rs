@@ -127,8 +127,10 @@ pub enum SetRow {
     Bluetooth,
     Language,
     Theme,
-    /// display options: the battery's percent
+    /// display options: the battery's percent, Show clock
     Display,
+    /// "Set the time" (launcher-adjustments 3.3): date and time fields, a vertical confirmation
+    SetTime,
     Volume,
     Brightness,
     System,
@@ -137,6 +139,93 @@ pub enum SetRow {
     /// the game lists' actions: Update lists (A)
     Games,
 }
+
+/// "Set the time" (launcher-adjustments 3.1, 3.3): the fields year, month, day, hour and
+/// minute (the same order in every language), and the focused one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeEdit {
+    /// year, month (1-12), day, hour (0-23), minute
+    pub v: [i32; 5],
+    pub field: usize,
+}
+
+/// (lowest, highest, L1/R1 jump) of each field; the day's highest is the month's length.
+const TIME_FIELDS: [(i32, i32, i32); 5] = [(2025, 2099, 10), (1, 12, 3), (1, 31, 7), (0, 23, 6), (0, 59, 10)];
+
+fn days_in(year: i32, month: i32) -> i32 {
+    match month {
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+impl TimeEdit {
+    /// The local time of `epoch`, the year kept in the fields' range (a clock never set reads
+    /// the build date or 1970).
+    pub fn at(epoch: i64) -> TimeEdit {
+        let tm = local_tm(epoch);
+        let y = (tm.tm_year + 1900).clamp(TIME_FIELDS[0].0, TIME_FIELDS[0].1);
+        let mut t = TimeEdit { v: [y, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min], field: 0 };
+        t.v[2] = t.v[2].min(days_in(t.v[0], t.v[1]));
+        t
+    }
+
+    /// ▲▼ (`by` ±1) or L1/R1 (± the field's jump): the year stops at its ends, the others wrap;
+    /// the day follows the month's length.
+    pub fn change(&mut self, by: i32) {
+        let f = self.field;
+        let (lo, hi, _) = TIME_FIELDS[f];
+        let hi = if f == 2 { days_in(self.v[0], self.v[1]) } else { hi };
+        self.v[f] = if f == 0 { (self.v[0] + by).clamp(lo, hi) } else { lo + (self.v[f] - lo + by).rem_euclid(hi - lo + 1) };
+        self.v[2] = self.v[2].min(days_in(self.v[0], self.v[1]));
+    }
+
+    pub fn jump(&self) -> i32 {
+        TIME_FIELDS[self.field].2
+    }
+
+    /// "2026-12-02  21:40", the confirmation's line.
+    pub fn text(&self) -> String {
+        let v = self.v;
+        format!("{}-{:02}-{:02}  {:02}:{:02}", v[0], v[1], v[2], v[3], v[4])
+    }
+
+    /// The fields as seconds since the epoch, in the local zone (mktime).
+    pub fn epoch(&self) -> Option<u64> {
+        let v = self.v;
+        // SAFETY: mktime reads and normalizes the given struct only
+        let t = unsafe {
+            let mut tm: libc::tm = std::mem::zeroed();
+            tm.tm_year = v[0] - 1900;
+            tm.tm_mon = v[1] - 1;
+            tm.tm_mday = v[2];
+            tm.tm_hour = v[3];
+            tm.tm_min = v[4];
+            tm.tm_isdst = -1;
+            libc::mktime(&mut tm)
+        };
+        u64::try_from(t).ok()
+    }
+}
+
+fn local_tm(epoch: i64) -> libc::tm {
+    // SAFETY: localtime_r only writes the given struct
+    unsafe {
+        let t = epoch as libc::time_t;
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&t, &mut tm);
+        tm
+    }
+}
+
+fn now_epoch() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// How long the clock waits for the service's answer to "Set the time".
+const TIME_ANSWER: Duration = Duration::from_secs(10);
 
 /// Unused space after ROMS below this is the partition alignment, not worth a line.
 const SPARE_MIN: u64 = 256 << 20;
@@ -244,6 +333,9 @@ enum ConfirmKind {
     /// "Optimize now" of the Card panel: the request on the card, then a restart (15.4);
     /// Cancel and B close it, back to the panel (no system menu behind it)
     Optimize,
+    /// "Set the time" (3.3): the request to the clock service; Cancel and B go back to the
+    /// fields as they were
+    SetTime,
 }
 
 /// The items of the system menu, in order.
@@ -348,6 +440,19 @@ pub struct App<S: SystemAdapter> {
     pub card_info: Option<CardPanel>,
     /// the request folder of lume-card (/run/lume/card)
     pub card_run: PathBuf,
+    /// the clock (launcher-adjustments 3.3): the mark of a real time source was seen (the
+    /// clock shows only with it), read at the start, each minute and after "Set the time"
+    pub clock_mark: bool,
+    /// a fixed "HH:MM" for the tests and the ruler (None: the local time)
+    pub clock_fixed: Option<String>,
+    /// the clock text last drawn: the minute tick redraws only when it changes
+    clock_drawn: std::cell::RefCell<Option<String>>,
+    /// "Set the time": the fields being edited (None: the panel only shows the time now)
+    pub time_edit: Option<TimeEdit>,
+    /// the request folder of the clock service (/run/lume/clock)
+    pub clock_run: PathBuf,
+    /// a time request waits for the service's answer since then
+    time_asked: Option<Instant>,
     level: BTreeMap<&'static str, u8>,
     /// cover texture and the part of it that is the image
     thumbs: Lru<GameRef, (TextureId, Rect)>,
@@ -472,6 +577,12 @@ impl<S: SystemAdapter> App<S> {
             info: None,
             card_info: None,
             card_run: lume_core::cardreq::request_dir(),
+            clock_mark: false,
+            clock_fixed: None,
+            clock_drawn: std::cell::RefCell::new(None),
+            time_edit: None,
+            clock_run: lume_core::clock::request_dir(),
+            time_asked: None,
             level: BTreeMap::new(),
             thumbs: Lru::new(cache),
             free_list: Vec::new(),
@@ -503,6 +614,7 @@ impl<S: SystemAdapter> App<S> {
         app.battery = app.sys.battery();
         app.check_low_battery();
         app.network = app.sys.network();
+        app.clock_mark = app.clock_was_set();
         app.write_level_colors();
         app.build_dock();
         if let Some(st) = State::load(&app.runtime) {
@@ -752,6 +864,19 @@ impl<S: SystemAdapter> App<S> {
                 if self.waiting_for_ssh_code() && self.ssh_code().is_some() {
                     redraw = true;
                 }
+                if self.poll_time(now) {
+                    redraw = true;
+                }
+                // the clock: a new minute (or the mark come or gone) is a new frame
+                if self.settings.show_clock {
+                    // (not re-read at the 60 fps of an animation)
+                    if self.anim.is_none() {
+                        self.clock_mark = self.clock_was_set();
+                    }
+                    if self.clock_text() != *self.clock_drawn.borrow() {
+                        redraw = true;
+                    }
+                }
                 if let Some((t, _)) = self.anim {
                     if now.duration_since(t).as_millis() as f64 >= self.theme.num("anim_ms") {
                         self.anim = None;
@@ -909,8 +1034,13 @@ impl<S: SystemAdapter> App<S> {
         if let Some((_, t)) = &self.brightness_bar {
             min(t.saturating_duration_since(now));
         }
-        if self.on_system_row() || self.waiting_for_ssh_code() {
+        if self.on_system_row() || self.waiting_for_ssh_code() || self.time_asked.is_some() {
             min(Duration::from_millis(1000));
+        }
+        // the clock on screen: one wake-up at the next minute (only with the screen on: a
+        // sleeping launcher returned above)
+        if self.clock_text().is_some() && self.clock_fixed.is_none() {
+            min(Duration::from_millis(60_000 - (now_epoch().rem_euclid(60) as u64) * 1000 + 50));
         }
         w
     }
@@ -1053,7 +1183,7 @@ impl<S: SystemAdapter> App<S> {
     /// (left and right do nothing, D8) and B goes back to the menu.
     fn system_input(&mut self, mut m: SystemMenu, a: Action) -> Option<SystemMenu> {
         if let Some(mut c) = m.confirm {
-            let alone = c.kind == ConfirmKind::Optimize;
+            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::SetTime);
             match a {
                 Action::Up => c.focus = 0,
                 Action::Down => c.focus = 1,
@@ -1073,6 +1203,7 @@ impl<S: SystemAdapter> App<S> {
                                     self.toast_key("card_optimize_fail");
                                 }
                             },
+                            ConfirmKind::SetTime => self.request_time(),
                         }
                         return None;
                     }
@@ -1568,7 +1699,7 @@ impl<S: SystemAdapter> App<S> {
         if self.sys.bluetooth_present() {
             v.push(SetRow::Bluetooth);
         }
-        v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::Volume, SetRow::Brightness, SetRow::System, SetRow::Card, SetRow::Games]);
+        v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::SetTime, SetRow::Volume, SetRow::Brightness, SetRow::System, SetRow::Card, SetRow::Games]);
         v
     }
 
@@ -1686,8 +1817,10 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Wifi if self.settings.ssh_wifi => vec![PanelRow::Toggle, PanelRow::Action],
             SetRow::Wifi => vec![PanelRow::Toggle],
             SetRow::Games => vec![PanelRow::Action],
-            // Optimize now, Check on next boot
+            // Optimize now
             SetRow::Card => vec![PanelRow::Action],
+            // the fields: their own keys (time_input) while the panel has the focus
+            SetRow::SetTime => vec![PanelRow::Action],
             _ => Vec::new(),
         }
     }
@@ -1825,6 +1958,10 @@ impl<S: SystemAdapter> App<S> {
         let row = rows[self.settings_focus];
         let lines = self.panel_rows(row);
         let dir = if a == Action::Left { -1 } else { 1 };
+        if row == SetRow::SetTime && self.panel_focus.is_some() {
+            self.time_input(a);
+            return;
+        }
         if let Some(pf) = self.panel_focus {
             if lines.is_empty() {
                 self.panel_focus = None;
@@ -1867,9 +2004,108 @@ impl<S: SystemAdapter> App<S> {
             // the list wraps: down on the last item goes to the first, up on the first to the last
             Action::Up => self.settings_focus = (self.settings_focus + rows.len() - 1) % rows.len(),
             Action::Down => self.settings_focus = (self.settings_focus + 1) % rows.len(),
-            Action::A | Action::Right if !lines.is_empty() => self.panel_focus = Some(self.panel_start(row)),
+            Action::A | Action::Right if !lines.is_empty() => {
+                self.panel_focus = Some(self.panel_start(row));
+                if row == SetRow::SetTime {
+                    self.time_edit = Some(TimeEdit::at(now_epoch()));
+                }
+            }
             _ => {}
         }
+    }
+
+    /// The keys of "Set the time" (3.1): ▲▼ change the focused field, ◀▶ move between the
+    /// fields (wrapping), L1/R1 jump, A asks the vertical confirmation, B leaves the fields.
+    fn time_input(&mut self, a: Action) {
+        let Some(mut t) = self.time_edit else {
+            self.panel_focus = None;
+            return;
+        };
+        match a {
+            Action::B => {
+                self.time_edit = None;
+                self.panel_focus = None;
+                return;
+            }
+            Action::Up => t.change(1),
+            Action::Down => t.change(-1),
+            Action::R1 => t.change(t.jump()),
+            Action::L1 => t.change(-t.jump()),
+            Action::Left => t.field = (t.field + 4) % 5,
+            Action::Right => t.field = (t.field + 1) % 5,
+            Action::A => self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind: ConfirmKind::SetTime, focus: 1 }) }),
+            _ => {}
+        }
+        self.time_edit = Some(t);
+    }
+
+    /// "Set" confirmed: the request to the clock service (lume-clock set <epoch> manual); the
+    /// answer comes in its status file, read on the ticks.
+    fn request_time(&mut self) {
+        let Some(epoch) = self.time_edit.and_then(|t| t.epoch()) else { return };
+        match lume_core::clock::request_at(&self.clock_run, epoch) {
+            Ok(()) => {
+                self.time_asked = Some(Instant::now());
+                self.time_edit = None;
+                self.panel_focus = None;
+            }
+            Err(e) => {
+                lume_core::log::line("lume-ui", &format!("time request not written: {e}"));
+                self.toast_key("time_fail");
+            }
+        }
+    }
+
+    /// The answer to "Set the time" (each tick while one waits): true when it came.
+    fn poll_time(&mut self, now: Instant) -> bool {
+        let Some(asked) = self.time_asked else { return false };
+        match lume_core::clock::read_status_at(&self.clock_run) {
+            Some(lume_core::clock::Status::Ok(_)) => {
+                self.time_asked = None;
+                self.clock_mark = self.clock_was_set();
+                self.toast_key("time_done");
+                true
+            }
+            Some(lume_core::clock::Status::Fail(why)) => {
+                lume_core::log::line("lume-ui", &format!("time not set: {why}"));
+                self.time_asked = None;
+                self.toast_key("time_fail");
+                true
+            }
+            None if now.duration_since(asked) >= TIME_ANSWER => {
+                lume_core::log::line("lume-ui", "time not set: no answer from the clock service");
+                self.time_asked = None;
+                self.toast_key("time_fail");
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The clock's text, or None when it is off or the time was never set by a real source.
+    pub fn clock_text(&self) -> Option<String> {
+        if !self.settings.show_clock || !self.clock_mark {
+            return None;
+        }
+        Some(self.clock_fixed.clone().unwrap_or_else(|| {
+            let tm = local_tm(now_epoch());
+            format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+        }))
+    }
+
+    /// The clock at `x` in the header (19.2 px bold, `fg`, its top at 1 em: the battery's
+    /// line), position B of 3.1; returns where what follows it starts (x without a clock).
+    fn draw_clock(&self, c: &mut dyn Canvas, w: i32, x: i32) -> i32 {
+        let Some(t) = self.clock_text() else {
+            *self.clock_drawn.borrow_mut() = None;
+            return x;
+        };
+        let em = w as f32 / 40.0;
+        let px = self.theme.num("status_px") as f32 * em;
+        let tw = c.text_width_bold(&t, px);
+        c.text_bold(&t, x, em.round() as i32, px, self.theme.color("fg"), Align::Left, tw + 1);
+        *self.clock_drawn.borrow_mut() = Some(t);
+        x + tw + (1.05 * em).round() as i32
     }
 
     /// Frees the textures the cache let go (call with the canvas before drawing).
@@ -2212,6 +2448,8 @@ impl<S: SystemAdapter> App<S> {
         c.text(&sub, w / 2, name_y + (2.62 * em).round() as i32, sub_px, th.color("muted"), Align::Center, w - 2 * em as i32);
         // status bar: the battery at the top right (regular weight here, as the prototype)
         self.draw_status_battery(c, w);
+        // the clock at the top left (3.1, position B), the battery's mirror (1.75 em in)
+        self.draw_clock(c, w, (1.75 * em).round() as i32);
         // the Fn button opens the system menu (D19): the third hint, after ◀▶ and A
         self.draw_hints(c, w, h, &[(NAV_LR, self.tr("hint_navigate")), ("A", self.tr("hint_select")), ("Fn", self.tr("hint_menu"))]);
     }
@@ -2406,7 +2644,9 @@ impl<S: SystemAdapter> App<S> {
                 let right = if batt_x < w - e(1.75) { batt_x - e(1.0) } else { w - e(1.75) };
                 c.text(&format!("“{filter}”"), right, e(1.0), status_px, th.color("accent"), Align::Right, right - w / 2 - e(1.0));
             }
-            c.text_bold(&title, e(1.75), e(0.7), title_px, th.color("fg"), Align::Left, w / 2 - e(2.75));
+            // the clock first (3.1, position B): the title moves right
+            let tx = self.draw_clock(c, w, e(1.75));
+            c.text_bold(&title, tx, e(0.7), title_px, th.color("fg"), Align::Left, w / 2 - e(1.0) - tx);
             if !items.is_empty() {
                 let count = format!("{} / {}", focus + 1, items.len());
                 let cw = c.text_width_medium(&count, status_px);
@@ -2508,7 +2748,12 @@ impl<S: SystemAdapter> App<S> {
         // the battery keeps its spot; the bar ends 1 em before it (the whole width without one)
         let batt_x = self.draw_status_battery(c, w);
         let right = if batt_x < w - e(1.75) { batt_x - e(1.0) } else { w - e(1.0) };
-        let field = Rect::new(e(1.0), e(0.5), right - e(1.0), e(2.4));
+        // the clock before the bar (3.1, position B), the bar starts after it
+        let left = match self.clock_text() {
+            Some(_) => self.draw_clock(c, w, e(1.75)) - e(0.05),
+            None => e(1.0),
+        };
+        let field = Rect::new(left, e(0.5), right - left, e(2.4));
         c.fill(field, th.em("radius_item", w).min(field.h / 2), th.color("panel_bg_opaque"));
         let count_txt = self.games_count(count);
         let cw = c.text_width(&count_txt, status_px);
@@ -2833,6 +3078,7 @@ impl<S: SystemAdapter> App<S> {
                     ConfirmKind::Restart => (self.tr("restart"), self.tr("restart_title"), self.tr("restart_ask")),
                     ConfirmKind::PowerOff => (self.tr("power_off"), self.tr("power_title"), self.tr("power_ask")),
                     ConfirmKind::Optimize => (self.tr("card_optimize_yes"), self.tr("card_trim_now"), self.tr("card_optimize_ask")),
+                    ConfirmKind::SetTime => (self.tr("time_apply"), self.tr("set_time"), self.time_edit.map(|t| t.text()).unwrap_or_default()),
                 };
                 let rows = [plain(action), plain(self.tr("cancel"))];
                 self.draw_sheet(c, w, h, Cover::None, &title, &ask, &rows, conf.focus);
@@ -3149,6 +3395,7 @@ impl<S: SystemAdapter> App<S> {
             }
             // two switches inside (15.6): no single value to show in the list
             SetRow::Display => (self.tr("display"), String::new()),
+            SetRow::SetTime => (self.tr("set_time"), String::new()),
             SetRow::Volume => (self.tr("volume"), pct("volume")),
             SetRow::Brightness => (self.tr("brightness"), pct("brightness")),
             SetRow::System => (self.tr("system"), String::new()),
@@ -3181,7 +3428,9 @@ impl<S: SystemAdapter> App<S> {
         // header
         let title_px = ef(1.4);
         let batt_x = self.draw_status_battery(c, w);
-        c.text_bold(&self.tr("settings"), e(1.4), e(0.5625), title_px, th.color("fg"), Align::Left, batt_x - e(2.4));
+        // the clock first (3.1, position B), on the battery's line; the title moves right
+        let tx = self.draw_clock(c, w, e(1.4));
+        c.text_bold(&self.tr("settings"), tx, e(0.5625), title_px, th.color("fg"), Align::Left, batt_x - e(1.0) - tx);
         // the list and the panel: as far under the header line (the title's 1.4 em at 0.5625 em,
         // Roboto's line 1.172 of the size: the battery ends there too) as they end above the
         // hints' chips (1.9 em from the bottom): 0.894 em both (user's request, 2026-11-15;
@@ -3393,6 +3642,42 @@ impl<S: SystemAdapter> App<S> {
                     note = Some(("card_spare_note", false));
                 }
             }
+            SetRow::SetTime => {
+                // "Date" and "Time" (labels muted, at the lines' size), their fields at the right,
+                // 1.5 em bold, the focused one in a `sel_bg` box (3.1 table: rows 1.87 em tall
+                // every 2.12 em, fields 0.45 em of padding a side)
+                let t = self.time_edit.unwrap_or_else(|| TimeEdit::at(now_epoch()));
+                let editing = self.panel_focus.is_some() && self.time_edit.is_some();
+                let vpx = ef(1.5);
+                let (row_h, row_pitch, fpad) = (e(1.87), ef(2.12), ef(0.45));
+                let sel_r = th.em("radius_item", w);
+                for (label, fields, sep) in [("time_date", &[0usize, 1, 2][..], "-"), ("time_time", &[3usize, 4][..], ":")] {
+                    let ry = y.round() as i32;
+                    let ty = ry + ((row_h as f32 - vpx * 1.172) / 2.0).round() as i32;
+                    c.text(&self.tr(label), inner.x + pad_x, ry + ((row_h as f32 - px * 1.172) / 2.0).round() as i32, px, th.color("muted"), Align::Left, inner.w / 3);
+                    // right to left from the inner edge
+                    let mut right = inner.right() as f32;
+                    for (k, &f) in fields.iter().enumerate().rev() {
+                        let text = if f == 0 { t.v[0].to_string() } else { format!("{:02}", t.v[f]) };
+                        let tw = c.text_width_bold(&text, vpx) as f32;
+                        let bx = right - tw - 2.0 * fpad;
+                        let focused = editing && t.field == f;
+                        if focused {
+                            c.fill(Rect::new(bx.round() as i32, ry, (tw + 2.0 * fpad).round() as i32, row_h), sel_r, th.color("sel_bg"));
+                        }
+                        c.text_bold(&text, (bx + fpad).round() as i32, ty, vpx, th.color(if focused { "sel_fg" } else { "fg" }), Align::Left, tw as i32 + 1);
+                        right = bx;
+                        if k > 0 {
+                            let sw = c.text_width_bold(sep, vpx) as f32;
+                            right -= sw;
+                            c.text_bold(sep, right.round() as i32, ty, vpx, th.color("fg"), Align::Left, sw as i32 + 1);
+                        }
+                    }
+                    y += row_pitch;
+                }
+                y += ef(0.3);
+                note = Some((if editing { "time_note" } else { "time_open" }, false));
+            }
             SetRow::Games => {
                 // its actions as the panel's lines; one for now (A runs it)
                 line(self, c, y, &self.tr("update_lists"), Some(""), true, false, false);
@@ -3429,6 +3714,12 @@ impl<S: SystemAdapter> App<S> {
         // enter, or an action), B Back; in the panel, those of the focused line
         let mut hints = Vec::new();
         let lines = self.panel_rows(row);
+        if row == SetRow::SetTime && pf.is_some() {
+            // the fields' keys (3.1): ▲▼ Change, ◀▶ Field, A Set time, B Cancel
+            let keys = [(NAV_UD, self.tr("hint_change")), (NAV_LR, self.tr("hint_field")), ("A", self.tr("time_apply")), ("B", self.tr("cancel"))];
+            self.draw_hints(c, w, h, &keys);
+            return;
+        }
         match pf.and_then(|f| lines.get(f).copied()) {
             None => {
                 hints.push((NAV_UD, self.tr("hint_navigate")));

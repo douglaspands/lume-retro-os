@@ -887,6 +887,13 @@ fn settings_panel_text_is_one_size_on_every_item() {
         let list_h = cv.texts.iter().find(|(_, r)| r.x < 100 && r.y > 40 && r.y < 400).map(|(_, r)| r.h).unwrap();
         // the panel's texts under its title (and above the hints): all the list's size
         let sizes: Vec<_> = cv.texts.iter().filter(|(_, r)| r.x > 280 && r.y > 75 && r.y < 430).map(|(t, r)| (t.clone(), r.h)).collect();
+        // the one exception: the date and time fields of "Set the time", 24 px bold in the
+        // approved 3.1 table (their labels and note keep the list's size)
+        let sizes: Vec<_> = if row == SetRow::SetTime {
+            sizes.into_iter().filter(|(t, _)| !t.chars().all(|ch| ch.is_ascii_digit() || ch == '-' || ch == ':')).collect()
+        } else {
+            sizes
+        };
         assert!(sizes.iter().all(|(_, h)| *h == list_h), "{row:?}: {sizes:?} vs {list_h}");
     }
 }
@@ -2770,4 +2777,223 @@ fn layouts_fit_three_resolutions() {
         assert!(canvas.clipped.is_empty(), "search {w}x{h}: cut {:?}", canvas.clipped);
         let _ = canvas.size();
     }
+}
+
+// ---- the clock and "Set the time" (launcher-adjustments 3.3) ----
+
+/// A card whose time was set by a real source (the 3.2 mark), the clock fixed at 14:35.
+fn clock_app(c: &Card) -> App<FakeSystem> {
+    fs::create_dir_all(c.root.join("storage/system")).unwrap();
+    fs::write(c.root.join("storage/system/clock-set"), "manual 1795000000\n").unwrap();
+    let mut a = app(c, FakeSystem { batt: Some((82, false)), ..Default::default() });
+    a.clock_fixed = Some("14:35".into());
+    a
+}
+
+fn clock_rect(cv: &FakeCanvas) -> Option<lume_ui::canvas::Rect> {
+    cv.texts.iter().find(|(t, r)| t == "14:35" && r.y < 40).map(|(_, r)| *r)
+}
+
+#[test]
+fn clock_top_left_on_every_screen_and_the_title_moves_right() {
+    let c = card("clock-place", 3, false);
+    let mut a = clock_app(&c);
+    let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.0;
+    // the Dock: 1.75 em in, on the battery's line (19.2 px)
+    let cv = draw_texts(&mut a);
+    let r = clock_rect(&cv).expect("clock on the Dock");
+    let batt = cv.texts.iter().find(|(t, _)| t == "82%").map(|(_, r)| *r).unwrap();
+    assert!(near(r.x, 28.0) && r.y == batt.y && near(r.h, 19.2), "dock {r:?} battery {batt:?}");
+    // the game list: the same spot, the list name after it (0.75 em before was 28 px)
+    go_dock(&mut a, DockItem::System(1));
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    let r = clock_rect(&cv).expect("clock on the list");
+    assert!(near(r.x, 28.0) && r.y == batt.y, "grid {r:?}");
+    let clock_end = r.right();
+    let title = cv.texts.iter().find(|(t, tr)| tr.y < 30 && tr.x > clock_end && tr.x < 320 && t != "82%").map(|(_, r)| *r).unwrap();
+    assert!(title.x >= r.right() + 15 && title.x <= r.right() + 18, "title after the clock: {title:?}");
+    // the search bar starts after it
+    press(&mut a, Action::X);
+    let cv = draw_texts(&mut a);
+    let r = clock_rect(&cv).expect("clock on the search");
+    let bar = cv.fills.iter().find(|(f, col)| *col == a.theme.color("panel_bg_opaque") && f.y < 20 && f.w > 200).map(|(f, _)| *f).unwrap();
+    assert!(bar.x > r.right(), "search bar {bar:?} after the clock {r:?}");
+    press(&mut a, Action::B);
+    press(&mut a, Action::B);
+    // the Settings: 1.4 em in, the title after it
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    let r = clock_rect(&cv).expect("clock on the Settings");
+    assert!(near(r.x, 22.4), "settings {r:?}");
+    let title = cv.texts.iter().find(|(t, _)| t == "Settings").map(|(_, r)| *r).unwrap();
+    assert!(title.x > r.right(), "title {title:?}");
+}
+
+#[test]
+fn clock_hidden_when_off_or_never_set() {
+    let c = card("clock-hide", 3, false);
+    // no mark: no clock, the title where it always was, nothing wakes the loop for it
+    let mut a = app(&c, FakeSystem::default());
+    a.clock_fixed = Some("14:35".into());
+    assert!(a.settings.show_clock);
+    assert!(clock_rect(&draw_texts(&mut a)).is_none());
+    assert_eq!(a.wait(), None);
+    // with the mark it shows; "Show clock" off hides it
+    let mut a = clock_app(&c);
+    assert!(clock_rect(&draw_texts(&mut a)).is_some());
+    a.settings.show_clock = false;
+    assert!(clock_rect(&draw_texts(&mut a)).is_none());
+}
+
+#[test]
+fn clock_wakes_the_loop_once_a_minute_and_redraws_on_a_new_minute() {
+    let c = card("clock-minute", 3, false);
+    let mut a = clock_app(&c);
+    a.clock_fixed = None;
+    draw_texts(&mut a);
+    let w = a.wait().expect("the next minute");
+    assert!(w <= Duration::from_millis(60_050) && w > Duration::ZERO, "{w:?}");
+    // the same minute: no new frame for the clock
+    assert!(!a.handle(Ev::Tick));
+    // the text changed (a new minute): a new frame
+    a.clock_fixed = Some("00:00".into());
+    assert!(a.handle(Ev::Tick));
+    draw_texts(&mut a);
+    assert!(!a.handle(Ev::Tick));
+}
+
+/// The Settings on "Set the time", fields opened.
+fn open_set_time(a: &mut App<FakeSystem>) {
+    go_dock(a, DockItem::Settings);
+    press(a, Action::A);
+    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::SetTime).unwrap();
+    press(a, Action::A);
+}
+
+#[test]
+fn set_time_item_after_display_with_its_fields() {
+    let c = card("settime-fields", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    let rows = a.set_rows();
+    let i = rows.iter().position(|r| *r == SetRow::SetTime).unwrap();
+    assert_eq!(rows[i - 1], SetRow::Display);
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    a.settings_focus = i;
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Set the time") && cv.has_text("Date") && cv.has_text("Time") && cv.has_text("A to open"));
+    press(&mut a, Action::A);
+    let t = a.time_edit.expect("the fields open on A");
+    assert_eq!(t.field, 0, "the year first");
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text(&t.v[0].to_string()) && cv.texts.iter().any(|(s, _)| s.starts_with("▲▼ change the value")));
+    assert!(cv.has_text("Change") && cv.has_text("Field") && cv.has_text("Set time") && cv.has_text("Cancel"));
+    // the focused field in a sel_bg box, inside the panel
+    let sel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("sel_bg") && r.x > 400 && r.y < 120).map(|(r, _)| *r).expect("focused field");
+    assert!(sel.right() <= 610 && sel.h >= 29 && sel.h <= 31, "{sel:?}");
+    // B leaves the fields
+    press(&mut a, Action::B);
+    assert!(a.time_edit.is_none() && a.panel_focus.is_none());
+}
+
+#[test]
+fn set_time_keys_wrap_clamp_and_follow_the_month() {
+    use lume_ui::app::TimeEdit;
+    let mut t = TimeEdit { v: [2026, 1, 31, 23, 59], field: 0 };
+    t.change(1000);
+    assert_eq!(t.v[0], 2099, "the year stops at 2099");
+    t.change(-1000);
+    assert_eq!(t.v[0], 2025, "and at 2025");
+    t.v[0] = 2028;
+    t.field = 1;
+    t.change(1); // January 31 -> February: the day follows (2028 is a leap year)
+    assert_eq!((t.v[1], t.v[2]), (2, 29));
+    t.change(-2); // February -> December, wrapping
+    assert_eq!(t.v[1], 12);
+    t.field = 3;
+    t.change(1);
+    assert_eq!(t.v[3], 0, "the hour wraps");
+    t.field = 4;
+    t.change(1);
+    assert_eq!(t.v[4], 0, "the minute wraps");
+    assert_eq!(t.jump(), 10);
+    t.field = 2;
+    t.v[2] = 31;
+    t.change(1);
+    assert_eq!(t.v[2], 1, "the day wraps in its month");
+    assert_eq!(TimeEdit { v: [2026, 12, 2, 21, 40], field: 0 }.text(), "2026-12-02  21:40");
+    // the local time back from the fields
+    let e = TimeEdit { v: [2026, 12, 2, 21, 40], field: 0 }.epoch().unwrap();
+    assert_eq!(TimeEdit::at(e as i64).v, [2026, 12, 2, 21, 40]);
+}
+
+#[test]
+fn set_time_asks_then_requests_and_shows_the_answer() {
+    let c = card("settime-request", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    let run = c.root.join("clockrun");
+    fs::create_dir_all(&run).unwrap();
+    a.clock_run = run.clone();
+    open_set_time(&mut a);
+    a.time_edit = Some(lume_ui::app::TimeEdit { v: [2026, 12, 2, 21, 40], field: 4 });
+    // ▲ on the minute, ◀ to the hour, ▼: 20:41
+    press(&mut a, Action::Up);
+    press(&mut a, Action::Left);
+    press(&mut a, Action::Down);
+    assert_eq!(a.time_edit.unwrap().v, [2026, 12, 2, 20, 41]);
+    // R1 jumps the hour by 6
+    press(&mut a, Action::R1);
+    assert_eq!(a.time_edit.unwrap().v[3], 2);
+    press(&mut a, Action::L1);
+    // A: the vertical confirmation, Cancel focused, the new date and time under the title
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("2026-12-02  20:41") && cv.has_text("Set time") && cv.has_text("Cancel"));
+    // Cancel: back to the fields as they were, nothing written
+    press(&mut a, Action::A);
+    assert_eq!(a.time_edit.unwrap().v, [2026, 12, 2, 20, 41]);
+    assert!(!run.join("set").exists());
+    assert!(!draw_texts(&mut a).has_text("System menu"));
+    // Up, A: the request with the epoch of the fields
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    let want = lume_ui::app::TimeEdit { v: [2026, 12, 2, 20, 41], field: 0 }.epoch().unwrap();
+    assert_eq!(fs::read_to_string(run.join("set")).unwrap(), format!("{want}\n"));
+    assert!(a.time_edit.is_none() && a.panel_focus.is_none(), "back on the list");
+    assert!(a.wait().is_some_and(|w| w <= Duration::from_millis(1000)), "waiting for the answer");
+    // the service answers: the toast, the mark read, the clock appears
+    assert!(!a.handle(Ev::Tick));
+    fs::write(run.join("status"), format!("ok {want}\n")).unwrap();
+    fs::write(c.root.join("storage/system/clock-set"), format!("manual {want}\n")).unwrap();
+    assert!(a.handle(Ev::Tick));
+    a.clock_fixed = Some("14:35".into());
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Time set") && clock_rect(&cv).is_some());
+}
+
+#[test]
+fn set_time_without_the_service_or_refused_says_so() {
+    let c = card("settime-fail", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    // no service folder: the request is not written, the failure is said at once
+    a.clock_run = c.root.join("no-service");
+    open_set_time(&mut a);
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert!(draw_texts(&mut a).has_text("The time could not be set"));
+    assert!(a.time_edit.is_some(), "the fields stay");
+    // refused by the service
+    let run = c.root.join("clockrun");
+    fs::create_dir_all(&run).unwrap();
+    a.clock_run = run.clone();
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    fs::write(run.join("status"), "fail before the build date\n").unwrap();
+    assert!(a.handle(Ev::Tick));
+    assert!(draw_texts(&mut a).has_text("The time could not be set"));
 }

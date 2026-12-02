@@ -177,7 +177,7 @@ Regras desenhadas:
 - O relógio redesenha uma vez por minuto, só com a tela acesa (no protótipo, só quando o texto muda).
 - Textos nos três idiomas: "Mostrar relógio" / "Show clock" / "Mostrar reloj"; "Acertar a hora" / "Set the time" / "Ajustar la hora"; confirmação "Acertar" / "Set time" / "Ajustar".
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+| Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-02** |
 | :--- | :--- |
 | Posição escolhida pelo usuário (A, B ou C) | **B, canto superior esquerdo** (escolhida em 2026-11-18, vista no Dock e na grade) |
 

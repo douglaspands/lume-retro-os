@@ -103,7 +103,8 @@ pub fn epoch_in_range(epoch: u64) -> bool {
     (MIN_EPOCH..=MAX_EPOCH).contains(&epoch)
 }
 
-fn request_at(dir: &Path, epoch: u64) -> io::Result<()> {
+/// [`request_clock_set`] with the request folder given (the launcher's, movable in tests).
+pub fn request_at(dir: &Path, epoch: u64) -> io::Result<()> {
     if !epoch_in_range(epoch) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("epoch {epoch} out of range")));
     }
@@ -124,7 +125,8 @@ pub fn request_clock_set(epoch: u64) -> io::Result<()> {
     request_at(&request_dir(), epoch)
 }
 
-fn read_status_at(dir: &Path) -> Option<Status> {
+/// [`read_status`] with the request folder given.
+pub fn read_status_at(dir: &Path) -> Option<Status> {
     Status::parse(&fs::read_to_string(dir.join("status")).ok()?)
 }
 
