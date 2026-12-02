@@ -472,7 +472,8 @@ fn grid_matches_the_prototype_ruler() {
     let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.0;
     let title = a.lib.systems[1].name.clone();
     let t = canvas.texts.iter().find(|(s, _)| *s == title).unwrap().1;
-    assert!(near(t.x, 28.0) && near(t.y, 11.2) && near(t.h, 28.0), "title {t:?}");
+    // x 16 (1 em, the tiles' left edge) since the user pulled it left on 2026-12-02 (was 28.0)
+    assert!(near(t.x, 16.0) && near(t.y, 11.2) && near(t.h, 28.0), "title {t:?}");
     // the counter (2.3): its own line 418.7-441.7, right edge at 620.8, 19.2 px
     let count = canvas.texts.iter().find(|(s, _)| s == "2 / 12").unwrap().1;
     assert!(near(count.right(), 620.8) && near(count.h, 19.2) && count.y >= 418 && count.bottom() <= 442, "counter {count:?}");
@@ -2804,14 +2805,15 @@ fn clock_centered_on_every_screen_and_the_left_side_ends_before_it() {
     let r = clock_rect(&cv).expect("clock on the Dock");
     let batt = cv.texts.iter().find(|(t, _)| t == "82%").map(|(_, r)| *r).unwrap();
     assert!(centered(r) && r.y == batt.y && (r.h as f32 - 19.2).abs() <= 1.0, "dock {r:?} battery {batt:?}");
-    // the game list: the list name where it always was, limited to half the screen - 3.2 em
+    // the game list: the list name where it always was, ending 1 em before the clock
     go_dock(&mut a, DockItem::System(1));
     press(&mut a, Action::A);
     let cv = draw_texts(&mut a);
     let r = clock_rect(&cv).expect("clock on the list");
     assert!(centered(r) && r.y == batt.y, "grid {r:?}");
     let title = cv.texts.iter().find(|(t, tr)| tr.y < 30 && tr.x < 100 && t != "82%").map(|(_, r)| *r).unwrap();
-    assert!(title.x == 28 && title.right() <= 320 - 51, "title {title:?}");
+    // (at 1 em, the tiles' left edge, since 2026-12-02)
+    assert!(title.x == 16 && title.right() <= r.x - 16, "title {title:?}");
     // the search bar ends before it
     press(&mut a, Action::X);
     let cv = draw_texts(&mut a);

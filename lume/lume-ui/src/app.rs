@@ -2095,11 +2095,12 @@ impl<S: SystemAdapter> App<S> {
 
     /// The clock centered at the top (19.2 px bold, `fg`, its top at 1 em: the battery's
     /// line), position C of 3.1 (the user's choice, 2026-12-02, in place of B). Returns where
-    /// the left part of the header must end with the clock on screen (3.2 em before the middle,
-    /// or 1 em before a wider clock); None without a clock (the header keeps its own limits).
+    /// the left part of the header must end with the clock on screen: 1 em before it (measured
+    /// 2026-12-02 at 640x480: 251 px from the title's start, "Game Boy Advance" is 244 px in
+    /// Roboto Bold 28 px and fits whole; a wider name ends in "…"); None without a clock (the
+    /// header keeps its own limits).
     fn draw_clock(&self, c: &mut dyn Canvas, w: i32) -> Option<i32> {
         let em = w as f32 / 40.0;
-        let limit = w / 2 - (3.2 * em).round() as i32;
         let Some(t) = self.clock_text() else {
             *self.clock_drawn.borrow_mut() = None;
             return None;
@@ -2109,7 +2110,7 @@ impl<S: SystemAdapter> App<S> {
         let x = w / 2 - tw / 2;
         c.text_bold(&t, x, em.round() as i32, px, self.theme.color("fg"), Align::Left, tw + 1);
         *self.clock_drawn.borrow_mut() = Some(t);
-        Some(limit.min(x - em.round() as i32))
+        Some(x - em.round() as i32)
     }
 
     /// Frees the textures the cache let go (call with the canvas before drawing).
@@ -2649,8 +2650,10 @@ impl<S: SystemAdapter> App<S> {
                 c.text(&format!("“{filter}”"), right, e(1.0), status_px, th.color("accent"), Align::Right, right - w / 2 - e(1.0));
             }
             // the clock centered (3.1, position C): the title ends before it
+            // the title at 1 em, aligned with the tiles' left edge (the user, 2026-12-02: pulled
+            // left from 1.75 em, more room before the centered clock)
             let end = self.draw_clock(c, w).unwrap_or(w / 2 - e(1.0));
-            c.text_bold(&title, e(1.75), e(0.7), title_px, th.color("fg"), Align::Left, end - e(1.75));
+            c.text_bold(&title, e(1.0), e(0.7), title_px, th.color("fg"), Align::Left, end - e(1.0));
             if !items.is_empty() {
                 let count = format!("{} / {}", focus + 1, items.len());
                 let cw = c.text_width_medium(&count, status_px);
