@@ -49,6 +49,49 @@ def test_every_system_exists_in_the_catalog():
     assert not unknown, f"systems not in systems.json: {unknown}"
 
 
+def catalog_ids() -> set:
+    return {s["id"] for s in json.loads(CATALOG.read_text(encoding="utf-8"))["systems"]}
+
+
+# psp-n64-portmaster task 2.8: a new catalog system cannot be forgotten in a theme. The
+# themes with per system colors (lume, lume-marcas) have a table for every catalog system;
+# the others (Material, the card template) have none and paint every system with their
+# general icon_* tokens, so a new system needs nothing there. The image brings no icon file
+# (D7, tests/unit/test_launcher_stage.py): a system with no card logo shows its acronym.
+SHARE = THEME.parent.parent.parent
+COLORED = {"lume", "lume-marcas"}
+
+
+def image_themes() -> dict:
+    themes = {p.parent.name: p for p in (SHARE / "themes").glob("*/theme.toml")}
+    themes.update({p.parent.name: p for p in (SHARE / "theme-template").glob("*/theme.toml")})
+    return themes
+
+
+def test_the_theme_list_is_the_known_one():
+    # a new theme must be placed in COLORED or not, on purpose
+    assert sorted(image_themes()) == ["_lume-original", "lume", "lume-marcas", "material-dark", "material-light"]
+
+
+@pytest.mark.parametrize("theme", sorted(image_themes()))
+def test_every_catalog_system_is_covered_by_every_theme(theme):
+    data = tomllib.loads(image_themes()[theme].read_text(encoding="utf-8"))
+    systems = data.get("systems", {})
+    if theme in COLORED:
+        missing = sorted(catalog_ids() - set(systems))
+        assert not missing, (theme, "catalog systems with no [systems.*] table", missing)
+    else:
+        # general colors only: every system, old or new, gets the same icon_* tokens
+        assert not systems, (theme, sorted(systems))
+
+
+@pytest.mark.parametrize("system", ["n64", "psp"])
+def test_n64_and_psp_are_in_the_catalog_and_the_colored_themes(system):
+    assert system in catalog_ids()
+    assert system in system_tables()
+    assert system in marcas()["systems"]
+
+
 @pytest.mark.parametrize("system", sorted(system_tables()))
 def test_system_has_the_four_valid_colors(system):
     table = system_tables()[system]
