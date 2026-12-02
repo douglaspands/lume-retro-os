@@ -1080,7 +1080,7 @@ Pontos para a revisão:
 2. **Título cortado com o relógio C:** "PlayStation Portable" vira "PlayStation …" na lista só com o relógio no meio, como o "Game Boy Advance"; o `lume-ui` precisa fazer o mesmo corte (o nome inteiro continua no Dock).
 3. **Modelo de tema:** o `_lume-original` não traz as tabelas `[systems.*]` do Lume (nem as dos sistemas antigos); um tema feito a partir dele pinta todos os sistemas com as cores gerais. Mantido assim.
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+| Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-02** (cores como propostas: o N64 com o vermelho do NES e do GB, o PSP com o azul do PS1) |
 | :--- | :--- |
 
 Voltar: [Visão geral](visao-geral.md)
