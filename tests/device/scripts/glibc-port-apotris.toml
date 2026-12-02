@@ -1,0 +1,49 @@
+description = """glibc PortMaster port through the base (psp-n64-portmaster 4.1). Opens Apotris (a free GPL \
+port, the first of the ports list) from the launcher: port-run sees its glibc binary and runs it through \
+lume-glibc with the console's glibc slot. Checks that the game runs as game, inside its own mount \
+namespace with the base mounted read-only at /opt/lume-glibc, while the system's mount table has no trace \
+of it; then closes it with Fn+Start and checks that nothing of the base is left mounted. Needs the \
+Apotris port in /storage/roms/ports (lume dev roms push of a set that has it) and a build with the glibc \
+slot."""
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "reindex the ports"
+type = "sh"
+command = '''rc-service lume-index restart >/dev/null 2>&1; for i in $(seq 1 30); do grep -aq Apotris.sh /storage/system/lume/cache/index/ports.bin 2>/dev/null && exit 0; sleep 1; done; exit 1'''
+timeout = 60
+
+[[step]]
+name = "no base mounted before the port"
+type = "sh"
+command = '''! grep -q lume-glibc /proc/mounts'''
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open Apotris"
+type = "open_game"
+system = "ports"
+position = 1
+
+[[step]]
+name = "the glibc binary runs (Apotris.armhf or Apotris.aarch64)"
+type = "sh"
+command = '''for i in $(seq 1 60); do pidof Apotris.armhf Apotris.aarch64 >/dev/null && exit 0; sleep 1; done; exit 1'''
+timeout = 70
+
+[[step]]
+name = "it runs as game, the base read-only in its own namespace only"
+type = "sh"
+command = '''p=$(pidof Apotris.armhf Apotris.aarch64 | cut -d' ' -f1); [ -n "$p" ] || exit 1; [ "$(stat -c %U /proc/$p)" = game ] || exit 2; grep ' /opt/lume-glibc ' /proc/$p/mountinfo | grep -q ' ro[ ,]' || exit 3; grep -q lume-glibc /proc/mounts && exit 4; [ "$(readlink /proc/$p/ns/mnt)" != "$(readlink /proc/1/ns/mnt)" ] || exit 5; grep -q '^NoNewPrivs:[[:space:]]*1' /proc/$p/status || exit 6'''
+
+[[step]]
+name = "close it with Fn+Start"
+type = "close_game"
+
+[[step]]
+name = "nothing of the base is left"
+type = "sh"
+command = '''sleep 2; ! pidof Apotris.armhf Apotris.aarch64 >/dev/null && ! grep -q lume-glibc /proc/mounts && ! losetup -a 2>/dev/null | grep -q glibc'''
