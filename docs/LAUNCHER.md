@@ -1134,15 +1134,24 @@ Arquivos no cartão (`ROMS/system/card/`), cada um com o **número do boot em te
 |---|---|
 | `last-trim` | boot do último TRIM concluído |
 | `last-check` | boot que consumiu o último pedido de verificação |
-| `check-next-boot` | pedido de verificação (boot que o fez); o initramfs só testa se o arquivo existe e o apaga ao verificar |
+| `check-next-boot` | pedido de otimização completa (boot que o fez); o initramfs só testa se o arquivo existe e o apaga ao atendê-lo |
+| `last-trim-result` | resultado do último TRIM do boot, no formato do `status` (`ok <bytes>`, `ok` ou `fail <motivo>`) |
 
 Arquivo ausente ou com conteúdo inválido vale "nunca". Os caminhos seguem `LUME_RUN` (padrão
 `/run/lume`) e `LUME_STORAGE` (padrão `/storage`), movíveis nos testes.
 
-Cancelar a verificação não tem verbo: no painel Cartão do `lume-ui`, A de novo em "Verificar no
-próximo boot" apaga direto o arquivo `check-next-boot` da `ROMS` (e o pedido, se o serviço ainda
-não o pegou). O `lume-ui` também apaga o `status` antigo ao pedir um `trim`, para não ler a
-resposta da rodada anterior.
+**"Otimizar agora" (change `launcher-adjustments`, 15.4, opção (c) do usuário):** o painel
+Cartão do `lume-ui` pede confirmação ("Reiniciar e otimizar" em cima, Cancelar embaixo com o
+foco), grava ele mesmo o `check-next-boot` na `ROMS` (com o boot atual, de `ROMS/logs/.boot`;
+sem passar pelo serviço, para não correr contra o reinício) e reinicia (código 66). No boot
+seguinte o initramfs desmonta a `ROMS`, verifica (`fsck.exfat -p`), monta de novo, roda o TRIM
+(`fstrim -v`) e grava `last-check`, `last-trim` (só com sucesso) e `last-trim-result`; o painel
+mostra esse resultado numa linha própria. Se o pedido não puder ser gravado, o console não
+reinicia e avisa ("Não foi possível gravar no cartão"). O painel não tem mais "Verificar no
+próximo boot" nem roda TRIM com o sistema no ar; os verbos `trim` e `check-next-boot` do
+serviço continuam para uso manual. O painel mostra ainda o espaço sem uso depois da `ROMS`
+(sysfs: tamanho do disco menos o fim da partição, acima de 256 MiB) com o caminho pelo PC; o
+console nunca mexe nas partições.
 
 ## Pedido de acerto da hora (interface congelada, change `launcher-adjustments`, 3.2)
 

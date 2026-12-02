@@ -1509,8 +1509,10 @@ fn card_panel_without_history_says_never() {
     assert!(cv.has_text("Free space") && cv.has_text("58.4 GB"));
     assert!(cv.has_text("Last optimization") && cv.has_text("Last check"));
     assert_eq!(cv.texts.iter().filter(|(t, _)| t == "never").count(), 2);
-    assert!(cv.has_text("Optimize now") && cv.has_text("Check on next boot"));
-    assert!(!cv.has_text("Scheduled") && !cv.has_text("Optimizing…"));
+    assert!(cv.has_text("Optimize now"));
+    // launcher-adjustments 15.4: no "Check on next boot", no result line, no unused space
+    assert!(!cv.has_text("Check on next boot") && !cv.texts.iter().any(|(t, _)| t.contains("freed")));
+    assert!(!cv.has_text("Unused at the end of the card"));
 }
 
 #[test]
@@ -1533,118 +1535,104 @@ fn card_panel_with_history_shows_the_boot_numbers() {
 }
 
 #[test]
-fn card_trim_request_and_every_state() {
-    let c = card("card-trim", 3, false);
-    let mut a = open_card(&c, Some(1_000_000_000));
-    let run = c.root.join("cardrun");
-    press(&mut a, Action::A); // enter the panel
-    assert!(!run.join("trim").exists(), "entering writes nothing");
-    // a stale answer of an earlier run is dropped when the request is written
-    fs::create_dir_all(&run).unwrap();
-    fs::write(run.join("status"), "ok 5\n").unwrap();
-    press(&mut a, Action::A);
-    assert!(run.join("trim").is_file() && !run.join("status").exists(), "A writes the trim request");
-    let cv = draw_texts(&mut a);
-    assert!(cv.has_text("Optimizing…"));
-    // a second A while it runs writes nothing more
-    fs::remove_file(run.join("trim")).unwrap();
-    press(&mut a, Action::A);
-    assert!(!run.join("trim").exists());
-    // the service answers: running, then ok with the size (polled once a second)
-    fs::write(run.join("status"), "running\n").unwrap();
-    std::thread::sleep(Duration::from_millis(1000));
-    a.handle(Ev::Tick);
-    assert!(draw_texts(&mut a).has_text("Optimizing…"));
+fn card_result_of_the_last_optimization_on_its_own_line() {
+    let c = card("card-result", 3, false);
     let m = c.root.join("storage/system/card");
     fs::create_dir_all(&m).unwrap();
     fs::write(m.join("last-trim"), "152\n").unwrap();
-    fs::write(run.join("status"), "ok 1288490188\n").unwrap();
-    std::thread::sleep(Duration::from_millis(1000));
-    assert!(a.handle(Ev::Tick));
+    fs::write(m.join("last-trim-result"), "ok 1288490188\n").unwrap();
+    let mut a = open_card(&c, Some(1_000_000_000));
     let cv = draw_texts(&mut a);
     // the ✓ is drawn, never sent to the font (it has none: a box on the R36S, 2026-11-19)
-    assert!(cv.has_text("1.3 GB freed") && cv.has_text("boot 152") && !cv.has_text("Optimizing…"));
+    assert!(cv.has_text("1.3 GB freed") && cv.has_text("boot 152"));
     assert!(!cv.texts.iter().any(|(t, _)| t.contains('✓')));
-    // fail: the card's message, in red outside the focus
-    fs::remove_file(run.join("trim")).ok();
-    press(&mut a, Action::A);
-    fs::write(run.join("status"), "fail not supported\n").unwrap();
-    std::thread::sleep(Duration::from_millis(1000));
-    assert!(a.handle(Ev::Tick));
-    press(&mut a, Action::Down); // the focus leaves the line
+    // its own line: between the last optimization and the last check
+    let y = |s: &str| cv.texts.iter().find(|(t, r)| t == s && r.x > 280).map(|(_, r)| r.y).unwrap();
+    assert!(y("Last optimization") < y("1.3 GB freed") && y("1.3 GB freed") < y("Last check"));
+    // fail: the card's message, in red
+    fs::write(m.join("last-trim-result"), "fail the discard operation is not supported\n").unwrap();
+    let mut a = open_card(&c, None);
     let cv = draw_texts(&mut a);
-    assert!(cv.has_text("Card not supported"));
-    // leaving the item drops the state: back, it reads idle
-    press(&mut a, Action::B); // out of the panel
-    press(&mut a, Action::Up);
-    press(&mut a, Action::Down);
-    assert!(!draw_texts(&mut a).has_text("Card not supported"));
+    assert!(cv.has_text("Card not supported") && !cv.texts.iter().any(|(t, _)| t.contains("freed")));
 }
 
 #[test]
-fn card_running_trim_is_seen_when_the_panel_opens() {
-    let c = card("card-already", 3, false);
-    let run = c.root.join("cardrun");
-    fs::create_dir_all(&run).unwrap();
-    fs::write(run.join("status"), "running\n").unwrap();
-    let mut a = open_card(&c, None);
-    assert!(draw_texts(&mut a).has_text("Optimizing…"));
-}
-
-#[test]
-fn card_check_request_is_written_shown_and_cancelled_by_a_again() {
-    let c = card("card-check", 3, false);
-    let mut a = open_card(&c, None);
-    let run = c.root.join("cardrun");
-    press(&mut a, Action::A);
-    press(&mut a, Action::Down);
-    press(&mut a, Action::A);
-    assert!(run.join("check-next-boot").is_file(), "A writes the request");
-    assert!(draw_texts(&mut a).has_text("Scheduled"));
-    // the service picked it up: the request file went, the marker came
-    fs::remove_file(run.join("check-next-boot")).unwrap();
+fn card_optimize_now_asks_then_restarts_with_the_request_on_the_card() {
+    let c = card("card-optimize", 3, false);
     let m = c.root.join("storage/system/card");
-    fs::create_dir_all(&m).unwrap();
-    fs::write(m.join("check-next-boot"), "152\n").unwrap();
-    // A again cancels: the marker is deleted and the line is idle
+    fs::create_dir_all(c.root.join("storage/logs")).unwrap();
+    fs::write(c.root.join("storage/logs/.boot"), "151\n").unwrap();
+    let mut a = open_card(&c, None);
+    press(&mut a, Action::A); // enter the panel
+    press(&mut a, Action::A); // "Optimize now": the confirmation
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Restart and optimize") && cv.has_text("Cancel"));
+    assert!(cv.has_text("The console restarts and optimizes the card before opening the games."));
+    assert!(!m.join("check-next-boot").exists(), "asking writes nothing");
+    // the focus starts on Cancel: A closes it, back on the panel (no system menu)
     press(&mut a, Action::A);
-    assert!(!m.join("check-next-boot").exists() && !run.join("check-next-boot").exists());
-    assert!(!draw_texts(&mut a).has_text("Scheduled"));
-    // a pending marker from an earlier boot shows when the panel opens
-    fs::write(m.join("check-next-boot"), "152\n").unwrap();
-    press(&mut a, Action::B); // out of the panel
+    assert_eq!(a.exit, None);
+    let cv = draw_texts(&mut a);
+    assert!(!cv.has_text("System menu") && !cv.has_text("Restart and optimize") && cv.has_text("Optimize now"));
+    // B closes it as well
+    press(&mut a, Action::A);
+    press(&mut a, Action::B);
+    assert_eq!(a.exit, None);
+    assert!(!draw_texts(&mut a).has_text("System menu"));
+    assert!(!m.join("check-next-boot").exists());
+    // Up, A: the request with the number of this boot, then the restart
+    press(&mut a, Action::A);
     press(&mut a, Action::Up);
-    press(&mut a, Action::Down);
-    assert!(draw_texts(&mut a).has_text("Scheduled"));
+    press(&mut a, Action::A);
+    assert_eq!(fs::read_to_string(m.join("check-next-boot")).unwrap(), "151\n");
+    assert_eq!(a.exit, Some(Exit::Restart));
 }
 
 #[test]
-fn card_status_is_polled_only_while_the_trim_runs_and_the_panel_is_open() {
-    let c = card("card-poll", 3, false);
+fn card_optimize_request_not_written_stays_and_says_so() {
+    let c = card("card-optimize-fail", 3, false);
+    // the marker folder is a file: the request cannot be written
+    fs::create_dir_all(c.root.join("storage/system")).unwrap();
+    fs::write(c.root.join("storage/system/card"), "").unwrap();
     let mut a = open_card(&c, None);
-    let run = c.root.join("cardrun");
-    // idle: nothing wakes the loop
-    assert_eq!(a.wait(), None);
     press(&mut a, Action::A);
     press(&mut a, Action::A);
-    assert!(run.join("trim").is_file());
-    // running and open: once a second
-    assert_eq!(a.wait(), Some(Duration::from_millis(1000)));
-    // the panel closes (B, then another item): the polling stops
-    press(&mut a, Action::B);
-    press(&mut a, Action::Down);
-    assert_eq!(a.wait(), None);
-    fs::write(run.join("status"), "ok 1\n").unwrap();
-    std::thread::sleep(Duration::from_millis(1000));
-    assert!(!a.handle(Ev::Tick), "no reading while away");
-    // back on the item: the TRIM is over, idle again, nothing to poll
     press(&mut a, Action::Up);
-    assert_eq!(a.wait(), None);
+    press(&mut a, Action::A);
+    assert_eq!(a.exit, None, "no restart without the request");
+    assert!(draw_texts(&mut a).has_text("Could not write to the card"));
+}
+
+#[test]
+fn card_unused_space_after_roms_with_the_way_through_the_pc() {
+    let c = card("card-spare", 3, false);
+    let mut a = app(&c, FakeSystem { free: Some(58_400_000_000), spare: Some(3_700_000_000), ..Default::default() });
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    while a.set_rows()[a.settings_focus] != SetRow::Card {
+        press(&mut a, Action::Down);
+    }
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Unused at the end of the card") && cv.has_text("3.7 GB"));
+    // the note, broken into lines inside the panel
+    let first = cv.texts.iter().position(|(t, r)| r.x > 280 && t.starts_with("For the games")).expect("the note");
+    let note: Vec<&str> = cv.texts[first..].iter().take_while(|(_, r)| r.x > 280 && r.y < 430).map(|(t, _)| t.as_str()).collect();
+    assert!(note.len() > 1 && note.join(" ") == "For the games to use this space: on a PC, copy the ROMS folder, write the card again with Lume and copy the folder back.", "{note:?}");
+    let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+    assert!(cv.texts.iter().all(|(_, r)| r.x < 280 || r.right() <= panel.right()), "nothing past the panel");
+    // the alignment slack after ROMS is no line
+    let mut a = app(&c, FakeSystem { spare: Some(4 << 20), ..Default::default() });
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    while a.set_rows()[a.settings_focus] != SetRow::Card {
+        press(&mut a, Action::Down);
+    }
+    assert!(!draw_texts(&mut a).has_text("Unused at the end of the card"));
 }
 
 /// The Card panel against the prototype's table (task 4.1) at 640x480, in the layout of the
 /// other panels (lines like the list's items, panel from 49.6): x 298.6, 311.0 wide, title
-/// 19.2 px, info rows and the two actions every 28.3 from 37.5 under the panel's top, the
+/// 19.2 px, info rows and the action every 28.3 from 37.5 under the panel's top, the
 /// pill 26.7 tall, the text 16.8 px at +13.44/+3.36.
 #[test]
 fn card_matches_the_prototype_ruler() {
@@ -1660,7 +1648,7 @@ fn card_matches_the_prototype_ruler() {
     let title = text("Card").into_iter().find(|r| r.x > 280).unwrap();
     assert!(near(title.x, 298.6) && near(title.y, top + 9.6) && near(title.h, 19.2), "title {title:?}");
     let first = top + 37.5;
-    for (i, label) in ["Free space", "Last optimization", "Last check", "Optimize now", "Check on next boot"].into_iter().enumerate() {
+    for (i, label) in ["Free space", "Last optimization", "Last check", "Optimize now"].into_iter().enumerate() {
         let t = text(label).into_iter().find(|r| r.x > 280).unwrap_or_else(|| panic!("{label}"));
         // (the pitch is 1.769 em = 28.304 px, the text inset 0.21 em rounded to 3 px)
         let y = first + i as f32 * 28.304;
@@ -1672,7 +1660,8 @@ fn card_matches_the_prototype_ruler() {
     // the values end at the same inset on the right
     let free = text("58.4 GB")[0];
     assert!(near(free.right(), 298.6 + 311.0 - 13.44), "value {free:?}");
-    assert!(cv.has_text("Select") && cv.has_text("Navigate") && cv.has_text("Back"));
+    // one action: no ▲▼ hint
+    assert!(cv.has_text("Select") && !cv.has_text("Navigate") && cv.has_text("Back"));
 }
 
 #[test]

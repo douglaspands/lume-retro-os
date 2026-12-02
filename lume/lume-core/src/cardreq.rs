@@ -7,6 +7,11 @@
 //!
 //! This module is the frozen contract: the service (writer of status and markers), the
 //! initramfs (reader of `check-next-boot`) and the launcher panel (reader) agree on it.
+//!
+//! "Optimize now" (launcher-adjustments 15.4): the launcher writes `check-next-boot` itself
+//! (no race with the service before the reboot it starts right after), and the initramfs
+//! of the next boot checks ROMS, TRIMs it, then writes `last-check`, `last-trim` and
+//! `last-trim-result` (a status line: `ok <bytes>`, bare `ok` or `fail <reason>`).
 
 use std::fs;
 use std::io;
@@ -106,6 +111,15 @@ pub fn last_check_path() -> PathBuf {
 
 pub fn check_request_path() -> PathBuf {
     marker_dir().join("check-next-boot")
+}
+
+/// Name of the result of the last boot-time TRIM, in the marker folder.
+pub const LAST_TRIM_RESULT: &str = "last-trim-result";
+
+/// The result of the last boot-time TRIM in `dir` (the marker folder); `None` when missing
+/// or invalid. `running` is no result.
+pub fn read_trim_result(dir: &std::path::Path) -> Option<Status> {
+    Status::parse(&fs::read_to_string(dir.join(LAST_TRIM_RESULT)).ok()?).filter(|s| *s != Status::Running)
 }
 
 /// Boot number in a marker file: decimal text; anything else (empty, text, negative) is
@@ -253,6 +267,16 @@ mod tests {
 
         request(Verb::Trim).unwrap();
         assert!(d.join("run/card/trim").is_file());
+
+        // the boot-time TRIM result
+        let md = marker_dir();
+        assert_eq!(read_trim_result(&md), None);
+        fs::write(md.join(LAST_TRIM_RESULT), "ok 1288490188\n").unwrap();
+        assert_eq!(read_trim_result(&md), Some(Status::Ok(Some(1288490188))));
+        fs::write(md.join(LAST_TRIM_RESULT), "fail not supported\n").unwrap();
+        assert_eq!(read_trim_result(&md), Some(Status::Fail("not supported".into())));
+        fs::write(md.join(LAST_TRIM_RESULT), "running\n").unwrap();
+        assert_eq!(read_trim_result(&md), None);
 
         let _ = fs::remove_dir_all(&d);
     }

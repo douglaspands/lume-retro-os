@@ -163,13 +163,35 @@ roms_boot_n() {
 	echo $(( ${prev:-0} + 1 ))
 }
 
-# The check request of the user (device-fixes D3, contract in docs/LAUNCHER.md):
-# ROMS/system/card/check-next-boot, seen only once ROMS is mounted at $2. With a request:
-# unmount, check the partition of disk $1, mount again with the command $3, then delete the
-# request and write ROMS/system/card/last-check with the number of this boot. A volume
-# already checked in this boot ($4 = checked: it was dirty) is not checked twice. Without a
-# request this is one file test. Fails only when ROMS could not be mounted again (the
-# request then stays for the next boot).
+# TRIM of ROMS mounted at $1 (the "Optimize now" of the launcher, launcher-adjustments 15.4):
+# one line "ROMS requested: trimmed: <bytes> bytes" (or "trim failed: <reason>"), and
+# ROMS/system/card/last-trim-result for the Card panel ("ok <bytes>", "ok", "fail <reason>",
+# the status format of lume-core cardreq); on success ROMS/system/card/last-trim with the
+# number of this boot. busybox fstrim -v prints "<mnt>: <n> bytes trimmed" (util-linux:
+# "<mnt>: <size> (<n> bytes) trimmed").
+FSTRIM=${FSTRIM:-fstrim}
+trim_roms() {
+	local mnt="$1" dir="$1/system/card" out rc=0 bytes reason
+	out=$("$FSTRIM" -v "$mnt" 2>&1) || rc=$?
+	if [ $rc != 0 ]; then
+		reason=$(echo "$out" | head -n 1)
+		log "ROMS requested: trim failed: $reason"
+		echo "fail ${reason:-code $rc}" > "$dir/last-trim-result.tmp" && mv -f "$dir/last-trim-result.tmp" "$dir/last-trim-result"
+		return 0
+	fi
+	bytes=$(echo "$out" | sed -n 's/.*(\([0-9]*\) bytes) trimmed.*/\1/p; s/.*: \([0-9]*\) bytes trimmed.*/\1/p' | head -n 1)
+	log "ROMS requested: trimmed: ${bytes:-?} bytes"
+	echo "ok${bytes:+ $bytes}" > "$dir/last-trim-result.tmp" && mv -f "$dir/last-trim-result.tmp" "$dir/last-trim-result"
+	roms_boot_n "$mnt" > "$dir/last-trim.tmp" && mv -f "$dir/last-trim.tmp" "$dir/last-trim"
+}
+
+# The optimization request of the user (device-fixes D3, launcher-adjustments 15.4; contract
+# in docs/LAUNCHER.md): ROMS/system/card/check-next-boot, seen only once ROMS is mounted at
+# $2. With a request: unmount, check the partition of disk $1, mount again with the command
+# $3, TRIM it, then delete the request and write ROMS/system/card/last-check with the number
+# of this boot. A volume already checked in this boot ($4 = checked: it was dirty) is not
+# checked twice (the TRIM still runs). Without a request this is one file test. Fails only
+# when ROMS could not be mounted again (the request then stays for the next boot).
 roms_request() {
 	local disk="$1" mnt="$2" mountcmd="$3" dir="$2/system/card"
 	[ -e "$dir/check-next-boot" ] || return 0
@@ -182,6 +204,7 @@ roms_request() {
 		with_part "$disk" 2 check_roms requested ""
 		"$mountcmd" || return 1
 	fi
+	trim_roms "$mnt"
 	rm -f "$dir/check-next-boot"
 	roms_boot_n "$mnt" > "$dir/last-check.tmp" && mv -f "$dir/last-check.tmp" "$dir/last-check"
 	return 0

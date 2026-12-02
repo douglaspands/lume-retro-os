@@ -138,24 +138,22 @@ pub enum SetRow {
     Games,
 }
 
-/// How long the Card panel waits for the service to answer a TRIM request before it gives up.
-const TRIM_ANSWER: Duration = Duration::from_secs(15);
+/// Unused space after ROMS below this is the partition alignment, not worth a line.
+const SPARE_MIN: u64 = 256 << 20;
 
-/// What the Card panel shows (device-fixes D5), read when the item is focused.
+/// What the Card panel shows (device-fixes D5, launcher-adjustments 15.4), read when the
+/// item is focused: nothing runs while it is open, "Optimize now" restarts into it.
 #[derive(Debug, Clone, Default)]
 pub struct CardPanel {
     /// free bytes of the games partition
     pub free: Option<u64>,
-    /// boot numbers of the last TRIM and the last check (None: never)
+    /// boot numbers of the last optimization (TRIM) and the last check (None: never)
     pub last_trim: Option<u64>,
     pub last_check: Option<u64>,
-    /// the TRIM state: None idle, else running / ok with the freed bytes / fail
-    pub trim: Option<lume_core::cardreq::Status>,
-    /// the check is requested for the next boot
-    pub check_pending: bool,
-    /// when the TRIM request was written, and when the status was last read (the 1 s polling)
-    asked: Option<Instant>,
-    polled: Option<Instant>,
+    /// the result of the last optimization: ok with the freed bytes, or fail
+    pub result: Option<lume_core::cardreq::Status>,
+    /// unused bytes after ROMS (None: none worth showing)
+    pub spare: Option<u64>,
 }
 
 /// A byte count as GB with one decimal ("58,4 GB" outside English, as the prototype).
@@ -233,10 +231,19 @@ struct SystemMenu {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SysConfirm {
-    /// true: Restart, false: Power off
-    restart: bool,
+    kind: ConfirmKind,
     /// 0 the action (on top), 1 Cancel (below, the default)
     focus: usize,
+}
+
+/// What a confirmation of the system layer does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConfirmKind {
+    Restart,
+    PowerOff,
+    /// "Optimize now" of the Card panel: the request on the card, then a restart (15.4);
+    /// Cancel and B close it, back to the panel (no system menu behind it)
+    Optimize,
 }
 
 /// The items of the system menu, in order.
@@ -745,9 +752,6 @@ impl<S: SystemAdapter> App<S> {
                 if self.waiting_for_ssh_code() && self.ssh_code().is_some() {
                     redraw = true;
                 }
-                if self.card_polling() && self.poll_card(now) {
-                    redraw = true;
-                }
                 if let Some((t, _)) = self.anim {
                     if now.duration_since(t).as_millis() as f64 >= self.theme.num("anim_ms") {
                         self.anim = None;
@@ -905,7 +909,7 @@ impl<S: SystemAdapter> App<S> {
         if let Some((_, t)) = &self.brightness_bar {
             min(t.saturating_duration_since(now));
         }
-        if self.on_system_row() || self.waiting_for_ssh_code() || self.card_polling() {
+        if self.on_system_row() || self.waiting_for_ssh_code() {
             min(Duration::from_millis(1000));
         }
         w
@@ -913,11 +917,6 @@ impl<S: SystemAdapter> App<S> {
 
     fn on_card_row(&self) -> bool {
         self.screen == Screen::Settings && self.overlay.is_none() && self.set_rows().get(self.settings_focus) == Some(&SetRow::Card)
-    }
-
-    /// The Card panel is open and a TRIM runs: the only time the status is read (every second).
-    fn card_polling(&self) -> bool {
-        self.on_card_row() && self.card_info.as_ref().is_some_and(|c| c.trim == Some(lume_core::cardreq::Status::Running))
     }
 
     fn card_markers(&self) -> PathBuf {
@@ -928,90 +927,33 @@ impl<S: SystemAdapter> App<S> {
         std::fs::read_to_string(self.card_markers().join(name)).ok()?.trim().parse().ok()
     }
 
-    /// Reads what the Card panel shows: free space, the last runs, the pending check and a
-    /// TRIM that is already running (started before the panel was opened).
+    /// Reads what the Card panel shows: free space, the last runs and their result, and the
+    /// unused space after ROMS.
     fn read_card(&mut self) {
-        use lume_core::cardreq::Status;
-        let running = std::fs::read_to_string(self.card_run.join("status")).ok().and_then(|t| Status::parse(&t)) == Some(Status::Running);
         let c = CardPanel {
             free: self.sys.card_free(),
             last_trim: self.read_marker("last-trim"),
             last_check: self.read_marker("last-check"),
-            trim: running.then_some(Status::Running),
-            check_pending: self.card_markers().join("check-next-boot").exists() || self.card_run.join("check-next-boot").exists(),
-            asked: None,
-            polled: Some(Instant::now()),
+            result: lume_core::cardreq::read_trim_result(&self.card_markers()),
+            spare: self.sys.card_spare().filter(|b| *b >= SPARE_MIN),
         };
         self.card_info = Some(c);
     }
 
-    /// Reads the TRIM status (called every second while it runs); true when the panel changed.
-    fn poll_card(&mut self, now: Instant) -> bool {
-        use lume_core::cardreq::Status;
-        let Some(c) = self.card_info.as_ref() else { return false };
-        if c.polled.is_some_and(|t| now.duration_since(t) < Duration::from_millis(950)) {
-            return false;
-        }
-        let status = std::fs::read_to_string(self.card_run.join("status")).ok().and_then(|t| Status::parse(&t));
-        let (free, last_trim) = (self.sys.card_free(), self.read_marker("last-trim"));
-        let c = self.card_info.as_mut().unwrap();
-        c.polled = Some(now);
-        match status {
-            Some(Status::Running) | None => {
-                // no answer for too long: the service is not there
-                if status.is_none() && c.asked.is_some_and(|t| now.duration_since(t) >= TRIM_ANSWER) {
-                    c.trim = Some(Status::Fail("no answer".into()));
-                    return true;
-                }
-                false
-            }
-            done => {
-                c.trim = done;
-                c.free = free;
-                c.last_trim = last_trim;
-                true
-            }
-        }
+    /// A on "Optimize now" (launcher-adjustments 15.4, option c of the user): the confirmation
+    /// of the system menu, "Restart and optimize" on top, Cancel below and focused.
+    fn card_action(&mut self) {
+        self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind: ConfirmKind::Optimize, focus: 1 }) });
     }
 
-    /// A on a line of the Card panel: 0 Optimize now (writes the `trim` request), 1 Check on
-    /// next boot (writes the request; again, it cancels: the launcher deletes the request and the
-    /// marker, the frozen interface having no cancel verb).
-    fn card_action(&mut self, line: usize) {
-        use lume_core::cardreq::{Status, Verb};
-        if self.card_info.is_none() {
-            self.read_card();
-        }
-        if line == 0 {
-            if self.card_info.as_ref().is_some_and(|c| c.trim == Some(Status::Running)) {
-                return; // one at a time
-            }
-            // a stale answer of the last run must not read as this one's
-            let _ = std::fs::remove_file(self.card_run.join("status"));
-            let wrote = std::fs::create_dir_all(&self.card_run).and_then(|_| std::fs::write(self.card_run.join(Verb::Trim.name()), b""));
-            let c = self.card_info.as_mut().unwrap();
-            match wrote {
-                Ok(()) => {
-                    c.trim = Some(Status::Running);
-                    c.asked = Some(Instant::now());
-                    c.polled = Some(Instant::now());
-                }
-                Err(e) => {
-                    lume_core::log::line("lume-ui", &format!("trim request not written: {e}"));
-                    c.trim = Some(Status::Fail(e.to_string()));
-                }
-            }
-        } else {
-            let pending = self.card_info.as_ref().is_some_and(|c| c.check_pending);
-            if pending {
-                let _ = std::fs::remove_file(self.card_run.join(Verb::CheckNextBoot.name()));
-                let _ = std::fs::remove_file(self.card_markers().join(Verb::CheckNextBoot.name()));
-            } else if let Err(e) = std::fs::create_dir_all(&self.card_run).and_then(|_| std::fs::write(self.card_run.join(Verb::CheckNextBoot.name()), b"")) {
-                lume_core::log::line("lume-ui", &format!("check request not written: {e}"));
-                return;
-            }
-            self.card_info.as_mut().unwrap().check_pending = !pending;
-        }
+    /// Leaves the optimization request on the card for the initramfs of the next boot
+    /// (`ROMS/system/card/check-next-boot` with the number of this boot), written here and not
+    /// by the service so it is on the card before the restart.
+    fn request_optimize(&self) -> std::io::Result<()> {
+        let boot: u64 = std::fs::read_to_string(self.dirs.storage.join("logs/.boot")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+        let dir = self.card_markers();
+        std::fs::create_dir_all(&dir)?;
+        lume_core::atomic::write(&dir.join(lume_core::cardreq::Verb::CheckNextBoot.name()), format!("{boot}\n").as_bytes())
     }
 
     fn toast_key(&mut self, key: &'static str) {
@@ -1105,20 +1047,31 @@ impl<S: SystemAdapter> App<S> {
     /// (left and right do nothing, D8) and B goes back to the menu.
     fn system_input(&mut self, mut m: SystemMenu, a: Action) -> Option<SystemMenu> {
         if let Some(mut c) = m.confirm {
+            let alone = c.kind == ConfirmKind::Optimize;
             match a {
                 Action::Up => c.focus = 0,
                 Action::Down => c.focus = 1,
                 Action::B => {
                     m.confirm = None;
-                    return Some(m);
+                    return (!alone).then_some(m);
                 }
                 Action::A => {
                     if c.focus == 0 {
-                        self.exit = Some(if c.restart { Exit::Restart } else { Exit::Shutdown });
+                        match c.kind {
+                            ConfirmKind::Restart => self.exit = Some(Exit::Restart),
+                            ConfirmKind::PowerOff => self.exit = Some(Exit::Shutdown),
+                            ConfirmKind::Optimize => match self.request_optimize() {
+                                Ok(()) => self.exit = Some(Exit::Restart),
+                                Err(e) => {
+                                    lume_core::log::line("lume-ui", &format!("optimization request not written: {e}"));
+                                    self.toast_key("card_optimize_fail");
+                                }
+                            },
+                        }
                         return None;
                     }
                     m.confirm = None;
-                    return Some(m);
+                    return (!alone).then_some(m);
                 }
                 _ => {}
             }
@@ -1135,8 +1088,8 @@ impl<S: SystemAdapter> App<S> {
                     self.open_settings_from_menu();
                     return None;
                 }
-                SysItem::Restart => m.confirm = Some(SysConfirm { restart: true, focus: 1 }),
-                SysItem::PowerOff => m.confirm = Some(SysConfirm { restart: false, focus: 1 }),
+                SysItem::Restart => m.confirm = Some(SysConfirm { kind: ConfirmKind::Restart, focus: 1 }),
+                SysItem::PowerOff => m.confirm = Some(SysConfirm { kind: ConfirmKind::PowerOff, focus: 1 }),
             },
             _ => {}
         }
@@ -1728,7 +1681,7 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Wifi => vec![PanelRow::Toggle],
             SetRow::Games => vec![PanelRow::Action],
             // Optimize now, Check on next boot
-            SetRow::Card => vec![PanelRow::Action, PanelRow::Action],
+            SetRow::Card => vec![PanelRow::Action],
             _ => Vec::new(),
         }
     }
@@ -1886,7 +1839,7 @@ impl<S: SystemAdapter> App<S> {
                     PanelRow::Choice(i) => self.choose(row, i),
                     PanelRow::Toggle => self.adjust(row, 1),
                     PanelRow::Action if row == SetRow::Wifi => self.new_ssh_code(),
-                    PanelRow::Action if row == SetRow::Card => self.card_action(pf),
+                    PanelRow::Action if row == SetRow::Card => self.card_action(),
                     PanelRow::Action => {
                         // Games: the one action is Update lists
                         self.updating = Some((0, 0));
@@ -2865,10 +2818,10 @@ impl<S: SystemAdapter> App<S> {
         let plain = |label: String| SheetRow { label, value: SheetValue::None, enabled: true, cycle: false };
         match m.confirm {
             Some(conf) => {
-                let (action, title, ask) = if conf.restart {
-                    (self.tr("restart"), self.tr("restart_title"), self.tr("restart_ask"))
-                } else {
-                    (self.tr("power_off"), self.tr("power_title"), self.tr("power_ask"))
+                let (action, title, ask) = match conf.kind {
+                    ConfirmKind::Restart => (self.tr("restart"), self.tr("restart_title"), self.tr("restart_ask")),
+                    ConfirmKind::PowerOff => (self.tr("power_off"), self.tr("power_title"), self.tr("power_ask")),
+                    ConfirmKind::Optimize => (self.tr("card_optimize_yes"), self.tr("card_trim_now"), self.tr("card_optimize_ask")),
                 };
                 let rows = [plain(action), plain(self.tr("cancel"))];
                 self.draw_sheet(c, w, h, Cover::None, &title, &ask, &rows, conf.focus);
@@ -3395,31 +3348,34 @@ impl<S: SystemAdapter> App<S> {
                 y += pitch;
                 line(self, c, y, &self.tr("card_last_trim"), Some(&boot(ci.last_trim, self)), false, false, true);
                 y += pitch;
+                // the result of the last optimization on a line of its own, value only (the
+                // label and the result do not fit one line at 640x480)
+                match &ci.result {
+                    Some(Status::Ok(Some(b))) => {
+                        let t = format!("✓ {} {}", gb_text(*b, &lang), self.tr("card_freed"));
+                        line(self, c, y, "", Some(&t), false, false, true);
+                        y += pitch;
+                    }
+                    Some(Status::Fail(_)) => {
+                        // the failure in red (the prototype's #ff8a80)
+                        let t = self.tr("card_trim_fail");
+                        let vw = c.text_width(&t, px);
+                        c.text(&t, inner.right() - pad_x, y.round() as i32 + pad_y, px, Color { r: 0xff, g: 0x8a, b: 0x80, a: 255 }, Align::Right, vw + 1);
+                        y += pitch;
+                    }
+                    _ => {}
+                }
                 line(self, c, y, &self.tr("card_last_check"), Some(&boot(ci.last_check, self)), false, false, true);
                 y += pitch;
-                // the actions: the state of the TRIM on the right of the first, the request of
-                // the check on the right of the second
-                let failed = matches!(ci.trim, Some(Status::Fail(_)));
-                let trim_text = match &ci.trim {
-                    None => String::new(),
-                    Some(Status::Running) => self.tr("card_trimming"),
-                    Some(Status::Ok(Some(b))) => format!("✓ {} {}", gb_text(*b, &lang), self.tr("card_freed")),
-                    Some(Status::Ok(None)) => "✓".to_string(),
-                    Some(Status::Fail(_)) => self.tr("card_trim_fail"),
-                };
-                let focused = pill(0, false);
-                if failed && !focused {
-                    // the failure in red, outside the focus (the prototype's #ff8a80)
-                    line(self, c, y, &self.tr("card_trim_now"), Some(""), false, false, false);
-                    let vw = c.text_width(&trim_text, px);
-                    c.text(&trim_text, inner.right() - pad_x, y.round() as i32 + pad_y, px, Color { r: 0xff, g: 0x8a, b: 0x80, a: 255 }, Align::Right, vw + 1);
-                } else {
-                    line(self, c, y, &self.tr("card_trim_now"), Some(&trim_text), focused, false, false);
+                // the one action: the confirmation, then a restart into the optimization
+                line(self, c, y, &self.tr("card_trim_now"), None, pill(0, false), false, false);
+                y += pitch;
+                // the unused space after ROMS, and how to use it (only through the PC)
+                if let Some(b) = ci.spare {
+                    line(self, c, y, &self.tr("card_spare"), Some(&gb_text(b, &lang)), false, false, true);
+                    y += pitch;
+                    note = Some(("card_spare_note", false));
                 }
-                y += pitch;
-                let check_text = if ci.check_pending { self.tr("card_check_set") } else { String::new() };
-                line(self, c, y, &self.tr("card_check_next"), Some(&check_text), pill(1, false), false, false);
-                y += pitch;
             }
             SetRow::Games => {
                 // its actions as the panel's lines; one for now (A runs it)
@@ -3443,7 +3399,15 @@ impl<S: SystemAdapter> App<S> {
                 triangle(c, nx + tw / 2, cy, tw, tht, Dir::Right, muted);
                 nx += tw + e(0.35);
             }
-            c.text(&self.tr(key), nx, ny, npx, th.color("muted"), Align::Left, inner.right() - nx);
+            // broken into lines as the prototype (the card's note takes three)
+            let max_w = inner.right() - pad_x - nx;
+            for (i, l) in wrap(c, &self.tr(key), npx, max_w).iter().enumerate() {
+                let ly = ny + (i as f32 * npx * 1.3).round() as i32;
+                if ly + npx.round() as i32 > inner.bottom() {
+                    break;
+                }
+                c.text(l, nx, ly, npx, th.color("muted"), Align::Left, max_w);
+            }
         }
         // the hints follow the focus: on the list ▲▼ Navigate, A Open (items with a panel to
         // enter, or an action), B Back; in the panel, those of the focused line

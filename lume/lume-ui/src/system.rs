@@ -32,6 +32,32 @@ pub trait SystemAdapter {
     fn wifi_address(&self) -> Option<String>;
     /// Free bytes of the games partition (`statvfs` of /storage), for the Card panel
     fn card_free(&self) -> Option<u64>;
+    /// Bytes of the card after the end of the games partition, unused by any partition
+    /// (launcher-adjustments 15.4: shown with the way through the PC, never touched here)
+    fn card_spare(&self) -> Option<u64>;
+}
+
+/// The unused bytes after partition `part` of /sys/class/block (sysfs `start`/`size` in
+/// 512-byte sectors; the disk is the partition's parent folder).
+pub fn spare_after(class_block: &Path, part: &str) -> Option<u64> {
+    let num = |p: &Path| -> Option<u64> { std::fs::read_to_string(p).ok()?.trim().parse().ok() };
+    let dir = class_block.join(part).canonicalize().ok()?;
+    let (start, size) = (num(&dir.join("start"))?, num(&dir.join("size"))?);
+    let disk = num(&dir.parent()?.join("size"))?;
+    Some(disk.saturating_sub(start + size) * 512)
+}
+
+/// The partition mounted at `mnt` in a /proc/mounts text ("mmcblk0p2").
+pub fn mounted_partition(mounts: &str, mnt: &str) -> Option<String> {
+    mounts
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            Some((f.next()?, f.next()?))
+        })
+        .filter(|(dev, at)| *at == mnt && dev.starts_with("/dev/"))
+        .last()
+        .map(|(dev, _)| dev.trim_start_matches("/dev/").to_string())
 }
 
 /// The Wi-Fi interface: one with `wireless/` or `phy80211`, not a Wi-Fi Direct group
@@ -508,6 +534,11 @@ impl SystemAdapter for RealSystem {
         (unsafe { libc::statvfs(storage.as_ptr(), &mut st) } == 0).then(|| st.f_bavail as u64 * st.f_frsize as u64)
     }
 
+    fn card_spare(&self) -> Option<u64> {
+        let mounts = std::fs::read_to_string("/proc/mounts").ok()?;
+        spare_after(&self.sys.join("class/block"), &mounted_partition(&mounts, "/storage")?)
+    }
+
     fn network(&self) -> (bool, bool) {
         read_network(&self.sys)
     }
@@ -534,6 +565,7 @@ pub struct FakeSystem {
     pub net: (bool, bool),
     pub addr: Option<String>,
     pub free: Option<u64>,
+    pub spare: Option<u64>,
     /// the brightness last saved with `save_brightness` (the dimming never saves)
     pub saved_bri: Option<u8>,
 }
@@ -582,11 +614,38 @@ impl SystemAdapter for FakeSystem {
     fn card_free(&self) -> Option<u64> {
         self.free
     }
+    fn card_spare(&self) -> Option<u64> {
+        self.spare
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unused_space_after_the_games_partition() {
+        let d = std::env::temp_dir().join(format!("lume-spare-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        // sysfs: the disk folder holds its partitions; class/block links to both
+        let disk = d.join("devices/mmcblk0");
+        std::fs::create_dir_all(disk.join("mmcblk0p2")).unwrap();
+        std::fs::write(disk.join("size"), "124735488\n").unwrap();
+        std::fs::write(disk.join("mmcblk0p2/start"), "2129920\n").unwrap();
+        std::fs::write(disk.join("mmcblk0p2/size"), "115000000\n").unwrap();
+        std::fs::create_dir_all(d.join("class/block")).unwrap();
+        std::os::unix::fs::symlink(disk.join("mmcblk0p2"), d.join("class/block/mmcblk0p2")).unwrap();
+        assert_eq!(spare_after(&d.join("class/block"), "mmcblk0p2"), Some((124735488 - 2129920 - 115000000) * 512));
+        // to the end of the disk: none
+        std::fs::write(disk.join("mmcblk0p2/size"), "122605568\n").unwrap();
+        assert_eq!(spare_after(&d.join("class/block"), "mmcblk0p2"), Some(0));
+        assert_eq!(spare_after(&d.join("class/block"), "vda2"), None);
+        let _ = std::fs::remove_dir_all(&d);
+        let mounts = "/dev/mmcblk0p1 /boot vfat rw 0 0\n/dev/mmcblk0p2 /storage exfat rw 0 0\ntmpfs /run tmpfs rw 0 0\n";
+        assert_eq!(mounted_partition(mounts, "/storage").as_deref(), Some("mmcblk0p2"));
+        assert_eq!(mounted_partition(mounts, "/roms"), None);
+        assert_eq!(mounted_partition("tmpfs /storage tmpfs rw 0 0\n", "/storage"), None);
+    }
 
     #[test]
     fn backlight_ceiling_from_the_profile_is_100_percent() {

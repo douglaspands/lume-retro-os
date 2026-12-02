@@ -95,6 +95,17 @@ check "volume_flags: unreadable fails" '! volume_flags "$W/none.img" 0'
 CALLS=$W/calls
 umount() { echo "umount $*" >> "$CALLS"; [ -z "${UMOUNT_FAILS:-}" ]; }
 fake_mount_roms() { echo "mount" >> "$CALLS"; [ -z "${MOUNT_FAILS:-}" ]; }
+# fake fstrim (launcher-adjustments 15.4): busybox output, util-linux output with TRIM_UL=1,
+# failure with TRIM_FAILS=1; every call in $CALLS
+cat > "$W/fstrim" <<'EOF'
+#!/bin/sh
+echo "fstrim $*" >> "$CALLS"
+[ -z "${TRIM_FAILS:-}" ] || { echo "fstrim: $2: the discard operation is not supported" >&2; exit 1; }
+if [ -n "${TRIM_UL:-}" ]; then echo "$2: 1,2 GiB (1288490188 bytes) trimmed"; else echo "$2: 1288490188 bytes trimmed"; fi
+EOF
+chmod +x "$W/fstrim"
+export CALLS
+FSTRIM=$W/fstrim
 M=$W/roms
 request() {  # $1: content of logs/.boot (unset: none)
 	rm -rf "$M"; mkdir -p "$M/system/card" "$M/logs"; : > "$CALLS"
@@ -103,18 +114,28 @@ request() {  # $1: content of logs/.boot (unset: none)
 }
 request 41
 roms_request "$IMG" "$M" fake_mount_roms "" 2>"$W/log3f"; RC=$?
-check "request: unmount, check, mount again" '[ $RC = 0 ] && [ "$(cat "$CALLS" | tr "\n" " ")" = "umount $M mount " ]'
-check "request: checked, in the log" '[ "$(cat "$W/log3f")" = "lume: ROMS requested: checked: clean" ]'
+check "request: unmount, check, mount again, then TRIM" '[ $RC = 0 ] && [ "$(cat "$CALLS" | tr "\n" " ")" = "umount $M mount fstrim -v $M " ]'
+check "request: checked and trimmed, in the log" '[ "$(cat "$W/log3f")" = "lume: ROMS requested: checked: clean
+lume: ROMS requested: trimmed: 1288490188 bytes" ]'
 check "request: deleted" '[ ! -e "$M/system/card/check-next-boot" ]'
 check "request: last-check is this boot (.boot + 1)" '[ "$(cat "$M/system/card/last-check")" = 42 ] && [ ! -e "$M/system/card/last-check.tmp" ]'
+check "request: last-trim is this boot too" '[ "$(cat "$M/system/card/last-trim")" = 42 ] && [ ! -e "$M/system/card/last-trim.tmp" ]'
+check "request: last-trim-result has the bytes" '[ "$(cat "$M/system/card/last-trim-result")" = "ok 1288490188" ] && [ ! -e "$M/system/card/last-trim-result.tmp" ]'
+request 41
+TRIM_UL=1 roms_request "$IMG" "$M" fake_mount_roms "" 2>"$W/log3f2"
+check "request: util-linux fstrim output read" 'grep -qx "lume: ROMS requested: trimmed: 1288490188 bytes" "$W/log3f2"'
+request 41
+echo 30 > "$M/system/card/last-trim"
+TRIM_FAILS=1 roms_request "$IMG" "$M" fake_mount_roms "" 2>"$W/log3f3"; RC=$?
+check "request, TRIM fails: logged, last-trim untouched, check done" '[ $RC = 0 ] && grep -qx "lume: ROMS requested: trim failed: fstrim: $M: the discard operation is not supported" "$W/log3f3" && [ "$(cat "$M/system/card/last-trim")" = 30 ] && [ "$(cat "$M/system/card/last-trim-result")" = "fail fstrim: $M: the discard operation is not supported" ] && [ "$(cat "$M/system/card/last-check")" = 42 ] && [ ! -e "$M/system/card/check-next-boot" ]'
 check "request: mkfs not called, same volume" '[ ! -s "$MKFS_LOG" ] && [ "$(p2_bytes "$IMG" 100 4)" = "$SERIAL" ]'
 : > "$CALLS"
 roms_request "$IMG" "$M" fake_mount_roms "" 2>"$W/log3g"
 check "no request: nothing done, nothing logged" '[ ! -s "$CALLS" ] && [ ! -s "$W/log3g" ] && [ "$(cat "$M/system/card/last-check")" = 42 ]'
 request 41
 roms_request "$IMG" "$M" fake_mount_roms checked 2>"$W/log3h"
-check "request after a dirty check: not checked twice" '[ ! -s "$CALLS" ] && [ ! -e "$M/system/card/check-next-boot" ] && [ "$(cat "$M/system/card/last-check")" = 42 ]'
-check "request after a dirty check: logged" '[ "$(cat "$W/log3h")" = "lume: ROMS requested: checked: by the dirty volume check of this boot" ]'
+check "request after a dirty check: not checked twice, still trimmed" '[ "$(cat "$CALLS")" = "fstrim -v $M" ] && [ ! -e "$M/system/card/check-next-boot" ] && [ "$(cat "$M/system/card/last-check")" = 42 ]'
+check "request after a dirty check: logged" '[ "$(sed -n 1p "$W/log3h")" = "lume: ROMS requested: checked: by the dirty volume check of this boot" ]'
 request
 roms_request "$IMG" "$M" fake_mount_roms "" 2>/dev/null
 check "request, no boot counter yet: boot 1" '[ "$(cat "$M/system/card/last-check")" = 1 ]'
@@ -123,7 +144,7 @@ roms_request "$IMG" "$M" fake_mount_roms "" 2>/dev/null
 check "request, counter with a leading zero: boot 9" '[ "$(cat "$M/system/card/last-check")" = 9 ]'
 request 41
 UMOUNT_FAILS=1 roms_request "$IMG" "$M" fake_mount_roms "" 2>"$W/log3i"; RC=$?
-check "request, unmount fails: still mounted, request kept" '[ $RC = 0 ] && [ "$(cat "$CALLS")" = "umount $M" ] && [ -e "$M/system/card/check-next-boot" ] && [ ! -e "$M/system/card/last-check" ]'
+check "request, unmount fails: still mounted, request kept, no TRIM" '[ $RC = 0 ] && [ "$(cat "$CALLS")" = "umount $M" ] && [ -e "$M/system/card/check-next-boot" ] && [ ! -e "$M/system/card/last-check" ]'
 check "request, unmount fails: ERROR" 'grep -qx "lume: ERROR: failed to unmount ROMS for the requested check; the request stays for the next boot" "$W/log3i"'
 request 41
 MOUNT_FAILS=1 roms_request "$IMG" "$M" fake_mount_roms "" 2>/dev/null; RC=$?
