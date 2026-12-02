@@ -61,6 +61,14 @@ Outro frontend pode tomar o lugar dos dois sem mexer na distro nem no contrato d
    `/storage/system/<frontend>/` com escrita atômica (temporário + `fsync` + `rename`).
    Só `~/.config/retroarch` é persistido automaticamente pelo `lume-persist`; o
    lume-launcher grava em `/storage/system/lume/`.
+8. Assets de fábrica dos cores (psp-n64-portmaster D3): um pacote de core instala em
+   `/usr/share/lume/bios-seed/<pasta>/` os arquivos que o core procura em
+   `<system_directory>/<pasta>` (hoje só o `PPSSPP/`: `flash0`, fontes, `lang`, `compat.ini`).
+   O daemon do `lume-persist` (`persist watch`, em segundo plano, fora do caminho do boot)
+   copia para `ROMS/bios/` só os arquivos que faltam, um a um com escrita atômica, sem nunca
+   sobrescrever um arquivo do cartão; um arquivo apagado volta no boot seguinte. Sem nada
+   faltando o custo é um `find` na pasta de fábrica e um `stat` por arquivo. Log:
+   `bios: <n> factory files copied to /storage/bios`.
 
 ## lume-launcher (padrão)
 

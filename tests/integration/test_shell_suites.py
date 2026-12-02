@@ -30,6 +30,7 @@ pytestmark = pytest.mark.skipif(shutil.which("podman") is None, reason="sem podm
     "tests/net/test_netd.sh",             # launcher-adjustments 6.2
     "tests/saves/test_persist.sh",        # game-governor 7.2
     "tests/saves/test_savesync.sh",       # game-governor 7.2
+    "tests/saves/test_bios_seed.sh",      # psp-n64-portmaster 2.5
     "tests/selftest/test_selftest_device.sh",  # build-speed 3.2
     "tests/card/test_card.sh",            # device-fixes 5.3
     "tests/clock/test_clock.sh",          # device-fixes 9.1
