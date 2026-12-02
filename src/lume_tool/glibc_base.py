@@ -364,7 +364,10 @@ def mmdebstrap_argv(arch: Arch, target: str) -> list[str]:
         "--include=" + ",".join(PACKAGES),
         "--aptopt=Acquire::Check-Valid-Until \"false\"",
         "--aptopt=APT::Install-Recommends \"false\"",
-        "--skip=download/empty",       # keep the .deb files: the package list comes from them
+        # keep the .deb files: the package list comes from them (download/empty alone is not
+        # enough, the final cleanup still empties var/cache/apt/archives; seen 2026-12-02)
+        "--skip=download/empty",
+        "--skip=cleanup/apt/cache",
         SUITE,
         target,
         f"deb [check-valid-until=no] {SNAPSHOT_URL} {SUITE} main",

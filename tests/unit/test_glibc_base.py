@@ -183,6 +183,8 @@ def test_mmdebstrap_argv_library_only():
     assert argv[0] == "mmdebstrap"
     assert "--variant=extract" in argv     # no essential set, no maintainer scripts
     assert "--architectures=arm64" in argv
+    # the .deb files stay for the package list: both skips are needed (2026-12-02 build)
+    assert {"--skip=download/empty", "--skip=cleanup/apt/cache"} <= set(argv)
     include = next(a for a in argv if a.startswith("--include="))
     assert include.removeprefix("--include=").split(",") == list(gb.PACKAGES)
     assert argv[-3:-1] == ["bookworm", "/work/root"]
