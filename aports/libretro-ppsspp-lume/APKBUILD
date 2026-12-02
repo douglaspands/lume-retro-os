@@ -5,29 +5,40 @@
 # The comments below are the ones of the upstream aport, which describes its own build.
 
 # Lume Retro OS local package: the PPSSPP (PSP) core for libretro.
-# Pristine upstream release, with the 000N-*.patch files on top.
-# 1.20.4: newest stable tag (2026-05-16). It still builds against FFmpeg 6 (the ffmpeg6 of
-# Alpine: libavcodec 60, libavutil 58): every newer FFmpeg API it uses is behind a
-# LIBAVUTIL_VERSION_MAJOR >= 59 or LIBAVCODEC_VERSION_MAJOR >= 62 check with the old path
-# kept (Core/HW/SimpleAudioDec.cpp, Core/HW/MediaEngine.cpp, Core/HLE/sceMpeg.cpp).
+# Pristine upstream release, nothing patched.
+# 1.20.4: newest stable tag (2026-05-16).
+#
+# FFmpeg (psp-n64-portmaster 2.7): PPSSPP decodes the PSP videos (PMF/MPEG: H.264) and audio
+# (ATRAC3, ATRAC3+, AAC, MP3) with FFmpeg. The core links its own static FFmpeg, built here
+# from the copy upstream ships in the release tarball (ffmpeg/, the ppsspp-ffmpeg submodule:
+# FFmpeg 3.0.2, libavcodec 57.24, the version every official PPSSPP build links), and no
+# longer the ffmpeg6 of Alpine. Two reasons:
+# * on the GA36 the build against ffmpeg6 6.1 broke the PSP games of the test set: one stops
+#   at the first MPEG frame FFmpeg decodes (black screen, one core at 100 %, only SIGKILL
+#   ends it), another crashes with SIGSEGV right after loading the audio and video modules;
+#   upstream never ships PPSSPP with a system FFmpeg 6;
+# * ffmpeg6 brings ~19 MiB of libraries (x264, x265, aom, dav1d...) the core does not use.
+# The tarball has no prebuilt libraries (ffmpeg/linux/<arch>/lib is empty, and glibc ones
+# would not do on musl), so build() compiles the copy first, with the configure options of
+# upstream's ffmpeg/linux_arm.sh and linux_arm64.sh: the same decoders, demuxers and
+# parsers, minus the encoders and the AVI muxer (they only serve the frame dump of the
+# desktop app), static and position independent (it goes into a shared library).
 pkgname=libretro-ppsspp-lume
 pkgver=1.20.4
-pkgrel=0
+pkgrel=1
 pkgdesc="Sony PlayStation Portable core for libretro (PPSSPP) (Lume build)"
 url="https://www.ppsspp.org/"
 # psp-n64-portmaster 2.1: the official target is the R36S (aarch64), experimental on the GA36
 # (armv7); x86_64 for the vm image
 arch="armv7 aarch64 x86_64"
 license="GPL-2.0-or-later"
-# ffmpeg6: PPSSPP decodes the PSP audio and video with the FFmpeg 6 API
-makedepends="cmake samurai linux-headers mesa-dev libzip-dev zlib-dev snappy-dev python3 ffmpeg6-dev libretro-core-info binutils"
+# no FFmpeg package: the core builds its own (above); zlib-dev serves both
+makedepends="cmake samurai linux-headers mesa-dev libzip-dev zlib-dev snappy-dev python3 libretro-core-info binutils"
 # the assets are the same files in this package and in libretro-ppsspp-lume (generated from
 # this APKBUILD): each one may take them over from the other, so both can be installed
 replaces="libretro-ppsspp libretro-ppsspp-lume"
-# the release tarball carries the git submodules (ext/*), so it is the only download
-source="$pkgname-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/download/v$pkgver/ppsspp-$pkgver.tar.xz
-	0001-ffmpeg-optional-components.patch
-	"
+# the release tarball carries the git submodules (ext/*, ffmpeg/), so it is the only download
+source="$pkgname-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/download/v$pkgver/ppsspp-$pkgver.tar.xz"
 builddir="$srcdir/ppsspp-$pkgver"
 options="!check" # no tests for the libretro target
 
@@ -40,7 +51,71 @@ case "$CARCH" in
 armv7) _cflags="-marm" ;;
 esac
 
+# The FFmpeg components PPSSPP uses (upstream ffmpeg/linux_arm.sh and linux_arm64.sh, the
+# encoders and the muxer left out)
+_ffmpeg_decoders="h264 mpeg4 mpeg2video mjpeg mjpegb aac aac_latm atrac3 atrac3p mp3 pcm_s16le pcm_s8"
+_ffmpeg_demuxers="h264 m4v mpegvideo mpegps mp3 avi aac pmp oma pcm_s16le pcm_s8 wav"
+_ffmpeg_parsers="h264 mpeg4video mpegaudio mpegvideo aac aac_latm"
+# Per-architecture part of the FFmpeg build. armv7: ARM mode and NEON, as upstream's
+# linux_arm.sh (with the hard-float ABI of Alpine, not its softfp); they go before $CFLAGS,
+# so the CPU flags of the libretro-ppsspp-lume build win. x86_64 (vm image only): no
+# assembly, since FFmpeg 3.0 wants yasm and its x86 inline assembly fails with the current
+# binutils.
+case "$CARCH" in
+armv7) _ffmpeg_cflags="-marm -mfpu=neon"; _ffmpeg_opts="" ;;
+x86_64) _ffmpeg_cflags=""; _ffmpeg_opts="--disable-asm" ;;
+*) _ffmpeg_cflags=""; _ffmpeg_opts="" ;;
+esac
+
+# Builds the FFmpeg copy of the tarball out of its tree and installs the static libraries
+# and headers into $srcdir/ffmpeg-static, the FFMPEG_DIR of the PPSSPP build.
+_ffmpeg_build() {
+	_components=""
+	for _c in $_ffmpeg_decoders; do _components="$_components --enable-decoder=$_c"; done
+	for _c in $_ffmpeg_demuxers; do _components="$_components --enable-demuxer=$_c"; done
+	for _c in $_ffmpeg_parsers; do _components="$_components --enable-parser=$_c"; done
+	mkdir -p "$srcdir"/ffmpeg-build
+	cd "$srcdir"/ffmpeg-build || return 1
+	# --disable-everything first: it turns off every component, the --enable-* after it
+	# turn on the listed ones; the autodetected libraries are off too (only zlib, as upstream)
+	"$builddir"/ffmpeg/configure \
+		--prefix="$srcdir"/ffmpeg-static \
+		--target-os=linux \
+		--cc="${CC:-gcc}" \
+		--extra-cflags="$_ffmpeg_cflags $CFLAGS" \
+		--disable-everything \
+		--disable-shared \
+		--enable-static \
+		--enable-pic \
+		--disable-debug \
+		--disable-doc \
+		--disable-programs \
+		--disable-avdevice \
+		--disable-avfilter \
+		--disable-postproc \
+		--disable-network \
+		--disable-encoders \
+		--disable-muxers \
+		--disable-protocols \
+		--disable-filters \
+		--disable-hwaccels \
+		--disable-vaapi \
+		--disable-vdpau \
+		--disable-xlib \
+		--disable-sdl \
+		--disable-iconv \
+		--disable-lzma \
+		--disable-bzlib \
+		--enable-zlib \
+		$_ffmpeg_opts \
+		$_components || return 1
+	make || return 1
+	make install || return 1
+	cd "$builddir" || return 1
+}
+
 _upstream_build() {
+	_ffmpeg_build || return 1
 	CFLAGS="$CFLAGS $_cflags" \
 	CXXFLAGS="$CXXFLAGS $_cflags" \
 	cmake -B build -G Ninja \
@@ -50,7 +125,8 @@ _upstream_build() {
 		-DLIBRETRO=ON \
 		-DUSING_GLES2=ON \
 		-DUSE_FFMPEG=ON \
-		-DUSE_SYSTEM_FFMPEG=ON \
+		-DUSE_SYSTEM_FFMPEG=OFF \
+		-DFFMPEG_DIR="$srcdir"/ffmpeg-static \
 		-DUSE_SYSTEM_LIBZIP=ON \
 		-DUSE_SYSTEM_SNAPPY=ON \
 		-DUSE_DISCORD=OFF \
@@ -129,5 +205,4 @@ package() {
 
 sha512sums="
 0bcea5c33e58b3cfa28d5cf56b1915c663a0cc74d6c0eb7f0ec03495a81720e3ebe0b7a3f45d99de3135abef1683d9adff8327e45355bf3e24b39a32834944f7  libretro-ppsspp-lume-1.20.4.tar.xz
-a139a21f36974cfb41fc6ac3b4f01ef63027b8a9a072e530b0fb0ffcdf9a3d82ba296d468105bf09376e269dae914371118829a1d116ab3f134df675f17a556b  0001-ffmpeg-optional-components.patch
 "
