@@ -250,17 +250,25 @@ def _clusters(size: int) -> int:
 
 
 def check_console_boot(sizes: dict[str, int]) -> None:
-    """Limits of the console BOOT (system-image, build-speed D9): the slots of each console
-    (<console>/slot/*) within 448 MiB together, and at least 64 MiB free on the 2 GiB BOOT
-    counting the previous set a push keeps (SLOTS.old): every slot is counted twice, the
-    previous set taken as large as the new one. `sizes` maps the BOOT path to the size."""
-    from lume_tool.manifests import SLOTS_DIR
-    from lume_tool.slots import CONSOLE_SLOTS_LIMIT_MIB
+    """Limits of the console BOOT (system-image, build-speed D9): the system slots of each
+    console (<console>/slot/*, the glibc base slot excluded) within 448 MiB together, the
+    glibc slot (<console>/slot/glibc-*) within its own 128 MiB, and at least 64 MiB free on
+    the 2 GiB BOOT counting the previous set a push keeps (SLOTS.old): every slot, glibc
+    included, is counted twice, the previous set taken as large as the new one. `sizes`
+    maps the BOOT path to the size."""
+    from lume_tool.manifests import GLIBC_SLOT, SLOTS_DIR
+    from lume_tool.slots import CONSOLE_SLOTS_LIMIT_MIB, GLIBC_SLOT_LIMIT_MIB
 
     per_console: dict[str, int] = {}
     for path, size in sizes.items():
         parts = path.split("/")
         if len(parts) == 3 and parts[1] == SLOTS_DIR:
+            if parts[2].rsplit("-", 1)[0] == GLIBC_SLOT:
+                if size > GLIBC_SLOT_LIMIT_MIB * 2**20:
+                    raise ConsoleImageError(
+                        f"the {GLIBC_SLOT} slot of {parts[0]} takes {size / 2**20:.1f} MiB, "
+                        f"above its {GLIBC_SLOT_LIMIT_MIB} MiB limit")
+                continue
             per_console[parts[0]] = per_console.get(parts[0], 0) + size
     for console, total in sorted(per_console.items()):
         if total > CONSOLE_SLOTS_LIMIT_MIB * 2**20:

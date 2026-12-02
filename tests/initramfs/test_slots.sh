@@ -122,6 +122,24 @@ good ga36 | head -n 4 > "$D/SLOTS.old"
 check "both broken: no set" '! slots_pick "$W/boot" ga36 >/dev/null 2>"$W/l8"'
 check "both broken: one ERROR line" '[ "$(grep -c "^lume: ERROR: ga36/SLOTS is truncated (no end line) and ga36/SLOTS.old is truncated (no end line); no slot set to mount$" "$W/l8")" -eq 1 ]'
 
+### 8. The glibc base slot of the ports (psp-n64-portmaster D5): listed, never mounted
+G=$(sha a); g12=$(echo "$G" | cut -c1-12)
+with_glibc() { good ga36 | sed "s|^end 5 3$|slot glibc slot/glibc-$g12 $G 6000 $1\nend 6 3|"; }
+mkboot ga36
+: > "$D/slot/glibc-$g12"
+with_glibc - > "$D/SLOTS"
+check "glibc: check passes" 'slots_check "$W/boot" ga36 SLOTS >/dev/null'
+check "glibc: in all slots" 'slots_list "$W/boot" ga36/SLOTS | grep -qx "glibc ga36/slot/glibc-$g12 $g12"'
+check "glibc: not an overlay slot" '[ "$(slots_lowerdir "$W/boot" ga36/SLOTS /slots)" = /slots/lume:/slots/runtime:/slots/base ]'
+check "glibc: not a core slot nor the modules" '! slots_list "$W/boot" ga36/SLOTS cores | grep -q glibc && ! slots_list "$W/boot" ga36/SLOTS modules | grep -q glibc'
+with_glibc "base=$B" > "$D/SLOTS"
+check "glibc: lower slots refused" 'slots_check "$W/boot" ga36 SLOTS | grep -q "slot glibc has lower slots"'
+good ga36 | sed "s|^slot core-snes9x .*$|slot glibc slot/glibc-$g12 $G 6000 -\n&|; s|^end 5 3$|end 6 3|" > "$D/SLOTS"
+check "glibc: above a core slot refused" 'slots_check "$W/boot" ga36 SLOTS | grep -q "slot core-snes9x out of order"'
+with_glibc - > "$D/SLOTS"
+rm "$D/slot/glibc-$g12"
+check "glibc: a missing file makes the set unusable, as any slot" '[ "$(slots_check "$W/boot" ga36 SLOTS)" = "cites a missing file ga36/slot/glibc-$g12" ]'
+
 rm -rf "$W"
 echo "failures: $FAILS"
 [ $FAILS -eq 0 ]

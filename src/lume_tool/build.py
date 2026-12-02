@@ -198,9 +198,17 @@ def build_console_slots(target: Target, v: version.BuildVersion,
             stage(slots.LEVEL_FULL)
     release = out / "kernel" / "release"
     build_id = (v or version.current()).build_id
+    # the glibc base of the ports (psp-n64-portmaster D5): an optional slot, made by the
+    # base builder; without it the set goes on without the slot
+    glibc = slots.glibc_base_image(target.name)
+    if glibc is not None and not glibc.is_file():
+        print(f"{target.name}: glibc slot skipped: the glibc base is not built yet "
+              f"(no {glibc})", flush=True)
+        glibc = None
     with timer.stage(p + "slot set"):
         slots.write_slot_set(target.name, build_id, sdir, modules,
-                             release.read_text().strip() if release.exists() else "")
+                             release.read_text().strip() if release.exists() else "",
+                             glibc_image=glibc)
 
 
 def build_fragment_layer(target: Target, v: version.BuildVersion, language: str,

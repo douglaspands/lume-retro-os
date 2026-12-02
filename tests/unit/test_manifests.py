@@ -128,6 +128,37 @@ def test_slots_writer_refuses_incoherent_or_incomplete_sets():
         m.format_slots(SlotSet(good.build, good.console, (*good.slots, Slot("Extra", B, 1))))
 
 
+G = "a" * 64
+# GOOD with the glibc base slot (psp-n64-portmaster D5): after the core-* slots, no lower
+GOOD_GLIBC = GOOD.replace("end 5 3\n", f"slot glibc slot/glibc-{G[:12]} {G} 6000 -\nend 6 3\n")
+
+
+def test_slots_glibc_slot():
+    ss = m.parse_slots(GOOD_GLIBC)
+    g = ss.get("glibc")
+    assert (g.file, g.size, g.lower, g.packages) == (f"slot/glibc-{G[:12]}", 6000, (), ())
+    assert [s.name for s in ss.slots] == ["base", "runtime", "lume", "modules", "core-snes9x",
+                                          "glibc"]
+    assert not g.is_system and not g.is_core
+    assert [s.name for s in ss.overlay()] == ["base", "runtime", "lume"]
+    assert m.format_slots(SlotSet(ss.build, ss.console, (Slot("glibc", G, 6000),
+                                                         *slot_set().slots))) == GOOD_GLIBC
+    # a set without it stays valid: the slot is optional
+    assert "glibc" not in {s.name for s in m.parse_slots(GOOD).slots}
+
+
+def test_slots_glibc_slot_refused():
+    lines = GOOD_GLIBC.splitlines()
+    above_core = [*lines[:-3], lines[-2], lines[-3], lines[-1]]
+    with pytest.raises(ManifestError, match="out of order"):
+        m.parse_slots("\n".join(above_core) + "\n")
+    with pytest.raises(ManifestError, match="glibc has no lower slots"):
+        m.parse_slots(GOOD_GLIBC.replace(f"{G} 6000 -", f"{G} 6000 base={B}"))
+    with pytest.raises(ManifestError, match="slot glibc twice"):
+        m.format_slots(SlotSet("1", "ga36", (*slot_set().slots, Slot("glibc", G, 1),
+                                             Slot("glibc", G, 2))))
+
+
 def test_read_slots_missing(tmp_path):
     with pytest.raises(ManifestError, match="missing"):
         m.read_slots(tmp_path / "SLOTS")

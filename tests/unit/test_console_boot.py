@@ -497,7 +497,9 @@ def test_archived_boot_list_matches_the_build():
     for console in ("ga36", "r36s"):
         slots = sorted(p.split("/")[2].split("-")[0] for p in names
                        if p.startswith(f"{console}/slot/"))
-        assert slots == ["base", "lume", "modules", "runtime"], (console, slots)
+        # the glibc base slot (psp-n64-portmaster D5) is optional
+        assert [s for s in slots if s != "glibc"] == ["base", "lume", "modules", "runtime"], \
+            (console, slots)
         assert f"{console}/SYSTEM" not in names
 
 
@@ -519,6 +521,36 @@ def test_console_boot_refuses_slots_above_448_mib(which):
     sizes = _boot_sizes(**{f"{which}_runtime": 200 * MiB})
     sizes[f"{which}/slot/core-x-000000000000"] = 300 * MiB    # every slot counts
     with pytest.raises(image.ConsoleImageError, match=f"slots of {which}.*448 MiB"):
+        image.check_console_boot(sizes)
+
+
+@pytest.mark.parametrize("which", ["ga36", "r36s"])
+def test_console_boot_glibc_slot_has_its_own_limit(which):
+    # psp-n64-portmaster D5: the glibc base slot is outside the 448 MiB of the system, with
+    # its own 128 MiB, and counts in the 64 MiB free of BOOT
+    from lume_tool import image
+
+    sizes = _boot_sizes(**{f"{which}_runtime": 400 * MiB})
+    sizes[f"{which}/slot/glibc-000000000000"] = 128 * MiB
+    image.check_console_boot(sizes)
+    sizes[f"{which}/slot/glibc-000000000000"] = 128 * MiB + 1
+    with pytest.raises(image.ConsoleImageError,
+                       match=f"glibc slot of {which} takes 128.0 MiB, above its 128 MiB"):
+        image.check_console_boot(sizes)
+
+
+def test_console_boot_free_space_counts_the_glibc_slot():
+    from lume_tool import image
+
+    sizes = _boot_sizes(ga36_runtime=400 * MiB, r36s_runtime=400 * MiB)
+    files = sum(-(-s // 4096) * 4096 for s in sizes.values())
+    slots = sum(-(-s // 4096) * 4096 for p, s in sizes.items() if "/slot/" in p)
+    free = 4 * 2**30 // 2 - 16 * MiB - files - slots
+    sizes["r36s/Image"] += free - 64 * MiB - 2 * 40 * MiB     # room for a 40 MiB base, twice
+    sizes["ga36/slot/glibc-000000000000"] = 40 * MiB
+    image.check_console_boot(sizes)
+    sizes["ga36/slot/glibc-000000000000"] += 4096
+    with pytest.raises(image.ConsoleImageError, match="needs at least 64 MiB"):
         image.check_console_boot(sizes)
 
 

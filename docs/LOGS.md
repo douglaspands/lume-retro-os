@@ -700,7 +700,7 @@ Nos consoles, o sistema é um conjunto de slots squashfs em `BOOT/<console>/slot
 pelo manifesto `BOOT/<console>/SLOTS` (change `build-speed`, D9). O initramfs monta `lume`,
 `runtime` e `base` como `lowerdir` do overlay (o de cima prevalece), embaixo da camada de 32 MiB
 na RAM, e o slot `modules` em `/lib/modules`. As linhas `core-<nome>` do manifesto são
-ignoradas no boot (P-80). A ordem de tentativa é:
+ignoradas no boot (P-80), e também a do slot `glibc` (abaixo). A ordem de tentativa é:
 
 1. `<console>/SLOTS`;
 2. `<console>/SLOTS.old` (o conjunto anterior), quando o `SLOTS` falta, está truncado, cita um
@@ -732,6 +732,37 @@ ganha linha nova: monta o `SYSTEM` exatamente como antes. Linhas, com o prefixo 
 | `ERROR: <console>/SLOTS could not be mounted and <console>/SLOTS.old <reason>; trying the old <console>/SYSTEM` | o `SLOTS` não montou e o `SLOTS.old` não serve |
 | `ERROR: <console>/SLOTS.old could not be mounted either; trying the old <console>/SYSTEM` | nenhum dos dois conjuntos montou |
 | `ERROR: <console>/SLOTS.old could not be mounted; trying the old <console>/SYSTEM` | só havia o `SLOTS.old` e ele não montou |
+
+### Formato do `SLOTS` e o slot opcional `glibc`
+
+O manifesto é texto, um campo por espaço, lido igual pelo `lume_tool` (`manifests.py`) e pelo
+initramfs (`initramfs/lib/slots.sh`):
+
+```
+lume-slots 1
+build <build id>
+console <console>
+slot <nome> slot/<nome>-<sha12> <sha256> <bytes> <lower|->
+pkg <slot> <pacote> <versão>          (zero ou mais, logo depois da linha do slot)
+end <número de linhas slot> <número de linhas pkg>
+```
+
+Ordem fixa: `base`, `runtime`, `lume`, `modules`, depois `core-*` e `glibc` pelo nome. Todo
+arquivo citado precisa estar na `BOOT`: um arquivo ausente, de qualquer slot, faz o initramfs
+passar para o `SLOTS.old`.
+
+O slot `glibc` (change `psp-n64-portmaster`, D5) é a base de bibliotecas glibc dos ports do
+PortMaster: `slot glibc slot/glibc-<sha12> <sha256> <bytes> -`, sem slots de baixo e sem
+linhas `pkg`. O build copia a base da arquitetura do console
+(`.cache/glibc/armhf/glibc-armhf.squashfs` no GA36, `.cache/glibc/arm64/glibc-arm64.squashfs`
+no R36S; a `vm` não tem) para `<console>/slot/glibc-<sha12>`; sem a base construída, o build
+segue sem o slot e avisa `<console>: glibc slot skipped: the glibc base is not built yet`. O
+teto dele é de 128 MiB, fora dos 448 MiB dos slots do sistema (o build falha com o tamanho e o
+teto), mas ele conta na regra dos 64 MiB livres da `BOOT` (duas vezes, como os outros, pelo
+`SLOTS.old`). O `lume push` o envia como os outros slots e o `SLOTS.old` guarda o anterior. O
+init nunca o monta nem o registra no log; quem o monta, só enquanto um port glibc roda, é o
+`lume-glibc`, em `/opt/lume-glibc`, a partir de `/boot/<console>/slot/glibc-<sha12>` (o nome
+vem da linha `slot glibc` do `/boot/<console>/SLOTS`).
 
 Com os slots, a linha de módulos (seção abaixo) traz o slot: `modules:
 <console>/slot/modules-<sha12> (<release>)`, com a mesma conferência de versão. Na VM não há

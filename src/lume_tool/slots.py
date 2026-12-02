@@ -5,6 +5,9 @@ and lume, plus the kernel modules image as the modules slot, and the SLOTS manif
       base-<sha12> runtime-<sha12> lume-<sha12>   squashfs, from rootfs.tar (stage "slots")
       modules-<sha12>                              copy of the published lume-modules
                                                    (kernel-pkg/boot/modules.squashfs)
+      glibc-<sha12>                                copy of the glibc base of the ports
+                                                   (<cache>/glibc/<debarch>/, consoles
+                                                   only; never mounted at boot)
       overlay.json                                 the three overlay slots of the last run
       SLOTS                                        the set, with the build id (every build)
 
@@ -38,8 +41,12 @@ from lume_tool.manifests import OVERLAY_SLOTS, Slot, SlotSet
 SLOTS_TOML = Path(__file__).resolve().parents[2] / "rootfs" / "slots.toml"
 TOP = "lume"                    # where files with no owner (or changed ones) go
 OVERLAY_RECORD = "overlay.json"
-# The sum of the slots of one console (system-image spec)
+# The sum of the slots of one console (system-image spec), the glibc base slot excluded
 CONSOLE_SLOTS_LIMIT_MIB = 448
+# The glibc base slot of the ports (psp-n64-portmaster D5): its own limit, outside the 448
+GLIBC_SLOT_LIMIT_MIB = 128
+# console -> Debian arch of its glibc base (the vm gets none)
+GLIBC_DEBARCH = {"ga36": "armhf", "r36s": "arm64"}
 # Version of the split rule: part of the inputs of the stage, so a change of the rule
 # rebuilds the slots
 SPLIT_FORMAT = "1"
@@ -453,33 +460,67 @@ def set_size(slots_dir: Path, modules_image: Path) -> int:
     return sum(s.size for s in read_overlay(slots_dir)) + modules_image.stat().st_size
 
 
+def glibc_base_image(console: str) -> Path | None:
+    """The glibc base squashfs of a console as the base builder leaves it (node 3.1):
+    <cache>/glibc/<debarch>/glibc-<debarch>.squashfs; None for a console without a base
+    (the vm). The file may not exist yet (base not built)."""
+    from lume_tool.paths import cache_dir
+
+    debarch = GLIBC_DEBARCH.get(console)
+    if debarch is None:
+        return None
+    return cache_dir() / "glibc" / debarch / f"glibc-{debarch}.squashfs"
+
+
+def _copy_slot(src: Path, slot: Slot, slots_dir: Path) -> None:
+    """`src` as the slot file of `slot` in slots_dir (kept when it is there already)."""
+    dest = slots_dir / Path(slot.file).name
+    if not dest.is_file() or manifests.sha256_file(dest) != slot.sha256:
+        tmp = dest.with_name(dest.name + ".tmp")
+        shutil.copyfile(src, tmp)
+        tmp.replace(dest)
+
+
 def write_slot_set(console: str, build_id: str, slots_dir: Path, modules_image: Path,
                    kernel_release: str = "",
-                   limit_mib: int = CONSOLE_SLOTS_LIMIT_MIB) -> SlotSet:
-    """The set of this build: the overlay slots of the last run and the modules image
-    (copied to modules-<sha12>), in slot/SLOTS; slot files of older sets are removed from
-    slots_dir (the archive keeps them as objects). Fails above `limit_mib` in all."""
+                   limit_mib: int = CONSOLE_SLOTS_LIMIT_MIB,
+                   glibc_image: Path | None = None,
+                   glibc_limit_mib: int = GLIBC_SLOT_LIMIT_MIB) -> SlotSet:
+    """The set of this build: the overlay slots of the last run, the modules image (copied
+    to modules-<sha12>) and, when given, the glibc base image (copied to glibc-<sha12>,
+    never mounted at boot), in slot/SLOTS; slot files of older sets are removed from
+    slots_dir (the archive keeps them as objects). Fails above `limit_mib` for the system
+    slots together (the glibc slot not counted) and above `glibc_limit_mib` for the glibc
+    slot."""
     overlay = read_overlay(slots_dir)
     sha = manifests.sha256_file(modules_image)
     pkgs = ((("linux", kernel_release),)
             if kernel_release and manifests._WORD.match(kernel_release) else ())
     modules = Slot(name="modules", sha256=sha, size=modules_image.stat().st_size,
                    packages=pkgs)
-    dest = slots_dir / Path(modules.file).name
-    if not dest.is_file() or manifests.sha256_file(dest) != sha:
-        tmp = dest.with_name(dest.name + ".tmp")
-        shutil.copyfile(modules_image, tmp)
-        tmp.replace(dest)
-    ss = SlotSet(build=build_id, console=console, slots=(*overlay, modules))
+    extra: list[Slot] = []
+    if glibc_image is not None:
+        size = glibc_image.stat().st_size
+        if size > glibc_limit_mib * 2**20:
+            raise SlotsTooLargeError(
+                f"the {manifests.GLIBC_SLOT} slot of {console} takes {size / 2**20:.1f} MiB, "
+                f"above its {glibc_limit_mib} MiB limit ({glibc_image})")
+        extra.append(Slot(name=manifests.GLIBC_SLOT,
+                          sha256=manifests.sha256_file(glibc_image), size=size))
+    ss = SlotSet(build=build_id, console=console, slots=(*overlay, modules, *extra))
     manifests.validate_slots(ss)
+    _copy_slot(modules_image, modules, slots_dir)
+    for s in extra:
+        _copy_slot(glibc_image, s, slots_dir)
     for s in ss.slots:
         if not (slots_dir / Path(s.file).name).is_file():
             raise SlotsError(f"{slots_dir}: no {Path(s.file).name} of the slot set")
-    total = sum(s.size for s in ss.slots)
+    system = [s for s in ss.slots if s.is_system]
+    total = sum(s.size for s in system)
     if total > limit_mib * 2**20:
         raise SlotsTooLargeError(
             f"the slots of {console} take {total / 2**20:.1f} MiB, above the {limit_mib} MiB "
-            "limit (" + ", ".join(f"{s.name} {s.size / 2**20:.1f}" for s in ss.slots) + ")")
+            "limit (" + ", ".join(f"{s.name} {s.size / 2**20:.1f}" for s in system) + ")")
     keep = {Path(s.file).name for s in ss.slots} | {OVERLAY_RECORD,
                                                      OVERLAY_RECORD + ".inputs"}
     for p in slots_dir.iterdir():
