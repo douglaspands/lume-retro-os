@@ -14,7 +14,9 @@ license="GPL-2.0-or-later"
 # suid: abuild refuses setuid files without it; tested on the host (tests/glibc/test_lume_glibc.sh).
 # !fhs: abuild refuses anything under /opt, and the base's mount point must exist in the
 # read-only root (/opt/lume-glibc, the path the base's ld.so.cache names)
-options="suid !check !fhs"
+# !strip: abuild's stripbin rewrites the binary and the setuid bit is lost (the first build
+# reached the GA36 as 0755, 2026-12-02); the link strips it itself (-s)
+options="suid !check !fhs !strip"
 makedepends="linux-headers"
 source="lume-glibc.c"
 builddir="$srcdir"
@@ -22,7 +24,7 @@ builddir="$srcdir"
 build() {
 	# -U first: the toolchain may already define _FORTIFY_SOURCE (a redefinition is a warning)
 	${CC:-cc} $CFLAGS -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong \
-		-Wall -Wextra -Werror -static $LDFLAGS -o lume-glibc lume-glibc.c
+		-Wall -Wextra -Werror -static -s $LDFLAGS -o lume-glibc lume-glibc.c
 }
 
 package() {

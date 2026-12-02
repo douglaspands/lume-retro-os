@@ -207,7 +207,7 @@ outer() {
 		'gcc $CFLAGS -DLUME_GLIBC_TEST_ROOT="\"$ROOT\"" -DLUME_GLIBC_TEST_REAL_LOOP -o "$W/lume-glibc-loop" "$SRC" 2>"$W/cc2.log" && [ ! -s "$W/cc2.log" ]'
 	check "no x86_64 build without the test root" '! gcc -fsyntax-only "$SRC" 2>/dev/null'
 	check "the aport builds static, setuid, with the hardening flags" \
-		'grep -q -- "-static" "$REPO/aports/lume-glibc/APKBUILD" && grep -q "install -Dm4755" "$REPO/aports/lume-glibc/APKBUILD" && grep -q "options=\"suid" "$REPO/aports/lume-glibc/APKBUILD" && grep -q -- "-Werror" "$REPO/aports/lume-glibc/APKBUILD" && grep -q -- "-fstack-protector-strong" "$REPO/aports/lume-glibc/APKBUILD" && grep -q -- "-D_FORTIFY_SOURCE=2" "$REPO/aports/lume-glibc/APKBUILD"'
+		'grep -q -- "-static" "$REPO/aports/lume-glibc/APKBUILD" && grep -q "install -Dm4755" "$REPO/aports/lume-glibc/APKBUILD" && grep -q "options=\"suid" "$REPO/aports/lume-glibc/APKBUILD" && grep -q "options=.*!strip" "$REPO/aports/lume-glibc/APKBUILD" && grep -q -- "-Werror" "$REPO/aports/lume-glibc/APKBUILD" && grep -q -- "-fstack-protector-strong" "$REPO/aports/lume-glibc/APKBUILD" && grep -q -- "-D_FORTIFY_SOURCE=2" "$REPO/aports/lume-glibc/APKBUILD"'
 	check "the aport has no x86_64" '! grep -q "^arch=.*x86_64" "$REPO/aports/lume-glibc/APKBUILD"'
 	if [ ! -x "$W/lume-glibc" ]; then
 		echo "FAILS=$FAILS"
