@@ -47,7 +47,7 @@ caminho crítico: 3.3 → 3.4 → 3.5 → 4.1 → 4.2
 seguido da suíte de unidade e das suítes de shell.
 
 **Janelas de aparelho:** 4.1 (GA36 no cabo, sem o usuário: build, push, provas automáticas por
-`lume dev`); J1 = 4.2 (GA36 com o usuário: julgar N64 e PSP experimentais e o Apotris); J2 = 4.3
+`lume dev`); J1 = 4.2 (GA36 com o usuário: medir N64 e PSP e o Apotris); J2 = 4.3
 (R36S com o usuário: medições oficiais de N64 e PSP, Apotris e Starcatcher).
 
 ## 1. Catálogo e marca de experimental
@@ -57,9 +57,9 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 ## 2. Cores de PSP e N64
 
 - [x] 2.1 `aports/libretro-ppsspp`: subir para a tag estável mais nova que compila com o `ffmpeg6` do Alpine, `arch="armv7 aarch64 x86_64"` (`-marm` no armv7), assets (fontes e `flash0`) instalados em `/usr/share/lume/bios-seed/PPSSPP/`; par `libretro-ppsspp-lume` com as flags da CPU (P-114); `.opt` de fábrica em `lume-retroarch-cfg` (1x, frameskip automático, `skip buffer effects`, `lazy texture caching`, spline/bezier baixa). Verificação: `tests/unit/test_aports.py` (arch, flags, sha512, `.opt` válido).
-- [x] 2.2 `aports/libretro-mupen64plus-next` e `-lume`: GLideN64; aarch64 com `FORCE_GLES3=1` e dynarec aarch64, armv7 com `FORCE_GLES=1`, dynarec ARM e `-marm`, x86_64 GLES; `.opt` de fábrica (320x240, RSP HLE, threaded renderer, framebuffer desligado). Verificação: `test_aports.py` (flags por arquitetura, sha512, `.opt`).
-- [x] 2.3 `aports/libretro-parallel-n64` e `-lume`: renderizador GLES2 (`gln64`/`glide64`), sem ParaLLEl-RDP, dynarec por arquitetura e `-marm` no armv7; `.opt` de fábrica. Verificação: `test_aports.py`.
-- [ ] 2.4 Sistemas `n64` e `psp` no catálogo: nomes, pastas, extensões (`z64 n64 v64 zip`; `iso cso pbp chd`), cores e alternativo, `screen_aspect` `4:3` no N64, sem marca de experimental; pastas novas no initramfs/boot (`make_folders` pelo catálogo), `LEIA-ME.txt` (en/pt/es), `rootfs/packages.txt`, a classe `heavy` conferida no `ga36.conf`, `tests/cores/load_cores.sh` e `tests/playlists/test_playlists.sh` com os dois sistemas. Verificação: `test_catalog.py`, `test_playlists.sh`, `test_same_cores_on_both_consoles_for_now`.
+- [x] 2.2 ~~`aports/libretro-mupen64plus-next` e `-lume`~~: feita e depois retirada em 2026-12-02 por decisão do usuário (N64 só no `parallel_n64` com Rice); os aports saíram, a correção do frontend para opções com hífen ficou.
+- [x] 2.3 `aports/libretro-parallel-n64` e `-lume`: sem ParaLLEl-RDP, dynarec por arquitetura e `-marm` no armv7; `.opt` de fábrica com o renderizador Rice (decisão do usuário, 2026-12-02). Verificação: `test_aports.py`.
+- [ ] 2.4 Sistemas `n64` e `psp` no catálogo: nomes, pastas, extensões (`z64 n64 v64 zip`; `iso cso pbp chd`), cores `ppsspp_lume` e `parallel_n64_lume` (só o build `_lume`, D1; sem alternativo), `screen_aspect` `4:3` no N64, sem marca de experimental; pastas novas no initramfs/boot (`make_folders` pelo catálogo), `LEIA-ME.txt` (en/pt/es), `rootfs/packages.txt` só com os pacotes `-lume` desses dois (o upstream fica fora da imagem e dos builds dos consoles), a classe `heavy` conferida no `ga36.conf`, `tests/cores/load_cores.sh` e `tests/playlists/test_playlists.sh` com os dois sistemas. Verificação: `test_catalog.py`, `test_playlists.sh`, `test_same_cores_on_both_consoles_for_now`.
 - [ ] 2.5 Semear os assets do PPSSPP (depende da 2.1): copiar de `/usr/share/lume/bios-seed/PPSSPP/` para `ROMS/bios/PPSSPP/` só o que falta, sem sobrescrever, pelo mecanismo de semeadura de fábrica que já existe. Verificação: teste do shell com uma pasta falsa (cria, não sobrescreve, idempotente).
 - [ ] 2.6 Build dos cores nas duas arquiteturas (`lume build --console ga36` e `--console r36s` dos aports das 2.1 a 2.4; RetroArch não muda), com o vigia de temperatura; `tests/cores/load_cores.sh` carrega cada `.so` novo; medir o slot `runtime` contra o teto de 448 MiB (se passar, os cores novos vão para slots `core-*`, P-80). Verificação: builds sem erro, `load_cores.sh` passando, tamanhos anotados aqui.
 
@@ -73,9 +73,9 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 
 ## 4. Provas no aparelho
 
-- [ ] 4.1 GA36 no cabo, sem o usuário: build e `lume push`; provas automáticas por `lume dev`: os cores novos carregam no RetroArch do console, jogos de PSP e de N64 do conjunto de teste privado do usuário (copiados para o cartão e apagados das capturas, sem nome nem caminho em nenhum registro) abrem e o FPS vai para as métricas, o Apotris abre pela base armhf (captura de tela sem nome de jogo do usuário), Fn+Start encerra cada um, nenhuma montagem da base sobra depois e o boot não mudou de tempo. Verificação: eventos e capturas anotados aqui.
+- [ ] 4.1 GA36 no cabo, sem o usuário: build e `lume push`; provas automáticas por `lume dev`: os cores novos carregam no RetroArch do console, o jogo de PSP de exemplo e os de N64 do conjunto de teste privado do usuário (`var/roms_test`, um só jogo de PSP, escolhido pelo usuário) (copiados para o cartão e apagados das capturas, sem nome nem caminho em nenhum registro) abrem e o FPS vai para as métricas, o Apotris abre pela base armhf (captura de tela sem nome de jogo do usuário), Fn+Start encerra cada um, nenhuma montagem da base sobra depois e o boot não mudou de tempo. Verificação: eventos e capturas anotados aqui.
 - [ ] 4.2 J1 no GA36 com o usuário: medir N64 e PSP no GA36 (5 minutos por jogo do conjunto de teste, CPU, temperatura e `slow` pelas métricas) e o Apotris; os dois sistemas ficam no GA36 mesmo com desempenho baixo (decisão do usuário, 2026-12-02), a medição só serve para as opções de fábrica. Verificação: medições anotadas.
-- [ ] 4.3 J2 no R36S com o usuário: as mesmas medições como alvo oficial, o Apotris pela base aarch64 e o Starcatcher com o runtime Godot; adotar ou não os pares `_lume` pela medição. Verificação: medições e decisões anotadas.
+- [ ] 4.3 J2 no R36S com o usuário: as mesmas medições como alvo oficial, o Apotris pela base aarch64 e o Starcatcher com o runtime Godot (os cores já vão só no build `_lume`, D1). Verificação: medições e decisões anotadas.
 
 ## Workflow follow-up
 

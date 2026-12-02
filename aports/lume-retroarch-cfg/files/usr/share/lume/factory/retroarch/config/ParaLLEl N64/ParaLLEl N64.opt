@@ -1,5 +1,5 @@
-parallel-n64-gfxplugin = "gln64"
-parallel-n64-gln64-API = "opengl"
+parallel-n64-gfxplugin = "rice"
+parallel-n64-rice-API = "opengl"
 parallel-n64-rspplugin = "hle"
 parallel-n64-cpucore = "dynamic_recompiler"
 parallel-n64-screensize = "320x240"

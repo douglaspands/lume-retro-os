@@ -118,7 +118,7 @@ seed_defaults() {  # id user_file factory_file [keep_keys]
 		mkdir -p "${user%/*}"
 	fi
 	# exit 1: nothing to apply, nothing written
-	# a core option key may have "-" and "." (mupen64plus-43screensize), unlike retroarch.cfg
+	# a core option key may have "-" and "." (parallel-n64-screensize), unlike retroarch.cfg
 	awk '
 		function key(l) { if (match(l, /^[A-Za-z0-9_.-]+[ \t]*=/)) { k = substr(l, 1, RLENGTH - 1); sub(/[ \t]+$/, "", k); return k } return "" }
 		FILENAME == APPLIED { done[$0] = 1; old[++o] = $0; if (index($0, ID " ") == 1) seen = 1; next }

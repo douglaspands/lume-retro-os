@@ -17,11 +17,12 @@ de aparelho.
   usuário, 2026-12-02).
   - PSP: `ppsspp` (libretro, build GLES2), com os assets do PPSSPP em `ROMS/bios/PPSSPP/` e
     opções de fábrica leves (1x, frameskip automático, `lazy texture caching`).
-  - Nintendo 64: `mupen64plus_next` (GLideN64; GLES3 e dynarec aarch64 no R36S, GLES2 e dynarec
-    ARM no GA36) como padrão, `parallel_n64` (renderizador GLES2, sem ParaLLEl-RDP) como
-    alternativo; opções de fábrica 320x240, RSP HLE.
-  - Cada core segue a regra do `_lume` (P-114): build do upstream e build com as flags da CPU,
-    medidos antes de adotar.
+  - Nintendo 64: só o `parallel_n64` com o renderizador **Rice** (o mais leve, GLES2, sem
+    ParaLLEl-RDP), dynarec por arquitetura; opções de fábrica 320x240, RSP HLE. O
+    `mupen64plus_next` (GLideN64) saiu (decisão do usuário, 2026-12-02).
+  - Só o build `_lume` de cada core (decisão do usuário, 2026-12-02), com os mesmos argumentos
+    de otimização dos outros cores `_lume` (as flags da CPU de cada console); sem o build
+    upstream na imagem nem a comparação da P-114 para esses dois cores.
 - **Ambiente glibc para os ports do PortMaster**, pela forma de menor custo de hardware
   (decisão do usuário de 2026-12-02): o **carregador glibc no lugar**, escolhido
   automaticamente pelo carregador do binário. Uma base só de bibliotecas (glibc ≥ 2.35,
@@ -37,8 +38,8 @@ de aparelho.
   os ports que pedem `min_glibc`.
 - **Ports de prova**: Apotris (base mínima, os dois consoles) e Starcatcher (runtime Godot, só
   R36S).
-- Fora desta change: PPSSPP e mupen64plus standalone (só se o core ficar claramente abaixo na
-  medição), ParaLLEl-RDP (exige Vulkan), RetroArch glibc para ports que trazem core libretro
+- Fora desta change: PPSSPP e mupen64plus standalone (decisão do usuário: só os cores do
+  RetroArch), o `mupen64plus_next`, ParaLLEl-RDP (exige Vulkan), RetroArch glibc para ports que trazem core libretro
   glibc (o `2048`), os perfis de energia do R36S (P-108), a imagem com a ROMS dentro (P-135).
 
 ## Capabilities
@@ -60,7 +61,7 @@ de aparelho.
 ## Impact
 
 - **Aports novos ou mudados:** `libretro-ppsspp` (já existe com `arch=""`; versão nova e
-  `arch` liberado), `libretro-mupen64plus-next`, `libretro-parallel-n64`, os pares `_lume`,
+  `arch` liberado), `libretro-parallel-n64`, os `-lume` dos dois (só estes vão para a imagem),
   `lume-glibc` (ajudante e base), `lume-saves`/`port-run`.
 - **Catálogo e ferramentas:** `aports/lume-games/files/usr/share/lume/systems.json`,
   `src/lume_tool/catalog.py`, `docs/CATALOG.md`, `test_catalog.py`, `test_playlists.sh`,

@@ -77,9 +77,7 @@ CORES = (
     "libretro-stella",
     # PSP (psp-n64-portmaster 2.1)
     "libretro-ppsspp",
-    # Nintendo 64 (psp-n64-portmaster 2.2)
-    "libretro-mupen64plus-next",
-    # Nintendo 64, the alternative core (psp-n64-portmaster 2.3)
+    # Nintendo 64 (psp-n64-portmaster 2.3, Rice)
     "libretro-parallel-n64",
 )
 

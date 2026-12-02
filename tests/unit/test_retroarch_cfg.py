@@ -1019,7 +1019,7 @@ def test_factory_option_folders_are_corenames_of_installed_cores():
         assert folder.is_dir() and folder.name in names, folder.name
         assert [p.name for p in folder.iterdir()] == [f"{folder.name}.opt"], folder.name
         text = folder.joinpath(f"{folder.name}.opt").read_text()
-        # (a core option key may have "-" and ".": mupen64plus-43screensize)
+        # (a core option key may have "-" and ".": parallel-n64-screensize)
         assert all(re.match(r'^[\w.-]+ = ".*"$', line) for line in text.splitlines()), folder.name
 
 
@@ -1036,37 +1036,24 @@ def test_shipped_factory_options_reach_the_user_through_the_frontend(tmp_path):
         assert user.read_text() == (folder / f"{folder.name}.opt").read_text()
 
 
-# --- Mupen64Plus-Next (psp-n64-portmaster 2.2) ---
+# --- ParaLLEl N64 (psp-n64-portmaster 2.3) ---
 
-MUPEN = ("-L", "/usr/lib/libretro/mupen64plus_next_libretro.so", "/storage/roms/n64/x.z64")
-MUPEN_OPT = FACTORY_OPT_DIR / "Mupen64Plus-Next/Mupen64Plus-Next.opt"
-
-
-def test_mupen64plus_next_factory_options_are_the_light_ones():
-    # GLideN64 at the screen size, HLE RSP, threaded renderer, no framebuffer emulation; the
-    # keys and values of the pinned commit (libretro/libretro_core_options.h, CORE_NAME
-    # "mupen64plus")
-    assert MUPEN_OPT.read_text().splitlines() == [
-        'mupen64plus-rdp-plugin = "gliden64"',
-        'mupen64plus-rsp-plugin = "hle"',
-        'mupen64plus-43screensize = "320x240"',
-        'mupen64plus-ThreadedRenderer = "True"',
-        'mupen64plus-EnableFBEmulation = "False"',
-    ]
+PARALLEL_N64 = ("-L", "/usr/lib/libretro/parallel_n64_libretro.so", "/storage/roms/n64/x.z64")
+PARALLEL_N64_OPT = FACTORY_OPT_DIR / "ParaLLEl N64/ParaLLEl N64.opt"
 
 
 def test_core_option_keys_with_dashes_are_seeded_and_recorded(tmp_path):
-    # mupen64plus keys have "-": a card that already has the .opt (RetroArch wrote every
+    # parallel-n64 keys have "-": a card that already has the .opt (RetroArch wrote every
     # option) keeps the user's values, gets the missing ones and records all of them
     env = _opt_env(tmp_path, {})
-    opt = _user_opt(tmp_path, "Mupen64Plus-Next")
+    opt = _user_opt(tmp_path, "ParaLLEl N64")
     opt.parent.mkdir(parents=True)
-    opt.write_text('mupen64plus-43screensize = "640x480"\nmupen64plus-cpucore = "dynamic_recompiler"\n')
-    _frontend(tmp_path, "ga36", "", args=MUPEN, env_extra=env)
+    opt.write_text('parallel-n64-screensize = "640x480"\nparallel-n64-gfxplugin-accuracy = "low"\n')
+    _frontend(tmp_path, "ga36", "", args=PARALLEL_N64, env_extra=env)
     lines = opt.read_text().splitlines()
-    assert lines[:2] == ['mupen64plus-43screensize = "640x480"',
-                         'mupen64plus-cpucore = "dynamic_recompiler"']
+    assert lines[:2] == ['parallel-n64-screensize = "640x480"',
+                         'parallel-n64-gfxplugin-accuracy = "low"']
     assert sorted(lines[2:]) == sorted(
-        line for line in MUPEN_OPT.read_text().splitlines() if "43screensize" not in line)
+        line for line in PARALLEL_N64_OPT.read_text().splitlines() if "screensize" not in line)
     assert sorted(line for line in _ledger(tmp_path) if line.startswith("opt:")) == sorted(
-        _applied_lines("opt:Mupen64Plus-Next", MUPEN_OPT.read_text(), keep=()))
+        _applied_lines("opt:ParaLLEl N64", PARALLEL_N64_OPT.read_text(), keep=()))

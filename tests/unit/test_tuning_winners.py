@@ -47,16 +47,10 @@ NEW_CORE_FACTORY_OPTIONS = {
     ("PPSSPP", "ppsspp_skip_buffer_effects"),
     ("PPSSPP", "ppsspp_lazy_texture_caching"),
     ("PPSSPP", "ppsspp_spline_quality"),
-    # psp-n64-portmaster 2.2 (D3): light GLideN64 defaults, measured in J1/J2 (4.2, 4.3)
-    ("Mupen64Plus-Next", "mupen64plus-rdp-plugin"),
-    ("Mupen64Plus-Next", "mupen64plus-rsp-plugin"),
-    ("Mupen64Plus-Next", "mupen64plus-43screensize"),
-    ("Mupen64Plus-Next", "mupen64plus-ThreadedRenderer"),
-    ("Mupen64Plus-Next", "mupen64plus-EnableFBEmulation"),
-    # psp-n64-portmaster 2.3: the lightest renderer of the GLES2-only build (glN64 through its
-    # GL path: RetroArch has no Vulkan), HLE RSP, the dynarec, 320x240
+    # psp-n64-portmaster 2.3 (D1): Rice, the lightest renderer (the user's choice,
+    # 2026-12-02), HLE RSP, the dynarec, 320x240
     ("ParaLLEl N64", "parallel-n64-gfxplugin"),
-    ("ParaLLEl N64", "parallel-n64-gln64-API"),
+    ("ParaLLEl N64", "parallel-n64-rice-API"),
     ("ParaLLEl N64", "parallel-n64-rspplugin"),
     ("ParaLLEl N64", "parallel-n64-cpucore"),
     ("ParaLLEl N64", "parallel-n64-screensize"),

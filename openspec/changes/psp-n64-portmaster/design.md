@@ -33,15 +33,19 @@ Motivação em `proposal.md`. Estado atual que molda o desenho:
 
 ## Decisions
 
-### D1. Cores libretro, um aport por core e o par `_lume`
-`ppsspp` (atualizado para a tag estável mais nova do upstream que compila com o `ffmpeg6` do
-Alpine), `mupen64plus_next` e `parallel_n64`, cada um com o par `_lume` (flags da CPU, P-114),
-medido contra o upstream antes de virar padrão. Por arquitetura: aarch64 com GLES3 e o dynarec
-aarch64 (`FORCE_GLES3=1`/`WITH_DYNAREC=aarch64` no mupen; `USING_GLES2=ON` no PPSSPP, que escolhe
-GLES3 em tempo de execução); armv7 com GLES2 e `-marm` (o dynarec ARM recusa Thumb, como no
-`pcsx_rearmed` e no `picodrive`). *Alternativa:* standalone (PPSSPPSDL, mupen64plus SA): exige
-SDL2 com KMSDRM fora do RetroArch e perde slots, atalhos Fn e a medição pelo `GET_STATUS`; fica
-como reserva medida, fora desta change.
+### D1. Cores libretro: só o build `_lume`, N64 com Rice (decisões do usuário, 2026-12-02)
+`ppsspp` (a tag estável mais nova do upstream que compila com o `ffmpeg6` do Alpine) e
+`parallel_n64` com o renderizador **Rice**, o mais leve (GLES2, sem ParaLLEl-RDP). O
+`mupen64plus_next` (GLideN64) saiu. A imagem leva **só o build `_lume`** de cada um, com os mesmos
+argumentos de otimização dos outros cores `_lume` (as flags da CPU do `cores_lume`: `-marm
+-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard` no armv7, `-mcpu=cortex-a35` no aarch64; o
+nível de otimização do Makefile do upstream, sem `-Ofast` nem LTO). O aport upstream fica só como
+modelo do gerador e não entra na imagem; a comparação com o upstream da P-114 não se faz para
+esses dois. Por arquitetura: o dynarec de cada uma, `USING_GLES2=ON` no PPSSPP (que escolhe GLES3
+em tempo de execução), `-marm` no armv7 (o dynarec ARM recusa Thumb, como no `pcsx_rearmed` e no
+`picodrive`). *Alternativa:* standalone (PPSSPPSDL, mupen64plus SA com Rice, como no dArkOS):
+exige SDL2 com KMSDRM fora do RetroArch e perde slots, atalhos Fn e a medição pelo `GET_STATUS`;
+recusado pelo usuário.
 
 ### D2. Sem marca de experimental (decisão do usuário, 2026-12-02)
 N64 e PSP entram no catálogo iguais aos outros sistemas, nos dois consoles, sem campo nem marca
