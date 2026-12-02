@@ -22,6 +22,7 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 3.5 | 3.1, 3.2, 3.3, 3.4, 2.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
 | 4.1 | 2.6, 3.5 | GA36, CPU | PR | — | 5 |
 | 2.7 | 4.1 | CPU, ARCH:armv7, ARCH:aarch64 | AG | opus (a aprovar) | 6 |
+| 2.8 | 2.4 | USUARIO (aprovação do protótipo) | AG | opus (aprovado 2026-12-02) | 5 |
 | 4.2 | 4.1, 2.7 | GA36, USUARIO | PR | — | 7 |
 | 4.3 | 4.1, 2.7 | R36S, USUARIO | PR | — | 7 |
 
@@ -66,6 +67,8 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
   - 2026-12-02: builds `20261202-112753` (GA36) e `20261202-113506` (R36S), sem erro depois do `!fhs` do `lume-glibc` (o abuild recusa `/opt`). PPSSPP 37 min no armv7 (sem cache) e 21 min no aarch64 (com ccache); `parallel_n64` 9 e 7 min. Slots GA36: base 47,9, runtime 311,1, lume 3,3 = 362,3 MiB; R36S: base 56,7, runtime 319,2, lume 3,5 = 379,4 MiB (teto 448). O `base` cresceu ~19 MiB pelas bibliotecas do `ffmpeg6` que o PPSSPP puxa (codecs que ele não usa: x264, x265, aom, rav1e, libvpx...). `load_cores.sh` por qemu: 14/14 no armv7 e 14/14 no aarch64, `ppsspp_lume` e `parallel_n64_lume` inclusive. GA36 recebeu o build pelo `lume push` (boot 293, frontend em 22 s) e os jogos de teste de N64 e PSP pelo `lume dev roms push`.
 
 - [ ] 2.7 FFmpeg enxuto do PPSSPP (pedido do usuário, 2026-12-02; depois da 4.1, antes das janelas J1/J2): o `ffmpeg6` do Alpine põe ~19 MiB no slot `base` (x264, x265, aom, rav1e, libvpx, dav1d e outros que o PPSSPP não usa). Compilar no aport `libretro-ppsspp` (e, pelo gerador, no `-lume`) um FFmpeg estático só com os decodificadores e demuxers que o PPSSPP usa (vídeo H.264 e MPEG-4 dos PMF/MPEG, áudio AAC, MP3, ATRAC3 e ATRAC3+; sem codificadores, rede, dispositivos nem filtros), por um patch ou pela opção de FFmpeg próprio do upstream; tirar o `ffmpeg6-dev` das dependências. Verificação: `test_aports.py` (sem `ffmpeg6` em depends/makedepends, lista de decodificadores), build das duas arquiteturas, `load_cores.sh`, o slot `base` de volta perto dos 28,9 MiB (GA36) e, na J1, uma cena de vídeo com som de cada jogo de PSP do conjunto de teste.
+
+- [ ] 2.8 N64 e PSP na interface e nos temas (pedido do usuário, 2026-12-02): os temas `lume`, `lume-marcas`, `material-dark` e `material-light` (e o `theme-template`) ganham `n64` e `psp` como os outros sistemas (cores do bloco `[systems.*]` e ícone próprio ou livre, sem logotipo de fabricante no tema `lume`; no `lume-marcas` o logo só pela pasta de ícones do usuário, como os outros), textos do launcher en/pt/es se faltarem; protótipo (`docs/lume-launcher/prototipo/`) com o Dock e a lista dos dois sistemas e a régua a 640x480 numa seção do `docs/lume-launcher/design-das-telas.md` antes do código; depois o `lume-ui`/`lume-launcher-data`. Verificação: testes do `lume-ui` e dos temas (todo sistema do catálogo tem entrada em cada tema), régua igual à do protótipo, aprovação do usuário no navegador (anotar a data); J1.
 
 ## 3. Ambiente glibc dos ports (forma 2, D0)
 
