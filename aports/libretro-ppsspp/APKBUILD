@@ -1,28 +1,35 @@
-# Pacote local do Lume Retro OS: core PPSSPP (PSP) para o libretro.
-# Release do upstream sem alterações, com os patches 000N-*.patch por cima.
+# Lume Retro OS local package: the PPSSPP (PSP) core for libretro.
+# Pristine upstream release, with the 000N-*.patch files on top.
+# 1.20.4: newest stable tag (2026-05-16). It still builds against FFmpeg 6 (the ffmpeg6 of
+# Alpine: libavcodec 60, libavutil 58): every newer FFmpeg API it uses is behind a
+# LIBAVUTIL_VERSION_MAJOR >= 59 or LIBAVCODEC_VERSION_MAJOR >= 62 check with the old path
+# kept (Core/HW/SimpleAudioDec.cpp, Core/HW/MediaEngine.cpp, Core/HLE/sceMpeg.cpp).
 pkgname=libretro-ppsspp
-pkgver=1.18.1
-pkgrel=1
+pkgver=1.20.4
+pkgrel=0
 pkgdesc="Sony PlayStation Portable core for libretro (PPSSPP)"
 url="https://www.ppsspp.org/"
-# Desativado (convenção do Alpine: arch vazio): o PSP está fora desta versão e fica como
-# pendência (tasks.md, 12.1). Para reativar: arch="x86_64 aarch64 armv7".
-arch=""
+# psp-n64-portmaster 2.1: the official target is the R36S (aarch64), experimental on the GA36
+# (armv7); x86_64 for the vm image
+arch="armv7 aarch64 x86_64"
 license="GPL-2.0-or-later"
-# ffmpeg6: o PPSSPP 1.18 usa a API do FFmpeg 6 (decodificação de áudio e vídeo do PSP)
+# ffmpeg6: PPSSPP decodes the PSP audio and video with the FFmpeg 6 API
 makedepends="cmake samurai linux-headers mesa-dev libzip-dev zlib-dev snappy-dev python3 ffmpeg6-dev"
-source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/download/v$pkgver/ppsspp-$pkgver.tar.xz
+# the assets are the same files in this package and in libretro-ppsspp-lume (generated from
+# this APKBUILD): each one may take them over from the other, so both can be installed
+replaces="libretro-ppsspp libretro-ppsspp-lume"
+# the release tarball carries the git submodules (ext/*), so it is the only download
+source="$pkgname-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/download/v$pkgver/ppsspp-$pkgver.tar.xz
 	0001-ffmpeg-optional-components.patch
-	0002-glslang-cstdint.patch
 	"
 builddir="$srcdir/ppsspp-$pkgver"
-options="!check" # sem testes no alvo libretro
+options="!check" # no tests for the libretro target
 
-# Padrões do Alpine mais o -O2 do build Release do upstream (a otimização por CPU fica
-# para uma change futura). Única exceção:
-# no armv7, -marm, porque o JIT ARM do PPSSPP chama funções C com BL/BLX em modo ARM e o
-# gcc do Alpine armv7 gera Thumb-2 por padrão (o Makefile libretro do upstream também usa
-# -marm). O CMake do PPSSPP detecta o ARMv7 sozinho e acrescenta -mfpu=neon.
+# Alpine defaults plus the -O2 of the upstream Release build (the CPU flags are in the
+# libretro-ppsspp-lume build). Only exception:
+# on armv7, -marm, because the ARM JIT of PPSSPP calls C functions with BL/BLX in ARM mode and
+# the gcc of Alpine armv7 generates Thumb-2 by default (the upstream libretro Makefile also
+# uses -marm). The CMake of PPSSPP detects ARMv7 itself and adds -mfpu=neon.
 case "$CARCH" in
 armv7) _cflags="-marm" ;;
 esac
@@ -50,10 +57,19 @@ build() {
 
 package() {
 	install -Dm644 build/lib/ppsspp_libretro.so "$pkgdir"/usr/lib/libretro/ppsspp_libretro.so
+	# the assets the core reads from <system>/PPSSPP (libretro/libretro.cpp): the flash0
+	# fonts, the ppge_atlas of the system dialogs, compat.ini (it warns without it), the
+	# language and region tables, the known functions and the VFPU tables. The factory seed
+	# copies them to ROMS/bios/PPSSPP (exFAT: no links)
+	_seed="$pkgdir"/usr/share/lume/bios-seed/PPSSPP
+	install -dm755 "$_seed"
+	for _a in flash0 lang vfpu compat.ini knownfuncs.ini langregion.ini \
+			ppge_atlas.meta ppge_atlas.zim; do
+		cp -r assets/$_a "$_seed"/ || return 1
+	done
 }
 
 sha512sums="
-00531109d67a35fe252b1af7d41a41ec85950f5d7c818bcdfb713d74b2b94f81f5af12e3e68d49ab0f7c7d29ccc42ca3ae7956f438964a205004293bb7e07510  ppsspp-1.18.1.tar.xz
-10dca485c6a1f4e7544191c1f3c0c534d38a4b56a8359645850fd91c8ebc4d63ff7cd7c14e4ee2a242df4ada10fc40988ccc1a02717ae82d123373d6e006f46e  0001-ffmpeg-optional-components.patch
-0f42ed6bb12dd339a99b7cbd4535c7db95f13043b98866118047f9bc9110f1769031c0c64e616ba2bbe97431c9268e1d605f1cf6746b03ba6493629b2adf42e5  0002-glslang-cstdint.patch
+0bcea5c33e58b3cfa28d5cf56b1915c663a0cc74d6c0eb7f0ec03495a81720e3ebe0b7a3f45d99de3135abef1683d9adff8327e45355bf3e24b39a32834944f7  libretro-ppsspp-1.20.4.tar.xz
+a139a21f36974cfb41fc6ac3b4f01ef63027b8a9a072e530b0fb0ffcdf9a3d82ba296d468105bf09376e269dae914371118829a1d116ab3f134df675f17a556b  0001-ffmpeg-optional-components.patch
 "

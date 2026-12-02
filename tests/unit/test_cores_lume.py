@@ -51,8 +51,8 @@ def _sums(text: str) -> list[tuple[str, str]]:
 
 def test_every_core_of_the_image_has_a_lume_build():
     # the 16 cores of the image (12 local aports and the 4 that come from Alpine) plus Stella
-    # (the Atari 2600, in the image since 16.3)
-    assert len(PLAIN) == 17
+    # (the Atari 2600, in the image since 16.3) and PPSSPP (PSP, psp-n64-portmaster 2.1)
+    assert len(PLAIN) == 18
     image = [p for p in _lines(REPO_ROOT / "rootfs/packages.txt")
              if p.startswith("libretro-") and p != "libretro-core-info"]
     # each core of the image in one build only: the upstream one or its adopted _lume (Stella
@@ -101,12 +101,26 @@ def test_names_end_in_lume(v):
     assert cl.lume_id(v) == ident
     # package name and core id map the way the packages.txt tests expect
     assert v.package.removeprefix("libretro-").replace("-", "_") == ident
-    # the checksums follow the source file names (they carry the package name); the hashes
-    # are the upstream ones, so the tarballs are too
+    # the checksums follow the source file names (the downloads carry the package name, the
+    # local patches keep theirs); the hashes are the upstream ones, so the files are too
     up, sums = _sums(_upstream(v)), _sums(text)
     assert [h for h, _ in sums] == [h for h, _ in up]
-    assert all(n.startswith(v.package + "-") for _, n in sums)
-    assert "$pkgname-$_commit.tar.gz" in text
+    local = cl.local_sources(v)
+    assert all(n.startswith(v.package + "-") for _, n in sums if n not in local)
+    assert [n for _, n in sums if n in local] == local
+    assert re.search(r'^source="\$pkgname-\$(_commit|pkgver)\.tar\.(gz|xz)::', text, re.M)
+
+
+@pytest.mark.parametrize("v", cl.VARIANTS, ids=PLAIN_IDS + CYCLONE_IDS)
+def test_local_sources_are_copied_unchanged(v):
+    # abuild reads only the folder of the generated aport: its patches are byte copies
+    for name in cl.local_sources(v):
+        src = cl.upstream_path(v.upstream).parent / name
+        dst = cl.target_path(v).parent / name
+        assert dst.read_bytes() == src.read_bytes(), name
+    # and nothing else lives in the generated folder
+    files = sorted(p.name for p in cl.target_path(v).parent.iterdir())
+    assert files == sorted(["APKBUILD", *cl.local_sources(v)])
 
 
 def test_flags_per_architecture():
@@ -130,10 +144,12 @@ def test_upstream_cflags_are_covered_by_the_lume_flags():
 def _bin(tmp_path, readelf=None):
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
-    fake = bindir / "make"
-    fake.write_text('#!/bin/sh\nprintf "CFLAGS=%s\\nCXXFLAGS=%s\\nARGS=%s\\n" '
-                    '"$CFLAGS" "$CXXFLAGS" "$*"\n')
-    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    # make, and cmake for the CMake cores (PPSSPP): both only print what they would get
+    for tool in ("make", "cmake"):
+        fake = bindir / tool
+        fake.write_text('#!/bin/sh\nprintf "CFLAGS=%s\\nCXXFLAGS=%s\\nARGS=%s\\n" '
+                        '"$CFLAGS" "$CXXFLAGS" "$*"\n')
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     if readelf is not None:
         fake = bindir / "readelf"
         fake.write_text(f"#!/bin/sh\n{readelf}\n")
