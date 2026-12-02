@@ -1,68 +1,81 @@
 #!/bin/sh
-# Tarefa 6.2: lume-playlists com fixtures. Roda em busybox + jq (container do builder).
+# Task 6.2: lume-playlists with fixtures. Runs on busybox + jq (builder container).
+# The expected cores come from the catalog itself (core_by_arch of the arch, else core, and the
+# file of cores), so a core change in systems.json does not break the suite.
 set -u
 cd "$(dirname "$0")/../.."
-GEN="busybox sh aports/lume-games/files/usr/bin/lume-playlists -c aports/lume-games/files/usr/share/lume/systems.json -i /nao-existe"
+CAT=aports/lume-games/files/usr/share/lume/systems.json
 W=$(mktemp -d)
+GEN="busybox sh aports/lume-games/files/usr/bin/lume-playlists -i /does-not-exist"
 FAILS=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; FAILS=$((FAILS + 1)); fi; }
+
+# want <catalog> <system id> <arch>: the core path the catalog gives
+want() {
+	jq -r --arg id "$2" --arg a "$3" '
+		(.systems[] | select(.id == $id) | (.core_by_arch[$a] // .core)) as $c
+		| "/usr/lib/libretro/" + .cores[$c].file' "$1"
+}
+# first <playlist>: the core of its first game
+first() { jq -r ".items[0].core_path" "$1"; }
 
 R=$W/roms
 mkdir -p "$R/nes/sub" "$R/snes" "$R/gba" "$R/psx" "$R/arcade" \
 	"$R/segacd" "$R/sega32x" "$R/cps1" "$R/cps2" "$R/neogeo"
-: > "$R/nes/Zelda Aventura.nes"
-: > "$R/nes/sub/Outro Jogo.NES"
-: > "$R/nes/leia.txt"
-: > "$R/nes/._Zelda Aventura.nes"
-: > "$R/snes/capa.png"
-: > "$R/gba/Corrida.gba"
-: > "$R/arcade/jogo.zip"
-: > "$R/segacd/Disco.cue"
-: > "$R/segacd/Disco.bin"
-: > "$R/sega32x/Jogo.32x"
+: > "$R/nes/Zelda Adventure.nes"
+: > "$R/nes/sub/Other Game.NES"
+: > "$R/nes/readme.txt"
+: > "$R/nes/._Zelda Adventure.nes"
+: > "$R/snes/cover.png"
+: > "$R/gba/Race.gba"
+: > "$R/arcade/game.zip"
+: > "$R/segacd/Disc.cue"
+: > "$R/segacd/Disc.bin"
+: > "$R/sega32x/Game.32x"
 : > "$R/cps1/ghouls.zip"
 : > "$R/cps2/sf2.zip"
 : > "$R/neogeo/neogeo.zip"
 : > "$R/neogeo/mslug.zip"
 
-### x86_64
+### x86_64, the image catalog
 O=$W/out-x86
-$GEN -r "$R" -o "$O" -a x86_64 >/dev/null
-check "nes: lista criada" '[ -f "$O/NES.lpl" ]'
-check "nes: 2 jogos (extensão maiúscula aceita, .txt e ._ ignorados)" '[ "$(jq ".items | length" "$O/NES.lpl")" = 2 ]'
-check "nes: rótulo sem extensão" 'jq -e ".items[] | select(.label == \"Zelda Aventura\")" "$O/NES.lpl" >/dev/null'
-check "nes: caminho completo" 'jq -e ".items[] | select(.path == \"$R/nes/Zelda Aventura.nes\")" "$O/NES.lpl" >/dev/null'
-check "nes: core fixo fceumm" '[ "$(jq -r ".items[0].core_path" "$O/NES.lpl")" = /usr/lib/libretro/fceumm_libretro.so ]'
-check "nes: ordem alfabética" '[ "$(jq -r ".items[0].label" "$O/NES.lpl")" = "Outro Jogo" ]'
-check "snes: extensão fora do catálogo ignorada, sem lista" '[ ! -e "$O/Super Nintendo.lpl" ]'
-check "psx: sistema vazio sem lista" '[ ! -e "$O/PlayStation.lpl" ]'
-check "gba x86_64: gpsp" '[ "$(jq -r ".default_core_path" "$O/Game Boy Advance.lpl")" = /usr/lib/libretro/gpsp_libretro.so ]'
-check "arcade x86_64: fbneo" '[ "$(jq -r ".items[0].core_path" "$O/Arcade.lpl")" = /usr/lib/libretro/fbneo_libretro.so ]'
-check "segacd x86_64: genesis_plus_gx" '[ "$(jq -r ".items[0].core_path" "$O/Sega CD.lpl")" = /usr/lib/libretro/genesis_plus_gx_libretro.so ]'
-check "segacd: só .cue entra (o .bin da imagem é ignorado)" '[ "$(jq ".items | length" "$O/Sega CD.lpl")" = 1 ]'
-check "sega32x: picodrive" '[ "$(jq -r ".items[0].core_path" "$O/Sega 32X.lpl")" = /usr/lib/libretro/picodrive_libretro.so ]'
-check "cps1: fbalpha2012_cps1" '[ "$(jq -r ".items[0].core_path" "$O/CPS-1.lpl")" = /usr/lib/libretro/fbalpha2012_cps1_libretro.so ]'
-check "cps2: fbalpha2012_cps2" '[ "$(jq -r ".items[0].core_path" "$O/CPS-2.lpl")" = /usr/lib/libretro/fbalpha2012_cps2_libretro.so ]'
-check "neogeo: fbalpha2012_neogeo" '[ "$(jq -r ".items[0].core_path" "$O/Neo Geo.lpl")" = /usr/lib/libretro/fbalpha2012_neogeo_libretro.so ]'
-check "neogeo: a BIOS neogeo.zip da pasta não é jogo" '[ "$(jq ".items | length" "$O/Neo Geo.lpl")" = 1 ] && [ "$(jq -r ".items[0].label" "$O/Neo Geo.lpl")" = mslug ]'
+$GEN -c "$CAT" -r "$R" -o "$O" -a x86_64 >/dev/null
+check "nes: playlist made" '[ -f "$O/NES.lpl" ]'
+check "nes: 2 games (upper-case extension taken, .txt and ._ skipped)" '[ "$(jq ".items | length" "$O/NES.lpl")" = 2 ]'
+check "nes: label without the extension" 'jq -e ".items[] | select(.label == \"Zelda Adventure\")" "$O/NES.lpl" >/dev/null'
+check "nes: full path" 'jq -e ".items[] | select(.path == \"$R/nes/Zelda Adventure.nes\")" "$O/NES.lpl" >/dev/null'
+check "nes: the catalog core" '[ "$(first "$O/NES.lpl")" = "$(want "$CAT" nes x86_64)" ]'
+check "nes: alphabetical order" '[ "$(jq -r ".items[0].label" "$O/NES.lpl")" = "Other Game" ]'
+check "snes: extension outside the catalog skipped, no playlist" '[ ! -e "$O/Super Nintendo.lpl" ]'
+check "psx: empty system, no playlist" '[ ! -e "$O/PlayStation.lpl" ]'
+check "gba: default_core_path from the catalog" '[ "$(jq -r ".default_core_path" "$O/Game Boy Advance.lpl")" = "$(want "$CAT" gba x86_64)" ]'
+for s in arcade:Arcade segacd:"Sega CD" sega32x:"Sega 32X" cps1:CPS-1 cps2:CPS-2 neogeo:"Neo Geo"; do
+	id=${s%%:*} name=${s#*:}
+	check "$id: the catalog core" '[ "$(first "$O/$name.lpl")" = "$(want "$CAT" "$id" x86_64)" ]'
+done
+check "segacd: only the .cue goes in (the image .bin is skipped)" '[ "$(jq ".items | length" "$O/Sega CD.lpl")" = 1 ]'
+check "neogeo: the folder's neogeo.zip BIOS is not a game" '[ "$(jq ".items | length" "$O/Neo Geo.lpl")" = 1 ] && [ "$(jq -r ".items[0].label" "$O/Neo Geo.lpl")" = mslug ]'
 
-### armv7: core padrão por arquitetura
+### armv7: core_by_arch wins (a catalog copy with segacd on picodrive for armv7)
+CAT7=$W/systems-arch.json
+jq '(.systems[] | select(.id == "segacd") | .core_by_arch) = {"armv7": "picodrive"}' "$CAT" > "$CAT7"
 O7=$W/out-arm
-$GEN -r "$R" -o "$O7" -a armv7l >/dev/null
-check "gba armv7: gpsp" '[ "$(jq -r ".items[0].core_path" "$O7/Game Boy Advance.lpl")" = /usr/lib/libretro/gpsp_libretro.so ]'
-check "arcade armv7: fbneo, as on the other consoles" '[ "$(jq -r ".items[0].core_path" "$O7/Arcade.lpl")" = /usr/lib/libretro/fbneo_libretro.so ]'
-check "segacd armv7: picodrive (GA36)" '[ "$(jq -r ".items[0].core_path" "$O7/Sega CD.lpl")" = /usr/lib/libretro/picodrive_libretro.so ]'
-check "cps2 armv7: o mesmo core de arcade, sem troca" '[ "$(jq -r ".items[0].core_path" "$O7/CPS-2.lpl")" = /usr/lib/libretro/fbalpha2012_cps2_libretro.so ]'
-check "neogeo armv7: o mesmo core de arcade, sem troca" '[ "$(jq -r ".items[0].core_path" "$O7/Neo Geo.lpl")" = /usr/lib/libretro/fbalpha2012_neogeo_libretro.so ]'
-check "nes armv7: fceumm (sem troca)" '[ "$(jq -r ".items[0].core_path" "$O7/NES.lpl")" = /usr/lib/libretro/fceumm_libretro.so ]'
+$GEN -c "$CAT7" -r "$R" -o "$O7" -a armv7l >/dev/null
+check "segacd armv7: core_by_arch picodrive" '[ "$(first "$O7/Sega CD.lpl")" = /usr/lib/libretro/picodrive_libretro.so ]'
+O8=$W/out-x86-arch
+$GEN -c "$CAT7" -r "$R" -o "$O8" -a x86_64 >/dev/null
+check "segacd x86_64 with the same catalog: core, not the armv7 one" '[ "$(first "$O8/Sega CD.lpl")" = "$(want "$CAT" segacd x86_64)" ]'
+for id in gba nes cps2 neogeo; do
+	check "$id armv7: the catalog core (no core_by_arch)" '[ "$(first "$O7/$(jq -r --arg id "$id" ".systems[] | select(.id == \$id) | .name" "$CAT").lpl")" = "$(want "$CAT7" "$id" armv7)" ]'
+done
 
-### lista some quando o sistema esvazia; listas do RetroArch ficam
+### the playlist goes when the system empties; RetroArch's own playlists stay
 : > "$O/content_history.lpl"
-rm "$R/gba/Corrida.gba"
-$GEN -r "$R" -o "$O" -a x86_64 >/dev/null
-check "gba vazio: lista antiga removida" '[ ! -e "$O/Game Boy Advance.lpl" ]'
-check "histórico do RetroArch preservado" '[ -e "$O/content_history.lpl" ]'
+rm "$R/gba/Race.gba"
+$GEN -c "$CAT" -r "$R" -o "$O" -a x86_64 >/dev/null
+check "gba empty: old playlist removed" '[ ! -e "$O/Game Boy Advance.lpl" ]'
+check "RetroArch history kept" '[ -e "$O/content_history.lpl" ]'
 
 rm -rf "$W"
-echo "falhas: $FAILS"
+echo "failures: $FAILS"
 [ $FAILS -eq 0 ]

@@ -34,6 +34,11 @@ BIOS_FACTORY_OPTIONS = {
     ("PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
 }
 
+# Look defaults the user chose (not performance tuning, so no report row)
+USER_CHOICE_FACTORY_OPTIONS = {
+    ("gpSP", "gpsp_frame_mixing"),  # launcher-adjustments 15.1: the GBA LCD ghosting, 2026-12-01
+}
+
 # Rejected or not adopted across consoles (7.2-7.5). alsathread left this list in 7.6: it is
 # the default audio driver since the user's ear test of 2026-11-22 (see the test below).
 EXCLUDED_KEYS = {
@@ -123,7 +128,7 @@ def test_factory_opt_tuning_entries_have_accepted_report_rows():
             m = re.match(r'^([A-Za-z0-9_-]+)\s*=\s*"(.*)"$', line)
             assert m, (opt_file, line)
             key, value = m.group(1), m.group(2)
-            if (folder.name, key) in BIOS_FACTORY_OPTIONS:
+            if (folder.name, key) in BIOS_FACTORY_OPTIONS | USER_CHOICE_FACTORY_OPTIONS:
                 continue
             cores = by_corename[folder.name]
             token = f"opt:{key}={value}"

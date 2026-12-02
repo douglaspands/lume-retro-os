@@ -159,6 +159,13 @@ ADDED_AFTER_MOVE = {
         "gamecontrollerdb.txt", "gptokeyb", "gptokeyb2", "runtimes/love_11.5/love.txt",
         "utils/pm_launch.txt", "licenses/LICENSE-PortMaster.txt")),
     "usr/share/libretro/autoconfig/udev/GO-Super Gamepad.cfg",  # D19: the ArkOS pad of the ports
+    # ports (f2f4d09, 69ebea9): the ports' home on the card, its saves synced at once, and the
+    # end of a game that flushes them (lume-saves)
+    "usr/libexec/lume/game-end",
+    "usr/libexec/lume/port-home",
+    "usr/libexec/lume/port-home-event",
+    "usr/libexec/lume/port-sync",
+    "usr/libexec/lume/port-sync-event",
 }
 
 
@@ -194,6 +201,9 @@ EDITED_AFTER_MOVE = {
     # game-governor P-93: threaded video on both consoles
     "usr/share/lume/retroarch-ga36.cfg",
     "usr/share/lume/retroarch-r36s.cfg",
+    # launcher-adjustments 1.4 and 14.1: the brand colors of each console in the Lume theme
+    "usr/share/lume/themes/lume/theme.toml",
+    "usr/share/lume/LEIA-ME-temas.txt",  # launcher-adjustments 14.2: where the brand logos go
 }
 
 

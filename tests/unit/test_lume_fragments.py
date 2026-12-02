@@ -19,6 +19,11 @@ RESTART = {
     "lume-retroarch-cfg": "", "lume-shaders": "",
 }
 
+# Alpine packages a fragment needs besides lume-core (on purpose, with the reason)
+EXTRA_DEPENDS = {
+    "lume-diag": ("i2c-tools",),  # P-45: the guarded codec access of the build phase (codec-i2c)
+}
+
 # the only file left in the overlay: the build writes it (version.os_release())
 OVERLAY_KEEPS = {"etc/os-release"}
 
@@ -37,7 +42,8 @@ def test_fragment_is_noarch_without_elf(name):
 @pytest.mark.parametrize("name", FRAGMENTS)
 def test_fragment_depends_on_core_and_lists_its_restarts(name):
     text = _apkbuild(name)
-    assert re.search(r'^depends="lume-core"$', text, re.M)
+    want = " ".join(["lume-core", *EXTRA_DEPENDS.get(name, ())])
+    assert re.search(rf'^depends="{want}"$', text, re.M)
     assert f'_lume_restart="{RESTART[name]}"' in text
     assert frag._assignment(text, "_lume_restart") == RESTART[name]
 
