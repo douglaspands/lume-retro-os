@@ -32,11 +32,9 @@ RUNNER_SIGNALS = {"SIGHUP", "SIGINT", "SIGQUIT", "SIGUSR1", "SIGUSR2", "SIGTERM"
 OVERLAYS = {"retroarch"}
 # The libretro runner the core fields (core, core_by_arch, alt_cores) expand to
 LIBRETRO_RUNNER = "retroarch"
-# System fields that may be absent: scan_depth (default 8), screen_aspect (absent = square
-# pixels; "4:3" on the TV consoles, used to draw the save state pictures) and
-# experimental_archs (absent = empty; psp-n64-portmaster D2: the architectures where the system
-# is marked experimental; the mark only informs, the cores stay the same on every target)
-OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect", "experimental_archs"}
+# System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
+# pixels; "4:3" on the TV consoles, used to draw the save state pictures)
+OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect"}
 _ASPECT = re.compile(r"^([0-9]{1,3}):([0-9]{1,3})$")
 
 
@@ -168,8 +166,6 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
             errs.append(f"{sid}: scan_depth must be an integer from 0 to 8")
         if "screen_aspect" in s and not _valid_aspect(s["screen_aspect"]):
             errs.append(f"{sid}: screen_aspect must be \"W:H\" with W and H from 1 to 100")
-        if "experimental_archs" in s:
-            errs += _validate_experimental_archs(sid, s["experimental_archs"])
         if not _ID.match(sid):
             errs.append(f"{sid}: id must be [a-z0-9]+")
         if sid in seen_ids or s["name"] in seen_names:
@@ -209,23 +205,6 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
     if any(s.get("core") for s in systems if isinstance(s, dict)) and LIBRETRO_RUNNER not in runners:
         errs.append(f"runner {LIBRETRO_RUNNER} is missing (systems with core use it)")
     return errs
-
-
-def _validate_experimental_archs(sid: str, archs) -> list[str]:
-    if not isinstance(archs, list) or not all(isinstance(a, str) for a in archs):
-        return [f"{sid}: experimental_archs must be a list of architectures"]
-    errs = []
-    unknown = sorted(set(archs) - ARCHES)
-    if unknown:
-        errs.append(f"{sid}: unknown architecture in experimental_archs {unknown}")
-    if len(set(archs)) != len(archs):
-        errs.append(f"{sid}: repeated architecture in experimental_archs")
-    return errs
-
-
-def experimental_on(system: dict, arch: str) -> bool:
-    """Whether the system is marked experimental on `arch` (absent field = never)."""
-    return arch in system.get("experimental_archs", [])
 
 
 def _validate_emulators(sid: str, emulators, runners: dict, cores: dict) -> list[str]:

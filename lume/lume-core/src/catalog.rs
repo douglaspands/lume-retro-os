@@ -73,11 +73,6 @@ pub struct System {
     /// square pixels, the picture keeps its own shape (handhelds, ports)
     #[serde(default)]
     pub screen_aspect: Option<String>,
-    /// Architectures (`armv7`, `aarch64`, `x86_64`) where the system is marked experimental
-    /// (psp-n64-portmaster D2); absent = experimental nowhere. The mark only informs: the
-    /// cores stay the same on every target. The build validator refuses unknown names.
-    #[serde(default)]
-    pub experimental_archs: Vec<String>,
     /// BIOS files of the folder itself (neogeo.zip in roms/neogeo/): not games
     #[serde(skip)]
     pub folder_bios: Vec<String>,
@@ -146,11 +141,6 @@ impl System {
         let (w, h) = self.screen_aspect.as_deref()?.split_once(':')?;
         let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
         ((1..=100).contains(&w) && (1..=100).contains(&h)).then_some((w, h))
-    }
-
-    /// Whether the system is marked experimental on `arch`.
-    pub fn experimental_on(&self, arch: &str) -> bool {
-        self.experimental_archs.iter().any(|a| a == arch)
     }
 
     /// Default libretro core on `arch`.
@@ -313,7 +303,6 @@ impl Catalog {
                 romset: None,
                 scan_depth: None,
                 screen_aspect: None,
-                experimental_archs: Vec::new(),
                 folder_bios: Vec::new(),
             });
         }
@@ -399,32 +388,6 @@ mod tests {
             s.screen_aspect = Some(bad.into());
             assert_eq!(s.screen_aspect(), None, "{bad}");
         }
-    }
-
-    #[test]
-    fn experimental_archs_read_per_arch() {
-        // absent field: experimental nowhere
-        let cat = image_catalog();
-        let nes = cat.system("nes").unwrap();
-        assert!(nes.experimental_archs.is_empty());
-        for arch in ["armv7", "aarch64", "x86_64"] {
-            assert!(!nes.experimental_on(arch), "{arch}");
-        }
-        // a list marks only the architectures it names
-        let text = r#"{"schema": 3, "cores": {}, "systems": [
-            {"id": "n64", "name": "N64", "abbr": "N64", "extensions": ["z64"], "core": null,
-             "experimental_archs": ["armv7"]},
-            {"id": "psp", "name": "PSP", "abbr": "PSP", "extensions": ["iso"], "core": null,
-             "experimental_archs": ["armv7", "x86_64"]}]}"#;
-        let cat = Catalog::parse(text).unwrap();
-        let n64 = cat.system("n64").unwrap();
-        assert!(n64.experimental_on("armv7"));
-        assert!(!n64.experimental_on("aarch64"));
-        assert!(!n64.experimental_on("x86_64"));
-        let psp = cat.system("psp").unwrap();
-        assert!(psp.experimental_on("armv7"));
-        assert!(!psp.experimental_on("aarch64"));
-        assert!(psp.experimental_on("x86_64"));
     }
 
     #[test]
