@@ -68,6 +68,11 @@ pub struct System {
     /// absent = the default of 8
     #[serde(default)]
     pub scan_depth: Option<u32>,
+    /// Shape of the console's screen ("4:3" for the TV consoles), used to draw pictures the
+    /// core saves at its raw size (save state pictures: 160x228 on the Atari 2600); absent =
+    /// square pixels, the picture keeps its own shape (handhelds, ports)
+    #[serde(default)]
+    pub screen_aspect: Option<String>,
     /// BIOS files of the folder itself (neogeo.zip in roms/neogeo/): not games
     #[serde(skip)]
     pub folder_bios: Vec<String>,
@@ -128,6 +133,14 @@ impl System {
     /// Folder levels the indexer enters below the system folder.
     pub fn max_scan_depth(&self) -> u32 {
         self.scan_depth.unwrap_or(Self::DEFAULT_SCAN_DEPTH)
+    }
+
+    /// The screen shape as (width, height), when the catalog gives a valid "W:H" (both from
+    /// 1 to 100); `None` = square pixels.
+    pub fn screen_aspect(&self) -> Option<(u32, u32)> {
+        let (w, h) = self.screen_aspect.as_deref()?.split_once(':')?;
+        let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
+        ((1..=100).contains(&w) && (1..=100).contains(&h)).then_some((w, h))
     }
 
     /// Default libretro core on `arch`.
@@ -289,6 +302,7 @@ impl Catalog {
                 emulators: cs.emulators,
                 romset: None,
                 scan_depth: None,
+                screen_aspect: None,
                 folder_bios: Vec::new(),
             });
         }
@@ -360,6 +374,20 @@ mod tests {
         let (runners, errors) = crate::runner::load(&[dir], false);
         assert!(errors.is_empty(), "{errors:?}");
         runners
+    }
+
+    #[test]
+    fn screen_aspect_of_tv_consoles_and_handhelds() {
+        let cat = image_catalog();
+        assert_eq!(cat.system("atari2600").unwrap().screen_aspect(), Some((4, 3)));
+        assert_eq!(cat.system("snes").unwrap().screen_aspect(), Some((4, 3)));
+        assert_eq!(cat.system("gba").unwrap().screen_aspect(), None);
+        assert_eq!(cat.system("arcade").unwrap().screen_aspect(), None);
+        let mut s = cat.system("nes").unwrap().clone();
+        for bad in ["4x3", "0:3", "4:", "200:1"] {
+            s.screen_aspect = Some(bad.into());
+            assert_eq!(s.screen_aspect(), None, "{bad}");
+        }
     }
 
     #[test]

@@ -312,6 +312,25 @@ def test_scan_depth_only_on_ports_and_validated():
     assert any(e.startswith("nes:") and "scan_depth" in e for e in errs)
 
 
+HANDHELDS = {"gamegear", "gb", "gbc", "gba"}
+ARCADE = {"arcade", "cps1", "cps2", "cps3", "neogeo"}
+
+
+def test_screen_aspect_on_the_tv_consoles_and_validated():
+    # TV consoles say 4:3 (save state pictures come at the core's raw size, 160x228 on the
+    # Atari 2600); handhelds, native games and arcade (vertical games) keep the file's shape
+    aspects = {s["id"]: s.get("screen_aspect") for s in CAT["systems"]}
+    assert {k for k, v in aspects.items() if v is None} == HANDHELDS | ARCADE | {"love", "ports"}
+    assert {v for v in aspects.values() if v is not None} == {"4:3"}
+    bad = copy.deepcopy(CAT)
+    next(s for s in bad["systems"] if s["id"] == "nes")["screen_aspect"] = "4x3"
+    next(s for s in bad["systems"] if s["id"] == "snes")["screen_aspect"] = "0:3"
+    next(s for s in bad["systems"] if s["id"] == "psx")["screen_aspect"] = 1.33
+    errs = catalog.validate(bad)
+    for sid in ("nes", "snes", "psx"):
+        assert any(e.startswith(f"{sid}:") and "screen_aspect" in e for e in errs)
+
+
 def test_validator_romset_must_be_null_or_text():
     bad = copy.deepcopy(CAT)
     next(s for s in bad["systems"] if s["id"] == "nes")["romset"] = ""

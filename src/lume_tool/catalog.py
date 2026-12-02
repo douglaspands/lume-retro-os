@@ -32,6 +32,15 @@ RUNNER_SIGNALS = {"SIGHUP", "SIGINT", "SIGQUIT", "SIGUSR1", "SIGUSR2", "SIGTERM"
 OVERLAYS = {"retroarch"}
 # The libretro runner the core fields (core, core_by_arch, alt_cores) expand to
 LIBRETRO_RUNNER = "retroarch"
+# System fields that may be absent: scan_depth (default 8) and screen_aspect (absent = square
+# pixels; "4:3" on the TV consoles, used to draw the save state pictures)
+OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect"}
+_ASPECT = re.compile(r"^([0-9]{1,3}):([0-9]{1,3})$")
+
+
+def _valid_aspect(value) -> bool:
+    m = _ASPECT.match(value) if isinstance(value, str) else None
+    return bool(m) and all(1 <= int(g) <= 100 for g in m.groups())
 
 
 def load(path: Path = CATALOG) -> dict:
@@ -149,12 +158,14 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                 "emulators", "bios", "romset"}
     for s in systems:
         sid = s.get("id", "?")
-        if set(s) - {"scan_depth"} != required:
-            errs.append(f"{sid}: invalid fields {sorted((set(s) - {'scan_depth'}) ^ required)}")
+        if set(s) - OPTIONAL_SYSTEM_FIELDS != required:
+            errs.append(f"{sid}: invalid fields {sorted((set(s) - OPTIONAL_SYSTEM_FIELDS) ^ required)}")
             continue
         depth = s.get("scan_depth", 8)
         if not isinstance(depth, int) or isinstance(depth, bool) or not 0 <= depth <= 8:
             errs.append(f"{sid}: scan_depth must be an integer from 0 to 8")
+        if "screen_aspect" in s and not _valid_aspect(s["screen_aspect"]):
+            errs.append(f"{sid}: screen_aspect must be \"W:H\" with W and H from 1 to 100")
         if not _ID.match(sid):
             errs.append(f"{sid}: id must be [a-z0-9]+")
         if sid in seen_ids or s["name"] in seen_names:

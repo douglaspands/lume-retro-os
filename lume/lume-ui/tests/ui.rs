@@ -2178,6 +2178,26 @@ fn save_states_show_their_picture() {
 }
 
 #[test]
+fn save_state_picture_in_the_screen_shape_of_the_system() {
+    // launcher-adjustments 15.5: the core saves the picture at its raw size (160x228 on the
+    // Atari 2600, wide pixels); a TV console (screen_aspect 4:3 in the catalog, as the NES)
+    // draws it in 4:3, not tall and narrow as the file
+    let c = card("statepic-shape", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    let (dir, stem) = nes_states(&c, &mut a, &[".state1"]);
+    RgbImage::from_pixel(160, 228, Rgb([30, 200, 30])).save_with_format(dir.join(format!("{stem}.state1.png")), ImageFormat::Png).unwrap();
+    open_slots(&mut a);
+    press(&mut a, Action::Down);
+    let cv = drawn(&mut a);
+    let ratio = |r: &lume_ui::canvas::Rect| r.w as f32 / r.h as f32;
+    // the big picture (the largest box) and the row picture's part of the texture are 4:3
+    let big = cv.pictures.iter().max_by_key(|(_, d)| d.w * d.h).expect("a picture is drawn");
+    assert!((ratio(&big.1) - 4.0 / 3.0).abs() < 0.02, "big picture {:?}", big.1);
+    assert!((ratio(&big.0) - 4.0 / 3.0).abs() < 0.02, "texture part {:?}", big.0);
+    assert!(cv.pictures.iter().all(|(s, _)| (ratio(s) - 4.0 / 3.0).abs() < 0.03), "{:?}", cv.pictures);
+}
+
+#[test]
 fn save_state_list_matches_the_prototype_ruler() {
     let c = card("slots-ruler", 3, false);
     let mut a = lang_app(&c, "pt");

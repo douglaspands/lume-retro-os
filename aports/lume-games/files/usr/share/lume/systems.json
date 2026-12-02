@@ -3,6 +3,7 @@
   "systems": [
     {
       "id": "nes",
+      "screen_aspect": "4:3",
       "name": "NES",
       "abbr": "NES",
       "extensions": ["nes", "fds", "unf", "zip", "7z"],
@@ -15,6 +16,7 @@
     },
     {
       "id": "snes",
+      "screen_aspect": "4:3",
       "name": "Super Nintendo",
       "abbr": "SNES",
       "extensions": ["sfc", "smc", "fig", "swc", "zip", "7z"],
@@ -27,6 +29,7 @@
     },
     {
       "id": "mastersystem",
+      "screen_aspect": "4:3",
       "name": "Master System",
       "abbr": "SMS",
       "extensions": ["sms", "zip", "7z"],
@@ -51,6 +54,7 @@
     },
     {
       "id": "sg1000",
+      "screen_aspect": "4:3",
       "name": "SG-1000",
       "abbr": "SG",
       "extensions": ["sg", "zip", "7z"],
@@ -63,6 +67,7 @@
     },
     {
       "id": "megadrive",
+      "screen_aspect": "4:3",
       "name": "Mega Drive",
       "abbr": "MD",
       "extensions": ["md", "gen", "bin", "smd", "zip", "7z"],
@@ -75,6 +80,7 @@
     },
     {
       "id": "segacd",
+      "screen_aspect": "4:3",
       "name": "Sega CD",
       "abbr": "SCD",
       "extensions": ["cue", "chd", "iso", "m3u"],
@@ -91,6 +97,7 @@
     },
     {
       "id": "sega32x",
+      "screen_aspect": "4:3",
       "name": "Sega 32X",
       "abbr": "32X",
       "extensions": ["32x", "zip", "7z"],
@@ -139,6 +146,7 @@
     },
     {
       "id": "pcengine",
+      "screen_aspect": "4:3",
       "name": "TurboGrafx-16",
       "abbr": "TG16",
       "extensions": ["pce", "zip", "7z"],
@@ -151,6 +159,7 @@
     },
     {
       "id": "pcenginecd",
+      "screen_aspect": "4:3",
       "name": "TurboGrafx-CD",
       "abbr": "TGCD",
       "extensions": ["cue", "ccd", "chd", "toc", "m3u"],
@@ -167,6 +176,7 @@
     },
     {
       "id": "atari2600",
+      "screen_aspect": "4:3",
       "name": "Atari 2600",
       "abbr": "2600",
       "extensions": ["a26", "bin", "zip"],
@@ -243,6 +253,7 @@
     },
     {
       "id": "psx",
+      "screen_aspect": "4:3",
       "name": "PlayStation",
       "abbr": "PS1",
       "extensions": ["cue", "chd", "pbp", "m3u"],

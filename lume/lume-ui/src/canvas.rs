@@ -137,6 +137,9 @@ pub struct FakeCanvas {
     pub clipped: Vec<String>,
     /// The color of each text of the last frame, in the order of `texts`
     pub text_colors: Vec<Color>,
+    /// The textures of the last frame: the part of the texture used and the box on screen
+    pub pictures: Vec<(Rect, Rect)>,
+    current_pictures: Vec<(Rect, Rect)>,
     current_clipped: Vec<String>,
     current_text_colors: Vec<Color>,
     current_texts: Vec<(String, Rect)>,
@@ -178,6 +181,7 @@ impl Canvas for FakeCanvas {
         self.current_text_colors.clear();
         self.current_fills.clear();
         self.current_clipped.clear();
+        self.current_pictures.clear();
     }
 
     fn fill(&mut self, r: Rect, _radius: i32, c: Color) {
@@ -212,7 +216,8 @@ impl Canvas for FakeCanvas {
         Some(self.textures)
     }
 
-    fn draw_texture(&mut self, _t: TextureId, _src: Rect, dst: Rect) {
+    fn draw_texture(&mut self, _t: TextureId, src: Rect, dst: Rect) {
+        self.current_pictures.push((src, dst));
         // recorded with the fills: the layout tests check that everything is on screen
         if let Some(dst) = clip_to(dst, self.clip) {
             self.current_fills.push((dst, Color::default()));
@@ -256,6 +261,7 @@ impl Canvas for FakeCanvas {
         self.text_colors = std::mem::take(&mut self.current_text_colors);
         self.fills = std::mem::take(&mut self.current_fills);
         self.clipped = std::mem::take(&mut self.current_clipped);
+        self.pictures = std::mem::take(&mut self.current_pictures);
     }
 }
 
