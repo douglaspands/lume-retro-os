@@ -86,9 +86,9 @@ PACKAGES = (
     "libasound2",          # our SDL2 dlopens libasound.so.2
     "libudev1",            # our SDL2 dlopens libudev.so.1 (evdev input discovery)
     "libdrm2",
-    "libglvnd0",
-    "libegl1",             # glvnd libEGL.so.1, dispatches to our libEGL_mesa.so.0
-    "libgles2",            # glvnd libGLESv2.so.2
+    # no libglvnd0/libegl1/libgles2: Debian's libegl1 depends on its own Mesa (libegl-mesa0,
+    # with X11, xcb and wayland; first build, 2026-12-02); our Mesa is built without glvnd and
+    # ships libEGL.so.1 and libGLESv2.so.2 itself
     "libexpat1",           # what our Mesa links besides libdrm
     "zlib1g",
     "libzstd1",
@@ -105,7 +105,7 @@ SDL2_SHA512 = ("b67ebdb46bc3b41c974113937e15445e47a6e115692761e2812c3965e85b9ca4
 SDL2_OPTIONS = (
     "-DSDL_SHARED=ON", "-DSDL_STATIC=OFF", "-DSDL_TEST=OFF", "-DSDL_RPATH=OFF",
     "-DSDL_CCACHE=OFF",
-    # video: KMSDRM with GLES 1/2 through EGL (our Mesa, glvnd); nothing else
+    # video: KMSDRM with GLES 1/2 through EGL (our Mesa, no glvnd); nothing else
     "-DSDL_KMSDRM=ON", "-DSDL_OPENGLES=ON", "-DSDL_OPENGL=OFF", "-DSDL_VULKAN=OFF",
     "-DSDL_X11=OFF", "-DSDL_WAYLAND=OFF", "-DSDL_WAYLAND_SHARED=OFF",
     "-DSDL_WAYLAND_LIBDECOR=OFF", "-DSDL_RPI=OFF", "-DSDL_VIVANTE=OFF", "-DSDL_DIRECTFB=OFF",
@@ -128,7 +128,8 @@ FORBIDDEN_PACKAGES = (
 FORBIDDEN_PACKAGE_PATTERNS = (
     r"python.*", r"libpython.*", r"libllvm.*", r"llvm.*", r"libclang.*",
     r"mesa-.*", r"libgl1-mesa-dri", r"libegl-mesa0", r"libglapi-mesa", r"libgles2-mesa.*",
-    r"libglx-mesa0", r"libosmesa.*",
+    r"libglx-mesa0", r"libosmesa.*", r"libglvnd.*", r"libegl1", r"libgles2", r"libgl1",
+    r"libglx0", r"libopengl0",
     r"libsdl2.*", r"libx11.*", r"libxcb.*", r"libwayland-.*", r"libpulse.*", r"libdbus.*",
     r"libsystemd.*", r"libdecor.*", r"libpipewire.*", r"libjack.*", r"libsndio.*",
 )
@@ -140,8 +141,7 @@ FORBIDDEN_FILES = (r"libLLVM.*", r"libclang.*", r"libpython.*", r"python[0-9.]*"
 PROGRAM_DIRS = ("bin", "sbin", "usr/bin", "usr/sbin", "usr/libexec", "usr/games")
 
 # What the base keeps of the extracted tree (relative to its root), besides the loader link
-KEEP = ("lib/{triplet}", "usr/lib/{triplet}", "usr/share/glvnd", "usr/share/drirc.d",
-        "usr/share/alsa")
+KEEP = ("lib/{triplet}", "usr/lib/{triplet}", "usr/share/drirc.d", "usr/share/alsa")
 
 
 class GlibcBaseError(RuntimeError):
@@ -202,7 +202,7 @@ def mesa_source(apkbuild: Path = MESA_APKBUILD) -> MesaSource:
 
 
 def mesa_options(arch: Arch) -> list[str]:
-    """meson options of the target Mesa: one gallium driver, EGL/GBM/GLES, glvnd, no LLVM."""
+    """meson options of the target Mesa: one gallium driver, EGL/GBM/GLES, no glvnd, no LLVM."""
     opts = [
         "--prefix=/usr",
         f"--libdir=lib/{arch.triplet}",
@@ -215,7 +215,7 @@ def mesa_options(arch: Arch) -> list[str]:
         "-Dglx=disabled",
         "-Degl=enabled",
         "-Dgbm=enabled",
-        "-Dglvnd=enabled",
+        "-Dglvnd=disabled",            # Mesa's own libEGL.so.1/libGLESv2.so.2 (see PACKAGES)
         "-Dopengl=true",
         "-Dgles1=disabled",
         "-Dgles2=enabled",
@@ -340,7 +340,7 @@ def build_packages(arch: Arch) -> list[str]:
         f"crossbuild-essential-{a}", "pkgconf", "ninja-build", "bison", "flex",
         "python3-mako", "python3-yaml", "python3-packaging", "xz-utils", "mmdebstrap",
         f"libdrm-dev:{a}", f"libexpat1-dev:{a}", f"zlib1g-dev:{a}", f"libzstd-dev:{a}",
-        f"libglvnd-dev:{a}", "cmake", f"libasound2-dev:{a}", f"libudev-dev:{a}",
+        "cmake", f"libasound2-dev:{a}", f"libudev-dev:{a}",
     ]
 
 
@@ -589,10 +589,8 @@ def required_files(arch: Arch, mesa_version: str) -> list[str]:
         f"usr/lib/{t}/libdrm.so.2",
         f"usr/lib/{t}/libEGL.so.1",
         f"usr/lib/{t}/libGLESv2.so.2",
-        f"usr/lib/{t}/libEGL_mesa.so.0",
         f"usr/lib/{t}/libgbm.so.1",
         f"usr/lib/{t}/libgallium-{mesa_version}.so",
-        "usr/share/glvnd/egl_vendor.d/50_mesa.json",
         "etc/ld.so.cache",
     ]
 

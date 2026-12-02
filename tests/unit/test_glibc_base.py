@@ -51,9 +51,12 @@ def test_arches_match_the_consoles():
 # --- package list ----------------------------------------------------------------------------
 
 def test_package_list_has_the_libraries_and_nothing_forbidden():
-    for need in ("libc6", "libstdc++6", "libasound2", "libudev1", "libdrm2",
-                 "libglvnd0", "libegl1", "libgles2"):
+    for need in ("libc6", "libstdc++6", "libasound2", "libudev1", "libdrm2"):
         assert need in gb.PACKAGES
+    # no glvnd: Debian's libegl1 drags its own Mesa with X11 and wayland (2026-12-02 build);
+    # our Mesa ships libEGL.so.1 and libGLESv2.so.2 itself
+    for glvnd in ("libglvnd0", "libegl1", "libgles2"):
+        assert glvnd not in gb.PACKAGES and gb.forbidden_package(glvnd)
     assert not [p for p in gb.PACKAGES if gb.forbidden_package(p)]
     assert not [p for p in gb.PACKAGES if p.startswith("libsdl")]   # SDL2 is ours
 
@@ -130,7 +133,7 @@ def test_mesa_options_one_driver_no_llvm(debarch, driver):
     assert "-Dllvm=disabled" in opts
     assert "-Dshared-llvm=disabled" in opts
     assert "-Dvulkan-drivers=" in opts
-    assert "-Dglvnd=enabled" in opts
+    assert "-Dglvnd=disabled" in opts
     assert "-Dgbm=enabled" in opts
     assert not [o for o in opts if "llvmpipe" in o or o == "-Dllvm=enabled"]
     assert f"--libdir=lib/{gb.ARCHES[debarch].triplet}" in opts

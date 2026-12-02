@@ -72,9 +72,11 @@ só se acrescentam shell e ferramentas.
 ### D4. Base glibc: Debian fixado por snapshot, Mesa nosso, squashfs por arquitetura
 Um construtor no `lume_tool` gera `glibc-armhf.squashfs` e `glibc-arm64.squashfs` num container
 Debian 12 (glibc 2.36) por `mmdebstrap` com o `snapshot.debian.org` numa data fixa, **só com
-bibliotecas** (sem shell, Python nem `coreutils`, D0): `libc6`, `libstdc++6`, `libsdl2-2.0-0`
-(KMSDRM), `libasound2`, `libdrm2`, `libgles2`/`libegl1` pela `libglvnd`, e o **Mesa compilado por
-nós** na mesma versão do `aports/mesa`, só com `lima`
+bibliotecas** (sem shell, Python nem `coreutils`, D0): `libc6`, `libstdc++6`, `libasound2`,
+`libudev1`, `libdrm2`; o **SDL2 compilado por nós** (2.32.10, só KMSDRM, GLES e ALSA, como no
+dArkOS; decisão do usuário, 2026-12-02) e o **Mesa compilado por nós**, sem `libglvnd` (o
+`libegl1` do Debian puxa o Mesa dele, com X11, xcb e Wayland; o nosso Mesa instala o
+`libEGL.so.1` e o `libGLESv2.so.2`), na mesma versão do `aports/mesa`, só com `lima`
 (armhf) ou `panfrost` (arm64) mais `kmsro`, sem LLVM (o Mesa do Debian puxa o `libLLVM`,
 ~100 MiB). O manifesto de pacotes e o SHA256 ficam versionados; dois builds da mesma revisão dão o
 mesmo squashfs (`-mkfs-time 0 -all-time 0`). *Alternativas:* glibc do Alpine `gcompat` (não
