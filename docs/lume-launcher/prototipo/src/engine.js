@@ -48,6 +48,19 @@
   const clockText = () => (!CLK.on || !CLK.set ? '' : CLK.fixed ? pad2(+CLK.fixed.split(':')[0]) + ':' + CLK.fixed.split(':')[1] : pad2(clockNow().getHours()) + ':' + pad2(clockNow().getMinutes()));
   /* the three header slots (only the one that matches the stage class clk-a|b|c is displayed) */
   const CLK_A = '<span class="clk a"></span>', CLK_B = '<span class="clk b"></span>', CLK_C = '<span class="clk c"></span>';
+  /* psp-n64-portmaster 1.2 · experimental mark (D2). board = the console the launcher runs on (its architecture decides);
+     review overrides (not saved): &console=ga36|r36s|vm (default ga36, where n64 and psp are experimental);
+     &xpdock=ambos|selo|rotulo (Dock: badge on the tile and the pill under the name, or only one of them);
+     &xpcab=direita|titulo (game list header: the pill in the right group, before the clock and the battery, or right after the title) */
+  const XPM = {
+    board: ['ga36', 'r36s', 'vm'].includes(QS.get('console')) ? QS.get('console') : 'ga36',
+    dock: ['selo', 'rotulo'].includes(QS.get('xpdock')) ? QS.get('xpdock') : 'ambos',
+    head: QS.get('xpcab') === 'titulo' ? 'titulo' : 'direita'
+  };
+  const isXp = c => data.experimentalOn(c, XPM.board);
+  const XP_PILL = () => `<span class="xp">${t('xp')}</span>`;
+  /* own drawing (a flask), no maker artwork: the tile badge; the word itself is in the pill under the focused name */
+  const ICON_FLASK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6M10.2 3.5v5.6L5.3 17.8a1.6 1.6 0 0 0 1.4 2.4h10.6a1.6 1.6 0 0 0 1.4-2.4l-4.9-8.7V3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.6 14.6h8.8l1.6 3.2H6z" fill="currentColor"/></svg>';
   /* device-fixes 4.1 · D12: the learned limit is NOT drawn (the red dot was dropped by the user, 2026-11-18); it only lives in the log.
      BL.stick keeps the edge line up for the ruler (?tela=edge). */
   const BL = { stick: false };
@@ -107,6 +120,7 @@
       <label title="Cartão (4.1, 15.3): resultado da última otimização. Também ?cartao=idle|ok|fail e ?sobra=0 (sem espaço sem uso depois da ROMS)">Cartão <select id="cardst"><option value="idle">sem resultado</option><option value="ok">ok (bytes)</option><option value="fail">falha</option></select></label>
       <label title="Atalhos: F1 (toque = menu do sistema, segurar = dica), F2/F3 (Fn+Volume), F4 (Fn+Select)"><button id="fntap" type="button">Fn toque</button> <button id="fnhold" type="button" title="Segure o botão do mouse para ver a dica">Fn segurar</button> <button id="fnup" type="button">Fn+Vol ▲</button> <button id="fndn" type="button">Fn+Vol ▼</button> <button id="fnrep" type="button">Fn+Select</button></label>
       ${BR.toolsHtml()}
+      <label title="Marca de experimental (psp-n64-portmaster 1.2): o console decide pela arquitetura (GA36 armv7: N64 e PSP experimentais; R36S aarch64 e vm x86_64: sem marca). Também &console=ga36|r36s|vm, &xpdock=ambos|selo|rotulo, &xpcab=direita|titulo">Console <select id="board"><option value="ga36">GA36 (armv7)</option><option value="r36s">R36S (aarch64)</option><option value="vm">vm (x86_64)</option></select></label>
       <label title="Inventa save states (com miniatura) em alguns jogos que não têm, para avaliar a tela"><input type="checkbox" id="demo"> Save states de demonstração</label>
       <label title="Mostra a tela no tamanho físico aproximado de 3,5 polegadas, para avaliar legibilidade"><input type="checkbox" id="real"> Tamanho real 3,5″</label>
       <label title="Densidade de pixels do seu monitor (ex.: 24″ Full HD ≈ 92, 27″ QHD ≈ 109)">ppi do monitor <input type="number" id="ppi" min="50" max="400"></label>
@@ -132,7 +146,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao · experimental: &consoles=catalogo&dock=n64|psp · &console=ga36|r36s|vm · &xpdock=ambos|selo|rotulo · &xpcab=direita|titulo · tela=grade (lista do sistema em foco)</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -244,6 +258,8 @@
         const sy = themes.systemTokens(S.th, it.c.id);
         for (const k in sy) el.style.setProperty('--' + k, sy[k]);
         el.dataset.sys = it.c.id;
+        /* psp-n64-portmaster 1.2: badge on the tile of a system that is experimental on this console */
+        if (isXp(it.c) && XPM.dock !== 'rotulo') el.insertAdjacentHTML('beforeend', `<span class="xpb" title="${t('xp')}">${ICON_FLASK}</span>`);
       }
       if (it.kind !== 'console') el.style.setProperty('--h', it.kind === 'fav' ? 45 : 210);
       dock.appendChild(el);
@@ -279,6 +295,7 @@
     else if (it.kind === 'files') { name = t('files'); sub = '/' + files.rootName; }
     else { name = it.c.sub; sub = nGames(gamesOf(it.id).length); }
     $('#dock-label h1').textContent = name; $('#dock-label p').textContent = sub;
+    if (it.kind === 'console' && isXp(it.c) && XPM.dock !== 'selo') $('#dock-label p').insertAdjacentHTML('beforeend', XP_PILL());   // 1.2: the word, after "N games"
     hints($('#s-dock .hints'), [['◀▶', t('move')], ['A', t('sel')], ['Fn', t('menuHint')]]);   // D19: the Fn hint in the Dock footer
     status();
   }
@@ -312,7 +329,10 @@
   function renderGames() {
     syncGrid();
     const it = dockItems()[S.dock], list = curGames();
-    $('#s-games .ghead').innerHTML = `${CLK_B}<span class="hl">${it.kind === 'fav' ? t('fav') : it.c.sub}${S.q ? ' · “' + esc(S.q) + '”' : ''}</span>${CLK_C}<span class="r">${CLK_A}<span class="batt"></span></span>`;
+    /* psp-n64-portmaster 1.2: the experimental pill, in the right group (before the clock A and the battery) or after the title */
+    const xp = it.kind === 'console' && isXp(it.c), hl = `<span class="hl">${it.kind === 'fav' ? t('fav') : it.c.sub}${S.q ? ' · “' + esc(S.q) + '”' : ''}</span>`;
+    const left = xp && XPM.head === 'titulo' ? `<span class="hgrp">${hl}${XP_PILL()}</span>` : hl;
+    $('#s-games .ghead').innerHTML = `${CLK_B}${left}${CLK_C}<span class="r">${xp && XPM.head === 'direita' ? XP_PILL() : ''}${CLK_A}<span class="batt"></span></span>`;
     $('#gcount').textContent = list.length ? (S.g + 1) + ' / ' + list.length : '0';   // pending approval: counter moved from the header to the bottom-right, above the hints
     const grid = $('#grid');
     if (!list.length) { grid.style.display = 'none'; $('#gtitle').textContent = ''; ensureEmpty(true); }
@@ -1041,6 +1061,8 @@
     $('#fnhold').onmouseup = $('#fnhold').onmouseleave = () => { if (fnShown) { hideHint(); fnShown = false; } };
     $('#fnup').onclick = () => fnVolume(1); $('#fndn').onclick = () => fnVolume(-1); $('#fnrep').onclick = () => reportFailure();
     addEventListener('resize', applyRes);
+    /* 1.2 review control: the console (its architecture decides the experimental mark); not saved */
+    const bd = $('#board'); bd.value = XPM.board; bd.onchange = () => { XPM.board = bd.value; buildDock(); renderAll(); };
     /* 2.4 review controls: risk-zone variation, colour, current level, threshold */
     BR.bindTools(stage, () => lvl(), v => { P.bri = v * 10; applyBri(); }, () => { if (S.screen === 'set') renderSettings(); if ($('#o-edge').classList.contains('on')) renderEdge(); });
   }
@@ -1059,6 +1081,7 @@
     else if (n === 'bri-act') go('bri', { i: 0 });
     else if (n === 'reset') { go('bri', { i: 0 }); askReset(); }
     else if (n === 'clk-grid') { S.dock = 1; openGames(); }                // clock over the game grid (also &relogio=a|b|c)
+    else if (n === 'grade') { if (dockItems()[S.dock].kind === 'console') openGames(); }   // 1.2: the list of the focused system (&dock=n64)
     else if (n === 'clk-search') { S.dock = 1; openGames(); openSearch(); }
     else if (n === 'clock') go('lite', { i: 1 });                          // Settings, "Tela" > "Mostrar relógio" (15.6)
     else if (n === 'clock-never') { CLK.set = false; $('#tnever').checked = true; go('lite', { i: 1 }); }
@@ -1121,6 +1144,34 @@
   /* 1.3 review: &dock=<system id> starts the Dock focused on that system (with &consoles=catalogo for the whole catalog) */
   if (QS.has('dock')) { const di = dockItems().findIndex(x => x.id === QS.get('dock')); if (di >= 0) { S.dock = di; renderDock(); } }
   demoScreen(QS.get('tela'));
+  /* 1.2 ruler: xpMeasure() in the browser console returns the rects (relative to #stage, divided by the stage scale) of the
+     experimental mark and of its neighbours, plus the checks of the ruler test (inside the screen, no overlap, no clipping) */
+  window.xpMeasure = () => {
+    const sr = stage.getBoundingClientRect(), sc = sr.width / stage.offsetWidth;
+    const vis = el => el && el.getClientRects().length && getComputedStyle(el).display !== 'none';
+    const R = el => { const r = el.getBoundingClientRect(); return [(r.left - sr.left) / sc, (r.top - sr.top) / sc, r.width / sc, r.height / sc].map(v => +v.toFixed(1)); };
+    const scr = $('.screen.on'), out = { screen: S.screen, board: XPM.board, scale: +sc.toFixed(3), rects: {}, font: {}, checks: [] };
+    const put = (k, el) => { if (!vis(el)) return; out.rects[k] = R(el); const cs = getComputedStyle(el); out.font[k] = cs.fontSize + ' ' + cs.fontWeight + ' ' + cs.color; };
+    if (S.screen === 'dock') {
+      const sel = $('#dock .ditem.sel'); put('item', sel); put('badge', sel && sel.querySelector('.xpb'));
+      [...$('#dock').children].forEach((e, i) => { const b = e.querySelector('.xpb'); if (b && +e.style.opacity > 0 && !e.classList.contains('sel')) put('badge#' + e.dataset.sys + (i < S.dock ? '-left' : '-right'), b); });
+      put('name', $('#dock-label h1')); put('count', $('#dock-label p')); put('pill', $('#dock-label .xp')); put('hints', $('#s-dock .hints'));
+    } else {
+      const h = $('.ghead', scr); put('header', h); put('title', $('.hl', h)); put('pill', $('.xp', h)); put('clock', [...h.querySelectorAll('.clk')].find(vis)); put('battery', $('.batt', h));
+    }
+    const rs = out.rects, inside = r => r[0] >= -.5 && r[1] >= -.5 && r[0] + r[2] <= stage.offsetWidth + .5 && r[1] + r[3] <= stage.offsetHeight + .5;
+    const hit = (a, b) => a[0] < b[0] + b[2] - .5 && b[0] < a[0] + a[2] - .5 && a[1] < b[1] + b[3] - .5 && b[1] < a[1] + a[3] - .5;
+    for (const k in rs) if (!inside(rs[k])) out.checks.push('outside: ' + k);
+    if (rs.pill && rs.title && hit(rs.pill, rs.title)) out.checks.push('pill over title');
+    if (rs.pill && rs.clock && hit(rs.pill, rs.clock)) out.checks.push('pill over clock');
+    if (rs.pill && rs.battery && hit(rs.pill, rs.battery)) out.checks.push('pill over battery');
+    if (rs.clock && rs.title && hit(rs.clock, rs.title)) out.checks.push('clock over title');
+    if (rs.badge && rs.item && !(rs.badge[0] >= rs.item[0] && rs.badge[1] >= rs.item[1] && rs.badge[0] + rs.badge[2] <= rs.item[0] + rs.item[2] + .5 && rs.badge[1] + rs.badge[3] <= rs.item[1] + rs.item[3] + .5)) out.checks.push('badge outside the tile');
+    const p = scr.querySelector('.xp'); if (p && p.scrollWidth > p.clientWidth + 1) out.checks.push('pill text clipped');
+    const tl = scr.querySelector('.ghead .hl'); out.titleClipped = !!(tl && tl.scrollWidth > tl.clientWidth + 1);
+    out.ok = !out.checks.length;
+    return out;
+  };
   /* the clock text only changes once a minute: redraw just when it did (the device redraws once a minute, screen on only) */
   let clkShown = clockText();
   setInterval(() => { const c = clockText(); if (c !== clkShown && !S.off) { clkShown = c; status(); } }, 5000);

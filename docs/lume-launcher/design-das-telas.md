@@ -1031,4 +1031,76 @@ A versão anterior, `fn=fim`, foi medida para a comparação acima (centro do Fn
 | Dica inteira ou só o círculo no centro (pergunta 2) | a dica inteira (`fnalvo=dica`) |
 | Escopo: só o Dock ou todas as telas (pergunta 3) | só o Dock (`fnescopo=dock`) |
 
+## Marca de sistema experimental (change `psp-n64-portmaster`, tarefa 1.2; D2)
+
+Um sistema que o catálogo marca como experimental na arquitetura do console (`experimental_archs`, D2: hoje `n64` e `psp` em `armv7`) aparece com a marca **no item do Dock** e **no cabeçalho da lista de jogos** dele. A marca só informa: os jogos abrem normalmente. No console onde o sistema é oficial (R36S, `aarch64`; a `vm`, `x86_64`) nada aparece. O texto é o mesmo nos três idiomas: "Experimental" (en, pt e es; chave `xp` do `src/i18n.js`).
+
+- **Desenho:** uma única pílula para a palavra, nas duas telas: contorno de 0,09 em e texto na cor `caution` do tema (o âmbar da 2.4: Lume e Material escuro `#FFB95C`, Material claro `#8B5000`), fundo transparente, 19,2 px (`--fs-s`) peso 600, raio 1 em. No Dock, o tile do sistema leva um **selo redondo** no canto superior direito (26% do tile, fundo `caution`, um frasco de laboratório desenhado por nós em `bg`, anel de 0,08 em na cor `bg`); a palavra fica na pílula, logo depois de "N jogos", embaixo do nome em foco. O selo vale para o item em foco e para os vizinhos visíveis (quem passa pelo Dock vê quais sistemas são experimentais sem parar em cada um).
+- **Cabeçalho da lista:** o estilo único do cabeçalho (título à esquerda, relógio C no meio, bateria à direita) continua; a pílula entra **no grupo da direita, antes do relógio A e da bateria** (`xpcab=direita`, padrão). Assim o título não perde largura com o relógio C (a posição escolhida pelo usuário): ao lado do título (`xpcab=titulo`, a variação) a regra do relógio C (título até 3,2 em antes do meio) deixaria "Nintendo 64" com 11,6 px, cortado.
+- **Sem logotipos:** N64 e PSP entram no protótipo só com a sigla do catálogo (`N64`, `PSP`) e os nomes do `build-catalog.js` ("Nintendo 64", "PlayStation Portable"); nenhuma arte de fabricante. O frasco é um desenho próprio (SVG no `engine.js`). O tema Lume não tem cores por sistema para os dois (ficam com as cores gerais do tema).
+- **Código do protótipo:** `EXPERIMENTAL` e `BOARD_ARCH` em `src/data.js` (espelho do `systems.json` da 1.1/2.4: `n64` e `psp` com `["armv7"]`; GA36 `armv7`, R36S `aarch64`, vm `x86_64`), `XPM`, `isXp`, o selo no `buildDock`, a pílula no `renderDock` e no `renderGames` do `src/engine.js`, regras `.xp`, `.xpb` e `.hgrp` no fim do `base.css`.
+
+**Parâmetros da URL** (somados aos de sempre; não são gravados; servir a pasta `prototipo/` por HTTP, por exemplo `.venv/bin/python -m http.server 8131 --directory docs/lume-launcher/prototipo`):
+
+- `&console=ga36|r36s|vm`: o console em que o launcher roda (padrão `ga36`); também no seletor "Console" da barra de ferramentas.
+- `&consoles=catalogo&dock=n64|psp`: o Dock com os sistemas do catálogo, agora com N64 e PSP depois do PS1, e o foco no sistema.
+- `&tela=grade`: abre a lista de jogos do sistema em foco (os jogos são os nomes inventados de demonstração).
+- `&xpdock=ambos|selo|rotulo`: no Dock, o selo e a pílula (padrão), só o selo ou só a pílula.
+- `&xpcab=direita|titulo`: no cabeçalho da lista, a pílula no grupo da direita (padrão) ou logo depois do título.
+- No console do navegador, `xpMeasure()` devolve os retângulos da régua e o resultado do teste da régua (abaixo).
+
+**URLs para abrir** (com o servidor na porta 8131; trocar `idioma=pt-BR` por `en` ou `es`, `tema=lume` por `material-escuro` ou `material-claro`):
+
+| O que ver | URL |
+| :--- | :--- |
+| Dock do GA36, foco no N64 (selo e pílula) | `index.html?res=640x480&tema=lume&idioma=pt-BR&console=ga36&consoles=catalogo&dock=n64&relogio=c&hora=14:35` |
+| Dock do GA36, foco no PSP | `...&console=ga36&consoles=catalogo&dock=psp&relogio=c&hora=14:35` |
+| Dock do GA36, foco no PS1 (os selos nos vizinhos N64 e PSP, sem pílula) | `...&console=ga36&consoles=catalogo&dock=psx&relogio=c&hora=14:35` |
+| Lista do N64 no GA36 (pílula à direita) | `...&console=ga36&consoles=catalogo&dock=n64&tela=grade&relogio=c&hora=14:35` |
+| Lista do PSP no GA36 | `...&console=ga36&consoles=catalogo&dock=psp&tela=grade&relogio=c&hora=14:35` |
+| Variação: pílula depois do título | `...&console=ga36&consoles=catalogo&dock=n64&tela=grade&relogio=c&hora=14:35&xpcab=titulo` |
+| Variações do Dock | `...&dock=n64&xpdock=selo` e `...&dock=n64&xpdock=rotulo` |
+| R36S (sem marca), Dock e lista | `...&console=r36s&consoles=catalogo&dock=n64&relogio=c&hora=14:35` e o mesmo com `&tela=grade` |
+
+### Régua a 640x480
+
+Medido no protótipo a 640x480, **escala 1:1** (janela de 672 x 630), em 2026-12-02, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage`, dividido pela escala; origem no canto superior esquerdo; 1em = 16 px), com `xpMeasure()`. Navegador: Google Chrome headless (`--headless=new`) pelo protocolo de depuração, script de apoio fora do git (`cache/tmp/1.2/`). Fonte: a pilha do tema sem o Roboto instalado, como nas réguas de 2026-12-01; por isso o nome em foco, a contagem e o relógio desta régua ficam 1 a 4 px diferentes da régua do Dock de 2026-11-30 (as mesmas diferenças aparecem no R36S, sem a marca). A comparação com o `lume-ui` deve usar uma única fonte de medida. Hora fixa `14:35`, bateria 82%.
+
+Conferido: 3 temas × 3 idiomas × 3 consoles (GA36, R36S, vm) × 3 focos (N64, PSP, PS1) × Dock e lista × relógio C e A × as duas posições do cabeçalho = **486 telas, todas dentro dos critérios** do teste da régua, sem erro de script. A marca apareceu só no GA36 e só no N64 e no PSP (com o foco no PS1 do GA36, só os selos dos vizinhos). **Os três temas dão os mesmos retângulos** (só as cores mudam) e **o idioma só muda o x da pílula do Dock** (ela vem depois de "24 jogos", "24 games" ou "24 juegos", centrada junto com o texto).
+
+| Elemento | x | y | largura | altura | Fonte / cor |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Dock: item em foco (N64, PSP) | 233,6 | 88,3 | 172,8 | 172,8 | como os outros sistemas (escala 1,8 de 6 em); sem cor por sistema |
+| Dock: selo no item em foco | 351,1 | 98,6 | 44,9 | 44,9 | 26% do tile, a 6% do topo e da direita; fundo `caution`, frasco em `bg` (72% do selo), anel 0,08 em `bg` |
+| Dock: selo no vizinho (foco N64: PSP à direita; foco PSP: N64 à esquerda) | 502,9 / 184,0 | 123,8 | 33,8 | 33,8 | o mesmo selo na escala do vizinho |
+| Dock: selo no segundo vizinho (foco PS1: PSP) | 607,9 | 152,5 | 21,2 | 21,2 | idem, dentro da tela |
+| Dock: pílula "Experimental", depois de "24 jogos" | pt 296,0 / en 302,6 / es 302,5 | 349,3 | 148,3 | 26,2 | 19,2 px peso 600, texto e contorno `caution`; 0,6 em depois da contagem; não muda a altura da linha da contagem (igual no R36S) |
+| Lista: pílula no grupo da direita, relógio C | 364,3 | 13,5 | 148,3 | 26,2 | 19,2 px peso 600, `caution`; termina 15,3 px antes da bateria (x 527,9); entre o relógio C (termina em 344,7) e a pílula, 19,6 px |
+| Lista: pílula no grupo da direita, relógio A | 299,6 | 13,5 | 148,3 | 26,2 | idem; termina 15,4 px antes do relógio A (x 463,3) |
+| Lista: título "Nintendo 64" | 28,0 | 11,2 | 170,9 | 30,8 | 28 px negrito; inteiro com o relógio C e com o A |
+| Lista: título "PlayStation Portable" | 28,0 | 11,2 | 202,4 (C) / 254,8 (A) | 30,8 | cortado com reticências nos dois; com o relógio C o corte é o da regra do relógio (igual no R36S, sem a marca); com o A, a pílula tira 30,6 px do título (285,4 no R36S) |
+| Variação `xpcab=titulo`, relógio A: pílula | 210,1 (N64) / 298,2 (PSP) | 13,5 | 148,3 | 26,2 | 0,4 em depois do título; o PSP fica cortado em 259,0 |
+| Variação `xpcab=titulo`, relógio C: título | 28,0 | 11,2 | 11,6 | 30,8 | o título quase some (o grupo título + pílula fica limitado a 3,2 em antes do meio): por isso não é o padrão |
+| Cabeçalho, relógio e bateria | 0 / 295,4 (C) ou 463,3 (A) / 527,9 | 0 / 16,0 / 16,0 | 640 / 49,3 / 84,1 | 53,2 / 21,1 / 21,1 | sem mudança: a marca não desloca nenhum deles |
+
+### Teste da régua
+
+Critérios (os mesmos para o protótipo, com `xpMeasure()`, e para o teste do `lume-ui` da 1.3, com 1 px de tolerância):
+1. A marca aparece no GA36 e só nos sistemas com `armv7` em `experimental_archs`; no R36S e na `vm` não aparece nada (nem selo nem pílula).
+2. Tudo dentro dos 640 x 480; o selo inteiro dentro do tile, em qualquer escala do Dock.
+3. A pílula não encosta no título, no relógio (A, B ou C) nem na bateria; o relógio não encosta no título.
+4. O texto da pílula não é cortado em nenhum idioma.
+5. A marca não move nada: o item em foco, o nome, a contagem, as dicas, o relógio e a bateria ficam nos mesmos retângulos do R36S (sem a marca).
+6. Os retângulos da tabela acima, com 1 px de tolerância (nomes sugeridos para a 1.3: `experimental_mark_matches_the_prototype_ruler`, `no_experimental_mark_on_the_r36s`).
+
+### Perguntas para o usuário
+
+1. A marca no Dock: selo no tile e a pílula embaixo do nome (padrão), só o selo (`xpdock=selo`) ou só a pílula (`xpdock=rotulo`)? Recomendação: **os dois** (o selo mostra nos vizinhos, a palavra explica o selo no item em foco).
+2. No cabeçalho da lista: a pílula à direita, antes do relógio A e da bateria (padrão), ou logo depois do título (`xpcab=titulo`)? Recomendação: **à direita** (com o relógio C, ao lado do título não cabe).
+3. A cor: `caution` (âmbar, a mesma da zona de risco do brilho, ainda pendente de aprovação na 2.4) ou um tom neutro (`muted`, como os chips tracejados do Modo avançado)? Recomendação: **`caution`**; se a 2.4 tirar o token, a marca precisa dele mesmo assim.
+4. O frasco como desenho do selo, ou outro símbolo (por exemplo "β" ou "!")?
+
+| Aprovação do usuário no navegador a 640x480 | pendente |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)

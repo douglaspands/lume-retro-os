@@ -244,3 +244,14 @@ body { background: #0b0b0f; color: #ddd; font-family: system-ui, sans-serif; dis
 .etrack .rdot { left: 50%; transform: translate(-50%, 50%); }
 .rbar { position: relative; }                       /* no BFC: the bar margins still collapse, so the rows below do not move */
 .rbar .rdot { top: 50%; transform: translate(-50%, -50%); }
+
+/* psp-n64-portmaster 1.2: experimental mark (D2). One pill everywhere: outline and text in the theme's caution colour,
+   19.2 px (--fs-s of the stage) wherever it sits; the Dock tile only carries a round badge (a flask), the word goes in the pill.
+   .xp = the pill (Dock label after "N games", game list header); .xpb = the badge in the tile's top-right corner. */
+.xp { display: inline-flex; align-items: center; flex: none; padding: .08em .5em; border: .09em solid var(--caution); border-radius: 1em; color: var(--caution); font-weight: 600; line-height: 1.1; white-space: nowrap; letter-spacing: .01em; }
+#dock-label p .xp { font-size: calc(var(--fs-s) / 1.4); margin-left: .6em; vertical-align: .08em; }
+.ghead .hgrp .xp { font-size: calc(var(--fs-s) / 1.75); }   /* the .r group already has the 19.2 px font: no second division there */
+.ghead .hgrp { display: flex; align-items: center; gap: .4em; min-width: 0; }
+.clk-c .ghead .hgrp { max-width: calc(50% - 3.2em); }
+.xpb { position: absolute; top: 6%; right: 6%; width: 26%; height: 26%; display: grid; place-items: center; border-radius: 50%; background: var(--caution); color: var(--bg); box-shadow: 0 0 0 .08em var(--bg); }
+.xpb svg { width: 72%; height: 72%; display: block; }
