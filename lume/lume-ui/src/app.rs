@@ -243,14 +243,13 @@ struct SysConfirm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SysItem {
     Settings,
-    Suspend,
     Restart,
     PowerOff,
 }
 
-/// Power off first, Restart second (user, 2026-12-01, launcher-adjustments 15.2), then the rest
-/// in their old order.
-const SYS_ITEMS: [SysItem; 4] = [SysItem::PowerOff, SysItem::Restart, SysItem::Settings, SysItem::Suspend];
+/// Power off first, Restart second, then Settings (user, 2026-12-01, launcher-adjustments 15.2);
+/// no Suspend item (15.7: the power button's tap still suspends).
+const SYS_ITEMS: [SysItem; 3] = [SysItem::PowerOff, SysItem::Restart, SysItem::Settings];
 
 /// Where the Settings opened by the system menu came from: B goes back there (screen and
 /// the sheet that was open).
@@ -320,8 +319,6 @@ pub struct App<S: SystemAdapter> {
     hold_hint: Option<Vec<(&'static str, &'static str)>>,
     /// the screen the Settings were opened from by the system menu (None: from the Dock)
     settings_from: Option<SettingsOrigin>,
-    /// the request folder of lume-sleep (the Suspend item makes `suspend` there)
-    pub sleep_dir: PathBuf,
     toast: Option<(String, Instant)>,
     /// the volume bar outside the Settings: level and when it goes away
     pub volume_bar: Option<(u8, Instant)>,
@@ -454,7 +451,6 @@ impl<S: SystemAdapter> App<S> {
             system: None,
             hold_hint: None,
             settings_from: None,
-            sleep_dir: lume_core::sleep::dir(),
             toast: None,
             volume_bar: None,
             brightness_bar: None,
@@ -1137,13 +1133,6 @@ impl<S: SystemAdapter> App<S> {
             Action::A | Action::Start => match SYS_ITEMS[m.focus] {
                 SysItem::Settings => {
                     self.open_settings_from_menu();
-                    return None;
-                }
-                SysItem::Suspend => {
-                    // the same request as the power button's tap (D11, 3.2); no confirmation
-                    if let Err(e) = lume_core::sleep::request_in(&self.sleep_dir, lume_core::sleep::Request::Suspend) {
-                        lume_core::log::line("lume-ui", &format!("suspend request not made: {e}"));
-                    }
                     return None;
                 }
                 SysItem::Restart => m.confirm = Some(SysConfirm { restart: true, focus: 1 }),
@@ -2890,7 +2879,6 @@ impl<S: SystemAdapter> App<S> {
                     .map(|i| {
                         plain(self.tr(match i {
                             SysItem::Settings => "settings",
-                            SysItem::Suspend => "suspend",
                             SysItem::Restart => "restart",
                             SysItem::PowerOff => "power_off",
                         }))

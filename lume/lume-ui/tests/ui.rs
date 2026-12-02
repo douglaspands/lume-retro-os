@@ -1083,7 +1083,8 @@ fn system_menu_over_the_grid_and_back_on_the_same_game() {
     fn_tap(&mut a);
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(cv.has_text("System menu") && cv.has_text("Settings") && cv.has_text("Suspend") && cv.has_text("Restart") && cv.has_text("Power off"));
+    assert!(cv.has_text("System menu") && cv.has_text("Settings") && cv.has_text("Restart") && cv.has_text("Power off"));
+    assert!(!cv.has_text("Suspend"), "no Suspend item (15.7)");
     // the buttons go to the menu, not to the grid: Down moves the menu's focus
     press(&mut a, Action::Down);
     press(&mut a, Action::Right);
@@ -1123,25 +1124,26 @@ fn system_menu_over_an_open_sheet_keeps_it() {
 
 #[test]
 fn system_menu_focus_starts_on_power_off_and_wraps() {
-    // launcher-adjustments 15.2 (user, 2026-12-01): Power off, Restart, Settings, Suspend
+    // launcher-adjustments 15.2 and 15.7 (user, 2026-12-01): Power off, Restart, Settings;
+    // no Suspend
     let c = card("sys-focus", 3, false);
     let mut a = app(&c, FakeSystem::default());
     fn_tap(&mut a);
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(!cv.has_text("Suspend"), "no Suspend item");
     // A on the first item asks to power off
     press(&mut a, Action::A);
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
     assert!(cv.has_text("The device will be turned off."));
     assert_eq!(a.exit, None);
-    // up from Power off wraps to Suspend: the request, no confirmation
+    // up from Power off wraps to Settings
     let mut b = app(&c, FakeSystem::default());
-    let dir = c.root.join("sleep-wrap");
-    fs::create_dir_all(&dir).unwrap();
-    b.sleep_dir = dir.clone();
     fn_tap(&mut b);
     press(&mut b, Action::Up);
     press(&mut b, Action::A);
-    assert!(dir.join("suspend").is_file());
+    assert_eq!(b.screen, Screen::Settings);
 }
 
 #[test]
@@ -1220,21 +1222,21 @@ fn system_menu_sheet_matches_the_prototype_ruler() {
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
     let near = |v: i32, b: f32| (v as f32 - b).abs() <= 1.0;
-    // the sheet 259.6 x 220.5 at (190.2, 129.7)
+    // the measured sheet had 4 items, 259.6 x 220.5 at (190.2, 129.7); with the 3 items of 15.7
+    // it is one row (39.2) shorter and stays centred: 259.6 x 181.3 at (190.2, 149.35)
     // (the last one drawn: the Dock's icons come before the sheet)
-    let sheet = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 200 && r.h > 200).map(|(r, _)| *r).expect("sheet");
-    assert!(near(sheet.x, 190.2) && near(sheet.y, 129.7) && near(sheet.w, 259.6) && near(sheet.h, 220.5), "{sheet:?}");
-    // the first item in focus (the pill) 230.8 x 39.2 at (204.6, 179.1)
+    let sheet = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 200 && r.h > 150).map(|(r, _)| *r).expect("sheet");
+    assert!(near(sheet.x, 190.2) && near(sheet.y, 149.35) && near(sheet.w, 259.6) && near(sheet.h, 181.3), "{sheet:?}");
+    // the first item in focus (the pill) 230.8 x 39.2, 49.4 below the sheet's top
     let pill = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("sel_bg") && r.w > 100).map(|(r, _)| *r).unwrap();
-    assert!(near(pill.x, 204.6) && near(pill.y, 179.1) && near(pill.w, 230.8) && near(pill.h, 39.2), "{pill:?}");
-    // the items every 39.2 (the 2nd to 4th at 218.3, 257.5, 296.7 + the 7.6 of the text);
-    // the order of 15.2: Power off, Restart, Settings, Suspend
-    let items: Vec<(String, i32)> = ["Desligar", "Reiniciar", "Configurações", "Suspender"]
+    assert!(near(pill.x, 204.6) && near(pill.y, 198.7) && near(pill.w, 230.8) && near(pill.h, 39.2), "{pill:?}");
+    // the items every 39.2 (+ the 7.6 of the text); the order of 15.2 without Suspend (15.7)
+    let items: Vec<(String, i32)> = ["Desligar", "Reiniciar", "Configurações"]
         .iter()
         .map(|s| (s.to_string(), cv.texts.iter().filter(|(t, r)| t == s && r.x > 200 && r.y > 170).map(|(_, r)| r.y).min().unwrap_or_else(|| panic!("{s}"))))
         .collect();
     for (i, (s, y)) in items.iter().enumerate() {
-        assert!(near(*y, 179.1 + i as f32 * 39.2 + 7.6), "{s} at {y}");
+        assert!(near(*y, 198.7 + i as f32 * 39.2 + 7.6), "{s} at {y}");
     }
 }
 
@@ -1344,28 +1346,6 @@ fn hold_hint_is_ignored_with_the_system_menu_open_and_goes_when_it_opens() {
     assert!(cv.has_text("System menu") && !cv.has_text("Fn+Vol"));
 }
 
-#[test]
-fn suspend_item_writes_the_request_without_a_confirmation_and_closes_the_menu() {
-    let c = card("sys-suspend", 3, false);
-    let mut a = app(&c, FakeSystem::default());
-    let dir = c.root.join("sleep");
-    fs::create_dir_all(&dir).unwrap();
-    a.sleep_dir = dir.clone();
-    // Suspend is the last item (15.2): Up wraps to it
-    fn_tap(&mut a);
-    press(&mut a, Action::Up);
-    press(&mut a, Action::A);
-    assert!(dir.join("suspend").is_file());
-    assert_eq!(a.exit, None);
-    let mut cv = FakeCanvas::new(640, 480);
-    a.draw(&mut cv);
-    assert!(!cv.has_text("System menu"), "the menu closed");
-    // a second one while the first waits makes nothing new and does not fail
-    fn_tap(&mut a);
-    press(&mut a, Action::Up);
-    press(&mut a, Action::A);
-    assert!(dir.join("suspend").is_file());
-}
 
 #[test]
 fn settings_from_the_menu_and_b_back_to_the_grid_and_to_a_sheet() {
