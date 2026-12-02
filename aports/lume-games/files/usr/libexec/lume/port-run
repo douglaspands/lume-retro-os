@@ -10,19 +10,37 @@
 #    virtual gamepad (SDL_GAMECONTROLLERCONFIG[_FILE]) for a port that never calls
 #    get_controls;
 #  - a port the PortMaster app installed (a <folder>/port.json naming this script) is checked
-#    first: a runtime (.squashfs), or a glibc program of this architecture with no musl one
-#    next to it, cannot run on Lume (musl, P-56). A port that ships both builds
-#    (name.<arch>.musl and name.<arch>.glibc) runs: its script picks by libc. Otherwise a
-#    notice says so on the screen and the port is not started;
+#    first, and the environment is chosen with no option for the user (psp-n64-portmaster D7),
+#    by the loader its programs ask for:
+#      * a musl program of this architecture, a script with no program, a LOVE port (the
+#        love_* runtime is the system's LOVE): runs straight on the system, nothing mounted;
+#        a port that ships both builds (name.<arch>.musl and name.<arch>.glibc) runs so too,
+#        its script picks by libc;
+#      * a glibc program of this architecture (ld-linux-aarch64.so.1 / ld-linux-armhf.so.3, or
+#        a library that needs libc.so.6), or a PortMaster runtime (.squashfs, e.g. Godot frt):
+#        runs through `lume-glibc run [--runtime NAME]... PORT_DIR -- bash SCRIPT`, which
+#        mounts the console's glibc base (the glibc slot of BOOT) and the runtimes in a private
+#        mount namespace before dropping to the game user (lume-glibc.c has the contract);
+#      * no glibc slot on BOOT (or no lume-glibc), only programs of the other ARM architecture,
+#        a runtime lume-glibc does not know or one missing from the card: nothing is run, a
+#        notice says why on the screen (en/pt/es), the reason goes to the log, exit 3;
 #  - exec bash on the script, through lume-persona (the ArkOS pad while the port runs): the
 #    shebang is not followed, so #!/bin/bash and #!/usr/bin/env bash work alike (a POSIX sh
 #    script runs the same under bash).
 #
 # usage: port-run SCRIPT
 # LUME_PORTS_CONTROL (the control folder), LUME_BASH (the shell), LUME_PERSONA (lume-persona),
-# LUME_PORT_HOME (port-home), LUME_PORT_SYNC (port-sync), LUME_LOVE (the LOVE binary of the notice), LUME_LIB (lib.sh) and
-# LUME_UNAME_M change for the tests.
+# LUME_PORT_HOME (port-home), LUME_PORT_SYNC (port-sync), LUME_LOVE (the LOVE binary of the
+# notice), LUME_LIB (lib.sh), LUME_GLIBC (lume-glibc), LUME_BOOT (/boot), LUME_BOARD (the
+# content of /etc/lume/board), LUME_PORTS_ROOT (/storage/roms/ports) and LUME_UNAME_M change
+# for the tests.
 set -u
+
+# The runtimes lume-glibc mounts (RUNTIMES in lume-glibc.c; a unit test keeps both equal).
+GLIBC_RUNTIMES="frt_3.5.2"
+GLIBC="${LUME_GLIBC:-/usr/libexec/lume/lume-glibc}"
+# where the base keeps its glvnd vendor file (not on glvnd's default path): Mesa for EGL
+GLIBC_EGL_VENDORS=/opt/lume-glibc/usr/share/glvnd/egl_vendor.d
 
 rom="${1:-}"
 if [ -z "$rom" ] || [ ! -f "$rom" ]; then
@@ -55,11 +73,15 @@ machine() {
 	esac
 }
 
-# Is $1 an ELF of machine $2 linked against glibc? (its loader /lib/ld-linux-*, or a library
-# that needs libc.so.6; musl's are ld-musl-* and libc.so)
-glibc_elf() {
+# The ELF e_machine of $1 (decimal); fails when $1 is not an ELF.
+elf_machine() {
 	[ "$(head -c 4 "$1" 2>/dev/null | od -An -c 2>/dev/null | tr -d ' \n')" = "177ELF" ] || return 1
-	[ "$(od -An -tu2 -j18 -N2 "$1" 2>/dev/null | tr -d ' \n')" = "$2" ] || return 1
+	od -An -tu2 -j18 -N2 "$1" 2>/dev/null | tr -d ' \n'
+}
+
+# Is the ELF $1 linked against glibc? (its loader /lib/ld-linux-*, or a library that needs
+# libc.so.6; musl's are ld-musl-* and libc.so)
+glibc_elf() {
 	head -c 4096 "$1" 2>/dev/null | grep -q 'ld-linux' && return 0
 	case "$1" in
 	*.so|*.so.*) grep -q -F 'libc.so.6' "$1" && return 0 ;;
@@ -67,57 +89,135 @@ glibc_elf() {
 	return 1
 }
 
-# Is $1 an ELF of machine $2 built for musl (not glibc, and it names musl: its loader
-# ld-musl-*, or a static program that carries the name)?
+# Is the ELF $1 built for musl (not glibc, and it names musl: its loader ld-musl-*, or a
+# static program that carries the name)?
 musl_elf() {
-	[ "$(head -c 4 "$1" 2>/dev/null | od -An -c 2>/dev/null | tr -d ' \n')" = "177ELF" ] || return 1
-	[ "$(od -An -tu2 -j18 -N2 "$1" 2>/dev/null | tr -d ' \n')" = "$2" ] || return 1
 	grep -q -F 'musl' "$1" 2>/dev/null
 }
 
-# Why a PortMaster-installed port cannot run here: "runtime", "glibc" or nothing.
+# The runtimes port.json $1 declares ("runtime": "x.squashfs" or ["x.squashfs", ...]), one
+# per line, without the .squashfs suffix.
+port_runtimes() {
+	tr -d '\n' <"$1" |
+		sed -n -E 's/.*"runtime"[[:space:]]*:[[:space:]]*(\[[^]]*\]|"[^"]*").*/\1/p' |
+		tr ',' '\n' |
+		sed -n 's/^[^"]*"\([^"]*\)".*/\1/p' |
+		sed 's/\.squashfs$//'
+}
+
+# Is the glibc base there? The glibc slot listed in BOOT/<console>/SLOTS (or SLOTS.old, as
+# lume-glibc reads them) with its file present, and lume-glibc installed.
+glibc_base() {
+	local board boot m line
+	[ -x "$GLIBC" ] || return 1
+	board="${LUME_BOARD:-}"
+	[ -n "$board" ] || board=$(cat /etc/lume/board 2>/dev/null)
+	[ -n "$board" ] || return 1
+	boot="${LUME_BOOT:-/boot}/$board"
+	for m in SLOTS SLOTS.old; do
+		line=$(grep -m 1 '^slot glibc slot/glibc-[0-9a-f]* ' "$boot/$m" 2>/dev/null) || continue
+		# shellcheck disable=SC2086
+		set -- $line
+		[ -f "$boot/$3" ] && return 0
+	done
+	return 1
+}
+
+# How a PortMaster-installed port runs here, one line on stdout:
+#   (nothing)                    straight on the system
+#   glibc [RUNTIME]...           through lume-glibc run; PORT_DIR on the second line
+#   refuse arch|base|runtime     not at all (the reason is logged here, on stderr)
+# The port's name stays out of the log (it may name a commercial game).
 port_check() {
-	local pj portdir mach found
+	local pj portdir mach found rt rts need
 	mach=$(machine)
 	for pj in ./*/port.json; do
 		[ -f "$pj" ] || continue
 		[ "$pj" = "./PortMaster/port.json" ] && continue	# the app runs on python3 (pm_launch.txt)
 		grep -q -F "\"$name\"" "$pj" || continue
-		if grep -Eq '"runtime"[[:space:]]*:[[:space:]]*(\[[[:space:]]*)?"[^"]' "$pj"; then
-			echo runtime
-			return 0
-		fi
-		[ -n "$mach" ] || continue
 		portdir=${pj%/port.json}
+		need=
+		rts=
+		for rt in $(port_runtimes "$pj"); do
+			# a runtime the control folder provides natively (love_11.5: the system's LOVE)
+			[ -d "$CONTROL/runtimes/$rt" ] && continue
+			need=1
+			case " $GLIBC_RUNTIMES " in
+			*" $rt "*) ;;
+			*)
+				echo "port-run: this port needs a runtime lume-glibc does not support: not started" >&2
+				echo "refuse runtime"
+				return 0
+				;;
+			esac
+			if [ ! -f "$CONTROL/libs/$rt.squashfs" ] &&
+				[ ! -f "${LUME_PORTS_ROOT:-/storage/roms/ports}/PortMaster/libs/$rt.squashfs" ]; then
+				echo "port-run: runtime $rt is not on the card (ports/PortMaster/libs): not started" >&2
+				echo "refuse runtime"
+				return 0
+			fi
+			rts="$rts $rt"
+		done
 		# the programs and libraries of the port (no data files: they are never ELF)
 		# a port may ship both builds (name.<arch>.musl and name.<arch>.glibc) and its script
-		# picks by libc: only a port with a glibc ELF of this arch and no musl one is refused
-		found=$(find "$portdir" -maxdepth 3 -type f \( -name '*.so' -o -name '*.so.*' \
-			-o ! -name '*.*' -o -name '*.aarch64' -o -name '*.armhf' -o -name '*.arm64' \
-			-o -name '*.bin' -o -name '*.elf' -o -name '*.musl' -o -name '*.glibc' \) 2>/dev/null |
-			head -n 400 |
-			while IFS= read -r f; do
-				if glibc_elf "$f" "$mach"; then
-					echo glibc
-				elif musl_elf "$f" "$mach"; then
-					echo musl
-				fi
-			done)
+		# picks by libc: a musl program of this arch runs straight; a glibc one and no musl
+		# one goes to the glibc base; programs only of the other ARM arch cannot run here
+		found=
+		if [ -n "$mach" ]; then
+			found=$(find "$portdir" -maxdepth 3 -type f \( -name '*.so' -o -name '*.so.*' \
+				-o ! -name '*.*' -o -name '*.aarch64' -o -name '*.armhf' -o -name '*.arm64' \
+				-o -name '*.bin' -o -name '*.elf' -o -name '*.musl' -o -name '*.glibc' \) 2>/dev/null |
+				head -n 400 |
+				while IFS= read -r f; do
+					m=$(elf_machine "$f") || continue
+					if [ "$m" = "$mach" ]; then
+						if glibc_elf "$f"; then
+							echo glibc
+						elif musl_elf "$f"; then
+							echo musl
+						fi
+					elif [ "$m" = 40 ] || [ "$m" = 183 ]; then
+						echo other
+					fi
+				done)
+		fi
 		case "$found" in
-		*musl*) ;;
-		*glibc*)
-			echo glibc
+		*musl*|*glibc*) ;;
+		*other*)
+			echo "port-run: this port has no program for this console's architecture ($(uname_m)): not started" >&2
+			echo "refuse arch"
 			return 0
 			;;
 		esac
+		case "$found" in
+		*musl*) [ -n "$need" ] || return 0 ;;
+		*glibc*) ;;
+		*) [ -n "$need" ] || return 0 ;;
+		esac
+		if ! glibc_base; then
+			echo "port-run: this port needs the glibc base, and this console has no glibc slot: not started" >&2
+			echo "refuse base"
+			return 0
+		fi
+		# lume-glibc checks the real path of the folder: no link in it
+		portdir=$(cd "$portdir" && pwd -P) || return 0
+		echo "glibc$rts"
+		echo "$portdir"
+		return 0
 	done
 	return 0
 }
 
-reason=$(port_check)
+uname_m() {
+	echo "${LUME_UNAME_M:-$(uname -m)}"
+}
+
+decision=$(port_check)
+reason=
+case "$decision" in
+"refuse "*) reason=${decision#refuse } ;;
+esac
 if [ -n "$reason" ]; then
-	# the port's name stays out of the log (it may name a commercial game)
-	echo "port-run: this port needs a glibc $([ "$reason" = runtime ] && echo runtime || echo program); Lume is musl only (P-56): not started" >&2
 	lang=en
 	if [ -f "${LUME_LIB:-/usr/libexec/lume/lib.sh}" ]; then
 		# shellcheck disable=SC1090
@@ -181,8 +281,26 @@ fi
 # back after it (lume-input drops the persona with the last holder of the connection, so a
 # crash cannot leave it on). Without lume-persona or lume-input the port runs with the board's
 # pad.
+#
+# A glibc port goes through lume-glibc (it execs the shell in the same process, so the cgroup,
+# the persona's connection and Fn+Start stay as they are): the base and the runtimes are in
+# its namespace only; glvnd finds Mesa through the base's vendor folder.
+set -- "${LUME_BASH:-/bin/bash}" "$rom"
+case "$decision" in
+glibc*)
+	gdir=$(printf '%s\n' "$decision" | sed -n 2p)
+	set -- "$gdir" -- "$@"
+	for rt in $(printf '%s\n' "$decision" | sed -n 1p); do
+		[ "$rt" = glibc ] && continue
+		set -- --runtime "$rt" "$@"
+	done
+	set -- "$GLIBC" run "$@"
+	export __EGL_VENDOR_LIBRARY_DIRS="$GLIBC_EGL_VENDORS"
+	echo "port-run: glibc port, through lume-glibc" >&2
+	;;
+esac
 PERSONA="${LUME_PERSONA:-/usr/libexec/lume/lume-persona}"
 if [ -x "$PERSONA" ]; then
-	exec "$PERSONA" arkos "${LUME_BASH:-/bin/bash}" "$rom"
+	exec "$PERSONA" arkos "$@"
 fi
-exec "${LUME_BASH:-/bin/bash}" "$rom"
+exec "$@"

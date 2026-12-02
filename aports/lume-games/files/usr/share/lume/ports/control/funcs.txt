@@ -5,7 +5,10 @@
 # funcs.txt of Lume Retro OS (game-experience-tuning D18, task 18.3a): the functions the
 # PortMaster port scripts call, in the format of PortMaster's funcs.txt (PortMaster-GUI, MIT),
 # written by Lume. No portmsg and no PortMaster dialog (glibc binaries, and Lume draws by KMS):
-# the messages go to the port's log. No mount (ports run as the game user): bind_* link.
+# the messages go to the port's log. No mount (ports run as the game user): bind_* link, and
+# the scripts' `$ESUDO mount <libs>/<runtime>.squashfs <dir>` (ESUDO is empty) reaches the
+# mount() below, which only confirms through `lume-glibc runtime NAME` that port-run had
+# lume-glibc mount that runtime before the privileges were dropped (psp-n64-portmaster D6).
 
 if [ -n "${PM_FUNCS_VERSION:-}" ]; then
   return 0
@@ -33,6 +36,33 @@ bind_files() {
   rm -f "$1"
   mkdir -p "$(dirname "$1")"
   ln -sfn "$2" "$1"
+}
+
+# The runtimes of PortMaster (Godot frt_*, ...): mounted by `lume-glibc run --runtime NAME`
+# from port-run, in the port's own mount namespace; here only checked (exit 0 mounted, else
+# the helper's code, 79 when not mounted). Any other mount cannot work as the game user and is
+# passed on as is. LUME_GLIBC replaces the helper for the tests.
+mount() {
+  # the source is the next to last argument (mount [-t squashfs] [-o loop] FILE DIR)
+  _src="" _dst=""
+  for _a in "$@"; do
+    _src="$_dst"
+    _dst="$_a"
+  done
+  case "$_src" in
+  *.squashfs)
+    _src="${_src##*/}"
+    "${LUME_GLIBC:-/usr/libexec/lume/lume-glibc}" runtime "${_src%.squashfs}"
+    return
+    ;;
+  esac
+  command mount "$@"
+}
+
+# Nothing to unmount: the runtimes go away with the port's namespace (the scripts call it as
+# `$ESUDO umount ... || true` before and after).
+umount() {
+  return 0
 }
 
 pm_begin_splash() {

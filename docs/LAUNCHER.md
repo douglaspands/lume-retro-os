@@ -568,9 +568,9 @@ scraper ou outro EmulationStation verem os mesmos dados. As pastas `images`, `im
 ## Ports e PortMaster (change `game-experience-tuning`, D18)
 
 O console **Ports** abre os `.sh` de `ROMS/roms/ports/`: jogos de Linux compilados para ARM e
-ports no padrão do **PortMaster**, desde que sejam **compatíveis com musl** (o Lume é Alpine; o
-ambiente glibc é a pendência P-56). Fn+Start e "Encerrar jogo" saem como em qualquer console:
-tudo o que o script abre fica no cgroup do jogo e sai junto.
+ports no padrão do **PortMaster**, feitos para musl (o Lume é Alpine) ou para glibc (pela base
+glibc do console, change `psp-n64-portmaster`, D0 a D7). Fn+Start e "Encerrar jogo" saem como em
+qualquer console: tudo o que o script abre fica no cgroup do jogo e sai junto.
 
 **Como um port roda (runner `port`).** `/usr/libexec/lume/port-run <script>`:
 
@@ -579,13 +579,21 @@ tudo o que o script abre fica no cgroup do jogo e sai junto.
   `SDL_GAMECONTROLLERCONFIG_FILE`), e roda o script com o `bash` (o shebang não é seguido:
   `#!/bin/bash`, `#!/usr/bin/env bash` e scripts POSIX rodam igual);
 - antes disso, um port instalado pelo app PortMaster (uma pasta com `port.json` que cita o
-  script) é conferido: se ele pede um *runtime* do PortMaster (`.squashfs`, sempre glibc) ou traz
-  um programa ou uma biblioteca glibc da arquitetura do console (carregador `ld-linux-*` ou
-  `libc.so.6`) **e nenhum binário musl dessa arquitetura**, o port não abre e uma tela avisa, no
-  idioma do sistema, que ele foi feito para glibc e não roda no Lume (sai com qualquer botão ou em
-  10 s). Um port que traz os dois (`nome.<arq>.musl` e `nome.<arq>.glibc`) abre: o script escolhe
-  pela libc (a recusa do runtime `.squashfs` continua). O log ganha uma linha sem o nome do port.
-  Um script sem `port.json` não é conferido.
+  script) é conferido, e o ambiente é escolhido sozinho, pelo carregador dos programas dele
+  (D7; um script sem `port.json` não é conferido e roda direto):
+
+  | O port traz | Como abre |
+  |---|---|
+  | programa musl da arquitetura do console, só script, ou o runtime `love_11.5` (o LÖVE do sistema) | direto no sistema, nada montado |
+  | os dois (`nome.<arq>.musl` e `nome.<arq>.glibc`), sem runtime | direto: o script escolhe pela libc |
+  | programa ou biblioteca glibc da arquitetura do console (`ld-linux-aarch64.so.1`, `ld-linux-armhf.so.3` ou `libc.so.6`), ou um runtime `.squashfs` do PortMaster da lista do `lume-glibc` (hoje `frt_3.5.2`) | `lume-glibc run [--runtime NOME]... <pasta do port> -- bash <script>`, com a base e o runtime montados só no namespace do port, e `__EGL_VENDOR_LIBRARY_DIRS` apontando a pasta do glvnd da base (o Mesa dela) |
+  | só programas da outra arquitetura ARM (port só aarch64 no GA36) | não abre: aviso "arquitetura" |
+  | glibc, mas sem o slot `glibc` no `SLOTS` (ou `SLOTS.old`) do console, ou sem o `lume-glibc` (a `vm`) | não abre: aviso "base" |
+  | runtime fora da lista do `lume-glibc`, ou ausente de `ports/PortMaster/libs/` | não abre: aviso "runtime" |
+
+  O aviso é uma tela no idioma do sistema (sai com qualquer botão ou em 10 s), o `port-run` sai
+  com 3 e o log ganha uma linha com o motivo, sem o nome do port. Uma falha do próprio
+  `lume-glibc` (base corrompida, por exemplo) só vai para o log dele (tag `lume-glibc`).
 
 **A pasta de controle do Lume.** Os scripts do PortMaster procuram a pasta de controle e fazem
 `source` do `control.txt`. A imagem tem a do Lume em `/usr/share/lume/ports/control/` (só
@@ -596,8 +604,9 @@ crédito em `licenses/`); nada imita outro sistema:
 | Arquivo | O que diz |
 |---|---|
 | `control.txt` | `directory="storage/roms"` (`GAMEDIR=/storage/roms/ports/<pasta>`), sem `sudo` (`ESUDO=""`, `ESUDOKILL="-1"`), `CUR_TTY=/dev/null`, `get_controls` pelo link `by-path` do controle do ArkOS (`DEVICE`, `param_device="ogs"`), `raloc`/`raconf` do RetroArch do Lume, `GPTOKEYB`/`GPTOKEYB2` = o cliente do `lume-input` |
-| `device_info.txt` | `CFW_NAME=Lume`, `DEVICE_NAME` (`GA36`, `R36S`, `vm`), `DEVICE_ARCH` (`armhf` no GA36, `aarch64` no R36S), 640x480, `ANALOG_STICKS`, `DEVICE_RAM`, `CFW_GLIBC=0.0.0` e as `DEVICE_CAPABILITIES` com que o app PortMaster filtra o catálogo |
-| `funcs.txt` | `pm_message` e `pm_show_error` só no log, `pm_finish` encerra o cliente `gptokeyb`, `bind_directories`/`bind_files` por link (sem `mount`) |
+| `device_info.txt` | `CFW_NAME=Lume`, `DEVICE_NAME` (`GA36`, `R36S`, `vm`), `DEVICE_ARCH` (`armhf` no GA36, `aarch64` no R36S), 640x480, `ANALOG_STICKS`, `DEVICE_RAM`, `CFW_GLIBC` (a versão da glibc da base, lida de `/opt/lume-glibc/VERSION`, que só existe dentro do namespace de um port glibc; `0.0.0` fora dele) e as `DEVICE_CAPABILITIES` com que o app PortMaster filtra o catálogo |
+| `funcs.txt` | `pm_message` e `pm_show_error` só no log, `pm_finish` encerra o cliente `gptokeyb`, `bind_directories`/`bind_files` por link; o `$ESUDO mount <libs>/<runtime>.squashfs <pasta>` dos scripts vira `lume-glibc runtime NOME`, que só confirma que o `port-run` já montou o runtime; `umount` não faz nada (o runtime some com o namespace) |
+| `libs` | link para `/storage/roms/ports/PortMaster/libs`, onde o app PortMaster grava os runtimes e os scripts os procuram (`$controlfolder/libs/<runtime>.squashfs`) |
 | `mod_Lume.txt` | `GODOT_OPTS` em tela cheia e um `pm_platform_helper` vazio |
 | `libgl_Lume.txt` | só as bibliotecas do próprio port (`libs.<arch>`): o GLES é o nativo do Mesa, sem gl4es |
 | `gamecontrollerdb.txt` | a linha SDL do PortMaster para o "GO-Super Gamepad", a persona do ArkOS que o `lume-input` publica enquanto um port roda (D19, abaixo) |
@@ -744,14 +753,14 @@ próprio PortMaster traz (`pylibs.zip`), a plataforma `default` do PortMaster e 
 `HM_TOOLS_DIR`, `HM_PORTS_DIR` e `HM_SCRIPTS_DIR` em `ROMS/roms/ports/`; o log fica em
 `ROMS/roms/ports/PortMaster/log.txt`. Limites:
 
-- **quase tudo o que o PortMaster baixa é glibc** e não roda no Lume: o port instala, mas ao
-  abrir mostra o aviso acima. O app esconde só os ports que declaram uma glibc mínima
-  (`CFW_GLIBC=0.0.0`); os demais aparecem como compatíveis pela arquitetura;
+- **quase tudo o que o PortMaster baixa é glibc** e roda pela base glibc do console (acima); sem
+  a base, o port instala, mas ao abrir mostra o aviso. O app roda fora do namespace de um port
+  glibc, então vê `CFW_GLIBC=0.0.0` e esconde os ports que declaram uma glibc mínima;
 - os programas que o PortMaster traz na própria pasta (`gptokeyb`, `portmsg`, `sdl2imgshow`,
   `innoextract`, `xdelta3`...) são glibc e não são usados; a autoinstalação de `.zip` e a
   atualização da lista do frontend não existem no Lume (o launcher relê `roms/ports/` sozinho);
-- runtimes `.squashfs` (Godot/`frt`, Mono, .NET, Java, Weston...) pedem `mount` como root e são
-  glibc: fora.
+- runtimes `.squashfs`: só os da lista fixa do `lume-glibc` (hoje o Godot `frt_3.5.2`), montados
+  pelo `port-run` antes de largar o root; Mono, .NET, Java, Weston e os outros: aviso "runtime".
 
 Um port feito para musl (compilado no Alpine) e os ports LÖVE rodam pelo mesmo caminho.
 

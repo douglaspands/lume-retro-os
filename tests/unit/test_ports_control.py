@@ -91,6 +91,8 @@ def test_control_folder_files_credit_portmaster_and_stay_honest():
         assert not re.search(r"CFW_NAME=\"?(ArkOS|ROCKNIX|muOS|JELOS|knulli)", text), n
     info = (CONTROL / "device_info.txt").read_text()
     assert 'export CFW_NAME="Lume"' in info and 'CFW_GLIBC="0.0.0"' in info
+    # the base's version inside the namespace of a glibc port (D7), 0.0.0 elsewhere
+    assert '"${LUME_GLIBC_BASE:-/opt/lume-glibc}/VERSION"' in info
     control = (CONTROL / "control.txt").read_text()
     assert 'export directory="storage/roms"' in control and 'export ESUDO=""' in control
     # no chmod of /dev/tty* or /dev/uinput as PortMaster's does with sudo
@@ -141,14 +143,38 @@ def test_port_runner_and_its_script():
     assert 'exec = ["/usr/libexec/lume/port-run", "{rom}"]' in runner
     port_run = (GAMES / "usr/libexec/lume/port-run").read_text()
     assert port_run.startswith("#!/bin/sh\n")
-    assert 'exec "${LUME_BASH:-/bin/bash}" "$rom"' in port_run
+    assert 'set -- "${LUME_BASH:-/bin/bash}" "$rom"' in port_run
     assert all(ord(c) < 128 for c in port_run)
-    # a port with a musl and a glibc binary of this arch runs: only "glibc and no musl" is refused
-    assert "musl_elf" in port_run and "*musl*) ;;" in port_run
-    # the notice speaks the system's languages
+    # a port with a musl and a glibc binary of this arch runs straight: its script picks by libc
+    assert "musl_elf" in port_run and "*musl*) [ -n \"$need\" ] || return 0 ;;" in port_run
+    # the notice speaks the system's languages, with a text for each reason port-run gives
     notice = (GAMES / "usr/share/lume/ports/notice/main.lua").read_text()
+    reasons = set(re.findall(r'echo "refuse (\w+)"', port_run))
+    assert reasons == {"arch", "base", "runtime"}
     for lang in ("en", "pt", "es"):
-        assert re.search(rf"^\t{lang} = {{", notice, re.M), lang
+        block = re.search(rf"^\t{lang} = {{\n(.*?)^\t}},", notice, re.M | re.S)
+        assert block, lang
+        for key in reasons | {"title", "hint"}:
+            assert re.search(rf"^\t\t{key} = \"[^\"]+\",$", block.group(1), re.M), (lang, key)
+
+
+def test_port_run_knows_the_runtimes_lume_glibc_mounts():
+    # psp-n64-portmaster D6/D7: port-run refuses a runtime the helper would refuse (exit 75)
+    port_run = (GAMES / "usr/libexec/lume/port-run").read_text()
+    listed = re.search(r'^GLIBC_RUNTIMES="([^"]*)"$', port_run, re.M).group(1).split()
+    helper = (REPO_ROOT / "aports/lume-glibc/lume-glibc.c").read_text()
+    block = re.search(r"RUNTIMES\[\] = \{(.*?)\n\};", helper, re.S).group(1)
+    assert sorted(listed) == sorted(re.findall(r'\{ "([^"]+)", "[^"]+" \}', block))
+    # the helper's path and the base's glvnd folder (the base keeps Mesa's vendor file there)
+    assert 'GLIBC="${LUME_GLIBC:-/usr/libexec/lume/lume-glibc}"' in port_run
+    assert "GLIBC_EGL_VENDORS=/opt/lume-glibc/usr/share/glvnd/egl_vendor.d" in port_run
+    assert 'export __EGL_VENDOR_LIBRARY_DIRS="$GLIBC_EGL_VENDORS"' in port_run
+    # lume-glibc keeps that variable: it only drops LD_* and glibc's unsecure list
+    assert "__EGL" not in helper and '"LD_", 3' in helper
+    # the control folder's libs is the card's, where the PortMaster scripts look for runtimes
+    assert str((CONTROL / "libs").readlink()) == "/storage/roms/ports/PortMaster/libs"
+    funcs = (CONTROL / "funcs.txt").read_text()
+    assert '"${LUME_GLIBC:-/usr/libexec/lume/lume-glibc}" runtime' in funcs
 
 
 def test_portmaster_app_runs_with_the_system_python_and_sdl():

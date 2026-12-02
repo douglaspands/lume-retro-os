@@ -23,7 +23,8 @@ export LUME_DRM=$W/drm
 # --- the control folder, sourced as a port does (control.txt then mod_<CFW>.txt) ---
 # $1: the shell, $2: board, $3: uname -m; prints the variables a port reads
 profile() {
-	HOME=$W/home LUME_BYPATH=$W/bypath LUME_BOARD=$2 LUME_UNAME_M=$3 LUME_MEMINFO=$W/meminfo-$2 controlfolder=$CONTROL "$1" -c '
+	HOME=$W/home LUME_BYPATH=$W/bypath LUME_BOARD=$2 LUME_UNAME_M=$3 LUME_MEMINFO=$W/meminfo-$2 \
+		LUME_GLIBC_BASE=${GBASE:-$W/nobase} controlfolder=$CONTROL "$1" -c '
 		. "$controlfolder/control.txt"
 		[ -f "$controlfolder/mod_${CFW_NAME}.txt" ] && . "$controlfolder/mod_${CFW_NAME}.txt"
 		get_controls
@@ -87,6 +88,14 @@ for sh in busybox ${BASH_BIN:+"$BASH_BIN"}; do
 	O=$(profile "$W/sh-$tag" ga36 armv7l 2>&1)
 	check "$tag ga36: armhf, GA36, 512 MiB is 1 GiB" 'echo "$O" | grep -qx "DEVICE_ARCH=armhf" && echo "$O" | grep -qx "DEVICE_NAME=GA36" && echo "$O" | grep -qx "DEVICE_RAM=1"'
 	check "$tag ga36: armhf capability" 'echo "$O" | grep "^CAPS=" | grep -q "^CAPS=armhf "'
+	# inside the namespace of a glibc port the base is mounted: CFW_GLIBC is its version
+	mkdir -p "$W/gbase"
+	printf '2.36\n' > "$W/gbase/VERSION"
+	O=$(GBASE=$W/gbase profile "$W/sh-$tag" r36s aarch64 2>&1)
+	check "$tag: CFW_GLIBC is the base's version when it is mounted" 'echo "$O" | grep -qx "GLIBC=2.36" && ! echo "$O" | grep -qi "not found\|syntax\|error"'
+	printf '2.36; rm -rf /\n' > "$W/gbase/VERSION"
+	O=$(GBASE=$W/gbase profile "$W/sh-$tag" r36s aarch64 2>&1)
+	check "$tag: a VERSION that is not a version is ignored" 'echo "$O" | grep -qx "GLIBC=0.0.0"'
 done
 [ -n "$BASH_BIN" ] || echo "SKIP bash: not installed (the bash checks run in the bash:5 image)"
 
@@ -95,6 +104,25 @@ mkdir -p "$W/game/saves"
 controlfolder=$CONTROL busybox sh -c '. "$controlfolder/funcs.txt"; bind_directories "$1/home/.config/Game" "$1/game/saves"' sh "$W"
 check "bind_directories links the folder" '[ -L "$W/home/.config/Game" ] && [ "$(readlink "$W/home/.config/Game")" = "$W/game/saves" ]'
 check "gptokeyb links to the lume-input client" '[ "$(readlink "$CONTROL/gptokeyb")" = /usr/libexec/lume/gptokeyb ] && [ "$(readlink "$CONTROL/gptokeyb2")" = /usr/libexec/lume/gptokeyb ]'
+check "the control folder's libs is the card's PortMaster/libs" '[ "$(readlink "$CONTROL/libs")" = /storage/roms/ports/PortMaster/libs ]'
+
+# the scripts' `$ESUDO mount <libs>/<runtime>.squashfs <dir>` only asks lume-glibc whether
+# port-run had it mounted; umount does nothing
+printf '#!/bin/sh\necho "$*" >> "%s"\n[ "$2" = frt_3.5.2 ] || exit 79\n' "$W/rtcheck.log" > "$W/rtcheck"
+chmod +x "$W/rtcheck"
+for sh in busybox ${BASH_BIN:+"$BASH_BIN"}; do
+	if [ "$sh" = busybox ]; then run="busybox sh"; else run=$sh; fi
+	: > "$W/rtcheck.log"
+	ESUDO= LUME_GLIBC=$W/rtcheck controlfolder=$CONTROL $run -c '. "$controlfolder/funcs.txt"
+		$ESUDO umount "$controlfolder/libs/frt_3.5.2.squashfs" || echo umount-failed
+		$ESUDO mount "$controlfolder/libs/frt_3.5.2.squashfs" "$HOME/godot" && echo mounted
+		$ESUDO mount -t squashfs "/x/libs/other_1.squashfs" "$HOME/other" || echo "other=$?"
+		$ESUDO umount "$HOME/godot" && echo unmounted' > "$W/rtcheck.out" 2>&1
+	check "funcs ($sh): mount of a runtime calls lume-glibc runtime NAME" '[ "$(cat "$W/rtcheck.log")" = "runtime frt_3.5.2
+runtime other_1" ]'
+	check "funcs ($sh): its answer is mount's (0 mounted, 79 not)" 'grep -qx mounted "$W/rtcheck.out" && grep -qx "other=79" "$W/rtcheck.out"'
+	check "funcs ($sh): umount is a no-op" 'grep -qx unmounted "$W/rtcheck.out" && ! grep -q umount-failed "$W/rtcheck.out"'
+done
 
 # --- port-run ---
 P=$W/roms/ports
@@ -114,13 +142,30 @@ PERSONA_BIN=$W/persona
 PR_HOME=$W/home
 PORTHOME_BIN=$W/no-port-home
 PORTSYNC_BIN=$W/no-port-sync
+# a stand-in for lume-glibc: records its arguments and the glvnd folder, then runs the command
+GLIBC_LOG=$W/glibc.log
+printf '#!/bin/sh\necho "$*" >> "%s"\necho "egl=$__EGL_VENDOR_LIBRARY_DIRS" >> "%s"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' \
+	"$GLIBC_LOG" "$GLIBC_LOG" > "$W/lume-glibc"
+chmod +x "$W/lume-glibc"
+GLIBC_BIN=$W/lume-glibc
+UNAME_M=aarch64
+BOARD=r36s
 pr() {
 	HOME=$PR_HOME XDG_DATA_HOME= LUME_PORTS_CONTROL=$CONTROL LUME_PORTS_NOTICE=$W/notice \
 		LUME_BASH=$W/port-shell LUME_PERSONA=$PERSONA_BIN LUME_PORT_HOME=$PORTHOME_BIN \
-		LUME_PORT_SYNC=$PORTSYNC_BIN \
-		LUME_LOVE=$W/love LUME_LIB=$W/none LUME_UNAME_M=aarch64 LUME_BOARD=r36s \
+		LUME_PORT_SYNC=$PORTSYNC_BIN LUME_GLIBC=$GLIBC_BIN LUME_BOOT=$W/boot \
+		LUME_PORTS_ROOT=$P __EGL_VENDOR_LIBRARY_DIRS= \
+		LUME_LOVE=$W/love LUME_LIB=$W/none LUME_UNAME_M=$UNAME_M LUME_BOARD=$BOARD \
 		LUME_MEMINFO=$W/meminfo-r36s busybox sh "$PR" "$@"
 }
+# the glibc slot on BOOT (node 3.2): listed in SLOTS with its file
+SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+glibc_slot_on() {  # $1 console
+	mkdir -p "$W/boot/$1/slot"
+	printf 'lume-slots 1\nbuild x\nconsole %s\nslot glibc slot/glibc-%.12s %s 4 -\nend x\n' "$1" "$SHA" "$SHA" > "$W/boot/$1/SLOTS"
+	printf 'hsqs' > "$W/boot/$1/slot/glibc-$(printf %.12s "$SHA")"
+}
+glibc_slot_off() { rm -rf "$W/boot"; }
 
 # a port in the PortMaster template: finds the control folder, sources it, records what it sees
 cat > "$P/Template Port.sh" <<'EOF'
@@ -189,22 +234,141 @@ mkport() {  # $1 script, $2 folder, $3 json attr
 	printf '#!/bin/bash\necho ran > "%s/%s.ran"\n' "$P" "$2" > "$P/$1"
 	printf '{"version": 4, "name": "%s.zip", "items": ["%s", "%s/"], "attr": {%s}}\n' "$2" "$1" "$2" "$3" > "$P/$2/port.json"
 }
+# (psp-n64-portmaster D7) the environment follows the loader of the port's programs: glibc of
+# this arch and the glibc slot on BOOT -> lume-glibc run; no slot -> the "base" notice
 mkport "Glibc Game.sh" glibcgame '"arch": ["aarch64"], "runtime": null'
 elf "$P/glibcgame/game.aarch64" '\267' /lib/ld-linux-aarch64.so.1
+glibc_slot_off
 : > "$LOVE_LOG"
 : > "$PERSONA_LOG"
+: > "$GLIBC_LOG"
 pr "$P/Glibc Game.sh" 2> "$W/err2"
 rc=$?
-check "glibc port: not started, exit 3" '[ "$rc" = 3 ] && [ ! -f "$P/glibcgame.ran" ]'
-check "glibc port: no persona asked" '[ ! -s "$PERSONA_LOG" ]'
-check "glibc port: the notice is shown (en, glibc)" 'grep -qx "$W/notice en glibc" "$LOVE_LOG"'
-check "glibc port: one log line, without the port's name" 'grep -q "needs a glibc program" "$W/err2" && ! grep -qi "glibc game\|glibcgame" "$W/err2"'
+check "glibc port, no glibc slot: not started, exit 3" '[ "$rc" = 3 ] && [ ! -f "$P/glibcgame.ran" ]'
+check "glibc port, no glibc slot: no persona, no lume-glibc" '[ ! -s "$PERSONA_LOG" ] && [ ! -s "$GLIBC_LOG" ]'
+check "glibc port, no glibc slot: the notice is shown (en, base)" '[ "$(cat "$LOVE_LOG")" = "$W/notice en base" ]'
+check "glibc port, no glibc slot: one log line, without the port's name" '[ "$(wc -l < "$W/err2")" = 1 ] && grep -q "needs the glibc base" "$W/err2" && ! grep -qi "glibc game\|glibcgame" "$W/err2"'
 
+# the slot listed but its file missing: no base either
+glibc_slot_on r36s
+rm -f "$W/boot/r36s/slot/glibc-"*
+: > "$LOVE_LOG"
+pr "$P/Glibc Game.sh" 2> "$W/err2b"
+rc=$?
+check "glibc port, slot file missing: base notice" '[ "$rc" = 3 ] && [ ! -f "$P/glibcgame.ran" ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en base" ]'
+
+# the slot of another console does not count
+glibc_slot_off
+glibc_slot_on ga36
+: > "$LOVE_LOG"
+pr "$P/Glibc Game.sh" 2> "$W/err2c"
+rc=$?
+check "glibc port, only another console's slot: base notice" '[ "$rc" = 3 ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en base" ]'
+
+# no lume-glibc installed (the vm): no base
+glibc_slot_off
+glibc_slot_on r36s
+GLIBC_BIN=$W/no-lume-glibc
+: > "$LOVE_LOG"
+pr "$P/Glibc Game.sh" 2> "$W/err2d"
+rc=$?
+GLIBC_BIN=$W/lume-glibc
+check "glibc port, no lume-glibc: base notice" '[ "$rc" = 3 ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en base" ]'
+
+# the slot there (SLOTS.old counts too): through lume-glibc, persona outside, bash inside
+: > "$LOVE_LOG"
+: > "$PERSONA_LOG"
+: > "$GLIBC_LOG"
+pr "$P/Glibc Game.sh" 2> "$W/err2e"
+rc=$?
+check "glibc port, slot present: it ran" '[ "$rc" = 0 ] && [ -f "$P/glibcgame.ran" ] && [ ! -s "$LOVE_LOG" ]'
+check "glibc port: lume-glibc run PORT_DIR -- bash SCRIPT, no runtime" '[ "$(sed -n 1p "$GLIBC_LOG")" = "run $P/glibcgame -- $W/port-shell $P/Glibc Game.sh" ]'
+check "glibc port: glvnd finds the base's Mesa" '[ "$(sed -n 2p "$GLIBC_LOG")" = "egl=/opt/lume-glibc/usr/share/glvnd/egl_vendor.d" ]'
+check "glibc port: lume-persona arkos around lume-glibc" '[ "$(cat "$PERSONA_LOG")" = "arkos $W/lume-glibc run $P/glibcgame -- $W/port-shell $P/Glibc Game.sh" ]'
+check "glibc port: the log line names no port" 'grep -q "glibc port, through lume-glibc" "$W/err2e" && ! grep -qi "glibc game\|glibcgame" "$W/err2e"'
+mv "$W/boot/r36s/SLOTS" "$W/boot/r36s/SLOTS.old"
+rm -f "$P/glibcgame.ran"
+pr "$P/Glibc Game.sh" 2> /dev/null
+check "glibc port: the slot in SLOTS.old counts" '[ -f "$P/glibcgame.ran" ]'
+mv "$W/boot/r36s/SLOTS.old" "$W/boot/r36s/SLOTS"
+
+# the port's folder is passed by its real path (lume-glibc checks it lexically)
+ln -s "$P" "$W/ports-link"
+rm -f "$P/glibcgame.ran"
+: > "$GLIBC_LOG"
+pr "$W/ports-link/Glibc Game.sh" 2> /dev/null
+check "glibc port through a linked folder: PORT_DIR is the real path" '[ "$(sed -n 1p "$GLIBC_LOG")" = "run $P/glibcgame -- $W/port-shell $W/ports-link/Glibc Game.sh" ]'
+
+# a musl port: no lume-glibc, no glvnd variable
+mkport "Plain Musl.sh" plainmusl '"arch": ["aarch64"]'
+elf "$P/plainmusl/game.aarch64" '\267' /lib/ld-musl-aarch64.so.1
+: > "$GLIBC_LOG"
+: > "$PERSONA_LOG"
+pr "$P/Plain Musl.sh" 2> /dev/null
+check "musl port with the base there: straight, base not mounted" '[ -f "$P/plainmusl.ran" ] && [ ! -s "$GLIBC_LOG" ] && [ "$(cat "$PERSONA_LOG")" = "arkos $W/port-shell $P/Plain Musl.sh" ]'
+
+# a runtime of PortMaster (Godot frt): mounted by lume-glibc run --runtime, before the drop
 mkport "Runtime Game.sh" runtimegame '"arch": ["aarch64"], "runtime": ["frt_3.5.2.squashfs"]'
 : > "$LOVE_LOG"
 pr "$P/Runtime Game.sh" 2> "$W/err3"
 rc=$?
-check "runtime port: not started, notice says runtime" '[ "$rc" = 3 ] && [ ! -f "$P/runtimegame.ran" ] && grep -q " en runtime$" "$LOVE_LOG"'
+check "runtime port, runtime not on the card: not started, notice says runtime" '[ "$rc" = 3 ] && [ ! -f "$P/runtimegame.ran" ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en runtime" ]'
+check "runtime port, runtime not on the card: the reason in the log" 'grep -q "runtime frt_3.5.2 is not on the card" "$W/err3"'
+mkdir -p "$P/PortMaster/libs"
+printf 'hsqs' > "$P/PortMaster/libs/frt_3.5.2.squashfs"
+: > "$GLIBC_LOG"
+pr "$P/Runtime Game.sh" 2> "$W/err3b"
+rc=$?
+check "runtime port: through lume-glibc run --runtime frt_3.5.2" '[ "$rc" = 0 ] && [ -f "$P/runtimegame.ran" ] && [ "$(sed -n 1p "$GLIBC_LOG")" = "run --runtime frt_3.5.2 $P/runtimegame -- $W/port-shell $P/Runtime Game.sh" ]'
+# the PortMaster format of older ports: one string
+mkport "Runtime Str.sh" runtimestr '"runtime": "frt_3.5.2.squashfs", "arch": ["aarch64"]'
+: > "$GLIBC_LOG"
+pr "$P/Runtime Str.sh" 2> /dev/null
+check "runtime as a string: --runtime too" '[ -f "$P/runtimestr.ran" ] && grep -q "^run --runtime frt_3.5.2 $P/runtimestr -- " "$GLIBC_LOG"'
+# a runtime lume-glibc does not know: nothing runs
+mkport "Runtime Unknown.sh" runtimeunknown '"arch": ["aarch64"], "runtime": ["mono-6.12.0.122-aarch64.squashfs"]'
+printf 'hsqs' > "$P/PortMaster/libs/mono-6.12.0.122-aarch64.squashfs"
+: > "$LOVE_LOG"
+: > "$GLIBC_LOG"
+pr "$P/Runtime Unknown.sh" 2> "$W/err3c"
+rc=$?
+check "unknown runtime: not started, runtime notice, nothing executed" '[ "$rc" = 3 ] && [ ! -f "$P/runtimeunknown.ran" ] && [ ! -s "$GLIBC_LOG" ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en runtime" ] && grep -q "does not support" "$W/err3c"'
+# the runtime there but no base: the base notice
+glibc_slot_off
+: > "$LOVE_LOG"
+pr "$P/Runtime Game.sh" 2> /dev/null
+rc=$?
+check "runtime port without the base: base notice" '[ "$rc" = 3 ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en base" ]'
+glibc_slot_on r36s
+# LOVE: the control folder's own runtime, the system's LOVE: straight, no lume-glibc
+mkport "Love Game.sh" lovegame '"runtime": ["love_11.5"]'
+: > "$GLIBC_LOG"
+: > "$LOVE_LOG"
+pr "$P/Love Game.sh" 2> /dev/null
+check "LOVE runtime: straight on the system" '[ -f "$P/lovegame.ran" ] && [ ! -s "$GLIBC_LOG" ] && [ ! -s "$LOVE_LOG" ]'
+
+# an aarch64-only port on the armv7 GA36 (with its armhf slot): the arch notice
+mkport "Arm64 Only.sh" arm64only '"arch": ["aarch64"]'
+elf "$P/arm64only/game.aarch64" '\267' /lib/ld-linux-aarch64.so.1
+glibc_slot_on ga36
+UNAME_M=armv7l
+BOARD=ga36
+: > "$LOVE_LOG"
+: > "$GLIBC_LOG"
+pr "$P/Arm64 Only.sh" 2> "$W/err11"
+rc=$?
+check "aarch64-only port on the GA36: not started, arch notice, nothing executed" '[ "$rc" = 3 ] && [ ! -f "$P/arm64only.ran" ] && [ ! -s "$GLIBC_LOG" ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en arch" ]'
+check "aarch64-only port on the GA36: the reason in the log" 'grep -q "no program for this console.s architecture (armv7l)" "$W/err11"'
+# an armhf glibc port on the GA36: through lume-glibc
+mkport "Armhf Game.sh" armhfgame '"arch": ["armhf"]'
+elf "$P/armhfgame/game.armhf" '\050' /lib/ld-linux-armhf.so.3
+: > "$GLIBC_LOG"
+pr "$P/Armhf Game.sh" 2> /dev/null
+check "armhf glibc port on the GA36: through lume-glibc" '[ -f "$P/armhfgame.ran" ] && grep -q "^run $P/armhfgame -- " "$GLIBC_LOG"'
+UNAME_M=aarch64
+BOARD=r36s
+glibc_slot_off
+glibc_slot_on r36s
 
 mkport "Musl Game.sh" muslgame '"arch": ["aarch64"], "runtime": []'
 elf "$P/muslgame/game" '\267' /lib/ld-musl-aarch64.so.1
@@ -215,39 +379,48 @@ check "musl port: runs" '[ -f "$P/muslgame.ran" ]'
 
 mkport "Other Arch.sh" otherarch '"arch": ["armhf"]'
 elf "$P/otherarch/game.armhf" '\050' /lib/ld-linux-armhf.so.3
+: > "$LOVE_LOG"
 pr "$P/Other Arch.sh" 2> "$W/err5"
-check "a glibc program of another architecture is not this port's: runs" '[ -f "$P/otherarch.ran" ]'
+rc=$?
+check "only a program of the other ARM architecture: not started, arch notice" '[ "$rc" = 3 ] && [ ! -f "$P/otherarch.ran" ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en arch" ]'
 
 mkport "Glibc Lib.sh" glibclib '"arch": ["aarch64"]'
 mkdir -p "$P/glibclib/libs.aarch64"
 elf "$P/glibclib/libs.aarch64/libbar.so" '\267' libc.so.6
+: > "$GLIBC_LOG"
 pr "$P/Glibc Lib.sh" 2> "$W/err6"
-rc=$?
-check "a glibc library of this architecture: not started" '[ "$rc" = 3 ] && [ ! -f "$P/glibclib.ran" ]'
+check "a glibc library of this architecture: through lume-glibc" '[ -f "$P/glibclib.ran" ] && grep -q "^run $P/glibclib -- " "$GLIBC_LOG"'
 
 # both builds shipped (name.<arch>.musl and name.<arch>.glibc): the script picks, it runs
 mkport "Both Libc.sh" bothlibc '"arch": ["aarch64"], "runtime": null'
 elf "$P/bothlibc/game.aarch64.glibc" '\267' /lib/ld-linux-aarch64.so.1
 elf "$P/bothlibc/game.aarch64.musl" '\267' /lib/ld-musl-aarch64.so.1
 : > "$LOVE_LOG"
+: > "$GLIBC_LOG"
 pr "$P/Both Libc.sh" 2> "$W/err8"
-check "a port with a musl and a glibc binary runs" '[ -f "$P/bothlibc.ran" ] && [ ! -s "$LOVE_LOG" ]'
+check "a port with a musl and a glibc binary runs straight" '[ -f "$P/bothlibc.ran" ] && [ ! -s "$LOVE_LOG" ] && [ ! -s "$GLIBC_LOG" ]'
 
-# the same two binaries but the runtime squashfs: still refused
+# the same two binaries but a runtime squashfs: the runtime needs the glibc base
 mkport "Both Runtime.sh" bothruntime '"arch": ["aarch64"], "runtime": ["frt_3.5.2.squashfs"]'
 elf "$P/bothruntime/game.aarch64.glibc" '\267' /lib/ld-linux-aarch64.so.1
 elf "$P/bothruntime/game.aarch64.musl" '\267' /lib/ld-musl-aarch64.so.1
+: > "$GLIBC_LOG"
 pr "$P/Both Runtime.sh" 2> "$W/err9"
-rc=$?
-check "both binaries but a runtime squashfs: not started" '[ "$rc" = 3 ] && [ ! -f "$P/bothruntime.ran" ]'
+check "both binaries and a runtime: through lume-glibc --runtime" '[ -f "$P/bothruntime.ran" ] && grep -q "^run --runtime frt_3.5.2 $P/bothruntime -- " "$GLIBC_LOG"'
 
-# a musl binary of another architecture does not make a glibc one of this arch run
+# a musl binary of another architecture does not make a glibc one of this arch run straight
 mkport "Wrong Musl.sh" wrongmusl '"arch": ["aarch64"]'
 elf "$P/wrongmusl/game.aarch64.glibc" '\267' /lib/ld-linux-aarch64.so.1
 elf "$P/wrongmusl/game.armhf.musl" '\050' /lib/ld-musl-armhf.so.1
+: > "$GLIBC_LOG"
 pr "$P/Wrong Musl.sh" 2> "$W/err10"
+check "a musl binary of another arch does not count: through lume-glibc" '[ -f "$P/wrongmusl.ran" ] && grep -q "^run $P/wrongmusl -- " "$GLIBC_LOG"'
+glibc_slot_off
+rm -f "$P/wrongmusl.ran"
+: > "$LOVE_LOG"
+pr "$P/Wrong Musl.sh" 2> /dev/null
 rc=$?
-check "a musl binary of another arch does not count: not started" '[ "$rc" = 3 ] && [ ! -f "$P/wrongmusl.ran" ]'
+check "the same without the base: not started, base notice" '[ "$rc" = 3 ] && [ ! -f "$P/wrongmusl.ran" ] && [ "$(cat "$LOVE_LOG")" = "$W/notice en base" ]'
 
 printf '#!/bin/sh\necho plain > plain.ran\n' > "$P/Plain.sh"
 pr "$P/Plain.sh"

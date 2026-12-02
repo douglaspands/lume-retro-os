@@ -1,27 +1,33 @@
--- The notice of port-run (game-experience-tuning D18, task 18.3a): the port was made for
--- systems with glibc (a PortMaster download, almost always), and Lume is musl only (P-56).
+-- The notice of port-run (game-experience-tuning D18, task 18.3a; psp-n64-portmaster D7): the
+-- port cannot run on this console, and why: no program for its processor (arch), no glibc
+-- base on the card (base), or a PortMaster runtime that is missing or not supported (runtime).
 -- Shown in the language of the system (en, pt, es) until a button is pressed or 10 s pass.
 
 local TEXT = {
 	en = {
 		title = "This port cannot run on Lume",
-		glibc = "It was built for systems with glibc. Lume runs only ports built for musl.",
-		runtime = "It needs a PortMaster runtime (glibc). Lume runs only ports built for musl.",
+		arch = "It has no program for the processor of this console.",
+		base = "It needs the glibc environment of Lume, which is not installed on this card.",
+		runtime = "It needs a PortMaster runtime that is missing or not supported.",
 		hint = "Press any button",
 	},
 	pt = {
 		title = "Este port não roda no Lume",
-		glibc = "Ele foi feito para sistemas com glibc. O Lume roda só ports feitos para musl.",
-		runtime = "Ele precisa de um runtime do PortMaster (glibc). O Lume roda só ports feitos para musl.",
+		arch = "Ele não tem programa para o processador deste console.",
+		base = "Ele precisa do ambiente glibc do Lume, que não está instalado neste cartão.",
+		runtime = "Ele precisa de um runtime do PortMaster que falta ou não é suportado.",
 		hint = "Aperte qualquer botão",
 	},
 	es = {
 		title = "Este port no funciona en Lume",
-		glibc = "Fue hecho para sistemas con glibc. Lume solo ejecuta ports hechos para musl.",
-		runtime = "Necesita un runtime de PortMaster (glibc). Lume solo ejecuta ports hechos para musl.",
+		arch = "No tiene programa para el procesador de esta consola.",
+		base = "Necesita el entorno glibc de Lume, que no está instalado en esta tarjeta.",
+		runtime = "Necesita un runtime de PortMaster que falta o no es compatible.",
 		hint = "Pulsa cualquier botón",
 	},
 }
+
+local REASONS = { arch = true, base = true, runtime = true }
 
 local text, reason, big, small
 local started = 0
@@ -30,7 +36,7 @@ local ARMED = 0.5	-- a button held from the launch does not close it at once
 
 function love.load(args)
 	text = TEXT[args[1] or "en"] or TEXT.en
-	reason = (args[2] == "runtime") and "runtime" or "glibc"
+	reason = REASONS[args[2] or ""] and args[2] or "base"
 	local h = love.graphics.getHeight()
 	big = love.graphics.newFont(math.floor(h / 16))
 	small = love.graphics.newFont(math.floor(h / 24))
