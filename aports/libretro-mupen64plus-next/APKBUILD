@@ -1,0 +1,52 @@
+# Lume Retro OS local package: the Mupen64Plus-Next core (Nintendo 64) for libretro, with the
+# GLideN64 renderer (psp-n64-portmaster 2.2). Upstream source untouched; any change goes in
+# numbered 000N-*.patch files on top.
+#
+# The upstream has no release tags: the commit is pinned. 8623e49 (develop, 2026-11-24, CI
+# green) is the first one with "GLideN64: Don't open an EGL display the core doesn't own":
+# before it GLideN64 called eglGetDisplay(EGL_DEFAULT_DISPLAY), which fails with EGL_BAD_ALLOC
+# on a GBM system like ours (RetroArch on KMS/EGL, no X11 nor Wayland).
+pkgname=libretro-mupen64plus-next
+pkgver=0_git20261124
+pkgrel=0
+_commit="8623e490a8773fcb6c10f424cebbdb0ac44e88ea"
+pkgdesc="Nintendo 64 core for libretro (Mupen64Plus-Next, GLideN64)"
+url="https://github.com/libretro/mupen64plus-libretro-nx"
+arch="armv7 aarch64 x86_64"
+license="GPL-2.0-or-later"
+makedepends="linux-headers mesa-dev"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/mupen64plus-libretro-nx/archive/$_commit.tar.gz"
+builddir="$srcdir/mupen64plus-libretro-nx-$_commit"
+options="!check" # No tests
+
+# RetroArch here is GLES/EGL on KMS only (no desktop GL, no Vulkan): GLideN64 on GLES, the
+# new_dynarec of the architecture, and none of the heavy plugins (ParaLLEl-RSP, ParaLLEl-RDP
+# is Vulkan, Angrylion is a software renderer, the CXD4 LLE RSP).
+# ARCH and WITH_DYNAREC are set by hand: the Makefile takes them from `uname -m`, which in the
+# armv7 builder is armv7l/armv8l, a name with no dynarec.
+case "$CARCH" in
+# Mali-G31 (panfrost, R36S): GLES 3
+aarch64) _make_opts="ARCH=aarch64 WITH_DYNAREC=aarch64 FORCE_GLES3=1" ;;
+# Mali-400 (lima, GA36): GLES 2 only. -marm: the gcc of Alpine armv7 makes Thumb-2 code by
+# default, and the ARM dynarec calls C functions in ARM mode (the Makefile's own armv
+# platforms add -marm too)
+armv7) _make_opts="ARCH=arm WITH_DYNAREC=arm FORCE_GLES=1"; _cflags="-marm" ;;
+# the vm (Mesa llvmpipe/virgl, GLES 3); the x86_64 dynarec is NASM assembly
+x86_64) _make_opts="ARCH=x86_64 WITH_DYNAREC=x86_64 FORCE_GLES3=1"; makedepends="$makedepends nasm" ;;
+esac
+
+build() {
+	# the flags through the environment: the Makefile appends its own with +=. GIT_VERSION
+	# pinned: its default runs git, which in the builder would find the Lume repository
+	CFLAGS="$CFLAGS $_cflags" CXXFLAGS="$CXXFLAGS $_cflags" make platform=unix \
+		$_make_opts HAVE_PARALLEL_RSP=0 HAVE_PARALLEL_RDP=0 HAVE_THR_AL=0 LLE=0 \
+		GIT_VERSION=" ${_commit%"${_commit#???????}"}"
+}
+
+package() {
+	install -Dm644 mupen64plus_next_libretro.so "$pkgdir"/usr/lib/libretro/mupen64plus_next_libretro.so
+}
+
+sha512sums="
+878966c5932b4e969c989f2d0b03a0311e5a9fff1c396dc7723e29c13c637e551970eaddb2855865698739928fa42705d487bf7ed3bb25c533dd32ea2b2b7b45  libretro-mupen64plus-next-8623e490a8773fcb6c10f424cebbdb0ac44e88ea.tar.gz
+"

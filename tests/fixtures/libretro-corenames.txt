@@ -57,3 +57,8 @@ mame2003_plus_cyclone_lume = "MAME 2003-Plus (Lume, Cyclone)"
 stella_lume = "Stella (Lume)"
 ppsspp_lume = "PPSSPP (Lume)"
 parallel_n64_lume = "ParaLLEl N64 (Lume)"
+# Nintendo 64, GLideN64 (psp-n64-portmaster, built again for the comparison of 2026-12-02);
+# corename of mupen64plus_next_libretro.info (libretro-core-info, master), the core reports the
+# same library_name
+mupen64plus_next = "Mupen64Plus-Next"
+mupen64plus_next_lume = "Mupen64Plus-Next (Lume)"

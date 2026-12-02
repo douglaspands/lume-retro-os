@@ -79,6 +79,9 @@ CORES = (
     "libretro-ppsspp",
     # Nintendo 64 (psp-n64-portmaster 2.3, Glide64)
     "libretro-parallel-n64",
+    # Nintendo 64, GLideN64: built again on 2026-12-02 for the user to compare with
+    # parallel_n64 on the consoles; out of the catalog and the image until decided
+    "libretro-mupen64plus-next",
 )
 
 VARIANTS = tuple(Variant(c) for c in CORES) + (
