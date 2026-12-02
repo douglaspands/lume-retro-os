@@ -1,0 +1,34 @@
+# Lume Retro OS: the entry into the glibc environment of the PortMaster ports (openspec
+# psp-n64-portmaster D6). A static, setuid root helper with a fixed behaviour: port-run calls
+# `lume-glibc run` as the game user; it opens a private mount namespace with the glibc base
+# slot of BOOT mounted read-only, drops to game for good and execs the port. The contract is
+# in the header of lume-glibc.c and in README.md. Only the consoles get the glibc base: no
+# x86_64 (the vm has no base).
+pkgname=lume-glibc
+pkgver=1.0
+pkgrel=0
+pkgdesc="Setuid helper that runs a PortMaster glibc port in its own namespace (Lume Retro OS)"
+url="https://example.invalid"
+arch="armv7 aarch64"
+license="GPL-2.0-or-later"
+# suid: abuild refuses setuid files without it; tested on the host (tests/glibc/test_lume_glibc.sh)
+options="suid !check"
+makedepends="linux-headers"
+source="lume-glibc.c"
+builddir="$srcdir"
+
+build() {
+	# -U first: the toolchain may already define _FORTIFY_SOURCE (a redefinition is a warning)
+	${CC:-cc} $CFLAGS -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong \
+		-Wall -Wextra -Werror -static $LDFLAGS -o lume-glibc lume-glibc.c
+}
+
+package() {
+	install -Dm4755 lume-glibc "$pkgdir"/usr/libexec/lume/lume-glibc
+	# the mount point of the base (an empty folder: the image's root stays untouched at runtime)
+	install -d -m755 "$pkgdir"/opt/lume-glibc
+}
+
+sha512sums="
+4fb2c9595ca89f39db497a1eaa029bccf54846daf1ead96e0e76ad608fe16ceee90ca79695f3f9264ab5bf94ee70500337e9a0180eaface9592c5c5b7c19bc91  lume-glibc.c
+"
