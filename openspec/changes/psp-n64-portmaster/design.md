@@ -22,8 +22,7 @@ Motivação em `proposal.md`. Estado atual que molda o desenho:
 ## Goals / Non-Goals
 
 **Goals:**
-- PSP e N64 abrindo pelo launcher nos dois consoles, com opções de fábrica leves e a marca de
-  experimental no GA36.
+- PSP e N64 abrindo pelo launcher nos dois consoles, com opções de fábrica leves.
 - Ports glibc do PortMaster abrindo pelo `port-run`, isolados, como `game`, com Fn+Start.
 - Tudo construído e testado sem o console; a janela de aparelho só mede e decide.
 
@@ -44,13 +43,12 @@ GLES3 em tempo de execução); armv7 com GLES2 e `-marm` (o dynarec ARM recusa T
 SDL2 com KMSDRM fora do RetroArch e perde slots, atalhos Fn e a medição pelo `GET_STATUS`; fica
 como reserva medida, fora desta change.
 
-### D2. Marca de experimental no catálogo
-Campo opcional `experimental_archs` (lista de `armv7`, `aarch64`, `x86_64`) em cada sistema do
-`systems.json`, validado pelo `lume_tool/catalog.py` (arquitetura desconhecida é erro) e lido pelo
-`lume-core::catalog`. A regra "mesmos cores nos três alvos" e o `core_by_arch` ficam como estão:
-a marca só informa. O `lume-ui` desenha a marca no Dock e no cabeçalho da lista (protótipo e régua
-antes do código, regra do projeto). *Alternativa:* `boards` tirando o sistema do GA36: rejeitada
-pela decisão do usuário (GA36 experimental, não ausente).
+### D2. Sem marca de experimental (decisão do usuário, 2026-12-02)
+N64 e PSP entram no catálogo iguais aos outros sistemas, nos dois consoles, sem campo nem marca
+de experimental na tela. O GA36 continua em avaliação: a medição da J1 decide se os dois
+sistemas ficam nele (se saírem, pelo `boards` do catálogo, numa tarefa daquela janela). O campo
+`experimental_archs` e o protótipo da marca chegaram a ser feitos (nós 1.1 e 1.2) e foram
+revertidos por essa decisão.
 
 ### D3. Opções de fábrica e assets do PPSSPP
 As opções de fábrica de cada core vão em `lume-retroarch-cfg` (arquivos `.opt` de fábrica, como
@@ -118,7 +116,6 @@ gravada no slot (`/opt/lume-glibc/VERSION`).
   que o `bash` musl do mesmo namespace continua rodando.
 - Ajudante: testes no PC com `unshare -rm` (namespace de usuário do PC) para a lógica de
   montagem, as recusas e a queda de privilégios; o caminho setuid real só no aparelho.
-- Launcher: testes do `lume-ui` para a marca; régua sobre o protótipo aprovado.
 
 ## Risks / Trade-offs
 
@@ -130,8 +127,8 @@ gravada no slot (`/opt/lume-glibc/VERSION`).
 - [Port que precisa de programa glibc (Python, shell glibc) ou de caminho que os ligamentos do
   Debian não cobrem] → o `port-run` mostra o aviso; se forem muitos nos ports medidos, a reserva
   de D0 (container) entra numa change seguinte.
-- [N64 e PSP lentos no GA36 (Mali-400, GLES2)] → marca de experimental e a medição na J1
-  decidem se ficam; o R36S é o alvo oficial.
+- [N64 e PSP lentos no GA36 (Mali-400, GLES2)] → a medição na J1 decide se ficam; o R36S é o
+  alvo oficial.
 - [Slot `runtime` do GA36 passa de 448 MiB com os cores] → medido no build; se passar, os cores
   novos vão para slots `core-*` próprios (P-80), já previstos no manifesto.
 - [Mesa nosso no Debian diverge do `aports/mesa`] → mesma versão e o mesmo conjunto de drivers,

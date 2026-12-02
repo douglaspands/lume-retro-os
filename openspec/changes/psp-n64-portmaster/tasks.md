@@ -9,42 +9,41 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |
 |---|---|---|---|---|---|
-| 1.1 | — | — | AG | opus | 1 |
-| 1.2 | — | — | AG | opus | 1 |
 | 2.1 | — | — | AG | opus | 1 |
 | 2.2 | — | — | AG | opus | 1 |
 | 2.3 | — | — | AG | opus | 1 |
 | 3.1 | — | — | AG | opus | 1 |
 | 3.2 | — | — | AG | opus | 1 |
 | 3.3 | — | — | AG | opus | 1 |
-| 2.4 | 1.1 | — | AG | opus | 2 |
+| 2.4 | — | — | AG | opus | 2 |
 | 2.5 | 2.1 | — | AG | opus | 2 |
 | 3.4 | 3.2, 3.3 | — | AG | opus | 2 |
-| 1.3 | 1.1, 1.2 (aprovada) | USUARIO | AG | opus | 3 |
 | 2.6 | 2.1, 2.2, 2.3, 2.4, 2.5 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 |
 | 3.5 | 3.1, 3.2, 3.3, 3.4, 2.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
 | 4.1 | 2.6, 3.5 | GA36, CPU | PR | — | 5 |
-| 4.2 | 4.1, 1.3 | GA36, USUARIO | PR | — | 6 |
-| 4.3 | 4.1, 1.3 | R36S, USUARIO | PR | — | 6 |
+| 4.2 | 4.1 | GA36, USUARIO | PR | — | 6 |
+| 4.3 | 4.1 | R36S, USUARIO | PR | — | 6 |
 
-Modelos aprovados pelo usuário em 2026-12-02: todos os nós AG em opus ("opus aprovado"), com subagentes em paralelo por onda. A onda 1 (1.1, 1.2, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3) está liberada; as ondas seguintes ainda são mostradas antes de começar, como manda a regra.
+Modelos aprovados pelo usuário em 2026-12-02: todos os nós AG em opus ("opus aprovado"), com subagentes em paralelo por onda. A onda 1 (2.1, 2.2, 2.3, 3.1, 3.2, 3.3) está liberada; as ondas seguintes ainda são mostradas antes de começar, como manda a regra.
+
+Os nós 1.1 (campo `experimental_archs`), 1.2 (protótipo da marca) e 1.3 (marca no `lume-ui`)
+saíram em 2026-12-02 por decisão do usuário ("tirar tudo, inclusive o campo"): sem marca de
+experimental. 1.1 e 1.2 já estavam feitos e foram revertidos (design D2).
 
 ```
-catálogo   1.1 ──┬── 2.4 ─────────────┐
-                 └──────────── 1.3 ──┐ │
-protótipo  1.2 ── (aprovação) ── 1.3 │ │
-cores      2.1 ── 2.5 ───────────────┼─┤
-           2.2 ──────────────────────┼─┤
-           2.3 ──────────────────────┼─┴─ 2.6 (build) ──┐
-glibc      3.1 ──────────────────────┼──────────────────┤
-           3.2 ──┬── 3.4 ────────────┼──────────────────┴─ 3.5 (base + prova qemu) ── 4.1 (GA36) ── 4.2 / 4.3
-           3.3 ──┘                   └──────────────────────────────────────────────────────────┘
+cores      2.4 ──────────────────────┐
+           2.1 ── 2.5 ───────────────┤
+           2.2 ──────────────────────┤
+           2.3 ──────────────────────┴─ 2.6 (build) ──┐
+glibc      3.1 ───────────────────────────────────────┤
+           3.2 ──┬── 3.4 ─────────────────────────────┴─ 3.5 (base + prova qemu) ── 4.1 (GA36) ── 4.2 / 4.3
+           3.3 ──┘
 caminho crítico: 3.3 → 3.4 → 3.5 → 4.1 → 4.2
 ```
 
-**Ondas:** 1 = 1.1, 1.2, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3 (oito subagentes em paralelo, cada um na
-sua worktree `out/worktrees/<nó>`); 2 = 2.4, 2.5, 3.4; 3 = 2.6 (build) e 1.3 (só depois da
-aprovação do protótipo); 4 = 3.5 (build); 5 = 4.1; 6 = 4.2 e 4.3. Merges um por vez, cada um
+**Ondas:** 1 = 2.1, 2.2, 2.3, 3.1, 3.2, 3.3 (subagentes em paralelo, cada um na sua worktree
+`out/worktrees/<nó>`); 2 = 2.4, 2.5, 3.4; 3 = 2.6 (build); 4 = 3.5 (build); 5 = 4.1; 6 = 4.2 e
+4.3. Merges um por vez, cada um
 seguido da suíte de unidade e das suítes de shell.
 
 **Janelas de aparelho:** 4.1 (GA36 no cabo, sem o usuário: build, push, provas automáticas por
@@ -53,16 +52,14 @@ seguido da suíte de unidade e das suítes de shell.
 
 ## 1. Catálogo e marca de experimental
 
-- [x] 1.1 Congelar o campo `experimental_archs` do catálogo (D2): lista opcional de `armv7`, `aarch64`, `x86_64` por sistema em `systems.json` (o schema continua 3 se o campo for opcional; senão sobe para 4 com migração), validado em `src/lume_tool/catalog.py` (arquitetura desconhecida é erro), lido por `lume-core::catalog` (`System::experimental_on(arch)`), documentado em `docs/CATALOG.md`. Verificação: `tests/unit/test_catalog.py` (aceita, recusa arquitetura inválida) e teste do `lume-core` (leitura por arquitetura).
-- [ ] 1.2 Protótipo da marca de experimental (`docs/lume-launcher/prototipo/`): no item do Dock e no cabeçalho da lista de jogos do sistema, no GA36 (parâmetro de URL para o console), nos três idiomas ("Experimental"), seguindo o estilo único de cabeçalho e o tema; régua a 640x480 numa seção nova de `docs/lume-launcher/design-das-telas.md`. Verificação: o usuário aprova no navegador (anotar a data).
-- [ ] 1.3 `lume-ui`: a marca como aprovada na 1.2, lida do catálogo pela arquitetura do console; textos en/pt/es. Verificação: testes do `lume-ui` (marca no GA36, sem marca no R36S, régua igual à tabela da 1.2); J1.
+Seção removida em 2026-12-02 por decisão do usuário (sem marca de experimental; ver o grafo).
 
 ## 2. Cores de PSP e N64
 
 - [x] 2.1 `aports/libretro-ppsspp`: subir para a tag estável mais nova que compila com o `ffmpeg6` do Alpine, `arch="armv7 aarch64 x86_64"` (`-marm` no armv7), assets (fontes e `flash0`) instalados em `/usr/share/lume/bios-seed/PPSSPP/`; par `libretro-ppsspp-lume` com as flags da CPU (P-114); `.opt` de fábrica em `lume-retroarch-cfg` (1x, frameskip automático, `skip buffer effects`, `lazy texture caching`, spline/bezier baixa). Verificação: `tests/unit/test_aports.py` (arch, flags, sha512, `.opt` válido).
 - [x] 2.2 `aports/libretro-mupen64plus-next` e `-lume`: GLideN64; aarch64 com `FORCE_GLES3=1` e dynarec aarch64, armv7 com `FORCE_GLES=1`, dynarec ARM e `-marm`, x86_64 GLES; `.opt` de fábrica (320x240, RSP HLE, threaded renderer, framebuffer desligado). Verificação: `test_aports.py` (flags por arquitetura, sha512, `.opt`).
 - [x] 2.3 `aports/libretro-parallel-n64` e `-lume`: renderizador GLES2 (`gln64`/`glide64`), sem ParaLLEl-RDP, dynarec por arquitetura e `-marm` no armv7; `.opt` de fábrica. Verificação: `test_aports.py`.
-- [ ] 2.4 Sistemas `n64` e `psp` no catálogo (depende da 1.1): nomes, pastas, extensões (`z64 n64 v64 zip`; `iso cso pbp chd`), cores e alternativo, `screen_aspect` `4:3` no N64, `experimental_archs: ["armv7"]` nos dois; pastas novas no initramfs/boot (`make_folders` pelo catálogo), `LEIA-ME.txt` (en/pt/es), `rootfs/packages.txt`, a classe `heavy` conferida no `ga36.conf`, `tests/cores/load_cores.sh` e `tests/playlists/test_playlists.sh` com os dois sistemas. Verificação: `test_catalog.py`, `test_playlists.sh`, `test_same_cores_on_both_consoles_for_now`.
+- [ ] 2.4 Sistemas `n64` e `psp` no catálogo: nomes, pastas, extensões (`z64 n64 v64 zip`; `iso cso pbp chd`), cores e alternativo, `screen_aspect` `4:3` no N64, sem marca de experimental; pastas novas no initramfs/boot (`make_folders` pelo catálogo), `LEIA-ME.txt` (en/pt/es), `rootfs/packages.txt`, a classe `heavy` conferida no `ga36.conf`, `tests/cores/load_cores.sh` e `tests/playlists/test_playlists.sh` com os dois sistemas. Verificação: `test_catalog.py`, `test_playlists.sh`, `test_same_cores_on_both_consoles_for_now`.
 - [ ] 2.5 Semear os assets do PPSSPP (depende da 2.1): copiar de `/usr/share/lume/bios-seed/PPSSPP/` para `ROMS/bios/PPSSPP/` só o que falta, sem sobrescrever, pelo mecanismo de semeadura de fábrica que já existe. Verificação: teste do shell com uma pasta falsa (cria, não sobrescreve, idempotente).
 - [ ] 2.6 Build dos cores nas duas arquiteturas (`lume build --console ga36` e `--console r36s` dos aports das 2.1 a 2.4; RetroArch não muda), com o vigia de temperatura; `tests/cores/load_cores.sh` carrega cada `.so` novo; medir o slot `runtime` contra o teto de 448 MiB (se passar, os cores novos vão para slots `core-*`, P-80). Verificação: builds sem erro, `load_cores.sh` passando, tamanhos anotados aqui.
 
@@ -77,7 +74,7 @@ seguido da suíte de unidade e das suítes de shell.
 ## 4. Provas no aparelho
 
 - [ ] 4.1 GA36 no cabo, sem o usuário: build e `lume push`; provas automáticas por `lume dev`: os cores novos carregam no RetroArch do console, jogos de PSP e de N64 do conjunto de teste privado do usuário (copiados para o cartão e apagados das capturas, sem nome nem caminho em nenhum registro) abrem e o FPS vai para as métricas, o Apotris abre pela base armhf (captura de tela sem nome de jogo do usuário), Fn+Start encerra cada um, nenhuma montagem da base sobra depois e o boot não mudou de tempo. Verificação: eventos e capturas anotados aqui.
-- [ ] 4.2 J1 no GA36 com o usuário: julgar N64 e PSP como experimentais (5 minutos por jogo do conjunto de teste, CPU, temperatura e `slow` pelas métricas) e o Apotris; decidir se os dois sistemas ficam, saem ou ficam só com alguns jogos; a marca da 1.3 no aparelho. Verificação: decisão do usuário anotada.
+- [ ] 4.2 J1 no GA36 com o usuário: julgar N64 e PSP no GA36 (5 minutos por jogo do conjunto de teste, CPU, temperatura e `slow` pelas métricas) e o Apotris; decidir se os dois sistemas ficam, saem (pelo `boards` do catálogo) ou ficam só com alguns jogos. Verificação: decisão do usuário anotada.
 - [ ] 4.3 J2 no R36S com o usuário: as mesmas medições como alvo oficial, o Apotris pela base aarch64 e o Starcatcher com o runtime Godot; adotar ou não os pares `_lume` pela medição. Verificação: medições e decisões anotadas.
 
 ## Workflow follow-up

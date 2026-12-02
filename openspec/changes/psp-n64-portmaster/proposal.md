@@ -11,10 +11,10 @@ de aparelho.
 
 ## What Changes
 
-- **PSP e Nintendo 64 no catálogo**, com o **R36S como alvo oficial** e o **GA36 como
-  experimental**: os cores vão para os dois consoles (a regra "mesmos cores nos três alvos"
-  continua), mas o sistema aparece marcado como experimental no GA36 até a medição decidir se
-  fica.
+- **PSP e Nintendo 64 no catálogo**, com o **R36S como alvo oficial** e o **GA36 em
+  avaliação**: os cores vão para os dois consoles (a regra "mesmos cores nos três alvos"
+  continua) e a medição no GA36 (J1) decide se os sistemas ficam nele. Sem marca de
+  experimental no catálogo nem na tela (decisão do usuário, 2026-12-02).
   - PSP: `ppsspp` (libretro, build GLES2), com os assets do PPSSPP em `ROMS/bios/PPSSPP/` e
     opções de fábrica leves (1x, frameskip automático, `lazy texture caching`).
   - Nintendo 64: `mupen64plus_next` (GLideN64; GLES3 e dynarec aarch64 no R36S, GLES2 e dynarec
@@ -22,8 +22,6 @@ de aparelho.
     alternativo; opções de fábrica 320x240, RSP HLE.
   - Cada core segue a regra do `_lume` (P-114): build do upstream e build com as flags da CPU,
     medidos antes de adotar.
-- **Marca "experimental" por arquitetura no catálogo** (campo novo no `systems.json`), validada
-  pelo `lume_tool` e mostrada pelo launcher no Dock e na lista de jogos.
 - **Ambiente glibc para os ports do PortMaster**, pela forma de menor custo de hardware
   (decisão do usuário de 2026-12-02): o **carregador glibc no lugar**, escolhido
   automaticamente pelo carregador do binário. Uma base só de bibliotecas (glibc ≥ 2.35,
@@ -53,11 +51,9 @@ de aparelho.
 
 ### Modified Capabilities
 - `game-library`: os sistemas PSP e Nintendo 64 entram na lista de pastas e nos sistemas
-  incluídos; o catálogo ganha a marca de sistema experimental por arquitetura.
+  incluídos.
 - `game-runners`: o runner de ports passa a abrir ports glibc pela base do `glibc-ports`, com o
   mesmo encerramento pelo Fn+Start.
-- `game-launcher`: o Dock e a lista de jogos mostram a marca de experimental de um sistema no
-  console onde ele é experimental.
 - `system-image`: o slot da base glibc de cada console fica na `BOOT` sem ser montado no boot,
   fora da soma de 448 MiB do sistema, com teto próprio de 128 MiB.
 
@@ -69,10 +65,9 @@ de aparelho.
 - **Catálogo e ferramentas:** `aports/lume-games/files/usr/share/lume/systems.json`,
   `src/lume_tool/catalog.py`, `docs/CATALOG.md`, `test_catalog.py`, `test_playlists.sh`,
   `tests/cores/load_cores.sh`.
-- **Launcher:** `lume-core::catalog` (campo experimental), `lume-ui` (marca no Dock e na lista),
-  textos en/pt/es.
+- **Launcher:** nada muda; N64 e PSP entram no Dock pelo catálogo, como os outros sistemas.
 - **Imagem:** os cores novos entram no slot `runtime`; a base glibc vai num slot próprio da
   `BOOT`, fora do limite de 448 MiB; RetroArch já tem GLES/EGL/KMS (`--enable-opengles`).
 - **Energia:** a classe `heavy` do `ga36.conf` já cobre `n64` e `psp`.
-- **Aparelho:** nada provado nesta fase; as medições (R36S oficial, GA36 experimental) e os
+- **Aparelho:** nada provado nesta fase; as medições (R36S oficial, GA36 em avaliação) e os
   ports de prova ficam numa janela J1/J2 no fim.
