@@ -47,10 +47,12 @@ NEW_CORE_FACTORY_OPTIONS = {
     ("PPSSPP", "ppsspp_skip_buffer_effects"),
     ("PPSSPP", "ppsspp_lazy_texture_caching"),
     ("PPSSPP", "ppsspp_spline_quality"),
-    # psp-n64-portmaster 2.3 (D1): Rice, the lightest renderer (the user's choice,
-    # 2026-12-02), HLE RSP, the dynarec, 320x240
+    # psp-n64-portmaster 2.3 (D1): Glide64 (measured faster than Rice on the GA36, 2026-12-02),
+    # medium accuracy, shared shader, HLE RSP, the dynarec, 320x240
     ("ParaLLEl N64", "parallel-n64-gfxplugin"),
-    ("ParaLLEl N64", "parallel-n64-rice-API"),
+    ("ParaLLEl N64", "parallel-n64-glide64-API"),
+    ("ParaLLEl N64", "parallel-n64-gfxplugin-accuracy"),
+    ("ParaLLEl N64", "parallel-n64-glide64-shared-shader"),
     ("ParaLLEl N64", "parallel-n64-rspplugin"),
     ("ParaLLEl N64", "parallel-n64-cpucore"),
     ("ParaLLEl N64", "parallel-n64-screensize"),

@@ -337,7 +337,7 @@ def test_ppsspp_factory_options():
     assert "ppsspp_auto_frameskip" not in opts
 
 
-# --- psp-n64-portmaster 2.3: ParaLLEl N64, the N64 core (Rice) ---
+# --- psp-n64-portmaster 2.3: ParaLLEl N64, the N64 core (Glide64) ---
 
 PARALLEL_N64_COMMIT = "cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d"
 PARALLEL_N64_OPT = (REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume/factory/retroarch"
@@ -400,13 +400,17 @@ def test_parallel_n64_gles2_without_parallel_rdp(carch, dynarec, cflags):
 
 
 def test_parallel_n64_factory_options():
-    # light starting options, keys and values of the pinned commit
-    # (libretro/libretro_core_options.h): Rice, the lightest renderer (the user's choice,
-    # 2026-12-02), through GL (GLES2: RetroArch has no Vulkan), HLE RSP, dynarec, 320x240
+    # starting options, keys and values of the pinned commit (libretro/libretro_core_options.h):
+    # Glide64 through GL (GLES2: RetroArch has no Vulkan). Measured on the GA36 on 2026-12-02
+    # (a CPU-bound N64 game): Rice ~53 fps with 161 audio underruns in 10 s, Glide64 and glN64
+    # full speed with 16, and Rice drew wrong materials; medium accuracy (the core's mobile
+    # default), the shared shader against first-use stutter, HLE RSP, dynarec, 320x240
     lines = PARALLEL_N64_OPT.read_text().splitlines()
     assert lines == [
-        'parallel-n64-gfxplugin = "rice"',
-        'parallel-n64-rice-API = "opengl"',
+        'parallel-n64-gfxplugin = "glide64"',
+        'parallel-n64-glide64-API = "opengl"',
+        'parallel-n64-gfxplugin-accuracy = "medium"',
+        'parallel-n64-glide64-shared-shader = "enabled"',
         'parallel-n64-rspplugin = "hle"',
         'parallel-n64-cpucore = "dynamic_recompiler"',
         'parallel-n64-screensize = "320x240"',

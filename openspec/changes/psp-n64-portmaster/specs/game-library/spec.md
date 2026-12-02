@@ -38,7 +38,7 @@ A distro MUST incluir pelo menos um core funcional para cada sistema: NES, SNES,
 
 #### Scenario: Nintendo 64 com o renderizador mais leve
 - **WHEN** o usuário põe um jogo (`z64`, `n64`, `v64` ou `zip`) em `roms/n64/`
-- **THEN** ele aparece no launcher e abre no `parallel_n64` com o renderizador Rice
+- **THEN** ele aparece no launcher e abre no `parallel_n64` com o renderizador Glide64
 
 #### Scenario: PSP com os arquivos do emulador
 - **WHEN** o usuário põe um jogo (`iso`, `cso`, `pbp` ou `chd`) em `roms/psp/`

@@ -1075,6 +1075,7 @@ def test_core_option_keys_with_dashes_are_seeded_and_recorded(tmp_path):
     assert lines[:2] == ['parallel-n64-screensize = "640x480"',
                          'parallel-n64-gfxplugin-accuracy = "low"']
     assert sorted(lines[2:]) == sorted(
-        line for line in PARALLEL_N64_OPT.read_text().splitlines() if "screensize" not in line)
+        line for line in PARALLEL_N64_OPT.read_text().splitlines()
+        if "screensize" not in line and "gfxplugin-accuracy" not in line)
     assert sorted(line for line in _ledger(tmp_path) if line.startswith("opt:")) == sorted(
         _applied_lines("opt:ParaLLEl N64", PARALLEL_N64_OPT.read_text(), keep=()))

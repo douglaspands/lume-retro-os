@@ -77,7 +77,7 @@ CORES = (
     "libretro-stella",
     # PSP (psp-n64-portmaster 2.1)
     "libretro-ppsspp",
-    # Nintendo 64 (psp-n64-portmaster 2.3, Rice)
+    # Nintendo 64 (psp-n64-portmaster 2.3, Glide64)
     "libretro-parallel-n64",
 )
 

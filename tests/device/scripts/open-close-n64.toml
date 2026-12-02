@@ -1,4 +1,4 @@
-description = "Opens the first Nintendo 64 game from the launcher (parallel_n64_lume, Rice), lets it run, closes it with Fn+Start and checks the game ended OK (no game is named)."
+description = "Opens the first Nintendo 64 game from the launcher (parallel_n64_lume, Glide64), lets it run, closes it with Fn+Start and checks the game ended OK (no game is named)."
 consoles = ["ga36", "r36s"]
 
 [[step]]

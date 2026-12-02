@@ -17,7 +17,7 @@ de aparelho.
   usuário, 2026-12-02).
   - PSP: `ppsspp` (libretro, build GLES2), com os assets do PPSSPP em `ROMS/bios/PPSSPP/` e
     opções de fábrica leves (1x, frameskip automático, `lazy texture caching`).
-  - Nintendo 64: só o `parallel_n64` com o renderizador **Rice** (o mais leve, GLES2, sem
+  - Nintendo 64: só o `parallel_n64` com o renderizador **Glide64** (medido mais leve que o Rice no GA36, GLES2, sem
     ParaLLEl-RDP), dynarec por arquitetura; opções de fábrica 320x240, RSP HLE. O
     `mupen64plus_next` (GLideN64) saiu (decisão do usuário, 2026-12-02).
   - Só o build `_lume` de cada core (decisão do usuário, 2026-12-02), com os mesmos argumentos

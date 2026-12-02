@@ -33,9 +33,13 @@ Motivação em `proposal.md`. Estado atual que molda o desenho:
 
 ## Decisions
 
-### D1. Cores libretro: só o build `_lume`, N64 com Rice (decisões do usuário, 2026-12-02)
-`ppsspp` (a tag estável mais nova do upstream que compila com o `ffmpeg6` do Alpine) e
-`parallel_n64` com o renderizador **Rice**, o mais leve (GLES2, sem ParaLLEl-RDP). O
+### D1. Cores libretro: só o build `_lume`, N64 com Glide64 (decisões do usuário, 2026-12-02)
+`ppsspp` (1.20.4, com o FFmpeg 3.0.2 que vem no próprio tarball, estático; o `ffmpeg6` do Alpine
+travava os vídeos e derrubava jogos, tarefa 2.7) e `parallel_n64` com o renderizador
+**Glide64** (GLES2, sem ParaLLEl-RDP; precisão `medium`, shader compartilhado). O Rice era a
+escolha inicial, mas a medição no GA36 mostrou o contrário do esperado: a CPU é o gargalo e o Rice
+do `parallel_n64` é o que mais a gasta (~53 fps e áudio falhando num jogo em que o Glide64 e o
+glN64 ficam em 60 fps), além de materiais errados (o usuário viu o Mario "metalizado"). O
 `mupen64plus_next` (GLideN64) saiu. A imagem leva **só o build `_lume`** de cada um, com os mesmos
 argumentos de otimização dos outros cores `_lume` (as flags da CPU do `cores_lume`: `-marm
 -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard` no armv7, `-mcpu=cortex-a35` no aarch64; o
