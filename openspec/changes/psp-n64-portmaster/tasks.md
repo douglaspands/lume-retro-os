@@ -74,7 +74,7 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 ## 4. Provas no aparelho
 
 - [ ] 4.1 GA36 no cabo, sem o usuário: build e `lume push`; provas automáticas por `lume dev`: os cores novos carregam no RetroArch do console, jogos de PSP e de N64 do conjunto de teste privado do usuário (copiados para o cartão e apagados das capturas, sem nome nem caminho em nenhum registro) abrem e o FPS vai para as métricas, o Apotris abre pela base armhf (captura de tela sem nome de jogo do usuário), Fn+Start encerra cada um, nenhuma montagem da base sobra depois e o boot não mudou de tempo. Verificação: eventos e capturas anotados aqui.
-- [ ] 4.2 J1 no GA36 com o usuário: julgar N64 e PSP no GA36 (5 minutos por jogo do conjunto de teste, CPU, temperatura e `slow` pelas métricas) e o Apotris; decidir se os dois sistemas ficam, saem (pelo `boards` do catálogo) ou ficam só com alguns jogos. Verificação: decisão do usuário anotada.
+- [ ] 4.2 J1 no GA36 com o usuário: medir N64 e PSP no GA36 (5 minutos por jogo do conjunto de teste, CPU, temperatura e `slow` pelas métricas) e o Apotris; os dois sistemas ficam no GA36 mesmo com desempenho baixo (decisão do usuário, 2026-12-02), a medição só serve para as opções de fábrica. Verificação: medições anotadas.
 - [ ] 4.3 J2 no R36S com o usuário: as mesmas medições como alvo oficial, o Apotris pela base aarch64 e o Starcatcher com o runtime Godot; adotar ou não os pares `_lume` pela medição. Verificação: medições e decisões anotadas.
 
 ## Workflow follow-up

@@ -11,10 +11,10 @@ de aparelho.
 
 ## What Changes
 
-- **PSP e Nintendo 64 no catálogo**, com o **R36S como alvo oficial** e o **GA36 em
-  avaliação**: os cores vão para os dois consoles (a regra "mesmos cores nos três alvos"
-  continua) e a medição no GA36 (J1) decide se os sistemas ficam nele. Sem marca de
-  experimental no catálogo nem na tela (decisão do usuário, 2026-12-02).
+- **PSP e Nintendo 64 no catálogo** dos dois consoles, com o **R36S como alvo oficial**: os
+  cores vão para os dois (a regra "mesmos cores nos três alvos" continua) e ficam no GA36 mesmo
+  com desempenho baixo. Sem marca de experimental no catálogo nem na tela (decisões do
+  usuário, 2026-12-02).
   - PSP: `ppsspp` (libretro, build GLES2), com os assets do PPSSPP em `ROMS/bios/PPSSPP/` e
     opções de fábrica leves (1x, frameskip automático, `lazy texture caching`).
   - Nintendo 64: `mupen64plus_next` (GLideN64; GLES3 e dynarec aarch64 no R36S, GLES2 e dynarec
@@ -69,5 +69,5 @@ de aparelho.
 - **Imagem:** os cores novos entram no slot `runtime`; a base glibc vai num slot próprio da
   `BOOT`, fora do limite de 448 MiB; RetroArch já tem GLES/EGL/KMS (`--enable-opengles`).
 - **Energia:** a classe `heavy` do `ga36.conf` já cobre `n64` e `psp`.
-- **Aparelho:** nada provado nesta fase; as medições (R36S oficial, GA36 em avaliação) e os
+- **Aparelho:** nada provado nesta fase; as medições (R36S oficial, GA36 só para as opções de fábrica) e os
   ports de prova ficam numa janela J1/J2 no fim.

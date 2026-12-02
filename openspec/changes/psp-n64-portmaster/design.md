@@ -45,8 +45,8 @@ como reserva medida, fora desta change.
 
 ### D2. Sem marca de experimental (decisão do usuário, 2026-12-02)
 N64 e PSP entram no catálogo iguais aos outros sistemas, nos dois consoles, sem campo nem marca
-de experimental na tela. O GA36 continua em avaliação: a medição da J1 decide se os dois
-sistemas ficam nele (se saírem, pelo `boards` do catálogo, numa tarefa daquela janela). O campo
+de experimental na tela. Os dois ficam no GA36 mesmo com desempenho baixo (decisão do
+usuário, 2026-12-02); a medição da J1 só ajusta as opções de fábrica. O campo
 `experimental_archs` e o protótipo da marca chegaram a ser feitos (nós 1.1 e 1.2) e foram
 revertidos por essa decisão.
 
@@ -127,8 +127,8 @@ gravada no slot (`/opt/lume-glibc/VERSION`).
 - [Port que precisa de programa glibc (Python, shell glibc) ou de caminho que os ligamentos do
   Debian não cobrem] → o `port-run` mostra o aviso; se forem muitos nos ports medidos, a reserva
   de D0 (container) entra numa change seguinte.
-- [N64 e PSP lentos no GA36 (Mali-400, GLES2)] → a medição na J1 decide se ficam; o R36S é o
-  alvo oficial.
+- [N64 e PSP lentos no GA36 (Mali-400, GLES2)] → ficam assim mesmo (decisão do usuário); a
+  medição na J1 ajusta as opções de fábrica; o R36S é o alvo oficial.
 - [Slot `runtime` do GA36 passa de 448 MiB com os cores] → medido no build; se passar, os cores
   novos vão para slots `core-*` próprios (P-80), já previstos no manifesto.
 - [Mesa nosso no Debian diverge do `aports/mesa`] → mesma versão e o mesmo conjunto de drivers,
