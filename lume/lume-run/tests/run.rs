@@ -775,7 +775,8 @@ fn menu_pauses_retroarch_and_unpauses_only_its_own_pause() {
     assert_eq!(ra.plain(), ["GET_STATUS", "PAUSE_TOGGLE", "GET_STATUS"]);
     assert_eq!(*ra.state.lock().unwrap(), "PAUSED");
     let menu = ra.cmds().into_iter().find(|c| c.starts_with("LUME_MENU ")).unwrap();
-    assert_eq!(menu, "LUME_MENU Secret Name|Back to game|End game|Reset|Fake menu|0");
+    // no "Back to game" (the Fn tap) and no app menu row (its chord stays): 12.4
+    assert_eq!(menu, "LUME_MENU Secret Name|End game|Reset|0");
     assert_eq!(d.received(), ["capture on"]);
     // B goes back: unpaused, the menu hidden, the controls returned
     d.send("nav b");
@@ -806,7 +807,6 @@ fn menu_reset_and_end_go_through_the_runner() {
     // Reset: Yes on top, No below with the focus; A without moving is No; Up then A is Yes
     d.send("fn_tap");
     d.send("nav down");
-    d.send("nav down");
     d.send("nav a");
     assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Reset the game?|Yes|No|1"), "{:?}", ra.cmds());
     d.send("nav a");
@@ -821,17 +821,12 @@ fn menu_reset_and_end_go_through_the_runner() {
     let plain = ra.plain();
     assert_eq!(&plain[plain.len() - 4..], ["RESET", "GET_STATUS", "PAUSE_TOGGLE", "GET_STATUS"]);
     assert_eq!(*ra.state.lock().unwrap(), "PLAYING");
-    // the RetroArch menu item: closes the Lume menu, then MENU_TOGGLE
-    d.send("fn_tap");
-    d.send("nav down");
-    d.send("nav down");
-    d.send("nav down");
-    d.send("nav a");
-    assert_eq!(ra.plain().last().unwrap(), "MENU_TOGGLE");
-    // End game, second in the list: the polite quit (one QUIT)
+    // End game, first in the list: the polite quit (one QUIT); the menu reopens on Reset,
+    // its last item, so Up goes back to End
     *ra.state.lock().unwrap() = "PLAYING";
     d.send("fn_tap");
-    for n in ["nav down", "nav a", "nav up", "nav a"] {
+    assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Secret Name|End game|Reset|1"), "{:?}", ra.cmds());
+    for n in ["nav up", "nav a", "nav up", "nav a"] {
         d.send(n);
     }
     ra.wait_for("QUIT");
@@ -855,7 +850,7 @@ fn silent_retroarch_is_stopped_and_force_closed() {
     // the answer is awaited for 1 s at most
     assert!(t0.elapsed() < Duration::from_millis(1600), "{:?}", t0.elapsed());
     assert_eq!(proc_state(pid), 'T', "the game is stopped");
-    assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Fake is not responding|Back to game|End game|Force close|2"), "{:?}", ra.cmds());
+    assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Fake is not responding|End game|Force close|1"), "{:?}", ra.cmds());
     d.send("nav a");
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
     assert!(!alive(pid));
@@ -873,8 +868,8 @@ fn menu_without_a_pause_action_freezes_the_group() {
     let d = Daemon::accept(&listener);
     d.send("fn_tap");
     assert_eq!(proc_state(pid), 'T');
-    // only Back and End: no reset and no app menu declared
-    assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Secret Name|Back to game|End game|0"), "{:?}", ra.cmds());
+    // only End: no reset declared
+    assert!(ra.cmds().iter().any(|c| c == "LUME_MENU Secret Name|End game|0"), "{:?}", ra.cmds());
     d.send("fn_tap");
     std::thread::sleep(Duration::from_millis(100));
     assert_ne!(proc_state(pid), 'T');
@@ -1064,7 +1059,8 @@ fn system_drawn_menu_on_a_runner_without_overlay() {
     }
     let args = fs::read_to_string(e.dir.join("menu.args")).unwrap();
     assert_eq!(args.trim(), format!("--serve {pid} --hints Select|Back --warn Force close"));
-    let open = ["menu Secret Name|Back to game|End game|0", "menu Secret Name|Back to game|End game|1", "menu -"];
+    // one row (End): Down redraws it in place
+    let open = ["menu Secret Name|End game|0", "menu Secret Name|End game|0", "menu -"];
     assert_eq!(menu_lines(&e), [open, open].concat());
     assert!(!ra.cmds().iter().any(|c| c.starts_with("LUME_MENU")), "no widget: {:?}", ra.cmds());
     assert_eq!(d.received(), ["capture on", "capture off", "capture on", "capture off"]);
@@ -1450,19 +1446,20 @@ fn save_from_the_menu_closes_it_before_save_state() {
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let d = Daemon::accept(&listener);
     d.send("fn_tap");
-    // the 7 items (12.1 f): the slot row with its date at the right and its own footer hint
+    // the 5 items (12.4): End, Reset, then the state items last; the slot row with its date
+    // at the right and its own footer hint
     let open = menu_lines(&e).last().unwrap().clone();
     let (head, tail) = open.split_once("◀ Slot 1 ▶\t").expect(&open);
-    assert_eq!(head, "menu Secret Name|Back to game|Save state|Load state|");
+    assert_eq!(head, "menu Secret Name|End game|Reset|Save state|Load state|");
     let (date, rest) = tail.split_once('\t').unwrap();
     assert!(date.len() == "28/11 21:40".len() && date.contains('/'), "{open}");
-    assert_eq!(rest, "Change slot|End game|Reset|Fake menu|0");
+    assert_eq!(rest, "Change slot|0");
     // ▶ on the slot row: the row shows Slot 2; nothing to RetroArch while the game is stopped
-    for n in ["nav down", "nav down", "nav down", "nav right"] {
+    for n in ["nav down", "nav down", "nav down", "nav down", "nav right"] {
         d.send(n);
     }
     assert_eq!(menu_lines(&e).last().unwrap(),
-               "menu Secret Name|Back to game|Save state|Load state|◀ Slot 2 ▶\tEmpty\tChange slot|End game|Reset|Fake menu|3");
+               "menu Secret Name|End game|Reset|Save state|Load state|◀ Slot 2 ▶\tEmpty\tChange slot|4");
     assert_eq!(proc_state(pid), 'T');
     assert!(!ra.plain().iter().any(|c| c.starts_with("STATE_SLOT")), "{:?}", ra.plain());
     assert!(notes(&e).is_empty(), "no notice over the menu");
@@ -1480,10 +1477,12 @@ fn save_from_the_menu_closes_it_before_save_state() {
     let n = wait_notes(&e, 1);
     assert!(n[0].starts_with("note ok 2000 State saved|Slot 2 · "), "{n:?}");
     // Load state on an empty slot from the menu: the failure, nothing to RetroArch
-    // (Slot 2 is saved now: the cycle has Slot 3, empty)
+    // (Slot 2 is saved now: the cycle has Slot 3, empty); the menu reopens on Save state,
+    // where it closed
     *ra.state.lock().unwrap() = "PLAYING";
     d.send("fn_tap");
-    for n in ["nav down", "nav down", "nav down", "nav right", "nav up", "nav a"] {
+    assert!(menu_lines(&e).last().unwrap().ends_with("|2"), "{:?}", menu_lines(&e).last());
+    for n in ["nav down", "nav down", "nav right", "nav up", "nav a"] {
         d.send(n);
     }
     let n = wait_notes(&e, 2);
@@ -1507,7 +1506,7 @@ fn a_runner_without_state_files_gets_no_state_items_nor_notices() {
     d.send("save_state");
     d.send("slot_next");
     d.send("fn_tap");
-    assert_eq!(menu_lines(&e).last().unwrap(), "menu Secret Name|Back to game|End game|Reset|Fake menu|0");
+    assert_eq!(menu_lines(&e).last().unwrap(), "menu Secret Name|End game|Reset|0");
     d.send("nav b");
     std::thread::sleep(Duration::from_millis(200));
     assert!(notes(&e).is_empty(), "{:?}", notes(&e));
@@ -1532,7 +1531,7 @@ fn the_reserve_menu_of_retroarch_has_no_state_items() {
     d.send("fn_tap");
     ra.wait_for("LUME_MENU");
     let menu = ra.cmds().into_iter().find(|c| c.starts_with("LUME_MENU ")).unwrap();
-    assert_eq!(menu, "LUME_MENU Secret Name|Back to game|End game|Reset|Fake menu|0");
+    assert_eq!(menu, "LUME_MENU Secret Name|End game|Reset|0");
     d.send("nav b");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);

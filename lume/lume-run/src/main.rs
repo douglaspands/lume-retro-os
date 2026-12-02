@@ -353,7 +353,7 @@ impl Run {
         let lang = lume_core::gametext::language(&lume_core::paths::card());
         let app = lume_core::gametext::app_name(&l.runner);
         let mut ov = Overlay {
-            menu: menu::Menu::new(&lang, &app, &game_title(l), l.action("reset").is_some(), l.action("app_menu").is_some()),
+            menu: menu::Menu::new(&lang, &app, &game_title(l), l.action("reset").is_some()),
             paused: None,
             hint: None,
             hud: None,
@@ -1016,11 +1016,6 @@ impl Run {
                 self.menu_effect(Effect::Close, l, pid, input, ov);
                 if !actions::run(l.action("reset"), self.ra_port, pid, input, &log) {
                     log(&format!("action reset not supported by runner {}", l.runner));
-                }
-            }
-            Effect::AppMenu => {
-                if !actions::run(l.action("app_menu"), self.ra_port, pid, input, &log) {
-                    log(&format!("action app_menu not supported by runner {}", l.runner));
                 }
             }
             Effect::Quit => {

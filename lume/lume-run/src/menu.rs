@@ -4,13 +4,17 @@
 //!
 //! ```text
 //!  closed --Fn tap--> list --A on Reset/End--> confirm (focus on No)
-//!    ^                 |  |                       |       |
-//!    |<--B or Fn tap---+  +--A on Back--> closed  |       |
-//!    |<--A on <App> menu: closes and sends app_menu        |
+//!    ^                 |                          |       |
+//!    |<--B or Fn tap---+                          |       |
 //!    |<--Yes: reset (back to the game) or the polite quit; No/B: list
 //!    |<--A on Save state / Load state: closes first, then the state action (12.3)
 //!        ◀▶ on "◀ Slot N ▶": the current slot changes, the list stays
 //! ```
+//!
+//! No "Back to game" and no "<App> menu" rows (user, 2026-12-01: the Fn tap already goes back
+//! to the game; the app's own menu stays on its chord, Fn+B). The list remembers its last
+//! item while the game runs: the next Fn tap opens on it (lume-run lives as long as the
+//! game, so a new game opens on the first item).
 //!
 //! The drawing is a text line: `title|item|...|focus` for the menu and `b\tl|...` for the
 //! hint, both for lume-menu (the system draws them). Only the menu has a reserve path (D14):
@@ -22,9 +26,7 @@ use lume_core::input::{HoldEntry, Nav};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
-    Back,
     Reset,
-    AppMenu,
     End,
     ForceClose,
     /// the save state items (launcher-adjustments 12.3, D10)
@@ -51,8 +53,6 @@ pub enum Effect {
     Close,
     /// unpause, then the runner's reset
     Reset,
-    /// close, then the runner's app_menu
-    AppMenu,
     /// unpause, then the polite quit of the runner
     Quit,
     /// SIGKILL to the game, no grace
@@ -67,9 +67,10 @@ pub enum Effect {
 
 pub struct Menu {
     pub state: State,
-    /// what the runner declares: Reset and "<App> menu" only when it can do them
+    /// what the runner declares: Reset only when it can do it
     has_reset: bool,
-    has_app_menu: bool,
+    /// the item the list was on when it last closed (the next Fn tap opens on it)
+    last: Option<Item>,
     /// the pause got no answer: "Force close" joins the list
     pub unresponsive: bool,
     /// the slot row's text ("Slot N", the date or "Empty") when the runner has save states
@@ -84,11 +85,11 @@ pub struct Menu {
 }
 
 impl Menu {
-    pub fn new(lang: &str, app: &str, title: &str, has_reset: bool, has_app_menu: bool) -> Menu {
+    pub fn new(lang: &str, app: &str, title: &str, has_reset: bool) -> Menu {
         Menu {
             state: State::Closed,
             has_reset,
-            has_app_menu,
+            last: None,
             unresponsive: false,
             slot_row: None,
             reserve: false,
@@ -119,34 +120,46 @@ impl Menu {
         }
     }
 
-    /// The order the user chose (2026-11-17): Back, End, Reset, then the app's own menu; the
-    /// save state items right after Back (12.1 f, approved 2026-12-01): Back, Save state, Load
-    /// state, ◀ Slot N ▶, End, Reset, the app's menu.
+    /// The order the user chose (2026-12-01, launcher-adjustments 12.4): End, Reset, then the
+    /// save state items at the end in this order: Save state, Load state, ◀ Slot N ▶.
     pub fn items(&self) -> Vec<Item> {
         if self.unresponsive {
-            return vec![Item::Back, Item::End, Item::ForceClose];
+            return vec![Item::End, Item::ForceClose];
         }
-        let mut v = vec![Item::Back];
-        if self.slot_row.is_some() && !self.reserve {
-            v.extend([Item::SaveState, Item::LoadState, Item::Slot]);
-        }
-        v.push(Item::End);
+        let mut v = vec![Item::End];
         if self.has_reset {
             v.push(Item::Reset);
         }
-        if self.has_app_menu {
-            v.push(Item::AppMenu);
+        if self.slot_row.is_some() && !self.reserve {
+            v.extend([Item::SaveState, Item::LoadState, Item::Slot]);
         }
         v
     }
 
-    /// The Fn tap: opens, or closes from any state.
+    /// The list closes on `item`: the next Fn tap opens on it.
+    fn close_on(&mut self, item: Item) {
+        self.last = Some(item);
+        self.state = State::Closed;
+    }
+
+    /// The item under the list's focus (None: the list is not open).
+    fn focused(&self) -> Option<Item> {
+        match self.state {
+            State::List { focus } => self.items().get(focus).copied(),
+            State::Confirm { item, .. } => Some(item),
+            State::Closed => None,
+        }
+    }
+
+    /// The Fn tap: opens (on the item it last closed on, else the first), or closes from any
+    /// state.
     pub fn tap(&mut self) -> Vec<Effect> {
-        if self.is_open() {
-            self.state = State::Closed;
+        if let Some(item) = self.focused() {
+            self.close_on(item);
             vec![Effect::Close]
         } else {
-            self.state = State::List { focus: 0 };
+            let focus = self.last.and_then(|l| self.items().iter().position(|i| *i == l)).unwrap_or(0);
+            self.state = State::List { focus };
             vec![Effect::Open]
         }
     }
@@ -170,31 +183,23 @@ impl Menu {
                     Nav::Up => self.state = State::List { focus: focus.saturating_sub(1) },
                     Nav::Down => self.state = State::List { focus: (focus + 1).min(last) },
                     Nav::B => {
-                        self.state = State::Closed;
+                        self.close_on(items[focus.min(last)]);
                         return vec![Effect::Close];
                     }
                     Nav::A => {
                         return match items[focus.min(last)] {
-                            Item::Back => {
-                                self.state = State::Closed;
-                                vec![Effect::Close]
-                            }
-                            Item::AppMenu => {
-                                self.state = State::Closed;
-                                vec![Effect::Close, Effect::AppMenu]
-                            }
                             Item::ForceClose => {
-                                self.state = State::Closed;
+                                self.close_on(Item::ForceClose);
                                 vec![Effect::ForceClose]
                             }
                             // the menu closes first, so the slot's picture is the game's
                             Item::SaveState => {
-                                self.state = State::Closed;
+                                self.close_on(Item::SaveState);
                                 vec![Effect::Close, Effect::SaveState]
                             }
                             // an empty slot stays a normal item: its failure notice says so
                             Item::LoadState => {
-                                self.state = State::Closed;
+                                self.close_on(Item::LoadState);
                                 vec![Effect::Close, Effect::LoadState]
                             }
                             Item::Slot => vec![],
@@ -225,7 +230,7 @@ impl Menu {
                 }
                 Nav::Left | Nav::Right => vec![],
                 Nav::A if yes => {
-                    self.state = State::Closed;
+                    self.close_on(item);
                     vec![if item == Item::Reset { Effect::Reset } else { Effect::Quit }]
                 }
                 Nav::A | Nav::B => {
@@ -240,9 +245,7 @@ impl Menu {
 
     fn label(&self, i: Item) -> String {
         let t = match i {
-            Item::Back => Text::BackToGame,
             Item::Reset => Text::Reset,
-            Item::AppMenu => Text::AppMenu,
             Item::End => Text::EndGame,
             Item::ForceClose => Text::ForceClose,
             Item::SaveState => Text::SaveState,
@@ -323,7 +326,7 @@ mod tests {
     use super::*;
 
     fn ra() -> Menu {
-        Menu::new("en", "RetroArch", "Alpha", true, true)
+        Menu::new("en", "RetroArch", "Alpha", true)
     }
 
     #[test]
@@ -333,7 +336,6 @@ mod tests {
         assert_eq!(m.state, State::List { focus: 0 });
         assert_eq!(m.tap(), [Effect::Close]);
         m.tap();
-        m.nav(Nav::Down);
         m.nav(Nav::A); // End -> confirm
         assert!(matches!(m.state, State::Confirm { .. }));
         assert_eq!(m.tap(), [Effect::Close]);
@@ -344,19 +346,11 @@ mod tests {
     fn list_paths() {
         let mut m = ra();
         m.tap();
-        // the user's order (2026-11-17): Back, End, Reset, the app's menu last
-        assert_eq!(m.items(), [Item::Back, Item::End, Item::Reset, Item::AppMenu]);
-        // A on Back closes
-        assert_eq!(m.nav(Nav::A), [Effect::Close]);
+        // the user's order (2026-12-01): End, Reset; no Back (the Fn tap goes back) and no
+        // RetroArch menu (its chord stays)
+        assert_eq!(m.items(), [Item::End, Item::Reset]);
         // B closes
-        m.tap();
         assert_eq!(m.nav(Nav::B), [Effect::Close]);
-        // A on the app menu: closes, then app_menu
-        m.tap();
-        m.nav(Nav::Down);
-        m.nav(Nav::Down);
-        m.nav(Nav::Down);
-        assert_eq!(m.nav(Nav::A), [Effect::Close, Effect::AppMenu]);
         // the focus stops at both ends
         m.tap();
         m.nav(Nav::Up);
@@ -364,7 +358,7 @@ mod tests {
         for _ in 0..9 {
             m.nav(Nav::Down);
         }
-        assert_eq!(m.state, State::List { focus: 3 });
+        assert_eq!(m.state, State::List { focus: 1 });
     }
 
     #[test]
@@ -372,25 +366,25 @@ mod tests {
         let mut m = ra();
         m.tap();
         m.nav(Nav::Down);
-        m.nav(Nav::Down);
         assert!(m.nav(Nav::A).is_empty());
         assert_eq!(m.state, State::Confirm { item: Item::Reset, yes: false });
         // A without moving the focus is No: back to the list, nothing reset
         assert!(m.nav(Nav::A).is_empty());
-        assert_eq!(m.state, State::List { focus: 2 });
+        assert_eq!(m.state, State::List { focus: 1 });
         // Yes is on top: Up reaches it
         m.nav(Nav::A);
         m.nav(Nav::Up);
         assert_eq!(m.draw_text(), "Reset the game?|Yes|No|0");
         assert_eq!(m.nav(Nav::A), [Effect::Reset]);
         assert_eq!(m.state, State::Closed);
-        // End: B is No, Yes quits
+        // End: B is No, Yes quits (the menu reopens on Reset, its last item: back to End)
         m.tap();
-        m.nav(Nav::Down);
+        assert_eq!(m.state, State::List { focus: 1 });
+        m.nav(Nav::Up);
         m.nav(Nav::A);
         assert_eq!(m.state, State::Confirm { item: Item::End, yes: false });
         m.nav(Nav::B);
-        assert_eq!(m.state, State::List { focus: 1 });
+        assert_eq!(m.state, State::List { focus: 0 });
         m.nav(Nav::A);
         m.nav(Nav::Up);
         // Down goes back to No; Left and Right never change the choice
@@ -411,11 +405,11 @@ mod tests {
     }
 
     #[test]
-    fn native_runner_has_only_back_and_end() {
-        let mut m = Menu::new("pt", "Sh", "x", false, false);
+    fn native_runner_has_only_end() {
+        let mut m = Menu::new("pt", "Sh", "x", false);
         m.tap();
-        assert_eq!(m.items(), [Item::Back, Item::End]);
-        assert_eq!(m.draw_text(), "x|Voltar ao jogo|Encerrar jogo|0");
+        assert_eq!(m.items(), [Item::End]);
+        assert_eq!(m.draw_text(), "x|Encerrar jogo|0");
     }
 
     #[test]
@@ -423,31 +417,79 @@ mod tests {
         let mut m = ra();
         m.tap();
         m.set_unresponsive();
-        assert_eq!(m.items(), [Item::Back, Item::End, Item::ForceClose]);
-        assert_eq!(m.state, State::List { focus: 2 });
-        assert_eq!(m.draw_text(), "RetroArch is not responding|Back to game|End game|Force close|2");
+        assert_eq!(m.items(), [Item::End, Item::ForceClose]);
+        assert_eq!(m.state, State::List { focus: 1 });
+        assert_eq!(m.draw_text(), "RetroArch is not responding|End game|Force close|1");
         assert_eq!(m.nav(Nav::A), [Effect::ForceClose]);
     }
 
     #[test]
     fn draw_text_in_three_languages() {
         for (lang, line) in [
-            ("en", "Alpha|Back to game|End game|Reset|RetroArch menu|0"),
-            ("pt", "Alpha|Voltar ao jogo|Encerrar jogo|Reiniciar|Menu do RetroArch|0"),
-            ("es", "Alpha|Volver al juego|Salir del juego|Reiniciar|Menú de RetroArch|0"),
+            ("en", "Alpha|End game|Reset|0"),
+            ("pt", "Alpha|Encerrar jogo|Reiniciar|0"),
+            ("es", "Alpha|Salir del juego|Reiniciar|0"),
         ] {
-            let mut m = Menu::new(lang, "RetroArch", "Alpha", true, true);
+            let mut m = Menu::new(lang, "RetroArch", "Alpha", true);
             assert_eq!(m.draw_text(), "");
             m.tap();
             assert_eq!(m.draw_text(), line);
         }
-        let mut m = Menu::new("pt", "RetroArch", "A|B", true, true);
+        let mut m = Menu::new("pt", "RetroArch", "A|B", true);
         m.tap();
-        m.nav(Nav::Down);
         m.nav(Nav::Down);
         m.nav(Nav::A);
         assert_eq!(m.draw_text(), "Reiniciar o jogo?|Sim|Não|1");
-        assert!(Menu::new("en", "R", "A|B", false, false).title.contains('|'));
+        assert!(Menu::new("en", "R", "A|B", false).title.contains('|'));
+    }
+
+    #[test]
+    fn the_menu_reopens_on_its_last_item_while_the_game_runs() {
+        // user, 2026-12-01: the next Fn tap opens where the list was; a new game (a new
+        // lume-run) starts on the first item
+        let mut m = with_slots("en");
+        m.tap();
+        assert_eq!(m.state, State::List { focus: 0 });
+        for _ in 0..4 {
+            m.nav(Nav::Down);
+        }
+        assert_eq!(m.items()[4], Item::Slot);
+        m.tap();
+        assert_eq!(m.tap(), [Effect::Open]);
+        assert_eq!(m.state, State::List { focus: 4 }, "Fn tap: back on the slot row");
+        // Save state closes the menu; the next tap opens on it
+        m.nav(Nav::Up);
+        m.nav(Nav::Up);
+        assert_eq!(m.nav(Nav::A), [Effect::Close, Effect::SaveState]);
+        m.tap();
+        assert_eq!(m.state, State::List { focus: 2 });
+        // B too
+        m.nav(Nav::Down);
+        m.nav(Nav::B);
+        m.tap();
+        assert_eq!(m.state, State::List { focus: 3 });
+        // a tap during a confirmation remembers the item that asked
+        m.nav(Nav::Up);
+        m.nav(Nav::Up);
+        m.nav(Nav::Up);
+        m.nav(Nav::A);
+        assert_eq!(m.state, State::Confirm { item: Item::End, yes: false });
+        m.tap();
+        m.tap();
+        assert_eq!(m.state, State::List { focus: 0 });
+        // a new menu (a new game) opens on the first item
+        let mut fresh = with_slots("en");
+        fresh.tap();
+        assert_eq!(fresh.state, State::List { focus: 0 });
+        // the remembered item gone (not responding): the first item, then Force close
+        let mut m = with_slots("en");
+        m.tap();
+        m.nav(Nav::Down);
+        m.nav(Nav::Down);
+        m.tap();
+        m.set_unresponsive();
+        m.tap();
+        assert_eq!(m.state, State::List { focus: 0 });
     }
 
     fn table() -> Vec<HoldEntry> {
@@ -501,21 +543,22 @@ mod tests {
     }
 
     fn with_slots(lang: &str) -> Menu {
-        let mut m = Menu::new(lang, "RetroArch", "Alpha", true, true);
+        let mut m = Menu::new(lang, "RetroArch", "Alpha", true);
         m.set_slot_row(Some(("Slot 1".into(), "28/11 21:40".into())));
         m
     }
 
     #[test]
-    fn the_state_items_come_after_back_in_three_languages() {
+    fn the_state_items_come_last_in_three_languages() {
+        // user, 2026-12-01: Save state, Load state and the slot at the end, in this order
         for (lang, line) in [
-            ("pt", "Alpha|Voltar ao jogo|Gravar estado|Carregar estado|◀ Slot 1 ▶\t28/11 21:40\tTrocar de slot|Encerrar jogo|Reiniciar|Menu do RetroArch|0"),
-            ("en", "Alpha|Back to game|Save state|Load state|◀ Slot 1 ▶\t28/11 21:40\tChange slot|End game|Reset|RetroArch menu|0"),
-            ("es", "Alpha|Volver al juego|Guardar estado|Cargar estado|◀ Slot 1 ▶\t28/11 21:40\tCambiar de slot|Salir del juego|Reiniciar|Menú de RetroArch|0"),
+            ("pt", "Alpha|Encerrar jogo|Reiniciar|Gravar estado|Carregar estado|◀ Slot 1 ▶\t28/11 21:40\tTrocar de slot|0"),
+            ("en", "Alpha|End game|Reset|Save state|Load state|◀ Slot 1 ▶\t28/11 21:40\tChange slot|0"),
+            ("es", "Alpha|Salir del juego|Reiniciar|Guardar estado|Cargar estado|◀ Slot 1 ▶\t28/11 21:40\tCambiar de slot|0"),
         ] {
             let mut m = with_slots(lang);
             m.tap();
-            assert_eq!(m.items(), [Item::Back, Item::SaveState, Item::LoadState, Item::Slot, Item::End, Item::Reset, Item::AppMenu]);
+            assert_eq!(m.items(), [Item::End, Item::Reset, Item::SaveState, Item::LoadState, Item::Slot]);
             assert_eq!(m.draw_text(), line);
         }
     }
@@ -525,10 +568,10 @@ mod tests {
         let mut m = with_slots("en");
         m.tap();
         m.nav(Nav::Down);
+        m.nav(Nav::Down);
         assert_eq!(m.nav(Nav::A), [Effect::Close, Effect::SaveState]);
         assert_eq!(m.state, State::Closed);
         m.tap();
-        m.nav(Nav::Down);
         m.nav(Nav::Down);
         assert_eq!(m.nav(Nav::A), [Effect::Close, Effect::LoadState]);
         assert_eq!(m.state, State::Closed);
@@ -538,34 +581,39 @@ mod tests {
     fn left_and_right_change_the_slot_only_on_its_row() {
         let mut m = with_slots("pt");
         m.tap();
-        assert!(m.nav(Nav::Right).is_empty(), "on Back: nothing");
-        for _ in 0..3 {
+        assert!(m.nav(Nav::Right).is_empty(), "on End: nothing");
+        for _ in 0..4 {
             m.nav(Nav::Down);
         }
-        assert_eq!(m.state, State::List { focus: 3 });
+        assert_eq!(m.state, State::List { focus: 4 });
         assert_eq!(m.nav(Nav::Right), [Effect::Slot(1)]);
         assert_eq!(m.nav(Nav::Left), [Effect::Slot(-1)]);
         assert!(m.nav(Nav::A).is_empty(), "A does nothing on the slot row");
-        assert_eq!(m.state, State::List { focus: 3 });
-        // End is fifth now; its confirmation comes back to it
+        assert_eq!(m.state, State::List { focus: 4 });
+        // the slot row is the last: Down stays on it
         m.nav(Nav::Down);
+        assert_eq!(m.state, State::List { focus: 4 });
+        // End is first; its confirmation comes back to it
+        for _ in 0..4 {
+            m.nav(Nav::Up);
+        }
         m.nav(Nav::A);
         assert_eq!(m.state, State::Confirm { item: Item::End, yes: false });
         m.nav(Nav::B);
-        assert_eq!(m.state, State::List { focus: 4 });
+        assert_eq!(m.state, State::List { focus: 0 });
     }
 
     #[test]
     fn no_state_items_for_a_port_the_silent_app_or_the_reserve_menu() {
         // a port: no slot row
-        let mut m = Menu::new("pt", "Sh", "x", false, false);
+        let mut m = Menu::new("pt", "Sh", "x", false);
         m.tap();
-        assert_eq!(m.items(), [Item::Back, Item::End]);
+        assert_eq!(m.items(), [Item::End]);
         // not responding
         let mut m = with_slots("en");
         m.tap();
         m.set_unresponsive();
-        assert_eq!(m.items(), [Item::Back, Item::End, Item::ForceClose]);
+        assert_eq!(m.items(), [Item::End, Item::ForceClose]);
         // RetroArch's LUME_MENU (patch 0012) keeps its short list; the focus goes to the top
         let mut m = with_slots("en");
         m.tap();
@@ -573,8 +621,8 @@ mod tests {
         m.nav(Nav::Down);
         m.set_reserve(true);
         assert_eq!(m.state, State::List { focus: 0 });
-        assert_eq!(m.draw_text(), "Alpha|Back to game|End game|Reset|RetroArch menu|0");
+        assert_eq!(m.draw_text(), "Alpha|End game|Reset|0");
         m.set_reserve(false);
-        assert_eq!(m.items().len(), 7);
+        assert_eq!(m.items().len(), 5);
     }
 }
