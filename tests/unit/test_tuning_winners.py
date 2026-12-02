@@ -47,6 +47,12 @@ NEW_CORE_FACTORY_OPTIONS = {
     ("PPSSPP", "ppsspp_skip_buffer_effects"),
     ("PPSSPP", "ppsspp_lazy_texture_caching"),
     ("PPSSPP", "ppsspp_spline_quality"),
+    # psp-n64-portmaster 2.2 (D3): light GLideN64 defaults, measured in J1/J2 (4.2, 4.3)
+    ("Mupen64Plus-Next", "mupen64plus-rdp-plugin"),
+    ("Mupen64Plus-Next", "mupen64plus-rsp-plugin"),
+    ("Mupen64Plus-Next", "mupen64plus-43screensize"),
+    ("Mupen64Plus-Next", "mupen64plus-ThreadedRenderer"),
+    ("Mupen64Plus-Next", "mupen64plus-EnableFBEmulation"),
 }
 
 # Rejected or not adopted across consoles (7.2-7.5). alsathread left this list in 7.6: it is
