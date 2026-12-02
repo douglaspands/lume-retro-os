@@ -67,9 +67,13 @@ pub fn sniff(head: &[u8]) -> Option<ImageFormat> {
     }
 }
 
-fn to_rgb565(img: &RgbImage, tile: Tile) -> Vec<u8> {
-    // contain: keep the aspect, centered on black
+fn to_rgb565(img: &RgbImage, tile: Tile, shape: Option<(u32, u32)>) -> Vec<u8> {
+    // contain: keep the aspect (the file's, or the screen shape given), centered on black
     let (iw, ih) = (img.width().max(1), img.height().max(1));
+    let (iw, ih) = match shape {
+        Some((a, b)) => (a.max(1) * 1000, b.max(1) * 1000),
+        None => (iw, ih),
+    };
     let scale = f64::min(tile.w as f64 / iw as f64, tile.h as f64 / ih as f64);
     let (sw, sh) = (((iw as f64 * scale).round() as u32).clamp(1, tile.w as u32), ((ih as f64 * scale).round() as u32).clamp(1, tile.h as u32));
     let small = image::imageops::resize(img, sw, sh, FilterType::Triangle);
@@ -88,6 +92,13 @@ fn to_rgb565(img: &RgbImage, tile: Tile) -> Vec<u8> {
 
 /// Decodes and scales one image file; `None` if it is not a valid PNG, JPEG or WebP.
 pub fn render(path: &Path, tile: Tile) -> Option<Vec<u8>> {
+    render_shaped(path, tile, None)
+}
+
+/// Like `render`, with the picture drawn in the screen shape `shape` (width, height) instead
+/// of the file's: for pictures a core saves at its raw size with wide pixels (save state
+/// pictures, launcher-adjustments 15.5).
+pub fn render_shaped(path: &Path, tile: Tile, shape: Option<(u32, u32)>) -> Option<Vec<u8>> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut head = [0u8; 12];
     let n = f.read(&mut head).ok()?;
@@ -98,7 +109,7 @@ pub fn render(path: &Path, tile: Tile) -> Option<Vec<u8>> {
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
     let img = reader.decode().ok()?.to_rgb8();
-    Some(to_rgb565(&img, tile))
+    Some(to_rgb565(&img, tile, shape))
 }
 
 type Key = (u64, i64);
@@ -296,6 +307,19 @@ mod tests {
         // another tile size: every valid image is redone (an invalid one stays invalid)
         let other = build(&d, &images, Tile { w: 16, h: 16 }, &bin, &keys).unwrap();
         assert_eq!(other.decoded, 2);
+    }
+
+    #[test]
+    fn picture_in_the_screen_shape() {
+        // a raw 160x228 core picture (Atari 2600): tall in its own shape, 4:3 when told
+        let d = dir("shape");
+        let p = d.join("images/state.png");
+        png(&p, 160, 228, [0, 255, 0]);
+        let tile = Tile { w: 320, h: 240 };
+        let size = |px: Vec<u8>| (u16::from_le_bytes([px[0], px[1]]), u16::from_le_bytes([px[2], px[3]]));
+        assert_eq!(size(render(&p, tile).unwrap()), (168, 240));
+        assert_eq!(size(render_shaped(&p, tile, Some((4, 3))).unwrap()), (320, 240));
+        assert_eq!(size(render_shaped(&p, Tile { w: 120, h: 90 }, Some((4, 3))).unwrap()), (120, 90));
     }
 
     #[test]

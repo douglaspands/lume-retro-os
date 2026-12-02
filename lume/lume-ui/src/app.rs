@@ -3012,7 +3012,8 @@ impl<S: SystemAdapter> App<S> {
                 SlotRow::Saved { .. } => {
                     c.fill(tb, ef(0.25).round() as i32, th.color("tile_bg_opaque"));
                     if let Some(Some((p, m))) = thumbs.get(j) {
-                        if let Some((t, src)) = self.slot_thumb(c, p, *m) {
+                        let shape = self.system_of(l.game.sys).screen_aspect();
+                        if let Some((t, src)) = self.slot_thumb(c, p, *m, shape) {
                             // the picture fills the box (cropped to its shape)
                             let k = f32::max(tb.w as f32 / src.w as f32, tb.h as f32 / src.h as f32);
                             let (vw, vh) = ((tb.w as f32 / k).round() as i32, (tb.h as f32 / k).round() as i32);
@@ -3107,9 +3108,10 @@ impl<S: SystemAdapter> App<S> {
         }
     }
 
-    /// The small picture of a slot row (`<state file>.png`, fit in 120 x 90), decoded once
-    /// while the row is on screen; a new date of the file decodes it again.
-    fn slot_thumb(&mut self, c: &mut dyn Canvas, path: &std::path::Path, modified: Option<std::time::SystemTime>) -> Option<(TextureId, Rect)> {
+    /// The small picture of a slot row (`<state file>.png`, fit in 120 x 90, in the screen
+    /// shape of the system: the core saves it at its raw size), decoded once while the row
+    /// is on screen; a new date of the file decodes it again.
+    fn slot_thumb(&mut self, c: &mut dyn Canvas, path: &std::path::Path, modified: Option<std::time::SystemTime>, shape: Option<(u32, u32)>) -> Option<(TextureId, Rect)> {
         if let Some(i) = self.slot_thumbs.iter().position(|(p, _, _)| p == path) {
             if self.slot_thumbs[i].1 == modified {
                 return self.slot_thumbs[i].2;
@@ -3119,7 +3121,7 @@ impl<S: SystemAdapter> App<S> {
             }
         }
         let tile = lume_index::thumbs::Tile { w: 120, h: 90 };
-        let pic = lume_index::thumbs::render(path, tile).and_then(|px| {
+        let pic = lume_index::thumbs::render_shaped(path, tile, shape).and_then(|px| {
             let (cw, ch) = (u16::from_le_bytes([px[0], px[1]]) as i32, u16::from_le_bytes([px[2], px[3]]) as i32);
             let t = c.texture_rgb565(tile.w as u32, tile.h as u32, &px[4..])?;
             Some((t, Rect::new((tile.w as i32 - cw) / 2, (tile.h as i32 - ch) / 2, cw.max(1), ch.max(1))))
@@ -3139,8 +3141,8 @@ impl<S: SystemAdapter> App<S> {
         });
     }
 
-    /// The picture of one save state slot (`<state file>.png`), decoded once per slot shown;
-    /// the previous one is freed.
+    /// The picture of one save state slot (`<state file>.png`, in the screen shape of the
+    /// system), decoded once per slot shown; the previous one is freed.
     fn slot_picture(&mut self, c: &mut dyn Canvas, game: GameRef, slot: &str) -> Option<(TextureId, Rect)> {
         let rom = self.dirs.rom(&self.lib.systems[game.sys].id, self.lib.path(game));
         let path = launch::state_picture(&self.dirs.states_prefix(&rom), slot);
@@ -3153,7 +3155,8 @@ impl<S: SystemAdapter> App<S> {
             c.free_texture(t);
         }
         let tile = lume_index::thumbs::Tile { w: 320, h: 240 };
-        let pic = lume_index::thumbs::render(&path, tile).and_then(|px| {
+        let shape = self.system_of(game.sys).screen_aspect();
+        let pic = lume_index::thumbs::render_shaped(&path, tile, shape).and_then(|px| {
             let (cw, ch) = (u16::from_le_bytes([px[0], px[1]]) as i32, u16::from_le_bytes([px[2], px[3]]) as i32);
             let t = c.texture_rgb565(tile.w as u32, tile.h as u32, &px[4..])?;
             Some((t, Rect::new((tile.w as i32 - cw) / 2, (tile.h as i32 - ch) / 2, cw.max(1), ch.max(1))))

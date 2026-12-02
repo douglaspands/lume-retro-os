@@ -34,6 +34,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `bios` | lista de `{files, required, note}` | BIOS aceitas em `ROMS/bios/` (a do Neo Geo, `neogeo.zip`, vai em `roms/neogeo/`, como diz a `note`); `files` são nomes alternativos |
 | `romset` | texto ou `null` | `null` nos sistemas comuns; nos de arcade, o romset que o core padrão aceita (o `LEIA-ME.txt` o imprime) |
 | `scan_depth` | inteiro de 0 a 8, **opcional** | quantos níveis de subpasta o indexador entra abaixo de `roms/<id>/` (0 = só a própria pasta); sem o campo, 8. Só o `ports` usa `0`: os `.sh` auxiliares de cada port e a pasta `PortMaster/` não viram jogos |
+| `screen_aspect` | texto `"L:A"` (1 a 100), **opcional** | formato da tela do console, usado para desenhar as imagens que o core grava no tamanho cru (a imagem do save state: 160x228 no Atari 2600); `"4:3"` nos consoles de TV; sem o campo, a imagem mantém o formato do arquivo: portáteis (pixel quadrado), `love`, `ports` e os sistemas de arcade (`arcade`, `cps1` a `cps3`, `neogeo`), porque um jogo vertical não cabe num 4:3 fixo e o arcade horizontal (320x224) fica perto de 4:3 |
 
 Regras:
 
