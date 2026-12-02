@@ -159,7 +159,7 @@ tamanhos e as posições: é o exemplo de um tema que muda só as cores.
 | `mag_peak`, `mag_base`, `mag_spread` | número | ampliação do Dock: o ícone em foco cresce `mag_peak` vezes, os distantes ficam em `mag_base`, numa curva gaussiana de largura `mag_spread` |
 | `dock_top`, `dock_origin` | número | a linha por onde passam os ícones (fração da altura da tela) e o ponto de cada ícone que fica nela (fração da altura do ícone): um ícone maior sobe |
 | `dock_name_px`, `dock_sub_px` | em | nome do item em foco e a linha embaixo dele (jogos, ou o que o item faz) |
-| `list_title_px`, `list_name_px`, `status_px`, `hint_px` | em | lista de jogos: título do cabeçalho (negrito), nome do jogo em foco, contador e bateria, e o texto dos botões do rodapé em todas as telas |
+| `list_name_px`, `status_px`, `hint_px` | em | nome do jogo em foco na lista; `status_px` é o **estilo único do cabeçalho** de todas as telas (desde 2026-12-02: o título da lista e das Configurações, o relógio, o percentual da bateria e o contador, Roboto Medium, na mesma linha a 1 em do topo; o `list_title_px` saiu e é ignorado se um tema antigo o trouxer); e o texto dos botões do rodapé em todas as telas |
 | `nav_bg`, `nav_fg` | cor | chip das setas (◀▶, ▲▼) no rodapé |
 | `cols`, `rows` | inteiro | colunas e linhas mínimas da grade (uma tela mais alta ganha linhas) |
 | `label_px`, `title_px` | em | tamanho dos textos das outras telas |

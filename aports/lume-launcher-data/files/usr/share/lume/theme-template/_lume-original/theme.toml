@@ -61,10 +61,10 @@ dock_sub_px = 1.4
 # lista de jogos: colunas e linhas minimas
 cols = 4
 rows = 2
-# tamanhos de texto (em): geral, titulos, e os da lista de jogos e do rodape
+# tamanhos de texto (em): geral, titulos, e os da lista de jogos e do rodape; status_px e o
+# estilo unico do cabecalho (titulo da tela, relogio, bateria e contador)
 label_px = 1.25
 title_px = 1.6
-list_title_px = 1.75
 list_name_px = 1.4
 status_px = 1.2
 hint_px = 1.2

@@ -204,6 +204,9 @@ EDITED_AFTER_MOVE = {
     # launcher-adjustments 1.4 and 14.1: the brand colors of each console in the Lume theme
     "usr/share/lume/themes/lume/theme.toml",
     "usr/share/lume/LEIA-ME-temas.txt",  # launcher-adjustments 14.2: where the brand logos go
+    # launcher-adjustments 3.3 (2026-12-02): one header style, list_title_px gone
+    "usr/share/lume/themes/base.toml",
+    "usr/share/lume/theme-template/_lume-original/theme.toml",
 }
 
 

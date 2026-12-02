@@ -2105,10 +2105,11 @@ impl<S: SystemAdapter> App<S> {
             *self.clock_drawn.borrow_mut() = None;
             return None;
         };
+        // the one header style (2026-12-02): medium, as the battery's percent and the titles
         let px = self.theme.num("status_px") as f32 * em;
-        let tw = c.text_width_bold(&t, px);
+        let tw = c.text_width_medium(&t, px);
         let x = w / 2 - tw / 2;
-        c.text_bold(&t, x, em.round() as i32, px, self.theme.color("fg"), Align::Left, tw + 1);
+        c.text_medium(&t, x, em.round() as i32, px, self.theme.color("fg"), Align::Left, tw + 1);
         *self.clock_drawn.borrow_mut() = Some(t);
         Some(x - em.round() as i32)
     }
@@ -2590,8 +2591,9 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The game list, measured on the prototype at 640x480 (1 em = 16 px, w / 40):
-    /// - header band 3.325 em: the list name (`list_title_px`, bold) at (1.75 em, 0.7 em) and
-    ///   the battery ending 1 em from the right (`status_px`; 1.75 em before 2026-12-02);
+    /// - header band 3.325 em: one header style (2026-12-02): the list name, the centered
+    ///   clock and the battery in `status_px` medium on one line at 1 em, the name from 1 em
+    ///   on the left, the battery ending 1 em from the right;
     /// - tiles from (1 em, 3.525 em), 0.7 em apart, down to 0.4 em above the name band; the
     ///   cover only, 0.4 em inside its tile; the focused tile 3% larger with a 0.2 em accent
     ///   outline 0.05 em away;
@@ -2613,7 +2615,6 @@ impl<S: SystemAdapter> App<S> {
         };
         let em = w as f32 / 40.0;
         let e = |v: f32| (v * em).round() as i32;
-        let title_px = th.num("list_title_px") as f32 * em;
         let status_px = th.num("status_px") as f32 * em;
         let name_px = th.num("list_name_px") as f32 * em;
         let hints_top = h - e(2.394);
@@ -2653,15 +2654,19 @@ impl<S: SystemAdapter> App<S> {
             // header: the list name on the left, the battery right and, with a filter on, the
             // filter just left of the battery (the counter is in its line above the hints)
             let batt_x = self.draw_status_battery(c, w);
+            // the clock centered (3.1, position C): the title ends before it
+            let end = self.draw_clock(c, w);
             if !filter.is_empty() {
                 let right = if batt_x < w - e(1.0) { batt_x - e(1.0) } else { w - e(1.0) };
-                c.text(&format!("“{filter}”"), right, e(1.0), status_px, th.color("accent"), Align::Right, right - w / 2 - e(1.0));
+                // (it stops before the clock's right side, mirroring the title)
+                let mid = if end.is_some() { e(3.2) } else { e(1.0) };
+                c.text_medium(&format!("“{filter}”"), right, e(1.0), status_px, th.color("accent"), Align::Right, right - w / 2 - mid);
             }
-            // the clock centered (3.1, position C): the title ends before it
-            // the title at 1 em, aligned with the tiles' left edge (the user, 2026-12-02: pulled
-            // left from 1.75 em, more room before the centered clock)
-            let end = self.draw_clock(c, w).unwrap_or(w / 2 - e(1.0));
-            c.text_bold(&title, e(1.0), e(0.7), title_px, th.color("fg"), Align::Left, end - e(1.0));
+            // the one header style (the user, 2026-12-02: the console name, the clock and the
+            // battery alike): `status_px` medium on the battery's line; the title at 1 em,
+            // aligned with the tiles' left edge
+            let end = end.unwrap_or(w / 2 - e(1.0));
+            c.text_medium(&title, e(1.0), e(1.0), status_px, th.color("fg"), Align::Left, end - e(1.0));
             if !items.is_empty() {
                 let count = format!("{} / {}", focus + 1, items.len());
                 let cw = c.text_width_medium(&count, status_px);
@@ -3438,11 +3443,13 @@ impl<S: SystemAdapter> App<S> {
         let e = |v: f32| (v * em).round() as i32;
         let ef = |v: f32| v * em;
         // header
-        let title_px = ef(1.4);
         let batt_x = self.draw_status_battery(c, w);
-        // the clock centered (3.1, position C), on the battery's line; the title ends before it
+        // the clock centered (3.1, position C), on the battery's line; the title ends before it.
+        // The one header style (2026-12-02): `status_px` medium on that line, from 1 em (the
+        // list's left edge); the list below keeps its place
         let end = self.draw_clock(c, w).unwrap_or(batt_x - e(1.0));
-        c.text_bold(&self.tr("settings"), e(1.4), e(0.5625), title_px, th.color("fg"), Align::Left, end - e(1.4));
+        let status_px = th.num("status_px") as f32 * em;
+        c.text_medium(&self.tr("settings"), e(1.0), e(1.0), status_px, th.color("fg"), Align::Left, end - e(1.0));
         // the list and the panel: as far under the header line (the title's 1.4 em at 0.5625 em,
         // Roboto's line 1.172 of the size: the battery ends there too) as they end above the
         // hints' chips (1.9 em from the bottom): 0.894 em both (user's request, 2026-11-15;

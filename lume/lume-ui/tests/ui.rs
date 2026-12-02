@@ -473,8 +473,9 @@ fn grid_matches_the_prototype_ruler() {
     let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.0;
     let title = a.lib.systems[1].name.clone();
     let t = canvas.texts.iter().find(|(s, _)| *s == title).unwrap().1;
-    // x 16 (1 em, the tiles' left edge) since the user pulled it left on 2026-12-02 (was 28.0)
-    assert!(near(t.x, 16.0) && near(t.y, 11.2) && near(t.h, 28.0), "title {t:?}");
+    // the one header style since 2026-12-02 (was 28 px bold at 28, 11.2): 19.2 px on the
+    // battery's line (y 16), from 1 em, the tiles' left edge
+    assert!(near(t.x, 16.0) && near(t.y, 16.0) && near(t.h, 19.2), "title {t:?}");
     // the counter (2.3): its own line 418.7-441.7, right edge at 620.8, 19.2 px
     let count = canvas.texts.iter().find(|(s, _)| s == "2 / 12").unwrap().1;
     assert!(near(count.right(), 620.8) && near(count.h, 19.2) && count.y >= 418 && count.bottom() <= 442, "counter {count:?}");
@@ -796,7 +797,9 @@ fn settings_match_the_prototype_ruler() {
     let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.0;
     let text = |s: &str| canvas.texts.iter().filter(|(t, _)| t == s).map(|(_, r)| *r).collect::<Vec<_>>();
     let title = text("Settings")[0];
-    assert!(near(title.x, 22.4) && near(title.y, 9.0) && near(title.h, 22.4), "title {title:?}");
+    // the one header style since 2026-12-02 (was 22.4 px bold at 22.4, 9): 19.2 px medium on
+    // the battery's line, from 1 em (the list's left edge)
+    assert!(near(title.x, 16.0) && near(title.y, 16.0) && near(title.h, 19.2), "title {title:?}");
     // the battery: the one spot of every screen (the list's)
     let batt = text("82%")[0];
     // since 2026-12-02 the icon ends 1 em from the right (624) and the percent sits left of
@@ -838,9 +841,11 @@ fn settings_match_the_prototype_ruler() {
     assert!(near(ud.w, 42.3) && near(ud.y, 449.6), "▲▼ chip {ud:?}");
     // equal margins: header line (title box) to the panel, the panel to the chips
     // (the fake canvas gives the text's size as its height; the line is 1.172 of it)
+    // since the one header style (2026-12-02) the header line is the battery's (it ends at
+    // 38.5, the bold title ended at 35.3) and the panel kept its place: 3 px less above
     let above = panel.y - (title.y as f32 + title.h as f32 * 1.172).round() as i32;
     let below = ud.y - panel.bottom();
-    assert!((above - below).abs() <= 1, "margins {above} above, {below} below");
+    assert!((above + 3 - below).abs() <= 1, "margins {above} above, {below} below");
     assert!(canvas.has_text("Navigate") && canvas.has_text("Back"));
 }
 
@@ -2834,14 +2839,14 @@ fn clock_centered_on_every_screen_and_the_left_side_ends_before_it() {
     assert!(centered(r) && bar.right() < r.x, "search bar {bar:?} before the clock {r:?}");
     press(&mut a, Action::B);
     press(&mut a, Action::B);
-    // the Settings: the title at 1.4 em, the clock centered
+    // the Settings: the title at 1 em on the clock's line, the clock centered
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
     let cv = draw_texts(&mut a);
     let r = clock_rect(&cv).expect("clock on the Settings");
     assert!(centered(r), "settings {r:?}");
     let title = cv.texts.iter().find(|(t, _)| t == "Settings").map(|(_, r)| *r).unwrap();
-    assert!((title.x as f32 - 22.4).abs() <= 1.0 && title.right() < r.x, "title {title:?}");
+    assert!(title.x == 16 && title.y == r.y && title.h == r.h && title.right() < r.x, "title {title:?}");
 }
 
 #[test]

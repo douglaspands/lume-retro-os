@@ -51,10 +51,10 @@ toast_bg = "#4cc2ff"
 toast_fg = "#001018"
 label_px = 1.25
 title_px = 1.6
-# The game list, measured on the prototype at 640x480 (1 em = 16 px): the header title
-# (28 px, bold), the focused game's name (22.4 px), the counter and the battery (19.2 px)
-# and the button hints of every screen (19.2 px, letters 16.3 px bold in a 23.7 px circle)
-list_title_px = 1.75
+# The game list, measured on the prototype at 640x480 (1 em = 16 px): the focused game's
+# name (22.4 px) and the button hints of every screen (19.2 px, letters 16.3 px bold in a
+# 23.7 px circle). status_px is the one header style of every screen (2026-12-02): the list
+# and Settings titles, the clock, the battery's percent and the counter, medium, 19.2 px
 list_name_px = 1.4
 status_px = 1.2
 hint_px = 1.2
