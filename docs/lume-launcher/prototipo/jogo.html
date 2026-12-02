@@ -264,7 +264,9 @@
       $('#lmenu').classList.toggle('on', onMenu);
       const p = $('#lmenu .panel'), it = onMenu && !v.startsWith('confirm') ? items() : [];
       const onSlot = it.length && (it[Math.min(st.focus, it.length - 1)] || {}).k === 'ss-slot';   // on "◀ Slot N ▶" the A hint becomes ◀▶
-      const hints = `<div class="hints">${onSlot ? `<span><b class="nav">◀▶</b>${esc(tt('ss_slotHint'))}</span>` : `<span><b>A</b>${t('choose')}</span>`}<span><b>B</b>${t('ret')}</span></div>`;
+      // 15.8: B left of A (Nintendo layout); the slot row's ◀▶ stays first
+      const back = `<span><b>B</b>${t('ret')}</span>`;
+      const hints = `<div class="hints">${onSlot ? `<span><b class="nav">◀▶</b>${esc(tt('ss_slotHint'))}</span>${back}` : `${back}<span><b>A</b>${t('choose')}</span>`}</div>`;
       p.classList.toggle('many', it.length > 4);
       if (v.startsWith('confirm')) {
         const q = v === 'confirm' ? t('askEnd') : t('askReset');

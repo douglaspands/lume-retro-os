@@ -2502,6 +2502,8 @@ impl<S: SystemAdapter> App<S> {
 
     /// The hints `dy` pixels off their band (the save state list keeps them inside its sheet).
     fn draw_hints_shifted(&self, c: &mut dyn Canvas, w: i32, h: i32, hints: &[(&str, String)], dy: i32) {
+        let ordered = order_hints(hints);
+        let hints = ordered.as_slice();
         let h = h + dy;
         let th = &self.theme;
         let em = w as f32 / 40.0;
@@ -3956,6 +3958,22 @@ fn dashed_frame(c: &mut dyn Canvas, r: Rect, t: i32, color: crate::canvas::Color
         c.fill(Rect::new(r.right() - t, y, t, len), 0, color);
         y += 2 * dash;
     }
+}
+
+/// The footer's order (launcher-adjustments 15.8, the user's rule of 2026-12-02): the face
+/// buttons as they sit in the Nintendo layout, left to right Y, X, B, A (B left of A, Y left
+/// of X), after the arrows, Fn and the other buttons, which keep the order they came in.
+pub fn order_hints<'a>(hints: &[(&'a str, String)]) -> Vec<(&'a str, String)> {
+    let rank = |b: &str| match b {
+        "Y" => 1,
+        "X" => 2,
+        "B" => 3,
+        "A" => 4,
+        _ => 0,
+    };
+    let mut v = hints.to_vec();
+    v.sort_by_key(|(b, _)| rank(b)); // stable: equal ranks keep their order
+    v
 }
 
 /// `text` broken at spaces into lines no wider than `max_w` (a word wider than that keeps

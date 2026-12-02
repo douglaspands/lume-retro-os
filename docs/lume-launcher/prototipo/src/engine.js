@@ -190,7 +190,11 @@
      &fnalvo=dica|botao (dica = the whole "Fn Menu" hint centred; botao = only the round Fn badge centred, its label to the right). */
   const FN = { pos: QS.get('fn') === 'fim' ? 'fim' : 'centro', scope: QS.get('fnescopo') === 'todas' ? 'todas' : 'dock', target: QS.get('fnalvo') === 'botao' ? 'botao' : 'dica' };
   const chip = ([k, v], cls) => `<span${cls ? ` class="${cls}"` : ''}><b${/[◀▶▲▼]/.test(k) ? ' class="nav"' : ''}>${k}</b>${v}</span>`;   // setas ganham a classe .nav
+  /* 15.8 (user, 2026-12-02): the Nintendo layout's order, the face buttons last as Y, X, B, A
+     (B left of A, Y left of X); arrows, Fn and the rest first, as given (stable sort) */
+  const FACE = { Y: 1, X: 2, B: 3, A: 4 };
   const hints = (el, items) => {
+    items = items.slice().sort((p, q) => (FACE[p[0]] || 0) - (FACE[q[0]] || 0));
     const fi = items.findIndex(([k]) => k === 'Fn');
     const centred = FN.pos === 'centro' && fi >= 0;
     el.classList.toggle('fnc', centred);

@@ -4,8 +4,9 @@
 
 ## Regra de toda confirmação (usuário, 2026-11-17)
 - Em todo pedido de confirmação do sistema (launcher, menu do Lume, e o que vier), a opção
-  afirmativa (Sim, Desligar, ...) fica **em cima**, ou **à esquerda** quando as opções ficam lado
-  a lado. A opção segura (Não, Cancelar) fica embaixo ou à direita e **começa com o foco**.
+  afirmativa (Sim, Desligar, ...) fica **em cima**, ou **à direita** quando as opções ficam lado
+  a lado (decisão do usuário de 2026-12-02, pela posição do A no layout da Nintendo; antes era
+  à esquerda). A opção segura (Não, Cancelar) fica embaixo ou à esquerda e **começa com o foco**.
 
 ## Regra da ordem dos botões na tela (usuário, 2026-12-02)
 - Os botões físicos dos consoles seguem o **layout da Nintendo**: A à direita, B embaixo,
@@ -14,9 +15,10 @@
   launcher e do menu do Lume, e o que vier). Exemplo do rodapé: "◀▶ Navegar · B Voltar ·
   A Selecionar", em vez de "A Selecionar · B Voltar".
 - As setas (◀▶, ▲▼) e o Fn continuam antes dos botões de face.
-- **A decidir:** numa confirmação com as opções lado a lado, esta regra põe a afirmativa (A)
-  à direita, e a regra de confirmação acima a põe à esquerda. Hoje toda confirmação é
-  vertical (afirmativa em cima), então o conflito ainda não aparece em nenhuma tela.
+- Confirmação com as opções lado a lado: a afirmativa (A) à direita (decidido pelo usuário em
+  2026-12-02; a regra de confirmação acima foi ajustada). Hoje toda confirmação é vertical.
+- Ordem completa no rodapé: as setas, o Fn e os outros botões primeiro, na ordem da tela;
+  depois os botões de face na ordem Y, X, B, A.
 - Aplicação no código: tarefa 15.8 da change `launcher-adjustments`.
 
 ## Tela principal: Dock de consoles

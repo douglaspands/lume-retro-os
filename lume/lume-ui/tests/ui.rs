@@ -2310,8 +2310,11 @@ fn save_state_list_matches_the_prototype_ruler() {
     let chips: Vec<_> = cv.fills.iter().filter(|(r, col)| *col == a.theme.color("accent") && r.w < 30 && r.y > 430 && r.y < 448).map(|(r, _)| *r).collect();
     assert_eq!(chips.len(), 3, "A, X, B: {chips:?}");
     assert!(chips.iter().all(|r| near(r.y, 439.9 + 3.2 + (25.8 - 23.68) / 2.0) && r.bottom() <= 470), "{chips:?}");
-    let (l, r) = (t(&cv, "Navegar").x - 50, t(&cv, "Voltar").right());
+    // (15.8: the face buttons in the Nintendo order, X, B, A: "Iniciar" (A) is now the last)
+    let (l, r) = (t(&cv, "Navegar").x - 50, t(&cv, "Iniciar").right());
     assert!(((l + r) / 2 - 320).abs() <= 8, "{l} {r}");
+    let x_of = |s: &str| t(&cv, s).x;
+    assert!(x_of("Apagar") < x_of("Voltar") && x_of("Voltar") < x_of("Iniciar"), "X, B, A left to right");
     // nothing of the list is cut (the grid under it may cut its own names)
     assert!(!cv.clipped.iter().any(|s| s.starts_with("Slot")), "{:?}", cv.clipped);
 }
@@ -2795,6 +2798,27 @@ fn layouts_fit_three_resolutions() {
         assert!(canvas.clipped.is_empty(), "search {w}x{h}: cut {:?}", canvas.clipped);
         let _ = canvas.size();
     }
+}
+
+// ---- the button order of the Nintendo layout (launcher-adjustments 15.8) ----
+
+#[test]
+fn hints_follow_the_nintendo_layout_b_left_of_a() {
+    use lume_ui::app::order_hints;
+    let h = |v: &[&'static str]| v.iter().map(|b| (*b, b.to_string())).collect::<Vec<_>>();
+    let keys = |v: Vec<(&'static str, String)>| v.into_iter().map(|(b, _)| b).collect::<Vec<&'static str>>();
+    // arrows, Fn and the others first, as they came; then Y, X, B, A
+    assert_eq!(keys(order_hints(&h(&["◀▶", "A", "B"]))), ["◀▶", "B", "A"]);
+    assert_eq!(keys(order_hints(&h(&["A", "X", "B", "Y", "▲▼"]))), ["▲▼", "Y", "X", "B", "A"]);
+    assert_eq!(keys(order_hints(&h(&["◀▶", "A", "Fn"]))), ["◀▶", "Fn", "A"]);
+    // on a real screen: the list's footer has B before A
+    let c = card("hint-order", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    let x = |s: &str| cv.texts.iter().find(|(t, r)| t == s && r.y > 430).map(|(_, r)| r.x).unwrap();
+    assert!(x("Back") < x("Open"), "B left of A in the Settings footer");
 }
 
 // ---- the clock and "Set the time" (launcher-adjustments 3.3) ----

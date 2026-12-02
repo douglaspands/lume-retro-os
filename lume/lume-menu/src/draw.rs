@@ -380,7 +380,17 @@ pub fn draw_items(img: &mut Image, fonts: &Fonts, st: &MenuState, hints: (&str, 
             img.text(fonts, &fonts.regular, v, vs, vx, ry, row_h * s, if focused { ACCENT_FG } else { MUTED });
         }
     }
-    draw_hints(img, fonts, [first, ("B", hints.1)]);
+    draw_hints(img, fonts, footer(first, hints.1));
+}
+
+/// The footer's two hints in the Nintendo layout's order (launcher-adjustments 15.8): B left
+/// of A; the slot row's ◀▶ stays first, as the arrows of every footer.
+fn footer<'a>(first: (&'a str, &'a str), back: &'a str) -> [(&'a str, &'a str); 2] {
+    if first.0 == "A" {
+        [("B", back), first]
+    } else {
+        [first, ("B", back)]
+    }
 }
 
 /// The footer hints at the bottom, like the launcher's: a round badge with the button's
@@ -470,6 +480,12 @@ mod tests {
         let s = parse("Alpha\t21:40|End game|0").unwrap();
         assert_eq!((s.title.as_str(), s.time.as_deref()), ("Alpha", Some("21:40")));
         assert_eq!(parse("Alpha\t|End game|0").unwrap().time, None, "an empty time is none");
+    }
+
+    #[test]
+    fn footer_has_b_left_of_a_and_the_arrows_first() {
+        assert_eq!(footer(("A", "Escolher"), "Voltar"), [("B", "Voltar"), ("A", "Escolher")]);
+        assert_eq!(footer(("◀▶", "Trocar slot"), "Voltar"), [("◀▶", "Trocar slot"), ("B", "Voltar")]);
     }
 
     #[test]
