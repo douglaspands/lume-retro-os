@@ -82,6 +82,9 @@ pub struct Menu {
     lang: String,
     app: String,
     title: String,
+    /// the time at the right of the title ("21:40", launcher-adjustments 15.6): None when the
+    /// clock is off or the time was never set
+    clock: Option<String>,
 }
 
 impl Menu {
@@ -96,7 +99,13 @@ impl Menu {
             lang: lang.into(),
             app: app.into(),
             title: title.into(),
+            clock: None,
         }
+    }
+
+    /// The time for the header, set when the menu opens (None: no time).
+    pub fn set_clock(&mut self, clock: Option<String>) {
+        self.clock = clock;
     }
 
     pub fn is_open(&self) -> bool {
@@ -266,11 +275,17 @@ impl Menu {
         let title = if self.unresponsive {
             text(&self.lang, Text::NotResponding, &self.app)
         } else {
-            self.title.replace('|', "/")
+            self.title.replace('|', "/").replace('\t', " ")
         };
         match self.state {
             State::Closed => String::new(),
             State::List { focus } => {
+                // the time after a tab, drawn at the right by lume-menu; never in RetroArch's
+                // widget (the reserve) nor over "not responding"
+                let title = match &self.clock {
+                    Some(t) if !self.reserve && !self.unresponsive => format!("{title}\t{}", t.replace(['|', '\t'], " ")),
+                    _ => title,
+                };
                 let mut parts = vec![title];
                 parts.extend(self.items().into_iter().map(|i| self.label(i)));
                 parts.push(focus.to_string());
@@ -441,6 +456,32 @@ mod tests {
         m.nav(Nav::A);
         assert_eq!(m.draw_text(), "Reiniciar o jogo?|Sim|Não|1");
         assert!(Menu::new("en", "R", "A|B", false).title.contains('|'));
+    }
+
+    #[test]
+    fn the_time_after_the_title_only_in_the_systems_list() {
+        // launcher-adjustments 15.6: "name\tHH:MM", drawn at the right by lume-menu
+        let mut m = ra();
+        m.set_clock(Some("21:40".into()));
+        m.tap();
+        assert_eq!(m.draw_text(), "Alpha\t21:40|End game|Reset|0");
+        // not in the confirmation (its title is the question)
+        m.nav(Nav::A);
+        assert_eq!(m.draw_text(), "End the game?|Yes|No|1");
+        m.nav(Nav::B);
+        // not in RetroArch's widget (the reserve), not over "not responding"
+        m.set_reserve(true);
+        assert_eq!(m.draw_text(), "Alpha|End game|Reset|0");
+        m.set_reserve(false);
+        m.set_clock(None);
+        assert_eq!(m.draw_text(), "Alpha|End game|Reset|0", "clock off or never set: no time");
+        m.set_clock(Some("21:40".into()));
+        m.set_unresponsive();
+        assert!(!m.draw_text().contains('\t'));
+        // a tab in the game's name never reads as the time
+        let mut m = Menu::new("en", "R", "A\tB", false);
+        m.tap();
+        assert_eq!(m.draw_text(), "A B|End game|0");
     }
 
     #[test]

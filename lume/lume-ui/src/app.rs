@@ -919,6 +919,12 @@ impl<S: SystemAdapter> App<S> {
         self.screen == Screen::Settings && self.overlay.is_none() && self.set_rows().get(self.settings_focus) == Some(&SetRow::Card)
     }
 
+    /// The mark of a real time source (launcher-adjustments 3.2) on this card: the clock is
+    /// shown only with it. Read when the Display panel is drawn (one small file).
+    pub fn clock_was_set(&self) -> bool {
+        std::fs::read_to_string(self.dirs.storage.join("system/clock-set")).ok().and_then(|t| lume_core::clock::Mark::parse(&t)).is_some()
+    }
+
     fn card_markers(&self) -> PathBuf {
         self.dirs.storage.join("system/card")
     }
@@ -1674,7 +1680,7 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Language => (0..LANGUAGES.len()).map(PanelRow::Choice).collect(),
             SetRow::Theme => (0..self.themes.list().len()).map(PanelRow::Choice).collect(),
             SetRow::Volume | SetRow::Brightness => vec![PanelRow::Level],
-            SetRow::Display => vec![PanelRow::Toggle],
+            SetRow::Display => vec![PanelRow::Toggle, PanelRow::Toggle],
             // SSH over Wi-Fi (D18): the switch, then "Generate a new code" while it is on; the
             // rest of the Wi-Fi panel comes with group 12
             SetRow::Wifi if self.settings.ssh_wifi => vec![PanelRow::Toggle, PanelRow::Action],
@@ -1736,7 +1742,12 @@ impl<S: SystemAdapter> App<S> {
     fn adjust(&mut self, row: SetRow, dir: i32) {
         match row {
             SetRow::Display => {
-                self.settings.battery_percent = !self.settings.battery_percent;
+                // line 0 the battery's percent, line 1 "Show clock" (15.6)
+                if self.panel_focus == Some(1) {
+                    self.settings.show_clock = !self.settings.show_clock;
+                } else {
+                    self.settings.battery_percent = !self.settings.battery_percent;
+                }
                 self.save_settings();
             }
             SetRow::Wifi => {
@@ -3136,7 +3147,8 @@ impl<S: SystemAdapter> App<S> {
                 let name = self.themes.name(&self.settings.theme, &self.settings.language);
                 (self.tr("theme"), format!("‹{name} ›"))
             }
-            SetRow::Display => (self.tr("display"), self.tr(if self.settings.battery_percent { "on" } else { "off" })),
+            // two switches inside (15.6): no single value to show in the list
+            SetRow::Display => (self.tr("display"), String::new()),
             SetRow::Volume => (self.tr("volume"), pct("volume")),
             SetRow::Brightness => (self.tr("brightness"), pct("brightness")),
             SetRow::System => (self.tr("system"), String::new()),
@@ -3292,11 +3304,15 @@ impl<S: SystemAdapter> App<S> {
                 note = Some(("hint_adjust", true));
             }
             SetRow::Display => {
-                // one option for now: a line with its value, as the label/value lines
-                let value = self.tr(if self.settings.battery_percent { "on" } else { "off" });
-                line(self, c, y, &self.tr("battery_percent"), Some(&value), pill(0, false), false, false);
-                y += pitch;
-                note = Some(("hint_adjust", true));
+                // the switches as label/value lines: the battery's percent, then "Show clock"
+                // (launcher-adjustments 15.6, the clock's switch lives in "Display")
+                for (i, (key, on)) in [("battery_percent", self.settings.battery_percent), ("show_clock", self.settings.show_clock)].into_iter().enumerate() {
+                    let value = self.tr(if on { "on" } else { "off" });
+                    line(self, c, y, &self.tr(key), Some(&value), pill(i, false), false, false);
+                    y += pitch;
+                }
+                // without the mark of a real time source the clock stays hidden: say why
+                note = Some(if self.clock_was_set() { ("hint_adjust", true) } else { ("clock_never", false) });
             }
             SetRow::Wifi => {
                 let (_, value) = self.set_row_texts(row);

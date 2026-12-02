@@ -93,6 +93,11 @@ pub fn time_of_day(tm: &libc::tm) -> String {
     format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
 }
 
+/// The local time now, "hh:mm" (24 h), for the header of the Lume menu (15.6).
+pub fn clock_now() -> String {
+    time_of_day(&local(now()))
+}
+
 /// The slots of one game.
 #[derive(Debug, Clone)]
 pub struct Slots {

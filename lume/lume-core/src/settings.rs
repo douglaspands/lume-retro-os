@@ -17,6 +17,10 @@ pub struct Settings {
     pub theme: String,
     /// Display: the battery's percent next to its icon in the status bar
     pub battery_percent: bool,
+    /// Display: "Show clock" (launcher-adjustments 3.1, 15.6), on from the factory; the clock
+    /// still waits for the mark of a real time source (`clock::clock_was_set`). Read by
+    /// lume-ui and by lume-run (the time in the header of the Lume menu over a game).
+    pub show_clock: bool,
     /// Wi-Fi: SSH over the Wi-Fi network, key only (lume-launcher D18); off from the factory.
     /// The root service lume-ssh-wifi reads it from this file.
     pub ssh_wifi: bool,
@@ -24,7 +28,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { language: "en".into(), theme: String::new(), battery_percent: true, ssh_wifi: false }
+        Settings { language: "en".into(), theme: String::new(), battery_percent: true, show_clock: true, ssh_wifi: false }
     }
 }
 
@@ -181,6 +185,10 @@ mod tests {
         assert!(Settings::load(&p).battery_percent);
         std::fs::write(&p, "battery_percent = false\n").unwrap();
         assert!(!Settings::load(&p).battery_percent);
+        // the clock (launcher-adjustments 15.6): on unless the file says otherwise
+        assert!(Settings::load(&p).show_clock);
+        std::fs::write(&p, "show_clock = false\n").unwrap();
+        assert!(!Settings::load(&p).show_clock);
         // SSH over Wi-Fi: off unless the file says otherwise; saved as the service reads it
         assert!(!Settings::load(&p).ssh_wifi);
         Settings { ssh_wifi: true, ..Default::default() }.save(&p).unwrap();

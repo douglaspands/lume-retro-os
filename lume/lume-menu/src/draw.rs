@@ -47,6 +47,9 @@ pub mod px {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuState {
     pub title: String,
+    /// the time at the right of the title, muted (launcher-adjustments 15.6): the title comes
+    /// as `name\tHH:MM`; none without the tab
+    pub time: Option<String>,
     /// `label`, or `label\tvalue\thint` for a row with a value at its right and its own footer
     /// hint in place of A's while focused (the slot row: "◀ Slot 1 ▶", the date, "Change slot")
     pub items: Vec<String>,
@@ -125,7 +128,27 @@ pub fn parse(line: &str) -> Option<MenuState> {
     }
     let focus: usize = parts[parts.len() - 1].trim().parse().ok()?;
     let items: Vec<String> = parts[1..parts.len() - 1].iter().map(|s| s.to_string()).collect();
-    Some(MenuState { title: parts[0].to_string(), focus: focus.min(items.len() - 1), items })
+    let (title, time) = match parts[0].split_once('\t') {
+        Some((t, tm)) => (t.to_string(), Some(tm.trim().to_string()).filter(|tm| !tm.is_empty())),
+        None => (parts[0].to_string(), None),
+    };
+    Some(MenuState { title, time, focus: focus.min(items.len() - 1), items })
+}
+
+/// `s` cut with "…" to fit `max` at `size` (the whole text when it fits).
+fn fit(font: &fontdue::Font, s: &str, size: f32, max: f32) -> String {
+    if text_width(font, s, size) <= max {
+        return s.to_string();
+    }
+    let mut chars: Vec<char> = s.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let t = format!("{}…", chars.iter().collect::<String>().trim_end());
+        if text_width(font, &t, size) <= max {
+            return t;
+        }
+    }
+    "…".to_string()
 }
 
 pub struct Fonts {
@@ -282,6 +305,9 @@ pub fn text_width(font: &fontdue::Font, s: &str, size: f32) -> f32 {
 pub fn panel_rect(fonts: &Fonts, st: &MenuState, w: f32, h: f32) -> (f32, f32, f32, f32) {
     let s = h / 480.0;
     let mut content = text_width(&fonts.medium, &st.title, px::TITLE_SIZE * s);
+    if let Some(t) = &st.time {
+        content += px::VALUE_GAP * s + text_width(&fonts.regular, t, px::TITLE_SIZE * s);
+    }
     for i in &st.items {
         let (label, value, _) = cells(i);
         let mut iw = text_width(&fonts.regular, label, px::ITEM_SIZE * s);
@@ -312,7 +338,18 @@ pub fn draw_base(img: &mut Image, fonts: &Fonts, st: &MenuState) {
     img.dim(OVERLAY.1);
     let (x, y, pw, ph) = panel_rect(fonts, st, w, h);
     img.round_rect(x, y, pw, ph, px::PANEL_RADIUS * s, PANEL, 1.0);
-    img.text(fonts, &fonts.medium, &st.title, px::TITLE_SIZE * s, x + px::TEXT_X * s, y, px::TITLE_H * s, FG);
+    let size = px::TITLE_SIZE * s;
+    match &st.time {
+        // the time at the right, muted; a long name is cut with "…" before it
+        Some(t) => {
+            let tw = text_width(&fonts.regular, t, size);
+            let tx = x + pw - px::TEXT_X * s - tw;
+            let name = fit(&fonts.medium, &st.title, size, tx - px::VALUE_GAP * s - (x + px::TEXT_X * s));
+            img.text(fonts, &fonts.medium, &name, size, x + px::TEXT_X * s, y, px::TITLE_H * s, FG);
+            img.text(fonts, &fonts.regular, t, size, tx, y, px::TITLE_H * s, MUTED);
+        }
+        None => img.text(fonts, &fonts.medium, &st.title, size, x + px::TEXT_X * s, y, px::TITLE_H * s, FG),
+    }
     img.round_rect(x + px::ROW_INSET * s, y + px::TITLE_H * s - 1.0, pw - 2.0 * px::ROW_INSET * s, 1.0, 0.0, MUTED, 0.35);
 }
 
@@ -414,6 +451,8 @@ mod tests {
             let f = fontdue::Font::from_bytes(std::fs::read(p).ok()?, fontdue::FontSettings::default()).ok()?;
             Some(Fonts::new(f.clone(), f.clone(), f))
         })
+        // the fonts of the other tests (cache/tmp/fonts or LUME_TEST_FONTS)
+        .or_else(crate::bar::tests::fonts)
     }
 
     #[test]
@@ -426,6 +465,42 @@ mod tests {
         for bad in ["", "-", "A|1", "A|B|x"] {
             assert!(parse(bad).is_none(), "{bad:?}");
         }
+        assert_eq!(s.time, None);
+        // launcher-adjustments 15.6: the time after a tab in the title
+        let s = parse("Alpha\t21:40|End game|0").unwrap();
+        assert_eq!((s.title.as_str(), s.time.as_deref()), ("Alpha", Some("21:40")));
+        assert_eq!(parse("Alpha\t|End game|0").unwrap().time, None, "an empty time is none");
+    }
+
+    #[test]
+    fn time_at_the_right_of_the_title_and_a_long_name_cut() {
+        let Some(f) = fonts() else {
+            eprintln!("skipped: no Roboto on this host");
+            return;
+        };
+        let with = parse("Exemplo de Jogo (Rev 1)\t21:40|Encerrar jogo|Reiniciar|0").unwrap();
+        let without = parse("Exemplo de Jogo (Rev 1)|Encerrar jogo|Reiniciar|0").unwrap();
+        let (_, _, w1, _) = panel_rect(&f, &with, 640.0, 480.0);
+        let (_, _, w0, _) = panel_rect(&f, &without, 640.0, 480.0);
+        assert!(w1 > w0, "the panel makes room for the time: {w0} -> {w1}");
+        let mut buf = vec![0u8; 640 * 480 * 4];
+        let mut img = Image { px: &mut buf, w: 640, h: 480, pitch: 640 * 4 };
+        draw(&mut img, &f, &with, ("Escolher", "Voltar"), None);
+        let (x, y, pw, _) = panel_rect(&f, &with, 640.0, 480.0);
+        // some pixel of the time in the title line, in the last 70 px before the right margin,
+        // muted (never the title's white)
+        let right = (x + pw - 24.0) as usize;
+        let line: Vec<u32> = (right - 70..right).flat_map(|xx| (y as usize + 15..y as usize + 45).map(move |yy| (xx, yy))).map(|(xx, yy)| img.get(xx, yy)).collect();
+        assert!(line.iter().any(|&p| p != PANEL), "the time is drawn");
+        assert!(!line.contains(&FG), "the time is muted, not white");
+        // a name longer than the screen: cut with "…", the time still fits
+        let long = "Um Nome de Jogo Muito Comprido Que Nao Cabe Na Largura Da Tela De Jeito Nenhum";
+        let cut = fit(&f.medium, long, 22.4, 300.0);
+        assert!(cut.ends_with('…') && text_width(&f.medium, &cut, 22.4) <= 300.0, "{cut}");
+        assert_eq!(fit(&f.medium, "Alpha", 22.4, 300.0), "Alpha");
+        let st = parse(&format!("{long}\t21:40|Encerrar jogo|0")).unwrap();
+        let (_, _, pw, _) = panel_rect(&f, &st, 640.0, 480.0);
+        assert!(pw <= 640.0 - 32.0, "the panel stays on the screen");
     }
 
     #[test]

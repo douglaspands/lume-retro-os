@@ -1698,6 +1698,41 @@ fn display_option_hides_the_battery_percent() {
 }
 
 #[test]
+fn show_clock_switch_lives_in_display_with_the_never_set_note() {
+    // launcher-adjustments 15.6: "Show clock" is the second switch of Display, on from the
+    // factory; without the mark of a real time source the panel says the clock waits for it
+    let c = card("display-clock", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    assert!(a.settings.show_clock, "on by default");
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Display).unwrap();
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Battery percentage") && cv.has_text("Show clock"));
+    assert!(cv.texts.iter().any(|(t, r)| r.x > 280 && t.starts_with("The time has not been set yet")));
+    // into the panel, down to the clock: ◀▶ and A switch it, the battery's percent stays
+    press(&mut a, Action::A);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Right);
+    assert!(!a.settings.show_clock && a.settings.battery_percent);
+    press(&mut a, Action::A);
+    assert!(a.settings.show_clock);
+    press(&mut a, Action::Left);
+    let saved = app(&c, FakeSystem::default());
+    assert!(!saved.settings.show_clock, "saved on the card");
+    // with the mark (a real source set the time): the ◀▶ hint instead of the note
+    fs::write(c.root.join("storage/system/clock-set"), "manual 1795000000\n").unwrap();
+    assert!(a.clock_was_set());
+    let cv = draw_texts(&mut a);
+    assert!(!cv.texts.iter().any(|(t, _)| t.starts_with("The time has not been set yet")));
+    // the list shows no single value for Display (two switches inside)
+    press(&mut a, Action::B);
+    let cv = draw_texts(&mut a);
+    let display = cv.texts.iter().find(|(t, r)| t == "Display" && r.x < 280).map(|(_, r)| r.y).unwrap();
+    assert!(!cv.texts.iter().any(|(t, r)| r.x < 280 && r.y == display && (t == "On" || t == "Off")));
+}
+
+#[test]
 fn network_icons_next_to_the_battery_on_every_screen() {
     let c = card("netbar", 3, false);
     let mut a = app(&c, FakeSystem { batt: Some((82, false)), net: (true, true), ..Default::default() });

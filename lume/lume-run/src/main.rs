@@ -961,6 +961,9 @@ impl Run {
                 // the state items with the current slot; the system draws them (not the reserve)
                 self.refresh_slot_row(ov);
                 ov.menu.set_reserve(false);
+                // the time in the header (15.6): "Show clock" on and the time set by a real source
+                let settings = lume_core::settings::Settings::load(&lume_core::paths::card().join("settings.toml"));
+                ov.menu.set_clock((settings.show_clock && lume_core::clock::clock_was_set()).then(slots::clock_now));
                 let r = actions::pause(l.action("pause"), self.ra_port, pid, &log);
                 ov.paused = Some(r.paused);
                 if r.unresponsive {
