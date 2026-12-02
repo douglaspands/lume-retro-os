@@ -25,6 +25,7 @@
       cps1: capcom, cps2: capcom, cps3: capcom,
       neogeo: t('#0080bf', '#005e8c'),
       psx: t('#0070d1', '#005aa8'),
+      n64: nintendo, psp: t('#0070d1', '#005aa8'),   // psp-n64-portmaster 2.8
       love: t('#e74a99', '#aa1761'),
       ports: t('#AEB9C2', '#0F171E')
     }

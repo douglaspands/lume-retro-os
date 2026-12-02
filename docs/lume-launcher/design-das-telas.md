@@ -658,7 +658,7 @@ Protótipo: `prototipo/index.html`. O tema `lume` do protótipo (`temas/lume.js`
 - **Sem logotipos:** o protótipo mostra a sigla do catálogo (`abbr` do `systems.json`); nenhum arquivo de logo entra no repositório. Com um `catalog.js` local que tenha logos, o `<img>` ainda usa o `logo-filter` do tema e não a cor do sistema (a máscara pintada com `icon_fg` é do `lume-ui`, D6).
 - **Validação no protótipo** (como D6): chave fora das quatro vira aviso no console e é ignorada; cor inválida vira erro e a chave cai para a herdada.
 
-**Parâmetros da URL** (somados aos de cima; não são gravados): `&consoles=catalogo` mostra os 22 sistemas do catálogo da imagem (`lume-games` `systems.json`: id, nome e sigla, sem jogos reais) no lugar dos 4 de demonstração; `&dock=<id do sistema>` abre o Dock com o foco nele. Exemplos (servir a pasta `prototipo/` por HTTP):
+**Parâmetros da URL** (somados aos de cima; não são gravados): `&consoles=catalogo` mostra os sistemas do catálogo (24 desde a `psp-n64-portmaster` 2.8) da imagem (`lume-games` `systems.json`: id, nome e sigla, sem jogos reais) no lugar dos 4 de demonstração; `&dock=<id do sistema>` abre o Dock com o foco nele. Exemplos (servir a pasta `prototipo/` por HTTP):
 - Lume: `index.html?res=640x480&tema=lume&consoles=catalogo&dock=snes&idioma=pt-BR` (trocar `dock=` por `nes`, `megadrive`, `cps1`, `neogeo`, `psx`, `love`, `gba`).
 - Material escuro (comparação, uma cor só): `index.html?res=640x480&tema=material-escuro&consoles=catalogo&dock=snes&idioma=pt-BR`.
 - Idiomas: `&idioma=en` e `&idioma=es` (só o nome em foco, "24 juegos" e as dicas mudam; as siglas e as cores não). Outras telas: `&res=854x480` e `&res=720x720`.
@@ -1030,5 +1030,57 @@ A versão anterior, `fn=fim`, foi medida para a comparação acima (centro do Fn
 | Dica do Fn no meio da barra do Dock (pergunta 1) | sim |
 | Dica inteira ou só o círculo no centro (pergunta 2) | a dica inteira (`fnalvo=dica`) |
 | Escopo: só o Dock ou todas as telas (pergunta 3) | só o Dock (`fnescopo=dock`) |
+
+## Nintendo 64 e PSP no Dock e na lista de jogos (change `psp-n64-portmaster`, tarefa 2.8)
+
+Os dois sistemas novos do catálogo (`lume-games` `systems.json`: `n64` "Nintendo 64", sigla `N64`; `psp` "PlayStation Portable", sigla `PSP`) entram no Dock e na lista de jogos como os outros: tile com a sigla (a imagem não traz logo, D7), nome em foco e contagem embaixo, e o nome do sistema no cabeçalho da lista. O nome do sistema não é traduzido (como os demais); em en, pt e es mudam só "24 jogos/games/juegos" e as dicas.
+
+**Cores por tema** (`[systems.n64]` e `[systems.psp]`, as quatro chaves de sempre; no protótipo, `temas/lume.js` e `temas/lume-marcas.js`):
+
+| Tema | n64 (N64) | psp (PSP) | Fonte |
+| :--- | :--- | :--- | :--- |
+| Lume | `#e60012` / `#ffffff`, foco `#ffffff` / `#e60012` (contraste 4,80; tile/fundo 3,76) | `#0070d1` / `#ffffff`, foco `#ffffff` / `#0070d1` (4,95; 3,65) | n64: o vermelho Nintendo de www.nintendo.co.jp, como o gb (nenhum arquivo oficial do logo do Nintendo 64 com valor de cor foi lido); psp: o azul do logo PlayStation de www.playstation.com, como o psx (o mesmo critério dos Sega, que dividem o azul SEGA) |
+| Lume Marcas | sigla `#e60012` sobre `#1A252F` (3,24), foco `#b8000e` sobre `#4DB3FF` (3,02) | sigla `#0070d1` (3,14), foco `#005aa8` (3,04) | o par geral do Lume no tile, a cor da marca na sigla, os mesmos tons derivados de nes/gb e psx; logo só pela pasta `themes/lume-marcas/icons/` do cartão (`n64.color.png`, `psp.color.png`) |
+| Material escuro e claro | sem tabela: as cores gerais (`#2B2930`/`#E6E0E9`, foco `#4F378B`/`#EADDFF`; claro `#ECE6F0`/`#1D1B20`, foco `#EADDFF`/`#21005D`) | idem | como todos os sistemas nesses temas (seção "Dock com as cores de cada console") |
+| Modelo `_lume-original` | sem tabela (como os outros sistemas: o modelo só traz os tokens gerais) | idem | — |
+
+Um teste (`tests/unit/test_lume_theme_system_colors.py`) confere que todo sistema do catálogo tem tabela no Lume e no Lume Marcas e que os temas sem cor por sistema continuam sem nenhuma; um sistema novo no catálogo sem tabela falha o teste.
+
+**Parâmetros da URL** (servir a pasta `prototipo/` por HTTP; somados aos de cima): `&consoles=catalogo` agora lista os 24 sistemas (com `n64` e `psp` depois do `psx`); `&dock=n64|psp` abre o Dock com o foco neles; `&tela=lista` (novo) abre a lista de jogos do sistema em foco; `&relogio=b|c` muda o relógio de lugar; `&hora=14:35` congela a hora.
+
+| Tela | URL |
+| :--- | :--- |
+| Dock, foco no N64 (Lume) | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=n64&idioma=pt-BR&hora=14:35` |
+| Dock, foco no PSP (Lume) | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=psp&idioma=pt-BR&hora=14:35` |
+| Lista do PSP (Lume) | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=psp&tela=lista&idioma=pt-BR&hora=14:35` |
+| Lista do N64 (Lume) | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=n64&tela=lista&idioma=pt-BR&hora=14:35` |
+| Lista do PSP, relógio C | `index.html?res=640x480&tema=lume&consoles=catalogo&dock=psp&tela=lista&relogio=c&idioma=pt-BR&hora=14:35` |
+| Lume Marcas | trocar `tema=lume` por `tema=lume-marcas` |
+| Material | `tema=material-escuro` ou `tema=material-claro` |
+| Idiomas | `idioma=en` ou `idioma=es` |
+
+### Régua a 640x480
+
+Medido no protótipo a 640x480, escala 1:1 (janela de 672 x 630), em 2026-12-02, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage`, dividido pela escala; origem no canto superior esquerdo; 1em = 16 px). Navegador: Google Chrome headless pelo protocolo de depuração, script de apoio fora do git (`cache/tmp/2.8/ruler.js`). Conferido em **192 telas**: 4 temas (Lume, Lume Marcas, Material escuro e claro) × 3 idiomas × 4 sistemas (n64, psp e, para comparar, psx e gba) × 4 estados (Dock; lista com o relógio A, B e C). Nenhum erro de script, nada fora dos 640 × 480, nenhum título encostando na bateria nem no relógio. **Os quatro temas e os três idiomas dão os mesmos retângulos** (só as cores e o texto da contagem mudam).
+
+| Elemento | x | y | largura | altura | Observação |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Dock: item em foco (N64, PSP, PS1, GBA) | 233,6 | 88,3 | 172,8 | 172,8 | o mesmo de todos os sistemas |
+| Dock: sigla em foco | 271,8 / 275,8 / 276,9 | 141,4 | 96,4 / 88,5 / 86,1 | 66,6 | N64 / PSP / PS1 (GBA 102,4): cabem com folga no tile |
+| Dock: nome em foco | 16 | 305,4 | 608 | 38,6 | "PlayStation Portable" cabe em uma linha (o maior nome do catálogo) |
+| Dock: contagem | 16 | 347,4 | 608 | 31 | "24 jogos / games / juegos" |
+| Lista: título, relógio A (à direita) | 28 | 11,2 | 170,9 / 285,4 | 30,8 | Nintendo 64 / PlayStation Portable, inteiros (relógio em x 463,3, bateria em x 527,9) |
+| Lista: título, relógio B (à esquerda) | 94,1 | 11,2 | 170,9 / 285,4 | 30,8 | inteiros (relógio em x 28) |
+| Lista: título, relógio C (no meio) | 28 | 11,2 | 170,9 / **202,4** | 30,8 | o do PSP é cortado com reticências ("PlayStation …"), pela regra que já existe (`max-width: calc(50% - 3.2em)`); o "Game Boy Advance" já é cortado igual; relógio em x 295,4 |
+| Lista: contador | 0 | 416,5 | 640 | 23 | "1 / 24" |
+
+Pontos para a revisão:
+
+1. **Cores repetidas:** com a regra da tarefa 1.4 (cor só de logo oficial lido no site do fabricante), o N64 fica com o mesmo vermelho do NES e do GB, e o PSP com o mesmo azul do PS1, que fica ao lado dele no Dock. Se o usuário quiser os dois distintos, a saída é ler uma cor dos logos oficiais do Nintendo 64 (o cubo colorido) e do PSP, com a fonte no comentário do `theme.toml`, como na 14.1.
+2. **Título cortado com o relógio C:** "PlayStation Portable" vira "PlayStation …" na lista só com o relógio no meio, como o "Game Boy Advance"; o `lume-ui` precisa fazer o mesmo corte (o nome inteiro continua no Dock).
+3. **Modelo de tema:** o `_lume-original` não traz as tabelas `[systems.*]` do Lume (nem as dos sistemas antigos); um tema feito a partir dele pinta todos os sistemas com as cores gerais. Mantido assim.
+
+| Aprovação do usuário no navegador a 640x480 | pendente |
+| :--- | :--- |
 
 Voltar: [Visão geral](visao-geral.md)
