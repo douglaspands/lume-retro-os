@@ -25,6 +25,10 @@ retroarch.cfg input_player4_analog_dpad_mode
 opt:Gambatte gambatte_gb_bootloader
 opt:gpSP gpsp_bios
 opt:gpSP gpsp_boot_mode
+#
+# The GBA LCD ghosting (frame mixing) by default in gpSP (the user, 2026-12-01, the value they
+# had set for the gba folder on the GA36): it wins once over the "disabled" RetroArch saved.
+opt:gpSP gpsp_frame_mixing
 opt:Genesis Plus GX genesis_plus_gx_bios
 opt:PCSX-ReARMed pcsx_rearmed_bios
 opt:PCSX-ReARMed pcsx_rearmed_show_bios_bootlogo

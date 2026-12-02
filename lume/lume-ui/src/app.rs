@@ -248,7 +248,9 @@ enum SysItem {
     PowerOff,
 }
 
-const SYS_ITEMS: [SysItem; 4] = [SysItem::Settings, SysItem::Suspend, SysItem::Restart, SysItem::PowerOff];
+/// Power off first, Restart second (user, 2026-12-01, launcher-adjustments 15.2), then the rest
+/// in their old order.
+const SYS_ITEMS: [SysItem; 4] = [SysItem::PowerOff, SysItem::Restart, SysItem::Settings, SysItem::Suspend];
 
 /// Where the Settings opened by the system menu came from: B goes back there (screen and
 /// the sheet that was open).

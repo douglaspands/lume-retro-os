@@ -676,7 +676,10 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
     # the analog stick (D4) and the official BIOS with its opening (the user, 2026-11-20)
     assert entries == [("retroarch.cfg", k) for k in ANALOG_KEYS] + [
         ("opt:Gambatte", "gambatte_gb_bootloader"), ("opt:gpSP", "gpsp_bios"),
-        ("opt:gpSP", "gpsp_boot_mode"), ("opt:Genesis Plus GX", "genesis_plus_gx_bios"),
+        ("opt:gpSP", "gpsp_boot_mode"),
+        # the GBA LCD ghosting by default (the user, 2026-12-01)
+        ("opt:gpSP", "gpsp_frame_mixing"),
+        ("opt:Genesis Plus GX", "genesis_plus_gx_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo")]
     assert len(entries) == len(set(entries))
