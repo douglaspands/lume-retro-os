@@ -1122,28 +1122,33 @@ fn system_menu_over_an_open_sheet_keeps_it() {
 }
 
 #[test]
-fn system_menu_focus_starts_on_settings_and_wraps() {
+fn system_menu_focus_starts_on_power_off_and_wraps() {
+    // launcher-adjustments 15.2 (user, 2026-12-01): Power off, Restart, Settings, Suspend
     let c = card("sys-focus", 3, false);
     let mut a = app(&c, FakeSystem::default());
     fn_tap(&mut a);
-    // A on the first item opens the Settings
+    // A on the first item asks to power off
     press(&mut a, Action::A);
-    assert_eq!(a.screen, Screen::Settings);
-    // up from Settings wraps to Power off: its confirmation opens
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(cv.has_text("The device will be turned off."));
+    assert_eq!(a.exit, None);
+    // up from Power off wraps to Suspend: the request, no confirmation
     let mut b = app(&c, FakeSystem::default());
+    let dir = c.root.join("sleep-wrap");
+    fs::create_dir_all(&dir).unwrap();
+    b.sleep_dir = dir.clone();
     fn_tap(&mut b);
     press(&mut b, Action::Up);
     press(&mut b, Action::A);
-    let mut cv = FakeCanvas::new(640, 480);
-    b.draw(&mut cv);
-    assert!(cv.has_text("The device will be turned off."));
+    assert!(dir.join("suspend").is_file());
 }
 
 #[test]
 fn restart_and_power_off_confirmations_default_to_cancel_and_only_up_down_change_it() {
     let c = card("sys-confirm", 3, false);
     // (the item index, the exit code the action gives, the question)
-    for (downs, exit, ask) in [(2, Exit::Restart, "The device will restart."), (3, Exit::Shutdown, "The device will be turned off.")] {
+    for (downs, exit, ask) in [(1, Exit::Restart, "The device will restart."), (0, Exit::Shutdown, "The device will be turned off.")] {
         let mut a = app(&c, FakeSystem::default());
         fn_tap(&mut a);
         for _ in 0..downs {
@@ -1188,7 +1193,6 @@ fn confirmation_has_the_action_above_cancel_and_matches_the_prototype_ruler() {
     let mut a = app(&c, FakeSystem::default());
     fn_tap(&mut a);
     press(&mut a, Action::Down);
-    press(&mut a, Action::Down);
     press(&mut a, Action::A);
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
@@ -1223,8 +1227,9 @@ fn system_menu_sheet_matches_the_prototype_ruler() {
     // the first item in focus (the pill) 230.8 x 39.2 at (204.6, 179.1)
     let pill = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("sel_bg") && r.w > 100).map(|(r, _)| *r).unwrap();
     assert!(near(pill.x, 204.6) && near(pill.y, 179.1) && near(pill.w, 230.8) && near(pill.h, 39.2), "{pill:?}");
-    // the items every 39.2 (Suspend, Restart, Power off at 218.3, 257.5, 296.7 + the 7.6 of the text)
-    let items: Vec<(String, i32)> = ["Configurações", "Suspender", "Reiniciar", "Desligar"]
+    // the items every 39.2 (the 2nd to 4th at 218.3, 257.5, 296.7 + the 7.6 of the text);
+    // the order of 15.2: Power off, Restart, Settings, Suspend
+    let items: Vec<(String, i32)> = ["Desligar", "Reiniciar", "Configurações", "Suspender"]
         .iter()
         .map(|s| (s.to_string(), cv.texts.iter().filter(|(t, r)| t == s && r.x > 200 && r.y > 170).map(|(_, r)| r.y).min().unwrap_or_else(|| panic!("{s}"))))
         .collect();
@@ -1346,8 +1351,9 @@ fn suspend_item_writes_the_request_without_a_confirmation_and_closes_the_menu() 
     let dir = c.root.join("sleep");
     fs::create_dir_all(&dir).unwrap();
     a.sleep_dir = dir.clone();
+    // Suspend is the last item (15.2): Up wraps to it
     fn_tap(&mut a);
-    press(&mut a, Action::Down);
+    press(&mut a, Action::Up);
     press(&mut a, Action::A);
     assert!(dir.join("suspend").is_file());
     assert_eq!(a.exit, None);
@@ -1356,7 +1362,7 @@ fn suspend_item_writes_the_request_without_a_confirmation_and_closes_the_menu() 
     assert!(!cv.has_text("System menu"), "the menu closed");
     // a second one while the first waits makes nothing new and does not fail
     fn_tap(&mut a);
-    press(&mut a, Action::Down);
+    press(&mut a, Action::Up);
     press(&mut a, Action::A);
     assert!(dir.join("suspend").is_file());
 }
@@ -1371,6 +1377,8 @@ fn settings_from_the_menu_and_b_back_to_the_grid_and_to_a_sheet() {
     press(&mut a, Action::Down);
     let name = a.focused_name().unwrap();
     fn_tap(&mut a);
+    press(&mut a, Action::Down); // Settings is third (15.2)
+    press(&mut a, Action::Down);
     press(&mut a, Action::A);
     assert_eq!(a.screen, Screen::Settings);
     assert_eq!(a.settings_focus, 0);
@@ -1382,6 +1390,8 @@ fn settings_from_the_menu_and_b_back_to_the_grid_and_to_a_sheet() {
     press(&mut a, Action::A);
     assert!(a.overlay_open());
     fn_tap(&mut a);
+    press(&mut a, Action::Down); // Settings is third (15.2)
+    press(&mut a, Action::Down);
     press(&mut a, Action::A);
     assert_eq!(a.screen, Screen::Settings);
     assert!(!a.overlay_open(), "the sheet waits behind the Settings");
@@ -1394,6 +1404,8 @@ fn settings_from_the_menu_and_b_back_to_the_grid_and_to_a_sheet() {
     press(&mut a, Action::B);
     assert_eq!(a.screen, Screen::Dock);
     fn_tap(&mut a);
+    press(&mut a, Action::Down); // Settings is third (15.2)
+    press(&mut a, Action::Down);
     press(&mut a, Action::A);
     assert_eq!(a.screen, Screen::Settings);
     press(&mut a, Action::B);

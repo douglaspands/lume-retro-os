@@ -63,7 +63,11 @@ menu do sistema da `device-fixes` já mesclado.
 | 13.2 | 13.1 | — | AG | opus | 3 | J1, J2 |
 | 14.1 | 1.4 | USUARIO | AG+PR | opus | 2 | J1, J2 |
 | 14.2 | 14.1, 2.2 | USUARIO | AG+PR | opus | 3 | J1, J2 |
-| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 7.3, 7.4, 8.2, 9.1, 10.1, 11.2, 12.2, 12.3, 13.2, 14.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
+| 15.1 | — | — | AG | opus | 2 | J1, J2 |
+| 15.2 | — | — | AG | opus | 2 | J1, J2 |
+| 15.3 | — | USUARIO | AG+PR | opus | 2 | |
+| 15.4 | 15.3 | — | AG | opus | 3 | J1, J2 |
+| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 7.3, 7.4, 8.2, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 13.2, 14.2, 15.1, 15.2, 15.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
 
@@ -170,6 +174,13 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 
 - [x] 14.1 Tema Lume: `[systems.*]` para os sistemas do catálogo que ainda não têm cor: gb, gbc, gba, pcengine, pcenginecd e atari2600 na cor da marca (fonte anotada em comentário, como na 1.4: guia de marca ou logo oficial; cor não confirmada fica marcada como tal), arcade e ports (sem marca) com uma cor própria do Lume; contraste sigla/tile de 3:1 no mínimo (teste da 1.4); o `temas/lume.js` do protótipo igual ao `theme.toml`; a tabela "Cores por sistema" do `design-das-telas.md` com as linhas novas. Verificação: testes do tema (Rust e protótipo) e o usuário aprova no navegador (`&consoles=catalogo`, aprovação anotada com a data). **Aprovada pelo usuário em 2026-12-01** (gb `#e60012`, gbc `#009494`, gba `#13007c`, pcengine e pcenginecd `#ee3c20`, atari2600 `#e41b23`, arcade e ports na paleta do Lume).
 - [ ] 14.2 Tema "Lume Marcas" (id `lume-marcas`; en "Lume Brands", es "Lume Marcas"), na imagem ao lado do Lume, que continua o padrão: herda do Lume, com os tiles no azul geral do Lume (sem o fundo colorido por console) e a sigla na cor da marca de cada sistema (tom mais claro da mesma marca quando a cor não dá 3:1 no tile azul, anotado); os logos reais vêm só do cartão, em `ROMS/themes/lume-marcas/icons/<sistema>.color.png` (o usuário coloca; nenhum logo de fabricante no repositório nem na imagem, D7), e um sistema sem logo no cartão mostra a sigla; o `LEIA-ME-temas.txt` explica onde pôr os logos desse tema; o protótipo mostra o tema (`tema=lume-marcas`, com as siglas) e um `catalog.js` local com logos continua fora do git. Verificação: testes de tela (tema carrega, herança, sigla na cor da marca, logo `.color.png` do cartão no lugar da sigla, sistema sem logo com a sigla, contraste), três idiomas no nome do tema, régua igual à do Dock; o usuário aprova no navegador; no aparelho, J1 com logos do usuário no cartão. Feito (2026-12-01): `themes/lume-marcas/theme.toml` (herda do `lume`; cada sistema com as quatro chaves: tile geral `#1A252F`/`#4DB3FF`, sigla na cor da marca ou tom derivado anotado), logos do cartão em `ROMS/system/lume/themes/lume-marcas/icons/` (pasta só com `icons/`, já suportada), `LEIA-ME-temas.txt`, `temas/lume-marcas.js` e `th_lume-marcas` no protótipo, tabela e URLs em `design-das-telas.md`; testes Rust (tema, herança, nomes, logo sintético no lugar da sigla, régua do Dock) e Python (contraste, tons derivados, tile geral). A cor por sistema no Dock do `lume-ui` veio com a 2.1 (mesclada em 2026-12-01). **Aprovado pelo usuário no navegador em 2026-12-01** (piso de contraste de 3:1 mantido); falta o J1.
+
+## 15. Ajustes pedidos pelo usuário em 2026-12-01
+
+- [ ] 15.1 gpSP com a mistura de quadros (o rastro do LCD do GBA) por padrão: `gpsp_frame_mixing = "enabled"` no `gpSP.opt` de fábrica e na lista `new-defaults` (vence uma vez o "disabled" que o RetroArch gravou nos cartões antigos); é o valor que o usuário pôs na pasta `gba` no GA36. Verificação: `tests/unit/test_retroarch_cfg.py`; no aparelho, o `gpSP.opt` do cartão com `enabled` depois do build (J1, J2). Feito (2026-12-01, branch `la/15.1`, falta a prova no aparelho).
+- [ ] 15.2 Menu do sistema com Desligar em primeiro e Reiniciar em segundo, depois Configurações e Suspender (`SYS_ITEMS`, `lume-ui/src/app.rs`; o foco abre no Desligar, que pede confirmação com o Cancelar em foco). Verificação: testes do `lume-ui` (ordem, régua, confirmações, Suspender pelo ▲ que dá a volta); protótipo `engine.js`; J1, J2. Feito (2026-12-01, branch `la/15.1`, falta a prova no aparelho).
+- [ ] 15.3 Protótipo do painel do Cartão: (a) "Otimizar agora" abre uma confirmação (Sim em cima, Não em foco) para reiniciar e fazer a otimização completa no boot (TRIM e a verificação do sistema de arquivos); (b) sai o "Verificar no próximo boot"; (c) item novo "Expandir a partição de jogos até o fim do cartão" (só quando há espaço livre depois da `ROMS`; o caminho técnico segue a decisão do usuário, ver P-128 (b): o exFAT não tem redimensionamento no Linux). Verificação: o usuário aprova no navegador.
+- [ ] 15.4 Código do 15.3 (`lume-ui` painel do Cartão, `cardreq`, initramfs). Verificação: testes do `lume-ui` e do initramfs; J1, J2.
 
 ## 4. Build e provas nos consoles
 

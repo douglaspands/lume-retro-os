@@ -617,7 +617,7 @@
 
   /* ------------------------------------------------------------ Menu do sistema pelo Fn (4.1, D19) */
   /* own layer (S.fnm), drawn above any screen or sheet; closing it leaves everything below as it was. D8: only up/down move the focus. */
-  const SYS_ITEMS = ['set', 'sleep', 'reboot', 'power'];
+  const SYS_ITEMS = ['power', 'reboot', 'set', 'sleep'];   // 15.2 (user, 2026-12-01): Power off first, Restart second
   const sysLabel = k => (k === 'set' ? t('set') : k === 'sleep' ? t('sleep') : k === 'reboot' ? t('reboot') : t('yes'));
   const OVL = [['kb', '#o-kb'], ['text', '#o-text'], ['view', '#o-view'], ['menu', '#o-menu']];
   function renderSys() {
