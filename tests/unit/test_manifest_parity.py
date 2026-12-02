@@ -13,6 +13,7 @@ import re
 
 import pytest
 
+from lume_tool import packages
 from lume_tool.paths import REPO_ROOT, out_dir
 
 # the VM's Mesa is the local build with virgl (aports/mesa, arch x86_64)
@@ -59,13 +60,30 @@ def test_mesa_variant_is_only_on_the_vm():
     assert re.search(r'^arch="x86_64"$', apkbuild, re.M)
 
 
+def _arch_fragment(name: str) -> bool:
+    """A package of ours built per architecture (not noarch): its pkgrel counts the builds of
+    that architecture, and a fragment build of one console moves only its own counter, so the
+    same source can be r47 on aarch64 and r62 on armv7."""
+    apkbuild = REPO_ROOT / "aports" / name / "APKBUILD"
+    return apkbuild.exists() and not packages.is_noarch_aport(apkbuild)
+
+
 def test_userland_packages_match_in_name_and_version():
     manifests = {t: _manifest(t) for t in TARGETS}
     for name in _listed(REPO_ROOT / "rootfs/packages.txt"):
         versions = {t: m.get(name) for t, m in manifests.items()}
         assert all(versions.values()), f"{name} missing: {versions}"
-        if not HW_VARIANTS.match(name):
-            assert len(set(versions.values())) == 1, f"{name} differs: {versions}"
+        if HW_VARIANTS.match(name):
+            continue
+        if _arch_fragment(name):
+            versions = {t: re.sub(r"-r\d+$", "", v) for t, v in versions.items()}
+        assert len(set(versions.values())) == 1, f"{name} differs: {versions}"
+
+
+def test_arch_fragment_compares_pkgver_only():
+    assert _arch_fragment("lume-launcher") and _arch_fragment("retroarch")
+    assert not _arch_fragment("lume-games")      # noarch: one .apk for every console
+    assert not _arch_fragment("busybox-openrc")  # Alpine's
 
 
 def test_every_catalog_core_is_in_both_images():
