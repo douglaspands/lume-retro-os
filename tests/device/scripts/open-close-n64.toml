@@ -1,0 +1,33 @@
+description = "Opens the first Nintendo 64 game from the launcher (parallel_n64_lume, Rice), lets it run, closes it with Fn+Start and checks the game ended OK (no game is named)."
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open the first n64 game"
+type = "open_game"
+system = "n64"
+position = 1
+
+[[step]]
+name = "the core runs in RetroArch"
+type = "sh"
+command = '''for i in $(seq 1 30); do pidof retroarch >/dev/null && grep -q parallel_n64_lume /proc/$(pidof retroarch | cut -d' ' -f1)/maps && exit 0; sleep 1; done; exit 1'''
+timeout = 40
+
+[[step]]
+name = "let it run"
+type = "sh"
+command = "sleep 30"
+timeout = 40
+
+[[step]]
+name = "close the game"
+type = "close_game"
+
+[[step]]
+name = "the game ended OK (the event comes during close_game, so it is looked up)"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | tail -n 30 | grep -q ' game OK n64 retroarch parallel_n64_lume exit=0 end=' '''
