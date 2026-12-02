@@ -13,6 +13,10 @@ lume-devmem
 #libretro-mame2000-cyclone-lume
 #libretro-mame2003-plus-cyclone-lume
 
+# The setuid helper that opens glibc PortMaster ports on the glibc base slot (psp-n64-portmaster
+# D6); consoles only, the vm has no base
+lume-glibc
+
 # Firmware of the USB Wi-Fi and Bluetooth dongles (usb-device-access D9, D10): Realtek rtw88
 # (RTL8821CU) and rtl8xxxu, Atheros ath9k_htc, Realtek Bluetooth (no MediaTek: 28 MiB).
 # The same list as the R36S; the vm has no dongle.

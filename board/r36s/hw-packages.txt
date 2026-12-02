@@ -5,6 +5,10 @@
 # The gamepad out of the buttons and sticks is lume-input, common to every target
 # (rootfs/packages.txt, lume-launcher D8), with the r36s profile.
 
+# The setuid helper that opens glibc PortMaster ports on the glibc base slot (psp-n64-portmaster
+# D6); consoles only, the vm has no base
+lume-glibc
+
 # Firmware of the USB Wi-Fi and Bluetooth dongles (usb-device-access D9, D10): Realtek rtw88
 # (RTL8821CU) and rtl8xxxu, Atheros ath9k_htc, Realtek Bluetooth (no MediaTek: 28 MiB).
 # The same list as the GA36; the vm has no dongle.
