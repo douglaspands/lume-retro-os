@@ -372,7 +372,9 @@ s12() { echo "$1" | cut -c1-12; }
 SB=$(sha b); SR=$(sha c); SC=$(sha f)
 SL=$(sha d); SM=$(sha e)      # lume and modules of the previous set (SLOTS.old)
 SL2=$(sha 9); SM2=$(sha 8)    # lume and modules of the new set (SLOTS)
-# manifest of ga36 with lume $1, modules $2 and build id $3 (a reserved core line too)
+SG=$(sha a)                   # the glibc base of the ports (psp-n64-portmaster D5)
+# manifest of ga36 with lume $1, modules $2 and build id $3 (a reserved core line and the
+# glibc base slot too: neither is mounted at boot)
 manifest() {
 	printf '%s\n' "lume-slots 1" "build $3" "console ga36" \
 		"slot base slot/base-$(s12 $SB) $SB 1000 -" \
@@ -383,7 +385,8 @@ manifest() {
 		"pkg lume lume-core 1.0-r3" \
 		"slot modules slot/modules-$(s12 $2) $2 4000 -" \
 		"slot core-snes9x slot/core-snes9x-$(s12 $SC) $SC 5000 base=$SB,runtime=$SR" \
-		"end 5 4"
+		"slot glibc slot/glibc-$(s12 $SG) $SG 6000 -" \
+		"end 6 4"
 }
 # BOOT at $W/sb: both slot sets, both manifests, and the old SYSTEM + modules of an old card
 mkcard() {
@@ -391,7 +394,7 @@ mkcard() {
 	rm -rf "$W/sb"
 	mkdir -p "$W/sb/ga36/slot"
 	for f in base-$(s12 $SB) runtime-$(s12 $SR) lume-$(s12 $SL) lume-$(s12 $SL2) \
-		core-snes9x-$(s12 $SC); do
+		core-snes9x-$(s12 $SC) glibc-$(s12 $SG); do
 		: > "$W/sb/ga36/slot/$f"
 	done
 	echo "$RUNNING" > "$W/sb/ga36/slot/modules-$(s12 $SM)"
@@ -440,6 +443,8 @@ set_calls "$SL2" "$SM2" > "$W/want"
 check "set: mounts lume:runtime:base + RAM layer + modules slot" '[ $RC -eq 0 ] && same "$MLOG" "$W/want"'
 check "set: modules of the slot on /lib/modules" '[ -d "$W/root/lib/modules/$RUNNING" ]'
 check "set: no core slot mounted" '! grep -q core- "$MLOG"'
+check "set: the glibc slot is never mounted" '! grep -q glibc "$MLOG" && [ ! -e "$W/s/glibc" ]'
+check "set: the glibc slot is not in the boot log" '! grep -q glibc "$W/rlog"'
 printf '%s\n' \
 	"lume: slots: ga36/SLOTS (build 20261117-010000)" \
 	"lume: slot base: ga36/slot/base-$(s12 $SB) (packages: 2)" \

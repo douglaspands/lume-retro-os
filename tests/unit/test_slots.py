@@ -18,6 +18,12 @@ from lume_tool.paths import REPO_ROOT
 MiB = 2**20
 
 
+@pytest.fixture(autouse=True)
+def _own_cache(tmp_path, monkeypatch):
+    # the glibc base of a real build cache never reaches these tests
+    monkeypatch.setenv("LUME_CACHE", str(tmp_path / "cache"))
+
+
 def _z(data: bytes) -> str:
     return "Q1" + base64.b64encode(hashlib.sha1(data).digest()).decode()
 
@@ -341,6 +347,95 @@ def test_the_slots_of_a_console_have_a_limit(tmp_path):
         slots.write_slot_set("ga36", "1", sdir, big, limit_mib=1)
     assert not (sdir / "SLOTS").exists()
     assert slots.CONSOLE_SLOTS_LIMIT_MIB == 448
+
+
+# --- the glibc base slot of the ports (psp-n64-portmaster D5) ----------------------------
+
+def test_glibc_base_image_per_console(tmp_path):
+    cache = tmp_path / "cache"
+    assert slots.glibc_base_image("ga36") == cache / "glibc/armhf/glibc-armhf.squashfs"
+    assert slots.glibc_base_image("r36s") == cache / "glibc/arm64/glibc-arm64.squashfs"
+    assert slots.glibc_base_image("vm") is None
+    assert slots.GLIBC_SLOT_LIMIT_MIB == 128
+
+
+def test_the_glibc_slot_is_listed_and_outside_the_system_sum(tmp_path):
+    tar = _rootfs(tmp_path / "rootfs.tar")
+    sdir = tmp_path / "slots"
+    slots.build_overlay_slots(tar, sdir, "-a", GROUPS, squash=_fake_squash)
+    mod = _modules(tmp_path / "m", b"x" * (MiB // 2))
+    glibc = _modules(tmp_path / "glibc.squashfs", b"g" * (MiB // 2 + 1))
+    # the system slots fit in 1 MiB; with the glibc slot they would not: it is not counted
+    ss = slots.write_slot_set("ga36", "1", sdir, mod, glibc_image=glibc, limit_mib=1)
+    assert [s.name for s in ss.slots] == ["base", "runtime", "lume", "modules", "glibc"]
+    g = ss.get("glibc")
+    assert g.file == f"slot/glibc-{g.sha256[:12]}" and g.lower == () and g.packages == ()
+    assert g.sha256 == manifests.sha256_file(glibc) and g.size == glibc.stat().st_size
+    assert (sdir / Path(g.file).name).read_bytes() == glibc.read_bytes()
+    assert not g.is_system and all(s.is_system for s in ss.slots if s.name != "glibc")
+    text = (sdir / "SLOTS").read_text()
+    assert f"slot glibc slot/glibc-{g.sha256[:12]} {g.sha256} {g.size} -\n" in text
+    assert text.splitlines()[-1].startswith("end 5 ")
+    assert manifests.read_slots(sdir / "SLOTS") == ss
+    # the push and the image send it like the other slot files
+    assert slots.boot_files("ga36", sdir)[f"ga36/{g.file}"] == sdir / Path(g.file).name
+    # a set without the base drops the file of the old one
+    ss2 = slots.write_slot_set("ga36", "2", sdir, mod)
+    assert "glibc" not in {s.name for s in ss2.slots}
+    assert not list(sdir.glob("glibc-*"))
+
+
+def test_the_glibc_slot_has_its_own_limit(tmp_path):
+    tar = _rootfs(tmp_path / "rootfs.tar")
+    sdir = tmp_path / "slots"
+    slots.build_overlay_slots(tar, sdir, "-a", GROUPS, squash=_fake_squash)
+    big = _modules(tmp_path / "glibc.squashfs", b"g" * (MiB + 1))
+    with pytest.raises(slots.SlotsTooLargeError,
+                       match=r"glibc slot of r36s takes 1\.0 MiB, above its 1 MiB limit"):
+        slots.write_slot_set("r36s", "1", sdir, _modules(tmp_path / "m"), glibc_image=big,
+                             glibc_limit_mib=1)
+    assert not (sdir / "SLOTS").exists()
+    assert not list(sdir.glob("glibc-*"))
+
+
+def _glibc_setup(tmp_path, monkeypatch):
+    from lume_tool import kernel_packages, rootfs
+
+    out = tmp_path / "ga36"
+    monkeypatch.setattr(rootfs, "target_out", lambda target: out)
+    out.mkdir()
+    _rootfs(out / "rootfs.tar")
+    _modules(kernel_packages.modules_image(out))
+    real = slots.build_overlay_slots
+    monkeypatch.setattr(slots, "build_overlay_slots",
+                        lambda tar, sdir, options, **kw: real(tar, sdir, options,
+                                                              squash=_fake_squash, **kw))
+    return out
+
+
+def test_build_without_the_glibc_base_skips_the_slot(tmp_path, monkeypatch, capsys):
+    from lume_tool import build, version
+    from lume_tool.targets import TARGETS
+
+    out = _glibc_setup(tmp_path, monkeypatch)
+    build.build_console_slots(TARGETS["ga36"], version.current())
+    ss = manifests.read_slots(out / manifests.SLOTS_DIR / "SLOTS")
+    assert "glibc" not in {s.name for s in ss.slots}
+    assert ("ga36: glibc slot skipped: the glibc base is not built yet (no "
+            f"{tmp_path / 'cache/glibc/armhf/glibc-armhf.squashfs'})") in capsys.readouterr().out
+
+
+def test_build_puts_the_glibc_base_of_the_console_arch_in_the_set(tmp_path, monkeypatch):
+    from lume_tool import build, version
+    from lume_tool.targets import TARGETS
+
+    out = _glibc_setup(tmp_path, monkeypatch)
+    _modules(tmp_path / "cache/glibc/arm64/glibc-arm64.squashfs", b"aarch64 base")
+    armhf = _modules(tmp_path / "cache/glibc/armhf/glibc-armhf.squashfs", b"armhf base")
+    build.build_console_slots(TARGETS["ga36"], version.current())
+    g = manifests.read_slots(out / manifests.SLOTS_DIR / "SLOTS").get("glibc")
+    assert g.sha256 == manifests.sha256_file(armhf)
+    assert (out / manifests.SLOTS_DIR / Path(g.file).name).read_bytes() == b"armhf base"
 
 
 def test_slot_set_without_overlay_slots_is_refused(tmp_path):

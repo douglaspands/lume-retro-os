@@ -10,9 +10,12 @@
 #   ...
 #   end <number of slot lines> <number of pkg lines>
 #
-# Slots in fixed order: base, runtime, lume, modules, then core-* by name. <lower> is
-# "-" or "<slot>=<sha256>,..." (the slots below it was built against; they must be the
+# Slots in fixed order: base, runtime, lume, modules, then core-* and glibc by name. <lower>
+# is "-" or "<slot>=<sha256>,..." (the slots below it was built against; they must be the
 # ones of this set). Without the end line, or with other counts, the file is truncated.
+# The init never mounts core-* (P-80) nor glibc (the glibc base of the ports, mounted by
+# lume-glibc only while a glibc port runs; psp-n64-portmaster D5): their files must only
+# be on BOOT, like every slot of the set.
 # The sha256 of the slot files is not read at boot (the push checks it before the swap);
 # only their presence is.
 
@@ -39,7 +42,8 @@ NR == 3 {
 ended { bad("line " NR ": text after the end line") }
 $1 == "slot" && NF == 6 && $0 == $1 " " $2 " " $3 " " $4 " " $5 " " $6 {
 	n = $2
-	if (n !~ /^(base|runtime|lume|modules|core-[a-z0-9][a-z0-9_.+-]*)$/) bad("line " NR ": bad slot name")
+	if (n !~ /^(base|runtime|lume|modules|glibc|core-[a-z0-9][a-z0-9_.+-]*)$/) bad("line " NR ": bad slot name")
+	if (n == "glibc" && $6 != "-") bad("line " NR ": slot glibc has lower slots")
 	if (!hex64($4)) bad("line " NR ": bad sha256 of slot " n)
 	if ($3 != "slot/" n "-" substr($4, 1, 12)) bad("line " NR ": slot " n " has file " $3)
 	if ($5 !~ /^[0-9]+$/) bad("line " NR ": bad size of slot " n)
@@ -132,7 +136,7 @@ slots_pick() {
 #   overlay  base, runtime, lume: the lowerdirs of the root in mount order (bottom first)
 #   modules  the kernel modules slot
 #   cores    the core-* slots, by name (mounted after the frontend, not at boot)
-#   all      every slot, in manifest order (the default)
+#   all      every slot, in manifest order (the default; glibc included, never mounted)
 slots_list() {
 	local dir
 	dir=$(dirname "$2")

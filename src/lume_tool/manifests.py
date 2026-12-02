@@ -80,12 +80,18 @@ def _read(path: Path) -> str:
 #   pkg lume lume-core 1.0-r3
 #   slot modules slot/modules-... <sha256> <bytes> -
 #   slot core-snes9x slot/core-snes9x-... <sha256> <bytes> base=<sha256>,runtime=<sha256>
-#   end 5 2
+#   slot glibc slot/glibc-... <sha256> <bytes> -
+#   end 6 2
 #
 # Fields are separated by one space and never hold whitespace. The order of the slots is
-# fixed (base, runtime, lume, modules, then core-* by name): the overlay mounts base,
-# runtime and lume in that order (lume on top). `end <slots> <pkg lines>` closes the file:
-# without it, or with other counts, the manifest is truncated.
+# fixed (base, runtime, lume, modules, then core-* and glibc by name): the overlay mounts
+# base, runtime and lume in that order (lume on top). `end <slots> <pkg lines>` closes the
+# file: without it, or with other counts, the manifest is truncated.
+#
+# Optional slots, never mounted by the init: core-* (P-80) and glibc, the glibc base of the
+# PortMaster ports (psp-n64-portmaster D5), mounted by lume-glibc at /opt/lume-glibc only
+# while a glibc port runs. The glibc slot is outside the system sum (448 MiB) with its own
+# limit (slots.GLIBC_SLOT_LIMIT_MIB) and has no lower slots.
 
 SLOTS_MAGIC = "lume-slots"
 SLOTS_FORMAT = 1
@@ -95,9 +101,10 @@ SLOTS_NEW = "SLOTS.new"
 SLOTS_DIR = "slot"  # not "slots": FAT is case-insensitive and <console>/SLOTS is the manifest
 OVERLAY_SLOTS = ("base", "runtime", "lume")          # mount order, bottom to top
 REQUIRED_SLOTS = (*OVERLAY_SLOTS, "modules")
+GLIBC_SLOT = "glibc"        # the glibc base of the ports: listed, never mounted at boot
 _FIXED_RANK = {"base": 0, "runtime": 1, "lume": 2, "modules": 3}
 
-_SLOT_NAME = re.compile(r"^(base|runtime|lume|modules|core-[a-z0-9][a-z0-9_.+-]*)$")
+_SLOT_NAME = re.compile(r"^(base|runtime|lume|modules|glibc|core-[a-z0-9][a-z0-9_.+-]*)$")
 _WORD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+~-]*$")   # build id, console, package, version
 _CONSOLE = re.compile(r"^[a-z0-9]+$")
 
@@ -126,6 +133,11 @@ class Slot:
     @property
     def is_core(self) -> bool:
         return self.name.startswith("core-")
+
+    @property
+    def is_system(self) -> bool:
+        """Counted in the system sum of the console (every slot but the glibc base)."""
+        return self.name != GLIBC_SLOT
 
 
 @dataclass(frozen=True)
@@ -176,6 +188,8 @@ def validate_slots(ss: SlotSet) -> None:
             raise ManifestError(f"SLOTS: slot {s.name}: bad sha256 {s.sha256!r}")
         if not isinstance(s.size, int) or isinstance(s.size, bool) or s.size < 0:
             raise ManifestError(f"SLOTS: slot {s.name}: bad size {s.size!r}")
+        if s.name == GLIBC_SLOT and s.lower:
+            raise ManifestError(f"SLOTS: slot {GLIBC_SLOT} has no lower slots")
         lower_names = [n for n, _ in s.lower]
         if len(set(lower_names)) != len(lower_names):
             raise ManifestError(f"SLOTS: slot {s.name}: a lower slot twice")
@@ -255,7 +269,7 @@ def parse_slots(text: str, source: str = SLOTS_FILE) -> SlotSet:
                     pairs.append((ln, lsha))
             if slots and _slot_rank(name) <= _slot_rank(slots[-1]["name"]):
                 raise bad(n, f"slot {name} out of order (base, runtime, lume, modules, "
-                             "core-* by name)")
+                             "core-* and glibc by name)")
             slots.append({"name": name, "sha256": sha, "size": int(size),
                           "lower": tuple(pairs), "packages": []})
         elif f[0] == "pkg" and len(f) == 4:

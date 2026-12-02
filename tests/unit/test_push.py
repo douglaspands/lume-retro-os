@@ -974,12 +974,17 @@ def slot_file_of(files, console, name):
 @pytest.fixture
 def builds(tmp_path, monkeypatch):
     """Builds B, C (GA36 lume changed) and D (changed again) archived with their objects."""
+    return archive_builds(tmp_path, monkeypatch, {
+        B: slot_boot(B), C: slot_boot(C, ga=contents("ga36", lume="ga36 lume C")),
+        D: slot_boot(D, ga=contents("ga36", lume="ga36 lume D"))})
+
+
+def archive_builds(tmp_path, monkeypatch, made):
+    """The builds of `made` (build id -> BOOT files) archived with their objects."""
     monkeypatch.setenv("LUME_OUT", str(tmp_path / "out"))
     monkeypatch.setenv("LUME_CACHE", str(tmp_path / "cache"))
     objects = tmp_path / "out/images/objects"
     objects.mkdir(parents=True)
-    made = {B: slot_boot(B), C: slot_boot(C, ga=contents("ga36", lume="ga36 lume C")),
-            D: slot_boot(D, ga=contents("ga36", lume="ga36 lume D"))}
     for build_id, files in made.items():
         d = tmp_path / "out/images/console" / build_id
         d.mkdir(parents=True)
@@ -1174,6 +1179,65 @@ def test_cleanup_keeps_what_slots_and_slots_old_cite(builds):
     # the unreadable SLOTS.old was replaced by the running SLOTS, then r36s was cleaned
     assert c.boot["r36s/SLOTS.old"] == builds[C]["r36s/SLOTS"]
     assert r_stray not in c.boot
+
+
+@pytest.fixture
+def glibc_builds(tmp_path, monkeypatch):
+    """B without the glibc slot (a build before the glibc base), C with it on both
+    consoles and D with a new GA36 glibc base (psp-n64-portmaster D5)."""
+    r = contents("r36s", glibc="r36s glibc C")
+    return archive_builds(tmp_path, monkeypatch, {
+        B: slot_boot(B),
+        C: slot_boot(C, ga=contents("ga36", glibc="ga36 glibc C"), r=r),
+        D: slot_boot(D, ga=contents("ga36", glibc="ga36 glibc D"), r=r)})
+
+
+def test_the_glibc_slot_is_pushed_like_the_others(glibc_builds):
+    from lume_tool import manifests
+
+    b = glibc_builds
+    first, _ = pushed_to_old_card(b)
+    assert not [p for p in first.boot if "/slot/glibc-" in p]
+    second = rebooted(first)
+    rc, _ = slot_push(second, C)
+    assert rc == 0
+    g_c, g_d = (slot_file_of(b[x], "ga36", "glibc") for x in (C, D))
+    r_c = slot_file_of(b[C], "r36s", "glibc")
+    assert sent_files(second) == {g_c, r_c, "ga36/SLOTS", "r36s/SLOTS", "VERSION"}
+    assert second.boot[g_c] == b"ga36 glibc C"
+    ss = manifests.parse_slots(second.boot["ga36/SLOTS"].decode())
+    assert ss.get("glibc").file == g_c.removeprefix("ga36/")
+    # a new base: only the glibc slot goes; SLOTS.old keeps the previous one on BOOT
+    c = rebooted(second)
+    rc, _ = slot_push(c, D)
+    assert rc == 0
+    assert sent_files(c) == {g_d, "ga36/SLOTS", "r36s/SLOTS", "VERSION"}
+    assert g_c in c.boot and g_d in c.boot and r_c in c.boot
+    assert c.usable_set("ga36/SLOTS.old").get("glibc").file == g_c.removeprefix("ga36/")
+
+
+def test_slots_old_rollback_keeps_its_glibc_slot(glibc_builds):
+    b = glibc_builds
+    first, _ = pushed_to_old_card(b)
+    second = rebooted(first)
+    slot_push(second, C)
+    c = rebooted(second, cut_at="between renames")
+    with pytest.raises(push.PushError, match="power cut"):
+        slot_push(c, D)
+    # the init falls back to SLOTS.old, whose glibc slot is still on BOOT
+    man, ss = c.mounted("ga36")
+    assert man == "ga36/SLOTS.old" and ss.build == C
+    assert f"ga36/{ss.get('glibc').file}" in c.boot
+    # back to a build without the base: its SLOTS has no glibc slot, SLOTS.old keeps D's
+    again = rebooted(c)
+    rc, _ = slot_push(again, D)
+    assert rc == 0
+    back = rebooted(again)
+    rc, _ = slot_push(back, B)
+    assert rc == 0
+    assert "glibc" not in {s.name for s in back.usable_set("ga36/SLOTS").slots}
+    g_c, g_d = (slot_file_of(b[x], "ga36", "glibc") for x in (C, D))
+    assert g_d in back.boot and g_c not in back.boot
 
 
 def test_the_build_must_list_every_slot_its_slots_cites(builds, tmp_path):
