@@ -283,9 +283,6 @@
     }
   };
   for (const l in WF) Object.assign(dict[l], WF[l]);
-  /* psp-n64-portmaster 1.2 · the experimental mark on the Dock item and the game list header (the same word in the three) */
-  const XP = { 'pt-BR': { xp: 'Experimental' }, 'en': { xp: 'Experimental' }, 'es': { xp: 'Experimental' } };
-  for (const l in XP) Object.assign(dict[l], XP[l]);
   Lume.i18n = {
     langs: [['pt-BR', 'Português (Brasil)'], ['en', 'English'], ['es', 'Español']],
     dict,

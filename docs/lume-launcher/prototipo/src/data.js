@@ -25,18 +25,12 @@
     sega32x: ['PicoDrive'], psp: ['PPSSPP'], nds: ['melonDS*', 'DeSmuME*'], love: ['LÖVE']
   };
   let CONSOLES, gamesOf;
-  /* psp-n64-portmaster 1.2 (D2): the catalog's experimental_archs per system (mirror of systems.json once 1.1/2.4 land).
-     The mark only informs: the system keeps its folder, list and core. BOARD_ARCH = the architecture of each console. */
-  const EXPERIMENTAL = { n64: ['armv7'], psp: ['armv7'] };
-  const BOARD_ARCH = { ga36: 'armv7', r36s: 'aarch64', vm: 'x86_64' };
-  const withXp = c => Object.assign(c, { xa: EXPERIMENTAL[c.id] || [] });
-  const experimentalOn = (c, board) => !!c && (c.xa || []).includes(BOARD_ARCH[board]);
 
   if (cat) {
     /* ---------- catálogo real ---------- */
     const enc = p => p.split('/').map(encodeURIComponent).join('/');
     const stemOf = f => f.replace(/\.[^.]+$/, '');
-    CONSOLES = cat.systems.map(s => withXp({ id: s.id, abbr: s.abbr, sub: s.name, hue: hash(s.id) % 360, logo: !!s.logo, cores: CORES[s.id] || ['Padrão'] }));
+    CONSOLES = cat.systems.map(s => ({ id: s.id, abbr: s.abbr, sub: s.name, hue: hash(s.id) % 360, logo: !!s.logo, cores: CORES[s.id] || ['Padrão'] }));
     const cache = {};
     gamesOf = cid => {
       if (cache[cid]) return cache[cid];
@@ -56,7 +50,7 @@
     CONSOLES = [
       { id: 'snes', abbr: 'SNES', sub: 'Super Nintendo', hue: 265 }, { id: 'gba', abbr: 'GBA', sub: 'Game Boy Advance', hue: 235 },
       { id: 'psx', abbr: 'PS1', sub: 'PlayStation', hue: 205 }, { id: 'megadrive', abbr: 'MD', sub: 'Mega Drive', hue: 15 }
-    ].map(c => withXp(Object.assign(c, { cores: CORES[c.id] || ['Padrão'] })));
+    ].map(c => Object.assign(c, { cores: CORES[c.id] || ['Padrão'] }));
     /* launcher-adjustments 1.3 review: &consoles=catalogo lists every system of the image catalog
        (lume-games systems.json: id, name and abbr), to see the Dock colours per console of the Lume theme */
     if (new URLSearchParams(location.search).get('consoles') === 'catalogo') CONSOLES = [
@@ -65,10 +59,8 @@
       ['gb', 'GB', 'Game Boy'], ['gbc', 'GBC', 'Game Boy Color'], ['gba', 'GBA', 'Game Boy Advance'], ['pcengine', 'TG16', 'TurboGrafx-16'],
       ['pcenginecd', 'TGCD', 'TurboGrafx-CD'], ['atari2600', '2600', 'Atari 2600'], ['arcade', 'ARC', 'Arcade'], ['cps1', 'CPS1', 'CPS-1'],
       ['cps2', 'CPS2', 'CPS-2'], ['cps3', 'CPS3', 'CPS-3'], ['neogeo', 'NEO', 'Neo Geo'], ['psx', 'PS1', 'PlayStation'],
-      /* psp-n64-portmaster 1.2: the two new systems (2.4), abbreviation only, no maker logo */
-      ['n64', 'N64', 'Nintendo 64'], ['psp', 'PSP', 'PlayStation Portable'],
       ['love', 'LÖVE', 'LÖVE'], ['ports', 'PORTS', 'Ports']
-    ].map(([id, abbr, sub]) => withXp({ id, abbr, sub, hue: hash(id) % 360, cores: CORES[id] || ['Padrão'] }));
+    ].map(([id, abbr, sub]) => ({ id, abbr, sub, hue: hash(id) % 360, cores: CORES[id] || ['Padrão'] }));
     const WA = ['Super', 'Turbo', 'Mega', 'Astro', 'Pixel', 'Ninja', 'Cosmic', 'Dragon', 'Shadow', 'Rocket', 'Golden', 'Crystal'];
     const WB = ['Runner', 'Quest', 'Fighters', 'Racer', 'Kingdom', 'Blaster', 'Legends', 'Adventure', 'Island', 'Warriors', 'Odyssey', 'Heroes'];
     const cache = {};
@@ -136,5 +128,5 @@
   const isRetroarch = c => !STANDALONE.has(coreName(c));
   const consoleOf = id => CONSOLES.find(c => c.id === id);
 
-  Lume.data = { CONSOLES, gamesOf, art, shots, demoSaves, savesFor, coreName, isRetroarch, consoleOf, real: !!cat, BOARD_ARCH, experimentalOn };
+  Lume.data = { CONSOLES, gamesOf, art, shots, demoSaves, savesFor, coreName, isRetroarch, consoleOf, real: !!cat };
 })();
