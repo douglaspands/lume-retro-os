@@ -3013,6 +3013,43 @@ static int persona_create(void)
 	return fd;
 }
 
+/* The board's source nodes hidden from the port while the persona is on (1) and given their
+ * mode back after (0). The grab keeps their events from anyone else, but a game still lists
+ * them: SDL counts the raw "GA36-MB Gamepad" as joystick 0, and a port that opens only the
+ * first controller (Apotris) gets a silent pad instead of the persona. ArkOS has only the
+ * GO-Super pad, so the persona is the only pad a port must see. Only root (this daemon, which
+ * holds the nodes open) can open them meanwhile. */
+static mode_t src_mode[MAX_SOURCES];
+static int src_hidden;
+
+static void sources_hide(int hide)
+{
+	struct stat st;
+	int n = 0;
+
+	if (test_out_path || !prof || hide == src_hidden)
+		return;
+	for (int s = 0; s < prof->nsrc; s++) {
+		int fd = prof->src[s].fd;
+
+		if (fd < 0)
+			continue;
+		if (hide) {
+			if (fstat(fd, &st) < 0 || !S_ISCHR(st.st_mode)) {
+				src_mode[s] = 0;
+				continue;
+			}
+			src_mode[s] = st.st_mode & 07777;
+			if (fchmod(fd, src_mode[s] & 0700) == 0)
+				n++;
+		} else if (src_mode[s] && fchmod(fd, src_mode[s]) == 0) {
+			n++;
+		}
+	}
+	src_hidden = hide;
+	logline("board source(s) %s: %d", hide ? "hidden from the port" : "shown again", n);
+}
+
 /* Publishes the persona (1) or the board's pad (0) in place of the other, under the same
  * descriptor: the new device is made first, so a failure keeps the old one (the console never
  * stays without a pad). Nothing stays held on the old one; the sticks are sent as they are. */
@@ -3052,6 +3089,7 @@ static int pad_switch(int to)
 	close(old);
 	close(fd);
 	persona_on = to;
+	sources_hide(to);
 	sync_axes(prof, pad_out);
 	logline("persona %s (\"%s\" published, %d key(s) released)", to ? "arkos on" : "off",
 		to ? PERSONA_NAME : prof->name, released);
@@ -3950,6 +3988,7 @@ int main(int argc, char **argv)
 		if (ext[i].fd >= 0)
 			ext_close(&ext[i], "let go (lume-input ends)");
 	gptk_drop("lume-input ends");
+	sources_hide(0);	/* the persona ends with the daemon: the nodes as they were */
 	if (!test_out)
 		ioctl(out, UI_DEV_DESTROY);
 	close(out);
