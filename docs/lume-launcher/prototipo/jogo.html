@@ -32,6 +32,11 @@
     #lmenu h2 { font-size: var(--fs-m); font-weight: 600; line-height: 2.6em; padding: 0 .75em;
       border-bottom: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); margin-bottom: .4em;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* 15.6 (user, 2026-12-02): the time in the header, right of the game name (24 h, the launcher's "Mostrar relógio";
+       none while the time was never set) */
+    #lmenu h2.clk { display: flex; gap: .75em; }
+    #lmenu h2.clk .gt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    #lmenu h2.clk .tm { flex: none; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
     #lmenu .opt { line-height: 1.6em; }
     #lmenu .opt.warn .lt { color: #ff8a80; }
     #lmenu .opt.sel.warn .lt { color: inherit; }
@@ -187,6 +192,10 @@
     const slotStep = d => { const n = slotCount(); SS.cur = (SS.cur + d + n) % n; };
     const p2 = n => String(n).padStart(2, '0');
     const nowHM = frozen => (frozen ? '21:40' : p2(new Date().getHours()) + ':' + p2(new Date().getMinutes()));
+    /* 15.6: the header time of the Lume menu. &relogio=off = "Mostrar relógio" off; &hora=nunca = time never set
+       (no clock); &hora=HH:MM = a fixed time for the ruler */
+    const CLKQ = { on: QS.get('relogio') !== 'off', never: QS.get('hora') === 'nunca', fixed: /^\d\d:\d\d$/.test(QS.get('hora') || '') ? QS.get('hora') : '' };
+    const menuTime = () => (!CLKQ.on || CLKQ.never ? '' : CLKQ.fixed || nowHM(false));
     /* the picture of a slot: the sample game's blocks, the player moved a little per slot (no third-party art) */
     const miniPic = i => `<svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice"><rect width="640" height="298" fill="#5c94fc"/><rect y="298" width="640" height="38" fill="#7ccf5a"/><rect y="336" width="640" height="144" fill="#c8743c"/>` +
       blocks.map(([x, y, w, h, c], j) => `<rect x="${j >= 11 ? x + i * 46 : x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`).join('') + '</svg>';
@@ -262,8 +271,8 @@
         /* regra de toda confirmação (usuário, 2026-11-17): Sim em cima ou à esquerda, Não embaixo com o foco */
         p.innerHTML = `<h2>${esc(q)}</h2>` + [t('yes'), t('no')].map((x, i) => `<div class="opt${i === Math.min(st.focus, 1) ? ' sel' : ''}"><span class="l"><span class="lt">${esc(x)}</span></span></div>`).join('');
       } else if (onMenu) {
-        const f = Math.min(st.focus, it.length - 1);
-        p.innerHTML = `<h2>${esc(v === 'silent' ? t('silent') : 'Exemplo de Jogo (Rev 1)')}</h2>` +
+        const f = Math.min(st.focus, it.length - 1), tm = menuTime();
+        p.innerHTML = `<h2 class="${tm ? 'clk' : ''}"><span class="gt">${esc(v === 'silent' ? t('silent') : 'Exemplo de Jogo (Rev 1)')}</span>${tm ? `<span class="tm">${tm}</span>` : ''}</h2>` +
           it.map((x, i) => `<div class="opt${i === f ? ' sel' : ''}${x.k === 'force' ? ' warn' : ''}"><span class="l"><span class="lt">${esc(x.l)}</span></span>${x.v ? `<span class="v">${esc(x.v)}</span>` : ''}</div>`).join('');
       }
       $('#lmenu').insertAdjacentHTML('beforeend', '');

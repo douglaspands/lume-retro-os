@@ -55,8 +55,9 @@
   const BR = window.Lume.briRisk;
   if (BR.R.level) P.bri = BR.R.level * 10;
   /* device-fixes 4.1 · D5 card panel (simulated; on the device it reads statvfs, last-trim and last-check, keyed by boot number) */
-  const CARD = { boot: 152, free: '58,4 GB', trim: 150, check: 140, run: 'idle', out: 'ok', bytes: '1,2 GB', pending: false };
-  if (['idle', 'running', 'ok', 'fail'].includes(QS.get('cartao'))) { CARD.run = QS.get('cartao'); if (CARD.run === 'fail') CARD.out = 'fail'; }
+  // run = result of the last optimization (idle: none shown); spare = unused space after ROMS (15.3 c; ?sobra=0 hides it)
+  const CARD = { boot: 152, free: '58,4 GB', trim: 150, check: 150, run: 'ok', bytes: '1,2 GB', spare: QS.get('sobra') === '0' ? '' : '3,7 GB' };
+  if (['idle', 'ok', 'fail'].includes(QS.get('cartao'))) CARD.run = QS.get('cartao');
   /* launcher-adjustments 8.1 · "Modo avançado" (P-101): off from the factory; on = the full RetroArch menu during a game
      (lume_menu_lock off), from the next game. EXTRA = what else the mode unlocks, still to be decided with the user:
      each id is a placeholder line of the warning (i18n key 'advX_<id>'); edit this list to add, drop or reorder them.
@@ -103,7 +104,7 @@
       <label title="Battery review: level, state, and the low-battery warning (also ?bat=5&carga=charging&idioma=en)">Bateria <input type="number" id="batp" min="0" max="100"> <select id="bats"><option value="discharging">descarregando</option><option value="charging">carregando</option><option value="full">cheia</option></select> <button id="batw" type="button">Aviso 5%</button></label>
       <label title="Relógio (launcher-adjustments 3.1): posição A (ao lado da bateria), B (canto superior esquerdo), C (centralizado) ou desligado. Também &relogio=a|b|c|off">Relógio <select id="clkpos"><option value="a">A · ao lado da bateria</option><option value="b">B · canto esquerdo</option><option value="c">C · centralizado</option><option value="off">Desligado</option></select></label>
       <label title="Estado 'hora nunca acertada': o relógio não aparece. Também &hora=nunca (ou &hora=HH:MM para congelar a hora)"><input type="checkbox" id="tnever"> Hora nunca acertada</label>
-      <label title="Cartão (4.1): estado do 'Otimizar agora'. Também ?cartao=idle|running|ok|fail">Cartão <select id="cardst"><option value="idle">ocioso</option><option value="running">otimizando</option><option value="ok">ok (bytes)</option><option value="fail">falha</option></select></label>
+      <label title="Cartão (4.1, 15.3): resultado da última otimização. Também ?cartao=idle|ok|fail e ?sobra=0 (sem espaço sem uso depois da ROMS)">Cartão <select id="cardst"><option value="idle">sem resultado</option><option value="ok">ok (bytes)</option><option value="fail">falha</option></select></label>
       <label title="Atalhos: F1 (toque = menu do sistema, segurar = dica), F2/F3 (Fn+Volume), F4 (Fn+Select)"><button id="fntap" type="button">Fn toque</button> <button id="fnhold" type="button" title="Segure o botão do mouse para ver a dica">Fn segurar</button> <button id="fnup" type="button">Fn+Vol ▲</button> <button id="fndn" type="button">Fn+Vol ▼</button> <button id="fnrep" type="button">Fn+Select</button></label>
       ${BR.toolsHtml()}
       <label title="Inventa save states (com miniatura) em alguns jogos que não têm, para avaliar a tela"><input type="checkbox" id="demo"> Save states de demonstração</label>
@@ -131,7 +132,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-running|card-ok|card-fail|card-check|bri|bri-act|reset|edge|report · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -417,10 +418,10 @@
       return;
     }
     if (m.kind === 'adv') return renderAdvConfirm(m);   // 8.1: vertical confirmation with the warning
-    if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
-      const rs = m.kind === 'reset', st = m.kind === 'settime';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1)
-      m.opts = [{ k: 'yes', l: t(st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
-      $('#o-menu .sheet').innerHTML = `<div class="sbody"><h2>${t(st ? 'settime' : rs ? 'resetLearn' : 'power')}</h2><div class="sub">${st ? fmtDT(m.dt) : t(rs ? 'resetAsk' : 'powerAsk')}</div>` +
+    if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
+      const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3)
+      m.opts = [{ k: 'yes', l: t(op ? 'optimizeYes' : st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
+      $('#o-menu .sheet').innerHTML = `<div class="sbody"><h2>${t(op ? 'trimNow' : st ? 'settime' : rs ? 'resetLearn' : 'power')}</h2><div class="sub">${st ? fmtDT(m.dt) : t(op ? 'optimizeAsk' : rs ? 'resetAsk' : 'powerAsk')}</div>` +
         m.opts.map((o, i) => `<div class="opt${i === m.i ? ' sel' : ''}"><span class="l">${o.l}</span></div>`).join('') + '</div>';
       return;
     }
@@ -471,6 +472,7 @@
       const o = m.opts[m.i]; if (o.dis) return;
       if (m.kind === 'power') { closeMenu(); if (o.k === 'yes') shutdown(); return; }
       if (m.kind === 'reset') { closeMenu(); if (o.k === 'yes') resetLearning(); return; }
+      if (m.kind === 'optimize') { closeMenu(); if (o.k === 'yes') shutdown('reboot'); return; }   // 15.3: the optimization runs at the next boot
       if (m.kind === 'settime') { const dt = m.dt; closeMenu(); if (o.k === 'yes') applyTime(dt); return; }   // Cancelar returns to the fields, as they were
       if (m.kind === 'adv') { const to = m.to; closeMenu(); if (o.k === 'yes') setAdv(to); return; }   // 8.1: Cancelar keeps the mode as it was
       if (o.cyc) { cycleOpt(m, o.k, 1); renderMenu(); return; }
@@ -676,21 +678,25 @@
   }
   function hideHint() { $('#o-hint').classList.remove('on'); }
 
-  /* ------------------------------------------------------------ Cartão (4.1, D5) */
-  function trimNow() {                               // a second request while one runs is ignored
-    if (CARD.run === 'running') return;
-    CARD.run = 'running'; renderSettings();
-    setTimeout(() => { CARD.run = CARD.out; if (CARD.out === 'ok') CARD.trim = CARD.boot; renderSettings(); }, 1800);
+  /* ------------------------------------------------------------ Cartão (4.1, D5; revisão 15.3 de 2026-12-02)
+     "Otimizar agora" asks (Sim on top, Cancelar focused) and restarts: the full optimization (TRIM and the file system
+     check) runs at the next boot, before the games mount; "Verificar no próximo boot" is gone (it is part of it).
+     15.3 (c): the console never touches the partitions; with unused space after ROMS the panel only shows it and
+     the way through the PC. */
+  function trimNow() {
+    S.menu = { kind: 'optimize', i: 1 }; renderMenu(); $('#o-menu').classList.add('on');
   }
   const bootTxt = n => (n === null ? t('never') : t('bootN') + ' ' + n);
   function cardPanel(i) {                            // i = focused action row inside the panel (-1: panel only previewed)
-    const res = { idle: '', running: t('trimming'), ok: '✓ ' + CARD.bytes + ' ' + t('freed'), fail: t('trimFail') }[CARD.run];
+    // the result of the last optimization (made at a boot): freed bytes, or the card without TRIM
+    const res = { idle: '', ok: '✓ ' + CARD.bytes + ' ' + t('freed'), fail: t('trimFail') }[CARD.run] || '';
     return `<h3>${t('card')}</h3>
       <div class="row"><span class="muted">${t('free')}</span><span>${CARD.free}</span></div>
-      <div class="row"><span class="muted">${t('lastTrim')}</span><span>${bootTxt(CARD.trim)}</span></div>
+      <div class="row"><span class="muted">${t('lastTrim')}</span><span>${bootTxt(CARD.trim)}</span></div>` +
+      (res ? `<div class="row"><span></span><span class="st${CARD.run === 'fail' ? ' bad' : ''}">${res}</span></div>` : '') + `
       <div class="row"><span class="muted">${t('lastCheck')}</span><span>${bootTxt(CARD.check)}</span></div>
-      <div class="row act${i === 0 ? ' sel' : ''}"><span>${t('trimNow')}</span><span class="st${CARD.run === 'fail' ? ' bad' : ''}">${res}</span></div>
-      <div class="row act${i === 1 ? ' sel' : ''}"><span>${t('checkNext')}</span><span class="st">${CARD.pending ? t('checkSet') : ''}</span></div>`;
+      <div class="row act${i === 0 ? ' sel' : ''}"><span>${t('trimNow')}</span></div>` +
+      (CARD.spare ? `<div class="row"><span class="muted">${t('spare')}</span><span>${CARD.spare}</span></div><p class="note">${t('spareNote')}</p>` : '');
   }
   function briPanel(i) {
     return `<h3>${t('bri')}</h3><div class="big${BR.bigCls(P.bri)}">${P.bri}%</div>${BR.barHtml(P.bri)}` +
@@ -769,7 +775,7 @@
   }
 
   /* ------------------------------------------------------------ Configurações */
-  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'clock', 'settime', 'vol', 'bri', 'system', 'card', 'gamesRow'); a.push('adv'); return a; };   // 8.1: Modo avançado last   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
+  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'system', 'card', 'gamesRow'); a.push('adv'); return a; };   // 8.1: Modo avançado last   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
   const tn = id => { const k = 'th_' + id, v = t(k); return v === k ? ((themes.list().find(x => x.id === id) || {}).name || id) : v; };   // nome do tema no idioma atual
   const bar = v => `<div class="bar"><i style="width:${v}%"></i></div>`;
   function openSettings() { S.si = 0; S.sub = null; show('set'); renderSettings(); }
@@ -787,8 +793,9 @@
     $('#s-set .ghead').innerHTML = `${CLK_B}<span>${t('set')}</span>${CLK_C}<span class="r">${CLK_A}<span class="batt"></span></span>`;
     $('#s-set .slist').innerHTML = keys.map((k, i) => `<div class="sitem${i === S.si ? ' sel' : ''}">${t(k)}</div>`).join('');
     $('#s-set .spanel').innerHTML = S.sub ? subPanel() : panel(keys[S.si]);
-    const cur = keys[S.si], adj = ['lang', 'theme', 'lite', 'clock', 'vol', 'bri', 'adv'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime'].includes(cur);
+    const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri', 'adv'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite'].includes(cur);
     hints($('#s-set .hints'), withFn(S.sub && S.sub.k === 'wifi' ? wf().hints() : S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
+      : S.sub && S.sub.k === 'lite' ? [['▲▼', t('move')], ['◀▶', t('adj').replace('◀ ▶ ', '')], ['B', t('back')]]
       : S.sub ? [['▲▼', t('move')], ['A', t('sel')], ['B', t('back')]]
       : [['▲▼', t('move')], ...(adj ? [['◀▶', t('adj').replace('◀ ▶ ', '')]] : []), ...(act ? [['A', t('openf')]] : []), ['B', t('back')]]));
     status();
@@ -799,8 +806,7 @@
     if (k === 'bt') return BT.preview();
     if (k === 'lang') return pick(t('lang'), LANGS.map(l => l[0]), P.lang, c => LANGS.find(l => l[0] === c)[1]);
     if (k === 'theme') return pick(t('theme'), themes.list().map(x => x.id), env.theme, tn);
-    if (k === 'lite') return pick(t('lite'), [false, true], env.lite, v => t(v ? 'on' : 'off')) + `<p class="note">${t('liteNote')}</p>`;
-    if (k === 'clock') return pick(t('clock'), [true, false], CLK.on, v => t(v ? 'on' : 'off')) + (CLK.set ? '' : `<p class="note">${t('clockNever')}</p>`);
+    if (k === 'lite') return telaPanel(-1);
     if (k === 'settime') return timePanel(-1);
     if (k === 'vol') return `<h3>${t('vol')}</h3><div class="big">${P.vol}%</div>${bar(P.vol)}<p class="note">${t('adj')}</p>`;
     if (k === 'bri') return briPanel(-1);
@@ -810,9 +816,24 @@
     if (k === 'adv') return advPanel();
     return '';
   }
+  /* 15.6 (revision of 3.1, 2026-12-01): "Tela" is a panel with its two switches, the light mode and "Mostrar relógio"
+     (no longer a row of its own in the list); ◀▶ or A switch the focused one */
+  const TELA = [
+    { l: 'liteMode', on: () => env.lite, note: () => t('liteNote') },
+    { l: 'clock', on: () => CLK.on, note: () => (CLK.set ? '' : t('clockNever')) },
+  ];
+  function telaPanel(i) {
+    return `<h3>${t('lite')}</h3>` + TELA.map((r, j) => `<div class="row act${j === i ? ' sel' : ''}"><span>${t(r.l)}</span><span class="st">${t(r.on() ? 'on' : 'off')}</span></div>`).join('') +
+      TELA.map(r => r.note()).filter(Boolean).map(n => `<p class="note">${n}</p>`).join('');
+  }
+  function telaToggle(j) {
+    if (j === 0) { env.lite = !env.lite; save('lite', env.lite); applyTheme(); }   // applyTheme sets the class and redraws
+    else { CLK.on = !CLK.on; save('clkon', CLK.on); $('#clkpos').value = CLK.on ? CLK.pos : 'off'; }
+  }
   function subPanel() {
     const k = S.sub.k, i = S.sub.i;
     if (k === 'card') return cardPanel(i);
+    if (k === 'lite') return telaPanel(i);
     if (k === 'bri') return briPanel(i);
     if (k === 'settime') return timePanel(S.sub.f);
     if (k === 'wifi') return wf().panel(false);
@@ -874,9 +895,7 @@
     if (k === 'vol') { P.vol = Math.max(0, Math.min(100, P.vol + dir * 5)); save('vol', P.vol); }
     else if (k === 'bri') { P.bri = Math.max(5, Math.min(100, P.bri + dir * 5)); save('bri', P.bri); applyBri(); }
     else if (k === 'lang') { P.lang = LANGS[(LANGS.findIndex(l => l[0] === P.lang) + dir + LANGS.length) % LANGS.length][0]; save('lang', P.lang); renderDock(); }
-    else if (k === 'lite') { env.lite = !env.lite; save('lite', env.lite); applyTheme(); return; }   // liga/desliga; applyTheme aplica a classe e redesenha
     else if (k === 'adv') { advToggle(); return; }    // 8.1: ◀, ▶ or A; turning on asks first
-    else if (k === 'clock') { CLK.on = !CLK.on; save('clkon', CLK.on); $('#clkpos').value = CLK.on ? CLK.pos : 'off'; }
     else if (k === 'theme') { const l = themes.list(); env.theme = l[(l.findIndex(x => x.id === env.theme) + dir + l.length) % l.length].id; applyTheme(); return; }   // troca na hora; applyTheme redesenha tudo
     else return;
     renderSettings();
@@ -887,9 +906,10 @@
       if (S.sub.k === 'bt') { if (BT.key(k) === 'exit') S.sub = null; renderSettings(); return; }   // 7.1: the panel handles its own keys
       if (S.sub.k === 'settime') { timeKey(k); renderSettings(); return; }
       if (S.sub.k === 'wifi') { if (wf().key(k) === 'exit') { wf().leave(); S.sub = null; } renderSettings(); return; }
-      const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? [0, 1] : S.sub.k === 'bri' ? [0] : null;
+      const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? [0] : S.sub.k === 'bri' ? [0] : S.sub.k === 'lite' ? TELA : null;
       if (k === 'B') { S.sub = null; stopSys(); }
-      else if (k === 'A' && S.sub.k === 'card') { if (S.sub.i === 0) trimNow(); else { CARD.pending = !CARD.pending; } }   // "Verificar no próximo boot": one request; A again cancels (prototype choice)
+      else if (S.sub.k === 'lite' && (k === 'A' || k === 'L' || k === 'R')) { telaToggle(S.sub.i); if (S.sub.i === 0) return; }   // 15.6
+      else if (k === 'A' && S.sub.k === 'card') { trimNow(); return; }   // 15.3: the one action, with its confirmation
       else if (k === 'A' && S.sub.k === 'bri') { askReset(); return; }
       else if (list && k === 'U') S.sub.i = (S.sub.i + list.length - 1) % list.length;
       else if (list && k === 'D') S.sub.i = (S.sub.i + 1) % list.length;
@@ -901,13 +921,13 @@
     if (k === 'U') S.si = (S.si + keys.length - 1) % keys.length;
     else if (k === 'D') S.si = (S.si + 1) % keys.length;
     else if (k === 'L') { adjust(keys[S.si], -1); return; }
-    else if (k === 'R' && keys[S.si] === 'card') S.sub = { k: 'card', i: 0 };   // ▶ passes to the panel column, as in the list today
+    else if (k === 'R' && (keys[S.si] === 'card' || keys[S.si] === 'lite')) S.sub = { k: keys[S.si], i: 0 };   // ▶ passes to the panel column, as in the list today
     else if (k === 'R' && keys[S.si] === 'settime') openTime();
     else if (k === 'R') { adjust(keys[S.si], 1); return; }
     else if (k === 'A') {
       const key = keys[S.si];
       if (key === 'wifi') { if (wf().open()) S.sub = { k: key, i: 0 }; }
-      else if (key === 'bt' || key === 'card' || key === 'bri') S.sub = { k: key, i: 0 };
+      else if (key === 'bt' || key === 'card' || key === 'bri' || key === 'lite') S.sub = { k: key, i: 0 };
       else if (key === 'settime') openTime();
       else if (key === 'gamesRow') { toast(t('refreshed')); return; }   // "Atualizar listas": a panel action that A runs
       else if (key === 'system') return;                  // sem submenu: as estatísticas já estão no painel
@@ -1011,7 +1031,7 @@
     tnv.onchange = () => { CLK.set = !tnv.checked; renderAll(); };
     /* 4.1 review controls: card state, brightness-limit feature (D12), Fn shortcuts */
     const cs = $('#cardst');
-    cs.value = CARD.run; cs.onchange = () => { CARD.run = cs.value; if (CARD.run === 'ok' || CARD.run === 'fail') CARD.out = CARD.run; renderSettings(); };
+    cs.value = CARD.run; cs.onchange = () => { CARD.run = cs.value; renderSettings(); };
     $('#fntap').onclick = () => fnTap();
     $('#fnhold').onmousedown = () => { fnShown = false; showHint(); fnShown = $('#o-hint').classList.contains('on'); };
     $('#fnhold').onmouseup = $('#fnhold').onmouseleave = () => { if (fnShown) { hideHint(); fnShown = false; } };
@@ -1025,10 +1045,10 @@
     const go = (key, sub) => { openSettings(); S.si = setKeys().indexOf(key); if (sub) S.sub = { k: key, i: sub.i }; renderSettings(); };
     if (n === 'card') go('card');
     else if (n === 'card-act') go('card', { i: 0 });
-    else if (n === 'card-running') { CARD.run = 'running'; go('card', { i: 0 }); }
     else if (n === 'card-ok') { CARD.run = 'ok'; CARD.trim = CARD.boot; go('card', { i: 0 }); }
-    else if (n === 'card-fail') { CARD.run = 'fail'; CARD.out = 'fail'; go('card', { i: 0 }); }
-    else if (n === 'card-check') { CARD.pending = true; go('card', { i: 1 }); }
+    else if (n === 'card-fail') { CARD.run = 'fail'; go('card', { i: 0 }); }
+    else if (n === 'card-confirm') { go('card', { i: 0 }); trimNow(); }   // 15.3: Otimizar agora asks to restart
+    else if (n === 'card-nospare') { CARD.spare = ''; go('card', { i: 0 }); }   // 15.3 (c): no unused space after ROMS
     else if (n === 'set') go('lang');
     else if (n === 'set-games') go('gamesRow');
     else if (n === 'bri') go('bri');
@@ -1036,8 +1056,9 @@
     else if (n === 'reset') { go('bri', { i: 0 }); askReset(); }
     else if (n === 'clk-grid') { S.dock = 1; openGames(); }                // clock over the game grid (also &relogio=a|b|c)
     else if (n === 'clk-search') { S.dock = 1; openGames(); openSearch(); }
-    else if (n === 'clock') go('clock');                                   // Settings, "Mostrar relógio"
-    else if (n === 'clock-never') { CLK.set = false; $('#tnever').checked = true; go('clock'); }
+    else if (n === 'clock') go('lite', { i: 1 });                          // Settings, "Tela" > "Mostrar relógio" (15.6)
+    else if (n === 'clock-never') { CLK.set = false; $('#tnever').checked = true; go('lite', { i: 1 }); }
+    else if (n === 'tela') go('lite');                                     // 15.6: the "Tela" panel previewed from the list
     else if (n === 'time') go('settime');                                  // "Acertar a hora", preview
     else if (n === 'time-set') { go('settime'); openTime(); renderSettings(); }
     else if (n === 'time-confirm') { go('settime'); openTime(); S.sub.f = 4; S.sub.v.mi = (S.sub.v.mi + 7) % 60; timeKey('A'); }

@@ -88,7 +88,7 @@ Regras desenhadas:
 
 ## Cartão, menu do sistema pelo Fn, brilho e relato da falha (change `device-fixes`, tarefa 4.1; D5, D8, D11, D12, D19)
 
-Protótipo: `prototipo/index.html`. Parâmetros da URL (somados aos de cima): `&tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-running|card-ok|card-fail|card-check|bri|bri-act|reset|edge|report` e `&cartao=idle|running|ok|fail`. Na barra de ferramentas: "Cartão" (estado do Otimizar), Fn toque, Fn segurar (segure o botão do mouse), Fn+Vol ▲▼ e Fn+Select. Teclas: F1 (toque curto = menu do sistema; segurar 500 ms = dica), F2/F3 = Fn+Volume, F4 = Fn+Select.
+Protótipo: `prototipo/index.html`. Parâmetros da URL (somados aos de cima): `&tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report`, `&cartao=idle|ok|fail` e `&sobra=0` (revisão 15.3 de 2026-12-02: "Otimizar agora" pede confirmação e reinicia, a otimização completa roda no boot; sai o "Verificar no próximo boot"; o espaço sem uso depois da `ROMS` aparece com o caminho pelo PC, opção (c), o console não mexe em partições). Na barra de ferramentas: "Cartão" (resultado da última otimização), Fn toque, Fn segurar (segure o botão do mouse), Fn+Vol ▲▼ e Fn+Select. Teclas: F1 (toque curto = menu do sistema; segurar 500 ms = dica), F2/F3 = Fn+Volume, F4 = Fn+Select.
 - **Menu do sistema (D19):** um toque no Fn abre, por cima de qualquer tela ou folha (Dock, grade, Configurações, folha de jogo aberta); outro toque no Fn ou B fecha e volta exatamente onde estava. Itens: Configurações, Suspender, Reiniciar, Desligar, foco inicial em Configurações. Configurações abre as Configurações e B volta à tela de origem (com a folha, se havia uma); Suspender suspende sem confirmação (qualquer tecla acorda no mesmo lugar); Reiniciar e Desligar abrem a confirmação vertical (a ação em cima, Cancelar embaixo com o foco; só ▲▼ mudam a escolha, ◀▶ não fazem nada, D8).
 - **Configurações (D19):** Wi-Fi e Bluetooth (com adaptador), Idioma, Tema, Tela, Volume, Brilho, Sistema, Cartão e Games ("Atualizar listas"), dando a volta em Games; sem Desligar, Suspender e RetroArch. Cartão: A (ou ▶) entra nas duas ações, ▲▼ movem, A executa, B volta; "Verificar no próximo boot" é um pedido, e A de novo o cancela. Brilho: A entra na linha "Recomeçar o aprendizado" e A abre a confirmação (Sim em cima, Cancelar com o foco).
 - **Brilho (D12, usuário 2026-11-18):** sem pontinho vermelho; o limite aprendido não aparece na tela, só no registro. Brilho acima do antigo limite continua permitido.
@@ -180,6 +180,12 @@ Regras desenhadas:
 | Aprovação do usuário no navegador a 640x480 | pendente |
 | :--- | :--- |
 | Posição escolhida pelo usuário (A, B ou C) | **B, canto superior esquerdo** (escolhida em 2026-11-18, vista no Dock e na grade) |
+
+### Revisão 15.6 (2026-12-02): o relógio dentro de "Tela" e a hora no jogo
+
+- "Mostrar relógio" sai da lista das Configurações e fica no painel **Tela**, ao lado do "Modo leve" (dois interruptores; ▲▼ escolhem, ◀▶ ou A trocam). A nota "a hora ainda não foi acertada" aparece no painel enquanto a marca da 3.2 não existe. URLs: `&tela=tela` (painel visto da lista), `&tela=clock` (foco em "Mostrar relógio"), `&tela=clock-never`.
+- **No jogo**, a hora fica no cabeçalho do menu do Lume (toque no Fn), à direita do nome do jogo, na cor `muted`, 24 h, sem a hora quando "Mostrar relógio" está desligado ou a hora nunca foi acertada (decisão do usuário: opção 1, a recomendada). URLs do `jogo.html`: `&v=menu&hora=21:40` (hora fixa para a régua), `&relogio=off`, `&hora=nunca`.
+- A régua dessas telas é tirada na implementação (15.6 código), sobre o protótipo aprovado.
 
 ## Zona de risco do brilho (change `launcher-adjustments`, tarefa 2.4; P-95)
 
