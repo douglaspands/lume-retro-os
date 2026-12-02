@@ -8,7 +8,7 @@ swscale are needed. Those stay required by find_package_handle_standard_args.
 
 --- a/cmake/Modules/FindFFmpeg.cmake
 +++ b/cmake/Modules/FindFFmpeg.cmake
-@@ -106,7 +106,7 @@
+@@ -102,7 +102,7 @@
      OR FFmpeg_INCLUDE_${LIBNAME} STREQUAL FFmpeg_INCLUDE_${LIBNAME}-NOTFOUND))
      # Didn't find it in the usual paths, try pkg-config
      find_package(PkgConfig QUIET)

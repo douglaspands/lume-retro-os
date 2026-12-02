@@ -1,0 +1,4 @@
+ppsspp_internal_resolution = "480x272"
+ppsspp_skip_buffer_effects = "enabled"
+ppsspp_lazy_texture_caching = "enabled"
+ppsspp_spline_quality = "Low"

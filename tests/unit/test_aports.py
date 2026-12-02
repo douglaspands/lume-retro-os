@@ -1,3 +1,4 @@
+import hashlib
 import re
 import subprocess
 
@@ -28,8 +29,6 @@ def test_cores_for_all_targets():
     for t in ("vm", "r36s", "ga36"):
         assert "libretro-pcsx-rearmed" in local_aports(get_target(t))
         assert "retroarch" in local_aports(get_target(t))
-        # PSP disabled in this version (pending 12.1): the aport exists but is not built
-        assert "libretro-ppsspp" not in local_aports(get_target(t))
 
 
 @pytest.mark.parametrize("board", sorted(FBALPHA))
@@ -135,3 +134,117 @@ def test_ppsspp_arm_mode_on_armv7():
     # same reason and same pattern as picodrive (the JIT calls C functions in ARM mode)
     assert "-marm" in _build_env("libretro-ppsspp", "armv7").split()
     assert "-marm" not in _build_env("libretro-ppsspp", "aarch64").split()
+    assert "-marm" not in _build_env("libretro-ppsspp", "x86_64").split()
+
+
+# --- PSP: PPSSPP (psp-n64-portmaster 2.1) ---
+
+PPSSPP_VERSION = "1.20.4"
+PPSSPP_SEED = "/usr/share/lume/bios-seed/PPSSPP"
+PPSSPP_OPT = (REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume/factory/retroarch"
+              / "config/PPSSPP/PPSSPP.opt")
+# the core options of PPSSPP 1.20.4 the factory file may set, with the values the core
+# accepts (libretro/libretro_core_options.h of the v1.20.4 tag)
+PPSSPP_OPTION_VALUES = {
+    "ppsspp_internal_resolution": {"480x272", "960x544", "1440x816", "1920x1088"},
+    "ppsspp_skip_buffer_effects": {"disabled", "enabled"},
+    "ppsspp_lazy_texture_caching": {"disabled", "enabled"},
+    "ppsspp_spline_quality": {"Low", "Medium", "High"},
+    "ppsspp_auto_frameskip": {"disabled", "enabled"},
+    "ppsspp_frameskip": {"disabled", *map(str, range(1, 9))},
+}
+
+
+@pytest.mark.parametrize("name", ["libretro-ppsspp", "libretro-ppsspp-lume"])
+def test_ppsspp_aport(name):
+    text = _apkbuild(name)
+    assert re.search(r'^arch="armv7 aarch64 x86_64"$', text, re.M)
+    assert re.search(rf"^pkgver={re.escape(PPSSPP_VERSION)}$", text, re.M)
+    # GLES2 build (it picks GLES3 at run time where the GPU has it), system FFmpeg 6
+    assert "-DUSING_GLES2=ON" in text and "-DUSE_SYSTEM_FFMPEG=ON" in text
+    assert re.search(r'^makedepends="[^"]*\bffmpeg6-dev\b', text, re.M)
+    for t in ("vm", "r36s", "ga36"):
+        assert name in local_aports(get_target(t))
+    # one sha512 per source, in the source order: the release tarball (it carries the git
+    # submodules) named after the package, then the numbered patches of the folder
+    sums = re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
+    assert all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
+    names = [n for _, n in sums]
+    assert names[0] == f"{name}-{PPSSPP_VERSION}.tar.xz"
+    patches = names[1:]
+    assert patches == sorted(patches) and all(re.fullmatch(r"\d{4}-[\w.-]+\.patch", p)
+                                              for p in patches)
+    source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
+    assert source[1:] == patches
+    assert source[0] == ("$pkgname-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/"
+                         "releases/download/v$pkgver/ppsspp-$pkgver.tar.xz")
+    folder = REPO_ROOT / "aports" / name
+    assert sorted(p.name for p in folder.iterdir()) == sorted(["APKBUILD", *patches])
+    for h, p in sums[1:]:
+        assert hashlib.sha512((folder / p).read_bytes()).hexdigest() == h, p
+    # both packages ship the same assets and may replace each other's files
+    assert re.search(r'^replaces="libretro-ppsspp libretro-ppsspp-lume"$', text, re.M)
+
+
+def test_ppsspp_tarball_checksum_is_the_same_in_both_aports():
+    up = re.search(r"^([0-9a-f]{128})  libretro-ppsspp-\S+\.tar\.xz$",
+                   _apkbuild("libretro-ppsspp"), re.M).group(1)
+    lume = re.search(r"^([0-9a-f]{128})  libretro-ppsspp-lume-\S+\.tar\.xz$",
+                     _apkbuild("libretro-ppsspp-lume"), re.M).group(1)
+    assert up == lume
+
+
+@pytest.mark.parametrize("carch,flags", [
+    ("armv7", "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"),
+    ("aarch64", "-mcpu=cortex-a35"), ("x86_64", "")])
+def test_ppsspp_lume_gets_the_cpu_flags(carch, flags):
+    cflags = _build_env("libretro-ppsspp-lume", carch).split()
+    assert cflags[:2] == ["-Os", "-fstack-clash-protection"]
+    assert cflags[2:] == flags.split()
+
+
+def _ppsspp_package(tmp_path) -> list[str]:
+    """Run package() of the upstream aport over a fake build and assets tree."""
+    work = tmp_path / "src"
+    (work / "build/lib").mkdir(parents=True)
+    (work / "build/lib/ppsspp_libretro.so").write_text("so")
+    assets = work / "assets"
+    for d in ("flash0/font", "lang", "vfpu", "shaders", "ui_images"):
+        (assets / d).mkdir(parents=True)
+    for f in ("flash0/font/ltn0.pgf", "lang/en_US.ini", "vfpu/vfpu_rcp_lut.dat", "compat.ini",
+              "knownfuncs.ini", "langregion.ini", "ppge_atlas.meta", "ppge_atlas.zim",
+              "redump.csv", "font_atlas.zim", "shaders/x.fsh", "ui_images/x.png"):
+        (assets / f).write_text(f)
+    pkgdir = tmp_path / "pkg"
+    script = f'pkgdir="{pkgdir}"\n. "$1"\ncd "{work}"\npackage\n'
+    subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports/libretro-ppsspp/APKBUILD")],
+                   env={"CARCH": "aarch64", "PATH": "/usr/bin:/bin"}, check=True)
+    return sorted(str(p.relative_to(pkgdir)) for p in pkgdir.rglob("*") if p.is_file())
+
+
+def test_ppsspp_installs_the_assets_into_the_bios_seed(tmp_path):
+    seed = PPSSPP_SEED.lstrip("/")
+    assert _ppsspp_package(tmp_path) == sorted([
+        "usr/lib/libretro/ppsspp_libretro.so",
+        f"{seed}/flash0/font/ltn0.pgf", f"{seed}/lang/en_US.ini",
+        f"{seed}/vfpu/vfpu_rcp_lut.dat", f"{seed}/compat.ini", f"{seed}/knownfuncs.ini",
+        f"{seed}/langregion.ini", f"{seed}/ppge_atlas.meta", f"{seed}/ppge_atlas.zim"])
+
+
+def test_ppsspp_factory_options():
+    lines = PPSSPP_OPT.read_text().splitlines()
+    opts = dict(re.fullmatch(r'(\w+) = "([^"]*)"', line).groups() for line in lines)
+    assert len(opts) == len(lines)
+    for key, value in opts.items():
+        assert value in PPSSPP_OPTION_VALUES[key], (key, value)
+    # light defaults for the A33 and the RK3326: native resolution, no framebuffer effects,
+    # lazy texture cache, low curve quality
+    assert opts == {
+        "ppsspp_internal_resolution": "480x272",
+        "ppsspp_skip_buffer_effects": "enabled",
+        "ppsspp_lazy_texture_caching": "enabled",
+        "ppsspp_spline_quality": "Low",
+    }
+    # PPSSPP 1.20 ignores the auto frameskip while the buffer effects are skipped
+    # (Core/HLE/sceDisplay.cpp UseAutoFrameSkip), so the file does not set it
+    assert "ppsspp_auto_frameskip" not in opts

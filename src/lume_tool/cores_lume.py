@@ -9,7 +9,8 @@ the upstream aport (commit, sources, build steps) shows up in the `_lume` one af
 others:
 
 * the package name gets the suffix `-lume`, and the source file names and the checksums
-  list follow it (the tarballs are the same);
+  list follow it (the tarballs are the same); the local source files of the upstream aport
+  (its numbered patches) are copied next to the generated APKBUILD, unchanged;
 * the upstream `build()` and `package()` stay as they are, renamed `_upstream_build()` and
   `_upstream_package()`, and new ones wrap them;
 * the new `build()` appends the CPU flags of the architecture to CFLAGS and CXXFLAGS (armv7:
@@ -74,6 +75,8 @@ CORES = (
     "libretro-mednafen-pce-fast", "libretro-mame2003-plus", "libretro-mame2000",
     # Atari 2600 (section 16 of game-experience-tuning, P-132)
     "libretro-stella",
+    # PSP (psp-n64-portmaster 2.1)
+    "libretro-ppsspp",
 )
 
 VARIANTS = tuple(Variant(c) for c in CORES) + (
@@ -238,7 +241,7 @@ def generate(v: Variant) -> str:
 
     text = _sub1(r"^pkgname=\S+$", f"pkgname={new}", text, "pkgname")
     text = _sub1(r'^pkgdesc="(.*)"$', rf'pkgdesc="\1 ({v.label} build)"', text, "pkgdesc")
-    # a suspended variant is not built at all (arch="", like the disabled ppsspp): the full
+    # a suspended variant is not built at all (arch=""): the full
     # console build compiles every local aport of the architecture, not only the listed ones
     arch = "" if v.package in SUSPENDED else v.arch
     if arch is not None and (arch or v.package in SUSPENDED):
@@ -278,6 +281,24 @@ def target_path(v: Variant) -> Path:
     return APORTS / v.package / "APKBUILD"
 
 
+def local_sources(v: Variant) -> list[str]:
+    """The source= entries of the upstream aport that are files of its folder (patches)."""
+    text = upstream_path(v.upstream).read_text()
+    m = re.search(r'^source="([^"]*)"$', text, re.M)
+    if m is None:
+        return []
+    names = [s for s in m.group(1).split() if "://" not in s]
+    if names and upstream_path(v.upstream).name != "APKBUILD":
+        raise CoresLumeError(f"{v.upstream}: an upstream copy cannot have local sources {names}")
+    return names
+
+
+def _copies(v: Variant) -> list[tuple[Path, Path]]:
+    src = upstream_path(v.upstream).parent
+    dst = target_path(v).parent
+    return [(src / name, dst / name) for name in local_sources(v)]
+
+
 def write_all() -> list[Path]:
     out = []
     for v in VARIANTS:
@@ -285,13 +306,19 @@ def write_all() -> list[Path]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(generate(v))
         out.append(path)
+        for src, dst in _copies(v):
+            dst.write_bytes(src.read_bytes())
+            out.append(dst)
     return out
 
 
 def stale() -> list[Path]:
-    """The generated APKBUILDs that are missing or differ from what the generator writes."""
-    return [target_path(v) for v in VARIANTS
-            if not target_path(v).is_file() or target_path(v).read_text() != generate(v)]
+    """The generated files that are missing or differ from what the generator writes."""
+    old = [target_path(v) for v in VARIANTS
+           if not target_path(v).is_file() or target_path(v).read_text() != generate(v)]
+    old += [dst for v in VARIANTS for src, dst in _copies(v)
+            if not dst.is_file() or dst.read_bytes() != src.read_bytes()]
+    return old
 
 
 def main(check: bool = False) -> int:

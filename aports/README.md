@@ -67,7 +67,7 @@ de opções e de remapeamentos seguem o `library_name` que o próprio core infor
 upstream, então o `_lume` usa as mesmas pastas do usuário, sem migração (conferido no GA36,
 2026-11-20).
 
-Os 18 `aports/libretro-*-lume/APKBUILD` são **gerados** por `lume cores-lume` (módulo
+Os 19 `aports/libretro-*-lume/APKBUILD` são **gerados** por `lume cores-lume` (módulo
 `lume_tool.cores_lume`) a partir do aport do upstream de cada core, e um teste falha se algum
 estiver fora de data: não se edita o arquivo, e sim o aport do upstream ou o gerador. A cópia
 do aport do Alpine dos quatro cores que a imagem tinha do Alpine (`fceumm`, `nestopia`,
@@ -77,8 +77,12 @@ que o `.so` tem NEON. Variantes só no armv7, com o Cyclone (68000) e o DrZ80 (Z
 assembly ARM: `libretro-mame2000-cyclone-lume` e `libretro-mame2003-plus-cyclone-lume`
 (`mame2000_cyclone_lume`, `mame2003_plus_cyclone_lume`), em `board/ga36/hw-packages.txt`.
 
-O `libretro-ppsspp` (PSP) está desativado com `arch=""`: ele não é construído e está fora
-do catálogo nesta versão (pendência 12.1 do `tasks.md`). Arcade, CPS-1, CPS-2 e Neo Geo usam
+O `libretro-ppsspp` (PSP, PPSSPP 1.20.4 com o `ffmpeg6` do Alpine) é construído em
+`armv7`, `aarch64` e `x86_64` (`psp-n64-portmaster` 2.1), com o par `libretro-ppsspp-lume`;
+o gerador copia os patches numerados do aport do upstream para a pasta do `_lume`. Os dois
+pacotes instalam os assets do core (fontes do `flash0`, `ppge_atlas`, `compat.ini`, tabelas
+da VFPU, `lang`) em `/usr/share/lume/bios-seed/PPSSPP/` e se substituem um ao outro nesses
+arquivos (`replaces`). Arcade, CPS-1, CPS-2 e Neo Geo usam
 o `fbalpha2012` completo em todos os consoles (o mesmo romset nos dois aparelhos do cartão
 único); o `mame2003-plus` e o `fbneo` são os alternativos do arcade, e o `fbneo` o do CPS-1,
 do CPS-2 e do Neo Geo e o padrão do CPS-3 (`game-experience-tuning` 10.5). O `mame2000` e os
