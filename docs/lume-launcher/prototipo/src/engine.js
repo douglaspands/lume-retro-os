@@ -1060,6 +1060,7 @@
     else if (n === 'reset') { go('bri', { i: 0 }); askReset(); }
     else if (n === 'clk-grid') { S.dock = 1; openGames(); }                // clock over the game grid (also &relogio=a|b|c)
     else if (n === 'clk-search') { S.dock = 1; openGames(); openSearch(); }
+    else if (n === 'lista') openGames();                                   // psp-n64-portmaster 2.8: the game list of the Dock focus (&dock=<id>)
     else if (n === 'clock') go('lite', { i: 1 });                          // Settings, "Tela" > "Mostrar relógio" (15.6)
     else if (n === 'clock-never') { CLK.set = false; $('#tnever').checked = true; go('lite', { i: 1 }); }
     else if (n === 'tela') go('lite');                                     // 15.6: the "Tela" panel previewed from the list

@@ -59,6 +59,7 @@
       ['gb', 'GB', 'Game Boy'], ['gbc', 'GBC', 'Game Boy Color'], ['gba', 'GBA', 'Game Boy Advance'], ['pcengine', 'TG16', 'TurboGrafx-16'],
       ['pcenginecd', 'TGCD', 'TurboGrafx-CD'], ['atari2600', '2600', 'Atari 2600'], ['arcade', 'ARC', 'Arcade'], ['cps1', 'CPS1', 'CPS-1'],
       ['cps2', 'CPS2', 'CPS-2'], ['cps3', 'CPS3', 'CPS-3'], ['neogeo', 'NEO', 'Neo Geo'], ['psx', 'PS1', 'PlayStation'],
+      ['n64', 'N64', 'Nintendo 64'], ['psp', 'PSP', 'PlayStation Portable'],   // psp-n64-portmaster 2.8
       ['love', 'LÖVE', 'LÖVE'], ['ports', 'PORTS', 'Ports']
     ].map(([id, abbr, sub]) => ({ id, abbr, sub, hue: hash(id) % 360, cores: CORES[id] || ['Padrão'] }));
     const WA = ['Super', 'Turbo', 'Mega', 'Astro', 'Pixel', 'Ninja', 'Cosmic', 'Dragon', 'Shadow', 'Rocket', 'Golden', 'Crystal'];

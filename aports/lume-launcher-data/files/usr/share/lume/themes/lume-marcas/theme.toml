@@ -196,6 +196,24 @@ icon_fg = "#0070d1"
 icon_sel_bg = "#4DB3FF"
 icon_sel_fg = "#005aa8"
 
+# brand: #e60012 (the Lume theme's tile for n64, source there)
+# derived: darkened from #e60012 for 3:1 on the Lume focus
+# contrast: 3.24:1 on the tile, 3.02:1 on the focus
+[systems.n64]
+icon_bg = "#1A252F"
+icon_fg = "#e60012"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#b8000e"
+
+# brand: #0070d1 (the Lume theme's tile for psp, source there)
+# derived: darkened from #0070d1 for 3:1 on the Lume focus
+# contrast: 3.14:1 on the tile, 3.04:1 on the focus
+[systems.psp]
+icon_bg = "#1A252F"
+icon_fg = "#0070d1"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#005aa8"
+
 # brand: #e74a99 (the Lume theme's tile for love, source there)
 # derived: darkened from #e74a99 for 3:1 on the Lume focus
 # contrast: 4.33:1 on the tile, 3.06:1 on the focus

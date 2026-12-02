@@ -35,6 +35,9 @@
       cps1: capcom, cps2: capcom, cps3: capcom,
       neogeo: { 'icon-bg': '#0080bf', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#0080bf' },
       psx: { 'icon-bg': '#0070d1', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#0070d1' },
+      /* psp-n64-portmaster 2.8: the maker's colors, as gb (Nintendo red) and the Sega systems (one blue) */
+      n64: { 'icon-bg': '#e60012', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e60012' },
+      psp: { 'icon-bg': '#0070d1', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#0070d1' },
       love: { 'icon-bg': '#e74a99', 'icon-fg': '#ffffff', 'icon-sel-bg': '#ffffff', 'icon-sel-fg': '#e74a99' },
       ports: { 'icon-bg': '#AEB9C2', 'icon-fg': '#0F171E', 'icon-sel-bg': '#F2F5F7', 'icon-sel-fg': '#0F171E' }
     }
