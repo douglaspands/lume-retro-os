@@ -20,7 +20,7 @@ def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
                    "sega32x", "gb", "gbc", "gba", "pcengine", "pcenginecd", "atari2600", "arcade", "cps1",
-                   "cps2", "cps3", "neogeo", "psx", "love", "ports"]
+                   "cps2", "cps3", "neogeo", "psx", "n64", "psp", "love", "ports"]
     by_id = {s["id"]: s for s in CAT["systems"]}
     # SNES (game-governor D15): snes9x2005_plus everywhere, no alternatives, no per-arch swap;
     # its CPU-flag build since game-experience-tuning 11.5 (the user, 2026-11-20)
@@ -122,6 +122,31 @@ def test_systems_match_design_table():
     assert "mame2000" not in CAT["cores"]
     assert by_id["psx"]["bios"][0]["files"] == [
         "scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin"]
+    # Nintendo 64 and PSP (psp-n64-portmaster D1, D2): only the _lume builds (parallel_n64
+    # with Rice from its factory options, PPSSPP), no alternative, no BIOS (the PPSSPP files
+    # are seeded into bios/PPSSPP/), no experimental field
+    n64, psp = by_id["n64"], by_id["psp"]
+    assert (n64["name"], n64["abbr"]) == ("Nintendo 64", "N64")
+    assert (psp["name"], psp["abbr"]) == ("PlayStation Portable", "PSP")
+    assert n64["extensions"] == ["z64", "n64", "v64", "zip"]
+    assert psp["extensions"] == ["iso", "cso", "pbp", "chd"]
+    assert n64["screen_aspect"] == "4:3" and "screen_aspect" not in psp
+    for s, core in ((n64, "parallel_n64_lume"), (psp, "ppsspp_lume")):
+        assert s["core"] == core and s["alt_cores"] == [] and s["core_by_arch"] == {}
+        assert s["bios"] == [] and s["romset"] is None and s["emulators"] == []
+        assert not any("experimental" in k for k in s)
+        for arch in ("x86_64", "aarch64", "armv7"):
+            assert catalog.default_core(s, arch) == core
+    assert CAT["cores"]["parallel_n64_lume"] == {
+        "package": "libretro-parallel-n64-lume", "file": "parallel_n64_lume_libretro.so"}
+    assert CAT["cores"]["ppsspp_lume"] == {
+        "package": "libretro-ppsspp-lume", "file": "ppsspp_lume_libretro.so"}
+    # the upstream builds are neither in the catalog nor in the image
+    common = set(pkglists.common_packages())
+    for core in ("parallel_n64", "ppsspp"):
+        assert core not in CAT["cores"]
+        assert f"libretro-{core.replace('_', '-')}" not in common
+        assert f"libretro-{core.replace('_', '-')}-lume" in common
 
 
 def test_same_cores_on_both_consoles_for_now():
@@ -297,6 +322,8 @@ def test_new_folders_created_without_deleting(tmp_path):
     (old / "game.md").write_bytes(b"x")
     flash.populate_roms(tmp_path)
     assert (tmp_path / "roms/love").is_dir() and (tmp_path / "roms/ports").is_dir()
+    # psp-n64-portmaster 2.4: the new systems get their folders the same way
+    assert (tmp_path / "roms/n64").is_dir() and (tmp_path / "roms/psp").is_dir()
     assert (old / "game.md").read_bytes() == b"x"
 
 
@@ -312,7 +339,7 @@ def test_scan_depth_only_on_ports_and_validated():
     assert any(e.startswith("nes:") and "scan_depth" in e for e in errs)
 
 
-HANDHELDS = {"gamegear", "gb", "gbc", "gba"}
+HANDHELDS = {"gamegear", "gb", "gbc", "gba", "psp"}
 ARCADE = {"arcade", "cps1", "cps2", "cps3", "neogeo"}
 
 

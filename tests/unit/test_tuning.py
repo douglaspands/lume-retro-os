@@ -155,8 +155,11 @@ def test_baseline_plan_file_is_valid():
     defaults = {catalog.default_core(s, "armv7") for s in cat["systems"] if s["core"]}
     tested = {c.core for c in plan.cores}
     # cps3 has no game in the test set: fbneo is measured on the arcade game whose core it is
-    # stella_lume (Atari 2600, 16.3) has its own A/B plan in 16.4, with the user's ROMs
-    assert defaults - {"stella_lume"} <= tested, defaults - tested
+    # stella_lume (Atari 2600, 16.3) has its own A/B plan in 16.4, with the user's ROMs;
+    # parallel_n64_lume and ppsspp_lume (psp-n64-portmaster) are measured in its device windows
+    # J1/J2 (tasks 4.2, 4.3), with the user's ROMs
+    own_plans = {"stella_lume", "parallel_n64_lume", "ppsspp_lume"}
+    assert defaults - own_plans <= tested, defaults - tested
 
 
 def test_love_runner_plan_file_is_valid():

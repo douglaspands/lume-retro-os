@@ -1036,6 +1036,27 @@ def test_shipped_factory_options_reach_the_user_through_the_frontend(tmp_path):
         assert user.read_text() == (folder / f"{folder.name}.opt").read_text()
 
 
+def test_catalog_lume_cores_reach_the_factory_options_of_their_upstream_core(tmp_path):
+    # psp-n64-portmaster 2.4: the image ships only parallel_n64_lume and ppsspp_lume, whose
+    # .info corename is "<name> (Lume)"; RetroArch keeps their options in the folder of the
+    # library_name the core reports (the upstream one), where the factory .opt is
+    from lume_tool import catalog
+    corenames = _corenames()
+    env = _opt_env(tmp_path, {})
+    seen = set()
+    for core in catalog.load()["cores"]:
+        name = corenames[core].removesuffix(" (Lume)")
+        if not core.endswith("_lume") or not (FACTORY_OPT_DIR / name).is_dir():
+            continue
+        seen.add(core)
+        args = ("-L", f"/usr/lib/libretro/{core}_libretro.so", "/storage/roms/x/game")
+        _frontend(tmp_path, "ga36", "", args=args, env_extra=env)
+        user = _user_opt(tmp_path, name)
+        assert user.read_text() == (FACTORY_OPT_DIR / name / f"{name}.opt").read_text(), core
+        assert not _user_opt(tmp_path, corenames[core]).exists(), core
+    assert {"parallel_n64_lume", "ppsspp_lume"} <= seen
+
+
 # --- ParaLLEl N64 (psp-n64-portmaster 2.3) ---
 
 PARALLEL_N64 = ("-L", "/usr/lib/libretro/parallel_n64_libretro.so", "/storage/roms/n64/x.z64")
