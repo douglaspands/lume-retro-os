@@ -68,6 +68,12 @@ def render(cat: dict | None = None) -> str:
                     f"  não abrir no outro.\n")
         if s["id"] == "psx":
             out.append("  Jogos de vários discos: crie um .m3u listando os .cue/.chd.\n")
+        if s["id"] == "n64":
+            out.append("  Não precisa de BIOS. Use o arquivo do jogo (.z64, .n64, .v64) ou o\n"
+                       "  .zip com um jogo dentro.\n")
+        if s["id"] == "psp":
+            out.append("  Não precisa de BIOS. Os arquivos do emulador (fontes e flash0) já vêm\n"
+                       "  em bios/PPSSPP/, copiados pelo sistema: não é preciso copiar nada.\n")
         if s["id"] == "love":
             out.append("  Jogos LÖVE (11.5) em arquivo .love. Fn+Start fecha o jogo.\n")
         if s["id"] == "ports":

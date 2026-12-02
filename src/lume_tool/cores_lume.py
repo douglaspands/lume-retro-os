@@ -106,6 +106,10 @@ ADOPTED = (
     "libretro-pcsx-rearmed-lume",
     # Atari 2600 (16.3, P-132): the default of the system until the A/B of 16.4 decides
     "libretro-stella-lume",
+    # Nintendo 64 and PSP (psp-n64-portmaster D1): only the _lume build ships, never measured
+    # against the upstream one
+    "libretro-parallel-n64-lume",
+    "libretro-ppsspp-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the

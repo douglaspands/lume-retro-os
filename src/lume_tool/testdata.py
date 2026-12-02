@@ -28,9 +28,10 @@ CORE_SYSTEM_OVERRIDE: dict[str, str] = {}
 # generated ROM yet: their core (genesis_plus_gx) is tested through the Master System.
 # TurboGrafx-16/CD have no generated ROM or disc (mednafen_pce_fast is only loaded by
 # tests/cores/load_cores.sh), and CPS-3 shares fbneo with the arcade folder. The Atari 2600
-# has no generated ROM either (the stella cores are proved on the devices with the user's ROMs).
+# has no generated ROM either (the stella cores are proved on the devices with the user's ROMs),
+# nor the Nintendo 64 and the PSP (psp-n64-portmaster: proved on the devices).
 NO_TEST_ROM = {"segacd", "sega32x", "cps1", "cps2", "cps3", "neogeo", "gamegear", "sg1000",
-               "pcengine", "pcenginecd", "atari2600"}
+               "pcengine", "pcenginecd", "atari2600", "n64", "psp"}
 # Arcade cores with no verified free romset: Gridlee is checked on fbneo only, so the full FB
 # Alpha 2012 and MAME 2003-Plus (game-experience-tuning 10.5) are only loaded with no content
 # (tests/cores/load_cores.sh)

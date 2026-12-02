@@ -34,7 +34,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `bios` | lista de `{files, required, note}` | BIOS aceitas em `ROMS/bios/` (a do Neo Geo, `neogeo.zip`, vai em `roms/neogeo/`, como diz a `note`); `files` são nomes alternativos |
 | `romset` | texto ou `null` | `null` nos sistemas comuns; nos de arcade, o romset que o core padrão aceita (o `LEIA-ME.txt` o imprime) |
 | `scan_depth` | inteiro de 0 a 8, **opcional** | quantos níveis de subpasta o indexador entra abaixo de `roms/<id>/` (0 = só a própria pasta); sem o campo, 8. Só o `ports` usa `0`: os `.sh` auxiliares de cada port e a pasta `PortMaster/` não viram jogos |
-| `screen_aspect` | texto `"L:A"` (1 a 100), **opcional** | formato da tela do console, usado para desenhar as imagens que o core grava no tamanho cru (a imagem do save state: 160x228 no Atari 2600); `"4:3"` nos consoles de TV; sem o campo, a imagem mantém o formato do arquivo: portáteis (pixel quadrado), `love`, `ports` e os sistemas de arcade (`arcade`, `cps1` a `cps3`, `neogeo`), porque um jogo vertical não cabe num 4:3 fixo e o arcade horizontal (320x224) fica perto de 4:3 |
+| `screen_aspect` | texto `"L:A"` (1 a 100), **opcional** | formato da tela do console, usado para desenhar as imagens que o core grava no tamanho cru (a imagem do save state: 160x228 no Atari 2600); `"4:3"` nos consoles de TV (inclui o `n64`); sem o campo, a imagem mantém o formato do arquivo: portáteis (pixel quadrado, inclui o `psp`), `love`, `ports` e os sistemas de arcade (`arcade`, `cps1` a `cps3`, `neogeo`), porque um jogo vertical não cabe num 4:3 fixo e o arcade horizontal (320x224) fica perto de 4:3 |
 
 Regras:
 
@@ -72,6 +72,18 @@ Regras:
   RetroPad (o rotulado B no GA36 e no R36S) para o disparo (`A` é o segundo disparo, só do
   controle de Mega Drive); L/R e L2/R2 são as chaves de dificuldade e L3/R3 as de cor e
   preto-e-branco. Nenhuma autoconfiguração nem remapeamento é necessário.
+- **Nintendo 64 e PSP** (`psp-n64-portmaster` D1 e D2; decisões do usuário, 2026-12-02): `n64`
+  ("Nintendo 64", `N64`, `.z64`, `.n64`, `.v64`, `.zip`; `screen_aspect` `4:3`) usa o
+  `parallel_n64_lume`, com o renderizador Rice nas opções de fábrica
+  (`config/ParaLLEl N64/ParaLLEl N64.opt` do `lume-retroarch-cfg`); `psp` ("PlayStation
+  Portable", `PSP`, `.iso`, `.cso`, `.pbp`, `.chd`; portátil, sem `screen_aspect`) usa o
+  `ppsspp_lume`. Só o build `_lume` de cada um vai na imagem (`rootfs/packages.txt`), sem core
+  alternativo, sem BIOS e sem marca de experimental, nos dois consoles. Os arquivos do PPSSPP
+  (fontes e `flash0`) são semeados em `bios/PPSSPP/`. O core `_lume` acha as opções de fábrica
+  do upstream: o `corename` do `.info` dele termina em ` (Lume)`, mas o RetroArch guarda as
+  opções na pasta do `library_name` que o core informa (o do upstream), e o frontend tira o
+  sufixo ao procurar o `.opt`. No GA36, a classe `heavy` do `power/ga36.conf` (piso de
+  1008 MHz) vale para `n64` e `psp`.
 
 ## Emuladores do launcher
 
