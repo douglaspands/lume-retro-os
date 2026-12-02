@@ -7,6 +7,18 @@
   afirmativa (Sim, Desligar, ...) fica **em cima**, ou **à esquerda** quando as opções ficam lado
   a lado. A opção segura (Não, Cancelar) fica embaixo ou à direita e **começa com o foco**.
 
+## Regra da ordem dos botões na tela (usuário, 2026-12-02)
+- Os botões físicos dos consoles seguem o **layout da Nintendo**: A à direita, B embaixo,
+  X em cima, Y à esquerda. A ordem dos botões na tela acompanha essa posição: **B à esquerda
+  de A** e **Y à esquerda de X**, em todo lugar onde aparecem lado a lado (dicas do rodapé do
+  launcher e do menu do Lume, e o que vier). Exemplo do rodapé: "◀▶ Navegar · B Voltar ·
+  A Selecionar", em vez de "A Selecionar · B Voltar".
+- As setas (◀▶, ▲▼) e o Fn continuam antes dos botões de face.
+- **A decidir:** numa confirmação com as opções lado a lado, esta regra põe a afirmativa (A)
+  à direita, e a regra de confirmação acima a põe à esquerda. Hoje toda confirmação é
+  vertical (afirmativa em cima), então o conflito ainda não aparece em nenhuma tela.
+- Aplicação no código: tarefa 15.8 da change `launcher-adjustments`.
+
 ## Tela principal: Dock de consoles
 - Ícones **quadrados** com o logo de cada console.
 - **Rotação infinita**: depois do último volta ao primeiro, e vice-versa.
