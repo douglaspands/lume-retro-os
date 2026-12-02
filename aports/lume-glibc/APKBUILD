@@ -11,8 +11,10 @@ pkgdesc="Setuid helper that runs a PortMaster glibc port in its own namespace (L
 url="https://example.invalid"
 arch="armv7 aarch64"
 license="GPL-2.0-or-later"
-# suid: abuild refuses setuid files without it; tested on the host (tests/glibc/test_lume_glibc.sh)
-options="suid !check"
+# suid: abuild refuses setuid files without it; tested on the host (tests/glibc/test_lume_glibc.sh).
+# !fhs: abuild refuses anything under /opt, and the base's mount point must exist in the
+# read-only root (/opt/lume-glibc, the path the base's ld.so.cache names)
+options="suid !check !fhs"
 makedepends="linux-headers"
 source="lume-glibc.c"
 builddir="$srcdir"
