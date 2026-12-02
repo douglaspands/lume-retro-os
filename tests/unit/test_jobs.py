@@ -17,6 +17,8 @@ def _own_cache(tmp_path, monkeypatch):
 def test_podman_argv_starts_with_nice_and_ionice():
     argv = Container(image="img").argv("true")
     assert argv[:8] == ["nice", "-n", "19", "ionice", "-c", "3", "podman", "run"]
+    # the container's cgroup at the lowest CPU weight: the desktop always comes first
+    assert "--cpu-shares=2" in argv and argv.index("--cpu-shares=2") < argv.index("img")
 
 
 def test_jobs_default_is_half_the_cores_minimum_one(monkeypatch):
@@ -105,6 +107,10 @@ def test_next_jobs_rules():
     assert jobs.next_jobs(8, 3, 85.0, 85.0, cores=16) == 6
     assert jobs.next_jobs(8, 1, 85.0, 85.0, cores=16) == 7
     assert jobs.next_jobs(8, 0, 74.9, 85.0, cores=16) == 9
+    # far from the limit (below limit - 20): 2 more, still capped by the cores
+    assert jobs.next_jobs(3, 0, 62.2, 85.0, cores=16) == 5
+    assert jobs.next_jobs(8, 0, 65.0, 85.0, cores=16) == 9
+    assert jobs.next_jobs(15, 0, 50.0, 85.0, cores=16) == 16
     assert jobs.next_jobs(8, 0, 75.0, 85.0, cores=16) == 8
     assert jobs.next_jobs(8, 0, 84.9, 85.0, cores=16) == 8
     assert jobs.next_jobs(8, 0, None, 85.0, cores=16) == 8

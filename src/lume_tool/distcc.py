@@ -29,7 +29,7 @@ from pathlib import Path
 from lume_tool import jobs
 from lume_tool.container import Container, builder_image, image_exists, run
 from lume_tool.heat import BUILD_LABEL
-from lume_tool.jobs import PRIORITY_PREFIX
+from lume_tool.jobs import CONTAINER_PRIORITY, PRIORITY_PREFIX
 from lume_tool.paths import REPO_ROOT, cache_dir, ensure_dir
 from lume_tool.targets import TARGETS, Target
 
@@ -96,7 +96,7 @@ def distccd_argv(arch: str, n_jobs: int) -> list[str]:
     """The detached distccd container (host network, loopback only)."""
     return [
         *PRIORITY_PREFIX, "podman", "run", "-d", "--name", container_name(arch),
-        "--network=host", "--label", BUILD_LABEL, image_name(arch),
+        "--network=host", "--label", BUILD_LABEL, *CONTAINER_PRIORITY, image_name(arch),
         "distccd", "--daemon", "--no-detach", "--log-stderr", "--log-level", LOG_LEVEL,
         "--listen", "127.0.0.1", "--allow", "127.0.0.1", "--port", str(PORTS[arch]),
         "--jobs", str(n_jobs),

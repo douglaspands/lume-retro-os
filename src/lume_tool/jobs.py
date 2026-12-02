@@ -11,8 +11,8 @@ of every build of at least LEARN_MIN_SECONDS, `learn()` reads what the heat guar
 sets the jobs of the next builds in `<cache>/build-jobs.json`:
 
   * 3 or more heat pauses (or a heat abort): 2 jobs fewer; 1 or 2 pauses: 1 fewer;
-  * no pause and a peak below the guard's resume point (limit - 10 C): 1 more, up to the
-    number of cores;
+  * no pause and a peak below limit - 20 C: 2 more; below the guard's resume point
+    (limit - 10 C): 1 more; both up to the number of cores;
   * no pause and a peak between the two: the healthy point, kept.
 
 A run with `--jobs`/`LUME_JOBS` is recorded in the history but never moves the learned
@@ -32,7 +32,13 @@ from typing import Iterator
 ENV_VAR = "LUME_JOBS"
 # prefix of every podman command: conmon and the container inherit the low priority
 PRIORITY_PREFIX = ["nice", "-n", "19", "ionice", "-c", "3"]
-PRIORITY_TEXT = "nice 19, ionice idle"
+# options of every build container (the user, 2026-12-02: the fastest build that never slows
+# the PC's browsing). With cgroup v2 each container is its own cgroup and the nice value only
+# counts inside it: against the browser's cgroup it had the same default CPU weight (100).
+# --cpu-shares=2 is cpu.weight 1, the lowest: the build takes only the CPU nobody else wants,
+# so it may use every core it is given without the desktop waiting for it.
+CONTAINER_PRIORITY = ["--cpu-shares=2"]
+PRIORITY_TEXT = "nice 19, ionice idle, cpu weight 1"
 LEARN_FILE_NAME = "build-jobs.json"
 LEARN_MIN_SECONDS = 300.0   # shorter builds (a noarch fragment) say nothing about the heat
 COOL_MARGIN = 10.0          # "cool": the peak stayed below the guard's resume point
@@ -81,6 +87,10 @@ def next_jobs(used: int, pauses: int, max_cpu: float | None, limit: float,
         return max(1, used - 2)
     if pauses >= 1:
         return max(1, used - 1)
+    # far from the limit (twice the margin): 2 more, to reach the fastest healthy point in
+    # fewer builds (the user, 2026-12-02: the build as fast as the PC allows)
+    if max_cpu is not None and max_cpu < limit - 2 * COOL_MARGIN:
+        return min(cores, used + 2)
     if max_cpu is not None and max_cpu < limit - COOL_MARGIN:
         return min(cores, used + 1)
     return used

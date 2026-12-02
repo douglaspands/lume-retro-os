@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lume_tool.heat import BUILD_LABEL
-from lume_tool.jobs import PRIORITY_PREFIX
+from lume_tool.jobs import CONTAINER_PRIORITY, PRIORITY_PREFIX
 from lume_tool.paths import REPO_ROOT
 from lume_tool.targets import Target
 
@@ -82,7 +82,7 @@ class Container:
 
     def argv(self, script: str) -> list[str]:
         cmd = [*PRIORITY_PREFIX, "podman", "run", "--rm", "--network=host",
-               "--label", BUILD_LABEL]
+               "--label", BUILD_LABEL, *CONTAINER_PRIORITY]
         if self.platform:
             cmd += ["--platform", self.platform]
         for host, guest in self.volumes.items():
