@@ -266,7 +266,7 @@ def _applied_lines(file_id: str, factory_text: str, keep=("user_language",)) -> 
     """The factory-applied lines of every default of a factory file (frontend format)."""
     lines = []
     for line in factory_text.splitlines():
-        m = re.match(r"^([A-Za-z0-9_]+)[ \t]*=(.*)$", line)
+        m = re.match(r"^([A-Za-z0-9_-]+)[ \t]*=(.*)$", line)
         if m and m.group(1) not in keep:
             value = m.group(2).strip(" \t\r")
             lines.append(f"{file_id} {m.group(1)}={value}")
@@ -918,6 +918,27 @@ def test_core_option_in_the_new_defaults_list_wins_once_over_the_users(tmp_path)
     assert 'genesis_plus_gx_ym2612 = "mame (ym2612)"' in opt.read_text().splitlines()
 
 
+def test_core_option_keys_with_a_dash_are_seeded_and_recorded(tmp_path):
+    # the options of parallel_n64 are named "parallel-n64-..." (psp-n64-portmaster 2.3): a
+    # user file that lacks one gets it, every key is recorded, a later value applies once
+    opt_text = 'parallel-n64-gfxplugin = "gln64"\nparallel-n64-screensize = "320x240"\n'
+    env = _opt_env(tmp_path, {"ParaLLEl N64": opt_text}, cores={"parallel_n64": "ParaLLEl N64"})
+    args = ("-L", "/usr/lib/libretro/parallel_n64_libretro.so", "/storage/roms/n64/x.z64")
+    opt = _user_opt(tmp_path, "ParaLLEl N64")
+    opt.parent.mkdir(parents=True)
+    opt.write_text('parallel-n64-gfxplugin = "glide64"\n')
+    _frontend(tmp_path, "ga36", "", args=args, env_extra=env)
+    assert opt.read_text().splitlines() == [
+        'parallel-n64-gfxplugin = "glide64"', 'parallel-n64-screensize = "320x240"']
+    assert sorted(line for line in _ledger(tmp_path) if line.startswith("opt:")) == sorted(
+        _applied_lines("opt:ParaLLEl N64", opt_text, keep=()))
+    factory = tmp_path / "share/factory/retroarch/config/ParaLLEl N64/ParaLLEl N64.opt"
+    factory.write_text(opt_text.replace("320x240", "640x480"))
+    _frontend(tmp_path, "ga36", args=args, env_extra=env)
+    assert opt.read_text().splitlines() == [
+        'parallel-n64-gfxplugin = "glide64"', 'parallel-n64-screensize = "640x480"']
+
+
 def test_core_options_only_for_the_core_of_the_run(tmp_path):
     env = _opt_env(tmp_path, {"Genesis Plus GX": GPGX_OPT, "PCSX-ReARMed": 'pcsx_rearmed_x = "1"\n'})
     _frontend(tmp_path, "ga36", "", args=GPGX, env_extra=env)
@@ -998,7 +1019,8 @@ def test_factory_option_folders_are_corenames_of_installed_cores():
         assert folder.is_dir() and folder.name in names, folder.name
         assert [p.name for p in folder.iterdir()] == [f"{folder.name}.opt"], folder.name
         text = folder.joinpath(f"{folder.name}.opt").read_text()
-        assert all(re.match(r'^\w+ = ".*"$', line) for line in text.splitlines()), folder.name
+        # (a key may have "-", as the options of parallel_n64 do; the frontend reads both)
+        assert all(re.match(r'^[\w-]+ = ".*"$', line) for line in text.splitlines()), folder.name
 
 
 def test_shipped_factory_options_reach_the_user_through_the_frontend(tmp_path):
