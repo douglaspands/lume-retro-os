@@ -76,8 +76,15 @@ O8=$W/out-x86-arch
 $GEN -c "$CAT7" -r "$R" -o "$O8" -a x86_64 >/dev/null
 check "segacd x86_64 with the same catalog: core, not the armv7 one" '[ "$(first "$O8/Sega CD.lpl")" = "$(want "$CAT" segacd x86_64)" ]'
 for id in gba nes cps2 neogeo n64 psp; do
-	check "$id armv7: the catalog core (no core_by_arch)" '[ "$(first "$O7/$(jq -r --arg id "$id" ".systems[] | select(.id == \$id) | .name" "$CAT").lpl")" = "$(want "$CAT7" "$id" armv7)" ]'
+	check "$id armv7: the catalog core" '[ "$(first "$O7/$(jq -r --arg id "$id" ".systems[] | select(.id == \$id) | .name" "$CAT").lpl")" = "$(want "$CAT7" "$id" armv7)" ]'
 done
+check "n64 armv7: parallel_n64 (the GA36)" '[ "$(first "$O7/Nintendo 64.lpl")" = /usr/lib/libretro/parallel_n64_lume_libretro.so ]'
+
+### aarch64 (the R36S): the N64 on its own core (core_by_arch of the image catalog)
+OA=$W/out-a64
+$GEN -c "$CAT" -r "$R" -o "$OA" -a aarch64 >/dev/null
+check "n64 aarch64: mupen64plus_next (the R36S)" '[ "$(first "$OA/Nintendo 64.lpl")" = /usr/lib/libretro/mupen64plus_next_lume_libretro.so ]'
+check "psp aarch64: the same ppsspp" '[ "$(first "$OA/PlayStation Portable.lpl")" = /usr/lib/libretro/ppsspp_lume_libretro.so ]'
 
 ### the playlist goes when the system empties; RetroArch's own playlists stay
 : > "$O/content_history.lpl"

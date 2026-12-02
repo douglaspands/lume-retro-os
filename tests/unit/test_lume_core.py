@@ -152,6 +152,8 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/factory/retroarch/config/PPSSPP/PPSSPP.opt",
     # psp-n64-portmaster 2.3: the starting options of the N64 core (Rice)
     "usr/share/lume/factory/retroarch/config/ParaLLEl N64/ParaLLEl N64.opt",
+    # the N64 core of the R36S (core_by_arch aarch64, the user, 2026-12-02)
+    "usr/share/lume/factory/retroarch/config/Mupen64Plus-Next/Mupen64Plus-Next.opt",
     # game-experience-tuning 18.3a (D18): the port runner and the Lume control folder of the
     # PortMaster scripts (lume-games)
     "usr/libexec/lume/port-run",

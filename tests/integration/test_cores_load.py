@@ -27,5 +27,6 @@ def test_local_cores_load():
     assert r.returncode == 0, r.stdout + r.stderr
     # 5 local cores of the catalog + the 3 fbalpha2012_* (catalog-arcade-sega) + mednafen_pce_fast
     # (game-experience-tuning D8) + the 3 alternative arcade cores (game-experience-tuning 10)
-    # + the _lume builds of the N64 and PSP cores (psp-n64-portmaster 2.4)
-    assert r.stdout.count("PASS") == 14
+    # + the _lume builds of the N64 and PSP cores (psp-n64-portmaster 2.4; two N64 cores, one per
+    # console through core_by_arch)
+    assert r.stdout.count("PASS") == 15

@@ -39,7 +39,12 @@ travava os vídeos e derrubava jogos, tarefa 2.7) e `parallel_n64` com o renderi
 **Glide64** (GLES2, sem ParaLLEl-RDP; precisão `medium`, shader compartilhado). O Rice era a
 escolha inicial, mas a medição no GA36 mostrou o contrário do esperado: a CPU é o gargalo e o Rice
 do `parallel_n64` é o que mais a gasta (~53 fps e áudio falhando num jogo em que o Glide64 e o
-glN64 ficam em 60 fps), além de materiais errados (o usuário viu o Mario "metalizado"). O
+glN64 ficam em 60 fps), além de materiais errados (o usuário viu o Mario "metalizado"). **Um core
+de N64 por console** (decisão do usuário, 2026-12-02, pelo `core_by_arch` do catálogo): o
+`mupen64plus_next` (GLideN64) é visualmente melhor, mas no GA36 ficou em ~15 fps com a GPU
+(Mali-400) no máximo; o GA36 fica com o `parallel_n64` + Glide64 e o R36S (Mali-G31, GLES3) leva o
+`mupen64plus_next`, a medir na J2 (se não aguentar, volta ao `parallel_n64`). Os dois pacotes vão
+em todas as imagens (o mesmo conjunto de pacotes nos dois consoles do cartão único). O
 `mupen64plus_next` (GLideN64) saiu. A imagem leva **só o build `_lume`** de cada um, com os mesmos
 argumentos de otimização dos outros cores `_lume` (as flags da CPU do `cores_lume`: `-marm
 -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard` no armv7, `-mcpu=cortex-a35` no aarch64; o

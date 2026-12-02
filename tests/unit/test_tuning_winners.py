@@ -56,6 +56,13 @@ NEW_CORE_FACTORY_OPTIONS = {
     ("ParaLLEl N64", "parallel-n64-rspplugin"),
     ("ParaLLEl N64", "parallel-n64-cpucore"),
     ("ParaLLEl N64", "parallel-n64-screensize"),
+    # psp-n64-portmaster (the user, 2026-12-02): the N64 core of the R36S, light GLideN64
+    # defaults, measured in J2 (4.3)
+    ("Mupen64Plus-Next", "mupen64plus-rdp-plugin"),
+    ("Mupen64Plus-Next", "mupen64plus-rsp-plugin"),
+    ("Mupen64Plus-Next", "mupen64plus-43screensize"),
+    ("Mupen64Plus-Next", "mupen64plus-ThreadedRenderer"),
+    ("Mupen64Plus-Next", "mupen64plus-EnableFBEmulation"),
 }
 
 # Rejected or not adopted across consoles (7.2-7.5). alsathread left this list in 7.6: it is

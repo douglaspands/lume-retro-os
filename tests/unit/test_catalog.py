@@ -122,39 +122,57 @@ def test_systems_match_design_table():
     assert "mame2000" not in CAT["cores"]
     assert by_id["psx"]["bios"][0]["files"] == [
         "scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin"]
-    # Nintendo 64 and PSP (psp-n64-portmaster D1, D2): only the _lume builds (parallel_n64
-    # with Rice from its factory options, PPSSPP), no alternative, no BIOS (the PPSSPP files
-    # are seeded into bios/PPSSPP/), no experimental field
+    # Nintendo 64 and PSP (psp-n64-portmaster D1, D2): only the _lume builds, no alternative, no
+    # BIOS (the PPSSPP files are seeded into bios/PPSSPP/), no experimental field. The N64 on one
+    # core per console (the user, 2026-12-02): parallel_n64 with Glide64 on the GA36 (armv7) and
+    # the vm, mupen64plus_next with GLideN64 on the R36S (aarch64)
     n64, psp = by_id["n64"], by_id["psp"]
     assert (n64["name"], n64["abbr"]) == ("Nintendo 64", "N64")
     assert (psp["name"], psp["abbr"]) == ("PlayStation Portable", "PSP")
     assert n64["extensions"] == ["z64", "n64", "v64", "zip"]
     assert psp["extensions"] == ["iso", "cso", "pbp", "chd"]
     assert n64["screen_aspect"] == "4:3" and "screen_aspect" not in psp
+    assert n64["core_by_arch"] == {"aarch64": "mupen64plus_next_lume"}
+    assert psp["core_by_arch"] == {}
     for s, core in ((n64, "parallel_n64_lume"), (psp, "ppsspp_lume")):
-        assert s["core"] == core and s["alt_cores"] == [] and s["core_by_arch"] == {}
+        assert s["core"] == core and s["alt_cores"] == []
         assert s["bios"] == [] and s["romset"] is None and s["emulators"] == []
         assert not any("experimental" in k for k in s)
-        for arch in ("x86_64", "aarch64", "armv7"):
-            assert catalog.default_core(s, arch) == core
+    for arch, core in (("x86_64", "parallel_n64_lume"), ("armv7", "parallel_n64_lume"),
+                       ("aarch64", "mupen64plus_next_lume")):
+        assert catalog.default_core(n64, arch) == core
+        assert catalog.default_core(psp, arch) == "ppsspp_lume"
     assert CAT["cores"]["parallel_n64_lume"] == {
         "package": "libretro-parallel-n64-lume", "file": "parallel_n64_lume_libretro.so"}
+    assert CAT["cores"]["mupen64plus_next_lume"] == {
+        "package": "libretro-mupen64plus-next-lume", "file": "mupen64plus_next_lume_libretro.so"}
     assert CAT["cores"]["ppsspp_lume"] == {
         "package": "libretro-ppsspp-lume", "file": "ppsspp_lume_libretro.so"}
     # the upstream builds are neither in the catalog nor in the image
     common = set(pkglists.common_packages())
-    for core in ("parallel_n64", "ppsspp"):
+    for core in ("parallel_n64", "mupen64plus_next", "ppsspp"):
         assert core not in CAT["cores"]
         assert f"libretro-{core.replace('_', '-')}" not in common
         assert f"libretro-{core.replace('_', '-')}-lume" in common
 
 
+# Systems whose consoles took their own path through core_by_arch, each by a decision of the user
+PER_CONSOLE_CORES = {
+    # 2026-12-02 (psp-n64-portmaster): mupen64plus_next (GLideN64) looks better but runs at ~15 fps
+    # on the GA36's Mali-400; the R36S (Mali-G31, GLES3) takes it, the GA36 keeps parallel_n64
+    "n64": {"aarch64": "mupen64plus_next_lume"},
+}
+
+
 def test_same_cores_on_both_consoles_for_now():
     # the user, 2026-11-19: at the start the GA36 (armv7) and the R36S (aarch64) run the same
-    # cores; each console may take its own path later through core_by_arch (the field stays)
+    # cores; each console may take its own path later through core_by_arch (the field stays),
+    # only for the systems the user decided (PER_CONSOLE_CORES). Every image still carries every
+    # core (the same packages on both consoles)
     for s in CAT["systems"]:
-        assert s["core_by_arch"] == {}, s["id"]
-        assert catalog.emulators(s, "armv7") == catalog.emulators(s, "aarch64"), s["id"]
+        assert s["core_by_arch"] == PER_CONSOLE_CORES.get(s["id"], {}), s["id"]
+        if s["id"] not in PER_CONSOLE_CORES:
+            assert catalog.emulators(s, "armv7") == catalog.emulators(s, "aarch64"), s["id"]
 
 
 def test_vm_core_tests_cover_what_has_a_free_rom():

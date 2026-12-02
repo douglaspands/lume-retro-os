@@ -79,8 +79,7 @@ CORES = (
     "libretro-ppsspp",
     # Nintendo 64 (psp-n64-portmaster 2.3, Glide64)
     "libretro-parallel-n64",
-    # Nintendo 64, GLideN64: built again on 2026-12-02 for the user to compare with
-    # parallel_n64 on the consoles; out of the catalog and the image until decided
+    # Nintendo 64 on the R36S (GLideN64; catalog core_by_arch aarch64, 2026-12-02)
     "libretro-mupen64plus-next",
 )
 
@@ -113,6 +112,9 @@ ADOPTED = (
     # against the upstream one
     "libretro-parallel-n64-lume",
     "libretro-ppsspp-lume",
+    # Nintendo 64 on the R36S (core_by_arch aarch64): GLideN64, better looking; too slow for
+    # the Mali-400 of the GA36 (~15 fps against 60 of parallel_n64 + Glide64, 2026-12-02)
+    "libretro-mupen64plus-next-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the

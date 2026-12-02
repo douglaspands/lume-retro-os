@@ -36,9 +36,9 @@ A distro MUST incluir pelo menos um core funcional para cada sistema: NES, SNES,
 - **WHEN** o usuário põe um romset de CPS-3 da versão do FBNeo da imagem em `roms/cps3/`
 - **THEN** o jogo aparece no launcher e abre no `fbneo`, e o `LEIA-ME.txt` diz que essa pasta usa o romset do FBNeo
 
-#### Scenario: Nintendo 64 com o renderizador mais leve
+#### Scenario: Nintendo 64 com o core de cada console
 - **WHEN** o usuário põe um jogo (`z64`, `n64`, `v64` ou `zip`) em `roms/n64/`
-- **THEN** ele aparece no launcher e abre no `parallel_n64` com o renderizador Glide64
+- **THEN** ele aparece no launcher e abre no `parallel_n64` com o renderizador Glide64 no GA36, e no `mupen64plus_next` com o GLideN64 no R36S
 
 #### Scenario: PSP com os arquivos do emulador
 - **WHEN** o usuário põe um jogo (`iso`, `cso`, `pbp` ou `chd`) em `roms/psp/`
