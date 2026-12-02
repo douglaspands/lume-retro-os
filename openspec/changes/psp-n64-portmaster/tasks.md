@@ -27,7 +27,7 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 4.2 | 4.1, 1.3 | GA36, USUARIO | PR | — | 6 |
 | 4.3 | 4.1, 1.3 | R36S, USUARIO | PR | — | 6 |
 
-Modelos: aprovados pelo usuário em 2026-12-02 (todos os nós AG em opus, a pedido dele: "Subagentes em paralelo (opus)").
+Modelos aprovados pelo usuário em 2026-12-02: todos os nós AG em opus ("opus aprovado"), com subagentes em paralelo por onda. A onda 1 (1.1, 1.2, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3) está liberada; as ondas seguintes ainda são mostradas antes de começar, como manda a regra.
 
 ```
 catálogo   1.1 ──┬── 2.4 ─────────────┐
