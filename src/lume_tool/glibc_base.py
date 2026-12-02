@@ -350,6 +350,9 @@ def tools_packages() -> list[str]:
         "build-essential", "pkgconf", "meson", "ninja-build", "bison", "flex",
         "python3-mako", "python3-yaml", "python3-packaging", "xz-utils",
         f"llvm-{v}-dev", f"libclang-{v}-dev", f"libclang-cpp{v}-dev", f"libclc-{v}-dev",
+        # the SPIR-V libraries Mesa bundles (/usr/lib/clc/spirv*-mesa3d-.spv) are in libclc-N,
+        # not in its -dev (the first arm64 build stopped there, 2026-12-02)
+        f"libclc-{v}",
         f"libllvmspirvlib-{v}-dev", "spirv-tools", "libdrm-dev", "libexpat1-dev",
         "zlib1g-dev", "libzstd-dev",
     ]
@@ -382,8 +385,8 @@ def ldconfig_argv(arch: Arch, ldconfig: str, stage: str) -> list[str]:
 
 
 def ld_so_conf(arch: Arch) -> str:
-    return (f"{MOUNT_POINT}/lib/{arch.triplet}\n"
-            f"{MOUNT_POINT}/usr/lib/{arch.triplet}\n")
+    # merged /usr: every library of the base is in usr/lib/<triplet> (see base_script)
+    return f"{MOUNT_POINT}/usr/lib/{arch.triplet}\n"
 
 
 # --- container scripts -----------------------------------------------------------------------
@@ -477,17 +480,26 @@ def base_script(arch: Arch, mesa: MesaSource, jobs: int) -> str:
         + f"    cp -a \"/work/root/$k\" \"{base}/$k\"\n"
         + "  fi\n"
         + "done\n"
+        # merged /usr, the layout lume-glibc binds (BASE_LIBDIR = usr/lib/<triplet>): bookworm's
+        # extract variant keeps libc and the loader in lib/<triplet> (no usrmerge script runs)
+        + f"if [ -d {base}/lib/{t} ]; then\n"
+        + f"  mkdir -p {base}/usr/lib/{t}\n"
+        + f"  cp -a {base}/lib/{t}/. {base}/usr/lib/{t}/\n"
+        + f"  rm -rf {base}/lib\n"
+        + "fi\n"
         + f"rm -rf {base}/usr/lib/{t}/pkgconfig {base}/usr/lib/{t}/cmake\n"
         + f"find {base} -name '*.a' -delete\n"
         + f"find {base} -name '*.la' -delete\n"
         # absolute links would leave the mount: make them relative inside the base
         + f"find {base} -type l | while read -r l; do\n"
         + "  d=$(readlink \"$l\")\n"
+        # (a link into /lib/... now lands in usr/lib/..., the merged folder)
+        + "  case \"$d\" in /lib/*) d=\"/usr$d\" ;; esac\n"
         + "  case \"$d\" in /*) ln -sfn \"$(realpath -sm --relative-to=\"$(dirname \"$l\")\" "
         + f"\"{base}$d\")\" \"$l\" ;; esac\n"
         + "done\n"
         # the loader at the root of the base, for the helper's bind mount (D6)
-        + f"ln -sfn lib/{t}/{arch.loader} {base}/{arch.loader}\n"
+        + f"ln -sfn usr/lib/{t}/{arch.loader} {base}/{arch.loader}\n"
         # 5. ld.so.cache with the mounted paths, by the target's static ldconfig
         + "rm -rf /work/libc-bin\nmkdir -p /work/libc-bin\n"
         + f"cd /work/libc-bin\napt-get download libc-bin:{a}\n"
@@ -582,7 +594,8 @@ def required_files(arch: Arch, mesa_version: str) -> list[str]:
     t = arch.triplet
     return [
         arch.loader,
-        f"lib/{t}/libc.so.6",
+        f"usr/lib/{t}/libc.so.6",
+        f"usr/lib/{t}/{arch.loader}",   # where lume-glibc links the loader from (BASE_LOADER)
         f"usr/lib/{t}/libstdc++.so.6",
         f"usr/lib/{t}/libSDL2-2.0.so.0",
         f"usr/lib/{t}/libasound.so.2",
@@ -599,14 +612,19 @@ def check_tree(base: Path, arch: Arch, mesa_version: str) -> None:
     """The base holds the files the ports need and no program (D0, spec glibc-ports)."""
     problems = []
     for rel in required_files(arch, mesa_version):
-        if not (base / rel).exists() and not (base / rel).is_symlink():
+        if not (base / rel).exists():          # a link must resolve inside the base too
             problems.append(f"missing {rel}")
     for d in PROGRAM_DIRS:
         if (base / d).exists():
             problems.append(f"program folder {d}")
+    # merged /usr: lume-glibc links /lib/<triplet> to usr/lib/<triplet>, a lib/ here is lost
+    if (base / "lib").exists():
+        problems.append("lib/ outside usr/lib (the base must be merged /usr)")
     for path in sorted(base.rglob("*")):
         if any(re.fullmatch(p, path.name) for p in FORBIDDEN_FILES):
             problems.append(f"forbidden file {path.relative_to(base)}")
+        if path.is_symlink() and not path.exists():
+            problems.append(f"dangling link {path.relative_to(base)}")
     if problems:
         raise GlibcBaseError("glibc base check failed: " + "; ".join(problems))
 

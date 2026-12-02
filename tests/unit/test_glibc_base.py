@@ -199,9 +199,37 @@ def test_ldconfig_cache_names_the_mounted_paths():
     argv = gb.ldconfig_argv(arch, "/x/sbin/ldconfig", "/work/stage")
     assert argv[:4] == ["/x/sbin/ldconfig", "-X", "-r", "/work/stage"]
     assert argv[argv.index("-C") + 1] == "/opt/lume-glibc/etc/ld.so.cache"
-    assert gb.ld_so_conf(arch).split() == [
-        "/opt/lume-glibc/lib/arm-linux-gnueabihf",
-        "/opt/lume-glibc/usr/lib/arm-linux-gnueabihf"]
+    # merged /usr: one folder, the one lume-glibc links /lib/<triplet> and /usr/lib/<triplet> to
+    assert gb.ld_so_conf(arch).split() == ["/opt/lume-glibc/usr/lib/arm-linux-gnueabihf"]
+
+
+def test_base_is_merged_usr_like_lume_glibc_expects():
+    # the helper links the loader from usr/lib/<triplet> (BASE_LOADER in lume-glibc.c)
+    helper = (gb.REPO_ROOT / "aports/lume-glibc/lume-glibc.c").read_text()
+    assert '#define BASE_LIBDIR P_BASE "/usr/lib/" TRIPLET' in helper
+    for debarch in ("armhf", "arm64"):
+        arch = gb.ARCHES[debarch]
+        script = gb.base_script(arch, gb.MesaSource("26.1.6", "mesa-26.1.6.tar.xz", "0" * 128), 4)
+        base = "/work/stage/opt/lume-glibc"
+        assert f"cp -a {base}/lib/{arch.triplet}/. {base}/usr/lib/{arch.triplet}/" in script
+        assert f"ln -sfn usr/lib/{arch.triplet}/{arch.loader} {base}/{arch.loader}" in script
+        files = gb.required_files(arch, "26.1.6")
+        assert f"usr/lib/{arch.triplet}/{arch.loader}" in files
+        assert not [f for f in files if f.startswith("lib/")]
+
+
+def test_check_tree_refuses_a_split_lib_and_dangling_links(tmp_path):
+    arch = gb.ARCHES["armhf"]
+    t = arch.triplet
+    for rel in gb.required_files(arch, "26.1.6"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x")
+    gb.check_tree(tmp_path, arch, "26.1.6")              # a good tree passes
+    (tmp_path / "lib" / t).mkdir(parents=True)
+    (tmp_path / f"usr/lib/{t}/libgone.so.1").symlink_to("libnothere.so.1")
+    with pytest.raises(gb.GlibcBaseError) as e:
+        gb.check_tree(tmp_path, arch, "26.1.6")
+    assert "merged /usr" in str(e.value) and "dangling link" in str(e.value)
 
 
 def test_apt_setup_pins_the_snapshot():
@@ -246,6 +274,8 @@ def test_tools_script_builds_only_host_programs():
     assert "-Dinstall-mesa-clc=true" in script
     assert "-Dinstall-precomp-compiler=true" in script
     assert "ld-linux-x86-64.so.2" in script
+    # -Dstatic-libclc=all reads /usr/lib/clc/spirv*-mesa3d-.spv, shipped by libclc-N only
+    assert f"libclc-{gb.TOOLS_LLVM} " in script + " "
 
 
 def test_squash_script_reproducible():
