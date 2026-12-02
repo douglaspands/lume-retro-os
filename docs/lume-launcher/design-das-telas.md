@@ -843,19 +843,18 @@ Um cartão pequeno num canto, por cima do jogo (que continua rodando), desenhado
 
 ### (b2) Gravar, carregar e escolher o slot pelo menu do Lume (f)
 
-O menu do Lume (o toque no Fn durante o jogo, `lume-run/src/menu.rs`, desenhado pelo `lume-menu`) ganha três itens logo depois de "Voltar ao jogo":
+O menu do Lume (o toque no Fn durante o jogo, `lume-run/src/menu.rs`, desenhado pelo `lume-menu`) ganha três itens **no fim** (revisão 12.4, usuário, 2026-12-01):
 
 | Ordem | Item (pt / en / es) | O que faz |
 | ---: | :--- | :--- |
-| 1 | Voltar ao jogo / Back to game / Volver al juego | fecha o menu (foco inicial, como hoje) |
-| 2 | **Gravar estado** / Save state / Guardar estado | fecha o menu **primeiro** (a imagem do slot é a do jogo, não a do menu) e depois grava no slot atual; aviso "Estado gravado" ou "Não foi possível gravar" |
-| 3 | **Carregar estado** / Load state / Cargar estado | fecha o menu e carrega o slot atual; aviso "Estado carregado" ou, no slot vazio, "Nada para carregar" |
-| 4 | **◀ Slot N ▶**, com a data e hora do slot à direita ou "Vazio" / "Empty" / "Vacío" | ◀▶ trocam o slot atual (o mesmo ciclo do Fn+◀▶: até um vazio depois do último usado, e volta ao 1); A não faz nada; com o foco nele a dica do rodapé troca "A Escolher" por "◀▶ Trocar de slot" |
-| 5 | Encerrar jogo | confirmação (Sim em cima, Não com o foco) |
-| 6 | Reiniciar | confirmação |
-| 7 | Menu do RetroArch | |
+| 1 | Encerrar jogo | confirmação (Sim em cima, Não com o foco) |
+| 2 | Reiniciar | confirmação |
+| 3 | **Gravar estado** / Save state / Guardar estado | fecha o menu **primeiro** (a imagem do slot é a do jogo, não a do menu) e depois grava no slot atual; aviso "Estado gravado" ou "Não foi possível gravar" |
+| 4 | **Carregar estado** / Load state / Cargar estado | fecha o menu e carrega o slot atual; aviso "Estado carregado" ou, no slot vazio, "Nada para carregar" |
+| 5 | **◀ Slot N ▶**, com a data e hora do slot à direita ou "Vazio" / "Empty" / "Vacío" | ◀▶ trocam o slot atual (o mesmo ciclo do Fn+◀▶: até um vazio depois do último usado, e volta ao 1); A não faz nada; com o foco nele a dica do rodapé troca "A Escolher" por "◀▶ Trocar de slot" |
 
-- **Ordem (proposta):** os três itens de estado logo depois de "Voltar ao jogo" (são as ações de jogo mais usadas no menu) e os quatro itens de 2026-11-17 **na ordem que o usuário aprovou** (Voltar ao jogo, Encerrar jogo, Reiniciar, Menu do RetroArch). A alternativa com o Encerrar no fim (Voltar, Gravar, Carregar, Slot, Reiniciar, Menu do RetroArch, Encerrar jogo) fica no protótipo para comparar: `&ordem=fim` ou o seletor "Ordem". O "Gravar" vem antes do "Carregar" e do slot porque gravar no slot já escolhido é o caso comum; o slot embaixo deles, encostado nos dois, mostra qual slot os dois usam.
+- **Revisão 12.4 (usuário, 2026-12-01):** saem "Voltar ao jogo" (o toque no Fn já volta ao jogo, e o B também) e "Menu do RetroArch" (o acorde Fn+B continua). Os itens de estado vão para o fim, na ordem Gravar, Carregar, Slot. **O menu lembra o último item** durante o jogo: o próximo toque no Fn abre nele (fechado pelo B, pelo Fn, por Gravar/Carregar ou depois de uma confirmação); ao sair do jogo volta ao primeiro item, porque cada jogo é um `lume-run` novo. Port: só Encerrar jogo; "não responde": Encerrar jogo e Forçar fechamento (em foco). O texto abaixo descreve a proposta de 12.1 e vale no resto (carregar num slot vazio, alturas).
+- **Ordem (proposta de 12.1, substituída pela 12.4):** os três itens de estado logo depois de "Voltar ao jogo" (são as ações de jogo mais usadas no menu) e os quatro itens de 2026-11-17 **na ordem que o usuário aprovou** (Voltar ao jogo, Encerrar jogo, Reiniciar, Menu do RetroArch). A alternativa com o Encerrar no fim (Voltar, Gravar, Carregar, Slot, Reiniciar, Menu do RetroArch, Encerrar jogo) fica no protótipo para comparar: `&ordem=fim` ou o seletor "Ordem". O "Gravar" vem antes do "Carregar" e do slot porque gravar no slot já escolhido é o caso comum; o slot embaixo deles, encostado nos dois, mostra qual slot os dois usam.
 - **Carregar num slot vazio (decisão proposta):** o item **não fica apagado**; A fecha o menu e mostra o aviso de falha "Nada para carregar · Slot N · vazio", igual ao Fn+L1. Motivos: a spec pede o aviso de falha ao carregar um slot vazio "pelo menu do Lume ou pelos atalhos do Fn"; um item apagado que muda a cada ◀▶ no slot pisca enquanto o usuário escolhe; e a linha do slot logo abaixo já mostra "Vazio", então o usuário vê antes de apertar.
 - **Port (runner sem save state) e "RetroArch não responde":** nenhum dos três itens (o port mostra só Voltar ao jogo e Encerrar jogo, como antes). O menu reserva do RetroArch (`LUME_MENU`) também não os tem (D10).
 - **Altura:** com 7 itens a linha do item baixa de 47,2 para 41,2 px (altura de linha 1,3 em vez de 1,6) e o painel perde 12 px de margem de baixo, para o painel (y 57,8 a 422,3) não encostar nas dicas do rodapé (y 433,8). Com 2 a 4 itens (port, confirmações, "não responde") nada muda.
