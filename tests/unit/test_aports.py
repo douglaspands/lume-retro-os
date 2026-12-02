@@ -106,6 +106,8 @@ def _build_env(name: str, carch: str) -> str:
         'make() { printf "%s\\n" "$CFLAGS"; }\n'
         'cmake() { printf "%s\\n" "$CFLAGS"; }\n'
         '. "$1"\n'
+        # PPSSPP builds its FFmpeg copy first (test_ppsspp_ffmpeg_configure covers it)
+        "_ffmpeg_build() { :; }\n"
         "build\n"
     )
     out = subprocess.run(["sh", "-c", script, "sh", str(apkbuild)],
@@ -160,13 +162,21 @@ def test_ppsspp_aport(name):
     text = _apkbuild(name)
     assert re.search(r'^arch="armv7 aarch64 x86_64"$', text, re.M)
     assert re.search(rf"^pkgver={re.escape(PPSSPP_VERSION)}$", text, re.M)
-    # GLES2 build (it picks GLES3 at run time where the GPU has it), system FFmpeg 6
-    assert "-DUSING_GLES2=ON" in text and "-DUSE_SYSTEM_FFMPEG=ON" in text
-    assert re.search(r'^makedepends="[^"]*\bffmpeg6-dev\b', text, re.M)
+    # GLES2 build (it picks GLES3 at run time where the GPU has it)
+    assert "-DUSING_GLES2=ON" in text
+    # 2.7: its own static FFmpeg (the copy in the tarball), no FFmpeg package of the distro
+    assert "-DUSE_FFMPEG=ON" in text and "-DUSE_SYSTEM_FFMPEG=OFF" in text
+    assert '-DFFMPEG_DIR="$srcdir"/ffmpeg-static' in text
+    assert "USE_SYSTEM_FFMPEG=ON" not in text
+    for key in ("depends", "makedepends", "depends_dev", "checkdepends"):
+        value = re.search(rf'^{key}="([^"]*)"$', text, re.M)
+        assert value is None or "ffmpeg" not in value.group(1), key
+    assert re.search(r'^makedepends="[^"]*\bzlib-dev\b', text, re.M)
     for t in ("vm", "r36s", "ga36"):
         assert name in local_aports(get_target(t))
     # one sha512 per source, in the source order: the release tarball (it carries the git
-    # submodules) named after the package, then the numbered patches of the folder
+    # submodules, the FFmpeg copy among them) named after the package, then the numbered
+    # patches of the folder (none since 2.7: the FindFFmpeg patch served the system FFmpeg)
     sums = re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
     assert all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
     names = [n for _, n in sums]
@@ -201,6 +211,83 @@ def test_ppsspp_lume_gets_the_cpu_flags(carch, flags):
     cflags = _build_env("libretro-ppsspp-lume", carch).split()
     assert cflags[:2] == ["-Os", "-fstack-clash-protection"]
     assert cflags[2:] == flags.split()
+
+
+# psp-n64-portmaster 2.7: the FFmpeg components of upstream's ffmpeg/linux_arm.sh and
+# linux_arm64.sh (the encoders and the AVI muxer, used only by the frame dump, left out)
+PPSSPP_FFMPEG = {
+    "decoder": {"h264", "mpeg4", "mpeg2video", "mjpeg", "mjpegb", "aac", "aac_latm", "atrac3",
+                "atrac3p", "mp3", "pcm_s16le", "pcm_s8"},
+    "demuxer": {"h264", "m4v", "mpegvideo", "mpegps", "mp3", "avi", "aac", "pmp", "oma",
+                "pcm_s16le", "pcm_s8", "wav"},
+    "parser": {"h264", "mpeg4video", "mpegaudio", "mpegvideo", "aac", "aac_latm"},
+}
+PPSSPP_FFMPEG_OFF = (
+    "--disable-shared", "--disable-debug", "--disable-doc", "--disable-programs",
+    "--disable-avdevice", "--disable-avfilter", "--disable-postproc", "--disable-network",
+    "--disable-encoders", "--disable-muxers", "--disable-protocols", "--disable-filters",
+    "--disable-hwaccels", "--disable-vaapi", "--disable-vdpau", "--disable-xlib",
+    "--disable-sdl", "--disable-iconv", "--disable-lzma", "--disable-bzlib")
+
+
+def _ppsspp_ffmpeg_configure(tmp_path, name: str, carch: str) -> tuple[list[str], list[str]]:
+    """Run build() of a PPSSPP aport with a fake FFmpeg configure, make and cmake.
+
+    Returns the configure arguments and the make/cmake calls, in order."""
+    srcdir = tmp_path / "src"
+    ffmpeg = srcdir / f"ppsspp-{PPSSPP_VERSION}" / "ffmpeg"
+    ffmpeg.mkdir(parents=True)
+    log = tmp_path / "calls"
+    configure = ffmpeg / "configure"
+    configure.write_text(f'#!/bin/sh\npwd > "{tmp_path}/cwd"\n'
+                         f'for a in "$@"; do printf "%s\\n" "$a"; done > "{tmp_path}/args"\n')
+    configure.chmod(0o755)
+    script = (
+        'CFLAGS="-Os -fstack-clash-protection"\n'
+        f'srcdir="{srcdir}"\n'
+        f'make() {{ echo "make $*" >> "{log}"; }}\n'
+        f'cmake() {{ echo "cmake $*" >> "{log}"; }}\n'
+        '. "$1"\n'
+        'cd "$builddir"\n'
+        "build\n"
+    )
+    subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports" / name / "APKBUILD")],
+                   env={"CARCH": carch, "PATH": "/usr/bin:/bin"}, check=True)
+    assert (tmp_path / "cwd").read_text().strip() == str(srcdir / "ffmpeg-build")
+    return (tmp_path / "args").read_text().splitlines(), log.read_text().splitlines()
+
+
+@pytest.mark.parametrize("name", ["libretro-ppsspp", "libretro-ppsspp-lume"])
+@pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
+def test_ppsspp_ffmpeg_configure(tmp_path, name, carch):
+    args, calls = _ppsspp_ffmpeg_configure(tmp_path, name, carch)
+    srcdir = tmp_path / "src"
+    # FFmpeg first (configure, make, make install), then the PPSSPP build pointing at it
+    assert calls[:2] == ["make ", "make install"]
+    assert calls[2].startswith("cmake -B build") and calls[-1] == "cmake --build build"
+    assert f"--prefix={srcdir}/ffmpeg-static" in args
+    assert {"--target-os=linux", "--enable-static", "--enable-pic", "--enable-zlib"} <= set(args)
+    assert set(PPSSPP_FFMPEG_OFF) <= set(args)
+    # --disable-everything before every component switched on, and only the listed ones
+    first_on = min(i for i, a in enumerate(args) if a.startswith("--enable-") and "=" in a)
+    assert args.index("--disable-everything") < first_on
+    on = [a for a in args if re.fullmatch(r"--enable-\w+=\w+", a)]
+    for kind, wanted in PPSSPP_FFMPEG.items():
+        assert {a.split("=")[1] for a in on if a.startswith(f"--enable-{kind}=")} == wanted, kind
+    assert all(a.split("=")[0] in ("--enable-decoder", "--enable-demuxer", "--enable-parser")
+               for a in on)
+    assert not any(re.match(r"--enable-(encoder|muxer|protocol|filter|indev|outdev|bsf|hwaccel)",
+                            a) for a in args)
+    # x86_64 (vm image): no assembly (FFmpeg 3.0 wants yasm, its inline asm fails on new binutils)
+    assert ("--disable-asm" in args) is (carch == "x86_64")
+    # the compiler flags: the distro CFLAGS, after the ARM mode and NEON on armv7, and with the
+    # CPU flags of the Lume build at the end (they win over -mfpu=neon)
+    extra = next(a for a in args if a.startswith("--extra-cflags=")).split("=", 1)[1].split()
+    arch = {"armv7": ["-marm", "-mfpu=neon"]}.get(carch, [])
+    lume = ({"armv7": "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard",
+             "aarch64": "-mcpu=cortex-a35"}.get(carch, "").split()
+            if name.endswith("-lume") else [])
+    assert extra == arch + ["-Os", "-fstack-clash-protection"] + lume
 
 
 def _ppsspp_package(tmp_path) -> list[str]:

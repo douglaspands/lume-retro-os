@@ -77,9 +77,14 @@ que o `.so` tem NEON. Variantes só no armv7, com o Cyclone (68000) e o DrZ80 (Z
 assembly ARM: `libretro-mame2000-cyclone-lume` e `libretro-mame2003-plus-cyclone-lume`
 (`mame2000_cyclone_lume`, `mame2003_plus_cyclone_lume`), em `board/ga36/hw-packages.txt`.
 
-O `libretro-ppsspp` (PSP, PPSSPP 1.20.4 com o `ffmpeg6` do Alpine) é construído em
-`armv7`, `aarch64` e `x86_64` (`psp-n64-portmaster` 2.1), com o par `libretro-ppsspp-lume`;
-o gerador copia os patches numerados do aport do upstream para a pasta do `_lume`. Os dois
+O `libretro-ppsspp` (PSP, PPSSPP 1.20.4) é construído em
+`armv7`, `aarch64` e `x86_64` (`psp-n64-portmaster` 2.1), com o par `libretro-ppsspp-lume`.
+Desde a 2.7 ele não usa o `ffmpeg6` do Alpine: o `build()` compila antes, estático e PIC, o
+FFmpeg 3.0.2 que vem no próprio tarball do PPSSPP (`ffmpeg/`, o submódulo `ppsspp-ffmpeg`),
+só com os decodificadores, demuxers e parsers dos scripts `linux_arm*.sh` do upstream (sem
+codificadores, muxers, rede, dispositivos nem filtros), e o PPSSPP liga nele
+(`USE_SYSTEM_FFMPEG=OFF`, `FFMPEG_DIR`); no `_lume` esse FFmpeg recebe as mesmas flags de CPU.
+O gerador copia os patches numerados do aport do upstream para a pasta do `_lume`. Os dois
 pacotes instalam os assets do core (fontes do `flash0`, `ppge_atlas`, `compat.ini`, tabelas
 da VFPU, `lang`) em `/usr/share/lume/bios-seed/PPSSPP/` e se substituem um ao outro nesses
 arquivos (`replaces`). Arcade, CPS-1, CPS-2 e Neo Geo usam

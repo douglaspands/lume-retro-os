@@ -160,8 +160,10 @@ def _bin(tmp_path, readelf=None):
 
 def _run_build(tmp_path, apkbuild, carch):
     """Source an APKBUILD for CARCH and run build() with a fake make on PATH; returns the
-    CFLAGS, CXXFLAGS and arguments of the last make call."""
-    script = f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n. "$1"\nbuild\n'
+    CFLAGS, CXXFLAGS and arguments of the last make call. The FFmpeg copy PPSSPP builds first
+    is skipped (test_aports.test_ppsspp_ffmpeg_configure covers it)."""
+    script = (f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n. "$1"\n'
+              "_ffmpeg_build() { :; }\nbuild\n")
     out = subprocess.run(["sh", "-c", script, "sh", str(apkbuild)],
                          env={"CARCH": carch, "PATH": f"{_bin(tmp_path)}:/usr/bin:/bin"},
                          capture_output=True, text=True, check=True).stdout.splitlines()
