@@ -47,8 +47,26 @@ NEW_CORE_FACTORY_OPTIONS = {
     ("PPSSPP", "ppsspp_skip_buffer_effects"),
     ("PPSSPP", "ppsspp_lazy_texture_caching"),
     ("PPSSPP", "ppsspp_spline_quality"),
+    # highest performance for every PSP and N64 game (the user, 2026-12-02): frameskip, no
+    # anisotropic filter, skipped GPU readbacks, no texture replacement; the N64 cores below
+    ("PPSSPP", "ppsspp_frameskip"),
+    ("PPSSPP", "ppsspp_frameskiptype"),
+    ("PPSSPP", "ppsspp_texture_anisotropic_filtering"),
+    ("PPSSPP", "ppsspp_skip_gpu_readbacks"),
+    ("PPSSPP", "ppsspp_texture_replacement"),
+    ("ParaLLEl N64", "parallel-n64-filtering"),
+    ("Mupen64Plus-Next", "mupen64plus-EnableCopyColorToRDRAM"),
+    ("Mupen64Plus-Next", "mupen64plus-EnableCopyDepthToRDRAM"),
+    ("Mupen64Plus-Next", "mupen64plus-EnableLODEmulation"),
+    ("Mupen64Plus-Next", "mupen64plus-HybridFilter"),
+    ("Mupen64Plus-Next", "mupen64plus-BilinearMode"),
+    ("Mupen64Plus-Next", "mupen64plus-EnableHWLighting"),
+    ("Mupen64Plus-Next", "mupen64plus-MultiSampling"),
+    ("Mupen64Plus-Next", "mupen64plus-FXAA"),
+    ("Mupen64Plus-Next", "mupen64plus-txFilterMode"),
+    ("Mupen64Plus-Next", "mupen64plus-FrameDuping"),
     # psp-n64-portmaster 2.3 (D1): Glide64 (measured faster than Rice on the GA36, 2026-12-02),
-    # medium accuracy, shared shader, HLE RSP, the dynarec, 320x240
+    # accuracy (low since the highest-performance decision), shared shader, HLE RSP, dynarec
     ("ParaLLEl N64", "parallel-n64-gfxplugin"),
     ("ParaLLEl N64", "parallel-n64-glide64-API"),
     ("ParaLLEl N64", "parallel-n64-gfxplugin-accuracy"),

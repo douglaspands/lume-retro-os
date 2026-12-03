@@ -154,6 +154,10 @@ PPSSPP_OPTION_VALUES = {
     "ppsspp_spline_quality": {"Low", "Medium", "High"},
     "ppsspp_auto_frameskip": {"disabled", "enabled"},
     "ppsspp_frameskip": {"disabled", *map(str, range(1, 9))},
+    "ppsspp_frameskiptype": {"Number of frames", "Percent of FPS"},
+    "ppsspp_texture_anisotropic_filtering": {"disabled", "2x", "4x", "8x", "16x"},
+    "ppsspp_skip_gpu_readbacks": {"disabled", "enabled"},
+    "ppsspp_texture_replacement": {"disabled", "enabled"},
 }
 
 
@@ -325,12 +329,18 @@ def test_ppsspp_factory_options():
     for key, value in opts.items():
         assert value in PPSSPP_OPTION_VALUES[key], (key, value)
     # light defaults for the A33 and the RK3326: native resolution, no framebuffer effects,
-    # lazy texture cache, low curve quality
+    # lazy texture cache, low curve quality; highest performance (the user, 2026-12-02): a fixed
+    # frameskip of 1, no anisotropic filter, skipped GPU readbacks, no texture replacement
     assert opts == {
         "ppsspp_internal_resolution": "480x272",
         "ppsspp_skip_buffer_effects": "enabled",
         "ppsspp_lazy_texture_caching": "enabled",
         "ppsspp_spline_quality": "Low",
+        "ppsspp_frameskip": "1",
+        "ppsspp_frameskiptype": "Number of frames",
+        "ppsspp_texture_anisotropic_filtering": "disabled",
+        "ppsspp_skip_gpu_readbacks": "enabled",
+        "ppsspp_texture_replacement": "disabled",
     }
     # PPSSPP 1.20 ignores the auto frameskip while the buffer effects are skipped
     # (Core/HLE/sceDisplay.cpp UseAutoFrameSkip), so the file does not set it
@@ -403,13 +413,15 @@ def test_parallel_n64_factory_options():
     # starting options, keys and values of the pinned commit (libretro/libretro_core_options.h):
     # Glide64 through GL (GLES2: RetroArch has no Vulkan). Measured on the GA36 on 2026-12-02
     # (a CPU-bound N64 game): Rice ~53 fps with 161 audio underruns in 10 s, Glide64 and glN64
-    # full speed with 16, and Rice drew wrong materials; medium accuracy (the core's mobile
-    # default), the shared shader against first-use stutter, HLE RSP, dynarec, 320x240
+    # full speed with 16, and Rice drew wrong materials; the shared shader against first-use
+    # stutter, HLE RSP, dynarec, 320x240. Highest performance (the user, 2026-12-02): low
+    # accuracy, and the bilinear filter of the GPU instead of the N64 3-point one in a shader
     lines = PARALLEL_N64_OPT.read_text().splitlines()
     assert lines == [
         'parallel-n64-gfxplugin = "glide64"',
         'parallel-n64-glide64-API = "opengl"',
-        'parallel-n64-gfxplugin-accuracy = "medium"',
+        'parallel-n64-gfxplugin-accuracy = "low"',
+        'parallel-n64-filtering = "bilinear"',
         'parallel-n64-glide64-shared-shader = "enabled"',
         'parallel-n64-rspplugin = "hle"',
         'parallel-n64-cpucore = "dynamic_recompiler"',

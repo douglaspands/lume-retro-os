@@ -1,6 +1,7 @@
 parallel-n64-gfxplugin = "glide64"
 parallel-n64-glide64-API = "opengl"
-parallel-n64-gfxplugin-accuracy = "medium"
+parallel-n64-gfxplugin-accuracy = "low"
+parallel-n64-filtering = "bilinear"
 parallel-n64-glide64-shared-shader = "enabled"
 parallel-n64-rspplugin = "hle"
 parallel-n64-cpucore = "dynamic_recompiler"
