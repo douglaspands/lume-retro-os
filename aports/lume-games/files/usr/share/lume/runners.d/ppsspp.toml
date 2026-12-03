@@ -1,9 +1,10 @@
 # PSP (psp-n64-portmaster D9): the PPSSPP standalone app (ppsspp-standalone), through ppsspp-run
 # (the ArkOS pad persona, the memory stick on ROMS, the factory ppsspp.ini). SDL2 turns
 # SIGTERM into a quit event, so PPSSPP saves its settings before cgroup.kill. Fn+B opens and
-# closes PPSSPP's menu (settings): the persona has no keyboard keys, so lume-input taps the
-# console's guide (BTN_MODE), which goes out as the persona's guide, PPSSPP's pause. The Lume
-# menu freezes the cgroup while it is open.
+# closes PPSSPP's menu (settings): lume-input taps Escape on its "Lume Keys" keyboard, PPSSPP's
+# Pause (1-111 in the factory controls.ini). The persona's guide (pad:BTN_MODE) reached the
+# persona but PPSSPP did not pause on it (R36S, 2026-12-03). The Lume menu freezes the cgroup
+# while it is open.
 [runner]
 id = "ppsspp"
 kind = "native"
@@ -12,7 +13,7 @@ quit = "sigterm"
 timeout = 3
 
 [runner.actions]
-app_menu = "pad:BTN_MODE"
+app_menu = "key:KEY_ESC"
 # the system's save state slots (psp-n64-portmaster 2.16), as with the RetroArch games: Fn+R1,
 # Fn+L1, Fn+◀▶ and the Lume menu; lume-run writes the slot (LUME_STATE_SLOT) and taps F2 or F4
 # on lume-input's "Lume Keys", PPSSPP's Save State and Load State (factory controls.ini)
