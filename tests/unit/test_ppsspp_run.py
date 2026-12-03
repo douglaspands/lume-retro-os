@@ -1,0 +1,58 @@
+"""ppsspp-run, the runner script of the PSP (psp-n64-portmaster D9, 2.10, 2.15), with a fake app."""
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+GAMES = REPO_ROOT / "aports/lume-games/files"
+RUN = GAMES / "usr/libexec/lume/ppsspp-run"
+FACTORY = GAMES / "usr/share/lume/factory/ppsspp/ppsspp.ini"
+
+
+def _run(tmp_path, board: str, env_extra=None):
+    app = tmp_path / "app"
+    app.mkdir(exist_ok=True)
+    fake = app / "PPSSPPSDL"
+    fake.write_text('#!/bin/sh\necho "args $*"\necho "cwd $PWD"\n'
+                    'echo "pan ${PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-}"\n'
+                    'echo "xdg $XDG_CONFIG_HOME"\necho "sdlmap ${SDL_GAMECONTROLLERCONFIG:-}"\n')
+    fake.chmod(0o755)
+    (tmp_path / "board").write_text(board + "\n")
+    rom = tmp_path / "game.iso"
+    rom.write_text("x")
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "LUME_PPSSPP_DIR": str(app),
+           "LUME_PPSSPP_FACTORY": str(FACTORY), "LUME_SAVES": str(tmp_path / "saves"),
+           "LUME_PERSONA": str(tmp_path / "no-persona"),
+           "LUME_BOARD_FILE": str(tmp_path / "board"),
+           "SDL_GAMECONTROLLERCONFIG": "left by the session", **(env_extra or {})}
+    r = subprocess.run(["/bin/sh", str(RUN), str(rom)], env=env, capture_output=True,
+                       text=True, check=True)
+    return dict(line.split(" ", 1) for line in r.stdout.splitlines()), r.stderr
+
+
+@pytest.mark.parametrize("board,backend,pan", [("r36s", "3 (VULKAN)", "1"),
+                                               ("ga36", "0 (OPENGL)", "")])
+def test_seeds_once_and_sets_the_backend_of_the_console(tmp_path, board, backend, pan):
+    out, err = _run(tmp_path, board)
+    system = tmp_path / "saves/psp/ppsspp/PSP/SYSTEM"
+    assert "factory ppsspp.ini seeded" in err and "factory controls.ini seeded" in err
+    ini = (system / "ppsspp.ini").read_text()
+    assert f"GraphicsBackend = {backend}\n" in ini
+    assert "SkipBufferEffects = False\n" in ini
+    assert out["pan"] == pan
+    assert out["xdg"] == str(tmp_path / "saves/psp")
+    assert out["sdlmap"] == ""                       # the session's mapping is dropped
+    assert out["args"] == f"--fullscreen {tmp_path / 'game.iso'}"
+    assert out["cwd"] == str(tmp_path / "app")
+    # the user's changes stay; only the backend is the console's again at the next start
+    (system / "ppsspp.ini").write_text(ini.replace("SkipBufferEffects = False",
+                                                   "SkipBufferEffects = True")
+                                          .replace(f"GraphicsBackend = {backend}",
+                                                   "GraphicsBackend = 9 (OTHER)"))
+    _, err = _run(tmp_path, board)
+    ini = (system / "ppsspp.ini").read_text()
+    assert "seeded" not in err
+    assert "SkipBufferEffects = True\n" in ini and f"GraphicsBackend = {backend}\n" in ini
+    controls = (system / "controls.ini").read_text()
+    assert "Pause = 1-111,10-109,10-104,10-4034,10-4\n" in controls

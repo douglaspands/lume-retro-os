@@ -9,11 +9,12 @@
 # D6); consoles only, the vm has no base
 lume-glibc
 
-# Vulkan for the PPSSPP standalone app (psp-n64-portmaster 2.14): Mesa's PanVK for the Mali-G31
-# and the loader, so the user can compare it with OpenGL ES in PPSSPP's menu. The R36S only:
-# the GA36's Mali-400 has no Vulkan
+# Vulkan for the PPSSPP standalone app (psp-n64-portmaster 2.14, 2.15): Mesa's PanVK for the
+# Mali-G31, built with the patch that gives VK_KHR_display the rockchip display device (Alpine's
+# mesa-vulkan-panfrost found no display), and the loader, so the user can compare it with
+# OpenGL ES in PPSSPP's menu. The R36S only: the GA36's Mali-400 has no Vulkan
 vulkan-loader
-mesa-vulkan-panfrost
+mesa-panvk-lume
 
 # Firmware of the USB Wi-Fi and Bluetooth dongles (usb-device-access D9, D10): Realtek rtw88
 # (RTL8821CU) and rtl8xxxu, Atheros ath9k_htc, Realtek Bluetooth (no MediaTek: 28 MiB).

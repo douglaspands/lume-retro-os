@@ -52,12 +52,21 @@ for f in ppsspp.ini controls.ini; do
 done
 
 export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
-# The R36S's Vulkan (psp-n64-portmaster 2.14): Mesa's PanVK refuses the Mali-G31 (Bifrost v7,
-# "not well-tested") unless asked; with it, Vulkan 1.0 and VK_KHR_display (measured
-# 2026-12-02). Only for the Vulkan backend the user picks in PPSSPP's menu; the GA36 has no
-# Vulkan driver.
+# The backend of each console, set at every start (the two consoles share the card, so the
+# settings file is one; a choice made in PPSSPP's menu lasts until the game closes):
+#  - R36S: Vulkan (psp-n64-portmaster 2.15, the user, 2026-12-03): measured against OpenGL ES,
+#    a heavy game went from 15 to 25 fps, the render thread from 77% to 8% of a core. Mesa's
+#    PanVK refuses the Mali-G31 (Bifrost v7, "not well-tested") unless asked, and finds the
+#    screen only with mesa-panvk-lume's patch;
+#  - GA36 (and any other board): OpenGL ES, the Mali-400 has no Vulkan.
 if [ "$(cat "${LUME_BOARD_FILE:-/etc/lume/board}" 2>/dev/null)" = r36s ]; then
 	export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+	backend="3 (VULKAN)"
+else
+	backend="0 (OPENGL)"
+fi
+if [ -f "$system/ppsspp.ini" ]; then
+	sed -i "s/^GraphicsBackend = .*/GraphicsBackend = $backend/" "$system/ppsspp.ini"
 fi
 # No SDL_GAMECONTROLLERCONFIG: a mapping from SDL's hint wins over the ones the app adds, and
 # the ports' line for the persona maps by label; PPSSPP's own database (ppsspp-standalone)

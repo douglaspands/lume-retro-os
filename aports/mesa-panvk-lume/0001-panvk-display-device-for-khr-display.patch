@@ -1,0 +1,107 @@
+panvk: give VK_KHR_display the KMS device of the display. On Mali SoCs the display is another
+DRM device than the GPU (rockchip-drm and panfrost on the RK3326), and panvk_wsi_init() passed
+-1 to wsi_device_init(), so vkGetPhysicalDeviceDisplayPropertiesKHR() found no display and a
+full-screen app on KMS (PPSSPP's SDL KMSDRM window) could not start. Like v3dv
+(try_display_device), take the first platform device with KMS and a connected connector.
+
+--- a/src/panfrost/vulkan/panvk_physical_device.h
++++ b/src/panfrost/vulkan/panvk_physical_device.h
+@@ -49,6 +49,10 @@ struct panvk_physical_device {
+       dev_t render_rdev;
+    } drm;
+
++   /* the KMS device of the display (another DRM device than the GPU on most Mali SoCs), for
++    * VK_KHR_display; -1 when there is none */
++   int display_fd;
++
+    struct {
+       const struct pan_blendable_format *blendable;
+       const struct pan_format *all;
+--- a/src/panfrost/vulkan/panvk_wsi.c
++++ b/src/panfrost/vulkan/panvk_wsi.c
+@@ -16,6 +16,55 @@
+ #include "vk_util.h"
+ #include "wsi_common.h"
+
++#include <fcntl.h>
++#include <unistd.h>
++#include <xf86drm.h>
++#include <xf86drmMode.h>
++
++/* The display of a Mali SoC is another DRM device than the GPU (rockchip-drm and panfrost on
++ * the RK3326, for instance): VK_KHR_display needs that KMS device, which wsi_device_init()
++ * never got (-1), so no display was ever found. Like v3dv (try_display_device), take the
++ * first platform device with KMS and a connected connector. */
++static int
++panvk_find_display_fd(void)
++{
++   drmDevicePtr devices[8];
++   int count = drmGetDevices2(0, devices, 8);
++   int found = -1;
++
++   for (int i = 0; i < count && found < 0; i++) {
++      if (devices[i]->bustype != DRM_BUS_PLATFORM ||
++          !(devices[i]->available_nodes & (1 << DRM_NODE_PRIMARY)))
++         continue;
++
++      int fd = open(devices[i]->nodes[DRM_NODE_PRIMARY], O_RDWR | O_CLOEXEC);
++      if (fd < 0)
++         continue;
++
++      bool connected = false;
++      drmModeResPtr res = drmIsKMS(fd) ? drmModeGetResources(fd) : NULL;
++      if (res) {
++         for (int c = 0; c < res->count_connectors && !connected; c++) {
++            drmModeConnectorPtr connector = drmModeGetConnector(fd, res->connectors[c]);
++            if (connector) {
++               connected = connector->connection == DRM_MODE_CONNECTED;
++               drmModeFreeConnector(connector);
++            }
++         }
++         drmModeFreeResources(res);
++      }
++
++      if (connected)
++         found = fd;
++      else
++         close(fd);
++   }
++
++   if (count > 0)
++      drmFreeDevices(devices, count);
++   return found;
++}
++
+ static VKAPI_PTR PFN_vkVoidFunction
+ panvk_wsi_proc_addr(VkPhysicalDevice physicalDevice, const char *pName)
+ {
+@@ -47,13 +96,19 @@ panvk_wsi_init(struct panvk_physical_device *physical_device)
+       to_panvk_instance(physical_device->vk.instance);
+    VkResult result;
+
++   physical_device->display_fd = panvk_find_display_fd();
+    result = wsi_device_init(&physical_device->wsi_device,
+                             panvk_physical_device_to_handle(physical_device),
+-                            panvk_wsi_proc_addr, &instance->vk.alloc, -1,
++                            panvk_wsi_proc_addr, &instance->vk.alloc,
++                            physical_device->display_fd,
+                             &instance->dri_options,
+                             &(struct wsi_device_options){.sw_device = false});
+-   if (result != VK_SUCCESS)
++   if (result != VK_SUCCESS) {
++      if (physical_device->display_fd >= 0)
++         close(physical_device->display_fd);
++      physical_device->display_fd = -1;
+       return result;
++   }
+
+    physical_device->wsi_device.supports_modifiers = true;
+    physical_device->wsi_device.can_present_on_device =
+@@ -72,4 +127,7 @@ panvk_wsi_finish(struct panvk_physical_device *physical_device)
+
+    physical_device->vk.wsi_device = NULL;
+    wsi_device_finish(&physical_device->wsi_device, &instance->vk.alloc);
++   if (physical_device->display_fd >= 0)
++      close(physical_device->display_fd);
++   physical_device->display_fd = -1;
+ }

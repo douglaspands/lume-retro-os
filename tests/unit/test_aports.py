@@ -190,10 +190,36 @@ def test_ppsspp_vulkan_only_on_aarch64(tmp_path, carch):
     assert ("-DVULKAN=ON" in configure) is on and ("-DVULKAN=OFF" in configure) is not on
     assert ("-DUSE_VULKAN_DISPLAY_KHR=ON" in configure) is on
     # the R36S image carries the driver and the loader; the GA36 has no Vulkan
-    r36s = (REPO_ROOT / "board/r36s/hw-packages.txt").read_text().split()
-    ga36 = (REPO_ROOT / "board/ga36/hw-packages.txt").read_text().split()
-    assert {"vulkan-loader", "mesa-vulkan-panfrost"} <= set(r36s)
-    assert not {"vulkan-loader", "mesa-vulkan-panfrost"} & set(ga36)
+    def packages(board):
+        lines = (REPO_ROOT / f"board/{board}/hw-packages.txt").read_text().splitlines()
+        return [ln.strip() for ln in lines if ln.strip() and not ln.startswith("#")]
+    r36s, ga36 = packages("r36s"), packages("ga36")
+    assert {"vulkan-loader", "mesa-panvk-lume"} <= set(r36s)
+    assert "mesa-vulkan-panfrost" not in r36s    # Alpine's PanVK finds no display (2.15)
+    assert not {"vulkan-loader", "mesa-panvk-lume"} & set(ga36)
+
+
+def test_panvk_lume_aport():
+    # 2.15: PanVK alone, the image's Mesa version, the display-device patch, only the driver
+    # and its ICD file in the package
+    text = _apkbuild("mesa-panvk-lume")
+    mesa = _apkbuild("mesa")
+    version = re.search(r"^pkgver=(\S+)$", mesa, re.M).group(1)
+    assert re.search(rf"^pkgver={re.escape(version)}$", text, re.M)
+    assert re.search(r'^arch="aarch64"$', text, re.M)
+    for flag in ("-Dvulkan-drivers=panfrost", "-Dgallium-drivers= ", "-Dplatforms= ",
+                 "-Dmesa-clc=enabled"):
+        assert flag in text, flag
+    assert re.search(r'^replaces="mesa-vulkan-panfrost"$', text, re.M)
+    folder = REPO_ROOT / "aports/mesa-panvk-lume"
+    sums = dict((n, h) for h, n in re.findall(r"^([0-9a-f]{128})  (\S+)$", text, re.M))
+    patch = "0001-panvk-display-device-for-khr-display.patch"
+    assert hashlib.sha512((folder / patch).read_bytes()).hexdigest() == sums[patch]
+    assert sums[f"mesa-{version}.tar.xz"] == re.search(
+        rf"^([0-9a-f]{{128}})  mesa-{re.escape(version)}\.tar\.xz$", mesa, re.M).group(1)
+    package = text.split("package() {", 1)[1]
+    assert "usr/lib/libvulkan_panfrost.so" in package
+    assert "usr/share/vulkan/icd.d/panfrost_icd.aarch64.json" in package
 
 
 @pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
