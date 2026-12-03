@@ -15,11 +15,16 @@ Vulkan), with the console on the cable:
    that fell back to OpenGL ES is marked).
 
 The same game opens to the same scene at the same time after the start, so the runs of one game
-compare. The results go to cache/bench/ as JSON, and a table is printed; neither has a game name
-or a ROM path (the project's privacy rule).
+compare. With --load-state the runs start from the game's save state in the system's first slot
+(Fn+L1 after `load_after` seconds), so a scene deep in the game compares too. With --builds the
+PPSSPP builds placed on the console as /run/ppsspp-builds/PPSSPPSDL.<tag> (RAM, gone at the
+next boot; the app's binary becomes a link to the chosen one) take turns, A, B, A... for --rounds rounds; the first tag is put
+back at the end. The results go to cache/bench/ as JSON, and a table is printed; neither has a
+game name or a ROM path (the project's privacy rule).
 
 usage: .venv/bin/python -m lume_tool.ppsspp_bench [--games 1,2] [--backends gl,vulkan]
-       [--warmup 60] [--window 30] [--host ADDR]
+       [--warmup 60] [--window 30] [--builds 1204,1202] [--rounds 2] [--load-state]
+       [--load-after 20] [--host ADDR]
 """
 from __future__ import annotations
 
@@ -120,9 +125,11 @@ def measure(a: dict, b: dict) -> dict:
             "gpu_hz": b.get("gpu_hz")}
 
 
-def open_script(position: int) -> str:
-    """A `lume dev run` script that opens the PSP game at `position` and waits for the app."""
-    return (
+def open_script(position: int, load_after: float | None = None) -> str:
+    """A `lume dev run` script that opens the PSP game at `position` and waits for the app; with
+    `load_after`, it then waits that long and loads the save state of the system's current slot
+    (Fn+L1, the first slot right after the start)."""
+    text = (
         'description = "ppsspp_bench: opens one PSP game (by position)."\n'
         'consoles = ["ga36", "r36s"]\n\n'
         '[[step]]\nname = "go to the home"\ntype = "home"\n\n'
@@ -131,6 +138,39 @@ def open_script(position: int) -> str:
         '[[step]]\nname = "the app runs"\ntype = "sh"\n'
         "command = '''for i in $(seq 1 30); do pidof PPSSPPSDL >/dev/null && exit 0; "
         "sleep 1; done; exit 1'''\ntimeout = 40\n")
+    if load_after is not None:
+        text += (
+            '\n[[step]]\nname = "the game starts"\ntype = "sh"\n'
+            f"command = '''sleep {load_after:.0f}; pidof PPSSPPSDL >/dev/null'''\n"
+            f"timeout = {load_after + 15:.0f}\n\n"
+            '[[step]]\nname = "load the save state (Fn+L1)"\ntype = "keys"\n'
+            'sequence = "fn+l1"\n')
+    return text
+
+
+APP_DIR = "/usr/lib/ppsspp-standalone"
+# The builds under test live in RAM (/run, tmpfs: the 32 MiB RAM layer of / holds one binary at
+# most); the app's binary becomes a link to the chosen one. PPSSPP finds assets/ next to the
+# file its /proc/self/exe names, so the builds folder links to the image's assets.
+BUILDS_DIR = "/run/ppsspp-builds"
+BUILD_RE = re.compile(r"[0-9A-Za-z._-]+")
+
+
+def select_build_command(tag: str) -> str:
+    """The console command that makes BUILDS_DIR/PPSSPPSDL.<tag> the app's binary (a link renamed
+    over it, so a running app keeps its own file); it fails when that build is not there."""
+    if not BUILD_RE.fullmatch(tag):
+        raise ValueError(f"bad build tag: {tag!r}")
+    return (f"[ -x {BUILDS_DIR}/PPSSPPSDL.{tag} ] && "
+            f"ln -sfn {APP_DIR}/assets {BUILDS_DIR}/assets && "
+            f"ln -sfn {BUILDS_DIR}/PPSSPPSDL.{tag} {APP_DIR}/PPSSPPSDL.new && "
+            f"mv -f {APP_DIR}/PPSSPPSDL.new {APP_DIR}/PPSSPPSDL")
+
+
+def plan(games: list[int], builds: list[str | None], backends: list[str],
+         rounds: int) -> list[tuple[int, str | None, str]]:
+    """The runs in order: per game, `rounds` rounds of every build (A, B, A, B...) and backend."""
+    return [(g, b, be) for g in games for _ in range(rounds) for b in builds for be in backends]
 
 
 def _write_remote(host: str, path: str, text: str) -> None:
@@ -147,13 +187,15 @@ def _close_app(host: str) -> None:
 
 
 def run_one(host: str, position: int, backend: str, warmup: float, window: float,
-            script: Path) -> dict:
+            script: Path, build: str | None = None, load_after: float | None = None) -> dict:
     from lume_tool.dev_run import cmd_run
 
     _close_app(host)
+    if build is not None:
+        run_capture(host, select_build_command(build))
     _write_remote(host, INI, set_ini_keys(run_capture(host, f"cat '{INI}'"),
                                           bench_settings(backend)))
-    script.write_text(open_script(position))
+    script.write_text(open_script(position, load_after))
     if cmd_run(host, str(script), None) != 0:
         return {"alive": False, "error": "the game did not open"}
     time.sleep(warmup)
@@ -167,16 +209,17 @@ def run_one(host: str, position: int, backend: str, warmup: float, window: float
 
 
 def table(results: list[dict]) -> str:
-    rows = ["| Game | Backend | FPS | EmuThread % | Render % | CPU MHz | GPU MHz | Note |",
-            "|---|---|---|---|---|---|---|---|"]
+    rows = ["| Game | Build | Backend | FPS | EmuThread % | Render % | CPU MHz | GPU MHz | Note |",
+            "|---|---|---|---|---|---|---|---|---|"]
     for r in results:
         m = r["result"]
+        build = r.get("build") or "-"
         if not m.get("alive"):
-            rows.append(f"| psp#{r['game']} | {r['backend']} | — | — | — | — | — | "
+            rows.append(f"| psp#{r['game']} | {build} | {r['backend']} | — | — | — | — | — | "
                         f"{m.get('error', 'the app ended (crash or exit)')} |")
             continue
-        rows.append(f"| psp#{r['game']} | {r['backend']} | {m['fps']} | {m['emu_cpu']} | "
-                    f"{m['render_cpu']} | {(m['cpu_khz'] or 0) // 1000} | "
+        rows.append(f"| psp#{r['game']} | {build} | {r['backend']} | {m['fps']} | "
+                    f"{m['emu_cpu']} | {m['render_cpu']} | {(m['cpu_khz'] or 0) // 1000} | "
                     f"{(m['gpu_hz'] or 0) // 1000000} | {m.get('note', '')} |")
     return "\n".join(rows)
 
@@ -188,12 +231,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--backends", default="gl,vulkan", help="gl, vulkan or both")
     ap.add_argument("--warmup", type=float, default=60, help="seconds before the first sample")
     ap.add_argument("--window", type=float, default=30, help="seconds between the samples")
+    ap.add_argument("--builds", default="",
+                    help="PPSSPPSDL.<tag> builds on the console to compare, e.g. 1204,1202")
+    ap.add_argument("--rounds", type=int, default=1, help="rounds of every build (A, B, A...)")
+    ap.add_argument("--load-state", action="store_true",
+                    help="start each run from the game's save state in the first slot")
+    ap.add_argument("--load-after", type=float, default=20,
+                    help="seconds after the start before the save state is loaded")
     ap.add_argument("--host", default=CONSOLE_ADDR)
     args = ap.parse_args(argv)
     games = [int(g) for g in args.games.split(",")]
     backends = args.backends.split(",")
     if not set(backends) <= set(BACKENDS):
         ap.error(f"backends: {', '.join(BACKENDS)}")
+    builds: list[str | None] = [b for b in args.builds.split(",") if b] or [None]
+    for b in builds:
+        if b is not None and not BUILD_RE.fullmatch(b):
+            ap.error(f"bad build tag: {b}")
+    load_after = args.load_after if args.load_state else None
     out = REPO_ROOT / "cache" / "bench"
     out.mkdir(parents=True, exist_ok=True)
     script = out / "open-psp.toml"
@@ -204,22 +259,24 @@ def main(argv: list[str] | None = None) -> int:
         results = []
         path = out / f"ppsspp-{console}-{time.strftime('%Y%m%d-%H%M%S')}.json"
         try:
-            for g in games:
-                for be in backends:
-                    print(f"psp#{g} {be}: warm-up {args.warmup:.0f} s, window {args.window:.0f} s",
-                          flush=True)
-                    results.append({"game": g, "backend": be,
-                                    "result": run_one(args.host, g, be, args.warmup, args.window,
-                                                      script)})
-                    # after every run, so a bench cut short keeps what it measured
-                    path.write_text(json.dumps({"console": console, "warmup": args.warmup,
-                                                "window": args.window, "results": results},
-                                               indent=2) + "\n")
-                    print(table(results[-1:]).splitlines()[-1], flush=True)
+            for g, b, be in plan(games, builds, backends, args.rounds):
+                print(f"psp#{g} {b or ''} {be}: warm-up {args.warmup:.0f} s, "
+                      f"window {args.window:.0f} s", flush=True)
+                results.append({"game": g, "build": b, "backend": be,
+                                "result": run_one(args.host, g, be, args.warmup, args.window,
+                                                  script, b, load_after)})
+                # after every run, so a bench cut short keeps what it measured
+                path.write_text(json.dumps({"console": console, "warmup": args.warmup,
+                                            "window": args.window, "load_state": args.load_state,
+                                            "results": results}, indent=2) + "\n")
+                print(table(results[-1:]).splitlines()[-1], flush=True)
         finally:
             _close_app(args.host)
             run_capture(args.host, f"mv -f '{BACKUP}' '{INI}' && sync")
             print("PPSSPP settings on the card: put back as they were")
+            if builds[0] is not None:
+                run_capture(args.host, select_build_command(builds[0]))
+                print(f"PPSSPP build on the console: {builds[0]} again")
     except DevError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -64,6 +64,36 @@ def test_open_script_is_a_valid_device_script(tmp_path):
 def test_the_table_has_no_game_name():
     rows = pb.table([{"game": 1, "backend": "gl", "result": pb.measure(
         pb.parse_sample(_sample(0.0, 0, 0, 0)), pb.parse_sample(_sample(10.0, 300, 500, 900)))},
-                     {"game": 2, "backend": "vulkan", "result": {"alive": False}}])
-    assert "| psp#1 | gl | 30.0 | 50.0 | 90.0 | 1296 | 480 |  |" in rows
-    assert "| psp#2 | vulkan | — |" in rows
+                     {"game": 2, "build": "1202", "backend": "vulkan",
+                      "result": {"alive": False}}])
+    assert "| psp#1 | - | gl | 30.0 | 50.0 | 90.0 | 1296 | 480 |  |" in rows
+    assert "| psp#2 | 1202 | vulkan | — |" in rows
+
+
+def test_open_script_can_load_the_save_state(tmp_path):
+    from lume_tool import scripts
+
+    p = tmp_path / "open.toml"
+    p.write_text(pb.open_script(3, load_after=20))
+    s = scripts.load(p)
+    assert [st.type for st in s.steps] == ["home", "open_game", "sh", "sh", "keys"]
+    assert "fn+l1" in p.read_text()
+
+
+def test_builds_take_turns_per_game():
+    assert pb.plan([2], ["1204", "1202"], ["vulkan"], 2) == [
+        (2, "1204", "vulkan"), (2, "1202", "vulkan"), (2, "1204", "vulkan"),
+        (2, "1202", "vulkan")]
+    assert pb.plan([1, 2], [None], ["gl", "vulkan"], 1) == [
+        (1, None, "gl"), (1, None, "vulkan"), (2, None, "gl"), (2, None, "vulkan")]
+
+
+def test_select_build_renames_a_link_over_the_binary(tmp_path):
+    cmd = pb.select_build_command("1202")
+    assert "/run/ppsspp-builds/PPSSPPSDL.1202" in cmd
+    assert "ln -sfn /usr/lib/ppsspp-standalone/assets /run/ppsspp-builds/assets" in cmd
+    assert cmd.endswith("mv -f /usr/lib/ppsspp-standalone/PPSSPPSDL.new "
+                        "/usr/lib/ppsspp-standalone/PPSSPPSDL")
+    import pytest
+    with pytest.raises(ValueError):
+        pb.select_build_command("x; rm -rf /")
