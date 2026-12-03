@@ -24,6 +24,7 @@ runtime = [
     "ppsspp-standalone",
     "mesa",
     "mesa-*",
+    "vulkan-loader",
     "llvm*-libs",
     "spirv-tools",
     "libdrm",

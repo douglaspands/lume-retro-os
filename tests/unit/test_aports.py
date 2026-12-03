@@ -144,8 +144,9 @@ def test_ppsspp_aport():
     text = _apkbuild(PPSSPP)
     assert re.search(r'^arch="armv7 aarch64 x86_64"$', text, re.M)
     assert re.search(rf"^pkgver={re.escape(PPSSPP_VERSION)}$", text, re.M)
-    # the SDL2 app (no libretro core), GLES2 through the context SDL creates, no Vulkan
-    for flag in ("-DLIBRETRO=OFF", "-DUSING_GLES2=ON", "-DUSING_EGL=OFF", "-DVULKAN=OFF",
+    # the SDL2 app (no libretro core), GLES2 through the context SDL creates; Vulkan only on
+    # aarch64 (the R36S's PanVK, 2.14), through VK_KHR_display
+    for flag in ("-DLIBRETRO=OFF", "-DUSING_GLES2=ON", "-DUSING_EGL=OFF",
                  "-DUSE_SYSTEM_LIBSDL2=ON", "--target PPSSPPSDL"):
         assert flag in text, flag
     # its own static FFmpeg (the copy in the tarball, 2.7), no FFmpeg package of the distro
@@ -165,8 +166,7 @@ def test_ppsspp_aport():
     names = [n for _, n in sums]
     assert names[0] == f"ppsspp-{PPSSPP_VERSION}.tar.xz"
     patches = names[1:]
-    assert patches == ["0001-sdl-opaque-alpha-before-swap.patch",
-                       "0002-skip-buffer-effects-shows-videos.patch"]
+    assert patches == ["0001-sdl-opaque-alpha-before-swap.patch"]
     source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
     assert source[1:] == patches
     assert source[0] == ("ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/"
@@ -175,15 +175,25 @@ def test_ppsspp_aport():
     assert sorted(p.name for p in folder.iterdir()) == sorted(["APKBUILD", *patches])
     for h, p in sums[1:]:
         assert hashlib.sha512((folder / p).read_bytes()).hexdigest() == h, p
-    # 0002: the non-buffered present draws a frame shown from RAM (the videos)
-    video = (folder / patches[1]).read_text()
-    assert re.findall(r"^\+\+\+ (\S+)$", video, re.M) == ["b/GPU/Common/FramebufferManagerCommon.cpp"]
-    assert "+\t\tpresentation_->CopyToOutput(config);" in video
     # 0001 only touches the swap of the SDL GL context, with the GL state given back
     patch = (folder / patches[0]).read_text()
     assert re.findall(r"^\+\+\+ (\S+)$", patch, re.M) == ["b/SDL/SDLGLGraphicsContext.cpp"]
     assert "glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE)" in patch
     assert "glColorMask(mask[0], mask[1], mask[2], mask[3])" in patch
+
+
+@pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
+def test_ppsspp_vulkan_only_on_aarch64(tmp_path, carch):
+    _, calls = _ppsspp_ffmpeg_configure(tmp_path, carch)
+    configure = next(c for c in calls if c.startswith("cmake -B build"))
+    on = carch == "aarch64"
+    assert ("-DVULKAN=ON" in configure) is on and ("-DVULKAN=OFF" in configure) is not on
+    assert ("-DUSE_VULKAN_DISPLAY_KHR=ON" in configure) is on
+    # the R36S image carries the driver and the loader; the GA36 has no Vulkan
+    r36s = (REPO_ROOT / "board/r36s/hw-packages.txt").read_text().split()
+    ga36 = (REPO_ROOT / "board/ga36/hw-packages.txt").read_text().split()
+    assert {"vulkan-loader", "mesa-vulkan-panfrost"} <= set(r36s)
+    assert not {"vulkan-loader", "mesa-vulkan-panfrost"} & set(ga36)
 
 
 @pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])

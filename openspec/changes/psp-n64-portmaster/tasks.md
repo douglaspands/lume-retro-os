@@ -28,8 +28,10 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 2.11 | 2.10 | — | PR | — | 8 |
 | 2.12 | 2.11 | CPU, ARCH:armv7, ARCH:aarch64, GA36 | PR | — | 9 |
 | 2.13 | 2.10 | — | PR | — | 9 |
+| 2.14 | — | — | AG | opus (a aprovar) | 10 |
+| 2.15 | 2.14 | CPU, ARCH:aarch64 | PR | — | 11 |
 | 4.2 | 4.1, 2.12 | GA36, USUARIO | PR | — | 10 |
-| 4.3 | 4.1, 2.12 | R36S, USUARIO | PR | — | 10 |
+| 4.3 | 4.1, 2.12, 2.15 | R36S, USUARIO | PR | — | 12 |
 
 PSP no PPSSPP standalone (design D9, decisão do usuário de 2026-12-02): os nós 2.9 a 2.12 entram,
 feitos pelo agente principal em sequência, sem subagentes; a 2.7 fica absorvida pela 2.9 (o
@@ -85,6 +87,8 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 - [ ] 2.11 Tirar o core libretro do PSP (D9): os aports `libretro-ppsspp` e `libretro-ppsspp-lume`, o `PPSSPP.opt` de fábrica, a semeadura de `bios/PPSSPP` (2.5), as entradas do `cores_lume`, `load_cores.sh` e dos testes. Verificação: a suíte de unidade e as de shell passando, nenhum `ppsspp_lume` no repositório fora do histórico.
 - [ ] 2.12 Build do `ppsspp-standalone` e dos pacotes mudados nas duas arquiteturas (vigia de temperatura), `lume push` no GA36 e prova automática: um jogo de PSP abre pelo launcher, a imagem aparece (captura apagada em seguida), Fn+Start encerra. Verificação: eventos anotados aqui, sem nome de jogo.
 - [ ] 2.13 Fn+B abre o menu do PPSSPP (D9, pedido do usuário, 2026-12-02): forma de ação nova `pad:<BTN_*>` (o botão do controle virtual, tocado pelo `lume-input` também com a persona ligada) no validador do catálogo (`catalog.action_error`), no `lume-core` (`ActionForm::parse`) e no protocolo do `lume-input` (`tap` de um botão da persona, hoje recusado); o runner `ppsspp` declara `app_menu = "pad:BTN_MODE"` (o guide do console, pelo código da placa: o `emit()` do `lume-input` o entrega como o guide da persona, `BTN_TRIGGER_HAPPY5`, que o PPSSPP lê como `NKCODE_HOME`, a pausa). Verificação: testes do catálogo, do `lume-core` e do `lume-input` (o toque do guide com a persona ligada, a recusa de teclas do teclado continua), e no GA36 o Fn+B abre e fecha o menu do PPSSPP.
+- [ ] 2.14 Vulkan no R36S para o PPSSPP (pedido do usuário, 2026-12-02; trazido da P-136): o R36S ganha o `vulkan-loader` e o `mesa-vulkan-panfrost` do Alpine (PanVK, Mali-G31 Bifrost v7) no `board/r36s/hw-packages.txt` e nomeados no `rootfs/slots.toml` (slot `runtime`); o GA36 não muda (Mali-400 sem Vulkan). O `ppsspp-standalone` compila com `VULKAN=ON` no aarch64 (e no x86_64, se não custar nada), com o OpenGL ES como padrão de fábrica: o usuário troca o backend pelo menu do PPSSPP (Fn+B, Configurações > Gráficos > Backend) e volta pelo mesmo caminho; o armv7 fica sem Vulkan. Se o PanVK exigir a variável de ambiente que libera arquiteturas não conformes, o `ppsspp-run` a exporta só no R36S. Verificação: `test_aports.py` (flags por arquitetura), testes das listas de pacotes e dos slots, `ppsspp-run` com os testes de shell.
+- [ ] 2.15 Build do R36S (Mesa do Alpine, `ppsspp-standalone` com Vulkan) e prova na J2 (4.3): `vulkaninfo --summary` no R36S, o PPSSPP abre o jogo em Vulkan e em GLES, e o A/B dos dois backends nos jogos de PSP de teste (FPS pelo HUD do Lume, velocidade, estabilidade de 30 min).
 
 ## 3. Ambiente glibc dos ports (forma 2, D0)
 
