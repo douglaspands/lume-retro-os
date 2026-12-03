@@ -174,6 +174,7 @@ ADDED_AFTER_MOVE = {
     "usr/libexec/lume/ppsspp-run",
     "usr/share/lume/runners.d/ppsspp.toml",
     "usr/share/lume/factory/ppsspp/ppsspp.ini",
+    "usr/share/lume/factory/ppsspp/controls.ini",
 }
 
 

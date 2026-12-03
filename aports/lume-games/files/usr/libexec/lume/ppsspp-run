@@ -38,11 +38,17 @@ SAVES="${LUME_SAVES:-/storage/saves}"
 export HOME="${HOME:-/home/game}"
 export XDG_CONFIG_HOME="$SAVES/psp"
 system="$XDG_CONFIG_HOME/ppsspp/PSP/SYSTEM"
-if [ ! -f "$system/ppsspp.ini" ] && [ -f "$FACTORY" ]; then
-	mkdir -p "$system" && cp "$FACTORY" "$system/ppsspp.ini.tmp" &&
-		mv -f "$system/ppsspp.ini.tmp" "$system/ppsspp.ini" &&
-		echo "ppsspp-run: factory ppsspp.ini seeded" >&2
-fi
+# the factory settings and controls, each only when missing (the user's are never touched):
+# controls.ini is PPSSPP's default map of the persona with the guide (10-4, NKCODE_BACK, what
+# SDL's guide becomes) added to Pause, so Fn+B (the runner's pad:BTN_MODE) opens the menu
+for f in ppsspp.ini controls.ini; do
+	src="$(dirname "$FACTORY")/$f"
+	if [ ! -f "$system/$f" ] && [ -f "$src" ]; then
+		mkdir -p "$system" && cp "$src" "$system/$f.tmp" &&
+			mv -f "$system/$f.tmp" "$system/$f" &&
+			echo "ppsspp-run: factory $f seeded" >&2
+	fi
+done
 
 export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 # No SDL_GAMECONTROLLERCONFIG: a mapping from SDL's hint wins over the ones the app adds, and
