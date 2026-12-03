@@ -1,0 +1,26 @@
+# The renderers of parallel_n64 on the R36S (psp-n64-portmaster, J2 task 4.3, the user,
+# 2026-12-03), after it became the N64 core of both consoles: the games of the core comparison
+# where the cores differed (positions 1, 3 and 4 of the `n64` folder of the test set) in
+# Glide64 (the factory option, the A runs) and in each other GL renderer of the core (B), with
+# the other factory options as they are. No game names nor paths.
+# Run: .venv/bin/python tests/device/tuning_ab.py n64-renderers --console r36s [--dry-run]
+#      [--warmup 30] [--measure 60]
+description = "parallel_n64 renderers against Glide64 on the R36S: GLideN64, glN64, Rice"
+consoles = ["r36s"]
+
+[[core]]
+core = "parallel_n64_lume"
+system = "n64"
+positions = [1, 3, 4]
+
+[[core.variant]]
+name = "gliden64"
+options = { parallel-n64-gfxplugin = "gliden64" }
+
+[[core.variant]]
+name = "gln64"
+options = { parallel-n64-gfxplugin = "gln64" }
+
+[[core.variant]]
+name = "rice"
+options = { parallel-n64-gfxplugin = "rice" }
