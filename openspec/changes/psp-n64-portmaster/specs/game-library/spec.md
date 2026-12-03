@@ -14,11 +14,11 @@ A partição `ROMS` MUST ter a pasta `roms/` com uma subpasta por sistema (`nes`
 - **THEN** `roms/neogeo/`, `roms/cps1/`, `roms/cps2/`, `roms/cps3/`, `roms/segacd/`, `roms/sega32x/`, `roms/pcengine/`, `roms/pcenginecd/`, `roms/n64/`, `roms/psp/`, `roms/love/` e `roms/ports/` passam a existir vazias e os jogos das pastas antigas continuam lá
 
 ### Requirement: Sistemas e cores incluídos
-A distro MUST incluir pelo menos um core funcional para cada sistema: NES, SNES, Master System, Mega Drive, Sega CD, 32X, Game Boy, Game Boy Color, Game Boy Advance, TurboGrafx-16 (PC Engine), TurboGrafx-CD (PC Engine CD), arcade (anos 80 e 90), CPS-1, CPS-2, CPS-3, Neo Geo, PlayStation, Nintendo 64 e PSP. Os mesmos cores MUST estar presentes nos três alvos.
+A distro MUST incluir pelo menos um core ou emulador funcional para cada sistema: NES, SNES, Master System, Mega Drive, Sega CD, 32X, Game Boy, Game Boy Color, Game Boy Advance, TurboGrafx-16 (PC Engine), TurboGrafx-CD (PC Engine CD), arcade (anos 80 e 90), CPS-1, CPS-2, CPS-3, Neo Geo, PlayStation, Nintendo 64 e PSP. Os mesmos cores e emuladores MUST estar presentes nos três alvos.
 
 #### Scenario: Core para cada sistema
-- **WHEN** o conjunto de cores instalados de qualquer imagem é listado
-- **THEN** cada sistema do catálogo tem seu core padrão instalado, e a lista é igual nos três alvos
+- **WHEN** o conjunto de cores e emuladores instalados de qualquer imagem é listado
+- **THEN** cada sistema do catálogo tem seu core padrão ou seu emulador instalado, e a lista é igual nos três alvos
 
 #### Scenario: Alternativo das pastas CPS e Neo Geo
 - **WHEN** o usuário troca, no menu do RetroArch, o core de um jogo de `roms/cps1/`, `roms/cps2/` ou `roms/neogeo/`
@@ -40,6 +40,14 @@ A distro MUST incluir pelo menos um core funcional para cada sistema: NES, SNES,
 - **WHEN** o usuário põe um jogo (`z64`, `n64`, `v64` ou `zip`) em `roms/n64/`
 - **THEN** ele aparece no launcher e abre no `parallel_n64` com o renderizador Glide64 no GA36, e no `mupen64plus_next` com o GLideN64 no R36S
 
-#### Scenario: PSP com os arquivos do emulador
+#### Scenario: PSP no PPSSPP standalone
 - **WHEN** o usuário põe um jogo (`iso`, `cso`, `pbp` ou `chd`) em `roms/psp/`
-- **THEN** ele aparece no launcher, abre no `ppsspp`, e os arquivos de que o emulador precisa (fontes e `flash0`) já estão em `bios/PPSSPP/`, sem o usuário copiar nada
+- **THEN** ele aparece no launcher e abre no PPSSPP standalone em tela cheia, com o controle do console e a imagem visível nos dois consoles, sem o usuário copiar nenhum arquivo do emulador
+
+#### Scenario: Saves do PSP no cartão
+- **WHEN** o usuário grava o jogo de PSP e depois liga o console de novo
+- **THEN** o save continua lá, guardado na partição `ROMS`
+
+#### Scenario: Opções de fábrica do PSP
+- **WHEN** o PPSSPP abre pela primeira vez num cartão sem configuração dele
+- **THEN** ele usa as opções de fábrica de desempenho máximo, e uma configuração que o usuário já tenha não é sobrescrita

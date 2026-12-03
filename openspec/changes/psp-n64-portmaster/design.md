@@ -22,20 +22,20 @@ Motivação em `proposal.md`. Estado atual que molda o desenho:
 ## Goals / Non-Goals
 
 **Goals:**
-- PSP e N64 abrindo pelo launcher nos dois consoles, com opções de fábrica leves.
+- PSP e N64 abrindo pelo launcher nos dois consoles, com opções de fábrica de desempenho máximo.
 - Ports glibc do PortMaster abrindo pelo `port-run`, isolados, como `game`, com Fn+Start.
 - Tudo construído e testado sem o console; a janela de aparelho só mede e decide.
 
 **Non-Goals:**
-- Emuladores standalone, Vulkan/ParaLLEl-RDP, RetroArch glibc, o app do PortMaster baixando
+- Emuladores standalone além do PPSSPP (D9), Vulkan/ParaLLEl-RDP, RetroArch glibc, o app do PortMaster baixando
   ports pela rede (fica com o Wi-Fi da `launcher-adjustments`), a imagem `vm` com a base glibc,
   perfis de energia do R36S (P-108).
 
 ## Decisions
 
-### D1. Cores libretro: só o build `_lume`, N64 com Glide64 (decisões do usuário, 2026-12-02)
-`ppsspp` (1.20.4, com o FFmpeg 3.0.2 que vem no próprio tarball, estático; o `ffmpeg6` do Alpine
-travava os vídeos e derrubava jogos, tarefa 2.7) e `parallel_n64` com o renderizador
+### D1. Cores libretro do N64: só o build `_lume`, Glide64 (decisões do usuário, 2026-12-02)
+O PSP também começou num core libretro (`ppsspp` 1.20.4 com o FFmpeg 3.0.2 do tarball,
+estático, tarefa 2.7) e saiu dele pela D9. O N64: `parallel_n64` com o renderizador
 **Glide64** (GLES2, sem ParaLLEl-RDP; precisão `medium`, shader compartilhado). O Rice era a
 escolha inicial, mas a medição no GA36 mostrou o contrário do esperado: a CPU é o gargalo e o Rice
 do `parallel_n64` é o que mais a gasta (~53 fps e áudio falhando num jogo em que o Glide64 e o
@@ -50,11 +50,42 @@ argumentos de otimização dos outros cores `_lume` (as flags da CPU do `cores_l
 -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard` no armv7, `-mcpu=cortex-a35` no aarch64; o
 nível de otimização do Makefile do upstream, sem `-Ofast` nem LTO). O aport upstream fica só como
 modelo do gerador e não entra na imagem; a comparação com o upstream da P-114 não se faz para
-esses dois. Por arquitetura: o dynarec de cada uma, `USING_GLES2=ON` no PPSSPP (que escolhe GLES3
-em tempo de execução), `-marm` no armv7 (o dynarec ARM recusa Thumb, como no `pcsx_rearmed` e no
-`picodrive`). *Alternativa:* standalone (PPSSPPSDL, mupen64plus SA com Rice, como no dArkOS):
-exige SDL2 com KMSDRM fora do RetroArch e perde slots, atalhos Fn e a medição pelo `GET_STATUS`;
-recusado pelo usuário.
+esses dois. Por arquitetura: o dynarec de cada uma, `-marm` no armv7 (o dynarec ARM recusa
+Thumb, como no `pcsx_rearmed` e no `picodrive`). *Alternativa:* o mupen64plus standalone com
+Rice, como no dArkOS: perde slots, atalhos Fn e a medição pelo `GET_STATUS`; recusado para o
+N64. Para o PSP a mesma alternativa foi aceita depois, na D9.
+
+### D9. PSP no PPSSPP standalone (decisão do usuário, 2026-12-02)
+No GA36 o core libretro do PSP cai com SIGSEGV quando a thread de som do jogo começa, ou trava no
+primeiro quadro de vídeo, nos dois jogos de teste; nem o FFmpeg próprio, nem o interpretador,
+nem os buffer effects, nem o build upstream mudaram isso. O PPSSPPSDL da mesma versão (como o
+dArkOS usa) roda os mesmos jogos, e o usuário o achou melhor. O PSP passa a ser o standalone nos
+dois consoles, e o core libretro sai da imagem e do repositório.
+
+- **Pacote `ppsspp-standalone`:** release 1.20.4, o FFmpeg 3.0.2 estático do tarball (o mesmo
+  conjunto de decodificadores da 2.7), as flags da CPU do `_lume` (`-marm -mcpu=cortex-a7
+  -mfpu=neon-vfpv4 -mfloat-abi=hard` no armv7, `-mcpu=cortex-a35` no aarch64), `USING_GLES2=ON`,
+  `USING_EGL=OFF` (o SDL cria o contexto), sem Vulkan, SDL2 do Alpine; o binário e os `assets/`
+  em `/usr/lib/ppsspp-standalone/` (sem semeadura em `bios/`). x86_64 também, para a `vm`.
+- **Patch `0001-sdl-opaque-alpha-before-swap`:** o KMSDRM do SDL mostra a janela como ARGB8888,
+  e o DE2 do A33 mistura o plano primário pelo alpha sobre o preto; o alpha que o PSP deixa no
+  back buffer apagava a tela (preta, ou só sombras). O patch escreve alpha 1 no back buffer antes
+  de cada swap, guardando e devolvendo o estado do GL.
+- **Runner `ppsspp`** (`runners.d/ppsspp.toml`, `kind native`, saída por SIGTERM) chama
+  `/usr/libexec/lume/ppsspp-run`, que: liga a persona arkos do `lume-input` (o controle que o
+  dArkOS tem; o `gamecontrollerdb` do PPSSPP o conhece), exporta
+  `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` (sem foco de teclado no KMSDRM, o SDL descartava os
+  eventos do controle), põe o memory stick na ROMS (saves e states no cartão, como os outros
+  sistemas; o layout exato decidido e testado na 2.10), semeia o `ppsspp.ini` de fábrica só se
+  ele faltar e faz `exec` do PPSSPPSDL em tela cheia.
+- **`ppsspp.ini` de fábrica, desempenho máximo para todos os jogos** (pedido do usuário):
+  resolução 1x, frameskip 1, skip buffer effects, lazy texture cache, sem filtro anisotrópico,
+  leituras de volta da GPU puladas, sem texturas substitutas, buffer de áudio extra. O frameskip
+  automático não entra: o PPSSPP o ignora com os buffer effects pulados.
+- **Atalhos:** o runner começa sem ações por tecla (a persona não tem teclado); valem o Fn+Start
+  e o menu do Lume com o jogo congelado; save state pelo menu do próprio PPSSPP.
+- **Energia:** a classe `heavy` continua pelo sistema `psp` (o launcher manda `game psp …`).
+- *Custo:* sem `GET_STATUS` do RetroArch, a medição de FPS vem do `lume-powerctl` (flips do KMS).
 
 ### D2. Sem marca de experimental (decisão do usuário, 2026-12-02)
 N64 e PSP entram no catálogo iguais aos outros sistemas, nos dois consoles, sem campo nem marca
@@ -63,11 +94,11 @@ usuário, 2026-12-02); a medição da J1 só ajusta as opções de fábrica. O c
 `experimental_archs` e o protótipo da marca chegaram a ser feitos (nós 1.1 e 1.2) e foram
 revertidos por essa decisão.
 
-### D3. Opções de fábrica e assets do PPSSPP
-As opções de fábrica de cada core vão em `lume-retroarch-cfg` (arquivos `.opt` de fábrica, como
-o `gpSP.opt` da 15.1). Os assets do PPSSPP (fontes, `flash0`) vêm no pacote em
-`/usr/share/lume/bios-seed/PPSSPP/` e são copiados para `ROMS/bios/PPSSPP/` pela semeadura de
-fábrica que já existe, só o que falta, sem sobrescrever (o exFAT não tem links).
+### D3. Opções de fábrica
+As opções de fábrica dos cores de N64 vão em `lume-retroarch-cfg` (arquivos `.opt` de fábrica,
+como o `gpSP.opt` da 15.1), com desempenho máximo (pedido do usuário, 2026-12-02). O PSP tem o
+`ppsspp.ini` de fábrica da D9; a semeadura dos assets do PPSSPP em `ROMS/bios/PPSSPP/` saiu com o
+core libretro (o standalone os lê ao lado do binário).
 
 ### D0. Forma da compatibilidade: carregador no lugar, automática (decisão do usuário, 2026-12-02)
 Comparadas sete formas (`gcompat`, carregador no lugar, container `chroot`, `bubblewrap`, `proot`,

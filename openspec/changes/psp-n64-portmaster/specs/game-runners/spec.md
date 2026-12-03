@@ -3,11 +3,15 @@
 ## MODIFIED Requirements
 
 ### Requirement: Runners incluídos
-A distro MUST trazer runners para os cores do RetroArch, para o LÖVE e para scripts de Ports (`roms/ports/*.sh`). Um script de Ports nativo MUST rodar pelo shell do sistema; um port do PortMaster feito para glibc MUST rodar no ambiente glibc (ver `glibc-ports`), escolhido sem ação do usuário.
+A distro MUST trazer runners para os cores do RetroArch, para o PPSSPP standalone (o PSP), para o LÖVE e para scripts de Ports (`roms/ports/*.sh`). Um script de Ports nativo MUST rodar pelo shell do sistema; um port do PortMaster feito para glibc MUST rodar no ambiente glibc (ver `glibc-ports`), escolhido sem ação do usuário.
 
 #### Scenario: Script de Ports
 - **WHEN** o usuário abre um `.sh` de `roms/ports/`
 - **THEN** o script roda como o usuário `game` e, ao terminar, o launcher reaparece
+
+#### Scenario: Jogo de PSP pelo PPSSPP standalone
+- **WHEN** o usuário abre um jogo de `roms/psp/`
+- **THEN** o PPSSPP standalone roda como o usuário `game` com o controle do console, e ao sair pelo menu dele ou com Fn+Start o launcher reaparece
 
 #### Scenario: Port glibc do PortMaster
 - **WHEN** o usuário abre o script de um port do PortMaster cujo binário é glibc, num console com a base glibc da sua arquitetura
