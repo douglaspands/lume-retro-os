@@ -25,6 +25,10 @@ SUBSYSTEM=="input", KERNEL=="event[0-9]*", ENV{ID_BUS}!="usb", ATTRS{name}=="gpi
 # the virtual gamepad published by lume-input (any board name, BUS_VIRTUAL)
 SUBSYSTEM=="input", KERNEL=="event[0-9]*", ATTRS{name}=="R36S Gamepad|GA36-MB Gamepad", ATTRS{id/bustype}=="0006", MODE="0640"
 
+# The keyboard of the runners' key actions published next to the persona (psp-n64-portmaster
+# 2.16): read-only like the other nodes of lume-input
+SUBSYSTEM=="input", KERNEL=="event[0-9]*", ATTRS{name}=="Lume Keys", ATTRS{id/bustype}=="0006", MODE="0640"
+
 # The ArkOS persona of the built-in pad while a port runs (game-experience-tuning D19): the
 # "GO-Super Gamepad" lume-input publishes (a virtual device) with the ids of the odroidgo3-joypad
 # driver (BUS_HOST 0x19). Read-only like the other built-in nodes, a joystick for SDL, and the

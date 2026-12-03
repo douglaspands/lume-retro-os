@@ -3,12 +3,12 @@
 # hung on the GA36 test games (a SIGSEGV when the game's sound thread starts, a hang on the
 # first video frame); the standalone app runs them. The lume-games runner `ppsspp` opens it
 # through /usr/libexec/lume/ppsspp-run.
-# Upstream release plus one patch (an opaque back buffer before the swap, for the A33 display
-# engine); its bundled FFmpeg 3.0.2, static, with only what PPSSPP decodes; the CPU flags of
+# Upstream release plus two patches (an opaque back buffer before the swap, for the A33 display
+# engine; the save state slots of the system, LUME_STATE_INFO and LUME_STATE_SLOT); its bundled FFmpeg 3.0.2, static, with only what PPSSPP decodes; the CPU flags of
 # the _lume cores (P-114). x86_64 for the vm image.
 pkgname=ppsspp-standalone
 pkgver=1.20.4
-pkgrel=3
+pkgrel=4
 pkgdesc="Sony PlayStation Portable emulator, SDL2 app (PPSSPP)"
 url="https://www.ppsspp.org/"
 arch="armv7 aarch64 x86_64"
@@ -18,6 +18,7 @@ license="GPL-2.0-or-later"
 makedepends="cmake samurai linux-headers mesa-dev sdl2-dev zlib-dev python3"
 source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/download/v$pkgver/ppsspp-$pkgver.tar.xz
 	0001-sdl-opaque-alpha-before-swap.patch
+	0002-lume-state-slots.patch
 	"
 builddir="$srcdir/ppsspp-$pkgver"
 options="!check"
@@ -125,4 +126,5 @@ package() {
 sha512sums="
 0bcea5c33e58b3cfa28d5cf56b1915c663a0cc74d6c0eb7f0ec03495a81720e3ebe0b7a3f45d99de3135abef1683d9adff8327e45355bf3e24b39a32834944f7  ppsspp-1.20.4.tar.xz
 a4f485ffb84c48198d1dfc9e948d58fbe335712fdc450d12934e98ffb8aa6a0fe2e14db54e7035e2b180a750bdb1e08d89c1df51d4f706e74081e6825bd013d6  0001-sdl-opaque-alpha-before-swap.patch
+1f6e2927607bb722db3a6fe22e5c54057a45e40acba0f34c829b39c64b50ba20e0b2683a7e83548d7d8dc37c066a2cff6ff4efa5b77a5fbc230ec147e684a529  0002-lume-state-slots.patch
 "

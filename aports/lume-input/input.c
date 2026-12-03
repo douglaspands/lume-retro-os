@@ -270,6 +270,12 @@ static long long capture_seen;
 /* a client's "tap": the release still to send (-1: none) and when */
 static int tap_code = -1;
 static long long tap_at;
+/* psp-n64-portmaster 2.16: the keyboard of the runners' key actions while the persona is on
+ * (the persona has no keys): "Lume Keys", made and removed with the persona; tap_keys says the
+ * pending release is one of its keys */
+static int keys_fd = -1;
+static int tap_keys;
+static void keys_emit(unsigned short code, int value);
 /* D11: between "phase suspend" and "phase resume" nothing is forwarded */
 static int asleep;
 /* a client that asked for the persona never reads again (its connection is only held by the
@@ -2074,6 +2080,8 @@ static void sleep_end(unsigned int seq, const struct profile *p, struct chord *c
 	reply_finish();
 	dropped = drain(p) + ext_drain();
 	released = release_held(out) + gptk_release();
+	if (tap_code >= 0 && tap_keys)
+		keys_emit((unsigned short)tap_code, 0);
 	tap_code = -1;	/* released above */
 	sync_axes(p, out);
 	chord_reset(c);
@@ -3023,6 +3031,80 @@ static int persona_create(void)
 	return fd;
 }
 
+/* "Lume Keys" (psp-n64-portmaster 2.16): a keyboard with the keys a client may tap, published
+ * next to the persona, so a runner's key action (PPSSPP's save state on F2, load on F4) reaches
+ * a game that runs under the persona, which has no keys (ArkOS's pad has none). Nothing but a
+ * tap ever goes out on it. In the tests: OUT.keys, with OUT.keys.dev listing the keys. */
+#define KEYS_NAME "Lume Keys"
+
+static int keys_create(void)
+{
+	struct uinput_setup setup;
+	int fd;
+
+	if (test_out_path) {
+		char path[512];
+		FILE *f;
+
+		snprintf(path, sizeof(path), "%s.keys.dev", test_out_path);
+		f = fopen(path, "we");
+		if (!f)
+			return -1;
+		fprintf(f, "name %s\n", KEYS_NAME);
+		for (size_t i = 0; i < ARRAY_SIZE(NAMES); i++)
+			if (tappable(NAMES[i].code))
+				fprintf(f, "key 0x%x\n", NAMES[i].code);
+		fclose(f);
+		snprintf(path, sizeof(path), "%s.keys", test_out_path);
+		return open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+	}
+	fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	ioctl(fd, UI_SET_EVBIT, EV_SYN);
+	ioctl(fd, UI_SET_EVBIT, EV_KEY);
+	for (size_t i = 0; i < ARRAY_SIZE(NAMES); i++)
+		if (tappable(NAMES[i].code))
+			ioctl(fd, UI_SET_KEYBIT, NAMES[i].code);
+	memset(&setup, 0, sizeof(setup));
+	setup.id.bustype = BUS_VIRTUAL;
+	snprintf(setup.name, sizeof(setup.name), "%s", KEYS_NAME);
+	if (ioctl(fd, UI_DEV_SETUP, &setup) < 0 || ioctl(fd, UI_DEV_CREATE) < 0) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+static void keys_emit(unsigned short code, int value)
+{
+	struct input_event ev[2] = {
+		{ .type = EV_KEY, .code = code, .value = value },
+		{ .type = EV_SYN, .code = SYN_REPORT, .value = 0 },
+	};
+
+	if (keys_fd >= 0 && write(keys_fd, ev, sizeof(ev)) != (ssize_t)sizeof(ev))
+		return;	/* a full uinput queue drops the events, like the kernel would */
+}
+
+/* The keyboard follows the persona: made when it goes on, removed (a held key with it) when
+ * it goes off. A keyboard that could not be made only costs the key actions. */
+static void keys_switch(int on)
+{
+	if (on && keys_fd < 0) {
+		keys_fd = keys_create();
+		logline(keys_fd >= 0 ? "\"%s\" published for the key actions"
+				     : "\"%s\" not published: no key actions under the persona", KEYS_NAME);
+	} else if (!on && keys_fd >= 0) {
+		if (tap_code >= 0 && tap_keys)
+			tap_code = -1;	/* the device goes away with its held key */
+		if (!test_out_path)
+			ioctl(keys_fd, UI_DEV_DESTROY);
+		close(keys_fd);
+		keys_fd = -1;
+	}
+}
+
 /* The board's source nodes hidden from the port while the persona is on (1) and given their
  * mode back after (0). The grab keeps their events from anyone else, but a game still lists
  * them: SDL counts the raw "GA36-MB Gamepad" as joystick 0, and a port that opens only the
@@ -3083,6 +3165,8 @@ static int pad_switch(int to)
 		return -1;
 	}
 	released = release_held(pad_out);
+	if (tap_code >= 0 && tap_keys)
+		keys_emit((unsigned short)tap_code, 0);
 	tap_code = -1;	/* released above */
 	if (dup3(fd, pad_out, O_CLOEXEC) < 0) {
 		/* the old pad stays as it was */
@@ -3100,6 +3184,7 @@ static int pad_switch(int to)
 	close(fd);
 	persona_on = to;
 	sources_hide(to);
+	keys_switch(to);
 	sync_axes(prof, pad_out);
 	logline("persona %s (\"%s\" published, %d key(s) released)", to ? "arkos on" : "off",
 		to ? PERSONA_NAME : prof->name, released);
@@ -3209,18 +3294,28 @@ static void client_message(const struct profile *p, int fd, char *msg, int out)
 		int pad = !strncmp(name, "BTN_", 4);
 
 		code = parse_code(name);
-		/* a keyboard key of the table, never with the persona on (ArkOS's pad has no keys);
+		/* a keyboard key of the table: on the virtual pad, or with the persona on (ArkOS's
+		 * pad has no keys) on "Lume Keys" (psp-n64-portmaster 2.16, PPSSPP's save state);
 		 * a pad button (psp-n64-portmaster D9, the runner action pad:BTN_MODE that opens
 		 * PPSSPP's menu) only with the persona on and only one it has, by the board's code:
 		 * emit() gives it the persona's code (BTN_MODE goes out as its guide) */
 		if (code < 0 || (pad ? !persona_on || !persona_button(code)
-				     : strncmp(name, "KEY_", 4) || !tappable(code) || persona_on)) {
+				     : strncmp(name, "KEY_", 4) || !tappable(code) ||
+				       (persona_on && keys_fd < 0))) {
 			logline("tap refused: \"%s\"", m + 4);
 			return;
 		}
-		if (tap_code >= 0)
-			emit_key(out, (unsigned short)tap_code, 0);
-		emit_key(out, (unsigned short)code, 1);
+		if (tap_code >= 0) {
+			if (tap_keys)
+				keys_emit((unsigned short)tap_code, 0);
+			else
+				emit_key(out, (unsigned short)tap_code, 0);
+		}
+		tap_keys = !pad && persona_on;
+		if (tap_keys)
+			keys_emit((unsigned short)code, 1);
+		else
+			emit_key(out, (unsigned short)code, 1);
 		tap_code = code;
 		tap_at = now_ms() + TAP_MS;
 	}
@@ -3249,7 +3344,10 @@ static void timers(const struct profile *p, struct chord *c, int out)
 	if (ino_dir_wd < 0 && ino_parent_wd < 0 && now >= ino_retry_at)
 		sleep_watch();
 	if (tap_code >= 0 && now >= tap_at) {
-		emit_key(out, (unsigned short)tap_code, 0);
+		if (tap_keys)
+			keys_emit((unsigned short)tap_code, 0);
+		else
+			emit_key(out, (unsigned short)tap_code, 0);
 		tap_code = -1;
 	}
 	if (capture_fd >= 0 && now - capture_seen >= CAPTURE_IDLE_MS)

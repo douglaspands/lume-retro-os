@@ -143,11 +143,50 @@ struct Overlay {
     save_wait: Option<slots::SaveWait>,
 }
 
-/// The slots of a game: RetroArch's save and load by network command, and a states prefix.
-fn game_slots(l: &Launch) -> Option<slots::Slots> {
+/// The slots of a game: RetroArch's save and load by network command, and a states prefix; or
+/// a standalone emulator with save and load actions of its own (key taps), whose states
+/// follow the external files (psp-n64-portmaster 2.16, PPSSPP).
+fn game_slots(l: &Launch, external: &ExternalStates) -> Option<slots::Slots> {
     use lume_core::runner::ActionForm::RetroarchCmd;
+    if l.menu {
+        return None;
+    }
     let ra = |a: &str| matches!(l.action(a), Some(RetroarchCmd(_)));
-    (!l.menu && !l.states.is_empty() && ra("save_state") && ra("load_state")).then(|| slots::Slots::new(&l.states, slots::start_slot(&l.argv)))
+    if ra("save_state") && ra("load_state") {
+        return (!l.states.is_empty()).then(|| slots::Slots::new(&l.states, slots::start_slot(&l.argv)));
+    }
+    (external.wanted(l)).then(|| slots::Slots::external(&external.info, &external.slot))
+}
+
+/// The two files of the save state slots of a standalone emulator (psp-n64-portmaster 2.16):
+/// LUME_STATE_INFO, where the emulator says at boot where its states are, and LUME_STATE_SLOT,
+/// the slot lume-run wants for the next save or load.
+struct ExternalStates {
+    info: PathBuf,
+    slot: PathBuf,
+}
+
+impl ExternalStates {
+    fn new(runtime: &Path) -> ExternalStates {
+        ExternalStates { info: runtime.join("state-info"), slot: runtime.join("state-slot") }
+    }
+
+    /// A runner whose save_state and load_state are both keys or pad buttons of the emulator
+    /// (its own hotkeys, as PPSSPP's F2 and F4); a signal or RetroArch's commands are not.
+    fn wanted(&self, l: &Launch) -> bool {
+        use lume_core::runner::ActionForm::{Key, Pad};
+        let own = |a: &str| matches!(l.action(a), Some(Key(_) | Pad(_)));
+        !l.menu && own("save_state") && own("load_state")
+    }
+
+    /// Before the game: no info of a previous game; the game's environment gets both paths.
+    fn prepare(&self, l: &Launch, env: &mut Vec<(String, String)>) {
+        let _ = std::fs::remove_file(&self.info);
+        if self.wanted(l) {
+            env.push(("LUME_STATE_INFO".into(), self.info.to_string_lossy().into_owned()));
+            env.push(("LUME_STATE_SLOT".into(), self.slot.to_string_lossy().into_owned()));
+        }
+    }
 }
 
 /// How long a save may take before its failure notice (LUME_SAVE_WAIT_MS, for the tests)
@@ -321,8 +360,12 @@ impl Run {
             let lang = lume_core::gametext::language(&lume_core::paths::card());
             lume_core::settings::reconcile_and_log("lume-run", &lume_core::paths::retroarch_cfg(), &lang);
         }
-        // game-experience-tuning D5: language and zone read now, the runner's variables last
-        let env = gameenv::for_game(&l.env);
+        // game-experience-tuning D5: language and zone read now, the runner's variables last;
+        // a standalone emulator's save state files (2.16)
+        let external = ExternalStates::new(&self.runtime);
+        let mut runner_env = l.env.clone();
+        external.prepare(l, &mut runner_env);
+        let env = gameenv::for_game(&runner_env);
         // the loading screens (launcher-adjustments 5.2): nothing without the progress folder,
         // nothing for the RetroArch menu without a game
         let (load_pub, exit_pub) = if l.menu { (None, None) } else { loading::publishers(&lume_core::progress::dir()) };
@@ -365,7 +408,7 @@ impl Run {
             menu_drawn: false,
             stopped_for_menu: false,
             sleep_paused: None,
-            slots: game_slots(l),
+            slots: game_slots(l, &external),
             queue: slots::Queue::default(),
             save_wait: None,
         };
@@ -453,7 +496,7 @@ impl Run {
                 }
             }
             if !quit && deadline.is_none() {
-                self.slot_work(l, child.pid, &mut ov);
+                self.slot_work(l, child.pid, input.as_ref().map(|i| i.as_raw_fd()), &mut ov);
             }
             if quit && deadline.is_none() {
                 if let Some(x) = exit_steps.as_mut() {
@@ -694,24 +737,31 @@ impl Run {
 
     /// The slot commands that are due, and the check of a pending save (D10: after each action
     /// lume-run checks the slot's file and passes the result to lume-menu).
-    fn slot_work(&self, l: &Launch, pid: libc::pid_t, ov: &mut Overlay) {
+    fn slot_work(&self, l: &Launch, pid: libc::pid_t, input: Option<RawFd>, ov: &mut Overlay) {
         let now = Instant::now();
+        // the command of an action: RetroArch's network command, else the runner's own form
+        // (a standalone emulator's key, 2.16)
+        let send = |a: &str| match l.action(a) {
+            Some(lume_core::runner::ActionForm::RetroarchCmd(cmd)) => self.ra(cmd),
+            form => {
+                actions::run(form, self.ra_port, pid, input, &log);
+            }
+        };
         if !ov.menu.is_open() {
             if let Some(job) = ov.queue.pop_due(now) {
-                use lume_core::runner::ActionForm::RetroarchCmd;
                 match job {
                     slots::Job::Step(c) => self.ra(c),
                     slots::Job::Save(slot) => {
-                        if let (Some(RetroarchCmd(cmd)), Some(s)) = (l.action("save_state"), ov.slots.as_ref()) {
+                        if let (Some(_), Some(s)) = (l.action("save_state"), ov.slots.as_ref()) {
                             ov.save_wait = Some(slots::SaveWait::new(s, slot, now, save_wait()));
-                            self.ra(cmd);
+                            send("save_state");
                         }
                     }
                     slots::Job::Load(slot) => {
-                        if let (Some(RetroarchCmd(cmd)), Some(s)) = (l.action("load_state"), ov.slots.as_ref()) {
-                            // load: the file exists, else nothing goes to RetroArch
+                        if let (Some(_), Some(s)) = (l.action("load_state"), ov.slots.as_ref()) {
+                            // load: the file exists, else nothing goes to the game
                             let n = if s.stamp(slot).is_some() {
-                                self.ra(cmd);
+                                send("load_state");
                                 s.notice_loaded(&ov.lang, slot)
                             } else {
                                 log(&format!("load: slot {} is empty", slot + 1));

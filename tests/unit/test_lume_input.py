@@ -33,7 +33,7 @@ CODES = {"BTN_A": 0x130, "BTN_SOUTH": 0x130, "BTN_B": 0x131, "BTN_EAST": 0x131,
          "BTN_DPAD_LEFT": 0x222, "BTN_DPAD_RIGHT": 0x223, "BTN_TRIGGER_HAPPY1": 0x2C0,
          "BTN_TRIGGER_HAPPY2": 0x2C1, "BTN_TRIGGER_HAPPY3": 0x2C2,
          "BTN_TRIGGER_HAPPY4": 0x2C3, "BTN_TRIGGER_HAPPY5": 0x2C4,
-         "KEY_F1": 59, "KEY_ENTER": 28, "KEY_A": 30, "KEY_VOLUMEUP": 115, "KEY_VOLUMEDOWN": 114}
+         "KEY_F1": 59, "KEY_F2": 60, "KEY_F4": 62, "KEY_ENTER": 28, "KEY_A": 30, "KEY_VOLUMEUP": 115, "KEY_VOLUMEDOWN": 114}
 GAMEPAD_KEYS = {"BTN_A", "BTN_B", "BTN_X", "BTN_Y", "BTN_TL", "BTN_TR", "BTN_TL2", "BTN_TR2",
                 "BTN_SELECT", "BTN_START", "BTN_MODE", "BTN_THUMBL", "BTN_THUMBR",
                 "BTN_DPAD_UP", "BTN_DPAD_DOWN", "BTN_DPAD_LEFT", "BTN_DPAD_RIGHT"}
@@ -2395,14 +2395,14 @@ def test_fn_chords_volume_and_the_menu_work_under_the_persona(r36s):
     r36s.release("gpio-keys", CODES["BTN_EAST"])
     assert _recv_all(menu) == [b"nav a"] and _pkeys(r36s) == []
     menu.send(b"capture off")
-    # a tap of a keyboard key has nowhere to go
+    # a tap of a keyboard key never reaches the persona (it goes to "Lume Keys", 2.16)
     menu.send(b"tap KEY_F2")
     time.sleep(0.15)
     assert [e for e in _pevents(r36s) if e != SYN] == []   # only the sources' empty reports
     assert _recv_all(holder) == []
     holder.close()
     menu.close()
-    assert 'tap refused: "KEY_F2"' in r36s.stop()
+    r36s.stop()
 
 
 def test_a_pad_tap_reaches_the_persona_as_its_own_button(r36s):
@@ -2415,7 +2415,7 @@ def test_a_pad_tap_reaches_the_persona_as_its_own_button(r36s):
     menu.send(b"tap BTN_MODE")
     time.sleep(0.2)
     assert _pkeys(r36s) == [(CODES["BTN_TRIGGER_HAPPY5"], 1), (CODES["BTN_TRIGGER_HAPPY5"], 0)]
-    # a button the persona has not (the volume is not one) and a keyboard key stay refused
+    # a button the persona has not is refused; a keyboard key never lands on the pad
     menu.send(b"tap BTN_TRIGGER_HAPPY9")
     menu.send(b"tap KEY_ESC")
     time.sleep(0.15)
@@ -2423,8 +2423,30 @@ def test_a_pad_tap_reaches_the_persona_as_its_own_button(r36s):
     holder.close()
     menu.close()
     log = r36s.stop()
-    for refused in ("BTN_MODE", "BTN_TRIGGER_HAPPY9", "KEY_ESC"):
+    for refused in ("BTN_MODE", "BTN_TRIGGER_HAPPY9"):
         assert f'tap refused: "{refused}"' in log
+
+
+def test_key_taps_go_to_lume_keys_while_the_persona_is_on(r36s):
+    # psp-n64-portmaster 2.16: the runner's key actions (PPSSPP's save state on F2) reach a game
+    # under the persona through "Lume Keys", a keyboard made and removed with the persona
+    keys = r36s.dir / "out.keys"
+    menu = r36s.client()
+    holder = _persona_on(r36s)
+    dev = (r36s.dir / "out.keys.dev").read_text().splitlines()
+    assert dev[0] == "name Lume Keys"
+    assert f"key 0x{CODES['KEY_F2']:x}" in dev and f"key 0x{CODES['KEY_F4']:x}" in dev
+    menu.send(b"tap KEY_F2")
+    time.sleep(0.2)
+    data = keys.read_bytes()
+    events = [EVENT.unpack_from(data, i)[2:] for i in range(0, len(data), EVENT.size)]
+    assert [(c, v) for t, c, v in events if t == EV_KEY] == [(CODES["KEY_F2"], 1), (CODES["KEY_F2"], 0)]
+    assert _pkeys(r36s) == []                     # nothing on the pad itself
+    holder.close()
+    menu.close()
+    log = r36s.stop()
+    assert 'published for the key actions' in log
+    assert 'tap refused: "KEY_F2"' not in log
 
 
 def test_the_gptokeyb_role_maps_by_button_under_the_persona(r36s, gptk_exe):

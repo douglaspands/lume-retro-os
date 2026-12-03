@@ -166,7 +166,12 @@ def test_ppsspp_aport():
     names = [n for _, n in sums]
     assert names[0] == f"ppsspp-{PPSSPP_VERSION}.tar.xz"
     patches = names[1:]
-    assert patches == ["0001-sdl-opaque-alpha-before-swap.patch"]
+    assert patches == ["0001-sdl-opaque-alpha-before-swap.patch", "0002-lume-state-slots.patch"]
+    # 0002: the state info written at boot, the slot read before save and load (2.16)
+    states = (REPO_ROOT / "aports" / PPSSPP / patches[1]).read_text()
+    assert re.findall(r"^\+\+\+ (\S+)$", states, re.M) == ["b/UI/EmuScreen.cpp"]
+    assert states.count("+\t\t\tLumeReadStateSlot();") == 2
+    assert '"LUME_STATE_INFO"' in states and '"LUME_STATE_SLOT"' in states
     source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
     assert source[1:] == patches
     assert source[0] == ("ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/"

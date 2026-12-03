@@ -276,7 +276,9 @@ def test_image_runners_are_valid():
     # the PSP (psp-n64-portmaster D9): the PPSSPP standalone app through ppsspp-run; Fn+B
     # (app_menu) taps the console's guide, PPSSPP's menu under the ArkOS persona
     assert runners["ppsspp"]["kind"] == "native" and runners["ppsspp"]["quit"] == "sigterm"
-    assert runners["ppsspp"]["actions"] == {"app_menu": "pad:BTN_MODE"}
+    # and the system's save state slots (2.16): F2 and F4 on lume-input's "Lume Keys"
+    assert runners["ppsspp"]["actions"] == {"app_menu": "pad:BTN_MODE", "save_state": "key:KEY_F2",
+                                            "load_state": "key:KEY_F4"}
     assert "overlay" not in runners["ppsspp"]
     assert catalog.action_error("app_menu", "pad:KEY_ESC") is not None
     assert catalog.action_error("app_menu", "pad:BTN_MODE") is None

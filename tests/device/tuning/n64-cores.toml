@@ -1,0 +1,20 @@
+# The N64 core of the R36S (psp-n64-portmaster, J2 task 4.3, the user, 2026-12-03): every game
+# of the `n64` folder of the test set (positions 1..16 in the launcher grid) in the R36S's
+# default core (mupen64plus_next_lume with GLideN64, the A runs) and in the GA36's core
+# (parallel_n64_lume with Glide64, B), as A, B, A per game, with the factory options of each
+# core (highest performance). A game that does not open in a core is a result. No game names
+# nor paths.
+# Run: .venv/bin/python tests/device/tuning_ab.py n64-cores --console r36s [--dry-run]
+#      [--warmup 30] [--measure 60]
+# Results per game: out/tuning/r36s-cores.jsonl (private, out of git); the report gets the
+# cores section of docs/tuning/r36s.md.
+description = "parallel_n64 (Glide64) against mupen64plus_next (GLideN64), every N64 test game"
+consoles = ["r36s"]
+
+[[core]]
+core = "mupen64plus_next_lume"
+system = "n64"
+positions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+
+[[core.variant]]
+core = "parallel_n64_lume"

@@ -56,3 +56,10 @@ def test_seeds_once_and_sets_the_backend_of_the_console(tmp_path, board, backend
     assert "SkipBufferEffects = True\n" in ini and f"GraphicsBackend = {backend}\n" in ini
     controls = (system / "controls.ini").read_text()
     assert "Pause = 1-111,10-109,10-104,10-4034,10-4\n" in controls
+    # the save state keys (2.16): in the factory file, and added once to an older file
+    assert controls.count("Save State = 1-132\n") == 1 and controls.count("Load State = 1-134\n") == 1
+    (system / "controls.ini").write_text("[ControlMapping]\nCross = 10-189\n")
+    _run(tmp_path, board)
+    _run(tmp_path, board)
+    assert (system / "controls.ini").read_text() == (
+        "[ControlMapping]\nCross = 10-189\nSave State = 1-132\nLoad State = 1-134\n")

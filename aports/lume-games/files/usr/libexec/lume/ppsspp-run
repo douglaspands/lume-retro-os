@@ -68,6 +68,13 @@ fi
 if [ -f "$system/ppsspp.ini" ]; then
 	sed -i "s/^GraphicsBackend = .*/GraphicsBackend = $backend/" "$system/ppsspp.ini"
 fi
+# The system's save state keys (psp-n64-portmaster 2.16): lume-run taps F2 (Save State, 1-132)
+# and F4 (Load State, 1-134) on "Lume Keys"; a controls.ini made before they existed gets them
+# (only when the line is missing: a mapping the user made stays)
+if [ -f "$system/controls.ini" ]; then
+	grep -q '^Save State = ' "$system/controls.ini" || echo 'Save State = 1-132' >> "$system/controls.ini"
+	grep -q '^Load State = ' "$system/controls.ini" || echo 'Load State = 1-134' >> "$system/controls.ini"
+fi
 # No SDL_GAMECONTROLLERCONFIG: a mapping from SDL's hint wins over the ones the app adds, and
 # the ports' line for the persona maps by label; PPSSPP's own database (ppsspp-standalone)
 # maps the persona by position, as the user chose. Whatever the session left is dropped.

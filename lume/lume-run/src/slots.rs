@@ -98,10 +98,39 @@ pub fn clock_now() -> String {
     time_of_day(&local(now()))
 }
 
+/// Where the states of a game are.
+#[derive(Debug, Clone)]
+enum Naming {
+    /// RetroArch's names from the states prefix of the launch file
+    RetroArch(String),
+    /// A standalone emulator (psp-n64-portmaster 2.16, PPSSPP): it writes at boot, to `info`,
+    /// the state and picture paths with `{slot}` in them and its slot count, and before each
+    /// save or load reads the slot lume-run wrote to `slot` (no slot commands to step)
+    External { info: PathBuf, slot: PathBuf },
+}
+
+/// The paths an external emulator announced: state and picture patterns, slot count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Announced {
+    state: String,
+    picture: String,
+    slots: u32,
+}
+
+/// `state=...`, `picture=...`, `slots=N` lines; None until the emulator wrote them.
+fn announced(info: &std::path::Path) -> Option<Announced> {
+    let text = std::fs::read_to_string(info).ok()?;
+    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).map(str::to_string);
+    let state = get("state=").filter(|s| s.contains("{slot}"))?;
+    let picture = get("picture=").unwrap_or_default();
+    let slots = get("slots=").and_then(|s| s.parse().ok()).filter(|n| *n >= 1).unwrap_or(1);
+    Some(Announced { state, picture, slots })
+}
+
 /// The slots of one game.
 #[derive(Debug, Clone)]
 pub struct Slots {
-    prefix: String,
+    naming: Naming,
     /// the current slot (RetroArch's index)
     pub cur: u32,
     /// where RetroArch's slot is, as far as the commands sent so far go
@@ -110,16 +139,48 @@ pub struct Slots {
 
 impl Slots {
     pub fn new(prefix: &str, start: u32) -> Slots {
-        Slots { prefix: prefix.into(), cur: start, ra: start }
+        Slots { naming: Naming::RetroArch(prefix.into()), cur: start, ra: start }
     }
 
-    /// `<prefix>.state` for slot 0, `<prefix>.stateN` after it (RetroArch's names)
+    /// The slots of a standalone emulator that follows LUME_STATE_INFO / LUME_STATE_SLOT;
+    /// the game starts on slot 1 (index 0), which is written for it now.
+    pub fn external(info: &std::path::Path, slot: &std::path::Path) -> Slots {
+        let s = Slots { naming: Naming::External { info: info.into(), slot: slot.into() }, cur: 0, ra: 0 };
+        s.write_slot();
+        s
+    }
+
+    fn write_slot(&self) {
+        if let Naming::External { slot, .. } = &self.naming {
+            let tmp = slot.with_extension("tmp");
+            if std::fs::write(&tmp, format!("{}\n", self.cur)).is_ok() {
+                let _ = std::fs::rename(&tmp, slot);
+            }
+        }
+    }
+
+    /// `<prefix>.state` for slot 0, `<prefix>.stateN` after it (RetroArch's names); an external
+    /// emulator's announced state path (a path that does not exist before it announced one)
     pub fn file(&self, slot: u32) -> PathBuf {
-        PathBuf::from(if slot == 0 { format!("{}.state", self.prefix) } else { format!("{}.state{slot}", self.prefix) })
+        match &self.naming {
+            Naming::RetroArch(prefix) => {
+                PathBuf::from(if slot == 0 { format!("{prefix}.state") } else { format!("{prefix}.state{slot}") })
+            }
+            Naming::External { info, .. } => match announced(info) {
+                Some(a) => PathBuf::from(a.state.replace("{slot}", &slot.to_string())),
+                None => info.with_extension("none"),
+            },
+        }
     }
 
-    /// The picture RetroArch writes next to the state
+    /// The picture RetroArch writes next to the state; an external emulator's announced one
     pub fn picture(&self, slot: u32) -> PathBuf {
+        if let Naming::External { info, .. } = &self.naming {
+            return match announced(info).filter(|a| a.picture.contains("{slot}")) {
+                Some(a) => PathBuf::from(a.picture.replace("{slot}", &slot.to_string())),
+                None => info.with_extension("none"),
+            };
+        }
         let mut p = self.file(slot).into_os_string();
         p.push(".png");
         PathBuf::from(p)
@@ -136,8 +197,18 @@ impl Slots {
 
     /// The slots of the cycle: up to one empty slot after the last used one (at least one).
     pub fn count(&self) -> u32 {
-        let last = crate::states::snapshot(&self.prefix).keys().filter_map(|s| s.parse::<u32>().ok()).max();
-        last.map_or(1, |l| l + 2)
+        match &self.naming {
+            Naming::RetroArch(prefix) => {
+                let last = crate::states::snapshot(prefix).keys().filter_map(|s| s.parse::<u32>().ok()).max();
+                last.map_or(1, |l| l + 2)
+            }
+            // the same cycle, within the emulator's slot count
+            Naming::External { info, .. } => {
+                let max = announced(info).map_or(1, |a| a.slots);
+                let last = (0..max).rev().find(|s| self.stamp(*s).is_some());
+                last.map_or(1, |l| (l + 2).min(max))
+            }
+        }
     }
 
     /// ◀ (-1) or ▶ (+1) in the cycle.
@@ -146,8 +217,14 @@ impl Slots {
         self.cur = (self.cur as i64 + d as i64).rem_euclid(n) as u32;
     }
 
-    /// The commands that bring RetroArch's slot to the current one (none when it is there).
+    /// The commands that bring RetroArch's slot to the current one (none when it is there);
+    /// an external emulator gets the slot written instead (no commands).
     pub fn sync(&mut self) -> Vec<&'static str> {
+        if matches!(self.naming, Naming::External { .. }) {
+            self.write_slot();
+            self.ra = self.cur;
+            return Vec::new();
+        }
         let (cmd, n) = if self.cur >= self.ra { (PLUS, self.cur - self.ra) } else { (MINUS, self.ra - self.cur) };
         self.ra = self.cur;
         vec![cmd; n as usize]
@@ -468,5 +545,31 @@ mod tests {
         std::fs::write(s.file(0), b"state, longer").unwrap();
         assert_eq!(w.check(&s, t), None);
         assert_eq!(w.check(&s, t + PICTURE_GRACE), Some(true));
+    }
+
+    #[test]
+    fn an_external_emulator_gets_the_slot_written_and_announces_its_files() {
+        // psp-n64-portmaster 2.16: PPSSPP's patch writes the info at boot, reads the slot file
+        let d = dir("external");
+        let (info, slot) = (d.join("state-info"), d.join("state-slot"));
+        let mut s = Slots::external(&info, &slot);
+        assert_eq!(std::fs::read_to_string(&slot).unwrap(), "0\n");
+        // before the boot: no file to load, one slot in the cycle
+        assert!(s.stamp(0).is_none());
+        assert_eq!(s.count(), 1);
+        std::fs::write(&info, format!("state={0}/G_1.00_{{slot}}.ppst\npicture={0}/G_1.00_{{slot}}.jpg\nslots=5\n",
+                                      d.display())).unwrap();
+        assert_eq!(s.file(2), d.join("G_1.00_2.ppst"));
+        assert_eq!(s.picture(2), d.join("G_1.00_2.jpg"));
+        // the cycle: one past the last used slot, within the emulator's count
+        std::fs::write(s.file(1), b"x").unwrap();
+        assert_eq!(s.count(), 3);
+        std::fs::write(s.file(4), b"x").unwrap();
+        assert_eq!(s.count(), 5);
+        // a slot change is written for the emulator, with no commands to send
+        s.step(1);
+        s.step(1);
+        assert!(s.sync().is_empty());
+        assert_eq!(std::fs::read_to_string(&slot).unwrap(), "2\n");
     }
 }
