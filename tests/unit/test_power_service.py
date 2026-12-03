@@ -1185,7 +1185,7 @@ def test_ga36_conf_initial_values():
         ["battery", "warn=10", "critical=5", "critical_mv=3450", "ir_mohm=110"],
         ["profile", "menu", "governor=schedutil", "rate_limit_us=100000"],
         ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"],
-        ["profile", "heavy", "governor=performance", "gpu_min=480000000"],
+        ["profile", "heavy", "governor=performance"],
         ["class", "psp", "heavy"],
         ["class", "n64", "heavy"],
     ]
