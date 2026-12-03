@@ -1177,13 +1177,17 @@ def test_ga36_conf_initial_values():
     assert not any(e[0] == "profile" and e[1] == "boot" for e in entries)
     for khz in ("600000", "1008000"):
         assert khz in A33_FREQS.split()
-    # R36S (game-governor 7.4, D20): only the launcher profiles, the GA36 rate limits; games
-    # on the kernel default until P-108
+    # R36S (game-governor 7.4, D20): the launcher profiles with the GA36 rate limits; the
+    # other games on the kernel default until P-108; PSP and N64 in performance mode (the
+    # user, 2026-12-03)
     r36s = [line.split("#")[0].split() for line in R36S_CONF.read_text().splitlines()]
     assert [e for e in r36s if e] == [
         ["battery", "warn=10", "critical=5", "critical_mv=3450", "ir_mohm=110"],
         ["profile", "menu", "governor=schedutil", "rate_limit_us=100000"],
         ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"],
+        ["profile", "heavy", "governor=performance", "gpu_min=480000000"],
+        ["class", "psp", "heavy"],
+        ["class", "n64", "heavy"],
     ]
 
 
