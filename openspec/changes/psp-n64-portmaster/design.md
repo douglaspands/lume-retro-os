@@ -79,11 +79,29 @@ dois consoles, e o core libretro sai da imagem e do repositório.
   sistemas; o layout exato decidido e testado na 2.10), semeia o `ppsspp.ini` de fábrica só se
   ele faltar e faz `exec` do PPSSPPSDL em tela cheia.
 - **`ppsspp.ini` de fábrica, desempenho máximo para todos os jogos** (pedido do usuário):
-  resolução 1x, frameskip 1, skip buffer effects, lazy texture cache, sem filtro anisotrópico,
-  leituras de volta da GPU puladas, sem texturas substitutas, buffer de áudio extra. O frameskip
-  automático não entra: o PPSSPP o ignora com os buffer effects pulados.
-- **Atalhos:** o runner começa sem ações por tecla (a persona não tem teclado); valem o Fn+Start
-  e o menu do Lume com o jogo congelado; save state pelo menu do próprio PPSSPP.
+  resolução 1x, frameskip 2, filtro de textura `nearest`, skip buffer effects, lazy texture
+  cache, sem filtro anisotrópico, leituras de volta da GPU puladas, sem texturas substitutas,
+  buffer de áudio extra. O frameskip automático não entra: o PPSSPP o ignora com os buffer
+  effects pulados. Medido no GA36 (2026-12-02, CPU e GPU no máximo, contador do PPSSPP no menu
+  de um jogo de teste): o gargalo é a GPU (nenhuma thread enche um núcleo); frameskip 1 deu 74%
+  da velocidade, com o transform na CPU 61%, frameskip 2 com `nearest` 100%; aprovado pelo
+  usuário jogando. O ini é um só para os dois consoles (o cartão é o mesmo); o R36S mede na J2.
+- **Atalhos:** valem o Fn+Start e o menu do Lume com o jogo congelado; save state pelo menu do
+  próprio PPSSPP. **Fn+B abre o menu do PPSSPP** (pedido do usuário, 2026-12-02; o mesmo acorde
+  do `app_menu` do RetroArch; o Fn+X continua sendo o HUD): a persona não tem teclado, então o
+  `lume-input` aperta o botão guide da persona (`BTN_TRIGGER_HAPPY5`, que hoje nunca é
+  apertado), que o PPSSPP liga à pausa (`NKCODE_HOME`); o runner declara `app_menu` por uma forma
+  nova de ação, a do botão do controle virtual (`pad:<BTN_*>`), aceita no validador do catálogo,
+  no `lume-core` (`ActionForm`) e no `lume-input`. O L2 do console já abre o menu pelo padrão do
+  PPSSPP (gatilho esquerdo).
+- **Botões pela posição** (decisão do usuário, 2026-12-02): o de baixo é ×, o da direita ○, o da
+  esquerda □, o de cima △, como o RetroArch faz no PSP; o pacote troca a linha da persona no
+  `gamecontrollerdb.txt` do PPSSPP (a do PortMaster é pelos rótulos).
+- **Vídeos com os buffer effects pulados:** patch `0002-skip-buffer-effects-shows-videos` (o modo
+  sem buffers não desenhava os quadros mostrados da RAM, e os vídeos ficavam pretos).
+- **Limite do GA36** (medido em 2026-12-02 num jogo pesado de teste): na ação a emulação ocupa um
+  núcleo inteiro a 1200 MHz (CPU), e o skinning na GPU piorou (7 contra 9 fps); o R36S é o alvo
+  dos jogos pesados. Vulkan: P-136 (só o R36S).
 - **Energia:** a classe `heavy` continua pelo sistema `psp` (o launcher manda `game psp …`).
 - *Custo:* sem `GET_STATUS` do RetroArch, a medição de FPS vem do `lume-powerctl` (flips do KMS).
 

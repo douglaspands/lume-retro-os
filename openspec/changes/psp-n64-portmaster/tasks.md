@@ -27,6 +27,7 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 2.10 | 2.9 | — | PR | — | 8 |
 | 2.11 | 2.10 | — | PR | — | 8 |
 | 2.12 | 2.11 | CPU, ARCH:armv7, ARCH:aarch64, GA36 | PR | — | 9 |
+| 2.13 | 2.10 | — | PR | — | 9 |
 | 4.2 | 4.1, 2.12 | GA36, USUARIO | PR | — | 10 |
 | 4.3 | 4.1, 2.12 | R36S, USUARIO | PR | — | 10 |
 
@@ -83,6 +84,7 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 - [ ] 2.10 Runner e integração (D9): `runners.d/ppsspp.toml` (`kind native`, `quit sigterm`), `/usr/libexec/lume/ppsspp-run` (persona arkos, `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`, memory stick na ROMS com os saves de PSP do cartão, semeadura do `ppsspp.ini` de fábrica só se faltar, `exec` em tela cheia), o `ppsspp.ini` de fábrica de desempenho máximo, o sistema `psp` com `core` nulo e `emulators` `[{"runner": "ppsspp"}]`, `rootfs/packages.txt` com o `ppsspp-standalone`. Verificação: testes do shell do `ppsspp-run` com um binário falso (semeia, não sobrescreve, ambiente, argumentos), `test_catalog.py`, testes dos runners.
 - [ ] 2.11 Tirar o core libretro do PSP (D9): os aports `libretro-ppsspp` e `libretro-ppsspp-lume`, o `PPSSPP.opt` de fábrica, a semeadura de `bios/PPSSPP` (2.5), as entradas do `cores_lume`, `load_cores.sh` e dos testes. Verificação: a suíte de unidade e as de shell passando, nenhum `ppsspp_lume` no repositório fora do histórico.
 - [ ] 2.12 Build do `ppsspp-standalone` e dos pacotes mudados nas duas arquiteturas (vigia de temperatura), `lume push` no GA36 e prova automática: um jogo de PSP abre pelo launcher, a imagem aparece (captura apagada em seguida), Fn+Start encerra. Verificação: eventos anotados aqui, sem nome de jogo.
+- [ ] 2.13 Fn+B abre o menu do PPSSPP (D9, pedido do usuário, 2026-12-02): forma de ação nova `pad:<BTN_*>` (o botão do controle virtual, tocado pelo `lume-input` também com a persona ligada) no validador do catálogo (`catalog.action_error`), no `lume-core` (`ActionForm::parse`) e no protocolo do `lume-input` (`tap` de um botão da persona, hoje recusado); o runner `ppsspp` declara `app_menu = "pad:BTN_TRIGGER_HAPPY5"` (o guide da persona, `NKCODE_HOME`, pausa do PPSSPP). Verificação: testes do catálogo, do `lume-core` e do `lume-input` (o toque do guide com a persona ligada, a recusa de teclas do teclado continua), e no GA36 o Fn+B abre e fecha o menu do PPSSPP.
 
 ## 3. Ambiente glibc dos ports (forma 2, D0)
 
