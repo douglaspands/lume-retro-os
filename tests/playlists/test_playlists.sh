@@ -58,13 +58,11 @@ for s in arcade:Arcade segacd:"Sega CD" sega32x:"Sega 32X" cps1:CPS-1 cps2:CPS-2
 done
 check "segacd: only the .cue goes in (the image .bin is skipped)" '[ "$(jq ".items | length" "$O/Sega CD.lpl")" = 1 ]'
 check "neogeo: the folder's neogeo.zip BIOS is not a game" '[ "$(jq ".items | length" "$O/Neo Geo.lpl")" = 1 ] && [ "$(jq -r ".items[0].label" "$O/Neo Geo.lpl")" = mslug ]'
-for s in n64:"Nintendo 64" psp:"PlayStation Portable"; do
-	id=${s%%:*} name=${s#*:}
-	check "$id: the catalog core" '[ "$(first "$O/$name.lpl")" = "$(want "$CAT" "$id" x86_64)" ]'
-	check "$id: every game of the catalog extensions, the other file skipped" '[ "$(jq ".items | length" "$O/$name.lpl")" = 4 ]'
-done
+check "n64: the catalog core" '[ "$(first "$O/Nintendo 64.lpl")" = "$(want "$CAT" n64 x86_64)" ]'
+check "n64: every game of the catalog extensions, the other file skipped" '[ "$(jq ".items | length" "$O/Nintendo 64.lpl")" = 4 ]'
 check "n64: the _lume build of parallel_n64" '[ "$(first "$O/Nintendo 64.lpl")" = /usr/lib/libretro/parallel_n64_lume_libretro.so ]'
-check "psp: the _lume build of ppsspp" '[ "$(first "$O/PlayStation Portable.lpl")" = /usr/lib/libretro/ppsspp_lume_libretro.so ]'
+# the PSP runs on the PPSSPP standalone app (psp-n64-portmaster D9): no core, no RetroArch playlist
+check "psp: no RetroArch playlist (no core)" '[ ! -e "$O/PlayStation Portable.lpl" ]'
 
 ### armv7: core_by_arch wins (a catalog copy with segacd on picodrive for armv7)
 CAT7=$W/systems-arch.json
@@ -75,16 +73,15 @@ check "segacd armv7: core_by_arch picodrive" '[ "$(first "$O7/Sega CD.lpl")" = /
 O8=$W/out-x86-arch
 $GEN -c "$CAT7" -r "$R" -o "$O8" -a x86_64 >/dev/null
 check "segacd x86_64 with the same catalog: core, not the armv7 one" '[ "$(first "$O8/Sega CD.lpl")" = "$(want "$CAT" segacd x86_64)" ]'
-for id in gba nes cps2 neogeo n64 psp; do
+for id in gba nes cps2 neogeo n64; do
 	check "$id armv7: the catalog core" '[ "$(first "$O7/$(jq -r --arg id "$id" ".systems[] | select(.id == \$id) | .name" "$CAT").lpl")" = "$(want "$CAT7" "$id" armv7)" ]'
 done
 check "n64 armv7: parallel_n64 (the GA36)" '[ "$(first "$O7/Nintendo 64.lpl")" = /usr/lib/libretro/parallel_n64_lume_libretro.so ]'
 
-### aarch64 (the R36S): the N64 on its own core (core_by_arch of the image catalog)
+### aarch64 (the R36S): the same N64 core (2026-12-03)
 OA=$W/out-a64
 $GEN -c "$CAT" -r "$R" -o "$OA" -a aarch64 >/dev/null
-check "n64 aarch64: mupen64plus_next (the R36S)" '[ "$(first "$OA/Nintendo 64.lpl")" = /usr/lib/libretro/mupen64plus_next_lume_libretro.so ]'
-check "psp aarch64: the same ppsspp" '[ "$(first "$OA/PlayStation Portable.lpl")" = /usr/lib/libretro/ppsspp_lume_libretro.so ]'
+check "n64 aarch64: parallel_n64 (the R36S too, 2026-12-03)" '[ "$(first "$OA/Nintendo 64.lpl")" = /usr/lib/libretro/parallel_n64_lume_libretro.so ]'
 
 ### the playlist goes when the system empties; RetroArch's own playlists stay
 : > "$O/content_history.lpl"

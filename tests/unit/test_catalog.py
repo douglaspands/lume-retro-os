@@ -122,27 +122,26 @@ def test_systems_match_design_table():
     assert "mame2000" not in CAT["cores"]
     assert by_id["psx"]["bios"][0]["files"] == [
         "scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin"]
-    # Nintendo 64 and PSP (psp-n64-portmaster D1, D2, D9): no alternative, no BIOS, no
-    # experimental field. The N64 on the _lume builds, one core per console (the user,
-    # 2026-12-02): parallel_n64 with Glide64 on the GA36 (armv7) and the vm, mupen64plus_next
-    # with GLideN64 on the R36S (aarch64). The PSP on the PPSSPP standalone app (runner ppsspp),
-    # no libretro core
+    # Nintendo 64 and PSP (psp-n64-portmaster D1, D2, D9): no BIOS, no experimental field. The
+    # N64 on the _lume builds: parallel_n64 with Glide64 on every console (the user, 2026-12-03,
+    # after the R36S comparison: 55-63% of full speed against 17-51% for mupen64plus_next on the
+    # games where they differ), mupen64plus_next (GLideN64) as the alternative. The PSP on the
+    # PPSSPP standalone app (runner ppsspp), no libretro core
     n64, psp = by_id["n64"], by_id["psp"]
     assert (n64["name"], n64["abbr"]) == ("Nintendo 64", "N64")
     assert (psp["name"], psp["abbr"]) == ("PlayStation Portable", "PSP")
     assert n64["extensions"] == ["z64", "n64", "v64", "zip"]
     assert psp["extensions"] == ["iso", "cso", "pbp", "chd"]
     assert n64["screen_aspect"] == "4:3" and "screen_aspect" not in psp
-    assert n64["core_by_arch"] == {"aarch64": "mupen64plus_next_lume"}
-    assert psp["core_by_arch"] == {}
+    assert n64["core_by_arch"] == {} and psp["core_by_arch"] == {}
     assert n64["core"] == "parallel_n64_lume" and psp["core"] is None
+    assert n64["alt_cores"] == ["mupen64plus_next_lume"] and psp["alt_cores"] == []
     assert psp["emulators"] == [{"runner": "ppsspp"}] and n64["emulators"] == []
     for s in (n64, psp):
-        assert s["alt_cores"] == [] and s["bios"] == [] and s["romset"] is None
+        assert s["bios"] == [] and s["romset"] is None
         assert not any("experimental" in k for k in s)
-    for arch, core in (("x86_64", "parallel_n64_lume"), ("armv7", "parallel_n64_lume"),
-                       ("aarch64", "mupen64plus_next_lume")):
-        assert catalog.default_core(n64, arch) == core
+    for arch in ("x86_64", "armv7", "aarch64"):
+        assert catalog.default_core(n64, arch) == "parallel_n64_lume"
     assert CAT["cores"]["parallel_n64_lume"] == {
         "package": "libretro-parallel-n64-lume", "file": "parallel_n64_lume_libretro.so"}
     assert CAT["cores"]["mupen64plus_next_lume"] == {
@@ -159,10 +158,9 @@ def test_systems_match_design_table():
 
 
 # Systems whose consoles took their own path through core_by_arch, each by a decision of the user
-PER_CONSOLE_CORES = {
-    # 2026-12-02 (psp-n64-portmaster): mupen64plus_next (GLideN64) looks better but runs at ~15 fps
-    # on the GA36's Mali-400; the R36S (Mali-G31, GLES3) takes it, the GA36 keeps parallel_n64
-    "n64": {"aarch64": "mupen64plus_next_lume"},
+PER_CONSOLE_CORES: dict = {
+    # 2026-12-02 (psp-n64-portmaster) the R36S took mupen64plus_next for the N64; 2026-12-03 it
+    # went back to parallel_n64, faster on the R36S too (the user)
 }
 
 

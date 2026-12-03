@@ -275,8 +275,8 @@
       "abbr": "N64",
       "extensions": ["z64", "n64", "v64", "zip"],
       "core": "parallel_n64_lume",
-      "core_by_arch": {"aarch64": "mupen64plus_next_lume"},
-      "alt_cores": [],
+      "core_by_arch": {},
+      "alt_cores": ["mupen64plus_next_lume"],
       "emulators": [],
       "bios": [],
       "romset": null
