@@ -2889,8 +2889,9 @@ static void key_event(const struct profile *p, struct chord *c, int out, int cod
  *  - PortMaster's gamecontrollerdb.txt line for it: GUID 190000004b4800000011000000010000.
  * Not copied: the rumble (EV_FF; the R36S has no motor, and a game's upload would wait on
  * the daemon) and the guide reaching the games: F5 is the Fn of the console, the system's
- * button, so BTN_TRIGGER_HAPPY5 is declared (the SDL indices stay those of ArkOS) but never
- * pressed.
+ * button, so BTN_TRIGGER_HAPPY5 is declared (the SDL indices stay those of ArkOS) and never
+ * pressed by the pad; only a runner's action taps it ("tap BTN_MODE", psp-n64-portmaster D9:
+ * Fn+B opens PPSSPP's menu, which the guide does).
  *
  * Everything before the output keeps the board's own codes (the Fn and its chords, the
  * volume, the power, a capture, the sleep, the gptokeyb role): only what goes out to the
@@ -2926,6 +2927,15 @@ static const struct keymap PERSONA_KEYS[] = {
 	{ BTN_MODE, BTN_TRIGGER_HAPPY5 },
 };
 static const unsigned short PERSONA_AXES[] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
+
+/* 1 when the board's button `code` has a button of the persona (a client may tap it) */
+static int persona_button(int code)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(PERSONA_KEYS); i++)
+		if (PERSONA_KEYS[i].from == code)
+			return 1;
+	return 0;
+}
 
 /* An event of the virtual gamepad as the persona sends it; 0 when the persona has no such
  * key or axis (it is dropped). The sticks: the calibrated value of the board's range, scaled
@@ -3195,9 +3205,16 @@ static void client_message(const struct profile *p, int fd, char *msg, int out)
 	} else if (!strncmp(m, "tap ", 4)) {
 		if (asleep)
 			return;	/* D11: nothing reaches the game until the resume */
-		code = parse_code(trim(m + 4));
-		if (strncmp(trim(m + 4), "KEY_", 4) || code < 0 || !tappable(code) || persona_on) {
-			/* the persona has no keyboard keys (ArkOS's pad has none) */
+		const char *name = trim(m + 4);
+		int pad = !strncmp(name, "BTN_", 4);
+
+		code = parse_code(name);
+		/* a keyboard key of the table, never with the persona on (ArkOS's pad has no keys);
+		 * a pad button (psp-n64-portmaster D9, the runner action pad:BTN_MODE that opens
+		 * PPSSPP's menu) only with the persona on and only one it has, by the board's code:
+		 * emit() gives it the persona's code (BTN_MODE goes out as its guide) */
+		if (code < 0 || (pad ? !persona_on || !persona_button(code)
+				     : strncmp(name, "KEY_", 4) || !tappable(code) || persona_on)) {
 			logline("tap refused: \"%s\"", m + 4);
 			return;
 		}

@@ -116,17 +116,21 @@ def action_error(name: str, value) -> str | None:
         return f"{bad}: must be text"
     if value == "retroarch-pause":
         return None if name == "pause" else f"{bad}: retroarch-pause is only for pause"
+    expected = f"{bad}: expected retroarch-cmd:<CMD>, key:<KEY_*>, pad:<BTN_*> or signal:<NAME>"
     form, sep, arg = value.partition(":")
     if not sep:
-        return f"{bad}: expected retroarch-cmd:<CMD>, key:<KEY_*> or signal:<NAME>"
+        return expected
     if form == "retroarch-cmd":
         ok = re.fullmatch(r"[A-Z0-9_]+( [A-Za-z0-9_ ]*)?", arg) is not None
         return None if ok else f"{bad}: the command must be an upper-case RetroArch command"
     if form == "key":
         return None if re.fullmatch(r"KEY_[A-Z0-9_]+", arg) else f"{bad}: the key must be a KEY_ code"
+    if form == "pad":
+        # a button of the ArkOS persona, by the board's code (psp-n64-portmaster D9)
+        return None if re.fullmatch(r"BTN_[A-Z0-9_]+", arg) else f"{bad}: the button must be a BTN_ code"
     if form == "signal":
         return None if arg in RUNNER_SIGNALS else f"{bad}: unknown signal"
-    return f"{bad}: expected retroarch-cmd:<CMD>, key:<KEY_*> or signal:<NAME>"
+    return expected
 
 
 def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:

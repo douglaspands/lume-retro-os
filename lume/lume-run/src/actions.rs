@@ -87,7 +87,7 @@ pub fn pause(pause: Option<&ActionForm>, port: u16, pgid: libc::pid_t, log: &dyn
                 PauseResult { paused: Paused::Stopped, unresponsive: true }
             }
         },
-        Some(other @ (ActionForm::RetroarchCmd(_) | ActionForm::Key(_) | ActionForm::Signal(_))) => {
+        Some(other @ (ActionForm::RetroarchCmd(_) | ActionForm::Key(_) | ActionForm::Pad(_) | ActionForm::Signal(_))) => {
             // a pause action of another form toggles; it cannot tell if the game was paused
             log(&format!("pause: {} (no status to check)", other.to_value()));
             PauseResult { paused: Paused::Already, unresponsive: false }
@@ -152,6 +152,20 @@ fn stop_group(pgid: libc::pid_t, stop: bool) {
     }
 }
 
+/// Sends a `tap` (a keyboard key or a pad button) to the input daemon.
+fn send_tap(input: Option<RawFd>, code: &str, msg: Result<String, String>, log: &dyn Fn(&str)) {
+    match (input, msg) {
+        (Some(fd), Ok(msg)) => {
+            let sent = unsafe { libc::send(fd, msg.as_ptr().cast(), msg.len(), libc::MSG_NOSIGNAL | libc::MSG_DONTWAIT) };
+            if sent != msg.len() as isize {
+                log(&format!("tap {code} not sent to the input daemon"));
+            }
+        }
+        (None, _) => log(&format!("tap {code}: no input daemon")),
+        (_, Err(e)) => log(&e),
+    }
+}
+
 /// Carries out one action by the runner's form; false when the runner does not declare it
 /// (the caller logs `action <a> not supported by runner <id>`).
 pub fn run(form: Option<&ActionForm>, port: u16, pgid: libc::pid_t, input: Option<RawFd>, log: &dyn Fn(&str)) -> bool {
@@ -162,16 +176,11 @@ pub fn run(form: Option<&ActionForm>, port: u16, pgid: libc::pid_t, input: Optio
             true
         }
         Some(ActionForm::Key(key)) => {
-            match (input, lume_core::input::tap(key)) {
-                (Some(fd), Ok(msg)) => {
-                    let sent = unsafe { libc::send(fd, msg.as_ptr().cast(), msg.len(), libc::MSG_NOSIGNAL | libc::MSG_DONTWAIT) };
-                    if sent != msg.len() as isize {
-                        log(&format!("tap {key} not sent to the input daemon"));
-                    }
-                }
-                (None, _) => log(&format!("tap {key}: no input daemon")),
-                (_, Err(e)) => log(&e),
-            }
+            send_tap(input, key, lume_core::input::tap(key), log);
+            true
+        }
+        Some(ActionForm::Pad(button)) => {
+            send_tap(input, button, lume_core::input::pad_tap(button), log);
             true
         }
         Some(ActionForm::Signal(name)) => {

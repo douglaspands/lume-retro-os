@@ -2405,6 +2405,28 @@ def test_fn_chords_volume_and_the_menu_work_under_the_persona(r36s):
     assert 'tap refused: "KEY_F2"' in r36s.stop()
 
 
+def test_a_pad_tap_reaches_the_persona_as_its_own_button(r36s):
+    # psp-n64-portmaster D9: the runner action pad:BTN_MODE (Fn+B opens PPSSPP's menu): the
+    # board's guide goes out as the persona's BTN_TRIGGER_HAPPY5, pressed and released
+    menu = r36s.client()
+    menu.send(b"tap BTN_MODE")      # no persona yet: refused
+    time.sleep(0.15)
+    holder = _persona_on(r36s)
+    menu.send(b"tap BTN_MODE")
+    time.sleep(0.2)
+    assert _pkeys(r36s) == [(CODES["BTN_TRIGGER_HAPPY5"], 1), (CODES["BTN_TRIGGER_HAPPY5"], 0)]
+    # a button the persona has not (the volume is not one) and a keyboard key stay refused
+    menu.send(b"tap BTN_TRIGGER_HAPPY9")
+    menu.send(b"tap KEY_ESC")
+    time.sleep(0.15)
+    assert _pkeys(r36s) == [(CODES["BTN_TRIGGER_HAPPY5"], 1), (CODES["BTN_TRIGGER_HAPPY5"], 0)]
+    holder.close()
+    menu.close()
+    log = r36s.stop()
+    for refused in ("BTN_MODE", "BTN_TRIGGER_HAPPY9", "KEY_ESC"):
+        assert f'tap refused: "{refused}"' in log
+
+
 def test_the_gptokeyb_role_maps_by_button_under_the_persona(r36s, gptk_exe):
     holder = _persona_on(r36s)
     proc = _load(r36s, gptk_exe, "a = space\nback = esc\n")

@@ -13,6 +13,7 @@
 //! pause      = "retroarch-pause"            # GET_STATUS + PAUSE_TOGGLE; only for pause
 //! app_menu   = "retroarch-cmd:MENU_TOGGLE"  # UDP command to 127.0.0.1:55355
 //! reset      = "key:KEY_F2"                 # a key tapped on the virtual device
+//! app_menu   = "pad:BTN_TRIGGER_HAPPY5"     # a button of the ArkOS persona, tapped
 //! screenshot = "signal:SIGUSR1"             # a signal to the game's process group
 //!
 //! [runner.env]               # optional (game-experience-tuning D5): name -> text value
@@ -88,6 +89,10 @@ pub enum ActionForm {
     RetroarchCmd(String),
     /// A keyboard key tapped on the virtual device (`tap KEY_F2` to lume-input)
     Key(String),
+    /// A button of the pad the game sees, tapped by lume-input (`tap BTN_TRIGGER_HAPPY5`): for
+    /// a game run under the ArkOS persona, which has no keyboard keys (psp-n64-portmaster D9,
+    /// the guide that opens PPSSPP's menu)
+    Pad(String),
     /// A signal to the game's process group
     Signal(String),
     /// Pause through RetroArch: GET_STATUS, then PAUSE_TOGGLE only when PLAYING (D10)
@@ -106,7 +111,7 @@ impl ActionForm {
             };
         }
         let Some((form, arg)) = value.split_once(':') else {
-            return bad("expected retroarch-cmd:<CMD>, key:<KEY_*> or signal:<NAME>");
+            return bad("expected retroarch-cmd:<CMD>, key:<KEY_*>, pad:<BTN_*> or signal:<NAME>");
         };
         match form {
             "retroarch-cmd" => {
@@ -121,9 +126,11 @@ impl ActionForm {
             }
             "key" if crate::input::is_key_name(arg) => Ok(ActionForm::Key(arg.into())),
             "key" => bad("the key must be a KEY_ code"),
+            "pad" if crate::input::is_pad_name(arg) => Ok(ActionForm::Pad(arg.into())),
+            "pad" => bad("the button must be a BTN_ code"),
             "signal" if SIGNALS.iter().any(|(n, _)| *n == arg) => Ok(ActionForm::Signal(arg.into())),
             "signal" => bad("unknown signal"),
-            _ => bad("expected retroarch-cmd:<CMD>, key:<KEY_*> or signal:<NAME>"),
+            _ => bad("expected retroarch-cmd:<CMD>, key:<KEY_*>, pad:<BTN_*> or signal:<NAME>"),
         }
     }
 
@@ -132,6 +139,7 @@ impl ActionForm {
         match self {
             ActionForm::RetroarchCmd(c) => format!("retroarch-cmd:{c}"),
             ActionForm::Key(k) => format!("key:{k}"),
+            ActionForm::Pad(b) => format!("pad:{b}"),
             ActionForm::Signal(s) => format!("signal:{s}"),
             ActionForm::RetroarchPause => "retroarch-pause".into(),
         }
@@ -456,6 +464,10 @@ timeout = 3"#,
             assert_eq!(ActionForm::parse("pause", &v).unwrap(), f);
         }
         assert_eq!(ActionForm::signal_number("SIGUSR1"), Some(libc::SIGUSR1));
+        // a button of the pad the game sees (the PPSSPP runner, psp-n64-portmaster D9)
+        let r = parse(&format!("{SH}\n[runner.actions]\napp_menu = \"pad:BTN_TRIGGER_HAPPY5\"\n"), true).unwrap();
+        assert_eq!(r.resolved_actions(), [("app_menu", ActionForm::Pad("BTN_TRIGGER_HAPPY5".into()))]);
+        assert_eq!(ActionForm::Pad("BTN_MODE".into()).to_value(), "pad:BTN_MODE");
     }
 
     #[test]
@@ -469,6 +481,10 @@ timeout = 3"#,
         assert!(e.contains("upper-case"), "{e}");
         let e = parse(&with("reset = \"key:BTN_A\""), false).unwrap_err();
         assert!(e.contains("KEY_"), "{e}");
+        for bad in ["pad:KEY_F2", "pad:BTN_", "pad:btn_a", "pad:BTN_A x"] {
+            let e = parse(&with(&format!("app_menu = \"{bad}\"")), false).unwrap_err();
+            assert!(e.contains("BTN_"), "{bad}: {e}");
+        }
         let e = parse(&with("reset = \"signal:SIGKILL\""), false).unwrap_err();
         assert!(e.contains("unknown signal"), "{e}");
         let e = parse(&with("rewind = \"retroarch-cmd:REWIND\""), false).unwrap_err();

@@ -177,7 +177,26 @@ pub fn tap(key: &str) -> Result<String, String> {
 }
 
 pub fn is_key_name(key: &str) -> bool {
-    key.strip_prefix("KEY_")
+    code_name(key, "KEY_")
+}
+
+/// `tap BTN_<name>`: a press and a release of a button of the pad the game sees (a runner action
+/// `pad:BTN_TRIGGER_HAPPY5`); lume-input takes it only for a button of the ArkOS persona, while
+/// the persona is on (psp-n64-portmaster D9).
+pub fn pad_tap(button: &str) -> Result<String, String> {
+    if is_pad_name(button) {
+        Ok(format!("tap {button}"))
+    } else {
+        Err(format!("{button:?} is not a BTN_ code"))
+    }
+}
+
+pub fn is_pad_name(button: &str) -> bool {
+    code_name(button, "BTN_")
+}
+
+fn code_name(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix)
         .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
 }
 
@@ -257,6 +276,14 @@ mod tests {
         assert_eq!(tap("KEY_RIGHTSHIFT").unwrap(), "tap KEY_RIGHTSHIFT");
         for bad in ["BTN_A", "KEY_", "key_f2", "KEY_F2 x", "60", ""] {
             assert!(tap(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn pad_tap_takes_only_button_codes() {
+        assert_eq!(pad_tap("BTN_TRIGGER_HAPPY5").unwrap(), "tap BTN_TRIGGER_HAPPY5");
+        for bad in ["KEY_F2", "BTN_", "btn_a", "BTN_A x", ""] {
+            assert!(pad_tap(bad).is_err(), "{bad:?}");
         }
     }
 }

@@ -89,8 +89,10 @@ dois consoles, e o core libretro sai da imagem e do repositório.
 - **Atalhos:** valem o Fn+Start e o menu do Lume com o jogo congelado; save state pelo menu do
   próprio PPSSPP. **Fn+B abre o menu do PPSSPP** (pedido do usuário, 2026-12-02; o mesmo acorde
   do `app_menu` do RetroArch; o Fn+X continua sendo o HUD): a persona não tem teclado, então o
-  `lume-input` aperta o botão guide da persona (`BTN_TRIGGER_HAPPY5`, que hoje nunca é
-  apertado), que o PPSSPP liga à pausa (`NKCODE_HOME`); o runner declara `app_menu` por uma forma
+  `lume-input` aperta o guide do console (`pad:BTN_MODE`, pelo código da placa; a saída o troca
+  pelo guide da persona, `BTN_TRIGGER_HAPPY5`, que o controle nunca aperta), que o PPSSPP liga à
+  pausa (`NKCODE_HOME`); o toque de um botão só vale com a persona ligada e só para um botão que
+  ela tem. O runner declara `app_menu` por uma forma
   nova de ação, a do botão do controle virtual (`pad:<BTN_*>`), aceita no validador do catálogo,
   no `lume-core` (`ActionForm`) e no `lume-input`. O L2 do console já abre o menu pelo padrão do
   PPSSPP (gatilho esquerdo).
