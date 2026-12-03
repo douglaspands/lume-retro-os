@@ -1,0 +1,60 @@
+#!/bin/sh
+# ppsspp-run: the "ppsspp" runner of Lume Retro OS (psp-n64-portmaster D9). Opens a PSP game in
+# the PPSSPP standalone app (ppsspp-standalone) as the game user, inside the game's cgroup
+# (lume-run), so Fn+Start and "End game" end it.
+#
+#  - the memory stick on ROMS: PPSSPP keeps it in $XDG_CONFIG_HOME/ppsspp on Linux, so
+#    XDG_CONFIG_HOME=<saves>/psp puts the saves, the states and the settings in
+#    ROMS/saves/psp/ppsspp/PSP/ (SAVEDATA, PPSSPP_STATE, SYSTEM), on the card like the other
+#    systems;
+#  - the factory ppsspp.ini (highest performance for every game) is copied to
+#    PSP/SYSTEM/ppsspp.ini only when that file is missing: the user's settings are never
+#    overwritten;
+#  - SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1: on KMSDRM the PPSSPP window may never get the
+#    keyboard focus, and SDL drops the pad's events without it;
+#  - the SDL mapping of the console's virtual gamepad (the ports' controller database);
+#  - exec PPSSPPSDL from its folder (it reads assets/ next to itself) through lume-persona: the
+#    built-in pad is ArkOS's "GO-Super Gamepad" while the game runs, the pad dArkOS has, the
+#    one PPSSPP's controller database and the mapping above know.
+#
+# usage: ppsspp-run GAME
+# LUME_PPSSPP_DIR (the app's folder), LUME_PPSSPP_FACTORY (the factory ini), LUME_SAVES
+# (/storage/saves), LUME_PORTS_CONTROL (the control folder), LUME_PERSONA (lume-persona)
+# change for the tests.
+set -u
+
+rom="${1:-}"
+if [ -z "$rom" ] || [ ! -f "$rom" ]; then
+	echo "usage: ppsspp-run GAME (a PSP game file)" >&2
+	exit 2
+fi
+case "$rom" in
+/*) ;;
+*) rom="$PWD/$rom" ;;	# the app runs from its own folder
+esac
+APP="${LUME_PPSSPP_DIR:-/usr/lib/ppsspp-standalone}"
+FACTORY="${LUME_PPSSPP_FACTORY:-/usr/share/lume/factory/ppsspp/ppsspp.ini}"
+SAVES="${LUME_SAVES:-/storage/saves}"
+CONTROL="${LUME_PORTS_CONTROL:-/usr/share/lume/ports/control}"
+
+export HOME="${HOME:-/home/game}"
+export XDG_CONFIG_HOME="$SAVES/psp"
+system="$XDG_CONFIG_HOME/ppsspp/PSP/SYSTEM"
+if [ ! -f "$system/ppsspp.ini" ] && [ -f "$FACTORY" ]; then
+	mkdir -p "$system" && cp "$FACTORY" "$system/ppsspp.ini.tmp" &&
+		mv -f "$system/ppsspp.ini.tmp" "$system/ppsspp.ini" &&
+		echo "ppsspp-run: factory ppsspp.ini seeded" >&2
+fi
+
+export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+export SDL_GAMECONTROLLERCONFIG_FILE="$CONTROL/gamecontrollerdb.txt"
+SDL_GAMECONTROLLERCONFIG=$(grep -v '^#' "$SDL_GAMECONTROLLERCONFIG_FILE" 2>/dev/null)
+export SDL_GAMECONTROLLERCONFIG
+
+cd "$APP" || exit 1
+set -- ./PPSSPPSDL --fullscreen "$rom"
+PERSONA="${LUME_PERSONA:-/usr/libexec/lume/lume-persona}"
+if [ -x "$PERSONA" ]; then
+	exec "$PERSONA" arkos "$@"
+fi
+exec "$@"

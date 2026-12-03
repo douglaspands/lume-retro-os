@@ -1,0 +1,23 @@
+GPU: show the frames displayed from RAM (decoded videos) with the buffer effects skipped. In the
+non-buffered mode DrawFramebufferToOutput() only made the pixel texture and the present drew
+nothing, so the videos of a game played black. The factory ppsspp.ini of Lume skips the buffer
+effects (the GPU of the A33 cannot afford them).
+
+--- a/GPU/Common/FramebufferManagerCommon.cpp
++++ b/GPU/Common/FramebufferManagerCommon.cpp
+@@ -1563,6 +1563,15 @@ bool FramebufferManagerCommon::DrawFramebufferToOutput(const DisplayLayoutConfig
+ 		presentation_->UpdateUniforms(textureCache_->VideoIsPlaying());
+ 		presentation_->SourceTexture(pixelsTex, 512, 272);
+ 		presentation_->RunPostshaderPasses(config, flags, uvRotation, u0, v0, u1, v1);
++	} else {
++		// Skip buffer effects (non-buffered): the emulation drew straight into the bound
++		// backbuffer, and CopyDisplayToOutput() only notifies the present, so a frame shown
++		// from RAM (a decoded video, written over the display buffer by the CPU) never reached
++		// the screen and the videos played black. Draw it over the backbuffer now.
++		presentation_->UpdateUniforms(textureCache_->VideoIsPlaying());
++		presentation_->SourceTexture(pixelsTex, 512, 272);
++		presentation_->RunPostshaderPasses(config, flags, uvRotation, u0, v0, u1, v1);
++		presentation_->CopyToOutput(config);
+ 	}
+ 
+ 	// PresentationCommon sets all kinds of state, we can't rely on anything.

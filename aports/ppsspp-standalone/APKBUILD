@@ -1,0 +1,122 @@
+# Lume Retro OS local package: PPSSPP standalone (the SDL2 app, PPSSPPSDL), the PSP emulator
+# of the image, the way dArkOS ships it (psp-n64-portmaster D9). The libretro core crashed or
+# hung on the GA36 test games (a SIGSEGV when the game's sound thread starts, a hang on the
+# first video frame); the standalone app runs them. The lume-games runner `ppsspp` opens it
+# through /usr/libexec/lume/ppsspp-run.
+# Upstream release plus two patches (an opaque back buffer before the swap, for the A33 display
+# engine; the videos shown with the buffer effects skipped, as the factory ini does); its bundled FFmpeg 3.0.2, static, with only what PPSSPP decodes; the CPU flags of
+# the _lume cores (P-114). x86_64 for the vm image.
+pkgname=ppsspp-standalone
+pkgver=1.20.4
+pkgrel=2
+pkgdesc="Sony PlayStation Portable emulator, SDL2 app (PPSSPP)"
+url="https://www.ppsspp.org/"
+arch="armv7 aarch64 x86_64"
+license="GPL-2.0-or-later"
+# SDL2 of Alpine (KMSDRM, GLES through EGL); everything else bundled (libzip, snappy, libpng,
+# zstd, FFmpeg) so the app needs nothing on the console beyond SDL2, Mesa and zlib
+makedepends="cmake samurai linux-headers mesa-dev sdl2-dev zlib-dev python3"
+source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/download/v$pkgver/ppsspp-$pkgver.tar.xz
+	0001-sdl-opaque-alpha-before-swap.patch
+	0002-skip-buffer-effects-shows-videos.patch
+	"
+builddir="$srcdir/ppsspp-$pkgver"
+options="!check"
+
+# CPU flags of the consoles (the _lume cores). FFmpeg: ARM mode and NEON on armv7 (before
+# $CFLAGS, so the CPU flags win); on x86_64 (vm only) no assembly, since FFmpeg 3.0 wants yasm
+# and its x86 inline assembly fails with the current binutils.
+case "$CARCH" in
+armv7) _cflags="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
+	_ffmpeg_cflags="-marm -mfpu=neon"; _ffmpeg_opts="" ;;
+aarch64) _cflags="-mcpu=cortex-a35"; _ffmpeg_cflags=""; _ffmpeg_opts="" ;;
+x86_64) _cflags=""; _ffmpeg_cflags=""; _ffmpeg_opts="--disable-asm" ;;
+esac
+
+# the FFmpeg components PPSSPP uses (upstream ffmpeg/linux_arm*.sh minus the encoders): H.264
+# and MPEG-4 of the PMF/MPEG videos, AAC, MP3, ATRAC3 and ATRAC3+
+_ffmpeg_decoders="h264 mpeg4 mpeg2video mjpeg mjpegb aac aac_latm atrac3 atrac3p mp3 pcm_s16le pcm_s8"
+_ffmpeg_demuxers="h264 m4v mpegvideo mpegps mp3 avi aac pmp oma pcm_s16le pcm_s8 wav"
+_ffmpeg_parsers="h264 mpeg4video mpegaudio mpegvideo aac aac_latm"
+
+_ffmpeg_build() {
+	_components=""
+	for _c in $_ffmpeg_decoders; do _components="$_components --enable-decoder=$_c"; done
+	for _c in $_ffmpeg_demuxers; do _components="$_components --enable-demuxer=$_c"; done
+	for _c in $_ffmpeg_parsers; do _components="$_components --enable-parser=$_c"; done
+	mkdir -p "$srcdir"/ffmpeg-build
+	cd "$srcdir"/ffmpeg-build || return 1
+	"$builddir"/ffmpeg/configure \
+		--prefix="$srcdir"/ffmpeg-static \
+		--target-os=linux \
+		--cc="${CC:-gcc}" \
+		--extra-cflags="$_ffmpeg_cflags $CFLAGS" \
+		--disable-everything --disable-shared --enable-static --enable-pic \
+		--disable-debug --disable-doc --disable-programs --disable-avdevice \
+		--disable-avfilter --disable-postproc --disable-network --disable-encoders \
+		--disable-muxers --disable-protocols --disable-filters --disable-hwaccels \
+		--disable-vaapi --disable-vdpau --disable-xlib --disable-sdl --disable-iconv \
+		--disable-lzma --disable-bzlib --enable-zlib \
+		$_ffmpeg_opts $_components || return 1
+	make || return 1
+	make install || return 1
+	cd "$builddir" || return 1
+}
+
+build() {
+	# the CPU flags reach FFmpeg (after its own ARM mode and NEON) and PPSSPP alike
+	CFLAGS="$CFLAGS $_cflags"
+	CXXFLAGS="$CXXFLAGS $_cflags"
+	_ffmpeg_build || return 1
+	CFLAGS="$CFLAGS" CXXFLAGS="$CXXFLAGS" \
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DLIBRETRO=OFF \
+		-DUSING_GLES2=ON \
+		-DUSING_EGL=OFF \
+		-DUSING_FBDEV=OFF \
+		-DVULKAN=OFF \
+		-DUSING_X11_VULKAN=OFF \
+		-DUSE_WAYLAND_WSI=OFF \
+		-DUSE_VULKAN_DISPLAY_KHR=OFF \
+		-DUSE_FFMPEG=ON \
+		-DUSE_SYSTEM_FFMPEG=OFF \
+		-DFFMPEG_DIR="$srcdir"/ffmpeg-static \
+		-DUSE_SYSTEM_LIBSDL2=ON \
+		-DUSE_SYSTEM_LIBZIP=OFF \
+		-DUSE_SYSTEM_SNAPPY=OFF \
+		-DUSE_SYSTEM_LIBPNG=OFF \
+		-DUSE_SYSTEM_ZSTD=OFF \
+		-DUSE_SYSTEM_FREETYPE=OFF \
+		-DUSE_DISCORD=OFF \
+		-DUSE_MINIUPNPC=OFF \
+		-DUSE_CCACHE=OFF \
+		-DHEADLESS=OFF \
+		-DUNITTEST=OFF \
+		-DATLAS_TOOL=OFF
+	cmake --build build --target PPSSPPSDL
+}
+
+package() {
+	install -Dm755 build/PPSSPPSDL "$pkgdir"/usr/lib/ppsspp-standalone/PPSSPPSDL
+	# the app looks for assets/ next to its binary
+	cp -r assets "$pkgdir"/usr/lib/ppsspp-standalone/ || return 1
+	# The buttons by position (the user, 2026-12-02), as RetroArch maps the PSP: the bottom
+	# button of the console is Cross, the right one Circle, the left one Square, the top one
+	# Triangle. The pad PPSSPP sees is lume-input's ArkOS persona (GUID below), whose line in
+	# upstream's database maps by label (a:b1, the A on the right, would be Cross); its
+	# buttons are B (BTN_SOUTH) b0, A (BTN_EAST) b1, X (BTN_NORTH) b2, Y (BTN_WEST) b3. The
+	# database is read after SDL's own hint, so the line is changed here.
+	_db="$pkgdir"/usr/lib/ppsspp-standalone/assets/gamecontrollerdb.txt
+	grep -q '^190000004b4800000011000000010000,' "$_db" || return 1
+	sed -i '/^190000004b4800000011000000010000,/s/a:b1,b:b0,/a:b0,b:b1,/; /^190000004b4800000011000000010000,/s/x:b2,y:b3,/x:b3,y:b2,/' "$_db"
+	grep -q '^190000004b4800000011000000010000,.*a:b0,b:b1,.*x:b3,y:b2,' "$_db" || return 1
+}
+
+sha512sums="
+0bcea5c33e58b3cfa28d5cf56b1915c663a0cc74d6c0eb7f0ec03495a81720e3ebe0b7a3f45d99de3135abef1683d9adff8327e45355bf3e24b39a32834944f7  ppsspp-1.20.4.tar.xz
+a4f485ffb84c48198d1dfc9e948d58fbe335712fdc450d12934e98ffb8aa6a0fe2e14db54e7035e2b180a750bdb1e08d89c1df51d4f706e74081e6825bd013d6  0001-sdl-opaque-alpha-before-swap.patch
+125e9633e90fe4252871ba30c92d41f2eeceb35babd2717d861e0e6903b586657eaf6bbe149be40c4a2b0dc5c7ce95032b466d72e685c596fd7184e621a77ed5  0002-skip-buffer-effects-shows-videos.patch
+"

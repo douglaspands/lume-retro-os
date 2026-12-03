@@ -14,12 +14,14 @@
 default = "base"
 
 [groups]
-# RetroArch and the cores (a core-<name> slot per core is P-80), video (mesa, DRM, SDL),
+# RetroArch and the cores (a core-<name> slot per core is P-80), the PSP emulator (the PPSSPP
+# standalone app, psp-n64-portmaster D9), video (mesa, DRM, SDL),
 # audio (ALSA) and the runner of the launcher (LÖVE) with the libraries only they use
 runtime = [
     "retroarch",
     "retroarch-*",
     "libretro-*",
+    "ppsspp-standalone",
     "mesa",
     "mesa-*",
     "llvm*-libs",

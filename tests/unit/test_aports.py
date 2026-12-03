@@ -132,89 +132,67 @@ def test_picodrive_arm_mode_on_armv7(carch, marm):
     assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 1
 
 
-def test_ppsspp_arm_mode_on_armv7():
-    # same reason and same pattern as picodrive (the JIT calls C functions in ARM mode)
-    assert "-marm" in _build_env("libretro-ppsspp", "armv7").split()
-    assert "-marm" not in _build_env("libretro-ppsspp", "aarch64").split()
-    assert "-marm" not in _build_env("libretro-ppsspp", "x86_64").split()
+# --- PSP: the PPSSPP standalone app (psp-n64-portmaster D9) ---
 
-
-# --- PSP: PPSSPP (psp-n64-portmaster 2.1) ---
-
+PPSSPP = "ppsspp-standalone"
 PPSSPP_VERSION = "1.20.4"
-PPSSPP_SEED = "/usr/share/lume/bios-seed/PPSSPP"
-PPSSPP_OPT = (REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume/factory/retroarch"
-              / "config/PPSSPP/PPSSPP.opt")
-# the core options of PPSSPP 1.20.4 the factory file may set, with the values the core
-# accepts (libretro/libretro_core_options.h of the v1.20.4 tag)
-PPSSPP_OPTION_VALUES = {
-    "ppsspp_internal_resolution": {"480x272", "960x544", "1440x816", "1920x1088"},
-    "ppsspp_skip_buffer_effects": {"disabled", "enabled"},
-    "ppsspp_lazy_texture_caching": {"disabled", "enabled"},
-    "ppsspp_spline_quality": {"Low", "Medium", "High"},
-    "ppsspp_auto_frameskip": {"disabled", "enabled"},
-    "ppsspp_frameskip": {"disabled", *map(str, range(1, 9))},
-    "ppsspp_frameskiptype": {"Number of frames", "Percent of FPS"},
-    "ppsspp_texture_anisotropic_filtering": {"disabled", "2x", "4x", "8x", "16x"},
-    "ppsspp_skip_gpu_readbacks": {"disabled", "enabled"},
-    "ppsspp_texture_replacement": {"disabled", "enabled"},
-}
+PPSSPP_LUME_FLAGS = {"armv7": "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard",
+                     "aarch64": "-mcpu=cortex-a35", "x86_64": ""}
 
 
-@pytest.mark.parametrize("name", ["libretro-ppsspp", "libretro-ppsspp-lume"])
-def test_ppsspp_aport(name):
-    text = _apkbuild(name)
+def test_ppsspp_aport():
+    text = _apkbuild(PPSSPP)
     assert re.search(r'^arch="armv7 aarch64 x86_64"$', text, re.M)
     assert re.search(rf"^pkgver={re.escape(PPSSPP_VERSION)}$", text, re.M)
-    # GLES2 build (it picks GLES3 at run time where the GPU has it)
-    assert "-DUSING_GLES2=ON" in text
-    # 2.7: its own static FFmpeg (the copy in the tarball), no FFmpeg package of the distro
+    # the SDL2 app (no libretro core), GLES2 through the context SDL creates, no Vulkan
+    for flag in ("-DLIBRETRO=OFF", "-DUSING_GLES2=ON", "-DUSING_EGL=OFF", "-DVULKAN=OFF",
+                 "-DUSE_SYSTEM_LIBSDL2=ON", "--target PPSSPPSDL"):
+        assert flag in text, flag
+    # its own static FFmpeg (the copy in the tarball, 2.7), no FFmpeg package of the distro
     assert "-DUSE_FFMPEG=ON" in text and "-DUSE_SYSTEM_FFMPEG=OFF" in text
     assert '-DFFMPEG_DIR="$srcdir"/ffmpeg-static' in text
-    assert "USE_SYSTEM_FFMPEG=ON" not in text
     for key in ("depends", "makedepends", "depends_dev", "checkdepends"):
         value = re.search(rf'^{key}="([^"]*)"$', text, re.M)
         assert value is None or "ffmpeg" not in value.group(1), key
-    assert re.search(r'^makedepends="[^"]*\bzlib-dev\b', text, re.M)
+    assert re.search(r'^makedepends="[^"]*\bsdl2-dev\b[^"]*\bzlib-dev\b', text, re.M)
     for t in ("vm", "r36s", "ga36"):
-        assert name in local_aports(get_target(t))
+        assert PPSSPP in local_aports(get_target(t))
     # one sha512 per source, in the source order: the release tarball (it carries the git
-    # submodules, the FFmpeg copy among them) named after the package, then the numbered
-    # patches of the folder (none since 2.7: the FindFFmpeg patch served the system FFmpeg)
+    # submodules, the FFmpeg copy among them), then the numbered patches of the folder (the
+    # opaque back buffer of the A33, D9)
     sums = re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
     assert all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
     names = [n for _, n in sums]
-    assert names[0] == f"{name}-{PPSSPP_VERSION}.tar.xz"
+    assert names[0] == f"ppsspp-{PPSSPP_VERSION}.tar.xz"
     patches = names[1:]
-    assert patches == sorted(patches) and all(re.fullmatch(r"\d{4}-[\w.-]+\.patch", p)
-                                              for p in patches)
+    assert patches == ["0001-sdl-opaque-alpha-before-swap.patch",
+                       "0002-skip-buffer-effects-shows-videos.patch"]
     source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
     assert source[1:] == patches
-    assert source[0] == ("$pkgname-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/"
+    assert source[0] == ("ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/"
                          "releases/download/v$pkgver/ppsspp-$pkgver.tar.xz")
-    folder = REPO_ROOT / "aports" / name
+    folder = REPO_ROOT / "aports" / PPSSPP
     assert sorted(p.name for p in folder.iterdir()) == sorted(["APKBUILD", *patches])
     for h, p in sums[1:]:
         assert hashlib.sha512((folder / p).read_bytes()).hexdigest() == h, p
-    # both packages ship the same assets and may replace each other's files
-    assert re.search(r'^replaces="libretro-ppsspp libretro-ppsspp-lume"$', text, re.M)
+    # 0002: the non-buffered present draws a frame shown from RAM (the videos)
+    video = (folder / patches[1]).read_text()
+    assert re.findall(r"^\+\+\+ (\S+)$", video, re.M) == ["b/GPU/Common/FramebufferManagerCommon.cpp"]
+    assert "+\t\tpresentation_->CopyToOutput(config);" in video
+    # 0001 only touches the swap of the SDL GL context, with the GL state given back
+    patch = (folder / patches[0]).read_text()
+    assert re.findall(r"^\+\+\+ (\S+)$", patch, re.M) == ["b/SDL/SDLGLGraphicsContext.cpp"]
+    assert "glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE)" in patch
+    assert "glColorMask(mask[0], mask[1], mask[2], mask[3])" in patch
 
 
-def test_ppsspp_tarball_checksum_is_the_same_in_both_aports():
-    up = re.search(r"^([0-9a-f]{128})  libretro-ppsspp-\S+\.tar\.xz$",
-                   _apkbuild("libretro-ppsspp"), re.M).group(1)
-    lume = re.search(r"^([0-9a-f]{128})  libretro-ppsspp-lume-\S+\.tar\.xz$",
-                     _apkbuild("libretro-ppsspp-lume"), re.M).group(1)
-    assert up == lume
-
-
-@pytest.mark.parametrize("carch,flags", [
-    ("armv7", "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"),
-    ("aarch64", "-mcpu=cortex-a35"), ("x86_64", "")])
-def test_ppsspp_lume_gets_the_cpu_flags(carch, flags):
-    cflags = _build_env("libretro-ppsspp-lume", carch).split()
+@pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
+def test_ppsspp_gets_the_cpu_flags(carch):
+    # the flags of the _lume cores (P-114); -marm on armv7, as picodrive (the JIT calls C
+    # functions in ARM mode)
+    cflags = _build_env(PPSSPP, carch).split()
     assert cflags[:2] == ["-Os", "-fstack-clash-protection"]
-    assert cflags[2:] == flags.split()
+    assert cflags[2:] == PPSSPP_LUME_FLAGS[carch].split()
 
 
 # psp-n64-portmaster 2.7: the FFmpeg components of upstream's ffmpeg/linux_arm.sh and
@@ -234,8 +212,8 @@ PPSSPP_FFMPEG_OFF = (
     "--disable-sdl", "--disable-iconv", "--disable-lzma", "--disable-bzlib")
 
 
-def _ppsspp_ffmpeg_configure(tmp_path, name: str, carch: str) -> tuple[list[str], list[str]]:
-    """Run build() of a PPSSPP aport with a fake FFmpeg configure, make and cmake.
+def _ppsspp_ffmpeg_configure(tmp_path, carch: str) -> tuple[list[str], list[str]]:
+    """Run build() of the PPSSPP aport with a fake FFmpeg configure, make and cmake.
 
     Returns the configure arguments and the make/cmake calls, in order."""
     srcdir = tmp_path / "src"
@@ -255,20 +233,20 @@ def _ppsspp_ffmpeg_configure(tmp_path, name: str, carch: str) -> tuple[list[str]
         'cd "$builddir"\n'
         "build\n"
     )
-    subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports" / name / "APKBUILD")],
+    subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports" / PPSSPP / "APKBUILD")],
                    env={"CARCH": carch, "PATH": "/usr/bin:/bin"}, check=True)
     assert (tmp_path / "cwd").read_text().strip() == str(srcdir / "ffmpeg-build")
     return (tmp_path / "args").read_text().splitlines(), log.read_text().splitlines()
 
 
-@pytest.mark.parametrize("name", ["libretro-ppsspp", "libretro-ppsspp-lume"])
 @pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
-def test_ppsspp_ffmpeg_configure(tmp_path, name, carch):
-    args, calls = _ppsspp_ffmpeg_configure(tmp_path, name, carch)
+def test_ppsspp_ffmpeg_configure(tmp_path, carch):
+    args, calls = _ppsspp_ffmpeg_configure(tmp_path, carch)
     srcdir = tmp_path / "src"
     # FFmpeg first (configure, make, make install), then the PPSSPP build pointing at it
     assert calls[:2] == ["make ", "make install"]
-    assert calls[2].startswith("cmake -B build") and calls[-1] == "cmake --build build"
+    assert calls[2].startswith("cmake -B build")
+    assert calls[-1] == "cmake --build build --target PPSSPPSDL"
     assert f"--prefix={srcdir}/ffmpeg-static" in args
     assert {"--target-os=linux", "--enable-static", "--enable-pic", "--enable-zlib"} <= set(args)
     assert set(PPSSPP_FFMPEG_OFF) <= set(args)
@@ -288,63 +266,41 @@ def test_ppsspp_ffmpeg_configure(tmp_path, name, carch):
     # CPU flags of the Lume build at the end (they win over -mfpu=neon)
     extra = next(a for a in args if a.startswith("--extra-cflags=")).split("=", 1)[1].split()
     arch = {"armv7": ["-marm", "-mfpu=neon"]}.get(carch, [])
-    lume = ({"armv7": "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard",
-             "aarch64": "-mcpu=cortex-a35"}.get(carch, "").split()
-            if name.endswith("-lume") else [])
+    lume = PPSSPP_LUME_FLAGS[carch].split()
     assert extra == arch + ["-Os", "-fstack-clash-protection"] + lume
 
 
-def _ppsspp_package(tmp_path) -> list[str]:
-    """Run package() of the upstream aport over a fake build and assets tree."""
+def test_ppsspp_installs_the_app_and_its_assets(tmp_path):
     work = tmp_path / "src"
-    (work / "build/lib").mkdir(parents=True)
-    (work / "build/lib/ppsspp_libretro.so").write_text("so")
-    assets = work / "assets"
-    for d in ("flash0/font", "lang", "vfpu", "shaders", "ui_images"):
-        (assets / d).mkdir(parents=True)
-    for f in ("flash0/font/ltn0.pgf", "lang/en_US.ini", "vfpu/vfpu_rcp_lut.dat", "compat.ini",
-              "knownfuncs.ini", "langregion.ini", "ppge_atlas.meta", "ppge_atlas.zim",
-              "redump.csv", "font_atlas.zim", "shaders/x.fsh", "ui_images/x.png"):
-        (assets / f).write_text(f)
+    (work / "build").mkdir(parents=True)
+    (work / "build/PPSSPPSDL").write_text("app")
+    for f in ("assets/flash0/font/ltn0.pgf", "assets/lang/en_US.ini", "assets/compat.ini"):
+        (work / f).parent.mkdir(parents=True, exist_ok=True)
+        (work / f).write_text(f)
+    # upstream's line for the ArkOS persona (assets/gamecontrollerdb.txt of v1.20.4) and another
+    other = "030000005e0400008e02000010010000,Xbox,a:b0,b:b1,x:b2,y:b3,platform:Linux,"
+    persona = ("190000004b4800000011000000010000,GO-Super Controller,a:b1,b:b0,back:b12,"
+               "dpdown:b9,dpleft:b10,dpright:b11,dpup:b8,guide:b16,leftshoulder:b4,leftstick:b14,"
+               "lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b15,righttrigger:b7,"
+               "rightx:a2,righty:a3,start:b13,x:b2,y:b3,platform:Linux,")
+    (work / "assets/gamecontrollerdb.txt").write_text(f"{other}\n{persona}\n")
     pkgdir = tmp_path / "pkg"
     script = f'pkgdir="{pkgdir}"\n. "$1"\ncd "{work}"\npackage\n'
-    subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports/libretro-ppsspp/APKBUILD")],
+    subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports" / PPSSPP / "APKBUILD")],
                    env={"CARCH": "aarch64", "PATH": "/usr/bin:/bin"}, check=True)
-    return sorted(str(p.relative_to(pkgdir)) for p in pkgdir.rglob("*") if p.is_file())
-
-
-def test_ppsspp_installs_the_assets_into_the_bios_seed(tmp_path):
-    seed = PPSSPP_SEED.lstrip("/")
-    assert _ppsspp_package(tmp_path) == sorted([
-        "usr/lib/libretro/ppsspp_libretro.so",
-        f"{seed}/flash0/font/ltn0.pgf", f"{seed}/lang/en_US.ini",
-        f"{seed}/vfpu/vfpu_rcp_lut.dat", f"{seed}/compat.ini", f"{seed}/knownfuncs.ini",
-        f"{seed}/langregion.ini", f"{seed}/ppge_atlas.meta", f"{seed}/ppge_atlas.zim"])
-
-
-def test_ppsspp_factory_options():
-    lines = PPSSPP_OPT.read_text().splitlines()
-    opts = dict(re.fullmatch(r'(\w+) = "([^"]*)"', line).groups() for line in lines)
-    assert len(opts) == len(lines)
-    for key, value in opts.items():
-        assert value in PPSSPP_OPTION_VALUES[key], (key, value)
-    # light defaults for the A33 and the RK3326: native resolution, no framebuffer effects,
-    # lazy texture cache, low curve quality; highest performance (the user, 2026-12-02): a fixed
-    # frameskip of 1, no anisotropic filter, skipped GPU readbacks, no texture replacement
-    assert opts == {
-        "ppsspp_internal_resolution": "480x272",
-        "ppsspp_skip_buffer_effects": "enabled",
-        "ppsspp_lazy_texture_caching": "enabled",
-        "ppsspp_spline_quality": "Low",
-        "ppsspp_frameskip": "1",
-        "ppsspp_frameskiptype": "Number of frames",
-        "ppsspp_texture_anisotropic_filtering": "disabled",
-        "ppsspp_skip_gpu_readbacks": "enabled",
-        "ppsspp_texture_replacement": "disabled",
-    }
-    # PPSSPP 1.20 ignores the auto frameskip while the buffer effects are skipped
-    # (Core/HLE/sceDisplay.cpp UseAutoFrameSkip), so the file does not set it
-    assert "ppsspp_auto_frameskip" not in opts
+    files = sorted(str(p.relative_to(pkgdir)) for p in pkgdir.rglob("*") if p.is_file())
+    # the app reads assets/ next to its binary (flash0 too): nothing seeded into bios/
+    app = "usr/lib/ppsspp-standalone"
+    assert files == sorted([f"{app}/PPSSPPSDL", f"{app}/assets/flash0/font/ltn0.pgf",
+                            f"{app}/assets/lang/en_US.ini", f"{app}/assets/gamecontrollerdb.txt",
+                            f"{app}/assets/compat.ini"])
+    assert (pkgdir / app / "PPSSPPSDL").stat().st_mode & 0o777 == 0o755
+    # the buttons by position (the user, 2026-12-02): bottom (B, b0) Cross, right (A, b1)
+    # Circle, left (Y, b3) Square, top (X, b2) Triangle; the other lines untouched
+    db = (pkgdir / app / "assets/gamecontrollerdb.txt").read_text().splitlines()
+    assert db[0] == other
+    assert db[1] == (persona.replace("a:b1,b:b0,", "a:b0,b:b1,")
+                     .replace("x:b2,y:b3,", "x:b3,y:b2,"))
 
 
 # --- psp-n64-portmaster 2.3: ParaLLEl N64, the N64 core (Glide64) ---

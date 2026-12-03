@@ -75,8 +75,6 @@ CORES = (
     "libretro-mednafen-pce-fast", "libretro-mame2003-plus", "libretro-mame2000",
     # Atari 2600 (section 16 of game-experience-tuning, P-132)
     "libretro-stella",
-    # PSP (psp-n64-portmaster 2.1)
-    "libretro-ppsspp",
     # Nintendo 64 (psp-n64-portmaster 2.3, Glide64)
     "libretro-parallel-n64",
     # Nintendo 64 on the R36S (GLideN64; catalog core_by_arch aarch64, 2026-12-02)
@@ -108,10 +106,9 @@ ADOPTED = (
     "libretro-pcsx-rearmed-lume",
     # Atari 2600 (16.3, P-132): the default of the system until the A/B of 16.4 decides
     "libretro-stella-lume",
-    # Nintendo 64 and PSP (psp-n64-portmaster D1): only the _lume build ships, never measured
-    # against the upstream one
+    # Nintendo 64 (psp-n64-portmaster D1): only the _lume build ships, never measured against
+    # the upstream one
     "libretro-parallel-n64-lume",
-    "libretro-ppsspp-lume",
     # Nintendo 64 on the R36S (core_by_arch aarch64): GLideN64, better looking; too slow for
     # the Mali-400 of the GA36 (~15 fps against 60 of parallel_n64 + Glide64, 2026-12-02)
     "libretro-mupen64plus-next-lume",

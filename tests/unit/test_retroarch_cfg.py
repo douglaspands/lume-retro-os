@@ -1037,7 +1037,7 @@ def test_shipped_factory_options_reach_the_user_through_the_frontend(tmp_path):
 
 
 def test_catalog_lume_cores_reach_the_factory_options_of_their_upstream_core(tmp_path):
-    # psp-n64-portmaster 2.4: the image ships only parallel_n64_lume and ppsspp_lume, whose
+    # psp-n64-portmaster 2.4: the image ships only the _lume N64 cores, whose
     # .info corename is "<name> (Lume)"; RetroArch keeps their options in the folder of the
     # library_name the core reports (the upstream one), where the factory .opt is
     from lume_tool import catalog
@@ -1054,7 +1054,7 @@ def test_catalog_lume_cores_reach_the_factory_options_of_their_upstream_core(tmp
         user = _user_opt(tmp_path, name)
         assert user.read_text() == (FACTORY_OPT_DIR / name / f"{name}.opt").read_text(), core
         assert not _user_opt(tmp_path, corenames[core]).exists(), core
-    assert {"parallel_n64_lume", "ppsspp_lume"} <= seen
+    assert {"parallel_n64_lume", "mupen64plus_next_lume"} <= seen
 
 
 # --- ParaLLEl N64 (psp-n64-portmaster 2.3) ---

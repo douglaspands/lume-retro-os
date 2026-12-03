@@ -42,18 +42,8 @@ USER_CHOICE_FACTORY_OPTIONS = {
 # Starting defaults of a new core, fixed by the design of its change before any measurement
 # (no report row yet): the device windows of that change measure them and keep or drop them
 NEW_CORE_FACTORY_OPTIONS = {
-    # psp-n64-portmaster 2.1 (D3), measured in J1/J2 (tasks 4.2 and 4.3)
-    ("PPSSPP", "ppsspp_internal_resolution"),
-    ("PPSSPP", "ppsspp_skip_buffer_effects"),
-    ("PPSSPP", "ppsspp_lazy_texture_caching"),
-    ("PPSSPP", "ppsspp_spline_quality"),
-    # highest performance for every PSP and N64 game (the user, 2026-12-02): frameskip, no
-    # anisotropic filter, skipped GPU readbacks, no texture replacement; the N64 cores below
-    ("PPSSPP", "ppsspp_frameskip"),
-    ("PPSSPP", "ppsspp_frameskiptype"),
-    ("PPSSPP", "ppsspp_texture_anisotropic_filtering"),
-    ("PPSSPP", "ppsspp_skip_gpu_readbacks"),
-    ("PPSSPP", "ppsspp_texture_replacement"),
+    # highest performance for every N64 game (the user, 2026-12-02), measured in J1/J2 (tasks
+    # 4.2 and 4.3); the PSP left RetroArch for the PPSSPP standalone app (D9)
     ("ParaLLEl N64", "parallel-n64-filtering"),
     ("Mupen64Plus-Next", "mupen64plus-EnableCopyColorToRDRAM"),
     ("Mupen64Plus-Next", "mupen64plus-EnableCopyDepthToRDRAM"),

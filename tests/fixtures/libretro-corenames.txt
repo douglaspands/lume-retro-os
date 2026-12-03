@@ -25,9 +25,6 @@ mame2000 = "MAME 2000 (0.37b5)"
 # Atari 2600 (section 16 of game-experience-tuning, P-132); corename of stella_libretro.info
 # checked on 2026-11-23 against libretro-core-info (master)
 stella = "Stella"
-# PSP (psp-n64-portmaster 2.1); corename of ppsspp_libretro.info checked on 2026-12-02 against
-# libretro-core-info (master)
-ppsspp = "PPSSPP"
 # Nintendo 64, the alternative core (psp-n64-portmaster 2.3); corename of
 # parallel_n64_libretro.info checked on 2026-12-02 against libretro-core-info (master), the
 # same as the library_name the core reports (libretro/libretro.c)
@@ -55,7 +52,6 @@ mame2000_lume = "MAME 2000 (0.37b5) (Lume)"
 mame2000_cyclone_lume = "MAME 2000 (0.37b5) (Lume, Cyclone)"
 mame2003_plus_cyclone_lume = "MAME 2003-Plus (Lume, Cyclone)"
 stella_lume = "Stella (Lume)"
-ppsspp_lume = "PPSSPP (Lume)"
 parallel_n64_lume = "ParaLLEl N64 (Lume)"
 # Nintendo 64, GLideN64 (psp-n64-portmaster, built again for the comparison of 2026-12-02);
 # corename of mupen64plus_next_libretro.info (libretro-core-info, master), the core reports the

@@ -157,8 +157,9 @@ libretro-stella
 # Nintendo 64 and PSP (psp-n64-portmaster D1, the user, 2026-12-02): only the CPU-flag builds
 # ship; the N64 runs on one core per console (catalog core_by_arch): parallel_n64 with Glide64
 # on the GA36 (armv7, Mali-400 GLES2), mupen64plus_next with GLideN64 on the R36S (aarch64,
-# Mali-G31 GLES3); both in every image, as every core. PPSSPP for the PSP. The upstream aports
-# are only the model of the generator and stay out of the image
+# Mali-G31 GLES3); both in every image, as every core. The upstream aports are only the model
+# of the generator and stay out of the image. The PSP runs on the PPSSPP standalone app
+# (psp-n64-portmaster D9), opened by the lume-games runner `ppsspp`
 libretro-parallel-n64-lume
 libretro-mupen64plus-next-lume
-libretro-ppsspp-lume
+ppsspp-standalone

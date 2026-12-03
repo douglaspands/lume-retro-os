@@ -1,0 +1,15 @@
+# PSP (psp-n64-portmaster D9): the PPSSPP standalone app (ppsspp-standalone), through ppsspp-run
+# (the ArkOS pad persona, the memory stick on ROMS, the factory ppsspp.ini). SDL2 turns
+# SIGTERM into a quit event, so PPSSPP saves its settings before cgroup.kill. Fn+B opens and
+# closes PPSSPP's menu (save states, settings): the persona has no keyboard keys, so lume-input
+# taps the console's guide (BTN_MODE), which goes out as the persona's guide, PPSSPP's pause.
+# The other chords have no action here; the Lume menu freezes the cgroup while it is open.
+[runner]
+id = "ppsspp"
+kind = "native"
+exec = ["/usr/libexec/lume/ppsspp-run", "{rom}"]
+quit = "sigterm"
+timeout = 3
+
+[runner.actions]
+app_menu = "pad:BTN_MODE"

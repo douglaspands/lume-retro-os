@@ -286,10 +286,10 @@
       "name": "PlayStation Portable",
       "abbr": "PSP",
       "extensions": ["iso", "cso", "pbp", "chd"],
-      "core": "ppsspp_lume",
+      "core": null,
       "core_by_arch": {},
       "alt_cores": [],
-      "emulators": [],
+      "emulators": [{"runner": "ppsspp"}],
       "bios": [],
       "romset": null
     },
@@ -335,7 +335,6 @@
     "stella_lume": {"package": "libretro-stella-lume", "file": "stella_lume_libretro.so"},
     "stella": {"package": "libretro-stella", "file": "stella_libretro.so"},
     "parallel_n64_lume": {"package": "libretro-parallel-n64-lume", "file": "parallel_n64_lume_libretro.so"},
-    "mupen64plus_next_lume": {"package": "libretro-mupen64plus-next-lume", "file": "mupen64plus_next_lume_libretro.so"},
-    "ppsspp_lume": {"package": "libretro-ppsspp-lume", "file": "ppsspp_lume_libretro.so"}
+    "mupen64plus_next_lume": {"package": "libretro-mupen64plus-next-lume", "file": "mupen64plus_next_lume_libretro.so"}
   }
 }

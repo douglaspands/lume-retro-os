@@ -148,8 +148,6 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/factory/retroarch/config/gpSP/gpSP.opt",
     "usr/share/lume/factory/retroarch/config/Genesis Plus GX/Genesis Plus GX.opt",
     "usr/share/lume/factory/retroarch/config/PCSX-ReARMed/PCSX-ReARMed.opt",
-    # psp-n64-portmaster 2.1: the light PSP defaults (lume-retroarch-cfg)
-    "usr/share/lume/factory/retroarch/config/PPSSPP/PPSSPP.opt",
     # psp-n64-portmaster 2.3: the starting options of the N64 core (Rice)
     "usr/share/lume/factory/retroarch/config/ParaLLEl N64/ParaLLEl N64.opt",
     # the N64 core of the R36S (core_by_arch aarch64, the user, 2026-12-02)
@@ -172,6 +170,10 @@ ADDED_AFTER_MOVE = {
     "usr/libexec/lume/port-home-event",
     "usr/libexec/lume/port-sync",
     "usr/libexec/lume/port-sync-event",
+    # psp-n64-portmaster D9: the PSP on the PPSSPP standalone app (lume-games)
+    "usr/libexec/lume/ppsspp-run",
+    "usr/share/lume/runners.d/ppsspp.toml",
+    "usr/share/lume/factory/ppsspp/ppsspp.ini",
 }
 
 

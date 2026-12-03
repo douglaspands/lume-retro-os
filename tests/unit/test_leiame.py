@@ -66,13 +66,15 @@ def test_new_systems_in_leiame():
 
 
 def test_n64_and_psp_in_leiame():
-    # psp-n64-portmaster 2.4: no BIOS on either; the PPSSPP files are seeded into bios/PPSSPP/
+    # psp-n64-portmaster 2.4: no BIOS on either; D9: the PSP on the PPSSPP standalone app, its
+    # files under saves/psp/ppsspp/
     text = leiame.render()
     assert "Nintendo 64\n  pasta:      roms/n64/" in text
     assert "PlayStation Portable\n  pasta:      roms/psp/" in text
     n64, psp = _section(text, "n64"), _section(text, "psp")
     assert "Não precisa de BIOS" in n64 and "BIOS (" not in n64
-    assert "Não precisa de BIOS" in psp and "bios/PPSSPP/" in psp
+    assert "Não precisa de BIOS" in psp and "saves/psp/ppsspp/" in psp
+    assert "bios/PPSSPP/" not in psp
     assert "experimental" not in n64 + psp
 
 
