@@ -1,0 +1,286 @@
+# Design
+
+## Context
+
+A motivação está no `proposal.md` (Why). Os requisitos estão nas specs `factory-benchmark`,
+`gpu-driver`, `system-performance` e no delta de `device-support`. Aqui fica o estado atual que
+molda a abordagem:
+
+- **Mesa hoje.** O `aports/mesa` (Mesa 26.1.6, base `main/mesa` do Alpine 3.24) é só da `vm`
+  (x86_64, `llvmpipe` e `virgl`, com LLVM). Os consoles usam o Mesa do Alpine
+  (`mesa-dri-gallium`, `-egl`, `-gles`, `-gbm` em `rootfs/packages.txt`), que traz o LLVM junto:
+  26,5 MB de RSS do `libLLVM` no `lume-ui` sem uso pelo `lima` nem pelo `panfrost` (P-59). Não há
+  Vulkan na imagem. A base glibc da `psp-n64-portmaster` (D4 dela) já compila o Mesa nosso, na
+  versão do `aports/mesa`, só com `lima` (armhf) ou `panfrost` (arm64) e `kmsro`, sem LLVM; o
+  PanVK no R36S aparece lá como nós 2.14 e 2.15 e no P-136.
+- **Kernel.** 6.18.62 mainline (`src/lume_tool/kernel.py`), patches numerados. O `panfrost` expõe
+  a ocupação da GPU por cliente no `fdinfo`; no GA36 o `lima` ganhou o `fdinfo` pelo patch 0035, e
+  o patch 0036 acrescenta o `drm-page-flips` (quadros entregues).
+- **GA36.** Mali-400 MP2; a fábrica valida a GPU a 408 MHz e 1,10 V, o nosso DTB vai até 384 MHz
+  sem regulador declarado e com `CONFIG_DEVFREQ_THERMAL` desligado
+  (`docs/referencia/ga36-emuelec/gpu.md`). CPU até 1200 MHz a 1,32 V; a fábrica declara 1344 MHz
+  e usa até 1200 MHz. Medido: shader de GBA a 26,7 FPS no `lima` contra 60 na fábrica, GPU presa
+  no máximo (P-89); só 42-47 (hoje 54-55) das ~55,7 trocas por segundo chegam ao painel (P-93).
+  DRAM fixa perto do máximo, sem devfreq no mainline (P-23).
+- **R36S.** Mali-G31 (Bifrost), CPU até 1296 MHz (topo do `px30.dtsi` e da fábrica, P-130). A
+  linha de base dos cores está em `docs/tuning/r36s.md` (N64 entre 54% e 82% da velocidade, CPU
+  em 1296 MHz).
+- **Métricas que já existem.** O `logd` grava `fps` (contador do `GET_STATUS`, patch 0004 do
+  RetroArch), `fps_nominal`, CPU por núcleo, `gpu_mhz`, temperatura e bateria; o `lume-powerctl`
+  (`controller=auto`) lê `drm-engine-*` e `drm-page-flips` do `fdinfo` e publica o gargalo em
+  `/run/lume/powerctl.state` (`docs/LOGS.md`). O `docs/tuning/<console>.md` já mede A/B com o ruído
+  de duas execuções iguais (A,A) e a regra de aceite do `core-tuning`.
+- **Restrições do projeto.** Upstream fixado e intacto, mudanças em patches numerados; projeto
+  autônomo (outros projetos citados ou copiados com crédito, nunca como dependência); bateria
+  primeiro; nada novo no caminho do boot; um cartão para os dois consoles, testados um por vez;
+  com o console fora do cabo, a `vm` só vale para a lógica (ferramentas, formatos, relatório),
+  nunca para desempenho.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Um placar reprodutível do Lume contra o original, que serve de régua única para as duas frentes
+  (driver de vídeo e CPU/sistema).
+- Um Mesa do projeto nos consoles, sem LLVM, com Vulkan no R36S, sobre o qual os patches `lume-gpu`
+  se acumulam com portão.
+- Um ciclo de otimização do compilador de shader guiado por dados (corpus real, saída do compilador
+  da ARM, shader-db), que roda quase todo no PC sem aparelho.
+- A frente de CPU e sistema com a mesma régua, sem duplicar o `lume-powerctl` nem a `core-tuning`.
+
+**Non-Goals:**
+
+- **O blob da ARM na imagem** (`libmali`, `libMali.so`, `mali.ko`): fecha o driver, prende o
+  kernel a versões de fabricante (3.4 e 4.4) e a licença não permite distribuir. O blob só é
+  medido no próprio cartão de fábrica.
+- **Um módulo de kernel novo em Rust (clone do `mali_kbase`)**: o desempenho mora no compilador de
+  shader do espaço do usuário e no driver Gallium/Vulkan; o módulo de kernel só submete trabalho e
+  gerencia memória, e trocá-lo não muda o FPS. O `panfrost` e o `lima` mainline ficam.
+- **Trocar a distro**: os desafios medidos são do Mesa mainline e do hardware, não do Alpine; os
+  binários glibc já são cobertos pela base glibc da `psp-n64-portmaster`.
+- Mudar o sistema de fábrica ou instalar algo nele (spec `factory-benchmark`).
+- Medir desempenho na `vm`.
+
+## Decisions
+
+### D1. R36S primeiro
+O trabalho de driver começa pelo R36S: o compilador da Bifrost é o mesmo para o GLES (`panfrost`) e
+o Vulkan (PanVK), então um passo de compilador rende nas duas APIs; a G31 tem o Mali Offline
+Compiler da ARM com suporte atual (D6); e as classes pesadas (PSP, N64, ports 3D) estão no R36S. O
+`lima` do GA36 (compilador de fragmento `ppir`, GLES 2) vem depois, começando pelo P-89.
+*Alternativa:* GA36 primeiro, por ser onde a perda é maior (26,7 contra 60 FPS); descartada porque
+o `ppir` só serve ao GA36 e a ferramenta da ARM para a Utgard é incerta, então o ciclo de D7 nasce
+mais barato no R36S e é reaproveitado no GA36.
+
+### D2. O `aports/mesa` passa a servir os consoles, sem LLVM
+O mesmo aport ganha as arquiteturas `armv7` e `aarch64`, com os drivers por arquitetura: `lima` e
+`kmsro` no armv7; `panfrost`, `kmsro` e o PanVK (`-Dvulkan-drivers=panfrost`) no aarch64; sem
+LLVM nos dois (resolve o P-59 de passagem). A `vm` mantém o conjunto dela (`llvmpipe`, `virgl`). O
+fonte é o tarball do Mesa com o checksum fixado; os patches do projeto entram como
+`lume-gpu-NNNN-<assunto>.patch` em ordem. O `pkgrel` alto faz o repositório local vencer o Alpine,
+e a base glibc compila a mesma árvore com os mesmos patches.
+*Alternativas:* um aport separado (`mesa-lume`), descartado por conflito de nomes de pacote e de
+arquivos com o Mesa do Alpine; um fork git do Mesa, descartado pela regra das mudanças como
+patches; continuar no Mesa do Alpine, descartado porque não aceita patches nem tira o LLVM.
+
+### D3. Shader-db no PC pelo `drm-shim`
+Um build x86_64 do mesmo Mesa com `-Dtools=drm-shim` e só `lima` e `panfrost` gera os shims
+`noop` dos dois drivers, que fingem a GPU de destino. O shader-db do Mesa (`run`) compila o corpus
+no PC com o shim pré-carregado e as estatísticas por shader (`PAN_MESA_DEBUG=shaderdb`,
+`LIMA_DEBUG=shaderdb`). A GPU fingida é escolhida pelo identificador do shim (a G31 no R36S, a
+conferir no primeiro uso). Para os pipelines Vulkan, o corpus capturado pelo Fossilize é reexecutado
+pelo `fossilize-replay` sobre o PanVK com o mesmo shim; se o PanVK não subir no shim, os SPIR-V vão
+pelo compilador da Bifrost em linha de comando. Tudo num container do `lume_tool`, sem aparelho.
+*Alternativas:* compilar no próprio R36S (lento, ocupa o recurso `R36S`, esquenta); só o
+compilador em linha de comando para todo o corpus (perde o caminho real do driver Gallium, que
+acrescenta variantes e lowering).
+
+### D4. Corpus de shaders reais
+Capturado no Lume, no aparelho, durante as sessões do placar: o GLES pela captura de shaders do
+Mesa (`MESA_SHADER_CAPTURE_PATH`, um arquivo por programa), o Vulkan pela camada do Fossilize. As
+origens: cores do RetroArch (com e sem os shaders de vídeo), PPSSPP, ports e a interface do Lume.
+Cada shader é nomeado pelo hash e anotado com origem e classe; o corpus fica em `var/lume-gpu/`
+(fora do git), e o repositório guarda o método e um manifesto de hashes. O peso de cada shader no
+ciclo (D7) vem da classe que ele afeta no placar.
+*Alternativa:* corpus sintético ou o corpus público do shader-db; descartados como base porque não
+mostram os shaders que pesam nos jogos medidos (servem só de teste de regressão extra).
+
+### D5. A régua do placar: trecho, repetições e ruído
+- **Trecho:** um trecho determinístico por jogo, o mesmo nos dois sistemas: a demonstração do
+  próprio jogo, uma cena fixa sem entrada, ou um save state quando as duas versões do emulador o
+  carregam. A seleção e os trechos ficam no conjunto por classe em `var/`, fora do git.
+- **Execução:** 10 s de aquecimento descartados e 60 s medidos; três execuções iguais por sistema
+  e por trecho (A,A,A), na mesma sessão. Partida igual nos dois sistemas: temperatura do SoC
+  perto da de repouso, bateria entre 40% e 90% e descarregando, mesmo nível de brilho.
+- **Ruído:** por jogo, a razão entre a maior e a menor média de tempo de quadro das execuções
+  iguais, no sistema com a maior; por classe, a média geométrica dessas razões. O mesmo cálculo
+  vale para a energia e a carga. A classe ganha quando a média geométrica de original/Lume passa
+  do ruído da classe (spec `factory-benchmark`). Se o ruído de uma classe passar de 3%, ela ganha
+  mais duas execuções antes do veredito.
+- **Percentil 99:** registrado e relatado (engasgo), fora do critério de aceite, como pediu o
+  usuário (opção b).
+*Alternativas:* duas execuções (como o `docs/tuning/`), pouco para estimar o ruído de três
+sistemas por classe; média aritmética das razões, que deixa um jogo muito rápido mascarar perdas.
+
+### D6. De onde vem a saída do compilador da ARM
+- **(a) Mali Offline Compiler (`malioc`) da ARM, no PC (preferido).** Roda no x86_64, aceita GLSL
+  ES e SPIR-V e tem a G31 entre os alvos; devolve estatísticas por shader (ciclos por unidade,
+  registradores, *spilling*, uso de textura e load/store), não o assembly. O suporte à Utgard
+  (Mali-400) só existe em versões antigas, a conferir. O usuário baixa e aceita a licença; o
+  binário fica fora do git, no `cache/` ou no `var/`.
+- **(b) Binários capturados no sistema de fábrica**, desmontados com o disassembler do Mesa
+  (Bifrost ou `lima`). Dá o assembly, mas exige capturar o binário no ArkOS ou no EmuELEC sem
+  instalar nada (a forma é questão em aberto) e extrair o código do contêiner do binário.
+- Os dois caminhos comparam só a saída; nada do código da ARM é descompilado, copiado ou
+  distribuído, e nenhuma saída da ARM entra no git.
+- **Licença (risco, não é consultoria jurídica):** a EULA do `libmali` e a do `malioc` costumam
+  proibir engenharia reversa, salvo o que a lei permite para interoperabilidade. Comparar só a
+  saída de um compilador sobre shaders nossos, sem olhar o código dele, é o caminho escolhido por
+  ser o mais distante disso.
+*Alternativa:* só o shader-db do Mesa, sem referência externa; descartada porque não diz onde o
+nosso código perde nem quanto falta.
+
+### D7. O ciclo com a LLM
+Corpus (D4) → os dois compiladores (D3, D6) → diff por shader (instruções, ciclos estimados,
+registradores, *spills*, texturas, load/store; e o assembly quando houver), ordenado pelo peso da
+classe no placar → hipótese de passo de compilador (agendamento, alocação de registradores,
+*lowering*, dobra de constantes, empacotamento de *varyings*, uso de instruções fundidas) escrita
+pela LLM sobre o código do Mesa → patch `lume-gpu` → portão (D8). A LLM só vê o código do Mesa e a
+saída dos compiladores. Cada volta registra a hipótese e o resultado (spec `gpu-driver`), aceito ou
+não, para não repetir hipóteses.
+*Alternativa:* otimização manual guiada só por perfil no aparelho; mais lenta e presa às janelas
+de aparelho.
+
+### D8. Portão de cada patch
+1. Shader-db no PC: ganho no corpus e nenhum shader pior além da tolerância registrada.
+2. Conformidade no aparelho, pelo `deqp-runner`: dEQP-GLES2/3 no R36S, dEQP-GLES2 no GA36 e
+   dEQP-VK no R36S, contra o Mesa sem o patch na mesma versão e no mesmo aparelho; as listas de
+   falhas esperadas do CI do Mesa para a Bifrost e a Utgard servem de referência. Por patch, uma
+   fração da suíte mais os grupos que o passo afeta; a suíte inteira a cada série que vai para a
+   imagem.
+3. Placar no aparelho (spec `factory-benchmark`): ganho acima do ruído e energia sem piora.
+*Alternativa:* só o placar; descartada porque um patch de compilador errado pode gerar imagem
+errada sem mudar o FPS.
+
+### D9. Medição do tempo de quadro nos dois sistemas
+- **Lume:** o `logd` e o `fdinfo` (`drm-page-flips`, `drm-engine-*`) dão quadros e carga por
+  segundo; para o tempo de quadro de cada quadro (média e percentil 99) usa-se o carimbo de tempo
+  de cada troca de quadro pelo evento de vblank do DRM no tracefs, só durante o trecho.
+- **Original (kernel 4.4 e 3.4):** pode não haver `fdinfo` de DRM. Opções, em ordem de preferência
+  por medir igual ao Lume: (1) os eventos de vblank e troca de quadro do DRM no tracefs, se o
+  kernel de fábrica os tiver; (2) a contagem de vblank e de *flips* pelo `/proc/interrupts` e pelo
+  debugfs do driver de vídeo (só por segundo, sem percentil); (3) o contador de quadros do
+  RetroArch pela porta 55355 (o `GET_STATUS` do upstream não traz o contador; o nosso patch 0004
+  traz, então só serve se a versão de fábrica tiver comando equivalente) ou o FPS que o RetroArch e
+  o PPSSPP escrevem no log com a opção do menu; (4) o *overlay* de FPS do próprio emulador lido por
+  captura de tela, só como último recurso.
+- A carga da GPU no original vem do devfreq ou do debugfs do `mali` quando existirem, senão fica
+  ausente (a spec aceita). A energia vem do `power_supply` da bateria nos dois sistemas.
+- A escolha final por console é feita no primeiro inventário só de leitura de cada cartão de
+  fábrica (questão em aberto); o placar anota o método usado em cada lado.
+
+### D10. Ordem das frentes
+Antes de qualquer otimização, a linha de base do placar nos dois sistemas de cada console. Daí, duas
+trilhas paralelas (código no PC; provas nas janelas de aparelho): **driver** (D1 a D8) e **CPU e
+sistema** (D11). As frentes restantes do placar (troca de quadro do P-93; Vulkan no RetroArch e no
+PPSSPP do P-136) entram quando o placar e o gargalo publicado pelo `lume-powerctl` (`gpu`, `cpu`,
+`sync`) apontarem para elas: uma classe que perde com gargalo `sync` vai para o P-93, não para o
+compilador.
+
+### D11. Frente de CPU e sistema
+Ordem, da mais barata e larga para a mais arriscada, cada passo pelo portão da spec
+`system-performance`:
+1. **Recompilador dinâmico:** conferir no aparelho que cada core pesado e o PPSSPP rodam no
+   dynarec/JIT (log do core, opção, símbolo no binário).
+2. **Builds `_lume` com flags do processador** (`-mcpu=cortex-a7 -mfpu=neon-vfpv4` no armv7,
+   `-mcpu=cortex-a35` no aarch64), incluindo o PPSSPP standalone, contra o upstream (P-10, P-114);
+   depois LTO; depois PGO com o perfil gravado nos trechos do placar.
+3. **Libc:** `mimalloc` contra o `malloc` da musl por `LD_PRELOAD` no runner, sem mudar a imagem;
+   se aprovado, um aport do `mimalloc` e o pré-carregamento só nos programas medidos. O `memcpy` da
+   musl medido por perfil (`perf`) nos cores de vídeo e de PSP; um patch numerado na musl só se o
+   perfil mostrar peso.
+4. **Carga de fundo:** custo de CPU e energia do `logd` e dos serviços durante o jogo.
+5. **Escalonamento:** afinidade da thread do emulador e dos IRQs, serviços de fundo fora do núcleo
+   do jogo, `uclamp` e ajustes do `schedutil`, como novos campos dos perfis aplicados pelo
+   `lume-powerctl`, que já troca o perfil por cenário e controla o clock; nenhum serviço novo.
+6. **Kernel:** modo de preempção, `HZ`, zram (algoritmo e tamanho) e mitigações, como fragmentos
+   de configuração e patches numerados, com o tempo de boot medido junto.
+7. **Clocks:** teto da CPU (P-130) e DRAM (DMC do RK3326; P-23 no A33), só com tensões da tabela
+   validada e 30 minutos de carga contínua, sob demanda pelo controlador.
+8. **Emulação em várias threads** (P-131 no arcade; threads do PPSSPP), conferida pelo replay de
+   entrada do `lume-evrec`.
+*Alternativa:* deixar a CPU só para quando o placar apontar (texto original da proposta);
+substituída pela ampliação do usuário de 2026-12-03.
+
+### D12. Clocks justos no placar
+O inventário só de leitura de cada sistema de fábrica registra os clocks máximos de CPU (cpufreq),
+GPU (devfreq ou parâmetros do `mali`) e DRAM (devfreq de DRAM ou `clk_summary`). O placar oficial
+roda o Lume com cada recurso no máximo dele ou no do original, o que for menor; um ponto do Lume
+acima do original (P-130) é medido em outra linha. Um recurso em que o original é mais rápido (a
+GPU do GA36 a 408 MHz) aparece como fator explicado, e o mesmo ponto vira candidato da frente de
+clocks, já que a fábrica o validou.
+
+### D13. Ferramentas no PC
+Comandos do `lume_tool` para: o coletor (no Lume, pelo `logd` e tracefs; no original, um script
+de shell enviado pela SSH que só lê `sysfs`, `procfs` e tracefs e devolve tudo pela própria
+conexão ou por um arquivo em `tmpfs`, apagado ao fim), o relatório do placar (agregado, sem
+nomes), o corpus e o shader-db, e a conformidade. Formatos dos resultados congelados com testes
+de leitura e escrita antes dos consumidores. A lógica é testada no PC e na `vm`; os números só
+valem do aparelho.
+
+## Risks / Trade-offs
+
+- [PanVK ainda novo na Bifrost v7 pode travar a GPU ou exigir uma variável de "driver
+  experimental" na versão fixada] → Vulkan só no R36S, opt-in por programa (o GLES continua o
+  padrão), 30 minutos sem travar antes de virar padrão de qualquer emulador, e o CTS no portão.
+- [Patch de compilador errado gera imagem errada sem mudar o FPS] → conformidade no portão (D8),
+  suíte inteira a cada série, e comparação visual dos trechos do placar contra o Mesa sem patch.
+- [Manter os patches a cada versão do Mesa] → patches pequenos e por assunto, rebase a cada troca
+  de versão com shader-db e conformidade refeitos; patch que o upstream absorver sai da série;
+  enviar ao upstream o que for genérico.
+- [O ganho pode vir só das frentes fora do driver (troca de quadro, DRAM, CPU)] → o placar mede
+  por classe e o gargalo publicado separa GPU, CPU e `sync`; a trilha de CPU e sistema corre em
+  paralelo desde o início.
+- [A classe de ports 3D ainda não tem jogo escolhido] → a classe fica "sem comparação" até o
+  usuário escolher; não bloqueia o veredito das outras.
+- [O painel do GA36 roda a ~55,7 Hz no Lume; se a fábrica usa outra taxa, o teto do painel difere]
+  → o inventário registra a taxa de cada lado; a diferença aparece como fator explicado e aponta
+  para o P-93.
+- [Coleta por SSH com o cabo ligado altera a energia (carga pelo cabo, rede)] → energia medida
+  descarregando; se a rede exigir o cabo, o coletor grava em `tmpfs` e entrega depois do trecho.
+- [Licença da ARM: EULA do `libmali`/`malioc` contra engenharia reversa] → só a saída do compilador,
+  nada da ARM no git nem na imagem, nenhum código da ARM lido ou descompilado; não é consultoria
+  jurídica, e o usuário decide se aceita a licença do `malioc`.
+- [O `malioc` atual não suporta a Utgard] → caminho (b) de D6 para o GA36, ou o GA36 só com o
+  shader-db do Mesa e o perfil no aparelho.
+- [Flags, LTO e PGO mudam o comportamento de um core] → replay de entrada e a mesma régua; core
+  com diferença visível ou de som não entra.
+- [Escalonamento e `uclamp` brigam com o controlador por gargalo] → tudo pelo `lume-powerctl`; os
+  novos campos entram no perfil e o controlador continua sendo o único a mudar clocks.
+- [Ponto de clock novo instável ou desgaste do chip] → só tensões validadas, variante separada para
+  o que for experimental, 30 minutos de carga, volta pelo `lume push`.
+- [Calor no PC durante builds do Mesa e dos cores] → fila única do recurso `CPU`, com a proteção
+  de calor.
+
+## Migration Plan
+
+- O Mesa do projeto entra nos consoles primeiro sem nenhum patch `lume-gpu` (só a troca de origem e
+  sem LLVM), medido pelo placar contra o Mesa do Alpine; só depois a série de patches.
+- Volta: retirar o pacote do repositório local (o Alpine volta a vencer) ou empurrar o slot anterior
+  pelo `lume push`. O mesmo vale para cada core `_lume`, para o `mimalloc` e para cada fragmento de
+  kernel, que são independentes.
+- A base glibc da `psp-n64-portmaster` acompanha cada série aprovada na mesma revisão.
+
+## Open Questions
+
+- Método de tempo de quadro e de carga da GPU no ArkOS (4.4) e no EmuELEC (3.4): decidido no
+  primeiro inventário só de leitura de cada cartão de fábrica (D9).
+- Transporte da coleta no sistema de fábrica: rede disponível em cada um (Wi-Fi ou USB) e se ela
+  carrega a bateria; define só se o coletor entrega ao vivo ou pelo `tmpfs`.
+- Forma de capturar binários de shader no sistema de fábrica sem instalar nada (caminho (b) de D6),
+  e se ela é necessária no R36S ou só no GA36.
+- Versão do `malioc` com suporte à Utgard, se houver.
+- Identificador da GPU fingida no `drm-shim` para a G31 e se o PanVK sobe sobre o shim (D3).
+- Se o PanVK da versão fixada pede variável de driver experimental para a Bifrost v7.
+- Jogo da classe de ports 3D (escolha do usuário).
+- Nome final da change (o usuário vai decidir um nome mais geral que `lume-gpu`).
