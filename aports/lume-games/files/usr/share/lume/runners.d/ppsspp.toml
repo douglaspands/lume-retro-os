@@ -4,13 +4,14 @@
 # closes PPSSPP's menu (settings): lume-input taps Escape on its "Lume Keys" keyboard, PPSSPP's
 # Pause (1-111 in the factory controls.ini). The persona's guide (pad:BTN_MODE) reached the
 # persona but PPSSPP did not pause on it (R36S, 2026-12-03). The Lume menu freezes the cgroup
-# while it is open.
+# while it is open. Timeout 10 s: on quit PPSSPP saves its shader and pipeline caches and its
+# settings, and with a heavy game it did not end in 3 s and was killed (R36S, 2026-12-03).
 [runner]
 id = "ppsspp"
 kind = "native"
 exec = ["/usr/libexec/lume/ppsspp-run", "{rom}"]
 quit = "sigterm"
-timeout = 3
+timeout = 10
 
 [runner.actions]
 app_menu = "key:KEY_ESC"

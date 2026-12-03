@@ -33,8 +33,11 @@ pub const MINUS: &str = "STATE_SLOT_MINUS";
 /// Between two commands of the queue: more than two frames even at 20 fps, so the rising edge
 /// of each slot step is seen (a command sets its hotkey for one frame only)
 pub const GAP: Duration = Duration::from_millis(100);
-/// How long a save may take before it counts as failed (LUME_SAVE_WAIT_MS overrides it)
-pub const SAVE_WAIT: Duration = Duration::from_secs(5);
+/// How long a save may take before it counts as failed (LUME_SAVE_WAIT_MS overrides it). A
+/// PSP state of a heavy game (12.8 MB, the game at about 7 fps on the R36S) took more than 5 s
+/// and got the failure notice although PPSSPP wrote it (2026-12-03); a longer wait only delays
+/// the notice of a real failure.
+pub const SAVE_WAIT: Duration = Duration::from_secs(15);
 /// After the state file changed, how long the notice waits for the new picture
 /// (`savestate_thumbnail_enable` writes `<state>.png` after the state)
 pub const PICTURE_GRACE: Duration = Duration::from_millis(700);
