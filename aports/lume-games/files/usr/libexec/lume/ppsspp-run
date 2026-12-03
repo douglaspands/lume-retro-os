@@ -12,15 +12,14 @@
 #    overwritten;
 #  - SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1: on KMSDRM the PPSSPP window may never get the
 #    keyboard focus, and SDL drops the pad's events without it;
-#  - the SDL mapping of the console's virtual gamepad (the ports' controller database);
+#  - no SDL mapping from the environment: PPSSPP's own controller database maps the persona by
+#    position (the bottom button is Cross), and a mapping in SDL's hint would win over it;
 #  - exec PPSSPPSDL from its folder (it reads assets/ next to itself) through lume-persona: the
-#    built-in pad is ArkOS's "GO-Super Gamepad" while the game runs, the pad dArkOS has, the
-#    one PPSSPP's controller database and the mapping above know.
+#    built-in pad is ArkOS's "GO-Super Gamepad" while the game runs, the pad dArkOS has.
 #
 # usage: ppsspp-run GAME
 # LUME_PPSSPP_DIR (the app's folder), LUME_PPSSPP_FACTORY (the factory ini), LUME_SAVES
-# (/storage/saves), LUME_PORTS_CONTROL (the control folder), LUME_PERSONA (lume-persona)
-# change for the tests.
+# (/storage/saves), LUME_PERSONA (lume-persona) change for the tests.
 set -u
 
 rom="${1:-}"
@@ -35,7 +34,6 @@ esac
 APP="${LUME_PPSSPP_DIR:-/usr/lib/ppsspp-standalone}"
 FACTORY="${LUME_PPSSPP_FACTORY:-/usr/share/lume/factory/ppsspp/ppsspp.ini}"
 SAVES="${LUME_SAVES:-/storage/saves}"
-CONTROL="${LUME_PORTS_CONTROL:-/usr/share/lume/ports/control}"
 
 export HOME="${HOME:-/home/game}"
 export XDG_CONFIG_HOME="$SAVES/psp"
@@ -47,9 +45,10 @@ if [ ! -f "$system/ppsspp.ini" ] && [ -f "$FACTORY" ]; then
 fi
 
 export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
-export SDL_GAMECONTROLLERCONFIG_FILE="$CONTROL/gamecontrollerdb.txt"
-SDL_GAMECONTROLLERCONFIG=$(grep -v '^#' "$SDL_GAMECONTROLLERCONFIG_FILE" 2>/dev/null)
-export SDL_GAMECONTROLLERCONFIG
+# No SDL_GAMECONTROLLERCONFIG: a mapping from SDL's hint wins over the ones the app adds, and
+# the ports' line for the persona maps by label; PPSSPP's own database (ppsspp-standalone)
+# maps the persona by position, as the user chose. Whatever the session left is dropped.
+unset SDL_GAMECONTROLLERCONFIG SDL_GAMECONTROLLERCONFIG_FILE
 
 cd "$APP" || exit 1
 set -- ./PPSSPPSDL --fullscreen "$rom"
