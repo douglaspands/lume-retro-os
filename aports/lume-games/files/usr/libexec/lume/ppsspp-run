@@ -19,7 +19,8 @@
 #
 # usage: ppsspp-run GAME
 # LUME_PPSSPP_DIR (the app's folder), LUME_PPSSPP_FACTORY (the factory ini), LUME_SAVES
-# (/storage/saves), LUME_PERSONA (lume-persona) change for the tests.
+# (/storage/saves), LUME_PERSONA (lume-persona), LUME_BOARD_FILE (/etc/lume/board) change for
+# the tests.
 set -u
 
 rom="${1:-}"
@@ -51,6 +52,13 @@ for f in ppsspp.ini controls.ini; do
 done
 
 export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+# The R36S's Vulkan (psp-n64-portmaster 2.14): Mesa's PanVK refuses the Mali-G31 (Bifrost v7,
+# "not well-tested") unless asked; with it, Vulkan 1.0 and VK_KHR_display (measured
+# 2026-12-02). Only for the Vulkan backend the user picks in PPSSPP's menu; the GA36 has no
+# Vulkan driver.
+if [ "$(cat "${LUME_BOARD_FILE:-/etc/lume/board}" 2>/dev/null)" = r36s ]; then
+	export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+fi
 # No SDL_GAMECONTROLLERCONFIG: a mapping from SDL's hint wins over the ones the app adds, and
 # the ports' line for the persona maps by label; PPSSPP's own database (ppsspp-standalone)
 # maps the persona by position, as the user chose. Whatever the session left is dropped.
