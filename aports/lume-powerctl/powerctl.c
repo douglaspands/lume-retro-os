@@ -45,6 +45,13 @@
  *
  * --fake-clock (tests): instead of sleeping, each tick reads one line "<ms>" from stdin (the
  * time that passed) and prints "tick <now_ms> <load%|-> <khz>" after it; end of stdin = stop.
+ *
+ * lume-powerctl uclamp <tid> [<min|-> <max|->]: the utilization clamp of one thread (lume-gpu
+ * D11 item 5), for the uclamp_min/uclamp_max keys of a game profile, which the lume-power
+ * service applies (a shell script has no sched_setattr). Prints the thread's current
+ * "<min> <max>" (0..1024) and, with values, then sets them ("-" keeps that one). Exit 0 ok,
+ * 1 failure (thread gone, not allowed, min above max), 2 usage, 5 the kernel has no uclamp
+ * (CONFIG_UCLAMP_TASK). Never touches a clock.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -56,7 +63,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <stdint.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -1008,6 +1017,96 @@ static void summary(int ups, int downs, const char *end)
 	fflush(stdout);
 }
 
+/* ==== uclamp of one thread (lume-gpu D11 item 5) ========================================= */
+
+/* the kernel's struct sched_attr, SCHED_ATTR_SIZE_VER1 (with the utilization clamps) */
+struct lume_sched_attr {
+	uint32_t size;
+	uint32_t sched_policy;
+	uint64_t sched_flags;
+	int32_t sched_nice;
+	uint32_t sched_priority;
+	uint64_t sched_runtime;
+	uint64_t sched_deadline;
+	uint64_t sched_period;
+	uint32_t sched_util_min;
+	uint32_t sched_util_max;
+};
+
+#define LUME_SCHED_FLAG_KEEP_ALL 0x18 /* KEEP_POLICY | KEEP_PARAMS */
+#define LUME_SCHED_FLAG_UTIL_CLAMP_MIN 0x20
+#define LUME_SCHED_FLAG_UTIL_CLAMP_MAX 0x40
+#define UCLAMP_SCALE 1024
+
+/* "-" -> -1 (keep), else 0..1024; -2 when malformed */
+static long clamp_arg(const char *s)
+{
+	char *end;
+	long v;
+
+	if (!strcmp(s, "-"))
+		return -1;
+	v = strtol(s, &end, 10);
+	if (end == s || *end || v < 0 || v > UCLAMP_SCALE)
+		return -2;
+	return v;
+}
+
+static int run_uclamp(int argc, char **argv)
+{
+	struct lume_sched_attr a;
+	long tid, lo = -1, hi = -1;
+	char *end;
+
+	if (argc != 1 && argc != 3)
+		goto usage;
+	tid = strtol(argv[0], &end, 10);
+	if (end == argv[0] || *end || tid <= 0)
+		goto usage;
+	if (argc == 3) {
+		lo = clamp_arg(argv[1]);
+		hi = clamp_arg(argv[2]);
+		if (lo == -2 || hi == -2)
+			goto usage;
+	}
+#if defined(SYS_sched_getattr) && defined(SYS_sched_setattr)
+	memset(&a, 0, sizeof(a));
+	if (syscall(SYS_sched_getattr, (pid_t)tid, &a, (unsigned int)sizeof(a), 0U)) {
+		fprintf(stderr, PROG ": uclamp: thread %ld: %s\n", tid, strerror(errno));
+		return errno == ENOSYS ? 5 : 1;
+	}
+	printf("%u %u\n", a.sched_util_min, a.sched_util_max);
+	fflush(stdout);
+	if (lo < 0 && hi < 0)
+		return 0;
+	a.size = sizeof(a);
+	a.sched_flags = LUME_SCHED_FLAG_KEEP_ALL;
+	if (lo >= 0) {
+		a.sched_flags |= LUME_SCHED_FLAG_UTIL_CLAMP_MIN;
+		a.sched_util_min = (uint32_t)lo;
+	}
+	if (hi >= 0) {
+		a.sched_flags |= LUME_SCHED_FLAG_UTIL_CLAMP_MAX;
+		a.sched_util_max = (uint32_t)hi;
+	}
+	if (syscall(SYS_sched_setattr, (pid_t)tid, &a, 0U)) {
+		int e = errno;
+
+		fprintf(stderr, PROG ": uclamp: thread %ld: %s\n", tid, strerror(e));
+		/* no CONFIG_UCLAMP_TASK: the clamp flags are refused as unsupported */
+		return (e == EOPNOTSUPP || e == ENOSYS) ? 5 : 1;
+	}
+	return 0;
+#else
+	(void)a;
+	fprintf(stderr, PROG ": uclamp: no sched_setattr on this system\n");
+	return 5;
+#endif
+usage:
+	fprintf(stderr, "usage: " PROG " uclamp <tid> [<min|-> <max|->]   (0..%d)\n", UCLAMP_SCALE);
+	return 2;
+}
+
 int main(int argc, char **argv)
 {
 	const char *env;
@@ -1018,6 +1117,8 @@ int main(int argc, char **argv)
 	int i, idx, ups = 0, downs = 0, rc = 0, interval_set = 0;
 	const char *end = "stop";
 
+	if (argc > 1 && !strcmp(argv[1], "uclamp"))
+		return run_uclamp(argc - 2, argv + 2);
 	if ((env = getenv("PP_SYS")) && *env)
 		sys_root = env;
 	if ((env = getenv("LUME_CGROUP")) && *env)
