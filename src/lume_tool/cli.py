@@ -176,6 +176,12 @@ def _parser() -> argparse.ArgumentParser:
     pr.add_argument("--from-dir", type=Path, metavar="DIR",
                     help="read a local copy of ROMS/logs instead of the cable")
 
+    bn = sub.add_parser("bench", help="CPU / GPU / system benchmark checks (lume-gpu)")
+    bs = bn.add_subparsers(dest="bench_command", required=True, metavar="<action>")
+    from lume_tool import bench_dynarec
+
+    bench_dynarec.add_parser(bs)
+
     e = sub.add_parser("eject", help="safely flush, unmount and power off the card")
     e.add_argument("device", help="whole card, e.g. /dev/sdc")
 
@@ -380,6 +386,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.power_report import main_power_report
 
             return main_power_report(args.since, args.console, args.host, args.from_dir)
+        if args.command == "bench" and args.bench_command == "dynarec":
+            from lume_tool import bench_dynarec
+
+            return bench_dynarec.main_dynarec(args)
         if args.command == "eject":
             from lume_tool.flash import main_eject
 
