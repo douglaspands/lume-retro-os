@@ -186,6 +186,9 @@ def _parser() -> argparse.ArgumentParser:
     from lume_tool import bench_dynarec
 
     bench_dynarec.add_parser(bns)
+    from lume_tool import factory_inventory  # `lume factory` (lume-gpu 1.3), self-contained
+
+    factory_inventory.add_parser(sub)
 
     e = sub.add_parser("eject", help="safely flush, unmount and power off the card")
     e.add_argument("device", help="whole card, e.g. /dev/sdc")
@@ -399,6 +402,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.bench_report import main_bench_report
 
             return main_bench_report(args.console, args.runs_dir, args.out)
+        if args.command == "factory":
+            from lume_tool.factory_inventory import main_factory
+
+            return main_factory(args)
         if args.command == "eject":
             from lume_tool.flash import main_eject
 
