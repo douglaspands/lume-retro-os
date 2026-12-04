@@ -16,7 +16,8 @@ def _run(tmp_path, board: str, env_extra=None):
     fake = app / "PPSSPPSDL"
     fake.write_text('#!/bin/sh\necho "args $*"\necho "cwd $PWD"\n'
                     'echo "pan ${PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-}"\n'
-                    'echo "xdg $XDG_CONFIG_HOME"\necho "sdlmap ${SDL_GAMECONTROLLERCONFIG:-}"\n')
+                    'echo "xdg $XDG_CONFIG_HOME"\necho "sdlmap ${SDL_GAMECONTROLLERCONFIG:-}"\n'
+                    'echo "preload ${LD_PRELOAD:-}"\n')
     fake.chmod(0o755)
     (tmp_path / "board").write_text(board + "\n")
     rom = tmp_path / "game.iso"
@@ -25,10 +26,37 @@ def _run(tmp_path, board: str, env_extra=None):
            "LUME_PPSSPP_FACTORY": str(FACTORY), "LUME_SAVES": str(tmp_path / "saves"),
            "LUME_PERSONA": str(tmp_path / "no-persona"),
            "LUME_BOARD_FILE": str(tmp_path / "board"),
+           "LUME_BENCH_PRELOAD_FILE": str(tmp_path / "bench-preload"),
+           "LUME_MIMALLOC_LIB": str(tmp_path / "libmimalloc.so"),
            "SDL_GAMECONTROLLERCONFIG": "left by the session", **(env_extra or {})}
     r = subprocess.run(["/bin/sh", str(RUN), str(rom)], env=env, capture_output=True,
                        text=True, check=True)
     return dict(line.split(" ", 1) for line in r.stdout.splitlines()), r.stderr
+
+
+def test_mimalloc_is_preloaded_only_for_the_bench(tmp_path):
+    # lume-gpu 5.3: a normal launch never preloads, with or without the library
+    out, err = _run(tmp_path, "ga36")
+    assert out["preload"] == "" and "bench preload" not in err
+    lib = tmp_path / "libmimalloc.so"
+    lib.write_text("x")
+    out, _ = _run(tmp_path, "ga36")
+    assert out["preload"] == ""
+    # the bench switch without the library (it is not in the image): nothing is preloaded
+    lib.unlink()
+    out, _ = _run(tmp_path, "ga36", {"LUME_BENCH_PRELOAD": "mimalloc"})
+    assert out["preload"] == ""
+    # the bench switch with the library: by the environment, or by the run-scoped file
+    lib.write_text("x")
+    out, err = _run(tmp_path, "ga36", {"LUME_BENCH_PRELOAD": "mimalloc"})
+    assert out["preload"] == str(lib) and "bench preload" in err
+    (tmp_path / "bench-preload").write_text("mimalloc\n")
+    out, _ = _run(tmp_path, "r36s")
+    assert out["preload"] == str(lib)
+    # any other value is not a switch
+    (tmp_path / "bench-preload").write_text("jemalloc\n")
+    out, _ = _run(tmp_path, "r36s", {"LUME_BENCH_PRELOAD": "other"})
+    assert out["preload"] == ""
 
 
 @pytest.mark.parametrize("board,backend,pan", [("r36s", "3 (VULKAN)", "1"),
