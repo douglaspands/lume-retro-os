@@ -2,7 +2,8 @@
 
 One read-only squashfs per console architecture (`armhf` on the GA36, `arm64` on the R36S)
 with libraries only: Debian 12 (bookworm, glibc 2.36) pinned by a snapshot.debian.org date,
-plus Mesa compiled here in the same version as `aports/mesa`, with only the console's
+plus Mesa compiled here from the tarball and the patch series of `aports/mesa` (the same tree
+as the console images, lume-gpu D2), with only the console's
 gallium driver (`lima` or `panfrost`, `kmsro` comes with them) and without LLVM. The helper
 `lume-glibc` (D6) mounts it at `/opt/lume-glibc` while a glibc port runs; nothing else uses it.
 
@@ -56,7 +57,9 @@ TOOLS_IMAGE = "docker.io/library/debian:trixie-slim"
 GLIBC_MIN = (2, 35)               # spec glibc-ports: "glibc 2.35 or newer"
 
 MOUNT_POINT = "/opt/lume-glibc"
-MESA_APKBUILD = REPO_ROOT / "aports/mesa/APKBUILD"
+MESA_APORT = REPO_ROOT / "aports/mesa"
+MESA_APKBUILD = MESA_APORT / "APKBUILD"
+PATCHES_GUEST = "/patches"        # aports/mesa in the containers: the patch series
 MANIFEST_DIR = REPO_ROOT / "rootfs/glibc"
 
 
@@ -185,20 +188,56 @@ class MesaSource:
     version: str
     tarball: str
     sha512: str
+    # (file name, sha512) of each patch of `aports/mesa`, in the APKBUILD source= order:
+    # Alpine's patches, then the lume-gpu series (lume-gpu D2: the same tree as the images)
+    patches: tuple[tuple[str, str], ...] = ()
+
+
+def _sha512_of(text: str, name: str, apkbuild: Path) -> str:
+    m = re.search(r"^([0-9a-f]{128})\s+" + re.escape(name) + r"$", text, re.M)
+    if not m:
+        raise GlibcBaseError(f"{apkbuild}: no sha512 for {name}")
+    return m.group(1)
 
 
 def mesa_source(apkbuild: Path = MESA_APKBUILD) -> MesaSource:
-    """Version and checksum of the Mesa tarball of `aports/mesa` (the same version, D4)."""
+    """Version, tarball checksum and patch series of `aports/mesa`: the glibc base builds the
+    same Mesa tree as the console images (psp-n64-portmaster D4, lume-gpu D2)."""
     text = apkbuild.read_text()
     m = re.search(r"^pkgver=(\S+)$", text, re.M)
     if not m:
         raise GlibcBaseError(f"{apkbuild}: no pkgver")
     version = m.group(1)
     tarball = f"mesa-{version}.tar.xz"
-    m = re.search(r"^([0-9a-f]{128})\s+" + re.escape(tarball) + r"$", text, re.M)
+    sha512 = _sha512_of(text, tarball, apkbuild)
+    m = re.search(r'^source="([^"]*)"', text, re.M)
     if not m:
-        raise GlibcBaseError(f"{apkbuild}: no sha512 for {tarball}")
-    return MesaSource(version, tarball, m.group(1))
+        raise GlibcBaseError(f"{apkbuild}: no source")
+    patches = []
+    for entry in m.group(1).split():
+        if "://" in entry:              # the release tarball
+            continue
+        if not entry.endswith(".patch"):
+            raise GlibcBaseError(f"{apkbuild}: source {entry!r} is neither the tarball nor "
+                                 "a patch")
+        patches.append((entry, _sha512_of(text, entry, apkbuild)))
+    return MesaSource(version, tarball, sha512, tuple(patches))
+
+
+def patch_commands(mesa: MesaSource) -> str:
+    """Shell that applies the patch series in order, in the unpacked Mesa tree (as abuild's
+    default_prepare does: patch -p1)."""
+    return "".join(f"patch -p1 -i {PATCHES_GUEST}/{name}\n" for name, _ in mesa.patches)
+
+
+def check_patches(mesa: MesaSource, aport: Path = MESA_APORT) -> None:
+    """Every patch of the series is in `aports/mesa` with the checksum of the APKBUILD."""
+    for name, sha512 in mesa.patches:
+        path = aport / name
+        if not path.is_file():
+            raise GlibcBaseError(f"{path} is missing (named in aports/mesa/APKBUILD)")
+        if sha512_file(path) != sha512:
+            raise GlibcBaseError(f"{path}: sha512 differs from aports/mesa/APKBUILD")
 
 
 def mesa_options(arch: Arch) -> list[str]:
@@ -337,7 +376,7 @@ def build_packages(arch: Arch) -> list[str]:
     """Packages of the stage 2 container: cross gcc, target -dev libraries, mmdebstrap."""
     a = arch.debarch
     return [
-        f"crossbuild-essential-{a}", "pkgconf", "ninja-build", "bison", "flex",
+        f"crossbuild-essential-{a}", "pkgconf", "ninja-build", "bison", "flex", "patch",
         "python3-mako", "python3-yaml", "python3-packaging", "xz-utils", "mmdebstrap",
         f"libdrm-dev:{a}", f"libexpat1-dev:{a}", f"zlib1g-dev:{a}", f"libzstd-dev:{a}",
         "cmake", f"libasound2-dev:{a}", f"libudev-dev:{a}",
@@ -347,7 +386,7 @@ def build_packages(arch: Arch) -> list[str]:
 def tools_packages() -> list[str]:
     v = TOOLS_LLVM
     return [
-        "build-essential", "pkgconf", "meson", "ninja-build", "bison", "flex",
+        "build-essential", "pkgconf", "meson", "ninja-build", "bison", "flex", "patch",
         "python3-mako", "python3-yaml", "python3-packaging", "xz-utils",
         f"llvm-{v}-dev", f"libclang-{v}-dev", f"libclang-cpp{v}-dev", f"libclc-{v}-dev",
         # the SPIR-V libraries Mesa bundles (/usr/lib/clc/spirv*-mesa3d-.spv) are in libclc-N,
@@ -398,7 +437,9 @@ def _q(argv: list[str]) -> str:
 def tools_script(mesa: MesaSource, jobs: int) -> str:
     """Stage 1 (Debian 13, amd64): build and bundle mesa_clc, vtn_bindgen2, panfrost_compile.
 
-    Volumes: /src (distfiles, read only use), /tools (output: bin/ wrappers, libexec/, lib/).
+    Volumes: /src (distfiles, read only use), /patches (aports/mesa, read only use), /tools
+    (output: bin/ wrappers, libexec/, lib/). The programs come from the patched tree: a
+    lume-gpu patch to the Bifrost compiler changes the shaders panfrost_compile precompiles.
     """
     progs = " ".join(TOOL_PROGRAMS)
     return (
@@ -407,6 +448,7 @@ def tools_script(mesa: MesaSource, jobs: int) -> str:
         + "rm -rf /build /inst\nmkdir -p /build /inst\n"
         + f"tar -xJf /src/{mesa.tarball} -C /build\n"
         + f"cd /build/mesa-{mesa.version}\n"
+        + patch_commands(mesa)
         + "meson setup _build " + _q(tools_options()) + "\n"
         + f"ninja -C _build -j {jobs}\n"
         + "DESTDIR=/inst meson install -C _build --no-rebuild\n"
@@ -429,7 +471,9 @@ def base_script(arch: Arch, mesa: MesaSource, jobs: int) -> str:
     """Stage 2 (Debian 12, amd64): Mesa and SDL2 cross builds, library extraction,
     ld.so.cache.
 
-    Volumes: /src (distfiles), /work (cache/glibc/<debarch>/work), /tools (stage 1, arm64).
+    Volumes: /src (distfiles), /patches (aports/mesa), /work (cache/glibc/<debarch>/work),
+    /tools (stage 1, arm64). Mesa is the tarball of aports/mesa with its patch series, in
+    order (the same tree as the console images).
     Output: /work/stage/opt/lume-glibc/ (the base tree) and /work/packages.tsv.
     """
     a, t = arch.debarch, arch.triplet
@@ -452,6 +496,7 @@ def base_script(arch: Arch, mesa: MesaSource, jobs: int) -> str:
         + f"tar -xJf /src/{mesa.tarball} -C /work/build\n"
         + "cat > /work/cross.ini <<'EOF'\n" + cross_file(arch) + "EOF\n"
         + f"cd /work/build/mesa-{mesa.version}\n"
+        + patch_commands(mesa)
         + "meson setup _build --cross-file /work/cross.ini " + _q(mesa_options(arch)) + "\n"
         + f"ninja -C _build -j {jobs}\n"
         + "DESTDIR=/work/mesa meson install -C _build --no-rebuild --strip\n"
@@ -646,6 +691,7 @@ def manifest_text(arch: Arch, mesa: MesaSource, glibc: str, packages: list[Packa
         f"suite={SUITE}",
         f"glibc={glibc}",
         f"mesa={mesa.version} gallium={arch.gallium},kmsro llvm=no",
+        "mesa_patches=" + " ".join(name for name, _ in mesa.patches),
         f"sdl2={SDL2_VERSION} sha512={SDL2_SHA512}",
         f"sdl2_options={' '.join(SDL2_OPTIONS)}",
         f"squashfs=glibc-{arch.debarch}.squashfs",
@@ -707,15 +753,17 @@ def build_glibc_base(debarch: str, cache: Path | None = None,
     cache = Path(cache) if cache is not None else cache_dir()
     mesa = mesa_source()
     distfile = _distfile(cache, mesa)
+    check_patches(mesa)
     _sdl2_distfile(distfile.parent)
     n = jobs.jobs()
     work = ensure_dir(arch_dir(cache, debarch) / "work")
-    volumes = {distfile.parent: "/src", work: "/work"}
+    volumes = {distfile.parent: "/src", MESA_APORT: PATCHES_GUEST, work: "/work"}
 
     if arch.gallium == "panfrost":
         tools = ensure_dir(tools_dir(cache))
         Container(image=TOOLS_IMAGE, platform="linux/amd64",
-                  volumes={distfile.parent: "/src", tools: "/tools"}).sh(
+                  volumes={distfile.parent: "/src", MESA_APORT: PATCHES_GUEST,
+                           tools: "/tools"}).sh(
             tools_script(mesa, n))
         volumes[tools] = "/tools"
 

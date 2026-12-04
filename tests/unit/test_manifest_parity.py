@@ -4,8 +4,8 @@ the same userland.
 Reads the latest archived images: out/images/vm/latest/manifest.txt and, for the two
 systems of the console image, out/images/console/latest/manifest-<layer>.txt; skipped
 when one is missing. Only the hardware layer may differ: the kernel and the packages of
-board/<layer>/hw-packages.txt (with their dependencies), and Mesa, which on the VM is the
-local virgl build (aports/mesa, x86_64 only) instead of Alpine's.
+board/<layer>/hw-packages.txt (with their dependencies). Mesa is the project's build on every
+target (aports/mesa, lume-gpu D2: the drivers differ per architecture, the version does not).
 """
 
 import json
@@ -15,9 +15,6 @@ import pytest
 
 from lume_tool import packages
 from lume_tool.paths import REPO_ROOT, out_dir
-
-# the VM's Mesa is the local build with virgl (aports/mesa, arch x86_64)
-HW_VARIANTS = re.compile(r"^mesa(-.*)?$")
 
 
 def _targets() -> tuple[str, ...]:
@@ -55,9 +52,11 @@ def _listed(path) -> list[str]:
             if line.split("#", 1)[0].strip()]
 
 
-def test_mesa_variant_is_only_on_the_vm():
+def test_mesa_is_the_local_build_on_every_target():
+    # lume-gpu 3.1: one aport for the vm and both consoles, compared like any arch fragment
     apkbuild = (REPO_ROOT / "aports/mesa/APKBUILD").read_text()
-    assert re.search(r'^arch="x86_64"$', apkbuild, re.M)
+    assert re.search(r'^arch="x86_64 armv7 aarch64"$', apkbuild, re.M)
+    assert _arch_fragment("mesa")
 
 
 def _arch_fragment(name: str) -> bool:
@@ -73,8 +72,6 @@ def test_userland_packages_match_in_name_and_version():
     for name in _listed(REPO_ROOT / "rootfs/packages.txt"):
         versions = {t: m.get(name) for t, m in manifests.items()}
         assert all(versions.values()), f"{name} missing: {versions}"
-        if HW_VARIANTS.match(name):
-            continue
         if _arch_fragment(name):
             versions = {t: re.sub(r"-r\d+$", "", v) for t, v in versions.items()}
         assert len(set(versions.values())) == 1, f"{name} differs: {versions}"

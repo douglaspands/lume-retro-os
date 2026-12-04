@@ -57,7 +57,7 @@ export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 #  - R36S: Vulkan (psp-n64-portmaster 2.15, the user, 2026-12-03): measured against OpenGL ES,
 #    a heavy game went from 15 to 25 fps, the render thread from 77% to 8% of a core. Mesa's
 #    PanVK refuses the Mali-G31 (Bifrost v7, "not well-tested") unless asked, and finds the
-#    screen only with mesa-panvk-lume's patch;
+#    screen only with the patch lume-gpu-0001 of the project's Mesa (mesa-vulkan-panfrost);
 #  - GA36 (and any other board): OpenGL ES, the Mali-400 has no Vulkan.
 if [ "$(cat "${LUME_BOARD_FILE:-/etc/lume/board}" 2>/dev/null)" = r36s ]; then
 	export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
