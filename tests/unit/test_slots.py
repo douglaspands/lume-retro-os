@@ -258,6 +258,9 @@ def test_slots_toml_groups():
     assert groups.group_of("retroarch") == "runtime"
     assert groups.group_of("libretro-snes9x2005-plus") == "runtime"     # the cores stay here (P-80)
     assert groups.group_of("mesa-dri-gallium") == "runtime"
+    # the project's Mesa (lume-gpu 3.1): the R36S's PanVK and its loader with the rest of video
+    assert groups.group_of("mesa-vulkan-panfrost") == "runtime"
+    assert groups.group_of("vulkan-loader") == "runtime"
     assert groups.group_of("sdl2") == "runtime"
     assert groups.group_of("lume-launcher") == "lume"
     assert groups.group_of("lume-bootsel") == "lume"

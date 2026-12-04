@@ -15,8 +15,11 @@ default = "base"
 
 [groups]
 # RetroArch and the cores (a core-<name> slot per core is P-80), the PSP emulator (the PPSSPP
-# standalone app, psp-n64-portmaster D9), video (mesa, DRM, SDL),
-# audio (ALSA) and the runner of the launcher (LÖVE) with the libraries only they use
+# standalone app, psp-n64-portmaster D9), video (the project's Mesa with the R36S's
+# mesa-vulkan-panfrost, DRM, SDL), audio (ALSA) and the runner of the launcher (LÖVE) with the
+# libraries only they use. llvm*-libs and spirv-tools came with Alpine's Mesa; the project's
+# Mesa links neither on the consoles (lume-gpu D2); they stay named so a package that still
+# pulls them keeps its slot (and libLLVM in a console slot is a bug of lume-gpu 3.2)
 runtime = [
     "retroarch",
     "retroarch-*",

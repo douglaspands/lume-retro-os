@@ -10,7 +10,9 @@ eudev
 eudev-openrc
 tzdata
 
-# Vídeo (KMS/DRM + GLES)
+# Video (KMS/DRM + GLES): the project's Mesa on every target (aports/mesa, lume-gpu D2): lima
+# on the GA36, panfrost on the R36S, llvmpipe and virgl on the vm; no LLVM on the consoles. The
+# R36S's Vulkan driver (mesa-vulkan-panfrost) is in board/r36s/hw-packages.txt
 mesa-dri-gallium
 mesa-egl
 mesa-gles

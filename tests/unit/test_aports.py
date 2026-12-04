@@ -19,12 +19,6 @@ def _apkbuild(name: str) -> str:
     return (REPO_ROOT / "aports" / name / "APKBUILD").read_text()
 
 
-def test_mesa_only_for_vm():
-    assert "mesa" in local_aports(get_target("vm"))
-    assert "mesa" not in local_aports(get_target("r36s"))
-    assert "mesa" not in local_aports(get_target("ga36"))
-
-
 def test_cores_for_all_targets():
     for t in ("vm", "r36s", "ga36"):
         assert "libretro-pcsx-rearmed" in local_aports(get_target(t))
@@ -199,32 +193,185 @@ def test_ppsspp_vulkan_only_on_aarch64(tmp_path, carch):
         lines = (REPO_ROOT / f"board/{board}/hw-packages.txt").read_text().splitlines()
         return [ln.strip() for ln in lines if ln.strip() and not ln.startswith("#")]
     r36s, ga36 = packages("r36s"), packages("ga36")
-    assert {"vulkan-loader", "mesa-panvk-lume"} <= set(r36s)
-    assert "mesa-vulkan-panfrost" not in r36s    # Alpine's PanVK finds no display (2.15)
-    assert not {"vulkan-loader", "mesa-panvk-lume"} & set(ga36)
+    # PanVK from the project's Mesa (lume-gpu 3.1), with the display-device patch
+    # (lume-gpu-0001, formerly the mesa-panvk-lume aport of psp-n64-portmaster 2.15)
+    assert {"vulkan-loader", "mesa-vulkan-panfrost"} <= set(r36s)
+    assert not {"vulkan-loader", "mesa-vulkan-panfrost"} & set(ga36)
 
 
-def test_panvk_lume_aport():
-    # 2.15: PanVK alone, the image's Mesa version, the display-device patch, only the driver
-    # and its ICD file in the package
-    text = _apkbuild("mesa-panvk-lume")
-    mesa = _apkbuild("mesa")
-    version = re.search(r"^pkgver=(\S+)$", mesa, re.M).group(1)
-    assert re.search(rf"^pkgver={re.escape(version)}$", text, re.M)
-    assert re.search(r'^arch="aarch64"$', text, re.M)
-    for flag in ("-Dvulkan-drivers=panfrost", "-Dgallium-drivers= ", "-Dplatforms= ",
-                 "-Dmesa-clc=enabled"):
-        assert flag in text, flag
-    assert re.search(r'^replaces="mesa-vulkan-panfrost"$', text, re.M)
-    folder = REPO_ROOT / "aports/mesa-panvk-lume"
-    sums = dict((n, h) for h, n in re.findall(r"^([0-9a-f]{128})  (\S+)$", text, re.M))
-    patch = "0001-panvk-display-device-for-khr-display.patch"
-    assert hashlib.sha512((folder / patch).read_bytes()).hexdigest() == sums[patch]
-    assert sums[f"mesa-{version}.tar.xz"] == re.search(
-        rf"^([0-9a-f]{{128}})  mesa-{re.escape(version)}\.tar\.xz$", mesa, re.M).group(1)
-    package = text.split("package() {", 1)[1]
-    assert "usr/lib/libvulkan_panfrost.so" in package
-    assert "usr/share/vulkan/icd.d/panfrost_icd.aarch64.json" in package
+# --- Mesa: the project's Mesa on every target (lume-gpu D2, task 3.1) ---
+
+MESA_ALPINE_PATCHES = ["23575.patch", "riscv64-tls.patch", "llvm22-armhf.patch"]
+# the vm's meson options before lume-gpu: its driver set and behaviour stay the same
+MESA_VM_OPTIONS = {
+    "-Db_ndebug=true", "-Db_lto=false", "-Dallow-kcmp=enabled", "-Dexpat=enabled",
+    "-Dshader-cache=enabled", "-Dxmlconfig=enabled", "-Dzstd=enabled",
+    "-Dbackend_max_links=2", "-Dbuild-tests=false", "-Ddri-drivers-path=/usr/lib/dri",
+    "-Dgallium-drivers=llvmpipe,virgl", "-Dvulkan-drivers=", "-Dplatforms=",
+    "-Dllvm=enabled", "-Dshared-llvm=enabled", "-Dgbm=enabled", "-Dglx=disabled",
+    "-Dopengl=true", "-Dgles1=disabled", "-Dgles2=enabled", "-Degl=enabled",
+    "-Dgallium-rusticl=false", "-Dgallium-va=disabled", "-Dvideo-codecs=",
+}
+MESA_CLC_TARGETS = ["src/compiler/clc/mesa_clc", "src/compiler/spirv/vtn_bindgen2",
+                    "src/panfrost/clc/panfrost_compile"]
+
+
+def _mesa_run(tmp_path, carch: str, body: str) -> str:
+    """Source the Mesa APKBUILD for CARCH (srcdir in tmp_path) and run `body`; stdout."""
+    script = f'srcdir="{tmp_path}/src"\n. "$1"\n' + body
+    out = subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports/mesa/APKBUILD")],
+                         env={"CARCH": carch, "PATH": f"{tmp_path}/bin:/usr/bin:/bin"},
+                         capture_output=True, text=True, check=True)
+    return out.stdout
+
+
+def _mesa_build(tmp_path, carch: str) -> list[list[str]]:
+    """Run build() of the Mesa aport with fake abuild-meson and meson; the calls, in order."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls"
+    for tool in ("abuild-meson", "meson"):
+        stub = bin_dir / tool
+        stub.write_text(f'#!/bin/sh\nprintf "%s" "{tool}" >> "{log}"\n'
+                        f'for a in "$@"; do printf "\\037%s" "$a" >> "{log}"; done\n'
+                        f'echo >> "{log}"\n')
+        stub.chmod(0o755)
+    _mesa_run(tmp_path, carch, 'mkdir -p "$builddir"\ncd "$builddir"\nbuild\n')
+    return [line.split("\x1f") for line in log.read_text().splitlines()]
+
+
+def _setup_options(call: list[str]) -> list[str]:
+    assert call[0] == "abuild-meson" and call[-2] == "."
+    return call[1:-2]
+
+
+def test_mesa_for_every_target():
+    text = _apkbuild("mesa")
+    assert re.search(r'^arch="x86_64 armv7 aarch64"$', text, re.M)
+    for t in ("vm", "r36s", "ga36"):
+        assert "mesa" in local_aports(get_target(t))
+    # the local repository wins over Alpine's mesa (26.1.6-r0 in v3.24)
+    assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 100
+    assert not (REPO_ROOT / "aports/mesa-panvk-lume").exists()
+
+
+def test_mesa_vm_keeps_its_set(tmp_path):
+    calls = _mesa_build(tmp_path, "x86_64")
+    setups = [c for c in calls if c[0] == "abuild-meson"]
+    assert len(setups) == 1 and setups[0][-1] == "output"
+    assert set(_setup_options(setups[0])) == MESA_VM_OPTIONS
+    assert calls[-1] == ["meson", "compile", "-C", "output"]
+
+
+@pytest.mark.parametrize("carch,gallium,vulkan", [("armv7", "lima", ""),
+                                                  ("aarch64", "panfrost", "panfrost")])
+def test_mesa_console_drivers_without_llvm(tmp_path, carch, gallium, vulkan):
+    calls = _mesa_build(tmp_path, carch)
+    main = next(c for c in calls if c[0] == "abuild-meson" and c[-1] == "output")
+    opts = _setup_options(main)
+    assert len(opts) == len(set(opts))
+    # one gallium driver (kmsro is enabled by meson with it); PanVK only on aarch64
+    assert [o for o in opts if o.startswith("-Dgallium-drivers=")] == [f"-Dgallium-drivers={gallium}"]
+    assert [o for o in opts if o.startswith("-Dvulkan-drivers=")] == [f"-Dvulkan-drivers={vulkan}"]
+    for o in ("-Dllvm=disabled", "-Dshared-llvm=disabled", "-Ddraw-use-llvm=false",
+              "-Dspirv-tools=disabled", "-Dplatforms=", "-Dglx=disabled", "-Degl=enabled",
+              "-Dgbm=enabled", "-Dgles2=enabled", "-Dgallium-rusticl=false"):
+        assert o in opts, o
+    assert not [o for o in opts if "llvmpipe" in o or "virgl" in o or o == "-Dllvm=enabled"]
+    # the rest is the vm's, so the consoles and the vm differ only in drivers and LLVM
+    common = {o for o in MESA_VM_OPTIONS
+              if not o.startswith(("-Dgallium-drivers=", "-Dvulkan-drivers=", "-Dllvm=",
+                                   "-Dshared-llvm="))}
+    assert common <= set(opts)
+    assert calls[-1] == ["meson", "compile", "-C", "output"]
+
+
+def test_mesa_armv7_needs_no_clc_programs(tmp_path):
+    calls = _mesa_build(tmp_path, "armv7")
+    assert [c for c in calls if c[0] == "abuild-meson"][0][-1] == "output"
+    assert not [c for c in calls if "output-clc" in c]
+    opts = _setup_options(calls[0])
+    assert not [o for o in opts if "clc" in o or "precomp" in o]
+
+
+def test_mesa_aarch64_host_programs_first(tmp_path):
+    # panfrost and PanVK precompile OpenCL C shaders: mesa_clc, vtn_bindgen2 and
+    # panfrost_compile (LLVM, build time only) come first from the same tree, then the
+    # packaged build takes them as system programs, without LLVM
+    calls = _mesa_build(tmp_path, "aarch64")
+    clc = _setup_options(calls[0])
+    assert calls[0][-1] == "output-clc"
+    assert {"-Dllvm=enabled", "-Dmesa-clc=enabled", "-Dprecomp-compiler=enabled",
+            "-Dvulkan-drivers=panfrost", "-Dgallium-drivers="} <= set(clc)
+    assert calls[1] == ["meson", "compile", "-C", "output-clc", *MESA_CLC_TARGETS]
+    main = _setup_options(calls[2])
+    assert calls[2][-1] == "output"
+    assert {"-Dmesa-clc=system", "-Dprecomp-compiler=system"} <= set(main)
+    links = tmp_path / "src/clc-bin"
+    builddir = tmp_path / "src/mesa-26.1.6"
+    for target in MESA_CLC_TARGETS:
+        link = links / target.rsplit("/", 1)[1]
+        assert link.is_symlink() and link.readlink() == builddir / "output-clc" / target
+
+
+@pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
+def test_mesa_llvm_only_where_it_belongs(tmp_path, carch):
+    out = _mesa_run(tmp_path, carch, 'echo "$makedepends"\necho "--"\necho $subpackages\n')
+    makedepends, subpackages = out.split("--\n")
+    makedepends = set(makedepends.split())
+    llvm = {"llvm22-dev", "clang22-dev", "libclc-dev", "spirv-llvm-translator-dev"}
+    # x86_64: llvmpipe; aarch64: the build-time host programs only; armv7: nothing of LLVM
+    expected = {"x86_64": {"llvm22-dev"}, "armv7": set(), "aarch64": llvm}[carch]
+    assert makedepends & llvm == expected
+    names = [s.split(":")[0] for s in subpackages.split()]
+    assert names[:4] == ["mesa-dri-gallium", "mesa-egl", "mesa-gles", "mesa-gbm"]
+    # the Vulkan driver only on the R36S's architecture; the Mali-400 has no Vulkan
+    assert ("mesa-vulkan-panfrost" in names) is (carch == "aarch64")
+    assert len(names) == 4 + (carch == "aarch64")
+
+
+def test_mesa_packages_never_link_llvm():
+    text = _apkbuild("mesa")
+    vulkan = text.split("_vulkan_panfrost() {", 1)[1].split("\n}", 1)[0]
+    assert "amove usr/lib/libvulkan_panfrost.so" in vulkan
+    assert "amove usr/share/vulkan/icd.d/panfrost_icd.*.json" in vulkan
+    # the host programs stay in their build folder: only the packaged build is installed
+    package = text.split("package() {", 1)[1].split("\n}", 1)[0]
+    assert "-C output\n" in package and "output-clc" not in package
+
+
+def test_mesa_patch_series():
+    # the pinned tarball, Alpine's patches, then the project's numbered lume-gpu series
+    text = _apkbuild("mesa")
+    folder = REPO_ROOT / "aports/mesa"
+    source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
+    assert source[0] == "https://mesa.freedesktop.org/archive/mesa-${pkgver/_/-}.tar.xz"
+    patches = source[1:]
+    assert patches[:len(MESA_ALPINE_PATCHES)] == MESA_ALPINE_PATCHES
+    lume = patches[len(MESA_ALPINE_PATCHES):]
+    assert lume, "the lume-gpu series starts with the PanVK display device"
+    for i, name in enumerate(lume, start=1):
+        assert re.fullmatch(rf"lume-gpu-{i:04d}-[a-z0-9-]+\.patch", name), name
+    assert lume[0] == "lume-gpu-0001-panvk-display-device-for-khr-display.patch"
+    assert sorted(p.name for p in folder.iterdir()) == sorted(["APKBUILD", *patches])
+    # one sha512 per source, in the source order; the tarball's is the pinned one
+    sums = re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
+    assert [n for _, n in sums] == ["mesa-26.1.6.tar.xz", *patches]
+    assert all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
+    assert sums[0][0].startswith("6746b73f5b87e8ff")
+    for h, p in sums[1:]:
+        assert hashlib.sha512((folder / p).read_bytes()).hexdigest() == h, p
+
+
+def test_mesa_panvk_display_patch():
+    # lume-gpu-0001: VK_KHR_display gets the KMS device of the display (rockchip-drm on the
+    # RK3326, another DRM device than panfrost), as v3dv does; only PanVK's WSI is touched
+    patch = (REPO_ROOT / "aports/mesa/lume-gpu-0001-panvk-display-device-for-khr-display.patch"
+             ).read_text()
+    assert re.findall(r"^\+\+\+ (\S+)$", patch, re.M) == [
+        "b/src/panfrost/vulkan/panvk_physical_device.h", "b/src/panfrost/vulkan/panvk_wsi.c"]
+    assert "panvk_find_display_fd" in patch and "DRM_MODE_CONNECTED" in patch
+    assert "physical_device->display_fd," in patch
 
 
 @pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
