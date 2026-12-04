@@ -54,7 +54,8 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 4.10 | 4.9 | CPU, ARCH:armv7, GA36, USUARIO | PR | — | 12 |
 | 6.1 | 4.8, 4.10, 5.10 | R36S, GA36, USUARIO | PR | — | 13 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-04 (como propostos: 15 opus, 5 sonnet). Cada onda
+ainda é mostrada antes de começar, como manda a regra.
 
 ```
 placar     1.1 ──┬── 1.2 ──┬── 1.5 ─────────────────────┐
