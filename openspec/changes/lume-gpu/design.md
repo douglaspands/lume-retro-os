@@ -79,6 +79,14 @@ LLVM nos dois (resolve o P-59 de passagem). A `vm` mantém o conjunto dela (`llv
 fonte é o tarball do Mesa com o checksum fixado; os patches do projeto entram como
 `lume-gpu-NNNN-<assunto>.patch` em ordem. O `pkgrel` alto faz o repositório local vencer o Alpine,
 e a base glibc compila a mesma árvore com os mesmos patches.
+**Atualização (2026-12-04, tarefa 3.1):** o Mesa 26 não compila o `panfrost` nem o PanVK sem o
+compilador de kernels CLC, que exige o LLVM. No aarch64 o aport faz então duas etapas dentro do
+container podman do build: a primeira, com o LLVM, gera só as ferramentas `mesa_clc`,
+`vtn_bindgen2` e `panfrost_compile` (a partir da mesma árvore com os patches, porque um patch do
+compilador da Bifrost muda o que o `panfrost_compile` produz); a segunda compila o Mesa empacotado
+com `-Dllvm=disabled` usando essas ferramentas. O LLVM fica só no container do build, nunca na
+imagem nem no PC; o armv7 não usa o LLVM em nada. Decisão do usuário: no build, a ferramenta que
+garantir a melhor performance, sempre pelo podman.
 *Alternativas:* um aport separado (`mesa-lume`), descartado por conflito de nomes de pacote e de
 arquivos com o Mesa do Alpine; um fork git do Mesa, descartado pela regra das mudanças como
 patches; continuar no Mesa do Alpine, descartado porque não aceita patches nem tira o LLVM.
