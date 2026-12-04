@@ -1,0 +1,38 @@
+# Lume Retro OS local package (test only, NEVER in an image: not in rootfs/packages.txt nor in
+# any board list). mimalloc for the A/B of lume-gpu 5.3 (D11 item 3): the bench runner preloads
+# libmimalloc.so into the game (LUME_BENCH_PRELOAD, see ppsspp-run) against musl's malloc.
+# Alpine ships the same release as mimalloc2 (community), but this one is pinned by the project
+# and built as the plain release (insecure, no guard pages) that upstream measures for speed.
+# MI_NO_OPT_ARCH=ON: no -march=native, the same binary runs on every core of the architecture.
+# The tarball sha512 is the one of Alpine's mimalloc2 2.5.2 and was checked on the download.
+pkgname=mimalloc
+pkgver=2.5.2
+pkgrel=0
+pkgdesc="A compact general purpose allocator (A/B preload, test only)"
+url="https://github.com/microsoft/mimalloc"
+arch="armv7 aarch64"
+license="MIT"
+makedepends="cmake samurai"
+source="$pkgname-$pkgver.tar.gz::https://github.com/microsoft/mimalloc/archive/v$pkgver.tar.gz"
+options="!check" # Not run: the A/B on the device is the test
+
+build() {
+	# https://github.com/microsoft/mimalloc/issues/597
+	export CFLAGS="$CFLAGS -D__USE_ISOC11"
+	cmake -B out -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DMI_INSTALL_TOPLEVEL=ON \
+		-DMI_SECURE=OFF \
+		-DMI_NO_OPT_ARCH=ON \
+		-DMI_BUILD_TESTS=OFF
+	cmake --build out
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install out
+	rm -f "$pkgdir"/usr/lib/*.o
+}
+sha512sums="
+c5031a268fd41cfd3b1f0f5a156d7c0923f37f3276511a1794dcc50bd6347eaa04be335600fcbd678783a8c820f09b9d118f23b9d724805532174dacf1cba57c  mimalloc-2.5.2.tar.gz
+"

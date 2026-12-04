@@ -574,3 +574,24 @@ def test_parallel_n64_factory_options():
     # the folder is the library_name the core reports, also the corename of its .info
     corenames = (REPO_ROOT / "tests/fixtures/libretro-corenames.txt").read_text()
     assert 'parallel_n64 = "ParaLLEl N64"' in corenames
+
+
+def test_mimalloc_aport_is_pinned_and_never_in_an_image():
+    # lume-gpu 5.3 (D11 item 3): an A/B preload, test only
+    text = _apkbuild("mimalloc")
+    assert re.search(r'^pkgver=2\.5\.2$', text, re.M)
+    assert re.search(r'^arch="armv7 aarch64"$', text, re.M)
+    assert "github.com/microsoft/mimalloc/archive/v$pkgver.tar.gz" in text
+    sums = re.findall(r"^([0-9a-f]{128})  (\S+)$", text, re.M)
+    assert sums == [(sums[0][0], "mimalloc-2.5.2.tar.gz")]
+    assert "-DMI_NO_OPT_ARCH=ON" in text and "-DMI_SECURE=OFF" in text
+    for t in ("r36s", "ga36"):
+        assert "mimalloc" in local_aports(get_target(t))
+    # in no package list of the images, nor as a dependency of a local aport
+    lists = [REPO_ROOT / "rootfs/packages.txt", *(REPO_ROOT / "board").glob("*/*packages*.txt")]
+    for path in lists:
+        assert "mimalloc" not in path.read_text().split(), path
+    for apkbuild in (REPO_ROOT / "aports").glob("*/APKBUILD"):
+        if apkbuild.parent.name != "mimalloc":
+            assert not re.search(r"^\s*(depends|makedepends)=.*\bmimalloc\b", apkbuild.read_text(),
+                                 re.M), apkbuild

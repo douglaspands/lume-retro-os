@@ -19,7 +19,7 @@
 #
 # usage: ppsspp-run GAME
 # LUME_PPSSPP_DIR (the app's folder), LUME_PPSSPP_FACTORY (the factory ini), LUME_SAVES
-# (/storage/saves), LUME_PERSONA (lume-persona), LUME_BOARD_FILE (/etc/lume/board) change for
+# (/storage/saves), LUME_BENCH_PRELOAD_FILE, LUME_MIMALLOC_LIB, LUME_PERSONA (lume-persona), LUME_BOARD_FILE (/etc/lume/board) change for
 # the tests.
 set -u
 
@@ -79,6 +79,18 @@ fi
 # the ports' line for the persona maps by label; PPSSPP's own database (ppsspp-standalone)
 # maps the persona by position, as the user chose. Whatever the session left is dropped.
 unset SDL_GAMECONTROLLERCONFIG SDL_GAMECONTROLLERCONFIG_FILE
+
+# A/B of the allocator (lume-gpu 5.3): only `lume bench run` asks for mimalloc, either with
+# LUME_BENCH_PRELOAD=mimalloc in the environment or with "mimalloc" in the run-scoped file
+# /run/lume/bench/preload (gone with the run, and on every boot). A normal launch has neither,
+# and without the library (it is not in the image) nothing is preloaded.
+want="${LUME_BENCH_PRELOAD:-}"
+[ -n "$want" ] || want="$(cat "${LUME_BENCH_PRELOAD_FILE:-/run/lume/bench/preload}" 2>/dev/null)"
+MIMALLOC="${LUME_MIMALLOC_LIB:-/usr/lib/libmimalloc.so}"
+if [ "$want" = mimalloc ] && [ -f "$MIMALLOC" ]; then
+	export LD_PRELOAD="$MIMALLOC"
+	echo "ppsspp-run: bench preload $MIMALLOC" >&2
+fi
 
 cd "$APP" || exit 1
 set -- ./PPSSPPSDL --fullscreen "$rom"

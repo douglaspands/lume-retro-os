@@ -25,6 +25,7 @@ runtime = [
     "retroarch-*",
     "libretro-*",
     "ppsspp-standalone",
+    "mimalloc",     # test-only A/B preload (lume-gpu 5.3): never installed in an image
     "mesa",
     "mesa-*",
     "vulkan-loader",
