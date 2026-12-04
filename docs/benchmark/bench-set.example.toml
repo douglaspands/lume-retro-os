@@ -1,0 +1,25 @@
+# FICTITIOUS example of the bench set (schema in src/lume_tool/bench_formats.py).
+# The real file is var/lume-gpu/bench-set.toml (out of git). Ids are made-up opaque hex
+# values; the mapping from id to a real game stays only in the user's private notes.
+
+schema_version = 1
+
+[[entry]]
+id = "00000000a1"
+class = "ps1"
+weight = "heavy"
+segment = "demo"
+warmup_s = 10
+measure_s = 60
+
+[[entry]]
+id = "00000000a2"
+class = "ps1"
+weight = "control"
+segment = "scene"
+
+[[entry]]
+id = "00000000b1"
+class = "2d"
+weight = "control"
+segment = "savestate"
