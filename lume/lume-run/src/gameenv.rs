@@ -3,7 +3,10 @@
 //! - `LANG` and `LANGUAGE` of the launcher's language (`settings.toml`, read for every game);
 //! - `TZ=:<zoneinfo>/<zone of /etc/timezone>`, as lume-logd does, only when the zone file
 //!   exists;
-//! - the runner's variables (`env=` lines of the launch file), last: they win over the above.
+//! - the runner's variables (`env=` lines of the launch file), last: they win over the above;
+//! - the GPU shader capture (lume-gpu 4.2, D4), only while the bench runner's switch file
+//!   `$LUME_RUN/gpu-capture` exists (see `capture`). The capture variables are never taken
+//!   from the inherited environment nor from a runner, so a normal launch never captures.
 //!
 //! `LC_ALL` is never added: musl without musl-locales keeps English messages and the `.`
 //! decimal point, so logs and scripts that read command output do not change.
@@ -40,9 +43,56 @@ pub fn zone_tz(tz_file: &Path, zoneinfo: &Path) -> Option<String> {
     file.is_file().then(|| format!(":{}", file.display()))
 }
 
+/// Variables only the GPU capture switch sets: Mesa's GLES capture (`MESA_SHADER_CAPTURE_PATH`,
+/// one `.shader_test` per linked program) and the Fossilize layer (`FOSSILIZE=1` loads the
+/// implicit layer, `FOSSILIZE_DUMP_PATH` is the prefix of its `.foz` databases).
+const CAPTURE_VARS: [&[u8]; 3] = [b"MESA_SHADER_CAPTURE_PATH", b"FOSSILIZE", b"FOSSILIZE_DUMP_PATH"];
+
+fn capture_var(name: &[u8]) -> bool {
+    CAPTURE_VARS.contains(&name)
+}
+
 /// Inherited variables the game environment drops (replaced by the system's own values).
 fn dropped(name: &[u8]) -> bool {
-    name == b"LANG" || name == b"LANGUAGE" || name == b"TZ" || name.starts_with(b"LC_")
+    name == b"LANG" || name == b"LANGUAGE" || name == b"TZ" || name.starts_with(b"LC_") || capture_var(name)
+}
+
+/// The capture variables while the bench runner's switch file exists (lume-gpu 4.2).
+///
+/// The switch holds one line: the absolute capture folder the runner made for the segment,
+/// writable by the game user. `<folder>/gles` turns on Mesa's GLES capture; `<folder>/vulkan`
+/// turns on the Fossilize layer, and only when its implicit layer manifest is installed in one
+/// of `layer_dirs` (no layer: no Vulkan variable at all). A missing switch, a relative path, a
+/// `..`, an odd character or a missing folder gives nothing.
+pub fn capture(switch: &Path, layer_dirs: &[PathBuf]) -> Vec<(String, String)> {
+    let Ok(text) = std::fs::read_to_string(switch) else { return Vec::new() };
+    let dir = text.lines().next().unwrap_or("").trim();
+    let safe = dir.starts_with('/')
+        && dir.chars().all(|c| c.is_ascii_alphanumeric() || "/_.-".contains(c))
+        && !dir.split('/').any(|p| p == "..");
+    if !safe || !Path::new(dir).is_dir() {
+        return Vec::new();
+    }
+    let dir = Path::new(dir);
+    let mut vars = Vec::new();
+    let gles = dir.join("gles");
+    if gles.is_dir() {
+        vars.push(("MESA_SHADER_CAPTURE_PATH".to_string(), gles.display().to_string()));
+    }
+    let vulkan = dir.join("vulkan");
+    if vulkan.is_dir() && fossilize_layer(layer_dirs) {
+        vars.push(("FOSSILIZE".to_string(), "1".to_string()));
+        vars.push(("FOSSILIZE_DUMP_PATH".to_string(), vulkan.join("capture").display().to_string()));
+    }
+    vars
+}
+
+/// True when a Fossilize implicit layer manifest (`*fossilize*.json`) is in one of `dirs`.
+fn fossilize_layer(dirs: &[PathBuf]) -> bool {
+    dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().any(|e| {
+        let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+        n.contains("fossilize") && n.ends_with(".json")
+    })
 }
 
 fn set(env: &mut Vec<Var>, name: &[u8], value: &[u8]) {
@@ -68,7 +118,19 @@ pub fn build(inherited: impl IntoIterator<Item = (OsString, OsString)>, lang: &s
         set(&mut env, b"TZ", tz.as_bytes());
     }
     for (k, v) in runner {
-        set(&mut env, k.as_bytes(), v.as_bytes());
+        if !capture_var(k.as_bytes()) {
+            set(&mut env, k.as_bytes(), v.as_bytes());
+        }
+    }
+    env
+}
+
+/// `build` plus the capture variables of the switch (pure apart from reading the switch).
+pub fn with_capture(mut env: Vec<Var>, capture: &[(String, String)]) -> Vec<Var> {
+    for (k, v) in capture {
+        if capture_var(k.as_bytes()) {
+            set(&mut env, k.as_bytes(), v.as_bytes());
+        }
     }
     env
 }
@@ -82,7 +144,12 @@ fn env_path(var: &str, default: &str) -> PathBuf {
 pub fn for_game(runner: &[(String, String)]) -> Vec<Var> {
     let lang = lume_core::gametext::language(&lume_core::paths::card());
     let tz = zone_tz(&env_path("TIMEZONE_FILE", "/etc/timezone"), &env_path("ZONEINFO_DIR", "/usr/share/zoneinfo"));
-    build(std::env::vars_os(), &lang, tz.as_deref(), runner)
+    let env = build(std::env::vars_os(), &lang, tz.as_deref(), runner);
+    // the Vulkan implicit layer folders the loader reads (LUME_VK_LAYER_DIRS for the tests)
+    let layers = std::env::var("LUME_VK_LAYER_DIRS")
+        .unwrap_or_else(|_| "/usr/share/vulkan/implicit_layer.d:/etc/vulkan/implicit_layer.d".to_string());
+    let layers: Vec<PathBuf> = layers.split(':').filter(|s| !s.is_empty()).map(PathBuf::from).collect();
+    with_capture(env, &capture(&env_path("LUME_RUN", "/run/lume").join("gpu-capture"), &layers))
 }
 
 /// The value of `name` in a built environment.
@@ -131,6 +198,57 @@ mod tests {
         let env = build(inh, "es", None, &[]);
         assert_eq!(text(&env, "TZ"), None);
         assert_eq!(text(&env, "LANG").as_deref(), Some("es_ES.UTF-8"));
+    }
+
+    #[test]
+    fn a_normal_launch_never_captures_shaders() {
+        // inherited or runner capture variables are dropped; no switch adds nothing
+        let inh = os(&[("PATH", "/bin"), ("MESA_SHADER_CAPTURE_PATH", "/tmp/x"), ("FOSSILIZE", "1"),
+                       ("FOSSILIZE_DUMP_PATH", "/tmp/y")]);
+        let runner = [("MESA_SHADER_CAPTURE_PATH".to_string(), "/tmp/z".to_string()), ("SDL_X".to_string(), "1".to_string())];
+        let env = build(inh, "en", None, &runner);
+        for v in ["MESA_SHADER_CAPTURE_PATH", "FOSSILIZE", "FOSSILIZE_DUMP_PATH"] {
+            assert_eq!(text(&env, v), None, "{v}");
+        }
+        assert_eq!(text(&env, "SDL_X").as_deref(), Some("1"));
+        let dir = std::env::temp_dir().join(format!("lume-run-capture-none-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(capture(&dir.join("gpu-capture"), &[]).is_empty());
+        // only capture variables are ever added by with_capture
+        let env = with_capture(env, &[("LD_PRELOAD".to_string(), "/x.so".to_string())]);
+        assert_eq!(text(&env, "LD_PRELOAD"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_bench_switch_turns_the_capture_on() {
+        let dir = std::env::temp_dir().join(format!("lume-run-capture-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cap = dir.join("cap");
+        std::fs::create_dir_all(cap.join("gles")).unwrap();
+        std::fs::create_dir_all(cap.join("vulkan")).unwrap();
+        std::fs::create_dir_all(dir.join("layers")).unwrap();
+        let switch = dir.join("gpu-capture");
+        std::fs::write(&switch, format!("{}\n", cap.display())).unwrap();
+        let layers = [dir.join("layers"), dir.join("missing")];
+        // GLES only while the Fossilize layer is not installed
+        let vars = capture(&switch, &layers);
+        assert_eq!(vars, vec![("MESA_SHADER_CAPTURE_PATH".to_string(), cap.join("gles").display().to_string())]);
+        std::fs::write(dir.join("layers/VkLayer_fossilize.json"), "{}").unwrap();
+        let vars = capture(&switch, &layers);
+        assert_eq!(vars.len(), 3);
+        let env = with_capture(build(os(&[("PATH", "/bin")]), "en", None, &[]), &vars);
+        assert_eq!(text(&env, "FOSSILIZE").as_deref(), Some("1"));
+        assert_eq!(text(&env, "FOSSILIZE_DUMP_PATH"), Some(cap.join("vulkan/capture").display().to_string()));
+        assert_eq!(text(&env, "MESA_SHADER_CAPTURE_PATH"), Some(cap.join("gles").display().to_string()));
+        // a bad switch gives nothing
+        for bad in ["relative/dir\n".to_string(), format!("{}/../cap\n", cap.display()), format!("{} x\n", cap.display()),
+                    format!("{}/none\n", cap.display()), "\n".to_string()] {
+            std::fs::write(&switch, &bad).unwrap();
+            assert!(capture(&switch, &layers).is_empty(), "{bad:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
