@@ -242,6 +242,10 @@ def _parser() -> argparse.ArgumentParser:
                         "lume_tool.vendor_dtb.default_sources() (the three public ones are "
                         "required, out/r36s-factory is used when it exists)")
 
+    from lume_tool import gpu_corpus  # lume-gpu 4.2: `lume gpu corpus import`
+
+    gpu_corpus.add_parser(sub)
+
     c = sub.add_parser("clean", help="free the space of build leftovers (dry run by default)")
     c.add_argument("--yes", action="store_true", help="remove (without it, only list)")
     c.add_argument("--keep", type=int, default=3, metavar="N",
@@ -406,6 +410,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.factory_inventory import main_factory
 
             return main_factory(args)
+        if args.command == "gpu":
+            from lume_tool.gpu_corpus import main_gpu
+
+            return main_gpu(args)
         if args.command == "eject":
             from lume_tool.flash import main_eject
 
