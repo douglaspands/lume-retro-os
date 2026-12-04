@@ -104,8 +104,9 @@ dois consoles, e o core libretro sai da imagem e do repositório.
 - **Limite do GA36** (medido em 2026-12-02 num jogo pesado de teste): na ação a emulação ocupa um
   núcleo inteiro a 1200 MHz (CPU), e o skinning na GPU piorou (7 contra 9 fps); o R36S é o alvo
   dos jogos pesados. Vulkan no R36S: nós 2.14 e 2.15 (pedido do usuário, 2026-12-02; o
-  `mesa-vulkan-panfrost` e o `vulkan-loader` do Alpine, o PPSSPP com os dois backends, trocados
-  pelo menu dele).
+  `mesa-vulkan-panfrost` e o `vulkan-loader`, o PPSSPP com os dois backends, trocados pelo menu
+  dele; desde a 3.1 da `lume-gpu`, o `mesa-vulkan-panfrost` vem do Mesa do projeto, o
+  `aports/mesa`, com o patch `lume-gpu-0001` que entrega ao PanVK o dispositivo KMS da tela).
 - **Energia:** a classe `heavy` continua pelo sistema `psp` (o launcher manda `game psp …`).
 - *Custo:* sem `GET_STATUS` do RetroArch, a medição de FPS vem do `lume-powerctl` (flips do KMS).
 
