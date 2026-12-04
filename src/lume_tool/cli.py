@@ -176,6 +176,10 @@ def _parser() -> argparse.ArgumentParser:
     pr.add_argument("--from-dir", type=Path, metavar="DIR",
                     help="read a local copy of ROMS/logs instead of the cable")
 
+    from lume_tool import factory_inventory  # `lume factory` (lume-gpu 1.3), self-contained
+
+    factory_inventory.add_parser(sub)
+
     e = sub.add_parser("eject", help="safely flush, unmount and power off the card")
     e.add_argument("device", help="whole card, e.g. /dev/sdc")
 
@@ -380,6 +384,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.power_report import main_power_report
 
             return main_power_report(args.since, args.console, args.host, args.from_dir)
+        if args.command == "factory":
+            from lume_tool.factory_inventory import main_factory
+
+            return main_factory(args)
         if args.command == "eject":
             from lume_tool.flash import main_eject
 
