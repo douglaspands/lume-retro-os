@@ -37,7 +37,7 @@ def builds_for(apkbuild: Path, arch: str) -> bool:
 def local_aports(target: Target | None = None) -> list[str]:
     """Packages in aports/ (each subdirectory with an APKBUILD), in a stable order.
 
-    With `target`, only those allowed by the APKBUILD arch= (the local mesa is x86_64 only).
+    With `target`, only those allowed by the APKBUILD arch= (lume-devmem is armv7 only).
     """
     found = sorted((REPO_ROOT / "aports").glob("*/APKBUILD"))
     return [p.parent.name for p in found

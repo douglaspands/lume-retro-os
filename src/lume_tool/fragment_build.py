@@ -10,7 +10,7 @@ The plan (pure, unit tested):
 
 - consoles: a noarch fragment reaches both consoles, an arch fragment the consoles whose
   architecture its APKBUILD builds for; `--console` keeps only that one. A fragment that
-  reaches none of them is refused (mesa is x86_64 only, a disabled aport has arch="").
+  reaches none of them is refused (an x86_64-only aport, a disabled aport has arch="").
 - packages: per console, the requested fragments that build for its arch and, transitively,
   every local aport of that arch whose makedepends name one of them (or a subpackage,
   `mesa-dev` -> mesa); in build order. The noarch ones are built once, before the consoles.
