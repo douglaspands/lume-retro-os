@@ -1,0 +1,155 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** CPU (um build pesado por vez, com a proteção de calor e o vigia
+`cache/tmp/tempwatch.py 300 85`), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO, MERGE.
+Outras changes ativas no branch `feature/lume-gpu` (herdadas da `feature/launcher-adjustments`):
+`psp-n64-portmaster` (a 2.15 dela usa o `mesa-panvk-lume`, que a 3.1 daqui absorve),
+`launcher-adjustments`, `lume-shaders` (depende do P-89, que a 4.9 ataca), `hide-clock`,
+`r36s-usb-proof`. Nenhum nó TREE nesta change.
+
+Decisões do usuário (2026-12-03): critério (b) por média de classe; Mesa próprio nos consoles sem
+LLVM; placar oficial no menor clock entre o Lume e o original (ganho acima do original em linha
+à parte); desempate no teto do painel pela energia e depois pela carga; 3 execuções, 10 s de
+aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume-gpu` mantido.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | AG | sonnet | 1 |
+| 3.1 | — | — | AG | opus | 1 |
+| 2.3 | — | USUARIO | PR | — | 1 |
+| 1.6 | — | — | PR | — | 1 |
+| 1.2 | 1.1 | — | AG | opus | 2 |
+| 1.3 | 1.1 | — | AG | opus | 2 |
+| 1.4 | 1.1 | — | AG | sonnet | 2 |
+| 4.2 | 1.1 | — | AG | opus | 2 |
+| 5.1 | — | — | AG | sonnet | 2 |
+| 5.3 | — | — | AG | sonnet | 2 |
+| 5.4 | — | — | AG | opus | 2 |
+| 3.2 | 3.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 2 |
+| 1.5 | 1.2, 1.4 | — | AG | opus | 3 |
+| 4.1 | 3.1 | — | AG | opus | 3 |
+| 4.5 | 3.1 | — | AG | opus | 3 |
+| 5.2 | — | — | AG | opus | 3 |
+| 5.5 | — | — | AG | opus | 3 |
+| 3.3 | 3.2 | R36S, GA36 | PR | — | 3 |
+| 2.1 | 1.3 | R36S, USUARIO | PR | — | 4 |
+| 2.2 | 1.3 | GA36, USUARIO | PR | — | 4 |
+| 5.6 | 5.2, 5.3, 5.4, 5.5, 4.5 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
+| 2.4 | 1.5, 2.1, 2.3, 3.3, 4.2, 5.1 | R36S, USUARIO | PR | — | 5 |
+| 3.4 | 3.3, 1.5 | R36S, GA36, USUARIO | PR | — | 5 |
+| 4.6 | 4.5, 5.6, 3.3 | R36S, GA36 | PR | — | 5 |
+| 2.5 | 1.5, 2.2, 2.3, 3.3, 4.2, 5.1 | GA36, USUARIO | PR | — | 6 |
+| 2.6 | 2.4, 2.5, 3.4 | — | PR | — | 7 |
+| 4.3 | 4.1 | USUARIO (licença do `malioc`) | AG | opus | 7 |
+| 5.7 | 2.1, 2.2 | — | AG | opus | 7 |
+| 4.4 | 4.1, 4.3, 1.1 | — | AG | sonnet | 8 |
+| 5.8 | 5.6, 2.6 | — | AG | opus | 8 |
+| 5.9 | 2.6 | — | AG | opus | 8 |
+| 4.7 | 4.4, 2.4, 4.6 | — | AG | opus | 9 |
+| 4.8 | 4.7 | CPU, ARCH:aarch64, R36S, USUARIO | PR | — | 10 |
+| 5.10 | 5.6, 5.7, 5.8, 5.9, 2.6 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36, USUARIO | PR | — | 10 |
+| 4.9 | 4.7, 2.5 | — | AG | opus | 11 |
+| 4.10 | 4.9 | CPU, ARCH:armv7, GA36, USUARIO | PR | — | 12 |
+| 6.1 | 4.8, 4.10, 5.10 | R36S, GA36, USUARIO | PR | — | 13 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+
+```
+placar     1.1 ──┬── 1.2 ──┬── 1.5 ─────────────────────┐
+                 ├── 1.4 ──┘                            │
+                 ├── 1.3 ── 2.1 (J0 R36S) ──────────────┼── 2.4 (J1) ──┐
+                 │          2.2 (J0 GA36) ──────────────┼── 2.5 (J2) ──┼── 2.6 (placar inicial)
+                 └── 4.2 (corpus) ──────────────────────┘              │
+           2.3 (port 3D, usuário) ──────────────────────┘              │
+mesa       3.1 ── 3.2 (build) ── 3.3 (prova) ── 3.4 (sem patch, J1/J2) ┘
+driver     3.1 ── 4.1 (shader-db) ── 4.3 (malioc) ── 4.4 (diff) ──┐
+           3.1 ── 4.5 (dEQP/CTS) ── 4.6 (conformidade base) ──────┼── 4.7 (ciclo R36S) ── 4.8 (J3)
+                                                     2.4 ─────────┘         └── 4.9 (GA36) ── 4.10 (J4)
+cpu        5.1, 5.2, 5.3, 5.4, 5.5 ── 5.6 (build) ──┐
+           2.1/2.2 ── 5.7 (clocks) ─────────────────┼── 5.10 (A/B J3/J4)
+           2.6 ── 5.8 (PGO), 5.9 (threads) ─────────┘
+fim        4.8, 4.10, 5.10 ── 6.1 (placar final, J5)
+caminho crítico: 1.1 → 1.3 → 2.1 → 2.4 → 2.6 → 5.9 → 5.10 → 6.1
+                 (e 3.1 → 4.1 → 4.3 → 4.4 → 4.7 → 4.9 → 4.10 → 6.1)
+```
+
+**Ondas:** 1 = 1.1, 3.1 (subagentes, cada um em `out/worktrees/<nó>`), 2.3 e 1.6 (sessão
+principal); 2 = 1.2, 1.3, 1.4, 4.2, 5.1, 5.3, 5.4 e o build 3.2; 3 = 1.5, 4.1, 4.5, 5.2, 5.5 e a
+prova 3.3; 4 = J0 (2.1, 2.2) e o build 5.6; 5 = J1 (2.4, 3.4 e 4.6 no R36S); 6 = J2 (2.5, 3.4 e
+4.6 no GA36); 7 = 2.6, 4.3, 5.7; 8 = 4.4, 5.8, 5.9; 9 = 4.7; 10 = J3 (4.8, 5.10 no R36S);
+11 = 4.9; 12 = J4 (4.10, 5.10 no GA36); 13 = J5 (6.1). Merges um por vez, cada um seguido da
+suíte de unidade e das suítes de shell. Os modelos de cada onda são mostrados de novo ao usuário
+antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usuário para a onda.
+
+**Janelas de aparelho:**
+- **J0** (usuário troca os cartões): R36S com o cartão do ArkOS e GA36 com o do EmuELEC,
+  inventário só de leitura (2.1, 2.2).
+- **J1** (R36S, usuário): linha de base do ArkOS e do Lume (2.4), o Mesa próprio sem patch contra
+  o do Alpine (3.4), captura do corpus (4.2), o dynarec (5.1); a conformidade base (4.6) roda sem
+  o usuário no fim da janela.
+- **J2** (GA36, usuário): o mesmo da J1 com o EmuELEC.
+- **J3** (R36S, usuário): portão da série do driver (4.8) e o A/B da CPU e sistema (5.10).
+- **J4** (GA36, usuário): portão do `lima` (4.10) e o A/B da CPU e sistema (5.10).
+- **J5** (os dois, usuário): placar final (6.1).
+
+## 1. Placar: formatos e ferramentas
+
+- [ ] 1.1 Congelar os formatos (spec `factory-benchmark`, D5, D13): o esquema do conjunto por classe em `var/lume-gpu/` (classe, peso pesado ou controle, trecho, sem nome no repositório; só o esquema e um exemplo fictício entram no git), o registro de uma execução (sistema, console, método de medição de cada lado, clocks, quadros com carimbo de tempo, carga, energia, temperatura e bateria de partida) e o registro de um patch ou ajuste (hipótese, resultado, decisão). Verificação: `tests/unit/test_bench_formats.py` lê e grava cada formato, recusa campo faltando e recusa qualquer campo de nome de jogo ou caminho de ROM no relatório.
+- [ ] 1.2 Coletor do Lume (D9): durante o trecho, os carimbos de tempo de cada troca de quadro pelo evento de vblank e de flip do DRM no tracefs, o `fdinfo` (`drm-engine-*`, `drm-page-flips`) e as métricas do `logd`, gravados no formato da 1.1; tracefs ligado só durante o trecho. Verificação: testes de unidade com um tracefs e um `fdinfo` falsos (média, percentil 99, quadro perdido) e uma execução na `vm` só para a lógica, anotada como `vm`.
+- [ ] 1.3 Coletor e inventário do sistema original (D9, D12, spec `factory-benchmark`): um script de shell POSIX enviado pela SSH que só lê `sysfs`, `procfs`, tracefs e debugfs e devolve pela conexão ou por um arquivo em `tmpfs`, apagado ao fim; o inventário registra a versão do kernel, do `libmali`/`libMali.so` e do módulo, a variante (fbdev, GBM ou X11), a glibc, os clocks máximos de CPU, GPU e DRAM, a taxa do painel, a rede disponível e os métodos de tempo de quadro que existem. Verificação: testes do shell contra uma árvore falsa de cada kernel (3.4 e 4.4), nenhum comando que grave fora do `tmpfs` (teste que procura `>`, `mount`, `cp` e gerenciadores de pacote no script).
+- [ ] 1.4 Relatório do placar (spec `factory-benchmark`, D5, D12): razão original/Lume por jogo, média geométrica por classe, ruído por classe, desempate pela energia e pela carga, mais duas execuções quando o ruído passa de 3%, classe "sem comparação", linha à parte para clock acima do original, fatores explicados (clock maior do original, taxa do painel); saída agregada em `docs/benchmark/<console>.md`, sem nomes. Verificação: testes de unidade com execuções fictícias (classe que ganha, que perde, que empata, ruído alto, sem comparação), e um teste que falha se aparecer nome ou caminho de ROM na saída.
+- [ ] 1.5 Execução do placar no Lume (D5): abrir o jogo pelo launcher, ir ao trecho (demonstração, cena fixa ou save state, pelo controle virtual do `lume dev`), 10 s de aquecimento, 60 s medidos, três execuções, clocks travados no menor entre o Lume e o original pelo `lume-powerctl`, partida em temperatura de repouso e bateria entre 40% e 90% descarregando; `lume bench run` e `lume bench report`; `docs/benchmark/README.md` com o método. Verificação: testes de unidade com o aparelho falso do `lume dev` (ordem dos passos, recusa fora da faixa de bateria ou de temperatura, clocks pedidos ao `lume-powerctl`) e o comando documentado rodando contra o falso.
+- [ ] 1.6 `docs/PENDENCIAS.md`: anotar `lume-gpu` nos itens P-89, P-136, P-10, P-23, P-59, P-114, P-130 e P-131, combinando o momento com o usuário (a árvore principal tem alterações abertas nesse arquivo). Verificação: os itens citam a change e o tema 6 continua ordenado.
+
+## 2. Inventário e linha de base contra o original
+
+- [ ] 2.1 J0, R36S com o cartão do ArkOS: rodar o inventário da 1.3 e decidir o método de tempo de quadro e de carga da GPU desse lado (questão em aberto do D9), o transporte da coleta e se o caminho (b) do D6 é preciso no R36S. Verificação: inventário anotado aqui (versões, clocks, métodos), sem nada gravado no cartão de fábrica (soma do cartão antes e depois, quando lido pelo PC).
+- [ ] 2.2 J0, GA36 com o cartão do EmuELEC: o mesmo da 2.1. Verificação: igual à 2.1.
+- [ ] 2.3 O usuário escolhe o jogo da classe de ports 3D, um que o ArkOS e o EmuELEC também rodem (ou deixa a classe "sem comparação"); a escolha fica só no conjunto em `var/`. Verificação: a classe tem um jogo no conjunto privado, ou o relatório marca "sem comparação".
+- [ ] 2.4 J1, linha de base do R36S: os trechos de cada jogo definidos no conjunto privado e conferidos nos dois sistemas; três execuções por sistema e por trecho, ArkOS e Lume (Mesa do Alpine), com os métodos da 2.1. Verificação: `docs/benchmark/r36s.md` com a razão e o ruído por classe e o gargalo publicado pelo `lume-powerctl` (`gpu`, `cpu`, `sync`) de cada classe; validado com ROMs de teste do usuário.
+- [ ] 2.5 J2, linha de base do GA36: o mesmo da 2.4 com o EmuELEC. Verificação: `docs/benchmark/ga36.md` como na 2.4.
+- [ ] 2.6 Placar inicial e prioridades (D10): por console, as classes que perdem, por quanto e o gargalo de cada uma; as classes com gargalo `sync` viram tarefa do P-93 e não do compilador; anotar aqui a ordem de ataque das 4.7, 4.9 e 5.7 a 5.9. Verificação: seção de prioridades aqui e nos dois `docs/benchmark/<console>.md`.
+
+## 3. Mesa do projeto nos consoles (D2)
+
+- [ ] 3.1 `aports/mesa` com `armv7` e `aarch64`: `lima` e `kmsro` no armv7; `panfrost`, `kmsro` e o PanVK no aarch64; sem LLVM; a `vm` mantém o conjunto dela; o patch de dispositivo KMS do `mesa-panvk-lume` entra como `lume-gpu-0001` e o aport `mesa-panvk-lume` sai (com a 2.15 da `psp-n64-portmaster` apontando para o pacote novo); `pkgrel` acima do Alpine; `rootfs/packages.txt`, `board/*/hw-packages.txt` e `rootfs/slots.toml` com os pacotes novos; a base glibc (`glibc_base.py`) compila a mesma árvore com a mesma série. Verificação: `tests/unit/test_aports.py` (arch, opções por arquitetura, sem LLVM, série de patches na ordem, sha512) e testes das listas de pacotes e dos slots.
+- [ ] 3.2 Build do GA36 e do R36S com o Mesa do projeto (vigia de temperatura) e a base glibc. Verificação: builds sem erro, nenhum `libLLVM` nos slots dos consoles, tamanhos dos slots anotados aqui contra o teto.
+- [ ] 3.3 Prova sem o usuário, R36S e GA36 no cabo: boot, `lume-ui`, RetroArch, PPSSPP em GLES e em Vulkan (R36S), `vulkaninfo --summary`, RSS do `lume-ui` e do RetroArch sem `libLLVM` (P-59), tempo de boot igual ao anterior. Verificação: eventos e números anotados aqui.
+- [ ] 3.4 J1 e J2: placar do Mesa do projeto sem patch contra o Mesa do Alpine nas mesmas classes (plano de migração). Verificação: nenhuma classe pior além do ruído; resultado agregado no `docs/benchmark/<console>.md`.
+
+## 4. Driver aberto: compilador de shader e conformidade
+
+- [ ] 4.1 Shader-db no PC (D3): container do `lume_tool` com o Mesa da 3.1 em x86_64 (`-Dtools=drm-shim`, só `lima` e `panfrost`), o shader-db do Mesa e o `fossilize-replay`; o identificador da G31 no shim e se o PanVK sobe nele (questão em aberto), com o compilador da Bifrost em linha de comando como plano B. `lume gpu shaderdb <corpus>` grava as estatísticas por shader no formato da 1.1. Verificação: testes de unidade do comando (montagem do container, leitura das estatísticas) e um shader de exemplo do próprio Mesa compilado para a G31 e para a Mali-400.
+- [ ] 4.2 Corpus de shaders (D4): no aparelho, `MESA_SHADER_CAPTURE_PATH` para o GLES e a camada do Fossilize para o Vulkan, ligados só pelo `lume bench run`; `lume gpu corpus import` nomeia por hash, anota origem e classe, guarda em `var/lume-gpu/` e grava no repositório só o manifesto de hashes. Verificação: testes de unidade da importação (hash, duplicados, manifesto sem nome de jogo); a captura real acontece na J1 e na J2.
+- [ ] 4.3 Saída do compilador da ARM (D6): o usuário baixa o Mali Offline Compiler e aceita a licença; o binário fica em `cache/`, fora do git. `lume gpu malioc <corpus>` lê as estatísticas por shader (ciclos por unidade, registradores, spills, texturas, load/store) no formato da 1.1; conferir a versão que ainda suporta a Utgard (questão em aberto) e, se nenhuma, marcar o GA36 para o caminho (b). Verificação: testes de unidade do leitor com saídas de exemplo escritas à mão (nenhuma saída da ARM no git).
+- [ ] 4.4 Comparação por shader (D7): diff Mesa contra ARM, ordenado pelo peso da classe no placar, e o registro de hipóteses no formato da 1.1 (`docs/gpu/hipoteses.md`, sem saída da ARM). Verificação: testes de unidade com estatísticas fictícias (ordem pelo peso, shader sem par, hipótese repetida recusada).
+- [ ] 4.5 Conformidade (D8): aport do VK-GL-CTS (dEQP) e do `deqp-runner` para armv7 e aarch64, fora da imagem (pacote de teste empurrado só para a prova); `lume gpu conformance` roda a fração por patch ou a suíte inteira e compara com a base do mesmo aparelho, usando as listas de falhas esperadas do CI do Mesa como referência. Verificação: `test_aports.py` e testes de unidade da comparação (falha nova, falha que sumiu, travamento).
+- [ ] 4.6 Conformidade base do Mesa sem patch: dEQP-GLES2/3 e dEQP-VK no R36S, dEQP-GLES2 no GA36, gravada como base. Verificação: base gravada e anotada aqui (contagens de aprovado, falha e travamento).
+- [ ] 4.7 Primeira volta do ciclo no R36S (D7): as hipóteses do topo da 4.4 viram patches `lume-gpu-NNNN` sobre o compilador da Bifrost ou o PanVK, cada um pelo portão do shader-db (etapa 1) e registrado. Verificação: shader-db com ganho e nenhum shader pior além da tolerância, por patch; registro de cada hipótese aceita ou recusada.
+- [ ] 4.8 J3, portão da série no R36S (etapas 2 e 3): build, conformidade sem regressão contra a base (4.6), placar das classes afetadas com ganho acima do ruído e energia sem piora, comparação visual dos trechos contra o Mesa sem patch, PPSSPP em Vulkan 30 min sem travar. Verificação: resultado agregado no `docs/benchmark/r36s.md`; patches recusados saem da série.
+- [ ] 4.9 GA36, compilador de fragmento do `lima` (`ppir`), começando pelo P-89: o mesmo ciclo da 4.7 com a referência que a 4.3 conseguir (o `malioc` com Utgard, o caminho (b) com binários capturados na J2 ou só o shader-db e o perfil). Verificação: shader-db com ganho por patch e registro das hipóteses.
+- [ ] 4.10 J4, portão da série do GA36: build, dEQP-GLES2 sem regressão, placar das classes afetadas e o shader do P-89. Verificação: resultado agregado no `docs/benchmark/ga36.md`.
+
+## 5. CPU e sistema (spec `system-performance`, D11)
+
+- [ ] 5.1 Dynarec e JIT: `lume bench dynarec` confere, para cada core pesado e o PPSSPP, a opção ativa, o símbolo do recompilador no binário e a linha do log do core. Verificação: testes de unidade com logs e binários falsos; a conferência real na J1 e na J2.
+- [ ] 5.2 Builds `_lume` com as flags do processador para os cores pesados que ainda não têm (P-10, P-114), mais a variante com LTO de cada `_lume`, medida contra a sem LTO. Verificação: `test_aports.py` (flags por arquitetura, sufixo `_lume`, LTO só na variante), `tests/cores/load_cores.sh`.
+- [ ] 5.3 `mimalloc` para A/B: aport de teste fora da imagem e a opção do runner que o pré-carrega só durante o `lume bench run`. Verificação: `test_aports.py`, teste do shell do runner (pré-carrega só com a opção, nunca no uso normal).
+- [ ] 5.4 Escalonamento pelo `lume-powerctl`: campos novos nos perfis (afinidade da thread do emulador, afinidade dos IRQs, serviços de fundo fora do núcleo do jogo, `uclamp`, ajustes do `schedutil`), aplicados ao entrar no jogo e desfeitos ao sair; o controlador continua sendo o único a mudar clocks. Verificação: testes do `lume-powerctl` (aplica, desfaz, perfil sem os campos igual a antes) e `docs/` dos perfis.
+- [ ] 5.5 Kernel: fragmentos de configuração numerados para A/B (modo de preempção, `HZ`, algoritmo e tamanho do zram, mitigações), cada um como variante separada. Verificação: testes do `lume_tool` de fragmentos (variante aplicada só quando pedida) e o tempo de boot medido junto na 5.10.
+- [ ] 5.6 Build das 5.2 a 5.5 e dos pacotes de teste da 4.5 (vigia de temperatura). Verificação: builds sem erro, `load_cores.sh` passando, slots dentro do teto.
+- [ ] 5.7 Clocks (D12): com o inventário da J0, o ponto de 408 MHz da GPU do GA36 com o regulador declarado e o `CONFIG_DEVFREQ_THERMAL`, o devfreq de DRAM do RK3326 (DMC) e o P-23 no A33, só com tensões da tabela validada pela fábrica; o teto da CPU (P-130) fica numa variante separada. Verificação: testes do DTS e da configuração (pontos, tensões, zonas térmicas ligadas) e a prova de 30 min de carga na 5.10.
+- [ ] 5.8 PGO: perfis gravados nos trechos do placar e builds `_lume` com PGO dos cores pesados. Verificação: `test_aports.py` (perfil fixado por hash, build reproduzível).
+- [ ] 5.9 Emulação em várias threads (P-131 no arcade, threads do PPSSPP), conferida pelo replay de entrada do `lume-evrec` (mesmo resultado com e sem threads). Verificação: testes de unidade da opção e o replay sem diferença.
+- [ ] 5.10 J3 e J4, A/B de cada item das 5.2 a 5.9 e da carga de fundo (`logd` ligado e desligado) pelo portão da spec `system-performance`: ganho acima do ruído, energia sem piora, 30 min sem travar nos pontos de clock; o que passa entra na imagem pelos perfis ou pelos pacotes. Verificação: resultado e decisão de cada item no `docs/benchmark/<console>.md` e em `docs/tuning/<console>.md`.
+
+## 6. Integração
+
+- [ ] 6.1 J5, placar final dos dois consoles com tudo o que foi aceito: cada classe com média geométrica original/Lume acima do ruído, clocks justos, as linhas à parte e os fatores explicados; ver se o critério (b) foi atingido e registrar o que falta como pendência nova. Verificação: `docs/benchmark/ga36.md` e `docs/benchmark/r36s.md` com o veredito por classe; validado com ROMs de teste do usuário.
+
+## Workflow follow-up
+
+- Arquivar a change depois do veredito da 6.1 e das revisões do usuário.
+- Remover a worktree `out/worktrees/lume-gpu` depois do merge do branch, com o ok do usuário.
