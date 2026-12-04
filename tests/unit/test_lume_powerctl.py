@@ -329,6 +329,49 @@ def test_real_clock_samples_every_250ms(exe, world):
     assert world.read("scaling_setspeed") == "1008000"
 
 
+# ---- `uclamp <tid>`: the utilization clamp of one thread (lume-gpu D11 item 5, node 5.4) ----
+
+def uclamp(exe, *args):
+    return subprocess.run([str(exe), "uclamp", *map(str, args)], capture_output=True, text=True,
+                          timeout=5)
+
+
+def test_uclamp_reads_sets_and_keeps_the_other_value(exe):
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        r = uclamp(exe, child.pid)
+        assert r.returncode == 0, r.stderr
+        lo, hi = map(int, r.stdout.split())
+        assert 0 <= lo <= hi <= 1024
+        r = uclamp(exe, child.pid, 128, "-")
+        if r.returncode == 5:
+            pytest.skip("host kernel without CONFIG_UCLAMP_TASK")
+        if r.returncode == 1 and "not permitted" in r.stderr:
+            pytest.skip("uclamp not allowed for this user")
+        assert r.returncode == 0, r.stderr
+        assert r.stdout.split() == [str(lo), str(hi)]          # the previous values
+        assert uclamp(exe, child.pid).stdout.split() == ["128", str(hi)]
+        assert uclamp(exe, child.pid, "-", 512).returncode == 0
+        assert uclamp(exe, child.pid).stdout.split() == ["128", "512"]
+        r = uclamp(exe, child.pid, 600, "-")                    # above the max: refused
+        assert r.returncode == 1 and "uclamp" in r.stderr
+        assert uclamp(exe, child.pid, lo, hi).returncode == 0   # the restore of the service
+        assert uclamp(exe, child.pid).stdout.split() == [str(lo), str(hi)]
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_uclamp_usage_and_a_thread_that_is_gone(exe):
+    for args in ((), ("x",), (0,), (1, 2000, "-"), (1, 5), (1, "-1", "-")):
+        r = uclamp(exe, *args)
+        assert r.returncode == 2 and "usage" in r.stderr, args
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    r = uclamp(exe, dead.pid, 0, 1024)
+    assert r.returncode == 1 and r.stdout == ""
+
+
 def test_aport_lists_and_checksum():
     apkbuild = (APORT / "APKBUILD").read_text()
     assert re.search(r'^arch="x86_64 armv7 aarch64"$', apkbuild, re.M)
