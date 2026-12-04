@@ -47,6 +47,46 @@ sistema não fornece a métrica):
 - Opcional: `adjustments` (opções ligadas pelo menu do sistema de fábrica, registradas e
   desligadas ao fim).
 
+### Coletor do Lume (tarefa 1.2)
+
+`src/lume_tool/bench_collect.py` (testes em `tests/unit/test_bench_collect.py`). Roda no PC e
+manda pela SSH do `lume dev` um único script de shell que mede o trecho no console, com o jogo
+já aberto e aquecido; nada é instalado e nada vai para o cartão. Durante o trecho:
+
+- **Tempo de quadro** (`methods.frame_time = "drm-vblank-trace"`): uma instância própria do
+  tracefs (`/sys/kernel/tracing/instances/lume-bench`) com os eventos `drm:drm_vblank_event`
+  (cada vblank, com a hora do hardware) e `drm:drm_vblank_event_delivered` (cada evento
+  entregue a um cliente do DRM: o fim da troca de quadro e as esperas de vblank). O cliente de
+  tela do jogo é o que recebeu mais eventos; cada sequência de vblank distinta que ele recebeu é
+  um quadro apresentado, com a hora daquele vblank (se faltar algum vblank no trace, todos os
+  quadros usam a hora da entrega, um relógio só). A instância só existe durante o trecho: criada
+  logo antes e removida logo depois (o que também para e libera o buffer), por um `trap` que
+  roda também em erro e em INT, TERM, HUP e PIPE; uma interrupção no PC ainda manda um comando
+  de limpeza por outra conexão.
+- **Quadro perdido:** com o período do painel P (medido pelos vblanks do trecho), um intervalo
+  g entre dois quadros com g > 1,5 P conta round(g / P) - 1 quadros perdidos. Conteúdo com taxa
+  própria abaixo da do painel (um jogo a 30 quadros num painel de 60 Hz) aparece com quadros
+  perdidos por essa regra; `missed_frames` aceita a taxa alvo para esse caso.
+- **`fdinfo`** dos arquivos do DRM dos processos do jogo (o cgroup `game-*` mais novo do
+  `lume-run`), um cliente por `drm-client-id`: `drm-page-flips` (conferência do número de
+  quadros) e `drm-engine-*` (carga da GPU = o motor mais ocupado na janela, a regra do
+  `lume-powerctl`). O `profiling` do `panfrost` é ligado durante o trecho e volta ao valor de
+  antes.
+- **CPU por núcleo** pelo `/proc/stat` no início e no fim; **energia** pelas linhas do
+  `lume-logd` da janela (`bat_mv` × `bat_ma`, só descarregando), com uma lista fechada de
+  colunas: a coluna `content` (nome do jogo) nunca sai do console.
+- Antes do trecho: versão do kernel e da imagem, clocks máximos (cpufreq e devfreq da GPU e da
+  DRAM), temperatura, bateria e brilho (condições de partida, que a 1.5 pode trocar pelas
+  lidas antes de abrir o jogo).
+
+**Requisito do kernel:** o tracefs exige `CONFIG_FTRACE` (com uma opção que selecione
+`TRACING`, como `CONFIG_ENABLE_DEFAULT_TRACERS`). Sem ele o coletor para com
+`error no tracefs` e não muda nada.
+
+Uso manual (a 1.5 chama `collect` e `build_record` direto):
+`.venv/bin/python -m lume_tool.bench_collect --console r36s --bench-id <id> --class <classe> --out <arquivo>`;
+com `--console vm` só imprime o resumo (o registro não tem console `vm`).
+
 ## 3. Registro de um patch ou ajuste (JSON)
 
 Um arquivo por patch de driver (`record_kind = "patch"`) ou ajuste de CPU e sistema
