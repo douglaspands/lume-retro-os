@@ -9,6 +9,12 @@
 #                                 sampling_down_factor rate_limit_us controller
 #                                 (min/max in kHz, gpu_min/gpu_max in Hz, controller=load|auto;
 #                                 a range of one step locks that resource, D18)
+#                                 scheduling keys, optional, only applied in a game (lume-gpu
+#                                 D11 item 5; lume-power, "scheduling"):
+#                                 game_cpus=<cpus> uclamp_min=<0..1024> uclamp_max=<0..1024>
+#                                 irq=<name>@<cpus> (repeatable) background=<comm>[,<comm>...]
+#                                 background_cpus=<cpus>; <cpus> is a CPU list ("3", "0-2",
+#                                 "0,2"), every CPU below cores= when the profile sets it
 #   class <system> <profile>      profile of a system class
 #   core <core> <profile>         exception per libretro core
 #   game <key> <profile>          profile of one game (D18); ONLY in the card file. <key> is the
@@ -83,6 +89,46 @@ pp_in_table() {
 		[ "$_piw" = "$1" ] && return 0
 	done
 	return 1
+}
+
+# pp_cpulist <list> <ncpu>: a CPU list ("3", "0-2", "0,2-3") of CPUs below <ncpu> (at most
+# 32); _PP_MASK gets its affinity mask in hex (taskset). Returns 1 when malformed or out of range.
+pp_cpulist() {
+	_PP_MASK=
+	case $1 in
+	'' | *[!0-9,-]* | ,* | *, | *,,*) return 1 ;;
+	esac
+	_pcl_m=0
+	_pcl_ok=1
+	_pcl_ifs=$IFS
+	IFS=,
+	set -f
+	for _pcl_r in $1; do
+		case $_pcl_r in
+		*-*-* | -* | *-) _pcl_ok=0 ;;
+		*-*) _pcl_a=${_pcl_r%-*} _pcl_b=${_pcl_r#*-} ;;
+		*) _pcl_a=$_pcl_r _pcl_b=$_pcl_r ;;
+		esac
+		[ "$_pcl_ok" = 1 ] || break
+		# no leading zero: shell arithmetic would read 08 as octal
+		case "$_pcl_a $_pcl_b" in
+		0[0-9]* | *" "0[0-9]*) _pcl_ok=0 ;;
+		esac
+		if [ "$_pcl_ok" = 0 ] || ! pp_is_uint "$_pcl_a" || ! pp_is_uint "$_pcl_b" ||
+			[ "$_pcl_a" -gt "$_pcl_b" ] || [ "$_pcl_b" -ge "$2" ] || [ "$_pcl_b" -ge 32 ]; then
+			_pcl_ok=0
+			break
+		fi
+		while [ "$_pcl_a" -le "$_pcl_b" ]; do
+			_pcl_m=$((_pcl_m | (1 << _pcl_a)))
+			_pcl_a=$((_pcl_a + 1))
+		done
+	done
+	IFS=$_pcl_ifs
+	set +f
+	[ "$_pcl_ok" = 1 ] || return 1
+	_PP_MASK=$(printf '%x' "$_pcl_m")
+	return 0
 }
 
 pp_cpu_count() {
@@ -189,6 +235,13 @@ pp_check_profile() {
 	_pc_max=
 	_pc_gmin=
 	_pc_gmax=
+	_pc_cores=
+	_pc_lists=
+	_pc_bg=
+	_pc_bgc=
+	_pc_umin=
+	_pc_umax=
+	_pc_ncpu= # counted only for a scheduling key: nothing new for the other profiles
 	for _pc_kv in "$@"; do
 		case $_pc_kv in
 		*=*) ;;
@@ -210,6 +263,35 @@ pp_check_profile() {
 			pp_is_uint "$_pc_v" || { _pp_no "cores=$_pc_v is not a number"; return; }
 			{ [ "$_pc_v" -ge 1 ] && [ "$_pc_v" -le "$(pp_cpu_count)" ]; } ||
 				{ _pp_no "cores=$_pc_v out of range 1..$(pp_cpu_count)"; return; }
+			_pc_cores=$_pc_v
+			;;
+		game_cpus | background_cpus)
+			[ -n "$_pc_ncpu" ] || _pc_ncpu=$(pp_cpu_count)
+			pp_cpulist "$_pc_v" "$_pc_ncpu" ||
+				{ _pp_no "$_pc_k=$_pc_v is not a list of CPUs 0..$((_pc_ncpu - 1))"; return; }
+			_pc_lists="$_pc_lists $_pc_k=$_pc_v"
+			[ "$_pc_k" = game_cpus ] || _pc_bgc=1
+			;;
+		irq)
+			case $_pc_v in
+			[!@]*@?*) ;;
+			*) _pp_no "irq=$_pc_v needs <name>@<cpus>"; return ;;
+			esac
+			[ -n "$_pc_ncpu" ] || _pc_ncpu=$(pp_cpu_count)
+			pp_cpulist "${_pc_v##*@}" "$_pc_ncpu" ||
+				{ _pp_no "irq=$_pc_v is not a list of CPUs 0..$((_pc_ncpu - 1))"; return; }
+			_pc_lists="$_pc_lists $_pc_k=$_pc_v"
+			;;
+		background)
+			case $_pc_v in
+			'' | ,* | *, | *,,*) _pp_no "background=$_pc_v needs <comm>[,<comm>...]"; return ;;
+			esac
+			_pc_bg=1
+			;;
+		uclamp_min | uclamp_max)
+			{ pp_is_uint "$_pc_v" && [ "$_pc_v" -le 1024 ]; } ||
+				{ _pp_no "$_pc_k=$_pc_v out of range 0..1024"; return; }
+			if [ "$_pc_k" = uclamp_min ]; then _pc_umin=$_pc_v; else _pc_umax=$_pc_v; fi
 			;;
 		gpu_min | gpu_max)
 			pp_is_uint "$_pc_v" || { _pp_no "$_pc_k=$_pc_v is not a number"; return; }
@@ -249,6 +331,21 @@ pp_check_profile() {
 	if [ -n "$_pc_gmin" ] && [ -n "$_pc_gmax" ] && [ "$_pc_gmin" -gt "$_pc_gmax" ]; then
 		_pp_no "gpu_min $_pc_gmin above gpu_max $_pc_gmax"
 		return
+	fi
+	# scheduling keys: the background needs both keys, a clamp min <= max, every CPU online
+	if [ -n "$_pc_bg$_pc_bgc" ] && [ "$_pc_bg$_pc_bgc" != 11 ]; then
+		_pp_no "background and background_cpus go together"
+		return
+	fi
+	if [ -n "$_pc_umin" ] && [ -n "$_pc_umax" ] && [ "$_pc_umin" -gt "$_pc_umax" ]; then
+		_pp_no "uclamp_min $_pc_umin above uclamp_max $_pc_umax"
+		return
+	fi
+	if [ -n "$_pc_cores" ]; then
+		for _pc_kv in $_pc_lists; do
+			pp_cpulist "${_pc_kv##*[=@]}" "$_pc_cores" ||
+				{ _pp_no "$_pc_kv uses a CPU above cores=$_pc_cores"; return; }
+		done
 	fi
 	return 0
 }

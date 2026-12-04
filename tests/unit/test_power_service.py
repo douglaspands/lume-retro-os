@@ -1209,6 +1209,186 @@ def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_pa
     assert s.sysfs(f"{CF}/scaling_governor") == "schedutil"
 
 
+# ---- scheduling keys of a game profile (lume-gpu D11 item 5, node 5.4) ----
+
+SCHED_KEYS = "game_cpus=3 uclamp_min=256 irq=mmc0@0-2 background=logd background_cpus=0-2"
+SCHED_PROFILES = PROFILES + f"profile sched min=816000 {SCHED_KEYS}\nprofile plain min=816000\n"
+
+INTERRUPTS = """\
+           CPU0       CPU1       CPU2       CPU3
+ 25:        100          0          0          0     GICv2  92 Level     mmc0
+ 26:         10          0          0          0     GICv2  97 Level     1c40000.gpu
+IPI0:         5          5          5          5       Rescheduling interrupts
+"""
+
+
+def sched_setup(s: Service):
+    """The priority fakes, plus a fake /proc with IRQs, a `logd` daemon (two threads) and a game
+    (pid 20 with threads 20 and 21, its child 30), a fake taskset and a fake lume-powerctl
+    `uclamp`; both keep their values in files under <tmp>/k."""
+    cg, proc, _ = prio_setup(s, step=50)
+    k = s.tmp / "k"
+    k.mkdir()
+    (proc / "interrupts").write_text(INTERRUPTS)
+    for n in (25, 26):
+        (proc / f"irq/{n}").mkdir(parents=True)
+        (proc / f"irq/{n}/smp_affinity_list").write_text("0-3\n")
+    (proc / "50/task/50").mkdir(parents=True)
+    (proc / "50/task/51").mkdir(parents=True)
+    (proc / "50/comm").write_text("logd\n")
+    (proc / "60/task/60").mkdir(parents=True)
+    (proc / "60/comm").write_text("udevd\n")
+    make_game_cgroup(cg, proc, "game-1", {20: [20, 21], 30: [30]})
+    (proc / "20/stat").write_text("20 (retro (arch)) S 1" + " 0" * 40 + "\n")
+    (proc / "30/stat").write_text("30 (helper) S 20" + " 0" * 40 + "\n")
+    for tid in (21, 51):  # /proc/<tid> of a thread exists, as in the kernel
+        (proc / str(tid)).mkdir()
+    log = s.tmp / "sched.log"
+    taskset = s.tmp / "fake-taskset"
+    taskset.write_text(
+        "#!/bin/sh\n"
+        f"echo taskset \"$@\" >> '{log}'\n"
+        f"K='{k}'\n"
+        "if [ $# = 2 ]; then\n"
+        "  m=f\n"
+        "  [ ! -r \"$K/a$2\" ] || read -r m < \"$K/a$2\"\n"
+        "  echo \"pid $2's current affinity mask: $m\"\n"
+        "  exit 0\n"
+        "fi\n"
+        "[ ! -e \"$K/refuse$3\" ] || exit 1\n"
+        "echo \"$2\" > \"$K/a$3\"\n")
+    taskset.chmod(0o755)
+    ctl = s.tmp / "fake-powerctl"
+    ctl.write_text(
+        "#!/bin/sh\n"
+        f"echo ctl \"$@\" >> '{log}'\n"
+        f"K='{k}'\n"
+        "[ \"$1\" = uclamp ] || exit 2\n"
+        "[ ! -e \"$K/nouclamp\" ] || exit 5\n"
+        "lo=0 hi=1024\n"
+        "[ ! -r \"$K/u$2\" ] || read -r lo hi < \"$K/u$2\"\n"
+        "echo \"$lo $hi\"\n"
+        "[ $# = 4 ] || exit 0\n"
+        "[ \"$3\" = - ] || lo=$3\n"
+        "[ \"$4\" = - ] || hi=$4\n"
+        "echo \"$lo $hi\" > \"$K/u$2\"\n")
+    ctl.chmod(0o755)
+    s.env.update(PW_TASKSET=str(taskset), PW_CTL_BIN=str(ctl))
+    return proc, k, log
+
+
+def kval(k: Path, name: str, default: str):
+    p = k / name
+    return p.read_text().strip() if p.exists() else default
+
+
+def sched_events(s: Service):
+    return [e for e in s.events() if " sched: " in e]
+
+
+def test_scheduling_keys_are_applied_in_the_game_and_undone_at_the_end(tmp_path, services):
+    s = services(tmp_path, conf=SCHED_PROFILES + "class snes sched\n")
+    proc, k, log = sched_setup(s)
+    s.start()
+    s.send("game snes snes9x")
+    s.wait_event("profile: game -> sched")
+    s.wait(lambda: len(lines_of(s.tmp / "prio.log")) >= 12, "two priority rounds", timeout=8)
+    time.sleep(0.3)
+    ev = sched_events(s)
+    assert ev == [
+        "power OK sched: irq 25 (mmc0) cpus 0-3 -> 0-2",
+        "power OK sched: background logd: 2 threads -> cpus 0-2",
+        "power OK sched: game thread 20 affinity f -> 8 (cpus 3)",
+        "power OK sched: uclamp min=256 max=- on 3 threads",
+    ]  # once each: the priority rounds only reach threads not done yet
+    assert (proc / "irq/25/smp_affinity_list").read_text().strip() == "0-2"
+    assert (proc / "irq/26/smp_affinity_list").read_text().strip() == "0-3"
+    assert kval(k, "a50", "f") == "7" and kval(k, "a51", "f") == "7"
+    assert kval(k, "a60", "f") == "f"                     # another daemon is left alone
+    assert kval(k, "a20", "f") == "8" and kval(k, "a21", "f") == "f"
+    assert [kval(k, f"u{t}", "") for t in (20, 21, 30)] == ["256 1024"] * 3
+    assert (s.run / "powersched.saved").exists()
+
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    ev = s.events()
+    i = ev.index("power OK sched: restored 7 settings, 0 gone")
+    assert i < ev.index("power OK profile: menu -> menu")    # undone before the menu profile
+    assert (proc / "irq/25/smp_affinity_list").read_text().strip() == "0-3"
+    assert [kval(k, f"a{t}", "") for t in (50, 51, 20)] == ["f", "f", "f"]
+    assert [kval(k, f"u{t}", "") for t in (20, 21, 30)] == ["0 1024"] * 3
+    assert not (s.run / "powersched.saved").exists()
+    # the next game without the keys: nothing more
+    n = len(lines_of(log))
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game")
+    time.sleep(1.3)
+    assert len(lines_of(log)) == n and len(sched_events(s)) == 5
+
+
+def run_game_writes(tmp: Path, services, profile: str):
+    s = services(tmp, conf=SCHED_PROFILES + f"class snes {profile}\n")
+    proc, k, log = sched_setup(s)
+    s.start()
+    s.clear_writes()
+    s.send("game snes snes9x")
+    s.wait_event(f"profile: game -> {profile}")
+    time.sleep(1.3)                                       # both priority rounds
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    return s, log, [w for w in s.writes() if "/irq/" not in w]
+
+
+def test_a_profile_without_the_keys_is_unchanged_and_the_keys_never_touch_a_clock(
+        tmp_path, services):
+    plain, plain_log, plain_writes = run_game_writes(tmp_path / "plain", services, "plain")
+    assert sched_events(plain) == [] and lines_of(plain_log) == []
+    assert not (plain.run / "powersched.saved").exists()
+    sched, _, sched_writes = run_game_writes(tmp_path / "sched", services, "sched")
+    assert sched_events(sched)
+    # the same sysfs writes, in the same order: clocks, governor, cores and GPU are the profile's
+    assert sched_writes == plain_writes
+    assert [e for e in plain.events() if " sched: " not in e] == \
+        [e.replace(" -> sched", " -> plain") for e in sched.events() if " sched: " not in e]
+
+
+def test_scheduling_failures_log_one_line_and_never_block_the_game(tmp_path, services):
+    conf = SCHED_PROFILES.replace("irq=mmc0@0-2", "irq=mmc0@0-2 irq=nosuch@0") + "class snes sched\n"
+    s = services(tmp_path, conf=conf)
+    proc, k, log = sched_setup(s)
+    (k / "nouclamp").write_text("")
+    (k / "refuse51").write_text("")
+    s.start()
+    s.send("game snes snes9x")
+    s.wait_event("profile: game -> sched")
+    s.wait(lambda: len(lines_of(s.tmp / "prio.log")) >= 12, "two priority rounds", timeout=8)
+    time.sleep(0.3)
+    ev = sched_events(s)
+    assert "power FAIL sched: irq nosuch not found" in ev
+    assert "power OK sched: background logd: 1 threads -> cpus 0-2" in ev
+    assert "power FAIL sched: background logd: 1 threads refused the affinity" in ev
+    assert ev.count("power FAIL sched: uclamp not supported by the kernel") == 1
+    assert "power OK sched: game thread 20 affinity f -> 8 (cpus 3)" in ev
+    # the game ended and some threads are gone before the `end`
+    shutil.rmtree(proc / "21")
+    shutil.rmtree(proc / "20")
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    assert "power OK sched: restored 2 settings, 1 gone" in s.events()  # irq 25, task 50; 20 gone
+    assert s.proc.poll() is None
+
+
+def test_a_restarted_service_puts_back_what_a_crashed_one_left(tmp_path, services):
+    s = services(tmp_path, conf=SCHED_PROFILES)
+    proc, k, _ = sched_setup(s)
+    (proc / "irq/25/smp_affinity_list").write_text("0-2\n")
+    (s.run / "powersched.saved").write_text("irq 25 0-3\n")
+    s.start()
+    s.wait_event("sched: restored 1 settings, 0 gone")
+    assert (proc / "irq/25/smp_affinity_list").read_text().strip() == "0-3"
+    assert not (s.run / "powersched.saved").exists()
+
+
 def test_service_is_in_the_boot_runlevel_and_supervised():
     assert "add lume-power boot" in CONFIGURE_SH.read_text()
     text = INIT.read_text()
