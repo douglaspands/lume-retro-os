@@ -176,13 +176,16 @@ def _parser() -> argparse.ArgumentParser:
     pr.add_argument("--from-dir", type=Path, metavar="DIR",
                     help="read a local copy of ROMS/logs instead of the cable")
 
-    bn = sub.add_parser("bench", help="factory benchmark: scoreboard report (lume-gpu)")
+    bn = sub.add_parser("bench", help="factory benchmark and CPU/GPU/system checks (lume-gpu)")
     bns = bn.add_subparsers(dest="bench_command", required=True, metavar="<action>")
     br = bns.add_parser("report", help="aggregate run records into docs/benchmark/<console>.md "
                                        "(per class, no game names)")
     br.add_argument("--console", choices=("ga36", "r36s"), required=True)
     br.add_argument("runs_dir", type=Path, metavar="RUNS_DIR", help="directory of run records")
     br.add_argument("--out", type=Path, help="output file (default docs/benchmark/<console>.md)")
+    from lume_tool import bench_dynarec
+
+    bench_dynarec.add_parser(bns)
 
     e = sub.add_parser("eject", help="safely flush, unmount and power off the card")
     e.add_argument("device", help="whole card, e.g. /dev/sdc")
@@ -388,7 +391,11 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.power_report import main_power_report
 
             return main_power_report(args.since, args.console, args.host, args.from_dir)
-        if args.command == "bench":
+        if args.command == "bench" and args.bench_command == "dynarec":
+            from lume_tool import bench_dynarec
+
+            return bench_dynarec.main_dynarec(args)
+        if args.command == "bench" and args.bench_command == "report":
             from lume_tool.bench_report import main_bench_report
 
             return main_bench_report(args.console, args.runs_dir, args.out)
