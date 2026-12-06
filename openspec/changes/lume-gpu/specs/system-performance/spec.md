@@ -3,20 +3,23 @@
 ## Purpose
 
 Define a frente de CPU e sistema do placar contra o sistema original: cores e emuladores
-compilados para o processador, libc, threads e escalonamento, clocks, configuração do kernel e
-carga de fundo, cada mudança aceita só com ganho medido no aparelho e sem gastar mais bateria.
+compilados para o processador, libc, threads e escalonamento, o uso de todos os núcleos, clocks,
+configuração do kernel e carga de fundo, cada mudança aceita só com ganho medido no aparelho e com
+a energia medida e registrada.
 
 ## ADDED Requirements
 
 ### Requirement: Portão de uma mudança de sistema
 Uma mudança de CPU ou de sistema MUST entrar na imagem só se a medição A/B no aparelho, com a
 régua do `factory-benchmark` (mesmos trechos, mesmo cálculo de ruído), mostrar ganho acima do ruído
-em pelo menos uma classe afetada, sem piorar nenhuma classe além do ruído e sem aumentar a energia
-além do ruído. Ajustes só de configuração dos cores seguem o `core-tuning`.
+em pelo menos uma classe afetada, sem piorar nenhuma classe além do ruído. A energia MUST ser
+medida e registrada com o resultado, mas MUST NOT impedir a entrada; uma mudança aceita que
+aumente a energia além do ruído MUST ser anotada na P-137. Ajustes só de configuração dos cores
+seguem o `core-tuning`.
 
 #### Scenario: Ganho com mais energia
 - **WHEN** uma mudança deixa os arcades mais rápidos mas a potência média da bateria sobe além do ruído
-- **THEN** a mudança não entra
+- **THEN** a mudança entra, e a potência a mais fica registrada e anotada na P-137
 
 #### Scenario: Mesmo desempenho com menos energia
 - **WHEN** uma mudança mantém o tempo de quadro dentro do ruído e baixa a potência média além do ruído
@@ -75,6 +78,20 @@ replay de entrada.
 #### Scenario: Arcade com som numa thread própria
 - **WHEN** um core de arcade com uma thread de som nova roda o replay de teste
 - **THEN** a imagem e o som batem com o build anterior, e o core só entra se o portão aprovar
+
+### Requirement: Todos os núcleos em uso
+O projeto MUST medir a carga por núcleo e por thread de cada core pesado e do PPSSPP nos trechos do
+placar. Vídeo, áudio, IO e a GPU emulada MAY ir para outros núcleos, e os núcleos ociosos MAY
+dormir fundo durante o jogo, pelo `lume-powerctl` e desfeito ao sair; cada passo MUST passar pelo
+portão sem mudar o replay de entrada.
+
+#### Scenario: Opção de thread que já existe
+- **WHEN** o inventário mostra que um core pesado tem vídeo em thread desligado
+- **THEN** a opção é ligada por sistema só se o portão aprovar, e o replay de entrada não muda
+
+#### Scenario: Núcleos ociosos durante o jogo
+- **WHEN** um jogo usa um só núcleo e o perfil dele põe os outros em sono profundo
+- **THEN** o `lume-powerctl` aplica e desfaz isso ao sair do jogo, e o registro traz o tempo de quadro e a energia com e sem
 
 ### Requirement: Clocks dentro da tabela validada
 Um ponto de clock novo de CPU ou DRAM MUST usar só tensões da tabela validada do SoC ou do firmware

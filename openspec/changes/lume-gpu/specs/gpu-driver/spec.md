@@ -68,11 +68,16 @@ blob (`libmali`, `libMali.so`) MUST NOT entrar na imagem nem no git, assim como 
 Um patch `lume-gpu` MUST entrar só se passar, em ordem: (1) shader-db sobre o corpus com ganho e
 sem piora em nenhum shader além da tolerância registrada; (2) conformidade, dEQP no GLES e CTS no
 Vulkan, sem regressão contra o Mesa sem o patch; (3) medição no aparelho pelo `factory-benchmark`,
-com ganho acima do ruído e sem piora de energia além do ruído.
+com ganho acima do ruído. A energia MUST ser medida e registrada, mas MUST NOT impedir a entrada;
+um patch aceito que aumente a energia além do ruído MUST ser anotado na P-137.
 
 #### Scenario: Patch que passa
-- **WHEN** um patch do compilador da Bifrost reduz as instruções no corpus, não muda o resultado da conformidade e melhora uma classe no R36S acima do ruído sem gastar mais energia
+- **WHEN** um patch do compilador da Bifrost reduz as instruções no corpus, não muda o resultado da conformidade e melhora uma classe no R36S acima do ruído
 - **THEN** o patch entra na série `lume-gpu`
+
+#### Scenario: Patch mais rápido que gasta mais energia
+- **WHEN** um patch passa nas etapas 1 e 2 e melhora uma classe acima do ruído, mas a potência média sobe além do ruído
+- **THEN** o patch entra, e a potência a mais fica registrada e anotada na P-137
 
 #### Scenario: Patch com regressão de conformidade
 - **WHEN** um patch ganha no shader-db mas um teste do dEQP que passava sem ele passa a falhar

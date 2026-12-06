@@ -13,8 +13,11 @@ A meta é o desempenho geral, não só o da GPU (ampliação do usuário, 2026-1
 de arcade, PSP e N64 são limitados pela CPU tanto quanto pela GPU (no GA36 o PSP pesado ocupa um
 núcleo inteiro a 1200 MHz; os arcades pesados usam um dos quatro núcleos). Por isso a CPU e o
 sistema (cores compilados para o processador, libc, threads, clocks, kernel e carga de fundo)
-entram como frente de primeira classe, com a mesma régua e o mesmo portão do driver de vídeo. A
-bateria vem primeiro: um ganho que gasta mais energia além do ruído não entra.
+entram como frente de primeira classe, com a mesma régua e o mesmo portão do driver de vídeo.
+A energia é medida e registrada em toda mudança, mas não bloqueia (decisão do usuário,
+2026-12-06): a `lume-gpu` é a referência de uso máximo do hardware, e um ganho de desempenho
+entra mesmo gastando mais bateria; a diferença de bateria fica para a P-137. Pela mesma decisão,
+os quatro núcleos dos dois consoles passam a ser usados de propósito (D16).
 
 ## What Changes
 
@@ -25,7 +28,7 @@ bateria vem primeiro: um ganho que gasta mais energia além do ruído não entra
   da razão original/Lume do tempo de quadro de cada **classe de sistema** (2D, 32X/Sega CD, PS1,
   arcade, N64, PSP, ports 3D, shaders) MUST ficar acima de 1, além do ruído medido entre duas
   execuções iguais; um jogo isolado pode perder se a média da classe ganha. Jogos que os dois
-  sistemas rodam no teto do painel desempatam pela carga e pela energia. Comparação justa: os dois
+  sistemas rodam no teto do painel desempatam pela energia e depois pela carga. Comparação justa: os dois
   sistemas com a configuração de fábrica deles, e quadro rasgado (sem V-Sync) não conta como ganho.
 - **Driver aberto otimizado (`lume-gpu`).** Patches numerados sobre o `aports/mesa` (upstream
   intacto e fixado), começando pelo R36S: compilador de shader da Bifrost (comum ao GLES e ao
@@ -38,9 +41,11 @@ bateria vem primeiro: um ganho que gasta mais energia além do ruído não entra
   compilador. Nada do código da ARM é descompilado, copiado ou distribuído; o blob não entra na
   imagem nem no git.
 - **Portão de qualidade de cada patch:** ganho no shader-db, conformidade (dEQP para GLES, CTS
-  para Vulkan) sem regressão, e então a medição no aparelho.
+  para Vulkan) sem regressão, e então a medição no aparelho (ganho acima do ruído; a energia é
+  registrada, não bloqueia).
 - **CPU e sistema (frente de primeira classe, mesma régua e mesmo portão).** Cada ganho é medido
-  no aparelho e só entra acima do ruído e sem piorar a energia além do ruído:
+  no aparelho e entra acima do ruído; a energia é medida e registrada, e o que gastar mais vai
+  para a P-137:
   - cores e emuladores com flags por CPU (`-mcpu=cortex-a7 -mfpu=neon-vfpv4` no GA36,
     `-mcpu=cortex-a35` no R36S), depois LTO e PGO, nos builds `_lume` medidos contra o upstream
     (P-10, P-114), incluindo o PPSSPP standalone, e o dynarec/JIT conferido em cada core pesado;
@@ -53,7 +58,12 @@ bateria vem primeiro: um ganho que gasta mais energia além do ruído não entra
     (DMC do RK3326, P-23 no A33);
   - kernel: modo de preempção, `HZ`, custo do zram e mitigações, sempre como patch ou fragmento
     de configuração numerado, nada novo no caminho do boot;
-  - carga de fundo: o custo do `logd` e dos serviços durante o jogo.
+  - carga de fundo: o custo do `logd` e dos serviços durante o jogo;
+  - todos os núcleos (D16): vídeo, áudio e IO fora da thread do emulador, as opções de thread que
+    os cores já têm, a CPU e a GPU emuladas em threads separadas (como no Dolphin), núcleos
+    ociosos em sono profundo para dar folga ao núcleo ocupado e núcleos sobrando para a latência;
+  - libc dos cores pesados (rotinas otimizadas da ARM ou a base glibc) e o ritmo de quadros e a
+    latência por sistema (P-93).
 - **As frentes restantes do placar entram quando a medição apontar para elas,** cada uma pela sua
   pendência: troca de quadro (P-93) e Vulkan no RetroArch e no PPSSPP do R36S (P-136).
 - **Clocks do original no placar.** O placar registra o clock máximo de CPU, GPU e DRAM que o
@@ -76,8 +86,8 @@ bateria vem primeiro: um ganho que gasta mais energia além do ruído não entra
   portão de qualidade (shader-db, conformidade, aparelho) de cada patch.
 - `system-performance`: a frente de CPU e sistema: builds dos cores e emuladores para o
   processador (flags, LTO, PGO), libc, threads e escalonamento integrados ao controlador de
-  energia, clocks, configuração do kernel e carga de fundo, cada mudança com o mesmo portão
-  medido no aparelho (ganho acima do ruído, energia sem piora).
+  energia, clocks, configuração do kernel, carga de fundo e o uso de todos os núcleos, cada
+  mudança com o mesmo portão medido no aparelho (ganho acima do ruído, energia registrada).
 
 ### Modified Capabilities
 
@@ -98,4 +108,4 @@ bateria vem primeiro: um ganho que gasta mais energia além do ruído não entra
   binários de shader da ARM; janelas de aparelho com o usuário.
 - Conjunto de teste: validado com ROMs de teste do usuário; a seleção por classe fica fora do git,
   e os artefatos trazem só resultados agregados por classe.
-- Relaciona-se com P-89, P-93, P-136, P-23, P-10, P-59, P-114, P-130 e P-131.
+- Relaciona-se com P-89, P-93, P-136, P-23, P-10, P-59, P-114, P-130, P-131 e P-137.

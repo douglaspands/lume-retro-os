@@ -42,6 +42,12 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 2.1 | 1.3 | R36S, USUARIO | PR | — | 4 |
 | 2.2 | 1.3 | GA36, USUARIO | PR | — | 4 |
 | 5.6 | 5.2, 5.3, 5.4, 5.5, 4.5 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
+| 5.14 | 5.1 | — | AG | sonnet | 4 |
+| 5.12 | 5.6 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 5 |
+| 5.13 | 1.5, 1.7, 3.3 | R36S, GA36 | AG | opus | 5 |
+| 5.15 | 5.14, 1.7, 3.3 | R36S, GA36 | AG | opus | 5 |
+| 5.17 | 5.7, 5.14 | R36S, GA36 | AG | opus | 6 |
+| 5.16 | 5.15, 5.9 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 7 |
 | 2.4 | 1.5, 1.7, 2.1, 2.3, 3.3, 4.2, 5.1 | R36S, USUARIO | PR | — | 5 |
 | 3.4 | 3.3, 1.5 | R36S, GA36, USUARIO | PR | — | 5 |
 | 4.6 | 4.5, 5.6, 3.3 | R36S, GA36 | PR | — | 5 |
@@ -57,13 +63,14 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 5.9 | 2.6 | — | AG | opus | 8 |
 | 4.7 | 4.4, 2.4, 4.6 | — | AG | opus | 9 |
 | 4.8 | 4.7 | CPU, ARCH:aarch64, R36S, USUARIO | PR | — | 10 |
-| 5.10 | 5.6, 5.7, 5.8, 5.9, 2.6 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36, USUARIO | PR | — | 10 |
+| 5.10 | 5.6, 5.7, 5.8, 5.9, 5.12, 5.13, 5.15, 5.16, 5.17, 2.6 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36, USUARIO | PR | — | 10 |
 | 4.9 | 4.7, 2.5 | — | AG | opus | 11 |
 | 4.10 | 4.9 | CPU, ARCH:armv7, GA36, USUARIO | PR | — | 12 |
 | 6.1 | 4.8, 4.10, 5.10 | R36S, GA36, USUARIO | PR | — | 13 |
 
 Modelos aprovados pelo usuário em 2026-12-04 (como propostos: 15 opus, 5 sonnet); 1.7 e 5.11
-aprovadas em 2026-12-06 (opus, como propostas). Cada onda
+aprovadas em 2026-12-06 (opus, como propostas); 5.12 a 5.17 aprovadas em 2026-12-06 com a
+atualização "energia sem bloquear" e a D16 (5.14 sonnet, as outras opus). Cada onda
 ainda é mostrada antes de começar, como manda a regra.
 
 ```
@@ -79,7 +86,10 @@ driver     3.1 ── 4.1 (shader-db) ── 4.3 (malioc) ── 4.4 (diff) ─�
                                                      2.4 ─────────┘         └── 4.9 (GA36) ── 4.10 (J4)
 cpu        5.1, 5.2, 5.3, 5.4, 5.5 ── 5.6 (build) ──┐
            2.1/2.2 ── 5.7 (clocks) ─────────────────┼── 5.10 (A/B J3/J4)
-           2.6 ── 5.8 (PGO), 5.9 (threads) ─────────┘
+           2.6 ── 5.8 (PGO), 5.9 (threads) ─────────┤
+           5.1 ── 5.14 (threads, inventário) ── 5.15 ── 5.16 (emu dividido, + 5.9)
+                                             └─ 5.17 (núcleos ociosos, + 5.7)
+           5.6 ── 5.12 (libc); 1.5/1.7/3.3 ── 5.13 (pacing) ┘
 fim        4.8, 4.10, 5.10 ── 6.1 (placar final, J5)
 caminho crítico: 1.1 → 1.3 → 2.1 → 2.4 → 2.6 → 5.9 → 5.10 → 6.1
                  (e 3.1 → 4.1 → 4.3 → 4.4 → 4.7 → 4.9 → 4.10 → 6.1)
@@ -148,7 +158,7 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
   - Feita em 2026-12-05: aports `deqp-runner` 0.23.2, `deqp-gles` (opengl-es-cts-3.2.14.0) e `deqp-vk` (vulkan-cts-1.4.4.2, só aarch64), versões do CI do Mesa 26.1.6; marca nova `_lume_test_only=1` mantém pacotes de teste fora de toda imagem e de todo build de fragmento (só `lume pkg`). `lume gpu conformance install|run|fetch|compare`, com as listas do CI (G52 para o R36S, Mali-450 para o GA36). Build na 5.6: `lume pkg r36s deqp-runner deqp-gles deqp-vk` e `lume pkg ga36 deqp-runner deqp-gles` (C++ ainda não provado no musl).
 - [ ] 4.6 Conformidade base do Mesa sem patch: dEQP-GLES2/3 e dEQP-VK no R36S, dEQP-GLES2 no GA36, gravada como base. Verificação: base gravada e anotada aqui (contagens de aprovado, falha e travamento).
 - [ ] 4.7 Primeira volta do ciclo no R36S (D7): as hipóteses do topo da 4.4 viram patches `lume-gpu-NNNN` sobre o compilador da Bifrost ou o PanVK, cada um pelo portão do shader-db (etapa 1) e registrado. Verificação: shader-db com ganho e nenhum shader pior além da tolerância, por patch; registro de cada hipótese aceita ou recusada.
-- [ ] 4.8 J3, portão da série no R36S (etapas 2 e 3): build, conformidade sem regressão contra a base (4.6), placar das classes afetadas com ganho acima do ruído e energia sem piora, comparação visual dos trechos contra o Mesa sem patch, PPSSPP em Vulkan 30 min sem travar. Verificação: resultado agregado no `docs/benchmark/r36s.md`; patches recusados saem da série.
+- [ ] 4.8 J3, portão da série no R36S (etapas 2 e 3): build, conformidade sem regressão contra a base (4.6), placar das classes afetadas com ganho acima do ruído e a energia registrada (não bloqueia; a mais vai para a P-137), comparação visual dos trechos contra o Mesa sem patch, PPSSPP em Vulkan 30 min sem travar. Verificação: resultado agregado no `docs/benchmark/r36s.md`; patches recusados saem da série.
 - [ ] 4.9 GA36, compilador de fragmento do `lima` (`ppir`), começando pelo P-89: o mesmo ciclo da 4.7 com a referência que a 4.3 conseguir (o `malioc` com Utgard, o caminho (b) com binários capturados na J2 ou só o shader-db e o perfil). Verificação: shader-db com ganho por patch e registro das hipóteses.
 - [ ] 4.10 J4, portão da série do GA36: build, dEQP-GLES2 sem regressão, placar das classes afetadas e o shader do P-89. Verificação: resultado agregado no `docs/benchmark/ga36.md`.
 - [ ] 4.11 Fossilize (aprovada em 2026-12-06 com a 4.12): aport da camada `VK_LAYER_fossilize` (aarch64, `_lume_test_only=1`, fora da imagem) e o `fossilize-replay`/`fossilize-convert-db` no container do shader-db da 4.1; a captura da 4.2 passa a pegar os pipelines Vulkan do R36S, e os `.foz` são limpos do nome do programa antes de entrar no corpus. Verificação: `test_aports.py`, testes da importação do `.foz` (nome do programa removido) e um pipeline reexecutado no PanVK do shim.
@@ -171,7 +181,13 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
 - [ ] 5.7 Clocks (D12): com o inventário da J0, o ponto de 408 MHz da GPU do GA36 com o regulador declarado e o `CONFIG_DEVFREQ_THERMAL`, o devfreq de DRAM do RK3326 (DMC) e o P-23 no A33, só com tensões da tabela validada pela fábrica; o teto da CPU (P-130) fica numa variante separada. Verificação: testes do DTS e da configuração (pontos, tensões, zonas térmicas ligadas) e a prova de 30 min de carga na 5.10.
 - [ ] 5.8 PGO: perfis gravados nos trechos do placar e builds `_lume` com PGO dos cores pesados. Verificação: `test_aports.py` (perfil fixado por hash, build reproduzível).
 - [ ] 5.9 Emulação em várias threads (P-131 no arcade, threads do PPSSPP), conferida pelo replay de entrada do `lume-evrec` (mesmo resultado com e sem threads). Verificação: testes de unidade da opção e o replay sem diferença.
-- [ ] 5.10 J3 e J4, A/B de cada item das 5.2 a 5.9 e da carga de fundo (`logd` ligado e desligado) pelo portão da spec `system-performance`: ganho acima do ruído, energia sem piora, 30 min sem travar nos pontos de clock; o que passa entra na imagem pelos perfis ou pelos pacotes. Verificação: resultado e decisão de cada item no `docs/benchmark/<console>.md` e em `docs/tuning/<console>.md`.
+- [ ] 5.12 Libc dos cores pesados (D11 passo 9): A/B de duas saídas contra o `_lume` atual: (1) as rotinas otimizadas da ARM (`optimized-routines`, MIT/Apache, com crédito) ligadas estaticamente numa variante `_lume`; (2) o core sobre a base glibc (`lume-glibc`). Soma ao `mimalloc` da 5.3. Verificação: `test_aports.py` (variante e licença), símbolos das rotinas no `.so`, e o A/B pelo portão na 5.10.
+- [ ] 5.13 Ritmo de quadros e latência por sistema (D11 passo 10, P-93), para as classes com gargalo `sync` da 2.6: tamanho da swapchain, hard GPU sync, frame delay automático, vídeo em thread, resampler de áudio mais leve que o `sinc` e latência de áudio; entra no `lume-retroarch-cfg` por sistema só o que passar. Verificação: testes do `lume-retroarch-cfg` (chaves por sistema) e, no placar, quadro perdido e percentil 99 do tempo de quadro com e sem.
+- [ ] 5.14 `lume bench threads` (D16): durante o trecho, carga por núcleo e por thread (`/proc/<pid>/task/*/stat`), no formato da 1.1; e o inventário das opções de thread de cada core pesado e do PPSSPP (vídeo, áudio, renderização, decodificação), em `docs/benchmark/threads.md`, sem nome de jogo. Verificação: testes de unidade com um `/proc` falso (thread que some, núcleo parado) e o inventário conferido contra o fonte dos cores.
+- [ ] 5.15 Ligar as opções de thread que já existem (D16): vídeo, áudio e IO fora da thread do emulador e as opções da 5.14, por sistema no `lume-retroarch-cfg` e nas opções dos cores, com a afinidade da 5.4 separando a thread do emulador. Verificação: testes da configuração por sistema; no aparelho, carga por núcleo antes e depois (5.14) e o replay do `lume-evrec` sem diferença; o A/B na 5.10.
+- [ ] 5.16 CPU e GPU emuladas em threads separadas (D16, como o modo de dois núcleos do Dolphin): nos cores de PSP e N64 em que o upstream já tem o caminho ou em que um patch `_lume` pequeno o abre, a GPU emulada numa thread própria com fila de comandos. Verificação: `test_aports.py` (patch numerado, sufixo `_lume`), replay do `lume-evrec` sem diferença de imagem e som, e o A/B na 5.10.
+- [ ] 5.17 Núcleos ociosos em sono profundo e o teto da CPU (D16, P-130): com o jogo em um ou dois núcleos, os outros no estado ocioso mais fundo (cpuidle) ou fora do ar (hotplug), por um campo novo dos perfis do `lume-powerctl`, aplicado ao entrar no jogo e desfeito ao sair, para dar folga ao núcleo ocupado subir o clock. Verificação: testes do `lume-powerctl` (aplica, desfaz, perfil sem o campo igual a antes); no aparelho, os núcleos voltam ao sair do jogo e o evento fica no `events.log`; o A/B com o teto da 5.7 na 5.10.
+- [ ] 5.10 J3 e J4, A/B de cada item das 5.2 a 5.9, das 5.12 a 5.17 e da carga de fundo (`logd` ligado e desligado) pelo portão da spec `system-performance`: ganho acima do ruído, energia medida e registrada (não bloqueia; a mais vai para a P-137), 30 min sem travar nos pontos de clock; o que passa entra na imagem pelos perfis ou pelos pacotes. Verificação: resultado e decisão de cada item no `docs/benchmark/<console>.md` e em `docs/tuning/<console>.md`.
 
 ## 6. Integração
 
@@ -197,14 +213,14 @@ ok do usuário (modelo incluído).
   dynarec do SH-2) e o `libretro-gpsp` nos dois consoles (o Makefile `unix` só liga o
   `HAVE_DYNAREC` no x86; GBA no interpretador). Build `_lume` com o recompilador, medido pelo
   portão da spec `system-performance`. Entra na fila de prioridades da 2.6.
-- **5.12 (proposta, opus, CPU + R36S + GA36; registrada com o ok do usuário em 2026-12-06):**
+- **5.12 (aprovada em 2026-12-06, virou a tarefa 5.12; texto original):**
   biblioteca C nos cores pesados. O `memcpy`/`memset`/`memmove`/`strlen` do musl no ARM são
   genéricos (sem NEON) e o `malloc` é lento; emuladores copiam memória o tempo todo (framebuffer,
   áudio, DMA). A/B de duas saídas contra o `_lume` atual: (1) as rotinas otimizadas da ARM
   (`optimized-routines`, licença MIT/Apache) ligadas estaticamente nos builds `_lume`, como
   variante; (2) o core rodando sobre a base glibc que já existe (`lume-glibc`). Soma ao mimalloc
   da 5.3 (que só cobre o `malloc`). Medida pelo portão da spec `system-performance` (5.10).
-- **5.13 (proposta, opus, R36S + GA36; registrada com o ok do usuário em 2026-12-06):** frame
+- **5.13 (aprovada em 2026-12-06, virou a tarefa 5.13; texto original):** frame
   pacing e latência por sistema (P-93), para as classes com gargalo `sync` da 2.6: tamanho da
   swapchain, hard GPU sync, frame delay automático, vídeo em thread (os 4 núcleos do A7),
   resampler de áudio mais leve que o `sinc` e latência de áudio; cada ajuste pelo placar (quadro

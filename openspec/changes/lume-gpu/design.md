@@ -31,8 +31,10 @@ molda a abordagem:
   `/run/lume/powerctl.state` (`docs/LOGS.md`). O `docs/tuning/<console>.md` já mede A/B com o ruído
   de duas execuções iguais (A,A) e a regra de aceite do `core-tuning`.
 - **Restrições do projeto.** Upstream fixado e intacto, mudanças em patches numerados; projeto
-  autônomo (outros projetos citados ou copiados com crédito, nunca como dependência); bateria
-  primeiro; nada novo no caminho do boot; um cartão para os dois consoles, testados um por vez;
+  autônomo (outros projetos citados ou copiados com crédito, nunca como dependência); nada novo
+  no caminho do boot; nesta change a energia é medida e registrada mas não bloqueia (decisão do
+  usuário de 2026-12-06: a `lume-gpu` é a referência de uso máximo do hardware; a diferença de
+  bateria fica para a P-137); um cartão para os dois consoles, testados um por vez;
   com o console fora do cabo, a `vm` só vale para a lógica (ferramentas, formatos, relatório),
   nunca para desempenho.
 
@@ -170,7 +172,9 @@ de aparelho.
    falhas esperadas do CI do Mesa para a Bifrost e a Utgard servem de referência. Por patch, uma
    fração da suíte mais os grupos que o passo afeta; a suíte inteira a cada série que vai para a
    imagem.
-3. Placar no aparelho (spec `factory-benchmark`): ganho acima do ruído e energia sem piora.
+3. Placar no aparelho (spec `factory-benchmark`): ganho acima do ruído. A energia é medida e
+   registrada com o resultado; desde 2026-12-06 ela não bloqueia (decisão do usuário), e o que
+   gastar mais vai para a P-137.
 *Alternativa:* só o placar; descartada porque um patch de compilador errado pode gerar imagem
 errada sem mudar o FPS.
 
@@ -220,7 +224,13 @@ Ordem, da mais barata e larga para a mais arriscada, cada passo pelo portão da 
 7. **Clocks:** teto da CPU (P-130) e DRAM (DMC do RK3326; P-23 no A33), só com tensões da tabela
    validada e 30 minutos de carga contínua, sob demanda pelo controlador.
 8. **Emulação em várias threads** (P-131 no arcade; threads do PPSSPP), conferida pelo replay de
-   entrada do `lume-evrec`.
+   entrada do `lume-evrec`; o uso de todos os núcleos está em D16.
+9. **Libc dos cores pesados (5.12):** as rotinas otimizadas da ARM (`optimized-routines`, MIT/Apache)
+   ligadas estaticamente numa variante `_lume`, contra o core sobre a base glibc (`lume-glibc`);
+   soma ao `mimalloc` do passo 3, que só cobre o `malloc`.
+10. **Ritmo de quadros e latência (5.13, P-93):** tamanho da swapchain, hard GPU sync, frame delay
+   automático, vídeo em thread, resampler de áudio mais leve que o `sinc` e latência de áudio,
+   por sistema no `lume-retroarch-cfg`, só para as classes com gargalo `sync` da 2.6.
 *Alternativa:* deixar a CPU só para quando o placar apontar (texto original da proposta);
 substituída pela ampliação do usuário de 2026-12-03.
 
@@ -270,6 +280,28 @@ recebe trabalho paralelo de dados.
   em fp16, sem compute). Valem as opções que os próprios emuladores já têm (PPSSPP, parallel-RDP),
   medidas pelo placar; nada de compute escrito pelo projeto antes de uma medição mostrar ganho.
 
+### D16. Usar todos os núcleos
+Pedido do usuário em 2026-12-06. Os dois consoles têm quatro núcleos (Cortex-A7 no GA36, Cortex-A35
+no R36S), e os jogos pesados usam um só: no GA36 o PSP pesado ocupa um núcleo inteiro a 1200 MHz, e
+os arcades pesados usam um dos quatro. Em ordem, da mais barata para a mais arriscada:
+- **Inventário primeiro (5.14):** `lume bench threads` mostra, durante o trecho, a carga por núcleo e
+  por thread (`/proc/<pid>/task/*/stat`) e a lista de opções de thread que cada core pesado e o
+  PPSSPP já têm (vídeo em thread, áudio em thread, threads de renderização e de decodificação).
+- **Ligar o que já existe (5.15):** vídeo, áudio e IO fora da thread do emulador e as opções de
+  thread dos cores, por sistema no `lume-retroarch-cfg` e nas opções dos cores, cada uma pelo
+  portão; a afinidade da 5.4 separa a thread do emulador das outras.
+- **CPU e GPU emuladas em threads separadas (5.16):** como o modo de dois núcleos do Dolphin, a
+  emulação da GPU do console antigo numa thread própria, com fila de comandos, nos cores em que o
+  upstream já tem o caminho ou em que um patch `_lume` pequeno o abre (PSP, N64); o resultado do
+  jogo não muda (replay do `lume-evrec`, como na 5.9).
+- **Núcleos ociosos em sono profundo (5.17):** com o jogo em um ou dois núcleos, os outros vão para
+  o estado ocioso mais fundo (cpuidle) ou saem do ar (hotplug), para dar folga térmica e de
+  energia ao núcleo ocupado subir o clock (liga com o teto da CPU da P-130 e com a 5.7); pelo
+  `lume-powerctl`, desfeito ao sair do jogo.
+- **Núcleos sobrando para a latência:** a entrada e a troca de quadro num núcleo livre, junto da
+  5.13.
+*Alternativa:* deixar só o P-131 (arcade) e a 5.9; ampliada pelo pedido do usuário.
+
 ## Risks / Trade-offs
 
 - [PanVK ainda novo na Bifrost v7 pode travar a GPU ou exigir uma variável de "driver
@@ -301,6 +333,10 @@ recebe trabalho paralelo de dados.
   novos campos entram no perfil e o controlador continua sendo o único a mudar clocks.
 - [Ponto de clock novo instável ou desgaste do chip] → só tensões validadas, variante separada para
   o que for experimental, 30 minutos de carga, volta pelo `lume push`.
+- [A energia sem bloquear deixa entrar ganhos que gastam mais bateria] → a energia é medida e
+  registrada em toda mudança, e cada caso entra na P-137 para recuperar a bateria depois.
+- [Mais threads mudam o resultado do jogo ou disputam o núcleo do emulador] → replay do
+  `lume-evrec` sem diferença e afinidade pelo `lume-powerctl` (5.4).
 - [Calor no PC durante builds do Mesa e dos cores] → fila única do recurso `CPU`, com a proteção
   de calor.
 
