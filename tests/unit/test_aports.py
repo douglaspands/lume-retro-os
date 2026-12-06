@@ -706,7 +706,7 @@ def _sums(text: str) -> list[tuple[str, str]]:
     return re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
 
 
-@pytest.mark.parametrize("name", DEQP_TEST_PACKAGES)
+@pytest.mark.parametrize("name", (*DEQP_TEST_PACKAGES, "fossilize"))
 def test_deqp_packages_are_test_only(name):
     from lume_tool.packages import image_aports, is_test_only
 
@@ -878,3 +878,88 @@ def test_deqp_packages_hold_what_lume_gpu_conformance_runs(tmp_path):
         assert suite.deqp in files[suite.package], suite.name
         for c in suite.caselists:
             assert c in files[suite.package], c
+
+
+# --- lume-gpu 4.11: Fossilize (test package, never in an image) ---
+
+# the git submodules of Fossilize at the pinned commit: folder -> (tarball top folder, commit);
+# cli/dirent is Windows only and not fetched
+FOSSILIZE_SUBMODULES = {
+    "rapidjson": ("rapidjson", "8f4c021fa2f1e001d2376095928fc0532adf2ae6"),
+    "cli/volk": ("volk", "8a2387afabdf1336f132e0a8bf38701df9838130"),
+    "cli/SPIRV-Cross": ("SPIRV-Cross", "a0fba56c34a6700f1724bf9b751da5b488a3775c"),
+    "cli/SPIRV-Tools": ("SPIRV-Tools", "d7ca4efbbe36709fc49e1a102cdbe1d970d5eb7e"),
+    "cli/SPIRV-Headers": ("SPIRV-Headers", "496543121ce6419f23d6fa5d7194ba66c36212d2"),
+}
+
+
+def test_fossilize_is_pinned_at_the_shaderdb_commit_for_aarch64_only():
+    from lume_tool.gpu_shaderdb import FOSSILIZE_COMMIT
+
+    text = _apkbuild("fossilize")
+    # no upstream releases: a git snapshot at the commit of the shader-db container (4.1)
+    assert re.search(r"^pkgver=0_git\d{8}$", text, re.M)
+    assert re.search(rf"^_commit={FOSSILIZE_COMMIT}$", text, re.M)
+    # the R36S only (the Mali-400 has no Vulkan), the layer opened by the system loader
+    assert re.search(r'^arch="aarch64"$', text, re.M)
+    assert re.search(r'^depends="vulkan-loader"$', text, re.M)
+    assert re.search(r"^_lume_test_only=1$", text, re.M)
+    names = [n for _, n in _sums(text)]
+    assert names[0] == f"Fossilize-{FOSSILIZE_COMMIT}.tar.gz"
+    assert sorted(names[1:]) == sorted(f"{top}-{ref}.tar.gz"
+                                       for top, ref in FOSSILIZE_SUBMODULES.values())
+    # source untouched: no patch in the aport
+    assert not list((REPO_ROOT / "aports/fossilize").glob("*.patch"))
+
+
+def test_fossilize_prepare_puts_the_submodules_in_place(tmp_path):
+    from lume_tool.gpu_shaderdb import FOSSILIZE_COMMIT
+
+    src = tmp_path / "src"
+    builddir = src / f"Fossilize-{FOSSILIZE_COMMIT}"
+    (builddir / "cli/volk").mkdir(parents=True)  # the empty submodule folders of the tarball
+    (builddir / "rapidjson").mkdir()
+    for folder, (top, ref) in FOSSILIZE_SUBMODULES.items():
+        (src / f"{top}-{ref}").mkdir(parents=True)
+        (src / f"{top}-{ref}" / "marker").write_text(folder)
+    calls = _deqp_run(tmp_path, "fossilize", 'cd "$builddir"\nprepare\n')
+    assert calls == ["default_prepare"]
+    for folder in FOSSILIZE_SUBMODULES:
+        assert (builddir / folder / "marker").read_text() == folder
+
+
+def test_fossilize_builds_only_the_layer_and_the_replayer(tmp_path):
+    configure, build = _deqp_run(tmp_path, "fossilize", "build\n")
+    for opt in ("-B build", "-G Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=/usr",
+                "-DFOSSILIZE_TESTS=OFF", "-DFOSSILIZE_REPLAYER_SPIRV_VAL=OFF"):
+        assert opt in configure, opt
+    assert build == "cmake --build build --target VkLayer_fossilize fossilize-replay"
+
+
+def test_fossilize_package_has_a_relative_implicit_layer_manifest(tmp_path):
+    import json
+
+    from lume_tool.gpu_shaderdb import FOSSILIZE_COMMIT
+
+    builddir = tmp_path / "src" / f"Fossilize-{FOSSILIZE_COMMIT}"
+    _fake_build_tree(builddir, ["LICENSE", "build/layer/libVkLayer_fossilize.so",
+                                "build/cli/fossilize-replay"])
+    # the manifest CMake configures for the install (layer/VkLayer_fossilize.json.in)
+    (builddir / "build/VkLayer_fossilize.json").write_text(json.dumps({
+        "file_format_version": "1.0.0",
+        "layer": {"name": "VK_LAYER_fossilize", "type": "GLOBAL",
+                  "library_path": "/usr/lib/libVkLayer_fossilize.so",
+                  "enable_environment": {"FOSSILIZE": "1"},
+                  "disable_environment": {"DISABLE_FOSSILIZE": "1"}}}, indent=4))
+    _deqp_run(tmp_path, "fossilize", 'cd "$builddir"\npackage\n')
+    pkg = tmp_path / "pkg"
+    manifest = "usr/share/vulkan/implicit_layer.d/VkLayer_fossilize.json"
+    assert _installed(pkg) == sorted(["usr/bin/fossilize-replay", "usr/lib/libVkLayer_fossilize.so",
+                                      manifest, "usr/share/licenses/fossilize/LICENSE"])
+    layer = json.loads((pkg / manifest).read_text())["layer"]
+    # relative to the manifest: the same files work at / and unpacked on the card
+    assert layer["library_path"] == "../../../lib/libVkLayer_fossilize.so"
+    assert (pkg / manifest).parent.joinpath(layer["library_path"]).resolve() == (
+        pkg / "usr/lib/libVkLayer_fossilize.so").resolve()
+    # inert unless FOSSILIZE=1 (only lume-run's capture switch sets it)
+    assert layer["enable_environment"] == {"FOSSILIZE": "1"}
