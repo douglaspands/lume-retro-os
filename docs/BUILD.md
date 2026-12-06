@@ -97,6 +97,23 @@ Depois, `lume push` manda só os arquivos de boot que mudaram (o `zImage`/`Image
 `modules`, os DTBs). `lume-kernel`, `lume-modules` e `lume-dtbs` valem como apelidos de `kernel`
 e podem vir junto de outros fragmentos (`lume build --console ga36 kernel lume-launcher`).
 
+### Kernel de experimento (`--variant`), inclusive de configuração
+
+`lume build --console <console> kernel --variant <nome>` monta um kernel de
+`kernel/variants/<console>/<nome>/` e o arquiva como um build que o `latest` não aponta (manda
+com `lume push --console <console> --build <id>`, desfaz com `lume push --console <console>`).
+Nada disso entra no build padrão. Além de patches e de `board.dtsi`, a variante pode ter um
+`kernel.config`: um fragmento por cima do `board/<console>/kernel.config` (lume-gpu 5.5,
+numerado por assunto: `1x` preempção, `2x` `HZ`, `3x` zram, `4x` mitigações). Uma variante de
+configuração compila numa pasta própria, `.cache/kbuild-variant/<arch>/` (nunca a
+`kbuild/<arch>/` do build padrão, que a limpeza de gerações não toca) e leva o próprio slot
+`modules`, porque preempção e `HZ` mudam o que os módulos esperam do kernel.
+
+As variantes de zram só acrescentam o backend (`zstd`, `lzo-rle`); o kernel e o script do zram
+continuam no `lz4`. O algoritmo e o tamanho do A/B vêm do arquivo opcional
+`ROMS/system/lume/zram.conf` (`algorithm=zstd`, `size_percent=25`); sem ele nada muda (`lz4` e
+50% da RAM).
+
 ## lume-launcher sem emulação
 
 No armv7 e no aarch64 o `cargo` do `lume-launcher` roda no PC (container x86_64, com o Rust

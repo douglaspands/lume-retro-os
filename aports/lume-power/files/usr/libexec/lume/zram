@@ -1,45 +1,104 @@
 #!/bin/sh
 # Compressed swap in ZRAM with 50% physical RAM and highest priority (32767).
 # Non-fatal: boot continues without swap if anything fails.
+#
+# A/B of the algorithm and the size (lume-gpu 5.5): the optional card file
+# ROMS/system/lume/zram.conf (/storage/system/lume/zram.conf) may set, one per line:
+#   algorithm=<name>      one of /sys/block/zram0/comp_algorithm (default lz4; the console
+#                         kernels build lz4 only, zstd and lzo-rle come with the experiment
+#                         kernels 30-zram-zstd and 31-zram-lzo-rle of kernel/variants/)
+#   size_percent=<1-100>  disk size as a percentage of MemTotal (default 50)
+# Without the file nothing changes: lz4 when the kernel has it, and 50%. Unknown keys and bad
+# values are logged and ignored.
 
 TAG=lume-zram
-DEV=/dev/zram0
-SYS=/sys/block/zram0
+DEV=${ZRAM_DEV:-/dev/zram0}
+SYS=${ZRAM_SYS:-/sys/block/zram0}
+CONF=${ZRAM_CONF:-/storage/system/lume/zram.conf}
+MEMINFO=${ZRAM_MEMINFO:-/proc/meminfo}
+
+log() {
+	logger -t "$TAG" "$1"
+}
 
 fail() {
-	logger -t "$TAG" "zram not enabled: $1"
+	log "zram not enabled: $1"
 	exit 0
 }
 
-if grep -q "^$DEV " /proc/swaps 2>/dev/null; then
-	logger -t "$TAG" "$DEV already active in /proc/swaps"
+# zram_conf <file>: prints "<algorithm> <size_percent>" ("-" for the algorithm when the file
+# does not set one), from the card file when it is readable
+zram_conf() {
+	algo=- pct=50
+	if [ -r "$1" ]; then
+		while IFS='=' read -r k v || [ -n "$k" ]; do
+			case "$k" in
+			'' | '#'*) ;;
+			algorithm)
+				case "$v" in
+				*[!a-z0-9-]* | '') log "zram.conf: bad algorithm '$v', ignored" ;;
+				*) algo=$v ;;
+				esac
+				;;
+			size_percent)
+				case "$v" in
+				*[!0-9]* | '') log "zram.conf: bad size_percent '$v', ignored" ;;
+				*)
+					if [ "$v" -ge 1 ] && [ "$v" -le 100 ]; then
+						pct=$v
+					else
+						log "zram.conf: size_percent '$v' outside 1-100, ignored"
+					fi
+					;;
+				esac
+				;;
+			*) log "zram.conf: unknown key '$k', ignored" ;;
+			esac
+		done <"$1"
+	fi
+	echo "$algo $pct"
+}
+
+main() {
+	if grep -q "^$DEV " /proc/swaps 2>/dev/null; then
+		log "$DEV already active in /proc/swaps"
+		exit 0
+	fi
+
+	# 1. Load zram module if /dev/zram0 does not exist yet
+	if [ ! -b "$DEV" ]; then
+		modprobe zram num_devices=1 2>/dev/null || true
+	fi
+
+	# 2. Check if block device and sysfs exist
+	[ -b "$DEV" ] && [ -w "$SYS/disksize" ] || fail "$DEV or $SYS/disksize not found"
+
+	# 3. Algorithm: the card file's, else lz4, when the kernel has it (written before
+	# disksize, the only moment the kernel accepts it); otherwise the kernel default
+	set -- $(zram_conf "$CONF")
+	algo=$1 pct=$2 asked=1
+	[ "$algo" != - ] || algo=lz4 asked=
+	if [ -w "$SYS/comp_algorithm" ] && grep -qw "$algo" "$SYS/comp_algorithm" 2>/dev/null; then
+		echo "$algo" >"$SYS/comp_algorithm" 2>/dev/null || true
+	elif [ -n "$asked" ]; then
+		log "zram.conf: algorithm $algo not in this kernel, kernel default kept"
+	fi
+
+	# 4. Read MemTotal and set disksize to size_percent of it (50% by default)
+	KIB=$(awk '/^MemTotal:/ { print $2 }' "$MEMINFO")
+	[ -n "$KIB" ] || fail "MemTotal not found in $MEMINFO"
+	BYTES=$((KIB * 1024 * pct / 100))
+
+	echo "$BYTES" >"$SYS/disksize" 2>/dev/null || fail "failed to write $SYS/disksize"
+
+	# 5. Format and enable swap with highest priority (32767)
+	mkswap "$DEV" >/dev/null 2>&1 || fail "mkswap $DEV failed"
+	swapon -p 32767 "$DEV" 2>/dev/null || fail "swapon $DEV failed"
+
+	# the algorithm in use is the bracketed one of comp_algorithm
+	used=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$SYS/comp_algorithm" 2>/dev/null)
+	log "zram active: $DEV with $((BYTES / 1048576)) MiB ($pct%), ${used:-?}, priority 32767"
 	exit 0
-fi
+}
 
-# 1. Load zram module if /dev/zram0 does not exist yet
-if [ ! -b "$DEV" ]; then
-	modprobe zram num_devices=1 2>/dev/null || true
-fi
-
-# 2. Check if block device and sysfs exist
-[ -b "$DEV" ] && [ -w "$SYS/disksize" ] || fail "$DEV or $SYS/disksize not found"
-
-# 3. Select lz4 compressor if available in comp_algorithm
-if [ -w "$SYS/comp_algorithm" ] && grep -qw "lz4" "$SYS/comp_algorithm" 2>/dev/null; then
-	echo lz4 > "$SYS/comp_algorithm" 2>/dev/null || true
-fi
-
-# 4. Read MemTotal from /proc/meminfo and set disksize to 50% of MemTotal
-KIB=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)
-[ -n "$KIB" ] || fail "MemTotal not found in /proc/meminfo"
-BYTES=$((KIB * 1024 / 2))
-
-echo "$BYTES" > "$SYS/disksize" 2>/dev/null || fail "failed to write $SYS/disksize"
-
-# 5. Format and enable swap with highest priority (32767)
-mkswap "$DEV" >/dev/null 2>&1 || fail "mkswap $DEV failed"
-swapon -p 32767 "$DEV" 2>/dev/null || fail "swapon $DEV failed"
-
-logger -t "$TAG" "zram active: $DEV with $((BYTES / 1048576)) MiB, priority 32767"
-exit 0
-
+[ "${ZRAM_LIB:-}" = 1 ] || main
