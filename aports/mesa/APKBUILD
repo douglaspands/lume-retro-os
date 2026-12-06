@@ -7,8 +7,11 @@
 #   aarch64 (R36S): panfrost (and kmsro) for OpenGL ES and PanVK for Vulkan; no LLVM in any
 #     installed file
 # Only the subpackages the images use: mesa, -dri-gallium, -egl, -gles, -gbm, and on aarch64
-# -vulkan-panfrost. Without LLVM the consoles lose the 26.5 MB of libLLVM that Alpine's Mesa
-# mapped in every GL program (P-59).
+# -vulkan-panfrost; plus -dev (headers, pkg-config files, .so links), a build dependency of
+# RetroArch, PPSSPP and the N64 cores that never goes to an image: without it abuild leaves
+# the .pc files in mesa and pulls libdrm-dev, linux-headers and pkgconf into the base slot.
+# Without LLVM the consoles lose the 26.5 MB of libLLVM that Alpine's Mesa mapped in every
+# GL program (P-59).
 #
 # panfrost and PanVK precompile internal OpenCL C shaders with mesa_clc, vtn_bindgen2 and
 # panfrost_compile, which link LLVM and clang (Mesa: "CLC requires LLVM"). On aarch64 those
@@ -22,12 +25,16 @@
 # series to the same tarball). pkgrel above Alpine's so the local repository wins.
 pkgname=mesa
 pkgver=26.1.6
-pkgrel=100
+pkgrel=101
 pkgdesc="Mesa DRI OpenGL library (Lume Retro OS: lima, panfrost and PanVK, virgl on the vm)"
 url="https://www.mesa3d.org"
 arch="x86_64 armv7 aarch64"
 license="MIT AND SGI-B-2.0 AND BSL-1.0"
+# -dev first: its default split takes the unversioned .so links before egl() and gles()
+# move libEGL.so* and libGLES*.so*
+depends_dev="libdrm-dev"
 subpackages="
+	$pkgname-dev
 	$pkgname-dri-gallium:_gallium
 	$pkgname-egl
 	$pkgname-gles
@@ -142,6 +149,19 @@ build() {
 	export CFLAGS="$CFLAGS -O2 -g1"
 	export CXXFLAGS="$CXXFLAGS -O2 -g1"
 	export CPPFLAGS="$CPPFLAGS -O2 -g1"
+
+	case "$CARCH" in
+	armv7)
+		# Kept from Alpine's APKBUILD: gnu2 TLS descriptors are broken on 32-bit ARM, see
+		# https://gitlab.alpinelinux.org/alpine/aports/-/issues/14140 and
+		# https://gitlab.freedesktop.org/mesa/mesa/-/issues/13236
+		# Without it Mesa's meson probe picks -mtls-dialect=gnu2 (R_ARM_TLS_DESC), the GL
+		# entry points read a garbage current context and lume-ui dies with SIGBUS on the
+		# GA36 (lume-gpu 3.3/3.5). An -mtls-dialect in CFLAGS also skips that probe.
+		export CFLAGS="$CFLAGS -mtls-dialect=gnu"
+		export CXXFLAGS="$CXXFLAGS -mtls-dialect=gnu"
+		;;
+	esac
 
 	if [ "$CARCH" = aarch64 ]; then
 		_build_clc_programs

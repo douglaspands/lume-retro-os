@@ -402,10 +402,59 @@ def test_mesa_llvm_only_where_it_belongs(tmp_path, carch):
     expected = {"x86_64": {"llvm22-dev"}, "armv7": set(), "aarch64": llvm}[carch]
     assert makedepends & llvm == expected
     names = [s.split(":")[0] for s in subpackages.split()]
-    assert names[:4] == ["mesa-dri-gallium", "mesa-egl", "mesa-gles", "mesa-gbm"]
+    assert names[:5] == ["mesa-dev", "mesa-dri-gallium", "mesa-egl", "mesa-gles", "mesa-gbm"]
     # the Vulkan driver only on the R36S's architecture; the Mali-400 has no Vulkan
     assert ("mesa-vulkan-panfrost" in names) is (carch == "aarch64")
-    assert len(names) == 4 + (carch == "aarch64")
+    assert len(names) == 5 + (carch == "aarch64")
+
+
+@pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
+def test_mesa_dev_subpackage_keeps_dev_files_out_of_the_images(tmp_path, carch):
+    # lume-gpu 3.5: without a -dev subpackage abuild left the .pc files in mesa and its
+    # pkg-config dependencies (libdrm-dev, linux-headers, pkgconf) reached the base slot
+    out = _mesa_run(tmp_path, carch, 'echo $subpackages\necho "--"\necho $depends_dev\n')
+    subpackages, depends_dev = out.split("--\n")
+    names = [s.split(":")[0] for s in subpackages.split()]
+    # first, with abuild's default split: it takes the unversioned .so links before
+    # egl() and gles() move libEGL.so* and libGLES*.so*
+    assert subpackages.split()[0] == "mesa-dev"
+    assert names.count("mesa-dev") == 1
+    assert depends_dev.split() == ["libdrm-dev"]
+    text = _apkbuild("mesa")
+    assert not re.search(r"^dev\(\)", text, re.M)
+    # what the images install: the runtime subpackages only, never mesa-dev
+    lists = [REPO_ROOT / "rootfs/packages.txt",
+             *sorted((REPO_ROOT / "board").glob("*/hw-packages.txt"))]
+    for path in lists:
+        listed = {ln.split("#", 1)[0].strip() for ln in path.read_text().splitlines()}
+        assert "mesa-dev" not in listed, path
+    # the builds that link GLES/EGL still find it as a build dependency
+    for name in ("retroarch", "ppsspp-standalone", "libretro-parallel-n64-lume",
+                 "libretro-mupen64plus-next-lume"):
+        makedepends = re.search(r'^makedepends="([^"]*)"', _apkbuild(name), re.M).group(1)
+        assert "mesa-dev" in makedepends.split(), name
+
+
+@pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
+def test_mesa_classic_tls_dialect_on_armv7(tmp_path, carch):
+    # lume-gpu 3.5: with gnu2 TLS descriptors (R_ARM_TLS_DESC) the GL entry points read a
+    # garbage current context on the GA36 and lume-ui died with SIGBUS. Alpine's APKBUILD
+    # forces the classic dialect on 32-bit ARM; an -mtls-dialect in CFLAGS also makes
+    # Mesa's meson skip its own gnu2 probe
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "flags"
+    (bin_dir / "abuild-meson").write_text(f'#!/bin/sh\necho "$CFLAGS|$CXXFLAGS" >> "{log}"\n')
+    (bin_dir / "meson").write_text("#!/bin/sh\n")
+    for tool in bin_dir.iterdir():
+        tool.chmod(0o755)
+    _mesa_run(tmp_path, carch, 'mkdir -p "$builddir"\ncd "$builddir"\nbuild\n')
+    lines = log.read_text().splitlines()
+    assert lines
+    for line in lines:
+        for flags in line.split("|"):
+            dialects = [f for f in flags.split() if f.startswith("-mtls-dialect=")]
+            assert dialects == (["-mtls-dialect=gnu"] if carch == "armv7" else [])
 
 
 def test_mesa_packages_never_link_llvm():
