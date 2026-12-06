@@ -4,8 +4,8 @@
 # the input of lume_tool.cores_lume, which generates ../libretro-gpsp-lume/APKBUILD from it
 # (game-experience-tuning 11.1). Not an aport: nothing builds this file. Note: the default
 # "unix" platform of the gpsp Makefile turns the dynarec on only for x86, so on armv7 and
-# aarch64 this is the interpreter build; the ARM dynarec needs a platform= value (not part of
-# the CPU-flag build).
+# aarch64 this is the interpreter build. The generated _lume builds turn the ARM/ARM64 dynarec
+# on (cores_lume.RECOMPILERS, lume-gpu 5.11); this upstream build stays the baseline.
 pkgname=libretro-gpsp
 pkgver=0_git20250120
 pkgrel=0

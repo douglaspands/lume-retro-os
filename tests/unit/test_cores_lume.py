@@ -190,9 +190,87 @@ def test_flags_reach_make_and_nothing_else_changes(tmp_path, v, carch, flags):
         rest = got[len(base) + len(expected):]
         assert not [f for f in rest if f.startswith(("-O", "-flto", "-march", "-mtune", "-mfpu", "-mcpu"))]
         assert sum(f.startswith("-mcpu") for f in got) == (1 if expected else 0)
-    # the make command line is the one of the upstream aport (no extra variables)
-    assert args == _run_build(tmp_path, cl.upstream_path(v.upstream), carch)[2]
+    # the make command line is the one of the upstream aport, plus the recompiler variables of
+    # the RECOMPILERS cores (lume-gpu 5.11) and nothing else
+    assert args == _run_build(tmp_path, cl.upstream_path(v.upstream), carch)[2] + \
+        RECOMPILER_ARGS.get(v.upstream, {}).get(carch, [])
     assert not [a for a in args if a.startswith(("CFLAGS=", "CXXFLAGS=", "USE_CYCLONE", "USE_DRZ80", "ARM="))]
+
+
+# --- the recompilers (lume-gpu 5.11) ---
+
+# What upstream's own ARM builds set (jni/Android.mk of each core, read in the pinned sources)
+RECOMPILER_ARGS = {
+    "libretro-picodrive": {"armv7": ["use_sh2drc=1"]},
+    "libretro-gpsp": {"armv7": ["HAVE_DYNAREC=1", "CPU_ARCH=arm"],
+                      "aarch64": ["HAVE_DYNAREC=1", "CPU_ARCH=arm64"]},
+}
+RECOMPILER_SYMBOLS = {"libretro-picodrive": "sh2_execute_drc",
+                      "libretro-gpsp": "execute_arm_translate_internal"}
+REC = [v for v in cl.VARIANTS if v.upstream in RECOMPILER_ARGS and not v.cyclone]
+REC_IDS = [v.package for v in REC]
+
+
+def test_recompilers_table():
+    assert {k: dict(r.make_args) for k, r in cl.RECOMPILERS.items()} == {
+        k: {a: " ".join(args) for a, args in d.items()} for k, d in RECOMPILER_ARGS.items()}
+    assert {k: r.symbol for k, r in cl.RECOMPILERS.items()} == RECOMPILER_SYMBOLS
+    # the _lume build and its LTO variant of each, and no other variant
+    assert sorted(REC_IDS) == sorted(
+        f"{u}{s}-lume" for u in RECOMPILER_ARGS for s in ("", "-lto"))
+    assert [v.package for v in cl.VARIANTS if cl.recompiler(v)] == REC_IDS
+    # x86_64 keeps the upstream build (gpsp already has its x86 dynarec there)
+    assert not [a for r in cl.RECOMPILERS.values() for a, _ in r.make_args if a == "x86_64"]
+
+
+@pytest.mark.parametrize("v", REC, ids=REC_IDS)
+@pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
+def test_recompiler_variables_reach_make_per_arch(tmp_path, v, carch):
+    if v.lto and carch == "x86_64":
+        pytest.skip("the LTO variant is built for the consoles only")
+    if v.lto:
+        run = _run_lto_build(tmp_path, cl.target_path(v), carch)
+        assert run.returncode == 0, run.stderr
+        args = dict(line.split("=", 1) for line in run.stdout.splitlines()[-3:])["ARGS"].split()
+    else:
+        args = _run_build(tmp_path, cl.target_path(v), carch)[2]
+    upstream = _run_build(tmp_path, cl.upstream_path(v.upstream), carch)[2]
+    assert args == upstream + RECOMPILER_ARGS[v.upstream].get(carch, [])
+
+
+@pytest.mark.parametrize("upstream", sorted(RECOMPILER_ARGS))
+@pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
+def test_upstream_build_stays_without_the_recompiler(tmp_path, upstream, carch):
+    # the baseline the _lume builds are measured against: the upstream make line, untouched
+    args = _run_build(tmp_path, cl.upstream_path(upstream), carch)[2]
+    assert not [a for a in args if a.startswith(("use_sh2drc", "HAVE_DYNAREC", "CPU_ARCH"))]
+    text = _upstream(cl.Variant(upstream))
+    assert not re.search(r"use_sh2drc|HAVE_DYNAREC=|CPU_ARCH=", text.split("build() {", 1)[1])
+
+
+@pytest.mark.parametrize("v", REC, ids=REC_IDS)
+@pytest.mark.parametrize("carch", ["armv7", "aarch64"])
+def test_recompiler_package_needs_the_symbol(tmp_path, v, carch):
+    sym = RECOMPILER_SYMBOLS[v.upstream]
+    run, _ = _package(tmp_path, v, carch, readelf=f"echo '{NEON}'; echo '42: 0 FUNC {sym}'")
+    assert run.returncode == 0, run.stderr
+    (tmp_path / "b").mkdir()
+    # a near name (a prefix of another symbol) does not count
+    run, _ = _package(tmp_path / "b", v, carch, readelf=f"echo '{NEON}'; echo '42: 0 FUNC {sym}_x'")
+    assert run.returncode != 0 and f"{sym} is not in" in run.stderr
+
+
+@pytest.mark.parametrize("v", REC, ids=REC_IDS)
+def test_recompiler_check_not_on_x86_64(tmp_path, v):
+    run, _ = _package(tmp_path, v, "x86_64", readelf="echo")
+    assert run.returncode == 0, run.stderr
+
+
+@pytest.mark.parametrize("v", [v for v in cl.VARIANTS if v not in REC],
+                         ids=[v.package for v in cl.VARIANTS if v not in REC])
+def test_no_recompiler_block_in_the_other_builds(v):
+    text = cl.target_path(v).read_text()
+    assert "_lume_make" not in text and "the recompiler is off" not in text
 
 
 @pytest.mark.parametrize("v", CYCLONE, ids=CYCLONE_IDS)

@@ -26,6 +26,10 @@ others:
 * the Cyclone (68000) and DrZ80 (Z80) variants of the two MAME cores, armv7 only, run the
   upstream build with `USE_CYCLONE=1 USE_DRZ80=1` (and `ARM=1` for mame2000, as the board
   platforms of its Makefile do) through a `make` function;
+* the recompilers the upstream build leaves off on the consoles (lume-gpu 5.11, RECOMPILERS):
+  the `_lume` and `-lto-lume` builds of picodrive and gpsp add per-architecture make variables
+  that turn the dynarec on, and package() checks that a symbol of the dynarec is in the
+  library on armv7 and aarch64. The upstream aport stays the baseline, without them;
 * the LTO variant of every plain `_lume` build (lume-gpu 5.2, P-10, P-114), package
   `libretro-<core>-lto-lume` and core id `<core>_lto_lume`, adds `-flto=auto` (LTO_FLAGS) to
   the same CPU flags, in CFLAGS, CXXFLAGS and LDFLAGS, and checks after the build that the
@@ -150,6 +154,40 @@ ADOPTED = (
 UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella",)
 
 
+@dataclass(frozen=True)
+class Recompiler:
+    make_args: tuple[tuple[str, str], ...]   # (CARCH, variables added to every make call)
+    symbol: str                              # a function of the dynarec, checked in the .so
+    what: str                                # one comment line for the generated aport
+
+
+# Dynarecs the upstream build does not turn on for the consoles (lume-gpu 5.11). The variables
+# are the ones upstream's own ARM builds set (read in the pinned sources); x86_64 keeps the
+# upstream build. Applied to the `_lume` and `-lto-lume` builds of the core, never to the
+# upstream aport, which stays the baseline they are measured against.
+RECOMPILERS = {
+    # The "unix" platform of Makefile.libretro takes ARCH from `gcc -dumpmachine`, "armv7" on
+    # Alpine, and the Makefile turns use_sh2drc on only for ARCH "arm" (or aarch%, x86%...):
+    # the GA36 runs the two SH-2 of the 32X on the interpreter (Sega CD has no SH-2). use_sh2drc=1 alone is the set of
+    # upstream's own ARMv7 libretro build (jni/Android.mk, armeabi-v7a): the SH-2 dynarec, the
+    # other ARM assembly (Cyclone, DrZ80, SVP drc, asm renderers, which ARCH=arm would bring)
+    # off: not all of it is position independent (mix_arm.S loads absolute addresses from
+    # .text, DrZ80 has address tables), and abuild refuses text relocations (the Cyclone/DrZ80
+    # MAME builds, P-114). aarch64 already has it (ARCH "aarch64"), checked by the symbol only.
+    "libretro-picodrive": Recompiler(
+        (("armv7", "use_sh2drc=1"),), "sh2_execute_drc",
+        "SH-2 dynarec (32X) on armv7\n# (on aarch64 upstream already builds it)"),
+    # The "unix" platform of the gpsp Makefile sets HAVE_DYNAREC only on x86; the ARM (arm/
+    # arm_stub.S) and ARM64 (arm/arm64_stub.S) backends need HAVE_DYNAREC=1 and CPU_ARCH, the
+    # set of upstream's own Android build (jni/Android.mk) and of its armv*/arm64 platforms.
+    # MMAP_JIT_CACHE follows from HAVE_DYNAREC in the unix platform (no RWX section).
+    "libretro-gpsp": Recompiler(
+        (("armv7", "HAVE_DYNAREC=1 CPU_ARCH=arm"), ("aarch64", "HAVE_DYNAREC=1 CPU_ARCH=arm64")),
+        "execute_arm_translate_internal",
+        "ARM/ARM64 dynarec of the GBA CPU\n# (the unix platform of the Makefile turns it on only for x86)"),
+}
+
+
 class CoresLumeError(Exception):
     pass
 
@@ -252,7 +290,27 @@ package() {
 		echo "$_attrs" | grep -q Tag_Advanced_SIMD_arch \
 			|| { error "no NEON in $_so: the CPU flags did not reach the compiler"; return 1; }
 @CYCLONE_CHECK@	fi
+@RECOMPILER_CHECK@}
+'''
+
+_RECOMPILER = '''
+# the recompiler the upstream build leaves off (lume-gpu 5.11): @WHAT@
+case "$CARCH" in
+@CASES@*) _lume_make="" ;;
+esac
+make() {
+	command make "$@" $_lume_make
 }
+'''
+
+_RECOMPILER_CHECK = '''	# the recompiler is in the library (lume-gpu 5.11)
+	case "$CARCH" in
+	armv7|aarch64)
+		_syms=$(readelf -sW "$_so") || return 1
+		echo "$_syms" | grep -qw @SYMBOL@ \\
+			|| { error "@SYMBOL@ is not in $_so: the recompiler is off"; return 1; }
+		;;
+	esac
 '''
 
 _MAKE = '''
@@ -293,18 +351,36 @@ def lto_flags(v: Variant) -> str:
     return LTO_FLAGS + (f" {LTO_FAT_FLAGS}" if v.upstream in LTO_FAT else "")
 
 
+def recompiler(v: Variant) -> Recompiler | None:
+    """The recompiler a variant turns on: the `_lume` and LTO builds of a RECOMPILERS core."""
+    return None if v.cyclone else RECOMPILERS.get(v.upstream)
+
+
+def _recompiler_block(r: Recompiler) -> str:
+    cases = "".join(f'{a}) _lume_make="{args}" ;;\n' for a, args in r.make_args)
+    return _RECOMPILER.replace("@WHAT@", r.what).replace("@CASES@", cases)
+
+
 def _wrapper(v: Variant, text: str) -> str:
     out = _WRAPPER
+    rec = recompiler(v)
     what = ("CPU flags of the architecture and LTO, nothing else changed (no -Ofast)" if v.lto
             else "CPU flags of the architecture, nothing else changed (no -Ofast, no LTO)")
+    if rec:
+        what = what.replace("nothing else changed", "dynarec on (5.11), nothing else")
+    if rec and v.make_args:
+        raise CoresLumeError(f"{v.package}: make_args and a recompiler both define make()")
     for key, value in (
         ("@WHAT@", what),
         ("@CORE@", core_id(text)), ("@ID@", lume_id(v)), ("@LABEL@", v.label),
         ("@ARMV7@", FLAGS["armv7"]), ("@AARCH64@", FLAGS["aarch64"]),
         ("@LTO@", _LTO.replace("@LTO_FLAGS@", lto_flags(v)) if v.lto else ""),
-        ("@MAKE@", _MAKE.replace("@ARGS@", v.make_args) if v.make_args else ""),
+        ("@MAKE@", _MAKE.replace("@ARGS@", v.make_args) if v.make_args
+         else _recompiler_block(rec) if rec else ""),
         ("@UPSTREAM_BUILD@", _LTO_BUILD if v.lto else _UPSTREAM_BUILD),
         ("@CYCLONE_CHECK@", _CYCLONE_CHECK if v.cyclone else ""),
+        ("@RECOMPILER_CHECK@",
+         _RECOMPILER_CHECK.replace("@SYMBOL@", rec.symbol) if rec else ""),
     ):
         out = out.replace(key, value)
     return out
