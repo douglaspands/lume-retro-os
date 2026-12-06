@@ -334,7 +334,7 @@ KERNEL_TARGETS = {
 def kernel_inputs(board: str) -> list[Path]:
     """What decides a console kernel besides the pinned source: our patches, the board
     fragment and this module (the build script)."""
-    return [PATCHES_DIR, REPO_ROOT / "board" / board / "kernel.config", Path(__file__)]
+    return [PATCHES_DIR, board_fragment(board), Path(__file__)]
 
 
 # Release date of each pinned kernel version (mtime of the tarball's top-level Makefile).
@@ -392,13 +392,25 @@ def stage_initramfs(initramfs_dir: Path, dest: Path) -> Path:
     return dest
 
 
-def build_kernel(board: str, out: Path, initramfs_dir: Path | None = None) -> Path:
+def board_fragment(board: str) -> Path:
+    """The kernel configuration fragment of a console: board/<board>/kernel.config."""
+    return REPO_ROOT / "board" / board / "kernel.config"
+
+
+def build_kernel(board: str, out: Path, initramfs_dir: Path | None = None,
+                 fragment: Path | None = None, build_dir: Path | None = None) -> Path:
     """Cross-compile the console kernel (D3): image, modules.tar, config and release.
 
     Starts from the target defconfig plus `board/<board>/kernel.config`, applied again on
     every run. The build folder is `kbuild_dir(board)`, kept between runs (incremental
     make), and ccache stays. `initramfs_dir` (with initramfs.cpio) is staged by content in
     the build folder and mounted at /initramfs for CONFIG_INITRAMFS_SOURCE.
+
+    `fragment` and `build_dir` are only for an experiment kernel with a configuration of its
+    own (lume_tool.kernel_variants, lume-gpu 5.5): `fragment` is a file named kernel.config
+    that replaces the board fragment (the board one with the variant on top), and
+    `build_dir` keeps its objects out of the default build folder. The default build passes
+    neither and is exactly what it was.
     """
     from lume_tool import jobs
     from lume_tool.container import Container, ensure_cross
@@ -406,16 +418,20 @@ def build_kernel(board: str, out: Path, initramfs_dir: Path | None = None) -> Pa
     from lume_tool import stage_inputs
 
     arch, cross, defconfig, image = KERNEL_TARGETS[board]
+    if fragment is not None and fragment.name != "kernel.config":
+        raise ValueError(f"{fragment}: the build script reads /board/kernel.config")
     tree = source_tree()
+    build_dir = build_dir or kbuild_dir(board)
     if stage_inputs.is_clean():
         # `lume build --clean`: the kernel starts from an empty build folder (build-speed
         # 7.4 compares it with the incremental one); ccache still serves the objects
-        shutil.rmtree(kbuild_dir(board), ignore_errors=True)
-    build = ensure_dir(kbuild_dir(board))
+        shutil.rmtree(build_dir, ignore_errors=True)
+    build = ensure_dir(build_dir)
     ccache = ensure_dir(cache_dir() / "ccache" / f"kernel-{board}")
     ensure_dir(out)
+    board_dir = fragment.parent if fragment is not None else REPO_ROOT / "board" / board
     volumes = {tree: "/linux", build: "/build", out: "/out", ccache: "/cache/ccache",
-               REPO_ROOT / "board" / board: "/board"}
+               board_dir: "/board"}
     if initramfs_dir is not None:
         volumes[stage_initramfs(initramfs_dir, build / "lume-initramfs")] = "/initramfs"
     Container(

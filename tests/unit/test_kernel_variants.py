@@ -23,6 +23,16 @@ MODE_FIELDS = ("clock", "hdisplay", "hsync_start", "hsync_end", "htotal",
                "vdisplay", "vsync_start", "vsync_end", "vtotal")
 PLL_VIDEO_KHZ = 297_000      # locked by the DSI block (clk_set_rate_exclusive of its mod clock)
 EXPERIMENTS = {"e1", "e4-slow", "e4-nonburst", "e4-eotp", "60hz", "60hz-porch"}
+# lume-gpu 5.5: configuration variants, numbered by subject (1x preemption, 2x HZ, 3x zram,
+# 4x mitigations)
+CONFIG_VARIANTS = {
+    "ga36": {"10-preempt-voluntary", "11-preempt-full", "20-hz-250", "21-hz-1000",
+             "30-zram-zstd", "31-zram-lzo-rle", "40-no-mitigations"},
+    "r36s": {"10-preempt-voluntary", "11-preempt-none", "12-preempt-lazy", "20-hz-100",
+             "21-hz-1000", "30-zram-zstd", "31-zram-lzo-rle", "40-no-mitigations"},
+}
+# options of proposal 1.7 (tracefs, uclamp), waiting for the user's approval: not here
+PROPOSAL_1_7 = {"CONFIG_FTRACE", "CONFIG_ENABLE_DEFAULT_TRACERS", "CONFIG_UCLAMP_TASK"}
 
 
 def _mode(lines: list[str]) -> dict[str, int]:
@@ -60,7 +70,8 @@ def pll_mipi_rates_khz() -> set[Fraction]:
 
 
 def test_the_experiments_of_the_task_exist():
-    assert set(GA36) == EXPERIMENTS
+    assert set(GA36) == EXPERIMENTS | CONFIG_VARIANTS["ga36"]
+    assert set(kernel_variants.available("r36s")) == CONFIG_VARIANTS["r36s"]
 
 
 @pytest.mark.parametrize("name", GA36)
@@ -383,4 +394,333 @@ def test_cli_variant_only_with_kernel_and_console(capsys):
     assert cli.main(["build", "--console", "ga36", "lume-core", "--variant", "e4-slow"]) == 2
     assert "--variant goes with" in capsys.readouterr().err
     assert cli.main(["build", "--console", "ga36", "kernel", "--variant", "nope"]) == 2
-    assert "known: 60hz" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "known: 10-preempt-voluntary" in err and "60hz" in err
+    # the R36S has experiment kernels too since lume-gpu 5.5
+    assert cli.main(["build", "--console", "r36s", "kernel", "--variant", "nope"]) == 2
+    assert "known: 10-preempt-voluntary" in capsys.readouterr().err
+
+
+# --- configuration variants (lume-gpu 5.5) -------------------------------------------------
+
+# the value of each A/B subject in the default kernel: the variant must turn it off
+DEFAULT_CHOICE = {
+    "ga36": {"preempt": "CONFIG_PREEMPT_NONE", "hz": "CONFIG_HZ_100"},
+    "r36s": {"preempt": "CONFIG_PREEMPT", "hz": "CONFIG_HZ_250"},
+}
+SUBJECT = {"1": "preempt", "2": "hz", "3": "zram", "4": "mitigations"}
+CHOICE_RE = {"preempt": r"CONFIG_PREEMPT(_NONE|_VOLUNTARY|_LAZY)?", "hz": r"CONFIG_HZ_\d+"}
+ALL_CONFIG = [(b, n) for b, names in sorted(CONFIG_VARIANTS.items()) for n in sorted(names)]
+
+
+def _options(board: str, name: str) -> dict[str, str]:
+    v = kernel_variants.load(board, name)
+    return kernel_variants.parse_fragment(v.config.read_text())
+
+
+@pytest.mark.parametrize("board,name", ALL_CONFIG)
+def test_config_variant_is_a_numbered_fragment_only(board, name):
+    v = kernel_variants.load(board, name)
+    assert v.config is not None and v.patches == () and v.dtsi is None
+    assert re.match(r"^[1-4][0-9]-", name)
+    options = _options(board, name)
+    assert options and not set(options) & kernel_variants.FORBIDDEN_OPTIONS
+    assert not set(options) & PROPOSAL_1_7
+    assert v.as_dict()["config"] == sorted(options)
+
+
+@pytest.mark.parametrize("board,name", ALL_CONFIG)
+def test_config_variant_replaces_the_default_choice(board, name):
+    subject = SUBJECT[name[0]]
+    options = _options(board, name)
+    on = {k for k, line in options.items() if line == f"{k}=y"}
+    off = {k for k, line in options.items() if line.endswith(" is not set")}
+    if subject == "mitigations":
+        # EXPERT opens the prompts; everything else is turned off
+        assert on == {"CONFIG_EXPERT"} and off and set(options) == on | off
+        return
+    if subject == "zram":
+        # one more backend only: the default algorithm (lz4) and its backend stay, the zram
+        # script keeps writing lz4 and zram.conf picks the new one (boot-runtime spec: lz4)
+        assert len(on) == 1 and not off, options
+        assert re.fullmatch(r"CONFIG_ZRAM_BACKEND_(ZSTD|LZO)", on.pop())
+        return
+    pick = {k for k in on if re.fullmatch(CHOICE_RE[subject], k)}
+    assert len(pick) == 1 and set(options) == pick | off, options
+    # the choice member of the default kernel is turned off explicitly (merge_config keeps a
+    # sibling on otherwise, and the fragment check of the build would catch it late)
+    assert DEFAULT_CHOICE[board][subject] in off
+    assert pick != {DEFAULT_CHOICE[board][subject]}
+
+
+@pytest.mark.parametrize("board", sorted(CONFIG_VARIANTS))
+def test_default_fragment_pins_the_choices_the_variants_replace(board):
+    # the default kernel stays as it is: lz4 for zram, pinned in the board fragment
+    board_opts = kernel_variants.parse_fragment(kernel.board_fragment(board).read_text())
+    assert board_opts["CONFIG_ZRAM_DEF_COMP_LZ4"] == "CONFIG_ZRAM_DEF_COMP_LZ4=y"
+    assert board_opts["CONFIG_ZRAM_BACKEND_LZ4"] == "CONFIG_ZRAM_BACKEND_LZ4=y"
+    # nothing of the A/B subjects in the board fragment: the defaults are the defconfig's
+    for k in board_opts:
+        assert not re.fullmatch(CHOICE_RE["preempt"] + "|" + CHOICE_RE["hz"], k), k
+        assert k not in ("CONFIG_EXPERT", "CONFIG_UNMAP_KERNEL_AT_EL0",
+                         "CONFIG_HARDEN_BRANCH_PREDICTOR")
+
+
+@pytest.mark.parametrize("board,name", ALL_CONFIG)
+def test_config_variant_changes_the_last_built_default_config(board, name):
+    config = REPO_ROOT / "out" / board / "kernel" / "config"
+    if not config.is_file():
+        pytest.skip(f"no default {board} kernel built in this tree ({config})")
+    built = config.read_text().splitlines()
+    for k, line in _options(board, name).items():
+        if line.endswith(" is not set"):
+            assert f"{k}=y" in built, f"{k} is already off in the default kernel"
+        else:
+            assert line not in built, f"{line} is already in the default kernel"
+
+
+def test_parse_fragment_accepts_settings_and_comments_only():
+    text = "# comment\n\nCONFIG_A=y\n# CONFIG_B is not set\nCONFIG_C=\"x y\"\n"
+    assert kernel_variants.parse_fragment(text) == {
+        "CONFIG_A": "CONFIG_A=y", "CONFIG_B": "# CONFIG_B is not set",
+        "CONFIG_C": 'CONFIG_C="x y"'}
+    with pytest.raises(kernel_variants.VariantError, match="line 1"):
+        kernel_variants.parse_fragment("HZ=1000\n")
+    with pytest.raises(kernel_variants.VariantError, match="CONFIG_A twice"):
+        kernel_variants.parse_fragment("CONFIG_A=y\n# CONFIG_A is not set\n")
+
+
+def test_merge_fragments_puts_the_variant_over_the_board():
+    board = ("# memory\nCONFIG_ZRAM=y\nCONFIG_ZRAM_BACKEND_LZ4=y\n"
+             "CONFIG_ZRAM_DEF_COMP_LZ4=y\n# CONFIG_LOGO is not set\n")
+    variant = ("CONFIG_ZRAM_BACKEND_ZSTD=y\nCONFIG_ZRAM_DEF_COMP_ZSTD=y\n"
+               "# CONFIG_ZRAM_DEF_COMP_LZ4 is not set\n")
+    merged = kernel_variants.merge_fragments(board, variant, "30-zram-zstd")
+    opts = kernel_variants.parse_fragment(merged)          # every option once
+    assert opts == {"CONFIG_ZRAM": "CONFIG_ZRAM=y",
+                    "CONFIG_ZRAM_BACKEND_LZ4": "CONFIG_ZRAM_BACKEND_LZ4=y",
+                    "CONFIG_ZRAM_DEF_COMP_LZ4": "# CONFIG_ZRAM_DEF_COMP_LZ4 is not set",
+                    "CONFIG_LOGO": "# CONFIG_LOGO is not set",
+                    "CONFIG_ZRAM_BACKEND_ZSTD": "CONFIG_ZRAM_BACKEND_ZSTD=y",
+                    "CONFIG_ZRAM_DEF_COMP_ZSTD": "CONFIG_ZRAM_DEF_COMP_ZSTD=y"}
+    assert "# memory" in merged and "30-zram-zstd" in merged
+
+
+@pytest.mark.parametrize("board,name", ALL_CONFIG)
+def test_merged_fragment_keeps_every_other_board_option(board, name):
+    board_text = kernel.board_fragment(board).read_text()
+    v = kernel_variants.load(board, name)
+    merged = kernel_variants.parse_fragment(
+        kernel_variants.merge_fragments(board_text, v.config.read_text(), name))
+    own = _options(board, name)
+    for k, line in kernel_variants.parse_fragment(board_text).items():
+        assert merged[k] == own.get(k, line)
+    for k, line in own.items():
+        assert merged[k] == line
+
+
+def test_load_refuses_a_fragment_that_touches_the_boot_path(tmp_path):
+    root = tmp_path / "variants"
+    d = root / "r36s/x"
+    d.mkdir(parents=True)
+    (d / "variant.toml").write_text('description = "x"\n')
+    (d / "kernel.config").write_text('CONFIG_HZ_1000=y\nCONFIG_CMDLINE="quiet"\n')
+    with pytest.raises(kernel_variants.VariantError, match="CONFIG_CMDLINE"):
+        kernel_variants.load("r36s", "x", root)
+    (d / "kernel.config").write_text("# only a comment\n")
+    with pytest.raises(kernel_variants.VariantError, match="no option"):
+        kernel_variants.load("r36s", "x", root)
+    (d / "kernel.config").write_text("CONFIG_HZ_1000=y\n# CONFIG_HZ_250 is not set\n")
+    v = kernel_variants.load("r36s", "x", root)
+    assert v.config == d / "kernel.config" and v.patches == ()
+
+
+# --- the default kernel build does not change ----------------------------------------------
+
+@pytest.fixture
+def podman_calls(tmp_path, monkeypatch):
+    """The podman command lines build_kernel would run (nothing runs)."""
+    from lume_tool import container
+
+    calls = []
+    monkeypatch.setattr(container, "run", lambda argv, **kw: calls.append(argv))
+    monkeypatch.setattr(container, "ensure_cross", lambda: "cross-image")
+    monkeypatch.setattr(kernel, "source_tree", lambda: tmp_path / "linux")
+    monkeypatch.setenv("LUME_CACHE", str(tmp_path / "cache"))
+    return calls
+
+
+def _volumes(argv: list[str]) -> dict[str, str]:
+    out = {}
+    for i, a in enumerate(argv):
+        if a == "-v":
+            host, guest, _ = argv[i + 1].rsplit(":", 2)
+            out[guest] = host
+    return out
+
+
+@pytest.mark.parametrize("board", sorted(kernel.KERNEL_TARGETS))
+def test_default_kernel_build_uses_the_board_fragment_and_build_folder(board, tmp_path,
+                                                                       podman_calls):
+    kernel.build_kernel(board, tmp_path / "out")
+    (argv,) = podman_calls
+    vols = _volumes(argv)
+    assert vols["/board"] == str(REPO_ROOT / "board" / board)
+    assert vols["/build"] == str(kernel.kbuild_dir(board))
+    assert not kernel_variants.variant_kbuild_dir(board).exists()
+    default_script = argv[-1]
+
+    # a configuration variant: only the fragment and the build folder change
+    v = kernel_variants.load(board, sorted(CONFIG_VARIANTS[board])[0])
+    frag = kernel_variants.stage_fragment(board, v, tmp_path / "staged")
+    kernel.build_kernel(board, tmp_path / "out-variant", fragment=frag,
+                        build_dir=kernel_variants.variant_kbuild_dir(board))
+    vols = _volumes(podman_calls[1])
+    assert vols["/board"] == str(tmp_path / "staged")
+    assert vols["/build"] == str(kernel_variants.variant_kbuild_dir(board))
+    assert vols["/build"] != str(kernel.kbuild_dir(board))
+    assert podman_calls[1][-1] == default_script
+    # the board fragment in the repository is untouched
+    assert "experiment kernel" not in kernel.board_fragment(board).read_text()
+
+
+def test_kernel_build_refuses_a_fragment_not_named_kernel_config(tmp_path, podman_calls):
+    bad = tmp_path / "frag.config"
+    bad.write_text("CONFIG_HZ_1000=y\n")
+    with pytest.raises(ValueError, match="kernel.config"):
+        kernel.build_kernel("r36s", tmp_path / "out", fragment=bad)
+    assert podman_calls == []
+
+
+# --- the build of a configuration variant: its own modules slot ---------------------------
+
+def _slot_set(console: str, build: str, modules: bytes) -> manifests.SlotSet:
+    h = lambda b: hashlib.sha256(b).hexdigest()  # noqa: E731
+    return manifests.SlotSet(build=build, console=console, slots=(
+        manifests.Slot("base", h(b"base " + console.encode()), 10),
+        manifests.Slot("runtime", h(b"runtime " + console.encode()), 10),
+        manifests.Slot("lume", h(b"lume " + console.encode()), 10),
+        manifests.Slot("modules", h(modules), len(modules),
+                       packages=(("linux", "6.18.62-lume"),))))
+
+
+@pytest.fixture
+def r36s_base(tmp_path, monkeypatch):
+    """out/ with a console build (latest) whose R36S kernel is the one in kernel-pkg/, and
+    the slot sets of both consoles."""
+    out = tmp_path / "out"
+    monkeypatch.setenv("LUME_OUT", str(out))
+    objects = out / "images/objects"
+    pkg = out / "r36s/kernel-pkg/boot"
+    (pkg / "dtbs/rk3326").mkdir(parents=True)
+    (pkg / "Image").write_bytes(b"default r36s kernel")
+    (pkg / "dtbs/rk3326/rk3326-r36s-v5.dtb").write_bytes(b"dtb r36s")
+    base = out / "images/console/20261204-100000"
+    base.mkdir(parents=True)
+    shas = {"r36s/Image": manifests.store_object(objects, pkg / "Image"),
+            "dtbs/rk3326/rk3326-r36s-v5.dtb":
+                manifests.store_object(objects, pkg / "dtbs/rk3326/rk3326-r36s-v5.dtb"),
+            "ga36/zImage": hashlib.sha256(b"ga36").hexdigest(),
+            "VERSION": hashlib.sha256(b"base version").hexdigest()}
+    for console in ("ga36", "r36s"):
+        ss = _slot_set(console, base.name, f"default modules {console}".encode())
+        f = tmp_path / f"SLOTS-{console}"
+        manifests.write_slots(f, ss)
+        shas[f"{console}/SLOTS"] = manifests.store_object(objects, f)
+        for s in ss.slots:
+            shas[f"{console}/{s.file}"] = s.sha256
+    manifests.write_boot_list(base / image.BOOT_LIST, shas)
+    parts = {image.AREA_PART: hashlib.sha256(b"area").hexdigest(),
+             image.PANEL1_PART: hashlib.sha256(b"panel1 default").hexdigest()}
+    (base / image.IMAGE_PARTS).write_text(image.format_image_parts(parts))
+    (base / "build.json").write_text(json.dumps({"kind": "fragments", "language": "en",
+                                                 "alpine": "3.22", "layers": {}}))
+    (out / "images/console/latest").symlink_to(base.name)
+    return out, base, shas, parts
+
+
+@pytest.fixture
+def fake_config_builders(monkeypatch):
+    from lume_tool import rootfs
+
+    calls = []
+
+    def build_kernel(board, out, initramfs_dir=None, fragment=None, build_dir=None):
+        calls.append({"board": board, "fragment": fragment, "build_dir": build_dir,
+                      "text": fragment.read_text() if fragment else None})
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "Image").write_bytes(b"variant r36s kernel")
+        (out / "modules.tar").write_bytes(b"variant modules tar")
+        return out / "Image"
+
+    def make_modules_image(tar, dest):
+        assert tar.read_bytes() == b"variant modules tar"
+        dest.write_bytes(b"variant modules image")
+        return dest
+
+    def no_dtbs(*a, **kw):
+        raise AssertionError("a configuration variant does not rebuild the DTBs")
+
+    monkeypatch.setattr(kernel, "build_kernel", build_kernel)
+    monkeypatch.setattr(kernel, "build_dtbs", no_dtbs)
+    monkeypatch.setattr(rootfs, "make_modules_image", make_modules_image)
+    return calls
+
+
+def test_config_variant_build_carries_its_own_modules_slot(r36s_base, fake_config_builders):
+    out, base, shas, parts = r36s_base
+    dest = kernel_variants.build_variant("r36s", "21-hz-1000")
+    assert os.readlink(out / "images/console/latest") == base.name     # untouched
+    (call,) = fake_config_builders
+    assert call["build_dir"] == kernel_variants.variant_kbuild_dir("r36s")
+    assert call["build_dir"] != kernel.kbuild_dir("r36s")
+    assert call["fragment"].name == "kernel.config"
+    assert "CONFIG_HZ_1000=y" in call["text"] and "# CONFIG_HZ_250 is not set" in call["text"]
+    assert "CONFIG_ZRAM_DEF_COMP_LZ4=y" in call["text"]                 # the board's stays
+
+    objects = out / "images/objects"
+    new = dict(image.read_boot_list(dest / image.BOOT_LIST))
+    old_modules = f"r36s/{_slot_set('r36s', 'x', b'default modules r36s').get('modules').file}"
+    new_sha = hashlib.sha256(b"variant modules image").hexdigest()
+    new_modules = f"r36s/{manifests.slot_file('modules', new_sha)}"
+    assert old_modules not in new and new[new_modules] == new_sha
+    assert (objects / new_sha).read_bytes() == b"variant modules image"
+    changed = {p for p in new if p in shas and new[p] != shas[p]}
+    assert changed == {"r36s/Image", "r36s/SLOTS", "VERSION"}
+    assert set(new) - set(shas) == {new_modules}
+    # the GA36 half of the card and the R36S DTBs stay
+    assert all(new[p] == shas[p] for p in shas if p.startswith(("ga36/", "dtbs/")))
+    ss = manifests.parse_slots((objects / new["r36s/SLOTS"]).read_text())
+    base_ss = _slot_set("r36s", base.name, b"default modules r36s")
+    assert ss.build == dest.name and ss.console == "r36s"
+    assert ss.get("modules").sha256 == new_sha
+    assert ss.get("modules").packages == base_ss.get("modules").packages
+    assert [s for s in ss.slots if s.name != "modules"] == \
+        [s for s in base_ss.slots if s.name != "modules"]
+    # no Android boot image on the R36S: the image parts are the base's
+    assert image.read_image_parts(dest / image.IMAGE_PARTS) == parts
+    assert not list(dest.glob("*android-boot*"))
+    info = json.loads((dest / "build.json").read_text())
+    assert info["kind"] == "kernel-variant" and info["base"] == base.name
+    assert info["variant"]["config"] == ["CONFIG_HZ_1000", "CONFIG_HZ_250"]
+    assert "kernel variant: r36s 21-hz-1000" in (objects / new["VERSION"]).read_text()
+    # nothing of the default kernel was touched
+    assert (out / "r36s/kernel-pkg/boot/Image").read_bytes() == b"default r36s kernel"
+
+
+def test_replace_boot_files_moves_only_a_declared_path():
+    sha = lambda c: hashlib.sha256(c.encode()).hexdigest()  # noqa: E731
+    base = [("r36s/slot/modules-aaa", sha("m")), ("r36s/SLOTS", sha("s")),
+            ("VERSION", sha("v"))]
+    out = kernel_variants.replace_boot_files(
+        base, {"r36s/slot/modules-bbb": sha("m2"), "r36s/SLOTS": sha("s2"),
+               "VERSION": sha("v2")}, {"r36s/slot/modules-aaa": "r36s/slot/modules-bbb"})
+    assert out == {"r36s/slot/modules-bbb": sha("m2"), "r36s/SLOTS": sha("s2"),
+                   "VERSION": sha("v2")}
+    with pytest.raises(kernel_variants.VariantError, match="has no r36s/slot/modules-zzz"):
+        kernel_variants.replace_boot_files(
+            base, {"r36s/slot/modules-bbb": sha("m2"), "VERSION": sha("v2")},
+            {"r36s/slot/modules-zzz": "r36s/slot/modules-bbb"})
+    with pytest.raises(kernel_variants.VariantError, match="which has no sha256"):
+        kernel_variants.replace_boot_files(
+            base, {"VERSION": sha("v2")}, {"r36s/slot/modules-aaa": "r36s/slot/modules-bbb"})

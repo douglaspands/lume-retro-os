@@ -44,8 +44,9 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("--clean", action="store_true",
                    help="run every stage, even those whose inputs did not change")
     b.add_argument("--variant", metavar="NAME",
-                   help="with `kernel --console ga36`: an experiment kernel of "
-                        "kernel/variants/<console>/NAME, archived as a build that `latest` "
+                   help="with `kernel --console <console>`: an experiment kernel of "
+                        "kernel/variants/<console>/NAME (patches, DTS overrides or a "
+                        "kernel.config fragment), archived as a build that `latest` "
                         "does not point to (send it with `lume push --build <id>`, undo it "
                         "with `lume push`)")
 
