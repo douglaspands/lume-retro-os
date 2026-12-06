@@ -45,8 +45,14 @@ pub fn zone_tz(tz_file: &Path, zoneinfo: &Path) -> Option<String> {
 
 /// Variables only the GPU capture switch sets: Mesa's GLES capture (`MESA_SHADER_CAPTURE_PATH`,
 /// one `.shader_test` per linked program) and the Fossilize layer (`FOSSILIZE=1` loads the
-/// implicit layer, `FOSSILIZE_DUMP_PATH` is the prefix of its `.foz` databases).
-const CAPTURE_VARS: [&[u8]; 3] = [b"MESA_SHADER_CAPTURE_PATH", b"FOSSILIZE", b"FOSSILIZE_DUMP_PATH"];
+/// implicit layer, `FOSSILIZE_DUMP_PATH` is the prefix of its `.foz` databases,
+/// `VK_ADD_IMPLICIT_LAYER_PATH` points the Vulkan loader at the layer unpacked on the card).
+const CAPTURE_VARS: [&[u8]; 4] =
+    [b"MESA_SHADER_CAPTURE_PATH", b"FOSSILIZE", b"FOSSILIZE_DUMP_PATH", b"VK_ADD_IMPLICIT_LAYER_PATH"];
+
+/// Where `lume gpu corpus layer-install` unpacks the Fossilize test package on the card
+/// (lume-gpu 4.11; keep in step with LAYER_DIR/LAYER_MANIFEST_DIR of lume_tool.gpu_corpus).
+pub const CARD_LAYER_DIR: &str = "/storage/.lume-gpu/fossilize/root/usr/share/vulkan/implicit_layer.d";
 
 fn capture_var(name: &[u8]) -> bool {
     CAPTURE_VARS.contains(&name)
@@ -61,10 +67,12 @@ fn dropped(name: &[u8]) -> bool {
 ///
 /// The switch holds one line: the absolute capture folder the runner made for the segment,
 /// writable by the game user. `<folder>/gles` turns on Mesa's GLES capture; `<folder>/vulkan`
-/// turns on the Fossilize layer, and only when its implicit layer manifest is installed in one
-/// of `layer_dirs` (no layer: no Vulkan variable at all). A missing switch, a relative path, a
-/// `..`, an odd character or a missing folder gives nothing.
-pub fn capture(switch: &Path, layer_dirs: &[PathBuf]) -> Vec<(String, String)> {
+/// turns on the Fossilize layer, and only when its implicit layer manifest is in one of
+/// `layer_dirs` (the loader's own folders) or in `card_layers` (the test package unpacked on
+/// the card, then also added to the loader with `VK_ADD_IMPLICIT_LAYER_PATH`); no layer: no
+/// Vulkan variable at all. A missing switch, a relative path, a `..`, an odd character or a
+/// missing folder gives nothing.
+pub fn capture(switch: &Path, layer_dirs: &[PathBuf], card_layers: &Path) -> Vec<(String, String)> {
     let Ok(text) = std::fs::read_to_string(switch) else { return Vec::new() };
     let dir = text.lines().next().unwrap_or("").trim();
     let safe = dir.starts_with('/')
@@ -80,9 +88,15 @@ pub fn capture(switch: &Path, layer_dirs: &[PathBuf]) -> Vec<(String, String)> {
         vars.push(("MESA_SHADER_CAPTURE_PATH".to_string(), gles.display().to_string()));
     }
     let vulkan = dir.join("vulkan");
-    if vulkan.is_dir() && fossilize_layer(layer_dirs) {
-        vars.push(("FOSSILIZE".to_string(), "1".to_string()));
-        vars.push(("FOSSILIZE_DUMP_PATH".to_string(), vulkan.join("capture").display().to_string()));
+    if vulkan.is_dir() {
+        let on_card = !fossilize_layer(layer_dirs) && fossilize_layer(&[card_layers.to_path_buf()]);
+        if on_card {
+            vars.push(("VK_ADD_IMPLICIT_LAYER_PATH".to_string(), card_layers.display().to_string()));
+        }
+        if on_card || fossilize_layer(layer_dirs) {
+            vars.push(("FOSSILIZE".to_string(), "1".to_string()));
+            vars.push(("FOSSILIZE_DUMP_PATH".to_string(), vulkan.join("capture").display().to_string()));
+        }
     }
     vars
 }
@@ -149,7 +163,8 @@ pub fn for_game(runner: &[(String, String)]) -> Vec<Var> {
     let layers = std::env::var("LUME_VK_LAYER_DIRS")
         .unwrap_or_else(|_| "/usr/share/vulkan/implicit_layer.d:/etc/vulkan/implicit_layer.d".to_string());
     let layers: Vec<PathBuf> = layers.split(':').filter(|s| !s.is_empty()).map(PathBuf::from).collect();
-    with_capture(env, &capture(&env_path("LUME_RUN", "/run/lume").join("gpu-capture"), &layers))
+    let card = env_path("LUME_VK_CARD_LAYER_DIR", CARD_LAYER_DIR);
+    with_capture(env, &capture(&env_path("LUME_RUN", "/run/lume").join("gpu-capture"), &layers, &card))
 }
 
 /// The value of `name` in a built environment.
@@ -204,17 +219,18 @@ mod tests {
     fn a_normal_launch_never_captures_shaders() {
         // inherited or runner capture variables are dropped; no switch adds nothing
         let inh = os(&[("PATH", "/bin"), ("MESA_SHADER_CAPTURE_PATH", "/tmp/x"), ("FOSSILIZE", "1"),
-                       ("FOSSILIZE_DUMP_PATH", "/tmp/y")]);
-        let runner = [("MESA_SHADER_CAPTURE_PATH".to_string(), "/tmp/z".to_string()), ("SDL_X".to_string(), "1".to_string())];
+                       ("FOSSILIZE_DUMP_PATH", "/tmp/y"), ("VK_ADD_IMPLICIT_LAYER_PATH", "/tmp/l")]);
+        let runner = [("MESA_SHADER_CAPTURE_PATH".to_string(), "/tmp/z".to_string()), ("SDL_X".to_string(), "1".to_string()),
+                      ("VK_ADD_IMPLICIT_LAYER_PATH".to_string(), "/tmp/l".to_string())];
         let env = build(inh, "en", None, &runner);
-        for v in ["MESA_SHADER_CAPTURE_PATH", "FOSSILIZE", "FOSSILIZE_DUMP_PATH"] {
+        for v in ["MESA_SHADER_CAPTURE_PATH", "FOSSILIZE", "FOSSILIZE_DUMP_PATH", "VK_ADD_IMPLICIT_LAYER_PATH"] {
             assert_eq!(text(&env, v), None, "{v}");
         }
         assert_eq!(text(&env, "SDL_X").as_deref(), Some("1"));
         let dir = std::env::temp_dir().join(format!("lume-run-capture-none-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(capture(&dir.join("gpu-capture"), &[]).is_empty());
+        assert!(capture(&dir.join("gpu-capture"), &[], &dir).is_empty());
         // only capture variables are ever added by with_capture
         let env = with_capture(env, &[("LD_PRELOAD".to_string(), "/x.so".to_string())]);
         assert_eq!(text(&env, "LD_PRELOAD"), None);
@@ -232,13 +248,25 @@ mod tests {
         let switch = dir.join("gpu-capture");
         std::fs::write(&switch, format!("{}\n", cap.display())).unwrap();
         let layers = [dir.join("layers"), dir.join("missing")];
+        let card = dir.join("card/implicit_layer.d");
+        std::fs::create_dir_all(&card).unwrap();
         // GLES only while the Fossilize layer is not installed
-        let vars = capture(&switch, &layers);
+        let vars = capture(&switch, &layers, &card);
         assert_eq!(vars, vec![("MESA_SHADER_CAPTURE_PATH".to_string(), cap.join("gles").display().to_string())]);
+        // the test package unpacked on the card (lume gpu corpus layer-install): the loader is
+        // pointed at it
+        std::fs::write(card.join("VkLayer_fossilize.json"), "{}").unwrap();
+        let vars = capture(&switch, &layers, &card);
+        assert_eq!(vars.len(), 4);
+        let env = with_capture(build(os(&[("PATH", "/bin")]), "en", None, &[]), &vars);
+        assert_eq!(text(&env, "VK_ADD_IMPLICIT_LAYER_PATH"), Some(card.display().to_string()));
+        assert_eq!(text(&env, "FOSSILIZE").as_deref(), Some("1"));
+        // installed in a folder of the loader: no extra folder
         std::fs::write(dir.join("layers/VkLayer_fossilize.json"), "{}").unwrap();
-        let vars = capture(&switch, &layers);
+        let vars = capture(&switch, &layers, &card);
         assert_eq!(vars.len(), 3);
         let env = with_capture(build(os(&[("PATH", "/bin")]), "en", None, &[]), &vars);
+        assert_eq!(text(&env, "VK_ADD_IMPLICIT_LAYER_PATH"), None);
         assert_eq!(text(&env, "FOSSILIZE").as_deref(), Some("1"));
         assert_eq!(text(&env, "FOSSILIZE_DUMP_PATH"), Some(cap.join("vulkan/capture").display().to_string()));
         assert_eq!(text(&env, "MESA_SHADER_CAPTURE_PATH"), Some(cap.join("gles").display().to_string()));
@@ -246,7 +274,7 @@ mod tests {
         for bad in ["relative/dir\n".to_string(), format!("{}/../cap\n", cap.display()), format!("{} x\n", cap.display()),
                     format!("{}/none\n", cap.display()), "\n".to_string()] {
             std::fs::write(&switch, &bad).unwrap();
-            assert!(capture(&switch, &layers).is_empty(), "{bad:?}");
+            assert!(capture(&switch, &layers, &card).is_empty(), "{bad:?}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
