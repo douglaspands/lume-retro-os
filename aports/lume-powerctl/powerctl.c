@@ -52,6 +52,23 @@
  * "<min> <max>" (0..1024) and, with values, then sets them ("-" keeps that one). Exit 0 ok,
  * 1 failure (thread gone, not allowed, min above max), 2 usage, 5 the kernel has no uclamp
  * (CONFIG_UCLAMP_TASK). Never touches a clock.
+ *
+ * lume-powerctl cap [--sys DIR] [cpu=<KHZ|->] [gpu=<HZ|->] [dram=<HZ|->]: the clock ceilings
+ * of the benchmark (lume-gpu D12, task 1.5: each resource at the lower of Lume's and the factory
+ * system's maximum). Prints the current ceiling and the top of the table of each resource,
+ * before any change, one line each, "-" for a resource the console does not have:
+ *
+ *   cpu <scaling_max_freq kHz> <cpuinfo_max_freq kHz>
+ *   gpu <max_freq Hz> <highest available_frequencies Hz>
+ *   dram <max_freq Hz> <highest available_frequencies Hz>
+ *
+ * With values, then writes them: cpu = scaling_max_freq of cpu0's policy (one policy on both
+ * consoles), gpu / dram = max_freq of the devfreq device whose name has "gpu" / "dmc", "ddr" or
+ * "dram". Only ceilings: the governors, the floors and the controller stay free under them (the
+ * controller reads these ceilings on every tick and never writes above). Every value is checked
+ * before the first write: above the top of the table, below its lowest step or for a resource
+ * the console does not have, a message and exit 3, nothing changed. Exit 0 ok, 1 a write
+ * failed, 2 usage. The previous values, printed first, are how the caller puts them back.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -1107,6 +1124,179 @@ usage:
 	return 2;
 }
 
+/* ==== clock ceilings of the benchmark (lume-gpu D12, task 1.5) =========================== */
+
+enum { R_CPU, R_GPU, R_DRAM, R_N };
+static const char *rname[R_N] = { "cpu", "gpu", "dram" };
+
+struct ceiling {
+	char file[700]; /* the ceiling file written */
+	long cur, top, low; /* current ceiling, top and lowest step of the table; -1 = none */
+};
+
+/* highest and lowest number of a list file ("1 2 3"); 0 when none */
+static int list_range(const char *path, long *top, long *low)
+{
+	char buf[2048], *s, *end;
+	int n = 0;
+
+	*top = *low = -1;
+	if (read_text(path, buf, sizeof(buf)) <= 0)
+		return 0;
+	for (s = buf;; s = end) {
+		long v = strtol(s, &end, 10);
+
+		if (end == s)
+			break;
+		if (v <= 0)
+			continue;
+		if (*top < 0 || v > *top)
+			*top = v;
+		if (*low < 0 || v < *low)
+			*low = v;
+		n++;
+	}
+	return n;
+}
+
+/* the devfreq device whose name has one of the words (`|` separated); 0 when none */
+static int devfreq_by_name(const char *words, char *out, size_t len)
+{
+	char p[600], w[64], *tok, *save = NULL;
+	DIR *d;
+	struct dirent *e;
+	int found = 0;
+
+	mkpath(p, sizeof(p), "%s/class/devfreq", sys_root);
+	d = opendir(p);
+	if (!d)
+		return 0;
+	while (!found && (e = readdir(d))) {
+		if (e->d_name[0] == '.')
+			continue;
+		snprintf(w, sizeof(w), "%s", words);
+		for (tok = strtok_r(w, "|", &save); tok; tok = strtok_r(NULL, "|", &save))
+			if (strstr(e->d_name, tok)) {
+				mkpath(out, len, "%s/%s", p, e->d_name);
+				found = 1;
+				break;
+			}
+	}
+	closedir(d);
+	return found;
+}
+
+static void ceilings(struct ceiling *c)
+{
+	char dir[600], p[700];
+	long t;
+	int i;
+
+	for (i = 0; i < R_N; i++) {
+		c[i].file[0] = 0;
+		c[i].cur = c[i].top = c[i].low = -1;
+	}
+	mkpath(dir, sizeof(dir), "%s/devices/system/cpu/cpu0/cpufreq", sys_root);
+	mkpath(p, sizeof(p), "%s/scaling_max_freq", dir);
+	c[R_CPU].cur = read_long(p);
+	if (c[R_CPU].cur > 0) {
+		mkpath(c[R_CPU].file, sizeof(c[R_CPU].file), "%s", p);
+		mkpath(p, sizeof(p), "%s/cpuinfo_max_freq", dir);
+		c[R_CPU].top = read_long(p);
+		mkpath(p, sizeof(p), "%s/cpuinfo_min_freq", dir);
+		c[R_CPU].low = read_long(p);
+		mkpath(p, sizeof(p), "%s/scaling_available_frequencies", dir);
+		if (c[R_CPU].top <= 0)
+			list_range(p, &c[R_CPU].top, &t);
+	} else {
+		c[R_CPU].cur = -1;
+	}
+	for (i = R_GPU; i < R_N; i++) {
+		if (!devfreq_by_name(i == R_GPU ? "gpu" : "dmc|ddr|dram", dir, sizeof(dir)))
+			continue;
+		mkpath(p, sizeof(p), "%s/max_freq", dir);
+		c[i].cur = read_long(p);
+		if (c[i].cur <= 0) {
+			c[i].cur = -1;
+			continue;
+		}
+		mkpath(c[i].file, sizeof(c[i].file), "%s", p);
+		mkpath(p, sizeof(p), "%s/available_frequencies", dir);
+		list_range(p, &c[i].top, &c[i].low);
+		if (c[i].top <= 0)
+			c[i].top = c[i].cur;
+	}
+}
+
+static int run_cap(int argc, char **argv)
+{
+	struct ceiling c[R_N];
+	long want[R_N] = { -1, -1, -1 };
+	int i, k, rc = 0;
+
+	if (argc >= 2 && !strcmp(argv[0], "--sys")) {
+		sys_root = argv[1];
+		argc -= 2;
+		argv += 2;
+	}
+	for (i = 0; i < argc; i++) {
+		const char *eq = strchr(argv[i], '=');
+		char *end;
+
+		if (!eq)
+			goto usage;
+		for (k = 0; k < R_N; k++)
+			if ((size_t)(eq - argv[i]) == strlen(rname[k]) &&
+			    !strncmp(argv[i], rname[k], strlen(rname[k])))
+				break;
+		if (k == R_N)
+			goto usage;
+		if (!strcmp(eq + 1, "-"))
+			continue;
+		want[k] = strtol(eq + 1, &end, 10);
+		if (end == eq + 1 || *end || want[k] <= 0)
+			goto usage;
+	}
+	ceilings(c);
+	for (k = 0; k < R_N; k++) {
+		if (c[k].cur < 0)
+			printf("%s - -\n", rname[k]);
+		else
+			printf("%s %ld %ld\n", rname[k], c[k].cur, c[k].top);
+	}
+	fflush(stdout);
+	/* refusals first: nothing is written unless every value is good */
+	for (k = 0; k < R_N; k++) {
+		if (want[k] < 0)
+			continue;
+		if (c[k].cur < 0) {
+			fprintf(stderr, PROG ": cap: refused: no %s clock on this console\n", rname[k]);
+			return 3;
+		}
+		if (want[k] > c[k].top || (c[k].low > 0 && want[k] < c[k].low)) {
+			fprintf(stderr, PROG ": cap: refused: %s %ld outside the table %ld..%ld\n",
+				rname[k], want[k], c[k].low, c[k].top);
+			return 3;
+		}
+	}
+	for (k = 0; k < R_N; k++) {
+		char val[32];
+
+		if (want[k] < 0)
+			continue;
+		snprintf(val, sizeof(val), "%ld", want[k]);
+		if (write_text(c[k].file, val)) {
+			fprintf(stderr, PROG ": cap: cannot write the %s ceiling: %s\n", rname[k],
+				strerror(errno));
+			rc = 1;
+		}
+	}
+	return rc;
+usage:
+	fprintf(stderr, "usage: " PROG " cap [--sys DIR] [cpu=<KHZ|->] [gpu=<HZ|->] [dram=<HZ|->]\n");
+	return 2;
+}
+
 int main(int argc, char **argv)
 {
 	const char *env;
@@ -1121,6 +1311,8 @@ int main(int argc, char **argv)
 		return run_uclamp(argc - 2, argv + 2);
 	if ((env = getenv("PP_SYS")) && *env)
 		sys_root = env;
+	if (argc > 1 && !strcmp(argv[1], "cap"))
+		return run_cap(argc - 2, argv + 2);
 	if ((env = getenv("LUME_CGROUP")) && *env)
 		cg_root = env;
 	for (i = 1; i < argc; i++) {
