@@ -3,7 +3,7 @@
 # This image holds only what does not change with the lume-gpu patch series: the build
 # dependencies of Mesa (x86_64, LLVM only for mesa_clc/the precompiled panfrost shaders, as
 # in glibc_base stage 1), Mesa's shader-db (`run`) and Fossilize (`fossilize-replay`,
-# `fossilize-disasm`), both pinned by commit. Mesa itself (tarball + aports/mesa patches) is
+# `fossilize-disasm`, `fossilize-convert-db`, `fossilize-list`), both pinned by commit. Mesa itself (tarball + aports/mesa patches) is
 # built by `lume gpu shaderdb` into the cache, so a new patch never rebuilds the image.
 #
 # Every argument comes from lume_tool/gpu_shaderdb.py (image_build_args); the image tag is a
@@ -44,14 +44,18 @@ RUN git clone "$SHADERDB_URL" /opt/shader-db \
     && make -C /opt/shader-db run \
     && rm -rf /opt/shader-db/.git
 
-# Fossilize: replay of captured Vulkan pipelines (.foz) on PanVK through the drm-shim
+# Fossilize: replay of captured Vulkan pipelines (.foz) on PanVK through the drm-shim, and the
+# database tools (fossilize-convert-db: .foz <-> JSON, to look inside a clean corpus database;
+# fossilize-list: its entries), lume-gpu 4.11
 RUN git clone "$FOSSILIZE_URL" /tmp/fossilize \
     && git -C /tmp/fossilize checkout --detach "$FOSSILIZE_COMMIT" \
     && git -C /tmp/fossilize submodule update --init --recursive \
     && cmake -S /tmp/fossilize -B /tmp/fossilize/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    && ninja -C /tmp/fossilize/build fossilize-replay fossilize-disasm \
+        -DFOSSILIZE_TESTS=OFF \
+    && ninja -C /tmp/fossilize/build fossilize-replay fossilize-disasm fossilize-convert-db \
+        fossilize-list \
     && install -d /opt/fossilize/bin \
-    && for p in fossilize-replay fossilize-disasm; do \
+    && for p in fossilize-replay fossilize-disasm fossilize-convert-db fossilize-list; do \
          f=$(find /tmp/fossilize/build -type f -name "$p" | head -n 1); \
          test -n "$f" && install -m 755 "$f" /opt/fossilize/bin/ || exit 1; \
        done \
