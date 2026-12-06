@@ -33,8 +33,9 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 4.5 | 3.1 | — | AG | opus | 3 |
 | 5.2 | — | — | AG | opus | 3 |
 | 5.5 | — | — | AG | opus | 3 |
-| 3.3 | 3.2 | R36S, GA36 | PR | — | 3 |
+| 3.3 | 3.2, 3.5 | R36S, GA36 | PR | — | 3 |
 | 1.7 | — | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 4 |
+| 3.5 | 3.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36 | AG | opus | 4 |
 | 5.11 | 5.2 | — | AG | opus | 4 |
 | 2.1 | 1.3 | R36S, USUARIO | PR | — | 4 |
 | 2.2 | 1.3 | GA36, USUARIO | PR | — | 4 |
@@ -126,6 +127,9 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
   - Pontos de atenção deixados pela 3.1 (2026-12-04): primeira compilação da etapa CLC no aarch64 (qemu/distcc, alvos `mesa_clc`, `vtn_bindgen2`, `panfrost_compile` achados pelo PATH); o `mesa-dev` continua vindo do Alpine (r0) como dependência de build do RetroArch, do PPSSPP e dos cores N64, e pode conflitar com o nosso `pkgrel=100` dentro do container; esperado sair da imagem dos consoles o `llvm22-libs`, o `spirv-tools` e as bibliotecas X11/xcb, e entrar o `libdisplay-info` no R36S; a base glibc precisa ser refeita (manifesto ganha a linha `mesa_patches=`); o `lume-games` muda por um comentário do `ppsspp-run`.
   - **Resultado (2026-12-04, builds de fragmento `mesa` na worktree, antes dos merges da onda 2):** GA36 `20261204-021053` em 37 min e R36S `20261204-024828` em 1h03, sem erro, pico de 75 °C e nenhuma pausa por calor; a etapa CLC do aarch64 passou e gerou o `mesa-vulkan-panfrost`; o `mesa-dev` do Alpine não conflitou. Manifestos: `llvm22-libs` e `spirv-tools` saíram dos dois consoles; Mesa `26.1.6-r100`; R36S com `mesa-vulkan-panfrost`, `vulkan-loader` e `libdisplay-info`; `libx11`/`libxcb` continuam (vêm de outro pacote). Slots contra o build anterior da árvore principal: GA36 `runtime` 335,2 → 267,4 MB (−67,8 MB), `base` 30,3 → 32,1 MB; R36S `runtime` 345,8 → 272,4 MB (−73,4 MB), `base` 33,7 → 35,4 MB; todos dentro do teto. **Falta:** a base glibc (`lume build-glibc --arch armhf|arm64`), que grava no `.cache/glibc/` compartilhado com a árvore principal; espera a decisão do usuário sobre quando refazer.
 - [ ] 3.3 Prova sem o usuário, R36S e GA36 no cabo: boot, `lume-ui`, RetroArch, PPSSPP em GLES e em Vulkan (R36S), `vulkaninfo --summary`, RSS do `lume-ui` e do RetroArch sem `libLLVM` (P-59), tempo de boot igual ao anterior. Verificação: eventos e números anotados aqui.
+  - **Primeira tentativa (2026-12-06, GA36, imagem `20261206-124118`):** boot 316 em 19,76 s, mas o `lume-ui` morre com SIGBUS ("interface ended with sig7"): `Alignment trap` num `ldrex` (`simple_mtx_lock` inline) na libgallium, offset `0x22143c`, ponteiro ímpar; antes, `EGL_BAD_PARAMETER` em `eglBindAPI` e `GL_INVALID_OPERATION Inside glBegin/glEnd`. `SDL_OPENGL_ES_DRIVER=1` não muda. O push também mostrou `libdrm-dev`, `linux-headers`, `pkgconf` e `libpciaccess-dev` no slot `base` (falta um subpacote `-dev` no `aports/mesa`). GA36 voltou para `20261203-132631` (boot 317, 19,43 s). Refazer depois da 3.5.
+  - Decisão do usuário (2026-12-06): rodar a linha de base do `tuning_ab.py` no GA36 logo depois desta prova.
+- [ ] 3.5 Corrigir o Mesa do projeto no armv7 e separar o `mesa-dev`: achar a causa do SIGBUS da 3.3 (comparar as opções do `aports/mesa` no armv7 com as do Alpine: `-Dplatforms=` vazio, sem LLVM, sem libGL e sem glvnd; o caminho EGL/glapi que o SDL do `lume-ui` usa), provar a correção no GA36 sem regravar o cartão (bibliotecas novas em `/run` com `LD_LIBRARY_PATH`), e criar o subpacote `mesa-dev` para tirar os pacotes de desenvolvimento do slot `base`. Verificação: `lume-ui` de pé no GA36 com o pacote corrigido; `tests/unit/test_aports.py` cobre a opção corrigida e o subpacote; slot `base` sem `-dev`, `linux-headers` e `pkgconf`.
 - [ ] 3.4 J1 e J2: placar do Mesa do projeto sem patch contra o Mesa do Alpine nas mesmas classes (plano de migração). Verificação: nenhuma classe pior além do ruído; resultado agregado no `docs/benchmark/<console>.md`.
 
 ## 4. Driver aberto: compilador de shader e conformidade
