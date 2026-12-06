@@ -151,7 +151,41 @@ def test_boot_screen_is_the_same_on_both_consoles():
     assert "CONFIG_LOGO" in _off(FRAGMENT) and "CONFIG_LOGO" in _off(r36s)
 
 
-SLEEP_OPTIONS = ("CONFIG_SUSPEND", "CONFIG_PM_SLEEP", "CONFIG_PM", "CONFIG_PM_SLEEP_SMP")
+TRACE_ON = ("CONFIG_FTRACE", "CONFIG_ENABLE_DEFAULT_TRACERS", "CONFIG_UCLAMP_TASK")
+# no function tracer (a call site in every kernel function), no dynamic probe events and no
+# tracefs automount on debugfs: trace events only (lume-gpu 1.7, boot speed P-58)
+TRACE_OFF = ("CONFIG_FUNCTION_TRACER", "CONFIG_DYNAMIC_FTRACE", "CONFIG_UPROBE_EVENTS",
+             "CONFIG_EPROBE_EVENTS", "CONFIG_TRACEFS_AUTOMOUNT_DEPRECATED")
+
+
+@pytest.mark.parametrize("board", ["ga36", "r36s"])
+def test_fragment_enables_trace_events_only_and_uclamp(board):
+    # lume-gpu 1.7: tracefs for the frame-time collector (bench_collect reads the DRM vblank
+    # events), and uclamp for lume-powerctl (5.4)
+    text = (REPO_ROOT / f"board/{board}/kernel.config").read_text()
+    opts = _options(text)
+    for o in TRACE_ON:
+        assert opts.get(o) == "y", o
+    for o in TRACE_OFF:
+        assert o in _off(text) and o not in opts, o
+    # nothing else of the tracer menu, and nothing that turns tracing on at boot
+    tracers = {o for o in opts if re.search(r"TRAC|PROBE|FTRACE", o)}
+    assert tracers == {"CONFIG_FTRACE", "CONFIG_ENABLE_DEFAULT_TRACERS"}
+    assert "CONFIG_UCLAMP_BUCKETS_COUNT" not in opts      # the Kconfig default (5)
+    assert not re.search(r"trace_event=|ftrace=|tp_printk|trace_buf_size", opts["CONFIG_CMDLINE"])
+
+
+def test_collector_events_are_the_drm_tracepoints():
+    # the names of drivers/gpu/drm/drm_trace.h (kernel 6.18), in the drm trace system;
+    # tracefs is mounted by the collector itself, only for the measured segment
+    from lume_tool import bench_collect
+    assert bench_collect.EVENTS == ("drm_vblank_event", "drm_vblank_event_delivered")
+    assert bench_collect.TRACEFS == "/sys/kernel/tracing"
+    assert "$I/events/drm/$e/enable" in bench_collect.SEGMENT
+    assert "mount -t tracefs" in bench_collect.SEGMENT and 'umount "$T"' in bench_collect.SEGMENT
+
+
+SLEEP_OPTIONS = ("CONFIG_SUSPEND","CONFIG_PM_SLEEP", "CONFIG_PM", "CONFIG_PM_SLEEP_SMP")
 
 
 def test_suspension_needs_no_option_of_its_own():
