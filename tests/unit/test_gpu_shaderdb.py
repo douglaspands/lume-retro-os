@@ -239,3 +239,58 @@ def test_cli_vulkan_probe_refuses_ga36_before_building(capsys):
 
     assert cli.main(["gpu", "shaderdb", "--console", "ga36", "--vulkan-probe"]) == 1
     assert "no Vulkan" in capsys.readouterr().err
+
+
+# --- lume-gpu 4.11: Vulkan pipelines replayed by Fossilize on PanVK --------------------------
+
+def test_container_has_the_fossilize_database_tools():
+    text = sd.CONTAINERFILE.read_text()
+    for tool in ("fossilize-replay", "fossilize-convert-db", "fossilize-list"):
+        assert f" {tool}" in text.split("RUN git clone \"$FOSSILIZE_URL\"", 1)[1], tool
+    # the same commit as the console package
+    from lume_tool.paths import REPO_ROOT
+
+    assert f"_commit={sd.FOSSILIZE_COMMIT}" in (REPO_ROOT / "aports/fossilize/APKBUILD").read_text()
+
+
+def test_vulkan_replay_script_replays_each_database_on_panvk():
+    s = sd.vulkan_replay_script(sd.GPUS["r36s"], [H1, H2], 4)
+    assert "LD_PRELOAD=/opt/mesa/lib/libpanfrost_noop_drm_shim.so PAN_GPU_ID=7093" in s
+    assert "panfrost_icd" in s and "MESA_SHADER_CACHE_DISABLE=true" in s
+    for h in (H1, H2):
+        assert (f"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 fossilize-replay --num-threads 4 "
+                f"--enable-pipeline-stats /out/{h}.csv /corpus/{h}.foz > /out/{h}.log 2>&1") in s
+        assert f"> /out/{h}.status" in s
+    with pytest.raises(sd.ShaderDbError):
+        sd.vulkan_replay_script(sd.GPUS["ga36"], [H1], 1)
+    with pytest.raises(sd.ShaderDbError):
+        sd.vulkan_replay_script(sd.GPUS["r36s"], ["../x"], 1)
+
+
+def test_replay_csv_and_databases(tmp_path):
+    csv = ("Database,Pipeline type,Pipeline hash,PSO wall duration (ns),PSO duration (ns),"
+           "Stage duration (ns),Executable name,Subgroup size,Instructions\n"
+           f"/corpus/{H1}.foz,GRAPHICS,00000000000000bb,10,9,5,vertex,8,12\n"
+           f"/corpus/{H1}.foz,GRAPHICS,00000000000000bb,10,9,4,fragment,8,7\n"
+           f"/corpus/{H1}.foz,COMPUTE,00000000000000cc,3,3,3,compute,8,20\n")
+    assert sd.parse_replay_csv(csv) == {"pipelines": 2, "executables": 3}
+    assert sd.parse_replay_csv("") == {"pipelines": 0, "executables": 0}
+    with pytest.raises(sd.ShaderDbError):
+        sd.parse_replay_csv("a,b\n1,2\n")
+    v = tmp_path / "store" / "vulkan"
+    v.mkdir(parents=True)
+    for name in (f"{H2}.foz", f"{H1}.foz", f"{H1}.spv", "capture.0011.1.foz"):
+        (v / name).write_bytes(b"x")
+    assert sd.vulkan_databases(tmp_path / "store") == [H1, H2]
+    assert sd.vulkan_databases(v) == [H1, H2]
+
+
+def test_cli_vulkan_replay_refuses_before_building(tmp_path, capsys):
+    from lume_tool import cli
+
+    assert cli.main(["gpu", "shaderdb", str(tmp_path), "--console", "ga36",
+                     "--vulkan-replay"]) == 1
+    assert "no Vulkan" in capsys.readouterr().err
+    assert cli.main(["gpu", "shaderdb", str(tmp_path), "--console", "r36s",
+                     "--vulkan-replay"]) == 1
+    assert "no corpus Fossilize database" in capsys.readouterr().err

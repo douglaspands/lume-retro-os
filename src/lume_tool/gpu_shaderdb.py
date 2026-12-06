@@ -26,9 +26,13 @@ statistics are recorded per corpus hash and stage in the shader-db record (forma
 (bench_formats.PatchRecord).
 
 Vulkan: PanVK starts on a v7 GPU only with PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
-(panvk_physical_device.c); `--vulkan-probe` checks it on the shim with `vulkaninfo`. Replaying
-Vulkan pipelines needs Fossilize databases (.foz), which the corpus cannot keep yet (4.11), so
-this command compiles only the GLES corpus.
+(panvk_physical_device.c); `--vulkan-probe` checks it on the shim with `vulkaninfo`.
+`--vulkan-replay` (4.11) replays the clean Fossilize databases of the corpus
+(`<store>/vulkan/<sha256>.foz`, gpu_corpus/gpu_foz) with `fossilize-replay` on PanVK through
+the same shim, one process per database, with `--enable-pipeline-stats` (a CSV of the
+VK_KHR_pipeline_executable_properties statistics per pipeline executable). The CSVs and logs
+stay in the cache (`lume-gpu/shaderdb-vulkan/<console>/`); turning them into the shader-db
+record waits for the first real capture (the statistic names PanVK reports).
 """
 from __future__ import annotations
 
@@ -245,6 +249,47 @@ def vulkan_probe_script(gpu: Gpu) -> str:
         f"{_shim_prefix(gpu)} PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 PANVK_DEBUG=startup"
         " vulkaninfo --summary\n"
     )
+
+
+def vulkan_replay_script(gpu: Gpu, databases: list[str], jobs: int) -> str:
+    """Container script: each corpus database (`/corpus/<hash>.foz`) replayed by
+    fossilize-replay on PanVK with the shim; `/out/<hash>.csv` (pipeline statistics),
+    `/out/<hash>.log` and `/out/<hash>.status` (the exit status)."""
+    if gpu.driver != "panfrost":
+        raise ShaderDbError(f"{gpu.console}: no Vulkan driver (the Mali-400 has no Vulkan)")
+    lines = [
+        f"export LD_LIBRARY_PATH={MESA_PREFIX}/lib",
+        "export MESA_SHADER_CACHE_DISABLE=true",
+        f"export VK_DRIVER_FILES=$(ls {MESA_PREFIX}/share/vulkan/icd.d/panfrost_icd.*.json)",
+    ]
+    for h in databases:
+        if not _HASH_RE.match(h):
+            raise ShaderDbError("a database that is not a corpus database (<sha256>.foz)")
+        lines += [
+            "rc=0",
+            f"{_shim_prefix(gpu)} PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 fossilize-replay"
+            f" --num-threads {int(jobs)} --enable-pipeline-stats /out/{h}.csv /corpus/{h}.foz"
+            f" > /out/{h}.log 2>&1 || rc=$?",
+            f"printf '%s\\n' \"$rc\" > /out/{h}.status",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def parse_replay_csv(text: str) -> dict[str, int]:
+    """Pipelines and executables with statistics in a `--enable-pipeline-stats` CSV."""
+    import csv
+    import io
+
+    rows = list(csv.DictReader(io.StringIO(text)))
+    if rows and "Pipeline hash" not in rows[0]:
+        raise ShaderDbError("pipeline statistics CSV without a 'Pipeline hash' column")
+    return {"pipelines": len({r["Pipeline hash"] for r in rows}), "executables": len(rows)}
+
+
+def vulkan_databases(store: Path) -> list[str]:
+    """Hashes of the clean Fossilize databases of a corpus store (`<store>/vulkan/*.foz`)."""
+    folder = Path(store) / "vulkan" if (Path(store) / "vulkan").is_dir() else Path(store)
+    return sorted(p.stem for p in folder.glob("*.foz") if _HASH_RE.match(p.stem))
 
 
 # --- parsing shader-db's output --------------------------------------------------------------
@@ -540,6 +585,36 @@ def run_container(tag: str, mesa_dir: Path, gpu: Gpu, shaders_guest: str,
             int(status) if status.lstrip("-").isdigit() else -1)
 
 
+def run_vulkan_replay(tag: str, mesa_dir: Path, gpu: Gpu, folder: Path,
+                      databases: list[str], out=print) -> int:
+    """Replay the databases in the container; one line per database. 0 when every database
+    replayed (exit 0) and reported statistics for at least one pipeline."""
+    from lume_tool import jobs
+    from lume_tool.container import Container
+
+    work = _work(f"shaderdb-vulkan/{gpu.console}")
+    for h in databases:
+        for ext in (".csv", ".log", ".status"):
+            (work / (h + ext)).unlink(missing_ok=True)
+    Container(image=tag, platform="linux/amd64",
+              volumes={mesa_dir: MESA_PREFIX, folder: "/corpus", work: "/out"}).sh(
+        vulkan_replay_script(gpu, databases, jobs.jobs()), check=False)
+    ok = True
+    for h in databases:
+        st = (work / f"{h}.status").read_text().strip() if (work / f"{h}.status").is_file() else "?"
+        csv_path = work / f"{h}.csv"
+        counts = parse_replay_csv(csv_path.read_text()) if csv_path.is_file() else \
+            {"pipelines": 0, "executables": 0}
+        good = st == "0" and counts["pipelines"] > 0
+        ok = ok and good
+        out(f"{h[:16]}: exit {st}, {counts['pipelines']} pipelines, "
+            f"{counts['executables']} executables with statistics"
+            + ("" if good else f" (see {work / (h + '.log')})"))
+    out(f"vulkan replay {gpu.console} ({gpu.gpu}): {len(databases)} databases; "
+        f"statistics in {work}")
+    return 0 if ok else 1
+
+
 def default_out(console: str, key: str) -> Path:
     from lume_tool.paths import _main_repo_root
 
@@ -564,6 +639,9 @@ def add_parser(gs: argparse._SubParsersAction) -> None:
                         "statistics, instead of the corpus")
     s.add_argument("--vulkan-probe", action="store_true",
                    help="check whether PanVK starts on the shim (r36s), instead of the corpus")
+    s.add_argument("--vulkan-replay", action="store_true",
+                   help="replay the corpus Fossilize databases (vulkan/*.foz) on PanVK through "
+                        "the shim (r36s), instead of the GLES corpus")
     d = gs.add_parser("shaderdb-diff", help="the shaderdb block of the patch record (1.1) "
                                             "from two shader-db records")
     d.add_argument("before", type=Path)
@@ -583,10 +661,18 @@ def main_shaderdb(args: argparse.Namespace) -> int:
     from lume_tool.glibc_base import GlibcBaseError
 
     gpu = GPUS[args.console]
+    vulkan_replay = getattr(args, "vulkan_replay", False)
     try:
         if args.vulkan_probe:
             vulkan_probe_script(gpu)  # refuses the GA36 before any build
-        if not (args.build_only or args.mesa_sample or args.vulkan_probe):
+        if vulkan_replay:
+            store = args.corpus or _default_store()
+            databases = vulkan_databases(store)
+            vulkan_replay_script(gpu, databases, 1)  # refuses the GA36 before any build
+            if not databases:
+                raise ShaderDbError(f"{store}: no corpus Fossilize database (<sha256>.foz)")
+            folder = Path(store) / "vulkan" if (Path(store) / "vulkan").is_dir() else Path(store)
+        if not (args.build_only or args.mesa_sample or args.vulkan_probe or vulkan_replay):
             gles = corpus_dir(args.corpus or _default_store())
             corpus = corpus_hashes(gles)
             if not corpus:
@@ -602,6 +688,8 @@ def main_shaderdb(args: argparse.Namespace) -> int:
                            volumes={mesa_dir: MESA_PREFIX}).sh(
                 vulkan_probe_script(gpu), check=False).returncode
             return 0 if rc == 0 else 1
+        if vulkan_replay:
+            return run_vulkan_replay(tag, mesa_dir, gpu, folder, databases)
         if args.mesa_sample:
             text, err, rc = run_container(tag, mesa_dir, gpu, MESA_SAMPLE, None)
             entries = parse_run_output(text)
