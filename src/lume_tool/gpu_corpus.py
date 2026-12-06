@@ -431,7 +431,7 @@ def default_manifest() -> Path:
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
     """`lume gpu corpus import` (other `lume gpu` actions join the same parser)."""
-    g = sub.add_parser("gpu", help="GPU driver work of lume-gpu: shader corpus")
+    g = sub.add_parser("gpu", help="GPU driver work of lume-gpu: shader corpus, conformance")
     gs = g.add_subparsers(dest="gpu_command", required=True, metavar="<action>")
     c = gs.add_parser("corpus", help="the shader corpus (var/lume-gpu/corpus/, manifest in docs/gpu/)")
     cs = c.add_subparsers(dest="corpus_command", required=True, metavar="<action>")
@@ -444,9 +444,16 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     i.add_argument("--store", type=Path, help="corpus folder (default: var/lume-gpu/corpus/)")
     i.add_argument("--manifest", type=Path,
                    help="manifest (default: docs/gpu/corpus-manifest.toml)")
+    from lume_tool import gpu_conformance  # lume-gpu 4.5: `lume gpu conformance`
+
+    gpu_conformance.add_parser(gs)
 
 
 def main_gpu(args: argparse.Namespace) -> int:
+    if args.gpu_command == "conformance":
+        from lume_tool.gpu_conformance import main_conformance
+
+        return main_conformance(args)
     if args.gpu_command != "corpus" or args.corpus_command != "import":
         return 2
     try:
