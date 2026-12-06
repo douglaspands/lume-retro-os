@@ -126,6 +126,48 @@ def test_picodrive_arm_mode_on_armv7(carch, marm):
     assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 1
 
 
+# --- the _lume cores and their LTO variants (P-10, P-114, lume-gpu 5.2) ---
+
+LUME_CORE_APORTS = sorted(p.parent.name for p in (REPO_ROOT / "aports").glob("libretro-*-lume/APKBUILD"))
+LUME_CPU_FLAGS = {"armv7": "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard",
+                  "aarch64": "-mcpu=cortex-a35"}
+
+
+def _lume_block_code(text: str) -> str:
+    """The code (comments dropped) of the generated Lume block of a _lume aport."""
+    block = text.split("\n# --- Lume build", 1)[1].split("\nsha512sums=", 1)[0]
+    return "\n".join(line.split("#", 1)[0] for line in block.splitlines())
+
+
+def test_every_lume_core_has_an_lto_variant():
+    plain = [n for n in LUME_CORE_APORTS if not n.endswith(("-lto-lume", "-cyclone-lume"))]
+    lto = [n for n in LUME_CORE_APORTS if n.endswith("-lto-lume")]
+    assert plain and lto == sorted(n.removesuffix("-lume") + "-lto-lume" for n in plain)
+
+
+@pytest.mark.parametrize("name", LUME_CORE_APORTS)
+def test_lume_core_suffix_flags_and_lto(name):
+    text = _apkbuild(name)
+    lto = name.endswith("-lto-lume")
+    # the _lume suffix in the package, the core id and so the .so and .info names
+    assert re.search(rf"^pkgname={re.escape(name)}$", text, re.M)
+    ident = name.removeprefix("libretro-").replace("-", "_")
+    assert ident.endswith("_lto_lume" if lto else "_lume")
+    assert f'_lume_id="{ident}"' in text
+    assert 'mv "$_libdir/${_lume_core}_libretro.so" "$_so"' in text
+    # the CPU flags of each console
+    code = _lume_block_code(text)
+    for carch, flags in LUME_CPU_FLAGS.items():
+        assert f'{carch}) _lume_flags="{flags}" ;;' in code
+    # LTO only in the LTO variant, and that one only for the consoles
+    assert ("-flto" in code) is lto
+    arches = re.search(r'^arch="([^"]*)"$', text, re.M).group(1).split()
+    if lto:
+        assert code.count('_lume_flags="$_lume_flags -flto=auto"') == 1
+        assert arches and set(arches) <= {"armv7", "aarch64"}
+        assert "no LTO bytecode" in code
+
+
 # --- PSP: the PPSSPP standalone app (psp-n64-portmaster D9) ---
 
 PPSSPP = "ppsspp-standalone"
