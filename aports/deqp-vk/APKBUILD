@@ -1,0 +1,95 @@
+# Lume Retro OS local package (test only, NEVER in an image: not in rootfs/packages.txt nor in
+# any board list, and `_lume_test_only=1` keeps it out of `lume build`; build it with
+# `lume pkg r36s deqp-vk`). dEQP-VK, the Vulkan suite of the Khronos VK-GL-CTS, for the
+# conformance gate of lume-gpu (D8, task 4.5) on PanVK: the R36S only (the Mali-400 of the GA36
+# has no Vulkan). `lume gpu conformance` sends the files to the card and runs them with
+# deqp-runner; nothing is installed in the system.
+#
+# The release of the CI of Mesa 26.1.6 (.gitlab-ci/container/build-deqp.sh, DEQP_VK_VERSION),
+# built for the surfaceless target (no window system; the WSI tests report NotSupported) instead
+# of the CI's X11/Wayland one. The CI backports one commit (a logcat option of the Android
+# build), not needed here.
+# Pinned and offline: the release tarball and, at the commits of its own
+# external/fetch_sources.py, the sources that script would fetch and CMake requires
+# (SPIRV-Tools, glslang, SPIRV-Headers, amber, jsoncpp, Vulkan-Video-Samples, video_generator),
+# each with its sha512; zlib and libpng come from Alpine. The Vulkan loader is opened at run
+# time (libvulkan.so.1) and finds PanVK (mesa-vulkan-panfrost) through its ICD file.
+pkgname=deqp-vk
+pkgver=1.4.4.2
+pkgrel=0
+pkgdesc="dEQP-VK, the Vulkan suite of the Khronos VK-GL-CTS (test only)"
+url="https://github.com/KhronosGroup/VK-GL-CTS"
+arch="aarch64"
+license="Apache-2.0"
+depends="vulkan-loader"
+makedepends="cmake samurai python3 pkgconf zstd libpng-dev zlib-dev libdrm-dev mesa mesa-egl mesa-gles"
+options="!check" # the run on the console is the test
+_lume_test_only=1
+_spirv_tools=b8b90dba56eb8c75050a712188d662fd51c953df
+_glslang=38f6708b6b6f213010c51ffa8f577a7751e12ce7
+_spirv_headers=97e96f9e9defeb4bba3cfbd034dec516671dd7a3
+_amber=57ba1ca211b6f4890c013dcf42cb16069ae916dd
+_jsoncpp=9059f5cad030ba11d37818847443a53918c327b1
+_video_samples=0.3.4
+_video_generator=426300e12a5cc5d4676807039a1be237a2b68187
+source="VK-GL-CTS-vulkan-cts-$pkgver.tar.gz::https://github.com/KhronosGroup/VK-GL-CTS/archive/vulkan-cts-$pkgver.tar.gz
+	SPIRV-Tools-$_spirv_tools.tar.gz::https://github.com/KhronosGroup/SPIRV-Tools/archive/$_spirv_tools.tar.gz
+	glslang-$_glslang.tar.gz::https://github.com/KhronosGroup/glslang/archive/$_glslang.tar.gz
+	SPIRV-Headers-$_spirv_headers.tar.gz::https://github.com/KhronosGroup/SPIRV-Headers/archive/$_spirv_headers.tar.gz
+	amber-$_amber.tar.gz::https://github.com/google/amber/archive/$_amber.tar.gz
+	jsoncpp-$_jsoncpp.tar.gz::https://github.com/open-source-parsers/jsoncpp/archive/$_jsoncpp.tar.gz
+	Vulkan-Video-Samples-$_video_samples.tar.gz::https://github.com/KhronosGroup/Vulkan-Video-Samples/archive/refs/tags/v$_video_samples.tar.gz
+	video_generator-$_video_generator.tar.gz::https://github.com/Igalia/video_generator/archive/$_video_generator.tar.gz
+	"
+builddir="$srcdir/VK-GL-CTS-vulkan-cts-$pkgver"
+_module=external/vulkancts/modules/vulkan
+
+# external/<name>/src, where external/fetch_sources.py puts a fetched source
+_external() {
+	rm -rf "$builddir/external/$1/src"
+	mkdir -p "$builddir/external/$1"
+	mv "$srcdir/$2" "$builddir/external/$1/src"
+}
+
+prepare() {
+	default_prepare
+	_external spirv-tools SPIRV-Tools-$_spirv_tools
+	_external glslang glslang-$_glslang
+	_external spirv-headers SPIRV-Headers-$_spirv_headers
+	_external amber amber-$_amber
+	_external jsoncpp jsoncpp-$_jsoncpp
+	_external vulkan-video-samples Vulkan-Video-Samples-$_video_samples
+	_external video_generator video_generator-$_video_generator
+}
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DDEQP_TARGET=surfaceless \
+		-DSELECTED_BUILD_TARGETS=deqp-vk
+	cmake --build build --target deqp-vk
+}
+
+# usr/lib/deqp-vk/<module>/deqp-vk with its data folder vulkan/ next to it (deqp-runner runs
+# the binary from its own folder), and the mustpass list of the release in mustpass/:
+# vk-default.txt names the files of vk-default/ (deqp-runner reads them, and their .zst)
+package() {
+	local d="$pkgdir"/usr/lib/$pkgname
+	install -Dm755 build/$_module/deqp-vk "$d"/$_module/deqp-vk
+	cp -r build/$_module/vulkan "$d"/$_module/vulkan
+	install -Dm644 external/vulkancts/mustpass/main/vk-default.txt "$d"/mustpass/vk-default.txt
+	cp -r external/vulkancts/mustpass/main/vk-default "$d"/mustpass/vk-default
+	zstd -q --rm -r "$d"/mustpass/vk-default
+	install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/$pkgname/LICENSE
+}
+
+sha512sums="
+6bd57fc72dc14125b211491511b4ea78edd82c6d995e391e2f556381e7d9dd66315befd8a956413ada348af046263cdb5c175fc78d9ec5ee73032ce5173e6adc  VK-GL-CTS-vulkan-cts-1.4.4.2.tar.gz
+cfa8cb5e1913687386de00639ad07d76c2f475a8ed3fe42d70dbf7feeec4fc607c5881321ac35e0b660484d73cab081abf7693aed4938830f354a1ab70675686  SPIRV-Tools-b8b90dba56eb8c75050a712188d662fd51c953df.tar.gz
+d24836517368ecd3df98d74ccd4ad0ac40e985e9c7be4c90cdbcc005e76d7f188a8c035e312ec743d6640f017c52fa25edb6cb21270a642e8a01396c3573498c  glslang-38f6708b6b6f213010c51ffa8f577a7751e12ce7.tar.gz
+a2de6214ebae276d5b0a619cb051b9e7de09980b99322f3bba1cb418c3b5e1a51ef52fa2520210e43414a5de5f5834a3c19f87c67cea63473ef7ec3233ef89be  SPIRV-Headers-97e96f9e9defeb4bba3cfbd034dec516671dd7a3.tar.gz
+3b8e85893eb29b63c8a222ec24efb289f7b0081f9795aaa9a2943e0614dc158fe467ee50f7b16b901b5aa46fc46373ead402b8e10fefc6c99d4690f62e66e746  amber-57ba1ca211b6f4890c013dcf42cb16069ae916dd.tar.gz
+8062c83cad9dc453f1eb4886e63e054570e0f29dcd6594330d3b3628ba994915e26e08690cd28118805a766be200ac99ad4fbc131db3af895122a8d1bd87ef31  jsoncpp-9059f5cad030ba11d37818847443a53918c327b1.tar.gz
+a1734595af037f475ba788d8adf67fd3fcdfcb6f4eba97a16f52aaa67a4429c18d15f0efc4bfd3a6b8ca84e2e0f0696f974ec1a400e2f82a1a9479399bd3e632  Vulkan-Video-Samples-0.3.4.tar.gz
+230b33ac31c68490933e6a40bd16b9120aea8ea6a458a76d840107139f856411aed0f7998737381ece7fffc7537fdc026e6c13e77d547b46edb83e7af5559e44  video_generator-426300e12a5cc5d4676807039a1be237a2b68187.tar.gz
+"

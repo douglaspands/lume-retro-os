@@ -44,6 +44,22 @@ def local_aports(target: Target | None = None) -> list[str]:
             if target is None or builds_for(p, target.alpine_arch)]
 
 
+TEST_ONLY_KEY = "_lume_test_only"
+
+
+def is_test_only(apkbuild: Path) -> bool:
+    """The APKBUILD says `_lume_test_only=1`: a test package (lume-gpu 4.5, the dEQP suites),
+    never in an image, built only when `lume pkg` names it."""
+    from lume_tool import fragments as frag
+    return frag._assignment(apkbuild.read_text(), TEST_ONLY_KEY) == "1"
+
+
+def image_aports(target: Target) -> list[str]:
+    """The local aports of `target` that an image build compiles: all but the test ones."""
+    return [n for n in local_aports(target)
+            if not is_test_only(REPO_ROOT / "aports" / n / "APKBUILD")]
+
+
 def keys_dir() -> Path:
     return cache_dir() / "abuild"
 
@@ -211,6 +227,10 @@ def build_packages(
         # the Rust workspace and its vendored crates (abuild only sees aports/)
         from lume_tool import launcher_stage
         launcher_stage.stage()
+    if "deqp-runner" in names and not checksum and aports == REPO_ROOT / "aports":
+        # the crates of its Cargo.lock, vendored on the PC (lume-gpu 4.5)
+        from lume_tool import deqp_stage
+        deqp_stage.stage()
     # LUME_DISTCC (build-speed D7, P-36): the chosen packages compile through distcc
     from lume_tool import distcc as dcc
     if checksum:

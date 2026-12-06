@@ -595,3 +595,208 @@ def test_mimalloc_aport_is_pinned_and_never_in_an_image():
         if apkbuild.parent.name != "mimalloc":
             assert not re.search(r"^\s*(depends|makedepends)=.*\bmimalloc\b", apkbuild.read_text(),
                                  re.M), apkbuild
+
+
+# --- lume-gpu 4.5: the conformance suites (test packages, never in an image) ---
+
+DEQP = {
+    # aport -> (pkgver, arch, upstream tarball, externals: folder under external/ -> commit)
+    "deqp-gles": ("3.2.14.0", "armv7 aarch64", "VK-GL-CTS-opengl-es-cts-3.2.14.0.tar.gz", {
+        "spirv-tools": "65b2ace21293057714b7fa1e87bd764d3dcef305",
+        "glslang": "7881226269b1596feb604515743f528f02041375",
+        "spirv-headers": "babee77020ff82b571d723ce2c0262e2ec0ee3f1",
+        "amber": "83c140b6f67f45220956b1971e83a53588b4c426",
+        "jsoncpp": "9059f5cad030ba11d37818847443a53918c327b1"}),
+    "deqp-vk": ("1.4.4.2", "aarch64", "VK-GL-CTS-vulkan-cts-1.4.4.2.tar.gz", {
+        "spirv-tools": "b8b90dba56eb8c75050a712188d662fd51c953df",
+        "glslang": "38f6708b6b6f213010c51ffa8f577a7751e12ce7",
+        "spirv-headers": "97e96f9e9defeb4bba3cfbd034dec516671dd7a3",
+        "amber": "57ba1ca211b6f4890c013dcf42cb16069ae916dd",
+        "jsoncpp": "9059f5cad030ba11d37818847443a53918c327b1",
+        "vulkan-video-samples": "0.3.4",
+        "video_generator": "426300e12a5cc5d4676807039a1be237a2b68187"}),
+}
+DEQP_TEST_PACKAGES = ("deqp-runner", "deqp-gles", "deqp-vk")
+# the tarball top folder of each external (GitHub archives: <repo>-<commit or tag>)
+DEQP_EXTERNAL_DIRS = {"spirv-tools": "SPIRV-Tools", "glslang": "glslang",
+                      "spirv-headers": "SPIRV-Headers", "amber": "amber", "jsoncpp": "jsoncpp",
+                      "vulkan-video-samples": "Vulkan-Video-Samples",
+                      "video_generator": "video_generator"}
+
+
+def _sums(text: str) -> list[tuple[str, str]]:
+    return re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
+
+
+@pytest.mark.parametrize("name", DEQP_TEST_PACKAGES)
+def test_deqp_packages_are_test_only(name):
+    from lume_tool.packages import image_aports, is_test_only
+
+    apkbuild = REPO_ROOT / "aports" / name / "APKBUILD"
+    assert is_test_only(apkbuild)
+    for t in ("r36s", "ga36"):
+        target = get_target(t)
+        assert name not in image_aports(target)
+    # in no package list of the images, nor a dependency of an aport
+    lists = [REPO_ROOT / "rootfs/packages.txt", *(REPO_ROOT / "board").glob("*/*packages*.txt")]
+    for path in lists:
+        assert name not in path.read_text().split(), path
+    for other in (REPO_ROOT / "aports").glob("*/APKBUILD"):
+        if other.parent.name != name:
+            assert not re.search(rf"^\s*(depends|makedepends)=.*\b{name}\b", other.read_text(),
+                                 re.M), other
+    # pinned: one sha512 per source, in the source order, the local files checked
+    text = apkbuild.read_text()
+    sums = _sums(text)
+    assert sums and all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
+    out = subprocess.run(["sh", "-c", 'startdir=/s\n. "$1"\necho $source', "sh", str(apkbuild)],
+                         env={"CARCH": "aarch64", "PATH": "/usr/bin:/bin"},
+                         capture_output=True, text=True, check=True).stdout
+    source = out.split()
+    assert [n for _, n in sums] == [s.split("::")[0].rsplit("/", 1)[-1] for s in source]
+    folder = REPO_ROOT / "aports" / name
+    local = [s for s in source if "::" not in s]
+    assert sorted(p.name for p in folder.iterdir() if p.name != "stage") == sorted(
+        ["APKBUILD", *local])
+    for h, n in sums:
+        if n in local:
+            assert hashlib.sha512((folder / n).read_bytes()).hexdigest() == h, n
+
+
+def test_deqp_runner_is_the_pinned_crate_built_offline():
+    text = _apkbuild("deqp-runner")
+    # Mesa 26.1.6's CI version, the immutable crates.io file (it carries the Cargo.lock)
+    assert re.search(r"^pkgver=0\.23\.2$", text, re.M)
+    assert re.search(r'^arch="armv7 aarch64"$', text, re.M)
+    assert ('source="$pkgname-$pkgver.tar.gz::https://static.crates.io/crates/deqp-runner/'
+            'deqp-runner-$pkgver.crate"') in text
+    assert [n for _, n in _sums(text)] == ["deqp-runner-0.23.2.tar.gz"]
+    assert _sums(text)[0][0].startswith("4be11bb55630ce9b")
+    # the vendored crates of lume_tool.deqp_stage, for this Cargo.lock only, no network
+    prepare = text.split("prepare() {", 1)[1].split("\n}", 1)[0]
+    assert "stage/vendor.lock" in prepare and "sha256sum Cargo.lock" in prepare
+    assert 'replace-with = "vendored-sources"' in prepare
+    build = text.split("build() {", 1)[1].split("\n}", 1)[0]
+    assert "cargo build --release --frozen --bin deqp-runner" in build
+    package = text.split("package() {", 1)[1].split("\n}", 1)[0]
+    assert "target/release/deqp-runner \"$pkgdir\"/usr/bin/deqp-runner" in package
+
+
+@pytest.mark.parametrize("name", sorted(DEQP))
+def test_deqp_suites_pin_the_sources_of_fetch_sources(name):
+    version, arch, tarball, externals = DEQP[name]
+    text = _apkbuild(name)
+    assert re.search(rf"^pkgver={re.escape(version)}$", text, re.M)
+    assert re.search(rf'^arch="{arch}"$', text, re.M)
+    names = [n for _, n in _sums(text)]
+    assert names[0] == tarball
+    # each external at its commit, moved where external/fetch_sources.py puts it
+    prepare = text.split("prepare() {", 1)[1].split("\n}", 1)[0]
+    moved = re.findall(r"^\t_external (\S+) (\S+)$", prepare, re.M)
+    assert [m[0] for m in moved] == list(externals)
+    for folder, (dest, src) in zip(externals, moved):
+        top = DEQP_EXTERNAL_DIRS[folder]
+        ref = externals[folder]
+        assert src.split("-$")[0] == top, folder
+        assert f"{top}-{ref}.tar.gz" in names, folder
+    assert len(names) == 1 + len(externals) + (name == "deqp-gles")
+
+
+def _deqp_run(tmp_path, name: str, body: str, carch: str = "aarch64") -> list[str]:
+    """Source the aport with stub cmake/zstd and run `body` in tmp_path; the calls."""
+    log = tmp_path / "calls"
+    script = (f'srcdir="{tmp_path}/src"\npkgdir="{tmp_path}/pkg"\n'
+              f'cmake() {{ echo "cmake $*" >> "{log}"; }}\n'
+              f'default_prepare() {{ echo "default_prepare" >> "{log}"; }}\n'
+              # zstd -q --rm -r <dir>: each file gets its .zst
+              'zstd() { find "$4" -type f -exec mv {} {}.zst \\; ; }\n'
+              '. "$1"\n' + body)
+    subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports" / name / "APKBUILD")],
+                   env={"CARCH": carch, "PATH": "/usr/bin:/bin"}, check=True)
+    return log.read_text().splitlines() if log.exists() else []
+
+
+@pytest.mark.parametrize("name", sorted(DEQP))
+def test_deqp_prepare_puts_the_externals_in_place(tmp_path, name):
+    _, _, tarball, externals = DEQP[name]
+    src = tmp_path / "src"
+    builddir = src / tarball.removesuffix(".tar.gz")
+    (builddir / "external").mkdir(parents=True)
+    for folder, ref in externals.items():
+        (src / f"{DEQP_EXTERNAL_DIRS[folder]}-{ref}").mkdir(parents=True)
+        (src / f"{DEQP_EXTERNAL_DIRS[folder]}-{ref}" / "marker").write_text(folder)
+    calls = _deqp_run(tmp_path, name, 'cd "$builddir"\nprepare\n')
+    assert calls == ["default_prepare"]
+    for folder in externals:
+        assert (builddir / "external" / folder / "src" / "marker").read_text() == folder
+
+
+def test_deqp_gles_build_is_mesa_cis_surfaceless_gles(tmp_path):
+    calls = _deqp_run(tmp_path, "deqp-gles", "build\n", carch="armv7")
+    configure, build = calls
+    for opt in ("-B build", "-G Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DDEQP_TARGET=surfaceless",
+                "-DDEQP_DISABLE_VK_VIDEO_TESTS=ON",
+                "-DSELECTED_BUILD_TARGETS=deqp-gles2 deqp-gles3 deqp-gles31"):
+        assert opt in configure, opt
+    assert build == "cmake --build build --target deqp-gles2 deqp-gles3 deqp-gles31"
+    text = _apkbuild("deqp-gles")
+    # the GLES and EGL of the project's Mesa, no Alpine mesa-dev
+    assert re.search(r'^makedepends="[^"]*\bmesa mesa-egl mesa-gles\b', text, re.M)
+    assert "mesa-dev" not in text
+    # Mesa CI's patch, verbatim: the GL modules without the Vulkan utilities
+    patch = (REPO_ROOT / "aports/deqp-gles/0001-build-dont-build-vulkan-utilities-for-gl-builds.patch"
+             ).read_text()
+    assert "Subject: [PATCH] Build: Don't build Vulkan utilities for GL builds" in patch
+    assert "framework/platform/surfaceless/tcuSurfacelessPlatform.cpp" in patch
+
+
+def test_deqp_vk_build_and_runtime(tmp_path):
+    calls = _deqp_run(tmp_path, "deqp-vk", "build\n")
+    assert "-DDEQP_TARGET=surfaceless" in calls[0]
+    assert "-DSELECTED_BUILD_TARGETS=deqp-vk" in calls[0]
+    assert calls[1] == "cmake --build build --target deqp-vk"
+    text = _apkbuild("deqp-vk")
+    # the loader opens PanVK through its ICD file (in the R36S image)
+    assert re.search(r'^depends="vulkan-loader"$', text, re.M)
+    assert "mesa-vulkan-panfrost" in (REPO_ROOT / "board/r36s/hw-packages.txt").read_text()
+
+
+def _fake_build_tree(builddir: Path, files: list[str]) -> None:
+    for f in files:
+        (builddir / f).parent.mkdir(parents=True, exist_ok=True)
+        (builddir / f).write_text(f)
+
+
+def _installed(pkgdir: Path) -> list[str]:
+    return sorted(str(p.relative_to(pkgdir)) for p in pkgdir.rglob("*") if p.is_file())
+
+
+def test_deqp_packages_hold_what_lume_gpu_conformance_runs(tmp_path):
+    from lume_tool import gpu_conformance as gc
+
+    gles = tmp_path / "gles" / "src" / "VK-GL-CTS-opengl-es-cts-3.2.14.0"
+    mp = "external/openglcts/data/gl_cts/data/mustpass/gles/aosp_mustpass/main"
+    _fake_build_tree(gles, ["LICENSE"] + [f for m in ("gles2", "gles3", "gles31") for f in (
+        f"build/modules/{m}/deqp-{m}", f"build/modules/{m}/{m}/data/x.png",
+        f"build/modules/{m}/{m}/shaders/y.test", f"{mp}/{m}-main.txt")])
+    _deqp_run(tmp_path / "gles", "deqp-gles", 'cd "$builddir"\npackage\n')
+    vk = tmp_path / "vk" / "src" / "VK-GL-CTS-vulkan-cts-1.4.4.2"
+    mod = "external/vulkancts/modules/vulkan"
+    _fake_build_tree(vk, ["LICENSE", f"build/{mod}/deqp-vk", f"build/{mod}/vulkan/data/z.bin",
+                          "external/vulkancts/mustpass/main/vk-default.txt",
+                          "external/vulkancts/mustpass/main/vk-default/api.txt",
+                          "external/vulkancts/mustpass/main/vk-default/image/store.txt"])
+    _deqp_run(tmp_path / "vk", "deqp-vk", 'cd "$builddir"\npackage\n')
+    gles_files = _installed(tmp_path / "gles" / "pkg")
+    vk_files = _installed(tmp_path / "vk" / "pkg")
+    assert "usr/lib/deqp-gles/modules/gles2/gles2/data/x.png" in gles_files
+    assert "usr/share/licenses/deqp-gles/LICENSE" in gles_files
+    # the sub-lists compressed (deqp-runner reads <name>.zst), the top list plain
+    assert "usr/lib/deqp-vk/mustpass/vk-default/image/store.txt.zst" in vk_files
+    assert "usr/lib/deqp-vk/mustpass/vk-default.txt" in vk_files
+    assert "usr/lib/deqp-vk/external/vulkancts/modules/vulkan/vulkan/data/z.bin" in vk_files
+    files = {"deqp-gles": gles_files, "deqp-vk": vk_files}
+    for suite in gc.SUITES.values():
+        assert suite.deqp in files[suite.package], suite.name
+        for c in suite.caselists:
+            assert c in files[suite.package], c

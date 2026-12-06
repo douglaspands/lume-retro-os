@@ -1,0 +1,54 @@
+# Lume Retro OS local package (test only, NEVER in an image: not in rootfs/packages.txt nor in
+# any board list, and `_lume_test_only=1` keeps it out of `lume build`; build it with
+# `lume pkg <console> deqp-runner`). deqp-runner runs the dEQP / VK-GL-CTS suites in parallel
+# and writes results.csv; `lume gpu conformance` (lume-gpu D8, task 4.5) sends it to the card
+# with deqp-gles and deqp-vk and compares each run with the baseline of the same console.
+# The version of the CI of Mesa 26.1.6 (.gitlab-ci/container/build-deqp-runner.sh).
+#
+# Pinned and offline: the crate from crates.io (immutable, it carries the Cargo.lock) and its
+# sha512; lume_tool.deqp_stage vendors every crate of that Cargo.lock on the PC (cargo vendor,
+# the only step with network) into stage/vendor (ignored by git) before abuild runs, and cargo
+# checks each crate against the checksum of the Cargo.lock: cargo --frozen, no network.
+pkgname=deqp-runner
+pkgver=0.23.2
+pkgrel=0
+pkgdesc="Parallel runner of the dEQP and VK-GL-CTS suites (test only)"
+url="https://gitlab.freedesktop.org/mesa/deqp-runner"
+arch="armv7 aarch64"
+license="MIT"
+makedepends="cargo"
+source="$pkgname-$pkgver.tar.gz::https://static.crates.io/crates/deqp-runner/deqp-runner-$pkgver.crate"
+options="!check" # its tests need mock binaries; the run on the console is the test
+_lume_test_only=1
+_vendor="$startdir/stage/vendor"
+
+prepare() {
+	default_prepare
+	# the vendored crates must be the ones of this Cargo.lock (lume_tool.deqp_stage writes
+	# its sha256 next to them)
+	[ -f "$startdir/stage/vendor.lock" ] \
+		|| die "run lume_tool.deqp_stage.stage() first (lume pkg does it)"
+	[ "$(cat "$startdir/stage/vendor.lock")" = "$(sha256sum Cargo.lock | cut -d' ' -f1)" ] \
+		|| die "stage/vendor is not the one of this Cargo.lock: run lume pkg again"
+	mkdir -p .cargo
+	cat > .cargo/config.toml <<-EOF
+	[source.crates-io]
+	replace-with = "vendored-sources"
+
+	[source.vendored-sources]
+	directory = "$_vendor"
+	EOF
+}
+
+build() {
+	cargo build --release --frozen --bin deqp-runner
+}
+
+package() {
+	install -Dm755 target/release/deqp-runner "$pkgdir"/usr/bin/deqp-runner
+	install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/$pkgname/LICENSE
+}
+
+sha512sums="
+4be11bb55630ce9b9fe0e47cffc9631eac7f0c0dfd10f8bda8e653c017b72d4e603616bdcbee792358145adfd8b8652b91ca361aec12dddfb874833e8c09040b  deqp-runner-0.23.2.tar.gz
+"
