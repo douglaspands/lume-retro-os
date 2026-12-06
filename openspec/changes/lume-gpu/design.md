@@ -94,11 +94,15 @@ patches; continuar no Mesa do Alpine, descartado porque não aceita patches nem 
 ### D3. Shader-db no PC pelo `drm-shim`
 Um build x86_64 do mesmo Mesa com `-Dtools=drm-shim` e só `lima` e `panfrost` gera os shims
 `noop` dos dois drivers, que fingem a GPU de destino. O shader-db do Mesa (`run`) compila o corpus
-no PC com o shim pré-carregado e as estatísticas por shader (`PAN_MESA_DEBUG=shaderdb`,
-`LIMA_DEBUG=shaderdb`). A GPU fingida é escolhida pelo identificador do shim (a G31 no R36S, a
-conferir no primeiro uso). Para os pipelines Vulkan, o corpus capturado pelo Fossilize é reexecutado
-pelo `fossilize-replay` sobre o PanVK com o mesmo shim; se o PanVK não subir no shim, os SPIR-V vão
-pelo compilador da Bifrost em linha de comando. Tudo num container do `lume_tool`, sem aparelho.
+no PC com o shim pré-carregado; os dois drivers publicam as estatísticas por shader pelo
+`GL_KHR_debug`, que o `run` imprime (nenhuma variável de debug é necessária). A GPU fingida é
+escolhida pelo identificador do shim: `PAN_GPU_ID=7093` dá a G31 do R36S; o shim do `lima` é uma
+Mali-450 fixa, com estatísticas iguais às da Mali-400 (o compilador não lê o modelo). Para os
+pipelines Vulkan, o corpus capturado pelo Fossilize (4.11) é reexecutado pelo `fossilize-replay`
+sobre o PanVK com o mesmo shim (a v7 pede `PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1`); se o PanVK não
+subir no shim, os SPIR-V viram GLSL (SPIRV-Cross) e passam pelo `panfrost` do Gallium, aceitando o
+lowering diferente: o `bifrost_compiler` do Mesa 26.1 só desmonta, não compila SPIR-V. Tudo num
+container do `lume_tool`, sem aparelho (correção de 2026-12-05, achados da 4.1).
 *Alternativas:* compilar no próprio R36S (lento, ocupa o recurso `R36S`, esquenta); só o
 compilador em linha de comando para todo o corpus (perde o caminho real do driver Gallium, que
 acrescenta variantes e lowering).
