@@ -244,10 +244,13 @@ def test_lto_variant_adds_lto_and_nothing_else(tmp_path, v, carch, flags):
     plain = next(p for p in PLAIN if p.upstream == v.upstream)
     want_c, want_cxx, want_args = _run_build(tmp_path, cl.target_path(plain), carch)
     # the flags of the _lume build without LTO, with LTO_FLAGS once, right after the CPU flags
-    # (an upstream aport may add its own warning flags after them)
+    # (an upstream aport may add its own warning flags after them); the LTO_FAT cores get fat
+    # objects too, and nothing else
     at = len(DISTRO.split()) + len(flags.split())
+    added = cl.lto_flags(v).split()
+    assert added == [LTO_FLAGS] + ([cl.LTO_FAT_FLAGS] if v.upstream in cl.LTO_FAT else [])
     for key, want in (("CFLAGS", want_c), ("CXXFLAGS", want_cxx)):
-        assert got[key].split() == want[:at] + [LTO_FLAGS] + want[at:], key
+        assert got[key].split() == want[:at] + added + want[at:], key
         assert sum(f.startswith("-flto") for f in got[key].split()) == 1, key
     assert got["ARGS"].split() == want_args
 

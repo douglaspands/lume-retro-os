@@ -68,7 +68,7 @@ aarch64) _lume_flags="-mcpu=cortex-a35" ;;
 esac
 # the LTO variant (lume-gpu 5.2): link-time optimisation on top of the CPU flags, measured
 # against the _lume build without it before anything adopts it
-_lume_flags="$_lume_flags -flto=auto"
+_lume_flags="$_lume_flags -flto=auto -ffat-lto-objects"
 
 build() {
 	# the flags go last in the CFLAGS/CXXFLAGS of the environment, which every Makefile of this

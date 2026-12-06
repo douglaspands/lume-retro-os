@@ -60,6 +60,13 @@ FLAGS = {
 # without LTO.
 LTO_FLAGS = "-flto=auto"
 
+# Cores whose build reads data back out of an object file, which a slim LTO object does not
+# have: they get fat objects (machine code and LTO bytecode both), so the build works and the
+# LTO check still sees the bytecode. mupen64plus-next makes asm_defines_gas.h with
+# `strings asm_defines.o` for its ARM dynarec (5.6, GA36 build of 2026-12-06).
+LTO_FAT = ("libretro-mupen64plus-next",)
+LTO_FAT_FLAGS = "-ffat-lto-objects"
+
 # The architectures the LTO variant is built for: the consoles (x86_64 is the vm, whose cores
 # are the upstream builds; an LTO build there measures nothing)
 LTO_ARCHES = ("armv7", "aarch64")
@@ -281,6 +288,11 @@ _LTO_BUILD = r'''	_upstream_build || return 1
 '''
 
 
+def lto_flags(v: Variant) -> str:
+    """The flags the LTO variant adds: LTO_FLAGS, plus fat objects for the LTO_FAT cores."""
+    return LTO_FLAGS + (f" {LTO_FAT_FLAGS}" if v.upstream in LTO_FAT else "")
+
+
 def _wrapper(v: Variant, text: str) -> str:
     out = _WRAPPER
     what = ("CPU flags of the architecture and LTO, nothing else changed (no -Ofast)" if v.lto
@@ -289,7 +301,7 @@ def _wrapper(v: Variant, text: str) -> str:
         ("@WHAT@", what),
         ("@CORE@", core_id(text)), ("@ID@", lume_id(v)), ("@LABEL@", v.label),
         ("@ARMV7@", FLAGS["armv7"]), ("@AARCH64@", FLAGS["aarch64"]),
-        ("@LTO@", _LTO.replace("@LTO_FLAGS@", LTO_FLAGS) if v.lto else ""),
+        ("@LTO@", _LTO.replace("@LTO_FLAGS@", lto_flags(v)) if v.lto else ""),
         ("@MAKE@", _MAKE.replace("@ARGS@", v.make_args) if v.make_args else ""),
         ("@UPSTREAM_BUILD@", _LTO_BUILD if v.lto else _UPSTREAM_BUILD),
         ("@CYCLONE_CHECK@", _CYCLONE_CHECK if v.cyclone else ""),

@@ -163,7 +163,9 @@ def test_lume_core_suffix_flags_and_lto(name):
     assert ("-flto" in code) is lto
     arches = re.search(r'^arch="([^"]*)"$', text, re.M).group(1).split()
     if lto:
-        assert code.count('_lume_flags="$_lume_flags -flto=auto"') == 1
+        # fat objects only for the core whose build reads an object back (mupen64plus-next)
+        fat = " -ffat-lto-objects" if name == "libretro-mupen64plus-next-lto-lume" else ""
+        assert code.count(f'_lume_flags="$_lume_flags -flto=auto{fat}"') == 1
         assert arches and set(arches) <= {"armv7", "aarch64"}
         assert "no LTO bytecode" in code
 
