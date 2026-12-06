@@ -36,6 +36,8 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 3.3 | 3.2, 3.5 | R36S, GA36 | PR | — | 3 |
 | 1.7 | — | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 4 |
 | 3.5 | 3.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36 | AG | opus | 4 |
+| 4.11 | 4.1 | CPU, ARCH:aarch64 | AG | opus | 4 |
+| 4.12 | 3.5 | R36S, GA36 | AG | sonnet | 4 |
 | 5.11 | 5.2 | — | AG | opus | 4 |
 | 2.1 | 1.3 | R36S, USUARIO | PR | — | 4 |
 | 2.2 | 1.3 | GA36, USUARIO | PR | — | 4 |
@@ -43,6 +45,7 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 2.4 | 1.5, 1.7, 2.1, 2.3, 3.3, 4.2, 5.1 | R36S, USUARIO | PR | — | 5 |
 | 3.4 | 3.3, 1.5 | R36S, GA36, USUARIO | PR | — | 5 |
 | 4.6 | 4.5, 5.6, 3.3 | R36S, GA36 | PR | — | 5 |
+| 4.13 | 4.2, 4.11, 4.12 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 5 |
 | 2.5 | 1.5, 1.7, 2.2, 2.3, 3.3, 4.2, 5.1 | GA36, USUARIO | PR | — | 6 |
 | 2.6 | 2.4, 2.5, 3.4 | — | PR | — | 7 |
 | 4.3 | 4.1 | USUARIO (licença do `malioc`) | AG | opus | 7 |
@@ -146,6 +149,9 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
 - [ ] 4.8 J3, portão da série no R36S (etapas 2 e 3): build, conformidade sem regressão contra a base (4.6), placar das classes afetadas com ganho acima do ruído e energia sem piora, comparação visual dos trechos contra o Mesa sem patch, PPSSPP em Vulkan 30 min sem travar. Verificação: resultado agregado no `docs/benchmark/r36s.md`; patches recusados saem da série.
 - [ ] 4.9 GA36, compilador de fragmento do `lima` (`ppir`), começando pelo P-89: o mesmo ciclo da 4.7 com a referência que a 4.3 conseguir (o `malioc` com Utgard, o caminho (b) com binários capturados na J2 ou só o shader-db e o perfil). Verificação: shader-db com ganho por patch e registro das hipóteses.
 - [ ] 4.10 J4, portão da série do GA36: build, dEQP-GLES2 sem regressão, placar das classes afetadas e o shader do P-89. Verificação: resultado agregado no `docs/benchmark/ga36.md`.
+- [ ] 4.11 Fossilize (aprovada em 2026-12-06 com a 4.12): aport da camada `VK_LAYER_fossilize` (aarch64, `_lume_test_only=1`, fora da imagem) e o `fossilize-replay`/`fossilize-convert-db` no container do shader-db da 4.1; a captura da 4.2 passa a pegar os pipelines Vulkan do R36S, e os `.foz` são limpos do nome do programa antes de entrar no corpus. Verificação: `test_aports.py`, testes da importação do `.foz` (nome do programa removido) e um pipeline reexecutado no PanVK do shim.
+- [ ] 4.12 Cache de shaders persistente (D14, pedido do usuário em 2026-12-06): `MESA_SHADER_CACHE_DIR=/storage/.cache/mesa` e `MESA_SHADER_CACHE_MAX_SIZE` no ambiente comum dos processos gráficos dos dois consoles, sem nada novo no boot; conferir que o cache do PPSSPP fica no cartão e sobrevive às atualizações. Verificação: teste do ambiente (variáveis presentes para a interface, o RetroArch, o PPSSPP e os ports); no aparelho, depois da 3.3, a pasta enche no primeiro jogo, nenhum shader recompilado no segundo lançamento depois do reboot, e o tempo até o primeiro quadro frio contra quente anotado aqui.
+- [ ] 4.13 Pré-compilação sob demanda (D14, no estilo Steam Deck): reexecutar no aparelho o corpus GLES da 4.2 e os pipelines da 4.11 (R36S) pelo driver real para encher o cache da 4.12; disparo sob demanda (pelo menu do sistema, depois de trocar o Mesa ou o core) ou com o console parado e carregando, nunca no boot, com progresso e cancelamento; o reexecutor fica fora da imagem até o placar mostrar ganho. Verificação: testes de unidade do disparo e do cancelamento; no aparelho, percentil 99 do tempo de quadro no primeiro minuto e tempo até o primeiro quadro, cache frio contra pré-compilado, pelo placar.
 
 ## 5. CPU e sistema (spec `system-performance`, D11)
 
@@ -178,7 +184,7 @@ ok do usuário (modelo incluído).
   kernel e prova de que o tempo de boot e o tamanho do kernel não sobem além do ruído (P-58).
   Bloqueia a J1 e a J2. Pode ir junto o `CONFIG_UCLAMP_TASK=y` que a 5.4 pede (hoje fica para a
   5.5).
-- **4.11 (proposta, opus):** aport do Fossilize (camada `VK_LAYER_fossilize` fora da imagem, e
+- **4.11 (aprovada em 2026-12-06, virou a tarefa 4.11; texto original):** aport do Fossilize (camada `VK_LAYER_fossilize` fora da imagem, e
   `fossilize-replay`/`fossilize-convert-db` no container do PC). Sem ele, o corpus da 4.2 só pega
   GLES no R36S, a 4.1 não reexecuta pipelines Vulkan, e os `.foz` (que guardam o nome do
   programa) não podem ser limpos para entrar no corpus.

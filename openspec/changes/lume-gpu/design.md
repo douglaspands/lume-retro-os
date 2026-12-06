@@ -240,6 +240,23 @@ nomes), o corpus e o shader-db, e a conformidade. Formatos dos resultados congel
 de leitura e escrita antes dos consumidores. A lógica é testada no PC e na `vm`; os números só
 valem do aparelho.
 
+### D14. Cache de shaders persistente e pré-compilação
+Pedido do usuário em 2026-12-06, no espírito do Steam Deck. O Mesa já é compilado com
+`-Dshader-cache=enabled`, mas o cache padrão (`$HOME/.cache`, em `/root`) cai no overlay da raiz
+e não sobrevive ao boot. Duas camadas:
+- **Cache no cartão (4.12):** `MESA_SHADER_CACHE_DIR` numa pasta do cartão (`/storage/.cache/mesa`)
+  e `MESA_SHADER_CACHE_MAX_SIZE` com teto, no ambiente comum de todo processo gráfico (interface,
+  RetroArch, PPSSPP, ports), sem nada novo no caminho do boot. O Mesa invalida as entradas sozinho
+  quando o build do driver muda (identificador do build na chave). Os caches próprios dos
+  emuladores (o do PPSSPP) ficam no cartão e sobrevivem às atualizações.
+- **Pré-compilação (4.13):** reexecutar no aparelho o corpus da 4.2 (GLES) e os pipelines do
+  Fossilize da 4.11 (Vulkan, R36S) pelo driver real, para encher o cache antes do jogo. Roda sob
+  demanda, depois de trocar o Mesa ou o core e nunca no boot (P-58); com barra de progresso e
+  cancelável. O corpus vem só do que o próprio usuário capturou, sem base coletiva. A camada do
+  Fossilize e o reexecutor ficam fora da imagem até o placar mostrar ganho.
+Medida: tempo até o primeiro quadro e percentil 99 do tempo de quadro no primeiro minuto, cache
+frio contra quente, pelo placar; gravações no cartão contadas.
+
 ## Risks / Trade-offs
 
 - [PanVK ainda novo na Bifrost v7 pode travar a GPU ou exigir uma variável de "driver

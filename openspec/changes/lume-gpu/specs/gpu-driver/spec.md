@@ -82,6 +82,28 @@ com ganho acima do ruído e sem piora de energia além do ruído.
 - **WHEN** um patch ganha no shader-db e na conformidade, mas a medição no aparelho fica dentro do ruído
 - **THEN** o patch não entra e o resultado fica registrado
 
+### Requirement: Cache de shaders persistente
+O cache de disco do Mesa MUST ficar no cartão, com teto de tamanho, para todo processo gráfico dos
+consoles, e MUST sobreviver ao reboot. Ligar o cache MUST NOT acrescentar trabalho ao caminho do
+boot. Uma troca do build do Mesa MUST invalidar as entradas antigas.
+
+#### Scenario: Segundo lançamento depois do reboot
+- **WHEN** um jogo já aberto uma vez é aberto de novo depois de reiniciar o console
+- **THEN** os shaders dele vêm do cache do cartão e nenhum é recompilado
+
+#### Scenario: Mesa atualizado
+- **WHEN** a imagem traz um build novo do Mesa
+- **THEN** as entradas do build anterior não são usadas
+
+### Requirement: Pré-compilação sob demanda
+O console MAY pré-compilar o corpus capturado (GLES e, no R36S, os pipelines Vulkan do Fossilize)
+pelo driver real para encher o cache antes do jogo. A pré-compilação MUST rodar só sob demanda ou
+com o console parado, nunca no boot, e MUST poder ser cancelada.
+
+#### Scenario: Depois de atualizar o Mesa
+- **WHEN** o usuário pede a pré-compilação depois de uma atualização do Mesa
+- **THEN** o corpus é compilado com progresso na tela e, no jogo seguinte, os shaders dele vêm do cache
+
 ### Requirement: Registro de cada patch
 Cada patch avaliado MUST ter registrado o console, a hipótese, os números do shader-db, o resultado
 da conformidade, o resultado no aparelho e a decisão (aceito ou recusado), agregados por classe e
