@@ -15,8 +15,8 @@ from lume_tool import (bootimg, heat, image, kernel, kernel_packages, lang, mani
                    rootfs, slots, stage_inputs, uboot, version)
 from lume_tool.archive import archive_image
 from lume_tool.initramfs import build_initramfs
-from lume_tool.packages import (build_noarch, build_packages, ensure_key, is_noarch_aport,
-                            local_aports, publish_noarch)
+from lume_tool.packages import (build_noarch, build_packages, ensure_key, image_aports,
+                            is_noarch_aport, local_aports, publish_noarch)
 from lume_tool.paths import REPO_ROOT
 from lume_tool.stages import StageTimer
 from lume_tool.targets import TARGETS, ImageTarget, Target
@@ -118,12 +118,13 @@ def build_layer(target: Target, v: version.BuildVersion, language: str,
     out = rootfs.target_out(target)
     console = target.name in kernel.KERNEL_TARGETS
     # [2] local packages: each compiles only when its inputs changed and is published only
-    # when its content changed (build-speed D3); rebuild_packages compiles them all
+    # when its content changed (build-speed D3); rebuild_packages compiles them all. The test
+    # packages (_lume_test_only, the dEQP suites of lume-gpu 4.5) only with `lume pkg`
     ensure_key(target)
     # the noarch fragments were built and published by build_noarch_fragments, not per arch
     noarch = set(noarch_fragments())
     with timer.stage(p + "local packages"):
-        build_packages(target, [n for n in local_aports(target) if n not in noarch],
+        build_packages(target, [n for n in image_aports(target) if n not in noarch],
                        force=rebuild_packages)
     if console:
         # on the consoles the initramfs is built into the kernel: it comes before stage 1

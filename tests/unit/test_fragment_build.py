@@ -132,6 +132,21 @@ def test_is_fragment_target():
     assert fb.is_fragment_target(["console", "lume-core"])
 
 
+def test_test_packages_never_join_a_build():
+    # lume-gpu 4.5: the dEQP suites build-depend on the console Mesa, but a Mesa build must
+    # not compile them (hours under qemu), and they are built only with `lume pkg`
+    cmesa = fb.Aport("cmesa", ("armv7", "aarch64"), (), ("cmesa", "cmesa-egl"))
+    deqp = fb.Aport("deqp-x", ("armv7", "aarch64"), ("cmesa-egl",), ("deqp-x",), test_only=True)
+    aports = {**APORTS, "cmesa": cmesa, "deqp-x": deqp}
+    p = plan(["cmesa"], aports=aports)
+    assert p.packages == {"ga36": ("cmesa",), "r36s": ("cmesa",)}
+    with pytest.raises(fb.FragmentPlanError, match="deqp-x is a test package"):
+        plan(["deqp-x"], aports=aports)
+    real = fb.read_aports()
+    assert {n for n, a in real.items() if a.test_only} >= {"deqp-runner", "deqp-gles", "deqp-vk"}
+    assert not {"deqp-gles", "deqp-vk"} & set(fb.plan_fragments(["mesa"]).packages["r36s"])
+
+
 def test_plan_of_the_real_aports():
     aports = fb.read_aports()
     assert not set(aports) & set(IMAGES)
