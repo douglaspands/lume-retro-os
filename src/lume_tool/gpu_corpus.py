@@ -431,7 +431,7 @@ def default_manifest() -> Path:
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
     """`lume gpu corpus import` (other `lume gpu` actions join the same parser)."""
-    g = sub.add_parser("gpu", help="GPU driver work of lume-gpu: shader corpus")
+    g = sub.add_parser("gpu", help="GPU driver work of lume-gpu: shader corpus and shader-db")
     gs = g.add_subparsers(dest="gpu_command", required=True, metavar="<action>")
     c = gs.add_parser("corpus", help="the shader corpus (var/lume-gpu/corpus/, manifest in docs/gpu/)")
     cs = c.add_subparsers(dest="corpus_command", required=True, metavar="<action>")
@@ -445,8 +445,20 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     i.add_argument("--manifest", type=Path,
                    help="manifest (default: docs/gpu/corpus-manifest.toml)")
 
+    from lume_tool import gpu_shaderdb  # lume-gpu 4.1: `lume gpu shaderdb`, `shaderdb-diff`
+
+    gpu_shaderdb.add_parser(gs)
+
 
 def main_gpu(args: argparse.Namespace) -> int:
+    if args.gpu_command == "shaderdb":
+        from lume_tool.gpu_shaderdb import main_shaderdb
+
+        return main_shaderdb(args)
+    if args.gpu_command == "shaderdb-diff":
+        from lume_tool.gpu_shaderdb import main_shaderdb_diff
+
+        return main_shaderdb_diff(args)
     if args.gpu_command != "corpus" or args.corpus_command != "import":
         return 2
     try:
