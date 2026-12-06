@@ -170,6 +170,40 @@ def test_lume_core_suffix_flags_and_lto(name):
         assert "no LTO bytecode" in code
 
 
+# lume-gpu 5.11: the recompilers the upstream build leaves off, per console, in the _lume and
+# -lto-lume builds only (the upstream aport stays the baseline)
+LUME_RECOMPILERS = {
+    "libretro-picodrive": ({"armv7": "use_sh2drc=1"}, "sh2_execute_drc"),
+    "libretro-gpsp": ({"armv7": "HAVE_DYNAREC=1 CPU_ARCH=arm",
+                       "aarch64": "HAVE_DYNAREC=1 CPU_ARCH=arm64"},
+                      "execute_arm_translate_internal"),
+}
+
+
+@pytest.mark.parametrize("name", LUME_CORE_APORTS)
+def test_lume_core_recompiler_per_arch(name):
+    code = _lume_block_code(_apkbuild(name))
+    base = name.removesuffix("-lume").removesuffix("-lto").removesuffix("-cyclone")
+    if base not in LUME_RECOMPILERS or name.endswith("-cyclone-lume"):
+        assert "_lume_make" not in code and "the recompiler is off" not in code
+        return
+    args, symbol = LUME_RECOMPILERS[base]
+    for carch, value in args.items():
+        assert f'{carch}) _lume_make="{value}" ;;' in code
+    assert '*) _lume_make="" ;;' in code
+    assert code.count("_lume_make=") == len(args) + 1          # x86_64: the upstream build
+    assert 'command make "$@" $_lume_make' in code
+    # package() checks the dynarec symbol on both consoles
+    assert "armv7|aarch64)" in code and f"grep -qw {symbol} " in code
+
+
+def test_picodrive_upstream_aport_keeps_the_sh2_interpreter_on_armv7():
+    # the plain aport is the baseline of the A/B: no recompiler variable of its own
+    text = _apkbuild("libretro-picodrive")
+    assert "use_sh2drc" not in text.split("build() {", 1)[1]
+    assert not (REPO_ROOT / "aports/libretro-gpsp").exists()   # gpsp: Alpine's build
+
+
 # --- PSP: the PPSSPP standalone app (psp-n64-portmaster D9) ---
 
 PPSSPP = "ppsspp-standalone"
