@@ -1,7 +1,7 @@
-# Placar de desempenho (formatos)
+# Placar de desempenho (formatos e método)
 
-Esta pasta guarda os formatos congelados do placar da change `lume-gpu` (tarefa 1.1). O método
-de execução entra na tarefa 1.5. A implementação e a validação estão em
+Esta pasta guarda os formatos congelados do placar da change `lume-gpu` (tarefa 1.1) e o método
+de execução no Lume (tarefa 1.5, seção 4). A implementação e a validação dos formatos estão em
 `src/lume_tool/bench_formats.py` (testes em `tests/unit/test_bench_formats.py`).
 
 Regra comum: nenhum formato aceita campo de nome de jogo ou caminho de ROM (chaves como `name`,
@@ -96,3 +96,82 @@ Um arquivo por patch de driver (`record_kind = "patch"`) ou ajuste de CPU e sist
 `energy_ratio`; sem jogo), `decision` (`accepted` ou `refused`). Quando `refused`,
 `refused_stage` (`shader-db`, `conformance`, `bench`) e `reason` são obrigatórios; quando
 `accepted`, os dois são `null`.
+
+## 4. Execução no Lume (tarefa 1.5, D5 e D12)
+
+`src/lume_tool/bench_run.py` (testes em `tests/unit/test_bench_run.py`, com um console falso do
+`lume dev`). Roda no PC e comanda o console pelo cabo, como o `lume dev`.
+
+### Arquivos privados (fora do git, em `var/lume-gpu/`)
+
+- `bench-set.toml`: o conjunto por classe (seção 1).
+- `bench-nav.toml`: onde está cada jogo no launcher e como chegar ao trecho. Exemplo fictício em
+  `bench-nav.example.toml`. Cada `[[nav]]`:
+
+  | campo | valor |
+  |-------|-------|
+  | `id` | o `id` do conjunto |
+  | `system` | id do sistema no launcher (`psx`, `snes`...) |
+  | `position` | posição do jogo na grade do sistema (ordem por nome), a partir de 1 |
+  | `boot_s` | opcional: segundos depois da partida antes dos botões (padrão 15) |
+  | `keys` | opcional: sequência do `lume dev keys` que leva ao trecho |
+  | `settle_s` | opcional: segundos depois dos botões (padrão 3) |
+
+  Sem nome de jogo nem caminho de ROM (as mesmas recusas dos formatos). Num trecho
+  `savestate` sem `keys`, o botão é Fn+L1 (carregar o estado do slot atual, o primeiro logo
+  depois da partida), que vale para o RetroArch e para o PPSSPP.
+- `factory/<console>-<os>-inventory-<data>.json`: o inventário do sistema original
+  (`lume factory inventory`, tarefa 1.3), de onde saem os clocks máximos em uso do original.
+
+### Comando
+
+```
+lume bench run --console r36s \
+    --set var/lume-gpu/bench-set.toml --nav var/lume-gpu/bench-nav.toml \
+    --factory-inventory var/lume-gpu/factory/r36s-arkos-inventory-<data>.json \
+    --out var/lume-gpu/runs/r36s
+lume bench report --console r36s var/lume-gpu/runs/r36s
+```
+
+Os caminhos acima são os padrões (o inventário padrão é o mais novo do console em
+`var/lume-gpu/factory/`). Outras opções: `--id <id>` (só essa entrada; repetível), `--runs N`
+(padrão 3), `--rest-temp-c C` (temperatura de repouso dada em vez de lida), `--rest-margin-c C`
+(padrão 3), `--cool-timeout S` (padrão 900) e `--uncapped` (sem teto de clock: a linha à parte do
+Lume acima do original, P-130). Saída: 0 ok, 1 erro, 3 recusa (bateria, temperatura ou clock).
+
+### Passos de cada execução
+
+Três execuções iguais por entrada (A, A, A), na mesma sessão; cada uma abre o jogo do zero:
+
+1. **Partida** (lida antes de abrir o jogo e gravada no `start` do registro): bateria entre 40%
+   e 90% **e descarregando** (fora disso a execução é recusada na hora: tirar o carregador ou
+   esperar a carga baixar); SoC em temperatura de repouso, a zona térmica mais quente até
+   `margem` graus acima do repouso. O repouso é lido no início da sessão, com o console parado
+   no launcher (comece a sessão com o console frio, alguns minutos no launcher), ou dado por
+   `--rest-temp-c`. Acima dele o comando espera o console esfriar, lendo a cada 15 s, até o
+   limite; passado o limite, recusa.
+2. **Abrir pelo launcher** com o controle virtual do `lume dev` (Dock, sistema, posição na
+   grade, Start; `dev_game`) e esperar a linha `game OK <sistema> ... start` do `lume-run`.
+3. **Ir ao trecho:** `boot_s` segundos (o jogo carrega, ou a demonstração começa), os botões
+   do trecho, `settle_s` segundos.
+4. **Tetos de clock (D12):** CPU, GPU e DRAM, cada um no menor entre o topo do Lume e o máximo
+   em uso do original (o inventário), pedidos ao `lume-powerctl cap`. Entram depois da partida
+   do jogo porque o `lume-power` aplica o perfil do jogo na fronteira; só o teto muda
+   (`scaling_max_freq`, `max_freq` do devfreq): governador, pisos e o controlador continuam
+   livres abaixo dele, e o `lume-powerctl` nunca passa de um teto. Um recurso em que o
+   original é mais rápido fica no topo do Lume e aparece como fator explicado. Os tetos são
+   lidos de novo depois da medição (se um perfil os trocou no meio, a execução é descartada) e
+   os valores de antes voltam antes de fechar o jogo, também em erro e em Ctrl+C.
+5. **Aquecimento:** `warmup_s` segundos (padrão 10), descartados.
+6. **Medição:** `measure_s` segundos (padrão 60) pelo coletor da seção 2 (tarefa 1.2).
+7. **Fechar** (Fn+Start) e esperar a linha de fim do `lume-run`.
+8. **Registro** em `--out`, `lume-<id>-<n>.json`; `n` continua a numeração de registros
+   anteriores do mesmo `id` (as duas execuções a mais quando o ruído passa de 3%).
+
+Requisitos no console: tracefs (seção 2) e o `lume-powerctl` 1.2 ou mais novo (o subcomando
+`cap`); sem ele, o comando para antes de abrir qualquer jogo. A `vm` não serve (sem bateria).
+
+`lume-powerctl cap [--sys DIR] [cpu=<kHz|->] [gpu=<Hz|->] [dram=<Hz|->]` imprime, antes de
+mudar algo, uma linha por recurso com o teto atual e o topo da tabela (`cpu 1296000 1296000`,
+`dram - -` quando o console não tem); com valores, confere todos antes de gravar o primeiro e
+recusa (saída 3) valor fora da tabela ou recurso ausente.
