@@ -152,6 +152,17 @@ pub fn for_game(runner: &[(String, String)]) -> Vec<Var> {
     with_capture(env, &capture(&env_path("LUME_RUN", "/run/lume").join("gpu-capture"), &layers))
 }
 
+/// Creates the folder of Mesa's persistent shader cache (lume-gpu 4.12) named by
+/// `MESA_SHADER_CACHE_DIR` in `env` (set by lume-session). Mesa makes only the last component
+/// of its path, so the parents are made here, at the first game and not at boot; later starts
+/// find it and write nothing. Needs an absolute path; a failure is not an error (the games run
+/// without the cache). Returns true when the folder is there afterwards.
+pub fn ensure_shader_cache_dir(env: &[Var]) -> bool {
+    let Some(dir) = get(env, "MESA_SHADER_CACHE_DIR") else { return false };
+    let dir = PathBuf::from(OsString::from_vec(dir.to_vec()));
+    dir.is_absolute() && (dir.is_dir() || std::fs::create_dir_all(&dir).is_ok())
+}
+
 /// The value of `name` in a built environment.
 pub fn get<'a>(env: &'a [Var], name: &str) -> Option<&'a [u8]> {
     env.iter().find(|(n, _)| n == name.as_bytes()).map(|(_, v)| v.as_slice())
@@ -248,6 +259,25 @@ mod tests {
             std::fs::write(&switch, &bad).unwrap();
             assert!(capture(&switch, &layers).is_empty(), "{bad:?}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_shader_cache_variables_pass_through_and_the_folder_is_made() {
+        let dir = std::env::temp_dir().join(format!("lume-run-shadercache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = dir.join(".cache/mesa");
+        let inh = os(&[("PATH", "/bin"), ("MESA_SHADER_CACHE_DIR", cache.to_str().unwrap()), ("MESA_SHADER_CACHE_MAX_SIZE", "64M")]);
+        let env = build(inh, "en", None, &[]);
+        assert_eq!(text(&env, "MESA_SHADER_CACHE_MAX_SIZE").as_deref(), Some("64M"));
+        assert!(!cache.exists());
+        assert!(ensure_shader_cache_dir(&env));
+        assert!(cache.is_dir());
+        assert!(ensure_shader_cache_dir(&env), "an existing folder is fine");
+        // no variable, or a relative path: nothing is made
+        assert!(!ensure_shader_cache_dir(&build(os(&[("PATH", "/bin")]), "en", None, &[])));
+        assert!(!ensure_shader_cache_dir(&build(os(&[("MESA_SHADER_CACHE_DIR", "rel/mesa")]), "en", None, &[])));
+        assert!(!Path::new("rel/mesa").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

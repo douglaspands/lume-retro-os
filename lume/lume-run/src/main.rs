@@ -366,6 +366,8 @@ impl Run {
         let mut runner_env = l.env.clone();
         external.prepare(l, &mut runner_env);
         let env = gameenv::for_game(&runner_env);
+        // lume-gpu 4.12: Mesa's shader cache folder on the card, made at the first game
+        gameenv::ensure_shader_cache_dir(&env);
         // lume-gpu 4.2: the bench runner's shader capture switch is on for this game
         if gameenv::get(&env, "MESA_SHADER_CAPTURE_PATH").is_some() || gameenv::get(&env, "FOSSILIZE").is_some() {
             log("gpu shader capture on (bench switch)");
