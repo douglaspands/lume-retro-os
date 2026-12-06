@@ -1,0 +1,25 @@
+# FICTITIOUS example of the bench navigation file (schema in src/lume_tool/bench_run.py).
+# The real file is var/lume-gpu/bench-nav.toml (out of git). Each id is an entry of the bench
+# set; system and position say where the game is in the launcher, never its name.
+
+schema_version = 1
+
+[[nav]]
+id = "00000000a1"
+system = "psx"
+position = 3
+boot_s = 40              # the demonstration starts by itself after the title screen
+
+[[nav]]
+id = "00000000a2"
+system = "psx"
+position = 7
+boot_s = 20
+keys = "start,wait:3000,a"
+settle_s = 5
+
+[[nav]]
+id = "00000000b1"
+system = "snes"
+position = 1
+boot_s = 10              # savestate entry: Fn+L1 loads the slot after these seconds

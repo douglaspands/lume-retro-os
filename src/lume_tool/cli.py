@@ -186,6 +186,9 @@ def _parser() -> argparse.ArgumentParser:
     from lume_tool import bench_dynarec
 
     bench_dynarec.add_parser(bns)
+    from lume_tool import bench_run
+
+    bench_run.add_parser(bns)
     from lume_tool import factory_inventory  # `lume factory` (lume-gpu 1.3), self-contained
 
     factory_inventory.add_parser(sub)
@@ -402,6 +405,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool import bench_dynarec
 
             return bench_dynarec.main_dynarec(args)
+        if args.command == "bench" and args.bench_command == "run":
+            from lume_tool import bench_run
+
+            return bench_run.main_run(args)
         if args.command == "bench" and args.bench_command == "report":
             from lume_tool.bench_report import main_bench_report
 
