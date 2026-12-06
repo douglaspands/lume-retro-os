@@ -257,6 +257,19 @@ e não sobrevive ao boot. Duas camadas:
 Medida: tempo até o primeiro quadro e percentil 99 do tempo de quadro no primeiro minuto, cache
 frio contra quente, pelo placar; gravações no cartão contadas.
 
+### D15. CPU e GPU dividindo o trabalho pela memória unificada
+Pedido do usuário em 2026-12-06. Nos dois consoles a GPU usa a mesma DRAM da CPU, mas a memória
+que a GPU usa não passa pelo cache da CPU: escrever da CPU para a GPU é barato, ler de volta é
+caro. A emulação da CPU do console antigo fica na CPU (sequencial e cheia de desvios); a GPU só
+recebe trabalho paralelo de dados.
+- **Quadro sem cópia (4.14):** os cores que desenham em software copiam cada quadro para uma
+  textura (com tiling na CPU no `lima`). Alternativas: a camada do controlador de tela com escala
+  em hardware (sem GPU, para os cores 2D) e o buffer compartilhado com a GPU. Primeiro se mede o
+  custo de hoje; sem custo relevante, a tarefa fecha só com a medição.
+- **Compute no R36S (4.15):** a Mali-G31 tem compute e Vulkan; o GA36 não (Utgard: GLES 2, pixel
+  em fp16, sem compute). Valem as opções que os próprios emuladores já têm (PPSSPP, parallel-RDP),
+  medidas pelo placar; nada de compute escrito pelo projeto antes de uma medição mostrar ganho.
+
 ## Risks / Trade-offs
 
 - [PanVK ainda novo na Bifrost v7 pode travar a GPU ou exigir uma variável de "driver
