@@ -34,13 +34,15 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 5.2 | — | — | AG | opus | 3 |
 | 5.5 | — | — | AG | opus | 3 |
 | 3.3 | 3.2 | R36S, GA36 | PR | — | 3 |
+| 1.7 | — | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 4 |
+| 5.11 | 5.2 | — | AG | opus | 4 |
 | 2.1 | 1.3 | R36S, USUARIO | PR | — | 4 |
 | 2.2 | 1.3 | GA36, USUARIO | PR | — | 4 |
 | 5.6 | 5.2, 5.3, 5.4, 5.5, 4.5 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
-| 2.4 | 1.5, 2.1, 2.3, 3.3, 4.2, 5.1 | R36S, USUARIO | PR | — | 5 |
+| 2.4 | 1.5, 1.7, 2.1, 2.3, 3.3, 4.2, 5.1 | R36S, USUARIO | PR | — | 5 |
 | 3.4 | 3.3, 1.5 | R36S, GA36, USUARIO | PR | — | 5 |
 | 4.6 | 4.5, 5.6, 3.3 | R36S, GA36 | PR | — | 5 |
-| 2.5 | 1.5, 2.2, 2.3, 3.3, 4.2, 5.1 | GA36, USUARIO | PR | — | 6 |
+| 2.5 | 1.5, 1.7, 2.2, 2.3, 3.3, 4.2, 5.1 | GA36, USUARIO | PR | — | 6 |
 | 2.6 | 2.4, 2.5, 3.4 | — | PR | — | 7 |
 | 4.3 | 4.1 | USUARIO (licença do `malioc`) | AG | opus | 7 |
 | 5.7 | 2.1, 2.2 | — | AG | opus | 7 |
@@ -54,7 +56,8 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 4.10 | 4.9 | CPU, ARCH:armv7, GA36, USUARIO | PR | — | 12 |
 | 6.1 | 4.8, 4.10, 5.10 | R36S, GA36, USUARIO | PR | — | 13 |
 
-Modelos aprovados pelo usuário em 2026-12-04 (como propostos: 15 opus, 5 sonnet). Cada onda
+Modelos aprovados pelo usuário em 2026-12-04 (como propostos: 15 opus, 5 sonnet); 1.7 e 5.11
+aprovadas em 2026-12-06 (opus, como propostas). Cada onda
 ainda é mostrada antes de começar, como manda a regra.
 
 ```
@@ -104,6 +107,7 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
 - [x] 1.4 Relatório do placar (spec `factory-benchmark`, D5, D12): razão original/Lume por jogo, média geométrica por classe, ruído por classe, desempate pela energia e pela carga, mais duas execuções quando o ruído passa de 3%, classe "sem comparação", linha à parte para clock acima do original, fatores explicados (clock maior do original, taxa do painel); saída agregada em `docs/benchmark/<console>.md`, sem nomes. Verificação: testes de unidade com execuções fictícias (classe que ganha, que perde, que empata, ruído alto, sem comparação), e um teste que falha se aparecer nome ou caminho de ROM na saída.
 - [x] 1.5 Execução do placar no Lume (D5): abrir o jogo pelo launcher, ir ao trecho (demonstração, cena fixa ou save state, pelo controle virtual do `lume dev`), 10 s de aquecimento, 60 s medidos, três execuções, clocks travados no menor entre o Lume e o original pelo `lume-powerctl`, partida em temperatura de repouso e bateria entre 40% e 90% descarregando; `lume bench run` e `lume bench report`; `docs/benchmark/README.md` com o método. Verificação: testes de unidade com o aparelho falso do `lume dev` (ordem dos passos, recusa fora da faixa de bateria ou de temperatura, clocks pedidos ao `lume-powerctl`) e o comando documentado rodando contra o falso.
   - Feita em 2026-12-05 (`bench_run.py`, 39 testes; o comando do README roda contra o falso). O travamento de clock virou **teto** pelo subcomando novo `lume-powerctl cap` (1.2), aplicado depois de o jogo abrir e conferido antes e depois da medida; sem piso, porque um piso de GPU já travou o R36S. Efeito: no modo `auto` um jogo sob teto pode sair com gargalo `thermal` (ler assim na 2.4). Trechos e posição no launcher num segundo arquivo privado, `var/lume-gpu/bench-nav.toml` (exemplo fictício em `docs/benchmark/`). Precisa do `lume-powerctl` 1.2 na imagem (entra no próximo build).
+- [ ] 1.7 Tracefs nos kernels dos consoles para o coletor da 1.2 (aprovada em 2026-12-06): `CONFIG_FTRACE=y` e `CONFIG_ENABLE_DEFAULT_TRACERS=y` (eventos de trace, sem o traçador de funções) em `board/ga36/kernel.config` e `board/r36s/kernel.config`, mais `CONFIG_UCLAMP_TASK=y` para a 5.4. Verificação: testes da configuração do kernel; build do kernel dos dois consoles; no aparelho, `/sys/kernel/tracing` com os eventos `drm_vblank_event` e de flip, e tempo de boot e tamanho do kernel sem subir além do ruído (P-58).
 - [x] 1.6 `docs/PENDENCIAS.md`: anotar `lume-gpu` nos itens P-89, P-136, P-10, P-23, P-59, P-114, P-130 e P-131, combinando o momento com o usuário (a árvore principal tem alterações abertas nesse arquivo). Verificação: os itens citam a change e o tema 6 continua ordenado.
 
 ## 2. Inventário e linha de base contra o original
@@ -148,6 +152,7 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
 - [x] 5.4 Escalonamento pelo `lume-powerctl`: campos novos nos perfis (afinidade da thread do emulador, afinidade dos IRQs, serviços de fundo fora do núcleo do jogo, `uclamp`, ajustes do `schedutil`), aplicados ao entrar no jogo e desfeitos ao sair; o controlador continua sendo o único a mudar clocks. Verificação: testes do `lume-powerctl` (aplica, desfaz, perfil sem os campos igual a antes) e `docs/` dos perfis.
 - [x] 5.5 Kernel: fragmentos de configuração numerados para A/B (modo de preempção, `HZ`, algoritmo e tamanho do zram, mitigações), cada um como variante separada. Verificação: testes do `lume_tool` de fragmentos (variante aplicada só quando pedida) e o tempo de boot medido junto na 5.10.
   - Feita em 2026-12-05 sobre as variantes de kernel que já existiam (`kernel/variants/<board>/NN-*/kernel.config`, `lume build --console X kernel --variant NN-nome`): GA36 7 variantes, R36S 8 (preempção, HZ, backend zstd/lzo-rle do zram, sem mitigações); build padrão inalterado (teste), compilação em `.cache/kbuild-variant/<arch>/` com módulos próprios. Linha de comando não serve (`CMDLINE_FORCE=y`). O algoritmo e o tamanho do zram vêm de um arquivo opcional no cartão, `ROMS/system/lume/zram.conf`; sem ele, lz4 e 50%. Pendente fora do nó: `lume clean` não limpa `.cache/kbuild-variant/`.
+- [ ] 5.11 Recompiladores desligados no build (aprovada em 2026-12-06): o `libretro-picodrive` no armv7 (o `ARCH=armv7` do APKBUILD não liga o `use_sh2drc`; 32X e Sega CD do GA36 sem o dynarec do SH-2) e o `libretro-gpsp` nos dois consoles (o Makefile `unix` só liga o `HAVE_DYNAREC` no x86; GBA no interpretador). Builds `_lume` com o recompilador, conferidos pelo `lume bench dynarec` (5.1) e medidos pelo portão da spec `system-performance` (5.10). Verificação: `test_aports.py` (opção do recompilador por arquitetura), símbolo do recompilador no `.so` e, no aparelho, a linha do log do core.
 - [ ] 5.6 Build das 5.2 a 5.5 e dos pacotes de teste da 4.5 (vigia de temperatura). Verificação: builds sem erro, `load_cores.sh` passando, slots dentro do teto.
 - [ ] 5.7 Clocks (D12): com o inventário da J0, o ponto de 408 MHz da GPU do GA36 com o regulador declarado e o `CONFIG_DEVFREQ_THERMAL`, o devfreq de DRAM do RK3326 (DMC) e o P-23 no A33, só com tensões da tabela validada pela fábrica; o teto da CPU (P-130) fica numa variante separada. Verificação: testes do DTS e da configuração (pontos, tensões, zonas térmicas ligadas) e a prova de 30 min de carga na 5.10.
 - [ ] 5.8 PGO: perfis gravados nos trechos do placar e builds `_lume` com PGO dos cores pesados. Verificação: `test_aports.py` (perfil fixado por hash, build reproduzível).
@@ -163,7 +168,7 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
 Achados dos subagentes de 2026-12-04; nada disso foi feito. Cada uma vira nó do grafo só com o
 ok do usuário (modelo incluído).
 
-- **1.7 (proposta, opus, CPU + R36S + GA36):** ligar o tracefs nos kernels dos consoles para o
+- **1.7 (aprovada em 2026-12-06, virou a tarefa 1.7; texto original):** ligar o tracefs nos kernels dos consoles para o
   coletor da 1.2: `CONFIG_FTRACE=y` e `CONFIG_ENABLE_DEFAULT_TRACERS=y` (eventos de trace, sem o
   traçador de funções) em `board/ga36/kernel.config` e `board/r36s/kernel.config`; build do
   kernel e prova de que o tempo de boot e o tamanho do kernel não sobem além do ruído (P-58).
@@ -173,7 +178,7 @@ ok do usuário (modelo incluído).
   `fossilize-replay`/`fossilize-convert-db` no container do PC). Sem ele, o corpus da 4.2 só pega
   GLES no R36S, a 4.1 não reexecuta pipelines Vulkan, e os `.foz` (que guardam o nome do
   programa) não podem ser limpos para entrar no corpus.
-- **5.11 (proposta, opus):** recompilador desligado no build: o `libretro-picodrive` no armv7
+- **5.11 (aprovada em 2026-12-06, virou a tarefa 5.11; texto original):** recompilador desligado no build: o `libretro-picodrive` no armv7
   (o `ARCH=armv7` do APKBUILD não liga o `use_sh2drc` do Makefile; 32X e Sega CD do GA36 sem o
   dynarec do SH-2) e o `libretro-gpsp` nos dois consoles (o Makefile `unix` só liga o
   `HAVE_DYNAREC` no x86; GBA no interpretador). Build `_lume` com o recompilador, medido pelo
