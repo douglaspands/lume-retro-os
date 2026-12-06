@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from lume_tool import cores_lume as cl
-from lume_tool.packages import aport_arches, local_aports
+from lume_tool.packages import aport_arches, builds_for, local_aports
 from lume_tool.paths import REPO_ROOT
 from lume_tool.targets import get_target
 
@@ -15,10 +15,15 @@ ARMV7 = "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
 AARCH64 = "-mcpu=cortex-a35"
 DISTRO = "-Os -fstack-clash-protection"
 
-PLAIN = [v for v in cl.VARIANTS if not v.cyclone]
+LTO_FLAGS = "-flto=auto"
+
+PLAIN = [v for v in cl.VARIANTS if not v.cyclone and not v.lto]
 CYCLONE = [v for v in cl.VARIANTS if v.cyclone]
+LTO = [v for v in cl.VARIANTS if v.lto]
 PLAIN_IDS = [v.package for v in PLAIN]
 CYCLONE_IDS = [v.package for v in CYCLONE]
+LTO_IDS = [v.package for v in LTO]
+ALL_IDS = [v.package for v in cl.VARIANTS]
 
 INFO = ('display_name = "Nintendo - NES (FCEUmm)"\ncorename = "FCEUmm"\n'
         'supported_extensions = "nes|fds"\n')
@@ -70,7 +75,7 @@ def test_generated_aports_are_up_to_date():
     assert [str(p.relative_to(REPO_ROOT)) for p in cl.stale()] == []
 
 
-@pytest.mark.parametrize("v", cl.VARIANTS, ids=PLAIN_IDS + CYCLONE_IDS)
+@pytest.mark.parametrize("v", cl.VARIANTS, ids=ALL_IDS)
 def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
     generated = cl.target_path(v).read_text()
     upstream = _upstream(v)
@@ -79,7 +84,7 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
     body = re.sub(r"\n# --- Lume build.*?(?=\nsha512sums=)", "", body, flags=re.S)
     body = body.replace(f"pkgname={v.package}", f"pkgname={v.upstream}", 1)
     body = body.replace(f" ({v.label} build)\"", "\"", 1)
-    arch = "" if v.package in cl.SUSPENDED else v.arch
+    arch = cl.variant_arch(v, upstream)
     if arch is not None:
         body = body.replace(f'arch="{arch}"', f'arch="{_arch(upstream)}"', 1)
     body = body.replace(" libretro-core-info binutils\"", "\"", 1)
@@ -92,11 +97,11 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
         re.sub(r"\n+sha512sums=", "\nsha512sums=", upstream)
 
 
-@pytest.mark.parametrize("v", cl.VARIANTS, ids=PLAIN_IDS + CYCLONE_IDS)
+@pytest.mark.parametrize("v", cl.VARIANTS, ids=ALL_IDS)
 def test_names_end_in_lume(v):
     text = cl.target_path(v).read_text()
     core = cl.core_id(_upstream(v))
-    ident = core + ("_cyclone" if v.cyclone else "") + "_lume"
+    ident = core + ("_cyclone" if v.cyclone else "") + ("_lto" if v.lto else "") + "_lume"
     assert re.search(rf"^pkgname={re.escape(v.package)}$", text, re.M)
     assert f'_lume_id="{ident}"' in text and f'_lume_core="{core}"' in text
     assert cl.lume_id(v) == ident
@@ -112,7 +117,7 @@ def test_names_end_in_lume(v):
     assert re.search(r'^source="\$pkgname-\$(_commit|pkgver)\.tar\.(gz|xz)::', text, re.M)
 
 
-@pytest.mark.parametrize("v", cl.VARIANTS, ids=PLAIN_IDS + CYCLONE_IDS)
+@pytest.mark.parametrize("v", cl.VARIANTS, ids=ALL_IDS)
 def test_local_sources_are_copied_unchanged(v):
     # abuild reads only the folder of the generated aport: its patches are byte copies
     for name in cl.local_sources(v):
@@ -127,6 +132,8 @@ def test_local_sources_are_copied_unchanged(v):
 def test_flags_per_architecture():
     assert cl.FLAGS == {"armv7": ARMV7, "aarch64": AARCH64, "x86_64": ""}
     assert not re.search(r"-Ofast|-flto|-O\d", ARMV7 + " " + AARCH64)
+    # LTO lives apart from the CPU flags, for the LTO variant only (lume-gpu 5.2)
+    assert cl.LTO_FLAGS == LTO_FLAGS and cl.LTO_ARCHES == ("armv7", "aarch64")
 
 
 def test_upstream_cflags_are_covered_by_the_lume_flags():
@@ -200,6 +207,83 @@ def test_cyclone_builds_pass_the_assembly_cpu_cores(tmp_path, v):
         "USE_CYCLONE=1", "USE_DRZ80=1"]
     # a suspended variant is not built (arch=""), the others only on armv7
     assert aport_arches(cl.target_path(v)) == ([] if v.package in cl.SUSPENDED else ["armv7"])
+
+
+# --- the LTO variants (lume-gpu 5.2) ---
+
+def _run_lto_build(tmp_path, apkbuild, carch, lto_objects=True):
+    """build() of an LTO variant in a fake build folder with one object, the fake make and a
+    fake readelf that shows LTO sections or not; returns the process."""
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "obj").mkdir()
+    (work / "obj" / "core.o").write_text("o")
+    section = "  [ 5] .gnu.lto_.symtab.0 PROGBITS" if lto_objects else "  [ 1] .text PROGBITS"
+    bindir = _bin(tmp_path, readelf=f"echo '{section}'")
+    script = (f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n'
+              'error() { echo "error: $*" >&2; }\n. "$1"\nbuild\n')
+    return subprocess.run(["sh", "-c", script, "sh", str(apkbuild)], cwd=work,
+                          env={"CARCH": carch, "PATH": f"{bindir}:/usr/bin:/bin"},
+                          capture_output=True, text=True)
+
+
+def test_every_plain_lume_build_has_one_lto_variant():
+    assert [v.upstream for v in LTO] == [v.upstream for v in PLAIN]
+    assert all(v.label == "Lume, LTO" and not v.cyclone and not v.make_args for v in LTO)
+    assert LTO_IDS == [p.removesuffix("-lume") + "-lto-lume" for p in PLAIN_IDS]
+    # none of the suspended Cyclone builds gets one
+    assert not [v for v in LTO if v.package in cl.SUSPENDED]
+
+
+@pytest.mark.parametrize("v", LTO, ids=LTO_IDS)
+@pytest.mark.parametrize("carch,flags", [("armv7", ARMV7), ("aarch64", AARCH64)])
+def test_lto_variant_adds_lto_and_nothing_else(tmp_path, v, carch, flags):
+    run = _run_lto_build(tmp_path, cl.target_path(v), carch)
+    assert run.returncode == 0, run.stderr
+    got = dict(line.split("=", 1) for line in run.stdout.splitlines()[-3:])
+    plain = next(p for p in PLAIN if p.upstream == v.upstream)
+    want_c, want_cxx, want_args = _run_build(tmp_path, cl.target_path(plain), carch)
+    # the flags of the _lume build without LTO, with LTO_FLAGS once, right after the CPU flags
+    # (an upstream aport may add its own warning flags after them)
+    at = len(DISTRO.split()) + len(flags.split())
+    for key, want in (("CFLAGS", want_c), ("CXXFLAGS", want_cxx)):
+        assert got[key].split() == want[:at] + [LTO_FLAGS] + want[at:], key
+        assert sum(f.startswith("-flto") for f in got[key].split()) == 1, key
+    assert got["ARGS"].split() == want_args
+
+
+@pytest.mark.parametrize("v", LTO, ids=LTO_IDS)
+def test_lto_variant_fails_without_lto_bytecode(tmp_path, v):
+    run = _run_lto_build(tmp_path, cl.target_path(v), "aarch64", lto_objects=False)
+    assert run.returncode != 0 and "no LTO bytecode" in run.stderr
+
+
+@pytest.mark.parametrize("v", PLAIN + CYCLONE, ids=PLAIN_IDS + CYCLONE_IDS)
+def test_lto_only_in_the_lto_variant(v):
+    # the _lume build stays the one measured so far: no LTO flag of the generator in it
+    text = cl.target_path(v).read_text()
+    block = text.split("\n# --- Lume build", 1)[1]
+    code = "\n".join(line.split("#", 1)[0] for line in block.splitlines())
+    assert "-flto" not in code and "_lto" not in code
+
+
+def test_load_cores_covers_the_lto_variants():
+    # tests/cores/load_cores.sh loads every LTO variant in an armv7 or aarch64 container
+    text = (REPO_ROOT / "tests/cores/load_cores.sh").read_text()
+    listed = re.search(r'^LTO_CORES="([^"]*)"$', text, re.M).group(1).split()
+    assert ["libretro-" + c for c in listed] == LTO_IDS
+    assert re.search(r'^armv7\|aarch64\) CORES="\$CORES \$LTO_CORES" ;;$', text, re.M)
+
+
+@pytest.mark.parametrize("v", LTO, ids=LTO_IDS)
+def test_lto_variant_is_built_for_the_consoles_only(v):
+    # the consoles the upstream aport builds for; never the vm (x86_64) and never the image
+    assert aport_arches(cl.target_path(v)) == [
+        a for a in ("armv7", "aarch64") if builds_for(cl.upstream_path(v.upstream), a)]
+    lists = [REPO_ROOT / "rootfs/packages.txt",
+             *sorted((REPO_ROOT / "board").glob("*/hw-packages.txt"))]
+    assert not [p for p in lists if v.package in _lines(p)]
+    assert v.package not in cl.ADOPTED
 
 
 # --- package(): library and info file ---
@@ -295,6 +379,8 @@ def test_arch_and_placement_in_the_lists():
         # the Cyclone builds only for the GA36, and not at all while suspended
         assert all((v.package in names) is (t == "ga36" and v.package not in cl.SUSPENDED)
                    for v in CYCLONE), t
+        # the LTO variants for both consoles, never for the vm
+        assert all((v.package in names) is (t != "vm") for v in LTO), t
     # the upstream copies of the Alpine cores are not aports
     assert not [n for n in local_aports() if n.startswith("_")]
 
