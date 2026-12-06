@@ -126,8 +126,8 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
 
 ## 4. Driver aberto: compilador de shader e conformidade
 
-- [ ] 4.1 Shader-db no PC (D3): container do `lume_tool` com o Mesa da 3.1 em x86_64 (`-Dtools=drm-shim`, só `lima` e `panfrost`), o shader-db do Mesa e o `fossilize-replay`; o identificador da G31 no shim e se o PanVK sobe nele (questão em aberto), com o compilador da Bifrost em linha de comando como plano B. `lume gpu shaderdb <corpus>` grava as estatísticas por shader no formato da 1.1. Verificação: testes de unidade do comando (montagem do container, leitura das estatísticas) e um shader de exemplo do próprio Mesa compilado para a G31 e para a Mali-400.
-  - Código e 22 testes no branch (2026-12-05: `gpu_shaderdb.py`, `containers/shaderdb.Containerfile`, `docs/gpu/shaderdb.md`). Respostas lidas no Mesa 26.1.6: G31 no shim com `PAN_GPU_ID=7093`; o shim do `lima` é uma Mali-450 sem troca, com estatísticas iguais às da Mali-400; o PanVK provavelmente sobe (precisa de `PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1` na v7), por provar. O plano B do D3 não existe (o `bifrost_compiler` só desmonta); ver o D3. Só o corpus GLES até a 4.11. **Aberto (fila de CPU):** `lume gpu shaderdb --console r36s --build-only`, depois `--mesa-sample` em r36s e ga36 e `--vulkan-probe`.
+- [x] 4.1 Shader-db no PC (D3): container do `lume_tool` com o Mesa da 3.1 em x86_64 (`-Dtools=drm-shim`, só `lima` e `panfrost`), o shader-db do Mesa e o `fossilize-replay`; o identificador da G31 no shim e se o PanVK sobe nele (questão em aberto), com o compilador da Bifrost em linha de comando como plano B. `lume gpu shaderdb <corpus>` grava as estatísticas por shader no formato da 1.1. Verificação: testes de unidade do comando (montagem do container, leitura das estatísticas) e um shader de exemplo do próprio Mesa compilado para a G31 e para a Mali-400.
+  - Código e 22 testes no branch (2026-12-05: `gpu_shaderdb.py`, `containers/shaderdb.Containerfile`, `docs/gpu/shaderdb.md`). Respostas lidas no Mesa 26.1.6: G31 no shim com `PAN_GPU_ID=7093`; o shim do `lima` é uma Mali-450 sem troca, com estatísticas iguais às da Mali-400; o PanVK provavelmente sobe (precisa de `PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1` na v7), por provar. O plano B do D3 não existe (o `bifrost_compiler` só desmonta); ver o D3. Só o corpus GLES até a 4.11. **Prova no PC (2026-12-05):** imagem `lume-shaderdb:e3018ba19140` e Mesa x86 com o shim montados sem erro (pico 67 °C, nenhuma pausa); os shaders `glmark` do shader-db compilados para a G31 (instrs, tuples, clauses, cycles, threads, registradores, spills) e para a Mali-400 (inst, loops, spills, fills; o de fragmento mais pesado já mostra 48 spills e 137 fills no `ppir`); `--vulkan-probe`: o PanVK sobe no shim como "Mali-G31 MC4", Vulkan 1.0.354, Mesa 26.1.6 (questão do D3 respondida: o caminho do `fossilize-replay` existe).
 - [x] 4.2 Corpus de shaders (D4): no aparelho, `MESA_SHADER_CAPTURE_PATH` para o GLES e a camada do Fossilize para o Vulkan, ligados só pelo `lume bench run`; `lume gpu corpus import` nomeia por hash, anota origem e classe, guarda em `var/lume-gpu/` e grava no repositório só o manifesto de hashes. Verificação: testes de unidade da importação (hash, duplicados, manifesto sem nome de jogo); a captura real acontece na J1 e na J2.
 - [ ] 4.3 Saída do compilador da ARM (D6): o usuário baixa o Mali Offline Compiler e aceita a licença; o binário fica em `cache/`, fora do git. `lume gpu malioc <corpus>` lê as estatísticas por shader (ciclos por unidade, registradores, spills, texturas, load/store) no formato da 1.1; conferir a versão que ainda suporta a Utgard (questão em aberto) e, se nenhuma, marcar o GA36 para o caminho (b). Verificação: testes de unidade do leitor com saídas de exemplo escritas à mão (nenhuma saída da ARM no git).
 - [ ] 4.4 Comparação por shader (D7): diff Mesa contra ARM, ordenado pelo peso da classe no placar, e o registro de hipóteses no formato da 1.1 (`docs/gpu/hipoteses.md`, sem saída da ARM). Verificação: testes de unidade com estatísticas fictícias (ordem pelo peso, shader sem par, hipótese repetida recusada).
@@ -178,6 +178,24 @@ ok do usuário (modelo incluído).
   dynarec do SH-2) e o `libretro-gpsp` nos dois consoles (o Makefile `unix` só liga o
   `HAVE_DYNAREC` no x86; GBA no interpretador). Build `_lume` com o recompilador, medido pelo
   portão da spec `system-performance`. Entra na fila de prioridades da 2.6.
+- **5.12 (proposta, opus, CPU + R36S + GA36; registrada com o ok do usuário em 2026-12-06):**
+  biblioteca C nos cores pesados. O `memcpy`/`memset`/`memmove`/`strlen` do musl no ARM são
+  genéricos (sem NEON) e o `malloc` é lento; emuladores copiam memória o tempo todo (framebuffer,
+  áudio, DMA). A/B de duas saídas contra o `_lume` atual: (1) as rotinas otimizadas da ARM
+  (`optimized-routines`, licença MIT/Apache) ligadas estaticamente nos builds `_lume`, como
+  variante; (2) o core rodando sobre a base glibc que já existe (`lume-glibc`). Soma ao mimalloc
+  da 5.3 (que só cobre o `malloc`). Medida pelo portão da spec `system-performance` (5.10).
+- **5.13 (proposta, opus, R36S + GA36; registrada com o ok do usuário em 2026-12-06):** frame
+  pacing e latência por sistema (P-93), para as classes com gargalo `sync` da 2.6: tamanho da
+  swapchain, hard GPU sync, frame delay automático, vídeo em thread (os 4 núcleos do A7),
+  resampler de áudio mais leve que o `sinc` e latência de áudio; cada ajuste pelo placar (quadro
+  perdido e percentil 99 do tempo de quadro) e pela energia, entrando no `lume-retroarch-cfg` por
+  sistema só o que passar.
+- **Direção do usuário (2026-12-06):** extrair o máximo de desempenho em jogo pelo caminho (b):
+  cada jogo sobe clock só onde falta (perfis e aprendizado por jogo no cartão), bateria continua
+  prioridade fora disso; o que faz o mesmo trabalho com menos ciclos (recompiladores, biblioteca
+  C, driver da GPU, LTO/PGO) entra sem essa restrição. Prioridade recomendada (espera o ok): 1.7
+  (sem tracefs não há placar) e 5.11 (recompiladores do gpsp e do picodrive).
 - **Notas para a 5.5:** `CONFIG_UCLAMP_TASK=y` nos dois fragmentos (a 5.4 já tem as chaves
   `uclamp_min`/`uclamp_max`); o armv7 não tem `CGROUP_SCHED` nem `CPUSETS` (a afinidade da 5.4
   usa `sched_setaffinity` e funciona sem eles).
