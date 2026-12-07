@@ -13,7 +13,7 @@
 # comes from libretro-core-info (mame2003_plus_libretro.info), copied by rootfs/configure.sh.
 pkgname=libretro-mame2003-plus-cyclone-lume
 pkgver=0_git20261119
-pkgrel=0
+pkgrel=1
 _commit="2a60eda71ae0fea543a76a43b5d58086a5485256"
 pkgdesc="MAME 2003-Plus (MAME 0.78 with backports), arcade core for libretro (Lume, Cyclone build)"
 url="https://github.com/libretro/mame2003-plus-libretro"
@@ -32,6 +32,13 @@ prepare() {
 	sed -i 's/__thread __attribute__((tls_model("initial-exec")))/__thread/' \
 		src/vidhrdw/stvvid.c
 	grep -q 'tls_model("initial-exec")' src/vidhrdw/stvvid.c && return 1
+	# Two tile functions of the Tumble Pop video are C99 `inline` without `static`: no
+	# definition is emitted, so a build that does not inline them (the PGO training build,
+	# lume-gpu 5.8) leaves get_bg_tile_info unresolved and the core fails to load. `static`
+	# keeps them local, the same code wherever they are inlined.
+	sed -i 's/^INLINE void get_\(fncywld_\)\{0,1\}bg_tile_info(/static INLINE void get_\1bg_tile_info(/' \
+		src/vidhrdw/tumblep_vidhrdw.c
+	grep -q '^INLINE void get_' src/vidhrdw/tumblep_vidhrdw.c && return 1
 	return 0
 }
 
