@@ -187,6 +187,9 @@ def _parser() -> argparse.ArgumentParser:
     from lume_tool import bench_dynarec
 
     bench_dynarec.add_parser(bns)
+    from lume_tool import bench_threads
+
+    bench_threads.add_parser(bns)
     from lume_tool import bench_run
 
     bench_run.add_parser(bns)
@@ -406,6 +409,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool import bench_dynarec
 
             return bench_dynarec.main_dynarec(args)
+        if args.command == "bench" and args.bench_command == "threads":
+            from lume_tool import bench_threads
+
+            return bench_threads.main_threads(args)
         if args.command == "bench" and args.bench_command == "run":
             from lume_tool import bench_run
 
