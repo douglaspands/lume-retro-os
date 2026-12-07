@@ -1,0 +1,26 @@
+# lume-gpu 5.3/5.12: mimalloc preloaded in RetroArch against musl's malloc, on the arcade games
+# that still hit the CPU limit on the GA36 (game #2 on fbneo, game #5 on mame2003_plus). The
+# library is a test package (`lume pkg <console> mimalloc`), copied to /usr/lib/libmimalloc.so
+# before the run; the frontend preloads it only while the run-scoped switch
+# /run/lume/bench/preload says "mimalloc". Run:
+#   .venv/bin/python tests/device/tuning_ab.py mimalloc-arcade --console ga36
+description = "mimalloc against musl's malloc on the CPU-bound arcade games"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "fbneo"
+system = "arcade"
+position = 2
+
+[[core.variant]]
+name = "mimalloc"
+preload = "mimalloc"
+
+[[core]]
+core = "mame2003_plus"
+system = "arcade"
+position = 5
+
+[[core.variant]]
+name = "mimalloc"
+preload = "mimalloc"

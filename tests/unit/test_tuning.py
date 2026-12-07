@@ -1127,6 +1127,23 @@ def test_love_group_hands_each_run_the_variables_of_the_next(tmp_path, monkeypat
                     ("B", ()), ("A2", None)]
 
 
+def test_preload_variant_writes_the_run_switch_and_every_restore_removes_it():
+    # lume-gpu 5.12: the allocator A/B through the frontends' run-scoped switch
+    plan = tuning.validate_plan({"consoles": ["ga36"], "core": [
+        {"core": "fbneo", "system": "arcade", "position": 2,
+         "variant": [{"name": "mimalloc", "preload": "mimalloc"}]}]})
+    v = plan.cores[0].variants[0]
+    assert v.preload == "mimalloc" and v.change() == "preload:mimalloc"
+    cmd = tuning.apply_command("fbneo", v)
+    assert f"echo mimalloc > {tuning.PRELOAD_FILE};" in cmd
+    for keep in (True, False):
+        assert tuning.restore_command(keep=keep).rstrip().endswith(f"rm -f {tuning.PRELOAD_FILE};")
+    with pytest.raises(tuning.TuningError):
+        tuning.validate_plan({"consoles": ["ga36"], "core": [
+            {"core": "fbneo", "system": "arcade", "position": 2,
+             "variant": [{"name": "je", "preload": "jemalloc"}]}]})
+
+
 def test_config_variants_of_one_game_share_one_a1_and_one_a2(tmp_path, monkeypatch, capsys):
     # user, 2026-11-20: A1, a B per variant, A2; the baseline row comes from those A runs
     mod = load_script()
