@@ -1,0 +1,64 @@
+description = "lume-gpu 5.11: the first 32X and GBA games open from the launcher on the recompiler builds (picodrive_lume, gpsp_lume), run and end OK (no game is named)."
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open the first 32x game"
+type = "open_game"
+system = "sega32x"
+position = 1
+
+[[step]]
+name = "the 32x runs on picodrive_lume"
+type = "sh"
+command = '''for i in $(seq 1 30); do pidof retroarch >/dev/null && grep -q picodrive_lume /proc/$(pidof retroarch | cut -d' ' -f1)/maps && exit 0; sleep 1; done; exit 1'''
+timeout = 40
+
+[[step]]
+name = "let it run"
+type = "sh"
+command = "sleep 30 ; pidof retroarch >/dev/null"
+timeout = 45
+
+[[step]]
+name = "close the game"
+type = "close_game"
+
+[[step]]
+name = "the 32x game ended OK"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | tail -n 30 | grep -q ' game OK sega32x retroarch picodrive_lume exit=0 end=' '''
+
+[[step]]
+name = "back to the home"
+type = "home"
+
+[[step]]
+name = "open the first gba game"
+type = "open_game"
+system = "gba"
+position = 1
+
+[[step]]
+name = "the gba runs on gpsp_lume"
+type = "sh"
+command = '''for i in $(seq 1 30); do pidof retroarch >/dev/null && grep -q gpsp_lume /proc/$(pidof retroarch | cut -d' ' -f1)/maps && exit 0; sleep 1; done; exit 1'''
+timeout = 40
+
+[[step]]
+name = "let it run"
+type = "sh"
+command = "sleep 30 ; pidof retroarch >/dev/null"
+timeout = 45
+
+[[step]]
+name = "close the game"
+type = "close_game"
+
+[[step]]
+name = "the gba game ended OK"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | tail -n 30 | grep -q ' game OK gba retroarch gpsp_lume exit=0 end=' '''
