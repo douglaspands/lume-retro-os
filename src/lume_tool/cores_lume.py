@@ -89,11 +89,19 @@ LTO_ARCHES = ("armv7", "aarch64")
 # profile is `aports/_pgo/<upstream>-<arch>.tar.xz`, one top folder `pgo-profile-<arch>/` of
 # .gcda files named relative to the build folder (see the module docstring).
 PGO_DIR = APORTS / "_pgo"
-PGO_PROFILES = {
-    # GA36, 2026-12-07: trained on arcade games #1-#3 of the test set; A/B +8% and +3% (#1, #2)
-    "libretro-fbneo": ("armv7",),
+PGO_PROFILES: dict[str, tuple[str, ...]] = {
+    # (the fbneo profile of 2026-12-07 came from a hand build with other CFLAGS than abuild's,
+    # so GCC refused it with coverage-mismatch: it is made again from the training variant)
 }
 PGO_FLAGS = ("-fprofile-partial-training -fprofile-correction -Wno-missing-profile")
+# The training builds (`-pgogen-lume`): the same flags as every _lume build of abuild plus the
+# instrumentation, so the profile matches the official build; the profile goes to the card,
+# under PGO_CARD_DIR/<core id>, named relative to the build folder already.
+PGO_TRAIN = {
+    "libretro-fbneo": ("armv7",),
+    "libretro-mame2003-plus": ("armv7",),
+}
+PGO_CARD_DIR = "/storage/.lume-test/pgo"
 
 
 def pgo_profile_name(upstream: str, arch: str) -> str:
@@ -114,17 +122,19 @@ class Variant:
     arch: str | None = None        # replaces the arch= of the upstream aport
     lto: bool = False              # the LTO variant of the _lume build (LTO_FLAGS)
     pgo: bool = False              # the PGO variant (a profile in PGO_PROFILES)
+    pgo_gen: bool = False          # the PGO training variant (PGO_TRAIN)
 
     @property
     def package(self) -> str:
         return (self.upstream + ("-cyclone" if self.cyclone else "")
-                + ("-lto" if self.lto else "") + ("-pgo" if self.pgo else "") + "-lume")
+                + ("-lto" if self.lto else "") + ("-pgo" if self.pgo else "")
+                + ("-pgogen" if self.pgo_gen else "") + "-lume")
 
     @property
     def suffix(self) -> str:
         """What the core id gets after the upstream id (`_lto_lume` for fbneo_lto_lume)."""
         return (("_cyclone" if self.cyclone else "") + ("_lto" if self.lto else "")
-                + ("_pgo" if self.pgo else "") + "_lume")
+                + ("_pgo" if self.pgo else "") + ("_pgogen" if self.pgo_gen else "") + "_lume")
 
 
 # The 12 local cores and the 4 Alpine ones (copies in aports/_upstream)
@@ -148,7 +158,8 @@ VARIANTS = tuple(Variant(c) for c in CORES) + (
     Variant("libretro-mame2003-plus", True, "USE_CYCLONE=1 USE_DRZ80=1", "Lume, Cyclone",
             "armv7"),
 ) + tuple(Variant(c, label="Lume, LTO", lto=True) for c in CORES) + tuple(
-    Variant(c, label="Lume, PGO", pgo=True) for c in PGO_PROFILES)
+    Variant(c, label="Lume, PGO", pgo=True) for c in PGO_PROFILES) + tuple(
+    Variant(c, label="Lume, PGO training", pgo_gen=True) for c in PGO_TRAIN)
 # (lume-gpu 5.2: one LTO variant per plain _lume build; none for the suspended Cyclone ones;
 # 5.8: one PGO variant per core with a profile)
 
@@ -261,6 +272,8 @@ def variant_arch(v: Variant, text: str) -> str | None:
         return lto_arch(text)
     if v.pgo:
         return " ".join(PGO_PROFILES[v.upstream])
+    if v.pgo_gen:
+        return " ".join(PGO_TRAIN[v.upstream])
     return v.arch
 
 
@@ -377,6 +390,14 @@ _lume_test_only=1
 _lume_flags="$_lume_flags -fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-prefix-path=$builddir @PGO_FLAGS@"
 '''
 
+_PGO_GEN = '''# a test package (never in an image): the instrumented build for the training runs
+_lume_test_only=1
+# the PGO training variant (lume-gpu 5.8): the flags of every _lume build plus the counters; the
+# profile is written on the console under @DIR@ when the core is unloaded, named relative to
+# the build folder, and made into aports/_pgo/<upstream>-<arch>.tar.xz for the -pgo-lume build
+_lume_flags="$_lume_flags -fprofile-generate=@DIR@ -fprofile-update=prefer-atomic -fprofile-prefix-path=$builddir"
+'''
+
 _PGO_BUILD = r'''	# the profile is there (an empty one would build without it, silently)
 	ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
 		|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; }
@@ -417,8 +438,10 @@ def _wrapper(v: Variant, text: str) -> str:
     what = ("CPU flags of the architecture and LTO, nothing else changed (no -Ofast)" if v.lto
             else "CPU flags of the architecture and the PGO profile, nothing else changed "
                  "(no -Ofast, no LTO)" if v.pgo
+            else "CPU flags of the architecture and the PGO counters (training build), "
+                 "nothing else changed" if v.pgo_gen
             else "CPU flags of the architecture, nothing else changed (no -Ofast, no LTO)")
-    if v.pgo and (v.lto or v.cyclone):
+    if (v.pgo or v.pgo_gen) and (v.lto or v.cyclone or (v.pgo and v.pgo_gen)):
         raise CoresLumeError(f"{v.package}: PGO goes on the plain _lume build only")
     if rec:
         what = what.replace("nothing else changed", "dynarec on (5.11), nothing else")
@@ -429,7 +452,9 @@ def _wrapper(v: Variant, text: str) -> str:
         ("@CORE@", core_id(text)), ("@ID@", lume_id(v)), ("@LABEL@", v.label),
         ("@ARMV7@", FLAGS["armv7"]), ("@AARCH64@", FLAGS["aarch64"]),
         ("@LTO@", (_LTO.replace("@LTO_FLAGS@", lto_flags(v)) if v.lto else "")
-         + (_PGO.replace("@PGO_FLAGS@", PGO_FLAGS) if v.pgo else "")),
+         + (_PGO.replace("@PGO_FLAGS@", PGO_FLAGS) if v.pgo else "")
+         + (_PGO_GEN.replace("@DIR@", f"{PGO_CARD_DIR}/{core_id(text)}") if v.pgo_gen
+            else "")),
         ("@MAKE@", _MAKE.replace("@ARGS@", v.make_args) if v.make_args
          else _recompiler_block(rec) if rec else ""),
         ("@UPSTREAM_BUILD@", _LTO_BUILD if v.lto else _PGO_BUILD if v.pgo
@@ -505,6 +530,9 @@ def generate(v: Variant) -> str:
            "# on the console (aports/_pgo, pinned below), only for the architectures that have\n"
            "# one, measured against the _lume build without it.\n"
            if v.pgo else "")
+        + ("# PGO training variant (lume-gpu 5.8): the same build with the profile counters, a\n"
+           "# test package run on the console to write the profile of the -pgo-lume build.\n"
+           if v.pgo_gen else "")
         + "# The comments below are the ones of the upstream aport, which describes its own build.\n"
         "\n"
     )

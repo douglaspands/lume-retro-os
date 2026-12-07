@@ -1,0 +1,16 @@
+# lume-gpu 5.8: the training runs of the mame2003_plus PGO build. The B runs use the instrumented
+# core (mame2003_plus_pgogen_lume, -fprofile-generate, copied to the card), which writes its
+# profile under /storage/.lume-test/pgo/mame when RetroArch unloads it; its speed is not a
+# result, and its rows are dropped from the results file afterwards. The three arcade games of
+# the test set whose card choice is mame2003_plus. Run with --measure 60:
+#   .venv/bin/python tests/device/tuning_ab.py pgo-train-mame2003-plus --console ga36 --measure 60
+description = "Training runs of the instrumented mame2003_plus (PGO profile), not a measurement"
+consoles = ["ga36"]
+
+[[core]]
+core = "mame2003_plus"
+system = "arcade"
+positions = [5, 6, 7]
+
+[[core.variant]]
+core = "mame2003_plus_pgogen_lume"

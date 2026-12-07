@@ -19,10 +19,11 @@ DISTRO = "-Os -fstack-clash-protection"
 
 LTO_FLAGS = "-flto=auto"
 
-PLAIN = [v for v in cl.VARIANTS if not v.cyclone and not v.lto and not v.pgo]
+PLAIN = [v for v in cl.VARIANTS if not v.cyclone and not v.lto and not v.pgo and not v.pgo_gen]
 CYCLONE = [v for v in cl.VARIANTS if v.cyclone]
 LTO = [v for v in cl.VARIANTS if v.lto]
 PGO = [v for v in cl.VARIANTS if v.pgo]
+PGO_GEN = [v for v in cl.VARIANTS if v.pgo_gen]
 
 
 def _pgo_files(v) -> list[str]:
@@ -115,7 +116,7 @@ def test_names_end_in_lume(v):
     text = cl.target_path(v).read_text()
     core = cl.core_id(_upstream(v))
     ident = (core + ("_cyclone" if v.cyclone else "") + ("_lto" if v.lto else "")
-             + ("_pgo" if v.pgo else "") + "_lume")
+             + ("_pgo" if v.pgo else "") + ("_pgogen" if v.pgo_gen else "") + "_lume")
     assert re.search(rf"^pkgname={re.escape(v.package)}$", text, re.M)
     assert f'_lume_id="{ident}"' in text and f'_lume_core="{core}"' in text
     assert cl.lume_id(v) == ident
@@ -263,6 +264,30 @@ def test_pgo_build_reads_the_profile_from_any_build_folder(tmp_path, v):
     bad = subprocess.run(["sh", "-c", "error() { echo \"$@\" >&2; }\n" + script, "sh",
                           str(cl.target_path(v))], env=env, capture_output=True, text=True)
     assert bad.returncode != 0 and "no profile" in bad.stderr
+
+
+def test_pgo_training_builds_write_the_profile_named_for_any_build_folder(tmp_path):
+    assert [v.upstream for v in PGO_GEN] == list(cl.PGO_TRAIN)
+    from lume_tool.packages import is_test_only
+    for v in PGO_GEN:
+        assert v.package == v.upstream + "-pgogen-lume" and not v.lto and not v.pgo
+        # a test package, never in an image, built only for the architectures it trains
+        assert is_test_only(cl.target_path(v))
+        assert _arch(cl.target_path(v).read_text()) == " ".join(cl.PGO_TRAIN[v.upstream])
+        arch = cl.PGO_TRAIN[v.upstream][0]
+        script = (f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n'
+                  f'srcdir="{tmp_path}"\n. "$1"\nbuild\n')
+        out = subprocess.run(["sh", "-c", script, "sh", str(cl.target_path(v))],
+                             env={"CARCH": arch, "PATH": f"{_bin(tmp_path)}:/usr/bin:/bin"},
+                             capture_output=True, text=True, check=True).stdout.splitlines()
+        cflags = dict(line.split("=", 1) for line in out[-3:])["CFLAGS"].split()
+        core = cl.core_id(_upstream(v))
+        # the distro flags and the CPU flags of every _lume build first (the official -pgo-lume
+        # build uses the same, so GCC accepts the profile), then the counters
+        base = DISTRO.split() + ARMV7.split()
+        assert cflags[:len(base)] == base
+        assert f"-fprofile-generate={cl.PGO_CARD_DIR}/{core}" in cflags
+        assert any(f.startswith(f"-fprofile-prefix-path={tmp_path}/") for f in cflags)
 
 
 # --- the recompilers (lume-gpu 5.11) ---
