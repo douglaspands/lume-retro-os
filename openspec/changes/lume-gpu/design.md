@@ -221,8 +221,10 @@ Ordem, da mais barata e larga para a mais arriscada, cada passo pelo portão da 
    `lume-powerctl`, que já troca o perfil por cenário e controla o clock; nenhum serviço novo.
 6. **Kernel:** modo de preempção, `HZ`, zram (algoritmo e tamanho) e mitigações, como fragmentos
    de configuração e patches numerados, com o tempo de boot medido junto.
-7. **Clocks:** teto da CPU (P-130) e DRAM (DMC do RK3326; P-23 no A33), só com tensões da tabela
-   validada e 30 minutos de carga contínua, sob demanda pelo controlador.
+7. **Clocks:** DRAM (DMC do RK3326; P-23 no A33) e a GPU do GA36 no ponto da fábrica, só com
+   tensões da tabela validada e 30 minutos de carga contínua, sob demanda pelo controlador. A CPU
+   fica no máximo seguro (1200 MHz no GA36, 1296 MHz no R36S): o overclock (P-130) saiu da change
+   em 2026-12-07, por decisão do usuário, e volta numa change própria.
 8. **Emulação em várias threads** (P-131 no arcade; threads do PPSSPP), conferida pelo replay de
    entrada do `lume-evrec`; o uso de todos os núcleos está em D16.
 9. **Libc dos cores pesados (5.12):** as rotinas otimizadas da ARM (`optimized-routines`, MIT/Apache)
@@ -296,7 +298,7 @@ os arcades pesados usam um dos quatro. Em ordem, da mais barata para a mais arri
   jogo não muda (replay do `lume-evrec`, como na 5.9).
 - **Núcleos ociosos em sono profundo (5.17):** com o jogo em um ou dois núcleos, os outros vão para
   o estado ocioso mais fundo (cpuidle) ou saem do ar (hotplug), para dar folga térmica e de
-  energia ao núcleo ocupado subir o clock (liga com o teto da CPU da P-130 e com a 5.7); pelo
+  energia ao núcleo ocupado manter o clock máximo seguro sem baixar por calor; pelo
   `lume-powerctl`, desfeito ao sair do jogo.
 - **Núcleos sobrando para a latência:** a entrada e a troca de quadro num núcleo livre, junto da
   5.13.

@@ -54,8 +54,8 @@ os quatro núcleos dos dois consoles passam a ser usados de propósito (D16).
   - threads e escalonamento: arcade em várias threads (P-131), threads dos cores e do PPSSPP,
     afinidade da thread do emulador e dos IRQs, serviços de fundo fora do núcleo do jogo, `uclamp`
     e `schedutil`, integrados ao `lume-powerctl` e à `game-governor`, sem um segundo controlador;
-  - clocks: teto da CPU (P-130, só medido e estável, sem tensão fora da tabela validada) e DRAM
-    (DMC do RK3326, P-23 no A33);
+  - clocks: DRAM (DMC do RK3326, P-23 no A33), sem tensão fora da tabela validada; a CPU no
+    máximo seguro de hoje (o overclock, P-130, saiu da change em 2026-12-07 e fica pendente);
   - kernel: modo de preempção, `HZ`, custo do zram e mitigações, sempre como patch ou fragmento
     de configuração numerado, nada novo no caminho do boot;
   - carga de fundo: o custo do `logd` e dos serviços durante o jogo;
