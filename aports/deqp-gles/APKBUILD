@@ -17,7 +17,9 @@
 # Daniel Stone): the GL modules stop linking the Vulkan utilities, which only costs build time.
 # The two upstream commits the CI backports (EGL rgba16 render tests, glGetnUniform error
 # codes) are left out: they fix tests that the comparison runs on both sides alike.
-# The local Mesa (aports/mesa) gives the EGL and GLES headers and libraries.
+# The local Mesa (aports/mesa) gives the EGL and GLES headers and libraries: mesa-dev holds the
+# headers and the egl/glesv2 pkg-config files (lume-gpu 3.5 split it out of mesa), the runtime
+# subpackages the libraries.
 pkgname=deqp-gles
 pkgver=3.2.14.0
 pkgrel=0
@@ -25,7 +27,7 @@ pkgdesc="dEQP GLES2, GLES3 and GLES3.1 suites of the Khronos VK-GL-CTS (test onl
 url="https://github.com/KhronosGroup/VK-GL-CTS"
 arch="armv7 aarch64"
 license="Apache-2.0"
-makedepends="cmake samurai python3 pkgconf libpng-dev zlib-dev libdrm-dev mesa mesa-egl mesa-gles"
+makedepends="cmake samurai python3 pkgconf libpng-dev zlib-dev libdrm-dev mesa-dev mesa mesa-egl mesa-gles"
 options="!check" # the run on the console is the test
 _lume_test_only=1
 _spirv_tools=65b2ace21293057714b7fa1e87bd764d3dcef305

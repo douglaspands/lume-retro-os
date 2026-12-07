@@ -867,9 +867,9 @@ def test_deqp_gles_build_is_mesa_cis_surfaceless_gles(tmp_path):
         assert opt in configure, opt
     assert build == "cmake --build build --target deqp-gles2 deqp-gles3 deqp-gles31"
     text = _apkbuild("deqp-gles")
-    # the GLES and EGL of the project's Mesa, no Alpine mesa-dev
-    assert re.search(r'^makedepends="[^"]*\bmesa mesa-egl mesa-gles\b', text, re.M)
-    assert "mesa-dev" not in text
+    # the GLES and EGL of the project's Mesa: its own mesa-dev (headers and pkg-config files,
+    # split out of mesa in lume-gpu 3.5) and the runtime subpackages
+    assert re.search(r'^makedepends="[^"]*\bmesa-dev mesa mesa-egl mesa-gles\b', text, re.M)
     # Mesa CI's patch, verbatim: the GL modules without the Vulkan utilities
     patch = (REPO_ROOT / "aports/deqp-gles/0001-build-dont-build-vulkan-utilities-for-gl-builds.patch"
              ).read_text()
