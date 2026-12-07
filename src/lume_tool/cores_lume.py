@@ -108,6 +108,37 @@ def pgo_profile_name(upstream: str, arch: str) -> str:
     return f"{upstream}-{arch}.tar.xz"
 
 
+def pack_profile(upstream: str, arch: str, gcda_dir: Path) -> Path:
+    """Pack the .gcda files a training build wrote (copied back from the card) into
+    aports/_pgo/<upstream>-<arch>.tar.xz: one top folder pgo-profile-<arch>/, sorted names,
+    no times or owners, so the same profile always gives the same bytes and checksum. The
+    names must already be relative to the build folder (the -pgogen-lume builds use
+    -fprofile-prefix-path); a name with a mangled absolute path is refused."""
+    import io
+    import tarfile
+
+    if upstream not in PGO_TRAIN or arch not in PGO_TRAIN[upstream]:
+        raise CoresLumeError(f"{upstream} has no PGO training build for {arch} (PGO_TRAIN)")
+    files = sorted(p for p in Path(gcda_dir).iterdir() if p.suffix == ".gcda")
+    if not files:
+        raise CoresLumeError(f"no .gcda in {gcda_dir}")
+    absolute = [p.name for p in files if p.name.startswith("#")]
+    if absolute:
+        raise CoresLumeError(f"{len(absolute)} profile file(s) carry an absolute build path "
+                             f"(not from a -pgogen-lume build), e.g. {absolute[0]}")
+    out = PGO_DIR / pgo_profile_name(upstream, arch)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(out, "w:xz", preset=9) as tar:
+        for p in files:
+            data = p.read_bytes()
+            info = tarfile.TarInfo(f"pgo-profile-{arch}/{p.name}")
+            info.size, info.mtime, info.mode = len(data), 0, 0o644
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            tar.addfile(info, io.BytesIO(data))
+    return out
+
+
 # The per-architecture flags the upstream aports put in `_cflags`: the generated build drops
 # them because FLAGS already has these (neon-vfpv4 is a NEON FPU of the Cortex-A7).
 UPSTREAM_CFLAGS_COVERED = {"-marm", "-mfpu=neon"}

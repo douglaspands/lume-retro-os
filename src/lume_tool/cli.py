@@ -226,6 +226,9 @@ def _parser() -> argparse.ArgumentParser:
                                            "(CPU-flag builds of the cores) from the upstream aports")
     cl.add_argument("--check", action="store_true",
                     help="only list the generated files that are out of date (exit 1)")
+    cl.add_argument("--pack-profile", nargs=3, metavar=("UPSTREAM", "ARCH", "DIR"),
+                    help="pack the .gcda files of a -pgogen-lume training run (copied back from "
+                         "the card to DIR) into aports/_pgo/UPSTREAM-ARCH.tar.xz (lume-gpu 5.8)")
 
     g = sub.add_parser("build-glibc", help="build the glibc base of the PortMaster ports "
                                            "(.cache/glibc/<arch>/glibc-<arch>.squashfs and "
@@ -452,6 +455,17 @@ def _main(args: argparse.Namespace) -> int:
         if args.command == "cores-lume":
             from lume_tool.cores_lume import main as cores_lume_main
 
+            if args.pack_profile:
+                from lume_tool import cores_lume
+
+                upstream, arch, folder = args.pack_profile
+                try:
+                    out = cores_lume.pack_profile(upstream, arch, Path(folder))
+                except cores_lume.CoresLumeError as e:
+                    print(f"error: {e}", file=sys.stderr)
+                    return 1
+                print(f"profile: {out} (add {upstream} to PGO_PROFILES and run lume cores-lume)")
+                return 0
             return cores_lume_main(check=args.check)
         if args.command == "vm":
             from lume_tool.vm import run_vm

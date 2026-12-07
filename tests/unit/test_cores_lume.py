@@ -290,6 +290,28 @@ def test_pgo_training_builds_write_the_profile_named_for_any_build_folder(tmp_pa
         assert any(f.startswith(f"-fprofile-prefix-path={tmp_path}/") for f in cflags)
 
 
+def test_pack_profile_is_reproducible_and_refuses_absolute_names(tmp_path, monkeypatch):
+    monkeypatch.setattr(cl, "PGO_DIR", tmp_path / "_pgo")
+    up = next(iter(cl.PGO_TRAIN))
+    arch = cl.PGO_TRAIN[up][0]
+    d = tmp_path / "gcda"
+    d.mkdir()
+    (d / "src#burn#a.gcda").write_bytes(b"a")
+    (d / "src#burn#b.gcda").write_bytes(b"bb")
+    (d / "notes.txt").write_text("ignored")
+    out = cl.pack_profile(up, arch, d)
+    first = out.read_bytes()
+    assert cl.pack_profile(up, arch, d).read_bytes() == first      # same input, same bytes
+    with tarfile.open(out) as tar:
+        assert tar.getnames() == [f"pgo-profile-{arch}/src#burn#a.gcda",
+                                  f"pgo-profile-{arch}/src#burn#b.gcda"]
+    (d / "#pgo#src#X#c.gcda").write_bytes(b"c")                     # a hand build's name
+    with pytest.raises(cl.CoresLumeError, match="absolute"):
+        cl.pack_profile(up, arch, d)
+    with pytest.raises(cl.CoresLumeError):
+        cl.pack_profile("libretro-fceumm", arch, d)                  # no training build
+
+
 # --- the recompilers (lume-gpu 5.11) ---
 
 # What upstream's own ARM builds set (jni/Android.mk of each core, read in the pinned sources)
