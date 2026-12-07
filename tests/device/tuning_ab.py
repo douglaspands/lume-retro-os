@@ -46,12 +46,17 @@ import time
 from pathlib import Path
 
 from lume_tool import dev, dev_run, scripts, tuning
+from lume_tool.paths import _main_repo_root
 
 REPO = Path(__file__).resolve().parents[2]
+# the private files live in the MAIN checkout even when this runs from a worktree: the cores
+# section of the report is rebuilt from every result, and a worktree's own results file
+# (only that session's runs) dropped the older rows of the report (lume-gpu, 2026-12-07)
+MAIN = _main_repo_root(REPO)
 PLANS = REPO / "tests" / "device" / "tuning"
 REPORTS = REPO / "docs" / "tuning"
-RESULTS = REPO / "out" / "tuning"                       # private, out of git
-FAMILIES = REPO / "var" / "roms_test" / "families.toml"   # private, kept by the user
+RESULTS = MAIN / "out" / "tuning"                       # private, out of git
+FAMILIES = MAIN / "var" / "roms_test" / "families.toml"   # private, kept by the user
 WATCH_S = 5.0                                           # events polled during a warm-up
 OPEN_TIMEOUT_S = 90.0                                   # the start event of a core run
 
