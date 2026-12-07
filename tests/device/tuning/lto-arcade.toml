@@ -1,0 +1,32 @@
+# lume-gpu 5.2/5.10: the LTO builds against the plain _lume builds and the image's core, where
+# the CPU is still the limit on the GA36 (the 2026-12-06 baseline): arcade game #2 on fbneo
+# (80% at 1200 MHz) and arcade game #5 on mame2003_plus (95% at 1180 MHz). On a game that
+# already runs at full speed the governor lowers the clock until the two builds land on the
+# same step, which hides any difference (the 32X and the GBA of 5.11).
+# The B cores are test packages, copied to the console with their .info in
+# /usr/share/lume/libretro-info before the run. Run:
+#   .venv/bin/python tests/device/tuning_ab.py lto-arcade --console ga36
+description = "LTO against _lume on the arcade games that still hit the CPU limit"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "fbneo"
+system = "arcade"
+position = 2
+
+[[core.variant]]
+core = "fbneo_lume"
+
+[[core.variant]]
+core = "fbneo_lto_lume"
+
+[[core]]
+core = "mame2003_plus"
+system = "arcade"
+position = 5
+
+[[core.variant]]
+core = "mame2003_plus_lume"
+
+[[core.variant]]
+core = "mame2003_plus_lto_lume"

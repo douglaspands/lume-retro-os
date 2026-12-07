@@ -364,7 +364,7 @@ def format_sequences(seqs: list[Sequence], console: str, warmup: int = WARMUP_S,
             elif r.variant:
                 what = f"apply {r.variant.change()}; open"
             elif c.compares_cores:
-                what = f"default core {c.core} (per-game options cleared); open"
+                what = f"core {c.core} for this game only (launcher per-game option); open"
             else:
                 what = "configuration as is; open"
             lines.append(f"   {r.label}: {what}; wait {warmup} s; measure "

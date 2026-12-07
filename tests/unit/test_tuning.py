@@ -767,7 +767,8 @@ def test_core_comparison_has_no_baseline_sequence_and_dry_run_text():
     assert "console ga36: 4 sequence(s), 8 run(s) of 30+120 s, at most 24 min" in text
     assert "1. fbneo mame2003_plus: system arcade game #1 (retroarch)" in text
     assert "check: core mame2003_plus installed" in text
-    assert "A1: default core fbneo (per-game options cleared); open; wait 30 s" in text
+    assert ("A1: core fbneo for this game only (launcher per-game option); open; wait 30 s"
+            in text)
     assert "B: core mame2003_plus for this game only (launcher per-game option)" in text
 
 
