@@ -90,8 +90,8 @@ LTO_ARCHES = ("armv7", "aarch64")
 # .gcda files named relative to the build folder (see the module docstring).
 PGO_DIR = APORTS / "_pgo"
 PGO_PROFILES: dict[str, tuple[str, ...]] = {
-    # (the fbneo profile of 2026-12-07 came from a hand build with other CFLAGS than abuild's,
-    # so GCC refused it with coverage-mismatch: it is made again from the training variant)
+    # GA36, 2026-12-07: libretro-fbneo-pgogen-lume on arcade games #1-#3 of the test set
+    "libretro-fbneo": ("armv7",),
 }
 PGO_FLAGS = ("-fprofile-partial-training -fprofile-correction -Wno-missing-profile")
 # The training builds (`-pgogen-lume`): the same flags as every _lume build of abuild plus the
