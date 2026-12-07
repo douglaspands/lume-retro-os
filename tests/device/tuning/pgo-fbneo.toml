@@ -1,0 +1,18 @@
+# lume-gpu 5.8: fbneo built with the profile of the training runs (pgo-train-fbneo.toml, games
+# #1 to #3) against the image's fbneo and the _lume build with the same CPU flags and no profile
+# (the control), on the arcade games that still hit the CPU limit on the GA36. Game #2 was also
+# a training game: a gain there may be partly the profile fitting the game.
+#   .venv/bin/python tests/device/tuning_ab.py pgo-fbneo --console ga36
+description = "fbneo with PGO against fbneo and fbneo_lume (same flags, no profile)"
+consoles = ["ga36"]
+
+[[core]]
+core = "fbneo"
+system = "arcade"
+positions = [1, 2]
+
+[[core.variant]]
+core = "fbneo_lume"
+
+[[core.variant]]
+core = "fbneo_pgouse_lume"
