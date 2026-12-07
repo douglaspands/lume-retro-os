@@ -51,10 +51,12 @@ def test_systems_match_design_table():
     assert by_id["segacd"]["bios"][0]["files"] == [
         "bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin"]
     assert by_id["segacd"]["bios"][0]["required"] is True
-    # 32X: picodrive everywhere
+    # 32X: the picodrive build with the SH-2 recompiler everywhere (lume-gpu 5.11: the GA36 went
+    # from 38.7% to full speed), the upstream picodrive as the alternative
     assert by_id["sega32x"]["extensions"] == ["32x", "zip", "7z"]
     for arch in ("x86_64", "aarch64", "armv7"):
-        assert catalog.default_core(by_id["sega32x"], arch) == "picodrive"
+        assert catalog.default_core(by_id["sega32x"], arch) == "picodrive_lume"
+    assert by_id["sega32x"]["alt_cores"] == ["picodrive"]
     # CPS-1, CPS-2, Neo Geo: the full FB Alpha 2012 (as fast as the per-board cuts on the GA36,
     # game-experience-tuning 10.5), fbneo as the only alternative; the cuts left the catalog
     for sid in ("cps1", "cps2", "neogeo"):
@@ -108,9 +110,11 @@ def test_systems_match_design_table():
     assert CAT["cores"]["stella_lume"] == {
         "package": "libretro-stella-lume", "file": "stella_lume_libretro.so"}
     assert CAT["cores"]["stella"] == {"package": "libretro-stella", "file": "stella_libretro.so"}
-    # GBA: gpsp on every target (no mgba in this version)
+    # GBA: the gpsp build with the ARM recompiler on every target (lume-gpu 5.11: full speed at
+    # 600 MHz instead of 874 on the GA36), the upstream gpsp as the alternative (no mgba yet)
     for arch in ("x86_64", "aarch64", "armv7"):
-        assert catalog.default_core(by_id["gba"], arch) == "gpsp"
+        assert catalog.default_core(by_id["gba"], arch) == "gpsp_lume"
+    assert by_id["gba"]["alt_cores"] == ["gpsp"]
     assert "mgba" not in CAT["cores"]
     # arcade (game-experience-tuning 10.5, the user, 2026-11-20): the full FB Alpha 2012 on every
     # console (fastest on the measured boards), MAME 2003-Plus (best on Konami and Irem M92) and

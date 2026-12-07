@@ -147,11 +147,16 @@ ADOPTED = (
     # Nintendo 64 on the R36S (core_by_arch aarch64): GLideN64, better looking; too slow for
     # the Mali-400 of the GA36 (~15 fps against 60 of parallel_n64 + Glide64, 2026-12-02)
     "libretro-mupen64plus-next-lume",
+    # 32X and GBA (lume-gpu 5.11, the GA36 2026-12-07): the builds with the recompiler, 32X
+    # from 38.7% to full speed, GBA at full speed on 600 MHz instead of 874
+    "libretro-picodrive-lume",
+    "libretro-gpsp-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
-# system in the catalog (Stella, until the A/B of 16.4)
-UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella",)
+# system in the catalog (Stella, until the A/B of 16.4; picodrive, also the alternative of the
+# Sega 8/16-bit systems; gpsp, the fallback of the recompiler build)
+UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive", "libretro-gpsp")
 
 
 @dataclass(frozen=True)

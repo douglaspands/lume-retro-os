@@ -147,6 +147,11 @@ libretro-mame2003-plus
 # <core>_lume. For x86_64 they are the upstream build (the vm is out of the build cycle). The
 # other _lume aports (even or slower, docs/tuning/ga36.md) stay in aports/ out of the image.
 libretro-snes9x2005-plus-lume
+# The recompiler builds (lume-gpu 5.11, measured on the GA36 2026-12-07): the 32X's SH-2
+# dynarec takes the first 32X test game from 38.7% to full speed (1200 -> 912 MHz), the GBA's
+# ARM dynarec keeps full speed at 600 MHz instead of 874; the upstream cores stay as alternatives
+libretro-picodrive-lume
+libretro-gpsp-lume
 libretro-genesis-plus-gx-lume
 libretro-pcsx-rearmed-lume
 

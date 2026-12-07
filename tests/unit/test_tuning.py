@@ -147,7 +147,7 @@ def test_plan_refuses_names_paths_and_bad_fields(patch):
 
 def test_baseline_plan_file_is_valid():
     plan = tuning.load_plan(REPO / "tests/device/tuning/baseline.toml")
-    assert {"fceumm", "gpsp", "pcsx_rearmed_lume", "love"} <= {c.core for c in plan.cores}
+    assert {"fceumm", "gpsp_lume", "pcsx_rearmed_lume", "love"} <= {c.core for c in plan.cores}
     assert all(not c.variants for c in plan.cores)
     # every default core of the catalog has a baseline entry (task 7.1, the catalog of 11.5)
     from lume_tool import catalog
