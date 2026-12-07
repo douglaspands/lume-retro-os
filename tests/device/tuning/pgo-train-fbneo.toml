@@ -1,0 +1,16 @@
+# lume-gpu 5.8: the training runs of the fbneo PGO build. The B runs use the instrumented core
+# (fbneo_pgogen_lume, built with -fprofile-generate, copied to the card), which writes its profile
+# under /storage/.lume-test/pgo/fbneo when RetroArch unloads it; its speed is not a result (the
+# counters slow it down). Three arcade games of the test set, the ones that run on fbneo.
+# Run with --measure 60:
+#   .venv/bin/python tests/device/tuning_ab.py pgo-train-fbneo --console ga36 --measure 60
+description = "Training runs of the instrumented fbneo (PGO profile), not a measurement"
+consoles = ["ga36"]
+
+[[core]]
+core = "fbneo"
+system = "arcade"
+positions = [1, 2, 3]
+
+[[core.variant]]
+core = "fbneo_pgogen_lume"
