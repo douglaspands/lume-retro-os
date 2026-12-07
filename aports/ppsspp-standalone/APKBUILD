@@ -14,8 +14,11 @@ url="https://www.ppsspp.org/"
 arch="armv7 aarch64 x86_64"
 license="GPL-2.0-or-later"
 # SDL2 of Alpine (KMSDRM, GLES through EGL); everything else bundled (libzip, snappy, libpng,
-# zstd, FFmpeg) so the app needs nothing on the console beyond SDL2, Mesa and zlib
-makedepends="cmake samurai linux-headers mesa-dev sdl2-dev zlib-dev python3"
+# zstd, FFmpeg) so the app needs nothing on the console beyond SDL2, Mesa and zlib.
+# libx11-dev: Alpine's SDL_syswm.h includes X11/Xlib.h but sdl2-dev does not pull it; Alpine's
+# mesa-dev used to (lume-gpu 3.5: our mesa-dev has no X11, so it is named here; headers only,
+# the app does not link X11)
+makedepends="cmake samurai linux-headers mesa-dev sdl2-dev zlib-dev python3 libx11-dev"
 source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/download/v$pkgver/ppsspp-$pkgver.tar.xz
 	0001-sdl-opaque-alpha-before-swap.patch
 	0002-lume-state-slots.patch
