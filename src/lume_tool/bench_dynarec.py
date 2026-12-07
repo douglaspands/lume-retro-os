@@ -75,10 +75,12 @@ TABLE: tuple[Entry, ...] = (
         core="pcsx_rearmed", ids=("pcsx_rearmed_lume", "pcsx_rearmed"),
         opt_key="pcsx_rearmed_drc", dyn_values=("enabled",), interp_values=("disabled",),
         default_dynarec=True,
-        symbols=_both("new_dynarec_init", "new_dyna_start", "ndrc_init", "ndrc_g"),
-        verified="option key, values and default (frontend/libretro.c, 7b0e8f8)",
-        unverified=("symbol names (the init code was past the part read)",
-                    "no log line exists upstream: the log column is always unknown"),
+        # the option key is a string of the binary only without DRC_DISABLE (libretro.c and
+        # libretro_core_options.h guard it) and survives stripping; the function names do not
+        symbols=_both("pcsx_rearmed_drc", "new_dynarec_init", "new_dyna_start", "ndrc_init"),
+        verified="option key, values and default (frontend/libretro.c, 7b0e8f8); the "
+                 "pcsx_rearmed_drc string exists only without DRC_DISABLE (checked 2026-12-06)",
+        unverified=("no log line exists upstream: the log column is always unknown",),
     ),
     Entry(
         core="parallel_n64", ids=("parallel_n64_lume", "parallel_n64"),
@@ -123,12 +125,13 @@ TABLE: tuple[Entry, ...] = (
         core="gpsp", ids=("gpsp_lume", "gpsp"),
         opt_key="gpsp_drc", dyn_values=("enabled",), interp_values=("disabled",),
         default_dynarec=True,
-        symbols={"armv7": ("translate_block_arm", "init_caches"),
-                 "aarch64": ("translate_block_arm64", "init_caches")},
+        # the option key is a string of the binary only with HAVE_DYNAREC (libretro.c and
+        # libretro_core_options.h guard it), and it survives stripping; the function names do not
+        symbols=_both("gpsp_drc", "translate_block_arm", "init_caches"),
         verified="option key, values, default (libretro_core_options.h) and the Makefile: "
-                 "platform unix sets HAVE_DYNAREC only on x86 (b0d5d27)",
-        unverified=("symbol names (from memory of the gpsp sources)",
-                    "no log line upstream"),
+                 "platform unix sets HAVE_DYNAREC only on x86 (b0d5d27); the gpsp_drc "
+                 "string exists only under HAVE_DYNAREC (checked 2026-12-06)",
+        unverified=("no log line upstream",),
         build_note={"armv7": "platform unix never enables HAVE_DYNAREC on ARM (needs "
                              "platform=armv*): the build is the interpreter, the gpsp_drc "
                              "option is not even compiled",
