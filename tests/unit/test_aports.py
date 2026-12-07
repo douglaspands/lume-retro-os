@@ -140,7 +140,8 @@ def _lume_block_code(text: str) -> str:
 
 
 def test_every_lume_core_has_an_lto_variant():
-    plain = [n for n in LUME_CORE_APORTS if not n.endswith(("-lto-lume", "-cyclone-lume"))]
+    plain = [n for n in LUME_CORE_APORTS
+             if not n.endswith(("-lto-lume", "-cyclone-lume", "-pgo-lume"))]
     lto = [n for n in LUME_CORE_APORTS if n.endswith("-lto-lume")]
     assert plain and lto == sorted(n.removesuffix("-lume") + "-lto-lume" for n in plain)
 

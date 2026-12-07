@@ -1,8 +1,10 @@
 """game-experience-tuning 11.1: the `_lume` builds of the cores (lume_tool.cores_lume)."""
 
+import hashlib
 import re
 import stat
 import subprocess
+import tarfile
 
 import pytest
 
@@ -17,9 +19,14 @@ DISTRO = "-Os -fstack-clash-protection"
 
 LTO_FLAGS = "-flto=auto"
 
-PLAIN = [v for v in cl.VARIANTS if not v.cyclone and not v.lto]
+PLAIN = [v for v in cl.VARIANTS if not v.cyclone and not v.lto and not v.pgo]
 CYCLONE = [v for v in cl.VARIANTS if v.cyclone]
 LTO = [v for v in cl.VARIANTS if v.lto]
+PGO = [v for v in cl.VARIANTS if v.pgo]
+
+
+def _pgo_files(v) -> list[str]:
+    return [cl.pgo_profile_name(v.upstream, a) for a in cl.PGO_PROFILES[v.upstream]] if v.pgo else []
 PLAIN_IDS = [v.package for v in PLAIN]
 CYCLONE_IDS = [v.package for v in CYCLONE]
 LTO_IDS = [v.package for v in LTO]
@@ -92,6 +99,12 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
     body = body.replace("_upstream_build() {", "build() {", 1)
     body = body.replace("_upstream_package() {", "package() {", 1)
     body = body.replace(f"  {v.package}-", f"  {v.upstream}-")
+    # the PGO variant adds its profiles to the sources and the checksums (lume-gpu 5.8)
+    if v.pgo:
+        names = _pgo_files(v)
+        body = body.replace("".join(f"\n\t{n}" for n in names) + '\n\t"', '"', 1)
+        body = re.sub(r"^[0-9a-f]{128}  (" + "|".join(map(re.escape, names)) + r")\n", "",
+                      body, flags=re.M)
     # (the blank lines before the checksums are the only thing the generator normalises)
     assert re.sub(r"\n+sha512sums=", "\nsha512sums=", body) == \
         re.sub(r"\n+sha512sums=", "\nsha512sums=", upstream)
@@ -101,7 +114,8 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
 def test_names_end_in_lume(v):
     text = cl.target_path(v).read_text()
     core = cl.core_id(_upstream(v))
-    ident = core + ("_cyclone" if v.cyclone else "") + ("_lto" if v.lto else "") + "_lume"
+    ident = (core + ("_cyclone" if v.cyclone else "") + ("_lto" if v.lto else "")
+             + ("_pgo" if v.pgo else "") + "_lume")
     assert re.search(rf"^pkgname={re.escape(v.package)}$", text, re.M)
     assert f'_lume_id="{ident}"' in text and f'_lume_core="{core}"' in text
     assert cl.lume_id(v) == ident
@@ -110,8 +124,13 @@ def test_names_end_in_lume(v):
     # the checksums follow the source file names (the downloads carry the package name, the
     # local patches keep theirs); the hashes are the upstream ones, so the files are too
     up, sums = _sums(_upstream(v)), _sums(text)
-    assert [h for h, _ in sums] == [h for h, _ in up]
-    local = cl.local_sources(v)
+    profiles = _pgo_files(v)
+    assert [h for h, n in sums if n not in profiles] == [h for h, _ in up]
+    # a PGO profile is pinned by the checksum of the file in aports/_pgo
+    for h, n in sums:
+        if n in profiles:
+            assert h == hashlib.sha512((cl.PGO_DIR / n).read_bytes()).hexdigest(), n
+    local = cl.local_sources(v) + profiles
     assert all(n.startswith(v.package + "-") for _, n in sums if n not in local)
     assert [n for _, n in sums if n in local] == local
     assert re.search(r'^source="\$pkgname-\$(_commit|pkgver)\.tar\.(gz|xz)::', text, re.M)
@@ -124,9 +143,12 @@ def test_local_sources_are_copied_unchanged(v):
         src = cl.upstream_path(v.upstream).parent / name
         dst = cl.target_path(v).parent / name
         assert dst.read_bytes() == src.read_bytes(), name
+    # the PGO profiles too, byte copies of aports/_pgo
+    for name in _pgo_files(v):
+        assert (cl.target_path(v).parent / name).read_bytes() == (cl.PGO_DIR / name).read_bytes()
     # and nothing else lives in the generated folder
     files = sorted(p.name for p in cl.target_path(v).parent.iterdir())
-    assert files == sorted(["APKBUILD", *cl.local_sources(v)])
+    assert files == sorted(["APKBUILD", *cl.local_sources(v), *_pgo_files(v)])
 
 
 def test_flags_per_architecture():
@@ -195,6 +217,52 @@ def test_flags_reach_make_and_nothing_else_changes(tmp_path, v, carch, flags):
     assert args == _run_build(tmp_path, cl.upstream_path(v.upstream), carch)[2] + \
         RECOMPILER_ARGS.get(v.upstream, {}).get(carch, [])
     assert not [a for a in args if a.startswith(("CFLAGS=", "CXXFLAGS=", "USE_CYCLONE", "USE_DRZ80", "ARM="))]
+
+
+# --- the PGO variant (lume-gpu 5.8) ---
+
+def test_pgo_variants_only_for_the_cores_with_a_profile():
+    assert [v.upstream for v in PGO] == list(cl.PGO_PROFILES)
+    from lume_tool.packages import is_test_only
+    for v in PGO:
+        assert v.package == v.upstream + "-pgo-lume" and not v.lto and not v.cyclone
+        # out of every image build until the A/B adopts it (only `lume pkg` builds it)
+        assert is_test_only(cl.target_path(v))
+        assert _arch(cl.target_path(v).read_text()) == " ".join(cl.PGO_PROFILES[v.upstream])
+        for name in _pgo_files(v):
+            # one top folder pgo-profile-<arch>/ of .gcda files named relative to the build
+            # folder (no absolute, mangled build path left in them)
+            arch = name.removesuffix(".tar.xz").rsplit("-", 1)[1]
+            with tarfile.open(cl.PGO_DIR / name) as tar:
+                names = tar.getnames()
+            assert names and all(n.startswith(f"pgo-profile-{arch}/") for n in names)
+            assert all(n.endswith(".gcda") and "#pgo#" not in n for n in names)
+
+
+@pytest.mark.parametrize("v", PGO, ids=[v.package for v in PGO])
+def test_pgo_build_reads_the_profile_from_any_build_folder(tmp_path, v):
+    arch = cl.PGO_PROFILES[v.upstream][0]
+    src = tmp_path / "src"
+    (src / f"pgo-profile-{arch}").mkdir(parents=True)
+    (src / f"pgo-profile-{arch}" / "a.gcda").write_bytes(b"x")
+    script = (f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n'
+              f'srcdir="{src}"\n. "$1"\nbuild\n')
+    env = {"CARCH": arch, "PATH": f"{_bin(tmp_path)}:/usr/bin:/bin"}
+    out = subprocess.run(["sh", "-c", script, "sh", str(cl.target_path(v))], env=env,
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    cflags = dict(line.split("=", 1) for line in out[-3:])["CFLAGS"].split()
+    builddir = re.search(r'^builddir="\$srcdir/([^"]+)"$', cl.target_path(v).read_text(), re.M)
+    commit = re.search(r'^_commit="([^"]+)"$', cl.target_path(v).read_text(), re.M).group(1)
+    assert f"-fprofile-use={src}/pgo-profile-{arch}" in cflags
+    assert f"-fprofile-prefix-path={src}/" + builddir.group(1).replace("$_commit", commit) in cflags
+    assert {"-fprofile-partial-training", "-fprofile-correction"} <= set(cflags)
+    # the CPU flags still come first, the profile flags after them
+    assert cflags.index("-mcpu=cortex-a7") < cflags.index(f"-fprofile-use={src}/pgo-profile-{arch}")
+    # no profile: the build stops instead of building without it
+    (src / f"pgo-profile-{arch}" / "a.gcda").unlink()
+    bad = subprocess.run(["sh", "-c", "error() { echo \"$@\" >&2; }\n" + script, "sh",
+                          str(cl.target_path(v))], env=env, capture_output=True, text=True)
+    assert bad.returncode != 0 and "no profile" in bad.stderr
 
 
 # --- the recompilers (lume-gpu 5.11) ---
