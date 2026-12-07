@@ -1061,6 +1061,11 @@ def check_row_privacy(row: Row) -> None:
             if kind == "core":
                 _ident(kv, "change core", CORE_RE)
                 continue
+            if kind == "preload":
+                if kv not in PRELOADS or not kv:
+                    raise TuningError(f"change {tok!r}: preload must be one of "
+                                      f"{', '.join(p for p in PRELOADS if p)}")
+                continue
             k, eq, v = kv.partition("=")
             if kind not in ("ra", "opt", "env") or not eq:
                 raise TuningError(f"change {tok!r} is not ra:key=value, opt:key=value or "

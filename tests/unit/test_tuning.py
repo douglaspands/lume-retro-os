@@ -1134,6 +1134,11 @@ def test_preload_variant_writes_the_run_switch_and_every_restore_removes_it():
          "variant": [{"name": "mimalloc", "preload": "mimalloc"}]}]})
     v = plan.cores[0].variants[0]
     assert v.preload == "mimalloc" and v.change() == "preload:mimalloc"
+    # the report row of the variant passes the privacy check of the report
+    row = tuning.Row(date="2026-12-07", build="b1", core="fbneo", system="arcade", position=2,
+                     variant="mimalloc", change=v.change(), runs="A,B,A", cells={},
+                     decision="recusado")
+    tuning.check_row_privacy(row)
     cmd = tuning.apply_command("fbneo", v)
     assert f"echo mimalloc > {tuning.PRELOAD_FILE};" in cmd
     for keep in (True, False):
