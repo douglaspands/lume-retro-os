@@ -24,7 +24,16 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0015-udev-joypad-read-only-fallback.patch",
            "0016-alsathread-close-the-stream-while-stopped.patch",
            "0017-alsathread-count-short-periods.patch",
-           "0018-alsathread-follow-the-output.patch"]
+           "0018-alsathread-follow-the-output.patch",
+           "0019-status-without-system-id.patch"]
+
+
+def test_status_never_copies_a_null_system_id():
+    # 0019 (lume-gpu 5.11, 2026-12-07): a core without its .info file has no system_id, and
+    # GET_STATUS (asked by lume-logd every sample) crashed RetroArch with strlcpy(NULL)
+    text = (APORT / "0019-status-without-system-id.patch").read_text()
+    assert "+      if (core_info && core_info->system_id)" in text
+    assert "+      else if (runloop_st->system.info.library_name)" in text
 
 
 def test_a_read_only_pad_is_still_opened():

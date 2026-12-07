@@ -1,0 +1,31 @@
+From: Lume Retro OS
+Subject: [PATCH] command: GET_STATUS survives a core without a system id
+
+GET_STATUS copies core_info->system_id into the reply without checking it.
+A core whose .info file is not in libretro_info_path (a test build of a core
+copied to the console, or any core installed without its info file) gets a
+core_info with no system_id, and strlcpy(NULL) crashed RetroArch with
+SIGSEGV on the first status request. lume-logd asks for the status on every
+metrics sample, so such a core died a few seconds into the game.
+
+The reply now falls back to the core's library name, and to nothing when
+that is missing too.
+
+--- a/command.c
++++ b/command.c
+@@ -1051,10 +1051,13 @@
+       else
+          _len += strlcpy(reply + _len, "PLAYING", sizeof(reply) - _len);
+       _len    += strlcpy(reply + _len, " ", sizeof(reply) - _len);
+-      if (core_info)
++      /* Lume: a core without its .info file has a core_info with no
++       * system_id; strlcpy(NULL) crashed the frontend (lume-gpu 5.11). */
++      if (core_info && core_info->system_id)
+          _len += strlcpy(reply + _len, core_info->system_id,
+                sizeof(reply) - _len);
+-      else
++      else if (runloop_st->system.info.library_name)
+          _len += strlcpy(reply + _len, runloop_st->system.info.library_name,
+                sizeof(reply) - _len);
++      /* nothing known: the field stays empty */
+       _len    += strlcpy(reply + _len, ",", sizeof(reply) - _len);

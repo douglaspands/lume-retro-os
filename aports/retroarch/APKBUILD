@@ -32,6 +32,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0016-alsathread-close-the-stream-while-stopped.patch
 	0017-alsathread-count-short-periods.patch
 	0018-alsathread-follow-the-output.patch
+	0019-status-without-system-id.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -90,6 +91,10 @@ options="!check" # No tests
 # stream is "lost" and drained); either way the main loop reinitializes the audio driver
 # (CMD_EVENT_AUDIO_REINIT), so the new output gets its own rate and format without restarting
 # the game. A reopen after a stop (0016) at another rate or format does the same.
+# 0019: GET_STATUS no longer copies a NULL system id: a core without its .info file in
+# libretro_info_path (the _lume test builds of picodrive and gpsp, lume-gpu 5.11) crashed
+# RetroArch with SIGSEGV on lume-logd's first status request; the reply falls back to the
+# core's library name.
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -150,4 +155,5 @@ b91c9bacc243f5098bd828244e41b5aaa282567345e10f552f256eb686266546e25bee78c76e749c
 54ee03ddd01d1183d491aea8a3a953a74d2348d91df385f1ed9f7d3bea14efc74876fbd3d51ddf86961e21b1e5f2a7ce732ca1d7c2380450d9fa011e67f37d30  0016-alsathread-close-the-stream-while-stopped.patch
 7148b4c9c2ad2622f822aafc70570df739f06c23eaf4d23364b0cfb6bb8fbb166984e75fb98fd71fc1f9d719edd199f1ddc50c641050c2a39eda84def9f4cadb  0017-alsathread-count-short-periods.patch
 069d5a4f59c2942eb3d8a010d6fa8bda53a4be34819c37c93424ece46ab151d0dd019a5684e408b20b3bd9334f9ff8f1d9586c50b13595afccdf49db2dd53415  0018-alsathread-follow-the-output.patch
+b62b68f8638ce8edce944e92df7ecf9f8c5ba5b5776e134442bb419b44e27880caff78f9c429d9f4195fd0acaca59d815308de808090603ced5533563facf01e  0019-status-without-system-id.patch
 "
