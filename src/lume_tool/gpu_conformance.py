@@ -244,6 +244,9 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         "mkdir -p \"$OUT\"",
         "export EGL_PLATFORM=surfaceless",
         "export MESA_SHADER_CACHE_DISABLE=true",
+        # PanVK refuses the R36S's Mali-G31 (Bifrost v7, "not well-tested") unless asked, as
+        # ppsspp-run does: without it dEQP-VK stops at enumeratePhysicalDevices (2026-12-12)
+        *(["export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1"] if "vk" in plan.suites else []),
         # dEQP dlopens the unversioned names (libEGL.so), which only mesa-dev ships and the
         # image leaves out; links to the image's libraries in tmpfs (the card is exFAT)
         f"L={shlex.quote(DEQP_LIB_DIR)}",

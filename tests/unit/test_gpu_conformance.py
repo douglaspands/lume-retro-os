@@ -176,6 +176,17 @@ def test_run_script():
         gc.check_dir("/storage/../etc")
 
 
+def test_run_script_asks_panvk_for_the_mali_g31_only_with_vk():
+    """dEQP-VK stopped at enumeratePhysicalDevices on the R36S (2026-12-12): PanVK refuses the
+    Mali-G31 without PAN_I_WANT_A_BROKEN_VULKAN_DRIVER, which ppsspp-run sets too."""
+    flag = "export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1"
+    vk = gc.run_script(gc.Plan("r36s", ("vk",), 10), "base-vk")
+    assert flag in vk.splitlines()
+    assert vk.index(flag) < vk.index("deqp-runner\" suite")
+    assert flag not in gc.run_script(gc.Plan("r36s", ("gles2",)), "base")
+    assert flag not in gc.run_script(gc.Plan("ga36", ("gles2",)), "base")
+
+
 def test_run_script_links_the_unversioned_gl_names_in_tmpfs():
     """dEQP dlopens libEGL.so; the image has only libEGL.so.1 (no mesa-dev), the card is exFAT."""
     s = gc.run_script(gc.Plan("ga36", ("gles2",)), "base")
