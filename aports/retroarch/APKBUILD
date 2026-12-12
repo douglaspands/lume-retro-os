@@ -5,7 +5,7 @@
 # pkgrel alto para o repositório local vencer o pacote do Alpine.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=121
+pkgrel=122
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -33,6 +33,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0017-alsathread-count-short-periods.patch
 	0018-alsathread-follow-the-output.patch
 	0019-lume-level-risk-zone.patch
+	0020-quiet-state-slot-network-command.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -91,10 +92,16 @@ options="!check" # No tests
 # stream is "lost" and drained); either way the main loop reinitializes the audio driver
 # (CMD_EVENT_AUDIO_REINIT), so the new output gets its own rate and format without restarting
 # the game. A reopen after a stop (0016) at another rate or format does the same.
+<<<<<<< HEAD
 # 0019: LUME_LEVEL takes two optional words after the color, "<zone> <rrggbb>": the
 # brightness line of 0011 shows the risk zone of the board's backlight_warn (GA36, P-95) as
 # the launcher does: from the zone up the track in the risk color at 40% and the fill in the
 # risk color (launcher-adjustments 2.4).
+# 0020: a state slot change sent as a network command (STATE_SLOT_PLUS/MINUS, lume-run's
+# Fn+Left/Right and the slot row of the Lume game menu) shows no "State slot: N" notice:
+# lume-menu draws the Lume one (launcher-adjustments 12.5). No notification setting gates
+# that notice upstream, so it stays quiet in the advanced mode too; a slot hotkey bound in
+# RetroArch still shows it.
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -156,4 +163,5 @@ b91c9bacc243f5098bd828244e41b5aaa282567345e10f552f256eb686266546e25bee78c76e749c
 7148b4c9c2ad2622f822aafc70570df739f06c23eaf4d23364b0cfb6bb8fbb166984e75fb98fd71fc1f9d719edd199f1ddc50c641050c2a39eda84def9f4cadb  0017-alsathread-count-short-periods.patch
 069d5a4f59c2942eb3d8a010d6fa8bda53a4be34819c37c93424ece46ab151d0dd019a5684e408b20b3bd9334f9ff8f1d9586c50b13595afccdf49db2dd53415  0018-alsathread-follow-the-output.patch
 67223811e325c5e36359e9c3b3511ae666a3eb43559e665549f59d6922fa0a5320bc19c4ffd1e092cf18a38d788ea12ab2261fcb3477f12b4b37e89df9b63802  0019-lume-level-risk-zone.patch
+4de8cf022ad66f8c8fb04f282d0c2bf0449fa29987a91713201083cfb637f6eac152461e69816671811318f4f9b2962c8d1afbf065adf8e51ff4697f47146e3e  0020-quiet-state-slot-network-command.patch
 "

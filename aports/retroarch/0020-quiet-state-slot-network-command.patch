@@ -1,0 +1,64 @@
+From: Lume Retro OS
+Subject: [PATCH] runloop: no state slot notice for a slot change by network command
+
+lume-run changes the save state slot with the STATE_SLOT_PLUS and
+STATE_SLOT_MINUS network commands (Fn+Left/Right and the "< Slot N >" row of
+the Lume game menu) and lume-menu draws the Lume notice for it
+(launcher-adjustments 12.3). RetroArch also showed its own "State slot: N"
+notice (or the state slot widget with the picture, as savestate_thumbnail_enable
+is on) on every step, so two notices came up at once (launcher-adjustments
+12.5).
+
+No setting covers it: notification_show_save_state (off in the fixed config)
+only gates the save and load messages of tasks/task_save.c, and the slot
+notice in runloop_check_state is unconditional upstream. So:
+
+  runloop_check_state  when the slot hotkey edge comes from a network command
+                       (a command handler holds the STATE_SLOT_PLUS or
+                       STATE_SLOT_MINUS bit in this frame), the slot changes
+                       as upstream and no notice is shown
+
+It does not depend on any notification setting, so the slot change by
+lume-run stays quiet when the advanced mode (launcher-adjustments 8.2) turns
+RetroArch's own notifications back on. A state slot hotkey bound in RetroArch
+(a key or a pad button) still shows the upstream notice, and every other
+notice is untouched.
+
+diff --git a/runloop.c b/runloop.c
+index 679517b..adbaedc 100644
+--- a/runloop.c
++++ b/runloop.c
+@@ -6891,6 +6891,7 @@ static enum runloop_state_enum runloop_check_state(
+       bool slot_increase            = BIT256_GET(current_bits, RARCH_STATE_SLOT_PLUS);
+       bool slot_decrease            = BIT256_GET(current_bits, RARCH_STATE_SLOT_MINUS);
+       bool check                    = false;
++      bool lume_slot_by_command     = false;
+
+       if (slot_increase && !old_slot_increase)
+       {
+@@ -6909,7 +6910,25 @@ static enum runloop_state_enum runloop_check_state(
+             state_slot = -1;
+       }
+
++#ifdef HAVE_COMMAND
++      /* Lume: a slot change sent as a network command (STATE_SLOT_PLUS or
++       * STATE_SLOT_MINUS, from lume-run) changes the slot without a notice;
++       * lume-menu draws the Lume one. A hotkey bound in RetroArch still
++       * shows the upstream notice. */
+       if (check)
++      {
++         int j;
++         for (j = 0; j < MAX_CMD_DRIVERS; j++)
++            if (     input_st->command[j]
++                  && (   input_st->command[j]->state[RARCH_STATE_SLOT_PLUS]
++                      || input_st->command[j]->state[RARCH_STATE_SLOT_MINUS]))
++               lume_slot_by_command = true;
++      }
++#endif
++
++      if (check && lume_slot_by_command)
++         configuration_set_int(settings, settings->ints.state_slot, state_slot);
++      else if (check)
+       {
+          size_t _len;
+          char msg[128];

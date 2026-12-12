@@ -25,7 +25,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0016-alsathread-close-the-stream-while-stopped.patch",
            "0017-alsathread-count-short-periods.patch",
            "0018-alsathread-follow-the-output.patch",
-           "0019-lume-level-risk-zone.patch"]
+           "0019-lume-level-risk-zone.patch",
+           "0020-quiet-state-slot-network-command.patch"]
 
 
 def test_a_read_only_pad_is_still_opened():
@@ -297,6 +298,20 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     hook = iterate.split("if (audio_st->lume_reroute)", 1)[1].split("}", 1)[0]
     assert hook.index("audio_st->lume_reroute = false;") < hook.index(
         "command_event(CMD_EVENT_AUDIO_REINIT, NULL);")
+    # 0020 (launcher-adjustments 12.5): a slot change by network command still sets the slot
+    # but shows no notice (neither the text nor the slot widget); a bound hotkey keeps both
+    slot = loop.split("/* Check save state slot hotkeys */", 1)[1].split("old_slot_increase = slot_increase;", 1)[0]
+    by_cmd = slot.split("#ifdef HAVE_COMMAND", 1)[1].split("#endif", 1)[0]
+    assert "input_st->command[j]->state[RARCH_STATE_SLOT_PLUS]" in by_cmd
+    assert "input_st->command[j]->state[RARCH_STATE_SLOT_MINUS]" in by_cmd
+    quiet = slot.split("if (check && lume_slot_by_command)", 1)[1].split("else if (check)", 1)[0]
+    assert quiet.strip() == "configuration_set_int(settings, settings->ints.state_slot, state_slot);"
+    shown = slot.split("else if (check)", 1)[1]
+    assert shown.index("configuration_set_int(") < shown.index("msg_hash_to_str(MSG_STATE_SLOT)")
+    assert "gfx_widget_state_slot_show(" in shown and "runloop_msg_queue_push(msg" in shown
+    # no notification setting gates the upstream notice, so the advanced mode (8.2) turning
+    # RetroArch's notices back on cannot bring it back
+    assert "notification_show" not in slot
 
 
 @pytest.mark.skipif(not SRC.exists(), reason="needs the cached RetroArch tarball")
@@ -400,6 +415,18 @@ def test_dapm_powers_down_only_when_the_stream_is_freed():
                  "codecs/simple-amplifier.c"):
         assert "use_pmdown_time" not in (KERNEL / name).read_text(), name
     assert ".use_pmdown_time = 1," in (KERNEL / "codecs/rk817_codec.c").read_text()
+
+
+def test_quiet_slot_patch_touches_only_the_slot_notice():
+    # launcher-adjustments 12.5: one file, one place (the state slot hotkey check), only
+    # added lines; the upstream notice block is reached by the new "else if (check)"
+    text = (APORT / "0020-quiet-state-slot-network-command.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["runloop.c"]
+    removed = [ln for ln in text.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    assert removed == []
+    added = "".join(ln for ln in text.splitlines(True) if ln.startswith("+") and not ln.startswith("+++"))
+    assert "+      else if (check)\n" in added
+    assert "runloop_msg_queue_push" not in added and "gfx_widget" not in added
 
 
 def test_alsa_patch_only_bounds_the_playback_wait():
