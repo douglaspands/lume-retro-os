@@ -26,6 +26,9 @@ use crate::theme::{IconFile, Theme, Themes};
 /// The Bluetooth panel of the Settings (launcher-adjustments 7.3).
 #[path = "bt.rs"]
 pub mod bt;
+/// The Wi-Fi panel of the Settings and the password keyboard (launcher-adjustments 6.3).
+mod wifi_panel;
+pub use wifi_panel::{LastKey, PassKb, WItem, WSheet, PASS_MAX, PASS_MIN};
 
 /// A console logo of a card theme, decoded for the Dock: its texture, its size, and its kind
 /// (a colored image drawn with its own colors, or a mask painted in the icon color).
@@ -55,6 +58,9 @@ pub enum Exit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ev {
     Input(Action, bool),
+    /// a key of a keyboard: it types into the Wi-Fi password when its keyboard is open, and
+    /// is its action ([`crate::input::map_key`]) everywhere else (6.3)
+    Key(crate::input::KeyPress),
     /// a timer of `wait` expired
     Tick,
     /// the index generation changed (scan finished)
@@ -520,6 +526,8 @@ pub struct App<S: SystemAdapter> {
     pub power_fifo: PathBuf,
     /// Bluetooth (launcher-adjustments 7.3): the helper's client, its threads, the panel
     bt: bt::Bt,
+    /// the Wi-Fi panel (6.3): its backend, the calls in flight, the lists, sheets and keyboard
+    wifi: wifi_panel::WifiUi,
 }
 
 /// The idle timeout (seconds; 0 switches it off) and the low-battery level (percent):
@@ -638,6 +646,7 @@ impl<S: SystemAdapter> App<S> {
             power_fifo: lume_core::power::fifo_path(),
             // only a path: nothing is asked until the item is focused
             bt: bt::Bt::new(std::sync::Arc::new(lume_core::bluetooth::Client::default())),
+            wifi: wifi_panel::WifiUi::new(std::sync::Arc::new(lume_core::wifi::Client::default())),
         };
         let (idle, warn) = idle_config(&lume_core::powerstate::state_path(), &app.card.join("power.conf"));
         app.idle_after = (idle > 0).then(|| Duration::from_secs(idle as u64));
@@ -748,6 +757,9 @@ impl<S: SystemAdapter> App<S> {
                 // when the screen is opened from the Dock
                 self.screen = Screen::Settings;
                 self.read_levels();
+                if self.on_wifi_row() {
+                    self.wifi_preview();
+                }
             }
             _ => self.screen = Screen::Dock,
         }
@@ -901,6 +913,10 @@ impl<S: SystemAdapter> App<S> {
                 if self.bt_tick(now) {
                     redraw = true;
                 }
+                // the Wi-Fi calls' answers (and the WPS countdown)
+                if self.wifi_poll(now) {
+                    redraw = true;
+                }
                 // the clock: a new minute (or the mark come or gone) is a new frame
                 if self.settings.show_clock {
                     // (not re-read at the 60 fps of an animation)
@@ -1020,6 +1036,20 @@ impl<S: SystemAdapter> App<S> {
                 self.network = (wifi, bt);
                 changed
             }
+            // a keyboard's key: typed into the open password keyboard, else its action
+            Ev::Key(k) => {
+                if self.wifi_typing() {
+                    if self.wake() || self.busy() {
+                        return false;
+                    }
+                    self.wifi_key(k);
+                    return true;
+                }
+                match k.action {
+                    Some(a) => self.handle(Ev::Input(a, false)),
+                    None => false,
+                }
+            }
             Ev::Input(a, repeat) => {
                 // the first button after the idle state only brings the light back
                 if self.wake() {
@@ -1031,6 +1061,7 @@ impl<S: SystemAdapter> App<S> {
                 let before = self.on_system_row();
                 let before_card = self.on_card_row();
                 let before_bt = self.bt_on_row();
+                let before_wifi = self.on_wifi_row();
                 self.input(a, repeat, now);
                 // the Bluetooth item: its preview is read when it gets the focus; leaving it
                 // closes the panel (the search stops)
@@ -1039,6 +1070,12 @@ impl<S: SystemAdapter> App<S> {
                 } else if !before_bt {
                     self.bt_preview_load();
                 }
+                // the Wi-Fi item got the focus: its status for the preview (in a thread)
+                if self.on_wifi_row() && !before_wifi {
+                    self.wifi_preview();
+                }
+                // answers that came meanwhile (the ticks take them too)
+                self.wifi_poll(now);
                 if self.on_card_row() {
                     if !before_card {
                         self.read_card();
@@ -1056,12 +1093,14 @@ impl<S: SystemAdapter> App<S> {
         }
     }
 
-    /// The Wi-Fi panel with SSH on.
+    /// The Wi-Fi panel with SSH on (its lines show with an adapter).
     fn on_ssh_panel(&self) -> bool {
-        self.screen == Screen::Settings
-            && self.overlay.is_none()
-            && self.settings.ssh_wifi
-            && self.set_rows().get(self.settings_focus) == Some(&SetRow::Wifi)
+        self.on_wifi_row() && self.overlay.is_none() && self.settings.ssh_wifi && self.sys.wifi_present()
+    }
+
+    /// The Settings with the Wi-Fi item focused (its panel or its preview).
+    fn on_wifi_row(&self) -> bool {
+        self.screen == Screen::Settings && self.set_rows().get(self.settings_focus) == Some(&SetRow::Wifi)
     }
 
     /// SSH just turned on, before the service made the code: the panel wakes every second
@@ -1107,6 +1146,10 @@ impl<S: SystemAdapter> App<S> {
         // a Bluetooth answer awaited (only while the item or its panel is used)
         if self.bt.busy() {
             min(bt::TICK);
+        }
+        // a Wi-Fi call out (its answer is polled), the WPS countdown
+        if let Some(d) = self.wifi_wait() {
+            min(d);
         }
         // the clock on screen: one wake-up at the next minute (only with the screen on: a
         // sleeping launcher returned above)
@@ -1792,10 +1835,8 @@ impl<S: SystemAdapter> App<S> {
     // ---- settings ----
 
     pub fn set_rows(&self) -> Vec<SetRow> {
-        let mut v = Vec::new();
-        if self.sys.wifi_present() {
-            v.push(SetRow::Wifi);
-        }
+        // Wi-Fi always (6.1): without an adapter its panel says so and A does not enter
+        let mut v = vec![SetRow::Wifi];
         if self.sys.bluetooth_present() {
             v.push(SetRow::Bluetooth);
         }
@@ -1962,10 +2003,10 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Theme => (0..self.themes.list().len()).map(PanelRow::Choice).collect(),
             SetRow::Volume | SetRow::Brightness => vec![PanelRow::Level],
             SetRow::Display => vec![PanelRow::Toggle, PanelRow::Toggle],
-            // SSH over Wi-Fi (D18): the switch, then "Generate a new code" while it is on; the
-            // rest of the Wi-Fi panel comes with group 12
-            SetRow::Wifi if self.settings.ssh_wifi => vec![PanelRow::Toggle, PanelRow::Action],
-            SetRow::Wifi => vec![PanelRow::Toggle],
+            // the Wi-Fi panel (6.3) has its own lines and keys (wifi_panel.rs): one token line
+            // to enter it, none without an adapter
+            SetRow::Wifi if self.sys.wifi_present() => vec![PanelRow::Action],
+            SetRow::Wifi => Vec::new(),
             // the Bluetooth panel (7.3): its own rows and keys (bt_input) while it has the focus
             SetRow::Bluetooth => vec![PanelRow::Action],
             SetRow::Games => vec![PanelRow::Action],
@@ -2084,15 +2125,7 @@ impl<S: SystemAdapter> App<S> {
                 }
                 self.save_settings();
             }
-            SetRow::Wifi => {
-                // lume-ssh-wifi (root) sees the file change within a few seconds
-                self.settings.ssh_wifi = !self.settings.ssh_wifi;
-                self.save_settings();
-                // turned off: the focus goes back to the switch (the action line goes away)
-                if !self.settings.ssh_wifi && self.panel_focus.is_some() {
-                    self.panel_focus = Some(0);
-                }
-            }
+            SetRow::Wifi => self.toggle_ssh(),
             SetRow::Volume | SetRow::Brightness => {
                 let key = if row == SetRow::Volume { "volume" } else { "brightness" };
                 let cur = self.level.get(key).copied().unwrap_or(50) as i32;
@@ -2113,6 +2146,13 @@ impl<S: SystemAdapter> App<S> {
             }
             _ => {}
         }
+    }
+
+    /// SSH over Wi-Fi on or off (D18), saved: lume-ssh-wifi (root) sees the file change within
+    /// a few seconds.
+    fn toggle_ssh(&mut self) {
+        self.settings.ssh_wifi = !self.settings.ssh_wifi;
+        self.save_settings();
     }
 
     /// SSH over Wi-Fi as the panel shows it (D18): None when off; else the command to type
@@ -2167,6 +2207,11 @@ impl<S: SystemAdapter> App<S> {
             self.bt_input(a);
             return;
         }
+        // the Wi-Fi panel: its lines, sheets and keyboard (6.3)
+        if row == SetRow::Wifi && self.panel_focus.is_some() {
+            self.wifi_input(a);
+            return;
+        }
         if let Some(pf) = self.panel_focus {
             if lines.is_empty() {
                 self.panel_focus = None;
@@ -2194,7 +2239,6 @@ impl<S: SystemAdapter> App<S> {
                     PanelRow::Choice(i) if row == SetRow::Advanced => self.choose_advanced(i == 1),
                     PanelRow::Choice(i) => self.choose(row, i),
                     PanelRow::Toggle => self.adjust(row, 1),
-                    PanelRow::Action if row == SetRow::Wifi => self.new_ssh_code(),
                     PanelRow::Action if row == SetRow::Card => self.card_action(),
                     PanelRow::Action if row == SetRow::RetroArch => self.open_retroarch_menu(),
                     PanelRow::Action => {
@@ -2220,6 +2264,9 @@ impl<S: SystemAdapter> App<S> {
                 }
                 if row == SetRow::Bluetooth {
                     self.bt_open();
+                }
+                if row == SetRow::Wifi {
+                    self.wifi_open();
                 }
             }
             _ => {}
@@ -2355,7 +2402,17 @@ impl<S: SystemAdapter> App<S> {
         match self.screen {
             Screen::Dock => self.draw_dock(c, w, h),
             Screen::Grid => self.draw_grid(c, w, h),
-            Screen::Settings => self.draw_settings(c, w, h),
+            // the Wi-Fi password keyboard takes the whole screen (6.3)
+            Screen::Settings if self.wifi_kb().is_some() => self.draw_wifi_keyboard(c, w, h),
+            Screen::Settings => {
+                self.draw_settings(c, w, h);
+                // a sheet of the Wi-Fi panel over it, the battery undimmed in its spot
+                if self.wifi_sheet().is_some() {
+                    self.draw_wifi_sheet(c, w, h);
+                    let dimmed = th.color("bg").under(th.color("overlay"));
+                    self.draw_status_battery_on(c, w, dimmed);
+                }
+            }
         }
         // the save state pictures live only while their list is open
         if !matches!(self.overlay, Some(Overlay::Slots(_))) {
@@ -2747,13 +2804,15 @@ impl<S: SystemAdapter> App<S> {
         // the arrows' chips are wider (◀▶ 2.45 em, ▲▼ 2.64 em) and tonal (`nav_bg`, `nav_fg`)
         let nav_lr = (2.45 * em).round() as i32;
         let nav_ud = (2.64 * em).round() as i32;
-        let chip_w = |btn: &str| match btn {
+        // a word for a button ("Start", the password keyboard's): a pill as wide as the word
+        let chip_w = |c: &mut dyn Canvas, btn: &str| match btn {
             "" => 0,
             NAV_LR => nav_lr,
             NAV_UD => nav_ud,
+            b if b.chars().count() > 2 => (c.text_width_bold(b, lpx) as f32 + d as f32 * 0.8).round().max(d as f32) as i32,
             _ => d,
         };
-        let widths: Vec<i32> = hints.iter().map(|(btn, text)| c.text_width(text, px) + if btn.is_empty() { 0 } else { chip_w(btn) + inner }).collect();
+        let widths: Vec<i32> = hints.iter().map(|(btn, text)| c.text_width(text, px) + if btn.is_empty() { 0 } else { chip_w(c, btn) + inner }).collect();
         // the left edge of each hint: all of them centered as one row, or, when the Fn hint is
         // in the bar, the Fn hint centered on the screen (over the Fn button of both consoles,
         // P-106, launcher-adjustments 13.1) with the first half of the others to its left and
@@ -2787,7 +2846,7 @@ impl<S: SystemAdapter> App<S> {
         for ((btn, text), &x) in hints.iter().zip(&xs) {
             let mut tx = x;
             if *btn == NAV_LR || *btn == NAV_UD {
-                let nav_w = chip_w(btn);
+                let nav_w = chip_w(c, btn);
                 c.fill(Rect::new(x, chip_y, nav_w, d), d / 2, th.color("nav_bg"));
                 let (cx, cy) = (x + nav_w / 2, chip_y + d / 2);
                 // two separate triangles, tips out (as ◀▶ in the prototype's font)
@@ -2803,10 +2862,11 @@ impl<S: SystemAdapter> App<S> {
                 }
                 tx += nav_w + inner;
             } else if !btn.is_empty() {
-                c.fill(Rect::new(x, chip_y, d, d), d / 2, th.color("accent"));
+                let cw = chip_w(c, btn);
+                c.fill(Rect::new(x, chip_y, cw, d), d / 2, th.color("accent"));
                 // centered by Roboto's line height (1.172 of the size), as the browser does
-                c.text_bold(btn, x + d / 2, chip_y + ((d as f32 - lpx * 1.172) / 2.0).round() as i32, lpx, th.color("accent_fg"), Align::Center, d);
-                tx += d + inner;
+                c.text_bold(btn, x + cw / 2, chip_y + ((d as f32 - lpx * 1.172) / 2.0).round() as i32, lpx, th.color("accent_fg"), Align::Center, cw);
+                tx += cw + inner;
             }
             let tw = c.text_width(text, px);
             c.text(text, tx, ty, px, th.color("muted"), Align::Left, tw + 1);
@@ -3723,7 +3783,8 @@ impl<S: SystemAdapter> App<S> {
     pub fn set_row_texts(&self, row: SetRow) -> (String, String) {
         let pct = |k: &str| self.level.get(k).map(|v| format!("‹{v}% ›")).unwrap_or_else(|| "—".into());
         match row {
-            SetRow::Wifi => (self.tr("wifi"), self.sys.wifi_connected().map(|s| format!("{}: {s}", self.tr("connected"))).unwrap_or_else(|| self.tr("disconnected"))),
+            // the panel's own status (no process here: this runs on every frame)
+            SetRow::Wifi => (self.tr("wifi"), String::new()),
             SetRow::Bluetooth => (self.tr("bluetooth"), self.bt_preview_texts().0),
             SetRow::Language => {
                 let key = match self.settings.language.as_str() {
@@ -3925,25 +3986,9 @@ impl<S: SystemAdapter> App<S> {
                 note = Some(if self.clock_was_set() { ("hint_adjust", true) } else { ("clock_never", false) });
             }
             SetRow::Wifi => {
-                let (_, value) = self.set_row_texts(row);
-                line(self, c, y, &self.tr("status"), Some(&value), false, false, true);
-                y += pitch;
-                // SSH over Wi-Fi: on/off; on, the command and the code (the password), then
-                // the line that makes a new code
-                let on = self.tr(if self.settings.ssh_wifi { "on" } else { "off" });
-                line(self, c, y, &self.tr("ssh_wifi"), Some(&on), pill(0, false), false, false);
-                y += pitch;
-                if let Some(state) = self.ssh_state() {
-                    line(self, c, y, &state, None, false, false, true);
-                    y += pitch;
-                    self.ssh_code_drawn = self.ssh_code();
-                    let code = self.ssh_code_drawn.clone().unwrap_or_else(|| "—".into());
-                    line(self, c, y, &self.tr("ssh_code"), Some(&code), false, false, true);
-                    y += pitch;
-                    line(self, c, y, &self.tr("ssh_new_code"), Some(""), pill(1, false), false, false);
-                    y += pitch;
-                }
-                note = Some(("hint_adjust", true));
+                // its own body, notes and hints (6.3, wifi_panel.rs)
+                self.draw_wifi_panel(c, w, h, inner, y);
+                return;
             }
             SetRow::Bluetooth if pf.is_some() && self.bt.panel.is_some() => {
                 // the panel (7.3): its list, its note at the foot, its footer and its sheets

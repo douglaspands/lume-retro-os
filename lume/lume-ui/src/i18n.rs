@@ -44,15 +44,28 @@ mod tests {
         t.into_keys().collect()
     }
 
+    /// The sources of src/ and its module folders (src/app/), except this file.
+    fn sources() -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(d).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|x| x == "rs") && !path.ends_with("i18n.rs") {
+                    out.push(path);
+                }
+            }
+        }
+        out
+    }
+
     /// Every string literal of src/ (a key is used when it appears as one: tr("x"),
     /// toast_key("x"), tr(if .. { "x" } else { "y" }), TEXT_KEYS).
     fn literals() -> BTreeSet<String> {
         let mut out = BTreeSet::new();
-        for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap() {
-            let path = e.unwrap().path();
-            if path.ends_with("i18n.rs") {
-                continue;
-            }
+        for path in sources() {
             let text = std::fs::read_to_string(path).unwrap();
             for (i, part) in text.split('"').enumerate() {
                 if i % 2 == 1 && !part.is_empty() && part.len() < 40 {
@@ -66,11 +79,7 @@ mod tests {
     /// Keys the code asks for directly: tr("key") and .n("key", ...) in src/.
     fn used() -> BTreeSet<String> {
         let mut out = BTreeSet::new();
-        for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap() {
-            let path = e.unwrap().path();
-            if path.ends_with("i18n.rs") {
-                continue; // this file: the scanner itself
-            }
+        for path in sources() {
             let text = std::fs::read_to_string(path).unwrap();
             for pat in ["tr(\"", ".n(\""] {
                 for part in text.split(pat).skip(1) {
@@ -112,7 +121,9 @@ mod tests {
     #[test]
     fn the_font_has_every_glyph_the_launcher_draws() {
         let Some(font) = crate::font::Font::bundled() else { return };
-        let mut chars: BTreeSet<char> = "‹›“”·…%/0123456789".chars().collect();
+        // and the Wi-Fi password keyboard's: the hidden password's dots, every printable
+        // ASCII character (its keys and a typed password)
+        let mut chars: BTreeSet<char> = "‹›“”·…%/0123456789•".chars().chain(' '..='~').collect();
         for lang in LANGUAGES {
             let t: BTreeMap<String, String> = toml::from_str(&std::fs::read_to_string(dir().join(format!("{lang}.toml"))).unwrap()).unwrap();
             chars.extend(t.values().flat_map(|v| v.chars()));

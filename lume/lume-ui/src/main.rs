@@ -95,10 +95,13 @@ fn main() -> ExitCode {
     // `tx` stays alive here, so recv never fails with Disconnected and never spins.
     let (tx, rx) = std::sync::mpsc::channel::<Ev>();
 
-    // gamepad reader
+    // gamepad reader; a keyboard's keys come as keys (they type the Wi-Fi password, 6.3)
     let t = tx.clone();
-    std::thread::spawn(move || lume_ui::input::run(move |a, rep| {
-        let _ = t.send(Ev::Input(a, rep));
+    std::thread::spawn(move || lume_ui::input::run_keys(move |i| {
+        let _ = t.send(match i {
+            lume_ui::input::Input::Action(a, rep) => Ev::Input(a, rep),
+            lume_ui::input::Input::Key(k) => Ev::Key(k),
+        });
     }));
     // the connection to the input daemon, to answer `suspend <seq>` (D11)
     let link: lume_ui::input::Link = Default::default();
