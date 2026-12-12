@@ -139,7 +139,7 @@ struct CardRes {
 }
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct ModeInfo {
     clock: u32,
     hdisplay: u16,
@@ -178,6 +178,37 @@ struct Auth {
     magic: u32,
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct GetConnector {
+    encoders_ptr: u64,
+    modes_ptr: u64,
+    props_ptr: u64,
+    prop_values_ptr: u64,
+    count_modes: u32,
+    count_props: u32,
+    count_encoders: u32,
+    encoder_id: u32,
+    connector_id: u32,
+    connector_type: u32,
+    connector_type_id: u32,
+    connection: u32,
+    mm_width: u32,
+    mm_height: u32,
+    subpixel: u32,
+    _pad: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct GetEncoder {
+    encoder_id: u32,
+    encoder_type: u32,
+    crtc_id: u32,
+    possible_crtcs: u32,
+    possible_clones: u32,
+}
+
 const SET_CLIENT_CAP: libc::c_ulong = ioc(W, 0x0d, std::mem::size_of::<SetClientCap>());
 const GEM_CLOSE: libc::c_ulong = ioc(W, 0x09, std::mem::size_of::<Handle>());
 const AUTH_MAGIC: libc::c_ulong = ioc(W, 0x11, std::mem::size_of::<Auth>());
@@ -185,6 +216,9 @@ const DROP_MASTER: libc::c_ulong = ioc(NONE, 0x1f, 0);
 const PRIME_HANDLE_TO_FD: libc::c_ulong = ioc(RW, 0x2d, std::mem::size_of::<PrimeHandle>());
 const GETRESOURCES: libc::c_ulong = ioc(RW, 0xa0, std::mem::size_of::<CardRes>());
 const GETCRTC: libc::c_ulong = ioc(RW, 0xa1, std::mem::size_of::<GetCrtc>());
+const SETCRTC: libc::c_ulong = ioc(RW, 0xa2, std::mem::size_of::<GetCrtc>());
+const GETENCODER: libc::c_ulong = ioc(RW, 0xa6, std::mem::size_of::<GetEncoder>());
+const GETCONNECTOR: libc::c_ulong = ioc(RW, 0xa7, std::mem::size_of::<GetConnector>());
 const RMFB: libc::c_ulong = ioc(RW, 0xaf, 4);
 const CREATE_DUMB: libc::c_ulong = ioc(RW, 0xb2, std::mem::size_of::<CreateDumb>());
 const MAP_DUMB: libc::c_ulong = ioc(RW, 0xb3, std::mem::size_of::<MapDumb>());
@@ -484,6 +518,146 @@ impl Card {
     }
 }
 
+/// The output of a loading screen (launcher-adjustments 5.3): the CRTC, its connector and
+/// the mode, found while someone else may hold the screen, and kept for when nobody does.
+#[derive(Clone, Copy)]
+pub struct Display {
+    pub crtc: u32,
+    pub connector: u32,
+    mode: ModeInfo,
+}
+
+impl Display {
+    pub fn size(&self) -> (u32, u32) {
+        (self.mode.hdisplay as u32, self.mode.vdisplay as u32)
+    }
+}
+
+/// The connected connector with a mode, its CRTC (the encoder's, else the first it may use)
+/// and the mode: the CRTC's own when it shows something, else the connector's first (the
+/// preferred one). None without a connected screen.
+fn probe_display(fd: RawFd) -> Option<Display> {
+    let mut conns = [0u32; 8];
+    let mut crtc_ids = [0u32; 8];
+    let mut res = CardRes {
+        connector_id_ptr: conns.as_mut_ptr() as u64,
+        count_connectors: conns.len() as u32,
+        crtc_id_ptr: crtc_ids.as_mut_ptr() as u64,
+        count_crtcs: crtc_ids.len() as u32,
+        ..Default::default()
+    };
+    ioctl(fd, GETRESOURCES, &mut res).ok()?;
+    let crtc_ids = &crtc_ids[..res.count_crtcs.min(8) as usize];
+    for &id in conns.iter().take(res.count_connectors.min(8) as usize) {
+        let mut modes = [ModeInfo::default(); 16];
+        let mut encs = [0u32; 8];
+        let mut c = GetConnector {
+            connector_id: id,
+            modes_ptr: modes.as_mut_ptr() as u64,
+            count_modes: modes.len() as u32,
+            encoders_ptr: encs.as_mut_ptr() as u64,
+            count_encoders: encs.len() as u32,
+            ..Default::default()
+        };
+        if ioctl(fd, GETCONNECTOR, &mut c).is_err() || c.connection != 1 || c.count_modes == 0 {
+            continue;
+        }
+        let first_mode = modes[0];
+        let mut crtc = 0;
+        if c.encoder_id != 0 {
+            let mut e = GetEncoder { encoder_id: c.encoder_id, ..Default::default() };
+            if ioctl(fd, GETENCODER, &mut e).is_ok() {
+                crtc = e.crtc_id;
+                if crtc == 0 {
+                    crtc = crtc_ids.iter().enumerate().find(|(i, _)| e.possible_crtcs & (1 << i) != 0).map_or(0, |(_, &c)| c);
+                }
+            }
+        }
+        if crtc == 0 {
+            crtc = *crtc_ids.first()?;
+        }
+        let mut g = GetCrtc { crtc_id: crtc, ..Default::default() };
+        let mode = if ioctl(fd, GETCRTC, &mut g).is_ok() && g.mode_valid != 0 && g.mode.hdisplay > 0 { g.mode } else { first_mode };
+        return Some(Display { crtc, connector: id, mode });
+    }
+    None
+}
+
+/// The framebuffer the CRTC shows (0: off).
+pub fn crtc_fb(fd: RawFd, crtc: u32) -> u32 {
+    let mut g = GetCrtc { crtc_id: crtc, ..Default::default() };
+    if ioctl(fd, GETCRTC, &mut g).is_ok() && g.mode_valid != 0 {
+        g.fb_id
+    } else {
+        0
+    }
+}
+
+/// `fb` full screen on the display through the master file `fd` (a duplicate of the master's,
+/// or ours while we are the master), then every other plane of the CRTC off (the status bar of
+/// a game ending): nothing of the screen before it stays on top.
+pub fn show_full(fd: RawFd, d: &Display, fb: u32) -> io::Result<()> {
+    let mut conn = d.connector;
+    let mut s = GetCrtc {
+        set_connectors_ptr: &mut conn as *mut u32 as u64,
+        count_connectors: 1,
+        crtc_id: d.crtc,
+        fb_id: fb,
+        mode_valid: 1,
+        mode: d.mode,
+        ..Default::default()
+    };
+    // a page flip of the one before may still be pending: retry up to 200 ms on EBUSY
+    let end = Instant::now() + Duration::from_millis(200);
+    loop {
+        match ioctl(fd, SETCRTC, &mut s) {
+            Err(e) if e.raw_os_error() == Some(libc::EBUSY) && Instant::now() < end => std::thread::sleep(Duration::from_millis(5)),
+            r => break r?,
+        }
+    }
+    for p in read_planes(fd) {
+        if p.crtc_id == d.crtc && p.fb_id != 0 && p.fb_id != fb {
+            let _ = set_plane(fd, &PlaneSet { plane: p.id, ..Default::default() });
+        }
+    }
+    Ok(())
+}
+
+impl Card {
+    /// The first card with a connected screen (`/dev/dri/card0` to `card3`), opened as
+    /// [`Card::open`] does.
+    pub fn with_screen() -> Option<Card> {
+        (0..4).filter_map(|n| Card::open(Path::new(&format!("/dev/dri/card{n}"))).ok()).find(|c| probe_display(c.raw()).is_some())
+    }
+
+    pub fn display(&self) -> Option<Display> {
+        probe_display(self.raw())
+    }
+
+    /// The same device opened again, kept only if the open made it the master (nobody holds
+    /// the screen): what shows a picture when no program does. None when another file is the
+    /// master.
+    pub fn open_master(&self) -> Option<OwnedFd> {
+        let path = fs::read_link(format!("/proc/self/fd/{}", self.raw())).ok()?;
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+        let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return None;
+        }
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let mut cap = SetClientCap { capability: CLIENT_CAP_UNIVERSAL_PLANES, value: 1 };
+        let _ = ioctl(fd.as_raw_fd(), SET_CLIENT_CAP, &mut cap);
+        is_master(fd.as_raw_fd()).then_some(fd)
+    }
+}
+
+/// Gives the master up (the next program that opens the card becomes it).
+pub fn drop_master(fd: RawFd) {
+    let mut none = 0u8;
+    let _ = ioctl(fd, DROP_MASTER, &mut none);
+}
+
 /// One dumb buffer of ours with an opaque and an alpha framebuffer on it, mapped for drawing.
 /// Freed on drop (the CMA ran out in the J1 without that); dropped before the card.
 pub struct Buffer {
@@ -676,6 +850,9 @@ mod tests {
         assert_eq!(PRIME_HANDLE_TO_FD, 0xc00c_642d);
         assert_eq!(GETRESOURCES, 0xc040_64a0);
         assert_eq!(GETCRTC, 0xc068_64a1);
+        assert_eq!(SETCRTC, 0xc068_64a2);
+        assert_eq!(GETENCODER, 0xc014_64a6);
+        assert_eq!(GETCONNECTOR, 0xc050_64a7);
     }
 
     #[test]

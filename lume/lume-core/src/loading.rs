@@ -386,9 +386,9 @@ pub struct Colors {
 }
 
 impl Default for Colors {
-    /// themes/base.toml (the image's default theme)
+    /// The image's default theme (`default = "lume"` in themes/base.toml; themes/lume)
     fn default() -> Colors {
-        Colors { bg: 0x14161a, fg: 0xf0f0f0, muted: 0x9aa0aa, accent: 0x4cc2ff, tile: 0x22262c, icon_bg: 0x2a2f38 }
+        Colors { bg: 0x0f171e, fg: 0xf2f5f7, muted: 0xaeb9c2, accent: 0x4db3ff, tile: 0x17222c, icon_bg: 0x1a252f }
     }
 }
 

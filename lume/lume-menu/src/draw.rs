@@ -136,7 +136,7 @@ pub fn parse(line: &str) -> Option<MenuState> {
 }
 
 /// `s` cut with "…" to fit `max` at `size` (the whole text when it fits).
-fn fit(font: &fontdue::Font, s: &str, size: f32, max: f32) -> String {
+pub fn fit(font: &fontdue::Font, s: &str, size: f32, max: f32) -> String {
     if text_width(font, s, size) <= max {
         return s.to_string();
     }
@@ -206,6 +206,22 @@ fn rgb(c: u32) -> (u32, u32, u32) {
 }
 
 impl Image<'_> {
+    /// The whole image in one color.
+    pub fn clear(&mut self, color: u32) {
+        let (r, g, b) = rgb(color);
+        let px = [b as u8, g as u8, r as u8, 0xff];
+        for y in 0..self.h {
+            for p in self.px[y * self.pitch..y * self.pitch + self.w * 4].chunks_exact_mut(4) {
+                p.copy_from_slice(&px);
+            }
+        }
+    }
+
+    /// One pixel blended at `a` (0-256), for the painters of other modules.
+    pub fn blend_px(&mut self, x: i32, y: i32, color: u32, a: u32) {
+        self.blend(x, y, color, a);
+    }
+
     #[cfg(test)]
     pub fn get(&self, x: usize, y: usize) -> u32 {
         let o = y * self.pitch + x * 4;
