@@ -43,7 +43,7 @@ relatório e tira de uso o coletor do original.
 | 4.11 | 4.1 | CPU, ARCH:aarch64 | AG | opus | 4 |
 | 4.12 | 3.5 | R36S, GA36 | AG | sonnet | 4 |
 | 5.11 | 5.2 | — | AG | opus | 4 |
-| 1.8 | 1.4 | — | AG | sonnet (a aprovar) | 4 |
+| 1.8 | 1.4 | — | AG | sonnet | 4 |
 | 5.6 | 5.2, 5.3, 5.4, 5.5, 4.5 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
 | 5.14 | 5.1 | — | AG | sonnet | 4 |
 | 5.12 | 5.6 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 5 |
@@ -73,7 +73,8 @@ relatório e tira de uso o coletor do original.
 
 Modelos aprovados pelo usuário em 2026-12-04 (como propostos: 15 opus, 5 sonnet); 1.7 e 5.11
 aprovadas em 2026-12-06 (opus, como propostas); 5.12 a 5.17 aprovadas em 2026-12-06 com a
-atualização "energia sem bloquear" e a D16 (5.14 sonnet, as outras opus). Cada onda
+atualização "energia sem bloquear" e a D16 (5.14 sonnet, as outras opus); 1.8 aprovada em
+2026-12-12 (sonnet). Cada onda
 ainda é mostrada antes de começar, como manda a regra.
 
 ```
