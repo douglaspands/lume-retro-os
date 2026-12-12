@@ -10,7 +10,7 @@ The plan (pure, unit tested):
 
 - consoles: a noarch fragment reaches both consoles, an arch fragment the consoles whose
   architecture its APKBUILD builds for; `--console` keeps only that one. A fragment that
-  reaches none of them is refused (mesa is x86_64 only, a disabled aport has arch="").
+  reaches none of them is refused (an x86_64-only aport, a disabled aport has arch="").
 - packages: per console, the requested fragments that build for its arch and, transitively,
   every local aport of that arch whose makedepends name one of them (or a subpackage,
   `mesa-dev` -> mesa); in build order. The noarch ones are built once, before the consoles.
@@ -61,6 +61,7 @@ class Aport:
     arches: tuple[str, ...]
     build_deps: tuple[str, ...]
     packages: tuple[str, ...]      # pkgname and subpackages (only the name when computed)
+    test_only: bool = False        # _lume_test_only=1: never in an image (lume-gpu 4.5)
 
     @property
     def noarch(self) -> bool:
@@ -74,7 +75,7 @@ class Aport:
 
 def read_aports(aports_dir: Path | None = None) -> dict[str, Aport]:
     """The local aports by name (each subdirectory with an APKBUILD), sorted."""
-    from lume_tool.packages import aport_arches
+    from lume_tool.packages import aport_arches, is_test_only
 
     aports_dir = aports_dir or REPO_ROOT / "aports"
     out = {}
@@ -84,7 +85,8 @@ def read_aports(aports_dir: Path | None = None) -> dict[str, Aport]:
         out[name] = Aport(name=name, arches=tuple(aport_arches(apkbuild)),
                           build_deps=tuple(frag.build_deps(text)),
                           packages=tuple(frag.apkbuild_packages(text, str(apkbuild))
-                                         or [name]))
+                                         or [name]),
+                          test_only=is_test_only(apkbuild))
     return out
 
 
@@ -170,12 +172,17 @@ def plan_fragments(names: list[str], console: str | None = None,
             f"fragments (aports/): {', '.join(aports)}")
     if console is not None and console not in CONSOLES:
         raise FragmentPlanError(f"--console {console}: expected {' or '.join(CONSOLES)}")
+    tests = [n for n in names if n in aports and aports[n].test_only]
+    if tests:
+        raise FragmentPlanError(f"{tests[0]} is a test package, never in a build: "
+                                f"`lume pkg <console> {tests[0]}`")
     groups = groups or slots.load_groups()
     wanted = (console,) if console else CONSOLES
     per_console: dict[str, list[str]] = {}
     for c in wanted:
         arch = TARGETS[c].alpine_arch
-        candidates = [n for n in aports if aports[n].builds_for(arch)]
+        # a test package (the dEQP suites build-depend on mesa) never joins a build
+        candidates = [n for n in aports if aports[n].builds_for(arch) and not aports[n].test_only]
         seeds = [n for n in names if n in candidates]
         if seeds:
             per_console[c] = with_reverse_deps(aports, seeds, candidates)

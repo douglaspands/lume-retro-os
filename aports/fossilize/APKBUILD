@@ -1,0 +1,92 @@
+# Lume Retro OS local package (test only, NEVER in an image: not in rootfs/packages.txt nor in
+# any board list, and `_lume_test_only=1` keeps it out of `lume build`; build it with
+# `lume pkg r36s fossilize`). Fossilize from Valve for the shader corpus of lume-gpu (D4, task
+# 4.11): the Vulkan layer VK_LAYER_fossilize, which records the pipelines a game creates on the
+# R36S into .foz databases, and fossilize-replay, which replays them (pre-compilation of D14,
+# task 4.13). Only the R36S: the Mali-400 of the GA36 has no Vulkan.
+#
+# `lume gpu corpus layer-install` unpacks the package on the card
+# (/storage/.lume-gpu/fossilize/root); lume-run adds that folder to the loader
+# (VK_ADD_IMPLICIT_LAYER_PATH) only while the bench capture switch is on. The layer manifest is
+# implicit and inert without FOSSILIZE=1 (its enable_environment), and its library_path is made
+# relative to the manifest so the same files work installed at / and unpacked on the card.
+#
+# Fossilize has no releases: pinned at the commit of the shader-db container of task 4.1
+# (lume_tool.gpu_shaderdb.FOSSILIZE_COMMIT), with its git submodules at the commits that commit
+# records. The CLI's CMake always configures SPIRV-Tools and SPIRV-Cross (EXCLUDE_FROM_ALL);
+# with the replayer's SPIR-V validation off only the layer and fossilize-replay are compiled.
+# The cli/dirent submodule is for Windows only and is not fetched. No patch: the code uses only
+# POSIX/Linux calls musl has (miniz's fopen64/stat64 are musl macros under the
+# _LARGEFILE64_SOURCE it is built with).
+pkgname=fossilize
+pkgver=0_git20260924
+pkgrel=0
+_commit=556da9ff7d7616704dda515756219ab1dab693ec
+_rapidjson=8f4c021fa2f1e001d2376095928fc0532adf2ae6
+_volk=8a2387afabdf1336f132e0a8bf38701df9838130
+_spirv_cross=a0fba56c34a6700f1724bf9b751da5b488a3775c
+_spirv_tools=d7ca4efbbe36709fc49e1a102cdbe1d970d5eb7e
+_spirv_headers=496543121ce6419f23d6fa5d7194ba66c36212d2
+pkgdesc="Fossilize Vulkan pipeline capture layer and replayer (test only)"
+url="https://github.com/ValveSoftware/Fossilize"
+arch="aarch64"
+license="MIT"
+depends="vulkan-loader"
+makedepends="cmake samurai python3 linux-headers"
+options="!check" # the capture on the console is the test
+_lume_test_only=1
+source="Fossilize-$_commit.tar.gz::https://github.com/ValveSoftware/Fossilize/archive/$_commit.tar.gz
+	rapidjson-$_rapidjson.tar.gz::https://github.com/miloyip/rapidjson/archive/$_rapidjson.tar.gz
+	volk-$_volk.tar.gz::https://github.com/zeux/volk/archive/$_volk.tar.gz
+	SPIRV-Cross-$_spirv_cross.tar.gz::https://github.com/KhronosGroup/SPIRV-Cross/archive/$_spirv_cross.tar.gz
+	SPIRV-Tools-$_spirv_tools.tar.gz::https://github.com/KhronosGroup/SPIRV-Tools/archive/$_spirv_tools.tar.gz
+	SPIRV-Headers-$_spirv_headers.tar.gz::https://github.com/KhronosGroup/SPIRV-Headers/archive/$_spirv_headers.tar.gz
+	"
+builddir="$srcdir/Fossilize-$_commit"
+
+# a submodule source where `git submodule update` would put it
+_submodule() {
+	rm -rf "$builddir/$1"
+	mkdir -p "$(dirname "$builddir/$1")"
+	mv "$srcdir/$2" "$builddir/$1"
+}
+
+prepare() {
+	default_prepare
+	_submodule rapidjson rapidjson-$_rapidjson
+	_submodule cli/volk volk-$_volk
+	_submodule cli/SPIRV-Cross SPIRV-Cross-$_spirv_cross
+	_submodule cli/SPIRV-Tools SPIRV-Tools-$_spirv_tools
+	_submodule cli/SPIRV-Headers SPIRV-Headers-$_spirv_headers
+}
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_INSTALL_LIBDIR=lib \
+		-DFOSSILIZE_TESTS=OFF \
+		-DFOSSILIZE_REPLAYER_SPIRV_VAL=OFF
+	cmake --build build --target VkLayer_fossilize fossilize-replay
+}
+
+# usr/lib/libVkLayer_fossilize.so, its implicit layer manifest (library_path relative to the
+# manifest: ../../../lib from usr/share/vulkan/implicit_layer.d) and usr/bin/fossilize-replay
+package() {
+	install -Dm755 build/layer/libVkLayer_fossilize.so "$pkgdir"/usr/lib/libVkLayer_fossilize.so
+	install -Dm755 build/cli/fossilize-replay "$pkgdir"/usr/bin/fossilize-replay
+	local manifest="$pkgdir"/usr/share/vulkan/implicit_layer.d/VkLayer_fossilize.json
+	install -Dm644 build/VkLayer_fossilize.json "$manifest"
+	sed -i 's|"library_path": *"[^"]*"|"library_path": "../../../lib/libVkLayer_fossilize.so"|' "$manifest"
+	grep -q '"library_path": "../../../lib/libVkLayer_fossilize.so"' "$manifest"
+	install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/$pkgname/LICENSE
+}
+
+sha512sums="
+19ff4920bc0bb2d8849bf72bf03dbd6ceedb51fd0ea68634cfad727bf3b33efc77a718b293c36d6deaa15d1fdd7c18287f262dc2dcadc7b3a093ffa9de4aebbc  Fossilize-556da9ff7d7616704dda515756219ab1dab693ec.tar.gz
+5a1ed81d067ee30b8fff3e688cedd5dc339b66811af7817194cf672f7a7dc8398c023066dd1dcf8ee460efd21e03e9dded39bb6ceb0c617a13c400b742070bf3  rapidjson-8f4c021fa2f1e001d2376095928fc0532adf2ae6.tar.gz
+83bc30e0646a7dc5f7347363ad2bdfe3f4df7320fd91aa36aa428a467ff999fc9730732cae887de4d302ef90a06394d70f7b0c91701c4c060bb2f9224ed68efa  volk-8a2387afabdf1336f132e0a8bf38701df9838130.tar.gz
+d7358c1f64690d9a1f42a53696e0d584b2b23711f586dbba41401ef4963b6197eeab24b8c62032abc84541a00a1577dd1c5b3bd58d8cc4c34c2a283aa01b16bd  SPIRV-Cross-a0fba56c34a6700f1724bf9b751da5b488a3775c.tar.gz
+cab61d02e3f318bf2902f69df22d037e5e07eaadd54dd1f6a2521e5c6b8857336925c529548e21fc3f7bf92328fd477566f11dec5f1934e157bb668917390b64  SPIRV-Tools-d7ca4efbbe36709fc49e1a102cdbe1d970d5eb7e.tar.gz
+97271ca47dd397af9a87ee050d88ab81566214e36a4c4f42f95aa61969bf6393dc9a94e5143a07b0b4c1414ccf61ec03884b5ce27ee80e216371733d70dc52bd  SPIRV-Headers-496543121ce6419f23d6fa5d7194ba66c36212d2.tar.gz
+"

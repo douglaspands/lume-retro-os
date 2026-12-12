@@ -147,7 +147,7 @@ def test_plan_refuses_names_paths_and_bad_fields(patch):
 
 def test_baseline_plan_file_is_valid():
     plan = tuning.load_plan(REPO / "tests/device/tuning/baseline.toml")
-    assert {"fceumm", "gpsp", "pcsx_rearmed_lume", "love"} <= {c.core for c in plan.cores}
+    assert {"fceumm", "gpsp_lume", "pcsx_rearmed_lume", "love"} <= {c.core for c in plan.cores}
     assert all(not c.variants for c in plan.cores)
     # every default core of the catalog has a baseline entry (task 7.1, the catalog of 11.5)
     from lume_tool import catalog
@@ -767,7 +767,8 @@ def test_core_comparison_has_no_baseline_sequence_and_dry_run_text():
     assert "console ga36: 4 sequence(s), 8 run(s) of 30+120 s, at most 24 min" in text
     assert "1. fbneo mame2003_plus: system arcade game #1 (retroarch)" in text
     assert "check: core mame2003_plus installed" in text
-    assert "A1: default core fbneo (per-game options cleared); open; wait 30 s" in text
+    assert ("A1: core fbneo for this game only (launcher per-game option); open; wait 30 s"
+            in text)
     assert "B: core mame2003_plus for this game only (launcher per-game option)" in text
 
 
@@ -1098,6 +1099,21 @@ def test_an_old_end_of_another_boot_is_not_the_end_of_the_game_just_opened():
     mod.open_core(ctx, tuning.CorePlan("fbneo", "arcade", 1), "mame2000", 30)
 
 
+def test_open_game_closes_a_game_opened_in_another_core_before_stopping():
+    # 2026-12-12: the game opened in the system's default core, the measurement stopped and the
+    # game stayed open for 19 minutes, so the next plan could not open its game
+    mod = load_script()
+    console = EventConsole()
+    closed = []
+    ctx = event_ctx(console, lambda: console.lines.append(
+        "T 1 game OK arcade retroarch fbalpha2012 start"))
+    ctx.close_game = lambda: (closed.append(True), console.lines.append(
+        "T 2 game OK arcade retroarch fbalpha2012 exit=0 end=quit-combo secs=9"))
+    with pytest.raises(tuning.TuningError, match="opened with core fbalpha2012, not fbneo"):
+        mod.open_game(ctx, tuning.CorePlan("fbneo", "arcade", 1))
+    assert closed == [True]
+
+
 def test_open_core_passes_when_the_game_stays_open():
     mod = load_script()
     console = EventConsole()
@@ -1124,6 +1140,28 @@ def test_love_group_hands_each_run_the_variables_of_the_next(tmp_path, monkeypat
                              ctx=event_ctx(EventConsole(), None)) == 0
     assert seen == [("A1", (("mesa_glthread", "true"),)), ("B", (("SDL_AUDIODRIVER", "dummy"),)),
                     ("B", ()), ("A2", None)]
+
+
+def test_preload_variant_writes_the_run_switch_and_every_restore_removes_it():
+    # lume-gpu 5.12: the allocator A/B through the frontends' run-scoped switch
+    plan = tuning.validate_plan({"consoles": ["ga36"], "core": [
+        {"core": "fbneo", "system": "arcade", "position": 2,
+         "variant": [{"name": "mimalloc", "preload": "mimalloc"}]}]})
+    v = plan.cores[0].variants[0]
+    assert v.preload == "mimalloc" and v.change() == "preload:mimalloc"
+    # the report row of the variant passes the privacy check of the report
+    row = tuning.Row(date="2026-12-07", build="b1", core="fbneo", system="arcade", position=2,
+                     variant="mimalloc", change=v.change(), runs="A,B,A", cells={},
+                     decision="recusado")
+    tuning.check_row_privacy(row)
+    cmd = tuning.apply_command("fbneo", v)
+    assert f"echo mimalloc > {tuning.PRELOAD_FILE};" in cmd
+    for keep in (True, False):
+        assert tuning.restore_command(keep=keep).rstrip().endswith(f"rm -f {tuning.PRELOAD_FILE};")
+    with pytest.raises(tuning.TuningError):
+        tuning.validate_plan({"consoles": ["ga36"], "core": [
+            {"core": "fbneo", "system": "arcade", "position": 2,
+             "variant": [{"name": "je", "preload": "jemalloc"}]}]})
 
 
 def test_config_variants_of_one_game_share_one_a1_and_one_a2(tmp_path, monkeypatch, capsys):

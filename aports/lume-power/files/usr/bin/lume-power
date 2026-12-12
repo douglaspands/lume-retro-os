@@ -31,12 +31,15 @@
 # - starts the load controller lume-powerctl (D12) after a game profile with controller=load,
 #   stops it before the next profile and, when it ends by itself (crash, refusal, game over),
 #   applies the same profile without it (controller_start, controller_stop below);
-# - schedules the game priority (D13, priority_schedule below).
+# - schedules the game priority (D13, priority_schedule below);
+# - applies the optional scheduling keys of a game profile (affinity of the emulator thread, of
+#   IRQs and of background services, uclamp) and undoes them before the next profile
+#   (lume-gpu D11 item 5, sched_apply and sched_undo below).
 #
 # Environment for the tests: PP_SYS (sysfs root), PW_RUN, PW_SHARE, PW_CARD, PW_TICK,
 # PW_LIBDIR, PW_RA_PORT, PW_POWEROFF, PW_GROUP, PW_TRACE (file that receives one line
 # "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_CTL_BIN, PW_CRIT_TICK,
-# PW_BAT_SHUTDOWN,
+# PW_BAT_SHUTDOWN, PW_TASKSET,
 # BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE, LUME_SETTINGS, RA_FACTORY_CFG.
 
 PW_LIBDIR=${PW_LIBDIR:-/usr/libexec/lume}
@@ -65,6 +68,11 @@ PW_PRIO_N=0 PW_PRIO_DUE=0
 PW_CTL_BIN=${PW_CTL_BIN:-/usr/bin/lume-powerctl}
 PW_CTL_OUT=$PW_RUN/powerctl.out
 PW_CTL_SUP= PW_CTL_KEY= PW_CTL_N=0
+# scheduling keys of a game profile (lume-gpu D11 item 5): the affinity tool and the file with
+# the values to put back
+PW_TASKSET=${PW_TASKSET:-taskset}
+PW_SCHED_SAVED=$PW_RUN/powersched.saved
+PW_SG_CPUS= PW_SG_UMIN= PW_SG_UMAX= PW_SG_KEYS=
 PW_FIFO=$PW_RUN/power
 PW_STATE=$PW_RUN/power.state
 PW_MANUAL_FILE=$PW_RUN/power.manual
@@ -204,17 +212,24 @@ priority_schedule() {
 	PW_PRIO_DUE=$((PW_UP + PW_PRIO_STEP))
 }
 
+# pw_game_cg: the newest game cgroup (mtime) -> PW_GCG (empty when none)
+pw_game_cg() {
+	local d
+	PW_GCG=
+	for d in $(ls -dt "$PW_CGROOT"/game-* 2>/dev/null); do
+		[ -d "$d" ] || continue
+		PW_GCG=$d
+		break
+	done
+}
+
 # priority_apply: nice -5 and best-effort ioprio 2 for every process and thread of the newest
 # game cgroup. Never a real-time class, never below nice -5. An empty or missing cgroup and
 # processes that already exited are not errors.
 priority_apply() {
-	local cg d pid tid
-	cg=
-	for d in $(ls -dt "$PW_CGROOT"/game-* 2>/dev/null); do
-		[ -d "$d" ] || continue
-		cg=$d
-		break
-	done
+	local cg pid tid
+	pw_game_cg
+	cg=$PW_GCG
 	[ -n "$cg" ] && [ -r "$cg/cgroup.procs" ] || return 0
 	while read -r pid; do
 		[ -n "$pid" ] || continue
@@ -255,8 +270,266 @@ priority_tick() {
 	pw_uptime
 	[ "$PW_UP" -ge "$PW_PRIO_DUE" ] || return 0
 	priority_apply
+	# the threads of the game exist now: its scheduling keys, when the profile has them
+	[ -z "$PW_SG_CPUS$PW_SG_UMIN$PW_SG_UMAX" ] || sched_threads
 	PW_PRIO_N=$((PW_PRIO_N - 1))
 	PW_PRIO_DUE=$((PW_UP + PW_PRIO_STEP))
+}
+
+# --- scheduling (lume-gpu D11 item 5) ----------------------------------------------------------
+#
+# The optional scheduling keys of a profile, used only in a game:
+# - game_cpus=<cpus>: affinity of the emulator thread, the main thread of the root process of
+#   the game cgroup (the one whose parent is outside it: the runner lume-run started);
+# - uclamp_min / uclamp_max (0..1024): every thread of the game cgroup, through
+#   `lume-powerctl uclamp` (sched_setattr; needs CONFIG_UCLAMP_TASK, else one FAIL per game);
+# - irq=<name>@<cpus>, repeatable: smp_affinity_list of every IRQ whose /proc/interrupts line
+#   has that action name;
+# - background=<comm>[,<comm>...] with background_cpus=<cpus>: every thread of the processes
+#   with those names, off the game's CPUs.
+# Never a clock: clocks stay with the profile and the controller. The IRQs and the background
+# are moved right after the profile of a game; the game threads then and at each priority
+# round (they only exist after the exec). Before the next profile everything is undone: each
+# value is saved before it changes, as a line of $PW_SCHED_SAVED ("irq <n> <cpus>",
+# "task <tid> <mask>", "uclamp <tid> <min> <max>"), and written back in reverse order; a thread
+# that is gone is skipped. The file is in /run and outlives a crash of the service, whose next
+# start restores it. One event per setting; a failing write logs one FAIL line and the rest
+# goes on. A profile without these keys runs none of this.
+
+# sched_saved <kind> <id>: 0 when that value was saved (changed) already in this game
+sched_saved() {
+	case "$PW_SG_KEYS" in
+	*"|$1 $2|"*) return 0 ;;
+	esac
+	return 1
+}
+
+# sched_save <kind> <id> <previous value...>
+sched_save() {
+	PW_SG_KEYS="$PW_SG_KEYS|$1 $2|"
+	echo "$*" >>"$PW_SCHED_SAVED"
+}
+
+# sched_affinity <tid> <hex mask>: the previous mask in PW_SG_PREV; 1 when it failed
+sched_affinity() {
+	local out
+	PW_SG_PREV=
+	out=$($PW_TASKSET -p "$1" 2>/dev/null 3>&-) || return 1
+	# "pid <tid>'s current affinity mask: <hex>" (busybox and util-linux)
+	PW_SG_PREV=${out##*: }
+	case $PW_SG_PREV in
+	'' | *[!0-9a-fA-F]*) return 1 ;;
+	esac
+	$PW_TASKSET -p "$2" "$1" >/dev/null 2>&1 3>&-
+}
+
+# sched_irq <name> <cpus>
+sched_irq() {
+	local name=$1 cpus=$2 l n f prev found=0
+	if [ ! -r "$PW_PROC/interrupts" ]; then
+		pw_event FAIL "sched: irq $name: no interrupts table"
+		return 0
+	fi
+	while read -r l; do
+		n=${l%%:*}
+		pp_is_uint "$n" || continue
+		set -f
+		# shellcheck disable=SC2086
+		set -- ${l#*:}
+		set +f
+		case " $* " in
+		*" $name "*) ;;
+		*) continue ;;
+		esac
+		found=1
+		sched_saved irq "$n" && continue
+		f=$PW_PROC/irq/$n/smp_affinity_list
+		pw_read "$f"
+		prev=$PW_V
+		if [ -z "$prev" ]; then
+			pw_event FAIL "sched: irq $n ($name): no smp_affinity_list"
+			continue
+		fi
+		[ "$prev" != "$cpus" ] || continue
+		if pw_write "$f" "$cpus"; then
+			sched_save irq "$n" "$prev"
+			pw_event OK "sched: irq $n ($name) cpus $prev -> $cpus"
+		fi
+	done <"$PW_PROC/interrupts"
+	[ "$found" = 1 ] || pw_event FAIL "sched: irq $name not found"
+	return 0
+}
+
+# sched_background <comm,...> <cpus>
+sched_background() {
+	local names=",$1," d t tid comm n=0 bad=0
+	pp_cpulist "$2" 32 || return 0
+	for d in "$PW_PROC"/[0-9]*; do
+		[ -r "$d/comm" ] || continue
+		comm=
+		read -r comm <"$d/comm" 2>/dev/null
+		case $names in
+		*",$comm,"*) ;;
+		*) continue ;;
+		esac
+		for t in "$d"/task/[0-9]*; do
+			[ -e "$t" ] || continue
+			tid=${t##*/}
+			sched_saved task "$tid" && continue
+			if sched_affinity "$tid" "$_PP_MASK"; then
+				sched_save task "$tid" "$PW_SG_PREV"
+				n=$((n + 1))
+			elif [ -e "$t" ]; then
+				bad=$((bad + 1))
+			fi
+		done
+	done
+	pw_event OK "sched: background $1: $n threads -> cpus $2"
+	[ "$bad" = 0 ] || pw_event FAIL "sched: background $1: $bad threads refused the affinity"
+	return 0
+}
+
+# sched_threads: game_cpus and uclamp_* on the threads of the newest game cgroup; a thread
+# already done in this game is skipped, so the priority rounds only reach the new ones
+sched_threads() {
+	local pid pids= ppid l root= t tid out rc n=0
+	pw_game_cg
+	[ -n "$PW_GCG" ] && [ -r "$PW_GCG/cgroup.procs" ] || return 0
+	while read -r pid; do
+		[ -z "$pid" ] || pids="$pids $pid"
+	done <"$PW_GCG/cgroup.procs"
+	[ -n "$pids" ] || return 0
+	if [ -n "$PW_SG_CPUS" ]; then
+		for pid in $pids; do
+			l=
+			[ ! -r "$PW_PROC/$pid/stat" ] || read -r l <"$PW_PROC/$pid/stat" 2>/dev/null
+			# after "(comm)": the state, then the parent
+			l=${l##*) }
+			set -f
+			# shellcheck disable=SC2086
+			set -- $l
+			set +f
+			ppid=${2:-}
+			[ -n "$ppid" ] || continue
+			case " $pids " in
+			*" $ppid "*) continue ;;
+			esac
+			root=$pid
+			break
+		done
+		if [ -n "$root" ] && ! sched_saved task "$root" && pp_cpulist "$PW_SG_CPUS" 32; then
+			if sched_affinity "$root" "$_PP_MASK"; then
+				sched_save task "$root" "$PW_SG_PREV"
+				pw_event OK "sched: game thread $root affinity $PW_SG_PREV -> $_PP_MASK (cpus $PW_SG_CPUS)"
+			else
+				pw_event FAIL "sched: game thread $root affinity failed"
+			fi
+		fi
+	fi
+	[ -n "$PW_SG_UMIN$PW_SG_UMAX" ] || return 0
+	for pid in $pids; do
+		for t in "$PW_PROC/$pid"/task/[0-9]*; do
+			[ -e "$t" ] || continue
+			tid=${t##*/}
+			sched_saved uclamp "$tid" && continue
+			out=$("$PW_CTL_BIN" uclamp "$tid" "${PW_SG_UMIN:--}" "${PW_SG_UMAX:--}" 2>/dev/null 3>&-)
+			rc=$?
+			# the previous "<min> <max>" of the thread
+			set -f
+			# shellcheck disable=SC2086
+			set -- $out
+			set +f
+			if [ "$rc" = 0 ] && pp_is_uint "${1:-}" && pp_is_uint "${2:-}"; then
+				sched_save uclamp "$tid" "$1" "$2"
+				n=$((n + 1))
+			elif [ "$rc" = 5 ]; then
+				# no CONFIG_UCLAMP_TASK: once per game, not once per thread
+				pw_event FAIL "sched: uclamp not supported by the kernel"
+				PW_SG_UMIN= PW_SG_UMAX=
+				return 0
+			elif [ -e "$t" ]; then
+				pw_event FAIL "sched: uclamp of thread $tid failed"
+			fi
+		done
+	done
+	[ "$n" = 0 ] || pw_event OK "sched: uclamp min=${PW_SG_UMIN:--} max=${PW_SG_UMAX:--} on $n threads"
+	return 0
+}
+
+# sched_apply <profile args...>: after the profile of a game
+sched_apply() {
+	local kv irqs= bg= bgc=
+	PW_SG_CPUS= PW_SG_UMIN= PW_SG_UMAX=
+	for kv in "$@"; do
+		case $kv in
+		game_cpus=*) PW_SG_CPUS=${kv#*=} ;;
+		uclamp_min=*) PW_SG_UMIN=${kv#*=} ;;
+		uclamp_max=*) PW_SG_UMAX=${kv#*=} ;;
+		irq=*) irqs="$irqs ${kv#*=}" ;;
+		background=*) bg=${kv#*=} ;;
+		background_cpus=*) bgc=${kv#*=} ;;
+		esac
+	done
+	for kv in $irqs; do
+		sched_irq "${kv%@*}" "${kv##*@}"
+	done
+	[ -z "$bg" ] || [ -z "$bgc" ] || sched_background "$bg" "$bgc"
+	[ -z "$PW_SG_CPUS$PW_SG_UMIN$PW_SG_UMAX" ] || sched_threads
+	return 0
+}
+
+# sched_undo: before any other profile; nothing at all when nothing was saved
+sched_undo() {
+	local l rev= n=0 gone=0 o=$IFS
+	PW_SG_CPUS= PW_SG_UMIN= PW_SG_UMAX= PW_SG_KEYS=
+	[ -e "$PW_SCHED_SAVED" ] || return 0
+	while read -r l; do
+		[ -z "$l" ] || rev="$l$PW_NL$rev"
+	done <"$PW_SCHED_SAVED"
+	set -f
+	IFS=$PW_NL
+	for l in $rev; do
+		IFS=$o
+		# shellcheck disable=SC2086
+		set -- $l
+		case $1 in
+		irq)
+			if [ ! -e "$PW_PROC/irq/$2/smp_affinity_list" ]; then
+				gone=$((gone + 1))
+			elif pw_write "$PW_PROC/irq/$2/smp_affinity_list" "$3"; then
+				n=$((n + 1))
+			fi
+			;;
+		task)
+			if [ ! -e "$PW_PROC/$2" ]; then
+				gone=$((gone + 1))
+			elif $PW_TASKSET -p "$3" "$2" >/dev/null 2>&1 3>&-; then
+				n=$((n + 1))
+			elif [ -e "$PW_PROC/$2" ]; then
+				pw_event FAIL "sched: restoring the affinity of thread $2 failed"
+			else
+				gone=$((gone + 1))
+			fi
+			;;
+		uclamp)
+			if [ ! -e "$PW_PROC/$2" ]; then
+				gone=$((gone + 1))
+			elif "$PW_CTL_BIN" uclamp "$2" "$3" "$4" >/dev/null 2>&1 3>&-; then
+				n=$((n + 1))
+			elif [ -e "$PW_PROC/$2" ]; then
+				pw_event FAIL "sched: restoring the uclamp of thread $2 failed"
+			else
+				gone=$((gone + 1))
+			fi
+			;;
+		esac
+		IFS=$PW_NL
+	done
+	IFS=$o
+	set +f
+	rm -f "$PW_SCHED_SAVED"
+	pw_event OK "sched: restored $n settings, $gone gone"
+	return 0
 }
 
 # --- sysfs -----------------------------------------------------------------------------------
@@ -352,6 +625,8 @@ pw_apply() {
 		gpu_max=*) gpu=${kv#*=} ;;
 		gpu_min=*) gmin=${kv#*=} ;;
 		controller=*) ctl=${kv#*=} ;;
+		# scheduling keys: sched_apply, never a governor parameter
+		game_cpus=* | uclamp_min=* | uclamp_max=* | irq=* | background=* | background_cpus=*) ;;
 		*=*) params="$params $kv" ;;
 		esac
 	done
@@ -561,9 +836,13 @@ pw_switch() {
 	pw_resolve
 	rec="$PW_SCENARIO|$PW_NAME|$PW_GAME|$PW_ARGS"
 	[ -z "$PW_CTL" ] || controller_stop
+	# the scheduling of the previous game goes back first (nothing when it had none)
+	sched_undo
 	# shellcheck disable=SC2086
 	pw_apply "$PW_GAME" $PW_ARGS
 	[ -z "$PW_CTL" ] || [ "$PW_SCENARIO" != game ] || controller_start $PW_ARGS
+	# shellcheck disable=SC2086
+	[ "$PW_SCENARIO" != game ] || sched_apply $PW_ARGS
 	# the battery is read here, in the new scenario and before the profile event, so the
 	# event marks a finished step; the main loop skips its own read after a switch
 	pw_battery

@@ -5,6 +5,13 @@ set -u
 cp /keys/lume.rsa.pub /etc/apk/keys/
 # Nintendo 64 and PSP (psp-n64-portmaster 2.4): only their _lume builds exist in the image
 CORES="snes9x2005-plus genesis-plus-gx picodrive fbneo pcsx-rearmed fbalpha2012-cps1 fbalpha2012-cps2 fbalpha2012-neogeo mednafen-pce-fast fbalpha2012 mame2003-plus mame2000 parallel-n64-lume mupen64plus-next-lume ppsspp-lume"
+# The LTO variants of the _lume builds (lume-gpu 5.2, lume_tool.cores_lume): built for the
+# consoles only, so they load only in an armv7 or aarch64 container (podman --platform
+# linux/arm/v7 or linux/arm64, with out/repo/<arch>); the x86_64 run skips them
+LTO_CORES="fceumm-lto-lume nestopia-lto-lume gambatte-lto-lume gpsp-lto-lume snes9x2005-plus-lto-lume genesis-plus-gx-lto-lume picodrive-lto-lume fbneo-lto-lume fbalpha2012-lto-lume fbalpha2012-cps1-lto-lume fbalpha2012-cps2-lto-lume fbalpha2012-neogeo-lto-lume pcsx-rearmed-lto-lume mednafen-pce-fast-lto-lume mame2003-plus-lto-lume mame2000-lto-lume stella-lto-lume parallel-n64-lto-lume mupen64plus-next-lto-lume"
+case "$(apk --print-arch)" in
+armv7|aarch64) CORES="$CORES $LTO_CORES" ;;
+esac
 PKGS="retroarch"
 for c in $CORES; do PKGS="$PKGS libretro-$c"; done
 apk add -q -X /repo $PKGS >/dev/null || exit 1

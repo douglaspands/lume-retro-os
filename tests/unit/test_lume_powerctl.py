@@ -329,6 +329,122 @@ def test_real_clock_samples_every_250ms(exe, world):
     assert world.read("scaling_setspeed") == "1008000"
 
 
+# ---- `uclamp <tid>`: the utilization clamp of one thread (lume-gpu D11 item 5, node 5.4) ----
+
+def uclamp(exe, *args):
+    return subprocess.run([str(exe), "uclamp", *map(str, args)], capture_output=True, text=True,
+                          timeout=5)
+
+
+def test_uclamp_reads_sets_and_keeps_the_other_value(exe):
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        r = uclamp(exe, child.pid)
+        assert r.returncode == 0, r.stderr
+        lo, hi = map(int, r.stdout.split())
+        assert 0 <= lo <= hi <= 1024
+        r = uclamp(exe, child.pid, 128, "-")
+        if r.returncode == 5:
+            pytest.skip("host kernel without CONFIG_UCLAMP_TASK")
+        if r.returncode == 1 and "not permitted" in r.stderr:
+            pytest.skip("uclamp not allowed for this user")
+        assert r.returncode == 0, r.stderr
+        assert r.stdout.split() == [str(lo), str(hi)]          # the previous values
+        assert uclamp(exe, child.pid).stdout.split() == ["128", str(hi)]
+        assert uclamp(exe, child.pid, "-", 512).returncode == 0
+        assert uclamp(exe, child.pid).stdout.split() == ["128", "512"]
+        r = uclamp(exe, child.pid, 600, "-")                    # above the max: refused
+        assert r.returncode == 1 and "uclamp" in r.stderr
+        assert uclamp(exe, child.pid, lo, hi).returncode == 0   # the restore of the service
+        assert uclamp(exe, child.pid).stdout.split() == [str(lo), str(hi)]
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_uclamp_usage_and_a_thread_that_is_gone(exe):
+    for args in ((), ("x",), (0,), (1, 2000, "-"), (1, 5), (1, "-1", "-")):
+        r = uclamp(exe, *args)
+        assert r.returncode == 2 and "usage" in r.stderr, args
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    r = uclamp(exe, dead.pid, 0, 1024)
+    assert r.returncode == 1 and r.stdout == ""
+
+
+# ---- `cap`: the clock ceilings of the benchmark (lume-gpu D12, task 1.5) -------------------
+
+def cap_world(tmp_path, dram=True):
+    """RK3326-like sysfs: cpu0 policy, the GPU devfreq and (optionally) the DMC devfreq."""
+    sysd = tmp_path / "sys"
+    cf = sysd / "devices/system/cpu/cpu0/cpufreq"
+    cf.mkdir(parents=True)
+    for k, v in {"scaling_max_freq": "1296000", "cpuinfo_max_freq": "1296000",
+                 "cpuinfo_min_freq": "408000", "scaling_min_freq": "408000"}.items():
+        (cf / k).write_text(v + "\n")
+    devs = {"ff400000.gpu": ("200000000 300000000 400000000 480000000", "480000000")}
+    if dram:
+        devs["dmc"] = ("328000000 528000000 666000000 786000000", "786000000")
+    for name, (table, mx) in devs.items():
+        d = sysd / "class/devfreq" / name
+        d.mkdir(parents=True)
+        (d / "available_frequencies").write_text(table + "\n")
+        (d / "max_freq").write_text(mx + "\n")
+        (d / "min_freq").write_text(table.split()[0] + "\n")
+    return sysd
+
+
+def cap(exe, sysd, *args):
+    return subprocess.run([str(exe), "cap", "--sys", str(sysd), *args], capture_output=True,
+                          text=True, timeout=5)
+
+
+def test_cap_prints_the_ceilings_and_the_tops(exe, tmp_path):
+    sysd = cap_world(tmp_path)
+    r = cap(exe, sysd)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == ["cpu 1296000 1296000", "gpu 480000000 480000000",
+                                     "dram 786000000 786000000"]
+    sysd2 = cap_world(tmp_path / "b", dram=False)
+    assert cap(exe, sysd2).stdout.splitlines()[2] == "dram - -"
+
+
+def test_cap_writes_only_the_ceilings_and_prints_the_old_values(exe, tmp_path):
+    sysd = cap_world(tmp_path)
+    r = cap(exe, sysd, "cpu=1008000", "gpu=400000000", "dram=-")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[0] == "cpu 1296000 1296000"      # the values before
+    cf = sysd / "devices/system/cpu/cpu0/cpufreq"
+    assert (cf / "scaling_max_freq").read_text().strip() == "1008000"
+    assert (cf / "scaling_min_freq").read_text().strip() == "408000"     # floors untouched
+    gpu = sysd / "class/devfreq/ff400000.gpu"
+    assert (gpu / "max_freq").read_text().strip() == "400000000"
+    assert (gpu / "min_freq").read_text().strip() == "200000000"
+    assert (sysd / "class/devfreq/dmc/max_freq").read_text().strip() == "786000000"
+    assert cap(exe, sysd).stdout.splitlines()[:2] == ["cpu 1008000 1296000",
+                                                      "gpu 400000000 480000000"]
+
+
+@pytest.mark.parametrize("args", [("cpu=1416000",), ("gpu=100000000",), ("cpu=1008000",
+                                                                         "dram=900000000")])
+def test_cap_refuses_outside_the_table_and_changes_nothing(exe, tmp_path, args):
+    sysd = cap_world(tmp_path)
+    r = cap(exe, sysd, *args)
+    assert r.returncode == 3 and "outside the table" in r.stderr
+    cf = sysd / "devices/system/cpu/cpu0/cpufreq"
+    assert (cf / "scaling_max_freq").read_text().strip() == "1296000"
+    assert (sysd / "class/devfreq/ff400000.gpu/max_freq").read_text().strip() == "480000000"
+
+
+def test_cap_refuses_a_missing_resource_and_bad_usage(exe, tmp_path):
+    sysd = cap_world(tmp_path, dram=False)
+    r = cap(exe, sysd, "dram=528000000")
+    assert r.returncode == 3 and "no dram clock" in r.stderr
+    for args in (("x",), ("cpu",), ("cpu=",), ("cpu=0",), ("cpu=12a",), ("vpu=1",)):
+        r = cap(exe, sysd, *args)
+        assert r.returncode == 2 and "usage" in r.stderr, args
+
+
 def test_aport_lists_and_checksum():
     apkbuild = (APORT / "APKBUILD").read_text()
     assert re.search(r'^arch="x86_64 armv7 aarch64"$', apkbuild, re.M)

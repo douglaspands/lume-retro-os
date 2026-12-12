@@ -10,7 +10,9 @@ eudev
 eudev-openrc
 tzdata
 
-# Vídeo (KMS/DRM + GLES)
+# Video (KMS/DRM + GLES): the project's Mesa on every target (aports/mesa, lume-gpu D2): lima
+# on the GA36, panfrost on the R36S, llvmpipe and virgl on the vm; no LLVM on the consoles. The
+# R36S's Vulkan driver (mesa-vulkan-panfrost) is in board/r36s/hw-packages.txt
 mesa-dri-gallium
 mesa-egl
 mesa-gles
@@ -145,8 +147,22 @@ libretro-mame2003-plus
 # <core>_lume. For x86_64 they are the upstream build (the vm is out of the build cycle). The
 # other _lume aports (even or slower, docs/tuning/ga36.md) stay in aports/ out of the image.
 libretro-snes9x2005-plus-lume
+# The recompiler builds (lume-gpu 5.11, measured on the GA36 2026-12-07): the 32X's SH-2
+# dynarec takes the first 32X test game from 38.7% to full speed (1200 -> 912 MHz), the GBA's
+# ARM dynarec keeps full speed at 600 MHz instead of 874; the upstream cores stay as alternatives
+libretro-picodrive-lume
+libretro-gpsp-lume
 libretro-genesis-plus-gx-lume
 libretro-pcsx-rearmed-lume
+# fbneo with PGO (lume-gpu 5.8, the user, 2026-12-07): the profile of GA36 training runs takes the
+# two arcade games still under full speed from 73.7% to 78.9% and from 79.0% to 80.9%; offered
+# before fbneo wherever fbneo is (the upstream fbneo stays, the CPS-3 default); on the R36S it is
+# the plain _lume build until its own training
+libretro-fbneo-pgo-lume
+# mame2003_plus with PGO (lume-gpu 5.8, the user, 2026-12-12): 95.5% -> 99.0% on the GA36 arcade
+# game under full speed; offered before mame2003_plus in the arcade folder (the upstream build
+# stays); on the R36S the plain _lume build until its own training
+libretro-mame2003-plus-pgo-lume
 
 # Atari 2600 (game-experience-tuning 16.3, P-132, the user, 2026-11-23): the CPU-flag build is
 # the default of the system and the upstream build the alternative, so both are in the image

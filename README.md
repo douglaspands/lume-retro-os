@@ -535,7 +535,8 @@ repositório, com o crédito no lugar:
   completo `fbalpha2012` (`libretro/fbalpha2012`) é o core padrão do Arcade, do CPS-1, do
   CPS-2 e do Neo Geo.
 - **MAME 2003-Plus** (da equipe do MAME e do mame2003-plus do libretro): o core
-  `mame2003_plus` é a alternativa da pasta de arcade.
+  `mame2003_plus` é a alternativa da pasta de arcade, oferecido também como
+  `mame2003_plus_pgo_lume`, o mesmo fonte compilado pelo Lume com otimização guiada por perfil.
 
 ## Licença
 

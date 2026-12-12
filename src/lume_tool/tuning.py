@@ -109,6 +109,10 @@ KEY_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$")
 VALUE_RE = re.compile(r"^[A-Za-z0-9_.+:%() -]{0,40}$")
 CHANGE_SEP = "; "
 PROCESSES = ("retroarch", "love")
+# the allocator A/B (lume-gpu 5.3/5.12) and the Mesa A/B (another Mesa unpacked under
+# /storage/.lume-test/mesa-alt): the values the frontends accept in the run-scoped file
+PRELOADS = ("", "mimalloc", "mesa-alt")
+PRELOAD_FILE = "/run/lume/bench/preload"
 BASELINE = "baseline"
 
 
@@ -125,13 +129,16 @@ class Variant:
     options: tuple[tuple[str, str], ...] = ()     # core options for the user's .opt
     core: str | None = None                       # another core for this game (task 10.2)
     env: tuple[tuple[str, str], ...] = ()         # [runner.env] of a native runner (task 7.4)
+    preload: str = ""                             # bench preload of the frontend (lume-gpu 5.12)
 
     def change(self) -> str:
         """The change as written in the report: `ra:key=value; opt:key=value`,
-        `env:NAME=value` or `core:<name>`."""
+        `env:NAME=value`, `preload:<lib>` or `core:<name>`."""
         parts = [f"ra:{k}={v}" for k, v in self.retroarch]
         parts += [f"opt:{k}={v}" for k, v in self.options]
         parts += [f"env:{k}={v}" for k, v in self.env]
+        if self.preload:
+            parts.append(f"preload:{self.preload}")
         if self.core:
             parts.append(f"core:{self.core}")
         return CHANGE_SEP.join(parts) or "-"
@@ -218,10 +225,13 @@ def validate_plan(data: dict) -> Plan:
             vw = f"{where} variant {j}"
             if not isinstance(v, dict):
                 raise TuningError(f"{vw}: must be a table")
-            unknown = set(v) - {"name", "retroarch", "options", "core", "env"}
+            unknown = set(v) - {"name", "retroarch", "options", "core", "env", "preload"}
             if unknown:
                 raise TuningError(f"{vw}: unknown field(s): {', '.join(sorted(unknown))}")
             env = _pairs(v.get("env"), f"{vw} env")
+            preload = v.get("preload", "")
+            if preload not in PRELOADS:
+                raise TuningError(f"{vw}: preload must be one of {', '.join(PRELOADS)}")
             alt = v.get("core")
             if alt is not None:
                 alt = _ident(alt, f"{vw} core", CORE_RE)
@@ -235,15 +245,17 @@ def validate_plan(data: dict) -> Plan:
                 raise TuningError(f"{vw}: a core variant changes only the core")
             if alt == core:
                 raise TuningError(f"{vw}: core {alt} is already the default of this entry")
-            if not ra and not opts and alt is None and not env:
+            if alt is not None and preload:
+                raise TuningError(f"{vw}: a core variant changes only the core")
+            if not ra and not opts and alt is None and not env and not preload:
                 raise TuningError(f"{vw}: a variant changes at least one key, option, "
-                                  f"variable or core")
+                                  f"variable, preload or core")
             # a native runner (LÖVE) takes only environment variables; RetroArch never does
             if process != "retroarch" and (ra or opts or alt is not None):
                 raise TuningError(f"{vw}: the {process} runner takes only `env` variants")
             if process == "retroarch" and env:
                 raise TuningError(f"{vw}: `env` is for a native runner (process = \"love\")")
-            variants.append(Variant(name, ra, opts, alt, env))
+            variants.append(Variant(name, ra, opts, alt, env, preload))
         if variants and any(v.core for v in variants) and not all(v.core for v in variants):
             raise TuningError(f"{where}: core variants and key/option variants go in separate "
                               f"entries")
@@ -364,7 +376,7 @@ def format_sequences(seqs: list[Sequence], console: str, warmup: int = WARMUP_S,
             elif r.variant:
                 what = f"apply {r.variant.change()}; open"
             elif c.compares_cores:
-                what = f"default core {c.core} (per-game options cleared); open"
+                what = f"core {c.core} for this game only (launcher per-game option); open"
             else:
                 what = "configuration as is; open"
             lines.append(f"   {r.label}: {what}; wait {warmup} s; measure "
@@ -442,7 +454,7 @@ def restore_command(keep: bool = True, keep_runner: bool = False) -> str:
             f"for pf in {SAVE_DIR}/*.path; do [ -f \"$pf\" ] || continue; {skip}"
             "t=${pf%.path}; read -r f < \"$pf\"; [ -n \"$f\" ] || continue; "
             "if [ -f \"$t\" ]; then cp -p \"$t\" \"$f\"; else rm -f \"$f\"; fi; "
-            f"done; {end}fi; {tail}")
+            f"done; {end}fi; {tail}rm -f {PRELOAD_FILE}; ")
 
 
 # --- core comparison (task 10.2) --------------------------------------------------------
@@ -539,6 +551,11 @@ def apply_command(core: str, variant: Variant) -> str:
             "chown game:game \"$opt\" 2>/dev/null; ")
     if variant.env:
         parts.append(_runner_env(variant.env))
+    if variant.preload:
+        # the run-scoped switch the frontends read (ppsspp-run, frontends/retroarch); every
+        # restore removes it, so only this B run has it
+        parts.append(f"mkdir -p {PRELOAD_FILE.rsplit('/', 1)[0]}; "
+                     f"echo {shlex.quote(variant.preload)} > {PRELOAD_FILE}; ")
     return "".join(parts) + "echo applied"
 
 
@@ -1044,6 +1061,11 @@ def check_row_privacy(row: Row) -> None:
             kind, _, kv = tok.partition(":")
             if kind == "core":
                 _ident(kv, "change core", CORE_RE)
+                continue
+            if kind == "preload":
+                if kv not in PRELOADS or not kv:
+                    raise TuningError(f"change {tok!r}: preload must be one of "
+                                      f"{', '.join(p for p in PRELOADS if p)}")
                 continue
             k, eq, v = kv.partition("=")
             if kind not in ("ra", "opt", "env") or not eq:

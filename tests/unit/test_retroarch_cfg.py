@@ -254,6 +254,8 @@ echo "$@"
 echo "defaults=$LUME_RETROARCH_DEFAULTS"
 echo "quit=$LUME_RETROARCH_QUIT"
 echo "alsa=${ALSA_CONFIG_PATH:-unset}"
+echo "preload=${LD_PRELOAD:-}"
+echo "libpath=${LD_LIBRARY_PATH:-} gbm=${GBM_BACKENDS_PATH:-}"
 cfg=$(echo "$@" | sed 's/.*--config \\([^ ]*\\).*/\\1/')
 grep -E '^(aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core|lume_menu_lock|lume_language_from_launcher|notification_show_[a-z_]+) ' "$cfg" | sed 's/^/during: /'
 # what RetroArch does with -e: the slot becomes the current one, saved with the config
@@ -314,6 +316,42 @@ def _frontend(tmp_path, board: str | None, user_cfg: str | None = None, extra: s
                        check=check)
     defaults = run_dir / "retroarch-defaults.cfg"
     return r.stdout, cfg.read_text(), defaults.read_text() if defaults.exists() else None
+
+
+def test_frontend_preloads_mimalloc_only_for_the_bench(tmp_path):
+    # lume-gpu 5.3/5.12: the allocator A/B of the RetroArch cores (arcade), as in ppsspp-run
+    lib = tmp_path / "libmimalloc.so"
+    switch = tmp_path / "bench-preload"
+    env = {"LUME_MIMALLOC_LIB": str(lib), "LUME_BENCH_PRELOAD_FILE": str(switch)}
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra=env)
+    assert "preload=\n" in out                       # a normal launch: nothing
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra={**env, "LUME_BENCH_PRELOAD": "mimalloc"})
+    assert "preload=\n" in out                       # the switch without the library
+    lib.write_text("x")
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra={**env, "LUME_BENCH_PRELOAD": "mimalloc"})
+    assert f"preload={lib}\n" in out
+    switch.write_text("mimalloc\n")                  # the run-scoped file
+    out, _, _ = _frontend(tmp_path, "r36s", env_extra=env)
+    assert f"preload={lib}\n" in out
+    switch.write_text("jemalloc\n")                  # any other value is not a switch
+    out, _, _ = _frontend(tmp_path, "r36s", env_extra=env)
+    assert "preload=\n" in out
+
+
+def test_frontend_points_at_another_mesa_only_for_the_bench(tmp_path):
+    # lume-gpu: the A/B of the image's Mesa against another build (Alpine's), per game run
+    alt = tmp_path / "mesa-alt"
+    switch = tmp_path / "bench-preload"
+    env = {"LUME_BENCH_MESA_DIR": str(alt), "LUME_BENCH_PRELOAD_FILE": str(switch)}
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra=env)
+    assert "libpath= gbm=\n" in out                  # a normal launch: the image's Mesa
+    switch.write_text("mesa-alt\n")
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra=env)
+    assert "libpath= gbm=\n" in out                  # the switch without the folder
+    (alt / "lib/gbm").mkdir(parents=True)
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra=env)
+    assert f"libpath={alt}/lib gbm={alt}/lib/gbm\n" in out
+    assert "preload=\n" in out                       # and no allocator preload with it
 
 
 def test_frontend_writes_fixed_keys_into_the_user_config_without_appendconfig(tmp_path):

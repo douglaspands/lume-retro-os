@@ -1,13 +1,15 @@
 """game-experience-tuning 11.1: the `_lume` builds of the cores (lume_tool.cores_lume)."""
 
+import hashlib
 import re
 import stat
 import subprocess
+import tarfile
 
 import pytest
 
 from lume_tool import cores_lume as cl
-from lume_tool.packages import aport_arches, local_aports
+from lume_tool.packages import aport_arches, builds_for, local_aports
 from lume_tool.paths import REPO_ROOT
 from lume_tool.targets import get_target
 
@@ -15,10 +17,21 @@ ARMV7 = "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
 AARCH64 = "-mcpu=cortex-a35"
 DISTRO = "-Os -fstack-clash-protection"
 
-PLAIN = [v for v in cl.VARIANTS if not v.cyclone]
+LTO_FLAGS = "-flto=auto"
+
+PLAIN = [v for v in cl.VARIANTS if not v.cyclone and not v.lto and not v.pgo and not v.pgo_gen]
 CYCLONE = [v for v in cl.VARIANTS if v.cyclone]
+LTO = [v for v in cl.VARIANTS if v.lto]
+PGO = [v for v in cl.VARIANTS if v.pgo]
+PGO_GEN = [v for v in cl.VARIANTS if v.pgo_gen]
+
+
+def _pgo_files(v) -> list[str]:
+    return [cl.pgo_profile_name(v.upstream, a) for a in cl.PGO_PROFILES[v.upstream]] if v.pgo else []
 PLAIN_IDS = [v.package for v in PLAIN]
 CYCLONE_IDS = [v.package for v in CYCLONE]
+LTO_IDS = [v.package for v in LTO]
+ALL_IDS = [v.package for v in cl.VARIANTS]
 
 INFO = ('display_name = "Nintendo - NES (FCEUmm)"\ncorename = "FCEUmm"\n'
         'supported_extensions = "nes|fds"\n')
@@ -58,7 +71,8 @@ def test_every_core_of_the_image_has_a_lume_build():
              if p.startswith("libretro-") and p != "libretro-core-info"]
     # each core of the image in one build only: the upstream one or its adopted _lume (Stella
     # has both, the upstream one as the alternative core until the A/B of 16.4)
-    bases = [p.removesuffix("-lume") for p in image]
+    # (an adopted PGO build, -pgo-lume, counts as a build of its upstream core too)
+    bases = [p.removesuffix("-lume").removesuffix("-pgo") for p in image]
     assert sorted(b for b in set(bases) if bases.count(b) > 1) == sorted(cl.UPSTREAM_ALSO_IN_IMAGE)
     assert set(bases) <= {v.upstream for v in PLAIN}
     assert {p for p in image if p.endswith("-lume")} == set(cl.ADOPTED)
@@ -70,7 +84,7 @@ def test_generated_aports_are_up_to_date():
     assert [str(p.relative_to(REPO_ROOT)) for p in cl.stale()] == []
 
 
-@pytest.mark.parametrize("v", cl.VARIANTS, ids=PLAIN_IDS + CYCLONE_IDS)
+@pytest.mark.parametrize("v", cl.VARIANTS, ids=ALL_IDS)
 def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
     generated = cl.target_path(v).read_text()
     upstream = _upstream(v)
@@ -79,7 +93,7 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
     body = re.sub(r"\n# --- Lume build.*?(?=\nsha512sums=)", "", body, flags=re.S)
     body = body.replace(f"pkgname={v.package}", f"pkgname={v.upstream}", 1)
     body = body.replace(f" ({v.label} build)\"", "\"", 1)
-    arch = "" if v.package in cl.SUSPENDED else v.arch
+    arch = cl.variant_arch(v, upstream)
     if arch is not None:
         body = body.replace(f'arch="{arch}"', f'arch="{_arch(upstream)}"', 1)
     body = body.replace(" libretro-core-info binutils\"", "\"", 1)
@@ -87,16 +101,23 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
     body = body.replace("_upstream_build() {", "build() {", 1)
     body = body.replace("_upstream_package() {", "package() {", 1)
     body = body.replace(f"  {v.package}-", f"  {v.upstream}-")
+    # the PGO variant adds its profiles to the sources and the checksums (lume-gpu 5.8)
+    if v.pgo:
+        names = _pgo_files(v)
+        body = body.replace("".join(f"\n\t{n}" for n in names) + '\n\t"', '"', 1)
+        body = re.sub(r"^[0-9a-f]{128}  (" + "|".join(map(re.escape, names)) + r")\n", "",
+                      body, flags=re.M)
     # (the blank lines before the checksums are the only thing the generator normalises)
     assert re.sub(r"\n+sha512sums=", "\nsha512sums=", body) == \
         re.sub(r"\n+sha512sums=", "\nsha512sums=", upstream)
 
 
-@pytest.mark.parametrize("v", cl.VARIANTS, ids=PLAIN_IDS + CYCLONE_IDS)
+@pytest.mark.parametrize("v", cl.VARIANTS, ids=ALL_IDS)
 def test_names_end_in_lume(v):
     text = cl.target_path(v).read_text()
     core = cl.core_id(_upstream(v))
-    ident = core + ("_cyclone" if v.cyclone else "") + "_lume"
+    ident = (core + ("_cyclone" if v.cyclone else "") + ("_lto" if v.lto else "")
+             + ("_pgo" if v.pgo else "") + ("_pgogen" if v.pgo_gen else "") + "_lume")
     assert re.search(rf"^pkgname={re.escape(v.package)}$", text, re.M)
     assert f'_lume_id="{ident}"' in text and f'_lume_core="{core}"' in text
     assert cl.lume_id(v) == ident
@@ -105,28 +126,38 @@ def test_names_end_in_lume(v):
     # the checksums follow the source file names (the downloads carry the package name, the
     # local patches keep theirs); the hashes are the upstream ones, so the files are too
     up, sums = _sums(_upstream(v)), _sums(text)
-    assert [h for h, _ in sums] == [h for h, _ in up]
-    local = cl.local_sources(v)
+    profiles = _pgo_files(v)
+    assert [h for h, n in sums if n not in profiles] == [h for h, _ in up]
+    # a PGO profile is pinned by the checksum of the file in aports/_pgo
+    for h, n in sums:
+        if n in profiles:
+            assert h == hashlib.sha512((cl.PGO_DIR / n).read_bytes()).hexdigest(), n
+    local = cl.local_sources(v) + profiles
     assert all(n.startswith(v.package + "-") for _, n in sums if n not in local)
     assert [n for _, n in sums if n in local] == local
     assert re.search(r'^source="\$pkgname-\$(_commit|pkgver)\.tar\.(gz|xz)::', text, re.M)
 
 
-@pytest.mark.parametrize("v", cl.VARIANTS, ids=PLAIN_IDS + CYCLONE_IDS)
+@pytest.mark.parametrize("v", cl.VARIANTS, ids=ALL_IDS)
 def test_local_sources_are_copied_unchanged(v):
     # abuild reads only the folder of the generated aport: its patches are byte copies
     for name in cl.local_sources(v):
         src = cl.upstream_path(v.upstream).parent / name
         dst = cl.target_path(v).parent / name
         assert dst.read_bytes() == src.read_bytes(), name
+    # the PGO profiles too, byte copies of aports/_pgo
+    for name in _pgo_files(v):
+        assert (cl.target_path(v).parent / name).read_bytes() == (cl.PGO_DIR / name).read_bytes()
     # and nothing else lives in the generated folder
     files = sorted(p.name for p in cl.target_path(v).parent.iterdir())
-    assert files == sorted(["APKBUILD", *cl.local_sources(v)])
+    assert files == sorted(["APKBUILD", *cl.local_sources(v), *_pgo_files(v)])
 
 
 def test_flags_per_architecture():
     assert cl.FLAGS == {"armv7": ARMV7, "aarch64": AARCH64, "x86_64": ""}
     assert not re.search(r"-Ofast|-flto|-O\d", ARMV7 + " " + AARCH64)
+    # LTO lives apart from the CPU flags, for the LTO variant only (lume-gpu 5.2)
+    assert cl.LTO_FLAGS == LTO_FLAGS and cl.LTO_ARCHES == ("armv7", "aarch64")
 
 
 def test_upstream_cflags_are_covered_by_the_lume_flags():
@@ -183,9 +214,187 @@ def test_flags_reach_make_and_nothing_else_changes(tmp_path, v, carch, flags):
         rest = got[len(base) + len(expected):]
         assert not [f for f in rest if f.startswith(("-O", "-flto", "-march", "-mtune", "-mfpu", "-mcpu"))]
         assert sum(f.startswith("-mcpu") for f in got) == (1 if expected else 0)
-    # the make command line is the one of the upstream aport (no extra variables)
-    assert args == _run_build(tmp_path, cl.upstream_path(v.upstream), carch)[2]
+    # the make command line is the one of the upstream aport, plus the recompiler variables of
+    # the RECOMPILERS cores (lume-gpu 5.11) and nothing else
+    assert args == _run_build(tmp_path, cl.upstream_path(v.upstream), carch)[2] + \
+        RECOMPILER_ARGS.get(v.upstream, {}).get(carch, [])
     assert not [a for a in args if a.startswith(("CFLAGS=", "CXXFLAGS=", "USE_CYCLONE", "USE_DRZ80", "ARM="))]
+
+
+# --- the PGO variant (lume-gpu 5.8) ---
+
+def test_pgo_variants_only_for_the_cores_with_a_profile():
+    assert [v.upstream for v in PGO] == list(cl.PGO_PROFILES)
+    from lume_tool.packages import is_test_only
+    for v in PGO:
+        assert v.package == v.upstream + "-pgo-lume" and not v.lto and not v.cyclone
+        text = cl.target_path(v).read_text()
+        if v.package in cl.ADOPTED:
+            # adopted: in the image, every architecture of the upstream (the ones without a
+            # profile build the plain _lume flags)
+            assert not is_test_only(cl.target_path(v))
+            assert _arch(text) == _arch(cl.upstream_path(v.upstream).read_text())
+        else:
+            # out of every image build until the A/B adopts it (only `lume pkg` builds it)
+            assert is_test_only(cl.target_path(v))
+            assert _arch(text) == " ".join(cl.PGO_PROFILES[v.upstream])
+        assert f'_lume_pgo_arches="{" ".join(cl.PGO_PROFILES[v.upstream])}"' in text
+        for name in _pgo_files(v):
+            # one top folder pgo-profile-<arch>/ of .gcda files named relative to the build
+            # folder (no absolute, mangled build path left in them)
+            arch = name.removesuffix(".tar.xz").rsplit("-", 1)[1]
+            with tarfile.open(cl.PGO_DIR / name) as tar:
+                names = tar.getnames()
+            assert names and all(n.startswith(f"pgo-profile-{arch}/") for n in names)
+            assert all(n.endswith(".gcda") and "#pgo#" not in n for n in names)
+
+
+@pytest.mark.parametrize("v", PGO, ids=[v.package for v in PGO])
+def test_pgo_build_reads_the_profile_from_any_build_folder(tmp_path, v):
+    arch = cl.PGO_PROFILES[v.upstream][0]
+    src = tmp_path / "src"
+    (src / f"pgo-profile-{arch}").mkdir(parents=True)
+    (src / f"pgo-profile-{arch}" / "a.gcda").write_bytes(b"x")
+    script = (f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n'
+              f'srcdir="{src}"\n. "$1"\nbuild\n')
+    env = {"CARCH": arch, "PATH": f"{_bin(tmp_path)}:/usr/bin:/bin"}
+    out = subprocess.run(["sh", "-c", script, "sh", str(cl.target_path(v))], env=env,
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    cflags = dict(line.split("=", 1) for line in out[-3:])["CFLAGS"].split()
+    builddir = re.search(r'^builddir="\$srcdir/([^"]+)"$', cl.target_path(v).read_text(), re.M)
+    commit = re.search(r'^_commit="([^"]+)"$', cl.target_path(v).read_text(), re.M).group(1)
+    assert f"-fprofile-use={src}/pgo-profile-{arch}" in cflags
+    assert f"-fprofile-prefix-path={src}/" + builddir.group(1).replace("$_commit", commit) in cflags
+    assert {"-fprofile-partial-training", "-fprofile-correction"} <= set(cflags)
+    # the CPU flags still come first, the profile flags after them
+    assert cflags.index("-mcpu=cortex-a7") < cflags.index(f"-fprofile-use={src}/pgo-profile-{arch}")
+    # no profile: the build stops instead of building without it
+    (src / f"pgo-profile-{arch}" / "a.gcda").unlink()
+    bad = subprocess.run(["sh", "-c", "error() { echo \"$@\" >&2; }\n" + script, "sh",
+                          str(cl.target_path(v))], env=env, capture_output=True, text=True)
+    assert bad.returncode != 0 and "no profile" in bad.stderr
+
+
+def test_pgo_training_builds_write_the_profile_named_for_any_build_folder(tmp_path):
+    assert [v.upstream for v in PGO_GEN] == list(cl.PGO_TRAIN)
+    from lume_tool.packages import is_test_only
+    for v in PGO_GEN:
+        assert v.package == v.upstream + "-pgogen-lume" and not v.lto and not v.pgo
+        # a test package, never in an image, built only for the architectures it trains
+        assert is_test_only(cl.target_path(v))
+        assert _arch(cl.target_path(v).read_text()) == " ".join(cl.PGO_TRAIN[v.upstream])
+        arch = cl.PGO_TRAIN[v.upstream][0]
+        script = (f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n'
+                  f'srcdir="{tmp_path}"\n. "$1"\nbuild\n')
+        out = subprocess.run(["sh", "-c", script, "sh", str(cl.target_path(v))],
+                             env={"CARCH": arch, "PATH": f"{_bin(tmp_path)}:/usr/bin:/bin"},
+                             capture_output=True, text=True, check=True).stdout.splitlines()
+        cflags = dict(line.split("=", 1) for line in out[-3:])["CFLAGS"].split()
+        core = cl.core_id(_upstream(v))
+        # the distro flags and the CPU flags of every _lume build first (the official -pgo-lume
+        # build uses the same, so GCC accepts the profile), then the counters
+        base = DISTRO.split() + ARMV7.split()
+        assert cflags[:len(base)] == base
+        assert f"-fprofile-generate={cl.PGO_CARD_DIR}/{core}" in cflags
+        assert any(f.startswith(f"-fprofile-prefix-path={tmp_path}/") for f in cflags)
+
+
+def test_pack_profile_is_reproducible_and_refuses_absolute_names(tmp_path, monkeypatch):
+    monkeypatch.setattr(cl, "PGO_DIR", tmp_path / "_pgo")
+    up = next(iter(cl.PGO_TRAIN))
+    arch = cl.PGO_TRAIN[up][0]
+    d = tmp_path / "gcda"
+    d.mkdir()
+    (d / "src#burn#a.gcda").write_bytes(b"a")
+    (d / "src#burn#b.gcda").write_bytes(b"bb")
+    (d / "notes.txt").write_text("ignored")
+    out = cl.pack_profile(up, arch, d)
+    first = out.read_bytes()
+    assert cl.pack_profile(up, arch, d).read_bytes() == first      # same input, same bytes
+    with tarfile.open(out) as tar:
+        assert tar.getnames() == [f"pgo-profile-{arch}/src#burn#a.gcda",
+                                  f"pgo-profile-{arch}/src#burn#b.gcda"]
+    (d / "#pgo#src#X#c.gcda").write_bytes(b"c")                     # a hand build's name
+    with pytest.raises(cl.CoresLumeError, match="absolute"):
+        cl.pack_profile(up, arch, d)
+    with pytest.raises(cl.CoresLumeError):
+        cl.pack_profile("libretro-fceumm", arch, d)                  # no training build
+
+
+# --- the recompilers (lume-gpu 5.11) ---
+
+# What upstream's own ARM builds set (jni/Android.mk of each core, read in the pinned sources)
+RECOMPILER_ARGS = {
+    "libretro-picodrive": {"armv7": ["use_sh2drc=1"]},
+    "libretro-gpsp": {"armv7": ["HAVE_DYNAREC=1", "CPU_ARCH=arm"],
+                      "aarch64": ["HAVE_DYNAREC=1", "CPU_ARCH=arm64"]},
+}
+RECOMPILER_SYMBOLS = {"libretro-picodrive": "sh2_execute_drc",
+                      "libretro-gpsp": "execute_arm_translate_internal"}
+REC = [v for v in cl.VARIANTS if v.upstream in RECOMPILER_ARGS and not v.cyclone]
+REC_IDS = [v.package for v in REC]
+
+
+def test_recompilers_table():
+    assert {k: dict(r.make_args) for k, r in cl.RECOMPILERS.items()} == {
+        k: {a: " ".join(args) for a, args in d.items()} for k, d in RECOMPILER_ARGS.items()}
+    assert {k: r.symbol for k, r in cl.RECOMPILERS.items()} == RECOMPILER_SYMBOLS
+    # the _lume build and its LTO variant of each, and no other variant
+    assert sorted(REC_IDS) == sorted(
+        f"{u}{s}-lume" for u in RECOMPILER_ARGS for s in ("", "-lto"))
+    assert [v.package for v in cl.VARIANTS if cl.recompiler(v)] == REC_IDS
+    # x86_64 keeps the upstream build (gpsp already has its x86 dynarec there)
+    assert not [a for r in cl.RECOMPILERS.values() for a, _ in r.make_args if a == "x86_64"]
+
+
+@pytest.mark.parametrize("v", REC, ids=REC_IDS)
+@pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
+def test_recompiler_variables_reach_make_per_arch(tmp_path, v, carch):
+    if v.lto and carch == "x86_64":
+        pytest.skip("the LTO variant is built for the consoles only")
+    if v.lto:
+        run = _run_lto_build(tmp_path, cl.target_path(v), carch)
+        assert run.returncode == 0, run.stderr
+        args = dict(line.split("=", 1) for line in run.stdout.splitlines()[-3:])["ARGS"].split()
+    else:
+        args = _run_build(tmp_path, cl.target_path(v), carch)[2]
+    upstream = _run_build(tmp_path, cl.upstream_path(v.upstream), carch)[2]
+    assert args == upstream + RECOMPILER_ARGS[v.upstream].get(carch, [])
+
+
+@pytest.mark.parametrize("upstream", sorted(RECOMPILER_ARGS))
+@pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
+def test_upstream_build_stays_without_the_recompiler(tmp_path, upstream, carch):
+    # the baseline the _lume builds are measured against: the upstream make line, untouched
+    args = _run_build(tmp_path, cl.upstream_path(upstream), carch)[2]
+    assert not [a for a in args if a.startswith(("use_sh2drc", "HAVE_DYNAREC", "CPU_ARCH"))]
+    text = _upstream(cl.Variant(upstream))
+    assert not re.search(r"use_sh2drc|HAVE_DYNAREC=|CPU_ARCH=", text.split("build() {", 1)[1])
+
+
+@pytest.mark.parametrize("v", REC, ids=REC_IDS)
+@pytest.mark.parametrize("carch", ["armv7", "aarch64"])
+def test_recompiler_package_needs_the_symbol(tmp_path, v, carch):
+    sym = RECOMPILER_SYMBOLS[v.upstream]
+    run, _ = _package(tmp_path, v, carch, readelf=f"echo '{NEON}'; echo '42: 0 FUNC {sym}'")
+    assert run.returncode == 0, run.stderr
+    (tmp_path / "b").mkdir()
+    # a near name (a prefix of another symbol) does not count
+    run, _ = _package(tmp_path / "b", v, carch, readelf=f"echo '{NEON}'; echo '42: 0 FUNC {sym}_x'")
+    assert run.returncode != 0 and f"{sym} is not in" in run.stderr
+
+
+@pytest.mark.parametrize("v", REC, ids=REC_IDS)
+def test_recompiler_check_not_on_x86_64(tmp_path, v):
+    run, _ = _package(tmp_path, v, "x86_64", readelf="echo")
+    assert run.returncode == 0, run.stderr
+
+
+@pytest.mark.parametrize("v", [v for v in cl.VARIANTS if v not in REC],
+                         ids=[v.package for v in cl.VARIANTS if v not in REC])
+def test_no_recompiler_block_in_the_other_builds(v):
+    text = cl.target_path(v).read_text()
+    assert "_lume_make" not in text and "the recompiler is off" not in text
 
 
 @pytest.mark.parametrize("v", CYCLONE, ids=CYCLONE_IDS)
@@ -200,6 +409,86 @@ def test_cyclone_builds_pass_the_assembly_cpu_cores(tmp_path, v):
         "USE_CYCLONE=1", "USE_DRZ80=1"]
     # a suspended variant is not built (arch=""), the others only on armv7
     assert aport_arches(cl.target_path(v)) == ([] if v.package in cl.SUSPENDED else ["armv7"])
+
+
+# --- the LTO variants (lume-gpu 5.2) ---
+
+def _run_lto_build(tmp_path, apkbuild, carch, lto_objects=True):
+    """build() of an LTO variant in a fake build folder with one object, the fake make and a
+    fake readelf that shows LTO sections or not; returns the process."""
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "obj").mkdir()
+    (work / "obj" / "core.o").write_text("o")
+    section = "  [ 5] .gnu.lto_.symtab.0 PROGBITS" if lto_objects else "  [ 1] .text PROGBITS"
+    bindir = _bin(tmp_path, readelf=f"echo '{section}'")
+    script = (f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n'
+              'error() { echo "error: $*" >&2; }\n. "$1"\nbuild\n')
+    return subprocess.run(["sh", "-c", script, "sh", str(apkbuild)], cwd=work,
+                          env={"CARCH": carch, "PATH": f"{bindir}:/usr/bin:/bin"},
+                          capture_output=True, text=True)
+
+
+def test_every_plain_lume_build_has_one_lto_variant():
+    assert [v.upstream for v in LTO] == [v.upstream for v in PLAIN]
+    assert all(v.label == "Lume, LTO" and not v.cyclone and not v.make_args for v in LTO)
+    assert LTO_IDS == [p.removesuffix("-lume") + "-lto-lume" for p in PLAIN_IDS]
+    # none of the suspended Cyclone builds gets one
+    assert not [v for v in LTO if v.package in cl.SUSPENDED]
+
+
+@pytest.mark.parametrize("v", LTO, ids=LTO_IDS)
+@pytest.mark.parametrize("carch,flags", [("armv7", ARMV7), ("aarch64", AARCH64)])
+def test_lto_variant_adds_lto_and_nothing_else(tmp_path, v, carch, flags):
+    run = _run_lto_build(tmp_path, cl.target_path(v), carch)
+    assert run.returncode == 0, run.stderr
+    got = dict(line.split("=", 1) for line in run.stdout.splitlines()[-3:])
+    plain = next(p for p in PLAIN if p.upstream == v.upstream)
+    want_c, want_cxx, want_args = _run_build(tmp_path, cl.target_path(plain), carch)
+    # the flags of the _lume build without LTO, with LTO_FLAGS once, right after the CPU flags
+    # (an upstream aport may add its own warning flags after them); the LTO_FAT cores get fat
+    # objects too, and nothing else
+    at = len(DISTRO.split()) + len(flags.split())
+    added = cl.lto_flags(v).split()
+    assert added == [LTO_FLAGS] + ([cl.LTO_FAT_FLAGS] if v.upstream in cl.LTO_FAT else [])
+    for key, want in (("CFLAGS", want_c), ("CXXFLAGS", want_cxx)):
+        assert got[key].split() == want[:at] + added + want[at:], key
+        assert sum(f.startswith("-flto") for f in got[key].split()) == 1, key
+    assert got["ARGS"].split() == want_args
+
+
+@pytest.mark.parametrize("v", LTO, ids=LTO_IDS)
+def test_lto_variant_fails_without_lto_bytecode(tmp_path, v):
+    run = _run_lto_build(tmp_path, cl.target_path(v), "aarch64", lto_objects=False)
+    assert run.returncode != 0 and "no LTO bytecode" in run.stderr
+
+
+@pytest.mark.parametrize("v", PLAIN + CYCLONE, ids=PLAIN_IDS + CYCLONE_IDS)
+def test_lto_only_in_the_lto_variant(v):
+    # the _lume build stays the one measured so far: no LTO flag of the generator in it
+    text = cl.target_path(v).read_text()
+    block = text.split("\n# --- Lume build", 1)[1]
+    code = "\n".join(line.split("#", 1)[0] for line in block.splitlines())
+    assert "-flto" not in code and "_lto" not in code
+
+
+def test_load_cores_covers_the_lto_variants():
+    # tests/cores/load_cores.sh loads every LTO variant in an armv7 or aarch64 container
+    text = (REPO_ROOT / "tests/cores/load_cores.sh").read_text()
+    listed = re.search(r'^LTO_CORES="([^"]*)"$', text, re.M).group(1).split()
+    assert ["libretro-" + c for c in listed] == LTO_IDS
+    assert re.search(r'^armv7\|aarch64\) CORES="\$CORES \$LTO_CORES" ;;$', text, re.M)
+
+
+@pytest.mark.parametrize("v", LTO, ids=LTO_IDS)
+def test_lto_variant_is_built_for_the_consoles_only(v):
+    # the consoles the upstream aport builds for; never the vm (x86_64) and never the image
+    assert aport_arches(cl.target_path(v)) == [
+        a for a in ("armv7", "aarch64") if builds_for(cl.upstream_path(v.upstream), a)]
+    lists = [REPO_ROOT / "rootfs/packages.txt",
+             *sorted((REPO_ROOT / "board").glob("*/hw-packages.txt"))]
+    assert not [p for p in lists if v.package in _lines(p)]
+    assert v.package not in cl.ADOPTED
 
 
 # --- package(): library and info file ---
@@ -295,6 +584,8 @@ def test_arch_and_placement_in_the_lists():
         # the Cyclone builds only for the GA36, and not at all while suspended
         assert all((v.package in names) is (t == "ga36" and v.package not in cl.SUSPENDED)
                    for v in CYCLONE), t
+        # the LTO variants for both consoles, never for the vm
+        assert all((v.package in names) is (t != "vm") for v in LTO), t
     # the upstream copies of the Alpine cores are not aports
     assert not [n for n in local_aports() if n.startswith("_")]
 

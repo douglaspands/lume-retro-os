@@ -1,17 +1,40 @@
-# Baseado em main/mesa do Alpine v3.24 (David Heidelberg, team/alpine-desktop).
-# Só para a VM (x86_64): o Mesa do Alpine não compila o driver virgl, e sem ele o
-# RetroArch da VM desenha por software (llvmpipe). Esta variante enxuta tem só os
-# drivers llvmpipe e virgl e os subpacotes que a imagem usa (mesa, -dri-gallium, -egl,
-# -gbm, -gles). Nos consoles fica o Mesa do Alpine (lima e panfrost).
-# pkgrel alto para o repositório local vencer o pacote do Alpine.
+# Lume Retro OS Mesa, based on Alpine v3.24 main/mesa (David Heidelberg, team/alpine-desktop).
+# One aport for the three targets (lume-gpu D2), the drivers chosen per architecture:
+#   x86_64 (vm): llvmpipe and virgl, with LLVM (Alpine's Mesa has no virgl build, and without
+#     it the vm's RetroArch draws in software); unchanged since the vm-only aport
+#   armv7 (GA36): lima (kmsro comes with it), OpenGL ES 2; no Vulkan driver (the Mali-400 has
+#     no Vulkan) and no LLVM
+#   aarch64 (R36S): panfrost (and kmsro) for OpenGL ES and PanVK for Vulkan; no LLVM in any
+#     installed file
+# Only the subpackages the images use: mesa, -dri-gallium, -egl, -gles, -gbm, and on aarch64
+# -vulkan-panfrost; plus -dev (headers, pkg-config files, .so links), a build dependency of
+# RetroArch, PPSSPP and the N64 cores that never goes to an image: without it abuild leaves
+# the .pc files in mesa and pulls libdrm-dev, linux-headers and pkgconf into the base slot.
+# Without LLVM the consoles lose the 26.5 MB of libLLVM that Alpine's Mesa mapped in every
+# GL program (P-59).
+#
+# panfrost and PanVK precompile internal OpenCL C shaders with mesa_clc, vtn_bindgen2 and
+# panfrost_compile, which link LLVM and clang (Mesa: "CLC requires LLVM"). On aarch64 those
+# three programs are built first, from the same patched tree, in their own build folder
+# (output-clc), and the real build takes them as system programs (-Dmesa-clc=system,
+# -Dprecomp-compiler=system) with -Dllvm=disabled: LLVM is only a build dependency there,
+# the same split as the glibc base (psp-n64-portmaster D4, lume_tool/glibc_base.py).
+#
+# Upstream stays pinned: the release tarball and its sha512, Alpine's patches, then the
+# project's lume-gpu-NNNN-<subject>.patch series in order (the glibc base applies the same
+# series to the same tarball). pkgrel above Alpine's so the local repository wins.
 pkgname=mesa
 pkgver=26.1.6
-pkgrel=100
-pkgdesc="Mesa DRI OpenGL library (llvmpipe + virgl, VM do Lume Retro OS)"
+pkgrel=101
+pkgdesc="Mesa DRI OpenGL library (Lume Retro OS: lima, panfrost and PanVK, virgl on the vm)"
 url="https://www.mesa3d.org"
-arch="x86_64"
+arch="x86_64 armv7 aarch64"
 license="MIT AND SGI-B-2.0 AND BSL-1.0"
+# -dev first: its default split takes the unversioned .so links before egl() and gles()
+# move libEGL.so* and libGLES*.so*
+depends_dev="libdrm-dev"
 subpackages="
+	$pkgname-dev
 	$pkgname-dri-gallium:_gallium
 	$pkgname-egl
 	$pkgname-gles
@@ -31,7 +54,6 @@ makedepends="
 	glslang-dev
 	libdisplay-info-dev
 	libxml2-dev
-	llvm$_llvmver-dev
 	meson
 	py3-mako
 	py3-packaging
@@ -41,48 +63,114 @@ makedepends="
 	zlib-dev
 	zstd-dev
 	"
+case "$CARCH" in
+x86_64)
+	# llvmpipe
+	makedepends="$makedepends llvm$_llvmver-dev"
+	;;
+aarch64)
+	# build-time only: the host programs that precompile the panfrost OpenCL C shaders
+	makedepends="$makedepends
+		clang$_llvmver-dev
+		libclc-dev
+		llvm$_llvmver-dev
+		spirv-llvm-translator-dev
+		spirv-tools-dev
+		"
+	subpackages="$subpackages $pkgname-vulkan-panfrost:_vulkan_panfrost"
+	;;
+esac
 source="https://mesa.freedesktop.org/archive/mesa-${pkgver/_/-}.tar.xz
 	23575.patch
 	riscv64-tls.patch
 	llvm22-armhf.patch
+	lume-gpu-0001-panvk-display-device-for-khr-display.patch
 	"
 builddir="$srcdir/mesa-${pkgver/_/-}"
 options="!check"
 
 _dri_driverdir=/usr/lib/dri
+# aarch64: the host programs of the precompiled shaders, built in output-clc (see the header)
+_clc_targets="src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/panfrost/clc/panfrost_compile"
+_clc_bin="$srcdir/clc-bin"
+
+# meson options of the build that is packaged, per architecture
+_mesa_options() {
+	echo "-Db_ndebug=true -Db_lto=false -Dallow-kcmp=enabled -Dexpat=enabled"
+	echo "-Dshader-cache=enabled -Dxmlconfig=enabled -Dzstd=enabled -Dbackend_max_links=2"
+	echo "-Dbuild-tests=false -Ddri-drivers-path=$_dri_driverdir -Dplatforms= -Dgbm=enabled"
+	echo "-Dglx=disabled -Dopengl=true -Dgles1=disabled -Dgles2=enabled -Degl=enabled"
+	echo "-Dgallium-rusticl=false -Dgallium-va=disabled -Dvideo-codecs="
+	case "$CARCH" in
+	x86_64)
+		echo "-Dgallium-drivers=llvmpipe,virgl -Dvulkan-drivers="
+		echo "-Dllvm=enabled -Dshared-llvm=enabled"
+		;;
+	armv7)
+		echo "-Dgallium-drivers=lima -Dvulkan-drivers="
+		echo "-Dllvm=disabled -Dshared-llvm=disabled -Ddraw-use-llvm=false"
+		echo "-Dspirv-tools=disabled"
+		;;
+	aarch64)
+		echo "-Dgallium-drivers=panfrost -Dvulkan-drivers=panfrost -Dvulkan-layers="
+		echo "-Dllvm=disabled -Dshared-llvm=disabled -Ddraw-use-llvm=false"
+		echo "-Dspirv-tools=disabled -Dmesa-clc=system -Dprecomp-compiler=system"
+		;;
+	*)
+		echo "mesa: no driver set for CARCH=$CARCH" >&2
+		return 1
+		;;
+	esac
+}
+
+# meson options of the aarch64 host programs (mesa_clc, vtn_bindgen2, panfrost_compile): the
+# PanVK-only configuration that built them on Alpine aarch64 (the former mesa-panvk-lume)
+_clc_options() {
+	echo "-Db_ndebug=true -Db_lto=false -Dbuild-tests=false"
+	echo "-Dgallium-drivers= -Dvulkan-drivers=panfrost -Dvulkan-layers= -Dplatforms="
+	echo "-Dglx=disabled -Degl=disabled -Dgbm=disabled -Dopengl=false -Dgles1=disabled"
+	echo "-Dgles2=disabled -Dllvm=enabled -Dshared-llvm=enabled -Dmesa-clc=enabled"
+	echo "-Dprecomp-compiler=enabled -Dexpat=enabled -Dxmlconfig=enabled -Dzstd=enabled"
+	echo "-Dvideo-codecs= -Dtools="
+}
+
+_build_clc_programs() {
+	PATH="$PATH:/usr/lib/llvm$_llvmver/bin" \
+	abuild-meson $(_clc_options) . output-clc
+	meson compile -C output-clc $_clc_targets
+	mkdir -p "$_clc_bin"
+	local t
+	for t in $_clc_targets; do
+		ln -sf "$builddir/output-clc/$t" "$_clc_bin/"
+	done
+}
 
 build() {
 	export CFLAGS="$CFLAGS -O2 -g1"
 	export CXXFLAGS="$CXXFLAGS -O2 -g1"
 	export CPPFLAGS="$CPPFLAGS -O2 -g1"
 
+	case "$CARCH" in
+	armv7)
+		# Kept from Alpine's APKBUILD: gnu2 TLS descriptors are broken on 32-bit ARM, see
+		# https://gitlab.alpinelinux.org/alpine/aports/-/issues/14140 and
+		# https://gitlab.freedesktop.org/mesa/mesa/-/issues/13236
+		# Without it Mesa's meson probe picks -mtls-dialect=gnu2 (R_ARM_TLS_DESC), the GL
+		# entry points read a garbage current context and lume-ui dies with SIGBUS on the
+		# GA36 (lume-gpu 3.3/3.5). An -mtls-dialect in CFLAGS also skips that probe.
+		export CFLAGS="$CFLAGS -mtls-dialect=gnu"
+		export CXXFLAGS="$CXXFLAGS -mtls-dialect=gnu"
+		;;
+	esac
+
+	if [ "$CARCH" = aarch64 ]; then
+		_build_clc_programs
+		# meson finds the system mesa_clc, vtn_bindgen2 and panfrost_compile in PATH
+		export PATH="$_clc_bin:$PATH"
+	fi
+
 	PATH="$PATH:/usr/lib/llvm$_llvmver/bin" \
-	abuild-meson \
-		-Db_ndebug=true \
-		-Db_lto=false \
-		-Dallow-kcmp=enabled \
-		-Dexpat=enabled \
-		-Dshader-cache=enabled \
-		-Dxmlconfig=enabled \
-		-Dzstd=enabled \
-		-Dbackend_max_links=2 \
-		-Dbuild-tests=false \
-		-Ddri-drivers-path=$_dri_driverdir \
-		-Dgallium-drivers=llvmpipe,virgl \
-		-Dvulkan-drivers= \
-		-Dplatforms= \
-		-Dllvm=enabled \
-		-Dshared-llvm=enabled \
-		-Dgbm=enabled \
-		-Dglx=disabled \
-		-Dopengl=true \
-		-Dgles1=disabled \
-		-Dgles2=enabled \
-		-Degl=enabled \
-		-Dgallium-rusticl=false \
-		-Dgallium-va=disabled \
-		-Dvideo-codecs= \
-		. output
+	abuild-meson $(_mesa_options) . output
 
 	meson configure --no-pager output
 	meson compile -C output
@@ -90,7 +178,7 @@ build() {
 
 package() {
 	DESTDIR="$pkgdir" meson install --no-rebuild -C output
-	# sem GLX não há libGL útil: a imagem só usa EGL + GLES
+	# no GLX, so no useful libGL: the images only use EGL + GLES
 	rm -f "$pkgdir"/usr/lib/libGL.so*
 }
 
@@ -112,7 +200,7 @@ gbm() {
 	amove usr/lib/libgbm.so.*
 }
 
-# Move os links que apontam para o mesmo arquivo (megadriver) para o subpacote.
+# Move the links that point to the same file (megadriver) to the subpackage.
 _mv_links() {
 	install -d "$subpkgdir"/$1
 	find -L "$pkgdir"/$1 -samefile "$pkgdir"/$1/$2 -print0 \
@@ -120,13 +208,23 @@ _mv_links() {
 }
 
 _gallium() {
-	pkgdesc="Mesa gallium DRI drivers (llvmpipe, virgl)"
+	pkgdesc="Mesa gallium DRI drivers (llvmpipe and virgl, lima, or panfrost)"
 	depends="mesa=$pkgver-r$pkgrel"
 	_mv_links $_dri_driverdir swrast_dri.so
 }
+
+# aarch64 (R36S): PanVK with the KMS device of the display (lume-gpu-0001), and its ICD file
+_vulkan_panfrost() {
+	pkgdesc="Mesa Vulkan driver for the Mali GPUs (PanVK)"
+	depends="mesa=$pkgver-r$pkgrel"
+	amove usr/lib/libvulkan_panfrost.so
+	amove usr/share/vulkan/icd.d/panfrost_icd.*.json
+}
+
 sha512sums="
 6746b73f5b87e8ff3723eee586b4b5f033dbe6d13cd0309d743b7fa484c350268859ec8ff21aadcbca7a04070cdaa7828146dd28dde4b1935bb879891d687f0b  mesa-26.1.6.tar.xz
 91bdda3a4b5906963c8c0053ebb924b952dac3d50e66afee87a7abebf82141426b34dce7e1947fe18c54dedd33537792ec13a94504ff7ad890243507d57fdc88  23575.patch
 ce1887fb7d425b94c375a0547bee40c308809c01f5ce1bcddabcc69a7fcb445efb9d5f5c7bac49b2778ab40687c7bce204d278b0bf028d124c75e59083107fba  riscv64-tls.patch
 689a9f604845e00351e0dc067a0fc2f0c721fb57f3e02431bcb1c338fb31964af74b6725eddea647076e0356161bac403c31cfe09f8dd1ec4fcfd9a06ea097a8  llvm22-armhf.patch
+f906827bfb5a703f0ee294ff23e7af9aa4bfb1fe29a622afca1b7046ef3f8129c57d7473300623e091b5a4144d3a0c6538b015a8ca9abdce4ce81fcf18754292  lume-gpu-0001-panvk-display-device-for-khr-display.patch
 "

@@ -1,0 +1,19 @@
+# lume-gpu: fbneo built with the Cyclone 68000 core (ARM assembly, USE_CYCLONE=1, the setting
+# upstream uses for the Raspberry Pi 2's Cortex-A7) against the image's fbneo and its PGO build,
+# on the arcade games that still hit the CPU limit on the GA36 (68000 boards). A hand build for
+# now (cache/tmp/cyclone/build.sh, the _lume flags, no text relocations), copied to the card;
+# it goes to the cores-lume generator only if it wins.
+#   .venv/bin/python tests/device/tuning_ab.py cyclone-fbneo --console ga36
+description = "fbneo with Cyclone against fbneo and fbneo_pgo_lume"
+consoles = ["ga36"]
+
+[[core]]
+core = "fbneo"
+system = "arcade"
+positions = [1, 2]
+
+[[core.variant]]
+core = "fbneo_pgo_lume"
+
+[[core.variant]]
+core = "fbneo_cyclone_lume"

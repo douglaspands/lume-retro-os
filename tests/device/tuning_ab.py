@@ -46,12 +46,17 @@ import time
 from pathlib import Path
 
 from lume_tool import dev, dev_run, scripts, tuning
+from lume_tool.paths import _main_repo_root
 
 REPO = Path(__file__).resolve().parents[2]
+# the private files live in the MAIN checkout even when this runs from a worktree: the cores
+# section of the report is rebuilt from every result, and a worktree's own results file
+# (only that session's runs) dropped the older rows of the report (lume-gpu, 2026-12-07)
+MAIN = _main_repo_root(REPO)
 PLANS = REPO / "tests" / "device" / "tuning"
 REPORTS = REPO / "docs" / "tuning"
-RESULTS = REPO / "out" / "tuning"                       # private, out of git
-FAMILIES = REPO / "var" / "roms_test" / "families.toml"   # private, kept by the user
+RESULTS = MAIN / "out" / "tuning"                       # private, out of git
+FAMILIES = MAIN / "var" / "roms_test" / "families.toml"   # private, kept by the user
 WATCH_S = 5.0                                           # events polled during a warm-up
 OPEN_TIMEOUT_S = 90.0                                   # the start event of a core run
 
@@ -108,6 +113,12 @@ def open_game(ctx: dev_run.Context, core: tuning.CorePlan) -> None:
     ctx.last_system = core.system
     opened = tuning.started_core(line)
     if core.process == "retroarch" and opened != core.core:
+        # the game is open: close it before stopping, or it stays running and the next
+        # measurement cannot open its game (seen 2026-12-12, a game left open for 19 minutes)
+        try:
+            close_game(ctx)
+        except tuning.TuningError:
+            pass
         raise tuning.TuningError(f"game {core.position} of {core.system} opened with core "
                                  f"{opened}, not {core.core}")
 
@@ -193,19 +204,17 @@ def open_core(ctx: dev_run.Context, core: tuning.CorePlan, expected: str, warmup
 
 def core_run(ctx: dev_run.Context, seq: tuning.Sequence, run: tuning.Run, warmup: int,
              measure: int) -> tuning.RunMetrics:
-    """One run of a core comparison: A in the default core (per-game options cleared), B in
-    the variant's core for this game only. A that does not open is an error of the whole
-    measurement; B that does not open raises NotOpened."""
+    """One run of a core comparison: A in the plan's core, B in the variant's core, each for
+    this game only (the per-game options file holds just this game). The plan's core need not
+    be the system's default: an arcade game whose card choice is fbneo is measured on fbneo,
+    not on the system's fbalpha2012 (lume-gpu 5.2, 2026-12-07). A that does not open is an
+    error of the whole measurement; B that does not open raises NotOpened."""
     core = seq.core
     alt = run.variant.core if run.variant else None
     print(f"  {run.label}: core {alt or core.core}", flush=True)
     ctx.run(tuning.restore_command(keep=True) + "true")
-    if alt:
-        tuning.expect_applied(ctx.run(tuning.game_core_command(core.system, core.position,
-                                                               alt)), "per-game core")
-    else:
-        tuning.expect_applied(ctx.run(tuning.default_core_command(core.system)),
-                              "per-game options")
+    tuning.expect_applied(ctx.run(tuning.game_core_command(core.system, core.position,
+                                                           alt or core.core)), "per-game core")
     try:
         try:
             open_core(ctx, core, alt or core.core, warmup)

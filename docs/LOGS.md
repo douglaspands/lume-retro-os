@@ -128,8 +128,8 @@ Uma linha por evento:
 | `usb` | a porta OTG mudou de estado (`OK otg: <estado>`, com os campos da linha `usb:` do `trace/`); um PC configurou o gadget "Lume" (`OK device: connected`, `udc` em `configured`) e foi desligado (`OK device: disconnected`); a rede `usb0` segue o estado do UDC, não o VBUS: sobe quando o UDC fica `configured` (também ao voltar a `configured`) e cai quando ele sai (`OK network: up on usb0 ...`, `OK network: down on usb0`); VBUS 0 com o UDC ainda `configured` é leitura falsa do PMIC e não derruba a rede (`OK vbus glitch: <fonte>:0 while the UDC is configured, network kept`, e `OK vbus glitch over: ...` quando volta); na VM, sem porta OTG, não há evento |
 | `wifi` | `lume-netd` (launcher-adjustments 6.2, pedidos em [`docs/LAUNCHER.md`](LAUNCHER.md#pedidos-de-wi-fi-interface-congelada-change-launcher-adjustments-62)), **nunca com senha nem nome de rede**: perfis repostos do cartão no início (`OK restored networks=<n> radio=<on\|off>`), arquivos do cartão fora do formato (`FAIL restore: <n> saved network(s) refused`), NetworkManager sem responder no início (`FAIL restore: networkmanager does not answer`); rádio (`OK radio on`, `OK radio off`, e `FAIL radio <on\|off>: state not saved on the card`); `OK connected`, `OK disconnected`, `OK forgot a network`; desde a 6.4, `OK forgot all networks (<n>)`, a leitura do cartão (`OK import: networks=<n>`, `OK import: connected`, `FAIL import: a card file refused (<password|name>)`, `FAIL import: a card file not saved (<motivo>)`) e o WPS (`OK wps started`, `OK wps: network saved`, `FAIL wps: <timeout|refused|cancelled|error>`); falha de um verbo (`FAIL <verbo>: <motivo>`, por exemplo `FAIL connect: auth`), rede conectada mas não gravada (`FAIL connect: not saved on the card`); pedido recusado (`FAIL request refused: <motivo>`); outro nome na pasta (`FAIL refused request: <nome>`, só letras, dígitos, `.`, `_` e `-`, até 32 caracteres) |
 
-| `power` | `lume-power` (game-governor, ver "Energia" abaixo): troca de perfil (`OK profile: <cenário> -> <perfil>`, sem nome de jogo); perfis desligados (`OK disabled: enabled 0`); linha ou perfil recusado (`FAIL <origem>: rejected <tipo> <nome>: <motivo>`, origem `image` ou `card`); arquivo da imagem recusado inteiro (`FAIL image: whole file refused, game_min <khz> is not an OPP (floor <khz>)`); `FAIL image profiles file unreadable`; console sem arquivo de perfis ou sem cpufreq, como a VM (`OK no profiles file for <console>: kernel default`, `OK no cpufreq: kernel default`); escrita no sysfs recusada pelo kernel (`FAIL write <caminho> <valor> failed`); modo manual da medição (`OK manual: <perfil>`, `OK auto`; as trocas nele saem como `profile: <cenário> -> <perfil> (manual)`); aviso de bateria fraca, uma vez por descarga (`OK warning: battery <n>%`); desligamento por bateria crítica, com a carga, a tensão lida e a estimada em repouso da última leitura (`OK shutdown: battery critical (<n>%, <mV> mV, est <mV> mV)`, `?` no valor que não deu para ler) e, se a marca da causa não pôde ser gravada no cartão, `FAIL low battery mark not written: .lowbattery-<console>`; controlador pela carga ao parar (`OK controller: <khz>=<s>s ... up=<n> down=<n> end=<motivo>`, o tempo em cada degrau; no modo por gargalo, `OK controller: cpu: ... gpu: ... up=<n> down=<n> bottleneck cpu=<n> gpu=<n> pacing=<n> thermal=<n> memory=<n> sync=<n> mem_min=<kB>k end=<motivo>`) ou ao cair/recusar (`FAIL controller: exit <código>: <última linha>`), seguido de `OK profile: game -> <perfil> (without controller)` |
 | `bluetooth` | `lume-btd` (launcher-adjustments 7.4, pedidos em [`docs/LAUNCHER.md`](LAUNCHER.md#pedidos-de-bluetooth-interface-congelada-change-launcher-adjustments-74)), **nunca com chave, endereço nem nome de aparelho**: pareamentos repostos do cartão antes do `bluetoothd` (`OK restored pairings=<n>`), arquivos do cartão fora do formato (`FAIL restore: <n> saved pairing(s) refused`); sem adaptador no início (`OK no adapter`), `bluetoothd` sem responder (`FAIL bluetoothd does not answer`); energia (`OK power on`, `OK power off`, `OK power off (card)` no início, `FAIL power <on\|off>: state not saved on the card`); `OK paired a <headset\|controller\|other>`, `FAIL pair-first <tipo>: nothing found`, `FAIL pair-first <tipo>: <pair\|connect> failed`, `FAIL pair: <pair\|connect> failed`, `OK job cancelled: <trabalho>`; `OK connected`, `OK disconnected`, `OK forgot a device`, `OK forgot all devices (<n>)`; reconexão (`OK reconnect: <conectados>/<n> connected`); pareamento feito mas não gravado (`FAIL pairings not saved on the card`); falha de um verbo (`FAIL <verbo>: <motivo>`); pedido recusado (`FAIL request refused: <motivo>`); outro nome na pasta (`FAIL refused request: <nome>`) |
+| `power` | `lume-power` (game-governor, ver "Energia" abaixo): troca de perfil (`OK profile: <cenário> -> <perfil>`, sem nome de jogo); perfis desligados (`OK disabled: enabled 0`); linha ou perfil recusado (`FAIL <origem>: rejected <tipo> <nome>: <motivo>`, origem `image` ou `card`); arquivo da imagem recusado inteiro (`FAIL image: whole file refused, game_min <khz> is not an OPP (floor <khz>)`); `FAIL image profiles file unreadable`; console sem arquivo de perfis ou sem cpufreq, como a VM (`OK no profiles file for <console>: kernel default`, `OK no cpufreq: kernel default`); escrita no sysfs recusada pelo kernel (`FAIL write <caminho> <valor> failed`); modo manual da medição (`OK manual: <perfil>`, `OK auto`; as trocas nele saem como `profile: <cenário> -> <perfil> (manual)`); aviso de bateria fraca, uma vez por descarga (`OK warning: battery <n>%`); desligamento por bateria crítica, com a carga, a tensão lida e a estimada em repouso da última leitura (`OK shutdown: battery critical (<n>%, <mV> mV, est <mV> mV)`, `?` no valor que não deu para ler) e, se a marca da causa não pôde ser gravada no cartão, `FAIL low battery mark not written: .lowbattery-<console>`; controlador pela carga ao parar (`OK controller: <khz>=<s>s ... up=<n> down=<n> end=<motivo>`, o tempo em cada degrau; no modo por gargalo, `OK controller: cpu: ... gpu: ... up=<n> down=<n> bottleneck cpu=<n> gpu=<n> pacing=<n> thermal=<n> memory=<n> sync=<n> mem_min=<kB>k end=<motivo>`) ou ao cair/recusar (`FAIL controller: exit <código>: <última linha>`), seguido de `OK profile: game -> <perfil> (without controller)`; chaves de escalonamento do perfil do jogo (`OK sched: ...` ao aplicar, `OK sched: restored <n> settings, <n> gone` ao desfazer, `FAIL sched: ...` numa falha; ver "Escalonamento no jogo") |
 | `sleep` | `lume-sleep` (device-fixes D11, protocolo em [`docs/LAUNCHER.md`](LAUNCHER.md#protocolo-do-sono-para-quem-programa); formato em `lume/lume-core/src/sleep.rs`): suspensão, logo antes de gravar em `/sys/power/state` (`OK suspend <modo>`, modo `freeze` ou `mem`); volta (`OK resume after <s>`, segundos inteiros suspenso pela `/proc/uptime`, que conta o tempo suspenso); modo de teste pelo RTC com `/run/lume/sleep.test-wake` (`OK test wake armed <s>`, ou `FAIL test wake: <motivo>` se dono/modo/duração forem inválidos ou o `wakealarm` falhar); o kernel recusou e tudo voltou com a tela acesa (`FAIL suspend <modo>: <motivo>`, por exemplo `write /sys/power/state failed (Device or resource busy)`; sem linha de `resume`); um passo falhou e a sequência seguiu (`FAIL <passo>: <motivo>`, passo `clients`, `audio`, `clock`, `sync`, `backlight`, `wifi`, `governor` ou `usb`; os clientes que não responderam em 2 s saem como `FAIL clients: <a>/<n> answered within 2s`, e o `lume-input` mudo como `FAIL clients: lume-input did not answer within 3s`); desligamento pelo botão segurado (`OK poweroff: power button held`); nome desconhecido na pasta dos pedidos (`FAIL refused request: <nome>`, só letras, dígitos, `.`, `_` e `-`, até 32 caracteres). O pedido em dobro e o toque que acordou o console não geram evento, só uma linha no log do kernel. **Cartão trocado durante o sono** (game-experience-tuning D11): os passos `persist` (o `persist flush` antes do `sync`) e `card` (`FAIL card: suspend mark not written (<motivo>)`; `FAIL card: /storage not read-only (<motivo>); checked at the wake all the same`, um arquivo aberto para escrita depois de 5 tentativas; `FAIL card: no fingerprint (<motivo>); not checked at the wake`; `FAIL card: /storage not writable again (<motivo>)`). O cartão que mudou não gera evento no boot em que mudou (o console reinicia sem gravar nada): o boot seguinte registra, pela marca da suspensão, `FAIL card changed during suspend: boot <n> slept here while the card started elsewhere (boots <a> to <b>)` no console que dormia, e `FAIL card left a suspended console: <console>, boot <n>` no primeiro boot do outro console com o cartão tirado de um console suspenso |
 
 | `card` | `lume-card` (device-fixes D4, pedidos em [`docs/LAUNCHER.md`](LAUNCHER.md#pedidos-de-manutenção-do-cartão-interface-congelada)): TRIM iniciado (`OK trim: started`); concluído (`OK trim: <bytes> bytes trimmed`); falhou (`FAIL trim: <motivo>`, a última linha do `fstrim`, ou `no games partition`, ou `last-trim not written`); pedido com outro em andamento, apagado sem rodar (`FAIL trim: busy, request dropped`); verificação pedida para o próximo boot (`OK check-next-boot: requested for the next boot`) ou não gravada (`FAIL check-next-boot: <motivo>`); nome desconhecido na pasta dos pedidos, apagado (`FAIL refused request: <nome>`, só letras, dígitos, `.`, `_` e `-`, até 32 caracteres, o resto vira `?`) |
@@ -332,6 +332,36 @@ bottleneck gpu          # none, cpu, gpu, pacing, thermal, memory ou sync
 mem_avail_kb 412000     # MemAvailable; memory = abaixo de 32 MiB (só diagnóstico, D19)
 ```
 
+**Escalonamento no jogo (lume-gpu D11 item 5):** com as chaves de escalonamento no perfil do jogo
+(ver "Arquivo de perfis"), o serviço, depois de aplicar o perfil (e de ligar o controlador),
+move as IRQs e os serviços de fundo na hora; a afinidade da thread do emulador e o `uclamp` vão
+na hora e de novo em cada rodada da prioridade do jogo (as threads só existem depois do `exec`),
+cada thread uma vez por jogo. Antes do perfil seguinte (fim do jogo, menu, suspensão, modo
+manual) tudo é desfeito: cada valor é guardado antes de mudar em `/run/lume/powersched.saved`
+(`irq <n> <cpus>`, `task <tid> <máscara>`, `uclamp <tid> <min> <max>`) e escrito de volta na
+ordem inversa; thread que já acabou é pulada (conta como `gone`). O arquivo sobrevive a uma
+queda do serviço, e a próxima partida o desfaz. Na volta da suspensão as chaves são aplicadas
+de novo. Afinidade pelo `taskset -p` (busybox), IRQ pela escrita em
+`/proc/irq/<n>/smp_affinity_list`, `uclamp` pelo `lume-powerctl uclamp <tid> [<min|-> <max|->]`
+(imprime o `<min> <max>` anterior; sai com 5 sem `CONFIG_UCLAMP_TASK`). Nenhum processo novo
+fica rodando, nada muda no boot, e um perfil sem as chaves não executa nada disso. Eventos
+(`power`, em inglês):
+
+```
+power OK sched: irq 25 (mmc0) cpus 0-3 -> 0-2
+power OK sched: background logd: 2 threads -> cpus 0-2
+power OK sched: game thread 812 affinity f -> 8 (cpus 3)
+power OK sched: uclamp min=256 max=- on 9 threads
+power OK sched: restored 13 settings, 9 gone
+```
+
+Falhas, uma linha cada, e o jogo segue: `FAIL sched: irq <nome> not found`,
+`FAIL sched: irq <n> (<nome>): no smp_affinity_list`, `FAIL write <caminho> <cpus> failed`,
+`FAIL sched: background <nomes>: <n> threads refused the affinity`,
+`FAIL sched: game thread <tid> affinity failed`, `FAIL sched: uclamp not supported by the kernel`
+(uma por jogo), `FAIL sched: uclamp of thread <tid> failed`,
+`FAIL sched: restoring the affinity|uclamp of thread <tid> failed`.
+
 Linha de comando (root, pelo cabo): `lume-power set <perfil|default>` (modo manual da
 medição: aplica já e mantém até `auto` ou reboot), `lume-power auto`, `lume-power reload`,
 `lume-power status` (imprime o `power.state`).
@@ -345,6 +375,9 @@ linhas em branco e `#` (inclusive no fim da linha) são ignorados.
 ```
 profile <nome> chave=valor...   governor min max cores gpu_min gpu_max up_threshold
                                 sampling_down_factor rate_limit_us controller=load|auto
+                                e as chaves de escalonamento, opcionais (só no jogo):
+                                game_cpus uclamp_min uclamp_max irq (repetível) background
+                                background_cpus
 class <sistema> <perfil>        perfil da classe do sistema
 core <core> <perfil>            exceção por core
 game <chave> <perfil>           perfil de um jogo (só no cartão; chave de 16 dígitos hex)
@@ -375,6 +408,36 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
   `game_min` não é um OPP, o arquivo da imagem é recusado inteiro e o piso vira o maior OPP
   <= 600 MHz. Sem `limit` não há piso (R36S). O serviço mantém `scaling_min_freq` no piso
   efetivo também para um perfil de jogo recusado e com `enabled 0`.
+- **Escalonamento (lume-gpu D11 item 5):** chaves opcionais, que só valem num jogo e nunca mexem
+  em clock (o clock continua do perfil e do controlador). `<cpus>` é uma lista de núcleos
+  (`3`, `0-2`, `0,2-3`), cada um abaixo do número de núcleos e, se o perfil tem `cores=`,
+  abaixo dele.
+  - `game_cpus=<cpus>`: afinidade da thread do emulador, a thread principal do processo raiz
+    do cgroup do jogo (o que tem o pai fora dele: o runner que o `lume-run` executou; no
+    RetroArch é a thread que roda o core). Num runner que é um script (ports), a raiz é o
+    script, e a chave não serve.
+  - `uclamp_min=<0..1024>`, `uclamp_max=<0..1024>` (`min` <= `max`): o `uclamp` de todas as
+    threads do cgroup do jogo, pelo `lume-powerctl uclamp` (`sched_setattr`). Precisa de
+    `CONFIG_UCLAMP_TASK` no kernel, que os dois consoles **ainda não têm** (nó 5.5): sem ele
+    sai uma linha `FAIL sched: uclamp not supported by the kernel` por jogo e o resto segue.
+  - `irq=<nome>@<cpus>`, repetível: `smp_affinity_list` de cada IRQ cuja linha em
+    `/proc/interrupts` tem esse nome de ação (ex. `mmc0`, `1c40000.gpu`).
+  - `background=<comm>[,<comm>...]` com `background_cpus=<cpus>` (as duas juntas): todas as
+    threads dos processos com esses nomes (`/proc/<pid>/comm`) vão para esses núcleos, fora
+    do núcleo do jogo.
+  - O ajuste do `schedutil` é o `rate_limit_us` (o único parâmetro dele no kernel 6.18), que já
+    é uma chave de perfil e vale em todo cenário.
+
+  Os perfis da imagem **não** usam essas chaves: os valores saem das medições (nó 5.10). Exemplo
+  para o GA36 (4 núcleos), num `power.conf` de teste:
+
+  ```
+  profile snes controller=auto rate_limit_us=2000 game_cpus=3 irq=mmc0@0-2 background=logd background_cpus=0-2 uclamp_min=256
+  class snes snes
+  ```
+
+  O jogo do SNES roda com a thread do RetroArch no `cpu3`, a IRQ do cartão e o `logd` nos
+  `cpu0-2` e, com um kernel com `uclamp`, as threads do jogo com o piso de utilização em 25%.
 
 Validador (`power-profiles.sh`): `pp_load <imagem> [cartão]` imprime os registros aceitos e os
 `refused`, e sai com 0 (tudo aceito), 1 (algo recusado) ou 2 (imagem ilegível ou recusada

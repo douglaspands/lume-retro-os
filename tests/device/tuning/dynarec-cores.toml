@@ -1,0 +1,32 @@
+# lume-gpu 5.11: the _lume builds with the recompiler compiled in (gpsp's ARM dynarec, which
+# the upstream `unix` platform leaves out on ARM; picodrive's SH-2 dynarec, which ARCH=armv7
+# left out) against the image's core, on the first game of each system: GBA (gpsp) and 32X
+# (picodrive; the Sega CD has no SH-2 and runs on genesis_plus_gx_lume). The default core of
+# each system is the A runs; the B runs are the _lume and the _lto_lume builds, that game only.
+# The B cores are test packages (`lume pkg <console> libretro-gpsp-lume ...`), copied to the
+# console before the run. Run:
+#   .venv/bin/python tests/device/tuning_ab.py dynarec-cores --console ga36
+description = "Recompiler builds of gpsp and picodrive against the image's cores (5.11)"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "gpsp"
+system = "gba"
+position = 1
+
+[[core.variant]]
+core = "gpsp_lume"
+
+[[core.variant]]
+core = "gpsp_lto_lume"
+
+[[core]]
+core = "picodrive"
+system = "sega32x"
+position = 1
+
+[[core.variant]]
+core = "picodrive_lume"
+
+[[core.variant]]
+core = "picodrive_lto_lume"

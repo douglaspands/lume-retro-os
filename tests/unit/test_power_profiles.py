@@ -284,6 +284,57 @@ def test_gpu_min_and_controller_auto(tmp_path):
     assert "refused image profile d controller=turbo unknown" in got
 
 
+def test_scheduling_keys_are_optional_and_checked(tmp_path):
+    """lume-gpu D11 item 5: game_cpus, uclamp_*, irq, background, background_cpus."""
+    sys = make_sysfs(tmp_path / "sys")
+    ok = ("game_cpus=3 uclamp_min=256 uclamp_max=1024 irq=mmc0@0-2 irq=1c40000.gpu@0,1 "
+          "background=logd,udevd background_cpus=0-2")
+    img = write(tmp_path / "x.conf",
+                f"profile ok {ok}\n"
+                "profile list game_cpus=0,2-3\n"
+                "profile b1 game_cpus=4\n"
+                "profile b2 game_cpus=2-1\n"
+                "profile b3 game_cpus=01\n"
+                "profile b4 game_cpus=a\n"
+                "profile b5 uclamp_min=1025\n"
+                "profile b6 uclamp_min=600 uclamp_max=500\n"
+                "profile b7 irq=mmc0\n"
+                "profile b8 irq=mmc0@9\n"
+                "profile b9 background=logd\n"
+                "profile b10 background_cpus=0\n"
+                "profile b11 background=,logd background_cpus=0\n"
+                "profile b12 cores=2 game_cpus=3\n"
+                "profile b13 cores=2 irq=mmc0@0-2\n"
+                "profile c2 cores=2 game_cpus=1 irq=mmc0@0 background=logd background_cpus=0\n")
+    rc, out, _ = run(sys, f'pp_load "{img}"')
+    assert rc == 1
+    got = lines(out)
+    assert f"profile image ok {ok}" in got
+    assert "profile image list game_cpus=0,2-3" in got
+    assert "profile image c2 cores=2 game_cpus=1 irq=mmc0@0 background=logd background_cpus=0" in got
+    assert "refused image profile b1 game_cpus=4 is not a list of CPUs 0..3" in got
+    assert "refused image profile b2 game_cpus=2-1 is not a list of CPUs 0..3" in got
+    assert "refused image profile b3 game_cpus=01 is not a list of CPUs 0..3" in got
+    assert "refused image profile b4 game_cpus=a is not a list of CPUs 0..3" in got
+    assert "refused image profile b5 uclamp_min=1025 out of range 0..1024" in got
+    assert "refused image profile b6 uclamp_min 600 above uclamp_max 500" in got
+    assert "refused image profile b7 irq=mmc0 needs <name>@<cpus>" in got
+    assert "refused image profile b8 irq=mmc0@9 is not a list of CPUs 0..3" in got
+    assert "refused image profile b9 background and background_cpus go together" in got
+    assert "refused image profile b10 background and background_cpus go together" in got
+    assert "refused image profile b11 background=,logd needs <comm>[,<comm>...]" in got
+    assert "refused image profile b12 game_cpus=3 uses a CPU above cores=2" in got
+    assert "refused image profile b13 irq=mmc0@0-2 uses a CPU above cores=2" in got
+    assert sum(line.startswith("refused") for line in got) == 13
+
+
+def test_cpu_list_to_affinity_mask(tmp_path):
+    sys = make_sysfs(tmp_path / "sys")
+    for cpus, mask in (("0", "1"), ("3", "8"), ("0-3", "f"), ("0,2-3", "d"), ("1,1", "2")):
+        rc, out, _ = run(sys, f'pp_cpulist {cpus} 4 && echo "$_PP_MASK"')
+        assert (rc, out.strip()) == (0, mask), cpus
+
+
 KEY = "0123456789abcdef"
 
 

@@ -44,8 +44,9 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("--clean", action="store_true",
                    help="run every stage, even those whose inputs did not change")
     b.add_argument("--variant", metavar="NAME",
-                   help="with `kernel --console ga36`: an experiment kernel of "
-                        "kernel/variants/<console>/NAME, archived as a build that `latest` "
+                   help="with `kernel --console <console>`: an experiment kernel of "
+                        "kernel/variants/<console>/NAME (patches, DTS overrides or a "
+                        "kernel.config fragment), archived as a build that `latest` "
                         "does not point to (send it with `lume push --build <id>`, undo it "
                         "with `lume push`)")
 
@@ -176,6 +177,26 @@ def _parser() -> argparse.ArgumentParser:
     pr.add_argument("--from-dir", type=Path, metavar="DIR",
                     help="read a local copy of ROMS/logs instead of the cable")
 
+    bn = sub.add_parser("bench", help="factory benchmark and CPU/GPU/system checks (lume-gpu)")
+    bns = bn.add_subparsers(dest="bench_command", required=True, metavar="<action>")
+    br = bns.add_parser("report", help="aggregate run records into docs/benchmark/<console>.md "
+                                       "(per class, no game names)")
+    br.add_argument("--console", choices=("ga36", "r36s"), required=True)
+    br.add_argument("runs_dir", type=Path, metavar="RUNS_DIR", help="directory of run records")
+    br.add_argument("--out", type=Path, help="output file (default docs/benchmark/<console>.md)")
+    from lume_tool import bench_dynarec
+
+    bench_dynarec.add_parser(bns)
+    from lume_tool import bench_threads
+
+    bench_threads.add_parser(bns)
+    from lume_tool import bench_run
+
+    bench_run.add_parser(bns)
+    from lume_tool import factory_inventory  # `lume factory` (lume-gpu 1.3), self-contained
+
+    factory_inventory.add_parser(sub)
+
     e = sub.add_parser("eject", help="safely flush, unmount and power off the card")
     e.add_argument("device", help="whole card, e.g. /dev/sdc")
 
@@ -205,6 +226,9 @@ def _parser() -> argparse.ArgumentParser:
                                            "(CPU-flag builds of the cores) from the upstream aports")
     cl.add_argument("--check", action="store_true",
                     help="only list the generated files that are out of date (exit 1)")
+    cl.add_argument("--pack-profile", nargs=3, metavar=("UPSTREAM", "ARCH", "DIR"),
+                    help="pack the .gcda files of a -pgogen-lume training run (copied back from "
+                         "the card to DIR) into aports/_pgo/UPSTREAM-ARCH.tar.xz (lume-gpu 5.8)")
 
     g = sub.add_parser("build-glibc", help="build the glibc base of the PortMaster ports "
                                            "(.cache/glibc/<arch>/glibc-<arch>.squashfs and "
@@ -227,6 +251,10 @@ def _parser() -> argparse.ArgumentParser:
                         "mydevice=/path/to/dtbs; added to the default collections of "
                         "lume_tool.vendor_dtb.default_sources() (the three public ones are "
                         "required, out/r36s-factory is used when it exists)")
+
+    from lume_tool import gpu_corpus  # lume-gpu 4.2: `lume gpu corpus import`
+
+    gpu_corpus.add_parser(sub)
 
     c = sub.add_parser("clean", help="free the space of build leftovers (dry run by default)")
     c.add_argument("--yes", action="store_true", help="remove (without it, only list)")
@@ -380,6 +408,30 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.power_report import main_power_report
 
             return main_power_report(args.since, args.console, args.host, args.from_dir)
+        if args.command == "bench" and args.bench_command == "dynarec":
+            from lume_tool import bench_dynarec
+
+            return bench_dynarec.main_dynarec(args)
+        if args.command == "bench" and args.bench_command == "threads":
+            from lume_tool import bench_threads
+
+            return bench_threads.main_threads(args)
+        if args.command == "bench" and args.bench_command == "run":
+            from lume_tool import bench_run
+
+            return bench_run.main_run(args)
+        if args.command == "bench" and args.bench_command == "report":
+            from lume_tool.bench_report import main_bench_report
+
+            return main_bench_report(args.console, args.runs_dir, args.out)
+        if args.command == "factory":
+            from lume_tool.factory_inventory import main_factory
+
+            return main_factory(args)
+        if args.command == "gpu":
+            from lume_tool.gpu_corpus import main_gpu
+
+            return main_gpu(args)
         if args.command == "eject":
             from lume_tool.flash import main_eject
 
@@ -403,6 +455,17 @@ def _main(args: argparse.Namespace) -> int:
         if args.command == "cores-lume":
             from lume_tool.cores_lume import main as cores_lume_main
 
+            if args.pack_profile:
+                from lume_tool import cores_lume
+
+                upstream, arch, folder = args.pack_profile
+                try:
+                    out = cores_lume.pack_profile(upstream, arch, Path(folder))
+                except cores_lume.CoresLumeError as e:
+                    print(f"error: {e}", file=sys.stderr)
+                    return 1
+                print(f"profile: {out} (add {upstream} to PGO_PROFILES and run lume cores-lume)")
+                return 0
             return cores_lume_main(check=args.check)
         if args.command == "vm":
             from lume_tool.vm import run_vm

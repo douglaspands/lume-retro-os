@@ -347,6 +347,26 @@ if [ -n "$CORE" ] && [ -f "$SHARE/retroarch-core.keys" ]; then
 		}
 	' "$SHARE/retroarch-core.keys")"
 fi
+# A/B of the allocator (lume-gpu 5.3/5.12, as in ppsspp-run): only the bench asks for mimalloc,
+# with LUME_BENCH_PRELOAD=mimalloc in the environment or "mimalloc" in the run-scoped file
+# /run/lume/bench/preload (gone on every boot). A normal launch has neither, and without the
+# library (it is not in the image) nothing is preloaded.
+want="${LUME_BENCH_PRELOAD:-}"
+[ -n "$want" ] || want="$(cat "${LUME_BENCH_PRELOAD_FILE:-/run/lume/bench/preload}" 2>/dev/null)"
+MIMALLOC="${LUME_MIMALLOC_LIB:-/usr/lib/libmimalloc.so}"
+if [ "$want" = mimalloc ] && [ -f "$MIMALLOC" ]; then
+	export LD_PRELOAD="$MIMALLOC"
+	echo "retroarch frontend: bench preload $MIMALLOC" >&2
+fi
+# A/B of the Mesa build (lume-gpu): "mesa-alt" in the same bench file points the GL loader at
+# another Mesa unpacked under LUME_BENCH_MESA_DIR (lib/, lib/dri, lib/gbm), e.g. Alpine's build
+# against the image's. Only the bench writes it; without the folder nothing changes.
+MESA_ALT="${LUME_BENCH_MESA_DIR:-/storage/.lume-test/mesa-alt}"
+if [ "$want" = mesa-alt ] && [ -d "$MESA_ALT/lib" ]; then
+	export LD_LIBRARY_PATH="$MESA_ALT/lib" LIBGL_DRIVERS_PATH="$MESA_ALT/lib/dri" \
+		GBM_BACKENDS_PATH="$MESA_ALT/lib/gbm"
+	echo "retroarch frontend: bench mesa $MESA_ALT" >&2
+fi
 if [ -z "$SAVE" ]; then
 	exec retroarch \
 		--config "$USER_CFG" \

@@ -51,16 +51,19 @@ def test_systems_match_design_table():
     assert by_id["segacd"]["bios"][0]["files"] == [
         "bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin"]
     assert by_id["segacd"]["bios"][0]["required"] is True
-    # 32X: picodrive everywhere
+    # 32X: the picodrive build with the SH-2 recompiler everywhere (lume-gpu 5.11: the GA36 went
+    # from 38.7% to full speed), the upstream picodrive as the alternative
     assert by_id["sega32x"]["extensions"] == ["32x", "zip", "7z"]
     for arch in ("x86_64", "aarch64", "armv7"):
-        assert catalog.default_core(by_id["sega32x"], arch) == "picodrive"
+        assert catalog.default_core(by_id["sega32x"], arch) == "picodrive_lume"
+    assert by_id["sega32x"]["alt_cores"] == ["picodrive"]
     # CPS-1, CPS-2, Neo Geo: the full FB Alpha 2012 (as fast as the per-board cuts on the GA36,
-    # game-experience-tuning 10.5), fbneo as the only alternative; the cuts left the catalog
+    # game-experience-tuning 10.5), fbneo as the alternative, its PGO build first (lume-gpu 5.8,
+    # the user, 2026-12-07); the cuts left the catalog
     for sid in ("cps1", "cps2", "neogeo"):
         assert by_id[sid]["extensions"] == ["zip"]
         assert by_id[sid]["core_by_arch"] == {}
-        assert by_id[sid]["alt_cores"] == ["fbneo"]
+        assert by_id[sid]["alt_cores"] == ["fbneo_pgo_lume", "fbneo"]
         assert by_id[sid]["romset"] == "FB Alpha v0.2.97.29"
         for arch in ("x86_64", "aarch64", "armv7"):
             assert catalog.default_core(by_id[sid], arch) == "fbalpha2012"
@@ -72,10 +75,14 @@ def test_systems_match_design_table():
     # only the arcade systems carry a romset
     assert {s["id"] for s in CAT["systems"] if s["romset"]} == {
         "arcade", "cps1", "cps2", "cps3", "neogeo"}
-    # CPS-3 (game-experience-tuning D8): fbneo, the FBNeo romset, no alternative, no per-arch core
+    # CPS-3 (game-experience-tuning D8): fbneo, the FBNeo romset, its PGO build as the
+    # alternative (lume-gpu 5.8), no per-arch core
     cps3 = by_id["cps3"]
     assert (cps3["name"], cps3["abbr"], cps3["extensions"]) == ("CPS-3", "CPS3", ["zip"])
-    assert cps3["core"] == "fbneo" and cps3["alt_cores"] == [] and cps3["core_by_arch"] == {}
+    assert cps3["core"] == "fbneo" and cps3["alt_cores"] == ["fbneo_pgo_lume"]
+    assert cps3["core_by_arch"] == {}
+    assert CAT["cores"]["fbneo_pgo_lume"] == {
+        "package": "libretro-fbneo-pgo-lume", "file": "fbneo_pgo_lume_libretro.so"}
     assert cps3["romset"].startswith("FBNeo")
     # TurboGrafx-16 and -CD (D8): mednafen_pce_fast on every console, extensions from the core
     # .info (pce|cue|ccd|chd|toc|m3u split between HuCard and CD), syscard3.pce required on CD.
@@ -108,9 +115,11 @@ def test_systems_match_design_table():
     assert CAT["cores"]["stella_lume"] == {
         "package": "libretro-stella-lume", "file": "stella_lume_libretro.so"}
     assert CAT["cores"]["stella"] == {"package": "libretro-stella", "file": "stella_libretro.so"}
-    # GBA: gpsp on every target (no mgba in this version)
+    # GBA: the gpsp build with the ARM recompiler on every target (lume-gpu 5.11: full speed at
+    # 600 MHz instead of 874 on the GA36), the upstream gpsp as the alternative (no mgba yet)
     for arch in ("x86_64", "aarch64", "armv7"):
-        assert catalog.default_core(by_id["gba"], arch) == "gpsp"
+        assert catalog.default_core(by_id["gba"], arch) == "gpsp_lume"
+    assert by_id["gba"]["alt_cores"] == ["gpsp"]
     assert "mgba" not in CAT["cores"]
     # arcade (game-experience-tuning 10.5, the user, 2026-11-20): the full FB Alpha 2012 on every
     # console (fastest on the measured boards), MAME 2003-Plus (best on Konami and Irem M92) and
@@ -118,7 +127,9 @@ def test_systems_match_design_table():
     # the single card. mame2000 left the catalog
     for arch in ("x86_64", "aarch64", "armv7"):
         assert catalog.default_core(by_id["arcade"], arch) == "fbalpha2012"
-    assert by_id["arcade"]["alt_cores"] == ["mame2003_plus", "fbneo"]
+    # the PGO builds first (lume-gpu 5.8, the user, 2026-12-07 and 2026-12-12)
+    assert by_id["arcade"]["alt_cores"] == ["mame2003_plus_pgo_lume", "mame2003_plus",
+                                            "fbneo_pgo_lume", "fbneo"]
     assert "mame2000" not in CAT["cores"]
     assert by_id["psx"]["bios"][0]["files"] == [
         "scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin"]

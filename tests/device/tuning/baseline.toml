@@ -37,7 +37,7 @@ system = "megadrive"
 position = 1
 
 [[core]]
-core = "picodrive"
+core = "picodrive_lume"
 system = "sega32x"
 position = 1
 
@@ -47,7 +47,7 @@ system = "gbc"
 position = 1
 
 [[core]]
-core = "gpsp"
+core = "gpsp_lume"
 system = "gba"
 position = 1
 

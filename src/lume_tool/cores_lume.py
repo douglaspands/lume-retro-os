@@ -25,13 +25,33 @@ others:
   so a _lume core shares them with its upstream build and no migration is needed;
 * the Cyclone (68000) and DrZ80 (Z80) variants of the two MAME cores, armv7 only, run the
   upstream build with `USE_CYCLONE=1 USE_DRZ80=1` (and `ARM=1` for mame2000, as the board
-  platforms of its Makefile do) through a `make` function.
+  platforms of its Makefile do) through a `make` function;
+* the recompilers the upstream build leaves off on the consoles (lume-gpu 5.11, RECOMPILERS):
+  the `_lume` and `-lto-lume` builds of picodrive and gpsp add per-architecture make variables
+  that turn the dynarec on, and package() checks that a symbol of the dynarec is in the
+  library on armv7 and aarch64. The upstream aport stays the baseline, without them;
+* the LTO variant of every plain `_lume` build (lume-gpu 5.2, P-10, P-114), package
+  `libretro-<core>-lto-lume` and core id `<core>_lto_lume`, adds `-flto=auto` (LTO_FLAGS) to
+  the same CPU flags, in CFLAGS, CXXFLAGS and LDFLAGS, and checks after the build that the
+  objects really carry LTO bytecode. Built only for the consoles (armv7, aarch64), never in the
+  image: it is measured against the `_lume` build without LTO before anything adopts it.
 
-No `-Ofast`, no LTO: the optimisation level is the one of the upstream Makefile.
+* the PGO variant of the cores with a profile in `aports/_pgo/` (lume-gpu 5.8, PGO_PROFILES),
+  package `libretro-<core>-pgo-lume` and core id `<core>_pgo_lume`, built only for the
+  architectures that have a profile: the profile of training runs on the console (an
+  instrumented `-fprofile-generate` build run on the test games), pinned by its sha512 as a
+  source file, is unpacked by abuild and read with `-fprofile-use` and
+  `-fprofile-prefix-path=$builddir`, so the names, made relative to the build folder once
+  (`lume cores-lume` does not make profiles), match whatever the build folder is. Out of the
+  image until the A/B adopts it.
+
+No `-Ofast`, and LTO only in the LTO variant: the optimisation level is the one of the
+upstream Makefile.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sys
 from dataclasses import dataclass
@@ -48,6 +68,79 @@ FLAGS = {
     "x86_64": "",
 }
 
+# Link-time optimisation, only in the LTO variant (`-lto-lume`): `auto` runs the LTRANS jobs in
+# parallel through the make jobserver. Slim objects (no -ffat-lto-objects): a link step that
+# does not go through the gcc driver with the linker plugin fails instead of quietly building
+# without LTO.
+LTO_FLAGS = "-flto=auto"
+
+# Cores whose build reads data back out of an object file, which a slim LTO object does not
+# have: they get fat objects (machine code and LTO bytecode both), so the build works and the
+# LTO check still sees the bytecode. mupen64plus-next makes asm_defines_gas.h with
+# `strings asm_defines.o` for its ARM dynarec (5.6, GA36 build of 2026-12-06).
+LTO_FAT = ("libretro-mupen64plus-next",)
+LTO_FAT_FLAGS = "-ffat-lto-objects"
+
+# The architectures the LTO variant is built for: the consoles (x86_64 is the vm, whose cores
+# are the upstream builds; an LTO build there measures nothing)
+LTO_ARCHES = ("armv7", "aarch64")
+
+# Profile-guided builds (lume-gpu 5.8): the architectures with a training profile per core. The
+# profile is `aports/_pgo/<upstream>-<arch>.tar.xz`, one top folder `pgo-profile-<arch>/` of
+# .gcda files named relative to the build folder (see the module docstring).
+PGO_DIR = APORTS / "_pgo"
+PGO_PROFILES: dict[str, tuple[str, ...]] = {
+    # GA36, 2026-12-07: libretro-fbneo-pgogen-lume on arcade games #1-#3 of the test set
+    "libretro-fbneo": ("armv7",),
+    # GA36, 2026-12-11: libretro-mame2003-plus-pgogen-lume on arcade games #5-#7
+    "libretro-mame2003-plus": ("armv7",),
+}
+PGO_FLAGS = ("-fprofile-partial-training -fprofile-correction -Wno-missing-profile")
+# The training builds (`-pgogen-lume`): the same flags as every _lume build of abuild plus the
+# instrumentation, so the profile matches the official build; the profile goes to the card,
+# under PGO_CARD_DIR/<core id>, named relative to the build folder already.
+PGO_TRAIN = {
+    "libretro-fbneo": ("armv7",),
+    "libretro-mame2003-plus": ("armv7",),
+}
+PGO_CARD_DIR = "/storage/.lume-test/pgo"
+
+
+def pgo_profile_name(upstream: str, arch: str) -> str:
+    return f"{upstream}-{arch}.tar.xz"
+
+
+def pack_profile(upstream: str, arch: str, gcda_dir: Path) -> Path:
+    """Pack the .gcda files a training build wrote (copied back from the card) into
+    aports/_pgo/<upstream>-<arch>.tar.xz: one top folder pgo-profile-<arch>/, sorted names,
+    no times or owners, so the same profile always gives the same bytes and checksum. The
+    names must already be relative to the build folder (the -pgogen-lume builds use
+    -fprofile-prefix-path); a name with a mangled absolute path is refused."""
+    import io
+    import tarfile
+
+    if upstream not in PGO_TRAIN or arch not in PGO_TRAIN[upstream]:
+        raise CoresLumeError(f"{upstream} has no PGO training build for {arch} (PGO_TRAIN)")
+    files = sorted(p for p in Path(gcda_dir).iterdir() if p.suffix == ".gcda")
+    if not files:
+        raise CoresLumeError(f"no .gcda in {gcda_dir}")
+    absolute = [p.name for p in files if p.name.startswith("#")]
+    if absolute:
+        raise CoresLumeError(f"{len(absolute)} profile file(s) carry an absolute build path "
+                             f"(not from a -pgogen-lume build), e.g. {absolute[0]}")
+    out = PGO_DIR / pgo_profile_name(upstream, arch)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(out, "w:xz", preset=9) as tar:
+        for p in files:
+            data = p.read_bytes()
+            info = tarfile.TarInfo(f"pgo-profile-{arch}/{p.name}")
+            info.size, info.mtime, info.mode = len(data), 0, 0o644
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            tar.addfile(info, io.BytesIO(data))
+    return out
+
+
 # The per-architecture flags the upstream aports put in `_cflags`: the generated build drops
 # them because FLAGS already has these (neon-vfpv4 is a NEON FPU of the Cortex-A7).
 UPSTREAM_CFLAGS_COVERED = {"-marm", "-mfpu=neon"}
@@ -60,10 +153,21 @@ class Variant:
     make_args: str = ""            # added to every make call of the build
     label: str = "Lume"            # appended to corename and display_name, in parentheses
     arch: str | None = None        # replaces the arch= of the upstream aport
+    lto: bool = False              # the LTO variant of the _lume build (LTO_FLAGS)
+    pgo: bool = False              # the PGO variant (a profile in PGO_PROFILES)
+    pgo_gen: bool = False          # the PGO training variant (PGO_TRAIN)
 
     @property
     def package(self) -> str:
-        return self.upstream + ("-cyclone" if self.cyclone else "") + "-lume"
+        return (self.upstream + ("-cyclone" if self.cyclone else "")
+                + ("-lto" if self.lto else "") + ("-pgo" if self.pgo else "")
+                + ("-pgogen" if self.pgo_gen else "") + "-lume")
+
+    @property
+    def suffix(self) -> str:
+        """What the core id gets after the upstream id (`_lto_lume` for fbneo_lto_lume)."""
+        return (("_cyclone" if self.cyclone else "") + ("_lto" if self.lto else "")
+                + ("_pgo" if self.pgo else "") + ("_pgogen" if self.pgo_gen else "") + "_lume")
 
 
 # The 12 local cores and the 4 Alpine ones (copies in aports/_upstream)
@@ -86,7 +190,11 @@ VARIANTS = tuple(Variant(c) for c in CORES) + (
             "armv7"),
     Variant("libretro-mame2003-plus", True, "USE_CYCLONE=1 USE_DRZ80=1", "Lume, Cyclone",
             "armv7"),
-)
+) + tuple(Variant(c, label="Lume, LTO", lto=True) for c in CORES) + tuple(
+    Variant(c, label="Lume, PGO", pgo=True) for c in PGO_PROFILES) + tuple(
+    Variant(c, label="Lume, PGO training", pgo_gen=True) for c in PGO_TRAIN)
+# (lume-gpu 5.2: one LTO variant per plain _lume build; none for the suspended Cyclone ones;
+# 5.8: one PGO variant per core with a profile)
 
 # Variants whose aport is kept but which are out of the image (commented out in their package
 # list), with the reason. GA36, 2026-11-20: abuild refuses the Cyclone/DrZ80 builds for text
@@ -112,11 +220,60 @@ ADOPTED = (
     # Nintendo 64 on the R36S (core_by_arch aarch64): GLideN64, better looking; too slow for
     # the Mali-400 of the GA36 (~15 fps against 60 of parallel_n64 + Glide64, 2026-12-02)
     "libretro-mupen64plus-next-lume",
+    # 32X and GBA (lume-gpu 5.11, the GA36 2026-12-07): the builds with the recompiler, 32X
+    # from 38.7% to full speed, GBA at full speed on 600 MHz instead of 874
+    "libretro-picodrive-lume",
+    "libretro-gpsp-lume",
+    # fbneo with PGO (lume-gpu 5.8, the user, 2026-12-07): +7% and +2% on the two GA36 arcade
+    # games that still hit the CPU limit; armv7 has the profile, aarch64 builds the plain _lume
+    # flags until the R36S training
+    "libretro-fbneo-pgo-lume",
+    # mame2003_plus with PGO (lume-gpu 5.8, the user, 2026-12-12): 95.5% -> 99.0% on the GA36
+    # arcade game under full speed, audio underrun seconds 79 -> 30 of 120; the core of 5 of
+    # the user's 8 arcade games. aarch64 builds the plain _lume flags until the R36S training
+    "libretro-mame2003-plus-pgo-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
-# system in the catalog (Stella, until the A/B of 16.4)
-UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella",)
+# system in the catalog (Stella, until the A/B of 16.4; picodrive, also the alternative of the
+# Sega 8/16-bit systems; gpsp, the fallback of the recompiler build; fbneo, the CPS-3 default
+# and the alternative of the PGO build; mame2003_plus, the alternative of its PGO build)
+UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive", "libretro-gpsp",
+                          "libretro-fbneo", "libretro-mame2003-plus")
+
+
+@dataclass(frozen=True)
+class Recompiler:
+    make_args: tuple[tuple[str, str], ...]   # (CARCH, variables added to every make call)
+    symbol: str                              # a function of the dynarec, checked in the .so
+    what: str                                # one comment line for the generated aport
+
+
+# Dynarecs the upstream build does not turn on for the consoles (lume-gpu 5.11). The variables
+# are the ones upstream's own ARM builds set (read in the pinned sources); x86_64 keeps the
+# upstream build. Applied to the `_lume` and `-lto-lume` builds of the core, never to the
+# upstream aport, which stays the baseline they are measured against.
+RECOMPILERS = {
+    # The "unix" platform of Makefile.libretro takes ARCH from `gcc -dumpmachine`, "armv7" on
+    # Alpine, and the Makefile turns use_sh2drc on only for ARCH "arm" (or aarch%, x86%...):
+    # the GA36 runs the two SH-2 of the 32X on the interpreter (Sega CD has no SH-2). use_sh2drc=1 alone is the set of
+    # upstream's own ARMv7 libretro build (jni/Android.mk, armeabi-v7a): the SH-2 dynarec, the
+    # other ARM assembly (Cyclone, DrZ80, SVP drc, asm renderers, which ARCH=arm would bring)
+    # off: not all of it is position independent (mix_arm.S loads absolute addresses from
+    # .text, DrZ80 has address tables), and abuild refuses text relocations (the Cyclone/DrZ80
+    # MAME builds, P-114). aarch64 already has it (ARCH "aarch64"), checked by the symbol only.
+    "libretro-picodrive": Recompiler(
+        (("armv7", "use_sh2drc=1"),), "sh2_execute_drc",
+        "SH-2 dynarec (32X) on armv7\n# (on aarch64 upstream already builds it)"),
+    # The "unix" platform of the gpsp Makefile sets HAVE_DYNAREC only on x86; the ARM (arm/
+    # arm_stub.S) and ARM64 (arm/arm64_stub.S) backends need HAVE_DYNAREC=1 and CPU_ARCH, the
+    # set of upstream's own Android build (jni/Android.mk) and of its armv*/arm64 platforms.
+    # MMAP_JIT_CACHE follows from HAVE_DYNAREC in the unix platform (no RWX section).
+    "libretro-gpsp": Recompiler(
+        (("armv7", "HAVE_DYNAREC=1 CPU_ARCH=arm"), ("aarch64", "HAVE_DYNAREC=1 CPU_ARCH=arm64")),
+        "execute_arm_translate_internal",
+        "ARM/ARM64 dynarec of the GBA CPU\n# (the unix platform of the Makefile turns it on only for x86)"),
+}
 
 
 class CoresLumeError(Exception):
@@ -138,7 +295,32 @@ def core_id(text: str) -> str:
 
 def lume_id(v: Variant) -> str:
     """The new core id: the library is `<id>_libretro.so`, the info `<id>_libretro.info`."""
-    return core_id(upstream_path(v.upstream).read_text()) + ("_cyclone" if v.cyclone else "") + "_lume"
+    return core_id(upstream_path(v.upstream).read_text()) + v.suffix
+
+
+def lto_arch(text: str) -> str:
+    """The arch= of an LTO variant: the consoles (LTO_ARCHES) the upstream aport builds for."""
+    m = re.search(r'^arch="([^"]*)"$', text, re.M)
+    arches = (m.group(1) if m else "all").split()
+    return " ".join(a for a in LTO_ARCHES
+                    if f"!{a}" not in arches and any(x in ("all", a) for x in arches))
+
+
+def variant_arch(v: Variant, text: str) -> str | None:
+    """The arch= the generated aport gets, or None to keep the upstream one. A suspended
+    variant gets "" (never built), an LTO one the consoles of the upstream (lto_arch)."""
+    if v.package in SUSPENDED:
+        return ""
+    if v.lto:
+        return lto_arch(text)
+    if v.pgo:
+        # adopted: every architecture of the upstream, like the plain _lume build (one without a
+        # profile builds the plain _lume flags, the vm's x86_64 the upstream build); under
+        # measurement: only the architectures with a profile
+        return v.arch if v.package in ADOPTED else " ".join(PGO_PROFILES[v.upstream])
+    if v.pgo_gen:
+        return " ".join(PGO_TRAIN[v.upstream])
+    return v.arch
 
 
 def _sub1(pattern: str, repl: str, text: str, what: str) -> str:
@@ -155,7 +337,7 @@ def _assignment(text: str, key: str) -> str | None:
 
 _WRAPPER = r'''
 # --- Lume build (generated by lume_tool.cores_lume from the upstream aport; edit the generator,
-# not this block). CPU flags of the architecture, nothing else changed (no -Ofast, no LTO) ---
+# not this block). @WHAT@ ---
 _lume_core="@CORE@"
 _lume_id="@ID@"
 _lume_label="@LABEL@"
@@ -165,7 +347,7 @@ armv7) _lume_flags="@ARMV7@" ;;
 aarch64) _lume_flags="@AARCH64@" ;;
 *) _lume_flags="" ;;
 esac
-@MAKE@
+@LTO@@MAKE@
 build() {
 	# the flags go last in the CFLAGS/CXXFLAGS of the environment, which every Makefile of this
 	# core takes (checked with make -n); `_cflags` is the per-arch part that some upstream
@@ -178,8 +360,7 @@ build() {
 		# the link, which would otherwise fall back to the distro default (armv7: no NEON)
 		export LDFLAGS="$LDFLAGS $_lume_flags"
 	fi
-	_upstream_build
-}
+@UPSTREAM_BUILD@}
 
 package() {
 	_upstream_package
@@ -204,7 +385,27 @@ package() {
 		echo "$_attrs" | grep -q Tag_Advanced_SIMD_arch \
 			|| { error "no NEON in $_so: the CPU flags did not reach the compiler"; return 1; }
 @CYCLONE_CHECK@	fi
+@RECOMPILER_CHECK@}
+'''
+
+_RECOMPILER = '''
+# the recompiler the upstream build leaves off (lume-gpu 5.11): @WHAT@
+case "$CARCH" in
+@CASES@*) _lume_make="" ;;
+esac
+make() {
+	command make "$@" $_lume_make
 }
+'''
+
+_RECOMPILER_CHECK = '''	# the recompiler is in the library (lume-gpu 5.11)
+	case "$CARCH" in
+	armv7|aarch64)
+		_syms=$(readelf -sW "$_so") || return 1
+		echo "$_syms" | grep -qw @SYMBOL@ \\
+			|| { error "@SYMBOL@ is not in $_so: the recompiler is off"; return 1; }
+		;;
+	esac
 '''
 
 _MAKE = '''
@@ -222,13 +423,103 @@ _CYCLONE_CHECK = '''		# the assembly CPU cores really are in the library
 '''
 
 
+_LTO = '''# the LTO variant (lume-gpu 5.2): link-time optimisation on top of the CPU flags, measured
+# against the _lume build without it before anything adopts it
+_lume_flags="$_lume_flags @LTO_FLAGS@"
+'''
+
+_PGO_TEST_ONLY = '''# a test package until the A/B adopts it: no image build compiles it, only `lume pkg`
+_lume_test_only=1
+'''
+
+_PGO = '''# the PGO variant (lume-gpu 5.8): the profile of training runs on the console, unpacked by
+# abuild from its pinned source; -fprofile-prefix-path makes its names relative to the build
+# folder, whatever that folder is. An architecture without a profile yet builds the plain _lume
+# flags (an adopted core ships on both consoles, its profile trained on each in turn)
+_lume_pgo_arches="@PGO_ARCHES@"
+case " $_lume_pgo_arches " in
+*" $CARCH "*) _lume_flags="$_lume_flags -fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-prefix-path=$builddir @PGO_FLAGS@" ;;
+esac
+'''
+
+_PGO_GEN = '''# a test package (never in an image): the instrumented build for the training runs
+_lume_test_only=1
+# the PGO training variant (lume-gpu 5.8): the flags of every _lume build plus the counters; the
+# profile is written on the console under @DIR@ when the core is unloaded, named relative to
+# the build folder, and made into aports/_pgo/<upstream>-<arch>.tar.xz for the -pgo-lume build
+_lume_flags="$_lume_flags -fprofile-generate=@DIR@ -fprofile-update=prefer-atomic -fprofile-prefix-path=$builddir"
+'''
+
+_PGO_BUILD = r'''	# the profile is there for the architectures that have one (an empty one would build
+	# without it, silently)
+	case " $_lume_pgo_arches " in
+	*" $CARCH "*)
+		ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
+			|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; } ;;
+	esac
+	_upstream_build
+'''
+
+_UPSTREAM_BUILD = "\t_upstream_build\n"
+
+_LTO_BUILD = r'''	_upstream_build || return 1
+	# LTO reached the compiler: an object of the build carries LTO bytecode (the assembly
+	# objects of a core have none, so one is enough)
+	for _o in $(find . -name '*.o' -type f); do
+		readelf -SW "$_o" 2>/dev/null | grep -q '\.gnu\.lto_' && return 0
+	done
+	error "no LTO bytecode in the objects: the LTO flags did not reach the compiler"
+	return 1
+'''
+
+
+def lto_flags(v: Variant) -> str:
+    """The flags the LTO variant adds: LTO_FLAGS, plus fat objects for the LTO_FAT cores."""
+    return LTO_FLAGS + (f" {LTO_FAT_FLAGS}" if v.upstream in LTO_FAT else "")
+
+
+def recompiler(v: Variant) -> Recompiler | None:
+    """The recompiler a variant turns on: the `_lume` and LTO builds of a RECOMPILERS core."""
+    return None if v.cyclone else RECOMPILERS.get(v.upstream)
+
+
+def _recompiler_block(r: Recompiler) -> str:
+    cases = "".join(f'{a}) _lume_make="{args}" ;;\n' for a, args in r.make_args)
+    return _RECOMPILER.replace("@WHAT@", r.what).replace("@CASES@", cases)
+
+
 def _wrapper(v: Variant, text: str) -> str:
     out = _WRAPPER
+    rec = recompiler(v)
+    what = ("CPU flags of the architecture and LTO, nothing else changed (no -Ofast)" if v.lto
+            else "CPU flags of the architecture and the PGO profile, nothing else changed "
+                 "(no -Ofast, no LTO)" if v.pgo
+            else "CPU flags of the architecture and the PGO counters (training build), "
+                 "nothing else changed" if v.pgo_gen
+            else "CPU flags of the architecture, nothing else changed (no -Ofast, no LTO)")
+    if (v.pgo or v.pgo_gen) and (v.lto or v.cyclone or (v.pgo and v.pgo_gen)):
+        raise CoresLumeError(f"{v.package}: PGO goes on the plain _lume build only")
+    if rec:
+        what = what.replace("nothing else changed", "dynarec on (5.11), nothing else")
+    if rec and v.make_args:
+        raise CoresLumeError(f"{v.package}: make_args and a recompiler both define make()")
     for key, value in (
+        ("@WHAT@", what),
         ("@CORE@", core_id(text)), ("@ID@", lume_id(v)), ("@LABEL@", v.label),
         ("@ARMV7@", FLAGS["armv7"]), ("@AARCH64@", FLAGS["aarch64"]),
-        ("@MAKE@", _MAKE.replace("@ARGS@", v.make_args) if v.make_args else ""),
+        ("@LTO@", (_LTO.replace("@LTO_FLAGS@", lto_flags(v)) if v.lto else "")
+         + ((("" if v.package in ADOPTED else _PGO_TEST_ONLY)
+             + _PGO.replace("@PGO_FLAGS@", PGO_FLAGS)
+             .replace("@PGO_ARCHES@", " ".join(PGO_PROFILES[v.upstream]))) if v.pgo else "")
+         + (_PGO_GEN.replace("@DIR@", f"{PGO_CARD_DIR}/{core_id(text)}") if v.pgo_gen
+            else "")),
+        ("@MAKE@", _MAKE.replace("@ARGS@", v.make_args) if v.make_args
+         else _recompiler_block(rec) if rec else ""),
+        ("@UPSTREAM_BUILD@", _LTO_BUILD if v.lto else _PGO_BUILD if v.pgo
+         else _UPSTREAM_BUILD),
         ("@CYCLONE_CHECK@", _CYCLONE_CHECK if v.cyclone else ""),
+        ("@RECOMPILER_CHECK@",
+         _RECOMPILER_CHECK.replace("@SYMBOL@", rec.symbol) if rec else ""),
     ):
         out = out.replace(key, value)
     return out
@@ -251,7 +542,7 @@ def generate(v: Variant) -> str:
     text = _sub1(r'^pkgdesc="(.*)"$', rf'pkgdesc="\1 ({v.label} build)"', text, "pkgdesc")
     # a suspended variant is not built at all (arch=""): the full
     # console build compiles every local aport of the architecture, not only the listed ones
-    arch = "" if v.package in SUSPENDED else v.arch
+    arch = variant_arch(v, text)
     if arch is not None and (arch or v.package in SUSPENDED):
         text = _sub1(r'^arch="[^"]*"$', f'arch="{arch}"', text, "arch")
     # libretro-core-info for the info file, binutils for readelf (both only to build)
@@ -271,6 +562,17 @@ def generate(v: Variant) -> str:
     marker = '\nsha512sums="'
     if text.count(marker) != 1:
         raise CoresLumeError(f"{src}: expected one sha512sums block")
+    if v.pgo:
+        # the profiles are local sources, pinned by their checksum like the tarball
+        names = [pgo_profile_name(v.upstream, a) for a in PGO_PROFILES[v.upstream]]
+        text = _sub1(r'^source="([^"]*)"$',
+                     lambda m: 'source="' + m.group(1).rstrip("\n\t ") + "".join(
+                         f"\n\t{n}" for n in names) + '\n\t"', text, "source")
+        sums = "".join(f"{hashlib.sha512((PGO_DIR / n).read_bytes()).hexdigest()}  {n}\n"
+                       for n in names)
+        text = text.replace(marker, marker + "@PGO_SUMS@", 1)
+        text = re.sub(r'(sha512sums="@PGO_SUMS@)(.*?)(^")', lambda m: 'sha512sums="'
+                      + m.group(2) + sums + m.group(3), text, count=1, flags=re.S | re.M)
     head, tail = text.split(marker)
     text = head.rstrip("\n") + "\n" + wrapper + marker + tail
 
@@ -279,7 +581,17 @@ def generate(v: Variant) -> str:
         "# Do not edit: change the upstream aport or the generator and generate again.\n"
         "# Lume Retro OS build of the core with the CPU flags of the console, next to the build\n"
         "# of the upstream (game-experience-tuning 11, P-114). Not in the catalog until 11.5.\n"
-        "# The comments below are the ones of the upstream aport, which describes its own build.\n"
+        + ("# LTO variant (lume-gpu 5.2): the same build with link-time optimisation, consoles\n"
+           "# only, out of the image, measured against the _lume build without LTO.\n"
+           if v.lto else "")
+        + ("# PGO variant (lume-gpu 5.8): the same build guided by the profile of training runs\n"
+           "# on the console (aports/_pgo, pinned below), only for the architectures that have\n"
+           "# one, measured against the _lume build without it.\n"
+           if v.pgo else "")
+        + ("# PGO training variant (lume-gpu 5.8): the same build with the profile counters, a\n"
+           "# test package run on the console to write the profile of the -pgo-lume build.\n"
+           if v.pgo_gen else "")
+        + "# The comments below are the ones of the upstream aport, which describes its own build.\n"
         "\n"
     )
     return header + text
@@ -304,7 +616,11 @@ def local_sources(v: Variant) -> list[str]:
 def _copies(v: Variant) -> list[tuple[Path, Path]]:
     src = upstream_path(v.upstream).parent
     dst = target_path(v).parent
-    return [(src / name, dst / name) for name in local_sources(v)]
+    out = [(src / name, dst / name) for name in local_sources(v)]
+    if v.pgo:
+        out += [(PGO_DIR / n, dst / n)
+                for n in (pgo_profile_name(v.upstream, a) for a in PGO_PROFILES[v.upstream])]
+    return out
 
 
 def write_all() -> list[Path]:

@@ -1,0 +1,2 @@
+# Configuration variant (lume-gpu 5.5, D11 item 6), A/B in 5.10 with the boot time.
+description = "Preemption: full (the default GA36 kernel has none)"

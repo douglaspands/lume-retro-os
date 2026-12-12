@@ -126,6 +126,52 @@ def test_mesa_source_follows_aports():
     assert f"{mesa.sha512}  {mesa.tarball}" in apkbuild
 
 
+def test_mesa_source_has_the_patch_series_of_the_aport():
+    # lume-gpu D2: the glibc base builds the same tree as the images, same series, same order
+    mesa = gb.mesa_source()
+    apkbuild = (ROOT / "aports/mesa/APKBUILD").read_text()
+    source = re.search(r'^source="([^"]*)"$', apkbuild, re.M).group(1).split()
+    assert [name for name, _ in mesa.patches] == source[1:]
+    assert "lume-gpu-0001-panvk-display-device-for-khr-display.patch" in source
+    for name, sha512 in mesa.patches:
+        assert f"{sha512}  {name}" in apkbuild
+    gb.check_patches(mesa)                       # the files match their checksums
+
+
+def test_mesa_source_refuses_a_patch_without_checksum(tmp_path):
+    apkbuild = tmp_path / "APKBUILD"
+    apkbuild.write_text('pkgver=1.0\nsource="https://x/mesa-1.0.tar.xz\n\ta.patch\n\t"\n'
+                        'sha512sums="\n' + "a" * 128 + "  mesa-1.0.tar.xz\n\"\n")
+    with pytest.raises(gb.GlibcBaseError, match="no sha512 for a.patch"):
+        gb.mesa_source(apkbuild)
+
+
+def test_check_patches_refuses_a_changed_patch(tmp_path):
+    (tmp_path / "a.patch").write_text("x")
+    mesa = gb.MesaSource("1.0", "mesa-1.0.tar.xz", "0" * 128, (("a.patch", "0" * 128),))
+    with pytest.raises(gb.GlibcBaseError, match="sha512 differs"):
+        gb.check_patches(mesa, tmp_path)
+    with pytest.raises(gb.GlibcBaseError, match="missing"):
+        gb.check_patches(gb.MesaSource("1.0", "t", "0", (("b.patch", "0"),)), tmp_path)
+
+
+PATCHED = gb.MesaSource("26.1.6", "mesa-26.1.6.tar.xz", "0" * 128,
+                        (("23575.patch", "1" * 128), ("lume-gpu-0001-x.patch", "2" * 128)))
+
+
+@pytest.mark.parametrize("debarch", ["armhf", "arm64"])
+def test_both_stages_patch_the_tree_in_order(debarch):
+    series = "patch -p1 -i /patches/23575.patch\npatch -p1 -i /patches/lume-gpu-0001-x.patch\n"
+    for script, tree in ((gb.base_script(gb.ARCHES[debarch], PATCHED, 2), "/work/build"),
+                         (gb.tools_script(PATCHED, 2), "/build")):
+        # after unpacking, before meson
+        unpack = script.index(f"cd {tree}/mesa-26.1.6\n")
+        assert script.index(series) > unpack
+        assert script.index(series) < script.index("meson setup _build")
+    assert "patch" in gb.build_packages(gb.ARCHES[debarch])
+    assert "patch" in gb.tools_packages()
+
+
 @pytest.mark.parametrize("debarch,driver", [("armhf", "lima"), ("arm64", "panfrost")])
 def test_mesa_options_one_driver_no_llvm(debarch, driver):
     opts = gb.mesa_options(gb.ARCHES[debarch])
@@ -330,6 +376,9 @@ def test_manifest_text():
     assert f"snapshot={gb.SNAPSHOT}\n" in text
     assert "glibc=2.36\n" in text
     assert "mesa=26.1.6 gallium=lima,kmsro llvm=no\n" in text
+    assert "mesa_patches=\n" in text
+    patched = gb.manifest_text(arch, PATCHED, "2.36", [], "d" * 64, 1)
+    assert "mesa_patches=23575.patch lume-gpu-0001-x.patch\n" in patched
     assert "sha256=" + "d" * 64 + "\n" in text
     assert f"sdl2={gb.SDL2_VERSION} sha512={gb.SDL2_SHA512}\n" in text
     assert "sdl2_options=" + " ".join(gb.SDL2_OPTIONS) + "\n" in text

@@ -19,12 +19,6 @@ def _apkbuild(name: str) -> str:
     return (REPO_ROOT / "aports" / name / "APKBUILD").read_text()
 
 
-def test_mesa_only_for_vm():
-    assert "mesa" in local_aports(get_target("vm"))
-    assert "mesa" not in local_aports(get_target("r36s"))
-    assert "mesa" not in local_aports(get_target("ga36"))
-
-
 def test_cores_for_all_targets():
     for t in ("vm", "r36s", "ga36"):
         assert "libretro-pcsx-rearmed" in local_aports(get_target(t))
@@ -132,6 +126,85 @@ def test_picodrive_arm_mode_on_armv7(carch, marm):
     assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 1
 
 
+# --- the _lume cores and their LTO variants (P-10, P-114, lume-gpu 5.2) ---
+
+LUME_CORE_APORTS = sorted(p.parent.name for p in (REPO_ROOT / "aports").glob("libretro-*-lume/APKBUILD"))
+LUME_CPU_FLAGS = {"armv7": "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard",
+                  "aarch64": "-mcpu=cortex-a35"}
+
+
+def _lume_block_code(text: str) -> str:
+    """The code (comments dropped) of the generated Lume block of a _lume aport."""
+    block = text.split("\n# --- Lume build", 1)[1].split("\nsha512sums=", 1)[0]
+    return "\n".join(line.split("#", 1)[0] for line in block.splitlines())
+
+
+def test_every_lume_core_has_an_lto_variant():
+    plain = [n for n in LUME_CORE_APORTS
+             if not n.endswith(("-lto-lume", "-cyclone-lume", "-pgo-lume", "-pgogen-lume"))]
+    lto = [n for n in LUME_CORE_APORTS if n.endswith("-lto-lume")]
+    assert plain and lto == sorted(n.removesuffix("-lume") + "-lto-lume" for n in plain)
+
+
+@pytest.mark.parametrize("name", LUME_CORE_APORTS)
+def test_lume_core_suffix_flags_and_lto(name):
+    text = _apkbuild(name)
+    lto = name.endswith("-lto-lume")
+    # the _lume suffix in the package, the core id and so the .so and .info names
+    assert re.search(rf"^pkgname={re.escape(name)}$", text, re.M)
+    ident = name.removeprefix("libretro-").replace("-", "_")
+    assert ident.endswith("_lto_lume" if lto else "_lume")
+    assert f'_lume_id="{ident}"' in text
+    assert 'mv "$_libdir/${_lume_core}_libretro.so" "$_so"' in text
+    # the CPU flags of each console
+    code = _lume_block_code(text)
+    for carch, flags in LUME_CPU_FLAGS.items():
+        assert f'{carch}) _lume_flags="{flags}" ;;' in code
+    # LTO only in the LTO variant, and that one only for the consoles
+    assert ("-flto" in code) is lto
+    arches = re.search(r'^arch="([^"]*)"$', text, re.M).group(1).split()
+    if lto:
+        # fat objects only for the core whose build reads an object back (mupen64plus-next)
+        fat = " -ffat-lto-objects" if name == "libretro-mupen64plus-next-lto-lume" else ""
+        assert code.count(f'_lume_flags="$_lume_flags -flto=auto{fat}"') == 1
+        assert arches and set(arches) <= {"armv7", "aarch64"}
+        assert "no LTO bytecode" in code
+
+
+# lume-gpu 5.11: the recompilers the upstream build leaves off, per console, in the _lume and
+# -lto-lume builds only (the upstream aport stays the baseline)
+LUME_RECOMPILERS = {
+    "libretro-picodrive": ({"armv7": "use_sh2drc=1"}, "sh2_execute_drc"),
+    "libretro-gpsp": ({"armv7": "HAVE_DYNAREC=1 CPU_ARCH=arm",
+                       "aarch64": "HAVE_DYNAREC=1 CPU_ARCH=arm64"},
+                      "execute_arm_translate_internal"),
+}
+
+
+@pytest.mark.parametrize("name", LUME_CORE_APORTS)
+def test_lume_core_recompiler_per_arch(name):
+    code = _lume_block_code(_apkbuild(name))
+    base = name.removesuffix("-lume").removesuffix("-lto").removesuffix("-cyclone")
+    if base not in LUME_RECOMPILERS or name.endswith("-cyclone-lume"):
+        assert "_lume_make" not in code and "the recompiler is off" not in code
+        return
+    args, symbol = LUME_RECOMPILERS[base]
+    for carch, value in args.items():
+        assert f'{carch}) _lume_make="{value}" ;;' in code
+    assert '*) _lume_make="" ;;' in code
+    assert code.count("_lume_make=") == len(args) + 1          # x86_64: the upstream build
+    assert 'command make "$@" $_lume_make' in code
+    # package() checks the dynarec symbol on both consoles
+    assert "armv7|aarch64)" in code and f"grep -qw {symbol} " in code
+
+
+def test_picodrive_upstream_aport_keeps_the_sh2_interpreter_on_armv7():
+    # the plain aport is the baseline of the A/B: no recompiler variable of its own
+    text = _apkbuild("libretro-picodrive")
+    assert "use_sh2drc" not in text.split("build() {", 1)[1]
+    assert not (REPO_ROOT / "aports/libretro-gpsp").exists()   # gpsp: Alpine's build
+
+
 # --- PSP: the PPSSPP standalone app (psp-n64-portmaster D9) ---
 
 PPSSPP = "ppsspp-standalone"
@@ -199,32 +272,234 @@ def test_ppsspp_vulkan_only_on_aarch64(tmp_path, carch):
         lines = (REPO_ROOT / f"board/{board}/hw-packages.txt").read_text().splitlines()
         return [ln.strip() for ln in lines if ln.strip() and not ln.startswith("#")]
     r36s, ga36 = packages("r36s"), packages("ga36")
-    assert {"vulkan-loader", "mesa-panvk-lume"} <= set(r36s)
-    assert "mesa-vulkan-panfrost" not in r36s    # Alpine's PanVK finds no display (2.15)
-    assert not {"vulkan-loader", "mesa-panvk-lume"} & set(ga36)
+    # PanVK from the project's Mesa (lume-gpu 3.1), with the display-device patch
+    # (lume-gpu-0001, formerly the mesa-panvk-lume aport of psp-n64-portmaster 2.15)
+    assert {"vulkan-loader", "mesa-vulkan-panfrost"} <= set(r36s)
+    assert not {"vulkan-loader", "mesa-vulkan-panfrost"} & set(ga36)
 
 
-def test_panvk_lume_aport():
-    # 2.15: PanVK alone, the image's Mesa version, the display-device patch, only the driver
-    # and its ICD file in the package
-    text = _apkbuild("mesa-panvk-lume")
-    mesa = _apkbuild("mesa")
-    version = re.search(r"^pkgver=(\S+)$", mesa, re.M).group(1)
-    assert re.search(rf"^pkgver={re.escape(version)}$", text, re.M)
-    assert re.search(r'^arch="aarch64"$', text, re.M)
-    for flag in ("-Dvulkan-drivers=panfrost", "-Dgallium-drivers= ", "-Dplatforms= ",
-                 "-Dmesa-clc=enabled"):
-        assert flag in text, flag
-    assert re.search(r'^replaces="mesa-vulkan-panfrost"$', text, re.M)
-    folder = REPO_ROOT / "aports/mesa-panvk-lume"
-    sums = dict((n, h) for h, n in re.findall(r"^([0-9a-f]{128})  (\S+)$", text, re.M))
-    patch = "0001-panvk-display-device-for-khr-display.patch"
-    assert hashlib.sha512((folder / patch).read_bytes()).hexdigest() == sums[patch]
-    assert sums[f"mesa-{version}.tar.xz"] == re.search(
-        rf"^([0-9a-f]{{128}})  mesa-{re.escape(version)}\.tar\.xz$", mesa, re.M).group(1)
-    package = text.split("package() {", 1)[1]
-    assert "usr/lib/libvulkan_panfrost.so" in package
-    assert "usr/share/vulkan/icd.d/panfrost_icd.aarch64.json" in package
+# --- Mesa: the project's Mesa on every target (lume-gpu D2, task 3.1) ---
+
+MESA_ALPINE_PATCHES = ["23575.patch", "riscv64-tls.patch", "llvm22-armhf.patch"]
+# the vm's meson options before lume-gpu: its driver set and behaviour stay the same
+MESA_VM_OPTIONS = {
+    "-Db_ndebug=true", "-Db_lto=false", "-Dallow-kcmp=enabled", "-Dexpat=enabled",
+    "-Dshader-cache=enabled", "-Dxmlconfig=enabled", "-Dzstd=enabled",
+    "-Dbackend_max_links=2", "-Dbuild-tests=false", "-Ddri-drivers-path=/usr/lib/dri",
+    "-Dgallium-drivers=llvmpipe,virgl", "-Dvulkan-drivers=", "-Dplatforms=",
+    "-Dllvm=enabled", "-Dshared-llvm=enabled", "-Dgbm=enabled", "-Dglx=disabled",
+    "-Dopengl=true", "-Dgles1=disabled", "-Dgles2=enabled", "-Degl=enabled",
+    "-Dgallium-rusticl=false", "-Dgallium-va=disabled", "-Dvideo-codecs=",
+}
+MESA_CLC_TARGETS = ["src/compiler/clc/mesa_clc", "src/compiler/spirv/vtn_bindgen2",
+                    "src/panfrost/clc/panfrost_compile"]
+
+
+def _mesa_run(tmp_path, carch: str, body: str) -> str:
+    """Source the Mesa APKBUILD for CARCH (srcdir in tmp_path) and run `body`; stdout."""
+    script = f'srcdir="{tmp_path}/src"\n. "$1"\n' + body
+    out = subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports/mesa/APKBUILD")],
+                         env={"CARCH": carch, "PATH": f"{tmp_path}/bin:/usr/bin:/bin"},
+                         capture_output=True, text=True, check=True)
+    return out.stdout
+
+
+def _mesa_build(tmp_path, carch: str) -> list[list[str]]:
+    """Run build() of the Mesa aport with fake abuild-meson and meson; the calls, in order."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls"
+    for tool in ("abuild-meson", "meson"):
+        stub = bin_dir / tool
+        stub.write_text(f'#!/bin/sh\nprintf "%s" "{tool}" >> "{log}"\n'
+                        f'for a in "$@"; do printf "\\037%s" "$a" >> "{log}"; done\n'
+                        f'echo >> "{log}"\n')
+        stub.chmod(0o755)
+    _mesa_run(tmp_path, carch, 'mkdir -p "$builddir"\ncd "$builddir"\nbuild\n')
+    return [line.split("\x1f") for line in log.read_text().splitlines()]
+
+
+def _setup_options(call: list[str]) -> list[str]:
+    assert call[0] == "abuild-meson" and call[-2] == "."
+    return call[1:-2]
+
+
+def test_mesa_for_every_target():
+    text = _apkbuild("mesa")
+    assert re.search(r'^arch="x86_64 armv7 aarch64"$', text, re.M)
+    for t in ("vm", "r36s", "ga36"):
+        assert "mesa" in local_aports(get_target(t))
+    # the local repository wins over Alpine's mesa (26.1.6-r0 in v3.24)
+    assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 100
+    assert not (REPO_ROOT / "aports/mesa-panvk-lume").exists()
+
+
+def test_mesa_vm_keeps_its_set(tmp_path):
+    calls = _mesa_build(tmp_path, "x86_64")
+    setups = [c for c in calls if c[0] == "abuild-meson"]
+    assert len(setups) == 1 and setups[0][-1] == "output"
+    assert set(_setup_options(setups[0])) == MESA_VM_OPTIONS
+    assert calls[-1] == ["meson", "compile", "-C", "output"]
+
+
+@pytest.mark.parametrize("carch,gallium,vulkan", [("armv7", "lima", ""),
+                                                  ("aarch64", "panfrost", "panfrost")])
+def test_mesa_console_drivers_without_llvm(tmp_path, carch, gallium, vulkan):
+    calls = _mesa_build(tmp_path, carch)
+    main = next(c for c in calls if c[0] == "abuild-meson" and c[-1] == "output")
+    opts = _setup_options(main)
+    assert len(opts) == len(set(opts))
+    # one gallium driver (kmsro is enabled by meson with it); PanVK only on aarch64
+    assert [o for o in opts if o.startswith("-Dgallium-drivers=")] == [f"-Dgallium-drivers={gallium}"]
+    assert [o for o in opts if o.startswith("-Dvulkan-drivers=")] == [f"-Dvulkan-drivers={vulkan}"]
+    for o in ("-Dllvm=disabled", "-Dshared-llvm=disabled", "-Ddraw-use-llvm=false",
+              "-Dspirv-tools=disabled", "-Dplatforms=", "-Dglx=disabled", "-Degl=enabled",
+              "-Dgbm=enabled", "-Dgles2=enabled", "-Dgallium-rusticl=false"):
+        assert o in opts, o
+    assert not [o for o in opts if "llvmpipe" in o or "virgl" in o or o == "-Dllvm=enabled"]
+    # the rest is the vm's, so the consoles and the vm differ only in drivers and LLVM
+    common = {o for o in MESA_VM_OPTIONS
+              if not o.startswith(("-Dgallium-drivers=", "-Dvulkan-drivers=", "-Dllvm=",
+                                   "-Dshared-llvm="))}
+    assert common <= set(opts)
+    assert calls[-1] == ["meson", "compile", "-C", "output"]
+
+
+def test_mesa_armv7_needs_no_clc_programs(tmp_path):
+    calls = _mesa_build(tmp_path, "armv7")
+    assert [c for c in calls if c[0] == "abuild-meson"][0][-1] == "output"
+    assert not [c for c in calls if "output-clc" in c]
+    opts = _setup_options(calls[0])
+    assert not [o for o in opts if "clc" in o or "precomp" in o]
+
+
+def test_mesa_aarch64_host_programs_first(tmp_path):
+    # panfrost and PanVK precompile OpenCL C shaders: mesa_clc, vtn_bindgen2 and
+    # panfrost_compile (LLVM, build time only) come first from the same tree, then the
+    # packaged build takes them as system programs, without LLVM
+    calls = _mesa_build(tmp_path, "aarch64")
+    clc = _setup_options(calls[0])
+    assert calls[0][-1] == "output-clc"
+    assert {"-Dllvm=enabled", "-Dmesa-clc=enabled", "-Dprecomp-compiler=enabled",
+            "-Dvulkan-drivers=panfrost", "-Dgallium-drivers="} <= set(clc)
+    assert calls[1] == ["meson", "compile", "-C", "output-clc", *MESA_CLC_TARGETS]
+    main = _setup_options(calls[2])
+    assert calls[2][-1] == "output"
+    assert {"-Dmesa-clc=system", "-Dprecomp-compiler=system"} <= set(main)
+    links = tmp_path / "src/clc-bin"
+    builddir = tmp_path / "src/mesa-26.1.6"
+    for target in MESA_CLC_TARGETS:
+        link = links / target.rsplit("/", 1)[1]
+        assert link.is_symlink() and link.readlink() == builddir / "output-clc" / target
+
+
+@pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
+def test_mesa_llvm_only_where_it_belongs(tmp_path, carch):
+    out = _mesa_run(tmp_path, carch, 'echo "$makedepends"\necho "--"\necho $subpackages\n')
+    makedepends, subpackages = out.split("--\n")
+    makedepends = set(makedepends.split())
+    llvm = {"llvm22-dev", "clang22-dev", "libclc-dev", "spirv-llvm-translator-dev"}
+    # x86_64: llvmpipe; aarch64: the build-time host programs only; armv7: nothing of LLVM
+    expected = {"x86_64": {"llvm22-dev"}, "armv7": set(), "aarch64": llvm}[carch]
+    assert makedepends & llvm == expected
+    names = [s.split(":")[0] for s in subpackages.split()]
+    assert names[:5] == ["mesa-dev", "mesa-dri-gallium", "mesa-egl", "mesa-gles", "mesa-gbm"]
+    # the Vulkan driver only on the R36S's architecture; the Mali-400 has no Vulkan
+    assert ("mesa-vulkan-panfrost" in names) is (carch == "aarch64")
+    assert len(names) == 5 + (carch == "aarch64")
+
+
+@pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
+def test_mesa_dev_subpackage_keeps_dev_files_out_of_the_images(tmp_path, carch):
+    # lume-gpu 3.5: without a -dev subpackage abuild left the .pc files in mesa and its
+    # pkg-config dependencies (libdrm-dev, linux-headers, pkgconf) reached the base slot
+    out = _mesa_run(tmp_path, carch, 'echo $subpackages\necho "--"\necho $depends_dev\n')
+    subpackages, depends_dev = out.split("--\n")
+    names = [s.split(":")[0] for s in subpackages.split()]
+    # first, with abuild's default split: it takes the unversioned .so links before
+    # egl() and gles() move libEGL.so* and libGLES*.so*
+    assert subpackages.split()[0] == "mesa-dev"
+    assert names.count("mesa-dev") == 1
+    assert depends_dev.split() == ["libdrm-dev"]
+    text = _apkbuild("mesa")
+    assert not re.search(r"^dev\(\)", text, re.M)
+    # what the images install: the runtime subpackages only, never mesa-dev
+    lists = [REPO_ROOT / "rootfs/packages.txt",
+             *sorted((REPO_ROOT / "board").glob("*/hw-packages.txt"))]
+    for path in lists:
+        listed = {ln.split("#", 1)[0].strip() for ln in path.read_text().splitlines()}
+        assert "mesa-dev" not in listed, path
+    # the builds that link GLES/EGL still find it as a build dependency
+    for name in ("retroarch", "ppsspp-standalone", "libretro-parallel-n64-lume",
+                 "libretro-mupen64plus-next-lume"):
+        makedepends = re.search(r'^makedepends="([^"]*)"', _apkbuild(name), re.M).group(1)
+        assert "mesa-dev" in makedepends.split(), name
+
+
+@pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
+def test_mesa_classic_tls_dialect_on_armv7(tmp_path, carch):
+    # lume-gpu 3.5: with gnu2 TLS descriptors (R_ARM_TLS_DESC) the GL entry points read a
+    # garbage current context on the GA36 and lume-ui died with SIGBUS. Alpine's APKBUILD
+    # forces the classic dialect on 32-bit ARM; an -mtls-dialect in CFLAGS also makes
+    # Mesa's meson skip its own gnu2 probe
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "flags"
+    (bin_dir / "abuild-meson").write_text(f'#!/bin/sh\necho "$CFLAGS|$CXXFLAGS" >> "{log}"\n')
+    (bin_dir / "meson").write_text("#!/bin/sh\n")
+    for tool in bin_dir.iterdir():
+        tool.chmod(0o755)
+    _mesa_run(tmp_path, carch, 'mkdir -p "$builddir"\ncd "$builddir"\nbuild\n')
+    lines = log.read_text().splitlines()
+    assert lines
+    for line in lines:
+        for flags in line.split("|"):
+            dialects = [f for f in flags.split() if f.startswith("-mtls-dialect=")]
+            assert dialects == (["-mtls-dialect=gnu"] if carch == "armv7" else [])
+
+
+def test_mesa_packages_never_link_llvm():
+    text = _apkbuild("mesa")
+    vulkan = text.split("_vulkan_panfrost() {", 1)[1].split("\n}", 1)[0]
+    assert "amove usr/lib/libvulkan_panfrost.so" in vulkan
+    assert "amove usr/share/vulkan/icd.d/panfrost_icd.*.json" in vulkan
+    # the host programs stay in their build folder: only the packaged build is installed
+    package = text.split("package() {", 1)[1].split("\n}", 1)[0]
+    assert "-C output\n" in package and "output-clc" not in package
+
+
+def test_mesa_patch_series():
+    # the pinned tarball, Alpine's patches, then the project's numbered lume-gpu series
+    text = _apkbuild("mesa")
+    folder = REPO_ROOT / "aports/mesa"
+    source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
+    assert source[0] == "https://mesa.freedesktop.org/archive/mesa-${pkgver/_/-}.tar.xz"
+    patches = source[1:]
+    assert patches[:len(MESA_ALPINE_PATCHES)] == MESA_ALPINE_PATCHES
+    lume = patches[len(MESA_ALPINE_PATCHES):]
+    assert lume, "the lume-gpu series starts with the PanVK display device"
+    for i, name in enumerate(lume, start=1):
+        assert re.fullmatch(rf"lume-gpu-{i:04d}-[a-z0-9-]+\.patch", name), name
+    assert lume[0] == "lume-gpu-0001-panvk-display-device-for-khr-display.patch"
+    assert sorted(p.name for p in folder.iterdir()) == sorted(["APKBUILD", *patches])
+    # one sha512 per source, in the source order; the tarball's is the pinned one
+    sums = re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
+    assert [n for _, n in sums] == ["mesa-26.1.6.tar.xz", *patches]
+    assert all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
+    assert sums[0][0].startswith("6746b73f5b87e8ff")
+    for h, p in sums[1:]:
+        assert hashlib.sha512((folder / p).read_bytes()).hexdigest() == h, p
+
+
+def test_mesa_panvk_display_patch():
+    # lume-gpu-0001: VK_KHR_display gets the KMS device of the display (rockchip-drm on the
+    # RK3326, another DRM device than panfrost), as v3dv does; only PanVK's WSI is touched
+    patch = (REPO_ROOT / "aports/mesa/lume-gpu-0001-panvk-display-device-for-khr-display.patch"
+             ).read_text()
+    assert re.findall(r"^\+\+\+ (\S+)$", patch, re.M) == [
+        "b/src/panfrost/vulkan/panvk_physical_device.h", "b/src/panfrost/vulkan/panvk_wsi.c"]
+    assert "panvk_find_display_fd" in patch and "DRM_MODE_CONNECTED" in patch
+    assert "physical_device->display_fd," in patch
 
 
 @pytest.mark.parametrize("carch", ["armv7", "aarch64", "x86_64"])
@@ -427,3 +702,314 @@ def test_parallel_n64_factory_options():
     # the folder is the library_name the core reports, also the corename of its .info
     corenames = (REPO_ROOT / "tests/fixtures/libretro-corenames.txt").read_text()
     assert 'parallel_n64 = "ParaLLEl N64"' in corenames
+
+
+def test_mimalloc_aport_is_pinned_and_never_in_an_image():
+    # lume-gpu 5.3 (D11 item 3): an A/B preload, test only
+    text = _apkbuild("mimalloc")
+    assert re.search(r'^pkgver=2\.5\.2$', text, re.M)
+    assert re.search(r'^arch="armv7 aarch64"$', text, re.M)
+    assert "github.com/microsoft/mimalloc/archive/v$pkgver.tar.gz" in text
+    sums = re.findall(r"^([0-9a-f]{128})  (\S+)$", text, re.M)
+    assert sums == [(sums[0][0], "mimalloc-2.5.2.tar.gz")]
+    assert "-DMI_NO_OPT_ARCH=ON" in text and "-DMI_SECURE=OFF" in text
+    for t in ("r36s", "ga36"):
+        assert "mimalloc" in local_aports(get_target(t))
+    # in no package list of the images, nor as a dependency of a local aport
+    lists = [REPO_ROOT / "rootfs/packages.txt", *(REPO_ROOT / "board").glob("*/*packages*.txt")]
+    for path in lists:
+        assert "mimalloc" not in path.read_text().split(), path
+    for apkbuild in (REPO_ROOT / "aports").glob("*/APKBUILD"):
+        if apkbuild.parent.name != "mimalloc":
+            assert not re.search(r"^\s*(depends|makedepends)=.*\bmimalloc\b", apkbuild.read_text(),
+                                 re.M), apkbuild
+
+
+# --- lume-gpu 4.5: the conformance suites (test packages, never in an image) ---
+
+DEQP = {
+    # aport -> (pkgver, arch, upstream tarball, externals: folder under external/ -> commit)
+    "deqp-gles": ("3.2.14.0", "armv7 aarch64", "VK-GL-CTS-opengl-es-cts-3.2.14.0.tar.gz", {
+        "spirv-tools": "65b2ace21293057714b7fa1e87bd764d3dcef305",
+        "glslang": "7881226269b1596feb604515743f528f02041375",
+        "spirv-headers": "babee77020ff82b571d723ce2c0262e2ec0ee3f1",
+        "amber": "83c140b6f67f45220956b1971e83a53588b4c426",
+        "jsoncpp": "9059f5cad030ba11d37818847443a53918c327b1"}),
+    "deqp-vk": ("1.4.4.2", "aarch64", "VK-GL-CTS-vulkan-cts-1.4.4.2.tar.gz", {
+        "spirv-tools": "b8b90dba56eb8c75050a712188d662fd51c953df",
+        "glslang": "38f6708b6b6f213010c51ffa8f577a7751e12ce7",
+        "spirv-headers": "97e96f9e9defeb4bba3cfbd034dec516671dd7a3",
+        "amber": "57ba1ca211b6f4890c013dcf42cb16069ae916dd",
+        "jsoncpp": "9059f5cad030ba11d37818847443a53918c327b1",
+        "vulkan-video-samples": "0.3.4",
+        "video_generator": "426300e12a5cc5d4676807039a1be237a2b68187"}),
+}
+DEQP_TEST_PACKAGES = ("deqp-runner", "deqp-gles", "deqp-vk")
+# the tarball top folder of each external (GitHub archives: <repo>-<commit or tag>)
+DEQP_EXTERNAL_DIRS = {"spirv-tools": "SPIRV-Tools", "glslang": "glslang",
+                      "spirv-headers": "SPIRV-Headers", "amber": "amber", "jsoncpp": "jsoncpp",
+                      "vulkan-video-samples": "Vulkan-Video-Samples",
+                      "video_generator": "video_generator"}
+
+
+def _sums(text: str) -> list[tuple[str, str]]:
+    return re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
+
+
+@pytest.mark.parametrize("name", (*DEQP_TEST_PACKAGES, "fossilize"))
+def test_deqp_packages_are_test_only(name):
+    from lume_tool.packages import image_aports, is_test_only
+
+    apkbuild = REPO_ROOT / "aports" / name / "APKBUILD"
+    assert is_test_only(apkbuild)
+    for t in ("r36s", "ga36"):
+        target = get_target(t)
+        assert name not in image_aports(target)
+    # in no package list of the images, nor a dependency of an aport
+    lists = [REPO_ROOT / "rootfs/packages.txt", *(REPO_ROOT / "board").glob("*/*packages*.txt")]
+    for path in lists:
+        assert name not in path.read_text().split(), path
+    for other in (REPO_ROOT / "aports").glob("*/APKBUILD"):
+        if other.parent.name != name:
+            assert not re.search(rf"^\s*(depends|makedepends)=.*\b{name}\b", other.read_text(),
+                                 re.M), other
+    # pinned: one sha512 per source, in the source order, the local files checked
+    text = apkbuild.read_text()
+    sums = _sums(text)
+    assert sums and all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
+    out = subprocess.run(["sh", "-c", 'startdir=/s\n. "$1"\necho $source', "sh", str(apkbuild)],
+                         env={"CARCH": "aarch64", "PATH": "/usr/bin:/bin"},
+                         capture_output=True, text=True, check=True).stdout
+    source = out.split()
+    assert [n for _, n in sums] == [s.split("::")[0].rsplit("/", 1)[-1] for s in source]
+    folder = REPO_ROOT / "aports" / name
+    local = [s for s in source if "::" not in s]
+    assert sorted(p.name for p in folder.iterdir() if p.name != "stage") == sorted(
+        ["APKBUILD", *local])
+    for h, n in sums:
+        if n in local:
+            assert hashlib.sha512((folder / n).read_bytes()).hexdigest() == h, n
+
+
+def test_deqp_runner_is_the_pinned_crate_built_offline():
+    text = _apkbuild("deqp-runner")
+    # Mesa 26.1.6's CI version, the immutable crates.io file (it carries the Cargo.lock)
+    assert re.search(r"^pkgver=0\.23\.2$", text, re.M)
+    assert re.search(r'^arch="armv7 aarch64"$', text, re.M)
+    assert ('source="$pkgname-$pkgver.tar.gz::https://static.crates.io/crates/deqp-runner/'
+            'deqp-runner-$pkgver.crate"') in text
+    assert [n for _, n in _sums(text)] == ["deqp-runner-0.23.2.tar.gz"]
+    assert _sums(text)[0][0].startswith("4be11bb55630ce9b")
+    # the vendored crates of lume_tool.deqp_stage, for this Cargo.lock only, no network
+    prepare = text.split("prepare() {", 1)[1].split("\n}", 1)[0]
+    assert "stage/vendor.lock" in prepare and "sha256sum Cargo.lock" in prepare
+    assert 'replace-with = "vendored-sources"' in prepare
+    build = text.split("build() {", 1)[1].split("\n}", 1)[0]
+    assert "cargo build --release --frozen --bin deqp-runner" in build
+    package = text.split("package() {", 1)[1].split("\n}", 1)[0]
+    assert "target/release/deqp-runner \"$pkgdir\"/usr/bin/deqp-runner" in package
+
+
+@pytest.mark.parametrize("name", sorted(DEQP))
+def test_deqp_suites_pin_the_sources_of_fetch_sources(name):
+    version, arch, tarball, externals = DEQP[name]
+    text = _apkbuild(name)
+    assert re.search(rf"^pkgver={re.escape(version)}$", text, re.M)
+    assert re.search(rf'^arch="{arch}"$', text, re.M)
+    names = [n for _, n in _sums(text)]
+    assert names[0] == tarball
+    # each external at its commit, moved where external/fetch_sources.py puts it
+    prepare = text.split("prepare() {", 1)[1].split("\n}", 1)[0]
+    moved = re.findall(r"^\t_external (\S+) (\S+)$", prepare, re.M)
+    assert [m[0] for m in moved] == list(externals)
+    for folder, (dest, src) in zip(externals, moved):
+        top = DEQP_EXTERNAL_DIRS[folder]
+        ref = externals[folder]
+        assert src.split("-$")[0] == top, folder
+        assert f"{top}-{ref}.tar.gz" in names, folder
+    assert len(names) == 1 + len(externals) + (name == "deqp-gles")
+
+
+def _deqp_run(tmp_path, name: str, body: str, carch: str = "aarch64") -> list[str]:
+    """Source the aport with stub cmake/zstd and run `body` in tmp_path; the calls."""
+    log = tmp_path / "calls"
+    script = (f'srcdir="{tmp_path}/src"\npkgdir="{tmp_path}/pkg"\n'
+              f'cmake() {{ echo "cmake $*" >> "{log}"; }}\n'
+              f'default_prepare() {{ echo "default_prepare" >> "{log}"; }}\n'
+              # zstd -q --rm -r <dir>: each file gets its .zst
+              'zstd() { find "$4" -type f -exec mv {} {}.zst \\; ; }\n'
+              '. "$1"\n' + body)
+    subprocess.run(["sh", "-c", script, "sh", str(REPO_ROOT / "aports" / name / "APKBUILD")],
+                   env={"CARCH": carch, "PATH": "/usr/bin:/bin"}, check=True)
+    return log.read_text().splitlines() if log.exists() else []
+
+
+@pytest.mark.parametrize("name", sorted(DEQP))
+def test_deqp_prepare_puts_the_externals_in_place(tmp_path, name):
+    _, _, tarball, externals = DEQP[name]
+    src = tmp_path / "src"
+    builddir = src / tarball.removesuffix(".tar.gz")
+    (builddir / "external").mkdir(parents=True)
+    for folder, ref in externals.items():
+        (src / f"{DEQP_EXTERNAL_DIRS[folder]}-{ref}").mkdir(parents=True)
+        (src / f"{DEQP_EXTERNAL_DIRS[folder]}-{ref}" / "marker").write_text(folder)
+    calls = _deqp_run(tmp_path, name, 'cd "$builddir"\nprepare\n')
+    assert calls == ["default_prepare"]
+    for folder in externals:
+        assert (builddir / "external" / folder / "src" / "marker").read_text() == folder
+
+
+def test_deqp_gles_build_is_mesa_cis_surfaceless_gles(tmp_path):
+    calls = _deqp_run(tmp_path, "deqp-gles", "build\n", carch="armv7")
+    configure, build = calls
+    for opt in ("-B build", "-G Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DDEQP_TARGET=surfaceless",
+                "-DDEQP_DISABLE_VK_VIDEO_TESTS=ON",
+                "-DSELECTED_BUILD_TARGETS=deqp-gles2 deqp-gles3 deqp-gles31"):
+        assert opt in configure, opt
+    assert build == "cmake --build build --target deqp-gles2 deqp-gles3 deqp-gles31"
+    text = _apkbuild("deqp-gles")
+    # the GLES and EGL of the project's Mesa: its own mesa-dev (headers and pkg-config files,
+    # split out of mesa in lume-gpu 3.5) and the runtime subpackages
+    assert re.search(r'^makedepends="[^"]*\bmesa-dev mesa mesa-egl mesa-gles\b', text, re.M)
+    # Mesa CI's patch, verbatim: the GL modules without the Vulkan utilities
+    patch = (REPO_ROOT / "aports/deqp-gles/0001-build-dont-build-vulkan-utilities-for-gl-builds.patch"
+             ).read_text()
+    assert "Subject: [PATCH] Build: Don't build Vulkan utilities for GL builds" in patch
+    assert "framework/platform/surfaceless/tcuSurfacelessPlatform.cpp" in patch
+
+
+def test_deqp_vk_build_and_runtime(tmp_path):
+    calls = _deqp_run(tmp_path, "deqp-vk", "build\n")
+    assert "-DDEQP_TARGET=surfaceless" in calls[0]
+    assert "-DSELECTED_BUILD_TARGETS=deqp-vk" in calls[0]
+    assert calls[1] == "cmake --build build --target deqp-vk"
+    text = _apkbuild("deqp-vk")
+    # the loader opens PanVK through its ICD file (in the R36S image)
+    assert re.search(r'^depends="vulkan-loader"$', text, re.M)
+    assert "mesa-vulkan-panfrost" in (REPO_ROOT / "board/r36s/hw-packages.txt").read_text()
+
+
+def _fake_build_tree(builddir: Path, files: list[str]) -> None:
+    for f in files:
+        (builddir / f).parent.mkdir(parents=True, exist_ok=True)
+        (builddir / f).write_text(f)
+
+
+def _installed(pkgdir: Path) -> list[str]:
+    return sorted(str(p.relative_to(pkgdir)) for p in pkgdir.rglob("*") if p.is_file())
+
+
+def test_deqp_packages_hold_what_lume_gpu_conformance_runs(tmp_path):
+    from lume_tool import gpu_conformance as gc
+
+    gles = tmp_path / "gles" / "src" / "VK-GL-CTS-opengl-es-cts-3.2.14.0"
+    mp = "external/openglcts/data/gl_cts/data/mustpass/gles/aosp_mustpass/main"
+    _fake_build_tree(gles, ["LICENSE"] + [f for m in ("gles2", "gles3", "gles31") for f in (
+        f"build/modules/{m}/deqp-{m}", f"build/modules/{m}/{m}/data/x.png",
+        f"build/modules/{m}/{m}/shaders/y.test", f"{mp}/{m}-main.txt")])
+    _deqp_run(tmp_path / "gles", "deqp-gles", 'cd "$builddir"\npackage\n')
+    vk = tmp_path / "vk" / "src" / "VK-GL-CTS-vulkan-cts-1.4.4.2"
+    mod = "external/vulkancts/modules/vulkan"
+    _fake_build_tree(vk, ["LICENSE", f"build/{mod}/deqp-vk", f"build/{mod}/vulkan/data/z.bin",
+                          "external/vulkancts/mustpass/main/vk-default.txt",
+                          "external/vulkancts/mustpass/main/vk-default/api.txt",
+                          "external/vulkancts/mustpass/main/vk-default/image/store.txt"])
+    _deqp_run(tmp_path / "vk", "deqp-vk", 'cd "$builddir"\npackage\n')
+    gles_files = _installed(tmp_path / "gles" / "pkg")
+    vk_files = _installed(tmp_path / "vk" / "pkg")
+    assert "usr/lib/deqp-gles/modules/gles2/gles2/data/x.png" in gles_files
+    assert "usr/share/licenses/deqp-gles/LICENSE" in gles_files
+    # the sub-lists compressed (deqp-runner reads <name>.zst), the top list plain
+    assert "usr/lib/deqp-vk/mustpass/vk-default/image/store.txt.zst" in vk_files
+    assert "usr/lib/deqp-vk/mustpass/vk-default.txt" in vk_files
+    assert "usr/lib/deqp-vk/external/vulkancts/modules/vulkan/vulkan/data/z.bin" in vk_files
+    files = {"deqp-gles": gles_files, "deqp-vk": vk_files}
+    for suite in gc.SUITES.values():
+        assert suite.deqp in files[suite.package], suite.name
+        for c in suite.caselists:
+            assert c in files[suite.package], c
+
+
+# --- lume-gpu 4.11: Fossilize (test package, never in an image) ---
+
+# the git submodules of Fossilize at the pinned commit: folder -> (tarball top folder, commit);
+# cli/dirent is Windows only and not fetched
+FOSSILIZE_SUBMODULES = {
+    "rapidjson": ("rapidjson", "8f4c021fa2f1e001d2376095928fc0532adf2ae6"),
+    "cli/volk": ("volk", "8a2387afabdf1336f132e0a8bf38701df9838130"),
+    "cli/SPIRV-Cross": ("SPIRV-Cross", "a0fba56c34a6700f1724bf9b751da5b488a3775c"),
+    "cli/SPIRV-Tools": ("SPIRV-Tools", "d7ca4efbbe36709fc49e1a102cdbe1d970d5eb7e"),
+    "cli/SPIRV-Headers": ("SPIRV-Headers", "496543121ce6419f23d6fa5d7194ba66c36212d2"),
+}
+
+
+def test_fossilize_is_pinned_at_the_shaderdb_commit_for_aarch64_only():
+    from lume_tool.gpu_shaderdb import FOSSILIZE_COMMIT
+
+    text = _apkbuild("fossilize")
+    # no upstream releases: a git snapshot at the commit of the shader-db container (4.1)
+    assert re.search(r"^pkgver=0_git\d{8}$", text, re.M)
+    assert re.search(rf"^_commit={FOSSILIZE_COMMIT}$", text, re.M)
+    # the R36S only (the Mali-400 has no Vulkan), the layer opened by the system loader
+    assert re.search(r'^arch="aarch64"$', text, re.M)
+    assert re.search(r'^depends="vulkan-loader"$', text, re.M)
+    assert re.search(r"^_lume_test_only=1$", text, re.M)
+    names = [n for _, n in _sums(text)]
+    assert names[0] == f"Fossilize-{FOSSILIZE_COMMIT}.tar.gz"
+    assert sorted(names[1:]) == sorted(f"{top}-{ref}.tar.gz"
+                                       for top, ref in FOSSILIZE_SUBMODULES.values())
+    # source untouched: no patch in the aport
+    assert not list((REPO_ROOT / "aports/fossilize").glob("*.patch"))
+
+
+def test_fossilize_prepare_puts_the_submodules_in_place(tmp_path):
+    from lume_tool.gpu_shaderdb import FOSSILIZE_COMMIT
+
+    src = tmp_path / "src"
+    builddir = src / f"Fossilize-{FOSSILIZE_COMMIT}"
+    (builddir / "cli/volk").mkdir(parents=True)  # the empty submodule folders of the tarball
+    (builddir / "rapidjson").mkdir()
+    for folder, (top, ref) in FOSSILIZE_SUBMODULES.items():
+        (src / f"{top}-{ref}").mkdir(parents=True)
+        (src / f"{top}-{ref}" / "marker").write_text(folder)
+    calls = _deqp_run(tmp_path, "fossilize", 'cd "$builddir"\nprepare\n')
+    assert calls == ["default_prepare"]
+    for folder in FOSSILIZE_SUBMODULES:
+        assert (builddir / folder / "marker").read_text() == folder
+
+
+def test_fossilize_builds_only_the_layer_and_the_replayer(tmp_path):
+    configure, build = _deqp_run(tmp_path, "fossilize", "build\n")
+    for opt in ("-B build", "-G Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=/usr",
+                "-DFOSSILIZE_TESTS=OFF", "-DFOSSILIZE_REPLAYER_SPIRV_VAL=OFF"):
+        assert opt in configure, opt
+    assert build == "cmake --build build --target VkLayer_fossilize fossilize-replay"
+
+
+def test_fossilize_package_has_a_relative_implicit_layer_manifest(tmp_path):
+    import json
+
+    from lume_tool.gpu_shaderdb import FOSSILIZE_COMMIT
+
+    builddir = tmp_path / "src" / f"Fossilize-{FOSSILIZE_COMMIT}"
+    _fake_build_tree(builddir, ["LICENSE", "build/layer/libVkLayer_fossilize.so",
+                                "build/cli/fossilize-replay"])
+    # the manifest CMake configures for the install (layer/VkLayer_fossilize.json.in)
+    (builddir / "build/VkLayer_fossilize.json").write_text(json.dumps({
+        "file_format_version": "1.0.0",
+        "layer": {"name": "VK_LAYER_fossilize", "type": "GLOBAL",
+                  "library_path": "/usr/lib/libVkLayer_fossilize.so",
+                  "enable_environment": {"FOSSILIZE": "1"},
+                  "disable_environment": {"DISABLE_FOSSILIZE": "1"}}}, indent=4))
+    _deqp_run(tmp_path, "fossilize", 'cd "$builddir"\npackage\n')
+    pkg = tmp_path / "pkg"
+    manifest = "usr/share/vulkan/implicit_layer.d/VkLayer_fossilize.json"
+    assert _installed(pkg) == sorted(["usr/bin/fossilize-replay", "usr/lib/libVkLayer_fossilize.so",
+                                      manifest, "usr/share/licenses/fossilize/LICENSE"])
+    layer = json.loads((pkg / manifest).read_text())["layer"]
+    # relative to the manifest: the same files work at / and unpacked on the card
+    assert layer["library_path"] == "../../../lib/libVkLayer_fossilize.so"
+    assert (pkg / manifest).parent.joinpath(layer["library_path"]).resolve() == (
+        pkg / "usr/lib/libVkLayer_fossilize.so").resolve()
+    # inert unless FOSSILIZE=1 (only lume-run's capture switch sets it)
+    assert layer["enable_environment"] == {"FOSSILIZE": "1"}

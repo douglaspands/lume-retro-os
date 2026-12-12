@@ -3,9 +3,11 @@
 # of the frequency table up or down by the load of the busiest thread of the game, inside the
 # profile limits and under the thermal cap. With controller=auto it finds the bottleneck (CPU,
 # GPU, frame pacing, thermal) from /proc and the DRM fdinfo and raises only that resource: the
-# CPU clock or the GPU devfreq floor. Stopped at the end of the game.
+# CPU clock or the GPU devfreq floor. Stopped at the end of the game. `lume-powerctl uclamp`
+# sets the utilization clamp of one thread for the uclamp keys of a game profile (lume-gpu D11);
+# `lume-powerctl cap` sets the clock ceilings of the benchmark (lume-gpu D12, task 1.5).
 pkgname=lume-powerctl
-pkgver=1.1
+pkgver=1.2
 pkgrel=0
 pkgdesc="CPU and GPU clocks by the load and bottleneck of the game (Lume Retro OS)"
 url="https://example.invalid"
@@ -24,5 +26,5 @@ package() {
 }
 
 sha512sums="
-3970b0bfcabfc64336d7f151bdaf97e28339696c72acf5a632ac8532625be39182dabe195e0fc70ba0f6e1355223080d2f5862312ae8811617be044c40799bc3  powerctl.c
+af88451ce41d5cfabbb81ecbd82fce3111390cd5ce227e4913ddc1a72e832c337647ad9b31005c1160dff80ae1143e6461a8c76877dab4335883c9364c4099ae  powerctl.c
 "

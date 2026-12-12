@@ -76,15 +76,21 @@ def _deterministic_tar(src: Path, arcname: str) -> bytes:
 
 def ensure_vendor() -> Path:
     """The vendored crates tarball of the current Cargo.lock, made if missing, checked."""
-    tarball = vendor_tarball()
+    return ensure_vendor_tarball(WORKSPACE / "Cargo.toml", vendor_tarball())
+
+
+def ensure_vendor_tarball(manifest: Path, tarball: Path, run=None) -> Path:
+    """`tarball` with every crate of the Cargo.lock next to `manifest` (`vendor/` inside),
+    made once with `cargo vendor` (the only step with network) and checked against the
+    SHA512 in `<tarball>.sha512` on every use. Also used by deqp_stage (lume-gpu 4.5)."""
     sums = tarball.with_name(tarball.name + ".sha512")
     if not tarball.exists():
         ensure_dir(tarball.parent)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "vendor"
-            subprocess.run(["cargo", "vendor", "--locked", "--versioned-dirs",
-                            "--manifest-path", str(WORKSPACE / "Cargo.toml"), str(out)],
-                           check=True, stdout=subprocess.DEVNULL)
+            (run or subprocess.run)(["cargo", "vendor", "--locked", "--versioned-dirs",
+                                     "--manifest-path", str(manifest), str(out)],
+                                    check=True, stdout=subprocess.DEVNULL)
             data = _deterministic_tar(out, "vendor")
         tarball.write_bytes(data)
         sums.write_text(f"{hashlib.sha512(data).hexdigest()}  {tarball.name}\n")

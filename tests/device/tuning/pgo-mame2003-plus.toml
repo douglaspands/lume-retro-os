@@ -1,0 +1,19 @@
+# lume-gpu 5.8: libretro-mame2003-plus-pgo-lume (the generated build with the profile of the
+# training runs of pgo-train-mame2003-plus.toml, games #5 to #7) against the image's
+# mame2003_plus and the _lume build with the same CPU flags and no profile (the control), on the
+# arcade game whose card choice is mame2003_plus and still under full speed on the GA36 (#5).
+# It was a training game: a gain there may be partly the profile fitting the game.
+#   .venv/bin/python tests/device/tuning_ab.py pgo-mame2003-plus --console ga36
+description = "mame2003_plus with PGO against mame2003_plus and mame2003_plus_lume"
+consoles = ["ga36"]
+
+[[core]]
+core = "mame2003_plus"
+system = "arcade"
+positions = [5]
+
+[[core.variant]]
+core = "mame2003_plus_lume"
+
+[[core.variant]]
+core = "mame2003_plus_pgo_lume"

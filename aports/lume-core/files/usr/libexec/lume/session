@@ -15,6 +15,22 @@ STORAGE=${STORAGE:-/storage}
 . "$LIBEXEC/logs.sh"
 [ -f /etc/conf.d/frontend ] && . /etc/conf.d/frontend
 FRONTEND=${FRONTEND:-retroarch}
+# Mesa's persistent shader cache (lume-gpu D14, task 4.12). The default ($HOME/.cache, on the
+# root overlay in RAM) is lost at every boot, so it goes to the card. This is the one place:
+# everything graphical (lume-ui, lume-run and the games it starts: RetroArch, PPSSPP, the ports,
+# the glibc ones included, lume-glibc keeps these names) is a descendant of this session, and
+# only exports are added here: no process and no card access on the boot path. lume-run creates
+# the folder when the first game starts (Mesa makes only the last path component itself).
+#  - MESA_DISK_CACHE_DATABASE=1 with one part: a single db file plus its index instead of one
+#    file per shader (exFAT cluster waste, a directory walk per start) and instead of the 50
+#    parts of Mesa's default database mode (each opened and probed on a miss);
+#  - 64M cap: a few MB per game at most on the Mali-400 and the Mali-G31, the least recently
+#    used entries are evicted (the db is compacted, which rewrites it) when it fills.
+# Mesa already invalidates the entries when the driver build changes (build id in the key).
+export MESA_SHADER_CACHE_DIR="$STORAGE/.cache/mesa"
+export MESA_SHADER_CACHE_MAX_SIZE=64M
+export MESA_DISK_CACHE_DATABASE=1
+export MESA_DISK_CACHE_DATABASE_NUM_PARTS=1
 EXE=/usr/libexec/lume/frontends/$FRONTEND
 TTY=/dev/tty1
 LOG=/var/log/frontend.log
