@@ -40,6 +40,7 @@ from pathlib import Path
 DEVICE_DIR = "/storage/.lume-gpu/conformance"
 GROUP_PREFIX = "group-"
 DEFAULT_JOBS = 2       # the R36S has 1 GiB: a dEQP-VK process each per core is too much
+DEQP_LIB_DIR = "/run/lume-deqp/lib"  # tmpfs: the unversioned library links dEQP opens
 DEFAULT_TIMEOUT = 60.0  # per test, seconds (deqp-runner's default, Mesa CI's)
 
 # the arguments of Mesa CI's GLES suites (deqp-panfrost-g52.toml, deqp-lima-mali450-deqp.toml)
@@ -243,6 +244,14 @@ def run_script(plan: Plan, label: str, base: str = DEVICE_DIR, jobs: int = DEFAU
         "mkdir -p \"$OUT\"",
         "export EGL_PLATFORM=surfaceless",
         "export MESA_SHADER_CACHE_DISABLE=true",
+        # dEQP dlopens the unversioned names (libEGL.so), which only mesa-dev ships and the
+        # image leaves out; links to the image's libraries in tmpfs (the card is exFAT)
+        f"L={shlex.quote(DEQP_LIB_DIR)}",
+        "mkdir -p \"$L\"",
+        "for n in libEGL.so.1 libGLESv2.so.2 libGLESv1_CM.so.1 libvulkan.so.1; do",
+        "  [ -e \"/usr/lib/$n\" ] && ln -sf \"/usr/lib/$n\" \"$L/${n%.*}\"",
+        "done",
+        "export LD_LIBRARY_PATH=\"$L${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"",
         f"\"$B/root/usr/bin/deqp-runner\" suite --suite \"$B/runs/{label}.toml\" "
         f"--output \"$OUT/out\" --jobs {jobs} --timeout {timeout:g}{extra} "
         "> \"$OUT/runner.log\" 2>&1",
