@@ -1290,6 +1290,50 @@ fn a_runner_without_a_port_is_done_at_the_spawn_and_nothing_is_asked() {
     assert!(ra.cmds().is_empty(), "{:?}", ra.cmds());
 }
 
+/// A fake lume-menu that records the arguments of `--loading` (5.3); the `--serve` of the game
+/// waits on its stdin.
+fn loading_menu(e: &Env) -> PathBuf {
+    let pm = e.dir.join("lume-menu");
+    let args = e.dir.join("loading.args");
+    fs::write(&pm, format!("#!/bin/sh\nif [ \"$1\" = --loading ]; then echo \"$*\" >> \"{}\"; else cat >/dev/null; fi\n", args.display())).unwrap();
+    fs::set_permissions(&pm, fs::Permissions::from_mode(0o755)).unwrap();
+    args
+}
+
+#[test]
+fn the_end_of_a_game_starts_its_exit_screen_once() {
+    let e = setup("loading-exit", false);
+    fs::create_dir_all(e.dir.join("run/progress")).unwrap();
+    let args = loading_menu(&e);
+    let ra = FakeRa::new("PLAYING");
+    waiting_game(&e, "sigterm", "");
+    let mut run = spawn_logged(&e, ra.port);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    // the game ends by itself: the exit screen over it, once
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    progress_with(&e, "exit", "step=3\n");
+    let end = Instant::now() + Duration::from_secs(5);
+    while !args.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(fs::read_to_string(&args).unwrap(), format!("--loading exit --over {pid}\n"));
+}
+
+#[test]
+fn without_the_progress_folder_there_is_no_exit_screen() {
+    let e = setup("loading-none", false);
+    let args = loading_menu(&e);
+    let ra = FakeRa::new("PLAYING");
+    waiting_game(&e, "sigterm", "");
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!args.exists());
+}
+
 #[test]
 fn without_the_progress_folder_nothing_is_written_nor_asked() {
     let e = setup("progress-none", false);
