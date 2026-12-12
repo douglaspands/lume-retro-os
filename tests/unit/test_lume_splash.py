@@ -1,0 +1,429 @@
+"""lume-splash (launcher-adjustments 11.2, D9, P-12): the boot splash, run on the PC with a fake
+input and a fake boot against a fake root (--root).
+
+The binary is built static once per session in the x86_64 builder (musl), as lume-bootsel's
+tests do. In the fake root a device that is a regular file is a description: dev/kmsg gets
+kernel log records appended as the boot goes on, dev/input/event0 gets input_event records (the
+R2 presses; event0.held: the codes held when the splash opens), dev/fb0 is the pixel memory
+(mode in dev/fb0.mode), dev/dri/card0 the framebuffer id on each CRTC (the launcher draws by
+changing it), dev/tty1 receives what the splash writes to the console.
+"""
+
+import hashlib
+import re
+import shutil
+import struct
+import subprocess
+import threading
+import time
+
+import pytest
+
+from lume_tool.container import Container, ensure_builder
+from lume_tool.paths import REPO_ROOT, cache_dir
+from lume_tool.targets import TARGETS
+
+APORT = REPO_ROOT / "aports/lume-bootsel"
+SOURCES = (APORT / "lume-splash.c", APORT / "splash-assets.h")
+BTN_TR2, EV_KEY = 0x139, 1
+BG, FG, MUTED, ACCENT = 0x14161A, 0xF0F0F0, 0x9AA0AA, 0x4CC2FF
+CMDLINE = ("root=PARTUUID=4c554d32-01 rootwait console=ttyS1,115200 loglevel=6 printk.devkmsg=on "
+           "fbcon=font:SUN12x22 vt.global_cursor_default=0\n")
+FBDEV_ID, LAUNCHER_ID = 41, 57
+
+_BUILD = """
+apk add -q linux-headers >/dev/null
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -static -I /src -o /out/lume-splash /src/lume-splash.c
+"""
+
+
+@pytest.fixture(scope="session")
+def splash_bin():
+    if shutil.which("podman") is None:
+        pytest.skip("no podman")
+    digest = hashlib.sha256(b"".join(p.read_bytes() for p in SOURCES) + _BUILD.encode()).hexdigest()[:16]
+    out = cache_dir() / "test-bin" / f"lume-splash-{digest}"
+    if not (out / "lume-splash").exists():
+        out.mkdir(parents=True, exist_ok=True)
+        cmd = Container(image=ensure_builder(TARGETS["vm"]), volumes={APORT: "/src", out: "/out"}).argv(_BUILD)
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+    return out / "lume-splash"
+
+
+def blend(b, a, alpha):
+    out = 0
+    for sh in (0, 8, 16):
+        cb, ca = (b >> sh) & 0xFF, (a >> sh) & 0xFF
+        out |= ((ca * alpha + cb * (255 - alpha) + 127) // 255) << sh
+    return out
+
+
+TRACK = blend(BG, MUTED, 77)
+
+
+class Boot:
+    """A fake boot: the root, the running splash and its messages."""
+
+    def __init__(self, root, binary, cmdline=CMDLINE, mode=(640, 480, 32), fb=True, held=False,
+                 settings=None, version=None):
+        self.root, self.binary = root, binary
+        self.w, self.h, self.bpp = mode
+        (root / "proc").mkdir(parents=True)
+        (root / "proc/cmdline").write_text(cmdline)
+        dev = root / "dev"
+        (dev / "input").mkdir(parents=True)
+        (dev / "dri").mkdir()
+        (dev / "kmsg").write_bytes(b"")
+        (dev / "tty1").write_bytes(b"")
+        if fb:
+            (dev / "fb0").write_bytes(b"\0" * (self.w * self.h * self.bpp // 8))
+            (dev / "fb0.mode").write_text(f"{self.w} {self.h} {self.bpp}\n")
+        (dev / "input/event0").write_bytes(b"")
+        if held:
+            (dev / "input/event0.held").write_text("BTN_TR2\n")
+        (dev / "dri/card0").write_text(f"{FBDEV_ID}\n")
+        if settings is not None:
+            (root / "roms/system/lume").mkdir(parents=True)
+            (root / "roms/system/lume/settings.toml").write_text(settings)
+        if version is not None:
+            (root / "boot").mkdir()
+            (root / "boot/VERSION").write_text(version)
+        self.seq, self.usec, self.lines, self.proc = 0, 1_000_000, [], None
+
+    def start(self):
+        self.proc = subprocess.Popen([str(self.binary), "--root", str(self.root)],
+                                     stderr=subprocess.PIPE, text=True)
+        threading.Thread(target=self._read, daemon=True).start()
+        return self
+
+    def _read(self):
+        for line in self.proc.stderr:
+            self.lines.append(line.rstrip("\n"))
+
+    def kmsg(self, *texts, level=4, facility=1):
+        with open(self.root / "dev/kmsg", "a") as f:
+            for t in texts:
+                self.seq += 1
+                self.usec += 12_345
+                f.write(f"{facility * 8 + level},{self.seq},{self.usec},-;{t}\n")
+        return self
+
+    def r2(self):
+        ev = b"".join(struct.pack("qqHHi", 0, 0, EV_KEY, BTN_TR2, v) for v in (1, 0))
+        with open(self.root / "dev/input/event0", "ab") as f:
+            f.write(ev)
+        return self
+
+    def launcher_draws(self):
+        (self.root / "dev/dri/card0").write_text(f"{LAUNCHER_ID}\n")
+        return self
+
+    def wait_for(self, pattern, timeout=5.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if any(re.search(pattern, l) for l in self.lines):
+                return self
+            time.sleep(0.02)
+        raise AssertionError(f"no {pattern!r} in {self.lines}")
+
+    def finish(self, timeout=5.0):
+        rc = self.proc.wait(timeout=timeout)
+        time.sleep(0.05)
+        return rc
+
+    def said(self, pattern):
+        return any(re.search(pattern, l) for l in self.lines)
+
+    def tty(self):
+        return (self.root / "dev/tty1").read_text(errors="replace")
+
+    def pixel(self, x, y):
+        b = (self.root / "dev/fb0").read_bytes()
+        if self.bpp == 32:
+            o = (y * self.w + x) * 4
+            return int.from_bytes(b[o:o + 3], "little")
+        o = (y * self.w + x) * 2
+        v = int.from_bytes(b[o:o + 2], "little")
+        return ((v >> 11) << 19) | (((v >> 5) & 63) << 10) | ((v & 31) << 3)
+
+    def through_root(self):
+        """The initramfs steps up to the services."""
+        self.kmsg("lume: console: GA36", "lume: searching for boot disk (PARTUUID=4c554d32-01)...")
+        self.kmsg("lume: boot disk at /dev/mmcblk0").wait_for(r"step 2$")
+        self.kmsg("lume-bootsel: soc a33", "lume: root: ga36/SLOTS (lume, runtime, base; read-only)")
+        return self.wait_for(r"step 3$")
+
+
+@pytest.fixture
+def boot(tmp_path, splash_bin):
+    made = []
+
+    def make(**kw):
+        b = Boot(tmp_path / f"root{len(made)}", splash_bin, **kw)
+        made.append(b)
+        return b
+
+    yield make
+    for b in made:
+        if b.proc and b.proc.poll() is None:
+            b.proc.kill()
+            b.proc.wait()
+
+
+def bar_at(b, frac):
+    """A pixel inside the bar at the fraction `frac` of its width, mid height."""
+    return b.pixel(128 + int(384 * frac), 254)
+
+
+# --- without R2: the splash from the initramfs to the launcher ---------------------------
+
+def test_no_r2_stays_until_the_launcher_draws(boot):
+    b = boot(settings='language = "pt"\n').start()
+    b.wait_for(r"^lume-splash: drawn \(640x480, 32 bits, step 1\) in \d+ ms, \d+ ms after the start$")
+    assert b.said(r"tty1: graphics")
+    assert b.pixel(2, 2) == BG and b.pixel(637, 477) == BG
+    assert bar_at(b, 0.1) == TRACK, "step 1: nothing done yet"
+    b.through_root()
+    assert bar_at(b, 0.1) == ACCENT and bar_at(b, 0.4) == ACCENT and bar_at(b, 0.6) == TRACK  # 2 of 4 done
+    b.wait_for(r"language pt")
+    b.kmsg("lume: frontend started: lume", level=5).wait_for(r"step 4$")
+    assert bar_at(b, 0.7) == ACCENT and bar_at(b, 0.9) == TRACK
+    time.sleep(0.3)
+    assert b.proc.poll() is None, "it waits for the launcher's first picture"
+    b.launcher_draws()
+    assert b.finish() == 0
+    assert b.said(r"the launcher has drawn: done")
+    assert not b.said(r"console:")
+    # the console behind the launcher is empty and back in text mode
+    assert b.tty().endswith("\x1b[2J\x1b[H") and b.lines[-2].endswith("tty1: text (not a vt)")
+
+
+def test_the_screen_follows_the_ruler(boot):
+    b = boot(settings='language = "en"\n').start().wait_for("drawn")
+    b.through_root().wait_for("language en")
+    # the wordmark: the accent dot left of "lume", centred on y 193
+    assert b.pixel(246, 193) == ACCENT
+    row = [b.pixel(x, 193) for x in range(260, 420)]
+    assert FG in row or any(p != BG for p in row)
+    # the step text (muted) left under the bar and the number (fg) right, at y 269..293
+    text = [b.pixel(x, y) for x in range(128, 300) for y in range(270, 293)]
+    assert MUTED in text
+    num = [b.pixel(x, y) for x in range(482, 512) for y in range(270, 293)]
+    assert FG in num
+    # the R2 hint at the bottom (y 443..465), nothing below 466
+    hint = [b.pixel(x, y) for x in range(270, 370) for y in range(443, 465)]
+    assert MUTED in hint
+    assert all(b.pixel(x, 470) == BG for x in range(0, 640, 7))
+
+
+def test_a_bigger_screen_keeps_the_block_centred_and_16_bits_work(boot):
+    b = boot(mode=(854, 480, 16)).start().wait_for(r"drawn \(854x480, 16 bits")
+    b.through_root()
+    # the bar moved right by (854 - 640) / 2 = 107; RGB565 keeps the top bits only
+    assert b.pixel(107 + 128 + 40, 254) == ACCENT & 0xF8FCF8
+    assert b.pixel(50, 254) == BG & 0xF8FCF8
+
+
+# --- R2 ----------------------------------------------------------------------------------
+
+def test_r2_mid_boot_shows_the_console_and_it_goes_on_until_the_launcher(boot):
+    b = boot().start().wait_for("drawn")
+    b.through_root()
+    b.r2().wait_for(r"console: R2$")
+    # tty1 back in text mode (the framebuffer console draws the log) as the console opens
+    i = b.lines.index("lume-splash: console: R2")
+    assert b.lines[i - 1] == "lume-splash: tty1: text (not a vt)"
+    # the log from the beginning is on the console, and the new lines keep coming
+    b.kmsg("lume: ROMS mounted at /storage", "lume: frontend started: lume")
+    b.wait_for(r"step 4$")
+    tty = b.tty()
+    for line in ("lume: console: GA36", "lume: boot disk at /dev/mmcblk0", "lume: ROMS mounted at /storage",
+                 "lume: frontend started: lume"):
+        assert line in tty, line
+    assert tty.index("console: GA36") < tty.index("boot disk at") < tty.index("ROMS mounted")
+    b.launcher_draws()
+    assert b.finish() == 0
+    assert b.said(r"the launcher has drawn: done") and "\x1b[2J" not in b.tty()
+
+
+def test_r2_held_when_the_splash_opens(boot):
+    b = boot(held=True).start()
+    b.wait_for(r"console: R2 held$")
+    assert not b.said(r"^lume-splash: drawn")
+
+
+def test_r2_with_the_bar_full_still_counts(boot):
+    b = boot().start().wait_for("drawn")
+    b.through_root().kmsg("lume: frontend started: lume").wait_for(r"step 4$")
+    b.r2().wait_for(r"console: R2$")
+    b.launcher_draws()
+    assert b.finish() == 0
+
+
+# --- failures ----------------------------------------------------------------------------
+
+def test_a_failed_step_shows_the_console_with_the_error_fixed_at_the_bottom(boot):
+    b = boot().start().wait_for("drawn")
+    b.through_root()
+    b.kmsg("lume: ERROR: lume-savesync failed to start", level=3)
+    b.wait_for(r"console: error$").wait_for(r"error line fixed at the bottom")
+    tty = b.tty()
+    # highlighted in the log, then the scroll region without row 21 and the line on row 21
+    assert "\x1b[1;37;41m[    1.0" in tty and "lume: ERROR: lume-savesync failed to start\x1b[K\x1b[0m\n" in tty
+    pin = tty[tty.index("\x1b[1;20r"):]
+    assert pin.startswith("\x1b[1;20r\x1b[20;1H\n\x1b7\x1b[21;1H\x1b[1;37;41m[")
+    # cut to the 52 columns of the row, as the prototype's line (timestamp included)
+    assert "] lume: ERROR: lume-savesync failed to \x1b[K\x1b[0m\x1b8" in pin
+    # the boot goes on in text until the launcher, the line stays (written once)
+    b.kmsg("lume: frontend started: lume").wait_for(r"step 4$")
+    b.launcher_draws()
+    assert b.finish() == 0
+    assert b.tty().count("\x1b[1;20r") == 1
+
+
+def test_the_pinned_line_fits_one_row(boot):
+    b = boot().start().wait_for("drawn")
+    b.kmsg("lume: ERROR: " + "x" * 200).wait_for("error line fixed")
+    pin = b.tty().split("\x1b[21;1H\x1b[1;37;41m", 1)[1].split("\x1b[K", 1)[0]
+    assert len(pin) == 52, "53 columns of the 12x22 console, one left free"
+
+
+def test_emergency_shell_shows_the_console_without_a_fixed_line(boot):
+    b = boot().start().wait_for("drawn")
+    b.kmsg("lume: console: GA36", "lume: ERROR: boot disk not found within 10s",
+           "lume: opening emergency shell on console")
+    b.wait_for(r"console: emergency shell$")
+    time.sleep(0.4)
+    assert not b.said("error line fixed")
+    assert "boot disk not found" in b.tty() and "\x1b[1;20r" not in b.tty()
+    assert b.proc.poll() is None, "it keeps showing the kernel lines"
+
+
+def test_frontend_given_up_shows_the_console(boot):
+    b = boot().start().wait_for("drawn")
+    b.through_root()
+    b.kmsg("lume: frontend started: lume", "lume: frontend stopped after 3 failures in 60s (x)", level=5)
+    b.wait_for(r"console: frontend given up$")
+
+
+def test_the_device_tree_list_takes_the_screen(boot):
+    b = boot().start().wait_for("drawn")
+    b.kmsg("lume: console: R36S", "lume: boot disk at /dev/mmcblk0", "lume-bootsel: list shown (3 candidate(s))")
+    b.wait_for(r"console: device tree list on the screen$")
+    # the list is laid out for 80 columns: the 8x16 font again, before the text shows
+    i = b.lines.index("lume-splash: tty1: font VGA8x16 (not a vt)")
+    assert b.lines[i + 1] == "lume-splash: tty1: text (not a vt)"
+
+
+def test_no_framebuffer_falls_back_to_the_text_boot(boot):
+    b = boot(fb=False).start()
+    b.kmsg("lume: console: GA36")
+    b.wait_for(r"console: no framebuffer$", timeout=6)
+    assert "lume: console: GA36" in b.tty()
+
+
+def test_a_portrait_or_small_framebuffer_falls_back_at_once(boot):
+    b = boot(mode=(480, 640, 32)).start()
+    b.wait_for(r"not a screen for the splash").wait_for(r"console: no usable framebuffer$")
+
+
+def test_the_panel_as_a_kernel_console_keeps_the_old_text_boot(boot):
+    b = boot(cmdline="root=PARTUUID=4c554d33-01 rootwait console=ttyS0,115200 console=tty1 loglevel=6\n")
+    b.start()
+    assert b.finish() == 0
+    assert b.said("text boot, no splash")
+    assert b.tty() == "" and set((b.root / "dev/fb0").read_bytes()) == {0}
+
+
+def test_a_stop_signal_gives_the_console_back(boot):
+    b = boot().start().wait_for("drawn")
+    b.proc.terminate()
+    assert b.finish() == 0
+    assert b.lines[-2].endswith("tty1: text (not a vt)") and b.said("stopped by signal 15")
+
+
+# --- the boot log --------------------------------------------------------------------------
+
+def test_the_boot_log_has_the_same_lines_with_and_without_the_splash(boot):
+    b = boot().start().wait_for("drawn")
+    b.through_root().kmsg("lume: frontend started: lume", level=5).wait_for(r"step 4$")
+    before = (b.root / "dev/kmsg").read_bytes()
+    b.launcher_draws()
+    assert b.finish() == 0
+    # the splash never writes the kernel log: its own messages go to stderr only
+    assert (b.root / "dev/kmsg").read_bytes() == before
+    source = SOURCES[0].read_text()
+    assert 'openat(devfd, "kmsg", O_RDONLY' in source and "kmsgfd, " not in source.replace("read(kmsgfd, ", "")
+
+
+def test_the_console_gets_what_the_kernel_console_printed(boot):
+    # loglevel=6: levels 0..5 reached the panel before, info (6) and debug (7) did not
+    b = boot().start().wait_for("drawn")
+    b.kmsg("mmc0: new high speed SDXC card", level=6, facility=0)
+    b.kmsg("Linux version 6.12", level=5, facility=0)
+    b.kmsg("lume: console: GA36").wait_for(r"^lume-splash: drawn")
+    time.sleep(0.2)
+    tty = b.tty()
+    assert "Linux version 6.12" in tty and "lume: console: GA36" in tty
+    assert "SDXC" not in tty
+    assert re.search(r"^\[    1\.\d{6}\] Linux version 6\.12$", tty, re.M), tty
+
+
+# --- the language of the step text ---------------------------------------------------------
+
+def test_language_from_the_launcher_settings(boot):
+    b = boot(settings='[ui]\ntheme = "lume"\nlanguage = "es"\n', version="language: pt\n").start()
+    b.wait_for("drawn").kmsg("lume: boot disk at /dev/mmcblk0").wait_for("language es")
+
+
+def test_language_of_the_build_without_settings(boot):
+    b = boot(version="Lume Retro OS 1\nbuild: x\nlanguage: pt\n").start().wait_for("drawn")
+    b.kmsg("lume: boot disk at /dev/mmcblk0")
+    time.sleep(0.4)
+    assert not b.said("language"), "waits for ROMS while the card is mounted"
+    b.kmsg("lume-bootsel: soc a33").wait_for("language pt")
+
+
+def test_english_without_any_language(boot):
+    b = boot().start().wait_for("drawn")
+    b.through_root().wait_for("language en")
+
+
+# --- the two sides of the boot steps -------------------------------------------------------
+
+def test_the_steps_are_the_ones_of_progress_rs():
+    rs = (REPO_ROOT / "lume/lume-core/src/progress.rs").read_text()
+    marks_rs = re.findall(r'\("([^"]*)", (\d)\)', re.search(r"BOOT_MARKS[^=]*= \[(.*?)\];", rs, re.S).group(1))
+    fatal_rs = re.findall(r'"([^"]*)"', re.search(r"BOOT_FATAL[^=]*= \[(.*?)\];", rs, re.S).group(1))
+    c = SOURCES[0].read_text()
+    marks_c = re.findall(r'\{ "([^"]*)", (\d) \}', re.search(r"marks\[\] = \{(.*?)\};", c, re.S).group(1))
+    fatal_c = re.findall(r'"([^"]*)"', re.search(r"fatal_marks\[\] = \{(.*?)\};", c, re.S).group(1))
+    assert marks_c == marks_rs and fatal_c == fatal_rs
+
+
+def test_the_texts_are_the_approved_ones():
+    js = (REPO_ROOT / "docs/lume-launcher/prototipo/src/i18n.js").read_text()
+    gen = (REPO_ROOT / "lume/lume-menu/src/splash_assets.rs").read_text()
+    table = re.search(r"const STEPS: \[\[&str; 4\]; 3\] = \[(.*?)\n\];", gen, re.S).group(1)
+    rows = [re.findall(r'"([^"]*)"', r) for r in re.findall(r"\[([^\[\]]*)\]", table)]
+    hints = re.findall(r'"([^"]*)"', re.search(r"const HINT: \[&str; 3\] = \[(.*?)\];", gen).group(1))
+    assert len(rows) == 3
+    for steps, hint in zip(rows, hints):
+        # the four steps of a language sit on one line of the dictionary
+        line = next(l for l in js.splitlines() if f"ld_b1: '{steps[0]}'" in l)
+        for i, s in enumerate(steps, 1):
+            assert f"ld_b{i}: '{s}'" in line, s
+        assert f"ld_r2: '{hint}'" in js, hint
+    # the Spanish hint is the one that differs
+    assert hints == ["console", "console", "consola"]
+
+
+def test_the_aport_builds_and_installs_the_splash():
+    apkbuild = (APORT / "APKBUILD").read_text()
+    assert "lume-splash.c" in apkbuild and "splash-assets.h" in apkbuild
+    assert re.search(r"-static .*-o lume-splash", apkbuild)
+    assert '"$d"/lume-splash' in apkbuild
+    for name in ("lume-splash.c", "splash-assets.h"):
+        digest = hashlib.sha512((APORT / name).read_bytes()).hexdigest()
+        assert f"{digest}  {name}" in apkbuild, f"sha512 of {name}"

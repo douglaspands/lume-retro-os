@@ -1,20 +1,24 @@
-# Build tool (not in SYSTEM): static binaries of the initramfs for the device tree
-# selection (openspec change boot-dtb-select, D2 and D5). lume-bootsel chooses the device
-# tree and kexec (kexec-tools) reloads the same kernel with it. The initramfs has no C
-# library, so both are static; Alpine has no static libfdt, so libfdt is built here from
-# the dtc sources.
+# Build tool (not in SYSTEM): static binaries of the initramfs. lume-bootsel chooses the
+# device tree (openspec change boot-dtb-select, D2 and D5) and kexec (kexec-tools) reloads the
+# same kernel with it; lume-splash is the boot splash (launcher-adjustments 11.2, D9), with its
+# texts pre-rendered in splash-assets.h (lume/lume-menu/src/splash_assets.rs). The initramfs
+# has no C library, so all are static; Alpine has no static libfdt, so libfdt is built here
+# from the dtc sources.
 pkgname=lume-bootsel
 pkgver=1.0
-pkgrel=14
+pkgrel=15
 _dtcver=1.7.2
 _kexecver=2.0.32
-pkgdesc="Device tree selection for the initramfs of Lume Retro OS (static, with kexec)"
+pkgdesc="Device tree selection and boot splash for the initramfs of Lume Retro OS (static, with kexec)"
 url="https://example.invalid"
 arch="all"
 license="GPL-2.0-or-later"
 makedepends="linux-headers"
-options="!check" # tested on the PC with a fake root (tests/unit/test_lume_bootsel.py)
+# tested on the PC with a fake root (tests/unit/test_lume_bootsel.py, test_lume_splash.py)
+options="!check"
 source="lume-bootsel.c
+	lume-splash.c
+	splash-assets.h
 	https://www.kernel.org/pub/software/utils/dtc/dtc-$_dtcver.tar.xz
 	https://www.kernel.org/pub/linux/utils/kernel/kexec/kexec-tools-$_kexecver.tar.xz
 	"
@@ -23,6 +27,7 @@ build() {
 	cd "$srcdir"
 	${CC:-cc} $CFLAGS -Wall -Wextra -static -I dtc-$_dtcver/libfdt -o lume-bootsel \
 		lume-bootsel.c dtc-$_dtcver/libfdt/fdt*.c $LDFLAGS
+	${CC:-cc} $CFLAGS -Wall -Wextra -static -I . -o lume-splash lume-splash.c $LDFLAGS
 
 	cd "$srcdir"/kexec-tools-$_kexecver
 	./configure --without-lzma --without-zlib --without-xen LDFLAGS="$LDFLAGS -static"
@@ -32,10 +37,13 @@ build() {
 package() {
 	local d="$pkgdir"/usr/lib/lume/initramfs/bin
 	install -Dm755 "$srcdir"/lume-bootsel "$d"/lume-bootsel
+	install -Dm755 "$srcdir"/lume-splash "$d"/lume-splash
 	install -Dm755 "$srcdir"/kexec-tools-$_kexecver/build/sbin/kexec "$d"/kexec
 }
 sha512sums="
 243fd6e731c050aa7ff3cd1c5bcb48b469af5b6c3757ec86efd947fd3608e92a513c807555984a968c123e4f0cb0ee97c6ad8bdcc4bf14544b9c6762cabcfd0e  lume-bootsel.c
+4b3b7834869d7d5798ddce3cecf332cf9c02a56db77763e26488b27a6877c4cec683900e0dfda0092b0f90111daebc342d9a3f23ece30ceee5f96bae32b3f69c  lume-splash.c
+4a838c2412f7ec88b346c3955dde4e6d719df229938afd56904968447b726e122557ee43ae59c28ab3fb4ec1f0662fe2b806bd08df6f2615bfb184a657b8092b  splash-assets.h
 30f3611175a5c29556282f3f2894701a5837eb869608d89d78c280af448bbc3a5b6c83f51c28f991847c0eb7c42aa57599bbc31433f1b3b2c8d162cb2169b91f  dtc-1.7.2.tar.xz
 60f120f8e46b9fb5dcf5a5b344ee8b303878ba9f71d58a3eefa1c9f044a6a2192b285154b738970263384c6e7281a854cd48a185334c08141aa4e6cf08230654  kexec-tools-2.0.32.tar.xz
 "
