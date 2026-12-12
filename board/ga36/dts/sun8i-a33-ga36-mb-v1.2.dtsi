@@ -351,7 +351,9 @@
  * opp-microvolt on every OPP, so each GPU OPP asks for the same 1.10 V (range 1.00-1.20 V).
  * dcdc2 has no voltage range in this DTS, so the kernel may not change it: the request
  * only confirms the current voltage and vdd-sys never moves with the GPU clock. The GPU
- * frequencies (144, 240, 384 MHz) stay as in sun8i-a33.dtsi.
+ * frequencies (144, 240, 384 MHz) come from sun8i-a33.dtsi; lume-gpu 5.7 adds 408 MHz,
+ * the factory firmware's mali_extreme_freq at the same mali_extreme_vol of 1.10 V
+ * (pll-gpu: 24 MHz x 17), so the top point stays inside the validated envelope.
  */
 &mali {
 	mali-supply = <&reg_dcdc2>;
@@ -367,6 +369,11 @@
 	};
 
 	opp-384000000 {
+		opp-microvolt = <1100000 1000000 1200000>;
+	};
+
+	opp-408000000 {
+		opp-hz = /bits/ 64 <408000000>;
 		opp-microvolt = <1100000 1000000 1200000>;
 	};
 };
