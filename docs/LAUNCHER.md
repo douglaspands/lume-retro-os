@@ -480,11 +480,23 @@ você puser em `ROMS/system/lume/themes/lume-marcas/icons/<sistema>.color.png`; 
 escuro e claro), Tela (mostrar ou não o percentual ao lado
 da bateria), Volume, Brilho, Sistema (modelo, CPU,
 memória, cartão, bateria e a memória do próprio launcher, lidos só enquanto o item está
-selecionado) e Games (com **Atualizar listas**: A atualiza); a lista dá a volta em Games. Wi-Fi e
+selecionado), Games (com **Atualizar listas**: A atualiza) e, por último, **Modo avançado**; a
+lista dá a volta no último item. Wi-Fi e
 Bluetooth aparecem só com um adaptador USB conectado. **Desligar**, **Suspender** e **Reiniciar**
-não ficam aqui: moram no [menu do sistema](#menu-do-sistema-pelo-fn). O acesso ao menu completo do
-RetroArch fora de um jogo saiu das Configurações (volta pela pendência P-101); dentro de um jogo,
-Fn+B continua abrindo o menu do RetroArch.
+não ficam aqui: moram no [menu do sistema](#menu-do-sistema-pelo-fn). Dentro de um jogo, Fn+B
+abre o menu do RetroArch, preso ao Menu rápido enquanto o Modo avançado estiver desligado.
+
+**Modo avançado** (launcher-adjustments 8.2, P-101), desligado de fábrica: o painel tem
+Desligado / Ligado (◀▶ ou A mudam) e diz o que o estado faz e que vale a partir do próximo jogo.
+Ligar pede a confirmação vertical ("Ligar" em cima, Cancelar embaixo com o foco; só ▲▼ movem,
+B ou Cancelar deixam como estava) com o aviso do que muda: o menu completo do RetroArch durante o
+jogo, uma mudança errada no RetroArch afeta todos os jogos, vale a partir do próximo jogo, e
+também libera o item **RetroArch** nas Configurações (o menu do RetroArch sem jogo, saída 65) e
+os avisos do próprio RetroArch. Desligar não pergunta: volta à trava na hora, com o aviso curto
+"Avançado: Desligado". O valor fica no cartão (`advanced_mode` do `settings.toml`) e é lido pelo
+script do frontend do RetroArch a cada início ([FRONTEND.md](FRONTEND.md#menu-do-retroarch-num-jogo-e-modo-avançado)). O
+idioma do RetroArch continua vindo do Lume mesmo no modo (o item Idioma do RetroArch fica
+escondido).
 
 Na lista, ▲▼ escolhem o item e A ou ▶ entram no painel dele; no painel, ▲▼ trocam a linha, ◀▶
 mudam o valor, A executa e B volta à lista. Sistema só mostra valores. Na lista, **B volta à tela

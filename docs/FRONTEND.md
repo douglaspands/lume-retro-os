@@ -134,6 +134,33 @@ padrão de fábrica (`video_threaded`) fica sempre com o valor da placa. Sem car
 nada é aplicado. Custo por início: uma leitura do registro num `awk` por par de arquivos, nada
 gravado quando não há linha nova.
 
+## Menu do RetroArch num jogo e Modo avançado
+
+Num jogo aberto pelo launcher, o menu do RetroArch fica **preso ao Menu rápido** (device-fixes
+9.9): a `lume_menu_lock` do `retroarch-lume.cfg` (patch 0013 do RetroArch) faz o B na raiz do
+Menu rápido voltar ao jogo e nunca deixa a tela principal aparecer, e as linhas `lock` do
+`retroarch-core.keys` escondem, só durante o jogo, os itens da tela principal e as abas da barra
+lateral (valores de uma execução só, devolvidos ao fim dela). Os avisos do próprio RetroArch
+ficam desligados (device-fixes 9.8). O atualizador de cores fica sempre escondido (os cores dele
+são para glibc).
+
+O **Modo avançado** das Configurações do launcher (launcher-adjustments 8.2, P-101) é o
+`advanced_mode = true` do `ROMS/system/lume/settings.toml`. O script do frontend o lê a cada
+início (sem processo extra), então vale a partir do próximo jogo e sobrevive ao reboot. Ligado:
+
+- o `retroarch-lume-advanced.cfg` entra depois das chaves fixas e das da placa:
+  `lume_menu_lock = "false"` e os avisos do RetroArch ligados (controle encontrado, falha de
+  autoconfiguração, cheats e patch aplicados, remap e override carregados, disco, captura de
+  tela); o de save state continua desligado (o Lume mostra o seu, launcher-adjustments 12.3), e
+  também avanço rápido, taxa de atualização e netplay;
+- as linhas `lock` do `retroarch-core.keys` ficam de fora: a tela principal mostra os itens
+  de novo (com os valores do usuário);
+- o item **RetroArch** volta às Configurações do launcher (o menu do RetroArch sem jogo, saída 65
+  do `lume-ui`).
+
+Desligado (ou sem o arquivo), as chaves fixas trazem a trava e os avisos desligados de volta no
+próximo início. O item de idioma do RetroArch fica escondido nos dois casos (ver Idioma).
+
 ## Idioma
 
 **O idioma vem do Lume.** O idioma que manda é o do launcher, o `language` de
@@ -147,11 +174,15 @@ log, quando não corresponde ao idioma do launcher (en → 0, es → 3, pt → 7
 - antes de cada execução do RetroArch aberta pelo launcher (jogo ou menu, pelo `lume-run`).
 
 Isso cobre o `retroarch.cfg` restaurado de fábrica (`user_language = "0"`), o cartão vindo de
-outro console e uma troca feita fora do Lume: uma troca de idioma feita no próprio RetroArch
-(Configurações → Usuário → Idioma) vale só até o jogo seguinte, quando a reconciliação a desfaz.
+outro console e uma troca feita fora do Lume. Aberto pelo launcher, o RetroArch nem mostra o item
+de idioma (Configurações → Interface do usuário → Idioma): o script do frontend liga a
+`lume_language_from_launcher` (patch 0019 do RetroArch), também no Modo avançado e nos padrões
+do "Restaurar configuração padrão" (tarefa 9.1 (b)); se uma troca chegar por outro caminho, a
+reconciliação a desfaz no jogo seguinte.
 Já igual, nada é gravado. Sem `retroarch.cfg` ainda, nada é criado: o script do frontend faz o
 arquivo a partir da cópia de fábrica. No RetroArch de reserva (sem o launcher) não há
-reconciliação, e o idioma escolhido no menu dele vale até o launcher voltar.
+reconciliação: o script desliga a `lume_language_from_launcher`, o item de idioma volta, e o
+idioma escolhido no menu dele vale até o launcher voltar.
 
 Sem `language` no `settings.toml` (cartão novo), o idioma do launcher é o do build: o `--lang`
 (`lume build <alvo> --lang pt_BR`; sem ele, inglês) fica no `user_language` da configuração de
