@@ -1402,7 +1402,7 @@ static void restore_backlight(const struct profile *p)
  * of the level under the profile's backlight_warn, with `top` as 100% (each level is a band
  * of the line, so the zone is the bands of the levels from backlight_warn up; GA36: level 8 of
  * 10 starts at 70%). -1 without backlight_warn or when it is above the top. lume-ui computes
- * the same (lume-core's backlight::edge_zone). */
+ * the same (system::brightness_zone) for its own line and for lume-menu's. */
 static long backlight_zone(const struct profile *p, long top)
 {
 	if (p->backlight_warn < 1 || top <= 0 || p->backlight_warn > top)

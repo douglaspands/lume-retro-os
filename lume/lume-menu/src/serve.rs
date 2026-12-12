@@ -10,7 +10,8 @@
 //!         bar TEXT | bar -            the status bar, renewed every second, or off
 //!         hint TEXT | hint -          the chord hint ("Fn+B\tName|..."), or off
 //!         level left|right PCT RRGGBB the volume (right) or brightness (left) line along the
-//!                                     edge, gone LEVEL_SHOWN after the last one (18.5)
+//!               [ZONE RRGGBB]         edge, gone LEVEL_SHOWN after the last one (18.5); the
+//!                                     brightness risk zone from ZONE % up (2.4)
 //!         note ok|fail|slot MS T|S|P  the save state notice at the bottom left, gone after MS
 //!         note -                      (launcher-adjustments 12.3, note.rs), or off
 //!         end of stdin                everything off and given back, exit
@@ -37,6 +38,9 @@ pub const LEVEL_SHOWN: Duration = Duration::from_millis(1500);
 /// The track under the level: the launcher's muted gray at 30% (patch 0011, lume-ui)
 const LEVEL_TRACK: u32 = 0x9aa0aa;
 const LEVEL_TRACK_ALPHA: u32 = 77;
+/// The track in the risk zone: the risk color at 40% (launcher-adjustments 2.4, as lume-ui
+/// and patch 0019)
+const LEVEL_RISK_ALPHA: u32 = 102;
 
 /// The level line on the screen and when it goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,11 +48,19 @@ struct LevelLine {
     left: bool,
     pct: u32,
     rgb: u32,
+    /// the risk zone: from this percent up, in this color (the brightness of a board whose
+    /// profile declares backlight_warn, launcher-adjustments 2.4)
+    zone: Option<(u32, u32)>,
     until: Instant,
 }
 
-/// `left|right PCT RRGGBB`; None for a broken line. A percent above 100 is 100.
-fn parse_level(arg: &str) -> Option<(bool, u32, u32)> {
+/// A level line's words.
+type Level = (bool, u32, u32, Option<(u32, u32)>);
+
+/// `left|right PCT RRGGBB [ZONE RRGGBB]`; None for a broken line. A percent above 100 is 100;
+/// a zone above 100 is no zone (as patch 0019).
+fn parse_level(arg: &str) -> Option<Level> {
+    let hex = |h: &str| (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok()).flatten();
     let mut w = arg.split_whitespace();
     let left = match w.next()? {
         "left" => true,
@@ -56,9 +68,16 @@ fn parse_level(arg: &str) -> Option<(bool, u32, u32)> {
         _ => return None,
     };
     let pct = w.next()?.parse::<u8>().ok()?.min(100) as u32;
-    let hex = w.next()?;
-    let rgb = (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten()?;
-    w.next().is_none().then_some((left, pct, rgb))
+    let rgb = hex(w.next()?)?;
+    let zone = match w.next() {
+        None => None,
+        Some(z) => {
+            let z = z.parse::<u8>().ok()? as u32;
+            let risk = hex(w.next()?)?;
+            (z <= 100).then_some((z, risk))
+        }
+    };
+    w.next().is_none().then_some((left, pct, rgb, zone))
 }
 
 /// The line's width: 5 px at 640 wide, never thinner than 3 (patch 0011, lume-ui's edge_w).
@@ -80,14 +99,27 @@ fn premul(rgb: u32, a: u32) -> [u8; 4] {
 }
 
 /// The level line into a buffer: a faint track the full height, filled from the bottom in its
-/// color (patch 0011, lume-ui's draw_edge_level).
+/// color (patch 0011, lume-ui's draw_edge_level). With a risk zone (2.4, patch 0019) the
+/// track from the zone up is the risk color at 40% and the fill above the zone that color.
 fn draw_level(px: &mut [u8], pitch: usize, sw: u32, sh: u32, l: &LevelLine) {
     let lw = level_width(sw);
     let x = if l.left { 0 } else { sw - lw };
     let filled = (sh * l.pct + 50) / 100;
     let (track, fill) = (premul(LEVEL_TRACK, LEVEL_TRACK_ALPHA), premul(l.rgb, 255));
+    // the rows of the zone: above `zone_top`; without a zone, none
+    let (zone_top, risk) = match l.zone {
+        Some((z, rgb)) => (sh - (sh * z + 50) / 100, rgb),
+        None => (0, 0),
+    };
+    let (risk_track, risk_fill) = (premul(risk, LEVEL_RISK_ALPHA), premul(risk, 255));
     for y in 0..sh {
-        let c = if y >= sh - filled { fill } else { track };
+        let in_zone = y < zone_top;
+        let c = match (y >= sh - filled, in_zone) {
+            (true, false) => fill,
+            (true, true) => risk_fill,
+            (false, false) => track,
+            (false, true) => risk_track,
+        };
         let o = y as usize * pitch + x as usize * 4;
         for p in px[o..o + lw as usize * 4].chunks_exact_mut(4) {
             p.copy_from_slice(&c);
@@ -473,16 +505,16 @@ impl<G: Gpu> Server<G> {
         self.draw_top();
     }
 
-    /// `level left|right PCT RRGGBB` (task 18.5): the line, renewed for LEVEL_SHOWN. Not over
-    /// the menu, which covers the stopped game.
+    /// `level left|right PCT RRGGBB [ZONE RRGGBB]` (task 18.5, the zone 2.4): the line,
+    /// renewed for LEVEL_SHOWN. Not over the menu, which covers the stopped game.
     fn level(&mut self, arg: &str, now: Instant) {
-        let Some((left, pct, rgb)) = parse_level(arg) else {
+        let Some((left, pct, rgb, zone)) = parse_level(arg) else {
             return eprintln!("lume-menu: bad level line {arg:?}");
         };
         if self.menu_open {
             return;
         }
-        self.level = Some(LevelLine { left, pct, rgb, until: now + LEVEL_SHOWN });
+        self.level = Some(LevelLine { left, pct, rgb, zone, until: now + LEVEL_SHOWN });
         self.draw_top();
     }
 
@@ -909,10 +941,14 @@ mod tests {
 
     #[test]
     fn level_lines_parse_like_retroarchs() {
-        assert_eq!(parse_level("right 40 4db3ff"), Some((false, 40, 0x4db3ff)));
-        assert_eq!(parse_level("left 100 FFFFFF"), Some((true, 100, 0xffffff)));
-        assert_eq!(parse_level("left 250 ffffff"), Some((true, 100, 0xffffff)), "above 100 is 100");
-        for bad in ["", "up 40 ffffff", "right x ffffff", "right 40", "right 40 fff", "right 40 4db3fg", "right 40 4db3ff x", "right -1 ffffff"] {
+        assert_eq!(parse_level("right 40 4db3ff"), Some((false, 40, 0x4db3ff, None)));
+        assert_eq!(parse_level("left 100 FFFFFF"), Some((true, 100, 0xffffff, None)));
+        assert_eq!(parse_level("left 250 ffffff"), Some((true, 100, 0xffffff, None)), "above 100 is 100");
+        // the risk zone (2.4): two more words; a zone above 100 is none, as patch 0019
+        assert_eq!(parse_level("left 80 ffffff 70 ffb74d"), Some((true, 80, 0xffffff, Some((70, 0xffb74d)))));
+        assert_eq!(parse_level("left 80 ffffff 101 ffb74d"), Some((true, 80, 0xffffff, None)));
+        for bad in ["", "up 40 ffffff", "right x ffffff", "right 40", "right 40 fff", "right 40 4db3fg", "right 40 4db3ff x", "right -1 ffffff",
+                    "left 80 ffffff 70", "left 80 ffffff 70 ffb7", "left 80 ffffff x ffb74d", "left 80 ffffff 70 ffb74d x"] {
             assert_eq!(parse_level(bad), None, "{bad:?}");
         }
         assert_eq!((level_width(640), level_width(320), level_width(1280)), (5, 3, 10));
@@ -951,6 +987,39 @@ mod tests {
         assert_eq!(s.deadline(), None);
         // nothing new allocated for it
         assert_eq!(s.gpu.allocs, 4);
+    }
+
+    #[test]
+    fn the_brightness_line_shows_the_risk_zone_from_its_percent_up() {
+        // launcher-adjustments 2.4 (GA36, backlight_warn 8): the zone from 70% up, amber
+        let Some(mut s) = server(Some((640, 480))) else { return };
+        let amber = 0xffb74d;
+        run(&mut s, "level left 90 ffffff 70 ffb74d");
+        let p = top(&s).expect("shown");
+        assert_eq!((p.x, p.w, p.h), (0, 6, 480), "the same box: nothing moves");
+        // 90% of 480 = 432 rows filled (from y 48), the zone above 70% = 336 rows (y < 144)
+        assert_eq!(px_at(&s, p.buf, 2, 479), [0xff; 4], "the fill under the zone");
+        assert_eq!(px_at(&s, p.buf, 2, 144), [0xff; 4]);
+        assert_eq!(px_at(&s, p.buf, 2, 143), premul(amber, 255), "the fill in the zone");
+        assert_eq!(px_at(&s, p.buf, 2, 48), premul(amber, 255));
+        assert_eq!(px_at(&s, p.buf, 2, 47), premul(amber, LEVEL_RISK_ALPHA), "the track in the zone");
+        assert_eq!(px_at(&s, p.buf, 2, 0), premul(amber, LEVEL_RISK_ALPHA));
+        assert_eq!(px_at(&s, p.buf, 5, 100), [0, 0, 0, 0], "the extra column stays clear");
+        // under the zone: the fill and the faint track as before, the zone still tinted
+        run(&mut s, "level left 50 ffffff 70 ffb74d");
+        let p = top(&s).unwrap();
+        assert_eq!(px_at(&s, p.buf, 2, 240), [0xff; 4]);
+        assert_eq!(px_at(&s, p.buf, 2, 239), premul(LEVEL_TRACK, LEVEL_TRACK_ALPHA));
+        assert_eq!(px_at(&s, p.buf, 2, 144), premul(LEVEL_TRACK, LEVEL_TRACK_ALPHA));
+        assert_eq!(px_at(&s, p.buf, 2, 143), premul(amber, LEVEL_RISK_ALPHA));
+        // without the zone words (the R36S): no amber anywhere on the line
+        run(&mut s, "level left 90 ffffff");
+        let p = top(&s).unwrap();
+        for y in [0, 47, 48, 143, 479] {
+            let c = px_at(&s, p.buf, 2, y);
+            assert!(c == [0xff; 4] || c == premul(LEVEL_TRACK, LEVEL_TRACK_ALPHA), "y {y}: {c:?}");
+        }
+        assert_eq!(s.gpu.allocs, 4, "nothing new allocated");
     }
 
     #[test]
