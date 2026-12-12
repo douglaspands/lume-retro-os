@@ -60,6 +60,74 @@ pub fn map_key(code: u16) -> Option<Action> {
     })
 }
 
+/// A key of a keyboard (a USB or Bluetooth one, or the VM's), pressed: its code, the
+/// character it types in the US layout with the Shift and Caps Lock state of its device
+/// (launcher-adjustments 6.3: a physical keyboard types into the Wi-Fi password), and the
+/// action it is everywhere else ([`map_key`]). The launcher decides which one counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyPress {
+    pub code: u16,
+    pub ch: Option<char>,
+    pub action: Option<Action>,
+}
+
+/// linux/input-event-codes.h: the keys a password field uses besides the characters
+pub const KEY_ESC: u16 = 1;
+pub const KEY_BACKSPACE: u16 = 14;
+pub const KEY_ENTER: u16 = 28;
+pub const KEY_KPENTER: u16 = 96;
+const KEY_LEFTSHIFT: u16 = 42;
+const KEY_RIGHTSHIFT: u16 = 54;
+const KEY_CAPSLOCK: u16 = 58;
+
+impl KeyPress {
+    pub fn new(code: u16, shift: bool, caps: bool) -> KeyPress {
+        KeyPress { code, ch: key_char(code, shift, caps), action: map_key(code) }
+    }
+
+    /// A Shift or Caps Lock key: only a modifier while typing.
+    pub fn is_modifier(&self) -> bool {
+        matches!(self.code, KEY_LEFTSHIFT | KEY_RIGHTSHIFT | KEY_CAPSLOCK)
+    }
+}
+
+/// The printable ASCII character of a key code in the US layout (the layout of the kernel's
+/// codes; another layout's labels are not known without xkb), or None.
+pub fn key_char(code: u16, shift: bool, caps: bool) -> Option<char> {
+    const LETTERS: [(u16, char); 26] = [
+        (16, 'q'), (17, 'w'), (18, 'e'), (19, 'r'), (20, 't'), (21, 'y'), (22, 'u'), (23, 'i'), (24, 'o'), (25, 'p'),
+        (30, 'a'), (31, 's'), (32, 'd'), (33, 'f'), (34, 'g'), (35, 'h'), (36, 'j'), (37, 'k'), (38, 'l'),
+        (44, 'z'), (45, 'x'), (46, 'c'), (47, 'v'), (48, 'b'), (49, 'n'), (50, 'm'),
+    ];
+    // (code, plain, shifted)
+    const OTHERS: [(u16, char, char); 22] = [
+        (2, '1', '!'), (3, '2', '@'), (4, '3', '#'), (5, '4', '$'), (6, '5', '%'), (7, '6', '^'), (8, '7', '&'),
+        (9, '8', '*'), (10, '9', '('), (11, '0', ')'), (12, '-', '_'), (13, '=', '+'), (26, '[', '{'), (27, ']', '}'),
+        (39, ';', ':'), (40, '\'', '\u{22}'), (41, '`', '~'), (43, '\\', '|'), (51, ',', '<'), (52, '.', '>'), (53, '/', '?'),
+        (57, ' ', ' '),
+    ];
+    // the keypad (with Num Lock on, as a password is typed)
+    const KEYPAD: [(u16, char); 15] = [
+        (71, '7'), (72, '8'), (73, '9'), (75, '4'), (76, '5'), (77, '6'), (79, '1'), (80, '2'), (81, '3'), (82, '0'),
+        (83, '.'), (55, '*'), (74, '-'), (78, '+'), (98, '/'),
+    ];
+    if let Some((_, c)) = LETTERS.iter().find(|(k, _)| *k == code) {
+        return Some(if shift != caps { c.to_ascii_uppercase() } else { *c });
+    }
+    if let Some((_, plain, shifted)) = OTHERS.iter().find(|(k, _, _)| *k == code) {
+        return Some(if shift { *shifted } else { *plain });
+    }
+    KEYPAD.iter().find(|(k, _)| *k == code).map(|(_, c)| *c)
+}
+
+/// What the reader hands the main loop: a button action (true for a repeat), or a keyboard
+/// key pressed (its action still repeats as an action while held).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    Action(Action, bool),
+    Key(KeyPress),
+}
+
 /// Hold-to-repeat: 400 ms before the first repeat, then every 110 ms.
 #[derive(Default)]
 pub struct Repeater {
@@ -145,6 +213,9 @@ struct Device {
     fd: OwnedFd,
     abs: [(i32, i32); 2],
     last_dir: [i32; 4], // stick x, stick y, hat x, hat y
+    /// a keyboard's Shift keys held (left, right) and its Caps Lock
+    shift: [bool; 2],
+    caps: bool,
 }
 
 fn has_bit(bits: &[u8], n: usize) -> bool {
@@ -179,7 +250,7 @@ fn open_devices(open: &[Device]) -> Vec<Device> {
                 abs[i] = (info.min, info.max);
             }
         }
-        out.push(Device { path: e.path(), fd, abs, last_dir: [0; 4] });
+        out.push(Device { path: e.path(), fd, abs, last_dir: [0; 4], shift: [false; 2], caps: false });
     }
     out
 }
@@ -201,13 +272,27 @@ fn watch_input_dir() -> Option<OwnedFd> {
 /// service), while the kernel gamepad it grabs stays open here and silent (seen on the GA36,
 /// 2026-11-14: the launcher stopped answering).
 pub fn run(mut send: impl FnMut(Action, bool)) {
+    run_keys(move |i| match i {
+        Input::Action(a, rep) => send(a, rep),
+        Input::Key(k) => {
+            if let Some(a) = k.action {
+                send(a, false);
+            }
+        }
+    })
+}
+
+/// The same reader, with the keyboard keys (codes below 0x100, `KEY_*`) handed as
+/// [`Input::Key`] when pressed, so the launcher can type them; the gamepad buttons, the
+/// sticks and every repeat stay actions.
+pub fn run_keys(mut send: impl FnMut(Input)) {
     let mut devs = open_devices(&[]);
     let watch = watch_input_dir();
     let mut rep = Repeater::default();
     loop {
         let now = Instant::now();
         while let Some(a) = rep.due(now) {
-            send(a, true);
+            send(Input::Action(a, true));
         }
         let mut pfds: Vec<libc::pollfd> = devs.iter().map(|d| libc::pollfd { fd: d.fd.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();
         if let Some(w) = &watch {
@@ -244,11 +329,26 @@ pub fn run(mut send: impl FnMut(Action, bool)) {
                 let now = Instant::now();
                 match ev.kind {
                     EV_KEY => {
+                        // a keyboard's modifiers, kept per device for the typed characters
+                        match (ev.code, ev.value) {
+                            (KEY_LEFTSHIFT, v) => dev.shift[0] = v != 0,
+                            (KEY_RIGHTSHIFT, v) => dev.shift[1] = v != 0,
+                            (KEY_CAPSLOCK, 1) => dev.caps = !dev.caps,
+                            _ => {}
+                        }
+                        if ev.code < 0x100 && ev.value == 1 {
+                            let k = KeyPress::new(ev.code, dev.shift[0] || dev.shift[1], dev.caps);
+                            if let Some(a) = k.action {
+                                rep.press(a, now);
+                            }
+                            send(Input::Key(k));
+                            continue;
+                        }
                         if let Some(a) = map_key(ev.code) {
                             match ev.value {
                                 1 => {
                                     rep.press(a, now);
-                                    send(a, false);
+                                    send(Input::Action(a, false));
                                 }
                                 0 => rep.release(a),
                                 _ => {} // the kernel's own autorepeat: ours is used
@@ -271,7 +371,7 @@ pub fn run(mut send: impl FnMut(Action, bool)) {
                             if dir != 0 {
                                 let a = if dir < 0 { neg } else { pos };
                                 rep.press(a, now);
-                                send(a, false);
+                                send(Input::Action(a, false));
                             }
                             dev.last_dir[slot] = dir;
                         }
@@ -477,6 +577,34 @@ mod tests {
         assert_eq!(map_key(0x13B), Some(Action::Start));
         assert_eq!(map_key(0x13C), None); // Fn belongs to lume-input and RetroArch
         assert_eq!(map_key(0x223), map_key(106));
+    }
+
+    #[test]
+    fn keyboard_keys_type_the_us_layout_and_keep_their_action() {
+        assert_eq!(key_char(30, false, false), Some('a'));
+        assert_eq!(key_char(30, true, false), Some('A'));
+        assert_eq!(key_char(30, false, true), Some('A'), "caps lock");
+        assert_eq!(key_char(30, true, true), Some('a'));
+        assert_eq!(key_char(2, true, true), Some('!'), "caps lock leaves the digits");
+        assert_eq!(key_char(40, true, false), Some('\u{22}'));
+        assert_eq!(key_char(43, false, false), Some('\\'));
+        assert_eq!(key_char(57, false, false), Some(' '));
+        assert_eq!(key_char(79, false, false), Some('1'), "keypad");
+        for code in [KEY_ESC, KEY_BACKSPACE, KEY_ENTER, 42, 54, 58, 103, 59] {
+            assert_eq!(key_char(code, false, false), None, "{code}");
+        }
+        // every printable ASCII character can be typed
+        let mut all = std::collections::BTreeSet::new();
+        for code in 0..0x100 {
+            for shift in [false, true] {
+                all.extend(key_char(code, shift, false));
+            }
+        }
+        assert_eq!(all.len(), 95);
+        // the VM's X still is A outside a text field; Shift is a modifier there
+        let k = KeyPress::new(45, false, false);
+        assert_eq!((k.ch, k.action), (Some('x'), Some(Action::A)));
+        assert!(KeyPress::new(54, false, false).is_modifier() && !k.is_modifier());
     }
 
     #[test]

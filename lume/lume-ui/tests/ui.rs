@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use image::{ImageFormat, Rgb, RgbImage};
 use lume_core::catalog::Catalog;
 use lume_core::runner::Runner;
-use lume_ui::app::{App, DockItem, Ev, Exit, Paths, Screen, SetRow};
+use lume_ui::app::{App, DockItem, Ev, Exit, Paths, Screen, SetRow, WItem, WSheet};
 use lume_ui::canvas::{Canvas, FakeCanvas};
 use lume_ui::input::Action;
 use lume_ui::system::FakeSystem;
@@ -72,6 +72,16 @@ fn app(c: &Card, sys: FakeSystem) -> App<FakeSystem> {
 
 fn press(a: &mut App<FakeSystem>, act: Action) {
     a.handle(Ev::Input(act, false));
+}
+
+/// Ticks until the Wi-Fi calls in flight answered (their threads; 3 s at most).
+fn settle(a: &mut App<FakeSystem>) {
+    let t0 = Instant::now();
+    while a.wifi_busy() && t0.elapsed() < Duration::from_secs(3) {
+        a.handle(Ev::Tick);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(!a.wifi_busy(), "the Wi-Fi calls did not answer");
 }
 
 fn go_dock(a: &mut App<FakeSystem>, want: DockItem) {
@@ -669,23 +679,33 @@ fn dock_in_one_color_without_a_systems_table() {
 fn ssh_over_wifi_switch_in_the_wifi_panel() {
     let c = card("sshwifi", 3, false);
     let mut a = app(&c, FakeSystem { wifi: true, addr: Some("192.168.1.20".into()), ..Default::default() });
+    a.set_wifi_backend(std::sync::Arc::new(lume_core::wifi::Fake::prototype()));
     assert!(!a.settings.ssh_wifi, "off from the factory");
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
     a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Wifi).unwrap();
+    settle(&mut a);
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
     assert!(cv.has_text("SSH over Wi-Fi") && cv.has_text("Off") && !cv.texts.iter().any(|(t, _)| t.starts_with("ssh console@")));
-    // ▶ enters the panel on the switch; ◀▶ turns it on, saved for the root service
+    // ▶ enters the Wi-Fi panel (6.3) on its switch; the SSH line is near the end (▲ wraps to
+    // "Forget all networks", ▲ again); ◀▶ turn it on, saved for the root service
     press(&mut a, Action::Right);
+    settle(&mut a);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::Up);
+    assert_eq!(a.wifi_focus(), &WItem::Ssh);
     press(&mut a, Action::Right);
     assert!(a.settings.ssh_wifi);
     let saved = fs::read_to_string(c.root.join("storage/system/lume/settings.toml")).unwrap();
     assert!(saved.lines().any(|l| l == "ssh_wifi = true"), "{saved}");
-    // the service has not made the code yet: a dash, and the panel wakes up to show it
+    // the service has not made the code yet: a dash, and the panel wakes up to show it (the
+    // command and the code under the switch; ▼ to "Generate a new code" scrolls them in)
+    press(&mut a, Action::Down);
+    assert_eq!(a.wifi_focus(), &WItem::SshNew);
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(cv.has_text("On") && cv.has_text("ssh console@192.168.1.20") && cv.has_text("Code") && cv.has_text("—"));
+    assert!(cv.has_text("ssh console@192.168.1.20") && cv.has_text("Code") && cv.has_text("—"));
     assert_eq!(a.wait(), Some(Duration::from_millis(1000)));
     // the code on the card (made by lume-ssh-wifi): shown as it is; nothing wakes the loop now
     let code_file = c.root.join("storage/system/ssh/wifi-code");
@@ -696,10 +716,7 @@ fn ssh_over_wifi_switch_in_the_wifi_panel() {
     a.draw(&mut cv);
     assert!(cv.has_text("7K4M-9Q2X") && cv.has_text("Generate a new code"));
     assert_eq!(a.wait(), None);
-    // the code stays the same until asked: "Generate a new code" (▼ then A)
-    press(&mut a, Action::Down);
-    let mut cv = FakeCanvas::new(640, 480);
-    a.draw(&mut cv);
+    // the code stays the same until asked: "Generate a new code" (A on it)
     assert!(cv.has_text("Select"), "the action line's hint");
     press(&mut a, Action::A);
     let new = fs::read_to_string(&code_file).unwrap().trim().to_string();
@@ -711,7 +728,7 @@ fn ssh_over_wifi_switch_in_the_wifi_panel() {
     // back on the switch: off, and the action line goes away with it
     press(&mut a, Action::Up);
     press(&mut a, Action::A);
-    assert!(!a.settings.ssh_wifi && a.ssh_state().is_none() && a.panel_focus == Some(0));
+    assert!(!a.settings.ssh_wifi && a.ssh_state().is_none() && a.wifi_focus() == &WItem::Ssh);
 }
 
 #[test]
@@ -955,14 +972,17 @@ fn settings_match_the_prototype_ruler() {
     // since 2026-12-02 the icon ends 1 em from the right (624) and the percent sits left of
     // it: 0.35 of the text before the icon's 29 units (1.303 px each) -> right edge 579.5
     assert!(near(batt.right(), 579.5) && near(batt.y, 16.0), "battery {batt:?}");
-    // the list: Language first, Theme second and focused
+    // the list: Wi-Fi first (always there since 6.3, as the prototype), Language second, Theme
+    // third and focused
     // the list and the panel from 49.6 (user's request, 2026-11-15: the same 14.3 px under
     // the header line, 35.25, as between the panel and the hints' chips; the prototype: 44.1)
     let top = 49.6;
     let sel = canvas.fills.iter().filter(|(r, col)| *col == a.theme.color("sel_bg") && r.x < 100).map(|(r, _)| *r).next().unwrap();
-    assert!(near(sel.x, 16.0) && near(sel.y, top + 28.3) && near(sel.w, 255.4) && near(sel.h, 26.7), "focused item {sel:?}");
+    assert!(near(sel.x, 16.0) && near(sel.y, top + 2.0 * 28.3) && near(sel.w, 255.4) && near(sel.h, 26.7), "focused item {sel:?}");
+    let wifi = text("Wi-Fi")[0];
+    assert!(near(wifi.x, 16.0 + 13.44) && near(wifi.y, top + 3.36) && near(wifi.h, 16.8), "item text {wifi:?}");
     let lang = text("Language")[0];
-    assert!(near(lang.x, 16.0 + 13.44) && near(lang.y, top + 3.36) && near(lang.h, 16.8), "item text {lang:?}");
+    assert!(near(lang.x, 16.0 + 13.44) && near(lang.y, top + 28.3 + 3.36) && near(lang.h, 16.8), "item text {lang:?}");
     // the panel
     let panel = canvas.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
     assert!(near(panel.x, 284.2) && near(panel.y, top) && near(panel.w, 339.8) && near(panel.bottom(), 435.3), "panel {panel:?}");
@@ -1117,7 +1137,7 @@ fn settings_panel_takes_the_focus() {
     a.draw(&mut cv);
     assert!(cv.has_text("Navigate") && cv.has_text("Open"));
     // a choice list: entering lands on the chosen one; ▲▼ wrap; A picks
-    a.settings_focus = 0; // Language
+    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Language).unwrap();
     press(&mut a, Action::A);
     assert_eq!(a.panel_focus, Some(0));
     press(&mut a, Action::Up);
@@ -1153,8 +1173,9 @@ fn settings_panel_focus_matches_the_ruler() {
     a.draw(&mut cv);
     let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.0;
     let top = 49.6;
-    // the owner item where the focus pill was (16, top + 28.3, 255.4 x 26.7), tonal
-    let owner = cv.fills.iter().find(|(r, _)| near(r.x, 16.0) && near(r.y, top + 28.3) && near(r.w, 255.4)).map(|(r, col)| (*r, *col)).expect("owner");
+    // the owner item where the focus pill was (16, top + 28.3 per item above it, 255.4 x
+    // 26.7), tonal (Theme is the third item since Wi-Fi is always in the list, 6.3)
+    let owner = cv.fills.iter().find(|(r, _)| near(r.x, 16.0) && near(r.y, top + 28.3 * theme as f32) && near(r.w, 255.4)).map(|(r, col)| (*r, *col)).expect("owner");
     assert!(near(owner.0.h, 26.7) && owner.1 != a.theme.color("sel_bg"), "{owner:?}");
     // the focused line: the second option's pill (one pitch under the first)
     let opt = top + 37.5;
@@ -2187,13 +2208,18 @@ fn retroarch_language_follows_the_launcher_at_start() {
 fn settings_adapters_and_language() {
     let c = card("settings", 3, false);
     let mut a = app(&c, FakeSystem { vol: 50, bri: 80, ..Default::default() });
-    assert!(!a.set_rows().contains(&SetRow::Wifi) && !a.set_rows().contains(&SetRow::Bluetooth));
+    // Wi-Fi always (6.1: without an adapter its panel says so), Bluetooth with its adapter
+    assert!(a.set_rows()[0] == SetRow::Wifi && !a.set_rows().contains(&SetRow::Bluetooth));
     let b = app(&c, FakeSystem { wifi: true, bluetooth: true, ..Default::default() });
     assert_eq!(&b.set_rows()[..2], [SetRow::Wifi, SetRow::Bluetooth]);
 
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
     assert_eq!(a.screen, Screen::Settings);
+    // no adapter: A and ▶ do not enter the Wi-Fi panel
+    press(&mut a, Action::A);
+    assert_eq!(a.panel_focus, None);
+    press(&mut a, Action::Down);
     // Language: ▶ enters the panel, then en -> pt -> es; RetroArch gets user_language 3
     press(&mut a, Action::Right);
     press(&mut a, Action::Right);
@@ -2968,6 +2994,8 @@ fn hints_follow_the_nintendo_layout_b_left_of_a() {
     let mut a = app(&c, FakeSystem::default());
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
+    // (Wi-Fi first, without an adapter here: nothing to open; Language next)
+    press(&mut a, Action::Down);
     let cv = draw_texts(&mut a);
     let x = |s: &str| cv.texts.iter().find(|(t, r)| t == s && r.y > 430).map(|(_, r)| r.x).unwrap();
     assert!(x("Back") < x("Open"), "B left of A in the Settings footer");
@@ -3624,4 +3652,828 @@ fn the_launcher_ends_the_exit_of_a_game_at_its_first_frame() {
     r.poll();
     assert_eq!(r.current().unwrap().state, State::Done);
     fs::remove_dir_all(&d).ok();
+}
+
+// ---- the Wi-Fi panel and the password keyboard (launcher-adjustments 6.3) ----
+
+use lume_core::wifi::{Fake, FakeWps, Wifi};
+use lume_ui::input::KeyPress;
+use std::sync::{Arc, Condvar, Mutex};
+
+/// The Settings on the Wi-Fi item with the prototype's networks (Casa connected, Escritorio
+/// saved out of range, Cafe_5G and Vizinho with a padlock, Biblioteca open), its status read.
+fn wifi_app(c: &Card, lang: &str, backend: Arc<dyn Wifi>) -> App<FakeSystem> {
+    let mut a = app(c, FakeSystem { wifi: true, batt: Some((82, false)), addr: Some("192.168.0.42".into()), ..Default::default() });
+    a.settings.language = lang.into();
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    a.set_wifi_backend(backend);
+    a.set_wifi_wps_poll(Duration::from_millis(1));
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Wifi, "the first item");
+    settle(&mut a);
+    a
+}
+
+/// The panel entered (A), its scan and card import answered.
+fn wifi_open(c: &Card, lang: &str) -> (App<FakeSystem>, Arc<Fake>) {
+    let f = Arc::new(Fake::prototype());
+    let mut a = wifi_app(c, lang, f.clone());
+    press(&mut a, Action::A);
+    settle(&mut a);
+    (a, f)
+}
+
+fn calls(f: &Fake) -> Vec<String> {
+    f.0.lock().unwrap().calls.clone()
+}
+
+/// ▼ until the focus is on `want` (the list wraps).
+fn wifi_goto(a: &mut App<FakeSystem>, want: WItem) {
+    for _ in 0..40 {
+        if *a.wifi_focus() == want {
+            return;
+        }
+        press(a, Action::Down);
+    }
+    panic!("{want:?} is not in the panel");
+}
+
+fn net(s: &str) -> Vec<u8> {
+    s.as_bytes().to_vec()
+}
+
+/// A physical keyboard types `s` (US layout), as lume-input's reader hands the keys.
+fn type_keys(a: &mut App<FakeSystem>, s: &str) {
+    for ch in s.chars() {
+        let (code, shift) = (0..0x100u16)
+            .flat_map(|k| [(k, false), (k, true)])
+            .find(|(k, sh)| lume_ui::input::key_char(*k, *sh, false) == Some(ch))
+            .unwrap();
+        a.handle(Ev::Key(KeyPress::new(code, shift, false)));
+    }
+}
+
+fn key(a: &mut App<FakeSystem>, code: u16) {
+    a.handle(Ev::Key(KeyPress::new(code, false, false)));
+}
+
+/// A backend that holds the calls named in `hold` until released (a slow router, a dongle
+/// that does not answer), the fake behind it.
+struct Gate {
+    inner: Fake,
+    hold: Mutex<Vec<&'static str>>,
+    open: Mutex<bool>,
+    cv: Condvar,
+}
+
+impl Gate {
+    fn new(hold: &[&'static str]) -> Gate {
+        Gate { inner: Fake::prototype(), hold: Mutex::new(hold.to_vec()), open: Mutex::new(false), cv: Condvar::new() }
+    }
+
+    fn wait(&self, call: &str) {
+        if self.hold.lock().unwrap().contains(&call) {
+            let mut open = self.open.lock().unwrap();
+            while !*open {
+                open = self.cv.wait(open).unwrap();
+            }
+        }
+    }
+
+    fn release(&self) {
+        *self.open.lock().unwrap() = true;
+        self.cv.notify_all();
+    }
+}
+
+impl Wifi for Gate {
+    fn status(&self) -> lume_core::wifi::Result<lume_core::wifi::Status> {
+        self.wait("status");
+        self.inner.status()
+    }
+    fn set_on(&self, on: bool) -> lume_core::wifi::Result<()> {
+        self.inner.set_on(on)
+    }
+    fn saved(&self) -> lume_core::wifi::Result<Vec<Vec<u8>>> {
+        self.inner.saved()
+    }
+    fn scan(&self) -> lume_core::wifi::Result<Vec<lume_core::wifi::Network>> {
+        self.wait("scan");
+        self.inner.scan()
+    }
+    fn connect(&self, ssid: &[u8], psk: Option<lume_core::wifi::Secret>) -> lume_core::wifi::Result<lume_core::wifi::ConnectResult> {
+        self.wait("connect");
+        self.inner.connect(ssid, psk)
+    }
+    fn disconnect(&self) -> lume_core::wifi::Result<()> {
+        self.inner.disconnect()
+    }
+    fn forget(&self, ssid: &[u8]) -> lume_core::wifi::Result<()> {
+        self.inner.forget(ssid)
+    }
+    fn import_card(&self) -> lume_core::wifi::Result<lume_core::wifi::ImportResult> {
+        self.inner.import_card()
+    }
+    fn wps_start(&self) -> lume_core::wifi::Result<lume_core::wifi::WpsState> {
+        self.inner.wps_start()
+    }
+    fn wps_status(&self) -> lume_core::wifi::Result<lume_core::wifi::WpsState> {
+        self.wait("wps-status");
+        self.inner.wps_status()
+    }
+    fn wps_cancel(&self) -> lume_core::wifi::Result<()> {
+        self.inner.wps_cancel()
+    }
+    fn forget_all(&self) -> lume_core::wifi::Result<u32> {
+        self.inner.forget_all()
+    }
+}
+
+/// The `sel_bg` pills of the Settings' right side (the panel's focused line, a sheet's option).
+fn pills(a: &App<FakeSystem>, cv: &FakeCanvas) -> Vec<lume_ui::canvas::Rect> {
+    cv.fills.iter().filter(|(r, col)| *col == a.theme.color("sel_bg") && r.x > 20 && r.h > 20).map(|(r, _)| *r).collect()
+}
+
+fn text_at(cv: &FakeCanvas, s: &str) -> lume_ui::canvas::Rect {
+    cv.texts.iter().rev().find(|(t, _)| t == s).map(|(_, r)| *r).unwrap_or_else(|| panic!("{s:?} not drawn: {:?}", cv.texts.iter().map(|t| &t.0).collect::<Vec<_>>()))
+}
+
+#[test]
+fn wifi_item_is_always_listed_and_says_when_there_is_no_adapter() {
+    let c = card("wifi-noad", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    a.set_wifi_backend(Arc::new(Fake::prototype()));
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    assert_eq!(a.set_rows()[0], SetRow::Wifi);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("No Wi-Fi adapter") && joined(&cv).contains("Plug in a USB Wi-Fi adapter"));
+    // nothing to enter: A and ▶ stay on the list, no "Open" hint
+    assert!(!cv.has_text("Open"));
+    press(&mut a, Action::A);
+    press(&mut a, Action::Right);
+    assert_eq!(a.panel_focus, None);
+}
+
+#[test]
+fn wifi_scans_only_on_demand_and_reads_the_card_when_the_panel_opens() {
+    let c = card("wifi-demand", 3, false);
+    let f = Arc::new(Fake::prototype());
+    let mut a = wifi_app(&c, "en", f.clone());
+    // the preview (the focus on the list) only asks the status: no scan, no card
+    assert_eq!(calls(&f), ["status", "saved"]);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Casa") && cv.has_text("IP 192.168.0.42") && cv.has_text("A to open"));
+    assert!(!cv.has_text("Scan for networks") && !cv.has_text("Forget all networks"), "no action lines in the preview");
+    // A enters: one scan and one look at the card
+    press(&mut a, Action::A);
+    settle(&mut a);
+    let n = |f: &Fake, call: &str| calls(f).iter().filter(|c| *c == call).count();
+    assert_eq!((n(&f, "scan"), n(&f, "import")), (1, 1));
+    assert_eq!(a.wifi_focus(), &WItem::Toggle);
+    // the lists: connected, saved (the one out of range says so), nearby
+    let cv = draw_texts(&mut a);
+    for t in ["Connected", "Casa", "IP 192.168.0.42", "Saved networks", "Escritorio", "out of range", "Nearby networks", "Cafe_5G", "Biblioteca", "Vizinho", "Scan for networks"] {
+        assert!(cv.has_text(t), "{t}");
+    }
+    // nothing more until asked: "Scan for networks" scans again
+    for _ in 0..5 {
+        a.handle(Ev::Tick);
+    }
+    assert_eq!(n(&f, "scan"), 1);
+    wifi_goto(&mut a, WItem::Scan);
+    press(&mut a, Action::A);
+    settle(&mut a);
+    assert_eq!(n(&f, "scan"), 2);
+    // B back to the list, on the same item
+    press(&mut a, Action::B);
+    assert_eq!((a.panel_focus, a.set_rows()[a.settings_focus]), (None, SetRow::Wifi));
+}
+
+#[test]
+fn wifi_scanning_shows_in_the_section_and_on_the_action_while_the_screen_stays_free() {
+    let c = card("wifi-scanning", 3, false);
+    let g = Arc::new(Gate::new(&["scan"]));
+    let mut a = wifi_app(&c, "en", g.clone());
+    let t0 = Instant::now();
+    press(&mut a, Action::A);
+    a.handle(Ev::Tick);
+    assert!(t0.elapsed() < Duration::from_millis(500), "the scan runs in its thread");
+    assert!(a.wifi_scanning() && a.wifi_busy());
+    // the loop wakes to poll the answer, never blocks on it
+    assert!(a.wait().is_some_and(|d| d <= Duration::from_millis(50)));
+    wifi_goto(&mut a, WItem::Scan);
+    let cv = draw_texts(&mut a);
+    let scanning: Vec<_> = cv.texts.iter().filter(|(t, _)| t == "Scanning…").collect();
+    assert_eq!(scanning.len(), 2, "in the empty section and on the action: {scanning:?}");
+    g.release();
+    settle(&mut a);
+    let cv = draw_texts(&mut a);
+    assert!(!cv.has_text("Scanning…") && cv.has_text("Cafe_5G"));
+}
+
+#[test]
+fn wifi_password_keyboard_layers_visible_password_and_select_hides_it() {
+    let c = card("wifi-kb", 3, false);
+    let (mut a, _) = wifi_open(&c, "en");
+    wifi_goto(&mut a, WItem::Near(net("Cafe_5G")));
+    // A on a network with a padlock: the keyboard, on "q"
+    press(&mut a, Action::A);
+    let kb = a.wifi_kb().expect("the keyboard");
+    assert_eq!((kb.row, kb.col, kb.show, kb.upper, kb.sym), (1, 0, true, false, false));
+    press(&mut a, Action::A); // q
+    press(&mut a, Action::Y); // upper case
+    press(&mut a, Action::Right);
+    press(&mut a, Action::A); // W
+    press(&mut a, Action::X); // symbols: row 1 is ! @ # ...
+    press(&mut a, Action::A); // @
+    assert_eq!(a.wifi_kb().unwrap().typed(), "qW@");
+    // ◀ wraps on the row; ▼ keeps the relative place on rows of other lengths
+    press(&mut a, Action::Left);
+    press(&mut a, Action::Left);
+    assert_eq!(a.wifi_kb().unwrap().col, 10, "the 11 symbols of the row, wrapped");
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Down);
+    assert_eq!((a.wifi_kb().unwrap().row, a.wifi_kb().unwrap().col), (4, 4), "the last row's OK");
+    // the password in text by default, the count and "min. 8"; the note says Select hides it
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("qW@") && cv.has_text("3 / 63 · min. 8") && cv.has_text("Select"));
+    assert!(cv.has_text("hides the password · A USB or Bluetooth keyboard also types here."));
+    assert!(cv.has_text("Password for") && cv.has_text("Cafe_5G"));
+    // below 8 characters OK (and Start) do nothing, dimmed
+    press(&mut a, Action::A);
+    press(&mut a, Action::Start);
+    assert!(a.wifi_kb().is_some());
+    // Select: dots, and the note says Select shows it
+    press(&mut a, Action::Select);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("•••") && !cv.has_text("qW@") && cv.has_text("shows the password · A USB or Bluetooth keyboard also types here."));
+    press(&mut a, Action::Select);
+    // the five hints in the Nintendo order: Start, then Y, X, B, A
+    let cv = draw_texts(&mut a);
+    let x = |s: &str| cv.texts.iter().find(|(t, r)| t == s && r.y > 430).map(|(_, r)| r.x).unwrap();
+    assert!(x("Aa") < x("ABC") && x("ABC") < x("Delete") && x("Delete") < x("Type"));
+    assert!(cv.texts.iter().any(|(t, r)| t == "OK" && r.y > 430 && r.x < x("Aa")), "Start first");
+    // B erases, and on an empty field goes back to the panel on the same network
+    for _ in 0..3 {
+        press(&mut a, Action::B);
+    }
+    assert_eq!(a.wifi_kb().unwrap().typed(), "");
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Back"), "B's hint with the field empty");
+    press(&mut a, Action::B);
+    assert!(a.wifi_kb().is_none() && a.wifi_focus() == &WItem::Near(net("Cafe_5G")));
+}
+
+#[test]
+fn wifi_physical_keyboard_types_into_the_password_and_enter_connects() {
+    let c = card("wifi-keys", 3, false);
+    let (mut a, f) = wifi_open(&c, "en");
+    // outside the password a keyboard's keys are the buttons (the VM's X is A)
+    wifi_goto(&mut a, WItem::Near(net("Cafe_5G")));
+    key(&mut a, 45);
+    assert!(a.wifi_kb().is_some());
+    // printable keys type (Shift too), Backspace erases, Shift alone and the right Shift
+    // (Select elsewhere) do nothing
+    type_keys(&mut a, "Cafe 1234x");
+    key(&mut a, lume_ui::input::KEY_BACKSPACE);
+    key(&mut a, 54);
+    key(&mut a, 42);
+    assert_eq!(a.wifi_kb().unwrap().typed(), "Cafe 1234");
+    assert!(a.wifi_kb().unwrap().show, "the right Shift is no Select while typing");
+    // Esc goes back to the panel; Enter is OK
+    key(&mut a, lume_ui::input::KEY_ESC);
+    assert!(a.wifi_kb().is_none());
+    press(&mut a, Action::A);
+    type_keys(&mut a, "cafe1234");
+    key(&mut a, lume_ui::input::KEY_ENTER);
+    assert!(a.wifi_kb().is_none());
+    settle(&mut a);
+    assert_eq!(f.0.lock().unwrap().conn.as_deref(), Some("Cafe_5G"));
+    assert!(calls(&f).contains(&"connect".to_string()));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Connected to Cafe_5G") && cv.has_text("IP 10.0.8.23"));
+    assert_eq!(a.wifi_focus(), &WItem::Current(net("Cafe_5G")));
+}
+
+#[test]
+fn wifi_connecting_shows_in_the_section_then_connected_with_the_address() {
+    let c = card("wifi-connecting", 3, false);
+    let g = Arc::new(Gate::new(&["connect"]));
+    let mut a = wifi_app(&c, "en", g.clone());
+    press(&mut a, Action::A);
+    settle(&mut a);
+    wifi_goto(&mut a, WItem::Near(net("Cafe_5G")));
+    press(&mut a, Action::A);
+    type_keys(&mut a, "cafe1234");
+    press(&mut a, Action::Start);
+    // the keyboard closed, the network in "Connecting…" with no address, the focus on it
+    assert!(a.wifi_kb().is_none());
+    assert_eq!(a.wifi_focus(), &WItem::Current(net("Cafe_5G")));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Connecting…") && cv.has_text("IP —") && cv.has_text("Cafe_5G"));
+    // A on it does nothing while connecting
+    press(&mut a, Action::A);
+    assert!(a.wifi_sheet().is_none());
+    g.release();
+    settle(&mut a);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Connected") && cv.has_text("IP 10.0.8.23") && cv.has_text("Connected to Cafe_5G"));
+}
+
+#[test]
+fn wifi_wrong_password_asks_with_cancel_focused_and_try_again_reopens_the_text() {
+    let c = card("wifi-wrong", 3, false);
+    let (mut a, _) = wifi_open(&c, "en");
+    wifi_goto(&mut a, WItem::Near(net("Cafe_5G")));
+    press(&mut a, Action::A);
+    type_keys(&mut a, "cafe1235");
+    press(&mut a, Action::Start);
+    settle(&mut a);
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::Wrong(net("Cafe_5G")), 1)), "Cancel focused");
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Wrong password") && cv.has_text("Could not connect to Cafe_5G."));
+    let (retry, cancel) = (text_at(&cv, "Try again"), text_at(&cv, "Cancel"));
+    assert!(retry.y < cancel.y, "the affirmative on top");
+    let pill = pills(&a, &cv).into_iter().last().unwrap();
+    assert!(pill.y <= cancel.y && pill.bottom() > cancel.y, "the pill on Cancel");
+    // only ▲▼ move; ◀▶ do nothing
+    press(&mut a, Action::Left);
+    press(&mut a, Action::Right);
+    assert_eq!(a.wifi_sheet().unwrap().1, 1);
+    press(&mut a, Action::Up);
+    assert_eq!(a.wifi_sheet().unwrap().1, 0);
+    // Try again: the keyboard with the typed password, visible
+    press(&mut a, Action::A);
+    let kb = a.wifi_kb().unwrap();
+    assert_eq!((kb.typed(), kb.show), ("cafe1235", true));
+    // and Cancel (or B) closes, back on the network
+    press(&mut a, Action::Start);
+    settle(&mut a);
+    press(&mut a, Action::A);
+    assert!(a.wifi_sheet().is_none() && a.wifi_focus() == &WItem::Near(net("Cafe_5G")));
+}
+
+#[test]
+fn wifi_saved_network_sheet_and_the_forget_confirmation() {
+    let c = card("wifi-saved", 3, false);
+    let (mut a, f) = wifi_open(&c, "en");
+    wifi_goto(&mut a, WItem::Saved(net("Escritorio")));
+    press(&mut a, Action::A);
+    // the narrow sheet: Connect (focused) and Forget
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::Actions { ssid: net("Escritorio"), current: false }, 0)));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Saved network · out of range") && cv.has_text("Connect") && cv.has_text("Forget"));
+    // Forget asks: Forget on top, Cancel focused; Cancel goes back to the panel
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::Forget(net("Escritorio")), 1)));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Forget network Escritorio") && cv.has_text("The saved password will be erased."));
+    assert!(text_at(&cv, "Forget").y < text_at(&cv, "Cancel").y);
+    press(&mut a, Action::A);
+    assert!(a.wifi_sheet().is_none());
+    assert!(f.0.lock().unwrap().nets.iter().any(|n| n.ssid == "Escritorio" && n.saved), "nothing forgotten");
+    // again, confirmed: forgotten, with its toast; the line goes away
+    press(&mut a, Action::A);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    settle(&mut a);
+    assert!(f.0.lock().unwrap().nets.iter().any(|n| n.ssid == "Escritorio" && !n.saved));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Network forgotten") && !cv.has_text("Escritorio"));
+    // the connected one: Disconnect, Forget
+    wifi_goto(&mut a, WItem::Current(net("Casa")));
+    press(&mut a, Action::A);
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::Actions { ssid: net("Casa"), current: true }, 0)));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Connected · IP 192.168.0.42") && cv.has_text("Disconnect"));
+    press(&mut a, Action::A);
+    settle(&mut a);
+    assert_eq!(f.0.lock().unwrap().conn, None);
+    assert!(draw_texts(&mut a).has_text("Disconnected from Casa"));
+}
+
+#[test]
+fn wifi_card_sheet_saves_a_good_file_and_stays_open_with_a_bad_one() {
+    let c = card("wifi-card", 3, false);
+    let (mut a, f) = wifi_open(&c, "pt");
+    // the add section: WPS and the card file, after "Scan for networks"
+    wifi_goto(&mut a, WItem::Card);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Adicionar rede") && cv.has_text("Botão WPS do roteador") && cv.has_text("Arquivo no cartão"));
+    press(&mut a, Action::A);
+    // the sheet: the folder, the two lines in Portuguese, the note; "Read the card now" focused
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::Card, 0)));
+    let cv = draw_texts(&mut a);
+    for t in ["Adicionar pelo cartão", "ROMS/system/network/", "rede = MinhaRede", "senha = minhasenha", "Ler o cartão agora", "Fechar"] {
+        assert!(cv.has_text(t), "{t}");
+    }
+    assert!(text_at(&cv, "Ler o cartão agora").y < text_at(&cv, "Fechar").y);
+    // a bad file: the sheet stays open with the error line (warn), the file stays on the card
+    f.0.lock().unwrap().card = vec![("vizinho.txt".into(), b"name = Vizinho\npassword = viz9\n".to_vec())];
+    press(&mut a, Action::A);
+    settle(&mut a);
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::Card, 0)));
+    let cv = draw_texts(&mut a);
+    let err = "vizinho.txt: a senha precisa ter de 8 a 63 caracteres comuns.";
+    assert!(cv.has_text(err) && cv.has_text("Arquivo do cartão com erro"));
+    assert_eq!(cv.text_color(err), Some(a.theme.color("warn")));
+    assert_eq!(f.0.lock().unwrap().card.len(), 1);
+    // a good one: saved and connected, the sheet closes by itself, the toast says so
+    f.0.lock().unwrap().card = vec![("cafe.txt".into(), b"rede = Cafe_5G\r\nsenha = cafe1234\r\n".to_vec())];
+    press(&mut a, Action::A);
+    settle(&mut a);
+    assert!(a.wifi_sheet().is_none());
+    assert!(f.0.lock().unwrap().card.is_empty(), "the file left the card");
+    assert_eq!(f.0.lock().unwrap().conn.as_deref(), Some("Cafe_5G"));
+    assert_eq!(a.wifi_focus(), &WItem::Current(net("Cafe_5G")));
+    assert!(draw_texts(&mut a).has_text("Cartão: Cafe_5G salva"));
+    // nothing on the card: "Read the card now" says so; Close (and B) close the sheet
+    wifi_goto(&mut a, WItem::Card);
+    press(&mut a, Action::A);
+    press(&mut a, Action::A);
+    settle(&mut a);
+    assert!(draw_texts(&mut a).has_text("Nenhuma rede nova no cartão"));
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    assert!(a.wifi_sheet().is_none());
+}
+
+#[test]
+fn wifi_card_files_are_read_when_the_panel_opens_and_when_wifi_turns_on() {
+    let c = card("wifi-card-open", 3, false);
+    let f = Arc::new(Fake::prototype());
+    f.0.lock().unwrap().card = vec![("cafe.txt".into(), b"name = Cafe_5G\npassword = cafe1234\n".to_vec())];
+    let mut a = wifi_app(&c, "en", f.clone());
+    press(&mut a, Action::A);
+    settle(&mut a);
+    assert!(f.0.lock().unwrap().card.is_empty() && f.0.lock().unwrap().conn.as_deref() == Some("Cafe_5G"));
+    assert!(draw_texts(&mut a).has_text("Card: Cafe_5G saved"));
+    // off, then on: the scan and the card again
+    wifi_goto(&mut a, WItem::Toggle);
+    press(&mut a, Action::A);
+    settle(&mut a);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Wi-Fi is off.") && !cv.has_text("Nearby networks") && !cv.has_text("Forget all networks"));
+    let before = calls(&f).len();
+    press(&mut a, Action::Right);
+    settle(&mut a);
+    let after: Vec<String> = calls(&f)[before..].to_vec();
+    for call in ["on", "scan", "import"] {
+        assert!(after.contains(&call.to_string()), "{call}: {after:?}");
+    }
+}
+
+#[test]
+fn wifi_wps_counts_down_connects_fails_or_is_refused_with_cancel_focused() {
+    let c = card("wifi-wps", 3, false);
+    let g = Arc::new(Gate::new(&["wps-status"]));
+    let mut a = wifi_app(&c, "en", g.clone());
+    press(&mut a, Action::A);
+    settle(&mut a);
+    wifi_goto(&mut a, WItem::Wps);
+    press(&mut a, Action::A);
+    // running: the countdown from 120 s, the bar, Cancel the one option, focused
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::Wps, 0)));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Connect with WPS") && cv.has_text("Waiting for the router…") && cv.has_text("120 s") && cv.has_text("Cancel"));
+    assert!(a.wait().is_some_and(|d| d <= Duration::from_millis(1000)), "a frame each second");
+    // the router answered: connected, the sheet closes
+    g.release();
+    settle(&mut a);
+    assert!(a.wifi_sheet().is_none());
+    assert_eq!(a.wifi_focus(), &WItem::Current(net("Cafe_5G")));
+    assert!(draw_texts(&mut a).has_text("Connected to Cafe_5G"));
+    // no answer in 2 min: "Try again" on top, Cancel focused; Try again starts it again
+    let f = Arc::new(Fake::prototype());
+    f.0.lock().unwrap().wps_outcome = FakeWps::Timeout;
+    let mut a = wifi_app(&c, "en", f.clone());
+    press(&mut a, Action::A);
+    settle(&mut a);
+    wifi_goto(&mut a, WItem::Wps);
+    press(&mut a, Action::A);
+    settle(&mut a);
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::WpsFail { refused: false }, 1)));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("WPS did not connect") && joined(&cv).contains("The router did not answer in 2 min."));
+    assert!(text_at(&cv, "Try again").y < text_at(&cv, "Cancel").y);
+    press(&mut a, Action::Left);
+    assert_eq!(a.wifi_sheet().unwrap().1, 1, "◀▶ do not move");
+    press(&mut a, Action::Up);
+    f.0.lock().unwrap().wps_outcome = FakeWps::Refused;
+    press(&mut a, Action::A);
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::Wps, 0)), "counting again");
+    settle(&mut a);
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::WpsFail { refused: true }, 1)));
+    assert!(joined(&draw_texts(&mut a)).contains("The router refused."));
+    // B closes it
+    press(&mut a, Action::B);
+    assert!(a.wifi_sheet().is_none());
+    // B while it runs cancels it on the service
+    let g = Arc::new(Gate::new(&["wps-status"]));
+    let mut a = wifi_app(&c, "en", g.clone());
+    press(&mut a, Action::A);
+    settle(&mut a);
+    wifi_goto(&mut a, WItem::Wps);
+    press(&mut a, Action::A);
+    press(&mut a, Action::B);
+    assert!(a.wifi_sheet().is_none());
+    g.release();
+    settle(&mut a);
+    assert!(g.inner.0.lock().unwrap().calls.contains(&"wps-cancel".to_string()));
+    assert_eq!(g.inner.0.lock().unwrap().conn.as_deref(), Some("Casa"), "nothing changed");
+}
+
+#[test]
+fn wifi_forget_all_is_the_last_line_with_saved_networks_and_asks_with_cancel_focused() {
+    let c = card("wifi-forget-all", 3, false);
+    let (mut a, f) = wifi_open(&c, "en");
+    // ▲ on the switch wraps to the last line: "Forget all networks"
+    press(&mut a, Action::Up);
+    assert_eq!(a.wifi_focus(), &WItem::ForgetAll);
+    press(&mut a, Action::A);
+    assert_eq!(a.wifi_sheet(), Some((&WSheet::ForgetAll(2), 1)));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Forget all networks?") && joined(&cv).contains("Saved networks: 2."));
+    let (yes, cancel) = (text_at(&cv, "Forget all"), text_at(&cv, "Cancel"));
+    assert!(yes.y < cancel.y);
+    // only ▲▼ move; Cancel (and B) go back to the panel, nothing forgotten
+    press(&mut a, Action::Left);
+    press(&mut a, Action::Right);
+    assert_eq!(a.wifi_sheet().unwrap().1, 1);
+    press(&mut a, Action::A);
+    assert!(a.wifi_sheet().is_none() && f.0.lock().unwrap().nets.iter().filter(|n| n.saved).count() == 2);
+    press(&mut a, Action::A);
+    press(&mut a, Action::B);
+    assert!(a.wifi_sheet().is_none());
+    // confirmed: every saved network and the connection go, the focus on the switch, the
+    // line goes away (nothing left to forget)
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    settle(&mut a);
+    assert!(f.0.lock().unwrap().nets.iter().all(|n| !n.saved) && f.0.lock().unwrap().conn.is_none());
+    assert_eq!(a.wifi_focus(), &WItem::Toggle);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("All networks forgotten") && !cv.has_text("Forget all networks") && !cv.has_text("Saved networks"));
+    press(&mut a, Action::Up);
+    assert_ne!(a.wifi_focus(), &WItem::ForgetAll);
+}
+
+#[test]
+fn wifi_calls_never_block_the_screen_and_give_up_after_their_time() {
+    let c = card("wifi-timeout", 3, false);
+    let g = Arc::new(Gate::new(&["connect"]));
+    let mut a = wifi_app(&c, "en", g.clone());
+    a.set_wifi_limit(Duration::from_millis(150));
+    press(&mut a, Action::A);
+    settle(&mut a);
+    // an open network: A connects at once, in a thread; the router never answers
+    wifi_goto(&mut a, WItem::Near(net("Biblioteca")));
+    // (the events only: drawing with a real font is slow in a debug build)
+    let t0 = Instant::now();
+    press(&mut a, Action::A);
+    for _ in 0..5 {
+        a.handle(Ev::Tick);
+    }
+    assert!(t0.elapsed() < Duration::from_millis(100), "the screen kept going: {:?}", t0.elapsed());
+    assert!(a.wifi_busy() && draw_texts(&mut a).has_text("Connecting…"));
+    // past the time limit the call is given up: the panel says so and is free again
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(a.handle(Ev::Tick));
+    // (the status is asked again: it answers)
+    settle(&mut a);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Wi-Fi did not answer") && !cv.has_text("Connecting…"));
+    assert_eq!(a.wifi_focus(), &WItem::Near(net("Biblioteca")));
+    // the late answer is dropped with its thread
+    g.release();
+    std::thread::sleep(Duration::from_millis(20));
+    a.handle(Ev::Tick);
+    assert!(!a.wifi_busy());
+    // no service at all: the panel says so, nothing waits
+    let mut b = wifi_app(&c, "en", Arc::new(lume_core::wifi::Client::new(c.root.join("no-such-dir"))));
+    let cv = draw_texts(&mut b);
+    assert!(joined(&cv).contains("The Wi-Fi service is not answering.") && b.wait().is_none());
+}
+
+#[test]
+fn wifi_panel_focus_stays_inside_its_scrolling_body() {
+    let c = card("wifi-scroll", 3, false);
+    let (mut a, _) = wifi_open(&c, "es");
+    // every line, both ways: the focused pill always whole inside the body (87 to 425.7)
+    for dir in [Action::Down, Action::Up] {
+        for _ in 0..16 {
+            press(&mut a, dir);
+            let cv = draw_texts(&mut a);
+            let pill = pills(&a, &cv).into_iter().find(|r| r.x > 280).expect("the focused line");
+            assert!(pill.y >= 86 && pill.bottom() <= 426, "{:?}: {pill:?}", a.wifi_focus());
+            assert!(cv.clipped.is_empty() || cv.clipped.iter().all(|t| t.starts_with("IP")), "cut: {:?}", cv.clipped);
+        }
+    }
+}
+
+#[test]
+fn wifi_texts_fit_in_every_language() {
+    let c = card("wifi-langs", 3, false);
+    for lang in ["en", "pt", "es"] {
+        let (mut a, f) = wifi_open(&c, lang);
+        let check = |a: &mut App<FakeSystem>, what: &str| {
+            let cv = draw_texts(a);
+            assert!(cv.clipped.is_empty(), "{lang} {what}: cut {:?}", cv.clipped);
+            for (t, r) in &cv.texts {
+                assert!(r.x >= 0 && r.right() <= 640 && r.y >= 0 && r.bottom() <= 480, "{lang} {what}: {t:?} {r:?}");
+            }
+        };
+        check(&mut a, "panel");
+        wifi_goto(&mut a, WItem::Card);
+        press(&mut a, Action::A);
+        check(&mut a, "card");
+        f.0.lock().unwrap().card = vec![("vizinho.txt".into(), b"name = Vizinho\npassword = viz9\n".to_vec())];
+        press(&mut a, Action::A);
+        settle(&mut a);
+        check(&mut a, "card error");
+        press(&mut a, Action::B);
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        check(&mut a, "wps");
+        press(&mut a, Action::B);
+        settle(&mut a);
+        wifi_goto(&mut a, WItem::ForgetAll);
+        press(&mut a, Action::A);
+        check(&mut a, "forget all");
+        press(&mut a, Action::B);
+        wifi_goto(&mut a, WItem::Near(net("Vizinho")));
+        press(&mut a, Action::A);
+        check(&mut a, "keyboard");
+        type_keys(&mut a, "vizinho0");
+        press(&mut a, Action::Start);
+        settle(&mut a);
+        check(&mut a, "wrong");
+    }
+}
+
+#[test]
+fn wifi_panel_and_sheets_match_the_prototype_ruler() {
+    // the ruler of 2026-12-01 (design-das-telas.md, 640x480), in the Settings' own line
+    // metrics (the documented differences: 1.669 em lines every 1.769 em and the 0.84 em
+    // inset of every Settings panel, one text size; 2.45 em sheet rows as every lume-ui
+    // sheet; positions that depend on a text's width allow the font's difference)
+    let c = card("wifi-ruler", 3, false);
+    let (mut a, f) = wifi_open(&c, "pt");
+    let near = |v: i32, want: f32, tol: f32| (v as f32 - want).abs() <= tol;
+    let cv = draw_texts(&mut a);
+    // the panel and its title, as every Settings panel
+    let title = cv.texts.iter().find(|(t, r)| t == "Wi-Fi" && r.x > 280 && r.y < 70).map(|(_, r)| *r).unwrap();
+    assert!(near(title.x, 298.6, 1.0) && near(title.y, 59.2, 1.0), "title {title:?}");
+    // the switch's line, focused: the body's first line
+    let toggle = pills(&a, &cv)[0];
+    assert!(near(toggle.x, 298.6, 1.0) && near(toggle.y, 87.0, 1.0) && near(toggle.w, 311.1, 1.0) && near(toggle.h, 26.7, 1.0), "toggle {toggle:?}");
+    // the switch: 33.6 x 18.4, centered on the line, 7.2 px before "Ligado"
+    let on = text_at(&cv, "Ligado");
+    let switch = cv.fills.iter().map(|(r, _)| *r).find(|r| near(r.w, 33.6, 1.0) && near(r.h, 18.4, 1.0)).expect("the switch");
+    assert!(near(switch.right(), on.x as f32 - 7.2, 1.0) && near(switch.y, 87.0 + (26.7 - 18.4) / 2.0, 1.0), "switch {switch:?}");
+    // the section labels and the lines under them, one line each
+    let conn = text_at(&cv, "Conectado");
+    assert!(near(conn.x, 298.6 + 13.44, 1.0) && near(conn.y, 87.0 + 28.3 + 3.36, 1.0), "label {conn:?}");
+    assert_eq!(cv.text_color("Conectado"), Some(a.theme.color("muted")));
+    let ip = text_at(&cv, "IP 192.168.0.42");
+    assert!(near(ip.y - text_at(&cv, "Casa").y, 28.3, 1.0), "the address under the name {ip:?}");
+    // the padlock (11.6 x 13.6) 7.2 px before the 4 signal bars (18 x 14.4) at the line's end
+    let cafe = text_at(&cv, "Cafe_5G");
+    let row_y = cafe.y - 3;
+    let bars: Vec<_> = cv.fills.iter().map(|(r, _)| *r).filter(|r| r.y >= row_y && r.bottom() <= row_y + 27 && r.x >= 578 && r.w <= 4).collect();
+    assert_eq!(bars.len(), 4, "{bars:?}");
+    let (bx0, bx1) = (bars.iter().map(|r| r.x).min().unwrap(), bars.iter().map(|r| r.right()).max().unwrap());
+    assert!(near(bx1, 597.0 - 18.0 * 0.05, 1.5) && near(bx1 - bx0, 18.0 * 0.9, 1.5), "bars {bars:?}");
+    let lock_body = cv.fills.iter().map(|(r, _)| *r).find(|r| r.y >= row_y && r.x > 560 && r.x < bx0 && near(r.w, 11.6 * 10.0 / 12.0, 1.0)).expect("padlock");
+    assert!(near(lock_body.right(), bx0 as f32 - 18.0 * 0.05 - 7.2 - 11.6 / 12.0, 1.5), "padlock {lock_body:?}");
+    // "Esquecer todas as redes": the last line, 8 px apart, inside the body when focused
+    press(&mut a, Action::Up);
+    let cv = draw_texts(&mut a);
+    let last = pills(&a, &cv)[0];
+    assert!(near(last.h, 26.7, 1.0) && last.bottom() <= 426, "{last:?}");
+    let card_line = text_at(&cv, "Arquivo no cartão");
+    let ssh = text_at(&cv, "SSH pela rede");
+    assert!(near(ssh.y - card_line.y, 28.3, 1.0) && near(last.y + 3 - ssh.y, 28.3 + 8.0, 1.5), "gap above the last line");
+    // a confirmation: 576 wide from x 32, the options 547.2 x 39.2 from x 46.4, the
+    // affirmative on top and the focus on Cancel below
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    let sheet = cv.fills.iter().map(|(r, _)| *r).rev().find(|r| near(r.x, 32.0, 1.0) && near(r.w, 576.0, 1.0)).expect("sheet");
+    let pill = pills(&a, &cv).into_iter().last().unwrap();
+    assert!(near(pill.x, 46.4, 1.0) && near(pill.w, 547.2, 1.0) && near(pill.h, 39.2, 1.0), "Cancel {pill:?}");
+    let yes = text_at(&cv, "Esquecer todas");
+    // (a row's label sits 0.475 em, 8 px, under its top)
+    assert!(near(pill.y - (yes.y - 8), 39.2, 1.5), "Esquecer todas one row above Cancel");
+    // title 28 px, the question 19.2 px in two lines (27 each), as the 2026-12-01 table
+    let q = text_at(&cv, "Esquecer todas as redes?");
+    assert!(near(q.h, 28.0, 0.5) && q.x == 46 && near(q.y - sheet.y, 14.4 + (32.2 - 28.0 * 1.172) / 2.0, 1.5), "title {q:?}");
+    let ask: Vec<_> = cv.texts.iter().filter(|(_, r)| r.h == 19 && r.y > q.y && r.y < pill.y).map(|(_, r)| *r).collect();
+    assert_eq!(ask.len(), 2, "two lines: {ask:?}");
+    assert!(near(ask[1].y - ask[0].y, 27.0, 1.0));
+    assert!(sheet.y > 100 && sheet.bottom() < 380, "{sheet:?}");
+    press(&mut a, Action::B);
+    // the narrow sheet of a saved network: 16 em (256 px) wide from x 192, its rows 227.2 wide
+    {
+        let mut s = f.0.lock().unwrap();
+        s.nets.iter_mut().find(|n| n.ssid == "Escritorio").unwrap().signal = 30;
+    }
+    wifi_goto(&mut a, WItem::Scan);
+    press(&mut a, Action::A);
+    settle(&mut a);
+    wifi_goto(&mut a, WItem::Saved(net("Escritorio")));
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Rede salva · protegida"));
+    let pill = pills(&a, &cv).into_iter().last().unwrap();
+    let sheet = cv.fills.iter().map(|(r, _)| *r).rev().find(|r| r.w >= 255 && r.w <= 353 && r.x > 100 && r.y > 100).expect("narrow sheet");
+    // 16 em (256 px) from x 192 with Roboto (its rows 227.2 wide from 206.4); a wider stand-in
+    // font widens it up to 22 em, still centered
+    if lume_ui::font::Font::bundled().is_some() {
+        assert!(near(sheet.x, 192.0, 1.0) && near(sheet.w, 256.0, 1.0), "narrow {sheet:?}");
+    }
+    assert!((sheet.x - (640 - sheet.right())).abs() <= 1, "centered {sheet:?}");
+    assert!(near(pill.x - sheet.x, 14.4, 1.0) && near(pill.w, sheet.w as f32 - 28.8, 1.0) && near(pill.h, 39.2, 1.0), "narrow {pill:?}");
+    press(&mut a, Action::B);
+    // the WPS sheet: the waiting line with "120 s" on the right, the bar 547.2 x 8.8 under it,
+    // 5.6 px apart, and Cancel 12.8 px under the bar
+    wifi_goto(&mut a, WItem::Wps);
+    f.0.lock().unwrap().wps_polls = 100_000;
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    let wait = text_at(&cv, "Esperando o roteador…");
+    let count = text_at(&cv, "120 s");
+    assert!(wait.x == 46 && near(count.right(), 593.6, 1.0) && count.y == wait.y, "{wait:?} {count:?}");
+    let track = cv.fills.iter().map(|(r, _)| *r).find(|r| near(r.w, 547.2, 1.0) && near(r.h, 8.8, 1.0)).expect("bar");
+    // (the line is 27 px, its text centered in it)
+    let wait_top = wait.y as f32 - (27.0 - 19.2 * 1.172) / 2.0;
+    assert!(near(track.x, 46.4, 1.0) && near(track.y, wait_top + 27.0 + 5.6, 1.5), "bar {track:?}");
+    let pill = pills(&a, &cv).into_iter().last().unwrap();
+    assert!(near(pill.y - track.bottom(), 12.8, 1.5) && near(pill.w, 547.2, 1.0), "Cancel {pill:?}");
+    press(&mut a, Action::B);
+    settle(&mut a);
+    // the card sheet: the folder in a box 547.2 x 29.6, the two lines in one 51.2 tall; the
+    // sheet 350.5 tall with the browser's 42.2 px rows, 6 px less with 39.2 px ones
+    wifi_goto(&mut a, WItem::Card);
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    let boxes: Vec<_> = cv.fills.iter().filter(|(r, col)| *col == a.theme.color("tile_bg_opaque") && near(r.w, 547.2, 1.0)).map(|(r, _)| *r).collect();
+    assert_eq!(boxes.len(), 2, "{boxes:?}");
+    assert!(near(boxes[0].h, 29.6, 1.0) && near(boxes[1].h, 51.2, 1.0) && near(boxes[0].x, 46.4, 1.0), "{boxes:?}");
+    let sheet = cv.fills.iter().map(|(r, _)| *r).rev().find(|r| near(r.x, 32.0, 1.0) && near(r.w, 576.0, 1.0)).unwrap();
+    assert!(near(sheet.h, 350.5 - 6.0, 2.0) && near(boxes[1].y - boxes[0].y, 213.7 - 145.9, 1.5), "card sheet {sheet:?}");
+}
+
+#[test]
+fn wifi_keyboard_matches_the_prototype_ruler() {
+    let c = card("wifi-kb-ruler", 3, false);
+    let (mut a, _) = wifi_open(&c, "pt");
+    wifi_goto(&mut a, WItem::Near(net("Cafe_5G")));
+    press(&mut a, Action::A);
+    type_keys(&mut a, "cafe12");
+    let near = |v: i32, want: f32, tol: f32| (v as f32 - want).abs() <= tol;
+    let cv = draw_texts(&mut a);
+    // header "Senha de" (22.4 px, muted) at (16, 11.2), the network bold after it
+    let head = text_at(&cv, "Senha de");
+    assert!(near(head.x, 16.0, 0.5) && near(head.y, 11.2, 1.0) && near(head.h, 22.4, 0.5), "{head:?}");
+    assert!(text_at(&cv, "Cafe_5G").x > head.right());
+    // the field (16, 49.4, 608 x 57.6) with the password in text (28 px) and the count
+    let field = cv.fills.iter().map(|(r, _)| *r).find(|r| near(r.w, 608.0, 1.0) && near(r.h, 57.6, 1.0)).expect("field");
+    assert!(near(field.x, 16.0, 0.5) && near(field.y, 49.4, 1.0), "{field:?}");
+    let pass = text_at(&cv, "cafe12");
+    assert!(near(pass.h, 28.0, 0.5) && pass.y > field.y && pass.bottom() < field.bottom());
+    assert!(cv.has_text("6 / 63 · mín. 8"));
+    // the note under the field, at 114.2, 14.4 px, centered
+    let sel = text_at(&cv, "Select");
+    assert!(near(sel.h, 14.4, 0.5) && near(sel.y, 114.2 + (19.0 - 14.4 * 1.172) / 2.0, 1.0), "{sel:?}");
+    // the keys: rows from 158.4 every 51.5, 46.7 tall; the 10 numbers 47.8 wide from 59.3
+    let keys: Vec<_> = cv.fills.iter().map(|(r, _)| *r).filter(|r| near(r.h, 46.7, 1.0)).collect();
+    let mut tops: Vec<i32> = keys.iter().map(|r| r.y).collect();
+    tops.dedup();
+    assert_eq!(tops.len(), 5, "{tops:?}");
+    for (i, t) in tops.iter().enumerate() {
+        assert!(near(*t, 158.4 + i as f32 * 51.5, 1.5), "row {i} at {t}");
+    }
+    let first = keys.iter().find(|r| r.y == tops[0]).unwrap();
+    assert!(near(first.x, 59.3, 1.0) && near(first.w, 47.8, 1.0), "{first:?}");
+    // the symbols' widest row (11 keys) from 33.0 to 607.0
+    press(&mut a, Action::X);
+    let cv = draw_texts(&mut a);
+    let row1: Vec<_> = cv.fills.iter().map(|(r, _)| *r).filter(|r| near(r.h, 46.7, 1.0) && near(r.y, 158.4 + 51.5, 1.5)).collect();
+    assert_eq!(row1.len(), 11);
+    assert!(near(row1.iter().map(|r| r.x).min().unwrap(), 33.0, 1.0) && near(row1.iter().map(|r| r.right()).max().unwrap(), 607.0, 1.0), "{row1:?}");
+    // the last row: ⇧ 55.2 wide, Espaço at least 6.5 of the keys' em (135.2), centered as a whole
+    let last: Vec<_> = cv.fills.iter().map(|(r, _)| *r).filter(|r| near(r.h, 46.7, 1.0) && near(r.y, 158.4 + 4.0 * 51.5, 1.5)).collect();
+    assert!(last.iter().any(|r| near(r.w, 55.2, 1.0)) && last.iter().any(|r| r.w >= 135), "{last:?}");
+    let (l0, l1) = (last.iter().map(|r| r.x).min().unwrap(), last.iter().map(|r| r.right()).max().unwrap());
+    assert!((l0 - (640 - l1)).abs() <= 2, "centered {l0} {l1}");
+    // the hints on the band of every screen, in one line
+    let hint_ys: Vec<i32> = cv.texts.iter().filter(|(_, r)| r.y > 430 && r.h == 19).map(|(_, r)| r.y).collect();
+    assert!(hint_ys.len() >= 5 && hint_ys.iter().all(|y| *y == hint_ys[0]));
 }
