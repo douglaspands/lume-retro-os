@@ -239,9 +239,9 @@ Regras desenhadas:
 - **Sem texto novo:** nenhuma das duas variações escreve um aviso; se o usuário quiser uma frase (por exemplo na nota do painel Brilho), ela entra nos três idiomas.
 - Código do protótipo: `src/bri-risk.js` (as duas variações e os controles), regras `.rz`, `.risk` e `.rdot` no fim do `base.css`, tokens `warn` e `caution` em `src/themes.js` e nos dois temas Material.
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+| Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-11** |
 | :--- | :--- |
-| Variação escolhida (A cor ou B ponto) e cor (âmbar ou vermelho) | pendente |
+| Variação escolhida (A cor ou B ponto) e cor (âmbar ou vermelho) | **A · cor, em âmbar (`caution`)**, limite `backlight_warn 8` (usuário, 2026-12-11) |
 
 ## Pontos técnicos a verificar
 - **Save states**: dependem do emulador. No RetroArch os estados ficam em slots; é preciso confirmar como iniciar já carregando um slot (opção de linha de comando ou configuração) e como o dArkOS organiza os arquivos. Emuladores standalone podem não ter isso.
@@ -315,7 +315,7 @@ Regras desenhadas:
 - **Bateria:** a barra por etapas é a recomendada sempre que há etapas, por redesenhar só na troca de etapa; a indeterminada fica para quando não há o que medir (TRIM).
 - Textos novos no `src/i18n.js` com o prefixo `ld_` (en, pt, es); "Desligando…" e "Reiniciando…" reaproveitam `off1` e `reboot1`.
 
-| Aprovação do usuário no navegador a 640x480 | pendente (tela a tela, com o tipo de barra de cada uma) |
+| Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-11**, as cinco telas com o tipo de barra recomendado em cada uma (etapas; TRIM indeterminada; `push` por bytes) |
 | :--- | :--- |
 
 ## Bluetooth nas Configurações (change `launcher-adjustments`, tarefa 7.1; P-67)
@@ -439,7 +439,7 @@ Notas para a 7.3 e a 7.4: o modo de pareamento usa a mesma descoberta de 15 s e 
 
 Notas de implementação para a 7.3: o aviso curto (`#toast`) ganhou `width: max-content` (no `bluetooth.css`), porque, centrado com `left: 50%`, ele encolhia para a metade direita da tela e quebrava "Controle: próximo jogador" em duas linhas; os avisos de uma linha não mudam de largura. Um fone por vez (uma saída de som, `bluez-alsa`, 7.2): conectar outro desconecta o anterior. Os nomes dos aparelhos do protótipo são inventados.
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+| Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-11**, com as recomendações das perguntas 1 a 6 |
 | :--- | :--- |
 
 ## Wi-Fi nas Configurações e teclado da senha (change `launcher-adjustments`, tarefa 6.1; P-66)
@@ -587,7 +587,7 @@ Medido em 2026-12-01 no Google Chrome headless (`/opt/google/chrome/chrome --hea
 6. "Esquecer todas as redes" também com o Wi-Fi desligado? *Recomendo não por enquanto* (desligado, o painel só mostra a chave); se quiser começar de novo sem ligar o rádio, a linha pode aparecer ali também.
 7. Pôr na imagem um `LEIA-ME.txt` em `ROMS/system/network/` com o mesmo exemplo? *Recomendo sim* (é ignorado na leitura por não ter linha de nome).
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+| Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-11**, com as recomendações das perguntas 1 a 7 |
 | :--- | :--- |
 
 ## Modo avançado (change `launcher-adjustments`, tarefa 8.1; P-101)
@@ -643,10 +643,10 @@ Regras desenhadas:
 - O valor fica no cartão (no protótipo, no `localStorage`) e vale **a partir do próximo jogo**; um jogo aberto continua como começou.
 - O aviso curto de "Modo avançado ligado/desligado · no próximo jogo" quebrava em três linhas no toast do tema (largura máxima efetiva de 320 px); por isso o texto curto "Avançado: Ligado" e o "vale a partir do próximo jogo" ficou na nota do painel.
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+| Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-11** |
 | :--- | :--- |
-| Candidatos que o modo libera | pendente (decidir quais dos 5 entram; recomendação: `ra` e `notif` sim, `lang` não, `ssh` e `power` para depois) |
-| Desligar com ou sem confirmação | pendente (recomendação: sem confirmação) |
+| Candidatos que o modo libera | **`ra` e `notif`**; `lang` não (o idioma fica escondido mesmo no modo, 9.1 (b)); `ssh` e `power` para depois (usuário, 2026-12-11) |
+| Desligar com ou sem confirmação | **sem confirmação** (usuário, 2026-12-11) |
 
 ## Dock com as cores de cada console (change `launcher-adjustments`, tarefa 1.3; D5, D6)
 
@@ -825,7 +825,7 @@ Varredura no navegador: as três fontes x sem falha, etapa e shell x progresso 0
 - Fonte do console: `8x16`, `12x22` ou `16x32` (recomendação: `12x22`; no sistema é a fonte do console do kernel ou a do programa do splash em modo texto, na 11.2).
 - Linha do erro fixa embaixo na etapa com erro (`fixo=1`) ou só o destaque dentro do log (`fixo=0`) (recomendação: fixa; a fixa é desenhada pelo programa do splash, o console puro do kernel não teria).
 
-| Aprovação do usuário no navegador a 640x480 | pendente |
+| Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-11**: dica `discreta`, fonte `12x22`, linha do erro fixa |
 | :--- | :--- |
 
 ## Slots de save state, avisos no jogo e troca de slot pelo Fn (change `launcher-adjustments`, tarefa 12.1; P-121, D10)
