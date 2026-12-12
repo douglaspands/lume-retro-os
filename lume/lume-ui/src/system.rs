@@ -1,6 +1,7 @@
 //! The device behind the Settings (lume-launcher D10), kept apart from the screens so tests
 //! use a fake one. Nothing here runs unless the user is on that item: Wi-Fi with nmcli,
-//! Bluetooth with bluetoothctl, the mixer with amixer (the control of the board's
+//! Bluetooth's presence in /sys (the rest goes through the helper lume-btd, `app::bt`),
+//! the mixer with amixer (the control of the board's
 //! lume-input profile), the backlight in /sys/class/backlight (writable by the video group,
 //! udev rule 90-lume-backlight.rules), and /proc and /sys for the System panel.
 
@@ -14,7 +15,6 @@ pub trait SystemAdapter {
     fn bluetooth_present(&self) -> bool;
     /// e.g. "Connected: home" or "Disconnected", already in the user's language by the caller
     fn wifi_connected(&self) -> Option<String>;
-    fn bluetooth_connected(&self) -> Option<String>;
     fn volume(&self) -> Option<u8>;
     fn set_volume(&mut self, pct: u8);
     fn brightness(&self) -> Option<u8>;
@@ -523,11 +523,6 @@ impl SystemAdapter for RealSystem {
         out.lines().find_map(|l| l.strip_prefix("yes:").map(str::to_string))
     }
 
-    fn bluetooth_connected(&self) -> Option<String> {
-        let out = output("bluetoothctl", &["devices", "Connected"])?;
-        out.lines().next().and_then(|l| l.splitn(3, ' ').nth(2)).map(str::to_string)
-    }
-
     fn volume(&self) -> Option<u8> {
         self.mixer.as_ref()?.level()
     }
@@ -655,9 +650,6 @@ impl SystemAdapter for FakeSystem {
     }
     fn wifi_connected(&self) -> Option<String> {
         self.wifi.then(|| "home".into())
-    }
-    fn bluetooth_connected(&self) -> Option<String> {
-        None
     }
     fn volume(&self) -> Option<u8> {
         Some(self.vol)
