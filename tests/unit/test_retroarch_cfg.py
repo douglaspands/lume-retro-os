@@ -233,7 +233,8 @@ def test_fixed_keys_are_the_same_on_both_consoles():
     keys = {board: set(re.findall(r"^(\w+) = ", (SHARE / f"retroarch-{board}.cfg").read_text(), re.M))
             for board in ("ga36", "r36s")}
     assert keys["ga36"] == keys["r36s"], keys
-    consoles = {p.stem.removeprefix("retroarch-") for p in SHARE.glob("retroarch-*.cfg")} - {"lume"}
+    consoles = {p.stem.removeprefix("retroarch-") for p in SHARE.glob("retroarch-*.cfg")} - {
+        "lume", "lume-advanced"}
     assert consoles == {"ga36", "r36s"}
 
 
@@ -254,7 +255,7 @@ echo "defaults=$LUME_RETROARCH_DEFAULTS"
 echo "quit=$LUME_RETROARCH_QUIT"
 echo "alsa=${ALSA_CONFIG_PATH:-unset}"
 cfg=$(echo "$@" | sed 's/.*--config \\([^ ]*\\).*/\\1/')
-grep -E '^(aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core) ' "$cfg" | sed 's/^/during: /'
+grep -E '^(aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core|lume_menu_lock|lume_language_from_launcher|notification_show_[a-z_]+) ' "$cfg" | sed 's/^/during: /'
 # what RetroArch does with -e: the slot becomes the current one, saved with the config
 case " $* " in *" -e "*) echo 'state_slot = "3"' >> "$cfg" ;; esac
 [ -n "$FAKE_DIE" ] && kill -KILL $PPID
@@ -307,7 +308,8 @@ def _frontend(tmp_path, board: str | None, user_cfg: str | None = None, extra: s
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(home), "XDG_RUNTIME_DIR": str(run_dir),
            "BOARD_FILE": str(board_file), "LUME_SHARE": str(SHARE),
            "LUME_EXTRA_CFG": str(extra_file), "LUME_RESTORE": str(tmp_path / "card/restore.cfg"),
-           "LUME_FACTORY_APPLIED": str(ledger), "LUME_INFO": str(tmp_path / "info"), **(env_extra or {})}
+           "LUME_FACTORY_APPLIED": str(ledger), "LUME_INFO": str(tmp_path / "info"),
+           "LUME_SETTINGS": str(tmp_path / "card/settings.toml"), **(env_extra or {})}
     r = subprocess.run(["sh", str(FRONTEND), *args], env=env, capture_output=True, text=True,
                        check=check)
     defaults = run_dir / "retroarch-defaults.cfg"
@@ -517,10 +519,121 @@ def test_game_menu_is_locked_to_the_quick_menu():
     assert 'quit_on_close_content = "2"' in CFG
     # the second barrier: every game run hides the main-menu items and the sidebar tabs
     keys = (SHARE / "retroarch-core.keys").read_text()
-    every = dict(kv.split("=", 1) for kv in re.findall(r"^\* (\S+)$", keys, re.M))
-    assert every == MENU_LOCK_HIDDEN
+    # "lock" lines (launcher-adjustments 8.2: left out in the Advanced mode); no "*" line hides
+    locked = dict(kv.split("=", 1) for kv in re.findall(r"^lock (\S+)$", keys, re.M))
+    assert locked == MENU_LOCK_HIDDEN
+    assert not re.findall(r"^\* ", keys, re.M)
     # user settings stay out of the fixed and factory configs (the menu without a game)
     assert not set(MENU_LOCK_HIDDEN) & (_keys(CFG) | _keys(FACTORY))
+
+
+# --- the launcher's Advanced mode (launcher-adjustments 8.2, P-101) ---
+
+ADVANCED = (SHARE / "retroarch-lume-advanced.cfg").read_text()
+GAME = ("-L", "/usr/lib/libretro/snes9x2005_plus_libretro.so", "/storage/roms/snes/x.sfc")
+LAUNCHER = {"LUME_LAUNCHER": "1"}
+# RetroArch's own notifications the mode turns back on (the user, 2026-12-11, candidate notif)
+ADVANCED_NOTIFICATIONS = {
+    "notification_show_autoconfig", "notification_show_autoconfig_fails",
+    "notification_show_cheats_applied", "notification_show_patch_applied",
+    "notification_show_remap_load", "notification_show_config_override_load",
+    "notification_show_set_initial_disk", "notification_show_disk_control",
+    "notification_show_screenshot",
+}
+
+
+def _settings(tmp_path, text: str):
+    path = tmp_path / "card/settings.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def _during(out: str) -> dict[str, str]:
+    return dict(re.findall(r'^during: (\w+) = "(.*)"$', out, re.M))
+
+
+def test_advanced_keys_only_unlock_the_menu_and_the_notifications():
+    keys = dict(re.findall(r'^(\w+) = "(.*)"$', ADVANCED, re.M))
+    assert keys == {"lume_menu_lock": "false", **{k: "true" for k in ADVANCED_NOTIFICATIONS}}
+    # every one is a fixed key, so the fixed value comes back with the mode off
+    assert set(keys) <= _keys(CFG)
+    # the save state notice stays Lume's (12.3), and the core updater stays hidden (musl)
+    assert "notification_show_save_state" not in keys and "menu_show_core_updater" not in keys
+    assert not any(ord(c) > 127 for c in ADVANCED)
+
+
+def test_mode_off_keeps_the_lock_and_the_hidden_items(tmp_path):
+    # no settings file (a new card), the key missing, or false: the lock as before
+    for text in (None, 'language = "pt"\n', "advanced_mode = false\n", "advanced_mode = \"true\"\n"):
+        if text is not None:
+            _settings(tmp_path, text)
+        out, _, _ = _frontend(tmp_path, "ga36", "", args=GAME, env_extra=LAUNCHER)
+        during = _during(out)
+        assert during["lume_menu_lock"] == "true", text
+        assert during["content_show_settings"] == "false" and during["menu_show_load_core"] == "false"
+        assert all(during[k] == "false" for k in ADVANCED_NOTIFICATIONS), text
+
+
+def test_mode_on_unlocks_the_menu_from_the_next_game(tmp_path):
+    _settings(tmp_path, 'language = "pt"\ntheme = ""\n  advanced_mode =  true \nssh_wifi = false\n')
+    out, cfg, _ = _frontend(tmp_path, "ga36", 'content_show_settings = "true"\n', args=GAME,
+                            env_extra=LAUNCHER)
+    during = _during(out)
+    assert during["lume_menu_lock"] == "false"
+    assert all(during[k] == "true" for k in ADVANCED_NOTIFICATIONS)
+    assert during["notification_show_save_state"] == "false"
+    # the "lock" lines are left out: the user's own values, none hidden by the run
+    assert during["content_show_settings"] == "true" and "menu_show_load_core" not in during
+    assert not (tmp_path / "card/restore.cfg").exists()
+    # the core's own keys still count
+    psx = ("-L", "/usr/lib/libretro/pcsx_rearmed_libretro.so", "/storage/roms/psx/x.chd")
+    out, _, _ = _frontend(tmp_path, "ga36", args=psx, env_extra=LAUNCHER)
+    assert _during(out)["video_threaded"] == "false" and "menu_show_load_core" not in _during(out)
+
+
+def test_mode_survives_a_reboot_and_off_brings_the_lock_back(tmp_path):
+    # the value lives on the card (settings.toml), read at every start: a new boot (a fresh
+    # runtime dir, the same card) keeps it; turned off, the next game is locked again
+    _settings(tmp_path, "advanced_mode = true\n")
+    out, _, _ = _frontend(tmp_path, "ga36", "", args=GAME, env_extra=LAUNCHER)
+    assert _during(out)["lume_menu_lock"] == "false"
+    shutil.rmtree(tmp_path / "run")
+    out, cfg, _ = _frontend(tmp_path, "r36s", None, args=GAME, env_extra=LAUNCHER)
+    assert _during(out)["lume_menu_lock"] == "false"
+    assert 'lume_menu_lock = "false"' in cfg.splitlines()          # written in the user config
+    _settings(tmp_path, "advanced_mode = false\n")
+    out, cfg, _ = _frontend(tmp_path, "ga36", None, args=GAME, env_extra=LAUNCHER)
+    during = _during(out)
+    assert during["lume_menu_lock"] == "true" and during["menu_show_load_core"] == "false"
+    assert all(during[k] == "false" for k in ADVANCED_NOTIFICATIONS)
+    lines = cfg.splitlines()
+    assert 'lume_menu_lock = "true"' in lines and 'lume_menu_lock = "false"' not in lines
+    assert not [ln for ln in lines if ln.startswith("menu_show_load_core")]
+
+
+def test_mode_on_reaches_the_reset_defaults_and_the_menu_without_a_game(tmp_path):
+    _settings(tmp_path, "advanced_mode = true\n")
+    out, _, defaults = _frontend(tmp_path, "ga36", "", env_extra=LAUNCHER)
+    assert _during(out)["lume_menu_lock"] == "false"
+    assert 'lume_menu_lock = "false"' in defaults.splitlines()
+    _settings(tmp_path, "")
+    _, _, defaults = _frontend(tmp_path, "ga36", None, env_extra=LAUNCHER)
+    assert 'lume_menu_lock = "true"' in defaults.splitlines()
+
+
+def test_language_item_is_hidden_under_the_launcher_in_both_modes(tmp_path):
+    # 9.1 (b): the language comes from the launcher; RetroArch's item (patch 0021) is hidden in
+    # games and in the menu without a game, with the mode off and on, and after a reset
+    for mode in ("advanced_mode = false\n", "advanced_mode = true\n"):
+        _settings(tmp_path, mode)
+        for args in (GAME, ()):
+            out, cfg, defaults = _frontend(tmp_path, "ga36", "", args=args, env_extra=LAUNCHER)
+            assert _during(out)["lume_language_from_launcher"] == "true", (mode, args)
+            assert 'lume_language_from_launcher = "true"' in defaults.splitlines()
+    # the reserve frontend (no launcher, no reconciliation): the item comes back
+    out, cfg, _ = _frontend(tmp_path, "ga36")
+    assert _during(out)["lume_language_from_launcher"] == "false"
+    assert cfg.count("lume_language_from_launcher") == 1
 
 
 def test_game_runs_hide_the_main_menu_and_the_menu_alone_keeps_it(tmp_path):

@@ -5,7 +5,7 @@
 # pkgrel alto para o repositório local vencer o pacote do Alpine.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=122
+pkgrel=123
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -34,6 +34,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0018-alsathread-follow-the-output.patch
 	0019-lume-level-risk-zone.patch
 	0020-quiet-state-slot-network-command.patch
+	0021-lume-language-from-launcher.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -75,7 +76,8 @@ options="!check" # No tests
 # 0013: lume_menu_lock (on in retroarch-lume.cfg): during a game of the launcher (content
 # on the command line) the menu is the Quick Menu only; Back at its root resumes the game,
 # and the main menu never stays on screen. The menu opened without a game is not locked
-# (device-fixes 9.9; the unlock in the Lume settings is P-101).
+# (device-fixes 9.9). The launcher's "Advanced mode" turns it off for its games
+# (launcher-adjustments 8.2, P-101; the frontend script reads the mode on the card).
 # 0014: the ALSA driver closes the playback stream when stopped (menu open) instead of
 # pausing it, and pausing the game stops the driver too; the first samples after the pause
 # open it again. Only a closed stream lets DAPM switch the speaker amplifier off: a paused
@@ -92,7 +94,6 @@ options="!check" # No tests
 # stream is "lost" and drained); either way the main loop reinitializes the audio driver
 # (CMD_EVENT_AUDIO_REINIT), so the new output gets its own rate and format without restarting
 # the game. A reopen after a stop (0016) at another rate or format does the same.
-<<<<<<< HEAD
 # 0019: LUME_LEVEL takes two optional words after the color, "<zone> <rrggbb>": the
 # brightness line of 0011 shows the risk zone of the board's backlight_warn (GA36, P-95) as
 # the launcher does: from the zone up the track in the risk color at 40% and the fill in the
@@ -102,6 +103,10 @@ options="!check" # No tests
 # lume-menu draws the Lume one (launcher-adjustments 12.5). No notification setting gates
 # that notice upstream, so it stays quiet in the advanced mode too; a slot hotkey bound in
 # RetroArch still shows it.
+# 0021: lume_language_from_launcher (on when the launcher opens RetroArch, set by the frontend
+# script) hides Settings > User Interface > Language: the launcher's language rules and
+# RetroArch follows it (launcher-adjustments 9.1 (b)), in the "Advanced mode" too (8.2). The
+# reserve frontend keeps the item.
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -164,4 +169,5 @@ b91c9bacc243f5098bd828244e41b5aaa282567345e10f552f256eb686266546e25bee78c76e749c
 069d5a4f59c2942eb3d8a010d6fa8bda53a4be34819c37c93424ece46ab151d0dd019a5684e408b20b3bd9334f9ff8f1d9586c50b13595afccdf49db2dd53415  0018-alsathread-follow-the-output.patch
 67223811e325c5e36359e9c3b3511ae666a3eb43559e665549f59d6922fa0a5320bc19c4ffd1e092cf18a38d788ea12ab2261fcb3477f12b4b37e89df9b63802  0019-lume-level-risk-zone.patch
 4de8cf022ad66f8c8fb04f282d0c2bf0449fa29987a91713201083cfb637f6eac152461e69816671811318f4f9b2962c8d1afbf065adf8e51ff4697f47146e3e  0020-quiet-state-slot-network-command.patch
+1c05b35b9b765db1ea0db499af2ce1e36fd37d74ee6127869168597af1f7f437f6535e8ce7856598bfeb92f5c8e3b221ac5b48f3812dc7f1675fe484fe36a64d  0021-lume-language-from-launcher.patch
 "

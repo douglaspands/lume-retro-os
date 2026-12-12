@@ -26,7 +26,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0017-alsathread-count-short-periods.patch",
            "0018-alsathread-follow-the-output.patch",
            "0019-lume-level-risk-zone.patch",
-           "0020-quiet-state-slot-network-command.patch"]
+           "0020-quiet-state-slot-network-command.patch",
+           "0021-lume-language-from-launcher.patch"]
 
 
 def test_a_read_only_pad_is_still_opened():
@@ -40,7 +41,7 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "configuration.h", "retroarch.c", "runloop.c", "audio/audio_driver.c", "msg_hash.c",
            "command.h", "gfx/gfx_widgets.c", "gfx/gfx_widgets.h", "menu/menu_driver.c",
            "menu/menu_driver.h", "input/drivers_joypad/udev_joypad.c",
-           "audio/drivers/alsathread.c", "audio/audio_driver.h"]
+           "audio/drivers/alsathread.c", "audio/audio_driver.h", "menu/menu_displaylist.c"]
 
 
 def test_patches_are_listed_in_order_with_matching_checksums():
@@ -312,15 +313,33 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     # no notification setting gates the upstream notice, so the advanced mode (8.2) turning
     # RetroArch's notices back on cannot bring it back
     assert "notification_show" not in slot
+    # 0021 (launcher-adjustments 9.1 (b), 8.2): lume_language_from_launcher is a registered
+    # key, off upstream-wise; on, the User Interface list leaves the Language item out
+    cfg = (tmp_path / "configuration.c").read_text()
+    assert ('SETTING_BOOL("lume_language_from_launcher",   '
+            '&settings->bools.lume_language_from_launcher, true, false, false);') in cfg
+    assert "bool lume_language_from_launcher;" in (tmp_path / "configuration.h").read_text()
+    ui = (tmp_path / "menu/menu_displaylist.c").read_text().split(
+        "case DISPLAYLIST_USER_INTERFACE_SETTINGS_LIST:", 1)[1].split("menu_displaylist_build_info", 2)[1]
+    hidden = ui.split("case MENU_ENUM_LABEL_USER_LANGUAGE:", 1)[1].split("break;", 1)[0]
+    assert "settings->bools.lume_language_from_launcher" in hidden
+    assert "build_list[i].checked = false;" in hidden
+    # the only menu item of user_language in this RetroArch
+    assert (tmp_path / "menu/menu_displaylist.c").read_text().count("MENU_ENUM_LABEL_USER_LANGUAGE,") == 1
 
 
 @pytest.mark.skipif(not SRC.exists(), reason="needs the cached RetroArch tarball")
 def test_menu_lock_keys_exist_in_the_pinned_source():
     # device-fixes 9.9: every key of the lock and of its second barrier (the "*" lines of
-    # retroarch-core.keys) is a config key of RetroArch 1.22.2, so none is silently ignored
-    keys = (REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume/retroarch-core.keys").read_text()
-    names = re.findall(r"^\* (\w+)=", keys, re.M) + ["quit_on_close_content"]
+    # retroarch-core.keys, "lock" since launcher-adjustments 8.2) and of the Advanced mode's
+    # notifications is a config key of RetroArch 1.22.2, so none is silently ignored
+    share = REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume"
+    keys = (share / "retroarch-core.keys").read_text()
+    advanced = (share / "retroarch-lume-advanced.cfg").read_text()
+    names = re.findall(r"^lock (\w+)=", keys, re.M) + ["quit_on_close_content"]
     assert len(names) == 21
+    names += [k for k in re.findall(r"^(\w+) = ", advanced, re.M) if k != "lume_menu_lock"]
+    assert len(names) == 30
     with tarfile.open(SRC) as tar:
         cfg = tar.extractfile("RetroArch-1.22.2/configuration.c").read().decode()
     for name in names:

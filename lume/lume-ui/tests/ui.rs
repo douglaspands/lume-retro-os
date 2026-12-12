@@ -1563,17 +1563,19 @@ fn settings_from_the_menu_and_b_back_to_the_grid_and_to_a_sheet() {
 }
 
 #[test]
-fn settings_lose_power_suspend_and_retroarch_and_wrap_at_games() {
+fn settings_lose_power_suspend_and_retroarch_and_wrap_at_advanced() {
+    // the Advanced mode is the last item since launcher-adjustments 8.2, after Games; the
+    // RetroArch item only comes back with the mode on (advanced_mode_* tests)
     let c = card("sys-setrows", 3, false);
     let a = app(&c, FakeSystem::default());
-    assert_eq!(a.set_rows().last(), Some(&SetRow::Games));
+    assert_eq!(&a.set_rows()[a.set_rows().len() - 2..], [SetRow::Games, SetRow::Advanced]);
     let mut a = app(&c, FakeSystem { wifi: true, bluetooth: true, ..Default::default() });
     assert_eq!(&a.set_rows()[..2], [SetRow::Wifi, SetRow::Bluetooth]);
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
     let n = a.set_rows().len();
-    assert_eq!(a.set_rows()[n - 1], SetRow::Games);
-    // down on Games goes to the first item; up on the first goes to Games
+    assert_eq!(a.set_rows()[n - 1], SetRow::Advanced);
+    // down on the last item goes to the first item; up on the first goes to the last
     a.settings_focus = n - 1;
     press(&mut a, Action::Down);
     assert_eq!(a.settings_focus, 0);
@@ -3188,4 +3190,235 @@ fn set_time_without_the_service_or_refused_says_so() {
     fs::write(run.join("status"), "fail before the build date\n").unwrap();
     assert!(a.handle(Ev::Tick));
     assert!(draw_texts(&mut a).has_text("The time could not be set"));
+}
+
+// ---- the Advanced mode (launcher-adjustments 8.2, prototype 8.1 approved on 2026-12-11) ----
+
+/// The Settings on the Advanced mode's item (the last one), in `lang`.
+fn open_advanced(c: &Card, lang: &str) -> App<FakeSystem> {
+    let mut a = lang_app(c, lang);
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    a.settings_focus = a.set_rows().len() - 1;
+    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Advanced);
+    a
+}
+
+fn settings_file(c: &Card) -> String {
+    fs::read_to_string(c.root.join("storage/system/lume/settings.toml")).unwrap_or_default()
+}
+
+/// The texts of the confirmation of turning the mode on, in each language: the title, the
+/// three items of the warning, "Also unlocks:" and the two approved extras, the two choices.
+const ADV_CONFIRM: [(&str, [&str; 8]); 3] = [
+    ("en", ["Turn on advanced mode?", "Full RetroArch menu during a game, not only the Quick Menu.",
+            "A wrong change in RetroArch affects every game.", "Takes effect from the next game.",
+            "Also unlocks:", "RetroArch in Settings", "RetroArch notifications", "Turn on"]),
+    ("pt", ["Ligar o modo avançado?", "Menu completo do RetroArch durante o jogo, não só o Menu rápido.",
+            "Uma mudança errada no RetroArch afeta todos os jogos.", "Vale a partir do próximo jogo.",
+            "Também libera:", "RetroArch nas Configurações", "Avisos do RetroArch", "Ligar"]),
+    ("es", ["¿Activar el modo avanzado?", "Menú completo de RetroArch durante el juego, no solo el Menú rápido.",
+            "Un cambio erróneo en RetroArch afecta a todos los juegos.", "Se aplica desde el próximo juego.",
+            "También libera:", "RetroArch en Ajustes", "Avisos de RetroArch", "Activar"]),
+];
+
+/// The texts of the last frame joined in drawing order (wrapped lines come back together).
+fn joined(cv: &FakeCanvas) -> String {
+    cv.texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn advanced_mode_is_the_last_item_off_from_the_factory_with_its_panel() {
+    let c = card("adv-panel", 3, false);
+    let mut a = open_advanced(&c, "en");
+    assert!(!a.settings.advanced_mode, "off from the factory");
+    assert!(!a.set_rows().contains(&SetRow::RetroArch), "no RetroArch item while off");
+    let cv = draw_texts(&mut a);
+    assert!(cv.texts.iter().any(|(t, r)| t == "Advanced mode" && r.x < 280), "the list item");
+    // the panel: its title, Off / On (Off the current one, a pill while the list has the focus),
+    // the state's note with "from the next game", the arrows' note; hints ▲▼ Navigate, A Open
+    for t in ["Off", "On"] {
+        assert!(cv.texts.iter().any(|(s, r)| s == t && r.x > 280), "{t}");
+    }
+    let text = joined(&cv);
+    assert!(text.contains("During a game, the RetroArch menu stays on the Quick Menu. Takes effect from the next game."), "{text}");
+    assert!(cv.has_text("to adjust") && cv.has_text("Open") && cv.has_text("Navigate"));
+    let off = cv.texts.iter().find(|(s, r)| s == "Off" && r.x > 280).map(|(_, r)| *r).unwrap();
+    let pill = cv.fills.iter().find(|(r, col)| *col == a.theme.color("sel_bg") && r.x > 280).map(|(r, _)| *r).unwrap();
+    assert!(pill.y <= off.y && off.y < pill.bottom(), "the pill on Off: {pill:?} {off:?}");
+    assert!(cv.clipped.is_empty(), "{:?}", cv.clipped);
+    // in the panel: the focus on the current value, ◀▶ to adjust
+    press(&mut a, Action::A);
+    assert_eq!(a.panel_focus, Some(0));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("to adjust") && cv.has_text("Back") && !cv.has_text("Select"));
+    // the list wraps from it to the first item
+    press(&mut a, Action::B);
+    press(&mut a, Action::Down);
+    assert_eq!(a.settings_focus, 0);
+}
+
+#[test]
+fn turning_advanced_mode_on_asks_first_and_cancel_or_b_keep_it_off() {
+    let c = card("adv-on", 3, false);
+    let mut a = open_advanced(&c, "en");
+    press(&mut a, Action::A); // the panel, on Off
+    press(&mut a, Action::Right); // On: the confirmation
+    let cv = draw_texts(&mut a);
+    let (_, texts) = ADV_CONFIRM[0];
+    let all = joined(&cv);
+    for t in texts {
+        assert!(all.contains(t), "{t}: {all}");
+    }
+    assert!(cv.has_text("Cancel") && !all.contains("decided"), "no placeholder: {all}");
+    assert!(!a.settings.advanced_mode && !settings_file(&c).contains("advanced_mode = true"), "asking writes nothing");
+    // the focus starts on Cancel; ◀▶ do nothing; A on Cancel: still off, back on the panel
+    press(&mut a, Action::Left);
+    press(&mut a, Action::Right);
+    press(&mut a, Action::A);
+    assert!(!a.settings.advanced_mode);
+    assert_eq!(a.panel_focus, Some(0));
+    let cv = draw_texts(&mut a);
+    assert!(!cv.has_text("Turn on advanced mode?") && !cv.has_text("System menu"));
+    // A on the On line asks too; B keeps it off
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    assert!(draw_texts(&mut a).has_text("Turn on advanced mode?"));
+    press(&mut a, Action::B);
+    assert!(!a.settings.advanced_mode && !draw_texts(&mut a).has_text("Turn on advanced mode?"));
+    // Up then Down goes back to Cancel
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    assert!(!a.settings.advanced_mode);
+    // Up, A: on, saved on the card, the short toast, the focus on On
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert!(a.settings.advanced_mode);
+    assert!(settings_file(&c).lines().any(|l| l == "advanced_mode = true"), "{}", settings_file(&c));
+    assert_eq!(a.panel_focus, Some(1));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Advanced: On"));
+    assert!(joined(&cv).contains("Full RetroArch menu during a game. Takes effect from the next game."));
+    // the RetroArch item is back, before the Advanced mode, which keeps the focus
+    let rows = a.set_rows();
+    assert_eq!(&rows[rows.len() - 3..], [SetRow::Games, SetRow::RetroArch, SetRow::Advanced]);
+    assert_eq!(rows[a.settings_focus], SetRow::Advanced);
+    // the value survives a restart of the launcher (it is on the card)
+    assert!(app(&c, FakeSystem::default()).settings.advanced_mode);
+    // A on the current value changes nothing and asks nothing
+    press(&mut a, Action::A);
+    assert!(a.settings.advanced_mode && !draw_texts(&mut a).has_text("Turn on advanced mode?"));
+}
+
+#[test]
+fn turning_advanced_mode_off_needs_no_confirmation() {
+    let c = card("adv-off", 3, false);
+    let mut a = open_advanced(&c, "en");
+    a.settings.advanced_mode = true;
+    a.settings_focus = a.set_rows().len() - 1;
+    press(&mut a, Action::A);
+    assert_eq!(a.panel_focus, Some(1), "the focus on the current value");
+    // ◀: off at once, no question
+    press(&mut a, Action::Left);
+    assert!(!a.settings.advanced_mode);
+    assert!(settings_file(&c).lines().any(|l| l == "advanced_mode = false"));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Advanced: Off") && !cv.has_text("Cancel"));
+    assert_eq!(a.panel_focus, Some(0));
+    assert!(!a.set_rows().contains(&SetRow::RetroArch));
+    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Advanced, "the focus stays on the item");
+    // A on the Off line turns it off the same way
+    a.settings.advanced_mode = true;
+    a.settings_focus = a.set_rows().len() - 1;
+    a.panel_focus = Some(0);
+    press(&mut a, Action::A);
+    assert!(!a.settings.advanced_mode && !draw_texts(&mut a).has_text("Cancel"));
+    assert!(!app(&c, FakeSystem::default()).settings.advanced_mode);
+}
+
+#[test]
+fn advanced_mode_toasts_are_one_short_line_in_every_language() {
+    let c = card("adv-toast", 3, false);
+    for (lang, on, off) in [("en", "Advanced: On", "Advanced: Off"), ("pt", "Avançado: Ligado", "Avançado: Desligado"),
+                            ("es", "Avanzado: Activado", "Avanzado: Desactivado")] {
+        let mut a = open_advanced(&c, lang);
+        a.settings.advanced_mode = false;
+        press(&mut a, Action::A);
+        press(&mut a, Action::Right);
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        let cv = draw_texts(&mut a);
+        let r = cv.texts.iter().find(|(t, _)| t == on).map(|(_, r)| *r).unwrap_or_else(|| panic!("{lang}: {on}"));
+        assert!(r.w < 320, "{lang}: one line");
+        press(&mut a, Action::Left);
+        assert!(draw_texts(&mut a).has_text(off), "{lang}: {off}");
+    }
+}
+
+#[test]
+fn advanced_confirmation_matches_the_prototype_ruler() {
+    // the ruler of 2026-11-30 (pt, en), with the two approved extras in one line of tags (the
+    // prototype had five placeholders in two lines: 29.3 px more)
+    let c = card("adv-ruler", 3, false);
+    let near = |v: i32, b: f32| (v as f32 - b).abs() <= 1.5;
+    for (lang, texts) in ADV_CONFIRM {
+        let mut a = open_advanced(&c, lang);
+        press(&mut a, Action::A);
+        press(&mut a, Action::Right);
+        let cv = draw_texts(&mut a);
+        assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
+        let sheet = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 500).map(|(r, _)| *r).unwrap();
+        // the warning's lines (19.2 px text) follow the font's widths: 4 in en as on the ruler
+        // (48 / 24 / 24); the ruler's sheet is 339.2 tall with 4 lines and two lines of tags
+        let lines = cv.texts.iter().filter(|(_, r)| r.h == 19 && r.x > 46 && r.y > sheet.y && r.y < sheet.bottom()).count();
+        if lang == "en" {
+            assert_eq!(lines, 4, "{:?}", cv.texts);
+        }
+        assert!(lines >= 4, "{lang}");
+        let h = 339.2 - 29.3 + (lines as f32 - 4.0) * 24.0;
+        assert!(near(sheet.x, 32.0) && near(sheet.w, 576.0) && near(sheet.h, h), "{lang}: {sheet:?} {:?}", cv.texts);
+        assert!(near(sheet.y, (480.0 - h) / 2.0), "{lang}: centered {sheet:?}");
+        let t = |s: &str| cv.texts.iter().find(|(x, _)| x == s).map(|(_, r)| *r).unwrap_or_else(|| panic!("{lang}: {s}"));
+        let title = t(texts[0]);
+        assert!(near(title.x, 46.4) && near(title.y, sheet.y as f32 + 14.4) && title.h == 28, "{lang}: {title:?}");
+        // the warning 35 px under the title's top, 19.2 px text on 24 px lines, after the mark
+        let first = cv.texts.iter().filter(|(_, r)| r.h == 19 && r.y > title.y).map(|(_, r)| *r).min_by_key(|r| r.y).unwrap();
+        assert!(near(first.y, title.y as f32 + 35.0 + 0.75) && first.x > 46, "{lang}: {first:?}");
+        let marks: Vec<_> = cv.fills.iter().filter(|(r, col)| *col == a.theme.color("accent") && (5..=6).contains(&r.w) && (5..=6).contains(&r.h)).collect();
+        assert_eq!(marks.len(), 3, "{lang}: one mark per item");
+        // the tags in one line, inside the sheet
+        let (ra, notif) = (t(texts[5]), t(texts[6]));
+        assert_eq!(ra.y, notif.y, "{lang}");
+        assert!(notif.x > ra.x + ra.w && notif.x + notif.w < sheet.right(), "{lang}");
+        // the choices: "Turn on" on top, Cancel below with the focus, rows of 39.2 at the end
+        let pill = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("sel_bg") && r.w > 500).map(|(r, _)| *r).unwrap();
+        assert!(near(pill.x, 46.4) && near(pill.w, 547.2) && near(pill.h, 39.2), "{lang}: {pill:?}");
+        assert!(near(pill.bottom(), sheet.bottom() as f32 - 14.4), "{lang}: {pill:?} {sheet:?}");
+        let (on, cancel) = (t(texts[7]), t(if lang == "en" { "Cancel" } else { "Cancelar" }));
+        assert!(near(on.y, pill.y as f32 - 39.2 + 7.6) && near(cancel.y, pill.y as f32 + 7.6), "{lang}: {on:?} {cancel:?}");
+        assert!(near(t(texts[4]).y, ra.y as f32 - 4.0 - 20.0 + 0.6 - 3.1), "{lang}: Also unlocks over the tags");
+    }
+}
+
+#[test]
+fn retroarch_item_of_the_advanced_mode_opens_the_menu_without_a_game() {
+    let c = card("adv-ra", 3, false);
+    let mut a = open_advanced(&c, "en");
+    a.settings.advanced_mode = true;
+    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::RetroArch).unwrap();
+    let cv = draw_texts(&mut a);
+    assert!(cv.texts.iter().any(|(t, r)| t == "RetroArch" && r.x < 280));
+    assert!(cv.texts.iter().any(|(t, r)| t == "Open the RetroArch menu" && r.x > 280));
+    assert!(joined(&cv).contains("RetroArch settings for every game, without opening a game."));
+    // A enters the panel, A on its one line: the menu request, exit 65
+    press(&mut a, Action::A);
+    assert_eq!(a.exit, None);
+    press(&mut a, Action::A);
+    assert_eq!(a.exit, Some(Exit::RetroArch));
+    assert_eq!(Exit::RetroArch as i32, 65);
+    let launch = fs::read_to_string(c.root.join("run/launch")).unwrap();
+    assert!(launch.starts_with("kind=menu\nsystem=-\nrunner=retroarch\n"), "{launch}");
 }

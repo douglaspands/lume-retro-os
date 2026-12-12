@@ -133,7 +133,8 @@ def _has_accepted(accepted: dict[str, dict[str, set[str]]], console: str, cores:
 def test_core_keys_tuning_entries_have_accepted_report_rows():
     accepted = _accepted_by_console()
     for who, key, value in _parse_core_keys():
-        if who == "*" and (key.startswith("menu_show_") or key.startswith("content_show_")):
+        # the Quick Menu lock's hidden items (launcher-adjustments 8.2: "lock" lines)
+        if who == "lock" and (key.startswith("menu_show_") or key.startswith("content_show_")):
             continue
         if (who, key, value) in STABILITY_CORE_KEYS:
             continue

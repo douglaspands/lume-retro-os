@@ -24,11 +24,15 @@ pub struct Settings {
     /// Wi-Fi: SSH over the Wi-Fi network, key only (lume-launcher D18); off from the factory.
     /// The root service lume-ssh-wifi reads it from this file.
     pub ssh_wifi: bool,
+    /// "Advanced mode" (launcher-adjustments 8.2, P-101), off from the factory: the full
+    /// RetroArch menu during a game, its own notifications and the Settings' RetroArch item.
+    /// The RetroArch frontend script reads it from this file at every start (the next game).
+    pub advanced_mode: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { language: "en".into(), theme: String::new(), battery_percent: true, show_clock: true, ssh_wifi: false }
+        Settings { language: "en".into(), theme: String::new(), battery_percent: true, show_clock: true, ssh_wifi: false, advanced_mode: false }
     }
 }
 
@@ -193,6 +197,14 @@ mod tests {
         assert!(!Settings::load(&p).ssh_wifi);
         Settings { ssh_wifi: true, ..Default::default() }.save(&p).unwrap();
         assert!(std::fs::read_to_string(&p).unwrap().lines().any(|l| l == "ssh_wifi = true"));
+        // the Advanced mode (8.2): off unless the file says otherwise; saved as the frontend
+        // script reads it (`advanced_mode = true`, one line)
+        assert!(!Settings::load(&p).advanced_mode);
+        Settings { advanced_mode: true, ..Default::default() }.save(&p).unwrap();
+        assert!(std::fs::read_to_string(&p).unwrap().lines().any(|l| l == "advanced_mode = true"));
+        assert!(Settings::load(&p).advanced_mode);
+        std::fs::write(&p, "language = \"pt\"\n").unwrap();
+        assert!(!Settings::load(&p).advanced_mode);
         std::fs::write(&p, "language = \"xx\"\nvolume = 250\nunknown = 1\n").unwrap();
         let l = Settings::load(&p);
         assert_eq!(l.language, "en");

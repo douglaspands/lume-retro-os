@@ -653,6 +653,17 @@ Regras desenhadas:
 | Candidatos que o modo libera | **`ra` e `notif`**; `lang` não (o idioma fica escondido mesmo no modo, 9.1 (b)); `ssh` e `power` para depois (usuário, 2026-12-11) |
 | Desligar com ou sem confirmação | **sem confirmação** (usuário, 2026-12-11) |
 
+Implementado no `lume-ui` na tarefa 8.2 (teste `advanced_confirmation_matches_the_prototype_ruler`):
+o título "Também libera:" sem o "(a decidir)" e só as duas etiquetas aprovadas ("RetroArch nas
+Configurações", "Avisos do RetroArch"), com borda contínua (a tracejada marcava os candidatos);
+numa linha só, a folha fica 29,3 px mais baixa que a da régua e continua centrada. As linhas do
+aviso quebram pela largura da fonte do aparelho (em pt o 2º item também quebra, +24 px). No painel,
+a nota do estado e o "Vale a partir do próximo jogo." usam o tamanho único das linhas do painel do
+`lume-ui` (pedido de 2026-11-15), não os 14,4 px do protótipo, e o rodapé dentro do painel é
+"▲▼ Navegar, ◀▶ para ajustar, B Voltar" (na lista, "▲▼ Navegar, A Abrir, B Voltar", como os outros
+itens). Com o modo ligado, o item **RetroArch** entra antes do Modo avançado, com uma linha "Abrir
+o menu do RetroArch" (A) e a nota "Ajustes do RetroArch para todos os jogos, sem abrir um jogo.".
+
 ## Dock com as cores de cada console (change `launcher-adjustments`, tarefa 1.3; D5, D6)
 
 Protótipo: `prototipo/index.html`. O tema `lume` do protótipo (`temas/lume.js`) agora espelha o `themes/lume/theme.toml` da imagem: herda do Material escuro (formas, tamanhos, posições), tem os tons azuis do Lume TV nos tokens gerais e a tabela `systems` com as cores por console da tarefa 1.4, copiada do `[systems.*]` (os nomes usam `-` onde o TOML usa `_`). Os dois arquivos precisam ficar iguais; nenhum valor é derivado.
