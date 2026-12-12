@@ -1,0 +1,951 @@
+#!/bin/sh
+# lume-btd: Bluetooth requests of the launcher and the pairings kept on the card
+# (launcher-adjustments 7.4, interface in docs/LAUNCHER.md "Pedidos de Bluetooth"). lume-ui
+# runs as the user "game"; the pairings of BlueZ live in /var/lib/bluetooth, which is RAM (the
+# root layer), so they were gone after a reboot. This root service keeps them on the card,
+# puts them back before bluetoothd starts, reconnects the last headset and the paired
+# controllers, and serves a fixed set of verbs:
+#
+#   status on off paired scan pair-first pair cancel connect disconnect forget forget-all
+#   reconnect save
+#
+#   btd restore                    only the restore of the card (the init script's start_pre,
+#                                  before bluetoothd)
+#   btd run                        the daemon: request folder root:game 0770, power state of
+#                                  the card, reconnection, pending requests, then inotifyd
+#                                  (blocked in the kernel: no loop, no CPU while idle)
+#   btd job <what> <arg> <id>      a discovery job (scan, pair-first, pair), in its own
+#                                  process group, so cancel stops it with its bluetoothctl
+#   btd reconnect-run              the reconnection task
+#   btd <event> <dir> <file>       the inotifyd handler
+#
+# A request is the file "req.<id>" (id: 1 to 20 digits) in /run/lume/bt/, written by the
+# launcher as a hidden temporary renamed into place, mode 0600, at most 256 bytes, lines
+# "<key> <value>":
+#
+#   verb <verb>        always
+#   mac <address>      pair, connect, disconnect, forget: AA:BB:CC:DD:EE:FF (uppercase)
+#   kind <kind>        pair-first: headset or controller
+#
+# The handler moves it into a folder only root reaches (/run/lume/bt-work, 0700) before
+# checking it, as lume-netd does. The answer is "reply.<id>": "ok" or "fail <reason>" on the
+# first line, then data lines. The long verbs (scan, pair-first, pair) start a job and answer
+# at once ("job <id>"); the job writes its progress to /run/lume/bt/job, and the reconnection
+# to /run/lume/bt/reconnect (formats in docs/LAUNCHER.md). One job at a time: a new one
+# replaces the running one (cancelled, its half-done pairing undone).
+#
+# On the card: ROMS/system/bluetooth/<adapter>/<device>/info, the BlueZ file of each paired
+# device (the link keys), with "_" for ":" in the folder names (exFAT takes no ":"), and
+# ROMS/system/bluetooth/state: "power on|off" and "headset <address>" (the last headset). The
+# card is exFAT: anyone holding it reads the link keys, as with the Wi-Fi passwords (accepted
+# by the user on 2026-12-01). The restore copies only the lines of an info file that have the
+# BlueZ form ("[Section]" or "Key=value"), into root 0600 files.
+#
+# Events in the category "bluetooth" (docs/LOGS.md): never a key, an address nor a name.
+#
+# Environment for the tests: BTD_LIBDIR, BTCTL, RC_SERVICE, BTD_DIR, BTD_WORK, BTD_USER,
+# BTD_GROUP, BT_LIB, BT_SYS, BTD_CARD, BTD_SCAN_SECS, BTD_TICK, BTD_PAIR_SECS,
+# BTD_CONNECT_SECS, BTD_CALL_SECS, BTD_TRIES; LUME_BTD_LIB=1 loads only the functions.
+BTD_LIBDIR=${BTD_LIBDIR:-/usr/libexec/lume}
+. "$BTD_LIBDIR/lib.sh"
+. "$BTD_LIBDIR/logs.sh"
+
+BTCTL=${BTCTL:-bluetoothctl}
+RC_SERVICE=${RC_SERVICE:-rc-service}
+BTD_DIR=${BTD_DIR:-$LUME_RUN/bt}
+BTD_WORK=${BTD_WORK:-$LUME_RUN/bt-work}
+BTD_USER=${BTD_USER:-game}
+BTD_GROUP=${BTD_GROUP:-game}
+BT_LIB=${BT_LIB:-/var/lib/bluetooth}
+BT_SYS=${BT_SYS:-/sys/class/bluetooth}
+BTD_CARD=${BTD_CARD:-/storage/system/bluetooth}
+# the discovery of a search and of "pair the first": 15 s (the panel's countdown)
+BTD_SCAN_SECS=${BTD_SCAN_SECS:-15}
+# one look at the devices per tick (sleep argument)
+BTD_TICK=${BTD_TICK:-1}
+BTD_PAIR_SECS=${BTD_PAIR_SECS:-20}
+BTD_CONNECT_SECS=${BTD_CONNECT_SECS:-10}
+# a quick bluetoothctl call (show, info, devices, trust, remove, power)
+BTD_CALL_SECS=${BTD_CALL_SECS:-5}
+# tries, one second apart, for bluetoothd to answer at the start
+BTD_TRIES=${BTD_TRIES:-30}
+BTD_MAX_BYTES=256
+BTD_MAX_INFO=16384
+# the main program, for the jobs (the tests load the functions with ". btd")
+BTD_SELF=${BTD_SELF:-$0}
+
+# ---- fields -------------------------------------------------------------------------------
+
+H='[0-9A-F][0-9A-F]'
+# valid_mac <address>: AA:BB:CC:DD:EE:FF, uppercase hex
+valid_mac() {
+	case "$1" in $H:$H:$H:$H:$H:$H) return 0 ;; esac
+	return 1
+}
+# valid_mac_us <name>: the same address with "_" (a folder on the card)
+valid_mac_us() {
+	case "$1" in ${H}_${H}_${H}_${H}_${H}_$H) return 0 ;; esac
+	return 1
+}
+mac_us() { echo "$1" | tr : _; }
+mac_colon() { echo "$1" | tr _ :; }
+
+# parse_fields <file>: F_VERB, F_MAC, F_KIND; on a refusal REASON holds why
+parse_fields() {
+	local line key val
+	F_VERB="" F_MAC="" F_KIND="" REASON=""
+	while IFS= read -r line || [ -n "$line" ]; do
+		key=${line%% *}
+		[ "$key" = "$line" ] && { REASON="bad line"; return 1; }
+		val=${line#* }
+		case "$key" in
+		verb)
+			[ -z "$F_VERB" ] || { REASON="field twice"; return 1; }
+			F_VERB=$val ;;
+		mac)
+			[ -z "$F_MAC" ] || { REASON="field twice"; return 1; }
+			F_MAC=$val ;;
+		kind)
+			[ -z "$F_KIND" ] || { REASON="field twice"; return 1; }
+			F_KIND=$val ;;
+		*) REASON="unknown field"; return 1 ;;
+		esac
+	done < "$1"
+	return 0
+}
+
+# check_fields: the fields fit the verb
+check_fields() {
+	case "$F_VERB" in
+	pair | connect | disconnect | forget)
+		valid_mac "$F_MAC" || { REASON="bad mac"; return 1; }
+		[ -z "$F_KIND" ] || { REASON="unexpected field"; return 1; } ;;
+	pair-first)
+		case "$F_KIND" in headset | controller) ;; *) REASON="bad kind"; return 1 ;; esac
+		[ -z "$F_MAC" ] || { REASON="unexpected field"; return 1; } ;;
+	status | on | off | paired | scan | cancel | forget-all | reconnect | save)
+		[ -z "$F_MAC" ] && [ -z "$F_KIND" ] || { REASON="unexpected field"; return 1; } ;;
+	*) REASON="unknown verb"; return 1 ;;
+	esac
+	return 0
+}
+
+# check_file <file>: a regular file of BTD_USER, not larger than BTD_MAX_BYTES
+check_file() {
+	local uid want size
+	[ -L "$1" ] && { REASON="not a regular file"; return 1; }
+	[ -f "$1" ] || { REASON="not a regular file"; return 1; }
+	uid=$(stat -c %u "$1" 2>/dev/null)
+	want=$(id -u "$BTD_USER" 2>/dev/null)
+	if [ -z "$uid" ] || [ -z "$want" ] || [ "$uid" != "$want" ]; then
+		REASON="not owned by $BTD_USER"
+		return 1
+	fi
+	size=$(stat -c %s "$1" 2>/dev/null)
+	if [ -z "$size" ] || [ "$size" -gt "$BTD_MAX_BYTES" ]; then
+		REASON="too large"
+		return 1
+	fi
+	return 0
+}
+
+# hexname <name>: the name in lowercase hex (at most 64 bytes), so no byte of a device name
+# ever reaches the launcher as free text
+hexname() {
+	printf '%s' "$1" | head -c 64 | od -An -v -tx1 | tr -d ' \n'
+}
+
+# ---- BlueZ --------------------------------------------------------------------------------
+
+# bt <seconds> <command...>: bluetoothctl, bounded in time; its output on stdout
+bt() {
+	local t=$1
+	shift
+	"$BTCTL" --timeout "$t" "$@" 2>/dev/null
+}
+
+# show: ADAPTER (the controller's address, "" without one) and POWERED (on|off)
+show() {
+	local out line
+	ADAPTER="" POWERED=off
+	out=$(bt "$BTD_CALL_SECS" show) || return 1
+	while IFS= read -r line; do
+		line=${line#"${line%%[! 	]*}"}
+		case "$line" in
+		"Controller "*)
+			line=${line#Controller }
+			valid_mac "${line%% *}" && ADAPTER=${line%% *} ;;
+		"Powered: yes") POWERED=on ;;
+		esac
+	done <<EOF
+$out
+EOF
+	[ -n "$ADAPTER" ]
+}
+
+# info <address>: the "bluetoothctl info" lines in INFO
+info() {
+	INFO=$(bt "$BTD_CALL_SECS" info "$1")
+	[ -n "$INFO" ]
+}
+
+# info_val <key>: the value of the first "<key>: <value>" line of INFO
+info_val() {
+	local line
+	while IFS= read -r line; do
+		line=${line#"${line%%[! 	]*}"}
+		case "$line" in "$1: "*) echo "${line#"$1: "}"; return 0 ;; esac
+	done <<EOF
+$INFO
+EOF
+	return 1
+}
+
+info_yes() { [ "$(info_val "$1")" = yes ]; }
+
+# info_kind: headset (headphones, headsets and speakers: A2DP), controller (a gamepad or a
+# joystick) or other, from the icon BlueZ derives from the class or the LE appearance, then the
+# Audio Sink UUID, then the class of device itself
+info_kind() {
+	local icon cls major minor
+	icon=$(info_val Icon)
+	case "$icon" in
+	audio-*) echo headset; return 0 ;;
+	input-gaming) echo controller; return 0 ;;
+	input-*) echo other; return 0 ;;
+	esac
+	case "$INFO" in *"(0000110b-"*) echo headset; return 0 ;; esac
+	cls=$(info_val Class)
+	case "$cls" in
+	0x*) case "${cls#0x}" in '' | *[!0-9a-fA-F]*) cls="" ;; esac ;;
+	*) cls="" ;;
+	esac
+	if [ -n "$cls" ]; then
+		major=$(((cls >> 8) & 31))
+		minor=$(((cls >> 2) & 15))
+		[ "$major" = 4 ] && { echo headset; return 0; }
+		[ "$major" = 5 ] && { [ "$minor" = 1 ] || [ "$minor" = 2 ]; } && { echo controller; return 0; }
+	fi
+	echo other
+}
+
+# devices: the addresses BlueZ knows, one per line
+devices() {
+	local line rest
+	while IFS= read -r line; do
+		case "$line" in "Device "*) ;; *) continue ;; esac
+		rest=${line#Device }
+		valid_mac "${rest%% *}" && echo "${rest%% *}"
+	done <<EOF
+$(bt "$BTD_CALL_SECS" devices)
+EOF
+}
+
+# paired_list: "<address> <kind> <connected 0|1> <name hex>" per paired device
+paired_list() {
+	local mac c
+	for mac in $(devices); do
+		info "$mac" && info_yes Paired || continue
+		info_yes Connected && c=1 || c=0
+		echo "$mac $(info_kind) $c $(hexname "$(info_val Name)")"
+	done
+}
+
+# connected_headsets_except <address>: disconnects every other connected headset (one sound
+# output at a time, bluez-alsa)
+connected_headsets_except() {
+	local mac
+	for mac in $(devices); do
+		[ "$mac" = "$1" ] && continue
+		info "$mac" && info_yes Connected && [ "$(info_kind)" = headset ] || continue
+		bt "$BTD_CALL_SECS" disconnect "$mac" >/dev/null
+	done
+}
+
+# audio_up: bluealsa and the headset output (lume-btaudio, on demand, 7.2) before a headset
+# connects: without bluealsa BlueZ has no A2DP profile to connect
+audio_up() {
+	"$RC_SERVICE" lume-btaudio start >/dev/null 2>&1
+	return 0
+}
+
+# connect_dev <address> <kind>: connects, and remembers the last headset; 0 when connected
+connect_dev() {
+	[ "$2" = headset ] && { audio_up; connected_headsets_except "$1"; }
+	bt "$BTD_CONNECT_SECS" connect "$1" >/dev/null
+	info "$1" && info_yes Connected || return 1
+	if [ "$2" = headset ]; then
+		state_load
+		ST_HEADSET=$1
+		state_store
+	fi
+	return 0
+}
+
+# undo_pair <address>: a pairing a cancel or a failure leaves half done is removed
+undo_pair() {
+	bt "$BTD_CALL_SECS" remove "$1" >/dev/null
+	return 0
+}
+
+# ---- the card -----------------------------------------------------------------------------
+
+# has_key <info file>: the file holds a key (a bonded device)
+has_key() {
+	grep -qE '^\[(LinkKey|LongTermKey|PeripheralLongTermKey|SlaveLongTermKey)\]$' "$1" 2>/dev/null
+}
+
+# state_load / state_store: ROMS/system/bluetooth/state, ST_POWER (on|off|"") and ST_HEADSET
+state_load() {
+	local k v
+	ST_POWER="" ST_HEADSET=""
+	[ -f "$BTD_CARD/state" ] && [ ! -L "$BTD_CARD/state" ] || return 0
+	while read -r k v; do
+		case "$k" in
+		power) case "$v" in on | off) ST_POWER=$v ;; esac ;;
+		headset) valid_mac "$v" && ST_HEADSET=$v ;;
+		esac
+	done < "$BTD_CARD/state"
+	return 0
+}
+state_store() {
+	mkdir -p "$BTD_CARD" || return 1
+	rm -f "$BTD_CARD/.state.tmp"
+	{
+		[ -n "$ST_POWER" ] && printf 'power %s\n' "$ST_POWER"
+		[ -n "$ST_HEADSET" ] && printf 'headset %s\n' "$ST_HEADSET"
+		:
+	} > "$BTD_CARD/.state.tmp" && mv -f "$BTD_CARD/.state.tmp" "$BTD_CARD/state" && sync
+}
+
+# card_save: every bonded device of every adapter of BlueZ goes to the card (only the files
+# that changed are written), and the card copies of the devices BlueZ no longer has go away;
+# the pairings of another adapter (another dongle) stay. SAVED: how many.
+card_save() {
+	local a an d dn dst rc=0
+	SAVED=0
+	mkdir -p "$BTD_CARD" || return 1
+	for a in "$BT_LIB"/*; do
+		an=${a##*/}
+		valid_mac "$an" && [ -d "$a" ] && [ ! -L "$a" ] || continue
+		for d in "$BTD_CARD/$(mac_us "$an")"/*; do
+			[ -d "$d" ] || continue
+			dn=$(mac_colon "${d##*/}")
+			if [ ! -f "$a/$dn/info" ] || ! has_key "$a/$dn/info"; then
+				rm -rf "$d"
+			fi
+		done
+		for d in "$a"/*; do
+			dn=${d##*/}
+			valid_mac "$dn" && [ ! -L "$d" ] && [ -f "$d/info" ] && [ ! -L "$d/info" ] &&
+				has_key "$d/info" || continue
+			dst="$BTD_CARD/$(mac_us "$an")/$(mac_us "$dn")"
+			if ! cmp -s "$d/info" "$dst/info"; then
+				mkdir -p "$dst" && cp "$d/info" "$dst/.info.tmp" && mv -f "$dst/.info.tmp" "$dst/info" ||
+					{ rm -f "$dst/.info.tmp"; rc=1; continue; }
+			fi
+			SAVED=$((SAVED + 1))
+		done
+		rmdir "$BTD_CARD/$(mac_us "$an")" 2>/dev/null
+	done
+	sync
+	return $rc
+}
+
+# save_or_log: card_save, a failure only logged (the pairing itself worked)
+save_or_log() {
+	card_save || event bluetooth FAIL "pairings not saved on the card"
+	return 0
+}
+
+# card_forget_all: every pairing of the card, of every adapter
+card_forget_all() {
+	local a
+	for a in "$BTD_CARD"/*; do
+		valid_mac_us "${a##*/}" && rm -rf "$a"
+	done
+	sync
+}
+
+# restore: the pairings of the card back into BT_LIB, before bluetoothd reads it. Only checked
+# folders, regular files with a key, and only their lines of the BlueZ form.
+restore() {
+	local a an d dn f dst n=0 bad=0 size
+	for a in "$BTD_CARD"/*; do
+		an=${a##*/}
+		[ -d "$a" ] && valid_mac_us "$an" || continue
+		if [ -L "$a" ]; then
+			bad=$((bad + 1))
+			continue
+		fi
+		for d in "$a"/*; do
+			[ -e "$d" ] || [ -L "$d" ] || continue
+			dn=${d##*/}
+			f=$d/info
+			size=$(stat -c %s "$f" 2>/dev/null || echo 999999)
+			if ! valid_mac_us "$dn" || [ -L "$d" ] || [ -L "$f" ] || [ ! -f "$f" ] ||
+				[ "$size" -gt "$BTD_MAX_INFO" ] || ! has_key "$f"; then
+				bad=$((bad + 1))
+				continue
+			fi
+			dst="$BT_LIB/$(mac_colon "$an")/$(mac_colon "$dn")"
+			mkdir -p "$dst" || continue
+			chmod 0700 "$BT_LIB/$(mac_colon "$an")" "$dst"
+			rm -f "$dst/.info.tmp"
+			(umask 077; grep -E '^(\[[A-Za-z]+\]|[A-Za-z0-9]+=[^[:cntrl:]]*)?$' "$f" > "$dst/.info.tmp")
+			chown 0:0 "$dst/.info.tmp" 2>/dev/null
+			mv -f "$dst/.info.tmp" "$dst/info" && n=$((n + 1))
+		done
+	done
+	[ "$bad" -gt 0 ] && event bluetooth FAIL "restore: $bad saved pairing(s) refused"
+	event bluetooth OK "restored pairings=$n"
+	return 0
+}
+
+# ---- progress files (root writes them, the group game reads them) ---------------------------
+
+# publish <name> <text>: /run/lume/bt/<name>, written in the root folder and moved in
+publish() {
+	local tmp="$BTD_WORK/.$1.$$"
+	printf '%s\n' "$2" > "$tmp" || return 1
+	chgrp "$BTD_GROUP" "$tmp" 2>/dev/null
+	chmod 0640 "$tmp"
+	mv -f "$tmp" "$BTD_DIR/$1"
+}
+
+# job_write <state>: the job file: "id", "what", "state", "left" while searching, "device"
+# (the one being paired) and "found" lines (a scan)
+job_write() {
+	publish job "id $J_ID
+what $J_WHAT
+state $1${J_LEFT:+
+left $J_LEFT}${J_DEVICE:+
+device $J_DEVICE}${J_FOUND:+
+${J_FOUND%
+}}"
+}
+
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+
+# stop_group <pid file>: stops the process group the file names (a job or the reconnection:
+# their bluetoothctl with them)
+stop_group() {
+	local pid=""
+	[ -f "$1" ] && read -r pid < "$1"
+	case "$pid" in '' | *[!0-9]*) rm -f "$1"; return 1 ;; esac
+	alive "$pid" || { rm -f "$1"; return 1; }
+	# the whole group (pgid = the job's pid, setsid); the pid alone if that is refused
+	kill -TERM "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
+	local i=0
+	while alive "$pid" && [ "$i" -lt 20 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	alive "$pid" && { kill -KILL "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null; }
+	rm -f "$1"
+	return 0
+}
+
+# job_stop: the running job is stopped, its half-done pairing undone, and the job file says
+# "cancelled". 1 when no job was running.
+job_stop() {
+	local mac="" what="" id="" k v
+	stop_group "$BTD_WORK/job.pid" || return 1
+	scan_off
+	if [ -f "$BTD_WORK/job.mac" ]; then
+		read -r mac < "$BTD_WORK/job.mac"
+		rm -f "$BTD_WORK/job.mac"
+		if valid_mac "$mac"; then
+			undo_pair "$mac"
+			save_or_log
+		fi
+	fi
+	if [ -f "$BTD_DIR/job" ]; then
+		while read -r k v; do
+			case "$k" in id) id=$v ;; what) what=$v ;; esac
+		done < "$BTD_DIR/job"
+	fi
+	J_ID=$id J_WHAT=$what J_LEFT="" J_DEVICE="" J_FOUND=""
+	job_write cancelled
+	event bluetooth OK "job cancelled${what:+: $what}"
+	return 0
+}
+
+# scan_off: the discovery of this service stops (its bluetoothctl died with the job)
+scan_off() {
+	bt "$BTD_CALL_SECS" scan off >/dev/null
+	return 0
+}
+
+# job_start <what> <arg> <id>: stops the running job, then starts this one in its own process
+# group (setsid), its pid in job.pid
+job_start() {
+	job_stop
+	J_ID=$3 J_WHAT="$1${2:+ $2}" J_LEFT="" J_DEVICE="" J_FOUND=""
+	job_write starting
+	rm -f "$BTD_WORK/job.pid"
+	setsid "$BTD_SELF" job "$1" "${2:--}" "$3" </dev/null >/dev/null 2>&1 &
+	# the job writes its own pid as soon as it runs (setsid may fork); this one only covers a
+	# cancel that comes before that
+	[ -f "$BTD_WORK/job.pid" ] || echo $! > "$BTD_WORK/job.pid"
+	put "job $3"
+}
+
+# the scan process of a job: bluetoothctl keeps the discovery on while it runs
+scan_start() {
+	# bluetoothctl itself in the background (not a function: $! must be its pid)
+	"$BTCTL" --timeout "$BTD_SCAN_SECS" scan on >/dev/null 2>&1 &
+	SCAN_PID=$!
+}
+scan_stop() {
+	alive "$SCAN_PID" && kill "$SCAN_PID" 2>/dev/null
+	SCAN_PID=""
+	scan_off
+}
+
+# first_new <kind>: the first device of that kind the discovery has just seen (an RSSI of this
+# discovery) and that is not paired, in FOUND_MAC and FOUND_NAME (hex); a device of the other
+# kind is left alone
+first_new() {
+	local mac
+	FOUND_MAC="" FOUND_NAME=""
+	for mac in $(devices); do
+		info "$mac" || continue
+		info_yes Paired && continue
+		info_val RSSI >/dev/null || continue
+		[ "$(info_kind)" = "$1" ] || continue
+		FOUND_MAC=$mac
+		FOUND_NAME=$(hexname "$(info_val Name)")
+		return 0
+	done
+	return 1
+}
+
+# found_list: "found <address> <kind> <name hex>" per device the discovery has seen, not
+# paired; headsets first, then controllers, then the rest, each in the order BlueZ lists them
+found_list() {
+	local mac k hs="" pads="" rest="" line nl='
+'
+	for mac in $(devices); do
+		info "$mac" || continue
+		info_yes Paired && continue
+		info_val RSSI >/dev/null || continue
+		k=$(info_kind)
+		line="found $mac $k $(hexname "$(info_val Name)")$nl"
+		case "$k" in
+		headset) hs="$hs$line" ;;
+		controller) pads="$pads$line" ;;
+		*) rest="$rest$line" ;;
+		esac
+	done
+	J_FOUND="$hs$pads$rest"
+}
+
+# pair_dev <address> <kind>: pair, trust and connect; on a failure the pairing is undone
+pair_dev() {
+	echo "$1" > "$BTD_WORK/job.mac"
+	J_LEFT=""
+	job_write pairing
+	[ "$2" = headset ] && audio_up
+	bt "$BTD_PAIR_SECS" --agent NoInputNoOutput pair "$1" >/dev/null
+	if ! info "$1" || ! info_yes Paired; then
+		undo_pair "$1"
+		rm -f "$BTD_WORK/job.mac"
+		JOB_FAIL=pair
+		return 1
+	fi
+	bt "$BTD_CALL_SECS" trust "$1" >/dev/null
+	job_write connecting
+	if ! connect_dev "$1" "$2"; then
+		undo_pair "$1"
+		rm -f "$BTD_WORK/job.mac"
+		JOB_FAIL=connect
+		return 1
+	fi
+	rm -f "$BTD_WORK/job.mac"
+	save_or_log
+	return 0
+}
+
+# job_run <what> <arg> <id>: the job's own process
+job_run() {
+	local what=$1 arg=$2 i=0 kind
+	J_ID=$3 J_WHAT=$what J_LEFT="" J_DEVICE="" J_FOUND="" SCAN_PID="" JOB_FAIL=""
+	[ "$arg" = - ] || J_WHAT="$what $arg"
+	echo $$ > "$BTD_WORK/job.pid"
+	trap 'alive "$SCAN_PID" && kill "$SCAN_PID" 2>/dev/null; exit 0' TERM
+	case "$what" in
+	scan)
+		scan_start
+		while [ "$i" -lt "$BTD_SCAN_SECS" ]; do
+			J_LEFT=$((BTD_SCAN_SECS - i))
+			found_list
+			job_write searching
+			sleep "$BTD_TICK"
+			i=$((i + 1))
+		done
+		found_list
+		scan_stop
+		J_LEFT=""
+		job_write done
+		;;
+	pair-first)
+		kind=$arg
+		[ "$kind" = headset ] && audio_up
+		scan_start
+		while [ "$i" -lt "$BTD_SCAN_SECS" ]; do
+			J_LEFT=$((BTD_SCAN_SECS - i))
+			job_write searching
+			first_new "$kind" && break
+			sleep "$BTD_TICK"
+			i=$((i + 1))
+		done
+		[ -n "$FOUND_MAC" ] || first_new "$kind"
+		scan_stop
+		if [ -z "$FOUND_MAC" ]; then
+			J_LEFT=""
+			job_write nothing
+			event bluetooth FAIL "pair-first $kind: nothing found"
+		else
+			J_DEVICE="$FOUND_MAC $kind $FOUND_NAME"
+			if pair_dev "$FOUND_MAC" "$kind"; then
+				job_write done
+				event bluetooth OK "paired a $kind"
+			else
+				job_write "fail $JOB_FAIL"
+				event bluetooth FAIL "pair-first $kind: $JOB_FAIL failed"
+			fi
+		fi
+		;;
+	pair)
+		# what the search saw of it, then no discovery while pairing (BlueZ pairs better)
+		info "$arg" || true
+		kind=$(info_kind)
+		J_DEVICE="$arg $kind $(hexname "$(info_val Name)")"
+		scan_off
+		if pair_dev "$arg" "$kind"; then
+			job_write done
+			event bluetooth OK "paired a $kind"
+		else
+			job_write "fail $JOB_FAIL"
+			event bluetooth FAIL "pair: $JOB_FAIL failed"
+		fi
+		;;
+	esac
+	rm -f "$BTD_WORK/job.pid"
+}
+
+# ---- reconnection -------------------------------------------------------------------------
+
+# reconnect_start: the last headset and the paired controllers, in the background (its own
+# process group, so "off" and "forget-all" stop it)
+reconnect_start() {
+	stop_group "$BTD_WORK/reconnect.pid"
+	rm -f "$BTD_WORK/reconnect.pid"
+	setsid "$BTD_SELF" reconnect-run </dev/null >/dev/null 2>&1 &
+	[ -f "$BTD_WORK/reconnect.pid" ] || echo $! > "$BTD_WORK/reconnect.pid"
+}
+
+# r_publish <state>: one line per device of R_LIST, "device <address> <kind>
+# reconnecting|connected|failed" (the result kept in R_RES as "<address>=<result>;"), then
+# "state running|done"
+r_publish() {
+	local text="" m k s nl='
+'
+	while read -r m k; do
+		[ -n "$m" ] || continue
+		case "$R_RES" in
+		*"$m="*) s=${R_RES#*"$m="}; s=${s%%;*} ;;
+		*) s=reconnecting ;;
+		esac
+		text="${text}device $m $k $s$nl"
+	done <<EOF
+$R_LIST
+EOF
+	publish reconnect "${text}state $1"
+}
+
+# reconnect_run: the last headset first (one headset at a time), then the paired controllers;
+# a device already connected is left alone
+reconnect_run() {
+	local mac kind c name n=0 ok=0 nl='
+'
+	echo $$ > "$BTD_WORK/reconnect.pid"
+	state_load
+	R_LIST="" R_RES=""
+	while read -r mac kind c name; do
+		[ -n "$mac" ] && [ "$c" = 0 ] || continue
+		case "$kind" in
+		headset) [ "$mac" = "$ST_HEADSET" ] && R_LIST="$mac headset$nl$R_LIST" ;;
+		controller) R_LIST="$R_LIST$mac controller$nl" ;;
+		esac
+	done <<EOF
+$(paired_list)
+EOF
+	r_publish running
+	while read -r mac kind; do
+		[ -n "$mac" ] || continue
+		n=$((n + 1))
+		if connect_dev "$mac" "$kind"; then
+			R_RES="$R_RES$mac=connected;"
+			ok=$((ok + 1))
+		else
+			R_RES="$R_RES$mac=failed;"
+		fi
+		r_publish running
+	done <<EOF
+$R_LIST
+EOF
+	r_publish done
+	[ "$n" -gt 0 ] && event bluetooth OK "reconnect: $ok/$n connected"
+	rm -f "$BTD_WORK/reconnect.pid"
+}
+
+# ---- verbs: each adds its data lines to DATA (put) and returns 0, or sets REASON and returns
+# 1; they run in the handler's own shell (no subshell), so REASON reaches it
+
+put() { DATA="$DATA$1
+"; }
+
+verb_status() {
+	state_load
+	if show; then
+		put "power $POWERED"
+		put "adapter $ADAPTER"
+	else
+		put "power off"
+		put "adapter -"
+	fi
+	[ -n "$ST_HEADSET" ] && put "headset $ST_HEADSET"
+	return 0
+}
+
+# verb_power on|off: the adapter, and the state on the card; on reconnects, off stops the job,
+# the reconnection and the headset output
+verb_power() {
+	show || { REASON=noadapter; return 1; }
+	if [ "$1" = off ]; then
+		job_stop
+		stop_group "$BTD_WORK/reconnect.pid"
+	fi
+	bt "$BTD_CALL_SECS" power "$1" >/dev/null
+	show
+	[ "$POWERED" = "$1" ] || { REASON="power failed"; return 1; }
+	state_load
+	ST_POWER=$1
+	state_store || event bluetooth FAIL "power $1: state not saved on the card"
+	if [ "$1" = off ]; then
+		"$RC_SERVICE" lume-btaudio stop >/dev/null 2>&1
+	else
+		reconnect_start
+	fi
+	event bluetooth OK "power $1"
+	return 0
+}
+
+verb_paired() {
+	local line
+	while IFS= read -r line; do
+		[ -n "$line" ] && put "dev $line"
+	done <<EOF
+$(paired_list)
+EOF
+	return 0
+}
+
+verb_scan() {
+	show && [ "$POWERED" = on ] || { REASON=off; return 1; }
+	job_start scan "" "$REQ_ID"
+}
+
+verb_pair_first() {
+	show && [ "$POWERED" = on ] || { REASON=off; return 1; }
+	job_start pair-first "$F_KIND" "$REQ_ID"
+}
+
+verb_pair() {
+	show && [ "$POWERED" = on ] || { REASON=off; return 1; }
+	job_start pair "$F_MAC" "$REQ_ID"
+}
+
+verb_cancel() {
+	job_stop || put "idle"
+	return 0
+}
+
+verb_connect() {
+	info "$F_MAC" && info_yes Paired || { REASON="not paired"; return 1; }
+	connect_dev "$F_MAC" "$(info_kind)" || { REASON="not connected"; return 1; }
+	event bluetooth OK "connected"
+	return 0
+}
+
+verb_disconnect() {
+	bt "$BTD_CALL_SECS" disconnect "$F_MAC" >/dev/null
+	info "$F_MAC" && info_yes Connected && { REASON="still connected"; return 1; }
+	event bluetooth OK "disconnected"
+	return 0
+}
+
+verb_forget() {
+	undo_pair "$F_MAC"
+	state_load
+	if [ "$ST_HEADSET" = "$F_MAC" ]; then
+		ST_HEADSET=""
+		state_store
+	fi
+	card_save || { REASON="card not written"; event bluetooth FAIL "forget: card not written"; return 1; }
+	event bluetooth OK "forgot a device"
+	return 0
+}
+
+# forget-all: every device of BlueZ and every pairing of the card
+verb_forget_all() {
+	local mac n=0
+	job_stop
+	stop_group "$BTD_WORK/reconnect.pid"
+	for mac in $(devices); do
+		undo_pair "$mac"
+		n=$((n + 1))
+	done
+	card_forget_all
+	state_load
+	ST_HEADSET=""
+	state_store
+	card_save
+	event bluetooth OK "forgot all devices ($n)"
+	return 0
+}
+
+verb_reconnect() {
+	show && [ "$POWERED" = on ] || { REASON=off; return 1; }
+	reconnect_start
+	return 0
+}
+
+verb_save() {
+	card_save || { REASON="card not written"; return 1; }
+	put "saved $SAVED"
+	return 0
+}
+
+# ---- requests ------------------------------------------------------------------------------
+
+# reply <id> <text>: written in the root folder, then moved into place
+reply() {
+	local tmp="$BTD_WORK/.reply.$$"
+	printf '%s\n' "$2" > "$tmp" || return 1
+	chgrp "$BTD_GROUP" "$tmp" 2>/dev/null
+	chmod 0640 "$tmp"
+	mv -f "$tmp" "$BTD_DIR/reply.$1"
+}
+
+# req_handle <event> <dir> <file>: one inotifyd event
+req_handle() {
+	local name="$3" id work shown rc
+	case "$1" in w | y) ;; *) return 0 ;; esac
+	# our answers and progress files, the launcher's temporaries
+	case "$name" in reply.* | job | reconnect | .* | '') return 0 ;; esac
+	id=${name#req.}
+	case "$name" in req.*) ;; *) id="" ;; esac
+	case "$id" in '' | *[!0-9]*) id="" ;; esac
+	if [ -z "$id" ] || [ ${#id} -gt 20 ]; then
+		[ -e "$BTD_DIR/$name" ] || [ -L "$BTD_DIR/$name" ] || return 0
+		rm -rf "$BTD_DIR/$name"
+		shown=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-32)
+		event bluetooth FAIL "refused request: $shown"
+		return 0
+	fi
+	mkdir -p "$BTD_WORK" && chmod 0700 "$BTD_WORK" || {
+		event bluetooth FAIL "request: no work folder"
+		return 0
+	}
+	work="$BTD_WORK/req.$id"
+	rm -rf "$work"
+	mv -f "$BTD_DIR/$name" "$work" 2>/dev/null || return 0
+	if ! check_file "$work" || ! parse_fields "$work" || ! check_fields; then
+		rm -rf "$work"
+		reply "$id" "fail $REASON"
+		event bluetooth FAIL "request refused: $REASON"
+		return 0
+	fi
+	rm -f "$work"
+	DATA="" REASON="" REQ_ID=$id
+	case "$F_VERB" in
+	on | off) verb_power "$F_VERB" ;;
+	pair-first) verb_pair_first ;;
+	forget-all) verb_forget_all ;;
+	*) verb_"$F_VERB" ;;
+	esac
+	rc=$?
+	if [ "$rc" = 0 ]; then
+		reply "$id" "ok${DATA:+
+${DATA%
+}}"
+	else
+		reply "$id" "fail ${REASON:-error}"
+		event bluetooth FAIL "$F_VERB: ${REASON:-error}"
+	fi
+	DATA=""
+	return 0
+}
+
+# ---- start ---------------------------------------------------------------------------------
+
+# bluez_ready: an adapter is there and bluetoothd answers (it starts after this service)
+bluez_ready() {
+	local i=0
+	while [ "$i" -lt "$BTD_TRIES" ]; do
+		show && return 0
+		i=$((i + 1))
+		sleep 1
+	done
+	return 1
+}
+
+# start: the power state of the card, and the reconnection when it is on. Without an adapter
+# (no dongle) nothing waits: the panel only shows Bluetooth with one.
+start() {
+	local n
+	n=$(ls "$BT_SYS" 2>/dev/null | grep -c '^hci[0-9]*$')
+	[ "$n" -gt 0 ] || { event bluetooth OK "no adapter"; return 0; }
+	bluez_ready || { event bluetooth FAIL "bluetoothd does not answer"; return 1; }
+	state_load
+	if [ "$ST_POWER" = off ]; then
+		bt "$BTD_CALL_SECS" power off >/dev/null
+		event bluetooth OK "power off (card)"
+		return 0
+	fi
+	[ "$POWERED" = on ] || bt "$BTD_CALL_SECS" power on >/dev/null
+	reconnect_start
+	return 0
+}
+
+# req_run: the daemon (does not return)
+req_run() {
+	local f
+	mkdir -p "$BTD_DIR"
+	chown "root:$BTD_GROUP" "$BTD_DIR" 2>/dev/null ||
+		log "btd: cannot give $BTD_DIR to the group $BTD_GROUP"
+	chmod 0770 "$BTD_DIR"
+	rm -f "$BTD_DIR"/reply.* "$BTD_DIR"/.reply.* "$BTD_DIR/job" "$BTD_DIR/reconnect"
+	rm -rf "$BTD_WORK"
+	mkdir -p "$BTD_WORK" && chmod 0700 "$BTD_WORK"
+	start
+	for f in "$BTD_DIR"/*; do
+		[ -e "$f" ] || [ -L "$f" ] || continue
+		req_handle w "$BTD_DIR" "${f##*/}"
+	done
+	exec inotifyd "$BTD_SELF" "$BTD_DIR:wy"
+}
+
+[ -n "${LUME_BTD_LIB:-}" ] && return 0   # tests: only the functions
+
+case "${1:-}" in
+run) req_run ;;
+restore) restore ;;
+job) job_run "$2" "$3" "$4" ;;
+reconnect-run) reconnect_run ;;
+*) req_handle "$@" ;;
+esac
+exit 0

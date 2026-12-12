@@ -92,6 +92,11 @@ esac
 case "$BOARD" in
 ga36|r36s) add bluetooth default ;;
 esac
+# The Bluetooth pairings on the card and the launcher's Bluetooth requests (lume-btd,
+# launcher-adjustments 7.4): after the frontend, restores the pairings before bluetoothd
+case "$BOARD" in
+ga36|r36s) add lume-btd default ;;
+esac
 for s in killprocs mount-ro savecache; do add "$s" shutdown; done
 
 # Only the info files of the installed cores (lume-launcher 15.1): RetroArch reads every file

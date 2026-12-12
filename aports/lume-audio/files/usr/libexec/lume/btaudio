@@ -28,7 +28,8 @@
 #
 # Every message also goes to the kernel log (KMSG), so the logd trace keeps it.
 #
-# Nothing of this runs at boot: the service starts with Bluetooth (on demand, 7.3).
+# Nothing of this runs at boot: lume-btd (7.4) starts the service before a headset connects
+# (a pairing, a connection, the reconnection) and stops it when Bluetooth is turned off.
 #
 # Environment for the tests: BLUEALSA_CLI, AMIXER, KMSG (default /dev/kmsg), AUDIO_DIR
 # (default /run/lume/audio), LEVEL_DIR (default /storage/system/audio), AUDIO_LIBDIR
