@@ -1,0 +1,19 @@
+# lume-gpu 5.15 (D16): the thread options that already exist (docs/benchmark/threads.md) and are
+# off in the image. On the GA36 the only one left for a 2D/3D core with its own options is the
+# PS1 sound on another thread (pcsx_rearmed_spu_thread, built in: USE_ASYNC_SPU ?= 1); the GPU
+# thread (gpu_thread_rendering) is already on by its `auto` with four cores, RetroArch's video
+# and audio threads are on, and the N64 and PSP ones are on or need Vulkan (R36S, 4.15).
+# PSX #1 already runs at full speed: the gain to look for is a lower clock of the governor
+# (MHz column) at the same speed. Names checked in frontend/libretro_core_options.h (7b0e8f8).
+#   .venv/bin/python tests/device/tuning_ab.py threads-psx --console ga36
+description = "PS1 sound on its own thread (pcsx_rearmed_spu_thread)"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "pcsx_rearmed_lume"
+system = "psx"
+position = 1
+
+[[core.variant]]
+name = "spu-thread"
+options = { pcsx_rearmed_spu_thread = "enabled" }
