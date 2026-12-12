@@ -21,8 +21,8 @@
 //!
 //! The framebuffer stays on the screen after the program that held it ends, because it is
 //! ours, and it stays until another program puts its own picture there: then this one leaves
-//! (and frees its buffer). `exit` takes the screen again while the game still draws its last
-//! frames. A new step is drawn into the same buffer, in place: nothing else is drawn, and the
+//! (and frees its buffer). `exit` waits instead while the game still draws after it was asked
+//! to end, and takes the screen again once the game is gone. A new step is drawn into the same buffer, in place: nothing else is drawn, and the
 //! process sleeps on an inotify watch of the progress folder and a look at the screen every
 //! `LOOK` (an ioctl). Each kind gives up after a limit (none for power: the console ends).
 //!
@@ -94,13 +94,15 @@ pub enum Next {
 }
 
 /// What to do after a look at the screen: ours stays; a dark screen gets ours again; another
-/// picture is the next program's, so this one leaves, except at the end of a game while the
-/// game still runs (its last frames).
+/// picture is the next program's, so this one leaves; except at the end of a game while the
+/// game still runs: a game that still draws after it was asked to end keeps its picture (no
+/// fight over the screen, which would flicker), and the screen comes back when the game is
+/// gone (dark, then ours).
 pub fn next(kind: Kind, seen: Seen, owner_alive: bool) -> Next {
     match seen {
         Seen::Ours => Next::Stay,
         Seen::Dark => Next::Retake,
-        Seen::Other if kind == Kind::Exit && owner_alive => Next::Retake,
+        Seen::Other if kind == Kind::Exit && owner_alive => Next::Stay,
         Seen::Other => Next::Leave,
     }
 }
@@ -289,8 +291,10 @@ mod tests {
         }
         // the game opening draws its first frame: the load screen leaves at once
         assert_eq!(next(Kind::Load, Seen::Other, true), Next::Leave);
-        // the game still draws while it ends: the exit screen takes the screen again
-        assert_eq!(next(Kind::Exit, Seen::Other, true), Next::Retake);
+        // the game still draws while it ends: no fight (it would flicker); the screen is taken
+        // again once the game is gone and the screen dark
+        assert_eq!(next(Kind::Exit, Seen::Other, true), Next::Stay);
+        assert_eq!(next(Kind::Exit, Seen::Dark, false), Next::Retake);
     }
 
     #[test]
