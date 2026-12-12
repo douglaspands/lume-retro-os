@@ -1296,18 +1296,31 @@ fn retroarch_start_and_end_are_published_as_progress() {
     assert_eq!(names.len(), 2, "load and exit, no temporary: {names:?}");
 }
 
+/// Task 16.4: a runner without a port (no core either) moves by the real /proc: step 2 once
+/// its process has the game's file open; it never opens the display here, so the start is
+/// still running when the game ends, and fails. Nothing is asked on the network.
 #[test]
-fn a_runner_without_a_port_is_done_at_the_spawn_and_nothing_is_asked() {
+fn a_runner_without_a_port_moves_by_proc_and_nothing_is_asked() {
     let e = setup("progress-native", false);
     fs::create_dir_all(e.dir.join("run/progress")).unwrap();
+    let rom = e.dir.join("roms/snes/Secret Name.bin");
+    fs::create_dir_all(rom.parent().unwrap()).unwrap();
+    fs::write(&rom, "rom").unwrap();
     let ra = FakeRa::new("PLAYING");
-    waiting_game(&e, "sigterm", "");
+    let d = e.dir.display().to_string();
+    // the game opens its file a moment after the spawn, as a real one does
+    let game = format!("echo $$ > \"{d}/game\"; sleep 0.3; exec 3< \"$1\"; while [ ! -f \"{d}/exit\" ]; do sleep 0.05; done");
+    e.step(1, 64, &launch("snes", "sigterm", 1, &["/bin/sh", "-c", &game, "sh", rom.to_str().unwrap()]));
+    e.step(2, 0, "");
     let mut run = spawn_logged(&e, ra.port);
     read_pid(&e.dir.join("game"), Duration::from_secs(5));
-    let load = progress_with(&e, "load", "state=done\n");
-    assert!(load.contains("step=1\n"), "{load}");
+    let load = progress_with(&e, "load", "step=2\n");
+    assert!(load.contains("state=run\n") && load.contains("text=ld_l2\n"), "{load}");
+    assert!(!load.contains("Secret") && !load.contains("roms"), "keys only: {load}");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    let load = progress_with(&e, "load", "state=fail\n");
+    assert!(load.contains("step=2\n"), "{load}");
     progress_with(&e, "exit", "step=3\n");
     assert!(ra.cmds().is_empty(), "{:?}", ra.cmds());
 }

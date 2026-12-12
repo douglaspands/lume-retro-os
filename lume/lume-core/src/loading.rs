@@ -662,6 +662,29 @@ mod tests {
         assert_eq!(lines(&index, "es").text, "Carpeta 5 de 18");
     }
 
+    /// Task 16.4 (the user read "0/3" on the GA36): the screen of a game opening, from the
+    /// first picture (before lume-run writes anything) to the first frame, is never "0/3":
+    /// the number is the current step k/3 and the bar holds the k-1 steps already done
+    /// (prototype 5.1).
+    #[test]
+    fn the_load_screen_counts_from_1_of_3_with_the_bar_one_step_behind() {
+        let first = lines(&first("load"), "pt");
+        assert_eq!((first.num.as_str(), first.fill, first.text.as_str()), ("1/3", Some(0.0), "Abrindo o emulador"));
+        for k in 1..=3u32 {
+            let key = format!("ld_l{k}");
+            for lang in ["en", "pt", "es"] {
+                let l = lines(&Progress::steps(k, 3, &key), lang);
+                assert_eq!(l.num, format!("{k}/3"), "{lang}");
+                assert_eq!(l.fill, Some((k - 1) as f32 / 3.0), "{lang}");
+                assert!(!l.num.starts_with('0'));
+            }
+        }
+        let mut done = Progress::steps(3, 3, "ld_l3");
+        done.state = State::Done;
+        let l = lines(&done, "en");
+        assert_eq!((l.num.as_str(), l.fill), ("3/3", Some(1.0)));
+    }
+
     #[test]
     fn bytes_show_the_percent_and_the_sizes_in_the_language() {
         let mut p = Progress::steps(1, 3, "ld_pu1");
