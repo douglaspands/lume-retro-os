@@ -186,8 +186,15 @@ def _close_app(host: str) -> None:
                       "pidof PPSSPPSDL >/dev/null || exit 0 ; sleep 0.5 ; done ; exit 0")
 
 
+def press_times(press_for: float, every: float) -> int:
+    """How many presses fit in `press_for` seconds, one every `every` seconds."""
+    return int(press_for // every) if every > 0 else 0
+
+
 def run_one(host: str, position: int, backend: str, warmup: float, window: float,
-            script: Path, build: str | None = None, load_after: float | None = None) -> dict:
+            script: Path, build: str | None = None, load_after: float | None = None,
+            press: str = "", press_for: float = 0, press_every: float = 5) -> dict:
+    from lume_tool.dev import GAP_MS, HOLD_MS, cmd_keys
     from lume_tool.dev_run import cmd_run
 
     _close_app(host)
@@ -198,6 +205,11 @@ def run_one(host: str, position: int, backend: str, warmup: float, window: float
     script.write_text(open_script(position, load_after))
     if cmd_run(host, str(script), None) != 0:
         return {"alive": False, "error": "the game did not open"}
+    # past the game's intro and menus into the play: the button pressed every few seconds (the
+    # kernel pad: under PPSSPP's persona the daemon builds the persona from it)
+    for _ in range(press_times(press_for, press_every) if press else 0):
+        cmd_keys(host, press, HOLD_MS, GAP_MS)
+        time.sleep(press_every)
     time.sleep(warmup)
     a = parse_sample(run_capture(host, SAMPLE_COMMAND))
     time.sleep(window)
@@ -238,6 +250,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="start each run from the game's save state in the first slot")
     ap.add_argument("--load-after", type=float, default=20,
                     help="seconds after the start before the save state is loaded")
+    ap.add_argument("--press", default="",
+                    help="a `lume dev keys` press after the start, e.g. k:b (PSP Cross)")
+    ap.add_argument("--press-for", type=float, default=0, help="seconds of presses")
+    ap.add_argument("--press-every", type=float, default=5, help="seconds between presses")
     ap.add_argument("--host", default=CONSOLE_ADDR)
     args = ap.parse_args(argv)
     games = [int(g) for g in args.games.split(",")]
@@ -264,7 +280,8 @@ def main(argv: list[str] | None = None) -> int:
                       f"window {args.window:.0f} s", flush=True)
                 results.append({"game": g, "build": b, "backend": be,
                                 "result": run_one(args.host, g, be, args.warmup, args.window,
-                                                  script, b, load_after)})
+                                                  script, b, load_after, args.press,
+                                                  args.press_for, args.press_every)})
                 # after every run, so a bench cut short keeps what it measured
                 path.write_text(json.dumps({"console": console, "warmup": args.warmup,
                                             "window": args.window, "load_state": args.load_state,

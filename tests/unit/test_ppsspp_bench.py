@@ -88,6 +88,12 @@ def test_builds_take_turns_per_game():
         (1, None, "gl"), (1, None, "vulkan"), (2, None, "gl"), (2, None, "vulkan")]
 
 
+def test_press_times():
+    assert pb.press_times(90, 5) == 18
+    assert pb.press_times(4, 5) == 0
+    assert pb.press_times(90, 0) == 0
+
+
 def test_select_build_renames_a_link_over_the_binary(tmp_path):
     cmd = pb.select_build_command("1202")
     assert "/run/ppsspp-builds/PPSSPPSDL.1202" in cmd
