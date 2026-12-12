@@ -16,13 +16,19 @@
 //! [`Wifi`] mirrors the prototype's `Lume.system.wifi` (status, setOn, saved, scan, connect,
 //! disconnect, forget). Every call blocks until the answer or its timeout (scan a few seconds,
 //! connect up to ~45 s), so lume-ui runs them off the render loop with [`in_thread`].
+//!
+//! The revision of 6.1 (task 6.4) adds: [`Wifi::import_card`] (the networks the user wrote in
+//! `ROMS/system/network/*.txt`, format in [`parse_card_file`]; the panel calls it when it opens,
+//! after turning the Wi-Fi on, and on "Read the card now"), the WPS by the router's button
+//! ([`Wifi::wps_start`], [`Wifi::wps_status`], [`Wifi::wps_cancel`], or [`wps_run`] for the
+//! whole wait in one thread) and [`Wifi::forget_all`].
 
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -102,6 +108,13 @@ pub enum Verb {
     Disconnect,
     Forget,
     Saved,
+    /// The networks written on the card (`ROMS/system/network/*.txt`).
+    Import,
+    /// Starts the WPS by the router's button (answers at once).
+    Wps,
+    WpsStatus,
+    WpsCancel,
+    ForgetAll,
 }
 
 impl Verb {
@@ -115,6 +128,11 @@ impl Verb {
             Verb::Disconnect => "disconnect",
             Verb::Forget => "forget",
             Verb::Saved => "saved",
+            Verb::Import => "import",
+            Verb::Wps => "wps",
+            Verb::WpsStatus => "wps-status",
+            Verb::WpsCancel => "wps-cancel",
+            Verb::ForgetAll => "forget-all",
         }
     }
 }
@@ -313,6 +331,238 @@ pub enum ConnectResult {
     NoDevice,
 }
 
+impl ConnectResult {
+    /// A `fail` reason of the helper; `None` for a reason that is not a connection result.
+    fn from_reason(r: &str) -> Option<ConnectResult> {
+        match r {
+            "auth" => Some(ConnectResult::Auth),
+            "range" => Some(ConnectResult::Range),
+            "timeout" => Some(ConnectResult::Timeout),
+            "nodevice" => Some(ConnectResult::NoDevice),
+            _ => None,
+        }
+    }
+}
+
+// ---- networks written on the card ----------------------------------------------------------
+
+/// Why a card file was refused (it stays on the card, the panel says why).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardFileError {
+    /// A password out of the rule ([`valid_psk`]): "8 to 63 ordinary characters".
+    Password,
+    /// A name line with no name, or one longer than [`SSID_MAX`] bytes.
+    Name,
+    /// Anything else the helper says (it could not save the network, for example).
+    Other(String),
+}
+
+impl CardFileError {
+    fn parse(s: &str) -> CardFileError {
+        match s {
+            "password" => CardFileError::Password,
+            "name" => CardFileError::Name,
+            o => CardFileError::Other(o.to_string()),
+        }
+    }
+}
+
+/// One network of a card file.
+#[derive(Debug)]
+pub struct CardNet {
+    pub ssid: Vec<u8>,
+    /// `None`: an open network.
+    pub psk: Option<Secret>,
+}
+
+/// The keys of a name line and of a password line, in English, Portuguese and Spanish (any
+/// case), as the helper takes them.
+pub const CARD_NAME_KEYS: [&str; 7] = ["name", "ssid", "network", "nome", "rede", "nombre", "red"];
+pub const CARD_PSK_KEYS: [&str; 8] = ["password", "pass", "psk", "key", "senha", "contraseña", "contrasena", "clave"];
+
+/// The card file format of the 6.1 revision, the same rules as `lume-netd` (which is what
+/// reads the card on the console; this copy serves the fake and documents the format):
+/// lines `key = value` or `key: value` (the first `=` or `:` splits), keys of
+/// [`CARD_NAME_KEYS`] and [`CARD_PSK_KEYS`], spaces and tabs trimmed, one pair of quotes
+/// removed, UTF-8 with or without BOM, CRLF or LF, `#` lines, lines without a separator and
+/// other keys ignored. Each name line starts a network; a password line belongs to the network
+/// above it (the last one counts; one before the first name goes to the first network); no
+/// password line = an open network. An empty list: not a network file (no name line), left
+/// alone. The first bad network refuses the whole file.
+pub fn parse_card_file(text: &[u8]) -> std::result::Result<Vec<CardNet>, CardFileError> {
+    fn trim(mut s: &[u8]) -> &[u8] {
+        while let [b' ' | b'\t', rest @ ..] = s {
+            s = rest;
+        }
+        while let [rest @ .., b' ' | b'\t'] = s {
+            s = rest;
+        }
+        s
+    }
+    fn unquote(s: &[u8]) -> &[u8] {
+        match s {
+            [b'"', mid @ .., b'"'] | [b'\'', mid @ .., b'\''] => mid,
+            _ => s,
+        }
+    }
+    struct Cur {
+        name: Vec<u8>,
+        psk: Option<Vec<u8>>,
+    }
+    fn flush(cur: Option<Cur>, out: &mut Vec<CardNet>) -> std::result::Result<(), CardFileError> {
+        let Some(c) = cur else { return Ok(()) };
+        if c.name.is_empty() || c.name.len() > SSID_MAX {
+            return Err(CardFileError::Name);
+        }
+        let psk = match c.psk {
+            None => None,
+            Some(p) => {
+                let p = String::from_utf8(p).map_err(|_| CardFileError::Password)?;
+                if !valid_psk(&p) {
+                    return Err(CardFileError::Password);
+                }
+                Some(Secret::new(p))
+            }
+        };
+        out.push(CardNet { ssid: c.name, psk });
+        Ok(())
+    }
+    let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
+    let mut out = Vec::new();
+    let mut cur: Option<Cur> = None;
+    let mut pending: Option<Vec<u8>> = None;
+    for raw in text.split(|&b| b == b'\n') {
+        let line = trim(raw.strip_suffix(b"\r").unwrap_or(raw));
+        if line.is_empty() || line[0] == b'#' {
+            continue;
+        }
+        let Some(at) = line.iter().position(|&b| b == b'=' || b == b':') else { continue };
+        let key = String::from_utf8_lossy(trim(&line[..at])).to_lowercase();
+        let val = unquote(trim(&line[at + 1..])).to_vec();
+        if CARD_NAME_KEYS.contains(&key.as_str()) {
+            flush(cur.take(), &mut out)?;
+            cur = Some(Cur { name: val, psk: pending.take() });
+        } else if CARD_PSK_KEYS.contains(&key.as_str()) {
+            match cur.as_mut() {
+                Some(c) => c.psk = Some(val),
+                None => pending = Some(val),
+            }
+        }
+    }
+    flush(cur, &mut out)?;
+    Ok(out)
+}
+
+/// A card file the helper refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BadCardFile {
+    /// The file name, as UTF-8 (invalid bytes replaced), for the panel's error line.
+    pub file: String,
+    pub reason: CardFileError,
+}
+
+/// What [`Wifi::import_card`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportResult {
+    /// Networks saved from the card (their files left the card).
+    pub added: Vec<Vec<u8>>,
+    /// Files that stay on the card, with the reason.
+    pub bad: Vec<BadCardFile>,
+    /// The imported network that connected (it replaces the one that was connected).
+    pub connected: Option<Vec<u8>>,
+    /// Imported networks in range that did not connect (they stay saved): `Auth` is the
+    /// "wrong password" of the panel.
+    pub failed: Vec<(Vec<u8>, ConnectResult)>,
+}
+
+impl ImportResult {
+    /// The helper's lines: `added <hex>`, `bad <reason> <file name hex>`, `connected <hex>`,
+    /// `failed <hex> <reason>`.
+    pub fn parse(lines: &[String]) -> ImportResult {
+        let mut r = ImportResult::default();
+        for l in lines {
+            let f: Vec<&str> = l.split(' ').collect();
+            match f[..] {
+                ["added", h] => r.added.extend(unhex(h).filter(|s| !s.is_empty())),
+                ["bad", reason, h] => {
+                    if let Some(name) = unhex(h) {
+                        r.bad.push(BadCardFile { file: ssid_name(&name), reason: CardFileError::parse(reason) });
+                    }
+                }
+                ["connected", h] => r.connected = unhex(h).filter(|s| !s.is_empty()),
+                ["failed", h, reason] => {
+                    if let (Some(s), Some(c)) = (unhex(h), ConnectResult::from_reason(reason)) {
+                        r.failed.push((s, c));
+                    }
+                }
+                _ => {}
+            }
+        }
+        r
+    }
+
+    /// Nothing on the card: no network and no error.
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.bad.is_empty()
+    }
+}
+
+// ---- WPS -----------------------------------------------------------------------------------
+
+/// How long the helper waits for the router's button (the WPS walk time): the panel's
+/// countdown and bar.
+pub const WPS_SECONDS: u32 = 120;
+
+/// Why a WPS ended without a network.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WpsFail {
+    /// No answer from a router within [`WPS_SECONDS`].
+    Timeout,
+    /// The router refused (or two routers had the button pressed at once).
+    Refused,
+    Cancelled,
+    NoDevice,
+    /// Anything else (no supplicant, a network the console cannot use such as WEP).
+    Error,
+}
+
+/// The WPS job of the helper.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WpsState {
+    /// None since the service started.
+    Idle,
+    /// Waiting for the router: seconds left.
+    Running { left: u32 },
+    /// The router gave a network: saved like any other; `connected` when it came up.
+    Done { ssid: Vec<u8>, connected: bool },
+    Failed(WpsFail),
+}
+
+impl WpsState {
+    /// The `wps ...` line of `wps-status`.
+    pub fn parse(lines: &[String]) -> Option<WpsState> {
+        let l = lines.iter().find(|l| l.starts_with("wps "))?;
+        let f: Vec<&str> = l.split(' ').collect();
+        Some(match f[1..] {
+            ["idle"] => WpsState::Idle,
+            ["running", left] => WpsState::Running { left: left.parse().ok()? },
+            ["ok", h, c] => WpsState::Done { ssid: unhex(h).filter(|s| !s.is_empty())?, connected: c == "1" },
+            ["fail", r] => WpsState::Failed(match r {
+                "timeout" => WpsFail::Timeout,
+                "refused" => WpsFail::Refused,
+                "cancelled" => WpsFail::Cancelled,
+                "nodevice" => WpsFail::NoDevice,
+                _ => WpsFail::Error,
+            }),
+            _ => return None,
+        })
+    }
+
+    pub fn running(&self) -> bool {
+        matches!(self, WpsState::Running { .. })
+    }
+}
+
 #[derive(Debug)]
 pub enum WifiError {
     /// No request folder: the service is not running.
@@ -354,6 +604,48 @@ pub trait Wifi: Send + Sync {
     fn connect(&self, ssid: &[u8], psk: Option<Secret>) -> Result<ConnectResult>;
     fn disconnect(&self) -> Result<()>;
     fn forget(&self, ssid: &[u8]) -> Result<()>;
+    /// Reads the network files of the card: saves the good ones (their files leave the card),
+    /// reports the bad ones (they stay) and connects the first imported network in range, even
+    /// over the connected one. Up to [`Timeouts::import`].
+    fn import_card(&self) -> Result<ImportResult>;
+    /// Starts the WPS and returns at once: `Running` (also when one was running already) or
+    /// `Failed(NoDevice)`. Follow it with [`Wifi::wps_status`] (or use [`wps_run`]).
+    fn wps_start(&self) -> Result<WpsState>;
+    fn wps_status(&self) -> Result<WpsState>;
+    /// Stops a running WPS (its status turns `Failed(Cancelled)`); nothing when none runs.
+    fn wps_cancel(&self) -> Result<()>;
+    /// Every saved network, on the card and in NetworkManager (the Wi-Fi disconnects); the
+    /// number of networks the card held.
+    fn forget_all(&self) -> Result<u32>;
+}
+
+/// The whole WPS in one call, for a thread of the panel: starts it, polls the status every
+/// `poll`, gives `tick` the seconds left (the countdown and the bar), cancels when `cancel`
+/// turns true, and returns the end state. Bounded: past [`WPS_SECONDS`] and a margin with no
+/// end from the helper it cancels and returns `Failed(Timeout)`.
+pub fn wps_run(w: &dyn Wifi, cancel: &AtomicBool, poll: Duration, tick: &mut dyn FnMut(u32)) -> Result<WpsState> {
+    let mut st = w.wps_start()?;
+    let deadline = Instant::now() + Duration::from_secs(u64::from(WPS_SECONDS) + 30);
+    loop {
+        match st {
+            WpsState::Running { left } => tick(left),
+            WpsState::Idle => return Ok(WpsState::Failed(WpsFail::Error)),
+            end => return Ok(end),
+        }
+        let user = cancel.load(Ordering::Relaxed);
+        if user || Instant::now() >= deadline {
+            // the helper stops the job within about a second and waits for it
+            w.wps_cancel()?;
+            return Ok(match w.wps_status()? {
+                // a network that came in just before the cancel is kept
+                done @ WpsState::Done { .. } => done,
+                _ if user => WpsState::Failed(WpsFail::Cancelled),
+                _ => WpsState::Failed(WpsFail::Timeout),
+            });
+        }
+        thread::sleep(poll);
+        st = w.wps_status()?;
+    }
 }
 
 /// Runs `f` in its own thread: the render loop polls the receiver (`try_recv`) and never
@@ -385,11 +677,18 @@ pub struct Timeouts {
     pub scan: Duration,
     /// The helper lets NetworkManager try for 30 s.
     pub connect: Duration,
+    /// The card files, then up to two connection tries of 30 s.
+    pub import: Duration,
 }
 
 impl Default for Timeouts {
     fn default() -> Timeouts {
-        Timeouts { quick: Duration::from_secs(10), scan: Duration::from_secs(25), connect: Duration::from_secs(45) }
+        Timeouts {
+            quick: Duration::from_secs(10),
+            scan: Duration::from_secs(25),
+            connect: Duration::from_secs(45),
+            import: Duration::from_secs(80),
+        }
     }
 }
 
@@ -496,13 +795,7 @@ impl Wifi for Client {
         let req = Request { verb: Verb::Connect, ssid: Some(ssid.to_vec()), psk };
         match self.call(&req, self.timeouts.connect)? {
             Reply::Ok(_) => Ok(ConnectResult::Ok),
-            Reply::Fail(r) => match r.as_str() {
-                "auth" => Ok(ConnectResult::Auth),
-                "range" => Ok(ConnectResult::Range),
-                "timeout" => Ok(ConnectResult::Timeout),
-                "nodevice" => Ok(ConnectResult::NoDevice),
-                _ => Err(WifiError::Refused(r)),
-            },
+            Reply::Fail(r) => ConnectResult::from_reason(&r).ok_or(WifiError::Refused(r)),
         }
     }
 
@@ -513,6 +806,32 @@ impl Wifi for Client {
     fn forget(&self, ssid: &[u8]) -> Result<()> {
         let req = Request { verb: Verb::Forget, ssid: Some(ssid.to_vec()), psk: None };
         self.ok(&req, self.timeouts.quick).map(|_| ())
+    }
+
+    fn import_card(&self) -> Result<ImportResult> {
+        Ok(ImportResult::parse(&self.ok(&Request::new(Verb::Import), self.timeouts.import)?))
+    }
+
+    fn wps_start(&self) -> Result<WpsState> {
+        match self.call(&Request::new(Verb::Wps), self.timeouts.quick)? {
+            Reply::Ok(_) => Ok(WpsState::Running { left: WPS_SECONDS }),
+            Reply::Fail(r) if r == "nodevice" => Ok(WpsState::Failed(WpsFail::NoDevice)),
+            Reply::Fail(r) => Err(WifiError::Refused(r)),
+        }
+    }
+
+    fn wps_status(&self) -> Result<WpsState> {
+        let lines = self.ok(&Request::new(Verb::WpsStatus), self.timeouts.quick)?;
+        WpsState::parse(&lines).ok_or_else(|| WifiError::Refused("unreadable answer".into()))
+    }
+
+    fn wps_cancel(&self) -> Result<()> {
+        self.ok(&Request::new(Verb::WpsCancel), self.timeouts.quick).map(|_| ())
+    }
+
+    fn forget_all(&self) -> Result<u32> {
+        let lines = self.ok(&Request::new(Verb::ForgetAll), self.timeouts.quick)?;
+        Ok(lines.iter().find_map(|l| l.strip_prefix("forgot ")?.parse().ok()).unwrap_or(0))
     }
 }
 
@@ -538,6 +857,22 @@ pub struct FakeState {
     pub nets: Vec<FakeNet>,
     /// Every call, in order, without passwords (for the tests).
     pub calls: Vec<String>,
+    /// The files of `ROMS/system/network/` (name, bytes), for [`Wifi::import_card`].
+    pub card: Vec<(String, Vec<u8>)>,
+    /// What the router does on the next WPS (the prototype's `sim.wps`).
+    pub wps_outcome: FakeWps,
+    pub wps: WpsState,
+    /// Status polls left before a running WPS ends (one "running" answer by default).
+    pub wps_polls: u32,
+}
+
+/// The router of the fake WPS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FakeWps {
+    /// Gives this network (made up, out of the list, when unknown).
+    Ok(String),
+    Timeout,
+    Refused,
 }
 
 /// The fake: the prototype's simulated backend (`WIFI_SIM` in `system.js`), with no delay.
@@ -567,6 +902,10 @@ impl Fake {
                 n("Escritorio", 0, Some("office-saved"), true, "10.1.0.9"),
             ],
             calls: Vec::new(),
+            card: Vec::new(),
+            wps_outcome: FakeWps::Ok("Cafe_5G".into()),
+            wps: WpsState::Idle,
+            wps_polls: 1,
         }))
     }
 
@@ -676,6 +1015,117 @@ impl Wifi for Fake {
             }
         });
         Ok(())
+    }
+
+    fn import_card(&self) -> Result<ImportResult> {
+        Ok(self.with("import", |s| {
+            let mut r = ImportResult::default();
+            let mut kept = Vec::new();
+            // the password each imported network was given in its file
+            let mut given: Vec<(Vec<u8>, Option<Secret>)> = Vec::new();
+            for (name, bytes) in std::mem::take(&mut s.card) {
+                if !name.to_ascii_lowercase().ends_with(".txt") {
+                    kept.push((name, bytes));
+                    continue;
+                }
+                match parse_card_file(&bytes) {
+                    Err(reason) => {
+                        r.bad.push(BadCardFile { file: name.clone(), reason });
+                        kept.push((name, bytes));
+                    }
+                    Ok(nets) if nets.is_empty() => kept.push((name, bytes)),
+                    Ok(nets) => {
+                        for n in nets {
+                            let ssid = ssid_name(&n.ssid);
+                            let key = n.psk.as_ref().map(|p| p.expose().to_string());
+                            match s.nets.iter_mut().find(|f| f.ssid == ssid) {
+                                Some(f) => f.saved = true,
+                                None => s.nets.push(FakeNet { ssid: ssid.clone(), signal: 0, key, saved: true, ip: "10.9.9.9".into() }),
+                            }
+                            if !r.added.contains(&n.ssid) {
+                                r.added.push(n.ssid.clone());
+                            }
+                            given.retain(|(g, _)| *g != n.ssid);
+                            given.push((n.ssid, n.psk));
+                        }
+                    }
+                }
+            }
+            s.card = kept;
+            // the first imported network in range, over the connected one; the fake only
+            // knows the router's password, so a file with another one fails as Auth
+            if s.on && s.device {
+                for (ssid, psk) in &given {
+                    let Some(n) = s.nets.iter().find(|n| n.ssid.as_bytes() == ssid.as_slice() && n.signal > 0) else { continue };
+                    if n.key.is_none() || n.key.as_deref() == psk.as_ref().map(Secret::expose) {
+                        s.conn = Some(n.ssid.clone());
+                        r.connected = Some(ssid.clone());
+                        break;
+                    }
+                    r.failed.push((ssid.clone(), ConnectResult::Auth));
+                }
+            }
+            r
+        }))
+    }
+
+    fn wps_start(&self) -> Result<WpsState> {
+        Ok(self.with("wps", |s| {
+            if !s.device {
+                return WpsState::Failed(WpsFail::NoDevice);
+            }
+            if !s.wps.running() {
+                s.wps = WpsState::Running { left: WPS_SECONDS };
+                s.wps_polls = s.wps_polls.max(1);
+            }
+            s.wps.clone()
+        }))
+    }
+
+    fn wps_status(&self) -> Result<WpsState> {
+        Ok(self.with("wps-status", |s| {
+            if let WpsState::Running { left } = s.wps {
+                if s.wps_polls > 0 {
+                    s.wps_polls -= 1;
+                    s.wps = WpsState::Running { left: left.saturating_sub(6) };
+                    return s.wps.clone();
+                }
+                s.wps = match s.wps_outcome.clone() {
+                    FakeWps::Ok(name) => {
+                        match s.nets.iter_mut().find(|n| n.ssid == name) {
+                            Some(n) => n.saved = true,
+                            None => s.nets.push(FakeNet { ssid: name.clone(), signal: 60, key: None, saved: true, ip: "10.9.9.10".into() }),
+                        }
+                        s.conn = Some(name.clone());
+                        WpsState::Done { ssid: name.into_bytes(), connected: true }
+                    }
+                    FakeWps::Timeout => WpsState::Failed(WpsFail::Timeout),
+                    FakeWps::Refused => WpsState::Failed(WpsFail::Refused),
+                };
+            }
+            s.wps.clone()
+        }))
+    }
+
+    fn wps_cancel(&self) -> Result<()> {
+        self.with("wps-cancel", |s| {
+            if s.wps.running() {
+                s.wps = WpsState::Failed(WpsFail::Cancelled);
+            }
+        });
+        Ok(())
+    }
+
+    fn forget_all(&self) -> Result<u32> {
+        Ok(self.with("forget-all", |s| {
+            let mut n = 0;
+            for net in s.nets.iter_mut().filter(|n| n.saved) {
+                net.saved = false;
+                n += 1;
+            }
+            s.conn = None;
+            n
+        }))
     }
 }
 
@@ -887,5 +1337,210 @@ mod tests {
         assert_eq!(f.connect(b"Casa", None).unwrap(), ConnectResult::NoDevice);
         // the call log never holds a password
         assert!(!f.0.lock().unwrap().calls.iter().any(|c| c.contains("cafe1234")));
+    }
+
+    // ---- 6.4: card files, WPS, forget all ----------------------------------------------------
+
+    fn nets(text: &[u8]) -> Vec<(String, Option<String>)> {
+        parse_card_file(text).unwrap().into_iter().map(|n| (ssid_name(&n.ssid), n.psk.map(|p| p.expose().to_string()))).collect()
+    }
+
+    #[test]
+    fn card_file_valid_with_bom_and_crlf() {
+        assert_eq!(nets(b"\xef\xbb\xbfrede = MinhaRede\r\nsenha = minhasenha\r\n"), [("MinhaRede".into(), Some("minhasenha".into()))]);
+        assert_eq!(nets(b"name: Home\npassword: 12345678"), [("Home".into(), Some("12345678".into()))]);
+        assert_eq!(nets("NOMBRE = Casa\nContraseña = clave-1234\n".as_bytes()), [("Casa".into(), Some("clave-1234".into()))]);
+        assert_eq!(nets("red=Casa\nCONTRASEÑA=clave-1234".as_bytes()), [("Casa".into(), Some("clave-1234".into()))]);
+    }
+
+    #[test]
+    fn card_file_open_several_quotes_and_order() {
+        let text = b"# my networks\n\tName: \"Two Words \"\nPassword: 'pw with spaces'\njust a line\n\nSSID=OpenOne\npass = early=pass:1\nnetwork = Early\n";
+        assert_eq!(
+            nets(text),
+            [
+                ("Two Words ".into(), Some("pw with spaces".into())),
+                ("OpenOne".into(), Some("early=pass:1".into())),
+                ("Early".into(), None),
+            ]
+        );
+        // a password before the first name goes to the first network; the last one counts
+        assert_eq!(nets(b"key = first-pass\nssid = A\nkey = second-pass\n"), [("A".into(), Some("second-pass".into()))]);
+        // a lone quote stays
+        assert_eq!(nets(b"rede = \"\n"), [("\"".into(), None)]);
+    }
+
+    #[test]
+    fn card_file_refused_or_not_a_network_file() {
+        assert_eq!(parse_card_file(b"red = Vizinho\nclave = 1234\n").unwrap_err(), CardFileError::Password);
+        assert_eq!(parse_card_file(b"rede = X\nsenha =\n").unwrap_err(), CardFileError::Password);
+        assert_eq!(parse_card_file("rede = X\nsenha = senha-ção-123\n".as_bytes()).unwrap_err(), CardFileError::Password);
+        assert_eq!(parse_card_file(format!("ssid = {}\n", "a".repeat(33)).as_bytes()).unwrap_err(), CardFileError::Name);
+        assert_eq!(parse_card_file(b"nome =\nsenha = 12345678\n").unwrap_err(), CardFileError::Name);
+        // one bad network refuses the file
+        assert_eq!(parse_card_file(b"rede = Good\nsenha = 12345678\nrede = Bad\nsenha = 1\n").unwrap_err(), CardFileError::Password);
+        // no name line: not a network file
+        assert!(parse_card_file(b"hello: world\npassword = notanetwork\n").unwrap().is_empty());
+        assert!(parse_card_file(b"").unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_card_guide_is_not_a_network_file() {
+        let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-net/files/usr/share/lume/LEIA-ME-rede.txt");
+        let text = fs::read(&guide).unwrap();
+        assert!(parse_card_file(&text).unwrap().is_empty());
+        // and its three examples, without the "#", are good files
+        let s = String::from_utf8(text).unwrap();
+        let examples: Vec<&str> = s.lines().filter_map(|l| l.strip_prefix("#   ")).collect();
+        assert_eq!(examples.len(), 6);
+        for pair in examples.chunks(2) {
+            let n = nets(pair.join("\n").as_bytes());
+            assert_eq!(n.len(), 1, "{pair:?}");
+            assert!(n[0].1.is_some());
+        }
+    }
+
+    #[test]
+    fn import_and_wps_answers_parse() {
+        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let r = ImportResult::parse(&l(&[
+            "added 43617361",
+            "added 4f70656e",
+            "bad password 76697a696e686f2e747874",
+            "bad name 6c6f6e672e747874",
+            "bad save 782e747874",
+            "connected 43617361",
+            "failed 4f70656e auth",
+            "added zz",
+            "garbage",
+        ]));
+        assert_eq!(r.added, [b"Casa".to_vec(), b"Open".to_vec()]);
+        assert_eq!(
+            r.bad,
+            [
+                BadCardFile { file: "vizinho.txt".into(), reason: CardFileError::Password },
+                BadCardFile { file: "long.txt".into(), reason: CardFileError::Name },
+                BadCardFile { file: "x.txt".into(), reason: CardFileError::Other("save".into()) },
+            ]
+        );
+        assert_eq!(r.connected.as_deref(), Some(&b"Casa"[..]));
+        assert_eq!(r.failed, [(b"Open".to_vec(), ConnectResult::Auth)]);
+        assert!(ImportResult::parse(&[]).is_empty());
+
+        let w = |s: &str| WpsState::parse(&l(&[s]));
+        assert_eq!(w("wps idle"), Some(WpsState::Idle));
+        assert_eq!(w("wps running 87"), Some(WpsState::Running { left: 87 }));
+        assert_eq!(w("wps ok 43617361 1"), Some(WpsState::Done { ssid: b"Casa".to_vec(), connected: true }));
+        assert_eq!(w("wps ok 43617361 0"), Some(WpsState::Done { ssid: b"Casa".to_vec(), connected: false }));
+        assert_eq!(w("wps fail timeout"), Some(WpsState::Failed(WpsFail::Timeout)));
+        assert_eq!(w("wps fail refused"), Some(WpsState::Failed(WpsFail::Refused)));
+        assert_eq!(w("wps fail cancelled"), Some(WpsState::Failed(WpsFail::Cancelled)));
+        assert_eq!(w("wps fail what"), Some(WpsState::Failed(WpsFail::Error)));
+        for bad in ["wps running x", "wps ok zz 1", "wps", "other"] {
+            assert_eq!(w(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn client_new_verbs() {
+        let d = tmpdir("newverbs");
+        let h = serve(d.clone(), 6, |body| match body {
+            "verb import\n" => "ok\nadded 43617361\nbad password 612e747874\nconnected 43617361\n".into(),
+            "verb wps\n" => "ok\n".into(),
+            "verb wps-status\n" => "ok\nwps ok 43617361 1\n".into(),
+            "verb wps-cancel\n" => "ok\n".into(),
+            "verb forget-all\n" => "ok\nforgot 3\n".into(),
+            _ => "fail unknown verb\n".into(),
+        });
+        let c = client(&d);
+        let r = c.import_card().unwrap();
+        assert_eq!((r.added.len(), r.bad.len(), r.connected.is_some()), (1, 1, true));
+        assert_eq!(r.bad[0].file, "a.txt");
+        assert_eq!(c.wps_start().unwrap(), WpsState::Running { left: WPS_SECONDS });
+        assert_eq!(c.wps_status().unwrap(), WpsState::Done { ssid: b"Casa".to_vec(), connected: true });
+        c.wps_cancel().unwrap();
+        assert_eq!(c.forget_all().unwrap(), 3);
+        assert!(c.saved().is_err());
+        let seen = h.join().unwrap();
+        let bodies: Vec<_> = seen.iter().map(|(b, _)| b.as_str()).collect();
+        assert_eq!(bodies, ["verb import\n", "verb wps\n", "verb wps-status\n", "verb wps-cancel\n", "verb forget-all\n", "verb saved\n"]);
+        let _ = fs::remove_dir_all(&d);
+
+        let d = tmpdir("wpsnodev");
+        let h = serve(d.clone(), 1, |_| "fail nodevice\n".into());
+        assert_eq!(client(&d).wps_start().unwrap(), WpsState::Failed(WpsFail::NoDevice));
+        h.join().unwrap();
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fake_imports_the_card() {
+        let f = Fake::prototype();
+        f.0.lock().unwrap().card = vec![
+            ("cafe.txt".into(), b"rede = Cafe_5G\nsenha = cafe1234\n".to_vec()),
+            ("vizinho.txt".into(), b"rede = Vizinho\nsenha = 123\n".to_vec()),
+            ("LEIA-ME.txt".into(), b"# rede = Exemplo\n".to_vec()),
+            ("abc123.wifi".into(), b"ssid 61\n".to_vec()),
+        ];
+        let r = f.import_card().unwrap();
+        assert_eq!(r.added, [b"Cafe_5G".to_vec()]);
+        assert_eq!(r.bad, [BadCardFile { file: "vizinho.txt".into(), reason: CardFileError::Password }]);
+        // it connects over "Casa"
+        assert_eq!(r.connected.as_deref(), Some(&b"Cafe_5G"[..]));
+        assert_eq!(f.status().unwrap().ssid.as_deref(), Some(&b"Cafe_5G"[..]));
+        assert!(f.saved().unwrap().contains(&b"Cafe_5G".to_vec()));
+        let left: Vec<_> = f.0.lock().unwrap().card.iter().map(|(n, _)| n.clone()).collect();
+        assert_eq!(left, ["vizinho.txt", "LEIA-ME.txt", "abc123.wifi"]);
+        // a wrong password in the file: saved, the connection fails as Auth
+        f.0.lock().unwrap().card = vec![("v.txt".into(), b"red = Vizinho\nclave = not-the-one\n".to_vec())];
+        let r = f.import_card().unwrap();
+        assert_eq!((r.added.len(), r.connected.clone(), r.failed.clone()), (1, None, vec![(b"Vizinho".to_vec(), ConnectResult::Auth)]));
+        assert!(f.import_card().unwrap().is_empty());
+        assert!(!f.0.lock().unwrap().calls.iter().any(|c| c.contains("cafe1234") || c.contains("not-the-one")));
+    }
+
+    #[test]
+    fn fake_wps_outcomes_and_wps_run() {
+        fn no_tick(_: u32) {}
+        let stop = AtomicBool::new(false);
+        let f = Fake::prototype();
+        f.0.lock().unwrap().conn = None;
+        let mut ticks = Vec::new();
+        let end = wps_run(&f, &stop, Duration::ZERO, &mut |s| ticks.push(s)).unwrap();
+        assert_eq!(end, WpsState::Done { ssid: b"Cafe_5G".to_vec(), connected: true });
+        assert_eq!(ticks, [120, 114]);
+        assert_eq!(f.status().unwrap().ssid.as_deref(), Some(&b"Cafe_5G"[..]));
+        assert!(f.saved().unwrap().contains(&b"Cafe_5G".to_vec()));
+
+        f.0.lock().unwrap().wps_outcome = FakeWps::Timeout;
+        assert_eq!(wps_run(&f, &stop, Duration::ZERO, &mut no_tick).unwrap(), WpsState::Failed(WpsFail::Timeout));
+        f.0.lock().unwrap().wps_outcome = FakeWps::Refused;
+        assert_eq!(wps_run(&f, &stop, Duration::ZERO, &mut no_tick).unwrap(), WpsState::Failed(WpsFail::Refused));
+
+        // cancelled by the user while it waits
+        f.0.lock().unwrap().wps_polls = 1000;
+        let stop = AtomicBool::new(false);
+        let mut n = 0;
+        let end = wps_run(&f, &stop, Duration::ZERO, &mut |_| {
+            n += 1;
+            if n == 3 {
+                stop.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert_eq!(end, WpsState::Failed(WpsFail::Cancelled));
+        assert!(f.0.lock().unwrap().calls.contains(&"wps-cancel".to_string()));
+
+        f.0.lock().unwrap().device = false;
+        assert_eq!(wps_run(&f, &stop, Duration::ZERO, &mut no_tick).unwrap(), WpsState::Failed(WpsFail::NoDevice));
+    }
+
+    #[test]
+    fn fake_forgets_all() {
+        let f = Fake::prototype();
+        assert_eq!(f.forget_all().unwrap(), 2);
+        assert!(f.saved().unwrap().is_empty());
+        assert_eq!(f.status().unwrap().ssid, None);
+        assert_eq!(f.forget_all().unwrap(), 0);
     }
 }
