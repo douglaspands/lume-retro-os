@@ -92,6 +92,8 @@ PGO_DIR = APORTS / "_pgo"
 PGO_PROFILES: dict[str, tuple[str, ...]] = {
     # GA36, 2026-12-07: libretro-fbneo-pgogen-lume on arcade games #1-#3 of the test set
     "libretro-fbneo": ("armv7",),
+    # GA36, 2026-12-11: libretro-mame2003-plus-pgogen-lume on arcade games #5-#7
+    "libretro-mame2003-plus": ("armv7",),
 }
 PGO_FLAGS = ("-fprofile-partial-training -fprofile-correction -Wno-missing-profile")
 # The training builds (`-pgogen-lume`): the same flags as every _lume build of abuild plus the
