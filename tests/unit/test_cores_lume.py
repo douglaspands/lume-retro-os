@@ -71,7 +71,8 @@ def test_every_core_of_the_image_has_a_lume_build():
              if p.startswith("libretro-") and p != "libretro-core-info"]
     # each core of the image in one build only: the upstream one or its adopted _lume (Stella
     # has both, the upstream one as the alternative core until the A/B of 16.4)
-    bases = [p.removesuffix("-lume") for p in image]
+    # (an adopted PGO build, -pgo-lume, counts as a build of its upstream core too)
+    bases = [p.removesuffix("-lume").removesuffix("-pgo") for p in image]
     assert sorted(b for b in set(bases) if bases.count(b) > 1) == sorted(cl.UPSTREAM_ALSO_IN_IMAGE)
     assert set(bases) <= {v.upstream for v in PLAIN}
     assert {p for p in image if p.endswith("-lume")} == set(cl.ADOPTED)
@@ -227,9 +228,17 @@ def test_pgo_variants_only_for_the_cores_with_a_profile():
     from lume_tool.packages import is_test_only
     for v in PGO:
         assert v.package == v.upstream + "-pgo-lume" and not v.lto and not v.cyclone
-        # out of every image build until the A/B adopts it (only `lume pkg` builds it)
-        assert is_test_only(cl.target_path(v))
-        assert _arch(cl.target_path(v).read_text()) == " ".join(cl.PGO_PROFILES[v.upstream])
+        text = cl.target_path(v).read_text()
+        if v.package in cl.ADOPTED:
+            # adopted: in the image, every architecture of the upstream (the ones without a
+            # profile build the plain _lume flags)
+            assert not is_test_only(cl.target_path(v))
+            assert _arch(text) == _arch(cl.upstream_path(v.upstream).read_text())
+        else:
+            # out of every image build until the A/B adopts it (only `lume pkg` builds it)
+            assert is_test_only(cl.target_path(v))
+            assert _arch(text) == " ".join(cl.PGO_PROFILES[v.upstream])
+        assert f'_lume_pgo_arches="{" ".join(cl.PGO_PROFILES[v.upstream])}"' in text
         for name in _pgo_files(v):
             # one top folder pgo-profile-<arch>/ of .gcda files named relative to the build
             # folder (no absolute, mangled build path left in them)

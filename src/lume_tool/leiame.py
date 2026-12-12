@@ -41,6 +41,8 @@ Sistemas
 
 # Romset accepted by each alternative core offered in the arcade folders.
 _ALT_ROMSET = {"fbneo": "FBNeo, da versão do core da imagem",
+               # the same FBNeo built with PGO (lume-gpu 5.8): the same romset
+               "fbneo_pgo_lume": "FBNeo, da versão do core da imagem",
                "mame2003_plus": "MAME 2003-Plus"}
 
 
@@ -62,6 +64,12 @@ def render(cat: dict | None = None) -> str:
             out.append(f"  Romset: {s['romset']}.\n")
             out.append("  Use o arquivo .zip do jogo sem descompactar, com o nome original.\n")
             for alt in s["alt_cores"]:
+                if s["romset"].startswith(_ALT_ROMSET[alt].split(",")[0]):
+                    # the same romset (the PGO build of the system's own core)
+                    out.append(
+                        f"  Core alternativo: {alt} (escolha no menu do RetroArch). Usa o\n"
+                        f"  mesmo romset.\n")
+                    continue
                 out.append(
                     f"  Core alternativo: {alt} (escolha no menu do RetroArch). Ele usa\n"
                     f"  outro romset ({_ALT_ROMSET[alt]}): um jogo que abre num core pode\n"

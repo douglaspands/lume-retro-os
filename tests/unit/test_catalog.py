@@ -58,11 +58,12 @@ def test_systems_match_design_table():
         assert catalog.default_core(by_id["sega32x"], arch) == "picodrive_lume"
     assert by_id["sega32x"]["alt_cores"] == ["picodrive"]
     # CPS-1, CPS-2, Neo Geo: the full FB Alpha 2012 (as fast as the per-board cuts on the GA36,
-    # game-experience-tuning 10.5), fbneo as the only alternative; the cuts left the catalog
+    # game-experience-tuning 10.5), fbneo as the alternative, its PGO build first (lume-gpu 5.8,
+    # the user, 2026-12-07); the cuts left the catalog
     for sid in ("cps1", "cps2", "neogeo"):
         assert by_id[sid]["extensions"] == ["zip"]
         assert by_id[sid]["core_by_arch"] == {}
-        assert by_id[sid]["alt_cores"] == ["fbneo"]
+        assert by_id[sid]["alt_cores"] == ["fbneo_pgo_lume", "fbneo"]
         assert by_id[sid]["romset"] == "FB Alpha v0.2.97.29"
         for arch in ("x86_64", "aarch64", "armv7"):
             assert catalog.default_core(by_id[sid], arch) == "fbalpha2012"
@@ -74,10 +75,14 @@ def test_systems_match_design_table():
     # only the arcade systems carry a romset
     assert {s["id"] for s in CAT["systems"] if s["romset"]} == {
         "arcade", "cps1", "cps2", "cps3", "neogeo"}
-    # CPS-3 (game-experience-tuning D8): fbneo, the FBNeo romset, no alternative, no per-arch core
+    # CPS-3 (game-experience-tuning D8): fbneo, the FBNeo romset, its PGO build as the
+    # alternative (lume-gpu 5.8), no per-arch core
     cps3 = by_id["cps3"]
     assert (cps3["name"], cps3["abbr"], cps3["extensions"]) == ("CPS-3", "CPS3", ["zip"])
-    assert cps3["core"] == "fbneo" and cps3["alt_cores"] == [] and cps3["core_by_arch"] == {}
+    assert cps3["core"] == "fbneo" and cps3["alt_cores"] == ["fbneo_pgo_lume"]
+    assert cps3["core_by_arch"] == {}
+    assert CAT["cores"]["fbneo_pgo_lume"] == {
+        "package": "libretro-fbneo-pgo-lume", "file": "fbneo_pgo_lume_libretro.so"}
     assert cps3["romset"].startswith("FBNeo")
     # TurboGrafx-16 and -CD (D8): mednafen_pce_fast on every console, extensions from the core
     # .info (pce|cue|ccd|chd|toc|m3u split between HuCard and CD), syscard3.pce required on CD.
@@ -122,7 +127,7 @@ def test_systems_match_design_table():
     # the single card. mame2000 left the catalog
     for arch in ("x86_64", "aarch64", "armv7"):
         assert catalog.default_core(by_id["arcade"], arch) == "fbalpha2012"
-    assert by_id["arcade"]["alt_cores"] == ["mame2003_plus", "fbneo"]
+    assert by_id["arcade"]["alt_cores"] == ["mame2003_plus", "fbneo_pgo_lume", "fbneo"]
     assert "mame2000" not in CAT["cores"]
     assert by_id["psx"]["bios"][0]["files"] == [
         "scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin"]

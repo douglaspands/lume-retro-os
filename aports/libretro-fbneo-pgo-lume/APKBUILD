@@ -15,7 +15,7 @@ pkgrel=0
 _commit="77016b4dff6c76beba08d24ea1c61ed2750bc0a7"
 pkgdesc="FinalBurn Neo, an Emulator for Arcade Games & Select Consoles (Lume, PGO build)"
 url="https://github.com/libretro/FBNeo"
-arch="armv7"
+arch="all"
 license="custom"
 makedepends="linux-headers libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/FBNeo/archive/$_commit.tar.gz
@@ -43,12 +43,14 @@ armv7) _lume_flags="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" ;;
 aarch64) _lume_flags="-mcpu=cortex-a35" ;;
 *) _lume_flags="" ;;
 esac
-# a test package until the A/B adopts it: no image build compiles it, only `lume pkg`
-_lume_test_only=1
 # the PGO variant (lume-gpu 5.8): the profile of training runs on the console, unpacked by
 # abuild from its pinned source; -fprofile-prefix-path makes its names relative to the build
-# folder, whatever that folder is
-_lume_flags="$_lume_flags -fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-prefix-path=$builddir -fprofile-partial-training -fprofile-correction -Wno-missing-profile"
+# folder, whatever that folder is. An architecture without a profile yet builds the plain _lume
+# flags (an adopted core ships on both consoles, its profile trained on each in turn)
+_lume_pgo_arches="armv7"
+case " $_lume_pgo_arches " in
+*" $CARCH "*) _lume_flags="$_lume_flags -fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-prefix-path=$builddir -fprofile-partial-training -fprofile-correction -Wno-missing-profile" ;;
+esac
 
 build() {
 	# the flags go last in the CFLAGS/CXXFLAGS of the environment, which every Makefile of this
@@ -62,9 +64,13 @@ build() {
 		# the link, which would otherwise fall back to the distro default (armv7: no NEON)
 		export LDFLAGS="$LDFLAGS $_lume_flags"
 	fi
-	# the profile is there (an empty one would build without it, silently)
-	ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
-		|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; }
+	# the profile is there for the architectures that have one (an empty one would build
+	# without it, silently)
+	case " $_lume_pgo_arches " in
+	*" $CARCH "*)
+		ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
+			|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; } ;;
+	esac
 	_upstream_build
 }
 

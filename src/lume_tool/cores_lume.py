@@ -222,12 +222,18 @@ ADOPTED = (
     # from 38.7% to full speed, GBA at full speed on 600 MHz instead of 874
     "libretro-picodrive-lume",
     "libretro-gpsp-lume",
+    # fbneo with PGO (lume-gpu 5.8, the user, 2026-12-07): +7% and +2% on the two GA36 arcade
+    # games that still hit the CPU limit; armv7 has the profile, aarch64 builds the plain _lume
+    # flags until the R36S training
+    "libretro-fbneo-pgo-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
 # system in the catalog (Stella, until the A/B of 16.4; picodrive, also the alternative of the
-# Sega 8/16-bit systems; gpsp, the fallback of the recompiler build)
-UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive", "libretro-gpsp")
+# Sega 8/16-bit systems; gpsp, the fallback of the recompiler build; fbneo, the CPS-3 default
+# and the alternative of the PGO build)
+UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive", "libretro-gpsp",
+                          "libretro-fbneo")
 
 
 @dataclass(frozen=True)
@@ -302,7 +308,10 @@ def variant_arch(v: Variant, text: str) -> str | None:
     if v.lto:
         return lto_arch(text)
     if v.pgo:
-        return " ".join(PGO_PROFILES[v.upstream])
+        # adopted: every architecture of the upstream, like the plain _lume build (one without a
+        # profile builds the plain _lume flags, the vm's x86_64 the upstream build); under
+        # measurement: only the architectures with a profile
+        return v.arch if v.package in ADOPTED else " ".join(PGO_PROFILES[v.upstream])
     if v.pgo_gen:
         return " ".join(PGO_TRAIN[v.upstream])
     return v.arch
@@ -413,12 +422,18 @@ _LTO = '''# the LTO variant (lume-gpu 5.2): link-time optimisation on top of the
 _lume_flags="$_lume_flags @LTO_FLAGS@"
 '''
 
-_PGO = '''# a test package until the A/B adopts it: no image build compiles it, only `lume pkg`
+_PGO_TEST_ONLY = '''# a test package until the A/B adopts it: no image build compiles it, only `lume pkg`
 _lume_test_only=1
-# the PGO variant (lume-gpu 5.8): the profile of training runs on the console, unpacked by
+'''
+
+_PGO = '''# the PGO variant (lume-gpu 5.8): the profile of training runs on the console, unpacked by
 # abuild from its pinned source; -fprofile-prefix-path makes its names relative to the build
-# folder, whatever that folder is
-_lume_flags="$_lume_flags -fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-prefix-path=$builddir @PGO_FLAGS@"
+# folder, whatever that folder is. An architecture without a profile yet builds the plain _lume
+# flags (an adopted core ships on both consoles, its profile trained on each in turn)
+_lume_pgo_arches="@PGO_ARCHES@"
+case " $_lume_pgo_arches " in
+*" $CARCH "*) _lume_flags="$_lume_flags -fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-prefix-path=$builddir @PGO_FLAGS@" ;;
+esac
 '''
 
 _PGO_GEN = '''# a test package (never in an image): the instrumented build for the training runs
@@ -429,9 +444,13 @@ _lume_test_only=1
 _lume_flags="$_lume_flags -fprofile-generate=@DIR@ -fprofile-update=prefer-atomic -fprofile-prefix-path=$builddir"
 '''
 
-_PGO_BUILD = r'''	# the profile is there (an empty one would build without it, silently)
-	ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
-		|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; }
+_PGO_BUILD = r'''	# the profile is there for the architectures that have one (an empty one would build
+	# without it, silently)
+	case " $_lume_pgo_arches " in
+	*" $CARCH "*)
+		ls "$srcdir/pgo-profile-$CARCH"/*.gcda >/dev/null 2>&1 \
+			|| { error "no profile in $srcdir/pgo-profile-$CARCH"; return 1; } ;;
+	esac
 	_upstream_build
 '''
 
@@ -483,7 +502,9 @@ def _wrapper(v: Variant, text: str) -> str:
         ("@CORE@", core_id(text)), ("@ID@", lume_id(v)), ("@LABEL@", v.label),
         ("@ARMV7@", FLAGS["armv7"]), ("@AARCH64@", FLAGS["aarch64"]),
         ("@LTO@", (_LTO.replace("@LTO_FLAGS@", lto_flags(v)) if v.lto else "")
-         + (_PGO.replace("@PGO_FLAGS@", PGO_FLAGS) if v.pgo else "")
+         + ((("" if v.package in ADOPTED else _PGO_TEST_ONLY)
+             + _PGO.replace("@PGO_FLAGS@", PGO_FLAGS)
+             .replace("@PGO_ARCHES@", " ".join(PGO_PROFILES[v.upstream]))) if v.pgo else "")
          + (_PGO_GEN.replace("@DIR@", f"{PGO_CARD_DIR}/{core_id(text)}") if v.pgo_gen
             else "")),
         ("@MAKE@", _MAKE.replace("@ARGS@", v.make_args) if v.make_args

@@ -268,12 +268,18 @@ def test_slots_toml_groups():
     assert groups.group_of("busybox") == "base"
     assert groups.group_of("musl") == "base"                    # not named: the default
     # every local aport goes to a named group, but the test packages (_lume_test_only, the
-    # dEQP suites of lume-gpu 4.5): never in an image, so in no slot
+    # dEQP suites of lume-gpu 4.5, the PGO training cores of 5.8): never in an image, so never
+    # in the package list; a glob of a group (libretro-*) may still match their name, harmless
+    # since no image installs them
     from lume_tool.packages import is_test_only
 
+    image = {ln.strip() for ln in (REPO_ROOT / "rootfs/packages.txt").read_text().splitlines()
+             if ln.strip() and not ln.lstrip().startswith("#")}
     for apkbuild in sorted((REPO_ROOT / "aports").glob("*/APKBUILD")):
         if is_test_only(apkbuild):
-            assert not groups.named(apkbuild.parent.name), apkbuild.parent.name
+            assert apkbuild.parent.name not in image, apkbuild.parent.name
+            if not apkbuild.parent.name.startswith("libretro-"):
+                assert not groups.named(apkbuild.parent.name), apkbuild.parent.name
             continue
         assert groups.named(apkbuild.parent.name), apkbuild.parent.name
 

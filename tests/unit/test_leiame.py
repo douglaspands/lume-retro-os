@@ -62,7 +62,9 @@ def test_new_systems_in_leiame():
     assert "BIOS (obrigatória), em bios/, este nome: syscard3.pce" in cd
     block = _section(text, "cps3")
     assert "Romset: FBNeo" in block
-    assert "Core alternativo" not in block
+    # the only alternative is the PGO build of fbneo (lume-gpu 5.8): the same romset
+    assert "Core alternativo: fbneo_pgo_lume" in block and "mesmo romset" in block
+    assert "outro romset" not in block
 
 
 def test_n64_and_psp_in_leiame():

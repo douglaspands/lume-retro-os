@@ -194,7 +194,7 @@
       "extensions": ["zip", "7z"],
       "core": "fbalpha2012",
       "core_by_arch": {},
-      "alt_cores": ["mame2003_plus", "fbneo"],
+      "alt_cores": ["mame2003_plus", "fbneo_pgo_lume", "fbneo"],
       "emulators": [],
       "bios": [],
       "romset": "FB Alpha v0.2.97.29"
@@ -206,7 +206,7 @@
       "extensions": ["zip"],
       "core": "fbalpha2012",
       "core_by_arch": {},
-      "alt_cores": ["fbneo"],
+      "alt_cores": ["fbneo_pgo_lume", "fbneo"],
       "emulators": [],
       "bios": [],
       "romset": "FB Alpha v0.2.97.29"
@@ -218,7 +218,7 @@
       "extensions": ["zip"],
       "core": "fbalpha2012",
       "core_by_arch": {},
-      "alt_cores": ["fbneo"],
+      "alt_cores": ["fbneo_pgo_lume", "fbneo"],
       "emulators": [],
       "bios": [],
       "romset": "FB Alpha v0.2.97.29"
@@ -230,7 +230,7 @@
       "extensions": ["zip"],
       "core": "fbneo",
       "core_by_arch": {},
-      "alt_cores": [],
+      "alt_cores": ["fbneo_pgo_lume"],
       "emulators": [],
       "bios": [],
       "romset": "FBNeo (a versão do core da imagem)"
@@ -242,7 +242,7 @@
       "extensions": ["zip"],
       "core": "fbalpha2012",
       "core_by_arch": {},
-      "alt_cores": ["fbneo"],
+      "alt_cores": ["fbneo_pgo_lume", "fbneo"],
       "emulators": [],
       "bios": [
         {"files": ["neogeo.zip"],
@@ -330,6 +330,7 @@
     "gpsp": {"package": "libretro-gpsp", "file": "gpsp_libretro.so"},
     "gpsp_lume": {"package": "libretro-gpsp-lume", "file": "gpsp_lume_libretro.so"},
     "fbneo": {"package": "libretro-fbneo", "file": "fbneo_libretro.so"},
+    "fbneo_pgo_lume": {"package": "libretro-fbneo-pgo-lume", "file": "fbneo_pgo_lume_libretro.so"},
     "fbalpha2012": {"package": "libretro-fbalpha2012", "file": "fbalpha2012_libretro.so"},
     "mame2003_plus": {"package": "libretro-mame2003-plus", "file": "mame2003_plus_libretro.so"},
     "mednafen_pce_fast": {"package": "libretro-mednafen-pce-fast", "file": "mednafen_pce_fast_libretro.so"},

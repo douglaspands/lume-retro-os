@@ -154,6 +154,11 @@ libretro-picodrive-lume
 libretro-gpsp-lume
 libretro-genesis-plus-gx-lume
 libretro-pcsx-rearmed-lume
+# fbneo with PGO (lume-gpu 5.8, the user, 2026-12-07): the profile of GA36 training runs takes the
+# two arcade games still under full speed from 73.7% to 78.9% and from 79.0% to 80.9%; offered
+# before fbneo wherever fbneo is (the upstream fbneo stays, the CPS-3 default); on the R36S it is
+# the plain _lume build until its own training
+libretro-fbneo-pgo-lume
 
 # Atari 2600 (game-experience-tuning 16.3, P-132, the user, 2026-11-23): the CPU-flag build is
 # the default of the system and the upstream build the alternative, so both are in the image
