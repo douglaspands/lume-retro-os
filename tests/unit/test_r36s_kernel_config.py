@@ -80,9 +80,17 @@ def test_kernel_cmdline_and_boot_options():
     assert (tty, baud) == ("ttyS2", "1500000")  # the speed of the factory bootloader
     cmdline = re.search(r'^CONFIG_CMDLINE="(.*)"$', FRAGMENT, re.M).group(1)
     assert f"root=PARTUUID={bootarea.DISK_ID}-01" in cmdline and "rootwait" in cmdline
-    # debug serial and the panel; tty1 last becomes /dev/console
-    assert cmdline.index(f"console={tty},{baud}") < cmdline.index("console=tty1")
-    assert "quiet" not in cmdline
+    # the debug serial only (launcher-adjustments 11.2): the boot splash owns the panel
+    assert f"console={tty},{baud}" in cmdline.split()
+    assert not re.search(r"console=tty\d", cmdline)
+    assert "loglevel=6" in cmdline.split() and "quiet" not in cmdline
+    assert "fbcon=font:SUN12x22" in cmdline.split() and "vt.global_cursor_default=0" in cmdline.split()
+    for opt in ("CONFIG_FONTS", "CONFIG_FONT_SUN12x22", "CONFIG_FONT_8x16"):
+        assert _options(FRAGMENT).get(opt) == "y", opt
+    # the same command line on both consoles but for the serial
+    ga36 = re.search(r'^CONFIG_CMDLINE="(.*)"$', (REPO_ROOT / "board/ga36/kernel.config").read_text(), re.M).group(1)
+    assert [o for o in cmdline.split() if not o.startswith("console=")] == \
+        [o for o in ga36.split() if not o.startswith("console=")]
     # the initramfs log (lume-bootsel) is not rate limited
     assert "printk.devkmsg=on" in cmdline.split()
     opts = _options(FRAGMENT)
