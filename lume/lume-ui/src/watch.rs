@@ -11,7 +11,14 @@
 
 use std::path::Path;
 
-pub fn gen(dir: &Path, mut changed: impl FnMut()) {
+pub fn gen(dir: &Path, changed: impl FnMut()) {
+    files(dir, |name| name == b"GEN", changed)
+}
+
+/// The same watch for any file of `dir` that `wanted` names (written whole, renamed in or
+/// deleted): `changed` once when the watch is in place, then on each such event. The progress
+/// files of the long tasks use it too (launcher-adjustments 5.3).
+pub fn files(dir: &Path, wanted: impl Fn(&[u8]) -> bool, mut changed: impl FnMut()) {
     loop {
         if !dir.exists() {
             std::thread::sleep(std::time::Duration::from_secs(5));
@@ -22,7 +29,7 @@ pub fn gen(dir: &Path, mut changed: impl FnMut()) {
             return;
         }
         let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).unwrap();
-        if unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_DELETE_SELF) } < 0 {
+        if unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_DELETE | libc::IN_DELETE_SELF) } < 0 {
             unsafe { libc::close(fd) };
             return;
         }
@@ -43,7 +50,7 @@ pub fn gen(dir: &Path, mut changed: impl FnMut()) {
                 let name = name.split(|b| *b == 0).next().unwrap_or(&[]);
                 if mask & libc::IN_DELETE_SELF != 0 {
                     gone = true;
-                } else if name == b"GEN" {
+                } else if wanted(name) {
                     changed();
                 }
                 at += 16 + len;

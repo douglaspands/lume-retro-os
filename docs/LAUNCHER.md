@@ -1490,7 +1490,9 @@ etapas enche pelas etapas **concluídas** (etapa 2 de 3 = 1/3); `done` é cheia.
 | `load` | `lume-run`, a cada jogo | `ld_l1` no spawn; `ld_l2` quando o RetroArch responde sem conteúdo (`GET_STATUS CONTENTLESS`); `ld_l3` com o conteúdo carregado e o contador de quadros em 0; `done` no primeiro quadro (`frames>=1`, patch 0004). Pergunta a cada 50 ms, por um socket próprio, só enquanto o jogo abre; desiste em 60 s (`done`, linha `loading: no first frame within 60 s` no log do frontend). RetroArch sem o contador: `done` com o conteúdo. Runner sem porta de rede: `done` logo no spawn. Jogo que acaba antes do primeiro quadro: `fail` |
 | `exit` | `lume-run` | `ld_e1` ao pedir o fim (ou ao ver o jogo acabar), `ld_e2` antes do gancho de fim e do `syncfs`, `ld_e3` antes de abrir o launcher; quem termina é o launcher, no primeiro quadro dele (5.3). O `lume-run` apaga `load` e `exit` antigos a cada jogo |
 | `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS`; título `off1` ou `reboot1` |
-| `trim` | `card-event` (`lume-card`) | indeterminada, `text=ld_wait`, título `ld_ttrim`; `done` ou `fail` no fim. Exemplo para as outras tarefas demoradas (`fsck`, `index`, `push`, `migrate`), ligadas na 5.3 |
+| `trim` | `card-event` (`lume-card`) | indeterminada, `text=ld_wait`, título `ld_ttrim`; `done` ou `fail` no fim. Exemplo para as outras tarefas demoradas |
+| `fsck`, `push`, `migrate` | ainda ninguém no aparelho (5.3): a verificação roda no initramfs (tela do splash, 11.2), o `push` é feito pelo PC por ssh e não há migração no aparelho; o `lume-ui` já desenha qualquer uma delas quando um publicador escrever o arquivo | `fsck`: `unit=ld_part`; `push`: `bar=bytes`, `ld_pu1`..`ld_pu3`; `migrate`: `unit=ld_step` |
+| `index` | sem arquivo: o `lume-ui` lê o `lume-index --progress` que ele mesmo inicia e desenha a mesma tela | `unit=ld_folder`, uma etapa por pasta de console |
 
 **O boot não tem arquivo.** No initramfs ainda não existe `/run`, e o OpenRC monta um tmpfs novo
 sobre o `/run` da raiz, que esconderia o que fosse escrito antes. Por isso o boot não escreve
@@ -1522,3 +1524,37 @@ Nunca falham nem param a tarefa. **Rust:** `Publisher::new(&progress::dir(), "lo
 pasta), `step`, `end`, `clear`; `Reader::new(&dir, "load").poll()` devolve `Changed` só quando o
 estado mudou (a tela redesenha só nessa hora; ler o arquivo de algumas centenas de bytes no tmpfs
 a cada quadro, ou algumas vezes por segundo na barra por bytes, é o custo inteiro).
+
+## As telas de carregamento no sistema (para quem programa; `launcher-adjustments` 5.3)
+
+O desenho aprovado na 5.1 (`docs/lume-launcher/design-das-telas.md`, "Telas de carregamento") é
+feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
+
+- **`lume-core::loading`** (sem fonte e sem tela): os textos `ld_*` (e `off1`, `reboot1`) em en,
+  pt e es; `lines(&Progress, lang)` (o preenchimento da barra, o texto da etapa, o número e a
+  linha dos bytes); `layout(kind, w, h)` (os retângulos de cada tela, do CSS do protótipo, 1 em =
+  16 px a 640x480, o bloco centrado); `indet_segment` e `indet_phase` (o trecho da barra
+  indeterminada, 1,6 s); `power_mask` (o símbolo de energia); `Colors` (as cores da tela, que o
+  `lume-ui` grava em `ROMS/system/lume/screen-colors` ao trocar de tema) e `GameInfo` (nome,
+  console e capa do jogo, que o `lume-ui` grava em `$XDG_RUNTIME_DIR/lume/loading-game` e
+  `loading-cover` ao abrir um jogo).
+- **`lume-ui`** (`src/loading.rs`, pelo Canvas): as tarefas demoradas enquanto rodam (vigia por
+  inotify `fsck`, `trim`, `index`, `push` e `migrate` na pasta do progresso; a tela cobre o
+  launcher e ele não aceita botão até a tarefa acabar ou o processo dela sumir), a atualização das
+  listas (uma etapa por pasta de console) e o último quadro antes de sair (o jogo abrindo; desligar
+  ou reiniciar). No primeiro quadro o `lume-ui` termina a tarefa `exit` (`done`).
+- **`lume-menu --loading load|exit|power [--over PID] [--reboot]`** (`src/loading.rs` pinta em
+  software; `src/holder.rs` segura a tela): as telas entre dois programas, onde o `lume-ui` não
+  roda. O `lume-ui` o inicia sobre si mesmo antes de sair para um jogo (`load`) ou para desligar
+  (`power`) e espera o `loading ok` (até 1,5 s); o `lume-run` o inicia sobre o jogo quando pede o
+  fim dele ou o vê acabar (`exit`). Ele põe o próprio framebuffer na tela inteira pelo arquivo
+  mestre de quem tem a tela (`pidfd_getfd`, como o menu do Lume) ou, com a tela apagada, como o
+  mestre, largando o mestre em seguida; o framebuffer é dele, então fica na tela depois que o
+  programa anterior sai, e ele sai quando outro programa põe a própria imagem (o primeiro quadro
+  do jogo, o do launcher). Uma etapa nova é desenhada no mesmo buffer, só a faixa da barra; entre
+  uma e outra o processo dorme no inotify da pasta do progresso e olha a tela a cada 100 ms (um
+  ioctl). Limites: 75 s (`load`), 45 s (`exit`), nenhum (`power`).
+
+A tela 1 (início do sistema) é o splash da tarefa 11.2: ela usa os mesmos `layout(Kind::Boot)`,
+`lines` e `BootTracker`, e o pintor `lume_menu::loading::paint` com `Screen::Boot` (ou o do
+`lume-ui`, se o splash for dele).

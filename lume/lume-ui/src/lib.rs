@@ -8,6 +8,7 @@ pub mod i18n;
 pub mod input;
 pub mod launch;
 pub mod library;
+pub mod loading;
 pub mod lru;
 #[cfg(feature = "sdl")]
 pub mod sdl;

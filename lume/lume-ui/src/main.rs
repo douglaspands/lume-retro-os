@@ -164,6 +164,12 @@ fn main() -> ExitCode {
     std::thread::spawn(move || lume_ui::watch::gen(&index_dir, move || {
         let _ = t.send(Ev::Reload);
     }));
+    // the long tasks' progress files (launcher-adjustments 5.3): their screen while one runs;
+    // inotify, nothing runs while no file changes
+    let t = tx.clone();
+    std::thread::spawn(move || lume_ui::loading::watch_tasks(&lume_core::progress::dir(), move |task| {
+        let _ = t.send(Ev::LongTask(task));
+    }));
 
     const IDLE: Duration = Duration::from_secs(1);
     // the first screen is the menu scenario for the power service (D9)
@@ -173,9 +179,15 @@ fn main() -> ExitCode {
     // (2026-11-17). One extra frame at start costs a few ms.
     app.draw(&mut c);
     let mut redraw = true;
+    let mut first_frame = true;
     let code = loop {
         if redraw && !app.sleeping {
             app.draw(&mut c);
+        }
+        // the launcher drew: the end of a game is over, its screen (lume-menu --loading exit)
+        // leaves as the launcher's picture replaces it (launcher-adjustments 5.3)
+        if std::mem::take(&mut first_frame) {
+            lume_ui::loading::end_exit_task(&lume_core::progress::dir());
         }
         // suspended: the last frame is out, the answer to `suspend <seq>` goes now
         if let Some(seq) = app.suspend_reply.take() {
@@ -223,6 +235,17 @@ fn main() -> ExitCode {
     };
     if let Err(e) = app.current_state().save(&app.runtime) {
         log(&format!("state not saved: {e}"));
+    }
+    // the last frame is a loading screen (a game opening, power off, restart): lume-menu keeps
+    // it on the screen until the next program draws (launcher-adjustments 5.3), so the screen
+    // never goes black between them
+    if let Some((screen, _)) = &app.leaving {
+        let (kind, reboot) = match screen {
+            lume_core::loading::Screen::Power { reboot } => ("power", *reboot),
+            _ => ("load", false),
+        };
+        let bin = std::env::var_os("LUME_MENU_BIN").map(std::path::PathBuf::from).unwrap_or_else(|| "/usr/bin/lume-menu".into());
+        lume_ui::loading::hand_over(&bin, kind, reboot);
     }
     // Leave without destructors and without atexit handlers. On the R36S (panfrost) Mesa's
     // EGL exit handler runs after SDL has torn the KMSDRM video down and crashes inside

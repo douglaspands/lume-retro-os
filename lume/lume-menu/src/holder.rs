@@ -1,0 +1,319 @@
+//! `lume-menu --loading load|exit|power [--over PID] [--reboot]`: a loading screen between two
+//! programs (launcher-adjustments 5.3, P-100), so the screen never goes black between them.
+//!
+//! ```text
+//! load   started by lume-ui right before it exits to open a game (--over its own pid): the
+//!        game's cover, name and console and the steps of `load`, until the game draws
+//! exit   started by lume-run when a game is asked to end, or ends (--over the game's pid):
+//!        the same head and the steps of `exit`, until the launcher draws
+//! power  started by lume-ui right before it exits to power off or restart (--over its own
+//!        pid, --reboot): the power symbol and the steps of `power`, until the end
+//! ```
+//!
+//! One buffer of ours, drawn in software ([`crate::loading`]) in the theme's colors
+//! (`screen-colors`) and the launcher's language, shown full screen:
+//!
+//! - while a program holds the screen (the DRM master), through a duplicate of its master file
+//!   (pidfd_getfd, as the Lume menu does), closed at once, so the program that comes next can
+//!   become the master;
+//! - while nobody holds it (the program before closed its card and the screen went dark),
+//!   through a file of ours opened as the master, which gives the master up right after.
+//!
+//! The framebuffer stays on the screen after the program that held it ends, because it is
+//! ours, and it stays until another program puts its own picture there: then this one leaves
+//! (and frees its buffer). `exit` waits instead while the game still draws after it was asked
+//! to end, and takes the screen again once the game is gone. A new step is drawn into the same buffer, in place: nothing else is drawn, and the
+//! process sleeps on an inotify watch of the progress folder and a look at the screen every
+//! `LOOK` (an ioctl). Each kind gives up after a limit (none for power: the console ends).
+//!
+//! Prints `loading ok` once the picture is on the screen (lume-ui waits for it before it
+//! exits), or `loading fail WHY`.
+
+use std::os::fd::AsRawFd;
+use std::time::{Duration, Instant};
+
+use lume_core::loading::{self, Colors, GameInfo, Screen};
+use lume_core::progress::{self, Progress, Reader, Update};
+
+use crate::draw::{Fonts, Image};
+use crate::drm::{self, Buffer, Card, Display, GameFile, XRGB8888};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Load,
+    Exit,
+    Power,
+}
+
+impl Kind {
+    pub fn parse(s: &str) -> Option<Kind> {
+        Some(match s {
+            "load" => Kind::Load,
+            "exit" => Kind::Exit,
+            "power" => Kind::Power,
+            _ => return None,
+        })
+    }
+
+    /// The progress task of the screen.
+    pub fn task(self) -> &'static str {
+        match self {
+            Kind::Load => "load",
+            Kind::Exit => "exit",
+            Kind::Power => "power",
+        }
+    }
+
+    /// How long the screen may stay at most (the game's first frame is given up on after 60 s
+    /// by lume-run; the end of a game waits for its save, the game-end hook and the launcher).
+    pub fn limit(self) -> Option<Duration> {
+        match self {
+            Kind::Load => Some(Duration::from_secs(75)),
+            Kind::Exit => Some(Duration::from_secs(45)),
+            Kind::Power => None,
+        }
+    }
+}
+
+/// What the screen shows now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    Ours,
+    /// another program's picture
+    Other,
+    /// nothing (the CRTC off: the program before closed its card)
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Next {
+    Stay,
+    /// put ours on the screen again
+    Retake,
+    Leave,
+}
+
+/// What to do after a look at the screen: ours stays; a dark screen gets ours again; another
+/// picture is the next program's, so this one leaves; except at the end of a game while the
+/// game still runs: a game that still draws after it was asked to end keeps its picture (no
+/// fight over the screen, which would flicker), and the screen comes back when the game is
+/// gone (dark, then ours).
+pub fn next(kind: Kind, seen: Seen, owner_alive: bool) -> Next {
+    match seen {
+        Seen::Ours => Next::Stay,
+        Seen::Dark => Next::Retake,
+        Seen::Other if kind == Kind::Exit && owner_alive => Next::Stay,
+        Seen::Other => Next::Leave,
+    }
+}
+
+/// A file of the task written before this screen started is another run's (the last game's
+/// `load`): only what was written from `since` (uptime, centiseconds, less a second of slack)
+/// is shown.
+pub fn fresh(p: &Progress, since_cs: u64) -> bool {
+    p.t + 100 >= since_cs
+}
+
+/// How often the screen is looked at.
+const LOOK: Duration = Duration::from_millis(100);
+
+fn say(s: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{s}");
+    let _ = out.flush();
+}
+
+struct Holder {
+    /// before the card: a buffer is freed through its file
+    buf: Buffer,
+    card: Card,
+    display: Display,
+    /// the owner's process group (the program on the screen when we started)
+    pgid: Option<i32>,
+    last_master: Option<(i32, i32)>,
+}
+
+impl Holder {
+    fn look(&self) -> Seen {
+        match drm::crtc_fb(self.card.raw(), self.display.crtc) {
+            0 => Seen::Dark,
+            fb if fb == self.buf.fb(XRGB8888) => Seen::Ours,
+            _ => Seen::Other,
+        }
+    }
+
+    fn owner_alive(&self) -> bool {
+        self.pgid.is_some_and(|g| !drm::group_members(g).is_empty())
+    }
+
+    /// Ours on the screen: through the owner's master file while it has one, else as the
+    /// master ourselves (nobody holds the screen). Err when neither is possible now.
+    fn show(&mut self) -> Result<(), String> {
+        let fb = self.buf.fb(XRGB8888);
+        if let Some(g) = self.pgid {
+            if let Ok(f) = GameFile::find(g, Some(&self.card), &mut self.last_master) {
+                return drm::show_full(f.raw(), &self.display, fb).map_err(|e| format!("SETCRTC through the owner: {e}"));
+            }
+        }
+        let Some(master) = self.card.open_master() else { return Err("another program holds the screen".into()) };
+        let r = drm::show_full(master.as_raw_fd(), &self.display, fb).map_err(|e| format!("SETCRTC as the master: {e}"));
+        drm::drop_master(master.as_raw_fd());
+        r
+    }
+}
+
+/// An inotify watch of the progress folder (None without the folder: only the looks).
+fn watch(dir: &std::path::Path) -> Option<std::os::fd::OwnedFd> {
+    use std::os::fd::FromRawFd;
+    let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+    if fd < 0 {
+        return None;
+    }
+    let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
+    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
+    (unsafe { libc::inotify_add_watch(fd.as_raw_fd(), c.as_ptr(), libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_DELETE) } >= 0).then_some(fd)
+}
+
+pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCode {
+    let fail = |why: &str| {
+        say(&format!("loading fail {why}"));
+        eprintln!("lume-menu: loading {}: {why}", kind.task());
+        std::process::ExitCode::from(3)
+    };
+    // never keep the card's partition busy (the power screen outlives its unmounting)
+    let _ = std::env::set_current_dir("/");
+    let started = Instant::now();
+    let since = progress::uptime_cs();
+    let Some(fonts) = Fonts::bundled() else { return fail("no font in /usr/share/lume/fonts") };
+    let colors = Colors::load(&loading::colors_path());
+    let lang = lume_core::gametext::language(&lume_core::paths::card());
+    let runtime = lume_core::paths::runtime();
+    let (screen, cover) = match kind {
+        Kind::Power => (Screen::Power { reboot }, None),
+        _ => {
+            let g = GameInfo::load(&runtime).unwrap_or_default();
+            (Screen::Game { name: g.name, system: g.system }, g.cover)
+        }
+    };
+    let pgid = over.map(|p| match unsafe { libc::getpgid(p) } {
+        g if g > 0 => g,
+        _ => p,
+    });
+    let card = pgid.and_then(Card::of_group).or_else(Card::with_screen);
+    let Some(card) = card else { return fail("no DRM card with a screen") };
+    let Some(display) = card.display() else { return fail("no connected screen") };
+    let (w, h) = display.size();
+    let buf = match Buffer::new(&card, w, h) {
+        Ok(b) => b,
+        Err(e) => return fail(&format!("our buffer: {e}")),
+    };
+    let mut h_ = Holder { buf, card, display, pgid, last_master: None };
+    let dir = progress::dir();
+    let mut reader = Reader::new(&dir, kind.task());
+    let mut current = loading::first(kind.task());
+    reader.poll();
+    if let Some(p) = reader.current().filter(|p| fresh(p, since)) {
+        current = p.clone();
+    }
+    let (w, h) = (w as usize, h as usize);
+    let mut frame = vec![0u8; w * h * 4];
+    let l = loading::layout(screen.kind(), w as f32, h as f32);
+    let mut lines = loading::lines(&current, &lang);
+    {
+        let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
+        crate::loading::paint(&mut img, &fonts, &colors, &screen, &lines, &lang, 0.0, cover.as_ref());
+    }
+    let copy = |h_: &mut Holder, frame: &[u8]| {
+        let pitch = h_.buf.pitch;
+        let px = h_.buf.pixels();
+        for y in 0..h {
+            px[y * pitch..y * pitch + w * 4].copy_from_slice(&frame[y * w * 4..(y + 1) * w * 4]);
+        }
+    };
+    copy(&mut h_, &frame);
+    if let Err(e) = h_.show() {
+        return fail(&e);
+    }
+    say("loading ok");
+    eprintln!("lume-menu: loading {} shown in {} ms", kind.task(), started.elapsed().as_millis());
+    let inotify = watch(&dir);
+    let indet_since = Instant::now();
+    let mut buf = [0u8; 1024];
+    loop {
+        let wait = if lines.fill.is_none() { loading::INDET_FRAME } else { LOOK };
+        let mut p = libc::pollfd { fd: inotify.as_ref().map_or(-1, |f| f.as_raw_fd()), events: libc::POLLIN, revents: 0 };
+        let r = unsafe { libc::poll(&mut p, 1, wait.as_millis() as i32) };
+        if r > 0 {
+            // drained: which file changed does not matter, the reader looks at ours
+            while unsafe { libc::read(p.fd, buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
+        }
+        if let Update::Changed(Some(p)) = reader.poll() {
+            if fresh(&p, since) {
+                current = p;
+            }
+        }
+        let now_lines = loading::lines(&current, &lang);
+        if now_lines != lines || now_lines.fill.is_none() {
+            lines = now_lines;
+            let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
+            crate::loading::paint_bar(&mut img, &fonts, &colors, &l, &lines, loading::indet_phase(indet_since.elapsed()));
+            copy(&mut h_, &frame);
+        }
+        match next(kind, h_.look(), h_.owner_alive()) {
+            Next::Stay => {}
+            Next::Retake => {
+                // nothing to do when it cannot (another program holds a dark screen): the next
+                // look tries again
+                let _ = h_.show();
+            }
+            Next::Leave => break,
+        }
+        if kind.limit().is_some_and(|lim| started.elapsed() >= lim) {
+            eprintln!("lume-menu: loading {} given up after {} s", kind.task(), started.elapsed().as_secs());
+            break;
+        }
+    }
+    eprintln!("lume-menu: loading {} ended after {} ms", kind.task(), started.elapsed().as_millis());
+    std::process::ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ours_stays_dark_is_taken_again_another_picture_ends_it() {
+        for k in [Kind::Load, Kind::Exit, Kind::Power] {
+            assert_eq!(next(k, Seen::Ours, true), Next::Stay);
+            assert_eq!(next(k, Seen::Dark, false), Next::Retake, "{k:?}: never a black screen while we wait");
+            assert_eq!(next(k, Seen::Other, false), Next::Leave, "{k:?}: the next program drew");
+        }
+        // the game opening draws its first frame: the load screen leaves at once
+        assert_eq!(next(Kind::Load, Seen::Other, true), Next::Leave);
+        // the game still draws while it ends: no fight (it would flicker); the screen is taken
+        // again once the game is gone and the screen dark
+        assert_eq!(next(Kind::Exit, Seen::Other, true), Next::Stay);
+        assert_eq!(next(Kind::Exit, Seen::Dark, false), Next::Retake);
+    }
+
+    #[test]
+    fn a_file_of_an_earlier_run_is_not_shown() {
+        let mut p = Progress::steps(3, 3, "ld_l3");
+        p.t = 5000;
+        assert!(fresh(&p, 5000));
+        assert!(fresh(&p, 5080), "written just before the screen started");
+        assert!(!fresh(&p, 9000), "the last game's file");
+    }
+
+    #[test]
+    fn kinds_and_limits() {
+        assert_eq!(Kind::parse("load").map(Kind::task), Some("load"));
+        assert_eq!(Kind::parse("exit").map(Kind::task), Some("exit"));
+        assert_eq!(Kind::parse("power").map(Kind::task), Some("power"));
+        assert_eq!(Kind::parse("boot"), None, "the boot screen is the splash (11.2)");
+        // past lume-run's own limit for the first frame (60 s)
+        assert!(Kind::Load.limit().unwrap() > Duration::from_secs(60));
+        assert_eq!(Kind::Power.limit(), None);
+    }
+}

@@ -422,6 +422,8 @@ impl Run {
             self.hud_show(&mut ov, child.pid, true);
         }
         let mut end = End::Normal;
+        // the exit screen (lume-menu --loading exit) of this game, started once
+        let mut exit_screen = false;
         let mut deadline: Option<Instant> = None;
         let mut session_stop = false;
         let mut next_tick = Instant::now() + TICK;
@@ -503,6 +505,10 @@ impl Run {
                     x.to(1);
                 }
                 self.close_overlays(l, child.pid, input.as_ref().map(|i| i.as_raw_fd()), &mut ov);
+                // the exit screen over the game's last frames, before the game is asked to end
+                if exit_steps.is_some() {
+                    self.exit_screen(child.pid, &mut exit_screen);
+                }
                 log(&format!("{}: asking the game to end ({})", end.as_str(), l.runner));
                 polite_quit(l, child.pid, self.ra_port);
                 deadline = Some(Instant::now() + Duration::from_secs(l.timeout as u64));
@@ -524,6 +530,11 @@ impl Run {
         }
         if let Some(x) = exit_steps.as_mut() {
             x.to(1);
+        }
+        // a game that ended by itself: its exit screen now (the screen may be dark already;
+        // the screen takes it as the master)
+        if exit_steps.is_some() {
+            self.exit_screen(child.pid, &mut exit_screen);
         }
         // first of all: lume-menu takes its bar off the screen and frees its buffers, so the
         // launcher finds the screen as the game left it
@@ -571,6 +582,22 @@ impl Run {
             x.to(3);
         }
         !session_stop
+    }
+
+    /// The loading screen of the end of a game (launcher-adjustments 5.3): `lume-menu --loading
+    /// exit --over <game>`, once per game, which shows the game (lume-ui left its name, console
+    /// and cover in the runtime folder) and the steps of `exit` until the launcher draws. Not
+    /// waited for: reaped with the other helpers.
+    fn exit_screen(&mut self, pid: libc::pid_t, started: &mut bool) {
+        if std::mem::replace(started, true) {
+            return;
+        }
+        let Some(bin) = self.menu_bin() else { return };
+        let argv = [bin.to_string_lossy().into_owned(), "--loading".into(), "exit".into(), "--over".into(), pid.to_string()];
+        match proc::spawn(&argv) {
+            Ok(c) => self.helpers.push(c.pid),
+            Err(e) => log(&format!("exit screen not started: {e}")),
+        }
     }
 
     /// The bar's state across games (D6); in the runtime folder, which the boot empties.

@@ -6,6 +6,8 @@
 //!     one process per game, started by lume-run with the game; protocol in serve.rs
 //! lume-menu --shot PGID OUT.png
 //!     the picture on the game's screen (its plane, without the bar or the menu) as PNG
+//! lume-menu --loading load|exit|power [--over PID] [--reboot]
+//!     a loading screen between two programs, until the next one draws (holder.rs)
 //! ```
 //!
 //! The server makes its buffers once, in a DRM file of its own, as soon as the game has a
@@ -16,6 +18,8 @@
 mod bar;
 mod draw;
 mod drm;
+mod holder;
+pub mod loading;
 mod note;
 mod serve;
 
@@ -175,6 +179,18 @@ fn serve(pgid: i32, hints: (String, String), warn: Option<String>) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).map(String::as_str);
+    if mode == Some("--loading") {
+        let kind = args.get(2).and_then(|k| holder::Kind::parse(k));
+        let over = args.iter().position(|a| a == "--over").and_then(|i| args.get(i + 1)?.parse::<i32>().ok()).filter(|p| *p > 0);
+        let reboot = args.iter().any(|a| a == "--reboot");
+        return match kind {
+            Some(k) => holder::run(k, over, reboot),
+            None => {
+                eprintln!("usage: lume-menu --loading load|exit|power [--over PID] [--reboot]");
+                ExitCode::from(2)
+            }
+        };
+    }
     let pgid = args.get(2).and_then(|a| a.parse::<i32>().ok()).filter(|p| *p > 0);
     match (mode, pgid) {
         (Some("--shot"), Some(p)) if args.len() > 3 => shot(p, std::path::Path::new(&args[3])),
