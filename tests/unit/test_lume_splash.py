@@ -195,8 +195,10 @@ def test_no_r2_stays_until_the_launcher_draws(boot):
     assert b.finish() == 0
     assert b.said(r"the launcher has drawn: done")
     assert not b.said(r"console:")
-    # the console behind the launcher is empty and back in text mode
-    assert b.tty().endswith("\x1b[2J\x1b[H") and b.lines[-2].endswith("tty1: text (not a vt)")
+    # the console behind the launcher is empty, and tty1 stays in graphics mode: KD_TEXT under
+    # the launcher's DRM master would give the screen back to the fbdev console (GA36, 2026-12-12)
+    assert b.tty().endswith("\x1b[2J\x1b[H")
+    assert not any(ln.endswith("tty1: text (not a vt)") for ln in b.lines)
 
 
 def test_the_screen_follows_the_ruler(boot):

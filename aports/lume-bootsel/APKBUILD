@@ -6,7 +6,7 @@
 # from the dtc sources.
 pkgname=lume-bootsel
 pkgver=1.0
-pkgrel=15
+pkgrel=16
 _dtcver=1.7.2
 _kexecver=2.0.32
 pkgdesc="Device tree selection and boot splash for the initramfs of Lume Retro OS (static, with kexec)"
@@ -42,7 +42,7 @@ package() {
 }
 sha512sums="
 243fd6e731c050aa7ff3cd1c5bcb48b469af5b6c3757ec86efd947fd3608e92a513c807555984a968c123e4f0cb0ee97c6ad8bdcc4bf14544b9c6762cabcfd0e  lume-bootsel.c
-4b3b7834869d7d5798ddce3cecf332cf9c02a56db77763e26488b27a6877c4cec683900e0dfda0092b0f90111daebc342d9a3f23ece30ceee5f96bae32b3f69c  lume-splash.c
+4bcdf06353b90692c331ccd848a522b11e4c478819f7eb102d11d34389f5ece44a71fbbc9bbf6257628ba6d5e7822ebfcf03bcedc020ed5ea177d1b3d3743e05  lume-splash.c
 4a838c2412f7ec88b346c3955dde4e6d719df229938afd56904968447b726e122557ee43ae59c28ab3fb4ec1f0662fe2b806bd08df6f2615bfb184a657b8092b  splash-assets.h
 30f3611175a5c29556282f3f2894701a5837eb869608d89d78c280af448bbc3a5b6c83f51c28f991847c0eb7c42aa57599bbc31433f1b3b2c8d162cb2169b91f  dtc-1.7.2.tar.xz
 60f120f8e46b9fb5dcf5a5b344ee8b303878ba9f71d58a3eefa1c9f044a6a2192b285154b738970263384c6e7281a854cd48a185334c08141aa4e6cf08230654  kexec-tools-2.0.32.tar.xz
