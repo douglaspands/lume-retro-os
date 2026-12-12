@@ -35,8 +35,8 @@ def test_the_four_steps_have_a_marker_each():
 
 
 def test_every_marker_is_a_line_the_boot_already_writes():
-    # where each one is written today: init (log), slots.sh (log), session (kmsg)
-    writers = {1: (INIT, "log"), 2: (INIT, "log"), 3: (SLOTS, "log"), 4: (SESSION, "kmsg")}
+    # where each one is written today: init (log), slots.sh (log), init (log), session (kmsg)
+    writers = {1: (INIT, "log"), 2: (SLOTS, "log"), 3: (INIT, "log"), 4: (SESSION, "kmsg")}
     for mark, n in boot_marks():
         path, fn = writers[n]
         text = path.read_text()
@@ -48,7 +48,11 @@ def test_the_initramfs_markers_come_in_the_order_of_the_steps():
     console = init.index('log "console: ')
     disk = init.index('log "boot disk at ')
     root = init.index('mount_root "$BOARD"')
-    assert console < disk < root
+    roms = init.index('log "ROMS mounted at ')
+    assert console < disk < root < roms
+    # 16.5: each step is the phase its text names, and the card (the language of the splash
+    # text) can be read from "boot disk at", which is no longer a step
+    assert [m for m, _ in boot_marks()] == ["console: ", "root: ", "ROMS mounted at ", "frontend started: "]
 
 
 def test_fatal_markers_are_written_by_the_boot():

@@ -14,7 +14,9 @@
  *     four boot steps and the "R2 console" hint, in the colours of the default theme. It is
  *     drawn once, then only the bar and its line again when the step changes: no animation.
  *   - The steps are the kernel log lines the boot already writes (launcher-adjustments 5.2,
- *     BOOT_MARKS of lume-core's progress.rs): nothing new on the boot path (P-58).
+ *     BOOT_MARKS of lume-core's progress.rs): nothing new on the boot path (P-58). Since
+ *     task 16.5 each step is the phase its text names: the system until the root is mounted,
+ *     the card until the initramfs hands ROMS over, the services until the frontend.
  *   - Every record of /dev/kmsg the console would have printed (level below loglevel=) is
  *     written to tty1 as dmesg prints it, as the kernel did before; OpenRC writes there
  *     through rc-tee. tty1 therefore holds the same text as the old text boot, out of sight.
@@ -82,8 +84,10 @@
 
 /* the boot steps: lume-core/src/progress.rs, BOOT_MARKS and BOOT_FATAL (the test keeps them equal) */
 static const struct { const char *prefix; int step; } marks[] = {
-	{ "console: ", 1 }, { "boot disk at ", 2 }, { "root: ", 3 }, { "frontend started: ", 4 },
+	{ "console: ", 1 }, { "root: ", 2 }, { "ROMS mounted at ", 3 }, { "frontend started: ", 4 },
 };
+/* not a step (task 16.5): from here the card can be read for the language of the step text */
+static const char disk_mark[] = "boot disk at ";
 static const char *const fatal_marks[] = { "opening emergency shell", "frontend stopped after " };
 static const char *const langs[SA_LANGS] = { "en", "pt", "es" };
 
@@ -105,7 +109,7 @@ static enum { SPLASH, CONSOLE } mode = SPLASH;
 static int graphics;		/* tty1 put in KD_GRAPHICS by us */
 static int step = 1, failed, shell_seen, pinned;
 static int lang = -1, lang_final;
-static long t_start, t_step2 = -1, t_step3 = -1, t_step4 = -1, t_error = -1, t_scan;
+static long t_start, t_disk = -1, t_step2 = -1, t_step4 = -1, t_error = -1, t_scan;
 static char pin[512];
 
 static struct {
@@ -597,11 +601,10 @@ static void set_step(int n)
 	step = n;
 	if (n >= 2 && t_step2 < 0)
 		t_step2 = t;
-	if (n >= 3 && t_step3 < 0)
-		t_step3 = t;
 	if (n >= 4 && t_step4 < 0)
 		t_step4 = t;
-	if (n >= 3)
+	/* the root is mounted after the initramfs mounted ROMS (or gave up on it) */
+	if (n >= 2)
 		lang_final = 1;
 	lang_try();
 	if (mode == SPLASH)
@@ -640,6 +643,11 @@ static void mark(const char *msg, const char *line)
 			snprintf(pin, sizeof(pin), "%s", line);
 		if (t_error < 0)
 			t_error = now_ms();
+		return;
+	}
+	if (!strncmp(m, disk_mark, sizeof(disk_mark) - 1) && t_disk < 0) {
+		t_disk = now_ms();
+		lang_try();
 		return;
 	}
 	for (i = 0; i < sizeof(marks) / sizeof(marks[0]); i++)
@@ -760,9 +768,9 @@ static void lang_try(void)
 {
 	int l;
 
-	if (lang >= 0 || step < 2)
+	if (lang >= 0 || (t_disk < 0 && step < 2))
 		return;
-	if (!lang_final && t_step2 >= 0 && now_ms() - t_step2 >= LANG_WAIT_MS)
+	if (!lang_final && t_disk >= 0 && now_ms() - t_disk >= LANG_WAIT_MS)
 		lang_final = 1;
 	l = lang_settings();
 	if (l < 0 && lang_final)
@@ -949,14 +957,15 @@ int main(int argc, char **argv)
 		}
 		if (files || (mode == SPLASH && !fb.mem))
 			timeout = timeout < TICK_MS ? timeout : TICK_MS;
-		if (lang < 0 && step >= 2 && timeout > LANG_MS)
+		if (lang < 0 && (t_disk >= 0 || step >= 2) && timeout > LANG_MS)
 			timeout = LANG_MS;
 		if (t_error >= 0 && timeout > until(t_error + ERROR_GRACE_MS, now))
 			timeout = until(t_error + ERROR_GRACE_MS, now);
 		if (t_step4 >= 0 && timeout > LAUNCHER_POLL_MS)
 			timeout = LAUNCHER_POLL_MS;
-		if (t_step3 >= 0 && t_step4 < 0 && mode == SPLASH && timeout > until(t_step3 + SERVICES_MAX_MS, now))
-			timeout = until(t_step3 + SERVICES_MAX_MS, now);
+		/* from the root mounted, as before 16.5: ROMS may never be mounted */
+		if (t_step2 >= 0 && t_step4 < 0 && mode == SPLASH && timeout > until(t_step2 + SERVICES_MAX_MS, now))
+			timeout = until(t_step2 + SERVICES_MAX_MS, now);
 		if (timeout < 0)
 			timeout = 0;
 
@@ -992,7 +1001,7 @@ int main(int argc, char **argv)
 			if (!shell_seen)
 				to_console("error", pin);
 		}
-		if (t_step3 >= 0 && t_step4 < 0 && mode == SPLASH && now - t_step3 >= SERVICES_MAX_MS)
+		if (t_step2 >= 0 && t_step4 < 0 && mode == SPLASH && now - t_step2 >= SERVICES_MAX_MS)
 			to_console("services still starting", NULL);
 		if (t_step4 >= 0) {
 			if (launcher_drew())
