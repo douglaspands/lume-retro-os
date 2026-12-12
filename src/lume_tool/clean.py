@@ -27,7 +27,11 @@ Removed (all of it comes back by itself on the next build or download):
     console image;
   - abuild work folders (aports/*/src, pkg, tmp) and Python caches (__pycache__,
     .pytest_cache). abuild runs in a rootless container, so part of its files belong to
-    a sub-UID: those are removed through `podman unshare`.
+    a sub-UID: those are removed through `podman unshare`;
+  - scratch in cache/tmp/ (the project's place for temporary files, CLAUDE.md): each entry
+    directly under it whose newest file is older than `scratch_days` (1 by default), so a
+    scratch still in use stays. Names listed in cache/tmp/.lume-keep (one a line, `#`
+    comments) are never removed: helpers that are run again, like a temperature watch.
 
 Listed for review, never removed: unknown entries directly under out/ and git worktrees
 in out/worktrees/ whose branch is already merged into the current branch.
@@ -53,6 +57,9 @@ from pathlib import Path
 from lume_tool.paths import REPO_ROOT, cache_dir, out_dir
 
 DEFAULT_KEEP = 3
+DEFAULT_SCRATCH_DAYS = 1.0
+SCRATCH = Path("cache") / "tmp"     # under the repository root
+SCRATCH_KEEP = ".lume-keep"         # names in SCRATCH never removed
 # entries of out/ that a build or a test writes on purpose; anything else is listed for review
 KNOWN_OUT = {
     "console", "ga36", "r36s", "vm", "images", "repo", "worktrees",
@@ -252,6 +259,47 @@ def _work_folders(repo: Path) -> list[Item]:
     return items
 
 
+def _newest_mtime(path: Path) -> float:
+    """The newest modification time of `path` and everything under it (links not followed)."""
+    newest = path.lstat().st_mtime
+    if path.is_dir() and not path.is_symlink():
+        for root, dirs, files in os.walk(path):
+            for name in dirs + files:
+                try:
+                    newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
+                except OSError:
+                    pass
+    return newest
+
+
+def _scratch_keep(tmp: Path) -> set[str]:
+    try:
+        lines = (tmp / SCRATCH_KEEP).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return set()
+    return {ln.split("#", 1)[0].strip() for ln in lines} - {""}
+
+
+def _old_scratch(repo: Path, days: float, now: float | None = None) -> list[Item]:
+    """Entries directly under cache/tmp untouched for `days` days, except the kept names."""
+    tmp = repo / SCRATCH
+    if not tmp.is_dir():
+        return []
+    limit = (time.time() if now is None else now) - days * 86400
+    keep = _scratch_keep(tmp) | {SCRATCH_KEEP}
+    items = []
+    for p in sorted(tmp.iterdir()):
+        if p.name in keep:
+            continue
+        try:
+            if _newest_mtime(p) >= limit:
+                continue
+        except OSError:
+            continue
+        items.append(Item(p, size_of(p), f"scratch untouched for {days:g} day(s) or more"))
+    return items
+
+
 def _merged_worktrees(repo: Path, out: Path) -> list[Item]:
     """Worktrees under out/worktrees whose branch is merged into HEAD (report only)."""
     try:
@@ -276,8 +324,9 @@ def _merged_worktrees(repo: Path, out: Path) -> list[Item]:
 
 
 def plan(repo: Path, out: Path, cache: Path, version: str, keep: int = DEFAULT_KEEP,
-         cited: set[str] | None = None,
-         keep_cited: bool = False) -> tuple[list[Item], list[Item]]:
+         cited: set[str] | None = None, keep_cited: bool = False,
+         scratch_days: float = DEFAULT_SCRATCH_DAYS,
+         now: float | None = None) -> tuple[list[Item], list[Item]]:
     """(to remove, to review) for the given repository, out/ and cache.
 
     `cited` overrides the timestamps protected as test evidence; when it is None they are
@@ -289,8 +338,12 @@ def plan(repo: Path, out: Path, cache: Path, version: str, keep: int = DEFAULT_K
     old_kernels, kept_kernels = old_kernel_generations(cache, version)
     images = _old_images(out, keep, cited)
     objects, objects_review = _unused_objects(out, images)
+    scratch = _old_scratch(repo, scratch_days, now)
+    gone = [s.path for s in scratch]
+    # a Python cache inside scratch that goes is not listed twice
+    work = [w for w in _work_folders(repo) if not any(g in w.path.parents for g in gone)]
     remove = (old_kernels + images + objects
-              + _stale_flash_cache(cache, out) + _work_folders(repo))
+              + _stale_flash_cache(cache, out) + work + scratch)
     review = kept_kernels + [Item(p, size_of(p), "unknown entry in out/ (a one-off test?)")
                              for p in sorted(out.glob("*")) if p.name not in KNOWN_OUT]
     review += objects_review + _merged_worktrees(repo, out) + _baselines(cache)
@@ -356,11 +409,13 @@ def _human(n: int) -> str:
     return f"{n} B"
 
 
-def main_clean(yes: bool = False, keep: int = DEFAULT_KEEP, keep_cited: bool = False) -> int:
+def main_clean(yes: bool = False, keep: int = DEFAULT_KEEP, keep_cited: bool = False,
+               scratch_days: float = DEFAULT_SCRATCH_DAYS) -> int:
     from lume_tool.kernel import KERNEL_VERSION
 
     repo, out, cache = REPO_ROOT, out_dir(), cache_dir()
-    to_remove, to_review = plan(repo, out, cache, KERNEL_VERSION, keep, keep_cited=keep_cited)
+    to_remove, to_review = plan(repo, out, cache, KERNEL_VERSION, keep, keep_cited=keep_cited,
+                                scratch_days=scratch_days)
     total = sum(i.size for i in to_remove)
     print(f"to remove ({len(to_remove)} items, {_human(total)}):")
     for i in to_remove:

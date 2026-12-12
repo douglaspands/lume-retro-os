@@ -48,6 +48,7 @@ testadas, e o guardrail barra `rm -rf`.
 | Imagem descomprimida do flash | `.cache/flash/*.img` | o `flash` descomprime de novo a partir do `.img.zst` arquivado |
 | Pastas de trabalho do abuild | `aports/*/{src,pkg,tmp}` | o `lume pkg` baixa (do `distfiles`) e monta de novo |
 | Caches do Python | `__pycache__`, `.pytest_cache` | recriados na próxima execução |
+| Rascunhos | `cache/tmp/<item>` sem nada mexido há 1 dia ou mais (`--scratch-days N` muda) | é o lugar dos arquivos temporários (CLAUDE.md); um rascunho em uso fica. Nomes em `cache/tmp/.lume-keep` (um por linha) nunca saem: auxiliares que se rodam de novo, como o `tempwatch.py` |
 
 ## O que nunca sai
 

@@ -90,6 +90,45 @@ def test_python_caches_inside_the_repo_cache_are_not_walked(tmp_path):
     assert {i.path for i in remove} == {repo / "src" / "lume_tool" / "__pycache__"}
 
 
+def _age(path, days, now):
+    """Set the times of `path` and everything under it to `days` days before `now`."""
+    t = now - days * 86400
+    for root, dirs, files in os.walk(path):
+        for name in dirs + files:
+            os.utime(os.path.join(root, name), (t, t))
+    os.utime(path, (t, t))
+
+
+def test_old_scratch_goes_recent_and_kept_names_stay(tmp_path):
+    repo = tmp_path / "repo"
+    tmp = repo / "cache" / "tmp"
+    now = 1_800_000_000.0
+    _mk(tmp / "old-test" / "big.bin")
+    _mk(tmp / "old-test" / "tools" / "__pycache__" / "x.pyc")   # listed once, with old-test
+    _mk(tmp / "commit-msg.txt")
+    _mk(tmp / "in-use" / "a.txt")
+    _mk(tmp / "in-use" / "fresh.txt")
+    _mk(tmp / "tempwatch.py")
+    _mk(tmp / ".lume-keep", b"# helpers run again\ntempwatch.py\n")
+    for p in ("old-test", "commit-msg.txt", "in-use", "tempwatch.py"):
+        _age(tmp / p, 5, now)
+    _age(tmp / "in-use" / "fresh.txt", 0.1, now)   # touched two hours ago: the folder stays
+    remove, _review = clean.plan(repo, repo / "out", tmp_path / "cache", DIGEST, cited=set(),
+                                 now=now)
+    assert {i.path for i in remove} == {tmp / "old-test", tmp / "commit-msg.txt"}
+    assert all("scratch" in i.reason for i in remove)
+    # a longer limit keeps them (only the Python cache inside goes, as anywhere in the repo);
+    # a zero limit takes everything but the kept names
+    remove, _ = clean.plan(repo, repo / "out", tmp_path / "cache", DIGEST, cited=set(),
+                           now=now, scratch_days=10)
+    assert [i.path for i in remove] == [tmp / "old-test" / "tools" / "__pycache__"]
+    remove, _ = clean.plan(repo, repo / "out", tmp_path / "cache", DIGEST, cited=set(),
+                           now=now, scratch_days=0)
+    assert {i.path for i in remove} == {tmp / "old-test", tmp / "commit-msg.txt", tmp / "in-use"}
+    clean.remove(remove, repo, repo / "out", tmp_path / "cache")
+    assert sorted(p.name for p in tmp.iterdir()) == [".lume-keep", "tempwatch.py"]
+
+
 def test_remove_frees_the_plan_and_keeps_the_rest(tree):
     repo, out, cache, stamps = tree
     to_remove, _ = clean.plan(repo, out, cache, DIGEST, keep=3, keep_cited=True)

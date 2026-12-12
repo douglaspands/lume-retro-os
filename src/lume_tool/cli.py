@@ -265,6 +265,9 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--keep-cited", action="store_true",
                    help="also keep the archived images whose timestamp is cited in docs/, "
                         "openspec/ or README.md")
+    c.add_argument("--scratch-days", type=float, default=1.0, metavar="DAYS",
+                   help="remove the entries of cache/tmp untouched for DAYS days or more "
+                        "(default 1; names in cache/tmp/.lume-keep stay)")
     return p
 
 
@@ -502,7 +505,8 @@ def _main(args: argparse.Namespace) -> int:
         if args.command == "clean":
             from lume_tool.clean import main_clean
 
-            return main_clean(yes=args.yes, keep=args.keep, keep_cited=args.keep_cited)
+            return main_clean(yes=args.yes, keep=args.keep, keep_cited=args.keep_cited,
+                              scratch_days=args.scratch_days)
     except (InvalidTargetError, lang.InvalidLanguageError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
