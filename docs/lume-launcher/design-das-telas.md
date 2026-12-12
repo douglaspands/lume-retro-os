@@ -597,6 +597,18 @@ Medido em 2026-12-01 no Google Chrome headless (`/opt/google/chrome/chrome --hea
 | Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-11**, com as recomendações das perguntas 1 a 7 |
 | :--- | :--- |
 
+**Na `lume-ui` (tarefa 6.3, `lume/lume-ui/src/app/wifi_panel.rs`).** Cada chamada ao `lume-core::wifi` roda numa thread (`in_thread`, `wps_run`); o laço da tela só recolhe as respostas nos ticks (a cada 50 ms enquanto há chamada fora) e desiste da que passa do tempo dela (o do `Client` mais 5 s), com o aviso "O Wi-Fi não respondeu". Diferenças em relação ao protótipo, todas de propósito:
+- **Medidas das Configurações:** as linhas do painel são as da `lume-ui` (1,669 em a cada 1,769 em, texto de 16,8 px a 0,84 em da borda, a regra de um só tamanho de 2026-11-15); os rótulos de seção, a linha do IP e as notas ficam nesse tamanho, em `muted` (no protótipo, 14,4 px). As folhas usam as linhas de 2,45 em (39,2 px) de todas as folhas da `lume-ui` (o Chrome da régua de 2026-12-01 dá 42,2).
+- **SSH pela rede (D18)** continua no painel: a chave, o comando, o código e "Gerar novo código", depois de "Adicionar rede" e antes de "Esquecer todas as redes" (que segue a última); com o Wi-Fi desligado, logo abaixo da nota.
+- **Item Wi-Fi sempre na lista** (o primeiro): as réguas da lista das Configurações desceram uma linha.
+- **Chave no foco:** como `sel_bg` é o `accent` nos temas, a chave na linha em foco usa `sel_fg` (trilho) e `sel_bg` (bolinha).
+- **Confirmações:** ▲ e ▼ escolhem a opção de cima e a de baixo, sem dar a volta (como as do menu do sistema).
+- **Folha do cartão:** sem fonte monoespaçada na imagem, a pasta e as linhas do exemplo usam a Roboto.
+- **Teclado físico:** o leitor de entrada entrega as teclas de teclado (códigos abaixo de 0x100) como teclas; com o teclado da senha aberto elas digitam (layout US, com Shift e Caps Lock do próprio teclado), Backspace apaga, Enter é OK e Esc volta ao painel; fora dele cada tecla continua sendo o botão de antes. O Shift direito (Select na VM) não troca a senha para pontos enquanto se digita.
+- **Ligar o Wi-Fi** procura e lê o cartão; a conexão à rede salva fica com a autoconexão do NetworkManager (perfis com `autoconnect`), sem um segundo pedido da tela.
+- **Rede do cartão com a senha errada:** abre a folha "Senha incorreta"; "Tentar de novo" abre o teclado vazio (a senha do arquivo não volta para a tela).
+- **WPS logo depois de cancelar:** A em "Botão WPS do roteador" espera o anterior terminar (cerca de 1 s).
+
 ## Modo avançado (change `launcher-adjustments`, tarefa 8.1; P-101)
 
 Protótipo: `prototipo/index.html`. O "Modo avançado" é o **último item das Configurações** (depois de Games), desligado de fábrica. Ligado, o menu do RetroArch durante o jogo deixa de ficar preso ao Menu rápido (a `lume_menu_lock` da `device-fixes` 9.9 desligada e os itens da tela principal de volta, tarefa 8.2), a partir do próximo jogo.
