@@ -24,7 +24,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0015-udev-joypad-read-only-fallback.patch",
            "0016-alsathread-close-the-stream-while-stopped.patch",
            "0017-alsathread-count-short-periods.patch",
-           "0018-alsathread-follow-the-output.patch"]
+           "0018-alsathread-follow-the-output.patch",
+           "0019-lume-level-risk-zone.patch"]
 
 
 def test_a_read_only_pad_is_still_opened():
@@ -149,10 +150,23 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     assert "settings->bools.quit_press_twice && !lume_quit_returns_to_launcher()" in quit_fn
     # 0011: LUME_LEVEL draws the launcher's level line, a registered graphics widget
     assert '{ "LUME_LEVEL",       command_lume_level,' in (tmp_path / "command.h").read_text()
-    assert "gfx_widget_lume_level_show(string_is_equal(side, \"left\"), percent, rgb);" in command
     assert "&gfx_widget_lume_level," in (tmp_path / "gfx/gfx_widgets.c").read_text()
     assert "extern const gfx_widget_t gfx_widget_lume_level;" in (tmp_path / "gfx/gfx_widgets.h").read_text()
     assert "#define LUME_LEVEL_DURATION 1500" in widget
+    # 0019 (launcher-adjustments 2.4): three words draw the line as before, five add the risk
+    # zone (from the zone percent up: the track in the risk color at 40%, the fill in it)
+    level = command.split("bool command_lume_level(command_t *cmd, const char* arg)\n{", 1)[1]
+    level = level.split("\n}\n", 1)[0]
+    assert 'sscanf(arg, "%7s %u %x %u %x", side, &percent, &rgb, &zone, &risk)' in level
+    assert "if (n != 3 && n != 5)" in level and "zone = LUME_LEVEL_NO_ZONE;" in level
+    assert "gfx_widget_lume_level_show(string_is_equal(side, \"left\"), percent, rgb,\n            zone, risk);" in level
+    assert "#define LUME_LEVEL_NO_ZONE 0xffffffffu" in (tmp_path / "gfx/gfx_widgets.h").read_text()
+    frame = widget.split("static void gfx_widget_lume_level_frame(void* data, void *user_data)\n{", 1)[1]
+    frame = frame.split("\n}\n", 1)[0]
+    assert frame.index("state->track, NULL);") < frame.index("state->risk_track, NULL);")
+    assert frame.index("state->fill, NULL);") < frame.index("state->risk_fill, NULL);")
+    assert "x, video_height - filled, line_w, filled - zone_h," in frame
+    assert "gfx_widget_lume_level_color(state->risk_track, risk, 0.4f);" in widget
     # 0012 (lume-hud-actions D14): only the reserve menu, a registered command and a graphics
     # widget that hides 3 s after the last command; the bar and the hint are the system's
     # (lume-menu) since 2026-11-17, so LUME_HUD and LUME_HINT are gone (launcher-adjustments
