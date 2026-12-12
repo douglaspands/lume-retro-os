@@ -176,6 +176,14 @@ def test_run_script():
         gc.check_dir("/storage/../etc")
 
 
+def test_vk_runs_in_small_groups_to_bound_the_memory():
+    """dEQP-VK in groups of 5000 grew one process to 378 MB and the R36S killed the runner."""
+    doc = tomllib.loads(gc.suite_toml(gc.Plan("r36s", ("vk", "gles2"), 10), "/r"))
+    vk, gles = doc["deqp"]
+    assert vk["tests_per_group"] == 250 and vk["fraction"] == 10
+    assert "tests_per_group" not in gles
+
+
 def test_run_script_asks_panvk_for_the_mali_g31_only_with_vk():
     """dEQP-VK stopped at enumeratePhysicalDevices on the R36S (2026-12-12): PanVK refuses the
     Mali-G31 without PAN_I_WANT_A_BROKEN_VULKAN_DRIVER, which ppsspp-run sets too."""
@@ -347,22 +355,69 @@ def test_install_refuses_a_full_card(cache):
         gc.install("r36s", r, find=lambda n, a: Pkg(), tar_of=lambda p: None, ci_texts={})
 
 
+def _caselist_pkg(name: str, files: dict[str, bytes | str], version: str = "0.23.2-r0"):
+    """A package of push_hot.find_package's shape with these files."""
+    class Pkg:
+        pass
+
+    p = Pkg()
+    p.name, p.version, p.members = name, version, []
+    for path, data in files.items():
+        info = tarfile.TarInfo(path)
+        b = data.encode() if isinstance(data, str) else data
+        info.size = len(b)
+        p.members.append((info, b))
+    return p
+
+
+def test_thinned_caselist_reads_an_index_of_zstd_lists():
+    """dEQP-VK's vk-default.txt names one list per group, shipped as .txt.zst; every Nth test,
+    in the package's order."""
+    from compression import zstd
+
+    m = "usr/lib/deqp-vk/mustpass"
+    pkg = _caselist_pkg("deqp-vk", {
+        f"{m}/vk-default.txt": "vk-default/api.txt\nvk-default/compute.txt\n",
+        f"{m}/vk-default/api.txt.zst": zstd.compress(b"dEQP-VK.api.a\ndEQP-VK.api.b\ndEQP-VK.api.c\n"),
+        f"{m}/vk-default/compute.txt": "dEQP-VK.compute.a\ndEQP-VK.compute.b\n"})
+    assert gc.thinned_caselist(gc.SUITES["vk"], 2, pkg.members) == (
+        "dEQP-VK.api.a\ndEQP-VK.api.c\ndEQP-VK.compute.b\n")
+    assert gc.thinned_caselist(gc.SUITES["vk"], 1, pkg.members).count("\n") == 5
+    missing = _caselist_pkg("deqp-vk", {f"{m}/vk-default.txt": "vk-default/x.txt\n"})
+    with pytest.raises(gc.ConformanceError, match="x.txt: not in the package"):
+        gc.thinned_caselist(gc.SUITES["vk"], 2, missing.members)
+
+
+def test_start_refuses_packages_other_than_the_cards(cache):
+    r = FakeRemote("r36s", {"&& echo ok": "ok\n", "/root/VERSIONS": "deqp-vk 1.4.4.2-r0\n"})
+    old = lambda n, a: _caselist_pkg(n, {}, "1.4.4.1-r0")  # noqa: E731
+    with pytest.raises(gc.ConformanceError, match="install again"):
+        gc.start(gc.Plan("r36s", ("vk",), 10), "base-vk", r, results=cache / "var", find=old)
+
+
 def test_start_writes_the_suite_and_the_record(cache):
     base = "/storage/.lume-gpu/conformance"
     r = FakeRemote("r36s", {"&& echo ok": "ok\n", "/root/VERSIONS": "deqp-runner 0.23.2-r0\n",
                             "/lib/apk/db/installed": "26.1.6-r100\n"})
     plan = gc.Plan("r36s", ("gles2",), 10, ("dEQP-GLES2.functional.shaders.*",))
-    rec = gc.start(plan, "patch-1", r, base, results=cache / "var")
+    find = lambda n, arch: _caselist_pkg(n, {  # noqa: E731
+        "usr/lib/deqp-gles/mustpass/gles2-main.txt": "".join(f"t{i}\n" for i in range(25))})
+    rec = gc.start(plan, "patch-1", r, base, results=cache / "var", find=find)
     assert rec.packages == {"deqp-runner": "0.23.2-r0"} and rec.mesa == "26.1.6-r100"
     meta = json.loads((cache / "var/r36s/patch-1/meta.json").read_text())
     assert meta["plan"] == plan.as_dict()
-    toml = next(v for c, v in r.stdin.items() if "patch-1.toml" in c)
-    assert tomllib.loads(toml.decode())["deqp"][0]["fraction"] == 10
+    # the fraction is a thinned caselist sent with the run, not the runner's fraction; the
+    # groups of the patch still run whole from the package's list
+    thin = f"{base}/runs/patch-1.gles2.txt"
+    assert next(v for c, v in r.stdin.items() if f"cat > {thin}.tmp" in c) == b"t0\nt10\nt20\n"
+    toml = tomllib.loads(next(v for c, v in r.stdin.items() if "patch-1.toml" in c).decode())
+    assert toml["deqp"][0]["caselists"] == [thin] and "fraction" not in toml["deqp"][0]
+    assert toml["deqp"][1]["caselists"] == [f"{base}/root/usr/lib/deqp-gles/mustpass/gles2-main.txt"]
     assert r.cmds[-1].startswith(f"nohup sh {base}/runs/patch-1.sh")
     # a label with results is kept unless --force; a busy console is refused
     (cache / "var/r36s/patch-1/results.csv").write_text("")
     with pytest.raises(gc.ConformanceError, match="already has results"):
-        gc.start(plan, "patch-1", r, base, results=cache / "var")
+        gc.start(plan, "patch-1", r, base, results=cache / "var", find=find)
     busy = FakeRemote("r36s", {"&& echo ok": "ok\n", "pidof deqp-runner": "123\n"})
     with pytest.raises(gc.ConformanceError, match="already running"):
         gc.start(plan, "other", busy, base, results=cache / "var")

@@ -57,6 +57,10 @@ class Suite:
     caselists: tuple[str, ...]
     args: tuple[str, ...]
     prefix: str             # the test names start with it
+    # tests a dEQP process runs before deqp-runner starts a fresh one (0: the runner's
+    # default). dEQP-VK's default of 5000 grew one process to 378 MB on the R36S (1 GB) and the
+    # kernel killed the runner itself (2026-12-12): smaller groups bound that growth
+    tests_per_group: int = 0
 
 
 def _gles(m: str, prefix: str) -> Suite:
@@ -69,7 +73,7 @@ SUITES = {
     "gles3": _gles("gles3", "dEQP-GLES3"),
     "gles31": _gles("gles31", "dEQP-GLES31"),
     "vk": Suite("vk", "deqp-vk", "usr/lib/deqp-vk/external/vulkancts/modules/vulkan/deqp-vk",
-                ("usr/lib/deqp-vk/mustpass/vk-default.txt",), (), "dEQP-VK"),
+                ("usr/lib/deqp-vk/mustpass/vk-default.txt",), (), "dEQP-VK", 250),
 }
 
 
@@ -166,23 +170,62 @@ def _toml_list(items) -> str:
     return "[" + ", ".join(json.dumps(i) for i in items) + "]"
 
 
-def suite_toml(plan: Plan, root: str) -> str:
+def _caselist_lines(files: dict[str, bytes], path: str) -> list[str]:
+    """The test names of a caselist of a package (`files`: path in the package -> bytes). A
+    caselist whose lines all name `.txt` files is an index (dEQP-VK's vk-default.txt), read
+    through; a file may be shipped zstd-compressed as `<name>.zst`."""
+    if path in files:
+        data = files[path]
+    elif path + ".zst" in files:
+        from compression import zstd
+
+        data = zstd.decompress(files[path + ".zst"])
+    else:
+        raise ConformanceError(f"{path}: not in the package")
+    lines = [ln.strip() for ln in data.decode().splitlines() if ln.strip()]
+    if lines and all(ln.endswith(".txt") for ln in lines):
+        folder = path.rsplit("/", 1)[0]
+        return [t for ln in lines for t in _caselist_lines(files, f"{folder}/{ln}")]
+    return lines
+
+
+def thinned_caselist(suite: Suite, fraction: int, members) -> str:
+    """Every `fraction`-th test of the suite, in the package's order, as a caselist.
+
+    deqp-runner applies `fraction` only after it has every name in memory: dEQP-VK has
+    1.57 million, and the runner alone took 424 MB on the R36S (1 GB) until the kernel killed
+    it (2026-12-12). A thinned list keeps it small. The tests differ from the runner's own
+    fraction (it steps over a shuffle), so every run of a suite with a fraction uses this one:
+    the same fraction always gives the same tests."""
+    files = {m.name.lstrip("./"): data for m, data in members if m.isreg()}
+    names = [t for c in suite.caselists for t in _caselist_lines(files, c)]
+    return "".join(f"{t}\n" for t in names[::fraction])
+
+
+def suite_toml(plan: Plan, root: str, thinned: dict[str, str] | None = None) -> str:
     """The deqp-runner suite of the plan; `root` holds the packages' files on the console.
 
     Per suite, one entry over the fraction (with the groups as a filter when the fraction is
     1), and with a fraction above 1 and groups, a second entry with only the groups, whole,
-    their tests named with GROUP_PREFIX."""
+    their tests named with GROUP_PREFIX. `thinned` maps a suite to its thinned caselist on the
+    console (thinned_caselist): that entry reads it, with no fraction of the runner."""
     plan.check()
+    thinned = thinned or {}
     out = ["# written by `lume gpu conformance run` (lume-gpu 4.5); do not edit", ""]
 
     def entry(s: Suite, fraction: int, includes: tuple[str, ...], prefix: str | None):
+        lists = [f"{root}/{c}" for c in s.caselists]
+        if fraction > 1 and s.name in thinned:
+            lists, fraction = [thinned[s.name]], 1
         lines = ["[[deqp]]",
                  f"deqp = {json.dumps(f'{root}/{s.deqp}')}",
-                 f"caselists = {_toml_list(f'{root}/{c}' for c in s.caselists)}"]
+                 f"caselists = {_toml_list(lists)}"]
         if s.args:
             lines.append(f"deqp_args = {_toml_list(s.args)}")
         if fraction > 1:
             lines.append(f"fraction = {fraction}")
+        if s.tests_per_group:
+            lines.append(f"tests_per_group = {s.tests_per_group}")
         if includes:
             lines.append(f"include = {_toml_list(includes)}")
         if prefix:
@@ -588,7 +631,7 @@ _MESA_ON_CONSOLE = ("awk '/^P:/{p=substr($0,3)} /^V:/{if(p==\"mesa\")print subst
 
 def start(plan: Plan, label: str, remote, base: str = DEVICE_DIR, jobs: int = DEFAULT_JOBS,
           timeout: float = DEFAULT_TIMEOUT, results: Path | None = None,
-          force: bool = False) -> RunRecord:
+          force: bool = False, find=None) -> RunRecord:
     """Writes the suite and the script on the card and starts them detached; the record."""
     plan.check()
     base = check_dir(base)
@@ -609,7 +652,23 @@ def start(plan: Plan, label: str, remote, base: str = DEVICE_DIR, jobs: int = DE
     record = RunRecord(plan=plan.as_dict(), label=label, packages=versions,
                        mesa=remote.run(_MESA_ON_CONSOLE).strip(),
                        started=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    _send_text(remote, f"{base}/runs/{label}.toml", suite_toml(plan, f"{base}/root"))
+    thinned = {}
+    if plan.fraction > 1:
+        # the thinned caselists come from the packages on the PC (out/repo), the same build as
+        # the card's (VERSIONS)
+        from lume_tool import push_hot
+
+        find = find or push_hot.find_package
+        arch = BOARDS[plan.board].arch
+        for s in plan.suites:
+            suite = SUITES[s]
+            pkg = find(suite.package, arch)
+            if versions.get(pkg.name) not in (None, pkg.version):
+                raise ConformanceError(f"{pkg.name}: {pkg.version} in out/repo, "
+                                       f"{versions[pkg.name]} on the card: install again")
+            thinned[s] = f"{base}/runs/{label}.{s}.txt"
+            _send_text(remote, thinned[s], thinned_caselist(suite, plan.fraction, pkg.members))
+    _send_text(remote, f"{base}/runs/{label}.toml", suite_toml(plan, f"{base}/root", thinned))
     _send_text(remote, f"{base}/runs/{label}.sh", run_script(plan, label, base, jobs, timeout))
     dest.mkdir(parents=True, exist_ok=True)
     for old in ("results.csv", "failures.csv", "runner.log"):
