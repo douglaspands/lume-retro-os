@@ -26,6 +26,7 @@
 #   verb <verb>        always
 #   mac <address>      pair, connect, disconnect, forget: AA:BB:CC:DD:EE:FF (uppercase)
 #   kind <kind>        pair-first: headset or controller
+#   job <id>           cancel, optional: only that job is stopped (a newer one is left alone)
 #
 # The handler moves it into a folder only root reaches (/run/lume/bt-work, 0700) before
 # checking it, as lume-netd does. The answer is "reply.<id>": "ok" or "fail <reason>" on the
@@ -90,10 +91,10 @@ valid_mac_us() {
 mac_us() { echo "$1" | tr : _; }
 mac_colon() { echo "$1" | tr _ :; }
 
-# parse_fields <file>: F_VERB, F_MAC, F_KIND; on a refusal REASON holds why
+# parse_fields <file>: F_VERB, F_MAC, F_KIND, F_JOB; on a refusal REASON holds why
 parse_fields() {
 	local line key val
-	F_VERB="" F_MAC="" F_KIND="" REASON=""
+	F_VERB="" F_MAC="" F_KIND="" F_JOB="" REASON=""
 	while IFS= read -r line || [ -n "$line" ]; do
 		key=${line%% *}
 		[ "$key" = "$line" ] && { REASON="bad line"; return 1; }
@@ -108,6 +109,9 @@ parse_fields() {
 		kind)
 			[ -z "$F_KIND" ] || { REASON="field twice"; return 1; }
 			F_KIND=$val ;;
+		job)
+			[ -z "$F_JOB" ] || { REASON="field twice"; return 1; }
+			F_JOB=$val ;;
 		*) REASON="unknown field"; return 1 ;;
 		esac
 	done < "$1"
@@ -116,6 +120,11 @@ parse_fields() {
 
 # check_fields: the fields fit the verb
 check_fields() {
+	if [ -n "$F_JOB" ]; then
+		[ "$F_VERB" = cancel ] || { REASON="unexpected field"; return 1; }
+		case "$F_JOB" in *[!0-9]*) REASON="bad job"; return 1 ;; esac
+		[ ${#F_JOB} -le 20 ] || { REASON="bad job"; return 1; }
+	fi
 	case "$F_VERB" in
 	pair | connect | disconnect | forget)
 		valid_mac "$F_MAC" || { REASON="bad mac"; return 1; }
@@ -768,7 +777,19 @@ verb_pair() {
 	job_start pair "$F_MAC" "$REQ_ID"
 }
 
+# cancel [job <id>]: with an id, only when the job file still holds that job; a newer job that
+# replaced it is left running ("other"). One request at a time, so a job cannot start between
+# the check and the stop.
 verb_cancel() {
+	local k v cur=""
+	if [ -n "$F_JOB" ]; then
+		if [ -f "$BTD_DIR/job" ]; then
+			while read -r k v; do
+				[ "$k" = id ] && cur=$v
+			done < "$BTD_DIR/job"
+		fi
+		[ "$cur" = "$F_JOB" ] || { put "other"; return 0; }
+	fi
 	job_stop || put "idle"
 	return 0
 }

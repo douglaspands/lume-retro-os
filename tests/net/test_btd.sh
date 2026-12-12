@@ -273,6 +273,28 @@ check "cancel while searching: discovery stopped, no job left" '[ ! -f "$W/run/b
 request "verb cancel"
 check "cancel without a job: idle" '[ "$(first)" = ok ] && has idle'
 
+### cancel of one job: a newer job that replaced it is left running (launcher-adjustments 16.2)
+reset_range
+in_pairing $HS2 0
+request "verb pair-first" "kind controller"
+OLD=$N
+wait_job searching
+request "verb pair-first" "kind controller"
+NEW=$N
+wait_job searching
+request "verb cancel" "job $OLD"
+check "cancel job <old>: ok other, the newer job still searching" '[ "$(first)" = ok ] && has other && job_has "id $NEW" && [ "$(job_state)" = searching ] && [ -f "$W/run/bt-work/job.pid" ]'
+request "verb cancel" "job $NEW"
+check "cancel job <current>: cancelled" '[ "$ANSWER" = ok ] && job_has "id $NEW" && [ "$(job_state)" = cancelled ] && [ ! -f "$W/run/bt-work/job.pid" ]'
+request "verb cancel" "job $NEW"
+check "cancel job <current> already ended: idle" '[ "$(first)" = ok ] && has idle'
+request "verb cancel" "job 12x"
+check "cancel job: a bad id refused" '[ "$ANSWER" = "fail bad job" ]'
+request "verb scan" "job 1"
+check "job field on another verb: refused" '[ "$ANSWER" = "fail unexpected field" ]'
+request "verb cancel" "job 1" "job 2"
+check "job field twice: refused" '[ "$ANSWER" = "fail field twice" ]'
+
 ### cancel while pairing undoes the pairing
 reset_range
 in_pairing $HS2 0

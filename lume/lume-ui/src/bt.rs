@@ -241,8 +241,9 @@ fn cancelled(id: u64) -> Job {
 
 /// Follows the job `id` in the helper's job file until it ends, `limit` passes, or `stop`
 /// says so. Unlike `lume_core::bluetooth::wait_job`, a job replaced by a newer one (the helper
-/// keeps one) ends here as cancelled without a `cancel`, and the time limit cancels only a job
-/// that is still this one: a newer job is never stopped by an older thread.
+/// keeps one) ends here at once as cancelled, without waiting for the time limit. As there, the
+/// time limit cancels only a job that is still this one: a newer job is never stopped by an
+/// older thread.
 fn follow(bt: &dyn Bluetooth, id: u64, limit: Duration, poll: Duration, stop: &AtomicU8, mut progress: impl FnMut(&Job)) -> Result<Job, String> {
     let deadline = Instant::now() + limit;
     let mut seen = false;
