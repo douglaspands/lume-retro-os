@@ -175,7 +175,8 @@ def test_cpu_opps_only_add_1104_and_1200_mhz_at_up_to_1v32():
     all_opp_nodes = [
         int(hz) for src in ALL_SOURCES for hz in re.findall(r"\bopp-(\d+)\s*\{", _code(src))
     ]
-    assert sorted(all_opp_nodes) == sorted([*CPU_EXTRA_OPPS, *(int(hz) for hz in GPU_OPPS)])
+    assert sorted(all_opp_nodes) == sorted([*CPU_EXTRA_OPPS,
+                                            *(int(hz) for hz in (*GPU_OPPS, GPU_TOP))])
 
     dcdc3 = _node("reg_dcdc3")
     dcdc3_min = int(re.search(r"regulator-min-microvolt = <(\d+)>", dcdc3).group(1))
@@ -213,13 +214,22 @@ def test_dcdc2_voltage_cannot_change():
     assert "regulator-max-microvolt" not in dcdc2
 
 
+GPU_TOP = "408000000"  # lume-gpu 5.7: the factory firmware's mali_extreme_freq (gpu.md)
+
+
 def test_gpu_opps_only_gain_the_same_voltage():
     table = _node("mali_opp_table")
     opps = re.findall(r"opp-(\d+) \{\s*([^}]*)\}", table)
-    assert [hz for hz, _ in opps] == list(GPU_OPPS)          # no new or removed frequency
+    assert [hz for hz, _ in opps] == [*GPU_OPPS, GPU_TOP]    # only the factory's top point is new
     for hz, body in opps:
-        assert body.strip() == "opp-microvolt = <1100000 1000000 1200000>;", hz
-        assert "opp-hz" not in body
+        lines = [ln.strip() for ln in body.strip().splitlines() if ln.strip()]
+        assert "opp-microvolt = <1100000 1000000 1200000>;" in lines, hz
+        if hz in GPU_OPPS:  # the upstream points keep their opp-hz from sun8i-a33.dtsi
+            assert lines == ["opp-microvolt = <1100000 1000000 1200000>;"], hz
+        else:  # the new point: the factory's 408 MHz at its 1.10 V, never above
+            assert lines == [f"opp-hz = /bits/ 64 <{hz}>;",
+                             "opp-microvolt = <1100000 1000000 1200000>;"], hz
+            assert int(hz) % 24_000_000 == 0 and int(hz) <= 408_000_000  # pll-gpu = 24 MHz x N
 
 
 WAKE_PROPS = ("wakeup-source", "enable-sdio-wakeup", "gpio-key,wakeup", "linux,wakeup")

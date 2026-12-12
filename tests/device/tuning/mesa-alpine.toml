@@ -1,0 +1,36 @@
+# lume-gpu 3.4 (GA36 part): the image's Mesa (the project's build, r101, no LLVM) against
+# Alpine's Mesa of the same version (26.1.6-r0, with LLVM), per game run. Alpine's build and its
+# libraries (llvm22, spirv-tools, libxshmfence, libelf, libxml2 of v3.24/main) are unpacked on
+# the card under /storage/.lume-test/mesa-alt/lib with soname file names; the RetroArch frontend
+# points the GL loader at it while the run-scoped file /run/lume/bench/preload says "mesa-alt"
+# (the hook of d8e388f, copied to the console's RAM overlay until the next image). B is Alpine's.
+#   .venv/bin/python tests/device/tuning_ab.py mesa-alpine --console ga36
+description = "Image Mesa (A) against Alpine's Mesa of the same version (B)"
+consoles = ["ga36"]
+
+[[core]]
+core = "gpsp_lume"
+system = "gba"
+position = 1
+
+[[core.variant]]
+name = "mesa-alpine"
+preload = "mesa-alt"
+
+[[core]]
+core = "parallel_n64_lume"
+system = "n64"
+position = 1
+
+[[core.variant]]
+name = "mesa-alpine"
+preload = "mesa-alt"
+
+[[core]]
+core = "pcsx_rearmed_lume"
+system = "psx"
+position = 1
+
+[[core.variant]]
+name = "mesa-alpine"
+preload = "mesa-alt"

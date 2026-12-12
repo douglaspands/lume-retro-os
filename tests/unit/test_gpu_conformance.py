@@ -176,6 +176,23 @@ def test_run_script():
         gc.check_dir("/storage/../etc")
 
 
+def test_run_script_links_the_unversioned_gl_names_in_tmpfs():
+    """dEQP dlopens libEGL.so; the image has only libEGL.so.1 (no mesa-dev), the card is exFAT."""
+    s = gc.run_script(gc.Plan("ga36", ("gles2",)), "base")
+    lines = s.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("L="))
+    end = next(i for i, ln in enumerate(lines) if ln.startswith("export LD_LIBRARY_PATH="))
+    assert lines[start] == f"L={gc.DEQP_LIB_DIR}" and gc.DEQP_LIB_DIR.startswith("/run/")
+    assert end < next(i for i, ln in enumerate(lines) if "deqp-runner\" suite" in ln)
+    block = "\n".join(lines[start:end + 1])
+    assert '"/usr/lib/$n"' in block and "libEGL.so.1 libGLESv2.so.2" in block
+    # the loop itself: links only what exists, named without the last version number
+    fake = "\n".join(["set -u", "for n in libEGL.so.1 libGLESv2.so.2 libvulkan.so.1; do",
+                      "  [ \"$n\" != libvulkan.so.1 ] && echo \"${n%.*}\"", "done", "true"])
+    out = subprocess.run(["sh", "-c", fake], capture_output=True, text=True)
+    assert out.returncode == 0 and out.stdout.split() == ["libEGL.so", "libGLESv2.so"]
+
+
 # --- runs on the PC ---------------------------------------------------------------------
 
 
