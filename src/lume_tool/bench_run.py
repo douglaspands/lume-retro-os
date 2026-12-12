@@ -13,20 +13,15 @@ For each entry of the private bench set (`var/lume-gpu/bench-set.toml`, frozen f
 3. the segment is reached: `boot_s` seconds for the game to start (or its demonstration to
    begin), then the entry's buttons (a save state entry presses Fn+L1, the load state hotkey
    of the system, unless it gives its own), then `settle_s` seconds;
-4. clock ceilings (D12): each resource (CPU, GPU, DRAM) at the lower of Lume's top and the
-   factory system's maximum in use (the read-only inventory of task 1.3), requested from
-   `lume-powerctl cap`. They go in after the game started, because the power service applies
-   the game profile at the game boundary; the governors, the floors and the load controller
-   stay free under them (the controller never goes above a ceiling). The ceilings in place
-   are read again after the measurement (a profile change in between refuses the run) and the
-   previous values are put back before the game closes, also on error and on Ctrl+C;
-5. `warmup_s` seconds of warm-up (10 by default), discarded;
-6. `measure_s` seconds measured (60 by default) by the collector of task 1.2
-   (`bench_collect.collect`);
-7. the game closes (Fn+Start) and the run waits for lume-run's end line;
-8. the run record (format 1.1) is written, with the start conditions of step 1.
+4. `warmup_s` seconds of warm-up (10 by default), discarded;
+5. `measure_s` seconds measured (60 by default) by the collector of task 1.2
+   (`bench_collect.collect`); the clocks are the Lume's own (no ceiling: only the Lume is
+   measured, task 1.8);
+6. the game closes (Fn+Start) and the run waits for lume-run's end line;
+7. the run record (format 1.1) is written, with the start conditions of step 1.
 
-`lume bench report` (task 1.4) then aggregates the records.
+`lume bench report` (tasks 1.4 and 1.8) then aggregates the records: the baseline of a
+console, or the before/after of a change.
 
 Where the game is: the bench set has no system and no position, on purpose; a second private
 file, `var/lume-gpu/bench-nav.toml` (schema below, fictitious example in
@@ -72,11 +67,6 @@ DEFAULT_SETTLE_S = 3.0
 STATE_KEYS = "fn+l1"                 # load state hotkey of the system (RetroArch and PPSSPP)
 OPEN_TIMEOUT_S = 60.0
 CLOSE_TIMEOUT_S = 30.0
-POWERCTL = "lume-powerctl"
-RESOURCES = ("cpu", "gpu", "dram")
-# factory clocks are in MHz; the ceilings in kHz (cpufreq) and Hz (devfreq)
-UNIT = {"cpu": 1_000, "gpu": 1_000_000, "dram": 1_000_000}
-FACTORY_KEY = {"cpu": "cpu_max_mhz", "gpu": "gpu_max_mhz", "dram": "dram_max_mhz"}
 CONDITIONS_TAG = "lume-bench-conditions 1"
 
 
@@ -237,68 +227,6 @@ def battery_refusal(c: Conditions, lo: float = BATTERY_MIN_PCT,
 
 
 # ---------------------------------------------------------------------------------------------
-# Clock ceilings (D12), through `lume-powerctl cap`
-
-def cap_command(values: dict | None = None) -> str:
-    """`lume-powerctl cap` (prints the ceilings) or, with values, sets them ("-" keeps one)."""
-    if not values:
-        return f"{POWERCTL} cap"
-    parts = []
-    for r in RESOURCES:
-        v = values.get(r)
-        parts.append(f"{r}={int(v)}" if v is not None else f"{r}=-")
-    return f"{POWERCTL} cap " + " ".join(parts)
-
-
-def parse_cap(text: str) -> dict:
-    """resource -> (current ceiling, top of the table), or None when the console has none."""
-    out: dict = {}
-    for line in text.splitlines():
-        parts = line.split()
-        if len(parts) == 3 and parts[0] in RESOURCES:
-            if parts[1] == "-":
-                out[parts[0]] = None
-            else:
-                try:
-                    out[parts[0]] = (int(parts[1]), int(parts[2]))
-                except ValueError:
-                    continue
-    if set(out) != set(RESOURCES):
-        raise BenchError(f"unexpected answer of `{POWERCTL} cap`")
-    return out
-
-
-def plan_caps(state: dict, factory_clocks: dict) -> tuple[dict, list[str]]:
-    """Each resource the console has at the lower of its top and the factory maximum in use
-    (MHz, None = not measured on the factory side: Lume's top then, with a note)."""
-    caps, notes = {}, []
-    for r in RESOURCES:
-        if state.get(r) is None:
-            continue
-        top = state[r][1]
-        f = factory_clocks.get(FACTORY_KEY[r])
-        if f is None:
-            caps[r] = top
-            notes.append(f"{r}: no factory maximum, Lume's top {top}")
-            continue
-        fv = int(round(float(f) * UNIT[r]))
-        caps[r] = min(top, fv)
-        if fv > top:
-            notes.append(f"{r}: the factory runs faster ({fv} > {top}): explained factor")
-    return caps, notes
-
-
-def caps_hold(state: dict, caps: dict) -> list[str]:
-    """The resources whose ceiling is no longer at or under the requested one."""
-    bad = []
-    for r, v in caps.items():
-        cur = state.get(r)
-        if cur is None or cur[0] > v:
-            bad.append(r)
-    return bad
-
-
-# ---------------------------------------------------------------------------------------------
 # The console
 
 @dataclass
@@ -331,7 +259,6 @@ class Plan:
     console: str
     out_dir: Path
     runs: int = RUNS
-    factory_clocks: dict | None = None   # None: no ceiling (the separate "above" line)
     rest_c: float | None = None
     margin_c: float = REST_MARGIN_C
     cool_timeout_s: float = COOL_TIMEOUT_S
@@ -369,15 +296,6 @@ class Session:
     def conditions(self) -> Conditions:
         return parse_conditions(self._console(conditions_command()))
 
-    def cap_state(self) -> dict:
-        try:
-            return parse_cap(self.device.run(cap_command()))
-        except dev.DevError as e:
-            if "usage" in str(e) or "(2)" in str(e):
-                raise BenchError(f"{POWERCTL} on the console has no `cap` (an image older "
-                                 f"than lume-powerctl 1.2)") from None
-            raise BenchError(str(e)) from None
-
     def _baseline_events(self) -> None:
         """Only the events.log lines written from now on count (as `lume dev run`)."""
         ctx = self.ctx
@@ -394,7 +312,7 @@ class Session:
     # -- the session ----------------------------------------------------------------------
 
     def start(self) -> None:
-        """Console identity, the rest temperature and the clock ceilings to request."""
+        """Console identity and the rest temperature."""
         self._step(None, 0, "console", self.plan.console)
         name = self.device.identify()
         if name != self.plan.console:
@@ -407,15 +325,6 @@ class Session:
             self.plan.rest_c = c.temp_c
         self._step(None, 0, "rest temperature", f"{self.plan.rest_c:g} C "
                    f"(+{self.plan.margin_c:g} C allowed)")
-        self.caps = None
-        if self.plan.factory_clocks is not None:
-            caps, notes = plan_caps(self.cap_state(), self.plan.factory_clocks)
-            self.caps = caps
-            self._step(None, 0, "clock ceilings", " ".join(f"{k}={v}" for k, v in caps.items()))
-            for n in notes:
-                self.say(f"  note: {n}")
-        else:
-            self._step(None, 0, "clock ceilings", "none (uncapped)")
 
     def wait_start_conditions(self, entry, idx) -> Conditions:
         """Battery in range (refused at once) and the SoC back at rest temperature (waits)."""
@@ -475,33 +384,13 @@ class Session:
         failure = None
         try:
             self.reach_segment(entry, idx, nav)
-            saved = None
-            if self.caps:
-                self._step(entry, idx, "cap")
-                before = self.cap_state()
-                saved = {r: before[r][0] for r in self.caps if before.get(r) is not None}
+            self._step(entry, idx, "warmup", f"{entry.warmup_s} s")
+            self.device.sleep(entry.warmup_s)
+            self._step(entry, idx, "measure", f"{entry.measure_s} s")
             try:
-                if self.caps:
-                    self._console(cap_command(self.caps))
-                    lost = caps_hold(self.cap_state(), self.caps)
-                    if lost:
-                        raise BenchRefused(f"the clock ceilings did not hold: {', '.join(lost)}")
-                self._step(entry, idx, "warmup", f"{entry.warmup_s} s")
-                self.device.sleep(entry.warmup_s)
-                self._step(entry, idx, "measure", f"{entry.measure_s} s")
-                try:
-                    col = self.device.collect(entry.measure_s)
-                except bc.CollectError as e:
-                    raise BenchError(f"measurement: {e}") from None
-                if self.caps:
-                    lost = caps_hold(self.cap_state(), self.caps)
-                    if lost:
-                        raise BenchRefused("the clock ceilings changed during the measurement "
-                                           f"({', '.join(lost)}): run discarded")
-            finally:
-                if saved:
-                    self._step(entry, idx, "restore clocks")
-                    self._console(cap_command(saved))
+                col = self.device.collect(entry.measure_s)
+            except bc.CollectError as e:
+                raise BenchError(f"measurement: {e}") from None
         except BaseException as e:      # noqa: BLE001 - the game still closes, then re-raised
             failure = e
         try:
@@ -556,17 +445,10 @@ def default_paths(console: str) -> dict:
     from lume_tool.paths import REPO_ROOT
     base = REPO_ROOT / "var" / "lume-gpu"
     return {"set": base / "bench-set.toml", "nav": base / "bench-nav.toml",
-            "out": base / "runs" / console, "factory": base / "factory"}
-
-
-def newest_inventory(folder: Path, console: str) -> Path | None:
-    found = sorted(Path(folder).glob(f"{console}-*-inventory-*.json")) if Path(
-        folder).is_dir() else []
-    return found[-1] if found else None
+            "out": base / "runs" / console}
 
 
 def build_plan(args) -> Plan:
-    from lume_tool import factory_inventory as fi
     paths = default_paths(args.console)
     entries = bf.load_bench_set(args.set or paths["set"])
     nav = load_nav(args.nav or paths["nav"])
@@ -581,27 +463,17 @@ def build_plan(args) -> Plan:
         if e.id not in nav:
             raise BenchError(f"{e.id}: no navigation entry (bench-nav.toml)")
         pairs.append((e, nav[e.id]))
-    factory = None
-    if not args.uncapped:
-        inv_path = args.factory_inventory or newest_inventory(paths["factory"], args.console)
-        if inv_path is None:
-            raise BenchError(f"no factory inventory of the {args.console} (lume factory "
-                             "inventory, task 1.3); --uncapped measures without ceilings")
-        inv = fi.load_inventory(inv_path)
-        if inv.console != args.console:
-            raise BenchError(f"the factory inventory is of the {inv.console}")
-        factory = dict(inv.clocks)
     if args.runs < 1:
         raise BenchError("--runs must be >= 1")
     return Plan(entries=pairs, console=args.console, out_dir=args.out or paths["out"],
-                runs=args.runs, factory_clocks=factory, rest_c=args.rest_temp_c,
+                runs=args.runs, rest_c=args.rest_temp_c,
                 margin_c=args.rest_margin_c, cool_timeout_s=args.cool_timeout)
 
 
 def add_parser(sub) -> None:
     """Register `bench run` under the `bench` subparsers `sub`."""
     r = sub.add_parser("run", help="run the benchmark segments on the Lume console (3 runs "
-                                   "each, clocks capped at the factory's) and write the records")
+                                   "each) and write the records")
     r.add_argument("--console", choices=bf.CONSOLES, required=True)
     r.add_argument("--host", metavar="ADDR[:PORT]", help="console address (default: the cable)")
     r.add_argument("--set", type=Path, metavar="TOML",
@@ -610,12 +482,6 @@ def add_parser(sub) -> None:
                    help="where each game is (default var/lume-gpu/bench-nav.toml)")
     r.add_argument("--id", action="append", metavar="ID", help="only this entry (repeatable)")
     r.add_argument("--runs", type=int, default=RUNS, help=f"runs per entry (default {RUNS})")
-    g = r.add_mutually_exclusive_group()
-    g.add_argument("--factory-inventory", type=Path, metavar="JSON",
-                   help="factory inventory for the clock ceilings (default: the newest in "
-                        "var/lume-gpu/factory/)")
-    g.add_argument("--uncapped", action="store_true",
-                   help="no clock ceiling (the separate line of Lume above the factory, P-130)")
     r.add_argument("--out", type=Path, metavar="DIR",
                    help="run records (default var/lume-gpu/runs/<console>/)")
     r.add_argument("--rest-temp-c", type=float, metavar="C",

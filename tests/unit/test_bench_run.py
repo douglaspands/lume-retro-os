@@ -1,7 +1,7 @@
-"""`lume bench run` (lume-gpu task 1.5, D5, D12) against a fake `lume dev` console: the order
-of the steps, the refusals outside the battery or temperature range, the clock ceilings
-requested from `lume-powerctl cap` and put back, and the documented command line end to end
-(records written, then `lume bench report`). No device, no ssh."""
+"""`lume bench run` (lume-gpu task 1.5, D5; Lume only since 1.8) against a fake `lume dev`
+console: the order of the steps, the refusals outside the battery or temperature range, and the
+documented command line end to end (records written, then `lume bench report`). No device, no
+ssh, no factory system."""
 from __future__ import annotations
 
 import json
@@ -12,8 +12,8 @@ import pytest
 from lume_tool import bench_collect as bc
 from lume_tool import bench_formats as bf
 from lume_tool import bench_run as br
-from lume_tool import cli, dev, dev_game, dev_run
-from lume_tool import factory_inventory as fi
+from lume_tool import cli, dev_game, dev_run
+from lume_tool.paths import REPO_ROOT
 
 SECRET = "Secret Game Title"
 PERIOD_NS = 16_666_667
@@ -83,17 +83,12 @@ def segment_text(cpu_khz, gpu_hz, frames=61) -> str:
 
 class FakeConsole:
     """The R36S on the cable: thermal zones, battery, backlight, the launcher (index, events),
-    `lume-powerctl cap`, the virtual gamepad and the collector. `actions` keeps the order."""
+    the virtual gamepad and the collector. `actions` keeps the order."""
 
-    def __init__(self, temps=(45.0,), battery=66, status="Discharging", has_cap=True,
-                 drift_during_measure=False, measure_error=None):
+    def __init__(self, temps=(45.0,), battery=66, status="Discharging", measure_error=None):
         self.temps = list(temps)
         self.battery = battery
         self.status = status
-        self.has_cap = has_cap
-        self.caps = {"cpu": [1296000, 1296000, 408000], "gpu": [480000000, 480000000, 200000000],
-                     "dram": None}
-        self.drift = drift_during_measure
         self.measure_error = measure_error
         self.lines = []
         self.actions = []
@@ -121,8 +116,6 @@ class FakeConsole:
             return (f"{br.CONDITIONS_TAG}\ntemp thermal_zone0 {int(temp * 1000)}\n"
                     f"temp thermal_zone1 {int(temp * 1000) - 2000}\n"
                     f"battery {self.battery} {self.status}\nbacklight 60 100\n")
-        if cmd.startswith(br.POWERCTL + " cap"):
-            return self._cap(cmd.split()[2:])
         if cmd == dev_game.ready_command():
             return "ready\n"
         if cmd.startswith("u=$(id -u game"):
@@ -136,30 +129,6 @@ class FakeConsole:
             skip = int(cmd.split("-v s=")[1].split()[0])
             return "\n".join(self.lines[skip:] + [f"{dev_run.COUNT_MARK}{len(self.lines)}"])
         raise AssertionError(cmd)
-
-    def _cap(self, args):
-        if not self.has_cap:
-            raise dev.DevError("on the console, `lume-powerctl cap` failed (2): "
-                               "usage: lume-powerctl [--mode load|auto]")
-        state = "".join(f"{r} - -\n" if v is None else f"{r} {v[0]} {v[1]}\n"
-                        for r, v in self.caps.items())
-        if not args:
-            self.actions.append(("cap?",))
-            return state
-        want = {}
-        for a in args:
-            r, _, v = a.partition("=")
-            if v != "-":
-                want[r] = int(v)
-        for r, v in want.items():
-            c = self.caps[r]
-            if c is None or not c[2] <= v <= c[1]:
-                raise dev.DevError(f"on the console, `lume-powerctl cap` failed (3): "
-                                   f"refused: {r} {v} outside the table")
-        for r, v in want.items():
-            self.caps[r][0] = v
-        self.actions.append(("cap", " ".join(args)))
-        return state
 
     def keys(self, seq):
         self.actions.append(("keys", seq))
@@ -175,9 +144,7 @@ class FakeConsole:
         self.actions.append(("collect", measure_s))
         if self.measure_error:
             raise bc.CollectError(self.measure_error)
-        text = segment_text(self.caps["cpu"][0], self.caps["gpu"][0])
-        if self.drift:                       # a profile wrote the kernel default back
-            self.caps["cpu"][0] = 1296000
+        text = segment_text(1296000, 480000000)
         return bc.analyse(bc.parse_segment(text))
 
     def device(self):
@@ -191,12 +158,9 @@ def entries(ids=("00000000a1",)):
     return [(es[i], nav[i]) for i in ids]
 
 
-FACTORY = {"cpu_max_mhz": 1200.0, "gpu_max_mhz": 400.0, "dram_max_mhz": None}
-
-
-def session(console, tmp_path, ids=("00000000a1",), runs=3, factory=FACTORY, **kw):
+def session(console, tmp_path, ids=("00000000a1",), runs=3, **kw):
     plan = br.Plan(entries=entries(ids), console="r36s", out_dir=tmp_path / "runs", runs=runs,
-                   factory_clocks=factory, cool_poll_s=15, **kw)
+                   cool_poll_s=15, **kw)
     out = []
     return br.Session(console.device(), plan, say=out.append), out
 
@@ -239,7 +203,7 @@ def test_example_nav_file_matches_the_example_bench_set():
     ids = {e.id for e in bf.load_bench_set(docs / "bench-set.example.toml")}
     assert set(nav) == ids
     readme = (docs / "README.md").read_text()
-    assert "lume bench run --console r36s" in readme and "lume-powerctl cap" in readme
+    assert "lume bench run --console r36s" in readme
 
 
 def test_segment_keys_savestate_defaults_to_the_load_state_hotkey():
@@ -276,56 +240,37 @@ def test_battery_inside_the_range(pct):
     assert br.battery_refusal(br.Conditions(40.0, pct, "Discharging", None)) is None
 
 
-def test_ceilings_are_the_lower_of_lume_and_the_factory():
-    state = {"cpu": (1296000, 1296000), "gpu": (480000000, 480000000), "dram": None}
-    caps, notes = br.plan_caps(state, {"cpu_max_mhz": 1200, "gpu_max_mhz": 520,
-                                       "dram_max_mhz": 786})
-    assert caps == {"cpu": 1200000, "gpu": 480000000}            # no DRAM clock on Lume
-    assert any("gpu: the factory runs faster" in n for n in notes)
-    caps, notes = br.plan_caps(state, {"cpu_max_mhz": None, "gpu_max_mhz": 400,
-                                       "dram_max_mhz": None})
-    assert caps == {"cpu": 1296000, "gpu": 400000000}
-    assert any("cpu: no factory maximum" in n for n in notes)
-    assert br.cap_command(caps) == "lume-powerctl cap cpu=1296000 gpu=400000000 dram=-"
-    assert br.cap_command() == "lume-powerctl cap"
-
-
-def test_parse_cap_and_hold():
-    st = br.parse_cap("cpu 1200000 1296000\ngpu 400000000 480000000\ndram - -\n")
-    assert st == {"cpu": (1200000, 1296000), "gpu": (400000000, 480000000), "dram": None}
-    assert br.caps_hold(st, {"cpu": 1200000, "gpu": 400000000}) == []
-    assert br.caps_hold(st, {"cpu": 1008000}) == ["cpu"]
-    with pytest.raises(br.BenchError):
-        br.parse_cap("usage: lume-powerctl\n")
+def test_no_command_of_the_run_touches_clock_ceilings_or_a_factory_system():
+    assert not hasattr(br, "plan_caps") and not hasattr(br, "cap_command")
+    src = (REPO_ROOT / "src" / "lume_tool" / "bench_run.py").read_text()
+    assert "factory_inventory" not in src and "--factory" not in src
 
 
 # --- the session on the fake console ---------------------------------------------------------
 
-RUN_STEPS = ["start conditions", "open", "segment", "cap", "warmup", "measure",
-             "restore clocks", "close", "record"]
+RUN_STEPS = ["start conditions", "open", "segment", "warmup", "measure", "close", "record"]
 
 
 def test_step_order_of_three_runs(tmp_path):
     con = FakeConsole()
     s, out = session(con, tmp_path)
     written = s.run_all()
-    assert [st for _, _, st in s.steps[:3]] == ["console", "rest temperature", "clock ceilings"]
-    per_run = [(i, st) for bid, i, st in s.steps[3:]]
+    assert [st for _, _, st in s.steps[:2]] == ["console", "rest temperature"]
+    per_run = [(i, st) for bid, i, st in s.steps[2:]]
     assert per_run == [(i, st) for i in range(3) for st in RUN_STEPS]
     assert [p.name for p in written] == [f"lume-00000000a1-{i}.json" for i in range(3)]
     # what reached the console, in order, for the first run
     first = con.actions[:con.actions.index(("keys", "fn+start")) + 1]
     kinds = [a[0] for a in first]
-    assert kinds == ["conditions", "cap?", "conditions", "keys", "keys", "cap?", "cap", "cap?",
-                     "collect", "cap?", "cap", "keys"]
-    assert first[3][1] == dev_game.open_sequence(0, 2, 9, 3)    # the launcher, grid position 3
-    assert first[4] == ("keys", "fn+l1")                         # the save state segment
+    assert kinds == ["conditions", "conditions", "keys", "keys", "collect", "keys"]
+    assert first[2][1] == dev_game.open_sequence(0, 2, 9, 3)    # the launcher, grid position 3
+    assert first[3] == ("keys", "fn+l1")                         # the save state segment
     assert ("collect", 60) in con.actions
     rec = bf.load_run_record(written[0])
     assert rec.run_index == 0 and rec.bench_class == "ps1" and rec.console == "r36s"
     assert rec.warmup_s == 10 and rec.measure_s == 60
     assert rec.start == {"temp_c": 45.0, "battery_pct": 66.0, "brightness_pct": 60.0}
-    assert rec.clocks == {"cpu_max_mhz": 1200.0, "gpu_max_mhz": 400.0, "dram_max_mhz": None}
+    assert rec.system["kind"] == "lume"       # the Lume's own clocks, no ceiling
 
 
 def test_waits_boot_settle_and_warmup_in_this_order(tmp_path):
@@ -338,25 +283,6 @@ def test_waits_boot_settle_and_warmup_in_this_order(tmp_path):
     assert ("keys", "start") in con.actions and ("keys", "fn+l1") not in con.actions
 
 
-def test_clocks_requested_from_lume_powerctl_and_put_back(tmp_path):
-    con = FakeConsole()
-    s, out = session(con, tmp_path, runs=1)
-    s.run_all()
-    caps = [a[1] for a in con.actions if a[0] == "cap"]
-    assert caps == ["cpu=1200000 gpu=400000000 dram=-",           # lower of Lume and factory
-                    "cpu=1296000 gpu=480000000 dram=-"]           # the profile's, put back
-    assert con.caps["cpu"][0] == 1296000 and con.caps["gpu"][0] == 480000000
-    assert any("clock ceilings: cpu=1200000 gpu=400000000" in m for m in out)
-
-
-def test_uncapped_requests_no_ceiling(tmp_path):
-    con = FakeConsole()
-    s, out = session(con, tmp_path, runs=1, factory=None)
-    s.run_all()
-    assert not [a for a in con.actions if a[0] in ("cap", "cap?")]
-    assert any("none (uncapped)" in m for m in out)
-
-
 @pytest.mark.parametrize("battery, status, why", [
     (35, "Discharging", "outside 40%..90%"),
     (95, "Discharging", "outside 40%..90%"),
@@ -367,7 +293,7 @@ def test_refused_outside_the_battery_range_before_any_button(tmp_path, battery, 
     s, _ = session(con, tmp_path)
     with pytest.raises(br.BenchRefused, match=why):
         s.run_all()
-    assert not [a for a in con.actions if a[0] in ("keys", "cap", "collect")]
+    assert not [a for a in con.actions if a[0] in ("keys", "collect")]
     assert not (tmp_path / "runs").exists()
 
 
@@ -387,7 +313,7 @@ def test_refused_when_the_soc_does_not_cool_down(tmp_path):
     s, _ = session(con, tmp_path, runs=1, cool_timeout_s=60)
     with pytest.raises(br.BenchRefused, match="not back to rest"):
         s.run_all()
-    assert not [a for a in con.actions if a[0] in ("keys", "cap", "collect")]
+    assert not [a for a in con.actions if a[0] in ("keys", "collect")]
 
 
 def test_given_rest_temperature_is_used(tmp_path):
@@ -398,32 +324,13 @@ def test_given_rest_temperature_is_used(tmp_path):
     assert len(s.written) == 1
 
 
-def test_ceiling_lost_during_the_measure_discards_the_run(tmp_path):
-    con = FakeConsole(drift_during_measure=True)
-    s, _ = session(con, tmp_path, runs=1)
-    with pytest.raises(br.BenchRefused, match="changed during the measurement"):
-        s.run_all()
-    names = [st for _, _, st in s.steps]
-    assert names[-2:] == ["restore clocks", "close"]
-    assert con.actions[-1] == ("keys", "fn+start")
-    assert not s.written and not list(tmp_path.rglob("*.json"))
-
-
-def test_measure_error_still_restores_the_clocks_and_closes_the_game(tmp_path):
+def test_measure_error_still_closes_the_game_and_writes_nothing(tmp_path):
     con = FakeConsole(measure_error="no tracefs")
     s, _ = session(con, tmp_path, runs=1)
     with pytest.raises(br.BenchError, match="measurement: no tracefs"):
         s.run_all()
-    assert [a[1] for a in con.actions if a[0] == "cap"][-1] == "cpu=1296000 gpu=480000000 dram=-"
     assert con.actions[-1] == ("keys", "fn+start")
-
-
-def test_old_lume_powerctl_without_cap_is_explained(tmp_path):
-    con = FakeConsole(has_cap=False)
-    s, _ = session(con, tmp_path)
-    with pytest.raises(br.BenchError, match="older than lume-powerctl 1.2"):
-        s.run_all()
-    assert not [a for a in con.actions if a[0] == "keys"]
+    assert not s.written and not list(tmp_path.rglob("*.json"))
 
 
 def test_runs_continue_the_numbering_of_earlier_records(tmp_path):
@@ -438,26 +345,9 @@ def test_runs_continue_the_numbering_of_earlier_records(tmp_path):
 
 # --- the documented command, end to end, against the fake -----------------------------------
 
-def write_inventory(path):
-    inv = fi.FactoryInventory(
-        console="r36s", system={"kind": "factory", "os": "arkos", "version": "2.0",
-                                "kernel": "4.4.189"},
-        kernel_build="-", gpu_driver={}, gpu_libs=[], gpu_variant="fbdev",
-        gpu_variants_seen=["fbdev"], libc={"kind": "glibc", "version": "2.30"},
-        clocks=dict(FACTORY), declared_clocks=dict(FACTORY),
-        clock_sources={"cpu": "cpufreq", "gpu": "devfreq", "dram": "none"},
-        panel_hz=60.0, panel_hz_source="mode", network={},
-        frame_time_methods={m: "ready" for m in bf.FRAME_TIME_METHODS},
-        gpu_load_methods={m: "ready" for m in bf.GPU_LOAD_METHODS},
-        energy={}, debugfs="absent", tracefs="absent", trace_drm_events=[], tmpfs=[],
-        retroarch={}, processes=[])
-    fi.dump_inventory(path, inv)
-
-
 def test_documented_command_runs_against_the_fake_console(tmp_path, monkeypatch, capsys):
     (tmp_path / "bench-set.toml").write_text(SET_TOML)
     (tmp_path / "bench-nav.toml").write_text(NAV_TOML)
-    write_inventory(tmp_path / "r36s-arkos-inventory-20261205-100000.json")
     fakes = []
 
     def factory(host, console):
@@ -469,8 +359,6 @@ def test_documented_command_runs_against_the_fake_console(tmp_path, monkeypatch,
     rc = cli.main(["bench", "run", "--console", "r36s",
                    "--set", str(tmp_path / "bench-set.toml"),
                    "--nav", str(tmp_path / "bench-nav.toml"),
-                   "--factory-inventory",
-                   str(tmp_path / "r36s-arkos-inventory-20261205-100000.json"),
                    "--out", str(out_dir)])
     out = capsys.readouterr()
     assert rc == 0, out.err
@@ -483,7 +371,7 @@ def test_documented_command_runs_against_the_fake_console(tmp_path, monkeypatch,
     for p in out_dir.iterdir():
         assert SECRET not in p.read_text()
         bf.check_no_names(json.loads(p.read_text()))
-    # then the report of task 1.4 over the same records (no factory run yet: no comparison)
+    # then the baseline report of tasks 1.4 and 1.8 over the same records
     report = tmp_path / "r36s.md"
     rc = cli.main(["bench", "report", "--console", "r36s", str(out_dir), "--out", str(report)])
     assert rc == 0, capsys.readouterr().err
@@ -494,7 +382,7 @@ def test_documented_command_refuses_a_missing_nav_entry(tmp_path, monkeypatch, c
     (tmp_path / "bench-set.toml").write_text(SET_TOML)
     (tmp_path / "bench-nav.toml").write_text(NAV_TOML.split("[[nav]]\nid = \"00000000b1\"")[0])
     monkeypatch.setattr(br, "make_device", lambda h, c: pytest.fail("no console before checks"))
-    rc = cli.main(["bench", "run", "--console", "r36s", "--uncapped",
+    rc = cli.main(["bench", "run", "--console", "r36s",
                    "--set", str(tmp_path / "bench-set.toml"),
                    "--nav", str(tmp_path / "bench-nav.toml"), "--out", str(tmp_path / "o")])
     assert rc == 1
@@ -505,7 +393,7 @@ def test_documented_command_refusal_exit_code(tmp_path, monkeypatch, capsys):
     (tmp_path / "bench-set.toml").write_text(SET_TOML)
     (tmp_path / "bench-nav.toml").write_text(NAV_TOML)
     monkeypatch.setattr(br, "make_device", lambda h, c: FakeConsole(battery=20).device())
-    rc = cli.main(["bench", "run", "--console", "r36s", "--uncapped",
+    rc = cli.main(["bench", "run", "--console", "r36s",
                    "--set", str(tmp_path / "bench-set.toml"),
                    "--nav", str(tmp_path / "bench-nav.toml"), "--out", str(tmp_path / "o")])
     assert rc == 3

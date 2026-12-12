@@ -20,7 +20,7 @@ def run_dict() -> dict:
         "bench_class": "ps1",
         "console": "r36s",
         "run_index": 0,
-        "system": {"kind": "factory", "os": "arkos", "version": "build-x", "kernel": "4.4.189"},
+        "system": {"kind": "lume", "os": "lume", "version": "20261201-000000", "kernel": "6.12.1"},
         "methods": {"frame_time": "interrupts-debugfs", "gpu_load": "none", "energy": "power-supply"},
         "clocks": {"cpu_max_mhz": 1296, "gpu_max_mhz": None, "dram_max_mhz": 786},
         "panel_hz": 60.0,
@@ -171,9 +171,11 @@ def test_run_record_timestamps_and_stats():
         bf.parse_run_record(d)
 
 
-def test_run_record_system_consistency():
+@pytest.mark.parametrize("kind, os_", [("factory", "arkos"), ("factory", "emuelec"),
+                                       ("lume", "arkos"), ("lume", "emuelec")])
+def test_run_record_refuses_any_factory_system(kind, os_):
     d = run_dict()
-    d["system"]["os"] = "lume"
+    d["system"]["kind"], d["system"]["os"] = kind, os_
     with pytest.raises(bf.FormatError):
         bf.parse_run_record(d)
 

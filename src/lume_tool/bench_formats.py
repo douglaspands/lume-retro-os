@@ -1,6 +1,6 @@
 """Frozen data formats of the benchmark and the GPU/system tuning (lume-gpu task 1.1).
 
-Three formats, shared by the collectors (1.2, 1.3), the report (1.4), the runner (1.5), the
+Three formats, shared by the collector (1.2), the report (1.4, 1.8), the runner (1.5), the
 shader corpus (4.2) and the hypothesis log (4.4):
 
 1. The bench set (TOML): one entry per measured segment, by class. The real file lives in
@@ -8,7 +8,7 @@ shader corpus (4.2) and the hypothesis log (4.4):
    fictitious example (`docs/benchmark/bench-set.example.toml`). An entry has NO game name and
    NO ROM path: it is an opaque id plus class, weight and segment kind and length. The mapping
    from id to the actual game stays in the private file the user keeps next to the card.
-2. The run record (JSON): one execution of one segment on one system. It points at the bench
+2. The run record (JSON): one execution of one segment on the Lume. It points at the bench
    set entry by the opaque id. A metric the system does not give is `null` (explicitly absent,
    the key is still required), which never blocks the other metrics.
 3. The patch / tuning record (JSON): hypothesis, variants, shader-db, conformance, result per
@@ -33,8 +33,7 @@ CLASSES = ("2d", "32x-segacd", "ps1", "arcade", "n64", "psp", "ports-3d", "shade
 WEIGHTS = ("heavy", "control")
 SEGMENT_KINDS = ("demo", "scene", "savestate")
 CONSOLES = ("ga36", "r36s")
-SYSTEM_KINDS = ("lume", "factory")
-FACTORY_OS = ("emuelec", "arkos")
+SYSTEM_KINDS = ("lume",)  # only the Lume is measured (lume-gpu 1.8): no factory system
 FRAME_TIME_METHODS = (
     "drm-vblank-trace",  # D9 (1): vblank / flip events in tracefs
     "interrupts-debugfs",  # D9 (2): per-second counts, no percentile
@@ -224,7 +223,7 @@ class RunRecord:
     bench_class: str
     console: str
     run_index: int
-    system: dict  # {"kind", "os", "version", "kernel"}
+    system: dict  # {"kind": "lume", "os": "lume", "version", "kernel"}
     methods: dict  # {"frame_time", "gpu_load", "energy"}
     clocks: dict  # {"cpu_max_mhz", "gpu_max_mhz", "dram_max_mhz"}, each number or null
     panel_hz: float | None
@@ -238,7 +237,7 @@ class RunRecord:
     gpu_load_pct: float | None  # null: the system does not give it
     energy: dict  # {"mean_power_mw": number|null, "discharging": bool}
     start: dict  # {"temp_c", "battery_pct", "brightness_pct"}
-    adjustments: list[str] = field(default_factory=list)  # options switched on via menu, restored
+    adjustments: list[str] = field(default_factory=list)  # options switched on via the menu, restored
 
     def to_dict(self) -> dict:
         d = {"schema_version": SCHEMA_VERSION}
@@ -262,11 +261,8 @@ def parse_run_record(data: dict) -> RunRecord:
     if not _ID_RE.match(bid):
         raise FormatError(f"{w}.bench_id: must be the opaque hex id of a bench-set entry")
     sysd = _keys(d["system"], ("kind", "os", "version", "kernel"), (), w + ".system")
-    kind = _enum(sysd["kind"], SYSTEM_KINDS, w + ".system.kind")
-    if kind == "lume":
-        _enum(sysd["os"], ("lume",), w + ".system.os")
-    else:
-        _enum(sysd["os"], FACTORY_OS, w + ".system.os")
+    _enum(sysd["kind"], SYSTEM_KINDS, w + ".system.kind")
+    _enum(sysd["os"], ("lume",), w + ".system.os")
     _str(sysd["version"], w + ".system.version")
     _str(sysd["kernel"], w + ".system.kernel")
     meth = _keys(d["methods"], ("frame_time", "gpu_load", "energy"), (), w + ".methods")
