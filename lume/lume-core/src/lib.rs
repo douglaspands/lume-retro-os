@@ -11,6 +11,7 @@ pub mod clock;
 pub mod events;
 pub mod gametext;
 pub mod input;
+pub mod loading;
 pub mod log;
 pub mod options;
 pub mod paths;

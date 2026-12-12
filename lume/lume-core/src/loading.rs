@@ -1,0 +1,713 @@
+//! The loading screens with a progress bar (launcher-adjustments 5.3, P-100): what every
+//! drawer of them shares, with no font and no screen. Approved in the prototype on 2026-12-11
+//! (`docs/lume-launcher/prototipo/carregamento.html`, ruler in design-das-telas.md, "Telas de
+//! carregamento com barra de progresso").
+//!
+//! - [`text`]: the `ld_*` texts of the prototype (and `off1`, `reboot1`) in en, pt and es; the
+//!   progress files carry only these keys (progress.rs).
+//! - [`lines`]: a [`Progress`] as the bar's fill and the three lines under it (the step, the
+//!   number, the bytes).
+//! - [`layout`]: the rectangles of each screen at any size, from the prototype's CSS (1 em =
+//!   16 px at 640x480; the block centred). The same numbers for every drawer: lume-ui's Canvas
+//!   (the long tasks), lume-menu's software painter (the screens between programs) and the boot
+//!   splash (11.2).
+//! - [`Colors`]: the theme's colors of these screens, which lume-ui leaves on the card
+//!   (`screen-colors`) for the drawers that do not read themes.
+//! - [`GameInfo`]: the game being opened or closed (name, console, cover), which lume-ui leaves
+//!   in the runtime folder for the screens drawn after it exits.
+
+use std::path::{Path, PathBuf};
+
+use crate::progress::{Bar, Label, Progress, State};
+
+// ---- texts ----
+
+/// The texts of the screens: (key, en, pt, es). The keys are the prototype's (`src/i18n.js`);
+/// `off1` and `reboot1` are the system menu's "Shutting down…" and "Restarting…".
+const TEXTS: &[(&str, &str, &str, &str)] = &[
+    ("ld_b1", "Starting the system", "Iniciando o sistema", "Iniciando el sistema"),
+    ("ld_b2", "Mounting the card", "Montando o cartão", "Montando la tarjeta"),
+    ("ld_b3", "Starting services", "Iniciando os serviços", "Iniciando los servicios"),
+    ("ld_b4", "Opening the launcher", "Abrindo o launcher", "Abriendo el launcher"),
+    ("ld_l1", "Opening the emulator", "Abrindo o emulador", "Abriendo el emulador"),
+    ("ld_l2", "Loading the game", "Carregando o jogo", "Cargando el juego"),
+    ("ld_l3", "Starting the game", "Iniciando o jogo", "Iniciando el juego"),
+    ("ld_lread", "Reading the game", "Lendo o jogo", "Leyendo el juego"),
+    ("ld_e1", "Saving the game", "Salvando o jogo", "Guardando el juego"),
+    ("ld_e2", "Writing to the card", "Gravando no cartão", "Escribiendo en la tarjeta"),
+    ("ld_e3", "Back to the launcher", "Voltando ao launcher", "Volviendo al launcher"),
+    ("ld_p1", "Closing apps", "Fechando os apps", "Cerrando las apps"),
+    ("ld_p3", "Unmounting the card", "Desmontando o cartão", "Desmontando la tarjeta"),
+    ("ld_tfsck", "Checking the card", "Verificando o cartão", "Verificando la tarjeta"),
+    ("ld_ttrim", "Optimizing the card", "Otimizando o cartão", "Optimizando la tarjeta"),
+    ("ld_tindex", "Refreshing the lists", "Atualizando as listas", "Actualizando las listas"),
+    ("ld_tpush", "Receiving an update", "Recebendo uma atualização", "Recibiendo una actualización"),
+    ("ld_tmigrate", "Updating settings", "Atualizando as configurações", "Actualizando los ajustes"),
+    ("ld_pu1", "Receiving files", "Recebendo os arquivos", "Recibiendo los archivos"),
+    ("ld_pu2", "Verifying files", "Conferindo os arquivos", "Comprobando los archivos"),
+    ("ld_pu3", "Installing", "Instalando", "Instalando"),
+    ("ld_part", "Partition", "Partição", "Partición"),
+    ("ld_folder", "Folder", "Pasta", "Carpeta"),
+    ("ld_step", "Step", "Etapa", "Paso"),
+    ("ld_of", "of", "de", "de"),
+    ("ld_wait", "Please wait…", "Aguarde…", "Espera…"),
+    ("ld_keepon", "Do not turn off the device.", "Não desligue o aparelho.", "No apagues el equipo."),
+    ("ld_r2", "console", "console", "consola"),
+    ("off1", "Shutting down…", "Desligando…", "Apagando…"),
+    ("reboot1", "Restarting…", "Reiniciando…", "Reiniciando…"),
+];
+
+/// The text of `key` in `lang` (en for any other language); the key itself when unknown.
+pub fn text(lang: &str, key: &str) -> String {
+    match TEXTS.iter().find(|t| t.0 == key) {
+        Some(&(_, en, pt, es)) => match lang {
+            "pt" => pt,
+            "es" => es,
+            _ => en,
+        }
+        .to_string(),
+        None => key.to_string(),
+    }
+}
+
+/// Every key of the texts (the tests check the three languages and the font).
+pub fn text_keys() -> impl Iterator<Item = &'static str> {
+    TEXTS.iter().map(|t| t.0)
+}
+
+/// The title of a long task when its file names none.
+pub fn task_title(task: &str) -> &'static str {
+    match task {
+        "fsck" => "ld_tfsck",
+        "trim" => "ld_ttrim",
+        "index" => "ld_tindex",
+        "push" => "ld_tpush",
+        _ => "ld_tmigrate",
+    }
+}
+
+/// The long tasks: their screen is drawn by the launcher while it runs (screen 5).
+pub const LONG_TASKS: [&str; 5] = ["fsck", "trim", "index", "push", "migrate"];
+
+// ---- the lines under the bar ----
+
+/// What the bar and the lines under it show.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lines {
+    /// the filled share of the bar (0 to 1); None for the indeterminate bar
+    pub fill: Option<f32>,
+    /// the step, at the left (muted)
+    pub text: String,
+    /// at the right (fg): `2/3` for a named step, `50%` by bytes, empty otherwise
+    pub num: String,
+    /// `270 MB of 540 MB` by bytes, empty otherwise (the line keeps its height)
+    pub bytes: String,
+}
+
+/// A size in MB with the decimal mark of the language: one decimal below 10 MB.
+pub fn size_text(bytes: u64, lang: &str) -> String {
+    let mb = bytes as f64 / 1e6;
+    let (dec, group) = if lang == "en" { ('.', ',') } else { (',', '.') };
+    let s = if mb < 10.0 { format!("{mb:.1}") } else { format!("{mb:.0}") };
+    let (int, frac) = s.split_once('.').map_or((s.as_str(), None), |(i, f)| (i, Some(f)));
+    // thousands grouped from 10 000 MB (the prototype's Intl formats; 4 digits stay whole)
+    let int = if int.len() > 4 {
+        let mut out = String::new();
+        for (i, c) in int.chars().enumerate() {
+            if i > 0 && (int.len() - i) % 3 == 0 {
+                out.push(group);
+            }
+            out.push(c);
+        }
+        out
+    } else {
+        int.to_string()
+    };
+    match frac {
+        Some(f) => format!("{int}{dec}{f} MB"),
+        None => format!("{int} MB"),
+    }
+}
+
+/// The bar and its lines for `p` in `lang` (the prototype's `model()`).
+pub fn lines(p: &Progress, lang: &str) -> Lines {
+    let t = |k: &str| text(lang, k);
+    let counted = |unit: &str| format!("{} {} {} {}", t(unit), p.step, t("ld_of"), p.total);
+    let label = match &p.label {
+        Label::Step(k) => t(k),
+        Label::Unit(u) => counted(u),
+    };
+    let fill = p.fraction().map(|f| f.clamp(0.0, 1.0));
+    match p.bar {
+        Bar::Steps => {
+            let num = match &p.label {
+                Label::Step(_) => format!("{}/{}", p.step, p.total),
+                Label::Unit(_) => String::new(),
+            };
+            Lines { fill, text: label, num, bytes: String::new() }
+        }
+        Bar::Bytes => {
+            let pct = (fill.unwrap_or(0.0) * 100.0).round() as u32;
+            let done = if p.state == State::Done { p.bytes_total } else { p.bytes };
+            Lines { fill, text: label, num: format!("{pct}%"), bytes: format!("{} {} {}", size_text(done, lang), t("ld_of"), size_text(p.bytes_total, lang)) }
+        }
+        Bar::Indet => Lines { fill: if p.state == State::Done { Some(1.0) } else { None }, text: label, num: String::new(), bytes: String::new() },
+    }
+}
+
+/// The first step of a screen before its file exists (the drawer starts before the task).
+pub fn first(task: &str) -> Progress {
+    match task {
+        "load" => Progress::steps(1, 3, "ld_l1"),
+        "exit" => Progress::steps(1, 3, "ld_e1"),
+        "power" => Progress::steps(1, 3, "ld_p1"),
+        _ => Progress::steps(1, 4, "ld_b1"),
+    }
+}
+
+// ---- the screens and their layout ----
+
+/// What a screen shows above its bar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Screen {
+    /// 1. the system start (the splash of task 11.2): the wordmark
+    Boot,
+    /// 2 and 3. a game opening or closing: the cover, its name and its console
+    Game { name: String, system: String },
+    /// 4. power off or restart: the power symbol and "Shutting down…" or "Restarting…"
+    Power { reboot: bool },
+    /// 5. a long task: its title (a text key) and "Do not turn off the device."
+    Task { title: String },
+}
+
+/// The four arrangements of the column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Boot,
+    Game,
+    Power,
+    Task,
+}
+
+impl Screen {
+    pub fn kind(&self) -> Kind {
+        match self {
+            Screen::Boot => Kind::Boot,
+            Screen::Game { .. } => Kind::Game,
+            Screen::Power { .. } => Kind::Power,
+            Screen::Task { .. } => Kind::Task,
+        }
+    }
+
+    /// The title line in `lang` (None: the screen has none).
+    pub fn title(&self, lang: &str) -> Option<String> {
+        match self {
+            Screen::Boot => None,
+            Screen::Game { name, .. } => Some(name.clone()),
+            Screen::Power { reboot } => Some(text(lang, if *reboot { "reboot1" } else { "off1" })),
+            Screen::Task { title } => Some(text(lang, title)),
+        }
+    }
+}
+
+/// A rectangle in pixels (fractions kept: the ruler's numbers are fractional).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Area {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Area {
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+}
+
+/// The prototype's sizes, in em (1 em = 16 px at 640x480; the text lines' margins are em of
+/// their own 19.2 px font, already converted here).
+pub mod em {
+    /// the bar: 24 x 0.75 em, 1.5 em under what is above it
+    pub const BAR_W: f32 = 24.0;
+    pub const BAR_H: f32 = 0.75;
+    pub const BAR_TOP: f32 = 1.5;
+    /// the lines under the bar: 19.2 px (`--fs-s`), line height 1.25; the step line 0.5 em of
+    /// its font (9.6 px) under the bar, the bytes line right under it
+    pub const SMALL_PX: f32 = 1.2;
+    pub const LINE_H: f32 = 1.5;
+    pub const INFO_TOP: f32 = 0.6;
+    /// the room between the step text and the number (1 em of the 19.2 px font)
+    pub const NUM_GAP: f32 = 1.2;
+    /// the title: 28 px (`--fs-l`), line height 1.2, 0.55 em of its font above it
+    pub const TITLE_PX: f32 = 1.75;
+    pub const TITLE_H: f32 = 2.1;
+    pub const TITLE_TOP: f32 = 0.9625;
+    /// the side padding of the screen (the title's room is the width less 2 x 2 em)
+    pub const PAD: f32 = 2.0;
+    /// boot: the wordmark, 56 px weight 800, line height 1.1, letters 0.03 em apart; the
+    /// accent dot 0.42 em of it, 0.3 em before the word
+    pub const LOGO_PX: f32 = 3.5;
+    pub const LOGO_H: f32 = 3.85;
+    /// game: the cover 6.5 x 8.5 em, corners of the theme's radius_tile (0.5 em)
+    pub const COVER_W: f32 = 6.5;
+    pub const COVER_H: f32 = 8.5;
+    pub const COVER_RADIUS: f32 = 0.5;
+    /// power: the symbol, 3.5 em square
+    pub const ICON: f32 = 3.5;
+    /// task: "Do not turn off the device." 1.2 em of its font (23.04 px) under the bytes
+    pub const NOTE_TOP: f32 = 1.44;
+}
+
+/// The rectangles of one screen. The texts' areas are their line boxes: a drawer centres the
+/// text in its line height (and horizontally in the screen for the title, the subtitle and the
+/// note); the step text starts at `info.x`, the number ends at `info.right()`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    /// pixels of 1 em
+    pub em: f32,
+    pub logo: Option<Area>,
+    pub cover: Option<Area>,
+    pub icon: Option<Area>,
+    pub title: Option<Area>,
+    pub sub: Option<Area>,
+    pub bar: Area,
+    pub info: Area,
+    pub bytes: Area,
+    pub note: Option<Area>,
+}
+
+impl Layout {
+    pub fn small_px(&self) -> f32 {
+        em::SMALL_PX * self.em
+    }
+    pub fn title_px(&self) -> f32 {
+        em::TITLE_PX * self.em
+    }
+    pub fn logo_px(&self) -> f32 {
+        em::LOGO_PX * self.em
+    }
+    pub fn num_gap(&self) -> f32 {
+        em::NUM_GAP * self.em
+    }
+    pub fn cover_radius(&self) -> f32 {
+        em::COVER_RADIUS * self.em
+    }
+    pub fn bar_radius(&self) -> f32 {
+        self.bar.h / 2.0
+    }
+}
+
+/// The layout of a screen of `kind` on a `w x h` screen: the prototype's column, centred.
+pub fn layout(kind: Kind, w: f32, h: f32) -> Layout {
+    let e = (w / 640.0).min(h / 480.0) * 16.0;
+    // (part, margin above, height), top to bottom
+    #[derive(PartialEq, Clone, Copy)]
+    enum P {
+        Logo,
+        Cover,
+        Icon,
+        Title,
+        Sub,
+        Bar,
+        Info,
+        Bytes,
+        Note,
+    }
+    let mut parts: Vec<(P, f32, f32)> = match kind {
+        Kind::Boot => vec![(P::Logo, 0.0, em::LOGO_H)],
+        Kind::Game => vec![(P::Cover, 0.0, em::COVER_H), (P::Title, em::TITLE_TOP, em::TITLE_H), (P::Sub, 0.0, em::LINE_H)],
+        Kind::Power => vec![(P::Icon, 0.0, em::ICON), (P::Title, em::TITLE_TOP, em::TITLE_H)],
+        Kind::Task => vec![(P::Title, em::TITLE_TOP, em::TITLE_H)],
+    };
+    parts.extend([(P::Bar, em::BAR_TOP, em::BAR_H), (P::Info, em::INFO_TOP, em::LINE_H), (P::Bytes, 0.0, em::LINE_H)]);
+    if kind == Kind::Task {
+        parts.push((P::Note, em::NOTE_TOP, em::LINE_H));
+    }
+    let total: f32 = parts.iter().map(|(_, m, ph)| (m + ph) * e).sum();
+    let mut y = (h - total) / 2.0;
+    let bar_w = (em::BAR_W * e).min(w - 2.0 * em::PAD * e);
+    let col = |pw: f32| ((w - pw) / 2.0, pw);
+    let room = (em::PAD * e, w - 2.0 * em::PAD * e);
+    let mut l = Layout { em: e, logo: None, cover: None, icon: None, title: None, sub: None, bar: Area::default(), info: Area::default(), bytes: Area::default(), note: None };
+    for (p, m, ph) in parts {
+        y += m * e;
+        let ph = ph * e;
+        let at = |(x, pw): (f32, f32)| Area { x, y, w: pw, h: ph };
+        match p {
+            P::Logo => l.logo = Some(at((0.0, w))),
+            P::Cover => l.cover = Some(at(col(em::COVER_W * e))),
+            P::Icon => l.icon = Some(at(col(em::ICON * e))),
+            P::Title => l.title = Some(at(room)),
+            P::Sub => l.sub = Some(at(room)),
+            P::Bar => l.bar = at(col(bar_w)),
+            P::Info => l.info = at(col(bar_w)),
+            P::Bytes => l.bytes = at(col(bar_w)),
+            P::Note => l.note = Some(at(room)),
+        }
+        y += ph;
+    }
+    l
+}
+
+/// The run of the indeterminate bar: 1.6 s from the left edge to past the right one.
+pub const INDET_PERIOD: std::time::Duration = std::time::Duration::from_millis(1600);
+/// How often the indeterminate bar is drawn while it shows (30 frames a second).
+pub const INDET_FRAME: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// The indeterminate bar's segment at `phase` (0 to 1 of the period): 30% of the bar, from
+/// -30% to 100% of it, cut to the bar (None: out of it).
+pub fn indet_segment(bar: Area, phase: f32) -> Option<(f32, f32)> {
+    let left = bar.x + bar.w * (-0.3 + 1.3 * phase.clamp(0.0, 1.0));
+    let (x0, x1) = (left.max(bar.x), (left + 0.3 * bar.w).min(bar.right()));
+    (x1 > x0).then_some((x0, x1))
+}
+
+/// The phase of the indeterminate bar `elapsed` after it appeared.
+pub fn indet_phase(elapsed: std::time::Duration) -> f32 {
+    (elapsed.as_millis() % INDET_PERIOD.as_millis()) as f32 / INDET_PERIOD.as_millis() as f32
+}
+
+// ---- the theme's colors ----
+
+/// The colors of these screens, 0xRRGGBB: the theme's `bg`, `fg`, `muted`, `accent`,
+/// `tile_bg_opaque` (behind the cover) and `icon_bg`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colors {
+    pub bg: u32,
+    pub fg: u32,
+    pub muted: u32,
+    pub accent: u32,
+    pub tile: u32,
+    pub icon_bg: u32,
+}
+
+impl Default for Colors {
+    /// themes/base.toml (the image's default theme)
+    fn default() -> Colors {
+        Colors { bg: 0x14161a, fg: 0xf0f0f0, muted: 0x9aa0aa, accent: 0x4cc2ff, tile: 0x22262c, icon_bg: 0x2a2f38 }
+    }
+}
+
+const COLOR_KEYS: [&str; 6] = ["bg", "fg", "muted", "accent", "tile", "icon_bg"];
+
+impl Colors {
+    fn slot(&mut self, k: &str) -> Option<&mut u32> {
+        Some(match k {
+            "bg" => &mut self.bg,
+            "fg" => &mut self.fg,
+            "muted" => &mut self.muted,
+            "accent" => &mut self.accent,
+            "tile" => &mut self.tile,
+            "icon_bg" => &mut self.icon_bg,
+            _ => return None,
+        })
+    }
+
+    /// `key=rrggbb` lines.
+    pub fn format(&self) -> String {
+        let mut c = *self;
+        COLOR_KEYS.iter().map(|k| format!("{k}={:06x}\n", *c.slot(k).expect("known key"))).collect()
+    }
+
+    /// The colors of the file, the defaults for whatever is missing or broken.
+    pub fn parse(text: &str) -> Colors {
+        let mut c = Colors::default();
+        for line in text.lines() {
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let v = v.trim();
+            if v.len() == 6 && v.chars().all(|ch| ch.is_ascii_hexdigit()) {
+                if let (Some(slot), Ok(n)) = (c.slot(k.trim()), u32::from_str_radix(v, 16)) {
+                    *slot = n;
+                }
+            }
+        }
+        c
+    }
+
+    /// The colors lume-ui left on the card, or the defaults.
+    pub fn load(path: &Path) -> Colors {
+        std::fs::read_to_string(path).map(|t| Colors::parse(&t)).unwrap_or_default()
+    }
+}
+
+/// Where lume-ui leaves the theme's colors of these screens (`ROMS/system/lume/screen-colors`,
+/// next to `level-colors`), written only when they change.
+pub fn colors_path() -> PathBuf {
+    crate::paths::card().join("screen-colors")
+}
+
+/// `a` over `b` at `alpha` (0 to 1): the bar's track is the muted color at 30% over the bg.
+pub fn mix(b: u32, a: u32, alpha: f32) -> u32 {
+    let ch = |s: u32| {
+        let (x, y) = (((b >> s) & 0xff) as f32, ((a >> s) & 0xff) as f32);
+        ((x + (y - x) * alpha).round() as u32).min(255) << s
+    };
+    ch(16) | ch(8) | ch(0)
+}
+
+/// The track of the bar: `muted` at 30% over `bg` (prototype: color-mix 30%).
+pub fn track(c: &Colors) -> u32 {
+    mix(c.bg, c.muted, 0.3)
+}
+
+// ---- the game being opened or closed ----
+
+/// The game of the screens 2 and 3, written by lume-ui when it opens a game (runtime folder,
+/// tmpfs, user only): the name, the console and the cover's slot of the thumbnails (RGB565,
+/// the image of `content` size centred in `w x h`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GameInfo {
+    pub name: String,
+    pub system: String,
+    pub cover: Option<Cover>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cover {
+    pub w: u16,
+    pub h: u16,
+    pub content: (u16, u16),
+    /// RGB565 little endian, w x h
+    pub pixels: Vec<u8>,
+}
+
+const COVER_MAGIC: &[u8; 8] = b"LUMECOV1";
+
+/// `$XDG_RUNTIME_DIR/lume/loading-game` and its cover `loading-cover`.
+pub fn game_info_paths(runtime: &Path) -> (PathBuf, PathBuf) {
+    (runtime.join("loading-game"), runtime.join("loading-cover"))
+}
+
+impl GameInfo {
+    /// Writes both files (the cover's removed when there is none).
+    pub fn save(&self, runtime: &Path) -> std::io::Result<()> {
+        let (info, cover) = game_info_paths(runtime);
+        let one = |s: &str| s.replace(['\n', '\r'], " ");
+        std::fs::create_dir_all(runtime)?;
+        write_whole(&info, format!("name={}\nsystem={}\n", one(&self.name), one(&self.system)).as_bytes())?;
+        match &self.cover {
+            Some(c) => {
+                let mut b = Vec::with_capacity(16 + c.pixels.len());
+                b.extend_from_slice(COVER_MAGIC);
+                for v in [c.w, c.h, c.content.0, c.content.1] {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                b.extend_from_slice(&c.pixels);
+                write_whole(&cover, &b)
+            }
+            None => match std::fs::remove_file(&cover) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// The game lume-ui left (None without the info file).
+    pub fn load(runtime: &Path) -> Option<GameInfo> {
+        let (info, cover) = game_info_paths(runtime);
+        let text = std::fs::read_to_string(info).ok()?;
+        let mut g = GameInfo::default();
+        for line in text.lines() {
+            match line.split_once('=') {
+                Some(("name", v)) => g.name = v.to_string(),
+                Some(("system", v)) => g.system = v.to_string(),
+                _ => {}
+            }
+        }
+        g.cover = std::fs::read(cover).ok().and_then(|b| {
+            if b.len() < 16 || &b[..8] != COVER_MAGIC {
+                return None;
+            }
+            let u = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+            let (w, h) = (u(8), u(10));
+            let px = &b[16..];
+            (w > 0 && h > 0 && w <= 1024 && h <= 1024 && px.len() == w as usize * h as usize * 2)
+                .then(|| Cover { w, h, content: (u(12).min(w), u(14).min(h)), pixels: px.to_vec() })
+        });
+        Some(g)
+    }
+}
+
+/// A file of the runtime folder: temporary and rename (a reader never sees half of it).
+fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    std::fs::write(&tmp, data)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// Where the cover goes inside the cover box: the image's own part (`content` of the slot),
+/// fitted whole (contain) and centred. Returns (source x, y, w, h) and the destination area.
+pub fn cover_fit(c: &Cover, dst: Area) -> ((u32, u32, u32, u32), Area) {
+    let (cw, ch) = (c.content.0.max(1) as f32, c.content.1.max(1) as f32);
+    let (sx, sy) = ((c.w - c.content.0.min(c.w)) / 2, (c.h - c.content.1.min(c.h)) / 2);
+    let k = (dst.w / cw).min(dst.h / ch);
+    let (w, h) = (cw * k, ch * k);
+    ((sx as u32, sy as u32, cw as u32, ch as u32), Area { x: dst.x + (dst.w - w) / 2.0, y: dst.y + (dst.h - h) / 2.0, w, h })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.15
+    }
+
+    /// design-das-telas.md, "Régua a 640x480" (tema lume, pt-BR, progresso=50)
+    #[test]
+    fn layout_matches_the_ruler_of_5_1() {
+        let b = layout(Kind::Boot, 640.0, 480.0);
+        let logo = b.logo.unwrap();
+        assert!(close(logo.y, 162.4) && close(logo.h, 61.6), "{logo:?}");
+        assert!(close(b.bar.x, 128.0) && close(b.bar.y, 248.0) && close(b.bar.w, 384.0) && close(b.bar.h, 12.0));
+        assert!(close(b.info.y, 269.6), "boot text at 269.6: {}", b.info.y);
+
+        let g = layout(Kind::Game, 640.0, 480.0);
+        let cover = g.cover.unwrap();
+        assert!(close(cover.x, 268.0) && close(cover.y, 88.7) && close(cover.w, 104.0) && close(cover.h, 136.0), "{cover:?}");
+        assert!(close(g.title.unwrap().y, 240.1) && close(g.title.unwrap().h, 33.6));
+        assert!(close(g.sub.unwrap().y, 273.7) && close(g.sub.unwrap().h, 24.0));
+        assert!(close(g.bar.y, 321.7));
+        assert!(close(g.info.y, 343.3) && close(g.bytes.y, 367.3));
+
+        let p = layout(Kind::Power, 640.0, 480.0);
+        let icon = p.icon.unwrap();
+        assert!(close(icon.x, 292.0) && close(icon.y, 140.7) && close(icon.w, 56.0));
+        assert!(close(p.title.unwrap().y, 212.1));
+        assert!(close(p.bar.y, 269.7) && close(p.info.y, 291.3));
+
+        let t = layout(Kind::Task, 640.0, 480.0);
+        assert!(close(t.title.unwrap().y, 160.6) && close(t.title.unwrap().w, 576.0));
+        assert!(close(t.bar.y, 218.2) && close(t.info.y, 239.8) && close(t.bytes.y, 263.8));
+        assert!(close(t.note.unwrap().y, 310.8));
+
+        for l in [&b, &g, &p, &t] {
+            assert!(close(l.info.x, 128.0) && close(l.info.right(), 512.0) && close(l.info.h, 24.0));
+            assert!(close(l.info.y - l.bar.y, 21.6) && close(l.bytes.y - l.bar.y, 45.6));
+            assert!(close(l.small_px(), 19.2) && close(l.title_px(), 28.0));
+        }
+    }
+
+    #[test]
+    fn other_screens_keep_the_block_centred_and_scaled() {
+        // 854x480: 1 em = 16 px, the block the same and centred
+        let a = layout(Kind::Game, 640.0, 480.0);
+        let b = layout(Kind::Game, 854.0, 480.0);
+        assert!(close(b.bar.x, a.bar.x + 107.0) && close(b.bar.y, a.bar.y) && close(b.bar.w, 384.0));
+        // 720x720: 1 em = 18 px, everything 1.125x and centred in the height
+        let c = layout(Kind::Task, 720.0, 720.0);
+        assert!(close(c.em, 18.0) && close(c.bar.w, 432.0) && close(c.bar.x, 144.0));
+        let top = c.title.unwrap().y - em::TITLE_TOP * 18.0;
+        let bottom = c.note.unwrap().bottom();
+        assert!(close(top, 720.0 - bottom), "centred: {top} / {}", 720.0 - bottom);
+    }
+
+    #[test]
+    fn steps_fill_by_the_steps_done_and_name_the_current_one() {
+        let l = lines(&Progress::steps(2, 3, "ld_e2"), "pt");
+        assert_eq!(l, Lines { fill: Some(1.0 / 3.0), text: "Gravando no cartão".into(), num: "2/3".into(), bytes: String::new() });
+        let mut done = Progress::steps(3, 3, "ld_l3");
+        done.state = State::Done;
+        assert_eq!(lines(&done, "en").fill, Some(1.0));
+        // a counted unit: "Partition 2 of 3", no number at the right
+        let mut fsck = Progress::steps(2, 3, "ld_part");
+        fsck.label = Label::Unit("ld_part".into());
+        let l = lines(&fsck, "pt");
+        assert_eq!((l.text.as_str(), l.num.as_str()), ("Partição 2 de 3", ""));
+        let mut index = Progress::steps(5, 18, "x");
+        index.label = Label::Unit("ld_folder".into());
+        assert_eq!(lines(&index, "es").text, "Carpeta 5 de 18");
+    }
+
+    #[test]
+    fn bytes_show_the_percent_and_the_sizes_in_the_language() {
+        let mut p = Progress::steps(1, 3, "ld_pu1");
+        p.bar = Bar::Bytes;
+        p.bytes = 216_000_000;
+        p.bytes_total = 432_000_000;
+        let l = lines(&p, "pt");
+        assert_eq!((l.fill, l.num.as_str(), l.bytes.as_str(), l.text.as_str()), (Some(0.5), "50%", "216 MB de 432 MB", "Recebendo os arquivos"));
+        p.bytes = 4_100_000;
+        assert_eq!(lines(&p, "pt").bytes, "4,1 MB de 432 MB");
+        assert_eq!(lines(&p, "en").bytes, "4.1 MB of 432 MB");
+        assert_eq!(size_text(12_345_000_000, "en"), "12,345 MB");
+        assert_eq!(size_text(12_345_000_000, "es"), "12.345 MB");
+        assert_eq!(size_text(1_234_000_000, "pt"), "1234 MB");
+    }
+
+    #[test]
+    fn indeterminate_has_no_fill_and_the_wait_or_the_unit_as_text() {
+        let mut p = Progress::steps(0, 0, "ld_wait");
+        p.bar = Bar::Indet;
+        p.total = 0;
+        p.step = 0;
+        let l = lines(&p, "pt");
+        assert_eq!((l.fill, l.text.as_str(), l.num.as_str()), (None, "Aguarde…", ""));
+        p.label = Label::Unit("ld_part".into());
+        p.step = 1;
+        p.total = 1;
+        assert_eq!(lines(&p, "en").text, "Partition 1 of 1");
+        // the segment runs from out of the bar on the left to out of it on the right
+        let bar = Area { x: 128.0, y: 0.0, w: 384.0, h: 12.0 };
+        assert_eq!(indet_segment(bar, 0.0), None);
+        let (a, b) = indet_segment(bar, 0.5).unwrap();
+        assert!(close(a, 128.0 + 384.0 * 0.35) && close(b - a, 384.0 * 0.3));
+        let (a, b) = indet_segment(bar, 0.99).unwrap();
+        assert!(close(b, 512.0) && a < b);
+        assert!(close(indet_phase(std::time::Duration::from_millis(2400)), 0.5));
+    }
+
+    #[test]
+    fn texts_in_three_languages_and_the_power_titles() {
+        for k in text_keys() {
+            assert_ne!(text("en", k), k);
+        }
+        assert_eq!(Screen::Power { reboot: false }.title("pt").unwrap(), "Desligando…");
+        assert_eq!(Screen::Power { reboot: true }.title("es").unwrap(), "Reiniciando…");
+        assert_eq!(Screen::Task { title: "ld_tpush".into() }.title("es").unwrap(), "Recibiendo una actualización");
+        assert_eq!(text("xx", "ld_of"), "of");
+        assert_eq!(text("pt", "nope"), "nope");
+        for t in LONG_TASKS {
+            assert!(text_keys().any(|k| k == task_title(t)));
+        }
+    }
+
+    #[test]
+    fn colors_round_trip_and_fall_back() {
+        let c = Colors { bg: 0x101010, fg: 0xfefefe, muted: 0x808080, accent: 0xff8800, tile: 0x202020, icon_bg: 0x303030 };
+        assert_eq!(Colors::parse(&c.format()), c);
+        let partial = Colors::parse("accent=00ff00\nbg=zz\nnope=123456\n");
+        assert_eq!(partial, Colors { accent: 0x00ff00, ..Colors::default() });
+        assert_eq!(track(&Colors { bg: 0x000000, muted: 0xffffff, ..Colors::default() }), 0x4d4d4d);
+    }
+
+    #[test]
+    fn game_info_round_trip_and_cover_fit() {
+        let d = std::env::temp_dir().join(format!("lume-loading-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let g = GameInfo {
+            name: "A Game\nwith a newline".into(),
+            system: "Console".into(),
+            cover: Some(Cover { w: 4, h: 2, content: (2, 2), pixels: vec![7; 16] }),
+        };
+        g.save(&d).unwrap();
+        let back = GameInfo::load(&d).unwrap();
+        assert_eq!(back.name, "A Game with a newline");
+        assert_eq!(back.cover, g.cover);
+        let none = GameInfo { cover: None, ..g.clone() };
+        none.save(&d).unwrap();
+        assert_eq!(GameInfo::load(&d).unwrap().cover, None);
+        // a square image in the 104x136 box: 104 wide, centred in the height
+        let c = Cover { w: 4, h: 2, content: (2, 2), pixels: vec![0; 16] };
+        let (src, dst) = cover_fit(&c, Area { x: 268.0, y: 88.7, w: 104.0, h: 136.0 });
+        assert_eq!(src, (1, 0, 2, 2));
+        assert!(close(dst.w, 104.0) && close(dst.h, 104.0) && close(dst.y, 88.7 + 16.0));
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
