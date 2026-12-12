@@ -113,6 +113,12 @@ def open_game(ctx: dev_run.Context, core: tuning.CorePlan) -> None:
     ctx.last_system = core.system
     opened = tuning.started_core(line)
     if core.process == "retroarch" and opened != core.core:
+        # the game is open: close it before stopping, or it stays running and the next
+        # measurement cannot open its game (seen 2026-12-12, a game left open for 19 minutes)
+        try:
+            close_game(ctx)
+        except tuning.TuningError:
+            pass
         raise tuning.TuningError(f"game {core.position} of {core.system} opened with core "
                                  f"{opened}, not {core.core}")
 

@@ -1099,6 +1099,21 @@ def test_an_old_end_of_another_boot_is_not_the_end_of_the_game_just_opened():
     mod.open_core(ctx, tuning.CorePlan("fbneo", "arcade", 1), "mame2000", 30)
 
 
+def test_open_game_closes_a_game_opened_in_another_core_before_stopping():
+    # 2026-12-12: the game opened in the system's default core, the measurement stopped and the
+    # game stayed open for 19 minutes, so the next plan could not open its game
+    mod = load_script()
+    console = EventConsole()
+    closed = []
+    ctx = event_ctx(console, lambda: console.lines.append(
+        "T 1 game OK arcade retroarch fbalpha2012 start"))
+    ctx.close_game = lambda: (closed.append(True), console.lines.append(
+        "T 2 game OK arcade retroarch fbalpha2012 exit=0 end=quit-combo secs=9"))
+    with pytest.raises(tuning.TuningError, match="opened with core fbalpha2012, not fbneo"):
+        mod.open_game(ctx, tuning.CorePlan("fbneo", "arcade", 1))
+    assert closed == [True]
+
+
 def test_open_core_passes_when_the_game_stays_open():
     mod = load_script()
     console = EventConsole()
