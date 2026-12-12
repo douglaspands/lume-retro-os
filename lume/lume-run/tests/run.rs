@@ -981,6 +981,28 @@ fn the_level_line_is_drawn_by_lume_menu_over_a_game_that_is_not_retroarch() {
 }
 
 #[test]
+fn the_brightness_line_carries_the_boards_risk_zone_to_lume_menu() {
+    // launcher-adjustments 2.4: lume-ui writes the zone of a board with backlight_warn (GA36)
+    // and the theme's caution color; only the brightness line gets them
+    let e = setup("level-zone", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    waiting_game(&e, "sigterm", "action=save_state key:KEY_F2\n");
+    fake_lume_menu(&e, "ok");
+    fs::create_dir_all(e.dir.join("storage/system/lume")).unwrap();
+    fs::write(e.dir.join("storage/system/lume/level-colors"), "volume=aabbcc\nbrightness=ffffff\ncaution=FFB95C\nbrightness_zone=70\n").unwrap();
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("brightness 80");
+    d.send("volume 40");
+    d.send("brightness 50");
+    assert_eq!(menu_lines(&e), ["level left 80 ffffff 70 ffb95c", "level right 40 aabbcc", "level left 50 ffffff 70 ffb95c"]);
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
 fn the_level_line_is_left_to_retroarch() {
     // RetroArch draws it from lume-input's LUME_LEVEL (patch 0011): nothing to lume-menu, so
     // there is never a second line; any of RetroArch's declarations is enough

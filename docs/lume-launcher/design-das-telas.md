@@ -243,6 +243,11 @@ Regras desenhadas:
 | :--- | :--- |
 | Variação escolhida (A cor ou B ponto) e cor (âmbar ou vermelho) | **A · cor, em âmbar (`caution`)**, limite `backlight_warn 8` (usuário, 2026-12-11) |
 
+**Implementação (2026-12-12, tarefa 2.4) e as diferenças do protótipo:**
+- A linha da borda do sistema é a linha fina de 5 px sem número (decisão do usuário de 2026-11-15, `lume-ui`, `lume-menu` e patch 0011): não há o número do nível nem a caixa do protótipo, então a variação A ali é só o trilho e o preenchimento. O preenchimento abaixo do limite continua na cor `brightness_bar` (branco), não no `accent`. A zona começa em 70% (GA36).
+- Nas Configurações a zona começa em 75% da barra, como na régua, mas o valor fica âmbar **a partir de 80%**: o `lume-ui` grava o brilho truncando (`backlight_value`), então 75% ainda é o nível 7; o protótipo supôs o arredondamento do `lume-input`. Com a linha do valor em foco (ajustando, na pílula `sel_bg`), o valor fica em `sel_fg`, porque o âmbar sobre a pílula azul do tema Lume não se lê; a barra continua com a zona.
+- Nada se desloca: os retângulos da barra e da linha do valor são os de antes (testes `the_settings_brightness_bar_shows_the_risk_zone` e `the_brightness_line_shows_the_risk_zone_on_the_launcher` do `lume-ui`, `the_brightness_line_shows_the_risk_zone_from_its_percent_up` do `lume-menu`).
+
 ## Pontos técnicos a verificar
 - **Save states**: dependem do emulador. No RetroArch os estados ficam em slots; é preciso confirmar como iniciar já carregando um slot (opção de linha de comando ou configuração) e como o dArkOS organiza os arquivos. Emuladores standalone podem não ter isso.
 - **Capas**: vêm do `gamelist.xml` do ES (`<image>`), não do formato do RetroArch. Detalhes em [Gamelist e capas](gamelist-e-capas.md).

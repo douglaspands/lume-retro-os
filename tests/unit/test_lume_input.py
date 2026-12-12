@@ -1010,13 +1010,76 @@ def test_ga36_backlight_boot_level_and_full_range(daemon_exe, tmp_path):
             d.press("1c22800.lradc", up)
             d.release("1c22800.lradc", up)
             assert level() == want
-        assert d.ra.recv(64) == b"LUME_LEVEL left 80 ffffff"
+        # backlight_warn 8 (launcher-adjustments 2.4): the risk zone starts at level 7's 70%,
+        # in the Lume theme's caution amber without a colors file
+        assert d.ra.recv(64) == b"LUME_LEVEL left 80 ffffff 70 ffb74d"
         d.press("1c22800.lradc", down)
         d.release("1c22800.lradc", down)
         assert level() == 9
         d.release("GA36-MB Gamepad", fn)
     finally:
         d.stop()
+
+
+def test_ga36_brightness_line_carries_the_risk_zone(daemon_exe, tmp_path):
+    # launcher-adjustments 2.4: the GA36 profile declares backlight_warn 8, the R36S nothing
+    assert re.search(r"^backlight_warn 8$", _profile("ga36"), re.M)
+    assert "backlight_warn" not in _profile("r36s") and "backlight_warn" not in _profile("vm")
+    d = Daemon(daemon_exe, tmp_path, "ga36", ["GA36-MB Gamepad", "1c22800.lradc"])
+    try:
+        for _ in range(100):
+            if (d.backlight / "panel/brightness").read_text().strip() == "7":
+                break
+            time.sleep(0.02)
+        (d.backlight / "panel/max_brightness").write_text("10\n")
+        (d.backlight / "panel/brightness").write_text("5\n")
+        # the theme's caution color, written by lume-ui with the line colors
+        d.colors.write_text("volume=4cc2ff\nbrightness=ffffff\ncaution=FFB95C\n")
+        fn, up = CODES["BTN_MODE"], CODES["KEY_VOLUMEUP"]
+        d.press("GA36-MB Gamepad", fn)
+        got = []
+        for _ in range(5):
+            d.press("1c22800.lradc", up)
+            d.release("1c22800.lradc", up)
+            got.append(d.ra.recv(64))
+        d.release("GA36-MB Gamepad", fn)
+        # the zone goes with every brightness line, under it too (the line draws the band)
+        assert got == [f"LUME_LEVEL left {p} ffffff 70 FFB95C".encode() for p in (60, 70, 80, 90, 100)]
+    finally:
+        d.stop()
+
+
+def test_backlight_warn_above_the_top_draws_no_zone(daemon_exe, tmp_path):
+    # a ceiling under the limit: the limit can never be reached, so the line is the old one
+    text = _profile("ga36").replace("backlight_boot 7", "backlight_max 7")
+    custom = tmp_path / "ceiling.conf"
+    custom.write_text(text)
+    d = Daemon(daemon_exe, tmp_path, "ga36", ["GA36-MB Gamepad", "1c22800.lradc"], profile=custom)
+    try:
+        # the start brings the fake 153 down to the ceiling first (may come just after the socket)
+        for _ in range(100):
+            if (d.backlight / "panel/brightness").read_text().strip() == "7":
+                break
+            time.sleep(0.02)
+        (d.backlight / "panel/max_brightness").write_text("10\n")
+        (d.backlight / "panel/brightness").write_text("5\n")
+        fn, up = CODES["BTN_MODE"], CODES["KEY_VOLUMEUP"]
+        d.press("GA36-MB Gamepad", fn)
+        d.press("1c22800.lradc", up)
+        d.release("1c22800.lradc", up)
+        d.release("GA36-MB Gamepad", fn)
+        assert d.ra.recv(64) == b"LUME_LEVEL left 86 ffffff"
+    finally:
+        d.stop()
+
+
+def test_bad_backlight_warn_lines_are_refused(daemon_exe, tmp_path):
+    for line in ("backlight_warn 0", "backlight_warn -1", "backlight_warn", "backlight_warn x"):
+        prof = tmp_path / "p.conf"
+        prof.write_text(f"name Pad\nsource Pad\npassthrough\n{line}\n")
+        r = subprocess.run([str(daemon_exe), "--profile", str(prof), "--test", str(tmp_path / "o")],
+                           capture_output=True, text=True)
+        assert r.returncode == 1 and "bad line" in r.stderr, line
 
 
 def test_backlight_max_ceiling_is_100_percent(daemon_exe, tmp_path):

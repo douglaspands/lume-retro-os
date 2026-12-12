@@ -80,6 +80,21 @@ quando as duas aparecem, e a apaga 1,5 s depois do último aperto; a barra de st
 plano dela. Sem linha na tela, o `lume-menu` volta a esperar sem nenhum temporizador. Com o menu
 do Lume aberto, a linha não aparece (o jogo está parado embaixo do menu).
 
+**Zona de risco do brilho** (tarefa 2.4 da `launcher-adjustments`, P-95). Um perfil do
+`lume-input` pode declarar `backlight_warn <nível bruto>`: do nível dado para cima o painel pode
+quebrar a imagem (o GA36 declara `backlight_warn 8`; o R36S não declara nada e não tem zona). O
+brilho na zona continua permitido; as duas barras só avisam, na cor `caution` do tema (âmbar):
+o trilho fica na cor a 40% do início da zona para cima, e a parte preenchida acima dele fica na
+cor. Na linha da borda a zona começa no percentual do nível de baixo do limite, como o
+`lume-input` arredonda (GA36: 70%, a faixa do nível 8); nas Configurações começa no passo de 5%
+abaixo do primeiro percentual que dá o nível do limite (GA36: 75%, porque o `lume-ui` trunca e
+75% ainda é o nível 7), e o valor "80%" e acima aparece na cor `caution` (com a linha do valor
+em foco, na pílula, fica em `sel_fg` pela leitura). A zona chega à linha sobre um jogo assim: o
+`lume-input` acrescenta `<zona> <rrggbb>` ao `LUME_LEVEL` do brilho (patch 0019 do RetroArch),
+com a cor `caution=` do `level-colors`; o `lume-ui` grava no `level-colors` o `caution=` do tema
+e, num console com o limite, `brightness_zone=<percentual>`, que o `lume-run` acrescenta à
+linha do `lume-menu` (`level left 80 ffffff 70 ffb74d`). Sem o limite, as barras são as de antes.
+
 ### Save states no jogo: slot atual, menu do Lume e avisos (change `launcher-adjustments`, 12.3; D10)
 
 O **slot atual** é o que o Fn+R1, o Fn+L1 e os itens "Gravar estado" e "Carregar estado" do menu

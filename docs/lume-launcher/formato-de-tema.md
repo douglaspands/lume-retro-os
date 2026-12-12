@@ -153,6 +153,8 @@ tamanhos e as posições: é o exemplo de um tema que muda só as cores.
 | `panel_bg`, `panel_bg_opaque` | cor | painéis (menu do jogo, Configurações); `_opaque`: campo da busca |
 | `sel_bg`, `sel_fg` | cor | linha em foco das listas |
 | `toast_bg`, `toast_fg` | cor | avisos curtos |
+| `brightness_bar` | cor | a linha do brilho na borda esquerda (Fn + volume); a do volume usa o `accent` |
+| `caution`, `warn` | cor | cores de risco (change `launcher-adjustments`, tarefa 2.4). `caution` (âmbar) pinta a **zona de risco do brilho** nas duas barras de brilho (a linha da borda e a barra de Brilho das Configurações) num console cujo perfil do `lume-input` declara `backlight_warn` (o GA36: do nível 8 para cima); `warn` é o vermelho de erro. Padrões: Lume `#ffb74d` e `#ff8a80`; Material escuro `#FFB95C` e `#F2B8B5`; Material claro `#8B5000` e `#B3261E`. O `lume-ui` grava o `caution` no `level-colors` do cartão para a linha sobre um jogo (`lume-menu` e RetroArch) |
 | `radius_icon`, `radius_tile`, `radius_panel`, `radius_item` | em | cantos arredondados |
 | `icon` | em | tamanho do ícone do Dock em repouso (a base da ampliação) |
 | `dock_gap` | em | espaço entre ícones do Dock (0,5 = 8 px a 640x480, como no protótipo) |

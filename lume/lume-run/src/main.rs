@@ -626,7 +626,11 @@ impl Run {
         }
         let colors = std::fs::read_to_string(lume_core::input::level_colors_path()).unwrap_or_default();
         let side = if left { "left" } else { "right" };
-        let line = format!("level {side} {pct} {}", lume_core::input::level_color(&colors, left));
+        let mut line = format!("level {side} {pct} {}", lume_core::input::level_color(&colors, left));
+        // the brightness risk zone of the board (launcher-adjustments 2.4), as lume-ui wrote it
+        if let Some((zone, risk)) = left.then(|| lume_core::input::level_zone(&colors)).flatten() {
+            line.push_str(&format!(" {zone} {risk}"));
+        }
         match self.server(ov, pid).map(|s| s.send(&line)) {
             Some(false) => self.server_ended(ov, "level line: lume-menu ended"),
             None if self.menu_bin().is_none() => log("level line: no lume-menu, the line is not drawn"),

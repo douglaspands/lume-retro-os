@@ -165,6 +165,26 @@ pub fn level_color(colors: &str, left: bool) -> String {
         .unwrap_or_else(|| (if left { "ffffff" } else { "4db3ff" }).into())
 }
 
+/// The brightness line's risk zone from the text of `level-colors` (launcher-adjustments 2.4):
+/// `brightness_zone=<percent>` (written by lume-ui only on a board whose profile declares
+/// `backlight_warn`) and the theme's `caution=rrggbb` (the Lume amber when missing). None
+/// without a valid zone: the line has none.
+pub fn level_zone(colors: &str) -> Option<(u8, String)> {
+    let zone = colors
+        .lines()
+        .filter_map(|l| l.strip_prefix("brightness_zone="))
+        .filter_map(|v| v.trim().parse::<u8>().ok().filter(|p| *p <= 100))
+        .last()?;
+    let risk = colors
+        .lines()
+        .filter_map(|l| l.strip_prefix("caution="))
+        .filter_map(|v| v.get(..6).filter(|h| h.chars().all(|c| c.is_ascii_hexdigit())))
+        .last()
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_else(|| "ffb74d".into());
+    Some((zone, risk))
+}
+
 /// `tap KEY_<name>`: a press and a release of a keyboard key on the virtual device (a runner
 /// action `key:KEY_F2`). Only `KEY_` followed by capitals, digits or `_` is accepted here;
 /// the daemon also refuses names out of its table.
@@ -268,6 +288,21 @@ mod tests {
         // a broken value is skipped, as lume-input does
         assert_eq!(level_color("volume=12zz56\nbrightness=abc\n", false), "4db3ff");
         assert_eq!(level_color("volume=12zz56\nbrightness=abc\n", true), "ffffff");
+    }
+
+    #[test]
+    fn the_risk_zone_comes_from_the_file_only_when_the_board_has_one() {
+        let text = "volume=4cc2ff\nbrightness=ffffff\ncaution=FFB95C\nbrightness_zone=70\n";
+        assert_eq!(level_zone(text), Some((70, "ffb95c".into())));
+        // the caution color defaults to the Lume amber
+        assert_eq!(level_zone("brightness_zone=70\n"), Some((70, "ffb74d".into())));
+        // no zone line (the R36S), or a broken one: no zone
+        for bad in ["volume=4cc2ff\nbrightness=ffffff\ncaution=ffb74d\n", "brightness_zone=101\n",
+                    "brightness_zone=x\n", "brightness_zone=-1\n", ""] {
+            assert_eq!(level_zone(bad), None, "{bad:?}");
+        }
+        // the brightness color is not taken for the zone
+        assert_eq!(level_color(text, true), "ffffff");
     }
 
     #[test]

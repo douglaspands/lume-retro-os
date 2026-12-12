@@ -28,3 +28,6 @@ nav_bg = "#E8DEF8"
 nav_fg = "#1D192B"
 toast_bg = "#322F35"
 toast_fg = "#F5EFF7"
+# the risk colors (launcher-adjustments 2.4): a dark amber and M3's error red, readable on light
+caution = "#8B5000"
+warn = "#B3261E"

@@ -731,8 +731,11 @@ fn level_colors_follow_the_theme_for_the_line_over_a_game() {
     let mut a = app(&c, FakeSystem::default());
     let path = c.root.join("storage/system/lume/level-colors");
     let hex = |col: lume_ui::canvas::Color| format!("{:02x}{:02x}{:02x}", col.r, col.g, col.b);
-    let expect = |a: &App<FakeSystem>| format!("volume={}\nbrightness=ffffff\n", hex(a.theme.color("accent")));
+    let expect = |a: &App<FakeSystem>| format!("volume={}\nbrightness=ffffff\ncaution={}\n", hex(a.theme.color("accent")), hex(a.theme.color("caution")));
     assert_eq!(fs::read_to_string(&path).unwrap(), expect(&a));
+    // no zone line on a board without backlight_warn (the R36S)
+    assert!(!fs::read_to_string(&path).unwrap().contains("brightness_zone"));
+    assert_eq!(a.theme.color("caution"), lume_ui::canvas::Color::parse("#ffb74d").unwrap());
     // another theme: the file follows
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
@@ -745,6 +748,153 @@ fn level_colors_follow_the_theme_for_the_line_over_a_game() {
     assert_eq!(a.theme.id, "material-dark");
     assert_eq!(fs::read_to_string(&path).unwrap(), expect(&a));
     assert_eq!(a.theme.color("accent"), lume_ui::canvas::Color::parse("#D0BCFF").unwrap());
+    assert_eq!(a.theme.color("caution"), lume_ui::canvas::Color::parse("#FFB95C").unwrap());
+    assert_eq!(a.theme.color("warn"), lume_ui::canvas::Color::parse("#F2B8B5").unwrap());
+    // the light theme: its own darker amber and red
+    press(&mut a, Action::Right);
+    assert_eq!(a.theme.id, "material-light");
+    assert_eq!(a.theme.color("caution"), lume_ui::canvas::Color::parse("#8B5000").unwrap());
+    assert_eq!(a.theme.color("warn"), lume_ui::canvas::Color::parse("#B3261E").unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), expect(&a));
+}
+
+/// The GA36's risk zone (launcher-adjustments 2.4): backlight_warn 8 on a 0-10 backlight.
+fn ga36_zone() -> Option<lume_ui::system::BrightnessZone> {
+    lume_ui::system::brightness_zone(8, 10, None)
+}
+
+#[test]
+fn the_risk_zone_is_written_for_the_line_over_a_game() {
+    // lume-run gives the zone and the caution color to lume-menu with the brightness line
+    let c = card("levelzone", 3, false);
+    let a = app(&c, FakeSystem { zone: ga36_zone(), ..Default::default() });
+    let text = fs::read_to_string(c.root.join("storage/system/lume/level-colors")).unwrap();
+    assert!(text.ends_with("caution=ffb74d\nbrightness_zone=70\n"), "{text:?}");
+    assert_eq!(lume_core::input::level_zone(&text), Some((70, "ffb74d".into())));
+    drop(a);
+}
+
+#[test]
+fn the_brightness_line_shows_the_risk_zone_on_the_launcher() {
+    // variation A (approved 2026-12-11): from 70% (level 7's top) up the track is caution at
+    // 40% and the fill caution; under it the white line as before; the box does not move
+    let c = card("edgezone", 3, false);
+    let mut a = app(&c, FakeSystem { vol: 50, bri: 60, zone: ga36_zone(), ..Default::default() });
+    let white = lume_ui::canvas::Color::rgb(255, 255, 255);
+    let amber = a.theme.color("caution");
+    let faint = lume_ui::canvas::Color { a: 102, ..amber };
+    assert!(a.handle(Ev::Brightness(90)));
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    let line: Vec<_> = cv.fills.iter().filter(|(r, _)| r.x == 0 && r.w == 5).copied().collect();
+    // 70% of 480 = 336 rows from the bottom (y 144), 90% = 432 (y 48)
+    let at = |col| line.iter().find(|(_, c)| *c == col).map(|(r, _)| *r);
+    assert_eq!(at(white).map(|r| (r.y, r.bottom())), Some((144, 480)), "white under the zone");
+    assert_eq!(at(amber).map(|r| (r.y, r.bottom())), Some((48, 144)), "the fill in the zone");
+    assert_eq!(at(faint).map(|r| (r.y, r.bottom())), Some((0, 144)), "the track in the zone");
+    let mut track = a.theme.color("muted");
+    track.a = 77;
+    assert_eq!(at(track).map(|r| (r.y, r.bottom())), Some((144, 480)), "the faint track under it");
+    assert!(line.iter().all(|(r, _)| r.x == 0 && r.w == 5 && r.y >= 0 && r.bottom() <= 480));
+    // under the zone: no amber fill, the zone still tinted
+    assert!(a.handle(Ev::Brightness(50)));
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    let line: Vec<_> = cv.fills.iter().filter(|(r, _)| r.x == 0 && r.w == 5).copied().collect();
+    assert!(!line.iter().any(|(_, c)| *c == amber));
+    assert!(line.iter().any(|(r, c)| *c == faint && r.h == 144));
+    assert!(line.iter().any(|(r, c)| *c == white && r.y == 240));
+    // the volume line on the right never has a zone
+    a.handle(Ev::Volume(90));
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(!cv.fills.iter().any(|(r, c)| r.x >= 600 && (*c == amber || *c == faint)));
+}
+
+#[test]
+fn no_risk_zone_without_backlight_warn() {
+    // the R36S: the brightness line and the Settings bar as before, nothing in caution
+    let c = card("nozone", 3, false);
+    let mut a = app(&c, FakeSystem { vol: 50, bri: 90, ..Default::default() });
+    let amber = a.theme.color("caution");
+    let faint = lume_ui::canvas::Color { a: 102, ..amber };
+    assert!(a.handle(Ev::Brightness(90)));
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(!cv.fills.iter().any(|(_, c)| *c == amber || *c == faint));
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Brightness).unwrap();
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(cv.has_text("90%") && cv.text_color("90%") == Some(a.theme.color("fg")));
+    assert!(!cv.fills.iter().any(|(_, c)| *c == amber || *c == faint));
+}
+
+#[test]
+fn the_settings_brightness_bar_shows_the_risk_zone() {
+    // variation A in the Settings: the zone from 75% of the bar (the step under 80%, the first
+    // percent that sets level 8: 75% is still level 7, truncated); the value in caution from
+    // 80%; the bar and the value line where they were (ruler of design-das-telas.md)
+    let c = card("setzone", 3, false);
+    let mut a = app(&c, FakeSystem { vol: 50, bri: 90, zone: ga36_zone(), ..Default::default() });
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Brightness).unwrap();
+    let amber = a.theme.color("caution");
+    let faint = lume_ui::canvas::Color { a: 102, ..amber };
+    let accent = a.theme.color("accent");
+    let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.0;
+    let draw = |a: &mut App<FakeSystem>| {
+        let mut cv = FakeCanvas::new(640, 480);
+        a.draw(&mut cv);
+        cv
+    };
+    let cv = draw(&mut a);
+    assert_eq!(cv.text_color("90%"), Some(amber), "the value in the zone");
+    let value = cv.texts.iter().find(|(t, _)| t == "90%").unwrap().1;
+    // the bar: 8.8 tall, from 298.5, 311.1 wide (the same rects as without the zone)
+    let bar: Vec<_> = cv.fills.iter().filter(|(r, _)| r.h == 9 && r.x >= 290 && r.y > value.y).copied().collect();
+    let zx = 298.6 + 311.0 * 0.75;
+    let track_l = bar.iter().find(|(_, c)| c.a == 77).unwrap().0;
+    let track_r = bar.iter().find(|(_, c)| *c == faint).unwrap().0;
+    assert!(near(track_l.x, 298.6) && near(track_l.right(), zx), "track {track_l:?}");
+    assert!(near(track_r.x, zx) && near(track_r.right(), 298.6 + 311.0), "zone {track_r:?}");
+    let fill_l = bar.iter().find(|(_, c)| *c == accent).unwrap().0;
+    let fill_r = bar.iter().find(|(_, c)| *c == amber).unwrap().0;
+    assert!(near(fill_l.x, 298.6) && near(fill_l.right(), zx), "fill {fill_l:?}");
+    assert!(near(fill_r.x, zx) && near(fill_r.right(), 298.6 + 311.0 * 0.9), "fill in the zone {fill_r:?}");
+    assert_eq!(track_l.y, fill_r.y);
+    // adjusting (the panel has the focus): the value line is on its pill, in sel_fg for the
+    // contrast (amber on the Lume blue pill cannot be read); the bar keeps the zone
+    press(&mut a, Action::Right);
+    assert_eq!(a.sys.bri, 90, "the first press enters the panel");
+    let cv = draw(&mut a);
+    assert_eq!(cv.text_color("90%"), Some(a.theme.color("sel_fg")));
+    assert!(cv.fills.iter().any(|(_, c)| *c == amber) && cv.fills.iter().any(|(_, c)| *c == faint));
+    // 75%: level 7, out of the zone: the value in the text color, the fill ends at the zone
+    press(&mut a, Action::Left);
+    press(&mut a, Action::Left);
+    press(&mut a, Action::Left);
+    assert_eq!(a.sys.bri, 75);
+    press(&mut a, Action::B);
+    let cv = draw(&mut a);
+    assert_eq!(cv.text_color("75%"), Some(a.theme.color("fg")));
+    assert_eq!(cv.texts.iter().find(|(t, _)| t == "75%").unwrap().1.y, value.y, "the value line does not move");
+    assert!(!cv.fills.iter().any(|(_, c)| *c == amber), "no fill in the zone");
+    assert!(cv.fills.iter().any(|(_, c)| *c == faint), "the zone is still shown");
+    // 80%: level 8, the first in the zone
+    press(&mut a, Action::Right);
+    press(&mut a, Action::Right);
+    press(&mut a, Action::B);
+    assert_eq!(a.sys.bri, 80);
+    let cv = draw(&mut a);
+    assert_eq!(cv.text_color("80%"), Some(amber));
+    // the volume bar has no zone
+    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Volume).unwrap();
+    let cv = draw(&mut a);
+    assert!(!cv.fills.iter().any(|(_, c)| *c == amber || *c == faint));
+    assert_eq!(cv.text_color("50%"), Some(a.theme.color("fg")));
 }
 
 #[test]

@@ -216,6 +216,9 @@ EDITED_AFTER_MOVE = {
     # launcher-adjustments 3.3 (2026-12-02): one header style, list_title_px gone
     "usr/share/lume/themes/base.toml",
     "usr/share/lume/theme-template/_lume-original/theme.toml",
+    # launcher-adjustments 2.4: the caution and warn tokens of the brightness risk zone
+    "usr/share/lume/themes/material-dark/theme.toml",
+    "usr/share/lume/themes/material-light/theme.toml",
 }
 
 
