@@ -1,4 +1,19 @@
 //! The interface driven with the fake backend (lume-launcher tasks 7.1 and 7.3 to 7.7).
+//!
+//! Two runs, both must pass (the merge check of a lume-ui change runs both):
+//! - with the stand-in widths (no font: the fake canvas estimates 0.55 em a character):
+//!   `cargo test --manifest-path lume/Cargo.toml -p lume-ui`
+//! - with the image's Roboto (what the device draws; the fonts are not in git: the
+//!   lume-launcher package installs them in /usr/share/lume/fonts from Alpine's font-roboto,
+//!   so extract that folder from a built package, below `<fonts>`), the variables given
+//!   through cargo's `[env]` so no shell wrapper is needed:
+//!   `cargo test --manifest-path lume/Cargo.toml -p lume-ui
+//!   --config 'env.LUME_FONT="<fonts>/Roboto-Regular.ttf"'
+//!   --config 'env.LUME_FONT_MEDIUM="<fonts>/Roboto-Medium.ttf"'
+//!   --config 'env.LUME_FONT_BOLD="<fonts>/Roboto-Bold.ttf"'`
+//!   (the inner double quotes are TOML's; `<fonts>` an absolute path). Only this run checks
+//!   the glyphs (`i18n::tests::the_font_has_every_glyph_the_launcher_draws`), so a test
+//!   must not count lines or pixels that only one of the two fonts gives.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -1450,8 +1465,12 @@ fn lang_app(c: &Card, lang: &str) -> App<FakeSystem> {
     a
 }
 
+/// The Fn hold hint's panel: the opaque panel fill that holds the "Fn" chord. Found by its
+/// content, not by a width: with one row and the real Roboto it is narrower than 300 px
+/// (launcher-adjustments 16.1), and the search field shares its colour.
 fn hint_panel(a: &App<FakeSystem>, cv: &FakeCanvas) -> Option<lume_ui::canvas::Rect> {
-    cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg_opaque") && r.w > 300 && r.h < 120).map(|(r, _)| *r)
+    let holds_fn = |r: &lume_ui::canvas::Rect| cv.texts.iter().any(|(t, tr)| t == "Fn" && tr.x >= r.x && tr.right() <= r.right() && tr.y >= r.y && tr.bottom() <= r.bottom());
+    cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg_opaque") && r.h < 120 && holds_fn(r)).map(|(r, _)| *r)
 }
 
 #[test]
@@ -3110,7 +3129,14 @@ fn set_time_item_after_display_with_its_fields() {
     let t = a.time_edit.expect("the fields open on A");
     assert_eq!(t.field, 0, "the year first");
     let cv = draw_texts(&mut a);
-    assert!(cv.has_text(&t.v[0].to_string()) && cv.texts.iter().any(|(s, _)| s.starts_with("▲▼ change the value")));
+    assert!(cv.has_text(&t.v[0].to_string()));
+    // the note's ▲▼ and ◀▶ are triangles (Roboto has no such glyphs, 16.1): no text drawn
+    // holds them, and muted 1 px lines stand just before "change the value"
+    assert!(!cv.texts.iter().any(|(s, _)| s.contains(['▲', '▼', '◀', '▶'])), "{:?}", cv.texts);
+    let note = cv.texts.iter().find(|(s, _)| s.trim_start().starts_with("change the value")).map(|(_, r)| *r).expect("the note");
+    let muted = a.theme.color("muted");
+    let arrows = cv.fills.iter().filter(|(r, col)| *col == muted && r.right() <= note.x && r.x >= note.x - 40 && r.y >= note.y && r.bottom() <= note.bottom() + 2).count();
+    assert!(arrows >= 8, "two triangles before the note: {arrows}");
     assert!(cv.has_text("Change") && cv.has_text("Field") && cv.has_text("Set time") && cv.has_text("Cancel"));
     // the focused field in a sel_bg box, inside the panel
     let sel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("sel_bg") && r.x > 400 && r.y < 120).map(|(r, _)| *r).expect("focused field");
@@ -3399,13 +3425,12 @@ fn advanced_confirmation_matches_the_prototype_ruler() {
         let cv = draw_texts(&mut a);
         assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
         let sheet = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 500).map(|(r, _)| *r).unwrap();
-        // the warning's lines (19.2 px text) follow the font's widths: 4 in en as on the ruler
-        // (48 / 24 / 24); the ruler's sheet is 339.2 tall with 4 lines and two lines of tags
+        // the warning's lines (19.2 px text, 24 px apart) follow the font's widths: 4 in en
+        // on the browser's ruler (48 / 24 / 24), 3 with the image's Roboto, more with the
+        // tests' stand-in; the ruler's sheet is 339.2 tall with 4 lines and two lines of tags,
+        // so the expected height comes from the lines actually drawn (16.1)
         let lines = cv.texts.iter().filter(|(_, r)| r.h == 19 && r.x > 46 && r.y > sheet.y && r.y < sheet.bottom()).count();
-        if lang == "en" {
-            assert_eq!(lines, 4, "{:?}", cv.texts);
-        }
-        assert!(lines >= 4, "{lang}");
+        assert!(lines >= 3, "{lang}: one line per item at least {:?}", cv.texts);
         let h = 339.2 - 29.3 + (lines as f32 - 4.0) * 24.0;
         assert!(near(sheet.x, 32.0) && near(sheet.w, 576.0) && near(sheet.h, h), "{lang}: {sheet:?} {:?}", cv.texts);
         assert!(near(sheet.y, (480.0 - h) / 2.0), "{lang}: centered {sheet:?}");
@@ -3507,6 +3532,9 @@ fn long_tasks_cover_the_launcher_with_the_ruler_of_5_1_in_the_three_themes() {
         for theme in ["lume", "material-dark", "material-light"] {
             choose_theme(&c, theme);
             let mut a = app(&c, FakeSystem::default());
+            // the indeterminate segment at a fixed phase: the same frame in every theme,
+            // however slow the draw (with the real Roboto it drifted 1 or 2 px, 16.1)
+            a.indet_phase = Some(0.3);
             let t = long_task(&c.root.join("progress"), task, p.clone());
             assert_eq!(t.as_ref().map(|(n, _)| n.as_str()), Some(task));
             assert!(a.handle(Ev::LongTask(t)));
