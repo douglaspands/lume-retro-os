@@ -36,7 +36,7 @@ index 679517b..adbaedc 100644
 
        if (slot_increase && !old_slot_increase)
        {
-@@ -6909,7 +6910,25 @@ static enum runloop_state_enum runloop_check_state(
+@@ -6909,7 +6910,29 @@ static enum runloop_state_enum runloop_check_state(
              state_slot = -1;
        }
 
@@ -56,8 +56,12 @@ index 679517b..adbaedc 100644
 +      }
 +#endif
 +
++      /* configuration_set_int is a braced block macro: keep the braces, or
++       * the else below has no if */
 +      if (check && lume_slot_by_command)
++      {
 +         configuration_set_int(settings, settings->ints.state_slot, state_slot);
++      }
 +      else if (check)
        {
           size_t _len;

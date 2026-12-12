@@ -306,7 +306,10 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     assert "input_st->command[j]->state[RARCH_STATE_SLOT_PLUS]" in by_cmd
     assert "input_st->command[j]->state[RARCH_STATE_SLOT_MINUS]" in by_cmd
     quiet = slot.split("if (check && lume_slot_by_command)", 1)[1].split("else if (check)", 1)[0]
-    assert quiet.strip() == "configuration_set_int(settings, settings->ints.state_slot, state_slot);"
+    # configuration_set_int expands to a braced block: the branch needs its own braces, or the
+    # else that follows has no if (the first build of 0020 failed on this)
+    assert quiet.split() == ["{", "configuration_set_int(settings,", "settings->ints.state_slot,",
+                             "state_slot);", "}"]
     shown = slot.split("else if (check)", 1)[1]
     assert shown.index("configuration_set_int(") < shown.index("msg_hash_to_str(MSG_STATE_SLOT)")
     assert "gfx_widget_state_slot_show(" in shown and "runloop_msg_queue_push(msg" in shown
