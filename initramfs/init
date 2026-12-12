@@ -22,10 +22,15 @@ stty -F /dev/tty1 -echo 2>/dev/null
 . /lib/slots.sh
 . /lib/brightness.sh
 . /lib/battery.sh
+. /lib/splash.sh
 
 # Battery boot guard (game-experience-tuning 14.2, P-122): discharging below the boot minimum,
 # power off now, before anything touches the card (lib/battery.sh)
 battery_guard
+
+# The boot splash (launcher-adjustments 11.2, lib/splash.sh), in the background until the
+# launcher draws; R2 or a failure shows the console. Nothing is waited for here.
+splash_start
 
 # Console of this initramfs (written by the build, one initramfs per hardware layer)
 BOARD=$(cat /etc/board 2>/dev/null)
@@ -39,6 +44,7 @@ rescue() {
 	log "ERROR: $*"
 	log "opening emergency shell on console"
 	stty -F /dev/tty1 echo 2>/dev/null
+	splash_shell
 	exec setsid cttyhack sh
 }
 

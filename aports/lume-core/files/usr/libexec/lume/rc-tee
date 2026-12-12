@@ -1,9 +1,45 @@
 #!/bin/sh
-# Roda "openrc <runlevel>" mostrando a saída no /dev/console (tela) e também
-# na serial de debug, para o boot verboso aparecer nos dois.
-SERIAL=$(cat /etc/lume/serial-tty 2>/dev/null)
-if [ -n "$SERIAL" ] && [ -c "/dev/$SERIAL" ]; then
-	/sbin/openrc "$@" 2>&1 | tee "/dev/$SERIAL"
+# Runs "openrc <runlevel>" with its output on the panel's console (tty1) and on the debug
+# serial: the verbose boot of both.
+#
+# Since the boot splash (launcher-adjustments 11.2, D9) the kernel console of the consoles is
+# the serial only, so /dev/console is no longer the panel: the output goes to tty1 and to the
+# serial by name. Under the splash tty1 holds it out of sight; R2 or a failure shows it.
+# A service that fails to start is also written to the kernel log as
+# "lume: ERROR: <service> failed to start", the line the splash reads to show the console
+# (with the splash or without it, so the boot log has the same lines), and it is highlighted on
+# tty1, white on red as the splash's own error lines. One awk in place of the tee of before.
+# RC_OPENRC, RC_DEV and RC_SERIAL_FILE only change for the tests.
+OPENRC=${RC_OPENRC:-/sbin/openrc}
+DEV=${RC_DEV:-/dev}
+SERIAL=$(cat "${RC_SERIAL_FILE:-/etc/lume/serial-tty}" 2>/dev/null)
+TTY=$DEV/tty1
+[ -c "$TTY" ] || [ -n "${RC_DEV:-}" ] || TTY=""
+
+rc_filter() {
+	awk -v tty="$TTY" -v kmsg="$DEV/kmsg" '
+	{
+		print
+		fflush()
+		failed = match($0, /ERROR: [^ ]+ failed to start/)
+		if (tty != "") {
+			if (failed)
+				printf "\033[1;37;41m%s\033[K\033[0m\n", $0 > tty
+			else
+				print > tty
+			fflush(tty)
+		}
+		if (failed) {
+			printf "<3>lume: %s\n", substr($0, RSTART, RLENGTH) > kmsg
+			fflush(kmsg)
+		}
+	}'
+}
+
+if [ -n "$SERIAL" ] && { [ -c "$DEV/$SERIAL" ] || [ -n "${RC_DEV:-}" ]; }; then
+	"$OPENRC" "$@" 2>&1 | rc_filter > "$DEV/$SERIAL"
 else
-	exec /sbin/openrc "$@"
+	# no serial: the output stays on /dev/console as before, the failures still reach the log
+	TTY=""
+	"$OPENRC" "$@" 2>&1 | rc_filter
 fi
