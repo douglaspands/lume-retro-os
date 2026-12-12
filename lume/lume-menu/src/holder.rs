@@ -185,7 +185,9 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
     let _ = std::env::set_current_dir("/");
     let started = Instant::now();
     let since = progress::uptime_cs();
-    let Some(fonts) = Fonts::bundled() else { return fail("no font in /usr/share/lume/fonts") };
+    // the faces are parsed in their own threads (the slow part, task 16.4) while this one opens
+    // the card and makes the buffer; no screen here draws the bold face
+    let pending = Fonts::start(false);
     let colors = Colors::load(&loading::colors_path());
     let lang = lume_core::gametext::language(&lume_core::paths::card());
     let runtime = lume_core::paths::runtime();
@@ -209,6 +211,9 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
         Err(e) => return fail(&format!("our buffer: {e}")),
     };
     let mut h_ = Holder { buf, card, display, pgid, last_master: None };
+    let card_ms = started.elapsed().as_millis();
+    let Some(fonts) = pending.finish() else { return fail("no font in /usr/share/lume/fonts") };
+    let fonts_ms = started.elapsed().as_millis();
     let dir = progress::dir();
     let mut reader = Reader::new(&dir, kind.task());
     let mut current = loading::first(kind.task());
@@ -236,7 +241,11 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
         return fail(&e);
     }
     say("loading ok");
-    eprintln!("lume-menu: loading {} shown in {} ms", kind.task(), started.elapsed().as_millis());
+    eprintln!(
+        "lume-menu: loading {} shown in {} ms (card and buffer {card_ms} ms, fonts {fonts_ms} ms)",
+        kind.task(),
+        started.elapsed().as_millis()
+    );
     let inotify = watch(&dir);
     let indet_since = Instant::now();
     let mut buf = [0u8; 1024];
@@ -304,6 +313,39 @@ mod tests {
         assert!(fresh(&p, 5000));
         assert!(fresh(&p, 5080), "written just before the screen started");
         assert!(!fresh(&p, 9000), "the last game's file");
+    }
+
+    /// Task 16.4: the start of a loading screen parses two faces (not the bold one) at the same
+    /// time; the costs are printed (`--nocapture`) for the record, only the faces are checked.
+    #[test]
+    fn the_loading_screen_parses_two_faces_in_parallel() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cache/tmp/fonts/usr/share/lume/fonts");
+        if !dir.join("Roboto-Medium.ttf").exists() {
+            eprintln!("skipped: no Roboto in cache/tmp/fonts");
+            return;
+        }
+        let t = Instant::now();
+        let all = Fonts::start_in(&dir, true).finish().unwrap();
+        let all_ms = t.elapsed().as_secs_f32() * 1000.0;
+        let t = Instant::now();
+        let f = Fonts::start_in(&dir, false).finish().unwrap();
+        let two_ms = t.elapsed().as_secs_f32() * 1000.0;
+        let t = Instant::now();
+        for n in ["Roboto-Regular.ttf", "Roboto-Medium.ttf", "Roboto-Bold.ttf"] {
+            fontdue::Font::from_bytes(std::fs::read(dir.join(n)).unwrap(), fontdue::FontSettings::default()).unwrap();
+        }
+        let serial_ms = t.elapsed().as_secs_f32() * 1000.0;
+        assert!(std::rc::Rc::ptr_eq(&f.bold, &f.medium), "no bold face read");
+        assert!(!std::rc::Rc::ptr_eq(&f.regular, &f.medium));
+        assert!(!std::rc::Rc::ptr_eq(&all.bold, &all.medium));
+        let (w, h) = (640usize, 480usize);
+        let mut frame = vec![0u8; w * h * 4];
+        let screen = Screen::Game { name: "Sample game".into(), system: "Sample console".into() };
+        let t = Instant::now();
+        let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
+        crate::loading::paint(&mut img, &f, &Colors::default(), &screen, &loading::lines(&loading::first("load"), "en"), "en", 0.0, None);
+        let paint_ms = t.elapsed().as_secs_f32() * 1000.0;
+        eprintln!("faces: 3 one after the other {serial_ms:.1} ms, 3 in parallel {all_ms:.1} ms, 2 in parallel {two_ms:.1} ms; first paint {paint_ms:.1} ms");
     }
 
     #[test]
