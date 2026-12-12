@@ -371,6 +371,43 @@ pub fn indet_phase(elapsed: std::time::Duration) -> f32 {
     (elapsed.as_millis() % INDET_PERIOD.as_millis()) as f32 / INDET_PERIOD.as_millis() as f32
 }
 
+/// The power symbol of screen 4 as an alpha mask of `size` x `size` (0 to 255, row by row):
+/// the prototype's SVG in 24 units, the line from (12, 3) to (12, 11) and the ring of radius 8
+/// around (12, 12.41) open at the top between (6.3, 6.8) and (17.7, 6.8), stroke 2.2 with round
+/// caps; 4x4 samples a pixel.
+pub fn power_mask(size: u32) -> Vec<u8> {
+    let k = size as f32 / 24.0;
+    let half = 1.1;
+    let (cx, cy, r) = (12.0f32, 12.41f32, 8.0f32);
+    let ends = [(6.3f32, 6.8f32), (17.7f32, 6.8f32)];
+    let line = |x: f32, y: f32| ((x - 12.0).powi(2) + (y - y.clamp(3.0, 11.0)).powi(2)).sqrt();
+    let ring = |x: f32, y: f32| {
+        // the opening: above the ends, inside the angle they make with the centre
+        let (dx, dy) = (x - cx, y - cy);
+        let open = dy < ends[0].1 - cy && dx.abs() < (ends[1].0 - cx) * (-dy / (cy - ends[0].1));
+        if open {
+            ends.iter().map(|&(ex, ey)| ((x - ex).powi(2) + (y - ey).powi(2)).sqrt()).fold(f32::MAX, f32::min)
+        } else {
+            ((dx * dx + dy * dy).sqrt() - r).abs()
+        }
+    };
+    let mut out = Vec::with_capacity((size * size) as usize);
+    for py in 0..size {
+        for px in 0..size {
+            let mut hits = 0u32;
+            for sy in 0..4 {
+                for sx in 0..4 {
+                    let x = (px as f32 + (sx as f32 + 0.5) / 4.0) / k;
+                    let y = (py as f32 + (sy as f32 + 0.5) / 4.0) / k;
+                    hits += (line(x, y) <= half || ring(x, y) <= half) as u32;
+                }
+            }
+            out.push((hits * 255 / 16) as u8);
+        }
+    }
+    out
+}
+
 // ---- the theme's colors ----
 
 /// The colors of these screens, 0xRRGGBB: the theme's `bg`, `fg`, `muted`, `accent`,
@@ -676,6 +713,20 @@ mod tests {
         for t in LONG_TASKS {
             assert!(text_keys().any(|k| k == task_title(t)));
         }
+    }
+
+    #[test]
+    fn the_power_symbol_is_a_line_and_a_ring_open_at_the_top() {
+        let m = power_mask(48);
+        let at = |x: u32, y: u32| m[(y * 48 + x) as usize];
+        assert_eq!(m.len(), 48 * 48);
+        // 2 px a unit: the line at x 24 from y 6 to 22; the ring's bottom at y (12.41 + 8) * 2
+        assert_eq!(at(24, 14), 255, "the line");
+        assert_eq!(at(24, 40), 255, "the bottom of the ring");
+        assert_eq!(at(8, 25), 255, "the left of the ring");
+        assert_eq!(at(17, 9), 0, "the opening between the line and the ring");
+        assert_eq!(at(24, 30), 0, "the middle is empty");
+        assert_eq!(at(0, 0), 0);
     }
 
     #[test]

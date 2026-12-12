@@ -1,0 +1,280 @@
+//! The loading screens the launcher draws itself (launcher-adjustments 5.3, P-100), through
+//! the Canvas: the long tasks while they run (screen 5: the card's check and TRIM, the game
+//! lists, an update received, the migrations), and the last frame before it leaves for a game
+//! or to power off (screens 2 and 4), which `lume-menu --loading` then keeps on the screen
+//! until the next program draws. The layout, the texts and the lines under the bar are
+//! lume_core::loading's, the same as lume-menu's painter: the two draw the same rectangles.
+//!
+//! Also here: the watch of the long tasks' progress files (`watch_tasks`), the end of the
+//! `exit` task at the launcher's first frame, and the hand-over to `lume-menu --loading`.
+
+use std::path::Path;
+use std::time::Duration;
+
+use lume_core::loading::{self, Area, Lines, Screen};
+use lume_core::progress::{self, Bar, Label, Progress, Reader, State};
+
+use crate::canvas::{Align, Canvas, Color, Rect, TextureId};
+use crate::theme::Theme;
+
+fn rect(a: Area) -> Rect {
+    Rect::new(a.x.round() as i32, a.y.round() as i32, a.w.round() as i32, a.h.round() as i32)
+}
+
+/// The top of a line of `px` centred in its line box.
+fn line_top(a: Area, px: f32) -> i32 {
+    (a.y + (a.h - px) / 2.0).round() as i32
+}
+
+/// The theme's colors of these screens, for the drawers that do not read themes.
+pub fn colors(th: &Theme) -> loading::Colors {
+    let hex = |k: &str| {
+        let c = th.color(k);
+        (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
+    };
+    loading::Colors { bg: hex("bg"), fg: hex("fg"), muted: hex("muted"), accent: hex("accent"), tile: hex("tile_bg_opaque"), icon_bg: hex("icon_bg") }
+}
+
+/// A whole loading screen: the head of `screen`, the bar and its lines. `cover`: the game's
+/// cover texture and its image part (None: the prototype's placeholder blocks).
+#[allow(clippy::too_many_arguments)]
+pub fn draw(c: &mut dyn Canvas, th: &Theme, screen: &Screen, lines: &Lines, lang: &str, phase: f32, cover: Option<(TextureId, Rect)>) {
+    let (w, h) = c.size();
+    let l = loading::layout(screen.kind(), w as f32, h as f32);
+    let (bg, fg, muted, accent) = (th.color("bg"), th.color("fg"), th.color("muted"), th.color("accent"));
+    c.fill(Rect::new(0, 0, w, h), 0, bg);
+    match screen {
+        Screen::Boot => {
+            if let Some(a) = l.logo {
+                let px = l.logo_px();
+                let (dot, gap) = (0.42 * px, 0.3 * px);
+                let tw = c.text_width_bold("lume", px) as f32;
+                let x = (w as f32 - (dot + gap + tw)) / 2.0;
+                let d = dot.round() as i32;
+                c.fill(Rect::new(x.round() as i32, (a.y + (a.h - dot) / 2.0).round() as i32, d, d), d / 2, accent);
+                c.text_bold("lume", (x + dot + gap).round() as i32, line_top(a, px), px, fg, Align::Left, w);
+            }
+        }
+        Screen::Game { system, .. } => {
+            if let Some(a) = l.cover {
+                let r = rect(a);
+                let radius = l.cover_radius().round() as i32;
+                c.fill(Rect::new(r.x, r.y + (0.4 * l.em) as i32, r.w, r.h), radius, Color { a: 0x40, ..Color::rgb(0, 0, 0) });
+                c.fill(r, radius, th.color("tile_bg_opaque"));
+                match cover {
+                    Some((t, src)) => {
+                        let k = (a.w / src.w.max(1) as f32).min(a.h / src.h.max(1) as f32);
+                        let (dw, dh) = (src.w as f32 * k, src.h as f32 * k);
+                        let dst = Area { x: a.x + (a.w - dw) / 2.0, y: a.y + (a.h - dh) / 2.0, w: dw, h: dh };
+                        c.draw_texture(t, src, rect(dst));
+                    }
+                    None => {
+                        let k = l.em / 16.0;
+                        let blocks = [(12.0, 14.0, 80.0, 40.0, accent), (12.0, 62.0, 52.0, 10.0, muted), (12.0, 78.0, 36.0, 10.0, muted), (60.0, 96.0, 32.0, 32.0, th.color("icon_bg"))];
+                        for (x, y, bw, bh, col) in blocks {
+                            c.fill(rect(Area { x: a.x + x * k, y: a.y + y * k, w: bw * k, h: bh * k }), (0.2 * l.em).round() as i32, col);
+                        }
+                    }
+                }
+            }
+            if let Some(a) = l.sub {
+                c.text(system, w / 2, line_top(a, l.small_px()), l.small_px(), muted, Align::Center, a.w as i32);
+            }
+        }
+        Screen::Power { .. } => {
+            if let Some(a) = l.icon {
+                let n = a.w.round() as u32;
+                if let Some(t) = c.texture_mask(n, n, &loading::power_mask(n)) {
+                    c.draw_mask(t, rect(a), accent);
+                    c.free_texture(t);
+                }
+            }
+        }
+        Screen::Task { .. } => {}
+    }
+    if let (Some(t), Some(a)) = (screen.title(lang), l.title) {
+        c.text_medium(&t, w / 2, line_top(a, l.title_px()), l.title_px(), fg, Align::Center, a.w as i32);
+    }
+    if let Some(a) = l.note {
+        c.text(&loading::text(lang, "ld_keepon"), w / 2, line_top(a, l.small_px()), l.small_px(), muted, Align::Center, a.w as i32);
+    }
+    // the bar: the track (muted at 30% over the background), then the fill or the segment
+    let b = rect(l.bar);
+    let radius = b.h / 2;
+    c.fill(b, radius, Color { a: 77, ..muted });
+    match lines.fill {
+        Some(f) if f > 0.0 => c.fill(Rect::new(b.x, b.y, ((b.w as f32 * f).round() as i32).max(b.h), b.h), radius, accent),
+        Some(_) => {}
+        None => {
+            if let Some((x0, x1)) = loading::indet_segment(l.bar, phase) {
+                c.fill(Rect::new(x0.round() as i32, b.y, (x1 - x0).round() as i32, b.h), radius, accent);
+            }
+        }
+    }
+    let px = l.small_px();
+    let info = rect(l.info);
+    let num_w = if lines.num.is_empty() { 0 } else { c.text(&lines.num, info.right(), line_top(l.info, px), px, fg, Align::Right, info.w) };
+    let room = info.w - if lines.num.is_empty() { 0 } else { num_w + l.num_gap().round() as i32 };
+    c.text(&lines.text, info.x, line_top(l.info, px), px, muted, Align::Left, room);
+    if !lines.bytes.is_empty() {
+        c.text(&lines.bytes, info.x, line_top(l.bytes, px), px, muted, Align::Left, info.w);
+    }
+}
+
+/// The game lists being rebuilt (`lume-index --progress`: `i` systems of `n` done) as a long
+/// task: one step a console folder; indeterminate before the count is known.
+pub fn index_progress(i: usize, n: usize) -> Progress {
+    let mut p = Progress::steps((i + 1).min(n.max(1)) as u32, n as u32, "ld_folder").with_title("ld_tindex");
+    p.label = Label::Unit("ld_folder".into());
+    if n == 0 {
+        p.bar = Bar::Indet;
+        p.step = 0;
+        p.label = Label::Step("ld_wait".into());
+    } else if i >= n {
+        p.state = State::Done;
+    }
+    p
+}
+
+/// The first long task running in `dir`, with its progress (None: none runs).
+pub fn running_task(readers: &mut [(&'static str, Reader)]) -> Option<(String, Progress)> {
+    for (_, r) in readers.iter_mut() {
+        r.poll();
+    }
+    readers.iter().find_map(|(name, r)| r.current().filter(|p| p.state == State::Run).map(|p| (name.to_string(), p.clone())))
+}
+
+/// Watches the progress folder for the long tasks: `changed` gets the one that runs (or None)
+/// each time a file of them changes. Nothing runs while no file changes (inotify); without
+/// the folder (no session made it) it looks again every 5 s.
+pub fn watch_tasks(dir: &Path, mut changed: impl FnMut(Option<(String, Progress)>)) {
+    let mut readers: Vec<(&'static str, Reader)> = loading::LONG_TASKS.iter().map(|t| (*t, Reader::new(dir, t))).collect();
+    let mut last: Option<(String, Progress)> = None;
+    crate::watch::files(dir, |name| loading::LONG_TASKS.iter().any(|t| t.as_bytes() == name), || {
+        let now = running_task(&mut readers);
+        if now != last {
+            last = now.clone();
+            changed(now);
+        }
+    });
+}
+
+/// The launcher's first frame is out: the end of a game (task `exit`, lume-run's steps) is
+/// over, so its screen (`lume-menu --loading exit`) and the protocol both see it done.
+pub fn end_exit_task(dir: &Path) {
+    let mut r = Reader::new(dir, "exit");
+    r.poll();
+    let Some(mut p) = r.current().cloned().filter(|p| p.state == State::Run) else { return };
+    if let Some(mut w) = progress::Publisher::new(dir, "exit") {
+        p.state = State::Done;
+        if let Err(e) = w.publish(p) {
+            lume_core::log::line("lume-ui", &format!("exit progress not ended: {e}"));
+        }
+    }
+}
+
+/// How long lume-ui waits for `lume-menu --loading` to have its picture on the screen before
+/// it exits anyway.
+pub const HANDOVER_WAIT: Duration = Duration::from_millis(1500);
+
+/// Starts `lume-menu --loading <kind> --over <our pid>` and waits until it says its picture is
+/// on the screen (`loading ok`), at most HANDOVER_WAIT; false when it failed or is missing
+/// (the launcher then leaves as before, the screen goes dark until the next program).
+pub fn hand_over(bin: &Path, kind: &str, reboot: bool) -> bool {
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+    if !bin.exists() {
+        return false;
+    }
+    let mut cmd = std::process::Command::new(bin);
+    cmd.arg("--loading").arg(kind).arg("--over").arg(std::process::id().to_string());
+    if reboot {
+        cmd.arg("--reboot");
+    }
+    let mut child = match cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            lume_core::log::line("lume-ui", &format!("loading screen not started: {e}"));
+            return false;
+        }
+    };
+    let Some(mut out) = child.stdout.take() else { return false };
+    let end = std::time::Instant::now() + HANDOVER_WAIT;
+    let mut got = Vec::new();
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        let mut p = libc::pollfd { fd: out.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        if left.is_zero() || unsafe { libc::poll(&mut p, 1, left.as_millis() as i32) } <= 0 {
+            lume_core::log::line("lume-ui", "loading screen: no answer in time");
+            return false;
+        }
+        let mut buf = [0u8; 256];
+        match out.read(&mut buf) {
+            Ok(0) | Err(_) => return false,
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+        }
+        if let Some(line) = got.split(|b| *b == b'\n').next().filter(|_| got.contains(&b'\n')) {
+            let line = String::from_utf8_lossy(line).into_owned();
+            if line != "loading ok" {
+                lume_core::log::line("lume-ui", &format!("loading screen: {line}"));
+            }
+            // the child outlives us: the session's init reaps it
+            return line == "loading ok";
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lists_count_console_folders() {
+        let p = index_progress(4, 18);
+        assert_eq!((p.step, p.total, p.state, p.bar), (5, 18, State::Run, Bar::Steps));
+        assert_eq!(loading::lines(&p, "pt").text, "Pasta 5 de 18");
+        assert_eq!(index_progress(18, 18).state, State::Done);
+        let first = index_progress(0, 0);
+        assert_eq!((first.bar, loading::lines(&first, "en").text.as_str()), (Bar::Indet, "Please wait…"));
+        assert!(first.valid() && p.valid());
+    }
+
+    #[test]
+    fn the_running_task_is_found_and_a_finished_one_is_not() {
+        let d = std::env::temp_dir().join(format!("lume-ui-loading-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut readers: Vec<(&'static str, Reader)> = loading::LONG_TASKS.iter().map(|t| (*t, Reader::new(&d, t))).collect();
+        assert_eq!(running_task(&mut readers), None);
+        let mut w = progress::Publisher::new(&d, "trim").unwrap();
+        let mut p = Progress::steps(0, 0, "ld_wait").with_title("ld_ttrim");
+        p.bar = Bar::Indet;
+        w.publish(p).unwrap();
+        assert_eq!(running_task(&mut readers).map(|(t, _)| t), Some("trim".into()));
+        w.end(State::Done).unwrap();
+        assert_eq!(running_task(&mut readers), None);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn the_launcher_ends_the_exit_task_and_leaves_others_alone() {
+        let d = std::env::temp_dir().join(format!("lume-ui-exit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        end_exit_task(&d);
+        assert!(!d.join("exit").exists(), "no task, nothing written");
+        let mut w = progress::Publisher::new(&d, "exit").unwrap();
+        w.step(3, 3, "ld_e3").unwrap();
+        end_exit_task(&d);
+        let mut r = Reader::new(&d, "exit");
+        r.poll();
+        let p = r.current().unwrap();
+        assert_eq!((p.state, p.step), (State::Done, 3));
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn a_missing_lume_menu_hands_nothing_over() {
+        assert!(!hand_over(Path::new("/nonexistent/lume-menu"), "load", false));
+    }
+}

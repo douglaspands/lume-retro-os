@@ -156,42 +156,16 @@ fn blit_cover(img: &mut Image, c: &Cover, a: Area, radius: f32) {
     }
 }
 
-/// The power symbol (the prototype's SVG, 24 units: the line from (12, 3) to (12, 11) and the
-/// ring of radius 8 around (12, 12.41) open at the top between (6.3, 6.8) and (17.7, 6.8);
-/// stroke 2.2, round caps), 4x4 supersampled.
+/// The power symbol in `color` over its area (the mask of lume_core::loading).
 pub fn power_icon(img: &mut Image, color: u32, a: Area) {
-    let k = a.w / 24.0;
-    let half = 1.1;
-    let (cx, cy, r) = (12.0f32, 12.41f32, 8.0f32);
-    let ends = [(6.3f32, 6.8f32), (17.7f32, 6.8f32)];
-    let seg_dist = |x: f32, y: f32| {
-        // the vertical line, round caps
-        let yy = y.clamp(3.0, 11.0);
-        ((x - 12.0).powi(2) + (y - yy).powi(2)).sqrt()
-    };
-    let ring_dist = |x: f32, y: f32| {
-        // the gap is the top part between the two ends (y above them, between their x)
-        let (dx, dy) = (x - cx, y - cy);
-        let in_gap = dy < ends[0].1 - cy && dx.abs() < (ends[1].0 - cx) * (-dy / (cy - ends[0].1));
-        if in_gap {
-            ends.iter().map(|&(ex, ey)| ((x - ex).powi(2) + (y - ey).powi(2)).sqrt()).fold(f32::MAX, f32::min)
-        } else {
-            ((dx * dx + dy * dy).sqrt() - r).abs()
-        }
-    };
-    let (x0, y0, x1, y1) = (a.x.floor() as i32, a.y.floor() as i32, a.right().ceil() as i32, a.bottom().ceil() as i32);
-    for py in y0..y1 {
-        for px in x0..x1 {
-            let mut hits = 0u32;
-            for sy in 0..4 {
-                for sx in 0..4 {
-                    let x = (px as f32 + (sx as f32 + 0.5) / 4.0 - a.x) / k;
-                    let y = (py as f32 + (sy as f32 + 0.5) / 4.0 - a.y) / k;
-                    hits += (seg_dist(x, y) <= half || ring_dist(x, y) <= half) as u32;
-                }
-            }
-            if hits > 0 {
-                img.blend_px(px, py, color, hits * 16);
+    let n = a.w.round().max(1.0) as u32;
+    let mask = loading::power_mask(n);
+    let (x0, y0) = (a.x.round() as i32, a.y.round() as i32);
+    for y in 0..n {
+        for x in 0..n {
+            let m = mask[(y * n + x) as usize] as u32;
+            if m > 0 {
+                img.blend_px(x0 + x as i32, y0 + y as i32, color, m + (m >> 7));
             }
         }
     }

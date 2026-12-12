@@ -59,6 +59,9 @@ pub enum Ev {
     /// a line of `lume-index --progress`
     Progress(usize, usize),
     UpdateDone(bool),
+    /// the long task that runs now, from its progress file (launcher-adjustments 5.3), or
+    /// None when none runs any more
+    LongTask(Option<(String, lume_core::progress::Progress)>),
     /// a volume key changed the level (percent), told by the input daemon
     Volume(u8),
     /// Fn + a volume key changed the screen brightness (percent), told by the input daemon
@@ -478,6 +481,15 @@ pub struct App<S: SystemAdapter> {
     pub updating: Option<(usize, usize)>,
     /// asks the main loop to start `lume-index --progress`
     pub start_update: bool,
+    /// a long task running (its progress file, launcher-adjustments 5.3): its screen covers
+    /// the launcher until it ends; and since when (the indeterminate bar's phase)
+    pub long_task: Option<(String, lume_core::progress::Progress)>,
+    task_since: Instant,
+    /// `/proc` (the tests use a fake one): a long task's publisher still alive
+    pub proc_root: PathBuf,
+    /// the screen of the last frame before the launcher leaves (a game opening, power off or
+    /// restart), with the game whose cover it shows
+    pub leaving: Option<(lume_core::loading::Screen, Option<GameRef>)>,
     anim: Option<(Instant, f32)>,
     pub cols: usize,
     pub rows: usize,
@@ -597,6 +609,10 @@ impl<S: SystemAdapter> App<S> {
             suspend_reply: None,
             updating: None,
             start_update: false,
+            long_task: None,
+            task_since: Instant::now(),
+            proc_root: PathBuf::from("/proc"),
+            leaving: None,
             anim: None,
             cols: 4,
             rows: 2,
@@ -816,7 +832,7 @@ impl<S: SystemAdapter> App<S> {
     /// An event while suspended: never a frame. Input and the timers are dropped (lume-input
     /// already drops the input; this is defence in depth), the data events still update the state.
     fn handle_asleep(&mut self, ev: Ev) -> bool {
-        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Progress(..) | Ev::UpdateDone(_)) {
+        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_)) {
             self.sleeping = false;
             self.handle(ev);
             self.sleeping = true;
@@ -883,7 +899,25 @@ impl<S: SystemAdapter> App<S> {
                     }
                     redraw = true;
                 }
+                // the indeterminate bar of a long task moves while it shows
+                if self.loading_screen().is_some_and(|(_, l, _)| l.fill.is_none()) {
+                    redraw = true;
+                }
+                // a long task whose process died without its end (killed): its screen goes
+                if self.long_task.as_ref().is_some_and(|(_, p)| p.pid != 0 && !self.proc_root.join(p.pid.to_string()).exists()) {
+                    lume_core::log::line("lume-ui", "long task ended without its end: screen taken away");
+                    self.long_task = None;
+                    redraw = true;
+                }
                 redraw
+            }
+            Ev::LongTask(t) => {
+                if self.long_task.is_none() && t.is_some() {
+                    self.task_since = now;
+                }
+                let changed = self.long_task != t;
+                self.long_task = t;
+                changed
             }
             Ev::Reload => {
                 if self.lib.changed() {
@@ -937,7 +971,7 @@ impl<S: SystemAdapter> App<S> {
             // the Fn tap opens and closes the system menu (D19); a button like the others for
             // the idle state and the update
             Ev::FnTap => {
-                if self.wake() || self.updating.is_some() {
+                if self.wake() || self.busy() {
                     return false;
                 }
                 self.hold_hint = None;
@@ -950,7 +984,7 @@ impl<S: SystemAdapter> App<S> {
             // Fn held: the hint of the chords the launcher handles (D19); with the system menu
             // open the table is ignored
             Ev::FnHold(table) => {
-                if self.wake() || self.updating.is_some() || self.system.is_some() {
+                if self.wake() || self.busy() || self.system.is_some() {
                     return false;
                 }
                 let mut rows = vec![("Fn", "hint_tap")];
@@ -973,8 +1007,8 @@ impl<S: SystemAdapter> App<S> {
                 if self.wake() {
                     return false;
                 }
-                if self.updating.is_some() {
-                    return false; // the lists are being rebuilt
+                if self.busy() {
+                    return false; // the lists are being rebuilt, or a long task runs
                 }
                 let before = self.on_system_row();
                 let before_card = self.on_card_row();
@@ -1036,6 +1070,13 @@ impl<S: SystemAdapter> App<S> {
         }
         if self.on_system_row() || self.waiting_for_ssh_code() || self.time_asked.is_some() {
             min(Duration::from_millis(1000));
+        }
+        // a loading screen: the indeterminate bar's next frame; a long task by steps only
+        // looks every 2 s whether its process still lives
+        match self.loading_screen() {
+            Some((_, l, _)) if l.fill.is_none() => min(lume_core::loading::INDET_FRAME),
+            Some(_) if self.long_task.is_some() => min(Duration::from_secs(2)),
+            _ => {}
         }
         // the clock on screen: one wake-up at the next minute (only with the screen on: a
         // sleeping launcher returned above)
@@ -1193,11 +1234,22 @@ impl<S: SystemAdapter> App<S> {
                 }
                 Action::A => {
                     if c.focus == 0 {
+                        // the last frame is the power screen (launcher-adjustments 5.3)
+                        let power = |reboot| Some((lume_core::loading::Screen::Power { reboot }, None));
                         match c.kind {
-                            ConfirmKind::Restart => self.exit = Some(Exit::Restart),
-                            ConfirmKind::PowerOff => self.exit = Some(Exit::Shutdown),
+                            ConfirmKind::Restart => {
+                                self.exit = Some(Exit::Restart);
+                                self.leaving = power(true);
+                            }
+                            ConfirmKind::PowerOff => {
+                                self.exit = Some(Exit::Shutdown);
+                                self.leaving = power(false);
+                            }
                             ConfirmKind::Optimize => match self.request_optimize() {
-                                Ok(()) => self.exit = Some(Exit::Restart),
+                                Ok(()) => {
+                                    self.exit = Some(Exit::Restart);
+                                    self.leaving = power(true);
+                                }
                                 Err(e) => {
                                     lume_core::log::line("lume-ui", &format!("optimization request not written: {e}"));
                                     self.toast_key("card_optimize_fail");
@@ -1684,9 +1736,26 @@ impl<S: SystemAdapter> App<S> {
         let id = self.lib.systems[g.sys].id.clone();
         let req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, slot);
         match req.write(&self.runtime, false) {
-            Ok(()) => self.exit = Some(Exit::Launch),
+            Ok(()) => {
+                self.exit = Some(Exit::Launch);
+                self.leave_for_game(g);
+            }
             Err(e) => lume_core::log::line("lume-ui", &format!("launch file not written: {e}")),
         }
+    }
+
+    /// The game opening (launcher-adjustments 5.3): the last frame is its loading screen, and
+    /// its name, console and cover go to the runtime folder for the screens of lume-menu
+    /// (opening, then closing the game).
+    fn leave_for_game(&mut self, g: GameRef) {
+        use lume_core::loading::{Cover, GameInfo, Screen};
+        let name = self.lib.name(g).to_string();
+        let system = self.lib.systems[g.sys].name.clone();
+        let cover = self.lib.thumb(g).map(|s| Cover { w: s.tile.w, h: s.tile.h, content: s.content, pixels: s.pixels.to_vec() });
+        if let Err(e) = (GameInfo { name: name.clone(), system: system.clone(), cover }).save(&self.runtime) {
+            lume_core::log::line("lume-ui", &format!("loading screen's game not saved: {e}"));
+        }
+        self.leaving = Some((Screen::Game { name, system }, Some(g)));
     }
 
     // ---- settings ----
@@ -1731,6 +1800,41 @@ impl<S: SystemAdapter> App<S> {
                 lume_core::log::line("lume-ui", &format!("level colors not saved: {e}"));
             }
         }
+        // the loading screens drawn by lume-menu between programs (launcher-adjustments 5.3)
+        let text = crate::loading::colors(&self.theme).format();
+        let path = self.card.join("screen-colors");
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            if let Err(e) = lume_core::atomic::write(&path, text.as_bytes()) {
+                lume_core::log::line("lume-ui", &format!("screen colors not saved: {e}"));
+            }
+        }
+    }
+
+    /// The loading screen on the screen now (launcher-adjustments 5.3): the one the launcher
+    /// leaves with (its first step, before the next program publishes any), the game lists
+    /// being rebuilt, or a long task; with the game whose cover it shows.
+    pub fn loading_screen(&self) -> Option<(lume_core::loading::Screen, lume_core::loading::Lines, Option<GameRef>)> {
+        use lume_core::loading::{self, Screen};
+        let lang = &self.settings.language;
+        if let Some((s, g)) = &self.leaving {
+            let mut first = loading::first(if matches!(s, Screen::Power { .. }) { "power" } else { "load" });
+            if let Screen::Power { reboot } = s {
+                first = first.with_title(if *reboot { "reboot1" } else { "off1" });
+            }
+            return Some((s.clone(), loading::lines(&first, lang), *g));
+        }
+        if let Some((i, n)) = self.updating {
+            let p = crate::loading::index_progress(i, n);
+            return Some((Screen::Task { title: "ld_tindex".into() }, loading::lines(&p, lang), None));
+        }
+        let (task, p) = self.long_task.as_ref()?;
+        let title = p.title.clone().unwrap_or_else(|| loading::task_title(task).to_string());
+        Some((Screen::Task { title }, loading::lines(p, lang), None))
+    }
+
+    /// The lists being rebuilt or a long task running: the launcher takes no button.
+    fn busy(&self) -> bool {
+        self.updating.is_some() || self.long_task.is_some()
     }
 
     fn apply_theme(&mut self) {
@@ -2125,6 +2229,16 @@ impl<S: SystemAdapter> App<S> {
 
     pub fn draw(&mut self, c: &mut dyn Canvas) {
         self.free_textures(c);
+        // a loading screen covers everything (launcher-adjustments 5.3)
+        if let Some((screen, lines, game)) = self.loading_screen() {
+            let cover = game.and_then(|g| self.texture(c, g));
+            let th = self.theme.clone();
+            c.clear(th.color("bg"));
+            let phase = lume_core::loading::indet_phase(self.task_since.elapsed());
+            crate::loading::draw(c, &th, &screen, &lines, &self.settings.language, phase, cover);
+            c.present();
+            return;
+        }
         let (w, h) = c.size();
         let th = self.theme.clone();
         c.clear(th.color("bg"));
@@ -2173,18 +2287,7 @@ impl<S: SystemAdapter> App<S> {
             c.fill(r, r.h / 2, th.color("toast_bg"));
             c.text(text, w / 2, r.y + (r.h - px as i32) / 2, px, th.color("toast_fg"), Align::Center, tw - 24);
         }
-        if let Some((i, n)) = self.updating {
-            let px = th.em("label_px", w) as f32;
-            let r = Rect::new(w / 8, h / 2 - px as i32 * 2, w * 3 / 4, px as i32 * 4);
-            c.fill(Rect::new(0, 0, w, h), 0, th.color("overlay"));
-            c.fill(r, th.em("radius_panel", w), th.color("panel_bg"));
-            c.text(&self.tr("updating"), w / 2, r.y + px as i32 / 2, px, th.color("fg"), Align::Center, r.w - 32);
-            let bar = Rect::new(r.x + 24, r.bottom() - px as i32, r.w - 48, px as i32 / 3);
-            c.fill(bar, bar.h / 2, th.color("tile_bg"));
-            if n > 0 {
-                c.fill(Rect::new(bar.x, bar.y, bar.w * i as i32 / n as i32, bar.h), bar.h / 2, th.color("accent"));
-            }
-        }
+        // (the game lists being rebuilt: the long-task screen above, launcher-adjustments 5.3)
         if let Some((v, _)) = self.volume_bar.filter(|_| self.screen != Screen::Settings) {
             self.draw_volume_bar(c, w, h, v);
         }

@@ -3039,3 +3039,206 @@ fn set_time_without_the_service_or_refused_says_so() {
     assert!(a.handle(Ev::Tick));
     assert!(draw_texts(&mut a).has_text("The time could not be set"));
 }
+
+// ---- loading screens (launcher-adjustments 5.3) ----
+
+use lume_core::progress::{Bar, Label, Progress, Publisher, Reader, State};
+use lume_ui::canvas::Rect;
+
+/// The fake progress of 5.2: published by a real publisher, read back by the launcher's
+/// reader of the long tasks.
+fn long_task(dir: &Path, task: &str, p: Progress) -> Option<(String, Progress)> {
+    fs::create_dir_all(dir).unwrap();
+    let mut w = Publisher::with_clock(dir, task, Box::new(|| 4321)).unwrap();
+    w.publish(p).unwrap();
+    let mut readers: Vec<(&'static str, Reader)> = lume_core::loading::LONG_TASKS.iter().map(|t| (*t, Reader::new(dir, t))).collect();
+    let got = lume_ui::loading::running_task(&mut readers);
+    fs::remove_file(dir.join(task)).unwrap();
+    got
+}
+
+fn fill_at(cv: &FakeCanvas, r: Rect) -> Option<lume_ui::canvas::Color> {
+    cv.fills.iter().find(|(f, _)| *f == r).map(|(_, c)| *c)
+}
+
+/// The text's box centred on x 320 (a centred line of the prototype).
+fn centred_at(cv: &FakeCanvas, s: &str, y: i32) -> bool {
+    cv.texts.iter().any(|(t, r)| t == s && (r.x + r.w / 2 - 320).abs() <= 1 && (r.y - y).abs() <= 3)
+}
+
+#[test]
+fn long_tasks_cover_the_launcher_with_the_ruler_of_5_1_in_the_three_themes() {
+    let mut fsck = Progress::steps(2, 3, "ld_part").with_title("ld_tfsck");
+    fsck.label = Label::Unit("ld_part".into());
+    let mut trim = Progress::steps(0, 0, "ld_wait").with_title("ld_ttrim");
+    trim.bar = Bar::Indet;
+    let mut push = Progress::steps(1, 3, "ld_pu1").with_title("ld_tpush");
+    push.bar = Bar::Bytes;
+    push.bytes = 216_000_000;
+    push.bytes_total = 432_000_000;
+    let mut index = Progress::steps(5, 18, "ld_folder").with_title("ld_tindex");
+    index.label = Label::Unit("ld_folder".into());
+    let mut migrate = Progress::steps(2, 4, "ld_step");
+    migrate.label = Label::Unit("ld_step".into());
+    // (task, progress, title, the step line, the number, the bytes line)
+    let cases = [
+        ("fsck", fsck, "Checking the card", "Partition 2 of 3", "", ""),
+        ("trim", trim, "Optimizing the card", "Please wait…", "", ""),
+        ("push", push, "Receiving an update", "Receiving files", "50%", "216 MB of 432 MB"),
+        ("index", index, "Refreshing the lists", "Folder 5 of 18", "", ""),
+        // no title in the file: the task's own
+        ("migrate", migrate, "Updating settings", "Step 2 of 4", "", ""),
+    ];
+    let c = card("loading-tasks", 3, false);
+    let bar = Rect::new(128, 218, 384, 12);
+    for (task, p, title, step, num, bytes) in cases {
+        let mut rects: Option<Vec<Rect>> = None;
+        for theme in ["lume", "material-dark", "material-light"] {
+            choose_theme(&c, theme);
+            let mut a = app(&c, FakeSystem::default());
+            let t = long_task(&c.root.join("progress"), task, p.clone());
+            assert_eq!(t.as_ref().map(|(n, _)| n.as_str()), Some(task));
+            assert!(a.handle(Ev::LongTask(t)));
+            let cv = draw_texts(&mut a);
+            // design-das-telas.md: title at y 160.6 (28 px in its 33.6 line: top 163), bar
+            // 128/218.2 384x12, step text from x 128 at y 239.8, number ending at 512, bytes
+            // at y 263.8, "Do not turn off the device." at y 310.8
+            assert!(centred_at(&cv, title, 163), "{task} {theme}: title {:?}", cv.texts);
+            assert_eq!(fill_at(&cv, bar).map(|c| c.a), Some(77), "{task} {theme}: the track, muted at 30%");
+            let (txt, r) = cv.texts.iter().find(|(t, _)| t == step).unwrap_or_else(|| panic!("{task}: {step} in {:?}", cv.texts));
+            assert_eq!((r.x, r.y), (128, 242), "{task}: {txt}");
+            if num.is_empty() {
+                assert!(!cv.texts.iter().any(|(_, r)| r.y == 242 && r.x > 300), "{task}: no number");
+            } else {
+                let (_, r) = cv.texts.iter().find(|(t, _)| t == num).unwrap();
+                assert_eq!(r.x + r.w, 512, "{task}: the number ends at x 512");
+            }
+            if !bytes.is_empty() {
+                let (_, r) = cv.texts.iter().find(|(t, _)| t == bytes).unwrap();
+                assert_eq!((r.x, r.y), (128, 266));
+            }
+            assert!(centred_at(&cv, "Do not turn off the device.", 313), "{task}: the note");
+            assert!(cv.clipped.is_empty(), "{task}: nothing cut {:?}", cv.clipped);
+            // the same rectangles in every theme
+            let now: Vec<Rect> = cv.fills.iter().map(|(r, _)| *r).chain(cv.texts.iter().map(|(_, r)| *r)).collect();
+            match &rects {
+                None => rects = Some(now),
+                Some(r) => assert_eq!(r, &now, "{task} {theme}: the theme moved something"),
+            }
+            // the accent fill by the steps done, or the segment of the indeterminate bar
+            let accent = a.theme.color("accent");
+            let fills: Vec<&(Rect, lume_ui::canvas::Color)> = cv.fills.iter().filter(|(r, col)| *col == accent && r.y == 218).collect();
+            match task {
+                "fsck" => assert_eq!(fills[0].0.w, 128, "1 of 3 steps done"),
+                "push" => assert_eq!(fills[0].0.w, 192, "half the bytes"),
+                "trim" => assert!(fills.len() <= 1 && a.wait().is_some_and(|d| d <= Duration::from_millis(33)), "the segment moves at 30 fps"),
+                _ => {}
+            }
+            // while it runs the launcher takes no button
+            assert!(!a.handle(Ev::Input(Action::Down, false)));
+            assert!(!a.handle(Ev::FnTap));
+            assert!(a.handle(Ev::LongTask(None)), "the task ended: the launcher again");
+            assert!(!draw_texts(&mut a).has_text(title));
+        }
+    }
+}
+
+#[test]
+fn a_long_task_whose_process_died_does_not_hold_the_launcher() {
+    let c = card("loading-orphan", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    let procs = c.root.join("proc");
+    fs::create_dir_all(procs.join("777")).unwrap();
+    a.proc_root = procs.clone();
+    let mut p = Progress::steps(1, 3, "ld_part").with_title("ld_tfsck");
+    p.pid = 777;
+    a.handle(Ev::LongTask(Some(("fsck".into(), p))));
+    assert!(a.wait().is_some_and(|d| d <= Duration::from_secs(2)), "looked at again in 2 s");
+    assert!(!a.handle(Ev::Tick) || a.long_task.is_some());
+    assert!(a.long_task.is_some());
+    fs::remove_dir(procs.join("777")).unwrap();
+    assert!(a.handle(Ev::Tick));
+    assert!(a.long_task.is_none());
+}
+
+#[test]
+fn updating_the_lists_is_the_long_task_screen_by_console_folder() {
+    let c = card("loading-index", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    a.handle(Ev::Progress(4, 18));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Refreshing the lists") && cv.has_text("Folder 5 of 18"), "{:?}", cv.texts);
+    assert!(!a.handle(Ev::Input(Action::A, false)));
+    a.handle(Ev::UpdateDone(true));
+    assert!(!draw_texts(&mut a).has_text("Refreshing the lists"));
+}
+
+#[test]
+fn opening_a_game_leaves_with_its_loading_screen_and_its_cover() {
+    let c = card("loading-load", 12, true);
+    let mut a = app(&c, FakeSystem::default());
+    go_dock(&mut a, DockItem::System(1));
+    press(&mut a, Action::A);
+    let name = a.focused_name().unwrap();
+    press(&mut a, Action::A); // game menu
+    press(&mut a, Action::A); // Start
+    assert_eq!(a.exit, Some(Exit::Launch));
+    let cv = draw_texts(&mut a);
+    // design-das-telas.md: cover 268/88.7 104x136, name at 240.1 (28 px), console at 273.7,
+    // bar at 321.7, step at 343.3
+    let system = a.lib.systems[1].name.clone();
+    assert!(centred_at(&cv, &name, 243) && centred_at(&cv, &system, 274), "{:?}", cv.texts);
+    assert_eq!(fill_at(&cv, Rect::new(268, 89, 104, 136)), Some(a.theme.color("tile_bg_opaque")));
+    assert_eq!(cv.pictures.len(), 1, "the cover's texture");
+    let (_, dst) = cv.pictures[0];
+    assert!(Rect::new(268, 89, 104, 136).contains(&dst), "the cover fitted in its box: {dst:?}");
+    assert!(fill_at(&cv, Rect::new(128, 322, 384, 12)).is_some(), "the bar");
+    let (_, r) = cv.texts.iter().find(|(t, _)| t == "Opening the emulator").unwrap();
+    assert_eq!((r.x, r.y), (128, 346));
+    let (_, r) = cv.texts.iter().find(|(t, _)| t == "1/3").unwrap();
+    assert_eq!(r.x + r.w, 512);
+    // the game for lume-menu's screens (opening, then closing it), in the runtime folder
+    let g = lume_core::loading::GameInfo::load(&c.root.join("run")).unwrap();
+    assert_eq!((g.name.as_str(), g.system.as_str()), (name.as_str(), system.as_str()));
+    assert!(g.cover.is_some_and(|cv| !cv.pixels.is_empty()));
+    // and the theme's colors for them, on the card
+    let colors = lume_core::loading::Colors::load(&c.root.join("storage/system/lume/screen-colors"));
+    let accent = a.theme.color("accent");
+    assert_eq!(colors.accent, (accent.r as u32) << 16 | (accent.g as u32) << 8 | accent.b as u32);
+}
+
+#[test]
+fn power_off_and_restart_leave_with_the_power_screen() {
+    let c = card("loading-power", 3, false);
+    for (downs, title) in [(0, "Shutting down…"), (1, "Restarting…")] {
+        let mut a = app(&c, FakeSystem::default());
+        fn_tap(&mut a);
+        for _ in 0..downs {
+            press(&mut a, Action::Down);
+        }
+        press(&mut a, Action::A);
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        assert!(a.exit.is_some());
+        let cv = draw_texts(&mut a);
+        // design-das-telas.md: icon 292/140.7 56x56, title at 212.1, bar at 269.7
+        assert!(centred_at(&cv, title, 215), "{:?}", cv.texts);
+        assert_eq!(fill_at(&cv, Rect::new(292, 141, 56, 56)), Some(a.theme.color("accent")), "the power symbol");
+        assert!(fill_at(&cv, Rect::new(128, 270, 384, 12)).is_some());
+        assert!(cv.has_text("Closing apps") && cv.has_text("1/3"));
+    }
+}
+
+#[test]
+fn the_launcher_ends_the_exit_of_a_game_at_its_first_frame() {
+    let d = std::env::temp_dir().join(format!("lume-ui-exit-first-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    let mut w = Publisher::new(&d, "exit").unwrap();
+    w.step(3, 3, "ld_e3").unwrap();
+    lume_ui::loading::end_exit_task(&d);
+    let mut r = Reader::new(&d, "exit");
+    r.poll();
+    assert_eq!(r.current().unwrap().state, State::Done);
+    fs::remove_dir_all(&d).ok();
+}
