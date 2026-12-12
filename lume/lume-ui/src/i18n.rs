@@ -117,7 +117,9 @@ mod tests {
 
     /// Every character of the three languages and the symbols the code draws exist in the
     /// font given by LUME_FONT (the image's Roboto; skipped without it: the font is not in
-    /// git). Run: LUME_FONT=.../Roboto-Regular.ttf cargo test -p lume-ui every_glyph
+    /// git). The arrows ▲▼◀▶ are not in Roboto: they are drawn as triangles, and only the
+    /// keys drawn that way may hold them (`arrows_only_in_texts_drawn_as_triangles`).
+    /// Run with the real fonts as in the header of tests/ui.rs.
     #[test]
     fn the_font_has_every_glyph_the_launcher_draws() {
         let Some(font) = crate::font::Font::bundled() else { return };
@@ -128,8 +130,26 @@ mod tests {
             let t: BTreeMap<String, String> = toml::from_str(&std::fs::read_to_string(dir().join(format!("{lang}.toml"))).unwrap()).unwrap();
             chars.extend(t.values().flat_map(|v| v.chars()));
         }
-        let missing: Vec<char> = chars.into_iter().filter(|c| !c.is_whitespace() && !font.has(*c)).collect();
+        let missing: Vec<char> = chars
+            .into_iter()
+            .filter(|c| !c.is_whitespace() && !crate::app::VECTOR_ARROWS.contains(c) && !font.has(*c))
+            .collect();
         assert!(missing.is_empty(), "missing glyphs: {missing:?}");
+    }
+
+    /// A text with ▲▼◀▶ shows them only when its drawing turns them into triangles (the
+    /// font has none): such a key must be in ARROW_TEXT_KEYS. Runs without the real font.
+    #[test]
+    fn arrows_only_in_texts_drawn_as_triangles() {
+        for lang in LANGUAGES {
+            let t: BTreeMap<String, String> = toml::from_str(&std::fs::read_to_string(dir().join(format!("{lang}.toml"))).unwrap()).unwrap();
+            let bad: Vec<&String> = t
+                .iter()
+                .filter(|(k, v)| v.chars().any(|c| crate::app::VECTOR_ARROWS.contains(&c)) && !crate::app::ARROW_TEXT_KEYS.contains(&k.as_str()))
+                .map(|(k, _)| k)
+                .collect();
+            assert!(bad.is_empty(), "{lang}: arrows in texts the font would draw: {bad:?}");
+        }
     }
 
     #[test]

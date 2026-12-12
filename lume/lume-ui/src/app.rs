@@ -502,6 +502,10 @@ pub struct App<S: SystemAdapter> {
     /// the launcher until it ends; and since when (the indeterminate bar's phase)
     pub long_task: Option<(String, lume_core::progress::Progress)>,
     task_since: Instant,
+    /// the indeterminate bar's phase (0..1) fixed instead of taken from the clock: the tests
+    /// draw the same frame however long a draw takes (launcher-adjustments 16.1); None on
+    /// the device
+    pub indet_phase: Option<f32>,
     /// `/proc` (the tests use a fake one): a long task's publisher still alive
     pub proc_root: PathBuf,
     /// the screen of the last frame before the launcher leaves (a game opening, power off or
@@ -632,6 +636,7 @@ impl<S: SystemAdapter> App<S> {
             start_update: false,
             long_task: None,
             task_since: Instant::now(),
+            indet_phase: None,
             proc_root: PathBuf::from("/proc"),
             leaving: None,
             anim: None,
@@ -2389,7 +2394,7 @@ impl<S: SystemAdapter> App<S> {
             let cover = game.and_then(|g| self.texture(c, g));
             let th = self.theme.clone();
             c.clear(th.color("bg"));
-            let phase = lume_core::loading::indet_phase(self.task_since.elapsed());
+            let phase = self.indet_phase.unwrap_or_else(|| lume_core::loading::indet_phase(self.task_since.elapsed()));
             crate::loading::draw(c, &th, &screen, &lines, &self.settings.language, phase, cover);
             c.present();
             return;
@@ -4155,7 +4160,8 @@ impl<S: SystemAdapter> App<S> {
                 if ly + npx.round() as i32 > inner.bottom() {
                     break;
                 }
-                c.text(l, nx, ly, npx, th.color("muted"), Align::Left, max_w);
+                // ▲▼◀▶ in the text (the clock's note) as triangles: Roboto has none
+                text_arrows(c, l, nx, ly, npx, th.color("muted"), max_w);
             }
         }
         // the hints follow the focus: on the list ▲▼ Navigate, A Open (items with a panel to
@@ -4432,6 +4438,81 @@ pub fn order_hints<'a>(hints: &[(&'a str, String)]) -> Vec<(&'a str, String)> {
     v
 }
 
+/// The arrows the bundled Roboto has no glyph for (launcher-adjustments 16.1): a text that
+/// holds them (the "Set the time" note) gets them drawn as triangles by `text_arrows`, the
+/// same shapes as the footer's arrow chips. The i18n test lets only these through the font
+/// check, and only in the keys of `ARROW_TEXT_KEYS`.
+pub const VECTOR_ARROWS: &[char] = &['◀', '▶', '▲', '▼'];
+/// The text keys that may hold `VECTOR_ARROWS`: all drawn by the Settings panel's note,
+/// which goes through `text_arrows`.
+pub const ARROW_TEXT_KEYS: &[&str] = &["time_note"];
+
+fn arrow_dir(ch: char) -> Option<Dir> {
+    match ch {
+        '◀' => Some(Dir::Left),
+        '▶' => Some(Dir::Right),
+        '▲' => Some(Dir::Up),
+        '▼' => Some(Dir::Down),
+        _ => None,
+    }
+}
+
+/// The triangle of an inline arrow at text size `px` (w, h) and the room it takes: as the
+/// note's ◀▶ (0.62 x 0.76 of the size, 0.25 after it), turned for ▲▼.
+fn arrow_box(dir: Dir, px: f32) -> (i32, i32, i32) {
+    let (a, b) = ((px * 0.62).round() as i32, (px * 0.76).round() as i32);
+    let (w, h) = if matches!(dir, Dir::Left | Dir::Right) { (a, b) } else { (b, a) };
+    (w, h, w + (px * 0.25).round() as i32)
+}
+
+/// The width of `text` with its `VECTOR_ARROWS` counted as triangles.
+fn text_width_arrows(c: &mut dyn Canvas, text: &str, px: f32) -> i32 {
+    let mut w = 0;
+    let mut run = String::new();
+    for ch in text.chars() {
+        match arrow_dir(ch) {
+            Some(dir) => {
+                w += c.text_width(&std::mem::take(&mut run), px) + arrow_box(dir, px).2;
+            }
+            None => run.push(ch),
+        }
+    }
+    w + c.text_width(&run, px)
+}
+
+/// `text` at (x, y) as `Canvas::text` (left aligned), its `VECTOR_ARROWS` drawn as
+/// triangles centered on the line (the font has no such glyphs).
+#[allow(clippy::too_many_arguments)]
+fn text_arrows(c: &mut dyn Canvas, text: &str, x: i32, y: i32, px: f32, color: crate::canvas::Color, max_w: i32) {
+    if !text.chars().any(|ch| arrow_dir(ch).is_some()) {
+        c.text(text, x, y, px, color, Align::Left, max_w);
+        return;
+    }
+    let mut tx = x;
+    let mut run = String::new();
+    let cy = y + (px * 0.6).round() as i32;
+    let flush = |c: &mut dyn Canvas, run: &mut String, tx: &mut i32| {
+        if !run.is_empty() {
+            let rw = c.text_width(run, px);
+            c.text(run, *tx, y, px, color, Align::Left, rw + 1);
+            *tx += rw;
+            run.clear();
+        }
+    };
+    for ch in text.chars() {
+        match arrow_dir(ch) {
+            Some(dir) => {
+                flush(c, &mut run, &mut tx);
+                let (w, h, adv) = arrow_box(dir, px);
+                triangle(c, tx + w / 2, cy, w, h, dir, color);
+                tx += adv;
+            }
+            None => run.push(ch),
+        }
+    }
+    flush(c, &mut run, &mut tx);
+}
+
 /// `text` broken at spaces into lines no wider than `max_w` (a word wider than that keeps
 /// its own line).
 fn wrap(c: &mut dyn Canvas, text: &str, px: f32, max_w: i32) -> Vec<String> {
@@ -4439,7 +4520,7 @@ fn wrap(c: &mut dyn Canvas, text: &str, px: f32, max_w: i32) -> Vec<String> {
     let mut cur = String::new();
     for word in text.split_whitespace() {
         let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
-        if !cur.is_empty() && c.text_width(&next, px) > max_w {
+        if !cur.is_empty() && text_width_arrows(c, &next, px) > max_w {
             lines.push(std::mem::replace(&mut cur, word.to_string()));
         } else {
             cur = next;
