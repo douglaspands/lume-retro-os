@@ -1342,9 +1342,10 @@ reboot, como as redes Wi-Fi antes do `lume-netd`. O serviço root `lume-btd` gua
 pareamentos no cartão, os repõe antes de o `bluetoothd` subir, reconecta o último fone e os
 controles pareados, e atende verbos fixos, no mesmo molde do `lume-netd`. O módulo
 `lume-core::bluetooth` faz tudo isto (`Client`, que implementa o trait `Bluetooth`: `status`,
-`set_on`, `paired`, `scan`, `pair_first`, `pair`, `job`, `cancel`, `connect`, `disconnect`,
-`forget`, `forget_all`, `reconnect`, `reconnect_status`; `wait_job`, que acompanha um trabalho
-numa thread com tempo limite e cancelamento; e `Fake`, o backend simulado para os testes de
+`set_on`, `paired`, `scan`, `pair_first`, `pair`, `job`, `cancel`, `cancel_job`, `connect`,
+`disconnect`, `forget`, `forget_all`, `reconnect`, `reconnect_status`; `wait_job`, que acompanha
+um trabalho numa thread com tempo limite e cancelamento, e só cancela pelo `cancel_job` (o
+trabalho que acompanha, nunca um mais novo que o substituiu); e `Fake`, o backend simulado para os testes de
 tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
 
 - **Serviço:** `lume-btd` (`/usr/libexec/lume/btd`), só nos consoles, depois do `frontend` e
@@ -1366,6 +1367,7 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
 | `verb <verbo>` | sempre: `status`, `on`, `off`, `paired`, `scan`, `pair-first`, `pair`, `cancel`, `connect`, `disconnect`, `forget`, `forget-all`, `reconnect`, `save` |
 | `mac <endereço>` | `pair`, `connect`, `disconnect` e `forget`: `AA:BB:CC:DD:EE:FF`, hexadecimal maiúsculo |
 | `kind <tipo>` | só `pair-first`: `headset` (fone, headset ou caixa de som, A2DP) ou `controller` (controle ou joystick) |
+| `job <id>` | opcional, só `cancel`: o `id` do trabalho a parar (1 a 20 dígitos); um trabalho mais novo que o substituiu fica rodando |
 
 - **Resposta:** `reply.<id>`, primeira linha `ok` ou `fail <motivo>`; depois as linhas de dados.
   Os nomes dos aparelhos vão sempre em hexadecimal (até 64 bytes), nunca como texto livre.
@@ -1378,7 +1380,7 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
 | `scan` | começa a busca de 15 s (um trabalho): `job <id>` |
 | `pair-first` | começa "parear o primeiro deste tipo" (um trabalho): `job <id>` |
 | `pair` | começa parear, confiar e conectar um aparelho escolhido na lista (um trabalho): `job <id>` |
-| `cancel` | para o trabalho em andamento e desfaz um pareamento pela metade; sem trabalho, a linha `idle` |
+| `cancel` | para o trabalho em andamento e desfaz um pareamento pela metade; sem trabalho, a linha `idle`. Com `job <id>`, só se `/run/lume/bt/job` ainda for desse trabalho (conferido e parado no mesmo pedido); senão nada para e vem a linha `other` |
 | `connect`, `disconnect` | um aparelho pareado; conectar um fone desconecta o outro (uma saída de som por vez) e o torna o último fone |
 | `forget` | tira o aparelho do BlueZ e do cartão |
 | `forget-all` | tira todos os aparelhos do BlueZ e todos os pareamentos do cartão (de qualquer adaptador), e esquece o último fone |
@@ -1392,7 +1394,7 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
 | `power failed` | o adaptador não mudou de estado |
 | `not paired`, `not connected`, `still connected` | `connect` de aparelho não pareado ou que não conectou; `disconnect` que não desconectou |
 | `card not written` | `forget` ou `save` sem conseguir gravar no cartão |
-| os da conferência | `not a regular file`, `not owned by game`, `too large`, `bad line`, `unknown field`, `field twice`, `unknown verb`, `unexpected field`, `bad mac`, `bad kind` |
+| os da conferência | `not a regular file`, `not owned by game`, `too large`, `bad line`, `unknown field`, `field twice`, `unknown verb`, `unexpected field`, `bad mac`, `bad kind`, `bad job` |
 
 - **Trabalhos** (`scan`, `pair-first`, `pair`): um por vez (um novo cancela o anterior, como
   "Parear fone" para a busca do painel), num grupo de processos próprio, para que o `cancel`

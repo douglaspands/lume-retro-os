@@ -156,15 +156,22 @@ pub struct Request {
     pub verb: Verb,
     pub mac: Option<String>,
     pub kind: Option<Kind>,
+    /// Only `cancel`: the job it may stop (a newer job is left alone).
+    pub job: Option<u64>,
 }
 
 impl Request {
+    /// `cancel` of the job `id` only.
+    pub fn cancel_job(id: u64) -> Request {
+        Request { verb: Verb::Cancel, mac: None, kind: None, job: Some(id) }
+    }
+
     pub fn new(verb: Verb) -> Request {
-        Request { verb, mac: None, kind: None }
+        Request { verb, mac: None, kind: None, job: None }
     }
 
     pub fn with_mac(verb: Verb, mac: &str) -> Request {
-        Request { verb, mac: Some(mac.to_string()), kind: None }
+        Request { verb, mac: Some(mac.to_string()), kind: None, job: None }
     }
 
     /// The request file, checked the way the helper checks it (it refuses anything else).
@@ -182,12 +189,18 @@ impl Request {
             (_, Some(_)) => return bad(format!("{}: no kind expected", self.verb.name())),
             _ => {}
         }
+        if self.job.is_some() && self.verb != Verb::Cancel {
+            return bad(format!("{}: no job expected", self.verb.name()));
+        }
         let mut out = format!("verb {}\n", self.verb.name());
         if let Some(m) = &self.mac {
             out.push_str(&format!("mac {m}\n"));
         }
         if let Some(k) = self.kind {
             out.push_str(&format!("kind {}\n", k.name()));
+        }
+        if let Some(j) = self.job {
+            out.push_str(&format!("job {j}\n"));
         }
         Ok(out)
     }
@@ -412,6 +425,15 @@ pub trait Bluetooth: Send + Sync {
     fn job(&self) -> Result<Option<Job>>;
     /// Stops the running job; a pairing in progress is undone.
     fn cancel(&self) -> Result<()>;
+    /// Stops the job `id` only if it is still the running one: a newer job that replaced it is
+    /// left alone. The client asks the helper (`cancel` with `job <id>`), which checks and stops
+    /// in one request; this default checks the job file first (not atomic, for test backends).
+    fn cancel_job(&self, id: u64) -> Result<()> {
+        if self.job()?.is_some_and(|j| j.id == Some(id) && !j.state.finished()) {
+            self.cancel()?;
+        }
+        Ok(())
+    }
     fn connect(&self, mac: &str) -> Result<()>;
     fn disconnect(&self, mac: &str) -> Result<()>;
     /// From BlueZ and from the card.
@@ -425,7 +447,9 @@ pub trait Bluetooth: Send + Sync {
 
 /// Follows the job `id` until it ends, `timeout` passes (the job is cancelled, `Timeout`) or
 /// `cancel` is set (the job is cancelled and its last state returned). `progress` sees every
-/// state read (the countdown). For a thread of the panel.
+/// state read (the countdown). For a thread of the panel. Both cancels go through
+/// [`Bluetooth::cancel_job`]: a newer job that replaced this one is never stopped by this
+/// waiter (the cancel flag then returns this job as cancelled).
 pub fn wait_job(
     bt: &dyn Bluetooth,
     id: u64,
@@ -437,8 +461,11 @@ pub fn wait_job(
     let deadline = Instant::now() + timeout;
     loop {
         if cancel.load(Ordering::Relaxed) {
-            bt.cancel()?;
-            return bt.job()?.ok_or(BtError::Refused("no job".into()));
+            bt.cancel_job(id)?;
+            return Ok(match bt.job()? {
+                Some(job) if job.id == Some(id) => job,
+                _ => Job { id: Some(id), what: None, state: JobState::Cancelled, left: None, device: None, found: Vec::new() },
+            });
         }
         if let Some(job) = bt.job()? {
             if job.id == Some(id) || (job.id.is_none() && job.state == JobState::Cancelled) {
@@ -449,7 +476,7 @@ pub fn wait_job(
             }
         }
         if Instant::now() >= deadline {
-            let _ = bt.cancel();
+            let _ = bt.cancel_job(id);
             return Err(BtError::Timeout);
         }
         thread::sleep(poll);
@@ -587,7 +614,7 @@ impl Bluetooth for Client {
     }
 
     fn pair_first(&self, kind: Kind) -> Result<u64> {
-        self.start(&Request { verb: Verb::PairFirst, mac: None, kind: Some(kind) })
+        self.start(&Request { verb: Verb::PairFirst, mac: None, kind: Some(kind), job: None })
     }
 
     fn pair(&self, mac: &str) -> Result<u64> {
@@ -600,6 +627,10 @@ impl Bluetooth for Client {
 
     fn cancel(&self) -> Result<()> {
         self.ok(&Request::new(Verb::Cancel), self.timeouts.quick).map(|_| ())
+    }
+
+    fn cancel_job(&self, id: u64) -> Result<()> {
+        self.ok(&Request::cancel_job(id), self.timeouts.quick).map(|_| ())
     }
 
     fn connect(&self, mac: &str) -> Result<()> {
@@ -936,6 +967,15 @@ impl Bluetooth for Fake {
         Ok(())
     }
 
+    fn cancel_job(&self, id: u64) -> Result<()> {
+        self.with("cancel-job", |s| {
+            if s.job.as_ref().is_some_and(|j| j.job.id == Some(id)) {
+                s.cancel_job();
+            }
+        });
+        Ok(())
+    }
+
     fn connect(&self, mac: &str) -> Result<()> {
         self.with("connect", |s| if s.connect(mac) { Ok(()) } else { Err(BtError::Refused("not connected".into())) })
     }
@@ -1001,16 +1041,19 @@ mod tests {
     fn requests_render_like_the_helper_reads_them() {
         assert_eq!(Request::new(Verb::Status).render().unwrap(), "verb status\n");
         assert_eq!(Request::with_mac(Verb::Forget, HS).render().unwrap(), format!("verb forget\nmac {HS}\n"));
-        let pf = Request { verb: Verb::PairFirst, mac: None, kind: Some(Kind::Controller) };
+        let pf = Request { verb: Verb::PairFirst, mac: None, kind: Some(Kind::Controller), job: None };
         assert_eq!(pf.render().unwrap(), "verb pair-first\nkind controller\n");
         assert_eq!(Request::new(Verb::ForgetAll).render().unwrap(), "verb forget-all\n");
+        assert_eq!(Request::new(Verb::Cancel).render().unwrap(), "verb cancel\n");
+        assert_eq!(Request::cancel_job(42).render().unwrap(), "verb cancel\njob 42\n");
         let bad = [
             Request::new(Verb::Connect),
             Request::with_mac(Verb::Connect, "aa:bb:cc:dd:ee:ff"),
             Request::with_mac(Verb::Status, HS),
-            Request { verb: Verb::PairFirst, mac: None, kind: None },
-            Request { verb: Verb::PairFirst, mac: None, kind: Some(Kind::Other) },
-            Request { verb: Verb::Scan, mac: None, kind: Some(Kind::Headset) },
+            Request { verb: Verb::PairFirst, mac: None, kind: None, job: None },
+            Request { verb: Verb::PairFirst, mac: None, kind: Some(Kind::Other), job: None },
+            Request { verb: Verb::Scan, mac: None, kind: Some(Kind::Headset), job: None },
+            Request { verb: Verb::Scan, mac: None, kind: None, job: Some(7) },
         ];
         for r in bad {
             assert!(r.render().is_err(), "{r:?}");
@@ -1172,6 +1215,65 @@ mod tests {
         let s = f.0.lock().unwrap();
         assert!(!s.dev("11:11:11:11:11:02").unwrap().paired);
         assert!(!s.card.contains(&"11:11:11:11:11:02".to_string()));
+    }
+
+    /// A Fake whose "pair the first controller" keeps searching (no controller in pairing mode).
+    fn searching_fake() -> Fake {
+        let f = Fake::prototype();
+        {
+            let mut s = f.0.lock().unwrap();
+            s.devices.retain(|d| d.kind != Kind::Controller || d.paired);
+            s.search_steps = 1000;
+        }
+        f
+    }
+
+    #[test]
+    fn an_old_waiter_never_cancels_the_newer_job() {
+        let f = searching_fake();
+        let old = f.pair_first(Kind::Controller).unwrap();
+        // a newer job takes the helper's one place (the old one is cancelled by it)
+        let new = f.pair_first(Kind::Controller).unwrap();
+        assert_ne!(old, new);
+        // the old waiter's time runs out: the newer job keeps running
+        let r = wait_job(&f, old, Duration::ZERO, Duration::from_millis(1), &AtomicBool::new(false), |_| {});
+        assert!(matches!(r, Err(BtError::Timeout)), "{r:?}");
+        let cur = f.job().unwrap().unwrap();
+        assert_eq!(cur.id, Some(new));
+        assert!(!cur.state.finished(), "{:?}", cur.state);
+        // the old waiter's cancel flag: its own job reported cancelled, the newer one untouched
+        let job = wait_job(&f, old, Duration::from_secs(5), Duration::from_millis(1), &AtomicBool::new(true), |_| {}).unwrap();
+        assert_eq!((job.id, job.state), (Some(old), JobState::Cancelled));
+        let cur = f.job().unwrap().unwrap();
+        assert_eq!(cur.id, Some(new));
+        assert!(!cur.state.finished(), "{:?}", cur.state);
+        // the waiter of the job still running does cancel it when its time runs out
+        let r = wait_job(&f, new, Duration::ZERO, Duration::from_millis(1), &AtomicBool::new(false), |_| {});
+        assert!(matches!(r, Err(BtError::Timeout)), "{r:?}");
+        let cur = f.job().unwrap().unwrap();
+        assert_eq!((cur.id, cur.state), (Some(new), JobState::Cancelled));
+    }
+
+    #[test]
+    fn a_current_waiter_cancel_flag_cancels_its_job() {
+        let f = searching_fake();
+        let id = f.pair_first(Kind::Controller).unwrap();
+        let job = wait_job(&f, id, Duration::from_secs(5), Duration::from_millis(1), &AtomicBool::new(true), |_| {}).unwrap();
+        assert_eq!((job.id, job.state), (Some(id), JobState::Cancelled));
+        assert!(f.0.lock().unwrap().calls.contains(&"cancel-job".to_string()));
+    }
+
+    #[test]
+    fn client_cancel_job_sends_the_job_id() {
+        let d = tmpdir("canceljob");
+        let h = serve(d.clone(), 2, |_| "ok\n".into());
+        let c = Client { dir: d.clone(), timeouts: Timeouts::default(), poll: Duration::from_millis(5) };
+        c.cancel_job(42).unwrap();
+        c.cancel().unwrap();
+        let seen = h.join().unwrap();
+        let bodies: Vec<&str> = seen.iter().map(|(b, _)| b.as_str()).collect();
+        assert_eq!(bodies, ["verb cancel\njob 42\n", "verb cancel\n"]);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
