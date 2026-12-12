@@ -41,9 +41,8 @@ type SlotThumb = (PathBuf, Option<std::time::SystemTime>, Option<(TextureId, Rec
 pub enum Exit {
     Shutdown = 0,
     Launch = 64,
-    /// kept for lume-run's contract; no screen of the launcher exits with it any more (the
-    /// Settings lost the RetroArch item, device-fixes D19)
-    #[allow(dead_code)]
+    /// the RetroArch menu without a game: Settings > RetroArch, an item only in the Advanced
+    /// mode (device-fixes D19 took it out, launcher-adjustments 8.2 brings it back there)
     RetroArch = 65,
     /// restart the session (frozen in the session contract, docs/FRONTEND.md; the system menu)
     Restart = 66,
@@ -138,6 +137,11 @@ pub enum SetRow {
     Card,
     /// the game lists' actions: Update lists (A)
     Games,
+    /// the RetroArch menu without a game (exit 65): only with the Advanced mode on (8.2)
+    RetroArch,
+    /// "Advanced mode" (launcher-adjustments 8.2, P-101), the last item: Off / On; turning it
+    /// on asks a vertical confirmation, turning it off does not
+    Advanced,
 }
 
 /// "Set the time" (launcher-adjustments 3.1, 3.3): the fields year, month, day, hour and
@@ -336,6 +340,9 @@ enum ConfirmKind {
     /// "Set the time" (3.3): the request to the clock service; Cancel and B go back to the
     /// fields as they were
     SetTime,
+    /// turning the Advanced mode on (8.2): the warning of what it unlocks; Cancel and B keep
+    /// it off, back to the panel
+    Advanced,
 }
 
 /// The items of the system menu, in order.
@@ -1183,7 +1190,7 @@ impl<S: SystemAdapter> App<S> {
     /// (left and right do nothing, D8) and B goes back to the menu.
     fn system_input(&mut self, mut m: SystemMenu, a: Action) -> Option<SystemMenu> {
         if let Some(mut c) = m.confirm {
-            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::SetTime);
+            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::SetTime | ConfirmKind::Advanced);
             match a {
                 Action::Up => c.focus = 0,
                 Action::Down => c.focus = 1,
@@ -1204,6 +1211,7 @@ impl<S: SystemAdapter> App<S> {
                                 }
                             },
                             ConfirmKind::SetTime => self.request_time(),
+                            ConfirmKind::Advanced => self.set_advanced(true),
                         }
                         return None;
                     }
@@ -1700,6 +1708,11 @@ impl<S: SystemAdapter> App<S> {
             v.push(SetRow::Bluetooth);
         }
         v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::SetTime, SetRow::Volume, SetRow::Brightness, SetRow::System, SetRow::Card, SetRow::Games]);
+        // the Advanced mode (8.2) brings the RetroArch item back, before its own (the last)
+        if self.settings.advanced_mode {
+            v.push(SetRow::RetroArch);
+        }
+        v.push(SetRow::Advanced);
         v
     }
 
@@ -1831,6 +1844,10 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Card => vec![PanelRow::Action],
             // the fields: their own keys (time_input) while the panel has the focus
             SetRow::SetTime => vec![PanelRow::Action],
+            // Open the RetroArch menu
+            SetRow::RetroArch => vec![PanelRow::Action],
+            // Off, On (8.2)
+            SetRow::Advanced => vec![PanelRow::Choice(0), PanelRow::Choice(1)],
             _ => Vec::new(),
         }
     }
@@ -1843,7 +1860,52 @@ impl<S: SystemAdapter> App<S> {
                 let current = self.themes.chosen(&self.settings.theme).to_string();
                 self.themes.list().iter().position(|t| *t == current).unwrap_or(0)
             }
+            SetRow::Advanced => self.settings.advanced_mode as usize,
             _ => 0,
+        }
+    }
+
+    /// Picks Off (0) or On (1) of the Advanced mode (8.2): On asks the vertical confirmation
+    /// first (Turn on on top, Cancel below and focused); Off is applied at once, with no
+    /// question (the way back to the safe state). The current value changes nothing.
+    fn choose_advanced(&mut self, on: bool) {
+        if on == self.settings.advanced_mode {
+            return;
+        }
+        if on {
+            self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind: ConfirmKind::Advanced, focus: 1 }) });
+        } else {
+            self.set_advanced(false);
+        }
+    }
+
+    /// Saves the Advanced mode on the card (the RetroArch frontend script reads it at the next
+    /// game) and says so in a short toast; the panel's focus follows the value.
+    fn set_advanced(&mut self, on: bool) {
+        self.settings.advanced_mode = on;
+        self.save_settings();
+        lume_core::log::line("lume-ui", &format!("advanced mode {}", if on { "on" } else { "off" }));
+        self.toast_key(if on { "adv_on_done" } else { "adv_off_done" });
+        if self.panel_focus.is_some() {
+            self.panel_focus = Some(on as usize);
+        }
+        // turned off, the RetroArch item goes away: the focus stays on this item (the last)
+        let rows = self.set_rows();
+        if let Some(i) = rows.iter().position(|r| *r == SetRow::Advanced) {
+            self.settings_focus = i;
+        }
+    }
+
+    /// Settings > RetroArch (Advanced mode): the RetroArch menu without a game, through
+    /// lume-run (exit 65); the launcher comes back to the Settings after it.
+    fn open_retroarch_menu(&mut self) {
+        let Some(r) = self.runners.get(lume_core::catalog::LIBRETRO_RUNNER) else {
+            lume_core::log::line("lume-ui", "runner retroarch missing");
+            return;
+        };
+        match launch::retroarch_menu(r).write(&self.runtime, true) {
+            Ok(()) => self.exit = Some(Exit::RetroArch),
+            Err(e) => lume_core::log::line("lume-ui", &format!("launch file not written: {e}")),
         }
     }
 
@@ -1984,6 +2046,8 @@ impl<S: SystemAdapter> App<S> {
                 Action::Up => self.panel_focus = Some((pf + n - 1) % n),
                 Action::Down => self.panel_focus = Some((pf + 1) % n),
                 Action::Left | Action::Right => match lines[pf] {
+                    // Off <-> On; turning on asks first, so the focus follows the value
+                    PanelRow::Choice(_) if row == SetRow::Advanced => self.choose_advanced(!self.settings.advanced_mode),
                     // the neighbor option is picked and the focus goes with it
                     PanelRow::Choice(_) => {
                         let i = (pf as i32 + dir).rem_euclid(n as i32) as usize;
@@ -1994,10 +2058,12 @@ impl<S: SystemAdapter> App<S> {
                     PanelRow::Action => {}
                 },
                 Action::A => match lines[pf] {
+                    PanelRow::Choice(i) if row == SetRow::Advanced => self.choose_advanced(i == 1),
                     PanelRow::Choice(i) => self.choose(row, i),
                     PanelRow::Toggle => self.adjust(row, 1),
                     PanelRow::Action if row == SetRow::Wifi => self.new_ssh_code(),
                     PanelRow::Action if row == SetRow::Card => self.card_action(),
+                    PanelRow::Action if row == SetRow::RetroArch => self.open_retroarch_menu(),
                     PanelRow::Action => {
                         // Games: the one action is Update lists
                         self.updating = Some((0, 0));
@@ -3116,12 +3182,14 @@ impl<S: SystemAdapter> App<S> {
     fn draw_system(&mut self, c: &mut dyn Canvas, m: &SystemMenu, w: i32, h: i32) {
         let plain = |label: String| SheetRow { label, value: SheetValue::None, enabled: true, cycle: false };
         match m.confirm {
+            Some(conf) if conf.kind == ConfirmKind::Advanced => self.draw_advanced_confirm(c, conf.focus, w, h),
             Some(conf) => {
                 let (action, title, ask) = match conf.kind {
                     ConfirmKind::Restart => (self.tr("restart"), self.tr("restart_title"), self.tr("restart_ask")),
                     ConfirmKind::PowerOff => (self.tr("power_off"), self.tr("power_title"), self.tr("power_ask")),
                     ConfirmKind::Optimize => (self.tr("card_optimize_yes"), self.tr("card_trim_now"), self.tr("card_optimize_ask")),
                     ConfirmKind::SetTime => (self.tr("time_apply"), self.tr("set_time"), self.time_edit.map(|t| t.text()).unwrap_or_default()),
+                    ConfirmKind::Advanced => unreachable!("drawn by draw_advanced_confirm"),
                 };
                 let rows = [plain(action), plain(self.tr("cancel"))];
                 self.draw_sheet(c, w, h, Cover::None, &title, &ask, &rows, conf.focus);
@@ -3140,6 +3208,101 @@ impl<S: SystemAdapter> App<S> {
                 let title = self.tr("sys_menu");
                 self.draw_sheet(c, w, h, Cover::Narrow, &title, "", &rows, m.focus);
             }
+        }
+    }
+
+    /// The confirmation of turning the Advanced mode on (launcher-adjustments 8.1, ruler at
+    /// 640x480 in `design-das-telas.md`, 1 em = 16 px): the sheet of the other confirmations
+    /// (centered, 36 em wide at most, `panel_bg`, 0.9 em of padding, over the `overlay`); the
+    /// title 1.75 em bold (line 1.15); 0.175 em lower the warning, three items of 1.2 em
+    /// (line 1.25, 1.08 em in, 0.18 em apart, broken into lines by the font's widths) with an
+    /// `accent` mark; 0.54 em lower "Also unlocks:" 1 em muted (line 1.25), then 0.25 em lower
+    /// the two extras in tags (1 em muted text, a 1 px muted border, `radius_item`, 1.53 em
+    /// tall, 0.5 em in, 0.4 em apart, a new line 0.3 em lower when one does not fit); 0.55 em
+    /// lower "Turn on" over "Cancel",
+    /// the rows of the sheets (2.45 em, the label 1.25 em at (1 em, 0.475 em)), the focused
+    /// one a `sel_bg` pill. The prototype's dashed tags were the placeholders of the
+    /// candidates ("to be decided"); the approved two are drawn with a solid border.
+    fn draw_advanced_confirm(&mut self, c: &mut dyn Canvas, focus: usize, w: i32, h: i32) {
+        let th = self.theme.clone();
+        let em = w as f32 / 40.0;
+        let ef = |v: f32| v * em;
+        let r_ = |x: f32, y: f32, rw: f32, rh: f32| Rect::new(x.round() as i32, y.round() as i32, (x + rw).round() as i32 - x.round() as i32, (y + rh).round() as i32 - y.round() as i32);
+        let (pad, row_h) = (ef(0.9), ef(2.45));
+        let sw = (w as f32 * 0.94).min(ef(36.0));
+        let sx = (w as f32 - sw) / 2.0;
+        let (bx, bw) = (sx + pad, sw - 2.0 * pad);
+        let (title_px, warn_px, more_px) = (ef(1.75), ef(1.2), ef(1.0));
+        let (warn_line, more_line, tag_h) = (warn_px * 1.25, more_px * 1.25, ef(1.53));
+        let mark = ef(0.35);
+        // the prototype's li: 0.9 of its 1.2 em in, 0.15 of it apart, 0.45 of it under the list
+        let (indent, item_gap, list_gap) = (ef(1.08), ef(0.18), ef(0.54));
+        let title = self.tr("adv_ask");
+        let warn: Vec<Vec<String>> = ["adv_w1", "adv_w2", "adv_next"].iter().map(|k| wrap(c, &self.tr(k), warn_px, (bw - indent) as i32)).collect();
+        let more = self.tr("adv_more");
+        // the tags: 0.5 em in, 0.4 em apart, 0.3 em between their lines (prototype `.advx`)
+        let (tag_pad, tag_gap, tag_row_gap) = (ef(0.5), ef(0.4), ef(0.3));
+        let tags: Vec<(String, f32)> = ["adv_ra", "adv_notif"]
+            .iter()
+            .map(|k| {
+                let t = self.tr(k);
+                let tw = c.text_width(&t, more_px) as f32 + 2.0 * tag_pad;
+                (t, tw.min(bw))
+            })
+            .collect();
+        // the tags' places: left to right, a new line when one does not fit
+        let mut places = Vec::new();
+        let (mut tx, mut ty) = (0.0f32, 0.0f32);
+        for (_, tw) in &tags {
+            if tx > 0.0 && tx + tw > bw {
+                tx = 0.0;
+                ty += tag_h + tag_row_gap;
+            }
+            places.push((tx, ty));
+            tx += tw + tag_gap;
+        }
+        let tags_h = ty + tag_h;
+        let warn_h: f32 = warn.iter().map(|l| l.len() as f32 * warn_line).sum::<f32>() + (warn.len() as f32 - 1.0) * item_gap;
+        let body_h = title_px * 1.15 + ef(0.175) + warn_h + list_gap + more_line + ef(0.25) + tags_h + ef(0.55) + 2.0 * row_h;
+        let sh = body_h + 2.0 * pad;
+        let sy = ((h as f32 - sh) / 2.0).max(0.0);
+        c.fill(Rect::new(0, 0, w, h), 0, th.color("overlay"));
+        let panel_bg = th.color("panel_bg");
+        c.fill(r_(sx, sy, sw, sh), th.em("radius_panel", w), panel_bg);
+        let (fg, muted, accent) = (th.color("fg"), th.color("muted"), th.color("accent"));
+        let mut y = sy + pad;
+        c.text_bold(&title, bx.round() as i32, y.round() as i32, title_px, fg, Align::Left, bw as i32);
+        y += title_px * 1.15 + ef(0.175);
+        for (i, lines) in warn.iter().enumerate() {
+            if i > 0 {
+                y += item_gap;
+            }
+            // the mark: an accent dot on the middle of the first line (the prototype's "•")
+            c.fill(r_(bx + ef(0.2), y + (warn_line - mark) / 2.0, mark, mark), (mark / 2.0).round() as i32, accent);
+            for l in lines {
+                c.text(l, (bx + indent).round() as i32, (y + (warn_line - warn_px * 1.172) / 2.0).round() as i32, warn_px, fg, Align::Left, (bw - indent) as i32);
+                y += warn_line;
+            }
+        }
+        y += list_gap;
+        c.text(&more, bx.round() as i32, (y + (more_line - more_px * 1.172) / 2.0).round() as i32, more_px, muted, Align::Left, bw as i32);
+        y += more_line + ef(0.25);
+        let radius = th.em("radius_item", w);
+        for ((text, tw), (px_, py_)) in tags.iter().zip(&places) {
+            let outer = r_(bx + px_, y + py_, *tw, tag_h);
+            c.fill(outer, radius, muted);
+            c.fill(outer.inset(1), (radius - 1).max(0), panel_bg);
+            c.text(text, (bx + px_ + tag_pad).round() as i32, (y + py_ + (tag_h - more_px * 1.172) / 2.0).round() as i32, more_px, muted, Align::Left, (tw - 2.0 * tag_pad) as i32);
+        }
+        y += tags_h + ef(0.55);
+        for (i, label) in [self.tr("adv_on_btn"), self.tr("cancel")].iter().enumerate() {
+            let rr = r_(bx, y + i as f32 * row_h, bw, row_h);
+            let sel = i == focus;
+            if sel {
+                c.fill(rr, rr.h / 2, th.color("sel_bg"));
+            }
+            let col = if sel { th.color("sel_fg") } else { fg };
+            c.text(label, rr.x + ef(1.0).round() as i32, rr.y + ef(0.475).round() as i32, ef(1.25), col, Align::Left, rr.w - 2 * ef(1.0).round() as i32);
         }
     }
 
@@ -3444,6 +3607,8 @@ impl<S: SystemAdapter> App<S> {
             SetRow::System => (self.tr("system"), String::new()),
             SetRow::Card => (self.tr("card"), String::new()),
             SetRow::Games => (self.tr("games_item"), String::new()),
+            SetRow::RetroArch => (self.tr("retroarch"), String::new()),
+            SetRow::Advanced => (self.tr("advanced"), self.tr(if self.settings.advanced_mode { "on" } else { "off" })),
         }
     }
 
@@ -3741,6 +3906,30 @@ impl<S: SystemAdapter> App<S> {
                 y += pitch;
                 note = Some(("note_update", false));
             }
+            SetRow::RetroArch => {
+                // its one action, as Games (A runs it): the RetroArch menu without a game
+                line(self, c, y, &self.tr("retroarch_open"), Some(""), true, false, false);
+                y += pitch;
+                note = Some(("retroarch_note", false));
+            }
+            SetRow::Advanced => {
+                // Off / On as the language list: a pill and ✓ on the current one (8.1)
+                let chosen = self.settings.advanced_mode as usize;
+                for (i, key) in ["off", "on"].into_iter().enumerate() {
+                    line(self, c, y, &self.tr(key), None, pill(i, i == chosen), i == chosen, false);
+                    y += pitch;
+                }
+                // what the state means and when it counts, then the arrows' note
+                let text = format!("{} {}", self.tr(if chosen == 1 { "adv_on_note" } else { "adv_off_note" }), self.tr("adv_next"));
+                let (nx, max_w) = (inner.x + pad_x, inner.w - 2 * pad_x);
+                let lines = wrap(c, &text, px, max_w);
+                for (i, l) in lines.iter().enumerate() {
+                    let ly = y.round() as i32 + pad_y + (i as f32 * px * 1.3).round() as i32;
+                    c.text(l, nx, ly, px, th.color("muted"), Align::Left, max_w);
+                }
+                y += lines.len() as f32 * px * 1.3 + ef(0.3);
+                note = Some(("hint_adjust", true));
+            }
         }
         if let Some((key, arrows)) = note {
             // the note: a line like the others (same size and inset), muted
@@ -3789,9 +3978,12 @@ impl<S: SystemAdapter> App<S> {
                     hints.push((NAV_UD, self.tr("hint_navigate")));
                 }
                 match l {
+                    // the Advanced mode (8.1): ◀▶ change it (A on a line too)
+                    PanelRow::Choice(_) if row == SetRow::Advanced => hints.push((NAV_LR, self.tr("hint_adjust"))),
                     PanelRow::Choice(_) => hints.push(("A", self.tr("hint_select"))),
                     PanelRow::Level | PanelRow::Toggle => hints.push((NAV_LR, self.tr("hint_adjust"))),
                     PanelRow::Action if matches!(row, SetRow::Wifi | SetRow::Card) => hints.push(("A", self.tr("hint_select"))),
+                    PanelRow::Action if row == SetRow::RetroArch => hints.push(("A", self.tr("hint_open"))),
                     PanelRow::Action => hints.push(("A", self.tr("hint_update"))),
                 }
             }
