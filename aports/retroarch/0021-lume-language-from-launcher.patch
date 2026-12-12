@@ -1,0 +1,57 @@
+From: Lume Retro OS
+Subject: [PATCH] menu: lume_language_from_launcher hides the language item
+
+The language of the console is the lume-launcher's (Settings > Language, the
+`language` of ROMS/system/lume/settings.toml); RetroArch follows it: the
+launcher writes user_language on a change, at its start and before every
+RetroArch run (launcher-adjustments 9.1). A change made in RetroArch's own
+menu was undone at the next game, so the item goes away (9.1 (b)), and it
+stays away in the launcher's "Advanced mode" too, which shows the rest of the
+main menu again (launcher-adjustments 8.2):
+
+  lume_language_from_launcher   off by default (upstream behaviour); the
+                                frontend script turns it on when the
+                                launcher opens RetroArch and off as the
+                                reserve frontend, where the menu is the only
+                                place to pick the language
+
+Settings > User Interface > Language is the only menu item of user_language
+in RetroArch 1.22.2 (DISPLAYLIST_USER_INTERFACE_SETTINGS_LIST).
+
+--- a/configuration.c
++++ b/configuration.c
+@@ -2070,6 +2070,8 @@
+    SETTING_BOOL("menu_show_core_updater",        &settings->bools.menu_show_core_updater, true, DEFAULT_MENU_SHOW_CORE_UPDATER, false);
+    /* Lume: off upstream-wise; the distro's fixed config turns it on */
+    SETTING_BOOL("lume_menu_lock",                &settings->bools.lume_menu_lock, true, false, false);
++   /* Lume: off upstream-wise; the frontend script turns it on under the launcher */
++   SETTING_BOOL("lume_language_from_launcher",   &settings->bools.lume_language_from_launcher, true, false, false);
+ #if 0
+ /* Thumbnailpack removal */
+    SETTING_BOOL("menu_show_legacy_thumbnail_updater", &settings->bools.menu_show_legacy_thumbnail_updater, true, DEFAULT_MENU_SHOW_LEGACY_THUMBNAIL_UPDATER, false);
+--- a/configuration.h
++++ b/configuration.h
+@@ -804,6 +804,8 @@
+       bool menu_show_core_updater;
+       /* Lume: a game of the launcher keeps the menu in its Quick Menu */
+       bool lume_menu_lock;
++      /* Lume: the language comes from the launcher, its menu item is hidden */
++      bool lume_language_from_launcher;
+       bool menu_show_load_core;
+       bool menu_show_load_content;
+       bool menu_show_load_disc;
+--- a/menu/menu_displaylist.c
++++ b/menu/menu_displaylist.c
+@@ -9719,6 +9719,12 @@
+                      if (kiosk_mode_enable)
+                         build_list[i].checked = true;
+                      break;
++                  case MENU_ENUM_LABEL_USER_LANGUAGE:
++                     /* Lume: the launcher's language rules, RetroArch
++                      * follows it; no item to change it here */
++                     if (settings->bools.lume_language_from_launcher)
++                        build_list[i].checked = false;
++                     break;
+                   case MENU_ENUM_LABEL_MENU_SCREENSAVER_TIMEOUT:
+                      if (menu_screensaver_supported)
+                         build_list[i].checked = true;
