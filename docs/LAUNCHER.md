@@ -1223,7 +1223,7 @@ de tela); nenhum outro programa deve montar esses arquivos à mão.
 
 | Linha | Quando |
 |---|---|
-| `verb <verbo>` | sempre: `status`, `on`, `off`, `scan`, `connect`, `disconnect`, `forget`, `saved` |
+| `verb <verbo>` | sempre: `status`, `on`, `off`, `scan`, `connect`, `disconnect`, `forget`, `saved`; desde a 6.4, `import`, `wps`, `wps-status`, `wps-cancel`, `forget-all` |
 | `ssid <hex>` | `connect` e `forget`: os bytes do SSID em hexadecimal minúsculo (1 a 32 bytes) |
 | `psk <senha>` | só `connect`, opcional: 8 a 63 caracteres ASCII imprimíveis ou 64 dígitos hex |
 
@@ -1242,7 +1242,11 @@ de tela); nenhum outro programa deve montar esses arquivos à mão.
 | `status` | `radio on\|off`, `device <interface>` (ou `device -` sem dongle), `state connected\|connecting\|disconnected\|unavailable\|...`, e conectado: `ssid <hex>`, `ip <endereço>` |
 | `scan` | `net <sinal 0-100> <cadeado 0\|1> <em uso 0\|1> <hex>`, uma por ponto de acesso (o cliente junta o mesmo SSID e ordena pelo sinal); redes ocultas ficam de fora |
 | `saved` | `saved <hex>`, uma por rede salva |
-| `on`, `off`, `connect`, `disconnect`, `forget` | nenhuma |
+| `import` | `added <hex>` por rede salva do cartão; `bad <password\|name> <nome do arquivo em hex>` por arquivo recusado (fica no cartão); `connected <hex>` (a primeira importada em alcance, mesmo trocando a conectada) ou `failed <hex> <auth\|range\|timeout\|error>` por tentativa (no máximo 2; a rede continua salva) |
+| `wps` | nenhuma: responde na hora e o trabalho segue em segundo plano (um segundo `wps` com um rodando também é `ok`) |
+| `wps-status` | `wps idle`, `wps running <segundos restantes>`, `wps ok <hex> <conectou 0\|1>` ou `wps fail <timeout\|refused\|cancelled\|error>` |
+| `forget-all` | `forgot <n>`: as redes que o cartão tinha |
+| `on`, `off`, `connect`, `disconnect`, `forget`, `wps-cancel` | nenhuma |
 
 | Motivo do `fail` | Significado |
 |---|---|
@@ -1267,9 +1271,37 @@ de tela); nenhum outro programa deve montar esses arquivos à mão.
   a partir desses campos conferidos, nunca copiando um arquivo do cartão para o `/etc`; arquivo
   fora do formato é ignorado e contado no log.
 - **Tempo:** o serviço atende um pedido por vez; um `status` pedido durante um `connect` espera
-  por ele. O cliente espera 10 s pelos verbos rápidos, 25 s pelo `scan` e 45 s pelo `connect`,
-  retira o pedido que ainda não foi pego ao desistir, e o `lume-ui` faz as chamadas numa thread
-  (`wifi::in_thread`), nunca no laço da tela.
+  por ele. O cliente espera 10 s pelos verbos rápidos, 25 s pelo `scan`, 45 s pelo `connect` e
+  80 s pelo `import`, retira o pedido que ainda não foi pego ao desistir, e o `lume-ui` faz as
+  chamadas numa thread (`wifi::in_thread`, ou `wifi::wps_run` para o WPS inteiro), nunca no laço
+  da tela.
+- **Redes escritas no cartão (6.4, revisão da 6.1):** qualquer `*.txt` (até 8 KiB) em
+  `ROMS/system/network/`, com linhas `chave = valor` ou `chave: valor`; chaves sem diferença de
+  maiúsculas, em en, pt ou es (`name`/`ssid`/`network`/`nome`/`rede`/`nombre`/`red` para o nome;
+  `password`/`pass`/`psk`/`key`/`senha`/`contraseña`/`contrasena`/`clave` para a senha); espaços
+  nas pontas e um par de aspas tirados; UTF-8 com ou sem BOM; CRLF ou LF; linhas com `#`, sem
+  `=`/`:` ou com outra chave ignoradas. Cada linha de nome começa uma rede; a senha vale para a
+  rede de cima (a última vale; uma antes do primeiro nome vai para a primeira rede); sem senha =
+  rede aberta. Nome de 1 a 32 bytes e senha pela regra do `valid_psk`; uma rede ruim recusa o
+  arquivo inteiro, que fica no cartão. Um `.txt` sem linha de nome não é arquivo de rede e fica
+  intocado. O arquivo bom vira `<hex>.wifi` e perfil, e é apagado do cartão. A mesma regra em Rust
+  está em `wifi::parse_card_file` (o backend falso a usa). O `lume-ui` pede o `import` ao abrir o
+  painel, depois de ligar o Wi-Fi e pela ação "Ler o cartão agora". O guia
+  `/usr/share/lume/LEIA-ME-rede.txt` (en, pt, es, exemplos comentados com `#`) é copiado para
+  `ROMS/system/network/LEIA-ME.txt` pelo serviço ao subir, quando falta.
+- **WPS (6.4):** o NetworkManager só faz WPS enquanto pede a senha de uma rede escolhida a um
+  agente de segredos, e o `wpa_supplicant` da imagem sobe pelo D-Bus só com `-u` (sem socket para
+  o `wpa_cli`). Por isso o serviço fala com a API D-Bus do `wpa_supplicant` pelo `gdbus` (do
+  `glib`, que vem com o NetworkManager): desconecta o dispositivo (sem autoconexão no meio),
+  chama `WPS.Start` (`Role` `enrollee`, `Type` `pbc`) e lê o sinal `WPS.Credentials` do
+  `gdbus monitor` por um FIFO com o `read` do shell (a chave nunca em argumento). `WPS.Event`
+  `fail` ou `pbc-overlap` = `refused`; `m2d` só continua esperando; 120 s sem resposta =
+  `timeout` (e `WPS.Cancel`). A rede obtida (aberta ou WPA/WPA2 pessoal; WEP e corporativa dão
+  `error`) é salva como as outras e conectada pelo NetworkManager; a autoconexão do dispositivo
+  volta no fim. **Falta a prova no aparelho** com um roteador que tenha WPS.
+- **Esquecer todas (6.4):** `forget-all` apaga todos os perfis Wi-Fi do NetworkManager (os do
+  serviço e qualquer outro, como um do menu do RetroArch), os arquivos de perfil e todos os
+  `<hex>.wifi` do cartão; o arquivo `radio` fica.
 
 Eventos na categoria `wifi` (ver `docs/LOGS.md`), sem senha e sem nome de rede.
 

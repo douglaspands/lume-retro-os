@@ -6,9 +6,11 @@
 # keeps the saved networks and the radio state on the card and serves a fixed set of verbs:
 #
 #   status on off scan connect disconnect forget saved
+#   import wps wps-status wps-cancel forget-all          (launcher-adjustments 6.4)
 #
-#   netd run                       the daemon: request folder root:game 0770, restore of the
-#                                  card (profiles, radio), pending requests, then inotifyd
+#   netd run                       the daemon: request folder root:game 0770, the guide of the
+#                                  card folder (LEIA-ME.txt, once), restore of the card
+#                                  (profiles, radio), pending requests, then inotifyd
 #                                  (blocked in the kernel: no loop, no CPU while idle)
 #   netd restore                   only the restore of the card
 #   netd <event> <dir> <file>      the inotifyd handler
@@ -34,11 +36,30 @@
 # handheld that keeps Wi-Fi on the card. The restore builds every keyfile again from those
 # checked fields, never copying a file of the card into /etc.
 #
+# Networks written by the user on the PC (launcher-adjustments 6.1 revision, verb import): any
+# "*.txt" in ROMS/system/network/ with lines "key = value" or "key: value" (keys in en, pt or
+# es, see key_kind; "#" lines and lines without "=" or ":" ignored; UTF-8 with or without BOM,
+# CRLF or LF; optional quotes). Each name line starts a network; no password line = an open
+# network. A file without a name line is not a network file (the LEIA-ME.txt) and is left
+# alone. A good file becomes saved networks (<hex>.wifi and the profile) and is deleted; a bad
+# one stays on the card and the answer says its name and why. Then the first imported network
+# in range is connected, even when another one is (the user asked for this one).
+#
+# WPS by the router's button (verb wps): NetworkManager only does WPS while it asks a secret
+# agent for the password of one chosen network, and the image's wpa_supplicant is started by
+# D-Bus with "-u" alone (no control socket for wpa_cli). So the WPS goes straight to
+# wpa_supplicant's D-Bus API with gdbus (glib, in the image with NetworkManager): the device is
+# disconnected (no NetworkManager autoconnect in the way), WPS.Start {Role enrollee, Type pbc},
+# and "gdbus monitor" brings the WPS.Credentials signal (SSID and key as byte lists) through a
+# pipe into the read builtin, never into an argument. The obtained network is saved like any
+# other and connected through NetworkManager. The job runs in the background (the handler must
+# return): wps-status reports it, wps-cancel stops it; 120 s by default.
+#
 # Events in the category "wifi" (docs/LOGS.md): never a password nor an SSID.
 #
-# Environment for the tests: NETD_LIBDIR, NMCLI, NETD_DIR, NETD_WORK, NETD_USER, NETD_GROUP,
-# NM_CONN, NETD_CARD, NETD_UUID, NETD_WAIT, NETD_NM_TRIES; LUME_NETD_LIB=1 loads only the
-# functions.
+# Environment for the tests: NETD_LIBDIR, NMCLI, GDBUS, NETD_DIR, NETD_WORK, NETD_USER,
+# NETD_GROUP, NM_CONN, NETD_CARD, NETD_UUID, NETD_WAIT, NETD_NM_TRIES, NETD_WPS_TIME,
+# NETD_README; LUME_NETD_LIB=1 loads only the functions.
 NETD_LIBDIR=${NETD_LIBDIR:-/usr/libexec/lume}
 . "$NETD_LIBDIR/lib.sh"
 . "$NETD_LIBDIR/logs.sh"
@@ -58,6 +79,20 @@ NETD_NM_TRIES=${NETD_NM_TRIES:-30}
 NETD_MAX_BYTES=512
 # profiles of this service: lume-wifi-<hex>
 NETD_PREFIX=lume-wifi-
+GDBUS=${GDBUS:-gdbus}
+# seconds the WPS waits for the router's button (the WPS walk time)
+NETD_WPS_TIME=${NETD_WPS_TIME:-120}
+# the guide of the card folder, put there once
+NETD_README=${NETD_README:-/usr/share/lume/LEIA-ME-rede.txt}
+# a larger .txt is not a network file
+NETD_IMPORT_MAX=8192
+# networks of the card files tried for a connection, at most
+NETD_IMPORT_TRIES=2
+WPA_DEST=fi.w1.wpa_supplicant1
+WPA_PATH=/fi/w1/wpa_supplicant1
+TAB=$(printf '\t')
+CR=$(printf '\r')
+BOM=$(printf '\357\273\277')
 
 # ---- fields -------------------------------------------------------------------------------
 
@@ -107,7 +142,7 @@ check_fields() {
 	case "$F_VERB" in
 	connect | forget)
 		valid_hex "$F_SSID" || { REASON="bad ssid"; return 1; } ;;
-	status | on | off | scan | disconnect | saved)
+	status | on | off | scan | disconnect | saved | import | wps | wps-status | wps-cancel | forget-all)
 		[ -z "$F_SSID" ] || { REASON="unexpected field"; return 1; } ;;
 	*) REASON="unknown verb"; return 1 ;;
 	esac
@@ -371,6 +406,400 @@ verb_forget() {
 	return 0
 }
 
+# forget-all: every Wi-Fi profile of NetworkManager (this service's and any other, such as one
+# made by RetroArch's menu), the keyfiles and every <hex>.wifi of the card; the radio file
+# stays. "forgot <n>": the networks the card held.
+verb_forget_all() {
+	local out line uuid f n=0
+	out=$("$NMCLI" -t -f UUID,TYPE connection show 2>/dev/null) || { REASON="networkmanager down"; return 1; }
+	while IFS= read -r line; do
+		uuid=${line%%:*}
+		case "$uuid" in '' | *[!0-9a-fA-F-]*) continue ;; esac
+		case "${line#*:}" in
+		802-11-wireless | wifi) "$NMCLI" connection delete uuid "$uuid" >/dev/null 2>&1 ;;
+		esac
+	done <<EOF
+$out
+EOF
+	rm -f "$NM_CONN/$NETD_PREFIX"*.nmconnection
+	for f in "$NETD_CARD"/*.wifi; do
+		[ -e "$f" ] || [ -L "$f" ] || continue
+		rm -f "$f" && n=$((n + 1))
+	done
+	sync
+	put "forgot $n"
+	event wifi OK "forgot all networks ($n)"
+	return 0
+}
+
+# ---- networks written on the card (import) --------------------------------------------------
+
+# trim <text>: TRIMMED, without the spaces and tabs at both ends (builtins only)
+trim() {
+	local s=$1
+	while :; do case "$s" in [" $TAB"]*) s=${s#?} ;; *) break ;; esac; done
+	while :; do case "$s" in *[" $TAB"]) s=${s%?} ;; *) break ;; esac; done
+	TRIMMED=$s
+}
+
+# unquote <text>: UNQUOTED, without one pair of double or single quotes around it
+unquote() {
+	UNQUOTED=$1
+	case "$1" in
+	\"*\" | \'*\')
+		# the patterns need two characters: a lone quote stays as it is
+		UNQUOTED=${1#?}
+		UNQUOTED=${UNQUOTED%?} ;;
+	esac
+}
+
+# key_kind <key>: KIND "name", "psk" or empty (any other key: the line is ignored); keys in
+# English, Portuguese and Spanish, any case
+key_kind() {
+	local k
+	k=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+	case "$k" in
+	name | ssid | network | nome | rede | nombre | red) KIND=name ;;
+	password | pass | psk | key | senha | contraseña | contraseÑa | contrasena | clave) KIND=psk ;;
+	*) KIND="" ;;
+	esac
+}
+
+# text_hex <text>: the bytes in lowercase hex (only for names, never for a password)
+text_hex() {
+	printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'
+}
+
+# import_flush <check|save>: the network read so far (CUR_*): checked, and saved with save.
+# BAD says why a network is refused: "name" (missing, or more than 32 bytes) or "password".
+import_flush() {
+	local hex f
+	[ "$CUR_NAME_SET" = 1 ] || return 0
+	CUR_NAME_SET=0
+	[ -n "$CUR_NAME" ] || { BAD=name; return 1; }
+	hex=$(text_hex "$CUR_NAME")
+	valid_hex "$hex" || { BAD=name; return 1; }
+	if [ "$CUR_HAS" = 1 ] && ! valid_psk "$CUR_PSK"; then
+		BAD=password
+		return 1
+	fi
+	NAMES=$((NAMES + 1))
+	[ "$1" = save ] || return 0
+	f=$(keyfile_of "$hex")
+	F_PSK=$CUR_PSK
+	if ! write_keyfile "$hex" "$CUR_HAS" "$f" || ! card_save "$hex" "$CUR_HAS"; then
+		F_PSK=""
+		BAD=save
+		return 1
+	fi
+	F_PSK=""
+	"$NMCLI" connection load "$f" >/dev/null 2>&1
+	case " $IMPORTED " in *" $hex "*) ;; *) IMPORTED="$IMPORTED $hex" ;; esac
+	return 0
+}
+
+# import_parse <check|save> <file>: the networks of one card file; NAMES counts them (0: not
+# a network file). Only builtins touch the password.
+import_parse() {
+	local line key val first=1 pend="" pend_has=0 rc=0
+	CUR_NAME="" CUR_NAME_SET=0 CUR_PSK="" CUR_HAS=0 NAMES=0 BAD=""
+	while IFS= read -r line || [ -n "$line" ]; do
+		if [ "$first" = 1 ]; then
+			line=${line#"$BOM"}
+			first=0
+		fi
+		line=${line%"$CR"}
+		trim "$line"
+		line=$TRIMMED
+		case "$line" in '' | '#'*) continue ;; *[=:]*) ;; *) continue ;; esac
+		key=${line%%[=:]*}
+		val=${line#*[=:]}
+		trim "$key"
+		key_kind "$TRIMMED"
+		[ -n "$KIND" ] || continue
+		trim "$val"
+		unquote "$TRIMMED"
+		val=$UNQUOTED
+		if [ "$KIND" = name ]; then
+			import_flush "$1" || { rc=1; break; }
+			CUR_NAME=$val CUR_NAME_SET=1 CUR_PSK="" CUR_HAS=0
+			if [ "$pend_has" = 1 ]; then
+				CUR_PSK=$pend CUR_HAS=1 pend="" pend_has=0
+			fi
+		elif [ "$CUR_NAME_SET" = 1 ]; then
+			# a second password line for the same network: the last one counts
+			CUR_PSK=$val CUR_HAS=1
+		else
+			# a password before the first name belongs to the first network
+			pend=$val pend_has=1
+		fi
+	done < "$2"
+	[ "$rc" = 0 ] && { import_flush "$1" || rc=1; }
+	line="" val="" pend="" TRIMMED="" UNQUOTED="" CUR_PSK=""
+	return $rc
+}
+
+# import_connect: the first imported network in range, even when another one is connected;
+# "connected <hex>", or "failed <hex> <reason>" per try (the network stays saved)
+import_connect() {
+	local inrange hex tries=0 out rc
+	wifi_dev || return 0
+	[ "$("$NMCLI" radio wifi 2>/dev/null)" = enabled ] || return 0
+	inrange=$("$NMCLI" -t -f SSID-HEX device wifi list --rescan no 2>/dev/null | tr 'A-F' 'a-f')
+	for hex in $IMPORTED; do
+		case "
+$inrange
+" in *"
+$hex
+"*) ;; *) continue ;; esac
+		[ "$tries" -lt "$NETD_IMPORT_TRIES" ] || break
+		tries=$((tries + 1))
+		out=$("$NMCLI" -w "$NETD_WAIT" connection up id "$NETD_PREFIX$hex" 2>&1)
+		rc=$?
+		if [ "$rc" = 0 ]; then
+			put "connected $hex"
+			event wifi OK "import: connected"
+			return 0
+		fi
+		put "failed $hex $(nm_reason "$out" "$rc")"
+	done
+	return 0
+}
+
+# import: every *.txt of the card folder; "added <hex>" per saved network, "bad <reason>
+# <file name hex>" per refused file (it stays on the card), then the connection lines
+verb_import() {
+	local f name hex n=0
+	IMPORTED=""
+	for f in "$NETD_CARD"/*; do
+		name=${f##*/}
+		case "$name" in *.[Tt][Xx][Tt]) ;; *) continue ;; esac
+		[ -f "$f" ] && [ ! -L "$f" ] || continue
+		[ "$(stat -c %s "$f" 2>/dev/null || echo 99999)" -le "$NETD_IMPORT_MAX" ] || continue
+		if ! import_parse check "$f"; then
+			put "bad $BAD $(text_hex "$name")"
+			event wifi FAIL "import: a card file refused ($BAD)"
+			continue
+		fi
+		[ "$NAMES" -gt 0 ] || continue
+		if import_parse save "$f"; then
+			rm -f "$f"
+		else
+			put "bad $BAD $(text_hex "$name")"
+			event wifi FAIL "import: a card file not saved ($BAD)"
+		fi
+	done
+	F_PSK=""
+	[ -n "$IMPORTED" ] || return 0
+	sync
+	for hex in $IMPORTED; do
+		put "added $hex"
+		n=$((n + 1))
+	done
+	event wifi OK "import: networks=$n"
+	import_connect
+	return 0
+}
+
+# ---- WPS by the router's button -------------------------------------------------------------
+
+# wps_state <text>: the job's state, atomic: "running <deadline>", "ok <hex> <connected 0|1>"
+# or "fail <timeout|refused|cancelled|nodevice|error>"
+wps_state() {
+	printf '%s\n' "$1" > "$NETD_WORK/.wps.tmp" && mv -f "$NETD_WORK/.wps.tmp" "$NETD_WORK/wps.state"
+}
+
+wps_running() {
+	local st="" pid=""
+	[ -r "$NETD_WORK/wps.state" ] && read -r st < "$NETD_WORK/wps.state"
+	case "$st" in running\ *) ;; *) return 1 ;; esac
+	[ -r "$NETD_WORK/wps.pid" ] && read -r pid < "$NETD_WORK/wps.pid"
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# wps_bytes <signal line> <key>: BYTES, the hex of "'<key>': <[byte 0x.., ...]>" ("@ay []" is
+# empty); 1 when the key is missing or printed another way
+wps_bytes() {
+	local rest tok h
+	BYTES=""
+	rest=${1#*"'$2': <"}
+	[ "$rest" = "$1" ] && return 1
+	case "$rest" in
+	"@ay []"*) return 0 ;;
+	"[byte "*) rest=${rest#"[byte "} ;;
+	*) return 1 ;;
+	esac
+	rest=${rest%%]*}
+	while [ -n "$rest" ]; do
+		tok=${rest%%,*}
+		case "$rest" in *,*) rest=${rest#*,} ;; *) rest="" ;; esac
+		tok=${tok# }
+		h=${tok#0x}
+		case "$h" in
+		[0-9a-f][0-9a-f]) ;;
+		[0-9a-f]) h=0$h ;;
+		*) BYTES=""; return 1 ;;
+		esac
+		BYTES=$BYTES$h
+	done
+	return 0
+}
+
+# hex_text <hex>: TEXT, the bytes as text; 1 when one is not printable ASCII (builtins only:
+# the WPS key goes through here)
+hex_text() {
+	local h=$1 b fmt=""
+	TEXT=""
+	while [ -n "$h" ]; do
+		b=$((0x${h%"${h#??}"}))
+		h=${h#??}
+		[ "$b" -ge 32 ] && [ "$b" -le 126 ] || return 1
+		fmt="$fmt\\$((b >> 6))$(((b >> 3) & 7))$((b & 7))"
+	done
+	TEXT=$(printf "$fmt")
+	fmt=""
+}
+
+# wps_creds <signal line>: F_SSID, F_PSK, F_HAS_PSK from wpa_supplicant's WPS.Credentials
+# (open or WPA/WPA2 personal; WEP and enterprise are refused)
+wps_creds() {
+	local auth
+	F_SSID="" F_PSK="" F_HAS_PSK=0
+	wps_bytes "$1" SSID && valid_hex "$BYTES" || return 1
+	F_SSID=$BYTES
+	auth=${1#*"'AuthType': <["}
+	[ "$auth" = "$1" ] && return 1
+	auth=${auth%%]*}
+	case "$auth" in
+	*psk*)
+		wps_bytes "$1" Key && hex_text "$BYTES" || { BYTES=""; return 1; }
+		F_PSK=$TEXT
+		BYTES="" TEXT=""
+		valid_psk "$F_PSK" || { F_PSK=""; return 1; }
+		F_HAS_PSK=1 ;;
+	*open*) ;;
+	*) return 1 ;;
+	esac
+	return 0
+}
+
+wps_end() {
+	wps_state "$1"
+	rm -f "$NETD_WORK/wps.pid" "$NETD_WORK/wps.cancel"
+	case "$1" in
+	ok\ *) event wifi OK "wps: network saved" ;;
+	*) event wifi FAIL "wps: ${1#fail }" ;;
+	esac
+}
+
+wps_call() {  # <object path> <method> [argument]
+	"$GDBUS" call --system --dest "$WPA_DEST" --object-path "$1" --method "$WPA_DEST.$2" ${3:+"$3"} >/dev/null 2>&1
+}
+
+# wps_job <device> <deadline>: the background WPS (see the header)
+wps_job() {
+	local dev=$1 deadline=$2 path line="" result="" mon hex c=0 fifo="$NETD_WORK/wps.fifo"
+	path=$("$GDBUS" call --system --dest "$WPA_DEST" --object-path "$WPA_PATH" \
+		--method "$WPA_DEST.GetInterface" "$dev" 2>/dev/null)
+	path=${path#*\'}
+	path=${path%%\'*}
+	case "$path" in "$WPA_PATH"/Interfaces/*) ;; *) wps_end "fail error"; return ;; esac
+	# no autoconnect of NetworkManager while the supplicant does the WPS
+	"$NMCLI" device disconnect "$dev" >/dev/null 2>&1
+	rm -f "$fifo"
+	mkfifo -m 0600 "$fifo" || { wps_end "fail error"; return; }
+	"$GDBUS" monitor --system --dest "$WPA_DEST" --object-path "$path" > "$fifo" 2>/dev/null &
+	mon=$!
+	exec 3< "$fifo"
+	rm -f "$fifo"
+	# gdbus says it watches before the start
+	read -r -t 5 line <&3
+	wps_call "$path" Interface.WPS.Start "{'Role': <'enrollee'>, 'Type': <'pbc'>}" || result="fail error"
+	while [ -z "$result" ]; do
+		if [ -e "$NETD_WORK/wps.cancel" ]; then
+			result="fail cancelled"
+		elif [ "$(date +%s)" -ge "$deadline" ]; then
+			result="fail timeout"
+		elif read -r -t 1 line <&3; then
+			case "$line" in
+			*".WPS.Credentials ("*) if wps_creds "$line"; then result=got; else result="fail error"; fi ;;
+			# "m2d" (an access point with nothing for us yet) is not an end: keep waiting
+			*".WPS.Event ('fail'"* | *".WPS.Event ('pbc-overlap'"*) result="fail refused" ;;
+			esac
+			line=""
+		elif ! kill -0 "$mon" 2>/dev/null; then
+			result="fail error"
+		fi
+	done
+	kill "$mon" 2>/dev/null
+	exec 3<&-
+	if [ "$result" != got ]; then
+		wps_call "$path" Interface.WPS.Cancel
+		"$NMCLI" device set "$dev" autoconnect yes >/dev/null 2>&1
+		wps_end "$result"
+		return
+	fi
+	# the network the router gave, saved like any other, then connected
+	hex=$F_SSID
+	if ! write_keyfile "$hex" "$F_HAS_PSK" "$(keyfile_of "$hex")" || ! card_save "$hex" "$F_HAS_PSK"; then
+		F_PSK=""
+		"$NMCLI" device set "$dev" autoconnect yes >/dev/null 2>&1
+		wps_end "fail error"
+		return
+	fi
+	F_PSK=""
+	"$NMCLI" connection load "$(keyfile_of "$hex")" >/dev/null 2>&1
+	"$NMCLI" -w "$NETD_WAIT" connection up id "$NETD_PREFIX$hex" >/dev/null 2>&1 && c=1
+	"$NMCLI" device set "$dev" autoconnect yes >/dev/null 2>&1
+	wps_end "ok $hex $c"
+}
+
+# wps: starts the job and answers at once; one job at a time (a second wps while one runs is ok)
+verb_wps() {
+	local now
+	wps_running && return 0
+	wifi_dev || { REASON=nodevice; return 1; }
+	rm -f "$NETD_WORK/wps.cancel"
+	now=$(date +%s)
+	wps_state "running $((now + NETD_WPS_TIME))"
+	(wps_job "$DEV" "$((now + NETD_WPS_TIME))") </dev/null >/dev/null 2>&1 &
+	echo "$!" > "$NETD_WORK/wps.pid"
+	event wifi OK "wps started"
+	return 0
+}
+
+# wps-status: "wps idle", "wps running <seconds left>", "wps ok <hex> <connected 0|1>" or
+# "wps fail <reason>"
+verb_wps_status() {
+	local st="" left
+	[ -r "$NETD_WORK/wps.state" ] && read -r st < "$NETD_WORK/wps.state"
+	case "$st" in
+	'') put "wps idle" ;;
+	running\ *)
+		if wps_running; then
+			left=$((${st#running } - $(date +%s)))
+			[ "$left" -ge 0 ] || left=0
+			put "wps running $left"
+		else
+			put "wps fail error"
+		fi ;;
+	*) put "wps $st" ;;
+	esac
+	return 0
+}
+
+# wps-cancel: the job stops within about a second (it checks every second)
+verb_wps_cancel() {
+	local i=0
+	wps_running || return 0
+	: > "$NETD_WORK/wps.cancel"
+	while [ "$i" -lt 3 ] && wps_running; do
+		sleep 1
+		i=$((i + 1))
+	done
+	return 0
+}
+
 # ---- requests ------------------------------------------------------------------------------
 
 # reply <id> <text>: written in the root folder, then moved into place (game cannot plant a
@@ -418,6 +847,9 @@ req_handle() {
 	DATA="" REASON=""
 	case "$F_VERB" in
 	on | off) verb_radio "$F_VERB" ;;
+	wps-status) verb_wps_status ;;
+	wps-cancel) verb_wps_cancel ;;
+	forget-all) verb_forget_all ;;
 	*) verb_"$F_VERB" ;;
 	esac
 	if [ $? = 0 ]; then
@@ -475,6 +907,15 @@ restore() {
 	return 0
 }
 
+# readme_install: the guide of the card folder (how to write a network file, en/pt/es), put
+# there when it is missing and the card is mounted; the import skips it (no name line)
+readme_install() {
+	[ -f "$NETD_README" ] || return 0
+	[ -d "${NETD_CARD%/*}" ] || return 0
+	[ -e "$NETD_CARD/LEIA-ME.txt" ] && return 0
+	mkdir -p "$NETD_CARD" && cp "$NETD_README" "$NETD_CARD/LEIA-ME.txt" && sync
+}
+
 # req_run: the daemon (does not return)
 req_run() {
 	local f
@@ -485,6 +926,7 @@ req_run() {
 	rm -f "$NETD_DIR"/reply.* "$NETD_DIR"/.reply.*
 	rm -rf "$NETD_WORK"
 	mkdir -p "$NETD_WORK" && chmod 0700 "$NETD_WORK"
+	readme_install
 	restore
 	for f in "$NETD_DIR"/*; do
 		[ -e "$f" ] || [ -L "$f" ] || continue

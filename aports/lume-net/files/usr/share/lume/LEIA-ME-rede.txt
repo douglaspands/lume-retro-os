@@ -1,0 +1,63 @@
+Lume - Wi-Fi pelo cartão / Wi-Fi from the card / Wi-Fi desde la tarjeta
+
+PORTUGUÊS
+
+Para o console aprender uma rede Wi-Fi sem digitar a senha no controle, crie no PC
+um arquivo de texto .txt (qualquer nome, por exemplo casa.txt) nesta pasta,
+ROMS/system/network/, com estas duas linhas (sem o # do começo):
+
+#   rede = MinhaRede
+#   senha = minhasenha
+
+- Rede aberta (sem senha): só a linha da rede.
+- Várias redes no mesmo arquivo: cada linha "rede" começa uma rede nova.
+- Também valem "nome", "ssid", "password" ou "clave", com "=" ou ":".
+- A senha tem de 8 a 63 caracteres comuns, sem acento nem ç (ou 64 dígitos
+  hexadecimais).
+- O Lume lê o arquivo ao abrir o painel Wi-Fi das Configurações, ao ligar o Wi-Fi
+  e pela opção "Ler o cartão agora". A rede fica salva, conecta sozinha e o
+  arquivo sai do cartão. Um arquivo com erro fica aqui, e o painel diz o motivo.
+- Não apague os arquivos .wifi nem o arquivo radio: são as redes salvas.
+- Este LEIA-ME.txt é ignorado na leitura.
+
+ENGLISH
+
+To teach the console a Wi-Fi network without typing the password with the
+buttons, create a .txt text file on the PC (any name, for example home.txt) in
+this folder, ROMS/system/network/, with these two lines (without the leading #):
+
+#   name = MyNetwork
+#   password = mypassword
+
+- Open network (no password): only the name line.
+- Several networks in one file: each "name" line starts a new network.
+- "ssid", "network", "rede" or "red" work too, with "=" or ":".
+- The password has 8 to 63 ordinary characters (or 64 hexadecimal digits).
+- Lume reads the file when the Wi-Fi panel of the Settings opens, when Wi-Fi is
+  turned on and with the option "Read the card now". The network is saved,
+  connects by itself and the file leaves the card. A file with an error stays
+  here, and the panel tells why.
+- Do not delete the .wifi files nor the radio file: they are the saved networks.
+- This LEIA-ME.txt is ignored when the card is read.
+
+ESPAÑOL
+
+Para que la consola aprenda una red Wi-Fi sin escribir la contraseña con los
+botones, cree en el PC un archivo de texto .txt (cualquier nombre, por ejemplo
+casa.txt) en esta carpeta, ROMS/system/network/, con estas dos líneas (sin el #
+del principio):
+
+#   red = MiRed
+#   contraseña = miclave123
+
+- Red abierta (sin contraseña): solo la línea de la red.
+- Varias redes en el mismo archivo: cada línea "red" empieza una red nueva.
+- También valen "nombre", "ssid", "clave" o "password", con "=" o ":".
+- La contraseña tiene de 8 a 63 caracteres comunes, sin tilde ni ñ (o 64 dígitos
+  hexadecimales).
+- Lume lee el archivo al abrir el panel Wi-Fi de la Configuración, al encender el
+  Wi-Fi y con la opción "Leer la tarjeta ahora". La red queda guardada, se
+  conecta sola y el archivo sale de la tarjeta. Un archivo con error se queda
+  aquí, y el panel dice el motivo.
+- No borre los archivos .wifi ni el archivo radio: son las redes guardadas.
+- Este LEIA-ME.txt se ignora al leer la tarjeta.
