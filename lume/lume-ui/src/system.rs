@@ -35,6 +35,46 @@ pub trait SystemAdapter {
     /// Bytes of the card after the end of the games partition, unused by any partition
     /// (launcher-adjustments 15.4: shown with the way through the PC, never touched here)
     fn card_spare(&self) -> Option<u64>;
+    /// The brightness risk zone of the board (launcher-adjustments 2.4, P-95): None unless its
+    /// lume-input profile declares `backlight_warn`.
+    fn brightness_zone(&self) -> Option<BrightnessZone> {
+        None
+    }
+}
+
+/// Where the brightness bars show the risk zone (launcher-adjustments 2.4): the levels from the
+/// profile's `backlight_warn` up may break the panel picture (GA36, P-95). Only a warning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrightnessZone {
+    /// The edge line's percent where the zone starts: the percent of the level under the limit,
+    /// as lume-input rounds it (each level is a band of the line; GA36, 8 of 10: 70)
+    pub edge: u8,
+    /// The Settings bar's percent where the zone starts: the 5% step under the first risky one
+    /// (GA36: 75)
+    pub bar: u8,
+    /// The first Settings percent whose raw level is in the zone (GA36: 80, as `backlight_value`
+    /// truncates: 75% is level 7)
+    pub first: u8,
+}
+
+impl BrightnessZone {
+    /// A Settings percent whose raw level is in the zone.
+    pub fn risky(&self, pct: u8) -> bool {
+        pct >= self.first
+    }
+}
+
+/// The risk zone of a raw limit `warn` on a backlight of `max` with the profile's `ceiling`:
+/// None when the limit is 0 or above the top (it can never be reached).
+pub fn brightness_zone(warn: u64, max: u64, ceiling: Option<u64>) -> Option<BrightnessZone> {
+    let top = ceiling.map_or(max, |c| c.min(max));
+    if warn == 0 || top == 0 || warn > top {
+        return None;
+    }
+    // lume-input's percent of a level, rounded (input.c, backlight_zone)
+    let edge = (((warn - 1) * 100 + top / 2) / top) as u8;
+    let first = (1..=100u8).find(|p| backlight_value(*p, max, ceiling) >= warn)?;
+    Some(BrightnessZone { edge, bar: (first - 1) / 5 * 5, first })
 }
 
 /// The unused bytes after partition `part` of /sys/class/block (sysfs `start`/`size` in
@@ -142,6 +182,8 @@ pub struct RealSystem {
     pub backlight_max: Option<u64>,
     /// where the brightness level is saved (`BRIGHTNESS_FILE`)
     pub brightness_file: PathBuf,
+    /// the risk zone of the profile's `backlight_warn` (launcher-adjustments 2.4), read once
+    pub zone: Option<BrightnessZone>,
 }
 
 /// The saved brightness (`ROMS/system/display/brightness`, frozen in docs/LAUNCHER.md): an
@@ -151,8 +193,19 @@ pub const BRIGHTNESS_FILE: &str = "/storage/system/display/brightness";
 /// The `backlight_max` line of a lume-input profile (GA36: 8 of 10, the panel flickers
 /// above it).
 pub fn board_backlight_max(profile: &Path) -> Option<u64> {
+    profile_level(profile, "backlight_max")
+}
+
+/// The `backlight_warn` line of a lume-input profile (GA36: 8 of 10; launcher-adjustments 2.4):
+/// the raw level from which the brightness bars show the risk zone.
+pub fn board_backlight_warn(profile: &Path) -> Option<u64> {
+    profile_level(profile, "backlight_warn")
+}
+
+/// A `<key> <raw level>` line of a lume-input profile (a level above 0).
+fn profile_level(profile: &Path, key: &str) -> Option<u64> {
     let text = std::fs::read_to_string(profile).ok()?;
-    let line = text.lines().find(|l| l.trim_start().starts_with("backlight_max "))?;
+    let line = text.lines().find(|l| l.split_whitespace().next() == Some(key))?;
     line.split_whitespace().nth(1)?.parse().ok().filter(|v| *v > 0)
 }
 
@@ -407,7 +460,24 @@ impl RealSystem {
     pub fn new() -> RealSystem {
         let board = std::fs::read_to_string("/etc/lume/board").unwrap_or_default();
         let profile = PathBuf::from(format!("/usr/share/lume/input/{}.conf", board.trim()));
-        RealSystem { sys: "/sys".into(), proc_: "/proc".into(), mixer: this_board_mixer(), backlight_max: board_backlight_max(&profile), brightness_file: BRIGHTNESS_FILE.into() }
+        let mut s = RealSystem {
+            sys: "/sys".into(),
+            proc_: "/proc".into(),
+            mixer: this_board_mixer(),
+            backlight_max: board_backlight_max(&profile),
+            brightness_file: BRIGHTNESS_FILE.into(),
+            zone: None,
+        };
+        s.zone = s.read_zone(&profile);
+        s
+    }
+
+    /// The risk zone of the profile's `backlight_warn` on this backlight (one sysfs read, at
+    /// start: the zone of a board does not change).
+    pub fn read_zone(&self, profile: &Path) -> Option<BrightnessZone> {
+        let warn = board_backlight_warn(profile)?;
+        let max = read_num(&self.backlight()?.join("max_brightness"))?;
+        brightness_zone(warn, max, self.backlight_max)
     }
 
     fn backlight(&self) -> Option<PathBuf> {
@@ -547,6 +617,10 @@ impl SystemAdapter for RealSystem {
         let iface = wifi_interface(&self.sys)?;
         parse_inet(&output("ip", &["-4", "-o", "addr", "show", "dev", &iface])?)
     }
+
+    fn brightness_zone(&self) -> Option<BrightnessZone> {
+        self.zone
+    }
 }
 
 /// Writes `user_language` into the user's RetroArch config (lume-core, shared with lume-run's
@@ -568,6 +642,8 @@ pub struct FakeSystem {
     pub spare: Option<u64>,
     /// the brightness last saved with `save_brightness` (the dimming never saves)
     pub saved_bri: Option<u8>,
+    /// the board's brightness risk zone (the GA36's: `brightness_zone(8, 10, None)`)
+    pub zone: Option<BrightnessZone>,
 }
 
 impl SystemAdapter for FakeSystem {
@@ -617,6 +693,9 @@ impl SystemAdapter for FakeSystem {
     fn card_spare(&self) -> Option<u64> {
         self.spare
     }
+    fn brightness_zone(&self) -> Option<BrightnessZone> {
+        self.zone
+    }
 }
 
 #[cfg(test)]
@@ -664,6 +743,39 @@ mod tests {
         // without a ceiling, as before
         assert_eq!(backlight_value(100, 10, None), 10);
         assert_eq!(backlight_percent(9, 10, None), Some(90));
+    }
+
+    #[test]
+    fn the_risk_zone_follows_backlight_warn() {
+        // launcher-adjustments 2.4: the GA36 (0-10, backlight_warn 8, no ceiling)
+        let dir = std::env::temp_dir().join(format!("lume-zone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let panel = dir.join("sys/class/backlight/panel");
+        std::fs::create_dir_all(&panel).unwrap();
+        std::fs::write(panel.join("max_brightness"), "10\n").unwrap();
+        let p = dir.join("ga36.conf");
+        std::fs::write(&p, "name X\nbacklight_boot 7\nbacklight_warn 8\n").unwrap();
+        assert_eq!(board_backlight_warn(&p), Some(8));
+        assert_eq!(board_backlight_max(&p), None, "the key is its own");
+        let s = RealSystem { sys: dir.join("sys"), proc_: dir.join("proc"), mixer: None, backlight_max: None, brightness_file: dir.join("b"), zone: None };
+        let z = s.read_zone(&p).expect("a zone");
+        // the edge line: level 8 is the band from 70% (lume-input sends level x 10); the
+        // Settings: 75% is still level 7 (truncated), 80% is the first in the zone
+        assert_eq!(z, BrightnessZone { edge: 70, bar: 75, first: 80 });
+        assert!(!z.risky(75) && z.risky(80) && z.risky(100) && !z.risky(70));
+        assert_eq!(backlight_value(75, 10, None), 7);
+        assert_eq!(backlight_value(80, 10, None), 8);
+        // the R36S declares nothing: no zone
+        std::fs::write(&p, "name X\n").unwrap();
+        assert_eq!(s.read_zone(&p), None);
+        // a limit the ceiling never reaches is no zone; a bad line neither
+        assert_eq!(brightness_zone(8, 10, Some(7)), None);
+        assert_eq!(brightness_zone(0, 10, None), None);
+        std::fs::write(&p, "backlight_warn 0\n").unwrap();
+        assert_eq!(board_backlight_warn(&p), None);
+        // a fine backlight (0-255): the zone of raw 200 starts at the 5% step under 79%
+        assert_eq!(brightness_zone(200, 255, None), Some(BrightnessZone { edge: 78, bar: 75, first: 79 }));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -745,7 +857,7 @@ mod tests {
         std::fs::create_dir_all(&panel).unwrap();
         std::fs::write(panel.join("max_brightness"), "10\n").unwrap();
         std::fs::write(panel.join("brightness"), "8\n").unwrap();
-        let mut s = RealSystem { sys: dir.join("sys"), proc_: dir.join("proc"), mixer: None, backlight_max: Some(7), brightness_file: dir.join("display/brightness") };
+        let mut s = RealSystem { sys: dir.join("sys"), proc_: dir.join("proc"), mixer: None, backlight_max: Some(7), brightness_file: dir.join("display/brightness"), zone: None };
         s.set_brightness(50);
         assert!(!s.brightness_file.exists(), "setting alone saves nothing (the dimming uses it)");
         s.save_brightness();

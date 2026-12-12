@@ -1721,10 +1721,20 @@ impl<S: SystemAdapter> App<S> {
 
     /// The theme's level line colors for lume-input, which draws the same lines over a game
     /// through RetroArch (LUME_LEVEL): `level-colors` on the card, written only when they
-    /// change.
+    /// change. With the risk zone (launcher-adjustments 2.4) also the theme's `caution` and,
+    /// on a board whose profile declares `backlight_warn`, `brightness_zone=<edge percent>`
+    /// (lume-run gives both to lume-menu; lume-input computes the zone itself).
     fn write_level_colors(&self) {
         let hex = |c: Color| format!("{:02x}{:02x}{:02x}", c.r, c.g, c.b);
-        let text = format!("volume={}\nbrightness={}\n", hex(self.theme.color("accent")), hex(self.theme.color("brightness_bar")));
+        let mut text = format!(
+            "volume={}\nbrightness={}\ncaution={}\n",
+            hex(self.theme.color("accent")),
+            hex(self.theme.color("brightness_bar")),
+            hex(self.theme.color("caution"))
+        );
+        if let Some(z) = self.sys.brightness_zone() {
+            text.push_str(&format!("brightness_zone={}\n", z.edge));
+        }
         let path = self.card.join("level-colors");
         if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
             if let Err(e) = lume_core::atomic::write(&path, text.as_bytes()) {
@@ -2209,6 +2219,8 @@ impl<S: SystemAdapter> App<S> {
     /// A level as a line along one edge of the screen: a faint track (the muted color at
     /// 30%) the full height, filled from the bottom: the volume on the right in the accent,
     /// the brightness on the left in `brightness_bar` (white, user's choice, 2026-11-15).
+    /// The brightness of a board with a risk zone (launcher-adjustments 2.4, variation A):
+    /// from the zone up the track is `caution` at 40% and the fill `caution`.
     fn draw_edge_level(&self, c: &mut dyn Canvas, w: i32, h: i32, v: u8, edge: Edge) {
         let th = &self.theme;
         let lw = Self::edge_w(w);
@@ -2218,10 +2230,22 @@ impl<S: SystemAdapter> App<S> {
         };
         let mut track = th.color("muted");
         track.a = 77;
-        c.fill(Rect::new(x, 0, lw, h), 0, track);
         let filled = h * v.min(100) as i32 / 100;
-        if filled > 0 {
-            c.fill(Rect::new(x, h - filled, lw, filled), 0, fill);
+        // the zone's height from the bottom; without one, above the top
+        let zone = self.sys.brightness_zone().filter(|_| edge == Edge::Left).map(|z| h * z.edge.min(100) as i32 / 100);
+        let below = zone.unwrap_or(h);
+        if below > 0 {
+            c.fill(Rect::new(x, h - below, lw, below), 0, track);
+        }
+        if filled.min(below) > 0 {
+            c.fill(Rect::new(x, h - filled.min(below), lw, filled.min(below)), 0, fill);
+        }
+        if let Some(z) = zone.filter(|z| *z < h) {
+            let risk = th.color("caution");
+            c.fill(Rect::new(x, 0, lw, h - z), 0, Color { a: 102, ..risk });
+            if filled > z {
+                c.fill(Rect::new(x, h - filled, lw, filled - z), 0, risk);
+            }
         }
     }
 
@@ -3565,10 +3589,22 @@ impl<S: SystemAdapter> App<S> {
                 let key = if row == SetRow::Volume { "volume" } else { "brightness" };
                 let level = self.level.get(key).copied();
                 let value = level.map_or_else(|| "—".to_string(), |v| format!("{v}%"));
-                line(self, c, y, &value, None, pill(0, false), false, false);
+                // the brightness risk zone (launcher-adjustments 2.4, variation A)
+                let zone = self.sys.brightness_zone().filter(|_| row == SetRow::Brightness);
+                if level.is_some_and(|v| zone.is_some_and(|z| z.risky(v))) && !pill(0, false) {
+                    // in the zone: the value in `caution`, the line's place and size unchanged
+                    // (as `line` draws a value line without a pill)
+                    c.text(&value, inner.x + pad_x, y.round() as i32 + pad_y, px, th.color("caution"), Align::Left, inner.w - 2 * pad_x - e(0.5));
+                } else {
+                    line(self, c, y, &value, None, pill(0, false), false, false);
+                }
                 y += pitch;
                 if let Some(v) = level {
-                    self.draw_level_bar(c, Rect::new(inner.x, y.round() as i32, inner.w, e(0.5625)), v as u32 * 100);
+                    let bar = Rect::new(inner.x, y.round() as i32, inner.w, e(0.5625));
+                    match zone {
+                        Some(z) => self.draw_zone_bar(c, bar, v as u32 * 100, z.bar as u32 * 100),
+                        None => self.draw_level_bar(c, bar, v as u32 * 100),
+                    }
                 }
                 y += ef(0.5625) + ef(0.35);
                 note = Some(("hint_adjust", true));
@@ -3776,6 +3812,32 @@ impl<S: SystemAdapter> App<S> {
             c.fill(Rect::new(r.x, r.y, fw.max(r.h), r.h), r.h / 2, th.color("accent"));
         }
     }
+
+    /// The level bar with the brightness risk zone from `zone` (in 1/10000) to the right end
+    /// (launcher-adjustments 2.4, variation A): the track is `caution` at 40% in the zone, and
+    /// the part of the fill in the zone is `caution`. The same rounded shapes as
+    /// `draw_level_bar`, cut at the zone's edge by a clip, so nothing moves.
+    fn draw_zone_bar(&self, c: &mut dyn Canvas, r: Rect, share: u32, zone: u32) {
+        let th = &self.theme;
+        let zx = r.x + (r.w as i64 * zone.min(10000) as i64 / 10000) as i32;
+        let (left, right) = (Rect::new(r.x, r.y, zx - r.x, r.h), Rect::new(zx, r.y, r.right() - zx, r.h));
+        let risk = th.color("caution");
+        let mut track = th.color("muted");
+        track.a = 77;
+        let fw = (r.w as i64 * share.min(10000) as i64 / 10000) as i32;
+        let fill = Rect::new(r.x, r.y, fw.max(r.h), r.h);
+        for (part, track, fill_color) in [(left, track, th.color("accent")), (right, Color { a: 102, ..risk }, risk)] {
+            if part.w <= 0 {
+                continue;
+            }
+            c.set_clip(Some(part));
+            c.fill(r, r.h / 2, track);
+            if fw > 0 {
+                c.fill(fill, r.h / 2, fill_color);
+            }
+        }
+        c.set_clip(None);
+    }
 }
 
 /// The SSH code's alphabet: no 0/O, 1/I/L (the same as lume-ssh-wifi).
@@ -3904,7 +3966,7 @@ pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
 }
 
 /// A side of the screen for a level line (volume right; brightness left).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Edge {
     Left,
     Right,

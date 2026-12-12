@@ -32,6 +32,9 @@ nav_bg = "#4DB3FF"
 nav_fg = "#0F171E"
 toast_bg = "#1F3040"
 toast_fg = "#F2F5F7"
+# the risk colors (launcher-adjustments 2.4): the image's amber and red, not material-dark's
+caution = "#ffb74d"
+warn = "#ff8a80"
 
 # Per system Dock colors (launcher-adjustments D6): the official logo colors of each system
 # of the catalog. Every color comes from a logo the maker publishes on its own site (read

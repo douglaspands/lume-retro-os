@@ -18,6 +18,10 @@ accent = "#4DB3FF"
 accent_fg = "#0F171E"
 # a linha do brilho na borda esquerda (Fn + volume); a do volume usa o accent
 brightness_bar = "#ffffff"
+# cores de risco: caution (ambar) pinta a zona de risco do brilho nas duas barras (GA36,
+# niveis altos); warn (vermelho) e o vermelho de erro
+caution = "#ffb74d"
+warn = "#ff8a80"
 # o que escurece a tela atras dos menus
 overlay = "#000000a8"
 # Dock: icone normal e o icone em foco

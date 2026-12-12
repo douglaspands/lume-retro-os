@@ -41,5 +41,9 @@ nav_bg = "#4A4458"
 nav_fg = "#E8DEF8"
 toast_bg = "#E6E0E9"
 toast_fg = "#322F35"
+# the risk colors (launcher-adjustments 2.4): amber, and M3's error (too close to the lilac
+# accent to mark the brightness zone, so `caution` is the one used)
+caution = "#FFB95C"
+warn = "#F2B8B5"
 cols = 4
 rows = 2

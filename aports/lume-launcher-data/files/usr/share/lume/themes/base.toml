@@ -14,6 +14,11 @@ accent = "#4cc2ff"
 accent_fg = "#001018"
 # the brightness line on the left edge (Fn + volume keys); the volume one is the accent
 brightness_bar = "#ffffff"
+# the risk colors (launcher-adjustments 2.4): `caution` (amber) paints the brightness risk zone
+# of a board with backlight_warn (GA36) on both brightness bars; `warn` (red) is the error red
+# of the prototype ("Force close"), kept for a theme that wants the zone in red
+caution = "#ffb74d"
+warn = "#ff8a80"
 overlay = "#000000aa"
 radius_icon = 1.4
 radius_tile = 0.5
