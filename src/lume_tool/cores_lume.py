@@ -228,14 +228,18 @@ ADOPTED = (
     # games that still hit the CPU limit; armv7 has the profile, aarch64 builds the plain _lume
     # flags until the R36S training
     "libretro-fbneo-pgo-lume",
+    # mame2003_plus with PGO (lume-gpu 5.8, the user, 2026-12-12): 95.5% -> 99.0% on the GA36
+    # arcade game under full speed, audio underrun seconds 79 -> 30 of 120; the core of 5 of
+    # the user's 8 arcade games. aarch64 builds the plain _lume flags until the R36S training
+    "libretro-mame2003-plus-pgo-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
 # system in the catalog (Stella, until the A/B of 16.4; picodrive, also the alternative of the
 # Sega 8/16-bit systems; gpsp, the fallback of the recompiler build; fbneo, the CPS-3 default
-# and the alternative of the PGO build)
+# and the alternative of the PGO build; mame2003_plus, the alternative of its PGO build)
 UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive", "libretro-gpsp",
-                          "libretro-fbneo")
+                          "libretro-fbneo", "libretro-mame2003-plus")
 
 
 @dataclass(frozen=True)

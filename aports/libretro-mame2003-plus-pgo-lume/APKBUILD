@@ -20,7 +20,7 @@ pkgrel=2
 _commit="2a60eda71ae0fea543a76a43b5d58086a5485256"
 pkgdesc="MAME 2003-Plus (MAME 0.78 with backports), arcade core for libretro (Lume, PGO build)"
 url="https://github.com/libretro/mame2003-plus-libretro"
-arch="armv7"
+arch="all"
 license="custom:MAME"
 makedepends="linux-headers libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/mame2003-plus-libretro/archive/$_commit.tar.gz
@@ -71,8 +71,6 @@ armv7) _lume_flags="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" ;;
 aarch64) _lume_flags="-mcpu=cortex-a35" ;;
 *) _lume_flags="" ;;
 esac
-# a test package until the A/B adopts it: no image build compiles it, only `lume pkg`
-_lume_test_only=1
 # the PGO variant (lume-gpu 5.8): the profile of training runs on the console, unpacked by
 # abuild from its pinned source; -fprofile-prefix-path makes its names relative to the build
 # folder, whatever that folder is. An architecture without a profile yet builds the plain _lume

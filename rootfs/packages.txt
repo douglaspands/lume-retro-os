@@ -159,6 +159,10 @@ libretro-pcsx-rearmed-lume
 # before fbneo wherever fbneo is (the upstream fbneo stays, the CPS-3 default); on the R36S it is
 # the plain _lume build until its own training
 libretro-fbneo-pgo-lume
+# mame2003_plus with PGO (lume-gpu 5.8, the user, 2026-12-12): 95.5% -> 99.0% on the GA36 arcade
+# game under full speed; offered before mame2003_plus in the arcade folder (the upstream build
+# stays); on the R36S the plain _lume build until its own training
+libretro-mame2003-plus-pgo-lume
 
 # Atari 2600 (game-experience-tuning 16.3, P-132, the user, 2026-11-23): the CPU-flag build is
 # the default of the system and the upstream build the alternative, so both are in the image

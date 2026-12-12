@@ -43,7 +43,9 @@ Sistemas
 _ALT_ROMSET = {"fbneo": "FBNeo, da versão do core da imagem",
                # the same FBNeo built with PGO (lume-gpu 5.8): the same romset
                "fbneo_pgo_lume": "FBNeo, da versão do core da imagem",
-               "mame2003_plus": "MAME 2003-Plus"}
+               "mame2003_plus": "MAME 2003-Plus",
+               # the same MAME 2003-Plus built with PGO (lume-gpu 5.8): the same romset
+               "mame2003_plus_pgo_lume": "MAME 2003-Plus"}
 
 
 def render(cat: dict | None = None) -> str:

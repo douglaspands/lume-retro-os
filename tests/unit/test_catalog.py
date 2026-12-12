@@ -127,7 +127,9 @@ def test_systems_match_design_table():
     # the single card. mame2000 left the catalog
     for arch in ("x86_64", "aarch64", "armv7"):
         assert catalog.default_core(by_id["arcade"], arch) == "fbalpha2012"
-    assert by_id["arcade"]["alt_cores"] == ["mame2003_plus", "fbneo_pgo_lume", "fbneo"]
+    # the PGO builds first (lume-gpu 5.8, the user, 2026-12-07 and 2026-12-12)
+    assert by_id["arcade"]["alt_cores"] == ["mame2003_plus_pgo_lume", "mame2003_plus",
+                                            "fbneo_pgo_lume", "fbneo"]
     assert "mame2000" not in CAT["cores"]
     assert by_id["psx"]["bios"][0]["files"] == [
         "scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin"]
