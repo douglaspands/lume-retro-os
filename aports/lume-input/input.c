@@ -34,7 +34,8 @@
  *  - Fn+volume keys change the screen backlight in steps of 5% instead (never below 5%), and
  *    "brightness <pct>" goes to the clients;
  *  - after either, "LUME_LEVEL" asks RetroArch (127.0.0.1:55355, patch 0011) to draw the
- *    launcher's level line over a running game;
+ *    launcher's level line over a running game; with "backlight_warn" in the profile the
+ *    brightness line also carries its risk zone (patch 0019, launcher-adjustments 2.4);
  *  - a client may send "tap KEY_<name>" (a press and, 50 ms later, a release on the virtual
  *    device, which declares those keys) and "capture on" / "capture off" (D11: the held keys
  *    are released, nothing is forwarded and the client gets "nav up|down|left|right|a|b";
@@ -257,6 +258,8 @@ struct profile {
 	int backlight_max;	/* raw ceiling of the backlight (0: none): 100% of the launcher */
 	int backlight_boot;	/* raw level the start brings a higher one down to, with no saved
 				 * brightness (0: none); the keys still reach the top */
+	int backlight_warn;	/* raw level from which the panel may break (P-95, 0: none): the
+				 * brightness line shows the levels from it up as a risk zone */
 	int deadzone_pct;	/* sticks: dead zone around the centre, % of the axis span */
 	int has_deadzone;	/* "deadzone" given; else the flat of the source axis is used */
 };
@@ -608,6 +611,9 @@ static int load_profile(const char *path, struct profile *p)
 		} else if (!strcmp(s, "backlight_boot") && sscanf(arg, "%d", &p->backlight_boot) == 1) {
 			if (p->backlight_boot < 1)
 				goto bad;
+		} else if (!strcmp(s, "backlight_warn") && sscanf(arg, "%d", &p->backlight_warn) == 1) {
+			if (p->backlight_warn < 1)
+				goto bad;
 		} else {
 			goto bad;
 		}
@@ -887,19 +893,23 @@ static void send_all(const char *msg, int drop)
 /* Asks RetroArch for the launcher's level line (patch 0011, "LUME_LEVEL"): the right edge
  * for the volume, the left one for the brightness, in the colors of the launcher's theme
  * (written by lume-ui to level-colors on the card: "volume=rrggbb" and
- * "brightness=rrggbb"). A datagram to 127.0.0.1: with no game of RetroArch open, nobody
- * reads it. LUME_INPUT_RA_PORT and LUME_INPUT_LEVEL_COLORS change for the tests. */
-static void ra_level(int left, long pct)
+ * "brightness=rrggbb", and "caution=rrggbb" for the risk zone). A datagram to 127.0.0.1:
+ * with no game of RetroArch open, nobody reads it. `zone` (>= 0, the brightness only) is the
+ * percent where the risk zone starts (launcher-adjustments 2.4, patch 0019): it goes after the
+ * color with the risk color. LUME_INPUT_RA_PORT and LUME_INPUT_LEVEL_COLORS change for the
+ * tests. */
+static void ra_level(int left, long pct, long zone)
 {
 	const char *port = getenv("LUME_INPUT_RA_PORT");
 	const char *colors = getenv("LUME_INPUT_LEVEL_COLORS");
 	const char *key = left ? "brightness=" : "volume=";
-	char rgb[7], line[64], msg[64];
+	char rgb[7], risk[7], line[64], msg[80];
 	struct sockaddr_in to = { .sin_family = AF_INET };
 	FILE *f;
 	int fd;
 
 	strcpy(rgb, left ? "ffffff" : "4db3ff");
+	strcpy(risk, "ffb74d");	/* the Lume theme's `caution` */
 	if (!colors)
 		colors = "/storage/system/lume/level-colors";
 	f = fopen(colors, "re");
@@ -910,6 +920,9 @@ static void ra_level(int left, long pct)
 			if (!strncmp(line, key, k) && strspn(line + k, "0123456789abcdefABCDEF") >= 6) {
 				memcpy(rgb, line + k, 6);
 				rgb[6] = 0;
+			} else if (!strncmp(line, "caution=", 8) && strspn(line + 8, "0123456789abcdefABCDEF") >= 6) {
+				memcpy(risk, line + 8, 6);
+				risk[6] = 0;
 			}
 		}
 		fclose(f);
@@ -920,7 +933,10 @@ static void ra_level(int left, long pct)
 		pct = 100;
 	to.sin_port = htons(port ? (unsigned short)atoi(port) : 55355);
 	to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	snprintf(msg, sizeof(msg), "LUME_LEVEL %s %ld %s", left ? "left" : "right", pct, rgb);
+	if (left && zone >= 0 && zone <= 100)
+		snprintf(msg, sizeof(msg), "LUME_LEVEL left %ld %s %ld %s", pct, rgb, zone, risk);
+	else
+		snprintf(msg, sizeof(msg), "LUME_LEVEL %s %ld %s", left ? "left" : "right", pct, rgb);
 	fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if (fd < 0)
 		return;
@@ -1196,7 +1212,7 @@ static void volume(const struct profile *p, int up)
 				pct = ((long)(cur - lo) * 100 + (hi - lo) / 2) / (hi - lo);
 		}
 		if (pct >= 0)
-			ra_level(0, pct);
+			ra_level(0, pct, -1);
 		send_level("volume", pct, 0);
 		_exit(0);
 	}
@@ -1382,6 +1398,18 @@ static void restore_backlight(const struct profile *p)
 	}
 }
 
+/* Where the brightness line's risk zone starts (launcher-adjustments 2.4, P-95): the percent
+ * of the level under the profile's backlight_warn, with `top` as 100% (each level is a band
+ * of the line, so the zone is the bands of the levels from backlight_warn up; GA36: level 8 of
+ * 10 starts at 70%). -1 without backlight_warn or when it is above the top. lume-ui computes
+ * the same (lume-core's backlight::edge_zone). */
+static long backlight_zone(const struct profile *p, long top)
+{
+	if (p->backlight_warn < 1 || top <= 0 || p->backlight_warn > top)
+		return -1;
+	return ((long)(p->backlight_warn - 1) * 100 + top / 2) / top;
+}
+
 /* One brightness step of 5% on the first backlight (the launcher's Settings use the same
  * steps and floor: never fully dark, the screen would look off). With a ceiling in the
  * profile (backlight_max) that level is 100% and nothing goes above it (GA36: above level 7
@@ -1420,7 +1448,7 @@ static void brightness(const struct profile *p, int up)
 		write_backlight(dir, v);
 	pct = (v * 100 + max / 2) / max;
 	brightness_save((int)pct);
-	ra_level(1, pct);
+	ra_level(1, pct, backlight_zone(p, max));
 	send_level("brightness", pct, 1);
 }
 
