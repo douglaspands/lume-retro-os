@@ -150,8 +150,9 @@ class Boot:
     def through_root(self):
         """The initramfs steps up to the services."""
         self.kmsg("lume: console: GA36", "lume: searching for boot disk (PARTUUID=4c554d32-01)...")
-        self.kmsg("lume: boot disk at /dev/mmcblk0").wait_for(r"step 2$")
-        self.kmsg("lume-bootsel: soc a33", "lume: root: ga36/SLOTS (lume, runtime, base; read-only)")
+        self.kmsg("lume: boot disk at /dev/mmcblk0", "lume-bootsel: soc a33")
+        self.kmsg("lume: root: ga36/SLOTS (lume, runtime, base; read-only)").wait_for(r"step 2$")
+        self.kmsg("lume: ROMS mounted at /storage")
         return self.wait_for(r"step 3$")
 
 
@@ -237,13 +238,13 @@ def test_r2_mid_boot_shows_the_console_and_it_goes_on_until_the_launcher(boot):
     i = b.lines.index("lume-splash: console: R2")
     assert b.lines[i - 1] == "lume-splash: tty1: text (not a vt)"
     # the log from the beginning is on the console, and the new lines keep coming
-    b.kmsg("lume: ROMS mounted at /storage", "lume: frontend started: lume")
+    b.kmsg("lume: frontend started: lume")
     b.wait_for(r"step 4$")
     tty = b.tty()
     for line in ("lume: console: GA36", "lume: boot disk at /dev/mmcblk0", "lume: ROMS mounted at /storage",
                  "lume: frontend started: lume"):
         assert line in tty, line
-    assert tty.index("console: GA36") < tty.index("boot disk at") < tty.index("ROMS mounted")
+    assert tty.index("console: GA36") < tty.index("boot disk at") < tty.index("ROMS mounted") < tty.index("frontend")
     b.launcher_draws()
     assert b.finish() == 0
     assert b.said(r"the launcher has drawn: done") and "\x1b[2J" not in b.tty()
@@ -377,6 +378,8 @@ def test_the_console_gets_what_the_kernel_console_printed(boot):
 def test_language_from_the_launcher_settings(boot):
     b = boot(settings='[ui]\ntheme = "lume"\nlanguage = "es"\n', version="language: pt\n").start()
     b.wait_for("drawn").kmsg("lume: boot disk at /dev/mmcblk0").wait_for("language es")
+    # 16.5: "boot disk at" is no longer a step, but the step 1 text already has its language
+    assert not b.said(r"step \d$")
 
 
 def test_language_of_the_build_without_settings(boot):

@@ -381,10 +381,12 @@ impl Reader {
 /// Translation keys of the four boot steps (prototype, task 5.1).
 pub const BOOT_STEPS: [&str; 4] = ["ld_b1", "ld_b2", "ld_b3", "ld_b4"];
 
-/// The lines (after `lume: `) that start each boot step. They are written today by
-/// initramfs/init (`console:`, `boot disk at`), initramfs/lib/slots.sh (`root:`) and the
-/// session (`frontend started:`); tests/unit/test_progress_boot.py checks that they still are.
-pub const BOOT_MARKS: [(&str, u32); 4] = [("console: ", 1), ("boot disk at ", 2), ("root: ", 3), ("frontend started: ", 4)];
+/// The lines (after `lume: `) that start each boot step, each the phase its text names (task
+/// 16.5): the system until the root is mounted, the card until the initramfs hands ROMS over,
+/// the services until the frontend. They are written today by initramfs/init (`console:`,
+/// `ROMS mounted at`), initramfs/lib/slots.sh (`root:`) and the session (`frontend started:`);
+/// tests/unit/test_progress_boot.py checks that they still are.
+pub const BOOT_MARKS: [(&str, u32); 4] = [("console: ", 1), ("root: ", 2), ("ROMS mounted at ", 3), ("frontend started: ", 4)];
 
 /// Lines after which the boot does not go on by itself: the emergency shell of the
 /// initramfs and the session giving up on the frontend.
@@ -627,13 +629,13 @@ mod tests {
     #[test]
     fn kernel_log_records_become_boot_steps() {
         assert_eq!(boot_mark("6,339,1520000,-;lume: console: GA36"), Some(BootMark::Step(1)));
-        assert_eq!(boot_mark("[    1.987654] lume: boot disk at /dev/mmcblk0"), Some(BootMark::Step(2)));
-        assert_eq!(boot_mark("lume: root: ga36/SLOTS (lume, runtime, base; read-only) + 32 MiB RAM layer"), Some(BootMark::Step(3)));
+        assert_eq!(boot_mark("lume: root: ga36/SLOTS (lume, runtime, base; read-only) + 32 MiB RAM layer"), Some(BootMark::Step(2)));
+        assert_eq!(boot_mark("[    8.151810] lume: ROMS mounted at /storage"), Some(BootMark::Step(3)));
         assert_eq!(boot_mark("5,900,20000000,-;lume: frontend started: lume"), Some(BootMark::Step(4)));
         assert!(matches!(boot_mark("lume: ERROR: failed to mount ROMS; continuing without games partition"), Some(BootMark::Error(_))));
         assert!(matches!(boot_mark("lume: opening emergency shell on console"), Some(BootMark::Fatal(_))));
         assert!(matches!(boot_mark("lume: frontend stopped after 3 failures in 60s (x)"), Some(BootMark::Fatal(_))));
-        for other in ["lume: searching for boot disk (PARTUUID=1-01)...", "6,1,2,-;lume-bootsel: soc a33", "6,1,2,-;mmc0: new card", "", "lume:"] {
+        for other in ["lume: searching for boot disk (PARTUUID=1-01)...", "lume: boot disk at /dev/mmcblk0","6,1,2,-;lume-bootsel: soc a33", "6,1,2,-;mmc0: new card", "", "lume:"] {
             assert_eq!(boot_mark(other), None, "{other}");
         }
     }
@@ -643,9 +645,9 @@ mod tests {
         let mut b = BootTracker::default();
         assert_eq!(b.progress(), Progress::steps(1, 4, "ld_b1"));
         assert_eq!(b.feed("lume: console: GA36"), None, "already step 1");
-        assert_eq!(b.feed("lume: boot disk at /dev/mmcblk0").unwrap(), Progress::steps(2, 4, "ld_b2"));
-        assert_eq!(b.feed("lume: root: x").unwrap(), Progress::steps(3, 4, "ld_b3"));
-        assert_eq!(b.feed("lume: boot disk at /dev/mmcblk0"), None, "never back");
+        assert_eq!(b.feed("lume: root: x").unwrap(), Progress::steps(2, 4, "ld_b2"));
+        assert_eq!(b.feed("lume: ROMS mounted at /storage").unwrap(), Progress::steps(3, 4, "ld_b3"));
+        assert_eq!(b.feed("lume: root: x"), None, "never back");
         assert_eq!(b.feed("lume: ERROR: something"), None, "an error alone changes nothing here");
         let f = b.feed("lume: opening emergency shell on console").unwrap();
         assert_eq!((f.state, f.step), (State::Fail, 3));
