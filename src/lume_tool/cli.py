@@ -177,12 +177,16 @@ def _parser() -> argparse.ArgumentParser:
     pr.add_argument("--from-dir", type=Path, metavar="DIR",
                     help="read a local copy of ROMS/logs instead of the cable")
 
-    bn = sub.add_parser("bench", help="factory benchmark and CPU/GPU/system checks (lume-gpu)")
+    bn = sub.add_parser("bench", help="Lume-only benchmark and CPU/GPU/system checks (lume-gpu)")
     bns = bn.add_subparsers(dest="bench_command", required=True, metavar="<action>")
     br = bns.add_parser("report", help="aggregate run records into docs/benchmark/<console>.md "
-                                       "(per class, no game names)")
+                                       "(per class, no game names): the baseline of a console, "
+                                       "or before/after of a change with --before")
     br.add_argument("--console", choices=("ga36", "r36s"), required=True)
-    br.add_argument("runs_dir", type=Path, metavar="RUNS_DIR", help="directory of run records")
+    br.add_argument("runs_dir", type=Path, metavar="RUNS_DIR",
+                    help="directory of run records (the state with the change, or the baseline)")
+    br.add_argument("--before", type=Path, metavar="DIR",
+                    help="run records of the state without the change: report after/before")
     br.add_argument("--out", type=Path, help="output file (default docs/benchmark/<console>.md)")
     from lume_tool import bench_dynarec
 
@@ -193,9 +197,6 @@ def _parser() -> argparse.ArgumentParser:
     from lume_tool import bench_run
 
     bench_run.add_parser(bns)
-    from lume_tool import factory_inventory  # `lume factory` (lume-gpu 1.3), self-contained
-
-    factory_inventory.add_parser(sub)
 
     e = sub.add_parser("eject", help="safely flush, unmount and power off the card")
     e.add_argument("device", help="whole card, e.g. /dev/sdc")
@@ -423,11 +424,7 @@ def _main(args: argparse.Namespace) -> int:
         if args.command == "bench" and args.bench_command == "report":
             from lume_tool.bench_report import main_bench_report
 
-            return main_bench_report(args.console, args.runs_dir, args.out)
-        if args.command == "factory":
-            from lume_tool.factory_inventory import main_factory
-
-            return main_factory(args)
+            return main_bench_report(args.console, args.runs_dir, args.out, args.before)
         if args.command == "gpu":
             from lume_tool.gpu_corpus import main_gpu
 
