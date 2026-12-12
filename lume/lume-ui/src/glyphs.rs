@@ -158,6 +158,70 @@ pub fn bluetooth(h: u32) -> (u32, u32, Vec<u8>) {
     (w, h, m)
 }
 
+/// Distance from (x, y) to a polyline.
+fn to_polyline(x: f32, y: f32, pts: &[(f32, f32)]) -> f32 {
+    pts.windows(2).map(|s| to_segment(x, y, s[0], s[1])).fold(f32::MAX, f32::min)
+}
+
+/// Inside a rectangle with round corners (left, top, width, height, radius).
+fn in_round_rect(x: f32, y: f32, l: f32, t: f32, w: f32, h: f32, r: f32) -> bool {
+    let (cx, cy) = (x.clamp(l + r, l + w - r), y.clamp(t + r, t + h - r));
+    x >= l && x <= l + w && y >= t && y <= t + h && (x - cx).powi(2) + (y - cy).powi(2) <= r * r
+}
+
+/// The Bluetooth panel's device icons (launcher-adjustments 7.3), from the prototype's SVGs
+/// (`bluetooth.js`, viewBox 24 x 24, a 1.8 stroke): a headset, a controller and "other" (the
+/// rune). An `n` x `n` mask.
+pub fn bt_headset(n: u32) -> Vec<u8> {
+    // M4 15v-3a8 8 0 0 1 16 0v3: the band, an arc of radius 8 around (12, 12) with two legs
+    mask_view(n, n, 24.0, 24.0, |x, y| {
+        let r = ((x - 12.0).powi(2) + (y - 12.0).powi(2)).sqrt();
+        let band = y <= 12.0 && (r - 8.0).abs() <= 0.9;
+        let legs = (12.0..=15.0).contains(&y) && ((x - 4.0).abs() <= 0.9 || (x - 20.0).abs() <= 0.9);
+        band || legs || in_round_rect(x, y, 3.0, 13.5, 4.6, 7.5, 1.6) || in_round_rect(x, y, 16.4, 13.5, 4.6, 7.5, 1.6)
+    })
+}
+
+/// The controller: the body's outline (its arcs as short segments), the cross and two buttons.
+pub fn bt_controller(n: u32) -> Vec<u8> {
+    let body = [
+        (7.0, 7.5),
+        (17.0, 7.5),
+        (19.4, 8.1),
+        (21.1, 9.6),
+        (21.9, 11.6),
+        (21.8, 13.9),
+        (20.9, 17.0),
+        (20.1, 18.3),
+        (18.6, 18.9),
+        (16.9, 18.0),
+        (14.6, 15.5),
+        (9.4, 15.5),
+        (7.1, 18.0),
+        (5.4, 18.9),
+        (3.9, 18.3),
+        (3.1, 17.0),
+        (2.2, 13.9),
+        (2.1, 11.6),
+        (2.9, 9.6),
+        (4.6, 8.1),
+        (7.0, 7.5),
+    ];
+    mask_view(n, n, 24.0, 24.0, |x, y| {
+        to_polyline(x, y, &body) <= 0.9
+            || to_segment(x, y, (7.5, 10.2), (7.5, 13.6)) <= 0.8
+            || to_segment(x, y, (5.8, 11.9), (9.2, 11.9)) <= 0.8
+            || ((x - 16.0).powi(2) + (y - 11.0).powi(2)).sqrt() <= 1.1
+            || ((x - 18.0).powi(2) + (y - 13.2).powi(2)).sqrt() <= 1.1
+    })
+}
+
+/// "Other device": the Bluetooth rune of the prototype (M7 7.5l10 9-5 4.5V3l5 4.5-10 9).
+pub fn bt_other(n: u32) -> Vec<u8> {
+    let pts = [(7.0, 7.5), (17.0, 16.5), (12.0, 21.0), (12.0, 3.0), (17.0, 7.5), (7.0, 16.5)];
+    mask_view(n, n, 24.0, 24.0, |x, y| to_polyline(x, y, &pts) <= 0.9)
+}
+
 /// The prototype's charge mark (its SVG path in the 30 x 14 battery viewBox):
 /// M15.6 2.6 10.4 7.6 h3.1 l-1 3.8 l5.2-5.2 h-3.2 z. Spans x 10.4..17.7, y 2.6..11.4.
 const BOLT: [(f32, f32); 6] = [(15.6, 2.6), (10.4, 7.6), (13.5, 7.6), (12.5, 11.4), (17.7, 6.2), (14.5, 6.2)];
@@ -218,5 +282,22 @@ mod tests {
         assert_eq!((bw, bh), (40, 56));
         assert_eq!(b[(28 * bw + 20) as usize], 255, "the stem");
         assert_eq!(b[(28 * bw + 2) as usize], 0, "left of the stem, mid height");
+    }
+
+    #[test]
+    fn bluetooth_device_icons_have_their_shapes() {
+        let at = |m: &[u8], x: f32, y: f32| m[((y / 24.0 * 96.0) as usize) * 96 + (x / 24.0 * 96.0) as usize];
+        let h = bt_headset(96);
+        assert_eq!(h.len(), 96 * 96);
+        assert_eq!(at(&h, 5.3, 17.0), 255, "left ear cup");
+        assert_eq!(at(&h, 12.0, 4.0), 255, "top of the band");
+        assert_eq!(at(&h, 12.0, 14.0), 0, "between the cups");
+        let c = bt_controller(96);
+        assert_eq!(at(&c, 12.0, 7.5), 255, "top edge");
+        assert_eq!(at(&c, 7.5, 11.9), 255, "the cross");
+        assert_eq!(at(&c, 12.0, 11.5), 0, "inside the body");
+        let o = bt_other(96);
+        assert_eq!(at(&o, 12.0, 12.0), 255, "the stem");
+        assert_eq!(at(&o, 4.0, 12.0), 0);
     }
 }

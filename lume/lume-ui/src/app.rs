@@ -23,6 +23,10 @@ use crate::state::State;
 use crate::system::SystemAdapter;
 use crate::theme::{IconFile, Theme, Themes};
 
+/// The Bluetooth panel of the Settings (launcher-adjustments 7.3).
+#[path = "bt.rs"]
+pub mod bt;
+
 /// A console logo of a card theme, decoded for the Dock: its texture, its size, and its kind
 /// (a colored image drawn with its own colors, or a mask painted in the icon color).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -502,6 +506,8 @@ pub struct App<S: SystemAdapter> {
     warned: bool,
     /// the power service's FIFO (`menu` and `idle` are written here)
     pub power_fifo: PathBuf,
+    /// Bluetooth (launcher-adjustments 7.3): the helper's client, its threads, the panel
+    bt: bt::Bt,
 }
 
 /// The idle timeout (seconds; 0 switches it off) and the low-battery level (percent):
@@ -614,6 +620,8 @@ impl<S: SystemAdapter> App<S> {
             warn_level: 10,
             warned: false,
             power_fifo: lume_core::power::fifo_path(),
+            // only a path: nothing is asked until the item is focused
+            bt: bt::Bt::new(std::sync::Arc::new(lume_core::bluetooth::Client::default())),
         };
         let (idle, warn) = idle_config(&lume_core::powerstate::state_path(), &app.card.join("power.conf"));
         app.idle_after = (idle > 0).then(|| Duration::from_secs(idle as u64));
@@ -874,6 +882,9 @@ impl<S: SystemAdapter> App<S> {
                 if self.poll_time(now) {
                     redraw = true;
                 }
+                if self.bt_tick(now) {
+                    redraw = true;
+                }
                 // the clock: a new minute (or the mark come or gone) is a new frame
                 if self.settings.show_clock {
                     // (not re-read at the 60 fps of an animation)
@@ -985,7 +996,15 @@ impl<S: SystemAdapter> App<S> {
                 }
                 let before = self.on_system_row();
                 let before_card = self.on_card_row();
+                let before_bt = self.bt_on_row();
                 self.input(a, repeat, now);
+                // the Bluetooth item: its preview is read when it gets the focus; leaving it
+                // closes the panel (the search stops)
+                if !self.bt_on_row() {
+                    self.bt_close();
+                } else if !before_bt {
+                    self.bt_preview_load();
+                }
                 if self.on_card_row() {
                     if !before_card {
                         self.read_card();
@@ -1043,6 +1062,10 @@ impl<S: SystemAdapter> App<S> {
         }
         if self.on_system_row() || self.waiting_for_ssh_code() || self.time_asked.is_some() {
             min(Duration::from_millis(1000));
+        }
+        // a Bluetooth answer awaited (only while the item or its panel is used)
+        if self.bt.busy() {
+            min(bt::TICK);
         }
         // the clock on screen: one wake-up at the next minute (only with the screen on: a
         // sleeping launcher returned above)
@@ -1839,6 +1862,8 @@ impl<S: SystemAdapter> App<S> {
             // rest of the Wi-Fi panel comes with group 12
             SetRow::Wifi if self.settings.ssh_wifi => vec![PanelRow::Toggle, PanelRow::Action],
             SetRow::Wifi => vec![PanelRow::Toggle],
+            // the Bluetooth panel (7.3): its own rows and keys (bt_input) while it has the focus
+            SetRow::Bluetooth => vec![PanelRow::Action],
             SetRow::Games => vec![PanelRow::Action],
             // Optimize now
             SetRow::Card => vec![PanelRow::Action],
@@ -2034,6 +2059,10 @@ impl<S: SystemAdapter> App<S> {
             self.time_input(a);
             return;
         }
+        if row == SetRow::Bluetooth && self.panel_focus.is_some() {
+            self.bt_input(a);
+            return;
+        }
         if let Some(pf) = self.panel_focus {
             if lines.is_empty() {
                 self.panel_focus = None;
@@ -2084,6 +2113,9 @@ impl<S: SystemAdapter> App<S> {
                 self.panel_focus = Some(self.panel_start(row));
                 if row == SetRow::SetTime {
                     self.time_edit = Some(TimeEdit::at(now_epoch()));
+                }
+                if row == SetRow::Bluetooth {
+                    self.bt_open();
                 }
             }
             _ => {}
@@ -2575,6 +2607,10 @@ impl<S: SystemAdapter> App<S> {
             // the charge mark and its halo (battery icon, drawn about 11 px tall)
             "@bolt" => crate::glyphs::bolt(48),
             "@bolt_halo" => crate::glyphs::bolt_halo(52),
+            // the Bluetooth panel's device icons (7.3), about 20 px in the rows, 58 in a sheet
+            "@bt_headset" => (N, N, crate::glyphs::bt_headset(N)),
+            "@bt_controller" => (N, N, crate::glyphs::bt_controller(N)),
+            "@bt_other" => (N, N, crate::glyphs::bt_other(N)),
             _ => (N, N, crate::glyphs::clock(N)),
         };
         let made = c.texture_mask(w, h, &alpha).map(|t| (t, Rect::new(0, 0, w as i32, h as i32)));
@@ -3585,7 +3621,7 @@ impl<S: SystemAdapter> App<S> {
         let pct = |k: &str| self.level.get(k).map(|v| format!("‹{v}% ›")).unwrap_or_else(|| "—".into());
         match row {
             SetRow::Wifi => (self.tr("wifi"), self.sys.wifi_connected().map(|s| format!("{}: {s}", self.tr("connected"))).unwrap_or_else(|| self.tr("disconnected"))),
-            SetRow::Bluetooth => (self.tr("bluetooth"), self.sys.bluetooth_connected().map(|s| format!("{}: {s}", self.tr("connected"))).unwrap_or_else(|| self.tr("disconnected"))),
+            SetRow::Bluetooth => (self.tr("bluetooth"), self.bt_preview_texts().0),
             SetRow::Language => {
                 let key = match self.settings.language.as_str() {
                     "pt" => "lang_pt",
@@ -3806,10 +3842,28 @@ impl<S: SystemAdapter> App<S> {
                 }
                 note = Some(("hint_adjust", true));
             }
+            SetRow::Bluetooth if pf.is_some() && self.bt.panel.is_some() => {
+                // the panel (7.3): its list, its note at the foot, its footer and its sheets
+                self.draw_bt_panel(c, inner, y);
+                let hints = self.bt_hints();
+                self.draw_hints(c, w, h, &hints);
+                self.draw_bt_sheet(c, w, h);
+                return;
+            }
             SetRow::Bluetooth => {
-                let (_, value) = self.set_row_texts(row);
-                line(self, c, y, &self.tr("status"), Some(&value), false, false, true);
+                // the preview: on or off, who is connected, and how to open the panel
+                let (on, who) = self.bt_preview_texts();
+                line(self, c, y, &self.tr("bluetooth"), Some(&on), false, false, true);
                 y += pitch;
+                if let Some(who) = who {
+                    line(self, c, y, &self.tr("connected"), Some(&who), false, false, true);
+                    y += pitch;
+                }
+                if self.bt.preview.unavailable {
+                    note = Some(("bt_unavailable", false));
+                } else {
+                    note = Some(("bt_open", false));
+                }
             }
             SetRow::System => {
                 let info = self.info.as_ref().map(|(_, i)| i.clone()).unwrap_or_default();
