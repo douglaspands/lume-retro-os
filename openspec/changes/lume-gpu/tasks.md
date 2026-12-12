@@ -10,9 +10,13 @@ Outras changes ativas no branch `feature/lume-gpu` (herdadas da `feature/launche
 `r36s-usb-proof`. Nenhum nó TREE nesta change.
 
 Decisões do usuário (2026-12-03): critério (b) por média de classe; Mesa próprio nos consoles sem
-LLVM; placar oficial no menor clock entre o Lume e o original (ganho acima do original em linha
+LLVM; placar oficial (substituído em 2026-12-12, abaixo) no menor clock entre o Lume e o original (ganho acima do original em linha
 à parte); desempate no teto do painel pela energia e depois pela carga; 3 execuções, 10 s de
 aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume-gpu` mantido.
+**Decisão do usuário (2026-12-12): nenhuma comparação com o sistema de fábrica.** O placar mede só
+o Lume (spec `lume-benchmark`): linha de base por console e antes/depois de cada mudança. Saem a
+J0, as 2.1 e 2.2 e o caminho (b) do D6; 2.3 a 2.6 e 6.1 passam a medir só o Lume; a 1.8 adapta o
+relatório e tira de uso o coletor do original.
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |
 |---|---|---|---|---|---|
@@ -39,8 +43,7 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 4.11 | 4.1 | CPU, ARCH:aarch64 | AG | opus | 4 |
 | 4.12 | 3.5 | R36S, GA36 | AG | sonnet | 4 |
 | 5.11 | 5.2 | — | AG | opus | 4 |
-| 2.1 | 1.3 | R36S, USUARIO | PR | — | 4 |
-| 2.2 | 1.3 | GA36, USUARIO | PR | — | 4 |
+| 1.8 | 1.4 | — | AG | sonnet (a aprovar) | 4 |
 | 5.6 | 5.2, 5.3, 5.4, 5.5, 4.5 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
 | 5.14 | 5.1 | — | AG | sonnet | 4 |
 | 5.12 | 5.6 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 5 |
@@ -48,16 +51,16 @@ aquecimento e 60 s medidos; frente de CPU e sistema dentro da change; nome `lume
 | 5.15 | 5.14, 1.7, 3.3 | R36S, GA36 | AG | opus | 5 |
 | 5.17 | 5.7, 5.14 | R36S, GA36 | AG | opus | 6 |
 | 5.16 | 5.15, 5.9 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 7 |
-| 2.4 | 1.5, 1.7, 2.1, 2.3, 3.3, 4.2, 5.1 | R36S, USUARIO | PR | — | 5 |
-| 3.4 | 3.3, 1.5 | R36S, GA36, USUARIO | PR | — | 5 |
+| 2.4 | 1.5, 1.7, 1.8, 2.3, 3.3, 4.2, 5.1 | R36S | PR | — | 5 |
+| 3.4 | 3.3, 1.5 | R36S, GA36 | PR | — | 5 |
 | 4.6 | 4.5, 5.6, 3.3 | R36S, GA36 | PR | — | 5 |
 | 4.13 | 4.2, 4.11, 4.12 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 5 |
 | 4.14 | 1.5, 1.7, 3.3 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 5 |
 | 4.15 | 1.5, 1.7, 3.3, 4.6 | R36S | AG | opus | 6 |
-| 2.5 | 1.5, 1.7, 2.2, 2.3, 3.3, 4.2, 5.1 | GA36, USUARIO | PR | — | 6 |
+| 2.5 | 1.5, 1.7, 1.8, 2.3, 3.3, 4.2, 5.1 | GA36 | PR | — | 6 |
 | 2.6 | 2.4, 2.5, 3.4 | — | PR | — | 7 |
 | 4.3 | 4.1 | USUARIO (licença do `malioc`) | AG | opus | 7 |
-| 5.7 | 2.1, 2.2 | — | AG | opus | 7 |
+| 5.7 | — | — | AG | opus | 7 |
 | 4.4 | 4.1, 4.3, 1.1 | — | AG | sonnet | 8 |
 | 5.8 | 5.6, 2.6 | — | AG | opus | 8 |
 | 5.9 | 2.6 | — | AG | opus | 8 |
@@ -75,41 +78,39 @@ ainda é mostrada antes de começar, como manda a regra.
 
 ```
 placar     1.1 ──┬── 1.2 ──┬── 1.5 ─────────────────────┐
-                 ├── 1.4 ──┘                            │
-                 ├── 1.3 ── 2.1 (J0 R36S) ──────────────┼── 2.4 (J1) ──┐
-                 │          2.2 (J0 GA36) ──────────────┼── 2.5 (J2) ──┼── 2.6 (placar inicial)
-                 └── 4.2 (corpus) ──────────────────────┘              │
-           2.3 (port 3D, usuário) ──────────────────────┘              │
-mesa       3.1 ── 3.2 (build) ── 3.3 (prova) ── 3.4 (sem patch, J1/J2) ┘
+                 ├── 1.4 ──┴── 1.8 (antes/depois) ──────┼── 2.4 (J1, Lume) ──┐
+                 │                                      ├── 2.5 (J2, Lume) ──┼── 2.6 (placar inicial)
+                 └── 4.2 (corpus) ──────────────────────┘                    │
+           2.3 (port 3D, usuário) ──────────────────────┘                    │
+mesa       3.1 ── 3.2 (build) ── 3.3 (prova) ── 3.4 (sem patch, contra o Alpine) ┘
 driver     3.1 ── 4.1 (shader-db) ── 4.3 (malioc) ── 4.4 (diff) ──┐
            3.1 ── 4.5 (dEQP/CTS) ── 4.6 (conformidade base) ──────┼── 4.7 (ciclo R36S) ── 4.8 (J3)
                                                      2.4 ─────────┘         └── 4.9 (GA36) ── 4.10 (J4)
 cpu        5.1, 5.2, 5.3, 5.4, 5.5 ── 5.6 (build) ──┐
-           2.1/2.2 ── 5.7 (clocks) ─────────────────┼── 5.10 (A/B J3/J4)
+           5.7 (clocks) ────────────────────────────┼── 5.10 (A/B J3/J4)
            2.6 ── 5.8 (PGO), 5.9 (threads) ─────────┤
            5.1 ── 5.14 (threads, inventário) ── 5.15 ── 5.16 (emu dividido, + 5.9)
                                              └─ 5.17 (núcleos ociosos, + 5.7)
            5.6 ── 5.12 (libc); 1.5/1.7/3.3 ── 5.13 (pacing) ┘
 fim        4.8, 4.10, 5.10 ── 6.1 (placar final, J5)
-caminho crítico: 1.1 → 1.3 → 2.1 → 2.4 → 2.6 → 5.9 → 5.10 → 6.1
+caminho crítico: 1.1 → 1.4 → 1.8 → 2.4 → 2.6 → 5.9 → 5.10 → 6.1
                  (e 3.1 → 4.1 → 4.3 → 4.4 → 4.7 → 4.9 → 4.10 → 6.1)
 ```
 
 **Ondas:** 1 = 1.1, 3.1 (subagentes, cada um em `out/worktrees/<nó>`), 2.3 e 1.6 (sessão
 principal); 2 = 1.2, 1.3, 1.4, 4.2, 5.1, 5.3, 5.4 e o build 3.2; 3 = 1.5, 4.1, 4.5, 5.2, 5.5 e a
-prova 3.3; 4 = J0 (2.1, 2.2) e o build 5.6; 5 = J1 (2.4, 3.4 e 4.6 no R36S); 6 = J2 (2.5, 3.4 e
-4.6 no GA36); 7 = 2.6, 4.3, 5.7; 8 = 4.4, 5.8, 5.9; 9 = 4.7; 10 = J3 (4.8, 5.10 no R36S);
+prova 3.3; 4 = 1.8 e o build 5.6; 5 = J1 (2.4, 3.4 e 4.6 no R36S); 6 = J2 (2.5, 3.4 e 4.6 no
+GA36); 7 = 2.6, 4.3, 5.7; 8 = 4.4, 5.8, 5.9; 9 = 4.7; 10 = J3 (4.8, 5.10 no R36S);
 11 = 4.9; 12 = J4 (4.10, 5.10 no GA36); 13 = J5 (6.1). Merges um por vez, cada um seguido da
 suíte de unidade e das suítes de shell. Os modelos de cada onda são mostrados de novo ao usuário
 antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usuário para a onda.
 
 **Janelas de aparelho:**
-- **J0** (usuário troca os cartões): R36S com o cartão do ArkOS e GA36 com o do EmuELEC,
-  inventário só de leitura (2.1, 2.2).
-- **J1** (R36S, usuário): linha de base do ArkOS e do Lume (2.4), o Mesa próprio sem patch contra
-  o do Alpine (3.4), captura do corpus (4.2), o dynarec (5.1); a conformidade base (4.6) roda sem
-  o usuário no fim da janela.
-- **J2** (GA36, usuário): o mesmo da J1 com o EmuELEC.
+- **J1** (R36S no cabo, o cartão do Lume): linha de base do Lume (2.4), o Mesa próprio sem patch
+  contra o do Alpine (3.4), captura do corpus (4.2), o dynarec (5.1); a conformidade base (4.6)
+  no fim da janela.
+- **J2** (GA36 no cabo, o cartão do Lume): o mesmo da J1. Nenhuma janela usa cartão de fábrica
+  (decisão do usuário, 2026-12-12).
 - **J3** (R36S, usuário): portão da série do driver (4.8) e o A/B da CPU e sistema (5.10).
 - **J4** (GA36, usuário): portão do `lima` (4.10) e o A/B da CPU e sistema (5.10).
 - **J5** (os dois, usuário): placar final (6.1).
@@ -119,22 +120,24 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
 - [x] 1.1 Congelar os formatos (spec `factory-benchmark`, D5, D13): o esquema do conjunto por classe em `var/lume-gpu/` (classe, peso pesado ou controle, trecho, sem nome no repositório; só o esquema e um exemplo fictício entram no git), o registro de uma execução (sistema, console, método de medição de cada lado, clocks, quadros com carimbo de tempo, carga, energia, temperatura e bateria de partida) e o registro de um patch ou ajuste (hipótese, resultado, decisão). Verificação: `tests/unit/test_bench_formats.py` lê e grava cada formato, recusa campo faltando e recusa qualquer campo de nome de jogo ou caminho de ROM no relatório.
 - [ ] 1.2 Coletor do Lume (D9): durante o trecho, os carimbos de tempo de cada troca de quadro pelo evento de vblank e de flip do DRM no tracefs, o `fdinfo` (`drm-engine-*`, `drm-page-flips`) e as métricas do `logd`, gravados no formato da 1.1; tracefs ligado só durante o trecho. Verificação: testes de unidade com um tracefs e um `fdinfo` falsos (média, percentil 99, quadro perdido) e uma execução na `vm` só para a lógica, anotada como `vm`.
   - Código e 22 testes no branch (2026-12-04, `bench_collect.py`). **Aberto:** a execução na `vm` (só com o pedido do usuário) e o tracefs, que não existe nos kernels dos consoles (`CONFIG_FTRACE` desligado no `defconfig` do arm64 e no `sunxi_defconfig`); ver a proposta 1.7 no fim do arquivo.
-- [x] 1.3 Coletor e inventário do sistema original (D9, D12, spec `factory-benchmark`): um script de shell POSIX enviado pela SSH que só lê `sysfs`, `procfs`, tracefs e debugfs e devolve pela conexão ou por um arquivo em `tmpfs`, apagado ao fim; o inventário registra a versão do kernel, do `libmali`/`libMali.so` e do módulo, a variante (fbdev, GBM ou X11), a glibc, os clocks máximos de CPU, GPU e DRAM, a taxa do painel, a rede disponível e os métodos de tempo de quadro que existem. Verificação: testes do shell contra uma árvore falsa de cada kernel (3.4 e 4.4), nenhum comando que grave fora do `tmpfs` (teste que procura `>`, `mount`, `cp` e gerenciadores de pacote no script).
-- [x] 1.4 Relatório do placar (spec `factory-benchmark`, D5, D12): razão original/Lume por jogo, média geométrica por classe, ruído por classe, desempate pela energia e pela carga, mais duas execuções quando o ruído passa de 3%, classe "sem comparação", linha à parte para clock acima do original, fatores explicados (clock maior do original, taxa do painel); saída agregada em `docs/benchmark/<console>.md`, sem nomes. Verificação: testes de unidade com execuções fictícias (classe que ganha, que perde, que empata, ruído alto, sem comparação), e um teste que falha se aparecer nome ou caminho de ROM na saída.
+- [x] 1.3 (fora de uso desde 2026-12-12, ver a 1.8) Coletor e inventário do sistema original (D9, D12, spec `factory-benchmark`, hoje `lume-benchmark`): um script de shell POSIX enviado pela SSH que só lê `sysfs`, `procfs`, tracefs e debugfs e devolve pela conexão ou por um arquivo em `tmpfs`, apagado ao fim; o inventário registra a versão do kernel, do `libmali`/`libMali.so` e do módulo, a variante (fbdev, GBM ou X11), a glibc, os clocks máximos de CPU, GPU e DRAM, a taxa do painel, a rede disponível e os métodos de tempo de quadro que existem. Verificação: testes do shell contra uma árvore falsa de cada kernel (3.4 e 4.4), nenhum comando que grave fora do `tmpfs` (teste que procura `>`, `mount`, `cp` e gerenciadores de pacote no script).
+- [x] 1.4 (o cálculo contra o original vira antes/depois na 1.8) Relatório do placar (spec `factory-benchmark`, hoje `lume-benchmark`, D5, D12): razão original/Lume por jogo, média geométrica por classe, ruído por classe, desempate pela energia e pela carga, mais duas execuções quando o ruído passa de 3%, classe "sem comparação", linha à parte para clock acima do original, fatores explicados (clock maior do original, taxa do painel); saída agregada em `docs/benchmark/<console>.md`, sem nomes. Verificação: testes de unidade com execuções fictícias (classe que ganha, que perde, que empata, ruído alto, sem comparação), e um teste que falha se aparecer nome ou caminho de ROM na saída.
 - [x] 1.5 Execução do placar no Lume (D5): abrir o jogo pelo launcher, ir ao trecho (demonstração, cena fixa ou save state, pelo controle virtual do `lume dev`), 10 s de aquecimento, 60 s medidos, três execuções, clocks travados no menor entre o Lume e o original pelo `lume-powerctl`, partida em temperatura de repouso e bateria entre 40% e 90% descarregando; `lume bench run` e `lume bench report`; `docs/benchmark/README.md` com o método. Verificação: testes de unidade com o aparelho falso do `lume dev` (ordem dos passos, recusa fora da faixa de bateria ou de temperatura, clocks pedidos ao `lume-powerctl`) e o comando documentado rodando contra o falso.
   - Feita em 2026-12-05 (`bench_run.py`, 39 testes; o comando do README roda contra o falso). O travamento de clock virou **teto** pelo subcomando novo `lume-powerctl cap` (1.2), aplicado depois de o jogo abrir e conferido antes e depois da medida; sem piso, porque um piso de GPU já travou o R36S. Efeito: no modo `auto` um jogo sob teto pode sair com gargalo `thermal` (ler assim na 2.4). Trechos e posição no launcher num segundo arquivo privado, `var/lume-gpu/bench-nav.toml` (exemplo fictício em `docs/benchmark/`). Precisa do `lume-powerctl` 1.2 na imagem (entra no próximo build).
 - [ ] 1.7 Tracefs nos kernels dos consoles para o coletor da 1.2 (aprovada em 2026-12-06): `CONFIG_FTRACE=y` e `CONFIG_ENABLE_DEFAULT_TRACERS=y` (eventos de trace, sem o traçador de funções) em `board/ga36/kernel.config` e `board/r36s/kernel.config`, mais `CONFIG_UCLAMP_TASK=y` para a 5.4. Verificação: testes da configuração do kernel; build do kernel dos dois consoles; no aparelho, `/sys/kernel/tracing` com os eventos `drm_vblank_event` e de flip, e tempo de boot e tamanho do kernel sem subir além do ruído (P-58).
   - **GA36 (2026-12-06, build `20261206-212001`, boots 319 a 321):** `CONFIG_FTRACE=y` e `CONFIG_UCLAMP_TASK=y` no `/proc/config.gz`; `/sys/kernel/tracing/events/drm/` com `drm_vblank_event`, `drm_vblank_event_queued` e `drm_vblank_event_delivered` (os dois que o coletor da 1.2 usa); não há evento próprio de flip, o `drm_vblank_event_delivered` é o fim do flip entregue ao cliente. Tempo de boot dentro do ruído (ver a 3.3). **Tamanho:** a imagem de boot do GA36 foi de 7,4 MB (`20261203-132631`) para 8,0 MB; parte vem do FTRACE, parte de outras mudanças do kernel entre os dois builds; acima do ruído, sem efeito medido no boot: **aceito pelo usuário em 2026-12-06** (o tracefs é a base do placar). **Falta:** o R36S.
+- [ ] 1.8 Placar só do Lume (decisão do usuário, 2026-12-12; spec `lume-benchmark`): o relatório da 1.4 passa da razão original/Lume para a razão antes/depois de uma mudança, e a linha de base de cada console; saem a classe "sem comparação", a linha à parte de clock acima do original e os fatores explicados do original; o coletor e o inventário do sistema original (1.3) saem do uso (comandos e testes retirados, ou marcados fora de uso). Verificação: testes de unidade do relatório com execuções antes/depois fictícias (classe que ganha, que perde, que empata, ruído alto, desempate no teto do painel), o teste que falha com nome ou caminho de ROM na saída, e nenhum comando que fale com o sistema de fábrica.
 - [x] 1.6 `docs/PENDENCIAS.md`: anotar `lume-gpu` nos itens P-89, P-136, P-10, P-23, P-59, P-114, P-130 e P-131, combinando o momento com o usuário (a árvore principal tem alterações abertas nesse arquivo). Verificação: os itens citam a change e o tema 6 continua ordenado.
 
-## 2. Inventário e linha de base contra o original
+## 2. Linha de base do Lume
 
-- [ ] 2.1 J0, R36S com o cartão do ArkOS: rodar o inventário da 1.3 e decidir o método de tempo de quadro e de carga da GPU desse lado (questão em aberto do D9), o transporte da coleta e se o caminho (b) do D6 é preciso no R36S. Verificação: inventário anotado aqui (versões, clocks, métodos), sem nada gravado no cartão de fábrica (soma do cartão antes e depois, quando lido pelo PC).
-- [ ] 2.2 J0, GA36 com o cartão do EmuELEC: o mesmo da 2.1. Verificação: igual à 2.1.
-- [ ] 2.3 O usuário escolhe o jogo da classe de ports 3D, um que o ArkOS e o EmuELEC também rodem (ou deixa a classe "sem comparação"); a escolha fica só no conjunto em `var/`. Verificação: a classe tem um jogo no conjunto privado, ou o relatório marca "sem comparação".
-- [ ] 2.4 J1, linha de base do R36S: os trechos de cada jogo definidos no conjunto privado e conferidos nos dois sistemas; três execuções por sistema e por trecho, ArkOS e Lume (Mesa do Alpine), com os métodos da 2.1. Verificação: `docs/benchmark/r36s.md` com a razão e o ruído por classe e o gargalo publicado pelo `lume-powerctl` (`gpu`, `cpu`, `sync`) de cada classe; validado com ROMs de teste do usuário.
-- [ ] 2.5 J2, linha de base do GA36: o mesmo da 2.4 com o EmuELEC. Verificação: `docs/benchmark/ga36.md` como na 2.4.
-- [ ] 2.6 Placar inicial e prioridades (D10): por console, as classes que perdem, por quanto e o gargalo de cada uma; as classes com gargalo `sync` viram tarefa do P-93 e não do compilador; anotar aqui a ordem de ataque das 4.7, 4.9 e 5.7 a 5.9. Verificação: seção de prioridades aqui e nos dois `docs/benchmark/<console>.md`.
+As 2.1 e 2.2 (inventário no cartão de fábrica, janela J0) saíram em 2026-12-12 por decisão do
+usuário: o placar não compara com o sistema de fábrica.
+
+- [ ] 2.3 O usuário escolhe o jogo da classe de ports 3D (ou deixa a classe fora do placar); a escolha fica só no conjunto em `var/`. Verificação: a classe tem um jogo no conjunto privado, ou o relatório a deixa de fora.
+- [ ] 2.4 J1, linha de base do Lume no R36S: os trechos de cada jogo definidos no conjunto privado; três execuções por trecho na imagem atual. Verificação: `docs/benchmark/r36s.md` com o tempo de quadro e o ruído por classe e o gargalo publicado pelo `lume-powerctl` (`gpu`, `cpu`, `sync`) de cada classe; validado com ROMs de teste do usuário.
+- [ ] 2.5 J2, linha de base do Lume no GA36: o mesmo da 2.4. Verificação: `docs/benchmark/ga36.md` como na 2.4.
+- [ ] 2.6 Placar inicial e prioridades (D10): por console, as classes mais lentas (abaixo da velocidade cheia ou do teto do painel), por quanto e o gargalo de cada uma; as classes com gargalo `sync` viram tarefa do P-93 e não do compilador; anotar aqui a ordem de ataque das 4.7, 4.9 e 5.7 a 5.9. Verificação: seção de prioridades aqui e nos dois `docs/benchmark/<console>.md`.
 
 ## 3. Mesa do projeto nos consoles (D2)
 
@@ -208,7 +211,7 @@ antes de ela começar; vários subagentes ao mesmo tempo só com o pedido do usu
 
 ## 6. Integração
 
-- [ ] 6.1 J5, placar final dos dois consoles com tudo o que foi aceito: cada classe com média geométrica original/Lume acima do ruído, clocks justos, as linhas à parte e os fatores explicados; ver se o critério (b) foi atingido e registrar o que falta como pendência nova. Verificação: `docs/benchmark/ga36.md` e `docs/benchmark/r36s.md` com o veredito por classe; validado com ROMs de teste do usuário.
+- [ ] 6.1 J5, placar final dos dois consoles com tudo o que foi aceito, contra a linha de base do Lume (2.4, 2.5): por classe, a média geométrica antes/depois e o ruído, o gargalo que sobrou e a energia; registrar o que falta como pendência nova (decisão do usuário, 2026-12-12: sem comparação com o sistema de fábrica). Verificação: `docs/benchmark/ga36.md` e `docs/benchmark/r36s.md` com o veredito por classe; validado com ROMs de teste do usuário.
 
 ## Propostas da onda 2 (esperam a aprovação do usuário)
 

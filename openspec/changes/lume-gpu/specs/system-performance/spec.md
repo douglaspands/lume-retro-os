@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define a frente de CPU e sistema do placar contra o sistema original: cores e emuladores
+Define a frente de CPU e sistema do placar do Lume: cores e emuladores
 compilados para o processador, libc, threads e escalonamento, o uso de todos os núcleos, clocks,
 configuração do kernel e carga de fundo, cada mudança aceita só com ganho medido no aparelho e com
 a energia medida e registrada.
@@ -11,7 +11,7 @@ a energia medida e registrada.
 
 ### Requirement: Portão de uma mudança de sistema
 Uma mudança de CPU ou de sistema MUST entrar na imagem só se a medição A/B no aparelho, com a
-régua do `factory-benchmark` (mesmos trechos, mesmo cálculo de ruído), mostrar ganho acima do ruído
+régua do `lume-benchmark` (mesmos trechos, mesmo cálculo de ruído), mostrar ganho acima do ruído
 em pelo menos uma classe afetada, sem piorar nenhuma classe além do ruído. A energia MUST ser
 medida e registrada com o resultado, mas MUST NOT impedir a entrada; uma mudança aceita que
 aumente a energia além do ruído MUST ser anotada na P-137. Ajustes só de configuração dos cores
@@ -96,8 +96,8 @@ portão sem mudar o replay de entrada.
 ### Requirement: Clocks dentro da tabela validada
 Um ponto de clock novo de CPU ou DRAM MUST usar só tensões da tabela validada do SoC ou do firmware
 de fábrica, MUST passar por 30 minutos de carga contínua sem travar e MUST ser usado sob demanda
-pelo controlador de energia, nunca fixo. Um ponto acima do máximo do original MUST ser relatado à
-parte no placar.
+pelo controlador de energia, nunca fixo. Um ponto acima do máximo seguro de hoje (overclock)
+está fora desta change (P-130).
 
 #### Scenario: Ponto novo instável
 - **WHEN** um ponto de clock novo trava o console antes de 30 minutos de carga contínua

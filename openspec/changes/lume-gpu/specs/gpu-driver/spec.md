@@ -67,7 +67,7 @@ blob (`libmali`, `libMali.so`) MUST NOT entrar na imagem nem no git, assim como 
 ### Requirement: Portão de cada patch
 Um patch `lume-gpu` MUST entrar só se passar, em ordem: (1) shader-db sobre o corpus com ganho e
 sem piora em nenhum shader além da tolerância registrada; (2) conformidade, dEQP no GLES e CTS no
-Vulkan, sem regressão contra o Mesa sem o patch; (3) medição no aparelho pelo `factory-benchmark`,
+Vulkan, sem regressão contra o Mesa sem o patch; (3) medição no aparelho pelo `lume-benchmark`,
 com ganho acima do ruído. A energia MUST ser medida e registrada, mas MUST NOT impedir a entrada;
 um patch aceito que aumente a energia além do ruído MUST ser anotado na P-137.
 
