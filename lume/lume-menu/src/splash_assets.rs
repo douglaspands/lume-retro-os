@@ -323,7 +323,7 @@ fn header_path() -> PathBuf {
 
 fn fonts() -> Option<Fonts> {
     let f = crate::bar::tests::fonts()?;
-    Some(Fonts { regular: f.regular, bold: f.bold })
+    Some(Fonts { regular: (*f.regular).clone(), bold: (*f.bold).clone() })
 }
 
 #[test]
