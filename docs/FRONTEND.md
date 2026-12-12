@@ -176,7 +176,7 @@ log, quando não corresponde ao idioma do launcher (en → 0, es → 3, pt → 7
 Isso cobre o `retroarch.cfg` restaurado de fábrica (`user_language = "0"`), o cartão vindo de
 outro console e uma troca feita fora do Lume. Aberto pelo launcher, o RetroArch nem mostra o item
 de idioma (Configurações → Interface do usuário → Idioma): o script do frontend liga a
-`lume_language_from_launcher` (patch 0019 do RetroArch), também no Modo avançado e nos padrões
+`lume_language_from_launcher` (patch 0021 do RetroArch), também no Modo avançado e nos padrões
 do "Restaurar configuração padrão" (tarefa 9.1 (b)); se uma troca chegar por outro caminho, a
 reconciliação a desfaz no jogo seguinte.
 Já igual, nada é gravado. Sem `retroarch.cfg` ainda, nada é criado: o script do frontend faz o
