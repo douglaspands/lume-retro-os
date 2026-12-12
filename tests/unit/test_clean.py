@@ -51,14 +51,32 @@ def test_plan_removes_only_what_a_build_recreates(tree):
     assert paths == {
         cache / "kbuild" / "r36s-bbbbbbbbbbbbbbbb",
         cache / "kbuild" / "ga36-cccccccccccccccc",
+        out / "images" / "console" / stamps[0],
         out / "images" / "console" / stamps[2],
         cache / "flash" / f"console-{stamps[1]}.img",
         repo / "aports" / "libretro-ppsspp" / "src",
         repo / "src" / "lume_tool" / "__pycache__",
     }
-    # stamps[0] is cited in the docs, stamps[1] is on the card (its decompressed copy in
-    # flash/ goes, the archive stays), 3..5 are the newest three (5 is latest)
+    # stamps[0] is cited in the docs but that no longer protects it by default; stamps[1]
+    # is on the card (its decompressed copy in flash/ goes, the archive stays), 3..5 are
+    # the newest three (5 is latest)
     assert {i.path for i in review} == {out / "one-off-test"}
+
+
+def test_keep_cited_protects_the_builds_cited_in_the_docs(tree):
+    repo, out, cache, stamps = tree
+    remove, _review = clean.plan(repo, out, cache, DIGEST, keep=3, keep_cited=True)
+    images = {i.path.name for i in remove if "images" in i.path.parts}
+    # stamps[0] is cited, stamps[1] is on the card, 3..5 are the newest three
+    assert images == {stamps[2]}
+
+
+def test_keep_zero_leaves_only_latest_and_the_card(tree):
+    repo, out, cache, stamps = tree
+    remove, _review = clean.plan(repo, out, cache, DIGEST, keep=0)
+    images = {i.path.name for i in remove if "images" in i.path.parts}
+    # latest (stamps[5]) and the build on the card (stamps[1], decompressed in flash/) stay
+    assert images == {stamps[0], stamps[2], stamps[3], stamps[4]}
 
 
 def test_python_caches_inside_the_repo_cache_are_not_walked(tmp_path):
@@ -74,7 +92,7 @@ def test_python_caches_inside_the_repo_cache_are_not_walked(tmp_path):
 
 def test_remove_frees_the_plan_and_keeps_the_rest(tree):
     repo, out, cache, stamps = tree
-    to_remove, _ = clean.plan(repo, out, cache, DIGEST, keep=3)
+    to_remove, _ = clean.plan(repo, out, cache, DIGEST, keep=3, keep_cited=True)
     clean.remove(to_remove, repo, out, cache)
     for p in (cache / "kbuild" / "armv7", cache / "kbuild" / "aarch64", cache / "ccache", cache / "distfiles",
               cache / "abuild", repo / "var" / "sd_roms" / "game.zip",
@@ -92,8 +110,9 @@ def test_the_flashed_build_stays_without_the_flash_cache(tree):
     os.symlink(stamps[2], out / "images" / "console" / "flashed")
     remove, _ = clean.plan(repo, out, cache, DIGEST, keep=3)
     images = {i.path.name for i in remove if "images" in i.path.parts}
-    # stamps[2] is pinned by `flashed`; stamps[1] lost its flash cache, so it may go now
-    assert images == {stamps[1]}
+    # stamps[2] is pinned by `flashed`; stamps[1] lost its flash cache, so it may go now;
+    # stamps[0] is only cited in the docs, which no longer protects it by default
+    assert images == {stamps[0], stamps[1]}
 
 
 def test_flash_marks_the_build_written(tmp_path):

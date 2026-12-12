@@ -231,8 +231,11 @@ def _parser() -> argparse.ArgumentParser:
     c = sub.add_parser("clean", help="free the space of build leftovers (dry run by default)")
     c.add_argument("--yes", action="store_true", help="remove (without it, only list)")
     c.add_argument("--keep", type=int, default=3, metavar="N",
-                   help="archived images to keep per image, besides latest and the ones "
-                        "cited in the docs (default 3)")
+                   help="archived images to keep per image, besides latest and flashed "
+                        "(default 3)")
+    c.add_argument("--keep-cited", action="store_true",
+                   help="also keep the archived images whose timestamp is cited in docs/, "
+                        "openspec/ or README.md")
     return p
 
 
@@ -439,7 +442,7 @@ def _main(args: argparse.Namespace) -> int:
         if args.command == "clean":
             from lume_tool.clean import main_clean
 
-            return main_clean(yes=args.yes, keep=args.keep)
+            return main_clean(yes=args.yes, keep=args.keep, keep_cited=args.keep_cited)
     except (InvalidTargetError, lang.InvalidLanguageError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
