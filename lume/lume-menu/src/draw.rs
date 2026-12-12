@@ -152,32 +152,76 @@ pub fn fit(font: &fontdue::Font, s: &str, size: f32, max: f32) -> String {
 }
 
 pub struct Fonts {
-    pub regular: fontdue::Font,
-    pub medium: fontdue::Font,
-    pub bold: fontdue::Font,
+    /// shared: a face missing (or not needed) is another one, without a copy
+    pub regular: Rc<fontdue::Font>,
+    pub medium: Rc<fontdue::Font>,
+    pub bold: Rc<fontdue::Font>,
     /// glyphs rasterized once (a move of the focus redraws the same letters; rasterizing them
     /// again on the Cortex-A7 made the menu slow to answer, J2 on the GA36)
     cache: std::cell::RefCell<std::collections::HashMap<(usize, char, u32), (fontdue::Metrics, Vec<u8>)>>,
 }
 
-fn load(env: &str, path: &str) -> Option<fontdue::Font> {
-    let p = std::env::var(env).unwrap_or_else(|_| path.to_string());
+use std::rc::Rc;
+
+/// The faces of the image (the launcher's Roboto).
+pub const FONT_DIR: &str = "/usr/share/lume/fonts";
+
+fn load(env: &str, path: std::path::PathBuf) -> Option<fontdue::Font> {
+    let p = std::env::var_os(env).map(std::path::PathBuf::from).unwrap_or(path);
     let bytes = std::fs::read(p).ok()?;
     fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).ok()
+}
+
+/// The bundled faces being parsed, one thread each ([`Fonts::start`]).
+pub struct PendingFonts {
+    regular: std::thread::JoinHandle<Option<fontdue::Font>>,
+    medium: std::thread::JoinHandle<Option<fontdue::Font>>,
+    bold: Option<std::thread::JoinHandle<Option<fontdue::Font>>>,
+}
+
+impl PendingFonts {
+    /// Waits for the faces: None without the regular one; a missing medium is the regular,
+    /// a missing (or not asked) bold the medium.
+    pub fn finish(self) -> Option<Fonts> {
+        let regular = Rc::new(self.regular.join().ok().flatten()?);
+        let medium = self.medium.join().ok().flatten().map(Rc::new).unwrap_or_else(|| regular.clone());
+        let bold = self.bold.and_then(|b| b.join().ok().flatten()).map(Rc::new).unwrap_or_else(|| medium.clone());
+        Some(Fonts::shared(regular, medium, bold))
+    }
 }
 
 impl Fonts {
     /// Roboto from /usr/share/lume/fonts (the launcher's), or LUME_FONT* for the tests.
     pub fn bundled() -> Option<Fonts> {
-        let regular = load("LUME_FONT", "/usr/share/lume/fonts/Roboto-Regular.ttf")?;
-        let medium = load("LUME_FONT_MEDIUM", "/usr/share/lume/fonts/Roboto-Medium.ttf");
-        let bold = load("LUME_FONT_BOLD", "/usr/share/lume/fonts/Roboto-Bold.ttf");
-        let medium = medium.unwrap_or_else(|| regular.clone());
-        let bold = bold.unwrap_or_else(|| medium.clone());
-        Some(Fonts::new(regular, medium, bold))
+        Fonts::start(true).finish()
+    }
+
+    /// Starts parsing the bundled faces, each in its own thread: fontdue builds every glyph of
+    /// a face when it parses it (about 17 ms per Roboto face on the PC, several hundred on the
+    /// Cortex-A7), the slow part of a start of lume-menu. `bold` false: the bold face is not
+    /// read (the loading screens of a game and of power never draw it).
+    pub fn start(bold: bool) -> PendingFonts {
+        Fonts::start_in(std::path::Path::new(FONT_DIR), bold)
+    }
+
+    /// [`Fonts::start`] from the folder `dir` (LUME_FONT* still win).
+    pub fn start_in(dir: &std::path::Path, bold: bool) -> PendingFonts {
+        let face = |env: &'static str, name: &str| {
+            let path = dir.join(name);
+            std::thread::spawn(move || load(env, path))
+        };
+        PendingFonts {
+            regular: face("LUME_FONT", "Roboto-Regular.ttf"),
+            medium: face("LUME_FONT_MEDIUM", "Roboto-Medium.ttf"),
+            bold: bold.then(|| face("LUME_FONT_BOLD", "Roboto-Bold.ttf")),
+        }
     }
 
     pub fn new(regular: fontdue::Font, medium: fontdue::Font, bold: fontdue::Font) -> Fonts {
+        Fonts::shared(Rc::new(regular), Rc::new(medium), Rc::new(bold))
+    }
+
+    pub fn shared(regular: Rc<fontdue::Font>, medium: Rc<fontdue::Font>, bold: Rc<fontdue::Font>) -> Fonts {
         Fonts { regular, medium, bold, cache: Default::default() }
     }
 

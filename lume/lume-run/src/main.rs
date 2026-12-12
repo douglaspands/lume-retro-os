@@ -392,7 +392,13 @@ impl Run {
         self.status(&format!("game:{}", l.runner));
         // only RetroArch answers GET_STATUS on the network port (the same test as the level line)
         let port = draws_level_itself(l).then_some(self.ra_port);
-        let mut load = load_pub.map(|p| loading::LoadWatch::start(p, port, Instant::now()));
+        let mut load = load_pub.map(|p| {
+            // the steps from the runner's processes (task 16.4): its core and the game's file
+            let (core, content) = loading::targets(&l.argv, &l.path);
+            let procs = cg.as_ref().map(|c| c.dir.join("cgroup.procs"));
+            let look = loading::ProcLook::new(Path::new("/proc"), procs, child.pid, core.as_deref(), content.as_deref());
+            loading::LoadWatch::start(p, port, Some(look), Instant::now())
+        });
         let mut exit_steps = exit_pub.map(loading::ExitSteps::new);
         self.events.game_start(l);
         let mut input = proc::connect_input(&self.input_sock);

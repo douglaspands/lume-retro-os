@@ -15,9 +15,10 @@ Removed (all of it comes back by itself on the next build or download):
     (the folders set aside for a measurement, `*.antes-1.2`, `*.antes-11.1`: listed for
     review, also directly under <cache>);
   - archived images in out/images/<image>/<timestamp>/ beyond the newest `keep` of each
-    image, except `latest`, `flashed` (the build last written to a card, set by `flash`;
-    also the one whose decompressed copy is in <cache>/flash/) and any timestamp cited in
-    docs/, openspec/ or README.md (a cited build is evidence of a test);
+    image, except `latest` and `flashed` (the build last written to a card, set by `flash`;
+    also the one whose decompressed copy is in <cache>/flash/). A timestamp cited in docs/,
+    openspec/ or README.md is kept only with `--keep-cited`: almost every build ends up cited
+    as test evidence, so protecting them all by default kept every image forever;
   - the files of out/images/objects/ (build-speed D10) that no build kept after this clean
     cites in its boot-files.sha256 or image-parts.sha256 (objects stored in the last hour
     stay: a build may be archiving them). A kept list that cannot be read is listed for
@@ -275,10 +276,14 @@ def _merged_worktrees(repo: Path, out: Path) -> list[Item]:
 
 
 def plan(repo: Path, out: Path, cache: Path, version: str, keep: int = DEFAULT_KEEP,
-         cited: set[str] | None = None) -> tuple[list[Item], list[Item]]:
-    """(to remove, to review) for the given repository, out/ and cache."""
+         cited: set[str] | None = None,
+         keep_cited: bool = False) -> tuple[list[Item], list[Item]]:
+    """(to remove, to review) for the given repository, out/ and cache.
+
+    `cited` overrides the timestamps protected as test evidence; when it is None they are
+    read from the docs only if `keep_cited` is set."""
     if cited is None:
-        cited = cited_timestamps(repo)
+        cited = cited_timestamps(repo) if keep_cited else set()
     # the build on the card stays archived, even when its decompressed copy goes
     cited = cited | flashed_timestamps(cache)
     old_kernels, kept_kernels = old_kernel_generations(cache, version)
@@ -351,11 +356,11 @@ def _human(n: int) -> str:
     return f"{n} B"
 
 
-def main_clean(yes: bool = False, keep: int = DEFAULT_KEEP) -> int:
+def main_clean(yes: bool = False, keep: int = DEFAULT_KEEP, keep_cited: bool = False) -> int:
     from lume_tool.kernel import KERNEL_VERSION
 
     repo, out, cache = REPO_ROOT, out_dir(), cache_dir()
-    to_remove, to_review = plan(repo, out, cache, KERNEL_VERSION, keep)
+    to_remove, to_review = plan(repo, out, cache, KERNEL_VERSION, keep, keep_cited=keep_cited)
     total = sum(i.size for i in to_remove)
     print(f"to remove ({len(to_remove)} items, {_human(total)}):")
     for i in to_remove:
