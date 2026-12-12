@@ -7,7 +7,7 @@
 pkgname=lume-net
 pkgver=1.0
 pkgrel=0
-pkgdesc="Network and Bluetooth settings: SSH over Wi-Fi, saved Wi-Fi networks (lume-netd), Bluetooth pairings on the card (lume-btd), hostshare, NetworkManager, bluez policy"
+pkgdesc="Network and Bluetooth settings: SSH over Wi-Fi, lume-netd, lume-btd, hostshare"
 url="https://example.invalid"
 arch="noarch"
 license="GPL-2.0-or-later"
