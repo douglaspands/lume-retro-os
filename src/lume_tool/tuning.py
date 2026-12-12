@@ -109,8 +109,9 @@ KEY_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$")
 VALUE_RE = re.compile(r"^[A-Za-z0-9_.+:%() -]{0,40}$")
 CHANGE_SEP = "; "
 PROCESSES = ("retroarch", "love")
-# the allocator A/B (lume-gpu 5.3/5.12): the value the frontends accept in the run-scoped file
-PRELOADS = ("", "mimalloc")
+# the allocator A/B (lume-gpu 5.3/5.12) and the Mesa A/B (another Mesa unpacked under
+# /storage/.lume-test/mesa-alt): the values the frontends accept in the run-scoped file
+PRELOADS = ("", "mimalloc", "mesa-alt")
 PRELOAD_FILE = "/run/lume/bench/preload"
 BASELINE = "baseline"
 
