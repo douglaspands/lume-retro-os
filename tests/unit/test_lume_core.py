@@ -138,6 +138,8 @@ ADDED_AFTER_MOVE = {
     # launcher-adjustments 7.4: the Bluetooth pairings on the card and requests (lume-net)
     "usr/libexec/lume/btd",
     "etc/init.d/lume-btd",
+    # launcher-adjustments 6.4: the guide of the card's network folder (lume-net)
+    "usr/share/lume/LEIA-ME-rede.txt",
     # launcher-adjustments 14.2: the Lume Brands image theme (lume-launcher-data)
     "usr/share/lume/themes/lume-marcas/theme.toml",
     # device-fixes 7.2: the volume scale of the shell services (lume-audio: mixer, jack)
