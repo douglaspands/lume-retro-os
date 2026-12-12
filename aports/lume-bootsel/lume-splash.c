@@ -27,7 +27,8 @@
  *     Only this boot: the next one opens the splash again.
  *   - The launcher has drawn when a CRTC of the card shows a framebuffer other than the
  *     fbdev one: the splash leaves the picture on the screen until then (no black between
- *     the two), puts tty1 back in KD_TEXT and ends.
+ *     the two) and ends, tty1 left in KD_GRAPHICS (KD_TEXT under a DRM master gives the
+ *     screen back to the fbdev console, see leave()).
  *
  * This program never writes to the kernel log: the boot log has the same lines with and
  * without the splash. Its own messages go to stderr (the serial console).
@@ -566,12 +567,18 @@ static void to_console(const char *why, const char *pin_text)
 	pin_line(pin_text);
 }
 
-static void leave(const char *why)
+/* `text`: put tty1 back in KD_TEXT. Never once the launcher has drawn: KD_TEXT makes the
+ * kernel restore the fbdev picture by force (drm_fb_helper set_par), over the DRM master's;
+ * the fbdev framebuffer (XR24) goes back on the primary plane and every page flip of the
+ * launcher (AR24) is refused for the format change, so the screen keeps the splash (GA36,
+ * boot 331, 2026-12-12). tty1 then stays in KD_GRAPHICS behind the launcher. */
+static void leave(const char *why, int text)
 {
 	if (mode == SPLASH && graphics) {
 		/* the boot text stays out of later screens: the console is empty behind the launcher */
 		tty_write("\033[2J\033[H", 7);
-		kd_mode(KD_TEXT);
+		if (text)
+			kd_mode(KD_TEXT);
 	}
 	say("%s", why);
 	exit(0);
@@ -989,11 +996,11 @@ int main(int argc, char **argv)
 			to_console("services still starting", NULL);
 		if (t_step4 >= 0) {
 			if (launcher_drew())
-				leave("the launcher has drawn: done");
+				leave("the launcher has drawn: done", 0);
 			if (ncrtc_start < 0 && now - t_step4 >= NO_DRM_MS)
-				leave("frontend started, no card to ask: done");
+				leave("frontend started, no card to ask: done", 1);
 			if (now - t_step4 >= LAUNCHER_MAX_MS)
-				leave("the launcher did not draw in time: done");
+				leave("the launcher did not draw in time: done", 1);
 		}
 	}
 }
