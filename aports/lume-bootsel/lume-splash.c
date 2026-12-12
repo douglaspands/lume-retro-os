@@ -332,7 +332,8 @@ static unsigned rbox(int px, int py, float x, float y, float w, float h, float r
 static void draw_step(void)
 {
 	uint32_t track = blend(SA_BG, SA_MUTED, 77);
-	int filled = SA_BAR_W * (step - 1) / SA_STEPS, x, y;
+	/* the bar follows the number: step k of 4 fills k/4, 4/4 is full (task 16.6) */
+	int filled = SA_BAR_W * step / SA_STEPS, x, y;
 	float r = SA_BAR_H / 2.0f;
 
 	if (!fb.drawn)
@@ -578,6 +579,12 @@ static void to_console(const char *why, const char *pin_text)
  * boot 331, 2026-12-12). tty1 then stays in KD_GRAPHICS behind the launcher. */
 static void leave(const char *why, int text)
 {
+	/* the fbdev picture back to the bare background (task 16.6): the kernel shows that buffer
+	 * again whenever no DRM master holds the screen, and at the end of a power off (lume-menu
+	 * killed by the shutdown) the GA36 showed the old "Opening the launcher 4/4" over the power
+	 * screen. The launcher is on the screen by now (or the console takes it): nobody sees this. */
+	if (fb.mem && fb.drawn)
+		fill(-fb.ox, -fb.oy, (int)fb.w, (int)fb.h, SA_BG);
 	if (mode == SPLASH && graphics) {
 		/* the boot text stays out of later screens: the console is empty behind the launcher */
 		tty_write("\033[2J\033[H", 7);

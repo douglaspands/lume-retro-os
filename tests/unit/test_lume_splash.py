@@ -184,18 +184,23 @@ def test_no_r2_stays_until_the_launcher_draws(boot):
     b.wait_for(r"^lume-splash: drawn \(640x480, 32 bits, step 1\) in \d+ ms, \d+ ms after the start$")
     assert b.said(r"tty1: graphics")
     assert b.pixel(2, 2) == BG and b.pixel(637, 477) == BG
-    assert bar_at(b, 0.1) == TRACK, "step 1: nothing done yet"
+    # the bar follows the number (task 16.6): step k of 4 fills k/4, 4/4 is full
+    assert bar_at(b, 0.1) == ACCENT and bar_at(b, 0.3) == TRACK, "step 1: a quarter"
     b.through_root()
-    assert bar_at(b, 0.1) == ACCENT and bar_at(b, 0.4) == ACCENT and bar_at(b, 0.6) == TRACK  # 2 of 4 done
+    assert b.said(r"step 3$")
+    assert bar_at(b, 0.7) == ACCENT and bar_at(b, 0.8) == TRACK  # 3 of 4
     b.wait_for(r"language pt")
     b.kmsg("lume: frontend started: lume", level=5).wait_for(r"step 4$")
-    assert bar_at(b, 0.7) == ACCENT and bar_at(b, 0.9) == TRACK
+    assert bar_at(b, 0.9) == ACCENT and bar_at(b, 0.99) == ACCENT, "4/4: the bar is full"
     time.sleep(0.3)
     assert b.proc.poll() is None, "it waits for the launcher's first picture"
     b.launcher_draws()
     assert b.finish() == 0
     assert b.said(r"the launcher has drawn: done")
     assert not b.said(r"console:")
+    # task 16.6: the fbdev picture is left bare, so the kernel never shows the old splash again
+    # (end of a power off on the GA36, 2026-12-12)
+    assert bar_at(b, 0.1) == BG and bar_at(b, 0.9) == BG and b.pixel(246, 193) == BG
     # the console behind the launcher is empty, and tty1 stays in graphics mode: KD_TEXT under
     # the launcher's DRM master would give the screen back to the fbdev console (GA36, 2026-12-12)
     assert b.tty().endswith("\x1b[2J\x1b[H")

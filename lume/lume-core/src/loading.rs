@@ -648,7 +648,7 @@ mod tests {
     #[test]
     fn steps_fill_by_the_steps_done_and_name_the_current_one() {
         let l = lines(&Progress::steps(2, 3, "ld_e2"), "pt");
-        assert_eq!(l, Lines { fill: Some(1.0 / 3.0), text: "Gravando no cartão".into(), num: "2/3".into(), bytes: String::new() });
+        assert_eq!(l, Lines { fill: Some(2.0 / 3.0), text: "Gravando no cartão".into(), num: "2/3".into(), bytes: String::new() });
         let mut done = Progress::steps(3, 3, "ld_l3");
         done.state = State::Done;
         assert_eq!(lines(&done, "en").fill, Some(1.0));
@@ -664,18 +664,18 @@ mod tests {
 
     /// Task 16.4 (the user read "0/3" on the GA36): the screen of a game opening, from the
     /// first picture (before lume-run writes anything) to the first frame, is never "0/3":
-    /// the number is the current step k/3 and the bar holds the k-1 steps already done
-    /// (prototype 5.1).
+    /// the number is the current step k/3. Task 16.6 (the user on the GA36, 2026-12-12: the
+    /// bar one step behind the number reads wrong, 3/3 must be full): the bar fills k/3.
     #[test]
-    fn the_load_screen_counts_from_1_of_3_with_the_bar_one_step_behind() {
+    fn the_load_screen_counts_from_1_of_3_with_the_bar_at_the_number() {
         let first = lines(&first("load"), "pt");
-        assert_eq!((first.num.as_str(), first.fill, first.text.as_str()), ("1/3", Some(0.0), "Abrindo o emulador"));
+        assert_eq!((first.num.as_str(), first.fill, first.text.as_str()), ("1/3", Some(1.0 / 3.0), "Abrindo o emulador"));
         for k in 1..=3u32 {
             let key = format!("ld_l{k}");
             for lang in ["en", "pt", "es"] {
                 let l = lines(&Progress::steps(k, 3, &key), lang);
                 assert_eq!(l.num, format!("{k}/3"), "{lang}");
-                assert_eq!(l.fill, Some((k - 1) as f32 / 3.0), "{lang}");
+                assert_eq!(l.fill, Some(k as f32 / 3.0), "{lang}");
                 assert!(!l.num.starts_with('0'));
             }
         }

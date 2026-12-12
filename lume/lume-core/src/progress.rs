@@ -157,14 +157,15 @@ impl Progress {
             && (self.bar != Bar::Bytes || (self.bytes_total > 0 && self.bytes <= self.bytes_total))
     }
 
-    /// Filled fraction of the bar: done is full; steps fill by the steps already done (step 2
-    /// of 3 is 1/3); bytes by the bytes; indeterminate has none.
+    /// Filled fraction of the bar: done is full; steps fill with the number shown (step 2 of
+    /// 3 is 2/3, 3 of 3 is full; the user's decision of 2026-12-12, task 16.6: the bar follows
+    /// the number); bytes by the bytes; indeterminate has none.
     pub fn fraction(&self) -> Option<f32> {
         if self.state == State::Done {
             return Some(1.0);
         }
         match self.bar {
-            Bar::Steps if self.total > 0 => Some(self.step.saturating_sub(1) as f32 / self.total as f32),
+            Bar::Steps if self.total > 0 => Some(self.step.min(self.total) as f32 / self.total as f32),
             Bar::Bytes if self.bytes_total > 0 => Some((self.bytes as f64 / self.bytes_total as f64) as f32),
             _ => None,
         }
@@ -507,9 +508,10 @@ mod tests {
     }
 
     #[test]
-    fn fraction_counts_the_steps_already_done() {
-        assert_eq!(Progress::steps(1, 3, "ld_l1").fraction(), Some(0.0));
-        assert_eq!(Progress::steps(2, 4, "ld_b2").fraction(), Some(0.25));
+    fn fraction_follows_the_number_shown() {
+        assert_eq!(Progress::steps(1, 3, "ld_l1").fraction(), Some(1.0 / 3.0));
+        assert_eq!(Progress::steps(2, 4, "ld_b2").fraction(), Some(0.5));
+        assert_eq!(Progress::steps(3, 3, "ld_p3").fraction(), Some(1.0), "3/3 is a full bar");
         let mut done = Progress::steps(3, 3, "ld_l3");
         done.state = State::Done;
         assert_eq!(done.fraction(), Some(1.0));

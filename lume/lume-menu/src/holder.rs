@@ -117,6 +117,34 @@ pub fn fresh(p: &Progress, since_cs: u64) -> bool {
 /// How often the screen is looked at.
 const LOOK: Duration = Duration::from_millis(100);
 
+/// The power screen copied into the fbdev buffer as well (task 16.6). At the end of a power off
+/// the shutdown kills this process; with no DRM master left, the kernel shows the fbdev buffer
+/// again, which held the boot splash ("Opening the launcher 4/4" over the power screen, GA36,
+/// 2026-12-12). With our picture there, the last thing on the screen is our last step. `sys` is
+/// the fbdev's sysfs folder (virtual_size, bits_per_pixel, stride, pan), `dev` its device; only
+/// a 32-bit buffer as wide and as tall as the frame (XRGB8888 both) is written.
+pub fn mirror_fbdev(sys: &std::path::Path, dev: &std::path::Path, frame: &[u8], w: usize, h: usize) -> Result<(), String> {
+    use std::os::unix::fs::FileExt;
+    let read = |f: &str| std::fs::read_to_string(sys.join(f)).map(|s| s.trim().to_string()).map_err(|e| format!("{f}: {e}"));
+    let pair = |s: String| -> Option<(usize, usize)> {
+        let (a, b) = s.split_once(',')?;
+        Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+    };
+    let (vw, vh) = pair(read("virtual_size")?).ok_or("virtual_size: not W,H")?;
+    let bpp: usize = read("bits_per_pixel")?.parse().map_err(|_| "bits_per_pixel: not a number")?;
+    let stride: usize = read("stride")?.parse().map_err(|_| "stride: not a number")?;
+    let (px, py) = read("pan").ok().and_then(pair).unwrap_or((0, 0));
+    if bpp != 32 || vw < px + w || vh < py + h || stride < vw * 4 {
+        return Err(format!("{vw}x{vh} at {px},{py}, {bpp} bits: not the frame's {w}x{h} XRGB8888"));
+    }
+    let f = std::fs::OpenOptions::new().write(true).open(dev).map_err(|e| format!("{}: {e}", dev.display()))?;
+    for y in 0..h {
+        let at = ((py + y) * stride + px * 4) as u64;
+        f.write_all_at(&frame[y * w * 4..(y + 1) * w * 4], at).map_err(|e| format!("write: {e}"))?;
+    }
+    Ok(())
+}
+
 fn say(s: &str) {
     use std::io::Write;
     let mut out = std::io::stdout().lock();
@@ -236,10 +264,19 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
             px[y * pitch..y * pitch + w * 4].copy_from_slice(&frame[y * w * 4..(y + 1) * w * 4]);
         }
     };
+    // the power screen also into the fbdev buffer (task 16.6): what the kernel shows at the end
+    let mirror = |frame: &[u8]| {
+        if kind == Kind::Power {
+            if let Err(e) = mirror_fbdev(std::path::Path::new("/sys/class/graphics/fb0"), std::path::Path::new("/dev/fb0"), frame, w, h) {
+                eprintln!("lume-menu: loading power: fbdev not written: {e}");
+            }
+        }
+    };
     copy(&mut h_, &frame);
     if let Err(e) = h_.show() {
         return fail(&e);
     }
+    mirror(&frame);
     say("loading ok");
     eprintln!(
         "lume-menu: loading {} shown in {} ms (card and buffer {card_ms} ms, fonts {fonts_ms} ms)",
@@ -268,6 +305,7 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
             let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
             crate::loading::paint_bar(&mut img, &fonts, &colors, &l, &lines, loading::indet_phase(indet_since.elapsed()));
             copy(&mut h_, &frame);
+            mirror(&frame);
         }
         match next(kind, h_.look(), h_.owner_alive()) {
             Next::Stay => {}
@@ -346,6 +384,38 @@ mod tests {
         crate::loading::paint(&mut img, &f, &Colors::default(), &screen, &loading::lines(&loading::first("load"), "en"), "en", 0.0, None);
         let paint_ms = t.elapsed().as_secs_f32() * 1000.0;
         eprintln!("faces: 3 one after the other {serial_ms:.1} ms, 3 in parallel {all_ms:.1} ms, 2 in parallel {two_ms:.1} ms; first paint {paint_ms:.1} ms");
+    }
+
+    /// Task 16.6: the power screen lands in the fbdev buffer at its pan and stride; a buffer of
+    /// another shape is left alone.
+    #[test]
+    fn the_power_screen_is_mirrored_into_the_fbdev_buffer() {
+        let d = std::env::temp_dir().join(format!("lume-menu-fbdev-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let put = |f: &str, s: &str| std::fs::write(d.join(f), s).unwrap();
+        // a 4x2 virtual buffer, stride 20 (4 bytes of padding a row), panned to row 1
+        put("virtual_size", "4,3\n");
+        put("bits_per_pixel", "32\n");
+        put("stride", "20\n");
+        put("pan", "0,1\n");
+        let dev = d.join("fb0");
+        std::fs::write(&dev, vec![0u8; 60]).unwrap();
+        let frame: Vec<u8> = (1..=32).collect();
+        mirror_fbdev(&d, &dev, &frame, 4, 2).unwrap();
+        let got = std::fs::read(&dev).unwrap();
+        assert_eq!(&got[..20], &[0u8; 20], "row 0 is above the pan");
+        assert_eq!(&got[20..36], &frame[..16]);
+        assert_eq!(&got[36..40], &[0u8; 4], "the padding is kept");
+        assert_eq!(&got[40..56], &frame[16..]);
+        // 16 bits or a smaller buffer: an error, nothing written
+        put("bits_per_pixel", "16\n");
+        std::fs::write(&dev, vec![0u8; 60]).unwrap();
+        assert!(mirror_fbdev(&d, &dev, &frame, 4, 2).is_err());
+        assert_eq!(std::fs::read(&dev).unwrap(), vec![0u8; 60]);
+        put("bits_per_pixel", "32\n");
+        assert!(mirror_fbdev(&d, &dev, &frame, 5, 2).is_err());
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]

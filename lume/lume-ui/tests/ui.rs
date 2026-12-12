@@ -3568,7 +3568,7 @@ fn long_tasks_cover_the_launcher_with_the_ruler_of_5_1_in_the_three_themes() {
             let accent = a.theme.color("accent");
             let fills: Vec<&(Rect, lume_ui::canvas::Color)> = cv.fills.iter().filter(|(r, col)| *col == accent && r.y == 218).collect();
             match task {
-                "fsck" => assert_eq!(fills[0].0.w, 128, "1 of 3 steps done"),
+                "fsck" => assert_eq!(fills[0].0.w, 256, "2 of 3: the bar follows the number (16.6)"),
                 "push" => assert_eq!(fills[0].0.w, 192, "half the bytes"),
                 "trim" => assert!(fills.len() <= 1 && a.wait().is_some_and(|d| d <= Duration::from_millis(33)), "the segment moves at 30 fps"),
                 _ => {}
