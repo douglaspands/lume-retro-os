@@ -982,8 +982,9 @@ o shell dá as mesmas posições e a mesma conversão do C. Quem usa o formato s
 
 **Pacotes.** `bluez-alsa`, `bluez-alsa-openrc` e `bluez-alsa-utils` (Alpine v3.24, versão
 4.3.1), sem PulseAudio nem PipeWire. O `bluealsa` e o serviço `lume-btaudio` (`lume-audio`)
-sobem **sob demanda**, junto com o Bluetooth (o painel da 7.3); nenhum dos dois está num
-runlevel, nada novo no caminho do boot. Um fone por vez: o painel desconecta o anterior, e o
+sobem **sob demanda**: o `lume-btd` (7.4, "Pedidos de Bluetooth") os sobe antes de um fone
+conectar (pareamento, conexão ou a reconexão do último fone) e os para quando o Bluetooth é
+desligado; nenhum dos dois está num runlevel, nada novo no caminho do boot. Um fone por vez: o painel desconecta o anterior, e o
 `btaudio` segue sempre o último fone que apareceu.
 
 **Como o som troca de saída sem reiniciar o jogo.** O RetroArch abre sempre o dispositivo
@@ -1103,6 +1104,8 @@ por ninguém; saíram (um arquivo antigo com eles continua carregando, os campos
 |---|---|
 | `ROMS/system/lume/settings.toml` | idioma, tema e as opções de Tela (o volume e o brilho não ficam aqui: ver "Volume por saída" e "Brilho salvo") |
 | `ROMS/system/display/brightness` | o brilho salvo (ver "Brilho salvo") |
+| `ROMS/system/network/` | as redes Wi-Fi salvas e o estado do rádio (ver "Pedidos de Wi-Fi") |
+| `ROMS/system/bluetooth/` | os pareamentos do Bluetooth, o estado ligado/desligado e o último fone (ver "Pedidos de Bluetooth") |
 | `ROMS/system/lume/themes/` | seus temas (`<id>/theme.toml`) e logos dos consoles (`<id>/icons/<sistema>.png`); o `LEIA-ME.txt` da pasta explica o formato |
 | `ROMS/system/lume/systems/<id>.toml` | opções do console |
 | `ROMS/system/lume/games/<id>.toml` | opções de cada jogo (só o que difere) |
@@ -1272,6 +1275,119 @@ de tela); nenhum outro programa deve montar esses arquivos à mão.
   (`wifi::in_thread`), nunca no laço da tela.
 
 Eventos na categoria `wifi` (ver `docs/LOGS.md`), sem senha e sem nome de rede.
+
+## Pedidos de Bluetooth (interface congelada, change `launcher-adjustments`, 7.4)
+
+O BlueZ guarda os pareamentos em `/var/lib/bluetooth`, na camada em RAM da raiz: eles sumiam no
+reboot, como as redes Wi-Fi antes do `lume-netd`. O serviço root `lume-btd` guarda os
+pareamentos no cartão, os repõe antes de o `bluetoothd` subir, reconecta o último fone e os
+controles pareados, e atende verbos fixos, no mesmo molde do `lume-netd`. O módulo
+`lume-core::bluetooth` faz tudo isto (`Client`, que implementa o trait `Bluetooth`: `status`,
+`set_on`, `paired`, `scan`, `pair_first`, `pair`, `job`, `cancel`, `connect`, `disconnect`,
+`forget`, `forget_all`, `reconnect`, `reconnect_status`; `wait_job`, que acompanha um trabalho
+numa thread com tempo limite e cancelamento; e `Fake`, o backend simulado para os testes de
+tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
+
+- **Serviço:** `lume-btd` (`/usr/libexec/lume/btd`), só nos consoles, depois do `frontend` e
+  **antes do `bluetooth`**: o `start_pre` repõe os pareamentos do cartão em
+  `/var/lib/bluetooth` (cópia de arquivos, sem esperar nada), e o `bluetoothd` sobe depois e os
+  lê. Nada no caminho do boot (o `bluetooth` já era "depois do frontend", P-58). Em seguida o
+  serviço espera o `bluetoothd` responder (só se houver adaptador em
+  `/sys/class/bluetooth`; sem dongle não espera nada), aplica a energia guardada no cartão
+  (desligado continua desligado) e, ligado, começa a reconexão; depois espera em `inotifyd`
+  (sem laço, sem CPU parado).
+- **Pasta:** `/run/lume/bt/`, `root:game` e modo `0770`; sem ela o cliente devolve
+  `NoService`. O serviço a apaga ao parar.
+- **Pedido:** `req.<id>` (`id` de 1 a 20 dígitos), temporário oculto de modo `0600`
+  renomeado, até 256 bytes, linhas `<chave> <valor>`; conferido como no `lume-netd` (movido para
+  `/run/lume/bt-work/`, só do root, antes de ser lido):
+
+| Linha | Quando |
+|---|---|
+| `verb <verbo>` | sempre: `status`, `on`, `off`, `paired`, `scan`, `pair-first`, `pair`, `cancel`, `connect`, `disconnect`, `forget`, `forget-all`, `reconnect`, `save` |
+| `mac <endereço>` | `pair`, `connect`, `disconnect` e `forget`: `AA:BB:CC:DD:EE:FF`, hexadecimal maiúsculo |
+| `kind <tipo>` | só `pair-first`: `headset` (fone, headset ou caixa de som, A2DP) ou `controller` (controle ou joystick) |
+
+- **Resposta:** `reply.<id>`, primeira linha `ok` ou `fail <motivo>`; depois as linhas de dados.
+  Os nomes dos aparelhos vão sempre em hexadecimal (até 64 bytes), nunca como texto livre.
+
+| Verbo | Efeito e linhas depois do `ok` |
+|---|---|
+| `status` | `power on\|off`, `adapter <endereço>` (ou `adapter -` sem dongle) e, se houver, `headset <endereço>` (o último fone) |
+| `on`, `off` | liga ou desliga o adaptador e grava no cartão; `on` começa a reconexão; `off` para o trabalho em andamento, a reconexão e a saída de som do fone (`lume-btaudio`) |
+| `paired` | `dev <endereço> <tipo> <conectado 0\|1> <nome hex>`, um por aparelho pareado; `<tipo>` é `headset`, `controller` ou `other` |
+| `scan` | começa a busca de 15 s (um trabalho): `job <id>` |
+| `pair-first` | começa "parear o primeiro deste tipo" (um trabalho): `job <id>` |
+| `pair` | começa parear, confiar e conectar um aparelho escolhido na lista (um trabalho): `job <id>` |
+| `cancel` | para o trabalho em andamento e desfaz um pareamento pela metade; sem trabalho, a linha `idle` |
+| `connect`, `disconnect` | um aparelho pareado; conectar um fone desconecta o outro (uma saída de som por vez) e o torna o último fone |
+| `forget` | tira o aparelho do BlueZ e do cartão |
+| `forget-all` | tira todos os aparelhos do BlueZ e todos os pareamentos do cartão (de qualquer adaptador), e esquece o último fone |
+| `reconnect` | começa a reconexão de novo |
+| `save` | grava no cartão os pareamentos do BlueZ (os verbos acima já gravam sozinhos): `saved <n>` |
+
+| Motivo do `fail` | Significado |
+|---|---|
+| `off` | o Bluetooth está desligado (`scan`, `pair-first`, `pair`, `reconnect`) |
+| `noadapter` | sem dongle Bluetooth |
+| `power failed` | o adaptador não mudou de estado |
+| `not paired`, `not connected`, `still connected` | `connect` de aparelho não pareado ou que não conectou; `disconnect` que não desconectou |
+| `card not written` | `forget` ou `save` sem conseguir gravar no cartão |
+| os da conferência | `not a regular file`, `not owned by game`, `too large`, `bad line`, `unknown field`, `field twice`, `unknown verb`, `unexpected field`, `bad mac`, `bad kind` |
+
+- **Trabalhos** (`scan`, `pair-first`, `pair`): um por vez (um novo cancela o anterior, como
+  "Parear fone" para a busca do painel), num grupo de processos próprio, para que o `cancel`
+  pare o `bluetoothctl` junto. O progresso fica em `/run/lume/bt/job` (escrito inteiro e
+  renomeado, `0640` do grupo `game`):
+
+| Linha | Conteúdo |
+|---|---|
+| `id <id>` | o `id` do pedido que começou o trabalho |
+| `what <trabalho>` | `scan`, `pair-first headset`, `pair-first controller` ou `pair <endereço>` |
+| `state <estado>` | `starting`, `searching`, `pairing`, `connecting`, e no fim `done`, `nothing` (15 s sem aparelho daquele tipo), `fail pair`, `fail connect` ou `cancelled` |
+| `left <s>` | os segundos que faltam da busca, enquanto `searching` |
+| `device <endereço> <tipo> <nome hex>` | o aparelho sendo pareado |
+| `found <endereço> <tipo> <nome hex>` | (`scan`) um por aparelho achado e não pareado: fones primeiro, depois controles, depois o resto |
+
+  "Parear o primeiro": descoberta de 15 s; a cada segundo o serviço olha os aparelhos que a
+  descoberta viu (com RSSI desta descoberta) e que não estão pareados, e o primeiro **do tipo
+  pedido** é escolhido; um do outro tipo é ignorado. O tipo vem do ícone que o BlueZ deriva da
+  classe ou da aparência LE (`audio-*` fone, `input-gaming` controle), depois do UUID Audio Sink
+  (`0000110b`), depois da própria classe do aparelho (classe maior 4 = áudio; classe maior 5
+  com subclasse joystick ou gamepad = controle). Escolhido, a descoberta para (o BlueZ pareia
+  melhor sem ela) e vêm `pair` (agente `NoInputNoOutput`), `trust` e `connect`; antes de um fone,
+  o serviço sobe o `lume-btaudio` (e com ele o `bluealsa`, sem o qual o BlueZ não tem perfil A2DP
+  para conectar). Se o pareamento ou a conexão falhar, ou se vier um `cancel` no meio, o
+  aparelho é removido (`remove`): nada fica pareado pela metade.
+- **Reconexão:** ao subir (com o Bluetooth ligado), a cada `on` e no `reconnect`: o último fone
+  primeiro (um fone por vez), depois os controles pareados; quem já está conectado fica como
+  está. O estado fica em `/run/lume/bt/reconnect`: uma linha `device <endereço> <tipo>
+  reconnecting|connected|failed` por aparelho (as linhas "Reconectando…" do painel; `failed`
+  volta a linha a ficar sem estado) e `state running|done`.
+- **No cartão:** `ROMS/system/bluetooth/<adaptador>/<aparelho>/info`, o arquivo do BlueZ de cada
+  aparelho pareado (com a chave do pareamento), com `_` no lugar de `:` nos nomes das pastas (o
+  exFAT não aceita `:`), gravado depois de cada pareamento e esquecimento (só os arquivos que
+  mudaram); e `ROMS/system/bluetooth/state`, com `power on|off` (gravado no `on`/`off`) e
+  `headset <endereço>` (o último fone, gravado quando um fone conecta). Os pareamentos de outro adaptador (outro dongle) ficam no
+  cartão até um "Esquecer todos". O cartão é exFAT: quem tem o cartão lê as chaves, como as
+  senhas do Wi-Fi (mesma decisão do usuário de 2026-12-01). A reposição aceita só pastas com
+  endereço válido, arquivos comuns (sem link) de até 16 KiB que tenham uma chave, e só as linhas
+  na forma do BlueZ (`[Seção]` ou `Chave=valor`), em arquivos root `0600`; o resto é ignorado e
+  contado no log.
+- **Tempo:** o serviço atende um pedido por vez; os trabalhos e a reconexão correm em segundo
+  plano, então o `cancel` é atendido na hora. O cliente espera 10 s pelos verbos rápidos e 30 s
+  por `connect` e `forget-all`; o painel acompanha o trabalho lendo `job` (um arquivo pequeno)
+  ou com `wait_job` numa thread, nunca no laço da tela. O painel (7.3) chama `scan` ao abrir e
+  depois de `set_on(true)` (a busca começa sozinha, recomendações 2 e 3 da 7.1).
+
+Eventos na categoria `bluetooth` (ver `docs/LOGS.md`), sem chave, sem endereço e sem nome.
+
+**O que só o aparelho prova (J1).** Os testes do PC usam um `bluetoothctl` falso
+(`tests/net/test_btd.sh`) e o `Fake` do `lume-core`. Ficam para o aparelho: o `bluetoothctl`
+do Alpine em modo de comando com `--timeout` (sai ao terminar `pair`, `connect`, `info`; `scan on`
+mantém a descoberta até o tempo acabar ou o processo morrer) e o `--agent NoInputNoOutput`; o
+`Icon` e o `RSSI` do `info` de um fone e de um controle reais; e a prova da tarefa: parear um
+fone, reiniciar, e o fone voltar sozinho.
 
 ## Protocolo do progresso (para quem programa; formato congelado, `launcher-adjustments` 5.2)
 

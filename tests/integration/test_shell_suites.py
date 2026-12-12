@@ -28,6 +28,7 @@ pytestmark = pytest.mark.skipif(shutil.which("podman") is None, reason="sem podm
     "tests/session/test_session.sh",      # lume-launcher 6.1
     "tests/net/test_ssh_wifi.sh",         # lume-launcher 12.5, game-governor 7.2
     "tests/net/test_netd.sh",             # launcher-adjustments 6.2
+    "tests/net/test_btd.sh",              # launcher-adjustments 7.4
     "tests/saves/test_persist.sh",        # game-governor 7.2
     "tests/saves/test_savesync.sh",       # game-governor 7.2
     "tests/saves/test_bios_seed.sh",      # psp-n64-portmaster 2.5

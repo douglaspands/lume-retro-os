@@ -1,0 +1,34 @@
+#!/sbin/openrc-run
+# Bluetooth pairings on the card and the launcher's Bluetooth requests (launcher-adjustments
+# 7.4): puts the pairings saved on the card back into /var/lib/bluetooth before bluetoothd
+# starts (start_pre), then applies the power state of the card, reconnects the last headset
+# and the paired controllers, and serves the requests of lume-ui in /run/lume/bt/, waiting in
+# inotifyd (no loop, no CPU while idle). After the frontend, as bluetooth itself: nothing on
+# the boot path. Enabled on the consoles only (rootfs/configure.sh). See /usr/libexec/lume/btd.
+
+description="Bluetooth pairings on the card and the launcher's Bluetooth requests"
+command=/usr/libexec/lume/btd
+command_args=run
+command_background=yes
+pidfile=/run/lume-btd.pid
+
+depend() {
+	need localmount
+	after frontend lume-persist
+	before bluetooth
+}
+
+start_pre() {
+	/usr/libexec/lume/btd restore
+	return 0
+}
+
+stop_post() {
+	# the jobs and the reconnection run in their own process groups
+	for f in /run/lume/bt-work/job.pid /run/lume/bt-work/reconnect.pid; do
+		[ -f "$f" ] && read -r pid < "$f" && kill -TERM "-$pid" 2>/dev/null
+	done
+	# no folder: a request written now finds no service instead of waiting for its timeout
+	rm -rf /run/lume/bt /run/lume/bt-work
+	return 0
+}

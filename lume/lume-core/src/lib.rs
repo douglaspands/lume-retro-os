@@ -5,6 +5,7 @@
 //! share.
 
 pub mod atomic;
+pub mod bluetooth;
 pub mod cardreq;
 pub mod catalog;
 pub mod clock;

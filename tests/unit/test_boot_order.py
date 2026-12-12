@@ -23,7 +23,7 @@ PACKAGED = {
 
 # What no game uses: started after the frontend
 LATE = ("bluetooth", "networkmanager", "lume-playlists", "lume-index", "lume-card",
-        "lume-sleep", "lume-netd")
+        "lume-sleep", "lume-netd", "lume-btd")
 # What a game, the cable or the screen before the game uses: started before the frontend
 EARLY = ("seatd", "alsa", "lume-mixer", "lume-jack", "lume-persist", "lume-logd",
          "lume-usb", "lume-savesync", "lume-hostshare", "lume-input", "lume-hwsummary")
@@ -148,6 +148,14 @@ def test_packaged_services_get_the_order_from_conf_d():
     for name in ("networkmanager", "bluetooth"):
         assert not init_script(name), name
         assert re.search(r'^rc_after="frontend"$', (REPO_ROOT / "aports/lume-net/files/etc/conf.d" / name).read_text(), re.M), name
+
+
+def test_bluetooth_pairings_are_restored_before_bluetoothd():
+    # launcher-adjustments 7.4: lume-btd puts the pairings of the card back in its start_pre,
+    # so bluetoothd must start after it (and both after the frontend)
+    assert reaches(EDGES, "lume-btd", "bluetooth")
+    assert not reaches(EDGES, "bluetooth", "lume-btd")
+    assert re.search(r"^ga36\|r36s\) add lume-btd default ;;$", CONFIGURE, re.M)
 
 
 def test_hardware_snapshot_is_taken_after_the_frontend():
