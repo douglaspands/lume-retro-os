@@ -33,8 +33,43 @@ def test_measure_gives_fps_and_thread_cpu():
     b = pb.parse_sample(_sample(130.0, 1900, 1850, 3290, vulkan=2))
     m = pb.measure(a, b)
     assert m == {"alive": True, "seconds": 30.0, "fps": 30.0, "emu_cpu": 45.0,
-                 "render_cpu": 83.0, "vulkan_driver": True, "cpu_khz": 1296000,
-                 "gpu_hz": 480000000}
+                 "render_cpu": 83.0, "vulkan_driver": True, "renderer": "gl",
+                 "cpu_khz": 1296000, "gpu_hz": 480000000}
+
+
+def test_the_renderer_is_told_by_the_vulkan_render_thread_not_the_mapped_driver():
+    """PPSSPP maps libvulkan at every start to test it (2026-12-13): only VulkanRenderMan says
+    the Vulkan backend draws."""
+    assert pb.renderer({"PPSSPPSDL": 1, "EmuThread": 2}) == "gl"
+    assert pb.renderer({"PPSSPPSDL": 1, "VulkanRenderMan": 3}) == "vulkan"
+
+
+def test_parse_sets():
+    assert pb.parse_sets(["SoftwareSkinning=False", " HardwareTessellation = True"]) == {
+        "SoftwareSkinning": "False", "HardwareTessellation": "True"}
+    import pytest
+
+    for bad in ("NoEquals", "bad key=1", "=1"):
+        with pytest.raises(ValueError):
+            pb.parse_sets([bad])
+
+
+def test_the_overlay_keeps_the_backend_of_the_ini_and_stays_valid_sh(tmp_path):
+    """On a copy of the real ppsspp-run: the line that sets GraphicsBackend from the board becomes
+    `:`, nothing else changes, and the script still parses."""
+    from pathlib import Path
+
+    real = Path(__file__).resolve().parents[2] / "aports/lume-games/files/usr/libexec/lume/ppsspp-run"
+    copy = tmp_path / "ppsspp-run"
+    copy.write_text(real.read_text())
+    cmd = (pb.KEEP_BACKEND_COMMAND.split(" && mount --bind")[0]
+           .replace(pb.RUN_SCRIPT, str(real)).replace(pb.RUN_OVERLAY, str(copy))
+           .split(" ; ", 1)[1].replace(f"cp {real} {copy} && ", ""))
+    assert subprocess.run(["sh", "-c", cmd]).returncode == 0
+    before, after = real.read_text().splitlines(), copy.read_text().splitlines()
+    changed = [(a, b) for a, b in zip(before, after) if a != b]
+    assert len(before) == len(after) and len(changed) == 1
+    assert "GraphicsBackend = $backend" in changed[0][0] and changed[0][1].strip().startswith(":")
 
 
 def test_a_game_that_ended_is_not_measured():

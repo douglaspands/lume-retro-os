@@ -121,8 +121,45 @@ def measure(a: dict, b: dict) -> dict:
     return {"alive": True, "seconds": round(dt, 1),
             "fps": round((b["flips"] - a["flips"]) / dt, 1),
             "emu_cpu": threads.get("EmuThread", 0.0), "render_cpu": threads.get("PPSSPPSDL", 0.0),
-            "vulkan_driver": bool(b.get("vulkan")), "cpu_khz": b.get("cpu_khz"),
-            "gpu_hz": b.get("gpu_hz")}
+            "vulkan_driver": bool(b.get("vulkan")), "renderer": renderer(b["threads"]),
+            "cpu_khz": b.get("cpu_khz"), "gpu_hz": b.get("gpu_hz")}
+
+
+def renderer(threads: dict) -> str:
+    """The backend that really draws. A mapped Vulkan driver proves nothing (PPSSPP opens
+    libvulkan at every start to test it, 2026-12-13); its Vulkan backend runs a render thread
+    of its own, VulkanRenderMan (comm, cut to 15 characters)."""
+    return "vulkan" if any(n.startswith("VulkanRenderMan") for n in threads) else "gl"
+
+
+# ppsspp-run sets GraphicsBackend from the board at every start (R36S Vulkan, GA36 OpenGL ES), so
+# the backend this bench writes would never be the one that runs (the 2.15 A/B of 2026-12-12 ran
+# Vulkan on both sides). For the bench, a copy without that line is bind-mounted over it in the
+# console's RAM (the mount goes at the end, or at the next boot).
+RUN_SCRIPT = "/usr/libexec/lume/ppsspp-run"
+RUN_OVERLAY = "/run/ppsspp-run-bench"
+# the line `sed -i "s/^GraphicsBackend = .*/GraphicsBackend = $backend/" ...` becomes `:` (it is
+# the only command of an if; deleting it would leave `then fi`, a syntax error)
+KEEP_BACKEND_COMMAND = (
+    f"grep -q ' {RUN_SCRIPT} ' /proc/mounts && umount {RUN_SCRIPT} ; "
+    f"cp {RUN_SCRIPT} {RUN_OVERLAY} && "
+    "sed -i 's|^.*sed -i \"s/^GraphicsBackend = .*$|\t: # lume bench: the backend of ppsspp.ini|' "
+    f"{RUN_OVERLAY} && "
+    f"! grep -q 'GraphicsBackend = .backend' {RUN_OVERLAY} && sh -n {RUN_OVERLAY} && "
+    f"mount --bind {RUN_OVERLAY} {RUN_SCRIPT}")
+RESTORE_BACKEND_COMMAND = (f"grep -q ' {RUN_SCRIPT} ' /proc/mounts && umount {RUN_SCRIPT} ; "
+                           f"rm -f {RUN_OVERLAY} ; true")
+
+
+def parse_sets(sets: list[str]) -> dict[str, str]:
+    """`--set Key=Value` items: [Graphics] keys of ppsspp.ini (letters and digits only)."""
+    out = {}
+    for s in sets:
+        k, sep, v = s.partition("=")
+        if not sep or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", k.strip()) or "\n" in v:
+            raise ValueError(f"bad --set {s!r}: Key=Value")
+        out[k.strip()] = v.strip()
+    return out
 
 
 def open_script(position: int, load_after: float | None = None) -> str:
@@ -193,7 +230,8 @@ def press_times(press_for: float, every: float) -> int:
 
 def run_one(host: str, position: int, backend: str, warmup: float, window: float,
             script: Path, build: str | None = None, load_after: float | None = None,
-            press: str = "", press_for: float = 0, press_every: float = 5) -> dict:
+            press: str = "", press_for: float = 0, press_every: float = 5,
+            extra: dict[str, str] | None = None) -> dict:
     from lume_tool.dev import GAP_MS, HOLD_MS, cmd_keys
     from lume_tool.dev_run import cmd_run
 
@@ -201,7 +239,7 @@ def run_one(host: str, position: int, backend: str, warmup: float, window: float
     if build is not None:
         run_capture(host, select_build_command(build))
     _write_remote(host, INI, set_ini_keys(run_capture(host, f"cat '{INI}'"),
-                                          bench_settings(backend)))
+                                          {**bench_settings(backend), **(extra or {})}))
     script.write_text(open_script(position, load_after))
     if cmd_run(host, str(script), None) != 0:
         return {"alive": False, "error": "the game did not open"}
@@ -215,8 +253,8 @@ def run_one(host: str, position: int, backend: str, warmup: float, window: float
     time.sleep(window)
     b = parse_sample(run_capture(host, SAMPLE_COMMAND))
     m = measure(a, b)
-    if backend == "vulkan" and m.get("alive") and not m["vulkan_driver"]:
-        m["note"] = "Vulkan asked, no Vulkan driver mapped: PPSSPP fell back to OpenGL ES"
+    if m.get("alive") and m["renderer"] != backend:
+        m["note"] = f"{backend} asked, {m['renderer']} ran: the run does not count"
     return m
 
 
@@ -254,8 +292,15 @@ def main(argv: list[str] | None = None) -> int:
                     help="a `lume dev keys` press after the start, e.g. k:b (PSP Cross)")
     ap.add_argument("--press-for", type=float, default=0, help="seconds of presses")
     ap.add_argument("--press-every", type=float, default=5, help="seconds between presses")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="a [Graphics] key of ppsspp.ini for every run (repeatable), e.g. "
+                         "SoftwareSkinning=False")
     ap.add_argument("--host", default=CONSOLE_ADDR)
     args = ap.parse_args(argv)
+    try:
+        extra = parse_sets(args.set)
+    except ValueError as e:
+        ap.error(str(e))
     games = [int(g) for g in args.games.split(",")]
     backends = args.backends.split(",")
     if not set(backends) <= set(BACKENDS):
@@ -275,13 +320,14 @@ def main(argv: list[str] | None = None) -> int:
         results = []
         path = out / f"ppsspp-{console}-{time.strftime('%Y%m%d-%H%M%S')}.json"
         try:
+            run_capture(args.host, KEEP_BACKEND_COMMAND)
             for g, b, be in plan(games, builds, backends, args.rounds):
                 print(f"psp#{g} {b or ''} {be}: warm-up {args.warmup:.0f} s, "
                       f"window {args.window:.0f} s", flush=True)
-                results.append({"game": g, "build": b, "backend": be,
+                results.append({"game": g, "build": b, "backend": be, "settings": extra,
                                 "result": run_one(args.host, g, be, args.warmup, args.window,
                                                   script, b, load_after, args.press,
-                                                  args.press_for, args.press_every)})
+                                                  args.press_for, args.press_every, extra)})
                 # after every run, so a bench cut short keeps what it measured
                 path.write_text(json.dumps({"console": console, "warmup": args.warmup,
                                             "window": args.window, "load_state": args.load_state,
@@ -289,8 +335,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(table(results[-1:]).splitlines()[-1], flush=True)
         finally:
             _close_app(args.host)
+            run_capture(args.host, RESTORE_BACKEND_COMMAND)
             run_capture(args.host, f"mv -f '{BACKUP}' '{INI}' && sync")
-            print("PPSSPP settings on the card: put back as they were")
+            print("PPSSPP settings on the card and ppsspp-run: put back as they were")
             if builds[0] is not None:
                 run_capture(args.host, select_build_command(builds[0]))
                 print(f"PPSSPP build on the console: {builds[0]} again")
