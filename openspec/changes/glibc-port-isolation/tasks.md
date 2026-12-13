@@ -25,7 +25,7 @@
 | 2.3 | 2.1 | GA36 | PR | — | 4 |
 | 2.4 | 2.2, 2.3 | — | PR | — | 5 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-13 (1.1 opus, 1.2 sonnet).
 
 **Trilhas e caminho crítico:**
 
