@@ -94,7 +94,7 @@ Caminho crítico: 1.1 → 1.3 → 2.1 → 2.2/2.3 → 2.4.
   - um port de teste em `tests/device/ports/`, que pede à base uma biblioteca que só o Alpine tem (por exemplo, pelo `LD_PRELOAD` do loader da base), sai com a mensagem "cannot open shared object file" no log do frontend e com a linha `ports FAIL glibc library missing: <nome>` no `events.log`, sem SIGSEGV no dmesg;
   - `jq` e `bash` do Alpine rodam dentro do namespace;
   - o tempo até o primeiro quadro do Apotris não piora mais que o ruído.
-- [ ] 2.3 Prova no GA36 (J2), depois do push: as mesmas verificações da 2.2 com os ports glibc armhf que ele tem (Apotris) e o port de teste.
+- [ ] 2.3 (deixada para depois pelo usuário em 2026-12-13, sem emulador: espera o GA36 no cabo. O cartão compartilhado já tem os slots do build 20261213-160520 para o GA36. Para a prova: copiar `tests/device/ports/Glibc Isolation Test.sh` para o cartão e pô-lo no `port.json` do doomengines; tirar os dois depois, porque mudam as posições do GZDoom que o bench usa) Prova no GA36 (J2), depois do push: as mesmas verificações da 2.2 com os ports glibc armhf que ele tem (Apotris) e o port de teste.
 - [ ] 2.4 Fechamento. Na `docs/PENDENCIAS.md`, a P-139 vai para "Concluídas" com esta change. A `psp-n64-portmaster` 4.3 ganha uma nota se algum port precisou de biblioteca nova na base. Verificação: `openspec validate glibc-port-isolation --strict`.
 
 ## Workflow follow-up
