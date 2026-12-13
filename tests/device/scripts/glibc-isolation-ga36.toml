@@ -1,0 +1,54 @@
+description = """glibc-port-isolation 2.3 (GA36): the R36S script (tests/device/scripts/glibc-isolation.toml) \
+adapted to the GA36. The doomengines port is aarch64-only, so port-run would refuse it here: the test port is \
+listed in the apotris port.json (armhf glibc) for the proof. The GA36 has no gzdoom, so the missing-library \
+part does not apply: only the namespace checks, the port ending by itself and nothing left mounted. Setup: copy \
+tests/device/ports/"Glibc Isolation Test.sh" to /storage/roms/ports and add it to the items of \
+ports/apotris/port.json (ports position 2 while it is there); undo both after the proof."""
+consoles = ["ga36"]
+
+[[step]]
+name = "reindex the ports"
+type = "sh"
+command = '''rc-service lume-index restart >/dev/null 2>&1; for i in $(seq 1 30); do strings /storage/system/lume/cache/index/ports.bin 2>/dev/null | grep -q "Glibc Isolation Test.sh" && exit 0; sleep 1; done; exit 1'''
+timeout = 60
+
+[[step]]
+name = "no base mounted before the port"
+type = "sh"
+command = '''rm -f /storage/roms/ports/doomengines/isolation-test.log; ! grep -q lume-glibc /proc/mounts'''
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open the isolation test port"
+type = "open_game"
+system = "ports"
+position = 2
+
+[[step]]
+name = "the port ends by itself"
+type = "sh"
+command = '''for i in $(seq 1 60); do tail -n 3 /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep -q " game .*ports .*end=" && exit 0; sleep 1; done; exit 1'''
+timeout = 90
+
+[[step]]
+name = "it went through lume-glibc"
+type = "sh"
+command = '''grep -a "port-run: glibc port, through lume-glibc" /var/log/frontend.log | tail -n 1 | grep -q .'''
+
+[[step]]
+name = "inside the namespace: Alpine library hidden from glibc, musl still works"
+type = "sh"
+command = '''f=/storage/roms/ports/doomengines/isolation-test.log; cat $f; grep -qx arch=armv7l $f && grep -qx alpine_lib_in_usr_lib=hidden $f && grep -qx alpine_lib_in_copy=visible $f && grep -qx musl_jq=runs $f && grep -qx glibc_preload_alpine_lib=not_found $f'''
+
+[[step]]
+name = "no SIGSEGV"
+type = "sh"
+command = '''! dmesg | tail -n 50 | grep -q segfault'''
+
+[[step]]
+name = "nothing of the namespace left"
+type = "sh"
+command = '''sleep 2; ! grep -q lume-glibc /proc/mounts && ! grep -q lume-musl /proc/mounts && [ ! -e /run/user/1000/lume-port-glibc ]'''

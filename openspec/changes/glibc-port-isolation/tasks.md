@@ -94,7 +94,19 @@ Caminho crítico: 1.1 → 1.3 → 2.1 → 2.2/2.3 → 2.4.
   - um port de teste em `tests/device/ports/`, que pede à base uma biblioteca que só o Alpine tem (por exemplo, pelo `LD_PRELOAD` do loader da base), sai com a mensagem "cannot open shared object file" no log do frontend e com a linha `ports FAIL glibc library missing: <nome>` no `events.log`, sem SIGSEGV no dmesg;
   - `jq` e `bash` do Alpine rodam dentro do namespace;
   - o tempo até o primeiro quadro do Apotris não piora mais que o ruído.
-- [ ] 2.3 (deixada para depois pelo usuário em 2026-12-13, sem emulador: espera o GA36 no cabo. O cartão compartilhado já tem os slots do build 20261213-160520 para o GA36. Para a prova: copiar `tests/device/ports/Glibc Isolation Test.sh` para o cartão e pô-lo no `port.json` do doomengines; tirar os dois depois, porque mudam as posições do GZDoom que o bench usa) Prova no GA36 (J2), depois do push: as mesmas verificações da 2.2 com os ports glibc armhf que ele tem (Apotris) e o port de teste.
+- [x] 2.3 (GA36, 2026-12-13, build 20261213-164435, que já estava no console: o push não tinha nada a enviar.
+  - O doomengines é só aarch64 e o `port-run` o recusaria no GA36, então o port de teste entrou no `port.json` do Apotris (glibc armhf) durante a prova.
+  - `tests/device/scripts/glibc-isolation-ga36.toml` 9/9:
+    - o port passa pelo `lume-glibc`;
+    - a `libjq` do Alpine some do `/usr/lib` do namespace e aparece na cópia;
+    - o `jq` (musl) roda, e o `.path` é `/opt/lume-musl/lib /opt/lume-musl/usr-lib /usr/local/lib`;
+    - o loader glibc armhf não acha a `libjq`;
+    - sem SIGSEGV e nada do namespace fica montado.
+  - Sem a parte da biblioteca que falta: o GA36 não tem gzdoom (só aarch64).
+  - `glibc-port-apotris.toml` 8/8: roda como `game`, base só leitura no namespace dele, nada sobra depois do Fn+Start.
+  - O port de teste e a entrada no `port.json` do Apotris saíram do cartão depois.)
+
+  Prova no GA36 (J2), depois do push: as mesmas verificações da 2.2 com os ports glibc armhf que ele tem (Apotris) e o port de teste.
 - [ ] 2.4 Fechamento. Na `docs/PENDENCIAS.md`, a P-139 vai para "Concluídas" com esta change. A `psp-n64-portmaster` 4.3 ganha uma nota se algum port precisou de biblioteca nova na base. Verificação: `openspec validate glibc-port-isolation --strict`.
 
 ## Workflow follow-up
