@@ -107,7 +107,7 @@ Caminho crítico: 1.1 → 1.3 → 2.1 → 2.2/2.3 → 2.4.
   - O port de teste e a entrada no `port.json` do Apotris saíram do cartão depois.)
 
   Prova no GA36 (J2), depois do push: as mesmas verificações da 2.2 com os ports glibc armhf que ele tem (Apotris) e o port de teste.
-- [ ] 2.4 Fechamento. Na `docs/PENDENCIAS.md`, a P-139 vai para "Concluídas" com esta change. A `psp-n64-portmaster` 4.3 ganha uma nota se algum port precisou de biblioteca nova na base. Verificação: `openspec validate glibc-port-isolation --strict`.
+- [x] 2.4 (2026-12-13: a P-139 foi para "Concluídas" e o texto original para o registro; a `psp-n64-portmaster` 4.3 fica sem nota, porque nenhum port precisou de biblioteca nova na base nas provas 2.2 e 2.3) Fechamento. Na `docs/PENDENCIAS.md`, a P-139 vai para "Concluídas" com esta change. A `psp-n64-portmaster` 4.3 ganha uma nota se algum port precisou de biblioteca nova na base. Verificação: `openspec validate glibc-port-isolation --strict`.
 
 ## Workflow follow-up
 
