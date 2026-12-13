@@ -77,10 +77,12 @@ class Gpu:
     gpu: str                      # what the shim fakes (recorded)
     env: tuple[tuple[str, str], ...]
     metric: str                   # default statistic of `summarize`
+    vk_api: tuple[int, int] | None = None   # the Vulkan version its driver gives (major, minor)
 
 
 GPUS: dict[str, Gpu] = {
-    "r36s": Gpu("r36s", "panfrost", "Mali-G31", (("PAN_GPU_ID", "7093"),), "cycles"),
+    # PanVK on the Mali-G31 (Bifrost v7) gives Vulkan 1.0 (vulkaninfo on the R36S, 2026-12-12)
+    "r36s": Gpu("r36s", "panfrost", "Mali-G31", (("PAN_GPU_ID", "7093"),), "cycles", (1, 0)),
     "ga36": Gpu("ga36", "lima", "Mali-400 (shim: Mali-450, same compiler)", (), "inst"),
 }
 assert set(GPUS) == set(CONSOLES)
@@ -592,12 +594,24 @@ def run_vulkan_replay(tag: str, mesa_dir: Path, gpu: Gpu, folder: Path,
     from lume_tool import jobs
     from lume_tool.container import Container
 
+    from lume_tool import gpu_foz
+
     work = _work(f"shaderdb-vulkan/{gpu.console}")
     for h in databases:
         for ext in (".csv", ".log", ".status"):
             (work / (h + ext)).unlink(missing_ok=True)
+    # the replay copies: the application info's apiVersion capped at what the GPU's driver gives
+    # (fossilize-replay refuses a device below it; the game ran at the driver's version)
+    replay_in = _work(f"shaderdb-vulkan/{gpu.console}-in")
+    for old in replay_in.glob("*.foz"):
+        old.unlink()
+    for h in databases:
+        data = (folder / f"{h}.foz").read_bytes()
+        if gpu.vk_api:
+            data = gpu_foz.cap_api_version(data, gpu_foz.vk_version(*gpu.vk_api))
+        (replay_in / f"{h}.foz").write_bytes(data)
     Container(image=tag, platform="linux/amd64",
-              volumes={mesa_dir: MESA_PREFIX, folder: "/corpus", work: "/out"}).sh(
+              volumes={mesa_dir: MESA_PREFIX, replay_in: "/corpus", work: "/out"}).sh(
         vulkan_replay_script(gpu, databases, jobs.jobs()), check=False)
     ok = True
     for h in databases:

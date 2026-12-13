@@ -207,6 +207,31 @@ def check_strings(obj, field_name: str | None = None, where: str = "foz") -> Non
                        "(it could carry a name)")
 
 
+def vk_version(major: int, minor: int) -> int:
+    """VK_MAKE_API_VERSION(0, major, minor, 0)."""
+    return (major << 22) | (minor << 12)
+
+
+def cap_api_version(data: bytes, highest: int) -> bytes:
+    """The database with the application info's `apiVersion` lowered to `highest` (a packed
+    Vulkan version) when it asks for more. A game may ask for a newer version than the GPU has
+    (PPSSPP on the R36S's PanVK, Vulkan 1.0: the driver runs it at 1.0), but fossilize-replay
+    refuses a device below the recorded version; the replay copy is capped, the corpus file stays
+    as captured. Everything else is written back as read."""
+    _, entries = read_foz(data)
+    out = []
+    for e in entries:
+        if e.tag == 0:
+            doc = _json(e.payload, "application info")
+            info = doc.get("applicationInfo") if isinstance(doc, dict) else None
+            if isinstance(info, dict) and int(info.get("apiVersion", 0)) > highest:
+                info["apiVersion"] = highest
+                e = Entry(e.tag, e.key,
+                          json.dumps(doc, separators=(",", ":"), sort_keys=True).encode())
+        out.append(e)
+    return write_foz(out)
+
+
 def _clean_app_info(payload: bytes) -> bytes:
     doc = _json(payload, "application info")
     if not isinstance(doc, dict) or set(doc) - _APP_INFO_KEYS:

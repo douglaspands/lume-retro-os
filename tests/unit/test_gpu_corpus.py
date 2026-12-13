@@ -331,6 +331,22 @@ def test_foz_sanitize_removes_the_program_name_and_debug_info():
     assert (clean.graphics, clean.compute) == (1, 0)
 
 
+def test_cap_api_version_lowers_only_the_application_info():
+    """The replay copy for a Vulkan 1.0 GPU (PanVK on the Mali-G31): fossilize-replay refuses a
+    device below the recorded apiVersion (4198400 = 1.1), so the copy asks for 1.0; the
+    pipelines, modules and layouts stay byte for byte, and a lower version is left alone."""
+    clean = gf.sanitize(_captured_foz()).data
+    capped = gf.cap_api_version(clean, gf.vk_version(1, 0))
+    before = {(e.tag, e.key): e.payload for e in gf.read_foz(clean)[1]}
+    after = {(e.tag, e.key): e.payload for e in gf.read_foz(capped)[1]}
+    assert before.keys() == after.keys()
+    app_key = next(k for k in before if k[0] == 0)
+    assert json.loads(after[app_key])["applicationInfo"]["apiVersion"] == 1 << 22
+    assert all(before[k] == after[k] for k in before if k[0] != 0)
+    assert gf.cap_api_version(clean, gf.vk_version(1, 3)) == clean
+    assert gf.vk_version(1, 1) == 4198400
+
+
 def test_foz_sanitize_is_deterministic():
     a = gf.sanitize(_captured_foz())
     b = gf.sanitize(_captured_foz(deflate=True, reverse=True))
