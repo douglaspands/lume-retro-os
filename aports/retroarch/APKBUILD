@@ -1,11 +1,14 @@
-# Baseado em community/retroarch do Alpine v3.24 (Bart Ribbers, David Demelier).
-# Variante do Lume Retro OS: só KMS/DRM + EGL + GLES 2, udev e ALSA.
-# Sem X11, Wayland, Qt, SDL2, PulseAudio, FFmpeg e Vulkan. Assets e autoconfiguração
-# de controles entram como pacotes separados em rootfs/packages.txt.
-# pkgrel alto para o repositório local vencer o pacote do Alpine.
+# Based on Alpine v3.24 community/retroarch (Bart Ribbers, David Demelier).
+# Lume Retro OS variant: KMS/DRM + EGL + GLES 2, udev and ALSA; Vulkan only on aarch64 (the
+# R36S's PanVK, lume-gpu 4.16): the khr_display context draws on KMS through VK_KHR_display,
+# with GL as the default video driver (lume-retroarch-cfg); the GA36's Mali-400 has no Vulkan.
+# No X11, Wayland, Qt, SDL2, PulseAudio, FFmpeg, nor glslang (it only compiles user .slang
+# presets and adds megabytes; RetroArch's own Vulkan pipelines are precompiled SPIR-V).
+# Assets and controller autoconfiguration are separate packages in rootfs/packages.txt.
+# High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=123
+pkgrel=124
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -13,6 +16,17 @@ license="GPL-2.0-only"
 depends="libretro-core-info"
 makedepends="linux-headers mesa-dev libdrm-dev zlib-dev alsa-lib-dev eudev-dev
 	freetype-dev"
+case "$CARCH" in
+aarch64)
+	# configure links -lvulkan to turn Vulkan on; the loader comes with the image's slot
+	makedepends="$makedepends vulkan-loader-dev"
+	depends="$depends vulkan-loader"
+	_vulkan="--enable-vulkan --enable-vulkan_display --disable-glslang --disable-builtinglslang"
+	;;
+*)
+	_vulkan="--disable-vulkan"
+	;;
+esac
 source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v$pkgver.tar.gz
 	config.patch
 	0001-quit-shuts-down.patch
@@ -133,7 +147,7 @@ build() {
 		--disable-jack \
 		--disable-oss \
 		--disable-ffmpeg \
-		--disable-vulkan \
+		$_vulkan \
 		--disable-opengl1 \
 		--disable-ssl \
 		--enable-bluetooth \

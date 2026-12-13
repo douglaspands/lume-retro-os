@@ -437,6 +437,39 @@ def test_mesa_dev_subpackage_keeps_dev_files_out_of_the_images(tmp_path, carch):
 
 
 @pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
+def test_retroarch_vulkan_only_on_aarch64(carch):
+    """lume-gpu 4.16: the R36S's RetroArch gets Vulkan (khr_display on KMS) for the PanVK; the
+    GA36 (armv7, Mali-400) and the vm stay GLES only. No glslang either way (megabytes for user
+    .slang presets only)."""
+    path = REPO_ROOT / "aports/retroarch/APKBUILD"
+    out = subprocess.run(["sh", "-c", f'CARCH={carch}; . "{path}"; '
+                                      'printf "%s\\n%s\\n%s\\n" "$_vulkan" "$makedepends" "$depends"'],
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    flags, makedepends, depends = out[0].split(), " ".join(out[1:-1]).split(), out[-1].split()
+    if carch == "aarch64":
+        assert {"--enable-vulkan", "--enable-vulkan_display", "--disable-glslang",
+                "--disable-builtinglslang"} <= set(flags)
+        assert "vulkan-loader-dev" in makedepends and "vulkan-loader" in depends
+    else:
+        assert flags == ["--disable-vulkan"]
+        assert "vulkan-loader-dev" not in makedepends and "vulkan-loader" not in depends
+    assert '$_vulkan \\' in path.read_text() and "--disable-vulkan \\" not in path.read_text()
+
+
+@pytest.mark.parametrize("name", ["libretro-parallel-n64", "libretro-parallel-n64-lume"])
+@pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
+def test_parallel_rdp_only_on_aarch64(name, carch):
+    """lume-gpu 4.17: ParaLLEl-RDP (Vulkan compute) in the R36S's N64 core only; the build line
+    takes HAVE_PARALLEL from the arch's options, never a fixed value."""
+    path = REPO_ROOT / "aports" / name / "APKBUILD"
+    opts = subprocess.run(["sh", "-c", f'CARCH={carch}; . "{path}"; printf "%s" "$_make_opts"'],
+                          capture_output=True, text=True, check=True).stdout.split()
+    assert f"HAVE_PARALLEL={1 if carch == 'aarch64' else 0}" in opts
+    text = path.read_text()
+    assert "HAVE_PARALLEL=0 HAVE_PARALLEL_RSP" not in text and "HAVE_PARALLEL_RSP=0" in text
+
+
+@pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
 def test_mesa_classic_tls_dialect_on_armv7(tmp_path, carch):
     # lume-gpu 3.5: with gnu2 TLS descriptors (R_ARM_TLS_DESC) the GL entry points read a
     # garbage current context on the GA36 and lume-ui died with SIGBUS. Alpine's APKBUILD
@@ -667,12 +700,14 @@ def test_parallel_n64_gles2_without_parallel_rdp(carch, dynarec, cflags):
     # the distro flags first; -marm (and NEON) only on armv7, in C and C++ alike
     for got in (cf, cxxf):
         assert got[:2] == ["-Os", "-fstack-clash-protection"] and got[2:] == cflags
-    # GLES2 (GLideN64 off), no ParaLLEl-RDP (Vulkan) nor ParaLLEl RSP, dynarec named
-    # (the Makefile takes it from uname -m otherwise), the default unix platform (the board
-    # platforms add their own CPU flags)
-    assert {"FORCE_GLES=1", "HAVE_PARALLEL=0", "HAVE_PARALLEL_RSP=0",
+    # GLES2 (GLideN64 off), no ParaLLEl RSP, dynarec named (the Makefile takes it from uname -m
+    # otherwise), the default unix platform (the board platforms add their own CPU flags);
+    # ParaLLEl-RDP (Vulkan) only on aarch64, the R36S (lume-gpu 4.17)
+    parallel = "HAVE_PARALLEL=1" if carch == "aarch64" else "HAVE_PARALLEL=0"
+    assert {"FORCE_GLES=1", parallel, "HAVE_PARALLEL_RSP=0",
             f"WITH_DYNAREC={dynarec}"} <= set(args)
-    assert not [a for a in args if a.startswith(("platform=", "GLES3=", "HAVE_PARALLEL=1",
+    other = "HAVE_PARALLEL=0" if carch == "aarch64" else "HAVE_PARALLEL=1"
+    assert not [a for a in args if a.startswith(("platform=", "GLES3=", other,
                                                  "CFLAGS=", "CXXFLAGS=", "NATIVE_MARCH"))]
     assert ("HAVE_NEON=1" in args) is (carch == "armv7")
     # the upstream commit in the core's version string, not the project's (git rev-parse)

@@ -13,17 +13,20 @@
 # renderers, release and asan-ubsan) had passed on 2026-12-02; the next one only changes the
 # desktop GL path, which this GLES build does not compile. Move it on purpose, measured.
 #
-# Build: GLES2 only (RetroArch here has GLES/EGL/KMS and no Vulkan): FORCE_GLES=1 gives
-# -DHAVE_OPENGLES2 and turns GLideN64 off (it needs GLES3), leaving glN64, Glide64, Rice and
-# Angrylion; HAVE_PARALLEL=0 and HAVE_PARALLEL_RSP=0 leave ParaLLEl-RDP (Vulkan) and the
-# ParaLLEl RSP (x86_64 JIT) out. The plugins still carry their own Vulkan path, chosen at run
-# time only when the frontend gives a Vulkan context, which this RetroArch never does.
+# Build: GLES2 renderers (FORCE_GLES=1 gives -DHAVE_OPENGLES2 and turns GLideN64 off, it needs
+# GLES3), leaving glN64, Glide64, Rice and Angrylion. ParaLLEl-RDP (the RDP on Vulkan compute)
+# only on aarch64 (lume-gpu 4.17): the R36S's RetroArch has Vulkan (4.16) and its PanVK the
+# 8/16-bit storage and timeline semaphores it uses; it brings its own Vulkan headers and gets
+# the device from the frontend, so nothing links libvulkan. It is chosen only by the core option
+# (parallel-n64-gfxplugin=parallel) with RetroArch in Vulkan; the default stays Glide64 on GL.
+# armv7 (the GA36's Mali-400, no Vulkan) and x86_64 keep HAVE_PARALLEL=0. HAVE_PARALLEL_RSP=0
+# everywhere: the ParaLLEl RSP is an x86_64 JIT.
 # platform stays the default (unix): the ARM board platforms of the Makefile add their own
 # -mcpu/-mfpu flags. The dynarec is named per architecture, because the Makefile takes it from
 # `uname -m` (armv7l/armv8l on the armv7 builder, which matches no dynarec).
 pkgname=libretro-parallel-n64-lume
 pkgver=0_git20261202
-pkgrel=0
+pkgrel=1
 _commit="cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d"
 pkgdesc="Nintendo 64 core for libretro (ParaLLEl N64, GLES2 renderers) (Lume build)"
 url="https://github.com/libretro/parallel-n64"
@@ -40,17 +43,17 @@ case "$CARCH" in
 #         functions with BL in ARM mode (same reason as pcsx_rearmed and picodrive);
 #  -mfpu=neon: the Alpine armv7 default is vfpv3-d16, without NEON, which the linkage
 #         assembly of the dynarec and the NEON paths expect. The A33 has NEON.
-armv7) _make_opts="WITH_DYNAREC=arm HAVE_NEON=1"; _cflags="-marm -mfpu=neon" ;;
-aarch64) _make_opts="WITH_DYNAREC=aarch64" ;;
+armv7) _make_opts="WITH_DYNAREC=arm HAVE_NEON=1 HAVE_PARALLEL=0"; _cflags="-marm -mfpu=neon" ;;
+aarch64) _make_opts="WITH_DYNAREC=aarch64 HAVE_PARALLEL=1" ;;
 # the x86_64 dynarec (ari64) is assembled with nasm
-x86_64) _make_opts="WITH_DYNAREC=x86_64"; makedepends="$makedepends nasm" ;;
+x86_64) _make_opts="WITH_DYNAREC=x86_64 HAVE_PARALLEL=0"; makedepends="$makedepends nasm" ;;
 esac
 
 _upstream_build() {
 	# GIT_VERSION: the build tree is inside the project's git checkout, so the Makefile's
 	# `git rev-parse` would name the project's commit; name the upstream one instead
 	CFLAGS="$CFLAGS $_cflags" CXXFLAGS="$CXXFLAGS $_cflags" make \
-		FORCE_GLES=1 HAVE_PARALLEL=0 HAVE_PARALLEL_RSP=0 \
+		FORCE_GLES=1 HAVE_PARALLEL_RSP=0 \
 		GIT_VERSION="\" ${_commit%"${_commit#???????}"}\"" $_make_opts
 }
 
