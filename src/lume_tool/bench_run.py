@@ -68,6 +68,8 @@ STATE_KEYS = "fn+l1"                 # load state hotkey of the system (RetroArc
 OPEN_TIMEOUT_S = 60.0
 CLOSE_TIMEOUT_S = 30.0
 CONDITIONS_TAG = "lume-bench-conditions 1"
+SWITCH_DIR = "/run/lume/bench"       # tmpfs: a switch never outlives a reboot (r36s-baseline D2)
+EXIT_STOPPED = 3                     # a clean stop (battery floor, cable): run it again later
 
 
 class BenchError(RuntimeError):
@@ -76,6 +78,14 @@ class BenchError(RuntimeError):
 
 class BenchRefused(BenchError):
     """The start conditions are not met (battery range, temperature, clocks lost)."""
+
+
+class BenchStopped(BenchRefused):
+    """A refusal before a run, with the runs still missing (D4 of r36s-baseline)."""
+
+    def __init__(self, why: str, missing: int):
+        super().__init__(why)
+        self.missing = missing
 
 
 # ---------------------------------------------------------------------------------------------
@@ -264,6 +274,8 @@ class Plan:
     cool_timeout_s: float = COOL_TIMEOUT_S
     cool_poll_s: float = COOL_POLL_S
     battery: tuple = (BATTERY_MIN_PCT, BATTERY_MAX_PCT)
+    more: int = 0                   # runs beyond the recorded ones (D1 of r36s-baseline)
+    smoke: bool = False             # a flow test: the cable is accepted, records apart
 
 
 @dataclass
@@ -332,7 +344,7 @@ class Session:
         end = self.device.now() + p.cool_timeout_s
         while True:
             c = self.conditions()
-            why = battery_refusal(c, *p.battery)
+            why = None if p.smoke else battery_refusal(c, *p.battery)
             if why:
                 raise BenchRefused(why)
             if c.temp_c is None:
@@ -377,8 +389,27 @@ class Session:
                 raise BenchError(str(e)) from None
         self.device.sleep(nav.settle_s)
 
+    def switch(self, entry, idx, on: bool) -> None:
+        """The entry's run-scoped switch (D2): made before the game opens, removed after it
+        closes, also after a failure."""
+        if not entry.switch:
+            return
+        f = f"{SWITCH_DIR}/{entry.switch}"
+        self._step(entry, idx, "switch on" if on else "switch off", entry.switch)
+        self._console(f"mkdir -p {SWITCH_DIR} && touch {f}" if on else f"rm -f {f}")
+
     def one_run(self, entry: bf.BenchEntry, nav: NavEntry, idx: int) -> Path:
         cond = self.wait_start_conditions(entry, idx)
+        self.switch(entry, idx, True)
+        try:
+            return self._one_run(entry, nav, idx, cond)
+        finally:
+            try:
+                self.switch(entry, idx, False)
+            except BenchError as e:
+                self.say(f"  warning: switch not removed: {e}")
+
+    def _one_run(self, entry: bf.BenchEntry, nav: NavEntry, idx: int, cond) -> Path:
         self.open_game(entry, idx, nav)
         col = None
         failure = None
@@ -410,12 +441,29 @@ class Session:
         self.written.append(path)
         return path
 
-    def run_all(self) -> list[Path]:
-        self.start()
+    def todo(self) -> list[tuple]:
+        """(entry, nav, run index) still to measure: each entry up to `runs` records (D1 of
+        r36s-baseline: running again completes what is missing), or `more` runs beyond the
+        recorded ones."""
+        out = []
         for entry, nav in self.plan.entries:
             first = next_run_index(self.plan.out_dir, entry.id)
-            for idx in range(first, first + self.plan.runs):
+            n = self.plan.more if self.plan.more else max(0, self.plan.runs - count_records(
+                self.plan.out_dir, entry.id))
+            out += [(entry, nav, idx) for idx in range(first, first + n)]
+        return out
+
+    def run_all(self) -> list[Path]:
+        todo = self.todo()
+        if not todo:
+            self.say("nothing to measure: every entry has its runs")
+            return self.written
+        self.start()
+        for k, (entry, nav, idx) in enumerate(todo):
+            try:
                 self.one_run(entry, nav, idx)
+            except BenchRefused as e:
+                raise BenchStopped(str(e), len(todo) - k) from None
         return self.written
 
 
@@ -424,6 +472,14 @@ RECORD_RE = re.compile(r"^lume-([0-9a-f]{8,64})-(\d+)\.json$")
 
 def record_path(out_dir: Path, bench_id: str, idx: int) -> Path:
     return Path(out_dir) / f"lume-{bench_id}-{idx}.json"
+
+
+def count_records(out_dir: Path, bench_id: str) -> int:
+    d = Path(out_dir)
+    if not d.is_dir():
+        return 0
+    return sum(1 for p in d.iterdir()
+               if (m := RECORD_RE.match(p.name)) and m.group(1) == bench_id)
 
 
 def next_run_index(out_dir: Path, bench_id: str) -> int:
@@ -444,8 +500,9 @@ def next_run_index(out_dir: Path, bench_id: str) -> int:
 def default_paths(console: str) -> dict:
     from lume_tool.paths import REPO_ROOT
     base = REPO_ROOT / "var" / "lume-gpu"
+    # smoke records live outside runs/, so no report over runs/ ever reads them
     return {"set": base / "bench-set.toml", "nav": base / "bench-nav.toml",
-            "out": base / "runs" / console}
+            "out": base / "runs" / console, "smoke": base / "runs-smoke" / console}
 
 
 def build_plan(args) -> Plan:
@@ -465,13 +522,18 @@ def build_plan(args) -> Plan:
         pairs.append((e, nav[e.id]))
     if args.runs < 1:
         raise BenchError("--runs must be >= 1")
+    more = getattr(args, "more", 0) or 0
+    if more < 0:
+        raise BenchError("--more must be >= 0")
     hi = getattr(args, "battery_max", BATTERY_MAX_PCT)
     if not BATTERY_MIN_PCT < hi <= 100:
         raise BenchError(f"--battery-max must be above {BATTERY_MIN_PCT:g} and at most 100")
-    return Plan(entries=pairs, console=args.console, out_dir=args.out or paths["out"],
+    smoke = bool(getattr(args, "smoke", False))
+    out = args.out or (paths["smoke"] if smoke else paths["out"])
+    return Plan(entries=pairs, console=args.console, out_dir=out,
                 runs=args.runs, rest_c=args.rest_temp_c,
                 margin_c=args.rest_margin_c, cool_timeout_s=args.cool_timeout,
-                battery=(BATTERY_MIN_PCT, hi))
+                battery=(BATTERY_MIN_PCT, hi), more=more, smoke=smoke)
 
 
 def add_parser(sub) -> None:
@@ -485,7 +547,14 @@ def add_parser(sub) -> None:
     r.add_argument("--nav", type=Path, metavar="TOML",
                    help="where each game is (default var/lume-gpu/bench-nav.toml)")
     r.add_argument("--id", action="append", metavar="ID", help="only this entry (repeatable)")
-    r.add_argument("--runs", type=int, default=RUNS, help=f"runs per entry (default {RUNS})")
+    r.add_argument("--runs", type=int, default=RUNS,
+                   help=f"records each entry must have (default {RUNS}); running again only "
+                        "completes what is missing")
+    r.add_argument("--more", type=int, default=0, metavar="N",
+                   help="N new runs of each entry beyond the recorded ones (high noise)")
+    r.add_argument("--smoke", action="store_true",
+                   help="flow test: the cable is accepted and the records go to "
+                        "var/lume-gpu/runs-smoke/<console>/, never into a report")
     r.add_argument("--out", type=Path, metavar="DIR",
                    help="run records (default var/lume-gpu/runs/<console>/)")
     r.add_argument("--rest-temp-c", type=float, metavar="C",
@@ -507,9 +576,14 @@ def main_run(args, device_factory=None) -> int:
         device = device_factory(args.host or dev.CONSOLE_ADDR, args.console)
         session = Session(device, plan)
         written = session.run_all()
+    except BenchStopped as e:
+        print(f"stopped: {e}", file=sys.stderr)
+        print(f"{len(session.written)} run records written, {e.missing} still missing; "
+              "run the same command again to go on", file=sys.stderr)
+        return EXIT_STOPPED
     except BenchRefused as e:
         print(f"refused: {e}", file=sys.stderr)
-        return 3
+        return EXIT_STOPPED
     except (BenchError, bc.CollectError, bf.FormatError, dev.DevError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

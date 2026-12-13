@@ -125,6 +125,10 @@ class FakeConsole:
             return f"{len(self.lines)}\n"
         if cmd == dev_run.pending_command():
             return ""
+        if cmd.startswith(f"mkdir -p {br.SWITCH_DIR} && touch ") or \
+                cmd.startswith(f"rm -f {br.SWITCH_DIR}/"):
+            self.actions.append(("switch", cmd.split()[-1], "rm" not in cmd))
+            return ""
         if "-v s=" in cmd:
             skip = int(cmd.split("-v s=")[1].split()[0])
             return "\n".join(self.lines[skip:] + [f"{dev_run.COUNT_MARK}{len(self.lines)}"])
@@ -333,14 +337,96 @@ def test_measure_error_still_closes_the_game_and_writes_nothing(tmp_path):
     assert not s.written and not list(tmp_path.rglob("*.json"))
 
 
-def test_runs_continue_the_numbering_of_earlier_records(tmp_path):
-    con = FakeConsole()
-    s, _ = session(con, tmp_path, runs=1)
+def _names(tmp_path):
+    return sorted(p.name for p in (tmp_path / "runs").iterdir())
+
+
+def test_running_again_completes_what_is_missing(tmp_path):
+    # r36s-baseline D1: 1 record, then --runs 3 adds 2; a third call measures nothing
+    s, _ = session(FakeConsole(), tmp_path, runs=1)
     s.run_all()
-    s2, _ = session(FakeConsole(), tmp_path, runs=2)
+    s2, _ = session(FakeConsole(), tmp_path, runs=3)
     s2.run_all()
-    assert sorted(p.name for p in (tmp_path / "runs").iterdir()) == \
-        [f"lume-00000000a1-{i}.json" for i in range(3)]
+    assert _names(tmp_path) == [f"lume-00000000a1-{i}.json" for i in range(3)]
+    con = FakeConsole()
+    s3, out = session(con, tmp_path, runs=3)
+    assert s3.run_all() == []
+    assert not con.actions and "nothing to measure" in out[-1]
+
+
+@pytest.mark.parametrize("have, want", [(0, 3), (1, 2), (3, 0), (4, 0)])
+def test_each_entry_runs_up_to_runs(tmp_path, have, want):
+    (tmp_path / "runs").mkdir()
+    for i in range(have):
+        (tmp_path / "runs" / f"lume-00000000a1-{i}.json").write_text("{}")
+    s, _ = session(FakeConsole(), tmp_path, runs=3)
+    assert [idx for _, _, idx in s.todo()] == list(range(have, have + want))
+
+
+def test_more_runs_beyond_the_recorded_ones(tmp_path):
+    (tmp_path / "runs").mkdir()
+    for i in range(3):
+        (tmp_path / "runs" / f"lume-00000000a1-{i}.json").write_text("{}")
+    s, _ = session(FakeConsole(), tmp_path, runs=3, more=2)
+    assert [idx for _, _, idx in s.todo()] == [3, 4]
+
+
+def test_battery_floor_stops_clean_with_the_runs_missing(tmp_path):
+    # r36s-baseline D4: the battery reaches the floor after the 2nd record
+    con = FakeConsole()
+    s, _ = session(con, tmp_path, runs=3)
+    real = con.run
+    starts = []
+
+    def run(cmd):
+        if cmd == br.conditions_command():
+            starts.append(1)
+            con.battery = 39 if len(starts) > 3 else 66   # start + 2 runs, then the floor
+        return real(cmd)
+    s.device.run = run
+    with pytest.raises(br.BenchStopped, match="outside 40%") as e:
+        s.run_all()
+    assert e.value.missing == 1 and len(s.written) == 2
+    # no game opened after the refusal: the last action is the 2nd close
+    assert con.actions[-1][0] == "conditions" and ("keys", "fn+start") in con.actions
+
+
+def test_switch_on_before_open_and_off_after_close(tmp_path):
+    e, nav = entries()[0]
+    e = bf.BenchEntry(e.id, e.cls, e.weight, e.segment, switch="gzdoom-timedemo")
+    con = FakeConsole()
+    plan = br.Plan(entries=[(e, nav)], console="r36s", out_dir=tmp_path / "runs", runs=1)
+    s = br.Session(con.device(), plan, say=lambda m: None)
+    s.run_all()
+    kinds = [a[0] if a[0] != "switch" else ("on" if a[2] else "off") for a in con.actions]
+    on, off = kinds.index("on"), kinds.index("off")
+    first_key = kinds.index("keys")
+    assert on < first_key and off > len(kinds) - 2
+    assert con.actions[on][1] == f"{br.SWITCH_DIR}/gzdoom-timedemo"
+
+
+def test_switch_removed_after_a_failed_measure(tmp_path):
+    e, nav = entries()[0]
+    e = bf.BenchEntry(e.id, e.cls, e.weight, e.segment, switch="gzdoom-timedemo")
+    con = FakeConsole(measure_error="no tracefs")
+    plan = br.Plan(entries=[(e, nav)], console="r36s", out_dir=tmp_path / "runs", runs=1)
+    s = br.Session(con.device(), plan, say=lambda m: None)
+    with pytest.raises(br.BenchError):
+        s.run_all()
+    assert con.actions[-1] == ("switch", f"{br.SWITCH_DIR}/gzdoom-timedemo", False)
+
+
+def test_smoke_accepts_the_cable(tmp_path):
+    con = FakeConsole(battery=100, status="Charging")
+    s, _ = session(con, tmp_path, runs=1, smoke=True)
+    s.run_all()
+    assert len(s.written) == 1
+
+
+def test_smoke_records_live_outside_runs():
+    p = br.default_paths("r36s")
+    assert p["smoke"].parent.name == "runs-smoke"
+    assert p["out"].parent not in p["smoke"].parents
 
 
 # --- the documented command, end to end, against the fake -----------------------------------
@@ -397,4 +483,6 @@ def test_documented_command_refusal_exit_code(tmp_path, monkeypatch, capsys):
                    "--set", str(tmp_path / "bench-set.toml"),
                    "--nav", str(tmp_path / "bench-nav.toml"), "--out", str(tmp_path / "o")])
     assert rc == 3
-    assert "refused: battery at 20%" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "stopped: battery at 20%" in err
+    assert "0 run records written, 6 still missing; run the same command again" in err

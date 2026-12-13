@@ -95,6 +95,31 @@ def test_bench_entry_refuses_name_fields(key):
         bf.parse_bench_set(entry_toml(**{key: "game-a"}))
 
 
+def test_bench_set_switch_round_trips(tmp_path: Path):
+    # r36s-baseline D2: the run-scoped switch of a native port
+    data = entry_toml()
+    data["entry"][0]["switch"] = "gzdoom-timedemo"
+    entries = bf.parse_bench_set(data)
+    assert entries[0].switch == "gzdoom-timedemo"
+    p = tmp_path / "set.toml"
+    bf.save_bench_set(p, entries)
+    assert bf.load_bench_set(p) == entries
+    # no switch: the field is not written
+    data = entry_toml()
+    assert "switch" not in bf.bench_set_to_toml(bf.parse_bench_set(data))
+
+
+@pytest.mark.parametrize("bad", ["../etc/x", "Gz", "a b", "", 3, "x" * 41])
+def test_bench_set_switch_refuses_anything_but_a_plain_name(bad):
+    data = entry_toml()
+    data["entry"][0]["switch"] = bad
+    if bad == "":
+        assert bf.parse_bench_set(data)[0].switch == ""
+        return
+    with pytest.raises(bf.FormatError, match="switch"):
+        bf.parse_bench_set(data)
+
+
 def test_bench_set_duplicate_id():
     data = entry_toml()
     data["entry"].append(dict(data["entry"][0]))

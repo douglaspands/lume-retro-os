@@ -21,6 +21,7 @@ Arquivo real: `var/lume-gpu/bench-set.toml` (fora do git). No git só o exemplo 
 | `weight` | `heavy` (pesado) ou `control` (controle) |
 | `segment` | `demo`, `scene` (cena fixa) ou `savestate` |
 | `warmup_s`, `measure_s` | opcionais; padrão 10 e 60 |
+| `switch` | opcional: nome (`[a-z0-9-]`, até 40) de uma chave da execução. O bench cria `/run/lume/bench/<switch>` antes de abrir o jogo e a apaga depois de fechar, também numa falha (e o reboot a apaga). Um port nativo a lê para entrar no modo de medição, como o timedemo do GZDoom (`gzdoom-timedemo`). Aberto pelo usuário, sem a chave, ele roda normal |
 
 A ligação do `id` com o jogo real fica só nas anotações privadas do usuário.
 
@@ -132,10 +133,28 @@ lume bench run --console r36s \
 lume bench report --console r36s var/lume-gpu/runs/r36s
 ```
 
-Os caminhos acima são os padrões. Outras opções: `--id <id>` (só essa entrada; repetível),
-`--runs N` (padrão 3), `--rest-temp-c C` (temperatura de repouso dada em vez de lida),
-`--rest-margin-c C` (padrão 3) e `--cool-timeout S` (padrão 900). Saída: 0 ok, 1 erro, 3 recusa
-(bateria ou temperatura). Os clocks são os do próprio Lume, sem teto (tarefa 1.8).
+Os caminhos acima são os padrões. Outras opções:
+- `--id <id>`: só essa entrada (repetível);
+- `--runs N`: quantos registros cada entrada precisa ter (padrão 3). Rodar de novo só completa o
+  que falta; uma entrada completa fica como está (`r36s-baseline` D1);
+- `--more N`: N execuções novas de cada entrada além das gravadas (ruído alto);
+- `--smoke`: teste do fluxo; aceita o cabo e grava em `var/lume-gpu/runs-smoke/<console>/`,
+  fora de `runs/`, então nenhum relatório lê esses registros;
+- `--rest-temp-c C`: temperatura de repouso dada em vez de lida;
+- `--rest-margin-c C`: padrão 3;
+- `--cool-timeout S`: padrão 900;
+- `--battery-max PCT`: padrão 90.
+
+Saída:
+- 0: ok;
+- 1: erro;
+- 3: parada limpa. A bateria chegou ao piso, o console está no cabo ou o SoC não esfriou; o
+  comando diz quantos registros faltam, e rodar o mesmo comando depois continua dali.
+
+Os clocks são os do próprio Lume, sem teto (tarefa 1.8).
+
+Uma linha de base longa (o R36S leva 2 ou 3 noites, porque a bateria vai de 90% a 40% em ~3,5 h)
+é o mesmo comando, rodado em cada madrugada com o console fora do cabo, até sair com 0.
 
 ### Relatório (tarefas 1.4 e 1.8)
 

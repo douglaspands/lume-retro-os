@@ -148,10 +148,14 @@ class BenchEntry:
     segment: str  # "demo", "scene" or "savestate"
     warmup_s: int = DEFAULT_WARMUP_S
     measure_s: int = DEFAULT_MEASURE_S
+    # r36s-baseline D2: a run-scoped switch the game reads (a native port's measure mode),
+    # `/run/lume/bench/<switch>` while the run lasts; "" = none
+    switch: str = ""
 
 
 _ENTRY_REQ = ("id", "class", "weight", "segment")
-_ENTRY_OPT = ("warmup_s", "measure_s")
+_ENTRY_OPT = ("warmup_s", "measure_s", "switch")
+SWITCH_RE = re.compile(r"^[a-z0-9-]{1,40}$")
 
 
 def parse_bench_set(data: dict) -> list[BenchEntry]:
@@ -170,6 +174,10 @@ def parse_bench_set(data: dict) -> list[BenchEntry]:
         if eid in seen:
             raise FormatError(f"{w}.id: duplicate id")
         seen.add(eid)
+        switch = e.get("switch", "")
+        if switch != "" and not (isinstance(switch, str) and SWITCH_RE.match(switch)):
+            raise FormatError(f"{w}.switch: must match {SWITCH_RE.pattern} (a file name under "
+                              "/run/lume/bench)")
         out.append(
             BenchEntry(
                 id=eid,
@@ -178,6 +186,7 @@ def parse_bench_set(data: dict) -> list[BenchEntry]:
                 segment=_enum(e["segment"], SEGMENT_KINDS, w + ".segment"),
                 warmup_s=int(_num(e.get("warmup_s", DEFAULT_WARMUP_S), w + ".warmup_s", minimum=0)),
                 measure_s=int(_num(e.get("measure_s", DEFAULT_MEASURE_S), w + ".measure_s", minimum=1)),
+                switch=switch,
             )
         )
     return out
@@ -194,8 +203,10 @@ def bench_set_to_toml(entries: list[BenchEntry]) -> str:
             f"segment = {json.dumps(e.segment)}",
             f"warmup_s = {e.warmup_s}",
             f"measure_s = {e.measure_s}",
-            "",
         ]
+        if e.switch:
+            lines.append(f"switch = {json.dumps(e.switch)}")
+        lines.append("")
     return "\n".join(lines)
 
 
