@@ -33,6 +33,7 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 2.16 | 2.13 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 12 |
 | 4.2 | 4.1, 2.12 | GA36, USUARIO | PR | — | 10 |
 | 4.3 | 4.1, 2.12, 2.15 | R36S, USUARIO | PR | — | 12 |
+| 4.4 | 4.1 | CPU, ARCH:armv7, ARCH:aarch64, GA36 ou R36S | PR | — | 13 |
 
 PSP no PPSSPP standalone (design D9, decisão do usuário de 2026-12-02): os nós 2.9 a 2.12 entram,
 feitos pelo agente principal em sequência, sem subagentes; a 2.7 fica absorvida pela 2.9 (o
@@ -107,7 +108,14 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 
 ## 4. Provas no aparelho
 
-- [ ] 4.1 GA36 no cabo, sem o usuário: build e `lume push`; provas automáticas por `lume dev`: os cores novos carregam no RetroArch do console, o jogo de PSP de exemplo e os de N64 do conjunto de teste privado do usuário (`var/roms_test`, um só jogo de PSP, escolhido pelo usuário) (copiados para o cartão e apagados das capturas, sem nome nem caminho em nenhum registro) abrem e o FPS vai para as métricas, o Apotris abre pela base armhf (captura de tela sem nome de jogo do usuário), Fn+Start encerra cada um, nenhuma montagem da base sobra depois e o boot não mudou de tempo. Verificação: eventos e capturas anotados aqui.
+- [x] 4.1 (GA36, 2026-12-13, build 20261213-164435, boot 353, já no console: o push não tinha nada a enviar.
+  - N64 (`open-close-n64.toml`, 6/6): o primeiro jogo abre no `parallel_n64_lume`, o FPS entra nas métricas (26–44 de 60,02 com a CPU a 1200 MHz) e o Fn+Start fecha com `game OK n64 retroarch parallel_n64_lume exit=0 end=quit-combo`.
+  - PSP (`open-close-psp.toml`, 7/7, corrigido para o PPSSPP standalone: o roteiro ainda procurava o core libretro que a D9 tirou): o `PPSSPPSDL` abre, roda 45 s, o Fn+Start fecha com `game OK psp ppsspp - exit=0` e o processo some. **O FPS do PSP não entra nas métricas**: a coluna `fps` vem do `GET_STATUS` do RetroArch e fica vazia no runner nativo, e o `fps_nominal` fica com o valor do jogo anterior (60,02 do N64); vira a tarefa 4.4.
+  - Apotris pela base armhf: `glibc-port-apotris.toml` 8/8 na glibc-port-isolation 2.3, no mesmo boot.
+  - Nenhuma montagem da base sobra e nenhum SIGSEGV no `dmesg`.
+  - Boot: 21,2 s até o frontend no boot 353, dentro da faixa dos boots do GA36 de 2026-12-12 (328 a 339: 19,0 a 21,3 s).)
+
+  GA36 no cabo, sem o usuário: build e `lume push`; provas automáticas por `lume dev`: os cores novos carregam no RetroArch do console, o jogo de PSP de exemplo e os de N64 do conjunto de teste privado do usuário (`var/roms_test`, um só jogo de PSP, escolhido pelo usuário) (copiados para o cartão e apagados das capturas, sem nome nem caminho em nenhum registro) abrem e o FPS vai para as métricas, o Apotris abre pela base armhf (captura de tela sem nome de jogo do usuário), Fn+Start encerra cada um, nenhuma montagem da base sobra depois e o boot não mudou de tempo. Verificação: eventos e capturas anotados aqui.
 - [ ] 4.2 J1 no GA36 com o usuário: medir N64 e PSP no GA36 (5 minutos por jogo do conjunto de teste, CPU, temperatura e `slow` pelas métricas; no PSP, uma cena de vídeo com som por jogo, que prova o FFmpeg da 2.7) e o Apotris; os dois sistemas ficam no GA36 mesmo com desempenho baixo (decisão do usuário, 2026-12-02), a medição só serve para as opções de fábrica. Verificação: medições anotadas.
 - [ ] 4.3 J2 no R36S com o usuário (2026-12-03, sem o usuário: N64 pelo `tuning_ab` — `n64-cores`, 4 jogos, parallel_n64 com Glide64 a 63/10/55/81% contra mupen64plus_next a 51/13/17/45%, o parallel_n64 virou o padrão do R36S a pedido do usuário; `n64-renderers`, 3 jogos, GLideN64 dentro do parallel_n64 empata com o Glide64 no ruído, Rice igual ou pior, glN64 pior; a escolha visual entre Glide64 e GLideN64 fica com o usuário): as mesmas medições como alvo oficial, o Apotris pela base aarch64 e o Starcatcher com o runtime Godot (os cores já vão só no build `_lume`, D1). Verificação: medições e decisões anotadas.
   - **Medições oficiais sem o usuário (2026-12-13, R36S no carregador, build `20261212-151733`, `cache/tmp/psp_n64_measure.py`: o amostrador do `tuning_ab`, 30 s de aquecimento e 300 s medidos por jogo, posições só; resultados em `cache/bench/psp-n64-r36s.json`):**
@@ -116,6 +124,8 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
     - **Falta:** a cena de vídeo com som (prova do FFmpeg): a contagem de linhas de MPEG/Atrac no log do PPSSPP não serve (o PPSSPP não as escreve nesse nível de log); precisa de olho e ouvido do usuário numa abertura de jogo com vídeo; a escolha visual Glide64 x GLideN64 (usuário).
     - **Apotris pela base aarch64** (`tests/device/scripts/glibc-port-apotris.toml`, 8/8): o binário glibc roda como `game`, com a base só leitura em `/opt/lume-glibc` no namespace dele e nada na tabela do sistema, `NoNewPrivs` ligado; Fn+Start fecha e nada da base fica. O passo de reindexação do roteiro foi corrigido: o `grep` do busybox, mesmo com `-a`, não achava os nomes no índice binário (bytes nulos e não UTF-8 no cabeçalho); agora `strings | grep`.
     - **Starcatcher com o runtime Godot** (`tests/device/scripts/glibc-port-starcatcher.toml`, 9/9; o port do PortMaster por Cebion e o `frt_3.5.2.squashfs` com o md5 publicado, baixados do GitHub do PortMaster e postos em `ports/` e `ports/PortMaster/libs/` do cartão): o `port-run` lê o `port.json`, roda `lume-glibc run --runtime frt_3.5.2`; o `frt_3.5.2` roda como `game` com a base e o runtime (`~/godot`) só leitura no namespace do port e nada na tabela do sistema, 60 s de pé, Fn+Start fecha, nenhum resto (montagens nem loop).
+
+- [ ] 4.4 FPS dos runners nativos nas métricas (achado da 4.1): com o PPSSPP standalone a coluna `fps` do `lume-logd` fica vazia, porque vem do `GET_STATUS` do RetroArch, e o `fps_nominal` fica com o valor do jogo anterior. Fora do RetroArch, o `fps` sai das trocas de quadro do DRM (`drm-page-flips`, como o `fps` do `powerctl.state`) e o `fps_nominal` fica vazio. Verificação: teste do `lume-logd` com um runner nativo, e no aparelho o PSP com `fps` preenchido nas métricas.
 
 ## Workflow follow-up
 
