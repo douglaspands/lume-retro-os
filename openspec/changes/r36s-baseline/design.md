@@ -85,5 +85,8 @@ O formato é o do GA36. O gargalo vem do `lume-powerctl` gravado em cada registr
 
 ## Migration Plan
 
-Os registros já gravados (`var/lume-gpu/runs/r36s/`) valem: a entrada com 4 registros fica com
-4, e a com 1 ganha mais 2. Os registros do teste rápido (`r36s-smoke`) ficam fora.
+Os 5 registros de 2026-12-12 são de outro build. O R36S recebeu antes da primeira noite o build
+20261213-160520, da `glibc-port-isolation`, e o relatório não mistura builds numa classe. Por
+isso esses registros foram guardados à parte, em `var/lume-gpu/runs-old-r36s-20261212/`, e a
+linha de base começa do zero nesse build. Os registros do teste rápido (`runs-smoke/`) ficam
+fora.
