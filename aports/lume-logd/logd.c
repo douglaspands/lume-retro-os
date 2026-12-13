@@ -20,7 +20,9 @@
  * Environment (the tests set them; defaults are the console paths): PROC_ROOT (/proc, for
  * uptime, stat and meminfo), SYS_ROOT (/sys), LOGS_RAM (/run/lume/logs), LOGS_CONF,
  * LUME_STATUS, FRONTEND_LOG, INTERRUPTS_FILE, IRQ_SYS, DRI_DIR, ASOUND_DIR, GPU_DEVFREQ_DIR,
- * KMSG_DEV, RA_PORT (55355), LOGD_CMD (the shell logd), LOGD_SAMPLES (stop after N samples,
+ * KMSG_DEV, POWERCTL_STATE (/run/lume/powerctl.state: the FPS of a native game, from the
+ * DRM page flips the bottleneck controller counts), RA_PORT (55355), LOGD_CMD (the shell
+ * logd), LOGD_SAMPLES (stop after N samples,
  * tests), LOGD_NOWAIT (no wait between samples, tests), RECOVER_MAX (3), KICK_MAX (5),
  * HANG_LIMIT (2), LUME_FRONTENDS (/usr/libexec/lume/frontends/), TIMEZONE_FILE
  * (/etc/timezone), ZONEINFO_DIR (/usr/share/zoneinfo).
@@ -69,7 +71,7 @@ static void on_term(int s) { (void)s; stop_sig = 1; }
 
 static const char *proc_root, *sys_root, *logs_ram, *logs_conf_path, *lume_status, *frontend_log,
 	*interrupts_file, *irq_sys, *dri_dir, *asound_dir, *devfreq_dir, *kmsg_dev, *logd_cmd,
-	*frontends_dir;
+	*frontends_dir, *powerctl_state;
 static int ra_port = 55355, recover_max = 3, kick_max = 5, hang_limit = 2;
 static int log_enable = 1, log_interval = 5, log_flush = 60;
 static long samples_max = -1;
@@ -575,7 +577,9 @@ static int pgrep_f(const char *s)
 /* ---------------------------------------------------------------- frontend */
 
 static char fe_state[16], fe_core[256], fe_content[512], fe_frames[32];
-static int lume;
+/* lume: the launcher is the frontend; native: a game of the launcher with no RetroArch (a
+ * native runner: PPSSPP, a port, LÖVE), whose FPS comes from the power controller */
+static int lume, native;
 
 /* GET_STATUS over UDP with a 1 s answer timeout (nc -u -w1) */
 static int get_status(char *out, size_t n)
@@ -609,7 +613,7 @@ static void frontend_state(void)
 	char s[256] = "", r[2048], *st, *rest, *c, *fr;
 
 	fe_core[0] = fe_content[0] = fe_frames[0] = 0;
-	lume = 0;
+	lume = native = 0;
 	if (readable(lume_status) && proc_pid(&w_run))
 		lume = 1;
 	if (lume) {
@@ -623,6 +627,7 @@ static void frontend_state(void)
 		if (lume) {
 			snprintf(fe_state, sizeof(fe_state), "game");
 			snprintf(fe_core, sizeof(fe_core), "%s", s + 5);
+			native = 1;
 			return;
 		}
 		snprintf(fe_state, sizeof(fe_state), pgrep_f(frontends_dir) ? "other" : "stopped");
@@ -727,6 +732,30 @@ static int changed(time_t *mark)
 	return 1;
 }
 
+/* the FPS of a native game: the "fps" line of the power controller's state (DRM page flips of
+ * the game over its last window, psp-n64-portmaster 4.4); nothing when the file is missing,
+ * older than 10 s (a controller that died) or says -1 (no client reports page flips) */
+static void native_fps(void)
+{
+	char b[512], *l;
+	struct stat st;
+	size_t k;
+
+	if (stat(powerctl_state, &st) || st.st_mtime < time(NULL) - 10)
+		return;
+	if (slurp(powerctl_state, b, sizeof(b)) <= 0)
+		return;
+	if (!strncmp(b, "fps ", 4))
+		l = b + 4;
+	else if ((l = strstr(b, "\nfps ")))
+		l += 5;
+	else
+		return;
+	k = strspn(l, "0123456789.");
+	if (k)
+		snprintf(fps, sizeof(fps), "%.*s", (int)k, l);
+}
+
 static void game_track(void)
 {
 	char key[800] = "";
@@ -751,8 +780,15 @@ static void game_track(void)
 		slow_n = slow = 0;
 	}
 	fps[0] = 0;
-	if (*game_key && !*game_nominal && changed(&fps_mark))
+	/* the Geometry line of the frontend log belongs to RetroArch: a native game has no
+	 * nominal FPS (it would be the one of the RetroArch game before it) */
+	if (*game_key && !*game_nominal && !native && changed(&fps_mark))
 		core_nominal_fps();
+	if (native && !strcmp(fe_state, "game")) {
+		fps_prev_frames = -1;
+		native_fps();
+		return;
+	}
 	if (strcmp(fe_state, "game") || !*fe_frames) {
 		fps_prev_frames = -1;
 		return;
@@ -1734,6 +1770,7 @@ int main(int argc, char **argv)
 	kmsg_dev = env("KMSG_DEV", "/dev/kmsg");
 	logd_cmd = env("LOGD_CMD", "/usr/libexec/lume/logd");
 	frontends_dir = env("LUME_FRONTENDS", "/usr/libexec/lume/frontends/");
+	powerctl_state = env("POWERCTL_STATE", "/run/lume/powerctl.state");
 	tz_file = env("TIMEZONE_FILE", "/etc/timezone");
 	zoneinfo_dir = env("ZONEINFO_DIR", "/usr/share/zoneinfo");
 	ra_port = envi("RA_PORT", 55355);

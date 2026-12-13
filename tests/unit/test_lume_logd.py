@@ -133,8 +133,9 @@ class World:
             "ASOUND_DIR": str(tmp / "asound"), "GPU_DEVFREQ_DIR": str(tmp / "devfreq"),
             "KMSG_DEV": str(self.kmsg), "LOGD_CMD": str(self.fake_logd),
             "LUME_FRONTENDS": f"/no-such-frontends-{os.getpid()}/", "LOGD_NOWAIT": "1",
-            "RA_PORT": "9", "TZ": "UTC0",
+            "RA_PORT": "9", "TZ": "UTC0", "POWERCTL_STATE": str(tmp / "powerctl.state"),
         }
+        self.powerctl_state = tmp / "powerctl.state"
 
     def uptime(self, v):
         (self.proc / "uptime").write_text(f"{v:.2f} 10.00\n")
@@ -321,6 +322,39 @@ def test_launcher_states_and_no_names_under_the_launcher(exe, world):
     world.run(exe, 1, HANG_LIMIT=1000)
     assert world.metrics()[-1].split(",")[12:15] == ["game", "super_nes", ""]
     assert not any(e.startswith("game ") for e in world.events())
+
+
+def test_native_game_fps_from_the_power_controller_and_no_stale_nominal(exe, world):
+    """psp-n64-portmaster 4.4: a native runner (PPSSPP) has no GET_STATUS; its FPS is the fps
+    line of the bottleneck controller's state, and the nominal FPS stays empty instead of the
+    Geometry line the RetroArch game before it left in the frontend log."""
+    world.frontend_log.write_text(
+        "[INFO] [Core] Geometry: 640x480, Aspect: 1.333, FPS: 60.02, Sample rate: 44100.00 Hz.\n")
+    status = world.tmp / "lume-status"
+    world.spawn("lume-run")
+    status.write_text("game:ppsspp\n")
+    world.powerctl_state.write_text(
+        "mode auto\ncpu_khz 1200000\ncpu_load 80\ngpu_hz -1\ngpu_busy -1\n"
+        "fps 26.1\nfps_target 30.0\nbottleneck cpu\nmem_avail_kb 300000\n")
+    world.run(exe, 2)
+    f = world.metrics()[-1].split(",")
+    assert f[12:17] == ["game", "ppsspp", "", "26.1", ""], f
+    # no client reports page flips: no FPS
+    world.powerctl_state.write_text("mode auto\nfps -1.0\nfps_target 0.0\n")
+    world.run(exe, 1)
+    assert world.metrics()[-1].split(",")[15:17] == ["", ""]
+    # a state left by a controller that died: ignored
+    world.powerctl_state.write_text("mode auto\nfps 30.0\n")
+    old = time.time() - 60
+    os.utime(world.powerctl_state, (old, old))
+    world.run(exe, 1)
+    assert world.metrics()[-1].split(",")[15:17] == ["", ""]
+    # the launcher again: no FPS even with a fresh state
+    world.powerctl_state.write_text("mode auto\nfps 30.0\n")
+    status.write_text("ui\n")
+    world.run(exe, 1)
+    assert world.metrics()[-1].split(",")[12] == "launcher"
+    assert world.metrics()[-1].split(",")[15] == ""
 
 
 def test_no_answer_hang_snapshot_and_recovery(exe, world):

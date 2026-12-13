@@ -512,8 +512,8 @@ hardware são descobertas a cada boot, e o cabeçalho de cada arquivo diz quais 
 | `frontend` | `launcher` (a interface do lume-launcher na tela), `menu`, `game`, `paused`, `no_answer` (RetroArch sem resposta), `other` (outro frontend) ou `stopped` |
 | `core` | no RetroArch, o sistema que o core informa no `GET_STATUS` (`nes` com o fceumm, não o nome do core; o core exato está no evento `game` do `events.log`); vazio fora de jogo; num runner nativo do launcher, o nome do runner (`love`, `sh`) |
 | `content` | nome do jogo em execução (vazio fora de jogo); sempre vazio com o lume-launcher |
-| `fps` | quadros por segundo do jogo desde a amostra anterior: diferença do contador de quadros do `GET_STATUS` (patch 0004 do RetroArch) dividida pelo tempo. Vazio no menu, na pausa, na primeira amostra de um jogo e quando o contador recomeça |
-| `fps_nominal` | FPS nominal do core (linha `Geometry: ... FPS:` do log do RetroArch), para comparar com `fps`; vazio fora de jogo |
+| `fps` | quadros por segundo do jogo desde a amostra anterior: diferença do contador de quadros do `GET_STATUS` (patch 0004 do RetroArch) dividida pelo tempo. Num jogo nativo do launcher (PPSSPP, ports, LÖVE), sem RetroArch, é o `fps` da última janela do controlador de gargalo (`/run/lume/powerctl.state`, trocas de quadro do DRM). Vazio no menu, na pausa, na primeira amostra de um jogo do RetroArch, quando o contador recomeça e, no jogo nativo, sem o controlador, com o estado parado há mais de 10 s ou sem trocas de quadro registradas |
+| `fps_nominal` | FPS nominal do core (linha `Geometry: ... FPS:` do log do RetroArch), para comparar com `fps`; vazio fora de jogo e nos jogos nativos |
 | `lume_ui_rss_kb` | memória residente da interface do launcher (`lume-ui`) em KiB; vazio quando ela não está rodando (durante um jogo) |
 | `lume_ui_cpu_pct` | CPU do `lume-ui` em % de um núcleo desde a amostra anterior; vazio na primeira amostra |
 | `lume_run_rss_kb` | memória residente do supervisor (`lume-run`) em KiB |
