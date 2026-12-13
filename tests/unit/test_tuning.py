@@ -157,8 +157,9 @@ def test_baseline_plan_file_is_valid():
     # cps3 has no game in the test set: fbneo is measured on the arcade game whose core it is
     # stella_lume (Atari 2600, 16.3) has its own A/B plan in 16.4, with the user's ROMs;
     # parallel_n64_lume (psp-n64-portmaster) is measured in its device windows J1/J2 (tasks
-    # 4.2, 4.3), with the user's ROMs
-    own_plans = {"stella_lume", "parallel_n64_lume"}
+    # 4.2, 4.3), with the user's ROMs; prboom_lume (doom-core) in its device proofs 4.1/4.2, with
+    # Freedoom
+    own_plans = {"stella_lume", "parallel_n64_lume", "prboom_lume"}
     assert defaults - own_plans <= tested, defaults - tested
 
 

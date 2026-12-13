@@ -53,7 +53,7 @@ Janelas de aparelho:
 ## 1. Core: aport e build `_lume`
 
 - [x] 1.1 Aport `aports/libretro-prboom/` (D2, D4): commit mais recente do `master` do `libretro/libretro-prboom` fixado com o sha512 do tarball, `make -f Makefile platform=unix`, `package()` com `prboom_libretro.so` em `/usr/lib/libretro/` e o `prboom.wad` do tarball em `/usr/share/lume/bios-seed/prboom.wad`, `replaces="libretro-prboom-lume"`; comentário de cabeçalho no padrão dos aports locais. Conferir que o `libretro-core-info` do Alpine tem o `prboom_libretro.info`. Verificação: `.venv/bin/python -m pytest tests/unit -k aport` (testes de forma dos aports) sem erro.
-- [ ] 1.2 Gerador e imagem (D3): `libretro-prboom` em `CORES`, `libretro-prboom-lume` em `ADOPTED` e `libretro-prboom` em `UPSTREAM_ALSO_IN_IMAGE` (`src/lume_tool/cores_lume.py`); `lume cores-lume` gera `libretro-prboom-lume` e `libretro-prboom-lto-lume`, com o `prboom.wad` no seed e o `replaces` para o upstream (se o gerador não o produzir, ele ganha isso para aports com seed, com teste); os dois pacotes no `rootfs/packages.txt`; `tests/unit/test_prboom_in_image.py` no molde do `test_stella_in_image.py` (lista comum, catálogo, aports nos arches, `replaces` nos dois sentidos). Verificação: `.venv/bin/python -m pytest tests/unit` inteira passando.
+- [x] 1.2 (2026-12-13: suíte de unidade 3267 testes passando depois dos builds; o `test_tuning` ganhou o `prboom_lume` entre os cores com prova própria, fora do `baseline.toml` das rodadas noturnas; `load_cores.sh` com os três builds do PrBoom) Gerador e imagem (D3): `libretro-prboom` em `CORES`, `libretro-prboom-lume` em `ADOPTED` e `libretro-prboom` em `UPSTREAM_ALSO_IN_IMAGE` (`src/lume_tool/cores_lume.py`); `lume cores-lume` gera `libretro-prboom-lume` e `libretro-prboom-lto-lume`, com o `prboom.wad` no seed e o `replaces` para o upstream (se o gerador não o produzir, ele ganha isso para aports com seed, com teste); os dois pacotes no `rootfs/packages.txt`; `tests/unit/test_prboom_in_image.py` no molde do `test_stella_in_image.py` (lista comum, catálogo, aports nos arches, `replaces` nos dois sentidos). Verificação: `.venv/bin/python -m pytest tests/unit` inteira passando.
 
 ## 2. Catálogo, temas e conteúdo livre
 
@@ -63,7 +63,7 @@ Janelas de aparelho:
 
 ## 3. Builds
 
-- [ ] 3.1 Builds de fragmento dos dois consoles com `libretro-prboom`, `libretro-prboom-lume`, `libretro-prboom-lto-lume` e `lume-games` (e `lume-launcher-data` pelos temas), um por vez com o vigia de temperatura. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro; no armv7 o `package()` gerado confirma NEON no `_lume`; tamanho do slot de jogos anotado antes e depois.
+- [x] 3.1 (2026-12-13: GA36 build 20261213-183605, 8 min 45 s, pico 72,6 °C; R36S build 20261213-184457, 9 min, pico 73,9 °C; NEON confirmado no `_lume` e no LTO do armv7; pacotes armv7 2,5 MB upstream, 3,0 MB `_lume`, 2,8 MB LTO; aarch64 3,6/3,6/3,2 MB; slot `runtime` GA36 283,6 → 285,9 MiB, R36S 285,4 → 287,9 MiB) Builds de fragmento dos dois consoles com `libretro-prboom`, `libretro-prboom-lume`, `libretro-prboom-lto-lume` e `lume-games` (e `lume-launcher-data` pelos temas), um por vez com o vigia de temperatura. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro; no armv7 o `package()` gerado confirma NEON no `_lume`; tamanho do slot de jogos anotado antes e depois.
 
 ## 4. Provas no aparelho
 
