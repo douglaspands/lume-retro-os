@@ -17,5 +17,11 @@ cd "$ENGINE" || exit 1
 CONFIG="$GAMEDIR/configs/gzdoom/gzdoom-backend$BACKEND.ini"
 [ -f "$CONFIG" ] || cp "$GAMEDIR/configs/gzdoom/gzdoom.ini" "$CONFIG"
 sed -i "s/^vid_preferbackend=.*/vid_preferbackend=$BACKEND/" "$CONFIG"
+# the A/B's measure mode (lume-gpu 4.19), only while the bench's run-scoped switch exists:
+# GZDoom's timedemo, as fast as it can, no vsync; its fps line goes to the log
+if [ -f /run/lume/bench/gzdoom-timedemo ]; then
+	exec ./gzdoom -iwad "$GAMEDIR/iwads/FREEDOOM1.WAD" -config "$CONFIG" \
+		-timedemo demo1 +vid_vsync 0 > "$GAMEDIR/timedemo-backend$BACKEND.log" 2>&1
+fi
 exec ./gzdoom -iwad "$GAMEDIR/iwads/FREEDOOM1.WAD" -config "$CONFIG" \
 	+cl_capfps 0 +vid_vsync 1 +vid_fps 1 +use_joystick 1
