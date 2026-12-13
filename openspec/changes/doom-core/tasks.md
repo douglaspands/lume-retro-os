@@ -1,0 +1,80 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** CPU (um build pesado por vez, com a proteção de calor e o vigia
+`cache/tmp/tempwatch.py 300 85`), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO.
+Outras changes ativas no branch `feature/launcher-adjustments`: `launcher-adjustments`,
+`lume-gpu`, `psp-n64-portmaster`, `r36s-baseline`, `r36s-usb-proof`, `glibc-port-isolation`
+(completa, aguarda o arquivamento) e `lume-shaders` (estacionada). Nenhum nó TREE.
+
+Executor: tudo pela sessão principal, em sequência, sem subagentes (pedido do usuário,
+2026-12-13).
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | PR | — | 1 |
+| 1.2 | 1.1 | — | PR | — | 2 |
+| 2.1 | — | — | PR | — | 2 |
+| 2.2 | 2.1 | — | PR | — | 3 |
+| 2.3 | — | — | PR | — | 3 |
+| 3.1 | 1.2, 2.1, 2.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
+| 4.1 | 3.1, 2.3 | GA36 | PR | — | 5 |
+| 4.2 | 3.1, 2.3 | R36S | PR | — | 6 |
+| 4.3 | 4.1, 4.2 | GA36, R36S, USUARIO | PR | — | 7 |
+| 5.1 | 4.3 | — | PR | — | 8 |
+
+Modelos: nenhum nó AG (tudo na sessão principal), nada a aprovar.
+
+```
+1.1 (aport prboom) ─> 1.2 (gerador _lume, imagem) ─┐
+2.1 (catálogo) ─> 2.2 (temas) ─────────────────────┼─> 3.1 (builds) ─┬─> 4.1 (GA36) ─┐
+2.3 (Freedoom no conjunto livre) ──────────────────┘                 └─> 4.2 (R36S) ─┴─> 4.3 (J1 usuário) ─> 5.1
+```
+
+Caminho crítico: 1.1 → 1.2 → 3.1 → 4.1/4.2 → 4.3 → 5.1.
+
+Ondas:
+- 1: 1.1.
+- 2: 1.2 e 2.1.
+- 3: 2.2 e 2.3.
+- 4: 3.1.
+- 5: 4.1.
+- 6: 4.2 (troca do cartão para o R36S).
+- 7: 4.3.
+- 8: 5.1.
+
+Janelas de aparelho:
+- GA36 no cabo, sem o usuário: 4.1.
+- R36S no cabo, sem o usuário: 4.2 (o mesmo cartão; o usuário troca de console).
+- J1 com o usuário: 4.3, alguns minutos de jogo em cada console (som e controle); pode
+  juntar-se à janela do R36S da `r36s-usb-proof` e à `psp-n64-portmaster` 4.2/4.3.
+
+## 1. Core: aport e build `_lume`
+
+- [ ] 1.1 Aport `aports/libretro-prboom/` (D2, D4): commit mais recente do `master` do `libretro/libretro-prboom` fixado com o sha512 do tarball, `make -f Makefile platform=unix`, `package()` com `prboom_libretro.so` em `/usr/lib/libretro/` e o `prboom.wad` do tarball em `/usr/share/lume/bios-seed/prboom.wad`, `replaces="libretro-prboom-lume"`; comentário de cabeçalho no padrão dos aports locais. Conferir que o `libretro-core-info` do Alpine tem o `prboom_libretro.info`. Verificação: `.venv/bin/python -m pytest tests/unit -k aport` (testes de forma dos aports) sem erro.
+- [ ] 1.2 Gerador e imagem (D3): `libretro-prboom` em `CORES`, `libretro-prboom-lume` em `ADOPTED` e `libretro-prboom` em `UPSTREAM_ALSO_IN_IMAGE` (`src/lume_tool/cores_lume.py`); `lume cores-lume` gera `libretro-prboom-lume` e `libretro-prboom-lto-lume`, com o `prboom.wad` no seed e o `replaces` para o upstream (se o gerador não o produzir, ele ganha isso para aports com seed, com teste); os dois pacotes no `rootfs/packages.txt`; `tests/unit/test_prboom_in_image.py` no molde do `test_stella_in_image.py` (lista comum, catálogo, aports nos arches, `replaces` nos dois sentidos). Verificação: `.venv/bin/python -m pytest tests/unit` inteira passando.
+
+## 2. Catálogo, temas e conteúdo livre
+
+- [ ] 2.1 Sistema `doom` no `systems.json` (D5): `name` "Doom", `abbr` `DOOM`, `extensions` `["wad"]`, `screen_aspect` `4:3`, `core` `prboom_lume`, `alt_cores` `["prboom"]`, `bios` vazia, e os dois cores em `cores`; `tests/unit/test_catalog.py` (lista de sistemas e o bloco do Doom), `src/lume_tool/testdata.py` (sistema sem ROM gerada), testes do `lume-core` (`cargo test --manifest-path lume/Cargo.toml`) se a lista de sistemas for conferida lá; o `LEIA-ME.txt` gerado diz a pasta, a extensão e que o `prboom.wad` vem de fábrica; `docs/CATALOG.md` ganha o parágrafo do Doom. Verificação: `pytest tests/unit`, `cargo test` e `tests/test_playlists.sh` (ou o teste de shell das listas) passando.
+- [ ] 2.2 Cor do sistema nos temas (D6): `[systems.doom]` com a paleta do Lume em `lume`, `lume-marcas`, `material-dark`, `material-light` e `theme-template`, com o comentário da fonte; sem logo. Verificação: testes de tema do `lume-ui` (`cargo test`) e o teste que confere que todo sistema do catálogo tem cor em todo tema, se existir.
+- [ ] 2.3 Freedoom no conjunto livre (D7): Freedoom Phase 1 e Phase 2 da última versão estável, conferidos pelo sha256 da página de lançamento, em `var/roms_default/doom/` com o `COPYING` e um `gamelist.xml` no padrão das outras pastas; nada no git. Verificação: sha256 anotado aqui e `lume dev roms` (ou a cópia do `release --roms`) leva a pasta ao cartão.
+
+## 3. Builds
+
+- [ ] 3.1 Builds de fragmento dos dois consoles com `libretro-prboom`, `libretro-prboom-lume`, `libretro-prboom-lto-lume` e `lume-games` (e `lume-launcher-data` pelos temas), um por vez com o vigia de temperatura. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro; no armv7 o `package()` gerado confirma NEON no `_lume`; tamanho do slot de jogos anotado antes e depois.
+
+## 4. Provas no aparelho
+
+- [ ] 4.1 GA36 no cabo (sem o usuário): `lume push`, Freedoom no cartão, roteiro novo `tests/device/scripts/open-close-doom.toml`: `bios/prboom.wad` criado pelo `persist` depois do boot, o primeiro WAD abre no `prboom_lume` pelo launcher, o FPS entra nas métricas e fica no nominal do core (velocidade cheia), Fn+Start fecha com `game OK doom retroarch prboom_lume exit=0`. Um `bios/prboom.wad` marcado antes do boot continua igual depois. Verificação: o roteiro passando e as métricas anotadas aqui, sem nome de jogo.
+- [ ] 4.2 R36S no cabo (sem o usuário): o mesmo da 4.1 no R36S. Verificação: o roteiro passando e as métricas anotadas aqui.
+- [ ] 4.3 J1 com o usuário: alguns minutos de jogo em cada console, com som, controles (andar, atirar, trocar de arma, abrir portas, menu do jogo) e save state pelo menu do Lume. Verificação: impressões do usuário anotadas aqui; problema encontrado vira tarefa desta change.
+
+## 5. Fechamento
+
+- [ ] 5.1 `docs/PENDENCIAS.md`: a P-24 anota que o Doom (`prboom`) entrou pela `doom-core`; a P-124 continua com o `dsda-doom` como port. Verificação: `openspec validate doom-core --strict`.
+
+## Workflow follow-up
+
+- Arquivar a change depois da 4.3.
