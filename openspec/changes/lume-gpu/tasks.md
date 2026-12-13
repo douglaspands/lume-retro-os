@@ -202,6 +202,17 @@ usuário: o placar não compara com o sistema de fábrica.
     | Arcade | 55,5 | 1,91 ms | 12% | 13,65 ms |
 
     O PSX (`pcsx_rearmed`, `video_threaded=false`) desenha da thread da emulação: a conta não separa o vídeo e fica fora. Leitura: o envio custa ~2 ms de CPU por quadro (12–18% do processo) **em outro núcleo**, sem tirar tempo da thread da emulação, que é o gargalo; as variantes (a) e (b) dariam energia e um núcleo livre, não velocidade, nas classes 2D medidas. **Falta:** as variantes (a)/(b) como A/B pelo portão (5.10), e o R36S (o `panfrost` precisa do seu evento de job).
+  - **R36S, custo de hoje (2026-12-13, build `20261212-151733`, boot 342):** o mesmo `tests/device/video_cost.py --console r36s`, com o job de fragmento do `panfrost` pelo `gpu_scheduler:drm_sched_job_queue` (menor contexto de fence do processo, ver a 4.12). Aqui o RetroArch manda **duas passadas de fragmento por quadro** (conferido num trace do GBA: 118 vblanks e 236 jobs desse contexto em 2 s, em pares a ~1 ms um do outro e 16 ms entre os pares; no GA36 era uma). Mediana de 2 execuções, painel a ~59,6 Hz:
+
+    | Sistema #1 | Passadas/s | Thread de vídeo por passada | Por quadro (2 passadas) | Parte do processo | Resto por passada |
+    |---|---|---|---|---|---|
+    | GBA | 119,4 | 1,88 ms | 3,76 ms | 34% | 3,60 ms |
+    | SNES | 119,3 | 1,72 ms | 3,44 ms | 26% | 4,96 ms |
+    | Mega Drive | 119,3 | 1,90 ms | 3,80 ms | 29% | 4,56 ms |
+    | NES | 119,3 | 1,97 ms | 3,94 ms | 33% | 3,91 ms |
+    | Arcade | 119,3 | 1,70 ms | 3,40 ms | 23% | 5,64 ms |
+
+    Leitura: no R36S o vídeo custa ~3,4–3,9 ms de CPU por quadro (23–34% do processo), mais que no GA36, também em outro núcleo e sem tirar tempo da emulação; a segunda passada por quadro é um alvo a investigar (a do HUD ou da escala do RetroArch) junto com as variantes (a)/(b), que dariam energia e um núcleo, não velocidade, nas classes 2D. **Falta:** só as variantes (a)/(b) pelo portão (5.10).
 - [ ] 4.15 Trabalho na GPU dentro dos emuladores, só no R36S (D15, aprovada em 2026-12-06): medir as opções do PPSSPP em Vulkan que levam trabalho da CPU para a GPU (decodificação e escala de texturas por compute) e testar o vídeo do N64 por compute (parallel-RDP) no PanVK, com a conformidade da 4.6 como referência; entra por perfil de sistema só o que ganhar no placar sem gastar mais energia. O GA36 fica de fora (a Mali-400 não tem compute). Verificação: resultado por opção no `docs/benchmark/r36s.md` e, se aceito, a opção no perfil do sistema.
 
 ## 5. CPU e sistema (spec `system-performance`, D11)
