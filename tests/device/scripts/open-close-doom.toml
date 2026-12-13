@@ -1,0 +1,52 @@
+description = """doom-core 4.1/4.2: the factory prboom.wad reached ROMS/bios/ (persist, from the bios seed), the \
+first WAD of roms/doom/ opens from the launcher in prboom_lume, runs 40 s at full speed (no slow event, FPS in \
+the metrics), and Fn+Start ends it OK. Needs a WAD in roms/doom/ (Freedoom of var/roms_default, through \
+lume dev roms push); no game is named."""
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "the factory prboom.wad is in bios/, the same as the seed"
+type = "sh"
+command = '''cmp /usr/share/lume/bios-seed/prboom.wad /storage/bios/prboom.wad'''
+
+[[step]]
+name = "reindex the doom folder"
+type = "sh"
+command = '''rc-service lume-index restart >/dev/null 2>&1; for i in $(seq 1 30); do strings /storage/system/lume/cache/index/doom.bin 2>/dev/null | grep -q '\.wad' && exit 0; sleep 1; done; exit 1'''
+timeout = 60
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open the first doom game"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "the core runs in RetroArch"
+type = "sh"
+command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lume /proc/$p/maps && exit 0; sleep 1; done; exit 1'''
+timeout = 40
+
+[[step]]
+name = "let it run (the title loop and its demos)"
+type = "sh"
+command = '''sleep 40; pidof retroarch >/dev/null'''
+timeout = 60
+
+[[step]]
+name = "no slow event while it ran"
+type = "sh"
+command = '''! tail -n 20 /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep -q " game FAIL slow: core=prboom"'''
+
+[[step]]
+name = "close the game"
+type = "close_game"
+
+[[step]]
+name = "the game ended OK (the event comes during close_game, so it is looked up)"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | tail -n 30 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
