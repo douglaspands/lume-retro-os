@@ -98,6 +98,10 @@ PACKAGES = (
     "libexpat1",           # what our Mesa links besides libdrm
     "zlib1g",
     "libzstd1",
+    # what ports built on the CFWs' systems link and do not bring (PortMaster's GZDoom of Doom
+    # Engines: libbz2.so.1.0, libgomp.so.1; lume-gpu 4.19, 2026-12-13)
+    "libbz2-1.0",
+    "libgomp1",
 )
 VULKAN_PACKAGES = ("libvulkan1",)   # the Vulkan loader of the ports (Arch.vulkan)
 
