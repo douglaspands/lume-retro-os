@@ -32,3 +32,11 @@ opt:gpSP gpsp_frame_mixing
 opt:Genesis Plus GX genesis_plus_gx_bios
 opt:PCSX-ReARMed pcsx_rearmed_bios
 opt:PCSX-ReARMed pcsx_rearmed_show_bios_bootlogo
+#
+# Doom at twice the classic resolution (640x400, the full width of the 640x480 panel), the
+# pixel filling over the four cores and the WADs memory-mapped (the user, 2026-12-13: "the
+# best graphics and performance"; doom-core). 16-bit color stays: on the GA36 24-bit pinned
+# the CPU at its 1200 MHz top, 16-bit held 60 fps at 1008-1104 MHz.
+opt:PrBoom prboom-resolution
+opt:PrBoom prboom-render_threads
+opt:PrBoom prboom-mmap_wads

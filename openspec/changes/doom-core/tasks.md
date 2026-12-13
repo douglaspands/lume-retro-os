@@ -20,7 +20,8 @@ Executor: tudo pela sessão principal, em sequência, sem subagentes (pedido do 
 | 2.3 | — | — | PR | — | 3 |
 | 3.1 | 1.2, 2.1, 2.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
 | 4.1 | 3.1, 2.3 | GA36 | PR | — | 5 |
-| 4.2 | 3.1, 2.3 | R36S | PR | — | 6 |
+| 4.4 | 4.1 | CPU, ARCH:armv7, ARCH:aarch64, GA36 | PR | — | 6 |
+| 4.2 | 3.1, 2.3, 4.4 | R36S | PR | — | 6 |
 | 4.3 | 4.1, 4.2 | GA36, R36S, USUARIO | PR | — | 7 |
 | 5.1 | 4.3 | — | PR | — | 8 |
 
@@ -72,7 +73,8 @@ Janelas de aparelho:
   - O primeiro WAD abre no `prboom_lume` pelo launcher e roda a 59,8–60,4 fps contra 60,00 nominal, CPU a 912–1008 MHz, um núcleo a 63–79%, 46–47 °C, nenhum evento `slow`.
   - Fn+Start fecha com `game OK doom retroarch prboom_lume exit=0 end=quit-combo`.
   - O push regravou também dois DTBs de outros consoles que estavam diferentes no cartão, conferidos pelo sha256 no console.) GA36 no cabo (sem o usuário): `lume push`, Freedoom no cartão, roteiro novo `tests/device/scripts/open-close-doom.toml`: `bios/prboom.wad` criado pelo `persist` depois do boot, o primeiro WAD abre no `prboom_lume` pelo launcher, o FPS entra nas métricas e fica no nominal do core (velocidade cheia), Fn+Start fecha com `game OK doom retroarch prboom_lume exit=0`. Um `bios/prboom.wad` marcado antes do boot continua igual depois. Verificação: o roteiro passando e as métricas anotadas aqui, sem nome de jogo.
-- [ ] 4.2 R36S no cabo (sem o usuário): o mesmo da 4.1 no R36S. Verificação: o roteiro passando e as métricas anotadas aqui.
+- [x] 4.4 (2026-12-13, pedido do usuário: "os melhores gráficos e as melhores otimizações e desempenho") Opções de fábrica do PrBoom, `factory/retroarch/config/PrBoom/PrBoom.opt` mais três linhas no `new-defaults`, para valerem uma vez nos cartões que já tinham o `.opt` salvo: resolução interna `640x400` (o dobro da clássica, a largura inteira do painel 640x480), `render_threads` `Auto` (até 4 threads), `mmap_wads` ligado e cor de `16bits`. Medido no GA36 com a demo da tela-título por 40 s: com cor de 24 bits, 56,9 a 60,4 FPS e a CPU presa em 1200 MHz, o máximo do A33, sem folga; com 16 bits, 59,5 a 60,4 FPS a 1008-1104 MHz. Os 24 bits ficam no menu do core. Builds 203714 (GA36) e o do R36S no cartão; GA36 boot 359: o `.opt` antigo do cartão recebeu os quatro valores pelo `new-defaults`, o `factory-applied` registrou os quatro, e a prova deu 59,8 a 60,4 FPS a 912-1104 MHz, 48 a 51 °C, sem evento de lentidão. Este PrBoom abre também IWADs de outros jogos do mesmo motor, além dos do Doom (IWAD reconhecido, demo do jogo na tela). Verificação: `pytest tests/unit/test_retroarch_cfg.py` e o `open-close-doom` passando.
+- [ ] 4.2 R36S no cabo (sem o usuário): o mesmo da 4.1 no R36S, já com as opções da 4.4. Verificação: o roteiro passando e as métricas anotadas aqui.
 - [ ] 4.3 J1 com o usuário: alguns minutos de jogo em cada console, com som, controles (andar, atirar, trocar de arma, abrir portas, menu do jogo) e save state pelo menu do Lume. Verificação: impressões do usuário anotadas aqui; problema encontrado vira tarefa desta change.
 
 ## 5. Fechamento

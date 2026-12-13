@@ -13,7 +13,8 @@ FACTORY = (REPO_ROOT / "aports/lume-retroarch-cfg/files/usr/share/lume/factory/r
 
 
 def _keys(text):
-    return set(re.findall(r"^(\w+) = ", text, re.M))
+    # a core option key may have "-" and "." (prboom-resolution); retroarch.cfg keys never do
+    return set(re.findall(r"^([A-Za-z0-9_.-]+) = ", text, re.M))
 
 
 def test_default_menu_and_official_assets():
@@ -850,7 +851,10 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
         ("opt:gpSP", "gpsp_frame_mixing"),
         ("opt:Genesis Plus GX", "genesis_plus_gx_bios"),
         ("opt:PCSX-ReARMed", "pcsx_rearmed_bios"),
-        ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo")]
+        ("opt:PCSX-ReARMed", "pcsx_rearmed_show_bios_bootlogo"),
+        # Doom at 640x400 over the four cores (the user, 2026-12-13, doom-core)
+        ("opt:PrBoom", "prboom-resolution"), ("opt:PrBoom", "prboom-render_threads"),
+        ("opt:PrBoom", "prboom-mmap_wads")]
     assert len(entries) == len(set(entries))
     for file_id, key in entries:
         if file_id == "retroarch.cfg":
@@ -859,7 +863,8 @@ def test_new_defaults_list_names_keys_of_the_factory_files():
             assert file_id.startswith("opt:"), file_id
             name = file_id.removeprefix("opt:")
             text = (FACTORY_OPT_DIR / name / f"{name}.opt").read_text()
-        assert re.match(r"^\w+$", key) and key in _keys(text), (file_id, key)
+        # a core option key may have "-" and "." (prboom-resolution), as the frontend's awk reads
+        assert re.match(r"^[A-Za-z0-9_.-]+$", key) and key in _keys(text), (file_id, key)
         assert key != "user_language"
     # outside factory/retroarch: lume-persist copies that folder to a new card
     assert not (SHARE / "factory/retroarch/new-defaults").exists()

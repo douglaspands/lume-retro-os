@@ -1,0 +1,4 @@
+prboom-resolution = "640x400"
+prboom-render_threads = "Auto"
+prboom-color_format = "16bits"
+prboom-mmap_wads = "enabled"
