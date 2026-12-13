@@ -256,7 +256,7 @@ echo "quit=$LUME_RETROARCH_QUIT"
 echo "alsa=${ALSA_CONFIG_PATH:-unset}"
 echo "preload=${LD_PRELOAD:-}"
 echo "libpath=${LD_LIBRARY_PATH:-} gbm=${GBM_BACKENDS_PATH:-}"
-echo "panvk=${PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-}"
+echo "panvk=${PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-} vkver=${MESA_VK_VERSION_OVERRIDE:-}"
 cfg=$(echo "$@" | sed 's/.*--config \\([^ ]*\\).*/\\1/')
 grep -E '^(aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core|lume_menu_lock|lume_language_from_launcher|notification_show_[a-z_]+) ' "$cfg" | sed 's/^/during: /'
 # what RetroArch does with -e: the slot becomes the current one, saved with the config
@@ -342,10 +342,18 @@ def test_frontend_preloads_mimalloc_only_for_the_bench(tmp_path):
 def test_frontend_lets_panvk_run_on_the_r36s_only(tmp_path):
     """lume-gpu 4.16: RetroArch in Vulkan on the R36S needs PanVK to accept the Mali-G31; the
     GA36 (no Vulkan) gets nothing."""
-    out, _, _ = _frontend(tmp_path, "r36s", env_extra={"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER": ""})
-    assert "panvk=1\n" in out
-    out, _, _ = _frontend(tmp_path, "ga36", env_extra={"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER": ""})
-    assert "panvk=\n" in out
+    clean = {"PAN_I_WANT_A_BROKEN_VULKAN_DRIVER": "", "MESA_VK_VERSION_OVERRIDE": "",
+             "LUME_BENCH_PRELOAD_FILE": str(tmp_path / "bench-preload")}
+    out, _, _ = _frontend(tmp_path, "r36s", env_extra=clean)
+    assert "panvk=1 vkver=\n" in out
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)
+    assert "panvk= vkver=\n" in out
+    # lume-gpu 4.18: the bench's vk11 makes PanVK say Vulkan 1.1 (ParaLLEl-RDP), R36S only
+    (tmp_path / "bench-preload").write_text("vk11\n")
+    out, _, _ = _frontend(tmp_path, "r36s", env_extra=clean)
+    assert "panvk=1 vkver=1.1\n" in out
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)
+    assert "panvk= vkver=\n" in out
 
 
 def test_frontend_points_at_another_mesa_only_for_the_bench(tmp_path):

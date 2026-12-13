@@ -371,6 +371,12 @@ fi
 # as ppsspp-run does; nothing changes for the GL driver, the default
 if [ "$BOARD" = r36s ]; then
 	export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+	# the bench's "vk11" (lume-gpu 4.18): ParaLLEl-RDP refuses a Vulkan 1.0 device, and this
+	# PanVK says 1.0 although it has the extensions the core uses; only the bench asks for it
+	if [ "$want" = vk11 ]; then
+		export MESA_VK_VERSION_OVERRIDE=1.1
+		echo "retroarch frontend: bench Vulkan 1.1 override" >&2
+	fi
 fi
 if [ -z "$SAVE" ]; then
 	exec retroarch \

@@ -111,7 +111,9 @@ CHANGE_SEP = "; "
 PROCESSES = ("retroarch", "love")
 # the allocator A/B (lume-gpu 5.3/5.12) and the Mesa A/B (another Mesa unpacked under
 # /storage/.lume-test/mesa-alt): the values the frontends accept in the run-scoped file
-PRELOADS = ("", "mimalloc", "mesa-alt")
+# vk11 (lume-gpu 4.18): the frontend makes PanVK say Vulkan 1.1 (MESA_VK_VERSION_OVERRIDE), which
+# ParaLLEl-RDP asks for; the Mali-G31's PanVK says 1.0 with the extensions it uses
+PRELOADS = ("", "mimalloc", "mesa-alt", "vk11")
 PRELOAD_FILE = "/run/lume/bench/preload"
 BASELINE = "baseline"
 
