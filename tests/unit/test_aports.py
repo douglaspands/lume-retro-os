@@ -458,13 +458,14 @@ def test_retroarch_vulkan_only_on_aarch64(carch):
 
 @pytest.mark.parametrize("name", ["libretro-parallel-n64", "libretro-parallel-n64-lume"])
 @pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
-def test_parallel_rdp_only_on_aarch64(name, carch):
-    """lume-gpu 4.17: ParaLLEl-RDP (Vulkan compute) in the R36S's N64 core only; the build line
-    takes HAVE_PARALLEL from the arch's options, never a fixed value."""
+def test_parallel_rdp_on_no_arch(name, carch):
+    """lume-gpu 4.18 (P-140): ParaLLEl-RDP faults the R36S's Mali-G31 through PanVK, so no arch
+    builds it (the user, 2026-12-13: only the efficient core); the build line takes
+    HAVE_PARALLEL from the arch's options, never a fixed value."""
     path = REPO_ROOT / "aports" / name / "APKBUILD"
     opts = subprocess.run(["sh", "-c", f'CARCH={carch}; . "{path}"; printf "%s" "$_make_opts"'],
                           capture_output=True, text=True, check=True).stdout.split()
-    assert f"HAVE_PARALLEL={1 if carch == 'aarch64' else 0}" in opts
+    assert "HAVE_PARALLEL=0" in opts
     text = path.read_text()
     assert "HAVE_PARALLEL=0 HAVE_PARALLEL_RSP" not in text and "HAVE_PARALLEL_RSP=0" in text
 
@@ -702,12 +703,10 @@ def test_parallel_n64_gles2_without_parallel_rdp(carch, dynarec, cflags):
         assert got[:2] == ["-Os", "-fstack-clash-protection"] and got[2:] == cflags
     # GLES2 (GLideN64 off), no ParaLLEl RSP, dynarec named (the Makefile takes it from uname -m
     # otherwise), the default unix platform (the board platforms add their own CPU flags);
-    # ParaLLEl-RDP (Vulkan) only on aarch64, the R36S (lume-gpu 4.17)
-    parallel = "HAVE_PARALLEL=1" if carch == "aarch64" else "HAVE_PARALLEL=0"
-    assert {"FORCE_GLES=1", parallel, "HAVE_PARALLEL_RSP=0",
+    # no ParaLLEl-RDP (Vulkan) on any arch (lume-gpu 4.18, P-140)
+    assert {"FORCE_GLES=1", "HAVE_PARALLEL=0", "HAVE_PARALLEL_RSP=0",
             f"WITH_DYNAREC={dynarec}"} <= set(args)
-    other = "HAVE_PARALLEL=0" if carch == "aarch64" else "HAVE_PARALLEL=1"
-    assert not [a for a in args if a.startswith(("platform=", "GLES3=", other,
+    assert not [a for a in args if a.startswith(("platform=", "GLES3=", "HAVE_PARALLEL=1",
                                                  "CFLAGS=", "CXXFLAGS=", "NATIVE_MARCH"))]
     assert ("HAVE_NEON=1" in args) is (carch == "armv7")
     # the upstream commit in the core's version string, not the project's (git rev-parse)

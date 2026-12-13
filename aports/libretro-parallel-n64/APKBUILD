@@ -8,19 +8,16 @@
 # desktop GL path, which this GLES build does not compile. Move it on purpose, measured.
 #
 # Build: GLES2 renderers (FORCE_GLES=1 gives -DHAVE_OPENGLES2 and turns GLideN64 off, it needs
-# GLES3), leaving glN64, Glide64, Rice and Angrylion. ParaLLEl-RDP (the RDP on Vulkan compute)
-# only on aarch64 (lume-gpu 4.17): the R36S's RetroArch has Vulkan (4.16) and its PanVK the
-# 8/16-bit storage and timeline semaphores it uses; it brings its own Vulkan headers and gets
-# the device from the frontend, so nothing links libvulkan. It is chosen only by the core option
-# (parallel-n64-gfxplugin=parallel) with RetroArch in Vulkan; the default stays Glide64 on GL.
-# armv7 (the GA36's Mali-400, no Vulkan) and x86_64 keep HAVE_PARALLEL=0. HAVE_PARALLEL_RSP=0
-# everywhere: the ParaLLEl RSP is an x86_64 JIT.
+# GLES3), leaving glN64, Glide64, Rice and Angrylion. No ParaLLEl-RDP (HAVE_PARALLEL=0) on any
+# arch: on the R36S it faults the Mali-G31 through PanVK (lume-gpu 4.18, P-140) and the user
+# chose to keep only the efficient core (2026-12-13); the GA36's Mali-400 has no Vulkan.
+# HAVE_PARALLEL_RSP=0 everywhere: the ParaLLEl RSP is an x86_64 JIT.
 # platform stays the default (unix): the ARM board platforms of the Makefile add their own
 # -mcpu/-mfpu flags. The dynarec is named per architecture, because the Makefile takes it from
 # `uname -m` (armv7l/armv8l on the armv7 builder, which matches no dynarec).
 pkgname=libretro-parallel-n64
 pkgver=0_git20261202
-pkgrel=1
+pkgrel=2
 _commit="cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d"
 pkgdesc="Nintendo 64 core for libretro (ParaLLEl N64, GLES2 renderers)"
 url="https://github.com/libretro/parallel-n64"
@@ -38,7 +35,7 @@ case "$CARCH" in
 #  -mfpu=neon: the Alpine armv7 default is vfpv3-d16, without NEON, which the linkage
 #         assembly of the dynarec and the NEON paths expect. The A33 has NEON.
 armv7) _make_opts="WITH_DYNAREC=arm HAVE_NEON=1 HAVE_PARALLEL=0"; _cflags="-marm -mfpu=neon" ;;
-aarch64) _make_opts="WITH_DYNAREC=aarch64 HAVE_PARALLEL=1" ;;
+aarch64) _make_opts="WITH_DYNAREC=aarch64 HAVE_PARALLEL=0" ;;
 # the x86_64 dynarec (ari64) is assembled with nasm
 x86_64) _make_opts="WITH_DYNAREC=x86_64 HAVE_PARALLEL=0"; makedepends="$makedepends nasm" ;;
 esac
