@@ -6,14 +6,15 @@
 # x86_64 (the vm has no base).
 pkgname=lume-glibc
 pkgver=1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Setuid helper that runs a PortMaster glibc port in its own namespace (Lume Retro OS)"
 url="https://example.invalid"
 arch="armv7 aarch64"
 license="GPL-2.0-or-later"
 # suid: abuild refuses setuid files without it; tested on the host (tests/glibc/test_lume_glibc.sh).
 # !fhs: abuild refuses anything under /opt, and the base's mount point must exist in the
-# read-only root (/opt/lume-glibc, the path the base's ld.so.cache names)
+# read-only root (/opt/lume-glibc, the path the base's ld.so.cache names), as the musl
+# copies' mount points (/opt/lume-musl/lib, /opt/lume-musl/usr-lib)
 # !strip: abuild's stripbin rewrites the binary and the setuid bit is lost (the first build
 # reached the GA36 as 0755, 2026-12-02); the link strips it itself (-s)
 options="suid !check !fhs !strip"
@@ -31,8 +32,11 @@ package() {
 	install -Dm4755 lume-glibc "$pkgdir"/usr/libexec/lume/lume-glibc
 	# the mount point of the base (an empty folder: the image's root stays untouched at runtime)
 	install -d -m755 "$pkgdir"/opt/lume-glibc
+	# the mount points of the read-only copies of Alpine's /lib and /usr/lib inside the
+	# namespace, for the musl programs of the port (openspec glibc-port-isolation D2)
+	install -d -m755 "$pkgdir"/opt/lume-musl/lib "$pkgdir"/opt/lume-musl/usr-lib
 }
 
 sha512sums="
-4fb2c9595ca89f39db497a1eaa029bccf54846daf1ead96e0e76ad608fe16ceee90ca79695f3f9264ab5bf94ee70500337e9a0180eaface9592c5c5b7c19bc91  lume-glibc.c
+69241dd9f6d6d555e1703f96e882d0e2b3b0e9a63cb0a4118de06cd9ec2006df09dc588d4be5060f28624c0e38fd59688971a6cda8c2d6d3853f250bd35449a0  lume-glibc.c
 "

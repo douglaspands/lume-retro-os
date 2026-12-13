@@ -14,7 +14,10 @@
 # namespace with the overlays and links on /lib, /usr/lib and /etc, the mounts below them
 # kept, the base and the runtime read-only, the namespace marker (inside, outside, copied
 # namespace), the setuid path and the drop to the game user (ids, groups, no capabilities,
-# NO_NEW_PRIVS, root not regained), the environment cleaning, and that nothing is visible
+# NO_NEW_PRIVS, root not regained), the environment cleaning, the Alpine libraries hidden
+# from the glibc loader by overlay whiteouts with the musl loader, libc.musl and subfolders
+# kept, the read-only copies at /opt/lume-musl and /etc/ld-musl-<arch>.path (glibc-port-
+# isolation D1, D2; unprivileged whiteouts need Linux 5.8+), and that nothing is visible
 # outside the namespace. Only the console proves the loop devices (LOOP_CONFIGURE,
 # autoclear), the squashfs mounts and the real glibc loader.
 set -u
@@ -115,6 +118,16 @@ inner() {
 	cp "$W/SLOTS.keep" "$SLOTS"
 	expect 0 "run as root (namespace root) with a good manifest" "$BIN" run "$PORT" -- /bin/true
 
+	# ---- glibc-port-isolation D2: the musl path without an Alpine .path (musl's default) ----
+	expect 0 "run copies the musl path (no Alpine .path)" "$BIN" run "$PORT" -- /bin/cp "$ROOT/etc/ld-musl-x86_64.path" "$W/sync/path-default"
+	printf '%s\n' "$ROOT/opt/lume-musl/lib" "$ROOT/opt/lume-musl/usr-lib" "$ROOT/usr/local/lib" >"$W/path-want"
+	check "musl path without an Alpine .path: the copies, then musl's default (/lib, /usr/lib mapped)" 'cmp -s "$W/path-want" "$W/sync/path-default"'
+	check "no musl path left outside" '[ ! -e "$ROOT/etc/ld-musl-x86_64.path" ]'
+	# an Alpine .path with an extra folder, a duplicate and both separators
+	printf '%s\n' "$ROOT/lib" "/opt/extra:$ROOT/usr/lib" "/opt/extra" >"$ROOT/etc/ld-musl-x86_64.path"
+	cp "$ROOT/etc/ld-musl-x86_64.path" "$W/path-alpine"
+	printf '%s\n' "$ROOT/opt/lume-musl/lib" "$ROOT/opt/lume-musl/usr-lib" /opt/extra >"$W/path-want"
+
 	# ---- the port: setuid helper run by the game user ----
 	LD_LIBRARY_PATH=/nonexistent GCONV_PATH=/nonexistent LUME_KEEP=1 \
 		$AS_GAME "$SUID" run --runtime frt_3.5.2 "$PORT" -- /bin/bash "$W/probe.sh" "$ROOT" "$W/sync" "$SUID" \
@@ -143,14 +156,27 @@ inner() {
 	check "runtime again from the port: already mounted" 'grep -qx "runtime_again=0" "$R"'
 	check "run from inside the port cannot regain root" 'grep -qx "nested=65" "$R"'
 	check "the marker is not readable by the port" 'grep -qx marker_hidden "$R"'
+	check "an Alpine library and its link gone from /usr/lib" 'grep -qx usrlib_hidden "$R"'
+	check "an Alpine library gone from /lib" 'grep -qx lib_hidden "$R"'
+	check "ld-musl-*.so.1 and libc.musl-*.so.1 still in /lib" 'grep -qx musl_ok "$R" && grep -qx libc_musl_ok "$R"'
+	check "a subfolder of /usr/lib (dri/) intact" 'grep -qx dri_ok "$R"'
+	check "a file that is not a library still in /usr/lib" 'grep -qx other_ok "$R"'
+	check "the Alpine libraries visible in the copies at /opt/lume-musl" 'grep -qx copies_ok "$R"'
+	check "musl path: the copies first, then the Alpine .path's other folders, no duplicate" 'cmp -s "$W/path-want" "$W/sync/musl.path"'
 
 	# outside view (this shell's namespace) while the port runs
 	check "base not mounted outside" '! grep -q " $ROOT/opt/lume-glibc " /proc/self/mountinfo'
 	check "base mounted inside" 'grep -q " $ROOT/opt/lume-glibc " /proc/$pid/mountinfo'
 	check "no glibc names outside" '[ ! -e "$ROOT/lib/ld-linux-x86-64.so.2" ] && [ ! -e "$ROOT/etc/ld.so.cache" ] && [ ! -e "$ROOT/usr/lib/x86_64-linux-gnu" ] && [ ! -e "$ROOT/etc/.lume-glibc-ns" ]'
+	check "the Alpine libraries still there outside" '[ -f "$ROOT/usr/lib/libfake.so.1" ] && [ -L "$ROOT/usr/lib/libfake.so" ] && [ -f "$ROOT/lib/libfakelib.so.2" ]'
+	check "no whiteout outside" '[ -z "$(find "$ROOT/lib" "$ROOT/usr/lib" -maxdepth 1 -type c)" ]'
+	check "the Alpine .path unchanged outside" 'cmp -s "$W/path-alpine" "$ROOT/etc/ld-musl-x86_64.path"'
+	check "the musl copies mounted read-only, nosuid, nodev inside" 'grep -Eq " $ROOT/opt/lume-musl/lib ro,nosuid,nodev[, ]" /proc/$pid/mountinfo && grep -Eq " $ROOT/opt/lume-musl/usr-lib ro,nosuid,nodev[, ]" /proc/$pid/mountinfo'
+	check "the musl copies not mounted outside" '! grep -q " $ROOT/opt/lume-musl/" /proc/self/mountinfo'
 
 	# the helper as root inside the port's namespace (nsenter): the marker matches
 	NS="nsenter --mount --target $pid"
+	check "the musl copies are read-only for root too" '! $NS touch "$ROOT/opt/lume-musl/usr-lib/x" 2>/dev/null && ! $NS touch "$ROOT/opt/lume-musl/lib/x" 2>/dev/null'
 	expect 69 "run inside a lume-glibc namespace" $NS "$BIN" run "$PORT" -- /bin/true
 	expect 78 "runtime already mounted" $NS "$BIN" runtime frt_3.5.2
 	expect 76 "runtime from a copy of the namespace" $NS unshare --mount "$BIN" runtime frt_3.5.2
@@ -176,6 +202,7 @@ inner() {
 	grep -v ' /proc' /proc/self/mountinfo >"$W/mounts-after"
 	check "mount table unchanged after the port" 'cmp -s "$W/mounts-before" "$W/mounts-after"'
 	check "nothing left in the real folders" '[ -z "$(ls -A "$ROOT/opt/lume-glibc")" ] && [ ! -e "$ROOT/lib/ld-linux-x86-64.so.2" ] && [ ! -e "$ROOT/etc/.lume-glibc-ns" ]'
+	check "nothing left in /opt/lume-musl" '[ -z "$(ls -A "$ROOT/opt/lume-musl/lib")" ] && [ -z "$(ls -A "$ROOT/opt/lume-musl/usr-lib")" ]'
 
 	umount "$ROOT/lib/modules"
 	# files of uid 1000 are only removable here
@@ -218,12 +245,21 @@ outer() {
 	# the console's tree
 	mkdir -p "$ROOT/etc/lume" "$ROOT/boot/ga36/slot" "$ROOT/storage/roms/ports/someport" \
 		"$ROOT/storage/roms/ports/PortMaster/libs" "$ROOT/usr/share/lume/ports/control/libs" \
-		"$ROOT/opt/lume-glibc" "$ROOT/lib/modules" "$ROOT/usr/lib" "$ROOT/home/game"
+		"$ROOT/opt/lume-glibc" "$ROOT/opt/lume-musl/lib" "$ROOT/opt/lume-musl/usr-lib" \
+		"$ROOT/lib/modules" "$ROOT/usr/lib/dri" "$ROOT/home/game"
 	echo ga36 >"$ROOT/etc/lume/board"
 	printf 'root:x:0:0:root:/root:/bin/sh\ngame:x:1000:1000::/home/game:/sbin/nologin\n' >"$ROOT/etc/passwd"
 	printf 'root:x:0:root\naudio:x:18:game\ninput:x:23:game\nvideo:x:27:game,other\nwheel:x:10:root\ngame:x:1000:\n' >"$ROOT/etc/group"
+	# Alpine's folders: the musl loader and its libc link (kept), libraries (hidden from the
+	# glibc loader inside), a subfolder and a file that is not a library (kept)
 	: >"$ROOT/lib/ld-musl-x86_64.so.1"
+	ln -s ld-musl-x86_64.so.1 "$ROOT/lib/libc.musl-x86_64.so.1"
+	: >"$ROOT/lib/libfakelib.so.2"
 	: >"$ROOT/usr/lib/libc.musl.so"
+	echo fake >"$ROOT/usr/lib/libfake.so.1"
+	ln -s libfake.so.1 "$ROOT/usr/lib/libfake.so"
+	: >"$ROOT/usr/lib/dri/fake_dri.so"
+	: >"$ROOT/usr/lib/notalib.txt"
 	: >"$ROOT/storage/roms/ports/file.sh"
 	ln -s "$W/outside" "$ROOT/storage/roms/ports/escape"
 
@@ -279,6 +315,13 @@ R=$1 S=$2 B=$3
 	"$B" run "$R/storage/roms/ports/someport" -- /bin/true 2>/dev/null
 	echo "nested=$?"
 	cat "$R/etc/.lume-glibc-ns" >/dev/null 2>&1 || echo marker_hidden
+	[ ! -e "$R/usr/lib/libfake.so.1" ] && [ ! -L "$R/usr/lib/libfake.so" ] && ! ls -A "$R/usr/lib" | grep -q libfake && echo usrlib_hidden
+	[ ! -e "$R/lib/libfakelib.so.2" ] && ! ls -A "$R/lib" | grep -q libfakelib && echo lib_hidden
+	[ -L "$R/lib/libc.musl-x86_64.so.1" ] && [ -e "$R/lib/libc.musl-x86_64.so.1" ] && echo libc_musl_ok
+	[ -f "$R/usr/lib/dri/fake_dri.so" ] && echo dri_ok
+	[ -f "$R/usr/lib/notalib.txt" ] && echo other_ok
+	[ "$(cat "$R/opt/lume-musl/usr-lib/libfake.so.1")" = fake ] && [ -L "$R/opt/lume-musl/usr-lib/libfake.so" ] && [ -f "$R/opt/lume-musl/lib/libfakelib.so.2" ] && [ -f "$R/opt/lume-musl/lib/ld-musl-x86_64.so.1" ] && echo copies_ok
+	cp "$R/etc/ld-musl-x86_64.path" "$S/musl.path"
 } >"$S/report" 2>&1
 : >"$S/ready"
 i=0
