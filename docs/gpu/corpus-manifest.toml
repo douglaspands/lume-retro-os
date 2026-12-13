@@ -1,3 +1,256 @@
 # Shader corpus manifest of lume-gpu (D4), written by `lume gpu corpus import`.
 # The shaders themselves live in var/lume-gpu/corpus/ (out of git). No game names, no paths.
 schema_version = 2
+
+[[shader]]
+hash = "037892eb1ee9aef1e671e845ee17d3c30fe1ffe25b862a9dfd38e120469f8ace"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "070b1e122ab8da5ce06b951d1833c4b00c799c6119b803b8d04403f457bfc58a"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "0796c0995e1b204f2dacc1d2b78641139543788f1260e9db39111a7ebb50f409"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "13e829eed65c421264b9d4a0a8fe29a9ef38c59476ec95c789fd91cd842ed120"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "1d2e60474e3d3d798bf05833604f863e2b604d1843d0df16c60f9818d013c465"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "2ca8e11de74dfcd03e0648ec534b33f12c91f40ec3993e46923f42a6f54f80b9"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "3345e7ed64381c65966c67eb47bef25d371433739d0c08459c09976a9ed84b12"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "3a510906e7f0b4789feb4e2cb6ea2db61b3064b3670eb813eaec079a3506f4e2"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "3f1f6b51cec03694c2d5f1d482dd6bc8b4eb62f105385869e80bb45be6ff3687"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "41e67ff25dfbcd516264bdec8d3acd336ef541edbb10bcb3d2133c4c80401e85"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "4639b37bd8a9bb096e56c8157a218c4b44083a79dc8341d4084683e8f169773d"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "49a0a1235d20e278e8119b24e50ba9daca7b9239bbd59160a0081d82b54c0777"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "4d7d6c986f9440a6e348ac288061c1e13ebab43d1cb39c30b3ba56b39ec49b42"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "5abc467becba27ebcf0fa45bc21faf80b672100665683e10e9f6d218c20f479c"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "62fb3a360d9fde6191243cdf547b15a5f4d20a69abdabf8e41ed335f271becc1"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "6d25d70f7e7829fb5519ce98f97c4436bbe55046c7fcbadab46669a19ea14d02"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "75c4735fa6031fa7fc32f477c7e8fb334626eeb7a344cf8748d4d4a1a7e74ffe"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "7d8f99ab31c413930c96dd550d37000597fc769bd7f4724301b1ea59e2a47bb0"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "81ddb2bc671f74dea000254193e2e1695d944c9c38d529b3f1f6b6d3d1016fea"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "8fbfd60cfb9de07318026cd76d0fa091dff0b278e92355d5d0c08676025c2dde"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "8fd5e7df6f55f8e991b28f85b28fee4c3fe89c61154a8d2318363b18c18aa51c"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "92e17bd743b4b56b53db8a9d0a2ad47994e8959b4ff6b4cc4aa86a1408f1cee1"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "9681b61e2219bc527d551c7831725c8990300e5bbb18017112718eb40f4668c5"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "968b6f92231bbbbe599b4428d5c3079c7a00a9a8d5761d496a0af67f07ee21f2"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "97c738ac05dceb7ce8defb61ddb51fa4283b2d758b7891f8c344465c2fd1a9b1"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "99d26672333128ea74073e1e286e6114458c48dfa04d269f40d7043e5ed32d86"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "a4efc0934603816f0ea59f82c63714d902b4c2b0fe4d4c56644b09c7b4a58c1e"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "ae01d7b185bf5517afa1ec84b2df60be704ef9654018eefb6e4b87def9a06a9d"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "ae296739af018f83db0919c866018d5dc9bf9734b722112a7e7f1074995f175f"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "ae7151249e17dfa63d3aa810882813996dfa5d2ee782e5ab0eb4a9cf0d3fce9a"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "b1d568a7ee368354231a250742f95edcf40c212ec66de5c2a4b75b93dc6a0cfd"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "c2d8de950bfec5e824bf3f6510f7867b33ee2ceb5e22ccaca6caa23ef63bc5fa"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "d1da81ad933d81f211a69dd0ce0a0628fa4ae3c93c980c1a1b376d08183a537e"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "d92b9b12ee289336181cfd7a7df741e43ebc757ea13e0e4756add752d6cdc219"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "d954fbc6f1e7e646dc16317e28f1f76c4da7a2918de1be6af4785e92b7df39c3"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "d97bb43ef750e4781eeb950665044827b1556ae0345e3c047ec95df3d81c7762"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "ddef9a806afbd473fc4874f8c3d660b3fa25f9a4f1ed3b2bded4d79fc35a0d20"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "e8b24768265861b177d2c053f397b8b8fd79338265ceac8d707f9f58313f3171"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "f0b513c39fa097e33f526285bcf24b2578d90cdbba88454269d519ce62e7986f"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "f24fcb26f2990d9cf93832398fef9983619f3674f8c707af61a8804f8e5e9a39"
+api = "vulkan"
+stages = ["vertex"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "fb3b7171f5e26af4723f83a25488217eb836fc8fa2fb8c0b983de63e446d6a7b"
+api = "vulkan"
+stages = ["fragment"]
+uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[foz]]
+hash = "4c75203918182ba390e271fac243e9e2f01c9db4c52352129103aabf4720d432"
+modules = ["037892eb1ee9aef1e671e845ee17d3c30fe1ffe25b862a9dfd38e120469f8ace", "070b1e122ab8da5ce06b951d1833c4b00c799c6119b803b8d04403f457bfc58a", "0796c0995e1b204f2dacc1d2b78641139543788f1260e9db39111a7ebb50f409", "13e829eed65c421264b9d4a0a8fe29a9ef38c59476ec95c789fd91cd842ed120", "1d2e60474e3d3d798bf05833604f863e2b604d1843d0df16c60f9818d013c465", "2ca8e11de74dfcd03e0648ec534b33f12c91f40ec3993e46923f42a6f54f80b9", "3345e7ed64381c65966c67eb47bef25d371433739d0c08459c09976a9ed84b12", "3a510906e7f0b4789feb4e2cb6ea2db61b3064b3670eb813eaec079a3506f4e2", "3f1f6b51cec03694c2d5f1d482dd6bc8b4eb62f105385869e80bb45be6ff3687", "41e67ff25dfbcd516264bdec8d3acd336ef541edbb10bcb3d2133c4c80401e85", "4639b37bd8a9bb096e56c8157a218c4b44083a79dc8341d4084683e8f169773d", "49a0a1235d20e278e8119b24e50ba9daca7b9239bbd59160a0081d82b54c0777", "4d7d6c986f9440a6e348ac288061c1e13ebab43d1cb39c30b3ba56b39ec49b42", "5abc467becba27ebcf0fa45bc21faf80b672100665683e10e9f6d218c20f479c", "62fb3a360d9fde6191243cdf547b15a5f4d20a69abdabf8e41ed335f271becc1", "6d25d70f7e7829fb5519ce98f97c4436bbe55046c7fcbadab46669a19ea14d02", "75c4735fa6031fa7fc32f477c7e8fb334626eeb7a344cf8748d4d4a1a7e74ffe", "7d8f99ab31c413930c96dd550d37000597fc769bd7f4724301b1ea59e2a47bb0", "81ddb2bc671f74dea000254193e2e1695d944c9c38d529b3f1f6b6d3d1016fea", "8fbfd60cfb9de07318026cd76d0fa091dff0b278e92355d5d0c08676025c2dde", "8fd5e7df6f55f8e991b28f85b28fee4c3fe89c61154a8d2318363b18c18aa51c", "92e17bd743b4b56b53db8a9d0a2ad47994e8959b4ff6b4cc4aa86a1408f1cee1", "9681b61e2219bc527d551c7831725c8990300e5bbb18017112718eb40f4668c5", "968b6f92231bbbbe599b4428d5c3079c7a00a9a8d5761d496a0af67f07ee21f2", "97c738ac05dceb7ce8defb61ddb51fa4283b2d758b7891f8c344465c2fd1a9b1", "99d26672333128ea74073e1e286e6114458c48dfa04d269f40d7043e5ed32d86", "a4efc0934603816f0ea59f82c63714d902b4c2b0fe4d4c56644b09c7b4a58c1e", "ae01d7b185bf5517afa1ec84b2df60be704ef9654018eefb6e4b87def9a06a9d", "ae296739af018f83db0919c866018d5dc9bf9734b722112a7e7f1074995f175f", "ae7151249e17dfa63d3aa810882813996dfa5d2ee782e5ab0eb4a9cf0d3fce9a", "b1d568a7ee368354231a250742f95edcf40c212ec66de5c2a4b75b93dc6a0cfd", "c2d8de950bfec5e824bf3f6510f7867b33ee2ceb5e22ccaca6caa23ef63bc5fa", "d1da81ad933d81f211a69dd0ce0a0628fa4ae3c93c980c1a1b376d08183a537e", "d92b9b12ee289336181cfd7a7df741e43ebc757ea13e0e4756add752d6cdc219", "d954fbc6f1e7e646dc16317e28f1f76c4da7a2918de1be6af4785e92b7df39c3", "d97bb43ef750e4781eeb950665044827b1556ae0345e3c047ec95df3d81c7762", "ddef9a806afbd473fc4874f8c3d660b3fa25f9a4f1ed3b2bded4d79fc35a0d20", "e8b24768265861b177d2c053f397b8b8fd79338265ceac8d707f9f58313f3171", "f0b513c39fa097e33f526285bcf24b2578d90cdbba88454269d519ce62e7986f", "f24fcb26f2990d9cf93832398fef9983619f3674f8c707af61a8804f8e5e9a39", "fb3b7171f5e26af4723f83a25488217eb836fc8fa2fb8c0b983de63e446d6a7b"]
+graphics = 89
+compute = 0
+uses = [{ origin = "ppsspp", class = "psp" }]
