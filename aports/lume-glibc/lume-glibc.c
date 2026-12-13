@@ -54,8 +54,23 @@
  * moved back on top of it. The tmpfs staging area is mounted on /opt/lume-glibc (an empty
  * folder this package ships), detached once the overlays hold it, and the base is mounted
  * there. Everything lives only in this namespace.
+ *
+ * Alpine libraries hidden from the glibc loader (openspec glibc-port-isolation, D1 and D2):
+ * the Debian loader searches its built-in /lib and /usr/lib when a library is not in the
+ * base's ld.so.cache, and would load an Alpine musl library of the same name there. So,
+ * before the overlays, the original /lib and /usr/lib are bind-mounted read-only (nosuid,
+ * nodev) on /opt/lume-musl/lib and /opt/lume-musl/usr-lib (empty folders this package ships),
+ * and the upper layer of the /lib and /usr/lib overlays gets an overlayfs whiteout (char
+ * device 0/0) for every top-level regular file or symlink named *.so or *.so.* of the Alpine
+ * folder, except the musl loader (ld-musl-*.so.1, the interpreter of every musl program), its
+ * libc.musl-*.so.1 link and the names of the base's links. Subfolders (dri/, ...) stay as
+ * they are. The musl programs of the port (shell, tools) find their libraries through
+ * /etc/ld-musl-<arch>.path, written in the /etc upper layer: the two copies first, then the
+ * other folders of Alpine's own .path (or of musl's default /lib:/usr/local/lib:/usr/lib when
+ * there is none), /lib and /usr/lib replaced by their copies, duplicates dropped.
  */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -99,17 +114,24 @@
 #define P_RT_SYSTEM ROOT "/usr/share/lume/ports/control/libs"
 #define P_RT_CARD ROOT "/storage/roms/ports/PortMaster/libs"
 #define P_GAME_HOME ROOT "/home/game"
+#define P_USRLOCALLIB ROOT "/usr/local/lib"
+#define P_MUSL_LIB ROOT "/opt/lume-musl/lib"
+#define P_MUSL_USRLIB ROOT "/opt/lume-musl/usr-lib"
 #define GAME_USER "game"
 
+/* TRIPLET and LOADER: the Debian names; MUSL_ARCH: musl's LDSO_ARCH (ld-musl-<arch>.so.1) */
 #if defined(__aarch64__)
 #define TRIPLET "aarch64-linux-gnu"
 #define LOADER "ld-linux-aarch64.so.1"
+#define MUSL_ARCH "aarch64"
 #elif defined(__arm__)
 #define TRIPLET "arm-linux-gnueabihf"
 #define LOADER "ld-linux-armhf.so.3"
+#define MUSL_ARCH "armhf"
 #elif defined(__x86_64__) && defined(LUME_GLIBC_TEST_ROOT)
 #define TRIPLET "x86_64-linux-gnu"
 #define LOADER "ld-linux-x86-64.so.2"
+#define MUSL_ARCH "x86_64"
 #else
 #error "lume-glibc is built only for armv7 and aarch64 (x86_64 only for the host tests)"
 #endif
@@ -118,6 +140,8 @@
 #define BASE_LIBDIR P_BASE "/usr/lib/" TRIPLET
 #define BASE_LOADER BASE_LIBDIR "/" LOADER
 #define BASE_LDCACHE P_BASE "/etc/ld.so.cache"
+
+#define P_MUSL_PATH P_ETC "/ld-musl-" MUSL_ARCH ".path"
 
 /* The runtimes of PortMaster this helper mounts, and where (a folder of the game's home). */
 static const struct runtime {
@@ -787,8 +811,92 @@ static void mkdir_or_die(const char *p, mode_t m)
 		die(E_SETUP, "cannot create %s (%s)", p, strerror(errno));
 }
 
-/* Overlay with a tmpfs upper on dir, the mounts below it kept on top. */
-static void overlay_dir(const char *dir, const char *tag, const char *staging)
+/* The original folder src bind-mounted on dst, read-only, nosuid, nodev (not recursive). */
+static void bind_ro(const char *src, const char *dst)
+{
+	struct stat st;
+
+	if (lstat(dst, &st) || !S_ISDIR(st.st_mode))
+		die(E_SETUP, "%s is not a folder", dst);
+	if (mount(src, dst, NULL, MS_BIND, NULL))
+		die(E_SETUP, "cannot bind %s on %s (%s)", src, dst, strerror(errno));
+	if (mount(NULL, dst, NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL))
+		die(E_SETUP, "cannot make %s read-only (%s)", dst, strerror(errno));
+}
+
+static int ends_with(const char *s, size_t l, const char *suffix)
+{
+	size_t n = strlen(suffix);
+
+	return l >= n && !memcmp(s + l - n, suffix, n);
+}
+
+/*
+ * Is name (top level of /lib or /usr/lib) an Alpine library the glibc loader must not see?
+ * Every *.so and *.so.* except the musl loader, its libc.musl link and the base's link names.
+ */
+static int hidden_lib(const char *name)
+{
+	size_t l = strlen(name);
+
+	if (!(l > 3 && ends_with(name, l, ".so")) && !strstr(name, ".so."))
+		return 0;
+	if (l > 13 && !strncmp(name, "ld-musl-", 8) && ends_with(name, l, ".so.1"))
+		return 0;
+	if (l > 15 && !strncmp(name, "libc.musl-", 10) && ends_with(name, l, ".so.1"))
+		return 0;
+	if (!strcmp(name, LOADER) || !strcmp(name, TRIPLET))
+		return 0;
+	return 1;
+}
+
+/*
+ * A whiteout (char device 0/0) in the overlay's upper folder up for every Alpine library of
+ * dir that hidden_lib() names, regular files and symlinks only (subfolders stay visible).
+ */
+static void hide_alpine_libs(const char *dir, const char *up)
+{
+	struct dirent *e;
+	DIR *d;
+	int ufd;
+
+	ufd = open(up, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (ufd < 0)
+		die(E_SETUP, "cannot open %s (%s)", up, strerror(errno));
+	d = opendir(dir);
+	if (!d)
+		die(E_SETUP, "cannot list %s (%s)", dir, strerror(errno));
+	for (;;) {
+		unsigned char type;
+
+		errno = 0;
+		e = readdir(d);
+		if (!e) {
+			if (errno)
+				die(E_SETUP, "cannot list %s (%s)", dir, strerror(errno));
+			break;
+		}
+		if (!hidden_lib(e->d_name))
+			continue;
+		type = e->d_type;
+		if (type == DT_UNKNOWN) {
+			struct stat st;
+			if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW))
+				die(E_SETUP, "cannot stat %s/%s (%s)", dir, e->d_name, strerror(errno));
+			type = S_ISREG(st.st_mode) ? DT_REG : S_ISLNK(st.st_mode) ? DT_LNK : DT_UNKNOWN;
+		}
+		if (type != DT_REG && type != DT_LNK)
+			continue;
+		if (mknodat(ufd, e->d_name, S_IFCHR | 0000, makedev(0, 0)))
+			die(E_SETUP, "cannot hide %s/%s from the glibc loader: overlay whiteout failed (%s)",
+			    dir, e->d_name, strerror(errno));
+	}
+	if (closedir(d) || close(ufd))
+		die(E_SETUP, "cannot list %s (%s)", dir, strerror(errno));
+}
+
+/* Overlay with a tmpfs upper on dir, the mounts below it kept on top; hide_libs: see above. */
+static void overlay_dir(const char *dir, const char *tag, const char *staging, int hide_libs)
 {
 	static char subs[MAX_SUBMOUNTS][PATH_MAX];
 	char keep[PATH_MAX], up[PATH_MAX], work[PATH_MAX], base[PATH_MAX], opts[3 * PATH_MAX + 64];
@@ -803,6 +911,8 @@ static void overlay_dir(const char *dir, const char *tag, const char *staging)
 	mkdir_or_die(base, 0700);
 	mkdir_or_die(up, 0755);
 	mkdir_or_die(work, 0700);
+	if (hide_libs)
+		hide_alpine_libs(dir, up);
 
 	n = submounts(dir, subs, MAX_SUBMOUNTS);
 	for (i = 0; i < n; i++) {
@@ -861,6 +971,73 @@ static void write_marker(void)
 	len = strlen(id);
 	if (write(fd, id, len) != (ssize_t)len || fchmod(fd, 0400) || close(fd))
 		die(E_SETUP, "cannot write the namespace marker (%s)", strerror(errno));
+}
+
+/* Append folder s (n bytes) as a line of out unless it is there already. */
+static void path_add(char *out, size_t cap, const char *s, size_t n)
+{
+	const char *p = out;
+	size_t len = strlen(out);
+
+	while (*p) {
+		const char *e = strchr(p, '\n');
+		if ((size_t)(e - p) == n && !memcmp(p, s, n))
+			return;
+		p = e + 1;
+	}
+	if (len + n + 2 > cap)
+		die(E_SETUP, "the musl library path is too long");
+	memcpy(out + len, s, n);
+	out[len + n] = '\n';
+	out[len + n + 1] = '\0';
+}
+
+/*
+ * /etc/ld-musl-<arch>.path (in the /etc overlay): the copies of /lib and /usr/lib first, then
+ * the folders of Alpine's own file (musl's default when there is none), /lib and /usr/lib
+ * replaced by their copies, duplicates dropped. musl separates the folders by ':' or newline.
+ */
+static void write_musl_path(void)
+{
+	static char old[8192], out[16384];
+	const size_t ll = strlen(P_LIB), ul = strlen(P_USRLIB);
+	struct stat st;
+	const char *p;
+	size_t len;
+	int fd;
+
+	out[0] = '\0';
+	path_add(out, sizeof(out), P_MUSL_LIB, strlen(P_MUSL_LIB));
+	path_add(out, sizeof(out), P_MUSL_USRLIB, strlen(P_MUSL_USRLIB));
+	if (lstat(P_MUSL_PATH, &st) == 0) {
+		if (read_small(P_MUSL_PATH, old, sizeof(old)) < 0)
+			die(E_SETUP, "cannot read " P_MUSL_PATH " (not a small regular file)");
+		if (unlink(P_MUSL_PATH))
+			die(E_SETUP, "cannot replace " P_MUSL_PATH " (%s)", strerror(errno));
+	} else if (errno == ENOENT) {
+		fmt(old, sizeof(old), "%s:%s:%s", P_LIB, P_USRLOCALLIB, P_USRLIB);
+	} else {
+		die(E_SETUP, "cannot stat " P_MUSL_PATH " (%s)", strerror(errno));
+	}
+	for (p = old; *p; ) {
+		size_t n = strcspn(p, ":\n");
+
+		if (n == ll && !memcmp(p, P_LIB, n))
+			path_add(out, sizeof(out), P_MUSL_LIB, strlen(P_MUSL_LIB));
+		else if (n == ul && !memcmp(p, P_USRLIB, n))
+			path_add(out, sizeof(out), P_MUSL_USRLIB, strlen(P_MUSL_USRLIB));
+		else if (n > 0)
+			path_add(out, sizeof(out), p, n);
+		p += n;
+		if (*p)
+			p++;
+	}
+	fd = open(P_MUSL_PATH, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+	if (fd < 0)
+		die(E_SETUP, "cannot write " P_MUSL_PATH " (%s)", strerror(errno));
+	len = strlen(out);
+	if (write(fd, out, len) != (ssize_t)len || fchmod(fd, 0644) || close(fd))
+		die(E_SETUP, "cannot write " P_MUSL_PATH " (%s)", strerror(errno));
 }
 
 static void check_base(void)
@@ -1121,13 +1298,17 @@ static int cmd_run(int argc, char **argv)
 	/* staging tmpfs on the base's mount point; the overlays hold it once it is detached */
 	if (mount("tmpfs", staging, "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=1m,mode=0700"))
 		die(E_SETUP, "cannot mount the staging tmpfs (%s)", strerror(errno));
-	overlay_dir(P_LIB, "lib", staging);
-	overlay_dir(P_USRLIB, "usrlib", staging);
-	overlay_dir(P_ETC, "etc", staging);
+	/* the musl programs' view of the Alpine folders, taken before the overlays hide them */
+	bind_ro(P_LIB, P_MUSL_LIB);
+	bind_ro(P_USRLIB, P_MUSL_USRLIB);
+	overlay_dir(P_LIB, "lib", staging, 1);
+	overlay_dir(P_USRLIB, "usrlib", staging, 1);
+	overlay_dir(P_ETC, "etc", staging, 0);
 	put_link(BASE_LOADER, P_LIB "/" LOADER);
 	put_link(BASE_LIBDIR, P_LIB "/" TRIPLET);
 	put_link(BASE_LIBDIR, P_USRLIB "/" TRIPLET);
 	put_link(BASE_LDCACHE, P_ETC "/ld.so.cache");
+	write_musl_path();
 	write_marker();
 	if (umount2(staging, MNT_DETACH))
 		die(E_SETUP, "cannot detach the staging tmpfs (%s)", strerror(errno));

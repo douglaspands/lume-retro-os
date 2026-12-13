@@ -2,7 +2,9 @@
 
 Ajudante setuid root, estático, de comportamento fixo, que abre o ambiente glibc de um port do
 PortMaster (change `psp-n64-portmaster`, D6). Instalado em `/usr/libexec/lume/lume-glibc`
-(modo 4755); o pacote também traz a pasta vazia `/opt/lume-glibc`, ponto de montagem da base.
+(modo 4755); o pacote também traz a pasta vazia `/opt/lume-glibc`, ponto de montagem da base,
+e as pastas vazias `/opt/lume-musl/lib` e `/opt/lume-musl/usr-lib`, pontos de montagem das
+cópias do `/lib` e do `/usr/lib` do Alpine (ver abaixo).
 Só `armv7` e `aarch64`: a `vm` não tem a base.
 
 ## Contrato da linha de comando (para o `port-run` e o `funcs.txt`, nó 3.4)
@@ -56,7 +58,7 @@ declara o runtime); a chamada `lume-glibc runtime NOME` no `funcs.txt` só confi
 | 68 | pasta do port recusada |
 | 69 | já dentro de um namespace do `lume-glibc` |
 | 70 | sem slot `glibc` no manifesto (ou arquivo ausente, de outro tamanho, não squashfs) |
-| 71 | falha ao montar o namespace |
+| 71 | falha ao montar o namespace (inclui o bind das cópias musl e os whiteouts) |
 | 72 | base incompleta (sem carregador, `ld.so.cache` ou pasta de bibliotecas) |
 | 73 | falha ao largar os privilégios |
 | 74 | falha no `exec` do comando |
@@ -79,6 +81,27 @@ dessas pastas (o slot de módulos em `/lib/modules`) são movidas para o lado an
 devolvidas por cima dele. O tmpfs de trabalho é montado em `/opt/lume-glibc`, solto (detach)
 quando os overlays já o seguram, e a base é montada ali. Tudo some com o último processo do
 namespace; os loops são `autoclear`.
+
+## Bibliotecas do Alpine escondidas do loader glibc (change `glibc-port-isolation`, D1 e D2)
+
+O loader glibc do Debian procura nas pastas padrão compiladas nele (`/lib` e `/usr/lib`) uma
+biblioteca que não está no `ld.so.cache` da base, e ali acharia a biblioteca musl do Alpine de
+mesmo nome (SIGSEGV, P-139). Por isso, dentro do namespace:
+
+- **Antes** dos overlays, o `/lib` e o `/usr/lib` originais são montados por bind, somente
+  leitura, `nosuid`, `nodev`, em `/opt/lume-musl/lib` e `/opt/lume-musl/usr-lib`.
+- Na camada de cima dos overlays de `/lib` e `/usr/lib` entra um whiteout do overlayfs
+  (dispositivo de caractere 0/0) para cada arquivo ou link do primeiro nível da pasta do
+  Alpine com nome `*.so` ou `*.so.*`, menos o loader musl (`ld-musl-*.so.1`, o intérprete dos
+  programas musl), o link `libc.musl-*.so.1` e os nomes dos links da base. As subpastas
+  (`dri/`, `libretro/`, ...) não mudam. Se um `mknod` falhar, sai com 71.
+- Os programas musl do port (o shell, as ferramentas) acham as bibliotecas pelo
+  `/etc/ld-musl-<arch>.path` (`aarch64` ou `armhf`), escrito na camada de cima do `/etc`: as
+  duas cópias primeiro, depois as pastas do `.path` que o Alpine já tenha (ou do padrão do musl,
+  `/lib:/usr/local/lib:/usr/lib`, quando não há um), com `/lib` e `/usr/lib` trocados pelas
+  cópias e sem repetição.
+
+Fora do namespace nada muda.
 
 ## Layout esperado da base (nó 3.1)
 
