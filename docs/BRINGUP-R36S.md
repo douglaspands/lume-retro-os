@@ -341,7 +341,12 @@ perder clusters na FAT. Os `push` anteriores a essa change perdiam ~290 MB a cad
 do PC: `sudo fsck.vfat -a /dev/sdX1` e apagar os `FSCK*.REC` da raiz da `BOOT`, ou
 `lume flash --update`. Se a energia cair entre os dois `mv` da troca, o boot usa o `.old`
 com uma linha `ERROR ... using r36s/SYSTEM.old from the previous build` no log.
-*Primeiro `push` no R36S com a change: pendente (tarefa 6.1 da change `r36s-usb-proof`).*
+Hoje o `SYSTEM` virou slots (`r36s/slot/<nome>-<hash>` e a lista `r36s/SLOTS`, com o
+`SLOTS.old` do build anterior). Em 2026-12-13, depois de 12 `push` no mesmo cartão
+(builds 20261212-* a 20261213-163632, tarefa 6.1 da `r36s-usb-proof`):
+- `df` e `du` da `BOOT` iguais (1 072 300 KiB);
+- `fsck.fat -n /dev/mmcblk0p1` pelo console sem nada a corrigir (210 arquivos, 268 075 de
+  523 260 clusters), com o binário do `dosfstools` do Alpine aarch64 no `/tmp`.
 
 **Como funciona no R36S:** o `u2phy` vê o pino ID, mas não o VBUS da porta OTG (medição de
 2026-11-13, change `usb-device-access`). O controlador (dwc2) usa um *role switch* que começa
@@ -358,7 +363,29 @@ ainda não foi provado.
 - no `boot/boot-<n>.log`, as mensagens `lume-usb:` (inclusive `port role host|device`) e
   `umtprd:` (a saída do servidor MTP).
 
-**Medido:** o modo device ainda não foi provado no R36S (a prova com o PC foi feita no GA36).
+**Medido (2026-12-13, boots 350 e 351, change `r36s-usb-proof`):**
+- **SSH:** o `ssh root@10.55.0.1` entra sem senha e sem chave (`PubkeyAuthentication=no`), e
+  o evento `usb OK ssh: login accepted` aparece. O `netstat -tuln` mostra o SSH só em
+  `10.55.0.1:22` (mais o DHCP do cabo, UDP 67). RSS: `dropbear` 0,9–1,2 MB por processo,
+  `umtprd` 0,7 MB. Frontend em 19,4–19,5 s desde o kernel.
+- **MTP:** o GNOME monta o "Lume R36S" (`mtp://Lume_Retro_OS_Lume_R36S_…/ROMS`).
+  - Uma cópia de 3 MiB para `ROMS/roms/nes/` com `gio copy` chega com o mesmo SHA256 no
+    cartão, e a remoção por `gio remove` funciona.
+  - O `lume-ui` fica com o mesmo PID durante a cópia.
+  - `usb OK device: connected` está no `events.log`. O `disconnected` (tirar o cabo) ainda não
+    foi provado.
+- **`push`:**
+  - Um build novo reinicia e volta com o build no `VERSION`, sem erro de FAT no log de boot.
+  - O mesmo build de novo: `nothing to send: the console already runs this build`.
+  - O ciclo `push`, reboot e leitura do `logs/boot/boot-350.log` por MTP (`gio copy`) e por
+    `scp` dá o mesmo SHA256.
+- **Só o kernel (`kernel-modules-image`):** um build com `CONFIG_DUMMY=m` temporário.
+  - O `push` mandou só `r36s/Image`, o slot `modules`, o `SLOTS` e o `VERSION`, sem nenhum
+    slot do sistema: 35 s de envio e 44 s de boot.
+  - No console: `/lib/modules/6.18.62-lume/modules.dep` existe, o `modprobe dummy` cria o
+    `dummy0`, e o log de boot tem `lume: modules: r36s/slot/modules-… (6.18.62-lume)`.
+- **Falta, com o usuário:** a desconexão do cabo, o papel pelo DTS com o carregador e o
+  adaptador (1.1), o adaptador OTG (3.1) e o dongle Wi-Fi (4.1).
 
 ## 9. Checklist de conferência
 
