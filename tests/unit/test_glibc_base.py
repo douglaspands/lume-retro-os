@@ -178,7 +178,10 @@ def test_mesa_options_one_driver_no_llvm(debarch, driver):
     assert f"-Dgallium-drivers={driver}" in opts
     assert "-Dllvm=disabled" in opts
     assert "-Dshared-llvm=disabled" in opts
-    assert "-Dvulkan-drivers=" in opts
+    # PanVK for the R36S's ports (lume-gpu 4.19); the GA36's Mali-400 has no Vulkan
+    vulkan = "panfrost" if debarch == "arm64" else ""
+    assert f"-Dvulkan-drivers={vulkan}" in opts
+    assert len([o for o in opts if o.startswith("-Dvulkan-drivers=")]) == 1
     assert "-Dglvnd=disabled" in opts
     assert "-Dgbm=enabled" in opts
     assert not [o for o in opts if "llvmpipe" in o or o == "-Dllvm=enabled"]
@@ -218,9 +221,11 @@ def test_sdl2_cmake_argv(debarch):
     for on in ("KMSDRM", "OPENGLES", "ALSA", "ALSA_SHARED", "LIBUDEV", "SHARED"):
         assert f"-DSDL_{on}=ON" in argv
     for off in ("X11", "WAYLAND", "WAYLAND_SHARED", "WAYLAND_LIBDECOR", "PULSEAUDIO",
-                "PIPEWIRE", "JACK", "ESD", "NAS", "SNDIO", "DBUS", "IBUS", "VULKAN",
+                "PIPEWIRE", "JACK", "ESD", "NAS", "SNDIO", "DBUS", "IBUS",
                 "OPENGL", "STATIC", "RPATH"):
         assert f"-DSDL_{off}=OFF" in argv
+    # Vulkan (KMSDRM through VK_KHR_display) only in the R36S's base (lume-gpu 4.19)
+    assert f"-DSDL_VULKAN={'ON' if debarch == 'arm64' else 'OFF'}" in argv
     names = [a.split("=")[0] for a in argv if a.startswith("-DSDL_")]
     assert len(names) == len(set(names))
 
@@ -235,7 +240,12 @@ def test_mmdebstrap_argv_library_only():
     # the .deb files stay for the package list: both skips are needed (2026-12-02 build)
     assert {"--skip=download/empty", "--skip=cleanup/apt/cache"} <= set(argv)
     include = next(a for a in argv if a.startswith("--include="))
-    assert include.removeprefix("--include=").split(",") == list(gb.PACKAGES)
+    # the R36S's base adds the Vulkan loader; the GA36's does not
+    assert include.removeprefix("--include=").split(",") == list(gb.PACKAGES) + ["libvulkan1"]
+    armhf = next(a for a in gb.mmdebstrap_argv(gb.ARCHES["armhf"], "/w")
+                 if a.startswith("--include="))
+    assert armhf.removeprefix("--include=").split(",") == list(gb.PACKAGES)
+    assert not gb.forbidden_package("libvulkan1")
     assert argv[-3:-1] == ["bookworm", "/work/root"]
     assert gb.SNAPSHOT_URL in argv[-1]
 
@@ -384,6 +394,10 @@ def test_manifest_text():
     assert "sdl2_options=" + " ".join(gb.SDL2_OPTIONS) + "\n" in text
     assert "libc6=2.36-9 armhf " + "c" * 64 + "\n" in text
     assert gb.manifest_path("armhf") == ROOT / "rootfs/glibc/manifest-armhf.txt"
+    # the R36S's base names its Vulkan driver and its SDL2 with Vulkan (lume-gpu 4.19)
+    arm64 = gb.manifest_text(gb.ARCHES["arm64"], mesa, "2.36", [], "d" * 64, 1)
+    assert "mesa=26.1.6 gallium=panfrost,kmsro vulkan=panfrost llvm=no\n" in arm64
+    assert "-DSDL_VULKAN=ON" in arm64 and "-DSDL_VULKAN=OFF" not in arm64
 
 
 def test_cli_build_glibc_arguments():

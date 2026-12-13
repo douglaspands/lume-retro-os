@@ -439,16 +439,16 @@ def test_mesa_dev_subpackage_keeps_dev_files_out_of_the_images(tmp_path, carch):
 @pytest.mark.parametrize("carch", ["x86_64", "armv7", "aarch64"])
 def test_retroarch_vulkan_only_on_aarch64(carch):
     """lume-gpu 4.16: the R36S's RetroArch gets Vulkan (khr_display on KMS) for the PanVK; the
-    GA36 (armv7, Mali-400) and the vm stay GLES only. No glslang either way (megabytes for user
-    .slang presets only)."""
+    GA36 (armv7, Mali-400) and the vm stay GLES only (glslang comes with Vulkan: the configure
+    refuses Vulkan without it)."""
     path = REPO_ROOT / "aports/retroarch/APKBUILD"
     out = subprocess.run(["sh", "-c", f'CARCH={carch}; . "{path}"; '
                                       'printf "%s\\n%s\\n%s\\n" "$_vulkan" "$makedepends" "$depends"'],
                          capture_output=True, text=True, check=True).stdout.splitlines()
     flags, makedepends, depends = out[0].split(), " ".join(out[1:-1]).split(), out[-1].split()
     if carch == "aarch64":
-        assert {"--enable-vulkan", "--enable-vulkan_display", "--disable-glslang",
-                "--disable-builtinglslang"} <= set(flags)
+        assert {"--enable-vulkan", "--enable-vulkan_display"} <= set(flags)
+        assert not [f for f in flags if "glslang" in f]
         assert "vulkan-loader-dev" in makedepends and "vulkan-loader" in depends
     else:
         assert flags == ["--disable-vulkan"]

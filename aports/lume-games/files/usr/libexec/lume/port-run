@@ -41,6 +41,9 @@ GLIBC_RUNTIMES="frt_3.5.2"
 GLIBC="${LUME_GLIBC:-/usr/libexec/lume/lume-glibc}"
 # where the base keeps its glvnd vendor file (not on glvnd's default path): Mesa for EGL
 GLIBC_EGL_VENDORS=/opt/lume-glibc/usr/share/glvnd/egl_vendor.d
+# the PanVK ICD of the R36S's glibc base (lume-gpu 4.19); its library path, under
+# /usr/lib/aarch64-linux-gnu, is the base inside lume-glibc's namespace
+GLIBC_VK_ICD=/opt/lume-glibc/usr/share/vulkan/icd.d/panfrost_icd.aarch64.json
 
 rom="${1:-}"
 if [ -z "$rom" ] || [ ! -f "$rom" ]; then
@@ -296,6 +299,12 @@ glibc*)
 	done
 	set -- "$GLIBC" run "$@"
 	export __EGL_VENDOR_LIBRARY_DIRS="$GLIBC_EGL_VENDORS"
+	# Vulkan on the R36S (lume-gpu 4.19): the base's PanVK by its own ICD file, never the
+	# system's (the loader's default folder holds the musl PanVK, which a glibc process cannot
+	# load); PanVK runs on the Mali-G31 (Bifrost v7) only when asked, as ppsspp-run does
+	if [ "${LUME_BOARD:-$(cat /etc/lume/board 2>/dev/null)}" = r36s ]; then
+		export VK_DRIVER_FILES="$GLIBC_VK_ICD" PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+	fi
 	echo "port-run: glibc port, through lume-glibc" >&2
 	;;
 esac

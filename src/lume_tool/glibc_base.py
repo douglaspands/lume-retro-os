@@ -72,13 +72,16 @@ class Arch:
     gallium: str          # the console's GPU driver (kmsro is enabled by meson with it)
     loader: str           # file name of the glibc dynamic loader
     console: str
+    vulkan: str = ""      # Mesa's Vulkan driver for the ports (none: GLES only)
 
 
 ARCHES: dict[str, Arch] = {
     "armhf": Arch("armhf", "arm-linux-gnueabihf", "arm", "armv7", "lima",
                   "ld-linux-armhf.so.3", "ga36"),
+    # the R36S's ports get Vulkan too (lume-gpu 4.19, user, 2026-12-13): PanVK in our Mesa,
+    # Debian's loader (libvulkan1, which needs only libc6) and SDL2 with Vulkan on KMSDRM
     "arm64": Arch("arm64", "aarch64-linux-gnu", "aarch64", "aarch64", "panfrost",
-                  "ld-linux-aarch64.so.1", "r36s"),
+                  "ld-linux-aarch64.so.1", "r36s", vulkan="panfrost"),
 }
 
 # Runtime libraries asked for (their Depends come along). SDL2 and Mesa are ours, so
@@ -96,6 +99,12 @@ PACKAGES = (
     "zlib1g",
     "libzstd1",
 )
+VULKAN_PACKAGES = ("libvulkan1",)   # the Vulkan loader of the ports (Arch.vulkan)
+
+
+def packages(arch: Arch) -> tuple[str, ...]:
+    """The Debian packages of one base: the Vulkan loader only where the base has a driver."""
+    return PACKAGES + (VULKAN_PACKAGES if arch.vulkan else ())
 
 # SDL2 built here, the way dArkOS does (rk3326_core_builds scripts/sdl2.sh): KMSDRM, GLES
 # through EGL, ALSA; no X11, wayland, pulse, desktop GL or Vulkan.
@@ -121,6 +130,14 @@ SDL2_OPTIONS = (
     # input: evdev devices found through libudev (dlopened; eudev runs on the console)
     "-DSDL_LIBUDEV=ON", "-DSDL_HIDAPI_LIBUSB=OFF",
 )
+
+
+def sdl2_options(arch: Arch) -> tuple[str, ...]:
+    """SDL2_OPTIONS of one base: Vulkan on (KMSDRM through VK_KHR_display, the loader
+    dlopened) where the base has a Vulkan driver."""
+    if not arch.vulkan:
+        return SDL2_OPTIONS
+    return tuple("-DSDL_VULKAN=ON" if o == "-DSDL_VULKAN=OFF" else o for o in SDL2_OPTIONS)
 
 # Never in the base: programs (D0, spec glibc-ports), Debian's Mesa (pulls libLLVM,
 # ~100 MiB) and Debian's SDL2 with its desktop chain (we build our own)
@@ -249,7 +266,7 @@ def mesa_options(arch: Arch) -> list[str]:
         "-Db_ndebug=true",
         "-Db_lto=false",
         f"-Dgallium-drivers={arch.gallium}",
-        "-Dvulkan-drivers=",
+        f"-Dvulkan-drivers={arch.vulkan}",
         "-Dplatforms=",
         "-Dglx=disabled",
         "-Degl=enabled",
@@ -345,7 +362,7 @@ def sdl2_cmake_argv(arch: Arch, source: str, build: str) -> list[str]:
         f"-DCMAKE_LIBRARY_ARCHITECTURE={t}",
         "-DCMAKE_INSTALL_PREFIX=/usr",
         f"-DCMAKE_INSTALL_LIBDIR=lib/{t}",
-        *SDL2_OPTIONS,
+        *sdl2_options(arch),
     ]
 
 
@@ -403,7 +420,7 @@ def mmdebstrap_argv(arch: Arch, target: str) -> list[str]:
         "mmdebstrap",
         "--variant=extract",
         f"--architectures={arch.debarch}",
-        "--include=" + ",".join(PACKAGES),
+        "--include=" + ",".join(packages(arch)),
         "--aptopt=Acquire::Check-Valid-Until \"false\"",
         "--aptopt=APT::Install-Recommends \"false\"",
         # keep the .deb files: the package list comes from them (download/empty alone is not
@@ -604,12 +621,12 @@ def forbidden_package(name: str) -> bool:
         re.fullmatch(p, name) for p in FORBIDDEN_PACKAGE_PATTERNS)
 
 
-def check_packages(packages: list[Package]) -> None:
-    names = {p.name for p in packages}
+def check_packages(pkgs: list[Package], arch: Arch | None = None) -> None:
+    names = {p.name for p in pkgs}
     bad = sorted(n for n in names if forbidden_package(n))
     if bad:
         raise GlibcBaseError("forbidden packages in the glibc base: " + ", ".join(bad))
-    missing = sorted(set(PACKAGES) - names)
+    missing = sorted(set(packages(arch) if arch else PACKAGES) - names)
     if missing:
         raise GlibcBaseError("packages missing from the glibc base: " + ", ".join(missing))
 
@@ -690,10 +707,11 @@ def manifest_text(arch: Arch, mesa: MesaSource, glibc: str, packages: list[Packa
         f"snapshot={SNAPSHOT}",
         f"suite={SUITE}",
         f"glibc={glibc}",
-        f"mesa={mesa.version} gallium={arch.gallium},kmsro llvm=no",
+        f"mesa={mesa.version} gallium={arch.gallium},kmsro"
+        + (f" vulkan={arch.vulkan}" if arch.vulkan else "") + " llvm=no",
         "mesa_patches=" + " ".join(name for name, _ in mesa.patches),
         f"sdl2={SDL2_VERSION} sha512={SDL2_SHA512}",
-        f"sdl2_options={' '.join(SDL2_OPTIONS)}",
+        f"sdl2_options={' '.join(sdl2_options(arch))}",
         f"squashfs=glibc-{arch.debarch}.squashfs",
         f"size={size}",
         f"sha256={squashfs_sha256}",
@@ -772,7 +790,7 @@ def build_glibc_base(debarch: str, cache: Path | None = None,
 
     base = work / "stage" / MOUNT_POINT.lstrip("/")
     packages = parse_packages((work / "packages.tsv").read_text())
-    check_packages(packages)
+    check_packages(packages, arch)
     glibc = glibc_version(packages)
     write_version(base, glibc)
     check_tree(base, arch, mesa.version)

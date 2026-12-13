@@ -2,8 +2,9 @@
 # Lume Retro OS variant: KMS/DRM + EGL + GLES 2, udev and ALSA; Vulkan only on aarch64 (the
 # R36S's PanVK, lume-gpu 4.16): the khr_display context draws on KMS through VK_KHR_display,
 # with GL as the default video driver (lume-retroarch-cfg); the GA36's Mali-400 has no Vulkan.
-# No X11, Wayland, Qt, SDL2, PulseAudio, FFmpeg, nor glslang (it only compiles user .slang
-# presets and adds megabytes; RetroArch's own Vulkan pipelines are precompiled SPIR-V).
+# No X11, Wayland, Qt, SDL2, PulseAudio nor FFmpeg. Vulkan brings the built-in glslang (the
+# configure refuses Vulkan without it: "glslang is disabled and forced to build with vulkan
+# support", 2026-12-13); only on aarch64.
 # Assets and controller autoconfiguration are separate packages in rootfs/packages.txt.
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
@@ -21,7 +22,7 @@ aarch64)
 	# configure links -lvulkan to turn Vulkan on; the loader comes with the image's slot
 	makedepends="$makedepends vulkan-loader-dev"
 	depends="$depends vulkan-loader"
-	_vulkan="--enable-vulkan --enable-vulkan_display --disable-glslang --disable-builtinglslang"
+	_vulkan="--enable-vulkan --enable-vulkan_display"
 	;;
 *)
 	_vulkan="--disable-vulkan"

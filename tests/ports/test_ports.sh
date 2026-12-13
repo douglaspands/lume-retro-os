@@ -142,10 +142,11 @@ PERSONA_BIN=$W/persona
 PR_HOME=$W/home
 PORTHOME_BIN=$W/no-port-home
 PORTSYNC_BIN=$W/no-port-sync
-# a stand-in for lume-glibc: records its arguments and the glvnd folder, then runs the command
+# a stand-in for lume-glibc: records its arguments, the glvnd folder and the Vulkan variables
+# (lume-gpu 4.19), then runs the command
 GLIBC_LOG=$W/glibc.log
-printf '#!/bin/sh\necho "$*" >> "%s"\necho "egl=$__EGL_VENDOR_LIBRARY_DIRS" >> "%s"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' \
-	"$GLIBC_LOG" "$GLIBC_LOG" > "$W/lume-glibc"
+printf '#!/bin/sh\necho "$*" >> "%s"\necho "egl=$__EGL_VENDOR_LIBRARY_DIRS" >> "%s"\necho "vk=$VK_DRIVER_FILES pan=$PAN_I_WANT_A_BROKEN_VULKAN_DRIVER" >> "%s"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' \
+	"$GLIBC_LOG" "$GLIBC_LOG" "$GLIBC_LOG" > "$W/lume-glibc"
 chmod +x "$W/lume-glibc"
 GLIBC_BIN=$W/lume-glibc
 UNAME_M=aarch64
@@ -154,7 +155,7 @@ pr() {
 	HOME=$PR_HOME XDG_DATA_HOME= LUME_PORTS_CONTROL=$CONTROL LUME_PORTS_NOTICE=$W/notice \
 		LUME_BASH=$W/port-shell LUME_PERSONA=$PERSONA_BIN LUME_PORT_HOME=$PORTHOME_BIN \
 		LUME_PORT_SYNC=$PORTSYNC_BIN LUME_GLIBC=$GLIBC_BIN LUME_BOOT=$W/boot \
-		LUME_PORTS_ROOT=$P __EGL_VENDOR_LIBRARY_DIRS= \
+		LUME_PORTS_ROOT=$P __EGL_VENDOR_LIBRARY_DIRS= VK_DRIVER_FILES= PAN_I_WANT_A_BROKEN_VULKAN_DRIVER= \
 		LUME_LOVE=$W/love LUME_LIB=$W/none LUME_UNAME_M=$UNAME_M LUME_BOARD=$BOARD \
 		LUME_MEMINFO=$W/meminfo-r36s busybox sh "$PR" "$@"
 }
@@ -286,6 +287,7 @@ check "glibc port: lume-glibc run PORT_DIR -- bash SCRIPT, no runtime" '[ "$(sed
 check "glibc port: glvnd finds the base's Mesa" '[ "$(sed -n 2p "$GLIBC_LOG")" = "egl=/opt/lume-glibc/usr/share/glvnd/egl_vendor.d" ]'
 check "glibc port: lume-persona arkos around lume-glibc" '[ "$(cat "$PERSONA_LOG")" = "arkos $W/lume-glibc run $P/glibcgame -- $W/port-shell $P/Glibc Game.sh" ]'
 check "glibc port: the log line names no port" 'grep -q "glibc port, through lume-glibc" "$W/err2e" && ! grep -qi "glibc game\|glibcgame" "$W/err2e"'
+check "glibc port on the R36S: Vulkan through the base's PanVK ICD, never the system's" '[ "$(sed -n 3p "$GLIBC_LOG")" = "vk=/opt/lume-glibc/usr/share/vulkan/icd.d/panfrost_icd.aarch64.json pan=1" ]'
 mv "$W/boot/r36s/SLOTS" "$W/boot/r36s/SLOTS.old"
 rm -f "$P/glibcgame.ran"
 pr "$P/Glibc Game.sh" 2> /dev/null
@@ -365,6 +367,7 @@ elf "$P/armhfgame/game.armhf" '\050' /lib/ld-linux-armhf.so.3
 : > "$GLIBC_LOG"
 pr "$P/Armhf Game.sh" 2> /dev/null
 check "armhf glibc port on the GA36: through lume-glibc" '[ -f "$P/armhfgame.ran" ] && grep -q "^run $P/armhfgame -- " "$GLIBC_LOG"'
+check "armhf glibc port on the GA36: no Vulkan variable (the Mali-400 has none)" 'grep -qx "vk= pan=" "$GLIBC_LOG"'
 UNAME_M=aarch64
 BOARD=r36s
 glibc_slot_off
