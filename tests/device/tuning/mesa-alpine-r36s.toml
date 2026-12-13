@@ -1,0 +1,42 @@
+# lume-gpu 3.4 (R36S part, J2): the image's Mesa (the project's build, r101, no LLVM) against
+# Alpine's Mesa of the same version (26.1.6-r0, with LLVM 22), per game run, as the GA36's
+# mesa-alpine.toml. Alpine's aarch64 build and its libraries (llvm22-libs, spirv-tools,
+# libxshmfence, libelf, libxml2, wayland-libs-client/server of v3.24, and, unlike the armv7
+# build, the X client libraries its libgallium links: libx11 (libX11, libX11-xcb), libxcb
+# (libxcb and its dri3, present, randr, shm, sync, xfixes), libxau, libxdmcp, which the image
+# leaves out; without them the game exits 127 at once) are unpacked on the card
+# under /storage/.lume-test/mesa-alt-aarch64-lib with soname file names; the card is shared with
+# the GA36, whose armv7 copy stays in /storage/.lume-test/mesa-alt/lib, so on the R36S that
+# folder is bind-mounted over it for the run (RAM, gone at the next boot):
+#   mount --bind /storage/.lume-test/mesa-alt-aarch64-lib /storage/.lume-test/mesa-alt/lib
+# B is Alpine's, picked by the frontend's "mesa-alt" bench preload.
+#   .venv/bin/python tests/device/tuning_ab.py mesa-alpine-r36s --console r36s
+description = "Image Mesa (A) against Alpine's Mesa of the same version (B), R36S"
+consoles = ["r36s"]
+
+[[core]]
+core = "gpsp_lume"
+system = "gba"
+position = 1
+
+[[core.variant]]
+name = "mesa-alpine"
+preload = "mesa-alt"
+
+[[core]]
+core = "parallel_n64_lume"
+system = "n64"
+position = 1
+
+[[core.variant]]
+name = "mesa-alpine"
+preload = "mesa-alt"
+
+[[core]]
+core = "pcsx_rearmed_lume"
+system = "psx"
+position = 1
+
+[[core.variant]]
+name = "mesa-alpine"
+preload = "mesa-alt"
