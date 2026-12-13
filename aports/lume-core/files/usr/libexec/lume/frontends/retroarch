@@ -367,6 +367,11 @@ if [ "$want" = mesa-alt ] && [ -d "$MESA_ALT/lib" ]; then
 		GBM_BACKENDS_PATH="$MESA_ALT/lib/gbm"
 	echo "retroarch frontend: bench mesa $MESA_ALT" >&2
 fi
+# Vulkan on the R36S (lume-gpu 4.16): PanVK runs on the Mali-G31 (Bifrost v7) only when asked,
+# as ppsspp-run does; nothing changes for the GL driver, the default
+if [ "$BOARD" = r36s ]; then
+	export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+fi
 if [ -z "$SAVE" ]; then
 	exec retroarch \
 		--config "$USER_CFG" \
