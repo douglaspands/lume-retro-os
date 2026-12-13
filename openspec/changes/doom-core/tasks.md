@@ -21,33 +21,44 @@ Executor: tudo pela sessão principal, em sequência, sem subagentes (pedido do 
 | 3.1 | 1.2, 2.1, 2.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
 | 4.1 | 3.1, 2.3 | GA36 | PR | — | 5 |
 | 4.4 | 4.1 | CPU, ARCH:armv7, ARCH:aarch64, GA36 | PR | — | 6 |
-| 4.2 | 3.1, 2.3, 4.4 | R36S | PR | — | 6 |
-| 4.3 | 4.1, 4.2 | GA36, R36S, USUARIO | PR | — | 7 |
-| 5.1 | 4.3 | — | PR | — | 8 |
+| 1.3 | 1.1 | — | PR | — | 7 |
+| 2.4 | 1.3 | — | PR | — | 8 |
+| 3.2 | 1.3, 2.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 9 |
+| 4.5 | 3.2 | GA36 | PR | — | 10 |
+| 4.2 | 3.1, 2.3, 4.4, 4.5 | R36S | PR | — | 11 |
+| 4.3 | 4.1, 4.2, 4.5 | GA36, R36S, USUARIO | PR | — | 12 |
+| 5.1 | 4.3 | — | PR | — | 13 |
 
 Modelos: nenhum nó AG (tudo na sessão principal), nada a aprovar.
 
 ```
 1.1 (aport prboom) ─> 1.2 (gerador _lume, imagem) ─┐
-2.1 (catálogo) ─> 2.2 (temas) ─────────────────────┼─> 3.1 (builds) ─┬─> 4.1 (GA36) ─┐
-2.3 (Freedoom no conjunto livre) ──────────────────┘                 └─> 4.2 (R36S) ─┴─> 4.3 (J1 usuário) ─> 5.1
+2.1 (catálogo) ─> 2.2 (temas) ─────────────────────┼─> 3.1 (builds) ─> 4.1 (GA36) ─> 4.4 (opções do core) ─┐
+2.3 (Freedoom no conjunto livre) ──────────────────┘                                                      │
+1.1 ─> 1.3 (patch de idioma) ─> 2.4 (tradução do motor) ─> 3.2 (builds) ─> 4.5 (GA36, idioma) ──────────────┴─> 4.2 (R36S) ─> 4.3 (J1 usuário) ─> 5.1
 ```
 
-Caminho crítico: 1.1 → 1.2 → 3.1 → 4.1/4.2 → 4.3 → 5.1.
+Caminho crítico: 1.3 → 2.4 → 3.2 → 4.5 → 4.2 → 4.3 → 5.1.
 
-Ondas:
+Ondas (1 a 6 feitas):
 - 1: 1.1.
 - 2: 1.2 e 2.1.
 - 3: 2.2 e 2.3.
 - 4: 3.1.
 - 5: 4.1.
-- 6: 4.2 (troca do cartão para o R36S).
-- 7: 4.3.
-- 8: 5.1.
+- 6: 4.4.
+- 7: 1.3 (idioma, revisão de 2026-12-13 pela P-141).
+- 8: 2.4.
+- 9: 3.2.
+- 10: 4.5.
+- 11: 4.2 (troca do cartão para o R36S).
+- 12: 4.3.
+- 13: 5.1.
 
 Janelas de aparelho:
-- GA36 no cabo, sem o usuário: 4.1.
-- R36S no cabo, sem o usuário: 4.2 (o mesmo cartão; o usuário troca de console).
+- GA36 no cabo, sem o usuário: 4.1, 4.4 e 4.5.
+- R36S no cabo, sem o usuário: 4.2, com o idioma da 4.5 (o mesmo cartão; o usuário troca de
+  console).
 - J1 com o usuário: 4.3, alguns minutos de jogo em cada console (som e controle); pode
   juntar-se à janela do R36S da `r36s-usb-proof` e à `psp-n64-portmaster` 4.2/4.3.
 
@@ -56,15 +67,34 @@ Janelas de aparelho:
 - [x] 1.1 Aport `aports/libretro-prboom/` (D2, D4): commit mais recente do `master` do `libretro/libretro-prboom` fixado com o sha512 do tarball, `make -f Makefile platform=unix`, `package()` com `prboom_libretro.so` em `/usr/lib/libretro/` e o `prboom.wad` do tarball em `/usr/share/lume/bios-seed/prboom.wad`, `replaces="libretro-prboom-lume"`; comentário de cabeçalho no padrão dos aports locais. Conferir que o `libretro-core-info` do Alpine tem o `prboom_libretro.info`. Verificação: `.venv/bin/python -m pytest tests/unit -k aport` (testes de forma dos aports) sem erro.
 - [x] 1.2 (2026-12-13: suíte de unidade 3267 testes passando depois dos builds; o `test_tuning` ganhou o `prboom_lume` entre os cores com prova própria, fora do `baseline.toml` das rodadas noturnas; `load_cores.sh` com os três builds do PrBoom) Gerador e imagem (D3): `libretro-prboom` em `CORES`, `libretro-prboom-lume` em `ADOPTED` e `libretro-prboom` em `UPSTREAM_ALSO_IN_IMAGE` (`src/lume_tool/cores_lume.py`); `lume cores-lume` gera `libretro-prboom-lume` e `libretro-prboom-lto-lume`, com o `prboom.wad` no seed e o `replaces` para o upstream (se o gerador não o produzir, ele ganha isso para aports com seed, com teste); os dois pacotes no `rootfs/packages.txt`; `tests/unit/test_prboom_in_image.py` no molde do `test_stella_in_image.py` (lista comum, catálogo, aports nos arches, `replaces` nos dois sentidos). Verificação: `.venv/bin/python -m pytest tests/unit` inteira passando.
 
+- [ ] 1.3 Patch de idioma no motor (D9, D10, D11, D12): `aports/libretro-prboom/0001-lume-language.patch` no `source=` do aport, com o sha512 no APKBUILD e o `pkgrel` subido; o `lume cores-lume` leva o patch aos `_lume`. O patch, em funções novas para tocar pouco no upstream:
+  - lê o `LANG` uma vez ao carregar o jogo (`pt*` vira `ptb`, `es*` vira `esm`, o resto `enu`) e escreve o idioma escolhido no log do core;
+  - torna o `Z_ParseLanguageLump` ciente das seções, resolvendo cada chave pela ordem idioma, idioma de base, `default`, `enu`;
+  - lê `/usr/share/lume/prboom/language.txt` antes dos `LANGUAGE` dos WADs;
+  - passa as legendas dos menus de opções de `m_menu.c` por chaves `LUME_M_*`, com o inglês original como padrão;
+  - decodifica UTF-8 do `LANGUAGE`, estende a fonte até `0xFF` (`STCFN161` a `STCFN255` quando o WAD tiver), usa maiúsculas do Latin-1 e cai na letra de base quando falta o desenho.
+
+  Verificação: `lume cores-lume` sem diferença além do patch nos `_lume`; o patch aplica limpo no commit fixado (build de pacote do x86_64 no `lume-builder`); e um teste do parser de seções compilado no PC, a partir do `u_zmapinfo.c` com o patch: as quatro ordens de resolução, um WAD só com `[enu]` e um sem seção iguais ao comportamento de hoje em inglês.
+
 ## 2. Catálogo, temas e conteúdo livre
 
 - [x] 2.1 Sistema `doom` no `systems.json` (D5): `name` "Doom", `abbr` `DOOM`, `extensions` `["wad"]`, `screen_aspect` `4:3`, `core` `prboom_lume`, `alt_cores` `["prboom"]`, `bios` vazia, e os dois cores em `cores`; `tests/unit/test_catalog.py` (lista de sistemas e o bloco do Doom), `src/lume_tool/testdata.py` (sistema sem ROM gerada), testes do `lume-core` (`cargo test --manifest-path lume/Cargo.toml`) se a lista de sistemas for conferida lá; o `LEIA-ME.txt` gerado diz a pasta, a extensão e que o `prboom.wad` vem de fábrica; `docs/CATALOG.md` ganha o parágrafo do Doom. Verificação: `pytest tests/unit`, `cargo test` e `tests/test_playlists.sh` (ou o teste de shell das listas) passando.
 - [x] 2.2 (2026-12-13: só os temas com cor por sistema, `lume` e `lume-marcas`, têm a tabela; o Material e o modelo pintam todo sistema com os tokens gerais, como o teste `test_every_catalog_system_is_covered_by_every_theme` exige. no início, o âmbar `caution` #ffb74d, sem marca. Revisto no mesmo dia (D6), a pedido do usuário: Lume com o vermelho do logo #e4000f e símbolo branco, 4,88:1; Lume Marcas com o vermelho como símbolo, 3,19:1, e #b5000c no foco, 3,10:1. Logo do tema Crystal do usuário só no cartão, como uma máscara branca sem o contorno preto e um logo colorido, os dois em 640x256 como os outros. Captura no GA36 boot 357 nos quatro temas, apagada depois de vista) Cor do sistema nos temas (D6): `[systems.doom]` com a paleta do Lume em `lume`, `lume-marcas`, `material-dark`, `material-light` e `theme-template`, com o comentário da fonte; sem logo. Verificação: testes de tema do `lume-ui` (`cargo test`) e o teste que confere que todo sistema do catálogo tem cor em todo tema, se existir.
 - [x] 2.3 (2026-12-13: Freedoom 0.13.0, a última estável (2024-01-29); `freedoom-0.13.0.zip` com sha256 `3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59`, igual ao do `freedoom-0.13.0-CHECKSUM` assinado da página de lançamento; `freedoom1.wad` `7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d`, `freedoom2.wad` `a8772e088847032510d97ba2312406a6998f21cbab44d4ff10696faa9c0ecd4b`, com o `COPYING.txt` e um `gamelist.xml` sem capa; fora do git pelo `/var/`. O `var/roms_default` guarda os sistemas na raiz e o `lume dev roms push` pede `roms/<sistema>/`: o envio foi por uma cópia com links físicos em `cache/tmp/doom-set/roms/doom`; 3 arquivos copiados e conferidos, +2 entradas no gamelist do cartão) Freedoom no conjunto livre (D7): Freedoom Phase 1 e Phase 2 da última versão estável, conferidos pelo sha256 da página de lançamento, em `var/roms_default/doom/` com o `COPYING` e um `gamelist.xml` no padrão das outras pastas; nada no git. Verificação: sha256 anotado aqui e `lume dev roms` (ou a cópia do `release --roms`) leva a pasta ao cartão.
 
+- [ ] 2.4 Tradução dos textos do motor (D11): `aports/libretro-prboom/language.txt` no formato do `LANGUAGE` (`[enu default]`, `[ptb]`, `[esm]`), instalado pelos dois pacotes em `/usr/share/lume/prboom/language.txt` com `replaces` nos dois sentidos. Cobre todas as chaves de `deh_strlookup` que aparecem na tela (mensagens, HUD, trapaças, nomes das fases no mapa, textos da história, perguntas) e as `LUME_M_*` da 1.3, escritas por nós em `pt-BR` e `es`, com acentos em UTF-8. Teste `tests/unit/test_prboom_language.py`, que lê o `d_deh.c` e o patch do commit fixado:
+  - toda chave mostrada tem `[ptb]` e `[esm]`, e nenhuma chave sobra;
+  - os marcadores de formato (`%s`, `%d`, `\n`) são iguais aos do inglês;
+  - todo caractere é ASCII ou está na tabela Latin-1 da D12;
+  - nenhuma linha passa da largura que o inglês já ocupa na mesma tela por mais que uma margem, conferida por contagem de caracteres.
+
+  Verificação: o teste passando e a suíte de unidade inteira.
+
 ## 3. Builds
 
 - [x] 3.1 (2026-12-13: GA36 build 20261213-183605, 8 min 45 s, pico 72,6 °C; R36S build 20261213-184457, 9 min, pico 73,9 °C; NEON confirmado no `_lume` e no LTO do armv7; pacotes armv7 2,5 MB upstream, 3,0 MB `_lume`, 2,8 MB LTO; aarch64 3,6/3,6/3,2 MB; slot `runtime` GA36 283,6 → 285,9 MiB, R36S 285,4 → 287,9 MiB) Builds de fragmento dos dois consoles com `libretro-prboom`, `libretro-prboom-lume`, `libretro-prboom-lto-lume` e `lume-games` (e `lume-launcher-data` pelos temas), um por vez com o vigia de temperatura. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro; no armv7 o `package()` gerado confirma NEON no `_lume`; tamanho do slot de jogos anotado antes e depois.
+
+- [ ] 3.2 Builds de fragmento dos dois consoles com os três pacotes do PrBoom (patch da 1.3 e tradução da 2.4), um por vez com o vigia de temperatura. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro; `language.txt` presente nos pacotes; o tamanho do slot anotado.
 
 ## 4. Provas no aparelho
 
@@ -74,12 +104,24 @@ Janelas de aparelho:
   - Fn+Start fecha com `game OK doom retroarch prboom_lume exit=0 end=quit-combo`.
   - O push regravou também dois DTBs de outros consoles que estavam diferentes no cartão, conferidos pelo sha256 no console.) GA36 no cabo (sem o usuário): `lume push`, Freedoom no cartão, roteiro novo `tests/device/scripts/open-close-doom.toml`: `bios/prboom.wad` criado pelo `persist` depois do boot, o primeiro WAD abre no `prboom_lume` pelo launcher, o FPS entra nas métricas e fica no nominal do core (velocidade cheia), Fn+Start fecha com `game OK doom retroarch prboom_lume exit=0`. Um `bios/prboom.wad` marcado antes do boot continua igual depois. Verificação: o roteiro passando e as métricas anotadas aqui, sem nome de jogo.
 - [x] 4.4 (2026-12-13, pedido do usuário: "os melhores gráficos e as melhores otimizações e desempenho") Opções de fábrica do PrBoom, `factory/retroarch/config/PrBoom/PrBoom.opt` mais três linhas no `new-defaults`, para valerem uma vez nos cartões que já tinham o `.opt` salvo: resolução interna `640x400` (o dobro da clássica, a largura inteira do painel 640x480), `render_threads` `Auto` (até 4 threads), `mmap_wads` ligado e cor de `16bits`. Medido no GA36 com a demo da tela-título por 40 s: com cor de 24 bits, 56,9 a 60,4 FPS e a CPU presa em 1200 MHz, o máximo do A33, sem folga; com 16 bits, 59,5 a 60,4 FPS a 1008-1104 MHz. Os 24 bits ficam no menu do core. Builds 203714 (GA36) e o do R36S no cartão; GA36 boot 359: o `.opt` antigo do cartão recebeu os quatro valores pelo `new-defaults`, o `factory-applied` registrou os quatro, e a prova deu 59,8 a 60,4 FPS a 912-1104 MHz, 48 a 51 °C, sem evento de lentidão. Este PrBoom abre também IWADs de outros jogos do mesmo motor, além dos do Doom (IWAD reconhecido, demo do jogo na tela). Verificação: `pytest tests/unit/test_retroarch_cfg.py` e o `open-close-doom` passando.
-- [ ] 4.2 R36S no cabo (sem o usuário): o mesmo da 4.1 no R36S, já com as opções da 4.4. Verificação: o roteiro passando e as métricas anotadas aqui.
-- [ ] 4.3 J1 com o usuário: alguns minutos de jogo em cada console, com som, controles (andar, atirar, trocar de arma, abrir portas, menu do jogo) e save state pelo menu do Lume. Verificação: impressões do usuário anotadas aqui; problema encontrado vira tarefa desta change.
+- [ ] 4.5 GA36 no cabo (sem o usuário), idioma: `lume push` do build da 3.2 e um roteiro `tests/device/scripts/doom-language.toml`. Para cada idioma (`pt`, `es`, `en`), o roteiro:
+  - troca o idioma no `settings.toml` do cartão e devolve o original no fim;
+  - abre o primeiro WAD livre;
+  - confere o `LANG` no `/proc/<pid>/environ` do RetroArch e o idioma escolhido no log do core;
+  - abre a pergunta de sair do menu do jogo e o menu de opções, e captura a tela.
+
+  As capturas são vistas e apagadas, sem nome de jogo. Em `en` os textos são os de antes; em `pt` e `es` estão traduzidos, sem corte na tela, com a letra de base onde a fonte do WAD não tem acento. Um WAD de teste nosso, só com um `LANGUAGE` `[enu]`/`[ptb]` de uma chave, carregado junto, mostra o texto do WAD por cima da tradução do core. Verificação: o roteiro passando e o resultado anotado aqui.
+- [ ] 4.2 R36S no cabo (sem o usuário): o mesmo da 4.1 no R36S, já com as opções da 4.4, mais o roteiro de idioma da 4.5. Verificação: os roteiros passando e as métricas anotadas aqui.
+- [ ] 4.3 J1 com o usuário: alguns minutos de jogo em cada console, com som, controles (andar, atirar, trocar de arma, abrir portas, menu do jogo) e save state pelo menu do Lume, e a leitura dos textos em português e em espanhol. Verificação: impressões do usuário anotadas aqui; problema encontrado vira tarefa desta change, e um texto que soe mal vira correção na tradução da 2.4.
 
 ## 5. Fechamento
 
-- [ ] 5.1 `docs/PENDENCIAS.md`: a P-24 anota que o Doom (`prboom`) entrou pela `doom-core`; a P-124 continua com o `dsda-doom` como port. Verificação: `openspec validate doom-core --strict`.
+- [ ] 5.1 `docs/PENDENCIAS.md`:
+  - a P-24 anota que o Doom (`prboom`) entrou pela `doom-core`;
+  - a P-124 continua com o `dsda-doom` como port;
+  - a P-141 anota que a parte do motor do Doom saiu na `doom-core` e que o conteúdo do WAD (imagens, fonte acentuada, `DEHACKED`) fica para o projeto de tradução do WAD do usuário, pelo `LANGUAGE` com `[ptb]`/`[esm]`.
+
+  `docs/CATALOG.md` ganha uma linha sobre o idioma do Doom. Verificação: `openspec validate doom-core --strict`.
 
 ## Workflow follow-up
 

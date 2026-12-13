@@ -22,9 +22,14 @@ Motivação em `proposal.md`. Estado atual que molda o plano:
 ## Goals / Non-Goals
 
 **Goals:** o Doom com o mesmo caminho de qualquer sistema do RetroArch (launcher, saves,
-estados, Fn+Start, métricas) nos dois consoles, sem nada para o usuário copiar além do WAD.
+estados, Fn+Start, métricas) nos dois consoles, sem nada para o usuário copiar além do WAD; os
+textos do motor no idioma do sistema (`en`, `pt-BR`, `es`), e o motor pronto para um WAD de
+tradução nesses idiomas.
 
-**Non-Goals:** escolher motor por jogo, música por soundfont, opções finas do core, medir A/B
+**Non-Goals:** traduzir o que mora dentro do WAD (imagens com palavras, a fonte e seus acentos,
+o `DEHACKED` de um IWAD), que fica para o projeto de tradução do WAD do usuário; os textos dos
+modos de outros jogos do mesmo motor; escolher motor por jogo, música por soundfont, opções finas
+do core, medir A/B
 `_lume` contra upstream nesta change (vale a regra do projeto: o `_lume` é o padrão e o upstream
 fica como alternativo e base de comparação para depois).
 
@@ -37,7 +42,9 @@ outra change, fora do RetroArch); `gzdoom` (só glibc aarch64, já é port).
 
 **D2. Aport local com commit fixo e build do Makefile do upstream** (`platform=unix`), como o
 Stella. O commit é o mais recente do `master` do `libretro/libretro-prboom` no dia da 1.1,
-fixado com o sha512 do tarball. Sem patches nesta change.
+fixado com o sha512 do tarball. Revisto em 2026-12-13 com o idioma (D9 a D12): um único patch
+numerado, `0001-lume-language.patch`, no aport do upstream. O gerador leva os patches do aport
+para os `_lume`, como faz com os outros cores. O código do upstream continua fixo e intocado.
 
 **D3. `_lume` pelo gerador, adotado como padrão.** `libretro-prboom` entra em `CORES`,
 `libretro-prboom-lume` em `ADOPTED` e `libretro-prboom` em `UPSTREAM_ALSO_IN_IMAGE`; a variante
@@ -78,6 +85,71 @@ privacidade dos jogos de teste).
 software a 35 fps de lógica é leve; se a prova da 3.x mostrar `slow`, a classe entra como
 correção nesta change.
 
+**D9. O idioma vem do `LANG`** (decisão do usuário, 2026-12-13; parte do Doom da P-141). O
+`lume-run` já põe `LANG` e `LANGUAGE` no ambiente de todo jogo a partir do idioma do launcher
+(`lume/lume-run/src/gameenv.rs`: `pt` vira `pt_BR.UTF-8`, `es` vira `es_ES.UTF-8`, o resto vira
+inglês). O RetroArch roda sob o `lume-run`, e o core herda o ambiente. O patch lê o `LANG` uma
+vez, ao carregar o jogo:
+- `pt*` vira o idioma `ptb`, com `pt` como alternativa;
+- `es*` vira `esm`, com `es` como alternativa;
+- qualquer outro valor vira `enu`.
+
+A alternativa era o `RETRO_ENVIRONMENT_GET_LANGUAGE` do RetroArch, que lê o `user_language`.
+O `LANG` foi o escolhido porque é a mesma fonte dos ports e do resto do sistema. Trocar o idioma
+vale a partir do próximo jogo, como nos outros sistemas.
+
+**D10. O lump `LANGUAGE` passa a respeitar a seção do idioma.** Hoje o
+`Z_ParseLanguageLump` (`src/u_zmapinfo.c`) pula os cabeçalhos `[enu default]`, `[ptb]` etc. e
+junta as entradas de todas as seções: a última vence, qualquer que seja o idioma. O patch guarda
+cada entrada com o idioma da seção e resolve cada chave como o ZDoom:
+1. a seção do idioma escolhido;
+2. a do idioma de base (`pt` para `ptb`, `es` para `esm`);
+3. a marcada `default`;
+4. a `enu`.
+
+A ordem entre os WADs fica como já é: o WAD carregado depois vence na mesma chave. Com isso, um
+WAD de tradução (o projeto do usuário, ou um mod) com `[ptb]` e `[esm]` funciona sem mais nada.
+O `DEHACKED` dos WADs continua sendo aplicado depois do `LANGUAGE` (`d_main.c`), como no ZDoom.
+
+**D11. A tradução dos textos do motor vem com o core.** São os textos que moram no código:
+- os de `d_englsh.h`, pela tabela `deh_strlookup` de `d_deh.c`: mensagens de item e de chave,
+  HUD, trapaças, nomes das fases no mapa, textos da história entre episódios, perguntas de sair,
+  salvar e confirmar;
+- as legendas dos menus de opções do PrBoom em `m_menu.c`, que hoje são texto fixo. O patch faz
+  esses textos passarem por uma consulta por chave (`LUME_M_*`), com o inglês original como
+  padrão.
+
+As traduções `pt-BR` e `es` ficam num arquivo do projeto no formato do `LANGUAGE`
+(`[enu default]`, `[ptb]`, `[esm]`), escritas por nós. Ele é instalado pelos dois pacotes do
+core em `/usr/share/lume/prboom/language.txt` e se substituem nesse arquivo (`replaces`, como o
+`prboom.wad`).
+
+O motor lê esse arquivo antes dos `LANGUAGE` dos WADs. Assim vale a ordem:
+1. o texto original do código;
+2. a nossa tradução;
+3. a tradução de um WAD (o projeto do usuário);
+4. o `DEHACKED` dos WADs;
+5. os `.deh`/`.bex` do usuário.
+
+Um IWAD que muda textos no próprio `DEHACKED`, como o Freedoom com os nomes das fases, mostra
+esses textos em inglês até que um WAD de tradução os cubra: isso é conteúdo do WAD, fora desta
+change. Nenhum arquivo é procurado no cartão: o caminho é fixo, da imagem.
+
+**D12. Fonte com acentos: o motor aceita, o WAD desenha.** A fonte do HUD e dos textos são as
+imagens `STCFN033` a `STCFN127` do WAD (`HU_FONTSTART` `!` a `HU_FONTEND` `0x7F`), e todo texto
+passa por `toupper` antes de virar índice da fonte. Nenhum WAD de fábrica tem letra acentuada.
+O patch faz quatro coisas:
+- decodifica UTF-8 nos textos que vêm do `LANGUAGE` e da nossa tradução para o código Latin-1
+  (até `0xFF`);
+- estende a faixa da fonte até `0xFF`, carregando `STCFN161` a `STCFN255` quando o WAD as tiver;
+- usa uma tabela própria de maiúsculas para o Latin-1, porque o `toupper` do C só conhece ASCII;
+- quando o desenho não existe, mostra a letra de base: `Ç` vira `C`, `Ã` e `Á` viram `A`, `Ñ`
+  vira `N`, e `¿` e `¡` somem.
+
+O texto fica legível desde já, e os acentos aparecem sozinhos quando o projeto de tradução do
+WAD trouxer os desenhos. Os textos que vêm de `.deh`/`.bex` continuam bytes, sem decodificação,
+para não mudar o comportamento dos patches antigos em Latin-1.
+
 ## Risks / Trade-offs
 
 - [O Makefile do upstream pode não aceitar as flags `-marm`/NEON do armv7 sem ajuste] → a 2.1
@@ -89,6 +161,18 @@ correção nesta change.
 - [Freedoom não é Doom: um WAD comercial do usuário pode exercitar caminhos que o Freedoom não
   usa] → a prova no aparelho usa também um WAD do conjunto de teste privado do usuário, se
   houver, sem nome em nenhum registro.
+
+- [O patch mexe no parser e no desenho de texto de um core que o upstream muda com frequência] →
+  um patch só, pequeno nas funções do upstream (a consulta e a decodificação em funções novas),
+  refeito quando o commit fixado subir. O teste de cobertura (2.5) aponta textos novos do
+  upstream sem tradução.
+- [Texto traduzido mais longo que o original passa da largura da tela ou do menu] → a prova 4.5
+  olha as telas com texto em `pt` e `es`; um texto que não cabe ganha uma forma mais curta na
+  tradução.
+- [O `LANG` pode não chegar ao core, se o RetroArch ou o frontend limparem o ambiente] → a 4.5
+  confere o `/proc/<pid>/environ` do RetroArch antes de olhar a tela.
+- [Mods que usam o `LANGUAGE` de um jeito que dependia da mistura de seções] → o comportamento
+  com `LANG` em inglês não muda para um WAD com só `[enu]` ou sem seção; a 2.5 testa os dois.
 
 ## Migration Plan
 

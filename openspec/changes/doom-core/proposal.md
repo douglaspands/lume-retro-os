@@ -23,10 +23,24 @@ não empacota o `prboom`, então ele precisa de um aport do projeto.
 - Freedoom (Phase 1 e Phase 2, licença BSD) no conjunto local de jogos livres
   (`var/roms_default/doom/`, fora do git) para as provas e para o `release --roms`.
 - Provas nos dois consoles: abre pelo launcher, roda em velocidade cheia, Fn+Start fecha.
+- **Textos do motor no idioma do sistema** (a parte do Doom da P-141, pedido do usuário em
+  2026-12-13): o PrBoom lê o `LANG` que o `lume-run` já põe no ambiente de cada jogo a partir do
+  idioma do launcher (`pt_BR`, `es`, senão inglês). O motor passa a:
+  - escolher a seção do idioma no lump `LANGUAGE` do ZDoom; hoje ele mistura todas as seções;
+  - trazer a tradução para `pt-BR` e `es` dos textos que moram no código do motor (mensagens,
+    nomes de fases no mapa, textos da história, perguntas e menus de opções);
+  - mostrar letras acentuadas quando a fonte do WAD as tiver, e a letra sem acento quando não
+    tiver.
+
+  É um patch numerado no aport.
 
 Fora do escopo: PWADs com dependências (arquivos `.deh`, listas de carga), outros motores
 (`dsda-doom`, P-124), Heretic/Hexen, música MIDI de alta qualidade (soundfont) e o GZDoom, que
-continua como port.
+continua como port. Fica também fora o que mora dentro do WAD: as imagens com palavras (títulos
+do menu principal, nomes de fases entre as fases, barra de status, telas de ajuda), a fonte e
+seus desenhos acentuados, e os textos que um WAD traz no próprio `DEHACKED`. Tudo isso vai para
+um projeto de tradução do WAD do usuário, que usa o lump `LANGUAGE` com as seções `[ptb]` e
+`[esm]` escolhidas pelo motor desta change.
 
 ## Capabilities
 
@@ -36,8 +50,10 @@ continua como port.
 
 ### Modified Capabilities
 
-- `game-library`: requisito novo do sistema Doom (pasta, extensão, core padrão e alternativo,
-  arquivo de dados do motor semeado em `bios/`). Entra como requisito ADDED para não disputar
+- `game-library`: requisitos novos do sistema Doom (pasta, extensão, core padrão e alternativo,
+  arquivo de dados do motor semeado em `bios/`) e do idioma (textos do motor no idioma do
+  sistema, traduções de WAD escolhidas pelo idioma, letras acentuadas). Entram como requisitos
+  ADDED para não disputar
   os requisitos "Estrutura de pastas" e "Sistemas e cores incluídos", que a change
   `psp-n64-portmaster`, ainda aberta, modifica.
 
@@ -51,6 +67,9 @@ continua como port.
 - Testes: `tests/unit/test_catalog.py`, um teste de imagem como o `test_stella_in_image.py`,
   `src/lume_tool/testdata.py` (sistema sem ROM gerada), testes do `cores_lume`, um roteiro
   `tests/device/scripts/open-close-doom.toml`.
+- Idioma: `aports/libretro-prboom/0001-lume-language.patch` (os `_lume` gerados levam o mesmo
+  patch), o arquivo de tradução dos textos do motor instalado com o core, um teste de cobertura
+  da tradução contra os textos do código fixado e um roteiro de aparelho em `pt` e `es`.
 - Builds de pacotes armv7 e aarch64 (CPU) e fragmentos dos dois consoles; o slot de jogos
   cresce pouco (o core tem ~1 MB e o `prboom.wad` ~0,1 MB).
 - Docs: `docs/CATALOG.md`, `docs/PENDENCIAS.md` (P-24 cita o `prboom` como candidato).
