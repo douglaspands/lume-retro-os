@@ -59,8 +59,14 @@ compactado), `screen_aspect` `4:3`, sem `bios` do usuário (o `prboom.wad` é de
 entra na lista de BIOS). PWAD solto na mesma pasta aparece como jogo e abre no IWAD que o core
 achar: aceito, o `LEIA-ME.txt` explica.
 
-**D6. Cor do tema pela paleta do Lume, sem logo** (como o `arcade`): nenhuma marca de terceiros
-no Dock; a sigla `DOOM` no ícone de texto.
+**D6. Cor do tema pelo vermelho do logo do DOOM; o logo só no cartão.** Revisto em 2026-12-13,
+a pedido do usuário (um ícone do Doom em todos os temas). A ideia inicial era a paleta do Lume,
+sem marca, como o `arcade`. No `lume`, o fundo é o vermelho do topo do degradê do logo (`#e4000f`)
+com o símbolo branco; no `lume-marcas`, o mesmo vermelho é o símbolo, com o tom escurecido no
+foco. Os temas Material usam as cores gerais. O logo segue a D7 da `launcher-adjustments`:
+fica só no cartão (`themes/lume/icons/doom.png` em máscara branca,
+`themes/lume-marcas/icons/doom.color.png` colorido) e nunca entra no repositório nem na imagem.
+Sem o arquivo no cartão, o Dock mostra a sigla `DOOM`.
 
 **D7. Freedoom como conteúdo de teste.** Freedoom Phase 1 e Phase 2 (BSD-3-Clause), da última
 versão estável publicada, baixados com o sha256 da página de lançamento, ficam em

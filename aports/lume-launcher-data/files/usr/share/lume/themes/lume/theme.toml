@@ -224,13 +224,14 @@ icon_fg = "#ffffff"
 icon_sel_bg = "#ffffff"
 icon_sel_fg = "#0070d1"
 
-# source: Lume palette (no maker logo, doom-core D6): the amber caution #ffb74d of the theme
-# as the tile with the bg #0F171E letters; focus on the fg #F2F5F7
+# source: the red at the top of the DOOM logo gradient (stop-color #e4000f of the colored
+# logo the card theme uses, doom-core D6). No official logo file with a color value was
+# read; the logo itself stays on the card only (launcher-adjustments D7).
 [systems.doom]
-icon_bg = "#ffb74d"
-icon_fg = "#0F171E"
-icon_sel_bg = "#F2F5F7"
-icon_sel_fg = "#0F171E"
+icon_bg = "#e4000f"
+icon_fg = "#ffffff"
+icon_sel_bg = "#ffffff"
+icon_sel_fg = "#e4000f"
 
 # source: the LOVE (love2d) app icon of the official logo pack love2d.org/logos.zip (pink #e74a99,
 # blue #27aae1, white heart). White on the blue is below 3:1, so the pink half is used.

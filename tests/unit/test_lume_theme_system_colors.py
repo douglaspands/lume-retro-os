@@ -128,7 +128,7 @@ def test_every_system_table_names_its_source():
 # the general Lume pair; the symbol carries the brand color of the Lume table, or a tone of
 # the same hue derived for 3:1 and named in the comment.
 MARCAS = THEME.parent.parent / "lume-marcas/theme.toml"
-NO_BRAND = {"arcade", "doom", "ports"}
+NO_BRAND = {"arcade", "ports"}
 
 
 def marcas() -> dict:

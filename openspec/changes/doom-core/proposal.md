@@ -19,7 +19,7 @@ não empacota o `prboom`, então ele precisa de um aport do projeto.
   imagem dos três alvos.
 - O arquivo de dados do motor, `prboom.wad` (do próprio repositório do core, GPL), entra como
   arquivo de fábrica em `bios/` pelo `bios-seed` do `persist`, sem o usuário copiar nada.
-- Cor do sistema nos temas (paleta do Lume, sem logo), `LEIA-ME.txt` e `docs/CATALOG.md`.
+- Cor do sistema nos temas (o vermelho do logo do DOOM; o logo só no cartão), `LEIA-ME.txt` e `docs/CATALOG.md`.
 - Freedoom (Phase 1 e Phase 2, licença BSD) no conjunto local de jogos livres
   (`var/roms_default/doom/`, fora do git) para as provas e para o `release --roms`.
 - Provas nos dois consoles: abre pelo launcher, roda em velocidade cheia, Fn+Start fecha.

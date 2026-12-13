@@ -214,14 +214,14 @@ icon_fg = "#0070d1"
 icon_sel_bg = "#4DB3FF"
 icon_sel_fg = "#005aa8"
 
-# no brand: the Lume caution amber #ffb74d as the letters (the Lume theme's tile for doom);
-# focus with the Lume bg #0F171E letters
-# contrast: 8.99:1 on the tile, 7.93:1 on the focus
+# brand: #e4000f (the Lume theme's tile for doom, source there)
+# derived: darkened from #e4000f for 3:1 on the Lume focus
+# contrast: 3.19:1 on the tile, 3.10:1 on the focus
 [systems.doom]
 icon_bg = "#1A252F"
-icon_fg = "#ffb74d"
+icon_fg = "#e4000f"
 icon_sel_bg = "#4DB3FF"
-icon_sel_fg = "#0F171E"
+icon_sel_fg = "#b5000c"
 
 # brand: #e74a99 (the Lume theme's tile for love, source there)
 # derived: darkened from #e74a99 for 3:1 on the Lume focus
