@@ -102,6 +102,9 @@ PACKAGES = (
     # Engines: libbz2.so.1.0, libgomp.so.1; lume-gpu 4.19, 2026-12-13)
     "libbz2-1.0",
     "libgomp1",
+    # the same port's libfluidsynth links GLib; without it the glibc loader went on to the
+    # system's /usr/lib and loaded Alpine's musl GLib into the port: SIGSEGV (2026-12-13)
+    "libglib2.0-0",
 )
 VULKAN_PACKAGES = ("libvulkan1",)   # the Vulkan loader of the ports (Arch.vulkan)
 

@@ -1,0 +1,57 @@
+description = """lume-gpu 4.19: the two GZDoom entries of the Ports list (PortMaster's free Doom Engines port, \
+Freedoom) open through lume-glibc: "GZDoom OpenGL" (position 2) draws with the base's Mesa GLES and \
+"GZDoom Vulkan" (position 3) with the base's PanVK (its libvulkan_panfrost mapped from the glibc base, \
+never the system's), each runs 30 s and Fn+Start ends it with nothing of the base left. Needs \
+ports/doomengines (port.json listing both scripts) and the two scripts on the card."""
+consoles = ["r36s"]
+
+[[step]]
+name = "reindex the ports"
+type = "sh"
+command = '''rc-service lume-index restart >/dev/null 2>&1; for i in $(seq 1 30); do strings /storage/system/lume/cache/index/ports.bin 2>/dev/null | grep -q "GZDoom Vulkan.sh" && exit 0; sleep 1; done; exit 1'''
+timeout = 60
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open GZDoom OpenGL"
+type = "open_game"
+system = "ports"
+position = 2
+
+[[step]]
+name = "GZDoom runs on the base's GLES, no Vulkan driver"
+type = "sh"
+command = '''for i in $(seq 1 60); do p=$(pidof gzdoom | cut -d' ' -f1); if [ -n "$p" ] && grep -q libGLESv2 /proc/$p/maps; then sleep 20; kill -0 $p || exit 2; grep -q libGLESv2 /proc/$p/maps && ! grep -q vulkan_panfrost /proc/$p/maps && grep -q /opt/lume-glibc /proc/$p/mountinfo && exit 0; exit 3; fi; sleep 1; done; exit 1'''
+timeout = 100
+
+[[step]]
+name = "close it"
+type = "close_game"
+
+[[step]]
+name = "go to the home again"
+type = "home"
+
+[[step]]
+name = "open GZDoom Vulkan"
+type = "open_game"
+system = "ports"
+position = 3
+
+[[step]]
+name = "GZDoom runs on the base's PanVK"
+type = "sh"
+command = '''for i in $(seq 1 60); do p=$(pidof gzdoom | cut -d' ' -f1); if [ -n "$p" ] && grep -q vulkan_panfrost /proc/$p/maps; then sleep 20; kill -0 $p || exit 2; grep -q "aarch64-linux-gnu/libvulkan_panfrost" /proc/$p/maps && exit 0; exit 3; fi; sleep 1; done; exit 1'''
+timeout = 100
+
+[[step]]
+name = "close it"
+type = "close_game"
+
+[[step]]
+name = "nothing of the base is left"
+type = "sh"
+command = '''sleep 2; ! pidof gzdoom >/dev/null && ! grep -q lume-glibc /proc/mounts'''
