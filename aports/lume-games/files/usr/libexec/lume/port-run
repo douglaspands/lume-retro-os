@@ -306,9 +306,11 @@ glibc*)
 		export VK_DRIVER_FILES="$GLIBC_VK_ICD" PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
 	fi
 	# where the frontend log ends now: game-end reads the loader messages written after this
-	# point (a missing library becomes an event, glibc-port-isolation D3)
-	stat -c %s "${FRONTEND_LOG:-/var/log/frontend.log}" > "${LUME_PORT_GLIBC_MARK:-/run/lume/port-glibc}" 2>/dev/null ||
-		echo 0 > "${LUME_PORT_GLIBC_MARK:-/run/lume/port-glibc}" 2>/dev/null
+	# point (a missing library becomes an event, glibc-port-isolation D3). The game user's
+	# runtime folder: port-run and game-end both run as that user, and /run/lume is root's
+	mark="${LUME_PORT_GLIBC_MARK:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/lume-port-glibc}"
+	stat -c %s "${FRONTEND_LOG:-/var/log/frontend.log}" > "$mark" 2>/dev/null ||
+		echo 0 > "$mark" 2>/dev/null
 	echo "port-run: glibc port, through lume-glibc" >&2
 	;;
 esac

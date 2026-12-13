@@ -9,7 +9,8 @@
 # GAMEEND_LIBEXEC, GAMEEND_LIBDIR (lib.sh, logs.sh), LUME_PORT_GLIBC_MARK and FRONTEND_LOG only
 # change for the tests.
 LIBEXEC=${GAMEEND_LIBEXEC:-/usr/libexec/lume}
-MARK=${LUME_PORT_GLIBC_MARK:-/run/lume/port-glibc}
+# the game user's runtime folder (port-run writes it as that user; /run/lume is root's)
+MARK=${LUME_PORT_GLIBC_MARK:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/lume-port-glibc}
 
 # glibc_missing_libs: events for the libraries the loader could not open since the marker.
 glibc_missing_libs() {
