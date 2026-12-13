@@ -11,6 +11,11 @@ ENGINE="$GAMEDIR/engines/gzdoom_4.14.2"
 export LD_LIBRARY_PATH="$GAMEDIR/libs:$LD_LIBRARY_PATH"
 export XDG_DATA_HOME="$GAMEDIR/configs"
 cd "$ENGINE" || exit 1
-exec ./gzdoom -iwad "$GAMEDIR/iwads/FREEDOOM1.WAD" -config "$GAMEDIR/configs/gzdoom/gzdoom.ini" \
-	+gl_es 1 +vid_preferbackend "$BACKEND" +cl_capfps 0 +vid_vsync 1 +vid_fps 1 \
-	+use_joystick 1
+# GZDoom picks the backend when it starts, from its config file (a +vid_preferbackend on the
+# command line comes after the video is up): each entry has its own copy of the port's
+# gzdoom.ini, made the first time, with the backend set at every start
+CONFIG="$GAMEDIR/configs/gzdoom/gzdoom-backend$BACKEND.ini"
+[ -f "$CONFIG" ] || cp "$GAMEDIR/configs/gzdoom/gzdoom.ini" "$CONFIG"
+sed -i "s/^vid_preferbackend=.*/vid_preferbackend=$BACKEND/" "$CONFIG"
+exec ./gzdoom -iwad "$GAMEDIR/iwads/FREEDOOM1.WAD" -config "$CONFIG" \
+	+cl_capfps 0 +vid_vsync 1 +vid_fps 1 +use_joystick 1

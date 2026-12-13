@@ -168,7 +168,10 @@ FORBIDDEN_FILES = (r"libLLVM.*", r"libclang.*", r"libpython.*", r"python[0-9.]*"
 PROGRAM_DIRS = ("bin", "sbin", "usr/bin", "usr/sbin", "usr/libexec", "usr/games")
 
 # What the base keeps of the extracted tree (relative to its root), besides the loader link
-KEEP = ("lib/{triplet}", "usr/lib/{triplet}", "usr/share/drirc.d", "usr/share/alsa")
+# usr/share/vulkan: the PanVK ICD file of the R36S's base (lume-gpu 4.19); port-run hands it to
+# the loader with VK_DRIVER_FILES (without it the loader had no driver and GZDoom fell back to GL)
+KEEP = ("lib/{triplet}", "usr/lib/{triplet}", "usr/share/drirc.d", "usr/share/alsa",
+        "usr/share/vulkan")
 
 
 class GlibcBaseError(RuntimeError):
@@ -674,7 +677,9 @@ def required_files(arch: Arch, mesa_version: str) -> list[str]:
         f"usr/lib/{t}/libgbm.so.1",
         f"usr/lib/{t}/libgallium-{mesa_version}.so",
         "etc/ld.so.cache",
-    ]
+    ] + ([f"usr/lib/{t}/libvulkan.so.1", f"usr/lib/{t}/libvulkan_{arch.vulkan}.so",
+          # the ICD port-run names (GLIBC_VK_ICD); its library path is the one above
+          f"usr/share/vulkan/icd.d/{arch.vulkan}_icd.{arch.cpu}.json"] if arch.vulkan else [])
 
 
 def check_tree(base: Path, arch: Arch, mesa_version: str) -> None:

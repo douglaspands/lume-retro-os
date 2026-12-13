@@ -272,6 +272,18 @@ def test_base_is_merged_usr_like_lume_glibc_expects():
         files = gb.required_files(arch, "26.1.6")
         assert f"usr/lib/{arch.triplet}/{arch.loader}" in files
         assert not [f for f in files if f.startswith("lib/")]
+        # the R36S's base keeps the PanVK ICD that port-run names (lume-gpu 4.19); without
+        # usr/share/vulkan in the kept folders the loader found no driver and GZDoom fell to GL
+        icd = "usr/share/vulkan/icd.d/panfrost_icd.aarch64.json"
+        assert (icd in files) is (debarch == "arm64")
+        assert "usr/share/vulkan" in script
+
+
+def test_port_run_names_the_icd_the_base_keeps():
+    """The ICD path port-run gives the Vulkan loader is the one the arm64 base must contain."""
+    text = (ROOT / "aports/lume-games/files/usr/libexec/lume/port-run").read_text()
+    icd = next(f for f in gb.required_files(gb.ARCHES["arm64"], "26.1.6") if f.endswith(".json"))
+    assert f"GLIBC_VK_ICD=/opt/lume-glibc/{icd}\n" in text
 
 
 def test_check_tree_refuses_a_split_lib_and_dangling_links(tmp_path):
