@@ -41,6 +41,17 @@ logs_flush
 check "evento: descarregado com data, boot, categoria e resultado" 'grep -qE "^[0-9-]{10}T[0-9:]{8} 7 test FAIL second, with spaces$" $LOGS_DIR/events.log && [ ! -s $LOGS_RAM/events.pending ]'
 check "event: the buffer is back, empty and writable by the launcher" '[ "$(stat -c %a $LOGS_RAM/events.pending)" = 666 ]'
 check "métricas: cabeçalho uma vez + 2 linhas" '[ "$(grep -c "" $LOGS_DIR/metrics/boot-7.csv)" = 3 ] && head -n 1 $LOGS_DIR/metrics/boot-7.csv | grep -q "^time,uptime_s"'
+# a writer that opened the buffer before the flush renamed it and writes after the rename
+# (lume-run's game end line): the line still reaches events.log
+event test OK "before the race"
+exec 9>>"$LOGS_RAM/events.pending"
+logs_flush &
+flush_pid=$!
+sleep 0.05
+echo "x 7 game OK ports port - exit=0 end=quit-combo secs=1" >&9
+exec 9>&-
+wait "$flush_pid"
+check "event: a line written into the renamed buffer during the flush is not lost" 'grep -q "end=quit-combo secs=1$" $LOGS_DIR/events.log'
 echo "2026-11-09T10:00:10,11.0,menu" >> "$LOGS_RAM/metrics.pending"
 logs_flush
 check "métricas: append sem repetir cabeçalho" '[ "$(grep -c "" $LOGS_DIR/metrics/boot-7.csv)" = 4 ] && [ "$(grep -c "^time," $LOGS_DIR/metrics/boot-7.csv)" = 1 ]'

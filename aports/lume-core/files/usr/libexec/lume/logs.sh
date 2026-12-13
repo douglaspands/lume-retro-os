@@ -271,11 +271,18 @@ trace() {
 
 # Move um buffer da RAM para o fim de um arquivo do cartão, com fsync.
 # O nome temporário é único: dois flushes ao mesmo tempo não perdem linhas.
-_drain() {  # buffer destino [cabeçalho] [limite]
-	local buf="$1" dst="$2" hdr="${3:-}" max="${4:-0}" tmp
+# Moves a RAM buffer to its file on the card: buffer destination [header] [limit] [settle].
+# settle (seconds): a buffer other processes append to (events.pending: lume-run, lume-power,
+# logd) may have a writer that opened it just before the rename and writes just after it; the
+# line goes to the renamed file, so the copy waits that long first (a write that follows its
+# open takes microseconds). Without it, such a line was lost (lume-gpu 4.19: a game end line
+# missing between the lines around it).
+_drain() {
+	local buf="$1" dst="$2" hdr="${3:-}" max="${4:-0}" settle="${5:-}" tmp
 	[ -s "$buf" ] || return 0
 	tmp="$buf.flush.$$"
 	mv -f "$buf" "$tmp" || return 0
+	[ -n "$settle" ] && sleep "$settle"
 	[ -d "${dst%/*}" ] || mkdir -p "${dst%/*}"
 	if [ -n "$hdr" ] && [ ! -s "$dst" ]; then cat "$hdr" > "$dst"; fi
 	if [ "$max" -eq 0 ] || [ "$(_size "$dst")" -lt "$max" ]; then
@@ -301,7 +308,7 @@ logs_flush() {
 	boot_n_var
 	n=$BOOT_N
 	[ -d "$LOGS_DIR" ] || mkdir -p "$LOGS_DIR"
-	_drain "$LOGS_RAM/events.pending" "$LOGS_DIR/events.log"
+	_drain "$LOGS_RAM/events.pending" "$LOGS_DIR/events.log" "" 0 0.2
 	events_file
 	_drain "$LOGS_RAM/metrics.pending" "$LOGS_DIR/metrics/boot-$n.csv" \
 		"$LOGS_RAM/metrics.header" "$METRICS_MAX_BYTES"
