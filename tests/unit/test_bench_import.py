@@ -91,6 +91,26 @@ def test_refusals():
         bi.parse_games({"class": {"n64": twice}})
 
 
+def test_a_native_port_with_its_switch_and_boot():
+    # r36s-baseline 2.1: a port script of the ports grid, its measure mode switch and boot
+    games = bi.parse_games({"class": {"ports-3d": {"games": [
+        {"rom": "ports/Engine GL.sh", "weight": "heavy", "switch": "engine-timedemo",
+         "boot_s": 20}]}}})
+    entries, nav = bi.build(games, {"ports": ["Another.sh", "Engine GL.sh"]})
+    e = entries[0]
+    assert (e.cls, e.switch, nav[e.id].system, nav[e.id].position, nav[e.id].boot_s) == \
+        ("ports-3d", "engine-timedemo", "ports", 2, 20)
+    # a later import without the switch in the list keeps the one of the set
+    plain = bi.parse_games({"class": {"ports-3d": {"games": [
+        {"rom": "ports/Engine GL.sh", "weight": "heavy"}]}}})
+    again, _ = bi.build(plain, {"ports": ["Engine GL.sh"]}, entries, nav)
+    assert again[0].switch == "engine-timedemo"
+    for bad in ({"switch": "../x"}, {"boot_s": -1}, {"boot_s": "20"}):
+        with pytest.raises(bi.ImportError_, match="switch|boot_s"):
+            bi.parse_games({"class": {"ports-3d": {"games": [
+                {"rom": "ports/E.sh", "weight": "heavy", **bad}]}}})
+
+
 def test_one_game_in_two_classes_has_two_ids():
     """The shaders class repeats a game of another class, measured with its shader."""
     g = bi.parse_games({"class": {"2d": {"games": [{"rom": "gba/a.gba", "weight": "heavy"}]},

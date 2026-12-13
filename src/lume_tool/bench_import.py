@@ -53,6 +53,8 @@ class Game:
     rom: str        # "<system>/<path in the system folder>"
     cls: str        # bench format class
     weight: str
+    switch: str = ""                # r36s-baseline D2: a native port's measure mode
+    boot_s: float | None = None     # a new entry's boot (default: DEMO_BOOT_S)
 
     @property
     def system(self) -> str:
@@ -87,7 +89,14 @@ def parse_games(data: dict) -> list[Game]:
                 raise ImportError_(f"{where}: rom must be '<system>/<file>' under roms/")
             if weight not in bf.WEIGHTS:
                 raise ImportError_(f"{where}: weight must be one of {list(bf.WEIGHTS)}")
-            game = Game(rom, cls, weight)
+            switch = g.get("switch", "")
+            if switch and not (isinstance(switch, str) and bf.SWITCH_RE.match(switch)):
+                raise ImportError_(f"{where}: switch must match {bf.SWITCH_RE.pattern}")
+            boot = g.get("boot_s")
+            if boot is not None and (isinstance(boot, bool) or not isinstance(boot, (int, float))
+                                     or boot < 0):
+                raise ImportError_(f"{where}: boot_s must be a number >= 0")
+            game = Game(rom, cls, weight, switch or "", None if boot is None else float(boot))
             if not dev_game.SYSTEM_ID.fullmatch(game.system):
                 raise ImportError_(f"{where}: not a launcher system folder")
             if game.id in seen:
@@ -143,10 +152,12 @@ def build(games: list[Game], grids: dict[str, list[str]], old_set: list | None =
         entries.append(bf.BenchEntry(id=g.id, cls=g.cls, weight=g.weight,
                                      segment=o.segment if o else "demo",
                                      warmup_s=o.warmup_s if o else bf.DEFAULT_WARMUP_S,
-                                     measure_s=o.measure_s if o else bf.DEFAULT_MEASURE_S))
+                                     measure_s=o.measure_s if o else bf.DEFAULT_MEASURE_S,
+                                     switch=g.switch or (o.switch if o else "")))
         n = old_nav.get(g.id)
         nav[g.id] = br.NavEntry(id=g.id, system=g.system, position=pos,
-                                boot_s=n.boot_s if n else DEMO_BOOT_S,
+                                boot_s=n.boot_s if n else (g.boot_s if g.boot_s is not None
+                                                           else DEMO_BOOT_S),
                                 keys=n.keys if n else "",
                                 settle_s=n.settle_s if n else br.DEFAULT_SETTLE_S)
     return entries, nav
