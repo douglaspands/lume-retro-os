@@ -48,21 +48,21 @@ Caminho crítico: 1.2 → 1.3 → 2.2 → 3.1 → 3.2.
 
 ## 1. O bench para a madrugada
 
-- [ ] 1.1 `lume bench run` completa até `--runs` registros por entrada e pula a entrada já completa; `--more N` faz N execuções novas além das gravadas (design D1). Verificação: testes de unidade em `tests/unit/test_bench_run.py`: entrada com 0, 1, 3 e 4 registros; `--more 2` numa completa.
-- [ ] 1.2 Campo opcional `switch` no conjunto (`bench_formats`, nome `[a-z0-9-]+`). O bench cria `/run/lume/bench/<switch>` antes de abrir e apaga ao fechar, também numa falha (design D2). O formato vai em `docs/benchmark/README.md`. Verificação: testes de leitura e escrita do formato (nome inválido recusado) e do bench com um aparelho falso: o comando de criar antes da abertura, o de apagar depois do fecho, inclusive quando a coleta falha.
-- [ ] 1.3 Parada limpa (design D4): quando a bateria é recusada, o comando sai com o código 3 e diz quantos registros faltam e o comando para continuar. `--smoke` aceita o cabo, grava em `runs/<console>-smoke/` e marca o registro `smoke = true`; o relatório recusa um registro de teste. Verificação: testes de unidade:
+- [x] 1.1 `lume bench run` completa até `--runs` registros por entrada e pula a entrada já completa; `--more N` faz N execuções novas além das gravadas (design D1). Verificação: testes de unidade em `tests/unit/test_bench_run.py`: entrada com 0, 1, 3 e 4 registros; `--more 2` numa completa.
+- [x] 1.2 Campo opcional `switch` no conjunto (`bench_formats`, nome `[a-z0-9-]+`). O bench cria `/run/lume/bench/<switch>` antes de abrir e apaga ao fechar, também numa falha (design D2). O formato vai em `docs/benchmark/README.md`. Verificação: testes de leitura e escrita do formato (nome inválido recusado) e do bench com um aparelho falso: o comando de criar antes da abertura, o de apagar depois do fecho, inclusive quando a coleta falha.
+- [x] 1.3 Parada limpa (design D4): quando a bateria é recusada, o comando sai com o código 3 e diz quantos registros faltam e o comando para continuar. `--smoke` aceita o cabo e grava em `var/lume-gpu/runs-smoke/<console>/`, fora de `runs/`, então nenhum relatório sobre `runs/` lê esses registros (sem campo novo no registro). Verificação: testes de unidade:
   - a bateria a 39% depois do 2º registro dá o código 3, 2 registros gravados, a mensagem com os que faltam e nenhum jogo aberto depois da recusa;
   - `--smoke` no cabo mede e grava na pasta de teste;
   - o relatório ignora a pasta de teste.
 
 ## 2. Ports 3D no conjunto
 
-- [ ] 2.1 A entrada do GZDoom (design D3):
+- [x] 2.1 A entrada do GZDoom (design D3):
   - no `var/lume-gpu/bench-games.toml` privado: classe `ports-3d`, `ports/GZDoom OpenGL.sh`, `switch = "gzdoom-timedemo"`, boot 20 s;
   - `lume bench import --console r36s` acha o script na grade `ports`.
 
   Verificação: o import gera a entrada e a posição dela no `bench-nav.toml`, e as entradas antigas ficam como estão (nenhum id mudou).
-- [ ] 2.2 Prova curta no R36S, no cabo, só do fluxo: `lume bench run --console r36s --smoke --id <gzdoom> --runs 1`. O `--smoke` (parte da 1.3) aceita o cabo, grava em `var/lume-gpu/runs/r36s-smoke/` e marca o registro como de teste, fora de qualquer relatório. Verificação:
+- [x] 2.2 (2026-12-13, build 20261213-143618, boot 349: o registro com GPU 24% e 1,72 W e as marcas de tempo dos quadros, ~36 fps; a chave apagada; o GZDoom aberto pelo launcher às 15:14 no modo normal; a segunda chamada: "nothing to measure") Prova curta no R36S, no cabo, só do fluxo: `lume bench run --console r36s --smoke --id <gzdoom> --runs 1`. O `--smoke` (parte da 1.3) aceita o cabo, grava em `var/lume-gpu/runs/r36s-smoke/` e marca o registro como de teste, fora de qualquer relatório. Verificação:
   - o registro tem fps, p99 e GPU;
   - a chave não existe depois;
   - o GZDoom aberto pelo launcher roda no modo normal;
