@@ -45,6 +45,11 @@ others:
   (`lume cores-lume` does not make profiles), match whatever the build folder is. Out of the
   image until the A/B adopts it.
 
+* an upstream aport that ships a file besides the core (prboom's factory `prboom.wad` in
+  `/usr/share/lume/bios-seed/`, doom-core D4) declares `replaces=` with its builds; each
+  generated build gets `replaces=` with the upstream package and every other build of the
+  same core, so any two of them install together and own the shared file in turn.
+
 No `-Ofast`, and LTO only in the LTO variant: the optimisation level is the one of the
 upstream Makefile.
 """
@@ -183,6 +188,8 @@ CORES = (
     "libretro-parallel-n64",
     # Nintendo 64 on the R36S (GLideN64; catalog core_by_arch aarch64, 2026-12-02)
     "libretro-mupen64plus-next",
+    # Doom (doom-core)
+    "libretro-prboom",
 )
 
 VARIANTS = tuple(Variant(c) for c in CORES) + (
@@ -232,14 +239,17 @@ ADOPTED = (
     # arcade game under full speed, audio underrun seconds 79 -> 30 of 120; the core of 5 of
     # the user's 8 arcade games. aarch64 builds the plain _lume flags until the R36S training
     "libretro-mame2003-plus-pgo-lume",
+    # Doom (doom-core D3): the default of the system, with the upstream build as alternative
+    "libretro-prboom-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
 # system in the catalog (Stella, until the A/B of 16.4; picodrive, also the alternative of the
 # Sega 8/16-bit systems; gpsp, the fallback of the recompiler build; fbneo, the CPS-3 default
-# and the alternative of the PGO build; mame2003_plus, the alternative of its PGO build)
+# and the alternative of the PGO build; mame2003_plus, the alternative of its PGO build;
+# prboom, the alternative of the Doom system)
 UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive", "libretro-gpsp",
-                          "libretro-fbneo", "libretro-mame2003-plus")
+                          "libretro-fbneo", "libretro-mame2003-plus", "libretro-prboom")
 
 
 @dataclass(frozen=True)
@@ -552,6 +562,11 @@ def generate(v: Variant) -> str:
     else:
         text = _sub1(r'^(license="[^"]*")$',
                      r'\1\nmakedepends="libretro-core-info binutils"', text, "license")
+    # a shared file besides the core: this build replaces the upstream one and its siblings
+    if re.search(r'^replaces="', text, re.M):
+        others = [v.upstream] + [x.package for x in VARIANTS
+                                 if x.upstream == v.upstream and x.package != new]
+        text = _sub1(r'^replaces="[^"]*"$', f'replaces="{" ".join(others)}"', text, "replaces")
     text = _sub1(r"^build\(\) \{$", "_upstream_build() {", text, "build()")
     text = _sub1(r"^package\(\) \{$", "_upstream_package() {", text, "package()")
     # the checksums are named after the source files, which carry the package name

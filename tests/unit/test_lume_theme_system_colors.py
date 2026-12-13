@@ -85,7 +85,7 @@ def test_every_catalog_system_is_covered_by_every_theme(theme):
         assert not systems, (theme, sorted(systems))
 
 
-@pytest.mark.parametrize("system", ["n64", "psp"])
+@pytest.mark.parametrize("system", ["n64", "psp", "doom"])
 def test_n64_and_psp_are_in_the_catalog_and_the_colored_themes(system):
     assert system in catalog_ids()
     assert system in system_tables()
@@ -128,7 +128,7 @@ def test_every_system_table_names_its_source():
 # the general Lume pair; the symbol carries the brand color of the Lume table, or a tone of
 # the same hue derived for 3:1 and named in the comment.
 MARCAS = THEME.parent.parent / "lume-marcas/theme.toml"
-NO_BRAND = {"arcade", "ports"}
+NO_BRAND = {"arcade", "doom", "ports"}
 
 
 def marcas() -> dict:

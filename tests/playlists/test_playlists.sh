@@ -21,7 +21,7 @@ first() { jq -r ".items[0].core_path" "$1"; }
 
 R=$W/roms
 mkdir -p "$R/nes/sub" "$R/snes" "$R/gba" "$R/psx" "$R/arcade" \
-	"$R/segacd" "$R/sega32x" "$R/cps1" "$R/cps2" "$R/neogeo" "$R/n64" "$R/psp"
+	"$R/segacd" "$R/sega32x" "$R/cps1" "$R/cps2" "$R/neogeo" "$R/n64" "$R/psp" "$R/doom"
 : > "$R/nes/Zelda Adventure.nes"
 : > "$R/nes/sub/Other Game.NES"
 : > "$R/nes/readme.txt"
@@ -39,6 +39,10 @@ mkdir -p "$R/nes/sub" "$R/snes" "$R/gba" "$R/psx" "$R/arcade" \
 # Nintendo 64 and PSP (psp-n64-portmaster 2.4): one file of each extension, plus one outside
 for e in z64 n64 v64 zip sav; do : > "$R/n64/Game $e.$e"; done
 for e in iso cso pbp chd txt; do : > "$R/psp/Game $e.$e"; done
+# Doom (doom-core): an IWAD, a PWAD and a demo lump, which is not a game
+: > "$R/doom/freedoom1.wad"
+: > "$R/doom/MOD.WAD"
+: > "$R/doom/demo1.lmp"
 
 ### x86_64, the image catalog
 O=$W/out-x86
@@ -63,6 +67,8 @@ check "n64: every game of the catalog extensions, the other file skipped" '[ "$(
 check "n64: the _lume build of parallel_n64" '[ "$(first "$O/Nintendo 64.lpl")" = /usr/lib/libretro/parallel_n64_lume_libretro.so ]'
 # the PSP runs on the PPSSPP standalone app (psp-n64-portmaster D9): no core, no RetroArch playlist
 check "psp: no RetroArch playlist (no core)" '[ ! -e "$O/PlayStation Portable.lpl" ]'
+check "doom: the catalog core, the _lume build of prboom" '[ "$(first "$O/Doom.lpl")" = "$(want "$CAT" doom x86_64)" ] && [ "$(first "$O/Doom.lpl")" = /usr/lib/libretro/prboom_lume_libretro.so ]'
+check "doom: the two WADs, the demo lump skipped" '[ "$(jq ".items | length" "$O/Doom.lpl")" = 2 ]'
 
 ### armv7: core_by_arch wins (a catalog copy with segacd on picodrive for armv7)
 CAT7=$W/systems-arch.json

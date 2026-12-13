@@ -170,6 +170,12 @@ libretro-mame2003-plus-pgo-lume
 libretro-stella-lume
 libretro-stella
 
+# Doom (doom-core, the user, 2026-12-13): PrBoom, the CPU-flag build as the default of the
+# system and the upstream build as the alternative; both ship the factory prboom.wad of the
+# bios seed and replace each other in it
+libretro-prboom-lume
+libretro-prboom
+
 # Nintendo 64 and PSP (psp-n64-portmaster D1, the user, 2026-12-02 and 2026-12-03): only the
 # CPU-flag builds ship; the N64 runs on parallel_n64 with Glide64 on both consoles (faster than
 # mupen64plus_next on the R36S too, measured 2026-12-03), mupen64plus_next with GLideN64 as the

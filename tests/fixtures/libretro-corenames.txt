@@ -29,6 +29,9 @@ stella = "Stella"
 # parallel_n64_libretro.info checked on 2026-12-02 against libretro-core-info (master), the
 # same as the library_name the core reports (libretro/libretro.c)
 parallel_n64 = "ParaLLEl N64"
+# Doom (doom-core); corename of prboom_libretro.info of the libretro-core-info 1.22.2 in the
+# image, read on 2026-12-13
+prboom = "PrBoom"
 # The _lume builds (game-experience-tuning 11.1, lume_tool.cores_lume): the info file of the
 # upstream core with " (Lume)" added to the corename (" (Lume, Cyclone)" for the armv7 builds
 # with the Cyclone and DrZ80 assembly CPU cores); a test checks every line against the line of
@@ -58,6 +61,7 @@ parallel_n64_lume = "ParaLLEl N64 (Lume)"
 # same library_name
 mupen64plus_next = "Mupen64Plus-Next"
 mupen64plus_next_lume = "Mupen64Plus-Next (Lume)"
+prboom_lume = "PrBoom (Lume)"
 # The LTO variants of the _lume builds (lume-gpu 5.2): " (Lume, LTO)"; out of the image,
 # measured against the _lume build without LTO
 fceumm_lto_lume = "FCEUmm (Lume, LTO)"
@@ -83,3 +87,4 @@ mame2000_lto_lume = "MAME 2000 (0.37b5) (Lume, LTO)"
 stella_lto_lume = "Stella (Lume, LTO)"
 parallel_n64_lto_lume = "ParaLLEl N64 (Lume, LTO)"
 mupen64plus_next_lto_lume = "Mupen64Plus-Next (Lume, LTO)"
+prboom_lto_lume = "PrBoom (Lume, LTO)"

@@ -20,7 +20,7 @@ def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
                    "sega32x", "gb", "gbc", "gba", "pcengine", "pcenginecd", "atari2600", "arcade", "cps1",
-                   "cps2", "cps3", "neogeo", "psx", "n64", "psp", "love", "ports"]
+                   "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "love", "ports"]
     by_id = {s["id"]: s for s in CAT["systems"]}
     # SNES (game-governor D15): snes9x2005_plus everywhere, no alternatives, no per-arch swap;
     # its CPU-flag build since game-experience-tuning 11.5 (the user, 2026-11-20)
@@ -115,6 +115,16 @@ def test_systems_match_design_table():
     assert CAT["cores"]["stella_lume"] == {
         "package": "libretro-stella-lume", "file": "stella_lume_libretro.so"}
     assert CAT["cores"]["stella"] == {"package": "libretro-stella", "file": "stella_libretro.so"}
+    # Doom (doom-core D5): the PrBoom _lume build by default, the upstream build as the
+    # alternative, IWADs and PWADs as .wad, no user BIOS (prboom.wad is a factory seed file)
+    doom = by_id["doom"]
+    assert (doom["name"], doom["abbr"], doom["screen_aspect"]) == ("Doom", "DOOM", "4:3")
+    assert doom["extensions"] == ["wad"]
+    assert doom["core"] == "prboom_lume" and doom["alt_cores"] == ["prboom"]
+    assert doom["bios"] == [] and doom["romset"] is None and doom["core_by_arch"] == {}
+    assert CAT["cores"]["prboom_lume"] == {
+        "package": "libretro-prboom-lume", "file": "prboom_lume_libretro.so"}
+    assert CAT["cores"]["prboom"] == {"package": "libretro-prboom", "file": "prboom_libretro.so"}
     # GBA: the gpsp build with the ARM recompiler on every target (lume-gpu 5.11: full speed at
     # 600 MHz instead of 874 on the GA36), the upstream gpsp as the alternative (no mgba yet)
     for arch in ("x86_64", "aarch64", "armv7"):
@@ -365,6 +375,8 @@ def test_new_folders_created_without_deleting(tmp_path):
     assert (tmp_path / "roms/love").is_dir() and (tmp_path / "roms/ports").is_dir()
     # psp-n64-portmaster 2.4: the new systems get their folders the same way
     assert (tmp_path / "roms/n64").is_dir() and (tmp_path / "roms/psp").is_dir()
+    # doom-core: the Doom folder too
+    assert (tmp_path / "roms/doom").is_dir()
     assert (old / "game.md").read_bytes() == b"x"
 
 

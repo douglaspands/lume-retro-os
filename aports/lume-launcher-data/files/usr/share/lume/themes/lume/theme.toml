@@ -43,7 +43,7 @@ warn = "#ff8a80"
 # says "source: unconfirmed". Focus inverts the pair. Contrast of icon_fg on icon_bg (and
 # of the focus pair) is at least 3:1 (tests/unit/test_lume_theme_system_colors.py).
 # Every system of the catalog has a table (task 14.1, 2026-12-01; n64 and psp since
-# psp-n64-portmaster 2.8). arcade and ports have no maker logo: they take colors of the
+# psp-n64-portmaster 2.8; doom since doom-core). arcade, doom and ports have no maker logo: they take colors of the
 # Lume palette above ("source: Lume palette"). A new catalog system needs a table here and
 # in lume-marcas (tests/unit/test_lume_theme_system_colors.py).
 
@@ -223,6 +223,14 @@ icon_bg = "#0070d1"
 icon_fg = "#ffffff"
 icon_sel_bg = "#ffffff"
 icon_sel_fg = "#0070d1"
+
+# source: Lume palette (no maker logo, doom-core D6): the amber caution #ffb74d of the theme
+# as the tile with the bg #0F171E letters; focus on the fg #F2F5F7
+[systems.doom]
+icon_bg = "#ffb74d"
+icon_fg = "#0F171E"
+icon_sel_bg = "#F2F5F7"
+icon_sel_fg = "#0F171E"
 
 # source: the LOVE (love2d) app icon of the official logo pack love2d.org/logos.zip (pink #e74a99,
 # blue #27aae1, white heart). White on the blue is below 3:1, so the pink half is used.

@@ -1,0 +1,32 @@
+# Lume Retro OS local package (not in Alpine).
+# PrBoom (prboom): the Doom core (doom-core, D1-D4). Default upstream build (Makefile,
+# platform unix, -O2 of the Makefile, threads and librt as it asks), no per-CPU flags. The
+# commit is the head of master of libretro/libretro-prboom on 2026-12-13. The info file comes
+# from libretro-core-info (prboom_libretro.info). The engine's data file prboom.wad, from the
+# same tree, goes to the factory seed of ROMS/bios/ (persist copies it once and never
+# overwrites it); the _lume builds ship the same file and every build replaces the others in it.
+pkgname=libretro-prboom
+pkgver=0_git20261213
+pkgrel=0
+_commit="ab781e69a8bdb1e8b086df960b09a786f69850f1"
+pkgdesc="Doom core for libretro (PrBoom)"
+url="https://github.com/libretro/libretro-prboom"
+arch="all"
+license="GPL-2.0-or-later"
+makedepends="linux-headers"
+replaces="libretro-prboom-lume libretro-prboom-lto-lume"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/libretro-prboom/archive/$_commit.tar.gz"
+builddir="$srcdir/libretro-prboom-$_commit"
+options="!check" # the upstream tests need an IWAD
+
+build() {
+	make -f Makefile platform=unix
+}
+
+package() {
+	install -Dm644 prboom_libretro.so "$pkgdir"/usr/lib/libretro/prboom_libretro.so
+	install -Dm644 prboom.wad "$pkgdir"/usr/share/lume/bios-seed/prboom.wad
+}
+sha512sums="
+c5c0f56de8320c316161b9676383450dbda33ccbd06484a84228c79f39f6fb1320d44fed3475aa55b99b3e1aa5e5f8641cfb886e3638e5a82e091c1dba49995a  libretro-prboom-ab781e69a8bdb1e8b086df960b09a786f69850f1.tar.gz
+"

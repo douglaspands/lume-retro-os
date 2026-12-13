@@ -84,6 +84,16 @@ Regras:
   opções na pasta do `library_name` que o core informa (o do upstream), e o frontend tira o
   sufixo ao procurar o `.opt`. No GA36, a classe `heavy` do `power/ga36.conf` (piso de
   1008 MHz) vale para `n64` e `psp`.
+- **Doom** (`doom-core`; pedido do usuário, 2026-12-13): `doom` ("Doom", `DOOM`, `.wad`;
+  `screen_aspect` `4:3`; sem BIOS do usuário) usa o `prboom_lume` (build com as flags de CPU do
+  console) como padrão e o `prboom` (upstream, aport local `aports/libretro-prboom`, commit
+  fixo) como alternativo, nos dois consoles; os dois pacotes estão no `rootfs/packages.txt`. O
+  arquivo do motor, `prboom.wad`, vem do próprio código do core: os dois pacotes (e o build LTO,
+  fora da imagem) o instalam em `/usr/share/lume/bios-seed/` e se substituem nele (`replaces`,
+  escrito pelo `lume cores-lume` para os builds), e o `persist` o copia uma vez para `bios/`,
+  sem sobrescrever o do usuário. O core procura o IWAD na pasta do jogo, em `bios/prboom/` e
+  em `bios/`; um PWAD solto em `roms/doom/` aparece como jogo e abre com o IWAD que o core
+  achar. O GZDoom continua como port (Doom Engines, só no R36S).
 
 ## Emuladores do launcher
 

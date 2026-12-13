@@ -85,6 +85,12 @@ def render(cat: dict | None = None) -> str:
             out.append("  Não precisa de BIOS. Abre no PPSSPP (o emulador próprio, fora do\n"
                        "  RetroArch); saves, states e configurações dele ficam em\n"
                        "  saves/psp/ppsspp/. Fn+Start fecha o jogo.\n")
+        if s["id"] == "doom":
+            # doom-core D4/D5: prboom.wad is a factory file of bios/, the user brings the IWAD
+            out.append("  Traga só o WAD do jogo (doom.wad, doom2.wad, freedoom1.wad...). O\n"
+                       "  arquivo do motor, prboom.wad, vem de fábrica em bios/ e não precisa\n"
+                       "  ser copiado. Um PWAD solto nesta pasta abre com o IWAD que o core\n"
+                       "  achar.\n")
         if s["id"] == "love":
             out.append("  Jogos LÖVE (11.5) em arquivo .love. Fn+Start fecha o jogo.\n")
         if s["id"] == "ports":

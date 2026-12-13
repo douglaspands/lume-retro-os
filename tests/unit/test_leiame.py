@@ -80,6 +80,15 @@ def test_n64_and_psp_in_leiame():
     assert "experimental" not in n64 + psp
 
 
+def test_doom_in_leiame():
+    # doom-core: the folder, .wad, and the factory prboom.wad the user does not copy
+    text = leiame.render()
+    assert "Doom\n  pasta:      roms/doom/\n  extensões:  .wad\n" in text
+    doom = _section(text, "doom")
+    assert "prboom.wad" in doom and "vem de fábrica em bios/" in doom
+    assert "BIOS (" not in doom
+
+
 def test_factory_reset_explained():
     assert "Apague esta pasta" in leiame.render()
 
