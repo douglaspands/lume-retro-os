@@ -157,6 +157,7 @@ pr() {
 		LUME_PORT_SYNC=$PORTSYNC_BIN LUME_GLIBC=$GLIBC_BIN LUME_BOOT=$W/boot \
 		LUME_PORTS_ROOT=$P __EGL_VENDOR_LIBRARY_DIRS= VK_DRIVER_FILES= PAN_I_WANT_A_BROKEN_VULKAN_DRIVER= \
 		LUME_LOVE=$W/love LUME_LIB=$W/none LUME_UNAME_M=$UNAME_M LUME_BOARD=$BOARD \
+		LUME_PORT_GLIBC_MARK=$W/glibc.mark FRONTEND_LOG=$W/frontend.log \
 		LUME_MEMINFO=$W/meminfo-r36s busybox sh "$PR" "$@"
 }
 # the glibc slot on BOOT (node 3.2): listed in SLOTS with its file
@@ -602,6 +603,84 @@ printf 'true\n' > "$P3/Lonely.sh"
 pr "$P3/Lonely.sh" > /dev/null 2>&1
 sleep 0.5
 check "port-sync: no port folder, no watcher" '[ ! -p "$RUNS/watch.portsync" ] && [ ! -f "$RUNS/portsync.pid" ]'
+
+# --- a glibc library the loader could not open becomes an event (glibc-port-isolation D3) ---
+CORE=$REPO/aports/lume-core/files/usr/libexec/lume
+GE_ENV_RUN=$W/ge-run
+mkdir -p "$GE_ENV_RUN/logs"
+ge() {  # runs game-end with the fake log, marker and events folder
+	LUME_RUN=$GE_ENV_RUN LOGS_RAM=$GE_ENV_RUN/logs LOGS_DIR=$W/ge-logs GAMEEND_LIBDIR=$CORE \
+		GAMEEND_LIBEXEC=$W LUME_PORT_GLIBC_MARK=$W/glibc.mark FRONTEND_LOG=$W/frontend.log \
+		busybox sh "$REPO/aports/lume-saves/files/usr/libexec/lume/game-end" "$@"
+}
+EV=$GE_ENV_RUN/logs/events.pending
+loader_msg() { printf '%s: error while loading shared libraries: %s: cannot open shared object file: No such file or directory\n' "$1" "$2"; }
+
+# port-run writes the marker only for a glibc port
+glibc_slot_on r36s
+rm -f "$W/glibc.mark"
+printf 'old line\n' > "$W/frontend.log"
+rm -f "$P/glibcgame.ran"
+pr "$P/Glibc Game.sh" 2> /dev/null
+check "port-run: a glibc port leaves the frontend log size in the marker" '[ "$(cat "$W/glibc.mark")" = 9 ]'
+rm -f "$W/glibc.mark"
+pr "$P/Plain Musl.sh" 2> /dev/null
+check "port-run: a musl port leaves no marker" '[ ! -e "$W/glibc.mark" ]'
+pr "$P/Plain.sh" > /dev/null 2>&1
+check "port-run: a script with no port.json leaves no marker" '[ ! -e "$W/glibc.mark" ]'
+
+# one library
+: > "$EV"
+printf 'old line\n' > "$W/frontend.log"
+printf '9\n' > "$W/glibc.mark"
+loader_msg /secret/Game/game.aarch64 libfoo.so.2 >> "$W/frontend.log"
+ge port
+check "game-end: one missing library, one ports FAIL line" '[ "$(wc -l < "$EV")" = 1 ] && grep -q " ports FAIL glibc library missing: libfoo.so.2$" "$EV"'
+check "game-end: the marker is removed" '[ ! -e "$W/glibc.mark" ]'
+check "game-end: no line names the port or its path" '! grep -qi "secret\|game.aarch64" "$EV"'
+
+# two different libraries
+: > "$EV"
+printf '0\n' > "$W/glibc.mark"
+{ loader_msg ./a libfoo.so.2; loader_msg ./a libbar.so; } > "$W/frontend.log"
+ge sh
+check "game-end: two libraries, two lines" '[ "$(wc -l < "$EV")" = 2 ] && grep -q "missing: libfoo.so.2$" "$EV" && grep -q "missing: libbar.so$" "$EV"'
+
+# the same name twice
+: > "$EV"
+printf '0\n' > "$W/glibc.mark"
+{ loader_msg ./a libfoo.so.2; loader_msg ./b libfoo.so.2; } > "$W/frontend.log"
+ge sh
+check "game-end: the same library twice, one line" '[ "$(wc -l < "$EV")" = 1 ]'
+
+# names that do not match
+: > "$EV"
+printf '0\n' > "$W/glibc.mark"
+{ loader_msg ./a /x/libevil.so.1; loader_msg ./a 'lib foo.so'; loader_msg ./a libx.txt; } > "$W/frontend.log"
+ge sh
+check "game-end: a name with a slash, a space or no .so is ignored" '[ ! -s "$EV" ]'
+
+# lines before the offset are ignored
+: > "$EV"
+loader_msg ./a libold.so.1 > "$W/frontend.log"
+stat -c %s "$W/frontend.log" > "$W/glibc.mark"
+loader_msg ./a libnew.so.1 >> "$W/frontend.log"
+ge sh
+check "game-end: only what came after the offset" '[ "$(wc -l < "$EV")" = 1 ] && grep -q "libnew.so.1$" "$EV" && ! grep -q libold "$EV"'
+
+# the log shrank below the offset: read whole
+: > "$EV"
+printf '100000\n' > "$W/glibc.mark"
+loader_msg ./a libtrim.so.3 > "$W/frontend.log"
+ge sh
+check "game-end: a log shorter than the offset is read whole" '[ "$(wc -l < "$EV")" = 1 ] && grep -q "libtrim.so.3$" "$EV"'
+
+# no marker: nothing read, nothing written
+: > "$EV"
+loader_msg ./a libfoo.so.2 > "$W/frontend.log"
+rm -f "$W/glibc.mark"
+ge sh
+check "game-end: no marker, no line" '[ ! -s "$EV" ]'
 
 rm -rf "$W"
 echo "--- $FAILS failure(s)"

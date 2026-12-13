@@ -6,7 +6,7 @@
 # architecture (lume build, packages.build_noarch). No ELF file may be added to files/.
 pkgname=lume-saves
 pkgver=1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Save and configuration persistence (persist, savesync) and the card maintenance requests (lume-card)"
 url="https://example.invalid"
 arch="noarch"

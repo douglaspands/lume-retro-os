@@ -3,8 +3,45 @@
 # (a normal exit, Fn+Start, "End game", a kill), as the game user and outside that cgroup.
 #   port: the last write-back of the port home (port-home flush, game-experience-tuning 18.8),
 #         which the watcher inside the cgroup may not have made before it was killed
-# GAMEEND_LIBEXEC only changes for the tests.
+#   any runner: a glibc port (port-run wrote the frontend log size to the marker) is checked
+#         for glibc loader messages about a missing library, one "ports FAIL" event each
+#         (glibc-port-isolation D3); nothing but one file test for any other game
+# GAMEEND_LIBEXEC, GAMEEND_LIBDIR (lib.sh, logs.sh), LUME_PORT_GLIBC_MARK and FRONTEND_LOG only
+# change for the tests.
 LIBEXEC=${GAMEEND_LIBEXEC:-/usr/libexec/lume}
+# the game user's runtime folder (port-run writes it as that user; /run/lume is root's)
+MARK=${LUME_PORT_GLIBC_MARK:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/lume-port-glibc}
+
+# glibc_missing_libs: events for the libraries the loader could not open since the marker.
+glibc_missing_libs() {
+	local log off size names n
+	log=${FRONTEND_LOG:-/var/log/frontend.log}
+	off=$(cat "$MARK" 2>/dev/null)
+	case "$off" in
+	"" | *[!0-9]*) off=0 ;;
+	esac
+	if [ -f "$log" ]; then
+		size=$(stat -c %s "$log" 2>/dev/null || echo 0)
+		# the log was trimmed or restarted below the offset: read it whole
+		[ "$size" -lt "$off" ] && off=0
+		names=$(tail -c +$((off + 1)) "$log" 2>/dev/null |
+			sed -n 's/.*error while loading shared libraries: \([^:]*\): cannot open shared object file.*/\1/p' |
+			sort -u)
+	fi
+	[ -n "${names:-}" ] || return 0
+	. "${GAMEEND_LIBDIR:-/usr/libexec/lume}/lib.sh" || return 0
+	. "${GAMEEND_LIBDIR:-/usr/libexec/lume}/logs.sh" || return 0
+	printf '%s\n' "$names" | while IFS= read -r n; do
+		printf '%s\n' "$n" | grep -Eq '^[A-Za-z0-9._+-]+\.so(\.[0-9]+)*$' || continue
+		event ports FAIL "glibc library missing: $n"
+	done
+}
+
+if [ -e "$MARK" ]; then
+	glibc_missing_libs
+	rm -f "$MARK"
+fi
+
 case "${1:-}" in
 port) [ -x "$LIBEXEC/port-home" ] && "$LIBEXEC/port-home" flush ;;
 esac
