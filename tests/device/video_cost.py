@@ -30,15 +30,16 @@ def _tuning_ab():
     return mod
 
 
-def one_run(ab, ctx, system: str, position: int, warmup: float, window: float) -> vc.Cost:
+def one_run(ab, ctx, system: str, position: int, warmup: float, window: float,
+            board: str = "ga36") -> vc.Cost:
     ab.open_game(ctx, SimpleNamespace(system=system, position=position, process="any",
                                       core=None))
     try:
         ctx.sleep(warmup)
-        text = ctx.run(vc.measure_command(window))
+        text = ctx.run(vc.measure_command(window, board))
     finally:
         ab.close_game(ctx)
-    return vc.parse(text, window)
+    return vc.parse(text, window, board)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -67,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         costs = []
         for i in range(args.runs):
             try:
-                c = one_run(ab, ctx, system, pos, args.warmup, args.window)
+                c = one_run(ab, ctx, system, pos, args.warmup, args.window, console)
             except Exception as e:  # one failed run does not stop the rest
                 print(f"  {system} #{pos} run {i + 1}: error: {e}", flush=True)
                 continue

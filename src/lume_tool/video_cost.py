@@ -23,7 +23,7 @@ WINDOW_S = 20.0
 GAME_COMMS = ("retroarch", "PPSSPPSDL")
 
 _STAT = re.compile(r"^S([12]) (\d+) (\d+) (\d+) (\d+)$")
-_JOB = re.compile(r"-(\d+)\s+\(\s*(\d+)\)\s+\[\d+\].*?\s(\d+\.\d+): lima_task_submit: .*pipe=pp")
+# the fragment job event of each console: lume_tool.shader_ttff.GPUS
 
 
 class VideoCostError(Exception):
@@ -37,20 +37,21 @@ def _stats(tag: int) -> str:
             "done; done")
 
 
-def measure_command(window: float = WINDOW_S) -> str:
+def measure_command(window: float = WINDOW_S, board: str = "ga36") -> str:
     """One remote script: arm the job trace, sample every thread's CPU ticks, wait, sample
     again, print the fragment job lines, disarm."""
     t = st.TRACING
+    gpu = st.GPUS[board]
     return "; ".join([
         f"echo 0 > {t}/tracing_on", f"echo > {t}/trace", f"echo 4096 > {t}/buffer_size_kb",
-        f"echo 1 > {t}/options/record-tgid", f"echo 1 > {t}/events/{st.FRAME_EVENT}/enable",
+        f"echo 1 > {t}/options/record-tgid", f"echo 1 > {t}/events/{gpu.event}/enable",
         f"echo 1 > {t}/tracing_on",
         _stats(1),
         f"sleep {window:g}",
         _stats(2),
         f"echo 0 > {t}/tracing_on",
-        f"grep -E 'lima_task_submit: .*pipe=pp' {t}/trace",
-        f"echo 0 > {t}/events/{st.FRAME_EVENT}/enable", f"echo 0 > {t}/options/record-tgid",
+        f"grep -E '{gpu.grep}' {t}/trace",
+        f"echo 0 > {t}/events/{gpu.event}/enable", f"echo 0 > {t}/options/record-tgid",
         f"echo > {t}/trace",
         "true",
     ])
@@ -65,7 +66,7 @@ class Cost:
     video_share: float        # video CPU over the whole process CPU
 
 
-def parse(text: str, window: float = WINDOW_S) -> Cost:
+def parse(text: str, window: float = WINDOW_S, board: str = "ga36") -> Cost:
     s1: dict[tuple[int, int], int] = {}
     s2: dict[tuple[int, int], int] = {}
     for line in text.splitlines():
@@ -74,9 +75,8 @@ def parse(text: str, window: float = WINDOW_S) -> Cost:
             ticks = int(m.group(4)) + int(m.group(5))
             (s1 if m.group(1) == "1" else s2)[(int(m.group(2)), int(m.group(3)))] = ticks
     jobs: dict[tuple[int, int], int] = {}
-    for m in _JOB.finditer(text):
-        key = (int(m.group(2)), int(m.group(1)))  # (tgid, tid)
-        jobs[key] = jobs.get(key, 0) + 1
+    for tid, tgid, _ in st.fragment_jobs(text, board):
+        jobs[(tgid, tid)] = jobs.get((tgid, tid), 0) + 1
     if not jobs:
         raise VideoCostError("no fragment job in the window")
     (tgid, tid), frames = max(jobs.items(), key=lambda kv: kv[1])

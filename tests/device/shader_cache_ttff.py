@@ -30,18 +30,19 @@ def _tuning_ab():
     return mod
 
 
-def one_run(ab, ctx, system: str, position: int, cold: bool, hold: float) -> st.Run:
+def one_run(ab, ctx, system: str, position: int, cold: bool, hold: float,
+            board: str = "ga36") -> st.Run:
     ctx.run(st.cold_command() if cold else st.warm_command())
-    ctx.run(st.arm_command())
+    ctx.run(st.arm_command(board))
     # process "any": the card's own core for the game, whichever it is
     ab.open_game(ctx, SimpleNamespace(system=system, position=position, process="any",
                                       core=None))
     try:
         ctx.sleep(hold)
     finally:
-        text = ctx.run(st.read_command())
+        text = ctx.run(st.read_command(board))
         ab.close_game(ctx)
-    return st.parse_trace(text)
+    return st.parse_trace(text, board)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         for i in range(args.runs):
             for kind in ("cold", "warm"):
                 try:
-                    r = one_run(ab, ctx, system, pos, kind == "cold", args.hold)
+                    r = one_run(ab, ctx, system, pos, kind == "cold", args.hold, console)
                 except (st.TtffError, Exception) as e:  # one failed run does not stop the rest
                     print(f"  {system} #{pos} {kind} {i + 1}: error: {e}", flush=True)
                     continue

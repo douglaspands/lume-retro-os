@@ -31,36 +31,72 @@ STALL_MS = 50.0
 GAME_BINARY = re.compile(r"^(/usr/bin/retroarch|(\./|/usr/lib/ppsspp-standalone/)PPSSPP\w*)$")
 
 _EXEC = re.compile(r"\s(\d+\.\d+): sched_process_exec: filename=(\S+) pid=(\d+)")
-# with the record-tgid option every line carries "(tgid)" after comm-tid: a threaded video
-# driver submits from another thread of the game's process, so the job is matched by tgid
-_FLIP = re.compile(r"-\d+\s+\(\s*(\d+)\)\s+\[\d+\].*?\s(\d+\.\d+): lima_task_submit: .*pipe=pp")
-FRAME_EVENT = "lima/lima_task_submit"  # GA36 (lima); the R36S (panfrost) needs its own
+
+
+@dataclass(frozen=True)
+class Gpu:
+    """The trace event of a GPU job of each console. With the record-tgid option every line
+    carries "(tgid)" after comm-tid: a threaded video driver submits from another thread of the
+    game's process, so the job is matched by tgid. `job` gives (tid, tgid, time, slot key)."""
+    event: str      # under events/
+    grep: str       # the lines kept when the trace is read
+    job: re.Pattern
+
+
+GPUS = {
+    # GA36, lima: one event per job with its pipe; pp is the fragment processor
+    "ga36": Gpu("lima/lima_task_submit", "lima_task_submit: .*pipe=pp",
+                re.compile(r"-(\d+)\s+\(\s*(\d+)\)\s+\[\d+\].*?\s(\d+\.\d+): "
+                           r"lima_task_submit: .*pipe=(pp)")),
+    # R36S, panfrost: no driver event, the DRM scheduler's job queue (in the submitter's
+    # context); every ring is "pan_js", the slot is told by the fence context, one per open
+    # file and slot, allocated in slot order: the lowest of a process is slot 0, JS0, the
+    # fragment jobs (drivers/gpu/drm/panfrost/panfrost_job.c)
+    "r36s": Gpu("gpu_scheduler/drm_sched_job_queue", "drm_sched_job_queue: .*ring=pan_js",
+                re.compile(r"-(\d+)\s+\(\s*(\d+)\)\s+\[\d+\].*?\s(\d+\.\d+): "
+                           r"drm_sched_job_queue: dev=\S+ fence=(\d+):\d+, ring=pan_js")),
+}
+FRAME_EVENT = GPUS["ga36"].event
+
+
+def fragment_jobs(text: str, board: str = "ga36") -> list[tuple[int, int, float]]:
+    """(tid, tgid, time) of every fragment job in the trace, in order."""
+    gpu = GPUS[board]
+    jobs = [(int(m.group(1)), int(m.group(2)), float(m.group(3)), m.group(4))
+            for m in gpu.job.finditer(text)]
+    if board == "r36s":
+        # per process, its lowest fence context (slot 0 of its first open file)
+        lowest: dict[int, int] = {}
+        for _, tgid, _, ctx in jobs:
+            lowest[tgid] = min(lowest.get(tgid, int(ctx)), int(ctx))
+        jobs = [j for j in jobs if int(j[3]) == lowest[j[1]]]
+    return [(tid, tgid, t) for tid, tgid, t, _ in jobs]
 
 
 class TtffError(Exception):
     pass
 
 
-def arm_command() -> str:
+def arm_command(board: str = "ga36") -> str:
     """Clear the trace and enable the two events (buffer big enough for a 30 s window)."""
     t = TRACING
     return "; ".join([
         f"echo 0 > {t}/tracing_on", f"echo > {t}/trace", f"echo 4096 > {t}/buffer_size_kb",
         f"echo 1 > {t}/options/record-tgid",
         f"echo 1 > {t}/events/sched/sched_process_exec/enable",
-        f"echo 1 > {t}/events/{FRAME_EVENT}/enable",
+        f"echo 1 > {t}/events/{GPUS[board].event}/enable",
         f"echo 1 > {t}/tracing_on",
     ])
 
 
-def read_command() -> str:
+def read_command(board: str = "ga36") -> str:
     """Stop tracing, print only the two events' lines, then switch the events off again."""
     t = TRACING
     return "; ".join([
         f"echo 0 > {t}/tracing_on",
-        f"grep -E 'sched_process_exec|lima_task_submit: .*pipe=pp' {t}/trace",
+        f"grep -E 'sched_process_exec|{GPUS[board].grep}' {t}/trace",
         f"echo 0 > {t}/events/sched/sched_process_exec/enable",
-        f"echo 0 > {t}/events/{FRAME_EVENT}/enable",
+        f"echo 0 > {t}/events/{GPUS[board].event}/enable",
         f"echo 0 > {t}/options/record-tgid",
         f"echo > {t}/trace",
         "true",
@@ -87,7 +123,7 @@ class Run:
     stalls: int
 
 
-def parse_trace(text: str) -> Run:
+def parse_trace(text: str, board: str = "ga36") -> Run:
     """The measures of the LAST game binary exec in the trace (the frontend may exec more
     than once; the game is the last one)."""
     execs = [(float(m.group(1)), int(m.group(3))) for m in _EXEC.finditer(text)
@@ -95,8 +131,8 @@ def parse_trace(text: str) -> Run:
     if not execs:
         raise TtffError("no exec of a game binary in the trace")
     start, pid = execs[-1]
-    flips = sorted(float(m.group(2)) for m in _FLIP.finditer(text)
-                   if int(m.group(1)) == pid and float(m.group(2)) >= start)
+    flips = sorted(t for _, tgid, t in fragment_jobs(text, board)
+                   if tgid == pid and t >= start)
     if not flips:
         raise TtffError(f"no fragment job of pid {pid} after its exec")
     first = flips[0]

@@ -17,6 +17,37 @@ def _flip(ts, pid, comm="retroarch", pipe="pp"):
             f"context=599 seqno=1105 pipe={pipe}")
 
 
+def _queue(ts, pid, ctx, comm="PPSSPPSDL"):
+    # panfrost on the R36S: the DRM scheduler's job queue, every ring "pan_js", the slot by the
+    # fence context (format of drivers/gpu/drm/scheduler/gpu_scheduler_trace.h, 6.18)
+    return (f"   {comm}-{pid + 3}    ({pid:>7}) [000] .....  {ts:.6f}: drm_sched_job_queue: "
+            f"dev=ff400000.gpu, fence={ctx}:57, ring=pan_js, job count:0, hw job count:1, "
+            f"client_id:4")
+
+
+def test_panfrost_fragment_jobs_are_the_lowest_fence_context_of_the_process():
+    """R36S: JS0 (fragment) is the first context a process's file allocates; another process
+    (the launcher) has its own lower contexts and does not count."""
+    lines = [_exec(1.0, "./PPSSPPSDL", 10),
+             _queue(1.2, 5, 3, "lume-ui"),            # another process, lower contexts
+             _queue(1.5, 10, 21), _queue(1.49, 10, 22),
+             _queue(1.6, 10, 21), _queue(1.59, 10, 22),
+             _queue(13.0, 10, 21)]
+    run = st.parse_trace("\n".join(lines), "r36s")
+    assert round(run.ttff_ms) == 500 and run.frames == 2 and round(run.max_gap_ms) == 100
+    assert [j[2] for j in st.fragment_jobs("\n".join(lines), "r36s")] == [1.2, 1.5, 1.6, 13.0]
+    # the GA36 reading does not see these lines
+    with pytest.raises(st.TtffError, match="fragment job"):
+        st.parse_trace("\n".join(lines))
+
+
+@pytest.mark.parametrize("board", ["ga36", "r36s"])
+def test_board_commands_are_valid_sh_and_name_their_event(board):
+    for cmd in (st.arm_command(board), st.read_command(board)):
+        assert subprocess.run(["sh", "-n", "-c", cmd]).returncode == 0
+        assert st.GPUS[board].event in cmd
+
+
 def test_only_fragment_jobs_count():
     lines = [_exec(1.0, "/usr/bin/retroarch", 10), _flip(1.4, 10, pipe="gp"),
              _flip(1.5, 10), _flip(1.6, 10, pipe="gp"), _flip(1.52, 10)]
