@@ -1,0 +1,57 @@
+description = """glibc PortMaster port with a PortMaster runtime (psp-n64-portmaster 4.3). Opens Starcatcher \
+(a free Godot game, PortMaster port by Cebion) from the launcher: its port.json declares the frt_3.5.2 runtime, \
+so port-run runs it through `lume-glibc run --runtime frt_3.5.2`, which mounts the glibc base and the runtime's \
+squashfs (ports/PortMaster/libs/frt_3.5.2.squashfs) in the port's own namespace. Checks that the Godot binary \
+runs as game with both mounts read-only in that namespace only, then closes it with Fn+Start and checks that \
+nothing is left. Needs ports/Starcatcher.sh, ports/starcatcher/ (with port.json) and the runtime on the card, and \
+a build with the glibc slot. POSITION is Starcatcher's place in the ports grid (3 on the 2026-12-13 card: \
+after Apotris and Road Rash)."""
+consoles = ["r36s"]
+
+[[step]]
+name = "reindex the ports"
+type = "sh"
+command = '''rc-service lume-index restart >/dev/null 2>&1; for i in $(seq 1 30); do strings /storage/system/lume/cache/index/ports.bin 2>/dev/null | grep -q Starcatcher.sh && exit 0; sleep 1; done; exit 1'''
+# (binary index: busybox grep missed the names behind the header's bytes; strings gives the text)
+timeout = 60
+
+[[step]]
+name = "no base nor runtime mounted before the port"
+type = "sh"
+command = '''! grep -q -E 'lume-glibc|frt_3' /proc/mounts'''
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open Starcatcher"
+type = "open_game"
+system = "ports"
+position = 3
+
+[[step]]
+name = "the Godot runtime binary runs"
+type = "sh"
+command = '''for i in $(seq 1 60); do pidof frt_3.5.2 >/dev/null && exit 0; sleep 1; done; exit 1'''
+timeout = 70
+
+[[step]]
+name = "it runs as game, base and runtime read-only in its own namespace only"
+type = "sh"
+command = '''p=$(pidof frt_3.5.2 | cut -d' ' -f1); [ -n "$p" ] || exit 1; [ "$(stat -c %U /proc/$p)" = game ] || exit 2; grep ' /opt/lume-glibc ' /proc/$p/mountinfo | grep -q ' ro[ ,]' || exit 3; grep '/godot ' /proc/$p/mountinfo | grep -q ' ro[ ,]' || exit 4; grep -q -E 'lume-glibc|/godot ' /proc/mounts && exit 5; [ "$(readlink /proc/$p/ns/mnt)" != "$(readlink /proc/1/ns/mnt)" ] || exit 6'''
+
+[[step]]
+name = "it keeps running for 60 s"
+type = "sh"
+command = '''p=$(pidof frt_3.5.2 | cut -d' ' -f1); sleep 60; kill -0 $p'''
+timeout = 75
+
+[[step]]
+name = "close it with Fn+Start"
+type = "close_game"
+
+[[step]]
+name = "nothing of the base nor the runtime is left"
+type = "sh"
+command = '''sleep 2; ! pidof frt_3.5.2 >/dev/null && ! grep -q -E 'lume-glibc|/godot ' /proc/mounts && ! losetup -a 2>/dev/null | grep -q -E 'glibc|frt_3''''

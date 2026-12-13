@@ -10,7 +10,9 @@ consoles = ["ga36", "r36s"]
 [[step]]
 name = "reindex the ports"
 type = "sh"
-command = '''rc-service lume-index restart >/dev/null 2>&1; for i in $(seq 1 30); do grep -aq Apotris.sh /storage/system/lume/cache/index/ports.bin 2>/dev/null && exit 0; sleep 1; done; exit 1'''
+command = '''rc-service lume-index restart >/dev/null 2>&1; for i in $(seq 1 30); do strings /storage/system/lume/cache/index/ports.bin 2>/dev/null | grep -q Apotris.sh && exit 0; sleep 1; done; exit 1'''
+# (the index is binary: busybox grep, even with -a, missed the names at its end behind the
+# header's NULs and non-UTF-8 bytes (R36S, 2026-12-13); strings gives the text only)
 timeout = 60
 
 [[step]]
