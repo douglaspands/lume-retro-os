@@ -465,9 +465,13 @@ def build_plan(args) -> Plan:
         pairs.append((e, nav[e.id]))
     if args.runs < 1:
         raise BenchError("--runs must be >= 1")
+    hi = getattr(args, "battery_max", BATTERY_MAX_PCT)
+    if not BATTERY_MIN_PCT < hi <= 100:
+        raise BenchError(f"--battery-max must be above {BATTERY_MIN_PCT:g} and at most 100")
     return Plan(entries=pairs, console=args.console, out_dir=args.out or paths["out"],
                 runs=args.runs, rest_c=args.rest_temp_c,
-                margin_c=args.rest_margin_c, cool_timeout_s=args.cool_timeout)
+                margin_c=args.rest_margin_c, cool_timeout_s=args.cool_timeout,
+                battery=(BATTERY_MIN_PCT, hi))
 
 
 def add_parser(sub) -> None:
@@ -490,6 +494,10 @@ def add_parser(sub) -> None:
                    help=f"degrees above rest allowed at a start (default {REST_MARGIN_C:g})")
     r.add_argument("--cool-timeout", type=float, default=COOL_TIMEOUT_S, metavar="S",
                    help=f"longest wait for the rest temperature (default {COOL_TIMEOUT_S:g})")
+    r.add_argument("--battery-max", type=float, default=BATTERY_MAX_PCT, metavar="PCT",
+                   help=f"highest battery level a run starts at (default {BATTERY_MAX_PCT:g}); "
+                        "for a gauge that reads high (the R36S's RK817 read 96%% at a voltage "
+                        "of about 85%%, 2026-12-12); the level is in every record")
 
 
 def main_run(args, device_factory=None) -> int:
