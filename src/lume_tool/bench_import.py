@@ -1,0 +1,205 @@
+"""`lume bench import`: the private game list into the two files `lume bench run` reads.
+
+The user's private list (`var/lume-gpu/bench-games.toml`, out of git) names the games by their
+ROM path under the card's `roms/`, per class:
+
+    [class.n64]
+    games = [{ rom = "n64/<file>", weight = "heavy" }, ...]
+
+This writes, next to it, the bench set of task 1.1 (`bench-set.toml`: opaque ids, class,
+weight, segment kind) and the navigation file of task 1.5 (`bench-nav.toml`: the launcher's
+system and the game's position in the system's grid). The position comes from the launcher's
+own index on the card (`ROMS/system/lume/cache/index/<system>.bin`, already in grid order), so
+it is the grid the console shows, not a sort redone here.
+
+A new game starts as a `demo` segment (the game left on its title, where many run their
+demonstration): no buttons, nothing for the user to do. A later import keeps what was set by
+hand for an id that is still there (segment, warmup and measure; boot, buttons and settle), so
+the user can turn a game into a `savestate` segment once its state is on the card. The ids are
+a hash of the class and the ROM path: the same game keeps its id, and a game in two classes
+has two. Nothing here prints a game name or a path.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import shlex
+import struct
+import sys
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from lume_tool import bench_formats as bf
+from lume_tool import bench_run as br
+from lume_tool import dev, dev_game
+
+INDEX_DIR = "/storage/system/lume/cache/index"
+INDEX_MAGIC = b"LUMEIDX1"
+DEMO_BOOT_S = 45.0          # title screen, then its demonstration starts
+ID_SALT = "lume-bench-1:"
+
+# the private list's class names -> the bench format's (bench_formats.CLASSES)
+CLASS_ALIASES = {"psx": "ps1", "sega32x-segacd": "32x-segacd"}
+
+
+class ImportError_(RuntimeError):
+    """The private list or the console's index cannot give the files."""
+
+
+@dataclass(frozen=True)
+class Game:
+    rom: str        # "<system>/<path in the system folder>"
+    cls: str        # bench format class
+    weight: str
+
+    @property
+    def system(self) -> str:
+        return self.rom.split("/", 1)[0]
+
+    @property
+    def path(self) -> str:
+        return self.rom.split("/", 1)[1]
+
+    @property
+    def id(self) -> str:
+        # the class too: one game may be measured in two classes (`shaders` repeats a game of
+        # another class, measured with its shader)
+        return hashlib.sha256(f"{ID_SALT}{self.cls}:{self.rom}".encode()).hexdigest()[:16]
+
+
+def parse_games(data: dict) -> list[Game]:
+    """The private list; refuses an unknown class or weight and a path outside a system."""
+    classes = data.get("class")
+    if not isinstance(classes, dict) or not classes:
+        raise ImportError_("bench-games: expected [class.<name>] tables")
+    out, seen = [], set()
+    for raw_cls, body in classes.items():
+        cls = CLASS_ALIASES.get(raw_cls, raw_cls)
+        if cls not in bf.CLASSES:
+            raise ImportError_(f"bench-games: class {raw_cls!r} is not one of {list(bf.CLASSES)}")
+        for i, g in enumerate(body.get("games", [])):
+            where = f"bench-games: class {raw_cls} game {i + 1}"
+            rom, weight = g.get("rom"), g.get("weight")
+            if not isinstance(rom, str) or "/" not in rom or rom.startswith("/") or \
+                    ".." in rom.split("/"):
+                raise ImportError_(f"{where}: rom must be '<system>/<file>' under roms/")
+            if weight not in bf.WEIGHTS:
+                raise ImportError_(f"{where}: weight must be one of {list(bf.WEIGHTS)}")
+            game = Game(rom, cls, weight)
+            if not dev_game.SYSTEM_ID.fullmatch(game.system):
+                raise ImportError_(f"{where}: not a launcher system folder")
+            if game.id in seen:
+                raise ImportError_(f"{where}: listed twice")
+            seen.add(game.id)
+            out.append(game)
+    if not out:
+        raise ImportError_("bench-games: no game")
+    return out
+
+
+def index_paths(blob: bytes) -> list[str]:
+    """The game paths of a lume-index file, in grid order (lume-index/src/index.rs)."""
+    if len(blob) < 32 or blob[:8] != INDEX_MAGIC:
+        raise ImportError_("not a launcher index file")
+    count, strings = struct.unpack_from("<II", blob, 8)
+    at = 32 + count * 32
+    if len(blob) != at + strings:
+        raise ImportError_("launcher index: sizes do not match its header")
+    table = blob[at:]
+    out = []
+    for i in range(count):
+        _, _, off, ln = struct.unpack_from("<IIII", blob, 32 + i * 32)
+        out.append(table[off:off + ln].decode())
+    return out
+
+
+def read_index(run, system: str) -> list[str]:
+    """The grid of `system` on the console (`run(cmd) -> stdout text`; base64 over ssh)."""
+    f = shlex.quote(f"{INDEX_DIR}/{system}.bin")
+    text = run(f"[ -f {f} ] && base64 < {f} || true")
+    if not text.strip():
+        raise ImportError_(f"no launcher index for {system} on the console (open the launcher once)")
+    try:
+        blob = base64.b64decode("".join(text.split()), validate=True)
+    except binascii.Error:
+        raise ImportError_(f"launcher index of {system}: bad transfer") from None
+    return index_paths(blob)
+
+
+def build(games: list[Game], grids: dict[str, list[str]], old_set: list | None = None,
+          old_nav: dict | None = None) -> tuple[list[bf.BenchEntry], dict[str, br.NavEntry]]:
+    """The bench set and the navigation; what was set by hand for a kept id stays."""
+    olds = {e.id: e for e in old_set or []}
+    old_nav = old_nav or {}
+    entries, nav = [], {}
+    for g in games:
+        grid = grids[g.system]
+        if g.path not in grid:
+            raise ImportError_(f"{g.id}: not in the {g.system} grid of the console")
+        pos = grid.index(g.path) + 1
+        o = olds.get(g.id)
+        entries.append(bf.BenchEntry(id=g.id, cls=g.cls, weight=g.weight,
+                                     segment=o.segment if o else "demo",
+                                     warmup_s=o.warmup_s if o else bf.DEFAULT_WARMUP_S,
+                                     measure_s=o.measure_s if o else bf.DEFAULT_MEASURE_S))
+        n = old_nav.get(g.id)
+        nav[g.id] = br.NavEntry(id=g.id, system=g.system, position=pos,
+                                boot_s=n.boot_s if n else DEMO_BOOT_S,
+                                keys=n.keys if n else "",
+                                settle_s=n.settle_s if n else br.DEFAULT_SETTLE_S)
+    return entries, nav
+
+
+def nav_to_toml(nav: dict[str, br.NavEntry]) -> str:
+    lines = [f"schema_version = {br.NAV_SCHEMA}", ""]
+    for n in nav.values():
+        lines += ["[[nav]]", f"id = \"{n.id}\"", f"system = \"{n.system}\"",
+                  f"position = {n.position}", f"boot_s = {n.boot_s:g}",
+                  f"keys = \"{n.keys}\"", f"settle_s = {n.settle_s:g}", ""]
+    text = "\n".join(lines)
+    br.parse_nav(tomllib.loads(text))      # never write what the runner would refuse
+    return text
+
+
+def add_parser(sub) -> None:
+    p = sub.add_parser("import", help="the private game list (var/lume-gpu/bench-games.toml) "
+                                      "into the bench set and the navigation file, with the "
+                                      "positions read from the console's launcher index")
+    p.add_argument("--console", choices=bf.CONSOLES, required=True)
+    p.add_argument("--host", metavar="ADDR[:PORT]", help="console address (default: the cable)")
+    p.add_argument("--games", type=Path, metavar="TOML",
+                   help="private list (default var/lume-gpu/bench-games.toml)")
+
+
+def main_import(args, run=None) -> int:
+    from lume_tool.paths import REPO_ROOT
+
+    base = REPO_ROOT / "var" / "lume-gpu"
+    games_path = args.games or base / "bench-games.toml"
+    set_path, nav_path = base / "bench-set.toml", base / "bench-nav.toml"
+    host = args.host or dev.CONSOLE_ADDR
+    try:
+        if run is None:
+            if dev.which_console(host, args.console) != args.console:
+                raise ImportError_(f"the console on the cable is not the {args.console}")
+            run = lambda c: dev.run_capture(host, c)  # noqa: E731
+        games = parse_games(tomllib.loads(games_path.read_text(encoding="utf-8")))
+        grids = {s: read_index(run, s) for s in sorted({g.system for g in games})}
+        old_set = bf.load_bench_set(set_path) if set_path.exists() else None
+        old_nav = br.load_nav(nav_path) if nav_path.exists() else None
+        entries, nav = build(games, grids, old_set, old_nav)
+        bf.save_bench_set(set_path, entries)
+        nav_path.write_text(nav_to_toml(nav), encoding="utf-8")
+    except (ImportError_, bf.FormatError, dev.DevError, OSError, tomllib.TOMLDecodeError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    kinds = {}
+    for e in entries:
+        kinds[e.segment] = kinds.get(e.segment, 0) + 1
+    print(f"{len(entries)} games in {len({e.cls for e in entries})} classes "
+          f"({', '.join(f'{n} {k}' for k, n in sorted(kinds.items()))})")
+    print(f"written: {set_path.name}, {nav_path.name} (var/lume-gpu)")
+    print(f"next: lume bench run --console {args.console}")
+    return 0

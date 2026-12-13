@@ -197,6 +197,9 @@ def _parser() -> argparse.ArgumentParser:
     from lume_tool import bench_run
 
     bench_run.add_parser(bns)
+    from lume_tool import bench_import
+
+    bench_import.add_parser(bns)
 
     e = sub.add_parser("eject", help="safely flush, unmount and power off the card")
     e.add_argument("device", help="whole card, e.g. /dev/sdc")
@@ -427,6 +430,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool import bench_run
 
             return bench_run.main_run(args)
+        if args.command == "bench" and args.bench_command == "import":
+            from lume_tool import bench_import
+
+            return bench_import.main_import(args)
         if args.command == "bench" and args.bench_command == "report":
             from lume_tool.bench_report import main_bench_report
 
