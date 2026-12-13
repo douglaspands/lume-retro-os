@@ -70,7 +70,7 @@ Caminho crítico: 1.2 → 1.3 → 2.2 → 3.1 → 3.2.
 
 ## 3. A linha de base
 
-- [ ] 3.1 As madrugadas (J2). O usuário tira o cabo e roda `.venv/bin/lume bench run --console r36s --rest-temp-c 40.9 --battery-max 100`; nas noites seguintes, o mesmo comando, até acabar. Sem push no R36S entre as noites. Verificação: todas as entradas com ao menos 3 registros em `var/lume-gpu/runs/r36s/`, todos do mesmo build.
+- [ ] 3.1 (o usuário dispara quando achar necessário, decisão de 2026-12-13; nada é agendado. Antes de rodar, conferir que o R36S está no build 20261213-160520 ou anotar o build novo: o relatório não mistura builds) As madrugadas (J2). O usuário tira o cabo e roda `.venv/bin/lume bench run --console r36s --rest-temp-c 40.9 --battery-max 100`; nas noites seguintes, o mesmo comando, até acabar. Sem push no R36S entre as noites. Verificação: todas as entradas com ao menos 3 registros em `var/lume-gpu/runs/r36s/`, todos do mesmo build.
 - [ ] 3.2 `lume bench report --console r36s` gera `docs/benchmark/r36s.md` (design D5). Verificação: cada classe, ports 3D incluída, tem tempo de quadro médio e p99, ruído, gargalo, potência e o build; nenhum nome de jogo nem caminho de ROM (o teste de privacidade dos relatórios passa).
 - [ ] 3.3 Notas na `lume-gpu`: a 2.3 fica `[x]` (GZDoom, escolha do usuário em 2026-12-13) e a 2.4 aponta para esta change, com o resultado. Verificação: `openspec validate lume-gpu` e `openspec validate r36s-baseline` passam.
 
