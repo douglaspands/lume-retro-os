@@ -51,7 +51,7 @@ Caminho crítico: 1.1 → 1.3 → 2.1 → 2.2/2.3 → 2.4.
 
 ## 1. Código
 
-- [ ] 1.1 `lume-glibc run` (design D1 e D2):
+- [x] 1.1 (opus, faf8d95, merge na sessão principal; `test_lume_glibc.sh` 79/79; pkgrel 1) `lume-glibc run` (design D1 e D2):
   - antes dos overlays, monta por bind e somente leitura `/lib` e `/usr/lib` em `/opt/lume-musl/lib` e `/opt/lume-musl/usr-lib` (pastas vazias que o pacote traz);
   - na camada de cima de `/lib` e `/usr/lib`, cria um whiteout para cada `*.so` e `*.so.*` do Alpine, menos `ld-musl-*.so.1`, `libc.musl-*.so.1` e os links da base;
   - escreve `/etc/ld-musl-<arch>.path` com as duas cópias e as pastas de um `.path` que o Alpine já tenha;
@@ -63,8 +63,8 @@ Caminho crítico: 1.1 → 1.3 → 2.1 → 2.2/2.3 → 2.4.
   - o `.path` tem as cópias;
   - uma subpasta (`dri/`) fica intacta;
   - nada aparece fora do namespace.
-- [ ] 1.2 Evento da biblioteca ausente (design D3):
-  - o `port-run` de um port glibc grava em `/run/lume/port-glibc` o tamanho do log do frontend;
+- [x] 1.2 (sonnet, 81623f3, com uma correção da sessão principal: `/run/lume` é do root, então a marca foi para a pasta de execução do usuário dos jogos, `$XDG_RUNTIME_DIR/lume-port-glibc`; `test_ports.sh` sem falhas) Evento da biblioteca ausente (design D3):
+  - o `port-run` de um port glibc grava em `$XDG_RUNTIME_DIR/lume-port-glibc` o tamanho do log do frontend;
   - o `game-end` acha nas linhas novas a mensagem do loader e grava `ports FAIL glibc library missing: <nome>`, com o nome conferido (`[A-Za-z0-9._+-]`, `.so` ou `.so.N`), e apaga o arquivo.
 
   Verificação: `tests/ports/test_ports.sh` com um log falso:
@@ -73,12 +73,23 @@ Caminho crítico: 1.1 → 1.3 → 2.1 → 2.2/2.3 → 2.4.
   - um nome com `/` ou espaço não entra;
   - sem port glibc, nada;
   - nenhuma linha com o nome do port.
-- [ ] 1.3 Merge de 1.1 e 1.2 no branch, um por vez. Verificação: as suítes de unidade e de shell (`tests/unit`, `tests/integration/test_shell_suites.py`) verdes depois de cada merge.
+- [x] 1.3 (unidade e `test_ports.sh` verdes depois de cada merge, `test_lume_glibc.sh` 79/79) Merge de 1.1 e 1.2 no branch, um por vez. Verificação: as suítes de unidade e de shell (`tests/unit`, `tests/integration/test_shell_suites.py`) verdes depois de cada merge.
 
 ## 2. Builds e provas
 
-- [ ] 2.1 Builds de fragmento dos dois consoles com `lume-glibc`, `lume-games` e `lume-saves`. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro, e as bases glibc sem mudança (os mesmos slots `glibc-*`).
-- [ ] 2.2 Prova no R36S (J1), depois do push:
+- [x] 2.1 (build 20261213-160520, os dois consoles; os slots `glibc-*` sem mudança) Builds de fragmento dos dois consoles com `lume-glibc`, `lume-games` e `lume-saves`. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro, e as bases glibc sem mudança (os mesmos slots `glibc-*`).
+- [x] 2.2 (R36S, 2026-12-13, build 20261213-160520, boot 350.
+  - `tests/device/scripts/glibc-isolation.toml` 8/8 com o port de teste `tests/device/ports/Glibc Isolation Test.sh`:
+    - a `libjq` do Alpine some do `/usr/lib` do namespace e aparece na cópia;
+    - o `jq` (musl) roda, e o `.path` é `/opt/lume-musl/lib /opt/lume-musl/usr-lib /usr/local/lib`;
+    - o loader glibc não acha a `libjq`;
+    - o `gzdoom` sem a pasta `libs` do port sai com "libzmusic.so.1: cannot open shared object file" e `exit=127`, sem SIGSEGV;
+    - o evento `ports FAIL glibc library missing: libzmusic.so.1` sai sem nome de jogo.
+  - Apotris, Starcatcher (runtime `frt`; o roteiro foi para a posição 5), GZDoom OpenGL e GZDoom Vulkan abrem e fecham.
+  - O `lume-glibc run` leva 0,03–0,04 s contra 0,01 s de um `su` simples, e o "display open" do GZDoom fica em 5615–5724 ms, contra 5659–5670 ms antes.
+  - O port de teste saiu do cartão depois: ele empurrava as posições do GZDoom que o bench usa.)
+
+  Prova no R36S (J1), depois do push:
   - Apotris, Starcatcher, GZDoom OpenGL e GZDoom Vulkan abrem e fecham (scripts `tests/device/scripts/glibc-port-*.toml`);
   - um port de teste em `tests/device/ports/`, que pede à base uma biblioteca que só o Alpine tem (por exemplo, pelo `LD_PRELOAD` do loader da base), sai com a mensagem "cannot open shared object file" no log do frontend e com a linha `ports FAIL glibc library missing: <nome>` no `events.log`, sem SIGSEGV no dmesg;
   - `jq` e `bash` do Alpine rodam dentro do namespace;

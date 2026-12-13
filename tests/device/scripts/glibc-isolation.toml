@@ -1,0 +1,50 @@
+description = """glibc-port-isolation 2.2 (R36S): a glibc port never loads an Alpine musl library. The test port \
+"Glibc Isolation Test" (tests/device/ports, listed in the doomengines port.json on the test card, ports position \
+2 while it is there) checks inside the lume-glibc namespace that an Alpine library is hidden from /usr/lib and \
+visible in the musl copy, that musl jq runs, that the glibc loader cannot preload the Alpine library, then runs \
+gzdoom without the port's libs folder: the loader's "cannot open shared object file" goes to the frontend log, no \
+SIGSEGV, and game-end writes the "glibc library missing" event. Remove the test script from the card and the \
+port.json after the proof (it shifts the GZDoom positions the bench uses)."""
+consoles = ["r36s"]
+
+[[step]]
+name = "reindex the ports"
+type = "sh"
+command = '''rc-service lume-index restart >/dev/null 2>&1; for i in $(seq 1 30); do strings /storage/system/lume/cache/index/ports.bin 2>/dev/null | grep -q "Glibc Isolation Test.sh" && exit 0; sleep 1; done; exit 1'''
+timeout = 60
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open the isolation test port"
+type = "open_game"
+system = "ports"
+position = 2
+
+[[step]]
+name = "the port ends by itself after the missing library"
+type = "sh"
+command = '''rm -f /storage/roms/ports/doomengines/isolation-test.log.old; for i in $(seq 1 60); do tail -n 3 /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep -q " game .*ports .*end=" && exit 0; sleep 1; done; exit 1'''
+timeout = 90
+
+[[step]]
+name = "inside the namespace: Alpine library hidden from glibc, musl still works"
+type = "sh"
+command = '''f=/storage/roms/ports/doomengines/isolation-test.log; cat $f; grep -qx alpine_lib_in_usr_lib=hidden $f && grep -qx alpine_lib_in_copy=visible $f && grep -qx musl_jq=runs $f && grep -qx glibc_preload_alpine_lib=not_found $f'''
+
+[[step]]
+name = "the loader message in the frontend log, no SIGSEGV"
+type = "sh"
+command = '''grep -a "error while loading shared libraries" /var/log/frontend.log | tail -n 1; grep -aq "gzdoom: error while loading shared libraries: .*: cannot open shared object file" /var/log/frontend.log && ! dmesg | tail -n 50 | grep -q "gzdoom.*segfault"'''
+
+[[step]]
+name = "the event names the library and not the game"
+type = "sh"
+command = '''sleep 2; l=$(cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep "ports FAIL glibc library missing: " | tail -n 1); echo "$l"; [ -n "$l" ] && ! echo "$l" | grep -qi -e gzdoom -e isolation -e doomengines'''
+
+[[step]]
+name = "nothing of the namespace left"
+type = "sh"
+command = '''! grep -q lume-glibc /proc/mounts && ! grep -q lume-musl /proc/mounts && [ ! -e /run/user/1000/lume-port-glibc ]'''

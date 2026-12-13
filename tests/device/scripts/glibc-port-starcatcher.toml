@@ -4,8 +4,8 @@ so port-run runs it through `lume-glibc run --runtime frt_3.5.2`, which mounts t
 squashfs (ports/PortMaster/libs/frt_3.5.2.squashfs) in the port's own namespace. Checks that the Godot binary \
 runs as game with both mounts read-only in that namespace only, then closes it with Fn+Start and checks that \
 nothing is left. Needs ports/Starcatcher.sh, ports/starcatcher/ (with port.json) and the runtime on the card, and \
-a build with the glibc slot. POSITION is Starcatcher's place in the ports grid (3 on the 2026-12-13 card: \
-after Apotris and Road Rash)."""
+a build with the glibc slot. POSITION is Starcatcher's place in the ports grid (5 on the 2026-12-13 card, \
+after Apotris, the two GZDoom entries of lume-gpu 4.19 and Road Rash)."""
 consoles = ["r36s"]
 
 [[step]]
@@ -28,7 +28,7 @@ type = "home"
 name = "open Starcatcher"
 type = "open_game"
 system = "ports"
-position = 3
+position = 5
 
 [[step]]
 name = "the Godot runtime binary runs"
