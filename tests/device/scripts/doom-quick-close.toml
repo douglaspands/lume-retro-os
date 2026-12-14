@@ -1,0 +1,148 @@
+description = """doom-core 4.6: Fn+Start a few seconds after a Doom game opens ends it OK. Three times with \
+5 s of play and three times with 10 s, each ending with exit=0 (once, at 7 s, RetroArch did not \
+leave and lume-run killed it). The first WAD of roms/doom/; no game is named."""
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "go to the home (5 s, 1)"
+type = "home"
+
+[[step]]
+name = "open the first doom game (5 s, 1)"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "play 5 s (1)"
+type = "sh"
+command = '''sleep 5; pidof retroarch >/dev/null'''
+
+[[step]]
+name = "close (5 s, 1)"
+type = "close_game"
+
+[[step]]
+name = "ended OK (5 s, 1)"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game ' | tail -n 1 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
+
+[[step]]
+name = "go to the home (5 s, 2)"
+type = "home"
+
+[[step]]
+name = "open the first doom game (5 s, 2)"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "play 5 s (2)"
+type = "sh"
+command = '''sleep 5; pidof retroarch >/dev/null'''
+
+[[step]]
+name = "close (5 s, 2)"
+type = "close_game"
+
+[[step]]
+name = "ended OK (5 s, 2)"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game ' | tail -n 1 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
+
+[[step]]
+name = "go to the home (5 s, 3)"
+type = "home"
+
+[[step]]
+name = "open the first doom game (5 s, 3)"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "play 5 s (3)"
+type = "sh"
+command = '''sleep 5; pidof retroarch >/dev/null'''
+
+[[step]]
+name = "close (5 s, 3)"
+type = "close_game"
+
+[[step]]
+name = "ended OK (5 s, 3)"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game ' | tail -n 1 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
+
+[[step]]
+name = "go to the home (10 s, 1)"
+type = "home"
+
+[[step]]
+name = "open the first doom game (10 s, 1)"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "play 10 s (1)"
+type = "sh"
+command = '''sleep 10; pidof retroarch >/dev/null'''
+
+[[step]]
+name = "close (10 s, 1)"
+type = "close_game"
+
+[[step]]
+name = "ended OK (10 s, 1)"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game ' | tail -n 1 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
+
+[[step]]
+name = "go to the home (10 s, 2)"
+type = "home"
+
+[[step]]
+name = "open the first doom game (10 s, 2)"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "play 10 s (2)"
+type = "sh"
+command = '''sleep 10; pidof retroarch >/dev/null'''
+
+[[step]]
+name = "close (10 s, 2)"
+type = "close_game"
+
+[[step]]
+name = "ended OK (10 s, 2)"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game ' | tail -n 1 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
+
+[[step]]
+name = "go to the home (10 s, 3)"
+type = "home"
+
+[[step]]
+name = "open the first doom game (10 s, 3)"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "play 10 s (3)"
+type = "sh"
+command = '''sleep 10; pidof retroarch >/dev/null'''
+
+[[step]]
+name = "close (10 s, 3)"
+type = "close_game"
+
+[[step]]
+name = "ended OK (10 s, 3)"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' game ' | tail -n 1 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
