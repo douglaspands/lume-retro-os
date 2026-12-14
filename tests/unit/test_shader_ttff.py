@@ -71,6 +71,25 @@ def test_ttff_frames_and_stalls_of_the_game_process():
     assert 110 < run.max_gap_ms < 120 and run.stalls == 1
 
 
+def test_p99_gap_over_a_longer_window():
+    """4.13: the first minute, and the 99th percentile of the time between two passes."""
+    lines = [_exec(100.0, "/usr/bin/retroarch", 51), _flip(101.0, 51),
+             *[_flip(101.0 + i * 0.02, 51) for i in range(1, 100)],   # 20 ms passes
+             _flip(103.5, 51),                                        # a 520 ms stall
+             _flip(130.0, 51)]                                         # past 10 s, inside 60 s
+    short = st.parse_trace("\n".join(lines))
+    assert short.window_s == 10 and short.frames == 101
+    minute = st.parse_trace("\n".join(lines), window_s=60)
+    assert minute.frames == 102 and minute.window_s == 60
+    # 101 gaps: 99 of 20 ms, then 520 ms and 26.5 s; the nearest-rank p99 is the 100th
+    assert round(minute.p99_gap_ms) == 520
+    assert st._p99([]) == 0.0 and st._p99([5.0]) == 5.0
+    assert round(st._p99([float(i) for i in range(1, 101)])) == 99
+    s = st.summarize([minute])
+    row = st.format_row("n64", 1, "precompiled", s)
+    assert "frames in 60 s 102" in row and "p99 gap 520.0 ms" in row
+
+
 def test_the_last_exec_is_the_game_and_ppsspp_counts():
     lines = [_exec(1.0, "/usr/bin/retroarch", 10), _flip(1.5, 10),
              _exec(5.0, "./PPSSPPSDL", 20),   # ppsspp-run: cd to the app, exec ./PPSSPPSDL

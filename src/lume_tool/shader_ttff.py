@@ -11,7 +11,9 @@ of sun4i-drm never fire it (seen on the GA36, 2026-12-12). From the trace:
 - frames: fragment jobs of that process in the first WINDOW_S seconds after the first one
   (passes, so a frame drawn in two passes counts twice; the same on both sides);
 - max gap and stalls: the longest time between two of those jobs and how many are longer
-  than STALL_MS (a shader compiled in the middle of the game shows up there).
+  than STALL_MS (a shader compiled in the middle of the game shows up there);
+- p99 gap: the 99th percentile of the time between two of those jobs (lume-gpu 4.13 reads it
+  over the first minute, cold cache against pre-compiled).
 
 Only the binary's path and numbers cross the cable: no game name is in these trace events.
 """
@@ -121,11 +123,22 @@ class Run:
     frames: int
     max_gap_ms: float
     stalls: int
+    p99_gap_ms: float = 0.0   # 99th percentile of the time between two passes (4.13)
+    window_s: float = WINDOW_S
 
 
-def parse_trace(text: str, board: str = "ga36") -> Run:
+def _p99(gaps: list[float]) -> float:
+    """Nearest-rank 99th percentile (0 without gaps)."""
+    if not gaps:
+        return 0.0
+    s = sorted(gaps)
+    return s[max(0, -(-99 * len(s) // 100) - 1)]
+
+
+def parse_trace(text: str, board: str = "ga36", window_s: float = WINDOW_S) -> Run:
     """The measures of the LAST game binary exec in the trace (the frontend may exec more
-    than once; the game is the last one)."""
+    than once; the game is the last one), over `window_s` seconds from its first frame (the
+    pre-compilation of 4.13 reads the first minute: 60)."""
     execs = [(float(m.group(1)), int(m.group(3))) for m in _EXEC.finditer(text)
              if GAME_BINARY.match(m.group(2))]
     if not execs:
@@ -136,11 +149,12 @@ def parse_trace(text: str, board: str = "ga36") -> Run:
     if not flips:
         raise TtffError(f"no fragment job of pid {pid} after its exec")
     first = flips[0]
-    window = [f for f in flips if f - first <= WINDOW_S]
+    window = [f for f in flips if f - first <= window_s]
     gaps = [(b - a) * 1000.0 for a, b in zip(window, window[1:])]
     return Run(ttff_ms=(first - start) * 1000.0, frames=len(window),
                max_gap_ms=max(gaps) if gaps else 0.0,
-               stalls=sum(1 for g in gaps if g > STALL_MS))
+               stalls=sum(1 for g in gaps if g > STALL_MS), p99_gap_ms=_p99(gaps),
+               window_s=window_s)
 
 
 @dataclass
@@ -151,6 +165,8 @@ class Summary:
     frames: float
     max_gap_ms: float
     stalls: float
+    p99_gap_ms: float = 0.0
+    window_s: float = WINDOW_S
 
 
 def summarize(runs: list[Run]) -> Summary:
@@ -161,11 +177,14 @@ def summarize(runs: list[Run]) -> Summary:
                    ttff_spread_ms=max(ttff) - min(ttff),
                    frames=statistics.median(r.frames for r in runs),
                    max_gap_ms=statistics.median(r.max_gap_ms for r in runs),
-                   stalls=statistics.median(r.stalls for r in runs))
+                   stalls=statistics.median(r.stalls for r in runs),
+                   p99_gap_ms=statistics.median(r.p99_gap_ms for r in runs),
+                   window_s=runs[0].window_s)
 
 
 def format_row(system: str, position: int, kind: str, s: Summary) -> str:
     """One aggregated line: positions only, never a game name."""
     return (f"{system} #{position} {kind}: ttff {s.ttff_ms:.0f} ms (spread {s.ttff_spread_ms:.0f}), "
-            f"frames in {WINDOW_S:g} s {s.frames:.0f}, max gap {s.max_gap_ms:.0f} ms, "
+            f"frames in {s.window_s:g} s {s.frames:.0f}, max gap {s.max_gap_ms:.0f} ms, "
+            f"p99 gap {s.p99_gap_ms:.1f} ms, "
             f"stalls > {STALL_MS:g} ms {s.stalls:.0f} ({s.runs} runs)")
