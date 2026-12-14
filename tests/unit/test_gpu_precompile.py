@@ -110,7 +110,12 @@ def test_job_script_is_valid_posix_sh():
     assert subprocess.run(["sh", "-n", "-c", script]).returncode == 0
     assert "export MESA_SHADER_CACHE_DIR=/storage/.cache/mesa" in script
     assert "export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1" in script
-    assert "pidof lume-run" in script
+    # a game is the power service's `game` scenario, never `pidof lume-run` (the session
+    # supervisor, always running: no job ever started on the R36S, 2026-12-14)
+    assert "grep -qx 'scenario game' /run/lume/power.state" in script
+    assert "pidof lume-run" not in script
+    assert "pidof lume-run" not in gp.facts_command()
+    assert "scenario game" in gp.facts_command()
     ga36 = gp.job_script(gp.make_plan(_manifest(), "ga36"), "x")
     assert "export LIMA_DEBUG=precompile" in ga36 and '"$F"' not in ga36
     with pytest.raises(gp.PrecompileError):

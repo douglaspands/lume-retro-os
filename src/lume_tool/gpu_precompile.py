@@ -36,7 +36,8 @@ The job (busybox sh, `job_script`) runs the corpus in small steps (`GLES_BATCH` 
 range`, end excluded, fossilize_replay.cpp), at low priority (nice). Between two steps it:
 - stops when `STATE_DIR/cancel` exists (state `cancelled`): the cancel waits for the step in
   flight, never kills a replayer in the middle of a cache write;
-- stops when a game starts (`pidof lume-run`, state `interrupted`): the game gets the GPU;
+- stops when a game starts (`scenario game` in the power service's state, state `interrupted`):
+  the game gets the GPU;
 - writes the progress, `STATE_DIR/status` (key=value lines: state, done, total, errors,
   started, updated; written atomically).
 A run again replays everything; what is already in the cache is a hit, so it is fast. Nothing
@@ -62,7 +63,10 @@ STATE_DIR = "/run/lume/gpu-precompile"
 REPLAY_PACKAGE = "gles-shader-replay"
 REPLAY_BIN = "usr/bin/gles-shader-replay"
 FOSSILIZE_BIN = f"{gpu_corpus.LAYER_DIR}/root/usr/bin/fossilize-replay"
-GAME_PROCESS = "lume-run"           # runs while a game is open (lume-launcher)
+# A game is open while the power service's scenario is `game` (lume-run tells it at every game,
+# RetroArch, PPSSPP and ports alike). Not `pidof lume-run`: lume-run is the session supervisor,
+# the launcher's parent, and runs all the time (seen on the R36S, 2026-12-14: no job ever started)
+POWER_STATE = "/run/lume/power.state"
 GLES_BATCH = 16                     # .shader_test files per replayer process
 PIPELINE_BATCH = 16                 # pipelines of one database per fossilize-replay process
 IDLE_MIN_UPTIME_S = 600             # the idle mode keeps well away from the boot (P-58)
@@ -224,7 +228,7 @@ def _step_line(step: Step, corpus: str, threads: int) -> str:
             f" {q(f'{corpus}/vulkan/{h}.foz')}")
 
 
-GAME_CHECK = f"pidof {GAME_PROCESS} >/dev/null 2>&1"
+GAME_CHECK = f"grep -qx 'scenario game' {POWER_STATE} 2>/dev/null"
 
 
 def job_script(plan: Plan, mesa: str, *, base: str = DEVICE_DIR, state: str = STATE_DIR,
@@ -322,7 +326,7 @@ def facts_command(board_hint: str | None = None, base: str = DEVICE_DIR,
         "b=$(cat /etc/lume/board 2>/dev/null)",
         'echo "board=$b"',
         'echo "uptime=$(cut -d. -f1 /proc/uptime)"',
-        f'pidof {GAME_PROCESS} >/dev/null 2>&1 && echo game=1 || echo game=0',
+        f'{GAME_CHECK} && echo game=1 || echo game=0',
         f'p=$(cat {q(state + "/pid")} 2>/dev/null); '
         '[ -n "$p" ] && kill -0 "$p" 2>/dev/null && echo running=1 || echo running=0',
         'for d in /sys/class/power_supply/*; do [ "$(cat $d/type 2>/dev/null)" = Battery ] '
