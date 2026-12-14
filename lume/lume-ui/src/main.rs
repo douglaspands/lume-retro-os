@@ -191,6 +191,14 @@ fn main() -> ExitCode {
         // leaves as the launcher's picture replaces it (launcher-adjustments 5.3)
         if std::mem::take(&mut first_frame) {
             lume_ui::loading::end_exit_task(&lume_core::progress::dir(), &lume_core::steptimes::path());
+            // the boot's splash ends here: its step times are learned once a boot, in a thread,
+            // after the launcher is on the screen (launcher-adjustments 16.7)
+            let at = lume_core::steptimes::monotonic_us();
+            std::thread::spawn(move || {
+                if let Some(m) = lume_core::steptimes::learn_boot(at) {
+                    lume_core::log::line("lume-ui", &m);
+                }
+            });
         }
         // suspended: the last frame is out, the answer to `suspend <seq>` goes now
         if let Some(seq) = app.suspend_reply.take() {

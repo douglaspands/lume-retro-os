@@ -216,6 +216,142 @@ pub fn record_boot(path: &Path, durations_cs: &[u64]) -> io::Result<()> {
     s.save(path)
 }
 
+// ---- learning the boot (task 16.7 part 3): its screen is lume-splash ----
+//
+// The boot has no publisher: the splash reads the step marks of the kernel log
+// (progress::BOOT_MARKS) and the launcher's first frame ends it. The launcher learns it after
+// that first frame, once per boot, off the boot path ([`learn_boot`]): step k lasted from its
+// mark to the next one (step 4 to the first frame), all on the kernel log clock (microseconds
+// since boot, CLOCK_MONOTONIC). Only a boot the splash showed through to the launcher counts:
+// no `ERROR:` line, no emergency shell, no frontend given up or started again, no device tree
+// list or question waiting for the user, and the splash never gave the screen to the console
+// (R2 or a failure: tty1 back in text mode).
+
+/// The latest the launcher's first frame may come after `frontend started:` and still be the
+/// end of the boot's step 4 (a later one is a launcher started again, not the boot's).
+pub const BOOT_STEP4_MAX_US: u64 = 120_000_000;
+
+/// The marker of this boot's learning in the launcher's runtime folder (tmpfs): one try a boot.
+pub const BOOT_MARKER: &str = "boot-steps-learned";
+
+/// `(usec, message)` of a `/dev/kmsg` record `prio,seq,usec,flags;message`.
+fn kmsg_record(line: &str) -> Option<(u64, &str)> {
+    let (head, msg) = line.split_once(';')?;
+    let usec = head.split(',').nth(2)?.parse().ok()?;
+    Some((usec, msg.trim_end()))
+}
+
+/// The four boot step times, centiseconds, from the boot's `/dev/kmsg` records and the
+/// launcher's first frame (same clock). None when this boot must not be learned (see above).
+pub fn boot_durations(records: &str, first_frame_us: u64) -> Option<[u64; 4]> {
+    use crate::progress::{boot_mark, BootMark};
+    let mut at: [Option<u64>; 4] = [None; 4];
+    for line in records.lines() {
+        let Some((usec, msg)) = kmsg_record(line) else { continue };
+        if msg.starts_with("lume-bootsel: list shown") || msg.starts_with("lume-bootsel: question shown") {
+            return None;
+        }
+        match boot_mark(msg) {
+            Some(BootMark::Step(n)) => {
+                let slot = &mut at[n as usize - 1];
+                if slot.is_some() {
+                    return None;
+                }
+                *slot = Some(usec);
+            }
+            Some(_) => return None,
+            None => {}
+        }
+    }
+    let t = [at[0]?, at[1]?, at[2]?, at[3]?, first_frame_us];
+    if t.windows(2).any(|w| w[1] < w[0]) || first_frame_us - t[3] > BOOT_STEP4_MAX_US {
+        return None;
+    }
+    let mut out = [0u64; 4];
+    for (i, d) in out.iter_mut().enumerate() {
+        *d = (t[i + 1] - t[i] + 5_000) / 10_000;
+    }
+    Some(out)
+}
+
+/// The kernel log so far: every record of `path` (`/dev/kmsg`, read without waiting; a
+/// regular file in the tests).
+fn read_kmsg(path: &Path) -> io::Result<String> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+    let mut out = Vec::new();
+    let mut buf = vec![0u8; 8192];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+            // records overwritten before they were read, or a signal: go on
+            Err(e) if e.raw_os_error() == Some(libc::EPIPE) || e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+/// The splash kept the screen until the launcher: tty1 is still in graphics mode (KDGETMODE);
+/// the splash puts it back in text mode when it shows the console (R2, an error, the device
+/// tree list, no framebuffer), and a boot without the splash (the vm) is text too.
+pub fn splash_kept_screen(tty: &Path) -> bool {
+    use std::os::fd::AsRawFd;
+    const KDGETMODE: u32 = 0x4B3B;
+    const KD_GRAPHICS: libc::c_int = 1;
+    let Ok(f) = std::fs::File::open(tty) else { return false };
+    let mut mode: libc::c_int = 0;
+    // SAFETY: KDGETMODE writes one int to the pointer given
+    let r = unsafe { libc::ioctl(f.as_raw_fd(), KDGETMODE as _, &mut mode) };
+    r == 0 && mode == KD_GRAPHICS
+}
+
+/// CLOCK_MONOTONIC in microseconds: the clock of the kernel log timestamps.
+pub fn monotonic_us() -> u64 {
+    // SAFETY: an all-zero timespec is valid (some targets have private padding fields), and
+    // clock_gettime fills the one given
+    let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1_000
+}
+
+/// Learns this boot's step times, once a boot (`marker`), into `file`: the launcher calls it
+/// after its first frame (`first_frame_us`, [`monotonic_us`]). `splash_kept` is
+/// [`splash_kept_screen`]. Returns the line to log, None when this boot was already tried.
+pub fn learn_boot_at(kmsg: &Path, splash_kept: impl FnOnce() -> bool, marker: &Path, file: &Path, first_frame_us: u64) -> Option<String> {
+    if let Some(d) = marker.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    // the marker first: one try a boot, whatever happens next
+    if std::fs::OpenOptions::new().write(true).create_new(true).open(marker).is_err() {
+        return None;
+    }
+    if !splash_kept() {
+        return Some("boot steps not learned: the splash did not keep the screen (console, R2 or no splash)".into());
+    }
+    let records = match read_kmsg(kmsg) {
+        Ok(r) => r,
+        Err(e) => return Some(format!("boot steps not learned: kernel log not read: {e}")),
+    };
+    let Some(d) = boot_durations(&records, first_frame_us) else {
+        return Some("boot steps not learned: not a clean boot to the launcher".into());
+    };
+    match record_boot(file, &d) {
+        Ok(()) => Some(format!("boot steps learned: {} {} {} {} cs", d[0], d[1], d[2], d[3])),
+        Err(e) => Some(format!("boot steps not learned: {e}")),
+    }
+}
+
+/// [`learn_boot_at`] with the console's paths: `/dev/kmsg`, `/dev/tty1`, the marker in the
+/// launcher's runtime folder and the card's step-times file.
+pub fn learn_boot(first_frame_us: u64) -> Option<String> {
+    let kept = || splash_kept_screen(Path::new("/dev/tty1"));
+    learn_boot_at(Path::new("/dev/kmsg"), kept, &crate::paths::runtime().join(BOOT_MARKER), &path(), first_frame_us)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,5 +455,71 @@ mod tests {
         assert_eq!((s.boot_expected(1), s.boot_expected(3), s.boot_expected(4)), (240, 1300, 380));
         record_boot(&p, &[340]).unwrap();
         assert_eq!(StepTimes::load(&p).boot_expected(1), 270);
+    }
+
+    /// A clean boot's kernel log as /dev/kmsg gives it (GA36 2026-12-12 times, task 16.5).
+    const BOOT_LOG: &str = "5,0,0,-;Linux version 6.12\n\
+        6,410,1500000,-;lume: console: GA36\n\
+        6,411,1520000,-;lume: searching for boot disk (PARTUUID=4c554d32-01)...\n\
+        6,412,2100000,-;lume: boot disk at /dev/mmcblk0\n\
+        6,413,2900000,-;lume-bootsel: soc a33\n \
+        SUBSYSTEM=platform\n\
+        6,414,4000000,-;lume: root: ga36/SLOTS (lume, runtime, base; read-only)\n\
+        6,415,8200000,-;lume: ROMS mounted at /storage\n\
+        6,500,20900000,-;lume: frontend started: lume\n";
+
+    #[test]
+    fn boot_durations_from_the_marks_and_the_first_frame() {
+        assert_eq!(boot_durations(BOOT_LOG, 24_900_000), Some([250, 420, 1270, 400]));
+        // rounded to the nearest centisecond
+        assert_eq!(boot_durations(BOOT_LOG, 20_904_999), Some([250, 420, 1270, 0]));
+        assert_eq!(boot_durations(BOOT_LOG, 20_905_000), Some([250, 420, 1270, 1]));
+    }
+
+    #[test]
+    fn a_boot_that_failed_or_waited_is_not_learned() {
+        let with = |extra: &str| format!("{BOOT_LOG}{extra}");
+        assert_eq!(boot_durations(BOOT_LOG, 20_000_000), None, "the first frame before the frontend");
+        assert_eq!(boot_durations(BOOT_LOG, 20_900_000 + BOOT_STEP4_MAX_US + 1), None, "a launcher started much later");
+        assert_eq!(boot_durations(&with("3,501,21000000,-;lume: ERROR: lume-savesync failed to start\n"), 24_900_000), None);
+        assert_eq!(boot_durations(&with("5,502,30000000,-;lume: frontend started: lume\n"), 34_900_000), None, "started again");
+        assert_eq!(boot_durations(&with("5,503,22000000,-;lume: frontend stopped after 3 failures in 60s (x)\n"), 24_900_000), None);
+        let list = BOOT_LOG.replace("lume-bootsel: soc a33", "lume-bootsel: list shown (3 candidate(s))");
+        assert_eq!(boot_durations(&list, 24_900_000), None, "the user chose a device tree");
+        let no_roms = BOOT_LOG.replace("6,415,8200000,-;lume: ROMS mounted at /storage\n", "");
+        assert_eq!(boot_durations(&no_roms, 24_900_000), None, "no card partition");
+    }
+
+    #[test]
+    fn the_boot_is_learned_once_and_only_when_the_splash_kept_the_screen() {
+        let d = tmpdir("learn");
+        let (kmsg, file, marker) = (d.join("kmsg"), d.join(FILE), d.join("run/lume").join(BOOT_MARKER));
+        fs::write(&kmsg, BOOT_LOG).unwrap();
+        let r = learn_boot_at(&kmsg, || true, &marker, &file, 24_900_000).unwrap();
+        assert_eq!(r, "boot steps learned: 250 420 1270 400 cs");
+        assert_eq!(StepTimes::load(&file).boot_expected(3), 1270);
+        assert!(marker.exists());
+        // the launcher again after a game: nothing more this boot
+        assert_eq!(learn_boot_at(&kmsg, || panic!("not asked"), &marker, &file, 99_000_000), None);
+        // another boot, with the console shown (R2): the marker, no write
+        fs::remove_file(&marker).unwrap();
+        fs::remove_file(&file).unwrap();
+        assert!(learn_boot_at(&kmsg, || false, &marker, &file, 24_900_000).unwrap().contains("did not keep the screen"));
+        assert!(!file.exists());
+        fs::remove_file(&marker).unwrap();
+        assert!(learn_boot_at(&d.join("missing"), || true, &marker, &file, 24_900_000).unwrap().contains("kernel log not read"));
+        fs::remove_file(&marker).unwrap();
+        // without a card folder: nothing written
+        let r = learn_boot_at(&kmsg, || true, &marker, &d.join("nocard/step-times"), 24_900_000).unwrap();
+        assert!(r.starts_with("boot steps not learned: "), "{r}");
+    }
+
+    #[test]
+    fn a_regular_file_is_not_a_console_in_graphics_mode() {
+        let d = tmpdir("tty");
+        fs::write(d.join("tty1"), "").unwrap();
+        assert!(!splash_kept_screen(&d.join("tty1")));
+        assert!(!splash_kept_screen(&d.join("missing")));
+        assert!(monotonic_us() > 0);
     }
 }
