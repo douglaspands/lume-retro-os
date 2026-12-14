@@ -354,6 +354,8 @@ impl LoadWatch {
         if now >= self.until {
             let limit = if self.port { LOAD_LIMIT } else { NO_PORT_LIMIT };
             crate::log(&format!("loading: no first frame within {} s", limit.as_secs()));
+            // a start given up on is not a time to learn (task 16.7)
+            self.publ.forget();
             self.finish(State::Done);
             return;
         }
@@ -403,10 +405,13 @@ impl ExitSteps {
     }
 }
 
-/// The publishers of one game: None for both when there is no progress folder.
-pub fn publishers(dir: &Path) -> (Option<Publisher>, Option<Publisher>) {
-    let mut load = Publisher::new(dir, "load");
-    let mut exit = Publisher::new(dir, "exit");
+/// The publishers of one game: None for both when there is no progress folder. Both learn
+/// their step times (task 16.7) in `store` (`steptimes::path()`, on the card) under `variant`
+/// (`steptimes::variant(runner, core)`): the start records them at its first frame, the end
+/// when the launcher ends it at its first frame (`Publisher::adopt`).
+pub fn publishers(dir: &Path, store: &Path, variant: &str) -> (Option<Publisher>, Option<Publisher>) {
+    let mut load = Publisher::new(dir, "load").map(|p| p.learning(store, variant));
+    let mut exit = Publisher::new(dir, "exit").map(|p| p.learning(store, variant));
     // what a previous game left is gone before this one starts
     if let Some(p) = load.as_mut() {
         let _ = p.clear();
@@ -778,10 +783,68 @@ mod tests {
     #[test]
     fn publishers_need_the_folder_and_clear_what_a_game_left() {
         let d = tmpdir("pubs");
-        assert!(matches!(publishers(&d.join("missing")), (None, None)));
+        let store = d.join("step-times");
+        assert!(matches!(publishers(&d.join("missing"), &store, "retroarch/snes9x"), (None, None)));
         fs::write(d.join("exit"), "old").unwrap();
-        let (l, x) = publishers(&d);
+        fs::write(d.join(".exit.learn"), "variant=x\nstep=3 1\n").unwrap();
+        let (l, x) = publishers(&d, &store, "retroarch/snes9x");
         assert!(l.is_some() && x.is_some());
         assert!(!d.join("exit").exists());
+        assert!(!d.join(".exit.learn").exists(), "a previous game's measures are gone");
+    }
+
+    fn learning(d: &Path, task: &str, store: &Path) -> (Rc<Cell<u64>>, Publisher) {
+        let (c, p) = clocked(d, task);
+        (c, p.learning(store, "retroarch/snes9x"))
+    }
+
+    #[test]
+    fn the_start_learns_its_steps_at_the_first_frame() {
+        let d = tmpdir("learnload");
+        let store = d.join("step-times");
+        let (clock, publ) = learning(&d, "load", &store);
+        let mut w = LoadWatch::start(publ, Some(9), None, Instant::now());
+        assert_eq!(read(&d, "load").expect, Some(lume_core::steptimes::default_cs("load", 1)), "expect= from the default");
+        clock.set(1230);
+        w.on_reply("GET_STATUS CONTENTLESS");
+        clock.set(1240);
+        w.on_reply("GET_STATUS PLAYING snes,Secret Name,crc32=0,frames=0");
+        assert!(!store.exists(), "no card write before the end");
+        clock.set(1560);
+        w.on_reply("GET_STATUS PLAYING snes,Secret Name,crc32=0,frames=1");
+        let s = lume_core::steptimes::StepTimes::load(&store);
+        assert_eq!((s.get("load", "retroarch/snes9x", 1), s.get("load", "retroarch/snes9x", 2), s.get("load", "retroarch/snes9x", 3)), (Some(230), Some(10), Some(320)));
+        assert!(!fs::read_to_string(&store).unwrap().contains("Secret"), "never the game name");
+    }
+
+    #[test]
+    fn a_start_given_up_on_or_failed_learns_nothing() {
+        let d = tmpdir("learngiveup");
+        let store = d.join("step-times");
+        let (_c, publ) = learning(&d, "load", &store);
+        let t0 = Instant::now();
+        let mut w = LoadWatch::start(publ, Some(9), None, t0);
+        w.tick(t0 + LOAD_LIMIT);
+        assert_eq!(read(&d, "load").state, State::Done);
+        assert!(!store.exists(), "given up: nothing learned");
+        let (_c, publ) = learning(&d, "load", &store);
+        let mut w = LoadWatch::start(publ, Some(9), None, t0);
+        w.finish(State::Fail);
+        assert!(!store.exists(), "failed: nothing learned");
+    }
+
+    #[test]
+    fn the_end_hands_its_measures_to_the_launcher() {
+        let d = tmpdir("learnexit");
+        let store = d.join("step-times");
+        let (clock, publ) = learning(&d, "exit", &store);
+        let mut x = ExitSteps::new(publ);
+        x.to(1);
+        clock.set(1100);
+        x.to(2);
+        clock.set(1140);
+        x.to(3);
+        assert_eq!(fs::read_to_string(d.join(".exit.learn")).unwrap(), "variant=retroarch/snes9x\ntook=1 100\ntook=2 40\nstep=3 1140\n");
+        assert!(!store.exists(), "lume-run does not end the exit: the launcher does");
     }
 }

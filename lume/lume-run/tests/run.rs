@@ -1292,8 +1292,13 @@ fn retroarch_start_and_end_are_published_as_progress() {
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
     let exit = progress_with(&e, "exit", "step=3\n");
     assert!(exit.contains("state=run\nbar=steps\nstep=3\ntotal=3\ntext=ld_e3\n"), "{exit}");
-    let names: Vec<_> = fs::read_dir(e.dir.join("run/progress")).unwrap().map(|d| d.unwrap().file_name()).collect();
-    assert_eq!(names.len(), 2, "load and exit, no temporary: {names:?}");
+    assert!(exit.contains("\nexpect="), "the expected time of the step (16.7): {exit}");
+    let mut names: Vec<_> = fs::read_dir(e.dir.join("run/progress")).unwrap().map(|d| d.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    // the end's measures wait for the launcher, which ends it (16.7)
+    assert_eq!(names, [".exit.learn", "exit", "load"], "load and exit, no temporary");
+    let handover = fs::read_to_string(e.dir.join("run/progress/.exit.learn")).unwrap();
+    assert!(handover.starts_with("variant=fake/fakecore\n") && !handover.contains("Secret"), "ids only: {handover}");
 }
 
 /// doom-core 4.6: Fn+Start while the game still loads (RetroArch drops a QUIT that comes

@@ -190,7 +190,7 @@ fn main() -> ExitCode {
         // the launcher drew: the end of a game is over, its screen (lume-menu --loading exit)
         // leaves as the launcher's picture replaces it (launcher-adjustments 5.3)
         if std::mem::take(&mut first_frame) {
-            lume_ui::loading::end_exit_task(&lume_core::progress::dir());
+            lume_ui::loading::end_exit_task(&lume_core::progress::dir(), &lume_core::steptimes::path());
         }
         // suspended: the last frame is out, the answer to `suspend <seq>` goes now
         if let Some(seq) = app.suspend_reply.take() {

@@ -160,14 +160,16 @@ pub fn watch_tasks(dir: &Path, mut changed: impl FnMut(Option<(String, Progress)
 }
 
 /// The launcher's first frame is out: the end of a game (task `exit`, lume-run's steps) is
-/// over, so its screen (`lume-menu --loading exit`) and the protocol both see it done.
-pub fn end_exit_task(dir: &Path) {
+/// over, so its screen (`lume-menu --loading exit`) and the protocol both see it done, and the
+/// times of its steps (lume-run's hand-over) are learned in `store` (task 16.7).
+pub fn end_exit_task(dir: &Path, store: &Path) {
     let mut r = Reader::new(dir, "exit");
     r.poll();
-    let Some(mut p) = r.current().cloned().filter(|p| p.state == State::Run) else { return };
-    if let Some(mut w) = progress::Publisher::new(dir, "exit") {
-        p.state = State::Done;
-        if let Err(e) = w.publish(p) {
+    if !r.current().is_some_and(|p| p.state == State::Run) {
+        return;
+    }
+    if let Some(mut w) = progress::Publisher::new(dir, "exit").map(|w| w.adopt(store)) {
+        if let Err(e) = w.end(State::Done) {
             lume_core::log::line("lume-ui", &format!("exit progress not ended: {e}"));
         }
     }
@@ -261,15 +263,35 @@ mod tests {
         let d = std::env::temp_dir().join(format!("lume-ui-exit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        end_exit_task(&d);
+        let store = d.join("step-times");
+        end_exit_task(&d, &store);
         assert!(!d.join("exit").exists(), "no task, nothing written");
         let mut w = progress::Publisher::new(&d, "exit").unwrap();
         w.step(3, 3, "ld_e3").unwrap();
-        end_exit_task(&d);
+        end_exit_task(&d, &store);
         let mut r = Reader::new(&d, "exit");
         r.poll();
         let p = r.current().unwrap();
         assert_eq!((p.state, p.step), (State::Done, 3));
+        assert!(!store.exists(), "no hand-over, nothing learned");
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn the_launcher_learns_the_steps_of_the_exit_task() {
+        let d = std::env::temp_dir().join(format!("lume-ui-exitlearn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let store = d.join("step-times");
+        // lume-run's end of a game, step by step, then the launcher's first frame
+        let mut w = progress::Publisher::new(&d, "exit").unwrap().learning(&store, "retroarch/snes9x");
+        for n in 1..=3 {
+            w.step(n, 3, &format!("ld_e{n}")).unwrap();
+        }
+        end_exit_task(&d, &store);
+        let s = lume_core::steptimes::StepTimes::load(&store);
+        assert!((1..=3).all(|n| s.get("exit", "retroarch/snes9x", n).is_some()), "{s:?}");
+        assert!(!d.join(".exit.learn").exists());
         std::fs::remove_dir_all(&d).ok();
     }
 

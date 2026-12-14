@@ -376,8 +376,13 @@ impl Run {
             log("gpu shader capture on (bench switch)");
         }
         // the loading screens (launcher-adjustments 5.2): nothing without the progress folder,
-        // nothing for the RetroArch menu without a game
-        let (load_pub, exit_pub) = if l.menu { (None, None) } else { loading::publishers(&lume_core::progress::dir()) };
+        // nothing for the RetroArch menu without a game; the step times are learned per runner
+        // and core (task 16.7), never per game
+        let (load_pub, exit_pub) = if l.menu {
+            (None, None)
+        } else {
+            loading::publishers(&lume_core::progress::dir(), &lume_core::steptimes::path(), &lume_core::steptimes::variant(&l.runner, &l.core))
+        };
         let spawned = proc::spawn_game(&l.argv, &env, cg.as_ref().map(|c| c.dir.as_path()));
         let (child, in_cgroup) = match spawned {
             Ok(c) => c,

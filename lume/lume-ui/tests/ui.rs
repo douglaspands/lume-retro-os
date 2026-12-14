@@ -3675,7 +3675,7 @@ fn the_launcher_ends_the_exit_of_a_game_at_its_first_frame() {
     fs::create_dir_all(&d).unwrap();
     let mut w = Publisher::new(&d, "exit").unwrap();
     w.step(3, 3, "ld_e3").unwrap();
-    lume_ui::loading::end_exit_task(&d);
+    lume_ui::loading::end_exit_task(&d, &d.join("step-times"));
     let mut r = Reader::new(&d, "exit");
     r.poll();
     assert_eq!(r.current().unwrap().state, State::Done);
