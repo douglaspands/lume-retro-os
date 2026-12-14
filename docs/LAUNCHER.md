@@ -1138,6 +1138,7 @@ por ninguém; saíram (um arquivo antigo com eles continua carregando, os campos
 | `ROMS/system/lume/games/<id>.toml` | opções de cada jogo (só o que difere) |
 | `ROMS/system/lume/states/<id>.toml` | core que gravou cada slot de save state |
 | `ROMS/system/lume/cache/` | índice e miniaturas (apagar é seguro: o próximo scan refaz) |
+| `ROMS/system/lume/step-times` | quanto cada etapa das telas de carregamento costuma levar neste console, aprendido (ver "Protocolo do progresso"; apagar volta aos tempos de fábrica) |
 
 Apagar `ROMS/system/lume/` volta o launcher ao padrão de fábrica; jogos, saves e states
 continuam.
@@ -1476,13 +1477,61 @@ nada** (ninguém lê): o `lume-run` nem pergunta nada ao RetroArch.
 | `text` **ou** `unit` | chave de tradução da etapa (`ld_e2`), ou de uma unidade contada (`unit=ld_part`: a tela mostra "Partição 2 de 3") |
 | `title` | opcional: chave de tradução do título (`ld_tfsck`, `off1`) |
 | `bytes`, `bytes_total` | só com `bar=bytes` |
-| `t` | uptime da escrita em centésimos de segundo (`/proc/uptime`, o relógio de quem publica) |
+| `expect` | opcional (tarefa 16.7): quanto a etapa atual costuma levar, em centésimos de segundo; sem ele, o padrão de fábrica da tarefa e da etapa. Um valor inválido vale como ausente |
+| `t` | uptime da escrita em centésimos de segundo (`/proc/uptime`, o relógio de quem publica); numa barra por etapas, é quando a etapa atual começou |
 | `pid` | quem publica: uma tarefa em `run` cujo processo sumiu morreu sem terminar (`Reader::orphan`) |
 
 Textos são **só chaves de tradução** (`[a-z][a-z0-9_]*`, até 32 caracteres; a tela traduz),
 nunca o nome de um jogo nem um caminho: quem publica recusa (Rust) e quem lê descarta o arquivo.
-Chaves desconhecidas são ignoradas (campos novos não quebram leitores antigos). A barra por
-etapas enche pelas etapas **concluídas** (etapa 2 de 3 = 1/3); `done` é cheia.
+Chaves desconhecidas são ignoradas (campos novos não quebram leitores antigos; por isso o
+`expect` entrou sem mudar o `v=1`). `done` é cheia.
+
+**Avanço suave da barra por etapas (tarefa 16.7, decisão do usuário de 2026-12-14; revê a 16.6).**
+Durante a etapa k de n a barra anda de (k−1)/n até perto de k/n, no ritmo que essa etapa costuma
+levar, e só completa o pedaço dela quando a etapa termina: a barra cheia quer dizer que o que se
+espera (o launcher, o jogo) entra na hora. O número continua sendo a etapa atual, `k/n`. A conta
+(`Progress::fill_at(tarefa, agora)`, com `agora` = `progress::uptime_cs()`):
+
+- `state=run`, `bar=steps`: ((k−1) + ease(x)) / n, com x = (agora − `t`) / esperado e
+  ease(x) = 0,95 · (1 − e^(−2x)): 0,82 do pedaço da etapa no tempo esperado, 0,93 no dobro, nunca
+  o pedaço inteiro. O esperado é o `expect`, ou sem ele o padrão de fábrica
+  (`steptimes::default_cs(tarefa, etapa)`).
+- `state=done`: cheia. `state=fail`, `bar=bytes` e `bar=indet`: como antes (`fraction`).
+
+A tela que desenha a barra suave redesenha algumas vezes por segundo enquanto a etapa corre, mesmo
+sem o arquivo mudar. `Progress::fraction` (k/n assim que a etapa começa, 16.6) continua existindo
+até as telas passarem para o `fill_at`; código novo usa o `fill_at`.
+
+**Tempos aprendidos (`ROMS/system/lume/step-times`, `lume-core::steptimes`).** Uma linha por
+`<tarefa> <variante> <etapa> <centésimos>`; linhas com `#` e linhas ruins são puladas, e arquivo
+ausente ou estragado quer dizer os tempos de fábrica. A variante é o que faz a mesma tarefa levar
+outro tempo: em `load` e `exit`, os ids do runner e do core (`retroarch/snes9x`, `ppsspp/-`); em
+`power`, a ação (`poweroff` ou `reboot`); `-` no resto. **Só ids, nunca o nome de um jogo nem um
+caminho** (`steptimes::is_variant` recusa espaço, barra a mais e ponto no começo). O valor é uma
+média móvel: a primeira medida vale inteira, depois novo = 0,7 · antigo + 0,3 · medido, limitado a
+5..60000 (50 ms a 10 min). O arquivo é gravado inteiro e atômico, **uma vez por fim de tarefa** e
+só quando ela termina `done` (gravar no cartão custa): quem publica mede cada etapa na memória e
+grava no `end(Done)`; `fail`, ou um início de jogo abandonado depois do limite (`forget`), não
+grava nada.
+
+| Tarefa | Quem aprende | Quando grava |
+|---|---|---|
+| `load` | `lume-run`, variante `<runner>/<core>` | no primeiro quadro do jogo |
+| `exit` | `lume-run` mede as etapas 1 e 2 e passa as medidas no `.exit.learn` (tmpfs, ao lado do arquivo); o `lume-ui` termina a tarefa no primeiro quadro dele (`Publisher::adopt`) e mede a 3 | no primeiro quadro do launcher |
+| `power` | `session` (`progress_learn power poweroff` ou `reboot`) | no começo da etapa 3, com as etapas 1 e 2: a 3 deixa a `ROMS` só leitura, então ela nunca é medida e a tela usa o padrão |
+| `boot` | o splash e o `bootlog` (16.7, parte 3), pelos tempos das linhas do log do kernel | depois do boot chegar ao launcher (`steptimes::record_boot`) |
+
+**Padrões de fábrica** (`steptimes::DEFAULTS`, em centésimos; uma etapa além da lista usa o último
+valor, e uma tarefa sem lista usa 200):
+
+| Tarefa | Etapas | De onde vem |
+|---|---|---|
+| `boot` | 250, 420, 1270, 400 | boot do GA36 de 2026-12-12 (tarefa 16.5): splash em ~1,5 s, `root:` em 4,0 s, `ROMS mounted at` em 8,2 s, `frontend started:` em 20,9 s, launcher uns 4 s depois |
+| `load` | 230, 5, 320 | jogo no RetroArch aberto no GA36 em 2026-12-14 (log do frontend): `step 2 after 2307 ms`, `step 3 after 2357 ms`, `first frame after 5583 ms` |
+| `exit` | 120, 30, 90 | o mesmo log: a tela de fim `ended after 2407 ms`; a divisão entre as etapas é estimada |
+| `power` | 50, 150, 100 | estimativa (ainda sem medida); o console corrige no primeiro desligar |
+| `fsck`, `index`, `migrate` | 300, 50, 100 (por unidade) | estimativas |
+| `push` | 1000, 300, 500 | estimativa |
 
 **Tarefas e quem publica:**
 
@@ -1504,8 +1553,8 @@ nada a mais (P-58): as etapas são as linhas que ele **já** grava no log do ker
 | Linha do log do kernel | Etapa |
 |---|---|
 | `lume: console: ...` (initramfs) | 1 |
-| `lume: boot disk at ...` (initramfs) | 2 |
-| `lume: root: ...` (initramfs, `slots.sh`) | 3 |
+| `lume: root: ...` (initramfs, `slots.sh`) | 2 |
+| `lume: ROMS mounted at ...` (initramfs) | 3 |
 | `lume: frontend started: ...` (sessão) | 4 |
 | `lume: ERROR: ...` | erro (o boot segue; o splash decide, 11.2) |
 | `lume: opening emergency shell ...`, `lume: frontend stopped after ...` | `fail` |
@@ -1520,12 +1569,21 @@ boot, na ordem, e que nem o initramfs nem os serviços do boot chamam o progress
 progress fsck steps 2 3 unit:ld_part ld_tfsck   # <tarefa> <steps|bytes|indet> <etapa> <total> <texto|unit:chave> [título] [bytes total]
 progress_end fsck done                           # a última escrita de novo, com done ou fail
 progress_clear fsck                              # apaga o arquivo
+progress_learn power reboot                      # as próximas etapas de power levam expect= e são medidas
+progress_save power                              # grava as etapas medidas (uma escrita no cartão)
+step_times_get boot - 3                          # STEP_CS = o tempo aprendido, ou vazio
+step_times_record boot - "1:240 2:410"           # média móvel no arquivo, atômico
 ```
 
-Nunca falham nem param a tarefa. **Rust:** `Publisher::new(&progress::dir(), "load")` (None sem a
-pasta), `step`, `end`, `clear`; `Reader::new(&dir, "load").poll()` devolve `Changed` só quando o
-estado mudou (a tela redesenha só nessa hora; ler o arquivo de algumas centenas de bytes no tmpfs
-a cada quadro, ou algumas vezes por segundo na barra por bytes, é o custo inteiro).
+Nunca falham nem param a tarefa. O shell só escreve `expect=` quando há um tempo aprendido (sem ele,
+a tela usa o padrão de fábrica, que mora só no Rust). **Rust:** `Publisher::new(&progress::dir(),
+"load")` (None sem a pasta), `step`, `end`, `clear`; `.learning(&steptimes::path(), &variante)`
+liga o aprendizado, `.adopt(&steptimes::path())` assume uma tarefa publicada por outro processo
+para terminá-la, `forget()` descarta as medidas. Toda escrita de uma barra por etapas em `run` leva
+`expect=` (aprendido, ou o padrão). `Reader::new(&dir, "load").poll()` devolve `Changed` só quando
+o estado mudou (ler o arquivo de algumas centenas de bytes no tmpfs a cada quadro, ou algumas
+vezes por segundo, é o custo inteiro). Para o boot: `StepTimes::load(&steptimes::path())
+.boot_expected(k)` e `steptimes::record_boot(&path, &[cs1, cs2, cs3, cs4])`.
 
 ## As telas de carregamento no sistema (para quem programa; `launcher-adjustments` 5.3)
 
