@@ -10,6 +10,7 @@ changing it), dev/tty1 receives what the splash writes to the console.
 """
 
 import hashlib
+import math
 import re
 import shutil
 import struct
@@ -66,7 +67,7 @@ class Boot:
     """A fake boot: the root, the running splash and its messages."""
 
     def __init__(self, root, binary, cmdline=CMDLINE, mode=(640, 480, 32), fb=True, held=False,
-                 settings=None, version=None):
+                 settings=None, version=None, step_times=None):
         self.root, self.binary = root, binary
         self.w, self.h, self.bpp = mode
         (root / "proc").mkdir(parents=True)
@@ -84,12 +85,15 @@ class Boot:
             (dev / "input/event0.held").write_text("BTN_TR2\n")
         (dev / "dri/card0").write_text(f"{FBDEV_ID}\n")
         if settings is not None:
-            (root / "roms/system/lume").mkdir(parents=True)
+            (root / "roms/system/lume").mkdir(parents=True, exist_ok=True)
             (root / "roms/system/lume/settings.toml").write_text(settings)
+        if step_times is not None:
+            (root / "roms/system/lume").mkdir(parents=True, exist_ok=True)
+            (root / "roms/system/lume/step-times").write_text(step_times)
         if version is not None:
             (root / "boot").mkdir()
             (root / "boot/VERSION").write_text(version)
-        self.seq, self.usec, self.lines, self.proc = 0, 1_000_000, [], None
+        self.seq, self.usec, self.lines, self.proc = 0, 0, [], None
 
     def start(self):
         self.proc = subprocess.Popen([str(self.binary), "--root", str(self.root)],
@@ -102,10 +106,12 @@ class Boot:
             self.lines.append(line.rstrip("\n"))
 
     def kmsg(self, *texts, level=4, facility=1):
+        """Records stamped as the kernel does, in microseconds of CLOCK_MONOTONIC (Python's
+        time.monotonic on Linux): the splash measures the steps from these stamps."""
         with open(self.root / "dev/kmsg", "a") as f:
             for t in texts:
                 self.seq += 1
-                self.usec += 12_345
+                self.usec = max(self.usec + 1, time.monotonic_ns() // 1000)
                 f.write(f"{facility * 8 + level},{self.seq},{self.usec},-;{t}\n")
         return self
 
@@ -177,6 +183,16 @@ def bar_at(b, frac):
     return b.pixel(128 + int(384 * frac), 254)
 
 
+def bar_fill(b):
+    """The fraction of the bar fully filled (accent pixels on its middle row)."""
+    return sum(b.pixel(128 + x, 254) == ACCENT for x in range(384)) / 384
+
+
+def ease(x):
+    """lume-core's progress::ease."""
+    return 0.0 if x <= 0 else 0.95 * (1 - math.exp(-2 * x))
+
+
 # --- without R2: the splash from the initramfs to the launcher ---------------------------
 
 def test_no_r2_stays_until_the_launcher_draws(boot):
@@ -184,15 +200,15 @@ def test_no_r2_stays_until_the_launcher_draws(boot):
     b.wait_for(r"^lume-splash: drawn \(640x480, 32 bits, step 1\) in \d+ ms, \d+ ms after the start$")
     assert b.said(r"tty1: graphics")
     assert b.pixel(2, 2) == BG and b.pixel(637, 477) == BG
-    # the bar follows the number (task 16.6): step k of 4 fills k/4, 4/4 is full
-    assert bar_at(b, 0.1) == ACCENT and bar_at(b, 0.3) == TRACK, "step 1: a quarter"
+    # the smooth bar (task 16.7): step k of 4 starts at (k-1)/4 and moves towards k/4
+    assert bar_at(b, 0.1) == TRACK and bar_at(b, 0.3) == TRACK, "step 1 has just started"
     b.through_root()
     assert b.said(r"step 3$")
-    assert bar_at(b, 0.7) == ACCENT and bar_at(b, 0.8) == TRACK  # 3 of 4
+    assert bar_at(b, 0.45) == ACCENT and bar_at(b, 0.55) == TRACK, "step 3: from 2/4"
     b.wait_for(r"language pt")
     b.kmsg("lume: frontend started: lume", level=5).wait_for(r"step 4$")
-    assert bar_at(b, 0.9) == ACCENT and bar_at(b, 0.99) == ACCENT, "4/4: the bar is full"
     time.sleep(0.3)
+    assert bar_at(b, 0.7) == ACCENT and bar_at(b, 0.99) == TRACK, "4/4 shown, the bar never full"
     assert b.proc.poll() is None, "it waits for the launcher's first picture"
     b.launcher_draws()
     assert b.finish() == 0
@@ -231,6 +247,72 @@ def test_a_bigger_screen_keeps_the_block_centred_and_16_bits_work(boot):
     # the bar moved right by (854 - 640) / 2 = 107; RGB565 keeps the top bits only
     assert b.pixel(107 + 128 + 40, 254) == ACCENT & 0xF8FCF8
     assert b.pixel(50, 254) == BG & 0xF8FCF8
+
+
+# --- the smooth bar (task 16.7) ------------------------------------------------------------
+
+def test_the_bar_grows_inside_a_step_at_the_pace_of_the_step(boot):
+    b = boot().start().wait_for("drawn")
+    t0 = time.monotonic()
+    b.kmsg("lume: console: GA36")
+    first = bar_fill(b)
+    time.sleep(0.9)
+    t = time.monotonic()
+    now = bar_fill(b)
+    # step 1 takes 2.5 s by default: ((1-1) + ease(elapsed / 2.5)) / 4, redrawn every 100 ms
+    lo, hi = ease((t - t0 - 0.3) / 2.5) / 4, ease((t - t0 + 0.05) / 2.5) / 4
+    assert first < now, (first, now)
+    assert lo - 0.01 <= now <= hi + 0.01, (lo, now, hi)
+    assert now < 0.25
+    assert not b.said(r"step \d$")
+
+
+def test_the_bar_never_reaches_the_end_of_a_step_early_and_jumps_at_the_next_mark(boot):
+    # learned on the card: step 2 takes 0.2 s, step 3 takes 30 s (the defaults: 4.2 and 12.7 s)
+    times = "# Lume: learned times\nboot - 2 20\nboot - 3 3000\nload retroarch/snes9x 2 5\nboot - 9 10\n"
+    b = boot(settings='language = "en"\n', step_times=times).start().wait_for("drawn")
+    b.kmsg("lume: console: GA36", "lume: boot disk at /dev/mmcblk0").wait_for(r"step times 250 20 3000 400 cs$")
+    b.kmsg("lume: root: ga36/SLOTS (lume, runtime, base; read-only)").wait_for(r"step 2$")
+    time.sleep(1.2)
+    # six times its usual time: the bar slows down near 2/4 and stays short of it
+    # (with the factory 4.2 s it would be at 0.25 + 0.25 ease(1.2 / 4.2) = 0.35)
+    f = bar_fill(b)
+    assert 0.46 < f < 0.5, f
+    assert bar_at(b, 0.5) == TRACK
+    b.kmsg("lume: ROMS mounted at /storage").wait_for(r"step 3$")
+    time.sleep(0.25)
+    f = bar_fill(b)
+    assert 0.495 <= f < 0.52, f
+    b.kmsg("lume: frontend started: lume").wait_for(r"step 4$")
+    time.sleep(0.25)
+    f = bar_fill(b)
+    assert 0.745 <= f < 0.8, f
+
+
+def test_a_learned_time_never_moves_the_bar_back(boot):
+    # the card is read in step 1 with a much shorter step 1 than the factory 2.5 s: the bar
+    # goes on from where it is, it never shrinks
+    b = boot(step_times="boot - 1 2000\n").start().wait_for("drawn")
+    b.kmsg("lume: console: GA36")
+    time.sleep(1.0)
+    before = bar_fill(b)
+    b.kmsg("lume: boot disk at /dev/mmcblk0", "lume-bootsel: soc a33").wait_for(r"step times 2000 ")
+    time.sleep(0.3)
+    assert bar_fill(b) >= before > 0
+
+
+def test_the_boot_times_are_the_ones_of_steptimes_rs():
+    rs = (REPO_ROOT / "lume/lume-core/src/steptimes.rs").read_text()
+    boot_rs = [int(v) for v in re.search(r'\("boot", &\[([^\]]*)\]\)', rs).group(1).split(",")]
+    c = SOURCES[0].read_text()
+    boot_c = [int(v) for v in re.search(r"boot_default_cs\[SA_STEPS\] = \{ ([^}]*) \};", c).group(1).split(",")]
+    assert boot_c == boot_rs and len(boot_c) == 4
+    # the same curve and limits as progress.rs ease() and steptimes.rs MIN_CS / MAX_CS
+    progress = (REPO_ROOT / "lume/lume-core/src/progress.rs").read_text()
+    assert "0.95 * (1.0 - (-2.0 * x).exp())" in progress and "0.95 * (1.0 - exp(-2.0 * x))" in c
+    lim_rs = re.search(r"MIN_CS: u64 = (\d+);\npub const MAX_CS: u64 = ([\d_]+);", rs).groups()
+    lim_c = re.search(r"#define CS_MIN (\d+).*\n#define CS_MAX (\d+)", c).groups()
+    assert [int(v.replace("_", "")) for v in lim_rs] == [int(v) for v in lim_c]
 
 
 # --- R2 ----------------------------------------------------------------------------------
@@ -278,11 +360,12 @@ def test_a_failed_step_shows_the_console_with_the_error_fixed_at_the_bottom(boot
     b.wait_for(r"console: error$").wait_for(r"error line fixed at the bottom")
     tty = b.tty()
     # highlighted in the log, then the scroll region without row 21 and the line on row 21
-    assert "\x1b[1;37;41m[    1.0" in tty and "lume: ERROR: lume-savesync failed to start\x1b[K\x1b[0m\n" in tty
+    assert re.search(r"\x1b\[1;37;41m\[ *\d+\.\d{6}\] lume: ERROR: lume-savesync failed to start\x1b\[K\x1b\[0m\n", tty)
     pin = tty[tty.index("\x1b[1;20r"):]
     assert pin.startswith("\x1b[1;20r\x1b[20;1H\n\x1b7\x1b[21;1H\x1b[1;37;41m[")
     # cut to the 52 columns of the row, as the prototype's line (timestamp included)
-    assert "] lume: ERROR: lume-savesync failed to \x1b[K\x1b[0m\x1b8" in pin
+    line = re.search(r"\[ *\d+\.\d{6}\] lume: ERROR: lume-savesync failed to start", tty).group(0)
+    assert f"\x1b[21;1H\x1b[1;37;41m{line[:52]}\x1b[K\x1b[0m\x1b8" in pin
     # the boot goes on in text until the launcher, the line stays (written once)
     b.kmsg("lume: frontend started: lume").wait_for(r"step 4$")
     b.launcher_draws()
@@ -375,7 +458,7 @@ def test_the_console_gets_what_the_kernel_console_printed(boot):
     tty = b.tty()
     assert "Linux version 6.12" in tty and "lume: console: GA36" in tty
     assert "SDXC" not in tty
-    assert re.search(r"^\[    1\.\d{6}\] Linux version 6\.12$", tty, re.M), tty
+    assert re.search(r"^\[ *\d+\.\d{6}\] Linux version 6\.12$", tty, re.M), tty
 
 
 # --- the language of the step text ---------------------------------------------------------

@@ -12,7 +12,16 @@
  *   - tty1 goes to KD_GRAPHICS at once, so the framebuffer console draws nothing; the splash
  *     is drawn on /dev/fb0 (the DRM fbdev emulation): the "lume" wordmark, the bar of the
  *     four boot steps and the "R2 console" hint, in the colours of the default theme. It is
- *     drawn once, then only the bar and its line again when the step changes: no animation.
+ *     drawn once, then the bar and its line again when the step changes.
+ *   - The bar is smooth (task 16.7): during step k of 4 it fills ((k-1) + ease(x)) / 4, with
+ *     ease(x) = 0.95 (1 - e^(-2x)) and x the time since the step's mark over the time the step
+ *     usually takes (lume-core's progress.rs, ease and fill_at): it slows down and never reaches
+ *     k/4 before the step ends, then jumps to the next share. Never full: the launcher takes
+ *     the screen. The usual times are the factory ones (lume-core's steptimes.rs) until the card
+ *     is mounted, then the learned ones of ROMS/system/lume/step-times ("boot - <k> <cs>"). The
+ *     step starts are the kernel log timestamps of the marks (microseconds since boot, the
+ *     clock of CLOCK_MONOTONIC). While the splash shows, the bar's growing end is redrawn at
+ *     most every BAR_MS, only the columns that changed: a poll timeout, no busy loop.
  *   - The steps are the kernel log lines the boot already writes (launcher-adjustments 5.2,
  *     BOOT_MARKS of lume-core's progress.rs): nothing new on the boot path (P-58). Since
  *     task 16.5 each step is the phase its text names: the system until the root is mounted,
@@ -48,6 +57,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -78,6 +88,9 @@
 #define LAUNCHER_MAX_MS 20000	/* ... at most this long after "frontend started" */
 #define NO_DRM_MS 3000		/* without a card to ask, the wait after "frontend started" */
 #define TICK_MS 50		/* test descriptions (regular files) are read again this often */
+#define BAR_MS 100		/* the bar moving inside a step: its end redrawn at most this often */
+#define CS_MIN 5		/* the learned times kept, centiseconds (steptimes.rs MIN_CS, MAX_CS) */
+#define CS_MAX 60000
 #define MAX_INPUTS 16
 #define MAX_SEEN 64
 #define MAX_CRTCS 8
@@ -90,6 +103,13 @@ static const struct { const char *prefix; int step; } marks[] = {
 static const char disk_mark[] = "boot disk at ";
 static const char *const fatal_marks[] = { "opening emergency shell", "frontend stopped after " };
 static const char *const langs[SA_LANGS] = { "en", "pt", "es" };
+/* the time each boot step usually takes, centiseconds: lume-core/src/steptimes.rs, DEFAULTS
+ * "boot" (the test keeps them equal); the card's learned times replace them (times_read) */
+static const unsigned boot_default_cs[SA_STEPS] = { 250, 420, 1270, 400 };
+static unsigned expect_cs[SA_STEPS];
+static long long step_us[SA_STEPS + 1];	/* when each step started, kernel log clock (us) */
+static int bar_px;			/* the bar's fill on the screen, pixels (only grows) */
+static int times_done, card_seen;
 
 static const char *opt_root = "";
 static int devfd = -1, ttyfd = -1, kmsgfd = -1, drmfd = -1;
@@ -151,6 +171,15 @@ static long now_ms(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+/* the clock of the kernel log timestamps, microseconds since boot */
+static long long now_us(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
 }
 
 static int fd_is_chr(int fd)
@@ -328,26 +357,68 @@ static unsigned rbox(int px, int py, float x, float y, float w, float h, float r
 	return n;
 }
 
-/* the bar (track muted at 30%, fill accent, fully rounded) and the line under it */
-static void draw_step(void)
+/* the fill the bar should have now, pixels: ((k-1) + ease(x)) / 4 during step k (progress.rs
+ * fill_at), x = the time since the step's mark over the time it usually takes */
+static int bar_target(void)
+{
+	int k = step < 1 ? 1 : step > SA_STEPS ? SA_STEPS : step;
+	long long el = now_us() - step_us[k];
+	double x = el > 0 ? (double)el / ((double)expect_cs[k - 1] * 10000.0) : 0.0;
+	double e = 0.95 * (1.0 - exp(-2.0 * x));
+
+	return (int)(SA_BAR_W * ((k - 1) + e) / SA_STEPS);
+}
+
+/* columns x0..x1-1 of the bar (track muted at 30%, fill accent, fully rounded), filled to bar_px */
+static void draw_bar(int x0, int x1)
 {
 	uint32_t track = blend(SA_BG, SA_MUTED, 77);
-	/* the bar follows the number: step k of 4 fills k/4, 4/4 is full (task 16.6) */
-	int filled = SA_BAR_W * step / SA_STEPS, x, y;
 	float r = SA_BAR_H / 2.0f;
+	int x, y;
 
-	if (!fb.drawn)
-		return;
+	if (x0 < 0)
+		x0 = 0;
+	if (x1 > SA_BAR_W)
+		x1 = SA_BAR_W;
 	for (y = 0; y < SA_BAR_H; y++)
-		for (x = 0; x < SA_BAR_W; x++) {
+		for (x = x0; x < x1; x++) {
 			unsigned t = rbox(x, y, 0, 0, SA_BAR_W, SA_BAR_H, r);
-			unsigned f = filled ? rbox(x, y, 0, 0, (float)filled, SA_BAR_H, r) : 0;
+			unsigned f = bar_px ? rbox(x, y, 0, 0, (float)bar_px, SA_BAR_H, r) : 0;
 			uint32_t c = blend(SA_BG, track, t * 255u / 16u);
 
 			if (f > t)
 				f = t;
 			put(SA_BAR_X + x, SA_BAR_Y + y, blend(c, SA_ACCENT, f * 255u / 16u));
 		}
+}
+
+/* the bar moved on inside the step: only its end again (the columns between the old rounded
+ * end and the new one), and nothing when not a pixel changed */
+static void bar_tick(void)
+{
+	int px, old = bar_px;
+
+	if (mode != SPLASH || !fb.drawn || failed)
+		return;
+	px = bar_target();
+	if (px <= old)
+		return;
+	bar_px = px;
+	draw_bar(old - SA_BAR_H, px + 2);
+}
+
+/* the bar and the line under it */
+static void draw_step(void)
+{
+	int px;
+
+	if (!fb.drawn)
+		return;
+	/* only forward: a learned time read mid-step never moves the bar back */
+	px = bar_target();
+	if (px > bar_px)
+		bar_px = px;
+	draw_bar(0, SA_BAR_W);
 	/* the line under the bar: step text (once the language is known) and number */
 	fill(SA_BAR_X, sa_num[0].y, SA_BAR_W + 1, sa_num[0].h, SA_BG);
 	if (lang >= 0)
@@ -598,14 +669,19 @@ static void leave(const char *why, int text)
 /* --- the kernel log ------------------------------------------------------------------ */
 
 static void lang_try(void);
+static void times_read(void);
 
-static void set_step(int n)
+/* step n starts at the kernel log time usec */
+static void set_step(int n, long long usec)
 {
 	long t = now_ms();
 
+	if (n == 1 && step == 1)
+		step_us[1] = usec;	/* "console:": step 1 counts from there, as steptimes.rs */
 	if (n <= step || failed)
 		return;
 	step = n;
+	step_us[n] = usec;
 	if (n >= 2 && t_step2 < 0)
 		t_step2 = t;
 	if (n >= 4 && t_step4 < 0)
@@ -614,13 +690,15 @@ static void set_step(int n)
 	if (n >= 2)
 		lang_final = 1;
 	lang_try();
+	times_read();
 	if (mode == SPLASH)
 		draw_step();
 	say("step %d", n);
 }
 
-/* one message (after the record header): a boot step, an error, a stop */
-static void mark(const char *msg, const char *line)
+/* one message (after the record header, at the kernel log time usec): a boot step, an error,
+ * a stop */
+static void mark(const char *msg, const char *line, long long usec)
 {
 	const char *m;
 	size_t i;
@@ -655,11 +733,12 @@ static void mark(const char *msg, const char *line)
 	if (!strncmp(m, disk_mark, sizeof(disk_mark) - 1) && t_disk < 0) {
 		t_disk = now_ms();
 		lang_try();
+		times_read();
 		return;
 	}
 	for (i = 0; i < sizeof(marks) / sizeof(marks[0]); i++)
 		if (!strncmp(m, marks[i].prefix, strlen(marks[i].prefix)))
-			set_step(marks[i].step);
+			set_step(marks[i].step, usec);
 }
 
 /* one record: "prio,seq,usec,flags;message" (or a bare line) */
@@ -689,7 +768,8 @@ static void record(char *rec)
 		if (k > 0)
 			tty_write(out, (size_t)k < sizeof(out) ? (size_t)k : sizeof(out) - 1);
 	}
-	mark(msg, line);
+	/* the record's own time; a bare line (no header) is taken as now */
+	mark(msg, line, msg != rec ? (long long)usec : now_us());
 }
 
 static char kbuf[8192];
@@ -744,6 +824,7 @@ static int lang_settings(void)
 
 	if (!slurp(AT_FDCWD, rp("/roms/system/lume/settings.toml"), buf, sizeof(buf)))
 		return -1;
+	card_seen = 1;
 	for (line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
 		while (*line == ' ' || *line == '\t')
 			line++;
@@ -792,6 +873,45 @@ static void lang_try(void)
 		mask(&sa_hint[lang], SA_MUTED);
 		draw_step();
 	}
+}
+
+/* --- the learned step times ----------------------------------------------------------- */
+
+/* "boot - <k> <cs>" lines of ROMS/system/lume/step-times (lume-core's steptimes.rs, written
+ * at the end of a boot that reached the launcher) replace the factory times of the current and
+ * the later steps. Read once, with the language, while the initramfs has ROMS at /roms: from
+ * "boot disk at" until the root is mounted (step 2; at "ROMS mounted at" the card has moved
+ * into the new root). A missing file keeps the factory times. */
+static void times_read(void)
+{
+	static char buf[24576];
+	char *line, *save;
+	unsigned got[SA_STEPS] = { 0 };
+	int n = 0;
+
+	if (times_done || (t_disk < 0 && step < 2))
+		return;
+	if (!slurp(AT_FDCWD, rp("/roms/system/lume/step-times"), buf, sizeof(buf))) {
+		if (card_seen || lang_final || step >= 2)
+			times_done = 1;
+		return;
+	}
+	times_done = 1;
+	for (line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+		unsigned k;
+		unsigned long cs;
+		int end = -1;
+
+		if (sscanf(line, " boot - %u %lu %n", &k, &cs, &end) != 2 || end < 0 || line[end] ||
+		    k < 1 || k > SA_STEPS)
+			continue;
+		cs = cs < CS_MIN ? CS_MIN : cs > CS_MAX ? CS_MAX : cs;
+		got[k - 1] = (unsigned)cs;
+	}
+	for (n = 0; n < SA_STEPS; n++)
+		if (got[n] && n + 1 >= step)
+			expect_cs[n] = got[n];
+	say("step times %u %u %u %u cs", expect_cs[0], expect_cs[1], expect_cs[2], expect_cs[3]);
 }
 
 /* --- R2 ------------------------------------------------------------------------------ */
@@ -905,6 +1025,9 @@ int main(int argc, char **argv)
 		}
 	}
 	t_start = now_ms();
+	/* step 1 from here until its "console:" mark comes */
+	step_us[1] = now_us();
+	memcpy(expect_cs, boot_default_cs, sizeof(expect_cs));
 	if (read_cmdline()) {
 		say("the kernel writes on the panel (console=tty): text boot, no splash");
 		return 0;
@@ -970,6 +1093,9 @@ int main(int argc, char **argv)
 			timeout = until(t_error + ERROR_GRACE_MS, now);
 		if (t_step4 >= 0 && timeout > LAUNCHER_POLL_MS)
 			timeout = LAUNCHER_POLL_MS;
+		/* the bar moves inside the step while the splash shows */
+		if (mode == SPLASH && fb.drawn && !failed && timeout > BAR_MS)
+			timeout = BAR_MS;
 		/* from the root mounted, as before 16.5: ROMS may never be mounted */
 		if (t_step2 >= 0 && t_step4 < 0 && mode == SPLASH && timeout > until(t_step2 + SERVICES_MAX_MS, now))
 			timeout = until(t_step2 + SERVICES_MAX_MS, now);
@@ -1001,6 +1127,8 @@ int main(int argc, char **argv)
 		fb_try();
 		if (lang < 0)
 			lang_try();
+		times_read();
+		bar_tick();
 		if (t_error >= 0 && now - t_error >= ERROR_GRACE_MS) {
 			/* an ERROR line: the console with the line fixed at the bottom; right before the
 			 * emergency shell, the console without it (the prototype's shell) */
