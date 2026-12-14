@@ -15,7 +15,16 @@ pub enum Setting {
     Core { core: String, profile: String },
     /// Profile of one game (D18): `key` is `power::game_key` of the ROM, never its name.
     Game { key: String, profile: String },
+    /// `warn` and `critical`; the other keys of an existing `battery` line (`critical_mv`,
+    /// `ir_mohm`, `shutdown`) stay as they are.
     Battery { warn: u32, critical: u32 },
+    /// The `shutdown=on|off` key of the `battery` line (the automatic power off at critical),
+    /// every other key of the line stays. Without a card `battery` line, `warn` and `critical`
+    /// are taken from the published state.
+    Shutdown(bool),
+    /// The `charge` line (charge protection): `limit` 50..=100 (100: no pause), `cap` the
+    /// charger's lower voltage. A `None` key is left as the line has it (or left out).
+    Charge { limit: Option<u32>, cap: Option<bool> },
     Idle { after: u32 },
     Enabled(bool),
 }
@@ -44,7 +53,8 @@ impl Setting {
             Setting::Class { system, .. } => format!("class {system}"),
             Setting::Core { core, .. } => format!("core {core}"),
             Setting::Game { key, .. } => format!("game {key}"),
-            Setting::Battery { .. } => "battery".into(),
+            Setting::Battery { .. } | Setting::Shutdown(_) => "battery".into(),
+            Setting::Charge { .. } => "charge".into(),
             Setting::Idle { .. } => "idle".into(),
             Setting::Enabled(_) => "enabled".into(),
         }
@@ -62,11 +72,56 @@ impl Setting {
             Setting::Class { system, profile } => format!("class {system} {profile}"),
             Setting::Core { core, profile } => format!("core {core} {profile}"),
             Setting::Game { key, profile } => format!("game {key} {profile}"),
-            Setting::Battery { warn, critical } => format!("battery warn={warn} critical={critical}"),
+            Setting::Battery { .. } | Setting::Shutdown(_) | Setting::Charge { .. } => Self::merge(self, &[]),
             Setting::Idle { after } => format!("idle after={after}"),
             Setting::Enabled(on) => format!("enabled {}", if *on { 1 } else { 0 }),
         }
     }
+
+    /// The `key=value` pairs a keyed-line setting writes (`None` for the other settings).
+    fn updates(&self) -> Option<(&'static str, Vec<(&'static str, String)>)> {
+        match self {
+            Setting::Battery { warn, critical } => {
+                Some(("battery", vec![("warn", warn.to_string()), ("critical", critical.to_string())]))
+            }
+            Setting::Shutdown(on) => Some(("battery", vec![("shutdown", onoff(*on).into())])),
+            Setting::Charge { limit, cap } => {
+                let mut u = Vec::new();
+                if let Some(l) = limit {
+                    u.push(("limit", l.to_string()));
+                }
+                if let Some(c) = cap {
+                    u.push(("cap", onoff(*c).into()));
+                }
+                Some(("charge", u))
+            }
+            _ => None,
+        }
+    }
+
+    /// The line of a keyed-line setting on top of the `key=value` words of the old line: the
+    /// keys the setting writes are replaced in place or appended, every other word stays.
+    fn merge(&self, old: &[&str]) -> String {
+        let (kind, ups) = self.updates().expect("keyed-line setting");
+        let mut words: Vec<String> = old.iter().map(|w| w.to_string()).collect();
+        for (k, v) in ups {
+            let new = format!("{k}={v}");
+            match words.iter().position(|w| w.split_once('=').is_some_and(|(a, _)| a == k)) {
+                Some(i) => words[i] = new,
+                None => words.push(new),
+            }
+        }
+        let mut l = kind.to_string();
+        for w in words {
+            l.push(' ');
+            l.push_str(&w);
+        }
+        l
+    }
+}
+
+fn onoff(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
 }
 
 fn token_ok(s: &str) -> bool {
@@ -171,7 +226,11 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
             }
             Ok(())
         }
-        Setting::Idle { .. } | Setting::Enabled(_) => Ok(()),
+        Setting::Charge { limit, .. } => match limit {
+            Some(l) if !(50..=100).contains(l) => Err(ConfError::OutOfState(format!("charge limit={l}"))),
+            _ => Ok(()),
+        },
+        Setting::Shutdown(_) | Setting::Idle { .. } | Setting::Enabled(_) => Ok(()),
     }
 }
 
@@ -218,6 +277,40 @@ impl PowerConf {
         self.value("battery", "warn")
     }
 
+    /// The raw word of `key=` on the last `<kind>` line.
+    fn word(&self, kind: &str, key: &str) -> Option<&str> {
+        let line = self.lines.iter().rev().find(|l| Self::line_key(l).as_deref() == Some(kind))?;
+        let code = line.split('#').next().unwrap_or("");
+        code.split_whitespace().find_map(|w| w.strip_prefix(key)?.strip_prefix('='))
+    }
+
+    /// Percent of the `charge limit=` key (50..=100, no leading zero like the shell).
+    pub fn charge_limit(&self) -> Option<u32> {
+        let v = self.word("charge", "limit")?;
+        if v.starts_with('0') || v.len() > 3 {
+            return None;
+        }
+        v.parse().ok().filter(|l| (50..=100).contains(l))
+    }
+
+    /// The `charge cap=` key.
+    pub fn charge_cap(&self) -> Option<bool> {
+        match self.word("charge", "cap")? {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The `shutdown=` key of the `battery` line.
+    pub fn battery_shutdown(&self) -> Option<bool> {
+        match self.word("battery", "shutdown")? {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        }
+    }
+
     /// Key of a raw line (`profile x`, `class x`, `battery`...), `None` for comments, blanks
     /// and anything that is not a setting line.
     fn line_key(line: &str) -> Option<String> {
@@ -226,7 +319,7 @@ impl PowerConf {
         let kind = w.next()?;
         match kind {
             "profile" | "class" | "core" | "game" => Some(format!("{kind} {}", w.next()?)),
-            "battery" | "idle" | "enabled" => Some(kind.to_string()),
+            "battery" | "charge" | "idle" | "enabled" => Some(kind.to_string()),
             _ => None,
         }
     }
@@ -236,8 +329,27 @@ impl PowerConf {
     pub fn set(&mut self, setting: &Setting, state: Option<&PowerState>) -> Result<(), ConfError> {
         validate(setting, state.ok_or(ConfError::NoState)?)?;
         let key = setting.key();
-        let new = setting.line();
-        if let Some(i) = self.lines.iter().position(|l| Self::line_key(l).as_deref() == Some(key.as_str())) {
+        let at = self.lines.iter().position(|l| Self::line_key(l).as_deref() == Some(key.as_str()));
+        let new = if setting.updates().is_some() {
+            let old_code = at.map(|i| self.lines[i].split('#').next().unwrap_or("").to_string()).unwrap_or_default();
+            let mut words: Vec<&str> = old_code.split_whitespace().skip(1).collect();
+            let base;
+            if let Setting::Shutdown(_) = setting {
+                // a card `battery` line needs warn and critical: take the ones in force
+                if !words.iter().any(|w| w.starts_with("warn=")) || !words.iter().any(|w| w.starts_with("critical=")) {
+                    let (w, c) = state
+                        .and_then(|s| s.battery)
+                        .ok_or_else(|| ConfError::OutOfState("shutdown needs a battery line".into()))?;
+                    base = [format!("warn={w}"), format!("critical={c}")];
+                    words.retain(|x| !x.starts_with("warn=") && !x.starts_with("critical="));
+                    words.splice(0..0, base.iter().map(|s| s.as_str()));
+                }
+            }
+            setting.merge(&words)
+        } else {
+            setting.line()
+        };
+        if let Some(i) = at {
             let old = &self.lines[i];
             let comment = old.find('#').map(|p| {
                 let before = &old[..p];
@@ -432,6 +544,70 @@ mod tests {
         assert_eq!((c.idle_after(), c.battery_warn()), (Some(0), None));
         assert_eq!(PowerConf::parse("idle after=x\n").idle_after(), None);
         assert_eq!(PowerConf::parse("").idle_after(), None);
+    }
+
+    const CARD: &str = "# mine\nbattery warn=8 critical=3 critical_mv=3500 # keep\n\ncharge limit=90 cap=off\nfuture x\n";
+
+    #[test]
+    fn charge_is_set_key_by_key_keeping_the_rest() {
+        let mut c = PowerConf::parse(CARD);
+        c.set(&Setting::Charge { limit: Some(70), cap: None }, Some(&st())).unwrap();
+        assert_eq!(c.to_text(), CARD.replace("limit=90", "limit=70"));
+        c.set(&Setting::Charge { limit: None, cap: Some(true) }, Some(&st())).unwrap();
+        assert_eq!(c.to_text(), CARD.replace("limit=90 cap=off", "limit=70 cap=on"));
+        assert_eq!((c.charge_limit(), c.charge_cap()), (Some(70), Some(true)));
+        c.set(&Setting::Charge { limit: Some(100), cap: Some(false) }, Some(&st())).unwrap();
+        assert_eq!((c.charge_limit(), c.charge_cap()), (Some(100), Some(false)));
+        // a new line is appended
+        let mut d = PowerConf::parse("# x\n");
+        d.set(&Setting::Charge { limit: Some(60), cap: Some(true) }, Some(&st())).unwrap();
+        assert_eq!(d.to_text(), "# x\ncharge limit=60 cap=on\n");
+        assert_eq!(PowerConf::parse("").charge_limit(), None);
+    }
+
+    #[test]
+    fn invalid_charge_values_are_refused() {
+        let mut c = PowerConf::parse(CARD);
+        for l in [0, 40, 49, 101, 1000] {
+            let r = c.set(&Setting::Charge { limit: Some(l), cap: None }, Some(&st()));
+            assert!(matches!(r, Err(ConfError::OutOfState(_))), "limit {l}");
+        }
+        assert_eq!(c.to_text(), CARD);
+        // text read back follows the shell: no leading zero, 50..100, exactly on|off
+        for t in ["charge limit=080\n", "charge limit=40\n", "charge limit=101\n", "charge limit=x\n"] {
+            assert_eq!(PowerConf::parse(t).charge_limit(), None, "{t}");
+        }
+        for t in ["charge cap=yes\n", "charge cap=ON\n", "charge cap=\n"] {
+            assert_eq!(PowerConf::parse(t).charge_cap(), None, "{t}");
+        }
+        assert_eq!(PowerConf::parse("battery warn=5 critical=3 shutdown=maybe\n").battery_shutdown(), None);
+    }
+
+    #[test]
+    fn shutdown_keeps_the_other_battery_keys() {
+        let mut c = PowerConf::parse(CARD);
+        c.set(&Setting::Shutdown(true), Some(&st())).unwrap();
+        assert_eq!(c.battery_shutdown(), Some(true));
+        assert_eq!(c.to_text(), CARD.replace("critical_mv=3500", "critical_mv=3500 shutdown=on"));
+        c.set(&Setting::Shutdown(false), Some(&st())).unwrap();
+        assert_eq!(c.battery_shutdown(), Some(false));
+        assert_eq!(c.battery_warn(), Some(8));
+        // warn and critical changes keep shutdown and the voltage
+        c.set(&Setting::Battery { warn: 10, critical: 4 }, Some(&st())).unwrap();
+        assert_eq!(c.to_text(), CARD.replace("warn=8 critical=3 critical_mv=3500", "warn=10 critical=4 critical_mv=3500 shutdown=off"));
+    }
+
+    #[test]
+    fn shutdown_without_a_card_battery_line_uses_the_state_levels() {
+        let mut c = PowerConf::parse("# x\n");
+        c.set(&Setting::Shutdown(true), Some(&st())).unwrap();
+        assert_eq!(c.to_text(), "# x\nbattery warn=5 critical=3 shutdown=on\n");
+        // no battery levels anywhere: nothing can be written
+        let mut none = st();
+        none.battery = None;
+        let mut d = PowerConf::parse("# x\n");
+        assert!(matches!(d.set(&Setting::Shutdown(true), Some(&none)), Err(ConfError::OutOfState(_))));
+        assert_eq!(d.to_text(), "# x\n");
     }
 
     #[test]

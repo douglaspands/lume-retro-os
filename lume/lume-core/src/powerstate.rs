@@ -7,11 +7,12 @@
 use std::path::{Path, PathBuf};
 
 /// Where a line came from: the image console file or the card `power.conf`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Origin {
     Image,
     Card,
     /// Built-in default (no line anywhere).
+    #[default]
     Default,
 }
 
@@ -76,6 +77,16 @@ pub struct PowerState {
     /// `(warn, critical)` in percent, `None` when no `battery` line exists.
     pub battery: Option<(u32, u32)>,
     pub idle_after: u32,
+    /// Charge protection in force (`charge <origin> limit=.. cap=..`): the pause level in
+    /// percent (100: no pause), default 80.
+    pub charge_limit: u32,
+    /// The charger's lower charge voltage, default on.
+    pub charge_cap: bool,
+    /// Where the `charge` line came from (`Default` when the service printed none).
+    pub charge_origin: Origin,
+    /// The automatic power off at the critical level (`shutdown on|off`); off when the line is
+    /// missing (the service always prints it).
+    pub battery_shutdown: bool,
     pub scenario: String,
     pub current_profile: String,
     pub refused: Vec<Refused>,
@@ -93,7 +104,14 @@ fn pairs(s: &str) -> Vec<(String, String)> {
 
 impl PowerState {
     pub fn parse(text: &str) -> PowerState {
-        let mut st = PowerState { enabled: true, idle_after: 120, ..PowerState::default() };
+        let mut st = PowerState {
+            enabled: true,
+            idle_after: 120,
+            charge_limit: 80,
+            charge_cap: true,
+            charge_origin: Origin::Default,
+            ..PowerState::default()
+        };
         for line in text.lines() {
             let line = line.trim();
             let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
@@ -143,6 +161,23 @@ impl PowerState {
                         }
                     }
                 }
+                "charge" => {
+                    if let Some((origin, tail)) = origin_split(rest) {
+                        st.charge_origin = origin;
+                        for (k, v) in pairs(&tail) {
+                            match k.as_str() {
+                                "limit" => {
+                                    if let Ok(n) = v.parse() {
+                                        st.charge_limit = n;
+                                    }
+                                }
+                                "cap" => st.charge_cap = v != "off",
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                "shutdown" => st.battery_shutdown = rest == "on",
                 "idle" => {
                     if let Some((_, tail)) = origin_split(rest) {
                         if let Some((_, v)) = pairs(&tail).into_iter().find(|(k, _)| k == "after") {
@@ -212,6 +247,8 @@ class image nes heavy
 core card snes9x2005_plus heavy
 game card 0123456789abcdef heavy
 battery image warn=5 critical=3
+shutdown off
+charge card limit=90 cap=off
 idle default after=120
 scenario game
 current heavy
@@ -255,6 +292,25 @@ mod tests {
         assert!(!s.enabled);
         assert_eq!(s.idle_after, 300);
         assert_eq!(s.game_min, None);
+    }
+
+    #[test]
+    fn charge_and_shutdown_lines() {
+        let s = PowerState::parse(SAMPLE);
+        assert_eq!((s.charge_limit, s.charge_cap, s.charge_origin), (90, false, Origin::Card));
+        assert!(!s.battery_shutdown);
+        let s = PowerState::parse("charge default limit=80 cap=on\nshutdown on\n");
+        assert_eq!((s.charge_limit, s.charge_cap, s.charge_origin), (80, true, Origin::Default));
+        assert!(s.battery_shutdown);
+        let s = PowerState::parse("charge image limit=100 cap=on\n");
+        assert_eq!((s.charge_limit, s.charge_origin), (100, Origin::Image));
+    }
+
+    #[test]
+    fn charge_and_shutdown_defaults_without_the_lines() {
+        let s = PowerState::parse("console ga36\n");
+        assert_eq!((s.charge_limit, s.charge_cap, s.charge_origin), (80, true, Origin::Default));
+        assert!(!s.battery_shutdown);
     }
 
     #[test]
