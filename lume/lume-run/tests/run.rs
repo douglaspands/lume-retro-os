@@ -1296,6 +1296,32 @@ fn retroarch_start_and_end_are_published_as_progress() {
     assert_eq!(names.len(), 2, "load and exit, no temporary: {names:?}");
 }
 
+/// doom-core 4.6: Fn+Start while the game still loads (RetroArch drops a QUIT that comes
+/// before its first frame, and the GA36 killed the Doom core with sig9): the QUIT waits for the
+/// first frame, and the kill timeout counts from there.
+#[test]
+fn an_end_asked_while_loading_waits_for_the_first_frame() {
+    let e = setup("quit-loading", false);
+    fs::create_dir_all(e.dir.join("run/progress")).unwrap();
+    let ra = FakeRa::new("CONTENTLESS");
+    let listener = listen(&e.dir.join("input.sock"));
+    waiting_game(&e, "retroarch-cmd", RA_ACTIONS);
+    let mut run = spawn_logged(&e, ra.port);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    progress_with(&e, "load", "step=2\n");
+    accept_and_quit(&listener);
+    // still loading: no QUIT, and no kill after the runner's 1 s timeout either
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!ra.plain().contains(&"QUIT".to_string()), "{:?}", ra.plain());
+    assert!(run.try_wait().unwrap().is_none(), "the game was not killed while loading");
+    // the first frame: the QUIT goes now
+    *ra.state.lock().unwrap() = "PLAYING";
+    ra.wait_for("QUIT");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    assert!(e.events().contains("end=quit-combo") && !e.events().contains("killed"), "{}", e.events());
+}
+
 /// Task 16.4: a runner without a port (no core either) moves by the real /proc: step 2 once
 /// its process has the game's file open; it never opens the display here, so the start is
 /// still running when the game ends, and fails. Nothing is asked on the network.

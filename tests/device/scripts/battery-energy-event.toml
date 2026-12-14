@@ -9,9 +9,9 @@ type = "sh"
 command = '''grep -q ',bat_mah,bat_full_mah$' /run/lume/logs/metrics.header'''
 
 [[step]]
-name = "a metrics line ends with the charge in mAh"
+name = "a metrics line ends with the charge in mAh (empty without a counter: the GA36's AXP223)"
 type = "sh"
-command = '''sleep 6; cat $(ls -t /storage/logs/metrics/boot-*.csv | head -n 1) /run/lume/logs/metrics.pending 2>/dev/null | tail -n 1 | grep -qE ',[0-9]+,[0-9]+$' '''
+command = '''sleep 6; l=$(cat $(ls -t /storage/logs/metrics/boot-*.csv | head -n 1) /run/lume/logs/metrics.pending 2>/dev/null | tail -n 1); if ls /sys/class/power_supply/*/charge_now >/dev/null 2>&1; then echo "$l" | grep -qE ',[0-9]+,[0-9]+$'; else echo "$l" | grep -qE ',,$'; fi'''
 
 [[step]]
 name = "go to the home"

@@ -298,7 +298,7 @@ impl LoadWatch {
         }
     }
 
-    #[cfg(test)]
+    /// The start is over: the first frame came, the watch gave up, or the game ended.
     pub fn finished(&self) -> bool {
         self.finished
     }

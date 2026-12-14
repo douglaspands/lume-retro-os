@@ -51,6 +51,9 @@ use proc::Exit;
 
 /// The tick of the bar, the menu and the hint (their widgets vanish after 3 s without one)
 const TICK: Duration = Duration::from_secs(1);
+/// The longest an end asked during the load waits for the game's first frame (doom-core 4.6:
+/// the Doom core takes 5.7 s to its first frame on the GA36); then it is asked anyway.
+const QUIT_LOADING_WAIT: Duration = Duration::from_secs(20);
 
 const PROG: &str = "lume-run";
 const EXIT_LAUNCH: i32 = 64;
@@ -437,6 +440,10 @@ impl Run {
         // the exit screen (lume-menu --loading exit) of this game, started once
         let mut exit_screen = false;
         let mut deadline: Option<Instant> = None;
+        // an end asked while the game still loads (doom-core 4.6): RetroArch drops a QUIT that
+        // comes before its first frame, so the end is asked at the first frame (or at this
+        // time, whichever comes first), and the kill timeout counts from there
+        let mut quit_pending: Option<Instant> = None;
         let mut session_stop = false;
         let mut next_tick = Instant::now() + TICK;
         let exit = loop {
@@ -464,6 +471,9 @@ impl Run {
             if let Some(sw) = slot_wake(&ov) {
                 wake = Some(wake.map_or(sw, |w| w.min(sw)));
             }
+            if let Some(q) = quit_pending {
+                wake = Some(wake.map_or(q, |w| w.min(q)));
+            }
             let wait = wake.map(|d| d.saturating_duration_since(Instant::now()));
             let r = proc::poll(&fds, wait);
             if r[0] {
@@ -485,7 +495,7 @@ impl Run {
                 let fd = input.as_ref().map(|i| i.as_raw_fd());
                 match fd.and_then(proc::read_message) {
                     Some(m) => match lume_core::input::parse(&m) {
-                        Some(msg) if deadline.is_none() => {
+                        Some(msg) if deadline.is_none() && quit_pending.is_none() => {
                             match self.on_message(msg, l, child.pid, fd, &mut ov) {
                                 Some(e @ (End::QuitCombo | End::MenuQuit)) => {
                                     end = e;
@@ -509,10 +519,11 @@ impl Run {
                     }
                 }
             }
-            if !quit && deadline.is_none() {
+            if !quit && deadline.is_none() && quit_pending.is_none() {
                 self.slot_work(l, child.pid, input.as_ref().map(|i| i.as_raw_fd()), &mut ov);
             }
-            if quit && deadline.is_none() {
+            let loading = load.as_ref().is_some_and(|w| !w.finished());
+            if quit && deadline.is_none() && quit_pending.is_none() {
                 if let Some(x) = exit_steps.as_mut() {
                     x.to(1);
                 }
@@ -521,6 +532,16 @@ impl Run {
                 if exit_steps.is_some() {
                     self.exit_screen(child.pid, &mut exit_screen);
                 }
+                if loading {
+                    log(&format!("{}: the game is still loading, the end is asked at its first frame", end.as_str()));
+                    quit_pending = Some(Instant::now() + QUIT_LOADING_WAIT);
+                } else {
+                    log(&format!("{}: asking the game to end ({})", end.as_str(), l.runner));
+                    polite_quit(l, child.pid, self.ra_port);
+                    deadline = Some(Instant::now() + Duration::from_secs(l.timeout as u64));
+                }
+            } else if quit_pending.is_some_and(|q| !loading || Instant::now() >= q) {
+                quit_pending = None;
                 log(&format!("{}: asking the game to end ({})", end.as_str(), l.runner));
                 polite_quit(l, child.pid, self.ra_port);
                 deadline = Some(Instant::now() + Duration::from_secs(l.timeout as u64));
