@@ -166,8 +166,9 @@ def test_baseline_plan_file_is_valid():
 def test_frame_upload_plans_are_valid():
     # lume-gpu 4.14 (D15): the frame upload A/B of 5.10, only through the frontend's bench switch;
     # noafbc (panfrost) only on the R36S, frame-dmabuf (RetroArch 0023) on both consoles
-    assert {"frame-dmabuf", "noafbc"} <= set(tuning.PRELOADS)
-    for console, words in (("r36s", {"frame-dmabuf", "noafbc"}), ("ga36", {"frame-dmabuf"})):
+    # the R36S has frame-dmabuf by default since 2026-12-14: its plan measures the old copy
+    assert {"frame-dmabuf", "noafbc", "frame-copy"} <= set(tuning.PRELOADS)
+    for console, words in (("r36s", {"frame-copy"}), ("ga36", {"frame-dmabuf"})):
         plan = tuning.load_plan(REPO / f"tests/device/tuning/frame-upload-{console}.toml")
         assert plan.consoles == (console,)
         assert {c.system for c in plan.cores} == {"gba", "snes", "megadrive", "nes"}

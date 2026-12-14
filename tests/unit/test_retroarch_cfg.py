@@ -363,9 +363,15 @@ def test_frontend_frame_upload_switches_only_for_the_bench(tmp_path):
     on both consoles; "noafbc" turns panfrost's AFBC off, on the R36S only (lima has none)."""
     switch = tmp_path / "bench-preload"
     clean = {"LUME_FRAME_DMABUF": "", "PAN_MESA_DEBUG": "", "LUME_BENCH_PRELOAD_FILE": str(switch)}
-    for board in ("ga36", "r36s"):
-        out, _, _ = _frontend(tmp_path, board, env_extra=clean)
-        assert "dmabuf= pandebug=\n" in out              # a normal launch: nothing
+    # a normal launch: the R36S has frame-dmabuf by default (approved 2026-12-14), the GA36 not
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)
+    assert "dmabuf= pandebug=\n" in out
+    out, _, _ = _frontend(tmp_path, "r36s", env_extra=clean)
+    assert "dmabuf=1 pandebug=\n" in out
+    # the bench's "frame-copy" measures the old upload on the R36S
+    switch.write_text("frame-copy\n")
+    out, _, _ = _frontend(tmp_path, "r36s", env_extra=clean)
+    assert "dmabuf= pandebug=\n" in out
     switch.write_text("frame-dmabuf\n")
     for board in ("ga36", "r36s"):
         out, _, _ = _frontend(tmp_path, board, env_extra=clean)
@@ -373,7 +379,7 @@ def test_frontend_frame_upload_switches_only_for_the_bench(tmp_path):
         assert "preload=\n" in out and "vkver=\n" in out  # no other bench switch with it
     switch.write_text("noafbc\n")
     out, _, _ = _frontend(tmp_path, "r36s", env_extra=clean)
-    assert "dmabuf= pandebug=noafbc\n" in out
+    assert "dmabuf=1 pandebug=noafbc\n" in out
     out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)
     assert "dmabuf= pandebug=\n" in out
 

@@ -115,7 +115,8 @@ PROCESSES = ("retroarch", "love")
 # ParaLLEl-RDP asks for; the Mali-G31's PanVK says 1.0 with the extensions it uses
 # frame-dmabuf and noafbc (lume-gpu 4.14, D15): the frame upload A/B of the RetroArch frontend,
 # frames in linear dma-buf images (RetroArch patch 0023) and panfrost without AFBC (R36S only)
-PRELOADS = ("", "mimalloc", "mesa-alt", "vk11", "frame-dmabuf", "noafbc")
+# frame-copy: the old upload on the R36S, where frame-dmabuf is the default since 2026-12-14
+PRELOADS = ("", "mimalloc", "mesa-alt", "vk11", "frame-dmabuf", "noafbc", "frame-copy")
 PRELOAD_FILE = "/run/lume/bench/preload"
 BASELINE = "baseline"
 

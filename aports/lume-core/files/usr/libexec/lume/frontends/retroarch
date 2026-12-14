@@ -385,6 +385,13 @@ if [ "$want" = frame-dmabuf ]; then
 	export LUME_FRAME_DMABUF=1
 	echo "retroarch frontend: bench frame dma-buf" >&2
 fi
+# The R36S default since 2026-12-14 (lume-gpu 4.14: the A/B passed in four 2D systems, -35 to
+# -39% video thread CPU per frame, and the user approved the picture and the menu): frames in
+# linear dma-buf images. The bench's "frame-copy" measures the old upload; the GA36 waits for
+# its own A/B.
+if [ "$BOARD" = r36s ] && [ "$want" != frame-copy ]; then
+	export LUME_FRAME_DMABUF=1
+fi
 if [ "$want" = noafbc ] && [ "$BOARD" = r36s ]; then
 	export PAN_MESA_DEBUG=noafbc
 	echo "retroarch frontend: bench panfrost without AFBC" >&2
