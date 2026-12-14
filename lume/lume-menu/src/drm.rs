@@ -623,6 +623,32 @@ pub fn show_full(fd: RawFd, d: &Display, fb: u32) -> io::Result<()> {
     Ok(())
 }
 
+/// `fb` (ours, opaque) full screen on a free overlay plane of the display's CRTC as well,
+/// through the master file `fd` (task 16.9): the next program's first frames land on the
+/// primary plane, under it, until we leave (our framebuffer removed at the exit takes the
+/// overlay off with it). Only XRGB8888: no alpha slot of the A33's backend is taken (see
+/// [`overlay_choices`]). Returns the plane, or why none took it.
+pub fn cover(fd: RawFd, d: &Display, fb: u32) -> Result<u32, String> {
+    let Some(bit) = crtcs(fd).iter().position(|&c| c == d.crtc) else { return Err(format!("CRTC {} not on the card", d.crtc)) };
+    let (w, h) = d.size();
+    let mut why = String::from("no free overlay plane");
+    for (plane, fmt) in overlay_choices(&read_planes(fd), bit as u32, None, &[]) {
+        if fmt != XRGB8888 {
+            continue;
+        }
+        match set_plane(fd, &PlaneSet { plane, crtc: d.crtc, fb, x: 0, y: 0, w, h, src_x: 0, src_y: 0 }) {
+            Ok(()) => return Ok(plane),
+            Err(e) => why = format!("plane {plane}: {e}"),
+        }
+    }
+    Err(why)
+}
+
+/// The framebuffer `plane` shows (0: off or no such plane).
+pub fn plane_fb(fd: RawFd, plane: u32) -> u32 {
+    read_planes(fd).into_iter().find(|p| p.id == plane).map_or(0, |p| p.fb_id)
+}
+
 impl Card {
     /// The first card with a connected screen (`/dev/dri/card0` to `card3`), opened as
     /// [`Card::open`] does.

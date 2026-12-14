@@ -31,6 +31,18 @@
 //! full; fail) is drawn once and nothing moves after it. Each kind gives up after a limit (none
 //! for power: the console ends).
 //!
+//! The screen only leaves with the bar full (task 16.9): when the wait ends (the task done,
+//! or the game's first frame), the bar runs from where it is to full in `FINISH_MS` (0.25 s),
+//! a frame every `FINISH_FRAME`. The next picture must not show before that:
+//!
+//! - `load`: ours is also on a free overlay plane (XRGB8888, through the master file, with the
+//!   picture itself), so the game's first frames land on the primary plane under it
+//!   (`Seen::Covered`); the screen leaves once the full bar was on the screen `FULL_SHOWN`,
+//!   and our framebuffer removed at the exit takes the overlay off. Without a free plane, as
+//!   before: the game's frame ends it at once.
+//! - `exit` and `power`: the program after waits itself (the launcher holds its first frame,
+//!   the session its power off) for the run, which starts at the time of the done write.
+//!
 //! Prints `loading ok` once the picture is on the screen (lume-ui waits for it before it
 //! exits), or `loading fail WHY`.
 
@@ -84,6 +96,9 @@ impl Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seen {
     Ours,
+    /// another program's picture on the primary plane, under ours on the overlay (the game's
+    /// first frames while the bar runs to full, task 16.9): nobody sees it yet
+    Covered,
     /// another program's picture
     Other,
     /// nothing (the CRTC off: the program before closed its card)
@@ -102,15 +117,37 @@ pub enum Next {
 /// picture is the next program's, so this one leaves; except at the end of a game while the
 /// game still runs: a game that still draws after it was asked to end keeps its picture (no
 /// fight over the screen, which would flicker), and the screen comes back when the game is
-/// gone (dark, then ours).
-pub fn next(kind: Kind, seen: Seen, owner_alive: bool) -> Next {
+/// gone (dark, then ours). The game's picture under our overlay (task 16.9) waits for the bar:
+/// this screen leaves once the full bar has been on the screen (`full`), never before.
+pub fn next(kind: Kind, seen: Seen, owner_alive: bool, full: bool) -> Next {
     match seen {
         Seen::Ours => Next::Stay,
         Seen::Dark => Next::Retake,
+        Seen::Covered if full => Next::Leave,
+        Seen::Covered => Next::Stay,
         Seen::Other if kind == Kind::Exit && owner_alive => Next::Stay,
         Seen::Other => Next::Leave,
     }
 }
+
+/// When the last run of the bar starts (task 16.9), on the uptime clock in ms; None while the
+/// wait goes on. The task ended done: from the time of that write (the program that waits for
+/// this screen, the launcher after a game or the session powering off, counts from it too).
+/// The next program's picture came under our overlay first (a game's first frame before
+/// lume-run wrote done): from now. A failed task has no run (it stops at its number).
+pub fn finish_start(p: &Progress, seen: Seen, now_ms: u64) -> Option<u64> {
+    if p.state == progress::State::Done {
+        Some((p.t * 10).min(now_ms))
+    } else if seen == Seen::Covered && p.state == progress::State::Run {
+        Some(now_ms)
+    } else {
+        None
+    }
+}
+
+/// The full bar stays on the screen at least this long before this screen leaves (a frame of
+/// the panel at 60 Hz and a little more): drawn into the buffer is not yet shown.
+const FULL_SHOWN: Duration = Duration::from_millis(20);
 
 /// A file of the task written before this screen started is another run's (the last game's
 /// `load`): only what was written from `since` (uptime, centiseconds, less a second of slack)
@@ -152,9 +189,19 @@ pub fn redraw(drawn: &loading::Lines, now: &loading::Lines, bar_w: f32) -> Redra
     }
 }
 
-/// How long the loop sleeps (an inotify event wakes it earlier): a frame of the indeterminate
-/// bar, a frame of the smooth bar while a step runs, else the next look at the screen.
-pub fn wait(lines: &loading::Lines) -> Duration {
+/// How long the loop sleeps (an inotify event wakes it earlier): during the last run of the
+/// bar (`finish_left`, task 16.9) its next frame, the last one right at its end; the full bar
+/// waiting to be seen under a covered picture, FULL_SHOWN; a frame of the indeterminate bar, a
+/// frame of the smooth bar while a step runs, else the next look at the screen.
+pub fn wait(lines: &loading::Lines, finish_left: Option<Duration>, covered: bool) -> Duration {
+    if let Some(left) = finish_left {
+        if !left.is_zero() {
+            return loading::FINISH_FRAME.min(left).max(Duration::from_millis(1));
+        }
+        if covered {
+            return FULL_SHOWN;
+        }
+    }
     if lines.fill.is_none() {
         loading::INDET_FRAME
     } else if lines.moving {
@@ -209,13 +256,19 @@ struct Holder {
     /// the owner's process group (the program on the screen when we started)
     pgid: Option<i32>,
     last_master: Option<(i32, i32)>,
+    /// put ours on an overlay plane as well (the game opening, task 16.9)
+    want_cover: bool,
+    /// the overlay plane ours is on
+    cover: Option<u32>,
 }
 
 impl Holder {
     fn look(&self) -> Seen {
+        let ours = self.buf.fb(XRGB8888);
         match drm::crtc_fb(self.card.raw(), self.display.crtc) {
             0 => Seen::Dark,
-            fb if fb == self.buf.fb(XRGB8888) => Seen::Ours,
+            fb if fb == ours => Seen::Ours,
+            _ if self.cover.is_some_and(|p| drm::plane_fb(self.card.raw(), p) == ours) => Seen::Covered,
             _ => Seen::Other,
         }
     }
@@ -230,13 +283,42 @@ impl Holder {
         let fb = self.buf.fb(XRGB8888);
         if let Some(g) = self.pgid {
             if let Ok(f) = GameFile::find(g, Some(&self.card), &mut self.last_master) {
-                return drm::show_full(f.raw(), &self.display, fb).map_err(|e| format!("SETCRTC through the owner: {e}"));
+                let r = drm::show_full(f.raw(), &self.display, fb).map_err(|e| format!("SETCRTC through the owner: {e}"));
+                if r.is_ok() {
+                    self.put_cover(f.raw());
+                }
+                return r;
             }
         }
         let Some(master) = self.card.open_master() else { return Err("another program holds the screen".into()) };
         let r = drm::show_full(master.as_raw_fd(), &self.display, fb).map_err(|e| format!("SETCRTC as the master: {e}"));
+        if r.is_ok() {
+            self.put_cover(master.as_raw_fd());
+        }
         drm::drop_master(master.as_raw_fd());
         r
+    }
+
+    /// Ours on an overlay plane too, through the master file `fd`, when this screen wants it
+    /// (task 16.9). Without a plane the screen works as before: the game's first frame ends it.
+    fn put_cover(&mut self, fd: std::os::fd::RawFd) {
+        if !self.want_cover {
+            return;
+        }
+        let fb = self.buf.fb(XRGB8888);
+        if self.cover.is_some_and(|p| drm::plane_fb(fd, p) == fb) {
+            return;
+        }
+        match drm::cover(fd, &self.display, fb) {
+            Ok(p) => {
+                self.cover = Some(p);
+                eprintln!("lume-menu: loading over plane {p}: the next picture comes under the full bar");
+            }
+            Err(e) => {
+                self.cover = None;
+                eprintln!("lume-menu: loading without an overlay ({e}): the next picture ends it at once");
+            }
+        }
     }
 }
 
@@ -287,7 +369,9 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
         Ok(b) => b,
         Err(e) => return fail(&format!("our buffer: {e}")),
     };
-    let mut h_ = Holder { buf, card, display, pgid, last_master: None };
+    // the game opening: its first frames come under ours until the bar is full (task 16.9);
+    // the launcher and the session wait for the bar themselves (exit, power)
+    let mut h_ = Holder { buf, card, display, pgid, last_master: None, want_cover: kind == Kind::Load, cover: None };
     let card_ms = started.elapsed().as_millis();
     let Some(fonts) = pending.finish() else { return fail("no font in /usr/share/lume/fonts") };
     let fonts_ms = started.elapsed().as_millis();
@@ -338,9 +422,14 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
     let mut buf = [0u8; 1024];
     let band_rows = (l.bar.y.floor().max(0.0) as usize).min(h)..(l.bytes.bottom().ceil().max(0.0) as usize).min(h);
     let fill_rows = crate::loading::bar_rows(&l, h);
+    // the last run of the bar (task 16.9) and when its full frame was drawn
+    let mut finish: Option<loading::Finish> = None;
+    let mut full_at: Option<Instant> = None;
+    let mut seen = Seen::Ours;
     loop {
+        let finish_left = finish.map(|f| f.left(progress::uptime_ms()));
         let mut p = libc::pollfd { fd: inotify.as_ref().map_or(-1, |f| f.as_raw_fd()), events: libc::POLLIN, revents: 0 };
-        let r = unsafe { libc::poll(&mut p, 1, wait(&lines).as_millis() as i32) };
+        let r = unsafe { libc::poll(&mut p, 1, wait(&lines, finish_left, seen == Seen::Covered).as_millis() as i32) };
         if r > 0 {
             // drained: which file changed does not matter, the reader looks at ours
             while unsafe { libc::read(p.fd, buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
@@ -350,9 +439,20 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
                 current = p;
             }
         }
+        seen = h_.look();
+        let now_ms = progress::uptime_ms();
+        if finish.is_none() {
+            if let Some(start) = finish_start(&current, seen, now_ms) {
+                finish = Some(loading::Finish::new(lines.fill, start));
+                eprintln!("lume-menu: loading {}: the bar runs to full ({:?})", kind.task(), seen);
+            }
+        }
         // the smooth bar by steps moves with the clock (task 16.7): a frame of the bar alone
-        // while a step runs; done is drawn full once, then nothing moves
-        let now_lines = loading::lines(&current, &lang, kind.task(), progress::uptime_cs());
+        // while a step runs; at the end, the last run to full (16.9), then nothing moves
+        let mut now_lines = loading::lines(&current, &lang, kind.task(), progress::uptime_cs());
+        if let Some(f) = finish {
+            now_lines = f.apply(now_lines, now_ms);
+        }
         let phase = loading::indet_phase(indet_since.elapsed());
         match redraw(&lines, &now_lines, l.bar.w) {
             Redraw::Nothing => {}
@@ -371,7 +471,11 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
                 mirror(&frame, band_rows.clone());
             }
         }
-        match next(kind, h_.look(), h_.owner_alive()) {
+        if full_at.is_none() && finish.is_some() && lines.fill == Some(1.0) {
+            full_at = Some(Instant::now());
+        }
+        let full = full_at.is_some_and(|t| t.elapsed() >= FULL_SHOWN);
+        match next(kind, seen, h_.owner_alive(), full) {
             Next::Stay => {}
             Next::Retake => {
                 // nothing to do when it cannot (another program holds a dark screen): the next
@@ -397,16 +501,94 @@ mod tests {
     #[test]
     fn ours_stays_dark_is_taken_again_another_picture_ends_it() {
         for k in [Kind::Load, Kind::Exit, Kind::Power] {
-            assert_eq!(next(k, Seen::Ours, true), Next::Stay);
-            assert_eq!(next(k, Seen::Dark, false), Next::Retake, "{k:?}: never a black screen while we wait");
-            assert_eq!(next(k, Seen::Other, false), Next::Leave, "{k:?}: the next program drew");
+            for full in [false, true] {
+                assert_eq!(next(k, Seen::Ours, true, full), Next::Stay);
+                assert_eq!(next(k, Seen::Dark, false, full), Next::Retake, "{k:?}: never a black screen while we wait");
+                assert_eq!(next(k, Seen::Other, false, full), Next::Leave, "{k:?}: the next program drew");
+            }
         }
-        // the game opening draws its first frame: the load screen leaves at once
-        assert_eq!(next(Kind::Load, Seen::Other, true), Next::Leave);
+        // the game opening draws its first frame with no overlay of ours: the load screen
+        // leaves at once (nothing of ours is on the screen any more)
+        assert_eq!(next(Kind::Load, Seen::Other, true, false), Next::Leave);
         // the game still draws while it ends: no fight (it would flicker); the screen is taken
         // again once the game is gone and the screen dark
-        assert_eq!(next(Kind::Exit, Seen::Other, true), Next::Stay);
-        assert_eq!(next(Kind::Exit, Seen::Dark, false), Next::Retake);
+        assert_eq!(next(Kind::Exit, Seen::Other, true, false), Next::Stay);
+        assert_eq!(next(Kind::Exit, Seen::Dark, false, false), Next::Retake);
+    }
+
+    /// Task 16.9: the game's first frame comes under our overlay; the screen stays until the
+    /// full bar has been on the screen, then leaves.
+    #[test]
+    fn a_covered_picture_waits_for_the_full_bar() {
+        assert_eq!(next(Kind::Load, Seen::Covered, false, false), Next::Stay, "never before the full bar");
+        assert_eq!(next(Kind::Load, Seen::Covered, false, true), Next::Leave);
+    }
+
+    /// Task 16.9: the last run starts at the time of the done write (the program waiting for
+    /// this screen counts from it too), or when the game's frame came under ours first; never
+    /// for a failed task; never in the future.
+    #[test]
+    fn the_last_run_starts_at_done_or_at_the_covered_picture() {
+        let mut p = Progress::steps(3, 3, "ld_l3");
+        p.t = 1_000;
+        assert_eq!(finish_start(&p, Seen::Ours, 10_500), None, "still waiting");
+        assert_eq!(finish_start(&p, Seen::Covered, 10_500), Some(10_500), "the game drew before lume-run wrote done");
+        p.state = State::Done;
+        p.t = 1_040;
+        assert_eq!(finish_start(&p, Seen::Ours, 10_500), Some(10_400), "from the write");
+        assert_eq!(finish_start(&p, Seen::Ours, 10_300), Some(10_300), "a clock behind the file: from now");
+        p.state = State::Fail;
+        assert_eq!(finish_start(&p, Seen::Covered, 10_500), None, "a failure has no run");
+    }
+
+    /// Task 16.9: the loop's turns at the end of a game opening, on a fake clock and screen:
+    /// done arrives with the bar part way, the bar runs to full in FINISH_MS at FINISH_FRAME,
+    /// the game's frame is covered all that time, and the screen leaves only after the full
+    /// bar was drawn and shown. Nothing of the next screen before the full bar.
+    #[test]
+    fn the_game_is_not_seen_before_the_full_bar() {
+        let bar_w = 384.0;
+        let mut p = Progress::steps(3, 3, "ld_l3").with_expect(300);
+        p.t = 1_000;
+        let mut drawn = loading::lines(&p, "en", "load", 1_150);
+        let before = drawn.fill.unwrap();
+        assert!(before < 1.0);
+        // lume-run writes done at the game's first frame, which lands under our overlay
+        p.state = State::Done;
+        p.t = 1_200;
+        let mut now_ms = 12_000u64;
+        let mut finish = None;
+        let mut full_at: Option<u64> = None;
+        let mut frames = 0;
+        let mut left_at = None;
+        for _ in 0..100 {
+            let seen = Seen::Covered;
+            if finish.is_none() {
+                finish = finish_start(&p, seen, now_ms).map(|s| loading::Finish::new(drawn.fill, s));
+            }
+            let f = finish.unwrap();
+            let l = f.apply(loading::lines(&p, "en", "load", now_ms / 10), now_ms);
+            if redraw(&drawn, &l, bar_w) != Redraw::Nothing {
+                assert!(l.fill >= drawn.fill, "only forward");
+                drawn = l;
+                frames += 1;
+            }
+            if full_at.is_none() && drawn.fill == Some(1.0) {
+                full_at = Some(now_ms);
+            }
+            let full = full_at.is_some_and(|t| now_ms - t >= FULL_SHOWN.as_millis() as u64);
+            if next(Kind::Load, seen, false, full) == Next::Leave {
+                left_at = Some(now_ms);
+                break;
+            }
+            assert!(drawn.fill.unwrap() < 1.0 || full_at.is_some());
+            now_ms += wait(&drawn, Some(f.left(now_ms)), true).as_millis() as u64;
+        }
+        let (full_at, left_at) = (full_at.unwrap(), left_at.unwrap());
+        assert_eq!(full_at, 12_000 + loading::FINISH_MS, "full right at the end of the run");
+        assert!(left_at >= full_at + FULL_SHOWN.as_millis() as u64, "the full bar is seen before the game");
+        assert!(left_at - 12_000 <= loading::FINISH_WAIT.as_millis() as u64, "never much longer: {} ms", left_at - 12_000);
+        assert!(frames >= 5, "the run is drawn in frames: {frames}");
     }
 
     #[test]
@@ -500,8 +682,8 @@ mod tests {
         let at = |p: &Progress, now: u64| loading::lines(p, "en", "power", now);
         let mut drawn = at(&p, 10_000);
         assert!(drawn.moving);
-        assert_eq!(wait(&drawn), loading::SMOOTH_FRAME, "10 frames a second at most");
-        assert!(wait(&drawn) >= Duration::from_millis(100));
+        assert_eq!(wait(&drawn, None, false), loading::SMOOTH_FRAME, "10 frames a second at most");
+        assert!(wait(&drawn, None, false) >= Duration::from_millis(100));
         // a turn every 100 ms: each one moves the fill (a frame of the bar alone)
         let mut frames = 0;
         for now in (10_010..=10_300).step_by(10) {
@@ -523,7 +705,12 @@ mod tests {
         let done = at(&p, 10_400);
         assert_eq!(redraw(&drawn, &done, bar_w), Redraw::Fill);
         assert_eq!((done.fill, done.moving, done.num.as_str()), (Some(1.0), false, "3/3"));
-        assert_eq!(wait(&done), LOOK);
+        assert_eq!(wait(&done, None, false), LOOK);
+        // after its last run (16.9) the full bar waits the same way, or FULL_SHOWN when the
+        // next picture is already under it
+        assert_eq!(wait(&done, Some(Duration::ZERO), false), LOOK);
+        assert_eq!(wait(&done, Some(Duration::ZERO), true), FULL_SHOWN);
+        assert_eq!(wait(&done, Some(Duration::from_millis(15)), true), Duration::from_millis(15), "the last frame right at the end");
         for now in [10_500, 11_000, 50_000] {
             assert_eq!(redraw(&done, &at(&p, now), bar_w), Redraw::Nothing, "nothing drawn after the end");
         }
@@ -535,7 +722,7 @@ mod tests {
         indet.bar = lume_core::progress::Bar::Indet;
         let il = at(&indet, 0);
         assert_eq!(redraw(&il, &il, bar_w), Redraw::Band);
-        assert_eq!(wait(&il), loading::INDET_FRAME);
+        assert_eq!(wait(&il, None, false), loading::INDET_FRAME);
     }
 
     /// The first picture before the task wrote: step 1 from when the screen started, so the
