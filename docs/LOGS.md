@@ -502,6 +502,7 @@ game card <chave> <perfil>              # perfis por jogo, só a chave
 battery <origem> warn=10 critical=5 critical_mv=3450 ir_mohm=110   # default sem linha battery
 shutdown off                            # desligamento por bateria crítica em vigor (on|off)
 charge <origem> limit=80 cap=on         # default sem linha charge
+charge_pause on                         # on: o console pausa a carga no limit (GA36); off: só o teto (R36S)
 idle default after=120                  # idle <origem> after=<s>
 scenario game                           # boot, menu, idle ou game
 current heavy                           # perfil em vigor, - se nenhum

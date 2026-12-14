@@ -2790,6 +2790,74 @@ fn drain(rd: &mut fs::File) -> String {
     s
 }
 
+/// The Energy panel (battery-tracking 6.5): each switch is one `power.conf` line and one
+/// `reload`; "Stop charging at" hides with the protection off and on a console with the cap
+/// only (the R36S); no text is cut in any language.
+#[test]
+fn energy_panel_writes_power_conf_and_hides_the_level() {
+    let c = card("energy", 1, false);
+    let (fifo, mut rd) = power_fifo(&c);
+    let state = c.root.join("power.state");
+    let conf = c.root.join("storage/system/lume/power.conf");
+    let publish = |pause: &str| {
+        fs::write(&state, format!("battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause {pause}\n")).unwrap();
+    };
+    publish("on");
+    let mut a = app(&c, FakeSystem::default());
+    a.power_fifo = fifo;
+    a.power_state = state.clone();
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    let at = a.set_rows().iter().position(|r| *r == SetRow::Energy).expect("the Energy item");
+    assert_eq!(a.set_rows()[at - 1], SetRow::Brightness, "between Brightness and System");
+    assert_eq!(a.set_rows()[at + 1], SetRow::System);
+    a.settings_focus = at - 1;
+    press(&mut a, Action::Down);
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 3, "protection, level, power off");
+    // every language, every line focused: nothing cut at 640x480 with the image's Roboto (the
+    // stand-in's 0.55 em a character is wider than Roboto on these labels; the Spanish
+    // Settings check of settings_adapters_and_language runs in both)
+    let langs: &[&str] = if std::env::var_os("LUME_FONT").is_some() { &["en", "pt", "es"] } else { &[] };
+    for &lang in langs {
+        a.settings.language = lang.into();
+        a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+        for f in [None, Some(0), Some(1), Some(2)] {
+            a.panel_focus = f;
+            let mut canvas = FakeCanvas::new(640, 480);
+            a.draw(&mut canvas);
+            assert!(canvas.clipped.is_empty(), "cut in {lang} at {f:?}: {:?}", canvas.clipped);
+        }
+    }
+    a.panel_focus = None;
+    // in: the protection off charges to 100% and the level goes away
+    press(&mut a, Action::Right);
+    assert_eq!(a.panel_focus, Some(0));
+    press(&mut a, Action::Right);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), "charge limit=100 cap=off\n");
+    assert_eq!(drain(&mut rd), "reload\n");
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 2);
+    // the automatic power off, without a card battery line: warn and critical from the state
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), "charge limit=100 cap=off\nbattery warn=10 critical=5 shutdown=on\n");
+    assert!(a.energy.shutdown);
+    // the protection back on at 80%, the focus stays on its line, then 85% on the level line
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert_eq!(a.panel_focus, Some(0));
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Right);
+    assert!(fs::read_to_string(&conf).unwrap().starts_with("charge limit=85 cap=on\n"));
+    assert_eq!(drain(&mut rd), "reload\nreload\nreload\n");
+    // a console with the cap only: no level line, even with the protection on
+    publish("off");
+    press(&mut a, Action::B);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Up);
+    assert!(a.energy.protect && !a.energy.pause);
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 2);
+}
+
 #[test]
 fn idle_dims_without_saving_and_the_first_button_is_consumed() {
     let c = card("idle", 3, false);

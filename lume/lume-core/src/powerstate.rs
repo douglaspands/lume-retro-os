@@ -87,6 +87,9 @@ pub struct PowerState {
     /// The automatic power off at the critical level (`shutdown on|off`); off when the line is
     /// missing (the service always prints it).
     pub battery_shutdown: bool,
+    /// The console can pause the charge at `charge_limit` (`charge_pause on|off`: the GA36
+    /// can, the R36S has the cap only); on when the line is missing (an older service).
+    pub charge_pause: bool,
     pub scenario: String,
     pub current_profile: String,
     pub refused: Vec<Refused>,
@@ -110,6 +113,7 @@ impl PowerState {
             charge_limit: 80,
             charge_cap: true,
             charge_origin: Origin::Default,
+            charge_pause: true,
             ..PowerState::default()
         };
         for line in text.lines() {
@@ -178,6 +182,7 @@ impl PowerState {
                     }
                 }
                 "shutdown" => st.battery_shutdown = rest == "on",
+                "charge_pause" => st.charge_pause = rest != "off",
                 "idle" => {
                     if let Some((_, tail)) = origin_split(rest) {
                         if let Some((_, v)) = pairs(&tail).into_iter().find(|(k, _)| k == "after") {
@@ -311,6 +316,13 @@ mod tests {
         let s = PowerState::parse("console ga36\n");
         assert_eq!((s.charge_limit, s.charge_cap, s.charge_origin), (80, true, Origin::Default));
         assert!(!s.battery_shutdown);
+        assert!(s.charge_pause);
+    }
+
+    #[test]
+    fn charge_pause_line() {
+        assert!(!PowerState::parse("charge_pause off\n").charge_pause);
+        assert!(PowerState::parse("charge_pause on\n").charge_pause);
     }
 
     #[test]

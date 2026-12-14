@@ -145,6 +145,9 @@ pub enum SetRow {
     SetTime,
     Volume,
     Brightness,
+    /// "Energy" (battery-tracking 6.5): Battery protection, Stop charging at, Power off at
+    /// critical battery, written to the card's `power.conf` for lume-power
+    Energy,
     System,
     /// the card's maintenance: free space, last runs, Optimize now, Check on next boot (D5)
     Card,
@@ -270,6 +273,89 @@ fn gb_text(bytes: u64, lang: &str) -> String {
     } else {
         t.replace('.', ",")
     }
+}
+
+/// The levels "Stop charging at" cycles through (the approved prototype, 6.4).
+pub const CHARGE_LEVELS: [u32; 3] = [80, 85, 90];
+
+/// The Energy panel (battery-tracking 6.5, D9): what the power service has in force.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Energy {
+    /// the charge protection (`charge cap=on`, or a pause level under 100)
+    pub protect: bool,
+    /// the pause level shown and written when the protection is on
+    pub limit: u32,
+    /// the console can pause the charge (`charge_pause`): without it "Stop charging at" hides
+    pub pause: bool,
+    /// the automatic power off at the critical level (`battery shutdown=`)
+    pub shutdown: bool,
+}
+
+impl Default for Energy {
+    /// The factory values: protection on at 80%, no automatic power off (D6, 4.1).
+    fn default() -> Energy {
+        Energy { protect: true, limit: 80, pause: true, shutdown: false }
+    }
+}
+
+impl Energy {
+    /// From the service's published state (already merged), else from the card's file, else
+    /// the factory values.
+    pub fn read(state: &std::path::Path, conf: &std::path::Path) -> Energy {
+        let level = |l: u32| if l < 100 { l } else { 80 };
+        if let Some(st) = lume_core::powerstate::PowerState::read(state) {
+            return Energy {
+                protect: st.charge_cap || st.charge_limit < 100,
+                limit: level(st.charge_limit),
+                pause: st.charge_pause,
+                shutdown: st.battery_shutdown,
+            };
+        }
+        let d = Energy::default();
+        match lume_core::powerconf::PowerConf::load(conf) {
+            Ok(c) => {
+                let limit = c.charge_limit();
+                Energy {
+                    protect: c.charge_cap().unwrap_or(true) || limit.is_some_and(|l| l < 100),
+                    limit: limit.map_or(d.limit, level),
+                    pause: d.pause,
+                    shutdown: c.battery_shutdown().unwrap_or(d.shutdown),
+                }
+            }
+            Err(_) => d,
+        }
+    }
+
+    /// The panel's lines: "Stop charging at" only with the protection on and a console that
+    /// can pause (the approved prototype hides it; the R36S has the cap only).
+    pub fn lines(&self) -> Vec<EnergyLine> {
+        let mut v = vec![EnergyLine::Protect];
+        if self.protect && self.pause {
+            v.push(EnergyLine::Level);
+        }
+        v.push(EnergyLine::Critical);
+        v
+    }
+
+    /// The level after `dir` (±1) in CHARGE_LEVELS, wrapping; a level outside the list (set by
+    /// hand in the file) goes to the nearest one on that side.
+    pub fn next_level(&self, dir: i32) -> u32 {
+        let n = CHARGE_LEVELS.len() as i32;
+        let i = match CHARGE_LEVELS.iter().position(|l| *l == self.limit) {
+            Some(i) => (i as i32 + dir).rem_euclid(n),
+            None if dir > 0 => CHARGE_LEVELS.iter().position(|l| *l > self.limit).unwrap_or(0) as i32,
+            None => CHARGE_LEVELS.iter().rposition(|l| *l < self.limit).unwrap_or(n as usize - 1) as i32,
+        };
+        CHARGE_LEVELS[i as usize]
+    }
+}
+
+/// A line of the Energy panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnergyLine {
+    Protect,
+    Level,
+    Critical,
 }
 
 /// What a menu sheet shows on its left (10.9).
@@ -541,6 +627,10 @@ pub struct App<S: SystemAdapter> {
     warned: bool,
     /// the power service's FIFO (`menu` and `idle` are written here)
     pub power_fifo: PathBuf,
+    /// the power service's published state (`/run/lume/power.state`)
+    pub power_state: PathBuf,
+    /// the Energy panel, read when its item gets the focus (6.5)
+    pub energy: Energy,
     /// Bluetooth (launcher-adjustments 7.3): the helper's client, its threads, the panel
     bt: bt::Bt,
     /// the Wi-Fi panel (6.3): its backend, the calls in flight, the lists, sheets and keyboard
@@ -666,6 +756,8 @@ impl<S: SystemAdapter> App<S> {
             warn_level: 10,
             warned: false,
             power_fifo: lume_core::power::fifo_path(),
+            power_state: lume_core::powerstate::state_path(),
+            energy: Energy::default(),
             // only a path: nothing is asked until the item is focused
             bt: bt::Bt::new(std::sync::Arc::new(lume_core::bluetooth::Client::default())),
             wifi: wifi_panel::WifiUi::new(std::sync::Arc::new(lume_core::wifi::Client::default())),
@@ -1117,6 +1209,7 @@ impl<S: SystemAdapter> App<S> {
                 }
                 let before = self.on_system_row();
                 let before_card = self.on_card_row();
+                let before_energy = self.on_energy_row();
                 let before_bt = self.bt_on_row();
                 let before_wifi = self.on_wifi_row();
                 self.input(a, repeat, now);
@@ -1139,6 +1232,10 @@ impl<S: SystemAdapter> App<S> {
                     }
                 } else {
                     self.card_info = None; // leaving the item stops the polling
+                }
+                // the Energy item got the focus: what the service has in force now
+                if self.on_energy_row() && !before_energy {
+                    self.read_energy();
                 }
                 if !self.on_system_row() {
                     self.info = None; // leaving the item stops the reading
@@ -1164,6 +1261,72 @@ impl<S: SystemAdapter> App<S> {
     /// until a code is drawn (then nothing wakes the loop).
     fn waiting_for_ssh_code(&self) -> bool {
         self.on_ssh_panel() && self.ssh_code_drawn.is_none()
+    }
+
+    fn on_energy_row(&self) -> bool {
+        self.screen == Screen::Settings && self.overlay.is_none() && self.set_rows().get(self.settings_focus) == Some(&SetRow::Energy)
+    }
+
+    /// The Energy panel's values from the service (or the card's file).
+    pub fn read_energy(&mut self) {
+        self.energy = Energy::read(&self.power_state, &self.card.join("power.conf"));
+    }
+
+    /// One change of the Energy panel: validated against the service's state, written to the
+    /// card's `power.conf` (atomic, the rest of the file kept) and `reload` to lume-power,
+    /// which applies it at once. False (a log line and a toast) when it was not written.
+    fn energy_set(&mut self, setting: &lume_core::powerconf::Setting) -> bool {
+        let path = self.card.join("power.conf");
+        let state = lume_core::powerstate::PowerState::read(&self.power_state);
+        let res = lume_core::powerconf::PowerConf::load(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|mut c| c.set(setting, state.as_ref()).map_err(|e| format!("{e:?}")).map(|_| c))
+            .and_then(|c| c.save(&path).map_err(|e| e.to_string()));
+        match res {
+            Ok(()) => {
+                lume_core::log::line("lume-ui", &format!("energy: {setting:?} saved"));
+                let _ = lume_core::power::send_to(&self.power_fifo, &lume_core::power::Message::Reload);
+                true
+            }
+            Err(e) => {
+                lume_core::log::line("lume-ui", &format!("energy: {setting:?} not saved: {e}"));
+                self.toast_key("energy_failed");
+                false
+            }
+        }
+    }
+
+    /// ◀▶ or A on the Energy line `pf`: the protection on/off (on with the level shown, off
+    /// charges to 100%), the next level, or the automatic power off on/off. No confirmation
+    /// (the approved prototype: reversible, in force at once).
+    fn energy_adjust(&mut self, pf: usize, dir: i32) {
+        use lume_core::powerconf::Setting;
+        let e = self.energy;
+        match e.lines().get(pf).copied() {
+            Some(EnergyLine::Protect) => {
+                let on = !e.protect;
+                if self.energy_set(&Setting::Charge { limit: Some(if on { e.limit } else { 100 }), cap: Some(on) }) {
+                    self.energy.protect = on;
+                }
+            }
+            Some(EnergyLine::Level) => {
+                let l = e.next_level(dir);
+                if self.energy_set(&Setting::Charge { limit: Some(l), cap: None }) {
+                    self.energy.limit = l;
+                }
+            }
+            Some(EnergyLine::Critical) => {
+                let on = !e.shutdown;
+                if self.energy_set(&Setting::Shutdown(on)) {
+                    self.energy.shutdown = on;
+                }
+            }
+            None => {}
+        }
+        // the focus stays on its line when "Stop charging at" comes or goes
+        if let Some(line) = e.lines().get(pf) {
+            self.panel_focus = self.energy.lines().iter().position(|l| l == line).or(self.panel_focus);
+        }
     }
 
     fn on_system_row(&self) -> bool {
@@ -1906,7 +2069,7 @@ impl<S: SystemAdapter> App<S> {
         if self.sys.bluetooth_present() {
             v.push(SetRow::Bluetooth);
         }
-        v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::SetTime, SetRow::Volume, SetRow::Brightness, SetRow::System, SetRow::Card, SetRow::Games]);
+        v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::SetTime, SetRow::Volume, SetRow::Brightness, SetRow::Energy, SetRow::System, SetRow::Card, SetRow::Games]);
         // the Advanced mode (8.2) brings the RetroArch item back, before its own (the last)
         if self.settings.advanced_mode {
             v.push(SetRow::RetroArch);
@@ -2102,6 +2265,8 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Theme => (0..self.themes.list().len()).map(PanelRow::Choice).collect(),
             SetRow::Volume | SetRow::Brightness => vec![PanelRow::Level],
             SetRow::Display => vec![PanelRow::Toggle, PanelRow::Toggle],
+            // Battery protection, [Stop charging at,] Power off at critical battery (6.5)
+            SetRow::Energy => self.energy.lines().iter().map(|_| PanelRow::Toggle).collect(),
             // the Wi-Fi panel (6.3) has its own lines and keys (wifi_panel.rs): one token line
             // to enter it, none without an adapter
             SetRow::Wifi if self.sys.wifi_present() => vec![PanelRow::Action],
@@ -2225,6 +2390,7 @@ impl<S: SystemAdapter> App<S> {
                 self.save_settings();
             }
             SetRow::Wifi => self.toggle_ssh(),
+            SetRow::Energy => self.energy_adjust(self.panel_focus.unwrap_or(0), dir),
             SetRow::Volume | SetRow::Brightness => {
                 let key = if row == SetRow::Volume { "volume" } else { "brightness" };
                 let cur = self.level.get(key).copied().unwrap_or(50) as i32;
@@ -3907,6 +4073,8 @@ impl<S: SystemAdapter> App<S> {
             SetRow::SetTime => (self.tr("set_time"), String::new()),
             SetRow::Volume => (self.tr("volume"), pct("volume")),
             SetRow::Brightness => (self.tr("brightness"), pct("brightness")),
+            // three switches inside, as Display
+            SetRow::Energy => (self.tr("energy"), String::new()),
             SetRow::System => (self.tr("system"), String::new()),
             SetRow::Card => (self.tr("card"), String::new()),
             SetRow::Games => (self.tr("games_item"), String::new()),
@@ -4087,6 +4255,29 @@ impl<S: SystemAdapter> App<S> {
                 }
                 // without the mark of a real time source the clock stays hidden: say why
                 note = Some(if self.clock_was_set() { ("hint_adjust", true) } else { ("clock_never", false) });
+            }
+            SetRow::Energy => {
+                // label/value lines as Display (the approved prototype, 6.4); the level only
+                // with the protection on, on a console that can pause
+                let en = self.energy;
+                let onoff = |me: &Self, on: bool| me.tr(if on { "on" } else { "off" });
+                let lines = en.lines();
+                for (i, l) in lines.iter().enumerate() {
+                    let (key, value) = match l {
+                        EnergyLine::Protect => ("bprot", onoff(self, en.protect)),
+                        EnergyLine::Level => ("blevel", format!("{}%", en.limit)),
+                        EnergyLine::Critical => ("bcrit", onoff(self, en.shutdown)),
+                    };
+                    line(self, c, y, &self.tr(key), Some(&value), pill(i, false), false, false);
+                    y += pitch;
+                }
+                // one note, the focused line's (the first two share the protection's)
+                let crit = pf.and_then(|f| lines.get(f)) == Some(&EnergyLine::Critical);
+                note = Some(match (crit, en.pause) {
+                    (true, _) => ("bcrit_note", false),
+                    (false, true) => ("bprot_note", false),
+                    (false, false) => ("bprot_note_cap", false),
+                });
             }
             SetRow::Wifi => {
                 // its own body, notes and hints (6.3, wifi_panel.rs)

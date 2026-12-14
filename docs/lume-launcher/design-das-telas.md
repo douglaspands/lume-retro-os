@@ -1184,4 +1184,10 @@ Pior caso do espanhol: "Protección de la batería" + "Desactivado" e "Apagar co
 | Aprovação do usuário | **aprovado em 2026-12-14**, com as quatro recomendações: a lista mais compacta, a linha do nível some, o nome "Energia" e sem confirmação |
 | :--- | :--- |
 
+**No Rust (6.5, 2026-12-14):**
+- As linhas do painel no launcher têm 1,05 em (16,8 px), e não 16 px. Com a Roboto real, "Desligar com bateria crítica" + "Desligado" não cabia.
+- A terceira linha passou a se chamar "Desligamento automático" / "Automatic power off" / "Apagado automático", e a nota dela começa com "Com a bateria crítica.". Em espanhol, a proteção ficou "Protección de batería".
+- No R36S, que só tem o teto (`charge_pause off`), a linha "Parar a carga em" não aparece. A nota da proteção ali diz só que o carregador para um pouco antes do cheio.
+- A lista do Rust já rola, então o espaçamento dela não mudou.
+
 Voltar: [Visão geral](visao-geral.md)

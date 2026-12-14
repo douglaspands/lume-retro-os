@@ -790,6 +790,17 @@ pw_load() {
 	else
 		PW_HEAD="$PW_HEAD${PW_NL}charge default limit=$PW_CHG_LIMIT cap=$PW_CHG_CAP"
 	fi
+	# whether this console can pause the charge (the GA36 can, the R36S has the cap only): the
+	# Energy screen shows "Stop charging at" only where it works
+	# (the files in force stay: a pause that failed at run time stays off after a reload)
+	kv=off
+	if [ -n "$PW_BAT" ] || pw_battery_find; then
+		PW_KEEP_CV=$PW_CV_F PW_KEEP_INH=$PW_INH_F
+		pw_chg_files
+		[ -z "$PW_INH_F" ] || kv=on
+		PW_CV_F=$PW_KEEP_CV PW_INH_F=$PW_KEEP_INH
+	fi
+	PW_HEAD="$PW_HEAD${PW_NL}charge_pause $kv"
 	[ "$PW_ENABLED" = 1 ] || pw_event OK "disabled: enabled 0"
 }
 
@@ -1050,6 +1061,22 @@ pw_chg_init() {
 	local k v
 	PW_CHG_INIT=1 PW_PAUSED=0 PW_CV_NOW= PW_CHG_PREV= PW_RECAL=0
 	[ -n "$PW_CHG_STATE" ] || PW_CHG_STATE=/storage/system/lume/charge-${PW_CONSOLE:-unknown}.state
+	pw_chg_files
+	PW_FULL_T= PW_CHG_IN=0
+	if [ -r "$PW_CHG_STATE" ]; then
+		while read -r k v; do
+			case $k in
+			full) ! pp_is_uint "$v" || PW_FULL_T=$v ;;
+			in_uah) ! pp_is_uint "$v" || PW_CHG_IN=$v ;;
+			esac
+		done <"$PW_CHG_STATE"
+	fi
+	# no record yet: the count starts in pw_charge, once the clock is plausible
+}
+
+# pw_chg_files: the battery's charge controls -> PW_CV_F (the cap), PW_INH_F (the pause), empty
+# when the console has none (also read by pw_load for the `charge_pause` line of power.state)
+pw_chg_files() {
 	case ${PW_BAT##*/} in
 	rk817-battery)
 		# the cap only: the RK817 has no safe charge pause. Its "charger enable" bit (bit 7
@@ -1065,16 +1092,6 @@ pw_chg_init() {
 	esac
 	[ -z "$PW_CV_F" ] || [ -e "$PW_CV_F" ] || PW_CV_F=
 	[ -z "$PW_INH_F" ] || [ -e "$PW_INH_F" ] || PW_INH_F=
-	PW_FULL_T= PW_CHG_IN=0
-	if [ -r "$PW_CHG_STATE" ]; then
-		while read -r k v; do
-			case $k in
-			full) ! pp_is_uint "$v" || PW_FULL_T=$v ;;
-			in_uah) ! pp_is_uint "$v" || PW_CHG_IN=$v ;;
-			esac
-		done <"$PW_CHG_STATE"
-	fi
-	# no record yet: the count starts in pw_charge, once the clock is plausible
 }
 
 # A clock under this (2026-01-01) is not set yet: after a battery disconnect the R36S booted in

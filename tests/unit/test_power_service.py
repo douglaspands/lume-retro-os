@@ -1513,6 +1513,16 @@ def test_the_rk817_gets_the_cap_and_never_a_pause(tmp_path, services):
     time.sleep(2.5)
     assert not any("paused" in e for e in s.events())
     assert not any("charge_behaviour" in w for w in s.writes())
+    # the Energy screen hides "Stop charging at" here (battery-tracking 6.5)
+    assert "charge_pause off" in s.state()
+
+
+def test_the_axp_publishes_that_it_can_pause(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    axp(s)
+    s.start()
+    s.wait_event("battery: charge cap 4100 mV")
+    assert "charge_pause on" in s.state()
 
 
 def test_no_pause_without_a_charger_and_the_cap_still_goes(tmp_path, services):
