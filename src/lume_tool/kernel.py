@@ -318,7 +318,7 @@ make -s O=$B kernelrelease > /out/release
 # Our own drivers and the drivers our patches change: any warning in them fails the build
 # (9.1, 9.2; the R36S panel variant is in panel-sitronix-st7703.c, patch 0010; the GA36
 # USB gadget Rx fix is in musb_gadget.c, patch 0028; the GPU use and memory in fdinfo are
-# in lima_*.c, patch 0035; the R36S charge cap and pause are in rk817_charger.c, patch 0037)
+# in lima_*.c, patch 0035; the R36S charge cap is in rk817_charger.c, patch 0037)
 OWN_DRIVER_FILES = ("panel-ga36mb-jd9366.c", "ga36mb-gamepad.c", "panel-sitronix-st7703.c",
                     "phy-rockchip-inno-dsidphy.c", "dw-mipi-dsi.c", "dw-mipi-dsi-rockchip.c",
                     "musb_gadget.c", "panel-generic-dsi.c", "lima_drv.c", "lima_gem.c",

@@ -122,22 +122,26 @@ def test_suspension_keeps_the_defconfig():
 
 
 def test_rk817_charge_controls_for_lume_power():
-    # battery-tracking D7, patch 0037: lume-power writes constant_charge_voltage_max and
-    # charge_behaviour on rk817-battery; the pause is CHRG_EN, bit 7 of PMIC_CHRG_OUT (BSP
-    # REG_FIELD(0xE4, 7, 7)), never the RK817_CHRG_EN of rk808.h (bit 6)
+    # battery-tracking D7, patch 0037: lume-power writes constant_charge_voltage_max on
+    # rk817-battery, never above the device tree's value. No charge pause: clearing bit 7 of
+    # PMIC_CHRG_OUT (the BSP's CHRG_EN) powered the R36S off on the charger (6.1, 2026-12-14),
+    # so the driver only ever SETS that bit (at probe) and has no charge_behaviour
     from lume_tool import kpatch
 
     added = "\n".join(kpatch.added_lines(kpatch.find("0037-"),
                                          "drivers/power/supply/rk817_charger.c"))
     assert "#define RK817_CHRG_OUT_EN\t\tBIT(7)" in added
     assert not re.search(r"RK817_CHRG_EN\s*[,)|;]", added)  # only named in a comment
-    for prop in ("CONSTANT_CHARGE_VOLTAGE_MAX", "CHARGE_BEHAVIOUR"):
-        assert f"case POWER_SUPPLY_PROP_{prop}:" in added, prop
-    assert "BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE)" in added
+    assert "case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX:" in added
+    assert "CHARGE_BEHAVIOUR" not in added and "charge_inhibit" not in added
+    # bit 7 is only ever set: its one write sets it, and the voltage writes leave it alone
+    assert added.count("RK817_CHRG_OUT_EN, RK817_CHRG_OUT_EN") == 1  # set once, at probe
+    assert "? 0 : RK817_CHRG_OUT_EN" not in added and "| RK817_CHRG_OUT_EN" not in added
+    assert "RK817_CHRG_VOL_SEL, vol_reg << 4" in added
     # never above the device tree's value
     assert "val->intval > charger->dt_max_chg_volt_uv" in added
     power = (REPO_ROOT / "aports/lume-power/files/usr/bin/lume-power").read_text()
-    assert "PW_INH_ON=inhibit-charge PW_INH_OFF=auto" in power
+    assert "inhibit-charge" not in power and "charge_behaviour" not in power
     assert "PW_CV_CAP=4100000" in power and "PW_CV_FULL=4200000" in power
 
 

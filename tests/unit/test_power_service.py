@@ -1447,14 +1447,15 @@ FULL_UAH = 3000000
 
 
 def rk817(s: Service, online=1, pct=66, status="Charging"):
-    """the R36S battery in place of the AXP: the counter, the cap and the pause controls"""
+    """the R36S battery in place of the AXP: the counter and the cap (no pause: its "charger
+    enable" bit powered the R36S off, battery-tracking 6.1, so the kernel has no
+    charge_behaviour)"""
     for d in ("axp20x-battery", "axp20x-usb"):
         shutil.rmtree(s.sys / "class/power_supply" / d)
     bat = s.sys / "class/power_supply/rk817-battery"
     bat.mkdir()
     for k, v in {"type": "Battery", "capacity": pct, "status": status, "charge_full": FULL_UAH,
-                 "constant_charge_voltage_max": 4200000,
-                 "charge_behaviour": "[auto] inhibit-charge"}.items():
+                 "constant_charge_voltage_max": 4200000}.items():
         (bat / k).write_text(f"{v}\n")
     chg = s.sys / "class/power_supply/rk817-charger"
     chg.mkdir()
@@ -1474,29 +1475,39 @@ def charge_events(s):
     return [e for e in s.events() if "battery:" in e]
 
 
+def axp(s: Service, pct=66, status="Charging", online=1):
+    """the GA36 battery: the cap (voltage_max) and the pause (status) of the mainline driver"""
+    (s.sys / "class/power_supply/axp20x-battery/voltage_max").write_text("4200000\n")
+    (s.sys / "class/power_supply/axp20x-usb/online").write_text(f"{online}\n")
+    s.set_battery(pct, status)
+
+
 def test_charge_cap_at_start_and_pause_with_hysteresis(tmp_path, services):
     s = services(tmp_path, conf=PROFILES, tick=1)
-    rk817(s)
+    axp(s)
     s.start()
     s.wait_event("battery: charge cap 4100 mV")
-    assert "class/power_supply/rk817-battery/constant_charge_voltage_max 4100000" in s.writes()
+    assert "class/power_supply/axp20x-battery/voltage_max 4100000" in s.writes()
     assert "charge default limit=80 cap=on" in s.state()
-    rk817_level(s, 80)
+    s.set_battery(80, "Charging")
     s.wait_event("battery: charge paused at 80%")
-    assert "class/power_supply/rk817-battery/charge_behaviour inhibit-charge" in s.writes()
-    rk817_level(s, 76, "Not charging")
+    assert "class/power_supply/axp20x-battery/status Not charging" in s.writes()
+    s.set_battery(76, "Not charging")
     time.sleep(2.5)
     assert not any("resumed" in e for e in s.events())
-    rk817_level(s, 74, "Not charging")
+    s.set_battery(74, "Not charging")
     s.wait_event("battery: charge resumed at 74%")
-    assert s.writes()[-1] == "class/power_supply/rk817-battery/charge_behaviour auto"
+    assert s.writes()[-1] == "class/power_supply/axp20x-battery/status Charging"
     assert sum("paused" in e for e in s.events()) == 1
     assert sum("cap" in e for e in s.events()) == 1  # the cap is written once
 
 
-def test_no_pause_without_a_charger_and_the_cap_still_goes(tmp_path, services):
+def test_the_rk817_gets_the_cap_and_never_a_pause(tmp_path, services):
+    # battery-tracking 6.1 (R36S, 2026-12-14): clearing the RK817's "charger enable" bit on
+    # the charger powered the console off; the R36S has the cap only, at any level
     s = services(tmp_path, conf=PROFILES, tick=1)
-    rk817(s, online=0, pct=90, status="Discharging")
+    bat = rk817(s, pct=95)
+    (bat / "charge_behaviour").write_text("[auto] inhibit-charge\n")  # even if a kernel had it
     s.start()
     s.wait_event("battery: charge cap 4100 mV")
     time.sleep(2.5)
@@ -1504,14 +1515,36 @@ def test_no_pause_without_a_charger_and_the_cap_still_goes(tmp_path, services):
     assert not any("charge_behaviour" in w for w in s.writes())
 
 
+def test_no_pause_without_a_charger_and_the_cap_still_goes(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    axp(s, pct=90, status="Discharging", online=0)
+    s.start()
+    s.wait_event("battery: charge cap 4100 mV")
+    time.sleep(2.5)
+    assert not any("paused" in e for e in s.events())
+    assert not any(w.startswith("class/power_supply/axp20x-battery/status") for w in s.writes())
+
+
 def test_unplugged_while_paused_resumes(tmp_path, services):
     s = services(tmp_path, conf=PROFILES, tick=1)
-    rk817(s, pct=85)
+    axp(s, pct=85)
     s.start()
     s.wait_event("battery: charge paused at 85%")
-    (s.sys / "class/power_supply/rk817-charger/online").write_text("0\n")
-    rk817_level(s, 84, "Discharging")
+    (s.sys / "class/power_supply/axp20x-usb/online").write_text("0\n")
+    s.set_battery(84, "Discharging")
     s.wait_event("battery: charge resumed at 84%")
+
+
+def test_the_calibration_record_is_one_per_console(tmp_path, services):
+    # the card moves between the consoles: the R36S keeps its own record
+    s = services(tmp_path, conf=PROFILES, board="r36s", tick=1)
+    del s.env["PW_CHG_STATE"]
+    rk817(s, pct=50)
+    s.start()
+    s.wait_event("battery: charge cap 4100 mV")
+    assert s.env.get("PW_CHG_STATE") is None
+    text = SERVICE.read_text()
+    assert "charge-${PW_CONSOLE:-unknown}.state" in text
 
 
 def test_full_charge_for_calibration_when_due_and_back_to_the_cap(tmp_path, services):
@@ -1531,8 +1564,9 @@ def test_full_charge_for_calibration_when_due_and_back_to_the_cap(tmp_path, serv
     # the time of the full charge is on the card
     full = int(st.read_text().split()[1])
     assert abs(full - time.time()) < 30
-    # back to the protection: 100% with the charger online pauses
-    s.wait_event("battery: charge paused at 100%")
+    # back to the protection: the cap only on the RK817, never a pause
+    time.sleep(1.5)
+    assert not any("paused" in e for e in s.events())
 
 
 def test_cycles_of_charge_put_in_make_the_calibration_due(tmp_path, services):
@@ -1576,12 +1610,12 @@ def test_protection_switched_off_on_the_card(tmp_path, services):
 
 def test_a_limit_from_the_card_and_an_invalid_one_refused(tmp_path, services):
     s = services(tmp_path, conf=PROFILES, card="charge limit=90\n", tick=1)
-    rk817(s, pct=85)
+    axp(s, pct=85)
     s.start()
     s.wait_event("battery: charge cap 4100 mV")
     time.sleep(1.5)
     assert not any("paused" in e for e in s.events())
-    rk817_level(s, 90)
+    s.set_battery(90, "Charging")
     s.wait_event("battery: charge paused at 90%")
     for bad in ("charge limit=40", "charge limit=080", "charge cap=yes", "charge turbo=1"):
         t = tmp_path / bad.replace(" ", "_").replace("=", "-")

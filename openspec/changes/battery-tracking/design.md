@@ -84,6 +84,13 @@ duas camadas:
   O bit da habilitação no RK817 é conferido no aparelho antes do patch (6.1): o cabeçalho tem
   `RK817_CHRG_EN`, mas o driver não o usa, e o lugar dele precisa de prova.
 
+**D7, revisto em 2026-12-14 (6.1): o R36S fica só com o teto.** No RK817, zerar o bit 7 do `0xe4`, o `CHRG_EN` do driver da Rockchip, desligou o console na hora, com o carregador ligado. Por isso:
+- o patch 0037 tira o `charge_behaviour`, e o bit 7 só é posto em 1, no probe;
+- o `lume-power` não pausa no R36S;
+- a camada da pausa vale só no GA36. No R36S, a proteção é o teto de 4,10 V, ligado ou desligado.
+
+O registro da recalibração é um por console (`charge-<console>.state`), porque o cartão passa de um console para o outro.
+
 **D8. A carga completa de recalibração.** Com o teto e a pausa, o medidor nunca vê o fim da carga
 e perde a referência do cheio. O celular resolve isso com uma carga completa de vez em quando.
 Aqui:

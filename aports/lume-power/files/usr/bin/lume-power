@@ -1016,14 +1016,17 @@ pw_lowbat_mark() {
 # charge without cap or pause comes every PW_RECAL_DAYS days or PW_RECAL_CYCLES cycles of charge
 # put in, so the gauge sees the end of a charge (D8); the card keeps the time of the last one and
 # the charge put in since (PW_CHG_STATE). The controls per driver (D7): rk817-battery
-# constant_charge_voltage_max and charge_behaviour (kernel patch of the R36S), axp20x-battery
-# voltage_max and status (mainline). A control the driver refuses is dropped with one event.
+# constant_charge_voltage_max only (kernel patch of the R36S; no pause, see pw_chg_init),
+# axp20x-battery voltage_max and status (mainline). A control the driver refuses is dropped
+# with one event.
 
 PW_CV_FULL=4200000
 PW_CV_CAP=4100000
 PW_RECAL_DAYS=${PW_RECAL_DAYS:-14}
 PW_RECAL_CYCLES=15
-PW_CHG_STATE=${PW_CHG_STATE:-/storage/system/lume/charge.state}
+# one record per console: the card moves between the GA36 and the R36S, and a full charge of
+# one says nothing about the other's battery (set in pw_chg_init, once the console is known)
+PW_CHG_STATE=${PW_CHG_STATE:-}
 PW_CHG_INIT=0
 
 # pw_chg_set <file> <value>: a write the service tracks itself (charge_behaviour reads back as
@@ -1046,10 +1049,13 @@ pw_chg_save() {
 pw_chg_init() {
 	local k v
 	PW_CHG_INIT=1 PW_PAUSED=0 PW_CV_NOW= PW_CHG_PREV= PW_RECAL=0
+	[ -n "$PW_CHG_STATE" ] || PW_CHG_STATE=/storage/system/lume/charge-${PW_CONSOLE:-unknown}.state
 	case ${PW_BAT##*/} in
 	rk817-battery)
-		PW_CV_F=$PW_BAT/constant_charge_voltage_max PW_INH_F=$PW_BAT/charge_behaviour
-		PW_INH_ON=inhibit-charge PW_INH_OFF=auto
+		# the cap only: the RK817 has no safe charge pause. Its "charger enable" bit (bit 7
+		# of 0xe4) powered the R36S off when cleared on the charger (battery-tracking 6.1,
+		# 2026-12-14), so the kernel exposes no charge_behaviour and nothing here pauses
+		PW_CV_F=$PW_BAT/constant_charge_voltage_max PW_INH_F=
 		;;
 	axp20x-battery)
 		PW_CV_F=$PW_BAT/voltage_max PW_INH_F=$PW_BAT/status
