@@ -1519,7 +1519,7 @@ grava nada.
 | `load` | `lume-run`, variante `<runner>/<core>` | no primeiro quadro do jogo |
 | `exit` | `lume-run` mede as etapas 1 e 2 e passa as medidas no `.exit.learn` (tmpfs, ao lado do arquivo); o `lume-ui` termina a tarefa no primeiro quadro dele (`Publisher::adopt`) e mede a 3 | no primeiro quadro do launcher |
 | `power` | `session` (`progress_learn power poweroff` ou `reboot`) | no começo da etapa 3, com as etapas 1 e 2: a 3 deixa a `ROMS` só leitura, então ela nunca é medida e a tela usa o padrão |
-| `boot` | o splash e o `bootlog` (16.7, parte 3), pelos tempos das linhas do log do kernel | depois do boot chegar ao launcher (`steptimes::record_boot`) |
+| `boot` | o `lume-ui` (16.7, parte 3), pelos tempos das marcas no log do kernel e o primeiro quadro dele (`steptimes::learn_boot`) | uma vez por boot, no primeiro quadro do launcher, numa thread (fora do caminho do boot); só num boot limpo que o splash mostrou até o launcher (ver "A barra do boot") |
 
 **Padrões de fábrica** (`steptimes::DEFAULTS`, em centésimos; uma etapa além da lista usa o último
 valor, e uma tarefa sem lista usa 200):
@@ -1562,6 +1562,36 @@ nada a mais (P-58): as etapas são as linhas que ele **já** grava no log do ker
 O teste `tests/unit/test_progress_boot.py` confere que essas linhas continuam sendo gravadas pelo
 boot, na ordem, e que nem o initramfs nem os serviços do boot chamam o progresso.
 
+**A barra do boot (tarefa 16.7, parte 3).** O splash (`lume-splash`, C estático) faz a mesma conta
+do `fill_at`: na etapa k de 4, ((k−1) + ease(x)) / 4, com x = (agora − início da etapa) / esperado.
+O início de cada etapa é o carimbo de tempo do registro da marca no `/dev/kmsg` (microssegundos
+desde o boot, o relógio do `CLOCK_MONOTONIC`); a etapa 1 conta da marca `console:` (antes dela, da
+partida do splash). Na marca seguinte a barra pula para o pedaço da etapa nova; ela nunca anda
+para trás e nunca fica cheia: o máximo é 3,95/4, e o launcher toma a tela por cima dela (não há um
+momento em que a barra cheia fizesse sentido antes de o splash sair, então ela não é desenhada).
+
+- **Esperado:** os padrões de fábrica do `boot` (`boot_default_cs` no C, iguais a
+  `steptimes::DEFAULTS`; o teste `test_the_boot_times_are_the_ones_of_steptimes_rs` confere), até
+  o splash ler as linhas `boot - <k> <cs>` do `ROMS/system/lume/step-times`. Ele lê o arquivo uma
+  vez, junto com o idioma, enquanto o initramfs tem a `ROMS` em `/roms`: a partir de
+  `boot disk at` até o `root:` (etapa 2). Na marca `ROMS mounted at` o cartão já passou para a raiz
+  nova e o splash não o alcança mais. O tempo lido vale para a etapa atual e as seguintes.
+- **Custo no caminho do boot:** enquanto o splash está na tela, o `poll` dele acorda a cada 100 ms
+  (`BAR_MS`, um timeout, sem laço ocupado); a cada acordada, um `clock_gettime`, uma `exp` e, só se
+  a ponta da barra andou pelo menos um pixel, o redesenho das colunas entre a ponta antiga e a nova
+  (alguns pixels de 12 de altura). Nenhum processo novo, nenhuma linha no log do kernel.
+- **Aprendizado:** o `lume-ui`, no primeiro quadro, guarda o `CLOCK_MONOTONIC` e chama
+  `steptimes::learn_boot` numa thread. Uma vez por boot (marca `$XDG_RUNTIME_DIR/lume/boot-steps-learned`,
+  no tmpfs), ele lê o `/dev/kmsg` e grava as quatro durações (da marca k até a k+1; a 4 até o
+  primeiro quadro) com `record_boot` (uma escrita no cartão). Não aprende quando: o `tty1` não está
+  mais em modo gráfico (`KDGETMODE`; o splash volta o `tty1` para texto quando mostra o console,
+  por R2, erro, lista de device trees ou falta de framebuffer, e sem splash, como na `vm`, ele é
+  texto); há uma linha `lume: ERROR:`, o shell de emergência ou `frontend stopped after`; o
+  `frontend started:` aparece mais de uma vez; o `lume-bootsel` mostrou a lista ou a pergunta;
+  falta alguma das quatro marcas (sem `ROMS`); ou o primeiro quadro vem mais de 120 s depois do
+  `frontend started:`. A linha `boot steps learned: ...` ou `boot steps not learned: <motivo>` vai
+  para o log do frontend.
+
 **Shell:**
 
 ```sh
@@ -1583,7 +1613,8 @@ para terminá-la, `forget()` descarta as medidas. Toda escrita de uma barra por 
 `expect=` (aprendido, ou o padrão). `Reader::new(&dir, "load").poll()` devolve `Changed` só quando
 o estado mudou (ler o arquivo de algumas centenas de bytes no tmpfs a cada quadro, ou algumas
 vezes por segundo, é o custo inteiro). Para o boot: `StepTimes::load(&steptimes::path())
-.boot_expected(k)` e `steptimes::record_boot(&path, &[cs1, cs2, cs3, cs4])`.
+.boot_expected(k)`, `steptimes::record_boot(&path, &[cs1, cs2, cs3, cs4])`,
+`steptimes::boot_durations(registros, primeiro_quadro_us)` e `steptimes::learn_boot(primeiro_quadro_us)`.
 
 ## As telas de carregamento no sistema (para quem programa; `launcher-adjustments` 5.3)
 
