@@ -269,6 +269,24 @@ recebe trabalho paralelo de dados.
   em fp16, sem compute). Valem as opções que os próprios emuladores já têm (PPSSPP, parallel-RDP),
   medidas pelo placar; nada de compute escrito pelo projeto antes de uma medição mostrar ganho.
 
+**Adendo da 4.14 (2026-12-14).** A medição mostrou o envio em outro núcleo (GA36 ~2 ms, R36S
+~3,4–3,9 ms de CPU por quadro) e, no R36S, duas passadas de fragmento por quadro. A segunda é do
+driver, não do RetroArch: o `panfrost` guarda a textura do quadro em AFBC e, como o RetroArch
+reescreve só o retângulo do core numa textura maior, cada envio passa por um staging linear e
+uma cópia na GPU (a troca para linear do driver só acontece com a textura inteira reescrita).
+Decisões:
+- **(a) camada do controlador de tela fica fora desta change.** No R36S só o plano primário do VOP
+  tem escala (overlay e cursor não), e o `lume-menu` usa os outros dois; o driver de camada do
+  RetroArch (`drm`) só usa overlay, não tem widgets nem shaders e mostra o menu pelo RGUI. Vira
+  change própria só se (b) provar que tirar o envio da GPU vale energia.
+- **(b) entra como variante desligada:** patch `0023` do RetroArch, o quadro escrito direto num
+  dma-buf linear importado como EGLImage (o caminho de EGLImage que o driver GL já tinha, agora no
+  contexto `kms`), com uma fence por buffer; liga com `LUME_FRAME_DMABUF=1` pela chave de banco
+  `frame-dmabuf`. Tira a cópia na GPU no R36S e o tiling na CPU no GA36.
+- **Braço de diagnóstico e de comparação no R36S:** `PAN_MESA_DEBUG=noafbc` (chave `noafbc`),
+  sem código, confirma a causa (uma passada por quadro) e mede o tiling na CPU contra (b).
+- O que passar no portão (5.10) entra de fábrica por console; nada muda no padrão antes disso.
+
 ### D16. Usar todos os núcleos
 Pedido do usuário em 2026-12-06. Os dois consoles têm quatro núcleos (Cortex-A7 no GA36, Cortex-A35
 no R36S), e os jogos pesados usam um só: no GA36 o PSP pesado ocupa um núcleo inteiro a 1200 MHz, e
