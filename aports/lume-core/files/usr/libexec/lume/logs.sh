@@ -189,7 +189,20 @@ log_clock() {
 	else
 		s=$((LOG_CLK_EPOCH + up - LOG_CLK_UP))
 	fi
-	s=$((s + LOG_CLK_OFF))
+	_log_civil $((s + LOG_CLK_OFF))
+}
+
+# log_stamp <epoch>: LOG_TS and LOG_HMS of a moment taken earlier (`date +%s`), in the time
+# zone in force now. For events kept before the zone was known (lume-power's early events:
+# a `date` then gave UTC, 2026-12-14).
+log_stamp() {
+	log_clock
+	_log_civil $(($1 + LOG_CLK_OFF))
+}
+
+# _log_civil <local seconds>: LOG_TS and LOG_HMS (days to civil date, no process)
+_log_civil() {
+	local s=$1 z d sec era doe yoe doy mp y m h
 	d=$((s / 86400)) sec=$((s % 86400))
 	z=$((d + 719468))
 	era=$((z / 146097))

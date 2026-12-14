@@ -665,6 +665,11 @@ FAKE_DATE="1800000000 +0000"
 log_clock 161; b=$LOG_TS
 check "clock: the base is taken again after a batch (a clock set meanwhile is seen)" \
 	'[ "$a" = 2023-11-14T22:14:19 ] && [ "$b" = 2027-01-15T08:00:00 ]'
+# an earlier moment (lume-power's early events) in the offset known now, not the one then
+FAKE_DATE="1800000600 -0300" LOG_CLK_UP=-100000
+log_stamp 1800000000
+check "clock: log_stamp writes an earlier epoch in the zone in force now" \
+	'[ "$LOG_TS" = 2027-01-15T05:00:00 ] && [ "$LOG_HMS" = 05:00:00 ]'
 # game-governor 7.3 (D20): the time zone lume-persist writes at boot is taken at the next
 # batch, over a TZ inherited from the environment; a name that is not a zone is ignored
 mkdir -p "$W/zoneinfo/Test"

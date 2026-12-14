@@ -99,6 +99,12 @@ pw_events_flush() {
 	mkdir -p "$LOGS_RAM"
 	events_file
 	while read -r t r d; do
+		# kept as epoch seconds, written in the zone known now (lume-persist sets
+		# /etc/timezone after this service starts: a `date` then gave UTC, 2026-12-14)
+		if pp_is_uint "$t"; then
+			log_stamp "$t"
+			t=$LOG_TS
+		fi
 		printf '%s %s power %s %s\n' "$t" "$n" "$r" "$d" >>"$LOGS_RAM/events.pending"
 	done <"$PW_EARLY"
 	rm -f "$PW_EARLY"
@@ -110,7 +116,7 @@ pw_event() {
 		[ ! -e "$PW_EARLY" ] || pw_events_flush
 		event power "$1" "$2"
 	else
-		printf '%s %s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S')" "$1" "$2" >>"$PW_EARLY"
+		printf '%s %s %s\n' "$(date +%s)" "$1" "$2" >>"$PW_EARLY"
 	fi
 	return 0
 }

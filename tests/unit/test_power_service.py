@@ -5,6 +5,7 @@ through its FIFO and reads the sysfs writes (PW_TRACE), the events and power.sta
 """
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -447,11 +448,15 @@ def test_events_before_logd_wait_for_the_boot_number(tmp_path, services):
     assert s.events() == []
     early = (s.run / "power.early").read_text()
     assert "FAIL image: rejected turbo" in early and "OK profile: boot -> boot" in early
+    # kept as epoch seconds: the zone is not known yet this early (it gave UTC, 2026-12-14)
+    assert all(line.split()[0].isdigit() for line in early.splitlines())
     (s.logs / "boot-n").write_text("12\n")
     s.send("menu")
     s.wait_event("profile: menu -> menu")
     lines = (s.logs / "events.pending").read_text().splitlines()
     assert all(line.split()[1] == "12" for line in lines)
+    # written in the local time of the moment, as the other events
+    assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", line.split()[0]) for line in lines)
     assert [line.split(" ", 2)[2] for line in lines][:2] == [
         "power FAIL image: rejected turbo -: unknown line turbo",
         "power OK profile: boot -> boot",
