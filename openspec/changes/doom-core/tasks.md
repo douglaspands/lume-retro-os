@@ -170,7 +170,7 @@ Janelas de aparelho:
   - `doom-quick-close` passou 30 de 30: fechar com 5 s e com 10 s de jogo, três vezes cada, todas com `exit=0`. A falha da 4.6 é só do GA36: lá, o fechamento com 9 s ainda terminou em `sig9`, mesmo no build `20261213-231606`.) R36S no cabo (sem o usuário): o mesmo da 4.1 no R36S, já com as opções da 4.4, mais o roteiro de idioma da 4.5. Verificação: os roteiros passando e as métricas anotadas aqui.
 - [ ] 4.3 (GA36 **completo**: em 2026-12-13 o usuário aprovou os dois analógicos e a velocidade no build `20261213-231606`; em 2026-12-14, no build `20261214-094057`, "doom testado e todos os itens conferidos, estão ok", com som, save state e os textos em português e espanhol. Falta o R36S) J1 com o usuário: alguns minutos de jogo em cada console, com som, controles (andar, atirar, trocar de arma, abrir portas, menu do jogo) e save state pelo menu do Lume, e a leitura dos textos em português e em espanhol. Verificação: impressões do usuário anotadas aqui; problema encontrado vira tarefa desta change, e um texto que soe mal vira correção na tradução da 2.4.
 
-- [ ] 4.7 Filtro na imagem do Doom (pedido do usuário, 2026-12-14: "esconder um pouco os quadradinhos").
+- [x] 4.7 Filtro na imagem do Doom (pedido do usuário, 2026-12-14: "esconder um pouco os quadradinhos").
   - Medido no GA36, boot 373, 60 s de demonstração cada.
     - Sem filtro: 60,2 FPS, CPU com média de 1061 MHz, núcleo mais ocupado a 42%.
     - Filtro linear do motor em paredes e pisos (`filter_wall`/`filter_floor` 2 no `prboom.cfg`): 58,0 FPS de média, 53,2 no pior momento, CPU presa em 1200 MHz, núcleo a 74%. O som piorou (o usuário ouviu). **Recusado no GA36**; os arquivos do cartão voltaram ao original.
@@ -178,7 +178,7 @@ Janelas de aparelho:
   - Mandado ao GA36 a quente (`lume-retroarch-cfg` r26, até o reboot).
   - FXAA e outros shaders ficam para a sessão dos shaders (P-89: no GA36 o `lima` não aguentou nem o shader do GBA).
 
-  Verificação: o usuário olha o Doom com o bilinear e aprova ou recusa.
+  Verificação: o usuário olha o Doom com o bilinear e aprova ou recusa. **Aprovado em 2026-12-14** no GA36, build `20261214-104930`: "está ótimo o doom".
 - [ ] 4.8 Um core só na imagem (pedido do usuário, 2026-12-14: "eu quero apenas 1 core no console, o melhor dos 3"; "se no GA36 funcionar, no R36S também vai com folga").
   - A/B no GA36: `tests/device/tuning/doom-cores.toml`, com o `prboom_lume` (padrão) contra o `prboom` e o `prboom_lto_lume`. O LTO não está na imagem: o `.so` r6 foi copiado para a camada em RAM do GA36, com o sha256 conferido. São 4 jogos, A, B, A, 30 s de aquecimento e 60 s de medida.
   - **Resultado (GA36, boot 373, 27 min, `docs/tuning/ga36.md`).** Os três rodam na velocidade cheia nos 4 jogos (99,7 a 100,4%), então decide o clock médio:
