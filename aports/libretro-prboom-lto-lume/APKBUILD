@@ -18,7 +18,9 @@
 # engine's own texts and setup menus, a Latin-1 font with the base letter where the wad has no
 # accented glyph, and the pad's select/back buttons answer the yes/no prompts); 0002 the
 # two-stick "Gamepad Modern" layout of the Lume (R1 fires, R2 uses, L1 runs, L2 next weapon,
-# no quick load or save on the shoulders).
+# no quick load or save on the shoulders), kept when the frontend sets it before the game loads,
+# full walking speed at 3/4 of the left stick's tilt and the right stick turning 1.5x faster;
+# 0003 always run by default (the user found the sticks slow), L1 walks while held.
 pkgname=libretro-prboom-lto-lume
 pkgver=0_git20261213
 pkgrel=1
@@ -29,7 +31,7 @@ arch="armv7 aarch64"
 license="GPL-2.0-or-later"
 makedepends="linux-headers libretro-core-info binutils"
 replaces="libretro-prboom libretro-prboom-lume"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/libretro-prboom/archive/$_commit.tar.gz 0001-lume-language.patch 0002-lume-gamepad.patch language.txt"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/libretro-prboom/archive/$_commit.tar.gz 0001-lume-language.patch 0002-lume-gamepad.patch 0003-lume-autorun.patch language.txt"
 builddir="$srcdir/libretro-prboom-$_commit"
 options="!check" # the upstream tests need an IWAD
 
@@ -108,6 +110,7 @@ package() {
 sha512sums="
 c5c0f56de8320c316161b9676383450dbda33ccbd06484a84228c79f39f6fb1320d44fed3475aa55b99b3e1aa5e5f8641cfb886e3638e5a82e091c1dba49995a  libretro-prboom-lto-lume-ab781e69a8bdb1e8b086df960b09a786f69850f1.tar.gz
 e89347f272965e4d3f661278dd3991ed66d4086e2cf89f3db7a51107e7dad9bca2b6d472560e21dbddf8e335e0a79d67c05555da917c4e6e32138b028926e5ba  0001-lume-language.patch
-f257e0f938f7e1e81140ca7df86dc8d1b8ac9ef60dcbee74186159e2f319f9191d28a74e5dc0e279879cde860793e824063ddaef465c138229ac2930e31be1c1  0002-lume-gamepad.patch
+17d045cbff8d2dd29e25d693beb02b77bfad4cf2db63bccc2fb0f808a079114bca6589693e28f42dd127b7186a05829da5c4fbe3ba43ee32d69bc4abb8d73ac4  0002-lume-gamepad.patch
+f083987a0948e0c0497683c01ea008584e3f83e963cb07c2750d7b00c928cab522623043873010fea4ac7d637b4d8fb65ab04db342abbd9cbaf655ab35bdb801  0003-lume-autorun.patch
 2e92a82a18d436d13423968ad6e123e004d643a2ea64cf7ec8d516def6bf0bd94128b173620a70e9bb54be28fb13b61f002331116eed3e7adb7f6a68ece8bf55  language.txt
 "

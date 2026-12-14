@@ -17,7 +17,7 @@ from lume_tool.paths import REPO_ROOT
 
 APORT = REPO_ROOT / "aports/libretro-prboom"
 LANGUAGE = APORT / "language.txt"
-PATCHES = ["0001-lume-language.patch", "0002-lume-gamepad.patch"]
+PATCHES = ["0001-lume-language.patch", "0002-lume-gamepad.patch", "0003-lume-autorun.patch"]
 SECTIONS = ("ptb", "es")
 
 # never on screen in a game (startup log) or kept in English on purpose: the letters of the

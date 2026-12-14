@@ -89,7 +89,14 @@ Janelas de aparelho:
   - o R1 atirou três vezes (munição de 50 para 47);
   - o `open-close-doom` passou 10 de 10 conferindo o remap carregado.
 
-  A linha `Lume: pad 1 device` do `I_Init` sai antes de o remap valer e mostra "classic". Ela vai para o `retro_set_controller_port_device` no próximo build do core.
+  A linha `Lume: pad 1 device` do `I_Init` saía antes de o remap valer e mostrava "classic". Ela foi para o `retro_set_controller_port_device`, e o `open-close-doom` confere `Lume: pad 1 device 773`.
+
+  **Velocidade dos analógicos** (o usuário no mesmo dia: "a movimentação é devagar"):
+  - `0003-lume-autorun.patch` liga o "correr sempre" de fábrica. O `prboom.cfg` dos jogos guarda a linha comentada, então o padrão novo vale sem tocar nos arquivos do usuário. Segurar L1 anda devagar.
+  - O analógico esquerdo dá a velocidade cheia com 3/4 da inclinação, porque os analógicos pequenos não chegam ao fim do curso.
+  - O direito gira 1,5 vez mais rápido (192 em vez de 128).
+  - O motor não passa da velocidade de correr sem mudar a física do jogo, o que ficou de fora.
+  - Builds GA36 `20261213-231606` e R36S `20261213-231946` no cartão, GA36 boot 366, `open-close-doom` 10 de 10. A sensação de velocidade fica para o usuário.
 
   Verificação: o core com os patches compila sem erro no `lume-builder` do x86_64; `tests/prboom/run_language_test.sh` passou 25 de 25, cobrindo as ordens de resolução, a seção de outro idioma descartada, um WAD sem seção igual ao de antes, o WAD vencendo o arquivo do Lume, o arquivo não lido em inglês, o UTF-8 com e sem desenho na fonte, e o arquivo real do repositório lido pelo scanner do motor; `lume cores-lume` só mudou os aports do PrBoom.) Patch de idioma no motor (D9, D10, D11, D12): `aports/libretro-prboom/0001-lume-language.patch` no `source=` do aport, com o sha512 no APKBUILD e o `pkgrel` subido; o `lume cores-lume` leva o patch aos `_lume`. O patch, em funções novas para tocar pouco no upstream:
   - lê o `LANG` uma vez ao carregar o jogo (`pt*` vira `ptb`, `es*` vira `esm`, o resto `enu`) e escreve o idioma escolhido no log do core;

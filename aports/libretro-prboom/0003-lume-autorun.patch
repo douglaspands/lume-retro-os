@@ -1,0 +1,15 @@
+diff --git a/src/m_misc.c c/src/m_misc.c
+index 5a453bd..e4af532 100644
+--- a/src/m_misc.c
++++ c/src/m_misc.c
+@@ -270,7 +270,9 @@ default_t defaults[] =
+    def_bool,ss_stat, NULL, NULL}, // disables doubled card and skull key display on status bar
+   {"show_messages",{&showMessages, NULL},{1, NULL},0,1,
+    def_bool,ss_none, NULL, NULL}, // enables message display
+-  {"autorun",{&autorun, NULL},{0, NULL},0,1,  // killough 3/6/98: preserve autorun across games
++  /* Lume (doom-core, the user, 2026-12-13: the sticks felt slow): always run by default,
++   * walking and turning at the speed Doom is usually played; L1 walks while held */
++  {"autorun",{&autorun, NULL},{1, NULL},0,1,  // killough 3/6/98: preserve autorun across games
+    def_bool,ss_none, NULL, NULL},
+ 
+   {"Compatibility settings",{NULL},{0},UL,UL,def_none,ss_none, NULL, NULL},

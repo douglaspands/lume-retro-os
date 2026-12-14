@@ -1,8 +1,19 @@
 diff --git a/libretro/libretro.c c/libretro/libretro.c
-index c9f479c..ca25daf 100644
+index c9f479c..6e43a38 100644
 --- a/libretro/libretro.c
 +++ c/libretro/libretro.c
-@@ -296,6 +296,10 @@ static gamepad_layout_t gp_classic = { // Based on PS1 Doom Port!
+@@ -234,7 +234,9 @@ int     prboom_mmap_wads = 0;
+ // This is scaled by in-game 'mouse sensitivity' option, so just choose a value
+ // that has acceptable performance at the default sensitivity value
+ // (i.e. user can easily change mouse speed, so absolute value here is not critical)
+-#define ANALOG_MOUSE_SPEED 128
++/* Lume (the user, 2026-12-13: the sticks felt slow): the right stick turns 1.5 times faster
++ * than upstream's 128 */
++#define ANALOG_MOUSE_SPEED 192
+ /* Default deadzone: 15% */
+ static int analog_deadzone = (int)(0.15f * ANALOG_RANGE);
+ 
+@@ -296,6 +298,10 @@ static gamepad_layout_t gp_classic = { // Based on PS1 Doom Port!
  	16,
  };
  
@@ -13,7 +24,7 @@ index c9f479c..ca25daf 100644
  static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collection
  	{
  		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,   "D-Pad Left" },
-@@ -306,10 +310,10 @@ static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collectio
+@@ -306,10 +312,10 @@ static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collectio
  		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,      "Next Weapon" },
  		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,      "Previous Weapon" },
  		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,      "Use" },
@@ -28,7 +39,7 @@ index c9f479c..ca25daf 100644
  		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3,     "Toggle Run" },
  		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3,     "180 Turn" },
  		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Show/Hide Map" },
-@@ -330,10 +334,10 @@ static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collectio
+@@ -330,10 +336,10 @@ static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collectio
  		{ &key_map_right,       &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_RIGHT
  		{ &key_weaponcycleup,   &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_A
  		{ &key_weaponcycledown, &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_X
@@ -43,7 +54,38 @@ index c9f479c..ca25daf 100644
  		{ &key_autorun,         &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_L3
  		{ &key_reverse,         &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_R3
  	},
-@@ -3702,7 +3706,13 @@ process_input(void)
+@@ -1224,6 +1230,9 @@ void retro_set_environment(retro_environment_t cb)
+ 
+ void retro_set_controller_port_device(unsigned port, unsigned device)
+ {
++	/* Lume: the device the frontend gives each port (the two-stick layout is 773,
++	 * from the factory core remap), for the device proofs */
++	lprintf(LO_INFO, "Lume: pad %u device %u\n", port + 1, device);
+ 	if (port)
+ 		return;
+ 
+@@ -3535,7 +3544,10 @@ static void process_gamepad_left_analog(void)
+    if (tic_vars.frac < FRACUNIT)
+       return;
+    // Increase range on menu
+-   analog_range = (menuactive)? ANALOG_RANGE*8 : ANALOG_RANGE;
++   /* Lume (the user, 2026-12-13: the sticks felt slow): in the game the full speed comes at
++    * 3/4 of the tilt, since the small sticks of the handhelds seldom reach the end of their
++    * range; the amplitude is capped at the PWM period below */
++   analog_range = (menuactive)? ANALOG_RANGE*8 : ANALOG_RANGE*3/4;
+ 
+    lsx = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
+    lsy = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
+@@ -3564,6 +3576,8 @@ static void process_gamepad_left_analog(void)
+    {
+       event_t event = {0};
+ 
++      if (analog_l_amplitude[i] > pwm_period)
++         analog_l_amplitude[i] = pwm_period;
+       new_input_analog_l[i] = synthetic_pwm(analog_l_amplitude[i], &analog_l_modulation_state[i]);
+ 
+       if(new_input_analog_l[i] && !old_input_analog_l[i])
+@@ -3702,7 +3716,13 @@ process_input(void)
              process_gamepad_buttons(ret, gp->num_buttons, gp->action_lut);
           }
  			process_gamepad_left_analog();
@@ -58,7 +100,7 @@ index c9f479c..ca25daf 100644
  			break;
        case RETRO_DEVICE_KEYBOARD:
           {
-@@ -4425,8 +4435,15 @@ void I_Init(void)
+@@ -4425,8 +4445,12 @@ void I_Init(void)
     if (!nomusicparm)
       I_InitMusic();
  
@@ -69,9 +111,6 @@ index c9f479c..ca25daf 100644
 -      doom_devices[i] = RETRO_DEVICE_JOYPAD;
 +      if (!doom_devices[i])
 +         doom_devices[i] = RETRO_DEVICE_JOYPAD;
-+   lprintf(LO_INFO, "Lume: pad 1 device %u (%s)\n", doom_devices[0],
-+           doom_devices[0] == RETROPAD_MODERN ? "modern" :
-+           doom_devices[0] == RETROPAD_CLASSIC ? "classic" : "other");
  
     R_InitInterpolation();
  }
