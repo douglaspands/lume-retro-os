@@ -5,8 +5,9 @@
 //!
 //! - [`text`]: the `ld_*` texts of the prototype (and `off1`, `reboot1`) in en, pt and es; the
 //!   progress files carry only these keys (progress.rs).
-//! - [`lines`]: a [`Progress`] as the bar's fill and the three lines under it (the step, the
-//!   number, the bytes).
+//! - [`lines`]: a [`Progress`] at a given uptime as the bar's fill and the three lines under it
+//!   (the step, the number, the bytes); a running bar by steps fills smoothly and is redrawn
+//!   every [`SMOOTH_FRAME`] (task 16.7).
 //! - [`layout`]: the rectangles of each screen at any size, from the prototype's CSS (1 em =
 //!   16 px at 640x480; the block centred). The same numbers for every drawer: lume-ui's Canvas
 //!   (the long tasks), lume-menu's software painter (the screens between programs) and the boot
@@ -96,6 +97,9 @@ pub const LONG_TASKS: [&str; 5] = ["fsck", "trim", "index", "push", "migrate"];
 pub struct Lines {
     /// the filled share of the bar (0 to 1); None for the indeterminate bar
     pub fill: Option<f32>,
+    /// the fill moves with the clock (a running bar by steps, task 16.7): the drawer redraws
+    /// the bar every [`SMOOTH_FRAME`] while it shows, even when the file did not change
+    pub moving: bool,
     /// the step, at the left (muted)
     pub text: String,
     /// at the right (fg): `2/3` for a named step, `50%` by bytes, empty otherwise
@@ -129,40 +133,51 @@ pub fn size_text(bytes: u64, lang: &str) -> String {
     }
 }
 
-/// The bar and its lines for `p` in `lang` (the prototype's `model()`).
-pub fn lines(p: &Progress, lang: &str) -> Lines {
+/// How often a drawer redraws a moving bar by steps ([`Lines::moving`], task 16.7): 10 frames a
+/// second, enough for a bar that slows down as it goes, little for the CPU and the battery.
+pub const SMOOTH_FRAME: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The bar and its lines for `p` of the task `task` in `lang` at the uptime `now_cs`
+/// ([`crate::progress::uptime_cs`]; the prototype's `model()`). A running bar by steps fills
+/// smoothly ([`Progress::fill_at`], task 16.7): from (k-1)/n towards k/n at the step's
+/// expected pace, full only at done; the number stays `k/n`.
+pub fn lines(p: &Progress, lang: &str, task: &str, now_cs: u64) -> Lines {
     let t = |k: &str| text(lang, k);
     let counted = |unit: &str| format!("{} {} {} {}", t(unit), p.step, t("ld_of"), p.total);
     let label = match &p.label {
         Label::Step(k) => t(k),
         Label::Unit(u) => counted(u),
     };
-    let fill = p.fraction().map(|f| f.clamp(0.0, 1.0));
+    let fill = p.fill_at(task, now_cs).map(|f| f.clamp(0.0, 1.0));
     match p.bar {
         Bar::Steps => {
             let num = match &p.label {
                 Label::Step(_) => format!("{}/{}", p.step, p.total),
                 Label::Unit(_) => String::new(),
             };
-            Lines { fill, text: label, num, bytes: String::new() }
+            let moving = p.state == State::Run && p.total > 0;
+            Lines { fill, moving, text: label, num, bytes: String::new() }
         }
         Bar::Bytes => {
             let pct = (fill.unwrap_or(0.0) * 100.0).round() as u32;
             let done = if p.state == State::Done { p.bytes_total } else { p.bytes };
-            Lines { fill, text: label, num: format!("{pct}%"), bytes: format!("{} {} {}", size_text(done, lang), t("ld_of"), size_text(p.bytes_total, lang)) }
+            Lines { fill, moving: false, text: label, num: format!("{pct}%"), bytes: format!("{} {} {}", size_text(done, lang), t("ld_of"), size_text(p.bytes_total, lang)) }
         }
-        Bar::Indet => Lines { fill: if p.state == State::Done { Some(1.0) } else { None }, text: label, num: String::new(), bytes: String::new() },
+        Bar::Indet => Lines { fill: if p.state == State::Done { Some(1.0) } else { None }, moving: false, text: label, num: String::new(), bytes: String::new() },
     }
 }
 
-/// The first step of a screen before its file exists (the drawer starts before the task).
-pub fn first(task: &str) -> Progress {
-    match task {
+/// The first step of a screen before its file exists (the drawer starts before the task),
+/// started at the uptime `since_cs` (when the drawer started: the step's time runs from there).
+pub fn first(task: &str, since_cs: u64) -> Progress {
+    let mut p = match task {
         "load" => Progress::steps(1, 3, "ld_l1"),
         "exit" => Progress::steps(1, 3, "ld_e1"),
         "power" => Progress::steps(1, 3, "ld_p1"),
         _ => Progress::steps(1, 4, "ld_b1"),
-    }
+    };
+    p.t = since_cs;
+    p
 }
 
 // ---- the screens and their layout ----
@@ -645,44 +660,65 @@ mod tests {
         assert!(close(top, 720.0 - bottom), "centred: {top} / {}", 720.0 - bottom);
     }
 
+    fn near(a: Option<f32>, b: f32) -> bool {
+        a.is_some_and(|a| (a - b).abs() < 1e-3)
+    }
+
     #[test]
     fn steps_fill_by_the_steps_done_and_name_the_current_one() {
-        let l = lines(&Progress::steps(2, 3, "ld_e2"), "pt");
-        assert_eq!(l, Lines { fill: Some(2.0 / 3.0), text: "Gravando no cartão".into(), num: "2/3".into(), bytes: String::new() });
+        // step 2 of 3 started at 1000: the bar at 1/3, the number 2/3
+        let mut p = Progress::steps(2, 3, "ld_e2").with_expect(200);
+        p.t = 1000;
+        let l = lines(&p, "pt", "exit", 1000);
+        assert_eq!(l, Lines { fill: Some(1.0 / 3.0), moving: true, text: "Gravando no cartão".into(), num: "2/3".into(), bytes: String::new() });
         let mut done = Progress::steps(3, 3, "ld_l3");
         done.state = State::Done;
-        assert_eq!(lines(&done, "en").fill, Some(1.0));
+        let l = lines(&done, "en", "load", 0);
+        assert_eq!((l.fill, l.moving), (Some(1.0), false), "done: full and still");
         // a counted unit: "Partition 2 of 3", no number at the right
         let mut fsck = Progress::steps(2, 3, "ld_part");
         fsck.label = Label::Unit("ld_part".into());
-        let l = lines(&fsck, "pt");
+        let l = lines(&fsck, "pt", "fsck", 0);
         assert_eq!((l.text.as_str(), l.num.as_str()), ("Partição 2 de 3", ""));
         let mut index = Progress::steps(5, 18, "x");
         index.label = Label::Unit("ld_folder".into());
-        assert_eq!(lines(&index, "es").text, "Carpeta 5 de 18");
+        assert_eq!(lines(&index, "es", "index", 0).text, "Carpeta 5 de 18");
     }
 
     /// Task 16.4 (the user read "0/3" on the GA36): the screen of a game opening, from the
     /// first picture (before lume-run writes anything) to the first frame, is never "0/3":
-    /// the number is the current step k/3. Task 16.6 (the user on the GA36, 2026-12-12: the
-    /// bar one step behind the number reads wrong, 3/3 must be full): the bar fills k/3.
+    /// the number is the current step k/3. Task 16.7 (smooth progress, 2026-12-14; it replaces
+    /// 16.6's bar at the number): during step k the bar goes from (k-1)/3 towards k/3 at the
+    /// step's expected pace and is full only at done.
     #[test]
-    fn the_load_screen_counts_from_1_of_3_with_the_bar_at_the_number() {
-        let first = lines(&first("load"), "pt");
-        assert_eq!((first.num.as_str(), first.fill, first.text.as_str()), ("1/3", Some(1.0 / 3.0), "Abrindo o emulador"));
+    fn the_load_screen_counts_from_1_of_3_and_fills_smoothly() {
+        let l = lines(&first("load", 500), "pt", "load", 500);
+        assert_eq!((l.num.as_str(), l.fill, l.text.as_str(), l.moving), ("1/3", Some(0.0), "Abrindo o emulador", true));
         for k in 1..=3u32 {
             let key = format!("ld_l{k}");
+            let mut p = Progress::steps(k, 3, &key).with_expect(300);
+            p.t = 1000;
+            let base = (k - 1) as f32;
             for lang in ["en", "pt", "es"] {
-                let l = lines(&Progress::steps(k, 3, &key), lang);
-                assert_eq!(l.num, format!("{k}/3"), "{lang}");
-                assert_eq!(l.fill, Some(k as f32 / 3.0), "{lang}");
-                assert!(!l.num.starts_with('0'));
+                let at = |now| lines(&p, lang, "load", now);
+                assert_eq!(at(1000).num, format!("{k}/3"), "{lang}");
+                assert!(!at(1000).num.starts_with('0'));
+                assert!(near(at(1000).fill, base / 3.0), "{lang}: the start of step {k}: the steps before");
+                assert!(near(at(1150).fill, (base + crate::progress::ease(0.5)) / 3.0), "{lang}: the middle");
+                assert!(near(at(1300).fill, (base + 0.8214) / 3.0), "{lang}: the expected time");
+                assert!(at(100_000).fill.unwrap() < (base + 1.0) / 3.0, "{lang}: past it, never the step's end");
+                assert!(at(100_000).fill.unwrap() > at(1300).fill.unwrap(), "{lang}: still forward past the expected time");
+                assert_eq!(at(100_000).num, format!("{k}/3"), "the number does not move");
             }
         }
         let mut done = Progress::steps(3, 3, "ld_l3");
         done.state = State::Done;
-        let l = lines(&done, "en");
-        assert_eq!((l.num.as_str(), l.fill), ("3/3", Some(1.0)));
+        let l = lines(&done, "en", "load", 0);
+        assert_eq!((l.num.as_str(), l.fill, l.moving), ("3/3", Some(1.0), false));
+        // a failed task stops moving
+        let mut fail = Progress::steps(2, 3, "ld_l2");
+        fail.state = State::Fail;
+        assert!(!lines(&fail, "en", "load", 0).moving);
     }
 
     #[test]
@@ -691,11 +727,11 @@ mod tests {
         p.bar = Bar::Bytes;
         p.bytes = 216_000_000;
         p.bytes_total = 432_000_000;
-        let l = lines(&p, "pt");
-        assert_eq!((l.fill, l.num.as_str(), l.bytes.as_str(), l.text.as_str()), (Some(0.5), "50%", "216 MB de 432 MB", "Recebendo os arquivos"));
+        let l = lines(&p, "pt", "push", 0);
+        assert_eq!((l.fill, l.num.as_str(), l.bytes.as_str(), l.text.as_str(), l.moving), (Some(0.5), "50%", "216 MB de 432 MB", "Recebendo os arquivos", false));
         p.bytes = 4_100_000;
-        assert_eq!(lines(&p, "pt").bytes, "4,1 MB de 432 MB");
-        assert_eq!(lines(&p, "en").bytes, "4.1 MB of 432 MB");
+        assert_eq!(lines(&p, "pt", "push", 0).bytes, "4,1 MB de 432 MB");
+        assert_eq!(lines(&p, "en", "push", 0).bytes, "4.1 MB of 432 MB");
         assert_eq!(size_text(12_345_000_000, "en"), "12,345 MB");
         assert_eq!(size_text(12_345_000_000, "es"), "12.345 MB");
         assert_eq!(size_text(1_234_000_000, "pt"), "1234 MB");
@@ -707,12 +743,12 @@ mod tests {
         p.bar = Bar::Indet;
         p.total = 0;
         p.step = 0;
-        let l = lines(&p, "pt");
-        assert_eq!((l.fill, l.text.as_str(), l.num.as_str()), (None, "Aguarde…", ""));
+        let l = lines(&p, "pt", "trim", 0);
+        assert_eq!((l.fill, l.text.as_str(), l.num.as_str(), l.moving), (None, "Aguarde…", "", false));
         p.label = Label::Unit("ld_part".into());
         p.step = 1;
         p.total = 1;
-        assert_eq!(lines(&p, "en").text, "Partition 1 of 1");
+        assert_eq!(lines(&p, "en", "fsck", 0).text, "Partition 1 of 1");
         // the segment runs from out of the bar on the left to out of it on the right
         let bar = Area { x: 128.0, y: 0.0, w: 384.0, h: 12.0 };
         assert_eq!(indet_segment(bar, 0.0), None);

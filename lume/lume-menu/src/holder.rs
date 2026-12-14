@@ -22,9 +22,14 @@
 //! The framebuffer stays on the screen after the program that held it ends, because it is
 //! ours, and it stays until another program puts its own picture there: then this one leaves
 //! (and frees its buffer). `exit` waits instead while the game still draws after it was asked
-//! to end, and takes the screen again once the game is gone. A new step is drawn into the same buffer, in place: nothing else is drawn, and the
+//! to end, and takes the screen again once the game is gone. A new step is drawn into the same
+//! buffer, in place (the band of the bar and its lines): nothing else is drawn, and the
 //! process sleeps on an inotify watch of the progress folder and a look at the screen every
-//! `LOOK` (an ioctl). Each kind gives up after a limit (none for power: the console ends).
+//! `LOOK` (an ioctl). While a step runs the bar fills smoothly with the clock (task 16.7):
+//! each turn, at most every `SMOOTH_FRAME` (10 a second), the bar's rows alone are drawn
+//! again when the fill moved a quarter pixel or more ([`redraw`]); a state that ended (done,
+//! full; fail) is drawn once and nothing moves after it. Each kind gives up after a limit (none
+//! for power: the console ends).
 //!
 //! Prints `loading ok` once the picture is on the screen (lume-ui waits for it before it
 //! exits), or `loading fail WHY`.
@@ -117,13 +122,57 @@ pub fn fresh(p: &Progress, since_cs: u64) -> bool {
 /// How often the screen is looked at.
 const LOOK: Duration = Duration::from_millis(100);
 
+/// What one turn of the loop draws, from the lines on the screen (`drawn`) and the lines of now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Redraw {
+    Nothing,
+    /// only the bar: a frame of the smooth bar by steps (task 16.7), the texts the same
+    Fill,
+    /// the bar and the lines under it: a new step, a new state, or a frame of the
+    /// indeterminate bar
+    Band,
+}
+
+/// The fill's end on the screen, in quarter pixels of a bar `bar_w` wide: a smaller move is
+/// not drawn (a slow step does not cost a frame every turn).
+fn fill_q(fill: Option<f32>, bar_w: f32) -> Option<i64> {
+    fill.map(|f| (f * bar_w * 4.0).round() as i64)
+}
+
+/// What to draw now: the texts changed or the bar is indeterminate, the band; only the fill
+/// moved by a quarter pixel or more, the bar; else nothing (a state that ended, done or fail,
+/// is drawn once and then stays: nothing moves any more).
+pub fn redraw(drawn: &loading::Lines, now: &loading::Lines, bar_w: f32) -> Redraw {
+    if now.fill.is_none() || (now.text.as_str(), now.num.as_str(), now.bytes.as_str()) != (drawn.text.as_str(), drawn.num.as_str(), drawn.bytes.as_str()) || drawn.fill.is_none() {
+        Redraw::Band
+    } else if fill_q(now.fill, bar_w) != fill_q(drawn.fill, bar_w) {
+        Redraw::Fill
+    } else {
+        Redraw::Nothing
+    }
+}
+
+/// How long the loop sleeps (an inotify event wakes it earlier): a frame of the indeterminate
+/// bar, a frame of the smooth bar while a step runs, else the next look at the screen.
+pub fn wait(lines: &loading::Lines) -> Duration {
+    if lines.fill.is_none() {
+        loading::INDET_FRAME
+    } else if lines.moving {
+        loading::SMOOTH_FRAME.min(LOOK)
+    } else {
+        LOOK
+    }
+}
+
 /// The power screen copied into the fbdev buffer as well (task 16.6). At the end of a power off
 /// the shutdown kills this process; with no DRM master left, the kernel shows the fbdev buffer
 /// again, which held the boot splash ("Opening the launcher 4/4" over the power screen, GA36,
 /// 2026-12-12). With our picture there, the last thing on the screen is our last step. `sys` is
 /// the fbdev's sysfs folder (virtual_size, bits_per_pixel, stride, pan), `dev` its device; only
-/// a 32-bit buffer as wide and as tall as the frame (XRGB8888 both) is written.
-pub fn mirror_fbdev(sys: &std::path::Path, dev: &std::path::Path, frame: &[u8], w: usize, h: usize) -> Result<(), String> {
+/// a 32-bit buffer as wide and as tall as the frame (XRGB8888 both) is written. Only the frame's
+/// `rows` are written: a frame of the smooth bar (task 16.7) writes the bar's rows alone, so
+/// the fbdev always holds the last picture on the screen.
+pub fn mirror_fbdev(sys: &std::path::Path, dev: &std::path::Path, frame: &[u8], w: usize, h: usize, rows: std::ops::Range<usize>) -> Result<(), String> {
     use std::os::unix::fs::FileExt;
     let read = |f: &str| std::fs::read_to_string(sys.join(f)).map(|s| s.trim().to_string()).map_err(|e| format!("{f}: {e}"));
     let pair = |s: String| -> Option<(usize, usize)> {
@@ -138,7 +187,7 @@ pub fn mirror_fbdev(sys: &std::path::Path, dev: &std::path::Path, frame: &[u8], 
         return Err(format!("{vw}x{vh} at {px},{py}, {bpp} bits: not the frame's {w}x{h} XRGB8888"));
     }
     let f = std::fs::OpenOptions::new().write(true).open(dev).map_err(|e| format!("{}: {e}", dev.display()))?;
-    for y in 0..h {
+    for y in rows.start.min(h)..rows.end.min(h) {
         let at = ((py + y) * stride + px * 4) as u64;
         f.write_all_at(&frame[y * w * 4..(y + 1) * w * 4], at).map_err(|e| format!("write: {e}"))?;
     }
@@ -244,7 +293,8 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
     let fonts_ms = started.elapsed().as_millis();
     let dir = progress::dir();
     let mut reader = Reader::new(&dir, kind.task());
-    let mut current = loading::first(kind.task());
+    // the first step runs from when this screen started (the task has not written yet)
+    let mut current = loading::first(kind.task(), since);
     reader.poll();
     if let Some(p) = reader.current().filter(|p| fresh(p, since)) {
         current = p.clone();
@@ -252,31 +302,31 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
     let (w, h) = (w as usize, h as usize);
     let mut frame = vec![0u8; w * h * 4];
     let l = loading::layout(screen.kind(), w as f32, h as f32);
-    let mut lines = loading::lines(&current, &lang);
+    let mut lines = loading::lines(&current, &lang, kind.task(), progress::uptime_cs());
     {
         let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
         crate::loading::paint(&mut img, &fonts, &colors, &screen, &lines, &lang, 0.0, cover.as_ref());
     }
-    let copy = |h_: &mut Holder, frame: &[u8]| {
+    let copy = |h_: &mut Holder, frame: &[u8], rows: std::ops::Range<usize>| {
         let pitch = h_.buf.pitch;
         let px = h_.buf.pixels();
-        for y in 0..h {
+        for y in rows {
             px[y * pitch..y * pitch + w * 4].copy_from_slice(&frame[y * w * 4..(y + 1) * w * 4]);
         }
     };
     // the power screen also into the fbdev buffer (task 16.6): what the kernel shows at the end
-    let mirror = |frame: &[u8]| {
+    let mirror = |frame: &[u8], rows: std::ops::Range<usize>| {
         if kind == Kind::Power {
-            if let Err(e) = mirror_fbdev(std::path::Path::new("/sys/class/graphics/fb0"), std::path::Path::new("/dev/fb0"), frame, w, h) {
+            if let Err(e) = mirror_fbdev(std::path::Path::new("/sys/class/graphics/fb0"), std::path::Path::new("/dev/fb0"), frame, w, h, rows) {
                 eprintln!("lume-menu: loading power: fbdev not written: {e}");
             }
         }
     };
-    copy(&mut h_, &frame);
+    copy(&mut h_, &frame, 0..h);
     if let Err(e) = h_.show() {
         return fail(&e);
     }
-    mirror(&frame);
+    mirror(&frame, 0..h);
     say("loading ok");
     eprintln!(
         "lume-menu: loading {} shown in {} ms (card and buffer {card_ms} ms, fonts {fonts_ms} ms)",
@@ -286,10 +336,11 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
     let inotify = watch(&dir);
     let indet_since = Instant::now();
     let mut buf = [0u8; 1024];
+    let band_rows = (l.bar.y.floor().max(0.0) as usize).min(h)..(l.bytes.bottom().ceil().max(0.0) as usize).min(h);
+    let fill_rows = crate::loading::bar_rows(&l, h);
     loop {
-        let wait = if lines.fill.is_none() { loading::INDET_FRAME } else { LOOK };
         let mut p = libc::pollfd { fd: inotify.as_ref().map_or(-1, |f| f.as_raw_fd()), events: libc::POLLIN, revents: 0 };
-        let r = unsafe { libc::poll(&mut p, 1, wait.as_millis() as i32) };
+        let r = unsafe { libc::poll(&mut p, 1, wait(&lines).as_millis() as i32) };
         if r > 0 {
             // drained: which file changed does not matter, the reader looks at ours
             while unsafe { libc::read(p.fd, buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
@@ -299,13 +350,26 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
                 current = p;
             }
         }
-        let now_lines = loading::lines(&current, &lang);
-        if now_lines != lines || now_lines.fill.is_none() {
-            lines = now_lines;
-            let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
-            crate::loading::paint_bar(&mut img, &fonts, &colors, &l, &lines, loading::indet_phase(indet_since.elapsed()));
-            copy(&mut h_, &frame);
-            mirror(&frame);
+        // the smooth bar by steps moves with the clock (task 16.7): a frame of the bar alone
+        // while a step runs; done is drawn full once, then nothing moves
+        let now_lines = loading::lines(&current, &lang, kind.task(), progress::uptime_cs());
+        let phase = loading::indet_phase(indet_since.elapsed());
+        match redraw(&lines, &now_lines, l.bar.w) {
+            Redraw::Nothing => {}
+            Redraw::Fill => {
+                lines = now_lines;
+                let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
+                crate::loading::paint_fill(&mut img, &colors, &l, lines.fill, phase);
+                copy(&mut h_, &frame, fill_rows.clone());
+                mirror(&frame, fill_rows.clone());
+            }
+            Redraw::Band => {
+                lines = now_lines;
+                let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
+                crate::loading::paint_bar(&mut img, &fonts, &colors, &l, &lines, phase);
+                copy(&mut h_, &frame, band_rows.clone());
+                mirror(&frame, band_rows.clone());
+            }
         }
         match next(kind, h_.look(), h_.owner_alive()) {
             Next::Stay => {}
@@ -328,6 +392,7 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lume_core::progress::State;
 
     #[test]
     fn ours_stays_dark_is_taken_again_another_picture_ends_it() {
@@ -381,7 +446,7 @@ mod tests {
         let screen = Screen::Game { name: "Sample game".into(), system: "Sample console".into() };
         let t = Instant::now();
         let mut img = Image { px: &mut frame, w, h, pitch: w * 4 };
-        crate::loading::paint(&mut img, &f, &Colors::default(), &screen, &loading::lines(&loading::first("load"), "en"), "en", 0.0, None);
+        crate::loading::paint(&mut img, &f, &Colors::default(), &screen, &loading::lines(&loading::first("load", 0), "en", "load", 0), "en", 0.0, None);
         let paint_ms = t.elapsed().as_secs_f32() * 1000.0;
         eprintln!("faces: 3 one after the other {serial_ms:.1} ms, 3 in parallel {all_ms:.1} ms, 2 in parallel {two_ms:.1} ms; first paint {paint_ms:.1} ms");
     }
@@ -402,20 +467,87 @@ mod tests {
         let dev = d.join("fb0");
         std::fs::write(&dev, vec![0u8; 60]).unwrap();
         let frame: Vec<u8> = (1..=32).collect();
-        mirror_fbdev(&d, &dev, &frame, 4, 2).unwrap();
+        mirror_fbdev(&d, &dev, &frame, 4, 2, 0..2).unwrap();
         let got = std::fs::read(&dev).unwrap();
         assert_eq!(&got[..20], &[0u8; 20], "row 0 is above the pan");
         assert_eq!(&got[20..36], &frame[..16]);
         assert_eq!(&got[36..40], &[0u8; 4], "the padding is kept");
         assert_eq!(&got[40..56], &frame[16..]);
+        // a frame of the smooth bar (16.7): only its rows are written, the rest stays
+        std::fs::write(&dev, vec![0u8; 60]).unwrap();
+        mirror_fbdev(&d, &dev, &frame, 4, 2, 1..2).unwrap();
+        let got = std::fs::read(&dev).unwrap();
+        assert_eq!(&got[..40], &[0u8; 40], "row 0 of the frame not written");
+        assert_eq!(&got[40..56], &frame[16..]);
         // 16 bits or a smaller buffer: an error, nothing written
         put("bits_per_pixel", "16\n");
         std::fs::write(&dev, vec![0u8; 60]).unwrap();
-        assert!(mirror_fbdev(&d, &dev, &frame, 4, 2).is_err());
+        assert!(mirror_fbdev(&d, &dev, &frame, 4, 2, 0..2).is_err());
         assert_eq!(std::fs::read(&dev).unwrap(), vec![0u8; 60]);
         put("bits_per_pixel", "32\n");
-        assert!(mirror_fbdev(&d, &dev, &frame, 5, 2).is_err());
+        assert!(mirror_fbdev(&d, &dev, &frame, 5, 2, 0..2).is_err());
         std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// Task 16.7: the loop's turns over a step that runs, then its end. While the step runs the
+    /// bar moves (a frame of the bar alone at most every SMOOTH_FRAME); done is drawn once,
+    /// full; after it nothing is drawn and the loop only looks at the screen.
+    #[test]
+    fn the_smooth_bar_is_redrawn_only_while_a_step_runs() {
+        let bar_w = 384.0;
+        let mut p = Progress::steps(3, 3, "ld_p3").with_title("off1").with_expect(300);
+        p.t = 10_000;
+        let at = |p: &Progress, now: u64| loading::lines(p, "en", "power", now);
+        let mut drawn = at(&p, 10_000);
+        assert!(drawn.moving);
+        assert_eq!(wait(&drawn), loading::SMOOTH_FRAME, "10 frames a second at most");
+        assert!(wait(&drawn) >= Duration::from_millis(100));
+        // a turn every 100 ms: each one moves the fill (a frame of the bar alone)
+        let mut frames = 0;
+        for now in (10_010..=10_300).step_by(10) {
+            let l = at(&p, now);
+            if redraw(&drawn, &l, bar_w) == Redraw::Fill {
+                assert!(l.fill > drawn.fill, "only forward");
+                assert_eq!((&l.text, &l.num), (&drawn.text, &drawn.num), "the texts stay");
+                frames += 1;
+                drawn = l;
+            }
+        }
+        assert!(frames >= 25, "the bar moved {frames} times in 3 s");
+        assert!(drawn.fill.unwrap() < 1.0, "never full while it runs");
+        // long past its time, the slow end still moves now and then, never to full
+        let late = at(&p, 1_000_000);
+        assert!(late.fill.unwrap() < 1.0);
+        // done: drawn once, full, then nothing
+        p.state = State::Done;
+        let done = at(&p, 10_400);
+        assert_eq!(redraw(&drawn, &done, bar_w), Redraw::Fill);
+        assert_eq!((done.fill, done.moving, done.num.as_str()), (Some(1.0), false, "3/3"));
+        assert_eq!(wait(&done), LOOK);
+        for now in [10_500, 11_000, 50_000] {
+            assert_eq!(redraw(&done, &at(&p, now), bar_w), Redraw::Nothing, "nothing drawn after the end");
+        }
+        // a new step or the indeterminate bar redraws the band with its lines
+        let mut next = Progress::steps(2, 3, "ld_e2");
+        next.t = 10_000;
+        assert_eq!(redraw(&at(&next, 10_000), &at(&p, 10_000), bar_w), Redraw::Band);
+        let mut indet = Progress::steps(0, 0, "ld_wait");
+        indet.bar = lume_core::progress::Bar::Indet;
+        let il = at(&indet, 0);
+        assert_eq!(redraw(&il, &il, bar_w), Redraw::Band);
+        assert_eq!(wait(&il), loading::INDET_FRAME);
+    }
+
+    /// The first picture before the task wrote: step 1 from when the screen started, so the
+    /// bar starts empty and moves, never at an old uptime's share.
+    #[test]
+    fn the_first_step_runs_from_the_start_of_the_screen() {
+        let since = 123_456;
+        let first = loading::first("power", since);
+        let l = loading::lines(&first, "en", "power", since);
+        assert_eq!((l.fill, l.num.as_str(), l.moving), (Some(0.0), "1/3", true));
+        let later = loading::lines(&first, "en", "power", since + first.expected_cs("power"));
+        assert!(later.fill.unwrap() > 0.2 && later.fill.unwrap() < 1.0 / 3.0);
     }
 
     #[test]

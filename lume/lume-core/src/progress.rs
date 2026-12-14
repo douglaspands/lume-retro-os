@@ -27,8 +27,8 @@
 //!
 //! # The bar by steps: smooth progress (task 16.7)
 //!
-//! A screen draws [`Progress::fill_at`] with the uptime of now ([`uptime_cs`]), not
-//! [`Progress::fraction`]: during step k of n the bar goes from (k-1)/n towards k/n at the pace
+//! A screen draws [`Progress::fill_at`] with the uptime of now ([`uptime_cs`]): during step k
+//! of n the bar goes from (k-1)/n towards k/n at the pace
 //! the step usually takes, `((k-1) + ease(x)) / n` with x = (now - t) / expected and
 //! [`ease`]`(x) = 0.95 (1 - e^(-2x))` (0.82 of the share at the expected time, 0.93 at twice,
 //! never the whole share), so a full bar means the step really ended (`state=done`). `t` is
@@ -36,7 +36,7 @@
 //! time is `expect=`, or without it the factory default of the task and step
 //! ([`crate::steptimes::default_cs`]). The number stays the current step, `k/n`. A screen that
 //! draws the smooth bar redraws a few times a second while a step runs, even when the file did
-//! not change. `fraction` (k/n at once, task 16.6) stays for the drawers until they switch.
+//! not change (`loading::SMOOTH_FRAME`, 10 a second), and stops when the state ends.
 //!
 //! The publisher writes `expect=` at each new step from the learned times on the card
 //! ([`crate::steptimes`]; [`Publisher::learning`]) or the default, measures each step, and at
@@ -192,21 +192,6 @@ impl Progress {
             && (self.bar != Bar::Bytes || (self.bytes_total > 0 && self.bytes <= self.bytes_total))
     }
 
-    /// Filled fraction of the bar: done is full; steps fill with the number shown (step 2 of
-    /// 3 is 2/3, 3 of 3 is full; the user's decision of 2026-12-12, task 16.6: the bar follows
-    /// the number); bytes by the bytes; indeterminate has none. The screens move to
-    /// [`Progress::fill_at`] (task 16.7), which fills a step only when it ends.
-    pub fn fraction(&self) -> Option<f32> {
-        if self.state == State::Done {
-            return Some(1.0);
-        }
-        match self.bar {
-            Bar::Steps if self.total > 0 => Some(self.step.min(self.total) as f32 / self.total as f32),
-            Bar::Bytes if self.bytes_total > 0 => Some((self.bytes as f64 / self.bytes_total as f64) as f32),
-            _ => None,
-        }
-    }
-
     /// The expected time of the current step of `task`, centiseconds: `expect=`, else the
     /// factory default of that task and step (never 0).
     pub fn expected_cs(&self, task: &str) -> u64 {
@@ -215,8 +200,8 @@ impl Progress {
 
     /// Filled fraction of the bar at the uptime `now_cs` (task 16.7; [`uptime_cs`] on the
     /// same console as the publisher). A running bar by steps: ((k-1) + ease(x)) / n, with
-    /// x = (now - t) / [`Progress::expected_cs`]; done is full; fail, bytes and indeterminate
-    /// as [`Progress::fraction`].
+    /// x = (now - t) / [`Progress::expected_cs`]; done is full; a failed bar by steps stays at
+    /// the number (k/n, where it stopped); bytes by the bytes; indeterminate has none.
     pub fn fill_at(&self, task: &str, now_cs: u64) -> Option<f32> {
         if self.state == State::Done {
             return Some(1.0);
@@ -227,7 +212,9 @@ impl Progress {
                 let x = now_cs.saturating_sub(self.t) as f32 / self.expected_cs(task) as f32;
                 Some(((k - 1) as f32 + ease(x)) / self.total as f32)
             }
-            _ => self.fraction(),
+            Bar::Steps if self.total > 0 => Some(self.step.min(self.total) as f32 / self.total as f32),
+            Bar::Bytes if self.bytes_total > 0 => Some((self.bytes as f64 / self.bytes_total as f64) as f32),
+            _ => None,
         }
     }
 
@@ -731,21 +718,21 @@ mod tests {
         };
         assert!(p.format().contains("unit=ld_part\n") && p.format().contains("bytes=270\nbytes_total=540\n"));
         assert_eq!(Progress::parse(&p.format()), Some(p.clone()));
-        assert_eq!(p.fraction(), Some(0.5));
+        assert_eq!(p.fill_at("push", 0), Some(0.5));
     }
 
     #[test]
-    fn fraction_follows_the_number_shown() {
-        assert_eq!(Progress::steps(1, 3, "ld_l1").fraction(), Some(1.0 / 3.0));
-        assert_eq!(Progress::steps(2, 4, "ld_b2").fraction(), Some(0.5));
-        assert_eq!(Progress::steps(3, 3, "ld_p3").fraction(), Some(1.0), "3/3 is a full bar");
+    fn only_done_fills_the_bar_by_steps() {
+        let mut last = Progress::steps(3, 3, "ld_p3").with_expect(10);
+        last.t = 0;
+        assert!(last.fill_at("power", 1_000_000).unwrap() < 1.0, "3/3 running is not full");
         let mut done = Progress::steps(3, 3, "ld_l3");
         done.state = State::Done;
-        assert_eq!(done.fraction(), Some(1.0));
+        assert_eq!(done.fill_at("load", 0), Some(1.0));
         let mut indet = Progress::steps(0, 0, "ld_wait");
         indet.bar = Bar::Indet;
         assert!(indet.valid());
-        assert_eq!(indet.fraction(), None);
+        assert_eq!(indet.fill_at("trim", 0), None);
     }
 
     fn close(a: f32, b: f32) -> bool {
@@ -798,7 +785,7 @@ mod tests {
         assert_eq!(done.fill_at("load", 0), Some(1.0), "done is full");
         let mut fail = Progress::steps(2, 3, "ld_l2").with_expect(100);
         fail.state = State::Fail;
-        assert_eq!(fail.fill_at("load", 10_000), fail.fraction(), "fail as before");
+        assert_eq!(fail.fill_at("load", 10_000), Some(2.0 / 3.0), "fail stays at the number, still");
         let mut bytes = Progress::steps(1, 3, "ld_pu1");
         bytes.bar = Bar::Bytes;
         bytes.bytes = 1;

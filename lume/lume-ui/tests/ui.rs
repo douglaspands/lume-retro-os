@@ -3535,8 +3535,12 @@ fn long_tasks_cover_the_launcher_with_the_ruler_of_5_1_in_the_three_themes() {
             // the indeterminate segment at a fixed phase: the same frame in every theme,
             // however slow the draw (with the real Roboto it drifted 1 or 2 px, 16.1)
             a.indet_phase = Some(0.3);
+            // the smooth bar by steps at a fixed uptime (task 16.7): 1.5 s into the step
+            // published at 4321
+            a.clock_cs = Some(4321 + 150);
             let t = long_task(&c.root.join("progress"), task, p.clone());
             assert_eq!(t.as_ref().map(|(n, _)| n.as_str()), Some(task));
+            let published = t.as_ref().unwrap().1.clone();
             assert!(a.handle(Ev::LongTask(t)));
             let cv = draw_texts(&mut a);
             // design-das-telas.md: title at y 160.6 (28 px in its 33.6 line: top 163), bar
@@ -3568,8 +3572,24 @@ fn long_tasks_cover_the_launcher_with_the_ruler_of_5_1_in_the_three_themes() {
             let accent = a.theme.color("accent");
             let fills: Vec<&(Rect, lume_ui::canvas::Color)> = cv.fills.iter().filter(|(r, col)| *col == accent && r.y == 218).collect();
             match task {
-                "fsck" => assert_eq!(fills[0].0.w, 256, "2 of 3: the bar follows the number (16.6)"),
-                "push" => assert_eq!(fills[0].0.w, 192, "half the bytes"),
+                "fsck" => {
+                    // step 2 of 3, smooth (16.7): past 1/3 (x 128 of the bar), short of 2/3
+                    let want = (384.0 * published.fill_at("fsck", 4321 + 150).unwrap()).round() as i32;
+                    assert_eq!(fills[0].0.w, want, "2 of 3 at 1.5 s");
+                    assert!(want > 128 && want < 256, "{want}: within the share of step 2");
+                    assert!(a.wait().is_some_and(|d| d <= Duration::from_millis(100)), "the bar moves at 10 fps");
+                    // later on, the bar moved forward and a tick asks for the frame
+                    a.clock_cs = Some(4321 + 250);
+                    assert!(a.handle(Ev::Tick), "a smooth frame");
+                    let cv = draw_texts(&mut a);
+                    let later = cv.fills.iter().find(|(r, col)| *col == accent && r.y == 218).unwrap().0.w;
+                    assert!(later > want, "forward: {later} after {want}");
+                    assert!(!a.handle(Ev::Tick), "the same uptime: nothing new to draw");
+                }
+                "push" => {
+                    assert_eq!(fills[0].0.w, 192, "half the bytes");
+                    assert!(a.wait().is_none_or(|d| d >= Duration::from_secs(1)), "bytes move only with the file");
+                }
                 "trim" => assert!(fills.len() <= 1 && a.wait().is_some_and(|d| d <= Duration::from_millis(33)), "the segment moves at 30 fps"),
                 _ => {}
             }
@@ -3604,12 +3624,63 @@ fn a_long_task_whose_process_died_does_not_hold_the_launcher() {
 fn updating_the_lists_is_the_long_task_screen_by_console_folder() {
     let c = card("loading-index", 3, false);
     let mut a = app(&c, FakeSystem::default());
+    a.clock_cs = Some(1000);
     a.handle(Ev::Progress(4, 18));
     let cv = draw_texts(&mut a);
     assert!(cv.has_text("Refreshing the lists") && cv.has_text("Folder 5 of 18"), "{:?}", cv.texts);
     assert!(!a.handle(Ev::Input(Action::A, false)));
+    // the folder's step fills smoothly from 4/18 (task 16.7): forward with the clock, the
+    // count the same; a new folder starts its own time
+    let accent = a.theme.color("accent");
+    let fill_w = |cv: &FakeCanvas| cv.fills.iter().find(|(r, col)| *col == accent && r.y == 218).map(|(r, _)| r.w);
+    let start = fill_w(&cv).unwrap();
+    assert_eq!(start, (384.0f32 * 4.0 / 18.0).round() as i32, "the start of folder 5: 4 of 18 done");
+    a.clock_cs = Some(1100);
+    assert!(a.handle(Ev::Tick));
+    let cv = draw_texts(&mut a);
+    assert!(fill_w(&cv).unwrap() > start && fill_w(&cv).unwrap() < (384.0f32 * 5.0 / 18.0).round() as i32);
+    assert!(cv.has_text("Folder 5 of 18"));
+    a.handle(Ev::Progress(5, 18));
+    assert_eq!(fill_w(&draw_texts(&mut a)), Some((384.0f32 * 5.0 / 18.0).round() as i32), "folder 6 from its start");
+    // done: one frame with the full bar, then the launcher at the next tick
     a.handle(Ev::UpdateDone(true));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Refreshing the lists"));
+    assert_eq!(fill_w(&cv), Some(384), "the full bar before the screen goes");
+    assert!(a.handle(Ev::Tick));
     assert!(!draw_texts(&mut a).has_text("Refreshing the lists"));
+    assert!(!a.handle(Ev::Tick), "nothing drawn after the end");
+}
+
+/// Task 16.7: a long task that ends done shows its full bar for a frame, then the launcher;
+/// one that fails goes at once.
+#[test]
+fn a_long_task_ends_with_the_full_bar_for_one_frame() {
+    let c = card("loading-done", 3, false);
+    let mut a = app(&c, FakeSystem::default());
+    a.clock_cs = Some(5000);
+    let accent = a.theme.color("accent");
+    let mut p = Progress::steps(2, 3, "ld_part").with_title("ld_tfsck").with_expect(300);
+    p.label = Label::Unit("ld_part".into());
+    p.t = 4900;
+    assert!(a.handle(Ev::LongTask(Some(("fsck".into(), p.clone())))));
+    let w = |cv: &FakeCanvas| cv.fills.iter().find(|(r, col)| *col == accent && r.y == 218).map(|(r, _)| r.w);
+    assert!(w(&draw_texts(&mut a)).unwrap() < 256);
+    p.state = State::Done;
+    assert!(a.handle(Ev::LongTask(Some(("fsck".into(), p.clone())))));
+    assert!(a.wait().is_some_and(|d| d <= Duration::from_millis(100)));
+    assert_eq!(w(&draw_texts(&mut a)), Some(384), "full at done");
+    assert!(a.handle(Ev::Tick));
+    assert!(a.long_task.is_none());
+    assert!(!draw_texts(&mut a).has_text("Checking the card"));
+    // a done file with nothing on the screen draws nothing
+    assert!(!a.handle(Ev::LongTask(Some(("fsck".into(), p.clone())))));
+    assert!(a.long_task.is_none());
+    // a failed task: the screen goes with the None that follows
+    p.state = State::Run;
+    a.handle(Ev::LongTask(Some(("fsck".into(), p.clone()))));
+    assert!(a.handle(Ev::LongTask(None)));
+    assert!(!draw_texts(&mut a).has_text("Checking the card"));
 }
 
 #[test]

@@ -506,6 +506,18 @@ pub struct App<S: SystemAdapter> {
     /// draw the same frame however long a draw takes (launcher-adjustments 16.1); None on
     /// the device
     pub indet_phase: Option<f32>,
+    /// the uptime (centiseconds) of the smooth bar by steps fixed instead of taken from the
+    /// clock (task 16.7; the tests); None on the device
+    pub clock_cs: Option<u64>,
+    /// when the current folder of the game lists started (uptime, centiseconds): its step's
+    /// time for the smooth bar
+    index_since_cs: u64,
+    /// the fill of the loading screen's bar last drawn, in thousandths (a smooth frame is drawn
+    /// only when it moved)
+    loading_drawn: std::cell::Cell<Option<i32>>,
+    /// a long task or the game lists ended done (task 16.7): Some(false) until a frame with the
+    /// full bar is drawn, Some(true) after it; the next tick takes the screen away
+    ending: Option<bool>,
     /// `/proc` (the tests use a fake one): a long task's publisher still alive
     pub proc_root: PathBuf,
     /// the screen of the last frame before the launcher leaves (a game opening, power off or
@@ -637,6 +649,10 @@ impl<S: SystemAdapter> App<S> {
             long_task: None,
             task_since: Instant::now(),
             indet_phase: None,
+            clock_cs: None,
+            index_since_cs: 0,
+            loading_drawn: std::cell::Cell::new(None),
+            ending: None,
             proc_root: PathBuf::from("/proc"),
             leaving: None,
             anim: None,
@@ -938,12 +954,22 @@ impl<S: SystemAdapter> App<S> {
                     }
                     redraw = true;
                 }
-                // the indeterminate bar of a long task moves while it shows
-                if self.loading_screen().is_some_and(|(_, l, _)| l.fill.is_none()) {
+                // the indeterminate bar of a long task moves while it shows; the smooth bar by
+                // steps (task 16.7) while a step runs, when its fill moved a thousandth
+                match self.loading_screen() {
+                    Some((_, l, _)) if l.fill.is_none() => redraw = true,
+                    Some((_, l, _)) if l.moving && self.loading_drawn.get() != Some(self.fill_mille(&l)) => redraw = true,
+                    _ => {}
+                }
+                // a long task or the lists ended done: the full bar was drawn, the screen goes
+                if self.ending == Some(true) {
+                    self.ending = None;
+                    self.long_task = None;
+                    self.updating = None;
                     redraw = true;
                 }
                 // a long task whose process died without its end (killed): its screen goes
-                if self.long_task.as_ref().is_some_and(|(_, p)| p.pid != 0 && !self.proc_root.join(p.pid.to_string()).exists()) {
+                if self.long_task.as_ref().is_some_and(|(_, p)| p.state == lume_core::progress::State::Run && p.pid != 0 && !self.proc_root.join(p.pid.to_string()).exists()) {
                     lume_core::log::line("lume-ui", "long task ended without its end: screen taken away");
                     self.long_task = None;
                     redraw = true;
@@ -954,6 +980,13 @@ impl<S: SystemAdapter> App<S> {
                 if self.long_task.is_none() && t.is_some() {
                     self.task_since = now;
                 }
+                // ended done (task 16.7): its screen stays for one frame with the full bar
+                let done = t.as_ref().is_some_and(|(_, p)| p.state == lume_core::progress::State::Done);
+                if done && self.long_task.is_none() {
+                    // nothing was on the screen: nothing to finish
+                    return false;
+                }
+                self.ending = done.then_some(false);
                 let changed = self.long_task != t;
                 self.long_task = t;
                 changed
@@ -966,11 +999,24 @@ impl<S: SystemAdapter> App<S> {
                 false
             }
             Ev::Progress(i, n) => {
+                // a new folder is a new step: its time runs from now
+                if self.updating.map(|(j, _)| j) != Some(i) {
+                    self.index_since_cs = self.now_cs();
+                }
                 self.updating = Some((i, n));
+                self.ending = None;
                 true
             }
             Ev::UpdateDone(ok) => {
-                self.updating = None;
+                // the lists counted by folders: their screen stays for one frame with the full
+                // bar (task 16.7), the next tick takes it away
+                self.updating = match self.updating {
+                    Some((_, n)) if ok && n > 0 => {
+                        self.ending = Some(false);
+                        Some((n, n))
+                    }
+                    _ => None,
+                };
                 self.reload_library();
                 if ok {
                     self.toast_key("updated");
@@ -1141,10 +1187,13 @@ impl<S: SystemAdapter> App<S> {
         if self.on_system_row() || self.waiting_for_ssh_code() || self.time_asked.is_some() {
             min(Duration::from_millis(1000));
         }
-        // a loading screen: the indeterminate bar's next frame; a long task by steps only
-        // looks every 2 s whether its process still lives
+        // a loading screen: the indeterminate bar's next frame, the smooth bar's while a step
+        // runs (task 16.7, 10 a second); a long task that does not move only looks every 2 s
+        // whether its process still lives
         match self.loading_screen() {
             Some((_, l, _)) if l.fill.is_none() => min(lume_core::loading::INDET_FRAME),
+            // the full bar of a task that ended stays one frame time, then goes
+            Some((_, l, _)) if l.moving || self.ending.is_some() => min(lume_core::loading::SMOOTH_FRAME),
             Some(_) if self.long_task.is_some() => min(Duration::from_secs(2)),
             _ => {}
         }
@@ -1905,23 +1954,40 @@ impl<S: SystemAdapter> App<S> {
     /// The loading screen on the screen now (launcher-adjustments 5.3): the one the launcher
     /// leaves with (its first step, before the next program publishes any), the game lists
     /// being rebuilt, or a long task; with the game whose cover it shows.
+    /// The bar's lines are taken at the uptime of now ([`App::now_cs`]): a running bar by steps
+    /// fills smoothly (task 16.7) and `Lines::moving` says it must be drawn again.
     pub fn loading_screen(&self) -> Option<(lume_core::loading::Screen, lume_core::loading::Lines, Option<GameRef>)> {
         use lume_core::loading::{self, Screen};
         let lang = &self.settings.language;
+        let now = self.now_cs();
         if let Some((s, g)) = &self.leaving {
-            let mut first = loading::first(if matches!(s, Screen::Power { .. }) { "power" } else { "load" });
+            // the first step starts now: lume-menu's screen takes over from this frame
+            let task = if matches!(s, Screen::Power { .. }) { "power" } else { "load" };
+            let mut first = loading::first(task, now);
             if let Screen::Power { reboot } = s {
                 first = first.with_title(if *reboot { "reboot1" } else { "off1" });
             }
-            return Some((s.clone(), loading::lines(&first, lang), *g));
+            return Some((s.clone(), loading::lines(&first, lang, task, now), *g));
         }
         if let Some((i, n)) = self.updating {
-            let p = crate::loading::index_progress(i, n);
-            return Some((Screen::Task { title: "ld_tindex".into() }, loading::lines(&p, lang), None));
+            let mut p = crate::loading::index_progress(i, n);
+            p.t = self.index_since_cs;
+            return Some((Screen::Task { title: "ld_tindex".into() }, loading::lines(&p, lang, "index", now), None));
         }
         let (task, p) = self.long_task.as_ref()?;
         let title = p.title.clone().unwrap_or_else(|| loading::task_title(task).to_string());
-        Some((Screen::Task { title }, loading::lines(p, lang), None))
+        Some((Screen::Task { title }, loading::lines(p, lang, task, now), None))
+    }
+
+    /// The uptime of now, centiseconds (the clock of the progress files), or the tests' own.
+    pub fn now_cs(&self) -> u64 {
+        self.clock_cs.unwrap_or_else(lume_core::progress::uptime_cs)
+    }
+
+    /// The bar's fill in thousandths (about 0.4 px of the 384 px bar): a smooth frame is drawn
+    /// only when it moved by one.
+    fn fill_mille(&self, l: &lume_core::loading::Lines) -> i32 {
+        (l.fill.unwrap_or(0.0) * 1000.0).round() as i32
     }
 
     /// The lists being rebuilt or a long task running: the launcher takes no button.
@@ -2397,6 +2463,10 @@ impl<S: SystemAdapter> App<S> {
             let phase = self.indet_phase.unwrap_or_else(|| lume_core::loading::indet_phase(self.task_since.elapsed()));
             crate::loading::draw(c, &th, &screen, &lines, &self.settings.language, phase, cover);
             c.present();
+            self.loading_drawn.set(Some(self.fill_mille(&lines)));
+            if self.ending == Some(false) {
+                self.ending = Some(true);
+            }
             return;
         }
         let (w, h) = c.size();

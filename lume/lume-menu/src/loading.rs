@@ -5,8 +5,9 @@
 //! launcher's for the long tasks; this is only the painter.
 //!
 //! [`paint`] draws a whole screen; [`paint_bar`] only what changes with the progress (the bar
-//! and the lines under it), for a new step or a frame of the indeterminate bar. The boot splash
-//! (task 11.2) can call both with `Screen::Boot`.
+//! and the lines under it), for a new step or a frame of the indeterminate bar; [`paint_fill`]
+//! only the bar, for a frame of the smooth bar by steps (task 16.7: the fill moves with the
+//! clock while the texts stay). The boot splash (task 11.2) can call them with `Screen::Boot`.
 
 use lume_core::loading::{self, Area, Colors, Cover, Layout, Lines, Screen};
 
@@ -36,16 +37,24 @@ pub fn paint(img: &mut Image, fonts: &Fonts, colors: &Colors, screen: &Screen, l
     paint_bar(img, fonts, colors, &l, lines, phase);
 }
 
-/// The bar and the lines under it, over the background: what a new step changes.
-pub fn paint_bar(img: &mut Image, fonts: &Fonts, colors: &Colors, l: &Layout, lines: &Lines, phase: f32) {
-    // the band from the bar to the bytes line, back to the background first
-    let top = l.bar.y.floor();
-    let band = Area { x: 0.0, y: top, w: img.w as f32, h: l.bytes.bottom().ceil() - top };
-    img.round_rect(band.x, band.y, band.w, band.h, 0.0, colors.bg, 1.0);
+/// The rows of the bar alone (from its top, rounded down, to its bottom, rounded up): what
+/// [`paint_fill`] changes, and so what a smooth frame copies to the screen.
+pub fn bar_rows(l: &Layout, h: usize) -> std::ops::Range<usize> {
+    let top = (l.bar.y.floor().max(0.0) as usize).min(h);
+    top..(l.bar.bottom().ceil().max(0.0) as usize).clamp(top, h)
+}
+
+/// The bar alone over the background (the track, then the fill or the indeterminate segment):
+/// a frame of the smooth bar by steps (task 16.7), which changes nothing else. Only the bar's
+/// rows from x of the bar to its right end are touched.
+pub fn paint_fill(img: &mut Image, colors: &Colors, l: &Layout, fill: Option<f32>, phase: f32) {
     let b = l.bar;
+    let rows = bar_rows(l, img.h);
+    let (x0, x1) = (b.x.floor().max(0.0), b.right().ceil().min(img.w as f32));
+    img.round_rect(x0, rows.start as f32, x1 - x0, (rows.end - rows.start) as f32, 0.0, colors.bg, 1.0);
     let r = l.bar_radius();
     img.round_rect(b.x, b.y, b.w, b.h, r, loading::track(colors), 1.0);
-    match lines.fill {
+    match fill {
         Some(f) if f > 0.0 => img.round_rect(b.x, b.y, (b.w * f).max(b.h), b.h, r, colors.accent, 1.0),
         Some(_) => {}
         None => {
@@ -54,6 +63,15 @@ pub fn paint_bar(img: &mut Image, fonts: &Fonts, colors: &Colors, l: &Layout, li
             }
         }
     }
+}
+
+/// The bar and the lines under it, over the background: what a new step changes.
+pub fn paint_bar(img: &mut Image, fonts: &Fonts, colors: &Colors, l: &Layout, lines: &Lines, phase: f32) {
+    // the band from the bar to the bytes line, back to the background first
+    let top = l.bar.y.floor();
+    let band = Area { x: 0.0, y: top, w: img.w as f32, h: l.bytes.bottom().ceil() - top };
+    img.round_rect(band.x, band.y, band.w, band.h, 0.0, colors.bg, 1.0);
+    paint_fill(img, colors, l, lines.fill, phase);
     let px = l.small_px();
     let num_w = draw::text_width(&fonts.regular, &lines.num, px);
     if !lines.num.is_empty() {
@@ -248,7 +266,8 @@ mod tests {
         let (w, h) = (640usize, 480usize);
         for (screen, p, task) in screens() {
             let p = published(task, p);
-            let lines = loading::lines(&p, "pt");
+            // at the step's expected time: a smooth bar part of the way through its step
+            let lines = loading::lines(&p, "pt", task, p.t + p.expected_cs(task));
             let l = loading::layout(screen.kind(), w as f32, h as f32);
             let mut first_ink: Option<Vec<bool>> = None;
             for colors in THEMES {
@@ -338,23 +357,61 @@ mod tests {
         let c = Colors::default();
         let mut a = canvas(w, h);
         let mut img = Image { px: &mut a, w, h, pitch: w * 4 };
-        paint(&mut img, &f, &c, &screen, &loading::lines(&Progress::steps(1, 3, "ld_l1"), "en"), "en", 0.0, None);
+        paint(&mut img, &f, &c, &screen, &loading::lines(&loading::first("load", 0), "en", "load", 0), "en", 0.0, None);
         let before = a.clone();
         let mut img = Image { px: &mut a, w, h, pitch: w * 4 };
         let l = loading::layout(screen.kind(), w as f32, h as f32);
         let mut p = Progress::steps(3, 3, "ld_l3");
-        paint_bar(&mut img, &f, &c, &l, &loading::lines(&p, "en"), 0.0);
-        // above the bar nothing changed; the bar moved to 2/3
+        p.state = State::Done;
+        paint_bar(&mut img, &f, &c, &l, &loading::lines(&p, "en", "load", 0), 0.0);
+        // above the bar nothing changed; the bar is full at done
         let row = |y: usize| y * w * 4;
         assert_eq!(&before[..row(l.bar.y as usize)], &a[..row(l.bar.y as usize)]);
         let img = Image { px: &mut a, w, h, pitch: w * 4 };
-        assert_eq!(img.get(128 + 250, (l.bar.y + 6.0) as usize), c.accent);
+        assert_eq!(img.get(128 + 370, (l.bar.y + 6.0) as usize), c.accent);
         // the same picture as drawing the whole screen at that step
         let mut whole = canvas(w, h);
         let mut img = Image { px: &mut whole, w, h, pitch: w * 4 };
-        p.state = State::Run;
-        paint(&mut img, &f, &c, &screen, &loading::lines(&p, "en"), "en", 0.0, None);
+        paint(&mut img, &f, &c, &screen, &loading::lines(&p, "en", "load", 0), "en", 0.0, None);
         assert_eq!(whole, a);
+    }
+
+    /// Task 16.7: a frame of the smooth bar touches only the bar's rows and gives the same
+    /// picture as drawing the whole screen at that moment; the texts do not move.
+    #[test]
+    fn a_smooth_frame_redraws_only_the_bar() {
+        let Some(f) = fonts() else { return };
+        let (w, h) = (640usize, 480usize);
+        let c = Colors::default();
+        for screen in [Screen::Game { name: "Sample game".into(), system: "Sample console".into() }, Screen::Power { reboot: false }] {
+            let l = loading::layout(screen.kind(), w as f32, h as f32);
+            let mut p = Progress::steps(2, 3, "ld_e2").with_expect(200);
+            p.t = 1000;
+            let start = loading::lines(&p, "en", "exit", 1000);
+            let mid = loading::lines(&p, "en", "exit", 1100);
+            assert_eq!((&start.text, &start.num), (&mid.text, &mid.num), "only the fill moves");
+            let mut a = canvas(w, h);
+            let mut img = Image { px: &mut a, w, h, pitch: w * 4 };
+            paint(&mut img, &f, &c, &screen, &start, "en", 0.0, None);
+            let before = a.clone();
+            let mut img = Image { px: &mut a, w, h, pitch: w * 4 };
+            paint_fill(&mut img, &c, &l, mid.fill, 0.0);
+            let rows = bar_rows(&l, h);
+            assert_eq!(&before[..rows.start * w * 4], &a[..rows.start * w * 4], "nothing above the bar");
+            assert_eq!(&before[rows.end * w * 4..], &a[rows.end * w * 4..], "nothing under the bar: the texts stay");
+            assert_ne!(before, a, "the fill moved");
+            // the fill's end at its share: from 1/3 (x 256) towards 2/3
+            let img = Image { px: &mut a, w, h, pitch: w * 4 };
+            let end = 128.0 + 384.0 * mid.fill.unwrap();
+            let y = (l.bar.y + l.bar.h / 2.0) as usize;
+            assert!(end > 256.0 + 10.0);
+            assert_eq!(img.get(end as usize - 3, y), c.accent);
+            assert_eq!(img.get(end as usize + 3, y), loading::track(&c));
+            let mut whole = canvas(w, h);
+            let mut img = Image { px: &mut whole, w, h, pitch: w * 4 };
+            paint(&mut img, &f, &c, &screen, &mid, "en", 0.0, None);
+            assert_eq!(whole, a, "the same as the whole screen at that moment");
+        }
     }
 
     #[test]
@@ -372,7 +429,7 @@ mod tests {
         let mut buf = canvas(w, h);
         let mut img = Image { px: &mut buf, w, h, pitch: w * 4 };
         let screen = Screen::Game { name: "x".into(), system: "y".into() };
-        paint(&mut img, &f, &Colors::default(), &screen, &loading::lines(&Progress::steps(1, 3, "ld_l1"), "en"), "en", 0.0, Some(&cover));
+        paint(&mut img, &f, &Colors::default(), &screen, &loading::lines(&loading::first("load", 0), "en", "load", 0), "en", 0.0, Some(&cover));
         assert_eq!(img.get(320, 156), 0xff0000, "the middle of the cover");
         assert_eq!(img.get(320, 92), Colors::default().tile, "the tile above the fitted image");
     }

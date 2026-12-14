@@ -144,14 +144,26 @@ pub fn running_task(readers: &mut [(&'static str, Reader)]) -> Option<(String, P
     readers.iter().find_map(|(name, r)| r.current().filter(|p| p.state == State::Run).map(|p| (name.to_string(), p.clone())))
 }
 
-/// Watches the progress folder for the long tasks: `changed` gets the one that runs (or None)
-/// each time a file of them changes. Nothing runs while no file changes (inotify); without
-/// the folder (no session made it) it looks again every 5 s.
+/// The long task to show after a look at the files, `last` the one shown: the first that runs;
+/// else, when the one shown has just ended done, that one done (its screen draws the full bar
+/// once before it goes, task 16.7); else None.
+pub fn task_to_show(readers: &mut [(&'static str, Reader)], last: Option<&(String, Progress)>) -> Option<(String, Progress)> {
+    if let Some(run) = running_task(readers) {
+        return Some(run);
+    }
+    let (name, _) = last.filter(|(_, p)| p.state == State::Run)?;
+    let (_, r) = readers.iter().find(|(n, _)| n == name)?;
+    r.current().filter(|p| p.state == State::Done).map(|p| (name.clone(), p.clone()))
+}
+
+/// Watches the progress folder for the long tasks: `changed` gets the one to show (or None)
+/// each time a file of them changes ([`task_to_show`]). Nothing runs while no file changes
+/// (inotify); without the folder (no session made it) it looks again every 5 s.
 pub fn watch_tasks(dir: &Path, mut changed: impl FnMut(Option<(String, Progress)>)) {
     let mut readers: Vec<(&'static str, Reader)> = loading::LONG_TASKS.iter().map(|t| (*t, Reader::new(dir, t))).collect();
     let mut last: Option<(String, Progress)> = None;
     crate::watch::files(dir, |name| loading::LONG_TASKS.iter().any(|t| t.as_bytes() == name), || {
-        let now = running_task(&mut readers);
+        let now = task_to_show(&mut readers, last.as_ref());
         if now != last {
             last = now.clone();
             changed(now);
@@ -234,11 +246,37 @@ mod tests {
     fn the_lists_count_console_folders() {
         let p = index_progress(4, 18);
         assert_eq!((p.step, p.total, p.state, p.bar), (5, 18, State::Run, Bar::Steps));
-        assert_eq!(loading::lines(&p, "pt").text, "Pasta 5 de 18");
+        assert_eq!(loading::lines(&p, "pt", "index", 0).text, "Pasta 5 de 18");
         assert_eq!(index_progress(18, 18).state, State::Done);
+        assert_eq!(loading::lines(&index_progress(18, 18), "pt", "index", 0).fill, Some(1.0));
         let first = index_progress(0, 0);
-        assert_eq!((first.bar, loading::lines(&first, "en").text.as_str()), (Bar::Indet, "Please wait…"));
+        assert_eq!((first.bar, loading::lines(&first, "en", "index", 0).text.as_str()), (Bar::Indet, "Please wait…"));
         assert!(first.valid() && p.valid());
+    }
+
+    #[test]
+    fn a_task_that_ends_done_is_shown_done_once_and_a_failed_one_goes() {
+        let d = std::env::temp_dir().join(format!("lume-ui-loading-done-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut readers: Vec<(&'static str, Reader)> = loading::LONG_TASKS.iter().map(|t| (*t, Reader::new(&d, t))).collect();
+        let mut w = progress::Publisher::new(&d, "fsck").unwrap();
+        w.step(1, 2, "ld_part").unwrap();
+        let shown = task_to_show(&mut readers, None);
+        assert_eq!(shown.as_ref().map(|(t, p)| (t.as_str(), p.state)), Some(("fsck", State::Run)));
+        w.end(State::Done).unwrap();
+        let done = task_to_show(&mut readers, shown.as_ref());
+        assert_eq!(done.as_ref().map(|(t, p)| (t.as_str(), p.state)), Some(("fsck", State::Done)), "the end, for its full bar");
+        assert_eq!(task_to_show(&mut readers, done.as_ref()), None, "then nothing");
+        // a file left done from before is never shown
+        assert_eq!(task_to_show(&mut readers, None), None);
+        // a failed task goes at once
+        let mut w = progress::Publisher::new(&d, "push").unwrap();
+        w.step(1, 3, "ld_pu1").unwrap();
+        let shown = task_to_show(&mut readers, None);
+        w.end(State::Fail).unwrap();
+        assert_eq!(task_to_show(&mut readers, shown.as_ref()), None);
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]
