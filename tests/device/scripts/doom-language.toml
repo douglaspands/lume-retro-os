@@ -1,0 +1,135 @@
+description = """doom-core 4.5: the Doom engine follows the system's language. For pt, es and en the \
+launcher's language is set in the card's settings, the first WAD of roms/doom/ opens in prboom_lume, \
+RetroArch has the LANG of that language, the core logs the LANGUAGE section it picked, and Fn+Start \
+ends the game OK. The language the card had comes back at the end. The texts on screen are checked \
+by eye with lume dev shot (captures deleted); no game is named."""
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "keep the card's language"
+type = "sh"
+command = '''grep '^language' /storage/system/lume/settings.toml > /run/lume/doom-language.saved || echo 'language = "en"' > /run/lume/doom-language.saved'''
+
+# ---- Portuguese ----
+
+[[step]]
+name = "system in Portuguese"
+type = "sh"
+command = '''sed -i 's/^language = .*/language = "pt"/' /storage/system/lume/settings.toml && sync'''
+
+[[step]]
+name = "go to the home (pt)"
+type = "home"
+
+[[step]]
+name = "open the first doom game (pt)"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "RetroArch runs with LANG pt_BR"
+type = "sh"
+command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lume /proc/$p/maps && break; sleep 1; done; tr '\0' '\n' < /proc/$p/environ | grep -qx 'LANG=pt_BR.UTF-8' '''
+timeout = 40
+
+[[step]]
+name = "the core picked the ptb section"
+type = "sh"
+command = '''for i in $(seq 1 15); do f=$(ls -t /storage/logs/frontend/*.log | head -n 1); tail -n 400 "$f" | grep -q 'Lume: language ptb' && exit 0; sleep 1; done; exit 1'''
+
+[[step]]
+name = "let it run (pt)"
+type = "sh"
+command = '''sleep 20; pidof retroarch >/dev/null'''
+timeout = 40
+
+[[step]]
+name = "close the game (pt)"
+type = "close_game"
+
+[[step]]
+name = "the game ended OK (pt)"
+type = "sh"
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | tail -n 30 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
+
+# ---- Spanish ----
+
+[[step]]
+name = "system in Spanish"
+type = "sh"
+command = '''sed -i 's/^language = .*/language = "es"/' /storage/system/lume/settings.toml && sync'''
+
+[[step]]
+name = "go to the home (es)"
+type = "home"
+
+[[step]]
+name = "open the first doom game (es)"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "RetroArch runs with LANG es_ES"
+type = "sh"
+command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lume /proc/$p/maps && break; sleep 1; done; tr '\0' '\n' < /proc/$p/environ | grep -qx 'LANG=es_ES.UTF-8' '''
+timeout = 40
+
+[[step]]
+name = "the core picked the es section"
+type = "sh"
+command = '''for i in $(seq 1 15); do f=$(ls -t /storage/logs/frontend/*.log | head -n 1); tail -n 400 "$f" | grep -q 'Lume: language es ' && exit 0; sleep 1; done; exit 1'''
+
+[[step]]
+name = "let it run (es)"
+type = "sh"
+command = '''sleep 20; pidof retroarch >/dev/null'''
+timeout = 40
+
+[[step]]
+name = "close the game (es)"
+type = "close_game"
+
+# ---- English ----
+
+[[step]]
+name = "system in English"
+type = "sh"
+command = '''sed -i 's/^language = .*/language = "en"/' /storage/system/lume/settings.toml && sync'''
+
+[[step]]
+name = "go to the home (en)"
+type = "home"
+
+[[step]]
+name = "open the first doom game (en)"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "RetroArch runs with an English LANG"
+type = "sh"
+command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lume /proc/$p/maps && break; sleep 1; done; tr '\0' '\n' < /proc/$p/environ | grep -q '^LANG=en' '''
+timeout = 40
+
+[[step]]
+name = "the core picked English and did not read the translation"
+type = "sh"
+command = '''for i in $(seq 1 15); do f=$(ls -t /storage/logs/frontend/*.log | head -n 1); tail -n 400 "$f" | grep -q 'Lume: language enu' && exit 0; sleep 1; done; exit 1'''
+
+[[step]]
+name = "let it run (en)"
+type = "sh"
+command = '''sleep 20; pidof retroarch >/dev/null'''
+timeout = 40
+
+[[step]]
+name = "close the game (en)"
+type = "close_game"
+
+[[step]]
+name = "the card's language comes back"
+type = "sh"
+command = '''l=$(cat /run/lume/doom-language.saved) && sed -i "s/^language = .*/$l/" /storage/system/lume/settings.toml && sync && rm -f /run/lume/doom-language.saved'''

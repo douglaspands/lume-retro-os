@@ -135,7 +135,7 @@ index d74f122..7a1ace7 100644
  /* Calculate # of glyphs in font. */
  #define HU_FONTSIZE     (HU_FONTEND - HU_FONTSTART + 1)
 diff --git a/src/m_menu.c c/src/m_menu.c
-index f322208..a19e2d1 100644
+index f322208..574ac3e 100644
 --- a/src/m_menu.c
 +++ c/src/m_menu.c
 @@ -61,6 +61,7 @@
@@ -228,6 +228,36 @@ index f322208..a19e2d1 100644
        }
      }
  
+@@ -2442,16 +2474,16 @@ static void M_DrawScreenItems(const setup_menu_t* src)
+ {
+   if (print_warning_about_changes > 0) { /* killough 8/15/98: print warning */
+     if (warning_about_changes & S_BADVAL) {
+-  strcpy(menu_buffer, "Value out of Range");
++  strcpy(menu_buffer, M_LumeText("Value out of Range"));
+   M_DrawMenuString(100,176,CR_RED);
+     } else if (warning_about_changes & S_PRGWARN) {
+-        strcpy(menu_buffer, "Warning: Program must be restarted to see changes");
++        strcpy(menu_buffer, M_LumeText("Warning: Program must be restarted to see changes"));
+   M_DrawMenuString(3, 176, CR_RED);
+     } else if (warning_about_changes & S_BADVID) {
+-        strcpy(menu_buffer, "Video mode not supported");
++        strcpy(menu_buffer, M_LumeText("Video mode not supported"));
+   M_DrawMenuString(80,176,CR_RED);
+     } else {
+-  strcpy(menu_buffer, "Warning: Changes are pending until next game");
++  strcpy(menu_buffer, M_LumeText("Warning: Changes are pending until next game"));
+         M_DrawMenuString(18,184,CR_RED);
+     }
+   }
+@@ -2501,7 +2533,7 @@ static void M_DrawDefVerify(void)
+   // The blinking messages is keyed off of the blinking of the
+   // cursor skull.
+   if (whichSkull) { // blink the text
+-    strcpy(menu_buffer,"Reset to defaults? (Y or N)");
++    strcpy(menu_buffer,M_LumeText("Reset to defaults? (Y or N)"));
+     M_DrawMenuString(VERIFYBOXXORG+8,VERIFYBOXYORG+8,CR_RED);
+   }
+ }
 @@ -4453,7 +4485,7 @@ static void M_DrawString(int cx, int cy, int color, const char* ch)
  
    while (*ch) {
@@ -246,7 +276,16 @@ index f322208..a19e2d1 100644
      if (c < 0 || c > HU_FONTSIZE)
        {
        len += SPACEWIDTH;   // space
-@@ -4669,6 +4701,15 @@ dbool M_Responder (event_t* ev) {
+@@ -4506,6 +4538,8 @@ static int M_GetPixelWidth(const char* ch)
+ 
+ static void M_DrawStringCentered(int cx, int cy, int color, const char* ch)
+ {
++    /* Lume (doom-core D11): the setup screens' instructions in the system's language */
++    ch = M_LumeText(ch);
+     M_DrawString(cx - M_GetPixelWidth(ch)/2, cy, color, ch);
+ }
+ 
+@@ -4669,6 +4703,15 @@ dbool M_Responder (event_t* ev) {
    // Take care of any messages that need input
  
    if (messageToPrint) {
@@ -262,7 +301,7 @@ index f322208..a19e2d1 100644
      if (messageNeedsInput == TRUE &&
    !(ch == ' ' || ch == 'n' || ch == 'y' || ch == key_escape)) // phares
        return FALSE;
-@@ -6012,7 +6053,7 @@ void M_WriteText (int x,int y, const char* string, int cm)
+@@ -6012,7 +6055,7 @@ void M_WriteText (int x,int y, const char* string, int cm)
        continue;
      }
  

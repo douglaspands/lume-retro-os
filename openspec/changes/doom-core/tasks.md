@@ -25,6 +25,7 @@ Executor: tudo pela sessão principal, em sequência, sem subagentes (pedido do 
 | 2.4 | 1.3 | — | PR | — | 8 |
 | 3.2 | 1.3, 2.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 9 |
 | 4.5 | 3.2 | GA36 | PR | — | 10 |
+| 4.6 | 4.5 | GA36 | PR | — | 11 |
 | 4.2 | 3.1, 2.3, 4.4, 4.5 | R36S | PR | — | 11 |
 | 4.3 | 4.1, 4.2, 4.5 | GA36, R36S, USUARIO | PR | — | 12 |
 | 5.1 | 4.3 | — | PR | — | 13 |
@@ -108,7 +109,10 @@ Janelas de aparelho:
 
 - [x] 3.1 (2026-12-13: GA36 build 20261213-183605, 8 min 45 s, pico 72,6 °C; R36S build 20261213-184457, 9 min, pico 73,9 °C; NEON confirmado no `_lume` e no LTO do armv7; pacotes armv7 2,5 MB upstream, 3,0 MB `_lume`, 2,8 MB LTO; aarch64 3,6/3,6/3,2 MB; slot `runtime` GA36 283,6 → 285,9 MiB, R36S 285,4 → 287,9 MiB) Builds de fragmento dos dois consoles com `libretro-prboom`, `libretro-prboom-lume`, `libretro-prboom-lto-lume` e `lume-games` (e `lume-launcher-data` pelos temas), um por vez com o vigia de temperatura. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro; no armv7 o `package()` gerado confirma NEON no `_lume`; tamanho do slot de jogos anotado antes e depois.
 
-- [ ] 3.2 Builds de fragmento dos dois consoles com os três pacotes do PrBoom (patch da 1.3 e tradução da 2.4), um por vez com o vigia de temperatura. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro; `language.txt` presente nos pacotes; o tamanho do slot anotado.
+- [x] 3.2 (2026-12-13. Os dois patches aplicaram nos três pacotes dos dois arches.
+  - **Primeira rodada:** GA36 `20261213-213238` (4 min 44 s, pico 70,6 °C), slot `runtime` 286,0 MiB.
+  - **Segunda rodada**, com os avisos dos menus traduzidos: GA36 `20261213-215816` (3 min 24 s, 68,5 °C) e R36S `20261213-220145` (3 min 40 s, 68,5 °C, `runtime` 287,9 MiB). As duas foram ao cartão num só push pelo GA36 (boot 362).
+  - **Terceira rodada:** só os valores encurtados da tradução.) Builds de fragmento dos dois consoles com os três pacotes do PrBoom (patch da 1.3 e tradução da 2.4), um por vez com o vigia de temperatura. Verificação: `lume build --console ga36 ...` e `--console r36s ...` sem erro; `language.txt` presente nos pacotes; o tamanho do slot anotado.
 
 ## 4. Provas no aparelho
 
@@ -118,13 +122,25 @@ Janelas de aparelho:
   - Fn+Start fecha com `game OK doom retroarch prboom_lume exit=0 end=quit-combo`.
   - O push regravou também dois DTBs de outros consoles que estavam diferentes no cartão, conferidos pelo sha256 no console.) GA36 no cabo (sem o usuário): `lume push`, Freedoom no cartão, roteiro novo `tests/device/scripts/open-close-doom.toml`: `bios/prboom.wad` criado pelo `persist` depois do boot, o primeiro WAD abre no `prboom_lume` pelo launcher, o FPS entra nas métricas e fica no nominal do core (velocidade cheia), Fn+Start fecha com `game OK doom retroarch prboom_lume exit=0`. Um `bios/prboom.wad` marcado antes do boot continua igual depois. Verificação: o roteiro passando e as métricas anotadas aqui, sem nome de jogo.
 - [x] 4.4 (2026-12-13, pedido do usuário: "os melhores gráficos e as melhores otimizações e desempenho") Opções de fábrica do PrBoom, `factory/retroarch/config/PrBoom/PrBoom.opt` mais três linhas no `new-defaults`, para valerem uma vez nos cartões que já tinham o `.opt` salvo: resolução interna `640x400` (o dobro da clássica, a largura inteira do painel 640x480), `render_threads` `Auto` (até 4 threads), `mmap_wads` ligado e cor de `16bits`. Medido no GA36 com a demo da tela-título por 40 s: com cor de 24 bits, 56,9 a 60,4 FPS e a CPU presa em 1200 MHz, o máximo do A33, sem folga; com 16 bits, 59,5 a 60,4 FPS a 1008-1104 MHz. Os 24 bits ficam no menu do core. Builds 203714 (GA36) e o do R36S no cartão; GA36 boot 359: o `.opt` antigo do cartão recebeu os quatro valores pelo `new-defaults`, o `factory-applied` registrou os quatro, e a prova deu 59,8 a 60,4 FPS a 912-1104 MHz, 48 a 51 °C, sem evento de lentidão. Este PrBoom abre também IWADs de outros jogos do mesmo motor, além dos do Doom (IWAD reconhecido, demo do jogo na tela). Verificação: `pytest tests/unit/test_retroarch_cfg.py` e o `open-close-doom` passando.
-- [ ] 4.5 GA36 no cabo (sem o usuário), idioma: `lume push` do build da 3.2 e um roteiro `tests/device/scripts/doom-language.toml`. Para cada idioma (`pt`, `es`, `en`), o roteiro:
+- [x] 4.5 (2026-12-13, GA36 boot 362, build `20261213-220145`.
+  - **Roteiro:** `doom-language.toml` passou 24 de 24 nos três idiomas.
+    - O RetroArch roda com `LANG=pt_BR.UTF-8`, `es_ES.UTF-8` e `en_US.UTF-8`.
+    - O core escreve `Lume: language ptb`, `es` e `enu`; em inglês o arquivo de tradução não é lido.
+    - Cada jogo fecha com `exit=0`, e o idioma do cartão volta no fim.
+    - Ajustes no roteiro: espera de até 15 s pela linha do log e 20 s de jogo antes de fechar, por causa da 4.6.
+  - **Capturas, vistas e apagadas:**
+    - Durante o jogo a mensagem saiu em português ("PEGOU UM BONUS DE ARMADURA"), com a letra de base no lugar do acento, que a fonte do WAD não tem.
+    - Os títulos do menu principal e do Options continuam em inglês, porque são imagens do WAD.
+    - A tela General do PrBoom saiu inteira em português e em espanhol: o aviso de cima ("APERTE A PARA MUDAR" / "PULSA A PARA CAMBIAR"), as legendas e os valores.
+    - Só o valor "DESACTIVADO" foi cortado na beira da tela. Virou "NO", e o teste ganhou a regra da coluna de valores (até o tamanho do inglês ou 9 caracteres), que encurtou mais três valores.
+  - **O WAD de teste só com `LANGUAGE` ficou no teste em C** (WAD vencendo o arquivo do Lume), não no aparelho.) GA36 no cabo (sem o usuário), idioma: `lume push` do build da 3.2 e um roteiro `tests/device/scripts/doom-language.toml`. Para cada idioma (`pt`, `es`, `en`), o roteiro:
   - troca o idioma no `settings.toml` do cartão e devolve o original no fim;
   - abre o primeiro WAD livre;
   - confere o `LANG` no `/proc/<pid>/environ` do RetroArch e o idioma escolhido no log do core;
   - abre a pergunta de sair do menu do jogo e o menu de opções, e captura a tela.
 
   As capturas são vistas e apagadas, sem nome de jogo. Em `en` os textos são os de antes; em `pt` e `es` estão traduzidos, sem corte na tela, com a letra de base onde a fonte do WAD não tem acento. Um WAD de teste nosso, só com um `LANGUAGE` `[enu]`/`[ptb]` de uma chave, carregado junto, mostra o texto do WAD por cima da tradução do core. Verificação: o roteiro passando e o resultado anotado aqui.
+- [ ] 4.6 Fechar o Doom logo depois de abrir (achado na 4.5, GA36 boot 361, 2026-12-13): com Fn+Start uns 7 s depois de o jogo abrir, o RetroArch não saiu sozinho e o `lume-run` o encerrou com `sig9` (`game FAIL doom retroarch prboom_lume exit=sig9 end=killed secs=10`); com 20 s ou 40 s de jogo ele fecha com `exit=0`. Investigar se já acontecia antes dos patches (o build `20261213-203714`, sem os patches, está no histórico), onde o core para na saída durante o carregamento (o log do frontend e o `trace`), e corrigir no patch se for do motor. Verificação: abrir e fechar com 5 s, 10 s e 40 s de jogo, três vezes cada, todas com `exit=0`.
 - [ ] 4.2 R36S no cabo (sem o usuário): o mesmo da 4.1 no R36S, já com as opções da 4.4, mais o roteiro de idioma da 4.5. Verificação: os roteiros passando e as métricas anotadas aqui.
 - [ ] 4.3 J1 com o usuário: alguns minutos de jogo em cada console, com som, controles (andar, atirar, trocar de arma, abrir portas, menu do jogo) e save state pelo menu do Lume, e a leitura dos textos em português e em espanhol. Verificação: impressões do usuário anotadas aqui; problema encontrado vira tarefa desta change, e um texto que soe mal vira correção na tradução da 2.4.
 

@@ -81,6 +81,9 @@ def english_texts() -> dict:
     menu = src["src/m_menu.c"]
     labels = [m.group(1) for m in re.finditer(r'\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*S_', menu)]
     labels += [m.group(1) for m in re.finditer(r'SETUP_MENU(?:_KEY|_TITLE)?\(\s*"((?:[^"\\]|\\.)*)"', menu)]
+    # the setup screens' instructions and warnings (M_DrawStringCentered, menu_buffer)
+    labels += [m.group(1) for m in re.finditer(r'M_DrawStringCentered\([^;"]*"((?:[^"\\]|\\.)*)"', menu)]
+    labels += [m.group(1) for m in re.finditer(r'strcpy\(\s*menu_buffer\s*,\s*"((?:[^"\\]|\\.)*)"', menu)]
     for m in re.finditer(r"static const char \*\w+\[\]\s*=\s*\{([^}]*)\}", menu):
         labels += re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
     for label in labels + ["YES", "NO"]:
@@ -142,6 +145,23 @@ def test_every_character_is_drawable(section):
     for key, text in translations()[section].items():
         for ch in text:
             assert ch.isascii() or " " <= ch <= "ÿ", (section, key, ch)
+
+
+# the values of the setup items, drawn left-aligned in the narrow right column: on the GA36
+# (2026-12-13) "DESACTIVADO" was cut at the screen edge and "DESLIGADO" fit
+VALUE_KEYS = {
+    "LUME_M_OFF", "LUME_M_COMPACT", "LUME_M_DISTRIBUTED", "LUME_M_NEVER", "LUME_M_ALWAYS",
+    "LUME_M_ONLY_IWAD", "LUME_M_UNLIMITED", "LUME_M_NONE", "LUME_M_POINT", "LUME_M_LINEAR",
+    "LUME_M_ROUNDED", "LUME_M_JAGGED", "LUME_M_SLOPED", "LUME_M_YES", "LUME_M_NO",
+}
+
+
+@pytest.mark.parametrize("section", SECTIONS)
+def test_setting_values_fit_the_value_column(section):
+    english = english_texts()
+    too_long = [(k, v) for k, v in translations()[section].items()
+                if k in VALUE_KEYS and len(v) > max(len(english[k]), 9)]
+    assert not too_long, (section, too_long)
 
 
 def _lines(text: str) -> list[str]:
