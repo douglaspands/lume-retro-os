@@ -78,7 +78,7 @@ menu do sistema da `device-fixes` já mesclado.
 | 16.4 | 5.3 | — | AG | opus | 4 | J1, J2 |
 | 16.5 | 11.2, 16.3 | — | AG | opus | 4 | J1, J2 |
 | 16.6 | 5.3, 11.2, 16.4 | — | AG | opus | 4 | J1, J2 |
-| 16.7 | 16.6 | CPU | PR | opus | 5 | J1, J2 |
+| 16.7 | 16.6 | CPU | AG | opus | 5 | J1, J2 |
 | 16.8 | 11.2 | CPU | PR | opus | 5 | J1, J2 |
 | 15.9 | — | — | AG | opus | 2 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 7.3, 7.4, 8.2, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
@@ -223,6 +223,10 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
   - Custo: redesenho só da barra, a no máximo ~10 quadros por segundo.
 
   Verificação: testes de unidade da conta (início, meio, desaceleração, fim da etapa, etapa mais longa que o aprendido, primeira vez sem histórico) e do aprendizado; no aparelho, J1 e J2, o usuário confere boot, abrir e fechar jogo e desligar.
+
+  Execução aprovada pelo usuário em 2026-12-14: subagentes `opus`, cada um na sua worktree.
+  - 16.7a: o campo `expect=` no formato, a conta, os tempos aprendidos e os publicadores. Vai primeiro, sozinha.
+  - Depois, em paralelo: 16.7b, as telas do `lume-menu` e do `lume-ui`; 16.7c, o boot no `lume-splash` e no `bootlog`.
 - [ ] 16.8 Fonte e cores do console pelo R2 (pedido do usuário, 2026-12-14; **revê a fonte 12x22 aprovada na 11.1**). O console do R2 usa a SUN12x22 (`fbcon=font:SUN12x22` na linha do kernel desde a 11.2). Antes, ele usava a fonte padrão VGA 8x16, menor, e o OpenRC escrevia colorido. Pedido: voltar à fonte menor e às cores.
   - A linha do kernel dos dois consoles volta à VGA 8x16 (80x30 a 640x480).
   - O texto do OpenRC que o `rc-tee` guarda no tty1 mantém as cores (os códigos ANSI), como antes da 11.2.
