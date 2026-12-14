@@ -1,5 +1,5 @@
 diff --git a/libretro/libretro.c c/libretro/libretro.c
-index c9f479c..17a43f8 100644
+index c9f479c..ca25daf 100644
 --- a/libretro/libretro.c
 +++ c/libretro/libretro.c
 @@ -296,6 +296,10 @@ static gamepad_layout_t gp_classic = { // Based on PS1 Doom Port!
@@ -58,3 +58,20 @@ index c9f479c..17a43f8 100644
  			break;
        case RETRO_DEVICE_KEYBOARD:
           {
+@@ -4425,8 +4435,15 @@ void I_Init(void)
+    if (!nomusicparm)
+      I_InitMusic();
+ 
++   /* Lume: RetroArch sets the port's device (retro_set_controller_port_device)
++    * before retro_load_game, which runs this; the classic pad is only the
++    * default when no device was chosen, or the chosen layout is lost */
+    for (i = 0; i < MAX_PADS; i++)
+-      doom_devices[i] = RETRO_DEVICE_JOYPAD;
++      if (!doom_devices[i])
++         doom_devices[i] = RETRO_DEVICE_JOYPAD;
++   lprintf(LO_INFO, "Lume: pad 1 device %u (%s)\n", doom_devices[0],
++           doom_devices[0] == RETROPAD_MODERN ? "modern" :
++           doom_devices[0] == RETROPAD_CLASSIC ? "classic" : "other");
+ 
+    R_InitInterpolation();
+ }

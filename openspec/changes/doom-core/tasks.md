@@ -75,6 +75,22 @@ Janelas de aparelho:
   - as posições Latin-1 sem desenho na fonte recebem o desenho da letra de base ou do `?`, para um byte Latin-1 cru nunca chegar a uma posição vazia (lump 0, que derruba o core);
   - a pedido do usuário no mesmo dia, um segundo patch, `0002-lume-gamepad.patch`, com o layout de dois analógicos do Lume (R1 atira, R2 usa, L1 corre, L2 próxima arma, sem carregar/salvar rápido nos gatilhos), e a linha `input_libretro_device_p1=773` (Gamepad Modern) para os três builds no `retroarch-core.keys`, que vale só nas partidas do Doom. O modo analógico-como-direcional continua sendo escolha do usuário (game-experience-tuning D4).
 
+  Correção depois do teste do usuário (2026-12-13: "nenhum dos botões deu certo"). O jogo seguia no Classic por dois motivos:
+  - O RetroArch só toma o tipo de controle de um core do arquivo de remap e, sem ele, põe a porta no controle comum. A linha `input_libretro_device_p1=773` do `retroarch-core.keys` não fazia efeito e saiu.
+  - O `I_Init` do core voltava a porta para o Classic durante o carregamento. O patch `0002` passou a só pôr o Classic quando nenhum tipo foi escolhido.
+
+  O que entrou no lugar:
+  - um remap de fábrica `factory/retroarch/config/remaps/PrBoom/PrBoom.rmp` com o tipo 773;
+  - o frontend do RetroArch copia esse remap quando o cartão não tem um, sem nunca trocar o do usuário (testes em `test_retroarch_cfg.py`).
+
+  Prova no GA36 (boot 365, com o Doom II):
+  - o X trocou para a arma anterior, sem atirar;
+  - o L2 trocou para a próxima arma;
+  - o R1 atirou três vezes (munição de 50 para 47);
+  - o `open-close-doom` passou 10 de 10 conferindo o remap carregado.
+
+  A linha `Lume: pad 1 device` do `I_Init` sai antes de o remap valer e mostra "classic". Ela vai para o `retro_set_controller_port_device` no próximo build do core.
+
   Verificação: o core com os patches compila sem erro no `lume-builder` do x86_64; `tests/prboom/run_language_test.sh` passou 25 de 25, cobrindo as ordens de resolução, a seção de outro idioma descartada, um WAD sem seção igual ao de antes, o WAD vencendo o arquivo do Lume, o arquivo não lido em inglês, o UTF-8 com e sem desenho na fonte, e o arquivo real do repositório lido pelo scanner do motor; `lume cores-lume` só mudou os aports do PrBoom.) Patch de idioma no motor (D9, D10, D11, D12): `aports/libretro-prboom/0001-lume-language.patch` no `source=` do aport, com o sha512 no APKBUILD e o `pkgrel` subido; o `lume cores-lume` leva o patch aos `_lume`. O patch, em funções novas para tocar pouco no upstream:
   - lê o `LANG` uma vez ao carregar o jogo (`pt*` vira `ptb`, `es*` vira `esm`, o resto `enu`) e escreve o idioma escolhido no log do core;
   - torna o `Z_ParseLanguageLump` ciente das seções, resolvendo cada chave pela ordem idioma, idioma de base, `default`, `enu`;

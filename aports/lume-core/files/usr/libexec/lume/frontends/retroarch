@@ -316,6 +316,16 @@ if [ -n "$CORE" ] && [ -d "$FACTORY/config" ]; then
 		seed_defaults "opt:$CORE_NAME" "$HOME/.config/retroarch/config/$CORE_NAME/$CORE_NAME.opt" \
 			"$FACTORY/config/$CORE_NAME/$CORE_NAME.opt"
 	fi
+	# The factory core remap (doom-core: the controller device of a core, which RetroArch takes
+	# only from a remap file and resets to the plain pad without one): copied once when the
+	# card has none, never over the user's remap of that core.
+	if [ -n "$CORE_NAME" ] && [ -f "$FACTORY/config/remaps/$CORE_NAME/$CORE_NAME.rmp" ]; then
+		remap=$HOME/.config/retroarch/config/remaps/$CORE_NAME/$CORE_NAME.rmp
+		if [ ! -f "$remap" ]; then
+			mkdir -p "${remap%/*}"
+			cp "$FACTORY/config/remaps/$CORE_NAME/$CORE_NAME.rmp" "$remap"
+		fi
+	fi
 fi
 if [ -n "$CORE" ] && [ -f "$SHARE/retroarch-core.keys" ]; then
 	# One awk for the whole file. The first field says who the line is for; the lines are

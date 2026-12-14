@@ -32,6 +32,11 @@ command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n
 timeout = 40
 
 [[step]]
+name = "the factory core remap with the two-stick device was loaded"
+type = "sh"
+command = '''grep -qx 'input_libretro_device_p1 = "773"' /home/game/.config/retroarch/config/remaps/PrBoom/PrBoom.rmp && for i in $(seq 1 15); do f=$(ls -t /storage/logs/frontend/*.log | head -n 1); tail -n 400 "$f" | grep -q 'Core-specific remap found at .*/remaps/PrBoom/PrBoom.rmp' && exit 0; sleep 1; done; exit 1'''
+
+[[step]]
 name = "let it run (the title loop and its demos)"
 type = "sh"
 command = '''sleep 40; pidof retroarch >/dev/null'''

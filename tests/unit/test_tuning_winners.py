@@ -79,14 +79,6 @@ NEW_CORE_FACTORY_OPTIONS = {
     ("PrBoom", "prboom-mmap_wads"),
 }
 
-# Controls the user chose (not performance tuning, so no report row): the Doom two-stick
-# layout (doom-core, 2026-12-13)
-USER_CHOICE_CORE_KEYS = {
-    ("prboom", "input_libretro_device_p1", "773"),
-    ("prboom_lume", "input_libretro_device_p1", "773"),
-    ("prboom_lto_lume", "input_libretro_device_p1", "773"),
-}
-
 # Rejected or not adopted across consoles (7.2-7.5). alsathread left this list in 7.6: it is
 # the default audio driver since the user's ear test of 2026-11-22 (see the test below).
 EXCLUDED_KEYS = {
@@ -150,7 +142,7 @@ def test_core_keys_tuning_entries_have_accepted_report_rows():
         # the Quick Menu lock's hidden items (launcher-adjustments 8.2: "lock" lines)
         if who == "lock" and (key.startswith("menu_show_") or key.startswith("content_show_")):
             continue
-        if (who, key, value) in STABILITY_CORE_KEYS | USER_CHOICE_CORE_KEYS:
+        if (who, key, value) in STABILITY_CORE_KEYS:
             continue
         assert key not in EXCLUDED_KEYS and value not in EXCLUDED_KEYS, (who, key, value)
         token = f"ra:{key}={value}"
@@ -168,7 +160,7 @@ def test_core_keys_tuning_entries_have_accepted_report_rows():
 def test_factory_opt_tuning_entries_have_accepted_report_rows():
     accepted = _accepted_by_console()
     by_corename = _corenames_to_cores()
-    for folder in sorted(FACTORY_OPT_DIR.iterdir()):
+    for folder in sorted(p for p in FACTORY_OPT_DIR.iterdir() if p.name != "remaps"):
         opt_file = folder / f"{folder.name}.opt"
         for raw in opt_file.read_text(encoding="utf-8").splitlines():
             line = raw.strip()

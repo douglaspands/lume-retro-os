@@ -47,13 +47,3 @@ lock content_show_playlist_tabs=false
 pcsx_rearmed video_threaded=false
 # its CPU-flag build, the PlayStation core of the image (game-experience-tuning 11.5)
 pcsx_rearmed_lume video_threaded=false
-
-# Doom (doom-core, the user, 2026-12-13: "a bit more agility on the analog stick"): the core's
-# "Gamepad Modern" device, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 2) = 773, with the two
-# sticks of both consoles: the left one moves and strafes in proportion to the tilt, the right
-# one turns. Buttons of that layout: R2 fires, Y uses, A/X change weapon, L2 runs, L1/R1 quick
-# load/save, the d-pad pans the automap. The analog-as-d-pad mode stays the user's choice
-# (game-experience-tuning D4): RetroArch still hands the core the stick's axes with it on.
-prboom input_libretro_device_p1=773
-prboom_lume input_libretro_device_p1=773
-prboom_lto_lume input_libretro_device_p1=773

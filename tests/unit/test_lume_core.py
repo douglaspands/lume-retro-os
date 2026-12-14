@@ -161,6 +161,8 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/factory/retroarch/config/Mupen64Plus-Next/Mupen64Plus-Next.opt",
     # doom-core 4.4: the Doom core at 640x400 over four threads (the user, 2026-12-13)
     "usr/share/lume/factory/retroarch/config/PrBoom/PrBoom.opt",
+    # doom-core: the two-stick device of the Doom core, a factory core remap
+    "usr/share/lume/factory/retroarch/config/remaps/PrBoom/PrBoom.rmp",
     # game-experience-tuning 18.3a (D18): the port runner and the Lume control folder of the
     # PortMaster scripts (lume-games)
     "usr/libexec/lume/port-run",

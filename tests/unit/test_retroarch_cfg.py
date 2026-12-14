@@ -1188,7 +1188,8 @@ def test_factory_option_folders_are_corenames_of_installed_cores():
     # RetroArch looks for config/<corename>/<corename>.opt; a folder with another name would
     # never be seeded. No factory options yet (task 8.1 adds them): the check still runs
     names = set(_corenames().values())
-    folders = sorted(p for p in FACTORY_OPT_DIR.iterdir()) if FACTORY_OPT_DIR.exists() else []
+    # (config/remaps holds the factory core remaps, tested below)
+    folders = sorted(p for p in FACTORY_OPT_DIR.iterdir() if p.name != "remaps") if FACTORY_OPT_DIR.exists() else []
     for folder in folders:
         assert folder.is_dir() and folder.name in names, folder.name
         assert [p.name for p in folder.iterdir()] == [f"{folder.name}.opt"], folder.name
@@ -1201,7 +1202,7 @@ def test_shipped_factory_options_reach_the_user_through_the_frontend(tmp_path):
     # every shipped factory .opt is found through the corename of its core's .info
     env = _opt_env(tmp_path, {})
     by_name = {name: core for core, name in _corenames().items()}
-    folders = sorted(FACTORY_OPT_DIR.iterdir()) if FACTORY_OPT_DIR.exists() else []
+    folders = sorted(p for p in FACTORY_OPT_DIR.iterdir() if p.name != "remaps") if FACTORY_OPT_DIR.exists() else []
     for folder in folders:
         core = by_name[folder.name]
         args = ("-L", f"/usr/lib/libretro/{core}_libretro.so", "/storage/roms/x/game")
@@ -1229,6 +1230,39 @@ def test_catalog_lume_cores_reach_the_factory_options_of_their_upstream_core(tmp
         assert user.read_text() == (FACTORY_OPT_DIR / name / f"{name}.opt").read_text(), core
         assert not _user_opt(tmp_path, corenames[core]).exists(), core
     assert {"parallel_n64_lume", "mupen64plus_next_lume"} <= seen
+
+
+# --- factory core remaps (doom-core: the Doom two-stick device) ---
+
+REMAPS_DIR = FACTORY_OPT_DIR / "remaps"
+PRBOOM_LUME = ("-L", "/usr/lib/libretro/prboom_lume_libretro.so", "/storage/roms/doom/x.wad")
+
+
+def _user_remap(tmp_path, name="PrBoom"):
+    return tmp_path / "home/.config/retroarch/config/remaps" / name / f"{name}.rmp"
+
+
+def test_factory_remaps_are_corenames_with_the_doom_two_stick_device():
+    names = set(_corenames().values())
+    folders = sorted(REMAPS_DIR.iterdir())
+    assert [f.name for f in folders] == ["PrBoom"]
+    for folder in folders:
+        assert folder.name in names and [p.name for p in folder.iterdir()] == [f"{folder.name}.rmp"]
+    # RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 2): the core's "Gamepad Modern"
+    assert (REMAPS_DIR / "PrBoom/PrBoom.rmp").read_text() == 'input_libretro_device_p1 = "773"\n'
+
+
+def test_factory_remap_reaches_a_card_without_one_and_never_replaces_the_users(tmp_path):
+    env = _opt_env(tmp_path, {})
+    _frontend(tmp_path, "ga36", "", args=PRBOOM_LUME, env_extra=env)
+    assert _user_remap(tmp_path).read_text() == (REMAPS_DIR / "PrBoom/PrBoom.rmp").read_text()
+    # the user's own remap of the core (another device, saved from the menu) stays
+    _user_remap(tmp_path).write_text('input_libretro_device_p1 = "1"\n')
+    _frontend(tmp_path, "ga36", args=PRBOOM_LUME, env_extra=env)
+    assert _user_remap(tmp_path).read_text() == 'input_libretro_device_p1 = "1"\n'
+    # another core gets no remap
+    _frontend(tmp_path, "ga36", args=GPGX, env_extra=env)
+    assert sorted(p.name for p in _user_remap(tmp_path).parent.parent.iterdir()) == ["PrBoom"]
 
 
 # --- ParaLLEl N64 (psp-n64-portmaster 2.3) ---
