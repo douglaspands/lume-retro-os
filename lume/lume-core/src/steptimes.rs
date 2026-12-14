@@ -147,7 +147,7 @@ impl StepTimes {
     /// The file's text: a header and one line per time, sorted.
     pub fn format(&self) -> String {
         let mut out = String::from(
-            "# Lume: learned times of the loading screens' steps (launcher-adjustments 16.7).\n\
+            "# Lume: learned times of the loading screen steps (launcher-adjustments 16.7).\n\
              # <task> <variant> <step> <centiseconds>; delete this file to go back to the factory times.\n",
         );
         for ((task, var, step), cs) in &self.times {

@@ -52,11 +52,101 @@ uptime_cs() {
 #   progress <task> <steps|bytes|indet> <step> <total> <label> [<title>] [<bytes> <bytes_total>]
 #   progress_end <task> done|fail    (the last write again with that state)
 #   progress_clear <task>
+#
+# The learned step times (launcher-adjustments 16.7; lume-core's steptimes.rs): the file
+# $STEP_TIMES (ROMS/system/lume/step-times) has "<task> <variant> <step> <centiseconds>" lines.
+# After progress_learn, each new step of that task by steps is measured and its file carries
+# expect=<learned time> (none when nothing was learned: the screen takes the factory default);
+# progress_save records the measured steps in one write of the card (EWMA 0.7 old + 0.3 new,
+# clamped to 5..60000). The variant is ids only (poweroff, reboot, -), never a name or a path.
+#   progress_learn <task> <variant>
+#   progress_save <task>
+#   step_times_get <task> <variant> <step>          STEP_CS=the learned time, or empty
+#   step_times_record <task> <variant> "<step>:<cs> ..."
 PROGRESS_DIR=${PROGRESS_DIR:-$LUME_RUN/progress}
+STEP_TIMES=${STEP_TIMES:-${STORAGE:-/storage}/system/lume/step-times}
 progress() {
 	_pg_task=$1 _pg_bar=$2 _pg_step=$3 _pg_total=$4 _pg_label=$5 _pg_title=${6:-} \
-		_pg_bytes=${7:-} _pg_bytes_total=${8:-}
+		_pg_bytes=${7:-} _pg_bytes_total=${8:-} _pg_expect=
+	[ "$_pg_bar" = steps ] && [ "${_pl_task:-}" = "$1" ] && _progress_learn_step
 	_progress_write run
+}
+progress_learn() {
+	_pl_task=$1 _pl_var=$2 _pl_took= _pl_step= _pl_t0=
+}
+progress_save() {
+	[ -n "$1" ] && [ "${_pl_task:-}" = "$1" ] || return 0
+	step_times_record "$_pl_task" "$_pl_var" "${_pl_took# }"
+	_pl_task= _pl_took= _pl_step=
+	return 0
+}
+_progress_learn_step() {  # a step of the learned task: the previous one measured, expect= read
+	if [ "$_pg_step" != "${_pl_step:-}" ]; then
+		uptime_cs
+		# forward only: a step shown again starts over, nothing measured
+		if [ -n "${_pl_step:-}" ] && [ "$_pg_step" -gt "$_pl_step" ] 2>/dev/null; then
+			_pl_took="$_pl_took $_pl_step:$((LUME_UP - _pl_t0))"
+		fi
+		_pl_step=$_pg_step _pl_t0=$LUME_UP
+	fi
+	step_times_get "$_pl_task" "$_pl_var" "$_pg_step"
+	_pg_expect=$STEP_CS
+	return 0
+}
+step_times_get() {  # no process: the shell's own read
+	local a b c d e
+	STEP_CS=
+	[ -r "$STEP_TIMES" ] || return 0
+	while read -r a b c d e; do
+		[ "$a $b $c" = "$1 $2 $3" ] && [ -z "$e" ] || continue
+		case $d in '' | *[!0-9]*) continue ;; esac
+		[ "$d" -lt 5 ] && d=5
+		[ "$d" -gt 60000 ] && d=60000
+		STEP_CS=$d
+	done <"$STEP_TIMES"
+	return 0
+}
+step_times_record() {
+	local f="$STEP_TIMES" dir tmp src rc
+	dir=${f%/*}
+	# no card folder (no card), or nothing measured: no write
+	[ -d "$dir" ] && [ -n "$3" ] || return 0
+	src=$f
+	[ -f "$src" ] || src=/dev/null
+	tmp="$dir/.step-times.tmp.$$"
+	rm -f "$tmp"
+	set -C
+	awk -v task="$1" -v var="$2" -v took="$3" '
+		function clamp(v) { return v < 5 ? 5 : (v > 60000 ? 60000 : v) }
+		BEGIN {
+			n = split(took, m, " ")
+			for (i = 1; i <= n; i++)
+				if (split(m[i], p, ":") == 2 && p[1] ~ /^[0-9]+$/ && p[2] ~ /^[0-9]+$/ && p[1] > 0)
+					meas[p[1] + 0] = clamp(p[2] + 0)
+			print "# Lume: learned times of the loading screen steps (launcher-adjustments 16.7)."
+			print "# <task> <variant> <step> <centiseconds>; delete this file to go back to the factory times."
+		}
+		/^[ \t]*(#|$)/ { next }
+		NF != 4 || $1 !~ /^[a-z][a-z0-9_]*$/ || $3 !~ /^[0-9]+$/ || $4 !~ /^[0-9]+$/ { next }
+		$1 == task && $2 == var && (($3 + 0) in meas) {
+			s = $3 + 0
+			printf "%s %s %d %d\n", $1, $2, s, clamp(int((7 * clamp($4 + 0) + 3 * meas[s] + 5) / 10))
+			delete meas[s]
+			next
+		}
+		{ printf "%s %s %d %d\n", $1, $2, $3, clamp($4 + 0) }
+		END { for (s in meas) printf "%s %s %d %d\n", task, var, s, meas[s] }
+	' "$src" 2>/dev/null >"$tmp"
+	rc=$?
+	set +C
+	if [ "$rc" = 0 ]; then
+		fsync "$tmp" 2>/dev/null
+		mv -f "$tmp" "$f" 2>/dev/null || rm -f "$tmp"
+		fsync "$dir" 2>/dev/null
+	else
+		rm -f "$tmp"
+	fi
+	return 0
 }
 progress_end() {
 	[ "${_pg_task:-}" = "$1" ] && _progress_write "$2"
@@ -81,6 +171,7 @@ _progress_write() {  # <state>
 		esac
 		[ -z "$_pg_title" ] || printf 'title=%s\n' "$_pg_title"
 		[ -z "$_pg_bytes" ] || printf 'bytes=%s\nbytes_total=%s\n' "$_pg_bytes" "$_pg_bytes_total"
+		[ -z "${_pg_expect:-}" ] || printf 'expect=%s\n' "$_pg_expect"
 		printf 't=%s\npid=%s\n' "$LUME_UP" "$$"
 	} 2>/dev/null > "$tmp"
 	_pg_rc=$?

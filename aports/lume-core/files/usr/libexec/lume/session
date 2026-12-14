@@ -181,12 +181,17 @@ end_clean() {
 	command -v lume-clock >/dev/null 2>&1 && lume-clock save
 	sync
 	progress power steps 3 3 ld_p3 "$POWER_TITLE"
+	# the learned step times (16.7): steps 1 and 2, now, while ROMS is still writable (the
+	# third makes it read-only, so it is never measured: its screen takes the default);
+	# release_storage's sync takes the write to the card
+	progress_save power
 	release_storage
 }
 
 # Exit 0 of the frontend, or the power button held (SIGUSR1, $closed_by): power off.
 power_off() {
 	POWER_TITLE=off1
+	progress_learn power poweroff
 	progress power steps 1 3 ld_p1 "$POWER_TITLE"
 	kmsg "frontend closed by ${closed_by:-user}: saving and powering off"
 	event frontend OK "$FRONTEND closed by ${closed_by:-user}: shutting down"
@@ -197,6 +202,7 @@ power_off() {
 # Exit 66 of the frontend (Restart in the system menu, device-fixes D19): reboot.
 restart() {
 	POWER_TITLE=reboot1
+	progress_learn power reboot
 	progress power steps 1 3 ld_p1 "$POWER_TITLE"
 	kmsg "frontend closed by user: saving and rebooting"
 	event frontend OK "$FRONTEND closed by user: rebooting"

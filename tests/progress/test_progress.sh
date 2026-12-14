@@ -71,6 +71,44 @@ if [ "$(id -u)" != 0 ]; then
 fi
 chmod 755 "$PROGRESS_DIR"
 
+### launcher-adjustments 16.7: the learned step times (power off and restart)
+mkdir -p "$W/card"
+STEP_TIMES="$W/card/step-times"
+FAKE_UP=1000
+progress power steps 1 3 ld_p1 off1
+check "learning: nothing before progress_learn" '! grep -q "^expect=" "$PROGRESS_DIR/power"'
+printf '# comment\npower reboot 1 80\npower reboot 2 garbage\nload retroarch/snes9x 1 231\nbad line\n' > "$STEP_TIMES"
+progress_learn power reboot
+progress power steps 1 3 ld_p1 reboot1
+check "learning: expect= is the learned time" 'grep -qx "expect=80" "$PROGRESS_DIR/power" && [ "$(sed -n "/^expect=/{n;p}" "$PROGRESS_DIR/power")" = "t=1000" ]'
+FAKE_UP=1150
+progress power steps 2 3 ld_e2 reboot1
+check "learning: nothing learned, no expect= (the screen takes the default)" '! grep -q "^expect=" "$PROGRESS_DIR/power"'
+check "learning: no card write before the save" '[ "$(grep -c "^power reboot" "$STEP_TIMES")" = 2 ]'
+FAKE_UP=1400
+progress power steps 3 3 ld_p3 reboot1
+progress_save power
+check "learning: step 1 averaged (0.7 x 80 + 0.3 x 150)" 'grep -qx "power reboot 1 101" "$STEP_TIMES"'
+check "learning: step 2 learned from its first measure" 'grep -qx "power reboot 2 250" "$STEP_TIMES"'
+check "learning: step 3 is not measured (the card goes read-only in it)" '! grep -q "^power reboot 3 " "$STEP_TIMES"'
+check "learning: other lines kept, garbage dropped, header written" 'grep -qx "load retroarch/snes9x 1 231" "$STEP_TIMES" && ! grep -q "garbage\|bad line" "$STEP_TIMES" && head -n 1 "$STEP_TIMES" | grep -q "^# Lume"'
+check "learning: no temporary left on the card" '[ "$(ls -A "$W/card")" = step-times ]'
+progress_save power
+check "learning: a second save writes nothing" '[ "$(grep -c "^power reboot" "$STEP_TIMES")" = 2 ]'
+FAKE_UP=2000
+progress_learn power poweroff
+progress power steps 1 3 ld_p1 off1
+FAKE_UP=2000000
+progress power steps 2 3 ld_e2 off1
+progress_save power
+check "learning: clamped to 60000 cs" 'grep -qx "power poweroff 1 60000" "$STEP_TIMES"'
+STEP_TIMES="$W/nocard/step-times"
+progress_learn power poweroff
+progress power steps 1 3 ld_p1 off1
+progress power steps 2 3 ld_e2 off1
+progress_save power
+check "learning: no card folder, no write and no failure" '[ $? = 0 ] && [ ! -e "$W/nocard" ]'
+
 ### the boot path stays as it was: no progress call in the initramfs nor in the boot services
 check "initramfs: no progress call" '! grep -rq "progress" initramfs/init initramfs/lib'
 check "boot services: no progress call" '! grep -q "progress" aports/lume-core/files/usr/libexec/lume/bootlog aports/lume-core/files/usr/libexec/lume/rc-tee aports/lume-core/files/usr/libexec/lume/logd'
