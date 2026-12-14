@@ -29,7 +29,12 @@ madrugada).
 | 6.9 | 2.3, 6.7, 6.8 | — | PR | — | 8 |
 | 2.4 | 2.3, `r36s-baseline` 3.1 | R36S | PR | — | 6 |
 | 6.12 | 2.3, 2.4, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | PR | — | 8 |
-| 5.1 | 4.1, 6.9, 6.12 | — | PR | — | 9 |
+| 7.1 | 6.12 | R36S, GA36, USUARIO | PR | — | 9 |
+| 7.2 | 7.1 | R36S, GA36, USUARIO | PR | — | 9 |
+| 7.3 | 7.1 | R36S, GA36, USUARIO | PR | — | 9 |
+| 7.4 | 7.1 | R36S, GA36, USUARIO | PR | — | 9 |
+| 7.5 | 2.4, 3.2 | — | PR | — | 8 |
+| 5.1 | 4.1, 6.9, 6.12, 7.1, 7.2, 7.3, 7.4, 7.5 | — | PR | — | 10 |
 
 Modelos: a princípio tudo pela sessão principal. Onda de subagentes aprovada pelo usuário em
 2026-12-14, cada um na sua worktree (`out/worktrees/<nó>`), enquanto o R36S descarregava:
@@ -118,6 +123,16 @@ Janelas de aparelho:
 - [ ] 6.8 O mesmo da 6.7 no GA36. Verificação: a mesma.
 - [ ] 6.9 Os números de fábrica revistos com a 2.3 e as provas: o nível de 80%, o teto de 4,10 V e o intervalo da recalibração. Verificação: anotados aqui e no design; se um número mudar, o build e o push.
 
+## 7. Provas de bateria dos dois consoles (vindas da P-129 e da P-122)
+
+Pedido do usuário (2026-12-14): todos os testes de bateria nesta change. Os itens (a) a (f) da P-129 e a prova da P-122 ficam aqui; a P-129 e a P-122 apontam para esta change.
+
+- [ ] 7.1 Desligamento seguro na descarga, nos dois consoles, com o desligamento automático **ligado** na tela Energia (de fábrica ele vem desligado, 4.1): um jogo aberto até o limite. Verificação: o aviso no nível do `warn` (R36S 20%, GA36 10%), `shutdown: battery critical (<n>%, <mV> mV, est <mV> mV)` no nível do `critical` ou da tensão, o console **fica desligado** sem religar sozinho em 15 min (o laço da P-122) e, no boot seguinte com o carregador, `shutdown OK previous: low battery (boot <n>)`. A descarga do R36S da 2.1 já mostrou que, com a opção desligada, ele apaga no corte da bateria e fica desligado.
+- [ ] 7.2 A trava do boot sem carregador (P-129 b): com a bateria abaixo de 7% ou 3,50 V, apertar o botão não passa do initramfs. Verificação: a linha `lume: battery: ... powering off` no log do kernel do boot seguinte, que não conta no `.boot`.
+- [ ] 7.3 Carregador fraco com a bateria vazia (P-129 c): no USB do PC, o console desliga para carregar; se o PMIC religar sozinho, o ciclo é curto (só o initramfs) e termina quando a bateria passa de 3,50 V. Verificação: os boots curtos e o fim do ciclo anotados.
+- [ ] 7.4 O PMIC religa sozinho? (P-129 e, P-122): quando o RK817 e o AXP223 ligam sem o botão (carregador presente, tensão que volta depois do corte); se houver registrador seguro para isso, o "ligar com o carregador" desligado. **Nenhuma escrita em registrador de carga do RK817 sem o OK do usuário (o bit 7 do 0xE4 desligou o R36S, 6.1).** Verificação: o comportamento de cada console anotado, e a P-122 fechada ou com a causa.
+- [ ] 7.5 A resistência interna (P-129 f): o `ir_mohm=110` contra a queda real de tensão por corrente de cada console, pelas descargas da 2.1, da 2.4 e da 3.2. Verificação: o valor medido de cada console anotado; se diferir além do ruído, o perfil do console corrigido.
+
 ## 5. Fechamento
 
-- [ ] 5.1 `docs/PENDENCIAS.md`: P-98 (o registro contínuo feito), P-125 (a proteção de carga feita), P-127 (a calibração e os números), P-129 (o que a descarga provou). Verificação: `openspec validate battery-tracking --strict`.
+- [ ] 5.1 `docs/PENDENCIAS.md`: P-98 (o registro contínuo feito), P-125 (a proteção de carga feita), P-127 (a calibração e os números), P-129 e P-122 (as provas do grupo 7) movidas para "Concluídas". Verificação: `openspec validate battery-tracking --strict`.
