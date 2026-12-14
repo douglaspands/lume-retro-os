@@ -263,7 +263,7 @@ def test_battery_critical_mv_is_optional_and_checked(tmp_path):
         else:
             assert rc == 1, card
             assert ("refused card battery - battery needs warn=<0..100> critical=<=warn> "
-                    "[critical_mv=<0|3000..4000>] [ir_mohm=<0..500>]") in got, (card, got)
+                    "[critical_mv=<0|3000..4000>] [ir_mohm=<0..500>] [shutdown=on|off]") in got, (card, got)
             # the image line stays in force
             assert "battery image warn=10 critical=5 critical_mv=3450" in got, (card, got)
 

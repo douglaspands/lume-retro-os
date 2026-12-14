@@ -19,9 +19,10 @@
 #   core <core> <profile>         exception per libretro core
 #   game <key> <profile>          profile of one game (D18); ONLY in the card file. <key> is the
 #                                 16 hex digits of lume_core::power::game_key (never a name)
-#   battery warn=<%> critical=<%> [critical_mv=<mV>] [ir_mohm=<mOhm>]
+#   battery warn=<%> critical=<%> [critical_mv=<mV>] [ir_mohm=<mOhm>] [shutdown=on|off]
 #                                 critical_mv: 0 (off) or 3000..4000, default 3450; ir_mohm:
-#                                 0..500 (0: no compensation), default 110 (lume-power)
+#                                 0..500 (0: no compensation), default 110; shutdown: the
+#                                 automatic power off, default the image's (lume-power)
 #   charge [limit=<%>] [cap=on|off] the charge protection (battery-tracking D6-D9, P-125):
 #                                 limit 50..100 (the charge pauses there with the console on and
 #                                 resumes 5 points below; 100: no pause), default 80; cap: the
@@ -434,11 +435,14 @@ _pp_validate() {
 					_pv_bad=1
 				fi
 				;;
+			# the automatic power off at the critical level, the user's switch (battery-tracking
+			# 6.10); without it the image default (lume-power PW_BAT_SHUTDOWN)
+			shutdown=on | shutdown=off) ;;
 			*) _pv_bad=1 ;;
 			esac
 		done
 		if [ $_pv_bad = 1 ] || ! pp_is_uint "$_pv_w" || ! pp_is_uint "$_pv_c" || [ "$_pv_w" -gt 100 ] || [ "$_pv_c" -gt "$_pv_w" ]; then
-			_pp_no "battery needs warn=<0..100> critical=<=warn> [critical_mv=<0|3000..4000>] [ir_mohm=<0..500>]"
+			_pp_no "battery needs warn=<0..100> critical=<=warn> [critical_mv=<0|3000..4000>] [ir_mohm=<0..500>] [shutdown=on|off]"
 		fi
 		;;
 	charge)

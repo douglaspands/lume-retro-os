@@ -240,7 +240,10 @@ porque perto do fim a tensão cai depressa e o PMIC poderia cortar antes. Ao des
 `power OK shutdown: battery critical (<n>%, <mV> mV, est <mV> mV)` (a tensão lida e a
 estimada), a marca `ROMS/logs/.lowbattery-<console>` com o número do boot (como a da suspensão;
 só com a `ROMS` montada para escrita) e o `poweroff`. O boot seguinte troca o `previous clean`
-por `shutdown OK previous: low battery (boot <n>)` e apaga a marca.
+por `shutdown OK previous: low battery (boot <n>)` e apaga a marca. Com o desligamento
+desligado (`shutdown=off` na linha `battery`, a opção do usuário, ou o padrão da imagem), a
+primeira leitura crítica de cada descarga dá `power OK battery: critical, automatic shutdown off
+(<n>%, <mV> mV, est <mV> mV)`, e o console segue até o corte do PMIC.
 
 **Proteção de carga (`battery-tracking` D6 a D10, P-125), ligada de fábrica:** a cada leitura da
 bateria, o serviço:
@@ -409,10 +412,12 @@ profile <nome> chave=valor...   governor min max cores gpu_min gpu_max up_thresh
 class <sistema> <perfil>        perfil da classe do sistema
 core <core> <perfil>            exceção por core
 game <chave> <perfil>           perfil de um jogo (só no cartão; chave de 16 dígitos hex)
-battery warn=<%> critical=<%> [critical_mv=<mV>] [ir_mohm=<mΩ>]
+battery warn=<%> critical=<%> [critical_mv=<mV>] [ir_mohm=<mΩ>] [shutdown=on|off]
                                 critical <= warn <= 100; critical_mv 0 (desliga o limite de
                                 tensão) ou 3000..4000, padrão 3450; ir_mohm 0..500 (0: sem
-                                compensação pela corrente), padrão 110
+                                compensação pela corrente), padrão 110; shutdown: o
+                                desligamento automático, opção do usuário (battery-tracking
+                                6.10), padrão o da imagem (hoje off, P-127)
 charge [limit=<%>] [cap=on|off] proteção de carga (battery-tracking, P-125): limit 50..100,
                                 padrão 80 (100: sem pausa); cap on (padrão) ou off
 enabled 0|1
@@ -495,6 +500,7 @@ class <origem> <sistema> <perfil>
 core <origem> <core> <perfil>
 game card <chave> <perfil>              # perfis por jogo, só a chave
 battery <origem> warn=10 critical=5 critical_mv=3450 ir_mohm=110   # default sem linha battery
+shutdown off                            # desligamento por bateria crítica em vigor (on|off)
 charge <origem> limit=80 cap=on         # default sem linha charge
 idle default after=120                  # idle <origem> after=<s>
 scenario game                           # boot, menu, idle ou game

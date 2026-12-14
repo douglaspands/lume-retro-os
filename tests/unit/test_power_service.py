@@ -633,8 +633,50 @@ def test_the_image_default_warns_but_never_powers_off(tmp_path, services):
     s.wait_event("warning: battery 3%")
     time.sleep(0.3)
     assert not s.poweroff.exists()
-    assert not any("shutdown" in e for e in s.events())
+    assert not any("shutdown:" in e for e in s.events())
     assert not (s.card_logs / ".lowbattery-r36s").exists()
+    # the critical level is logged once, with the switch off (battery-tracking 6.10)
+    assert sum("battery: critical, automatic shutdown off (3%, 3300 mV" in e for e in s.events()) == 1
+    assert "shutdown off" in s.state()
+
+
+def test_the_users_switch_turns_the_shutdown_on_and_off(tmp_path, services):
+    conf = R36S_CONF.read_text()
+    s = services(tmp_path, conf=conf, board="r36s",
+                 card="battery warn=10 critical=5 critical_mv=3450 ir_mohm=110 shutdown=off\n")
+    s.start()  # the tests' image default is on (PW_BAT_SHUTDOWN=1): the card turns it off
+    assert "shutdown off" in s.state()
+    s.set_battery(3, mv=3300)
+    for scen in ("menu", "idle", "menu"):
+        s.send(scen)
+    s.wait_event("battery: critical, automatic shutdown off")
+    time.sleep(0.3)
+    assert not s.poweroff.exists()
+    # switched on from the Energy screen: the next readings power off
+    s.card.write_text("battery warn=10 critical=5 critical_mv=3450 ir_mohm=110 shutdown=on\n")
+    s.send("reload")
+    s.wait(lambda: "shutdown on" in s.state(), "shutdown on in power.state")
+    s.send("idle")
+    s.send("menu")
+    s.wait(lambda: s.poweroff.exists(), "poweroff with the switch on")
+
+
+def test_without_the_switch_the_image_default_holds(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    del s.env["PW_BAT_SHUTDOWN"]
+    s.start()
+    assert "shutdown off" in s.state()
+    (tmp_path / "on").mkdir()
+    s2 = services(tmp_path / "on", conf=R36S_CONF.read_text(), board="r36s")
+    s2.start()  # PW_BAT_SHUTDOWN=1 stands for an image with the power off on
+    assert "shutdown on" in s2.state()
+
+
+def test_an_invalid_switch_is_refused(tmp_path, services):
+    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s",
+                 card="battery warn=10 critical=5 shutdown=maybe\n").start()
+    s.wait_event("card: rejected battery -: battery needs")
+    assert "shutdown on" in s.state()  # the image line and default stay
 
 
 def test_critical_by_voltage_with_the_gauge_still_high(tmp_path, services):

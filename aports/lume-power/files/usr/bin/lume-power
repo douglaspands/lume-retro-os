@@ -53,6 +53,9 @@ PW_CRIT_TICK=${PW_CRIT_TICK:-10}
 # estimate are calibrated (P-127; the user, 2026-11-22: without calibration it is not good);
 # 1 turns it on (the tests). The warning does not depend on it.
 PW_BAT_SHUTDOWN=${PW_BAT_SHUTDOWN:-0}
+# the image default, before the card's `battery ... shutdown=on|off` (the user's switch,
+# battery-tracking 6.10) overrides it in pw_load
+PW_BAT_SHUTDOWN_IMG=$PW_BAT_SHUTDOWN
 PW_RA_PORT=${PW_RA_PORT:-55355}
 PW_POWEROFF=${PW_POWEROFF:-poweroff}
 PW_GROUP=${PW_GROUP:-game}
@@ -755,6 +758,7 @@ pw_load() {
 	PW_CRIT_MV=3450
 	# internal resistance for the open-circuit estimate (task 14.1: 80-165 mOhm measured)
 	PW_IR_MOHM=110
+	PW_BAT_SHUTDOWN=$PW_BAT_SHUTDOWN_IMG
 	if pw_rec battery; then
 		for kv in $PW_F; do
 			case $kv in
@@ -762,11 +766,17 @@ pw_load() {
 			critical=*) PW_CRITICAL=${kv#critical=} ;;
 			critical_mv=*) PW_CRIT_MV=${kv#critical_mv=} ;;
 			ir_mohm=*) PW_IR_MOHM=${kv#ir_mohm=} ;;
+			shutdown=on) PW_BAT_SHUTDOWN=1 ;;
+			shutdown=off) PW_BAT_SHUTDOWN=0 ;;
 			esac
 		done
 	else
 		PW_HEAD="$PW_HEAD${PW_NL}battery default warn=$PW_WARN critical=$PW_CRITICAL critical_mv=$PW_CRIT_MV ir_mohm=$PW_IR_MOHM"
 	fi
+	# the switch in force, for the launcher's Energy screen (power.state)
+	kv=off
+	[ "$PW_BAT_SHUTDOWN" != 1 ] || kv=on
+	PW_HEAD="$PW_HEAD${PW_NL}shutdown $kv"
 	# the charge protection, on by default (battery-tracking D6, the user's decision 2026-12-14)
 	PW_CHG_LIMIT=80
 	PW_CHG_CAP=on
@@ -1174,7 +1184,7 @@ pw_battery() {
 		! pw_charger_online || vonly=1
 		;;
 	Charging | Full)
-		PW_WARNED=0 PW_CRITN=0
+		PW_WARNED=0 PW_CRITN=0 PW_CRITOFF=0
 		return 0
 		;;
 	*)
@@ -1211,7 +1221,14 @@ pw_battery() {
 	# near empty, the voltage is what the PMIC cuts on (P-122)
 	[ -z "$cap" ] || [ "$cap" -gt "$PW_CRITICAL" ] || crit=1
 	[ -z "$est" ] || [ "$PW_CRIT_MV" = 0 ] || [ "$est" -gt "$PW_CRIT_MV" ] || crit=1
-	[ "$PW_BAT_SHUTDOWN" = 1 ] || crit=0
+	if [ "$crit" = 1 ] && [ "$PW_BAT_SHUTDOWN" != 1 ]; then
+		# switched off (the image until P-127, or the user): one line per discharge
+		if [ "$PW_CRITOFF" != 1 ]; then
+			PW_CRITOFF=1
+			pw_event OK "battery: critical, automatic shutdown off (${cap:-?}%, ${mv:-?} mV, est ${est:-?} mV)"
+		fi
+		crit=0
+	fi
 	if [ "$crit" = 1 ]; then
 		# two readings in a row (a load spike is not the end of the battery); the second one
 		# comes PW_CRIT_TICK s after the first (priority_wait), not a whole PW_TICK
@@ -1262,7 +1279,7 @@ cmd_run() {
 	PW_HAS_CPUFREQ=0
 	[ ! -d "$PW_CF" ] || PW_HAS_CPUFREQ=1
 	PW_NCPU=$(pp_cpu_count)
-	PW_SCENARIO=boot PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_REC= PW_CTL= PW_BAT= PW_WARNED=0 PW_CRITN=0 PW_DOWN=0
+	PW_SCENARIO=boot PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_REC= PW_CTL= PW_BAT= PW_WARNED=0 PW_CRITN=0 PW_CRITOFF=0 PW_DOWN=0
 	pw_defaults
 	pw_read "$PW_MANUAL_FILE"
 	PW_MANUAL=$PW_V
