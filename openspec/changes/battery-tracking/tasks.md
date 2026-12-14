@@ -49,7 +49,14 @@ Janelas de aparelho:
 
 ## 2. Calibração no R36S
 
-- [ ] 2.1 (começou em 2026-12-14 03:07 UTC, boot 368, com 67%, 3804 mV, −472 mA e 2113 mAh; `battery-discharge-start.toml` e `battery_watch` gravando em `var/battery/r36s-20261214.csv`) Descarga até o fim no cabo (D4, D5): o `battery_watch` gravando em `var/battery/r36s-<data>.csv` e um jogo do Doom em demonstração até o corte. Verificação: o resumo com a curva, a tensão do corte, a carga contada contra a capacidade aprendida e se o console religou sozinho; o `events.log` do boot seguinte.
+- [x] 2.1 (2026-12-14, boot 368, Doom em demonstração do começo ao fim, `var/battery/r36s-20261214.csv` e `.summary.json`:
+  - de 03:07 a 07:01 UTC, 3 h 54 min, 463 leituras, corrente de 410 a 580 mA;
+  - começo: 67%, 3804 mV, 2113 mAh; última leitura antes do corte: **10%, 316 mAh, 2837 mV sob 543 mA**;
+  - carga contada até o corte: 1797 mAh. O medidor lê alto: no corte ainda dizia ~10% (316 mAh) e, desde os 67% (2113 mAh), só 85% do que ele contava existia;
+  - tensão sob a carga do jogo: 3,80 V a 66%, 3,30 V a 18%, 3,20 V a 15%, 3,00 V a 12%, e a queda acelera abaixo de 3,1 V;
+  - o console não religou sozinho em 15 min no cabo de dados (sem o laço de boot da P-122 nesse caso).
+
+  Com os limites antigos, o desligamento por tensão (`critical_mv=3450` na estimativa compensada) teria vindo perto dos 25% do medidor, quase uma hora antes do fim: é o "desligado antes da hora" que o usuário citou. Os números novos vêm na 2.3) Descarga até o fim no cabo (D4, D5): o `battery_watch` gravando em `var/battery/r36s-<data>.csv` e um jogo do Doom em demonstração até o corte. Verificação: o resumo com a curva, a tensão do corte, a carga contada contra a capacidade aprendida e se o console religou sozinho; o `events.log` do boot seguinte.
 - [ ] 2.2 Carga completa sem interrupção (usuário): carregador de tomada até `Full`, com o console desligado ou ligado. Verificação: `charge_full` e `charge_now` lidos depois, anotados aqui.
 - [ ] 2.3 A comparação (D4): a carga contada na descarga contra a capacidade aprendida depois da carga; a porcentagem contra a carga ao longo da curva; a tensão de cada porcentagem sob a carga do jogo; a proposta de limites para o aviso e o desligamento (P-129). Verificação: números anotados aqui e na P-127.
 
