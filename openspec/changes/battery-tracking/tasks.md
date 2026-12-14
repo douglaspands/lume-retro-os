@@ -79,7 +79,7 @@ Janelas de aparelho:
 
 ## 4. Decisão
 
-- [ ] 4.1 Com o usuário: o padrão de fábrica do desligamento por bateria baixa (a opção da 6.10, que o usuário pode mudar na tela) e os limites medidos dele e da trava do boot. Verificação: a decisão anotada aqui; se religar, o build e a prova numa descarga.
+- [x] 4.1 (**decisão do usuário em 2026-12-14: o desligamento automático fica desligado de fábrica**, e quem quiser liga na tela Energia. Os limites medidos do R36S (`warn=20 critical=13 critical_mv=3250`) já estão na imagem, aplicados a pedido dele: valem para o aviso e, com a opção ligada, para o desligamento. A trava do boot fica como está, abaixo de 7% ou 3,50 V. Nada a construir) Com o usuário: o padrão de fábrica do desligamento por bateria baixa (a opção da 6.10, que o usuário pode mudar na tela) e os limites medidos dele e da trava do boot. Verificação: a decisão anotada aqui; se religar, o build e a prova numa descarga.
 
 ## 6. Proteção de carga (P-125; pedido do usuário, 2026-12-14)
 
