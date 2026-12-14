@@ -3,10 +3,22 @@
 schema_version = 2
 
 [[shader]]
+hash = "01223819d833de20c3584d15d95a12a24aab32b7d27ee91a56257ab52aa3258e"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
+
+[[shader]]
 hash = "037892eb1ee9aef1e671e845ee17d3c30fe1ffe25b862a9dfd38e120469f8ace"
 api = "vulkan"
 stages = ["fragment"]
 uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "0590497e51d007c8a0f428f177fa64f3325c1ba1a6e58a6b0c471db77b8f16e6"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
 
 [[shader]]
 hash = "070b1e122ab8da5ce06b951d1833c4b00c799c6119b803b8d04403f457bfc58a"
@@ -21,16 +33,40 @@ stages = ["fragment"]
 uses = [{ origin = "ppsspp", class = "psp" }]
 
 [[shader]]
+hash = "116430d367d63b1fcde03051dac4700c19011557904e45d083385e38659c6b1e"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
+
+[[shader]]
 hash = "13e829eed65c421264b9d4a0a8fe29a9ef38c59476ec95c789fd91cd842ed120"
 api = "vulkan"
 stages = ["vertex"]
 uses = [{ origin = "ppsspp", class = "psp" }]
 
 [[shader]]
+hash = "187f4fad6126bc4fb4a5b834f22d9151cf50140b298a9db5b3fbad8717f61269"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
+
+[[shader]]
 hash = "1d2e60474e3d3d798bf05833604f863e2b604d1843d0df16c60f9818d013c465"
 api = "vulkan"
 stages = ["vertex"]
 uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "2011533bfb902abf35e8824d00f7ad450a44ce7cec274d05f1bbfacb7d4c56f3"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
+
+[[shader]]
+hash = "229a91d6498a551d88ba71274e1e2354e44ea77dca2f12e46c50492fb7fecc8c"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
 
 [[shader]]
 hash = "2ca8e11de74dfcd03e0648ec534b33f12c91f40ec3993e46923f42a6f54f80b9"
@@ -45,6 +81,12 @@ stages = ["fragment"]
 uses = [{ origin = "ppsspp", class = "psp" }]
 
 [[shader]]
+hash = "34caceec38e4046ac27d45cfdfa61c388c0b741d6235b8045c61f320386cbc96"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
+
+[[shader]]
 hash = "3a510906e7f0b4789feb4e2cb6ea2db61b3064b3670eb813eaec079a3506f4e2"
 api = "vulkan"
 stages = ["vertex"]
@@ -57,6 +99,12 @@ stages = ["fragment"]
 uses = [{ origin = "ppsspp", class = "psp" }]
 
 [[shader]]
+hash = "3fb035c3d4b765770c8ca3471d3ebff0e95154e4c1d6b191d6e4a0e300d2580b"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
+
+[[shader]]
 hash = "41e67ff25dfbcd516264bdec8d3acd336ef541edbb10bcb3d2133c4c80401e85"
 api = "vulkan"
 stages = ["vertex"]
@@ -67,6 +115,12 @@ hash = "4639b37bd8a9bb096e56c8157a218c4b44083a79dc8341d4084683e8f169773d"
 api = "vulkan"
 stages = ["fragment"]
 uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "472e1ba127a73d4e714794ce30bb9c8f15c7f0f810944c3ac3d667bc7410a629"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
 
 [[shader]]
 hash = "49a0a1235d20e278e8119b24e50ba9daca7b9239bbd59160a0081d82b54c0777"
@@ -87,10 +141,22 @@ stages = ["fragment"]
 uses = [{ origin = "ppsspp", class = "psp" }]
 
 [[shader]]
+hash = "5f54d7635ac155ed7589f27ff3bfc1d2dd96417314b85d840c54a36a95f8db3a"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
+
+[[shader]]
 hash = "62fb3a360d9fde6191243cdf547b15a5f4d20a69abdabf8e41ed335f271becc1"
 api = "vulkan"
 stages = ["fragment"]
 uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "65da1d9623ecd4bca76d6f0f8ffb3f202366727bf4c69869d89214a7b3fcf015"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
 
 [[shader]]
 hash = "6d25d70f7e7829fb5519ce98f97c4436bbe55046c7fcbadab46669a19ea14d02"
@@ -115,6 +181,12 @@ hash = "81ddb2bc671f74dea000254193e2e1695d944c9c38d529b3f1f6b6d3d1016fea"
 api = "vulkan"
 stages = ["vertex"]
 uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "8626a23a328eed63b66448f2803f8137779e031abf180578e0e4f6afab89443c"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
 
 [[shader]]
 hash = "8fbfd60cfb9de07318026cd76d0fa091dff0b278e92355d5d0c08676025c2dde"
@@ -195,6 +267,12 @@ stages = ["fragment"]
 uses = [{ origin = "ppsspp", class = "psp" }]
 
 [[shader]]
+hash = "c2e6431b514b59c24d1e015d384bc76572003b17ca65efcdf267a0ec69f62404"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
+
+[[shader]]
 hash = "d1da81ad933d81f211a69dd0ce0a0628fa4ae3c93c980c1a1b376d08183a537e"
 api = "vulkan"
 stages = ["fragment"]
@@ -223,6 +301,12 @@ hash = "ddef9a806afbd473fc4874f8c3d660b3fa25f9a4f1ed3b2bded4d79fc35a0d20"
 api = "vulkan"
 stages = ["fragment"]
 uses = [{ origin = "ppsspp", class = "psp" }]
+
+[[shader]]
+hash = "e2b097b35e6a12026f285f10b020c0d4b6b2ae28e68d936e3e5a391c00f4875a"
+api = "gles"
+stages = ["vertex", "fragment"]
+uses = [{ origin = "core", class = "n64", core = "parallel_n64" }]
 
 [[shader]]
 hash = "e8b24768265861b177d2c053f397b8b8fd79338265ceac8d707f9f58313f3171"
