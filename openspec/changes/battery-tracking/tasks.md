@@ -27,7 +27,8 @@ madrugada).
 | 6.7 | 6.6, 2.2 | R36S, USUARIO | PR | — | 7 |
 | 6.8 | 6.6, 3.1 | GA36, USUARIO | PR | — | 7 |
 | 6.9 | 2.3, 6.7, 6.8 | — | PR | — | 8 |
-| 6.12 | 2.3, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | PR | — | 8 |
+| 2.4 | 2.3, `r36s-baseline` 3.1 | R36S | PR | — | 6 |
+| 6.12 | 2.3, 2.4, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | PR | — | 8 |
 | 5.1 | 4.1, 6.9, 6.12 | — | PR | — | 9 |
 
 Modelos: a princípio tudo pela sessão principal. Onda de subagentes aprovada pelo usuário em
@@ -72,6 +73,7 @@ Janelas de aparelho:
   - o `critical_mv=3450` de hoje (estimativa `v + I × 110 mΩ`) chegaria perto do real 12%, ~45 min antes do fim.
 
   **Proposta para o R36S (P-129):** `warn=20` (real ~10%, ~35 min), `critical=13` (real ~3%, ~12 min, margem para salvar) e `critical_mv=3250` estimados (real ~5%), o que vier primeiro. **Aplicada a pedido do usuário em 2026-12-14** no `r36s.conf` (build `20261214-154645`, boot 385: `battery image warn=20 critical=13 critical_mv=3250 ir_mohm=110` no `power.state`). O desligamento automático continua desligado de fábrica até a decisão da 4.1. Os testes de bateria do `lume-power` passaram a usar uma linha `battery` própria (`BATTERY_CONF`), sem depender dos números do R36S. O GA36 fica nos números atuais até a descarga dele (3.2). A comparação (D4): a carga contada na descarga contra a capacidade aprendida depois da carga; a porcentagem contra a carga ao longo da curva; a tensão de cada porcentagem sob a carga do jogo; a proposta de limites para o aviso e o desligamento (P-129). Verificação: números anotados aqui e na P-127.
+- [ ] 2.4 As madrugadas da linha de base do R36S (`r36s-baseline` 3.1, decisão do usuário em 2026-12-14: as duas medidas andam juntas) como descargas: depois de cada noite, a curva das métricas do `logd` (`bat_mah`, `bat_pct`, `bat_mv`, `bat_ma`) lida como na 2.3, com outros jogos e outras cargas além do Doom. Confirma ou corrige a diferença entre o medidor e a carga real que a 6.12 vai usar. Verificação: os números de cada noite anotados aqui, sem nome de jogo.
 
 ## 3. GA36
 
