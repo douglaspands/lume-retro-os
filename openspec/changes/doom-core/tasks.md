@@ -189,7 +189,7 @@ Janelas de aparelho:
 
     O **`prboom_lto_lume` vence** e nunca fica atrás.
   - **Feito:** ele é o único core do Doom. No `rootfs/packages.txt` só fica o `libretro-prboom-lto-lume`. No catálogo, `core` é `prboom_lto_lume` e `alt_cores` fica vazio. No `cores_lume`, o LTO entra no `ADOPTED` e o `libretro-prboom` sai do `UPSTREAM_ALSO_IN_IMAGE`. O gerador dá a um LTO adotado todas as arquiteturas do upstream, como ao PGO, porque a `vm` também precisa do core. Os roteiros do aparelho e os testes passam a esperar o novo core.
-  - Falta o build, o push e o `open-close-doom` nos dois consoles com ele.
+  - GA36, build `20261214-104930`, boot 374: o `open-close-doom` passou em todos os passos. O único `.so` do Doom no console é o `prboom_lto_lume`. O remap de dois analógicos carregou (mesmo nome de core `PrBoom`), e não houve evento de lentidão. Falta o R36S.
 
   Verificação: o relatório do A/B, o build e a abertura do Doom nos dois consoles com o core que ficou.
 
