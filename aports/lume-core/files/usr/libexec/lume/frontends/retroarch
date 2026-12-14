@@ -377,6 +377,18 @@ if [ "$want" = mesa-alt ] && [ -d "$MESA_ALT/lib" ]; then
 		GBM_BACKENDS_PATH="$MESA_ALT/lib/gbm"
 	echo "retroarch frontend: bench mesa $MESA_ALT" >&2
 fi
+# A/B of the frame upload of the software-drawn cores (lume-gpu 4.14, D15): "frame-dmabuf" writes
+# the core's frames into linear dma-buf images (aports/retroarch patch 0023), on both consoles;
+# "noafbc" keeps panfrost from compressing textures (no per-frame staging blit into the AFBC
+# frame texture, the CPU tiles it instead), R36S only (lima has no AFBC). Only the bench asks.
+if [ "$want" = frame-dmabuf ]; then
+	export LUME_FRAME_DMABUF=1
+	echo "retroarch frontend: bench frame dma-buf" >&2
+fi
+if [ "$want" = noafbc ] && [ "$BOARD" = r36s ]; then
+	export PAN_MESA_DEBUG=noafbc
+	echo "retroarch frontend: bench panfrost without AFBC" >&2
+fi
 # Vulkan on the R36S (lume-gpu 4.16): PanVK runs on the Mali-G31 (Bifrost v7) only when asked,
 # as ppsspp-run does; nothing changes for the GL driver, the default
 if [ "$BOARD" = r36s ]; then

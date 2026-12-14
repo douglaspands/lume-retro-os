@@ -1,0 +1,63 @@
+# lume-gpu 4.14 (D15), the device A/B of 5.10 on the R36S: how the frame a 2D core draws on the
+# CPU reaches the GPU. A is the image as it is (glTexSubImage into panfrost's AFBC texture: a
+# linear staging buffer and a GPU blit per frame, the second fragment job of the 4.14
+# measurement). B variants, through the frontend's bench switch:
+#   frame-dmabuf  the frames in linear dma-buf images (RetroArch patch 0023, LUME_FRAME_DMABUF)
+#   noafbc        panfrost without AFBC (PAN_MESA_DEBUG=noafbc): the CPU tiles the texture, no blit
+# noafbc is also the diagnosis: with it the fragment jobs per frame must drop from 2 to 1
+# (tests/device/video_cost.py --console r36s while the switch file holds "noafbc").
+#   .venv/bin/python tests/device/tuning_ab.py frame-upload-r36s --console r36s
+description = "Frame upload of the 2D cores: AFBC texture (A), dma-buf frames or no AFBC (B), R36S"
+consoles = ["r36s"]
+
+[[core]]
+core = "gpsp_lume"
+system = "gba"
+position = 1
+
+[[core.variant]]
+name = "frame-dmabuf"
+preload = "frame-dmabuf"
+
+[[core.variant]]
+name = "noafbc"
+preload = "noafbc"
+
+[[core]]
+core = "snes9x2005_plus_lume"
+system = "snes"
+position = 1
+
+[[core.variant]]
+name = "frame-dmabuf"
+preload = "frame-dmabuf"
+
+[[core.variant]]
+name = "noafbc"
+preload = "noafbc"
+
+[[core]]
+core = "genesis_plus_gx_lume"
+system = "megadrive"
+position = 1
+
+[[core.variant]]
+name = "frame-dmabuf"
+preload = "frame-dmabuf"
+
+[[core.variant]]
+name = "noafbc"
+preload = "noafbc"
+
+[[core]]
+core = "fceumm"
+system = "nes"
+position = 1
+
+[[core.variant]]
+name = "frame-dmabuf"
+preload = "frame-dmabuf"
+
+[[core.variant]]
+name = "noafbc"
+preload = "noafbc"

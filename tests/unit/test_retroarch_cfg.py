@@ -258,6 +258,7 @@ echo "alsa=${ALSA_CONFIG_PATH:-unset}"
 echo "preload=${LD_PRELOAD:-}"
 echo "libpath=${LD_LIBRARY_PATH:-} gbm=${GBM_BACKENDS_PATH:-}"
 echo "panvk=${PAN_I_WANT_A_BROKEN_VULKAN_DRIVER:-} vkver=${MESA_VK_VERSION_OVERRIDE:-}"
+echo "dmabuf=${LUME_FRAME_DMABUF:-} pandebug=${PAN_MESA_DEBUG:-}"
 cfg=$(echo "$@" | sed 's/.*--config \\([^ ]*\\).*/\\1/')
 grep -E '^(aspect_ratio_index|state_slot|video_threaded|content_show_settings|menu_show_load_core|lume_menu_lock|lume_language_from_launcher|notification_show_[a-z_]+) ' "$cfg" | sed 's/^/during: /'
 # what RetroArch does with -e: the slot becomes the current one, saved with the config
@@ -355,6 +356,26 @@ def test_frontend_lets_panvk_run_on_the_r36s_only(tmp_path):
     assert "panvk=1 vkver=1.1\n" in out
     out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)
     assert "panvk= vkver=\n" in out
+
+
+def test_frontend_frame_upload_switches_only_for_the_bench(tmp_path):
+    """lume-gpu 4.14 (D15): the frame upload A/B. "frame-dmabuf" turns on RetroArch patch 0023
+    on both consoles; "noafbc" turns panfrost's AFBC off, on the R36S only (lima has none)."""
+    switch = tmp_path / "bench-preload"
+    clean = {"LUME_FRAME_DMABUF": "", "PAN_MESA_DEBUG": "", "LUME_BENCH_PRELOAD_FILE": str(switch)}
+    for board in ("ga36", "r36s"):
+        out, _, _ = _frontend(tmp_path, board, env_extra=clean)
+        assert "dmabuf= pandebug=\n" in out              # a normal launch: nothing
+    switch.write_text("frame-dmabuf\n")
+    for board in ("ga36", "r36s"):
+        out, _, _ = _frontend(tmp_path, board, env_extra=clean)
+        assert "dmabuf=1 pandebug=\n" in out
+        assert "preload=\n" in out and "vkver=\n" in out  # no other bench switch with it
+    switch.write_text("noafbc\n")
+    out, _, _ = _frontend(tmp_path, "r36s", env_extra=clean)
+    assert "dmabuf= pandebug=noafbc\n" in out
+    out, _, _ = _frontend(tmp_path, "ga36", env_extra=clean)
+    assert "dmabuf= pandebug=\n" in out
 
 
 def test_frontend_points_at_another_mesa_only_for_the_bench(tmp_path):

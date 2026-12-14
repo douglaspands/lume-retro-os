@@ -1,0 +1,44 @@
+# lume-gpu 4.14 (D15), the device A/B of 5.10 on the GA36: A is the image as it is
+# (glTexSubImage, lima tiles the texture on the CPU, ~2 ms of the video thread per frame in the
+# 4.14 measurement); B writes the frames into linear dma-buf images (RetroArch patch 0023,
+# LUME_FRAME_DMABUF, the frontend's "frame-dmabuf" bench switch). lima has no AFBC, so the
+# R36S's noafbc variant has nothing to change here.
+#   .venv/bin/python tests/device/tuning_ab.py frame-upload-ga36 --console ga36
+description = "Frame upload of the 2D cores: glTexSubImage (A), dma-buf frames (B), GA36"
+consoles = ["ga36"]
+
+[[core]]
+core = "gpsp_lume"
+system = "gba"
+position = 1
+
+[[core.variant]]
+name = "frame-dmabuf"
+preload = "frame-dmabuf"
+
+[[core]]
+core = "snes9x2005_plus_lume"
+system = "snes"
+position = 1
+
+[[core.variant]]
+name = "frame-dmabuf"
+preload = "frame-dmabuf"
+
+[[core]]
+core = "genesis_plus_gx_lume"
+system = "megadrive"
+position = 1
+
+[[core.variant]]
+name = "frame-dmabuf"
+preload = "frame-dmabuf"
+
+[[core]]
+core = "fceumm"
+system = "nes"
+position = 1
+
+[[core.variant]]
+name = "frame-dmabuf"
+preload = "frame-dmabuf"

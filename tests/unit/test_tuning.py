@@ -163,6 +163,20 @@ def test_baseline_plan_file_is_valid():
     assert defaults - own_plans <= tested, defaults - tested
 
 
+def test_frame_upload_plans_are_valid():
+    # lume-gpu 4.14 (D15): the frame upload A/B of 5.10, only through the frontend's bench switch;
+    # noafbc (panfrost) only on the R36S, frame-dmabuf (RetroArch 0023) on both consoles
+    assert {"frame-dmabuf", "noafbc"} <= set(tuning.PRELOADS)
+    for console, words in (("r36s", {"frame-dmabuf", "noafbc"}), ("ga36", {"frame-dmabuf"})):
+        plan = tuning.load_plan(REPO / f"tests/device/tuning/frame-upload-{console}.toml")
+        assert plan.consoles == (console,)
+        assert {c.system for c in plan.cores} == {"gba", "snes", "megadrive", "nes"}
+        for c in plan.cores:
+            assert {v.preload for v in c.variants} == words
+            assert all(not v.retroarch and not v.options and not v.env and v.core is None
+                       for v in c.variants)
+
+
 def test_love_runner_plan_file_is_valid():
     plan = tuning.load_plan(REPO / "tests/device/tuning/love-runner.toml")
     assert [c.process for c in plan.cores] == ["love"]

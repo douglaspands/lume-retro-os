@@ -113,7 +113,9 @@ PROCESSES = ("retroarch", "love")
 # /storage/.lume-test/mesa-alt): the values the frontends accept in the run-scoped file
 # vk11 (lume-gpu 4.18): the frontend makes PanVK say Vulkan 1.1 (MESA_VK_VERSION_OVERRIDE), which
 # ParaLLEl-RDP asks for; the Mali-G31's PanVK says 1.0 with the extensions it uses
-PRELOADS = ("", "mimalloc", "mesa-alt", "vk11")
+# frame-dmabuf and noafbc (lume-gpu 4.14, D15): the frame upload A/B of the RetroArch frontend,
+# frames in linear dma-buf images (RetroArch patch 0023) and panfrost without AFBC (R36S only)
+PRELOADS = ("", "mimalloc", "mesa-alt", "vk11", "frame-dmabuf", "noafbc")
 PRELOAD_FILE = "/run/lume/bench/preload"
 BASELINE = "baseline"
 
