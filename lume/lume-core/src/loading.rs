@@ -153,6 +153,10 @@ pub const FINISH_FRAME: std::time::Duration = std::time::Duration::from_millis(4
 /// that is gone (no splash in the vm, the R2 console, a failure) never makes it wait longer.
 pub const FINISH_WAIT: std::time::Duration = std::time::Duration::from_millis(FINISH_MS + 50);
 
+/// The full bar stays on the screen at least this long before the next picture (a frame of the
+/// panel at 60 Hz and a little more): a frame drawn into a buffer is not yet on the panel.
+pub const FULL_SHOWN: std::time::Duration = std::time::Duration::from_millis(20);
+
 /// The fill `elapsed_ms` into the last run that started at `from`: a straight run to 1 in
 /// [`FINISH_MS`], then 1. Never backwards (a `from` past 1 stays 1).
 pub fn finish_fill(from: f32, elapsed_ms: u64) -> f32 {
@@ -681,6 +685,7 @@ mod tests {
         assert_eq!(FINISH_MS, 250);
         assert!(FINISH_WAIT > std::time::Duration::from_millis(FINISH_MS) && FINISH_WAIT <= std::time::Duration::from_millis(300), "bounded at about 0.3 s");
         assert!(FINISH_FRAME * 6 <= std::time::Duration::from_millis(FINISH_MS), "several frames in the run");
+        assert!(std::time::Duration::from_millis(FINISH_MS) + FULL_SHOWN <= FINISH_WAIT, "the full bar is seen inside the bounded wait");
         assert_eq!(finish_fill(0.6, 0), 0.6);
         assert!((finish_fill(0.6, 125) - 0.8).abs() < 1e-6, "half way at half the time");
         assert_eq!(finish_fill(0.6, 250), 1.0);

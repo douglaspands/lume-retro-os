@@ -3642,18 +3642,29 @@ fn updating_the_lists_is_the_long_task_screen_by_console_folder() {
     assert!(cv.has_text("Folder 5 of 18"));
     a.handle(Ev::Progress(5, 18));
     assert_eq!(fill_w(&draw_texts(&mut a)), Some((384.0f32 * 5.0 / 18.0).round() as i32), "folder 6 from its start");
-    // done: one frame with the full bar, then the launcher at the next tick
+    // done (task 16.9): the bar runs from where it is to full in 0.25 s, then the launcher
     a.handle(Ev::UpdateDone(true));
     let cv = draw_texts(&mut a);
     assert!(cv.has_text("Refreshing the lists"));
+    assert_eq!(fill_w(&cv), Some((384.0f32 * 5.0 / 18.0).round() as i32), "the run starts where the bar is");
+    assert!(a.wait().is_some_and(|d| d <= lume_core::loading::FINISH_FRAME), "the run's frames");
+    a.clock_cs = Some(1112);
+    assert!(a.handle(Ev::Tick));
+    let mid = fill_w(&draw_texts(&mut a)).unwrap();
+    assert!(mid > (384.0f32 * 5.0 / 18.0).round() as i32 && mid < 384, "half way: {mid}");
+    a.clock_cs = Some(1125);
+    assert!(a.handle(Ev::Tick));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Refreshing the lists"), "still there at the end of the run");
     assert_eq!(fill_w(&cv), Some(384), "the full bar before the screen goes");
+    assert!(a.wait().is_some_and(|d| d <= lume_core::loading::FULL_SHOWN), "shown a panel frame, then gone");
     assert!(a.handle(Ev::Tick));
     assert!(!draw_texts(&mut a).has_text("Refreshing the lists"));
     assert!(!a.handle(Ev::Tick), "nothing drawn after the end");
 }
 
-/// Task 16.7: a long task that ends done shows its full bar for a frame, then the launcher;
-/// one that fails goes at once.
+/// Task 16.7 and 16.9: a long task that ends done runs its bar to full in 0.25 s, shows it,
+/// then the launcher; one that fails goes at once.
 #[test]
 fn a_long_task_ends_with_the_full_bar_for_one_frame() {
     let c = card("loading-done", 3, false);
@@ -3666,10 +3677,23 @@ fn a_long_task_ends_with_the_full_bar_for_one_frame() {
     assert!(a.handle(Ev::LongTask(Some(("fsck".into(), p.clone())))));
     let w = |cv: &FakeCanvas| cv.fills.iter().find(|(r, col)| *col == accent && r.y == 218).map(|(r, _)| r.w);
     assert!(w(&draw_texts(&mut a)).unwrap() < 256);
+    let before = w(&draw_texts(&mut a)).unwrap();
     p.state = State::Done;
     assert!(a.handle(Ev::LongTask(Some(("fsck".into(), p.clone())))));
-    assert!(a.wait().is_some_and(|d| d <= Duration::from_millis(100)));
-    assert_eq!(w(&draw_texts(&mut a)), Some(384), "full at done");
+    assert!(a.wait().is_some_and(|d| d <= lume_core::loading::FINISH_FRAME));
+    assert_eq!(w(&draw_texts(&mut a)), Some(before), "the run starts where the bar is, never a jump");
+    // nothing of the launcher before the full bar: every tick of the run keeps the screen
+    for cs in [5004, 5008, 5012, 5016, 5020] {
+        a.clock_cs = Some(cs);
+        assert!(a.handle(Ev::Tick));
+        assert!(a.long_task.is_some(), "{cs}: the screen stays during the run");
+        let now = w(&draw_texts(&mut a)).unwrap();
+        assert!(now < 384 && now >= before, "{cs}: {now}");
+    }
+    a.clock_cs = Some(5025);
+    assert!(a.handle(Ev::Tick));
+    assert!(a.long_task.is_some());
+    assert_eq!(w(&draw_texts(&mut a)), Some(384), "full at the end of the run");
     assert!(a.handle(Ev::Tick));
     assert!(a.long_task.is_none());
     assert!(!draw_texts(&mut a).has_text("Checking the card"));

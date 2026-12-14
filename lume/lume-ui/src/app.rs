@@ -515,9 +515,10 @@ pub struct App<S: SystemAdapter> {
     /// the fill of the loading screen's bar last drawn, in thousandths (a smooth frame is drawn
     /// only when it moved)
     loading_drawn: std::cell::Cell<Option<i32>>,
-    /// a long task or the game lists ended done (task 16.7): Some(false) until a frame with the
-    /// full bar is drawn, Some(true) after it; the next tick takes the screen away
-    ending: Option<bool>,
+    /// a long task or the game lists ended done: the last run of the bar to full (task 16.9,
+    /// FINISH_MS from the fill drawn last, on the uptime clock in ms) and whether the full bar
+    /// was drawn; the tick after FULL_SHOWN takes the screen away
+    ending: Option<(lume_core::loading::Finish, bool)>,
     /// `/proc` (the tests use a fake one): a long task's publisher still alive
     pub proc_root: PathBuf,
     /// the screen of the last frame before the launcher leaves (a game opening, power off or
@@ -961,12 +962,17 @@ impl<S: SystemAdapter> App<S> {
                     Some((_, l, _)) if l.moving && self.loading_drawn.get() != Some(self.fill_mille(&l)) => redraw = true,
                     _ => {}
                 }
-                // a long task or the lists ended done: the full bar was drawn, the screen goes
-                if self.ending == Some(true) {
-                    self.ending = None;
-                    self.long_task = None;
-                    self.updating = None;
-                    redraw = true;
+                // a long task or the lists ended done (task 16.9): a frame each tick while the
+                // bar runs to full; once the full bar was drawn (and shown), the screen goes
+                match self.ending {
+                    Some((_, true)) => {
+                        self.ending = None;
+                        self.long_task = None;
+                        self.updating = None;
+                        redraw = true;
+                    }
+                    Some((_, false)) => redraw = true,
+                    None => {}
                 }
                 // a long task whose process died without its end (killed): its screen goes
                 if self.long_task.as_ref().is_some_and(|(_, p)| p.state == lume_core::progress::State::Run && p.pid != 0 && !self.proc_root.join(p.pid.to_string()).exists()) {
@@ -980,13 +986,13 @@ impl<S: SystemAdapter> App<S> {
                 if self.long_task.is_none() && t.is_some() {
                     self.task_since = now;
                 }
-                // ended done (task 16.7): its screen stays for one frame with the full bar
+                // ended done (task 16.9): its screen stays while the bar runs to full
                 let done = t.as_ref().is_some_and(|(_, p)| p.state == lume_core::progress::State::Done);
                 if done && self.long_task.is_none() {
                     // nothing was on the screen: nothing to finish
                     return false;
                 }
-                self.ending = done.then_some(false);
+                self.ending = if done { self.ending.or_else(|| Some(self.start_ending())) } else { None };
                 let changed = self.long_task != t;
                 self.long_task = t;
                 changed
@@ -1008,11 +1014,11 @@ impl<S: SystemAdapter> App<S> {
                 true
             }
             Ev::UpdateDone(ok) => {
-                // the lists counted by folders: their screen stays for one frame with the full
-                // bar (task 16.7), the next tick takes it away
+                // the lists counted by folders: their screen stays while the bar runs to full
+                // (task 16.9), then goes
                 self.updating = match self.updating {
                     Some((_, n)) if ok && n > 0 => {
-                        self.ending = Some(false);
+                        self.ending = Some(self.start_ending());
                         Some((n, n))
                     }
                     _ => None,
@@ -1190,10 +1196,16 @@ impl<S: SystemAdapter> App<S> {
         // a loading screen: the indeterminate bar's next frame, the smooth bar's while a step
         // runs (task 16.7, 10 a second); a long task that does not move only looks every 2 s
         // whether its process still lives
+        // a task that ended: the frames of the bar's last run (task 16.9), the last one right at
+        // its end; the full bar stays FULL_SHOWN, then goes
+        match self.ending {
+            Some((_, true)) => min(lume_core::loading::FULL_SHOWN),
+            Some((f, false)) => min(lume_core::loading::FINISH_FRAME.min(f.left(self.now_ms())).max(Duration::from_millis(1))),
+            None => {}
+        }
         match self.loading_screen() {
             Some((_, l, _)) if l.fill.is_none() => min(lume_core::loading::INDET_FRAME),
-            // the full bar of a task that ended stays one frame time, then goes
-            Some((_, l, _)) if l.moving || self.ending.is_some() => min(lume_core::loading::SMOOTH_FRAME),
+            Some((_, l, _)) if l.moving => min(lume_core::loading::SMOOTH_FRAME),
             Some(_) if self.long_task.is_some() => min(Duration::from_secs(2)),
             _ => {}
         }
@@ -1969,19 +1981,35 @@ impl<S: SystemAdapter> App<S> {
             }
             return Some((s.clone(), loading::lines(&first, lang, task, now), *g));
         }
+        // a task that ended done: its bar runs to full (task 16.9)
+        let finish = |l: loading::Lines| match self.ending {
+            Some((f, _)) => f.apply(l, self.now_ms()),
+            None => l,
+        };
         if let Some((i, n)) = self.updating {
             let mut p = crate::loading::index_progress(i, n);
             p.t = self.index_since_cs;
-            return Some((Screen::Task { title: "ld_tindex".into() }, loading::lines(&p, lang, "index", now), None));
+            return Some((Screen::Task { title: "ld_tindex".into() }, finish(loading::lines(&p, lang, "index", now)), None));
         }
         let (task, p) = self.long_task.as_ref()?;
         let title = p.title.clone().unwrap_or_else(|| loading::task_title(task).to_string());
-        Some((Screen::Task { title }, loading::lines(p, lang, task, now), None))
+        Some((Screen::Task { title }, finish(loading::lines(p, lang, task, now)), None))
     }
 
     /// The uptime of now, centiseconds (the clock of the progress files), or the tests' own.
     pub fn now_cs(&self) -> u64 {
         self.clock_cs.unwrap_or_else(lume_core::progress::uptime_cs)
+    }
+
+    /// The same clock in milliseconds (the tests' own times 10).
+    pub fn now_ms(&self) -> u64 {
+        self.clock_cs.map_or_else(lume_core::progress::uptime_ms, |c| c * 10)
+    }
+
+    /// The last run of the bar of a task that ended done, from the fill drawn last (task 16.9).
+    fn start_ending(&self) -> (lume_core::loading::Finish, bool) {
+        let from = self.loading_drawn.get().map(|m| m as f32 / 1000.0);
+        (lume_core::loading::Finish::new(from, self.now_ms()), false)
     }
 
     /// The bar's fill in thousandths (about 0.4 px of the 384 px bar): a smooth frame is drawn
@@ -2464,8 +2492,8 @@ impl<S: SystemAdapter> App<S> {
             crate::loading::draw(c, &th, &screen, &lines, &self.settings.language, phase, cover);
             c.present();
             self.loading_drawn.set(Some(self.fill_mille(&lines)));
-            if self.ending == Some(false) {
-                self.ending = Some(true);
+            if let Some((_, full)) = &mut self.ending {
+                *full |= lines.fill == Some(1.0);
             }
             return;
         }

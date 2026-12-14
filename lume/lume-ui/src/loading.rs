@@ -171,19 +171,100 @@ pub fn watch_tasks(dir: &Path, mut changed: impl FnMut(Option<(String, Progress)
     });
 }
 
-/// The launcher's first frame is out: the end of a game (task `exit`, lume-run's steps) is
-/// over, so its screen (`lume-menu --loading exit`) and the protocol both see it done, and the
-/// times of its steps (lume-run's hand-over) are learned in `store` (task 16.7).
-pub fn end_exit_task(dir: &Path, store: &Path) {
+/// The launcher is ready for its first frame: the end of a game (task `exit`, lume-run's
+/// steps) is over, so its screen (`lume-menu --loading exit`) and the protocol both see it
+/// done, and the times of its steps (lume-run's hand-over) are learned in `store` (task 16.7).
+/// True when a running task was ended: its screen now runs the bar to full (task 16.9) and the
+/// first frame waits for it ([`Handover`]).
+pub fn end_exit_task(dir: &Path, store: &Path) -> bool {
     let mut r = Reader::new(dir, "exit");
     r.poll();
     if !r.current().is_some_and(|p| p.state == State::Run) {
-        return;
+        return false;
     }
-    if let Some(mut w) = progress::Publisher::new(dir, "exit").map(|w| w.adopt(store)) {
-        if let Err(e) = w.end(State::Done) {
-            lume_core::log::line("lume-ui", &format!("exit progress not ended: {e}"));
+    match progress::Publisher::new(dir, "exit").map(|w| w.adopt(store)) {
+        Some(mut w) => match w.end(State::Done) {
+            Ok(()) => true,
+            Err(e) => {
+                lume_core::log::line("lume-ui", &format!("exit progress not ended: {e}"));
+                false
+            }
+        },
+        None => false,
+    }
+}
+
+/// The boot splash's socket (lume-splash.c, SPLASH_SOCKET): an abstract unix socket, which
+/// both reach across switch_root (no file, no permission: the splash runs as root before the
+/// new root, the launcher as the user after it).
+pub const SPLASH_SOCKET: &str = "lume-splash";
+
+/// Asks the splash on the abstract socket `name` to run its bar to full (task 16.9): `finish`.
+/// None when no splash listens (a later start of the launcher, the vm, the R2 console, a
+/// failure): nothing to wait for.
+pub fn ask_splash(name: &str) -> Option<std::os::unix::net::UnixStream> {
+    use std::io::Write;
+    use std::os::linux::net::SocketAddrExt;
+    let addr = std::os::unix::net::SocketAddr::from_abstract_name(name).ok()?;
+    let mut s = std::os::unix::net::UnixStream::connect_addr(&addr).ok()?;
+    s.write_all(b"finish\n").ok()?;
+    Some(s)
+}
+
+/// The launcher's first frame waits for the screen before it to show the full bar (task 16.9):
+/// the boot splash (its answer `full`, or its socket closed) and the end of a game (the exit
+/// screen runs its bar from the done write, FINISH_MS, and shows it FULL_SHOWN). Begun before
+/// the first frame is drawn, so the drawing runs during the bar's run; waited for right before
+/// the first frame goes to the screen. Never longer than FINISH_WAIT from the start, and not at
+/// all when no screen is there.
+pub struct Handover {
+    started: std::time::Instant,
+    splash: Option<std::os::unix::net::UnixStream>,
+    exit_ended: bool,
+}
+
+impl Handover {
+    /// Ends the exit task and asks the splash.
+    pub fn begin(dir: &Path, store: &Path) -> Handover {
+        let exit_ended = end_exit_task(dir, store);
+        Handover::with(ask_splash(SPLASH_SOCKET), exit_ended)
+    }
+
+    pub fn with(splash: Option<std::os::unix::net::UnixStream>, exit_ended: bool) -> Handover {
+        Handover { started: std::time::Instant::now(), splash, exit_ended }
+    }
+
+    /// Waits as above; returns what it waited for, for the log (None: nothing).
+    pub fn wait(self) -> Option<String> {
+        use std::io::Read;
+        let bound = self.started + loading::FINISH_WAIT;
+        let mut what = Vec::new();
+        if let Some(mut s) = self.splash {
+            let mut got = Vec::new();
+            let answer = loop {
+                let left = bound.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() || s.set_read_timeout(Some(left)).is_err() {
+                    break "no answer in time";
+                }
+                let mut buf = [0u8; 64];
+                match s.read(&mut buf) {
+                    Ok(0) => break "gone",
+                    Ok(n) => got.extend_from_slice(&buf[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break "no answer in time",
+                }
+                if got.contains(&b'\n') {
+                    break if got.starts_with(b"full\n") { "full" } else { "not shown" };
+                }
+            };
+            what.push(format!("splash {answer}"));
         }
+        if self.exit_ended {
+            let until = (self.started + std::time::Duration::from_millis(loading::FINISH_MS) + loading::FULL_SHOWN).min(bound);
+            std::thread::sleep(until.saturating_duration_since(std::time::Instant::now()));
+            what.push("exit screen".into());
+        }
+        (!what.is_empty()).then(|| format!("first frame after the full bar ({}) in {} ms", what.join(", "), self.started.elapsed().as_millis()))
     }
 }
 
@@ -330,6 +411,95 @@ mod tests {
         let s = lume_core::steptimes::StepTimes::load(&store);
         assert!((1..=3).all(|n| s.get("exit", "retroarch/snes9x", n).is_some()), "{s:?}");
         assert!(!d.join(".exit.learn").exists());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// A fake splash on its own abstract socket: reads `finish`, answers `answer` after
+    /// `after` (None: never answers, keeps the connection open for a while).
+    fn fake_splash(name: &str, answer: Option<(&'static str, Duration)>) -> std::thread::JoinHandle<Vec<u8>> {
+        use std::io::{Read, Write};
+        use std::os::linux::net::SocketAddrExt;
+        let addr = std::os::unix::net::SocketAddr::from_abstract_name(name).unwrap();
+        let l = std::os::unix::net::UnixListener::bind_addr(&addr).unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut got = [0u8; 7];
+            s.read_exact(&mut got).unwrap();
+            match answer {
+                Some((a, after)) => {
+                    std::thread::sleep(after);
+                    let _ = s.write_all(a.as_bytes());
+                }
+                None => std::thread::sleep(Duration::from_millis(800)),
+            }
+            got.to_vec()
+        })
+    }
+
+    /// Task 16.9: the first frame waits for the splash's full bar, up to its answer.
+    #[test]
+    fn the_first_frame_waits_for_the_splash_to_say_full() {
+        let name = format!("lume-ui-test-splash-full-{}", std::process::id());
+        let t = fake_splash(&name, Some(("full\n", Duration::from_millis(120))));
+        let started = std::time::Instant::now();
+        let h = Handover::with(ask_splash(&name), false);
+        let said = h.wait().unwrap();
+        let took = started.elapsed();
+        assert!(took >= Duration::from_millis(120), "not before the full bar: {took:?}");
+        assert!(took < loading::FINISH_WAIT, "no longer than the answer: {took:?}");
+        assert!(said.contains("splash full"), "{said}");
+        assert_eq!(t.join().unwrap(), b"finish\n");
+    }
+
+    /// Task 16.9: a splash that never answers holds the launcher at most FINISH_WAIT; one that
+    /// is not there, not at all.
+    #[test]
+    fn the_wait_for_the_splash_is_bounded() {
+        let name = format!("lume-ui-test-splash-mute-{}", std::process::id());
+        let _t = fake_splash(&name, None);
+        let started = std::time::Instant::now();
+        let said = Handover::with(ask_splash(&name), false).wait().unwrap();
+        let took = started.elapsed();
+        assert!(took >= loading::FINISH_WAIT - Duration::from_millis(5) && took < loading::FINISH_WAIT + Duration::from_millis(150), "{took:?}");
+        assert!(said.contains("no answer in time"), "{said}");
+        // nobody on the socket (a later start, the vm, the R2 console): no wait
+        assert!(ask_splash(&format!("lume-ui-test-splash-none-{}", std::process::id())).is_none());
+        let started = std::time::Instant::now();
+        assert_eq!(Handover::with(None, false).wait(), None);
+        assert!(started.elapsed() < Duration::from_millis(20));
+        // a splash that closes the connection (it left): no wait either
+        let name = format!("lume-ui-test-splash-gone-{}", std::process::id());
+        let _t = fake_splash(&name, Some(("", Duration::ZERO)));
+        let started = std::time::Instant::now();
+        let said = Handover::with(ask_splash(&name), false).wait().unwrap();
+        assert!(started.elapsed() < Duration::from_millis(100) && said.contains("gone"), "{said}");
+    }
+
+    /// Task 16.9: after a game the first frame waits for the exit screen's run (from the done
+    /// write) and its full bar on the panel, never longer than FINISH_WAIT; without a running
+    /// exit task nothing is written and nothing waits.
+    #[test]
+    fn the_first_frame_after_a_game_waits_for_the_exit_screen() {
+        let d = std::env::temp_dir().join(format!("lume-ui-handover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let store = d.join("step-times");
+        let started = std::time::Instant::now();
+        assert!(!end_exit_task(&d, &store));
+        assert_eq!(Handover::with(None, false).wait(), None);
+        assert!(started.elapsed() < Duration::from_millis(20));
+        let mut w = progress::Publisher::new(&d, "exit").unwrap();
+        w.step(3, 3, "ld_e3").unwrap();
+        let started = std::time::Instant::now();
+        let h = Handover::with(None, end_exit_task(&d, &store));
+        let mut r = Reader::new(&d, "exit");
+        r.poll();
+        assert_eq!(r.current().unwrap().state, State::Done, "done written before the frame");
+        let said = h.wait().unwrap();
+        let took = started.elapsed();
+        assert!(took >= Duration::from_millis(loading::FINISH_MS) + loading::FULL_SHOWN, "{took:?}");
+        assert!(took <= loading::FINISH_WAIT + Duration::from_millis(30), "{took:?}");
+        assert!(said.contains("exit screen"), "{said}");
         std::fs::remove_dir_all(&d).ok();
     }
 

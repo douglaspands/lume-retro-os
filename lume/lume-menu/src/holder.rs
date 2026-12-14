@@ -145,9 +145,7 @@ pub fn finish_start(p: &Progress, seen: Seen, now_ms: u64) -> Option<u64> {
     }
 }
 
-/// The full bar stays on the screen at least this long before this screen leaves (a frame of
-/// the panel at 60 Hz and a little more): drawn into the buffer is not yet shown.
-const FULL_SHOWN: Duration = Duration::from_millis(20);
+use lume_core::loading::FULL_SHOWN;
 
 /// A file of the task written before this screen started is another run's (the last game's
 /// `load`): only what was written from `since` (uptime, centiseconds, less a second of slack)

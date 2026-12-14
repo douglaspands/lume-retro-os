@@ -33,6 +33,9 @@ pub struct SdlCanvas<T: RenderTarget> {
     glyphs_medium: HashMap<(char, u32), GlyphTex>,
     bold: Option<Font>,
     glyphs_bold: HashMap<(char, u32), GlyphTex>,
+    /// run once right before the next frame goes to the screen (the first frame waits for the
+    /// screen before it to show its full bar, task 16.9)
+    before_present: Option<Box<dyn FnOnce()>>,
 }
 
 #[derive(Clone, Copy)]
@@ -59,7 +62,13 @@ impl<T: RenderTarget> SdlCanvas<T> {
             glyphs_medium: HashMap::new(),
             bold: None,
             glyphs_bold: HashMap::new(),
+            before_present: None,
         }
+    }
+
+    /// `f` runs once, right before the next frame is presented (after it is drawn).
+    pub fn before_next_present(&mut self, f: impl FnOnce() + 'static) {
+        self.before_present = Some(Box::new(f));
     }
 
     /// Adds the medium (500) and bold (700) faces; without one, that weight uses the
@@ -256,6 +265,9 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
     }
 
     fn present(&mut self) {
+        if let Some(f) = self.before_present.take() {
+            f();
+        }
         self.canvas.present();
     }
 }

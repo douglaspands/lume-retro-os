@@ -177,6 +177,18 @@ fn main() -> ExitCode {
     const IDLE: Duration = Duration::from_secs(1);
     // the first screen is the menu scenario for the power service (D9)
     app.announce_menu();
+    // The screen before the launcher (the boot splash, the end of a game) leaves only with its
+    // bar full (launcher-adjustments 16.9): the exit task ends done and the splash is asked to
+    // finish now; the first frame is drawn meanwhile and goes to the screen (where SDL's KMSDRM
+    // takes the CRTC) only once that screen showed its full bar, FINISH_WAIT at most.
+    // the boot's step 4 ends when the launcher is ready, before that last run (16.7, 16.9)
+    let ready_us = lume_core::steptimes::monotonic_us();
+    let handover = lume_ui::loading::Handover::begin(&lume_core::progress::dir(), &lume_core::steptimes::path());
+    c.before_next_present(move || {
+        if let Some(m) = handover.wait() {
+            lume_core::log::line("lume-ui", &m);
+        }
+    });
     // The first frame twice: on the GA36 (KMSDRM, lima) the first swap after a game leaves the
     // screen black until the next one, so the launcher only showed on the first key press
     // (2026-11-17). One extra frame at start costs a few ms.
@@ -187,15 +199,15 @@ fn main() -> ExitCode {
         if redraw && !app.sleeping {
             app.draw(&mut c);
         }
-        // the launcher drew: the end of a game is over, its screen (lume-menu --loading exit)
-        // leaves as the launcher's picture replaces it (launcher-adjustments 5.3)
+        // the launcher drew: the screen before it (the exit screen, the splash) leaves as the
+        // launcher's picture replaces it (launcher-adjustments 5.3; the exit task already
+        // ended done before the first frame, 16.9)
         if std::mem::take(&mut first_frame) {
-            lume_ui::loading::end_exit_task(&lume_core::progress::dir(), &lume_core::steptimes::path());
             // the boot's splash ends here: its step times are learned once a boot, in a thread,
-            // after the launcher is on the screen (launcher-adjustments 16.7)
-            let at = lume_core::steptimes::monotonic_us();
+            // after the launcher is on the screen (launcher-adjustments 16.7); step 4 counts
+            // until the launcher was ready, without the bar's last run (16.9)
             std::thread::spawn(move || {
-                if let Some(m) = lume_core::steptimes::learn_boot(at) {
+                if let Some(m) = lume_core::steptimes::learn_boot(ready_us) {
                     lume_core::log::line("lume-ui", &m);
                 }
             });
