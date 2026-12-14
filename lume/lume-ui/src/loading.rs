@@ -242,8 +242,10 @@ impl Handover {
         if let Some(mut s) = self.splash {
             let mut got = Vec::new();
             let answer = loop {
-                let left = bound.saturating_duration_since(std::time::Instant::now());
-                if left.is_zero() || s.set_read_timeout(Some(left)).is_err() {
+                // past the bound (drawing the first frame takes ~600 ms on the GA36, longer than
+                // the bound) an answer already in the socket still counts: one short read
+                let left = bound.saturating_duration_since(std::time::Instant::now()).max(std::time::Duration::from_millis(1));
+                if s.set_read_timeout(Some(left)).is_err() {
                     break "no answer in time";
                 }
                 let mut buf = [0u8; 64];
@@ -448,6 +450,21 @@ mod tests {
         assert!(took >= Duration::from_millis(120), "not before the full bar: {took:?}");
         assert!(took < loading::FINISH_WAIT, "no longer than the answer: {took:?}");
         assert!(said.contains("splash full"), "{said}");
+        assert_eq!(t.join().unwrap(), b"finish\n");
+    }
+
+    /// Task 16.9 on the GA36 (boot 377): drawing the first frame took ~600 ms, past the bound,
+    /// and the splash's `full` was already in the socket; it counts, with no extra wait.
+    #[test]
+    fn an_answer_already_there_counts_after_a_long_first_frame() {
+        let name = format!("lume-ui-test-splash-late-{}", std::process::id());
+        let t = fake_splash(&name, Some(("full\n", Duration::from_millis(50))));
+        let h = Handover::with(ask_splash(&name), false);
+        std::thread::sleep(loading::FINISH_WAIT + Duration::from_millis(100)); // the long draw
+        let before = std::time::Instant::now();
+        let said = h.wait().unwrap();
+        assert!(said.contains("splash full"), "{said}");
+        assert!(before.elapsed() < Duration::from_millis(20), "no extra wait");
         assert_eq!(t.join().unwrap(), b"finish\n");
     }
 
