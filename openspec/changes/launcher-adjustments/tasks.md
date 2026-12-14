@@ -234,6 +234,11 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 
   Verificação: os testes da linha do kernel e do `rc-tee`; no aparelho, R2 no boot mostra o texto menor e colorido nos dois consoles.
 
+  Feito em 2026-12-14 (commit 9706c32), com a suíte do splash passando com 4 testes novos de cor.
+  - Kernels GA36 `20261214-093743` e R36S `20261214-093903`, `lume-core` em `20261214-094057`.
+  - GA36, boot 372: `fbcon=font:VGA8x16` na linha do kernel, `Console: switching to colour frame buffer device 80x30`, frontend em 21,8 s.
+  - Falta o olho do usuário no R2, nos dois consoles.
+
 ## 4. Build e provas nos consoles
 
 - [ ] 4.1 Build dos pacotes mudados (`lume-launcher`, `lume-core`, o `retroarch` da 10.1 e o pacote do tema, se separado) nas duas arquiteturas, um `lume pkg` por vez sob a proteção de calor, e, por causa da 11.2 (initramfs e linha do kernel), o build da imagem de cada console; `lume push` para o cartão. Verificação: os `.apk` novos com o `pkgrel` novo no repositório local, a imagem nova de cada console e o `push` terminando com `ok`. Build feito em 2026-12-12: `20261212-012122` (parcial, os dois consoles: retroarch r123, lume-launcher r51, lume-input, lume-bootsel com o splash, lume-net, lume-core, lume-audio, lume-launcher-data, lume-retroarch-cfg, initramfs e kernel; 13 min 51 s, pico de 72,9 °C no PC). Dois tropeços no caminho, corrigidos: o 0020 não compilava (`configuration_set_int` é uma macro com chaves; 09e076d) e o `pkgdesc` do `lume-net` era longo demais (e60bc0f). Falta o `push`, que o usuário pediu para a sessão da `lume-gpu` fazer no GA36.
