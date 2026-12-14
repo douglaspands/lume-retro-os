@@ -186,6 +186,9 @@ end_clean() {
 	# release_storage's sync takes the write to the card
 	progress_save power
 	release_storage
+	# the steps are over (16.7): the screen draws the full bar, its last picture (the smooth
+	# bar never fills a step that still runs)
+	progress_end power done
 }
 
 # Exit 0 of the frontend, or the power button held (SIGUSR1, $closed_by): power off.

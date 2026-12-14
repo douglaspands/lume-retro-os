@@ -264,8 +264,8 @@ run_power() {  # $1: exit code of the frontend -> $CALLS with "progress <step> <
 run_power 0
 check "power progress: closing, writing, unmounting around the clean steps" \
 	'[ "$(calls)" = "progress 1 off1|progress 2 off1|persist flush|lume-clock save|sync|progress 3 off1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|poweroff|" ]'
-check "power progress: the last step on file, with the fake clock" \
-	'[ "$(tr "\n" " " < "$W/progress/power")" = "v=1 state=run bar=steps step=3 total=3 text=ld_p3 title=off1 t=777 pid=$(sed -n "s/^pid=//p" "$W/progress/power") " ]'
+check "power progress: the last step on file, done (the full bar, 16.7), with the fake clock" \
+	'[ "$(tr "\n" " " < "$W/progress/power")" = "v=1 state=done bar=steps step=3 total=3 text=ld_p3 title=off1 t=777 pid=$(sed -n "s/^pid=//p" "$W/progress/power") " ]'
 run_power 66
 check "reboot progress: the title is reboot1" \
 	'[ "$(calls)" = "progress 1 reboot1|progress 2 reboot1|persist flush|lume-clock save|sync|progress 3 reboot1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|reboot|" ]'
