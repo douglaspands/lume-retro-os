@@ -3,8 +3,9 @@
 ## Purpose
 
 Define o placar do Lume medido contra o próprio Lume (decisão do usuário, 2026-12-12: sem
-comparação com o sistema de fábrica): o conjunto de teste por classe, as métricas, o ruído, a
-linha de base de cada console e a comparação antes e depois que decide se uma mudança entra.
+comparação com o sistema de fábrica): o conjunto de teste por classe, as métricas, o ruído e a
+comparação antes e depois que decide se uma mudança entra (decisão do usuário, 2026-12-14: sem
+linha de base separada; a referência é o lado "antes" de cada comparação).
 
 ## ADDED Requirements
 
@@ -53,14 +54,33 @@ ruído MUST contar como empate.
 - **WHEN** uma mudança deixa uma classe 1% mais rápida e o ruído medido da classe é 2%
 - **THEN** a classe conta como empate, não como ganho
 
-### Requirement: Linha de base do Lume
-Cada console MUST ter uma linha de base do Lume: todas as classes do conjunto medidas numa imagem
-identificada, com o gargalo publicado de cada classe (`gpu`, `cpu`, `sync`). A linha de base MUST
-ser a referência do placar final.
+### Requirement: Trecho de port nativo
+O conjunto de teste MUST aceitar um port nativo, que não é do RetroArch, como jogo de uma classe.
+O trecho é escolhido por uma chave da execução que o próprio port lê. Essa chave MUST existir só
+enquanto o trecho roda e MUST sumir ao fim, inclusive numa falha e no reboot, de modo que o port
+aberto pelo usuário fora do bench não muda.
 
-#### Scenario: Linha de base do GA36
-- **WHEN** a linha de base do GA36 é gravada
-- **THEN** cada classe tem o tempo de quadro, o ruído e o gargalo, com a versão da imagem medida
+#### Scenario: Port no modo de medição
+- **WHEN** o bench mede o trecho de ports 3D
+- **THEN** a chave do trecho existe enquanto o port roda, o registro traz o tempo de quadro pela troca de quadros da tela e a energia, e a chave já não existe depois do fecho
+
+#### Scenario: Port aberto pelo usuário
+- **WHEN** o usuário abre o mesmo port pelo launcher fora de uma medição
+- **THEN** o port roda no modo normal, sem a chave
+
+### Requirement: Medição longa sem supervisão
+Uma medição de várias entradas MUST rodar com um único comando, sem ninguém no console. Quando a
+bateria chega ao piso ou o console deixa de descarregar, a medição MUST parar limpa, com o jogo
+fechado e os registros gravados. O mesmo comando, rodado de novo, MUST continuar dos registros já
+gravados, sem repetir nenhum.
+
+#### Scenario: Bateria no piso
+- **WHEN** a bateria chega a 40% no meio da medição
+- **THEN** nenhuma execução nova começa, o jogo aberto é fechado, o comando sai dizendo quantos registros faltam, e o console fica no launcher
+
+#### Scenario: Retomada
+- **WHEN** o comando roda de novo com a bateria entre 40% e o teto
+- **THEN** ele começa pelo primeiro registro que falta, e o relatório final tem cada trecho com as suas três execuções
 
 ### Requirement: Comparação antes e depois
 Uma mudança MUST ser comparada com o Lume sem ela, no mesmo console, no mesmo trecho e com tudo o

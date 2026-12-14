@@ -136,7 +136,7 @@ lume bench report --console r36s var/lume-gpu/runs/r36s
 Os caminhos acima são os padrões. Outras opções:
 - `--id <id>`: só essa entrada (repetível);
 - `--runs N`: quantos registros cada entrada precisa ter (padrão 3). Rodar de novo só completa o
-  que falta; uma entrada completa fica como está (`r36s-baseline` D1);
+  que falta; uma entrada completa fica como está (spec `lume-benchmark`, "Medição longa sem supervisão");
 - `--more N`: N execuções novas de cada entrada além das gravadas (ruído alto);
 - `--smoke`: teste do fluxo; aceita o cabo e grava em `var/lume-gpu/runs-smoke/<console>/`,
   fora de `runs/`, então nenhum relatório lê esses registros;

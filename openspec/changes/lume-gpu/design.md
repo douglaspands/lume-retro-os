@@ -186,7 +186,7 @@ errada sem mudar o FPS.
   inventário do original (1.3) saem do uso (1.8).
 
 ### D10. Ordem das frentes
-Antes de qualquer otimização, a linha de base do Lume em cada console. Daí, duas
+Sem linha de base separada (decisão do usuário, 2026-12-14: cada teste já valida o desempenho nos jogos; a referência é o lado "antes" de cada A/B, e a prioridade sai das medidas já feitas em `docs/tuning/<console>.md`). Duas
 trilhas paralelas (código no PC; provas nas janelas de aparelho): **driver** (D1 a D8) e **CPU e
 sistema** (D11). As frentes restantes do placar (troca de quadro do P-93; Vulkan no RetroArch e no
 PPSSPP do P-136) entram quando o placar e o gargalo publicado pelo `lume-powerctl` (`gpu`, `cpu`,

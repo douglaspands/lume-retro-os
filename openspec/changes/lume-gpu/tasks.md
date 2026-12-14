@@ -51,7 +51,6 @@ relatório e tira de uso o coletor do original.
 | 5.15 | 5.14, 1.7, 3.3 | R36S, GA36 | AG | opus | 5 |
 | 5.17 | 5.7, 5.14 | R36S, GA36 | AG | opus | 6 |
 | 5.16 | 5.15, 5.9 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 7 |
-| 2.4 (nota: `r36s-baseline` 3.1 e 3.2) | 1.5, 1.7, 1.8, 2.3, 3.3, 4.2, 5.1 | R36S | PR | — | 5 |
 | 3.4 | 3.3, 1.5 | R36S, GA36 | PR | — | 5 |
 | 4.6 | 4.5, 5.6, 3.3 | R36S, GA36 | PR | — | 5 |
 | 4.13 | 4.2, 4.11, 4.12 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36 | AG | opus | 5 |
@@ -61,17 +60,16 @@ relatório e tira de uso o coletor do original.
 | 4.17 | 3.3 | CPU, ARCH:aarch64 | AG | opus | 6 |
 | 4.18 | 4.16, 4.17, 4.15 | CPU, ARCH:aarch64, R36S | AG | opus | 7 |
 | 4.19 | 3.3 | CPU, ARCH:aarch64, R36S | AG | opus | 7 |
-| 2.5 | 1.5, 1.7, 1.8, 2.3, 3.3, 4.2, 5.1 | GA36 | PR | — | 6 |
-| 2.6 | 2.4, 2.5, 3.4 | — | PR | — | 7 |
+| 2.6 | 3.4 | — | PR | — | 7 |
 | 4.3 | 4.1 | USUARIO (licença do `malioc`) | AG | opus | 7 |
 | 5.7 | — | — | AG | opus | 7 |
 | 4.4 | 4.1, 4.3, 1.1 | — | AG | sonnet | 8 |
 | 5.8 | 5.6, 2.6 | — | AG | opus | 8 |
 | 5.9 | 2.6 | — | AG | opus | 8 |
-| 4.7 | 4.4, 2.4, 4.6 | — | AG | opus | 9 |
+| 4.7 | 4.4, 2.6, 4.6 | — | AG | opus | 9 |
 | 4.8 | 4.7 | CPU, ARCH:aarch64, R36S, USUARIO | PR | — | 10 |
 | 5.10 | 5.6, 5.7, 5.8, 5.9, 5.12, 5.13, 5.15, 5.16, 5.17, 2.6 | CPU, ARCH:armv7, ARCH:aarch64, R36S, GA36, USUARIO | PR | — | 10 |
-| 4.9 | 4.7, 2.5 | — | AG | opus | 11 |
+| 4.9 | 4.7, 2.6 | — | AG | opus | 11 |
 | 4.10 | 4.9 | CPU, ARCH:armv7, GA36, USUARIO | PR | — | 12 |
 | 6.1 | 4.8, 4.10, 5.10 | R36S, GA36, USUARIO | PR | — | 13 |
 
@@ -98,7 +96,7 @@ cpu        5.1, 5.2, 5.3, 5.4, 5.5 ── 5.6 (build) ──┐
                                              └─ 5.17 (núcleos ociosos, + 5.7)
            5.6 ── 5.12 (libc); 1.5/1.7/3.3 ── 5.13 (pacing) ┘
 fim        4.8, 4.10, 5.10 ── 6.1 (placar final, J5)
-caminho crítico: 1.1 → 1.4 → 1.8 → 2.4 → 2.6 → 5.9 → 5.10 → 6.1
+caminho crítico: 1.1 → 1.4 → 1.8 → 2.6 → 5.9 → 5.10 → 6.1 (2.4 e 2.5, a linha de base, saíram em 2026-12-14)
                  (e 3.1 → 4.1 → 4.3 → 4.4 → 4.7 → 4.9 → 4.10 → 6.1)
 ```
 
@@ -142,9 +140,8 @@ As 2.1 e 2.2 (inventário no cartão de fábrica, janela J0) saíram em 2026-12-
 usuário: o placar não compara com o sistema de fábrica.
 
 - [x] 2.3 (escolha do usuário em 2026-12-13: o GZDoom do port Doom Engines, com o IWAD Freedoom, no timedemo, só no R36S, porque é aarch64 e GLES 3; a entrada e o bench vão na change `r36s-baseline`) O usuário escolhe o jogo da classe de ports 3D (ou deixa a classe fora do placar); a escolha fica só no conjunto em `var/`. Verificação: a classe tem um jogo no conjunto privado, ou o relatório a deixa de fora.
-- Nota 2.4 (deixou de ser tarefa por decisão do usuário em 2026-12-14): a linha de base do Lume no R36S é a tarefa 3.1 da change `r36s-baseline`, com o relatório na 3.2 de lá (`docs/benchmark/r36s.md`); as mesmas madrugadas gravam a descarga do R36S para a `battery-tracking`. A 2.6 daqui espera a 3.2 da `r36s-baseline`. Texto original: J1, linha de base do Lume no R36S: os trechos de cada jogo definidos no conjunto privado; três execuções por trecho na imagem atual.
-- [ ] 2.5 J2, linha de base do Lume no GA36: o mesmo da 2.4. Verificação: `docs/benchmark/ga36.md` como na 2.4.
-- [ ] 2.6 Placar inicial e prioridades (D10): por console, as classes mais lentas (abaixo da velocidade cheia ou do teto do painel), por quanto e o gargalo de cada uma; as classes com gargalo `sync` viram tarefa do P-93 e não do compilador; anotar aqui a ordem de ataque das 4.7, 4.9 e 5.7 a 5.9. Verificação: seção de prioridades aqui e nos dois `docs/benchmark/<console>.md`.
+- Nota 2.4 e 2.5: **a linha de base saiu da change** (decisão do usuário em 2026-12-14: "cada teste que estamos fazendo já está validando a performance nos jogos"). Cada mudança é medida antes e depois pelo `tuning_ab.py` ou pelo `lume bench run` com `--before`; a change `r36s-baseline` foi apagada, e os dois requisitos dela que descrevem código pronto (trecho de port nativo e medição longa sem supervisão) vieram para a spec `lume-benchmark` daqui.
+- [ ] 2.6 Placar inicial e prioridades (D10), **a partir das medições já feitas** (`docs/tuning/<console>.md`, as A/B desta change e das anteriores, sem rodada nova): por console, as classes mais lentas (abaixo da velocidade cheia ou do teto do painel), por quanto e o gargalo de cada uma; as classes com gargalo `sync` viram tarefa do P-93 e não do compilador; anotar aqui a ordem de ataque das 4.7, 4.9 e 5.7 a 5.9. Verificação: seção de prioridades aqui e nos dois `docs/benchmark/<console>.md`.
 
 ## 3. Mesa do projeto nos consoles (D2)
 
@@ -274,7 +271,7 @@ usuário: o placar não compara com o sistema de fábrica.
 
 ## 6. Integração
 
-- [ ] 6.1 J5, placar final dos dois consoles com tudo o que foi aceito, contra a linha de base do Lume (2.4, 2.5): por classe, a média geométrica antes/depois e o ruído, o gargalo que sobrou e a energia; registrar o que falta como pendência nova (decisão do usuário, 2026-12-12: sem comparação com o sistema de fábrica). Verificação: `docs/benchmark/ga36.md` e `docs/benchmark/r36s.md` com o veredito por classe; validado com ROMs de teste do usuário.
+- [ ] 6.1 J5, placar final dos dois consoles com tudo o que foi aceito, juntando os antes/depois de cada mudança aceita (sem linha de base separada, 2026-12-14): por classe, a média geométrica antes/depois e o ruído, o gargalo que sobrou e a energia; registrar o que falta como pendência nova (decisão do usuário, 2026-12-12: sem comparação com o sistema de fábrica). Verificação: `docs/benchmark/ga36.md` e `docs/benchmark/r36s.md` com o veredito por classe; validado com ROMs de teste do usuário.
 
 ## Propostas da onda 2 (esperam a aprovação do usuário)
 

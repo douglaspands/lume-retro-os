@@ -22,7 +22,7 @@ os quatro núcleos dos dois consoles passam a ser usados de propósito (D16).
 
 ## What Changes
 
-- **Placar do Lume.** Linha de base do Lume em cada console, num conjunto de jogos de teste por
+- **Placar do Lume.** Antes e depois de cada mudança (sem linha de base separada, decisão do usuário em 2026-12-14: cada teste já valida o desempenho nos jogos), num conjunto de jogos de teste por
   **classe de sistema** (2D, 32X/Sega CD, PS1, arcade, N64, PSP, ports 3D, shaders) e no mesmo
   trecho de cada jogo, com tempo de quadro (média e percentil 99), carga de CPU e GPU, energia e o
   gargalo de cada classe. **Critério de aceite de uma mudança:** por console e por classe, a média
@@ -78,7 +78,7 @@ os quatro núcleos dos dois consoles passam a ser usados de propósito (D16).
 ### New Capabilities
 
 - `lume-benchmark`: o placar do Lume contra o próprio Lume: o conjunto de teste por classe, o
-  trecho e as métricas de cada jogo, o ruído, a linha de base de cada console, a comparação antes
+  trecho e as métricas de cada jogo, o ruído, o trecho de port nativo, a medição longa sem supervisão, a comparação antes
   e depois de cada mudança e o relatório agregado sem nomes de jogos.
 - `gpu-driver`: o driver de vídeo aberto do Lume: a pilha do Mesa com os patches `lume-gpu` por
   console, o Vulkan do R36S, o corpus de shaders e a comparação com o compilador da ARM, e o
