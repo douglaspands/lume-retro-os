@@ -94,6 +94,13 @@ Regras:
   sem sobrescrever o do usuário. O core procura o IWAD na pasta do jogo, em `bios/prboom/` e
   em `bios/`; um PWAD solto em `roms/doom/` aparece como jogo e abre com o IWAD que o core
   achar. O GZDoom continua como port (Doom Engines, só no R36S).
+  **Idioma** (P-141): o core segue o `LANG` que o `lume-run` põe pelo idioma do launcher; em
+  `pt` e `es` as mensagens do jogo e os menus do motor vêm da tradução do pacote
+  (`/usr/share/lume/prboom/language.txt`), e um `LANGUAGE` com `[ptb]` ou `[esm]` dentro de um
+  WAD vence a tradução do pacote. Os títulos em imagem, a barra de status e a fonte com acentos
+  são do WAD (a letra sem acento entra quando a fonte não a tem). **Controle:** o layout
+  "Gamepad Modern" de dois analógicos (R1 atira, R2 usa, L1 corre) vem do remap de fábrica
+  `remaps/PrBoom/PrBoom.rmp`, semeado uma vez pelo frontend.
 
 ## Emuladores do launcher
 

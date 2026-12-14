@@ -58,8 +58,8 @@ mesma carga do começo ao fim, ~400 a 470 mA no R36S), sem nome em registro.
 
 ## Risks / Trade-offs
 
-- [O corte do PMIC no fim da descarga é abrupto e pode sujar o cartão] → aceito pelo usuário no
-  plano de 12/12. O `/boot` fica só leitura em uso, o `persist` grava pouco, e a verificação do
+- [O corte do PMIC no fim da descarga é abrupto e pode sujar o cartão] → o plano da calibração
+  (descarga completa e carga completa) foi o que o usuário mandou executar em 2026-12-13. O `/boot` fica só leitura em uso, o `persist` grava pouco, e a verificação do
   cartão no boot seguinte trata a `ROMS`.
 - [O console pode religar sozinho com o VBUS do cabo (P-122)] → é um dos dados que se quer; a
   trava de emergência do boot desliga de novo abaixo de 3,30 V.

@@ -172,7 +172,7 @@ Janelas de aparelho:
 
 ## 5. Fechamento
 
-- [ ] 5.1 `docs/PENDENCIAS.md`:
+- [x] 5.1 (2026-12-13: P-24 com o Doom no estado; P-124 sem mudança, com o `dsda-doom` como port; P-141 já anota a parte do motor e o WAD do usuário; `docs/CATALOG.md` com o idioma e o controle do Doom; `openspec validate doom-core --strict` passou) `docs/PENDENCIAS.md`:
   - a P-24 anota que o Doom (`prboom`) entrou pela `doom-core`;
   - a P-124 continua com o `dsda-doom` como port;
   - a P-141 anota que a parte do motor do Doom saiu na `doom-core` e que o conteúdo do WAD (imagens, fonte acentuada, `DEHACKED`) fica para o projeto de tradução do WAD do usuário, pelo `LANGUAGE` com `[ptb]`/`[esm]`.
