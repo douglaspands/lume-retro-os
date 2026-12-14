@@ -34,3 +34,32 @@ O projeto MUST ter um comando no PC que acompanha pelo cabo a bateria de um cons
 #### Scenario: Console que religa sozinho
 - **WHEN** o console volta a responder sozinho depois de parar
 - **THEN** o resumo traz a hora em que ele voltou
+
+### Requirement: Proteção de carga da bateria
+O console MUST vir de fábrica com a proteção de carga ligada, em duas camadas: um teto de tensão de carga abaixo da tensão de carga completa, aplicado no carregador do console e válido também com o console desligado; e, com o console ligado, a pausa da carga no nível escolhido (80% de fábrica), que só volta abaixo de 5 pontos desse nível. Cada pausa e cada retomada MUST ser registrada no `events.log`.
+
+#### Scenario: Console ligado no carregador
+- **WHEN** o console ligado está no carregador e a carga chega ao nível escolhido
+- **THEN** a carga para, o `events.log` registra a pausa, e ela só volta abaixo de 5 pontos do nível
+
+#### Scenario: Console desligado no carregador
+- **WHEN** o console está desligado no carregador com a proteção ligada
+- **THEN** a carga para no teto de tensão, sem chegar à tensão de carga completa
+
+### Requirement: Carga completa de recalibração
+Com a proteção de carga ligada, o console MUST fazer de tempos em tempos uma carga completa, sem teto nem pausa, para o medidor se recalibrar, e MUST registrá-la no `events.log`.
+
+#### Scenario: Carga completa de recalibração
+- **WHEN** passou o intervalo da recalibração desde a última carga completa
+- **THEN** a próxima carga vai até o fim, sem teto nem pausa, e o `events.log` registra a carga completa
+
+### Requirement: Proteção de carga escolhida pelo usuário
+O usuário MUST poder desligar a proteção de carga e escolher o nível na tela de Energia. Com ela desligada, a carga MUST ir até o fim como antes. Um valor inválido no arquivo de ajustes MUST ser ignorado com uma linha no log, valendo o padrão.
+
+#### Scenario: Valor inválido no arquivo de ajustes
+- **WHEN** o arquivo de ajustes traz um nível fora da faixa aceita
+- **THEN** o console registra a recusa no log e usa o nível de fábrica
+
+#### Scenario: Proteção desligada pelo usuário
+- **WHEN** o usuário desliga a proteção na tela de Energia
+- **THEN** o teto volta à tensão de carga completa e a carga vai até o fim

@@ -23,9 +23,17 @@ calibração (P-127, P-129), e a P-98 pede o registro contínuo do consumo como 
   saber se o cabo de dados o carrega.
 - Com os números do ciclo, a decisão de religar o desligamento por bateria baixa e a trava do
   boot com limites medidos (fica com o usuário).
+- **Proteção de carga (P-125, pedido do usuário em 2026-12-14, "como no celular"), ligada de
+  fábrica e em duas camadas:**
+  - um teto de tensão de carga no chip, de 4,10 V em vez de 4,20 V, que vale também com o console
+    desligado no carregador;
+  - com o console ligado, uma pausa da carga num nível (80% de fábrica) que volta abaixo de 75%;
+  - uma carga completa automática de tempos em tempos para o medidor se recalibrar;
+  - a opção de desligar e o nível na tela de Energia.
 
-Fora do escopo: o modelo que aprende e o tempo restante na barra (P-98 (b) e (c)), o limite de
-carga (P-125), o aviso na tela depois de um desligamento (P-126) e a recuperação de bateria gasta
+  O GA36 já tem os controles no driver; o R36S ganha um patch de kernel no `rk817_charger`.
+
+Fora do escopo: o modelo que aprende e o tempo restante na barra (P-98 (b) e (c)), o aviso na tela depois de um desligamento (P-126) e a recuperação de bateria gasta
 (P-137).
 
 ## Capabilities
@@ -36,8 +44,8 @@ carga (P-125), o aviso na tela depois de um desligamento (P-126) e a recuperaç�
 
 ### Modified Capabilities
 
-- `power-profiles`: requisitos novos do registro preciso da carga, do gasto por partida e da
-  descarga acompanhada pelo PC. Entram como ADDED.
+- `power-profiles`: requisitos novos do registro preciso da carga, do gasto por partida, da
+  descarga acompanhada pelo PC e da proteção de carga. Entram como ADDED.
 
 ## Impact
 
@@ -45,6 +53,10 @@ carga (P-125), o aviso na tela depois de um desligamento (P-126) e a recuperaç�
   (o mesmo cabeçalho no shell), `src/lume_tool/battery_watch.py` (novo).
 - Testes: `tests/unit/test_lume_logd.py`, `tests/logs/test_logs.sh`,
   `tests/unit/test_battery_watch.py`.
-- `docs/LOGS.md`, `docs/PENDENCIAS.md` (P-98, P-127, P-129).
+- Proteção de carga: um patch novo do kernel do R36S (`rk817_charger`: tensão máxima e
+  habilitação da carga graváveis), o serviço de energia (`lume-power`) com a regra da pausa, o
+  arquivo de ajustes de energia do cartão, a tela de Energia do launcher (protótipo antes do
+  código) e os textos en, pt e es.
+- `docs/LOGS.md`, `docs/PENDENCIAS.md` (P-98, P-125, P-127, P-129).
 - Builds dos dois consoles (o `lume-logd` é por arquitetura) e o push.
 - Uso do R36S por uma noite inteira na descarga, e do usuário para a carga completa.
