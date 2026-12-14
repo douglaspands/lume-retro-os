@@ -344,6 +344,21 @@ def test_wait_prints_progress_and_ctrl_c_cancels_once():
     assert any(ln.startswith("cancelling") for ln in lines)
 
 
+def test_wait_gives_a_just_started_job_time_to_write_its_status():
+    # R36S, 2026-12-14: the wait read "no run" right after the start and gave up, while the job
+    # then replayed all 89 units in 7 s
+    run = "state=running\ndone=3\ntotal=89\nerrors=0\nalive=1\n"
+    r = _Remote(statuses=["", "", run, "state=done\ndone=89\ntotal=89\nerrors=0\n"])
+    lines = []
+    st = gp.wait(r, out=lines.append, sleep=lambda _: None, poll=2.0)
+    assert st.state == "done" and st.done == 89
+    assert not any("no run" in ln for ln in lines)
+    # a job that never writes anything ends as "none" once the grace is over
+    r = _Remote(statuses=[""] * 40)
+    st = gp.wait(r, out=lambda *_: None, sleep=lambda _: None, poll=2.0, start_grace=6.0)
+    assert st.state == "none"
+
+
 def test_cancel_asks_the_running_job():
     r = _Remote()
     assert gp.cancel(r)

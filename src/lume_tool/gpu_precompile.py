@@ -540,15 +540,27 @@ def cancel(remote, state: str = STATE_DIR) -> bool:
     return remote.run(cancel_command(state)).strip() == "asked"
 
 
+# Right after `start` the job may not have written its status yet: "no run" means "not started
+# yet" for this long (seen on the R36S, 2026-12-14: the wait gave up while the job then did all
+# 89 units in 7 s)
+START_GRACE_S = 30.0
+
+
 def wait(remote, state: str = STATE_DIR, out=print, sleep=time.sleep, poll: float = POLL_S,
-         on_interrupt=None) -> Status:
+         on_interrupt=None, start_grace: float = START_GRACE_S) -> Status:
     """Poll until the job ends, one line per change. Ctrl-C asks the job to stop (once) and
-    keeps waiting for it to stop at the next step."""
+    keeps waiting for it to stop at the next step. A missing status counts as not started yet
+    for `start_grace` seconds."""
     last = None
     asked = False
+    waited = 0.0
     while True:
         try:
             st = status(remote, state)
+            if st.state == "none" and waited < start_grace:
+                sleep(poll)
+                waited += poll
+                continue
             if st.line() != last:
                 out(st.line())
                 last = st.line()
