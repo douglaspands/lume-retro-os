@@ -9,7 +9,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=124
+pkgrel=125
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -51,6 +51,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0020-quiet-state-slot-network-command.patch
 	0021-lume-language-from-launcher.patch
 	0022-status-without-system-id.patch
+	0023-kms-frame-dmabuf.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -128,6 +129,12 @@ options="!check" # No tests
 # RetroArch with SIGSEGV on lume-logd's first status request; the reply falls back to the
 # core's library name (numbered 0019 on feature/lume-gpu, renumbered at the merge with
 # launcher-adjustments, whose 0019 to 0021 came first).
+# 0023 (lume-gpu 4.14, D15 variant (b), off by default): with LUME_FRAME_DMABUF=1 (the bench's
+# "frame-dmabuf" word in the frontend) the kms context backs each frame texture of the GL driver
+# with a linear dma-buf EGLImage (a dumb buffer of the display, mapped once): the core's frame is
+# copied once into memory the GPU samples, without glTexSubImage. On the R36S that removes the
+# per-frame GPU blit panfrost does into its AFBC texture (the second fragment job per frame of
+# the 4.14 measurement); on the GA36 the CPU tiling of lima. Without the variable nothing changes.
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -192,4 +199,5 @@ b91c9bacc243f5098bd828244e41b5aaa282567345e10f552f256eb686266546e25bee78c76e749c
 956fd4d986d78c0dd5f48452a454a26c05ce949730d45d506575128dc15c90d1938e48cdff5772311ddb00bd504e5c8f064507c4458e18ca4ab89cfe92d70987  0020-quiet-state-slot-network-command.patch
 1c05b35b9b765db1ea0db499af2ce1e36fd37d74ee6127869168597af1f7f437f6535e8ce7856598bfeb92f5c8e3b221ac5b48f3812dc7f1675fe484fe36a64d  0021-lume-language-from-launcher.patch
 b62b68f8638ce8edce944e92df7ecf9f8c5ba5b5776e134442bb419b44e27880caff78f9c429d9f4195fd0acaca59d815308de808090603ced5533563facf01e  0022-status-without-system-id.patch
+1b0d468af47162cc967f1698a39a81c1a7af0c14f5db7e6c7be9d87e295ed397a6a6d1cb0d0cd4292f6a3bd33c53d51e8e127c32f3fc55d4853dbfccf1f4a43b  0023-kms-frame-dmabuf.patch
 "

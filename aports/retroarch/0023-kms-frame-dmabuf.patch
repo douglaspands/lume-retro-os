@@ -1,0 +1,344 @@
+From: Lume Retro OS
+Subject: [PATCH] kms: core frames in linear dma-buf images (LUME_FRAME_DMABUF)
+
+An A/B variant of lume-gpu 4.14 (D15), off unless LUME_FRAME_DMABUF=1 is in
+the environment. The GL driver already has a path for frames in EGLImages
+(GL2_CHAIN_FLAG_EGL_IMAGES, used by the VideoCore context); the kms context
+now implements it. Each frame texture of the GL driver is backed by a dumb
+buffer of the display device, mapped once and imported as a linear dma-buf
+EGLImage: the core's frame is copied once into memory the GPU samples, with
+no glTexSubImage, no staging buffer and no layout pass of the GPU driver.
+
+Why: on the R36S, panfrost keeps the frame texture in AFBC, and every
+glTexSubImage of a sub-rectangle goes through a linear staging buffer and a
+GPU blit into the AFBC texture: a second render pass (fragment job) every
+frame. On the GA36, lima tiles the texture on the CPU.
+
+An EGL fence per buffer, taken when the next frame is written, keeps the CPU
+from writing a buffer the GPU still samples (waited at most 100 ms). The GL
+driver's clear of the texture on a size change is skipped for these images:
+the context clears the buffer itself.
+
+diff --git a/gfx/drivers/gl2.c b/gfx/drivers/gl2.c
+index d39eb15..df624f7 100644
+--- a/gfx/drivers/gl2.c
++++ b/gfx/drivers/gl2.c
+@@ -2990,6 +2990,14 @@ static void gl2_update_input_size(gl2_t *gl, unsigned width,
+       gl->last_width[gl->tex_index]  = width;
+       gl->last_height[gl->tex_index] = height;
+ 
++#if defined(HAVE_OPENGLES) && defined(HAVE_EGL)
++      /* Lume: a frame image (the kms context's dma-buf) is cleared by the context itself;
++       * a GL write here would map the shared buffer through the driver every change */
++      if (gl->renderchain_data && (((gl2_renderchain_data_t*)
++                  gl->renderchain_data)->flags & GL2_CHAIN_FLAG_EGL_IMAGES))
++         clear = false;
++#endif
++
+       if (clear)
+       {
+          glPixelStorei(GL_UNPACK_ALIGNMENT,
+diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+index 929f296..3409b7c 100644
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -29,6 +29,8 @@
+ #include <sys/stat.h>
+ #include <fcntl.h>
+ #include <poll.h>
++#include <stdlib.h>
++#include <sys/mman.h>
+ 
+ #include <libdrm/drm.h>
+ #include <gbm.h>
+@@ -63,10 +65,45 @@
+ #define EGL_PLATFORM_GBM_KHR 0x31D7
+ #endif
+ 
++#if defined(HAVE_EGL) && defined(HAVE_OPENGLES)
++/* Lume: the core's frame written straight into a linear buffer the GPU samples
++ * (LUME_FRAME_DMABUF=1, an A/B variant, off by default). A dumb buffer of the display
++ * device, mapped once and imported as an EGLImage, backs each of the GL driver's frame
++ * textures: one copy from the core into memory the GPU reads, no glTexSubImage, no
++ * staging buffer and no tiling or compression pass of the driver (on panfrost the AFBC
++ * texture took a GPU blit per frame, a second fragment job; lima tiles on the CPU). */
++#define LUME_FRAME_BUFFERS 8
++#define LUME_FRAME_WAIT_NS 100000000ull
++
++struct lume_frame_buf
++{
++   EGLImageKHR image;
++   EGLSyncKHR fence;
++   uint8_t *map;
++   size_t size;
++   uint32_t handle;
++   uint32_t pitch;
++   unsigned width;
++   unsigned height;
++   bool rgb32;
++};
++#endif
++
+ typedef struct gfx_ctx_drm_data
+ {
+ #ifdef HAVE_EGL
+    egl_ctx_data_t egl;
++#endif
++#if defined(HAVE_EGL) && defined(HAVE_OPENGLES)
++   struct lume_frame_buf lume_frames[LUME_FRAME_BUFFERS];
++   PFNEGLCREATEIMAGEKHRPROC lume_create_image;
++   PFNEGLDESTROYIMAGEKHRPROC lume_destroy_image;
++   PFNEGLCREATESYNCKHRPROC lume_create_sync;
++   PFNEGLCLIENTWAITSYNCKHRPROC lume_wait_sync;
++   PFNEGLDESTROYSYNCKHRPROC lume_destroy_sync;
++   unsigned lume_res;
++   int lume_last;
++   bool lume_frames_on;
+ #endif
+    struct gbm_bo *bo;
+    struct gbm_bo *next_bo;
+@@ -658,6 +695,218 @@ static void free_drm_resources(gfx_ctx_drm_data_t *drm)
+    g_drm_fd           = -1;
+ }
+ 
++#if defined(HAVE_EGL) && defined(HAVE_OPENGLES)
++static void lume_frame_release(gfx_ctx_drm_data_t *drm, struct lume_frame_buf *b)
++{
++   struct drm_mode_destroy_dumb destroy;
++
++   if (b->fence != EGL_NO_SYNC_KHR)
++      drm->lume_destroy_sync(drm->egl.dpy, b->fence);
++   if (b->image != EGL_NO_IMAGE_KHR)
++      drm->lume_destroy_image(drm->egl.dpy, b->image);
++   if (b->map)
++      munmap(b->map, b->size);
++   if (b->handle)
++   {
++      memset(&destroy, 0, sizeof(destroy));
++      destroy.handle = b->handle;
++      drmIoctl(g_drm_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy);
++   }
++   memset(b, 0, sizeof(*b));
++   b->image = EGL_NO_IMAGE_KHR;
++   b->fence = EGL_NO_SYNC_KHR;
++}
++
++static void lume_frames_free(gfx_ctx_drm_data_t *drm)
++{
++   unsigned i;
++
++   if (!drm->lume_frames_on)
++      return;
++   for (i = 0; i < LUME_FRAME_BUFFERS; i++)
++      lume_frame_release(drm, &drm->lume_frames[i]);
++   drm->lume_frames_on = false;
++}
++
++/* One linear buffer of res x res (the GL driver's texture size, so its texture
++ * coordinates hold), mapped for the CPU and imported for the GPU. */
++static bool lume_frame_alloc(gfx_ctx_drm_data_t *drm,
++      struct lume_frame_buf *b, bool rgb32)
++{
++   struct drm_mode_create_dumb create;
++   struct drm_mode_map_dumb map;
++   int prime_fd = -1;
++   void *ptr    = MAP_FAILED;
++
++   memset(&create, 0, sizeof(create));
++   memset(&map, 0, sizeof(map));
++   create.width  = drm->lume_res;
++   create.height = drm->lume_res;
++   create.bpp    = rgb32 ? 32 : 16;
++   if (drmIoctl(g_drm_fd, DRM_IOCTL_MODE_CREATE_DUMB, &create) < 0)
++      return false;
++   b->handle = create.handle;
++   b->pitch  = create.pitch;
++   b->size   = (size_t)create.size;
++   b->rgb32  = rgb32;
++
++   map.handle = create.handle;
++   if (drmIoctl(g_drm_fd, DRM_IOCTL_MODE_MAP_DUMB, &map) < 0)
++      goto fail;
++   ptr = mmap(NULL, b->size, PROT_READ | PROT_WRITE, MAP_SHARED,
++         g_drm_fd, (off_t)map.offset);
++   if (ptr == MAP_FAILED)
++      goto fail;
++   b->map = (uint8_t*)ptr;
++   memset(b->map, 0, b->size);
++
++   if (drmPrimeHandleToFD(g_drm_fd, create.handle, DRM_CLOEXEC, &prime_fd) < 0)
++      goto fail;
++   {
++      const EGLint attrs[] = {
++         EGL_WIDTH,                     (EGLint)drm->lume_res,
++         EGL_HEIGHT,                    (EGLint)drm->lume_res,
++         EGL_LINUX_DRM_FOURCC_EXT,      (EGLint)(rgb32
++               ? GBM_FORMAT_XRGB8888 : GBM_FORMAT_RGB565),
++         EGL_DMA_BUF_PLANE0_FD_EXT,     prime_fd,
++         EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0,
++         EGL_DMA_BUF_PLANE0_PITCH_EXT,  (EGLint)create.pitch,
++         EGL_NONE
++      };
++      /* EGL keeps its own reference to the dma-buf */
++      b->image = drm->lume_create_image(drm->egl.dpy, EGL_NO_CONTEXT,
++            EGL_LINUX_DMA_BUF_EXT, (EGLClientBuffer)NULL, attrs);
++   }
++   close(prime_fd);
++   if (b->image == EGL_NO_IMAGE_KHR)
++      goto fail;
++   return true;
++
++fail:
++   RARCH_ERR("[KMS] LUME_FRAME_DMABUF: no %ux%u frame buffer (%s).\n",
++         drm->lume_res, drm->lume_res, b->map ? "EGL import" : "dumb buffer");
++   lume_frame_release(drm, b);
++   return false;
++}
++
++static bool gfx_ctx_drm_image_buffer_init(void *data,
++      const video_info_t *video)
++{
++   const char *exts        = NULL;
++   const char *want        = getenv("LUME_FRAME_DMABUF");
++   gfx_ctx_drm_data_t *drm = (gfx_ctx_drm_data_t*)data;
++   unsigned i;
++
++   if (!drm || !want || !string_is_equal(want, "1"))
++      return false;
++   if (drm_api != GFX_CTX_OPENGL_ES_API)
++      return false;
++
++   exts = eglQueryString(drm->egl.dpy, EGL_EXTENSIONS);
++   if (     !exts
++         || !strstr(exts, "EGL_EXT_image_dma_buf_import")
++         || !strstr(exts, "EGL_KHR_fence_sync"))
++   {
++      RARCH_WARN("[KMS] LUME_FRAME_DMABUF: EGL lacks dma-buf import or fence sync, "
++            "frames go through glTexSubImage.\n");
++      return false;
++   }
++
++   drm->lume_create_image  = (PFNEGLCREATEIMAGEKHRPROC)
++      egl_get_proc_address("eglCreateImageKHR");
++   drm->lume_destroy_image = (PFNEGLDESTROYIMAGEKHRPROC)
++      egl_get_proc_address("eglDestroyImageKHR");
++   drm->lume_create_sync   = (PFNEGLCREATESYNCKHRPROC)
++      egl_get_proc_address("eglCreateSyncKHR");
++   drm->lume_wait_sync     = (PFNEGLCLIENTWAITSYNCKHRPROC)
++      egl_get_proc_address("eglClientWaitSyncKHR");
++   drm->lume_destroy_sync  = (PFNEGLDESTROYSYNCKHRPROC)
++      egl_get_proc_address("eglDestroySyncKHR");
++   if (     !drm->lume_create_image || !drm->lume_destroy_image
++         || !drm->lume_create_sync  || !drm->lume_wait_sync
++         || !drm->lume_destroy_sync)
++      return false;
++
++   lume_frames_free(drm);
++   for (i = 0; i < LUME_FRAME_BUFFERS; i++)
++   {
++      memset(&drm->lume_frames[i], 0, sizeof(drm->lume_frames[i]));
++      drm->lume_frames[i].image = EGL_NO_IMAGE_KHR;
++      drm->lume_frames[i].fence = EGL_NO_SYNC_KHR;
++   }
++   drm->lume_res       = video->input_scale * RARCH_SCALE_BASE;
++   drm->lume_last      = -1;
++   drm->lume_frames_on = true;
++   RARCH_LOG("[KMS] LUME_FRAME_DMABUF: frames written into linear dma-buf images "
++         "(%ux%u), no glTexSubImage.\n", drm->lume_res, drm->lume_res);
++   return true;
++}
++
++/* Called by the GL driver for every new frame, with the frame texture of `index` bound.
++ * Returns true when the image is new, so the driver binds it to that texture. */
++static bool gfx_ctx_drm_image_buffer_write(void *data, const void *frame,
++      unsigned width, unsigned height, unsigned pitch, bool rgb32,
++      unsigned index, void **image_handle)
++{
++   unsigned y;
++   size_t row;
++   bool created             = false;
++   struct lume_frame_buf *b = NULL;
++   gfx_ctx_drm_data_t *drm  = (gfx_ctx_drm_data_t*)data;
++
++   *image_handle = NULL;
++   if (!drm || !drm->lume_frames_on || index >= LUME_FRAME_BUFFERS)
++      return false;
++   b = &drm->lume_frames[index];
++
++   /* The draw that sampled the last buffer was submitted by the swap after it (and
++    * so were the repeats of a duplicated frame): fence it now, and wait on a buffer's
++    * fence before the CPU writes into it again, so a frame never changes under the GPU. */
++   if (drm->lume_last >= 0 && drm->lume_last != (int)index)
++   {
++      struct lume_frame_buf *last = &drm->lume_frames[drm->lume_last];
++      if (last->image != EGL_NO_IMAGE_KHR && last->fence == EGL_NO_SYNC_KHR)
++         last->fence = drm->lume_create_sync(drm->egl.dpy, EGL_SYNC_FENCE_KHR, NULL);
++   }
++   if (b->fence != EGL_NO_SYNC_KHR)
++   {
++      drm->lume_wait_sync(drm->egl.dpy, b->fence,
++            EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, LUME_FRAME_WAIT_NS);
++      drm->lume_destroy_sync(drm->egl.dpy, b->fence);
++      b->fence = EGL_NO_SYNC_KHR;
++   }
++
++   if (b->image != EGL_NO_IMAGE_KHR && b->rgb32 != rgb32)
++      lume_frame_release(drm, b);
++   if (b->image == EGL_NO_IMAGE_KHR)
++   {
++      if (!lume_frame_alloc(drm, b, rgb32))
++         return false;
++      created = true;
++   }
++
++   if (width > drm->lume_res)
++      width  = drm->lume_res;
++   if (height > drm->lume_res)
++      height = drm->lume_res;
++   /* A size change leaves old pixels that linear filtering at the frame's edge may
++    * reach: clear the buffer (the driver's own clear is skipped for these images). */
++   if (!created && (b->width != width || b->height != height))
++      memset(b->map, 0, b->size);
++
++   row = (size_t)width * (rgb32 ? 4 : 2);
++   for (y = 0; y < height; y++)
++      memcpy(b->map + (size_t)y * b->pitch,
++            (const uint8_t*)frame + (size_t)y * pitch, row);
++
++   b->width       = width;
++   b->height      = height;
++   drm->lume_last = (int)index;
++   *image_handle  = b->image;
++   return created;
++}
++#endif
++
+ static void gfx_ctx_drm_destroy_resources(gfx_ctx_drm_data_t *drm)
+ {
+    if (!drm)
+@@ -666,6 +915,11 @@ static void gfx_ctx_drm_destroy_resources(gfx_ctx_drm_data_t *drm)
+    /* Make sure we acknowledge all page-flips. */
+    gfx_ctx_drm_wait_flip(drm, true);
+ 
++#if defined(HAVE_EGL) && defined(HAVE_OPENGLES)
++   /* the images need the EGL display and the dumb buffers the DRM file */
++   lume_frames_free(drm);
++#endif
++
+ #ifdef HAVE_EGL
+    egl_destroy(&drm->egl);
+ #endif
+@@ -1092,8 +1346,13 @@ const gfx_ctx_driver_t gfx_ctx_drm = {
+ #else
+    NULL,
+ #endif
++#if defined(HAVE_EGL) && defined(HAVE_OPENGLES)
++   gfx_ctx_drm_image_buffer_init,
++   gfx_ctx_drm_image_buffer_write,
++#else
+    NULL,
+    NULL,
++#endif
+    NULL,
+    "kms",
+    gfx_ctx_drm_get_flags,

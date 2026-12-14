@@ -28,7 +28,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0019-lume-level-risk-zone.patch",
            "0020-quiet-state-slot-network-command.patch",
            "0021-lume-language-from-launcher.patch",
-           "0022-status-without-system-id.patch"]
+           "0022-status-without-system-id.patch",
+           "0023-kms-frame-dmabuf.patch"]
 
 
 def test_status_never_copies_a_null_system_id():
@@ -51,7 +52,21 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "configuration.h", "retroarch.c", "runloop.c", "audio/audio_driver.c", "msg_hash.c",
            "command.h", "gfx/gfx_widgets.c", "gfx/gfx_widgets.h", "menu/menu_driver.c",
            "menu/menu_driver.h", "input/drivers_joypad/udev_joypad.c",
-           "audio/drivers/alsathread.c", "audio/audio_driver.h", "menu/menu_displaylist.c"]
+           "audio/drivers/alsathread.c", "audio/audio_driver.h", "menu/menu_displaylist.c",
+           "gfx/drivers/gl2.c", "gfx/drivers_context/drm_ctx.c"]
+
+
+def test_frame_dmabuf_patch_is_off_unless_asked_and_touches_only_the_frame_path():
+    # 0023 (lume-gpu 4.14, D15 (b)): the kms context gets the GL driver's EGLImage frame path,
+    # only with LUME_FRAME_DMABUF=1; the GL driver only skips its clear for those images
+    text = (APORT / "0023-kms-frame-dmabuf.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["gfx/drivers/gl2.c",
+                                                          "gfx/drivers_context/drm_ctx.c"]
+    assert '+   const char *want        = getenv("LUME_FRAME_DMABUF");' in text
+    assert '+   if (!drm || !want || !string_is_equal(want, "1"))' in text
+    # only additions: the upstream NULL slots of the context table stay as the #else branch
+    removed = [l for l in text.splitlines() if l.startswith("-") and not l.startswith("---")]
+    assert removed == []
 
 
 def test_patches_are_listed_in_order_with_matching_checksums():
@@ -339,6 +354,34 @@ def test_patches_apply_in_order_to_the_pristine_source(tmp_path: Path):
     assert "build_list[i].checked = false;" in hidden
     # the only menu item of user_language in this RetroArch
     assert (tmp_path / "menu/menu_displaylist.c").read_text().count("MENU_ENUM_LABEL_USER_LANGUAGE,") == 1
+    # 0023 (lume-gpu 4.14, D15 (b)): the kms context fills the two image buffer slots of its
+    # driver table (GLES with EGL only), right after get_proc_address and before show_mouse
+    ctx = (tmp_path / "gfx/drivers_context/drm_ctx.c").read_text()
+    table = ctx.split("const gfx_ctx_driver_t gfx_ctx_drm = {", 1)[1].split("};", 1)[0]
+    slots = table.split("egl_get_proc_address,", 1)[1].split('"kms",', 1)[0]
+    assert slots.split() == ["#else", "NULL,", "#endif",
+                             "#if", "defined(HAVE_EGL)", "&&", "defined(HAVE_OPENGLES)",
+                             "gfx_ctx_drm_image_buffer_init,", "gfx_ctx_drm_image_buffer_write,",
+                             "#else", "NULL,", "NULL,", "#endif", "NULL,"]
+    write = ctx.split("static bool gfx_ctx_drm_image_buffer_write(", 1)[1].split("\n}\n", 1)[0]
+    # the last buffer is fenced before a buffer's own fence is waited, and the wait comes
+    # before the CPU writes the frame; the wait is bounded
+    assert write.index("last->fence = drm->lume_create_sync(") < write.index("drm->lume_wait_sync(")
+    assert write.index("drm->lume_wait_sync(") < write.index("memcpy(b->map")
+    assert "#define LUME_FRAME_WAIT_NS 100000000ull" in ctx
+    # one copy per row at the buffer's own pitch, never past the res x res buffer
+    assert "if (width > drm->lume_res)" in write and "if (height > drm->lume_res)" in write
+    assert "memcpy(b->map + (size_t)y * b->pitch," in write
+    # the buffers match the GL driver's texture size, so its texture coordinates hold
+    assert "drm->lume_res       = video->input_scale * RARCH_SCALE_BASE;" in ctx
+    # freed while the EGL display and the DRM file are still there
+    destroy = ctx.split("static void gfx_ctx_drm_destroy_resources(", 1)[1].split("\n}\n", 1)[0]
+    assert destroy.index("lume_frames_free(drm);") < destroy.index("egl_destroy(&drm->egl);")
+    assert destroy.index("lume_frames_free(drm);") < destroy.index("free_drm_resources(drm);")
+    gl2 = (tmp_path / "gfx/drivers/gl2.c").read_text()
+    size = gl2.split("static void gl2_update_input_size(", 1)[1].split("\n}\n", 1)[0]
+    assert size.index("GL2_CHAIN_FLAG_EGL_IMAGES))\n         clear = false;") < size.index(
+        "if (clear)")
 
 
 @pytest.mark.skipif(not SRC.exists(), reason="needs the cached RetroArch tarball")
