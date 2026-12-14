@@ -194,6 +194,32 @@ usuário: o placar não compara com o sistema de fábrica.
 - [ ] 4.13 Pré-compilação sob demanda (D14, no estilo Steam Deck): reexecutar no aparelho o corpus GLES da 4.2 e os pipelines da 4.11 (R36S) pelo driver real para encher o cache da 4.12; disparo sob demanda (pelo menu do sistema, depois de trocar o Mesa ou o core) ou com o console parado e carregando, nunca no boot, com progresso e cancelamento; o reexecutor fica fora da imagem até o placar mostrar ganho. Verificação: testes de unidade do disparo e do cancelamento; no aparelho, percentil 99 do tempo de quadro no primeiro minuto e tempo até o primeiro quadro, cache frio contra pré-compilado, pelo placar.
   - **Código e testes prontos (2026-12-14, worktree `gpu-4.13`), falta o aparelho** (decisões no adendo da 4.13 no D14): aport `gles-shader-replay` (C, armv7 e aarch64, `_lume_test_only=1`, fora de `rootfs/packages.txt`); `lume_tool/gpu_precompile.py` com `lume gpu precompile plan|install|run|status|cancel` (disparo no PC por SSH, modos `demand` e `idle`, job em passos com progresso, cancelamento entre passos, parada quando um jogo abre, carimbo do Mesa e do corpus); `shader_ttff` ganhou o percentil 99 do intervalo entre passadas e a janela configurável; `tests/device/shader_cache_ttff.py --precompile` mede frio contra pré-compilado. Testes: `tests/unit/test_gpu_precompile.py` (o job roda no sh do PC com reexecutores falsos: progresso, cancelamento, jogo aberto, passos com erro, reexecutor ausente; o disparo `demand`/`idle`; o console falso) e `test_shader_ttff.py`. No PC, o `gles-shader-replay` compilado para x86 encheu um cache do Mesa (llvmpipe) com o modo banco da 4.12. A entrada no menu do sistema fica para quando o placar mostrar ganho.
   - **Falta no aparelho:** `lume pkg ga36 gles-shader-replay` e `lume pkg r36s gles-shader-replay`; `lume gpu precompile install`; um `run` em cada console (o `lima` sobe pelo EGL sem superfície? o `fossilize-replay` aceita as faixas e o PanVK grava no cache?); a prova de que as chaves batem (depois do `run`, o jogo não faz o `mesa_cache.db` crescer); e a medida frio contra pré-compilado (N64 e PSP no R36S, N64 no GA36) pelo `shader_cache_ttff.py --precompile --window 60 --hold 75` e pelo placar. O reexecutor só entra na imagem (e o disparo no menu) se o placar mostrar ganho.
+  - **R36S, 2026-12-14, build `20261214-181848`, boot 387:**
+    - O pacote foi construído (`gles-shader-replay-1.0-r0`) e instalado com `lume gpu precompile install`.
+    - **Dois defeitos achados e corrigidos:**
+      - O "jogo aberto" era o `pidof lume-run`, mas o `lume-run` é o supervisor da sessão e roda sempre, então nenhum job começava. Agora é o `scenario game` do `power.state` (be1dbf5).
+      - A espera do PC lia o estado antes de o job escrevê-lo e desistia. Agora há 30 s de carência (fcf2670).
+    - **PSP #1** (89 pipelines Vulkan, 7 s de job, mediana de 3 pares):
+
+      | | Frio | Pré-compilado |
+      |---|---|---|
+      | Primeiro quadro | 4,30 s | 4,48 s |
+      | p99 dos intervalos | 31,9 ms | 31,7 ms |
+      | Paradas > 50 ms | 16 | 20 |
+
+      **Sem ganho.** O PPSSPP tem o cache próprio no cartão.
+    - **N64 #1** (14 shaders GLES capturados hoje com a chave de captura e importados no corpus, `parallel_n64`):
+
+      | | Frio | Pré-compilado |
+      |---|---|---|
+      | Primeiro quadro | 1,51 s | 1,57 s |
+      | Quadros em 60 s | 8853 | 8843 |
+      | Maior pausa | 3,8 s | 4,0 s |
+
+      **Sem ganho.**
+    - **A causa: as chaves não batem.** Com o cache vazio, a pré-compilação deixou o `mesa_cache.db` com 42 808 bytes; abrir o jogo depois o levou a 94 219 bytes, então o jogo compilou de novo. No `panfrost`, parte das variantes do shader só nasce no desenho, porque depende do formato do alvo, da mistura e de outros estados; o link sozinho não as gera.
+    - **Decisão: no R36S a pré-compilação fica fora**, sem pacote na imagem nem entrada no menu. Para dar resultado, ela precisaria reexecutar os desenhos (um replay do tipo apitrace) e não só compilar e ligar os shaders, o que é outro escopo.
+    - Falta o GA36, onde o `lima` compila no link com `LIMA_DEBUG=precompile`, então o resultado pode ser outro.
 - [ ] 4.14 Quadro sem cópia (D15, aprovada em 2026-12-06): medir quanto custa hoje, por quadro, o envio do quadro desenhado na CPU para a GPU (`glTexSubImage` e o tiling do `lima`/`panfrost`) nos cores que desenham em software; depois, como variantes A/B: (a) o quadro direto numa camada (plane) do controlador de tela, com a escala do DE2 (A33) ou do VOP (RK3326), sem a GPU, nos cores 2D; (b) o quadro escrito num buffer que a GPU lê sem cópia (dma-buf importado ou buffer mapeado). Só entra o que passar pelo portão da spec `system-performance` (ganho acima do ruído e energia sem piora), sem leitura da GPU pela CPU no caminho. Verificação: custo do envio medido e anotado aqui por console e classe; resultado de cada variante no `docs/benchmark/<console>.md`.
   - **GA36, custo de hoje (2026-12-12, imagem `20261207-004934`):** `tests/device/video_cost.py` (parte pura em `lume_tool.video_cost`): com o vídeo em thread do RetroArch, a thread do GL é a que envia os jobs de fragmento do `lima` (trace por tid/tgid); o tempo de CPU dela na janela de 20 s, dividido pelos jobs, é o custo por quadro do envio (`glTexSubImage` + tiling na CPU + desenho). Mediana de 2 execuções, quadro 640x480, painel a ~55,6 Hz:
 
