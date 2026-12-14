@@ -26,6 +26,7 @@ def test_kernel_target_is_arm64():
     assert KERNEL_TARGETS["r36s"] == ("arm64", "aarch64-linux-gnu-", "defconfig", "Image")
     assert build.DTS_VENDOR["r36s"] == ("arm64", "rockchip")
     assert "panel-sitronix-st7703.c" in OWN_DRIVER_FILES
+    assert "rk817_charger.c" in OWN_DRIVER_FILES  # patch 0037, charge cap and pause
 
 
 @pytest.mark.parametrize("option", [
@@ -117,6 +118,26 @@ def test_suspension_keeps_the_defconfig():
     for opt in ("CONFIG_CHARGER_RK817", "CONFIG_RTC_DRV_RK808"):
         assert _options(FRAGMENT).get(opt) == "y", opt
     assert not re.search(r"PM_AUTOSLEEP|PM_WAKELOCKS|SUSPEND_SKIP_SYNC|MEM_SLEEP", FRAGMENT)
+
+
+def test_rk817_charge_controls_for_lume_power():
+    # battery-tracking D7, patch 0037: lume-power writes constant_charge_voltage_max and
+    # charge_behaviour on rk817-battery; the pause is CHRG_EN, bit 7 of PMIC_CHRG_OUT (BSP
+    # REG_FIELD(0xE4, 7, 7)), never the RK817_CHRG_EN of rk808.h (bit 6)
+    from lume_tool import kpatch
+
+    added = "\n".join(kpatch.added_lines(kpatch.find("0037-"),
+                                         "drivers/power/supply/rk817_charger.c"))
+    assert "#define RK817_CHRG_OUT_EN\t\tBIT(7)" in added
+    assert not re.search(r"RK817_CHRG_EN\s*[,)|;]", added)  # only named in a comment
+    for prop in ("CONSTANT_CHARGE_VOLTAGE_MAX", "CHARGE_BEHAVIOUR"):
+        assert f"case POWER_SUPPLY_PROP_{prop}:" in added, prop
+    assert "BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE)" in added
+    # never above the device tree's value
+    assert "val->intval > charger->dt_max_chg_volt_uv" in added
+    power = (REPO_ROOT / "aports/lume-power/files/usr/bin/lume-power").read_text()
+    assert "PW_INH_ON=inhibit-charge PW_INH_OFF=auto" in power
+    assert "PW_CV_CAP=4100000" in power and "PW_CV_FULL=4200000" in power
 
 
 @pytest.mark.skipif(not BUILT.exists(), reason="R36S kernel not built yet")

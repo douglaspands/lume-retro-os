@@ -1,0 +1,296 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Panhota <douglaspands@gmail.com>
+Date: Mon, 14 Dec 2026 12:00:00 -0300
+Subject: [PATCH] power: supply: rk817: let user space cap and pause the
+ charge
+
+The charge protection of the Lume Retro OS (lume-power) keeps the
+battery of the R36S below a full charge: a lower charge voltage in the
+PMIC, which also holds with the console off, and a pause of the charge
+at a level while the console runs. The driver only lets user space
+write charge_full, so both controls are refused.
+
+Make constant_charge_voltage_max writable on rk817-battery: a step of
+RK817_CHRG_VOL_SEL (4.1 V + 50 mV x n), never above the value the
+device tree set at probe, kept in the driver. Anything else is -EINVAL.
+The read keeps returning the value of the register.
+
+Add charge_behaviour (auto, inhibit-charge) on rk817-battery with the
+charger enable bit, bit 7 of PMIC_CHRG_OUT (0xe4). The Rockchip BSP
+driver (rk817_charger.c, develop-4.19 and develop-5.10) names it
+CHRG_EN = REG_FIELD(0xE4, 7, 7) and sets it at init, and the RK818,
+whose charger registers the RK817 follows, documents CHRG_EN at bit 7
+of CHRG_CTRL_REG1 next to the same voltage and current fields
+(0: disable, 1: enable). The RK817_CHRG_EN of rk808.h (bit 6, listed
+under PMIC_CHRG_TERM, where bit 6 is USB_SYS_EN in the BSP) is not
+used. The read returns what the chip has.
+
+Some bits of PMIC_CHRG_IN reset on a plug event (see the plug out
+handler), so the voltage and the pause asked for are written again on
+both plug events; PMIC_CHRG_OUT is volatile in the regmap, so that is a
+read and, only on a difference, a write. Probe enables charging, as the
+BSP driver does, and shutdown ends a pause, so a console powered off on
+the charger charges; the voltage cap stays.
+
+diff --git a/drivers/power/supply/rk817_charger.c b/drivers/power/supply/rk817_charger.c
+index 9436c6b..1729b5b 100644
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -12,11 +12,24 @@
+ #include <linux/devm-helpers.h>
+ #include <linux/mfd/rk808.h>
+ #include <linux/irq.h>
++#include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
+ 
++/*
++ * Charger enable, bit 7 of PMIC_CHRG_OUT (0: charging off, 1: on): CHRG_EN is
++ * REG_FIELD(0xE4, 7, 7) in the Rockchip BSP driver, the same place as CHRG_EN in the
++ * CHRG_CTRL_REG1 of the RK818. The RK817_CHRG_EN of rk808.h (bit 6, listed under
++ * PMIC_CHRG_TERM, where bit 6 is USB_SYS_EN in the BSP) is not it.
++ */
++#define RK817_CHRG_OUT_EN		BIT(7)
++
++/* Charge voltage steps of RK817_CHRG_VOL_SEL: 4.1 V + 50 mV x n, n = 0..7 */
++#define RK817_CHRG_VOL_MIN_UV		4100000
++#define RK817_CHRG_VOL_STEP_UV		50000
++
+ /* Charging statuses reported by hardware register */
+ enum rk817_charge_status {
+ 	CHRG_OFF,
+@@ -104,6 +117,17 @@ struct rk817_charger {
+ 	int charge_status;
+ 	int charger_input_volt_avg_uv;
+ 
++	/*
++	 * Charge control from user space: the charge voltage in force, never above the
++	 * maximum of the device tree, and the charge pause (charge_behaviour). Both are
++	 * written again on every plug event, in case the PMIC reset them. chg_lock
++	 * keeps a write from user space and a plug event in order.
++	 */
++	struct mutex chg_lock;
++	int dt_max_chg_volt_uv;
++	int chg_volt_uv;
++	bool charge_inhibit;
++
+ 	/* Work queue to periodically update values. */
+ 	struct delayed_work work;
+ };
+@@ -434,11 +458,47 @@ static void rk817_read_props(struct rk817_charger *charger)
+ 	rk817_bat_calib_cap(charger);
+ }
+ 
++/*
++ * Write the charge voltage and the charger enable bit user space asked for. PMIC_CHRG_OUT
++ * is volatile in the regmap, so this reads the chip and writes only on a difference.
++ * Called with chg_lock held.
++ */
++static int __rk817_apply_charge_control(struct rk817_charger *charger)
++{
++	unsigned int vol_reg;
++
++	lockdep_assert_held(&charger->chg_lock);
++
++	/* the battery is registered before rk817_battery_init() sets the voltage */
++	if (!charger->dt_max_chg_volt_uv)
++		return -EAGAIN;
++
++	vol_reg = (charger->chg_volt_uv - RK817_CHRG_VOL_MIN_UV) / RK817_CHRG_VOL_STEP_UV;
++
++	return regmap_update_bits(charger->rk808->regmap, RK817_PMIC_CHRG_OUT,
++				  RK817_CHRG_VOL_SEL | RK817_CHRG_OUT_EN,
++				  (vol_reg << 4) |
++				  (charger->charge_inhibit ? 0 : RK817_CHRG_OUT_EN));
++}
++
++static int rk817_apply_charge_control(struct rk817_charger *charger)
++{
++	int ret;
++
++	mutex_lock(&charger->chg_lock);
++	ret = __rk817_apply_charge_control(charger);
++	mutex_unlock(&charger->chg_lock);
++
++	return ret;
++}
++
+ static int rk817_bat_get_prop(struct power_supply *ps,
+ 		enum power_supply_property prop,
+ 		union power_supply_propval *val)
+ {
+ 	struct rk817_charger *charger = power_supply_get_drvdata(ps);
++	unsigned int reg;
++	int ret;
+ 
+ 	switch (prop) {
+ 	case POWER_SUPPLY_PROP_PRESENT:
+@@ -528,6 +588,15 @@ static int rk817_bat_get_prop(struct power_supply *ps,
+ 	case POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN:
+ 		val->intval = charger->bat_voltage_max_design_uv;
+ 		break;
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		/* what the chip has, not what was asked */
++		ret = regmap_read(charger->rk808->regmap, RK817_PMIC_CHRG_OUT, &reg);
++		if (ret)
++			return ret;
++		val->intval = (reg & RK817_CHRG_OUT_EN) ?
++			      POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO :
++			      POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE;
++		break;
+ 	default:
+ 		return -EINVAL;
+ 	}
+@@ -581,6 +650,8 @@ static irqreturn_t rk817_plug_in_isr(int irq, void *cg)
+ 	/* try to recalibrate capacity if we hit full charge. */
+ 	charger->soc_cal = 0;
+ 
++	/* the charge voltage and the pause asked for, in case the plug event reset them */
++	rk817_apply_charge_control(charger);
+ 	rk817_read_props(charger);
+ 
+ 	dev_dbg(charger->dev, "Power Cord Inserted\n");
+@@ -619,6 +690,8 @@ static irqreturn_t rk817_plug_out_isr(int irq, void *cg)
+ 	regmap_write_bits(rk808->regmap, RK817_PMIC_CHRG_IN, RK817_USB_ILIM_EN,
+ 			  (0x01 << 3));
+ 
++	/* the same for PMIC_CHRG_OUT: the charge voltage and the pause asked for */
++	rk817_apply_charge_control(charger);
+ 	rk817_read_props(charger);
+ 
+ 	dev_dbg(charger->dev, "Power Cord Removed\n");
+@@ -631,6 +704,8 @@ static int rk817_bat_set_prop(struct power_supply *ps,
+ 			      const union power_supply_propval *val)
+ {
+ 	struct rk817_charger *charger = power_supply_get_drvdata(ps);
++	int old_uv, ret;
++	bool old_inhibit;
+ 
+ 	switch (prop) {
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL:
+@@ -639,6 +714,35 @@ static int rk817_bat_set_prop(struct power_supply *ps,
+ 			return -EINVAL;
+ 		charger->fcc_mah = val->intval / 1000;
+ 		return rk817_bat_calib_cap(charger);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX:
++		/* a step of the chip, never above the maximum of the device tree */
++		if (val->intval < RK817_CHRG_VOL_MIN_UV ||
++		    val->intval > charger->dt_max_chg_volt_uv ||
++		    (val->intval - RK817_CHRG_VOL_MIN_UV) % RK817_CHRG_VOL_STEP_UV)
++			return -EINVAL;
++		mutex_lock(&charger->chg_lock);
++		old_uv = charger->chg_volt_uv;
++		charger->chg_volt_uv = val->intval;
++		ret = __rk817_apply_charge_control(charger);
++		if (ret)
++			charger->chg_volt_uv = old_uv;
++		else
++			charger->max_chg_volt_uv = val->intval;
++		mutex_unlock(&charger->chg_lock);
++		return ret;
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		if (val->intval != POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO &&
++		    val->intval != POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE)
++			return -EINVAL;
++		mutex_lock(&charger->chg_lock);
++		old_inhibit = charger->charge_inhibit;
++		charger->charge_inhibit =
++			val->intval == POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE;
++		ret = __rk817_apply_charge_control(charger);
++		if (ret)
++			charger->charge_inhibit = old_inhibit;
++		mutex_unlock(&charger->chg_lock);
++		return ret;
+ 	default:
+ 		return -EINVAL;
+ 	}
+@@ -659,6 +763,7 @@ static enum power_supply_property rk817_bat_props[] = {
+ 	POWER_SUPPLY_PROP_VOLTAGE_MIN_DESIGN,
+ 	POWER_SUPPLY_PROP_CAPACITY,
+ 	POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN,
++	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
+ };
+ 
+ static enum power_supply_property rk817_chg_props[] = {
+@@ -674,6 +779,8 @@ static int rk817_bat_prop_writeable(struct power_supply *psy,
+ {
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL:
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX:
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+ 		return 1;
+ 	default:
+ 		return 0;
+@@ -683,6 +790,8 @@ static int rk817_bat_prop_writeable(struct power_supply *psy,
+ static const struct power_supply_desc rk817_bat_desc = {
+ 	.name = "rk817-battery",
+ 	.type = POWER_SUPPLY_TYPE_BATTERY,
++	.charge_behaviours = BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
++			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE),
+ 	.properties = rk817_bat_props,
+ 	.property_is_writeable	= rk817_bat_prop_writeable,
+ 	.num_properties = ARRAY_SIZE(rk817_bat_props),
+@@ -980,6 +1089,22 @@ static int rk817_battery_init(struct rk817_charger *charger,
+ 			  ret);
+ 	}
+ 
++	/*
++	 * The voltage just written is the one in force and the highest user space may ask
++	 * for. Charging starts on, as the BSP driver does at init: a pause left in the PMIC
++	 * by a kernel that did not reach rk817_charger_shutdown() ends here.
++	 */
++	mutex_lock(&charger->chg_lock);
++	charger->dt_max_chg_volt_uv = RK817_CHRG_VOL_MIN_UV +
++				      max_chg_vol_reg * RK817_CHRG_VOL_STEP_UV;
++	charger->chg_volt_uv = charger->dt_max_chg_volt_uv;
++	charger->charge_inhibit = false;
++	ret = regmap_update_bits(rk808->regmap, RK817_PMIC_CHRG_OUT,
++				 RK817_CHRG_OUT_EN, RK817_CHRG_OUT_EN);
++	mutex_unlock(&charger->chg_lock);
++	if (ret)
++		dev_err(charger->dev, "unable to enable charging: %d\n", ret);
++
+ 	ret = regmap_write_bits(rk808->regmap, RK817_PMIC_CHRG_OUT,
+ 				RK817_CHRG_CUR_SEL, max_chg_cur_reg);
+ 	if (ret) {
+@@ -1080,6 +1205,10 @@ static int rk817_charger_probe(struct platform_device *pdev)
+ 	if (!charger)
+ 		return -ENOMEM;
+ 
++	ret = devm_mutex_init(&pdev->dev, &charger->chg_lock);
++	if (ret)
++		return ret;
++
+ 	charger->rk808 = rk808;
+ 
+ 	charger->dev = &pdev->dev;
+@@ -1233,8 +1362,27 @@ static int __maybe_unused rk817_resume(struct device *dev)
+ 
+ static SIMPLE_DEV_PM_OPS(rk817_charger_pm, rk817_suspend, rk817_resume);
+ 
++/*
++ * The PMIC keeps its registers while the battery is connected: end a charge pause before
++ * power off or reboot, so a console off on the charger charges. The charge voltage stays,
++ * the cap holds with the console off; probe writes the device tree's value again.
++ */
++static void rk817_charger_shutdown(struct platform_device *pdev)
++{
++	struct rk817_charger *charger = platform_get_drvdata(pdev);
++
++	if (!charger || !charger->dt_max_chg_volt_uv)
++		return;
++
++	mutex_lock(&charger->chg_lock);
++	charger->charge_inhibit = false;
++	__rk817_apply_charge_control(charger);
++	mutex_unlock(&charger->chg_lock);
++}
++
+ static struct platform_driver rk817_charger_driver = {
+ 	.probe    = rk817_charger_probe,
++	.shutdown = rk817_charger_shutdown,
+ 	.driver   = {
+ 		.name  = "rk817-charger",
+ 		.pm		= &rk817_charger_pm,
