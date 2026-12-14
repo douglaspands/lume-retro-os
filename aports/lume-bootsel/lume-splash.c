@@ -40,6 +40,14 @@
  *     fbdev one: the splash leaves the picture on the screen until then (no black between
  *     the two) and ends, tty1 left in KD_GRAPHICS (KD_TEXT under a DRM master gives the
  *     screen back to the fbdev console, see leave()).
+ *   - The hand-over (task 16.9): the splash only leaves with the bar full. Right before its
+ *     first frame the launcher connects to the abstract unix socket "lume-splash" (no file and
+ *     no permission: the splash runs as root from the initramfs, the launcher as the user in
+ *     the new root, and both reach it) and writes "finish". The bar then runs from where it
+ *     is to full in FINISH_MS, a frame every FINISH_FRAME_MS, the full bar stays FULL_SHOWN_MS,
+ *     and the splash answers "full": the launcher shows its first frame only then (it waits
+ *     0.3 s at most, lume-core's FINISH_WAIT). Nothing to finish (the console on the screen,
+ *     a failure): "none" at once.
  *
  * This program never writes to the kernel log: the boot log has the same lines with and
  * without the splash. Its own messages go to stderr (the serial console).
@@ -61,13 +69,16 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 #include <linux/fb.h>
@@ -89,6 +100,10 @@
 #define NO_DRM_MS 3000		/* without a card to ask, the wait after "frontend started" */
 #define TICK_MS 50		/* test descriptions (regular files) are read again this often */
 #define BAR_MS 100		/* the bar moving inside a step: its end redrawn at most this often */
+#define FINISH_MS 250		/* the bar's last run to full: lume-core loading.rs FINISH_MS (the test keeps them equal) */
+#define FINISH_FRAME_MS 40	/* ... a frame every (loading.rs FINISH_FRAME) */
+#define FULL_SHOWN_MS 20	/* ... the full bar on the panel before "full" (loading.rs FULL_SHOWN) */
+#define SPLASH_SOCKET "lume-splash"	/* abstract; lume-ui loading.rs SPLASH_SOCKET */
 #define CS_MIN 5		/* the learned times kept, centiseconds (steptimes.rs MIN_CS, MAX_CS) */
 #define CS_MAX 60000
 #define MAX_INPUTS 16
@@ -113,6 +128,9 @@ static int times_done, card_seen;
 
 static const char *opt_root = "";
 static int devfd = -1, ttyfd = -1, kmsgfd = -1, drmfd = -1;
+static int sockfd = -1, peerfd = -1;	/* the launcher's socket, and the launcher waiting */
+static long t_finish = -1;		/* when the launcher asked for the last run */
+static int fin_from;			/* the fill then, pixels */
 static int kmsg_file, tty_vt, drm_file;
 static volatile sig_atomic_t stop_sig;
 
@@ -143,6 +161,8 @@ static uint32_t crtc_start[MAX_CRTCS];
 static int ncrtc_start = -1;
 
 /* --- helpers ------------------------------------------------------------------------- */
+
+static long until(long deadline, long now);
 
 static void say(const char *fmt, ...)
 {
@@ -398,13 +418,130 @@ static void bar_tick(void)
 {
 	int px, old = bar_px;
 
-	if (mode != SPLASH || !fb.drawn || failed)
+	if (mode != SPLASH || !fb.drawn || failed || t_finish >= 0)
 		return;
 	px = bar_target();
 	if (px <= old)
 		return;
 	bar_px = px;
 	draw_bar(old - SA_BAR_H, px + 2);
+}
+
+/* --- the hand-over to the launcher (task 16.9) ---------------------------------------- */
+
+/* the abstract socket the launcher connects to before its first frame ("lume-splash"; with
+ * --root the root is appended, so tests never meet each other) */
+static void sock_open(void)
+{
+	struct sockaddr_un a;
+	char name[sizeof(a.sun_path)];
+	int n = snprintf(name, sizeof(name), "%s%s", SPLASH_SOCKET, opt_root);
+
+	if (n < 0)
+		return;
+	if ((size_t)n > sizeof(a.sun_path) - 1)
+		n = (int)sizeof(a.sun_path) - 1;
+	memset(&a, 0, sizeof(a));
+	a.sun_family = AF_UNIX;
+	memcpy(a.sun_path + 1, name, (size_t)n);	/* sun_path[0] = 0: abstract */
+	sockfd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (sockfd < 0)
+		return;
+	if (bind(sockfd, (struct sockaddr *)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + (size_t)n)) < 0 ||
+	    listen(sockfd, 4) < 0) {
+		say("no socket for the launcher: %s", strerror(errno));
+		close(sockfd);
+		sockfd = -1;
+	}
+}
+
+/* the answer to the launcher waiting, then its connection closed */
+static void answer(const char *s)
+{
+	ssize_t n;
+
+	if (peerfd < 0)
+		return;
+	n = write(peerfd, s, strlen(s));
+	(void)n;
+	close(peerfd);
+	peerfd = -1;
+}
+
+/* the launcher asked: the last run of the bar, or "none" when the splash is not on the screen */
+static void finish_begin(void)
+{
+	if (mode != SPLASH || !fb.drawn || failed) {
+		say("finish asked: nothing on the screen to finish");
+		answer("none\n");
+		return;
+	}
+	if (t_finish < 0) {
+		t_finish = now_ms();
+		fin_from = bar_px;
+		say("finish asked: the bar runs to full");
+	}
+}
+
+/* the launchers knocking (one in practice): "finish\n" right after connecting */
+static void sock_accept(void)
+{
+	int fd;
+
+	if (sockfd < 0)
+		return;
+	while ((fd = accept4(sockfd, NULL, NULL, SOCK_CLOEXEC)) >= 0) {
+		struct pollfd p = { .fd = fd, .events = POLLIN };
+		char buf[16];
+		ssize_t n = poll(&p, 1, 50) > 0 ? read(fd, buf, sizeof(buf) - 1) : -1;
+
+		if (n < 7 || memcmp(buf, "finish\n", 7)) {
+			close(fd);
+			continue;
+		}
+		if (peerfd >= 0)
+			answer("none\n");	/* an older ask: the newer one waits for the run */
+		peerfd = fd;
+		finish_begin();
+	}
+}
+
+/* ms until the next frame of the last run, or until "full" is due; -1 without a run */
+static long finish_due(long now)
+{
+	long el;
+
+	if (t_finish < 0 || peerfd < 0)
+		return -1;
+	el = now - t_finish;
+	if (el < FINISH_MS)
+		return FINISH_MS - el < FINISH_FRAME_MS ? FINISH_MS - el : FINISH_FRAME_MS;
+	return until(t_finish + FINISH_MS + FULL_SHOWN_MS, now);
+}
+
+/* the last run: from fin_from to the whole bar in FINISH_MS (lume-core finish_fill), only the
+ * columns that changed; the full bar on the panel FULL_SHOWN_MS, then "full" */
+static void finish_tick(void)
+{
+	long el;
+	int px, old = bar_px;
+
+	if (t_finish < 0 || peerfd < 0)
+		return;
+	if (mode != SPLASH || failed) {
+		answer("none\n");	/* the console took the screen meanwhile (R2) */
+		return;
+	}
+	el = now_ms() - t_finish;
+	px = el >= FINISH_MS ? SA_BAR_W : fin_from + (int)((long)(SA_BAR_W - fin_from) * el / FINISH_MS);
+	if (px > old) {
+		bar_px = px;
+		draw_bar(old - SA_BAR_H, px + 2);
+	}
+	if (el >= FINISH_MS + FULL_SHOWN_MS) {
+		say("the bar is full: the launcher may draw (%ld ms)", el);
+		answer("full\n");
+	}
 }
 
 /* the bar and the line under it */
@@ -1062,17 +1199,23 @@ int main(int argc, char **argv)
 	}
 	kmsg_file = !fd_is_chr(kmsgfd);
 	drm_open();
+	sock_open();
 	scan_inputs();
 	fb_try();
 
 	for (;;) {
-		struct pollfd pfd[1 + MAX_INPUTS];
-		struct input *pin_of[1 + MAX_INPUTS];
-		long now = now_ms(), timeout = SCAN_MS - (now - t_scan);
+		struct pollfd pfd[2 + MAX_INPUTS];
+		struct input *pin_of[2 + MAX_INPUTS];
+		long now = now_ms(), timeout = SCAN_MS - (now - t_scan), due;
 		int n = 0, files = kmsg_file, r;
 
 		if (!kmsg_file) {
 			pfd[n].fd = kmsgfd;
+			pfd[n].events = POLLIN;
+			pin_of[n++] = NULL;
+		}
+		if (sockfd >= 0) {
+			pfd[n].fd = sockfd;
 			pfd[n].events = POLLIN;
 			pin_of[n++] = NULL;
 		}
@@ -1096,6 +1239,10 @@ int main(int argc, char **argv)
 		/* the bar moves inside the step while the splash shows */
 		if (mode == SPLASH && fb.drawn && !failed && timeout > BAR_MS)
 			timeout = BAR_MS;
+		/* the last run's frames and its "full", on time (task 16.9) */
+		due = finish_due(now);
+		if (due >= 0 && timeout > due)
+			timeout = due;
 		/* from the root mounted, as before 16.5: ROMS may never be mounted */
 		if (t_step2 >= 0 && t_step4 < 0 && mode == SPLASH && timeout > until(t_step2 + SERVICES_MAX_MS, now))
 			timeout = until(t_step2 + SERVICES_MAX_MS, now);
@@ -1129,6 +1276,8 @@ int main(int argc, char **argv)
 			lang_try();
 		times_read();
 		bar_tick();
+		sock_accept();
+		finish_tick();
 		if (t_error >= 0 && now - t_error >= ERROR_GRACE_MS) {
 			/* an ERROR line: the console with the line fixed at the bottom; right before the
 			 * emergency shell, the console without it (the prototype's shell) */

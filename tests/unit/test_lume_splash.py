@@ -13,6 +13,7 @@ import hashlib
 import math
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import threading
@@ -313,6 +314,88 @@ def test_the_boot_times_are_the_ones_of_steptimes_rs():
     lim_rs = re.search(r"MIN_CS: u64 = (\d+);\npub const MAX_CS: u64 = ([\d_]+);", rs).groups()
     lim_c = re.search(r"#define CS_MIN (\d+).*\n#define CS_MAX (\d+)", c).groups()
     assert [int(v.replace("_", "")) for v in lim_rs] == [int(v) for v in lim_c]
+
+
+# --- the hand-over to the launcher (task 16.9) ----------------------------------------------
+
+def ask_finish(b):
+    """What the launcher does before its first frame (lume-ui's ask_splash): connect to the
+    splash's abstract socket and write "finish"; the root is appended under --root."""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(b"\0" + (b"lume-splash" + str(b.root).encode())[:107])
+    s.sendall(b"finish\n")
+    return s
+
+
+def answer(s, timeout=2.0):
+    s.settimeout(timeout)
+    got = b""
+    while not got.endswith(b"\n"):
+        part = s.recv(64)
+        if not part:
+            break
+        got += part
+    return got
+
+
+def test_the_launcher_waits_for_the_full_bar(boot):
+    b = boot(settings='language = "en"\n').start().wait_for("drawn")
+    b.through_root()
+    b.kmsg("lume: frontend started: lume", level=5).wait_for(r"step 4$")
+    time.sleep(0.2)
+    before = bar_fill(b)
+    assert 0.74 < before < 0.9 and bar_at(b, 0.99) == TRACK, before
+    t0 = time.monotonic()
+    s = ask_finish(b)
+    time.sleep(0.12)
+    mid = bar_fill(b)
+    assert before < mid < 0.97, (before, mid)
+    got = answer(s)
+    took = time.monotonic() - t0
+    assert got == b"full\n", got
+    # the run (0.25 s) and the full bar on the panel (20 ms) before the launcher may draw,
+    # never much more: the launcher waits 0.3 s at most
+    assert 0.26 <= took < 0.36, took
+    assert bar_at(b, 0.99) == ACCENT and bar_fill(b) > 0.97
+    assert b.said(r"finish asked: the bar runs to full") and b.said(r"the bar is full: the launcher may draw")
+    assert b.proc.poll() is None, "the splash stays until the launcher's picture"
+    b.launcher_draws()
+    assert b.finish() == 0
+    assert b.said(r"the launcher has drawn: done")
+
+
+def test_with_the_console_on_the_screen_the_launcher_does_not_wait(boot):
+    b = boot().start().wait_for("drawn")
+    b.through_root()
+    b.r2().wait_for(r"console: R2")
+    t0 = time.monotonic()
+    got = answer(ask_finish(b))
+    assert got == b"none\n" and time.monotonic() - t0 < 0.2, got
+    assert b.said(r"finish asked: nothing on the screen to finish")
+
+
+def test_a_splash_that_leaves_closes_the_launchers_wait(boot):
+    b = boot().start().wait_for("drawn")
+    b.through_root()
+    b.kmsg("lume: frontend started: lume", level=5).wait_for(r"step 4$")
+    s = ask_finish(b)
+    b.wait_for(r"finish asked")
+    b.launcher_draws()
+    assert b.finish() == 0
+    assert answer(s) == b"", "the connection closed: the launcher goes on"
+
+
+def test_the_hand_over_constants_are_lume_cores():
+    c = SOURCES[0].read_text()
+    rs = (REPO_ROOT / "lume/lume-core/src/loading.rs").read_text()
+    ui = (REPO_ROOT / "lume/lume-ui/src/loading.rs").read_text()
+    assert int(re.search(r"pub const FINISH_MS: u64 = (\d+);", rs).group(1)) == int(re.search(r"#define FINISH_MS (\d+)", c).group(1)) == 250
+    assert re.search(r"FINISH_FRAME: std::time::Duration = std::time::Duration::from_millis\((\d+)\)", rs).group(1) == re.search(r"#define FINISH_FRAME_MS (\d+)", c).group(1)
+    assert re.search(r"FULL_SHOWN: std::time::Duration = std::time::Duration::from_millis\((\d+)\)", rs).group(1) == re.search(r"#define FULL_SHOWN_MS (\d+)", c).group(1)
+    assert re.search(r'pub const SPLASH_SOCKET: &str = "([^"]+)";', ui).group(1) == re.search(r'#define SPLASH_SOCKET "([^"]+)"', c).group(1)
+    # the same run: straight from where the bar is to full (lume-core finish_fill)
+    assert "from + (1.0 - from) * elapsed_ms as f32 / FINISH_MS as f32" in rs
+    assert "fin_from + (int)((long)(SA_BAR_W - fin_from) * el / FINISH_MS)" in c
 
 
 # --- R2 ----------------------------------------------------------------------------------
