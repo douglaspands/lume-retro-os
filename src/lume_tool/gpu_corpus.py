@@ -588,7 +588,7 @@ def default_manifest() -> Path:
 def add_parser(sub: argparse._SubParsersAction) -> None:
     """`lume gpu corpus import` (other `lume gpu` actions join the same parser)."""
     g = sub.add_parser("gpu", help="GPU driver work of lume-gpu: shader corpus, shader-db, "
-                                   "conformance")
+                                   "conformance, pre-compilation")
     gs = g.add_subparsers(dest="gpu_command", required=True, metavar="<action>")
     c = gs.add_parser("corpus", help="the shader corpus (var/lume-gpu/corpus/, manifest in docs/gpu/)")
     cs = c.add_subparsers(dest="corpus_command", required=True, metavar="<action>")
@@ -613,8 +613,16 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
 
     gpu_shaderdb.add_parser(gs)
 
+    from lume_tool import gpu_precompile  # lume-gpu 4.13: `lume gpu precompile`
+
+    gpu_precompile.add_parser(gs)
+
 
 def main_gpu(args: argparse.Namespace) -> int:
+    if args.gpu_command == "precompile":
+        from lume_tool.gpu_precompile import main_precompile
+
+        return main_precompile(args)
     if args.gpu_command == "shaderdb":
         from lume_tool.gpu_shaderdb import main_shaderdb
 
