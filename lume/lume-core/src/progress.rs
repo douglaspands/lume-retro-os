@@ -15,14 +15,32 @@
 //! title=ld_tfsck      optional translation key of the screen title
 //! bytes=270000000     with bar=bytes: done and total
 //! bytes_total=540000000
+//! expect=320          optional (task 16.7): the expected time of the current step, centiseconds
 //! t=1234              uptime of the write in centiseconds (/proc/uptime, the publisher's clock)
 //! pid=345             the publisher (a reader can tell a task that died)
 //! ```
 //!
 //! Texts are translation keys (`[a-z][a-z0-9_]*`, up to 32 characters), never a game name or
 //! a path: the screen translates them. Unknown keys are skipped (later fields stay readable by
-//! older readers). The folder exists only once the session made it (a reader may run); without
-//! it, a publisher does nothing.
+//! older readers, so `expect=` kept `v=1`). The folder exists only once the session made it (a
+//! reader may run); without it, a publisher does nothing.
+//!
+//! # The bar by steps: smooth progress (task 16.7)
+//!
+//! A screen draws [`Progress::fill_at`] with the uptime of now ([`uptime_cs`]), not
+//! [`Progress::fraction`]: during step k of n the bar goes from (k-1)/n towards k/n at the pace
+//! the step usually takes, `((k-1) + ease(x)) / n` with x = (now - t) / expected and
+//! [`ease`]`(x) = 0.95 (1 - e^(-2x))` (0.82 of the share at the expected time, 0.93 at twice,
+//! never the whole share), so a full bar means the step really ended (`state=done`). `t` is
+//! when the step started (the publisher writes the file when the step changes); the expected
+//! time is `expect=`, or without it the factory default of the task and step
+//! ([`crate::steptimes::default_cs`]). The number stays the current step, `k/n`. A screen that
+//! draws the smooth bar redraws a few times a second while a step runs, even when the file did
+//! not change. `fraction` (k/n at once, task 16.6) stays for the drawers until they switch.
+//!
+//! The publisher writes `expect=` at each new step from the learned times on the card
+//! ([`crate::steptimes`]; [`Publisher::learning`]) or the default, measures each step, and at
+//! `end(Done)` records the measures there in one write.
 //!
 //! The boot has no file: in the initramfs there is no /run yet, and OpenRC mounts a new tmpfs
 //! over /run that would hide anything written there before. Its steps are the kernel log lines
@@ -107,9 +125,20 @@ pub struct Progress {
     pub title: Option<String>,
     pub bytes: u64,
     pub bytes_total: u64,
+    /// the expected time of the current step, centiseconds (None: unknown, the default)
+    pub expect: Option<u64>,
     /// uptime of the write, centiseconds
     pub t: u64,
     pub pid: u32,
+}
+
+/// The share of a step's part of the bar after `x` times its expected time:
+/// `0.95 (1 - e^(-2x))`, 0 at the start, 0.82 at the expected time, 0.93 at twice, never 1.
+pub fn ease(x: f32) -> f32 {
+    if x.is_nan() || x <= 0.0 {
+        return 0.0;
+    }
+    0.95 * (1.0 - (-2.0 * x).exp())
 }
 
 /// A translation key: `[a-z][a-z0-9_]*`, 1 to 32 characters.
@@ -135,9 +164,15 @@ impl Progress {
             title: None,
             bytes: 0,
             bytes_total: 0,
+            expect: None,
             t: 0,
             pid: 0,
         }
+    }
+
+    pub fn with_expect(mut self, cs: u64) -> Progress {
+        self.expect = Some(cs);
+        self
     }
 
     pub fn with_title(mut self, title: &str) -> Progress {
@@ -159,7 +194,8 @@ impl Progress {
 
     /// Filled fraction of the bar: done is full; steps fill with the number shown (step 2 of
     /// 3 is 2/3, 3 of 3 is full; the user's decision of 2026-12-12, task 16.6: the bar follows
-    /// the number); bytes by the bytes; indeterminate has none.
+    /// the number); bytes by the bytes; indeterminate has none. The screens move to
+    /// [`Progress::fill_at`] (task 16.7), which fills a step only when it ends.
     pub fn fraction(&self) -> Option<f32> {
         if self.state == State::Done {
             return Some(1.0);
@@ -168,6 +204,30 @@ impl Progress {
             Bar::Steps if self.total > 0 => Some(self.step.min(self.total) as f32 / self.total as f32),
             Bar::Bytes if self.bytes_total > 0 => Some((self.bytes as f64 / self.bytes_total as f64) as f32),
             _ => None,
+        }
+    }
+
+    /// The expected time of the current step of `task`, centiseconds: `expect=`, else the
+    /// factory default of that task and step (never 0).
+    pub fn expected_cs(&self, task: &str) -> u64 {
+        self.expect.unwrap_or_else(|| crate::steptimes::default_cs(task, self.step)).max(1)
+    }
+
+    /// Filled fraction of the bar at the uptime `now_cs` (task 16.7; [`uptime_cs`] on the
+    /// same console as the publisher). A running bar by steps: ((k-1) + ease(x)) / n, with
+    /// x = (now - t) / [`Progress::expected_cs`]; done is full; fail, bytes and indeterminate
+    /// as [`Progress::fraction`].
+    pub fn fill_at(&self, task: &str, now_cs: u64) -> Option<f32> {
+        if self.state == State::Done {
+            return Some(1.0);
+        }
+        match self.bar {
+            Bar::Steps if self.state == State::Run && self.total > 0 => {
+                let k = self.step.clamp(1, self.total);
+                let x = now_cs.saturating_sub(self.t) as f32 / self.expected_cs(task) as f32;
+                Some(((k - 1) as f32 + ease(x)) / self.total as f32)
+            }
+            _ => self.fraction(),
         }
     }
 
@@ -190,6 +250,9 @@ impl Progress {
         if self.bar == Bar::Bytes {
             s.push_str(&format!("bytes={}\nbytes_total={}\n", self.bytes, self.bytes_total));
         }
+        if let Some(e) = self.expect {
+            s.push_str(&format!("expect={e}\n"));
+        }
         s.push_str(&format!("t={}\npid={}\n", self.t, self.pid));
         s
     }
@@ -202,6 +265,7 @@ impl Progress {
         }
         let (mut v, mut state, mut bar, mut step, mut total) = (None, None, None, None, None);
         let (mut label, mut title, mut bytes, mut bytes_total, mut t, mut pid) = (None, None, 0u64, 0u64, 0u64, 0u32);
+        let mut expect = None;
         for line in text.lines() {
             let Some((k, val)) = line.split_once('=') else { continue };
             match k {
@@ -215,6 +279,8 @@ impl Progress {
                 "title" => title = Some(val.to_string()),
                 "bytes" => bytes = val.parse().ok()?,
                 "bytes_total" => bytes_total = val.parse().ok()?,
+                // optional: a bad value is only unknown, never a refused file
+                "expect" => expect = val.parse::<u64>().ok().filter(|e| *e > 0),
                 "t" => t = val.parse().ok()?,
                 "pid" => pid = val.parse().ok()?,
                 _ => {}
@@ -223,7 +289,7 @@ impl Progress {
         if v != Some(VERSION) {
             return None;
         }
-        let p = Progress { state: state?, bar: bar?, step: step?, total: total?, label: label?, title, bytes, bytes_total, t, pid };
+        let p = Progress { state: state?, bar: bar?, step: step?, total: total?, label: label?, title, bytes, bytes_total, expect, t, pid };
         p.valid().then_some(p)
     }
 }
@@ -235,13 +301,84 @@ pub fn uptime_cs() -> u64 {
     ts.tv_sec as u64 * 100 + ts.tv_nsec as u64 / 10_000_000
 }
 
+/// Writes `text` to `dir/name` through a new temporary `.<name>.tmp.<pid>` renamed in.
+fn write_whole(dir: &Path, name: &str, text: &str) -> io::Result<()> {
+    let tmp = dir.join(format!(".{}.tmp.{}", name.trim_start_matches('.'), std::process::id()));
+    let _ = fs::remove_file(&tmp);
+    // create_new: never through a link or a file someone else left under that name
+    let r = (|| {
+        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        drop(f);
+        fs::rename(&tmp, dir.join(name))
+    })();
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r
+}
+
+/// The learning of a publisher's step times (task 16.7): where they are kept, the variant, the
+/// steps measured so far and the one running.
+struct Learning {
+    store_path: PathBuf,
+    variant: String,
+    /// the learned times, for `expect=` (read once, when the learning starts)
+    store: crate::steptimes::StepTimes,
+    /// (step, centiseconds) of the steps that ended
+    took: Vec<(u32, u64)>,
+}
+
+impl Learning {
+    /// The hand-over file `.<task>.learn` (tmpfs): the variant, the steps measured and the
+    /// running one, for a process that ends the task without having published it (the
+    /// launcher ends lume-run's `exit`). Never a name or a path: ids and numbers.
+    fn handover(&self, cur: Option<(u32, u64)>) -> String {
+        let mut s = format!("variant={}\n", self.variant);
+        for (step, cs) in &self.took {
+            s.push_str(&format!("took={step} {cs}\n"));
+        }
+        if let Some((step, t0)) = cur {
+            s.push_str(&format!("step={step} {t0}\n"));
+        }
+        s
+    }
+}
+
+/// Parses a hand-over file: (variant, took, running step).
+fn parse_handover(text: &str) -> Option<(String, Vec<(u32, u64)>, Option<(u32, u64)>)> {
+    let pair = |v: &str| {
+        let (a, b) = v.split_once(' ')?;
+        Some((a.parse::<u32>().ok()?, b.parse::<u64>().ok()?))
+    };
+    let (mut variant, mut took, mut cur) = (None, Vec::new(), None);
+    for line in text.lines() {
+        match line.split_once('=') {
+            Some(("variant", v)) if crate::steptimes::is_variant(v) => variant = Some(v.to_string()),
+            Some(("took", v)) => took.extend(pair(v)),
+            Some(("step", v)) => cur = pair(v),
+            _ => {}
+        }
+    }
+    Some((variant?, took, cur))
+}
+
 /// Writes the progress of one task. Never in the way of the task: every error is returned for
 /// the log and nothing else happens.
+///
+/// Every write of a running bar by steps carries `expect=` (task 16.7): the learned time of
+/// the step with [`Publisher::learning`], else the factory default. With learning, the
+/// publisher measures each step (from the write that started it to the one that started the
+/// next) and records the measures on the card at `end(Done)`, in one write; `fail` records
+/// nothing.
 pub struct Publisher {
     dir: PathBuf,
     task: String,
     clock: Box<dyn Fn() -> u64>,
     last: Option<Progress>,
+    /// the running step and when it started
+    cur: Option<(u32, u64)>,
+    learn: Option<Learning>,
 }
 
 impl Publisher {
@@ -252,37 +389,89 @@ impl Publisher {
 
     /// The same, with the clock of the `t` field (the tests use a fake one).
     pub fn with_clock(dir: &Path, task: &str, clock: Box<dyn Fn() -> u64>) -> Option<Publisher> {
-        (is_task(task) && dir.is_dir()).then(|| Publisher { dir: dir.to_path_buf(), task: task.into(), clock, last: None })
+        (is_task(task) && dir.is_dir()).then(|| Publisher { dir: dir.to_path_buf(), task: task.into(), clock, last: None, cur: None, learn: None })
+    }
+
+    /// Learns the step times of this task in the store at `store` (`steptimes::path()`, on the
+    /// card) under `variant` (`steptimes::variant(runner, core)`, `reboot`, `-`...). Reads the
+    /// store once, now. An invalid variant (not ids) learns nothing.
+    pub fn learning(mut self, store: &Path, variant: &str) -> Publisher {
+        if crate::steptimes::is_variant(variant) {
+            self.learn = Some(Learning { store_path: store.to_path_buf(), variant: variant.into(), store: crate::steptimes::StepTimes::load(store), took: Vec::new() });
+        }
+        self
+    }
+
+    /// Takes over a task another process published (its last state and, when it learns, its
+    /// hand-over file), to end it: the launcher ends lume-run's `exit` at its first frame.
+    /// Without a hand-over file nothing is learned.
+    pub fn adopt(mut self, store: &Path) -> Publisher {
+        let mut r = Reader::new(&self.dir, &self.task);
+        r.poll();
+        self.last = r.current().cloned();
+        let handover = fs::read_to_string(self.handover_path()).ok().and_then(|t| parse_handover(&t));
+        if let (Some(last), Some((variant, took, cur))) = (self.last.as_ref(), handover) {
+            // the running step is the one of the file (else the hand-over is stale)
+            if let Some((step, t0)) = cur.filter(|(s, _)| *s == last.step) {
+                self.cur = Some((step, t0));
+                self.learn = Some(Learning { store_path: store.to_path_buf(), variant, store: Default::default(), took });
+            }
+        }
+        self
     }
 
     pub fn path(&self) -> PathBuf {
         self.dir.join(&self.task)
     }
 
+    fn handover_path(&self) -> PathBuf {
+        self.dir.join(format!(".{}.learn", self.task))
+    }
+
     pub fn last(&self) -> Option<&Progress> {
         self.last.as_ref()
     }
 
-    /// Writes `p` (with the time and our pid) to a new temporary and renames it in.
+    /// The expected time of `step` for `expect=`: learned, else the default.
+    fn expected(&self, step: u32) -> u64 {
+        match &self.learn {
+            Some(l) => l.store.expected(&self.task, &l.variant, step),
+            None => crate::steptimes::default_cs(&self.task, step),
+        }
+    }
+
+    /// Writes `p` (with the time and our pid) to a new temporary and renames it in. A running
+    /// bar by steps without `expect` gets it; a new step ends the running one (measured).
     pub fn publish(&mut self, mut p: Progress) -> io::Result<()> {
-        p.t = (self.clock)();
+        let now = (self.clock)();
+        p.t = now;
         p.pid = std::process::id();
         if !p.valid() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "progress not valid (keys only, step within total)"));
         }
-        let tmp = self.dir.join(format!(".{}.tmp.{}", self.task, p.pid));
-        let _ = fs::remove_file(&tmp);
-        // create_new: never through a link or a file someone else left under that name
-        let r = (|| {
-            let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-            f.write_all(p.format().as_bytes())?;
-            drop(f);
-            fs::rename(&tmp, self.path())
-        })();
-        if r.is_err() {
-            let _ = fs::remove_file(&tmp);
+        let mut new_step = false;
+        if p.bar == Bar::Steps && p.state == State::Run {
+            if p.expect.is_none() {
+                p.expect = Some(self.expected(p.step));
+            }
+            if self.cur.map(|(s, _)| s) != Some(p.step) {
+                if let (Some((s, t0)), Some(l)) = (self.cur, self.learn.as_mut()) {
+                    // forward only: a step shown again starts over, nothing measured
+                    if p.step > s {
+                        l.took.push((s, now.saturating_sub(t0)));
+                    }
+                }
+                self.cur = Some((p.step, now));
+                new_step = true;
+            }
         }
+        let r = write_whole(&self.dir, &self.task, &p.format());
         self.last = Some(p);
+        if new_step {
+            if let Some(l) = &self.learn {
+                let _ = write_whole(&self.dir, &format!(".{}.learn", self.task), &l.handover(self.cur));
+            }
+        }
         r
     }
 
@@ -293,20 +482,57 @@ impl Publisher {
         self.publish(p)
     }
 
-    /// The last write again with the state `state` (done or fail).
+    /// The last write again with the state `state` (done or fail). `done` records the step
+    /// times measured (with learning): one write of the store on the card; `fail` drops them.
     pub fn end(&mut self, state: State) -> io::Result<()> {
-        match self.last.clone() {
-            Some(mut p) => {
-                p.state = state;
-                self.publish(p)
+        let Some(mut p) = self.last.clone() else { return Ok(()) };
+        p.state = state;
+        let r = self.publish(p);
+        let learned = match (state, self.learn.take()) {
+            (State::Done, Some(l)) => {
+                let now = self.last.as_ref().map_or(0, |p| p.t);
+                self.save_learning(l, now)
             }
-            None => Ok(()),
-        }
+            _ => Ok(()),
+        };
+        self.cur = None;
+        let _ = fs::remove_file(self.handover_path());
+        r.and(learned)
     }
 
-    /// Removes the file (the task is over and its screen gone).
+    /// Drops what was measured, so the end records nothing (a start given up on after its
+    /// limit is not a time to learn).
+    pub fn forget(&mut self) {
+        if let Some(l) = self.learn.as_mut() {
+            l.took.clear();
+        }
+        self.learn = None;
+        let _ = fs::remove_file(self.handover_path());
+    }
+
+    fn save_learning(&self, mut l: Learning, now: u64) -> io::Result<()> {
+        if let Some((s, t0)) = self.cur {
+            l.took.push((s, now.saturating_sub(t0)));
+        }
+        if l.took.is_empty() {
+            return Ok(());
+        }
+        // read again: another process may have learned in between
+        let mut store = crate::steptimes::StepTimes::load(&l.store_path);
+        for (step, cs) in &l.took {
+            store.record(&self.task, &l.variant, *step, *cs);
+        }
+        store.save(&l.store_path)
+    }
+
+    /// Removes the file (the task is over and its screen gone), and what was measured.
     pub fn clear(&mut self) -> io::Result<()> {
         self.last = None;
+        self.cur = None;
+        if let Some(l) = self.learn.as_mut() {
+            l.took.clear();
+        }
+        let _ = fs::remove_file(self.handover_path());
         match fs::remove_file(self.path()) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
@@ -499,6 +725,7 @@ mod tests {
             title: None,
             bytes: 270,
             bytes_total: 540,
+            expect: None,
             t: 9,
             pid: 1,
         };
@@ -519,6 +746,82 @@ mod tests {
         indet.bar = Bar::Indet;
         assert!(indet.valid());
         assert_eq!(indet.fraction(), None);
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3
+    }
+
+    #[test]
+    fn ease_values() {
+        assert_eq!(ease(0.0), 0.0);
+        assert_eq!(ease(-1.0), 0.0);
+        assert_eq!(ease(f32::NAN), 0.0);
+        assert!(close(ease(1.0), 0.8214), "{}", ease(1.0));
+        assert!(close(ease(2.0), 0.9326), "{}", ease(2.0));
+        assert!(ease(100.0) <= 0.95 && ease(100.0) > 0.949, "never the whole share");
+        assert!(ease(0.5) < ease(1.0) && ease(1.0) < ease(1.5), "only forward");
+    }
+
+    #[test]
+    fn fill_at_moves_through_the_share_of_the_step() {
+        // step 2 of 3 started at 1000, expected to take 200 cs
+        let mut p = Progress::steps(2, 3, "ld_l2").with_expect(200);
+        p.t = 1000;
+        assert!(close(p.fill_at("load", 1000).unwrap(), 1.0 / 3.0), "the start: the steps before");
+        assert!(close(p.fill_at("load", 900).unwrap(), 1.0 / 3.0), "a clock behind the write: the start");
+        assert!(close(p.fill_at("load", 1100).unwrap(), (1.0 + ease(0.5)) / 3.0), "the middle");
+        assert!(close(p.fill_at("load", 1200).unwrap(), (1.0 + 0.8214) / 3.0), "the expected time");
+        assert!(close(p.fill_at("load", 1400).unwrap(), (1.0 + 0.9326) / 3.0), "twice the expected time");
+        assert!(p.fill_at("load", 1_000_000).unwrap() < 2.0 / 3.0, "never the next step before it starts");
+        // the last step never fills the bar while it runs
+        let mut last = Progress::steps(3, 3, "ld_l3").with_expect(320);
+        last.t = 50;
+        assert!(last.fill_at("load", 100_000).unwrap() < 1.0);
+        assert!(last.fill_at("load", 100_000).unwrap() > 0.98);
+    }
+
+    #[test]
+    fn fill_at_without_expect_takes_the_default_of_the_task_and_step() {
+        let mut p = Progress::steps(3, 3, "ld_l3");
+        p.t = 0;
+        assert_eq!(p.expected_cs("load"), crate::steptimes::default_cs("load", 3));
+        let at = crate::steptimes::default_cs("load", 3);
+        assert!(close(p.fill_at("load", at).unwrap(), (2.0 + 0.8214) / 3.0));
+        assert_eq!(p.expected_cs("unknown_task"), crate::steptimes::FALLBACK_CS);
+    }
+
+    #[test]
+    fn fill_at_done_fail_bytes_and_indeterminate() {
+        let mut done = Progress::steps(1, 3, "ld_l1").with_expect(100);
+        done.state = State::Done;
+        assert_eq!(done.fill_at("load", 0), Some(1.0), "done is full");
+        let mut fail = Progress::steps(2, 3, "ld_l2").with_expect(100);
+        fail.state = State::Fail;
+        assert_eq!(fail.fill_at("load", 10_000), fail.fraction(), "fail as before");
+        let mut bytes = Progress::steps(1, 3, "ld_pu1");
+        bytes.bar = Bar::Bytes;
+        bytes.bytes = 1;
+        bytes.bytes_total = 4;
+        assert_eq!(bytes.fill_at("push", 10_000), Some(0.25));
+        let mut indet = Progress::steps(0, 0, "ld_wait");
+        indet.bar = Bar::Indet;
+        assert_eq!(indet.fill_at("trim", 10_000), None);
+    }
+
+    #[test]
+    fn expect_round_trips_and_is_optional() {
+        let mut p = Progress::steps(2, 3, "ld_l2").with_title("ld_tpush").with_expect(320);
+        p.t = 1234;
+        p.pid = 345;
+        let text = p.format();
+        assert_eq!(text, "v=1\nstate=run\nbar=steps\nstep=2\ntotal=3\ntext=ld_l2\ntitle=ld_tpush\nexpect=320\nt=1234\npid=345\n");
+        assert_eq!(Progress::parse(&text), Some(p.clone()));
+        let without = text.replace("expect=320\n", "");
+        assert_eq!(Progress::parse(&without).unwrap().expect, None);
+        // a bad expect is only unknown: the file stays readable
+        assert_eq!(Progress::parse(&text.replace("expect=320", "expect=soon")).unwrap().expect, None);
+        assert_eq!(Progress::parse(&text.replace("expect=320", "expect=0")).unwrap().expect, None);
     }
 
     #[test]
@@ -566,6 +869,155 @@ mod tests {
         p.clear().unwrap();
         assert!(!d.join("load").exists());
         p.clear().unwrap();
+    }
+
+    fn read(d: &Path, task: &str) -> Progress {
+        Progress::parse(&fs::read_to_string(d.join(task)).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn publisher_writes_expect_without_a_store_from_the_defaults() {
+        let d = tmpdir("expectdef");
+        let (_c, f) = fake_clock(10);
+        let mut p = Publisher::with_clock(&d, "load", f).unwrap();
+        p.step(1, 3, "ld_l1").unwrap();
+        assert_eq!(read(&d, "load").expect, Some(crate::steptimes::default_cs("load", 1)));
+        p.step(3, 3, "ld_l3").unwrap();
+        assert_eq!(read(&d, "load").expect, Some(crate::steptimes::default_cs("load", 3)));
+        p.end(State::Done).unwrap();
+        assert_eq!(read(&d, "load").expect, Some(crate::steptimes::default_cs("load", 3)), "the end keeps it");
+        assert!(!d.join(".load.learn").exists(), "no learning, no hand-over");
+        // an indeterminate bar has no expected time
+        let mut t = Publisher::new(&d, "trim").unwrap();
+        let mut indet = Progress::steps(0, 0, "ld_wait");
+        indet.bar = Bar::Indet;
+        t.publish(indet).unwrap();
+        assert_eq!(read(&d, "trim").expect, None);
+    }
+
+    #[test]
+    fn publisher_learns_the_steps_and_saves_them_once_at_done() {
+        let d = tmpdir("learn");
+        let store = d.join("card/step-times");
+        fs::create_dir_all(d.join("card")).unwrap();
+        fs::write(&store, "load retroarch/snes9x 1 400\n").unwrap();
+        let prog = d.join("progress");
+        fs::create_dir_all(&prog).unwrap();
+        let (clock, f) = fake_clock(1000);
+        let mut p = Publisher::with_clock(&prog, "load", f).unwrap().learning(&store, "retroarch/snes9x");
+        p.step(1, 3, "ld_l1").unwrap();
+        assert_eq!(read(&prog, "load").expect, Some(400), "the learned time");
+        clock.set(1300);
+        p.step(2, 3, "ld_l2").unwrap();
+        assert_eq!(read(&prog, "load").expect, Some(crate::steptimes::default_cs("load", 2)), "not learned yet: the default");
+        let handover = fs::read_to_string(prog.join(".load.learn")).unwrap();
+        assert_eq!(handover, "variant=retroarch/snes9x\ntook=1 300\nstep=2 1300\n");
+        clock.set(1310);
+        p.step(2, 3, "ld_l2").unwrap();
+        clock.set(1320);
+        p.step(3, 3, "ld_l3").unwrap();
+        assert_eq!(fs::read_to_string(&store).unwrap(), "load retroarch/snes9x 1 400\n", "nothing written to the card before the end");
+        clock.set(1820);
+        p.end(State::Done).unwrap();
+        let s = crate::steptimes::StepTimes::load(&store);
+        assert_eq!(s.get("load", "retroarch/snes9x", 1), Some(370), "0.7 x 400 + 0.3 x 300");
+        assert_eq!(s.get("load", "retroarch/snes9x", 2), Some(20));
+        assert_eq!(s.get("load", "retroarch/snes9x", 3), Some(500));
+        assert!(!prog.join(".load.learn").exists(), "the hand-over is gone");
+        let after = fs::read_to_string(&store).unwrap();
+        // a second end writes nothing more
+        p.end(State::Done).unwrap();
+        assert_eq!(fs::read_to_string(&store).unwrap(), after);
+    }
+
+    #[test]
+    fn publisher_records_nothing_on_fail_or_when_forgotten() {
+        let d = tmpdir("learnfail");
+        let store = d.join("step-times");
+        let prog = d.join("progress");
+        fs::create_dir_all(&prog).unwrap();
+        let (clock, f) = fake_clock(0);
+        let mut p = Publisher::with_clock(&prog, "load", f).unwrap().learning(&store, "ppsspp/-");
+        p.step(1, 3, "ld_l1").unwrap();
+        clock.set(500);
+        p.step(2, 3, "ld_l2").unwrap();
+        p.end(State::Fail).unwrap();
+        assert!(!store.exists(), "fail: no write");
+        assert!(!prog.join(".load.learn").exists());
+        let (clock, f) = fake_clock(0);
+        let mut p = Publisher::with_clock(&prog, "load", f).unwrap().learning(&store, "ppsspp/-");
+        p.step(1, 3, "ld_l1").unwrap();
+        clock.set(6000);
+        p.forget();
+        p.end(State::Done).unwrap();
+        assert!(!store.exists(), "given up: no write");
+    }
+
+    #[test]
+    fn publisher_without_a_card_folder_still_publishes() {
+        let d = tmpdir("nocard");
+        let (clock, f) = fake_clock(0);
+        let mut p = Publisher::with_clock(&d, "exit", f).unwrap().learning(&d.join("missing/step-times"), "retroarch/snes9x");
+        p.step(1, 3, "ld_e1").unwrap();
+        clock.set(50);
+        assert!(p.end(State::Done).is_err(), "the store's error goes to the log");
+        assert_eq!(read(&d, "exit").state, State::Done, "the end is published anyway");
+        assert!(!d.join("missing").exists());
+        // an invalid variant learns nothing
+        let mut q = Publisher::new(&d, "exit").unwrap().learning(&d.join("step-times"), "Secret Name");
+        q.step(1, 3, "ld_e1").unwrap();
+        q.end(State::Done).unwrap();
+        assert!(!d.join("step-times").exists());
+    }
+
+    #[test]
+    fn another_process_ends_the_task_and_learns_its_steps() {
+        let d = tmpdir("adopt");
+        let store = d.join("step-times");
+        let prog = d.join("progress");
+        fs::create_dir_all(&prog).unwrap();
+        let (clock, f) = fake_clock(100);
+        let mut run = Publisher::with_clock(&prog, "exit", f).unwrap().learning(&store, "retroarch/snes9x");
+        run.step(1, 3, "ld_e1").unwrap();
+        clock.set(220);
+        run.step(2, 3, "ld_e2").unwrap();
+        clock.set(250);
+        run.step(3, 3, "ld_e3").unwrap();
+        drop(run);
+        // the launcher, at its first frame
+        let mut ui = Publisher::with_clock(&prog, "exit", Box::new(|| 340)).unwrap().adopt(&store);
+        assert_eq!(ui.last().map(|p| p.step), Some(3));
+        ui.end(State::Done).unwrap();
+        assert_eq!(read(&prog, "exit").state, State::Done);
+        let s = crate::steptimes::StepTimes::load(&store);
+        assert_eq!((s.get("exit", "retroarch/snes9x", 1), s.get("exit", "retroarch/snes9x", 2), s.get("exit", "retroarch/snes9x", 3)), (Some(120), Some(30), Some(90)));
+        assert!(!prog.join(".exit.learn").exists());
+        // no hand-over (no learning, or a stale one): only the end
+        let mut w = Publisher::new(&prog, "exit").unwrap();
+        w.step(3, 3, "ld_e3").unwrap();
+        fs::write(prog.join(".exit.learn"), "variant=retroarch/snes9x\nstep=2 10\n").unwrap();
+        let mut ui = Publisher::new(&prog, "exit").unwrap().adopt(&store);
+        let before = fs::read_to_string(&store).unwrap();
+        ui.end(State::Done).unwrap();
+        assert_eq!(fs::read_to_string(&store).unwrap(), before, "a stale hand-over learns nothing");
+    }
+
+    #[test]
+    fn clear_drops_the_measures() {
+        let d = tmpdir("learnclear");
+        let store = d.join("step-times");
+        let (clock, f) = fake_clock(0);
+        let mut p = Publisher::with_clock(&d, "load", f).unwrap().learning(&store, "-");
+        p.step(1, 3, "ld_l1").unwrap();
+        clock.set(100);
+        p.step(2, 3, "ld_l2").unwrap();
+        p.clear().unwrap();
+        assert!(!d.join(".load.learn").exists());
+        p.step(1, 3, "ld_l1").unwrap();
+        clock.set(130);
+        p.end(State::Done).unwrap();
+        let s = crate::steptimes::StepTimes::load(&store);
+        assert_eq!((s.get("load", "-", 1), s.get("load", "-", 2)), (Some(30), None), "only the steps after the clear");
     }
 
     #[test]

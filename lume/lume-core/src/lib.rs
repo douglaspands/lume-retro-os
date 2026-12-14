@@ -24,5 +24,6 @@ pub mod runner;
 pub mod settings;
 pub mod sleep;
 pub mod states;
+pub mod steptimes;
 pub mod text;
 pub mod wifi;
