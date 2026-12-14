@@ -115,16 +115,15 @@ def test_systems_match_design_table():
     assert CAT["cores"]["stella_lume"] == {
         "package": "libretro-stella-lume", "file": "stella_lume_libretro.so"}
     assert CAT["cores"]["stella"] == {"package": "libretro-stella", "file": "stella_libretro.so"}
-    # Doom (doom-core D5): the PrBoom _lume build by default, the upstream build as the
-    # alternative, IWADs and PWADs as .wad, no user BIOS (prboom.wad is a factory seed file)
+    # Doom (doom-core D5, 4.8): one core only, the PrBoom LTO build that won the A/B on the
+    # GA36, IWADs and PWADs as .wad, no user BIOS (prboom.wad is a factory seed file)
     doom = by_id["doom"]
     assert (doom["name"], doom["abbr"], doom["screen_aspect"]) == ("Doom", "DOOM", "4:3")
     assert doom["extensions"] == ["wad"]
-    assert doom["core"] == "prboom_lume" and doom["alt_cores"] == ["prboom"]
+    assert doom["core"] == "prboom_lto_lume" and doom["alt_cores"] == []
     assert doom["bios"] == [] and doom["romset"] is None and doom["core_by_arch"] == {}
-    assert CAT["cores"]["prboom_lume"] == {
-        "package": "libretro-prboom-lume", "file": "prboom_lume_libretro.so"}
-    assert CAT["cores"]["prboom"] == {"package": "libretro-prboom", "file": "prboom_libretro.so"}
+    assert CAT["cores"]["prboom_lto_lume"] == {
+        "package": "libretro-prboom-lto-lume", "file": "prboom_lto_lume_libretro.so"}
     # GBA: the gpsp build with the ARM recompiler on every target (lume-gpu 5.11: full speed at
     # 600 MHz instead of 874 on the GA36), the upstream gpsp as the alternative (no mgba yet)
     for arch in ("x86_64", "aarch64", "armv7"):

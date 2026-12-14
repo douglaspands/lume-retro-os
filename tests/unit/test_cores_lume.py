@@ -72,8 +72,9 @@ def test_every_core_of_the_image_has_a_lume_build():
              if p.startswith("libretro-") and p != "libretro-core-info"]
     # each core of the image in one build only: the upstream one or its adopted _lume (Stella
     # has both, the upstream one as the alternative core until the A/B of 16.4)
-    # (an adopted PGO build, -pgo-lume, counts as a build of its upstream core too)
-    bases = [p.removesuffix("-lume").removesuffix("-pgo") for p in image]
+    # (an adopted PGO or LTO build, -pgo-lume or -lto-lume, counts as a build of its upstream
+    # core too; the Doom one since doom-core 4.8)
+    bases = [p.removesuffix("-lume").removesuffix("-pgo").removesuffix("-lto") for p in image]
     assert sorted(b for b in set(bases) if bases.count(b) > 1) == sorted(cl.UPSTREAM_ALSO_IN_IMAGE)
     assert set(bases) <= {v.upstream for v in PLAIN}
     assert {p for p in image if p.endswith("-lume")} == set(cl.ADOPTED)
@@ -487,13 +488,19 @@ def test_load_cores_covers_the_lto_variants():
 
 @pytest.mark.parametrize("v", LTO, ids=LTO_IDS)
 def test_lto_variant_is_built_for_the_consoles_only(v):
-    # the consoles the upstream aport builds for; never the vm (x86_64) and never the image
-    assert aport_arches(cl.target_path(v)) == [
-        a for a in ("armv7", "aarch64") if builds_for(cl.upstream_path(v.upstream), a)]
     lists = [REPO_ROOT / "rootfs/packages.txt",
              *sorted((REPO_ROOT / "board").glob("*/hw-packages.txt"))]
+    if v.package in cl.ADOPTED:
+        # an adopted LTO build (doom-core 4.8: prboom) is the image's core: every architecture of
+        # the upstream, like an adopted PGO build, and in the common list
+        assert aport_arches(cl.target_path(v)) == aport_arches(cl.upstream_path(v.upstream))
+        assert v.package in _lines(REPO_ROOT / "rootfs/packages.txt")
+        return
+    # under measurement: the consoles the upstream aport builds for; never the vm (x86_64) and
+    # never the image
+    assert aport_arches(cl.target_path(v)) == [
+        a for a in ("armv7", "aarch64") if builds_for(cl.upstream_path(v.upstream), a)]
     assert not [p for p in lists if v.package in _lines(p)]
-    assert v.package not in cl.ADOPTED
 
 
 # --- package(): library and info file ---
@@ -589,8 +596,10 @@ def test_arch_and_placement_in_the_lists():
         # the Cyclone builds only for the GA36, and not at all while suspended
         assert all((v.package in names) is (t == "ga36" and v.package not in cl.SUSPENDED)
                    for v in CYCLONE), t
-        # the LTO variants for both consoles, never for the vm
-        assert all((v.package in names) is (t != "vm") for v in LTO), t
+        # the LTO variants for both consoles, never for the vm; an adopted one (the image's
+        # core, doom-core 4.8) for every target
+        assert all((v.package in names) is (t != "vm" or v.package in cl.ADOPTED)
+                   for v in LTO), t
     # the upstream copies of the Alpine cores are not aports
     assert not [n for n in local_aports() if n.startswith("_")]
 

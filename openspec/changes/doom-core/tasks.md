@@ -181,7 +181,15 @@ Janelas de aparelho:
   Verificação: o usuário olha o Doom com o bilinear e aprova ou recusa.
 - [ ] 4.8 Um core só na imagem (pedido do usuário, 2026-12-14: "eu quero apenas 1 core no console, o melhor dos 3"; "se no GA36 funcionar, no R36S também vai com folga").
   - A/B no GA36: `tests/device/tuning/doom-cores.toml`, com o `prboom_lume` (padrão) contra o `prboom` e o `prboom_lto_lume`. O LTO não está na imagem: o `.so` r6 foi copiado para a camada em RAM do GA36, com o sha256 conferido. São 4 jogos, A, B, A, 30 s de aquecimento e 60 s de medida.
-  - Depois: só o vencedor no `rootfs/packages.txt` e no catálogo, nos dois consoles; os outros saem da imagem (o aport fica).
+  - **Resultado (GA36, boot 373, 27 min, `docs/tuning/ga36.md`).** Os três rodam na velocidade cheia nos 4 jogos (99,7 a 100,4%), então decide o clock médio:
+    - jogo #1: `prboom_lume` 1042/1042 MHz, `prboom` 1020, **LTO 948**;
+    - jogo #2: 1143/1126, 1146, **LTO 1121**;
+    - jogo #3: 1197/1199, 1199, LTO 1197 (CPU no máximo, empate);
+    - jogo #4: 1082/1176 (A1 e A2 com ruído alto), 1176, **LTO 1080**.
+
+    O **`prboom_lto_lume` vence** e nunca fica atrás.
+  - **Feito:** ele é o único core do Doom. No `rootfs/packages.txt` só fica o `libretro-prboom-lto-lume`. No catálogo, `core` é `prboom_lto_lume` e `alt_cores` fica vazio. No `cores_lume`, o LTO entra no `ADOPTED` e o `libretro-prboom` sai do `UPSTREAM_ALSO_IN_IMAGE`. O gerador dá a um LTO adotado todas as arquiteturas do upstream, como ao PGO, porque a `vm` também precisa do core. Os roteiros do aparelho e os testes passam a esperar o novo core.
+  - Falta o build, o push e o `open-close-doom` nos dois consoles com ele.
 
   Verificação: o relatório do A/B, o build e a abertura do Doom nos dois consoles com o core que ficou.
 

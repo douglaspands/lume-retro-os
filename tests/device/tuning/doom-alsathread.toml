@@ -1,13 +1,13 @@
 # alsathread on the Doom core (doom-core 4.8, the user, 2026-12-14): the ALSA write in its own
 # thread, after the core comparison (doom-cores.toml), on the same four games of the `doom`
-# folder in their demo loop. The core is the image's default; if the core comparison picks
-# another one, the A core here changes to it. No game names nor paths.
+# folder in their demo loop. The core is the winner of the core comparison (2026-12-14,
+# prboom_lto_lume, the only Doom core of the image from then on). No game names nor paths.
 # Run: .venv/bin/python tests/device/tuning_ab.py doom-alsathread --console ga36 --measure 60
 description = "A/B: audio_driver alsa (default) against alsathread on the Doom core, four games"
 consoles = ["ga36", "r36s"]
 
 [[core]]
-core = "prboom_lume"
+core = "prboom_lto_lume"
 system = "doom"
 positions = [1, 2, 3, 4]
 

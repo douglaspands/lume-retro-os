@@ -1,5 +1,5 @@
 description = """doom-core 4.5: the Doom engine follows the system's language. For pt, es and en the \
-launcher's language is set in the card's settings, the first WAD of roms/doom/ opens in prboom_lume, \
+launcher's language is set in the card's settings, the first WAD of roms/doom/ opens in prboom_lto_lume, \
 RetroArch has the LANG of that language, the core logs the LANGUAGE section it picked, and Fn+Start \
 ends the game OK. The language the card had comes back at the end. The texts on screen are checked \
 by eye with lume dev shot (captures deleted); no game is named."""
@@ -30,7 +30,7 @@ position = 1
 [[step]]
 name = "RetroArch runs with LANG pt_BR"
 type = "sh"
-command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lume /proc/$p/maps && break; sleep 1; done; tr '\0' '\n' < /proc/$p/environ | grep -qx 'LANG=pt_BR.UTF-8' '''
+command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lto_lume /proc/$p/maps && break; sleep 1; done; tr '\0' '\n' < /proc/$p/environ | grep -qx 'LANG=pt_BR.UTF-8' '''
 timeout = 40
 
 [[step]]
@@ -51,7 +51,7 @@ type = "close_game"
 [[step]]
 name = "the game ended OK (pt)"
 type = "sh"
-command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | tail -n 30 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | tail -n 30 | grep -q ' game OK doom retroarch prboom_lto_lume exit=0 end=' '''
 
 # ---- Spanish ----
 
@@ -73,7 +73,7 @@ position = 1
 [[step]]
 name = "RetroArch runs with LANG es_ES"
 type = "sh"
-command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lume /proc/$p/maps && break; sleep 1; done; tr '\0' '\n' < /proc/$p/environ | grep -qx 'LANG=es_ES.UTF-8' '''
+command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lto_lume /proc/$p/maps && break; sleep 1; done; tr '\0' '\n' < /proc/$p/environ | grep -qx 'LANG=es_ES.UTF-8' '''
 timeout = 40
 
 [[step]]
@@ -111,7 +111,7 @@ position = 1
 [[step]]
 name = "RetroArch runs with an English LANG"
 type = "sh"
-command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lume /proc/$p/maps && break; sleep 1; done; tr '\0' '\n' < /proc/$p/environ | grep -q '^LANG=en' '''
+command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lto_lume /proc/$p/maps && break; sleep 1; done; tr '\0' '\n' < /proc/$p/environ | grep -q '^LANG=en' '''
 timeout = 40
 
 [[step]]

@@ -1,5 +1,5 @@
 description = """doom-core 4.1/4.2: the factory prboom.wad reached ROMS/bios/ (persist, from the bios seed), the \
-first WAD of roms/doom/ opens from the launcher in prboom_lume, runs 40 s at full speed (no slow event, FPS in \
+first WAD of roms/doom/ opens from the launcher in prboom_lto_lume, runs 40 s at full speed (no slow event, FPS in \
 the metrics), and Fn+Start ends it OK. Needs a WAD in roms/doom/ (Freedoom of var/roms_default, through \
 lume dev roms push); no game is named."""
 consoles = ["ga36", "r36s"]
@@ -28,7 +28,7 @@ position = 1
 [[step]]
 name = "the core runs in RetroArch"
 type = "sh"
-command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lume /proc/$p/maps && exit 0; sleep 1; done; exit 1'''
+command = '''for i in $(seq 1 30); do p=$(pidof retroarch | cut -d' ' -f1); [ -n "$p" ] && grep -q prboom_lto_lume /proc/$p/maps && exit 0; sleep 1; done; exit 1'''
 timeout = 40
 
 [[step]]
@@ -54,4 +54,4 @@ type = "close_game"
 [[step]]
 name = "the game ended OK (the event comes during close_game, so it is looked up)"
 type = "sh"
-command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | tail -n 30 | grep -q ' game OK doom retroarch prboom_lume exit=0 end=' '''
+command = '''cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | tail -n 30 | grep -q ' game OK doom retroarch prboom_lto_lume exit=0 end=' '''

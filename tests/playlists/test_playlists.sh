@@ -67,7 +67,7 @@ check "n64: every game of the catalog extensions, the other file skipped" '[ "$(
 check "n64: the _lume build of parallel_n64" '[ "$(first "$O/Nintendo 64.lpl")" = /usr/lib/libretro/parallel_n64_lume_libretro.so ]'
 # the PSP runs on the PPSSPP standalone app (psp-n64-portmaster D9): no core, no RetroArch playlist
 check "psp: no RetroArch playlist (no core)" '[ ! -e "$O/PlayStation Portable.lpl" ]'
-check "doom: the catalog core, the _lume build of prboom" '[ "$(first "$O/Doom.lpl")" = "$(want "$CAT" doom x86_64)" ] && [ "$(first "$O/Doom.lpl")" = /usr/lib/libretro/prboom_lume_libretro.so ]'
+check "doom: the catalog core, the LTO build of prboom (doom-core 4.8)" '[ "$(first "$O/Doom.lpl")" = "$(want "$CAT" doom x86_64)" ] && [ "$(first "$O/Doom.lpl")" = /usr/lib/libretro/prboom_lto_lume_libretro.so ]'
 check "doom: the two WADs, the demo lump skipped" '[ "$(jq ".items | length" "$O/Doom.lpl")" = 2 ]'
 
 ### armv7: core_by_arch wins (a catalog copy with segacd on picodrive for armv7)

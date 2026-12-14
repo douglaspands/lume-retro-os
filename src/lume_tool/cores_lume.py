@@ -239,17 +239,19 @@ ADOPTED = (
     # arcade game under full speed, audio underrun seconds 79 -> 30 of 120; the core of 5 of
     # the user's 8 arcade games. aarch64 builds the plain _lume flags until the R36S training
     "libretro-mame2003-plus-pgo-lume",
-    # Doom (doom-core D3): the default of the system, with the upstream build as alternative
-    "libretro-prboom-lume",
+    # Doom (doom-core 4.8, the user, 2026-12-14: one core only, the best of the three): the
+    # LTO build won the A/B on the GA36 (full speed on the four games with 948 against 1042 MHz
+    # on game 1 and never above the others), so it is the only Doom core of the image
+    "libretro-prboom-lto-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
 # system in the catalog (Stella, until the A/B of 16.4; picodrive, also the alternative of the
 # Sega 8/16-bit systems; gpsp, the fallback of the recompiler build; fbneo, the CPS-3 default
-# and the alternative of the PGO build; mame2003_plus, the alternative of its PGO build;
-# prboom, the alternative of the Doom system)
+# and the alternative of the PGO build; mame2003_plus, the alternative of its PGO build). Doom
+# keeps one core only (doom-core 4.8), so the upstream prboom left the image.
 UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive", "libretro-gpsp",
-                          "libretro-fbneo", "libretro-mame2003-plus", "libretro-prboom")
+                          "libretro-fbneo", "libretro-mame2003-plus")
 
 
 @dataclass(frozen=True)
@@ -322,7 +324,9 @@ def variant_arch(v: Variant, text: str) -> str | None:
     if v.package in SUSPENDED:
         return ""
     if v.lto:
-        return lto_arch(text)
+        # adopted (doom-core 4.8): every architecture of the upstream, like an adopted PGO
+        # build; under measurement: the consoles only
+        return v.arch if v.package in ADOPTED else lto_arch(text)
     if v.pgo:
         # adopted: every architecture of the upstream, like the plain _lume build (one without a
         # profile builds the plain _lume flags, the vm's x86_64 the upstream build); under
@@ -598,7 +602,11 @@ def generate(v: Variant) -> str:
         "# of the upstream (game-experience-tuning 11, P-114). Not in the catalog until 11.5.\n"
         + ("# LTO variant (lume-gpu 5.2): the same build with link-time optimisation, consoles\n"
            "# only, out of the image, measured against the _lume build without LTO.\n"
-           if v.lto else "")
+           if v.lto and v.package not in ADOPTED else "")
+        + ("# LTO variant adopted (it won its A/B): the same build with link-time optimisation,\n"
+           "# in the image, on every architecture of the upstream (the vm's x86_64 gets the LTO\n"
+           "# flag without CPU flags).\n"
+           if v.lto and v.package in ADOPTED else "")
         + ("# PGO variant (lume-gpu 5.8): the same build guided by the profile of training runs\n"
            "# on the console (aports/_pgo, pinned below), only for the architectures that have\n"
            "# one, measured against the _lume build without it.\n"
