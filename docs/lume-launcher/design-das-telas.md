@@ -1181,7 +1181,7 @@ Pior caso do espanhol: "Protección de la batería" + "Desactivado" e "Apagar co
 3. **Nome do item na lista:** "Energia" (como está), que já serve à P-85, ou "Bateria"? Recomendo **Energia**.
 4. **Desligar com bateria crítica pede confirmação ao ligar?** Hoje não pede (reversível e sem risco para o cartão, a trava do boot continua). Recomendo **sem confirmação**.
 
-| Aprovação do usuário | **pendente** |
+| Aprovação do usuário | **aprovado em 2026-12-14**, com as quatro recomendações: a lista mais compacta, a linha do nível some, o nome "Energia" e sem confirmação |
 | :--- | :--- |
 
 Voltar: [Visão geral](visao-geral.md)
