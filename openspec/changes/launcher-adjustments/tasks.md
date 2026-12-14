@@ -237,7 +237,7 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
   Feito em 2026-12-14 (commit 9706c32), com a suíte do splash passando com 4 testes novos de cor.
   - Kernels GA36 `20261214-093743` e R36S `20261214-093903`, `lume-core` em `20261214-094057`.
   - GA36, boot 372: `fbcon=font:VGA8x16` na linha do kernel, `Console: switching to colour frame buffer device 80x30`, frontend em 21,8 s.
-  - Falta o olho do usuário no R2, nos dois consoles.
+  - **GA36 aprovado pelo usuário em 2026-12-14:** R2 no boot com a fonte pequena e colorida. Falta o R36S.
 
 ## 4. Build e provas nos consoles
 
