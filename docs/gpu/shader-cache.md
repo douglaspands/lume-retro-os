@@ -69,6 +69,20 @@ as entradas do Mali-400 e do Mali-G31 não se misturam (só dividem o teto).
 - No aparelho (SSH): `rm -rf /storage/.cache/mesa`. O `lume-run` recria a pasta no próximo jogo.
 - Nada mais depende dela: sem o cache o jogo só recompila.
 
+## Pré-compilação (tarefa 4.13, teste)
+
+Ainda fora da imagem: `lume gpu precompile` reexecuta no aparelho o corpus capturado (GLES pelo
+`gles-shader-replay`, Vulkan do R36S pelo `fossilize-replay`) com este mesmo ambiente, lido do
+`session`, para o cache já ter os shaders antes do jogo. Sob demanda, pelo PC:
+
+    lume pkg r36s gles-shader-replay          # uma vez por console (ga36: armv7)
+    lume gpu precompile install
+    lume gpu precompile run [--class psp]     # progresso; Ctrl-C cancela entre passos
+    lume gpu precompile status | cancel
+
+Nunca no boot; recusa com um jogo aberto e para sozinho se um jogo abrir. Detalhes no D14 do
+`openspec/changes/lume-gpu/design.md` (adendo da 4.13). Apagar o cache (acima) desfaz tudo.
+
 ## Caches próprios dos emuladores
 
 - **PPSSPP:** o `PPSSPPSDL` não recebe pasta de cache (a `NativeInit` do SDL passa `nullptr`),

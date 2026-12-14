@@ -256,6 +256,45 @@ e não sobrevive ao boot. Duas camadas:
 Medida: tempo até o primeiro quadro e percentil 99 do tempo de quadro no primeiro minuto, cache
 frio contra quente, pelo placar; gravações no cartão contadas.
 
+**Adendo da 4.13 (2026-12-14, código sem aparelho):**
+- **Reexecutores, fora da imagem:** GLES pelo `gles-shader-replay` (aport novo de um arquivo C,
+  armv7 e aarch64, `_lume_test_only=1`): EGL sem superfície (nó de render, a interface fica com a
+  tela), um contexto OpenGL ES da menor versão que o `GLSL ES` do arquivo pede, compila e liga
+  cada `.shader_test` do corpus e desmonta o display antes de sair (o Mesa esvazia a fila do
+  cache em disco ali; nada fica meio gravado). O shader-db `run` foi descartado: desliga o cache
+  e imprime estatísticas, não é o caminho do jogo. O `panfrost` compila a variante padrão já na
+  ligação (`st_program.c`, `pan_shader.c`); o `lima` só com `LIMA_DEBUG=precompile`
+  (`lima_program.c`), que o job exporta no GA36. Vulkan (R36S) pelo `fossilize-replay` do pacote
+  da 4.11, que já fica no cartão; o banco vai com o `apiVersion` limitado ao do PanVK
+  (`gpu_foz.cap_api_version`) e o replay cria o dispositivo com os recursos que o jogo gravou.
+  As variantes que dependem do estado do desenho continuam sendo compiladas no jogo.
+- **Disparo no PC, por SSH (`lume gpu precompile plan|install|run|status|cancel`):** a entrada
+  no menu do sistema poria o reexecutor e uma tela nova na imagem antes de o placar mostrar
+  ganho; fica para quando ele mostrar. O `run` checa o console numa só ida e volta, manda a
+  parte do corpus escolhida (`--class`, `--core`, `--origin`) para
+  `/storage/.lume-gpu/precompile/corpus-<console>` e um job gerado (sh do busybox), e o solta
+  com `nohup`; o PC só lê o progresso. Dois modos: `demand` (o usuário pediu: recusa só com jogo
+  aberto ou outro job rodando) e `idle` (a condição que um serviço futuro no console vai checar:
+  bateria carregando ou cheia, 10 min desde o boot e o carimbo velho: o Mesa do console ou o
+  corpus escolhido mudou desde a última execução completa). Nada no console dispara o job
+  sozinho: nunca no boot (P-58). Trocar o core não muda as chaves do Mesa; os shaders novos de
+  um core chegam com a captura nova, que muda o hash do corpus e o carimbo.
+- **O job:** o ambiente do cache é lido do `lume-session` (nunca uma segunda cópia), com
+  prioridade baixa (`nice 10`), em passos pequenos: 16 arquivos GLES por processo, ou 16
+  pipelines de um banco (`--graphics-pipeline-range`/`--compute-pipeline-range`, fim excluído).
+  Entre dois passos: o pedido de cancelamento (`/run/lume/gpu-precompile/cancel`) encerra como
+  `cancelled` sem matar um reexecutor no meio de uma gravação do cache; um jogo aberto
+  (`pidof lume-run`) encerra como `interrupted`, o jogo fica com a GPU; o progresso vai para
+  `/run/lume/gpu-precompile/status` (estado, feitos, total, passos com erro). Ctrl-C no
+  `run --wait` pede o cancelamento. O carimbo (`stamp-<console>`: versão do Mesa e hash do
+  corpus) só é gravado numa execução completa. Repetir não tem custo grande: o que já está no
+  cache é acerto.
+- **Medida:** `tests/device/shader_cache_ttff.py --precompile --window 60 --hold 75` faz pares
+  frio contra pré-compilado (cache vazio, depois o job, antes do jogo) e lê o tempo até o
+  primeiro quadro e o percentil 99 do intervalo entre passadas no primeiro minuto; o placar
+  (1.5) confirma o percentil 99 do tempo de quadro. Prova de que as chaves batem: depois da
+  pré-compilação, abrir o jogo não pode fazer o `mesa_cache.db` crescer.
+
 ### D15. CPU e GPU dividindo o trabalho pela memória unificada
 Pedido do usuário em 2026-12-06. Nos dois consoles a GPU usa a mesma DRAM da CPU, mas a memória
 que a GPU usa não passa pelo cache da CPU: escrever da CPU para a GPU é barato, ler de volta é
