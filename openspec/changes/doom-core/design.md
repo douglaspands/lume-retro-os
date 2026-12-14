@@ -91,7 +91,8 @@ correção nesta change.
 inglês). O RetroArch roda sob o `lume-run`, e o core herda o ambiente. O patch lê o `LANG` uma
 vez, ao carregar o jogo:
 - `pt*` vira o idioma `ptb`, com `pt` como alternativa;
-- `es*` vira `esm`, com `es` como alternativa;
+- `es*` vira `es`, o espanhol da Espanha do `es_ES` do Lume, com `esm` (latino-americano) como
+  alternativa;
 - qualquer outro valor vira `enu`.
 
 A alternativa era o `RETRO_ENVIRONMENT_GET_LANGUAGE` do RetroArch, que lê o `user_language`.
@@ -103,24 +104,30 @@ vale a partir do próximo jogo, como nos outros sistemas.
 junta as entradas de todas as seções: a última vence, qualquer que seja o idioma. O patch guarda
 cada entrada com o idioma da seção e resolve cada chave como o ZDoom:
 1. a seção do idioma escolhido;
-2. a do idioma de base (`pt` para `ptb`, `es` para `esm`);
+2. a do idioma de base (`pt` para `ptb`, `esm` para `es`);
 3. a marcada `default`;
 4. a `enu`.
 
-A ordem entre os WADs fica como já é: o WAD carregado depois vence na mesma chave. Com isso, um
-WAD de tradução (o projeto do usuário, ou um mod) com `[ptb]` e `[esm]` funciona sem mais nada.
+Entre as fontes vale a ordem de carga: uma fonte posterior que tenha a chave vence, em qualquer
+seção que sirva; dentro de uma fonte, a melhor seção. Com isso, um WAD de tradução (o projeto do
+usuário, ou um mod) com `[ptb]` e `[es]` funciona sem mais nada, e um mod que só reescreve o
+inglês de uma chave continua mostrando o texto dele. Entradas fora de qualquer seção valem como
+`default`, como antes.
 O `DEHACKED` dos WADs continua sendo aplicado depois do `LANGUAGE` (`d_main.c`), como no ZDoom.
 
 **D11. A tradução dos textos do motor vem com o core.** São os textos que moram no código:
 - os de `d_englsh.h`, pela tabela `deh_strlookup` de `d_deh.c`: mensagens de item e de chave,
   HUD, trapaças, nomes das fases no mapa, textos da história entre episódios, perguntas de sair,
   salvar e confirmar;
-- as legendas dos menus de opções do PrBoom em `m_menu.c`, que hoje são texto fixo. O patch faz
-  esses textos passarem por uma consulta por chave (`LUME_M_*`), com o inglês original como
-  padrão.
+- as legendas e os valores dos menus de opções do PrBoom em `m_menu.c`, que hoje são texto fixo.
+  O patch faz esses textos passarem por uma consulta por chave, com o inglês original como
+  padrão. A chave é `LUME_M_` mais o texto em inglês em maiúsculas, com `_` no lugar de cada
+  trecho que não é letra ou número ("Always Mlook" vira `LUME_M_ALWAYS_MLOOK`). Assim nenhuma
+  tabela de chaves precisa acompanhar o upstream.
 
-As traduções `pt-BR` e `es` ficam num arquivo do projeto no formato do `LANGUAGE`
-(`[enu default]`, `[ptb]`, `[esm]`), escritas por nós. Ele é instalado pelos dois pacotes do
+As traduções `pt-BR` e `es` ficam num arquivo do projeto no formato do `LANGUAGE`, só com
+`[ptb]` e `[es]`, escritas por nós. Em inglês o arquivo nem é lido: os textos são os do motor.
+Ele é instalado pelos dois pacotes do
 core em `/usr/share/lume/prboom/language.txt` e se substituem nesse arquivo (`replaces`, como o
 `prboom.wad`).
 

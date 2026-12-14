@@ -1,0 +1,624 @@
+diff --git a/src/f_finale.c c/src/f_finale.c
+index 3f61f55..8edddcd 100644
+--- a/src/f_finale.c
++++ c/src/f_finale.c
+@@ -359,7 +359,7 @@ static void F_TextWrite (void)
+   continue;
+       }
+ 
+-      c = toupper(c) - HU_FONTSTART;
++      c = toupper((unsigned char)c) - HU_FONTSTART;
+       if (c < 0 || c> HU_FONTSIZE) {
+   cx += 4;
+   continue;
+@@ -612,7 +612,7 @@ static void F_CastPrint (const char* text) // CPhipps - static, const char*
+     c = *ch++;
+     if (!c)
+       break;
+-    c = toupper(c) - HU_FONTSTART;
++    c = toupper((unsigned char)c) - HU_FONTSTART;
+     if (c < 0 || c> HU_FONTSIZE)
+     {
+       width += 4;
+@@ -631,7 +631,7 @@ static void F_CastPrint (const char* text) // CPhipps - static, const char*
+     c = *ch++;
+     if (!c)
+       break;
+-    c = toupper(c) - HU_FONTSTART;
++    c = toupper((unsigned char)c) - HU_FONTSTART;
+     if (c < 0 || c> HU_FONTSIZE)
+     {
+       cx += 4;
+diff --git a/src/hu_lib.c c/src/hu_lib.c
+index 05ad475..5411647 100644
+--- a/src/hu_lib.c
++++ c/src/hu_lib.c
+@@ -171,7 +171,7 @@ void HUlib_drawTextLine
+   x = l->x;
+   for (i=0;i<l->len;i++)
+   {
+-    c = toupper(l->l[i]); //jff insure were not getting a cheap toupper conv.
++    c = toupper((unsigned char)l->l[i]); //jff insure were not getting a cheap toupper conv.
+ 
+     if (c=='\n')         // killough 1/18/98 -- support multiple lines
+       x=0,y+=8;
+@@ -183,7 +183,7 @@ void HUlib_drawTextLine
+         if (l->l[i]>='0' && l->l[i]<='9')
+           l->cm = l->l[i]-'0';
+     }
+-    else  if (c != ' ' && c >= l->sc && c <= 127)
++    else  if (c != ' ' && c >= l->sc && c <= HU_FONTEND)
+     {
+       /* Final Doom IWADs (TNT, Plutonia) stop their STCFN%d glyph
+        * range at STCFN121, omitting the bargraph block chars 122..127
+diff --git a/src/hu_stuff.c c/src/hu_stuff.c
+index eb8d058..b8f1018 100644
+--- a/src/hu_stuff.c
++++ c/src/hu_stuff.c
+@@ -166,6 +166,34 @@ static player_t*  plr;
+ // font sets
+ patchnum_t hu_font[HU_FONTSIZE];
+ patchnum_t hu_font2[HU_FONTSIZE];
++
++/* Lume (doom-core D12): a Latin-1 slot (0x80..0xFF) the wad has no glyph for
++ * takes the glyph of its base letter, or of "?", so a raw Latin-1 byte (an
++ * old .deh, a typed save name) is drawn as a letter and never reaches an
++ * empty slot (lump 0). */
++static void HU_LumeFillLatin(patchnum_t *font)
++{
++  static const char base[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTS";
++  int ch;
++
++  for (ch = 0x80; ch <= HU_FONTEND; ch++)
++  {
++    int b = '?';
++
++    if (font[ch - HU_FONTSTART].lumpnum > 0)
++      continue;
++    if (ch >= 0xC0 && ch <= 0xDF)
++      b = base[ch - 0xC0];
++    else if (ch >= 0xE0 && ch <= 0xFE && ch != 0xF7)
++      b = base[ch - 0xE0];
++    else if (ch == 0xFF)
++      b = 'Y';
++    if (font[b - HU_FONTSTART].lumpnum > 0)
++      font[ch - HU_FONTSTART] = font[b - HU_FONTSTART];
++    else if (font['?' - HU_FONTSTART].lumpnum > 0)
++      font[ch - HU_FONTSTART] = font['?' - HU_FONTSTART];
++  }
++}
+ patchnum_t hu_fontk[HU_FONTSIZE];//jff 3/7/98 added for graphic key indicators
+ patchnum_t hu_msgbg[9];          //jff 2/26/98 add patches for message background
+ 
+@@ -327,7 +355,8 @@ void HU_Init(void)
+     int last = W_CheckNumForName("FONTA_E");
+     int count = (last > base) ? (last - base) : 0;
+ 
+-    for (i = 0; i < HU_FONTSIZE; i++)
++    /* Lume: FONTA covers ASCII only; the Latin-1 slots stay empty */
++    for (i = 0; i <= HU_FONTEND_ASCII - HU_FONTSTART; i++)
+     {
+       int ch = HU_FONTSTART + i;
+       int src = ch - HU_FONTSTART;             /* glyph index into FONTA */
+@@ -340,6 +369,8 @@ void HU_Init(void)
+ 
+       hu_font2[i] = hu_font[i];                /* no separate big font */
+     }
++    HU_LumeFillLatin(hu_font);
++    HU_LumeFillLatin(hu_font2);
+     /* hu_fontk (STKEYS) is Doom-only; leave it zeroed for Heretic. */
+     return;
+   }
+@@ -366,6 +397,8 @@ void HU_Init(void)
+      else
+        hu_font2[i] = hu_font[i]; // fallback to IWAD font
+   }
++  HU_LumeFillLatin(hu_font);
++  HU_LumeFillLatin(hu_font2);
+ 
+   // CPhipps - load patches for message background
+   for (i=0; i<9; i++) {
+diff --git a/src/hu_stuff.h c/src/hu_stuff.h
+index d74f122..7a1ace7 100644
+--- a/src/hu_stuff.h
++++ c/src/hu_stuff.h
+@@ -39,7 +39,10 @@
+  * Globally visible constants.
+  */
+ #define HU_FONTSTART    '!'     /* the first font characters */
+-#define HU_FONTEND      (0x7f) /*jff 2/16/98 '_' the last font characters */
++/* Lume (doom-core D12): up to the Latin-1 capitals, STCFN161..STCFN255 when a
++ * wad brings them; the ASCII end stays for the fonts that stop there */
++#define HU_FONTEND      (0xff) /*jff 2/16/98 '_' the last font characters */
++#define HU_FONTEND_ASCII (0x7f)
+ 
+ /* Calculate # of glyphs in font. */
+ #define HU_FONTSIZE     (HU_FONTEND - HU_FONTSTART + 1)
+diff --git a/src/m_menu.c c/src/m_menu.c
+index f322208..a19e2d1 100644
+--- a/src/m_menu.c
++++ c/src/m_menu.c
+@@ -61,6 +61,7 @@
+ #include "i_sound.h"
+ #include "r_demo.h"
+ #include "r_fps.h"
++#include "u_zmapinfo.h"
+ 
+ #include <libretro.h>
+ #include <streams/file_stream.h>
+@@ -2193,11 +2194,42 @@ char ResetButtonName[2][8] = {"M_BUTT1","M_BUTT2"};
+ // item is selected or not, or whether it's about to change.
+ 
+ // CPhipps - static, hanging else removed, const parameter
++/* Lume (doom-core D11): a label or value of the setup menus in the system's
++ * language. The key is LUME_M_ and the English text in capitals, every run of
++ * other characters as one "_" ("Always Mlook" -> LUME_M_ALWAYS_MLOOK),
++ * resolved through the LANGUAGE table (the Lume translation file, then the
++ * wads); with no entry the English text stays. */
++static const char *M_LumeText(const char *en)
++{
++  char key[96] = "LUME_M_";
++  size_t n = 7;
++  const char *p, *v;
++
++  if (!en || !*en)
++    return en;
++  for (p = en; *p && n < sizeof(key) - 1; p++)
++  {
++    unsigned char c = (unsigned char)*p;
++    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
++      key[n++] = (char)toupper(c);
++    else if (key[n - 1] != '_')
++      key[n++] = '_';
++  }
++  while (n > 7 && key[n - 1] == '_')
++    n--;
++  key[n] = 0;
++  if (n == 7)
++    return en;
++  v = U_ZLanguageLookup(key);
++  return v ? v : en;
++}
++
+ static void M_DrawItem(const setup_menu_t* s)
+ {
+   int x = s->m_x;
+   int y = s->m_y;
+   int flags = s->m_flags;
++  const char *m_text = M_LumeText(s->m_text);
+   if (flags & S_RESET)
+ 
+     // This item is the reset button
+@@ -2228,9 +2260,9 @@ static void M_DrawItem(const setup_menu_t* s)
+      * instead of running for every item every frame.
+      */
+ 
+-    if (!strchr(s->m_text, '\n'))
++    if (!strchr(m_text, '\n'))
+       {
+-  strcpy(menu_buffer, s->m_text);
++  strcpy(menu_buffer, m_text);
+   if (!(flags & S_LEFTJUST))
+     w = M_GetPixelWidth(menu_buffer) + 4;
+   M_DrawMenuString(x - w, y, color);
+@@ -2238,7 +2270,7 @@ static void M_DrawItem(const setup_menu_t* s)
+     else
+       {
+   char *p, *t;
+-  for (p = t = strdup(s->m_text); (p = strtok(p,"\n")); y += 8, p = NULL)
++  for (p = t = strdup(m_text); (p = strtok(p,"\n")); y += 8, p = NULL)
+     {      /* killough 10/98: support left-justification: */
+       strcpy(menu_buffer,p);
+       w = (flags & S_LEFTJUST) ? 0 : M_GetPixelWidth(menu_buffer) + 4;
+@@ -2280,7 +2312,7 @@ static void M_DrawSetting(const setup_menu_t* s)
+   // Is the item a YES/NO item?
+ 
+   if (flags & S_YESNO) {
+-    strcpy(menu_buffer,*s->var.def->location.pi ? "YES" : "NO");
++    strcpy(menu_buffer,M_LumeText(*s->var.def->location.pi ? "YES" : "NO"));
+     M_DrawMenuString(x,y,color);
+     return;
+   }
+@@ -2419,7 +2451,7 @@ static void M_DrawSetting(const setup_menu_t* s)
+       if (s->selectstrings == NULL) {
+         sprintf(menu_buffer,"%d",*s->var.def->location.pi);
+       } else {
+-        strcpy(menu_buffer,s->selectstrings[*s->var.def->location.pi]);
++        strcpy(menu_buffer,M_LumeText(s->selectstrings[*s->var.def->location.pi]));
+       }
+     }
+ 
+@@ -4453,7 +4485,7 @@ static void M_DrawString(int cx, int cy, int color, const char* ch)
+ 
+   while (*ch) {
+     c = *ch++;         // get next char
+-    c = toupper(c) - HU_FONTSTART;
++    c = toupper((unsigned char)c) - HU_FONTSTART;
+     if (c < 0 || c> HU_FONTSIZE)
+       {
+       cx += SPACEWIDTH;    // space
+@@ -4491,7 +4523,7 @@ static int M_GetPixelWidth(const char* ch)
+ 
+   while (*ch) {
+     c = *ch++;    // pick up next char
+-    c = toupper(c) - HU_FONTSTART;
++    c = toupper((unsigned char)c) - HU_FONTSTART;
+     if (c < 0 || c > HU_FONTSIZE)
+       {
+       len += SPACEWIDTH;   // space
+@@ -4669,6 +4701,15 @@ dbool M_Responder (event_t* ev) {
+   // Take care of any messages that need input
+ 
+   if (messageToPrint) {
++    /* Lume (doom-core): a pad has no y or n key; the menu's select button
++     * answers yes and its back button no, as the translated prompts say */
++    if (messageNeedsInput == TRUE)
++    {
++      if (ch == key_menu_enter)
++        ch = 'y';
++      else if (ch == key_menu_backspace)
++        ch = 'n';
++    }
+     if (messageNeedsInput == TRUE &&
+   !(ch == ' ' || ch == 'n' || ch == 'y' || ch == key_escape)) // phares
+       return FALSE;
+@@ -6012,7 +6053,7 @@ void M_WriteText (int x,int y, const char* string, int cm)
+       continue;
+     }
+ 
+-    c = toupper(c) - HU_FONTSTART;
++    c = toupper((unsigned char)c) - HU_FONTSTART;
+     if (c < 0 || c>= HU_FONTSIZE) {
+       cx += 4;
+       continue;
+diff --git a/src/u_zmapinfo.c c/src/u_zmapinfo.c
+index 915565e..aa715da 100644
+--- a/src/u_zmapinfo.c
++++ c/src/u_zmapinfo.c
+@@ -22,6 +22,7 @@
+  * -- '{'/'}' are skipped, '=' is optional, and ';' acts as a same-line
+  * statement separator.  Unknown keys are skipped to the next statement. */
+ 
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -43,6 +44,9 @@ typedef struct
+ {
+   char *key;
+   char *value;
++  int   source;  /* Lume: load order of the text (0 = Lume's file, then the lumps) */
++  int   rank;    /* Lume: 0 the language, 1 its base, 2 default, 3 English */
++  int   order;   /* Lume: position in the table, for equal source and rank */
+ } zlang_entry_t;
+ 
+ static int *map_noinfight;   /* ZDoom 'noinfighting' per map */
+@@ -52,25 +56,76 @@ static zlang_entry_t *zlang;
+ static int            zlang_count;
+ static int            zlang_parsed;
+ 
+-/* Parse one LANGUAGE lump's "KEY = "value" ... ;" entries into the table.
++/* ---- Lume: the language of the system (doom-core D9, D10) --------------
++ * lume-run puts LANG in the environment of every game from the launcher's
++ * language. pt* picks the ZDoom section "ptb" (Brazilian Portuguese, base
++ * "pt"), es* "es" (base "esm"), anything else English ("enu", base "en").
++ * A LANGUAGE section is used when one of its tags is the language, its base,
++ * "default" or English, best first; any other section is skipped, where the
++ * upstream parser merged every section and let the last one win. */
++#define LUME_LANGUAGE_FILE "/usr/share/lume/prboom/language.txt"
++
++static const char *lume_lang = "enu";
++static const char *lume_lang_base = "en";
++
++static void Z_LumeLanguage(void)
++{
++  const char *l = getenv("LANG");
++
++  if (l && !strncasecmp(l, "pt", 2))
++    lume_lang = "ptb", lume_lang_base = "pt";
++  else if (l && !strncasecmp(l, "es", 2))
++    lume_lang = "es", lume_lang_base = "esm";
++  else
++    lume_lang = "enu", lume_lang_base = "en";
++  lprintf(LO_INFO, "Lume: language %s (LANG=%s)\n", lume_lang, l ? l : "");
++}
++
++/* the rank of one section tag (4: not this language) */
++static int Z_LumeTagRank(const char *tag)
++{
++  if (!strcasecmp(tag, lume_lang))
++    return 0;
++  if (!strcasecmp(tag, lume_lang_base))
++    return 1;
++  if (!strcasecmp(tag, "default"))
++    return 2;
++  if (!strcasecmp(tag, "enu") || !strcasecmp(tag, "en"))
++    return 3;
++  return 4;
++}
++
++/* Parse one LANGUAGE text's "KEY = "value" ... ;" entries into the table.
+  * A key is either a bareword identifier (VNS_NUM_SCRIPTS, GOTCHAINSAW) or a
+  * quoted string ("knight/default" -> "st_hkn01" portrait aliases that the
+  * VN runtime resolves the same way through PrintLocalized).  Adjacent string
+- * constants are concatenated, matching ZDoom. */
+-static void Z_ParseLanguageLump(int lump)
++ * constants are concatenated, matching ZDoom. Lume: entries before any
++ * section header count as "default"; entries of a section of another
++ * language are dropped. */
++static void Z_ParseLanguageText(const char *data, int length, const char *name, int source)
+ {
+   u_scanner_t s;
++  int rank = 2;
+ 
+-  s = U_ScanOpen(W_CacheLumpNum(lump), W_LumpLength(lump), "LANGUAGE");
++  s = U_ScanOpen(data, length, name);
+   while (U_HasTokensLeft(&s))
+   {
+     char *key = NULL;
+ 
+-    /* "[enu default]" section headers: skip the bracketed tokens */
++    /* "[enu default]" section headers: the best rank of their tags */
+     if (U_CheckToken(&s, '['))
+     {
++      rank = 4;
+       while (U_HasTokensLeft(&s) && !U_CheckToken(&s, ']'))
++      {
+         U_GetNextToken(&s, TRUE);
++        if (s.string)
++        {
++          int r = Z_LumeTagRank(s.string);
++          if (r < rank)
++            rank = r;
++        }
++      }
+       continue;
+     }
+ 
+@@ -89,24 +144,206 @@ static void Z_ParseLanguageLump(int lump)
+         memcpy(val + len, s.string, add + 1);
+         len += add;
+       }
+-      if (val)
++      if (val && rank < 4)
+       {
+         zlang = realloc(zlang, (zlang_count + 1) * sizeof(*zlang));
+         zlang[zlang_count].key = key;
+         zlang[zlang_count].value = val;
++        zlang[zlang_count].source = source;
++        zlang[zlang_count].rank = rank;
++        zlang[zlang_count].order = zlang_count;
+         zlang_count++;
+       }
+       else
++      {
++        free(val);
+         free(key);
++      }
+       continue;        /* current token is the non-string (';' etc.) */
+     }
+     free(key);
+     U_GetNextToken(&s, TRUE);
+   }
+   U_ScanClose(&s);
++}
++
++static void Z_ParseLanguageLump(int lump, int source)
++{
++  Z_ParseLanguageText(W_CacheLumpNum(lump), W_LumpLength(lump), "LANGUAGE", source);
+   W_UnlockLumpNum(lump);
+ }
+ 
++/* Lume (D11): the translation of the engine's own texts, read before the
++ * lumps so a wad's translation wins. Only for another language than English:
++ * the English texts are the engine's. LUME_PRBOOM_LANGUAGE names another
++ * file (tests). */
++static void Z_ParseLumeLanguageFile(void)
++{
++  const char *path = getenv("LUME_PRBOOM_LANGUAGE");
++  FILE *f;
++  long size;
++  char *buf;
++
++  if (!strcmp(lume_lang, "enu"))
++    return;
++  if (!path || !*path)
++    path = LUME_LANGUAGE_FILE;
++  f = fopen(path, "rb");
++  if (!f)
++  {
++    lprintf(LO_WARN, "Lume: no language file %s\n", path);
++    return;
++  }
++  if (fseek(f, 0, SEEK_END) == 0 && (size = ftell(f)) > 0 && size < (4 << 20)
++      && fseek(f, 0, SEEK_SET) == 0 && (buf = malloc(size)) != NULL)
++  {
++    if (fread(buf, 1, size, f) == (size_t)size)
++      Z_ParseLanguageText(buf, (int)size, "LUMELANG", 0);
++    free(buf);
++  }
++  fclose(f);
++}
++
++/* Lume (D12): a LANGUAGE text is UTF-8, the font is bytes. Every text is
++ * drawn in capitals, so an accented letter becomes its Latin-1 capital when
++ * the wad's font has that glyph (STCFN<code>, up to 255) and its base letter
++ * otherwise; inverted marks are dropped and typographic quotes and dashes
++ * become ASCII. The text never grows: each output is at most as long as its
++ * UTF-8 input. A byte that is not valid UTF-8 is kept as it is. */
++static const char *Z_LumeBase(int cp)
++{
++  static const char *const base[32] = {
++    "A", "A", "A", "A", "A", "A", "AE", "C", "E", "E", "E", "E", "I", "I", "I", "I",
++    "D", "N", "O", "O", "O", "O", "O", "x", "O", "U", "U", "U", "U", "Y", "TH", "SS"
++  };
++
++  if (cp >= 0xC0 && cp <= 0xDF)
++    return base[cp - 0xC0];
++  switch (cp)
++  {
++    case 0xA0: return " ";
++    case 0xA1: case 0xBF: return "";  /* inverted ! and ? */
++    case 0xAA: return "A";
++    case 0xBA: return "O";
++    case 0xFF: return "Y";
++    default:   return "?";
++  }
++}
++
++static int Z_LumeUpper(int cp)
++{
++  if (cp >= 0xE0 && cp <= 0xFE && cp != 0xF7)
++    return cp - 0x20;
++  return cp;
++}
++
++static void Z_LumeFontText(char *text)
++{
++  unsigned char *in = (unsigned char *)text, *out = (unsigned char *)text;
++
++  while (*in)
++  {
++    int cp, n, i;
++    char glyph[9];
++
++    if (*in < 0x80)
++    {
++      *out++ = *in++;
++      continue;
++    }
++    if ((*in & 0xE0) == 0xC0)
++      cp = *in & 0x1F, n = 1;
++    else if ((*in & 0xF0) == 0xE0)
++      cp = *in & 0x0F, n = 2;
++    else if ((*in & 0xF8) == 0xF0)
++      cp = *in & 0x07, n = 3;
++    else
++    {
++      *out++ = *in++;
++      continue;
++    }
++    for (i = 1; i <= n; i++)
++      if ((in[i] & 0xC0) != 0x80)
++        break;
++    if (i <= n)
++    {
++      *out++ = *in++;
++      continue;
++    }
++    for (i = 1; i <= n; i++)
++      cp = (cp << 6) | (in[i] & 0x3F);
++    in += n + 1;
++    if (cp >= 0xA0 && cp <= 0xFF)
++    {
++      const char *b;
++      cp = Z_LumeUpper(cp);
++      sprintf(glyph, "STCFN%.3d", cp);
++      if (W_CheckNumForName(glyph) != -1)
++      {
++        *out++ = (unsigned char)cp;
++        continue;
++      }
++      for (b = Z_LumeBase(cp); *b; b++)
++        *out++ = (unsigned char)*b;
++      continue;
++    }
++    switch (cp)
++    {
++      case 0x2018: case 0x2019: *out++ = '\''; break;
++      case 0x201C: case 0x201D: *out++ = '"'; break;
++      case 0x2013: case 0x2014: *out++ = '-'; break;
++      case 0x2026: *out++ = '.'; *out++ = '.'; *out++ = '.'; break;
++      default: *out++ = '?'; break;
++    }
++  }
++  *out = 0;
++}
++
++/* ZDoom's choice of one value per key: the latest source that has the key
++ * wins; inside one source, the best rank, then the last definition. */
++static int Z_LangCompare(const void *a, const void *b)
++{
++  const zlang_entry_t *x = a, *y = b;
++  int c = strcasecmp(x->key, y->key);
++
++  if (c)
++    return c;
++  if (x->source != y->source)
++    return x->source - y->source;
++  if (x->rank != y->rank)
++    return y->rank - x->rank;
++  return x->order - y->order;
++}
++
++/* keep one entry per key, the winner, in load order */
++static int Z_LangOrder(const void *a, const void *b)
++{
++  return ((const zlang_entry_t *)a)->order - ((const zlang_entry_t *)b)->order;
++}
++
++static void Z_ResolveLanguage(void)
++{
++  int i, n = 0;
++
++  for (i = 0; i < zlang_count; i++)
++    Z_LumeFontText(zlang[i].value);
++  if (zlang_count < 2)
++    return;
++  qsort(zlang, zlang_count, sizeof(*zlang), Z_LangCompare);
++  for (i = 0; i < zlang_count; i++)
++  {
++    if (i + 1 < zlang_count && !strcasecmp(zlang[i].key, zlang[i + 1].key))
++    {
++      free(zlang[i].key);
++      free(zlang[i].value);
++      continue;
++    }
++    zlang[n++] = zlang[i];
++  }
++  zlang_count = n;
++  qsort(zlang, zlang_count, sizeof(*zlang), Z_LangOrder);
++}
++
+ /* A pk3 names every root-level "language.*" member LANGUAGE (basename up to
+  * the first '.'), so a mod's per-topic tables (language.vns_aosoth, ...)
+  * arrive as several lumps that all share that name.  Walk every one; later
+@@ -128,11 +365,14 @@ void U_FreeLanguage(void)
+ 
+ static void Z_ParseLanguage(void)
+ {
+-  int lump;
++  int lump, source = 1;
+ 
+   zlang_parsed = 1;
++  Z_LumeLanguage();
++  Z_ParseLumeLanguageFile();
+   for (lump = -1; (lump = W_ListNumFromName("LANGUAGE", lump)) >= 0; )
+-    Z_ParseLanguageLump(lump);
++    Z_ParseLanguageLump(lump, source++);
++  Z_ResolveLanguage();
+ }
+ 
+ /* Route the LANGUAGE table onto the engine's BEX string slots: pickup
+diff --git a/src/wi_stuff.c c/src/wi_stuff.c
+index 381b06d..3762875 100644
+--- a/src/wi_stuff.c
++++ c/src/wi_stuff.c
+@@ -565,7 +565,7 @@ static void WI_DrawString(int cx, int cy, const char* ch)
+   // center the text.
+   while (*cc) {
+     c = *cc++;         // get next char
+-    c = toupper(c) - HU_FONTSTART;
++    c = toupper((unsigned char)c) - HU_FONTSTART;
+     if (c < 0 || c> HU_FONTSIZE)
+     {
+       width += SPACEWIDTH;    // space
+@@ -579,7 +579,7 @@ static void WI_DrawString(int cx, int cy, const char* ch)
+ 
+   while (*ch) {
+     c = *ch++;         // get next char
+-    c = toupper(c) - HU_FONTSTART;
++    c = toupper((unsigned char)c) - HU_FONTSTART;
+     if (c < 0 || c> HU_FONTSIZE)
+     {
+       cx += SPACEWIDTH;    // space

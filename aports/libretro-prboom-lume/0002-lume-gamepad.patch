@@ -1,0 +1,60 @@
+diff --git a/libretro/libretro.c c/libretro/libretro.c
+index c9f479c..17a43f8 100644
+--- a/libretro/libretro.c
++++ c/libretro/libretro.c
+@@ -296,6 +296,10 @@ static gamepad_layout_t gp_classic = { // Based on PS1 Doom Port!
+ 	16,
+ };
+ 
++/* Lume: the handheld layout of the two-stick device (doom-core, the user, 2026-12-13). The index
++ * finger rests on R1, so R1 fires; R2 uses (doors) without leaving the turning stick; L1 runs;
++ * L2 is the next weapon. No quick load or save on the shoulders, where a slip of L1 would load
++ * over the progress: the save states live in the Lume menu. */
+ static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collection
+ 	{
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT,   "D-Pad Left" },
+@@ -306,10 +310,10 @@ static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collectio
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,      "Next Weapon" },
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,      "Previous Weapon" },
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,      "Use" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,      "Quick Load" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,      "Quick Save" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,     "Run" },
+-		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2,     "Fire" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,      "Run" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,      "Fire" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2,     "Next Weapon" },
++		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2,     "Use" },
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3,     "Toggle Run" },
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3,     "180 Turn" },
+ 		{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Show/Hide Map" },
+@@ -330,10 +334,10 @@ static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collectio
+ 		{ &key_map_right,       &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_RIGHT
+ 		{ &key_weaponcycleup,   &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_A
+ 		{ &key_weaponcycledown, &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_X
+-		{ &key_quickload,       &key_menu_left },      // RETRO_DEVICE_ID_JOYPAD_L1
+-		{ &key_quicksave,       &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_R1
+-		{ &key_speed,           &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_L2
+-		{ &key_fire,            &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_R2
++		{ &key_speed,           &key_menu_left },      // RETRO_DEVICE_ID_JOYPAD_L1
++		{ &key_fire,            &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_R1
++		{ &key_weaponcycleup,   &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_L2
++		{ &key_use,             &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_R2
+ 		{ &key_autorun,         &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_L3
+ 		{ &key_reverse,         &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_R3
+ 	},
+@@ -3702,7 +3706,13 @@ process_input(void)
+             process_gamepad_buttons(ret, gp->num_buttons, gp->action_lut);
+          }
+ 			process_gamepad_left_analog();
+-			process_gamepad_right_analog(ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y), ret & (1 << RETRO_DEVICE_ID_JOYPAD_L2));
++			{
++				/* Lume: the run button of the Doom two-stick layout is L1 (gp_modern);
++				 * the other games keep their own layout, with run on L2 */
++				extern dbool heretic, hexen;
++				int run_button = (heretic || hexen) ? RETRO_DEVICE_ID_JOYPAD_L2 : RETRO_DEVICE_ID_JOYPAD_L;
++				process_gamepad_right_analog(ret & (1 << RETRO_DEVICE_ID_JOYPAD_Y), ret & (1 << run_button));
++			}
+ 			break;
+       case RETRO_DEVICE_KEYBOARD:
+          {

@@ -159,6 +159,8 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/factory/retroarch/config/ParaLLEl N64/ParaLLEl N64.opt",
     # the N64 core of the R36S (core_by_arch aarch64, the user, 2026-12-02)
     "usr/share/lume/factory/retroarch/config/Mupen64Plus-Next/Mupen64Plus-Next.opt",
+    # doom-core 4.4: the Doom core at 640x400 over four threads (the user, 2026-12-13)
+    "usr/share/lume/factory/retroarch/config/PrBoom/PrBoom.opt",
     # game-experience-tuning 18.3a (D18): the port runner and the Lume control folder of the
     # PortMaster scripts (lume-games)
     "usr/libexec/lume/port-run",

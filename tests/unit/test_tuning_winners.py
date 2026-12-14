@@ -71,6 +71,20 @@ NEW_CORE_FACTORY_OPTIONS = {
     ("Mupen64Plus-Next", "mupen64plus-43screensize"),
     ("Mupen64Plus-Next", "mupen64plus-ThreadedRenderer"),
     ("Mupen64Plus-Next", "mupen64plus-EnableFBEmulation"),
+    # doom-core 4.4 (the user, 2026-12-13: the best graphics and performance): 640x400 over
+    # four threads, measured on the GA36 against 24-bit color (task notes), the R36S in 4.2
+    ("PrBoom", "prboom-resolution"),
+    ("PrBoom", "prboom-render_threads"),
+    ("PrBoom", "prboom-color_format"),
+    ("PrBoom", "prboom-mmap_wads"),
+}
+
+# Controls the user chose (not performance tuning, so no report row): the Doom two-stick
+# layout (doom-core, 2026-12-13)
+USER_CHOICE_CORE_KEYS = {
+    ("prboom", "input_libretro_device_p1", "773"),
+    ("prboom_lume", "input_libretro_device_p1", "773"),
+    ("prboom_lto_lume", "input_libretro_device_p1", "773"),
 }
 
 # Rejected or not adopted across consoles (7.2-7.5). alsathread left this list in 7.6: it is
@@ -136,7 +150,7 @@ def test_core_keys_tuning_entries_have_accepted_report_rows():
         # the Quick Menu lock's hidden items (launcher-adjustments 8.2: "lock" lines)
         if who == "lock" and (key.startswith("menu_show_") or key.startswith("content_show_")):
             continue
-        if (who, key, value) in STABILITY_CORE_KEYS:
+        if (who, key, value) in STABILITY_CORE_KEYS | USER_CHOICE_CORE_KEYS:
             continue
         assert key not in EXCLUDED_KEYS and value not in EXCLUDED_KEYS, (who, key, value)
         token = f"ra:{key}={value}"
