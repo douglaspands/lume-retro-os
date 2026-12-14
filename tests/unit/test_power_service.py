@@ -1535,6 +1535,32 @@ def test_unplugged_while_paused_resumes(tmp_path, services):
     s.wait_event("battery: charge resumed at 84%")
 
 
+def test_a_wrong_clock_never_makes_the_calibration_due(tmp_path, services):
+    # 6.1 (R36S, 2026-12-14): the battery disconnect left the clock in 2017; a record made
+    # then made the calibration "due" (3418 days) once the time came back
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    rk817(s, pct=50)
+    st = s.card_dir / "system/lume/charge.state"
+    st.parent.mkdir(parents=True)
+    st.write_text("full 1501923856\nin_uah 0\n")  # a record of a clock in 2017
+    s.start()
+    s.wait_event("battery: calibration count started again (the clock changed)")
+    time.sleep(1.5)
+    assert not any("calibration (" in e for e in s.events())
+    assert abs(int(st.read_text().split()[1]) - time.time()) < 30
+    # and a clock not set yet makes no record at all
+    t = tmp_path / "noclock"
+    t.mkdir()
+    s2 = services(t, conf=PROFILES, tick=1)
+    s2.env["PW_CLOCK_MIN"] = str(int(time.time()) + 10 * 86400)  # "now" is before it
+    rk817(s2, pct=50)
+    s2.start()
+    s2.wait_event("battery: charge cap 4100 mV")
+    time.sleep(1.5)
+    assert not (s2.card_dir / "system/lume/charge.state").exists()
+    assert not any("calibration" in e for e in s2.events())
+
+
 def test_the_calibration_record_is_one_per_console(tmp_path, services):
     # the card moves between the consoles: the R36S keeps its own record
     s = services(tmp_path, conf=PROFILES, board="r36s", tick=1)

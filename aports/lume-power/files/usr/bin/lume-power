@@ -1074,12 +1074,12 @@ pw_chg_init() {
 			esac
 		done <"$PW_CHG_STATE"
 	fi
-	# no record yet: the count starts now
-	if [ -z "$PW_FULL_T" ]; then
-		PW_FULL_T=$(date +%s)
-		pw_chg_save
-	fi
+	# no record yet: the count starts in pw_charge, once the clock is plausible
 }
+
+# A clock under this (2026-01-01) is not set yet: after a battery disconnect the R36S booted in
+# 2017 and a record made then made the calibration "due" once the time came back (6.1).
+PW_CLOCK_MIN=${PW_CLOCK_MIN:-1767225600}
 
 # pw_chg_level: PW_LVL (%), PW_CNOW and PW_CFULL (uAh, empty without the counter)
 pw_chg_level() {
@@ -1130,7 +1130,19 @@ pw_charge() {
 	PW_CHG_PREV=$PW_CNOW
 	[ -z "$PW_CFULL" ] || cyc=$((PW_CHG_IN / PW_CFULL))
 	now=$(date +%s)
-	days=$(((now - PW_FULL_T) / 86400))
+	days=0
+	if [ "$now" -ge "$PW_CLOCK_MIN" ]; then
+		# the count starts, or starts again, with a plausible clock: no record yet, a record
+		# made with a wrong clock, the clock gone back, or a jump of over a year (the time was
+		# set after a long off); the calibration is never made due by the clock alone
+		if [ -z "$PW_FULL_T" ] || [ "$PW_FULL_T" -lt "$PW_CLOCK_MIN" ] || [ "$now" -lt "$PW_FULL_T" ] ||
+			[ $((now - PW_FULL_T)) -gt $((365 * 86400)) ]; then
+			[ -z "$PW_FULL_T" ] || pw_event OK "battery: calibration count started again (the clock changed)"
+			PW_FULL_T=$now
+			pw_chg_save
+		fi
+		days=$(((now - PW_FULL_T) / 86400))
+	fi
 	# a full charge at the full voltage resets the count (also with the protection off)
 	if [ "$st" = Full ] && { [ "$PW_RECAL" = 1 ] || [ "$PW_CHG_CAP" = off ] || [ -z "$PW_CV_F" ]; }; then
 		[ "$PW_RECAL" = 0 ] || pw_event OK "battery: full charge for calibration done"
