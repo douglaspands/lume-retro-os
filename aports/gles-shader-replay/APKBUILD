@@ -1,0 +1,35 @@
+# Lume Retro OS local package (test only, NEVER in an image: not in rootfs/packages.txt nor in
+# any board list, and `_lume_test_only=1` keeps it out of `lume build`; build it with
+# `lume pkg <console> gles-shader-replay`). The GLES half of the shader pre-compilation of
+# lume-gpu (D14, task 4.13): it compiles and links the GLES corpus (task 4.2, normalized
+# .shader_test files) on the console's own driver, so Mesa's persistent shader cache (4.12)
+# holds them before a game. The Vulkan half is fossilize-replay (aports/fossilize).
+# `lume gpu precompile install` unpacks it on the card (/storage/.lume-gpu/precompile/<arch>);
+# nothing is installed in the system. It enters an image only when the bench shows a gain.
+#
+# One C file, EGL surfaceless (a render node, no window) and OpenGL ES 2.0 to 3.2; the
+# libraries come from the local Mesa (mesa-dev has the headers and pkg-config files).
+pkgname=gles-shader-replay
+pkgver=1.0
+pkgrel=0
+pkgdesc="Compile a GLES shader corpus on the console's driver to fill Mesa's shader cache (test only)"
+url="https://example.invalid"
+arch="armv7 aarch64"
+license="GPL-2.0-or-later"
+makedepends="mesa-dev mesa-egl mesa-gles"
+options="!check" # the replay on the console is the test
+_lume_test_only=1
+source="gles-shader-replay.c"
+builddir="$srcdir"
+
+build() {
+	${CC:-cc} $CFLAGS $LDFLAGS -Wall -Wextra -o gles-shader-replay gles-shader-replay.c -lEGL -lGLESv2
+}
+
+package() {
+	install -Dm755 gles-shader-replay "$pkgdir"/usr/bin/gles-shader-replay
+}
+
+sha512sums="
+350b75c1197ef16988ac43b9550ebfb74ff44e1bbc442b8b5fc8d670425d3e1e7ac25ede4c915df47d961d8f780d48125e5c86a22d87a9d15a0a7a2a16b4fd34  gles-shader-replay.c
+"
