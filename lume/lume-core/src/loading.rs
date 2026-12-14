@@ -137,6 +137,69 @@ pub fn size_text(bytes: u64, lang: &str) -> String {
 /// second, enough for a bar that slows down as it goes, little for the CPU and the battery.
 pub const SMOOTH_FRAME: std::time::Duration = std::time::Duration::from_millis(100);
 
+// ---- the last run of the bar (task 16.9) ----
+
+/// When a wait ends, the bar runs from where it is to full in this many milliseconds, and only
+/// then does the next screen show (user's decision, 2026-12-14). Every drawer uses it: the
+/// lume-menu screens, the launcher's own, and the boot splash (lume-splash.c, FINISH_MS, kept
+/// equal by tests/unit/test_lume_splash.py).
+pub const FINISH_MS: u64 = 250;
+
+/// The frames of that last run: 25 a second, six frames in the 0.25 s.
+pub const FINISH_FRAME: std::time::Duration = std::time::Duration::from_millis(40);
+
+/// The longest a program waits for the screen before it to show the full bar (the launcher's
+/// first frame after the splash or the end of a game): the run and a little slack. A screen
+/// that is gone (no splash in the vm, the R2 console, a failure) never makes it wait longer.
+pub const FINISH_WAIT: std::time::Duration = std::time::Duration::from_millis(FINISH_MS + 50);
+
+/// The fill `elapsed_ms` into the last run that started at `from`: a straight run to 1 in
+/// [`FINISH_MS`], then 1. Never backwards (a `from` past 1 stays 1).
+pub fn finish_fill(from: f32, elapsed_ms: u64) -> f32 {
+    let from = if from.is_nan() { 0.0 } else { from.clamp(0.0, 1.0) };
+    if elapsed_ms >= FINISH_MS {
+        return 1.0;
+    }
+    from + (1.0 - from) * elapsed_ms as f32 / FINISH_MS as f32
+}
+
+/// The last run of a bar: from the fill on the screen when the wait ended (`from`), started at
+/// `start_ms` (any millisecond clock the drawer keeps, the same for every call).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Finish {
+    pub from: f32,
+    pub start_ms: u64,
+}
+
+impl Finish {
+    /// From the fill drawn last (None, the indeterminate bar: from empty).
+    pub fn new(from: Option<f32>, start_ms: u64) -> Finish {
+        Finish { from: from.unwrap_or(0.0).clamp(0.0, 1.0), start_ms }
+    }
+
+    pub fn fill(&self, now_ms: u64) -> f32 {
+        finish_fill(self.from, now_ms.saturating_sub(self.start_ms))
+    }
+
+    /// The bar is full: the next screen may show.
+    pub fn full(&self, now_ms: u64) -> bool {
+        now_ms.saturating_sub(self.start_ms) >= FINISH_MS
+    }
+
+    /// How long until full.
+    pub fn left(&self, now_ms: u64) -> std::time::Duration {
+        std::time::Duration::from_millis((self.start_ms + FINISH_MS).saturating_sub(now_ms))
+    }
+
+    /// `l` with the run's fill at `now_ms`: moving until full (the drawer redraws every
+    /// [`FINISH_FRAME`]), then still at 1.
+    pub fn apply(&self, mut l: Lines, now_ms: u64) -> Lines {
+        l.fill = Some(self.fill(now_ms));
+        l.moving = !self.full(now_ms);
+        l
+    }
+}
+
 /// The bar and its lines for `p` of the task `task` in `lang` at the uptime `now_cs`
 /// ([`crate::progress::uptime_cs`]; the prototype's `model()`). A running bar by steps fills
 /// smoothly ([`Progress::fill_at`], task 16.7): from (k-1)/n towards k/n at the step's
@@ -609,6 +672,44 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 0.15
+    }
+
+    /// Task 16.9: the last run goes straight from where the bar is to full in 0.25 s, never
+    /// backwards, never past full, and says when it is over.
+    #[test]
+    fn the_last_run_fills_the_bar_in_a_quarter_second() {
+        assert_eq!(FINISH_MS, 250);
+        assert!(FINISH_WAIT > std::time::Duration::from_millis(FINISH_MS) && FINISH_WAIT <= std::time::Duration::from_millis(300), "bounded at about 0.3 s");
+        assert!(FINISH_FRAME * 6 <= std::time::Duration::from_millis(FINISH_MS), "several frames in the run");
+        assert_eq!(finish_fill(0.6, 0), 0.6);
+        assert!((finish_fill(0.6, 125) - 0.8).abs() < 1e-6, "half way at half the time");
+        assert_eq!(finish_fill(0.6, 250), 1.0);
+        assert_eq!(finish_fill(0.6, 10_000), 1.0);
+        assert_eq!(finish_fill(1.0, 0), 1.0, "already full stays full");
+        assert_eq!(finish_fill(f32::NAN, 0), 0.0);
+        assert_eq!(finish_fill(-1.0, 0), 0.0);
+        let mut last = 0.0;
+        for ms in (0..=300).step_by(10) {
+            let f = finish_fill(0.3, ms);
+            assert!(f >= last && f <= 1.0, "{ms} ms: {f}");
+            last = f;
+        }
+        // the run from the fill drawn last, on any millisecond clock
+        let f = Finish::new(Some(0.9), 1_000);
+        assert_eq!(f.fill(900), 0.9, "a clock before the start is the start");
+        assert!(!f.full(1_249) && f.full(1_250));
+        assert_eq!(f.left(1_100), std::time::Duration::from_millis(150));
+        assert_eq!(f.left(2_000), std::time::Duration::ZERO);
+        assert_eq!(Finish::new(None, 0).from, 0.0, "the indeterminate bar runs from empty");
+        // over the lines of a screen: moving (redrawn) until full, then still at full
+        let mut p = Progress::steps(3, 3, "ld_l3");
+        p.state = State::Done;
+        let l = lines(&p, "en", "load", 0);
+        let run = f.apply(l.clone(), 1_100);
+        assert!(run.moving && run.fill.unwrap() > 0.9 && run.fill.unwrap() < 1.0);
+        assert_eq!((run.text.as_str(), run.num.as_str()), (l.text.as_str(), "3/3"), "the texts stay");
+        let end = f.apply(l, 1_250);
+        assert_eq!((end.fill, end.moving), (Some(1.0), false));
     }
 
     /// design-das-telas.md, "Régua a 640x480" (tema lume, pt-BR, progresso=50)

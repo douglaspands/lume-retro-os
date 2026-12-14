@@ -288,6 +288,14 @@ pub fn uptime_cs() -> u64 {
     ts.tv_sec as u64 * 100 + ts.tv_nsec as u64 / 10_000_000
 }
 
+/// Uptime in milliseconds, the same clock as [`uptime_cs`] (the last run of a bar, task 16.9:
+/// a file's `t` times 10 is on this clock).
+pub fn uptime_ms() -> u64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };
+    ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
+}
+
 /// Writes `text` to `dir/name` through a new temporary `.<name>.tmp.<pid>` renamed in.
 fn write_whole(dir: &Path, name: &str, text: &str) -> io::Result<()> {
     let tmp = dir.join(format!(".{}.tmp.{}", name.trim_start_matches('.'), std::process::id()));
