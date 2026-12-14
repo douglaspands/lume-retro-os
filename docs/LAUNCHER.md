@@ -1506,6 +1506,28 @@ arquivo mudar; em `done` ou `fail` ela é desenhada uma vez e para. A primeira e
 arquivo existir (`loading::first(tarefa, desde)`) corre desde o começo da tela. Como cada tela faz
 isso está em "As telas de carregamento no sistema", abaixo.
 
+**A tela só sai com a barra cheia (tarefa 16.9, decisão do usuário de 2026-12-14).** Quando a
+espera termina, a barra corre do ponto em que está até o fim em `loading::FINISH_MS` (250 ms), em
+linha reta (`loading::finish_fill`, `loading::Finish`), um quadro a cada `FINISH_FRAME` (40 ms), e
+fica cheia na tela por `FULL_SHOWN` (20 ms, um quadro do painel) antes da tela seguinte. Quem
+espera por ela nunca espera mais que `FINISH_WAIT` (300 ms), e não espera nada quando a tela de
+antes não está lá (a `vm`, o console do R2, uma falha). Custo: 0,25 s a mais em cada troca,
+aceito pelo usuário. Como cada troca faz:
+
+| Troca | Quem segura a tela seguinte | Como |
+|---|---|---|
+| Boot: splash para o launcher | o `lume-ui`, antes do primeiro quadro | pede `finish` ao splash pelo socket abstrato `lume-splash` e só apresenta o primeiro quadro (onde o KMSDRM do SDL toma a tela) com a resposta `full`, ou com o socket fechado, ou em 300 ms; o quadro é desenhado enquanto isso |
+| Abrir jogo | o `lume-menu --loading load` | põe a própria imagem também num plano overlay livre (XRGB8888), por cima do primário; os primeiros quadros do jogo caem no primário, embaixo dela (`Seen::Covered`), e a tela sai depois da barra cheia na tela; o framebuffer dela, removido na saída, leva o overlay junto |
+| Fechar jogo | o `lume-ui`, antes do primeiro quadro | termina a tarefa `exit` (`done`) antes de desenhar e apresenta o quadro 270 ms depois (`FINISH_MS` + `FULL_SHOWN`); a tela de fim conta a corrida desde o `t` do `done` |
+| Desligar e reiniciar | a `session` | `sleep 0.3` depois do `progress_end power done`, antes do `poweroff` ou do `reboot` |
+| Esperas do launcher (tarefas demoradas, listas) | o próprio `lume-ui` | em `done`, a corrida desde o preenchimento desenhado; a tela sai no tique depois do quadro cheio |
+
+Por que um socket no boot, e não o launcher desenhar o fim do splash: o splash é C com as letras
+pré-desenhadas e o launcher desenha pelo SDL com outra fonte, então a última imagem mudaria; e o
+splash não vê o `/run` da raiz nova (ele vive na raiz do initramfs, só com o `/dev` por um
+descritor). O socket abstrato não tem arquivo nem permissão: o splash (root, initramfs) e o
+launcher (usuário `game`, raiz nova) chegam nele. Sem ninguém escutando, o `connect` falha na hora.
+
 **Tempos aprendidos (`ROMS/system/lume/step-times`, `lume-core::steptimes`).** Uma linha por
 `<tarefa> <variante> <etapa> <centésimos>`; linhas com `#` e linhas ruins são puladas, e arquivo
 ausente ou estragado quer dizer os tempos de fábrica. A variante é o que faz a mesma tarefa levar
@@ -1543,8 +1565,8 @@ valor, e uma tarefa sem lista usa 200):
 |---|---|---|
 | `boot` | ninguém escreve: ver abaixo | `ld_b1` sistema, `ld_b2` cartão, `ld_b3` serviços, `ld_b4` launcher |
 | `load` | `lume-run`, a cada jogo | `ld_l1` no spawn. As etapas 2 e 3 vêm dos processos do runner no `/proc` (tarefa 16.4; o cgroup do jogo, ou o filho e os filhos dele): com core (RetroArch), `ld_l2` quando o `.so` do core (o argumento depois de `-L`) aparece no `/proc/<pid>/maps` e `ld_l3` quando o arquivo do jogo está aberto (`/proc/<pid>/fd`, ou mapeado); sem core (PPSSPP, ports, LÖVE), `ld_l2` com o arquivo do jogo aberto e `ld_l3` quando o processo abre a tela (`/dev/dri/card*`). Uma marca vista tarde conta pelas anteriores. `done` no primeiro quadro (`GET_STATUS` com `frames>=1`, patch 0004; `CONTENTLESS` e `frames=0` ainda contam como 2 e 3). Olha o `/proc` e pergunta a cada 50 ms, só enquanto o jogo abre e só o que falta; desiste em 60 s (`done`, linha `loading: no first frame within 60 s` no log do frontend). RetroArch sem o contador: `done` com o conteúdo. Runner sem porta de rede: `done` quando abre a tela, ou em 15 s; sem nada a olhar, logo no spawn. O log do frontend guarda só os tempos (`loading: step N after X ms`, `first frame after X ms`), nunca o caminho. Jogo que acaba antes do primeiro quadro: `fail` |
-| `exit` | `lume-run` | `ld_e1` ao pedir o fim (ou ao ver o jogo acabar), `ld_e2` antes do gancho de fim e do `syncfs`, `ld_e3` antes de abrir o launcher; quem termina é o launcher, no primeiro quadro dele (5.3). O `lume-run` apaga `load` e `exit` antigos a cada jogo |
-| `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS`, `done` depois de soltá-la (a barra cheia, a última imagem); título `off1` ou `reboot1` |
+| `exit` | `lume-run` | `ld_e1` ao pedir o fim (ou ao ver o jogo acabar), `ld_e2` antes do gancho de fim e do `syncfs`, `ld_e3` antes de abrir o launcher; quem termina é o launcher, logo antes do primeiro quadro dele, que espera a barra cheia (5.3, 16.9). O `lume-run` apaga `load` e `exit` antigos a cada jogo |
+| `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS`, `done` depois de soltá-la (a barra cheia, a última imagem), e 0,3 s para a barra correr até o fim antes do `poweroff` (16.9); título `off1` ou `reboot1` |
 | `trim` | `card-event` (`lume-card`) | indeterminada, `text=ld_wait`, título `ld_ttrim`; `done` ou `fail` no fim. Exemplo para as outras tarefas demoradas |
 | `fsck`, `push`, `migrate` | ainda ninguém no aparelho (5.3): a verificação roda no initramfs (tela do splash, 11.2), o `push` é feito pelo PC por ssh e não há migração no aparelho; o `lume-ui` já desenha qualquer uma delas quando um publicador escrever o arquivo | `fsck`: `unit=ld_part`; `push`: `bar=bytes`, `ld_pu1`..`ld_pu3`; `migrate`: `unit=ld_step` |
 | `index` | sem arquivo: o `lume-ui` lê o `lume-index --progress` que ele mesmo inicia e desenha a mesma tela | `unit=ld_folder`, uma etapa por pasta de console |
@@ -1571,8 +1593,13 @@ do `fill_at`: na etapa k de 4, ((k−1) + ease(x)) / 4, com x = (agora − iníc
 O início de cada etapa é o carimbo de tempo do registro da marca no `/dev/kmsg` (microssegundos
 desde o boot, o relógio do `CLOCK_MONOTONIC`); a etapa 1 conta da marca `console:` (antes dela, da
 partida do splash). Na marca seguinte a barra pula para o pedaço da etapa nova; ela nunca anda
-para trás e nunca fica cheia: o máximo é 3,95/4, e o launcher toma a tela por cima dela (não há um
-momento em que a barra cheia fizesse sentido antes de o splash sair, então ela não é desenhada).
+para trás e, sozinha, nunca fica cheia (o máximo é 3,95/4). Desde a 16.9 ela enche quando o
+launcher está pronto: o `lume-ui` pede `finish` no socket abstrato `lume-splash` (com `--root`,
+o nome leva a raiz junto, para os testes), o splash corre a barra até o fim em 250 ms
+(`FINISH_MS`, `FINISH_FRAME_MS`, `FULL_SHOWN_MS`, iguais aos do `lume-core`; o teste
+`test_the_hand_over_constants_are_lume_cores` confere) e responde `full`; só então o launcher
+apresenta o primeiro quadro. Com o console na tela (R2, erro) a resposta é `none`, na hora. O
+tempo aprendido da etapa 4 vai até o launcher ficar pronto, sem essa corrida.
 
 - **Esperado:** os padrões de fábrica do `boot` (`boot_default_cs` no C, iguais a
   `steptimes::DEFAULTS`; o teste `test_the_boot_times_are_the_ones_of_steptimes_rs` confere), até
@@ -1638,11 +1665,13 @@ feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
   inotify `fsck`, `trim`, `index`, `push` e `migrate` na pasta do progresso; a tela cobre o
   launcher e ele não aceita botão até a tarefa acabar ou o processo dela sumir), a atualização das
   listas (uma etapa por pasta de console) e o último quadro antes de sair (o jogo abrindo; desligar
-  ou reiniciar). No primeiro quadro o `lume-ui` termina a tarefa `exit` (`done`). Barra suave
+  ou reiniciar). Antes do primeiro quadro o `lume-ui` termina a tarefa `exit` (`done`) e pede o
+  fim ao splash; o primeiro quadro só vai para a tela depois da barra cheia de quem estava antes
+  (`loading::Handover`, 16.9). Barra suave
   (16.7): enquanto a etapa corre, o laço acorda a cada 100 ms e só pede um quadro quando o
   preenchimento andou um milésimo; cada pasta das listas é uma etapa que começa quando chega. Tarefa
-  que termina `done` (e as listas prontas) fica um quadro com a barra cheia e sai no tique
-  seguinte; `fail`, ou o processo que sumiu, sai na hora.
+  que termina `done` (e as listas prontas) corre a barra até o fim em 250 ms, a 40 ms por quadro, e
+  sai no tique depois do quadro cheio (16.9); `fail`, ou o processo que sumiu, sai na hora.
 - **`lume-menu --loading load|exit|power [--over PID] [--reboot]`** (`src/loading.rs` pinta em
   software; `src/holder.rs` segura a tela): as telas entre dois programas, onde o `lume-ui` não
   roda. O `lume-ui` o inicia sobre si mesmo antes de sair para um jogo (`load`) ou para desligar
@@ -1658,8 +1687,11 @@ feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
   preenchimento andou um quarto de pixel ou mais; os textos não mudam. A tela de desligar copia o
   mesmo pedaço para o fbdev (`mirror_fbdev` com as linhas da barra), então o fbdev guarda sempre a
   última imagem; a `session` escreve `progress_end power done` depois de soltar a `ROMS`, e a
-  última imagem do desligar é a barra cheia. Em `done` a barra cheia é desenhada uma vez e nada
-  mais anda. Limites: 75 s (`load`), 45 s (`exit`), nenhum (`power`).
+  última imagem do desligar é a barra cheia. Em `done` a barra corre até o fim em 250 ms, contados
+  do `t` do `done` (16.9), e depois nada mais anda. Na tela `load` a imagem fica também num plano
+  overlay: o primeiro quadro do jogo cai embaixo dela, e ela sai só depois da barra cheia na tela
+  (sem plano livre, sai na hora, como antes; a linha `loading over plane N` ou `loading without an
+  overlay` no log diz qual). Limites: 75 s (`load`), 45 s (`exit`), nenhum (`power`).
 
 A tela 1 (início do sistema) é o splash da tarefa 11.2: ela usa os mesmos `layout(Kind::Boot)`,
 `lines` e `BootTracker`, e o pintor `lume_menu::loading::paint` com `Screen::Boot` (ou o do
