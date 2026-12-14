@@ -29,7 +29,12 @@ madrugada).
 | 6.9 | 2.3, 6.7, 6.8 | — | PR | — | 8 |
 | 5.1 | 4.1, 6.9 | — | PR | — | 9 |
 
-Modelos: nenhum nó AG, nada a aprovar. O patch do kernel do R36S (6.2) é do tipo que pede o
+Modelos: a princípio tudo pela sessão principal. Onda de subagentes aprovada pelo usuário em
+2026-12-14, cada um na sua worktree (`out/worktrees/<nó>`), enquanto o R36S descarregava:
+- 6.5a: a parte em Rust do `power.conf`/`power.state` (linha `charge`, chave `shutdown`), `sonnet`;
+- 6.4: o protótipo da tela de Energia, `sonnet`;
+- 6.2a: o patch do kernel do R36S (teto gravável, pesquisa do bit da pausa), `opus`;
+- fora desta change, a 2.16 da `psp-n64-portmaster`, `opus`. O patch do kernel do R36S (6.2) é do tipo que pede o
 cuidado de `opus` pela regra do projeto; fica com a sessão principal.
 
 Janelas de aparelho:
