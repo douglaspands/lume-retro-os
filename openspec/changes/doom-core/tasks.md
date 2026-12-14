@@ -189,6 +189,13 @@ Janelas de aparelho:
 
     O **`prboom_lto_lume` vence** e nunca fica atrás.
   - **Feito:** ele é o único core do Doom. No `rootfs/packages.txt` só fica o `libretro-prboom-lto-lume`. No catálogo, `core` é `prboom_lto_lume` e `alt_cores` fica vazio. No `cores_lume`, o LTO entra no `ADOPTED` e o `libretro-prboom` sai do `UPSTREAM_ALSO_IN_IMAGE`. O gerador dá a um LTO adotado todas as arquiteturas do upstream, como ao PGO, porque a `vm` também precisa do core. Os roteiros do aparelho e os testes passam a esperar o novo core.
+  - **`alsathread` (pedido do usuário), GA36, build `20261214-104930`, 20 min, `doom-alsathread.toml` com o `prboom_lto_lume`: recusado nos 4 jogos.**
+    - #1: 1020/1020 MHz contra 1008, com mais CPU ocupada.
+    - #2: 4/4 falhas de áudio contra 5, e 1113/1121 MHz contra 1146.
+    - #3: 3/2 falhas contra 3, sem ganho.
+    - #4: sem ganho acima do ruído.
+
+    O Doom fica com o áudio padrão. As falhas dos jogos #2 e #3 aparecem igual nos dois modos: vêm da CPU perto do teto de 1200 MHz.
   - GA36, build `20261214-104930`, boot 374: o `open-close-doom` passou em todos os passos. O único `.so` do Doom no console é o `prboom_lto_lume`. O remap de dois analógicos carregou (mesmo nome de core `PrBoom`), e não houve evento de lentidão. Falta o R36S.
 
   Verificação: o relatório do A/B, o build e a abertura do Doom nos dois consoles com o core que ficou.
