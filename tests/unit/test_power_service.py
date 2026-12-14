@@ -22,6 +22,10 @@ INIT = POWER / "etc/init.d/lume-power"
 CORE_LIB = REPO_ROOT / "aports/lume-core/files/usr/libexec/lume"
 GA36_CONF = POWER / "usr/share/lume/power/ga36.conf"
 R36S_CONF = POWER / "usr/share/lume/power/r36s.conf"
+# The battery tests run on the R36S profiles with a fixed battery line of their own: the
+# R36S's numbers follow the measurements (battery-tracking 2.3), the logic tested does not
+BATTERY_LINE = "battery warn=10 critical=5 critical_mv=3450 ir_mohm=110"
+BATTERY_CONF = re.sub(r"(?m)^battery .*$", BATTERY_LINE, R36S_CONF.read_text())
 CONFIGURE_SH = REPO_ROOT / "rootfs/configure.sh"
 SYSTEMS_JSON = REPO_ROOT / "aports/lume-games/files/usr/share/lume/systems.json"
 
@@ -406,7 +410,7 @@ def test_power_state_content(tmp_path, services):
 
 
 def test_battery_default_line_without_battery_entry(tmp_path, services):
-    conf = R36S_CONF.read_text().replace("battery warn=10 critical=5 critical_mv=3450 ir_mohm=110", "")
+    conf = BATTERY_CONF.replace(BATTERY_LINE, "")
     assert not any(line.split("#")[0].split()[:1] == ["battery"] for line in conf.splitlines())
     s = services(tmp_path, conf=conf, board="r36s").start()
     assert "battery default warn=10 critical=5 critical_mv=3450 ir_mohm=110" in s.state()
@@ -603,7 +607,7 @@ def test_battery_read_on_the_tick_without_messages(tmp_path, services):
 # --- low battery shutdown (game-experience-tuning 14.2, P-122) ---------------------------------
 
 def test_critical_by_capacity_writes_the_mark_before_the_poweroff(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s")
     # the fake poweroff records whether the mark was already on the card when it ran
     mark = s.card_logs / ".lowbattery-r36s"
     fake = tmp_path / "fake-poweroff"
@@ -625,7 +629,7 @@ def test_critical_by_capacity_writes_the_mark_before_the_poweroff(tmp_path, serv
 def test_the_image_default_warns_but_never_powers_off(tmp_path, services):
     # P-127/P-129 (the user, 2026-11-22): without a calibrated gauge the power off stays
     # switched off in the image; the warning still comes once
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s")
     del s.env["PW_BAT_SHUTDOWN"]
     s.start()
     s.set_battery(3, mv=3300)  # under both limits
@@ -646,7 +650,7 @@ def test_the_image_default_warns_but_never_powers_off(tmp_path, services):
 
 
 def test_the_users_switch_turns_the_shutdown_on_and_off(tmp_path, services):
-    conf = R36S_CONF.read_text()
+    conf = BATTERY_CONF
     s = services(tmp_path, conf=conf, board="r36s",
                  card="battery warn=10 critical=5 critical_mv=3450 ir_mohm=110 shutdown=off\n")
     s.start()  # the tests' image default is on (PW_BAT_SHUTDOWN=1): the card turns it off
@@ -667,25 +671,25 @@ def test_the_users_switch_turns_the_shutdown_on_and_off(tmp_path, services):
 
 
 def test_without_the_switch_the_image_default_holds(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s")
     del s.env["PW_BAT_SHUTDOWN"]
     s.start()
     assert "shutdown off" in s.state()
     (tmp_path / "on").mkdir()
-    s2 = services(tmp_path / "on", conf=R36S_CONF.read_text(), board="r36s")
+    s2 = services(tmp_path / "on", conf=BATTERY_CONF, board="r36s")
     s2.start()  # PW_BAT_SHUTDOWN=1 stands for an image with the power off on
     assert "shutdown on" in s2.state()
 
 
 def test_an_invalid_switch_is_refused(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s",
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s",
                  card="battery warn=10 critical=5 shutdown=maybe\n").start()
     s.wait_event("card: rejected battery -: battery needs")
     assert "shutdown on" in s.state()  # the image line and default stay
 
 
 def test_critical_by_voltage_with_the_gauge_still_high(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s").start()
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s").start()
     s.set_battery(40, mv=3450)  # at the limit: critical
     s.send("menu")
     s.wait_event("profile: menu -> menu")
@@ -698,7 +702,7 @@ def test_critical_by_voltage_with_the_gauge_still_high(tmp_path, services):
 
 
 def test_the_rk817_voltage_avg_counts_too(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s").start()
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s").start()
     s.set_battery(30, mv=3400, vfile="voltage_avg")
     s.send("menu")
     s.wait_event("profile: menu -> menu")
@@ -707,7 +711,7 @@ def test_the_rk817_voltage_avg_counts_too(tmp_path, services):
 
 
 def test_a_single_voltage_spike_does_not_shut_down(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s").start()
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s").start()
     s.set_battery(40, mv=3400)  # a load spike
     s.send("menu")
     s.wait_event("profile: menu -> menu")
@@ -725,7 +729,7 @@ def test_a_single_voltage_spike_does_not_shut_down(tmp_path, services):
 
 def test_the_second_reading_comes_sooner_after_a_first_critical_one(tmp_path, services):
     # PW_TICK 60 s: without the shorter second reading nothing would happen in the test time
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s")
     s.env["PW_CRIT_TICK"] = "1"
     s.start()
     s.set_battery(4, mv=3600)
@@ -736,7 +740,7 @@ def test_the_second_reading_comes_sooner_after_a_first_critical_one(tmp_path, se
 
 def test_not_charging_without_a_charger_online_is_discharging(tmp_path, services):
     # the RK817 says "Not charging" when its average current reads 0 (stale near empty)
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1)
     (s.sys / "class/power_supply/axp20x-usb/online").write_text("0\n")
     s.start()
     s.set_battery(40, "Not charging", mv=3400)
@@ -747,7 +751,7 @@ def test_not_charging_without_a_charger_online_is_discharging(tmp_path, services
 
 def test_not_charging_with_a_charger_online_ignores_the_percent(tmp_path, services):
     # right after a deep discharge the gauge reads about 0% while it charges
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1)
     (s.sys / "class/power_supply/axp20x-usb/online").write_text("1\n")
     s.start()
     s.set_battery(1, "Not charging", mv=3800)
@@ -758,7 +762,7 @@ def test_not_charging_with_a_charger_online_ignores_the_percent(tmp_path, servic
 
 def test_not_charging_with_a_weak_charger_shuts_down_on_the_voltage(tmp_path, services):
     # task 14.1: a weak PC charger that cannot hold the battery still gets the shutdown
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1)
     (s.sys / "class/power_supply/axp20x-usb/online").write_text("1\n")
     s.start()
     s.set_battery(40, "Not charging", mv=3400)
@@ -768,7 +772,7 @@ def test_not_charging_with_a_weak_charger_shuts_down_on_the_voltage(tmp_path, se
 
 def test_the_voltage_is_compensated_for_the_load_current(tmp_path, services):
     # boot 253 of task 14.1: 3.42 V at 1.5 A out is a battery near 3.585 V at rest
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1).start()
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1).start()
     s.set_battery(53, mv=3420, vfile="voltage_avg", ua=-1500000, ifile="current_avg")
     time.sleep(2.5)
     assert not s.poweroff.exists()
@@ -780,14 +784,14 @@ def test_the_voltage_is_compensated_for_the_load_current(tmp_path, services):
 
 def test_a_charge_current_lowers_the_estimate(tmp_path, services):
     # AXP current_now: positive while charging; a weak charger flips the status
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1).start()
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1).start()
     s.set_battery(30, mv=3500, ua=500000, ifile="current_now")
     s.wait(lambda: s.poweroff.exists(), "poweroff", timeout=6)
     assert "power OK shutdown: battery critical (30%, 3500 mV, est 3445 mV)" in s.events()
 
 
 def test_ir_mohm_0_and_a_garbage_current_mean_no_compensation(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1,
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1,
                  card="battery warn=10 critical=5 critical_mv=3450 ir_mohm=0\n")
     s.start()
     assert "battery card warn=10 critical=5 critical_mv=3450 ir_mohm=0" in s.state()
@@ -795,7 +799,7 @@ def test_ir_mohm_0_and_a_garbage_current_mean_no_compensation(tmp_path, services
     s.wait(lambda: s.poweroff.exists(), "poweroff without compensation", timeout=6)
     assert "power OK shutdown: battery critical (53%, 3420 mV, est 3420 mV)" in s.events()
     (tmp_path / "b").mkdir()
-    t = services(tmp_path / "b", conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    t = services(tmp_path / "b", conf=BATTERY_CONF, board="r36s", tick=1)
     t.start()
     t.set_battery(53, mv=3420, ua="-1.5", ifile="current_now")
     t.wait(lambda: t.poweroff.exists(), "poweroff with a garbage current", timeout=6)
@@ -803,7 +807,7 @@ def test_ir_mohm_0_and_a_garbage_current_mean_no_compensation(tmp_path, services
 
 
 def test_charging_never_shuts_down_even_under_both_limits(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1)
     (s.sys / "class/power_supply/axp20x-usb/online").write_text("1\n")  # the charger
     s.start()
     for st in ("Charging", "Full"):
@@ -815,7 +819,7 @@ def test_charging_never_shuts_down_even_under_both_limits(tmp_path, services):
 
 
 def test_no_mark_with_the_card_read_only_but_still_the_poweroff(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1)
     s.set_card_mode("ro")  # lume-sleep keeps ROMS read-only while suspended
     s.start()
     s.set_battery(3, mv=3300)
@@ -825,7 +829,7 @@ def test_no_mark_with_the_card_read_only_but_still_the_poweroff(tmp_path, servic
 
 
 def test_mark_not_written_is_logged(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1)
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1)
     s.card_logs.rmdir()  # ROMS read-write but no logs folder: the write fails
     s.start()
     s.set_battery(3, mv=3300)
@@ -834,7 +838,7 @@ def test_mark_not_written_is_logged(tmp_path, services):
 
 
 def test_critical_mv_from_the_card_and_switched_off(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s", tick=1,
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", tick=1,
                  card="battery warn=10 critical=5 critical_mv=0\n")
     s.start()
     assert "battery card warn=10 critical=5 critical_mv=0" in s.state()
@@ -1230,7 +1234,8 @@ def test_ga36_conf_initial_values():
     # user, 2026-12-03)
     r36s = [line.split("#")[0].split() for line in R36S_CONF.read_text().splitlines()]
     assert [e for e in r36s if e] == [
-        ["battery", "warn=10", "critical=5", "critical_mv=3450", "ir_mohm=110"],
+        # battery-tracking 2.3 (the user, 2026-12-14): the measured gauge offset
+        ["battery", "warn=20", "critical=13", "critical_mv=3250", "ir_mohm=110"],
         ["profile", "menu", "governor=schedutil", "rate_limit_us=100000"],
         ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"],
         ["profile", "heavy", "governor=performance"],
@@ -1240,7 +1245,7 @@ def test_ga36_conf_initial_values():
 
 
 def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_path, services):
-    s = services(tmp_path, conf=R36S_CONF.read_text(), board="r36s")
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s")
     su = s.sys / "devices/system/cpu/cpufreq/schedutil"
     su.mkdir(parents=True, exist_ok=True)
     (su / "rate_limit_us").write_text("500\n")

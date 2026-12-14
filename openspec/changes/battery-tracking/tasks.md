@@ -70,7 +70,7 @@ Janelas de aparelho:
   - tempo até o corte: 51 min do real 14%, 33 min do real 9%, 16 min do real 4%;
   - o `critical_mv=3450` de hoje (estimativa `v + I × 110 mΩ`) chegaria perto do real 12%, ~45 min antes do fim.
 
-  **Proposta para o R36S (P-129, decisão na 4.1 e na 6.9):** `warn=20` (real ~10%, ~35 min), `critical=13` (real ~3%, ~12 min, margem para salvar) e `critical_mv=3250` estimados (real ~5%), o que vier primeiro. O GA36 fica nos números atuais até a descarga dele (3.2). A comparação (D4): a carga contada na descarga contra a capacidade aprendida depois da carga; a porcentagem contra a carga ao longo da curva; a tensão de cada porcentagem sob a carga do jogo; a proposta de limites para o aviso e o desligamento (P-129). Verificação: números anotados aqui e na P-127.
+  **Proposta para o R36S (P-129):** `warn=20` (real ~10%, ~35 min), `critical=13` (real ~3%, ~12 min, margem para salvar) e `critical_mv=3250` estimados (real ~5%), o que vier primeiro. **Aplicada a pedido do usuário em 2026-12-14** no `r36s.conf` (build `20261214-154645`, boot 385: `battery image warn=20 critical=13 critical_mv=3250 ir_mohm=110` no `power.state`). O desligamento automático continua desligado de fábrica até a decisão da 4.1. Os testes de bateria do `lume-power` passaram a usar uma linha `battery` própria (`BATTERY_CONF`), sem depender dos números do R36S. O GA36 fica nos números atuais até a descarga dele (3.2). A comparação (D4): a carga contada na descarga contra a capacidade aprendida depois da carga; a porcentagem contra a carga ao longo da curva; a tensão de cada porcentagem sob a carga do jogo; a proposta de limites para o aviso e o desligamento (P-129). Verificação: números anotados aqui e na P-127.
 
 ## 3. GA36
 
