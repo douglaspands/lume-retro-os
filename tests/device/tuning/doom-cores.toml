@@ -1,0 +1,22 @@
+# The Doom core of the image (doom-core, the user, 2026-12-14: "only one core on the console,
+# the best of the three"): prboom_lume (the default, CPU flags of each console, the A runs)
+# against prboom (upstream build) and prboom_lto_lume (CPU flags and link-time optimization,
+# not in the image: copied into the console's RAM layer for the test), as A, B, A per game, on
+# the first four games of the `doom` folder, each in its demo loop (no input). The factory
+# options of PrBoom (640x400, render threads, 16-bit) are the same for the three. No game names
+# nor paths.
+# Run: .venv/bin/python tests/device/tuning_ab.py doom-cores --console ga36 [--dry-run]
+#      [--warmup 30] [--measure 60]
+description = "prboom_lume against prboom and prboom_lto_lume, four Doom games"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "prboom_lume"
+system = "doom"
+positions = [1, 2, 3, 4]
+
+[[core.variant]]
+core = "prboom"
+
+[[core.variant]]
+core = "prboom_lto_lume"

@@ -47,3 +47,11 @@ lock content_show_playlist_tabs=false
 pcsx_rearmed video_threaded=false
 # its CPU-flag build, the PlayStation core of the image (game-experience-tuning 11.5)
 pcsx_rearmed_lume video_threaded=false
+
+# Doom (doom-core, the user's request of 2026-12-14): the bilinear filter of the GPU on the
+# picture, to soften the texture squares at no CPU cost. The engine's own texture filter
+# (filter_wall and filter_floor linear) pinned the GA36 at 1200 MHz, 58 fps mean and 53 at
+# worst, and the sound suffered.
+prboom video_smooth=true
+prboom_lume video_smooth=true
+prboom_lto_lume video_smooth=true

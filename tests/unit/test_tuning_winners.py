@@ -23,6 +23,11 @@ CONSOLES = ("ga36", "r36s")
 STABILITY_CORE_KEYS = {
     ("pcsx_rearmed", "video_threaded", "false"),
     ("pcsx_rearmed_lume", "video_threaded", "false"),
+    # not a tuning result but the look the user asked for (doom-core, 2026-12-14): the GPU's
+    # bilinear filter on the Doom picture, at no CPU cost
+    ("prboom", "video_smooth", "true"),
+    ("prboom_lume", "video_smooth", "true"),
+    ("prboom_lto_lume", "video_smooth", "true"),
 }
 
 BIOS_FACTORY_OPTIONS = {
