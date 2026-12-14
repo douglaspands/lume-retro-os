@@ -141,7 +141,10 @@ def test_rk817_charge_controls_for_lume_power():
     # never above the device tree's value
     assert "val->intval > charger->dt_max_chg_volt_uv" in added
     power = (REPO_ROOT / "aports/lume-power/files/usr/bin/lume-power").read_text()
-    assert "inhibit-charge" not in power and "charge_behaviour" not in power
+    # the rk817 branch of pw_chg_init sets the cap file and no pause control
+    branch = power.split("rk817-battery)", 1)[1].split(";;", 1)[0]
+    assert "PW_CV_F=$PW_BAT/constant_charge_voltage_max PW_INH_F=" in branch
+    assert "PW_INH_F=$" not in branch and "PW_INH_ON" not in branch
     assert "PW_CV_CAP=4100000" in power and "PW_CV_FULL=4200000" in power
 
 
