@@ -417,7 +417,8 @@ static void discover(void)
 	}
 	snprintf(hdr + strlen(hdr), sizeof(hdr) - strlen(hdr),
 		 ",mem_avail_mb,swap_used_mb,bat_pct,bat_mv,bat_ma,bat_status,frontend,core,content,fps,fps_nominal"
-		 ",lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct\n");
+		 ",lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct"
+		 ",bat_mah,bat_full_mah\n");
 	path(p, sizeof(p), "%s/metrics.header", logs_ram);
 	{
 		int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
@@ -693,6 +694,19 @@ static void csv(char *dst, size_t n, const char *s)
 
 static char game_key[800], game_core[256], game_content[512], game_nominal[32], fps[32];
 static long game_t0, fps_prev_frames = -1, fps_prev_cs;
+
+/* the battery of the last sample (battery-tracking): voltage and current as numbers, the
+ * coulomb counter (charge_now) and the learned capacity (charge_full) in uAh, -1 when the
+ * gauge has none (the GA36's AXP223) */
+static long bat_mv_n, bat_ma_n, bat_uah = -1, bat_full_uah = -1;
+static int bat_discharging;
+
+/* the energy of the open game (battery-tracking D2): energy summed over the samples
+ * (V x I x interval), the gauge's charge at the start, the current summed for the mean, and
+ * whether a charger fed the console at any sample (the reading is not the game's then) */
+static double game_mwh;
+static long game_uah0 = -1, game_ma_sum;
+static int game_ma_n, game_charged;
 static int slow_n, slow;
 static time_t fps_mark;
 
@@ -756,6 +770,22 @@ static void native_fps(void)
 		snprintf(fps, sizeof(fps), "%.*s", (int)k, l);
 }
 
+/* the battery spent by the game that just ended (battery-tracking D2): one "energy" event with
+ * the core (never the content), the duration, the gauge's charge drop in mAh (empty without a
+ * coulomb counter), the energy summed over the samples, and the mean current and power. With a
+ * charger at any sample the numbers are not the game's alone: "charger" says so. */
+static void energy_event(long secs)
+{
+	char mah[32] = "";
+	long avg_ma = game_ma_sum / game_ma_n;
+
+	if (game_uah0 >= 0 && bat_uah >= 0)
+		snprintf(mah, sizeof(mah), "%ld", (game_uah0 - bat_uah) / 1000);
+	event("energy", "OK", "game: core=%s duration=%lds mah=%s mwh=%.1f avg_ma=%ld avg_mw=%ld%s", game_core,
+	      secs, mah, game_mwh, avg_ma, secs > 0 ? (long)(game_mwh * 3600.0 / secs) : 0L,
+	      game_charged ? " charger" : "");
+}
+
 static void game_track(void)
 {
 	char key[800] = "";
@@ -767,6 +797,8 @@ static void game_track(void)
 		if (*game_key && !lume)
 			event("game", "OK", "closed: core=%s content=%s duration=%lds", game_core, game_content,
 			      upi - game_t0);
+		if (*game_key && game_ma_n)
+			energy_event(upi - game_t0);
 		if (*key) {
 			snprintf(game_core, sizeof(game_core), "%s", fe_core);
 			snprintf(game_content, sizeof(game_content), "%s", fe_content);
@@ -774,6 +806,9 @@ static void game_track(void)
 			if (!lume)
 				event("game", "OK", "opened: core=%s content=%s", fe_core, fe_content);
 		}
+		game_mwh = 0;
+		game_ma_sum = game_ma_n = game_charged = 0;
+		game_uah0 = *key ? bat_uah : -1;
 		snprintf(game_key, sizeof(game_key), "%s", key);
 		game_nominal[0] = 0;
 		fps_prev_frames = -1;
@@ -1545,6 +1580,24 @@ static void sample(void)
 			snprintf(ma, sizeof(ma), "%ld", strtol(first_line(p, v, sizeof(v)), NULL, 10) / 1000);
 			path(p, sizeof(p), "%s/status", bat);
 			first_line(p, bst, sizeof(bst));
+			/* battery-tracking D1: the coulomb counter and the learned capacity, more precise
+			 * than the percent (1% is ~31 mAh on the R36S) */
+			bat_mv_n = atol(mv);
+			bat_ma_n = atol(ma);
+			bat_discharging = !strcmp(bst, "Discharging");
+			path(p, sizeof(p), "%s/charge_now", bat);
+			bat_uah = readable(p) ? strtol(first_line(p, v, sizeof(v)), NULL, 10) : -1;
+			path(p, sizeof(p), "%s/charge_full", bat);
+			bat_full_uah = readable(p) ? strtol(first_line(p, v, sizeof(v)), NULL, 10) : -1;
+			if (*game_key) {
+				long ma_abs = labs(bat_ma_n);
+
+				game_mwh += (double)bat_mv_n * ma_abs / 1000.0 * log_interval / 3600.0;
+				game_ma_sum += ma_abs;
+				game_ma_n++;
+				if (!bat_discharging)
+					game_charged = 1;
+			}
 			if (*pct) {
 				int c = atoi(pct);
 
@@ -1584,7 +1637,18 @@ static void sample(void)
 			snprintf(line + strlen(line), sizeof(line) - strlen(line), ",,");
 		}
 		proc_usage(&w_in, u, sizeof(u));
-		snprintf(line + strlen(line), sizeof(line) - strlen(line), ",%s\n", u);
+		snprintf(line + strlen(line), sizeof(line) - strlen(line), ",%s", u);
+	}
+	/* battery-tracking D1: the gauge's charge and learned capacity in mAh, at the end of the
+	 * line so the columns before them keep their place; empty without a coulomb counter */
+	{
+		char now[32] = "", full[32] = "";
+
+		if (*bat && bat_uah >= 0)
+			snprintf(now, sizeof(now), "%ld", bat_uah / 1000);
+		if (*bat && bat_full_uah >= 0)
+			snprintf(full, sizeof(full), "%ld", bat_full_uah / 1000);
+		snprintf(line + strlen(line), sizeof(line) - strlen(line), ",%s,%s\n", now, full);
 	}
 	path(p, sizeof(p), "%s/metrics.pending", logs_ram);
 	append(p, line, 0644);

@@ -542,7 +542,7 @@ FE_STATE=stopped
 ### stay in RAM to be read).
 rm -f "$LOGS_RAM"/*.pending "$LOGS_DIR"/events*.log
 LOGS_MOUNT=$W/not-mounted
-METRICS_COLS='time,uptime_s(,temp_[A-Za-z0-9_]+_c)*(,freq_policy[0-9]+_mhz)*(,cpu[0-9]+_pct)+,mem_avail_mb,swap_used_mb,bat_pct,bat_mv,bat_ma,bat_status,frontend,core,content,fps,fps_nominal,lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct'
+METRICS_COLS='time,uptime_s(,temp_[A-Za-z0-9_]+_c)*(,freq_policy[0-9]+_mhz)*(,cpu[0-9]+_pct)+,mem_avail_mb,swap_used_mb,bat_pct,bat_mv,bat_ma,bat_status,frontend,core,content,fps,fps_nominal,lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct,bat_mah,bat_full_mah'
 # metrics_ok <header file> <line>: one value per column, each in the format of its column
 metrics_ok() {
 	printf '%s\n' "$2" | awk -F, -v hf="$1" '
@@ -554,7 +554,7 @@ metrics_ok() {
 			else if (c ~ /^temp_/) re = "^-?[0-9]+\\.[0-9]$"
 			else if (c ~ /^freq_|^cpu[0-9]|_mb$/) re = "^-?[0-9]+$"
 			else if (c == "bat_mv" || c == "bat_ma") re = "^(-?[0-9]+)?$"
-			else if (c == "bat_pct") re = "^[0-9]*$"
+			else if (c == "bat_pct" || c == "bat_mah" || c == "bat_full_mah") re = "^[0-9]*$"
 			else if (c == "frontend") re = "^(stopped|other|launcher|game|paused|menu|no_answer)$"
 			else if (c == "fps" || c == "fps_nominal") re = "^([0-9]+(\\.[0-9]+)?)?$"
 			else if (c ~ /_rss_kb$/) re = "^[0-9]*$"
@@ -620,10 +620,10 @@ pgrep() { return 1; }
 PROC_ROOT=$F/proc SYS_ROOT=$F/sys
 discover
 check "cheap: the header of the fake console" \
-	'grep -qx "time,uptime_s,temp_cpu_thermal_c,freq_policy0_mhz,cpu0_pct,cpu1_pct,mem_avail_mb,swap_used_mb,bat_pct,bat_mv,bat_ma,bat_status,frontend,core,content,fps,fps_nominal,lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct" "$LOGS_RAM/metrics.header"'
+	'grep -qx "time,uptime_s,temp_cpu_thermal_c,freq_policy0_mhz,cpu0_pct,cpu1_pct,mem_avail_mb,swap_used_mb,bat_pct,bat_mv,bat_ma,bat_status,frontend,core,content,fps,fps_nominal,lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct,bat_mah,bat_full_mah" "$LOGS_RAM/metrics.header"'
 sample
 check "cheap: first sample (load since boot), as the awk version gave it" \
-	'tail -n 1 "$LOGS_RAM/metrics.pending" | grep -qE "^[0-9-]{10}T[0-9:]{8},100\.50,45\.7,1008,20,10,200,50,9,3700,-250,Discharging,stopped,,,,,,,,,,$"'
+	'tail -n 1 "$LOGS_RAM/metrics.pending" | grep -qE "^[0-9-]{10}T[0-9:]{8},100\.50,45\.7,1008,20,10,200,50,9,3700,-250,Discharging,stopped,,,,,,,,,,,,$"'
 check "cheap: battery below 10% is an event" 'grep -q " battery FAIL below 10% (9%, 3700 mV, Discharging)$" "$LOGS_RAM/events.pending"'
 printf '101.00 10.00\n' > "$F/proc/uptime"
 printf 'cpu  250 0 200 1900 100 0 0 0 0 0\ncpu0 200 0 100 900 100 0 0 0 0 0\ncpu1 50 0 150 1000 0 0 0 0 0 0\nintr 1 2 3\n' > "$F/proc/stat"
@@ -776,7 +776,7 @@ forks_seen() { FORKS=""; while read -r l; do FORKS="$FORKS $l"; done < "$FORK_LO
 forks_seen
 check "forks: a launcher sample starts no process" '[ -z "$FORKS" ]' "$FORKS"
 check "forks: the launcher processes are in the metrics" \
-	'tail -n 1 "$LOGS_RAM/metrics.pending" | grep -qE ",launcher,,,,,[0-9]+,[0-9.]*,[0-9]+,[0-9.]*,[0-9]+,[0-9.]*$"'
+	'tail -n 1 "$LOGS_RAM/metrics.pending" | grep -qE ",launcher,,,,,[0-9]+,[0-9.]*,[0-9]+,[0-9.]*,[0-9]+,[0-9.]*,[0-9]*,[0-9]*$"'
 check "forks: the frontend trace line under the launcher" \
 	'tail -n 2 "$LOGS_RAM/trace.pending" | grep -qE "^[0-9:]{8} fe=launcher pid=- gpu_mhz=[0-9]* vblank=[0-9]*$"'
 rm -f "$LUME_STATUS"

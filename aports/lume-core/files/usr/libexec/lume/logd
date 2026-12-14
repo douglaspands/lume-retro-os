@@ -125,7 +125,9 @@ discover() {
 		for p in $POLICIES; do printf ',freq_%s_mhz' "${p##*/}"; done
 		for c in $CPUS; do printf ',cpu%s_pct' "$c"; done
 		printf ',mem_avail_mb,swap_used_mb,bat_pct,bat_mv,bat_ma,bat_status,frontend,core,content,fps,fps_nominal'
-		printf ',lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct\n'
+		printf ',lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct'
+		# battery-tracking D1: the gauge's charge and learned capacity in mAh, at the end
+		printf ',bat_mah,bat_full_mah\n'
 	} > "$LOGS_RAM/metrics.header"
 }
 
@@ -971,6 +973,12 @@ sample() {
 		proc_usage "$p" "$up"
 		line="$line,$PU_OUT"
 	done
+	bmah="" bfull=""
+	if [ -n "$BAT" ]; then
+		[ -r "$BAT/charge_now" ] && { _rd "$BAT/charge_now"; bmah=$(( ${V:-0} / 1000 )); }
+		[ -r "$BAT/charge_full" ] && { _rd "$BAT/charge_full"; bfull=$(( ${V:-0} / 1000 )); }
+	fi
+	line="$line,$bmah,$bfull"
 	echo "$line" >> "$LOGS_RAM/metrics.pending"
 	trace_sample
 	usb_watch

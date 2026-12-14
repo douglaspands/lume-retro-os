@@ -61,10 +61,14 @@ class RA(threading.Thread):
                 continue
             if msg != b"GET_STATUS":
                 continue
-            reply, next_up = self.script[min(self.i, len(self.script) - 1)]
+            entry = self.script[min(self.i, len(self.script) - 1)]
+            reply, next_up = entry[0], entry[1]
             self.i += 1
             if next_up is not None:
                 self.world.uptime(next_up)
+            # an optional action for the next sample (battery-tracking: the gauge drops)
+            if len(entry) > 2 and entry[2] is not None:
+                entry[2]()
             if reply is not None:
                 self.sock.sendto(reply.encode(), addr)
 
@@ -194,7 +198,8 @@ def world(tmp_path):
 
 HEADER = ("time,uptime_s,temp_cpu_thermal_c,freq_policy0_mhz,cpu0_pct,cpu1_pct,mem_avail_mb,"
           "swap_used_mb,bat_pct,bat_mv,bat_ma,bat_status,frontend,core,content,fps,fps_nominal,"
-          "lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct")
+          "lume_ui_rss_kb,lume_ui_cpu_pct,lume_run_rss_kb,lume_run_cpu_pct,input_rss_kb,input_cpu_pct,"
+          "bat_mah,bat_full_mah")
 
 
 def test_header_and_first_sample_are_the_frozen_shell_ones(exe, world):
@@ -205,7 +210,7 @@ def test_header_and_first_sample_are_the_frozen_shell_ones(exe, world):
     assert len(m) == 1
     # the line tests/logs/test_logs.sh freezes for the shell ("cheap: first sample")
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d,100\.50,45\.7,1008,20,10,200,50,9,3700,-250,"
-                        r"Discharging,stopped,,,,,,,,,,", m[0]), m[0]
+                        r"Discharging,stopped,,,,,,,,,,,,", m[0]), m[0]
     assert "battery FAIL below 10% (9%, 3700 mV, Discharging)" in world.events()
     assert any(re.fullmatch(r"fe=stopped pid=- gpu_mhz= vblank=", t) for t in world.trace())
 
@@ -219,6 +224,53 @@ def test_battery_avg_fields_when_now_is_missing(exe, world):
     r = world.run(exe, 1)
     assert r.returncode == 0, r.stderr
     assert ",9,3825,405,Discharging," in world.metrics()[0], world.metrics()[0]
+
+
+def test_gauge_charge_and_capacity_in_mah_at_the_end_of_the_line(exe, world):
+    # battery-tracking D1: the coulomb counter of the RK817 (charge_now, charge_full, in uAh)
+    (world.bat / "charge_now").write_text("2209168\n")
+    (world.bat / "charge_full").write_text("3156000\n")
+    r = world.run(exe, 1)
+    assert r.returncode == 0, r.stderr
+    assert world.metrics()[0].endswith(",2209,3156"), world.metrics()[0]
+
+
+def _game_samples(world, exe, charges, status="Discharging"):
+    """one logd run: a RetroArch game open for len(charges) samples, the gauge at each value,
+    then the game closed (CONTENTLESS); returns the energy events"""
+    (world.bat / "status").write_text(status + "\n")
+    (world.bat / "charge_full").write_text("3156000\n")
+    (world.bat / "charge_now").write_text(f"{charges[0]}\n")
+    world.spawn("retroarch")
+    world.uptime(10.00)
+
+    def gauge(c):
+        return lambda: (world.bat / "charge_now").write_text(f"{c}\n")
+
+    st = "GET_STATUS PLAYING doom,game.wad,crc32=00000000\n"
+    script = [(st, 15.0 + 5 * i, gauge(c)) for i, c in enumerate(charges[1:] + charges[-1:])]
+    script.append(("GET_STATUS CONTENTLESS", 15.0 + 5 * len(charges), None))
+    world.fake_ra(script)
+    r = world.run(exe, len(charges) + 1, HANG_LIMIT=1000)
+    assert r.returncode == 0, r.stderr
+    return [e for e in world.events() if e.startswith("energy ")]
+
+
+def test_energy_of_a_game_from_the_gauge_and_the_samples(exe, world):
+    # battery-tracking D2: 3.7 V x 250 mA = 925 mW; the gauge drops 4 mAh while the game runs
+    ev = _game_samples(world, exe, [2209000, 2208000, 2206000, 2205000])
+    assert len(ev) == 1, world.events()
+    m = re.fullmatch(r"energy OK game: core=(\S*) duration=(\d+)s mah=(\d+) mwh=([\d.]+) avg_ma=250 "
+                     r"avg_mw=(\d+)", ev[0])
+    assert m, ev[0]
+    assert m.group(3) == "4"
+    # no game name in the event
+    assert "game.wad" not in ev[0]
+
+
+def test_energy_of_a_game_on_the_charger_is_marked(exe, world):
+    ev = _game_samples(world, exe, [2209000, 2210000], status="Charging")
+    assert len(ev) == 1 and ev[0].endswith(" charger"), world.events()
 
 
 def test_cpu_load_temperature_events_and_negative_temperature(exe, world):
@@ -309,7 +361,8 @@ def test_launcher_states_and_no_names_under_the_launcher(exe, world):
     status.write_text("ui\n")
     world.run(exe, 2)
     m = world.metrics()
-    assert re.search(r",launcher,,,,,[0-9]+,[0-9.]*,[0-9]+,[0-9.]*,[0-9]+,[0-9.]*$", m[-1]), m[-1]
+    # (the two gauge columns of battery-tracking close the line, empty without charge_now)
+    assert re.search(r",launcher,,,,,[0-9]+,[0-9.]*,[0-9]+,[0-9.]*,[0-9]+,[0-9.]*,[0-9]*,[0-9]*$", m[-1]), m[-1]
     assert any(re.fullmatch(r"fe=launcher pid=- gpu_mhz= vblank=", t) for t in world.trace())
     status.write_text("game:love\n")
     world.run(exe, 1)
