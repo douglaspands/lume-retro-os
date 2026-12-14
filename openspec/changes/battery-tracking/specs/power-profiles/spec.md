@@ -60,6 +60,17 @@ O usuário MUST poder desligar a proteção de carga e escolher o nível na tela
 - **WHEN** o arquivo de ajustes traz um nível fora da faixa aceita
 - **THEN** o console registra a recusa no log e usa o nível de fábrica
 
+### Requirement: Desligamento por bateria crítica escolhido pelo usuário
+O usuário MUST poder ligar e desligar, na tela de Energia, o desligamento automático por bateria crítica. Desligado, o console MUST continuar avisando da bateria fraca e MUST seguir até o corte do próprio carregador. A trava de emergência do boot continua valendo nos dois casos, porque protege o cartão de um boot sem energia para terminar.
+
+#### Scenario: Desligamento automático desligado
+- **WHEN** o usuário desliga o desligamento por bateria crítica e a bateria chega ao nível crítico
+- **THEN** o console avisa da bateria fraca, não se desliga sozinho e registra no `events.log` que o nível crítico foi alcançado com o desligamento desligado
+
+#### Scenario: Desligamento automático ligado
+- **WHEN** o desligamento por bateria crítica está ligado e há duas leituras críticas seguidas
+- **THEN** o console se desliga pelo caminho normal, como no requisito do desligamento limpo
+
 #### Scenario: Proteção desligada pelo usuário
 - **WHEN** o usuário desliga a proteção na tela de Energia
 - **THEN** o teto volta à tensão de carga completa e a carga vai até o fim

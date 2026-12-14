@@ -20,9 +20,10 @@ madrugada).
 | 6.1 | 2.1 | R36S, USUARIO | PR | — | 4 |
 | 6.2 | 6.1 | — | PR | — | 5 |
 | 6.3 | — | — | PR | — | 3 |
+| 6.10 | 6.3 | — | PR | — | 4 |
 | 6.4 | — | USUARIO | PR | — | 3 |
 | 6.5 | 6.4 | — | PR | — | 5 |
-| 6.6 | 6.2, 6.3, 6.5 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 6 |
+| 6.6 | 6.2, 6.3, 6.5, 6.10 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 6 |
 | 6.7 | 6.6, 2.2 | R36S, USUARIO | PR | — | 7 |
 | 6.8 | 6.6, 3.1 | GA36, USUARIO | PR | — | 7 |
 | 6.9 | 2.3, 6.7, 6.8 | — | PR | — | 8 |
@@ -59,14 +60,15 @@ Janelas de aparelho:
 
 ## 4. Decisão
 
-- [ ] 4.1 Com o usuário: religar o desligamento por bateria baixa e a trava do boot com os limites medidos, ou manter desligados. Verificação: a decisão anotada aqui; se religar, o build e a prova numa descarga.
+- [ ] 4.1 Com o usuário: o padrão de fábrica do desligamento por bateria baixa (a opção da 6.10, que o usuário pode mudar na tela) e os limites medidos dele e da trava do boot. Verificação: a decisão anotada aqui; se religar, o build e a prova numa descarga.
 
 ## 6. Proteção de carga (P-125; pedido do usuário, 2026-12-14)
 
 - [ ] 6.1 R36S com o carregador de tomada (D7): ler os registros `0xe4` a `0xe6` e `0xeb` do RK817 (debugfs do regmap) carregando; achar o bit que para a carga (o `RK817_CHRG_EN` do cabeçalho ou o equivalente) por uma escrita de poucos segundos, com a corrente indo a zero ou negativa e voltando; conferir que o console fica alimentado pela entrada com a carga parada. Verificação: o bit, a corrente antes, durante e depois, e a alimentação anotados aqui.
 - [ ] 6.2 Patch do kernel do R36S (D7), numerado na série do kernel: no `rk817_charger`, `constant_charge_voltage_max` gravável nos passos de 50 mV a partir de 4,10 V, nunca acima do device tree, e `charge_behaviour` (`auto`, `inhibit-charge`) pelo bit da 6.1. Verificação: o build do kernel do R36S sem aviso novo; o teste dos patches do kernel (série e ordem).
-- [ ] 6.3 `lume-power` (D6, D8, D10): o teto no boot (`charge_cap`), a pausa e a retomada pelo nível com a carga contada (`charge_limit`, 5 pontos de histerese), a carga completa de recalibração (14 dias ou 15 ciclos), a data da última carga completa no cartão, os eventos; os controles de cada console por nome (o `voltage_max`/`status` do `axp20x_battery`, o `constant_charge_voltage_max`/`charge_behaviour` do `rk817-battery`), sem nada quando o driver não os tem (vm). Os ajustes no `power.conf` com o padrão de fábrica e a recusa de valores inválidos. Verificação: testes de shell do `lume-power` com um `/sys` falso (pausa a 80, sem repetir; retomada a 74; recalibração vencida; teto no boot; proteção desligada; valor inválido; driver sem controle).
-- [ ] 6.4 Protótipo da tela de Energia com "Proteção da bateria" e o nível (D9; P-85): seção no `docs/lume-launcher/design-das-telas.md`, régua a 640x480, textos en/pt/es, a confirmação com o "Sim" em cima. Verificação: a régua igual à do protótipo e a aprovação do usuário no navegador (data anotada).
+- [x] 6.3 (2026-12-14: linha `charge [limit=] [cap=]` no validador e no `lume-power`, o teto, a pausa só carregando, a recalibração por dias ou ciclos com o registro em `ROMS/system/lume/charge.state`, os eventos e `docs/LOGS.md`; 11 testes novos em `test_power_service.py`, os 92 de energia e a suíte de unidade, 3301, passando) `lume-power` (D6, D8, D10): o teto no boot (`charge_cap`), a pausa e a retomada pelo nível com a carga contada (`charge_limit`, 5 pontos de histerese), a carga completa de recalibração (14 dias ou 15 ciclos), a data da última carga completa no cartão, os eventos; os controles de cada console por nome (o `voltage_max`/`status` do `axp20x_battery`, o `constant_charge_voltage_max`/`charge_behaviour` do `rk817-battery`), sem nada quando o driver não os tem (vm). Os ajustes no `power.conf` com o padrão de fábrica e a recusa de valores inválidos. Verificação: testes de shell do `lume-power` com um `/sys` falso (pausa a 80, sem repetir; retomada a 74; recalibração vencida; teto no boot; proteção desligada; valor inválido; driver sem controle).
+- [ ] 6.10 Chave do desligamento por bateria crítica (D9; pedido do usuário, 2026-12-14): `shutdown=on|off` na linha `battery` do `power.conf` (validador e `lume-power`), o padrão da imagem sem a chave, a linha de evento única quando o nível crítico chega com o desligamento desligado, `docs/LOGS.md`. Verificação: testes do `lume-power` (a chave liga e desliga, o padrão sem a chave, o `reload`, valor inválido recusado).
+- [ ] 6.4 Protótipo da tela de Energia com "Proteção da bateria" e o nível, e "Desligar com bateria crítica" (D9; P-85): seção no `docs/lume-launcher/design-das-telas.md`, régua a 640x480, textos en/pt/es, a confirmação com o "Sim" em cima. Verificação: a régua igual à do protótipo e a aprovação do usuário no navegador (data anotada).
 - [ ] 6.5 A tela no launcher, como no protótipo aprovado, gravando no `power.conf` pelo caminho de ajustes que já existe e pedindo ao `lume-power` para reler. Verificação: testes do `lume-ui` e dos textos.
 - [ ] 6.6 Builds dos dois consoles (kernel do R36S com o patch da 6.2, `lume-power`, `lume-ui`) e o push. Verificação: builds sem erro.
 - [ ] 6.7 R36S com o carregador (usuário; depois da calibração da 2.2): ligado, a carga para em 80% com `battery OK charge paused`, o `bat_status` em `Not charging`, e volta abaixo de 75%; desligado no carregador por uma noite, a tensão no boot seguinte fica no teto (4,10 V, nunca 4,20 V); o `charge_full` lido antes e depois de duas cargas com teto. Verificação: eventos e números anotados aqui. Se o `charge_full` cair, aplica-se o plano dos riscos do design (teto só com o console desligado).

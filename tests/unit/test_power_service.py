@@ -121,6 +121,7 @@ class Service:
             "LOGS_RAM": str(self.logs),
             "LOGS_DIR": str(self.card_logs),
             "LOGS_MOUNT": str(self.card_dir),
+            "PW_CHG_STATE": str(self.card_dir / "system/lume/charge.state"),
             "MOUNTS_FILE": str(self.mounts),
             "SOC0_DIR": str(tmp / "no-soc0"),
             "DT_ROOT": str(tmp / "no-device-tree"),
@@ -1396,3 +1397,191 @@ def test_service_is_in_the_boot_runlevel_and_supervised():
     assert 'command="/usr/bin/lume-power"' in text and 'command_args="run"' in text
     assert 'supervisor="supervise-daemon"' in text
     assert os.access(SERVICE, os.X_OK) and os.access(INIT, os.X_OK)
+
+
+# --- charge protection (battery-tracking 6.3, D6-D10, P-125) -----------------------------------
+
+FULL_UAH = 3000000
+
+
+def rk817(s: Service, online=1, pct=66, status="Charging"):
+    """the R36S battery in place of the AXP: the counter, the cap and the pause controls"""
+    for d in ("axp20x-battery", "axp20x-usb"):
+        shutil.rmtree(s.sys / "class/power_supply" / d)
+    bat = s.sys / "class/power_supply/rk817-battery"
+    bat.mkdir()
+    for k, v in {"type": "Battery", "capacity": pct, "status": status, "charge_full": FULL_UAH,
+                 "constant_charge_voltage_max": 4200000,
+                 "charge_behaviour": "[auto] inhibit-charge"}.items():
+        (bat / k).write_text(f"{v}\n")
+    chg = s.sys / "class/power_supply/rk817-charger"
+    chg.mkdir()
+    (chg / "type").write_text("USB\n")
+    (chg / "online").write_text(f"{online}\n")
+    rk817_level(s, pct, status)
+    return bat
+
+
+def rk817_level(s: Service, pct, status="Charging"):
+    bat = s.sys / "class/power_supply/rk817-battery"
+    (bat / "charge_now").write_text(f"{FULL_UAH * pct // 100}\n")
+    (bat / "status").write_text(f"{status}\n")
+
+
+def charge_events(s):
+    return [e for e in s.events() if "battery:" in e]
+
+
+def test_charge_cap_at_start_and_pause_with_hysteresis(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    rk817(s)
+    s.start()
+    s.wait_event("battery: charge cap 4100 mV")
+    assert "class/power_supply/rk817-battery/constant_charge_voltage_max 4100000" in s.writes()
+    assert "charge default limit=80 cap=on" in s.state()
+    rk817_level(s, 80)
+    s.wait_event("battery: charge paused at 80%")
+    assert "class/power_supply/rk817-battery/charge_behaviour inhibit-charge" in s.writes()
+    rk817_level(s, 76, "Not charging")
+    time.sleep(2.5)
+    assert not any("resumed" in e for e in s.events())
+    rk817_level(s, 74, "Not charging")
+    s.wait_event("battery: charge resumed at 74%")
+    assert s.writes()[-1] == "class/power_supply/rk817-battery/charge_behaviour auto"
+    assert sum("paused" in e for e in s.events()) == 1
+    assert sum("cap" in e for e in s.events()) == 1  # the cap is written once
+
+
+def test_no_pause_without_a_charger_and_the_cap_still_goes(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    rk817(s, online=0, pct=90, status="Discharging")
+    s.start()
+    s.wait_event("battery: charge cap 4100 mV")
+    time.sleep(2.5)
+    assert not any("paused" in e for e in s.events())
+    assert not any("charge_behaviour" in w for w in s.writes())
+
+
+def test_unplugged_while_paused_resumes(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    rk817(s, pct=85)
+    s.start()
+    s.wait_event("battery: charge paused at 85%")
+    (s.sys / "class/power_supply/rk817-charger/online").write_text("0\n")
+    rk817_level(s, 84, "Discharging")
+    s.wait_event("battery: charge resumed at 84%")
+
+
+def test_full_charge_for_calibration_when_due_and_back_to_the_cap(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    rk817(s, pct=85)
+    st = s.card_dir / "system/lume/charge.state"
+    st.parent.mkdir(parents=True)
+    st.write_text(f"full {int(time.time()) - 15 * 86400}\nin_uah 0\n")
+    s.start()
+    s.wait_event("battery: full charge for calibration (15 days, 0 cycles)")
+    s.wait_event("battery: charge cap 4200 mV")
+    time.sleep(1.5)
+    assert not any("paused" in e for e in s.events())  # no pause in the calibration charge
+    rk817_level(s, 100, "Full")
+    s.wait_event("battery: full charge for calibration done")
+    s.wait_event("battery: charge cap 4100 mV")
+    # the time of the full charge is on the card
+    full = int(st.read_text().split()[1])
+    assert abs(full - time.time()) < 30
+    # back to the protection: 100% with the charger online pauses
+    s.wait_event("battery: charge paused at 100%")
+
+
+def test_cycles_of_charge_put_in_make_the_calibration_due(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    rk817(s, pct=50)
+    st = s.card_dir / "system/lume/charge.state"
+    st.parent.mkdir(parents=True)
+    st.write_text(f"full {int(time.time())}\nin_uah {14 * FULL_UAH + FULL_UAH // 2}\n")
+    s.start()
+    s.wait_event("battery: charge cap 4100 mV")
+    # half a cycle more while charging: 15 cycles
+    for pct in (60, 70, 80, 90, 100):
+        rk817_level(s, pct)
+        time.sleep(1.2)
+        if any("calibration (" in e for e in s.events()):
+            break
+    s.wait_event("battery: full charge for calibration (0 days, 15 cycles)")
+    assert int(st.read_text().split()[3]) >= 15 * FULL_UAH  # saved on the card
+
+
+def test_the_count_starts_on_a_card_without_a_record(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    rk817(s, pct=50)
+    s.start()
+    s.wait_event("battery: charge cap 4100 mV")
+    st = s.card_dir / "system/lume/charge.state"
+    s.wait(st.exists, "charge.state")
+    assert st.read_text().split()[2:] == ["in_uah", "0"]
+    assert not any("calibration" in e for e in s.events())
+
+
+def test_protection_switched_off_on_the_card(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, card="charge limit=100 cap=off\n", tick=1)
+    rk817(s, pct=95)
+    s.start()
+    s.wait_event("battery: charge cap 4200 mV")
+    assert "charge card limit=100 cap=off" in s.state()
+    time.sleep(2.5)
+    assert not any("paused" in e or "calibration" in e for e in s.events())
+
+
+def test_a_limit_from_the_card_and_an_invalid_one_refused(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, card="charge limit=90\n", tick=1)
+    rk817(s, pct=85)
+    s.start()
+    s.wait_event("battery: charge cap 4100 mV")
+    time.sleep(1.5)
+    assert not any("paused" in e for e in s.events())
+    rk817_level(s, 90)
+    s.wait_event("battery: charge paused at 90%")
+    for bad in ("charge limit=40", "charge limit=080", "charge cap=yes", "charge turbo=1"):
+        t = tmp_path / bad.replace(" ", "_").replace("=", "-")
+        t.mkdir()
+        s2 = services(t, conf=PROFILES, card=bad + "\n")
+        rk817(s2, online=0)
+        s2.start()
+        s2.wait_event("card: rejected charge -: charge needs [limit=<50..100>] [cap=on|off]")
+        assert "charge default limit=80 cap=on" in s2.state()
+
+
+def test_ga36_axp_controls(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    bat = s.sys / "class/power_supply/axp20x-battery"
+    (bat / "voltage_max").write_text("4200000\n")
+    (s.sys / "class/power_supply/axp20x-usb/online").write_text("1\n")
+    s.set_battery(80, "Charging")
+    s.start()
+    s.wait_event("battery: charge cap 4100 mV")
+    s.wait_event("battery: charge paused at 80%")
+    assert "class/power_supply/axp20x-battery/voltage_max 4100000" in s.writes()
+    assert "class/power_supply/axp20x-battery/status Not charging" in s.writes()
+    s.set_battery(70, "Not charging")
+    s.wait_event("battery: charge resumed at 70%")
+    assert s.writes()[-1] == "class/power_supply/axp20x-battery/status Charging"
+
+
+def test_a_control_the_driver_refuses_is_dropped_with_one_event(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, tick=1)
+    bat = rk817(s, pct=50)
+    cap = bat / "constant_charge_voltage_max"
+    cap.unlink()
+    cap.mkdir()  # a write fails, as on a kernel without the patch
+    s.start()
+    s.wait_event("battery: charge cap not supported (class/power_supply/rk817-battery/constant_charge_voltage_max)")
+    time.sleep(2.5)
+    assert sum("not supported" in e for e in s.events()) == 1
+
+
+def test_a_console_without_the_controls_gets_no_charge_writes(tmp_path, services):
+    # the default fake console: an AXP battery without voltage_max and no charger online
+    s = services(tmp_path, conf=PROFILES, tick=1).start()
+    time.sleep(2.5)
+    assert not charge_events(s)
+    assert not any("power_supply" in w for w in s.writes())

@@ -95,18 +95,31 @@ Aqui:
 - Os números de fábrica são revistos na 2.3 com a deriva do medidor medida.
 
 **D9. Os ajustes e a tela.**
-- No `power.conf` do cartão: `charge_limit = <50..100>` (80 de fábrica; 100 desliga a pausa) e
-  `charge_cap = on|off` (o teto; `off` volta para 4,20 V). O caminho de ajustes que já existe
-  ignora um valor inválido com uma linha no log.
-- Na tela de Energia do launcher (P-85), "Proteção da bateria" (ligada ou desligada) e o nível
-  (80, 85, 90). Protótipo a 640x480 com a régua antes do código, aprovado pelo usuário. Textos
+- No `power.conf` do cartão, uma linha `charge [limit=<50..100>] [cap=on|off]`, na mesma
+  gramática das linhas `battery` e `idle`: `limit` é 80 de fábrica (100 desliga a pausa), e
+  `cap=off` volta para 4,20 V. O validador que já existe recusa um valor inválido com uma linha no
+  log e fica o padrão; o `power.state` mostra `charge <origem> limit=… cap=…`.
+- O desligamento por bateria crítica (pedido do usuário, 2026-12-14: "pode incomodar quem quer
+  usar até o fim") vira a chave `shutdown=on|off` da linha `battery`. Sem a chave vale o padrão da
+  imagem: hoje `off` (`PW_BAT_SHUTDOWN=0`), até a decisão da 4.1. Desligado, o aviso continua,
+  e a leitura crítica dá uma linha `battery: critical, automatic shutdown off`, uma vez por
+  descarga. A trava de emergência do boot (initramfs, 3,30 V) não é opção: ela só impede um boot
+  sem energia para terminar, que deixaria o cartão sujo.
+- Na tela de Energia do launcher (P-85), duas opções:
+  - "Proteção da bateria": ligada ou desligada, e o nível (80, 85, 90);
+  - "Desligar com bateria crítica": ligado ou desligado. Protótipo a 640x480 com a régua antes do código, aprovado pelo usuário. Textos
   en, pt e es.
 
-**D10. Os eventos.** O `lume-power` registra cada mudança, sem repetir a mesma em seguida:
-- `battery OK charge paused at <n>%`;
-- `battery OK charge resumed at <n>%`;
-- `battery OK charge cap <mV> mV` no boot;
-- `battery OK full charge for calibration`.
+**D10. Os eventos.** O `lume-power` registra cada mudança, sem repetir a mesma em seguida, na
+categoria `power`:
+- `OK battery: charge paused at <n>%`;
+- `OK battery: charge resumed at <n>%`;
+- `OK battery: charge cap <mV> mV`, no boot e a cada troca;
+- `OK battery: full charge for calibration (<dias> days, <n> cycles)` e `… done`;
+- `FAIL battery: charge cap not supported (<arquivo>)`, uma vez, quando o driver recusa.
+
+A pausa só começa com a bateria carregando (`Charging` ou `Full`). Um carregador que não segura
+a carga deixa a bateria descarregando, e aí não há o que parar.
 
 O `logd` continua com o `bat_status` (`Not charging` durante a pausa).
 

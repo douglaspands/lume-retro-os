@@ -22,6 +22,10 @@
 #   battery warn=<%> critical=<%> [critical_mv=<mV>] [ir_mohm=<mOhm>]
 #                                 critical_mv: 0 (off) or 3000..4000, default 3450; ir_mohm:
 #                                 0..500 (0: no compensation), default 110 (lume-power)
+#   charge [limit=<%>] [cap=on|off] the charge protection (battery-tracking D6-D9, P-125):
+#                                 limit 50..100 (the charge pauses there with the console on and
+#                                 resumes 5 points below; 100: no pause), default 80; cap: the
+#                                 charger's lower charge voltage, default on (lume-power)
 #   enabled 0|1
 #   idle after=<seconds>          0 disables
 #   limit game_min=<khz>          game clock floor; ONLY in the image file (ignored on the card)
@@ -34,8 +38,8 @@
 # pp_load <image.conf> [card.conf]
 #   stdout, one record per line (origin is image or card):
 #     <kind> <origin> <args...>        accepted entry, merged (card wins per key: profile <name>,
-#                                      class <system>, core <name>, game <key>, battery, idle,
-#                                      enabled);
+#                                      class <system>, core <name>, game <key>, battery, charge,
+#                                      idle, enabled);
 #                                      profiles come with the floor already in min=
 #     refused <origin> <kind> <name|-> <reason...>
 #   An entry the card refuses leaves the image entry for the same key in force. Each refused line
@@ -437,6 +441,24 @@ _pp_validate() {
 			_pp_no "battery needs warn=<0..100> critical=<=warn> [critical_mv=<0|3000..4000>] [ir_mohm=<0..500>]"
 		fi
 		;;
+	charge)
+		_pv_bad=0
+		for _pv_kv in "$@"; do
+			case $_pv_kv in
+			limit=*)
+				_pv_l=${_pv_kv#limit=}
+				# no leading zero: shell arithmetic in lume-power (010 would be octal)
+				case $_pv_l in 0?*) _pv_l=x ;; esac
+				if ! pp_is_uint "$_pv_l" || [ ${#_pv_l} -gt 3 ] || [ "$_pv_l" -lt 50 ] || [ "$_pv_l" -gt 100 ]; then
+					_pv_bad=1
+				fi
+				;;
+			cap=on | cap=off) ;;
+			*) _pv_bad=1 ;;
+			esac
+		done
+		[ $_pv_bad = 0 ] || _pp_no "charge needs [limit=<50..100>] [cap=on|off]"
+		;;
 	idle)
 		if [ $# -ne 1 ] || [ "${1#after=}" = "$1" ] || ! pp_is_uint "${1#after=}"; then
 			_pp_no "idle needs after=<seconds>"
@@ -459,7 +481,7 @@ _pp_cb_entry() {
 	limit | profile)
 		[ "$_PP_PASS" = 1 ] || return 0
 		;;
-	class | core | game | battery | idle | enabled)
+	class | core | game | battery | charge | idle | enabled)
 		[ "$_PP_PASS" = 2 ] || return 0
 		;;
 	*)

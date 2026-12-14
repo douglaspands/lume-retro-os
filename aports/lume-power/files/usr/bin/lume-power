@@ -39,7 +39,7 @@
 # Environment for the tests: PP_SYS (sysfs root), PW_RUN, PW_SHARE, PW_CARD, PW_TICK,
 # PW_LIBDIR, PW_RA_PORT, PW_POWEROFF, PW_GROUP, PW_TRACE (file that receives one line
 # "<path under PP_SYS> <value>" per sysfs write), PW_CGROOT, PW_PROC, PW_CTL_BIN, PW_CRIT_TICK,
-# PW_BAT_SHUTDOWN, PW_TASKSET,
+# PW_BAT_SHUTDOWN, PW_TASKSET, PW_CHG_STATE, PW_RECAL_DAYS,
 # BOARD_FILE, LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE, LUME_SETTINGS, RA_FACTORY_CFG.
 
 PW_LIBDIR=${PW_LIBDIR:-/usr/libexec/lume}
@@ -767,6 +767,19 @@ pw_load() {
 	else
 		PW_HEAD="$PW_HEAD${PW_NL}battery default warn=$PW_WARN critical=$PW_CRITICAL critical_mv=$PW_CRIT_MV ir_mohm=$PW_IR_MOHM"
 	fi
+	# the charge protection, on by default (battery-tracking D6, the user's decision 2026-12-14)
+	PW_CHG_LIMIT=80
+	PW_CHG_CAP=on
+	if pw_rec charge; then
+		for kv in $PW_F; do
+			case $kv in
+			limit=*) PW_CHG_LIMIT=${kv#limit=} ;;
+			cap=*) PW_CHG_CAP=${kv#cap=} ;;
+			esac
+		done
+	else
+		PW_HEAD="$PW_HEAD${PW_NL}charge default limit=$PW_CHG_LIMIT cap=$PW_CHG_CAP"
+	fi
 	[ "$PW_ENABLED" = 1 ] || pw_event OK "disabled: enabled 0"
 }
 
@@ -984,6 +997,162 @@ pw_lowbat_mark() {
 	return 0
 }
 
+# --- charge protection (battery-tracking D6-D10, P-125) ----------------------------------------
+#
+# Two layers, on by default: the charger's lower charge voltage (the cap, PW_CV_CAP instead of
+# PW_CV_FULL; it stays in the PMIC, so it also holds with the console off) and, with the console
+# on and a charger online, a pause at `limit` % that resumes below limit - 5. The level is the
+# gauge's counter over the learned capacity (charge_now / charge_full, D1), else capacity. A full
+# charge without cap or pause comes every PW_RECAL_DAYS days or PW_RECAL_CYCLES cycles of charge
+# put in, so the gauge sees the end of a charge (D8); the card keeps the time of the last one and
+# the charge put in since (PW_CHG_STATE). The controls per driver (D7): rk817-battery
+# constant_charge_voltage_max and charge_behaviour (kernel patch of the R36S), axp20x-battery
+# voltage_max and status (mainline). A control the driver refuses is dropped with one event.
+
+PW_CV_FULL=4200000
+PW_CV_CAP=4100000
+PW_RECAL_DAYS=${PW_RECAL_DAYS:-14}
+PW_RECAL_CYCLES=15
+PW_CHG_STATE=${PW_CHG_STATE:-/storage/system/lume/charge.state}
+PW_CHG_INIT=0
+
+# pw_chg_set <file> <value>: a write the service tracks itself (charge_behaviour reads back as
+# the list of choices, so pw_write's read-back comparison does not fit)
+pw_chg_set() {
+	[ -z "$PW_TRACE" ] || echo "${1#"$PP_SYS"/} $2" >>"$PW_TRACE"
+	{ echo "$2" >"$1"; } 2>/dev/null
+}
+
+pw_chg_save() {
+	logs_on_disk || return 0
+	mkdir -p "${PW_CHG_STATE%/*}" 2>/dev/null
+	if ! { printf 'full %s\nin_uah %s\n' "$PW_FULL_T" "$PW_CHG_IN" >"$PW_CHG_STATE.tmp" &&
+		mv -f "$PW_CHG_STATE.tmp" "$PW_CHG_STATE"; } 2>/dev/null; then
+		rm -f "$PW_CHG_STATE.tmp"
+	fi
+	return 0
+}
+
+pw_chg_init() {
+	local k v
+	PW_CHG_INIT=1 PW_PAUSED=0 PW_CV_NOW= PW_CHG_PREV= PW_RECAL=0
+	case ${PW_BAT##*/} in
+	rk817-battery)
+		PW_CV_F=$PW_BAT/constant_charge_voltage_max PW_INH_F=$PW_BAT/charge_behaviour
+		PW_INH_ON=inhibit-charge PW_INH_OFF=auto
+		;;
+	axp20x-battery)
+		PW_CV_F=$PW_BAT/voltage_max PW_INH_F=$PW_BAT/status
+		PW_INH_ON="Not charging" PW_INH_OFF=Charging
+		;;
+	*) PW_CV_F= PW_INH_F= ;;
+	esac
+	[ -z "$PW_CV_F" ] || [ -e "$PW_CV_F" ] || PW_CV_F=
+	[ -z "$PW_INH_F" ] || [ -e "$PW_INH_F" ] || PW_INH_F=
+	PW_FULL_T= PW_CHG_IN=0
+	if [ -r "$PW_CHG_STATE" ]; then
+		while read -r k v; do
+			case $k in
+			full) ! pp_is_uint "$v" || PW_FULL_T=$v ;;
+			in_uah) ! pp_is_uint "$v" || PW_CHG_IN=$v ;;
+			esac
+		done <"$PW_CHG_STATE"
+	fi
+	# no record yet: the count starts now
+	if [ -z "$PW_FULL_T" ]; then
+		PW_FULL_T=$(date +%s)
+		pw_chg_save
+	fi
+}
+
+# pw_chg_level: PW_LVL (%), PW_CNOW and PW_CFULL (uAh, empty without the counter)
+pw_chg_level() {
+	pw_read "$PW_BAT/charge_now"
+	PW_CNOW=$PW_V
+	pw_read "$PW_BAT/charge_full"
+	PW_CFULL=$PW_V
+	PW_LVL=
+	if pp_is_uint "$PW_CNOW" && pp_is_uint "$PW_CFULL" && [ "$PW_CFULL" -gt 0 ]; then
+		PW_LVL=$((PW_CNOW * 100 / PW_CFULL))
+	else
+		PW_CNOW= PW_CFULL=
+		pw_read "$PW_BAT/capacity"
+		! pp_is_uint "$PW_V" || PW_LVL=$PW_V
+	fi
+}
+
+# pw_chg_pause <0|1>
+pw_chg_pause() {
+	[ -n "$PW_INH_F" ] || return 0
+	[ "$PW_PAUSED" != "$1" ] || return 0
+	if [ "$1" = 1 ]; then
+		if pw_chg_set "$PW_INH_F" "$PW_INH_ON"; then
+			PW_PAUSED=1
+			pw_event OK "battery: charge paused at ${PW_LVL:-?}%"
+		else
+			pw_event FAIL "battery: charge pause not supported (${PW_INH_F#"$PP_SYS"/})"
+			PW_INH_F=
+		fi
+	else
+		pw_chg_set "$PW_INH_F" "$PW_INH_OFF"
+		PW_PAUSED=0
+		pw_event OK "battery: charge resumed at ${PW_LVL:-?}%"
+	fi
+}
+
+# pw_charge <status>: once per battery reading
+pw_charge() {
+	local st=$1 lim=$PW_CHG_LIMIT want now days cyc=0 before
+	[ "$PW_CHG_INIT" = 1 ] || pw_chg_init
+	pw_chg_level
+	# the charge put in (D8): the counter's rises while charging, saved at each tenth of a cycle
+	if [ -n "$PW_CNOW" ] && [ -n "$PW_CHG_PREV" ] && [ "$st" = Charging ] && [ "$PW_CNOW" -gt "$PW_CHG_PREV" ]; then
+		before=$PW_CHG_IN
+		PW_CHG_IN=$((PW_CHG_IN + PW_CNOW - PW_CHG_PREV))
+		[ $((before * 10 / PW_CFULL)) = $((PW_CHG_IN * 10 / PW_CFULL)) ] || pw_chg_save
+	fi
+	PW_CHG_PREV=$PW_CNOW
+	[ -z "$PW_CFULL" ] || cyc=$((PW_CHG_IN / PW_CFULL))
+	now=$(date +%s)
+	days=$(((now - PW_FULL_T) / 86400))
+	# a full charge at the full voltage resets the count (also with the protection off)
+	if [ "$st" = Full ] && { [ "$PW_RECAL" = 1 ] || [ "$PW_CHG_CAP" = off ] || [ -z "$PW_CV_F" ]; }; then
+		[ "$PW_RECAL" = 0 ] || pw_event OK "battery: full charge for calibration done"
+		PW_RECAL=0 PW_FULL_T=$now PW_CHG_IN=0 days=0 cyc=0
+		pw_chg_save
+	fi
+	if [ "$PW_RECAL" = 0 ] && [ "$PW_CHG_CAP$lim" != off100 ] &&
+		{ [ "$days" -ge "$PW_RECAL_DAYS" ] || [ "$cyc" -ge "$PW_RECAL_CYCLES" ]; }; then
+		PW_RECAL=1
+		pw_event OK "battery: full charge for calibration ($days days, $cyc cycles)"
+	fi
+	# the cap
+	want=$PW_CV_FULL
+	[ "$PW_CHG_CAP" != on ] || [ "$PW_RECAL" = 1 ] || want=$PW_CV_CAP
+	if [ -n "$PW_CV_F" ] && [ "$want" != "$PW_CV_NOW" ]; then
+		if pw_chg_set "$PW_CV_F" "$want"; then
+			PW_CV_NOW=$want
+			pw_event OK "battery: charge cap $((want / 1000)) mV"
+		else
+			pw_event FAIL "battery: charge cap not supported (${PW_CV_F#"$PP_SYS"/})"
+			PW_CV_F=
+		fi
+	fi
+	# the pause: only with a charger online, never in the full charge for calibration
+	if [ "$PW_RECAL" = 1 ] || [ "$lim" -ge 100 ] || ! pw_charger_online; then
+		pw_chg_pause 0
+	elif [ -n "$PW_LVL" ]; then
+		# a pause starts only while the battery charges (a charger that cannot hold the load
+		# leaves it discharging: nothing to stop)
+		if [ "$PW_LVL" -ge "$lim" ] && { [ "$st" = Charging ] || [ "$st" = Full ]; }; then
+			pw_chg_pause 1
+		elif [ "$PW_LVL" -lt $((lim - 5)) ]; then
+			pw_chg_pause 0
+		fi
+	fi
+	return 0
+}
+
 pw_battery() {
 	local cap st mv uv ua est crit=0 vonly=0
 	[ "$PW_DOWN" != 1 ] || return 0
@@ -992,6 +1161,7 @@ pw_battery() {
 	fi
 	pw_read "$PW_BAT/status"
 	st=$PW_V
+	pw_charge "$st"
 	case $st in
 	Discharging) ;;
 	"Not charging")

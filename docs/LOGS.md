@@ -242,6 +242,33 @@ estimada), a marca `ROMS/logs/.lowbattery-<console>` com o número do boot (como
 só com a `ROMS` montada para escrita) e o `poweroff`. O boot seguinte troca o `previous clean`
 por `shutdown OK previous: low battery (boot <n>)` e apaga a marca.
 
+**Proteção de carga (`battery-tracking` D6 a D10, P-125), ligada de fábrica:** a cada leitura da
+bateria, o serviço:
+- põe o **teto** de tensão de carga do carregador em 4,10 V, em vez de 4,20 V. O teto fica no
+  PMIC e vale também com o console desligado no carregador. O controle é o
+  `constant_charge_voltage_max` do `rk817-battery` (patch de kernel do R36S) ou o `voltage_max`
+  do `axp20x-battery`;
+- **pausa** a carga com um carregador `online` quando ela chega a `limit` (80%) carregando, e a
+  retoma abaixo de `limit` − 5 ou quando o carregador sai. O controle é o `charge_behaviour`
+  (`inhibit-charge`/`auto`) do RK817 ou o `status` (`Not charging`/`Charging`) do AXP. O nível é
+  a carga contada sobre a capacidade aprendida (`charge_now`/`charge_full`), ou a `capacity` sem
+  contador;
+- faz uma **carga completa de recalibração**, sem teto nem pausa, a cada 14 dias ou 15 ciclos de
+  carga desde a última. O cartão guarda em `ROMS/system/lume/charge.state` a hora da última
+  carga completa (`full <epoch>`) e a carga posta desde ela (`in_uah <µAh>`), gravada a cada
+  décimo de ciclo. Um `Full` na tensão completa (na recalibração, ou com `cap=off`) zera a conta.
+
+Eventos `power`:
+- `OK battery: charge cap <mV> mV`, a cada mudança do teto;
+- `OK battery: charge paused at <n>%` e `OK battery: charge resumed at <n>%`;
+- `OK battery: full charge for calibration (<dias> days, <n> cycles)` e `OK battery: full charge
+  for calibration done`;
+- `FAIL battery: charge cap not supported (<arquivo>)` ou `FAIL battery: charge pause not
+  supported (<arquivo>)`, uma vez, quando o driver recusa a escrita. A camada fica desligada até
+  o próximo início do serviço.
+
+Sem os controles (a `vm`), nada é escrito.
+
 **Trava no boot (initramfs, `initramfs/lib/battery.sh`):** logo depois de montar `/proc`, `/sys`
 e `/dev`, antes de procurar o cartão, criar ou montar qualquer partição, o `init` lê a fonte
 `Battery` (`status`, `capacity`, `voltage_now` ou `voltage_avg`, `current_now` ou `current_avg`,
@@ -386,6 +413,8 @@ battery warn=<%> critical=<%> [critical_mv=<mV>] [ir_mohm=<mΩ>]
                                 critical <= warn <= 100; critical_mv 0 (desliga o limite de
                                 tensão) ou 3000..4000, padrão 3450; ir_mohm 0..500 (0: sem
                                 compensação pela corrente), padrão 110
+charge [limit=<%>] [cap=on|off] proteção de carga (battery-tracking, P-125): limit 50..100,
+                                padrão 80 (100: sem pausa); cap on (padrão) ou off
 enabled 0|1
 idle after=<segundos>           0 desliga
 limit game_min=<khz>            piso de jogo; só no arquivo da imagem
@@ -402,7 +431,8 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
 - Um perfil inválido é recusado inteiro. A linha do cartão recusada deixa a da imagem valer;
   `class`/`core` que apontam para perfil recusado ou desconhecido são recusadas (a classe usa o
   perfil `game`). Linha desconhecida é registrada e ignorada. O cartão vale por chave: `profile
-  <nome>`, `class <sistema>`, `core <core>`, `game <chave>`, `battery`, `idle`, `enabled`.
+  <nome>`, `class <sistema>`, `core <core>`, `game <chave>`, `battery`, `charge`, `idle`,
+  `enabled`.
 - **Piso:** todo perfil usado em jogo (`game` e os alvos de `class`/`core`/`game`, de qualquer camada)
   sem `min` recebe `min=<game_min>`; `min` ou `max` abaixo do piso recusa o perfil. Perfis só de
   boot, menu e idle não têm piso. `limit` no `power.conf` é registrado e ignorado. Se o
@@ -465,6 +495,7 @@ class <origem> <sistema> <perfil>
 core <origem> <core> <perfil>
 game card <chave> <perfil>              # perfis por jogo, só a chave
 battery <origem> warn=10 critical=5 critical_mv=3450 ir_mohm=110   # default sem linha battery
+charge <origem> limit=80 cap=on         # default sem linha charge
 idle default after=120                  # idle <origem> after=<s>
 scenario game                           # boot, menu, idle ou game
 current heavy                           # perfil em vigor, - se nenhum
