@@ -1,0 +1,20 @@
+description = """battery-tracking 2.1: start the calibration discharge. Opens the first WAD of roms/doom/ \
+and leaves it in its demo loop (the same load until the cut); the PC follows the battery with \
+lume_tool.battery_watch. No game is named."""
+consoles = ["r36s", "ga36"]
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open the first doom game"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "still running after 30 s, discharging"
+type = "sh"
+command = '''sleep 30; pidof retroarch >/dev/null && grep -qx Discharging /sys/class/power_supply/*battery*/status'''
+timeout = 45

@@ -1,0 +1,39 @@
+description = """battery-tracking 1.3: the metrics end with the gauge charge in mAh, and a game closed after \
+a minute writes one energy event with mAh, mWh and the means, without the content name. The first \
+WAD of roms/doom/ (the R36S discharges on the data cable); no game is named."""
+consoles = ["r36s", "ga36"]
+
+[[step]]
+name = "the metrics header ends with the gauge columns"
+type = "sh"
+command = '''grep -q ',bat_mah,bat_full_mah$' /run/lume/logs/metrics.header'''
+
+[[step]]
+name = "a metrics line ends with the charge in mAh"
+type = "sh"
+command = '''sleep 6; cat $(ls -t /storage/logs/metrics/boot-*.csv | head -n 1) /run/lume/logs/metrics.pending 2>/dev/null | tail -n 1 | grep -qE ',[0-9]+,[0-9]+$' '''
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open the first doom game"
+type = "open_game"
+system = "doom"
+position = 1
+
+[[step]]
+name = "play 60 s"
+type = "sh"
+command = '''sleep 60; pidof retroarch >/dev/null'''
+timeout = 75
+
+[[step]]
+name = "close"
+type = "close_game"
+
+[[step]]
+name = "one energy event with the numbers and no content"
+type = "sh"
+command = '''sleep 6; e=$(cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep ' energy ' | tail -n 1); echo "$e"; echo "$e" | grep -qE ' energy OK game: core=[a-z0-9_]+ duration=[0-9]+s mah=[0-9]* mwh=[0-9.]+ avg_ma=[0-9]+ avg_mw=[0-9]+( charger)?$' '''
