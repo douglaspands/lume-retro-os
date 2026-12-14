@@ -239,6 +239,14 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
   - Vale também para abrir jogo, fechar jogo, desligar e as esperas do launcher.
   - Custo: 0,25 s a mais em cada troca, aceito pelo usuário.
 
+  Feito em 2026-12-14 por subagente `opus`, revisado e no branch (fe0443e a 3fa9a22), com os testes de Rust e as suítes de shell passando.
+  - O boot fala com o splash por um socket abstrato `lume-splash`: o launcher pede `finish`, e o splash corre a barra e responde `full`.
+  - Ao abrir jogo, a tela de carregamento fica num plano de overlay por cima do jogo.
+  - Ao fechar, o launcher termina a tarefa `exit` antes de desenhar e espera 270 ms.
+  - Ao desligar, há uma espera de 0,3 s.
+
+  **GA36, build `20261214-114424`, boot 377:** Doom, PSP (PPSSPP), N64, PlayStation e SNES abriram e fecharam com `exit=0`. As 5 aberturas registram `loading over plane 37`, e as 5 voltas `first frame after the full bar (exit screen) in 270 ms`. O boot registrou `splash no answer in time in 615 ms`: o primeiro quadro do launcher leva ~600 ms para desenhar, mais que o limite de 300 ms, e a espera desistia sem ler a resposta que já tinha chegado. Corrigido em b2826fc, que faz uma leitura curta depois do limite. Falta o olho do usuário e o R36S.
+
   Execução: subagente `opus` (aprovado em 2026-12-14). Verificação: testes da animação final e da ordem (nada da próxima tela antes da barra cheia); no aparelho, o usuário vê o boot, abrir e fechar jogo e desligar terminarem com a barra cheia.
 - [ ] 16.8 Fonte e cores do console pelo R2 (pedido do usuário, 2026-12-14; **revê a fonte 12x22 aprovada na 11.1**). O console do R2 usa a SUN12x22 (`fbcon=font:SUN12x22` na linha do kernel desde a 11.2). Antes, ele usava a fonte padrão VGA 8x16, menor, e o OpenRC escrevia colorido. Pedido: voltar à fonte menor e às cores.
   - A linha do kernel dos dois consoles volta à VGA 8x16 (80x30 a 640x480).
