@@ -62,8 +62,15 @@ Janelas de aparelho:
   - o console não religou sozinho em 15 min no cabo de dados (sem o laço de boot da P-122 nesse caso).
 
   Com os limites antigos, o desligamento por tensão (`critical_mv=3450` na estimativa compensada) teria vindo perto dos 25% do medidor, quase uma hora antes do fim: é o "desligado antes da hora" que o usuário citou. Os números novos vêm na 2.3) Descarga até o fim no cabo (D4, D5): o `battery_watch` gravando em `var/battery/r36s-<data>.csv` e um jogo do Doom em demonstração até o corte. Verificação: o resumo com a curva, a tensão do corte, a carga contada contra a capacidade aprendida e se o console religou sozinho; o `events.log` do boot seguinte.
-- [ ] 2.2 Carga completa sem interrupção (usuário): carregador de tomada até `Full`, com o console desligado ou ligado. Verificação: `charge_full` e `charge_now` lidos depois, anotados aqui.
-- [ ] 2.3 A comparação (D4): a carga contada na descarga contra a capacidade aprendida depois da carga; a porcentagem contra a carga ao longo da curva; a tensão de cada porcentagem sob a carga do jogo; a proposta de limites para o aviso e o desligamento (P-129). Verificação: números anotados aqui e na P-127.
+- [x] 2.2 (2026-12-14, boot 379, carregador de tomada com o console ligado, teto de 4,20 V pela recalibração: `Full` às 13:42 -03, `charge_now` 3155856 µAh, `charge_full` 3156000 µAh, `charge_full_design` 3188000 µAh. A capacidade aprendida é a mesma da descarga da 2.1 (3156 mAh): o medidor não perdeu a conta com a bateria desconectada) Carga completa sem interrupção (usuário): carregador de tomada até `Full`, com o console desligado ou ligado. Verificação: `charge_full` e `charge_now` lidos depois, anotados aqui.
+- [x] 2.3 (2026-12-14, `cache/tmp/bt-2.3/curve.py` sobre o CSV da 2.1):
+  - a carga que existe do cheio ao corte é **2840 mAh** (3156 aprendidos menos os 316 que o medidor ainda contava no corte), 89% da capacidade aprendida e do projeto (3188 mAh); sob o Doom (~470 mA), ~6 h do cheio ao corte;
+  - o medidor lê **5 a 10 pontos alto**, mais no fim: real 63% = medidor 67%; 44% = 50%; 24% = 32%; 14% = 23%; 9% = 19%; 4% = 14%; 0% = 10%;
+  - tensão sob o jogo por carga real: 3,80 V (63%), 3,73 V (44%), 3,58 V (29%), 3,47 V (19%), 3,42 V (14%), 3,34 V (9%), 3,16 V (4%), 2,84 V (corte);
+  - tempo até o corte: 51 min do real 14%, 33 min do real 9%, 16 min do real 4%;
+  - o `critical_mv=3450` de hoje (estimativa `v + I × 110 mΩ`) chegaria perto do real 12%, ~45 min antes do fim.
+
+  **Proposta para o R36S (P-129, decisão na 4.1 e na 6.9):** `warn=20` (real ~10%, ~35 min), `critical=13` (real ~3%, ~12 min, margem para salvar) e `critical_mv=3250` estimados (real ~5%), o que vier primeiro. O GA36 fica nos números atuais até a descarga dele (3.2). A comparação (D4): a carga contada na descarga contra a capacidade aprendida depois da carga; a porcentagem contra a carga ao longo da curva; a tensão de cada porcentagem sob a carga do jogo; a proposta de limites para o aviso e o desligamento (P-129). Verificação: números anotados aqui e na P-127.
 
 ## 3. GA36
 
