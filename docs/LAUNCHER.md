@@ -1496,11 +1496,15 @@ espera (o launcher, o jogo) entra na hora. O número continua sendo a etapa atua
   ease(x) = 0,95 · (1 − e^(−2x)): 0,82 do pedaço da etapa no tempo esperado, 0,93 no dobro, nunca
   o pedaço inteiro. O esperado é o `expect`, ou sem ele o padrão de fábrica
   (`steptimes::default_cs(tarefa, etapa)`).
-- `state=done`: cheia. `state=fail`, `bar=bytes` e `bar=indet`: como antes (`fraction`).
+- `state=done`: cheia. `state=fail`: parada no número (k/n). `bar=bytes`: pelos bytes.
+  `bar=indet`: sem preenchimento (o trecho que corre).
 
-A tela que desenha a barra suave redesenha algumas vezes por segundo enquanto a etapa corre, mesmo
-sem o arquivo mudar. `Progress::fraction` (k/n assim que a etapa começa, 16.6) continua existindo
-até as telas passarem para o `fill_at`; código novo usa o `fill_at`.
+Todas as telas desenham assim (`loading::lines(p, lang, tarefa, agora)`; o `Progress::fraction`
+da 16.6 saiu). Enquanto uma etapa corre, `Lines::moving` diz que a barra anda sozinha, e a tela a
+redesenha a cada `loading::SMOOTH_FRAME` (100 ms, no máximo 10 quadros por segundo), mesmo sem o
+arquivo mudar; em `done` ou `fail` ela é desenhada uma vez e para. A primeira etapa antes do
+arquivo existir (`loading::first(tarefa, desde)`) corre desde o começo da tela. Como cada tela faz
+isso está em "As telas de carregamento no sistema", abaixo.
 
 **Tempos aprendidos (`ROMS/system/lume/step-times`, `lume-core::steptimes`).** Uma linha por
 `<tarefa> <variante> <etapa> <centésimos>`; linhas com `#` e linhas ruins são puladas, e arquivo
@@ -1540,7 +1544,7 @@ valor, e uma tarefa sem lista usa 200):
 | `boot` | ninguém escreve: ver abaixo | `ld_b1` sistema, `ld_b2` cartão, `ld_b3` serviços, `ld_b4` launcher |
 | `load` | `lume-run`, a cada jogo | `ld_l1` no spawn. As etapas 2 e 3 vêm dos processos do runner no `/proc` (tarefa 16.4; o cgroup do jogo, ou o filho e os filhos dele): com core (RetroArch), `ld_l2` quando o `.so` do core (o argumento depois de `-L`) aparece no `/proc/<pid>/maps` e `ld_l3` quando o arquivo do jogo está aberto (`/proc/<pid>/fd`, ou mapeado); sem core (PPSSPP, ports, LÖVE), `ld_l2` com o arquivo do jogo aberto e `ld_l3` quando o processo abre a tela (`/dev/dri/card*`). Uma marca vista tarde conta pelas anteriores. `done` no primeiro quadro (`GET_STATUS` com `frames>=1`, patch 0004; `CONTENTLESS` e `frames=0` ainda contam como 2 e 3). Olha o `/proc` e pergunta a cada 50 ms, só enquanto o jogo abre e só o que falta; desiste em 60 s (`done`, linha `loading: no first frame within 60 s` no log do frontend). RetroArch sem o contador: `done` com o conteúdo. Runner sem porta de rede: `done` quando abre a tela, ou em 15 s; sem nada a olhar, logo no spawn. O log do frontend guarda só os tempos (`loading: step N after X ms`, `first frame after X ms`), nunca o caminho. Jogo que acaba antes do primeiro quadro: `fail` |
 | `exit` | `lume-run` | `ld_e1` ao pedir o fim (ou ao ver o jogo acabar), `ld_e2` antes do gancho de fim e do `syncfs`, `ld_e3` antes de abrir o launcher; quem termina é o launcher, no primeiro quadro dele (5.3). O `lume-run` apaga `load` e `exit` antigos a cada jogo |
-| `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS`; título `off1` ou `reboot1` |
+| `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS`, `done` depois de soltá-la (a barra cheia, a última imagem); título `off1` ou `reboot1` |
 | `trim` | `card-event` (`lume-card`) | indeterminada, `text=ld_wait`, título `ld_ttrim`; `done` ou `fail` no fim. Exemplo para as outras tarefas demoradas |
 | `fsck`, `push`, `migrate` | ainda ninguém no aparelho (5.3): a verificação roda no initramfs (tela do splash, 11.2), o `push` é feito pelo PC por ssh e não há migração no aparelho; o `lume-ui` já desenha qualquer uma delas quando um publicador escrever o arquivo | `fsck`: `unit=ld_part`; `push`: `bar=bytes`, `ld_pu1`..`ld_pu3`; `migrate`: `unit=ld_step` |
 | `index` | sem arquivo: o `lume-ui` lê o `lume-index --progress` que ele mesmo inicia e desenha a mesma tela | `unit=ld_folder`, uma etapa por pasta de console |
@@ -1622,8 +1626,9 @@ O desenho aprovado na 5.1 (`docs/lume-launcher/design-das-telas.md`, "Telas de c
 feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
 
 - **`lume-core::loading`** (sem fonte e sem tela): os textos `ld_*` (e `off1`, `reboot1`) em en,
-  pt e es; `lines(&Progress, lang)` (o preenchimento da barra, o texto da etapa, o número e a
-  linha dos bytes); `layout(kind, w, h)` (os retângulos de cada tela, do CSS do protótipo, 1 em =
+  pt e es; `lines(&Progress, lang, tarefa, agora)` (o preenchimento da barra no instante `agora`,
+  em centésimos de uptime, com o avanço suave da 16.7; se ela anda sozinha, `moving`; o texto da
+  etapa, o número e a linha dos bytes); `SMOOTH_FRAME` (100 ms entre quadros da barra suave); `layout(kind, w, h)` (os retângulos de cada tela, do CSS do protótipo, 1 em =
   16 px a 640x480, o bloco centrado); `indet_segment` e `indet_phase` (o trecho da barra
   indeterminada, 1,6 s); `power_mask` (o símbolo de energia); `Colors` (as cores da tela, que o
   `lume-ui` grava em `ROMS/system/lume/screen-colors` ao trocar de tema) e `GameInfo` (nome,
@@ -1633,7 +1638,11 @@ feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
   inotify `fsck`, `trim`, `index`, `push` e `migrate` na pasta do progresso; a tela cobre o
   launcher e ele não aceita botão até a tarefa acabar ou o processo dela sumir), a atualização das
   listas (uma etapa por pasta de console) e o último quadro antes de sair (o jogo abrindo; desligar
-  ou reiniciar). No primeiro quadro o `lume-ui` termina a tarefa `exit` (`done`).
+  ou reiniciar). No primeiro quadro o `lume-ui` termina a tarefa `exit` (`done`). Barra suave
+  (16.7): enquanto a etapa corre, o laço acorda a cada 100 ms e só pede um quadro quando o
+  preenchimento andou um milésimo; cada pasta das listas é uma etapa que começa quando chega. Tarefa
+  que termina `done` (e as listas prontas) fica um quadro com a barra cheia e sai no tique
+  seguinte; `fail`, ou o processo que sumiu, sai na hora.
 - **`lume-menu --loading load|exit|power [--over PID] [--reboot]`** (`src/loading.rs` pinta em
   software; `src/holder.rs` segura a tela): as telas entre dois programas, onde o `lume-ui` não
   roda. O `lume-ui` o inicia sobre si mesmo antes de sair para um jogo (`load`) ou para desligar
@@ -1642,9 +1651,15 @@ feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
   mestre de quem tem a tela (`pidfd_getfd`, como o menu do Lume) ou, com a tela apagada, como o
   mestre, largando o mestre em seguida; o framebuffer é dele, então fica na tela depois que o
   programa anterior sai, e ele sai quando outro programa põe a própria imagem (o primeiro quadro
-  do jogo, o do launcher). Uma etapa nova é desenhada no mesmo buffer, só a faixa da barra; entre
-  uma e outra o processo dorme no inotify da pasta do progresso e olha a tela a cada 100 ms (um
-  ioctl). Limites: 75 s (`load`), 45 s (`exit`), nenhum (`power`).
+  do jogo, o do launcher). Uma etapa nova é desenhada no mesmo buffer, só a faixa da barra e das
+  linhas dela; entre uma e outra o processo dorme no inotify da pasta do progresso e olha a tela a
+  cada 100 ms (um ioctl). Barra suave (16.7): a cada volta (100 ms, no máximo 10 quadros por
+  segundo) ele redesenha **só as linhas de pixel da barra** (`paint_fill`), e só quando o
+  preenchimento andou um quarto de pixel ou mais; os textos não mudam. A tela de desligar copia o
+  mesmo pedaço para o fbdev (`mirror_fbdev` com as linhas da barra), então o fbdev guarda sempre a
+  última imagem; a `session` escreve `progress_end power done` depois de soltar a `ROMS`, e a
+  última imagem do desligar é a barra cheia. Em `done` a barra cheia é desenhada uma vez e nada
+  mais anda. Limites: 75 s (`load`), 45 s (`exit`), nenhum (`power`).
 
 A tela 1 (início do sistema) é o splash da tarefa 11.2: ela usa os mesmos `layout(Kind::Boot)`,
 `lines` e `BootTracker`, e o pintor `lume_menu::loading::paint` com `Screen::Boot` (ou o do
