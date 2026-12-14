@@ -179,7 +179,7 @@ Janelas de aparelho:
   - FXAA e outros shaders ficam para a sessão dos shaders (P-89: no GA36 o `lima` não aguentou nem o shader do GBA).
 
   Verificação: o usuário olha o Doom com o bilinear e aprova ou recusa. **Aprovado em 2026-12-14** no GA36, build `20261214-104930`: "está ótimo o doom".
-- [ ] 4.8 Um core só na imagem (pedido do usuário, 2026-12-14: "eu quero apenas 1 core no console, o melhor dos 3"; "se no GA36 funcionar, no R36S também vai com folga").
+- [x] 4.8 Um core só na imagem (pedido do usuário, 2026-12-14: "eu quero apenas 1 core no console, o melhor dos 3"; "se no GA36 funcionar, no R36S também vai com folga").
   - A/B no GA36: `tests/device/tuning/doom-cores.toml`, com o `prboom_lume` (padrão) contra o `prboom` e o `prboom_lto_lume`. O LTO não está na imagem: o `.so` r6 foi copiado para a camada em RAM do GA36, com o sha256 conferido. São 4 jogos, A, B, A, 30 s de aquecimento e 60 s de medida.
   - **Resultado (GA36, boot 373, 27 min, `docs/tuning/ga36.md`).** Os três rodam na velocidade cheia nos 4 jogos (99,7 a 100,4%), então decide o clock médio:
     - jogo #1: `prboom_lume` 1042/1042 MHz, `prboom` 1020, **LTO 948**;
@@ -196,7 +196,7 @@ Janelas de aparelho:
     - #4: sem ganho acima do ruído.
 
     O Doom fica com o áudio padrão. As falhas dos jogos #2 e #3 aparecem igual nos dois modos: vêm da CPU perto do teto de 1200 MHz.
-  - GA36, build `20261214-104930`, boot 374: o `open-close-doom` passou em todos os passos. O único `.so` do Doom no console é o `prboom_lto_lume`. O remap de dois analógicos carregou (mesmo nome de core `PrBoom`), e não houve evento de lentidão. Falta o R36S.
+  - GA36, build `20261214-104930`, boot 374: o `open-close-doom` passou em todos os passos. O único `.so` do Doom no console é o `prboom_lto_lume`. O remap de dois analógicos carregou (mesmo nome de core `PrBoom`), e não houve evento de lentidão. **R36S, build `20261214-121406`, boot 380: o `open-close-doom` passou nos 10 passos**, com o mesmo remap e sem evento de lentidão. As duas provas estão feitas; falta só a 4.3 no R36S, o teste de jogo do usuário.
 
   Verificação: o relatório do A/B, o build e a abertura do Doom nos dois consoles com o core que ficou.
 
