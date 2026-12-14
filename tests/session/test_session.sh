@@ -246,6 +246,7 @@ run_power() {  # $1: exit code of the frontend -> $CALLS with "progress <step> <
 		uptime_cs() { LUME_UP=777; }
 		kmsg() { echo "$*" >> "$W/kmsg"; }
 		sync() { echo sync >> "$CALLS"; }
+		sleep() { echo "sleep $*" >> "$CALLS"; }
 		mountpoint() { echo "mountpoint $*" >> "$CALLS"; }
 		mount() { echo "mount $*" >> "$CALLS"; }
 		# lib.sh's progress, recording each call among the others
@@ -263,12 +264,14 @@ run_power() {  # $1: exit code of the frontend -> $CALLS with "progress <step> <
 }
 run_power 0
 check "power progress: closing, writing, unmounting around the clean steps" \
-	'[ "$(calls)" = "progress 1 off1|progress 2 off1|persist flush|lume-clock save|sync|progress 3 off1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|poweroff|" ]'
+	'[ "$(calls)" = "progress 1 off1|progress 2 off1|persist flush|lume-clock save|sync|progress 3 off1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|sleep 0.3|poweroff|" ]'
+check "power off: after done, the bar's last run (0.25 s) and a panel frame, 0.3 s at most (16.9)" \
+	'grep -A4 "^	progress_end power done$" $S | grep -qx "	sleep 0.3"'
 check "power progress: the last step on file, done (the full bar, 16.7), with the fake clock" \
 	'[ "$(tr "\n" " " < "$W/progress/power")" = "v=1 state=done bar=steps step=3 total=3 text=ld_p3 title=off1 t=777 pid=$(sed -n "s/^pid=//p" "$W/progress/power") " ]'
 run_power 66
 check "reboot progress: the title is reboot1" \
-	'[ "$(calls)" = "progress 1 reboot1|progress 2 reboot1|persist flush|lume-clock save|sync|progress 3 reboot1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|reboot|" ]'
+	'[ "$(calls)" = "progress 1 reboot1|progress 2 reboot1|persist flush|lume-clock save|sync|progress 3 reboot1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|sleep 0.3|reboot|" ]'
 check "session: the progress folder rides on the existing mkdir and chown" \
 	'grep -qx "mkdir -p /run/user/1000 \"\$PROGRESS_DIR\"" $S && grep -qx "chown game:game /run/user/1000 \"\$PROGRESS_DIR\"" $S'
 # no new process before the frontend: the lines that run before the loop, frozen

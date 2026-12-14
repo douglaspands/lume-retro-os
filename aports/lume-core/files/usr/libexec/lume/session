@@ -189,6 +189,10 @@ end_clean() {
 	# the steps are over (16.7): the screen draws the full bar, its last picture (the smooth
 	# bar never fills a step that still runs)
 	progress_end power done
+	# the screen leaves only with the bar full (16.9): lume-menu runs it to full in 0.25 s from
+	# this write and keeps it a panel frame; the power off waits that long, no more (lume-core
+	# loading.rs FINISH_WAIT)
+	sleep 0.3
 }
 
 # Exit 0 of the frontend, or the power button held (SIGUSR1, $closed_by): power off.
