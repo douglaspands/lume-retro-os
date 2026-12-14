@@ -28,7 +28,7 @@ SOURCES = (APORT / "lume-splash.c", APORT / "splash-assets.h")
 BTN_TR2, EV_KEY = 0x139, 1
 BG, FG, MUTED, ACCENT = 0x14161A, 0xF0F0F0, 0x9AA0AA, 0x4CC2FF
 CMDLINE = ("root=PARTUUID=4c554d32-01 rootwait console=ttyS1,115200 loglevel=6 printk.devkmsg=on "
-           "fbcon=font:SUN12x22 vt.global_cursor_default=0\n")
+           "fbcon=font:VGA8x16 vt.global_cursor_default=0\n")
 FBDEV_ID, LAUNCHER_ID = 41, 57
 
 _BUILD = """

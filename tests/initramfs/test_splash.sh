@@ -85,6 +85,12 @@ check "the runlevel reaches openrc" 'grep -q "(armv7l) \[sysinit\]" "$D/ttyS1"'
 check "tty1: every line" '[ "$(grep -c "" "$D/tty1")" = 5 ] && grep -q "Starting frontend" "$D/tty1"'
 check "tty1: the failure highlighted white on red" 'grep -q "$(printf "\033")\[1;37;41m \* ERROR: lume-savesync failed to start$(printf "\033")\[K" "$D/tty1"'
 check "kernel log: the failed service, level 3" '[ "$(cat "$D/kmsg")" = "<3>lume: ERROR: lume-savesync failed to start" ]'
+# 16.8: the tty1 copy gets OpenRC's colors back (the pipe has none); the serial stays plain
+E=$(printf "\033")
+check "tty1: the bullet green and [ ok ] blue and green" 'grep -qF " ${E}[1;32m*${E}[0m Starting lume-persist ... ${E}[1;34m[ ${E}[1;32mok${E}[1;34m ]${E}[0m" "$D/tty1"'
+check "tty1: [ !! ] blue and red" 'grep -qF "${E}[1;34m[ ${E}[1;31m!!${E}[1;34m ]${E}[0m" "$D/tty1"'
+check "tty1: the OpenRC banner without colors" 'grep -qx "   OpenRC 0.55.1 is starting up Linux 6.12.20 (armv7l) \[sysinit\]" "$D/tty1"'
+check "serial: no color codes" '! grep -q "$E" "$D/ttyS1"'
 check "nothing on /dev/console with a serial" '[ ! -s "$W/stdout" ]'
 sed -i '/ERROR/d; /!!/d' "$W/openrc"
 runtee "$W/serial-tty"

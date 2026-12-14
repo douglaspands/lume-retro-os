@@ -86,7 +86,8 @@ def test_kernel_cmdline_and_boot_options():
     assert f"console={tty},{baud}" in cmdline.split()
     assert not re.search(r"console=tty\d", cmdline)
     assert "loglevel=6" in cmdline.split() and "quiet" not in cmdline
-    assert "fbcon=font:SUN12x22" in cmdline.split() and "vt.global_cursor_default=0" in cmdline.split()
+    # 16.8 (the user, 2026-12-14): the small VGA 8x16 of before, not the 12x22 of 11.2
+    assert "fbcon=font:VGA8x16" in cmdline.split() and "vt.global_cursor_default=0" in cmdline.split()
     for opt in ("CONFIG_FONTS", "CONFIG_FONT_SUN12x22", "CONFIG_FONT_8x16"):
         assert _options(FRAGMENT).get(opt) == "y", opt
     # the same command line on both consoles but for the serial
