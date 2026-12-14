@@ -80,6 +80,7 @@ menu do sistema da `device-fixes` já mesclado.
 | 16.6 | 5.3, 11.2, 16.4 | — | AG | opus | 4 | J1, J2 |
 | 16.7 | 16.6 | CPU | AG | opus | 5 | J1, J2 |
 | 16.8 | 11.2 | CPU | PR | opus | 5 | J1, J2 |
+| 16.9 | 16.7 | CPU | AG | opus | 6 | J1, J2 |
 | 15.9 | — | — | AG | opus | 2 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 7.3, 7.4, 8.2, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
@@ -232,6 +233,13 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
   - 16.7a (d7fee9b a 3568b98): `expect=`, `ease`, `fill_at` e `steptimes`. Os tempos aprendidos ficam em `ROMS/system/lume/step-times`, sem nome de jogo. Aprendem o `lume-run`, o launcher e o desligar; a etapa 3 do desligar nunca é medida, porque o cartão já está só leitura.
   - 16.7b (7c1a746 a 2d62273): `loading::lines` com o avanço suave e `fraction()` removido. O `lume-menu` redesenha só as linhas da barra a até 10 quadros por segundo. O `lume-ui` faz o mesmo e mostra um quadro de barra cheia no fim. O desligar agora termina `done`, para a última imagem ter a barra cheia. Os testes de pixel e de régua do `lume-menu` pulam sem a Roboto. Com ela em `cache/tmp/fonts`, tirada do `font-roboto` do contêiner do build, passaram os 52.
   - 16.7c (1aaa3e9 a 3e3344e): o `lume-splash` desenha o avanço suave a até 10 quadros por segundo, só as colunas que mudam. Ele lê os tempos aprendidos do cartão antes da etapa 3, porque depois o cartão sai do alcance dele. O launcher aprende os quatro tempos do boot no seu primeiro quadro, uma vez por boot, nunca num boot com R2, erro ou shell de emergência. No GA36, `dmesg_restrict=0` e o `/dev/kmsg` é legível por todos, então o usuário `game` lê o log.
+- [ ] 16.9 A tela de carregamento só sai com a barra cheia (pedido do usuário, 2026-12-14, visto no GA36 com a 16.7: "está mudando de tela sem a barra estar completa do splash").
+  - Quando a espera termina, a barra corre do ponto em que está até o fim em **0,25 s** (decisão do usuário), e só então a próxima tela aparece.
+  - Vale para o boot: o splash entrega ao launcher, e o primeiro quadro do launcher espera a barra cheia.
+  - Vale também para abrir jogo, fechar jogo, desligar e as esperas do launcher.
+  - Custo: 0,25 s a mais em cada troca, aceito pelo usuário.
+
+  Execução: subagente `opus` (aprovado em 2026-12-14). Verificação: testes da animação final e da ordem (nada da próxima tela antes da barra cheia); no aparelho, o usuário vê o boot, abrir e fechar jogo e desligar terminarem com a barra cheia.
 - [ ] 16.8 Fonte e cores do console pelo R2 (pedido do usuário, 2026-12-14; **revê a fonte 12x22 aprovada na 11.1**). O console do R2 usa a SUN12x22 (`fbcon=font:SUN12x22` na linha do kernel desde a 11.2). Antes, ele usava a fonte padrão VGA 8x16, menor, e o OpenRC escrevia colorido. Pedido: voltar à fonte menor e às cores.
   - A linha do kernel dos dois consoles volta à VGA 8x16 (80x30 a 640x480).
   - O texto do OpenRC que o `rc-tee` guarda no tty1 mantém as cores (os códigos ANSI), como antes da 11.2.
