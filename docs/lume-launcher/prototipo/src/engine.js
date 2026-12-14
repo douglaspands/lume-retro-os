@@ -132,7 +132,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -779,7 +779,7 @@
   }
 
   /* ------------------------------------------------------------ Configurações */
-  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'system', 'card', 'gamesRow'); a.push('adv'); return a; };   // 8.1: Modo avançado last   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
+  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'energy', 'system', 'card', 'gamesRow'); a.push('adv'); return a; };   // 8.1: Modo avançado last   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
   const tn = id => { const k = 'th_' + id, v = t(k); return v === k ? ((themes.list().find(x => x.id === id) || {}).name || id) : v; };   // nome do tema no idioma atual
   const bar = v => `<div class="bar"><i style="width:${v}%"></i></div>`;
   function openSettings() { S.si = 0; S.sub = null; show('set'); renderSettings(); }
@@ -797,9 +797,9 @@
     $('#s-set .ghead').innerHTML = `${CLK_B}<span>${t('set')}</span>${CLK_C}<span class="r">${CLK_A}<span class="batt"></span></span>`;
     $('#s-set .slist').innerHTML = keys.map((k, i) => `<div class="sitem${i === S.si ? ' sel' : ''}">${t(k)}</div>`).join('');
     $('#s-set .spanel').innerHTML = S.sub ? subPanel() : panel(keys[S.si]);
-    const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri', 'adv'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite'].includes(cur);
+    const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri', 'adv'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite', 'energy'].includes(cur);
     hints($('#s-set .hints'), withFn(S.sub && S.sub.k === 'wifi' ? wf().hints() : S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
-      : S.sub && S.sub.k === 'lite' ? [['▲▼', t('move')], ['◀▶', t('adj').replace('◀ ▶ ', '')], ['B', t('back')]]
+      : S.sub && (S.sub.k === 'lite' || S.sub.k === 'energy') ? [['▲▼', t('move')], ['◀▶', t('adj').replace('◀ ▶ ', '')], ['B', t('back')]]
       : S.sub ? [['▲▼', t('move')], ['A', t('sel')], ['B', t('back')]]
       : [['▲▼', t('move')], ...(adj ? [['◀▶', t('adj').replace('◀ ▶ ', '')]] : []), ...(act ? [['A', t('openf')]] : []), ['B', t('back')]]));
     status();
@@ -811,6 +811,7 @@
     if (k === 'lang') return pick(t('lang'), LANGS.map(l => l[0]), P.lang, c => LANGS.find(l => l[0] === c)[1]);
     if (k === 'theme') return pick(t('theme'), themes.list().map(x => x.id), env.theme, tn);
     if (k === 'lite') return telaPanel(-1);
+    if (k === 'energy') return energyPanel(-1);
     if (k === 'settime') return timePanel(-1);
     if (k === 'vol') return `<h3>${t('vol')}</h3><div class="big">${P.vol}%</div>${bar(P.vol)}<p class="note">${t('adj')}</p>`;
     if (k === 'bri') return briPanel(-1);
@@ -834,8 +835,29 @@
     if (j === 0) { env.lite = !env.lite; save('lite', env.lite); applyTheme(); }   // applyTheme sets the class and redraws
     else { CLK.on = !CLK.on; save('clkon', CLK.on); $('#clkpos').value = CLK.on ? CLK.pos : 'off'; }
   }
+  /* battery-tracking 6.4 (D9, P-125, P-85): "Energia" panel with the charge protection (on/off + level 80/85/90) and the
+     automatic power off at critical battery. Factory: protection on at 80, power off off. The level row exists only
+     while the protection is on. Simulated: on the device these are the `charge` and `battery shutdown=` lines of power.conf. */
+  const ENERGY = { prot: load('eprot', true), lvl: load('elvl', 80), crit: load('ecrit', false) };
+  const ENERGY_LEVELS = [80, 85, 90];
+  const energyRows = () => ['prot'].concat(ENERGY.prot ? ['level'] : [], ['crit']);
+  function energyPanel(i) {
+    const rows = energyRows();
+    const val = k => k === 'level' ? ENERGY.lvl + ' %' : t((k === 'prot' ? ENERGY.prot : ENERGY.crit) ? 'on' : 'off');
+    const lbl = { prot: 'bprot', level: 'blevel', crit: 'bcrit' };
+    const cur = rows[Math.max(i, 0)];
+    return `<h3>${t('energy')}</h3>` + rows.map((k, j) => `<div class="row act${j === i ? ' sel' : ''}"><span>${t(lbl[k])}</span><span class="st">${val(k)}</span></div>`).join('') +
+      `<p class="note">${t(cur === 'crit' ? 'bcritNote' : 'bprotNote')}</p>`;
+  }
+  function energyAdjust(j, dir) {                      // A and ▶ go forward, ◀ goes back (only the level has more than two values)
+    const k = energyRows()[j];
+    if (k === 'prot') { ENERGY.prot = !ENERGY.prot; save('eprot', ENERGY.prot); }
+    else if (k === 'crit') { ENERGY.crit = !ENERGY.crit; save('ecrit', ENERGY.crit); }
+    else { const n = ENERGY_LEVELS.length; ENERGY.lvl = ENERGY_LEVELS[(ENERGY_LEVELS.indexOf(ENERGY.lvl) + dir + n) % n]; save('elvl', ENERGY.lvl); }
+  }
   function subPanel() {
     const k = S.sub.k, i = S.sub.i;
+    if (k === 'energy') return energyPanel(i);
     if (k === 'card') return cardPanel(i);
     if (k === 'lite') return telaPanel(i);
     if (k === 'bri') return briPanel(i);
@@ -910,8 +932,9 @@
       if (S.sub.k === 'bt') { if (BT.key(k) === 'exit') S.sub = null; renderSettings(); return; }   // 7.1: the panel handles its own keys
       if (S.sub.k === 'settime') { timeKey(k); renderSettings(); return; }
       if (S.sub.k === 'wifi') { if (wf().key(k) === 'exit') { wf().leave(); S.sub = null; } renderSettings(); return; }
-      const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? [0] : S.sub.k === 'bri' ? [0] : S.sub.k === 'lite' ? TELA : null;
+      const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? [0] : S.sub.k === 'bri' ? [0] : S.sub.k === 'lite' ? TELA : S.sub.k === 'energy' ? energyRows() : null;
       if (k === 'B') { S.sub = null; stopSys(); }
+      else if (S.sub.k === 'energy' && (k === 'A' || k === 'L' || k === 'R')) { energyAdjust(S.sub.i, k === 'L' ? -1 : 1); S.sub.i = Math.min(S.sub.i, energyRows().length - 1); }
       else if (S.sub.k === 'lite' && (k === 'A' || k === 'L' || k === 'R')) { telaToggle(S.sub.i); if (S.sub.i === 0) return; }   // 15.6
       else if (k === 'A' && S.sub.k === 'card') { trimNow(); return; }   // 15.3: the one action, with its confirmation
       else if (k === 'A' && S.sub.k === 'bri') { askReset(); return; }
@@ -925,13 +948,13 @@
     if (k === 'U') S.si = (S.si + keys.length - 1) % keys.length;
     else if (k === 'D') S.si = (S.si + 1) % keys.length;
     else if (k === 'L') { adjust(keys[S.si], -1); return; }
-    else if (k === 'R' && (keys[S.si] === 'card' || keys[S.si] === 'lite')) S.sub = { k: keys[S.si], i: 0 };   // ▶ passes to the panel column, as in the list today
+    else if (k === 'R' && (keys[S.si] === 'card' || keys[S.si] === 'lite' || keys[S.si] === 'energy')) S.sub = { k: keys[S.si], i: 0 };   // ▶ passes to the panel column, as in the list today
     else if (k === 'R' && keys[S.si] === 'settime') openTime();
     else if (k === 'R') { adjust(keys[S.si], 1); return; }
     else if (k === 'A') {
       const key = keys[S.si];
       if (key === 'wifi') { if (wf().open()) S.sub = { k: key, i: 0 }; }
-      else if (key === 'bt' || key === 'card' || key === 'bri' || key === 'lite') S.sub = { k: key, i: 0 };
+      else if (key === 'bt' || key === 'card' || key === 'bri' || key === 'lite' || key === 'energy') S.sub = { k: key, i: 0 };
       else if (key === 'settime') openTime();
       else if (key === 'gamesRow') { toast(t('refreshed')); return; }   // "Atualizar listas": a panel action that A runs
       else if (key === 'system') return;                  // sem submenu: as estatísticas já estão no painel
@@ -1063,7 +1086,11 @@
     else if (n === 'lista') openGames();                                   // psp-n64-portmaster 2.8: the game list of the Dock focus (&dock=<id>)
     else if (n === 'clock') go('lite', { i: 1 });                          // Settings, "Tela" > "Mostrar relógio" (15.6)
     else if (n === 'clock-never') { CLK.set = false; $('#tnever').checked = true; go('lite', { i: 1 }); }
-    else if (n === 'tela') go('lite');                                     // 15.6: the "Tela" panel previewed from the list
+    else if (n === 'energia' || n === 'energia-prot' || n === 'energia-crit' || n === 'energia-off') {   // battery-tracking 6.4: Energy panel states
+      if (n === 'energia-off') ENERGY.prot = false; else { ENERGY.prot = true; ENERGY.lvl = n === 'energia-prot' ? 85 : 80; }   // review only, not saved
+      ENERGY.crit = n === 'energia-crit'; go('energy', n === 'energia' ? null : { i: n === 'energia-crit' ? energyRows().length - 1 : 0 });
+    }
+    else if (n === 'tela') go('lite');                                    // 15.6: the "Tela" panel previewed from the list
     else if (n === 'time') go('settime');                                  // "Acertar a hora", preview
     else if (n === 'time-set') { go('settime'); openTime(); renderSettings(); }
     else if (n === 'time-confirm') { go('settime'); openTime(); S.sub.f = 4; S.sub.v.mi = (S.sub.v.mi + 7) % 60; timeKey('A'); }

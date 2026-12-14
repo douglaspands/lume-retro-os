@@ -1121,4 +1121,67 @@ Pontos para a revisão:
 | Aprovação do usuário no navegador a 640x480 | **aprovado em 2026-12-02** (cores como propostas: o N64 com o vermelho do NES e do GB, o PSP com o azul do PS1) |
 | :--- | :--- |
 
+## Energia nas Configurações: proteção da bateria e desligamento crítico (change `battery-tracking`, tarefa 6.4; D9, P-125, P-85)
+
+Pedido do usuário (2026-12-14): na tela de Energia (P-85), duas opções, com texto en, pt e es. Protótipo antes do código Rust, medido a 640x480.
+
+**Onde fica: um item novo "Energia" na lista das Configurações**, entre "Brilho" e "Sistema". As Configurações do protótipo não têm grupos (é uma lista plana de itens, cada um com o seu painel à direita), então um grupo novo não existe como componente; os dois itens existentes que mais se parecem (Brilho e Tela) tratam de outra coisa. O painel é o mesmo componente do "Tela" (15.6): linhas com a chave à direita (`row act`, valor em `muted`), ◀▶ ou A mudam a linha com o foco, ▲▼ movem, B volta; a nota no pé explica a linha em foco. Serve de casa para a P-85 (perfis de energia) sem mudar a estrutura.
+
+Linhas do painel (de fábrica: proteção ligada em 80 %, desligar com bateria crítica desligado):
+
+| Linha | Valores | Observação |
+| :--- | :--- | :--- |
+| Proteção da bateria / Battery protection / Protección de la batería | Ligado, Desligado | ligada de fábrica |
+| Parar a carga em / Stop charging at / Detener la carga en | 80 %, 85 %, 90 % | só existe com a proteção ligada (some quando desligada); ◀▶ e A giram os três valores |
+| Desligar com bateria crítica / Power off at critical battery / Apagar con batería crítica | Ligado, Desligado | desligado de fábrica |
+
+Notas (uma só, a da linha em foco; as duas primeiras linhas usam a da proteção):
+- pt: "A carga para no nível escolhido com o console ligado, e o carregador para um pouco antes do cheio com ele desligado. Desligada, carrega até 100%." / "Desligado: o console segue até a bateria cortar, e o aviso de bateria baixa continua."
+- en e es: no bloco `bprotNote` e `bcritNote` do `src/i18n.js`.
+
+Sem confirmação ao mudar: as duas opções são reversíveis e valem na hora (no aparelho, o `lume-power` lê o `power.conf`). Rodapé de dicas como o do "Tela": "▲▼ Navegar, ◀▶ para ajustar, B Voltar" (B à esquerda, na ordem Nintendo; a lista traz "A Abrir").
+
+**Mudança compartilhada, achada pela régua:** com o item novo, a lista tem 13 itens e passou de 389 px de altura para 405 (o "Modo avançado" ficaria cortado no pé). O espaçamento vertical dos itens da lista (`.sitem`) passou de `.2em` para `.1em` (itens de 29,7 para 26,3 px, passo de 31,3 para 27,9 px). Isso muda um pouco todas as telas das Configurações; as telas aprovadas antes não mudam de conteúdo. Alternativa, se o usuário preferir a lista como era: manter o espaçamento e rolar a lista (só com mais de 12 itens).
+
+### Como abrir (servir a pasta `prototipo/` por HTTP, ou abrir o arquivo)
+
+| Estado | URL |
+| :--- | :--- |
+| Painel visto da lista (proteção ligada, 80 %) | `index.html?res=640x480&tema=lume&idioma=pt-BR&hora=14:35&tela=energia` |
+| Dentro do painel, foco na proteção (85 %) | `...&tela=energia-prot` |
+| Dentro do painel, foco em "Desligar com bateria crítica" (ligado) | `...&tela=energia-crit` |
+| Proteção desligada (a linha do nível some) | `...&tela=energia-off` |
+| Outros temas | `tema=lume-marcas`, `tema=material-escuro`, `tema=material-claro` |
+| Outros idiomas | `idioma=en`, `idioma=es` |
+
+Os estados do `tela=` não gravam nada; pelo teclado, o valor escolhido fica no `localStorage` (`lume.eprot`, `lume.elvl`, `lume.ecrit`).
+
+### Régua a 640x480
+
+Medido no protótipo a 640x480, escala 1:1 (janela de 672 x 630; escala medida = 1 em todas as telas), em 2026-12-14, pelos retângulos do DOM (`getBoundingClientRect` relativo ao `#stage`, dividido pela escala; origem no canto superior esquerdo; 1em = 16 px). Navegador: Google Chrome headless pelo protocolo de depuração, script de apoio fora do git. Conferido em **60 telas**: 4 temas (Lume, Lume Marcas, Material escuro e claro) × 3 idiomas × 5 estados (lista com "Energia" em foco, `energia`, `energia-prot`, `energia-crit`, `energia-off`). Nenhum erro de script, nada fora dos 640 x 480, nenhum texto cortado, nenhuma linha quebrada em duas (o espanhol, o mais longo, cabe em uma linha), nenhuma sobreposição, a lista inteira visível. **Os quatro temas e os três idiomas dão os mesmos retângulos** (só as cores e o texto mudam; a nota varia de 38 a 76 px de altura conforme o idioma).
+
+| Elemento | x | y | largura | altura | Fonte |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Lista das Configurações (13 itens) | 16 | 44,1 | 255,4 | 389 | último item ("Modo avançado") em y 379,4, termina em 405,7 |
+| Item "Energia" na lista | 16 | 267,6 | 255,4 | 26,3 | 16,8 px; passo 27,9 |
+| Painel | 284,2 | 44,1 | 339,8 | 389 | `panel-bg`; título "Energia" em y 53,7 (311,1 x 22,1), 19,2 px |
+| Linha "Proteção da bateria" | 298,5 | 81,6 | 311,1 | 25,8 | 16 px; valor à direita em `muted` |
+| Linha "Parar a carga em" | 298,5 | 109,8 | 311,1 | 25,8 | 16 px; passo 28,2 |
+| Linha "Desligar com bateria crítica" | 298,5 | 138 | 311,1 | 25,8 | 16 px; com a proteção desligada sobe para y 109,8 |
+| Nota abaixo das 3 linhas | 298,5 | 171 | 311,1 | 76 | 14,4 px `muted`; a da proteção tem 4 linhas (pt, en, es); a de "Desligar com bateria crítica" tem 2 (38, pt) ou 3 (57, es) |
+| Nota com a proteção desligada (2 linhas no painel) | 298,5 | 142,8 | 311,1 | 76 | sobe 28,2 px, junto com a linha que some |
+| Rodapé de dicas | 0 | 439,6 | 640 | 40,4 | "▲▼ Navegar", "◀▶ para ajustar", "B Voltar" |
+
+Pior caso do espanhol: "Protección de la batería" + "Desactivado" e "Apagar con batería crítica" + "Desactivado" cabem em uma linha de 311,1 px.
+
+### Perguntas para o usuário
+
+1. **Lista mais compacta ou rolagem?** Recomendo a lista mais compacta (itens de 26,3 px): mantém tudo visível e é um ajuste de CSS; a rolagem só faz sentido se vierem mais itens.
+2. **A linha do nível some com a proteção desligada** (como está) ou fica visível e apagada? Recomendo **some**: menos ruído e o texto da nota já diz que desligada carrega até 100 %.
+3. **Nome do item na lista:** "Energia" (como está), que já serve à P-85, ou "Bateria"? Recomendo **Energia**.
+4. **Desligar com bateria crítica pede confirmação ao ligar?** Hoje não pede (reversível e sem risco para o cartão, a trava do boot continua). Recomendo **sem confirmação**.
+
+| Aprovação do usuário | **pendente** |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)

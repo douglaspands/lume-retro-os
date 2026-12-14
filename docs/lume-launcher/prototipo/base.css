@@ -142,7 +142,7 @@ body { background: #0b0b0f; color: #ddd; font-family: system-ui, sans-serif; dis
 #s-set .ghead .r { font-size: calc(var(--fs-s) / 1.4); }
 .settings { display: flex; flex: 1; gap: .8em; padding: .1em 1em .4em; min-height: 0; }
 .slist { width: 42%; display: flex; flex-direction: column; gap: .1em; overflow: hidden; }
-.sitem { padding: .2em .8em; border-radius: var(--radius-item); font-size: 1.05em; display: flex; align-items: center; white-space: nowrap; }
+.sitem { padding: .1em .8em;   /* battery-tracking 6.4: .2em -> .1em so the 13 items (with Energia) fit the list without a cut */ border-radius: var(--radius-item); font-size: 1.05em; display: flex; align-items: center; white-space: nowrap; }
 .spanel { flex: 1; min-width: 0; background: var(--panel-bg); border: var(--panel-border); border-radius: var(--radius-panel); padding: .6em .9em; overflow: hidden; font-size: 1em; backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
 .spanel h3 { font-size: 1.2em; font-weight: 600; line-height: 1.15; margin-bottom: .3em; }
 .spanel .muted { color: var(--muted); }
