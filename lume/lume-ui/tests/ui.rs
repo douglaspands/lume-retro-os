@@ -2858,6 +2858,101 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     assert_eq!(a.panel_rows(SetRow::Energy).len(), 2);
 }
 
+/// The "Overclock" line of the Energy panel (overclock-and-factory-settings 2.6): the last line,
+/// only on a console with a factory point (`overclock_points`), its value from `power.state`;
+/// A and the arrows write one `overclock on|off` line and one `reload`, with no confirmation.
+#[test]
+fn energy_panel_overclock_line() {
+    let c = card("energy-oc", 1, false);
+    let (fifo, mut rd) = power_fifo(&c);
+    let state = c.root.join("power.state");
+    let conf = c.root.join("storage/system/lume/power.conf");
+    let base = "battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\n";
+    let mut a = app(&c, FakeSystem::default());
+    a.power_fifo = fifo;
+    a.power_state = state.clone();
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    let at = a.set_rows().iter().position(|r| *r == SetRow::Energy).expect("the Energy item");
+    a.settings_focus = at - 1;
+
+    // a console without a point (the vm): no line, no write
+    fs::write(&state, base).unwrap();
+    press(&mut a, Action::Down);
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 3, "no overclock point: the line hides");
+    assert!(!a.energy.lines().contains(&lume_ui::app::EnergyLine::Overclock));
+
+    // the R36S's GPU point, the mode off: the line is the fourth, after the power off
+    fs::write(&state, format!("{base}overclock default off\noverclock_points gpu=520000000\n")).unwrap();
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Up);
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 4, "protection, level, power off, overclock");
+    assert_eq!(a.energy.lines().last(), Some(&lume_ui::app::EnergyLine::Overclock));
+    assert!(!a.energy.overclock);
+    press(&mut a, Action::Right);
+    assert_eq!(a.panel_focus, Some(0));
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    assert_eq!(a.panel_focus, Some(3));
+    let _ = drain(&mut rd);
+    // A turns it on: the card's file, one reload, no dialog
+    press(&mut a, Action::A);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), "overclock on\n");
+    assert_eq!(drain(&mut rd), "reload\n");
+    assert!(a.energy.overclock && a.screen == Screen::Settings, "no dialog: the screen is still the Settings");
+    // the arrows turn it off and on again
+    press(&mut a, Action::Left);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), "overclock off\n");
+    press(&mut a, Action::Right);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), "overclock on\n");
+    assert_eq!(drain(&mut rd), "reload\nreload\n");
+    assert_eq!(a.panel_focus, Some(3), "the focus stays on its line");
+
+    // the value comes from the published state: on, with the CPU point of the GA36
+    press(&mut a, Action::B);
+    fs::write(&state, format!("{base}overclock card on\noverclock_points cpu=1344000\n")).unwrap();
+    a.read_energy();
+    assert!(a.energy.overclock && a.energy.oc_point);
+
+    // the three languages: the label, the note of the focused line, nothing cut; with the
+    // image's Roboto the label and the longest value (es "Desactivado") fit one line of the
+    // panel (the prototype's row is 311.1 px wide)
+    let mut roboto = lume_ui::font::Font::bundled();
+    let texts = |lang: &str| lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    for (lang, label, off, note) in [
+        ("en", "Overclock", "Off", "More performance in games, more heat and less battery."),
+        ("pt", "Overclock", "Desligado", "Mais desempenho nos jogos, mais calor e menos bateria."),
+        ("es", "Overclock", "Desactivado", "Más rendimiento en los juegos, más calor y menos batería."),
+    ] {
+        let tx = texts(lang);
+        assert_eq!(tx.get("oclock"), label);
+        assert_eq!(tx.get("oclock_note"), note, "{lang}");
+        assert_eq!(tx.get("off"), off, "{lang}");
+        a.settings.language = lang.into();
+        a.texts = tx;
+        a.energy.overclock = false;
+        a.panel_focus = Some(3);
+        let mut canvas = FakeCanvas::new(640, 480);
+        a.draw(&mut canvas);
+        assert!(canvas.has_text(label) && canvas.has_text(off), "{lang}: {:?}", canvas.texts);
+        // the stand-in's 0.55 em a character is wider than Roboto (the older "Desligamento
+        // automático" line is cut by it), so the new line alone is checked without the font
+        assert!(!canvas.clipped.iter().any(|t| t.contains("Overclock") || t.contains(note)), "cut in {lang}: {:?}", canvas.clipped);
+        if let Some(f) = roboto.as_mut() {
+            let (w_label, w_off) = (f.width(label, 16.8), f.width(off, 16.8));
+            eprintln!("overclock row {lang}: label {w_label} px + value {w_off} px = {} px of 311", w_label + w_off);
+            assert!(w_label + w_off < 311, "{lang}: {w_label} + {w_off}");
+            for f in [None, Some(0), Some(1), Some(2), Some(3)] {
+                a.panel_focus = f;
+                let mut canvas = FakeCanvas::new(640, 480);
+                a.draw(&mut canvas);
+                assert!(canvas.clipped.is_empty(), "cut in {lang} at {f:?}: {:?}", canvas.clipped);
+            }
+        }
+    }
+}
+
 #[test]
 fn idle_dims_without_saving_and_the_first_button_is_consumed() {
     let c = card("idle", 3, false);

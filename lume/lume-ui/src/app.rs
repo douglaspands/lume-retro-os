@@ -289,12 +289,18 @@ pub struct Energy {
     pub pause: bool,
     /// the automatic power off at the critical level (`battery shutdown=`)
     pub shutdown: bool,
+    /// the overclock mode in force (`power.state` `overclock`)
+    pub overclock: bool,
+    /// the console has a factory point to unlock (`overclock_points`): without it the
+    /// "Overclock" line hides (the vm)
+    pub oc_point: bool,
 }
 
 impl Default for Energy {
-    /// The factory values: protection on at 80%, no automatic power off (D6, 4.1).
+    /// The factory values: protection on at 80%, no automatic power off (D6, 4.1), overclock
+    /// off and no point to unlock until the service says so.
     fn default() -> Energy {
-        Energy { protect: true, limit: 80, pause: true, shutdown: false }
+        Energy { protect: true, limit: 80, pause: true, shutdown: false, overclock: false, oc_point: false }
     }
 }
 
@@ -309,6 +315,8 @@ impl Energy {
                 limit: level(st.charge_limit),
                 pause: st.charge_pause,
                 shutdown: st.battery_shutdown,
+                overclock: st.overclock,
+                oc_point: st.overclock_cpu.is_some() || st.overclock_gpu.is_some(),
             };
         }
         let d = Energy::default();
@@ -320,6 +328,9 @@ impl Energy {
                     limit: limit.map_or(d.limit, level),
                     pause: d.pause,
                     shutdown: c.battery_shutdown().unwrap_or(d.shutdown),
+                    overclock: c.overclock().unwrap_or(d.overclock),
+                    // the card's file does not know the console: no point, no line
+                    oc_point: d.oc_point,
                 }
             }
             Err(_) => d,
@@ -327,13 +338,17 @@ impl Energy {
     }
 
     /// The panel's lines: "Stop charging at" only with the protection on and a console that
-    /// can pause (the approved prototype hides it; the R36S has the cap only).
+    /// can pause (the approved prototype hides it; the R36S has the cap only); "Overclock",
+    /// the last one, only on a console with a factory point to unlock.
     pub fn lines(&self) -> Vec<EnergyLine> {
         let mut v = vec![EnergyLine::Protect];
         if self.protect && self.pause {
             v.push(EnergyLine::Level);
         }
         v.push(EnergyLine::Critical);
+        if self.oc_point {
+            v.push(EnergyLine::Overclock);
+        }
         v
     }
 
@@ -356,6 +371,7 @@ pub enum EnergyLine {
     Protect,
     Level,
     Critical,
+    Overclock,
 }
 
 /// What a menu sheet shows on its left (10.9).
@@ -1319,6 +1335,12 @@ impl<S: SystemAdapter> App<S> {
                 let on = !e.shutdown;
                 if self.energy_set(&Setting::Shutdown(on)) {
                     self.energy.shutdown = on;
+                }
+            }
+            Some(EnergyLine::Overclock) => {
+                let on = !e.overclock;
+                if self.energy_set(&Setting::Overclock(on)) {
+                    self.energy.overclock = on;
                 }
             }
             None => {}
@@ -4267,16 +4289,18 @@ impl<S: SystemAdapter> App<S> {
                         EnergyLine::Protect => ("bprot", onoff(self, en.protect)),
                         EnergyLine::Level => ("blevel", format!("{}%", en.limit)),
                         EnergyLine::Critical => ("bcrit", onoff(self, en.shutdown)),
+                        EnergyLine::Overclock => ("oclock", onoff(self, en.overclock)),
                     };
                     line(self, c, y, &self.tr(key), Some(&value), pill(i, false), false, false);
                     y += pitch;
                 }
                 // one note, the focused line's (the first two share the protection's)
-                let crit = pf.and_then(|f| lines.get(f)) == Some(&EnergyLine::Critical);
-                note = Some(match (crit, en.pause) {
-                    (true, _) => ("bcrit_note", false),
-                    (false, true) => ("bprot_note", false),
-                    (false, false) => ("bprot_note_cap", false),
+                let focused = pf.and_then(|f| lines.get(f)).copied();
+                note = Some(match (focused, en.pause) {
+                    (Some(EnergyLine::Critical), _) => ("bcrit_note", false),
+                    (Some(EnergyLine::Overclock), _) => ("oclock_note", false),
+                    (_, true) => ("bprot_note", false),
+                    (_, false) => ("bprot_note_cap", false),
                 });
             }
             SetRow::Wifi => {
