@@ -228,10 +228,30 @@ def press_times(press_for: float, every: float) -> int:
     return int(press_for // every) if every > 0 else 0
 
 
+def take_shots(host: str, folder: Path, count: int, every: float) -> list[str]:
+    """`count` captures of the screen (lume-shot), `every` seconds apart, after the measure so they
+    do not weigh on it. They show the game: the caller reads them to check the picture (and the
+    PPSSPP speed counter when iShowStatusFlags=4) and then deletes them (privacy rule)."""
+    from lume_tool.dev import cmd_shot
+
+    paths = []
+    for i in range(count):
+        if i:
+            time.sleep(every)
+        out = folder / f"shot{i + 1}.png"
+        try:
+            cmd_shot(host, out)
+            paths.append(str(out))
+        except DevError as e:
+            paths.append(f"error: {e}")
+    return paths
+
+
 def run_one(host: str, position: int, backend: str, warmup: float, window: float,
             script: Path, build: str | None = None, load_after: float | None = None,
             press: str = "", press_for: float = 0, press_every: float = 5,
-            extra: dict[str, str] | None = None) -> dict:
+            extra: dict[str, str] | None = None, shots: int = 0, shot_every: float = 5,
+            shot_dir: Path | None = None) -> dict:
     from lume_tool.dev import GAP_MS, HOLD_MS, cmd_keys
     from lume_tool.dev_run import cmd_run
 
@@ -255,6 +275,8 @@ def run_one(host: str, position: int, backend: str, warmup: float, window: float
     m = measure(a, b)
     if m.get("alive") and m["renderer"] != backend:
         m["note"] = f"{backend} asked, {m['renderer']} ran: the run does not count"
+    if shots and m.get("alive") and shot_dir is not None:
+        m["shots"] = take_shots(host, shot_dir, shots, shot_every)
     return m
 
 
@@ -295,6 +317,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help="a [Graphics] key of ppsspp.ini for every run (repeatable), e.g. "
                          "SoftwareSkinning=False")
+    ap.add_argument("--shots", type=int, default=0,
+                    help="screen captures after each run, to check the picture (read, then delete)")
+    ap.add_argument("--shot-every", type=float, default=5, help="seconds between the captures")
     ap.add_argument("--host", default=CONSOLE_ADDR)
     args = ap.parse_args(argv)
     try:
@@ -324,10 +349,12 @@ def main(argv: list[str] | None = None) -> int:
             for g, b, be in plan(games, builds, backends, args.rounds):
                 print(f"psp#{g} {b or ''} {be}: warm-up {args.warmup:.0f} s, "
                       f"window {args.window:.0f} s", flush=True)
+                shot_dir = out / "shots" / f"{path.stem}-{len(results) + 1}"
                 results.append({"game": g, "build": b, "backend": be, "settings": extra,
                                 "result": run_one(args.host, g, be, args.warmup, args.window,
                                                   script, b, load_after, args.press,
-                                                  args.press_for, args.press_every, extra)})
+                                                  args.press_for, args.press_every, extra,
+                                                  args.shots, args.shot_every, shot_dir)})
                 # after every run, so a bench cut short keeps what it measured
                 path.write_text(json.dumps({"console": console, "warmup": args.warmup,
                                             "window": args.window, "load_state": args.load_state,

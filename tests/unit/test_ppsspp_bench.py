@@ -138,3 +138,21 @@ def test_select_build_renames_a_link_over_the_binary(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         pb.select_build_command("x; rm -rf /")
+
+
+def test_take_shots_names_each_capture_and_keeps_going_after_a_failure(tmp_path, monkeypatch):
+    from lume_tool import dev
+
+    calls = []
+
+    def fake_shot(host, out):
+        calls.append(out.name)
+        if out.name == "shot2.png":
+            raise dev.DevError("no screen")
+        return 0
+
+    monkeypatch.setattr(dev, "cmd_shot", fake_shot)
+    monkeypatch.setattr(pb.time, "sleep", lambda s: None)
+    got = pb.take_shots("10.55.0.1", tmp_path, 3, 5)
+    assert calls == ["shot1.png", "shot2.png", "shot3.png"]
+    assert got[0].endswith("shot1.png") and got[1].startswith("error:") and got[2].endswith("shot3.png")
