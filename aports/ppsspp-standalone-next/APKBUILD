@@ -1,0 +1,83 @@
+# Lume Retro OS local package (test only, NEVER in an image: not in rootfs/packages.txt nor in
+# any board list, and `_lume_test_only=1` keeps it out of `lume build`; build it with
+# `lume pkg r36s ppsspp-standalone-next`). PPSSPP 2.0, the SDL2 app, to compare with the
+# image's 1.20.4 (aports/ppsspp-standalone) on the R36S before any upgrade: OpenGL ES and
+# Vulkan, factory and custom settings, with the picture checked (the user, 2026-12-14). It is
+# unpacked on the card with its own assets and picked by `ppsspp_bench --builds`.
+# The same two patches as 1.20.4 (the opaque back buffer before the swap; the save state slots
+# of the system, ported to 2.0's Load State) and the same CPU flags. 2.0 builds its vendored
+# FFmpeg 3.0.2 by itself (ext/ffmpeg, no configure, no assembly), so the separate FFmpeg build
+# of the 1.20.4 aport is gone.
+pkgname=ppsspp-standalone-next
+pkgver=2.0
+pkgrel=0
+pkgdesc="Sony PlayStation Portable emulator 2.0, SDL2 app (PPSSPP), test build"
+url="https://www.ppsspp.org/"
+arch="aarch64"
+license="GPL-2.0-or-later"
+# 2.0 moved from SDL2 to SDL3: Alpine's sdl3 builds it, and its library goes in the package's own
+# folder (lib/, found through the RUNPATH $ORIGIN/lib), since the image has SDL2 only
+makedepends="cmake samurai linux-headers mesa-dev sdl3-dev sdl3_ttf-dev zlib-dev python3 libx11-dev"
+_lume_test_only=1
+source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/download/v$pkgver/ppsspp-$pkgver.tar.xz
+	0001-sdl-opaque-alpha-before-swap.patch
+	0002-lume-state-slots.patch
+	"
+builddir="$srcdir/ppsspp-$pkgver"
+options="!check"
+
+build() {
+	CFLAGS="$CFLAGS -mcpu=cortex-a35"
+	CXXFLAGS="$CXXFLAGS -mcpu=cortex-a35"
+	CFLAGS="$CFLAGS" CXXFLAGS="$CXXFLAGS" \
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+		'-DCMAKE_INSTALL_RPATH=$ORIGIN/lib' \
+		-DLIBRETRO=OFF \
+		-DUSING_GLES2=ON \
+		-DUSING_EGL=OFF \
+		-DUSING_FBDEV=OFF \
+		-DVULKAN=ON \
+		-DUSE_VULKAN_DISPLAY_KHR=ON \
+		-DUSING_X11_VULKAN=OFF \
+		-DUSE_WAYLAND_WSI=OFF \
+		-DUSE_FFMPEG=ON \
+		-DUSE_SYSTEM_FFMPEG=OFF \
+		-DUSE_SYSTEM_LIBSDL2=ON \
+		-DUSE_SYSTEM_LIBZIP=OFF \
+		-DUSE_SYSTEM_SNAPPY=OFF \
+		-DUSE_SYSTEM_LIBPNG=OFF \
+		-DUSE_SYSTEM_ZSTD=OFF \
+		-DUSE_SYSTEM_FREETYPE=OFF \
+		-DUSE_DISCORD=OFF \
+		-DUSE_MINIUPNPC=OFF \
+		-DUSE_CCACHE=OFF \
+		-DHEADLESS=OFF \
+		-DUNITTEST=OFF \
+		-DATLAS_TOOL=OFF
+	cmake --build build --target PPSSPPSDL
+}
+
+package() {
+	install -Dm755 build/PPSSPPSDL "$pkgdir"/usr/lib/ppsspp-standalone-next/PPSSPPSDL
+	cp -r assets "$pkgdir"/usr/lib/ppsspp-standalone-next/ || return 1
+	# the SDL3 and SDL3_ttf of the build, next to the app (the image has SDL2 only; SDL3_ttf's
+	# freetype and harfbuzz are in the image through sdl2_ttf)
+	mkdir -p "$pkgdir"/usr/lib/ppsspp-standalone-next/lib
+	cp -P /usr/lib/libSDL3.so* /usr/lib/libSDL3_ttf.so* "$pkgdir"/usr/lib/ppsspp-standalone-next/lib/ || return 1
+	# the buttons by position, as in the image's 1.20.4 (see aports/ppsspp-standalone); 2.0's
+	# own line already maps them so (the sed changes nothing there), the last grep checks it
+	_db="$pkgdir"/usr/lib/ppsspp-standalone-next/assets/gamecontrollerdb.txt
+	grep -q '^190000004b4800000011000000010000,' "$_db" || return 1
+	sed -i '/^190000004b4800000011000000010000,/s/a:b1,b:b0,/a:b0,b:b1,/; /^190000004b4800000011000000010000,/s/x:b2,y:b3,/x:b3,y:b2,/' "$_db"
+	grep -q '^190000004b4800000011000000010000,.*a:b0,b:b1,.*x:b3,y:b2,' "$_db" || return 1
+}
+
+sha512sums="
+e6b55ddefd1d7f4d5e21febd48653e994ffd565332a7c33e1531b93cdbacffdf19f83275bd738f11079123dabb0015bdfc6d973205892788b0c5d397f2a1abeb  ppsspp-2.0.tar.xz
+a4f485ffb84c48198d1dfc9e948d58fbe335712fdc450d12934e98ffb8aa6a0fe2e14db54e7035e2b180a750bdb1e08d89c1df51d4f706e74081e6825bd013d6  0001-sdl-opaque-alpha-before-swap.patch
+8298a896aaf135fc1d3b0a44ddc040aa162186b3338ffb6cff840b57d4099ad88bbf4743e7c78faa4e7d6b6a872bf7ad03ca83519fa5af89d301d0e5ab19056e  0002-lume-state-slots.patch
+"

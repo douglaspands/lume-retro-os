@@ -31,7 +31,7 @@ ARCH:aarch64, GA36, R36S, USUARIO, MERGE. Outras changes ativas no mesmo branch
 | 3.2 | 1.2 | GA36, USUARIO | PR | — | 5 |
 | 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2 | — | PR | — | 6 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-15 (a onda 1 em paralelo, a pedido dele).
 - opus: 2.2 (device tree do R36S), 2.3 (device tree do GA36, tensão da fábrica), 2.4 (`lume-power`: o teto de clock desde o boot), 3.4 (runner de teste do N64 standalone);
 - sonnet: 2.1 (formato `overclock` no Rust e no validador), 2.5 (protótipo), 2.6 (linha na tela Energia), 3.3 (ajuste por jogo do PPSSPP).
 
@@ -129,7 +129,8 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
 
 ## 4. PPSSPP 2.0
 
-- [ ] 4.1 O pacote de teste `aports/ppsspp-standalone-next` (2.0, SDL3 e SDL3_ttf junto, os patches 0001 e 0002 portados) construído para o aarch64. Verificação: `lume pkg r36s ppsspp-standalone-next` sem erro, `test_aports.py` passando e o pacote fora de qualquer imagem.
+- [x] 4.1 O pacote de teste `aports/ppsspp-standalone-next` (2.0, SDL3 e SDL3_ttf junto, os patches 0001 e 0002 portados) construído para o aarch64. Verificação: `lume pkg r36s ppsspp-standalone-next` sem erro, `test_aports.py` passando e o pacote fora de qualquer imagem.
+  - 2026-12-15: `ppsspp-standalone-next-2.0-r0.apk` (46,6 MB) construído em 26 min 43 s; `test_aports.py` com 165 testes passando; nenhuma lista de imagem cita o pacote.
 - [ ] 4.2 A/B no R36S do 1.20.4 contra o 2.0, pelo `ppsspp_bench --builds`, com o 2.0 em `/run/ppsspp-builds/next/` com os assets e o SDL3 dele:
   - OpenGL e Vulkan;
   - as configurações de fábrica e as da 3.1;
