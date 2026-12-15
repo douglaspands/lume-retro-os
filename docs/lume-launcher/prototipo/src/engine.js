@@ -132,7 +132,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -838,21 +838,24 @@
   /* battery-tracking 6.4 (D9, P-125, P-85): "Energia" panel with the charge protection (on/off + level 80/85/90) and the
      automatic power off at critical battery. Factory: protection on at 80, power off off. The level row exists only
      while the protection is on. Simulated: on the device these are the `charge` and `battery shutdown=` lines of power.conf. */
-  const ENERGY = { prot: load('eprot', true), lvl: load('elvl', 80), crit: load('ecrit', false) };
+  /* overclock-and-factory-settings 2.5: "Overclock" row after the others (on/off, off by default, no confirmation).
+     Simulated: on the device it is the `overclock on|off` line of power.conf. */
+  const ENERGY = { prot: load('eprot', true), lvl: load('elvl', 80), crit: load('ecrit', false), oc: load('eoc', false) };
   const ENERGY_LEVELS = [80, 85, 90];
-  const energyRows = () => ['prot'].concat(ENERGY.prot ? ['level'] : [], ['crit']);
+  const energyRows = () => ['prot'].concat(ENERGY.prot ? ['level'] : [], ['crit', 'oc']);
   function energyPanel(i) {
     const rows = energyRows();
-    const val = k => k === 'level' ? ENERGY.lvl + ' %' : t((k === 'prot' ? ENERGY.prot : ENERGY.crit) ? 'on' : 'off');
-    const lbl = { prot: 'bprot', level: 'blevel', crit: 'bcrit' };
+    const val = k => k === 'level' ? ENERGY.lvl + ' %' : t(ENERGY[k] ? 'on' : 'off');
+    const lbl = { prot: 'bprot', level: 'blevel', crit: 'bcrit', oc: 'oclock' };
     const cur = rows[Math.max(i, 0)];
     return `<h3>${t('energy')}</h3>` + rows.map((k, j) => `<div class="row act${j === i ? ' sel' : ''}"><span>${t(lbl[k])}</span><span class="st">${val(k)}</span></div>`).join('') +
-      `<p class="note">${t(cur === 'crit' ? 'bcritNote' : 'bprotNote')}</p>`;
+      `<p class="note">${t(cur === 'crit' ? 'bcritNote' : cur === 'oc' ? 'ocNote' : 'bprotNote')}</p>`;
   }
   function energyAdjust(j, dir) {                      // A and ▶ go forward, ◀ goes back (only the level has more than two values)
     const k = energyRows()[j];
     if (k === 'prot') { ENERGY.prot = !ENERGY.prot; save('eprot', ENERGY.prot); }
     else if (k === 'crit') { ENERGY.crit = !ENERGY.crit; save('ecrit', ENERGY.crit); }
+    else if (k === 'oc') { ENERGY.oc = !ENERGY.oc; save('eoc', ENERGY.oc); }
     else { const n = ENERGY_LEVELS.length; ENERGY.lvl = ENERGY_LEVELS[(ENERGY_LEVELS.indexOf(ENERGY.lvl) + dir + n) % n]; save('elvl', ENERGY.lvl); }
   }
   function subPanel() {
@@ -1086,9 +1089,10 @@
     else if (n === 'lista') openGames();                                   // psp-n64-portmaster 2.8: the game list of the Dock focus (&dock=<id>)
     else if (n === 'clock') go('lite', { i: 1 });                          // Settings, "Tela" > "Mostrar relógio" (15.6)
     else if (n === 'clock-never') { CLK.set = false; $('#tnever').checked = true; go('lite', { i: 1 }); }
-    else if (n === 'energia' || n === 'energia-prot' || n === 'energia-crit' || n === 'energia-off') {   // battery-tracking 6.4: Energy panel states
+    else if (n === 'energia' || n === 'energia-prot' || n === 'energia-crit' || n === 'energia-oc' || n === 'energia-off') {   // battery-tracking 6.4 + overclock 2.5: Energy panel states
       if (n === 'energia-off') ENERGY.prot = false; else { ENERGY.prot = true; ENERGY.lvl = n === 'energia-prot' ? 85 : 80; }   // review only, not saved
-      ENERGY.crit = n === 'energia-crit'; go('energy', n === 'energia' ? null : { i: n === 'energia-crit' ? energyRows().length - 1 : 0 });
+      ENERGY.crit = n === 'energia-crit'; ENERGY.oc = n === 'energia-oc';
+      go('energy', n === 'energia' ? null : { i: n === 'energia-crit' ? energyRows().length - 2 : n === 'energia-oc' ? energyRows().length - 1 : 0 });
     }
     else if (n === 'tela') go('lite');                                    // 15.6: the "Tela" panel previewed from the list
     else if (n === 'time') go('settime');                                  // "Acertar a hora", preview
