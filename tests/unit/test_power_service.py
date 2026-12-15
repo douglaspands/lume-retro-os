@@ -1911,6 +1911,123 @@ def test_r36s_gpu_ceiling_at_520_in_a_game_with_the_mode_never_as_a_floor(tmp_pa
     assert not any(CUT in e for e in s.events())       # gpu_max_oc is no cut: it just waits
 
 
+# --- time per step at the end of a game (overclock-and-factory-settings 2.10) ---------------
+
+
+def cpu_stats(s: Service, times: dict[int, int]):
+    """cpufreq stats/time_in_state: "<kHz> <time>" per step, the time in USER_HZ (10 ms)."""
+    d = s.sys / CF / "stats"
+    d.mkdir(exist_ok=True)
+    (d / "time_in_state").write_text("".join(f"{f} {t}\n" for f, t in times.items()))
+
+
+def gpu_stats(s: Service, gpu: str, times: dict[int, int], cur: int | None = None):
+    """devfreq trans_stat as drivers/devfreq/devfreq.c prints it, the time in ms."""
+    freqs = list(times)
+    out = "     From  :   To\n           :" + "".join(f"{f:10d}" for f in freqs) + "   time(ms)\n"
+    for f in freqs:
+        out += ("*" if f == cur else " ") + f"{f:10d}:" + "".join(f"{1:10d}" for _ in freqs)
+        out += f"{times[f]:10d}\n"
+    out += f"Total transition : {len(freqs) ** 2}\n"
+    (s.sys / gpu / "trans_stat").write_text(out)
+
+
+def steps_events(s: Service):
+    return [e for e in s.events() if "game steps:" in e]
+
+
+def test_r36s_game_end_logs_the_time_at_520_mhz(tmp_path, services):
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", card="overclock on\n")
+    oc_tables(s, "r36s")
+    prio_setup(s)
+    fake_controller(s)
+    cpu_stats(s, {408000: 1000, 816000: 500, 1008000: 0})
+    gpu_stats(s, R36S_GPU, {200000000: 90000, 300000000: 0, 400000000: 0, 480000000: 0,
+                            520000000: 1000}, cur=200000000)
+    s.start()
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    s.send("game psp ppsspp")
+    s.wait_event("profile: game -> heavy")
+    # 12.3 s at 1008 MHz and 4.0 s at 816 MHz (10 ms units), 55.0 s at 520 MHz, 40.1 s at
+    # 480 MHz and 0.04 s at 400 MHz (under a tenth: left out) on the GPU (ms)
+    cpu_stats(s, {408000: 1000, 816000: 900, 1008000: 1230})
+    gpu_stats(s, R36S_GPU, {200000000: 90000, 300000000: 0, 400000000: 40, 480000000: 40100,
+                            520000000: 56000}, cur=520000000)
+    s.send("end")
+    s.wait_event("game steps:")
+    s.wait_event("profile: menu -> menu", count=2)
+    assert steps_events(s) == [
+        "power OK game steps: cpu: 816000=4.0s 1008000=12.3s gpu: 480000000=40.1s "
+        "520000000=55.0s oc=on"]
+    # the line comes before the menu profile event
+    ev = s.events()
+    assert ev.index("power OK profile: menu -> menu", ev.index(steps_events(s)[0])) > 0
+    # menu, launcher and idle scenarios log nothing
+    s.send("idle")
+    s.wait_event("profile: idle -> idle")
+    s.send("menu")
+    s.wait_event("profile: menu -> menu", count=3)
+    assert len(steps_events(s)) == 1
+
+
+def test_ga36_game_steps_at_1344_mhz_and_a_game_after_a_game(tmp_path, services):
+    s = services(tmp_path, conf=GA36_CONF.read_text(), card="overclock on\n")
+    oc_tables(s)
+    prio_setup(s)
+    fake_controller(s)
+    cpu_stats(s, {f: 0 for f in map(int, GA36_OC_FREQS.split())})
+    gpu_stats(s, "class/devfreq/1c40000.gpu", {144000000: 0, 240000000: 0, 384000000: 0})
+    s.start()
+    s.send("game psp ppsspp")
+    s.wait_event("profile: game -> heavy")
+    cpu_stats(s, {**{f: 0 for f in map(int, GA36_OC_FREQS.split())}, 1344000: 3000,
+                  1200000: 25})
+    gpu_stats(s, "class/devfreq/1c40000.gpu", {144000000: 0, 240000000: 0, 384000000: 7949})
+    # a second game without `end`: the first one ends there
+    s.send("game nes fceumm")
+    s.wait_event("game steps:")
+    s.wait_event("profile: game -> game")
+    assert steps_events(s) == [
+        "power OK game steps: cpu: 1200000=0.3s 1344000=30.0s gpu: 384000000=7.9s oc=on"]
+    # suspend ends the second game too; nothing changed since: no line
+    s.send("suspend")
+    s.wait_event("profile: game -> suspend")
+    assert len(steps_events(s)) == 1
+    # the resume starts another stretch, ended by `end`
+    s.send("resume")
+    s.wait_event("profile: suspend -> game")
+    cpu_stats(s, {**{f: 0 for f in map(int, GA36_OC_FREQS.split())}, 1344000: 3000,
+                  1200000: 25, 1008000: 150})
+    s.send("end")
+    s.wait_event("game steps:", count=2)
+    assert steps_events(s)[1] == "power OK game steps: cpu: 1008000=1.5s oc=on"
+
+
+def test_game_steps_without_the_stats_files(tmp_path, services):
+    # only the GPU file: the CPU half is left out
+    s = services(tmp_path, conf=GA36_CONF.read_text())
+    oc_tables(s)
+    prio_setup(s)
+    fake_controller(s)
+    gpu_stats(s, "class/devfreq/1c40000.gpu", {144000000: 100, 240000000: 0, 384000000: 0})
+    s.start()
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game")
+    gpu_stats(s, "class/devfreq/1c40000.gpu", {144000000: 2100, 240000000: 0, 384000000: 0})
+    s.send("end")
+    s.wait_event("game steps:")
+    assert steps_events(s) == ["power OK game steps: gpu: 144000000=2.0s oc=off"]
+    # neither file: no line at all
+    (s.sys / "class/devfreq/1c40000.gpu/trans_stat").unlink()
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game", count=2)
+    s.send("end")
+    s.wait_event("profile: menu -> menu", count=2)
+    assert len(steps_events(s)) == 1
+    assert not any("FAIL" in e for e in s.events()), s.events()
+
+
 def test_ga36_axp_controls(tmp_path, services):
     s = services(tmp_path, conf=PROFILES, tick=1)
     bat = s.sys / "class/power_supply/axp20x-battery"

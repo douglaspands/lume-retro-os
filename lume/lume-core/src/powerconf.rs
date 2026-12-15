@@ -144,6 +144,9 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
                 return Err(ConfError::BadToken(name.clone()));
             }
             let (mut min, mut max, mut gmin, mut gmax) = (None, None, None, None);
+            // the overclock ceilings (overclock-and-factory-settings D2): max/gpu_max of a game
+            // with the mode on, so the same checks
+            let (mut max_oc, mut gmax_oc) = (None, None);
             for (k, v) in params {
                 if !token_ok(k) || !token_ok(v) {
                     return Err(ConfError::BadToken(format!("{k}={v}")));
@@ -154,12 +157,16 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
                             return Err(ConfError::OutOfState(format!("governor {v}")));
                         }
                     }
-                    "min" | "max" => {
+                    "min" | "max" | "max_oc" => {
                         let khz: u32 = num(k, v)?;
                         if !st.cpu_freqs.is_empty() && !st.cpu_freqs.contains(&khz) {
                             return Err(ConfError::OutOfState(format!("{k}={v}")));
                         }
-                        if k == "min" { min = Some(khz) } else { max = Some(khz) }
+                        match k.as_str() {
+                            "min" => min = Some(khz),
+                            "max" => max = Some(khz),
+                            _ => max_oc = Some(khz),
+                        }
                     }
                     "cores" => {
                         let n: u32 = num(k, v)?;
@@ -167,12 +174,16 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
                             return Err(ConfError::OutOfState(format!("cores={v}")));
                         }
                     }
-                    "gpu_min" | "gpu_max" => {
+                    "gpu_min" | "gpu_max" | "gpu_max_oc" => {
                         let hz: u64 = num(k, v)?;
                         if !st.gpu_freqs.contains(&hz) {
                             return Err(ConfError::OutOfState(format!("{k}={v}")));
                         }
-                        if k == "gpu_min" { gmin = Some(hz) } else { gmax = Some(hz) }
+                        match k.as_str() {
+                            "gpu_min" => gmin = Some(hz),
+                            "gpu_max" => gmax = Some(hz),
+                            _ => gmax_oc = Some(hz),
+                        }
                     }
                     "up_threshold" | "sampling_down_factor" | "rate_limit_us" => {
                         let _: u32 = num(k, v)?;
@@ -193,6 +204,9 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
                     if let Some(m) = max.filter(|m| *m < floor) {
                         return Err(ConfError::BelowFloor { min: m, floor });
                     }
+                    if let Some(m) = max_oc.filter(|m| *m < floor) {
+                        return Err(ConfError::BelowFloor { min: m, floor });
+                    }
                 }
             }
             if let (Some(a), Some(b)) = (min, max) {
@@ -200,9 +214,19 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
                     return Err(ConfError::OutOfState(format!("min {a} above max {b}")));
                 }
             }
+            if let (Some(a), Some(b)) = (min, max_oc) {
+                if a > b {
+                    return Err(ConfError::OutOfState(format!("min {a} above max_oc {b}")));
+                }
+            }
             if let (Some(a), Some(b)) = (gmin, gmax) {
                 if a > b {
                     return Err(ConfError::OutOfState(format!("gpu_min {a} above gpu_max {b}")));
+                }
+            }
+            if let (Some(a), Some(b)) = (gmin, gmax_oc) {
+                if a > b {
+                    return Err(ConfError::OutOfState(format!("gpu_min {a} above gpu_max_oc {b}")));
                 }
             }
             Ok(())
@@ -479,6 +503,36 @@ mod tests {
         assert!(matches!(c.set(&Setting::Battery { warn: 3, critical: 5 }, Some(&st())), Err(ConfError::OutOfState(_))));
         assert_eq!(c.set(&Setting::Idle { after: 1 }, None), Err(ConfError::NoState));
         assert_eq!(c.to_text(), FILE);
+    }
+
+    #[test]
+    fn overclock_ceilings_get_the_checks_of_max_and_gpu_max() {
+        let mut c = PowerConf::parse("");
+        let p = |name: &str, kv: &[(&str, &str)]| Setting::Profile {
+            name: name.into(),
+            params: kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        };
+        // in the tables: accepted
+        c.set(&p("oc", &[("max_oc", "1008000"), ("gpu_max_oc", "432000000")]), Some(&st())).unwrap();
+        assert!(c.to_text().contains("profile oc max_oc=1008000 gpu_max_oc=432000000\n"));
+        // out of the tables, not a number, under a min: refused like max / gpu_max
+        assert!(matches!(c.set(&p("x", &[("max_oc", "700000")]), Some(&st())), Err(ConfError::OutOfState(_))));
+        assert!(matches!(c.set(&p("x", &[("gpu_max_oc", "1")]), Some(&st())), Err(ConfError::OutOfState(_))));
+        assert!(matches!(c.set(&p("x", &[("max_oc", "x")]), Some(&st())), Err(ConfError::NotANumber(_))));
+        assert!(matches!(c.set(&p("x", &[("gpu_max_oc", "x")]), Some(&st())), Err(ConfError::NotANumber(_))));
+        assert!(matches!(
+            c.set(&p("x", &[("min", "1008000"), ("max_oc", "600000")]), Some(&st())),
+            Err(ConfError::OutOfState(_))
+        ));
+        assert!(matches!(
+            c.set(&p("x", &[("gpu_min", "432000000"), ("gpu_max_oc", "144000000")]), Some(&st())),
+            Err(ConfError::OutOfState(_))
+        ));
+        // under the game floor in a game profile
+        assert!(matches!(
+            c.set(&p("game", &[("max_oc", "240000")]), Some(&st())),
+            Err(ConfError::BelowFloor { min: 240000, floor: 600000 })
+        ));
     }
 
     #[test]
