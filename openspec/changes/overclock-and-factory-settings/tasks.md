@@ -128,6 +128,7 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
 
   Verificação: tabela por opção (fps, CPU, GPU, imagem aceita ou recusada) no `docs/tuning/r36s.md`, sem nome de jogo, e a decisão de cada uma (por sistema, por jogo ou recusada).
 - [ ] 3.2 O mesmo da 3.1 no GA36, em OpenGL. Verificação: a tabela no `docs/tuning/ga36.md`.
+  - 2026-12-15 (parcial, automático: `ppsspp_bench --shots` com o contador `Speed` do PPSSPP lido nas capturas, que foram apagadas): jogo 1 a partir do save state do usuário: base 15,9% de velocidade (13,1 quadros/s), `SkipGPUReadbackMode=1` 16,8%, `ForceMaxEmulatedFPS=30` 16,9%, pulo de quadros da fábrica 31,8% (10,1 quadros/s, imagem certa), combinação da fábrica 33,3% (o `TextureFiltering=2` deixa blocos no céu). GPU sempre a 408 MHz: o jogo é limitado pela GPU. O save state do jogo 3 não carrega (o jogo fica na escolha de idioma, mesmo com o Fn+L1 aos 35 s): investigar. O jogo 2 (trocado pelo usuário) ainda não tem save state. As medidas do usuário de antes não contam (ele não olhou a tela).
 - [ ] 3.3 Ajuste por jogo do PPSSPP:
   - `per-game.conf` de fábrica, com só as entradas aceitas na 3.1 e na 3.2, por código de jogo;
   - o `ppsspp-run` cria o arquivo por jogo só quando ele não existe, a partir do ini do usuário, e corrige o backend também nesses arquivos.
