@@ -25,6 +25,8 @@ pub enum Setting {
     /// The `charge` line (charge protection): `limit` 50..=100 (100: no pause), `cap` the
     /// charger's lower voltage. A `None` key is left as the line has it (or left out).
     Charge { limit: Option<u32>, cap: Option<bool> },
+    /// The `overclock on|off` line (the overclock mode, overclock-and-factory-settings D2).
+    Overclock(bool),
     Idle { after: u32 },
     Enabled(bool),
 }
@@ -55,6 +57,7 @@ impl Setting {
             Setting::Game { key, .. } => format!("game {key}"),
             Setting::Battery { .. } | Setting::Shutdown(_) => "battery".into(),
             Setting::Charge { .. } => "charge".into(),
+            Setting::Overclock(_) => "overclock".into(),
             Setting::Idle { .. } => "idle".into(),
             Setting::Enabled(_) => "enabled".into(),
         }
@@ -73,6 +76,7 @@ impl Setting {
             Setting::Core { core, profile } => format!("core {core} {profile}"),
             Setting::Game { key, profile } => format!("game {key} {profile}"),
             Setting::Battery { .. } | Setting::Shutdown(_) | Setting::Charge { .. } => Self::merge(self, &[]),
+            Setting::Overclock(on) => format!("overclock {}", onoff(*on)),
             Setting::Idle { after } => format!("idle after={after}"),
             Setting::Enabled(on) => format!("enabled {}", if *on { 1 } else { 0 }),
         }
@@ -230,7 +234,7 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
             Some(l) if !(50..=100).contains(l) => Err(ConfError::OutOfState(format!("charge limit={l}"))),
             _ => Ok(()),
         },
-        Setting::Shutdown(_) | Setting::Idle { .. } | Setting::Enabled(_) => Ok(()),
+        Setting::Shutdown(_) | Setting::Overclock(_) | Setting::Idle { .. } | Setting::Enabled(_) => Ok(()),
     }
 }
 
@@ -311,6 +315,22 @@ impl PowerConf {
         }
     }
 
+    /// The `overclock on|off` line (the last one wins, exactly `on` or `off`, like the shell).
+    pub fn overclock(&self) -> Option<bool> {
+        let line = self.lines.iter().rev().find(|l| Self::line_key(l).as_deref() == Some("overclock"))?;
+        let code = line.split('#').next().unwrap_or("");
+        let mut w = code.split_whitespace().skip(1);
+        let v = w.next()?;
+        if w.next().is_some() {
+            return None;
+        }
+        match v {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        }
+    }
+
     /// Key of a raw line (`profile x`, `class x`, `battery`...), `None` for comments, blanks
     /// and anything that is not a setting line.
     fn line_key(line: &str) -> Option<String> {
@@ -319,7 +339,7 @@ impl PowerConf {
         let kind = w.next()?;
         match kind {
             "profile" | "class" | "core" | "game" => Some(format!("{kind} {}", w.next()?)),
-            "battery" | "charge" | "idle" | "enabled" => Some(kind.to_string()),
+            "battery" | "charge" | "overclock" | "idle" | "enabled" => Some(kind.to_string()),
             _ => None,
         }
     }
@@ -608,6 +628,27 @@ mod tests {
         let mut d = PowerConf::parse("# x\n");
         assert!(matches!(d.set(&Setting::Shutdown(true), Some(&none)), Err(ConfError::OutOfState(_))));
         assert_eq!(d.to_text(), "# x\n");
+    }
+
+    #[test]
+    fn overclock_is_set_keeping_the_rest_of_the_file() {
+        let mut c = PowerConf::parse(CARD);
+        assert_eq!(c.overclock(), None);
+        // a new line is appended before the final newline, the rest stays byte for byte
+        c.set(&Setting::Overclock(true), Some(&st())).unwrap();
+        assert_eq!(c.to_text(), format!("{CARD}overclock on\n"));
+        assert_eq!(c.overclock(), Some(true));
+        // replaced in place, keeping the trailing comment, not appended twice
+        let mut d = PowerConf::parse("# mine\noverclock on # fast\nfuture x\ncharge limit=90\n");
+        d.set(&Setting::Overclock(false), Some(&st())).unwrap();
+        assert_eq!(d.to_text(), "# mine\noverclock off # fast\nfuture x\ncharge limit=90\n");
+        assert_eq!(d.overclock(), Some(false));
+        // an invalid line reads as unset
+        for t in ["overclock yes\n", "overclock ON\n", "overclock\n", "overclock on off\n"] {
+            assert_eq!(PowerConf::parse(t).overclock(), None, "{t}");
+        }
+        // needs the published state like every setting
+        assert_eq!(c.set(&Setting::Overclock(false), None), Err(ConfError::NoState));
     }
 
     #[test]

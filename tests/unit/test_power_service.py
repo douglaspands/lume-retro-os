@@ -1673,6 +1673,38 @@ def test_a_limit_from_the_card_and_an_invalid_one_refused(tmp_path, services):
         assert "charge default limit=80 cap=on" in s2.state()
 
 
+# --- overclock mode (overclock-and-factory-settings 2.1, D2) -------------------------------------
+
+
+def test_overclock_defaults_to_off_and_publishes_the_points_of_the_console(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES).start()
+    st = s.state()
+    assert "overclock default off" in st
+    assert "overclock_points cpu=1344000" in st
+    r = services(tmp_path / "r", conf=PROFILES, board="r36s").start()
+    assert "overclock default off" in r.state()
+    assert "overclock_points gpu=520000000" in r.state()
+
+
+def test_overclock_from_the_card_and_after_a_reload(tmp_path, services):
+    s = services(tmp_path, conf=PROFILES, card="overclock on\n").start()
+    assert "overclock card on" in s.state()
+    assert "overclock default off" not in s.state()
+    s.card.write_text("overclock off\n")
+    s.send("reload")
+    s.wait(lambda: "overclock card off" in s.state(), "overclock off after reload")
+
+
+def test_an_invalid_overclock_is_refused_and_the_image_value_stays(tmp_path, services):
+    for bad in ("overclock", "overclock yes", "overclock on off"):
+        t = tmp_path / bad.replace(" ", "_")
+        t.mkdir()
+        s = services(t, conf=PROFILES + "overclock off\n", card=bad + "\n")
+        s.start()
+        s.wait_event("card: rejected overclock -: overclock needs on|off")
+        assert "overclock image off" in s.state()
+
+
 def test_ga36_axp_controls(tmp_path, services):
     s = services(tmp_path, conf=PROFILES, tick=1)
     bat = s.sys / "class/power_supply/axp20x-battery"

@@ -420,6 +420,8 @@ battery warn=<%> critical=<%> [critical_mv=<mV>] [ir_mohm=<mΩ>] [shutdown=on|of
                                 6.10), padrão o da imagem (hoje off, P-127)
 charge [limit=<%>] [cap=on|off] proteção de carga (battery-tracking, P-125): limit 50..100,
                                 padrão 80 (100: sem pausa); cap on (padrão) ou off
+overclock on|off                modo overclock (overclock-and-factory-settings D2): on libera os
+                                pontos de clock acima do teto de hoje; padrão off (imagem)
 enabled 0|1
 idle after=<segundos>           0 desliga
 limit game_min=<khz>            piso de jogo; só no arquivo da imagem
@@ -436,8 +438,14 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
 - Um perfil inválido é recusado inteiro. A linha do cartão recusada deixa a da imagem valer;
   `class`/`core` que apontam para perfil recusado ou desconhecido são recusadas (a classe usa o
   perfil `game`). Linha desconhecida é registrada e ignorada. O cartão vale por chave: `profile
-  <nome>`, `class <sistema>`, `core <core>`, `game <chave>`, `battery`, `charge`, `idle`,
-  `enabled`.
+  <nome>`, `class <sistema>`, `core <core>`, `game <chave>`, `battery`, `charge`, `overclock`,
+  `idle`, `enabled`.
+- `overclock` vale nas duas camadas, com a mesma gramática do `charge` (linha da imagem, a do
+  cartão por cima, por chave). Só `on` ou `off`, exatamente: `overclock yes`, `overclock` sem
+  valor ou com palavra a mais é recusada, e a linha da imagem continua valendo. A recusa sai no
+  `event power` como `FAIL <origem>: rejected overclock -: overclock needs on|off`, por
+  exemplo `card: rejected overclock -: overclock needs on|off`. O tamanho do teto que o modo
+  libera não é desta chave (tarefa 2.4).
 - **Piso:** todo perfil usado em jogo (`game` e os alvos de `class`/`core`/`game`, de qualquer camada)
   sem `min` recebe `min=<game_min>`; `min` ou `max` abaixo do piso recusa o perfil. Perfis só de
   boot, menu e idle não têm piso. `limit` no `power.conf` é registrado e ignorado. Se o
@@ -503,6 +511,9 @@ battery <origem> warn=10 critical=5 critical_mv=3450 ir_mohm=110   # default sem
 shutdown off                            # desligamento por bateria crítica em vigor (on|off)
 charge <origem> limit=80 cap=on         # default sem linha charge
 charge_pause on                         # on: o console pausa a carga no limit (GA36); off: só o teto (R36S)
+overclock default off                   # overclock <origem> on|off; default sem linha overclock
+overclock_points gpu=520000000          # pontos que o modo libera neste console: R36S gpu=<Hz>, GA36
+                                        # cpu=<kHz> (cpu=1344000); ausente em console sem ponto
 idle default after=120                  # idle <origem> after=<s>
 scenario game                           # boot, menu, idle ou game
 current heavy                           # perfil em vigor, - se nenhum
@@ -512,7 +523,7 @@ refused <origem> <tipo> <nome|-> <motivo...>
 
 Leitor: `lume_core::powerstate::PowerState::read`. Editor do `power.conf`
 (`lume_core::powerconf`): troca ou acrescenta uma linha (`profile`, `class`, `core`, `game`,
-`battery`, `idle`, `enabled`) depois de validar contra o `power.state` (valores do console, piso), mantém
+`battery`, `charge`, `overclock`, `idle`, `enabled`) depois de validar contra o `power.state` (valores do console, piso), mantém
 comentários, ordem e linhas desconhecidas byte a byte e grava de forma atômica (temporário na
 mesma pasta, `fsync`, `rename`); depois a interface manda `reload`.
 
