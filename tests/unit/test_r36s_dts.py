@@ -350,7 +350,34 @@ def test_cpu_supply_and_serial():
     assert "pinctrl-0 = <&uart2m1_xfer>" in _node("&uart2")
 
 
-def test_mainline_opps_and_thermal_unchanged():
-    # OPPs and thermal zones come from rk3326.dtsi as they are
+def test_mainline_cpu_opps_and_thermal_unchanged():
+    # CPU OPPs and thermal zones come from rk3326.dtsi as they are; the GPU table only
+    # gains the factory 520 MHz point (test_gpu_opp_520_at_the_factory_voltage)
     assert '#include "rk3326.dtsi"' in CODE
     assert not re.search(r"opp-table|thermal-zones|&cpu0_opp_table|&soc_thermal", CODE)
+
+
+PX30_GPU_TOP = 480_000_000   # px30.dtsi gpu_opp_table, unchanged
+GPU_OC = 520_000_000         # overclock-and-factory-settings 2.2: the factory ceiling
+
+
+def test_gpu_opp_520_at_the_factory_voltage():
+    # task 2.2: the factory card (ArkOS, Rockchip 4.4) has opp-520000000 at 1.15 V
+    # (opp-microvolt-L0); it extends gpu_opp_table from px30.dtsi as a ceiling candidate only
+    table = _node("&gpu_opp_table")
+    opps = re.findall(r"opp-(\d+) \{\s*([^}]*)\}", table)
+    assert [int(hz) for hz, _ in opps] == [GPU_OC]   # the only point the board adds
+    lines = [ln.strip() for ln in opps[0][1].strip().splitlines() if ln.strip()]
+    assert lines == [f"opp-hz = /bits/ 64 <{GPU_OC}>;", "opp-microvolt = <1150000>;"]
+    # never a floor, a suspend point or a turbo point
+    for prop in ("opp-suspend", "turbo-mode", "opp-supported-hw"):
+        assert prop not in table, prop
+    # nothing above 520 MHz anywhere in the board tree (the CPU table is not touched)
+    assert all(int(hz) <= GPU_OC for hz in re.findall(r"opp-hz = /bits/ 64 <(\d+)>", CODE))
+    assert GPU_OC > PX30_GPU_TOP
+    # vdd_logic feeds the Mali and allows 1.15 V without raising its limit
+    assert "mali-supply = <&vdd_logic>" in _node("&gpu")
+    logic = _node("vdd_logic: DCDC_REG1")
+    vmax = int(re.search(r"regulator-max-microvolt = <(\d+)>", logic).group(1))
+    vmin = int(re.search(r"regulator-min-microvolt = <(\d+)>", logic).group(1))
+    assert vmin <= 1_150_000 <= vmax == 1_350_000

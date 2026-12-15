@@ -470,6 +470,20 @@
 	status = "okay";
 };
 
+/*
+ * GPU OPPs (overclock-and-factory-settings D1, task 2.2): px30.dtsi stops at 480 MHz;
+ * the factory card (ArkOS, Rockchip 4.4 kernel) runs the Mali up to 520 MHz at 1.15 V
+ * (opp-microvolt-L0 of its table). The point is only a ceiling candidate: no floor, no
+ * opp-suspend, no turbo marking, and lume-power clamps the ceiling to 480 MHz at boot
+ * unless the overclock mode is on. vdd_logic (RK817 DCDC1) allows up to 1.35 V.
+ */
+&gpu_opp_table {
+	opp-520000000 {
+		opp-hz = /bits/ 64 <520000000>;
+		opp-microvolt = <1150000>;
+	};
+};
+
 &i2c0 {
 	clock-frequency = <400000>;
 	i2c-scl-falling-time-ns = <16>;
