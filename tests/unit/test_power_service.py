@@ -1889,6 +1889,8 @@ def test_r36s_gpu_ceiling_at_520_in_a_game_with_the_mode_never_as_a_floor(tmp_pa
     s.send("game gba gpsp")
     s.wait_event("profile floor: gpu_min=520000000 is an overclock point, never a floor: "
                  "capped at 480000000")
+    # the cut is logged before the profile is applied: wait for the switch, then read
+    s.wait_event("profile: game -> floor")
     assert gmax() == "520000000" and gmin() == "480000000"
     s.send("end")
     s.wait_event("profile: menu -> menu", count=3)
