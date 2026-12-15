@@ -30,7 +30,9 @@ ARCH:aarch64, GA36, R36S, USUARIO, MERGE. Outras changes ativas no mesmo branch
 | 3.6 | 1.1 | R36S | PR | — | 4 |
 | 2.9 | 2.7 | GA36, USUARIO | PR | — | 5 |
 | 3.2 | 1.2 | GA36, USUARIO | PR | — | 5 |
-| 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2 | — | PR | — | 6 |
+| 4.3 | 4.1 | CPU, ARCH:armv7 | PR | — | 3 |
+| 4.4 | 4.3 | GA36, USUARIO | PR | — | 5 |
+| 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2, 4.4 | — | PR | — | 6 |
 
 Modelos aprovados pelo usuário em 2026-12-15 (as ondas 1 e 2 em paralelo, a pedido dele).
 - opus: 2.2 (device tree do R36S), 2.3 (device tree do GA36, tensão da fábrica), 2.4 (`lume-power`: o teto de clock desde o boot), 3.4 (runner de teste do N64 standalone);
@@ -64,13 +66,14 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
 
 ## 1. As imagens de fábrica (só leitura)
 
-- [ ] 1.1 Referência da fábrica do R36S em `docs/referencia/r36s-arkos/README.md`, a partir do cartão de fábrica montado só para leitura (`udisksctl mount -o ro`). Conteúdo:
+- [x] 1.1 Referência da fábrica do R36S em `docs/referencia/r36s-arkos/README.md`, a partir do cartão de fábrica montado só para leitura (`udisksctl mount -o ro`). Conteúdo:
   - versão e caminho de cada emulador (PPSSPP 1.17.1 em OpenGL, o runner do N64 e o plugin padrão, os cores do RetroArch);
   - o ini geral do PPSSPP e o que os 19 arquivos por jogo mudam, por chave e sem nome de jogo;
   - o `perfmax`/`perfnorm` e o `nice -n -19`;
   - as tabelas de clock do device tree (CPU até 1296, GPU até 520 a 1,15 V, DMC desligado).
 
   Verificação: o documento existe, cita cada fato com o arquivo de origem e o teste de privacidade dos documentos passa (nenhum nome de jogo nem caminho de ROM).
+  - 2026-12-15: `docs/referencia/r36s-arkos/README.md`, lido do backup do cartão (`sd_r36s_20261102.img.zst`, sha256 conferido), porque o cartão físico dá `Medium Error` no leitor. Correções ao que a proposta supunha: o ini que vale é o `ppsspp.ini.sdl`, com `SkipGPUReadbackMode = 0` (não 1), `CPUSpeed = 333`, `BloomHack = 3` e `VSyncInterval = True`; são 15 arquivos por jogo (não 19); o N64 padrão é o `parallel_n64` do RetroArch 32 bits com o plugin **Rice** (precisão baixa, 320x240), não o mupen64plus standalone. Não existe um teste de privacidade geral dos documentos: a busca por nomes de jogo, códigos e caminhos de ROM no documento não achou nada.
 - [x] 1.2 Acréscimos à `docs/referencia/ga36-emuelec/` a partir da imagem completa `/mnt/backup/PC/R36S/backup/ga36/r36s_ga36_completo.img`, montada por loop só para leitura:
   - a `dvfs_table` da CPU no FEX/`script.bin` (a tensão do ponto de 1344 MHz);
   - a versão e as configurações dos emuladores do EmuELEC (o PPSSPP, se houver, e as opções dos cores);
@@ -144,6 +147,8 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
   - a imagem, os controles (a persona do `lume-input` no SDL3) e o save state do Lume conferidos com o usuário.
 
   Verificação: a tabela no `docs/tuning/r36s.md` e a decisão de adotar ou não o 2.0. Se adotar, isso vira uma tarefa de troca do aport da imagem.
+- [ ] 4.3 O mesmo pacote de teste construído para o armv7 (GA36), criado a pedido do usuário em 2026-12-15: `arch` com `armv7`, as flags do 1.20.4 para o A33 (`-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard`) e o Vulkan desligado no armv7. Verificação: `lume pkg ga36 ppsspp-standalone-next` sem erro, `test_aports.py` passando e o pacote fora de qualquer imagem.
+- [ ] 4.4 A/B no GA36 do 1.20.4 contra o 2.0, pelo `ppsspp_bench --builds`, só em OpenGL, com as configurações de fábrica e as da 3.2, e a imagem, os controles e o save state conferidos com o usuário. Verificação: a tabela no `docs/tuning/ga36.md` e a decisão para o GA36.
 
 ## 5. Fechamento
 
