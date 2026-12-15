@@ -102,5 +102,5 @@ Os padrões não mudam para quem não liga o modo. Sem a linha `overclock` no ca
 
 ## Perguntas abertas
 
-- A tensão exata do ponto de 1344 MHz do GA36, que sai da leitura do FEX (D3).
+- ~~A tensão exata do ponto de 1344 MHz do GA36, que sai da leitura do FEX (D3).~~ Resolvida na 1.2: 1,46 V (`LV2` da `dvfs_table`). Ela passa do máximo recomendado de 1,40 V do A33, e o usuário decidiu em 2026-12-15 que o modo funciona igual à imagem original: o ponto entra com 1,46 V e o `reg_dcdc3` sobe para 1,46 V.
 - Se o 2.0 do PPSSPP com o SDL3 lê a persona do `lume-input` como o SDL2 (D6). Isso se resolve na prova do pacote de teste.
