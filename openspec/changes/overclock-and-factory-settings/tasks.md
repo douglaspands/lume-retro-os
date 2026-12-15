@@ -20,7 +20,8 @@ ARCH:aarch64, GA36, R36S, USUARIO, MERGE. Outras changes ativas no mesmo branch
 | 2.4 | 2.1 | — | AG | opus | 2 |
 | 2.6 | 2.1, 2.5 | — | AG | sonnet | 2 |
 | 3.4 | 1.1 | — | AG | opus | 2 |
-| 2.7 | 2.2, 2.3, 2.4, 2.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 |
+| 2.10 | 2.4 | — | AG | opus | 2 |
+| 2.7 | 2.2, 2.3, 2.4, 2.6, 2.10 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 |
 | 3.1 | 1.1 | R36S, USUARIO | PR | — | 3 |
 | 4.2 | 4.1 | R36S, USUARIO | PR | — | 3 |
 | 3.3 | 3.1 | — | AG | sonnet | 4 |
@@ -91,7 +92,8 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
 - [x] 2.2 R36S: o `opp-520000000` com os 1,15 V da tabela de fábrica (`opp-microvolt-L0`), no device tree da placa (`board/r36s/dts/rk3326-r36s-v5.dts`, compilado fora da árvore do kernel, como o ponto de 408 MHz do GA36 na lume-gpu 5.7; a série `kernel/patches` não muda). Verificação: o teste novo do device tree (o ponto existe, a tensão é a da fábrica e nada acima de 520 MHz) e a série de patches do kernel intocada.
   - 2026-12-15 (commit cf19f71, merge na branch): `&gpu_opp_table` ganha `opp-520000000` a 1150000 µV; o `vdd_logic` (RK817 DCDC_REG1) vai de 0,95 a 1,35 V, então o regulador não muda; `test_gpu_opp_520_at_the_factory_voltage`; o dtc compila sem aviso. Até a 2.4 entrar, o governor do devfreq pode usar 520 MHz: não instalar esse DTB sem a 2.4.
 - [ ] 2.3 GA36: o `opp-1344000000` com a tensão da 1.2, no `sun8i-a33-ga36-mb-v1.2.dtsi`, só se a tensão couber no `reg_dcdc3` e na faixa do AXP223; senão, a tarefa registra que o modo no GA36 não sobe a CPU. Verificação: `test_ga36_dts.py` com o ponto novo e a tensão da fábrica, e nada acima de 1344 MHz.
-  - **Decisão do usuário (2026-12-15):** o modo funciona igual à imagem original do GA36: 1344 MHz a **1,46 V** (o `LV2` do FEX), mesmo acima do máximo recomendado de 1,40 V da datasheet do A33. O `reg_dcdc3` sobe o `regulator-max-microvolt` para 1460000 (a AXP223 vai até 1,86 V); os pontos até 1200 MHz ficam com as tensões de hoje, e o teto sem o modo continua em 1200 MHz (2.4).
+  - **Decisão do usuário (2026-12-15):** o modo funciona igual à imagem original do GA36: 1344 MHz a **1,46 V** (o `LV2` do FEX), mesmo acima do máximo recomendado de 1,40 V da datasheet do A33. O `reg_dcdc3` sobe o `regulator-max-microvolt` para 1460000 (a AXP223 vai até 1,86 V); os pontos até 1200 MHz ficam com as tensões de hoje, e o teto sem o modo continua em 1200 MHz (2.4). O controle de temperatura continua o atual (trips mainline de 75 e 90 °C), sem a queda da fábrica para 1104 MHz acima de ~56 °C (decisão do usuário, 2026-12-15).
+  - 2026-12-15 (commit 15265e1, merge na branch): `opp-1344000000` a 1460000 µV e `reg_dcdc3` até 1460000 (passo exato da AXP223: 600–1860 mV em 20 mV, seletor 43, `axp20x-regulator.c`); `test_cpu_1344_mhz_is_the_factory_point_at_1v46`; dtc sem aviso, tabela até 1344 MHz.
 - [ ] 2.4 `lume-power`:
   - sem o modo, o teto (`max_freq` do devfreq da GPU, `scaling_max_freq` da CPU) fica no maior ponto mainline em todo cenário, aplicado no começo do serviço;
   - com o modo ligado, os perfis de jogo usam as faixas `gpu_max_oc` e `max_oc`;
@@ -109,6 +111,7 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
   - com o modo desligado, a GPU nunca acima de 480 MHz.
 
   Verificação: os números anotados aqui e no `docs/tuning/r36s.md`, sem nome de jogo.
+- [ ] 2.10 Tempo por degrau no fim do jogo (achado da 2.4, criada a pedido do usuário em 2026-12-15, opus): o `lume-power` guarda no começo de cada jogo o `trans_stat` do devfreq da GPU e o `time_in_state` do cpufreq, e no fim do jogo grava no `events.log` uma linha com o tempo em cada degrau (a GPU em 520 MHz no R36S e a CPU em 1344 MHz no GA36 incluídas), barata no busybox; mais as chaves `max_oc` e `gpu_max_oc` no `validate()` do `lume-core::powerconf`. Verificação: testes de shell com um `/sys` falso (linha do fim do jogo com os tempos, sem a linha quando o arquivo não existe), o teste do `powerconf` com as chaves novas e o formato no `docs/LOGS.md`.
 - [ ] 2.9 GA36 com o usuário: o mesmo da 2.8 com a CPU em 1344 MHz (ou o registro de que o ponto não entrou, pela 2.3), mais a temperatura em que o kernel baixa o clock. Verificação: os números no `docs/tuning/ga36.md`.
 
 ## 3. Configurações de fábrica no Lume (A/B, sempre com a imagem conferida)
