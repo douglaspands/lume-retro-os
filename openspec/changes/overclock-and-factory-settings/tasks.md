@@ -1,0 +1,146 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** CPU (um build pesado por vez, com a proteção de calor), ARCH:armv7,
+ARCH:aarch64, GA36, R36S, USUARIO, MERGE. Outras changes ativas no mesmo branch
+(`feature/launcher-adjustments`), que dividem esses recursos: `launcher-adjustments`,
+`lume-gpu`, `battery-tracking` (a tela Energia, 6.5, é a casa da linha nova),
+`psp-n64-portmaster`, `r36s-usb-proof` e `lume-shaders` (parada). Nenhum nó TREE.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | PR | — | 1 |
+| 1.2 | — | — | PR | — | 1 |
+| 2.1 | — | — | AG | sonnet | 1 |
+| 2.2 | — | — | AG | opus | 1 |
+| 2.5 | — | USUARIO | AG | sonnet | 1 |
+| 4.1 | — | CPU, ARCH:aarch64 | PR | — | 1 |
+| 2.3 | 1.2 | — | AG | opus | 2 |
+| 2.4 | 2.1 | — | AG | opus | 2 |
+| 2.6 | 2.1, 2.5 | — | AG | sonnet | 2 |
+| 3.4 | 1.1 | — | AG | opus | 2 |
+| 2.7 | 2.2, 2.3, 2.4, 2.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 |
+| 3.1 | 1.1 | R36S, USUARIO | PR | — | 3 |
+| 4.2 | 4.1 | R36S, USUARIO | PR | — | 3 |
+| 3.3 | 3.1 | — | AG | sonnet | 4 |
+| 2.8 | 2.7 | R36S, USUARIO | PR | — | 4 |
+| 3.5 | 1.1, 1.2 | R36S, GA36 | PR | — | 4 |
+| 3.6 | 1.1 | R36S | PR | — | 4 |
+| 2.9 | 2.7 | GA36, USUARIO | PR | — | 5 |
+| 3.2 | 1.2 | GA36, USUARIO | PR | — | 5 |
+| 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2 | — | PR | — | 6 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+- opus: 2.2 (device tree do R36S), 2.3 (device tree do GA36, tensão da fábrica), 2.4 (`lume-power`: o teto de clock desde o boot), 3.4 (runner de teste do N64 standalone);
+- sonnet: 2.1 (formato `overclock` no Rust e no validador), 2.5 (protótipo), 2.6 (linha na tela Energia), 3.3 (ajuste por jogo do PPSSPP).
+
+```
+análise     1.1 (R36S, ArkOS) ──┬── 3.1 (PSP no R36S) ── 3.3 (por jogo) ──┐
+                                ├── 3.4 (N64 standalone, código) ── 3.5 ──┤
+                                └── 3.6 (prioridade) ─────────────────────┤
+            1.2 (GA36, EmuELEC) ─┬── 2.3 (1344 MHz) ──┐                  │
+                                 └── 3.2 (PSP no GA36) ┼──────────────────┤
+overclock   2.1 (formato) ──┬── 2.4 (lume-power) ─────┤                  │
+                            └── 2.6 (tela) ───────────┼── 2.7 (builds) ── 2.8 (R36S), 2.9 (GA36) ── 5.1
+            2.5 (protótipo, usuário) ─────────────────┘                  │
+            2.2 (520 MHz) ────────────────────────────┘                  │
+ppsspp 2.0  4.1 (pacote) ── 4.2 (A/B no R36S) ───────────────────────────┘
+caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
+```
+
+**Ondas:**
+- 1: 1.1, 1.2, 2.1, 2.2, 2.5 e o pacote 4.1;
+- 2: 2.3, 2.4, 2.6 e 3.4;
+- 3: o build 2.7, mais as provas 3.1 e 4.2 no R36S;
+- 4: 3.3, a prova 2.8 e as provas 3.5 e 3.6;
+- 5: o GA36, com 2.9 e 3.2;
+- 6: 5.1.
+
+**Janelas de aparelho:**
+- **J1, R36S no cabo, com o usuário olhando a tela:** 3.1 (opções do PSP), 4.2 (PPSSPP 2.0), 2.8 (overclock da GPU), 3.5 e 3.6 do R36S.
+- **J2, GA36 no cabo, com o usuário:** 3.2 (PSP no GA36), 2.9 (overclock da CPU) e 3.5 do GA36.
+
+## 1. As imagens de fábrica (só leitura)
+
+- [ ] 1.1 Referência da fábrica do R36S em `docs/referencia/r36s-arkos/README.md`, a partir do cartão de fábrica montado só para leitura (`udisksctl mount -o ro`). Conteúdo:
+  - versão e caminho de cada emulador (PPSSPP 1.17.1 em OpenGL, o runner do N64 e o plugin padrão, os cores do RetroArch);
+  - o ini geral do PPSSPP e o que os 19 arquivos por jogo mudam, por chave e sem nome de jogo;
+  - o `perfmax`/`perfnorm` e o `nice -n -19`;
+  - as tabelas de clock do device tree (CPU até 1296, GPU até 520 a 1,15 V, DMC desligado).
+
+  Verificação: o documento existe, cita cada fato com o arquivo de origem e o teste de privacidade dos documentos passa (nenhum nome de jogo nem caminho de ROM).
+- [ ] 1.2 Acréscimos à `docs/referencia/ga36-emuelec/` a partir da imagem completa `/mnt/backup/PC/R36S/backup/ga36/r36s_ga36_completo.img`, montada por loop só para leitura:
+  - a `dvfs_table` da CPU no FEX/`script.bin` (a tensão do ponto de 1344 MHz);
+  - a versão e as configurações dos emuladores do EmuELEC (o PPSSPP, se houver, e as opções dos cores);
+  - a prioridade dos processos.
+
+  Verificação: a tensão de 1344 MHz anotada com a origem; o sha256 da imagem confere com o `.sha256` antes e depois da leitura.
+
+## 2. Modo overclock
+
+- [ ] 2.1 Formato `overclock on|off`:
+  - no validador do `power-profiles.sh`;
+  - no `power.state` (a linha `overclock on|off` e os pontos que o modo libera no console);
+  - no `lume-core` (`Setting::Overclock`, `PowerState.overclock`);
+  - em `docs/LOGS.md`.
+
+  Verificação: testes do validador (valor inválido recusado), do `powerconf` (gravação que mantém o resto do arquivo) e do `powerstate` (leitura com e sem a linha).
+- [ ] 2.2 R36S: o `opp-520000000` com os 1,15 V da tabela de fábrica (`opp-microvolt-L0`), num patch numerado da série do kernel do R36S. Verificação: o teste dos patches do kernel (série e ordem) e o teste novo do device tree (o ponto existe, a tensão é a da fábrica e nada acima de 520 MHz).
+- [ ] 2.3 GA36: o `opp-1344000000` com a tensão da 1.2, no `sun8i-a33-ga36-mb-v1.2.dtsi`, só se a tensão couber no `reg_dcdc3` e na faixa do AXP223; senão, a tarefa registra que o modo no GA36 não sobe a CPU. Verificação: `test_ga36_dts.py` com o ponto novo e a tensão da fábrica, e nada acima de 1344 MHz.
+- [ ] 2.4 `lume-power`:
+  - sem o modo, o teto (`max_freq` do devfreq da GPU, `scaling_max_freq` da CPU) fica no maior ponto mainline em todo cenário, aplicado no começo do serviço;
+  - com o modo ligado, os perfis de jogo usam as faixas `gpu_max_oc` e `max_oc`;
+  - o launcher e o menu ficam iguais;
+  - uma linha no log quando um perfil é cortado.
+
+  Verificação: testes de shell do `lume-power` com um `/sys` falso (teto no boot, modo ligado e desligado, troca pelo `reload`, perfil cortado) e a suíte inteira de energia passando.
+- [ ] 2.5 Protótipo: a linha "Overclock" no painel Energia (`docs/lume-launcher/prototipo/`), com textos en, pt e es e a nota ("Mais desempenho nos jogos, mais calor e menos bateria"). Verificação: a régua a 640x480 nos 4 temas e nos 3 idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+- [ ] 2.6 `lume-ui`: a linha "Overclock" na tela Energia, como no protótipo aprovado, gravando pelo `PowerConf::set` e mandando `reload`. Verificação: testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), com a linha nova sem corte nos 3 idiomas.
+- [ ] 2.7 Builds dos dois consoles (kernel com os pontos novos, `lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o push, sob a proteção de calor. Verificação: builds sem erro, os slots no teto, o boot dos dois consoles e o `power.state` com `overclock off`.
+- [ ] 2.8 R36S com o usuário:
+  - com o modo ligado, um jogo limitado pela GPU por 30 min sem travar, com a GPU em 520 MHz no tempo por degrau do `events.log`;
+  - o A/B do modo ligado contra o desligado nos jogos de PSP e de N64 (fps, temperatura, energia);
+  - a imagem conferida;
+  - com o modo desligado, a GPU nunca acima de 480 MHz.
+
+  Verificação: os números anotados aqui e no `docs/tuning/r36s.md`, sem nome de jogo.
+- [ ] 2.9 GA36 com o usuário: o mesmo da 2.8 com a CPU em 1344 MHz (ou o registro de que o ponto não entrou, pela 2.3), mais a temperatura em que o kernel baixa o clock. Verificação: os números no `docs/tuning/ga36.md`.
+
+## 3. Configurações de fábrica no Lume (A/B, sempre com a imagem conferida)
+
+- [ ] 3.1 PSP no R36S, pelo `ppsspp_bench`, a partir dos save states do usuário, com o usuário olhando a tela em cada medida. Candidatos:
+  - `ForceMaxEmulatedFPS = 30`;
+  - `SkipGPUReadbackMode = 1`;
+  - `FrameSkip = 1` automático;
+  - OpenGL contra Vulkan com essas opções;
+  - a combinação inteira da fábrica.
+
+  Verificação: tabela por opção (fps, CPU, GPU, imagem aceita ou recusada) no `docs/tuning/r36s.md`, sem nome de jogo, e a decisão de cada uma (por sistema, por jogo ou recusada).
+- [ ] 3.2 O mesmo da 3.1 no GA36, em OpenGL. Verificação: a tabela no `docs/tuning/ga36.md`.
+- [ ] 3.3 Ajuste por jogo do PPSSPP:
+  - `per-game.conf` de fábrica, com só as entradas aceitas na 3.1 e na 3.2, por código de jogo;
+  - o `ppsspp-run` cria o arquivo por jogo só quando ele não existe, a partir do ini do usuário, e corrige o backend também nesses arquivos.
+
+  Verificação: testes do `ppsspp-run` (criado uma vez, arquivo do usuário intocado, backend do console nos arquivos por jogo) e cada entrada com a referência da medida que a aprovou.
+- [ ] 3.4 N64 standalone de teste: o mupen64plus (o standalone do Alpine ou um aport, fora da imagem) com o plugin Rice, como runner de teste, aberto pelo `lume-run` com o controle e a saída do Lume. Verificação: testes do runner e do catálogo; nada entra no `rootfs/packages.txt`.
+- [ ] 3.5 A/B do N64 nos dois consoles: o `parallel_n64` do Lume contra o mupen64plus com o Rice da 3.4, nos jogos de N64, com a imagem conferida, mais as opções dos cores do RetroArch que a 1.1 e a 1.2 apontarem. Verificação: as tabelas no `docs/tuning/<console>.md` e a decisão (padrão, alternativa por jogo ou recusado).
+- [ ] 3.6 A prioridade do processo do emulador (`nice -n -19` da fábrica) contra o `lume-powerctl` de hoje (afinidade e `uclamp`, lume-gpu 5.4), num jogo de PSP e num de N64 no R36S. Verificação: o A/B no `docs/tuning/r36s.md` e a decisão.
+
+## 4. PPSSPP 2.0
+
+- [ ] 4.1 O pacote de teste `aports/ppsspp-standalone-next` (2.0, SDL3 e SDL3_ttf junto, os patches 0001 e 0002 portados) construído para o aarch64. Verificação: `lume pkg r36s ppsspp-standalone-next` sem erro, `test_aports.py` passando e o pacote fora de qualquer imagem.
+- [ ] 4.2 A/B no R36S do 1.20.4 contra o 2.0, pelo `ppsspp_bench --builds`, com o 2.0 em `/run/ppsspp-builds/next/` com os assets e o SDL3 dele:
+  - OpenGL e Vulkan;
+  - as configurações de fábrica e as da 3.1;
+  - a imagem, os controles (a persona do `lume-input` no SDL3) e o save state do Lume conferidos com o usuário.
+
+  Verificação: a tabela no `docs/tuning/r36s.md` e a decisão de adotar ou não o 2.0. Se adotar, isso vira uma tarefa de troca do aport da imagem.
+
+## 5. Fechamento
+
+- [ ] 5.1 `docs/PENDENCIAS.md`: a P-130 (overclock) apontando para esta change e, ao fechar, em "Concluídas"; as decisões do usuário de 2026-12-15 anotadas. Verificação: `openspec validate overclock-and-factory-settings --strict`.
+
+## Workflow follow-up
+
+- Arquivar a change depois das provas da J1 e da J2 e da revisão do usuário.

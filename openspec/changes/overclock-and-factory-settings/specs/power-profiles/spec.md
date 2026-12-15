@@ -1,0 +1,42 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Perfis dentro dos limites do hardware
+Todo perfil MUST ficar dentro da tabela de frequências e tensões do device tree do console e MUST NOT desligar ou mudar as proteções térmicas do kernel. Um ponto acima da tabela mainline MUST vir de uma tabela validada pela fábrica do console, com a tensão dela, e MUST valer só no modo overclock. Um valor fora da tabela MUST ser recusado com uma linha no log, ficando o perfil padrão do kernel.
+
+#### Scenario: Valor inválido
+- **WHEN** o arquivo de perfis pede um clock que não existe na tabela do console
+- **THEN** o perfil é recusado, o log diz qual valor e qual console, e a CPU fica com o governor padrão do kernel
+
+#### Scenario: Ponto da fábrica sem o modo overclock
+- **WHEN** um perfil de jogo pede um ponto acima da tabela mainline e o modo overclock está desligado
+- **THEN** o recurso fica limitado ao maior ponto da tabela mainline, e o log diz que o ponto exige o modo overclock
+
+## ADDED Requirements
+
+### Requirement: Modo overclock
+O console MUST ter um modo overclock, desligado de fábrica, que nos jogos libera os pontos de clock da tabela validada pela fábrica: no R36S, a GPU até 520 MHz; no GA36, a CPU até 1344 MHz. O launcher e o menu MUST ficar nos clocks de hoje. As proteções térmicas do kernel MUST continuar valendo com o modo ligado.
+
+#### Scenario: Jogo com o modo ligado no R36S
+- **WHEN** o modo overclock está ligado e um jogo limitado pela GPU roda no R36S
+- **THEN** a GPU pode subir até 520 MHz, e o `events.log` do fim do jogo registra o tempo nesse degrau
+
+#### Scenario: Modo desligado
+- **WHEN** o modo overclock está desligado
+- **THEN** nenhum perfil alcança um ponto acima da tabela mainline, em nenhum cenário
+
+#### Scenario: Calor no modo ligado
+- **WHEN** o modo overclock está ligado e a temperatura chega ao limite térmico do kernel
+- **THEN** o kernel baixa o clock como faz sem o modo, e o modo não desliga nem muda essa proteção
+
+### Requirement: Overclock na tela Energia
+A tela Energia das Configurações MUST ter uma linha "Overclock" (en "Overclock", es "Overclock"), com Ligado e Desligado, sem confirmação. A troca MUST ser gravada no arquivo de ajustes do cartão e MUST valer a partir do próximo jogo, sem reiniciar o console.
+
+#### Scenario: Ligar o overclock
+- **WHEN** o usuário liga a linha "Overclock" na tela Energia
+- **THEN** o arquivo de ajustes do cartão passa a ter o modo ligado, o estado publicado diz ligado, e o próximo jogo já pode usar os pontos da fábrica
+
+#### Scenario: Desligar o overclock
+- **WHEN** o usuário desliga a linha "Overclock" e abre um jogo
+- **THEN** o jogo roda só com os pontos da tabela mainline, sem reiniciar o console

@@ -1,0 +1,106 @@
+# Design
+
+## Contexto
+
+O motivo está na proposta. O estado de hoje, que molda a solução:
+
+- **R36S (RK3326):**
+  - a GPU usa a tabela do `px30.dtsi` mainline, com teto de 480 MHz;
+  - o cartão de fábrica (ArkOS, kernel 4.4 da Rockchip) tem `opp-520000000` com 1,15 V (`opp-microvolt-L0`) na tabela da Mali;
+  - a CPU tem o mesmo teto nos dois, 1296 MHz;
+  - o driver de clock da RAM (`rockchip,px30-dmc`) está `disabled` também na fábrica: a RAM fica no clock do bootloader nos dois sistemas.
+- **GA36 (A33):**
+  - a tabela do `sun8i-a33-ga36-mb-v1.2.dtsi` vai até 1200 MHz a 1,32 V (requisito "Frequências de 1104 e 1200 MHz no GA36");
+  - a GPU já tem o ponto de 408 MHz da fábrica (lume-gpu 5.7);
+  - a fábrica (EmuELEC) chega a 1344 MHz de `cpuinfo_max_freq` (`docs/referencia/ga36-emuelec/README.md`), e a tensão desse ponto ainda não foi lida: ela está no FEX/`script.bin` da imagem de fábrica.
+- **`lume-power` e `lume-powerctl`:**
+  - os perfis têm `min`/`max` da CPU e `gpu_min`/`gpu_max` da GPU, e só aceitam pontos da tabela (`docs/LOGS.md`, "Energia");
+  - o `power.conf` já tem chaves de console como `charge` e `battery shutdown=`, publicadas no `power.state` e lidas pela tela Energia (battery-tracking 6.5).
+- **PPSSPP:**
+  - a fábrica do R36S usa o 1.17.1 em OpenGL, com `ForceMaxEmulatedFPS = 30`, `SkipGPUReadbackMode = 1`, `FrameSkip = 1` automático e `BloomHack = 3`, mais 19 arquivos por jogo no `EASYROMS`;
+  - o Lume usa o 1.20.4 em Vulkan, sem limite de fps e sem pular a leitura.
+- **N64:** na fábrica do R36S, o padrão é o mupen64plus standalone com o plugin Rice; no Lume, é o `parallel_n64` do RetroArch.
+- **Processos:** a fábrica roda os emuladores com `nice -n -19` depois do `perfmax`.
+
+## Objetivos e não objetivos
+
+**Objetivos:**
+- O modo overclock usa só pontos com a tensão de uma tabela validada pela fábrica, nunca uma tensão inventada.
+- Toda configuração de fábrica entra no Lume só por A/B medido no Lume, e as gráficas só com a imagem conferida pelo usuário.
+
+**Não objetivos:**
+- O driver fechado da ARM (`libmali`). Ele exige o kernel 4.4 e é fechado, contra o projeto autocontido e aberto. A diferença de driver fica para o compilador aberto da `lume-gpu` (4.4 e 4.7).
+- Bootar os sistemas de fábrica ou medir neles (decisão do usuário).
+- Overclock acima das tabelas de fábrica, ou da RAM. O DMC está desligado na fábrica também, então não há tabela validada em uso.
+
+## Decisões
+
+### D1. Os pontos novos ficam na tabela do kernel, e o teto vem do serviço
+
+O `opp-520000000` do R36S e o `opp-1344000000` do GA36 entram no device tree, numa série numerada do projeto, com a tensão da fábrica. Sem o modo overclock, o `lume-power` limita o teto:
+- na GPU, pelo `max_freq` do devfreq;
+- na CPU, pelo `scaling_max_freq`.
+
+O limite vale em todo cenário, inclusive no boot. O serviço já é quem escreve esses limites a cada troca de cenário.
+
+**Alternativa recusada:** dois device trees, com e sem overclock, escolhidos no boot. Seria mais seguro, porque o kernel nunca veria o ponto, mas exigiria reiniciar para trocar, e o pedido é uma linha na tela que vale no próximo jogo.
+
+**Janela do boot:** até o `lume-power` subir, o governor do kernel poderia usar o ponto novo. O teto passa a ser aplicado na primeira coisa que o serviço faz, e um teste do serviço prova isso.
+
+### D2. A chave `overclock on|off` no `power.conf`
+
+A gramática é a mesma do `charge` e do `shutdown`: a linha da imagem (`off`), a do cartão por cima, e o `power.state` publica `overclock on|off`, mais os pontos que o modo libera neste console. A tela Energia lê e grava pelo `PowerConf::set`, como as outras linhas, e manda `reload`.
+
+Os perfis de jogo da imagem ganham faixas que só valem com a chave ligada: `gpu_max_oc` no R36S, `max_oc` no GA36. Quando a chave está desligada, o perfil é cortado para o maior ponto mainline, com uma linha no log (cenário do requisito). Assim, o perfil continua sendo um só arquivo por console.
+
+### D3. A tensão do 1344 MHz do GA36 vem da imagem de fábrica
+
+A tarefa de análise lê o `script.bin`/FEX da imagem do GA36 (montagem por loop só para leitura), na tabela `dvfs_table` da CPU. O ponto entra com essa tensão, e só se ela couber no `reg_dcdc3` do device tree e na faixa do AXP223. Se não couber, o ponto não entra, e o modo no GA36 fica sem efeito na CPU, registrado na tarefa.
+
+### D4. As configurações de fábrica testadas no Lume
+
+O A/B usa as ferramentas que já existem:
+- `ppsspp_bench --set` para o PSP;
+- `tuning_ab` para os cores do RetroArch;
+- um plano novo para o N64 standalone, se ele entrar como runner de teste.
+
+Toda opção gráfica tem a imagem conferida pelo usuário durante a medida, ou por uma captura lida e apagada em seguida (lição de 2026-12-14: o `SkipBufferEffects` apagou a imagem e deu "30 fps").
+
+Os candidatos, nesta ordem:
+1. `ForceMaxEmulatedFPS = 30` (PSP, por sistema ou por jogo);
+2. `SkipGPUReadbackMode = 1`;
+3. `FrameSkip = 1` automático contra o 2 de hoje;
+4. `BloomHack`, só onde a resolução interna passar de 1x;
+5. OpenGL contra Vulkan com essas opções;
+6. o mupen64plus standalone com o Rice no N64, como alternativa por jogo, nunca no lugar do padrão sem o olho do usuário;
+7. a prioridade do processo do emulador (`nice`), conferida contra o `lume-powerctl` 5.4, que já fixa a afinidade e o `uclamp`.
+
+### D5. Ajuste por jogo pelo arquivo do próprio emulador
+
+O PPSSPP lê `PSP/SYSTEM/<código>_ppsspp.ini`. O mecanismo é o que foi testado e revertido em 2026-12-14, desta vez com cada entrada conferida pela imagem:
+- uma lista de fábrica `per-game.conf` com o código do jogo e as chaves;
+- o `ppsspp-run` cria o arquivo só quando ele não existe, a partir do ini do usuário, e corrige o backend de vídeo também nos arquivos por jogo.
+
+Os códigos da lista não são nomes de jogo e não vêm do conjunto de teste privado: são os da imagem de fábrica e da comunidade.
+
+### D6. PPSSPP 2.0 no mesmo A/B
+
+O pacote de teste `ppsspp-standalone-next` vai para `/run/ppsspp-builds/next/` com os assets e o SDL3 dele, e o `ppsspp_bench --builds` alterna as versões. O 2.0 só entra na imagem, no lugar do 1.20.4, se ganhar nos três jogos sem perder a imagem, os controles e o save state do Lume. Isso exige portar a persona do `lume-input` e o patch 0002 para o SDL3, já feito no pacote de teste.
+
+## Riscos e compromissos
+
+- **[GPU a 520 MHz trava o R36S]** (um piso de GPU já causou "failed to get ack on domain 'gpu'" nos boots 311 e 312) → o ponto entra só no teto, nunca como piso; teste de 30 min num jogo limitado pela GPU, com o modo ligado, antes do merge; se travar, o ponto sai e o modo fica sem efeito no R36S.
+- **[Tensão da GPU compartilhada]** O `vdd_logic` do RK3326 alimenta a GPU e outros blocos → o 1,15 V vem da tabela da fábrica, que roda o mesmo hardware; o kernel ajusta a tensão pela tabela, sem valor fixo.
+- **[GA36 a 1344 MHz esquenta]** A fábrica cai para 1104 MHz acima de ~56 °C → as zonas térmicas mainline continuam; o A/B mede a temperatura e registra se o ganho some pelo calor.
+- **[Configuração que apaga a imagem]** → a imagem é conferida em toda opção gráfica, antes de qualquer pacote; a memória do projeto registra a regra.
+- **[Limite de 30 fps em jogos de 60]** O jogo fica com metade dos quadros → nunca como padrão do sistema sem o usuário aprovar; candidato por jogo.
+- **[Bateria]** O modo overclock gasta mais → desligado de fábrica, e o `energy` do fim de cada jogo mostra o custo.
+
+## Plano de migração
+
+Os padrões não mudam para quem não liga o modo. Sem a linha `overclock` no cartão, vale o `off` da imagem. Desligar o modo devolve o teto de hoje no jogo seguinte. Os arquivos por jogo do PPSSPP só são criados se não existirem, e um arquivo do usuário nunca é tocado.
+
+## Perguntas abertas
+
+- A tensão exata do ponto de 1344 MHz do GA36, que sai da leitura do FEX (D3).
+- Se o 2.0 do PPSSPP com o SDL3 lê a persona do `lume-input` como o SDL2 (D6). Isso se resolve na prova do pacote de teste.
