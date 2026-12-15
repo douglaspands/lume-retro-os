@@ -10,8 +10,9 @@
  * Differences from goodluckOS:
  *  - A on PE13 and B on PE12 (goodluckOS has them swapped);
  *  - the thermal zones and the sensor (ths) stay as in the mainline sun8i-a33.dtsi;
- *    &cpu0_opp_table adds only the two official 1.32 V OPPs above 1008 MHz (1104 and
- *    1200 MHz, task 12.1, see &cpu0_opp_table below); the GPU only gains its supply
+ *    &cpu0_opp_table adds the two official 1.32 V OPPs above 1008 MHz (1104 and
+ *    1200 MHz, task 12.1) and the factory 1344 MHz at 1.46 V for the overclock mode only
+ *    (see &cpu0_opp_table below); the GPU only gains its supply
  *    and the matching opp-microvolt (task 9.10, see &mali below);
  *  - the panel is chosen by compatible, one per variant, without "panel-id";
  *  - default brightness 70 (level 7), one below the factory 80: from level 7 up this
@@ -314,11 +315,21 @@
 };
 
 /*
- * Two official A33 operating points above the mainline 1008 MHz table (task 12.1, D12):
- * mainline sun8i-a33.dtsi stops at 1008 MHz (1.20 V) only because not every A33 board
- * declares cpu-supply, while 1104 and 1200 MHz require 1.32 V (within the A33 datasheet
- * recommended maximum of 1.40 V and reg_dcdc3's 1.32 V limit below). Thermal zones, trips
- * and &ths stay untouched from sun8i-a33.dtsi; higher clocks (1344 and 1536 MHz) stay out.
+ * Operating points above the mainline 1008 MHz table.
+ *
+ * 1104 and 1200 MHz (task 12.1, D12) are the official A33 points: mainline sun8i-a33.dtsi
+ * stops at 1008 MHz (1.20 V) only because not every A33 board declares cpu-supply, while
+ * 1104 and 1200 MHz require 1.32 V, within the A33 datasheet recommended maximum of 1.40 V.
+ *
+ * 1344 MHz at 1.46 V (overclock-and-factory-settings, task 2.3) is the factory
+ * extremity_freq, the LV2 entry of the factory FEX dvfs_table
+ * (docs/referencia/ga36-emuelec/fabrica-cpu-e-emuladores.md). 1.46 V is above the A33
+ * recommended 1.40 V; the user accepted it so the overclock mode matches the original
+ * GA36 image. It is reachable only in overclock mode: otherwise lume-power caps
+ * scaling_max_freq at 1200 MHz from the start of the service (task 2.4). reg_dcdc3 below
+ * allows up to 1.46 V for this point only. 1536 MHz stays out.
+ *
+ * Thermal zones, trips and &ths stay untouched from sun8i-a33.dtsi.
  */
 &cpu0_opp_table {
 	opp-1104000000 {
@@ -330,6 +341,12 @@
 	opp-1200000000 {
 		opp-hz = /bits/ 64 <1200000000>;
 		opp-microvolt = <1320000>;
+		clock-latency-ns = <244144>; /* 8 32k periods */
+	};
+
+	opp-1344000000 {
+		opp-hz = /bits/ 64 <1344000000>;
+		opp-microvolt = <1460000>;
 		clock-latency-ns = <244144>; /* 8 32k periods */
 	};
 };
@@ -381,7 +398,7 @@
 &reg_dcdc3 {
 	regulator-always-on;
 	regulator-min-microvolt = <1040000>;
-	regulator-max-microvolt = <1320000>;
+	regulator-max-microvolt = <1460000>;	/* the factory 1344 MHz point (LV2) */
 	regulator-name = "vdd-cpu";
 };
 

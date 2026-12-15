@@ -116,7 +116,8 @@ def test_pmic_and_regulators():
     assert "cpu-supply = <&reg_dcdc3>" in _node("cpu0")
     dcdc3 = _node("reg_dcdc3")
     assert "regulator-min-microvolt = <1040000>" in dcdc3
-    assert "regulator-max-microvolt = <1320000>" in dcdc3
+    # overclock-and-factory-settings 2.3: up to the factory 1.46 V of the 1344 MHz point
+    assert "regulator-max-microvolt = <1460000>" in dcdc3
     dldo3 = _node("reg_dldo3")
     assert "regulator-min-microvolt = <3000000>" in dldo3
     assert "regulator-max-microvolt = <3000000>" in dldo3
@@ -154,14 +155,42 @@ def test_mainline_thermal_untouched(forbidden):
         assert forbidden not in _code(src)
 
 
-CPU_EXTRA_OPPS = (1_104_000_000, 1_200_000_000)
-CPU_MAX_HZ = 1_200_000_000
-CPU_MAX_UV = 1_320_000
+# D12 (task 12.1): the official 1.32 V points; overclock-and-factory-settings 2.3: the
+# factory extremity_freq (FEX dvfs_table LV2), 1344 MHz at 1.46 V, for the overclock mode
+CPU_OFFICIAL_UV = {1_104_000_000: 1_320_000, 1_200_000_000: 1_320_000}
+CPU_OC_HZ, CPU_OC_UV = 1_344_000_000, 1_460_000
+CPU_EXPECTED_UV = {**CPU_OFFICIAL_UV, CPU_OC_HZ: CPU_OC_UV}
+CPU_EXTRA_OPPS = tuple(CPU_EXPECTED_UV)
+CPU_MAX_HZ = CPU_OC_HZ
+CPU_MAX_UV = CPU_OC_UV
+CPU_NORMAL_MAX_HZ = 1_200_000_000   # the cap lume-power applies outside the overclock mode
 
 
-def test_cpu_opps_only_add_1104_and_1200_mhz_at_up_to_1v32():
-    # D12 (task 12.1): only the two official 1.32 V OPPs above mainline (1104 and 1200 MHz)
-    # are added in the common DTSI; no variant DTS or extra &cpu0_opp_table block may alter OPPs
+def _cpu_opps() -> dict[int, list[int]]:
+    table = _node("cpu0_opp_table")
+    return {int(hz): [int(v) for v in uv.split()] for hz, uv in re.findall(
+        r"opp-(\d+)\s*\{[^}]*?opp-microvolt = <([^>]+)>;[^}]*\}", table)}
+
+
+def test_cpu_1344_mhz_is_the_factory_point_at_1v46():
+    opps = _cpu_opps()
+    assert opps[CPU_OC_HZ] == [CPU_OC_UV]
+    # only the factory point may exceed 1200 MHz, and nothing above 1344 MHz
+    assert [hz for hz in opps if hz > CPU_NORMAL_MAX_HZ] == [CPU_OC_HZ]
+    assert max(opps) == CPU_OC_HZ
+    # the official points keep their voltages
+    assert {hz: uv for hz, uv in opps.items() if hz in CPU_OFFICIAL_UV} == {
+        hz: [uv] for hz, uv in CPU_OFFICIAL_UV.items()}
+    # AXP223 DCDC3: 600-1860 mV in 20 mV steps; 1.46 V is an exact step inside the range
+    assert 600_000 <= CPU_OC_UV <= 1_860_000 and (CPU_OC_UV - 600_000) % 20_000 == 0
+    # no turbo or suspend tricks around the new point
+    assert "turbo-mode" not in _code(DTSI) and "opp-suspend" not in _code(DTSI)
+
+
+def test_cpu_opps_only_add_the_official_and_factory_points():
+    # D12 (task 12.1) and overclock-and-factory-settings 2.3: 1104 and 1200 MHz at 1.32 V and
+    # 1344 MHz at 1.46 V are added in the common DTSI; no variant DTS or extra
+    # &cpu0_opp_table block may alter OPPs
     for name in VARIANTS:
         assert "cpu0_opp_table" not in _code((DTS_DIR / name).read_text()), name
     assert len(re.findall(r"&cpu0_opp_table\b", _code(DTSI))) == 1
@@ -181,7 +210,7 @@ def test_cpu_opps_only_add_1104_and_1200_mhz_at_up_to_1v32():
     dcdc3 = _node("reg_dcdc3")
     dcdc3_min = int(re.search(r"regulator-min-microvolt = <(\d+)>", dcdc3).group(1))
     dcdc3_max = int(re.search(r"regulator-max-microvolt = <(\d+)>", dcdc3).group(1))
-    assert dcdc3_max <= CPU_MAX_UV
+    assert dcdc3_max == CPU_MAX_UV
 
     for hz_str, body in opps:
         hz = int(hz_str)
@@ -194,6 +223,7 @@ def test_cpu_opps_only_add_1104_and_1200_mhz_at_up_to_1v32():
         volts = [int(v) for v in uv_match.group(1).split()]
         assert len(volts) in (1, 3)
         assert all(dcdc3_min <= uv <= CPU_MAX_UV and uv <= dcdc3_max for uv in volts), (hz, volts)
+        assert volts == [CPU_EXPECTED_UV[hz]], (hz, volts)
         assert len([ln for ln in body.strip().splitlines() if ln.strip()]) == 3
 
 
