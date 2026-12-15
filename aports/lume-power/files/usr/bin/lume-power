@@ -1093,12 +1093,16 @@ pw_switch() {
 	# event marks a finished step; the main loop skips its own read after a switch
 	pw_battery
 	PW_BAT_READ=1
+	# power.state before the profile event, so a reader that saw the event finds the new state;
+	# at the start it goes last instead: its first appearance means the service is up, with the
+	# boot profile applied and logged (PW_STARTED, set by cmd_run after the first switch)
+	[ "$PW_STARTED" != 1 ] || pw_state_write
 	if [ "$1" = 1 ] || [ "$rec" != "$PW_REC" ]; then
 		pw_event OK "profile: ${PW_FROM:-$PW_SCENARIO} -> $PW_NAME${PW_MANUAL:+ (manual)}"
 	fi
 	PW_FROM=
 	PW_REC=$rec
-	pw_state_write
+	[ "$PW_STARTED" = 1 ] || pw_state_write
 }
 
 pw_message() {
@@ -1156,11 +1160,10 @@ pw_message_run() {
 	controller) controller_exited "$2" ;;
 	reload)
 		pw_load
-		if [ "$PW_SCENARIO" = game ] && [ -z "$PW_MANUAL" ]; then
-			pw_state_write # the new profile counts from the next boundary
-		else
-			pw_switch 0
-		fi
+		# the files read are published at once, before any sysfs write of the new profile
+		pw_state_write
+		# in a game the new profile counts from the next boundary
+		[ "$PW_SCENARIO" = game ] && [ -z "$PW_MANUAL" ] || pw_switch 0
 		;;
 	manual)
 		pw_read "$PW_MANUAL_FILE"
@@ -1538,7 +1541,9 @@ cmd_run() {
 	pw_open_fifo
 	pw_load
 	[ "$PW_HAS_CPUFREQ" = 1 ] || pw_event OK "no cpufreq: kernel default"
+	PW_STARTED=0
 	pw_switch 1
+	PW_STARTED=1
 	while :; do
 		pw_uptime
 		t0=$PW_UP
