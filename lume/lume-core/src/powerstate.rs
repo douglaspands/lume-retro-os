@@ -90,6 +90,12 @@ pub struct PowerState {
     /// The console can pause the charge at `charge_limit` (`charge_pause on|off`: the GA36
     /// can, the R36S has the cap only); on when the line is missing (an older service).
     pub charge_pause: bool,
+    /// The overclock mode in force (`overclock <origin> on|off`); off when the line is missing.
+    pub overclock: bool,
+    /// The CPU point (kHz) the overclock mode unlocks on this console (`overclock_points cpu=`).
+    pub overclock_cpu: Option<u32>,
+    /// The GPU point (Hz) the overclock mode unlocks on this console (`overclock_points gpu=`).
+    pub overclock_gpu: Option<u64>,
     pub scenario: String,
     pub current_profile: String,
     pub refused: Vec<Refused>,
@@ -183,6 +189,17 @@ impl PowerState {
                 }
                 "shutdown" => st.battery_shutdown = rest == "on",
                 "charge_pause" => st.charge_pause = rest != "off",
+                // `overclock <origin> on|off`; the last word is the value
+                "overclock" => st.overclock = rest.split_whitespace().last() == Some("on"),
+                "overclock_points" => {
+                    for (k, v) in pairs(rest) {
+                        match k.as_str() {
+                            "cpu" => st.overclock_cpu = v.parse().ok(),
+                            "gpu" => st.overclock_gpu = v.parse().ok(),
+                            _ => {}
+                        }
+                    }
+                }
                 "idle" => {
                     if let Some((_, tail)) = origin_split(rest) {
                         if let Some((_, v)) = pairs(&tail).into_iter().find(|(k, _)| k == "after") {
@@ -323,6 +340,22 @@ mod tests {
     fn charge_pause_line() {
         assert!(!PowerState::parse("charge_pause off\n").charge_pause);
         assert!(PowerState::parse("charge_pause on\n").charge_pause);
+    }
+
+    #[test]
+    fn overclock_lines() {
+        // without the lines: off, no points
+        let s = PowerState::parse(SAMPLE);
+        assert!(!s.overclock);
+        assert_eq!((s.overclock_cpu, s.overclock_gpu), (None, None));
+        let s = PowerState::parse("overclock default off\n");
+        assert!(!s.overclock);
+        let s = PowerState::parse("overclock card on\noverclock_points gpu=520000000\n");
+        assert!(s.overclock);
+        assert_eq!((s.overclock_cpu, s.overclock_gpu), (None, Some(520000000)));
+        let s = PowerState::parse("overclock image off\noverclock_points cpu=1344000 future=1\n");
+        assert!(!s.overclock);
+        assert_eq!((s.overclock_cpu, s.overclock_gpu), (Some(1344000), None));
     }
 
     #[test]

@@ -268,6 +268,45 @@ def test_battery_critical_mv_is_optional_and_checked(tmp_path):
             assert "battery image warn=10 critical=5 critical_mv=3450" in got, (card, got)
 
 
+def test_overclock_on_off_is_checked(tmp_path):
+    sys = make_sysfs(tmp_path / "sys")
+    img = write(tmp_path / "x.conf", "profile boot governor=performance\noverclock off\n")
+    for card, ok in (("overclock on\n", True),
+                     ("overclock off\n", True),
+                     ("overclock on # fast\n", True),
+                     ("overclock\n", False),
+                     ("overclock yes\n", False),
+                     ("overclock ON\n", False),
+                     ("overclock 1\n", False),
+                     ("overclock on off\n", False),
+                     ("overclock mode=on\n", False)):
+        c = write(tmp_path / "power.conf", card)
+        rc, out, _ = run(sys, f'pp_load "{img}" "{c}"')
+        got = lines(out)
+        if ok:
+            assert rc == 0 and f"overclock card {card.split()[1]}" in got, (card, got)
+        else:
+            assert rc == 1, card
+            assert "refused card overclock - overclock needs on|off" in got, (card, got)
+            # the image line stays in force
+            assert "overclock image off" in got, (card, got)
+    # the image file is validated the same way
+    bad = write(tmp_path / "bad.conf", "profile boot governor=performance\noverclock maybe\n")
+    rc, out, _ = run(sys, f'pp_load "{bad}"')
+    assert rc == 1 and "refused image overclock - overclock needs on|off" in lines(out)
+
+
+def test_overclock_in_the_state_defaults_to_off(tmp_path):
+    sys = make_sysfs(tmp_path / "sys")
+    img = write(tmp_path / "ga36.conf", VALID)
+    rc, out, _ = run(sys, f'pp_state ga36 "{img}"')
+    assert rc == 0 and "overclock default off" in lines(out)
+    card = write(tmp_path / "power.conf", "overclock on\n")
+    rc, out, _ = run(sys, f'pp_state ga36 "{img}" "{card}"')
+    got = lines(out)
+    assert "overclock card on" in got and "overclock default off" not in got
+
+
 def test_gpu_min_and_controller_auto(tmp_path):
     sys = make_sysfs(tmp_path / "sys")
     img = write(tmp_path / "x.conf",

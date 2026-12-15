@@ -27,6 +27,8 @@
 #                                 limit 50..100 (the charge pauses there with the console on and
 #                                 resumes 5 points below; 100: no pause), default 80; cap: the
 #                                 charger's lower charge voltage, default on (lume-power)
+#   overclock on|off              the overclock mode (overclock-and-factory-settings D2): on
+#                                 unlocks the top points of the console; default off (image)
 #   enabled 0|1
 #   idle after=<seconds>          0 disables
 #   limit game_min=<khz>          game clock floor; ONLY in the image file (ignored on the card)
@@ -40,7 +42,7 @@
 #   stdout, one record per line (origin is image or card):
 #     <kind> <origin> <args...>        accepted entry, merged (card wins per key: profile <name>,
 #                                      class <system>, core <name>, game <key>, battery, charge,
-#                                      idle, enabled);
+#                                      overclock, idle, enabled);
 #                                      profiles come with the floor already in min=
 #     refused <origin> <kind> <name|-> <reason...>
 #   An entry the card refuses leaves the image entry for the same key in force. Each refused line
@@ -463,6 +465,11 @@ _pp_validate() {
 		done
 		[ $_pv_bad = 0 ] || _pp_no "charge needs [limit=<50..100>] [cap=on|off]"
 		;;
+	overclock)
+		if [ $# -ne 1 ] || { [ "$1" != on ] && [ "$1" != off ]; }; then
+			_pp_no "overclock needs on|off"
+		fi
+		;;
 	idle)
 		if [ $# -ne 1 ] || [ "${1#after=}" = "$1" ] || ! pp_is_uint "${1#after=}"; then
 			_pp_no "idle needs after=<seconds>"
@@ -485,7 +492,7 @@ _pp_cb_entry() {
 	limit | profile)
 		[ "$_PP_PASS" = 1 ] || return 0
 		;;
-	class | core | game | battery | charge | idle | enabled)
+	class | core | game | battery | charge | overclock | idle | enabled)
 		[ "$_PP_PASS" = 2 ] || return 0
 		;;
 	*)
@@ -573,6 +580,7 @@ pp_state() {
 	_ps_c=$(pp_cpufreq)
 	echo "console $1"
 	_pp_has "$_ps_recs" enabled || echo "enabled default 1"
+	_pp_has "$_ps_recs" overclock || echo "overclock default off"
 	echo "cpu_freqs $(pp_table "$_ps_c/scaling_available_frequencies")"
 	echo "cpu_governors $(pp_table "$_ps_c/scaling_available_governors")"
 	echo "cpu_cores $(pp_cpu_count)"

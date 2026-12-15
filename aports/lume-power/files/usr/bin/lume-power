@@ -807,6 +807,18 @@ pw_load() {
 		PW_CV_F=$PW_KEEP_CV PW_INH_F=$PW_KEEP_INH
 	fi
 	PW_HEAD="$PW_HEAD${PW_NL}charge_pause $kv"
+	# the overclock mode (overclock-and-factory-settings D2): the `overclock <origin> on|off` line
+	# is already in PW_HEAD (pp_state prints `overclock default off` without one); here the points
+	# the mode unlocks on this console, `overclock_points cpu=<kHz> gpu=<Hz>` (a key per resource
+	# that has a point; no line when none). The ceilings themselves are task 2.4.
+	PW_OC=off
+	! pw_rec overclock || PW_OC=$PW_F
+	kv=
+	case $PW_CONSOLE in
+	r36s) kv=gpu=520000000 ;;
+	ga36) kv=cpu=1344000 ;;
+	esac
+	[ -z "$kv" ] || PW_HEAD="$PW_HEAD${PW_NL}overclock_points $kv"
 	[ "$PW_ENABLED" = 1 ] || pw_event OK "disabled: enabled 0"
 }
 
