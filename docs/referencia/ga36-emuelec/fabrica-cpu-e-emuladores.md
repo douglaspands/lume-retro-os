@@ -6,7 +6,7 @@ só para leitura (`udisksctl loop-setup -r`), e o `SYSTEM` (squashfs) dentro del
 da imagem conferiu com o `.sha256` antes e depois da leitura
 (`834c1e53dc1a0ef89de63ee306bc2dbb01edb258ffd57fadb7454ef8e18f8c98`).
 
-**Atenção:** essa imagem é o EmuELEC **com as mudanças do projeto R36OS** (os comentários
+**Atenção:** essa imagem é o EmuELEC **com as mudanças do projeto EmuELEC do usuário** (o mesmo de `README.md`; os comentários
 `# R36:` no `emuelecRunEmu.sh`, o `cpu-ondemand-tune` e a escolha de core). Ela não é o EmuELEC
 puro do fabricante. O FEX (`script.bin`) e o kernel 3.4 são os da fábrica.
 

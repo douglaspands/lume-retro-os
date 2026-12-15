@@ -76,18 +76,19 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
   - a prioridade dos processos.
 
   Verificação: a tensão de 1344 MHz anotada com a origem; o sha256 da imagem confere com o `.sha256` antes e depois da leitura.
-  - 2026-12-15: `docs/referencia/ga36-emuelec/fabrica-cpu-e-emuladores.md`. O FEX dá **1344 MHz a 1,46 V** (`LV2`), mais que o limite de 1,32 V do nosso `reg_dcdc3` e que o máximo recomendado de 1,40 V do A33 (a decisão é da 2.3). PSP no PPSSPP standalone em OpenGL com `ForceMaxEmulatedFPS = 60`; N64 no `mupen64plus_32b` do RetroArch; sem `nice`. A imagem é o EmuELEC com as mudanças do R36OS. O sha256 conferiu antes e depois.
+  - 2026-12-15: `docs/referencia/ga36-emuelec/fabrica-cpu-e-emuladores.md`. O FEX dá **1344 MHz a 1,46 V** (`LV2`), mais que o limite de 1,32 V do nosso `reg_dcdc3` e que o máximo recomendado de 1,40 V do A33 (a decisão é da 2.3). PSP no PPSSPP standalone em OpenGL com `ForceMaxEmulatedFPS = 60`; N64 no `mupen64plus_32b` do RetroArch; sem `nice`. A imagem é o EmuELEC com as mudanças do projeto anterior do usuário (`# R36:` nos scripts). O sha256 conferiu antes e depois.
 
 ## 2. Modo overclock
 
-- [ ] 2.1 Formato `overclock on|off`:
+- [x] 2.1 Formato `overclock on|off`:
   - no validador do `power-profiles.sh`;
   - no `power.state` (a linha `overclock on|off` e os pontos que o modo libera no console);
   - no `lume-core` (`Setting::Overclock`, `PowerState.overclock`);
   - em `docs/LOGS.md`.
 
   Verificação: testes do validador (valor inválido recusado), do `powerconf` (gravação que mantém o resto do arquivo) e do `powerstate` (leitura com e sem a linha).
-- [ ] 2.2 R36S: o `opp-520000000` com os 1,15 V da tabela de fábrica (`opp-microvolt-L0`), no device tree da placa (`board/r36s/dts/rk3326-r36s-v5.dts`, compilado fora da árvore do kernel, como o ponto de 408 MHz do GA36 na lume-gpu 5.7; a série `kernel/patches` não muda). Verificação: o teste novo do device tree (o ponto existe, a tensão é a da fábrica e nada acima de 520 MHz) e a série de patches do kernel intocada.
+  - 2026-12-15 (commit 945a348, merge na branch): `power.state` com `overclock <origem> on|off` (origem `image`, `card` ou `default`) e `overclock_points gpu=520000000` (R36S) ou `cpu=1344000` (GA36, em kHz como `min`/`max`); a recusa registra `refused <origem> overclock - overclock needs on|off`. 101 testes de energia e 184 do `lume-core` passam. Os pontos ficam fixos por console no `pw_load`, e a 2.4 pode trocá-los pelas chaves `gpu_max_oc`/`max_oc`.
+- [x] 2.2 R36S: o `opp-520000000` com os 1,15 V da tabela de fábrica (`opp-microvolt-L0`), no device tree da placa (`board/r36s/dts/rk3326-r36s-v5.dts`, compilado fora da árvore do kernel, como o ponto de 408 MHz do GA36 na lume-gpu 5.7; a série `kernel/patches` não muda). Verificação: o teste novo do device tree (o ponto existe, a tensão é a da fábrica e nada acima de 520 MHz) e a série de patches do kernel intocada.
   - 2026-12-15 (commit cf19f71, merge na branch): `&gpu_opp_table` ganha `opp-520000000` a 1150000 µV; o `vdd_logic` (RK817 DCDC_REG1) vai de 0,95 a 1,35 V, então o regulador não muda; `test_gpu_opp_520_at_the_factory_voltage`; o dtc compila sem aviso. Até a 2.4 entrar, o governor do devfreq pode usar 520 MHz: não instalar esse DTB sem a 2.4.
 - [ ] 2.3 GA36: o `opp-1344000000` com a tensão da 1.2, no `sun8i-a33-ga36-mb-v1.2.dtsi`, só se a tensão couber no `reg_dcdc3` e na faixa do AXP223; senão, a tarefa registra que o modo no GA36 não sobe a CPU. Verificação: `test_ga36_dts.py` com o ponto novo e a tensão da fábrica, e nada acima de 1344 MHz.
   - **Decisão do usuário (2026-12-15):** o modo funciona igual à imagem original do GA36: 1344 MHz a **1,46 V** (o `LV2` do FEX), mesmo acima do máximo recomendado de 1,40 V da datasheet do A33. O `reg_dcdc3` sobe o `regulator-max-microvolt` para 1460000 (a AXP223 vai até 1,86 V); os pontos até 1200 MHz ficam com as tensões de hoje, e o teto sem o modo continua em 1200 MHz (2.4).
