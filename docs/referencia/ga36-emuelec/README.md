@@ -102,6 +102,7 @@ modelo para gravar o cartão do GA36:
 | `sistema/thermal-log` | `features/43-registro-termico` |
 | `medicoes/` | `var/r36-sysinfo.txt`, `var/r36-thermal.csv`, `var/r36-thermal.1.csv` |
 | `gpu.md` | lido da imagem de fábrica (FEX e `mali.ko`) e do DTB do nosso kernel, não vem do projeto EmuELEC |
+| `fabrica-cpu-e-emuladores.md` | lido da imagem completa (FEX, `es_systems.cfg`, PPSSPP e scripts de execução): a tabela DVFS da CPU (1344 MHz a 1,46 V), os emuladores e a prioridade dos processos |
 | `ferramentas/` | `tools/ajusta_curva_bateria.py`, `tools/analisa_bateria.py`, `tools/r36img/flash.py`, `flash.sh` |
 
 Não foram copiados a imagem de fábrica (só baixando do post original), os binários dos
