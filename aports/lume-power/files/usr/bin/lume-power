@@ -126,7 +126,76 @@ pp_log() { pw_event "$1" "$2"; }
 
 . "$PW_LIBDIR/power-profiles.sh"
 
-# --- hook points (nodes 2.3 and 2.4) ---------------------------------------------------------
+# --- overclock mode: the mainline ceiling (overclock-and-factory-settings D1, D2) ---------------
+#
+# The factory points (pp_oc_points: R36S GPU 520 MHz, GA36 CPU 1344 MHz) are in the device trees,
+# so the kernel governors could use them by themselves. The service keeps every ceiling at the
+# top mainline step (the highest step of the table below the console's overclock point):
+# - at its start, before anything else (pw_ceiling_init): the boot window ends there;
+# - in every profile (pw_apply): only a game with the mode on (PW_OC_ON, fixed at each scenario
+#   boundary by pw_resolve) may go above it, through the profile's max_oc / gpu_max_oc (or an
+#   explicit max / gpu_max / min); any other value above it is cut to it, with one event when
+#   the profile asked for it. A GPU floor (gpu_min, the controller's --gpu-max) never goes above
+#   it, mode or not: a GPU floor at the top step already hung the R36S (boots 311 and 312).
+# The kernel's thermal caps stay as they are: they only lower scaling_max_freq / max_freq.
+
+# pw_top_below <table file> <point>: the highest step of the table below <point> -> PW_V
+# (empty without a point or a table)
+pw_top_below() {
+	local t f
+	PW_V=
+	[ -n "$2" ] && [ -r "$1" ] || return 0
+	read -r t <"$1" 2>/dev/null
+	for f in $t; do
+		pp_is_uint "$f" && [ "$f" -lt "$2" ] || continue
+		[ -z "$PW_V" ] || [ "$f" -gt "$PW_V" ] || continue
+		PW_V=$f
+	done
+	return 0
+}
+
+# pw_ceiling_init: the console's points and the mainline tops (PW_CPU_TOP kHz, PW_GPU_TOP Hz,
+# empty when the resource has no overclock point), and the ceilings cut to them now
+pw_ceiling_init() {
+	local g
+	g=$(pp_gpu_file)
+	PW_GPU_DIR=${g%/available_frequencies}
+	pp_oc_points "$PW_CONSOLE"
+	PW_OC_CPU=$_PP_OC_CPU PW_OC_GPU=$_PP_OC_GPU
+	pw_top_below "$PW_CF/scaling_available_frequencies" "$PW_OC_CPU"
+	PW_CPU_TOP=$PW_V
+	PW_GPU_TOP=
+	[ -z "$PW_GPU_DIR" ] || pw_top_below "$PW_GPU_DIR/available_frequencies" "$PW_OC_GPU"
+	[ -z "$PW_GPU_DIR" ] || PW_GPU_TOP=$PW_V
+	if [ -n "$PW_CPU_TOP" ]; then
+		pw_read "$PW_CF/scaling_max_freq"
+		! pp_is_uint "$PW_V" || [ "$PW_V" -le "$PW_CPU_TOP" ] || pw_write "$PW_CF/scaling_max_freq" "$PW_CPU_TOP"
+	fi
+	if [ -n "$PW_GPU_TOP" ]; then
+		pw_read "$PW_GPU_DIR/max_freq"
+		! pp_is_uint "$PW_V" || [ "$PW_V" -le "$PW_GPU_TOP" ] || pw_write "$PW_GPU_DIR/max_freq" "$PW_GPU_TOP"
+	fi
+	return 0
+}
+
+# pw_cut <key> <value> <top> <allowed 0|1> <keys the profile set>: PW_V = <value>, or <top> when
+# the value is above it and not allowed; an explicit key cut writes one event
+pw_cut() {
+	PW_V=$2
+	[ -n "$2" ] && [ -n "$3" ] && [ "$2" -gt "$3" ] || return 0
+	[ "$4" != 1 ] || return 0
+	PW_V=$3
+	case " $5 " in
+	*" $1 "*) ;;
+	*) return 0 ;;
+	esac
+	if [ "$1" = gpu_min ]; then
+		pw_event OK "profile $PW_NAME: gpu_min=$2 is an overclock point, never a floor: capped at $3"
+	else
+		pw_event OK "profile $PW_NAME: $1=$2 needs overclock mode, capped at $3"
+	fi
+	return 0
+}
 
 # --- load controller (D12) -------------------------------------------------------------------
 #
@@ -165,16 +234,20 @@ pw_ctl_supervise() {
 # applied. The profile min (game floor included) is already in scaling_min_freq; the max goes
 # along. controller=auto (D17) also gets the GPU range the profile applied (PW_GMIN, PW_GMAX)
 # and, on panfrost, the per-client GPU time (`profiling`, off by default) is switched on.
+#
+# The max is the ceiling pw_apply wrote (PW_CMAX: the profile's, cut to the mainline top without
+# the overclock mode, max_oc with it), so the controller's range ends at the real ceiling and
+# never reads the cut as a thermal cap. The controller moves the GPU through its floor, so its
+# --gpu-max never goes above the mainline top (PW_GPU_TOP), mode or not: simple_ondemand alone
+# reaches an overclock step above the floor.
 controller_start() {
-	local kv max= mode=$PW_CTL d
-	for kv in "$@"; do
-		case $kv in
-		max=*) max=${kv#max=} ;;
-		esac
-	done
+	local max=$PW_CMAX gmax=$PW_GMAX mode=$PW_CTL d
+	if [ -n "$PW_GPU_TOP" ] && [ -n "$gmax" ] && [ "$gmax" -gt "$PW_GPU_TOP" ]; then
+		gmax=$PW_GPU_TOP
+	fi
 	set --
 	if [ "$mode" = auto ]; then
-		set -- --mode auto ${PW_GMIN:+--gpu-min $PW_GMIN} ${PW_GMAX:+--gpu-max $PW_GMAX} \
+		set -- --mode auto ${PW_GMIN:+--gpu-min $PW_GMIN} ${gmax:+--gpu-max $gmax} \
 			${PW_GPU_DIR:+--gpu $PW_GPU_DIR}
 		for d in "$PP_SYS"/bus/platform/drivers/panfrost/*/profiling; do
 			[ ! -w "$d" ] || pw_write "$d" 1
@@ -563,11 +636,12 @@ pw_write() {
 	return 0
 }
 
-# kernel default, captured once per boot before the first profile (a respawn reuses it)
+# kernel default, captured once per boot before the first profile (a respawn reuses it); the
+# GPU devfreq directory (PW_GPU_DIR) is found before it, by pw_ceiling_init. The ceilings were
+# already cut to the mainline top there, so a GPU max_freq captured here is never an overclock
+# point (and pw_apply cuts an older file's anyway).
 pw_defaults() {
 	local g
-	g=$(pp_gpu_file)
-	PW_GPU_DIR=${g%/available_frequencies}
 	if [ -r "$PW_DEFAULT_FILE" ]; then
 		read -r PW_D_GOV PW_D_MIN PW_D_MAX PW_D_GPU PW_D_GPUMIN PW_D_RATE <"$PW_DEFAULT_FILE"
 		# a file from an older service has no GPU min (the lowest step of the table) nor rate
@@ -622,17 +696,19 @@ pw_param() {
 
 # pw_apply <is_game 0|1> <key=value...>: the profile over the kernel default, in the D4 order
 pw_apply() {
-	local game=$1 kv gov min max cores gpu gmin params ctl i
+	local game=$1 kv gov min max cores gpu gmin params ctl i maxoc= gpuoc= set=
 	shift
 	gov=$PW_D_GOV min=$PW_D_MIN max=$PW_D_MAX cores=$PW_NCPU gpu=$PW_D_GPU gmin=$PW_D_GPUMIN params= ctl=
 	for kv in "$@"; do
 		case $kv in
 		governor=*) gov=${kv#*=} ;;
-		min=*) min=${kv#*=} ;;
-		max=*) max=${kv#*=} ;;
+		min=*) min=${kv#*=} set="$set min" ;;
+		max=*) max=${kv#*=} set="$set max" ;;
+		max_oc=*) maxoc=${kv#*=} ;;
 		cores=*) cores=${kv#*=} ;;
-		gpu_max=*) gpu=${kv#*=} ;;
-		gpu_min=*) gmin=${kv#*=} ;;
+		gpu_max=*) gpu=${kv#*=} set="$set gpu_max" ;;
+		gpu_max_oc=*) gpuoc=${kv#*=} ;;
+		gpu_min=*) gmin=${kv#*=} set="$set gpu_min" ;;
 		controller=*) ctl=${kv#*=} ;;
 		# scheduling keys: sched_apply, never a governor parameter
 		game_cpus=* | uclamp_min=* | uclamp_max=* | irq=* | background=* | background_cpus=*) ;;
@@ -643,6 +719,21 @@ pw_apply() {
 	if [ "$game" = 1 ] && [ -n "$PW_FLOOR" ] && { [ -z "$min" ] || [ "$min" -lt "$PW_FLOOR" ]; }; then
 		min=$PW_FLOOR
 	fi
+	# the mainline ceiling (overclock mode, see pw_ceiling_init): a game with the mode on takes
+	# the profile's overclock ceilings; everything else is cut to the top mainline step
+	if [ "$PW_OC_ON" = 1 ]; then
+		[ -z "$maxoc" ] || max=$maxoc
+		[ -z "$gpuoc" ] || gpu=$gpuoc
+	fi
+	pw_cut min "$min" "$PW_CPU_TOP" "$PW_OC_ON" "$set"
+	min=$PW_V
+	pw_cut max "$max" "$PW_CPU_TOP" "$PW_OC_ON" "$set"
+	max=$PW_V
+	pw_cut gpu_max "$gpu" "$PW_GPU_TOP" "$PW_OC_ON" "$set"
+	gpu=$PW_V
+	pw_cut gpu_min "$gmin" "$PW_GPU_TOP" 0 "$set"
+	gmin=$PW_V
+	PW_CMAX=$max
 	PW_CTL=$ctl
 	[ "$PW_HAS_CPUFREQ" = 1 ] || return 0
 	# 1. the cores that are missing
@@ -809,15 +900,13 @@ pw_load() {
 	PW_HEAD="$PW_HEAD${PW_NL}charge_pause $kv"
 	# the overclock mode (overclock-and-factory-settings D2): the `overclock <origin> on|off` line
 	# is already in PW_HEAD (pp_state prints `overclock default off` without one); here the points
-	# the mode unlocks on this console, `overclock_points cpu=<kHz> gpu=<Hz>` (a key per resource
-	# that has a point; no line when none). The ceilings themselves are task 2.4.
+	# the mode unlocks on this console (pp_oc_points, read by pw_ceiling_init),
+	# `overclock_points cpu=<kHz> gpu=<Hz>` (a key per resource that has a point; no line when
+	# none). PW_OC counts from the next scenario boundary (pw_resolve), like a profile.
 	PW_OC=off
 	! pw_rec overclock || PW_OC=$PW_F
-	kv=
-	case $PW_CONSOLE in
-	r36s) kv=gpu=520000000 ;;
-	ga36) kv=cpu=1344000 ;;
-	esac
+	kv=${PW_OC_CPU:+cpu=$PW_OC_CPU}
+	[ -z "$PW_OC_GPU" ] || kv="${kv:+$kv }gpu=$PW_OC_GPU"
 	[ -z "$kv" ] || PW_HEAD="$PW_HEAD${PW_NL}overclock_points $kv"
 	[ "$PW_ENABLED" = 1 ] || pw_event OK "disabled: enabled 0"
 }
@@ -831,6 +920,10 @@ pw_resolve() {
 	PW_NAME=default
 	PW_ARGS=
 	PW_GAME=0
+	# the overclock mode reaches games only (launcher, menu, idle and suspend keep the mainline
+	# ceiling), fixed here at the boundary so a `reload` takes effect at the next one
+	PW_OC_ON=0
+	[ "$PW_OC" != on ] || [ "$PW_SCENARIO" != game ] || PW_OC_ON=1
 	if [ "$PW_SCENARIO" = suspend ]; then
 		# D11: the lowest the console has (also over the manual mode; nothing needs the CPU
 		# while suspended): cpuinfo_min as min and max, cpu0 only, the GPU at its floor. The
@@ -1331,8 +1424,11 @@ cmd_run() {
 	PW_CF=$PW_CPU/cpu0/cpufreq
 	PW_HAS_CPUFREQ=0
 	[ ! -d "$PW_CF" ] || PW_HAS_CPUFREQ=1
+	# first: the mainline ceiling, which closes the boot window of the overclock points (D1)
+	pw_ceiling_init
 	PW_NCPU=$(pp_cpu_count)
 	PW_SCENARIO=boot PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_REC= PW_CTL= PW_BAT= PW_WARNED=0 PW_CRITN=0 PW_CRITOFF=0 PW_DOWN=0
+	PW_OC=off PW_OC_ON=0 PW_CMAX=
 	pw_defaults
 	pw_read "$PW_MANUAL_FILE"
 	PW_MANUAL=$PW_V

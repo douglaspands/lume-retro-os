@@ -69,6 +69,31 @@ def make_sysfs(root: Path, cores=4, gov="schedutil") -> Path:
     return root
 
 
+# the factory overclock points in the device trees (overclock-and-factory-settings 2.2, 2.3):
+# the GA36 CPU table up to 1344 MHz (1104 and 1200 are the project's), the R36S GPU table up to
+# 520 MHz; the kernel default ceiling is then the overclock point itself
+GA36_OC_FREQS = A33_FREQS + " 1104000 1200000 1344000"
+R36S_GPU_OC = "200000000 300000000 400000000 480000000 520000000"
+R36S_GPU = "class/devfreq/ff400000.gpu"
+
+
+def oc_tables(s: "Service", board="ga36"):
+    if board == "ga36":
+        cf = s.sys / "devices/system/cpu/cpu0/cpufreq"
+        (cf / "scaling_available_frequencies").write_text(GA36_OC_FREQS + "\n")
+        (cf / "cpuinfo_max_freq").write_text("1344000\n")
+        (cf / "scaling_max_freq").write_text("1344000\n")
+        # the GA36 profiles set schedutil's rate limit
+        (s.sys / "devices/system/cpu/cpufreq/schedutil").mkdir(parents=True, exist_ok=True)
+    else:
+        shutil.rmtree(s.sys / "class/devfreq/1c40000.gpu")
+        gpu = s.sys / R36S_GPU
+        gpu.mkdir(parents=True)
+        (gpu / "available_frequencies").write_text(R36S_GPU_OC + "\n")
+        (gpu / "max_freq").write_text("520000000\n")
+        (gpu / "min_freq").write_text("200000000\n")
+
+
 class Service:
     def __init__(self, tmp: Path, conf: str | None = None, card: str | None = None, board="ga36",
                  tick=60, boot_n=True, cores=4, gov="schedutil", ra_port=1, lang=None):
@@ -293,17 +318,21 @@ def test_cpu0_is_never_taken_offline(tmp_path, services):
 
 def test_ga36_conf_boot_default_game_floor_and_slow_launcher_rate(tmp_path, services):
     s = services(tmp_path, conf=GA36_CONF.read_text())
+    oc_tables(s)                             # the GA36 DTS with the factory 1344 MHz
     (s.sys / "devices/system/cpu/cpufreq/schedutil").mkdir(parents=True, exist_ok=True)
     fake_controller(s)                       # the GA36 game profiles run controller=auto
     s.start()
     s.wait_event("profile: boot -> default")
-    assert s.writes() == []  # no boot profile: nothing changes
+    # no boot profile: only the mainline ceiling (overclock-and-factory-settings 2.4)
+    assert s.writes() == [f"{CF}/scaling_max_freq 1200000"]
     assert "current -" in s.state()
     s.send("game nes fceumm")
     s.wait_event("profile: game -> game")
-    assert s.writes() == [f"{CF}/scaling_min_freq 600000",
+    assert s.writes() == [f"{CF}/scaling_max_freq 1200000",
+                          f"{CF}/scaling_min_freq 600000",
                           "devices/system/cpu/cpufreq/schedutil/rate_limit_us 2000"]
     assert s.sysfs(f"{CF}/scaling_governor") == "schedutil"
+    assert not any("FAIL" in e for e in s.events())
     s.send("end")
     s.wait_event("profile: menu -> menu")
     assert s.sysfs(f"{CF}/scaling_min_freq") == "120000"
@@ -1218,8 +1247,11 @@ def test_ga36_conf_initial_values():
     assert ["limit", "game_min=600000"] in entries
     # battery first (user, 2026-11-18): the GBA runs on the controller from the game floor
     assert not any(e[:2] in (["profile", "gba"], ["class", "gba"]) for e in entries)
-    assert ["profile", "heavy", "min=1008000", "controller=auto", "rate_limit_us=2000"] in entries
-    assert ["profile", "game", "controller=auto", "rate_limit_us=2000"] in entries
+    # the overclock mode (overclock-and-factory-settings 2.4): the factory 1344 MHz in games only
+    assert ["profile", "heavy", "min=1008000", "controller=auto", "rate_limit_us=2000",
+            "max_oc=1344000"] in entries
+    assert ["profile", "game", "controller=auto", "rate_limit_us=2000",
+            "max_oc=1344000"] in entries
     # P-60: the launcher with a slow schedutil rate limit (sugov:0 at 30% of a core with 0.37 ms)
     assert ["profile", "menu", "governor=schedutil", "rate_limit_us=100000"] in entries
     assert ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"] in entries
@@ -1238,7 +1270,9 @@ def test_ga36_conf_initial_values():
         ["battery", "warn=20", "critical=13", "critical_mv=3250", "ir_mohm=110"],
         ["profile", "menu", "governor=schedutil", "rate_limit_us=100000"],
         ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"],
-        ["profile", "heavy", "governor=performance"],
+        # the overclock mode: the factory 520 MHz GPU ceiling in games only
+        ["profile", "game", "gpu_max_oc=520000000"],
+        ["profile", "heavy", "governor=performance", "gpu_max_oc=520000000"],
         ["class", "psp", "heavy"],
         ["class", "n64", "heavy"],
     ]
@@ -1246,6 +1280,7 @@ def test_ga36_conf_initial_values():
 
 def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_path, services):
     s = services(tmp_path, conf=BATTERY_CONF, board="r36s")
+    oc_tables(s, "r36s")                     # the R36S DTS with the factory 520 MHz GPU point
     su = s.sys / "devices/system/cpu/cpufreq/schedutil"
     su.mkdir(parents=True, exist_ok=True)
     (su / "rate_limit_us").write_text("500\n")
@@ -1257,9 +1292,12 @@ def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_pa
     s.wait_event("profile: idle -> idle")
     assert s.sysfs("devices/system/cpu/cpufreq/schedutil/rate_limit_us") == "200000"
     s.send("game nes fceumm")
-    s.wait_event("profile: game -> default")
+    # the `game` profile only carries gpu_max_oc: with the mode off, the kernel default
+    s.wait_event("profile: game -> game")
     assert s.sysfs("devices/system/cpu/cpufreq/schedutil/rate_limit_us") == "500"
     assert s.sysfs(f"{CF}/scaling_governor") == "schedutil"
+    assert s.sysfs(f"{R36S_GPU}/max_freq") == "480000000"
+    assert not any("FAIL" in e or "overclock" in e for e in s.events())
 
 
 # ---- scheduling keys of a game profile (lume-gpu D11 item 5, node 5.4) ----
@@ -1703,6 +1741,174 @@ def test_an_invalid_overclock_is_refused_and_the_image_value_stays(tmp_path, ser
         s.start()
         s.wait_event("card: rejected overclock -: overclock needs on|off")
         assert "overclock image off" in s.state()
+
+
+# --- overclock mode: the mainline ceiling (overclock-and-factory-settings 2.4, D1, D2) --------------
+
+CUT = "needs overclock mode, capped at"
+
+
+def test_the_mainline_ceiling_is_the_first_write_at_start(tmp_path, services):
+    # GA36: the kernel default ceiling is the factory 1344 MHz; the boot profile comes after
+    s = services(tmp_path / "g", conf=PROFILES, card="overclock on\n")
+    oc_tables(s)
+    s.start()
+    s.wait_event("profile: boot -> boot")
+    assert s.writes() == [f"{CF}/scaling_max_freq 1200000", f"{CF}/scaling_governor performance"]
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"   # the mode on: boot is no game
+    # R36S: the GPU devfreq ceiling at 480 MHz, the CPU untouched (no CPU overclock point)
+    r = services(tmp_path / "r", conf=BATTERY_CONF, board="r36s")
+    oc_tables(r, "r36s")
+    r.start()
+    r.wait_event("profile: boot -> default")
+    assert r.writes() == [f"{R36S_GPU}/max_freq 480000000"]
+    assert not any("min_freq" in w for w in r.writes())
+    # a console whose table has no overclock point: nothing written
+    n = services(tmp_path / "n", conf="profile game\n")
+    n.start()
+    n.wait_event("profile: boot -> default")
+    assert n.writes() == []
+
+
+def test_mode_off_cuts_a_profile_point_with_one_event_in_every_scenario(tmp_path, services):
+    card = ("profile oc min=1008000 max=1344000\nclass snes oc\n"
+            "profile menu governor=schedutil max=1344000\n")
+    s = services(tmp_path, conf=PROFILES, card=card)
+    oc_tables(s)
+    s.start()
+    s.send("menu")
+    s.wait_event(f"profile menu: max=1344000 {CUT} 1200000")
+    s.wait_event("profile: menu -> menu")
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"
+    s.send("game snes snes9x")
+    s.wait_event(f"profile oc: max=1344000 {CUT} 1200000")
+    s.wait_event("profile: game -> oc")
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"
+    assert s.sysfs(f"{CF}/scaling_min_freq") == "1008000"
+    # a profile without a max (the kernel default, 1344 MHz) is cut without an event
+    s.send("end")
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game")
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"
+    assert sum(CUT in e for e in s.events()) == 3       # menu, oc, menu again: one each
+    assert not any("1344000" in w for w in s.writes())
+
+
+def test_mode_on_reaches_the_factory_point_in_games_only(tmp_path, services):
+    s = services(tmp_path, conf=GA36_CONF.read_text(), card="overclock on\n")
+    oc_tables(s)
+    prio_setup(s)
+    args = fake_controller(s)
+    s.start()
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"
+    s.send("game psp ppsspp")
+    s.wait_event("profile: game -> heavy")
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1344000"
+    assert s.sysfs(f"{CF}/scaling_min_freq") == "1008000"
+    s.wait(lambda: lines_of(args), "controller started")
+    a = lines_of(args)[0].split()
+    assert a[a.index("--max") + 1] == "1344000"         # the controller may go there
+    s.send("end")
+    s.wait_event("profile: menu -> menu", count=2)
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"
+    s.send("idle")
+    s.wait_event("profile: idle -> idle")
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"
+    assert not any(CUT in e or "FAIL" in e for e in s.events()), s.events()
+
+
+def test_mode_off_the_controller_range_ends_at_the_mainline_top(tmp_path, services):
+    s = services(tmp_path, conf=GA36_CONF.read_text())
+    oc_tables(s)
+    prio_setup(s)
+    args = fake_controller(s)
+    s.start()
+    s.send("game nes fceumm")
+    s.wait(lambda: lines_of(args), "controller started")
+    a = lines_of(args)[0].split()
+    assert a[a.index("--max") + 1] == "1200000"
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"
+
+
+def test_reload_switches_the_mode_from_the_next_scenario(tmp_path, services):
+    s = services(tmp_path, conf=GA36_CONF.read_text())
+    oc_tables(s)
+    prio_setup(s)
+    fake_controller(s)
+    s.start()
+    mx = lambda: s.sysfs(f"{CF}/scaling_max_freq")  # noqa: E731
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game")
+    assert mx() == "1200000"
+    # on during a game: the game keeps its ceiling, the next one gets the factory point
+    s.card.write_text("overclock on\n")
+    s.send("reload")
+    s.wait(lambda: "overclock card on" in s.state(), "mode on")
+    assert mx() == "1200000"
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    assert mx() == "1200000"                            # the launcher never gets it
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game", count=2)
+    assert mx() == "1344000"
+    # off during a game: the mainline ceiling back at the game end, and in the next game
+    s.card.write_text("overclock off\n")
+    s.send("reload")
+    s.wait(lambda: "overclock card off" in s.state(), "mode off")
+    assert mx() == "1344000"
+    s.send("end")
+    s.wait_event("profile: menu -> menu", count=2)
+    assert mx() == "1200000"
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game", count=3)
+    assert mx() == "1200000"
+
+
+def test_r36s_gpu_ceiling_at_520_in_a_game_with_the_mode_never_as_a_floor(tmp_path, services):
+    card = ("overclock on\nprofile floor gpu_min=520000000 gpu_max_oc=520000000\nclass gba floor\n"
+            "profile auto controller=auto gpu_max_oc=520000000\nclass snes auto\n")
+    s = services(tmp_path, conf=BATTERY_CONF, board="r36s", card=card)
+    oc_tables(s, "r36s")
+    prio_setup(s)
+    args = fake_controller(s)
+    s.start()
+    gmax = lambda: s.sysfs(f"{R36S_GPU}/max_freq")  # noqa: E731
+    gmin = lambda: s.sysfs(f"{R36S_GPU}/min_freq")  # noqa: E731
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    assert gmax() == "480000000"
+    s.send("game psp ppsspp")                           # the image's heavy profile
+    s.wait_event("profile: game -> heavy")
+    assert gmax() == "520000000" and gmin() == "200000000"
+    s.send("end")
+    s.wait_event("profile: menu -> menu", count=2)
+    assert gmax() == "480000000"
+    # a GPU floor at the factory point is cut, mode or not
+    s.send("game gba gpsp")
+    s.wait_event("profile floor: gpu_min=520000000 is an overclock point, never a floor: "
+                 "capped at 480000000")
+    assert gmax() == "520000000" and gmin() == "480000000"
+    s.send("end")
+    s.wait_event("profile: menu -> menu", count=3)
+    # the controller moves the GPU floor: its range stops at the mainline top
+    s.send("game snes snes9x")
+    s.wait(lambda: lines_of(args), "controller started")
+    a = lines_of(args)[0].split()
+    assert a[a.index("--gpu-max") + 1] == "480000000"
+    assert gmax() == "520000000"
+    assert not any("min_freq 520000000" in w for w in s.writes())
+    # the mode off: the next game stays at 480 MHz
+    s.send("end")
+    s.wait_event("profile: menu -> menu", count=4)
+    s.card.write_text(card.replace("overclock on", "overclock off"))
+    s.send("reload")
+    s.wait(lambda: "overclock card off" in s.state(), "mode off")
+    s.send("game psp ppsspp")
+    s.wait_event("profile: game -> heavy", count=2)
+    assert gmax() == "480000000"
+    assert not any(CUT in e for e in s.events())       # gpu_max_oc is no cut: it just waits
 
 
 def test_ga36_axp_controls(tmp_path, services):

@@ -307,6 +307,38 @@ def test_overclock_in_the_state_defaults_to_off(tmp_path):
     assert "overclock card on" in got and "overclock default off" not in got
 
 
+def test_overclock_ceilings_are_points_of_the_table(tmp_path):
+    """overclock-and-factory-settings 2.4: max_oc and gpu_max_oc, checked like max and gpu_max."""
+    sys = make_sysfs(tmp_path / "sys", freqs=GA36_FREQS + " 1200000 1344000",
+                     gpu="144000000 288000000 432000000 520000000")
+    img = write(tmp_path / "x.conf",
+                "limit game_min=600000\n"
+                "profile game controller=auto max_oc=1344000\n"
+                "profile heavy min=1008000 gpu_max_oc=520000000\n"
+                "profile a max_oc=1300000\n"
+                "profile b gpu_max_oc=500000000\n"
+                "profile c max_oc=fast\n"
+                "profile d min=1200000 max_oc=1008000\n"
+                "profile e gpu_min=432000000 gpu_max_oc=288000000\n")
+    rc, out, _ = run(sys, f'pp_load "{img}"')
+    assert rc == 1
+    got = lines(out)
+    assert "profile image game controller=auto max_oc=1344000 min=600000" in got
+    assert "profile image heavy min=1008000 gpu_max_oc=520000000" in got
+    assert "refused image profile a max_oc=1300000 not in the clock table" in got
+    assert "refused image profile b gpu_max_oc=500000000 not in the devfreq table" in got
+    assert "refused image profile c max_oc=fast is not a number" in got
+    assert "refused image profile d min 1200000 above max_oc 1008000" in got
+    assert "refused image profile e gpu_min 432000000 above gpu_max_oc 288000000" in got
+
+
+def test_overclock_points_per_console(tmp_path):
+    sys = make_sysfs(tmp_path / "sys")
+    for console, want in (("ga36", "1344000|"), ("r36s", "|520000000"), ("vm", "|")):
+        rc, out, _ = run(sys, f'pp_oc_points {console}; echo "$_PP_OC_CPU|$_PP_OC_GPU"')
+        assert rc == 0 and out.strip() == want, console
+
+
 def test_gpu_min_and_controller_auto(tmp_path):
     sys = make_sysfs(tmp_path / "sys")
     img = write(tmp_path / "x.conf",

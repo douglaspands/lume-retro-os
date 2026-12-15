@@ -9,6 +9,9 @@
 #                                 sampling_down_factor rate_limit_us controller
 #                                 (min/max in kHz, gpu_min/gpu_max in Hz, controller=load|auto;
 #                                 a range of one step locks that resource, D18)
+#                                 max_oc (kHz) gpu_max_oc (Hz): the ceilings of a game with the
+#                                 overclock mode on (overclock-and-factory-settings D2), points of
+#                                 the table like max/gpu_max; without the mode they do nothing
 #                                 scheduling keys, optional, only applied in a game (lume-gpu
 #                                 D11 item 5; lume-power, "scheduling"):
 #                                 game_cpus=<cpus> uclamp_min=<0..1024> uclamp_max=<0..1024>
@@ -79,6 +82,19 @@ pp_is_game_key() {
 }
 
 pp_cpufreq() { echo "$PP_SYS/devices/system/cpu/cpu0/cpufreq"; }
+
+# pp_oc_points <console>: the factory points the overclock mode unlocks on the console, the one
+# source of them (overclock-and-factory-settings D1): _PP_OC_CPU (kHz) and _PP_OC_GPU (Hz),
+# empty for a resource without one. Every step of a table at or above such a point is an
+# overclock step: lume-power keeps the ceilings below it unless a game runs in the mode.
+pp_oc_points() {
+	_PP_OC_CPU=
+	_PP_OC_GPU=
+	case $1 in
+	r36s) _PP_OC_GPU=520000000 ;;
+	ga36) _PP_OC_CPU=1344000 ;;
+	esac
+}
 
 # pp_table <file>: the words of a sysfs table on one line (empty if unreadable)
 pp_table() {
@@ -242,6 +258,8 @@ pp_check_profile() {
 	_pc_max=
 	_pc_gmin=
 	_pc_gmax=
+	_pc_maxoc=
+	_pc_gmaxoc=
 	_pc_cores=
 	_pc_lists=
 	_pc_bg=
@@ -261,10 +279,14 @@ pp_check_profile() {
 			pp_in_table "$_pc_v" "$(pp_cpufreq)/scaling_available_governors" ||
 				{ _pp_no "governor $_pc_v not available"; return; }
 			;;
-		min | max)
+		min | max | max_oc)
 			pp_is_uint "$_pc_v" || { _pp_no "$_pc_k=$_pc_v is not a number"; return; }
 			pp_cpu_freq_ok "$_pc_v" || { _pp_no "$_pc_k=$_pc_v not in the clock table"; return; }
-			if [ "$_pc_k" = min ]; then _pc_min=$_pc_v; else _pc_max=$_pc_v; fi
+			case $_pc_k in
+			min) _pc_min=$_pc_v ;;
+			max) _pc_max=$_pc_v ;;
+			*) _pc_maxoc=$_pc_v ;;
+			esac
 			;;
 		cores)
 			pp_is_uint "$_pc_v" || { _pp_no "cores=$_pc_v is not a number"; return; }
@@ -300,10 +322,14 @@ pp_check_profile() {
 				{ _pp_no "$_pc_k=$_pc_v out of range 0..1024"; return; }
 			if [ "$_pc_k" = uclamp_min ]; then _pc_umin=$_pc_v; else _pc_umax=$_pc_v; fi
 			;;
-		gpu_min | gpu_max)
+		gpu_min | gpu_max | gpu_max_oc)
 			pp_is_uint "$_pc_v" || { _pp_no "$_pc_k=$_pc_v is not a number"; return; }
 			pp_gpu_freq_ok "$_pc_v" || { _pp_no "$_pc_k=$_pc_v not in the devfreq table"; return; }
-			if [ "$_pc_k" = gpu_min ]; then _pc_gmin=$_pc_v; else _pc_gmax=$_pc_v; fi
+			case $_pc_k in
+			gpu_min) _pc_gmin=$_pc_v ;;
+			gpu_max) _pc_gmax=$_pc_v ;;
+			*) _pc_gmaxoc=$_pc_v ;;
+			esac
 			;;
 		up_threshold | sampling_down_factor | rate_limit_us)
 			pp_is_uint "$_pc_v" || { _pp_no "$_pc_k=$_pc_v is not a number"; return; }
@@ -337,6 +363,15 @@ pp_check_profile() {
 	fi
 	if [ -n "$_pc_gmin" ] && [ -n "$_pc_gmax" ] && [ "$_pc_gmin" -gt "$_pc_gmax" ]; then
 		_pp_no "gpu_min $_pc_gmin above gpu_max $_pc_gmax"
+		return
+	fi
+	# the overclock ceilings replace max/gpu_max in the mode: never under the floor either
+	if [ -n "$_pc_min" ] && [ -n "$_pc_maxoc" ] && [ "$_pc_min" -gt "$_pc_maxoc" ]; then
+		_pp_no "min $_pc_min above max_oc $_pc_maxoc"
+		return
+	fi
+	if [ -n "$_pc_gmin" ] && [ -n "$_pc_gmaxoc" ] && [ "$_pc_gmin" -gt "$_pc_gmaxoc" ]; then
+		_pp_no "gpu_min $_pc_gmin above gpu_max_oc $_pc_gmaxoc"
 		return
 	fi
 	# scheduling keys: the background needs both keys, a clamp min <= max, every CPU online
