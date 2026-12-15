@@ -31,7 +31,7 @@ ARCH:aarch64, GA36, R36S, USUARIO, MERGE. Outras changes ativas no mesmo branch
 | 3.2 | 1.2 | GA36, USUARIO | PR | — | 5 |
 | 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2 | — | PR | — | 6 |
 
-Modelos aprovados pelo usuário em 2026-12-15 (a onda 1 em paralelo, a pedido dele).
+Modelos aprovados pelo usuário em 2026-12-15 (as ondas 1 e 2 em paralelo, a pedido dele).
 - opus: 2.2 (device tree do R36S), 2.3 (device tree do GA36, tensão da fábrica), 2.4 (`lume-power`: o teto de clock desde o boot), 3.4 (runner de teste do N64 standalone);
 - sonnet: 2.1 (formato `overclock` no Rust e no validador), 2.5 (protótipo), 2.6 (linha na tela Energia), 3.3 (ajuste por jogo do PPSSPP).
 
@@ -99,7 +99,7 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
   - uma linha no log quando um perfil é cortado.
 
   Verificação: testes de shell do `lume-power` com um `/sys` falso (teto no boot, modo ligado e desligado, troca pelo `reload`, perfil cortado) e a suíte inteira de energia passando.
-- [ ] 2.5 Protótipo: a linha "Overclock" no painel Energia (`docs/lume-launcher/prototipo/`), com textos en, pt e es e a nota ("Mais desempenho nos jogos, mais calor e menos bateria"). Verificação: a régua a 640x480 nos 4 temas e nos 3 idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+- [x] 2.5 Protótipo: a linha "Overclock" no painel Energia (`docs/lume-launcher/prototipo/`), com textos en, pt e es e a nota ("Mais desempenho nos jogos, mais calor e menos bateria"). Verificação: a régua a 640x480 nos 4 temas e nos 3 idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
 - [ ] 2.6 `lume-ui`: a linha "Overclock" na tela Energia, como no protótipo aprovado, gravando pelo `PowerConf::set` e mandando `reload`. Verificação: testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), com a linha nova sem corte nos 3 idiomas.
 - [ ] 2.7 Builds dos dois consoles (kernel com os pontos novos, `lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o push, sob a proteção de calor. Verificação: builds sem erro, os slots no teto, o boot dos dois consoles e o `power.state` com `overclock off`.
 - [ ] 2.8 R36S com o usuário:

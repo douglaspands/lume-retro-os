@@ -1190,4 +1190,29 @@ Pior caso do espanhol: "Protección de la batería" + "Desactivado" e "Apagar co
 - No R36S, que só tem o teto (`charge_pause off`), a linha "Parar a carga em" não aparece. A nota da proteção ali diz só que o carregador para um pouco antes do cheio.
 - A lista do Rust já rola, então o espaçamento dela não mudou.
 
+### Linha "Overclock" (change `overclock-and-factory-settings`, tarefa 2.5)
+
+Pedido do usuário (2026-12-15): uma linha "Overclock" no fim do painel Energia, desligada de fábrica e sem confirmação. Ligada, os jogos usam os clocks da fábrica (GPU a 520 MHz no R36S, CPU a 1344 MHz no GA36). A ordem das linhas fica: Proteção da bateria, Parar a carga em (só com a proteção ligada), Desligamento automático e Overclock.
+
+| Idioma | Linha | Nota | Valores |
+| :--- | :--- | :--- | :--- |
+| en | Overclock | More performance in games, more heat and less battery. | On / Off |
+| pt | Overclock | Mais desempenho nos jogos, mais calor e menos bateria. | Ligado / Desligado |
+| es | Overclock | Más rendimiento en los juegos, más calor y menos batería. | Activado / Desactivado |
+
+No protótipo: `...&tela=energia-oc` (Overclock ligado, com o foco nele). O estado fica no `localStorage` (`lume.eoc`). A ou ◀▶ troca o valor, sem diálogo.
+
+Régua a 640x480, escala 1:1, nas mesmas condições da régua acima: **72 telas** (4 temas × 3 idiomas × 6 estados, com o `energia-oc` novo), sem nenhum problema. Os quatro temas dão os mesmos retângulos.
+
+| Elemento | x | y | largura | altura | Observação |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Linha "Overclock" | 298,5 | 166,2 | 311,1 | 25,8 | com a proteção desligada, sobe para y 138 |
+| Nota abaixo das 4 linhas | 298,5 | 199,2 | 311,1 | 38 a 76 | a do Overclock tem 38 px (en, es); com a proteção desligada, sobe para y 171 |
+| Painel | 284,2 | 44,1 | 339,8 | 389 | sem mudança |
+
+Pior caso do espanhol: "Overclock" + "Desactivado" cabe em uma linha.
+
+| Aprovação do usuário | **aprovado em 2026-12-15** |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
