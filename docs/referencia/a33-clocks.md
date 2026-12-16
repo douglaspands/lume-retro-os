@@ -140,11 +140,13 @@ CPU.
   o FEX pede (PLL de 1104 MHz = 24 × 46). Hipótese provável: o boot0 programa N = 45 com
   **sigma-delta** (ajuste fracionário em `PLL_DDR1_PAT_CTRL_REG0/1`, 0x2AC e 0x2B0) para
   chegar a 1104 MHz, e o driver `ccu_mult` do Linux lê só o N. O U-Boot mainline também
-  liga o sigma-delta no PLL da DRAM do A33 (`DRAM_SIGMA_DELTA_ENABLE 1`). **Não
-  confirmado:** ler no aparelho `PLL_DDR1_CTRL_REG` (0x04C), os dois registradores de
-  padrão e `DRAM_CFG_REG` (0x0F4) com o `r36os-devmem`. Na pior hipótese, a memória
-  roda 2% abaixo da fábrica (540 contra 552 MHz), o que não muda o desempenho de forma
-  perceptível.
+  liga o sigma-delta no PLL da DRAM do A33 (`DRAM_SIGMA_DELTA_ENABLE 1`). **Confirmado
+  em 2026-12-15** no GA36 (build 20261215-124251, `lume-devmem`, só leitura):
+  `PLL_DDR1_CTRL_REG` (0x01C2004C) = `0x91002d00` (ligado, N = 45, **bit 24 do
+  sigma-delta ligado**), `PLL_DDR1_PAT_CTRL_REG0` (0x01C202AC) = `0xf5860000` (bit 31 do
+  padrão ligado), `PAT_CTRL_REG1` (0x01C202B0) = 0 e `DRAM_CFG_REG` (0x01C200F4) =
+  `0x80000003` (M = 3, controlador a PLL / 4). O PLL roda acima dos 1080 MHz que o Linux lê,
+  e a memória roda nos 552 MHz do FEX, como na fábrica: o boot0 é o mesmo.
 - Diferente da fábrica, a nossa DRAM **não varia** com a carga: fica sempre perto do
   máximo. Bom para o desempenho, um pouco pior para a bateria em repouso. Pendência P-23.
 
