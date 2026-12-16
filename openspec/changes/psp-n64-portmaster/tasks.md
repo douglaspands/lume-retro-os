@@ -39,6 +39,9 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 5.3 | 5.2 | GA36, R36S, USUARIO | PR | — | 16 |
 | 6.1 | — | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 14 |
 | 6.2 | 6.1 | GA36, R36S, USUARIO | PR | — | 15 |
+| 7.1 | — | CPU, ARCH:armv7 | PR | — | 17 |
+| 7.2 | 7.1, 5.3 | GA36 | PR | — | 18 |
+| 7.3 | 7.1, 6.2 | R36S, USUARIO | PR | — | 19 |
 
 Grupo 5 (pedido do usuário, 2026-12-16): os testes que saíram da avaliação dos marcos do PPSSPP (abaixo, na seção 5). Os três nós são do agente principal, sem subagentes; a 5.2 só começa se a 5.1 mostrar ganho ou se o usuário pedir.
 
@@ -175,6 +178,14 @@ O `parallel_n64` (Glide64) venceu o `mupen64plus_next` no R36S (2026-12-03, 4.3)
     - **O Glide64mk2 do standalone fica abaixo do `parallel_n64` nos três jogos.**
     - O controle do Lume não tem configuração no mupen64plus (`No auto-config found for joystick named 'GO-Super Gamepad'`); para jogar faltaria uma entrada no `InputAutoCfg.ini`.
     - **Recomendação para o GA36: o `parallel_n64` continua o único emulador de N64.** Falta o R36S (o GLideN64 e o Rice no `panfrost`).
+
+## 7. N64 em GLES 2 (pedido do usuário, 2026-12-16)
+
+Correção de 2026-12-16: o GLideN64 e o `mupen64plus_next` **rodam em GLES 2**, ao contrário do que diziam a 6.1 e a resposta ao usuário (o GLideN64 tem um modo GLES 2, usado no Raspberry Pi 3). A imagem de fábrica do GA36 usa como padrão o core `mupen64plus_32b` (o libretro antigo do mupen64plus, em GLES 2) e traz o `mupen64plus_next` compilado para GLES 2 (`docs/referencia/ga36-emuelec/fabrica-cpu-e-emuladores.md`, N64): nenhum dos dois foi medido no Lume. Os três nós são do agente principal, sem subagentes, depois da 5.3 com os states do usuário.
+
+- [ ] 7.1 Builds de teste (`_lume_test_only`, armv7, flags `_lume`): o `mupen64plus_next` para GLES 2 (`FORCE_GLES=1`, o GLideN64 no modo GLES 2), o core libretro antigo do `mupen64plus` (o `mupen64plus_32b` da fábrica: Glide64, gln64 e Rice) e o plugin `gles2n64` no `mupen64plus-standalone-test` (o plugin feito para GPUs fracas com GLES 2). Verificação: os pacotes compilam, nada entra no `rootfs/packages.txt`, e o `test_aports.py` passa.
+- [ ] 7.2 A/B no GA36 contra o `parallel_n64` com Glide64, com o mesmo roteiro e os mesmos jogos #1, #3 e #4 da 6.2 (quadros apresentados pelo contador do DRM; clock fixo se o controlador não enxergar os quadros), e a imagem conferida por captura (lida e apagada) e depois pelo usuário. Verificação: a tabela no `docs/tuning/ga36.md` e nesta tarefa, sem nome de jogo, e a recomendação pela regra de um emulador por console.
+- [ ] 7.3 O mesmo A/B no R36S, na janela de aparelho dele, junto da 6.2. Verificação: a tabela no `docs/tuning/r36s.md` e a decisão do N64 dos dois consoles.
 
 ## Workflow follow-up
 
