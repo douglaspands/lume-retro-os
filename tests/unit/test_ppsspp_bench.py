@@ -140,6 +140,50 @@ def test_select_build_renames_a_link_over_the_binary(tmp_path):
         pb.select_build_command("x; rm -rf /")
 
 
+def _fake_app(tmp_path, monkeypatch):
+    app, builds = tmp_path / "app", tmp_path / "builds"
+    (app / "assets").mkdir(parents=True)
+    (app / "PPSSPPSDL").write_text("image")
+    builds.mkdir()
+    monkeypatch.setattr(pb, "APP_DIR", str(app))
+    monkeypatch.setattr(pb, "BUILDS_DIR", str(builds))
+    return app, builds
+
+
+def _exe(path):
+    path.write_text("#!/bin/sh\n")
+    path.chmod(0o755)
+
+
+def test_select_build_takes_a_version_folder_with_its_own_assets(tmp_path, monkeypatch):
+    # psp-n64-portmaster 8.2: <tag>/PPSSPPSDL beside that version's assets
+    import os
+    import subprocess
+    app, builds = _fake_app(tmp_path, monkeypatch)
+    (builds / "154" / "assets").mkdir(parents=True)
+    _exe(builds / "154" / "PPSSPPSDL")
+    assert subprocess.run(["sh", "-c", pb.select_build_command("154")]).returncode == 0
+    assert os.readlink(app / "PPSSPPSDL") == str(builds / "154" / "PPSSPPSDL")
+    assert not (builds / "assets").exists(), "a version folder brings its own assets"
+
+
+def test_select_build_keeps_the_flat_layout_with_the_image_assets(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    app, builds = _fake_app(tmp_path, monkeypatch)
+    _exe(builds / "PPSSPPSDL.1171")
+    assert subprocess.run(["sh", "-c", pb.select_build_command("1171")]).returncode == 0
+    assert os.readlink(app / "PPSSPPSDL") == str(builds / "PPSSPPSDL.1171")
+    assert os.readlink(builds / "assets") == str(app / "assets")
+
+
+def test_select_build_fails_without_the_build_and_leaves_the_app(tmp_path, monkeypatch):
+    import subprocess
+    app, builds = _fake_app(tmp_path, monkeypatch)
+    assert subprocess.run(["sh", "-c", pb.select_build_command("999")]).returncode != 0
+    assert (app / "PPSSPPSDL").read_text() == "image"
+
+
 def test_take_shots_names_each_capture_and_keeps_going_after_a_failure(tmp_path, monkeypatch):
     from lume_tool import dev
 

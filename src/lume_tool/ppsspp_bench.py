@@ -17,8 +17,9 @@ Vulkan), with the console on the cable:
 The same game opens to the same scene at the same time after the start, so the runs of one game
 compare. With --load-state the runs start from the game's save state in the system's first slot
 (Fn+L1 after `load_after` seconds), so a scene deep in the game compares too. With --builds the
-PPSSPP builds placed on the console as /run/ppsspp-builds/PPSSPPSDL.<tag> (RAM, gone at the
-next boot; the app's binary becomes a link to the chosen one) take turns, A, B, A... for --rounds rounds; the first tag is put
+PPSSPP builds placed on the console as /run/ppsspp-builds/<tag>/PPSSPPSDL with their own
+assets, or as /run/ppsspp-builds/PPSSPPSDL.<tag> with the image's assets (see BUILDS_DIR; the
+app's binary becomes a link to the chosen one) take turns, A, B, A... for --rounds rounds; the first tag is put
 back at the end. The results go to cache/bench/ as JSON, and a table is printed; neither has a
 game name or a ROM path (the project's privacy rule).
 
@@ -186,21 +187,27 @@ def open_script(position: int, load_after: float | None = None) -> str:
 
 
 APP_DIR = "/usr/lib/ppsspp-standalone"
-# The builds under test live in RAM (/run, tmpfs: the 32 MiB RAM layer of / holds one binary at
-# most); the app's binary becomes a link to the chosen one. PPSSPP finds assets/ next to the
-# file its /proc/self/exe names, so the builds folder links to the image's assets.
+# The builds under test (the 32 MiB RAM layer of / holds one binary at most); the app's binary
+# becomes a link to the chosen one. PPSSPP finds assets/ next to the file its /proc/self/exe
+# names. Two layouts:
+# - BUILDS_DIR/<tag>/PPSSPPSDL with that version's own assets/ beside it (psp-n64-portmaster
+#   8.2: an old version may not open with the 1.20.4 assets). BUILDS_DIR may be a link to a
+#   folder on the card, since 14 versions do not fit in the 100 MB of /run;
+# - BUILDS_DIR/PPSSPPSDL.<tag>, which gets the image's assets through BUILDS_DIR/assets.
 BUILDS_DIR = "/run/ppsspp-builds"
 BUILD_RE = re.compile(r"[0-9A-Za-z._-]+")
 
 
 def select_build_command(tag: str) -> str:
-    """The console command that makes BUILDS_DIR/PPSSPPSDL.<tag> the app's binary (a link renamed
-    over it, so a running app keeps its own file); it fails when that build is not there."""
+    """The console command that makes the build <tag> the app's binary (a link renamed over it,
+    so a running app keeps its own file); it fails when that build is not there."""
     if not BUILD_RE.fullmatch(tag):
         raise ValueError(f"bad build tag: {tag!r}")
-    return (f"[ -x {BUILDS_DIR}/PPSSPPSDL.{tag} ] && "
-            f"ln -sfn {APP_DIR}/assets {BUILDS_DIR}/assets && "
-            f"ln -sfn {BUILDS_DIR}/PPSSPPSDL.{tag} {APP_DIR}/PPSSPPSDL.new && "
+    return (f"if [ -x {BUILDS_DIR}/{tag}/PPSSPPSDL ] ; then t={BUILDS_DIR}/{tag}/PPSSPPSDL ; "
+            f"elif [ -x {BUILDS_DIR}/PPSSPPSDL.{tag} ] ; then t={BUILDS_DIR}/PPSSPPSDL.{tag} ; "
+            f"ln -sfn {APP_DIR}/assets {BUILDS_DIR}/assets || exit 1 ; "
+            f"else exit 1 ; fi && "
+            f"ln -sfn \"$t\" {APP_DIR}/PPSSPPSDL.new && "
             f"mv -f {APP_DIR}/PPSSPPSDL.new {APP_DIR}/PPSSPPSDL")
 
 
