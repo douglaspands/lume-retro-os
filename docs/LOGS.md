@@ -448,6 +448,9 @@ charge [limit=<%>] [cap=on|off] proteção de carga (battery-tracking, P-125): l
                                 padrão 80 (100: sem pausa); cap on (padrão) ou off
 overclock on|off                modo overclock (overclock-and-factory-settings D2): on libera os
                                 pontos de clock acima do teto de hoje; padrão off (imagem)
+overclock_game <chave> on|off   overclock de um jogo (overclock-and-factory-settings D7): vale no
+                                jogo acima da linha `overclock`; <chave> é a `game_key` de 16
+                                dígitos hex; sem a linha o jogo segue a global
 enabled 0|1
 idle after=<segundos>           0 desliga
 limit game_min=<khz>            piso de jogo; só no arquivo da imagem
@@ -465,12 +468,25 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
   `class`/`core` que apontam para perfil recusado ou desconhecido são recusadas (a classe usa o
   perfil `game`). Linha desconhecida é registrada e ignorada. O cartão vale por chave: `profile
   <nome>`, `class <sistema>`, `core <core>`, `game <chave>`, `battery`, `charge`, `overclock`,
-  `idle`, `enabled`.
+  `overclock_game <chave>`, `idle`, `enabled`.
 - `overclock` vale nas duas camadas, com a mesma gramática do `charge` (linha da imagem, a do
   cartão por cima, por chave). Só `on` ou `off`, exatamente: `overclock yes`, `overclock` sem
   valor ou com palavra a mais é recusada, e a linha da imagem continua valendo. A recusa sai no
   `event power` como `FAIL <origem>: rejected overclock -: overclock needs on|off`, por
   exemplo `card: rejected overclock -: overclock needs on|off`.
+- `overclock_game <chave> on|off` (overclock-and-factory-settings D7, tarefa 6.2) vale nas duas
+  camadas e por chave (`overclock_game <chave>`): a linha do cartão cobre a da imagem para o
+  mesmo jogo, e dentro de um arquivo vale a primeira linha válida da chave (como no `game`; o
+  editor nunca deixa duas). A `<chave>` são exatamente 16 dígitos hex minúsculos
+  (`lume_core::power::game_key`, nunca o nome) e o valor só `on` ou `off`. A recusa sai como
+  `FAIL <origem>: rejected overclock_game <chave|->: overclock_game needs <key> on|off` (palavra
+  a mais, a menos ou valor fora de `on|off`) ou `... overclock_game key <chave> is not 16 hex
+  digits`; a linha válida do outro arquivo continua valendo. A linha aceita sai no
+  `pp_load` como `overclock_game <origem> <chave> on|off`, que o serviço lê com
+  `pw_rec overclock_game <chave>`. A linha é por jogo: no jogo ela vale acima da global
+  (tarefa 6.3); fora do jogo nada muda. "Padrão" na tela é a ausência da linha: o editor
+  (`Setting::GameOverclock { key, on: None }`) apaga as linhas do jogo e deixa o resto do
+  arquivo byte a byte; a leitura é `PowerConf::game_overclock(chave)`.
 - **Teto mainline e modo overclock (overclock-and-factory-settings D1, D2):** os pontos de
   fábrica (`pp_oc_points` no `power-profiles.sh`, a fonte única: R36S GPU 520 MHz, GA36 CPU
   1344 MHz) estão no device tree. Todo degrau da tabela no ponto ou acima dele é de overclock;
@@ -574,7 +590,7 @@ refused <origem> <tipo> <nome|-> <motivo...>
 
 Leitor: `lume_core::powerstate::PowerState::read`. Editor do `power.conf`
 (`lume_core::powerconf`): troca ou acrescenta uma linha (`profile`, `class`, `core`, `game`,
-`battery`, `charge`, `overclock`, `idle`, `enabled`) depois de validar contra o `power.state` (valores do console, piso), mantém
+`battery`, `charge`, `overclock`, `overclock_game`, `idle`, `enabled`) depois de validar contra o `power.state` (valores do console, piso), mantém
 comentários, ordem e linhas desconhecidas byte a byte e grava de forma atômica (temporário na
 mesma pasta, `fsync`, `rename`); depois a interface manda `reload`.
 

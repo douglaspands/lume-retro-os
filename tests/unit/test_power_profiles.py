@@ -296,6 +296,64 @@ def test_overclock_on_off_is_checked(tmp_path):
     assert rc == 1 and "refused image overclock - overclock needs on|off" in lines(out)
 
 
+GK1 = "0123456789abcdef"
+GK2 = "fedcba9876543210"
+
+
+def test_overclock_game_key_and_value_are_checked(tmp_path):
+    """overclock-and-factory-settings 6.2: `overclock_game <key> on|off`."""
+    sys = make_sysfs(tmp_path / "sys")
+    img = write(tmp_path / "x.conf", "profile boot governor=performance\n")
+    for card, ok in ((f"overclock_game {GK1} on\n", True),
+                     (f"overclock_game {GK1} off\n", True),
+                     (f"overclock_game {GK1} on # fast\n", True)):
+        c = write(tmp_path / "power.conf", card)
+        rc, out, _ = run(sys, f'pp_load "{img}" "{c}"')
+        assert rc == 0 and f"overclock_game card {GK1} {card.split()[2]}" in lines(out), (card, lines(out))
+    for card, why in ((f"overclock_game {GK1} yes\n", "overclock_game needs <key> on|off"),
+                      (f"overclock_game {GK1} ON\n", "overclock_game needs <key> on|off"),
+                      (f"overclock_game {GK1}\n", "overclock_game needs <key> on|off"),
+                      (f"overclock_game {GK1} on off\n", "overclock_game needs <key> on|off"),
+                      ("overclock_game\n", "overclock_game needs <key> on|off"),
+                      ("overclock_game on\n", "overclock_game needs <key> on|off"),
+                      ("overclock_game 0123456789ABCDEF on\n", "overclock_game key 0123456789ABCDEF is not 16 hex digits"),
+                      ("overclock_game 0123456789abcde on\n", "overclock_game key 0123456789abcde is not 16 hex digits"),
+                      (f"overclock_game {GK1}0 on\n", f"overclock_game key {GK1}0 is not 16 hex digits"),
+                      ("overclock_game my-game on\n", "overclock_game key my-game is not 16 hex digits")):
+        c = write(tmp_path / "power.conf", card)
+        rc, out, _ = run(sys, f'pp_load "{img}" "{c}"')
+        got = lines(out)
+        assert rc == 1, card
+        assert any(l.startswith("refused card overclock_game ") and l.endswith(why) for l in got), (card, got)
+        assert not any(l.startswith("overclock_game ") for l in got), (card, got)
+    # the image file is validated the same way
+    bad = write(tmp_path / "bad.conf", f"profile boot governor=performance\noverclock_game {GK1} maybe\n")
+    rc, out, _ = run(sys, f'pp_load "{bad}"')
+    assert rc == 1 and f"refused image overclock_game {GK1} overclock_game needs <key> on|off" in lines(out)
+
+
+def test_overclock_game_is_per_key_and_the_card_wins(tmp_path):
+    sys = make_sysfs(tmp_path / "sys")
+    img = write(tmp_path / "x.conf",
+                f"profile boot governor=performance\noverclock off\noverclock_game {GK1} off\noverclock_game {GK2} on\n")
+    card = write(tmp_path / "power.conf", f"overclock_game {GK1} on\noverclock_game {GK1} off\n")
+    rc, out, _ = run(sys, f'pp_load "{img}" "{card}"')
+    got = lines(out)
+    assert rc == 0, got
+    # card over image for the same key; the first line of a key wins inside a file; other keys stay
+    assert f"overclock_game card {GK1} on" in got
+    assert f"overclock_game card {GK1} off" not in got
+    assert f"overclock_game image {GK1} off" not in got
+    assert f"overclock_game image {GK2} on" in got
+    # the global line is not touched by the game lines
+    assert "overclock image off" in got
+    # a refused card line leaves the image line of the same game in force
+    bad = write(tmp_path / "bad.conf", f"overclock_game {GK1} maybe\n")
+    rc, out, _ = run(sys, f'pp_load "{img}" "{bad}"')
+    got = lines(out)
+    assert rc == 1 and f"overclock_game image {GK1} off" in got, got
+
+
 def test_overclock_in_the_state_defaults_to_off(tmp_path):
     sys = make_sysfs(tmp_path / "sys")
     img = write(tmp_path / "ga36.conf", VALID)

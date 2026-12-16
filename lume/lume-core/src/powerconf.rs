@@ -27,6 +27,10 @@ pub enum Setting {
     Charge { limit: Option<u32>, cap: Option<bool> },
     /// The `overclock on|off` line (the overclock mode, overclock-and-factory-settings D2).
     Overclock(bool),
+    /// The `overclock_game <key> on|off` line (the overclock mode of one game, D7): `key` is
+    /// `power::game_key` of the ROM. `Some` writes or replaces the line, `None` REMOVES it
+    /// (the "Default" choice: the game follows the global `overclock`).
+    GameOverclock { key: String, on: Option<bool> },
     Idle { after: u32 },
     Enabled(bool),
 }
@@ -58,6 +62,7 @@ impl Setting {
             Setting::Battery { .. } | Setting::Shutdown(_) => "battery".into(),
             Setting::Charge { .. } => "charge".into(),
             Setting::Overclock(_) => "overclock".into(),
+            Setting::GameOverclock { key, .. } => format!("overclock_game {key}"),
             Setting::Idle { .. } => "idle".into(),
             Setting::Enabled(_) => "enabled".into(),
         }
@@ -77,6 +82,7 @@ impl Setting {
             Setting::Game { key, profile } => format!("game {key} {profile}"),
             Setting::Battery { .. } | Setting::Shutdown(_) | Setting::Charge { .. } => Self::merge(self, &[]),
             Setting::Overclock(on) => format!("overclock {}", onoff(*on)),
+            Setting::GameOverclock { key, on } => format!("overclock_game {key} {}", onoff(on.unwrap_or(false))),
             Setting::Idle { after } => format!("idle after={after}"),
             Setting::Enabled(on) => format!("enabled {}", if *on { 1 } else { 0 }),
         }
@@ -258,6 +264,12 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
             Some(l) if !(50..=100).contains(l) => Err(ConfError::OutOfState(format!("charge limit={l}"))),
             _ => Ok(()),
         },
+        Setting::GameOverclock { key, .. } => {
+            if !crate::power::is_game_key(key) {
+                return Err(ConfError::BadToken(key.clone()));
+            }
+            Ok(())
+        }
         Setting::Shutdown(_) | Setting::Overclock(_) | Setting::Idle { .. } | Setting::Enabled(_) => Ok(()),
     }
 }
@@ -355,6 +367,25 @@ impl PowerConf {
         }
     }
 
+    /// The choice of one game (`overclock_game <key> on|off`): `Some(true|false)` for a valid
+    /// line, `None` for "Default" (no line, or only invalid ones). Like the shell validator, the
+    /// first valid line of the key wins (`set` never leaves two).
+    pub fn game_overclock(&self, key: &str) -> Option<bool> {
+        if !crate::power::is_game_key(key) {
+            return None;
+        }
+        let want = format!("overclock_game {key}");
+        self.lines.iter().filter(|l| Self::line_key(l).as_deref() == Some(want.as_str())).find_map(|l| {
+            let code = l.split('#').next().unwrap_or("");
+            let w: Vec<&str> = code.split_whitespace().collect();
+            match w.as_slice() {
+                [_, _, "on"] => Some(true),
+                [_, _, "off"] => Some(false),
+                _ => None,
+            }
+        })
+    }
+
     /// Key of a raw line (`profile x`, `class x`, `battery`...), `None` for comments, blanks
     /// and anything that is not a setting line.
     fn line_key(line: &str) -> Option<String> {
@@ -362,7 +393,7 @@ impl PowerConf {
         let mut w = code.split_whitespace();
         let kind = w.next()?;
         match kind {
-            "profile" | "class" | "core" | "game" => Some(format!("{kind} {}", w.next()?)),
+            "profile" | "class" | "core" | "game" | "overclock_game" => Some(format!("{kind} {}", w.next()?)),
             "battery" | "charge" | "overclock" | "idle" | "enabled" => Some(kind.to_string()),
             _ => None,
         }
@@ -371,8 +402,28 @@ impl PowerConf {
     /// Validates, then replaces the line with the same key (keeping its trailing comment) or
     /// appends a new line at the end. Nothing changes on error.
     pub fn set(&mut self, setting: &Setting, state: Option<&PowerState>) -> Result<(), ConfError> {
+        if let Setting::GameOverclock { key: gk, on: None } = setting {
+            // "Default": the game's lines go away (all of them, so the global one applies again);
+            // needs no published state, only a well-formed key. Everything else stays.
+            if !crate::power::is_game_key(gk) {
+                return Err(ConfError::BadToken(gk.clone()));
+            }
+            let key = setting.key();
+            self.lines.retain(|l| Self::line_key(l).as_deref() != Some(key.as_str()));
+            return Ok(());
+        }
         validate(setting, state.ok_or(ConfError::NoState)?)?;
         let key = setting.key();
+        if let Setting::GameOverclock { .. } = setting {
+            // one line per game: drop the repeated ones after the first (the shell takes the first)
+            let mut seen = false;
+            self.lines.retain(|l| {
+                if Self::line_key(l).as_deref() != Some(key.as_str()) {
+                    return true;
+                }
+                !std::mem::replace(&mut seen, true)
+            });
+        }
         let at = self.lines.iter().position(|l| Self::line_key(l).as_deref() == Some(key.as_str()));
         let new = if setting.updates().is_some() {
             let old_code = at.map(|i| self.lines[i].split('#').next().unwrap_or("").to_string()).unwrap_or_default();
@@ -703,6 +754,83 @@ mod tests {
         }
         // needs the published state like every setting
         assert_eq!(c.set(&Setting::Overclock(false), None), Err(ConfError::NoState));
+    }
+
+    fn go(key: &str, on: Option<bool>) -> Setting {
+        Setting::GameOverclock { key: key.into(), on }
+    }
+
+    #[test]
+    fn game_overclock_is_written_replaced_and_removed_keeping_the_rest() {
+        const A: &str = "0123456789abcdef";
+        const B: &str = "fedcba9876543210";
+        let mut c = PowerConf::parse(CARD);
+        assert_eq!(c.game_overclock(A), None);
+        // a new line is appended before the final newline, the rest stays byte for byte
+        c.set(&go(A, Some(true)), Some(&st())).unwrap();
+        assert_eq!(c.to_text(), format!("{CARD}overclock_game {A} on\n"));
+        assert_eq!(c.game_overclock(A), Some(true));
+        assert_eq!(c.game_overclock(B), None);
+        // another game gets its own line; the first stays
+        c.set(&go(B, Some(false)), Some(&st())).unwrap();
+        assert_eq!(c.to_text(), format!("{CARD}overclock_game {A} on\noverclock_game {B} off\n"));
+        // replaced in place, keeping the trailing comment, not appended twice; the global line is untouched
+        c.set(&Setting::Overclock(true), Some(&st())).unwrap();
+        c.set(&go(A, Some(false)), Some(&st())).unwrap();
+        assert_eq!(
+            c.to_text(),
+            format!("{CARD}overclock_game {A} off\noverclock_game {B} off\noverclock on\n")
+        );
+        assert_eq!(c.game_overclock(A), Some(false));
+        assert_eq!(c.overclock(), Some(true));
+        let mut d = PowerConf::parse(&format!("# mine\noverclock_game {A} on # fast\nfuture x\n"));
+        d.set(&go(A, Some(false)), Some(&st())).unwrap();
+        assert_eq!(d.to_text(), format!("# mine\noverclock_game {A} off # fast\nfuture x\n"));
+        // Default removes only that game's line
+        c.set(&go(A, None), None).unwrap();
+        assert_eq!(c.to_text(), format!("{CARD}overclock_game {B} off\noverclock on\n"));
+        assert_eq!(c.game_overclock(A), None);
+        assert_eq!(c.game_overclock(B), Some(false));
+        c.set(&go(B, None), None).unwrap();
+        c.set(&Setting::Overclock(false), Some(&st())).unwrap();
+        assert_eq!(c.to_text(), format!("{CARD}overclock off\n"));
+        // removing a line that is not there changes nothing
+        let mut e = PowerConf::parse(CARD);
+        e.set(&go(A, None), None).unwrap();
+        assert_eq!(e.to_text(), CARD);
+        // duplicates collapse into the first line on write, and all go on removal
+        let dup = format!("overclock_game {A} on\nfuture x\noverclock_game {A} off\n");
+        let mut f = PowerConf::parse(&dup);
+        assert_eq!(f.game_overclock(A), Some(true));
+        f.set(&go(A, Some(false)), Some(&st())).unwrap();
+        assert_eq!(f.to_text(), format!("overclock_game {A} off\nfuture x\n"));
+        let mut g = PowerConf::parse(&dup);
+        g.set(&go(A, None), None).unwrap();
+        assert_eq!(g.to_text(), "future x\n");
+    }
+
+    #[test]
+    fn game_overclock_refuses_a_bad_key_and_reads_invalid_lines_as_default() {
+        let mut c = PowerConf::parse(CARD);
+        for k in ["", "short", "0123456789ABCDEF", "0123456789abcdeg", "0123456789abcdef0", "my game name"] {
+            assert_eq!(c.set(&go(k, Some(true)), Some(&st())), Err(ConfError::BadToken(k.into())), "{k}");
+            assert_eq!(c.set(&go(k, None), None), Err(ConfError::BadToken(k.into())), "{k}");
+        }
+        assert_eq!(c.to_text(), CARD);
+        // writing needs the published state like every setting
+        assert_eq!(c.set(&go("0123456789abcdef", Some(true)), None), Err(ConfError::NoState));
+        // invalid lines read as Default; a valid line after an invalid one still counts (the shell skips the bad one)
+        for t in [
+            "overclock_game 0123456789abcdef yes\n",
+            "overclock_game 0123456789abcdef ON\n",
+            "overclock_game 0123456789abcdef\n",
+            "overclock_game 0123456789abcdef on off\n",
+        ] {
+            assert_eq!(PowerConf::parse(t).game_overclock("0123456789abcdef"), None, "{t}");
+        }
+        let c = PowerConf::parse("overclock_game 0123456789abcdef maybe\noverclock_game 0123456789abcdef on\n");
+        assert_eq!(c.game_overclock("0123456789abcdef"), Some(true));
+        assert_eq!(c.game_overclock("not-a-key"), None);
     }
 
     #[test]
