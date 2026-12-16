@@ -1,0 +1,67 @@
+UI: the save state slots of Lume Retro OS (psp-n64-portmaster 2.16), ported to 1.17.1 for the
+version test (psp-n64-portmaster 5.2). The launcher owns the current slot, as with its RetroArch
+games: at boot PPSSPP writes where this game's states and their pictures are to LUME_STATE_INFO,
+and before Save State or Load State it takes the slot from LUME_STATE_SLOT. Without the variables
+nothing changes. 1.17.1 names the files by the game path and has a fixed number of slots.
+
+--- a/UI/EmuScreen.cpp
++++ b/UI/EmuScreen.cpp
+@@ -381,7 +381,44 @@ void EmuScreen::bootGame(const Path &filename) {
+ 	}
+ }
+
++// Lume Retro OS: the save state slots of the system (psp-n64-portmaster 2.16, ported to 1.17.1
++// for the version test of psp-n64-portmaster 5.2). The launcher owns the current slot, as with
++// its RetroArch games: it reads where this game's states are from LUME_STATE_INFO (written at
++// boot: the state file and its picture, "{slot}" for the slot number) and writes the slot it
++// wants in LUME_STATE_SLOT before it presses Save State or Load State. Without the variables
++// nothing changes. 1.17.1 has a fixed number of slots (SaveState::NUM_SLOTS).
++static void LumeWriteStateInfo(const Path &gamePath) {
++	const char *info = getenv("LUME_STATE_INFO");
++	if (!info || !*info)
++		return;
++	const std::string prefix = SaveState::GenerateFullDiscId(gamePath);
++	const std::string dir = GetSysDirectory(DIRECTORY_SAVESTATE).ToString();
++	const std::string tmp = std::string(info) + ".tmp";
++	FILE *f = fopen(tmp.c_str(), "w");
++	if (!f)
++		return;
++	fprintf(f, "state=%s/%s_{slot}.%s\n", dir.c_str(), prefix.c_str(), SaveState::STATE_EXTENSION);
++	fprintf(f, "picture=%s/%s_{slot}.%s\n", dir.c_str(), prefix.c_str(), SaveState::SCREENSHOT_EXTENSION);
++	fprintf(f, "slots=%d\n", SaveState::NUM_SLOTS);
++	fclose(f);
++	rename(tmp.c_str(), info);
++}
++
++static void LumeReadStateSlot() {
++	const char *path = getenv("LUME_STATE_SLOT");
++	if (!path || !*path)
++		return;
++	FILE *f = fopen(path, "r");
++	if (!f)
++		return;
++	int slot = -1;
++	if (fscanf(f, "%d", &slot) == 1 && slot >= 0 && slot < SaveState::NUM_SLOTS)
++		g_Config.iCurrentStateSlot = slot;
++	fclose(f);
++}
++
+ void EmuScreen::bootComplete() {
++	LumeWriteStateInfo(gamePath_);
+ 	UpdateUIState(UISTATE_INGAME);
+ 	System_Notify(SystemNotification::BOOT_DONE);
+ 	System_Notify(SystemNotification::DISASSEMBLY);
+@@ -782,11 +819,13 @@ void EmuScreen::onVKey(int virtualKeyCode, bool down) {
+ 		break;
+ 	case VIRTKEY_SAVE_STATE:
+ 		if (down && !Achievements::WarnUserIfHardcoreModeActive(true)) {
++			LumeReadStateSlot();
+ 			SaveState::SaveSlot(gamePath_, g_Config.iCurrentStateSlot, &AfterSaveStateAction);
+ 		}
+ 		break;
+ 	case VIRTKEY_LOAD_STATE:
+ 		if (down && !Achievements::WarnUserIfHardcoreModeActive(false)) {
++			LumeReadStateSlot();
+ 			SaveState::LoadSlot(gamePath_, g_Config.iCurrentStateSlot, &AfterSaveStateAction);
+ 		}
+ 		break;
