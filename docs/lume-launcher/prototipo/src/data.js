@@ -127,7 +127,10 @@
   const STANDALONE = new Set(['PPSSPP', 'LÖVE']);
   const coreName = c => c.replace(/\*$/, '');                 // tira a marca de "alternativa não confirmada"
   const isRetroarch = c => !STANDALONE.has(coreName(c));
-  const consoleOf = id => CONSOLES.find(c => c.id === id);
+  /* review only (overclock-and-factory-settings 6.1, ?tela=jogo-oc-psp): a standalone console that is not on the Dock, so the game sheet
+     of a PPSSPP sample game opens even when the demo data has no PSP */
+  const REVIEW_CONSOLES = [{ id: 'psp', abbr: 'PSP', sub: 'PlayStation Portable', hue: 215, cores: CORES.psp }];
+  const consoleOf = id => CONSOLES.find(c => c.id === id) || REVIEW_CONSOLES.find(c => c.id === id);
 
   Lume.data = { CONSOLES, gamesOf, art, shots, demoSaves, savesFor, coreName, isRetroarch, consoleOf, real: !!cat };
 })();
