@@ -37,6 +37,8 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 5.1 | — | GA36, R36S, USUARIO | PR | — | 14 |
 | 5.2 | 5.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 15 |
 | 5.3 | 5.2 | GA36, R36S, USUARIO | PR | — | 16 |
+| 6.1 | — | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 14 |
+| 6.2 | 6.1 | GA36, R36S, USUARIO | PR | — | 15 |
 
 Grupo 5 (pedido do usuário, 2026-12-16): os testes que saíram da avaliação dos marcos do PPSSPP (abaixo, na seção 5). Os três nós são do agente principal, sem subagentes; a 5.2 só começa se a 5.1 mostrar ganho ou se o usuário pedir.
 
@@ -147,6 +149,13 @@ As fábricas usam a 1.17.1 (R36S, ArkOS, `docs/referencia/r36s-arkos/README.md`)
 - [ ] 5.1 Ubershaders desligados no 1.20.4 da imagem, pelo `ppsspp_bench --load-state --shots 1 --set iShowStatusFlags=4 --set UberShaderVertex=False --set UberShaderFragment=False` contra o mesmo sem os dois `--set`, a partir dos save states do usuário: GA36 em OpenGL; R36S em Vulkan e em OpenGL. A velocidade sai do contador `Speed` lido nas capturas, que são apagadas depois. A imagem é conferida em cada medida (captura e o usuário), e nunca só o fps. Verificação: a tabela por console no `docs/tuning/<console>.md`, sem nome de jogo, e a decisão (padrão do sistema, por jogo ou recusado).
 - [ ] 5.2 Só se a 5.1 mostrar ganho, ou a pedido do usuário: o pacote de teste `aports/ppsspp-standalone-1171` (PPSSPP 1.17.1, a versão da fábrica do R36S e a mais próxima da do GA36), fora de qualquer imagem (`_lume_test_only`), com o SDL2 da imagem, os patches 0001 e 0002 portados e as mesmas flags de CPU do 1.20.4, para o aarch64 e o armv7. Verificação: `lume pkg r36s|ga36 ppsspp-standalone-1171` sem erro, `test_aports.py` passando, as bibliotecas que o binário pede conferidas contra a imagem de cada console (`ldd` no aparelho; a lição do 2.0, que pedia a `libfontconfig` ausente no GA36) e o pacote fora das listas de imagem.
 - [ ] 5.3 A/B do 1.20.4 contra o 1.17.1 nos dois consoles, pelo `ppsspp_bench --builds 1204,1171 --rounds 2`, com o 1.17.1 em `/run/ppsspp-builds/` como o 2.0 da `overclock-and-factory-settings` 4.4, nos backends de cada console e com a melhor configuração da 5.1; a imagem, os controles e o save state do Lume conferidos com o usuário. Verificação: a tabela no `docs/tuning/<console>.md` e a decisão (trocar a versão da imagem num console, ou não).
+
+## 6. N64 no mupen64plus standalone (pedido do usuário, 2026-12-16)
+
+O `parallel_n64` (Glide64) venceu o `mupen64plus_next` no R36S (2026-12-03, 4.3), e é o padrão nos dois consoles. O mupen64plus standalone nunca foi medido aqui: a tarefa 3.4 da `overclock-and-factory-settings` saiu porque nenhuma das fábricas o usa como padrão (R36S: `parallel_n64` com Rice; GA36: `mupen64plus` 32 bits, os dois no RetroArch). Na comunidade dos portáteis RK3326, ele é citado como mais rápido em vários jogos. O usuário pediu o teste para tirar a dúvida.
+
+- [ ] 6.1 Runner de teste do mupen64plus standalone, fora da imagem (`_lume_test_only`): os pacotes do Alpine (`mupen64plus-core`, `-ui-console`, `-audio-sdl`, `-input-sdl`, `-rsp-hle`, `-video-rice`, `-video-glide64mk2` e, no R36S, `-video-gliden64` se o Alpine tiver, porque o GLideN64 pede GLES 3) ou um aport com as flags de CPU do console; levado ao console na RAM (`/run`), como o PPSSPP 2.0 da `overclock-and-factory-settings` 4.4; aberto pelo `lume-run` como runner nativo, com o controle do Lume (a persona do `lume-input`), tela cheia em 640x480 e Fn+Start encerrando o jogo; as bibliotecas que ele pede conferidas contra a imagem de cada console (`ldd`). Verificação: o jogo #1 de N64 abre e fecha pelos dois caminhos, nada entra no `rootfs/packages.txt`, e os testes do runner e dos aports passam.
+- [ ] 6.2 A/B do `parallel_n64` com Glide64 (o padrão) contra o mupen64plus standalone com Rice, Glide64mk2 e GLideN64 (só no R36S), nos jogos de N64 do conjunto de teste, nos dois consoles: quadros por segundo pelo contador do DRM (o controlador de energia), CPU, temperatura e energia, com o clock fixo quando o controlador não enxergar os quadros (a lição da 4.4 do overclock), e a imagem conferida pelo usuário. Verificação: a tabela no `docs/tuning/<console>.md`, sem nome de jogo, e a decisão (padrão, alternativa por jogo ou recusado).
 
 ## Workflow follow-up
 
