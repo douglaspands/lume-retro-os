@@ -2953,6 +2953,165 @@ fn energy_panel_overclock_line() {
     }
 }
 
+/// The game's "Overclock" row (overclock-and-factory-settings 6.4): the last row of the game's
+/// Settings, for a libretro core and a native runner alike, only when `power.state` publishes
+/// `overclock_points`. Default -> On -> Off writes or removes the card's `overclock_game <key>`
+/// line (the key `lume-run` sends) and sends one `reload`, with no dialog; Default shows the
+/// Energy panel's value.
+#[test]
+fn game_settings_overclock_row() {
+    let c = card("game-oc", 3, false);
+    let (fifo, mut rd) = power_fifo(&c);
+    let state = c.root.join("power.state");
+    let conf = c.root.join("storage/system/lume/power.conf");
+    let base = "battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\n";
+    let mut a = app(&c, FakeSystem::default());
+    a.power_fifo = fifo;
+    a.power_state = state.clone();
+
+    // no published state, then a state without a point (the vm): the row is not there
+    go_dock(&mut a, DockItem::System(1)); // snes: a libretro core
+    press(&mut a, Action::A);
+    open_game_settings(&mut a);
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(cv.has_text("Emulator") && cv.has_text("Aspect") && !cv.has_text("Overclock"), "{:?}", cv.texts);
+    press(&mut a, Action::B);
+    press(&mut a, Action::B);
+    fs::write(&state, base).unwrap();
+    open_game_settings(&mut a);
+    a.draw(&mut cv);
+    assert!(!cv.texts.iter().any(|(t, _)| t.contains("Overclock")));
+    press(&mut a, Action::B);
+    press(&mut a, Action::B);
+
+    // a point: the row is the fourth (Emulator, Aspect, Shader, Overclock), Default (Off)
+    fs::write(&state, format!("{base}overclock default off\noverclock_points gpu=520000000\n")).unwrap();
+    open_game_settings(&mut a);
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(cv.has_text("Overclock") && cv.has_text("‹ Default (Off) ›"), "{:?}", cv.texts);
+    let g = a.grid.as_ref().unwrap().items[0];
+    let key = lume_core::power::game_key_of("snes", a.lib.path(g));
+    // the key is the one lume-run sends for "./Game 0000.sfc" under ROMS/roms/
+    assert_eq!(key, lume_core::power::game_key("/storage/roms/snes/Game 0000.sfc"));
+    let _ = drain(&mut rd);
+    // A: Default -> On (a line for this game, one reload, still in the Settings)
+    press(&mut a, Action::A);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), format!("overclock_game {key} on\n"));
+    assert_eq!(drain(&mut rd), "reload\n");
+    assert!(a.overlay_open());
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(cv.has_text("‹ On ›"), "the game's own value, no Default: {:?}", cv.texts);
+    // -> Off, then back to Default: the line goes away and the Default shows the global value
+    press(&mut a, Action::Right);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), format!("overclock_game {key} off\n"));
+    press(&mut a, Action::Right);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), "");
+    assert_eq!(drain(&mut rd), "reload\nreload\n");
+    // ◀ goes the other way round: Default -> Off
+    press(&mut a, Action::Left);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), format!("overclock_game {key} off\n"));
+    // the game's choice is the game's: another game of the console has none
+    press(&mut a, Action::B);
+    press(&mut a, Action::B);
+    press(&mut a, Action::Right);
+    open_game_settings(&mut a);
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(cv.has_text("‹ Default (Off) ›"), "{:?}", cv.texts);
+    // the global mode on (the card's value wins in the state): the Default says so
+    press(&mut a, Action::B);
+    press(&mut a, Action::B);
+    fs::write(&state, format!("{base}overclock card on\noverclock_points gpu=520000000\n")).unwrap();
+    open_game_settings(&mut a);
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(cv.has_text("‹ Default (On) ›"), "{:?}", cv.texts);
+
+    // a native runner (ports) has no Aspect or Shader and still has the row, after Emulator
+    go_back(&mut a);
+    go_dock(&mut a, DockItem::System(2));
+    press(&mut a, Action::A);
+    open_game_settings(&mut a);
+    press(&mut a, Action::Down);
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(!cv.has_text("Aspect") && !cv.has_text("Shader"));
+    assert!(cv.has_text("Overclock") && cv.has_text("‹ Default (On) ›"), "{:?}", cv.texts);
+    let g = a.grid.as_ref().unwrap().items[0];
+    let pkey = lume_core::power::game_key_of("ports", a.lib.path(g));
+    press(&mut a, Action::Right);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), format!("overclock_game {key} off\noverclock_game {pkey} on\n"));
+    // the console's own options (no game) never show it
+    press(&mut a, Action::B);
+    press(&mut a, Action::B);
+    press(&mut a, Action::Y);
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    assert!(cv.has_text("Console options") && !cv.has_text("Overclock"));
+}
+
+/// The row's texts in the three languages (the approved table): the label, the three values,
+/// and "Default (value)", nothing of this row cut (the Emulator row's long core id is the
+/// sheet's own, older cut). With Roboto the widths are measured too, with the widest value.
+#[test]
+fn game_settings_overclock_row_in_three_languages() {
+    let c = card("game-oc-lang", 1, false);
+    let state = c.root.join("power.state");
+    fs::write(
+        &state,
+        "battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\noverclock card on\noverclock_points cpu=1344000\n",
+    )
+    .unwrap();
+    let mut a = app(&c, FakeSystem::default());
+    a.power_state = state;
+    go_dock(&mut a, DockItem::System(1));
+    press(&mut a, Action::A);
+    open_game_settings(&mut a);
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    let mut roboto = lume_ui::font::Font::bundled();
+    let texts = |lang: &str| lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    for (lang, default, on, off) in [
+        ("en", "Default", "On", "Off"),
+        ("pt", "Padrão", "Ligado", "Desligado"),
+        ("es", "Predet.", "Activado", "Desactivado"),
+    ] {
+        let tx = texts(lang);
+        assert_eq!((tx.get("default"), tx.get("on"), tx.get("off"), tx.get("oclock")), (default, on, off, "Overclock"), "{lang}");
+        a.settings.language = lang.into();
+        a.texts = tx;
+        let mut canvas = FakeCanvas::new(640, 480);
+        a.draw(&mut canvas);
+        assert!(canvas.has_text("Overclock"), "{lang}: {:?}", canvas.texts);
+        assert!(canvas.has_text(&format!("‹ {default} ({on}) ›")), "{lang}: {:?}", canvas.texts);
+        assert!(!canvas.clipped.iter().any(|t| t.contains("Overclock") || t.contains(default)), "cut in {lang}: {:?}", canvas.clipped);
+        if let Some(f) = roboto.as_mut() {
+            // the widest value: "Default (Off)", with the arrows, beside the label (the sheet's row
+            // is 372.8 px; the label starts 16 px in and the value ends 16 px before the edge)
+            let label = f.width("Overclock", 20.0);
+            let value = f.width(&format!("‹ {default} ({off}) ›"), 17.0);
+            eprintln!("game overclock row {lang}: label {label} px + value {value} px of 340");
+            assert!(label + value < 340, "{lang}: {label} + {value}");
+            // (the Emulator row above is left out: its value, the long core id, is what the sheet cuts)
+            let own = format!("{default} ({on})");
+            assert!(!canvas.clipped.iter().any(|t| t.contains("Overclock") || t.contains(&own)), "cut in {lang}: {:?}", canvas.clipped);
+        }
+    }
+}
+
 #[test]
 fn idle_dims_without_saving_and_the_first_button_is_consumed() {
     let c = card("idle", 3, false);

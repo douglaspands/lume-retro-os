@@ -129,6 +129,9 @@ enum Row {
     Emulator,
     Aspect,
     Shader,
+    /// the game's overclock choice (Default, On, Off): any emulator, only on a console with a
+    /// factory point to unlock (overclock-and-factory-settings 6.4)
+    Overclock,
     Favorite,
     ClearGames,
 }
@@ -1754,7 +1757,9 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// Rows of a menu: the game menu (start, save states, settings, favorite), the game's
-    /// Settings submenu, or the console options. Aspect and shader only for a libretro core.
+    /// Settings submenu, or the console options. Aspect and shader only for a libretro core;
+    /// the game's Overclock for any emulator, but only when the service published a factory
+    /// point (`overclock_points`, read into `energy` when the submenu opens).
     fn menu_rows(&self, sys: usize, game: Option<GameRef>, sub: bool) -> Vec<Row> {
         if game.is_some() && !sub {
             return vec![Row::Start, Row::StartState, Row::Settings, Row::Favorite];
@@ -1765,10 +1770,37 @@ impl<S: SystemAdapter> App<S> {
         if libretro {
             rows.extend([Row::Aspect, Row::Shader]);
         }
+        if game.is_some() && self.energy.oc_point {
+            rows.push(Row::Overclock);
+        }
         if game.is_none() {
             rows.push(Row::ClearGames);
         }
         rows
+    }
+
+    /// The power key of a game: the same one `lume-run` sends with `game` (system id and the
+    /// gamelist path), so the card's `overclock_game` line is the one the service looks up.
+    fn game_power_key(&self, g: GameRef) -> String {
+        lume_core::power::game_key_of(&self.lib.systems[g.sys].id, self.lib.path(g))
+    }
+
+    /// The game's own overclock choice in the card's `power.conf`: `None` is "Default".
+    fn game_overclock(&self, g: GameRef) -> Option<bool> {
+        let conf = lume_core::powerconf::PowerConf::load(&self.card.join("power.conf")).ok()?;
+        conf.game_overclock(&self.game_power_key(g))
+    }
+
+    /// A or ◀▶ on the game's Overclock row: Default -> On -> Off -> Default. Default removes the
+    /// game's line (the Energy panel's value applies again); the others write it. Written and
+    /// `reload`ed like the Energy panel, with no confirmation.
+    fn cycle_overclock(&mut self, g: GameRef, dir: i32) {
+        let order = [None, Some(true), Some(false)];
+        let cur = self.game_overclock(g);
+        let i = order.iter().position(|v| *v == cur).unwrap_or(0) as i32;
+        let on = order[(i + dir).rem_euclid(order.len() as i32) as usize];
+        let key = self.game_power_key(g);
+        self.energy_set(&lume_core::powerconf::Setting::GameOverclock { key, on });
     }
 
     /// Save state slots of a game split by the effective core (D7, the lume registry).
@@ -1947,6 +1979,8 @@ impl<S: SystemAdapter> App<S> {
                         let dir = if a == Action::Left { -1 } else { 1 };
                         if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Shader) {
                             self.cycle(sys, game, rows[focus], dir);
+                        } else if let (Row::Overclock, Some(g)) = (rows[focus], game) {
+                            self.cycle_overclock(g, dir);
                         }
                     }
                     Action::A => match rows[focus] {
@@ -1962,7 +1996,11 @@ impl<S: SystemAdapter> App<S> {
                                 return Some(Overlay::Slots(SlotList::new(g, self.slot_rows(g))));
                             }
                         }
-                        Row::Settings => return Some(Overlay::Menu { sys, game, focus: 0, sub: true }),
+                        Row::Settings => {
+                            // what the service has in force now: decides if Overclock shows
+                            self.read_energy();
+                            return Some(Overlay::Menu { sys, game, focus: 0, sub: true });
+                        }
                         Row::Favorite => {
                             let g = game.unwrap();
                             let on = !self.lib.is_favorite(g);
@@ -1978,6 +2016,11 @@ impl<S: SystemAdapter> App<S> {
                             return None;
                         }
                         Row::Emulator | Row::Aspect | Row::Shader => self.cycle(sys, game, rows[focus], 1),
+                        Row::Overclock => {
+                            if let Some(g) = game {
+                                self.cycle_overclock(g, 1);
+                            }
+                        }
                     },
                     _ => {}
                 }
@@ -3641,6 +3684,16 @@ impl<S: SystemAdapter> App<S> {
                                 _ => "shader",
                             };
                             SheetRow { label: self.tr(key), value: self.row_value(*sys, *game, *row), enabled: true, cycle: true }
+                        }
+                        Row::Overclock => {
+                            // the game's own choice highlighted; "Default (value)" shows what
+                            // the Energy panel's Overclock gives the game
+                            let onoff = |on: bool| self.tr(if on { "on" } else { "off" });
+                            let value = match game.and_then(|g| self.game_overclock(g)) {
+                                Some(on) => SheetValue::Own(onoff(on)),
+                                None => SheetValue::Text(format!("{} ({})", self.tr("default"), onoff(self.energy.overclock))),
+                            };
+                            SheetRow { label: self.tr("oclock"), value, enabled: true, cycle: true }
                         }
                         Row::Favorite => {
                             let on = self.lib.is_favorite(game.unwrap());
