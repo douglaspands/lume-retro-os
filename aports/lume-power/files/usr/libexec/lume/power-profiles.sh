@@ -32,6 +32,9 @@
 #                                 charger's lower charge voltage, default on (lume-power)
 #   overclock on|off              the overclock mode (overclock-and-factory-settings D2): on
 #                                 unlocks the top points of the console; default off (image)
+#   overclock_game <key> on|off   the overclock mode of one game (overclock-and-factory-settings
+#                                 D7); in a game it wins over the global `overclock`; <key> as in
+#                                 `game`; no line = follow the global one; image or card file
 #   enabled 0|1
 #   idle after=<seconds>          0 disables
 #   limit game_min=<khz>          game clock floor; ONLY in the image file (ignored on the card)
@@ -45,7 +48,7 @@
 #   stdout, one record per line (origin is image or card):
 #     <kind> <origin> <args...>        accepted entry, merged (card wins per key: profile <name>,
 #                                      class <system>, core <name>, game <key>, battery, charge,
-#                                      overclock, idle, enabled);
+#                                      overclock, overclock_game <key>, idle, enabled);
 #                                      profiles come with the floor already in min=
 #     refused <origin> <kind> <name|-> <reason...>
 #   An entry the card refuses leaves the image entry for the same key in force. Each refused line
@@ -505,6 +508,15 @@ _pp_validate() {
 			_pp_no "overclock needs on|off"
 		fi
 		;;
+	overclock_game)
+		if [ $# -ne 2 ]; then
+			_pp_no "overclock_game needs <key> on|off"
+		elif ! pp_is_game_key "$1"; then
+			_pp_no "overclock_game key $1 is not 16 hex digits"
+		elif [ "$2" != on ] && [ "$2" != off ]; then
+			_pp_no "overclock_game needs <key> on|off"
+		fi
+		;;
 	idle)
 		if [ $# -ne 1 ] || [ "${1#after=}" = "$1" ] || ! pp_is_uint "${1#after=}"; then
 			_pp_no "idle needs after=<seconds>"
@@ -527,7 +539,7 @@ _pp_cb_entry() {
 	limit | profile)
 		[ "$_PP_PASS" = 1 ] || return 0
 		;;
-	class | core | game | battery | charge | overclock | idle | enabled)
+	class | core | game | battery | charge | overclock | overclock_game | idle | enabled)
 		[ "$_PP_PASS" = 2 ] || return 0
 		;;
 	*)
@@ -541,14 +553,14 @@ _pp_cb_entry() {
 		;;
 	esac
 	case $_pe_kind in
-	profile | class | core | game) _pe_key="$_pe_kind ${2:-}" ;;
+	profile | class | core | game | overclock_game) _pe_key="$_pe_kind ${2:-}" ;;
 	*) _pe_key=$_pe_kind ;;
 	esac
 	case "$_PP_SEEN" in
 	*"|$_pe_key|"*) return 0 ;; # taken by the card entry already
 	esac
 	case $_pe_kind in
-	profile | class | core | game) _pe_name=${2:--} ;;
+	profile | class | core | game | overclock_game) _pe_name=${2:--} ;;
 	*) _pe_name=- ;;
 	esac
 	_pp_validate "$@"
