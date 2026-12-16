@@ -1,4 +1,4 @@
-description = "PSP save states through the system (psp-n64-portmaster 2.16): Fn+R1 saves to slot 1, Fn+right then Fn+R1 to slot 2, Fn+left then Fn+L1 loads slot 1; the state files and pictures checked by time, no game named."
+description = "PSP save states through the system (psp-n64-portmaster 2.16): Fn+R1 saves to slot 1, Fn+right then Fn+R1 to slot 2, Fn+left then Fn+L1 loads slot 1; the state files and pictures checked by time, no game named. The game's existing state files are kept aside first and put back at the end (2026-12-16: the test had overwritten the user's slots 1 and 2)."
 consoles = ["ga36", "r36s"]
 
 [[step]]
@@ -16,6 +16,12 @@ name = "PPSSPP announces its state files"
 type = "sh"
 command = '''for i in $(seq 1 90); do p=$(pidof PPSSPPSDL) && f=$(tr '\0' '\n' < /proc/$p/environ | sed -n 's/^LUME_STATE_INFO=//p') && [ -s "$f" ] && { cp "$f" /run/pss-info ; date +%s > /run/pss-t0 ; exit 0 ; } ; sleep 1; done; exit 1'''
 timeout = 100
+
+[[step]]
+name = "the user's state files of this game kept aside (put back at the end)"
+type = "sh"
+command = '''st=$(sed -n 's/^state=//p' /run/pss-info) ; d=${st%/*} ; b=${st##*/} ; b=${b%%_\{slot\}*} ; rm -rf /run/pss-backup ; mkdir -p /run/pss-backup ; echo "$d" > /run/pss-dir ; echo "$b" > /run/pss-prefix ; for f in "$d/$b"_* "$d/load_undo.ppst" ; do [ -f "$f" ] && cp -p "$f" /run/pss-backup/ ; done ; exit 0'''
+timeout = 60
 
 [[step]]
 name = "the game runs a while"
@@ -59,3 +65,9 @@ timeout = 20
 [[step]]
 name = "close the game"
 type = "close_game"
+
+[[step]]
+name = "the user's state files put back exactly as they were (the test never leaves its states)"
+type = "sh"
+command = '''d=$(cat /run/pss-dir) ; b=$(cat /run/pss-prefix) ; [ -n "$d" ] && [ -n "$b" ] || exit 1 ; rm -f "$d/$b"_* "$d/load_undo.ppst" ; for f in /run/pss-backup/* ; do [ -f "$f" ] && cp -p "$f" "$d/" ; done ; chown game:game "$d"/* 2>/dev/null ; rm -rf /run/pss-backup /run/pss-dir /run/pss-prefix ; exit 0'''
+timeout = 60
