@@ -71,7 +71,12 @@ build() {
 	_m mupen64plus-video-rice-$_rice || return 1
 	_m mupen64plus-video-glide64mk2-$_glide HIRES=0 || return 1
 	if [ "$CARCH" = aarch64 ]; then
+		# Alpine's zstd-dev has no CMake package file; GLideNHQ links plain "zstd" (-lzstd),
+		# so a module that only says "found" is enough
+		mkdir -p "$srcdir"/cmake-mods
+		echo 'set(zstd_FOUND TRUE)' > "$srcdir"/cmake-mods/Findzstd.cmake
 		cmake -S "$srcdir/GLideN64-$_gliden/src" -B "$srcdir/gliden-build" -G Ninja \
+			-DCMAKE_MODULE_PATH="$srcdir/cmake-mods" \
 			-DCMAKE_BUILD_TYPE=Release \
 			-DCMAKE_C_FLAGS="$CFLAGS $_cflags" -DCMAKE_CXX_FLAGS="$CXXFLAGS $_cflags" \
 			-DMUPENPLUSAPI=ON -DEGL=ON -DMESA=ON -DNO_OSD=ON -DUSE_IPO=OFF \
