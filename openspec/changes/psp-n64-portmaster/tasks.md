@@ -34,6 +34,11 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 4.2 | 4.1, 2.12 | GA36, USUARIO | PR | — | 10 |
 | 4.3 | 4.1, 2.12, 2.15 | R36S, USUARIO | PR | — | 12 |
 | 4.4 | 4.1 | CPU, ARCH:armv7, ARCH:aarch64, GA36 ou R36S | PR | — | 13 |
+| 5.1 | — | GA36, R36S, USUARIO | PR | — | 14 |
+| 5.2 | 5.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 15 |
+| 5.3 | 5.2 | GA36, R36S, USUARIO | PR | — | 16 |
+
+Grupo 5 (pedido do usuário, 2026-12-16): os testes que saíram da avaliação dos marcos do PPSSPP (abaixo, na seção 5). Os três nós são do agente principal, sem subagentes; a 5.2 só começa se a 5.1 mostrar ganho ou se o usuário pedir.
 
 PSP no PPSSPP standalone (design D9, decisão do usuário de 2026-12-02): os nós 2.9 a 2.12 entram,
 feitos pelo agente principal em sequência, sem subagentes; a 2.7 fica absorvida pela 2.9 (o
@@ -129,6 +134,20 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 
 - [x] 4.4 (2026-12-13, commit 29a7fdf; builds 20261213-182208 e 20261213-182318, GA36 boot 354: com o primeiro jogo de PSP a coluna `fps` vai de 41,8 a 55,7 na abertura e fica em 13,8–14,9 no menu do jogo, com `fps_nominal` vazio; `open-close-psp.toml` 7/7. O `lume-logd` lê o `fps` do `/run/lume/powerctl.state`, porque todo jogo já roda o controlador de gargalo, que conta as trocas de quadro do DRM; estado com mais de 10 s ou com -1 é ignorado; `test_native_game_fps_from_the_power_controller_and_no_stale_nominal`; `docs/LOGS.md` atualizado) FPS dos runners nativos nas métricas (achado da 4.1): com o PPSSPP standalone a coluna `fps` do `lume-logd` fica vazia, porque vem do `GET_STATUS` do RetroArch, e o `fps_nominal` fica com o valor do jogo anterior. Fora do RetroArch, o `fps` sai das trocas de quadro do DRM (`drm-page-flips`, como o `fps` do `powerctl.state`) e o `fps_nominal` fica vazio. Verificação: teste do `lume-logd` com um runner nativo, e no aparelho o PSP com `fps` preenchido nas métricas.
 
+## 5. Versões e configurações do PPSSPP (pedido do usuário, 2026-12-16)
+
+Base: a avaliação dos marcos do PPSSPP pelo changelog oficial (`history.md` e `README.md` do código do 2.0) e pelos relatos da comunidade. Os marcos que mais pesam em aparelho fraco:
+- a 1.6, com o OpenGL em thread separada, que os relatos do Raspberry Pi 3 culpam pela perda depois da 1.5.4 e que nos 4 núcleos tende a ajudar;
+- a 1.14 a 1.16, com os "ubershaders" (de iluminação na 1.14, de pixel na 1.16), que a própria equipe manda evitar em aparelho fraco;
+- a 1.15, com a redução de variantes que tirou desempenho do OpenGL fraco, devolvido na 1.15.4;
+- a 1.19, com a profundidade desenhada pela CPU (custo novo nos jogos com reflexos de luz), que o 2.0 passou para outra thread.
+
+As fábricas usam a 1.17.1 (R36S, ArkOS, `docs/referencia/r36s-arkos/README.md`) e a 1.16.x (GA36, EmuELEC 4.7, com os ubershaders ligados no ini, `docs/referencia/ga36-emuelec/fabrica-cpu-e-emuladores.md`). Antes da 1.6 não vale o porte: anos de compatibilidade a menos e um build difícil com o SDL e o Mesa de hoje. O 1.20.4 contra o 2.0 fica na `overclock-and-factory-settings` (4.2 e 4.4).
+
+- [ ] 5.1 Ubershaders desligados no 1.20.4 da imagem, pelo `ppsspp_bench --load-state --shots 1 --set iShowStatusFlags=4 --set UberShaderVertex=False --set UberShaderFragment=False` contra o mesmo sem os dois `--set`, a partir dos save states do usuário: GA36 em OpenGL; R36S em Vulkan e em OpenGL. A velocidade sai do contador `Speed` lido nas capturas, que são apagadas depois. A imagem é conferida em cada medida (captura e o usuário), e nunca só o fps. Verificação: a tabela por console no `docs/tuning/<console>.md`, sem nome de jogo, e a decisão (padrão do sistema, por jogo ou recusado).
+- [ ] 5.2 Só se a 5.1 mostrar ganho, ou a pedido do usuário: o pacote de teste `aports/ppsspp-standalone-1171` (PPSSPP 1.17.1, a versão da fábrica do R36S e a mais próxima da do GA36), fora de qualquer imagem (`_lume_test_only`), com o SDL2 da imagem, os patches 0001 e 0002 portados e as mesmas flags de CPU do 1.20.4, para o aarch64 e o armv7. Verificação: `lume pkg r36s|ga36 ppsspp-standalone-1171` sem erro, `test_aports.py` passando, as bibliotecas que o binário pede conferidas contra a imagem de cada console (`ldd` no aparelho; a lição do 2.0, que pedia a `libfontconfig` ausente no GA36) e o pacote fora das listas de imagem.
+- [ ] 5.3 A/B do 1.20.4 contra o 1.17.1 nos dois consoles, pelo `ppsspp_bench --builds 1204,1171 --rounds 2`, com o 1.17.1 em `/run/ppsspp-builds/` como o 2.0 da `overclock-and-factory-settings` 4.4, nos backends de cada console e com a melhor configuração da 5.1; a imagem, os controles e o save state do Lume conferidos com o usuário. Verificação: a tabela no `docs/tuning/<console>.md` e a decisão (trocar a versão da imagem num console, ou não).
+
 ## Workflow follow-up
 
 - Abrir uma P-NN no `docs/PENDENCIAS.md` para conferir o sha256 de cada runtime do PortMaster contra uma lista fixa no `lume-glibc` (os squashfs vêm do cartão, graváveis por `game`, e o kernel os lê como root; aceito por ora, decisão do usuário, 2026-12-02).
@@ -136,4 +155,4 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 - `CFW_GLIBC` para o app do PortMaster (fora do namespace ele vê `0.0.0`): um subcomando `lume-glibc version` quando o app entrar no escopo (3.4).
 
 - Mover a P-18, a P-56 e a parte da P-88 para "Concluídas" no `docs/PENDENCIAS.md` com o nome da change, ao arquivar.
-- Arquivar a change depois das janelas J1 e J2.
+- Arquivar a change depois das janelas J1 e J2 e do grupo 5 (a 5.2 e a 5.3 podem sair como não feitas se a 5.1 não mostrar ganho).
