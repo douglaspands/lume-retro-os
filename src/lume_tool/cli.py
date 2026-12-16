@@ -260,6 +260,10 @@ def _parser() -> argparse.ArgumentParser:
 
     gpu_corpus.add_parser(sub)
 
+    from lume_tool import discs  # psp-n64-portmaster 8.5: `lume discs chd`
+
+    discs.add_parser(sub)
+
     c = sub.add_parser("clean", help="free the space of build leftovers (dry run by default)")
     c.add_argument("--yes", action="store_true", help="remove (without it, only list)")
     c.add_argument("--keep", type=int, default=3, metavar="N",
@@ -442,6 +446,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.gpu_corpus import main_gpu
 
             return main_gpu(args)
+        if args.command == "discs":
+            from lume_tool.discs import main_discs
+
+            return main_discs(args)
         if args.command == "eject":
             from lume_tool.flash import main_eject
 
