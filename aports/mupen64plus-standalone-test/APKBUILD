@@ -34,6 +34,7 @@ source="mupen64plus-core-$_core.tar.gz::https://github.com/mupen64plus/mupen64pl
 	mupen64plus-video-rice-$_rice.tar.gz::https://github.com/mupen64plus/mupen64plus-video-rice/archive/$_rice.tar.gz
 	mupen64plus-video-glide64mk2-$_glide.tar.gz::https://github.com/mupen64plus/mupen64plus-video-glide64mk2/archive/$_glide.tar.gz
 	GLideN64-$_gliden.tar.gz::https://github.com/gonetz/GLideN64/archive/$_gliden.tar.gz
+	0001-arm-cpu-features-include-osal-files.patch
 	"
 builddir="$srcdir"
 options="!check"
@@ -50,6 +51,12 @@ _m() {  # <component dir> <extra make args...>: one mupen64plus Makefile, GLES, 
 	make -C "$srcdir/$_d/projects/unix" all \
 		APIDIR="$srcdir/mupen64plus-core-$_core/src/api" \
 		OPTFLAGS="-O3 $_cflags" USE_GLES=1 $_arm "$@" || return 1
+}
+
+prepare() {
+	# the patches are for the core (several upstream trees live side by side in $srcdir)
+	cd "$srcdir"/mupen64plus-core-$_core || return 1
+	patch -p1 -i "$srcdir"/0001-arm-cpu-features-include-osal-files.patch || return 1
 }
 
 build() {
@@ -99,4 +106,5 @@ e46858c05965e603c2064a0cbe9112d5fb1e95648d5ef0911536984714dcdcbb79c7bd3a4d0e597f
 65e62e71e24c5c83917ec6eaf616a10a733e77db5d210938d13d11889e1320bc6002aafde81373ee4afe2169e58921e893fcfc0f0e849857adf9ed7b2fa89188  mupen64plus-video-rice-d59b63b2edf8a6946ec47be645ad62a75ad7b3aa.tar.gz
 bf359c6a1ec0f83b4def5e685754b5e6d12b5dd41c65f1194dab077c1af33e6868ad73dbb78a16ae9e39cafd03e0876c287dc2276f12de675f163d26d5de8617  mupen64plus-video-glide64mk2-8eef889c106c24322c4fa4b681b0a91858549846.tar.gz
 3c7f0bfef86720dde4b5e23bffb20b287b1817b0bbfcf7797a0af60a76926e1203597a91f5a5beccf8e4f5694b09020ce3924d533f7b951c93785cb806b8460b  GLideN64-a04081ad6a966a9413bea63a55f502e0dc98bb18.tar.gz
+2fdfaa9b5112183258d08922a003541ecbf240dea0a4c91f1ea0cc0c1e91efab4c377a534bcae17216029cfebf207505e4da2bba9d1ed690f9df143ea78dbfee  0001-arm-cpu-features-include-osal-files.patch
 "

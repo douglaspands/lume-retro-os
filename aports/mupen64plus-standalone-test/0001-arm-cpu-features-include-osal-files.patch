@@ -1,0 +1,13 @@
+core, new_dynarec on ARM32: include the header of osal_file_open, which the file uses without a
+declaration (an error with GCC 15, implicit function declarations are errors in C23).
+
+--- a/src/device/r4300/new_dynarec/arm/arm_cpu_features.c
++++ b/src/device/r4300/new_dynarec/arm/arm_cpu_features.c
+@@ -25,6 +25,7 @@
+
+ #include "api/callbacks.h"
+ #include "arm_cpu_features.h"
++#include "osal/files.h"
+
+ arm_cpu_features_t arm_cpu_features;
+
