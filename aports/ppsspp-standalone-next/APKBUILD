@@ -17,7 +17,7 @@ arch="armv7 aarch64"
 license="GPL-2.0-or-later"
 # 2.0 moved from SDL2 to SDL3: Alpine's sdl3 builds it, and its library goes in the package's own
 # folder (lib/, found through the RUNPATH $ORIGIN/lib), since the image has SDL2 only
-makedepends="cmake samurai linux-headers mesa-dev sdl3-dev sdl3_ttf-dev zlib-dev python3 libx11-dev"
+makedepends="cmake samurai linux-headers mesa-dev sdl3-dev sdl3_ttf-dev fontconfig-dev zlib-dev python3 libx11-dev"
 _lume_test_only=1
 source="ppsspp-$pkgver.tar.xz::https://github.com/hrydgard/ppsspp/releases/download/v$pkgver/ppsspp-$pkgver.tar.xz
 	0001-sdl-opaque-alpha-before-swap.patch
@@ -72,9 +72,12 @@ package() {
 	install -Dm755 build/PPSSPPSDL "$pkgdir"/usr/lib/ppsspp-standalone-next/PPSSPPSDL
 	cp -r assets "$pkgdir"/usr/lib/ppsspp-standalone-next/ || return 1
 	# the SDL3 and SDL3_ttf of the build, next to the app (the image has SDL2 only; SDL3_ttf's
-	# freetype and harfbuzz are in the image through sdl2_ttf)
+	# freetype and harfbuzz are in the image through sdl2_ttf), and fontconfig, which 2.0's
+	# PPSSPPSDL links itself and the GA36 image does not have (overclock-and-factory-settings
+	# 4.4, 2026-12-16: "Error loading shared library libfontconfig.so.1"; its own needs, expat,
+	# freetype and the rest, are in the image)
 	mkdir -p "$pkgdir"/usr/lib/ppsspp-standalone-next/lib
-	cp -P /usr/lib/libSDL3.so* /usr/lib/libSDL3_ttf.so* "$pkgdir"/usr/lib/ppsspp-standalone-next/lib/ || return 1
+	cp -P /usr/lib/libSDL3.so* /usr/lib/libSDL3_ttf.so* /usr/lib/libfontconfig.so* "$pkgdir"/usr/lib/ppsspp-standalone-next/lib/ || return 1
 	# the buttons by position, as in the image's 1.20.4 (see aports/ppsspp-standalone); 2.0's
 	# own line already maps them so (the sed changes nothing there), the last grep checks it
 	_db="$pkgdir"/usr/lib/ppsspp-standalone-next/assets/gamecontrollerdb.txt
