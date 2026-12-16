@@ -1,0 +1,102 @@
+# Lume Retro OS local package (test only, NEVER in an image: not in rootfs/packages.txt nor in
+# any board list, and `_lume_test_only=1` keeps it out of `lume build`; build it with
+# `lume pkg r36s|ga36 mupen64plus-standalone-test`). The standalone Mupen64Plus (the N64
+# emulator ArkOS ships as its N64 default) to compare with the image's parallel_n64 core
+# (psp-n64-portmaster 6.1 and 6.2, the user, 2026-12-16). Alpine 3.24 has no mupen64plus, so it is
+# built here from fixed upstream commits (2026-12-16), with the New Dynarec (Ari64, native ARM32
+# and ARM64; the core turns it on by itself on ARM) and the CPU flags of each console, GLES only,
+# no OSD, no Vulkan. Everything goes in one folder, /usr/lib/mupen64plus-standalone (the front end
+# is called with --corelib, --plugindir and --datadir), so it can run from RAM on the console.
+# Video plugins: Rice and Glide64mk2 on both; GLideN64 only on aarch64 (it needs GLES 3, the
+# GA36's Mali-400 has GLES 2).
+pkgname=mupen64plus-standalone-test
+pkgver=0_git20261216
+pkgrel=0
+pkgdesc="Nintendo 64 emulator Mupen64Plus, standalone front end and plugins, test build"
+url="https://mupen64plus.org/"
+arch="armv7 aarch64"
+license="GPL-2.0-or-later"
+makedepends="sdl2-dev libpng-dev zlib-dev freetype-dev mesa-dev cmake samurai linux-headers"
+_lume_test_only=1
+_core=eb403312affbf1e17ad3338367e9a998b2dc90a0
+_ui=53926825bbefafa128e035e6ce05fb2f129065b4
+_audio=2622ef76a67264c0576a5e7dd81d13a564937207
+_input=744d5c02840dbcaad2e8ebbd762409328fc536cd
+_rsp=ca44fa35480c337c3c927bfb6fe39c0748180a8e
+_rice=d59b63b2edf8a6946ec47be645ad62a75ad7b3aa
+_glide=8eef889c106c24322c4fa4b681b0a91858549846
+_gliden=a04081ad6a966a9413bea63a55f502e0dc98bb18
+source="mupen64plus-core-$_core.tar.gz::https://github.com/mupen64plus/mupen64plus-core/archive/$_core.tar.gz
+	mupen64plus-ui-console-$_ui.tar.gz::https://github.com/mupen64plus/mupen64plus-ui-console/archive/$_ui.tar.gz
+	mupen64plus-audio-sdl-$_audio.tar.gz::https://github.com/mupen64plus/mupen64plus-audio-sdl/archive/$_audio.tar.gz
+	mupen64plus-input-sdl-$_input.tar.gz::https://github.com/mupen64plus/mupen64plus-input-sdl/archive/$_input.tar.gz
+	mupen64plus-rsp-hle-$_rsp.tar.gz::https://github.com/mupen64plus/mupen64plus-rsp-hle/archive/$_rsp.tar.gz
+	mupen64plus-video-rice-$_rice.tar.gz::https://github.com/mupen64plus/mupen64plus-video-rice/archive/$_rice.tar.gz
+	mupen64plus-video-glide64mk2-$_glide.tar.gz::https://github.com/mupen64plus/mupen64plus-video-glide64mk2/archive/$_glide.tar.gz
+	GLideN64-$_gliden.tar.gz::https://github.com/gonetz/GLideN64/archive/$_gliden.tar.gz
+	"
+builddir="$srcdir"
+options="!check"
+
+# the CPU flags of the _lume cores; NEON=1 on armv7 (without it the core builds softfp, which
+# the armhf toolchain cannot link)
+case "$CARCH" in
+armv7) _cflags="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"; _arm="NEON=1 VFP_HARD=1" ;;
+*) _cflags="-mcpu=cortex-a35"; _arm="" ;;
+esac
+
+_m() {  # <component dir> <extra make args...>: one mupen64plus Makefile, GLES, our flags
+	_d="$1"; shift
+	make -C "$srcdir/$_d/projects/unix" all \
+		APIDIR="$srcdir/mupen64plus-core-$_core/src/api" \
+		OPTFLAGS="-O3 $_cflags" USE_GLES=1 $_arm "$@" || return 1
+}
+
+build() {
+	_m mupen64plus-core-$_core VULKAN=0 OSD=0 NETPLAY=0 || return 1
+	_m mupen64plus-ui-console-$_ui || return 1
+	_m mupen64plus-audio-sdl-$_audio NO_SRC=1 NO_SPEEX=1 || return 1
+	_m mupen64plus-input-sdl-$_input || return 1
+	_m mupen64plus-rsp-hle-$_rsp || return 1
+	_m mupen64plus-video-rice-$_rice || return 1
+	_m mupen64plus-video-glide64mk2-$_glide HIRES=0 || return 1
+	if [ "$CARCH" = aarch64 ]; then
+		cmake -S "$srcdir/GLideN64-$_gliden/src" -B "$srcdir/gliden-build" -G Ninja \
+			-DCMAKE_BUILD_TYPE=Release \
+			-DCMAKE_C_FLAGS="$CFLAGS $_cflags" -DCMAKE_CXX_FLAGS="$CXXFLAGS $_cflags" \
+			-DMUPENPLUSAPI=ON -DEGL=ON -DMESA=ON -DNO_OSD=ON -DUSE_IPO=OFF || return 1
+		cmake --build "$srcdir/gliden-build" || return 1
+	fi
+}
+
+package() {
+	_d="$pkgdir"/usr/lib/mupen64plus-standalone
+	mkdir -p "$_d"/plugins "$_d"/data
+	install -m755 "$srcdir"/mupen64plus-ui-console-$_ui/projects/unix/mupen64plus "$_d"/mupen64plus
+	install -m755 "$srcdir"/mupen64plus-core-$_core/projects/unix/libmupen64plus.so.2.0.0 \
+		"$_d"/libmupen64plus.so.2
+	cp -r "$srcdir"/mupen64plus-core-$_core/data/. "$_d"/data/ || return 1
+	for _p in mupen64plus-audio-sdl-$_audio mupen64plus-input-sdl-$_input \
+		mupen64plus-rsp-hle-$_rsp mupen64plus-video-rice-$_rice \
+		mupen64plus-video-glide64mk2-$_glide; do
+		install -m755 "$srcdir"/$_p/projects/unix/*.so "$_d"/plugins/ || return 1
+		[ ! -d "$srcdir"/$_p/data ] || cp -r "$srcdir"/$_p/data/. "$_d"/data/ || return 1
+	done
+	if [ "$CARCH" = aarch64 ]; then
+		install -m755 "$srcdir"/gliden-build/plugin/Release/mupen64plus-video-GLideN64.so "$_d"/plugins/ \
+			|| install -m755 "$(find "$srcdir"/gliden-build -name 'mupen64plus-video-GLideN64.so' | head -n 1)" "$_d"/plugins/ \
+			|| return 1
+		cp "$srcdir"/GLideN64-$_gliden/ini/GLideN64.custom.ini "$_d"/data/ || return 1
+	fi
+}
+
+sha512sums="
+c52c6fe1d2275a2a3413dd7bad35c8ade4f6f87a31b214910ef5a68463432a1beb3a3e588ca4cde5c7a21764a4e4459c70ba63b11b04bbbfe5df9a1edc3a2374  mupen64plus-core-eb403312affbf1e17ad3338367e9a998b2dc90a0.tar.gz
+548ffca6fcf8bdf2648c95c41b5a7b3669ab1014d55989380bc2ad40958d955b1da45df82cb475a60bee896816f6e53514f288c8e78d10b11d583bdea60ddb7a  mupen64plus-ui-console-53926825bbefafa128e035e6ce05fb2f129065b4.tar.gz
+e46858c05965e603c2064a0cbe9112d5fb1e95648d5ef0911536984714dcdcbb79c7bd3a4d0e597fc7db19906814bed6cb6c43ad3d1a0cf36812cbb19969d35c  mupen64plus-audio-sdl-2622ef76a67264c0576a5e7dd81d13a564937207.tar.gz
+1664ecb2f8c586d2bbc31a4dd291d875a4469f6245da350cc19da6b6d70072d9a89fb3d6ce8dee69d0735048a37f45221b8b4d6403362cfe2409ac995ce58bb6  mupen64plus-input-sdl-744d5c02840dbcaad2e8ebbd762409328fc536cd.tar.gz
+5135b1793df78965099e1290f23b10bf937b564180db2cd08095f854e19261b9ad1f7caaee4583f0ff14b6fece7fc3adb4058e63e1a61a5ce87bc44e7233162d  mupen64plus-rsp-hle-ca44fa35480c337c3c927bfb6fe39c0748180a8e.tar.gz
+65e62e71e24c5c83917ec6eaf616a10a733e77db5d210938d13d11889e1320bc6002aafde81373ee4afe2169e58921e893fcfc0f0e849857adf9ed7b2fa89188  mupen64plus-video-rice-d59b63b2edf8a6946ec47be645ad62a75ad7b3aa.tar.gz
+bf359c6a1ec0f83b4def5e685754b5e6d12b5dd41c65f1194dab077c1af33e6868ad73dbb78a16ae9e39cafd03e0876c287dc2276f12de675f163d26d5de8617  mupen64plus-video-glide64mk2-8eef889c106c24322c4fa4b681b0a91858549846.tar.gz
+3c7f0bfef86720dde4b5e23bffb20b287b1817b0bbfcf7797a0af60a76926e1203597a91f5a5beccf8e4f5694b09020ce3924d533f7b951c93785cb806b8460b  GLideN64-a04081ad6a966a9413bea63a55f502e0dc98bb18.tar.gz
+"
