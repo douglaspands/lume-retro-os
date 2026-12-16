@@ -166,13 +166,16 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
 ## 6. Overclock por jogo (pedido do usuário, 2026-12-15, design D7)
 
 - [ ] 6.1 Protótipo: a linha "Overclock" nas Configurações do jogo (`docs/lume-launcher/prototipo/`), depois de Emulador, Aspecto e Shader, com Padrão, Ligado e Desligado em en, pt e es, num jogo de core do RetroArch e num standalone. Verificação: a régua a 640x480 nos 4 temas e nos 3 idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
-- [ ] 6.2 Formato `overclock_game <chave> on|off`:
+  - 2026-12-15 (commit 8bbcaae, merge na branch): a régua passou em 96 telas (4 temas, 3 idiomas, 8 estados `jogo-oc*`); o Padrão mostra o valor efetivo ("Padrão (Desligado)"). A folha do jogo do protótipo é plana, e a do launcher tem o submenu Configurações: na 6.4 a linha entra no submenu, depois do Shader. Falta a aprovação do usuário.
+- [x] 6.2 Formato `overclock_game <chave> on|off`:
   - no validador do `power-profiles.sh` (chave de 16 dígitos hex, valor `on|off`);
   - no `lume-core` (`Setting::GameOverclock`, gravar e apagar a linha; a leitura da escolha de um jogo);
   - em `docs/LOGS.md`.
 
   Verificação: testes do validador (chave e valor inválidos recusados) e do `powerconf` (gravar, trocar e apagar a linha de um jogo, mantendo o resto do arquivo).
-- [ ] 6.3 `lume-power`: no cenário jogo, a linha `overclock_game` da `PW_GAMEKEY` vale acima da global; a linha de log do perfil diz `overclock game on|off` ou `overclock global on|off`. Verificação: testes de shell com um `/sys` falso (jogo ligado com a global desligada, jogo desligado com a global ligada, jogo sem linha, outro jogo depois, troca pelo `reload`) e a suíte inteira de energia passando.
+  - 2026-12-15 (commit 6e85409, merge 78d60de): o registro para o serviço é `overclock_game <origem> <chave> on|off` (o cartão vence por chave; dentro de um arquivo vale a primeira linha válida, como no `game`); a recusa é `refused <origem> overclock_game <chave|-> <motivo>`. `Setting::GameOverclock { key, on: Option<bool> }` (`None` apaga as linhas do jogo) e `PowerConf::game_overclock`. 187 testes do `lume-core` e 114 dos testes de energia passam.
+- [x] 6.3 `lume-power`: no cenário jogo, a linha `overclock_game` da `PW_GAMEKEY` vale acima da global; a linha de log do perfil diz `overclock game on|off` ou `overclock global on|off`. Verificação: testes de shell com um `/sys` falso (jogo ligado com a global desligada, jogo desligado com a global ligada, jogo sem linha, outro jogo depois, troca pelo `reload`) e a suíte inteira de energia passando.
+  - 2026-12-15 (commit badd4ec, merge na branch): o evento do perfil no jogo ganha o sufixo `(overclock game on|off)` ou `(overclock global on|off)`; a `PW_GAMEKEY` já era limpa no fim do jogo. 119 testes do serviço e do validador e 369 dos outros arquivos de energia passam (4 pulados). Falta o busybox do console (6.5).
 - [ ] 6.4 `lume-ui`: a linha Overclock nas Configurações do jogo, como no protótipo aprovado, com qualquer emulador e só quando o `power.state` publica `overclock_points`; grava pelo `PowerConf::set` e manda `reload`. Verificação: testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), com a linha sem corte nos 3 idiomas, escondida sem `overclock_points`.
 - [ ] 6.5 Builds dos dois consoles (`lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o push, sob a proteção de calor. Verificação: builds sem erro, o boot dos dois consoles com o `power.state` igual ao da 2.7, e a linha visível nas Configurações de um jogo.
 
