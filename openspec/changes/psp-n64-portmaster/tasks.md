@@ -197,6 +197,22 @@ Correção de 2026-12-16: o GLideN64 e o `mupen64plus_next` **rodam em GLES 2**,
 
     - **Standalone** (o roteiro da 6.2, quadros apresentados): GLideN64 **27,4 / 6,5 / 36,3**; gles2n64 **29,9 / fechou sozinho / 32,9**; o `parallel_n64` da 6.2: 31,9 / 15,9 / 34,7. O 36,3 do GLideN64 no #4 não vale como ganho: aos 30 s ele ainda estava na abertura do jogo (captura lida e apagada), outra cena que a do `parallel_n64`.
     - **Resultado: o `parallel_n64` com Glide64 ganha de todos no GA36.** O padrão de fábrica (core antigo) é o que chega mais perto (−10 a −30%). Os arquivos de teste saíram do cartão e da RAM.
+## 8. Todas as versões do PPSSPP (pedido do usuário, 2026-12-16)
+
+O usuário: "quero que meça todas", com um jogo de futebol de PSP do usuário como jogo de teste a mais (ISO no cartão; o nome nunca entra em artefato). A última versão de cada linha, de 1.5.4 a 1.19.3; a 1.17.1, a 1.20.4 e o 2.0 já foram medidos (5.3 e `overclock-and-factory-settings` 4.4). As linhas de 1.13 em diante têm o tarball do código com os submódulos; as anteriores saem do git com os submódulos. Cada versão é um pacote de teste `aports/ppsspp-standalone-<tag>` (`_lume_test_only`), feito a partir do da 1.17.1: o patch 0001 (o fundo opaco antes da troca de quadro, sem ele a imagem fica escura no GA36) portado quando o arquivo mudar, sem o 0002 (o `ppsspp_bench` carrega o slot pela tecla F4 do próprio PPSSPP, que existe em todas), e com a correção de posição do X e do Y no `gamecontrollerdb.txt`. A CHD só é lida a partir da 1.17 (`history.md`), por isso o teste usa a ISO. Todos os nós são do agente principal, sem subagentes.
+
+- [ ] 8.1 Builds armv7, da mais nova para a mais antiga (as antigas podem não compilar com o GCC 15, o SDL2 e o Mesa de hoje; uma que não compile depois de correções razoáveis fica registrada como tal): 1.19.3, 1.18.1, 1.16.6, 1.15.4, 1.14.4, 1.13.2, 1.12.3, 1.11.3, 1.10.3, 1.9.3, 1.8.0, 1.7.5, 1.6.3, 1.5.4. Verificação: o pacote de cada uma, ou o motivo de não sair.
+- [ ] 8.2 O `ppsspp_bench` troca também a pasta `assets` de cada versão (uma versão antiga com os assets do 1.20.4 pode não abrir) e lê as versões de uma pasta no cartão (14 versões não cabem nos 100 MB do `/run`). Verificação: testes do `ppsspp_bench`.
+- [ ] 8.3 Medida a partir do boot de cada jogo, na mesma cena e no mesmo tempo, em todas as versões que abrirem, com o clock fixo (perfil `bench1200`), os jogos #1 e #3 e o jogo de futebol, e a imagem conferida por captura. Verificação: a tabela por versão nesta tarefa e no `docs/tuning/ga36.md`, sem nome de jogo.
+- [ ] 8.4 Medida dentro do jogo: o usuário grava um state em cada jogo na versão mais antiga que abrir, e as versões mais novas carregam esse state. Verificação: a tabela e a recomendação da versão do GA36.
+
+| nó | depende de | recursos | executor | modelo | onda |
+|---|---|---|---|---|---|
+| 8.1 | — | CPU, ARCH:armv7 | PR | — | 20 |
+| 8.2 | — | — | PR | — | 20 |
+| 8.3 | 8.1, 8.2 | GA36 | PR | — | 21 |
+| 8.4 | 8.3 | GA36, USUARIO | PR | — | 22 |
+
 - [ ] 7.3 O mesmo A/B no R36S, na janela de aparelho dele, junto da 6.2. Verificação: a tabela no `docs/tuning/r36s.md` e a decisão do N64 dos dois consoles.
 
 ## Workflow follow-up
