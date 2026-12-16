@@ -763,7 +763,7 @@ os `init.d` que o próprio pacote traz (ex.: `lume-input`).
 | `lume-net` | `bluetooth`, `lume-hostshare`; o NetworkManager **não** é reiniciado, então um ajuste dele só vale no reboot |
 | `lume-saves` | `lume-persist`, `lume-savesync` |
 | `lume-usb` | nenhum: reiniciar o gadget cortaria o próprio cabo do `push` |
-| `lume-diag`, `lume-launcher-data`, `lume-retroarch-cfg`, `lume-shaders`, `lume-power` | nenhum (`""`) |
+| `lume-diag`, `lume-launcher-data`, `lume-retroarch-cfg`, `lume-power` | nenhum (`""`) |
 
 Um fragmento novo com serviço declara a variável no `APKBUILD`; o `frontend` na lista reinicia
 a sessão do launcher.

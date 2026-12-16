@@ -6,7 +6,7 @@
 ARCH:aarch64, GA36, R36S, USUARIO, MERGE. Outras changes ativas no mesmo branch
 (`feature/launcher-adjustments`), que dividem esses recursos: `launcher-adjustments`,
 `lume-gpu`, `battery-tracking` (a tela Energia, 6.5, é a casa da linha nova),
-`psp-n64-portmaster`, `r36s-usb-proof` e `lume-shaders` (parada). Nenhum nó TREE.
+`psp-n64-portmaster` e `r36s-usb-proof` (a `lume-shaders` foi removida em 2026-12-16). Nenhum nó TREE.
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |
 |---|---|---|---|---|---|

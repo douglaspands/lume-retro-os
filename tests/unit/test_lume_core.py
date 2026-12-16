@@ -28,8 +28,7 @@ CORE = {
 
 
 FRAGMENTS = ("lume-core", "lume-usb", "lume-net", "lume-audio", "lume-saves", "lume-diag",
-             "lume-power", "lume-games", "lume-launcher-data", "lume-retroarch-cfg",
-             "lume-shaders")
+             "lume-power", "lume-games", "lume-launcher-data", "lume-retroarch-cfg")
 
 
 def _tree(root):
@@ -188,6 +187,18 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/factory/ppsspp/controls.ini",
 }
 
+# files of the base commit removed on purpose after the move
+REMOVED_AFTER_MOVE = {
+    # 2026-12-16, the user: the lume-shaders aport (and its change) removed, to be recreated
+    # from P-89 after the Mesa and driver changes
+    "usr/share/libretro/shaders/lume-shaders/gb/gb-modern-dmg.glslp",
+    "usr/share/libretro/shaders/lume-shaders/gb/gb-modern-dmg.glsl",
+    "usr/share/libretro/shaders/lume-shaders/gbc/gbc-modern-remaster.glslp",
+    "usr/share/libretro/shaders/lume-shaders/gbc/gbc-modern-remaster.glsl",
+    "usr/share/libretro/shaders/lume-shaders/gba/gba-modern-remaster.glslp",
+    "usr/share/libretro/shaders/lume-shaders/gba/gba-modern-remaster.glsl",
+}
+
 
 def test_aports_and_overlay_together_are_the_overlay_before_the_move():
     base = _base_overlay()
@@ -196,7 +207,8 @@ def test_aports_and_overlay_together_are_the_overlay_before_the_move():
         for rel in _tree(root):
             assert rel not in seen, f"{rel} is in {seen[rel]} and in {root}"
             seen[rel] = str(root)
-    assert {_base_name(r, base) for r in set(seen) - ADDED_AFTER_MOVE} == set(base)
+    assert ({_base_name(r, base) for r in set(seen) - ADDED_AFTER_MOVE}
+            == set(base) - REMOVED_AFTER_MOVE)
 
 
 # files edited on purpose after the move (only their mode is still held to the base commit)

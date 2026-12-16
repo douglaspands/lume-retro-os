@@ -20,7 +20,7 @@ Regras gerais (D7): `r36os-<x>` vira `lume-<x>`; `r36os` sozinho vira `lume`; `R
 
 Os pacotes `lume-*` (`lume-audio`, `lume-core`, `lume-diag`, `lume-games`, `lume-launcher`,
 `lume-launcher-data`, `lume-logd`, `lume-net`, `lume-power`, `lume-retroarch-cfg`, `lume-saves`,
-`lume-shaders`, `lume-usb`, `lume-bootsel`) já têm o nome novo; só o conteúdo deles ainda usa
+`lume-usb`, `lume-bootsel`) já têm o nome novo; só o conteúdo deles ainda usa
 `r36os` (tabelas 2 a 7).
 
 | Antes | Depois | Tipo | Observação |

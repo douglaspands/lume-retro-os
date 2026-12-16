@@ -6,7 +6,7 @@
 `cache/tmp/tempwatch.py 300 85`), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO, MERGE.
 Outras changes ativas no branch `feature/lume-gpu` (herdadas da `feature/launcher-adjustments`):
 `psp-n64-portmaster` (a 2.15 dela usa o PanVK com o patch da tela, que a 3.1 daqui absorve no `aports/mesa`),
-`launcher-adjustments`, `lume-shaders` (depende do P-89, que a 4.9 ataca), `hide-clock`,
+`launcher-adjustments`, a antiga `lume-shaders` (removida em 2026-12-16, a recriar a partir do P-89, que a 4.9 ataca), `hide-clock`,
 `r36s-usb-proof`. Nenhum nó TREE nesta change.
 
 Decisões do usuário (2026-12-03): critério (b) por média de classe; Mesa próprio nos consoles sem
