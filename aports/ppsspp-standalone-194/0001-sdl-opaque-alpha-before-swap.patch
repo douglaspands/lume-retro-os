@@ -1,0 +1,44 @@
+SDL: make the back buffer opaque before the swap. KMSDRM scans the window out as ARGB8888 and
+the Allwinner DE2 of the A33 blends the primary plane by its alpha over black, so the PSP's
+alpha left in the back buffer gives a dark or black screen.
+
+--- a/SDL/SDLGLGraphicsContext.cpp
++++ b/SDL/SDLGLGraphicsContext.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "SDLGLGraphicsContext.h"
+ 
++#include "Common/GPU/OpenGL/GLCommon.h"
+ #include "Common/GPU/OpenGL/GLFeatures.h"
+ #include "Common/GPU/thin3d_create.h"
+ 
+@@ -435,6 +436,29 @@ int SDLGLGraphicsContext::Init(SDL_Window *&window, int x, int y, int w, int h,
+ 	bool success = draw_->CreatePresets();
+ 	_assert_(success);
+ 	renderManager_->SetSwapFunction([&]() {
++		// KMSDRM scans the window out as ARGB8888 and some display engines (the Allwinner DE2
++		// of the A33) blend the primary plane by its alpha over black: the PSP's alpha left in
++		// the back buffer makes the picture dark or black. Force it opaque before the swap.
++		{
++			GLint fb = 0;
++			GLboolean mask[4];
++			GLfloat clear[4];
++			glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
++			glGetBooleanv(GL_COLOR_WRITEMASK, mask);
++			glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
++			GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
++			glBindFramebuffer(GL_FRAMEBUFFER, 0);
++			if (scissor)
++				glDisable(GL_SCISSOR_TEST);
++			glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
++			glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++			glClear(GL_COLOR_BUFFER_BIT);
++			glColorMask(mask[0], mask[1], mask[2], mask[3]);
++			glClearColor(clear[0], clear[1], clear[2], clear[3]);
++			if (scissor)
++				glEnable(GL_SCISSOR_TEST);
++			glBindFramebuffer(GL_FRAMEBUFFER, fb);
++		}
+ #ifdef USING_EGL
+ 		if (useEGLSwap)
+ 			eglSwapBuffers(g_eglDisplay, g_eglSurface);

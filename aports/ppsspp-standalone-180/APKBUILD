@@ -1,0 +1,123 @@
+# Lume Retro OS local package (test only, NEVER in an image: not in rootfs/packages.txt nor in
+# any board list, and `_lume_test_only=1` keeps it out of `lume build`; build it with
+# `lume pkg ga36 ppsspp-standalone-180`). PPSSPP 1.8.0, one of the versions measured against the
+# image's 1.20.4 on the GA36 (psp-n64-portmaster 8, the user, 2026-12-16: "quero que meça todas").
+# Built as aports/ppsspp-standalone-1171: the SDL2 of the image, the bundled FFmpeg static with
+# only what PPSSPP decodes, the CPU flags of the console, patch 0001 (the opaque back buffer: the
+# picture is dark on the GA36 without it) and the buttons by position in gamecontrollerdb.txt.
+# No patch 0002: the bench loads the slot through PPSSPP's own Load State key (F4).
+pkgname=ppsspp-standalone-180
+pkgver=1.8.0
+pkgrel=0
+pkgdesc="Sony PlayStation Portable emulator 1.8.0, SDL2 app (PPSSPP), test build"
+url="https://www.ppsspp.org/"
+arch="armv7 aarch64"
+license="GPL-2.0-or-later"
+makedepends="cmake samurai linux-headers mesa-dev sdl2-dev zlib-dev python3 libx11-dev"
+_lume_test_only=1
+source="ppsspp-$pkgver-full.tar.xz::https://github.com/hrydgard/ppsspp/archive/v$pkgver.tar.gz
+	0001-sdl-opaque-alpha-before-swap.patch
+	"
+builddir="$srcdir/ppsspp-$pkgver"
+options="!check"
+# The tag with its submodules has no release tarball: ppsspp-<ver>-full.tar.xz is made from
+# git (--recurse-submodules) into the distfiles cache before the build, and abuild finds it
+# there by name (the URL is the plain tag archive, without the submodules).
+
+prepare() {
+	cd "$builddir" || return 1
+	# patch 0001 only where the SDL GL context file has the same shape (1.10 and later)
+	if patch -p1 --dry-run -i "$srcdir"/0001-sdl-opaque-alpha-before-swap.patch >/dev/null 2>&1; then
+		patch -p1 -i "$srcdir"/0001-sdl-opaque-alpha-before-swap.patch || return 1
+	else
+		warning "patch 0001 does not apply to $pkgver: the picture may be dark on the GA36"
+	fi
+}
+
+case "$CARCH" in
+armv7) _cflags="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
+	_ffmpeg_cflags="-marm -mfpu=neon"
+	_vulkan_opts="-DVULKAN=OFF -DUSE_VULKAN_DISPLAY_KHR=OFF" ;;
+*) _cflags="-mcpu=cortex-a35"; _ffmpeg_cflags=""
+	_vulkan_opts="-DVULKAN=ON -DUSE_VULKAN_DISPLAY_KHR=ON" ;;
+esac
+
+_ffmpeg_decoders="h264 mpeg4 mpeg2video mjpeg mjpegb aac aac_latm atrac3 atrac3p mp3 pcm_s16le pcm_s8"
+_ffmpeg_demuxers="h264 m4v mpegvideo mpegps mp3 avi aac pmp oma pcm_s16le pcm_s8 wav"
+_ffmpeg_parsers="h264 mpeg4video mpegaudio mpegvideo aac aac_latm"
+
+_ffmpeg_build() {
+	_components=""
+	for _c in $_ffmpeg_decoders; do _components="$_components --enable-decoder=$_c"; done
+	for _c in $_ffmpeg_demuxers; do _components="$_components --enable-demuxer=$_c"; done
+	for _c in $_ffmpeg_parsers; do _components="$_components --enable-parser=$_c"; done
+	mkdir -p "$srcdir"/ffmpeg-build
+	cd "$srcdir"/ffmpeg-build || return 1
+	"$builddir"/ffmpeg/configure \
+		--prefix="$srcdir"/ffmpeg-static \
+		--target-os=linux \
+		--cc="${CC:-gcc}" \
+		--extra-cflags="$_ffmpeg_cflags $CFLAGS" \
+		--disable-everything --disable-shared --enable-static --enable-pic \
+		--disable-debug --disable-doc --disable-programs --disable-avdevice \
+		--disable-avfilter --disable-postproc --disable-network --disable-encoders \
+		--disable-muxers --disable-protocols --disable-filters --disable-hwaccels \
+		--disable-vaapi --disable-vdpau --disable-xlib --disable-sdl --disable-iconv \
+		--disable-lzma --disable-bzlib --enable-zlib \
+		$_components || return 1
+	make || return 1
+	make install || return 1
+	cd "$builddir" || return 1
+}
+
+build() {
+	# GCC 15: C17 for the bundled C code (C23 makes `bool` a keyword), <cstdint> by hand for
+	# the bundled C++ code that relied on other headers pulling it in
+	CFLAGS="$CFLAGS $_cflags -std=gnu17"
+	CXXFLAGS="$CXXFLAGS $_cflags -include cstdint"
+	_ffmpeg_build || return 1
+	# older bundled code relied on headers pulling stdio/string/strings in (only for PPSSPP's
+	# own build: FFmpeg above has assembly files that a forced include would break)
+	CFLAGS="$CFLAGS -D_DEFAULT_SOURCE" CXXFLAGS="$CXXFLAGS -include cstdio -include cstring -include strings.h -include pthread.h" \
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DLIBRETRO=OFF \
+		-DUSING_GLES2=ON \
+		-DUSING_EGL=OFF \
+		-DUSING_FBDEV=OFF \
+		$_vulkan_opts \
+		-DUSING_X11_VULKAN=OFF \
+		-DUSE_WAYLAND_WSI=OFF \
+		-DUSE_FFMPEG=ON \
+		-DUSE_SYSTEM_FFMPEG=OFF \
+		-DFFMPEG_DIR="$srcdir"/ffmpeg-static \
+		-DUSE_SYSTEM_LIBSDL2=ON \
+		-DUSE_SYSTEM_LIBZIP=OFF \
+		-DUSE_SYSTEM_SNAPPY=OFF \
+		-DUSE_SYSTEM_LIBPNG=OFF \
+		-DUSE_SYSTEM_ZSTD=OFF \
+		-DUSE_SYSTEM_FREETYPE=OFF \
+		-DUSE_DISCORD=OFF \
+		-DUSE_CCACHE=OFF \
+		-DHEADLESS=OFF \
+		-DUNITTEST=OFF \
+		-DATLAS_TOOL=OFF
+	cmake --build build --target PPSSPPSDL
+}
+
+package() {
+	install -Dm755 build/PPSSPPSDL "$pkgdir"/usr/lib/ppsspp-standalone-180/PPSSPPSDL
+	cp -r assets "$pkgdir"/usr/lib/ppsspp-standalone-180/ || return 1
+	# the buttons by position, as in the image's 1.20.4 (see aports/ppsspp-standalone); a
+	# version whose database lacks the line keeps SDL's own mapping
+	_db="$pkgdir"/usr/lib/ppsspp-standalone-180/assets/gamecontrollerdb.txt
+	[ -f "$_db" ] && sed -i '/^190000004b4800000011000000010000,/s/a:b1,b:b0,/a:b0,b:b1,/; /^190000004b4800000011000000010000,/s/x:b2,y:b3,/x:b3,y:b2,/' "$_db"
+	return 0
+}
+
+sha512sums="
+59cc477491aac005b1031a642d44f0e0d0cac8d0c02af8ece5a23e04865314432e8d7fe6f87db60368a3ca2af6043a60f81232eba55fa9a5234596cac7495e5d  ppsspp-1.8.0-full.tar.xz
+a4f485ffb84c48198d1dfc9e948d58fbe335712fdc450d12934e98ffb8aa6a0fe2e14db54e7035e2b180a750bdb1e08d89c1df51d4f706e74081e6825bd013d6  0001-sdl-opaque-alpha-before-swap.patch
+"
