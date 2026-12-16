@@ -56,6 +56,10 @@ Origem: `SYSTEM` (squashfs), em `usr/config/emulationstation/es_systems.cfg`,
   e `spring_ppsspp_libretro`, que não são o padrão.
 - A versão não aparece como texto no binário. O formato do ini (`GraphicsBackend = 0 (OPENGL)`,
   `FrameRate2`, `UnthrottlingMode`) é o das versões 1.1x.
+- **Versão: PPSSPP 1.16.x** (conferido em 2026-12-16, por dois limites):
+  - **piso, a 1.16:** o binário traz o caminho `Core/RetroAchievements.cpp`, que entrou na 1.16. O ini tem as chaves `UberShaderVertex` e `UberShaderFragment` da mesma versão;
+  - **teto, abaixo da 1.17:** o ini gravado pelo binário (`R36-STORAGE/.config/ppsspp/PSP/SYSTEM/ppsspp.ini`) não tem chaves que o 1.17.1 da fábrica do R36S grava, como `Graphics.UnthrottleMode`, `Network.TCPNoDelay`, `Debugger.DrawFrameGraph`, as teclas de giro do analógico e `Control.ComboKey<N>Toggle`. Ele ainda usa o nome antigo `Achievements.bAchievementsSaveStateInChallengeMode`, que a 1.17 trocou por `AchievementsSaveStateInHardcoreMode`.
+  - O build é o pacote `PPSSPPSDL-5f79a431f766c68ec93bbe90abfe772e34307eaa` do EmuELEC 4.7 (`EmuELEC-A33.arm`). Esse commit não está no repositório principal do PPSSPP no GitHub.
 - Ini geral (`ppsspp.ini`), chaves de desempenho:
 
 | Chave | Valor | | Chave | Valor |
