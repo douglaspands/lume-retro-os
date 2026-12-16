@@ -60,7 +60,9 @@ _ffmpeg_build() {
 }
 
 build() {
-	CFLAGS="$CFLAGS $_cflags"
+	# C17 for the C sources: GCC 15 defaults to C23, where `bool` is a keyword, and 1.17.1's
+	# bundled libzip (ext/libzip/compat.h) still typedefs it
+	CFLAGS="$CFLAGS $_cflags -std=gnu17"
 	CXXFLAGS="$CXXFLAGS $_cflags"
 	_ffmpeg_build || return 1
 	CFLAGS="$CFLAGS" CXXFLAGS="$CXXFLAGS" \
