@@ -1,0 +1,13 @@
+u_int and u_char come from <sys/types.h>, which the file includes only on Apple; glibc pulls it
+in through other headers, musl does not.
+
+--- a/mupen64plus-core/src/r4300/new_dynarec/new_dynarec.c
++++ b/mupen64plus-core/src/r4300/new_dynarec/new_dynarec.c
+@@ -24,6 +24,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <sys/types.h>
+
+ #if defined(__APPLE__)
+ #include <sys/types.h> // needed for u_int, u_char, etc

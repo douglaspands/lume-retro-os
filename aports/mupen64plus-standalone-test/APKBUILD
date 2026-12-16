@@ -7,11 +7,12 @@
 # and ARM64; the core turns it on by itself on ARM) and the CPU flags of each console, GLES only,
 # no OSD, no Vulkan. Everything goes in one folder, /usr/lib/mupen64plus-standalone (the front end
 # is called with --corelib, --plugindir and --datadir), so it can run from RAM on the console.
-# Video plugins: Rice and Glide64mk2 on both; GLideN64 only on aarch64 (it needs GLES 3, the
-# GA36's Mali-400 has GLES 2).
+# Video plugins: Rice, Glide64mk2 and GLideN64 on both (GLideN64 has a GLES 2 mode, which the
+# GA36's Mali-400 gets; psp-n64-portmaster 7.1); gles2n64 only on armv7 (the plugin made for weak
+# GLES 2 GPUs, the Raspberry Pi fork; its NEON/VFP code is ARM32).
 pkgname=mupen64plus-standalone-test
 pkgver=0_git20261216
-pkgrel=0
+pkgrel=1
 pkgdesc="Nintendo 64 emulator Mupen64Plus, standalone front end and plugins, test build"
 url="https://mupen64plus.org/"
 arch="armv7 aarch64"
@@ -26,6 +27,7 @@ _rsp=ca44fa35480c337c3c927bfb6fe39c0748180a8e
 _rice=d59b63b2edf8a6946ec47be645ad62a75ad7b3aa
 _glide=8eef889c106c24322c4fa4b681b0a91858549846
 _gliden=a04081ad6a966a9413bea63a55f502e0dc98bb18
+_gles2n64=1f53773f9045f5f18b895fe41f166d272175d72f
 source="mupen64plus-core-$_core.tar.gz::https://github.com/mupen64plus/mupen64plus-core/archive/$_core.tar.gz
 	mupen64plus-ui-console-$_ui.tar.gz::https://github.com/mupen64plus/mupen64plus-ui-console/archive/$_ui.tar.gz
 	mupen64plus-audio-sdl-$_audio.tar.gz::https://github.com/mupen64plus/mupen64plus-audio-sdl/archive/$_audio.tar.gz
@@ -34,6 +36,7 @@ source="mupen64plus-core-$_core.tar.gz::https://github.com/mupen64plus/mupen64pl
 	mupen64plus-video-rice-$_rice.tar.gz::https://github.com/mupen64plus/mupen64plus-video-rice/archive/$_rice.tar.gz
 	mupen64plus-video-glide64mk2-$_glide.tar.gz::https://github.com/mupen64plus/mupen64plus-video-glide64mk2/archive/$_glide.tar.gz
 	GLideN64-$_gliden.tar.gz::https://github.com/gonetz/GLideN64/archive/$_gliden.tar.gz
+	mupen64plus-video-gles2n64-$_gles2n64.tar.gz::https://github.com/ricrpi/mupen64plus-video-gles2n64/archive/$_gles2n64.tar.gz
 	0001-arm-cpu-features-include-osal-files.patch
 	0002-glide64mk2-gles-hwnd-zero.patch
 	"
@@ -70,19 +73,22 @@ build() {
 	_m mupen64plus-rsp-hle-$_rsp || return 1
 	_m mupen64plus-video-rice-$_rice || return 1
 	_m mupen64plus-video-glide64mk2-$_glide HIRES=0 || return 1
-	if [ "$CARCH" = aarch64 ]; then
-		# Alpine's zstd-dev has no CMake package file; GLideNHQ links plain "zstd" (-lzstd),
-		# so a module that only says "found" is enough
-		mkdir -p "$srcdir"/cmake-mods
-		echo 'set(zstd_FOUND TRUE)' > "$srcdir"/cmake-mods/Findzstd.cmake
-		cmake -S "$srcdir/GLideN64-$_gliden/src" -B "$srcdir/gliden-build" -G Ninja \
-			-DCMAKE_MODULE_PATH="$srcdir/cmake-mods" \
-			-DCMAKE_BUILD_TYPE=Release \
-			-DCMAKE_C_FLAGS="$CFLAGS $_cflags" -DCMAKE_CXX_FLAGS="$CXXFLAGS $_cflags" \
-			-DMUPENPLUSAPI=ON -DEGL=ON -DMESA=ON -DNO_OSD=ON -DUSE_IPO=OFF \
-			-DUSE_SYSTEM_LIBS=ON || return 1	# not the x86_64 static libs in GLideNHQ/lib
-		cmake --build "$srcdir/gliden-build" || return 1
+	if [ "$CARCH" = armv7 ]; then
+		# 2019 C++: the old dialect, as the other old code here
+		CXXFLAGS="$CXXFLAGS -include cstdint" _m mupen64plus-video-gles2n64-$_gles2n64 \
+			OPTFLAGS="-O3 $_cflags -fcommon -Wno-error=narrowing -Wno-error=format-security" || return 1
 	fi
+	# Alpine's zstd-dev has no CMake package file; GLideNHQ links plain "zstd" (-lzstd), so a
+	# module that only says "found" is enough
+	mkdir -p "$srcdir"/cmake-mods
+	echo 'set(zstd_FOUND TRUE)' > "$srcdir"/cmake-mods/Findzstd.cmake
+	cmake -S "$srcdir/GLideN64-$_gliden/src" -B "$srcdir/gliden-build" -G Ninja \
+		-DCMAKE_MODULE_PATH="$srcdir/cmake-mods" \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_C_FLAGS="$CFLAGS $_cflags" -DCMAKE_CXX_FLAGS="$CXXFLAGS $_cflags" \
+		-DMUPENPLUSAPI=ON -DEGL=ON -DMESA=ON -DNO_OSD=ON -DUSE_IPO=OFF \
+		-DUSE_SYSTEM_LIBS=ON || return 1	# not the x86_64 static libs in GLideNHQ/lib
+	cmake --build "$srcdir/gliden-build" || return 1
 }
 
 package() {
@@ -98,12 +104,14 @@ package() {
 		install -m755 "$srcdir"/$_p/projects/unix/*.so "$_d"/plugins/ || return 1
 		[ ! -d "$srcdir"/$_p/data ] || cp -r "$srcdir"/$_p/data/. "$_d"/data/ || return 1
 	done
-	if [ "$CARCH" = aarch64 ]; then
-		install -m755 "$srcdir"/gliden-build/plugin/Release/mupen64plus-video-GLideN64.so "$_d"/plugins/ \
-			|| install -m755 "$(find "$srcdir"/gliden-build -name 'mupen64plus-video-GLideN64.so' | head -n 1)" "$_d"/plugins/ \
-			|| return 1
-		cp "$srcdir"/GLideN64-$_gliden/ini/GLideN64.custom.ini "$_d"/data/ || return 1
+	if [ "$CARCH" = armv7 ]; then
+		install -m755 "$srcdir"/mupen64plus-video-gles2n64-$_gles2n64/projects/unix/*.so "$_d"/plugins/ || return 1
+		cp -r "$srcdir"/mupen64plus-video-gles2n64-$_gles2n64/data/. "$_d"/data/ || return 1
 	fi
+	install -m755 "$srcdir"/gliden-build/plugin/Release/mupen64plus-video-GLideN64.so "$_d"/plugins/ \
+		|| install -m755 "$(find "$srcdir"/gliden-build -name 'mupen64plus-video-GLideN64.so' | head -n 1)" "$_d"/plugins/ \
+		|| return 1
+	cp "$srcdir"/GLideN64-$_gliden/ini/GLideN64.custom.ini "$_d"/data/ || return 1
 }
 
 sha512sums="
@@ -115,6 +123,7 @@ e46858c05965e603c2064a0cbe9112d5fb1e95648d5ef0911536984714dcdcbb79c7bd3a4d0e597f
 65e62e71e24c5c83917ec6eaf616a10a733e77db5d210938d13d11889e1320bc6002aafde81373ee4afe2169e58921e893fcfc0f0e849857adf9ed7b2fa89188  mupen64plus-video-rice-d59b63b2edf8a6946ec47be645ad62a75ad7b3aa.tar.gz
 bf359c6a1ec0f83b4def5e685754b5e6d12b5dd41c65f1194dab077c1af33e6868ad73dbb78a16ae9e39cafd03e0876c287dc2276f12de675f163d26d5de8617  mupen64plus-video-glide64mk2-8eef889c106c24322c4fa4b681b0a91858549846.tar.gz
 3c7f0bfef86720dde4b5e23bffb20b287b1817b0bbfcf7797a0af60a76926e1203597a91f5a5beccf8e4f5694b09020ce3924d533f7b951c93785cb806b8460b  GLideN64-a04081ad6a966a9413bea63a55f502e0dc98bb18.tar.gz
+ba5bd8fb915813969060045a381b8e6dae3f12235c533aa77a50d0b8eebbfd082a2295b7d1d852f7385b50a9bd11193d33e28e0734ab77813f7ee9bd050800b6  mupen64plus-video-gles2n64-1f53773f9045f5f18b895fe41f166d272175d72f.tar.gz
 2fdfaa9b5112183258d08922a003541ecbf240dea0a4c91f1ea0cc0c1e91efab4c377a534bcae17216029cfebf207505e4da2bba9d1ed690f9df143ea78dbfee  0001-arm-cpu-features-include-osal-files.patch
 59ad67e7b3a1c9078b50035cff0c119d834ad1a3f83c75c692f1afd8b366d6894d48dfd6eb99577b215607709992440dca237c8a3587682712d0c35d6a49956a  0002-glide64mk2-gles-hwnd-zero.patch
 "

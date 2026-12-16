@@ -1,0 +1,55 @@
+# Lume Retro OS local package (test only, NEVER in an image: not in rootfs/packages.txt nor in
+# any board list, and `_lume_test_only=1` keeps it out of `lume build`; build it with
+# `lume pkg ga36 libretro-mupen64plus-test`). The OLD Mupen64Plus core for libretro (the one
+# before Mupen64Plus-Next; the upstream repository is archived), which the GA36 factory image
+# (EmuELEC 4.7) ships as its N64 default, `mupen64plus_32b`: the same upstream commit and the
+# same make options as EmuELEC's package.mk for its RK3326 armv7 builds (GLES 2, ARM dynarec,
+# NEON), plus the CPU flags of our _lume cores (psp-n64-portmaster 7.1, the user, 2026-12-16).
+# Video plugins inside the core: Glide64, gln64, Rice and GLideN64 (the core option picks one).
+# Installed as mupen64plus_test_libretro.so, so it never clashes with a future core.
+pkgname=libretro-mupen64plus-test
+pkgver=0_git20190705
+pkgrel=0
+_commit="ab8134ac90a567581df6de4fc427dd67bfad1b17"
+pkgdesc="Nintendo 64 core for libretro, the old Mupen64Plus (GLES 2), test build"
+url="https://github.com/libretro/mupen64plus-libretro"
+arch="armv7"
+license="GPL-2.0-or-later"
+makedepends="linux-headers mesa-dev nasm zlib-dev"
+_lume_test_only=1
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/mupen64plus-libretro/archive/$_commit.tar.gz
+	0001-glsm-gldouble-from-gl2ext.patch
+	0002-new-dynarec-sys-types-on-musl.patch
+	"
+builddir="$srcdir/mupen64plus-libretro-$_commit"
+options="!check" # No tests
+
+# the CPU flags of the _lume cores (Cortex-A7, NEON); -marm: the ARM dynarec calls C functions
+# in ARM mode, and Alpine's armv7 gcc makes Thumb-2 by default
+_cflags="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
+# GCC 15 builds C23 by default and turns old warnings into errors; 2019 code needs the old
+# dialect (as EmuELEC, -fcommon for the shared globals)
+_compat="-std=gnu11 -D_GNU_SOURCE -fcommon -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion"
+
+prepare() {
+	default_prepare
+	# GCC removed -ftree-vectorizer-verbose (the Makefile adds it with HAVE_NEON=1)
+	sed -i 's/ -ftree-vectorizer-verbose=2//' Makefile
+}
+
+build() {
+	# GCC 15's libstdc++ no longer pulls <string> and <cstdint> in through other headers
+	CFLAGS="$CFLAGS $_cflags $_compat" \
+		CXXFLAGS="$CXXFLAGS $_cflags -fcommon -include cstdint -include string -include cstdio" \
+		make platform=unix ARCH=arm GLES=1 FORCE_GLES=1 HAVE_NEON=1 WITH_DYNAREC=arm
+}
+
+package() {
+	install -Dm644 mupen64plus_libretro.so "$pkgdir"/usr/lib/libretro/mupen64plus_test_libretro.so
+}
+
+sha512sums="
+9e709c816b2e166fb27e4c8ce8fcbfbf1a55cd712b59550d66b81b8b6a0ae4ab2067b82b2ae800f5f6379026f1ba2e1e91f75652802bcc4f3f2afb2e48111ffc  libretro-mupen64plus-test-ab8134ac90a567581df6de4fc427dd67bfad1b17.tar.gz
+8488692fda1ad9facd13641ef8a4bdc131573f5958432b2f0af88d54fc418a249da44f4daeffba6b3a442f8a7a44e29b494ec2f05c6740bc33d6429c4f0d9c35  0001-glsm-gldouble-from-gl2ext.patch
+15d4d08a0de07515bf6227f68fdde4096ada09f2679829c2e25ab65df3eeb7812366096212e3967195983a38286cf4c745aa5027777fddcd48be1d9911914af8  0002-new-dynarec-sys-types-on-musl.patch
+"

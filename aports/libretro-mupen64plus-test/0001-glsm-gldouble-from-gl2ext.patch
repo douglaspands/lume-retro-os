@@ -1,0 +1,13 @@
+Modern Khronos gl2ext.h (Mesa 26) already declares `typedef double GLdouble;`, so the 2019
+libretro-common typedef of GLdouble as GLfloat conflicts on GLES 2. Keep only GLclampd.
+
+--- a/libretro-common/include/glsm/glsm.h
++++ b/libretro-common/include/glsm/glsm.h
+@@ -32,7 +32,6 @@
+ RETRO_BEGIN_DECLS
+
+ #ifdef HAVE_OPENGLES2
+-typedef GLfloat GLdouble;
+ typedef GLclampf GLclampd;
+ #endif
+
