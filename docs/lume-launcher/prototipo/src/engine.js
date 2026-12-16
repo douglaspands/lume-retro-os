@@ -132,7 +132,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -372,7 +372,7 @@
 
   /* ------------------------------------------------------------ Menu do jogo */
   const coresOfId = cid => data.consoleOf(cid).cores.map(data.coreName);
-  const valuesFor = (cid, key) => key === 'core' ? coresOfId(cid) : key === 'aspect' ? ASPECTS : SHADERS;
+  const valuesFor = (cid, key) => key === 'core' ? coresOfId(cid) : key === 'aspect' ? ASPECTS : key === 'oc' ? ['on', 'off'] : SHADERS;   // 'oc' (overclock-and-factory-settings 6.1, D7): per game only, cycles Default / On / Off
   const sysDefault = (cid, key) => key === 'core' ? coresOfId(cid)[0] : key === 'aspect' ? 'core' : 'none';
   const optLabel = (k, v) => k === 'core' ? v : k === 'aspect' ? (v === 'core' ? t('coreAspect') : '4:3') : t('sh_' + v);
   const hasOverride = g => !!GOV[g.id] && Object.keys(GOV[g.id]).length > 0;
@@ -442,12 +442,16 @@
     const g = m.g, o = eff(g); let opts;
     // cada opção mostra o valor do jogo (destacado) ou "Padrão (valor herdado do console/sistema)"
     const optRow = k => ({ k, l: t(k === 'core' ? 'emu' : k), v: o.src[k] === 'game' ? optLabel(k, o[k]) : t('inherit') + ' (' + optLabel(k, o[k]) + ')', cyc: true, ovr: o.src[k] === 'game' });
+    /* overclock-and-factory-settings 6.1 (D7): any emulator, libretro or standalone. Default follows the Overclock line of the
+       Energy panel and shows the value it resolves to; no confirmation. Simulated: on the device it is the `overclock_game <key> on|off` line of power.conf. */
+    const ocRow = () => { const go = (GOV[g.id] || {}).oc; return { k: 'oc', l: t('oclock'), v: go ? t(go) : t('inherit') + ' (' + t(ENERGY.oc ? 'on' : 'off') + ')', cyc: true, ovr: !!go }; };
     if (!m.slots) {
       const has = savesOf(g, o.core).length > 0, other = has ? 0 : savesElse(g, o.core);   // save state é do core: avisa se existem em outro
       opts = [{ k: 'play', l: t('play') },
               { k: 'state', l: t('state'), v: has ? '' : (other ? other + ' ' + t('otherCore') : t('nosave')), dis: !has },
               optRow('core'), optRow('aspect'),
               ...(data.isRetroarch(o.core) ? [optRow('shader')] : []),             // shader só existe em core do RetroArch
+              ocRow(),
               { k: 'fav', l: favs.has(g.id) ? t('favDel') : t('favAdd'), v: favs.has(g.id) ? '★' : '☆' }];
     } else opts = savesOf(g, o.core).map(s => ({ k: 'slot:' + s.k, l: slotName(s.k), v: s.d, th: s.th }));
     m.opts = opts; m.i = Math.min(m.i, opts.length - 1);
@@ -1094,7 +1098,18 @@
       ENERGY.crit = n === 'energia-crit'; ENERGY.oc = n === 'energia-oc';
       go('energy', n === 'energia' ? null : { i: n === 'energia-crit' ? energyRows().length - 2 : n === 'energia-oc' ? energyRows().length - 1 : 0 });
     }
-    else if (n === 'tela') go('lite');                                    // 15.6: the "Tela" panel previewed from the list
+    /* overclock-and-factory-settings 6.1: the game sheet of a sample game with the Overclock row focused (review only, not saved).
+       jogo-oc = libretro core (Snes9x), jogo-oc-psp = standalone (PPSSPP); suffix: (none) Default with the Energy line off, -glob Default
+       with the Energy line on, -on / -off the game's own choice */
+    else if (/^jogo-oc(-psp)?(-glob|-on|-off)?$/.test(n || '')) {
+      const m = /^jogo-oc(-psp)?(-glob|-on|-off)?$/.exec(n), psp = !!m[1], sfx = m[2] || '';
+      const c = psp ? data.consoleOf('psp') : CONSOLES[0];
+      const g = { id: 'sample:oc' + (psp ? '-psp' : ''), cid: c.id, abbr: c.abbr, title: t('ss_sample'), img: null, saves: [] };
+      ENERGY.oc = sfx === '-glob'; delete GOV[g.id]; if (sfx === '-on' || sfx === '-off') GOV[g.id] = { oc: sfx.slice(1) };
+      S.menu = { g, i: 0, slots: false }; renderMenu(); S.menu.i = S.menu.opts.findIndex(o => o.k === 'oc'); renderMenu();
+      $('#o-menu').classList.add('on');
+    }
+    else if (n === 'tela') go('lite');                                 // 15.6: the "Tela" panel previewed from the list
     else if (n === 'time') go('settime');                                  // "Acertar a hora", preview
     else if (n === 'time-set') { go('settime'); openTime(); renderSettings(); }
     else if (n === 'time-confirm') { go('settime'); openTime(); S.sub.f = 4; S.sub.v.mi = (S.sub.v.mi + 7) % 60; timeKey('A'); }
