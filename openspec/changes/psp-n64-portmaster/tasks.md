@@ -162,6 +162,18 @@ O `parallel_n64` (Glide64) venceu o `mupen64plus_next` no R36S (2026-12-03, 4.3)
 
 - [ ] 6.1 Runner de teste do mupen64plus standalone, fora da imagem (`_lume_test_only`). O Alpine 3.24 não tem o mupen64plus (nem no `main` nem no `community`, conferido em 2026-12-16), então é um aport próprio. **Versão escolhida pela pesquisa de 2026-12-16:** o `mupen64plus-core` do git, compilado com o New Dynarec (`NEW_DYNAREC=1`, o recompilador Ari64, com tradução nativa para ARM32 e ARM64, que o projeto descreve como "muito mais rápido que o original"; as versões oficiais 2.5.9 e 2.6.0 vinham na maioria das plataformas com o antigo, e as distribuições de portáteis compilam do git com o novo) e as flags de CPU de cada console; `-ui-console`, `-audio-sdl`, `-input-sdl`, `-rsp-hle`, `-video-rice` e `-video-glide64mk2` nos dois, e o GLideN64 só no R36S (ele pede GLES 3). A comunidade RK3326 dá o Rice como o rápido e o GLideN64 como o fiel e pesado (num ODROID-M1 com GLES: 59,6 fps no Rice, 54,9 no Glide64mk2 e 10,3 no GLideN64, num jogo); o ArkOS traz o standalone como padrão do N64; levado ao console na RAM (`/run`), como o PPSSPP 2.0 da `overclock-and-factory-settings` 4.4; aberto pelo `lume-run` como runner nativo, com o controle do Lume (a persona do `lume-input`), tela cheia em 640x480 e Fn+Start encerrando o jogo; as bibliotecas que ele pede conferidas contra a imagem de cada console (`ldd`). Verificação: o jogo #1 de N64 abre e fecha pelos dois caminhos, nada entra no `rootfs/packages.txt`, e os testes do runner e dos aports passam.
 - [ ] 6.2 A/B do `parallel_n64` com Glide64 (o padrão) contra o mupen64plus standalone com Rice, Glide64mk2 e GLideN64 (só no R36S), nos jogos de N64 do conjunto de teste, nos dois consoles: quadros por segundo pelo contador do DRM (o controlador de energia), CPU, temperatura e energia, com o clock fixo quando o controlador não enxergar os quadros (a lição da 4.4 do overclock), e a imagem conferida pelo usuário. Verificação: a tabela no `docs/tuning/<console>.md`, sem nome de jogo, e a decisão. **Regra do usuário (2026-12-16): no final fica um só emulador por console, exceto no arcade.** A decisão é então o `parallel_n64` ou o standalone, com um plugin, e o outro sai.
+  - 2026-12-16, GA36 (build `20261216-014733`, boot 395): o standalone aberto pelo launcher como runner nativo de teste (`cache/tmp/m64p/run/`: `m64p-run` em `/run/m64p`, `runners.d/m64p.toml` e `systems.d/zz-m64p-test.toml` no cartão, o N64 apontado para ele em `systems/n64.toml`; tudo removido no fim); `game OK n64 m64p - exit=0` nos 3 jogos. Quadros apresentados (trocas de quadro do DRM, `powerctl.state`, média de 15 amostras em 30 s depois de 20 s), o mesmo roteiro para os três:
+
+    | Jogo | standalone + Rice | standalone + Glide64mk2 | `parallel_n64` + Glide64 |
+    |---|---|---|---|
+    | #1 | 30,0 | 29,8 | 31,9 |
+    | #3 | 21,3 | 12,3 | 15,9 |
+    | #4 | 27,6 | 34,2 | 34,7 |
+
+    - **O Rice desenha a tela preta no GA36** (`lima`, GLES 2): duas capturas pretas no jogo 3, enquanto o Glide64mk2 no mesmo jogo mostra a cena certa; os "quadros a mais" do Rice são quadros pretos. Recusado.
+    - **O Glide64mk2 do standalone fica abaixo do `parallel_n64` nos três jogos.**
+    - O controle do Lume não tem configuração no mupen64plus (`No auto-config found for joystick named 'GO-Super Gamepad'`); para jogar faltaria uma entrada no `InputAutoCfg.ini`.
+    - **Recomendação para o GA36: o `parallel_n64` continua o único emulador de N64.** Falta o R36S (o GLideN64 e o Rice no `panfrost`).
 
 ## Workflow follow-up
 
