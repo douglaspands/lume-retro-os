@@ -1297,7 +1297,10 @@ def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_pa
     assert s.sysfs("devices/system/cpu/cpufreq/schedutil/rate_limit_us") == "500"
     assert s.sysfs(f"{CF}/scaling_governor") == "schedutil"
     assert s.sysfs(f"{R36S_GPU}/max_freq") == "480000000"
-    assert not any("FAIL" in e or "overclock" in e for e in s.events())
+    # no cut event (the profile event of a game names the overclock origin, D7: not a cut)
+    assert not any("FAIL" in e or "overclock mode" in e or "overclock point" in e
+                   for e in s.events())
+    s.wait_event("profile: game -> game (overclock global off)")
 
 
 # ---- scheduling keys of a game profile (lume-gpu D11 item 5, node 5.4) ----
@@ -1863,6 +1866,99 @@ def test_reload_switches_the_mode_from_the_next_scenario(tmp_path, services):
     assert mx() == "1200000"
     s.send("game nes fceumm")
     s.wait_event("profile: game -> game", count=3)
+    assert mx() == "1200000"
+
+
+# --- overclock per game (overclock-and-factory-settings 6.3, D7) ---------------------------------
+
+KEY_A = "0123456789abcdef"
+KEY_B = "fedcba9876543210"
+
+
+def oc_game_service(tmp_path, services, card):
+    s = services(tmp_path, conf=GA36_CONF.read_text(), card=card)
+    oc_tables(s)
+    prio_setup(s)
+    fake_controller(s)
+    return s.start()
+
+
+def test_game_line_on_wins_over_global_off(tmp_path, services):
+    s = oc_game_service(tmp_path, services, f"overclock off\noverclock_game {KEY_A} on\n")
+    mx = lambda: s.sysfs(f"{CF}/scaling_max_freq")  # noqa: E731
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    assert not any("(overclock" in e for e in s.events())    # no word outside a game
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock game on)")
+    assert mx() == "1344000"
+    s.send("end")
+    s.wait_event("profile: menu -> menu", count=2)
+    assert mx() == "1200000"                            # the launcher keeps the mainline top
+    assert not any(CUT in e or "FAIL" in e for e in s.events()), s.events()
+
+
+def test_game_line_off_wins_over_global_on(tmp_path, services):
+    s = oc_game_service(tmp_path, services, f"overclock on\noverclock_game {KEY_A} off\n")
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock game off)")
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"
+
+
+def test_game_without_a_line_or_a_key_follows_the_global(tmp_path, services):
+    s = oc_game_service(tmp_path, services, f"overclock on\noverclock_game {KEY_A} off\n")
+    mx = lambda: s.sysfs(f"{CF}/scaling_max_freq")  # noqa: E731
+    s.send(f"game nes fceumm {KEY_B}")
+    s.wait_event("profile: game -> game (overclock global on)")
+    assert mx() == "1344000"
+    s.send("end")
+    s.send("game nes fceumm")                           # an older writer: no key at all
+    s.wait_event("profile: game -> game (overclock global on)", count=2)
+    assert mx() == "1344000"
+
+
+def test_a_later_game_without_a_line_does_not_inherit_the_previous_one(tmp_path, services):
+    s = oc_game_service(tmp_path, services, f"overclock_game {KEY_A} on\n")
+    mx = lambda: s.sysfs(f"{CF}/scaling_max_freq")  # noqa: E731
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock game on)")
+    assert mx() == "1344000"
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    s.send(f"game nes fceumm {KEY_B}")
+    s.wait_event("profile: game -> game (overclock global off)")
+    assert mx() == "1200000"
+    # a game straight after a game (no `end`), and one without a key
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock game on)", count=2)
+    s.send("game nes fceumm")
+    s.wait_event("profile: game -> game (overclock global off)", count=2)
+    assert mx() == "1200000"
+
+
+def test_a_game_line_by_reload_counts_from_the_next_game(tmp_path, services):
+    s = oc_game_service(tmp_path, services, "overclock off\n")
+    mx = lambda: s.sysfs(f"{CF}/scaling_max_freq")  # noqa: E731
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock global off)")
+    s.card.write_text(f"overclock off\noverclock_game {KEY_A} on\n")
+    s.send("reload")
+    s.wait(lambda: any(KEY_A in line for line in s.state()), "game line read")
+    assert mx() == "1200000"                            # the running game keeps its ceiling
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    assert mx() == "1200000"
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock game on)")
+    assert mx() == "1344000"
+    # and off again: the next game is capped
+    s.card.write_text(f"overclock off\noverclock_game {KEY_A} off\n")
+    s.send("reload")
+    s.wait(lambda: any(f"{KEY_A} off" in line for line in s.state()), "game line off")
+    s.send("end")
+    s.wait_event("profile: menu -> menu", count=2)
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock game off)")
     assert mx() == "1200000"
 
 

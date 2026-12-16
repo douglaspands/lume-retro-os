@@ -1014,9 +1014,17 @@ pw_resolve() {
 	PW_ARGS=
 	PW_GAME=0
 	# the overclock mode reaches games only (launcher, menu, idle and suspend keep the mainline
-	# ceiling), fixed here at the boundary so a `reload` takes effect at the next one
+	# ceiling), fixed here at the boundary so a `reload` takes effect at the next one. In a game
+	# the `overclock_game <key>` line of the game (D7) wins over the global `overclock`; PW_OC_SRC
+	# says where the choice came from ("game on", "global off"...) for the profile event. The
+	# record scan runs only for a game with a key, once per game boundary.
 	PW_OC_ON=0
-	[ "$PW_OC" != on ] || [ "$PW_SCENARIO" != game ] || PW_OC_ON=1
+	PW_OC_SRC=
+	if [ "$PW_SCENARIO" = game ]; then
+		PW_OC_SRC="global $PW_OC"
+		[ -z "$PW_GAMEKEY" ] || ! pw_rec overclock_game "$PW_GAMEKEY" || PW_OC_SRC="game $PW_F"
+		[ "${PW_OC_SRC#* }" != on ] || PW_OC_ON=1
+	fi
 	if [ "$PW_SCENARIO" = suspend ]; then
 		# D11: the lowest the console has (also over the manual mode; nothing needs the CPU
 		# while suspended): cpuinfo_min as min and max, cpu0 only, the GPU at its floor. The
@@ -1098,7 +1106,8 @@ pw_switch() {
 	# boot profile applied and logged (PW_STARTED, set by cmd_run after the first switch)
 	[ "$PW_STARTED" != 1 ] || pw_state_write
 	if [ "$1" = 1 ] || [ "$rec" != "$PW_REC" ]; then
-		pw_event OK "profile: ${PW_FROM:-$PW_SCENARIO} -> $PW_NAME${PW_MANUAL:+ (manual)}"
+		# in a game the event also says where the overclock choice came from (D7)
+		pw_event OK "profile: ${PW_FROM:-$PW_SCENARIO} -> $PW_NAME${PW_MANUAL:+ (manual)}${PW_OC_SRC:+ (overclock $PW_OC_SRC)}"
 	fi
 	PW_FROM=
 	PW_REC=$rec
@@ -1534,7 +1543,7 @@ cmd_run() {
 	pw_ceiling_init
 	PW_NCPU=$(pp_cpu_count)
 	PW_SCENARIO=boot PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_REC= PW_CTL= PW_BAT= PW_WARNED=0 PW_CRITN=0 PW_CRITOFF=0 PW_DOWN=0
-	PW_OC=off PW_OC_ON=0 PW_CMAX=
+	PW_OC=off PW_OC_ON=0 PW_OC_SRC= PW_CMAX=
 	pw_defaults
 	pw_read "$PW_MANUAL_FILE"
 	PW_MANUAL=$PW_V
