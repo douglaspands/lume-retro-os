@@ -1215,4 +1215,21 @@ Pior caso do espanhol: "Overclock" + "Desactivado" cabe em uma linha.
 | Aprovação do usuário | **aprovado em 2026-12-15** |
 | :--- | :--- |
 
+### Linha "Overclock" do jogo (change `overclock-and-factory-settings`, tarefa 6.1)
+
+Pedido do usuário (2026-12-15): ligar o overclock por jogo, em vez de tudo com overclock. A linha da Energia continua sendo o padrão de todos os jogos (decisão do usuário: "os dois"). As Configurações do jogo ganham a linha "Overclock", depois de Emulador, Aspecto e Shader, com qualquer emulador (também nos standalone, como o PPSSPP), e só quando o console publica pontos de overclock. A ou ◀▶ troca o valor, sem diálogo.
+
+| Idioma | Valores |
+| :--- | :--- |
+| en | Default (On/Off) / On / Off |
+| pt | Padrão (Ligado/Desligado) / Ligado / Desligado |
+| es | Predet. (Activado/Desactivado) / Activado / Desactivado |
+
+O Padrão mostra entre parênteses o valor da linha da Energia, que é o que vale no jogo. No protótipo: `...&tela=jogo-oc`, `jogo-oc-glob` (Energia ligada), `jogo-oc-on`, `jogo-oc-off` e os mesmos com `-psp` (emulador standalone, sem Aspecto nem Shader). A folha do jogo do protótipo é plana; no launcher, a linha fica no submenu Configurações.
+
+Régua a 640x480, escala 1:1: **96 telas** (4 temas × 3 idiomas × 8 estados), sem nenhum corte. A folha do libretro mede 576 × 397,6 a partir de (32; 41,2) e termina em y 438,8; as 7 linhas têm 42,2 de altura e 372,8 de largura. Pior caso: o espanhol "Predet. (Activado)" cabe.
+
+| Aprovação do usuário | **aprovado em 2026-12-15** |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)

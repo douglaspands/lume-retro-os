@@ -165,8 +165,8 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
 
 ## 6. Overclock por jogo (pedido do usuário, 2026-12-15, design D7)
 
-- [ ] 6.1 Protótipo: a linha "Overclock" nas Configurações do jogo (`docs/lume-launcher/prototipo/`), depois de Emulador, Aspecto e Shader, com Padrão, Ligado e Desligado em en, pt e es, num jogo de core do RetroArch e num standalone. Verificação: a régua a 640x480 nos 4 temas e nos 3 idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
-  - 2026-12-15 (commit 8bbcaae, merge na branch): a régua passou em 96 telas (4 temas, 3 idiomas, 8 estados `jogo-oc*`); o Padrão mostra o valor efetivo ("Padrão (Desligado)"). A folha do jogo do protótipo é plana, e a do launcher tem o submenu Configurações: na 6.4 a linha entra no submenu, depois do Shader. Falta a aprovação do usuário.
+- [x] 6.1 Protótipo: a linha "Overclock" nas Configurações do jogo (`docs/lume-launcher/prototipo/`), depois de Emulador, Aspecto e Shader, com Padrão, Ligado e Desligado em en, pt e es, num jogo de core do RetroArch e num standalone. Verificação: a régua a 640x480 nos 4 temas e nos 3 idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+  - 2026-12-15 (commit 8bbcaae, merge na branch): a régua passou em 96 telas (4 temas, 3 idiomas, 8 estados `jogo-oc*`); o Padrão mostra o valor efetivo ("Padrão (Desligado)"). A folha do jogo do protótipo é plana, e a do launcher tem o submenu Configurações: na 6.4 a linha entra no submenu, depois do Shader. Aprovado pelo usuário em 2026-12-15, anotado no `design-das-telas.md`.
 - [x] 6.2 Formato `overclock_game <chave> on|off`:
   - no validador do `power-profiles.sh` (chave de 16 dígitos hex, valor `on|off`);
   - no `lume-core` (`Setting::GameOverclock`, gravar e apagar a linha; a leitura da escolha de um jogo);
