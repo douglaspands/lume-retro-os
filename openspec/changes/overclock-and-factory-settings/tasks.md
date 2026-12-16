@@ -125,7 +125,14 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
 
   Verificação: os números anotados aqui e no `docs/tuning/r36s.md`, sem nome de jogo.
 - [x] 2.10 Tempo por degrau no fim do jogo (achado da 2.4, criada a pedido do usuário em 2026-12-15, opus): o `lume-power` guarda no começo de cada jogo o `trans_stat` do devfreq da GPU e o `time_in_state` do cpufreq, e no fim do jogo grava no `events.log` uma linha com o tempo em cada degrau (a GPU em 520 MHz no R36S e a CPU em 1344 MHz no GA36 incluídas), barata no busybox; mais as chaves `max_oc` e `gpu_max_oc` no `validate()` do `lume-core::powerconf`. Verificação: testes de shell com um `/sys` falso (linha do fim do jogo com os tempos, sem a linha quando o arquivo não existe), o teste do `powerconf` com as chaves novas e o formato no `docs/LOGS.md`.
-- [ ] 2.9 GA36 com o usuário: o mesmo da 2.8 com a CPU em 1344 MHz (ou o registro de que o ponto não entrou, pela 2.3), o overclock por jogo incluído, mais a temperatura em que o kernel baixa o clock. O N64 entra no A/B: na 3.5 ele ficou limitado pela CPU, o tempo todo em 1200 MHz. Verificação: os números no `docs/tuning/ga36.md`.
+- [ ] 2.9 GA36 com o usuário: o mesmo da 2.8 com a CPU em 1344 MHz (ou o registro de que o ponto não entrou, pela 2.3), o overclock por jogo incluído, mais a temperatura em que o kernel baixa o clock. O N64 entra no A/B: na 3.5 ele ficou limitado pela CPU, o tempo todo em 1200 MHz.
+  - 2026-12-16 (parte automática, build `20261216-001828`, boot 394, no carregador; tabela em `docs/tuning/ga36.md`, seção "Overclock da CPU a 1344 MHz"):
+    - **N64** (3 jogos, 3 medidas em cada modo): +~14% de velocidade nos limitados pela CPU (#1 de 54,8% para 62,8%, #3 de 46,1% para 52,5%); o #4 não ganha (o controlador não o mantém em 1344 MHz); ~10 °C a mais.
+    - **PSP** (jogo 1, 1.20.4, OpenGL, save state do usuário): 14,7% e 14,5% com o modo, igual ao sem ele (14,2 a 14,6%); a GPU fica em 408 MHz e a CPU só 30 a 40% do tempo em 1344 MHz: limitado pela GPU, o overclock da CPU não ajuda o PSP no GA36.
+    - **Estabilidade, 30 min** (N64 #1, o mais pesado para a CPU, `cache/tmp/oc29/stability-30min.toml`): sem travar, `exit=0 end=quit-combo secs=1802`; a CPU 1612 s em 1344 MHz e 189 s em 1200 MHz; a temperatura chegou ao limite passivo de 75 °C aos ~7 min (`temperature FAIL cpu-thermal 75 °C, above passive trip`) e oscilou entre 71 e 75 °C, com o kernel baixando para 1200 MHz por instantes (controlador `thermal=138`); 1057 mW de média; `back to 68 °C` ao fechar.
+    - **A temperatura em que o kernel baixa o clock: 75 °C** (o trip passivo mainline), e com o modo ligado o N64 pesado chega lá em ~7 min.
+    - Overclock por jogo de ponta a ponta na 6.5. O cartão voltou a `overclock off`.
+    - Falta: a imagem conferida pelo usuário com o modo ligado e a decisão. Verificação: os números no `docs/tuning/ga36.md`.
 
 ## 3. Configurações de fábrica no Lume (A/B, sempre com a imagem conferida)
 
