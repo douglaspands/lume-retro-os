@@ -155,6 +155,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
 - [x] 3.4 ~~N64 standalone de teste~~ **Retirada pelo usuário em 2026-12-15:** a 1.1 mostrou que o N64 padrão da fábrica do R36S é o `parallel_n64` com o plugin Rice, e não o mupen64plus standalone; no lugar do runner, a 3.5 compara os `gfxplugin` do `parallel_n64` do Lume em cada console (`tests/device/tuning/n64-renderers-ga36.toml`; o R36S já foi medido em 2026-12-03, `n64-renderers.toml`). Texto original: o mupen64plus (o standalone do Alpine ou um aport, fora da imagem) com o plugin Rice, como runner de teste, aberto pelo `lume-run` com o controle e a saída do Lume. Verificação: testes do runner e do catálogo; nada entra no `rootfs/packages.txt`.
 - [ ] 3.5 A/B do N64 nos dois consoles: o `parallel_n64` do Lume contra o mupen64plus com o Rice da 3.4, nos jogos de N64, com a imagem conferida, mais as opções dos cores do RetroArch que a 1.1 e a 1.2 apontarem. Verificação: as tabelas no `docs/tuning/<console>.md` e a decisão (padrão, alternativa por jogo ou recusado).
   - 2026-12-15, GA36 (commit 5db962d, `n64-renderers-ga36`, a partir do boot do jogo, como no R36S): o Glide64 continua o padrão. O Rice e o glN64 foram recusados nos três jogos (jogo 1: 54% contra 42% e 16% de velocidade; jogo 3: 47% contra 47% e 46%; jogo 4: 71–76% contra 68% e 58%). A CPU ficou em 1200 MHz o tempo todo, então o N64 no GA36 é limitado pela CPU. Falta a imagem conferida pelo usuário nos dois consoles.
+  - **Decisão do usuário (2026-12-16): no GA36 fica o mais rápido, o `parallel_n64` com Glide64 como padrão** (também ganhou do mupen64plus standalone e de todas as opções GLES 2, `psp-n64-portmaster` 6.2 e 7.2), **e o `mupen64plus_next` continua como alternativa para escolher** ("gosto de ter os 2 ... deixe duplicado para escolher"): o N64 é exceção à regra de um emulador por sistema, como o arcade. Nada muda na imagem.
 - [ ] 3.6 A prioridade do processo do emulador (`nice -n -19` da fábrica) contra o `lume-powerctl` de hoje (afinidade e `uclamp`, lume-gpu 5.4), num jogo de PSP e num de N64 no R36S. Verificação: o A/B no `docs/tuning/r36s.md` e a decisão.
 
 ## 4. PPSSPP 2.0
@@ -176,6 +177,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
     - **Com o clock fixo** (perfil temporário `bench1200`, CPU 1200 MHz e GPU 408 MHz nas duas versões, `lume-power set`): o 1.20.4 a **14,5% e 14,5%** de velocidade (8,9 quadros/s), o 2.0 a **13,0% e 12,9%**: o **2.0 é ~11% mais lento no GA36**. A imagem certa nas duas.
     - O 2.0 deixa 40 a 60 MB a menos de memória livre (mínimo de 80 a 100 MB contra ~140 MB).
     - **Recomendação: não adotar o 2.0 no GA36.** Falta a conferência do usuário (controles e save state) e a decisão; as configurações de fábrica da 3.2 ainda não foram medidas no 2.0.
+    - **Decisão do usuário (2026-12-16, "adote os emuladores que forem mais performáticos para esse console"): o GA36 fica no PPSSPP 1.20.4.** O 2.0 (~11% mais lento) e o 1.17.1 (igual dentro do jogo, X e Y invertidos; `psp-n64-portmaster` 5.3) ficam fora.
 
 ## 6. Overclock por jogo (pedido do usuário, 2026-12-15, design D7)
 
