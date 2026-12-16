@@ -229,9 +229,12 @@ _log_civil() {
 # the RAM directory sticky and writable by the game group, so lume-run can create the file
 # again when a flush has just moved it to the card (seen in test-vm on 2026-11-14: without
 # it the game lines written between a flush and the next root event were lost).
+# The file is made by appending nothing, never by truncating: lume-run may create it and write a
+# game line between the test and here (2026-12-16, overclock-and-factory-settings 2.9: game end
+# lines missing right after a flush made the device scripts wait for a close that had happened).
 events_file() {
 	[ -e "$LOGS_RAM/events.pending" ] && return 0
-	: > "$LOGS_RAM/events.pending"
+	: >> "$LOGS_RAM/events.pending"
 	chmod 666 "$LOGS_RAM/events.pending" 2>/dev/null
 	return 0
 }

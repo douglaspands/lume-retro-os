@@ -611,3 +611,14 @@ def test_aport_and_image():
     logd = (REPO_ROOT / "aports/lume-core/files/usr/libexec/lume/logd").read_text()
     assert 'exec "$LUME_LOGD" run' in logd and "snapshot) cmd_snapshot" in logd and "kick) cmd_kick" in logd
     assert not any(ord(c) > 127 for c in (APORT / "APKBUILD").read_text())
+
+
+def test_events_buffer_is_never_truncated_when_made_again():
+    # lume-run may create events.pending and append a game line between the existence test
+    # and the creation in logs.sh (2026-12-16: game end lines lost right after a flush); the
+    # file is made by appending nothing, never by `: >`
+    body = (REPO_ROOT / "aports/lume-core/files/usr/libexec/lume/logs.sh").read_text()
+    fn = body[body.index("events_file() {"):]
+    fn = fn[:fn.index("\n}\n")]
+    assert ': >> "$LOGS_RAM/events.pending"' in fn
+    assert ': > "$LOGS_RAM/events.pending"' not in fn
