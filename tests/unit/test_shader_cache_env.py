@@ -14,7 +14,8 @@ GAMES = ROOT / "aports/lume-games/files/usr/libexec/lume"
 
 WANTED = {
     "MESA_SHADER_CACHE_DIR": "/storage/.cache/mesa",
-    "MESA_SHADER_CACHE_MAX_SIZE": "64M",
+    # the live cache is in RAM since lume-gpu 4.20
+    "MESA_SHADER_CACHE_MAX_SIZE": "16M",
     "MESA_DISK_CACHE_DATABASE": "1",
     "MESA_DISK_CACHE_DATABASE_NUM_PARTS": "1",
 }
@@ -66,7 +67,7 @@ def test_session_starts_every_frontend_through_su_keeping_the_environment():
 
 
 def test_no_launcher_overrides_or_clears_the_cache_variables():
-    launchers = [GAMES / "ppsspp-run", GAMES / "port-run", LIBEXEC / "frontends/retroarch", LIBEXEC / "frontends/lume"]
+    launchers = [GAMES / "ppsspp-run", GAMES / "port-run", LIBEXEC / "frontends/lume"]
     for f in launchers:
         text = f.read_text()
         assert "MESA_SHADER_CACHE" not in text, f"{f.name} overrides the cache variables"
@@ -76,13 +77,27 @@ def test_no_launcher_overrides_or_clears_the_cache_variables():
     assert "MESA_" not in runner
 
 
+def test_reserve_retroarch_keeps_its_cache_in_ram_only_without_the_launcher():
+    # lume-gpu 4.20: without lume-run nothing copies the cache to and from the card, and a cache
+    # on the card keeps it from going read-only at suspend
+    text = (LIBEXEC / "frontends/retroarch").read_text()
+    assert "MESA_DISK_CACHE" not in text and "unset MESA" not in text
+    reserve = text.split('if [ -z "${LUME_LAUNCHER:-}" ]; then', 1)[1].split("\nfi\n", 1)[0]
+    assert "MESA_SHADER_CACHE_DIR=${XDG_RUNTIME_DIR:-/tmp}/mesa" in reserve
+    outside = text.replace(reserve, "")
+    assert "MESA_SHADER_CACHE" not in outside
+
+
 def test_game_environment_keeps_the_inherited_cache_variables():
     # lume-run's game environment drops only the locale, the zone and the capture variables
     text = (ROOT / "lume/lume-run/src/gameenv.rs").read_text()
     dropped = text.split("fn dropped(", 1)[1].split("}", 1)[0]
     assert "MESA_SHADER_CACHE" not in dropped and "MESA_DISK_CACHE" not in dropped
-    # and the folder is made at the first game
-    assert "ensure_shader_cache_dir" in (ROOT / "lume/lume-run/src/main.rs").read_text()
+    # lume-gpu 4.20: lume-run gives the games the RAM copy of the card folder (made at the first
+    # game) and stores it back after each game
+    main = (ROOT / "lume/lume-run/src/main.rs").read_text()
+    assert "sc.prepare()" in main and "sc.store()" in main
+    assert main.index("sc.store()") < main.index("        sync_storage();")
 
 
 def test_glibc_ports_keep_the_cache_variables():

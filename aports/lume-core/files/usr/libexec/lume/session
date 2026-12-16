@@ -24,11 +24,17 @@ FRONTEND=${FRONTEND:-retroarch}
 #  - MESA_DISK_CACHE_DATABASE=1 with one part: a single db file plus its index instead of one
 #    file per shader (exFAT cluster waste, a directory walk per start) and instead of the 50
 #    parts of Mesa's default database mode (each opened and probed on a miss);
-#  - 64M cap: a few MB per game at most on the Mali-400 and the Mali-G31, the least recently
-#    used entries are evicted (the db is compacted, which rewrites it) when it fills.
+#  - 16M cap: the live cache is in RAM (lume-gpu 4.20, below), 1.3 MB for every game tested
+#    on the GA36 by 2026-12-16; the least recently used entries are evicted (the db is
+#    compacted, which rewrites it) when it fills.
 # Mesa already invalidates the entries when the driver build changes (build id in the key).
+# lume-gpu 4.20: this folder on the card is only the stored copy. Mesa keeps its cache files
+# open for writing while a GL process lives, which kept the card from going read-only at
+# suspend, so lume-run gives the interface a cache in RAM and each game the RAM copy of this
+# folder, written back after the game (lume/lume-run/src/shadercache.rs); the reserve
+# RetroArch frontend keeps its cache in RAM.
 export MESA_SHADER_CACHE_DIR="$STORAGE/.cache/mesa"
-export MESA_SHADER_CACHE_MAX_SIZE=64M
+export MESA_SHADER_CACHE_MAX_SIZE=16M
 export MESA_DISK_CACHE_DATABASE=1
 export MESA_DISK_CACHE_DATABASE_NUM_PARTS=1
 EXE=/usr/libexec/lume/frontends/$FRONTEND

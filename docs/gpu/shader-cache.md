@@ -7,12 +7,29 @@ todo jogo recompilava os shaders no primeiro uso. Agora ele fica no cartão.
 
 ## Onde mora
 
-- Pasta: `/storage/.cache/mesa` (no PC, `ROMS/.cache/mesa`; é a partição exFAT, montada com
-  `uid=1000`, então o usuário `game` escreve nela). O Mesa cria sozinho só o último componente
-  do caminho (`mesa_shader_cache_db`), por isso o `lume-run` cria `/storage/.cache/mesa` no
-  primeiro jogo (`gameenv::ensure_shader_cache_dir`). Nada é criado no boot: depois do primeiro
-  jogo a pasta existe e os próximos lançamentos não escrevem nada para criá-la. A interface
-  (`lume-ui`) usa o cache a partir do segundo boot com a pasta já criada.
+- **Cópia guardada:** `/storage/.cache/mesa` (no PC, `ROMS/.cache/mesa`; é a partição exFAT,
+  montada com `uid=1000`, então o usuário `game` escreve nela). O `lume-run` cria a pasta no
+  primeiro jogo; nada é criado no boot.
+- **Cache vivo, na RAM (tarefa 4.20, 2026-12-16):** o Mesa deixa os arquivos do cache abertos
+  para escrita enquanto o processo gráfico vive, em qualquer modo: o banco e o índice dele
+  (`fopen r+`), e o `index` de tamanho mapeado com escrita compartilhada (lido no fonte do Mesa
+  26.1.6, `disk_cache_os.c`, `mesa_cache_db.c`). Com o cache no cartão, o `lume-ui` o segurava o
+  tempo todo e o `/storage` não voltava a só leitura na suspensão (`sleep FAIL card: /storage not
+  read-only (Resource busy)`). Por isso nenhum processo abre a pasta do cartão:
+  - **interface e ajudantes do `lume-run`:** `$XDG_RUNTIME_DIR/lume/mesa-ui`, só na RAM e nunca
+    guardado, como antes da 4.12 (a interface compila poucos shaders);
+  - **jogos:** `$XDG_RUNTIME_DIR/lume/mesa`. Antes do primeiro jogo, o `lume-run` copia a pasta
+    do cartão para lá. Depois de cada jogo, com o cgroup dele vazio, grava de volta no cartão só
+    os arquivos que mudaram, cada um por um arquivo temporário, `fsync` e `rename`
+    (`lume/lume-run/src/shadercache.rs`). O `index` de tamanho do Mesa (2 MB, sem uso para o teto
+    no modo banco) não é copiado;
+  - **o cartão ganha:** se a pasta do cartão mudou por outro caminho desde a última cópia (a
+    pré-compilação, uma limpeza à mão, a medida fria do `shader_cache_ttff.py`), as mudanças da
+    RAM são descartadas e o próximo jogo copia do cartão de novo;
+  - **RetroArch como frontend reserva:** sem o `lume-run`, o cache fica só na RAM
+    (`frontends/retroarch`).
+  Um jogo suspenso só segura a RAM, e o cartão volta a só leitura. Se a energia cair no meio do
+  jogo, perdem-se só os shaders novos daquela partida.
 - Variáveis, exportadas **num só lugar**, o `lume-session`
   (`aports/lume-core/files/usr/libexec/lume/session`): ele é o ancestral da interface, do
   `lume-run` e de todo jogo (RetroArch, PPSSPP, ports musl e ports glibc; o `lume-glibc` só
@@ -21,10 +38,10 @@ todo jogo recompilava os shaders no primeiro uso. Agora ele fica no cartão.
 
 | Variável | Valor | Por quê |
 |---|---|---|
-| `MESA_SHADER_CACHE_DIR` | `/storage/.cache/mesa` | cartão, sobrevive ao boot e às atualizações da imagem |
+| `MESA_SHADER_CACHE_DIR` | `/storage/.cache/mesa` | a cópia no cartão, que sobrevive ao boot e às atualizações; o `lume-run` troca pela pasta na RAM antes de iniciar a interface e cada jogo |
 | `MESA_DISK_CACHE_DATABASE` | `1` | modo banco: um arquivo de dados e um índice, em vez de um arquivo por shader |
 | `MESA_DISK_CACHE_DATABASE_NUM_PARTS` | `1` | o padrão do modo banco são 50 partes, cada uma aberta e consultada num miss; num cartão SD seriam até 100 arquivos abertos |
-| `MESA_SHADER_CACHE_MAX_SIZE` | `64M` | ver abaixo |
+| `MESA_SHADER_CACHE_MAX_SIZE` | `16M` | ver abaixo |
 
 ## Modo do cache e exFAT
 
@@ -46,12 +63,13 @@ Escolhido o banco com uma parte:
   `MESA_DISK_CACHE_DATABASE` e `..._NUM_PARTS` do `session` (volta ao modo de vários arquivos,
   que o Mesa também grava em `mesa_shader_cache` na mesma pasta).
 
-## Teto de 64 MiB
+## Teto de 16 MiB
 
-Um shader GLES do Mali-400 ou um pipeline do Mali-G31 tem de poucos KB a algumas dezenas de KB;
-um jogo usa de centenas a poucos milhares de shaders, ou seja alguns MB. O PPSSPP em Vulkan
-(R36S) é o que mais enche. 64 MiB guarda dezenas de jogos, limita o que a compactação reescreve
-e é uma fração de um cartão. O padrão do Mesa seria 1 GiB, grande demais para reescrever num SD.
+Um shader GLES do Mali-400 ou um pipeline do Mali-G31 tem de poucos KB a algumas dezenas de KB.
+O PPSSPP em Vulkan (R36S) é o que mais enche. Medida real no GA36, em 2026-12-16: 1,3 MB para
+todos os jogos de teste (N64, PSP e RetroArch). Desde a 4.20 o cache vivo fica na RAM, e o GA36
+tem 490 MB, então o teto caiu de 64 para 16 MiB: ainda é mais de 10 vezes o uso medido. A RAM do
+tmpfs pode ir para o zram quando a memória aperta. O padrão do Mesa seria 1 GiB.
 Mude `MESA_SHADER_CACHE_MAX_SIZE` no `session` se a medida pedir outro valor (aceita `K`, `M`, `G`).
 
 ## Invalidação nas atualizações do Mesa
@@ -66,7 +84,8 @@ as entradas do Mali-400 e do Mali-G31 não se misturam (só dividem o teto).
 ## Como limpar
 
 - No PC, com o cartão: apague `ROMS/.cache/mesa`.
-- No aparelho (SSH): `rm -rf /storage/.cache/mesa`. O `lume-run` recria a pasta no próximo jogo.
+- No aparelho (SSH): `rm -rf /storage/.cache/mesa`. O `lume-run` vê a mudança, esvazia a cópia
+  na RAM e recria a pasta no próximo jogo.
 - Nada mais depende dela: sem o cache o jogo só recompila.
 
 ## Pré-compilação (tarefa 4.13, teste)

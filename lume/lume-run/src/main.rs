@@ -35,12 +35,14 @@ mod launch;
 mod loading;
 mod menu;
 mod proc;
+mod shadercache;
 mod slots;
 mod states;
 mod sysmenu;
 
 use std::net::UdpSocket;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -86,6 +88,9 @@ struct Run {
     helpers: Vec<libc::pid_t>,
     /// an end the menu asked for while carrying out its effects
     pending_end: std::cell::Cell<Option<End>>,
+    /// the games' Mesa shader cache in RAM and its card copy (lume-gpu 4.20); None when the
+    /// session gives no absolute MESA_SHADER_CACHE_DIR
+    shader_cache: Option<shadercache::ShaderCache>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,6 +300,16 @@ impl Run {
         // then labels "Quit" as going back to the game list (aports/retroarch patch 0010).
         // Set before any thread or child exists.
         std::env::set_var("LUME_LAUNCHER", "1");
+        // lume-gpu 4.20: the session's MESA_SHADER_CACHE_DIR is the card copy; no process opens
+        // it (Mesa holds its files open for writing, which keeps the card from going read-only
+        // at suspend). The interface and the helpers get a cache in RAM (set before any thread
+        // or child exists); each game gets the RAM copy of the card cache (shadercache.rs).
+        let shader_cache = std::env::var_os("MESA_SHADER_CACHE_DIR").map(PathBuf::from).filter(|p| p.is_absolute()).map(|card| {
+            let ui_cache = runtime.join("mesa-ui");
+            let _ = std::fs::create_dir_all(&ui_cache);
+            std::env::set_var("MESA_SHADER_CACHE_DIR", &ui_cache);
+            shadercache::ShaderCache::new(card, runtime.join("mesa"))
+        });
         Ok(Run {
             ui: env_path("LUME_UI", "/usr/bin/lume-ui"),
             index: env_path("LUME_INDEX", "/usr/bin/lume-index"),
@@ -307,6 +322,7 @@ impl Run {
             helpers: Vec::new(),
             pending_end: std::cell::Cell::new(None),
             runtime,
+            shader_cache,
         })
     }
 
@@ -368,9 +384,20 @@ impl Run {
         let external = ExternalStates::new(&self.runtime);
         let mut runner_env = l.env.clone();
         external.prepare(l, &mut runner_env);
-        let env = gameenv::for_game(&runner_env);
-        // lume-gpu 4.12: Mesa's shader cache folder on the card, made at the first game
-        gameenv::ensure_shader_cache_dir(&env);
+        let mut env = gameenv::for_game(&runner_env);
+        // lume-gpu 4.12 and 4.20: Mesa's shader cache, the RAM copy of the card folder (made
+        // at the first game, never at boot); a runner that names its own folder keeps it
+        if let Some(sc) = self.shader_cache.as_mut() {
+            let inherited = std::env::var_os("MESA_SHADER_CACHE_DIR");
+            if gameenv::get(&env, "MESA_SHADER_CACHE_DIR") == inherited.as_ref().map(|v| v.as_bytes()) {
+                match sc.prepare() {
+                    Ok(Some(line)) => log(&line),
+                    Ok(None) => {}
+                    Err(e) => log(&format!("shader cache not copied to RAM: {e}")),
+                }
+                gameenv::set_var(&mut env, "MESA_SHADER_CACHE_DIR", sc.ram().as_os_str().as_bytes());
+            }
+        }
         // lume-gpu 4.2: the bench runner's shader capture switch is on for this game
         if gameenv::get(&env, "MESA_SHADER_CAPTURE_PATH").is_some() || gameenv::get(&env, "FOSSILIZE").is_some() {
             log("gpu shader capture on (bench switch)");
@@ -608,6 +635,15 @@ impl Run {
             x.to(2);
         }
         self.game_end_hook(l);
+        // lume-gpu 4.20: the game's cgroup is empty, nothing holds the RAM cache: what changed
+        // goes to the card before the sync below
+        if let Some(sc) = self.shader_cache.as_mut() {
+            match sc.store() {
+                Ok(Some(line)) => log(&line),
+                Ok(None) => {}
+                Err(e) => log(&format!("shader cache not stored on the card: {e}")),
+            }
+        }
         sync_storage();
         let secs = started.elapsed().as_secs();
         let ok = matches!(exit, Exit::Code(0)) || end == End::QuitCombo || end == End::MenuQuit;

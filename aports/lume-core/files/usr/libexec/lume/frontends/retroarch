@@ -271,6 +271,14 @@ if [ -z "${LUME_LAUNCHER:-}" ]; then
 	RESERVE_KEYS=${XDG_RUNTIME_DIR:-/tmp}/retroarch-reserve.cfg
 	printf 'input_menu_toggle_gamepad_combo = "4"\nlume_language_from_launcher = "false"\n' > "$RESERVE_KEYS"
 	merge_fixed "$USER_CFG" "$RESERVE_KEYS"
+	# lume-gpu 4.20: Mesa keeps its shader cache files open for writing while RetroArch runs,
+	# so a cache on the card keeps it from going read-only at suspend. Opened by the launcher,
+	# lume-run gives the game a cache in RAM and copies it to and from the card around each
+	# game; as the reserve frontend there is no lume-run, so the cache stays in RAM (lost at the
+	# reboot, as before lume-gpu 4.12).
+	MESA_SHADER_CACHE_DIR=${XDG_RUNTIME_DIR:-/tmp}/mesa
+	mkdir -p "$MESA_SHADER_CACHE_DIR" 2>/dev/null
+	export MESA_SHADER_CACHE_DIR
 fi
 
 # Bluetooth headset (launcher-adjustments 7.2): once the btaudio service ran in this boot, its
