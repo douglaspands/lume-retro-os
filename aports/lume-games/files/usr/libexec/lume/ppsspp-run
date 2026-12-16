@@ -12,8 +12,9 @@
 #    overwritten;
 #  - SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1: on KMSDRM the PPSSPP window may never get the
 #    keyboard focus, and SDL drops the pad's events without it;
-#  - no SDL mapping from the environment: PPSSPP's own controller database maps the persona by
-#    position (the bottom button is Cross), and a mapping in SDL's hint would win over it;
+#  - the persona's line of PPSSPP's own controller database (by position: the bottom button is
+#    Cross, the top one Triangle; Select and Start) given to SDL as its hint, so it wins over
+#    SDL's built-in line for that pad (see below);
 #  - exec PPSSPPSDL from its folder (it reads assets/ next to itself) through lume-persona: the
 #    built-in pad is ArkOS's "GO-Super Gamepad" while the game runs, the pad dArkOS has.
 #
@@ -75,10 +76,22 @@ if [ -f "$system/controls.ini" ]; then
 	grep -q '^Save State = ' "$system/controls.ini" || echo 'Save State = 1-132' >> "$system/controls.ini"
 	grep -q '^Load State = ' "$system/controls.ini" || echo 'Load State = 1-134' >> "$system/controls.ini"
 fi
-# No SDL_GAMECONTROLLERCONFIG: a mapping from SDL's hint wins over the ones the app adds, and
-# the ports' line for the persona maps by label; PPSSPP's own database (ppsspp-standalone)
-# maps the persona by position, as the user chose. Whatever the session left is dropped.
+# The persona's mapping (2026-12-16, the user: Select and Start did nothing in every PSP game, X
+# and Y swapped). SDL 2.32 carries its own line for "GO-Super Gamepad" under the GUID with the
+# CRC of the name (1900bb3e...), with no back, start nor guide and x/y by label; an exact GUID
+# wins over the CRC-less line of PPSSPP's assets/gamecontrollerdb.txt, so that line (which
+# ppsspp-standalone's APKBUILD sets by position) was never used (PPSSPP's log: "mapping is:
+# 1900bb3e...,a:b0,b:b1,x:b2,y:b3,...", no back/start). SDL's hint wins over the built-in
+# lines: the app's own line goes there under both GUIDs. Whatever the session left is dropped.
 unset SDL_GAMECONTROLLERCONFIG SDL_GAMECONTROLLERCONFIG_FILE
+PERSONA_GUID=190000004b4800000011000000010000
+PERSONA_GUID_CRC=1900bb3e4b4800000011000000010000	# CRC-16 of "GO-Super Gamepad" (input.c)
+line="$(grep -m1 "^$PERSONA_GUID," "$APP/assets/gamecontrollerdb.txt" 2>/dev/null)"
+if [ -n "$line" ]; then
+	SDL_GAMECONTROLLERCONFIG="$PERSONA_GUID_CRC,${line#*,}
+$line"
+	export SDL_GAMECONTROLLERCONFIG
+fi
 
 # A/B of the allocator (lume-gpu 5.3): only `lume bench run` asks for mimalloc, either with
 # LUME_BENCH_PRELOAD=mimalloc in the environment or with "mimalloc" in the run-scoped file

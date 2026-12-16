@@ -59,6 +59,31 @@ def test_mimalloc_is_preloaded_only_for_the_bench(tmp_path):
     assert out["preload"] == ""
 
 
+def test_the_apps_persona_line_goes_to_sdl_under_both_guids(tmp_path):
+    # 2026-12-16: SDL's built-in line for the persona (GUID with the name's CRC, no back/start)
+    # won over the app's CRC-less line; the hint carries the app's line under both GUIDs
+    line = ("190000004b4800000011000000010000,GO-Super Controller,a:b0,b:b1,back:b12,"
+            "start:b13,x:b3,y:b2,platform:Linux,")
+    (tmp_path / "app/assets").mkdir(parents=True)
+    (tmp_path / "app/assets/gamecontrollerdb.txt").write_text(
+        "# db\n03000000aaaa0000bbbb000000000000,Other,a:b1,platform:Linux,\n" + line + "\n")
+    import subprocess as sp
+    app = tmp_path / "app"
+    fake = app / "PPSSPPSDL"
+    fake.write_text('#!/bin/sh\nprintf "%s" "$SDL_GAMECONTROLLERCONFIG"\n')
+    fake.chmod(0o755)
+    (tmp_path / "board").write_text("ga36\n")
+    rom = tmp_path / "game.iso"
+    rom.write_text("x")
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "LUME_PPSSPP_DIR": str(app),
+           "LUME_PPSSPP_FACTORY": str(FACTORY), "LUME_SAVES": str(tmp_path / "saves"),
+           "LUME_PERSONA": str(tmp_path / "no-persona"), "LUME_BOARD_FILE": str(tmp_path / "board"),
+           "LUME_BENCH_PRELOAD_FILE": str(tmp_path / "bp"), "SDL_GAMECONTROLLERCONFIG": "session"}
+    r = sp.run(["/bin/sh", str(RUN), str(rom)], env=env, capture_output=True, text=True, check=True)
+    assert r.stdout.splitlines() == [
+        "1900bb3e4b4800000011000000010000," + line.split(",", 1)[1], line]
+
+
 @pytest.mark.parametrize("board,backend,pan", [("r36s", "3 (VULKAN)", "1"),
                                                ("ga36", "0 (OPENGL)", "")])
 def test_seeds_once_and_sets_the_backend_of_the_console(tmp_path, board, backend, pan):
@@ -70,7 +95,7 @@ def test_seeds_once_and_sets_the_backend_of_the_console(tmp_path, board, backend
     assert "SkipBufferEffects = False\n" in ini
     assert out["pan"] == pan
     assert out["xdg"] == str(tmp_path / "saves/psp")
-    assert out["sdlmap"] == ""                       # the session's mapping is dropped
+    assert out["sdlmap"] == ""      # the session's mapping is dropped; no app database here
     assert out["args"] == f"--fullscreen {tmp_path / 'game.iso'}"
     assert out["cwd"] == str(tmp_path / "app")
     # the user's changes stay; only the backend is the console's again at the next start
