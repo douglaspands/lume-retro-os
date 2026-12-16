@@ -63,7 +63,9 @@ build() {
 	# C17 for the C sources: GCC 15 defaults to C23, where `bool` is a keyword, and 1.17.1's
 	# bundled libzip (ext/libzip/compat.h) still typedefs it
 	CFLAGS="$CFLAGS $_cflags -std=gnu17"
-	CXXFLAGS="$CXXFLAGS $_cflags"
+	# GCC 15 no longer pulls <cstdint> in through other headers, and 1.17.1's bundled glslang
+	# (ext/glslang/SPIRV/SpvBuilder.h) uses uint32_t without it
+	CXXFLAGS="$CXXFLAGS $_cflags -include cstdint"
 	_ffmpeg_build || return 1
 	CFLAGS="$CFLAGS" CXXFLAGS="$CXXFLAGS" \
 	cmake -B build -G Ninja \
