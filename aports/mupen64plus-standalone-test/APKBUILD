@@ -74,7 +74,8 @@ build() {
 		cmake -S "$srcdir/GLideN64-$_gliden/src" -B "$srcdir/gliden-build" -G Ninja \
 			-DCMAKE_BUILD_TYPE=Release \
 			-DCMAKE_C_FLAGS="$CFLAGS $_cflags" -DCMAKE_CXX_FLAGS="$CXXFLAGS $_cflags" \
-			-DMUPENPLUSAPI=ON -DEGL=ON -DMESA=ON -DNO_OSD=ON -DUSE_IPO=OFF || return 1
+			-DMUPENPLUSAPI=ON -DEGL=ON -DMESA=ON -DNO_OSD=ON -DUSE_IPO=OFF \
+			-DUSE_SYSTEM_LIBS=ON || return 1	# not the x86_64 static libs in GLideNHQ/lib
 		cmake --build "$srcdir/gliden-build" || return 1
 	fi
 }
