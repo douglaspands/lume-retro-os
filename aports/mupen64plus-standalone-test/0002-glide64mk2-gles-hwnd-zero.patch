@@ -1,0 +1,14 @@
+video-glide64mk2, GLES path: HWND is an int on Linux, so pass 0, not NULL (GCC 15 defines NULL as
+nullptr in C++, which does not convert to int).
+
+--- a/src/Glitch64/OGLESglitchmain.cpp
++++ b/src/Glitch64/OGLESglitchmain.cpp
+@@ -1209,7 +1209,7 @@
+     if (plength < 4 || params == NULL) return 0;
+     if (!nbTextureUnits)
+     {
+-      grSstWinOpen(NULL, GR_RESOLUTION_640x480 | 0x80000000, 0, GR_COLORFORMAT_ARGB,
++      grSstWinOpen(0, GR_RESOLUTION_640x480 | 0x80000000, 0, GR_COLORFORMAT_ARGB,
+         GR_ORIGIN_UPPER_LEFT, 2, 1);
+       grSstWinClose(0);
+     }
