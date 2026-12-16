@@ -25,18 +25,23 @@ ARCH:aarch64, GA36, R36S, USUARIO, MERGE. Outras changes ativas no mesmo branch
 | 3.1 | 1.1 | R36S, USUARIO | PR | — | 3 |
 | 4.2 | 4.1 | R36S, USUARIO | PR | — | 3 |
 | 3.3 | 3.1 | — | AG | sonnet | 4 |
-| 2.8 | 2.7 | R36S, USUARIO | PR | — | 4 |
+| 2.8 | 2.7, 6.5 | R36S, USUARIO | PR | — | 4 |
 | 3.5 | 1.1, 1.2 | R36S, GA36 | PR | — | 4 |
 | 3.6 | 1.1 | R36S | PR | — | 4 |
-| 2.9 | 2.7 | GA36, USUARIO | PR | — | 5 |
+| 2.9 | 2.7, 6.5 | GA36, USUARIO | PR | — | 5 |
 | 3.2 | 1.2 | GA36, USUARIO | PR | — | 5 |
 | 4.3 | 4.1 | CPU, ARCH:armv7 | PR | — | 3 |
 | 4.4 | 4.3 | GA36, USUARIO | PR | — | 5 |
+| 6.1 | — | USUARIO | AG | sonnet | 3 |
+| 6.2 | — | — | AG | sonnet | 3 |
+| 6.3 | 6.2 | — | AG | opus | 3 |
+| 6.4 | 6.1, 6.2 | — | AG | sonnet | 3 |
+| 6.5 | 6.3, 6.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
 | 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2, 4.4 | — | PR | — | 6 |
 
 Modelos aprovados pelo usuário em 2026-12-15 (as ondas 1 e 2 em paralelo, a pedido dele).
-- opus: 2.2 (device tree do R36S), 2.3 (device tree do GA36, tensão da fábrica), 2.4 (`lume-power`: o teto de clock desde o boot), 3.4 (runner de teste do N64 standalone);
-- sonnet: 2.1 (formato `overclock` no Rust e no validador), 2.5 (protótipo), 2.6 (linha na tela Energia), 3.3 (ajuste por jogo do PPSSPP).
+- opus: 2.2 (device tree do R36S), 2.3 (device tree do GA36, tensão da fábrica), 2.4 (`lume-power`: o teto de clock desde o boot), 3.4 (runner de teste do N64 standalone), 6.3 (`lume-power`: a escolha por jogo);
+- sonnet: 2.1 (formato `overclock` no Rust e no validador), 2.5 (protótipo), 2.6 (linha na tela Energia), 3.3 (ajuste por jogo do PPSSPP), 6.1 (protótipo da linha do jogo), 6.2 (formato `overclock_game`), 6.4 (linha nas Configurações do jogo). Os nós 6.x foram aprovados em 2026-12-15, junto com o grupo 6.
 
 ```
 análise     1.1 (R36S, ArkOS) ──┬── 3.1 (PSP no R36S) ── 3.3 (por jogo) ──┐
@@ -49,14 +54,17 @@ overclock   2.1 (formato) ──┬── 2.4 (lume-power) ─────┤   
             2.5 (protótipo, usuário) ─────────────────┘                  │
             2.2 (520 MHz) ────────────────────────────┘                  │
 ppsspp 2.0  4.1 (pacote) ── 4.2 (A/B no R36S) ───────────────────────────┘
-caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
+por jogo    6.1 (protótipo, usuário) ──┐
+            6.2 (formato) ──┬── 6.3 ───┼── 6.5 (builds) ── 2.8, 2.9
+                            └── 6.4 ───┘
+caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
 ```
 
 **Ondas:**
 - 1: 1.1, 1.2, 2.1, 2.2, 2.5 e o pacote 4.1;
 - 2: 2.3, 2.4, 2.6 e 3.4;
-- 3: o build 2.7, mais as provas 3.1 e 4.2 no R36S;
-- 4: 3.3, a prova 2.8 e as provas 3.5 e 3.6;
+- 3: o build 2.7, mais as provas 3.1 e 4.2 no R36S; o overclock por jogo (6.1 a 6.4);
+- 4: os builds 6.5, 3.3, a prova 2.8 e as provas 3.5 e 3.6;
 - 5: o GA36, com 2.9 e 3.2;
 - 6: 5.1.
 
@@ -112,11 +120,12 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
   - com o modo ligado, um jogo limitado pela GPU por 30 min sem travar, com a GPU em 520 MHz no tempo por degrau do `events.log`;
   - o A/B do modo ligado contra o desligado nos jogos de PSP e de N64 (fps, temperatura, energia);
   - a imagem conferida;
-  - com o modo desligado, a GPU nunca acima de 480 MHz.
+  - com o modo desligado, a GPU nunca acima de 480 MHz;
+  - o overclock por jogo (6.5): com a Energia desligada, um jogo com Overclock Ligado chega a 520 MHz e outro jogo no Padrão não passa de 480 MHz; com a Energia ligada, um jogo com Overclock Desligado não passa de 480 MHz.
 
   Verificação: os números anotados aqui e no `docs/tuning/r36s.md`, sem nome de jogo.
 - [x] 2.10 Tempo por degrau no fim do jogo (achado da 2.4, criada a pedido do usuário em 2026-12-15, opus): o `lume-power` guarda no começo de cada jogo o `trans_stat` do devfreq da GPU e o `time_in_state` do cpufreq, e no fim do jogo grava no `events.log` uma linha com o tempo em cada degrau (a GPU em 520 MHz no R36S e a CPU em 1344 MHz no GA36 incluídas), barata no busybox; mais as chaves `max_oc` e `gpu_max_oc` no `validate()` do `lume-core::powerconf`. Verificação: testes de shell com um `/sys` falso (linha do fim do jogo com os tempos, sem a linha quando o arquivo não existe), o teste do `powerconf` com as chaves novas e o formato no `docs/LOGS.md`.
-- [ ] 2.9 GA36 com o usuário: o mesmo da 2.8 com a CPU em 1344 MHz (ou o registro de que o ponto não entrou, pela 2.3), mais a temperatura em que o kernel baixa o clock. Verificação: os números no `docs/tuning/ga36.md`.
+- [ ] 2.9 GA36 com o usuário: o mesmo da 2.8 com a CPU em 1344 MHz (ou o registro de que o ponto não entrou, pela 2.3), o overclock por jogo incluído, mais a temperatura em que o kernel baixa o clock. O N64 entra no A/B: na 3.5 ele ficou limitado pela CPU, o tempo todo em 1200 MHz. Verificação: os números no `docs/tuning/ga36.md`.
 
 ## 3. Configurações de fábrica no Lume (A/B, sempre com a imagem conferida)
 
@@ -137,6 +146,7 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
   Verificação: testes do `ppsspp-run` (criado uma vez, arquivo do usuário intocado, backend do console nos arquivos por jogo) e cada entrada com a referência da medida que a aprovou.
 - [x] 3.4 ~~N64 standalone de teste~~ **Retirada pelo usuário em 2026-12-15:** a 1.1 mostrou que o N64 padrão da fábrica do R36S é o `parallel_n64` com o plugin Rice, e não o mupen64plus standalone; no lugar do runner, a 3.5 compara os `gfxplugin` do `parallel_n64` do Lume em cada console (`tests/device/tuning/n64-renderers-ga36.toml`; o R36S já foi medido em 2026-12-03, `n64-renderers.toml`). Texto original: o mupen64plus (o standalone do Alpine ou um aport, fora da imagem) com o plugin Rice, como runner de teste, aberto pelo `lume-run` com o controle e a saída do Lume. Verificação: testes do runner e do catálogo; nada entra no `rootfs/packages.txt`.
 - [ ] 3.5 A/B do N64 nos dois consoles: o `parallel_n64` do Lume contra o mupen64plus com o Rice da 3.4, nos jogos de N64, com a imagem conferida, mais as opções dos cores do RetroArch que a 1.1 e a 1.2 apontarem. Verificação: as tabelas no `docs/tuning/<console>.md` e a decisão (padrão, alternativa por jogo ou recusado).
+  - 2026-12-15, GA36 (commit 5db962d, `n64-renderers-ga36`, a partir do boot do jogo, como no R36S): o Glide64 continua o padrão. O Rice e o glN64 foram recusados nos três jogos (jogo 1: 54% contra 42% e 16% de velocidade; jogo 3: 47% contra 47% e 46%; jogo 4: 71–76% contra 68% e 58%). A CPU ficou em 1200 MHz o tempo todo, então o N64 no GA36 é limitado pela CPU. Falta a imagem conferida pelo usuário nos dois consoles.
 - [ ] 3.6 A prioridade do processo do emulador (`nice -n -19` da fábrica) contra o `lume-powerctl` de hoje (afinidade e `uclamp`, lume-gpu 5.4), num jogo de PSP e num de N64 no R36S. Verificação: o A/B no `docs/tuning/r36s.md` e a decisão.
 
 ## 4. PPSSPP 2.0
@@ -152,6 +162,19 @@ caminho crítico: 2.1 → 2.4 → 2.7 → 2.8 → 5.1
 - [x] 4.3 O mesmo pacote de teste construído para o armv7 (GA36), criado a pedido do usuário em 2026-12-15: `arch` com `armv7`, as flags do 1.20.4 para o A33 (`-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard`) e o Vulkan desligado no armv7. Verificação: `lume pkg ga36 ppsspp-standalone-next` sem erro, `test_aports.py` passando e o pacote fora de qualquer imagem.
   - 2026-12-15: `ppsspp-standalone-next-2.0-r0.apk` armv7 (47,1 MB) em 48 min; `test_aports.py` com 165 testes passando; o pacote continua com `_lume_test_only=1`.
 - [ ] 4.4 A/B no GA36 do 1.20.4 contra o 2.0, pelo `ppsspp_bench --builds`, só em OpenGL, com as configurações de fábrica e as da 3.2, e a imagem, os controles e o save state conferidos com o usuário. Verificação: a tabela no `docs/tuning/ga36.md` e a decisão para o GA36.
+
+## 6. Overclock por jogo (pedido do usuário, 2026-12-15, design D7)
+
+- [ ] 6.1 Protótipo: a linha "Overclock" nas Configurações do jogo (`docs/lume-launcher/prototipo/`), depois de Emulador, Aspecto e Shader, com Padrão, Ligado e Desligado em en, pt e es, num jogo de core do RetroArch e num standalone. Verificação: a régua a 640x480 nos 4 temas e nos 3 idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+- [ ] 6.2 Formato `overclock_game <chave> on|off`:
+  - no validador do `power-profiles.sh` (chave de 16 dígitos hex, valor `on|off`);
+  - no `lume-core` (`Setting::GameOverclock`, gravar e apagar a linha; a leitura da escolha de um jogo);
+  - em `docs/LOGS.md`.
+
+  Verificação: testes do validador (chave e valor inválidos recusados) e do `powerconf` (gravar, trocar e apagar a linha de um jogo, mantendo o resto do arquivo).
+- [ ] 6.3 `lume-power`: no cenário jogo, a linha `overclock_game` da `PW_GAMEKEY` vale acima da global; a linha de log do perfil diz `overclock game on|off` ou `overclock global on|off`. Verificação: testes de shell com um `/sys` falso (jogo ligado com a global desligada, jogo desligado com a global ligada, jogo sem linha, outro jogo depois, troca pelo `reload`) e a suíte inteira de energia passando.
+- [ ] 6.4 `lume-ui`: a linha Overclock nas Configurações do jogo, como no protótipo aprovado, com qualquer emulador e só quando o `power.state` publica `overclock_points`; grava pelo `PowerConf::set` e manda `reload`. Verificação: testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), com a linha sem corte nos 3 idiomas, escondida sem `overclock_points`.
+- [ ] 6.5 Builds dos dois consoles (`lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o push, sob a proteção de calor. Verificação: builds sem erro, o boot dos dois consoles com o `power.state` igual ao da 2.7, e a linha visível nas Configurações de um jogo.
 
 ## 5. Fechamento
 

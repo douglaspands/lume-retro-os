@@ -23,6 +23,7 @@ Isso reverte a decisão de 2026-12-07, que tirou o overclock (P-130) da `lume-gp
   - no GA36, a CPU até 1344 MHz, com a tensão da tabela DVFS de fábrica lida da imagem do GA36.
 
   O launcher e o menu ficam nos clocks de hoje. Os limites térmicos do kernel continuam valendo. Desligar vale a partir do próximo jogo.
+- **Overclock por jogo** (pedido do usuário, 2026-12-15). A linha da Energia é o padrão de todos os jogos, e as Configurações de cada jogo ganham uma linha "Overclock" com Padrão (segue a Energia), Ligado e Desligado. Assim, o usuário pode ligar o modo só nos jogos que precisam, sem deixar tudo com overclock.
 - **As imagens de fábrica como referência, só para leitura.** Do cartão ArkOS do R36S e da imagem EmuELEC do GA36 (`/mnt/backup/PC/R36S/backup/ga36`):
   - as versões e configurações de cada emulador (o ini e os arquivos por jogo do PPSSPP, o emulador e o plugin de vídeo do N64, as opções dos cores do RetroArch, a prioridade dos processos);
   - as tabelas de clock e os governors.
@@ -41,7 +42,9 @@ Nenhuma. O comportamento pertence à `power-profiles` e à `core-tuning`.
 
 - `power-profiles`:
   - muda o requisito dos limites do hardware, porque os perfis passam a poder usar pontos de operação das tabelas validadas pela fábrica, e não só os do device tree mainline;
-  - um requisito novo traz o modo overclock e a linha dele na tela Energia.
+  - um requisito novo traz o modo overclock e a linha dele na tela Energia;
+  - um requisito novo traz o overclock por jogo.
+- `game-launcher`: as Configurações do jogo ganham a linha Overclock (requisito "Menu do jogo").
 - `core-tuning`:
   - o requisito das frequências do GA36 deixa de proibir clocks acima de 1200 MHz: 1344 MHz passa a valer só no modo overclock;
   - um requisito novo torna as configurações de emulador da fábrica candidatas ao portão do A/B, com a imagem conferida e adoção por jogo permitida.
@@ -53,7 +56,7 @@ Nenhuma. O comportamento pertence à `power-profiles` e à `core-tuning`.
   - um ponto novo de CPU a 1344 MHz no device tree do GA36, com a tensão e a faixa do regulador conferidas;
   - builds do kernel dos dois consoles.
 - **`lume-power` e `lume-powerctl`:** uma chave de overclock no `power.conf` e no `power.state` (a mesma gramática do `charge` e do `shutdown`), e perfis de jogo cujas faixas só alcançam os pontos novos com a chave ligada.
-- **`lume-core`:** `powerconf` e `powerstate` (um ajuste novo). **`lume-ui`:** a linha nova na tela Energia e os textos em en, pt e es; a atualização do protótipo com o teste de régua.
+- **`lume-core`:** `powerconf` e `powerstate` (um ajuste novo). **`lume-ui`:** a linha nova na tela Energia e a linha Overclock nas Configurações do jogo, com os textos em en, pt e es; a atualização do protótipo com o teste de régua.
 - **Configuração dos emuladores:**
   - `aports/lume-games` (o ini de fábrica e os arquivos por jogo do PPSSPP, o runner);
   - `aports/lume-retroarch-cfg` (opções dos cores);

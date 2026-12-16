@@ -87,6 +87,15 @@ Os códigos da lista não são nomes de jogo e não vêm do conjunto de teste pr
 
 O pacote de teste `ppsspp-standalone-next` vai para `/run/ppsspp-builds/next/` com os assets e o SDL3 dele, e o `ppsspp_bench --builds` alterna as versões. O 2.0 só entra na imagem, no lugar do 1.20.4, se ganhar nos três jogos sem perder a imagem, os controles e o save state do Lume. Isso exige portar a persona do `lume-input` e o patch 0002 para o SDL3, já feito no pacote de teste.
 
+### D7. Overclock por jogo
+
+Pedido do usuário em 2026-12-15. Ele decidiu ter os dois: a linha da Energia e a do jogo.
+- **Formato:** a linha `overclock_game <chave> on|off` no `power.conf` do cartão. A `<chave>` é a `power::game_key` da ROM (D18 da `game-governor`), nunca o nome. O nome da linha é próprio porque o `pw_rec overclock` do serviço não separa uma linha `overclock <chave>` da linha global. "Padrão" é a ausência da linha: escolher Padrão apaga a linha do jogo pelo `PowerConf`.
+- **Serviço:** o `lume-run` já manda a chave no evento `game` (`PW_GAMEKEY`). No `pw_resolve` do cenário jogo, o `lume-power` usa a linha do jogo quando ela existe e, senão, a global. Fora do cenário jogo, nada muda: o launcher e o menu ficam no teto mainline. A linha de log do perfil diz de onde veio a escolha (`overclock game on|off` ou `overclock global on|off`).
+- **Tela:** a linha Overclock fica nas Configurações do jogo, depois de Emulador, Aspecto e Shader. Ela aparece com qualquer emulador, também nos standalone como o PPSSPP, e só quando o `power.state` publica `overclock_points`. Grava pelo `PowerConf::set` e manda `reload`, como a linha da Energia, sem confirmação.
+
+**Alternativa recusada:** um perfil inteiro por jogo (`game <chave> <perfil>`) com as faixas de overclock. O usuário teria de escolher um perfil, e o perfil e o modo são coisas separadas.
+
 ## Riscos e compromissos
 
 - **[GPU a 520 MHz trava o R36S]** (um piso de GPU já causou "failed to get ack on domain 'gpu'" nos boots 311 e 312) → o ponto entra só no teto, nunca como piso; teste de 30 min num jogo limitado pela GPU, com o modo ligado, antes do merge; se travar, o ponto sai e o modo fica sem efeito no R36S.

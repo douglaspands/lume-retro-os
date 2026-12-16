@@ -40,3 +40,18 @@ A tela Energia das Configurações MUST ter uma linha "Overclock" (en "Overclock
 #### Scenario: Desligar o overclock
 - **WHEN** o usuário desliga a linha "Overclock" e abre um jogo
 - **THEN** o jogo roda só com os pontos da tabela mainline, sem reiniciar o console
+
+### Requirement: Overclock por jogo
+Cada jogo MUST poder escolher o modo overclock para si: Padrão (segue a linha da tela Energia), Ligado ou Desligado. A escolha do jogo MUST valer acima da linha da Energia, só enquanto aquele jogo roda. Ela MUST ser gravada no arquivo de ajustes do cartão pela chave do jogo, nunca pelo nome dele, e Padrão MUST NOT deixar linha do jogo no arquivo.
+
+#### Scenario: Jogo ligado com a Energia desligada
+- **WHEN** o modo overclock está desligado na tela Energia, um jogo tem Overclock Ligado e o usuário abre esse jogo
+- **THEN** esse jogo pode usar os pontos da fábrica, e outro jogo aberto depois, no Padrão, fica na tabela mainline
+
+#### Scenario: Jogo desligado com a Energia ligada
+- **WHEN** o modo overclock está ligado na tela Energia e um jogo tem Overclock Desligado
+- **THEN** esse jogo roda só com os pontos da tabela mainline
+
+#### Scenario: Voltar ao Padrão
+- **WHEN** o usuário escolhe Padrão na linha Overclock de um jogo
+- **THEN** a linha daquele jogo sai do arquivo de ajustes e o jogo segue a linha da tela Energia
