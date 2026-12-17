@@ -234,7 +234,8 @@ def test_ppsspp_aport():
     for key in ("depends", "makedepends", "depends_dev", "checkdepends"):
         value = re.search(rf'^{key}="([^"]*)"$', text, re.M)
         assert value is None or "ffmpeg" not in value.group(1), key
-    assert re.search(r'^makedepends="[^"]*\bsdl2-dev\b[^"]*\bzlib-dev\b', text, re.M)
+    assert re.search(r'^makedepends="[^"]*\bsdl2-compat-dev\b[^"]*\bzlib-dev\b', text, re.M)
+    assert not re.search(r"\bsdl2-dev\b", text.split('sha512sums="', 1)[0].split("source=", 1)[0])
     for t in ("vm", "r36s", "ga36"):
         assert PPSSPP in local_aports(get_target(t))
     # one sha512 per source, in the source order: the release tarball (it carries the git
