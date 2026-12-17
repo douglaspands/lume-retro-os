@@ -799,10 +799,18 @@ um port e tudo em `PortMaster/` ficam de fora, e o `PortMaster.sh` aparece como 
 jeito de abrir o app). Teste: `ports_scan_only_the_top_folder` em `lume/lume-index/tests/scan.rs`.
 
 **Pacotes na imagem** (`rootfs/packages.txt`, slot `runtime`): `bash`, `python3`, `sdl2_ttf`,
-`sdl2_image`, `sdl2_mixer` e `sdl2_gfx` (todos existem no Alpine 3.24; o `sdl2` do Alpine 3.24 é o
-`sdl2-compat` sobre o SDL3, que o `love` já traz). Instalados, somam cerca de 52 MiB sobre o que
-o `love` já puxa (a maior parte é o `python3`), antes da compressão do squashfs; o limite da
-soma dos slots por console continua 448 MiB e é conferido no build.
+`sdl2_image`, `sdl2_mixer` e `sdl2_gfx` (todos existem no Alpine 3.24). Instalados, somam cerca de
+52 MiB sobre o que o `love` já puxa (a maior parte é o `python3`), antes da compressão do
+squashfs; o limite da soma dos slots por console continua 448 MiB e é conferido no build.
+
+**O SDL do sistema** (change `sdl3-runtime`, design D2 e D3): o `sdl3` 3.4.10 e o `sdl2-compat`
+2.32.68 do Alpine 3.24, os dois listados no `rootfs/packages.txt` e no slot `runtime`. A
+`libSDL2-2.0.so.0` que o launcher, o `love`, o PPSSPP e o PySDL2 do PortMaster carregam é a do
+`sdl2-compat`, que repassa tudo para a `libSDL3.so.0`; os `sdl2_ttf`, `sdl2_image`, `sdl2_mixer` e
+`sdl2_gfx` rodam sobre ele. No Alpine 3.24 o pacote `sdl2` ainda é o SDL2 original (2.32.10), um
+outro provedor da `libSDL2-2.0.so.0`: por isso o `sdl2-compat` é nomeado na lista, e o build falha
+se o manifesto da imagem trouxer o pacote `sdl2` (`rootfs.check_manifest`, depois da etapa do
+rootfs).
 
 ## Adicionar um emulador pelo cartão (runner)
 

@@ -41,10 +41,11 @@ BINARIES = ("lume-run", "lume-ui", "lume-index", "lume-menu")
 GUEST_PREBUILT = "/lume-prebuilt"   # where the abuild container sees the binaries
 PREBUILT_ENV = "LUME_PREBUILT"      # read by aports/lume-launcher/APKBUILD
 WORKSPACE_GUEST = "/aports/lume/lume-launcher/stage/lume"
-SYSROOT_PACKAGES = ("musl-dev", "gcc", "sdl2-dev")
+# sdl2-compat-dev: the SDL2 API over SDL3 (sdl3-runtime D1), never the original sdl2-dev
+SYSROOT_PACKAGES = ("musl-dev", "gcc", "sdl2-compat-dev")
 # what the packaging (abuild -d, in the arch container) needs: the fonts it installs and
-# sdl2, against which abuild traces the so: dependency of lume-ui
-PACKAGE_DEPS = ("sdl2", "font-roboto")
+# sdl2-compat, against which abuild traces the so: dependency of lume-ui
+PACKAGE_DEPS = ("sdl2-compat", "font-roboto")
 PACKAGE_DEPS_STEP = f"apk add -q {' '.join(PACKAGE_DEPS)}\n"
 
 

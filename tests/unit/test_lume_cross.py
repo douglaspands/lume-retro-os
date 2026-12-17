@@ -39,8 +39,9 @@ def test_script_uses_the_alpine_toolchain_of_the_target(arch):
     # the sysroot without emulation, with the local repository key
     assert "--initdb" in s and "--no-scripts" in s and "--arch $A" in s
     assert "lume.rsa.pub $S/etc/apk/keys/" in s
-    for p in ("musl-dev", "gcc", "sdl2-dev"):
+    for p in ("musl-dev", "gcc", "sdl2-compat-dev"):
         assert p in s
+    assert " sdl2-dev" not in s
     # clang drives the GNU ld of binutils-<arch>, against the sysroot
     assert '--target=$T --sysroot=$S --ld-path=/usr/bin/$T-ld' in s
     assert f"export CARGO_TARGET_{var}_LINKER=lume-cc" in s
@@ -82,7 +83,7 @@ def test_build_mode_enters_the_inputs(monkeypatch):
 
 def test_packaging_installs_only_what_it_needs(monkeypatch):
     s = packages._package_script("armv7", "lume-launcher", "c" * 40)
-    assert "apk add -q sdl2 font-roboto\n" in s
+    assert "apk add -q sdl2-compat font-roboto\n" in s
     assert "abuild -F -d -P /repodest" in s and "abuild -F -r" not in s
     assert "ABUILD_LAST_COMMIT=" + "c" * 40 in s
     # the prebuilt makedepends of the APKBUILD are installed by the script
