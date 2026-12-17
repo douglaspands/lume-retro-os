@@ -1,7 +1,8 @@
 """Update a console over the USB cable: `lume push [--build <timestamp>]` (usb-device-access D6).
 
-The console must be on with the cable on its OTG port. Steps, all through ssh to
-root@10.55.0.1 (root has no password on the USB cable, D4):
+The console must be on with the cable on its OTG port. Steps, all through ssh to root at
+the console's cable address (its own /30 of 10.55.0.0/16, found by cable_host; root has no
+password on the USB cable, D4):
 
 1. read the console: VERSION, board, battery, free space on ROMS and BOOT, the size of the
    *.old/*.new left by an earlier push, BOOT used (df) against what its files take (du),
@@ -52,6 +53,7 @@ There is no rsync on the console: each file goes as `cat > file` over ssh.
 from __future__ import annotations
 
 import hashlib
+import re
 import shlex
 import subprocess
 import sys
@@ -65,7 +67,13 @@ from lume_tool.archive import images_dir, objects_dir
 from lume_tool.paths import cache_dir, ensure_dir
 from lume_tool.targets import IMAGES
 
-CONSOLE_ADDR = "10.55.0.1"       # the console on the USB network (D5)
+# The console on the USB network (D5) before 2026-12-17, when every console took this
+# address; now the default only when no cable network is up (an old build answers here).
+CONSOLE_ADDR = "10.55.0.1"
+# Since 2026-12-17 every console takes its own /30 of 10.55.0.0/16 from its serial number
+# (usb-gadget net_addrs) and hands the PC the .2 of it: the PC's addresses tell the consoles.
+CABLE_PC_ADDR = re.compile(r"\binet (10\.55\.(\d{1,3})\.(\d{1,3}))/30\b")
+IDENTIFY_TIMEOUT = 8             # seconds to ask one console on a cable which one it is
 PROBE_TIMEOUT = 10               # seconds for one "does the console answer?" ssh probe
 STAGING = "/storage/.lume-push"
 MIN_BATTERY = 20
@@ -133,6 +141,63 @@ def console_refusal(name: str, wanted: str | None) -> str | None:
                          f"not be the {wanted.upper()}")
 
 
+def cable_addresses(ip_output: str | None = None) -> list[str]:
+    """The consoles on the PC's USB cables: for every PC address 10.55.x.y/30 that is the .2
+    of a /30 (handed out by a console's udhcpd), the .1 of it. `ip_output` is
+    `ip -4 -o addr show` (read here when None)."""
+    if ip_output is None:
+        try:
+            r = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True,
+                               text=True, timeout=5)
+            ip_output = r.stdout if r.returncode == 0 else ""
+        except (OSError, subprocess.TimeoutExpired):
+            ip_output = ""
+    found: list[str] = []
+    for m in CABLE_PC_ADDR.finditer(ip_output):
+        x, y = int(m.group(2)), int(m.group(3))
+        addr = f"10.55.{x}.{y - 1}"
+        if x <= 255 and y % 4 == 2 and addr not in found:
+            found.append(addr)
+    return found
+
+
+def identify_at(host: str) -> str:
+    """ga36, r36s, vm or "" for the console at `host` (bounded: a dead one says "")."""
+    try:
+        r = subprocess.run([*Remote(host).plain_base, IDENTIFY], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=IDENTIFY_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return ""
+    if r.returncode != 0:
+        return ""
+    lines = r.stdout.splitlines() + ["", ""]
+    if lines[0].strip() == "vm":
+        return "vm"
+    return console_name(lines[0], lines[1])
+
+
+def cable_host(console: str | None = None, addresses: list[str] | None = None,
+               identify: Callable[[str], str] = identify_at) -> str:
+    """The address of the console to talk to when --host is not given: the only console on
+    the cables, or the only one of model `console` among several; CONSOLE_ADDR when no
+    cable network is up. Several candidates: PushError listing them (choose with --host)."""
+    addrs = cable_addresses() if addresses is None else addresses
+    if not addrs:
+        return CONSOLE_ADDR
+    if len(addrs) == 1:
+        return addrs[0]
+    names = {a: identify(a) for a in addrs}
+    match = [a for a in addrs if names[a] == console] if console else addrs
+    if len(match) == 1:
+        return match[0]
+    listing = ", ".join(f"{a} ({names[a].upper() or '?'})" for a in addrs)
+    if console and not match:
+        raise PushError(f"no {console.upper()} among the consoles on the cables: {listing}")
+    what = f"{len(match)} {console.upper()} consoles" if console else f"{len(match)} consoles"
+    raise PushError(f"{what} on the cables: {listing}; choose one with --host <address>"
+                    + ("" if console else " or --console ga36|r36s"))
+
+
 def running_files(board: str) -> tuple[str, ...]:
     """BOOT files the running console keeps open by a loop device until it powers off: they
     are swapped through <name>.old and their old size stays taken until the next push."""
@@ -178,6 +243,17 @@ class Remote:
         # argv as plain_base when LUME_SSH_MUX=0
         mux = sshmux.options(addr, port)
         self.base = [*self.plain_base[:-1], *mux, self.plain_base[-1]]
+
+    # the model to look for on the cables when the console comes back at another address
+    # (main_push sets it when it found the console itself, without --host): the first boot
+    # of a build with per-console addresses leaves 10.55.0.1 for the console's own /30
+    follow_console: str | None = None
+
+    def retarget(self, host: str) -> None:
+        """Talk to `host` from now on (the console came back at another cable address)."""
+        follow = self.follow_console
+        self.__init__(host)
+        self.follow_console = follow
 
     def drop_channel(self) -> None:
         """Close the shared master (the console is about to restart or changed)."""
@@ -779,6 +855,22 @@ def _drop_channel(remote) -> None:
         drop()
 
 
+def _back(remote) -> bool:
+    """The console answers again: at its address, or (when main_push found it on the cables)
+    as the same model at another cable address, which `remote` then follows."""
+    if remote.answers():
+        return True
+    want = getattr(remote, "follow_console", None)
+    if not want:
+        return False
+    for addr in cable_addresses():
+        if addr != remote.host and identify_at(addr) == want:
+            remote.retarget(addr)
+            print(f"note: the {want.upper()} came back at {addr}", file=sys.stderr)
+            return True
+    return False
+
+
 def verify_boot(remote, build: str, old_boot_n: str | None, sleep=time.sleep,
                 now=time.monotonic, checks: list[AfterBootCheck] | None = None
                 ) -> BootState:
@@ -794,7 +886,7 @@ def verify_boot(remote, build: str, old_boot_n: str | None, sleep=time.sleep,
         raise PushError(f"the console still answers {GONE_TIMEOUT}s after the reboot "
                         "(last step confirmed: reboot sent)")
     if not wait_for_console(host, BACK_TIMEOUT, POLL_INTERVAL, sleep, now,
-                            probe=remote.answers):
+                            probe=lambda: _back(remote)):
         raise PushError(f"the console did not come back over the cable within "
                         f"{BACK_TIMEOUT}s (last step confirmed: the console went away for "
                         "the reboot)")
@@ -1042,7 +1134,10 @@ def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
 def main_push(build: str, yes: bool, wait: bool = True, console: str | None = None,
               dry_run: bool = False, host: str | None = None) -> int:
     try:
-        return push(build, Remote(host or CONSOLE_ADDR), yes, wait=wait, console_wanted=console, dry_run=dry_run)
+        remote = Remote(host or cable_host(console))
+        if host is None:
+            remote.follow_console = console or identify_at(remote.host) or None
+        return push(build, remote, yes, wait=wait, console_wanted=console, dry_run=dry_run)
     except PushError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

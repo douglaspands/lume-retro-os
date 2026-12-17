@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 
 from lume_tool.dev import DevError, run_capture, ssh_argv
-from lume_tool.push import CONSOLE_ADDR
+from lume_tool.push import PushError, cable_host
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INI = "/storage/saves/psp/ppsspp/PSP/SYSTEM/ppsspp.ini"
@@ -348,8 +348,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--shots", type=int, default=0,
                     help="screen captures after each run, to check the picture (read, then delete)")
     ap.add_argument("--shot-every", type=float, default=5, help="seconds between the captures")
-    ap.add_argument("--host", default=CONSOLE_ADDR)
+    ap.add_argument("--host", default=None,
+                    help="console address (default: the console on the USB cables)")
+    ap.add_argument("--console", choices=("ga36", "r36s"),
+                    help="with several consoles on the cables, the one to use")
     args = ap.parse_args(argv)
+    if args.host is None:
+        try:
+            args.host = cable_host(args.console)
+        except PushError as e:
+            ap.error(str(e))
     try:
         extra = parse_sets(args.set)
     except ValueError as e:

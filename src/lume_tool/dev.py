@@ -65,7 +65,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lume_tool import clock, sshmux
-from lume_tool.push import (CONSOLE_ADDR, PushError, Remote, console_refusal,
+from lume_tool.push import (CONSOLE_ADDR, PushError, Remote, cable_host, console_refusal,
                         identify_console)
 
 HOLD_MS = 80
@@ -684,8 +684,10 @@ def which_console(host: str, wanted: str | None) -> str:
 
 
 def main_dev(args) -> int:
-    host = args.host or CONSOLE_ADDR
     try:
+        # the console on the cables (one /30 each since 2026-12-17), by --console when
+        # several are plugged in; CONSOLE_ADDR when no cable network is up yet
+        host = args.host or cable_host(getattr(args, "console", None))
         if args.dev_command == "wait":
             return cmd_wait(host, args.timeout)
         if args.dev_command == "run":      # identifies the console itself, after loading

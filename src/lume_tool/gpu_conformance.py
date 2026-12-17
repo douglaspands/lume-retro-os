@@ -559,9 +559,9 @@ def compare_runs(base_dir: Path, run_dir_: Path, mesa_fails: dict[str, str] | No
 
 
 def _remote(host: str | None):
-    from lume_tool.push import CONSOLE_ADDR, Remote
+    from lume_tool.push import Remote, cable_host
 
-    return Remote(host or CONSOLE_ADDR)
+    return Remote(host or cable_host())
 
 
 def check_console(remote, board: str) -> None:

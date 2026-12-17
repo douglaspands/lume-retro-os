@@ -208,8 +208,8 @@ rm -f "$W/udc/musb-hdrc.2.auto/state"
 mkdir -p "$W/net/usb0"
 echo 0 > "$W/net/usb0/carrier"
 # the lines dropbear 2026.91 writes (seen in Alpine with dropbear -B and an empty root password)
-printf '%s\n' "[201] Nov 13 19:00:00 Auth succeeded with blank password for 'root' from 10.55.0.2:40000" \
-	"[202] Nov 13 19:00:05 Exit before auth from <10.55.0.2:40002>: (user 'game', 1 fails): Max auth tries reached - user 'game'" > "$W/db.lines"
+printf '%s\n' "[201] Nov 13 19:00:00 Auth succeeded with blank password for 'root' from 10.55.26.142:40000" \
+	"[202] Nov 13 19:00:05 Exit before auth from <10.55.26.142:40002>: (user 'game', 1 fails): Max auth tries reached - user 'game'" > "$W/db.lines"
 rm -f "$EV"; : > "$LOG"
 $GADGET_SH run > "$W/run.out" 2>&1 &
 RUN=$!
@@ -218,12 +218,12 @@ check "net: the interface is set up when the gadget is bound" 'grep -qx "ip link
 check "net: nothing served while the PC has not brought the link up" '! grep -q "^udhcpd\|^dropbear " "$LOG"'
 echo 1 > "$W/net/usb0/carrier"
 sleep 0.8
-check "net: 10.55.0.1/30 on the interface when the link comes up" 'grep -qx "ip addr replace 10.55.0.1/30 dev usb0" "$LOG"'
+check "net: 10.55.26.141/30 on the interface when the link comes up" 'grep -qx "ip addr replace 10.55.26.141/30 dev usb0" "$LOG"'
 C="$W/udhcpd.conf.seen"
-check "net: udhcpd hands out 10.55.0.2 only" 'grep -qx "start 10.55.0.2" $C && grep -qx "end 10.55.0.2" $C && grep -qx "max_leases 1" $C && grep -qx "interface usb0" $C && grep -qx "option subnet 255.255.255.252" $C'
+check "net: udhcpd hands out 10.55.26.142 only" 'grep -qx "start 10.55.26.142" $C && grep -qx "end 10.55.26.142" $C && grep -qx "max_leases 1" $C && grep -qx "interface usb0" $C && grep -qx "option subnet 255.255.255.252" $C'
 check "net: no router and no DNS for the PC" '! grep -v "^#" $C | grep -qiE "router|dns|domain"'
-check "ssh: root with no password, host key made in RAM, no forwarding, on 10.55.0.1 only" 'grep -qx "dropbear -F -E -R -B -j -k -p 10.55.0.1:22" "$LOG"'
-check "ssh: events for the network and both logins" 'grep -q " usb OK network: up on usb0 (console 10.55.0.1, PC 10.55.0.2)$" $EV && grep -q " usb OK ssh: login accepted: with blank password for .root. from 10.55.0.2:40000$" $EV && grep -q " usb FAIL ssh: login refused: from <10.55.0.2:40002>: (user .game., 1 fails)" $EV'
+check "ssh: root with no password, host key made in RAM, no forwarding, on 10.55.26.141 only" 'grep -qx "dropbear -F -E -R -B -j -k -p 10.55.26.141:22" "$LOG"'
+check "ssh: events for the network and both logins" 'grep -q " usb OK network: up on usb0 (console 10.55.26.141, PC 10.55.26.142)$" $EV && grep -q " usb OK ssh: login accepted: with blank password for .root. from 10.55.26.142:40000$" $EV && grep -q " usb FAIL ssh: login refused: from <10.55.26.142:40002>: (user .game., 1 fails)" $EV'
 db=$(cat "$W/run/dropbear.pid"); dh=$(cat "$W/run/udhcpd.pid")
 echo 0 > "$W/net/usb0/carrier"
 sleep 0.8
@@ -236,6 +236,21 @@ check "ssh: a new link starts udhcpd and dropbear again" 'grep -q "^udhcpd " "$L
 kill -TERM $RUN; wait $RUN
 check "run: TERM with the link up stops everything" '[ ! -e "$G" ] && [ ! -e "$W/run/udhcpd.pid" ]'
 
+### one /30 per console, from its serial number (2026-12-17): another serial, another
+### network, so several consoles can be on the PC's cables at the same time
+echo "  0123456789abcdef " > "$W/soc0/serial_number"
+echo 0 > "$W/net/usb0/carrier"
+rm -f "$EV"; : > "$LOG"
+$GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+sleep 0.6
+echo 1 > "$W/net/usb0/carrier"
+sleep 0.8
+check "net: another serial takes another /30 (10.55.0.201, PC .202), ssh on it" 'grep -qx "ip addr replace 10.55.0.201/30 dev usb0" "$LOG" && grep -qx "start 10.55.0.202" "$W/udhcpd.conf.seen" && grep -qx "dropbear -F -E -R -B -j -k -p 10.55.0.201:22" "$LOG"'
+kill -TERM $RUN; wait $RUN
+echo 0 > "$W/net/usb0/carrier"
+echo "  c3d9b8674f4b94f6 " > "$W/soc0/serial_number"
+
 ### task 9.6: the network follows the UDC state, not VBUS (GA36 J1: VBUS 0 for ~5 s with the cable in)
 mkdir -p "$W/power/axp20x-usb"
 echo USB > "$W/power/axp20x-usb/type"
@@ -246,7 +261,7 @@ rm -f "$EV"; : > "$LOG"
 POWER_CLASS="$W/power" $GADGET_SH run > "$W/run.out" 2>&1 &
 RUN=$!
 sleep 1
-check "vbus: UDC configured brings the network up" 'grep -qx "ip addr replace 10.55.0.1/30 dev usb0" "$LOG"'
+check "vbus: UDC configured brings the network up" 'grep -qx "ip addr replace 10.55.26.141/30 dev usb0" "$LOG"'
 : > "$LOG"
 echo 0 > "$W/power/axp20x-usb/online"
 echo 0 > "$W/net/usb0/carrier"
@@ -262,7 +277,7 @@ check "udc: leaving configured takes the network down" 'grep -qx "ip addr flush 
 : > "$LOG"
 echo configured > "$W/udc/musb-hdrc.2.auto/state"
 sleep 0.8
-check "udc: back to configured brings the network up again, even with the carrier at 0" 'grep -qx "ip link set usb0 up" "$LOG" && grep -qx "ip addr replace 10.55.0.1/30 dev usb0" "$LOG" && grep -q "^udhcpd " "$LOG" && grep -q "^dropbear " "$LOG"'
+check "udc: back to configured brings the network up again, even with the carrier at 0" 'grep -qx "ip link set usb0 up" "$LOG" && grep -qx "ip addr replace 10.55.26.141/30 dev usb0" "$LOG" && grep -q "^udhcpd " "$LOG" && grep -q "^dropbear " "$LOG"'
 kill -TERM $RUN; wait $RUN
 rm -f "$W/udc/musb-hdrc.2.auto/state"
 
@@ -306,8 +321,8 @@ until_cs 200 'grep -q " usb OK network: down on usb0$" "$EV"'
 check "udc gone: the carrier decides again (network down)" 'grep -q " usb OK network: down on usb0$" "$EV"'
 : > "$LOG"
 mv "$W/udc-away" "$W/udc/musb-hdrc.3.auto"
-until_cs 200 'grep -q "ip addr replace 10.55.0.1/30 dev usb0" "$LOG"'
-check "udc back under a new name: found again, its configured state brings the network up" 'grep -qx "ip addr replace 10.55.0.1/30 dev usb0" "$LOG"'
+until_cs 200 'grep -q "ip addr replace 10.55.26.141/30 dev usb0" "$LOG"'
+check "udc back under a new name: found again, its configured state brings the network up" 'grep -qx "ip addr replace 10.55.26.141/30 dev usb0" "$LOG"'
 kill -TERM $RUN; wait $RUN
 rm -rf "$W/udc/"*; mkdir -p "$W/udc/musb-hdrc.2.auto"
 

@@ -636,10 +636,10 @@ def main_gpu(args: argparse.Namespace) -> int:
 
         return main_conformance(args)
     if args.gpu_command == "corpus" and args.corpus_command == "layer-install":
-        from lume_tool.push import CONSOLE_ADDR, Remote
+        from lume_tool.push import Remote, cable_host
 
         try:
-            v = layer_install(Remote(args.host or CONSOLE_ADDR), remove=args.remove)
+            v = layer_install(Remote(args.host or cable_host()), remove=args.remove)
         except CorpusError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1

@@ -233,11 +233,14 @@ como "Lume GA36" ou "Lume R36S" e oferece duas coisas:
 
 - **Arquivos (MTP):** a `ROMS` (jogos, BIOS, saves, `logs/`, `system/`) aparece no
   gerenciador de arquivos do PC, com o RetroArch rodando. A `BOOT` não aparece.
-- **Rede USB e root:** o PC recebe `10.55.0.2` por DHCP, sem rota nem DNS (a internet do PC
-  não muda), e o console fica em `10.55.0.1`. O root entra **sem senha**:
+- **Rede USB e root:** cada console tem a sua rede no cabo, um /30 de `10.55.0.0/16` tirado
+  do número de série dele, e vários consoles podem ficar no PC ao mesmo tempo. O PC recebe o
+  `.2` por DHCP, sem rota nem DNS (a internet do PC não muda), e o console fica no `.1`
+  (`ip -br addr | grep 10.55` mostra o `.2`; ex.: PC `10.55.8.214`, console `10.55.8.213`).
+  O root entra **sem senha**:
 
   ```sh
-  ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@10.55.0.1
+  ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@<endereço do console>
   ```
 
   As duas opções evitam o aviso de chave trocada, porque o console gera uma chave de host

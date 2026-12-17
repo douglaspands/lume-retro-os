@@ -27,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-from lume_tool.push import CONSOLE_ADDR
+from lume_tool.push import PushError, cable_host
 
 FIELDS = ("time", "uptime_s", "status", "capacity", "voltage_mv", "current_ma", "charge_mah",
           "charge_full_mah", "boot", "answered")
@@ -139,14 +139,20 @@ def watch(out: Path, host: str, interval: float, after: float, misses: int) -> d
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--host", default=CONSOLE_ADDR)
+    ap.add_argument("--host", default=None, help="default: the console on the USB cables")
+    ap.add_argument("--console", choices=("ga36", "r36s"),
+                    help="with several consoles on the cables, the one to watch")
     ap.add_argument("--interval", type=float, default=30.0)
     ap.add_argument("--after", type=float, default=900.0,
                     help="seconds to keep asking after the console went away (P-122)")
     ap.add_argument("--misses", type=int, default=3,
                     help="readings without answer before the console counts as gone")
     a = ap.parse_args(argv)
-    s = watch(a.out, a.host, a.interval, a.after, a.misses)
+    try:
+        host = a.host or cable_host(a.console)
+    except PushError as e:
+        ap.error(str(e))
+    s = watch(a.out, host, a.interval, a.after, a.misses)
     print(json.dumps(s, indent=1))
     return 0
 

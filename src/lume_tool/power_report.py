@@ -307,10 +307,10 @@ def render_csv(rows: list[dict]) -> str:
 
 def main_power_report(since: int | None, console: str | None, host: str | None,
                       from_dir: Path | None, out_dir: Path | None = None) -> int:
-    from lume_tool.push import CONSOLE_ADDR
+    from lume_tool.push import cable_host
 
     try:
-        src = load_dir(from_dir) if from_dir else load_cable(host or CONSOLE_ADDR, console)
+        src = load_dir(from_dir) if from_dir else load_cable(host or cable_host(console), console)
     except ReportError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -619,6 +619,65 @@ def test_ssh_needs_no_key_and_leaves_known_hosts_alone():
     assert "-i" not in base
 
 
+# --- one /30 per console on the cables (2026-12-17) ------------------------------------------
+
+IP_TWO_CABLES = """\
+1: lo    inet 127.0.0.1/8 scope host lo
+2: enp7s0    inet 192.168.0.15/24 brd 192.168.0.255 scope global enp7s0
+5: enp2s0f0u5i1    inet 10.55.237.18/30 brd 10.55.237.19 scope global dynamic enp2s0f0u5i1
+6: enp9s0f4u1u1i1    inet 10.55.8.214/30 brd 10.55.8.215 scope global dynamic enp9s0f4u1u1i1
+7: vpn0    inet 10.55.9.9/24 scope global vpn0
+"""
+
+
+def test_the_consoles_are_the_dot_1_of_the_pc_cable_networks():
+    # only the .2 of a /30 of 10.55.0.0/16 is a cable (a /24 on 10.55 is something else)
+    assert push.cable_addresses(IP_TWO_CABLES) == ["10.55.237.17", "10.55.8.213"]
+    assert push.cable_addresses("") == []
+
+
+def test_one_console_on_the_cables_is_used_without_asking_it():
+    asked = []
+    host = push.cable_host(None, ["10.55.8.213"], identify=lambda a: asked.append(a) or "ga36")
+    assert host == "10.55.8.213" and asked == []
+
+
+def test_no_cable_network_falls_back_to_the_old_address():
+    assert push.cable_host("r36s", []) == push.CONSOLE_ADDR
+
+
+def test_several_consoles_are_told_apart_by_the_console_option():
+    names = {"10.55.237.17": "r36s", "10.55.8.213": "ga36", "10.55.0.201": "ga36"}
+    addrs = list(names)
+    assert push.cable_host("r36s", addrs, identify=names.get) == "10.55.237.17"
+    with pytest.raises(push.PushError, match=r"2 GA36 consoles on the cables: .*--host"):
+        push.cable_host("ga36", addrs, identify=names.get)
+    with pytest.raises(push.PushError, match=r"3 consoles on the cables: .*--console"):
+        push.cable_host(None, addrs, identify=names.get)
+    with pytest.raises(push.PushError, match="no VM among"):
+        push.cable_host("vm", addrs, identify=names.get)
+
+
+def test_after_the_reboot_the_push_follows_the_console_to_its_new_address(monkeypatch):
+    # the first boot of a build with per-console addresses leaves 10.55.0.1
+    class R:
+        host, follow_console = "10.55.0.1", "r36s"
+
+        def answers(self):
+            return False
+
+        def retarget(self, addr):
+            self.host = addr
+
+    monkeypatch.setattr(push, "cable_addresses", lambda: ["10.55.237.17"])
+    monkeypatch.setattr(push, "identify_at", lambda a: "r36s")
+    r = R()
+    assert push._back(r) and r.host == "10.55.237.17"
+    r2 = R()
+    r2.follow_console = None                        # --host given: never follows
+    assert not push._back(r2) and r2.host == "10.55.0.1"
+
+
 def test_a_build_without_the_boot_list_is_refused(build, tmp_path):
     (build / "boot-files.sha256").unlink()
     with pytest.raises(push.PushError, match="rebuild it"):

@@ -405,7 +405,7 @@ def main_dynarec(args) -> int:
             console = args.console
             inp = load_dir(args.from_dir)
         else:
-            host = args.host or dev.CONSOLE_ADDR
+            host = args.host or dev.cable_host(args.console)
             console = dev.which_console(host, args.console)
             if console not in ARCH_OF_CONSOLE:
                 print(f"error: no recompiler table for console '{console}'", file=sys.stderr)

@@ -546,8 +546,9 @@ linha) e entrar como `root` sem o código.
 
 ### Pelo cabo USB: scp, sftp e rsync
 
-Com o cabo USB ligado, o console responde em **`10.55.0.1`** (o PC recebe `10.55.0.2`) e o root
-entra sem senha. Os jogos ficam em `/storage` (a partição `ROMS`). O console traz o servidor
+Com o cabo USB ligado, o console responde no `.1` da rede do cabo dele, um /30 de `10.55.0.0/16`
+próprio de cada aparelho (o PC recebe o `.2`: `ip -br addr | grep 10.55` mostra; nos exemplos
+abaixo, troque `10.55.0.1` pelo endereço do seu console) e o root entra sem senha. Os jogos ficam em `/storage` (a partição `ROMS`). O console traz o servidor
 sftp e o `rsync`; nada deles roda sem o cabo (só existem durante uma sessão SSH).
 
 - **scp** (sem a opção `-O`; o `scp` moderno já usa sftp):

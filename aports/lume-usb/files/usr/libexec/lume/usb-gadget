@@ -15,10 +15,11 @@
 # the ID pin by itself; on the R36S the dwc2 role switch is device by default, so run sets
 # host while the PHY reports USB-HOST=1 (ID low) and device otherwise.
 #
-# USB network (D5): when the PC brings the NCM link up, the console takes 10.55.0.1/30 and
-# udhcpd hands out 10.55.0.2 only, with no router and no DNS, so the PC keeps its own
-# route and DNS. Root over that network (D4): dropbear, root with no password, no
-# forwarding, listening on 10.55.0.1 only. Both stop when the link goes down.
+# USB network (D5): when the PC brings the NCM link up, the console takes the .1 of its own
+# /30 of 10.55.0.0/16 (from its serial number, see net_addrs) and udhcpd hands out the .2
+# only, with no router and no DNS, so the PC keeps its own route and DNS. Root over that
+# network (D4): dropbear, root with no password, no forwarding, listening on the console's
+# address only. Both stop when the link goes down.
 #
 # Every message also goes to the kernel log (KMSG), so the logd trace keeps it; port,
 # network and login changes are usb events of events.log (logs.sh).
@@ -61,9 +62,21 @@ RC_SERVICE=${RC_SERVICE:-rc-service}
 . "${USB_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${USB_LIBDIR:-/usr/libexec/lume}/logs.sh"
 
-# USB network (D5): a /30 with the console and the PC only
+# USB network (D5): a /30 with the console and the PC only, its own for every console
+# (2026-12-17, the user: "se plugar 3, 4 aparelhos, eles precisam conseguir gerar códigos
+# diferentes"; with one /30 for all, the PC routed everything to one of them). The /30 comes
+# from the serial number, as the MAC addresses do: 14 bits of its md5 pick one of the 16384
+# /30s of 10.55.0.0/16; the console is .1 of it and the PC .2. The PC finds the console as
+# the .1 of the network of its own address on that cable (lume_tool.push.cable_consoles).
 CONSOLE_ADDR=10.55.0.1
 PC_ADDR=10.55.0.2
+net_addrs() {  # serial
+	local h n
+	h=$(printf '%s' "$1" | md5sum | cut -c1-4)
+	n=$((0x$h & 16383))
+	CONSOLE_ADDR=10.55.$((n >> 6)).$(((n & 63) * 4 + 1))
+	PC_ADDR=10.55.$((n >> 6)).$(((n & 63) * 4 + 2))
+}
 NETMASK=255.255.255.252
 
 # USB IDs: Linux Foundation multifunction composite gadget (test IDs of the configfs
@@ -203,7 +216,7 @@ ssh_log() {
 }
 
 # Root over the USB network (D4, decided 2026-11-13): open, root with its empty password
-# (-B), on 10.55.0.1 only, no forwarding (-j -k). Only someone holding the console and a
+# (-B), on the console's cable address only, no forwarding (-j -k). Only someone holding the console and a
 # cable reaches it, and that person can take the card out anyway. The host key is made by
 # dropbear at the first login (-R) in /etc/dropbear, which is RAM: a new one every boot.
 ssh_start() {
@@ -368,6 +381,7 @@ cmd_start() {
 	[ -d "$GADGET" ] && cmd_stop >/dev/null
 	product=$(product_name)
 	serial=$(serial_number)
+	net_addrs "$serial"
 	$MOUNTPOINT -q "$CONFIGFS" || $MOUNT -t configfs none "$CONFIGFS" || return 1
 	build_gadget "$product" "$serial"
 	mkdir -p "$FFS_DIR" "$USB_RUN"

@@ -66,7 +66,9 @@ def test_root_logs_in_without_a_password_on_the_cable_only():
     # D4 (decided 2026-11-13): open root over ssh, on the USB network address only
     gadget = GADGET.read_text()
     assert '"$DROPBEAR" -F -E -R -B -j -k -p "$CONSOLE_ADDR:22"' in gadget
-    assert "CONSOLE_ADDR=10.55.0.1" in gadget
+    # one /30 per console, from its serial number (2026-12-17), set before the network
+    assert 'net_addrs "$serial"' in gadget
+    assert "CONSOLE_ADDR=10.55.$((n >> 6)).$(((n & 63) * 4 + 1))" in gadget
     assert "passwd -d root" in CONFIGURE
 
 

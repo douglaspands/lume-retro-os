@@ -628,7 +628,7 @@ def _plan_from_args(args, board: str) -> Plan:
 
 
 def main_precompile(args: argparse.Namespace, remote=None) -> int:
-    from lume_tool.push import CONSOLE_ADDR, PushError, Remote
+    from lume_tool.push import PushError, Remote, cable_host
 
     cmd = args.precompile_command
     try:
@@ -637,7 +637,7 @@ def main_precompile(args: argparse.Namespace, remote=None) -> int:
             print(f"{args.board}: {len(plan.gles)} GLES shaders, {len(plan.databases)} "
                   f"Fossilize databases, {len(plan.steps)} steps, {plan.total} units")
             return 0
-        remote = remote or Remote(args.host or CONSOLE_ADDR)
+        remote = remote or Remote(args.host or cable_host(getattr(args, "board", None)))
         if cmd == "install":
             v = install(remote, args.board)
             print(f"{REPLAY_PACKAGE} {v}: on the card ({DEVICE_DIR}), used only by "

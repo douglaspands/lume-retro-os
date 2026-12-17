@@ -190,7 +190,7 @@ def main_import(args, run=None) -> int:
     base = REPO_ROOT / "var" / "lume-gpu"
     games_path = args.games or base / "bench-games.toml"
     set_path, nav_path = base / "bench-set.toml", base / "bench-nav.toml"
-    host = args.host or dev.CONSOLE_ADDR
+    host = args.host or dev.cable_host(getattr(args, "console", None))
     try:
         if run is None:
             if dev.which_console(host, args.console) != args.console:

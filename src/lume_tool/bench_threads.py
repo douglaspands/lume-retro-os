@@ -350,7 +350,7 @@ def main_threads(args) -> int:
         print("error: --seconds must be positive", file=sys.stderr)
         return 2
     try:
-        host = args.host or dev.CONSOLE_ADDR
+        host = args.host or dev.cable_host(args.console)
         console = dev.which_console(host, args.console)
         text = dev.run_capture(host, sample_script(args.seconds, args.pid))
         samples = parse_samples(text)

@@ -19,6 +19,17 @@ def _own_jobs_learning(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _no_cable_networks_by_default(monkeypatch):
+    """The PC's USB cable networks (push.cable_addresses, `ip addr`) are never read by a
+    test: none are up, so the tools fall back to CONSOLE_ADDR, as the tests expect. The
+    tests of the discovery pass the `ip` output themselves."""
+    from lume_tool import push
+    real = push.cable_addresses
+    monkeypatch.setattr(push, "cable_addresses",
+                        lambda ip_output=None: [] if ip_output is None else real(ip_output))
+
+
+@pytest.fixture(autouse=True)
 def _no_repo_resign_by_default(monkeypatch):
     """The one-time signing again of out/repo (packages.resign_published, a container) is
     off in the unit tests; test_resign_published.py turns it on with fakes."""

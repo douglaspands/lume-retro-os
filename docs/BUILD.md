@@ -258,10 +258,19 @@ console ligado e com o cabo.
 
 ## Endereços
 
-Um só cartão SD vai de um console para o outro (GA36 e R36S), e **nunca os dois ficam ligados
-no PC ao mesmo tempo**. Os dois respondem no mesmo endereço pelo cabo: **`10.55.0.1`** (o PC
-recebe `10.55.0.2`). O `lume dev` e o `lume push` usam esse endereço; `--host ADDR` (antes
-da ação, ex. `lume dev --host 10.55.0.1 wait`) troca o endereço. O endereço aceita uma porta,
+**Cada console tem a sua rede no cabo** (desde 2026-12-17): um /30 de `10.55.0.0/16` tirado
+do número de série do aparelho (o mesmo que fixa o MAC da rede do cabo), com o console no `.1`
+e o PC no `.2`. Vários consoles podem ficar ligados no PC ao mesmo tempo, e o endereço de um
+aparelho não muda de um boot para o outro (no GA36 o número de série é o do cartão: outro
+cartão, outro endereço). Para saber os endereços: `ip -br addr | grep 10.55` mostra o `.2`
+do PC em cada cabo; o console é o `.1` da mesma rede.
+
+O `lume dev`, o `lume push` e as medições acham o console sozinhos pelas redes do cabo: com um
+só, usam ele; com vários, `--console ga36|r36s` escolhe pelo modelo, e com dois do mesmo
+modelo o `lume` lista os endereços e pede o `--host ADDR` (antes da ação, ex. `lume dev
+--host 10.55.8.213 wait`). Sem nenhuma rede de cabo ativa, o padrão é o `10.55.0.1` dos builds
+anteriores, em que todo console usava esse endereço. No primeiro boot de um build novo depois
+de um antigo o console troca de endereço, e o `lume push` o segue pelo modelo. O endereço aceita uma porta,
 `--host HOST:PORTA` (o `ssh` recebe `-p PORTA`), que é a forma de falar com a vm (abaixo). No
 `lume dev` o `--host` vale antes ou depois da ação (`lume dev sh --host 127.0.0.1:2222
 uname -m`).

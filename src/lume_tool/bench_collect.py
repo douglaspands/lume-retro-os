@@ -738,11 +738,11 @@ def collect(host: str, measure_s: int, run=ssh_run) -> Collection:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from lume_tool.push import CONSOLE_ADDR
+    from lume_tool.push import PushError, cable_host
     ap = argparse.ArgumentParser(
         prog="python -m lume_tool.bench_collect",
         description="Measure one benchmark segment on the Lume console (lume-gpu 1.2).")
-    ap.add_argument("--host", default=CONSOLE_ADDR)
+    ap.add_argument("--host", default=None, help="default: the console on the USB cables")
     ap.add_argument("--console", choices=("ga36", "r36s", "vm"), required=True)
     ap.add_argument("--measure", type=int, default=bf.DEFAULT_MEASURE_S, metavar="SECONDS")
     ap.add_argument("--bench-id", help="opaque id of the bench-set entry (needed for --out)")
@@ -750,6 +750,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--run-index", type=int, default=0)
     ap.add_argument("--out", type=Path, help="write the run record here (ga36 and r36s only)")
     a = ap.parse_args(argv)
+    if a.host is None:
+        try:
+            a.host = cable_host(a.console if a.console != "vm" else None)
+        except PushError as e:
+            ap.error(str(e))
     try:
         col = collect(a.host, a.measure)
         print(json.dumps(col.summary, indent=2))

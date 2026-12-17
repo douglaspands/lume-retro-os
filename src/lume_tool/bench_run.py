@@ -573,7 +573,7 @@ def main_run(args, device_factory=None) -> int:
     device_factory = device_factory or make_device
     try:
         plan = build_plan(args)
-        device = device_factory(args.host or dev.CONSOLE_ADDR, args.console)
+        device = device_factory(args.host or dev.cable_host(args.console), args.console)
         session = Session(device, plan)
         written = session.run_all()
     except BenchStopped as e:

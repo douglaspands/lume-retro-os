@@ -130,12 +130,12 @@ def _output_to(log: Path):
 
 def cmd_watch(fragment: str, host: str | None) -> int:
     from lume_tool import fragment_build, push_hot
-    from lume_tool.push import PushError, Remote
+    from lume_tool.push import PushError, Remote, cable_host
 
     if reason := push_hot.refusal(fragment):
         raise PushError(reason)
     fragment_build.plan_fragments([fragment])      # unknown names fail before the loop
-    remote = Remote(host) if host else Remote()
+    remote = Remote(host) if host else Remote(cable_host())
 
     log = REPO_ROOT / "out" / "dev-watch" / f"{fragment}.log"
 

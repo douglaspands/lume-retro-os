@@ -39,7 +39,7 @@ from lume_tool import fragments as frag
 from lume_tool import manifests
 from lume_tool.packages import arch_repo_dir, read_repo_hashes
 from lume_tool.paths import REPO_ROOT, cache_dir, ensure_dir
-from lume_tool.push import PushError, Remote, console_name, console_refusal
+from lume_tool.push import PushError, Remote, cable_host, console_name, console_refusal
 
 # the fragments that only change with a reboot (normal `lume push`)
 REFUSED = frozenset({"lume-kernel", "lume-modules", "lume-dtbs"})
@@ -214,7 +214,7 @@ def push_hot(fragment: str, remote=None, out=print, aports: Path | None = None,
              console_wanted: str | None = None) -> int:
     if reason := refusal(fragment):
         raise PushError(reason)
-    remote = remote or Remote()
+    remote = remote or Remote(cable_host(console_wanted))
     console = read_hot_console(remote)
     out(f"console: {console.board}, {console.machine} (repo {console.arch}), RAM layer "
         f"{console.ram_free >> 10} KiB free")
