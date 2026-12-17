@@ -170,7 +170,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
   Verificação: a tabela no `docs/tuning/r36s.md` e a decisão de adotar ou não o 2.0. Se adotar, isso vira uma tarefa de troca do aport da imagem.
 - [x] 4.3 O mesmo pacote de teste construído para o armv7 (GA36), criado a pedido do usuário em 2026-12-15: `arch` com `armv7`, as flags do 1.20.4 para o A33 (`-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard`) e o Vulkan desligado no armv7. Verificação: `lume pkg ga36 ppsspp-standalone-next` sem erro, `test_aports.py` passando e o pacote fora de qualquer imagem.
   - 2026-12-15: `ppsspp-standalone-next-2.0-r0.apk` armv7 (47,1 MB) em 48 min; `test_aports.py` com 165 testes passando; o pacote continua com `_lume_test_only=1`.
-- [ ] 4.4 A/B no GA36 do 1.20.4 contra o 2.0, pelo `ppsspp_bench --builds`, só em OpenGL, com as configurações de fábrica e as da 3.2, e a imagem, os controles e o save state conferidos com o usuário. Verificação: a tabela no `docs/tuning/ga36.md` e a decisão para o GA36.
+- [x] 4.4 A/B no GA36 do 1.20.4 contra o 2.0, pelo `ppsspp_bench --builds`, só em OpenGL, com as configurações de fábrica e as da 3.2, e a imagem, os controles e o save state conferidos com o usuário. Verificação: a tabela no `docs/tuning/ga36.md` e a decisão para o GA36.
   - 2026-12-16 (parte automática, jogo 1 a partir do save state do usuário, configuração do Lume, A, B, A, B; capturas lidas e apagadas):
     - O 2.0 não abria: pedia a `libfontconfig.so.1`, que a imagem do GA36 não tem. Corrigido no aport (commit 999a77c, a biblioteca vai junto com o SDL3); no teste, a do Alpine 3.24 foi posta em `/run/ppsspp-builds/next/lib`.
     - Primeira medida inválida: o controlador de energia não vê os quadros do 2.0 (`pacing=0 sync=0`, as trocas de quadro do SDL3 não passam pelo contador do DRM) e deixou a CPU em 1104 MHz só no 2.0.
@@ -178,6 +178,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
     - O 2.0 deixa 40 a 60 MB a menos de memória livre (mínimo de 80 a 100 MB contra ~140 MB).
     - **Recomendação: não adotar o 2.0 no GA36.** Falta a conferência do usuário (controles e save state) e a decisão; as configurações de fábrica da 3.2 ainda não foram medidas no 2.0.
     - **Decisão do usuário (2026-12-16, "adote os emuladores que forem mais performáticos para esse console"): o GA36 fica no PPSSPP 1.20.4.** O 2.0 (~11% mais lento) e o 1.17.1 (igual dentro do jogo, X e Y invertidos; `psp-n64-portmaster` 5.3) ficam fora.
+    - **Fechada (2026-12-17, o usuário: "pode fechar a 4.4"):** a conferência de controles e save state no 2.0 e as configurações de fábrica da 3.2 no 2.0 não serão feitas, porque o 2.0 ficou fora do GA36. A tabela está no `docs/tuning/ga36.md`.
 
 ## 6. Overclock por jogo (pedido do usuário, 2026-12-15, design D7)
 
