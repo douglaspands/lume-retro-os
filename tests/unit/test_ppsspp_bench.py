@@ -72,6 +72,31 @@ def test_the_overlay_keeps_the_backend_of_the_ini_and_stays_valid_sh(tmp_path):
     assert "GraphicsBackend = $backend" in changed[0][0] and changed[0][1].strip().startswith(":")
 
 
+def test_the_overlay_can_give_the_app_a_state_file(tmp_path):
+    """8.4, 2026-12-17: the system's load key did not reach 1.18.1/1.19.3; --state= reaches every
+    version. On a copy of the real ppsspp-run: the app line gets the option, the script parses."""
+    from pathlib import Path
+
+    import pytest
+
+    real = Path(__file__).resolve().parents[2] / "aports/lume-games/files/usr/libexec/lume/ppsspp-run"
+    copy = tmp_path / "ppsspp-run"
+    copy.write_text(real.read_text())
+    state = "/storage/saves/psp/ppsspp/PSP/PPSSPP_STATE/X_1.00_0.ppst"
+    cmd = (pb.keep_backend_command(state).split(" && mount --bind")[0]
+           .replace(pb.RUN_SCRIPT, str(real)).replace(pb.RUN_OVERLAY, str(copy))
+           .split(" ; ", 1)[1].replace(f"cp {real} {copy} && ", ""))
+    assert subprocess.run(["sh", "-c", cmd]).returncode == 0
+    changed = [(a, b) for a, b in zip(real.read_text().splitlines(), copy.read_text().splitlines())
+               if a != b]
+    assert len(changed) == 2
+    assert changed[1][1] == f'set -- ./PPSSPPSDL --fullscreen --state={state} "$rom"'
+    for bad in ("relative.ppst", "/a b.ppst", "/a';reboot;'.ppst"):
+        with pytest.raises(ValueError):
+            pb.keep_backend_command(bad)
+    assert "--state=" not in pb.KEEP_BACKEND_COMMAND
+
+
 def test_a_game_that_ended_is_not_measured():
     a = pb.parse_sample(_sample(1.0, 1, 1, 1))
     assert pb.measure(a, pb.parse_sample("alive 0\n")) == {"alive": False}

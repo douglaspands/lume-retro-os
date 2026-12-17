@@ -141,13 +141,31 @@ RUN_SCRIPT = "/usr/libexec/lume/ppsspp-run"
 RUN_OVERLAY = "/run/ppsspp-run-bench"
 # the line `sed -i "s/^GraphicsBackend = .*/GraphicsBackend = $backend/" ...` becomes `:` (it is
 # the only command of an if; deleting it would leave `then fi`, a syntax error)
-KEEP_BACKEND_COMMAND = (
-    f"grep -q ' {RUN_SCRIPT} ' /proc/mounts && umount {RUN_SCRIPT} ; "
-    f"cp {RUN_SCRIPT} {RUN_OVERLAY} && "
-    "sed -i 's|^.*sed -i \"s/^GraphicsBackend = .*$|\t: # lume bench: the backend of ppsspp.ini|' "
-    f"{RUN_OVERLAY} && "
-    f"! grep -q 'GraphicsBackend = .backend' {RUN_OVERLAY} && sh -n {RUN_OVERLAY} && "
-    f"mount --bind {RUN_OVERLAY} {RUN_SCRIPT}")
+STATE_FILE_RE = re.compile(r"/[A-Za-z0-9._/-]+")
+APP_LINE_RE = r'set -- \./PPSSPPSDL --fullscreen "\$rom"'   # sed BRE of ppsspp-run's app line
+
+
+def keep_backend_command(state_file: str | None = None) -> str:
+    """The console command that bind-mounts the bench's copy of ppsspp-run. With `state_file` (a
+    save state on the console), the app also gets `--state=<file>`: PPSSPP loads it right after
+    the boot. Every version from 1.5.4 to 1.20.4 takes that option, while the system's load key
+    (Fn+L1) did not reach 1.18.1 and 1.19.3 (psp-n64-portmaster 8.4, 2026-12-17)."""
+    state = ""
+    if state_file is not None:
+        if not STATE_FILE_RE.fullmatch(state_file):
+            raise ValueError(f"bad state file: {state_file!r}")
+        state = (f"sed -i 's|^{APP_LINE_RE}$|"
+                 f"set -- ./PPSSPPSDL --fullscreen --state={state_file} \"$rom\"|' "
+                 f"{RUN_OVERLAY} && grep -q -- '--state={state_file} ' {RUN_OVERLAY} && ")
+    return (f"grep -q ' {RUN_SCRIPT} ' /proc/mounts && umount {RUN_SCRIPT} ; "
+            f"cp {RUN_SCRIPT} {RUN_OVERLAY} && "
+            "sed -i 's|^.*sed -i \"s/^GraphicsBackend = .*$|\t: # lume bench: the backend of ppsspp.ini|' "
+            f"{RUN_OVERLAY} && {state}"
+            f"! grep -q 'GraphicsBackend = .backend' {RUN_OVERLAY} && sh -n {RUN_OVERLAY} && "
+            f"mount --bind {RUN_OVERLAY} {RUN_SCRIPT}")
+
+
+KEEP_BACKEND_COMMAND = keep_backend_command()
 RESTORE_BACKEND_COMMAND = (f"grep -q ' {RUN_SCRIPT} ' /proc/mounts && umount {RUN_SCRIPT} ; "
                            f"rm -f {RUN_OVERLAY} ; true")
 
@@ -317,6 +335,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="start each run from the game's save state in the first slot")
     ap.add_argument("--load-after", type=float, default=20,
                     help="seconds after the start before the save state is loaded")
+    ap.add_argument("--state-file", default=None, metavar="CONSOLE_PATH",
+                    help="a save state on the console that PPSSPP loads at the boot (--state=), "
+                         "for every version; replaces --load-state")
     ap.add_argument("--press", default="",
                     help="a `lume dev keys` press after the start, e.g. k:b (PSP Cross)")
     ap.add_argument("--press-for", type=float, default=0, help="seconds of presses")
@@ -341,7 +362,11 @@ def main(argv: list[str] | None = None) -> int:
     for b in builds:
         if b is not None and not BUILD_RE.fullmatch(b):
             ap.error(f"bad build tag: {b}")
-    load_after = args.load_after if args.load_state else None
+    load_after = args.load_after if args.load_state and not args.state_file else None
+    try:
+        keep_command = keep_backend_command(args.state_file)
+    except ValueError as e:
+        ap.error(str(e))
     out = REPO_ROOT / "cache" / "bench"
     out.mkdir(parents=True, exist_ok=True)
     script = out / "open-psp.toml"
@@ -352,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
         results = []
         path = out / f"ppsspp-{console}-{time.strftime('%Y%m%d-%H%M%S')}.json"
         try:
-            run_capture(args.host, KEEP_BACKEND_COMMAND)
+            run_capture(args.host, keep_command)
             for g, b, be in plan(games, builds, backends, args.rounds):
                 print(f"psp#{g} {b or ''} {be}: warm-up {args.warmup:.0f} s, "
                       f"window {args.window:.0f} s", flush=True)
@@ -364,7 +389,8 @@ def main(argv: list[str] | None = None) -> int:
                                                   args.shots, args.shot_every, shot_dir)})
                 # after every run, so a bench cut short keeps what it measured
                 path.write_text(json.dumps({"console": console, "warmup": args.warmup,
-                                            "window": args.window, "load_state": args.load_state,
+                                            "window": args.window,
+                                            "load_state": args.load_state or bool(args.state_file),
                                             "results": results}, indent=2) + "\n")
                 print(table(results[-1:]).splitlines()[-1], flush=True)
         finally:
