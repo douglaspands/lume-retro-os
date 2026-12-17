@@ -10,10 +10,20 @@ ports later), so the number has to come from the system and not from
 the program.
 
 Count, per DRM file, the page flips the driver took: a successful
-legacy page flip, or an atomic commit (not a test) that asked for its
-flip event. Print the count as drm-page-flips in fdinfo, for the files
+legacy page flip, or a successful atomic commit (not a test) that asks
+for its flip event or puts a new framebuffer on a primary plane, once
+per commit. Print the count as drm-page-flips in fdinfo, for the files
 of a modesetting driver. The FPS is the difference of two readings
 over the time between them.
+
+The flip event alone misses clients that wait for their frames with
+fences: the KMSDRM backend of SDL3 presents every frame with an atomic
+commit flagged DRM_MODE_ATOMIC_NONBLOCK only, and waits on an
+out-fence, so a commit that changes the framebuffer of a primary plane
+counts too. A commit that does both still counts once. The legacy page
+flip of an atomic driver (drm_atomic_helper_page_flip) commits from
+drm_mode_page_flip_ioctl and never passes the atomic ioctl, so it is
+counted there, once, as before.
 
 The KMS drivers of the consoles (sun4i-drm, rockchip) use the file
 operations of DEFINE_DRM_GEM_DMA_FOPS and DEFINE_DRM_GEM_FOPS, which
@@ -22,18 +32,69 @@ show drm-driver, drm-client-id and the new key.
 
 
 diff --git a/drivers/gpu/drm/drm_atomic_uapi.c b/drivers/gpu/drm/drm_atomic_uapi.c
-index 4fc5f95..a4d69d1 100644
+index 4fc5f95..0ce7dc4 100644
 --- a/drivers/gpu/drm/drm_atomic_uapi.c
 +++ b/drivers/gpu/drm/drm_atomic_uapi.c
-@@ -1550,6 +1550,10 @@ int drm_mode_atomic_ioctl(struct drm_device *dev,
+@@ -1390,6 +1390,28 @@ set_async_flip(struct drm_atomic_state *state)
+ 	}
+ }
+
++/*
++ * Whether a commit puts a new framebuffer on a primary plane: a presented
++ * frame even when no flip event is asked for. Clients that wait for their
++ * frames with out-fences (the KMSDRM backend of SDL3 commits with
++ * DRM_MODE_ATOMIC_NONBLOCK alone) ask for none.
++ */
++static bool commit_flips_primary_plane(struct drm_atomic_state *state)
++{
++	struct drm_plane *plane;
++	struct drm_plane_state *old_plane_state, *new_plane_state;
++	int i;
++
++	for_each_oldnew_plane_in_state(state, plane, old_plane_state,
++				       new_plane_state, i) {
++		if (plane->type == DRM_PLANE_TYPE_PRIMARY &&
++		    new_plane_state->fb &&
++		    new_plane_state->fb != old_plane_state->fb)
++			return true;
++	}
++	return false;
++}
++
+ int drm_mode_atomic_ioctl(struct drm_device *dev,
+ 			  void *data, struct drm_file *file_priv)
+ {
+@@ -1405,6 +1427,7 @@ int drm_mode_atomic_ioctl(struct drm_device *dev,
+ 	int ret = 0;
+ 	unsigned int i, j, num_fences;
+ 	bool async_flip = false;
++	bool presents = false;
+
+ 	/* disallow for drivers not supporting atomic: */
+ 	if (!drm_core_check_feature(dev, DRIVER_ATOMIC))
+@@ -1543,6 +1566,15 @@ retry:
+ 	if (arg->flags & DRM_MODE_PAGE_FLIP_ASYNC)
+ 		set_async_flip(state);
+
++	/*
++	 * A presented frame: a real commit that asks for its flip event or
++	 * puts a new framebuffer on a primary plane. Decided before the
++	 * commit swaps the plane states, counted once per commit below.
++	 */
++	presents = !(arg->flags & DRM_MODE_ATOMIC_TEST_ONLY) &&
++		   ((arg->flags & DRM_MODE_PAGE_FLIP_EVENT) ||
++		    commit_flips_primary_plane(state));
++
+ 	if (arg->flags & DRM_MODE_ATOMIC_TEST_ONLY) {
+ 		ret = drm_atomic_check_only(state);
+ 	} else if (arg->flags & DRM_MODE_ATOMIC_NONBLOCK) {
+@@ -1550,6 +1582,8 @@ retry:
  	} else {
  		ret = drm_atomic_commit(state);
  	}
-+	/* a presented frame: a real commit that asked for its flip event */
-+	if (!ret && !(arg->flags & DRM_MODE_ATOMIC_TEST_ONLY) &&
-+	    (arg->flags & DRM_MODE_PAGE_FLIP_EVENT))
++	if (!ret && presents)
 +		atomic64_inc(&file_priv->page_flips);
- 
+
  out:
  	complete_signaling(dev, state, fence_state, num_fences, !ret);
 diff --git a/drivers/gpu/drm/drm_file.c b/drivers/gpu/drm/drm_file.c
@@ -64,18 +125,19 @@ index 4cadea9..30bc54a 100644
  			plane->fb = fb;
  			drm_framebuffer_get(fb);
 diff --git a/include/drm/drm_file.h b/include/drm/drm_file.h
-index 1157637..3022b66 100644
+index 1157637..44b6f2e 100644
 --- a/include/drm/drm_file.h
 +++ b/include/drm/drm_file.h
-@@ -404,6 +404,15 @@ struct drm_file {
+@@ -404,6 +404,16 @@ struct drm_file {
  	 */
  	struct mutex client_name_lock;
- 
+
 +	/**
 +	 * @page_flips:
 +	 *
-+	 * Page flips this file asked for and the driver took (the legacy ioctl, or an atomic
-+	 * commit with DRM_MODE_PAGE_FLIP_EVENT): the frames it presented. Printed in fdinfo as
++	 * Page flips this file asked for and the driver took (the legacy ioctl, or a real
++	 * atomic commit that asks for DRM_MODE_PAGE_FLIP_EVENT or puts a new framebuffer on a
++	 * primary plane, once per commit): the frames it presented. Printed in fdinfo as
 +	 * drm-page-flips, so a tool can show the frames per second of any program.
 +	 */
 +	atomic64_t page_flips;
