@@ -35,7 +35,8 @@
  * namespace; 70 no glibc slot on BOOT; 71 namespace or mount setup failed; 72 the base is
  * incomplete; 73 privilege drop failed; 74 exec failed; 75 unknown runtime; 76 runtime
  * asked outside a lume-glibc namespace; 77 runtime file missing; 78 bad runtime mount
- * point or already mounted; 79 runtime not mounted (unprivileged call).
+ * point or already mounted; 79 runtime not mounted (unprivileged call); 80 gcompat test
+ * detour on, but its files are missing or unsafe (see below).
  * Every refusal writes one English line to stderr ("lume-glibc: ...") and to the system log
  * (tag lume-glibc). No port, game or command name is ever logged.
  *
@@ -68,6 +69,25 @@
  * /etc/ld-musl-<arch>.path, written in the /etc upper layer: the two copies first, then the
  * other folders of Alpine's own .path (or of musl's default /lib:/usr/local/lib:/usr/lib when
  * there is none), /lib and /usr/lib replaced by their copies, duplicates dropped.
+ *
+ * gcompat test detour (openspec sdl3-runtime D6, task 3.1; TEMPORARY, removed in task 4.2):
+ * when /run/lume/port-glibc-gcompat exists as a regular file of root (lstat: no symlink),
+ * `run` opens the glibc program through Alpine's gcompat instead of the glibc base, for the
+ * native-against-gcompat A/B. The slot is not looked up nor mounted; /run/lume-gcompat (a
+ * folder of root, not writable by group or others, filled by `lume dev gcompat push`) must
+ * hold the gcompat loader (LOADER), libgcompat.so.0, libucontext.so.1 and libobstack.so.1 as
+ * regular files of root, not writable by group or others (else exit 80, before any
+ * namespace). In the namespace: that folder is bind-mounted read-only, nosuid, nodev (exec
+ * allowed, /run may be noexec) on /opt/lume-glibc; /lib gets an overlay WITHOUT whiteouts
+ * (the glibc program must see the Alpine libraries) with links to the four files, gcompat's
+ * soname links (libc.so.6, libm.so.6, ... -> libgcompat.so.0, as its package has them) and,
+ * on armv7, ld-musl-arm.so.1 -> ld-musl-armhf.so.1 (gcompat 1.1.0-r4 of Alpine armv7 execs
+ * /lib/ld-musl-arm.so.1, a name musl does not install there); /etc gets its overlay for the
+ * namespace marker only; /usr/lib, the musl copies and the musl path are left as they are.
+ * Runtimes mount as without the detour. After the drop, VK_DRIVER_FILES is unset when it
+ * names a file of the base (port-run points it at the base's PanVK on the R36S): the image's
+ * Vulkan driver is the one under test. Every other variable passes as without the detour.
+ * A flag file that is not root's, or a symlink, is ignored (logged): the path is today's.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -118,6 +138,9 @@
 #define P_MUSL_LIB ROOT "/opt/lume-musl/lib"
 #define P_MUSL_USRLIB ROOT "/opt/lume-musl/usr-lib"
 #define GAME_USER "game"
+/* the gcompat test detour (sdl3-runtime D6, removed in task 4.2) */
+#define P_DETOUR ROOT "/run/lume/port-glibc-gcompat"
+#define P_GCOMPAT ROOT "/run/lume-gcompat"
 
 /* TRIPLET and LOADER: the Debian names; MUSL_ARCH: musl's LDSO_ARCH (ld-musl-<arch>.so.1) */
 #if defined(__aarch64__)
@@ -142,6 +165,22 @@
 #define BASE_LDCACHE P_BASE "/etc/ld.so.cache"
 
 #define P_MUSL_PATH P_ETC "/ld-musl-" MUSL_ARCH ".path"
+#define MUSL_LOADER "ld-musl-" MUSL_ARCH ".so.1"
+
+/* gcompat test detour: the files of /run/lume-gcompat, and gcompat's soname links */
+static const char *const GCOMPAT_FILES[] = {
+	LOADER, "libgcompat.so.0", "libucontext.so.1", "libobstack.so.1",
+};
+static const char *const GCOMPAT_SONAMES[] = {
+	"libc.so.6", "libcrypt.so.1", "libm.so.6", "libpthread.so.0", "libresolv.so.2",
+	"librt.so.1", "libutil.so.1",
+};
+#define NGCOMPAT_FILES (sizeof(GCOMPAT_FILES) / sizeof(GCOMPAT_FILES[0]))
+#define NGCOMPAT_SONAMES (sizeof(GCOMPAT_SONAMES) / sizeof(GCOMPAT_SONAMES[0]))
+/* the musl loader name gcompat's armv7 build execs (the host tests use it too) */
+#if defined(__arm__) || defined(LUME_GLIBC_TEST_ROOT)
+#define GCOMPAT_MUSL_ALIAS "ld-musl-arm.so.1"
+#endif
 
 /* The runtimes of PortMaster this helper mounts, and where (a folder of the game's home). */
 static const struct runtime {
@@ -170,6 +209,7 @@ enum {
 	E_RT_MISSING = 77,
 	E_RT_TARGET = 78,
 	E_RT_NOTMOUNTED = 79,
+	E_GCOMPAT = 80,
 };
 
 #define OVERLAYFS_MAGIC 0x794c7630
@@ -1052,6 +1092,105 @@ static void check_base(void)
 		die(E_BASE, "the glibc base has no ld.so.cache");
 }
 
+/* ---- gcompat test detour (sdl3-runtime D6; TEMPORARY, removed in task 4.2) -------------- */
+
+/* 1 when the flag file is a regular file of root (never followed); else 0, today's path. */
+static int gcompat_detour(void)
+{
+	struct stat st;
+
+	if (lstat(P_DETOUR, &st)) {
+		if (errno != ENOENT && errno != ENOTDIR)
+			say("ignoring the gcompat detour flag (%s)", strerror(errno));
+		return 0;
+	}
+	if (!S_ISREG(st.st_mode) || st.st_uid != 0) {
+		say("ignoring the gcompat detour flag: not a regular file of root");
+		return 0;
+	}
+	return 1;
+}
+
+static int root_only(const struct stat *st)
+{
+	return st->st_uid == 0 && !(st->st_mode & (S_IWGRP | S_IWOTH));
+}
+
+/*
+ * The gcompat folder as an O_PATH fd (no symlink as its last component; its parent /run is
+ * root's), checked with its files: root's, not writable by group or others, the files
+ * regular (no symlink followed). Only root can change any of it after the check.
+ */
+static int open_gcompat(void)
+{
+	struct stat st;
+	size_t i;
+	int fd = open(P_GCOMPAT, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+
+	if (fd < 0)
+		die(E_GCOMPAT, "gcompat detour on, but " P_GCOMPAT " is not a folder (%s)", strerror(errno));
+	if (fstat(fd, &st) || !S_ISDIR(st.st_mode) || !root_only(&st))
+		die(E_GCOMPAT, "gcompat detour on, but " P_GCOMPAT " is not root's or is writable by others");
+	for (i = 0; i < NGCOMPAT_FILES; i++) {
+		if (fstatat(fd, GCOMPAT_FILES[i], &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
+		    !root_only(&st))
+			die(E_GCOMPAT, "gcompat detour on, but " P_GCOMPAT "/%s is missing, not a regular "
+			    "file of root or writable by others", GCOMPAT_FILES[i]);
+	}
+	return fd;
+}
+
+/* In the /lib overlay: the gcompat files (from P_BASE, where the folder is bound later). */
+static void gcompat_links(void)
+{
+	char target[PATH_MAX], link[PATH_MAX];
+	size_t i;
+
+	for (i = 0; i < NGCOMPAT_FILES; i++) {
+		fmt(target, sizeof(target), P_BASE "/%s", GCOMPAT_FILES[i]);
+		fmt(link, sizeof(link), P_LIB "/%s", GCOMPAT_FILES[i]);
+		put_link(target, link);
+	}
+	for (i = 0; i < NGCOMPAT_SONAMES; i++) {
+		fmt(link, sizeof(link), P_LIB "/%s", GCOMPAT_SONAMES[i]);
+		put_link("libgcompat.so.0", link);
+	}
+#ifdef GCOMPAT_MUSL_ALIAS
+	struct stat st;
+
+	if (lstat(P_LIB "/" GCOMPAT_MUSL_ALIAS, &st)) {
+		if (errno != ENOENT)
+			die(E_SETUP, "cannot stat " P_LIB "/" GCOMPAT_MUSL_ALIAS " (%s)", strerror(errno));
+		put_link(MUSL_LOADER, P_LIB "/" GCOMPAT_MUSL_ALIAS);
+	}
+#endif
+}
+
+/* The checked gcompat folder bound on P_BASE: read-only, nosuid, nodev, exec allowed. */
+static void bind_gcompat(int fd)
+{
+	char proc[64];
+	struct stat st;
+
+	fmt(proc, sizeof(proc), "/proc/self/fd/%d", fd);
+	if (mount(proc, P_BASE, NULL, MS_BIND, NULL))
+		die(E_SETUP, "cannot bind " P_GCOMPAT " (%s)", strerror(errno));
+	if (mount(NULL, P_BASE, NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL))
+		die(E_SETUP, "cannot make the gcompat folder read-only (%s)", strerror(errno));
+	close(fd);
+	if (stat(P_LIB "/" LOADER, &st) || !S_ISREG(st.st_mode))
+		die(E_GCOMPAT, "the gcompat loader " LOADER " is not reachable in /lib");
+}
+
+/* After the drop: the base's Vulkan driver file (port-run's, R36S) does not exist here. */
+static void gcompat_env(void)
+{
+	const char *vk = getenv("VK_DRIVER_FILES");
+
+	if (vk && !strncmp(vk, P_BASE "/", strlen(P_BASE) + 1) && unsetenv("VK_DRIVER_FILES"))
+		die(E_EXEC, "cannot clean the environment");
+}
+
 /* ---- Runtimes ----------------------------------------------------------------------------- */
 
 static const struct runtime *find_runtime(const char *name)
@@ -1261,7 +1400,7 @@ static int cmd_run(int argc, char **argv)
 	char slot[PATH_MAX], staging[] = P_BASE;
 	unsigned long long size;
 	struct user u;
-	int nrt = 0, i = 2, sfd, cmd;
+	int nrt = 0, i = 2, sfd = -1, gfd = -1, gc, cmd;
 	const char *dir;
 
 	while (i < argc && !strcmp(argv[i], "--runtime")) {
@@ -1284,11 +1423,19 @@ static int cmd_run(int argc, char **argv)
 	check_port_dir(dir);
 	if (in_our_ns() != 0)
 		die(E_NESTED, "refused: already inside a lume-glibc namespace");
-	if (glibc_slot_path(slot, sizeof(slot), &size))
-		die(E_NOSLOT, "no glibc slot in the slot manifest of this console");
-	sfd = open_squashfs(slot, size, 1);
-	if (sfd < 0)
-		die(E_NOSLOT, "the glibc slot file is missing or not a squashfs of the size in the manifest");
+	gc = gcompat_detour();
+	if (gc) {
+		/* checked here to refuse before any namespace; opened again inside it (a bind
+		 * source must be a mount of the caller's namespace) */
+		close(open_gcompat());
+		say("gcompat test detour on (sdl3-runtime D6): the glibc base is not used");
+	} else {
+		if (glibc_slot_path(slot, sizeof(slot), &size))
+			die(E_NOSLOT, "no glibc slot in the slot manifest of this console");
+		sfd = open_squashfs(slot, size, 1);
+		if (sfd < 0)
+			die(E_NOSLOT, "the glibc slot file is missing or not a squashfs of the size in the manifest");
+	}
 
 	if (unshare(CLONE_NEWNS))
 		die(E_SETUP, "unshare of the mount namespace failed (%s)", strerror(errno));
@@ -1298,31 +1445,45 @@ static int cmd_run(int argc, char **argv)
 	/* staging tmpfs on the base's mount point; the overlays hold it once it is detached */
 	if (mount("tmpfs", staging, "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=1m,mode=0700"))
 		die(E_SETUP, "cannot mount the staging tmpfs (%s)", strerror(errno));
-	/* the musl programs' view of the Alpine folders, taken before the overlays hide them */
-	bind_ro(P_LIB, P_MUSL_LIB);
-	bind_ro(P_USRLIB, P_MUSL_USRLIB);
-	overlay_dir(P_LIB, "lib", staging, 1);
-	overlay_dir(P_USRLIB, "usrlib", staging, 1);
-	overlay_dir(P_ETC, "etc", staging, 0);
-	put_link(BASE_LOADER, P_LIB "/" LOADER);
-	put_link(BASE_LIBDIR, P_LIB "/" TRIPLET);
-	put_link(BASE_LIBDIR, P_USRLIB "/" TRIPLET);
-	put_link(BASE_LDCACHE, P_ETC "/ld.so.cache");
-	write_musl_path();
+	if (gc) {
+		/* gcompat test detour: the Alpine libraries stay visible, no glibc names */
+		overlay_dir(P_LIB, "lib", staging, 0);
+		overlay_dir(P_ETC, "etc", staging, 0);
+		gcompat_links();
+	} else {
+		/* the musl programs' view of the Alpine folders, taken before the overlays hide them */
+		bind_ro(P_LIB, P_MUSL_LIB);
+		bind_ro(P_USRLIB, P_MUSL_USRLIB);
+		overlay_dir(P_LIB, "lib", staging, 1);
+		overlay_dir(P_USRLIB, "usrlib", staging, 1);
+		overlay_dir(P_ETC, "etc", staging, 0);
+		put_link(BASE_LOADER, P_LIB "/" LOADER);
+		put_link(BASE_LIBDIR, P_LIB "/" TRIPLET);
+		put_link(BASE_LIBDIR, P_USRLIB "/" TRIPLET);
+		put_link(BASE_LDCACHE, P_ETC "/ld.so.cache");
+		write_musl_path();
+	}
 	write_marker();
 	if (umount2(staging, MNT_DETACH))
 		die(E_SETUP, "cannot detach the staging tmpfs (%s)", strerror(errno));
 
-	if (mount_squashfs(sfd, slot, P_BASE))
-		die(E_SETUP, "cannot mount the glibc slot (%s)", strerror(errno));
-	close(sfd);
-	check_base();
+	if (gc) {
+		gfd = open_gcompat();
+		bind_gcompat(gfd);
+	} else {
+		if (mount_squashfs(sfd, slot, P_BASE))
+			die(E_SETUP, "cannot mount the glibc slot (%s)", strerror(errno));
+		close(sfd);
+		check_base();
+	}
 	for (i = 0; i < nrt; i++)
 		mount_runtime(rts[i], &u);
 
 	drop_to(&u);
 	/* from here on: the game user, for good */
 	clean_env();
+	if (gc)
+		gcompat_env();
 	execvp(argv[cmd], &argv[cmd]);
 	die(E_EXEC, "exec of the port command failed (%s)", strerror(errno));
 }
