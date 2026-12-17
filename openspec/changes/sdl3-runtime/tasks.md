@@ -98,7 +98,14 @@ caminho crítico: 1.1 -> 1.3 -> 1.4 -> 1.6 -> 2.4 -> 3.3 -> 4.1 -> 4.2 -> 4.3 ->
   - para cada port de prova (em GL, e o GZDoom também em Vulkan): se abre, o fps, a CPU, o RSS e o tempo até o primeiro quadro.
 
   Verificação: a tabela "hoje (SDL2, nativo)" em `docs/tuning/r36s.md`, sem nome de jogo.
-- [ ] 1.2 A mesma medida no GA36 (PPSSPP e ports só em OpenGL). Verificação: a tabela "hoje (SDL2, nativo)" em `docs/tuning/ga36.md`.
+- [x] 1.2 A mesma medida no GA36 (PPSSPP e ports só em OpenGL). Verificação: a tabela "hoje (SDL2, nativo)" em `docs/tuning/ga36.md`.
+  - 2026-12-17, imagem `20261217-161615`:
+    - boot até o launcher: mediana de 25,92 s em 5 boots, com 4,50 s do frontend ao launcher;
+    - PPSSPP em OpenGL: 30,0 quadros/s, com 236 MB livres no mínimo;
+    - port 1: 55,1 quadros/s, 64% de CPU, 32 MB de RSS e o primeiro quadro em ~3,1 s.
+  - O port 2 (runtime `frt`) não abre no GA36: o runtime no cartão é aarch64 (`Exec format error`), sem relação com o SDL. O GZDoom não está no cartão do GA36.
+  - A variação do boot entre um boot e outro (≥1 s) passa muito da tolerância de 100 ms: a 2.5 compara medianas de 5 boots.
+  - Ferramenta da medida: `cache/tmp/sdl3/sdl_measure.py`, fora do git (`inspect`, `boot`, `ports`, `ppsspp`).
 - [ ] 1.3 Investigar o `drm-page-flips` zerado com o SDL3 (design D4). No R36S, com o `ppsspp-standalone-next` em `/run/ppsspp-builds/next/`:
   - ler o fdinfo de cada arquivo DRM do processo;
   - acompanhar as chamadas de flip com `strace -e ioctl`;
@@ -116,15 +123,17 @@ caminho crítico: 1.1 -> 1.3 -> 1.4 -> 1.6 -> 2.4 -> 3.3 -> 4.1 -> 4.2 -> 4.3 ->
 
 ## 2. Imagem musl no SDL3
 
-- [ ] 2.1 Trocar `sdl2` por `sdl2-compat` e `sdl3` no `rootfs/packages.txt` e no `rootfs/slots.toml` (slot `runtime`). O build falha se o manifesto da imagem trouxer o pacote `sdl2`. O `docs/LAUNCHER.md` passa a dizer o que o sistema usa de fato. Verificação: `test_slots.py`, `test_fragments.py` e `test_fragment_build.py` passando, com um teste novo do pacote proibido.
-- [ ] 2.2 Nos aports `lume-launcher`, `ppsspp-standalone` e `mupen64plus-standalone-test`:
+- [x] 2.1 Trocar `sdl2` por `sdl2-compat` e `sdl3` no `rootfs/packages.txt` e no `rootfs/slots.toml` (slot `runtime`). O build falha se o manifesto da imagem trouxer o pacote `sdl2`. O `docs/LAUNCHER.md` passa a dizer o que o sistema usa de fato. Verificação: `test_slots.py`, `test_fragments.py` e `test_fragment_build.py` passando, com um teste novo do pacote proibido.
+- [x] 2.2 Nos aports `lume-launcher`, `ppsspp-standalone` e `mupen64plus-standalone-test`:
   - `sdl2-dev` passa a `sdl2-compat-dev`;
   - o `depends="sdl2"` do launcher passa a `sdl2-compat`;
   - o `pkgrel` sobe;
   - os comentários que citam o SDL2 do Alpine são atualizados.
 
   Verificação: `test_aports.py` passando.
-- [ ] 2.3 Conferir no código do `sdl2-compat` 2.32.68 (`ctx upstream`) quais variáveis de ambiente do Lume ele traduz para o SDL3 (design D5). Onde não traduz, os runners, o `port-run` e o `control.txt` exportam também o nome do SDL3. Verificação: a tabela variável → tradução no design D5, e o `test_ports_control.py` com os nomes novos.
+  - 2026-12-17: feita nos três aports; o `lume_cross.py` (sysroot e empacotamento do `lume-ui`) também passou ao `sdl2-compat-dev`/`sdl2-compat`. O `test_manifest_parity` fica vermelho até o build da 2.4, porque os manifestos em `out/` ainda são da imagem com o `sdl2`.
+- [x] 2.3 Conferir no código do `sdl2-compat` 2.32.68 (`ctx upstream`) quais variáveis de ambiente do Lume ele traduz para o SDL3 (design D5). Onde não traduz, os runners, o `port-run` e o `control.txt` exportam também o nome do SDL3. Verificação: a tabela variável → tradução no design D5, e o `test_ports_control.py` com os nomes novos.
+  - 2026-12-17: as 7 variáveis valem no SDL3 sem nome novo. O compat traduz o `SDL_VIDEODRIVER` e ele mesmo lê o `SDL_RENDER_SCALE_QUALITY`; as outras 5 têm o mesmo nome no SDL3. Nenhum runner muda. No lugar dos "nomes novos", o `test_ports_control.py` ganhou um teste de guarda, que falha se o Lume passar a exportar uma variável `SDL_` que não está na tabela do D5. O efeito do filtro e o casamento da `gamecontrollerdb` ficam para as 2.5 e 2.6.
 - [ ] 2.4 Build dos pacotes trocados nas duas arquiteturas e das duas imagens (com o desvio da 3.1), e `push`. Verificação:
   - manifestos com `sdl3 3.4.10` e `sdl2-compat 2.32.68`, sem `sdl2` e sem `gcompat`;
   - a soma dos slots abaixo de 448 MiB;
@@ -138,11 +147,15 @@ caminho crítico: 1.1 -> 1.3 -> 1.4 -> 1.6 -> 2.4 -> 3.3 -> 4.1 -> 4.2 -> 4.3 ->
 
 ## 3. Prova final: `gcompat` contra o glibc nativo
 
-- [ ] 3.1 O desvio de teste do design D6. Com `/run/lume/port-glibc-gcompat` presente e de dono root, o binário glibc abre pelo carregador do `gcompat` em `/run/lume-gcompat/`, com o mesmo ambiente e sem montar o slot. O preferido é fazer isso no `lume-glibc`, ligando esse carregador em `/lib` no lugar do da base. Sem o arquivo, o caminho é o de hoje.
+- [x] 3.1 O desvio de teste do design D6. Com `/run/lume/port-glibc-gcompat` presente e de dono root, o binário glibc abre pelo carregador do `gcompat` em `/run/lume-gcompat/`, com o mesmo ambiente e sem montar o slot. O preferido é fazer isso no `lume-glibc`, ligando esse carregador em `/lib` no lugar do da base. Sem o arquivo, o caminho é o de hoje.
 
   Também entra uma receita de desenvolvimento que copia o `gcompat`, o `libucontext` e o `libobstack` do Alpine 3.24 da arquitetura do console para `/run/lume-gcompat/`, conferidos por SHA256. Verificação:
   - os testes de host do `lume-glibc` cobrindo os dois caminhos e o arquivo de dono errado;
   - nenhuma lista da imagem citando o `gcompat`.
+  - 2026-12-17: o desvio ficou no `lume-glibc` (r2, código de saída 80 para os arquivos recusados) e a receita é `lume dev gcompat push|on|off|status`. Os testes de host passaram, com `FAILS=0`.
+    - Com o desvio ligado, o `VK_DRIVER_FILES` que aponta para a base é apagado, porque a PanVK da base não existe no lado B.
+    - **Para a 4.1:** no armv7 o carregador do `gcompat` executa `/lib/ld-musl-arm.so.1`, mas o musl instala `ld-musl-armhf.so.1`. O desvio cria esse link, e a troca definitiva vai precisar do mesmo link na imagem.
+    - Só a prova no aparelho mostra o carregador de verdade, o loop e o bind sobre o `/run`: fica para as 3.2 e 3.3.
 - [ ] 3.2 Prova final no GA36, sobre a imagem da 2.4: os ports de prova pelo nativo (A) e pelo `gcompat` (B), na ordem A, B, A, B, ligando e desligando o desvio sem reboot, com o clock fixo e a conferência do usuário. No empate, fica o `gcompat`, e um port que não abre conta como perda. Verificação:
   - a tabela "nativo × gcompat" no `docs/tuning/ga36.md`, com a causa de cada falha (símbolo, `time_t`, biblioteca);
   - a decisão do GA36 anotada no design.
