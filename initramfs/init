@@ -62,22 +62,11 @@ for arg in $(cat /proc/cmdline); do
 done
 [ -n "$SIG" ] || rescue "cmdline without root=PARTUUID="
 
-# Wait for the card by its MBR signature (10 s timeout).
-find_disk() {
-	local d sig
-	for d in /sys/block/*; do
-		d=${d##*/}
-		case "$d" in loop*|ram*|zram*) continue ;; esac
-		[ -b "/dev/$d" ] || continue
-		sig=$(dd if="/dev/$d" bs=1 skip=440 count=4 2>/dev/null | hexdump -e '1/4 "%08x"')
-		[ "$sig" = "$SIG" ] && { echo "/dev/$d"; return 0; }
-	done
-	return 1
-}
+# Wait for the card by its MBR signature (10 s timeout); slot 1 wins (lib/storage.sh).
 log "console: $(console_label "$BOARD")"
 log "searching for boot disk (PARTUUID=$SIG-01)..."
 i=0
-until DISK=$(find_disk); do
+until DISK=$(find_disk "$SIG" "$i"); do
 	i=$((i + 1))
 	[ $i -ge 100 ] && rescue "boot disk not found within 10s"
 	sleep 0.1

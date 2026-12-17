@@ -21,6 +21,34 @@ part_node() {
 	esac
 }
 
+# The card the system boots from, by its MBR signature (P-119). Both consoles have a second
+# card slot (mmc1), and a Lume card there carries the same signature as the system card, so
+# slot 1 (mmcblk0, the mmc0 alias of both device trees) always wins: a match on another
+# mmcblk is taken only once mmcblk0 exists, or after FIND_DISK_SLOT1_WAIT tries (0.1 s
+# each) without it. Other disks (vda on the vm) are taken at once. The tests replace
+# SYS_BLOCK, disk_present and disk_sig.
+SYS_BLOCK=/sys/block
+FIND_DISK_SLOT1_WAIT=30
+disk_present() { [ -b "/dev/$1" ]; }
+disk_sig() { dd if="/dev/$1" bs=1 skip=440 count=4 2>/dev/null | hexdump -e '1/4 "%08x"'; }
+find_disk() {  # signature [tries so far] -> /dev/<disk>
+	local want=$1 tries=${2:-0} d first=""
+	for d in "$SYS_BLOCK"/*; do
+		d=${d##*/}
+		case "$d" in loop*|ram*|zram*|mmcblk*boot*|mmcblk*rpmb) continue ;; esac
+		disk_present "$d" || continue
+		[ "$(disk_sig "$d")" = "$want" ] || continue
+		[ "$d" = mmcblk0 ] && { echo /dev/mmcblk0; return 0; }
+		[ -n "$first" ] || first=$d
+	done
+	[ -n "$first" ] || return 1
+	case "$first" in
+	mmcblk*)
+		[ -e "$SYS_BLOCK/mmcblk0" ] || [ "$tries" -ge "$FIND_DISK_SLOT1_WAIT" ] || return 1 ;;
+	esac
+	echo "/dev/$first"
+}
+
 disk_sectors() {
 	if [ -b "$1" ]; then
 		cat "/sys/class/block/$(basename "$1")/size"
