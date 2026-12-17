@@ -18,7 +18,7 @@ url="https://mupen64plus.org/"
 arch="armv7 aarch64"
 license="GPL-2.0-or-later"
 # SDL2 API through sdl2-compat over sdl3 (sdl3-runtime)
-makedepends="sdl2-compat-devlibpng-dev zlib-dev zstd-dev freetype-dev mesa-dev cmake samurai linux-headers"
+makedepends="sdl2-compat-dev libpng-dev zlib-dev zstd-dev freetype-dev mesa-dev cmake samurai linux-headers"
 _lume_test_only=1
 _core=eb403312affbf1e17ad3338367e9a998b2dc90a0
 _ui=53926825bbefafa128e035e6ce05fb2f129065b4
