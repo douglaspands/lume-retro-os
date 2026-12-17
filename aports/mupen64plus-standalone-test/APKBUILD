@@ -12,12 +12,13 @@
 # GLES 2 GPUs, the Raspberry Pi fork; its NEON/VFP code is ARM32).
 pkgname=mupen64plus-standalone-test
 pkgver=0_git20261216
-pkgrel=1
+pkgrel=2
 pkgdesc="Nintendo 64 emulator Mupen64Plus, standalone front end and plugins, test build"
 url="https://mupen64plus.org/"
 arch="armv7 aarch64"
 license="GPL-2.0-or-later"
-makedepends="sdl2-dev libpng-dev zlib-dev zstd-dev freetype-dev mesa-dev cmake samurai linux-headers"
+# SDL2 API through sdl2-compat over sdl3 (sdl3-runtime)
+makedepends="sdl2-compat-devlibpng-dev zlib-dev zstd-dev freetype-dev mesa-dev cmake samurai linux-headers"
 _lume_test_only=1
 _core=eb403312affbf1e17ad3338367e9a998b2dc90a0
 _ui=53926825bbefafa128e035e6ce05fb2f129065b4

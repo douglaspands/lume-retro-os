@@ -100,7 +100,7 @@ def test_packaging_installs_only_what_it_needs(monkeypatch):
 def test_aport_packages_prebuilt_binaries():
     assert re.search(r'^\[ -z "\$\{LUME_PREBUILT:-\}" \] \|\| makedepends="font-roboto"$',
                      APKBUILD, re.M)
-    assert re.search(r'^makedepends="cargo sdl2-dev font-roboto"$', APKBUILD, re.M)
+    assert re.search(r'^makedepends="cargo sdl2-compat-dev font-roboto"$', APKBUILD, re.M)
     assert 'install -Dm755 "$LUME_PREBUILT"/$b "$pkgdir"/usr/bin/$b' in APKBUILD
     assert "install -Dm755 target/release/$b" in APKBUILD   # the native fallback
     assert lume_cross.PREBUILT_ENV == "LUME_PREBUILT"
