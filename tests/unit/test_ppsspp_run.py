@@ -116,3 +116,21 @@ def test_seeds_once_and_sets_the_backend_of_the_console(tmp_path, board, backend
     _run(tmp_path, board)
     assert (system / "controls.ini").read_text() == (
         "[ControlMapping]\nCross = 10-189\nSave State = 1-132\nLoad State = 1-134\n")
+
+
+def test_the_shoulders_follow_the_codes_ppsspps_sdl_sends(tmp_path):
+    # 2026-12-16: PPSSPP's SDL sends L as 10-193 and R as 10-192; the factory file has them, an
+    # old factory file (10-194/195) is rewritten, and a mapping the user made stays
+    _run(tmp_path, "ga36")
+    controls = tmp_path / "saves/psp/ppsspp/PSP/SYSTEM/controls.ini"
+    text = controls.read_text()
+    assert "\nL = 1-45,10-193\n" in text and "\nR = 1-51,10-192\n" in text
+    controls.write_text("﻿[ControlMapping]\nL = 1-45,10-194\nR = 1-51,10-195\n"
+                        "Save State = 1-132\nLoad State = 1-134\n")
+    _run(tmp_path, "ga36")
+    assert controls.read_text() == ("﻿[ControlMapping]\nL = 1-45,10-193\nR = 1-51,10-192\n"
+                                    "Save State = 1-132\nLoad State = 1-134\n")
+    mine = "[ControlMapping]\nL = 10-194\nR = 1-51,10-195,10-100\nSave State = 1-132\nLoad State = 1-134\n"
+    controls.write_text(mine)
+    _run(tmp_path, "ga36")
+    assert controls.read_text() == mine

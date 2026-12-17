@@ -75,6 +75,13 @@ fi
 if [ -f "$system/controls.ini" ]; then
 	grep -q '^Save State = ' "$system/controls.ini" || echo 'Save State = 1-132' >> "$system/controls.ini"
 	grep -q '^Load State = ' "$system/controls.ini" || echo 'Load State = 1-134' >> "$system/controls.ini"
+	# The shoulders (2026-12-16, the user: L1 and R1 did nothing once the pad became a game
+	# controller): PPSSPP's SDL code sends the left shoulder as NKCODE_BUTTON_6 (10-193) and the
+	# right one as NKCODE_BUTTON_5 (10-192) (SDL/SDLJoystick.cpp), but its default map waits for
+	# BUTTON_7/8 (10-194/195, Core/KeyMapDefaults.cpp). Only the old factory lines are rewritten:
+	# a mapping the user made stays.
+	sed -i -e 's/^L = 1-45,10-194$/L = 1-45,10-193/' -e 's/^R = 1-51,10-195$/R = 1-51,10-192/' \
+		"$system/controls.ini"
 fi
 # The persona's mapping (2026-12-16, the user: Select and Start did nothing in every PSP game, X
 # and Y swapped). SDL 2.32 carries its own line for "GO-Super Gamepad" under the GUID with the
