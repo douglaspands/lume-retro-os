@@ -201,6 +201,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
 ## 5. Fechamento
 
 - [ ] 5.1 `docs/PENDENCIAS.md`: a P-130 (overclock) apontando para esta change e, ao fechar, em "Concluídas"; as decisões do usuário de 2026-12-15 anotadas. Verificação: `openspec validate overclock-and-factory-settings --strict`.
+  - 2026-12-17: a P-130 aponta para esta change, com as decisões de 2026-12-15 e o resultado do GA36; `validate --strict` passa. Falta movê-la para "Concluídas" ao fechar a change.
 
 ## Workflow follow-up
 
