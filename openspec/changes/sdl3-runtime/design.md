@@ -129,7 +129,7 @@ Empates (decisões do usuário, 2026-12-17):
 - `gcompat` contra o glibc nativo: no empate, fica o `gcompat`;
 - SDL3 contra SDL2, na imagem e numa base que continue: no empate, fica o SDL3.
 
-"Empate" quer dizer os mesmos ports abrindo e todas as medidas dentro da tolerância. Tolerância proposta, a confirmar com o usuário antes da primeira janela de A/B:
+"Empate" quer dizer os mesmos ports abrindo e todas as medidas dentro da tolerância. Tolerância aprovada pelo usuário em 2026-12-17:
 
 | Medida | Tolerância |
 |---|---|
@@ -160,6 +160,3 @@ Tudo medido com o clock fixo, para o controlador de energia não mexer no result
 5. Por console: troca para o `gcompat` (D7) ou base glibc no SDL3 (D8).
 6. Registro das decisões. Cada lado volta pelo `git revert` dos commits dele e um novo build.
 
-## Questões em aberto
-
-- Os números da tolerância (D9), a aprovar pelo usuário antes da primeira janela de A/B. Os empates já estão decididos.

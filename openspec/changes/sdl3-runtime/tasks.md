@@ -41,7 +41,7 @@ Um nó que não se aplicar é marcado `[x]` com "não se aplica: <console e moti
 | 5.3 | 5.2 | GA36 ou R36S, USUARIO | PR | — | 9 |
 | 6.1 | 2.5, 2.6, 4.4, 4.5, 5.3 | — | PR | — | 10 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-17.
 - opus:
   - 1.4: conserto da contagem de quadros, talvez no kernel;
   - 2.1: listas de pacotes e slots, o pacote proibido;
@@ -111,7 +111,7 @@ caminho crítico: 1.1 -> 1.3 -> 1.4 -> 1.6 -> 2.4 -> 3.3 -> 4.1 -> 4.2 -> 4.3 ->
   - hipótese 3: nada a consertar, só o registro.
 
   Verificação: os testes de unidade passando e, no aparelho (na 2.6), o `drm-page-flips` de um app SDL3 dentro de 5% do fps visto.
-- [ ] 1.5 O usuário aprova os números da tolerância do design D9 (fps, abertura do launcher, memória, primeiro quadro). Verificação: o D9 com "aprovado pelo usuário em <data>".
+- [x] 1.5 (Aprovada pelo usuário em 2026-12-17, sem trocas.) O usuário aprova os números da tolerância do design D9 (fps, abertura do launcher, memória, primeiro quadro). Verificação: o D9 com "aprovado pelo usuário em <data>".
 - [ ] 1.6 Só se a 1.4 mexeu no kernel: build do kernel dos dois consoles pelo caminho só de kernel, e `push`. Verificação: os dois bootando, e o fdinfo trazendo `drm-page-flips` para o RetroArch como antes.
 
 ## 2. Imagem musl no SDL3
