@@ -53,7 +53,10 @@ molda a abordagem:
 **Non-Goals:**
 
 - **O blob da ARM na imagem** (`libmali`, `libMali.so`, `mali.ko`): fecha o driver, prende o
-  kernel a versões de fabricante (3.4 e 4.4) e a licença não permite distribuir.
+  kernel a versões de fabricante (3.4 e 4.4) e a licença (a EULA da ARM ou a da Rockchip, por
+  pacote) só permite redistribuir o binário com condições e proíbe a engenharia reversa
+  (correção de 2026-12-17: antes dizia "não permite distribuir"; a comparação só para teste é o
+  P-143).
 - **Um módulo de kernel novo em Rust (clone do `mali_kbase`)**: o desempenho mora no compilador de
   shader do espaço do usuário e no driver Gallium/Vulkan; o módulo de kernel só submete trabalho e
   gerencia memória, e trocá-lo não muda o FPS. O `panfrost` e o `lima` mainline ficam.
