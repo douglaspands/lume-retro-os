@@ -22,7 +22,7 @@ O motivo está na proposta. O estado de hoje, que molda a solução:
   - o `port-run` reconhece um binário glibc pelo carregador dele e o abre pelo `lume-glibc`, um ajudante privilegiado de comportamento fixo;
   - o `lume-glibc` monta o slot `glibc` do `SLOTS` em `/opt/lume-glibc`, liga o carregador e o `ld.so.cache` da base em `/lib` e `/etc`, monta os runtimes `.squashfs` pedidos (Godot `frt` etc.), volta ao usuário `game` e faz `exec`;
   - a base é Debian 12 por snapshot, só com bibliotecas: `libc6`, `libstdc++6`, `libasound2`, `libudev1`, `libdrm2`, `libexpat1`, `zlib1g`, `libzstd1`, `libbz2-1.0`, `libgomp1`, `libglib2.0-0` e `libvulkan1` no arm64, mais o SDL2 2.32.10 e a Mesa compilados por nós (`src/lume_tool/glibc_base.py`).
-- **Contagem de quadros:** o patch de kernel 0036 soma em `drm-page-flips` cada `drmModePageFlip` aceito e cada commit atômico real que pede `DRM_MODE_PAGE_FLIP_EVENT`. Quem lê a soma:
+- **Contagem de quadros:** o patch de kernel 0036 soma em `drm-page-flips` cada `drmModePageFlip` aceito e cada commit atômico real que pede `DRM_MODE_PAGE_FLIP_EVENT`. Desde a tarefa 1.4 (D4, hipótese 1), soma também todo commit atômico real e aceito que põe um framebuffer novo num plano primário, uma vez por commit (o que pede o evento e troca o framebuffer conta uma vez só). Quem lê a soma:
   - o `lume-powerctl` (modo auto, pelos arquivos DRM abertos pelo jogo);
   - o HUD do `lume-run`;
   - o `bench_collect`, o `ppsspp_bench` e o `tuning`.
