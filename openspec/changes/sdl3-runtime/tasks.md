@@ -106,12 +106,23 @@ caminho crítico: 1.1 -> 1.3 -> 1.4 -> 1.6 -> 2.4 -> 3.3 -> 4.1 -> 4.2 -> 4.3 ->
   - O port 2 (runtime `frt`) não abre no GA36: o runtime no cartão é aarch64 (`Exec format error`), sem relação com o SDL. O GZDoom não está no cartão do GA36.
   - A variação do boot entre um boot e outro (≥1 s) passa muito da tolerância de 100 ms: a 2.5 compara medianas de 5 boots.
   - Ferramenta da medida: `cache/tmp/sdl3/sdl_measure.py`, fora do git (`inspect`, `boot`, `ports`, `ppsspp`).
-- [ ] 1.3 Investigar o `drm-page-flips` zerado com o SDL3 (design D4). No R36S, com o `ppsspp-standalone-next` em `/run/ppsspp-builds/next/`:
+- [x] 1.3 Investigar o `drm-page-flips` zerado com o SDL3 (design D4). No R36S, com o `ppsspp-standalone-next` em `/run/ppsspp-builds/next/`:
   - ler o fdinfo de cada arquivo DRM do processo;
   - acompanhar as chamadas de flip com `strace -e ioctl`;
   - ver quais arquivos o `lume-powerctl` acha.
 
   Verificação: a causa (hipótese 1, 2 ou 3 do D4) anotada nesta tarefa com a evidência.
+  - 2026-12-17, feita no GA36 e não no R36S. O defeito apareceu primeiro no GA36, e o R36S estava fora do cabo. Comparação com o mesmo jogo de PSP, com o `ppsspp-standalone-next` 2.0-r0 (SDL3 3.4.10 próprio, mais a `libfontconfig` do Alpine 3.24) em `/run/ppsspp-builds/next/`, e o `strace` 6.19 do Alpine em `/run`.
+  - **Causa: hipótese 1.**
+
+    | Medida | 1.20.4 (SDL2) | 2.0 (SDL3) |
+    |---|---|---|
+    | Chamada de apresentação em 5 s | 149 `DRM_IOCTL_MODE_PAGE_FLIP` | 149 `DRM_IOCTL_MODE_ATOMIC` |
+    | `drm-page-flips` | sobe junto (692 → 1013) | fica em 0 |
+
+  - Os flags do commit atômico do SDL3 valem `0x200` (`DRM_MODE_ATOMIC_NONBLOCK`), sem o `DRM_MODE_PAGE_FLIP_EVENT`: o SDL3 espera o quadro por fence, com `SYNCOBJ_*` a cada quadro. O patch 0036 só conta o commit atômico que pede o evento.
+  - Hipótese 2 descartada: o processo tem os arquivos `card0` (um só `drm-client-id`) que o `lume-powerctl` acha pelos links `/dev/dri`.
+  - Conserto (1.4): o 0036 passa a contar todo commit atômico real (não `TEST_ONLY`) que troca o framebuffer de um plano primário. Isso mexe no kernel, então a 1.6 se aplica.
 - [ ] 1.4 Consertar conforme a 1.3:
   - hipótese 1: o patch 0036 também conta os commits atômicos que trocam o framebuffer do plano primário;
   - hipótese 2: a busca de clientes no `lume-powerctl`, com teste de unidade;
