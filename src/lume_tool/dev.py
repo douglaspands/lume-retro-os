@@ -385,12 +385,26 @@ def cmd_shot_screen(host: str, screen: str, update: bool, shots_dir: Path = SHOT
     return 1
 
 
+def run_script(host: str, script: str, run=subprocess.run) -> str:
+    """Run a sh script on the console fed through stdin (`sh -s`), not as the ssh command: the
+    console's Dropbear refuses a command longer than 9000 bytes (MAX_CMD_LEN) by closing the
+    channel, ssh exits 255 with nothing on stderr, and a long key sequence (a game far down a
+    system's grid) went past that."""
+    r = run(ssh_argv(host, "sh -s"), input=script.encode(), capture_output=True)
+    if r.returncode != 0:
+        err = r.stderr.decode(errors="replace").strip()
+        if r.returncode == 255:
+            raise DevError(f"ssh to the console failed: {err or 'no answer'}")
+        raise DevError(f"on the console, the script failed ({r.returncode}): {err}")
+    return r.stdout.decode(errors="replace")
+
+
 def cmd_keys(host: str, sequence: str, hold_ms: int, gap_ms: int) -> int:
     steps = parse_sequence(sequence)
     info = run_capture(host, "uname -m; cat /proc/bus/input/devices")
     machine, _, devices = info.partition("\n")
     pads = find_pads(parse_input_devices(devices))
-    run_capture(host, build_script(steps, pads, machine.strip(), hold_ms, gap_ms))
+    run_script(host, build_script(steps, pads, machine.strip(), hold_ms, gap_ms))
     return 0
 
 

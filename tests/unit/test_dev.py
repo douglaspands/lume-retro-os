@@ -44,6 +44,34 @@ H: Handlers=sysrq kbd event3 leds
 """
 
 
+class _Done:
+    def __init__(self, rc=0, out=b"", err=b""):
+        self.returncode, self.stdout, self.stderr = rc, out, err
+
+
+def test_run_script_sends_the_script_on_stdin_not_as_the_command():
+    # Dropbear closes the channel for a command over 9000 bytes: a long key script must go
+    # through stdin, with a short `sh -s` as the ssh command
+    seen = {}
+
+    def run(argv, input=None, capture_output=None):
+        seen["argv"], seen["input"] = argv, input
+        return _Done(out=b"ok")
+
+    script = "sleep 0.010\n" * 2000          # ~24 KB, far past the limit
+    assert dev.run_script("10.0.0.1", script, run=run) == "ok"
+    assert seen["argv"][-1] == "sh -s"
+    assert seen["input"] == script.encode()
+    assert sum(len(a) for a in seen["argv"]) < 9000
+
+
+def test_run_script_errors():
+    with pytest.raises(dev.DevError, match="ssh to the console failed: no answer"):
+        dev.run_script("h", "true", run=lambda *a, **k: _Done(rc=255))
+    with pytest.raises(dev.DevError, match="the script failed \\(2\\): bad"):
+        dev.run_script("h", "true", run=lambda *a, **k: _Done(rc=2, err=b"bad"))
+
+
 def test_find_pads_vm():
     pads = dev.find_pads(dev.parse_input_devices(VM_DEVICES))
     assert pads == dev.Pads("vm", virtual=3, kernel=1)
