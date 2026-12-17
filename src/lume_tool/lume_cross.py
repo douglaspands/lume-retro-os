@@ -92,6 +92,11 @@ if [ ! -f $S/lib/apk/db/installed ]; then
   INIT=--initdb
 fi
 if [ -f /root/.abuild/lume.rsa.pub ]; then cp /root/.abuild/lume.rsa.pub $S/etc/apk/keys/; fi
+# a sysroot made before sdl3-runtime has the original sdl2-dev, which conflicts with
+# sdl2-compat-dev: removed first (with the sdl2 it pulled)
+if grep -qx sdl2-dev $S/etc/apk/world 2>/dev/null; then
+  apk --root $S --arch $A --no-scripts del -q sdl2-dev
+fi
 apk --root $S --arch $A $INIT --no-scripts $REPOS $LOCAL add -u -q {" ".join(SYSROOT_PACKAGES)}
 # the target std: from the target's rust package, the same version as the x86_64 rustc
 XV=$(apk info -v 2>/dev/null | grep '^rust-[0-9]')

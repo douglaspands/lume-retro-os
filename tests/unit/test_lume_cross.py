@@ -41,7 +41,10 @@ def test_script_uses_the_alpine_toolchain_of_the_target(arch):
     assert "lume.rsa.pub $S/etc/apk/keys/" in s
     for p in ("musl-dev", "gcc", "sdl2-compat-dev"):
         assert p in s
-    assert " sdl2-dev" not in s
+    # the original sdl2-dev is never installed, only removed from an older sysroot
+    add = next(l for l in s.splitlines() if " add -u -q " in l and "$S" in l)
+    assert " sdl2-dev" not in add
+    assert "del -q sdl2-dev" in s
     # clang drives the GNU ld of binutils-<arch>, against the sysroot
     assert '--target=$T --sysroot=$S --ld-path=/usr/bin/$T-ld' in s
     assert f"export CARGO_TARGET_{var}_LINKER=lume-cc" in s
