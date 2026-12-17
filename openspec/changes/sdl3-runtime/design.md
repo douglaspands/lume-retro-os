@@ -70,6 +70,29 @@ Entre o kernel e um patch no SDL3, a preferência é o kernel. Um patch no SDL3 
 
 Para cada variável da lista do Contexto, conferir no código se o `sdl2-compat` 2.32.68 traduz o nome do ambiente para o do SDL3. Onde não traduz, o runner ou o `port-run` exporta também o nome do SDL3. Os dois nomes juntos não conflitam. O `SDL_RENDER_SCALE_QUALITY` não existe no SDL3. Se o compat não o traduzir, o efeito (o filtro do render) é conferido na imagem.
 
+**Resultado da conferência (tarefa 2.3, 2026-12-17).** Código lido nas tags `release-2.32.68` do `sdl2-compat` (`src/sdl2_compat.c`) e `release-3.4.10` do SDL (`include/SDL3/SDL_hints.h`, `src/SDL_hints.c` e os arquivos citados). Quem define cada variável no Lume:
+
+- `SDL_VIDEODRIVER`: runners (`env=` do `lume-run`);
+- `SDL_RENDER_DRIVER`, `SDL_RENDER_SCALE_QUALITY` e `SDL_NO_SIGNAL_HANDLERS`: `lume-ui` (`sdl2::hint::set`);
+- `SDL_GAMECONTROLLERCONFIG` e `SDL_GAMECONTROLLERCONFIG_FILE`: `port-run`, `control.txt`, `pm_launch.txt` e `ppsspp-run`;
+- `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS`: `ppsspp-run`.
+
+| Variável | Tradução |
+|---|---|
+| `SDL_VIDEODRIVER` | **Compat:** está em `renamed_hints` → `SDL_VIDEO_DRIVER` (`sdl2_compat.c:670`), copiada no ambiente na partida (`:911-916`) e no `SDL_SetHint`/`SDL_GetHint` (`:682-692`, `:755`, `:771`). **SDL3** também lê o nome antigo se o novo faltar (`SDL_hints.c:96-97`). |
+| `SDL_RENDER_DRIVER` | **SDL3 lê o mesmo nome:** `SDL_HINT_RENDER_DRIVER "SDL_RENDER_DRIVER"` (`SDL_hints.h:3289`), lido ao criar o renderer em `SDL_render.c:1108` (e no framebuffer da janela em `SDL_video.c:330`). |
+| `SDL_RENDER_SCALE_QUALITY` | **Compat:** o próprio compat lê a dica pelo nome antigo (`SDL3_GetHint("SDL_RENDER_SCALE_QUALITY")`, `sdl2_compat.c:6648`) e aplica o filtro em cada textura criada (`:6673`, `:6684`). `nearest`/`linear`/`best` ou número: o `"1"` do `lume-ui` vira `SDL_SCALEMODE_LINEAR` (`SDL_surface.h:90-91`), o mesmo efeito do SDL2. O efeito na imagem continua conferido na 2.5. |
+| `SDL_NO_SIGNAL_HANDLERS` | **SDL3 lê o mesmo nome:** `SDL_hints.h:2975`, lido em `SDL_quit.c:150`. |
+| `SDL_GAMECONTROLLERCONFIG` | **SDL3 lê o mesmo nome:** `SDL_hints.h:907`, lido em `SDL_gamepad.c:2937`. |
+| `SDL_GAMECONTROLLERCONFIG_FILE` | **SDL3 lê o mesmo nome:** `SDL_hints.h:923`, lido em `SDL_gamepad.c:2974`. |
+| `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS` | **SDL3 lê o mesmo nome:** `SDL_hints.h:1246`, lido em `SDL_joystick.c:861`. |
+
+Fora da lista, só em testes: o `SDL_VIDEO_DOUBLE_BUFFER` (runner de teste `tests/device/tuning/love-runner.toml`) tem o mesmo nome no SDL3 (`SDL_hints.h:3706`, lido no KMSDRM em `SDL_kmsdrmvideo.c:2098`), e o `SDL_AUDIODRIVER` (fixture do `test_tuning.py`) é traduzido pelo compat para `SDL_AUDIO_DRIVER` (`sdl2_compat.c:658`) e lido pelo SDL3 como fallback (`SDL_hints.c:98-99`).
+
+- **Nenhuma variável precisa do nome do SDL3 exportado por nós.** Os runners, o `port-run` e o `control.txt` não mudam.
+- No SDL3, como no SDL2, a variável de ambiente vence a dica posta pelo app com prioridade normal (`SDL_hints.c:264-275`), então o `SDL_RENDER_DRIVER` do ambiente continua valendo sobre o padrão do `lume-ui`.
+- O `test_ports_control.py` falha se um script do Lume ou o `lume-ui` passar a definir uma variável `SDL_` fora desta tabela, para que ela seja conferida do mesmo jeito.
+
 ### D6. Prova final: `gcompat` contra o glibc nativo de hoje (decisão do usuário, 2026-12-17)
 
 A comparação é do sistema que ficaria contra o que existe hoje:
