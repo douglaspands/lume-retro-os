@@ -28,6 +28,20 @@ class SystemTooLargeError(RuntimeError):
     pass
 
 
+class ForbiddenPackageError(RuntimeError):
+    pass
+
+
+# Packages that must never reach an image, with the reason. The original SDL2 (sdl3-runtime
+# D3): libSDL2-2.0.so.0 is sdl2-compat on top of SDL3, and apk could still pick `sdl2` as
+# the provider of so:libSDL2-2.0.so.0 through a dependency.
+FORBIDDEN_PACKAGES = {
+    "sdl2": "the original SDL2; libSDL2-2.0.so.0 must come from sdl2-compat "
+            "(sdl3-runtime D3): name sdl2-compat, or depend on it, in the package that "
+            "pulled sdl2",
+}
+
+
 def target_out(target: Target) -> Path:
     return out_dir() / target.name
 
@@ -156,6 +170,20 @@ def read_manifest(path: Path) -> dict[str, str]:
             name, ver = line.split()
             pkgs[name] = ver
     return pkgs
+
+
+def forbidden_in(packages: dict[str, str]) -> list[str]:
+    """The packages of a manifest (read_manifest) that FORBIDDEN_PACKAGES keeps out."""
+    return sorted(n for n in packages if n in FORBIDDEN_PACKAGES)
+
+
+def check_manifest(path: Path) -> None:
+    """Fail when the image manifest lists a forbidden package (sdl3-runtime D3)."""
+    bad = forbidden_in(read_manifest(path))
+    if bad:
+        raise ForbiddenPackageError(
+            f"{path}: forbidden packages in the image: "
+            + "; ".join(f"{n} ({FORBIDDEN_PACKAGES[n]})" for n in bad))
 
 
 def make_system(target: Target, rootfs_tar: Path, dest: Path,

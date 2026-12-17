@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from lume_tool import manifests, pkglists, slots, stage_inputs
+from lume_tool import manifests, pkglists, rootfs, slots, stage_inputs
 from lume_tool.paths import REPO_ROOT
 
 MiB = 2**20
@@ -261,7 +261,11 @@ def test_slots_toml_groups():
     # the project's Mesa (lume-gpu 3.1): the R36S's PanVK and its loader with the rest of video
     assert groups.group_of("mesa-vulkan-panfrost") == "runtime"
     assert groups.group_of("vulkan-loader") == "runtime"
-    assert groups.group_of("sdl2") == "runtime"
+    # the system SDL (sdl3-runtime D3): SDL3 and sdl2-compat; the SDL2 add-ons run on the compat
+    assert groups.group_of("sdl3") == "runtime"
+    assert groups.group_of("sdl2-compat") == "runtime"
+    assert groups.group_of("sdl2_ttf") == "runtime"
+    assert not groups.named("sdl2")     # the original SDL2 is forbidden in the image
     assert groups.group_of("lume-launcher") == "lume"
     assert groups.group_of("lume-bootsel") == "lume"
     assert groups.group_of("lume-input") == "lume"
@@ -282,6 +286,45 @@ def test_slots_toml_groups():
                 assert not groups.named(apkbuild.parent.name), apkbuild.parent.name
             continue
         assert groups.named(apkbuild.parent.name), apkbuild.parent.name
+
+
+def test_the_image_lists_sdl3_and_sdl2_compat_never_sdl2():
+    """sdl3-runtime D3: both named, so apk never picks the original sdl2 as the provider of
+    so:libSDL2-2.0.so.0."""
+    listed = set(pkglists.read_list(pkglists.COMMON))
+    for hw in sorted((REPO_ROOT / "board").glob("*/hw-packages.txt")):
+        listed |= set(pkglists.read_list(hw))
+    assert {"sdl3", "sdl2-compat"} <= listed
+    assert "sdl2" not in listed
+    assert not rootfs.forbidden_in(dict.fromkeys(listed, ""))
+
+
+def test_a_manifest_with_the_original_sdl2_is_refused(tmp_path):
+    manifest = tmp_path / "manifest.txt"
+    manifest.write_text("# arch: aarch64\nsdl2-compat 2.32.68-r0\nsdl2_ttf 2.24.0-r0\n"
+                        "sdl3 3.4.10-r0\n")
+    rootfs.check_manifest(manifest)                  # the compat and the add-ons are fine
+    manifest.write_text("# arch: aarch64\nlove 11.5-r0\nsdl2 2.32.10-r0\n")
+    with pytest.raises(rootfs.ForbiddenPackageError,
+                       match=r"forbidden packages in the image: sdl2 \(the original SDL2"):
+        rootfs.check_manifest(manifest)
+
+
+def test_the_rootfs_stage_fails_on_a_forbidden_package(tmp_path, monkeypatch):
+    """Checked after the stage, also when it was skipped: no slots and no image follow."""
+    from lume_tool import build
+    from lume_tool.stages import StageTimer
+    from lume_tool.targets import get_target
+
+    out = tmp_path / "r36s"
+    out.mkdir()
+    (out / "manifest.txt").write_text("# arch: aarch64\nsdl2 2.32.10-r0\n")
+    monkeypatch.setattr(rootfs, "target_out", lambda target: out)
+    monkeypatch.setattr(stage_inputs, "run_stage", lambda *a, **kw: None)
+    with pytest.raises(rootfs.ForbiddenPackageError, match="sdl2"):
+        build.rootfs_stage(get_target("r36s"), None, "en", StageTimer())
+    (out / "manifest.txt").write_text("# arch: aarch64\nsdl2-compat 2.32.68-r0\n")
+    assert build.rootfs_stage(get_target("r36s"), None, "en", StageTimer()) == out / "rootfs.tar"
 
 
 def test_slots_toml_is_checked(tmp_path):
