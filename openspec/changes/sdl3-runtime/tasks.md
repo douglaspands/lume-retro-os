@@ -1,0 +1,194 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** CPU (um build pesado por vez, com a proteção de calor), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO e MERGE. Nenhum nó TREE.
+
+Estas changes ativas dividem os recursos no mesmo branch (`feature/launcher-adjustments`):
+- `overclock-and-factory-settings`: a próxima prova é a 2.8 no R36S, e as janelas podem ser juntadas;
+- `launcher-adjustments`, `lume-gpu`, `psp-n64-portmaster`, `battery-tracking` e `r36s-usb-proof`.
+
+**Nós condicionais:** os grupos 4 e 5 dependem do resultado da prova final (3.2 e 3.3), por console.
+- grupo 4: troca para o `gcompat`, no console em que ele empatar ou ganhar;
+- grupo 5: base glibc no SDL3, no console em que o `gcompat` perder.
+
+Um nó que não se aplicar é marcado `[x]` com "não se aplica: <console e motivo>".
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | R36S | PR | — | 1 |
+| 1.2 | — | GA36 | PR | — | 1 |
+| 1.3 | 1.1 | R36S | PR | — | 1 |
+| 1.5 | — | USUARIO | PR | — | 1 |
+| 2.1 | — | — | AG | opus | 1 |
+| 2.2 | — | — | AG | sonnet | 1 |
+| 2.3 | — | — | AG | opus | 1 |
+| 3.1 | — | — | AG | opus | 1 |
+| 1.4 | 1.3 | — | AG | opus | 2 |
+| 1.6 | 1.4 | CPU, GA36, R36S | PR | — | 3 |
+| 2.4 | 1.6, 2.1, 2.2, 2.3, 3.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
+| 2.5 | 1.2, 1.5, 2.4 | GA36, USUARIO | PR | — | 5 |
+| 2.6 | 1.1, 1.5, 2.4 | R36S, USUARIO | PR | — | 5 |
+| 3.2 | 1.2, 1.5, 2.4 | GA36, USUARIO | PR | — | 5 |
+| 3.3 | 1.1, 1.5, 2.4 | R36S, USUARIO | PR | — | 5 |
+| 4.1 | 3.2, 3.3 | — | PR | — | 6 |
+| 5.1 | 3.2, 3.3 | — | AG | opus | 6 |
+| 4.2 | 4.1 | — | AG | opus | 7 |
+| 4.3 | 4.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 8 |
+| 5.2 | 5.1 | CPU | PR | — | 8 |
+| 4.4 | 4.3 | GA36, USUARIO | PR | — | 9 |
+| 4.5 | 4.3 | R36S, USUARIO | PR | — | 9 |
+| 5.3 | 5.2 | GA36 ou R36S, USUARIO | PR | — | 9 |
+| 6.1 | 2.5, 2.6, 4.4, 4.5, 5.3 | — | PR | — | 10 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+- opus:
+  - 1.4: conserto da contagem de quadros, talvez no kernel;
+  - 2.1: listas de pacotes e slots, o pacote proibido;
+  - 2.3: as variáveis de ambiente no compat, com caminho incerto;
+  - 3.1: o desvio de teste do `gcompat`, no ajudante privilegiado;
+  - 4.2: a troca para o `gcompat` (`port-run`, `lume-glibc`, slots, imagem);
+  - 5.1: o SDL3 e o compat na base glibc, compilação cruzada e versões fixas.
+- sonnet:
+  - 2.2: dependências dos três aports, mudança mecânica conferida pelo `test_aports.py`.
+
+```
+medida    1.1 (R36S) -- 1.3 (contagem) -- 1.4 (conserto) -- 1.6 (kernel, se preciso) --+
+          1.2 (GA36)                                                                    |
+          1.5 (tolerância, usuário)                                                     |
+musl      2.1 (listas), 2.2 (aports), 2.3 (ambiente) -----------------------------------+
+prova     3.1 (desvio gcompat) ---------------------------------------------------------+
+                                                                                        v
+                                                                              2.4 (builds da imagem)
+                                                                                        |
+                                    2.5 + 3.2 (GA36), 2.6 + 3.3 (R36S): A/B da imagem e prova final
+                                                                                        |
+                              +------------------ por console --------------------------+
+                              v                                                         v
+      gcompat ganhou: 4.1 (design e delta) -- 4.2 (troca) -- 4.3 (builds) -- 4.4, 4.5 (prova)
+      gcompat perdeu: 5.1 (base SDL3) -- 5.2 (build da base) -- 5.3 (A/B da base)
+                              |                                                         |
+                              +---------------------------> 6.1 (decisões) <------------+
+caminho crítico: 1.1 -> 1.3 -> 1.4 -> 1.6 -> 2.4 -> 3.3 -> 4.1 -> 4.2 -> 4.3 -> 4.5 -> 6.1
+```
+
+**Ondas:**
+- 1: as medidas 1.1, 1.2 e 1.3 (no R36S, a 1.1 antes da 1.3), a tolerância 1.5, e o código 2.1, 2.2, 2.3 e 3.1 em paralelo;
+- 2: o conserto 1.4;
+- 3: o kernel 1.6, só se a 1.4 mexer nele;
+- 4: os builds da imagem, 2.4;
+- 5: o A/B da imagem e a prova final, 2.5 e 3.2 no GA36, 2.6 e 3.3 no R36S;
+- 6: 4.1 e, se algum console perder, 5.1;
+- 7: 4.2;
+- 8: os builds 4.3 e 5.2, na fila de CPU;
+- 9: as provas 4.4, 4.5 e 5.3;
+- 10: 6.1.
+
+**Janelas de aparelho:**
+- **J1, os dois consoles no cabo (o R36S pode vir junto com a 2.8 da `overclock-and-factory-settings`):** 1.1, 1.2 e 1.3. Automático, exceto conferir a imagem da 1.3.
+- **J2, os dois consoles, com o usuário:** 2.5 e 2.6 (launcher, LÖVE, PPSSPP e app do PortMaster no SDL3), depois 3.2 e 3.3 (a prova final, nativo contra `gcompat`, sem reboot).
+- **J3, os dois consoles, com o usuário:** 4.4 e 4.5 (ports pelo `gcompat` na imagem nova) e, no console em que o `gcompat` perder, 5.3.
+
+## 1. Medida de hoje e contagem de quadros
+
+- [ ] 1.1 Medir no R36S, com a imagem de hoje (SDL2 2.32.10, ports pelo glibc nativo) e o clock fixo do `bench1200`:
+  - o tempo do boot até o launcher aparecer;
+  - a memória livre mínima num jogo do PPSSPP;
+  - o fps do PPSSPP 1.20.4 (Vulkan e OpenGL);
+  - para cada port de prova (em GL, e o GZDoom também em Vulkan): se abre, o fps, a CPU, o RSS e o tempo até o primeiro quadro.
+
+  Verificação: a tabela "hoje (SDL2, nativo)" em `docs/tuning/r36s.md`, sem nome de jogo.
+- [ ] 1.2 A mesma medida no GA36 (PPSSPP e ports só em OpenGL). Verificação: a tabela "hoje (SDL2, nativo)" em `docs/tuning/ga36.md`.
+- [ ] 1.3 Investigar o `drm-page-flips` zerado com o SDL3 (design D4). No R36S, com o `ppsspp-standalone-next` em `/run/ppsspp-builds/next/`:
+  - ler o fdinfo de cada arquivo DRM do processo;
+  - acompanhar as chamadas de flip com `strace -e ioctl`;
+  - ver quais arquivos o `lume-powerctl` acha.
+
+  Verificação: a causa (hipótese 1, 2 ou 3 do D4) anotada nesta tarefa com a evidência.
+- [ ] 1.4 Consertar conforme a 1.3:
+  - hipótese 1: o patch 0036 também conta os commits atômicos que trocam o framebuffer do plano primário;
+  - hipótese 2: a busca de clientes no `lume-powerctl`, com teste de unidade;
+  - hipótese 3: nada a consertar, só o registro.
+
+  Verificação: os testes de unidade passando e, no aparelho (na 2.6), o `drm-page-flips` de um app SDL3 dentro de 5% do fps visto.
+- [ ] 1.5 O usuário aprova os números da tolerância do design D9 (fps, abertura do launcher, memória, primeiro quadro). Verificação: o D9 com "aprovado pelo usuário em <data>".
+- [ ] 1.6 Só se a 1.4 mexeu no kernel: build do kernel dos dois consoles pelo caminho só de kernel, e `push`. Verificação: os dois bootando, e o fdinfo trazendo `drm-page-flips` para o RetroArch como antes.
+
+## 2. Imagem musl no SDL3
+
+- [ ] 2.1 Trocar `sdl2` por `sdl2-compat` e `sdl3` no `rootfs/packages.txt` e no `rootfs/slots.toml` (slot `runtime`). O build falha se o manifesto da imagem trouxer o pacote `sdl2`. O `docs/LAUNCHER.md` passa a dizer o que o sistema usa de fato. Verificação: `test_slots.py`, `test_fragments.py` e `test_fragment_build.py` passando, com um teste novo do pacote proibido.
+- [ ] 2.2 Nos aports `lume-launcher`, `ppsspp-standalone` e `mupen64plus-standalone-test`:
+  - `sdl2-dev` passa a `sdl2-compat-dev`;
+  - o `depends="sdl2"` do launcher passa a `sdl2-compat`;
+  - o `pkgrel` sobe;
+  - os comentários que citam o SDL2 do Alpine são atualizados.
+
+  Verificação: `test_aports.py` passando.
+- [ ] 2.3 Conferir no código do `sdl2-compat` 2.32.68 (`ctx upstream`) quais variáveis de ambiente do Lume ele traduz para o SDL3 (design D5). Onde não traduz, os runners, o `port-run` e o `control.txt` exportam também o nome do SDL3. Verificação: a tabela variável → tradução no design D5, e o `test_ports_control.py` com os nomes novos.
+- [ ] 2.4 Build dos pacotes trocados nas duas arquiteturas e das duas imagens (com o desvio da 3.1), e `push`. Verificação:
+  - manifestos com `sdl3 3.4.10` e `sdl2-compat 2.32.68`, sem `sdl2` e sem `gcompat`;
+  - a soma dos slots abaixo de 448 MiB;
+  - os dois consoles bootando até o launcher.
+- [ ] 2.5 A/B da imagem no GA36 contra a 1.2, com a tolerância da 1.5 e o clock fixo, e no empate fica o SDL3:
+  - abertura do launcher, memória e fps do PPSSPP em OpenGL;
+  - com o usuário: imagem, som e botões no launcher, num jogo LÖVE, no PPSSPP e no app do PortMaster.
+
+  Verificação: a tabela "SDL3" ao lado de "hoje" no `docs/tuning/ga36.md` e a decisão da imagem para o GA36.
+- [ ] 2.6 O mesmo A/B no R36S contra a 1.1 (PPSSPP em Vulkan e OpenGL), mais o controlador por gargalo vendo os quadros (`pacing` diferente de zero). Verificação: a tabela no `docs/tuning/r36s.md` e a decisão da imagem para o R36S.
+
+## 3. Prova final: `gcompat` contra o glibc nativo
+
+- [ ] 3.1 O desvio de teste do design D6. Com `/run/lume/port-glibc-gcompat` presente e de dono root, o binário glibc abre pelo carregador do `gcompat` em `/run/lume-gcompat/`, com o mesmo ambiente e sem montar o slot. O preferido é fazer isso no `lume-glibc`, ligando esse carregador em `/lib` no lugar do da base. Sem o arquivo, o caminho é o de hoje.
+
+  Também entra uma receita de desenvolvimento que copia o `gcompat`, o `libucontext` e o `libobstack` do Alpine 3.24 da arquitetura do console para `/run/lume-gcompat/`, conferidos por SHA256. Verificação:
+  - os testes de host do `lume-glibc` cobrindo os dois caminhos e o arquivo de dono errado;
+  - nenhuma lista da imagem citando o `gcompat`.
+- [ ] 3.2 Prova final no GA36, sobre a imagem da 2.4: os ports de prova pelo nativo (A) e pelo `gcompat` (B), na ordem A, B, A, B, ligando e desligando o desvio sem reboot, com o clock fixo e a conferência do usuário. No empate, fica o `gcompat`, e um port que não abre conta como perda. Verificação:
+  - a tabela "nativo × gcompat" no `docs/tuning/ga36.md`, com a causa de cada falha (símbolo, `time_t`, biblioteca);
+  - a decisão do GA36 anotada no design.
+- [ ] 3.3 O mesmo no R36S, em GL e em Vulkan. Verificação: a tabela no `docs/tuning/r36s.md` e a decisão do R36S anotada no design.
+
+## 4. Troca para o `gcompat` (consoles em que ele empatou ou ganhou)
+
+- [ ] 4.1 Fechar o design D7 com o que a prova mostrou: as bibliotecas musl que faltaram, o caminho do `port-run`, o papel que sobra para o `lume-glibc` e os slots por console. Escrever o delta da spec `glibc-ports` em `specs/glibc-ports/spec.md` (requisitos "Port glibc nunca carrega biblioteca musl" e "Biblioteca ausente vira evento"). Verificação: `openspec validate sdl3-runtime --strict` passando, e o D7 sem "a decidir".
+- [ ] 4.2 Implementar a troca do D7:
+  - o `gcompat` e as bibliotecas musl na lista e no slot `runtime`;
+  - o `port-run` abrindo o binário glibc pelo `gcompat`, com EGL e Vulkan da imagem;
+  - o `lume-glibc` só com os runtimes (e o modo da base para o console que ficar nela);
+  - o slot `glibc` fora dos consoles que adotarem o `gcompat`;
+  - o desvio de teste da 3.1 removido;
+  - o evento de biblioteca ausente lendo a mensagem do musl.
+
+  Verificação: os testes de unidade e de host do `port-run`, do `lume-glibc`, dos slots e dos ports passando, e o `docs/LAUNCHER.md` com a forma nova dos ports glibc.
+- [ ] 4.3 Build das duas imagens com a troca, e `push`. Verificação: o manifesto com o `gcompat`, o `SLOTS` sem o slot `glibc` nos consoles que o adotaram, e os dois bootando até o launcher.
+- [ ] 4.4 Prova no GA36, com o usuário:
+  - os ports de prova abrindo pela imagem nova;
+  - o Fn+Start encerrando;
+  - um port com runtime `.squashfs`, se o GA36 tiver algum;
+  - o evento de biblioteca ausente com um binário de teste.
+
+  Verificação: as medidas dentro da tolerância contra a 3.2, e o `events.log` com a linha `ports FAIL` sem nome de jogo.
+- [ ] 4.5 O mesmo no R36S, com o Starcatcher (runtime `frt`) e o GZDoom em GL e Vulkan. Verificação: as medidas dentro da tolerância contra a 3.3, e o evento como na 4.4.
+
+## 5. Base glibc no SDL3 (console em que o `gcompat` perdeu)
+
+- [ ] 5.1 No `glibc_base.py` (design D8):
+  - o SDL3 3.4.10 e o `sdl2-compat` 2.32.68, de tarballs com SHA512 fixo;
+  - as opções do SDL3 conferidas no `CMakeLists.txt` do 3.4.10;
+  - `libsdl3.*` no `FORBIDDEN_PACKAGE_PATTERNS`;
+  - o caminho do SDL2 mantido para o A/B e a volta;
+  - o teste de versão contra o índice do Alpine.
+
+  O `test_lume_glibc.sh` confere a `libSDL3.so.0` no `ld.so.cache`. Verificação: `test_glibc_base.py` passando, com os testes novos.
+- [ ] 5.2 Build da base SDL3 da arquitetura daquele console. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
+- [ ] 5.3 A/B da base naquele console: `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
+
+## 6. Decisões
+
+- [ ] 6.1 Registrar no design, por console e com a data:
+  - a imagem: SDL3, ou a volta ao SDL2;
+  - a forma dos ports: `gcompat`, ou base glibc com SDL3 ou SDL2.
+
+  O lado que voltar volta por `git revert` dos commits dele e um novo build. Verificação:
+  - a imagem e os slots de cada console no estado decidido, com os manifestos conferidos;
+  - o `docs/PENDENCIAS.md` com a P-56 e a P-139 atualizadas pela forma nova, e uma pendência para o porte do `lume-ui` ao SDL3, se o usuário quiser.

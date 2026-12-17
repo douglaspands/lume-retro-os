@@ -1,0 +1,165 @@
+# Design
+
+## Contexto
+
+O motivo está na proposta. O estado de hoje, que molda a solução:
+
+- **Imagem musl (Alpine 3.24):** o manifesto da imagem traz `sdl2 2.32.10-r0` (o SDL2 original), `sdl2_ttf`, `sdl2_image`, `sdl2_mixer` e `sdl2_gfx`. O índice do Alpine 3.24 também tem:
+  - `sdl3` 3.4.10 e `sdl3_ttf` 3.2.2;
+  - `sdl2-compat` 2.32.68, que depende de `so:libSDL3.so.0` e fornece `so:libSDL2-2.0.so.0`;
+  - `gcompat` 1.1.0, que depende de `libucontext` e `libobstack` e fornece `libc6-compat`, o carregador `ld-linux-<arch>` e a `libgcompat.so.0`.
+
+  Não há `sdl3_image` nem `sdl3_mixer`. O `love` 11.5 depende de `so:libSDL2-2.0.so.0`. O `rootfs/slots.toml` põe `sdl2` e `sdl2_*` no slot `runtime`.
+- **Quem usa o SDL na imagem:**
+  - `lume-launcher` (crate Rust `sdl2` 0.37, `depends="sdl2"`);
+  - `love`;
+  - `ppsspp-standalone` 1.20.4 (`USE_SYSTEM_LIBSDL2`, patch `0001-sdl-opaque-alpha-before-swap`);
+  - `mupen64plus-standalone-test`;
+  - o app do PortMaster (PySDL2).
+
+  O RetroArch é compilado sem SDL e não muda.
+- **Ports glibc hoje** (`psp-n64-portmaster` D0, D4 e D5; spec `glibc-ports`):
+  - o `port-run` reconhece um binário glibc pelo carregador dele e o abre pelo `lume-glibc`, um ajudante privilegiado de comportamento fixo;
+  - o `lume-glibc` monta o slot `glibc` do `SLOTS` em `/opt/lume-glibc`, liga o carregador e o `ld.so.cache` da base em `/lib` e `/etc`, monta os runtimes `.squashfs` pedidos (Godot `frt` etc.), volta ao usuário `game` e faz `exec`;
+  - a base é Debian 12 por snapshot, só com bibliotecas: `libc6`, `libstdc++6`, `libasound2`, `libudev1`, `libdrm2`, `libexpat1`, `zlib1g`, `libzstd1`, `libbz2-1.0`, `libgomp1`, `libglib2.0-0` e `libvulkan1` no arm64, mais o SDL2 2.32.10 e a Mesa compilados por nós (`src/lume_tool/glibc_base.py`).
+- **Contagem de quadros:** o patch de kernel 0036 soma em `drm-page-flips` cada `drmModePageFlip` aceito e cada commit atômico real que pede `DRM_MODE_PAGE_FLIP_EVENT`. Quem lê a soma:
+  - o `lume-powerctl` (modo auto, pelos arquivos DRM abertos pelo jogo);
+  - o HUD do `lume-run`;
+  - o `bench_collect`, o `ppsspp_bench` e o `tuning`.
+
+  Com o PPSSPP 2.0 (SDL3 3.4 próprio), a leitura deu `pacing=0 sync=0` (`overclock-and-factory-settings` 4.4). A causa não foi investigada.
+- **Ajustes por variável de ambiente que o Lume usa:** `SDL_VIDEODRIVER`, `SDL_RENDER_DRIVER`, `SDL_RENDER_SCALE_QUALITY`, `SDL_NO_SIGNAL_HANDLERS`, `SDL_GAMECONTROLLERCONFIG`, `SDL_GAMECONTROLLERCONFIG_FILE` e `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS` (runners, `port-run`, `control.txt`, `lume-ui`).
+
+## Objetivos e não objetivos
+
+**Objetivos:**
+- Uma versão de SDL3 e uma de `sdl2-compat` no sistema inteiro, com cada passo reversível por build.
+- A medida do estado de hoje (imagem SDL2 e ports pelo glibc nativo) feita **antes** de qualquer troca, para os A/B terem base.
+- Uma prova final clara, por console, entre o `gcompat` e o glibc nativo.
+
+**Não objetivos:**
+- Portar código para a API do SDL3: `lume-ui`, patches do PPSSPP 1.20.4, ou o `gptokeyb`, que é cliente do `lume-input` e não usa SDL.
+- Adotar o PPSSPP 2.0. Essa decisão é da `overclock-and-factory-settings`.
+- Trocar os `sdl2_ttf`, `sdl2_image`, `sdl2_mixer` e `sdl2_gfx`. Eles continuam, sobre o compat.
+
+## Decisões
+
+### D1. SDL3 pelo `sdl2-compat`, sem porte de API
+
+Cada app continua compilado para a API do SDL2, e a `libSDL2-2.0.so.0` passa a ser o `sdl2-compat`. Portar cada app para o SDL3 foi recusado porque o LÖVE 11, o PySDL2 do PortMaster e os ports compilados para SDL2 não têm porte, e o compat seria necessário de qualquer forma.
+
+### D2. Uma versão só, a do Alpine
+
+A imagem usa o `sdl3` 3.4.10 e o `sdl2-compat` 2.32.68 do Alpine 3.24. Pelo `gcompat`, os ports usam essas mesmas bibliotecas. Se alguma base glibc continuar (D8), ela compila as mesmas duas versões, de tarballs com SHA512 fixo, e um teste de unidade as compara com as do índice do Alpine em cache.
+
+### D3. O SDL2 original fica fora pela lista e pelo teste
+
+O `rootfs/packages.txt` lista o `sdl2-compat` e o `sdl3`, e o `slots.toml` os põe no slot `runtime` no lugar do `sdl2`. Assim o `apk` não escolhe o provedor de `so:libSDL2-2.0.so.0` sozinho. O build confere o manifesto e falha se aparecer o pacote `sdl2`.
+
+### D4. Contagem de quadros: investigação antes de qualquer troca
+
+Primeiro nó do grafo. No aparelho, medir o `drm-page-flips` de um app SDL3 (o PPSSPP 2.0 de teste), acompanhar com `strace -e ioctl` as chamadas de flip e ver quais arquivos o `lume-powerctl` acha. As hipóteses, em ordem:
+
+1. **O KMSDRM do SDL3 faz commits atômicos sem `DRM_MODE_PAGE_FLIP_EVENT`.** O patch 0036 passa a contar todo commit atômico real que troca o framebuffer de um plano primário. O conserto fica no kernel e vale para qualquer cliente.
+2. **O SDL3 abre o DRM num arquivo ou processo que o `lume-powerctl` não acha.** O conserto vai na busca de clientes dele.
+3. **O zero veio do jeito de rodar o `ppsspp-next`** (`/run/ppsspp-builds/`, outro cgroup). Nada a consertar, só o registro.
+
+Entre o kernel e um patch no SDL3, a preferência é o kernel. Um patch no SDL3 obrigaria a manter um SDL3 nosso no musl, em vez do pacote do Alpine.
+
+### D5. Ajustes por variável de ambiente
+
+Para cada variável da lista do Contexto, conferir no código se o `sdl2-compat` 2.32.68 traduz o nome do ambiente para o do SDL3. Onde não traduz, o runner ou o `port-run` exporta também o nome do SDL3. Os dois nomes juntos não conflitam. O `SDL_RENDER_SCALE_QUALITY` não existe no SDL3. Se o compat não o traduzir, o efeito (o filtro do render) é conferido na imagem.
+
+### D6. Prova final: `gcompat` contra o glibc nativo de hoje (decisão do usuário, 2026-12-17)
+
+A comparação é do sistema que ficaria contra o que existe hoje:
+
+| | Nativo (A) | `gcompat` (B) |
+|---|---|---|
+| Carregador | glibc 2.36 da base Debian | carregador do musl com a `libgcompat` |
+| SDL | SDL2 2.32.10 da base | SDL3 3.4.10 da imagem, pelo `sdl2-compat` |
+| Mesa, ALSA, `libstdc++` | os da base | os da imagem |
+| Imagem | a mesma, já no SDL3 (depois da 2.4) | a mesma |
+
+- **Como medir sem trocar a imagem:**
+  - uma receita de desenvolvimento põe o `gcompat`, o `libucontext` e o `libobstack` do Alpine 3.24 da arquitetura do console em `/run/lume-gcompat/`, conferidos por SHA256;
+  - um desvio de teste, ligado só pelo arquivo `/run/lume/port-glibc-gcompat` (dono root, some no reboot), faz o binário glibc abrir pelo `gcompat`, com o mesmo ambiente;
+  - sem o arquivo, nada muda.
+
+  O lugar do desvio é decidido na 3.1. O preferido é o `lume-glibc`, que já cria o namespace e já liga o carregador em `/lib`: ali basta ligar o carregador do `gcompat` em vez do da base, sem montar o slot. O desvio só vale com o arquivo de dono root, e um teste confere que sem ele o caminho é o de hoje.
+- **Ordem:** A, B, A, B sem reboot, ligando e desligando o desvio, com o clock fixo (`bench1200`).
+- **Medidas, por port e sem nome de jogo:**
+  - se abre ou não, e com que erro (`events.log`, log do port);
+  - fps médio e pior janela (`drm-page-flips`, depois da D4);
+  - CPU do processo;
+  - RSS e memória livre;
+  - tempo do `port-run` até o primeiro flip;
+  - botões, imagem e som, conferidos pelo usuário.
+- **Ports de prova:** os que já abrem (Apotris, Starcatcher com o runtime `frt` e GZDoom em GL, e também em Vulkan no R36S), mais os que o usuário escolher.
+- **Decisão por console. No empate, fica o `gcompat`.** Ele perde se algum port que abre pelo nativo não abrir, ou se uma medida passar da tolerância (D9).
+- **Riscos conhecidos do `gcompat`:**
+  - no armhf do GA36, o musl armv7 usa `time_t` de 64 bits e os binários glibc armhf antigos usam 32, então estruturas como `stat` e `timespec` podem não casar;
+  - bibliotecas glibc que o port traz na pasta (como a `libfluidsynth` do GZDoom) passam a carregar a GLib e a `libbz2` do musl;
+  - símbolos GNU que a `libgcompat` não cobre.
+
+  Tudo isso aparece como "não abre" ou como medida pior, e decide naquele console.
+
+### D7. Troca para o `gcompat` nos consoles em que ele não perder
+
+O desenho final depende do que a prova mostrar, e a 4.1 o fecha antes do código. O ponto de partida:
+
+- **Imagem:** o `gcompat`, mais as bibliotecas musl que a base Debian supria e a imagem ainda não tem (`libbz2`, `libgomp`, `glib` e outras que a prova pedir), entram no slot `runtime`. Com o `gcompat`, o `/lib/ld-linux-<arch>` passa a existir na imagem.
+- **`port-run`:** o binário glibc sem runtime abre direto, pelo carregador do `gcompat`, sem o `lume-glibc`. As variáveis que apontam para `/opt/lume-glibc` (EGL e ICD do Vulkan) passam a apontar para os da imagem.
+- **`lume-glibc`:** fica só com o papel que ainda precisa de root, montar os runtimes `.squashfs` do PortMaster num namespace. Não monta mais a base nem liga carregador. Se só um console adotar o `gcompat`, o modo da base continua para o outro.
+- **Slots:** o slot `glibc` sai do console que adotou o `gcompat`, e o `glibc_base.py` deixa de gerar a base dele.
+- **Spec `glibc-ports`:** o delta é escrito na 4.1:
+  - o requisito "Port glibc nunca carrega biblioteca musl" passa a valer só para a base nativa;
+  - o requisito "Biblioteca ausente vira evento" passa a ler a mensagem do carregador do musl (`Error loading shared library`).
+- **Volta:** `git revert` dos commits da troca e um novo build. O slot `glibc` é refeito pelo `glibc_base.py`, que continua no repositório enquanto um console o usar.
+
+### D8. Base glibc no SDL3, só no console em que o `gcompat` perder
+
+- O `SDL2_OPTIONS` vira `SDL3_OPTIONS`, com o mesmo desenho: KMSDRM, GLES, ALSA e udev por `dlopen`, Vulkan só no arm64, sem X11, Wayland, Pulse, PipeWire, D-Bus ou IBus. Os nomes das opções são conferidos no `CMakeLists.txt` do 3.4.10, porque o CMake ignora opção desconhecida sem erro.
+- O `sdl2-compat` é compilado contra os headers do SDL3 e carrega a `libSDL3.so.0` por `dlopen`. O `test_lume_glibc.sh` confere que ela está no `ld.so.cache` da base.
+- A/B só do slot `glibc`, por `push`, na ordem A, B, A, B, porque o `lume-glibc` aceita apenas o slot do manifesto. No empate, fica o SDL3.
+
+### D9. Tolerância e empates
+
+Empates (decisões do usuário, 2026-12-17):
+- `gcompat` contra o glibc nativo: no empate, fica o `gcompat`;
+- SDL3 contra SDL2, na imagem e numa base que continue: no empate, fica o SDL3.
+
+"Empate" quer dizer os mesmos ports abrindo e todas as medidas dentro da tolerância. Tolerância proposta, a confirmar com o usuário antes da primeira janela de A/B:
+
+| Medida | Tolerância |
+|---|---|
+| fps | até 3% abaixo |
+| tempo até o launcher aparecer | até 100 ms a mais |
+| memória livre num jogo | até 10 MB a menos |
+| tempo até o primeiro quadro de um port | até 200 ms a mais |
+
+Tudo medido com o clock fixo, para o controlador de energia não mexer no resultado.
+
+## Riscos / Trade-offs
+
+- [O conserto da contagem exige patch de kernel] → segue o fluxo dos patches numerados, com o kernel refeito na fila de builds. O patch 0036 continua contando os clientes antigos.
+- [O `apk` escolhe o `sdl2` original por dependência de algum pacote] → listas explícitas e conferência do manifesto (D3).
+- [O launcher abre mais devagar no boot] → medido no A/B da imagem. Se perder, a imagem volta ao SDL2.
+- [GUID e CRC do controle mudam no SDL3, e a `gamecontrollerdb` dos ports deixa de casar] → a linha do Lume com CRC 0 casa com qualquer nome, e a prova de botões é feita nos dois consoles.
+- [O desvio de teste do `gcompat` fica ligado por engano] → depende de um arquivo de dono root em `/run`, que some no reboot, e um teste confere o caminho sem ele.
+- [O `gcompat` ganha num console e perde no outro] → a D7 mantém o modo da base no `lume-glibc` para o outro, e cada console tem os seus slots.
+- [Ports com runtime (`frt`) pelo `gcompat`] → o runtime é glibc e é montado pelo `lume-glibc` reduzido. O Starcatcher está nos ports de prova para cobrir isso.
+- [Memória: o PPSSPP 2.0 deixou 40 a 60 MB a menos livres] → a medida de memória separa o SDL3 do PPSSPP, porque o 1.20.4 roda no compat.
+
+## Plano de migração
+
+1. Medir o estado de hoje: imagem SDL2 e ports pelo glibc nativo.
+2. Investigar a contagem de quadros (D4) e consertar, se for preciso.
+3. Imagem musl com o compat e o SDL3, e A/B dela nos dois consoles.
+4. Prova final (D6), sobre a imagem do passo 3.
+5. Por console: troca para o `gcompat` (D7) ou base glibc no SDL3 (D8).
+6. Registro das decisões. Cada lado volta pelo `git revert` dos commits dele e um novo build.
+
+## Questões em aberto
+
+- Os números da tolerância (D9), a aprovar pelo usuário antes da primeira janela de A/B. Os empates já estão decididos.
