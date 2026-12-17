@@ -20,7 +20,9 @@
  *    brightness right after it mounts the card (device-fixes 9.16);
  *  - a 512 MiB memory node as in goodluckOS, only as a fallback: the vendor U-Boot
  *    passes the real memory by ATAG and the kernel's ARM_ATAG_DTB_COMPAT writes it here;
- *  - mmc1 (PG) off; mmc0 is the boot card;
+ *  - mmc0 is the boot card; mmc1 (PG0-PG5) is the second card slot, as the factory
+ *    sys_config has it ([mmc1_para] sdc_used = 1, 4 bits, no card-detect pin, so the
+ *    card is polled): the kernel only sees it, nothing mounts it (P-119);
  *  - uart1_pg_pins comes from sun8i-a23-a33.dtsi and is not redefined;
  *  - names and properties accepted by the 6.18 bindings: the gamepad node is
  *    "mcu", the AXP has no system-power-controller (the driver already cuts the
@@ -39,6 +41,7 @@
 		serial0 = &uart1;
 		serial1 = &uart2;
 		mmc0 = &mmc0;
+		mmc1 = &mmc1;
 	};
 
 	chosen {
@@ -261,6 +264,17 @@
 	vmmc-supply = <&reg_dcdc1>;
 	bus-width = <4>;
 	non-removable;
+	status = "okay";
+};
+
+/* Second card slot (P-119): the factory [mmc1_para] has no card-detect pin, so the
+ * controller polls for the card (broken-cd). Only recognized here; nothing mounts it. */
+&mmc1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mmc1_pg_pins>;
+	vmmc-supply = <&reg_dcdc1>;
+	bus-width = <4>;
+	broken-cd;
 	status = "okay";
 };
 
