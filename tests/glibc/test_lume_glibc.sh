@@ -18,7 +18,10 @@
 # from the glibc loader by overlay whiteouts with the musl loader, libc.musl and subfolders
 # kept, the read-only copies at /opt/lume-musl and /etc/ld-musl-<arch>.path (glibc-port-
 # isolation D1, D2; unprivileged whiteouts need Linux 5.8+), and that nothing is visible
-# outside the namespace. Only the console proves the loop devices (LOOP_CONFIGURE,
+# outside the namespace; and the gcompat test detour of sdl3-runtime D6 (task 3.1, removed in
+# task 4.2): on only with a root-owned regular flag file (another owner, a symlink or a folder
+# keep today's path), the gcompat files bound and linked in /lib, no slot, no whiteouts, the
+# refusals of missing or unsafe gcompat files (exit 80). Only the console proves the loop devices (LOOP_CONFIGURE,
 # autoclear), the squashfs mounts and the real glibc loader.
 set -u
 
@@ -204,6 +207,106 @@ inner() {
 	check "nothing left in the real folders" '[ -z "$(ls -A "$ROOT/opt/lume-glibc")" ] && [ ! -e "$ROOT/lib/ld-linux-x86-64.so.2" ] && [ ! -e "$ROOT/etc/.lume-glibc-ns" ]'
 	check "nothing left in /opt/lume-musl" '[ -z "$(ls -A "$ROOT/opt/lume-musl/lib")" ] && [ -z "$(ls -A "$ROOT/opt/lume-musl/usr-lib")" ]'
 
+	# ---- the gcompat test detour (sdl3-runtime D6, task 3.1; removed in task 4.2) ----
+	F=$ROOT/run/lume/port-glibc-gcompat
+	G=$ROOT/run/lume-gcompat
+	GP=$W/sync/gc
+	# port-run's variables for a glibc port (the base's Vulkan driver, as on the R36S)
+	export VK_DRIVER_FILES=$ROOT/opt/lume-glibc/usr/share/vulkan/icd.d/panfrost_icd.json
+	export __EGL_VENDOR_LIBRARY_DIRS=$ROOT/opt/lume-glibc/usr/share/glvnd/egl_vendor.d
+	export LD_LIBRARY_PATH=/nonexistent
+	gc_port() { $AS_GAME "$SUID" run --runtime frt_3.5.2 "$PORT" -- /bin/bash "$W/gc-probe.sh" "$ROOT" "$GP-$1"; }
+	# today's path, as the checks of the native base expect it
+	native_ok() {
+		grep -qx base_loader "$GP-$1" && grep -qx slot_mounted "$GP-$1" && grep -qx triplet_linked "$GP-$1" &&
+			grep -qx cache_linked "$GP-$1" && grep -qx musl_copies "$GP-$1" && ! grep -qx any_gc_name "$GP-$1" &&
+			! grep -qx alpine_libs_visible "$GP-$1" && grep -qx runtime_ok "$GP-$1" &&
+			grep -qx "vk=$VK_DRIVER_FILES egl=$__EGL_VENDOR_LIBRARY_DIRS ldpath=unset" "$GP-$1"
+	}
+
+	expect 0 "gcompat detour: no flag file, the port runs" gc_port noflag
+	check "gcompat detour: no flag file -> today's path (base loader, slot, hidden libraries)" 'native_ok noflag'
+	check "gcompat detour: no flag file -> nothing said about the detour" '! grep -q gcompat "$W/err"'
+
+	: >"$F"
+	chown 1000:1000 "$F"
+	expect 0 "gcompat detour: flag file of another owner, the port runs" gc_port wrongowner
+	check "gcompat detour: flag file of another owner -> today's path" 'native_ok wrongowner'
+	check "gcompat detour: flag file of another owner -> ignored and logged" 'grep -q "^lume-glibc: ignoring the gcompat detour flag: not a regular file of root" "$W/err"'
+	rm "$F"
+
+	: >"$W/rootflag"
+	ln -s "$W/rootflag" "$F"
+	expect 0 "gcompat detour: flag file is a symlink to a file of root, the port runs" gc_port symlink
+	check "gcompat detour: flag symlink -> today's path (never followed)" 'native_ok symlink'
+	rm "$F"
+
+	mkdir "$F"
+	expect 0 "gcompat detour: flag is a folder of root, the port runs" gc_port folder
+	check "gcompat detour: flag folder -> today's path" 'native_ok folder'
+	rmdir "$F"
+
+	: >"$F"
+	# the detour needs no glibc slot at all
+	mv "$SLOTS" "$W/SLOTS.gc"
+	expect 0 "gcompat detour: flag file of root, the port runs (no slot manifest)" gc_port on
+	check "gcompat detour on: said once on stderr" 'grep -q "^lume-glibc: gcompat test detour on" "$W/err"'
+	R=$GP-on
+	check "gcompat detour on: the port runs as game with NO_NEW_PRIVS" 'grep -qx as_game "$R" && grep -qx "NoNewPrivs: 1" "$R"'
+	check "gcompat detour on: /lib/<loader> is gcompat's, through the bound folder" 'grep -qx "loader=$ROOT/opt/lume-glibc/ld-linux-x86-64.so.2" "$R" && grep -qx gc_loader "$R"'
+	check "gcompat detour on: libgcompat, libucontext, libobstack in /lib" 'grep -qx gc_libs "$R"'
+	check "gcompat detour on: gcompat's soname links in /lib" 'grep -qx gc_sonames "$R"'
+	check "gcompat detour on: ld-musl-arm.so.1 alias to the musl loader" 'grep -qx gc_musl_alias "$R"'
+	check "gcompat detour on: the slot not mounted, no glibc base names" '! grep -qx slot_mounted "$R" && ! grep -qx triplet_linked "$R" && ! grep -qx cache_linked "$R" && ! grep -qx base_loader "$R"'
+	check "gcompat detour on: the Alpine libraries visible (no whiteouts), no musl copies" 'grep -qx alpine_libs_visible "$R" && ! grep -qx musl_copies "$R"'
+	check "gcompat detour on: the runtime mounted as today" 'grep -qx runtime_ok "$R"'
+	check "gcompat detour on: the bound folder is read-only" 'grep -qx base_ro "$R"'
+	check "gcompat detour on: the base's Vulkan driver dropped, the rest kept, loader variables cleaned" 'grep -qx "vk=unset egl=$__EGL_VENDOR_LIBRARY_DIRS ldpath=unset" "$R"'
+	export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/other.json
+	expect 0 "gcompat detour on: a Vulkan driver outside the base, the port runs" gc_port vkother
+	check "gcompat detour on: a Vulkan driver outside the base is kept" 'grep -q "^vk=/usr/share/vulkan/icd.d/other.json " "$GP-vkother"'
+	export VK_DRIVER_FILES=$ROOT/opt/lume-glibc/usr/share/vulkan/icd.d/panfrost_icd.json
+
+	# refusals: the gcompat files missing or unsafe (exit 80, before any namespace)
+	mv "$G/libobstack.so.1" "$W/obstack.keep"
+	expect 80 "gcompat detour on: a gcompat file missing" "$BIN" run "$PORT" -- /bin/true
+	mv "$W/obstack.keep" "$G/libobstack.so.1"
+	chmod 0775 "$G/libgcompat.so.0"
+	expect 80 "gcompat detour on: a gcompat file writable by the group" "$BIN" run "$PORT" -- /bin/true
+	chmod 0755 "$G/libgcompat.so.0"
+	chown 1000:1000 "$G/libucontext.so.1"
+	expect 80 "gcompat detour on: a gcompat file of another owner" "$BIN" run "$PORT" -- /bin/true
+	chown 0:0 "$G/libucontext.so.1"
+	mv "$G/ld-linux-x86-64.so.2" "$W/gcloader.keep"
+	ln -s "$W/gcloader.keep" "$G/ld-linux-x86-64.so.2"
+	expect 80 "gcompat detour on: the gcompat loader is a symlink" "$BIN" run "$PORT" -- /bin/true
+	rm "$G/ld-linux-x86-64.so.2"
+	mv "$W/gcloader.keep" "$G/ld-linux-x86-64.so.2"
+	chmod 0757 "$G"
+	expect 80 "gcompat detour on: the gcompat folder writable by others" "$BIN" run "$PORT" -- /bin/true
+	chmod 0755 "$G"
+	chown 1000:1000 "$G"
+	expect 80 "gcompat detour on: the gcompat folder of another owner" "$BIN" run "$PORT" -- /bin/true
+	chown 0:0 "$G"
+	mv "$G" "$W/gcompat.keep"
+	ln -s "$W/gcompat.keep" "$G"
+	expect 80 "gcompat detour on: the gcompat folder is a symlink" "$BIN" run "$PORT" -- /bin/true
+	rm "$G"
+	mv "$W/gcompat.keep" "$G"
+	expect 0 "gcompat detour on: as root, files restored" "$BIN" run "$PORT" -- /bin/true
+
+	# the flag gone: today's path again (and the slot is needed again)
+	rm "$F"
+	expect 70 "gcompat detour off: no slot manifest is refused again" "$BIN" run "$PORT" -- /bin/true
+	mv "$W/SLOTS.gc" "$SLOTS"
+	expect 0 "gcompat detour off: the port runs" gc_port off
+	check "gcompat detour off: today's path again" 'native_ok off'
+	unset VK_DRIVER_FILES __EGL_VENDOR_LIBRARY_DIRS LD_LIBRARY_PATH
+
+	grep -v ' /proc' /proc/self/mountinfo >"$W/mounts-after-gc"
+	check "gcompat detour: mount table unchanged after the runs" 'cmp -s "$W/mounts-before" "$W/mounts-after-gc"'
+	check "gcompat detour: no gcompat name left outside" '[ ! -e "$ROOT/lib/libc.so.6" ] && [ ! -L "$ROOT/lib/libc.so.6" ] && [ ! -L "$ROOT/lib/ld-musl-arm.so.1" ] && [ ! -e "$ROOT/lib/libgcompat.so.0" ] && [ -z "$(ls -A "$ROOT/opt/lume-glibc")" ]'
+
 	umount "$ROOT/lib/modules"
 	# files of uid 1000 are only removable here
 	rm -rf "$W/sync" "$ROOT/home/game/godot" "$W/godot.keep"
@@ -262,6 +365,16 @@ outer() {
 	: >"$ROOT/usr/lib/notalib.txt"
 	: >"$ROOT/storage/roms/ports/file.sh"
 	ln -s "$W/outside" "$ROOT/storage/roms/ports/escape"
+
+	# the gcompat test detour (sdl3-runtime D6, task 3.1; removed in task 4.2): the files that
+	# `lume dev gcompat push` puts in /run/lume-gcompat (the flag file is made in the tests)
+	mkdir -p "$ROOT/run/lume" "$ROOT/run/lume-gcompat"
+	chmod 0755 "$ROOT/run/lume-gcompat"
+	echo "gcompat loader" >"$ROOT/run/lume-gcompat/ld-linux-x86-64.so.2"
+	echo gcompat >"$ROOT/run/lume-gcompat/libgcompat.so.0"
+	echo ucontext >"$ROOT/run/lume-gcompat/libucontext.so.1"
+	echo obstack >"$ROOT/run/lume-gcompat/libobstack.so.1"
+	chmod 0755 "$ROOT"/run/lume-gcompat/*
 
 	# the glibc base (merged /usr Debian layout) and a runtime, as real squashfs files
 	mkdir -p "$W/base/usr/lib/x86_64-linux-gnu" "$W/base/etc" "$W/frt"
@@ -329,6 +442,34 @@ while [ ! -e "$S/done" ] && [ $i -lt 300 ]; do
 	sleep 0.1
 	i=$((i + 1))
 done
+EOF
+
+	# the command of a port run through the gcompat test detour, or right after it: what it sees
+	cat >"$W/gc-probe.sh" <<'EOF'
+R=$1 OUT=$2
+{
+	[ "$(id -u)" = 1000 ] && echo as_game
+	echo "loader=$(readlink "$R/lib/ld-linux-x86-64.so.2")"
+	[ "$(cat "$R/lib/ld-linux-x86-64.so.2" 2>/dev/null)" = "gcompat loader" ] && echo gc_loader
+	[ "$(cat "$R/lib/ld-linux-x86-64.so.2" 2>/dev/null)" = loader ] && echo base_loader
+	[ "$(cat "$R/lib/libgcompat.so.0" 2>/dev/null)" = gcompat ] && [ "$(cat "$R/lib/libucontext.so.1" 2>/dev/null)" = ucontext ] && [ "$(cat "$R/lib/libobstack.so.1" 2>/dev/null)" = obstack ] && echo gc_libs
+	ok=1
+	for n in libc.so.6 libcrypt.so.1 libm.so.6 libpthread.so.0 libresolv.so.2 librt.so.1 libutil.so.1; do
+		[ "$(readlink "$R/lib/$n")" = libgcompat.so.0 ] && [ "$(cat "$R/lib/$n")" = gcompat ] || ok=0
+	done
+	[ $ok = 1 ] && echo gc_sonames
+	[ "$(readlink "$R/lib/ld-musl-arm.so.1")" = ld-musl-x86_64.so.1 ] && [ -f "$R/lib/ld-musl-arm.so.1" ] && echo gc_musl_alias
+	[ -e "$R/lib/libc.so.6" ] || [ -L "$R/lib/libc.so.6" ] && echo any_gc_name
+	[ -f "$R/opt/lume-glibc/VERSION" ] && echo slot_mounted
+	[ -e "$R/usr/lib/x86_64-linux-gnu" ] && echo triplet_linked
+	[ -e "$R/etc/ld.so.cache" ] && echo cache_linked
+	[ -f "$R/usr/lib/libfake.so.1" ] && [ -L "$R/usr/lib/libfake.so" ] && [ -f "$R/lib/libfakelib.so.2" ] && echo alpine_libs_visible
+	[ -f "$R/opt/lume-musl/usr-lib/libfake.so.1" ] && echo musl_copies
+	[ -f "$R/home/game/godot/frt.pck" ] && echo runtime_ok
+	touch "$R/opt/lume-glibc/x" 2>/dev/null || echo base_ro
+	echo "vk=${VK_DRIVER_FILES-unset} egl=${__EGL_VENDOR_LIBRARY_DIRS-unset} ldpath=${LD_LIBRARY_PATH-unset}"
+	grep -E '^NoNewPrivs:' /proc/self/status | tr -s '\t ' ' '
+} >"$OUT" 2>&1
 EOF
 
 	unshare --map-root-user --map-auto --mount bash "$0" --inner "$W" >"$W/inner.log" 2>&1
