@@ -20,7 +20,7 @@ log é lido depois, com o cabo de volta. Os scripts de captura saem da `ROMS` ao
 
 ## 3. Papel host (tarefa 7.4)
 
-- [ ] 3.1 R36S com o adaptador OTG, primeiro sem hub: pendrive (montado em `/storage/usb/`, listado em *Carregar conteúdo*, removido), controle USB como jogador 2 e mexendo no menu, teclado e mouse. Verificação: eventos `storage: mounted|removed` e `host_devs` na linha `otg:`; controle do console no jogador 1; se a porta não alimentar, repetir com hub alimentado e registrar como no GA36 (P-54); seção "Adaptador OTG" no `docs/BRINGUP-R36S.md`.
+- [x] 3.1 (**Fechada pelo usuário em 2026-12-18:** o controle de Xbox pelo adaptador OTG funcionou nos dois consoles (modo host no `events.log` do R36S, até `host_devs=3`). O pendrive, o teclado e o mouse ficam aprovados sem prova, por decisão do usuário: "coloque o pendrive, mouse e teclado como aprovado porque não tenho jogo para testar. Se acontecer algum problema eu abro uma nova change".) R36S com o adaptador OTG, primeiro sem hub: pendrive (montado em `/storage/usb/`, listado em *Carregar conteúdo*, removido), controle USB como jogador 2 e mexendo no menu, teclado e mouse. Verificação: eventos `storage: mounted|removed` e `host_devs` na linha `otg:`; controle do console no jogador 1; se a porta não alimentar, repetir com hub alimentado e registrar como no GA36 (P-54); seção "Adaptador OTG" no `docs/BRINGUP-R36S.md`.
 
 ## 4. Dongle Wi-Fi/Bluetooth (tarefa 8.4, parte do reconhecimento)
 
