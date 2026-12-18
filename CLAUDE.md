@@ -76,6 +76,13 @@ O guardrail (`scripts/guardrail.py`, regras em `policy.toml`) aplica as decisõe
   bateria, sem cpufreq nem DRAM do console, controle só se houver um gamepad no PC ou um
   dispositivo virtual da QEMU.
 
+## Versões: sempre a estável (regra do projeto, usuário, 2026-12-18)
+
+- **Base e peças fixadas:** a base Alpine, o kernel e as bibliotecas e programas fixados pelo projeto (Mesa, SDL, RetroArch, emuladores standalone, base glibc dos ports) usam **sempre um lançamento estável**. Nunca o `edge` do Alpine, um `-rc` do kernel, um nightly ou um ramo de desenvolvimento.
+- **Qual estável:** a mais nova, com o Fedora como referência. O kernel pode ser LTS ou não.
+- **Cores sem lançamento:** um core libretro que só existe como `git` continua fixado num commit, como hoje.
+- **Troca de versão:** só por change com A/B medido nos consoles.
+
 ## Pendências (regra do projeto)
 
 - `docs/PENDENCIAS.md` lista **só o que exige uma change própria** (design novo, capacidade nova, refatoração grande ou fora do escopo da change ativa). Ao ser perguntado sobre pendências, ou antes de propor uma change, consultar esse arquivo.
