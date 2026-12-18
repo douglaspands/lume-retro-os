@@ -306,6 +306,10 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
   - a base glibc dos ports: SDL3, ou a volta ao SDL2;
   - a tabela completa do D10, por app e por port: cada degrau (SDL3 nativo, `sdl2-compat`; musl, `gcompat`, glibc nativo) com se abre, fps, CPU, memória, primeiro quadro, a conferência do usuário e o degrau escolhido, sem nome de jogo.
 
-  O lado que voltar volta por `git revert` dos commits dele e um novo build. Verificação:
+  O lado que voltar volta por `git revert` dos commits dele e um novo build.
+
+  Limpeza do cartão do R36S (pedido do usuário em 2026-12-17): depois da 5.3 no R36S e da 3.6 da `psp-n64-portmaster` (a seta do mouse), o GZDoom sai do cartão. Saem os dois scripts (`GZDoom OpenGL.sh`, `GZDoom Vulkan.sh`), a pasta `doomengines`, as entradas da `gamelist.xml` e o `port.json.sdl3-backup`, e o índice é refeito. No GA36 ele já saiu (2026-12-17); lá ele tinha ido por engano.
+
+  Verificação:
   - a imagem e os slots de cada console no estado decidido, com os manifestos conferidos;
   - o `docs/PENDENCIAS.md` com a P-56 e a P-139 atualizadas pela forma nova, e uma pendência para o porte do `lume-ui` ao SDL3, se o usuário quiser.
