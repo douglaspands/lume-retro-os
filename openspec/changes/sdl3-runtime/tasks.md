@@ -163,12 +163,18 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **Decisão:** o GA36 fica no SDL3, como o usuário pediu ao migrar para o SDL3. O launcher, que ficou fora da tolerância, volta a ser medido na 2.11 com o `lume-ui` no SDL3 nativo. A tabela está no `docs/tuning/ga36.md`.
 - [ ] 2.6 O mesmo A/B no R36S contra a 1.1 (PPSSPP em Vulkan e OpenGL), mais o controlador por gargalo vendo os quadros (`pacing` diferente de zero). Verificação: a tabela no `docs/tuning/r36s.md` e a decisão da imagem para o R36S.
 
-- [ ] 2.7 Inventário da escada (design D10): para cada app SDL da imagem (LÖVE, PPSSPP, mupen64plus, app do PortMaster), dizer:
+- [x] 2.7 Inventário da escada (design D10): para cada app SDL da imagem (LÖVE, PPSSPP, mupen64plus, app do PortMaster), dizer:
   - se o upstream tem uma versão estável que usa o SDL3, e qual;
   - se o código é aberto, com a licença;
   - a versão que o Lume usa hoje.
 
   Verificação: a tabela no design D10, com a fonte de cada linha.
+  - 2026-12-17 (merge do commit 4781c87): só o PPSSPP tem versão SDL3 estável no upstream (2.0 e 2.0.1, sem opção de SDL2). Ficam no `sdl2-compat`, sem pacote de teste:
+    - o LÖVE: o 12, já em SDL3, ainda não tem release;
+    - o mupen64plus: o SDL3 só existe num PR em rascunho;
+    - o app do PortMaster: o PySDL2 0.9.17 não tem versão SDL3.
+
+    A 2.8 se resume a atualizar o `ppsspp-standalone-next` para a 2.0.1.
 - [ ] 2.8 Pacotes de teste SDL3 nativo dos apps que a 2.7 aponta, fora da imagem (`_lume_test_only`). O PPSSPP 2.0 (`ppsspp-standalone-next`) já existe. Verificação: `test_aports.py` passando, e nenhuma lista da imagem citando os pacotes.
 - [ ] 2.9 A/B SDL3 nativo × `sdl2-compat` por app, nos dois consoles, com o clock fixo e a conferência do usuário, pela regra do D10. Verificação: as linhas de cada app na tabela da 6.1 e o degrau escolhido.
 - [ ] 2.10 Porte do `lume-ui` para o SDL3 nativo:
