@@ -43,6 +43,7 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 7.2 | 7.1, 5.3 | GA36 | PR | — | 18 |
 | 7.3 | 7.1, 6.2 | R36S, USUARIO | PR | — | 19 |
 | 3.6 | — | GA36, R36S, USUARIO | PR | opus (a aprovar, se o conserto sair por subagente) | 20 |
+| 3.7 | — | GA36, R36S, USUARIO | PR | — | 20 |
 
 Grupo 5 (pedido do usuário, 2026-12-16): os testes que saíram da avaliação dos marcos do PPSSPP (abaixo, na seção 5). Os três nós são do agente principal, sem subagentes; a 5.2 só começa se a 5.1 mostrar ganho ou se o usuário pedir.
 
@@ -122,6 +123,7 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 
 - [ ] 3.6 (Pedido do usuário em 2026-12-17: "foi me questionado porque nos ports do PortMaster aparece a seta do mouse no canto superior esquerdo"; visto no R36S, revisar nos dois consoles.) O cursor do mouse aparece sobre os ports.
   - **Hipótese:** no papel `gptokeyb` do `lume-input` (`aports/lume-input/gptk.c`), o controle sai também como teclado e movimento de mouse num aparelho virtual próprio. Com um mouse presente, o SDL do port desenha o cursor (no KMSDRM, pelo plano de cursor), se o port não o esconde, e ele nasce no canto superior esquerdo.
+  - **Conferido pelo usuário em 2026-12-17:** a seta aparece no R36S e **não aparece no GA36**. O R36S tem analógicos e o GA36 não. O papel `gptokeyb` pode criar o aparelho de mouse só quando há analógicos para movê-lo; ou o plano de cursor do DRM existe no Rockchip e não no A33.
   - **Investigar nos dois consoles:**
     - em cada port de prova (Apotris, Starcatcher, GZDoom), se o cursor aparece;
     - que aparelhos de entrada existem durante o port (`/proc/bus/input/devices`, os eixos `REL_*`);
@@ -137,6 +139,14 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
     - a causa anotada nesta tarefa, com a evidência;
     - os testes do conserto (`lume-input` ou `port-run`);
     - no aparelho, nos dois consoles, os ports de prova sem a seta e um port que use mouse ainda movendo o cursor, conferidos pelo usuário.
+
+- [ ] 3.7 (Achado do usuário em 2026-12-17.) O port 1 de prova (Apotris) aparece com "zoom" nos dois consoles. A tela de título sai cortada nas bordas (a versão e o autor) com o SDL2 e com o SDL3, então não é efeito da `sdl3-runtime`.
+  - **Hipótese:** o jogo desenha em 240x160 (o tamanho do GBA), escalado 3x = 720x480. Num painel de 640x480 isso corta 40 px de cada lado.
+  - **Fazer:**
+    - conferir a escala nas opções do próprio port (menu de vídeo do Apotris) e no `Apotris.sh` / arquivos de configuração da pasta dele;
+    - escolher a escala que cabe inteira a 640x480 (por exemplo, 2x com bordas, ou ajustar à tela mantendo o aspecto);
+    - aplicar a escolha sem mexer no binário: a configuração do port no cartão, ou um padrão que o `port-run` deixa na primeira abertura, se for uma regra para todos os ports com o mesmo problema.
+  - **Verificação:** a tela inteira, sem corte, nos dois consoles, conferida pelo usuário.
 
 ## 4. Provas no aparelho
 
