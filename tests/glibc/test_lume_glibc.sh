@@ -347,8 +347,28 @@ EOF
 	n=$(sed -n 's/^FAILS=//p' "$W/inner.log")
 	FAILS=$((FAILS + ${n:-1}))
 	check "nothing of the namespace visible on the PC" '! grep -q "$ROOT" /proc/self/mountinfo'
+	built_base_sdl3_cache
 	echo "FAILS=$FAILS"
 	[ "$FAILS" = 0 ]
+}
+
+# sdl3-runtime D8 (task 5.1): sdl2-compat dlopens libSDL3.so.0, which the glibc loader finds
+# through the base's ld.so.cache (no rpath). The base above is a fake one, so this runs on a
+# built base: LUME_GLIBC_BASE=<glibc-<debarch>.squashfs, or the folder it was extracted to>.
+built_base_sdl3_cache() {
+	local base=${LUME_GLIBC_BASE:-} cache=$W/built-base-ld.so.cache
+	if [ -z "$base" ]; then
+		echo "SKIP libSDL3.so.0 in the ld.so.cache of a built base (set LUME_GLIBC_BASE)"
+		return
+	fi
+	rm -f "$cache"
+	if [ -d "$base" ]; then
+		cp "$base/etc/ld.so.cache" "$cache"
+	else
+		unsquashfs -q -n -cat "$base" etc/ld.so.cache >"$cache"
+	fi
+	check "libSDL3.so.0 in the ld.so.cache of the built base, at its mounted path" \
+		'LC_ALL=C grep -aq "/opt/lume-glibc/usr/lib/[a-z0-9_]*-linux-gnu[a-z]*/libSDL3\.so\.0" "$cache"'
 }
 
 if [ "${1:-}" = --inner ]; then

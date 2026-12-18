@@ -239,6 +239,9 @@ def _parser() -> argparse.ArgumentParser:
                                            "rootfs/glibc/manifest-<arch>.txt)")
     g.add_argument("--arch", required=True, choices=("armhf", "arm64"),
                    help="armhf (GA36) or arm64 (R36S)")
+    g.add_argument("--sdl", choices=("sdl3", "sdl2"), default="sdl3",
+                   help="the SDL of the base: sdl3 (SDL3 and sdl2-compat, default) or sdl2 "
+                        "(the original SDL2, for the A/B and the way back; sdl3-runtime D8)")
 
     for cmd in (b, u, k, r, g):
         cmd.add_argument("--jobs", type=int, metavar="N",
@@ -465,7 +468,7 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.glibc_base import GlibcBaseError, build_glibc_base
 
             try:
-                _heat_guarded(lambda: build_glibc_base(args.arch))
+                _heat_guarded(lambda: build_glibc_base(args.arch, sdl=args.sdl))
             except GlibcBaseError as e:
                 print(f"error: {e}", file=sys.stderr)
                 return 1
