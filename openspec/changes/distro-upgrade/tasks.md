@@ -28,7 +28,7 @@ Os nós de código (AG) rodam no checkout principal, no branch corrente `feature
 | 5.1 | 4.2 | GA36, R36S, USUARIO | PR | — | 6 | J2 |
 | 5.2 | 5.1 | — | AG | sonnet | 7 | |
 
-Modelos: aprovados pelo usuário em 2026-12-18 (a 5.2 nova, sonnet, aprovada na revisão sem A/B do mesmo dia). Onda 2 (1.3 e 2.1, opus, uma de cada vez) aprovada em 2026-12-18.
+Modelos: aprovados pelo usuário em 2026-12-18 (a 5.2 nova, sonnet, aprovada na revisão sem A/B do mesmo dia). Onda 2 (1.3 e 2.1, opus, uma de cada vez) aprovada em 2026-12-18. Onda 3 (2.2, 3.1, 3.2 e 4.1, opus) aprovada em 2026-12-18, com a 2.2 em paralelo com a 1.3 a pedido do usuário.
 
 **Trilhas e caminho crítico:**
 
