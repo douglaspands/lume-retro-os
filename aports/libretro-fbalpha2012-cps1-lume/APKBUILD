@@ -9,7 +9,7 @@
 # to travel with the binary: it is installed in /usr/share/licenses/ (see README, License).
 pkgname=libretro-fbalpha2012-cps1-lume
 pkgver=0.2.97.29
-pkgrel=0
+pkgrel=1
 _commit="5542c1848ef81e92db311193b01dc349bc29d7cc"
 pkgdesc="FB Alpha 2012 libretro core cut down to the Capcom CPS-1 arcade board (Lume build)"
 url="https://github.com/libretro/fbalpha2012_cps1"

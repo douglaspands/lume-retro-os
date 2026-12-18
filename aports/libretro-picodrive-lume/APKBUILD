@@ -8,7 +8,7 @@
 # atualizado para o master atual com os submódulos usados pelo build libretro.
 pkgname=libretro-picodrive-lume
 pkgver=0_git20260926
-pkgrel=1
+pkgrel=2
 _commit="1890c2932234c9d30f4cd3851d02228baae8f09e"
 _commit_dr_libs="dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb"
 _commit_libchdr="e62ac5995b1c7ef65ece35293914843b8ee57d49"

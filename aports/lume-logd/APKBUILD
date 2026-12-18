@@ -6,7 +6,7 @@
 # display interrupt kick.
 pkgname=lume-logd
 pkgver=1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Sampling loop of the diagnostic logs (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"

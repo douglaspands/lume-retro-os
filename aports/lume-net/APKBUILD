@@ -6,7 +6,7 @@
 # architecture (lume build, packages.build_noarch). No ELF file may be added to files/.
 pkgname=lume-net
 pkgver=1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Network and Bluetooth settings: SSH over Wi-Fi, lume-netd, lume-btd, hostshare"
 url="https://example.invalid"
 arch="noarch"

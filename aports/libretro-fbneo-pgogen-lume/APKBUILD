@@ -10,7 +10,7 @@
 # atualizado para o master atual (zlib embutido do próprio FBNeo).
 pkgname=libretro-fbneo-pgogen-lume
 pkgver=0_git20261108
-pkgrel=0
+pkgrel=1
 _commit="77016b4dff6c76beba08d24ea1c61ed2750bc0a7"
 pkgdesc="FinalBurn Neo, an Emulator for Arcade Games & Select Consoles (Lume, PGO training build)"
 url="https://github.com/libretro/FBNeo"

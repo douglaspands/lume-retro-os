@@ -16,7 +16,7 @@
 # on a GBM system like ours (RetroArch on KMS/EGL, no X11 nor Wayland).
 pkgname=libretro-mupen64plus-next-lto-lume
 pkgver=0_git20261124
-pkgrel=0
+pkgrel=1
 _commit="8623e490a8773fcb6c10f424cebbdb0ac44e88ea"
 pkgdesc="Nintendo 64 core for libretro (Mupen64Plus-Next, GLideN64) (Lume, LTO build)"
 url="https://github.com/libretro/mupen64plus-libretro-nx"

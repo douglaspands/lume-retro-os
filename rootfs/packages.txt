@@ -59,8 +59,9 @@ wpa_supplicant
 bluez
 bluez-openrc
 # Bluetooth headset (launcher-adjustments 7.2): bluez-alsa, no PulseAudio or PipeWire. The
-# daemon (bluealsa, -openrc) and the ALSA plugins; -utils brings bluealsa-cli, whose "monitor"
-# the lume-btaudio service follows. Started on demand with Bluetooth, never at boot.
+# daemon (bluealsad since 5.0, OpenRC service "bluealsa" in -openrc) and the ALSA plugins;
+# -utils brings bluealsactl (bluealsa-cli before 5.0), whose "monitor" the lume-btaudio service
+# follows. Started on demand with Bluetooth, never at boot.
 bluez-alsa
 bluez-alsa-openrc
 bluez-alsa-utils

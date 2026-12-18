@@ -8,7 +8,7 @@
 # libretro-core-info (fbalpha2012_libretro.info), copied by rootfs/configure.sh.
 pkgname=libretro-fbalpha2012
 pkgver=0.2.97.29
-pkgrel=0
+pkgrel=1
 _commit="0ce31536bef3162fe7e69ff5f555334ec4913cef"
 pkgdesc="FB Alpha 2012 libretro core (all arcade boards)"
 url="https://github.com/libretro/fbalpha2012"

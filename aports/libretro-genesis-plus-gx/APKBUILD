@@ -1,7 +1,7 @@
 # Baseado em testing/libretro-genesis-plus-gx do Alpine edge (David Demelier).
 pkgname=libretro-genesis-plus-gx
 pkgver=0_git20260403
-pkgrel=0
+pkgrel=1
 _commit="b72b8c967adc50311dc3bb700c0818518bee74ef"
 pkgdesc="an enhanced port of Genesis Plus"
 url="https://github.com/libretro/Genesis-Plus-GX"

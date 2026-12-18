@@ -271,8 +271,9 @@ connected_headsets_except() {
 	done
 }
 
-# audio_up: bluealsa and the headset output (lume-btaudio, on demand, 7.2) before a headset
-# connects: without bluealsa BlueZ has no A2DP profile to connect
+# audio_up: bluealsad (OpenRC service "bluealsa") and the headset output (lume-btaudio, on
+# demand, 7.2) before a headset connects: without bluealsad BlueZ has no A2DP profile to
+# connect
 audio_up() {
 	"$RC_SERVICE" lume-btaudio start >/dev/null 2>&1
 	return 0

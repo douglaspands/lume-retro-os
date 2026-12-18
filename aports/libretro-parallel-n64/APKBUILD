@@ -17,7 +17,7 @@
 # `uname -m` (armv7l/armv8l on the armv7 builder, which matches no dynarec).
 pkgname=libretro-parallel-n64
 pkgver=0_git20261202
-pkgrel=2
+pkgrel=3
 _commit="cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d"
 pkgdesc="Nintendo 64 core for libretro (ParaLLEl N64, GLES2 renderers)"
 url="https://github.com/libretro/parallel-n64"

@@ -4,7 +4,7 @@
 # so the package is built for armv7 only and listed in board/ga36/hw-packages.txt.
 pkgname=lume-devmem
 pkgver=1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Read or write one 32-bit hardware register through /dev/mem (Lume Retro OS)"
 url="https://example.invalid"
 arch="armv7"

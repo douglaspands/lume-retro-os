@@ -12,7 +12,7 @@
 # file comes from libretro-core-info (stella_libretro.info).
 pkgname=libretro-stella-lume
 pkgver=7.0c
-pkgrel=0
+pkgrel=1
 _commit="c4016ea4891cb0f90979cb35182214af4c1cb4e7"
 pkgdesc="Atari 2600 core for libretro (Stella) (Lume build)"
 url="https://github.com/stella-emu/stella"

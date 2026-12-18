@@ -13,8 +13,8 @@ members = ["lume-core", "lume-index", "lume-ui", "lume-run", "lume-menu"]
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-only"
-# rustc of Alpine 3.24 (task 1.3)
-rust-version = "1.96"
+# rustc of Alpine 3.25: 1.100.1 (distro-upgrade 4.1)
+rust-version = "1.100"
 
 [workspace.dependencies]
 lume-core = { path = "lume-core" }

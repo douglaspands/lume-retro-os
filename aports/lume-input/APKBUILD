@@ -13,7 +13,7 @@
 # lume-input publishes the built-in pad as ArkOS's "GO-Super Gamepad" while the port runs.
 pkgname=lume-input
 pkgver=1.0
-pkgrel=22
+pkgrel=23
 pkgdesc="Built-in controls of the console: one gamepad, Fn+Start and volume (Lume Retro OS)"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -62,7 +62,7 @@ package() {
 }
 
 sha512sums="
-9145c898b780c05ddac0fbacee868c0015f3503b5733593e4ea4cba7c38ee6f0cd62f68a614c92516a9f819f3238f4d62885456539a80cb0d055c091012e5fbf  input.c
+7b05f860d2f3b4fd50419d1385ebf0de0746f3aec1b8c7a3eba11b8b8ea28d8c802a002c2035ea17211ad539a8d03dade31c45f567d47c522741629603c8e6ef  input.c
 3f75660c05cd6f46044db5105d3f02acb8d9dff16ba759abb5900f286a8f252924620f8e33af2262d26f03bce8c20d06c5dd73d86ea96f5eaacdba8232770907  gptk.c
 3641bcedee62c5b45bca1b4959bc80365de0ab440220a9fb8fa912884335fce8d2e74b39ddacc84316abb5beac3405f4f5ac0b3517d6cf13f8780e315a595345  persona.c
 a36933cdf8e36c3e9569f30833da1a662cdb4cb8f039025ef970e6b85f68bbccf40aa5e21067392ec814491106b19705755f2565ae32530d304d390354eae940  volume.h

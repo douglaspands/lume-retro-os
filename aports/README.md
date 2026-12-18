@@ -48,7 +48,8 @@ X11, Wayland, Qt, SDL2 e PulseAudio. `ldd` mostra `libGLESv2`, `libEGL`, `libgbm
 | libretro-pcsx-rearmed | testing, atualizado (inclui armv7) | `7b0e8f8f` |
 | libretro-mednafen-pce-fast | novo, PC Engine/TurboGrafx-16 e PCE-CD (`game-experience-tuning` D8; build padrão do upstream, sem flags por CPU; o `.info` vem do `libretro-core-info`) | `2de1ce1c` |
 
-Os cores `fceumm`, `nestopia`, `gambatte` e `gpsp` vêm do Alpine v3.24. O `mgba` não entra
+Os cores `fceumm`, `nestopia`, `gambatte` e `gpsp` vêm do Alpine v3.25 (as cópias de
+`aports/_upstream`, copiadas de novo na `distro-upgrade` 1.3). O `mgba` não entra
 nesta versão: o GBA usa o `gpsp` em todos os alvos.
 
 ### Builds `_lume` dos cores (`game-experience-tuning` 11.1, P-114)

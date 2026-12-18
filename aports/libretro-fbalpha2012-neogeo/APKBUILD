@@ -3,7 +3,7 @@
 # to travel with the binary: it is installed in /usr/share/licenses/ (see README, License).
 pkgname=libretro-fbalpha2012-neogeo
 pkgver=0.2.97.29
-pkgrel=0
+pkgrel=1
 _commit="e092097037d494c50d17c5144a2758d68538061b"
 pkgdesc="FB Alpha 2012 libretro core cut down to the SNK Neo Geo arcade board"
 url="https://github.com/libretro/fbalpha2012_neogeo"

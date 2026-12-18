@@ -8,7 +8,7 @@
 # the _lume cores (P-114). x86_64 for the vm image.
 pkgname=ppsspp-standalone
 pkgver=1.20.4
-pkgrel=5
+pkgrel=6
 pkgdesc="Sony PlayStation Portable emulator, SDL2 app (PPSSPP)"
 url="https://www.ppsspp.org/"
 arch="armv7 aarch64 x86_64"

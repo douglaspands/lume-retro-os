@@ -9,7 +9,7 @@
 # (mame2000_libretro.info), copied by rootfs/configure.sh.
 pkgname=libretro-mame2000
 pkgver=0_git20260901
-pkgrel=0
+pkgrel=1
 _commit="181b42e5da0d2f0c7a2e59244f23633ed594de2e"
 pkgdesc="MAME 2000 (MAME 0.37b5), arcade core for libretro"
 url="https://github.com/libretro/mame2000-libretro"

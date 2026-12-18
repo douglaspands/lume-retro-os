@@ -11,6 +11,8 @@ respawn_delay=2
 respawn_max=5
 
 depend() {
+	# bluez-alsa-openrc: since 5.0 (Alpine 3.25) the service keeps the name "bluealsa" and
+	# runs /usr/bin/bluealsad
 	need bluealsa
 	after lume-jack
 }

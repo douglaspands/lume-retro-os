@@ -1016,20 +1016,24 @@ o shell dá as mesmas posições e a mesma conversão do C. Quem usa o formato s
 
 ## Fone Bluetooth (change `launcher-adjustments`, tarefa 7.2; P-67)
 
-**Pacotes.** `bluez-alsa`, `bluez-alsa-openrc` e `bluez-alsa-utils` (Alpine v3.24, versão
-4.3.1), sem PulseAudio nem PipeWire. O `bluealsa` e o serviço `lume-btaudio` (`lume-audio`)
+**Pacotes.** `bluez-alsa`, `bluez-alsa-openrc` e `bluez-alsa-utils` (Alpine v3.25, versão
+5.0.0), sem PulseAudio nem PipeWire. O 5.0.0 renomeou o daemon `bluealsa` para `bluealsad` e o
+`bluealsa-cli` para `bluealsactl` (`distro-upgrade` 4.1); o serviço OpenRC do `-openrc` continua
+`bluealsa` (roda `/usr/bin/bluealsad`), e os plugins do ALSA (`type bluealsa`,
+`bluealsa:DEV=...`) e os caminhos do D-Bus (`/org/bluealsa/...`) não mudaram de nome. O
+`bluealsad` e o serviço `lume-btaudio` (`lume-audio`)
 sobem **sob demanda**: o `lume-btd` (7.4, "Pedidos de Bluetooth") os sobe antes de um fone
 conectar (pareamento, conexão ou a reconexão do último fone) e os para quando o Bluetooth é
 desligado; nenhum dos dois está num runlevel, nada novo no caminho do boot. Um fone por vez: o painel desconecta o anterior, e o
 `btaudio` segue sempre o último fone que apareceu.
 
 **Como o som troca de saída sem reiniciar o jogo.** O RetroArch abre sempre o dispositivo
-`default` do ALSA. O `btaudio` acompanha o `bluealsa-cli monitor` (um evento por sinal do
+`default` do ALSA. O `btaudio` acompanha o `bluealsactl monitor` (um evento por sinal do
 D-Bus, sem laço de espera) e, quando aparece o PCM A2DP de um fone
 (`/org/bluealsa/hci0/dev_XX_XX_XX_XX_XX_XX/a2dpsrc/sink`), reescreve por renomeação o arquivo
 `/run/lume/audio/asound-route.conf` com um `pcm.!default` = `plug` sobre `bluealsa`
 (`device` = o endereço do fone, `profile "a2dp"`); quando o PCM some (o fone caiu, foi
-desconectado, ou o `bluealsa` parou), volta o arquivo a só comentários, e o `default` volta a
+desconectado, ou o `bluealsad` parou), volta o arquivo a só comentários, e o `default` volta a
 ser o do console. O script do frontend (`frontends/retroarch`) põe esse arquivo depois do
 `alsa.conf` em `ALSA_CONFIG_PATH` quando ele existe. O ALSA relê a configuração no próximo
 `snd_pcm_open` quando um arquivo dessa lista muda (dispositivo, inode e mtime; os arquivos
@@ -1071,27 +1075,29 @@ console muda enquanto o fone é a saída.
 **Registro.** Cada mensagem vai também ao log do kernel com o prefixo `lume-`
 (`lume-btaudio: headset AA:BB:CC:DD:EE:FF connected, default output bluetooth`,
 `... headset level 70%, volume control -10.00dB`, `... headset disconnected, default output
-speaker`, `... bluealsa monitor ended, stopping`). O RetroArch registra `[ALSA] Output changed:
+speaker`, `... bluealsactl monitor ended, stopping`). O RetroArch registra `[ALSA] Output changed:
 the audio driver opens again.` e `[Audio] Output changed, reinitializing the audio driver.`
 
-**O que só o aparelho prova (J1).** Os testes do PC usam um `bluealsa-cli` e um `amixer` falsos
+**O que só o aparelho prova (J1).** Os testes do PC usam um `bluealsactl` e um `amixer` falsos
 (`tests/audio/test_btaudio.sh`) e conferem o patch contra o fonte do RetroArch 1.22.2. Ficam
 para a J1, nos dois consoles:
 
-1. O caminho D-Bus do PCM do `bluealsa` 4.3.1 (`.../a2dpsrc/sink`) e a saída do `monitor`
-   (`PCMAdded <caminho>`); o perfil `a2dp-source` ligado no `bluealsa` do pacote (as opções do
-   `conf.d/bluealsa` do Alpine); o nome do serviço OpenRC (`bluealsa`) que o `lume-btaudio`
-   pede.
+1. O caminho D-Bus do PCM do `bluealsad` 5.0.0 (`.../a2dpsrc/sink`) e a saída do `monitor`
+   (`PCMAdded <caminho>`, depois da linha `ServiceRunning` que o 5.0 imprime primeiro); o
+   perfil `a2dp-source` ligado no `bluealsad` do pacote (as opções `-p a2dp-source -p
+   a2dp-sink` do `conf.d/bluealsa` do Alpine); o nome do serviço OpenRC (`bluealsa`, que roda o
+   `bluealsad`) que o `lume-btaudio` pede.
 2. O plugin PCM do `bluealsa` no subpacote `bluez-alsa` (não no `-utils`) e o `ctl.bluealsa`
    com `DEV=` (o `20-bluealsa.conf` em `/etc/alsa/conf.d`, que o `alsa.conf` do Alpine lê).
 3. Som do launcher e de um jogo no fone; conectar com o jogo rodando passa o som para o fone
    em até ~1 s; desligar o fone com o jogo rodando volta ao alto-falante em até ~3 s, sem
-   travar o jogo (o que o `bluealsa` 4.3.1 devolve ao `snd_pcm_writei` quando o fone cai:
+   travar o jogo (o que o `bluealsad` 5.0.0 devolve ao `snd_pcm_writei` quando o fone cai:
    erro, ou uma escrita que bloqueia; um bloqueio prende o laço do `alsathread` e o jogo, e
    seria o caso de mudar a abordagem). O alto-falante sem Bluetooth tem que continuar igual.
-4. As teclas de volume mexem no fone (dB declarado pelo TLV do `A2DP`; volume nativo AVRCP ou
-   o volume por software do `bluealsa`), e a barra mostra o nível.
-5. **Latência do A2DP.** (a) a reportada: `bluealsa-cli info <caminho do PCM>` (o atraso do
+4. As teclas de volume mexem no fone (dB declarado pelo TLV do `A2DP`; o 5.0 usa o volume
+   nativo AVRCP por padrão, e a opção `--a2dp-volume` saiu; o volume por software do
+   `bluealsad` só quando o fone não tem o nativo), e a barra mostra o nível.
+5. **Latência do A2DP.** (a) a reportada: `bluealsactl info <caminho do PCM>` (o atraso do
    codec e do transporte) mais o `audio_latency` do RetroArch (64 ms) e o buffer do `plug`;
    (b) a medida: um teste de sincronia (um clarão na tela junto com um clique, por exemplo o
    teste de atraso do menu de um jogo ou de um homebrew livre), filmado em câmera lenta (240
@@ -1427,7 +1433,7 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
   (`0000110b`), depois da própria classe do aparelho (classe maior 4 = áudio; classe maior 5
   com subclasse joystick ou gamepad = controle). Escolhido, a descoberta para (o BlueZ pareia
   melhor sem ela) e vêm `pair` (agente `NoInputNoOutput`), `trust` e `connect`; antes de um fone,
-  o serviço sobe o `lume-btaudio` (e com ele o `bluealsa`, sem o qual o BlueZ não tem perfil A2DP
+  o serviço sobe o `lume-btaudio` (e com ele o serviço `bluealsa`, o `bluealsad`, sem o qual o BlueZ não tem perfil A2DP
   para conectar). Se o pareamento ou a conexão falhar, ou se vier um `cancel` no meio, o
   aparelho é removido (`remove`): nada fica pareado pela metade.
 - **Reconexão:** ao subir (com o Bluetooth ligado), a cada `on` e no `reconnect`: o último fone

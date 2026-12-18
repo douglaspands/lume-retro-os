@@ -12,7 +12,7 @@
 # libretro-core-info (mednafen_pce_fast_libretro.info), copied by rootfs/configure.sh.
 pkgname=libretro-mednafen-pce-fast-lume
 pkgver=0_git20261030
-pkgrel=0
+pkgrel=1
 _commit="2de1ce1c3f237b161c126c54ba407990bb86d1e9"
 pkgdesc="PC Engine / TurboGrafx-16 and PCE-CD core for libretro (Beetle PCE Fast) (Lume build)"
 url="https://github.com/libretro/beetle-pce-fast-libretro"

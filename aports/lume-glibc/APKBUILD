@@ -6,7 +6,7 @@
 # x86_64 (the vm has no base).
 pkgname=lume-glibc
 pkgver=1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Setuid helper that runs a PortMaster glibc port in its own namespace (Lume Retro OS)"
 url="https://example.invalid"
 arch="armv7 aarch64"

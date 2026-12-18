@@ -8,7 +8,7 @@
 # atualizado para o master atual, que também compila em armv7 (dynarec ARM).
 pkgname=libretro-pcsx-rearmed-lume
 pkgver=0_git20261029
-pkgrel=0
+pkgrel=1
 _commit="7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e"
 pkgdesc="ARM optimized PCSX fork for libretro (Lume build)"
 url="https://github.com/libretro/pcsx_rearmed"

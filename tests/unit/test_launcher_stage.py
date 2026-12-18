@@ -113,9 +113,9 @@ def test_cargo_target_is_a_cache_volume_per_arch(tmp_path, monkeypatch):
 
 
 def test_workspace_profile_and_msrv():
-    # D2: small binaries, musl, the rustc of Alpine 3.24
+    # D2: small binaries, musl, the rustc of Alpine 3.25 (1.100.1)
     for line in ('opt-level = "s"', "lto = true", 'panic = "abort"', "strip = true",
-                 'rust-version = "1.96"', 'resolver = "3"'):
+                 'rust-version = "1.100"', 'resolver = "3"'):
         assert line in CARGO, line
     assert (REPO_ROOT / "lume/Cargo.lock").exists()
 

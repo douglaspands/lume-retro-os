@@ -1,4 +1,6 @@
-# Based on Alpine v3.24 community/retroarch (Bart Ribbers, David Demelier).
+# Based on Alpine v3.25 community/retroarch 1.22.2-r2 (Bart Ribbers, David Demelier). Its
+# r2 only adds ffmpeg9.patch (FFmpeg 9 in the camera and record drivers), left out: this
+# build has --disable-ffmpeg.
 # Lume Retro OS variant: KMS/DRM + EGL + GLES 2, udev and ALSA; Vulkan only on aarch64 (the
 # R36S's PanVK, lume-gpu 4.16): the khr_display context draws on KMS through VK_KHR_display,
 # with GL as the default video driver (lume-retroarch-cfg); the GA36's Mali-400 has no Vulkan.
@@ -9,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=125
+pkgrel=126
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"

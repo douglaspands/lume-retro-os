@@ -1,7 +1,7 @@
 # Ferramenta de build (não vai para o SYSTEM): binários estáticos do initramfs (D6).
 pkgname=lume-initramfs-static
 pkgver=1.0
-pkgrel=0
+pkgrel=1
 _utilver=2.42.3
 _exfatver=1.4.1
 pkgdesc="sfdisk, mkfs.exfat e fsck.exfat estáticos para o initramfs do Lume Retro OS"

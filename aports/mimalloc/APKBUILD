@@ -7,7 +7,7 @@
 # The tarball sha512 is the one of Alpine's mimalloc2 2.5.2 and was checked on the download.
 pkgname=mimalloc
 pkgver=2.5.2
-pkgrel=0
+pkgrel=1
 pkgdesc="A compact general purpose allocator (A/B preload, test only)"
 url="https://github.com/microsoft/mimalloc"
 arch="armv7 aarch64"

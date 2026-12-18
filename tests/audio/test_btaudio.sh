@@ -1,8 +1,9 @@
 #!/bin/sh
 # launcher-adjustments 7.2: the default ALSA output follows a Bluetooth headset of bluez-alsa
-# (btaudio). Runs in busybox (builder container) with a fake bluealsa-cli (list-pcms prints a
-# file, monitor plays an event file and takes a snapshot of the state before each event) and a
-# fake amixer that logs its arguments.
+# (btaudio). Runs in busybox (builder container) with a fake bluealsactl (bluez-alsa 5.0:
+# list-pcms prints a file, monitor first says the service is running, as 5.0 does, then plays
+# an event file and takes a snapshot of the state before each event) and a fake amixer that
+# logs its arguments.
 set -u
 cd "$(dirname "$0")/../.."
 BTAUDIO="busybox sh aports/lume-audio/files/usr/libexec/lume/btaudio"
@@ -18,8 +19,8 @@ echo "$*" >> "$FAKE_LOG"
 exit 0
 EOF
 # monitor: before each event, wait for the service to settle and copy the state (snap-<n>
-# is the state after the first n-1 events); the end of the file is bluealsa going away
-cat > "$W/bluealsa-cli" <<'EOF'
+# is the state after the first n-1 events); the end of the file is bluealsad going away
+cat > "$W/bluealsactl" <<'EOF'
 #!/bin/sh
 snap() {
 	mkdir -p "$FAKE_SNAP/$1"
@@ -32,6 +33,7 @@ snap() {
 case "$1" in
 list-pcms) cat "$FAKE_PCMS" 2>/dev/null ;;
 monitor)
+	echo "ServiceRunning org.bluealsa"
 	n=0
 	while IFS= read -r line; do
 		sleep 1
@@ -45,8 +47,8 @@ monitor)
 esac
 exit 0
 EOF
-chmod +x "$W/amixer" "$W/bluealsa-cli"
-export AMIXER="$W/amixer" BLUEALSA_CLI="$W/bluealsa-cli" FAKE_LOG="$W/amixer.log"
+chmod +x "$W/amixer" "$W/bluealsactl"
+export AMIXER="$W/amixer" BLUEALSACTL="$W/bluealsactl" FAKE_LOG="$W/amixer.log"
 export FAKE_PCMS="$W/pcms" FAKE_EVENTS="$W/events" FAKE_SNAP="$W/snap"
 export AUDIO_DIR="$W/run/audio" LEVEL_DIR="$W/card/audio" KMSG="$W/kmsg"
 HS=/org/bluealsa/hci0/dev_AA_BB_CC_DD_EE_FF/a2dpsrc/sink
@@ -85,8 +87,8 @@ check "logs: connect and drop in English, in the kernel log too" \
 	'printf "%s\n" "$out" | grep -qx "btaudio: headset AA:BB:CC:DD:EE:FF connected, default output bluetooth" &&
 	 printf "%s\n" "$out" | grep -qx "btaudio: headset level 70%, volume control -10.00dB" &&
 	 printf "%s\n" "$out" | grep -qx "btaudio: headset disconnected, default output speaker" &&
-	 grep -qx "lume-btaudio: bluealsa monitor ended, stopping" "$W/kmsg"'
-check "bluealsa gone: the service ends with 1 (supervise-daemon restarts it)" '[ "$rc" = 1 ]'
+	 grep -qx "lume-btaudio: bluealsactl monitor ended, stopping" "$W/kmsg"'
+check "bluealsad gone: the service ends with 1 (supervise-daemon restarts it)" '[ "$rc" = 1 ]'
 check "no temporary file left" '[ -z "$(ls -A "$AUDIO_DIR" | grep "^\.")" ]'
 
 ### headphones were the wired output (R36S): the way back is the headphones; the saved
@@ -102,7 +104,7 @@ check "level: 72% is -9.2 dB on the default curve" \
 	'grep -qxF -e "-D bluealsa:DEV=AA:BB:CC:DD:EE:FF -q -- sset A2DP -9.20dB" "$S/2/amixer.log"'
 check "drop: back to the headphones the jack service found" '[ "$(cat "$S/end/output")" = headphones ]'
 
-### a headset already connected when the service starts (bluealsa was up first)
+### a headset already connected when the service starts (bluealsad was up first)
 reset
 echo "$HS" > "$FAKE_PCMS"
 : > "$FAKE_EVENTS"
@@ -161,11 +163,16 @@ $BTAUDIO stop >/dev/null
 check "stop: the wired output and a route of nothing" \
 	'[ "$(cat "$AUDIO_DIR/output")" = headphones ] && [ ! -e "$AUDIO_DIR/bluetooth" ] && ! grep -qv "^#" "$AUDIO_DIR/asound-route.conf"'
 
-### on demand only: no runlevel has it (boot speed); the init needs bluealsa
+### on demand only: no runlevel has it (boot speed); the init needs bluealsa, the OpenRC
+### service of bluez-alsa-openrc 5.0 (Alpine 3.25), which runs /usr/bin/bluealsad
 check "service: in no runlevel (started with Bluetooth, 7.3)" '! grep -q "lume-btaudio" rootfs/configure.sh'
 check "service: needs bluealsa and puts the wired output back when stopped" \
-	'grep -q "need bluealsa" aports/lume-audio/files/etc/init.d/lume-btaudio &&
+	'grep -qx "	need bluealsa" aports/lume-audio/files/etc/init.d/lume-btaudio &&
 	 grep -q "btaudio stop" aports/lume-audio/files/etc/init.d/lume-btaudio'
+check "bluez-alsa 5.0 names: bluealsactl by default, for list-pcms and monitor" \
+	'grep -qxF "BLUEALSACTL=\${BLUEALSACTL:-bluealsactl}" aports/lume-audio/files/usr/libexec/lume/btaudio &&
+	 grep -qF "\"\$BLUEALSACTL\" list-pcms" aports/lume-audio/files/usr/libexec/lume/btaudio &&
+	 grep -qF "\"\$BLUEALSACTL\" monitor" aports/lume-audio/files/usr/libexec/lume/btaudio'
 
 rm -rf "$W"
 echo "failures: $FAILS"

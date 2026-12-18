@@ -6,7 +6,7 @@
 # architecture (lume build, packages.build_noarch). No ELF file may be added to files/.
 pkgname=lume-audio
 pkgver=1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Audio services: mixer, headphone jack, audio test"
 url="https://example.invalid"
 arch="noarch"

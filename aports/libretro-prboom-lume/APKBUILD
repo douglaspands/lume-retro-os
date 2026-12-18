@@ -21,7 +21,7 @@
 # 0003 always run by default (the user found the sticks slow), L1 walks while held.
 pkgname=libretro-prboom-lume
 pkgver=0_git20261213
-pkgrel=1
+pkgrel=2
 _commit="ab781e69a8bdb1e8b086df960b09a786f69850f1"
 pkgdesc="Doom core for libretro (PrBoom) (Lume build)"
 url="https://github.com/libretro/libretro-prboom"

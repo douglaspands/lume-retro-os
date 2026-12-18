@@ -1056,7 +1056,7 @@ static const char *audio_output(void)
 }
 
 /* The level of the Bluetooth headset (launcher-adjustments 7.2): "btaudio volume <pct>"
- * converts the user scale to the headset's control (bluealsa, in dB) and applies it; no
+ * converts the user scale to the headset's control (bluealsa CTL plugin, in dB) and applies it; no
  * control of the board is touched. Waited for (this runs in the volume child).
  * LUME_INPUT_BTAUDIO changes the program for the tests. */
 static void bt_level_apply(int pct)

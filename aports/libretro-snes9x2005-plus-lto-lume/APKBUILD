@@ -14,7 +14,7 @@
 # firmware used fd45b0e (2022-07-25) and the save state format is unchanged between them.
 pkgname=libretro-snes9x2005-plus-lto-lume
 pkgver=0_git20260926
-pkgrel=0
+pkgrel=1
 _commit="a79dfe9047e7fec58808aefe48ad2bf499c7af11"
 pkgdesc="Super Nintendo core for libretro (Snes9x 1.43 with the blargg APU) (Lume, LTO build)"
 url="https://github.com/libretro/snes9x2005"

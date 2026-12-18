@@ -6,7 +6,7 @@
 # from the dtc sources.
 pkgname=lume-bootsel
 pkgver=1.0
-pkgrel=20
+pkgrel=21
 _dtcver=1.7.2
 _kexecver=2.0.32
 pkgdesc="Device tree selection and boot splash for the initramfs of Lume Retro OS (static, with kexec)"
