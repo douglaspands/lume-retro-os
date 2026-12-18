@@ -140,6 +140,21 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
     - **por que só no R36S:** o VOP do PX30 expõe um plano de cursor. O `sun4i-drm` do A33 só tem primário e overlay, e o SDL não tem onde desenhar.
     - **o que isso diz dos consertos:** (a) não resolve, porque o SDL desenha a seta mesmo sem mouse. (b) não existe: o SDL não tem variável de ambiente que esconda o cursor por padrão. Sobra (c), sem tocar no binário do port: um patch do kernel que registra a janela de cursor do VOP do PX30 como overlay, e aí o SDL não acha plano de cursor e o `drmModeSetCursor` legado falha sem desenhar. Precisa conferir que nada do Lume usa a seta, e que o launcher e o RetroArch não mudam.
     - **falta:** a decisão do usuário sobre o (c), o patch e a prova no R36S. No GA36 a seta não aparece, como o usuário conferiu.
+  - **Decisão do usuário (2026-12-18):** o (c) foi recusado, porque tiraria a seta também dos ports que usam o mouse pelo analógico. Fica a seta que **começa escondida, aparece no movimento do mouse e some depois de ~3 s parada**.
+    - **onde:** um patch numerado do projeto no SDL3 da base glibc dos ports.
+    - **quando vale:** só com a variável de ambiente que o `port-run` liga; o launcher e o RetroArch não mudam.
+    - **o que fica de fora:** os ports que trazem a própria cópia do SDL.
+    - **upstream:** o patch é só do Lume e não vai para o SDL, porque o projeto recusa código feito por IA.
+    - **Verificação:** os testes do patch e da base glibc, e a prova no R36S.
+      - **sem movimento:** o port 1 abre sem seta, com o plano de cursor do DRM vazio.
+      - **com mouse:** num port que mapeia o mouse, a seta aparece ao mover e some em ~3 s.
+      - **conferência do usuário.**
+    - **Código (2026-12-18):**
+      - **patch:** `rootfs/glibc/patches/sdl3/0001-hide-the-cursor-of-an-idle-mouse.patch` muda só o `SDL_mouse.c`. Ele lê `LUME_CURSOR_IDLE_MS` ao iniciar o mouse. Com valor acima de 0, a seta começa escondida, aparece no primeiro movimento relativo com deslocamento de um mouse de verdade, e o `SDL_UpdateCursorAnimation`, que roda a cada volta do laço de eventos, esconde a seta de novo depois do tempo. O `SDL_RedrawCursor` não desenha a seta escondida. Ele compila sem avisos (`-Wall -Wextra`).
+      - **build:** o `glibc_base.py` aplica a série (`SDL_PATCHES`, com a sha256 conferida antes do build) depois de desempacotar o SDL3 e antes do cmake, e registra `sdl3_patches=` no manifesto.
+      - **`port-run`:** exporta `LUME_CURSOR_IDLE_MS=3000`, mantendo o valor que já vier no ambiente; o `lume-glibc` passa a variável adiante.
+      - **testes:** novos no `test_glibc_base.py` e no `test_ports_control.py`; os 98 passam.
+      - **falta:** o build da base arm64 (e da armhf, para manter as duas iguais), o `push` e a prova no R36S.
 
     O conserto não pode tirar o mouse de um port que precisa dele.
   - **Verificação:**

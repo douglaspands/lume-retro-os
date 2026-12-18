@@ -8,7 +8,7 @@
 #  - PORT_RUNNER=lume (informative), HOME/XDG_DATA_HOME of the game user (the ports find the
 #    Lume control folder as $XDG_DATA_HOME/PortMaster), the SDL mapping of the console's
 #    virtual gamepad (SDL_GAMECONTROLLERCONFIG[_FILE]) for a port that never calls
-#    get_controls;
+#    get_controls, and LUME_CURSOR_IDLE_MS (the mouse cursor hides when idle, 3000 ms);
 #  - a port the PortMaster app installed (a <folder>/port.json naming this script) is checked
 #    first, and the environment is chosen with no option for the user (psp-n64-portmaster D7),
 #    by the loader its programs ask for:
@@ -66,6 +66,11 @@ export SDL_GAMECONTROLLERCONFIG_FILE="$HOME/.config/SDL-GameControllerDB/gamecon
 [ -f "$SDL_GAMECONTROLLERCONFIG_FILE" ] || SDL_GAMECONTROLLERCONFIG_FILE="$CONTROL/gamecontrollerdb.txt"
 SDL_GAMECONTROLLERCONFIG=$(grep -v '^#' "$SDL_GAMECONTROLLERCONFIG_FILE" 2>/dev/null)
 export SDL_GAMECONTROLLERCONFIG
+# the cursor of an idle mouse (psp-n64-portmaster 3.6, user, 2026-12-18): hidden until a mouse
+# moves (gptokeyb's stick or d-pad mouse, a USB mouse), again after 3 s without motion. Read
+# by the patched SDL3 of the glibc base (rootfs/glibc/patches/sdl3/0001); a port on the
+# system's SDL or with its own SDL ignores it.
+export LUME_CURSOR_IDLE_MS="${LUME_CURSOR_IDLE_MS:-3000}"
 
 # The ELF e_machine of this architecture (decimal), "" when unknown.
 machine() {

@@ -199,6 +199,16 @@ SDL_VARS_CHECKED_FOR_SDL3 = {
 }
 
 
+def test_port_run_hides_the_cursor_of_an_idle_mouse():
+    """psp-n64-portmaster 3.6 (user, 2026-12-18): port-run asks the patched SDL3 of the glibc
+    base to hide the cursor until a mouse moves and again after 3 s, keeping a value set by
+    the caller; the name is the one the patch reads."""
+    text = (GAMES / "usr/libexec/lume/port-run").read_text()
+    assert 'export LUME_CURSOR_IDLE_MS="${LUME_CURSOR_IDLE_MS:-3000}"' in text
+    patch = (REPO_ROOT / "rootfs/glibc/patches/sdl3/0001-hide-the-cursor-of-an-idle-mouse.patch").read_text()
+    assert 'SDL_getenv("LUME_CURSOR_IDLE_MS")' in patch
+
+
 def test_every_sdl_variable_the_lume_sets_was_checked_against_sdl3():
     shell = [GAMES / "usr/libexec/lume/port-run", GAMES / "usr/libexec/lume/ppsspp-run",
              *sorted(p for p in CONTROL.rglob("*.txt") if p.is_file() and not p.is_symlink())]

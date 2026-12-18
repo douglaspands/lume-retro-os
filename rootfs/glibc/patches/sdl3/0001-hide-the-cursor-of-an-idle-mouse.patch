@@ -1,0 +1,92 @@
+Subject: [PATCH] Lume: hide the cursor of an idle mouse (LUME_CURSOR_IDLE_MS)
+
+SDL3 sends its default cursor to the KMSDRM cursor plane whether a mouse is plugged or not
+(SDL_RedrawCursor), so on the R36S (the PX30 VOP has a cursor plane) an arrow sits in the
+top-left corner of every port. The ports are prebuilt binaries that never hide it.
+
+With LUME_CURSOR_IDLE_MS above 0 (the launcher sets it for ports only, psp-n64-portmaster
+3.6, user decision 2026-12-18) the cursor starts hidden, shows on the first relative motion
+of a mouse device (gptokeyb's stick or d-pad mouse, a USB mouse) and hides again after that
+many milliseconds without motion. Absolute motion (a warp by the program or the video driver)
+never shows it. Unset or 0: SDL's behaviour, unchanged.
+
+Lume only: not for upstream (SDL takes no AI-written code).
+Applied by src/lume_tool/glibc_base.py to the SDL3 3.4.10 of the glibc base (patch -p1).
+
+diff --git a/src/events/SDL_mouse.c b/src/events/SDL_mouse.c
+index eaf1f2c..a4222f9 100644
+--- a/src/events/SDL_mouse.c
++++ b/src/events/SDL_mouse.c
+@@ -44,6 +44,14 @@ static bool SDL_mouse_initialized;
+ // for mapping mouse events to touch
+ static bool track_mouse_down = false;
+ 
++/* Lume: the cursor of an idle mouse (LUME_CURSOR_IDLE_MS, set by the launcher for ports
++ * only). With a value above 0 the cursor starts hidden, shows on the first relative motion of
++ * a mouse device and hides again after that many milliseconds without motion. Unset or 0:
++ * SDL's own behaviour. */
++static Uint64 lume_cursor_idle_ms;
++static Uint64 lume_cursor_last_motion;
++static bool lume_cursor_idle_hidden;
++
+ static void SDL_PrivateSendMouseMotion(Uint64 timestamp, SDL_Window *window, SDL_MouseID mouseID, bool relative, float x, float y);
+ 
+ static void SDLCALL SDL_MouseDoubleClickTimeChanged(void *userdata, const char *name, const char *oldValue, const char *hint)
+@@ -286,6 +294,13 @@ bool SDL_PreInitMouse(void)
+ 
+     mouse->cursor_visible = true;
+ 
++    {
++        const char *idle = SDL_getenv("LUME_CURSOR_IDLE_MS");
++        lume_cursor_idle_ms = idle ? SDL_strtoull(idle, NULL, 10) : 0;
++        lume_cursor_last_motion = 0;
++        lume_cursor_idle_hidden = (lume_cursor_idle_ms > 0);
++    }
++
+     SDL_mouse_names = SDL_CreateHashTable(0, true, SDL_HashID, SDL_KeyMatchID, SDL_DestroyHashValue, NULL);
+ 
+     return true;
+@@ -727,6 +742,17 @@ static void SDL_PrivateSendMouseMotion(Uint64 timestamp, SDL_Window *window, SDL
+         return;
+     }
+ 
++    /* Lume: only a real move of a mouse device shows an idle-hidden cursor (a warp of the
++     * program or of the video driver is absolute, never relative) */
++    if (lume_cursor_idle_ms && relative && (x != 0.0f || y != 0.0f) &&
++        mouseID != SDL_TOUCH_MOUSEID && mouseID != SDL_PEN_MOUSEID) {
++        lume_cursor_last_motion = SDL_GetTicks();
++        if (lume_cursor_idle_hidden) {
++            lume_cursor_idle_hidden = false;
++            SDL_RedrawCursor();
++        }
++    }
++
+     if (relative) {
+         if (mouse->relative_mode) {
+             if (mouse->InputTransform) {
+@@ -1602,6 +1628,13 @@ void SDL_UpdateCursorAnimation(void)
+     SDL_Mouse *mouse = SDL_GetMouse();
+     SDL_Cursor *cursor = mouse->cur_cursor;
+ 
++    // Lume: hide the cursor of an idle mouse (once per idle period); runs on every event pump
++    if (lume_cursor_idle_ms && !lume_cursor_idle_hidden &&
++        SDL_GetTicks() - lume_cursor_last_motion >= lume_cursor_idle_ms) {
++        lume_cursor_idle_hidden = true;
++        SDL_RedrawCursor();
++    }
++
+     if (!cursor || !cursor->animation) {
+         return;
+     }
+@@ -1812,6 +1845,11 @@ void SDL_RedrawCursor(void)
+         cursor = NULL;
+     }
+ 
++    // Lume: the cursor of an idle mouse stays hidden (LUME_CURSOR_IDLE_MS)
++    if (lume_cursor_idle_ms && lume_cursor_idle_hidden) {
++        cursor = NULL;
++    }
++
+     if (cursor && cursor->animation) {
+         SDL_CursorAnimation *animation = cursor->animation;
+         cursor = animation->frames[animation->current_frame];

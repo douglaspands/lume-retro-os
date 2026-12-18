@@ -396,6 +396,34 @@ def test_sdl_script_builds_sdl3_then_compat_into_one_folder(debarch):
     assert f"DESTDIR={gb.SDL_DESTDIR} cmake --install /work/build/SDL2-{gb.SDL2_VERSION}" in sdl2
 
 
+@pytest.mark.parametrize("debarch", ["armhf", "arm64"])
+def test_sdl3_is_patched_after_unpacking_and_before_configuring(debarch):
+    """The project's SDL patches (psp-n64-portmaster 3.6): applied in order to the pristine
+    tarball, only to the library they belong to."""
+    script = gb.sdl_script(gb.ARCHES[debarch], 3)
+    src = "/work/build/SDL3-3.4.10"
+    unpack = script.index(f"tar -xzf /src/{gb.SDL3.tarball} -C /work/build\n")
+    patch = script.index(
+        f"patch -p1 -d {src} -i {gb.SDL_PATCHES_GUEST}/sdl3/0001-hide-the-cursor-of-an-idle-mouse.patch\n")
+    configure = script.index(f"-S {src}")
+    assert unpack < patch < configure
+    assert script.count("patch -p1") == len(gb.SDL_PATCHES["sdl3"])
+    assert "patch -p1" not in gb.sdl_script(gb.ARCHES[debarch], 3, "sdl2")
+
+
+def test_sdl_patches_are_in_git_with_their_sums(tmp_path):
+    gb.check_sdl_patches("sdl3")
+    gb.check_sdl_patches("sdl2")                       # no patch for SDL2: nothing to check
+    # a changed or missing patch is refused
+    for name, _ in gb.SDL_PATCHES["sdl3"]:
+        (tmp_path / "sdl3").mkdir(exist_ok=True)
+        (tmp_path / "sdl3" / name).write_text("changed\n")
+    with pytest.raises(gb.GlibcBaseError, match="sha256"):
+        gb.check_sdl_patches("sdl3", tmp_path)
+    with pytest.raises(gb.GlibcBaseError, match="missing"):
+        gb.check_sdl_patches("sdl3", tmp_path / "none")
+
+
 def test_required_files_name_both_sdl_libraries():
     arch = gb.ARCHES["armhf"]
     files = gb.required_files(arch, "26.1.6")
@@ -691,6 +719,8 @@ def test_manifest_text():
     assert "\nsdl3_options=" + " ".join(gb.SDL3_OPTIONS) + "\n" in text
     assert f"\nsdl2_compat=2.32.68 sha512={gb.SDL2_COMPAT.sha512}\n" in text
     assert "\nsdl2_compat_options=" + " ".join(gb.SDL2_COMPAT_OPTIONS) + "\n" in text
+    assert "\nsdl3_patches=0001-hide-the-cursor-of-an-idle-mouse.patch\n" in text
+    assert "sdl2_compat_patches" not in text
     assert "\nsdl2=" not in text
     # the sdl2 variant: the lines of the bases before sdl3-runtime, plus sdl=sdl2
     sdl2 = gb.manifest_text(arch, mesa, "2.36", [], "d" * 64, 1, "sdl2")
