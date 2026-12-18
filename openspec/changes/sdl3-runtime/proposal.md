@@ -30,6 +30,7 @@ Decisão final do usuário sobre os ports (2026-12-17, depois da prova no GA36):
 - **Prova nos dois consoles** da imagem musl: abertura do launcher, LÖVE, PPSSPP, o app do PortMaster, controles pela persona do `lume-input`, memória e fps.
 - **Escada de SDL e avaliação completa:** pacotes de teste SDL3 nativo dos apps cujo upstream já tem versão SDL3, fora da imagem, e a tabela completa por app. A escada de C dos ports foi retirada (decisão final acima).
 - **Launcher no SDL3:** o `lume-ui` é portado do crate `sdl2` para o `sdl3`, e o `lume-launcher` passa a depender do `sdl3` em vez do `sdl2-compat`. O A/B mede a abertura do launcher, a memória, a imagem, os botões e os textos.
+- **Sobre nas Configurações (P-92, pedido do usuário em 2026-12-17, "para mostrar pra quem quiser explorar o sistema"):** um item novo, ao lado de "Sistema". Ele lista a versão do sistema (versão, build e data), o console e o kernel, as bibliotecas principais com a versão (SDL3, `sdl2-compat`, Mesa, RetroArch e a base dos jogos, Debian 13 com o glibc) e, numa lista rolável, todos os pacotes instalados. Os dados são lidos ao abrir a tela, nunca no boot. O changelog (P-90) fica fora.
 - **Documentação:** o `docs/LAUNCHER.md` passa a dizer o que o sistema usa de fato (hoje ele diz que o `sdl2` do Alpine 3.24 já é o compat, e não é). A documentação dos ports glibc é atualizada conforme a forma escolhida.
 
 Fora do escopo:

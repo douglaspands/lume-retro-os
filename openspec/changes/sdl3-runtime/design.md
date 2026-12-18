@@ -219,6 +219,22 @@ Conferido em 2026-12-17 nas fontes primárias do upstream (tags, páginas de rel
 
 Resumo da escada: dos quatro apps, **só o PPSSPP** tem uma versão SDL3 estável no upstream. Os outros três ficam no degrau `sdl2-compat` por falta de versão SDL3 estável, e isso conta como "sem compatibilidade nativa", não como falha do degrau. A 2.8 se reduz a atualizar o `ppsspp-standalone-next` (2.0 para 2.0.1) e conferir que ele compila contra o `sdl3` da imagem; a 2.9 mede o PPSSPP nos dois degraus. O LÖVE 12 e o `mupen64plus` em SDL3 são reavaliados quando saírem em release, e uma nova checagem de versão pode refazer esta tabela. O `lume-ui` (nosso) é o outro app no degrau SDL3 nativo, pela 2.10. Pontos a confirmar: a licença do PPSSPP e do `mupen64plus-core` foi lida do README e do arquivo `LICENSES` das fontes, e o texto "ou posterior" do `mupen64plus` vem só do APKBUILD; a API de buscas do GitHub não indexa o código do `mupen64plus-core`, então a ausência do SDL3 nele vem da lista de PRs e das tags.
 
+### D11. Sobre nas Configurações (P-92, pedido do usuário, 2026-12-17)
+
+O pedido é mostrar a versão e as bibliotecas do sistema a quem quiser explorá-lo. Ele entra nesta change porque mostra justamente o que ela muda (SDL3, `sdl2-compat`, a base Debian 13), e porque a 2.10 já mexe no `lume-ui`.
+- **Lugar:** um item "Sobre" (en "About", es "Acerca de") nas Configurações, ao lado de "Sistema". O Sistema continua com os dados ao vivo do aparelho; o Sobre traz o que muda só com um build. A posição exata sai do protótipo (7.1).
+- **Conteúdo, nesta ordem:**
+  - o sistema: o nome, a versão (`/etc/os-release`), o build e a data (`/boot/VERSION`);
+  - o console e o kernel (a versão do `uname`);
+  - as bibliotecas principais, com a versão: SDL3, `sdl2-compat`, Mesa, RetroArch e a base dos jogos (Debian e glibc);
+  - "Todos os pacotes": uma lista rolável com o nome e a versão de cada pacote instalado.
+- **De onde vêm os dados:** lidos ao abrir a tela, nunca no boot (P-58):
+  - os pacotes, do banco do `apk` (`/lib/apk/db/installed`), lido e analisado só nessa hora;
+  - a base glibc, de um arquivo de versão que o build deixa ao lado do slot. Hoje a base só é montada dentro do namespace de um port, então a 7.2 decide onde esse arquivo fica, sem montar a base para ler.
+- **Custo:** nenhum processo novo e nenhuma leitura fora da tela. A lista de pacotes só existe na memória enquanto a tela está aberta.
+- **Textos:** en, pt e es. Os nomes e as versões dos pacotes ficam como estão, sem tradução.
+- **Fora:** o changelog (P-90).
+
 ## Riscos / Trade-offs
 
 - [O conserto da contagem exige patch de kernel] → segue o fluxo dos patches numerados, com o kernel refeito na fila de builds. O patch 0036 continua contando os clientes antigos.

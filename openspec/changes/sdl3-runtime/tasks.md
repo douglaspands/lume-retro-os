@@ -40,7 +40,11 @@ Um nó que não se aplicar é marcado `[x]` com "não se aplica: <console e moti
 | 5.2 | 5.1, 5.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 7 |
 | 2.11 | 3.5 | GA36, R36S, USUARIO | PR | — | 8 |
 | 5.3 | 5.2 | GA36, R36S, USUARIO | PR | — | 8 |
-| 6.1 | 2.5, 2.6, 2.11, 5.3 | — | PR | — | 9 |
+| 7.1 | — | USUARIO | AG | sonnet | 6 |
+| 7.2 | — | — | AG | opus | 6 |
+| 7.3 | 2.10, 7.1, 7.2 | — | AG | sonnet | 7 |
+| 7.4 | 7.3, 5.2 | CPU, GA36, R36S, USUARIO | PR | — | 8 |
+| 6.1 | 2.5, 2.6, 2.11, 5.3, 7.4 | — | PR | — | 9 |
 
 Modelos aprovados pelo usuário em 2026-12-17. Mais tarde no mesmo dia, com as revisões do usuário, entraram os nós 2.7 a 2.11 e 3.5 (a escada SDL3 → `sdl2-compat` e o porte do launcher) e o 5.4 (sai o desvio do `gcompat`). A escada de C saiu: jogos sempre no glibc. Os modelos dos nós novos são aprovados antes das ondas 5 e 6.
 - opus:
@@ -66,6 +70,7 @@ prova     3.1 (desvio gcompat) -------------------------------------------------
                                                                                         |
 escada    2.7 (inventário) -- 2.8 (apps SDL3); 2.10 (lume-ui no SDL3) -- 3.5 (builds) -- 2.9, 2.11 --+
 base      5.1 (base glibc no SDL3), 5.4 (sai o desvio gcompat) -- 5.2 (builds da base) -- 5.3 -----+
+sobre     7.1 (protótipo, usuário), 7.2 (dados) -- 7.3 (tela, depois da 2.10) -- 7.4 (build e prova) +
                                                                                                  v
                                                                                          6.1 (decisões)
 caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
@@ -77,9 +82,9 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
 - 3: o kernel 1.6, só se a 1.4 mexer nele;
 - 4: os builds da imagem, 2.4;
 - 5: o A/B da imagem no compat, 2.5 no GA36 e 2.6 no R36S, e o inventário 2.7;
-- 6: o código 2.8, 2.10, 5.1 e 5.4;
-- 7: os builds 3.5 e 5.2, na fila de CPU;
-- 8: as provas 2.9, 2.11 e 5.3, nos dois consoles;
+- 6: o código 2.10, 5.1 e 5.4; o protótipo 7.1 e a leitura dos dados 7.2;
+- 7: os builds 3.5 e 5.2, na fila de CPU; a tela 7.3;
+- 8: as provas 2.11, 5.3 e 7.4, nos dois consoles;
 - 9: 6.1.
 
 **Janelas de aparelho:**
@@ -246,6 +251,18 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
   - o `pkgrel` do `lume-glibc` sobe, e o README perde a seção do desvio.
 
   O achado do `fcntl64` fica registrado no design (D6). Verificação: o `test_lume_glibc.sh` com um teste de que o arquivo de dono root é ignorado, a suíte de unidade passando, e nenhuma referência a `port-glibc-gcompat` fora do histórico da change.
+
+## 7. Sobre nas Configurações (P-92, pedido do usuário, 2026-12-17, design D11)
+
+- [ ] 7.1 Protótipo (`docs/lume-launcher/prototipo/`): o item "Sobre" nas Configurações, ao lado de "Sistema", com o sistema (versão, build, data), o console, o kernel, as bibliotecas principais com a versão (SDL3, `sdl2-compat`, Mesa, RetroArch, base Debian e glibc) e a entrada "Todos os pacotes" (lista rolável). Textos en, pt e es, nos 4 temas. Verificação: a régua a 640x480 nos temas e idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+- [ ] 7.2 Leitura dos dados no `lume-core`, só ao abrir a tela:
+  - o `/etc/os-release`, o `/boot/VERSION` e a versão do kernel;
+  - o banco do `apk` (`/lib/apk/db/installed`): nome e versão de cada pacote, mais as principais da D11;
+  - a versão da base glibc, num arquivo que o build deixa ao lado do slot `glibc` (decidir onde, sem montar a base; o `glibc_base.py` e o build gravam esse arquivo).
+
+  Verificação: testes de unidade com arquivos falsos (os campos lidos, o arquivo ausente que vira "—", o banco do `apk` grande lido em tempo curto), e o teste do build que confere o arquivo da base.
+- [ ] 7.3 A tela no `lume-ui`, como no protótipo aprovado, depois do merge da 2.10 (o `lume-ui` já no SDL3): o `SetRow::About` ao lado do `System`, e a lista rolável de pacotes com a régua do protótipo. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas, e um teste de que nada do Sobre é lido antes de a tela abrir.
+- [ ] 7.4 Build e `push` nos dois consoles, juntos com a 2.11 e a 5.2, e a prova com o usuário: as versões batem com o manifesto do build e com o slot `glibc`, a lista rola, e o tempo até o launcher não muda (a mediana de 5 boots da 2.11). Verificação: a nota nesta tarefa e a P-92 movida para "Concluídas".
 
 ## 6. Decisões
 
