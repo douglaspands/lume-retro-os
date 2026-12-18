@@ -133,6 +133,13 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
     - (a) o aparelho de mouse só existe quando o `.gptk` do port mapeia o mouse;
     - (b) o cursor do SDL escondido por padrão nos ports, pelo ambiente do `port-run`, se o SDL tiver um jeito;
     - (c) o plano de cursor do DRM não ser usado pelos ports.
+  - **Investigado no R36S em 2026-12-18** (build `20261217-230858`, port de prova 1):
+    - **aparelhos com o port aberto:** o "Lume gptokeyb" é o único com eixos relativos (`B: REL=3`). Ele é criado sempre com `REL_X`/`REL_Y` (`gptk_create` no `input.c`), use o `.gptk` o mouse ou não, nos dois consoles.
+    - **DRM:** com o port aberto, o `plane-1` do VOP (o plano de cursor) mostra um buffer de 64x64 em `+0+0`, a seta. Com o port fechado, o plano fica sem `crtc` e sem buffer: o launcher não mostra a seta.
+    - **código do SDL3 3.4.10** (só lido): o `SDL_RedrawCursor` manda o cursor padrão ao `KMSDRM_ShowCursor` sem olhar se existe mouse. O KMSDRM usa o plano do tipo cursor, ou o `drmModeSetCursor` legado.
+    - **por que só no R36S:** o VOP do PX30 expõe um plano de cursor. O `sun4i-drm` do A33 só tem primário e overlay, e o SDL não tem onde desenhar.
+    - **o que isso diz dos consertos:** (a) não resolve, porque o SDL desenha a seta mesmo sem mouse. (b) não existe: o SDL não tem variável de ambiente que esconda o cursor por padrão. Sobra (c), sem tocar no binário do port: um patch do kernel que registra a janela de cursor do VOP do PX30 como overlay, e aí o SDL não acha plano de cursor e o `drmModeSetCursor` legado falha sem desenhar. Precisa conferir que nada do Lume usa a seta, e que o launcher e o RetroArch não mudam.
+    - **falta:** a decisão do usuário sobre o (c), o patch e a prova no R36S. No GA36 a seta não aparece, como o usuário conferiu.
 
     O conserto não pode tirar o mouse de um port que precisa dele.
   - **Verificação:**

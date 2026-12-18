@@ -172,6 +172,12 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **conferência do usuário (2026-12-17):** imagem, som e botões normais no launcher, no LÖVE, no PPSSPP e no app do PortMaster.
     - **Decisão:** o GA36 fica no SDL3, como o usuário pediu ao migrar para o SDL3. O launcher, que ficou fora da tolerância, volta a ser medido na 2.11 com o `lume-ui` no SDL3 nativo. A tabela está no `docs/tuning/ga36.md`.
 - [ ] 2.6 O mesmo A/B no R36S contra a 1.1 (PPSSPP em Vulkan e OpenGL), mais o controlador por gargalo vendo os quadros (`pacing` diferente de zero). Verificação: a tabela no `docs/tuning/r36s.md` e a decisão da imagem para o R36S.
+  - 2026-12-17/18, build `20261217-230858`, clock fixo de CPU 1200 MHz e GPU 400 MHz, a mesma cena da 1.1:
+    - **quadros:** 59,0 quadros/s nos dois backends e nas duas rodadas, igual à 1.1.
+    - **CPU:** no Vulkan, EmuThread em 43,9 e 43,6% e render em 6,7 e 7,0% (a 1.1 deu 43,8% e 6,3%). No OpenGL, EmuThread em 47,5% e render em 26,5%, contra 47,0% e 18,7%: o render gasta 8 pontos a mais com os mesmos quadros. O R36S usa o Vulkan no PSP.
+    - **memória:** a livre mínima ficou em 433,7 MB, contra 439 MB.
+    - **kernel:** a contagem pelo `drm-page-flips` prova a 1.4 no R36S.
+    - **falta:** o controlador por gargalo vendo os quadros, num jogo com o `lume-power` no automático, depois da 5.3.
 
 - [x] 2.7 Inventário da escada (design D10): para cada app SDL da imagem (LÖVE, PPSSPP, mupen64plus, app do PortMaster), dizer:
   - se o upstream tem uma versão estável que usa o SDL3, e qual;
