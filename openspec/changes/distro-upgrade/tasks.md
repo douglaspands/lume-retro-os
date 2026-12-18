@@ -1,0 +1,154 @@
+# Tarefas: upgrade da distro (Alpine 3.25 e kernel 7.3.9)
+
+## Grafo de execução
+
+**Recursos exclusivos:**
+- `CPU`: um build pesado por vez, sob a vigia de temperatura do PC.
+- `ARCH:armv7` e `ARCH:aarch64`: um build de pacotes por arquitetura.
+- `GA36` e `R36S`: os consoles no cabo.
+- `USUARIO`: ação física ou olho humano.
+- `MERGE`: um merge por vez.
+
+Changes ativas no mesmo branch, que dividem esses recursos: `launcher-adjustments`, `sdl3-runtime`, `overclock-and-factory-settings`, `psp-n64-portmaster`, `lume-gpu`, `battery-tracking` e `r36s-usb-proof`.
+
+Os nós de código (AG) rodam na worktree `out/worktrees/distro-upgrade`, no branch `distro-upgrade` (design D1). Nesta change, a worktree é uma só para todos os nós: cada subagente trabalha nela, um por vez dentro da mesma área, e os merges de volta ao branch principal só acontecem na 5.3.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda | Janela |
+|---|---|---|---|---|---|---|
+| 1.1 | — | — | AG | sonnet | 1 | |
+| 1.2 | — | — | AG | opus | 1 | |
+| 1.3 | 1.2 | — | AG | opus | 2 | |
+| 2.1 | 1.2 | — | AG | opus | 2 | |
+| 2.2 | 2.1, 1.1 | USUARIO | AG | opus | 3 | |
+| 2.3 | 2.2 | CPU, GA36, R36S, USUARIO | PR | — | 4 | J1 |
+| 3.1 | 1.3, 1.1 | — | AG | opus | 3 | |
+| 3.2 | 1.3 | — | AG | opus | 3 | |
+| 4.1 | 1.3 | — | AG | opus | 3 | |
+| 4.2 | 2.3, 3.1, 3.2, 4.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 5 | |
+| 5.1 | 4.2 | GA36, USUARIO | PR | — | 6 | J2 |
+| 5.2 | 4.2 | R36S, USUARIO | PR | — | 6 | J3 |
+| 5.3 | 5.1, 5.2 | MERGE, CPU, USUARIO | PR | — | 7 | |
+
+Modelos: propostos, aguardando aprovação do usuário.
+
+**Trilhas e caminho crítico:**
+
+```
+1.2 ─┬─ 2.1 ── 2.2 ── 2.3 (J1: kernel sobe nos dois) ──┐
+     │                                                  │
+     └─ 1.3 ─┬─ 3.1 (Mesa) ─────────────────────────────┤
+             ├─ 3.2 (SDL3 da base glibc) ───────────────┼─ 4.2 (imagem) ─┬─ 5.1 (J2 GA36) ─┬─ 5.3 decisão
+             └─ 4.1 (aports, Rust) ─────────────────────┘                └─ 5.2 (J3 R36S) ─┘
+1.1 (levantamento) ── entra na 2.2 e na 3.1
+```
+
+Caminho crítico: 1.2 → 2.1 → 2.2 → 2.3 → 4.2 → 5.1/5.2 → 5.3. A série do kernel é a parte mais longa e a mais arriscada.
+
+**Ondas:**
+1. 1.1 e 1.2, em paralelo.
+2. 1.3 e 2.1.
+3. 2.2, 3.1, 3.2 e 4.1. São áreas diferentes da worktree (kernel, Mesa, base glibc, aports), então podem correr juntas.
+4. 2.3: só o kernel nos dois consoles.
+5. 4.2: as imagens completas e as bases glibc.
+6. 5.1 e 5.2. Os consoles são recursos diferentes, então rodam em paralelo se os dois estiverem no cabo.
+7. 5.3: a decisão e o merge.
+
+**Janelas de aparelho:**
+- **J1 (2.3):** o kernel 7.3.9 sobe no GA36 (com o cabo serial) e no R36S, com tela, som, botões, carga e USB conferidos pelo usuário.
+- **J2 (5.1):** o A/B do GA36, com a conferência do usuário.
+- **J3 (5.2):** o A/B do R36S, com a conferência do usuário.
+
+Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova roda no emulador x86. Nesse caso o resultado vale só para a `vm`.
+
+## 1. Preparação
+
+- [ ] 1.1 Levantamento, em `docs/referencia/distro-upgrade/levantamento.md`, com a fonte de cada linha (notas do kernel.org, LWN, changelog do Mesa):
+  - **kernel 6.19 a 7.3**, só o que toca os nossos chips e drivers: RK3326/PX30 e A33 (clocks, `cpufreq`, térmico, energia, suspensão), `panfrost` e `lima`, o DSI e os painéis, o escalonador, a entrada (`xpad`, `hid`, `adc-joystick`, `gpio-keys`), o ASoC do RK817 e do codec do A33, o MMC e o exFAT, o USB e o `musb`;
+  - **Mesa 26.1 a 26.3**: o PanVK, o `panfrost` e o `lima`;
+  - **sistema**: o que muda no busybox, no OpenRC, no eudev, no NetworkManager e no BlueZ do 3.25 e toca o boot ou a sessão;
+  - **série do kernel**: se o 7.3 tem suporte longo no kernel.org, só como informação.
+
+  Verificação: o arquivo com uma seção por área, cada achado com o link e o que se espera medir no A/B (5.1 e 5.2).
+- [ ] 1.2 A worktree e os builds de experimento (design D1):
+  - **worktree:** `out/worktrees/distro-upgrade` no branch `distro-upgrade`;
+  - **opção nova:** `lume build ... --experiment` arquiva qualquer build (imagem, fragmento ou kernel) com `latest=False`, como a variante de kernel já faz. O `lume push` comum segue no `latest`, e o `lume push --build <id>` manda o build de experimento;
+  - **ajuda e documentação:** o `--help` e o `docs/` dizem isso.
+
+  Verificação: testes do `lume_tool` (o `--experiment` não move o `latest` em nenhum tipo de build; o `push` comum ignora o build de experimento) e a suíte de unidade passando.
+- [ ] 1.3 Alpine 3.25 na worktree (design D4):
+  - **versão:** `ALPINE_VERSION = "3.25"`;
+  - **cópias do Alpine:** os APKBUILDs de `aports/_upstream` copiados de novo da tag do 3.25, com o diff contra os do 3.24 lido e anotado no commit;
+  - **testes:** os que fixam versões do Alpine passam à 3.25;
+  - **índice:** o cache do índice do Alpine baixado para o 3.25.
+
+  Verificação: a suíte de unidade passando, e o `test_aports.py` e os testes de versões contra o índice do 3.25 em cache.
+
+## 2. Kernel 7.3.9
+
+- [ ] 2.1 Versão e classificação da série (design D2):
+  - **versão:** `KERNEL_VERSION = "7.3.9"`, a URL `v7.x` e a soma conferida no kernel.org;
+  - **classificação:** o `git am` da série inteira sobre o tarball pristino;
+  - **tabela:** em `docs/referencia/distro-upgrade/kernel-patches.md`, uma linha por patch: aplica igual, aplica com contexto, foi incorporado (com o commit do mainline) ou conflita.
+
+  Verificação: a tabela com os 36 patches, e os testes de `kernel.py` e de `kernel_packages.py` passando com a versão nova.
+- [ ] 2.2 A série refeita e as configurações:
+  - **série:** os patches que conflitam são refeitos, com o mesmo número e título e o que mudou no corpo; os incorporados saem; os de diagnóstico (0012 a 0017 e 0021) ficam ou saem com a aprovação do usuário;
+  - **configuração:** a de cada console passa pelo `olddefconfig`, com as opções novas anotadas na tabela (memória, tamanho do `zImage`/`Image`, boot);
+  - **variantes:** as variantes de experimento de `kernel/variants/` são conferidas contra o 7.3.9.
+
+  Verificação: o kernel dos dois consoles compila (`lume build kernel`, sem `--experiment` por enquanto só para compilar), o `dt-validate` dos DTS passa, os testes do kernel e das variantes passam, e a tabela tem o destino de cada patch.
+- [ ] 2.3 Kernel 7.3.9 sozinho nos consoles (J1):
+  - **build:** `lume build kernel --console <c> --experiment` e `lume push --build <id>` em cada console, sob a vigia de temperatura;
+  - **GA36:** com o cabo serial, o boot pelo U-Boot de fábrica e pelo kexec do DTB;
+  - **prova com o usuário:** tela, brilho, som (alto-falante e fone), botões e analógicos, carga, USB (cabo e OTG), Wi-Fi e Bluetooth com os dongles, e suspender e acordar;
+  - **volta:** depois da prova, o `lume push` comum volta ao 6.18.
+
+  Verificação: a nota nesta tarefa, por console, com os boots, o tamanho do kernel e o resultado de cada item. Uma falha volta à 2.2.
+
+## 3. Mesa e SDL
+
+- [ ] 3.1 Mesa 26.3.1 no `aports/mesa` (design D3):
+  - **versão:** `pkgver`, a soma e as dependências pelo APKBUILD do Alpine 3.25;
+  - **patches:** os 4 entram na tabela da 2.1 (aplica, incorporado ou refeito); o `lume-gpu-0001` do PanVK é refeito se precisar;
+  - **testes:** os testes da `lume-gpu` que rodam no PC passam.
+
+  Verificação: o `test_aports.py` passando, o pacote compilado nas duas arquiteturas e a tabela atualizada.
+- [ ] 3.2 SDL3 3.4.20 e sdl2-compat 2.32.74 na base glibc dos ports (design D3):
+  - **versões e somas:** as dos APKBUILDs do Alpine 3.25;
+  - **patch:** o `rootfs/glibc/patches/sdl3/0001-hide-the-cursor-of-an-idle-mouse.patch` é refeito se não aplicar, com a sha256 nova no `glibc_base.py`;
+  - **opções:** as do cmake conferidas no `CMakeLists.txt` do 3.4.20, pela regra do `SDL3_PLAIN_VARIABLES`.
+
+  Verificação: o `test_glibc_base.py` e o `test_ports_control.py` passando, e as bases armhf e arm64 construídas, com o manifesto mostrando as versões novas e o patch.
+
+## 4. Aports e imagem
+
+- [ ] 4.1 Aports e Rust (design D4):
+  - **aports:** o `pkgrel` sobe em todos os que compilam contra a base (cores `_lume` e `-lto-lume`, standalone, `lume-*`, `retroarch`); os perfis PGO são conferidos (aviso de perfil incompatível = refazer o perfil num nó à parte);
+  - **Rust:** o workspace `lume/` compila com o Rust 1.100, sem aviso novo do `clippy` silenciado.
+
+  Verificação: o `cargo test` do workspace, os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto) e o `test_aports.py` passando.
+- [ ] 4.2 As imagens completas de experimento:
+  - **build:** `lume build console --experiment` nas duas arquiteturas e as duas bases glibc, com a fila de CPU e a vigia de temperatura;
+  - **manifestos:** o Alpine 3.25, o kernel 7.3.9, o Mesa 26.3.1, o SDL3 3.4.20 e o sdl2-compat 2.32.74, sem pacote proibido (`sdl2`, `gcompat`);
+  - **tamanho:** a soma dos slots de cada console abaixo de 448 MiB.
+
+  Verificação: o build arquivado fora do `latest`, e os manifestos e o tamanho anotados nesta tarefa.
+
+## 5. A/B e decisão
+
+- [ ] 5.1 A/B no GA36 (J2), imagem de hoje (A) contra a nova (B), na ordem A, B, A, B, pelo design D5:
+  - **medidas:** boot (mediana de 5), PSP em OpenGL, N64 pelo `tuning_ab`, os ports de prova, um jogo leve de cada sistema do conjunto de teste no RetroArch, a bateria em repouso por 30 min, a temperatura no jogo pesado, suspender e acordar 3 vezes, Wi-Fi e Bluetooth;
+  - **conferência do usuário:** a imagem, o som e os botões.
+
+  Verificação: a tabela "Alpine 3.24 e 6.18 × Alpine 3.25 e 7.3" no `docs/tuning/ga36.md`, sem nome de jogo, com as capturas lidas e apagadas.
+- [ ] 5.2 O mesmo A/B no R36S (J3), com o PSP em Vulkan e em OpenGL e o controlador por gargalo vendo os quadros. Verificação: a tabela no `docs/tuning/r36s.md`, como na 5.1.
+- [ ] 5.3 Decisão, pela regra do design D5 (empate fica a nova; perda grave num console bloqueia os dois):
+  - **nova fica:** o merge da worktree no branch principal; um build normal, que vira o `latest`, e o `push` nos dois consoles; as versões citadas em `docs/` atualizadas;
+  - **nova perde:** a tabela fica como registro, o branch `distro-upgrade` fica no histórico, e o branch principal sobe só o kernel para o 6.18.68 (build, `push` e boot nos dois).
+
+  Verificação: os dois consoles bootando no `latest` decidido, a decisão anotada no design com a data, e uma pendência no `docs/PENDENCIAS.md` com o que ficou para depois.
+
+## Workflow follow-up
+
+- Arquivar a change depois da 5.3 e das revisões do usuário.
+- Limpar a worktree `out/worktrees/distro-upgrade` e o cache dela com o `repo-clean` depois do merge.
