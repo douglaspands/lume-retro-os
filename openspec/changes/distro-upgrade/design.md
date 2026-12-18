@@ -84,7 +84,7 @@ O cartão leva os dois consoles e uma versão só do Alpine (requisito "Uma imag
 
 ## Riscos e compromissos
 
-- **[O 7.3.9 não sobe no GA36]** (o U-Boot 2017 e o boot0 encolhido aceitam um tamanho máximo de `zImage`; o kexec do A33 depende do patch 0027) → primeiro um build só do kernel, com o `--experiment`, no GA36 com o cabo serial. Se não subir, o `lume push` comum volta ao kernel do `latest` (o 6.18), e o tamanho do `zImage` fica medido na tabela da D2.
+- **[O 7.3.9 não sobe no GA36]** (o U-Boot 2017 e o boot0 encolhido aceitam um tamanho máximo de `zImage`; o kexec do A33 depende do patch 0027) → primeiro um build só do kernel, com o `--experiment`, no GA36. Não há cabo serial (o usuário não tem um, 2026-12-18): o boot é acompanhado pelo cabo USB, e se o kernel não subir a volta é pelo leitor de cartão, com o kernel do `latest` (o 6.18) copiado de novo e a sha256 conferida. O tamanho do `zImage` fica medido na tabela da D2.
 - **[O painel do R36S perde a imagem]** (a série 0010 a 0020 é a mais sensível) → o mesmo caminho: primeiro o kernel, depois a imagem. A volta é pelo `lume push` ou, sem boot, pelo cartão no leitor do PC (o leitor USB que corrompe a escrita continua valendo: conferir a sha256 depois de copiar).
 - **[Regressão no Mesa 26.3.1]** (a lição do `SkipBufferEffects`) → a imagem de cada sistema é conferida pelo usuário na 5.1, nunca só os quadros.
 - **[O `pkgrel` de todos os aports]** → um build completo das duas arquiteturas, com a fila de CPU e a vigia de temperatura do PC.

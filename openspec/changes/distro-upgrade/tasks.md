@@ -55,7 +55,7 @@ Sem A/B nesta change (decisão do usuário, 2026-12-18, design D5): a imagem nov
 7. 5.2: as versões em `docs/` e a pendência do A/B.
 
 **Janelas de aparelho:**
-- **J1 (2.3):** o kernel 7.3.9 sobe no GA36 (com o cabo serial) e no R36S, com tela, som, botões, carga e USB conferidos pelo usuário.
+- **J1 (2.3):** o kernel 7.3.9 sobe no GA36 e no R36S (sem cabo serial: pelo cabo USB), com tela, som, botões, carga e USB conferidos pelo usuário.
 - **J2 (5.1):** a imagem nova no GA36 e no R36S, com a conferência do usuário.
 
 Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova roda no emulador x86. Nesse caso o resultado vale só para a `vm`.
@@ -110,7 +110,7 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   Nota (2026-12-18, série pronta, falta compilar): 32 patches, todos aplicando na posição exata com `git apply` sobre o 7.3.9 pristino. O 0005 refeito (`panel/Makefile` depois do `FOCALTECH_OTA7290B`), o 0033 com o `drm_of_get_panel_orientation()` do 7.3, o 0036 com o `drm_atomic_commit`; o 0012 virou "drain the read FIFO before a read" e o 0013 "use the 2.5 GHz settings on PX30S", sem os logs; saíram 0015, 0016, 0017 e 0021 (e o `CONFIG_INPUT_EVLOG` do R36S); o 0014 fica. Variantes do R36S `10-preempt-voluntary` e `11-preempt-none` removidas (a `12-preempt-lazy` já existe); as 5 do GA36 aplicam. `dt-validate` sem erro nos dois consoles. `olddefconfig` dos dois na tabela de `kernel-patches.md`, com as decisões que esperam o usuário (preempção do GA36, ATAGS, HID da Microsoft e da Logitech, plataformas novas do arm64). Testes do kernel e das variantes passando.
 - [ ] 2.3 Kernel 7.3.9 sozinho nos consoles (J1):
   - **build:** `lume build kernel --console <c> --experiment` e `lume push --build <id>` em cada console, sob a vigia de temperatura;
-  - **GA36:** com o cabo serial, o boot pelo U-Boot de fábrica e pelo kexec do DTB;
+  - **GA36:** o boot pelo U-Boot de fábrica e pelo kexec do DTB, acompanhado pelo cabo USB (`lume dev log`). Sem cabo serial (o usuário não tem um, 2026-12-18): se o kernel não subir, a volta é pelo leitor de cartão, com o kernel do `latest` copiado de novo e a sha256 conferida;
   - **prova com o usuário:** tela, brilho, som (alto-falante e fone), botões e analógicos, carga, USB (cabo e OTG), Wi-Fi e Bluetooth com os dongles, e suspender e acordar;
   - **volta:** só se o kernel não subir ou perder um periférico, o `lume push` comum volta ao kernel do `latest` (6.18); com a prova boa, o console fica no 7.3.9 até a 4.2.
 
