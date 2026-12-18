@@ -19,9 +19,10 @@ O motivo está na proposta. O que molda a solução:
 ## Objetivos e não objetivos
 
 **Objetivos:**
-- A imagem nova (Alpine 3.25 e kernel 7.3.9) é construída e provada sem tirar dos consoles a imagem de hoje, que continua sendo o `latest` até a decisão.
+- O branch corrente passa ao Alpine 3.25 e ao kernel 7.3.9, e a imagem nova vira o `latest` depois de provada nos dois consoles.
 - Cada patch do projeto (kernel, Mesa, SDL) tem um destino registrado no 7.3.9, no 26.3.1 ou no 3.4.20: aplica igual, foi incorporado pelo upstream (sai) ou foi refeito.
-- O A/B usa as ferramentas e as tabelas que já existem, para os números serem comparáveis.
+
+**Exceção à regra do projeto (decisão do usuário, 2026-12-18):** a regra "troca de versão só por change com A/B medido nos consoles" não se aplica a esta change ("não precisa de A/B para a atualização de distro nesse momento"). O A/B fica como pendência no `docs/PENDENCIAS.md`, e as provas que faltam nas outras changes rodam na versão nova.
 
 **Não objetivos:**
 - Trocar o RetroArch, o LÖVE ou o PPSSPP de versão. Eles ficam como estão, só reconstruídos.
@@ -32,7 +33,7 @@ O motivo está na proposta. O que molda a solução:
 
 ### D1. Builds de experimento, no branch corrente
 
-**Revisão (2026-12-18, decisão do usuário):** sem worktree e sem branch próprio; a change roda no checkout principal, no branch corrente. O que segue sobre a worktree fica como registro da proposta original; o `--experiment` vale igual.
+**Revisão (2026-12-18, decisões do usuário):** sem worktree e sem branch próprio; a change roda no checkout principal, no branch corrente, e as versões novas viram o padrão do branch assim que entram (1.3 e 2.1). O `--experiment` fica só para a primeira subida do kernel 7.3.9 nos consoles (2.3), para um `lume push` comum ainda voltar ao kernel anterior se ele não subir; a imagem completa (4.2) é um build normal e vira o `latest`. O que segue sobre a worktree fica como registro da proposta original.
 
 A change vivia numa worktree em `out/worktrees/distro-upgrade`, no branch `distro-upgrade`, criado a partir do branch principal e trazido para perto dele de tempos em tempos. Lá:
 - `ALPINE_VERSION` vai para `3.25`;
@@ -67,38 +68,35 @@ Os builds da worktree são arquivados com `latest=False`: um `lume build` ganha 
 - **Cores com PGO** (`-pgo-lume`): o perfil foi gerado com o GCC 15.2.0-r5. O 3.25 traz o mesmo GCC 15.2.0, só numa revisão nova, então o perfil vale se o build não avisar de perfil incompatível. Se avisar, o perfil é refeito pelo caminho de sempre, num nó à parte.
 - **Rust 1.100:** o `cargo test` do workspace e as duas execuções dos testes do `lume-ui` precisam passar. Os avisos novos do `clippy` são corrigidos no código, nunca silenciados.
 
-### D5. A/B: o que se mede e a regra
+### D5. Prova da versão nova, sem A/B
 
-- **Medidas por console**, imagem de hoje (A) contra a nova (B), na ordem A, B, A, B:
-  - **boot:** a mediana de 5 boots até o primeiro quadro do launcher (o `sdl_measure.py boot`);
-  - **PSP:** o PPSSPP em Vulkan (R36S) e em OpenGL (GA36), na mesma cena e com o clock fixo;
-  - **N64:** os dois cores do catálogo, pelo `tuning_ab`;
-  - **ports:** os ports de prova (abre, quadros, CPU, RSS, primeiro quadro);
-  - **RetroArch:** um jogo leve de cada sistema do conjunto de teste, para ver se abre e se mantém os quadros;
-  - **energia:** a bateria em repouso no launcher por 30 min e a temperatura no jogo pesado;
-  - **sono e conexões:** suspender e acordar 3 vezes, Wi-Fi e Bluetooth com os dongles.
-- **Regra:** a tolerância é a da `sdl3-runtime` 1.5 (fps −3%, launcher +100 ms, memória −10 MB, primeiro quadro do port +200 ms), e no empate fica a nova. A imagem, o som e os botões são conferidos pelo usuário. Uma perda grave num console (não bootar, perder um periférico, perder quadros num sistema inteiro) bloqueia a troca nos dois, porque o cartão é um só.
+Revisão de 2026-12-18 (decisão do usuário): o A/B medido saiu desta change e ficou como pendência. No lugar dele, a imagem nova é provada nos dois consoles:
+- **boot:** sobe até o launcher, com o tempo de boot anotado;
+- **periféricos:** tela e brilho, som (alto-falante e fone), botões e analógicos, carga, USB (cabo e OTG), Wi-Fi e Bluetooth com os dongles, suspender e acordar 3 vezes;
+- **jogos:** o PSP (Vulkan no R36S, OpenGL no GA36), os dois cores de N64, os ports de prova e um jogo leve de cada sistema do conjunto de teste no RetroArch abrem e rodam;
+- **conferência do usuário:** a imagem e o som, nunca só os quadros.
+
+Uma falha grave num console (não bootar, perder um periférico, um sistema que não abre) segura a troca nos dois, porque o cartão é um só, e volta à correção (série do kernel, Mesa, aports), não à base antiga.
 
 ### D6. Os dois consoles ao mesmo tempo, o cartão é um só
 
-O cartão leva os dois consoles e uma versão só do Alpine (requisito "Uma imagem por alvo a partir da mesma base"), então a imagem nova só vira padrão quando passar nos dois. Um console fora do cabo na hora de uma prova faz a pergunta de sempre: ele espera, ou a prova roda no emulador x86, valendo só para a `vm`.
+O cartão leva os dois consoles e uma versão só do Alpine (requisito "Uma imagem por alvo a partir da mesma base"), então a imagem nova só vira o `latest` quando o kernel novo tiver subido nos dois (2.3). Um console fora do cabo na hora de uma prova faz a pergunta de sempre: ele espera, ou a prova roda no emulador x86, valendo só para a `vm`.
 
 ## Riscos e compromissos
 
-- **[O 7.3.9 não sobe no GA36]** (o U-Boot 2017 e o boot0 encolhido aceitam um tamanho máximo de `zImage`; o kexec do A33 depende do patch 0027) → primeiro um build só do kernel, com a variante de experimento, no GA36 com o cabo serial. Se não subir, o `lume push` comum volta ao 6.18, e o tamanho do `zImage` fica medido na tabela da D2.
+- **[O 7.3.9 não sobe no GA36]** (o U-Boot 2017 e o boot0 encolhido aceitam um tamanho máximo de `zImage`; o kexec do A33 depende do patch 0027) → primeiro um build só do kernel, com o `--experiment`, no GA36 com o cabo serial. Se não subir, o `lume push` comum volta ao kernel do `latest` (o 6.18), e o tamanho do `zImage` fica medido na tabela da D2.
 - **[O painel do R36S perde a imagem]** (a série 0010 a 0020 é a mais sensível) → o mesmo caminho: primeiro o kernel, depois a imagem. A volta é pelo `lume push` ou, sem boot, pelo cartão no leitor do PC (o leitor USB que corrompe a escrita continua valendo: conferir a sha256 depois de copiar).
-- **[Regressão no Mesa 26.3.1]** (a lição do `SkipBufferEffects`) → a imagem de cada sistema é conferida pelo usuário, nunca só os quadros.
+- **[Regressão no Mesa 26.3.1]** (a lição do `SkipBufferEffects`) → a imagem de cada sistema é conferida pelo usuário na 5.1, nunca só os quadros.
 - **[O `pkgrel` de todos os aports]** → um build completo das duas arquiteturas, com a fila de CPU e a vigia de temperatura do PC.
-- **[As outras changes provando ao mesmo tempo]** → o branch principal continua no 3.24 até o merge (D1), e as provas pendentes das outras changes valem na imagem que estiver no padrão quando forem feitas.
+- **[As outras changes sobre a base nova]** → o branch passa ao 3.25 e ao 7.3.9 assim que a 1.3 e a 2.1 entram; um build comum de outra change já sai com eles. Até a imagem nova ser provada (5.1), um build de outra change pode falhar ou levar a base nova ao console antes da hora: os builds de prova das outras changes esperam a 4.2, e as provas que faltam nelas rodam na versão nova.
+- **[Sem A/B]** → uma perda de desempenho só aparece no uso ou no A/B adiado (pendência); a conferência do usuário na 5.1 pega o que for visível.
 
 ## Plano de migração
 
-1. A worktree com o 3.25 e o 7.3.9, os patches classificados e refeitos.
-2. Um build só do kernel no GA36 e no R36S, com o `--experiment`.
-3. A imagem completa, com o `--experiment`, e o A/B.
-4. Na decisão:
-   - **ganho ou empate:** o merge no branch principal e um build normal, que vira o `latest`;
-   - **perda:** a worktree fica arquivada no histórico do branch `distro-upgrade`, e o branch principal só sobe o kernel para o 6.18.68.
+1. No branch corrente, o 3.25 e o 7.3.9, com os patches classificados e refeitos.
+2. Um build só do kernel no GA36 e no R36S, com o `--experiment`; um `lume push` comum volta se ele não subir.
+3. A imagem completa num build normal, que vira o `latest`.
+4. A prova nos dois consoles (D5). Uma falha volta à correção.
 
 ## Perguntas abertas
 

@@ -32,11 +32,11 @@ RetroArch (1.22.2), LÖVE (11.5), Python (3.14.11) e LLVM (21.1.8) não mudam.
   Os device trees e a configuração dos dois consoles passam a ser os do kernel novo.
 - **Mesa 26.1.6 → 26.3.1** no aport do projeto. A série é refeita sobre o 26.3.1: o patch `lume-gpu-0001` do PanVK e os que vêm do Alpine. O que o Mesa novo já traz sai.
 - **SDL3 3.4.10 → 3.4.20 e sdl2-compat 2.32.68 → 2.32.74** na base glibc dos ports, que segue as versões do Alpine. O patch do cursor parado (`rootfs/glibc/patches/sdl3/0001`) é refeito sobre o 3.4.20.
-- **Primeiro como experimento:** o kernel 7.3.9 e a imagem sobre o 3.25 entram como build fora do `latest`, e um `lume push` comum devolve a imagem de hoje. Só depois do A/B medido o 3.25 com o 7.3.9 vira o padrão.
-- **Decisão pelo A/B, nos dois consoles, contra a imagem de hoje:**
-  - **o que se mede:** boot, PSP, N64, ports, RetroArch, bateria em repouso, temperatura, suspensão e Wi-Fi/Bluetooth, com a conferência do usuário na tela e no som;
-  - **empate ou ganho:** a imagem nova fica;
-  - **perda:** a perda fica registrada, a base continua no 3.24 e o kernel sobe só para o 6.18.68, a última correção da série atual.
+- **Troca direta no branch corrente:** o 3.25 e o 7.3.9 passam a ser o padrão do branch. Só a primeira subida do kernel 7.3.9 sai como build fora do `latest` (`--experiment`, o GA36 com o cabo serial), para um `lume push` comum voltar se ele não subir; depois, o build normal vira o `latest`.
+- **Prova nos dois consoles, sem A/B** (decisão do usuário, 2026-12-18: "não precisa de A/B para a atualização de distro nesse momento"):
+  - **o que se confere:** boot, tela, som, botões, carga, USB, Wi-Fi/Bluetooth, suspensão, e que o PSP, o N64, os ports e o RetroArch abrem e rodam, com o usuário conferindo a imagem e o som;
+  - **falha:** volta à correção (série do kernel, Mesa, aports), não à base antiga;
+  - **A/B:** fica para depois, como pendência.
 
 ## Capacidades
 
@@ -46,8 +46,8 @@ Nenhuma.
 
 ### Capacidades modificadas
 
-- `device-support`: o requisito "Kernel mainline" deixa de exigir a série LTS (decisão do usuário, 2026-12-18: "não é regra ter kernel LTS"). Basta uma série estável do kernel.org, de suporte longo ou não. A troca de série só acontece por uma change com A/B nos dois consoles.
-- `system-image`: requisito novo sobre a versão da base Alpine. Ela é a estável mais nova, a mesma nos três sistemas. A troca de versão vem numa change própria, com build de experimento, A/B medido e volta pelo `lume push`.
+- `device-support`: o requisito "Kernel mainline" deixa de exigir a série LTS (decisão do usuário, 2026-12-18: "não é regra ter kernel LTS"). Basta uma série estável do kernel.org, de suporte longo ou não. A troca de série só acontece por uma change, com o kernel novo provado nos dois consoles.
+- `system-image`: requisito novo sobre a versão da base Alpine. Ela é a estável mais nova, a mesma nos três sistemas. A troca de versão vem numa change própria, provada nos dois consoles antes de virar o `latest`.
 
 ## Impacto
 
@@ -56,5 +56,5 @@ Nenhuma.
 - **aports:** `aports/mesa` (versão e série de patches), os aports `_upstream` que copiam APKBUILDs do Alpine, e o `pkgrel` de todos os aports que compilam contra a base.
 - **Base glibc dos ports:** as versões do SDL e o patch do cursor.
 - **Consoles:** o GA36 com o U-Boot de fábrica, o kexec do DTB e o boot0 encolhido; o R36S com o painel, a suspensão, a carga e o USB OTG. Todos passam pelas provas de novo.
-- **Documentação:** `docs/tuning/ga36.md` e `docs/tuning/r36s.md` (as tabelas do A/B), `docs/LAUNCHER.md` e as versões citadas em `docs/`.
-- **Changes abertas:** todas ficam no mesmo branch, e os builds desta change usam os recursos `CPU`, `ARCH:armv7` e `ARCH:aarch64`, e os consoles. As tarefas que esperam prova no aparelho em outras changes (`launcher-adjustments`, `overclock-and-factory-settings`, `sdl3-runtime`) provam sobre a imagem que estiver no padrão.
+- **Documentação:** `docs/LAUNCHER.md`, as versões citadas em `docs/` e a pendência do A/B adiado em `docs/PENDENCIAS.md`.
+- **Changes abertas:** todas ficam no mesmo branch, e os builds desta change usam os recursos `CPU`, `ARCH:armv7` e `ARCH:aarch64`, e os consoles. As provas no aparelho que faltam nas outras changes (`launcher-adjustments`, `overclock-and-factory-settings`, `sdl3-runtime` e as demais) rodam na versão nova (decisão do usuário, 2026-12-18).

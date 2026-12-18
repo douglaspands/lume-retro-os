@@ -25,11 +25,10 @@ Os nós de código (AG) rodam no checkout principal, no branch corrente `feature
 | 3.2 | 1.3 | — | AG | opus | 3 | |
 | 4.1 | 1.3 | — | AG | opus | 3 | |
 | 4.2 | 2.3, 3.1, 3.2, 4.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 5 | |
-| 5.1 | 4.2 | GA36, USUARIO | PR | — | 6 | J2 |
-| 5.2 | 4.2 | R36S, USUARIO | PR | — | 6 | J3 |
-| 5.3 | 5.1, 5.2 | MERGE, CPU, USUARIO | PR | — | 7 | |
+| 5.1 | 4.2 | GA36, R36S, USUARIO | PR | — | 6 | J2 |
+| 5.2 | 5.1 | — | AG | sonnet | 7 | |
 
-Modelos: aprovados pelo usuário em 2026-12-18.
+Modelos: aprovados pelo usuário em 2026-12-18 (a 5.2 nova, sonnet, aprovada na revisão sem A/B do mesmo dia).
 
 **Trilhas e caminho crítico:**
 
@@ -37,12 +36,14 @@ Modelos: aprovados pelo usuário em 2026-12-18.
 1.2 ─┬─ 2.1 ── 2.2 ── 2.3 (J1: kernel sobe nos dois) ──┐
      │                                                  │
      └─ 1.3 ─┬─ 3.1 (Mesa) ─────────────────────────────┤
-             ├─ 3.2 (SDL3 da base glibc) ───────────────┼─ 4.2 (imagem) ─┬─ 5.1 (J2 GA36) ─┬─ 5.3 decisão
-             └─ 4.1 (aports, Rust) ─────────────────────┘                └─ 5.2 (J3 R36S) ─┘
+             ├─ 3.2 (SDL3 da base glibc) ───────────────┼─ 4.2 (imagem, latest) ── 5.1 (J2: prova nos dois) ── 5.2 (docs, pendência)
+             └─ 4.1 (aports, Rust) ─────────────────────┘
 1.1 (levantamento) ── entra na 2.2 e na 3.1
 ```
 
-Caminho crítico: 1.2 → 2.1 → 2.2 → 2.3 → 4.2 → 5.1/5.2 → 5.3. A série do kernel é a parte mais longa e a mais arriscada.
+Caminho crítico: 1.2 → 2.1 → 2.2 → 2.3 → 4.2 → 5.1 → 5.2. A série do kernel é a parte mais longa e a mais arriscada.
+
+Sem A/B nesta change (decisão do usuário, 2026-12-18, design D5): a imagem nova vira o `latest` na 4.2 e é provada na 5.1; as provas que faltam nas outras changes rodam na versão nova.
 
 **Ondas:**
 1. 1.1 e 1.2, em paralelo.
@@ -50,25 +51,26 @@ Caminho crítico: 1.2 → 2.1 → 2.2 → 2.3 → 4.2 → 5.1/5.2 → 5.3. A sé
 3. 2.2, 3.1, 3.2 e 4.1. São áreas diferentes da worktree (kernel, Mesa, base glibc, aports), então podem correr juntas.
 4. 2.3: só o kernel nos dois consoles.
 5. 4.2: as imagens completas e as bases glibc.
-6. 5.1 e 5.2. Os consoles são recursos diferentes, então rodam em paralelo se os dois estiverem no cabo.
-7. 5.3: a decisão e o merge.
+6. 5.1: a prova da imagem nova nos dois consoles.
+7. 5.2: as versões em `docs/` e a pendência do A/B.
 
 **Janelas de aparelho:**
 - **J1 (2.3):** o kernel 7.3.9 sobe no GA36 (com o cabo serial) e no R36S, com tela, som, botões, carga e USB conferidos pelo usuário.
-- **J2 (5.1):** o A/B do GA36, com a conferência do usuário.
-- **J3 (5.2):** o A/B do R36S, com a conferência do usuário.
+- **J2 (5.1):** a imagem nova no GA36 e no R36S, com a conferência do usuário.
 
 Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova roda no emulador x86. Nesse caso o resultado vale só para a `vm`.
 
 ## 1. Preparação
 
-- [ ] 1.1 Levantamento, em `docs/referencia/distro-upgrade/levantamento.md`, com a fonte de cada linha (notas do kernel.org, LWN, changelog do Mesa):
+- [x] 1.1 Levantamento, em `docs/referencia/distro-upgrade/levantamento.md`, com a fonte de cada linha (notas do kernel.org, LWN, changelog do Mesa):
   - **kernel 6.19 a 7.3**, só o que toca os nossos chips e drivers: RK3326/PX30 e A33 (clocks, `cpufreq`, térmico, energia, suspensão), `panfrost` e `lima`, o DSI e os painéis, o escalonador, a entrada (`xpad`, `hid`, `adc-joystick`, `gpio-keys`), o ASoC do RK817 e do codec do A33, o MMC e o exFAT, o USB e o `musb`;
   - **Mesa 26.1 a 26.3**: o PanVK, o `panfrost` e o `lima`;
   - **sistema**: o que muda no busybox, no OpenRC, no eudev, no NetworkManager e no BlueZ do 3.25 e toca o boot ou a sessão;
   - **série do kernel**: se o 7.3 tem suporte longo no kernel.org, só como informação.
 
-  Verificação: o arquivo com uma seção por área, cada achado com o link e o que se espera medir no A/B (5.1 e 5.2).
+  Verificação: o arquivo com uma seção por área, cada achado com o link e o que conferir nas provas (2.3 e 5.1).
+
+  Nota (2026-12-18): 64 achados (kernel K-01 a K-39, Mesa M-01 a M-12, sistema S-01 a S-10, série L-01 a L-03), com uma lista do que não se confirmou (o APKBUILD do Mesa do 3.25 não foi lido: o GitLab do Alpine bloqueou). O 7.3 não é longterm no kernel.org. Achados que pedem trabalho fora das tarefas atuais aguardam o usuário: o `bluez-alsa` 5.0.0 (S-07), o LLVM padrão 23 (S-09) e as variantes de preempção do R36S (K-20).
 - [x] 1.2 Os builds de experimento (design D1):
   - **sem worktree:** o trabalho fica no branch corrente (decisão do usuário, 2026-12-18);
   - **opção nova:** `lume build ... --experiment` arquiva qualquer build (imagem, fragmento ou kernel) com `latest=False`, como a variante de kernel já faz. O `lume push` comum segue no `latest`, e o `lume push --build <id>` manda o build de experimento;
@@ -103,7 +105,7 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **build:** `lume build kernel --console <c> --experiment` e `lume push --build <id>` em cada console, sob a vigia de temperatura;
   - **GA36:** com o cabo serial, o boot pelo U-Boot de fábrica e pelo kexec do DTB;
   - **prova com o usuário:** tela, brilho, som (alto-falante e fone), botões e analógicos, carga, USB (cabo e OTG), Wi-Fi e Bluetooth com os dongles, e suspender e acordar;
-  - **volta:** depois da prova, o `lume push` comum volta ao 6.18.
+  - **volta:** só se o kernel não subir ou perder um periférico, o `lume push` comum volta ao kernel do `latest` (6.18); com a prova boa, o console fica no 7.3.9 até a 4.2.
 
   Verificação: a nota nesta tarefa, por console, com os boots, o tamanho do kernel e o resultado de cada item. Uma falha volta à 2.2.
 
@@ -129,28 +131,28 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **Rust:** o workspace `lume/` compila com o Rust 1.100, sem aviso novo do `clippy` silenciado.
 
   Verificação: o `cargo test` do workspace, os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto) e o `test_aports.py` passando.
-- [ ] 4.2 As imagens completas de experimento:
-  - **build:** `lume build console --experiment` nas duas arquiteturas e as duas bases glibc, com a fila de CPU e a vigia de temperatura;
+- [ ] 4.2 As imagens completas, num build normal:
+  - **build:** `lume build console` (sem `--experiment`, vira o `latest`) nas duas arquiteturas e as duas bases glibc, com a fila de CPU e a vigia de temperatura;
   - **manifestos:** o Alpine 3.25, o kernel 7.3.9, o Mesa 26.3.1, o SDL3 3.4.20 e o sdl2-compat 2.32.74, sem pacote proibido (`sdl2`, `gcompat`);
   - **tamanho:** a soma dos slots de cada console abaixo de 448 MiB.
 
-  Verificação: o build arquivado fora do `latest`, e os manifestos e o tamanho anotados nesta tarefa.
+  Verificação: o build no `latest`, e os manifestos e o tamanho anotados nesta tarefa.
 
-## 5. A/B e decisão
+## 5. Prova e documentação
 
-- [ ] 5.1 A/B no GA36 (J2), imagem de hoje (A) contra a nova (B), na ordem A, B, A, B, pelo design D5:
-  - **medidas:** boot (mediana de 5), PSP em OpenGL, N64 pelo `tuning_ab`, os ports de prova, um jogo leve de cada sistema do conjunto de teste no RetroArch, a bateria em repouso por 30 min, a temperatura no jogo pesado, suspender e acordar 3 vezes, Wi-Fi e Bluetooth;
-  - **conferência do usuário:** a imagem, o som e os botões.
+- [ ] 5.1 Prova da imagem nova nos dois consoles (J2), pelo design D5, sem A/B:
+  - **envio:** `lume push` do `latest` no GA36 e no R36S;
+  - **boot e periféricos:** o boot até o launcher (tempo anotado), tela e brilho, som (alto-falante e fone), botões e analógicos, carga, USB (cabo e OTG), Wi-Fi e Bluetooth com os dongles, suspender e acordar 3 vezes;
+  - **jogos:** o PSP (Vulkan no R36S, OpenGL no GA36), os dois cores de N64, os ports de prova e um jogo leve de cada sistema do conjunto de teste no RetroArch abrem e rodam;
+  - **conferência do usuário:** a imagem e o som.
 
-  Verificação: a tabela "Alpine 3.24 e 6.18 × Alpine 3.25 e 7.3" no `docs/tuning/ga36.md`, sem nome de jogo, com as capturas lidas e apagadas.
-- [ ] 5.2 O mesmo A/B no R36S (J3), com o PSP em Vulkan e em OpenGL e o controlador por gargalo vendo os quadros. Verificação: a tabela no `docs/tuning/r36s.md`, como na 5.1.
-- [ ] 5.3 Decisão, pela regra do design D5 (empate fica a nova; perda grave num console bloqueia os dois):
-  - **nova fica:** o merge da worktree no branch principal; um build normal, que vira o `latest`, e o `push` nos dois consoles; as versões citadas em `docs/` atualizadas;
-  - **nova perde:** a tabela fica como registro, o branch `distro-upgrade` fica no histórico, e o branch principal sobe só o kernel para o 6.18.68 (build, `push` e boot nos dois).
+  Verificação: a nota nesta tarefa, por console, com o resultado de cada item, sem nome de jogo e com as capturas lidas e apagadas. Uma falha volta à tarefa da peça (2.2, 3.1, 3.2 ou 4.1).
+- [ ] 5.2 Documentação e pendência:
+  - **versões:** as citadas em `docs/` (e no `README.md`) passam ao Alpine 3.25, ao kernel 7.3.9, ao Mesa 26.3.1, ao SDL3 3.4.20 e ao sdl2-compat 2.32.74;
+  - **pendência:** o A/B adiado (3.24 e 6.18 × 3.25 e 7.3, pelas medidas da `sdl3-runtime` 1.5) entra no `docs/PENDENCIAS.md` com um ID novo, no tema certo.
 
-  Verificação: os dois consoles bootando no `latest` decidido, a decisão anotada no design com a data, e uma pendência no `docs/PENDENCIAS.md` com o que ficou para depois.
+  Verificação: nenhuma versão antiga citada como atual em `docs/` (`rg` pelas versões de antes), e a pendência com estado e evidência.
 
 ## Workflow follow-up
 
-- Arquivar a change depois da 5.3 e das revisões do usuário.
-- Limpar a worktree `out/worktrees/distro-upgrade` e o cache dela com o `repo-clean` depois do merge.
+- Arquivar a change depois da 5.2 e das revisões do usuário.
