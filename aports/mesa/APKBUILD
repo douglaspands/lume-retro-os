@@ -1,4 +1,4 @@
-# Lume Retro OS Mesa, based on Alpine v3.24 main/mesa (David Heidelberg, team/alpine-desktop).
+# Lume Retro OS Mesa, based on Alpine v3.25 main/mesa (David Heidelberg, team/alpine-desktop).
 # One aport for the three targets (lume-gpu D2), the drivers chosen per architecture:
 #   x86_64 (vm): llvmpipe and virgl, with LLVM (Alpine's Mesa has no virgl build, and without
 #     it the vm's RetroArch draws in software); unchanged since the vm-only aport
@@ -22,10 +22,11 @@
 #
 # Upstream stays pinned: the release tarball and its sha512, Alpine's patches, then the
 # project's lume-gpu-NNNN-<subject>.patch series in order (the glibc base applies the same
-# series to the same tarball). pkgrel above Alpine's so the local repository wins.
+# series to the same tarball). pkgrel is Alpine's plus 100, so the local repository wins.
+# LLVM follows Alpine's choice for this Mesa (llvm23 in v3.25); the consoles install none of it.
 pkgname=mesa
-pkgver=26.1.6
-pkgrel=101
+pkgver=26.3.1
+pkgrel=100
 pkgdesc="Mesa DRI OpenGL library (Lume Retro OS: lima, panfrost and PanVK, virgl on the vm)"
 url="https://www.mesa3d.org"
 arch="x86_64 armv7 aarch64"
@@ -40,7 +41,7 @@ subpackages="
 	$pkgname-gles
 	$pkgname-gbm
 	"
-_llvmver=22
+_llvmver=23
 makedepends="
 	libdrm-dev
 	binutils
@@ -57,7 +58,6 @@ makedepends="
 	meson
 	py3-mako
 	py3-packaging
-	py3-ply
 	py3-yaml
 	python3
 	zlib-dev
@@ -72,7 +72,7 @@ aarch64)
 	# build-time only: the host programs that precompile the panfrost OpenCL C shaders
 	makedepends="$makedepends
 		clang$_llvmver-dev
-		libclc-dev
+		libclc-dev~$_llvmver
 		llvm$_llvmver-dev
 		spirv-llvm-translator-dev
 		spirv-tools-dev
@@ -83,7 +83,6 @@ esac
 source="https://mesa.freedesktop.org/archive/mesa-${pkgver/_/-}.tar.xz
 	23575.patch
 	riscv64-tls.patch
-	llvm22-armhf.patch
 	lume-gpu-0001-panvk-display-device-for-khr-display.patch
 	"
 builddir="$srcdir/mesa-${pkgver/_/-}"
@@ -222,9 +221,8 @@ _vulkan_panfrost() {
 }
 
 sha512sums="
-6746b73f5b87e8ff3723eee586b4b5f033dbe6d13cd0309d743b7fa484c350268859ec8ff21aadcbca7a04070cdaa7828146dd28dde4b1935bb879891d687f0b  mesa-26.1.6.tar.xz
+9d56fe98a0b3199f671363c1e3c195eaf5a7465cff6b4fddf6663ca2272537f950b666c466468f5e94318d660f6ef503c4e523feda42c0d1ef89b31392a26272  mesa-26.3.1.tar.xz
 91bdda3a4b5906963c8c0053ebb924b952dac3d50e66afee87a7abebf82141426b34dce7e1947fe18c54dedd33537792ec13a94504ff7ad890243507d57fdc88  23575.patch
 ce1887fb7d425b94c375a0547bee40c308809c01f5ce1bcddabcc69a7fcb445efb9d5f5c7bac49b2778ab40687c7bce204d278b0bf028d124c75e59083107fba  riscv64-tls.patch
-689a9f604845e00351e0dc067a0fc2f0c721fb57f3e02431bcb1c338fb31964af74b6725eddea647076e0356161bac403c31cfe09f8dd1ec4fcfd9a06ea097a8  llvm22-armhf.patch
-f906827bfb5a703f0ee294ff23e7af9aa4bfb1fe29a622afca1b7046ef3f8129c57d7473300623e091b5a4144d3a0c6538b015a8ca9abdce4ce81fcf18754292  lume-gpu-0001-panvk-display-device-for-khr-display.patch
+a3daa06c8e79d4a0430519294ff7fdcad56b3b8654567dc5214302cfcfc091d7bfe638b31b6d21677415e008e80f279a8ac60c7de949d4cfb57f89f83a5ffd04  lume-gpu-0001-panvk-display-device-for-khr-display.patch
 "

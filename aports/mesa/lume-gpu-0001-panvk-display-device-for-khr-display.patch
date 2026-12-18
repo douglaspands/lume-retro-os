@@ -3,10 +3,11 @@ DRM device than the GPU (rockchip-drm and panfrost on the RK3326), and panvk_wsi
 -1 to wsi_device_init(), so vkGetPhysicalDeviceDisplayPropertiesKHR() found no display and a
 full-screen app on KMS (PPSSPP's SDL KMSDRM window) could not start. Like v3dv
 (try_display_device), take the first platform device with KMS and a connected connector.
+Rebased on 26.3.1 (distro-upgrade 3.1): only the context changed (instance->drirc.options).
 
 --- a/src/panfrost/vulkan/panvk_physical_device.h
 +++ b/src/panfrost/vulkan/panvk_physical_device.h
-@@ -49,6 +49,10 @@ struct panvk_physical_device {
+@@ -58,6 +58,10 @@ struct panvk_physical_device {
        dev_t render_rdev;
     } drm;
 
@@ -85,7 +86,7 @@ full-screen app on KMS (PPSSPP's SDL KMSDRM window) could not start. Like v3dv
 -                            panvk_wsi_proc_addr, &instance->vk.alloc, -1,
 +                            panvk_wsi_proc_addr, &instance->vk.alloc,
 +                            physical_device->display_fd,
-                             &instance->dri_options,
+                             &instance->drirc.options,
                              &(struct wsi_device_options){.sw_device = false});
 -   if (result != VK_SUCCESS)
 +   if (result != VK_SUCCESS) {

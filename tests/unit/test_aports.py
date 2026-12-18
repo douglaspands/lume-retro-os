@@ -287,7 +287,8 @@ def test_ppsspp_vulkan_only_on_aarch64(tmp_path, carch):
 
 # --- Mesa: the project's Mesa on every target (lume-gpu D2, task 3.1) ---
 
-MESA_ALPINE_PATCHES = ["23575.patch", "riscv64-tls.patch", "llvm22-armhf.patch"]
+# Alpine v3.25's series for Mesa 26.3.1 (llvm22-armhf is in 26.2.0, distro-upgrade 3.1)
+MESA_ALPINE_PATCHES = ["23575.patch", "riscv64-tls.patch"]
 # the vm's meson options before lume-gpu: its driver set and behaviour stay the same
 MESA_VM_OPTIONS = {
     "-Db_ndebug=true", "-Db_lto=false", "-Dallow-kcmp=enabled", "-Dexpat=enabled",
@@ -336,7 +337,7 @@ def test_mesa_for_every_target():
     assert re.search(r'^arch="x86_64 armv7 aarch64"$', text, re.M)
     for t in ("vm", "r36s", "ga36"):
         assert "mesa" in local_aports(get_target(t))
-    # the local repository wins over Alpine's mesa (26.1.6-r0 in v3.24)
+    # the local repository wins over Alpine's mesa (26.3.1-r0 in v3.25)
     assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 100
     assert not (REPO_ROOT / "aports/mesa-panvk-lume").exists()
 
@@ -394,7 +395,7 @@ def test_mesa_aarch64_host_programs_first(tmp_path):
     assert calls[2][-1] == "output"
     assert {"-Dmesa-clc=system", "-Dprecomp-compiler=system"} <= set(main)
     links = tmp_path / "src/clc-bin"
-    builddir = tmp_path / "src/mesa-26.1.6"
+    builddir = tmp_path / "src/mesa-26.3.1"
     for target in MESA_CLC_TARGETS:
         link = links / target.rsplit("/", 1)[1]
         assert link.is_symlink() and link.readlink() == builddir / "output-clc" / target
@@ -405,9 +406,10 @@ def test_mesa_llvm_only_where_it_belongs(tmp_path, carch):
     out = _mesa_run(tmp_path, carch, 'echo "$makedepends"\necho "--"\necho $subpackages\n')
     makedepends, subpackages = out.split("--\n")
     makedepends = set(makedepends.split())
-    llvm = {"llvm22-dev", "clang22-dev", "libclc-dev", "spirv-llvm-translator-dev"}
+    # Alpine v3.25's LLVM for this Mesa, with the libclc of the same LLVM
+    llvm = {"llvm23-dev", "clang23-dev", "libclc-dev~23", "spirv-llvm-translator-dev"}
     # x86_64: llvmpipe; aarch64: the build-time host programs only; armv7: nothing of LLVM
-    expected = {"x86_64": {"llvm22-dev"}, "armv7": set(), "aarch64": llvm}[carch]
+    expected = {"x86_64": {"llvm23-dev"}, "armv7": set(), "aarch64": llvm}[carch]
     assert makedepends & llvm == expected
     names = [s.split(":")[0] for s in subpackages.split()]
     assert names[:5] == ["mesa-dev", "mesa-dri-gallium", "mesa-egl", "mesa-gles", "mesa-gbm"]
@@ -525,9 +527,9 @@ def test_mesa_patch_series():
     assert sorted(p.name for p in folder.iterdir()) == sorted(["APKBUILD", *patches])
     # one sha512 per source, in the source order; the tarball's is the pinned one
     sums = re.findall(r"^(\S+)  (\S+)$", text.split('sha512sums="', 1)[1], re.M)
-    assert [n for _, n in sums] == ["mesa-26.1.6.tar.xz", *patches]
+    assert [n for _, n in sums] == ["mesa-26.3.1.tar.xz", *patches]
     assert all(re.fullmatch(r"[0-9a-f]{128}", h) for h, _ in sums)
-    assert sums[0][0].startswith("6746b73f5b87e8ff")
+    assert sums[0][0].startswith("9d56fe98a0b3199f")
     for h, p in sums[1:]:
         assert hashlib.sha512((folder / p).read_bytes()).hexdigest() == h, p
 

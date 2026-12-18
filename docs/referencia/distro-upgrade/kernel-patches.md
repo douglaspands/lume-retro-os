@@ -256,10 +256,50 @@ console) rodado na `localhost/lume-cross` com a árvore em `/linux`, os DTS em `
 
 ## Patches do Mesa (tarefa 3.1)
 
-Esta seção é preenchida pela tarefa 3.1 (os 4 patches de `aports/mesa` contra o Mesa
-26.3.1: `23575`, `llvm22-armhf`, `riscv64-tls` e `lume-gpu-0001`), com as mesmas classes e
-colunas da tabela acima.
+Os 4 patches de `aports/mesa` (`23575`, `riscv64-tls`, `llvm22-armhf` e `lume-gpu-0001`)
+contra o Mesa 26.3.1, feito em 2026-12-18, com as mesmas classes da tabela acima.
 
-| Patch | Título | O que toca | Resultado | Evidência | Destino proposto |
+### Como foi feito
+
+- **Tarball:** `mesa-26.3.1.tar.xz` de `archive.mesa3d.org`, sha512
+  `9d56fe98a0b3199f…26272`, igual à linha do `sha512sums` do APKBUILD do Alpine 3.25
+  (`main/mesa`, ramo `3.25-stable`, lido do GitLab do Alpine no mesmo dia). Os dois patches
+  do Alpine que o projeto carrega (`23575` e `riscv64-tls`) são idênticos aos do 3.25 (mesma
+  sha512).
+- **Aplicação:** a árvore extraída num repositório git de rascunho, cada patch passando por
+  `git apply --check` (sem fuzz) e por `patch -p1 --dry-run -F0`, que é como o
+  `default_prepare` do abuild (`patch -p1 -i`) e o `glibc_base.py` (`patch -p1 -i`, a mesma
+  série) aplicam. O que falhou passou por `git apply --check -R` (um reverso limpo indica
+  que a mudança já está no upstream).
+
+### Tabela
+
+| Patch | Título | O que toca | Resultado | Evidência | Destino |
 |---|---|---|---|---|---|
-| (3.1) | | | | | |
+| `23575` | dri: Add Rockchip EBC to kmsro drivers (MR 23575, Alpine) | `dril_target.c`, `dril/meson.build` | Aplica com contexto (deslocamento de 76 linhas no `dril_target.c`; o `meson.build` igual) | `git apply --check` e `patch -F0` limpos; o MR não aparece nas notas do 26.2.0, 26.3.0 e 26.3.1, e o Alpine 3.25 o mantém | Fica (Alpine) |
+| `riscv64-tls` | meson: sem probe de TLS no riscv64 (issue 11729, Alpine) | `meson.build` | Aplica com contexto (deslocamento de 144 linhas) | `git apply --check` e `patch -F0` limpos; o Alpine 3.25 o mantém. Só vale para riscv64, que não é alvo, mas fica para a série seguir a do Alpine | Fica (Alpine) |
+| `llvm22-armhf` | gallivm: Fix armhf build against LLVM 22 | `lp_bld_misc.cpp` | Incorporado | `git apply --check` falha e o `-R` aplica limpo (o 26.3.1 já tem `for (auto f = features.begin();`, linha 333); `docs/relnotes/26.2.0.rst`, linha 378: "gallivm: Fix armhf build against LLVM 22"; o Alpine 3.25 tirou o patch | Sai |
+| `lume-gpu-0001` | panvk: give VK_KHR_display the KMS device of the display | `panvk_physical_device.h`, `panvk_wsi.c` | Refeito (conflito de contexto) | O hunk do `panvk_wsi_init()` não aplicava: o 26.3.1 passa `&instance->drirc.options` no lugar de `&instance->dri_options`. Refeito só com o contexto novo e o cabeçalho do `.h` na linha 58; a lógica é a mesma. `wsi_device_init()` mantém o parâmetro `int display_fd`, o PanVK do 26.3.1 ainda passa `-1` e não procura o dispositivo de display por conta própria; `panvk_wsi_init()`/`panvk_wsi_finish()` continuam chamados uma vez cada no `panvk_physical_device.c`. O patch novo passa no `git apply --check` e no `patch -F0` sem deslocamento | Fica, refeito (sha512 nova no APKBUILD) |
+
+### LLVM
+
+- **Escolha:** `llvm23`, a mesma do APKBUILD do Mesa do Alpine 3.25 (`_llvmver=23`). O
+  `_llvmver=22` do `aports/mesa` só seguia o Alpine 3.24, sem fixação de propósito. O
+  `llvm21` (21.1.8) continua no 3.25, mas o Mesa do Alpine não o usa.
+- **Onde entra:** só no build: no x86_64 (vm) o llvmpipe linka a `libLLVM` 23; no aarch64
+  ela só serve aos programas de build (`mesa_clc`, `vtn_bindgen2`, `panfrost_compile`); no
+  armv7 nada de LLVM. Os consoles continuam sem nenhuma `libLLVM` instalada. O `libclc-dev`
+  passa a `libclc-dev~23`, como no Alpine, para casar com o LLVM.
+- O 26.3 já trata o LLVM 23 (`gallivm: adapt for JITLink in LLVM 23`, levantamento M-09).
+
+### Risco para a prova no aparelho (M-04)
+
+O 26.3 liga AFBC por padrão nas imagens de WSI do PanVK (`panvk: Enable AFBC for WSI images
+by default`). Com o `lume-gpu-0001`, o Vulkan do R36S apresenta direto no display
+(`VK_KHR_display`) pelo VOP do PX30, e não está confirmado que esse VOP aceita AFBC no
+scanout. A prova da 5.2 tem de conferir **a imagem** do PSP em Vulkan (tela preta, quebra,
+cores, gama pela ordem nova `UNORM` antes de `SRGB`), nunca só os quadros. O 26.3.1 tem um
+interruptor para o teste: `PANVK_DEBUG=wsi_no_afbc` (`panvk_instance.c`, linha 50; usado no
+`panvk_physical_device.c`, linha 1142) tira o AFBC só das imagens de WSI. Se a imagem
+quebrar e o interruptor resolver, o caminho é fixar isso no projeto (ambiente do PPSSPP ou
+um `lume-gpu-0002`), não voltar o Mesa.
