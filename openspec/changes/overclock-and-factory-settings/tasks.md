@@ -227,7 +227,8 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
     - **o `lume-power`:** no R36S ele não corta a CPU, porque o console não tem ponto de overclock de CPU (`PW_CPU_TOP` vazio). O `lume-power set` não serve para a medida: ele só aceita os pontos da tabela normal (`scaling_available_frequencies`), e os de boost ficam fora dela.
     - **como medir (7.4):** ligar o boost só durante a prova e fixar o clock pelo `scaling_min_freq` e pelo `scaling_max_freq`; desligar o boost no fim.
     - **teste:** `test_r36s_cpu_oc_test_adds_turbo_points_at_the_factory_top_voltage` confere os pontos, a tensão de 1,35 V, o `turbo-mode`, o topo do `vdd_arm` e o device tree da imagem sem os pontos; a suíte das variantes passa (119).
-- [ ] 7.3 Build da variante: `lume build kernel --console r36s --variant cpu-oc-test`, sob a proteção de calor. Verificação: o build arquivado, que não é o `latest`.
+- [x] 7.3 Build da variante: `lume build kernel --console r36s --variant cpu-oc-test`, sob a proteção de calor. Verificação: o build arquivado, que não é o `latest`.
+  - 2026-12-17: arquivado como `20261217-232421`, que não é o `latest`. Ele parte do build `20261217-230858`, já com o SDL3 no R36S. Para enviar: `lume push --console r36s --build 20261217-232421`; para voltar: `lume push --console r36s`.
 - [ ] 7.4 Prova no R36S, com o usuário perto:
   - `lume push --build <id>` da variante;
   - o estresse da CPU sem jogo aberto, 30 min em cada ponto (1416, depois 1512), com a temperatura e o tempo em cada degrau;
