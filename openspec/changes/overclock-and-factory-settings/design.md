@@ -106,6 +106,30 @@ A tabela da fábrica do R36S para em 1296 MHz, o mesmo teto do Lume (`docs/refer
 - **Volta:** `lume push`, e o perfil de teste sai do cartão.
 - **Decisão:** a prova diz se algum ponto é estável e ganha. Entrar no modo overclock é outra decisão do usuário, com uma tarefa nova que muda a imagem e a spec.
 
+### D9. Modo desempenho: global, por sistema e por jogo (pedido do usuário, 2026-12-17)
+
+O usuário perguntou se os jogos ficam no `ondemand` ou no `performance`. Hoje a CPU do R36S só fica no `performance` no PSP e no N64; nos outros sistemas roda no `schedutil`. No GA36, todo jogo passa pelo `lume-powerctl` (`controller=auto`). O usuário pediu poder deixar sempre no desempenho, por console e por jogo, só com Ligado e Desligado.
+
+- **Formato,** no molde do D2 e do D7, no `power.conf` do cartão:
+  - `performance on|off`, global;
+  - `performance_system <sistema> on|off`, por sistema da lista;
+  - `performance_game <chave> on|off`, por jogo, pela `power::game_key` e nunca pelo nome.
+
+  "Padrão" é a ausência da linha. A imagem traz `performance off`.
+- **Precedência:** o jogo vale acima do sistema, que vale acima da linha global. Fora do cenário jogo, nada muda: o launcher e o menu continuam no `schedutil`.
+- **O que "ligado" faz no `lume-power`:**
+  - o perfil do jogo passa a usar o governor `performance` com o mínimo e o máximo no topo permitido: o topo mainline, ou o ponto de overclock quando o modo overclock vale para aquele jogo;
+  - o `lume-powerctl` não sobe nesse jogo;
+  - a GPU continua sem piso, no `simple_ondemand`, porque um piso de GPU já travou o R36S;
+  - as proteções térmicas do kernel continuam.
+
+  "Desligado" é o perfil de hoje. A linha de log do perfil diz de onde veio a escolha: `performance game|system|global on|off`.
+- **Telas:** primeiro o protótipo, que o usuário aprova.
+  - **Energia:** a linha "Modo desempenho", depois de "Overclock", com a nota de custo ("mais calor e menos bateria").
+  - **Jogo:** a linha "Desempenho" nas Configurações do jogo, com Padrão, Ligado e Desligado, depois de "Overclock".
+  - **Sistema:** o lugar da escolha sai do protótipo; por exemplo, uma lista de sistemas dentro da linha da Energia.
+- **Cuidado:** ligar fixa o clock mais alto. Isso vai contra a regra "bateria primeiro" e serve só a quem prefere desempenho. O padrão continua desligado, e a tela não recomenda ligar.
+
 ## Riscos e compromissos
 
 - **[Ponto de teste instável trava o R36S ou corrompe o cartão]** → só num kernel de experimento; o estresse vem antes de abrir qualquer jogo, com a `ROMS` quieta; um travamento volta pelo `lume push` ou, sem boot, pelo cartão no leitor do PC.

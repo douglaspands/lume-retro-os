@@ -45,6 +45,21 @@ A tela Energia das Configurações MUST ter uma linha "Overclock" (en "Overclock
 - **WHEN** o usuário desliga a linha "Overclock" e abre um jogo
 - **THEN** o jogo roda só com os pontos da tabela mainline, sem reiniciar o console
 
+### Requirement: Modo desempenho
+O console MUST ter um modo desempenho, desligado de fábrica, que nos jogos mantém a CPU no topo permitido pelo governor `performance`. A escolha MUST existir global, por sistema e por jogo, com o jogo acima do sistema e o sistema acima do global, gravada no cartão (o jogo pela chave, nunca pelo nome) e valendo a partir do próximo jogo. O launcher, o menu e as proteções térmicas do kernel MUST NOT mudar.
+
+#### Scenario: Desempenho ligado num jogo
+- **WHEN** o modo desempenho está ligado para um jogo e ele abre
+- **THEN** a CPU fica no governor `performance` com o mínimo no topo permitido durante o jogo, e o log do perfil diz de que nível veio a escolha
+
+#### Scenario: Sistema ligado, jogo desligado
+- **WHEN** o modo desempenho está ligado para um sistema e um jogo desse sistema tem Desempenho Desligado
+- **THEN** esse jogo roda com o perfil de hoje, e os outros jogos do sistema no desempenho
+
+#### Scenario: Volta ao menu
+- **WHEN** um jogo com o modo desempenho ligado termina
+- **THEN** o launcher volta ao perfil de menu de sempre
+
 ### Requirement: Overclock por jogo
 Cada jogo MUST poder escolher o modo overclock para si: Padrão (segue a linha da tela Energia), Ligado ou Desligado. A escolha do jogo MUST valer acima da linha da Energia, só enquanto aquele jogo roda. Ela MUST ser gravada no arquivo de ajustes do cartão pela chave do jogo, nunca pelo nome dele, e Padrão MUST NOT deixar linha do jogo no arquivo.
 

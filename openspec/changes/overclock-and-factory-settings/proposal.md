@@ -25,6 +25,12 @@ Isso reverte a decisão de 2026-12-07, que tirou o overclock (P-130) da `lume-gp
   O launcher e o menu ficam nos clocks de hoje. Os limites térmicos do kernel continuam valendo. Desligar vale a partir do próximo jogo.
 - **Overclock por jogo** (pedido do usuário, 2026-12-15). A linha da Energia é o padrão de todos os jogos, e as Configurações de cada jogo ganham uma linha "Overclock" com Padrão (segue a Energia), Ligado e Desligado. Assim, o usuário pode ligar o modo só nos jogos que precisam, sem deixar tudo com overclock.
 - **Pontos de teste de 1416 e 1512 MHz da CPU no R36S** (pedido do usuário, 2026-12-17). Eles ficam acima da tabela de fábrica, que para em 1296 MHz, e por isso só entram num kernel de experimento (`kernel/variants/r36s/`), que nunca é a imagem: o `lume push` comum volta ao kernel normal. A tensão de cada ponto vem de um projeto da comunidade que já o usa no RK3326, com crédito, e só se couber no regulador da CPU. A prova mede a estabilidade, a temperatura e o ganho no PSP e no N64, e diz se algum ponto merece entrar no modo overclock, o que pede uma nova decisão do usuário.
+- **Modo desempenho** (pedido do usuário, 2026-12-17): Ligado ou Desligado, em três níveis.
+  - **global:** a linha "Modo desempenho" na tela Energia;
+  - **por sistema:** vale para todos os jogos de um console da lista, como PSP ou N64;
+  - **por jogo:** nas Configurações do jogo, com Padrão, Ligado e Desligado.
+
+  O jogo vale acima do sistema, que vale acima da Energia. Ligado, a CPU roda no governor `performance`, travada no topo permitido: 1296 MHz no R36S, e no GA36 1200 MHz, ou 1344 MHz com o overclock. Desligado é o comportamento de hoje. O padrão é desligado (bateria primeiro), e a tela explica o custo em calor e bateria.
 - **As imagens de fábrica como referência, só para leitura.** Do cartão ArkOS do R36S e da imagem EmuELEC do GA36 (`/mnt/backup/PC/R36S/backup/ga36`):
   - as versões e configurações de cada emulador (o ini e os arquivos por jogo do PPSSPP, o emulador e o plugin de vídeo do N64, as opções dos cores do RetroArch, a prioridade dos processos);
   - as tabelas de clock e os governors.

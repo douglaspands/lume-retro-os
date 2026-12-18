@@ -41,7 +41,13 @@ ARCH:aarch64, GA36, R36S, USUARIO, MERGE. Outras changes ativas no mesmo branch
 | 7.2 | 7.1 | — | AG | opus | 7 |
 | 7.3 | 7.2 | CPU, ARCH:aarch64 | PR | — | 8 |
 | 7.4 | 7.3 | R36S, USUARIO | PR | — | 9 |
-| 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2, 4.4, 7.4 | — | PR | — | 10 |
+| 8.1 | — | USUARIO | AG+PR | opus (a aprovar) | 10 |
+| 8.2 | — | — | AG | opus (a aprovar) | 10 |
+| 8.3 | 8.2 | — | AG | opus (a aprovar) | 11 |
+| 8.4 | 8.1, 8.2 | — | AG | opus (a aprovar) | 11 |
+| 8.5 | 8.3, 8.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 12 |
+| 8.6 | 8.5 | GA36, R36S, USUARIO | PR | — | 13 |
+| 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2, 4.4, 7.4, 8.6 | — | PR | — | 14 |
 
 Modelos aprovados pelo usuário em 2026-12-15 (as ondas 1 e 2 em paralelo, a pedido dele).
 O grupo 7 entrou em 2026-12-17, a pedido do usuário, com o opus proposto para 7.1 (tensões da comunidade, caminho incerto) e 7.2 (device tree do kernel de experimento); a aprovação dos modelos vem antes da onda 6.
@@ -241,6 +247,25 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
   - a volta pelo `lume push`, e o perfil de teste fora do cartão.
 
   Verificação: a tabela no `docs/tuning/r36s.md`, sem nome de jogo, e a recomendação ao usuário: manter só em teste, ou propor o ponto para o modo overclock numa tarefa nova.
+
+## 8. Modo desempenho: global, por sistema e por jogo (pedido do usuário, 2026-12-17, design D9)
+
+- [ ] 8.1 Protótipo (`docs/lume-launcher/prototipo/`):
+  - a linha "Modo desempenho" na Energia, depois de "Overclock", com Ligado e Desligado e a nota de custo;
+  - a linha "Desempenho" nas Configurações do jogo, depois de "Overclock", com Padrão, Ligado e Desligado;
+  - o lugar da escolha por sistema (proposta: uma lista dos sistemas dentro da linha da Energia, cada um com Padrão, Ligado e Desligado).
+
+  Textos en, pt e es, nos 4 temas. Verificação: a régua a 640x480 sem corte e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+- [ ] 8.2 Formato: `performance on|off`, `performance_system <sistema> on|off` e `performance_game <chave> on|off` no `power.conf` (parser e validador do `power-profiles.sh`, `lume-core::powerconf` com o `PowerConf::set`), publicados no `power.state`. "Padrão" é a ausência da linha, e a imagem traz `performance off`. Verificação: testes de shell do parser (aceito, recusado, a carta vence a imagem) e do `powerconf` em Rust, e o formato no `docs/LOGS.md`.
+- [ ] 8.3 `lume-power`: no cenário jogo, resolve o desempenho pela ordem jogo, sistema e global. Ligado, o perfil vira o governor `performance` com o mínimo e o máximo no topo permitido (mainline, ou o ponto de overclock quando o overclock vale para o jogo), sem o `lume-powerctl` e sem piso de GPU. A linha de log diz `performance game|system|global on|off`. Verificação: testes de shell com um `/sys` falso (cada nível, a ordem, o overclock junto, a volta ao menu) e a suíte inteira de energia.
+- [ ] 8.4 `lume-ui`: as linhas da 8.1 como no protótipo aprovado, gravando pelo `PowerConf::set` e mandando `reload`, sem confirmação. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas.
+- [ ] 8.5 Builds dos dois consoles (`lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o `push`, sob a proteção de calor. Verificação: os dois bootando, e o `power.state` com `performance off`.
+- [ ] 8.6 Prova nos dois consoles, com o usuário:
+  - ligar o desempenho só num jogo, depois num sistema, depois global;
+  - confirmar no `events.log` e no `scaling_cur_freq` a CPU no topo durante o jogo e a volta ao `schedutil` no menu;
+  - medir num jogo leve e num pesado a temperatura e a energia, contra o desligado.
+
+  Verificação: a tabela no `docs/tuning/<console>.md`, sem nome de jogo.
 
 ## 5. Fechamento
 
