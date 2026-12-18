@@ -316,6 +316,11 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
 ## 7. Sobre nas Configurações (P-92, pedido do usuário, 2026-12-17, design D11)
 
 - [ ] 7.1 Protótipo (`docs/lume-launcher/prototipo/`): o item "Sobre" nas Configurações, ao lado de "Sistema", com o sistema (versão, build, data), o console, o kernel, as bibliotecas principais com a versão (SDL3, `sdl2-compat`, Mesa, RetroArch, base Debian e glibc) e a entrada "Todos os pacotes" (lista rolável). Textos en, pt e es, nos 4 temas. Verificação: a régua a 640x480 nos temas e idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+  - 2026-12-18 (o usuário sentiu falta do "Sobre" no protótipo):
+    - **o protótipo:** está em `src/about.js`, com o item logo depois de "Sistema" (telas `?tela=sobre` e `?tela=sobre-lista&pacote=N`).
+    - **a prévia:** ao selecionar o item, mostra o sistema, a versão (build e data), o modelo e o kernel. Depois, as bibliotecas: SDL3, sdl2-compat, Mesa, RetroArch, Alpine e a base dos ports (Debian 13.8 com glibc 2.41).
+    - **a lista:** A ou ▶ abrem "Todos os pacotes", com os 218 pacotes reais do build `20261218-100415` do R36S. ▲▼ movem e dão a volta, L1/R1 pulam 10, a posição aparece embaixo ("140 de 218") e B volta.
+    - **conferido:** o `check-i18n.js` passa, e as duas telas cabem a 640x480 no Chrome. Falta a aprovação do usuário.
 - [ ] 7.2 Leitura dos dados no `lume-core`, só ao abrir a tela:
   - o `/etc/os-release`, o `/boot/VERSION` e a versão do kernel;
   - o banco do `apk` (`/lib/apk/db/installed`): nome e versão de cada pacote, mais as principais da D11;

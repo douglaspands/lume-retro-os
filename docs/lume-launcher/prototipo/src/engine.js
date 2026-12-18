@@ -138,7 +138,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -810,7 +810,7 @@
   }
 
   /* ------------------------------------------------------------ Configurações */
-  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'energy', 'system', 'card', 'gamesRow'); a.push('adv'); return a; };   // 8.1: Modo avançado last   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
+  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'energy', 'system', 'about', 'card', 'gamesRow'); /* sdl3-runtime 7.1: Sobre right after Sistema */ a.push('adv'); return a; };   // 8.1: Modo avançado last   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
   const tn = id => { const k = 'th_' + id, v = t(k); return v === k ? ((themes.list().find(x => x.id === id) || {}).name || id) : v; };   // nome do tema no idioma atual
   const bar = v => `<div class="bar"><i style="width:${v}%"></i></div>`;
   function openSettings() { S.si = 0; S.sub = null; show('set'); renderSettings(); }
@@ -828,8 +828,9 @@
     $('#s-set .ghead').innerHTML = `${CLK_B}<span>${t('set')}</span>${CLK_C}<span class="r">${CLK_A}<span class="batt"></span></span>`;
     $('#s-set .slist').innerHTML = keys.map((k, i) => `<div class="sitem${i === S.si ? ' sel' : ''}">${t(k)}</div>`).join('');
     $('#s-set .spanel').innerHTML = S.sub ? subPanel() : panel(keys[S.si]);
-    const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri', 'adv'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite', 'energy'].includes(cur);
+    const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri', 'adv'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite', 'energy', 'about'].includes(cur);
     hints($('#s-set .hints'), withFn(S.sub && S.sub.k === 'wifi' ? wf().hints() : S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
+      : S.sub && S.sub.k === 'about' ? [['▲▼', t('move')], ['L1 R1', t('pkgJump')], ['B', t('back')]]
       : S.sub && (S.sub.k === 'lite' || S.sub.k === 'energy') ? [['▲▼', t('move')], ['◀▶', t('adj').replace('◀ ▶ ', '')], ['B', t('back')]]
       : S.sub ? [['▲▼', t('move')], ['A', t('sel')], ['B', t('back')]]
       : [['▲▼', t('move')], ...(adj ? [['◀▶', t('adj').replace('◀ ▶ ', '')]] : []), ...(act ? [['A', t('openf')]] : []), ['B', t('back')]]));
@@ -849,6 +850,7 @@
     if (k === 'card') return cardPanel(-1);
     if (k === 'gamesRow') return `<h3>${t('gamesRow')}</h3><div class="row act"><span>${t('refresh')}</span></div><p class="note">${t('open')}</p>`;
     if (k === 'system') return sysPanel();
+    if (k === 'about') return Lume.about.preview(t, false);
     if (k === 'adv') return advPanel();
     return '';
   }
@@ -898,6 +900,7 @@
     if (k === 'settime') return timePanel(S.sub.f);
     if (k === 'wifi') return wf().panel(false);
     if (k === 'bt') return BT.panel(S.sub);
+    if (k === 'about') return Lume.about.list(t, S.sub);
     return sysPanel();
   }
   /* "Acertar a hora": fields in the order y, mo, d, h, mi (ISO-like, the same in every language); f = focused field, -1 = preview only.
@@ -965,6 +968,7 @@
     if (S.sub) {
       if (S.sub.k === 'bt') { if (BT.key(k) === 'exit') S.sub = null; renderSettings(); return; }   // 7.1: the panel handles its own keys
       if (S.sub.k === 'settime') { timeKey(k); renderSettings(); return; }
+      if (S.sub.k === 'about') { if (Lume.about.key(S.sub, k) === 'exit') S.sub = null; renderSettings(); return; }   // sdl3-runtime 7.1
       if (S.sub.k === 'wifi') { if (wf().key(k) === 'exit') { wf().leave(); S.sub = null; } renderSettings(); return; }
       const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? cardActs() : S.sub.k === 'bri' ? [0] : S.sub.k === 'lite' ? TELA : S.sub.k === 'energy' ? energyRows() : null;
       if (k === 'B') { S.sub = null; stopSys(); }
@@ -984,12 +988,14 @@
     else if (k === 'L') { adjust(keys[S.si], -1); return; }
     else if (k === 'R' && (keys[S.si] === 'card' || keys[S.si] === 'lite' || keys[S.si] === 'energy')) S.sub = { k: keys[S.si], i: 0 };   // ▶ passes to the panel column, as in the list today
     else if (k === 'R' && keys[S.si] === 'settime') openTime();
+    else if (k === 'R' && keys[S.si] === 'about') S.sub = { k: 'about', i: 0, top: 0 };
     else if (k === 'R') { adjust(keys[S.si], 1); return; }
     else if (k === 'A') {
       const key = keys[S.si];
       if (key === 'wifi') { if (wf().open()) S.sub = { k: key, i: 0 }; }
       else if (key === 'bt' || key === 'card' || key === 'bri' || key === 'lite' || key === 'energy') S.sub = { k: key, i: 0 };
       else if (key === 'settime') openTime();
+      else if (key === 'about') S.sub = { k: 'about', i: 0, top: 0 };   // sdl3-runtime 7.1: Todos os pacotes
       else if (key === 'gamesRow') { toast(t('refreshed')); return; }   // "Atualizar listas": a panel action that A runs
       else if (key === 'system') return;                  // sem submenu: as estatísticas já estão no painel
       else { adjust(key, 1); return; }
@@ -1110,6 +1116,9 @@
     else if (n === 'card-fail') { CARD.run = 'fail'; go('card', { i: 0 }); }
     else if (n === 'card-confirm') { go('card', { i: 0 }); trimNow(); }   // 15.3: Otimizar agora asks to restart
     else if (n === 'card-nospare') { CARD.spare = ''; go('card', { i: 0 }); }   // 15.3 (c): no unused space after ROMS
+    // sdl3-runtime 7.1: Sobre (the preview) and its package list (&pacote=N focuses the Nth)
+    else if (n === 'sobre') go('about');
+    else if (n === 'sobre-lista') { go('about'); S.sub = { k: 'about', i: Math.max(0, (+QS.get('pacote') || 1) - 1), top: 0 }; renderSettings(); }
     // 15.10: Expandir até o fim do cartão (with &expande=parte|0 for the partial and the PC-only cases)
     else if (n === 'card-exp') go('card', { i: 1 });
     else if (n === 'card-exp-confirm') { go('card', { i: 1 }); expandNow(); }
