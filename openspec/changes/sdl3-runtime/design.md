@@ -159,6 +159,12 @@ O desenho final depende do que a prova mostrar, e a 4.1 o fecha antes do código
 
 Com a D6 fechada, a base glibc fica nos dois consoles e passa ao SDL3, como o resto do sistema ("migrar para o SDL3", decisão do usuário).
 
+**Debian 13 na base (decisão do usuário, 2026-12-17).** A base sai do Debian 12 (bookworm, glibc 2.36) para o Debian 13 (trixie, glibc 2.41), seguindo a diretriz do projeto: leve, quase rolling, com as bibliotecas estáveis mais novas, tendo o Fedora como referência.
+- **Por que não o glibc mais novo (2.44, de 2026-07-25):** o Fedora o tem, mas deixou o armhf. Um `glibc-lume` compilado por nós obrigaria a manter a base inteira (`libstdc++`, ALSA, udev, `libdrm` e as outras) e as correções de segurança do glibc, sem ganho para os ports, que vêm compilados para glibc antigos.
+- **O que continua sendo o mais novo:** a Mesa e o SDL3, compilados por nós sobre a base.
+- **Snapshot:** o primeiro depois do 13.8 (2026-11-21).
+- **Risco no armhf (GA36):** o Debian 13 fez a transição do `time_t` de 64 bits no armhf (pacotes `*t64`, como `libasound2t64`). Um port armhf antigo que passa `time_t` a uma dessas bibliotecas pode quebrar. A 5.3 confere o port de prova no GA36. Se quebrar, a decisão volta ao usuário: manter uma cópia sem t64, ou o bookworm só no armhf.
+
 - O `SDL2_OPTIONS` vira `SDL3_OPTIONS`, com o mesmo desenho: KMSDRM, GLES, ALSA e udev por `dlopen`, Vulkan só no arm64, sem X11, Wayland, Pulse, PipeWire, D-Bus ou IBus. Os nomes das opções são conferidos no `CMakeLists.txt` do 3.4.10, porque o CMake ignora opção desconhecida sem erro.
 - O `sdl2-compat` é compilado contra os headers do SDL3 e carrega a `libSDL3.so.0` por `dlopen`. O `test_lume_glibc.sh` confere que ela está no `ld.so.cache` da base.
 - A/B só do slot `glibc`, por `push`, na ordem A, B, A, B, porque o `lume-glibc` aceita apenas o slot do manifesto. No empate, fica o SDL3.

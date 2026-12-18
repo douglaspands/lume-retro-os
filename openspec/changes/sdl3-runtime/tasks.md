@@ -230,7 +230,7 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
 
 ## 5. Base glibc no SDL3, nos dois consoles (o `gcompat` foi recusado)
 
-- [ ] 5.1 No `glibc_base.py` (design D8):
+- [ ] 5.1 No `glibc_base.py` (design D8), mais a troca da base para o Debian 13 (trixie, glibc 2.41), decidida pelo usuário em 2026-12-17: o snapshot logo depois do 13.8, os nomes dos pacotes conferidos no índice do trixie para armhf e arm64 (os `*t64` do armhf) e as dependências de build da Mesa e do SDL3 no trixie:
   - o SDL3 3.4.10 e o `sdl2-compat` 2.32.68, de tarballs com SHA512 fixo;
   - as opções do SDL3 conferidas no `CMakeLists.txt` do 3.4.10;
   - `libsdl3.*` no `FORBIDDEN_PACKAGE_PATTERNS`;
@@ -239,7 +239,7 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
 
   O `test_lume_glibc.sh` confere a `libSDL3.so.0` no `ld.so.cache`. Verificação: `test_glibc_base.py` passando, com os testes novos.
 - [ ] 5.2 Build da base SDL3 das duas arquiteturas (armv7 e aarch64), com o `lume-glibc` da 5.4. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
-- [ ] 5.3 A/B da base em cada console: `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
+- [ ] 5.3 A/B da base em cada console (base de hoje: Debian 12 com SDL2; base nova: Debian 13 com SDL3; no GA36, conferir o risco do `time_t` dos pacotes `*t64` com o port de prova): `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
 - [ ] 5.4 Tirar o desvio de teste do `gcompat` (3.1):
   - o `lume-glibc` volta ao comportamento fixo de antes, sem o arquivo `/run/lume/port-glibc-gcompat` nem o código de saída 80;
   - a receita `lume dev gcompat` e o `src/lume_tool/gcompat_detour.py` saem, com os testes deles;
