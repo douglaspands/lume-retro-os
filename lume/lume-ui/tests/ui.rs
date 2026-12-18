@@ -970,7 +970,9 @@ fn fn_volume_keys_show_a_white_line_on_the_left() {
 #[test]
 fn settings_match_the_prototype_ruler() {
     let c = card("setruler", 3, false);
-    let mut a = app(&c, FakeSystem { batt: Some((82, false)), vol: 60, bri: 80, ..Default::default() });
+    // a Wi-Fi adapter plugged: the list of the prototype starts with Wi-Fi (6.5 hides it
+    // without one)
+    let mut a = app(&c, FakeSystem { wifi: true, batt: Some((82, false)), vol: 60, bri: 80, ..Default::default() });
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
     a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Theme).unwrap();
@@ -987,8 +989,8 @@ fn settings_match_the_prototype_ruler() {
     // since 2026-12-02 the icon ends 1 em from the right (624) and the percent sits left of
     // it: 0.35 of the text before the icon's 29 units (1.303 px each) -> right edge 579.5
     assert!(near(batt.right(), 579.5) && near(batt.y, 16.0), "battery {batt:?}");
-    // the list: Wi-Fi first (always there since 6.3, as the prototype), Language second, Theme
-    // third and focused
+    // the list: Wi-Fi first (with its adapter, as the prototype), Language second, Theme third
+    // and focused
     // the list and the panel from 49.6 (user's request, 2026-11-15: the same 14.3 px under
     // the header line, 35.25, as between the panel and the hints' chips; the prototype: 44.1)
     let top = 49.6;
@@ -2227,18 +2229,16 @@ fn retroarch_language_follows_the_launcher_at_start() {
 fn settings_adapters_and_language() {
     let c = card("settings", 3, false);
     let mut a = app(&c, FakeSystem { vol: 50, bri: 80, ..Default::default() });
-    // Wi-Fi always (6.1: without an adapter its panel says so), Bluetooth with its adapter
-    assert!(a.set_rows()[0] == SetRow::Wifi && !a.set_rows().contains(&SetRow::Bluetooth));
+    // Wi-Fi and Bluetooth only with their adapter (6.5)
+    assert!(!a.set_rows().contains(&SetRow::Wifi) && !a.set_rows().contains(&SetRow::Bluetooth));
     let b = app(&c, FakeSystem { wifi: true, bluetooth: true, ..Default::default() });
     assert_eq!(&b.set_rows()[..2], [SetRow::Wifi, SetRow::Bluetooth]);
 
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
     assert_eq!(a.screen, Screen::Settings);
-    // no adapter: A and ▶ do not enter the Wi-Fi panel
-    press(&mut a, Action::A);
-    assert_eq!(a.panel_focus, None);
-    press(&mut a, Action::Down);
+    // no adapter: the first item is Language (6.5)
+    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Language);
     // Language: ▶ enters the panel, then en -> pt -> es; RetroArch gets user_language 3
     press(&mut a, Action::Right);
     press(&mut a, Action::Right);
@@ -4245,20 +4245,32 @@ fn text_at(cv: &FakeCanvas, s: &str) -> lume_ui::canvas::Rect {
 }
 
 #[test]
-fn wifi_item_is_always_listed_and_says_when_there_is_no_adapter() {
+fn wifi_item_only_with_an_adapter_and_the_focus_follows_the_item() {
+    // 6.5 (the user, 2026-12-17): no adapter, no Wi-Fi item; plugging or pulling the dongle
+    // with the Settings open keeps the focus on the same item
     let c = card("wifi-noad", 3, false);
     let mut a = app(&c, FakeSystem::default());
     a.set_wifi_backend(Arc::new(Fake::prototype()));
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
+    assert!(!a.set_rows().contains(&SetRow::Wifi));
+    assert!(!draw_texts(&mut a).has_text("No Wi-Fi adapter"));
+    // the focus on Language (the first item now); the dongle comes in above it
+    let lang = a.set_rows().iter().position(|r| *r == SetRow::Language).unwrap();
+    a.settings_focus = lang;
+    press(&mut a, Action::Up);
+    press(&mut a, Action::Down);
+    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Language);
+    a.sys.wifi = true;
+    draw_texts(&mut a);
     assert_eq!(a.set_rows()[0], SetRow::Wifi);
-    let cv = draw_texts(&mut a);
-    assert!(cv.has_text("No Wi-Fi adapter") && joined(&cv).contains("Plug in a USB Wi-Fi adapter"));
-    // nothing to enter: A and ▶ stay on the list, no "Open" hint
-    assert!(!cv.has_text("Open"));
-    press(&mut a, Action::A);
-    press(&mut a, Action::Right);
-    assert_eq!(a.panel_focus, None);
+    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Language, "the focus stays on its item");
+    // the focus on the Wi-Fi item, the dongle pulled: the focus goes to the line after it
+    press(&mut a, Action::Up);
+    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Wifi);
+    a.sys.wifi = false;
+    draw_texts(&mut a);
+    assert_eq!((a.set_rows()[a.settings_focus], a.panel_focus), (SetRow::Language, None));
 }
 
 #[test]

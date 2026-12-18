@@ -556,6 +556,11 @@ pub struct App<S: SystemAdapter> {
     pub dock_focus: usize,
     pub grid: Option<Grid>,
     pub settings_focus: usize,
+    /// the Settings list and the item `settings_focus` was on, as last seen: the list changes
+    /// under the focus when a Wi-Fi or Bluetooth adapter comes or goes (6.5), and then the
+    /// focus follows the item, not the index
+    settings_row: Option<SetRow>,
+    settings_seen: Vec<SetRow>,
     /// the focused line of the Settings panel (D14); None: the focus is on the list
     pub panel_focus: Option<usize>,
     /// the SSH code last drawn in the Wi-Fi panel (None: none yet, the panel waits for it)
@@ -731,6 +736,8 @@ impl<S: SystemAdapter> App<S> {
             dock_focus: 0,
             grid: None,
             settings_focus: 0,
+            settings_row: None,
+            settings_seen: Vec::new(),
             panel_focus: None,
             ssh_code_drawn: None,
             info: None,
@@ -868,6 +875,7 @@ impl<S: SystemAdapter> App<S> {
             self.dock_focus = i;
         }
         self.settings_focus = st.settings;
+        self.settings_row = None;
         match st.screen.as_str() {
             "grid" => {
                 if let Some(k) = self.kind_from_id(&st.list) {
@@ -1622,6 +1630,7 @@ impl<S: SystemAdapter> App<S> {
         self.settings_from = Some(SettingsOrigin { screen: self.screen, overlay: self.overlay.take() });
         self.screen = Screen::Settings;
         self.settings_focus = 0;
+        self.settings_row = None;
         self.panel_focus = None;
         self.read_levels();
     }
@@ -1665,6 +1674,7 @@ impl<S: SystemAdapter> App<S> {
                     self.settings_from = None;
                     self.screen = Screen::Settings;
                     self.settings_focus = 0;
+                    self.settings_row = None;
                     self.panel_focus = None;
                     self.read_levels();
                 }
@@ -2128,9 +2138,34 @@ impl<S: SystemAdapter> App<S> {
 
     // ---- settings ----
 
+    /// Keeps the Settings focus on the same item when the list changes under it (an adapter
+    /// plugged or pulled, 6.5). An item that is gone leaves the focus on the line that took its
+    /// place (the next one) and closes its panel. Returns the rows of now.
+    fn keep_settings_focus(&mut self) -> Vec<SetRow> {
+        let rows = self.set_rows();
+        // only a list that changed moves the focus; otherwise the index stands as it is
+        match self.settings_row {
+            Some(r) if rows != self.settings_seen && !self.settings_seen.is_empty() => {
+                match rows.iter().position(|x| *x == r) {
+                    Some(i) => self.settings_focus = i,
+                    None => self.panel_focus = None,
+                }
+            }
+            _ => {}
+        }
+        self.settings_focus = self.settings_focus.min(rows.len() - 1);
+        self.settings_row = Some(rows[self.settings_focus]);
+        self.settings_seen = rows.clone();
+        rows
+    }
+
     pub fn set_rows(&self) -> Vec<SetRow> {
-        // Wi-Fi always (6.1): without an adapter its panel says so and A does not enter
-        let mut v = vec![SetRow::Wifi];
+        // Wi-Fi and Bluetooth only with their adapter plugged (6.5: the user, 2026-12-17; the
+        // Wi-Fi item used to stay with a "no adapter" panel, 6.1)
+        let mut v = Vec::new();
+        if self.sys.wifi_present() {
+            v.push(SetRow::Wifi);
+        }
         if self.sys.bluetooth_present() {
             v.push(SetRow::Bluetooth);
         }
@@ -2392,6 +2427,7 @@ impl<S: SystemAdapter> App<S> {
         let rows = self.set_rows();
         if let Some(i) = rows.iter().position(|r| *r == SetRow::Advanced) {
             self.settings_focus = i;
+            self.settings_row = Some(SetRow::Advanced);
         }
     }
 
@@ -2524,8 +2560,7 @@ impl<S: SystemAdapter> App<S> {
     /// (the Dock when opened from there). In the panel: ▲▼ change the line (wrapping), ◀▶ change the value, A runs
     /// the line, B goes back to the same item of the list.
     fn settings_input(&mut self, a: Action, _repeat: bool) {
-        let rows = self.set_rows();
-        self.settings_focus = self.settings_focus.min(rows.len() - 1);
+        let rows = self.keep_settings_focus();
         let row = rows[self.settings_focus];
         let lines = self.panel_rows(row);
         let dir = if a == Action::Left { -1 } else { 1 };
@@ -2585,8 +2620,14 @@ impl<S: SystemAdapter> App<S> {
         match a {
             Action::B => self.leave_settings(),
             // the list wraps: down on the last item goes to the first, up on the first to the last
-            Action::Up => self.settings_focus = (self.settings_focus + rows.len() - 1) % rows.len(),
-            Action::Down => self.settings_focus = (self.settings_focus + 1) % rows.len(),
+            Action::Up => {
+                self.settings_focus = (self.settings_focus + rows.len() - 1) % rows.len();
+                self.settings_row = Some(rows[self.settings_focus]);
+            }
+            Action::Down => {
+                self.settings_focus = (self.settings_focus + 1) % rows.len();
+                self.settings_row = Some(rows[self.settings_focus]);
+            }
             Action::A | Action::Right if !lines.is_empty() => {
                 self.panel_focus = Some(self.panel_start(row));
                 if row == SetRow::SetTime {
@@ -2714,6 +2755,9 @@ impl<S: SystemAdapter> App<S> {
 
     pub fn draw(&mut self, c: &mut dyn Canvas) {
         self.free_textures(c);
+        if self.screen == Screen::Settings {
+            self.keep_settings_focus();
+        }
         // a loading screen covers everything (launcher-adjustments 5.3)
         if let Some((screen, lines, game)) = self.loading_screen() {
             let cover = game.and_then(|g| self.texture(c, g));

@@ -82,12 +82,14 @@ fn settle(a: &mut App<FakeSystem>) {
     assert!(pump(a, |a| !a.bt_busy()), "Bluetooth still busy");
 }
 
-/// The Settings, with the Bluetooth item focused (the second one: Wi-Fi is always the first
-/// since 6.3, as the prototype).
+/// The Settings, with the Bluetooth item focused: the second one with a Wi-Fi adapter, the
+/// first without (the Wi-Fi item only shows with its adapter since 6.5).
 fn open_settings(a: &mut App<FakeSystem>) {
     a.dock_focus = a.dock.iter().position(|d| *d == DockItem::Settings).unwrap();
     press(a, Action::A);
-    press(a, Action::Down);
+    if a.set_rows()[a.settings_focus] != SetRow::Bluetooth {
+        press(a, Action::Down);
+    }
     assert_eq!(a.set_rows()[a.settings_focus], SetRow::Bluetooth);
 }
 

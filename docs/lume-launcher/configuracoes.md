@@ -15,7 +15,7 @@
 | **Sistema** (especificações) | Sempre | Ver seção abaixo |
 | Mais, se existirem no dArkOS | | Ver "Candidatos" |
 
-Wi-Fi e Bluetooth **somem do menu** quando não há dongle, em vez de aparecerem desativados.
+Wi-Fi e Bluetooth **somem do menu** quando não há dongle, em vez de aparecerem desativados. (O Wi-Fi ficou sempre visível por um tempo, desde a `launcher-adjustments` 6.3; voltou a esta regra na 6.5, a pedido do usuário em 2026-12-17.)
 
 ## Menu Sistema (especificações e consumo)
 Informações lidas de `/proc` e `/sys`, que são baratas:
