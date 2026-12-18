@@ -10,7 +10,7 @@
 Launcher (interface de jogos) para o console R36S e clones. Mostra um Dock de consoles, a grade de capas, o menu do jogo e as configurações do aparelho. Requisito principal: **baixo consumo de CPU e RAM** em clones fracos, com tema versátil e trocável.
 
 - **Protótipo** (HTML/JS): só valida telas, navegação e temas. **Não é o app.**
-- **App real**: Rust + SDL2, com motor de UI separado do tema ([Opções de tecnologia](opcoes-de-tecnologia.md)). Ainda não foi iniciado.
+- **App real**: Rust + SDL (o `lume-ui`, em `lume/`), com motor de UI separado do tema ([Opções de tecnologia](opcoes-de-tecnologia.md)). Começou no SDL2 e passou ao SDL3 nativo (crate `sdl3`) na change `sdl3-runtime` (2026-12-17).
 
 ## Protótipo a usar
 **Candidato oficial `20261114-033157`**, em `prototipo/` (nesta pasta).
@@ -42,7 +42,7 @@ As versões anteriores não foram copiadas; o histórico delas está em [Protót
    - como abrir o jogo já com core, aspecto, shader e save state (RetroArch e standalone).
 4. **Resolver conflitos com as specs do projeto.** O protótipo usa logos de marcas registradas (uso pessoal) e capas. Se o projeto proíbe logotipos de fabricantes ou miniaturas, trocar por ícones livres ou próprios e atualizar a spec.
 5. **Propor o change** (OpenSpec) com proposta, design, specs e tarefas, citando as notas desta pasta.
-6. **Implementar em Rust + SDL2**, mantendo as fronteiras do protótipo:
+6. **Implementar em Rust + SDL3** (o SDL2 da escolha original passou ao SDL3 na `sdl3-runtime`), mantendo as fronteiras do protótipo:
    - motor de UI sem conhecimento de tema, dados ou sistema (`src/engine.js`);
    - tema declarativo (`src/themes.js`, `temas/*.js`), virando arquivo TOML ou JSON;
    - dados via scanner com índice em cache (`tools/build-catalog.js`), com `readdir` sob demanda no lugar de `fs.js`;

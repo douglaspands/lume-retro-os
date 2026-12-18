@@ -80,7 +80,7 @@ Para cada variável da lista do Contexto, conferir no código se o `sdl2-compat`
 **Resultado da conferência (tarefa 2.3, 2026-12-17).** Código lido nas tags `release-2.32.68` do `sdl2-compat` (`src/sdl2_compat.c`) e `release-3.4.10` do SDL (`include/SDL3/SDL_hints.h`, `src/SDL_hints.c` e os arquivos citados). Quem define cada variável no Lume:
 
 - `SDL_VIDEODRIVER`: runners (`env=` do `lume-run`);
-- `SDL_RENDER_DRIVER`, `SDL_RENDER_SCALE_QUALITY` e `SDL_NO_SIGNAL_HANDLERS`: `lume-ui` (`sdl2::hint::set`);
+- `SDL_RENDER_DRIVER`, `SDL_RENDER_SCALE_QUALITY` e `SDL_NO_SIGNAL_HANDLERS`: `lume-ui` (`sdl2::hint::set`). Depois do porte (2.10), o `lume-ui` define só o `SDL_RENDER_DRIVER` e o `SDL_NO_SIGNAL_HANDLERS`, e o filtro linear vai em cada textura (`set_scale_mode`), porque o SDL3 não tem a dica `SDL_RENDER_SCALE_QUALITY`;
 - `SDL_GAMECONTROLLERCONFIG` e `SDL_GAMECONTROLLERCONFIG_FILE`: `port-run`, `control.txt`, `pm_launch.txt` e `ppsspp-run`;
 - `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS`: `ppsspp-run`.
 

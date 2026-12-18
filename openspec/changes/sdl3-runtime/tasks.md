@@ -181,12 +181,18 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     A 2.8 se resume a atualizar o `ppsspp-standalone-next` para a 2.0.1.
 - [x] 2.8 (Não se aplica: o usuário decidiu em 2026-12-17 não forçar o SDL3 nos apps e emuladores já escolhidos. O que só aceita SDL2 fica no `sdl2-compat`, e o PPSSPP continua no 1.20.4.) Pacotes de teste SDL3 nativo dos apps que a 2.7 aponta, fora da imagem (`_lume_test_only`). O PPSSPP 2.0 (`ppsspp-standalone-next`) já existe. Verificação: `test_aports.py` passando, e nenhuma lista da imagem citando os pacotes.
 - [x] 2.9 (Não se aplica, pela mesma decisão da 2.8: os apps escolhidos ficam no `sdl2-compat`, e a 2.5 e a 2.6 já medem esse degrau.) A/B SDL3 nativo × `sdl2-compat` por app, nos dois consoles, com o clock fixo e a conferência do usuário, pela regra do D10. Verificação: as linhas de cada app na tabela da 6.1 e o degrau escolhido.
-- [ ] 2.10 Porte do `lume-ui` para o SDL3 nativo:
+- [x] 2.10 Porte do `lume-ui` para o SDL3 nativo:
   - o crate `sdl2` 0.37 passa a `sdl3`, em `lume/lume-ui/src/sdl.rs` e `main.rs`;
   - o `lume_cross.py` e o aport `lume-launcher` passam ao `sdl3-dev`/`sdl3` (o `sdl2-compat` sai do `depends` do launcher);
   - as variáveis do D5 que o `lume-ui` usa conferidas nos nomes do SDL3.
 
   Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), `cargo test` do workspace, `test_lume_cross.py` e `test_aports.py` passando.
+  - 2026-12-17 (commit f34b2d4, merge na branch):
+    - **crates:** o `sdl3` 0.23 com ligação dinâmica à `libSDL3.so.0` do sistema; os 51 símbolos que o binário usa existem no SDL3 3.4.10 do Alpine.
+    - **o que mudou no código:** o filtro linear passou para cada textura; a lista de renderers começa no GLES2 (o SDL3 não cai sozinho para os outros); a linha de log continua "video KMSDRM, renderer ...", que o self-test da VM procura.
+    - **build:** o `lume-launcher` (r31) depende do `sdl3`; o sysroot cruzado tira o `sdl2-dev` e o `sdl2-compat-dev`.
+    - **testes:** `cargo test` do workspace com 615 testes passando; o `lume-ui` passou nas duas execuções (81 + 20 + 128); a tela de início é igual pixel a pixel à do SDL2.
+    - **para a 2.11:** o vsync (`SDL_SetRenderVSync`, procurar `vsync not set` no log); um renderer que não seja o GLES; a piscada na troca do splash para o launcher; o tempo de abertura.
 - [ ] 2.11 Build e `push` do launcher portado, e o A/B contra a 2.5 (launcher no compat) e a 1.2 (SDL2): abertura do launcher pela mediana de 5 boots, memória, e imagem, botões e textos conferidos pelo usuário nos dois consoles. Verificação: as linhas do launcher na tabela da 6.1 e a decisão.
 
 ## 3. Prova final: `gcompat` contra o glibc nativo (fechada: jogos sempre no glibc)
