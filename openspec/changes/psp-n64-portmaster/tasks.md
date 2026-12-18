@@ -42,6 +42,7 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 7.1 | — | CPU, ARCH:armv7 | PR | — | 17 |
 | 7.2 | 7.1, 5.3 | GA36 | PR | — | 18 |
 | 7.3 | 7.1, 6.2 | R36S, USUARIO | PR | — | 19 |
+| 3.6 | — | GA36, R36S, USUARIO | PR | opus (a aprovar, se o conserto sair por subagente) | 20 |
 
 Grupo 5 (pedido do usuário, 2026-12-16): os testes que saíram da avaliação dos marcos do PPSSPP (abaixo, na seção 5). Os três nós são do agente principal, sem subagentes; a 5.2 só começa se a 5.1 mostrar ganho ou se o usuário pedir.
 
@@ -118,6 +119,24 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
 - [x] 3.4 `port-run` e a pasta de controle (depende das 3.2 e 3.3): decisão automática pelo carregador do binário; glibc com a arquitetura certa e o slot presente abre por `lume-glibc run`; sem base ou arquitetura errada, o aviso (textos en/pt/es) e a volta ao launcher; `funcs.txt` troca o `$ESUDO mount` dos runtimes pela chamada `lume-glibc runtime`; `device_info.txt` gerado com `CFW_GLIBC` da `VERSION` da base. Verificação: testes do shell do `port-run` com binários falsos (glibc aarch64/armhf, musl, script) e ajudante falso.
 - [x] 3.5 Build das bases armhf e arm64 (CPU, vigia de temperatura) e do conjunto de slots; prova sem o console: num container Alpine armv7 e aarch64 por qemu-user, com o slot montado como o ajudante monta, o binário do Apotris resolve todas as bibliotecas na base (`LD_TRACE_LOADED_OBJECTS=1`) e o `bash` musl do mesmo namespace roda; tamanhos medidos contra a meta (~25 a 45 MiB) e o teto. Verificação: saída da prova e tamanhos anotados aqui.
   - 2026-12-02: bases armhf **8,1 MiB** e arm64 **10,4 MiB** (glibc 2.36, Mesa 26.1.6 sem LLVM e sem glvnd, SDL2 2.32.10), bem abaixo da meta e do teto de 128 MiB; manifestos em `rootfs/glibc/`. Corrigido no caminho: os `.deb` apagados pelo `mmdebstrap` (`--skip=cleanup/apt/cache`); o `libegl1` do Debian puxava o Mesa dele com X11/xcb/Wayland (Mesa nosso com `-Dglvnd=disabled`); a base vinha com `lib/` separada e o `lume-glibc` liga tudo de `usr/lib/<triplet>` (base em `/usr` unificado, `check_tree` recusa `lib/` e links quebrados); a etapa de ferramentas do arm64 precisava do `libclc-19`. Prova por qemu (`tests/glibc/base_proof.sh`): `Apotris.armhf` e `Apotris.aarch64` resolvem SDL2, zlib, libc, libm, libdl e libpthread na base, nada faltando nem de fora, `bash` e `busybox` musl rodam: PROOF PASS nos dois. Slots: `glibc-149c77ac6162` (GA36) e `glibc-b5ae971f19b4` (R36S) no build `20261202-122720`; mudar o formato do `SLOTS` exige também o fragmento `kernel` (o initramfs do cartão recusou o slot `glibc` até o `lume build kernel`, voltando ao `SLOTS.old` sem dano). O `lume-glibc` perdia o setuid no `strip` do abuild (`!strip`, commit e82ab44).
+
+- [ ] 3.6 (Pedido do usuário em 2026-12-17: "foi me questionado porque nos ports do PortMaster aparece a seta do mouse no canto superior esquerdo"; visto no R36S, revisar nos dois consoles.) O cursor do mouse aparece sobre os ports.
+  - **Hipótese:** no papel `gptokeyb` do `lume-input` (`aports/lume-input/gptk.c`), o controle sai também como teclado e movimento de mouse num aparelho virtual próprio. Com um mouse presente, o SDL do port desenha o cursor (no KMSDRM, pelo plano de cursor), se o port não o esconde, e ele nasce no canto superior esquerdo.
+  - **Investigar nos dois consoles:**
+    - em cada port de prova (Apotris, Starcatcher, GZDoom), se o cursor aparece;
+    - que aparelhos de entrada existem durante o port (`/proc/bus/input/devices`, os eixos `REL_*`);
+    - se o `.gptk` do port usa o mouse;
+    - se o cursor some sem o `gptokeyb`.
+  - **Consertos a comparar, sem mexer no binário do port:**
+    - (a) o aparelho de mouse só existe quando o `.gptk` do port mapeia o mouse;
+    - (b) o cursor do SDL escondido por padrão nos ports, pelo ambiente do `port-run`, se o SDL tiver um jeito;
+    - (c) o plano de cursor do DRM não ser usado pelos ports.
+
+    O conserto não pode tirar o mouse de um port que precisa dele.
+  - **Verificação:**
+    - a causa anotada nesta tarefa, com a evidência;
+    - os testes do conserto (`lume-input` ou `port-run`);
+    - no aparelho, nos dois consoles, os ports de prova sem a seta e um port que use mouse ainda movendo o cursor, conferidos pelo usuário.
 
 ## 4. Provas no aparelho
 
