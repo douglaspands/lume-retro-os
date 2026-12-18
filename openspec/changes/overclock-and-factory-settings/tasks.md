@@ -231,7 +231,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
 - [ ] 7.4 Prova no R36S, com o usuário perto:
   - `lume push --build <id>` da variante;
   - o estresse da CPU sem jogo aberto, 30 min em cada ponto (1416, depois 1512), com a temperatura e o tempo em cada degrau;
-  - só com os pontos estáveis, o A/B de PSP e N64 em 1296, 1416 e 1512 MHz, com a GPU fixa em 480 MHz e a imagem conferida;
+  - só com os pontos estáveis, o A/B no PSP em 1296, 1416 e 1512 MHz, com a GPU fixa em 480 MHz e a imagem conferida. É o jogo 1 de PSP do cartão do R36S, a partir do save state que o usuário grava no slot 1, numa cena pesada (pedido do usuário em 2026-12-17: "o teste do overclock eu quero que seja no PSP", jogando, com o save state dele). O N64 fica fora. A medida é feita pelo `ppsspp_bench --load-state`, com o boost ligado e o clock fixado pelo `scaling_min_freq`/`scaling_max_freq` (7.2);
   - a volta pelo `lume push`, e o perfil de teste fora do cartão.
 
   Verificação: a tabela no `docs/tuning/r36s.md`, sem nome de jogo, e a recomendação ao usuário: manter só em teste, ou propor o ponto para o modo overclock numa tarefa nova.
