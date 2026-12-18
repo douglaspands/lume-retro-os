@@ -1232,4 +1232,11 @@ Régua a 640x480, escala 1:1: **96 telas** (4 temas × 3 idiomas × 8 estados), 
 | Aprovação do usuário | **aprovado em 2026-12-15** |
 | :--- | :--- |
 
+## Sobre nas Configurações (change `launcher-adjustments`, 17.1, D13; P-92)
+
+Protótipo: `prototipo/src/about.js`, telas `index.html?res=640x480&tela=sobre` (o item "Sobre" logo depois de "Sistema", com a prévia: sistema, versão com o build e a data, modelo, kernel, e as bibliotecas SDL3, `sdl2-compat`, Mesa, RetroArch, Alpine e a base dos ports) e `&tela=sobre-lista&pacote=N` ("Todos os pacotes": A ou ▶ abrem, ▲▼ com volta, L1/R1 pulam 10, a posição embaixo, "140 de 218", B volta). Os pacotes do protótipo são os do build `20261218-100415` do R36S; no aparelho, as versões vêm do próprio sistema ao abrir a tela. O `check-i18n.js` passa e as duas telas cabem a 640x480 no Chrome.
+
+| Aprovação do usuário | **aprovado em 2026-12-18** |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
