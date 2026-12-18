@@ -32,16 +32,15 @@ Um nó que não se aplicar é marcado `[x]` com "não se aplica: <console e moti
 | 3.2 | — | — | — | — | não se aplica (feita em parte no GA36; recusada pelo usuário) |
 | 3.3, 3.4, 4.1 a 4.5 | — | — | — | — | não se aplicam (decisão do usuário, 2026-12-17: jogos sempre no glibc) |
 | 2.7 | — | — | AG | sonnet | 5 |
-| 2.8 | 2.7 | — | AG | opus | 6 |
+| 2.8, 2.9 | — | — | — | — | não se aplicam (decisão do usuário, 2026-12-17: apps escolhidos ficam no compat) |
 | 2.10 | 2.1, 2.2 | — | AG | opus | 6 |
 | 5.1 | — | — | AG | opus | 6 |
 | 5.4 | 3.1 | — | AG | opus | 6 |
-| 3.5 | 2.8, 2.10 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 7 |
+| 3.5 | 2.10 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 7 |
 | 5.2 | 5.1, 5.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 7 |
-| 2.9 | 3.5 | GA36, R36S, USUARIO | PR | — | 8 |
 | 2.11 | 3.5 | GA36, R36S, USUARIO | PR | — | 8 |
 | 5.3 | 5.2 | GA36, R36S, USUARIO | PR | — | 8 |
-| 6.1 | 2.5, 2.6, 2.9, 2.11, 5.3 | — | PR | — | 9 |
+| 6.1 | 2.5, 2.6, 2.11, 5.3 | — | PR | — | 9 |
 
 Modelos aprovados pelo usuário em 2026-12-17. Mais tarde no mesmo dia, com as revisões do usuário, entraram os nós 2.7 a 2.11 e 3.5 (a escada SDL3 → `sdl2-compat` e o porte do launcher) e o 5.4 (sai o desvio do `gcompat`). A escada de C saiu: jogos sempre no glibc. Os modelos dos nós novos são aprovados antes das ondas 5 e 6.
 - opus:
@@ -175,8 +174,8 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - o app do PortMaster: o PySDL2 0.9.17 não tem versão SDL3.
 
     A 2.8 se resume a atualizar o `ppsspp-standalone-next` para a 2.0.1.
-- [ ] 2.8 Pacotes de teste SDL3 nativo dos apps que a 2.7 aponta, fora da imagem (`_lume_test_only`). O PPSSPP 2.0 (`ppsspp-standalone-next`) já existe. Verificação: `test_aports.py` passando, e nenhuma lista da imagem citando os pacotes.
-- [ ] 2.9 A/B SDL3 nativo × `sdl2-compat` por app, nos dois consoles, com o clock fixo e a conferência do usuário, pela regra do D10. Verificação: as linhas de cada app na tabela da 6.1 e o degrau escolhido.
+- [x] 2.8 (Não se aplica: o usuário decidiu em 2026-12-17 não forçar o SDL3 nos apps e emuladores já escolhidos. O que só aceita SDL2 fica no `sdl2-compat`, e o PPSSPP continua no 1.20.4.) Pacotes de teste SDL3 nativo dos apps que a 2.7 aponta, fora da imagem (`_lume_test_only`). O PPSSPP 2.0 (`ppsspp-standalone-next`) já existe. Verificação: `test_aports.py` passando, e nenhuma lista da imagem citando os pacotes.
+- [x] 2.9 (Não se aplica, pela mesma decisão da 2.8: os apps escolhidos ficam no `sdl2-compat`, e a 2.5 e a 2.6 já medem esse degrau.) A/B SDL3 nativo × `sdl2-compat` por app, nos dois consoles, com o clock fixo e a conferência do usuário, pela regra do D10. Verificação: as linhas de cada app na tabela da 6.1 e o degrau escolhido.
 - [ ] 2.10 Porte do `lume-ui` para o SDL3 nativo:
   - o crate `sdl2` 0.37 passa a `sdl3`, em `lume/lume-ui/src/sdl.rs` e `main.rs`;
   - o `lume_cross.py` e o aport `lume-launcher` passam ao `sdl3-dev`/`sdl3` (o `sdl2-compat` sai do `depends` do launcher);
@@ -197,7 +196,7 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **Para a 4.1:** no armv7 o carregador do `gcompat` executa `/lib/ld-musl-arm.so.1`, mas o musl instala `ld-musl-armhf.so.1`. O desvio cria esse link, e a troca definitiva vai precisar do mesmo link na imagem.
     - Só a prova no aparelho mostra o carregador de verdade, o loop e o bind sobre o `/run`: fica para as 3.2 e 3.3.
 - [x] 3.4 (Não se aplica: o usuário decidiu em 2026-12-17 que os jogos ficam sempre no glibc.) Aports de teste musl dos ports de prova com fonte aberto que a 2.7 confirmar (Apotris, GZDoom, o runtime `frt` do Godot 3.5), fora da imagem (`_lume_test_only`). Cada um é compilado contra o SDL da imagem: o SDL3 nativo, se o upstream tiver versão SDL3, senão o `sdl2-compat`. Um port sem fonte aberto fica anotado como "sem degrau musl". Verificação: `test_aports.py` passando, e nenhuma lista da imagem citando os pacotes.
-- [ ] 3.5 Builds de 2.8 e 2.10 nas duas arquiteturas, na fila de CPU e sob a proteção de calor. Verificação: os pacotes em `out/repo/<arch>/` e o launcher portado num build de fragmento.
+- [ ] 3.5 Build da 2.10 (o launcher portado) nas duas arquiteturas, na fila de CPU e sob a proteção de calor. Verificação: os pacotes em `out/repo/<arch>/` e o launcher portado num build de fragmento.
 - [x] 3.2 (Feita em parte e fechada pelo usuário em 2026-12-17: "para games é para sempre usar o glibc".)
   - 2026-12-17, build `20261217-210113`, com o clock fixo: o port 1 pelo nativo (A) abriu a 55,1 quadros/s, com 63,9% de CPU, 33 MB de RSS e o primeiro quadro em 4,8 s. Pelo `gcompat` 1.1.0 (B), o port não abre: `Error relocating Apotris.armhf: fcntl64: symbol not found`. É o único símbolo ausente: o binário glibc armhf compilado com arquivos grandes chama o `fcntl64`, que o `gcompat` não tem. O usuário aceitou a perda: os jogos ficam no glibc nos dois consoles, e o desvio foi desligado.
   - Texto original: prova final no GA36, sobre a imagem da 2.4: os ports de prova pelo nativo (A), pelo `gcompat` (B) e, onde houver, pelo binário musl da 3.4 (M), na ordem A, B, M, A, B, M, ligando e desligando o desvio e trocando o binário sem reboot, com o clock fixo e a conferência do usuário. Vale a regra do D10; entre o `gcompat` e o nativo, no empate fica o `gcompat`. Um port que não abre num degrau conta como "sem compatibilidade" nele. Verificação:

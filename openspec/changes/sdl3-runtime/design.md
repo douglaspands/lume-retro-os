@@ -53,6 +53,8 @@ O motivo está na proposta. O estado de hoje, que molda a solução:
 
 Portar código de terceiros continua fora: o compat cobre quem não tem versão SDL3 no upstream.
 
+**Decisão do usuário, 2026-12-17, depois do inventário da 2.7:** não forçar o SDL3 nos apps e emuladores já escolhidos. O que só aceita SDL2 fica no `sdl2-compat`. O PPSSPP continua no 1.20.4, e o 2.0 não entra só por ser SDL3. Com isso, o único SDL3 nativo novo é o do `lume-ui`, e a 2.8 e a 2.9 não se aplicam.
+
 ### D2. Uma versão só, a do Alpine
 
 A imagem usa o `sdl3` 3.4.10 e o `sdl2-compat` 2.32.68 do Alpine 3.24. Pelo `gcompat`, os ports usam essas mesmas bibliotecas. Se alguma base glibc continuar (D8), ela compila as mesmas duas versões, de tarballs com SHA512 fixo, e um teste de unidade as compara com as do índice do Alpine em cache.
