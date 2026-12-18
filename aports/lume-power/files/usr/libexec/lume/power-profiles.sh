@@ -35,6 +35,12 @@
 #   overclock_game <key> on|off   the overclock mode of one game (overclock-and-factory-settings
 #                                 D7); in a game it wins over the global `overclock`; <key> as in
 #                                 `game`; no line = follow the global one; image or card file
+#   performance on|off            the performance mode (overclock-and-factory-settings D9): on, a
+#                                 game runs on the performance governor at the top allowed clock,
+#                                 without the controller and without a GPU floor; default off
+#   performance_system <system> on|off   the mode of one system (D9): wins over `performance`
+#   performance_game <key> on|off the mode of one game (D9): wins over the system and the global
+#                                 line; <key> as in `game`; no line = follow the wider choice
 #   enabled 0|1
 #   idle after=<seconds>          0 disables
 #   limit game_min=<khz>          game clock floor; ONLY in the image file (ignored on the card)
@@ -48,7 +54,9 @@
 #   stdout, one record per line (origin is image or card):
 #     <kind> <origin> <args...>        accepted entry, merged (card wins per key: profile <name>,
 #                                      class <system>, core <name>, game <key>, battery, charge,
-#                                      overclock, overclock_game <key>, idle, enabled);
+#                                      overclock, overclock_game <key>, performance,
+#                                      performance_system <system>, performance_game <key>,
+#                                      idle, enabled);
 #                                      profiles come with the floor already in min=
 #     refused <origin> <kind> <name|-> <reason...>
 #   An entry the card refuses leaves the image entry for the same key in force. Each refused line
@@ -517,6 +525,29 @@ _pp_validate() {
 			_pp_no "overclock_game needs <key> on|off"
 		fi
 		;;
+	performance)
+		if [ $# -ne 1 ] || { [ "$1" != on ] && [ "$1" != off ]; }; then
+			_pp_no "performance needs on|off"
+		fi
+		;;
+	performance_system)
+		if [ $# -ne 2 ] || { [ "$2" != on ] && [ "$2" != off ]; }; then
+			_pp_no "performance_system needs <system> on|off"
+		else
+			case $1 in
+			*=*) _pp_no "performance_system $1 is not a system name" ;;
+			esac
+		fi
+		;;
+	performance_game)
+		if [ $# -ne 2 ]; then
+			_pp_no "performance_game needs <key> on|off"
+		elif ! pp_is_game_key "$1"; then
+			_pp_no "performance_game key $1 is not 16 hex digits"
+		elif [ "$2" != on ] && [ "$2" != off ]; then
+			_pp_no "performance_game needs <key> on|off"
+		fi
+		;;
 	idle)
 		if [ $# -ne 1 ] || [ "${1#after=}" = "$1" ] || ! pp_is_uint "${1#after=}"; then
 			_pp_no "idle needs after=<seconds>"
@@ -539,7 +570,7 @@ _pp_cb_entry() {
 	limit | profile)
 		[ "$_PP_PASS" = 1 ] || return 0
 		;;
-	class | core | game | battery | charge | overclock | overclock_game | idle | enabled)
+	class | core | game | battery | charge | overclock | overclock_game | performance | performance_system | performance_game | idle | enabled)
 		[ "$_PP_PASS" = 2 ] || return 0
 		;;
 	*)
@@ -553,14 +584,14 @@ _pp_cb_entry() {
 		;;
 	esac
 	case $_pe_kind in
-	profile | class | core | game | overclock_game) _pe_key="$_pe_kind ${2:-}" ;;
+	profile | class | core | game | overclock_game | performance_system | performance_game) _pe_key="$_pe_kind ${2:-}" ;;
 	*) _pe_key=$_pe_kind ;;
 	esac
 	case "$_PP_SEEN" in
 	*"|$_pe_key|"*) return 0 ;; # taken by the card entry already
 	esac
 	case $_pe_kind in
-	profile | class | core | game | overclock_game) _pe_name=${2:--} ;;
+	profile | class | core | game | overclock_game | performance_system | performance_game) _pe_name=${2:--} ;;
 	*) _pe_name=- ;;
 	esac
 	_pp_validate "$@"
@@ -628,6 +659,7 @@ pp_state() {
 	echo "console $1"
 	_pp_has "$_ps_recs" enabled || echo "enabled default 1"
 	_pp_has "$_ps_recs" overclock || echo "overclock default off"
+	_pp_has "$_ps_recs" performance || echo "performance default off"
 	echo "cpu_freqs $(pp_table "$_ps_c/scaling_available_frequencies")"
 	echo "cpu_governors $(pp_table "$_ps_c/scaling_available_governors")"
 	echo "cpu_cores $(pp_cpu_count)"

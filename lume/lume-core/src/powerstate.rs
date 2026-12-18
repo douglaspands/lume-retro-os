@@ -96,6 +96,9 @@ pub struct PowerState {
     pub overclock_cpu: Option<u32>,
     /// The GPU point (Hz) the overclock mode unlocks on this console (`overclock_points gpu=`).
     pub overclock_gpu: Option<u64>,
+    /// The global performance mode in force (`performance <origin> on|off`, D9); off when the
+    /// line is missing. The per-system and per-game choices are read from the card file.
+    pub performance: bool,
     pub scenario: String,
     pub current_profile: String,
     pub refused: Vec<Refused>,
@@ -191,6 +194,8 @@ impl PowerState {
                 "charge_pause" => st.charge_pause = rest != "off",
                 // `overclock <origin> on|off`; the last word is the value
                 "overclock" => st.overclock = rest.split_whitespace().last() == Some("on"),
+                // `performance <origin> on|off`, the same shape
+                "performance" => st.performance = rest.split_whitespace().last() == Some("on"),
                 "overclock_points" => {
                     for (k, v) in pairs(rest) {
                         match k.as_str() {
@@ -356,6 +361,17 @@ mod tests {
         let s = PowerState::parse("overclock image off\noverclock_points cpu=1344000 future=1\n");
         assert!(!s.overclock);
         assert_eq!((s.overclock_cpu, s.overclock_gpu), (Some(1344000), None));
+    }
+
+    #[test]
+    fn performance_line() {
+        assert!(!PowerState::parse(SAMPLE).performance);
+        assert!(!PowerState::parse("performance default off\n").performance);
+        assert!(!PowerState::parse("performance image off\n").performance);
+        assert!(PowerState::parse("performance card on\n").performance);
+        // the per-item lines are not the global one
+        let s = PowerState::parse("performance image off\nperformance_system card psp on\n");
+        assert!(!s.performance);
     }
 
     #[test]

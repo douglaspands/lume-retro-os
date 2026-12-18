@@ -31,6 +31,15 @@ pub enum Setting {
     /// `power::game_key` of the ROM. `Some` writes or replaces the line, `None` REMOVES it
     /// (the "Default" choice: the game follows the global `overclock`).
     GameOverclock { key: String, on: Option<bool> },
+    /// The `performance on|off` line (the performance mode, overclock-and-factory-settings D9):
+    /// on, a game runs on the `performance` governor at the top allowed clock.
+    Performance(bool),
+    /// The `performance_system <system> on|off` line (D9): the mode of one system of the list.
+    /// `Some` writes or replaces the line, `None` REMOVES it (the "Default" choice).
+    SystemPerformance { system: String, on: Option<bool> },
+    /// The `performance_game <key> on|off` line (D9): `key` is `power::game_key` of the ROM,
+    /// never its name. `None` removes the line, like `GameOverclock`.
+    GamePerformance { key: String, on: Option<bool> },
     Idle { after: u32 },
     Enabled(bool),
 }
@@ -63,6 +72,9 @@ impl Setting {
             Setting::Charge { .. } => "charge".into(),
             Setting::Overclock(_) => "overclock".into(),
             Setting::GameOverclock { key, .. } => format!("overclock_game {key}"),
+            Setting::Performance(_) => "performance".into(),
+            Setting::SystemPerformance { system, .. } => format!("performance_system {system}"),
+            Setting::GamePerformance { key, .. } => format!("performance_game {key}"),
             Setting::Idle { .. } => "idle".into(),
             Setting::Enabled(_) => "enabled".into(),
         }
@@ -83,6 +95,11 @@ impl Setting {
             Setting::Battery { .. } | Setting::Shutdown(_) | Setting::Charge { .. } => Self::merge(self, &[]),
             Setting::Overclock(on) => format!("overclock {}", onoff(*on)),
             Setting::GameOverclock { key, on } => format!("overclock_game {key} {}", onoff(on.unwrap_or(false))),
+            Setting::Performance(on) => format!("performance {}", onoff(*on)),
+            Setting::SystemPerformance { system, on } => {
+                format!("performance_system {system} {}", onoff(on.unwrap_or(false)))
+            }
+            Setting::GamePerformance { key, on } => format!("performance_game {key} {}", onoff(on.unwrap_or(false))),
             Setting::Idle { after } => format!("idle after={after}"),
             Setting::Enabled(on) => format!("enabled {}", if *on { 1 } else { 0 }),
         }
@@ -111,6 +128,26 @@ impl Setting {
 
     /// The line of a keyed-line setting on top of the `key=value` words of the old line: the
     /// keys the setting writes are replaced in place or appended, every other word stays.
+    /// The per-item `on|off` lines whose `None` removes them ("Default"), with their item: one
+    /// line per item, the first valid one wins in the shell.
+    fn item_choice(&self) -> Option<(&str, Option<bool>)> {
+        match self {
+            Setting::GameOverclock { key, on } | Setting::GamePerformance { key, on } => Some((key, *on)),
+            Setting::SystemPerformance { system, on } => Some((system, *on)),
+            _ => None,
+        }
+    }
+
+    /// Whether the item word is well formed: a game key for the game lines, one token for a
+    /// system.
+    fn item_ok(&self) -> bool {
+        match self {
+            Setting::GameOverclock { key, .. } | Setting::GamePerformance { key, .. } => crate::power::is_game_key(key),
+            Setting::SystemPerformance { system, .. } => token_ok(system),
+            _ => true,
+        }
+    }
+
     fn merge(&self, old: &[&str]) -> String {
         let (kind, ups) = self.updates().expect("keyed-line setting");
         let mut words: Vec<String> = old.iter().map(|w| w.to_string()).collect();
@@ -264,13 +301,15 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
             Some(l) if !(50..=100).contains(l) => Err(ConfError::OutOfState(format!("charge limit={l}"))),
             _ => Ok(()),
         },
-        Setting::GameOverclock { key, .. } => {
-            if !crate::power::is_game_key(key) {
-                return Err(ConfError::BadToken(key.clone()));
+        Setting::GameOverclock { .. } | Setting::SystemPerformance { .. } | Setting::GamePerformance { .. } => {
+            match setting.item_choice() {
+                Some((item, _)) if !setting.item_ok() => Err(ConfError::BadToken(item.to_string())),
+                _ => Ok(()),
             }
+        }
+        Setting::Shutdown(_) | Setting::Overclock(_) | Setting::Performance(_) | Setting::Idle { .. } | Setting::Enabled(_) => {
             Ok(())
         }
-        Setting::Shutdown(_) | Setting::Overclock(_) | Setting::Idle { .. } | Setting::Enabled(_) => Ok(()),
     }
 }
 
@@ -351,9 +390,9 @@ impl PowerConf {
         }
     }
 
-    /// The `overclock on|off` line (the last one wins, exactly `on` or `off`, like the shell).
-    pub fn overclock(&self) -> Option<bool> {
-        let line = self.lines.iter().rev().find(|l| Self::line_key(l).as_deref() == Some("overclock"))?;
+    /// A global `<kind> on|off` line (the last one wins, exactly `on` or `off`, like the shell).
+    fn global_switch(&self, kind: &str) -> Option<bool> {
+        let line = self.lines.iter().rev().find(|l| Self::line_key(l).as_deref() == Some(kind))?;
         let code = line.split('#').next().unwrap_or("");
         let mut w = code.split_whitespace().skip(1);
         let v = w.next()?;
@@ -367,14 +406,11 @@ impl PowerConf {
         }
     }
 
-    /// The choice of one game (`overclock_game <key> on|off`): `Some(true|false)` for a valid
-    /// line, `None` for "Default" (no line, or only invalid ones). Like the shell validator, the
-    /// first valid line of the key wins (`set` never leaves two).
-    pub fn game_overclock(&self, key: &str) -> Option<bool> {
-        if !crate::power::is_game_key(key) {
-            return None;
-        }
-        let want = format!("overclock_game {key}");
+    /// The choice of one item (`<kind> <item> on|off`): `Some(true|false)` for a valid line,
+    /// `None` for "Default" (no line, or only invalid ones). Like the shell validator, the first
+    /// valid line of the item wins (`set` never leaves two).
+    fn item_switch(&self, kind: &str, item: &str) -> Option<bool> {
+        let want = format!("{kind} {item}");
         self.lines.iter().filter(|l| Self::line_key(l).as_deref() == Some(want.as_str())).find_map(|l| {
             let code = l.split('#').next().unwrap_or("");
             let w: Vec<&str> = code.split_whitespace().collect();
@@ -386,6 +422,42 @@ impl PowerConf {
         })
     }
 
+    /// The `overclock on|off` line.
+    pub fn overclock(&self) -> Option<bool> {
+        self.global_switch("overclock")
+    }
+
+    /// The overclock choice of one game (`overclock_game <key> on|off`), `None` for "Default".
+    pub fn game_overclock(&self, key: &str) -> Option<bool> {
+        if !crate::power::is_game_key(key) {
+            return None;
+        }
+        self.item_switch("overclock_game", key)
+    }
+
+    /// The `performance on|off` line (the performance mode, D9).
+    pub fn performance(&self) -> Option<bool> {
+        self.global_switch("performance")
+    }
+
+    /// The performance choice of one system (`performance_system <system> on|off`), `None` for
+    /// "Default".
+    pub fn system_performance(&self, system: &str) -> Option<bool> {
+        if !token_ok(system) {
+            return None;
+        }
+        self.item_switch("performance_system", system)
+    }
+
+    /// The performance choice of one game (`performance_game <key> on|off`), `None` for
+    /// "Default".
+    pub fn game_performance(&self, key: &str) -> Option<bool> {
+        if !crate::power::is_game_key(key) {
+            return None;
+        }
+        self.item_switch("performance_game", key)
+    }
+
     /// Key of a raw line (`profile x`, `class x`, `battery`...), `None` for comments, blanks
     /// and anything that is not a setting line.
     fn line_key(line: &str) -> Option<String> {
@@ -393,8 +465,10 @@ impl PowerConf {
         let mut w = code.split_whitespace();
         let kind = w.next()?;
         match kind {
-            "profile" | "class" | "core" | "game" | "overclock_game" => Some(format!("{kind} {}", w.next()?)),
-            "battery" | "charge" | "overclock" | "idle" | "enabled" => Some(kind.to_string()),
+            "profile" | "class" | "core" | "game" | "overclock_game" | "performance_system" | "performance_game" => {
+                Some(format!("{kind} {}", w.next()?))
+            }
+            "battery" | "charge" | "overclock" | "performance" | "idle" | "enabled" => Some(kind.to_string()),
             _ => None,
         }
     }
@@ -402,11 +476,11 @@ impl PowerConf {
     /// Validates, then replaces the line with the same key (keeping its trailing comment) or
     /// appends a new line at the end. Nothing changes on error.
     pub fn set(&mut self, setting: &Setting, state: Option<&PowerState>) -> Result<(), ConfError> {
-        if let Setting::GameOverclock { key: gk, on: None } = setting {
-            // "Default": the game's lines go away (all of them, so the global one applies again);
-            // needs no published state, only a well-formed key. Everything else stays.
-            if !crate::power::is_game_key(gk) {
-                return Err(ConfError::BadToken(gk.clone()));
+        if let Some((item, None)) = setting.item_choice() {
+            // "Default": the item's lines go away (all of them, so the wider choice applies
+            // again); needs no published state, only a well-formed item. Everything else stays.
+            if !setting.item_ok() {
+                return Err(ConfError::BadToken(item.to_string()));
             }
             let key = setting.key();
             self.lines.retain(|l| Self::line_key(l).as_deref() != Some(key.as_str()));
@@ -414,8 +488,8 @@ impl PowerConf {
         }
         validate(setting, state.ok_or(ConfError::NoState)?)?;
         let key = setting.key();
-        if let Setting::GameOverclock { .. } = setting {
-            // one line per game: drop the repeated ones after the first (the shell takes the first)
+        if setting.item_choice().is_some() {
+            // one line per item: drop the repeated ones after the first (the shell takes the first)
             let mut seen = false;
             self.lines.retain(|l| {
                 if Self::line_key(l).as_deref() != Some(key.as_str()) {
@@ -831,6 +905,62 @@ mod tests {
         let c = PowerConf::parse("overclock_game 0123456789abcdef maybe\noverclock_game 0123456789abcdef on\n");
         assert_eq!(c.game_overclock("0123456789abcdef"), Some(true));
         assert_eq!(c.game_overclock("not-a-key"), None);
+    }
+
+    #[test]
+    fn performance_lines_are_written_replaced_and_removed_keeping_the_rest() {
+        const A: &str = "0123456789abcdef";
+        let mut c = PowerConf::parse(CARD);
+        assert_eq!((c.performance(), c.system_performance("psp"), c.game_performance(A)), (None, None, None));
+        c.set(&Setting::Performance(true), Some(&st())).unwrap();
+        c.set(&Setting::SystemPerformance { system: "psp".into(), on: Some(true) }, Some(&st())).unwrap();
+        c.set(&Setting::GamePerformance { key: A.into(), on: Some(false) }, Some(&st())).unwrap();
+        assert_eq!(
+            c.to_text(),
+            format!("{CARD}performance on\nperformance_system psp on\nperformance_game {A} off\n")
+        );
+        assert_eq!((c.performance(), c.system_performance("psp"), c.game_performance(A)), (Some(true), Some(true), Some(false)));
+        assert_eq!(c.system_performance("n64"), None);
+        // the overclock lines are other lines: same item, nothing shared
+        c.set(&go(A, Some(true)), Some(&st())).unwrap();
+        assert_eq!((c.game_overclock(A), c.game_performance(A)), (Some(true), Some(false)));
+        // replaced in place, keeping the trailing comment
+        let mut d = PowerConf::parse("# mine\nperformance_system psp off # hot\nperformance off\n");
+        d.set(&Setting::SystemPerformance { system: "psp".into(), on: Some(true) }, Some(&st())).unwrap();
+        d.set(&Setting::Performance(true), Some(&st())).unwrap();
+        assert_eq!(d.to_text(), "# mine\nperformance_system psp on # hot\nperformance on\n");
+        // Default removes only that item's lines, without the published state
+        c.set(&Setting::SystemPerformance { system: "psp".into(), on: None }, None).unwrap();
+        c.set(&Setting::GamePerformance { key: A.into(), on: None }, None).unwrap();
+        assert_eq!(c.to_text(), format!("{CARD}performance on\noverclock_game {A} on\n"));
+        // the global line and an on/off needs the state like every setting
+        assert_eq!(c.set(&Setting::Performance(false), None), Err(ConfError::NoState));
+        // invalid lines read as Default (or unset for the global one)
+        for t in ["performance yes\n", "performance\n", "performance on off\n"] {
+            assert_eq!(PowerConf::parse(t).performance(), None, "{t}");
+        }
+        for t in ["performance_system psp ON\n", "performance_system psp\n", "performance_system psp on x\n"] {
+            assert_eq!(PowerConf::parse(t).system_performance("psp"), None, "{t}");
+        }
+        let dup = PowerConf::parse("performance_game 0123456789abcdef maybe\nperformance_game 0123456789abcdef on\n");
+        assert_eq!(dup.game_performance(A), Some(true));
+    }
+
+    #[test]
+    fn performance_refuses_a_bad_key_or_system() {
+        let mut c = PowerConf::parse(CARD);
+        for k in ["", "short", "0123456789ABCDEF", "my game name"] {
+            let s = Setting::GamePerformance { key: k.into(), on: Some(true) };
+            assert_eq!(c.set(&s, Some(&st())), Err(ConfError::BadToken(k.into())), "{k}");
+            let s = Setting::GamePerformance { key: k.into(), on: None };
+            assert_eq!(c.set(&s, None), Err(ConfError::BadToken(k.into())), "{k}");
+        }
+        for s in ["", "two words", "a=b", "x#y"] {
+            let set = Setting::SystemPerformance { system: s.into(), on: Some(true) };
+            assert_eq!(c.set(&set, Some(&st())), Err(ConfError::BadToken(s.into())), "{s}");
+        }
+        assert_eq!(c.to_text(), CARD);
+        assert_eq!(c.game_performance("not-a-key"), None);
     }
 
     #[test]

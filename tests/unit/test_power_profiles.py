@@ -365,6 +365,85 @@ def test_overclock_in_the_state_defaults_to_off(tmp_path):
     assert "overclock card on" in got and "overclock default off" not in got
 
 
+def test_performance_lines_are_checked(tmp_path):
+    """overclock-and-factory-settings 8.2 (D9): `performance on|off`, `performance_system
+    <system> on|off` and `performance_game <key> on|off`."""
+    sys = make_sysfs(tmp_path / "sys")
+    img = write(tmp_path / "x.conf", "profile boot governor=performance\nperformance off\n")
+    for card, rec in (("performance on\n", "performance card on"),
+                      ("performance off # cool\n", "performance card off"),
+                      ("performance_system psp on\n", "performance_system card psp on"),
+                      ("performance_system n64 off\n", "performance_system card n64 off"),
+                      (f"performance_game {GK1} on\n", f"performance_game card {GK1} on"),
+                      (f"performance_game {GK1} off\n", f"performance_game card {GK1} off")):
+        c = write(tmp_path / "power.conf", card)
+        rc, out, _ = run(sys, f'pp_load "{img}" "{c}"')
+        assert rc == 0 and rec in lines(out), (card, lines(out))
+    for card, kind, why in (("performance\n", "performance", "performance needs on|off"),
+                            ("performance yes\n", "performance", "performance needs on|off"),
+                            ("performance ON\n", "performance", "performance needs on|off"),
+                            ("performance on off\n", "performance", "performance needs on|off"),
+                            ("performance_system psp\n", "performance_system", "performance_system needs <system> on|off"),
+                            ("performance_system psp ON\n", "performance_system", "performance_system needs <system> on|off"),
+                            ("performance_system on\n", "performance_system", "performance_system needs <system> on|off"),
+                            ("performance_system a=b on\n", "performance_system", "performance_system a=b is not a system name"),
+                            (f"performance_game {GK1}\n", "performance_game", "performance_game needs <key> on|off"),
+                            (f"performance_game {GK1} yes\n", "performance_game", "performance_game needs <key> on|off"),
+                            ("performance_game my-game on\n", "performance_game", "performance_game key my-game is not 16 hex digits"),
+                            ("performance_game 0123456789ABCDEF on\n", "performance_game", "performance_game key 0123456789ABCDEF is not 16 hex digits")):
+        c = write(tmp_path / "power.conf", card)
+        rc, out, _ = run(sys, f'pp_load "{img}" "{c}"')
+        got = lines(out)
+        assert rc == 1, card
+        assert any(l.startswith(f"refused card {kind} ") and l.endswith(why) for l in got), (card, got)
+        assert not any(l.startswith(f"{kind} card ") for l in got), (card, got)
+        # the image's global line stays in force
+        assert "performance image off" in got, (card, got)
+    # the image file is validated the same way
+    bad = write(tmp_path / "bad.conf", "profile boot governor=performance\nperformance maybe\n")
+    rc, out, _ = run(sys, f'pp_load "{bad}"')
+    assert rc == 1 and "refused image performance - performance needs on|off" in lines(out)
+
+
+def test_performance_lines_are_per_item_and_the_card_wins(tmp_path):
+    sys = make_sysfs(tmp_path / "sys")
+    img = write(tmp_path / "x.conf",
+                "profile boot governor=performance\nperformance off\nperformance_system psp off\n"
+                f"performance_system n64 on\nperformance_game {GK1} off\n")
+    card = write(tmp_path / "power.conf",
+                 f"performance on\nperformance_system psp on\nperformance_system psp off\nperformance_game {GK1} on\n")
+    rc, out, _ = run(sys, f'pp_load "{img}" "{card}"')
+    got = lines(out)
+    assert rc == 0, got
+    # card over image per item; the first line of an item wins inside a file; other items stay
+    assert "performance card on" in got and "performance image off" not in got
+    assert "performance_system card psp on" in got
+    assert "performance_system card psp off" not in got and "performance_system image psp off" not in got
+    assert "performance_system image n64 on" in got
+    assert f"performance_game card {GK1} on" in got and f"performance_game image {GK1} off" not in got
+    # a refused card line leaves the image line of the same item in force
+    bad = write(tmp_path / "bad.conf", "performance_system psp maybe\n")
+    rc, out, _ = run(sys, f'pp_load "{img}" "{bad}"')
+    assert rc == 1 and "performance_system image psp off" in lines(out)
+
+
+def test_performance_in_the_state_defaults_to_off(tmp_path):
+    sys = make_sysfs(tmp_path / "sys")
+    img = write(tmp_path / "ga36.conf", VALID)
+    rc, out, _ = run(sys, f'pp_state ga36 "{img}"')
+    assert rc == 0 and "performance default off" in lines(out)
+    card = write(tmp_path / "power.conf", "performance on\nperformance_system psp off\n")
+    rc, out, _ = run(sys, f'pp_state ga36 "{img}" "{card}"')
+    got = lines(out)
+    assert "performance card on" in got and "performance default off" not in got
+    assert "performance_system card psp off" in got
+    # the image files of both consoles bring `performance off`
+    for console in ("ga36", "r36s"):
+        conf = REPO_ROOT / "aports/lume-power/files/usr/share/lume/power" / f"{console}.conf"
+        rc, out, _ = run(sys, f'pp_state {console} "{conf}"')
+        assert "performance image off" in lines(out), console
+
+
 def test_overclock_ceilings_are_points_of_the_table(tmp_path):
     """overclock-and-factory-settings 2.4: max_oc and gpu_max_oc, checked like max and gpu_max."""
     sys = make_sysfs(tmp_path / "sys", freqs=GA36_FREQS + " 1200000 1344000",

@@ -256,8 +256,19 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
   - o lugar da escolha por sistema (proposta: uma lista dos sistemas dentro da linha da Energia, cada um com Padrão, Ligado e Desligado).
 
   Textos en, pt e es, nos 4 temas. Verificação: a régua a 640x480 sem corte e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
-- [ ] 8.2 Formato: `performance on|off`, `performance_system <sistema> on|off` e `performance_game <chave> on|off` no `power.conf` (parser e validador do `power-profiles.sh`, `lume-core::powerconf` com o `PowerConf::set`), publicados no `power.state`. "Padrão" é a ausência da linha, e a imagem traz `performance off`. Verificação: testes de shell do parser (aceito, recusado, a carta vence a imagem) e do `powerconf` em Rust, e o formato no `docs/LOGS.md`.
-- [ ] 8.3 `lume-power`: no cenário jogo, resolve o desempenho pela ordem jogo, sistema e global. Ligado, o perfil vira o governor `performance` com o mínimo e o máximo no topo permitido (mainline, ou o ponto de overclock quando o overclock vale para o jogo), sem o `lume-powerctl` e sem piso de GPU. A linha de log diz `performance game|system|global on|off`. Verificação: testes de shell com um `/sys` falso (cada nível, a ordem, o overclock junto, a volta ao menu) e a suíte inteira de energia.
+- [x] 8.2 Formato: `performance on|off`, `performance_system <sistema> on|off` e `performance_game <chave> on|off` no `power.conf` (parser e validador do `power-profiles.sh`, `lume-core::powerconf` com o `PowerConf::set`), publicados no `power.state`. "Padrão" é a ausência da linha, e a imagem traz `performance off`. Verificação: testes de shell do parser (aceito, recusado, a carta vence a imagem) e do `powerconf` em Rust, e o formato no `docs/LOGS.md`.
+  - 2026-12-18, feita por opus na sessão principal, sem subagente.
+    - **Parser:** o `power-profiles.sh` valida as três linhas por item e publica `performance default off` sem a linha.
+    - **Imagem:** `ga36.conf` e `r36s.conf` trazem `performance off`.
+    - **Rust:** o `PowerConf` ganhou `Setting::Performance`, `SystemPerformance` e `GamePerformance` ("Padrão" apaga a linha) e os leitores; o `PowerState` lê a global.
+    - **Testes:** 3 testes novos do parser e 3 em Rust.
+    - **Docs:** o formato e o `power.state` no `docs/LOGS.md`.
+- [x] 8.3 `lume-power`: no cenário jogo, resolve o desempenho pela ordem jogo, sistema e global. Ligado, o perfil vira o governor `performance` com o mínimo e o máximo no topo permitido (mainline, ou o ponto de overclock quando o overclock vale para o jogo), sem o `lume-powerctl` e sem piso de GPU. A linha de log diz `performance game|system|global on|off`. Verificação: testes de shell com um `/sys` falso (cada nível, a ordem, o overclock junto, a volta ao menu) e a suíte inteira de energia.
+  - 2026-12-18:
+    - **Resolução:** o `pw_resolve` resolve a escolha só no jogo, fora do modo manual e com os perfis ligados.
+    - **Aplicação:** o `pw_apply` põe o governor `performance` e `min` = `max` no topo da tabela. O `pw_cut` corta esse topo ao teto mainline sem o overclock, sem o evento "needs overclock mode". Saem o controlador e os parâmetros do governor, e a GPU fica no degrau mais baixo.
+    - **Log:** o evento termina com `(performance <origem> on|off)`.
+    - **Testes:** 5 testes novos do serviço: global, desligado com o controlador, a ordem jogo > sistema > global, o overclock junto (1344 MHz e 1200 MHz pela linha do jogo) e o `reload` valendo no próximo jogo. A suíte de energia passou inteira, com 127 testes.
 - [ ] 8.4 `lume-ui`: as linhas da 8.1 como no protótipo aprovado, gravando pelo `PowerConf::set` e mandando `reload`, sem confirmação. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas.
 - [ ] 8.5 Builds dos dois consoles (`lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o `push`, sob a proteção de calor. Verificação: os dois bootando, e o `power.state` com `performance off`.
 - [ ] 8.6 Prova nos dois consoles, com o usuário:

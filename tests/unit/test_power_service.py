@@ -1275,7 +1275,10 @@ def test_ga36_conf_initial_values():
         ["profile", "heavy", "governor=performance", "gpu_max_oc=520000000"],
         ["class", "psp", "heavy"],
         ["class", "n64", "heavy"],
+        # the performance mode (overclock-and-factory-settings D9): off from the factory
+        ["performance", "off"],
     ]
+    assert ["performance", "off"] in entries
 
 
 def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_path, services):
@@ -1960,6 +1963,118 @@ def test_a_game_line_by_reload_counts_from_the_next_game(tmp_path, services):
     s.send(f"game nes fceumm {KEY_A}")
     s.wait_event("profile: game -> game (overclock game off)")
     assert mx() == "1200000"
+
+
+# --- performance mode (overclock-and-factory-settings 8.3, D9) -------------------------------------
+
+GA36_GPU = "class/devfreq/1c40000.gpu"
+
+
+def perf_service(tmp_path, services, card):
+    s = services(tmp_path, conf=GA36_CONF.read_text(), card=card)
+    oc_tables(s)
+    prio_setup(s)
+    args = fake_controller(s)
+    s.start()
+    return s, args
+
+
+def perf_clocks(s):
+    """(governor, min, max) of the CPU and the GPU floor."""
+    return (s.sysfs(f"{CF}/scaling_governor"), s.sysfs(f"{CF}/scaling_min_freq"),
+            s.sysfs(f"{CF}/scaling_max_freq"))
+
+
+def gpu_lowest(s):
+    return min(int(f) for f in s.sysfs(f"{GA36_GPU}/available_frequencies").split())
+
+
+def test_performance_global_pins_the_game_at_the_mainline_top_without_the_controller(tmp_path, services):
+    s, args = perf_service(tmp_path, services, "performance on\n")
+    assert "performance card on" in s.state()
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    assert not any("(performance" in e for e in s.events())     # no word outside a game
+    assert s.sysfs(f"{CF}/scaling_governor") == "schedutil"
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock global off) (performance global on)")
+    # the top of the table cut to the mainline top (the overclock mode is off)
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    assert int(s.sysfs(f"{GA36_GPU}/min_freq")) == gpu_lowest(s)
+    assert lines_of(args) == []                                  # no controller in the mode
+    # back to the launcher: its own profile again
+    s.send("end")
+    s.wait_event("profile: menu -> menu", count=2)
+    gov, mn, mx = perf_clocks(s)
+    assert gov == "schedutil" and mx == "1200000" and mn != "1200000"
+    assert not any(CUT in e or "FAIL" in e for e in s.events()), s.events()
+
+
+def test_performance_off_keeps_the_profile_and_its_controller(tmp_path, services):
+    s, args = perf_service(tmp_path, services, "")
+    assert "performance image off" in s.state()
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock global off) (performance global off)")
+    s.wait(lambda: lines_of(args) != [], "controller started")
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"
+
+
+def test_performance_game_wins_over_system_which_wins_over_global(tmp_path, services):
+    s, _ = perf_service(tmp_path, services,
+                        f"performance off\nperformance_system psp on\nperformance_game {KEY_A} off\n")
+    # the game line off wins over the system line on
+    s.send(f"game psp ppsspp {KEY_A}")
+    s.wait_event("(performance game off)")
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"
+    # another psp game: the system line
+    s.send(f"game psp ppsspp {KEY_B}")
+    s.wait_event("(performance system on)")
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    # another system: the global line
+    s.send(f"game nes fceumm {KEY_B}")
+    s.wait_event("(performance global off)")
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"
+    # a game line on wins over the global off without a system line
+    s.card.write_text(f"performance off\nperformance_game {KEY_B} on\n")
+    s.send("reload")
+    s.wait(lambda: any(f"performance_game card {KEY_B} on" in l for l in s.state()), "game line read")
+    s.send(f"game nes fceumm {KEY_B}")
+    s.wait_event("(performance game on)")
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+
+
+def test_performance_with_the_overclock_mode_goes_to_the_overclock_point(tmp_path, services):
+    s, args = perf_service(tmp_path, services, "overclock on\nperformance on\n")
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock global on) (performance global on)")
+    assert perf_clocks(s) == ("performance", "1344000", "1344000")
+    assert lines_of(args) == []
+    # a game with the overclock off by its line: the mainline top
+    s.card.write_text(f"overclock on\nperformance on\noverclock_game {KEY_B} off\n")
+    s.send("reload")
+    s.wait(lambda: any(f"overclock_game card {KEY_B} off" in l for l in s.state()), "game line read")
+    s.send(f"game nes fceumm {KEY_B}")
+    s.wait_event("(overclock game off) (performance global on)")
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"      # the launcher never gets it
+    assert not any(CUT in e or "FAIL" in e for e in s.events()), s.events()
+
+
+def test_performance_by_reload_counts_from_the_next_game(tmp_path, services):
+    s, _ = perf_service(tmp_path, services, "")
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("(performance global off)")
+    s.card.write_text("performance on\n")
+    s.send("reload")
+    s.wait(lambda: "performance card on" in s.state(), "mode on")
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"   # the running game keeps its profile
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("(performance global on)")
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
 
 
 def test_r36s_gpu_ceiling_at_520_in_a_game_with_the_mode_never_as_a_floor(tmp_path, services):
