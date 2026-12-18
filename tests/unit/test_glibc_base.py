@@ -355,7 +355,19 @@ def test_every_option_exists_upstream(rel, options):
     known = gb.cmake_option_names(text)
     ours = {o.removeprefix("-D").split("=")[0] for o in options}
     ours -= {"CMAKE_DISABLE_FIND_PACKAGE_SDL3", "SDL3_INCLUDE_DIRS"}   # cmake/find_path
+    ours -= set(gb.SDL3_PLAIN_VARIABLES)    # read without option(); checked below
     assert ours - known == set()
+
+
+def test_sdl3_plain_variables_are_read_upstream():
+    """Each plain variable of SDL3_OPTIONS is read by the file that names it (a typo would
+    be ignored by cmake and the configure would stop without X11 or Wayland)."""
+    for name, member in gb.SDL3_PLAIN_VARIABLES.items():
+        assert f"-D{name}=ON" in gb.SDL3_OPTIONS
+        text = _distfile_text(gb.SDL3, member)
+        if text is None:
+            pytest.skip(f"{gb.SDL3.tarball} not in the distfiles")
+        assert f"if(NOT {name})" in text
 
 
 def test_compat_dlopens_the_soname_the_base_caches():

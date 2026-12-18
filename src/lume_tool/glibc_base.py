@@ -230,7 +230,15 @@ SDL3_OPTIONS = (
     "-DSDL_DBUS=OFF", "-DSDL_IBUS=OFF", "-DSDL_LIBURING=OFF",
     # input: evdev devices found through libudev (dlopened; eudev runs on the console)
     "-DSDL_LIBUDEV=ON", "-DSDL_HIDAPI_LIBUSB=OFF",
+    # no X11 nor Wayland on purpose (KMSDRM only): SDL3's configure refuses that unless told
+    # so (cmake/macros.cmake, README-cmake.md "fails to build without X11 or Wayland"); a
+    # plain cache variable, not an option(), so the upstream check reads macros.cmake for it
+    "-DSDL_UNIX_CONSOLE_BUILD=ON",
 )
+
+# Variables of SDL3_OPTIONS that SDL3 reads without declaring them as options (cmake ignores
+# an unknown -D silently, so each one is checked in the file that reads it).
+SDL3_PLAIN_VARIABLES = {"SDL_UNIX_CONSOLE_BUILD": "cmake/macros.cmake"}
 
 # sdl2-compat 2.32.68 (its CMakeLists.txt): only the headers of SDL3 at build time (SDL3 is
 # dlopened at run time as libSDL3.so.0), taken from the SDL3 just built; X11 is on by default
