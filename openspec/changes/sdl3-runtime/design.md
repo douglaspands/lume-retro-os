@@ -35,8 +35,8 @@ O motivo está na proposta. O estado de hoje, que molda a solução:
 **Objetivos:**
 - Uma versão de SDL3 e uma de `sdl2-compat` no sistema inteiro, com cada passo reversível por build.
 - A medida do estado de hoje (imagem SDL2 e ports pelo glibc nativo) feita **antes** de qualquer troca, para os A/B terem base.
-- Uma prova final clara, por console, entre o musl, o `gcompat` e o glibc nativo.
-- Uma avaliação completa, por app e por port, de cada degrau das escadas do D10.
+- Uma prova clara entre o `gcompat` e o glibc nativo. Ela foi feita no GA36, e a decisão do usuário fechou o assunto: os jogos ficam sempre no glibc (D6).
+- Uma avaliação completa, por app, da escada de SDL do D10, e o A/B da base glibc no SDL3.
 
 **Não objetivos:**
 - Portar código de terceiros para a API do SDL3: patches do PPSSPP 1.20.4, do LÖVE ou dos ports. O `gptokeyb` é cliente do `lume-input` e não usa SDL. O nosso `lume-ui` é a exceção (D1).
@@ -100,6 +100,8 @@ Fora da lista, só em testes: o `SDL_VIDEO_DOUBLE_BUFFER` (runner de teste `test
 
 ### D6. Prova final: musl, `gcompat` e glibc nativo (decisões do usuário, 2026-12-17)
 
+> **Fechada pelo usuário em 2026-12-17: "para games é para sempre usar o glibc".** No GA36, o port 1 abriu pelo nativo (55,1 quadros/s, 63,9% de CPU). Pelo `gcompat` 1.1.0 ele não abriu: `Error relocating Apotris.armhf: fcntl64: symbol not found`, o único símbolo ausente que o musl listou. O usuário aceitou a perda. Os ports e jogos glibc ficam na base glibc nativa nos dois consoles, e a escada de C (musl, `gcompat`, glibc) deixa de existir. A D7 não se aplica. A D8 vale para os dois consoles. O desvio de teste da 3.1 sai (5.4). O texto abaixo fica como registro da prova.
+
 A comparação é dos sistemas que poderiam ficar contra o que existe hoje. A escada de C do D10 vai do musl ao glibc nativo:
 
 | | musl (M) | `gcompat` (B) | Nativo (A) |
@@ -137,6 +139,8 @@ O degrau M só existe para o port com fonte aberto. O binário musl é posto no 
 
 ### D7. Troca para o `gcompat` nos consoles em que ele não perder
 
+> **Não se aplica** (D6, decisão do usuário de 2026-12-17). Fica como registro do desenho considerado.
+
 O desenho final depende do que a prova mostrar, e a 4.1 o fecha antes do código. O ponto de partida:
 
 - **Imagem:** o `gcompat`, mais as bibliotecas musl que a base Debian supria e a imagem ainda não tem (`libbz2`, `libgomp`, `glib` e outras que a prova pedir), entram no slot `runtime`. Com o `gcompat`, o `/lib/ld-linux-<arch>` passa a existir na imagem.
@@ -149,7 +153,9 @@ O desenho final depende do que a prova mostrar, e a 4.1 o fecha antes do código
 - **Port que ganhou no musl:** a 4.1 decide como ele é entregue. As opções são um pacote nosso, o binário instalado na pasta do port ou um runner. O port que fica no `gcompat` ou no nativo segue o desenho acima.
 - **Volta:** `git revert` dos commits da troca e um novo build. O slot `glibc` é refeito pelo `glibc_base.py`, que continua no repositório enquanto um console o usar.
 
-### D8. Base glibc no SDL3, só no console em que o `gcompat` perder
+### D8. Base glibc no SDL3, nos dois consoles
+
+Com a D6 fechada, a base glibc fica nos dois consoles e passa ao SDL3, como o resto do sistema ("migrar para o SDL3", decisão do usuário).
 
 - O `SDL2_OPTIONS` vira `SDL3_OPTIONS`, com o mesmo desenho: KMSDRM, GLES, ALSA e udev por `dlopen`, Vulkan só no arm64, sem X11, Wayland, Pulse, PipeWire, D-Bus ou IBus. Os nomes das opções são conferidos no `CMakeLists.txt` do 3.4.10, porque o CMake ignora opção desconhecida sem erro.
 - O `sdl2-compat` é compilado contra os headers do SDL3 e carrega a `libSDL3.so.0` por `dlopen`. O `test_lume_glibc.sh` confere que ela está no `ld.so.cache` da base.
@@ -174,16 +180,14 @@ Tudo medido com o clock fixo, para o controlador de energia não mexer no result
 
 ### D10. As escadas e a avaliação completa (pedido do usuário, 2026-12-17)
 
-Cada app e cada port de prova é avaliado degrau por degrau:
-- **SDL**, para todo app SDL da imagem e para os ports: o SDL3 nativo (o upstream tem versão SDL3, ou o nosso `lume-ui` portado), depois o `sdl2-compat`;
-- **C**, para os ports de prova: musl (compilado do fonte, quando ele é aberto), depois o `gcompat`, depois o glibc nativo.
+Cada app é avaliado degrau por degrau na escada de **SDL**: o SDL3 nativo (o upstream tem versão SDL3, ou o nosso `lume-ui` portado), depois o `sdl2-compat`. A escada de **C** dos ports (musl, `gcompat`, glibc) foi retirada pela D6: os ports ficam no glibc nativo, e o SDL deles é o da base (D8).
 
 **Regra de escolha:**
 - vale o primeiro degrau que abre e fica dentro da tolerância do D9 contra o melhor degrau medido;
 - um degrau que não abre fica como "sem compatibilidade", com a causa anotada (símbolo, `time_t`, biblioteca, API);
 - os empates do D9 continuam.
 
-**A tabela completa** (6.1) traz, por console e por app ou port, cada degrau com:
+**A tabela completa** (6.1) traz, por console e por app, mais a base glibc SDL2 × SDL3, cada degrau com:
 - se abre;
 - fps;
 - CPU;
@@ -192,7 +196,7 @@ Cada app e cada port de prova é avaliado degrau por degrau:
 - a conferência do usuário;
 - o degrau escolhido.
 
-Tudo sem nome de jogo. A 2.7 faz o inventário: quem tem versão SDL3 no upstream, quem tem fonte aberto, a versão e a licença.
+Tudo sem nome de jogo. A 2.7 faz o inventário dos apps: quem tem versão SDL3 no upstream, a versão e a licença.
 
 ## Riscos / Trade-offs
 

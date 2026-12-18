@@ -29,26 +29,21 @@ Um nó que não se aplicar é marcado `[x]` com "não se aplica: <console e moti
 | 2.4 | 1.6, 2.1, 2.2, 2.3, 3.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
 | 2.5 | 1.2, 1.5, 2.4 | GA36, USUARIO | PR | — | 5 |
 | 2.6 | 1.1, 1.5, 2.4 | R36S, USUARIO | PR | — | 5 |
-| 3.2 | 1.2, 1.5, 2.4, 3.5 | GA36, USUARIO | PR | — | 8 |
-| 3.3 | 1.1, 1.5, 2.4, 3.5 | R36S, USUARIO | PR | — | 8 |
-| 4.1 | 3.2, 3.3 | — | PR | — | 9 |
-| 5.1 | 3.2, 3.3 | — | AG | opus | 9 |
-| 4.2 | 4.1 | — | AG | opus | 10 |
-| 4.3 | 4.2 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 11 |
-| 5.2 | 5.1 | CPU | PR | — | 11 |
-| 4.4 | 4.3 | GA36, USUARIO | PR | — | 12 |
-| 4.5 | 4.3 | R36S, USUARIO | PR | — | 12 |
-| 5.3 | 5.2 | GA36 ou R36S, USUARIO | PR | — | 12 |
+| 3.2 | — | — | — | — | não se aplica (feita em parte no GA36; recusada pelo usuário) |
+| 3.3, 3.4, 4.1 a 4.5 | — | — | — | — | não se aplicam (decisão do usuário, 2026-12-17: jogos sempre no glibc) |
 | 2.7 | — | — | AG | sonnet | 5 |
 | 2.8 | 2.7 | — | AG | opus | 6 |
 | 2.10 | 2.1, 2.2 | — | AG | opus | 6 |
-| 3.4 | 2.7 | — | AG | opus | 6 |
-| 3.5 | 2.8, 2.10, 3.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 7 |
+| 5.1 | — | — | AG | opus | 6 |
+| 5.4 | 3.1 | — | AG | opus | 6 |
+| 3.5 | 2.8, 2.10 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 7 |
+| 5.2 | 5.1, 5.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 7 |
 | 2.9 | 3.5 | GA36, R36S, USUARIO | PR | — | 8 |
 | 2.11 | 3.5 | GA36, R36S, USUARIO | PR | — | 8 |
-| 6.1 | 2.5, 2.6, 2.9, 2.11, 4.4, 4.5, 5.3 | — | PR | — | 13 |
+| 5.3 | 5.2 | GA36, R36S, USUARIO | PR | — | 8 |
+| 6.1 | 2.5, 2.6, 2.9, 2.11, 5.3 | — | PR | — | 9 |
 
-Modelos aprovados pelo usuário em 2026-12-17. Os nós 2.7 a 2.11, 3.4 e 3.5 entraram mais tarde no mesmo dia, com a revisão do usuário (escadas SDL3 → `sdl2-compat` e musl → `gcompat` → glibc, e o porte do launcher). Os modelos deles são aprovados antes das ondas 5 e 6. A 3.2 e a 3.3 passam para a onda 8, depois dos binários musl.
+Modelos aprovados pelo usuário em 2026-12-17. Mais tarde no mesmo dia, com as revisões do usuário, entraram os nós 2.7 a 2.11 e 3.5 (a escada SDL3 → `sdl2-compat` e o porte do launcher) e o 5.4 (sai o desvio do `gcompat`). A escada de C saiu: jogos sempre no glibc. Os modelos dos nós novos são aprovados antes das ondas 5 e 6.
 - opus:
   - 1.4: conserto da contagem de quadros, talvez no kernel;
   - 2.1: listas de pacotes e slots, o pacote proibido;
@@ -70,19 +65,11 @@ prova     3.1 (desvio gcompat) -------------------------------------------------
                                                                                         |
                                     2.5 (GA36), 2.6 (R36S): A/B da imagem no compat
                                                                                         |
-escadas   2.7 (inventário) -- 2.8 (apps SDL3), 3.4 (ports musl); 2.10 (lume-ui no SDL3) --+
-                                                                                        v
-                                                                              3.5 (builds de teste)
-                                                                                        |
-          2.9 (SDL3 x compat), 2.11 (launcher), 3.2 (GA36), 3.3 (R36S): musl x gcompat x nativo
-                                                                                        |
-                              +------------------ por console --------------------------+
-                              v                                                         v
-      gcompat ganhou: 4.1 (design e delta) -- 4.2 (troca) -- 4.3 (builds) -- 4.4, 4.5 (prova)
-      gcompat perdeu: 5.1 (base SDL3) -- 5.2 (build da base) -- 5.3 (A/B da base)
-                              |                                                         |
-                              +---------------------------> 6.1 (decisões) <------------+
-caminho crítico: 2.7 -> 3.4 -> 3.5 -> 3.3 -> 4.1 -> 4.2 -> 4.3 -> 4.5 -> 6.1
+escada    2.7 (inventário) -- 2.8 (apps SDL3); 2.10 (lume-ui no SDL3) -- 3.5 (builds) -- 2.9, 2.11 --+
+base      5.1 (base glibc no SDL3), 5.4 (sai o desvio gcompat) -- 5.2 (builds da base) -- 5.3 -----+
+                                                                                                 v
+                                                                                         6.1 (decisões)
+caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
 ```
 
 **Ondas:**
@@ -91,20 +78,15 @@ caminho crítico: 2.7 -> 3.4 -> 3.5 -> 3.3 -> 4.1 -> 4.2 -> 4.3 -> 4.5 -> 6.1
 - 3: o kernel 1.6, só se a 1.4 mexer nele;
 - 4: os builds da imagem, 2.4;
 - 5: o A/B da imagem no compat, 2.5 no GA36 e 2.6 no R36S, e o inventário 2.7;
-- 6: o código 2.8, 2.10 e 3.4;
-- 7: os builds de teste 3.5, na fila de CPU;
-- 8: as provas 2.9, 2.11, 3.2 (GA36) e 3.3 (R36S);
-- 9: 4.1 e, se o `gcompat` perder em algum console, 5.1;
-- 10: 4.2;
-- 11: os builds 4.3 e 5.2, na fila de CPU;
-- 12: as provas 4.4, 4.5 e 5.3;
-- 13: 6.1.
+- 6: o código 2.8, 2.10, 5.1 e 5.4;
+- 7: os builds 3.5 e 5.2, na fila de CPU;
+- 8: as provas 2.9, 2.11 e 5.3, nos dois consoles;
+- 9: 6.1.
 
 **Janelas de aparelho:**
 - **J1, os dois consoles no cabo (o R36S pode vir junto com a 2.8 da `overclock-and-factory-settings`):** 1.1, 1.2 e 1.3. Automático, exceto conferir a imagem da 1.3.
 - **J2, os dois consoles, com o usuário:** 2.5 e 2.6 (launcher, LÖVE, PPSSPP e app do PortMaster no compat).
-- **J2b, os dois consoles, com o usuário:** 2.9 e 2.11 (apps e launcher no SDL3 nativo), depois 3.2 e 3.3 (a prova final, musl contra `gcompat` contra nativo, sem reboot).
-- **J3, os dois consoles, com o usuário:** 4.4 e 4.5 (ports pelo `gcompat` na imagem nova) e, no console em que o `gcompat` perder, 5.3.
+- **J2b, os dois consoles, com o usuário:** 2.9 e 2.11 (apps e launcher no SDL3 nativo) e 5.3 (a base glibc SDL2 × SDL3).
 
 ## 1. Medida de hoje e contagem de quadros
 
@@ -180,7 +162,7 @@ caminho crítico: 2.7 -> 3.4 -> 3.5 -> 3.3 -> 4.1 -> 4.2 -> 4.3 -> 4.5 -> 6.1
     - **falta:** a sua conferência de imagem, som e botões.
 - [ ] 2.6 O mesmo A/B no R36S contra a 1.1 (PPSSPP em Vulkan e OpenGL), mais o controlador por gargalo vendo os quadros (`pacing` diferente de zero). Verificação: a tabela no `docs/tuning/r36s.md` e a decisão da imagem para o R36S.
 
-- [ ] 2.7 Inventário da escada (design D10): para cada app SDL da imagem (LÖVE, PPSSPP, mupen64plus, app do PortMaster) e cada port de prova (Apotris, GZDoom, Starcatcher com o runtime `frt`), dizer:
+- [ ] 2.7 Inventário da escada (design D10): para cada app SDL da imagem (LÖVE, PPSSPP, mupen64plus, app do PortMaster), dizer:
   - se o upstream tem uma versão estável que usa o SDL3, e qual;
   - se o código é aberto, com a licença;
   - a versão que o Lume usa hoje.
@@ -196,7 +178,7 @@ caminho crítico: 2.7 -> 3.4 -> 3.5 -> 3.3 -> 4.1 -> 4.2 -> 4.3 -> 4.5 -> 6.1
   Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), `cargo test` do workspace, `test_lume_cross.py` e `test_aports.py` passando.
 - [ ] 2.11 Build e `push` do launcher portado, e o A/B contra a 2.5 (launcher no compat) e a 1.2 (SDL2): abertura do launcher pela mediana de 5 boots, memória, e imagem, botões e textos conferidos pelo usuário nos dois consoles. Verificação: as linhas do launcher na tabela da 6.1 e a decisão.
 
-## 3. Prova final: musl, `gcompat` e glibc nativo
+## 3. Prova final: `gcompat` contra o glibc nativo (fechada: jogos sempre no glibc)
 
 - [x] 3.1 O desvio de teste do design D6. Com `/run/lume/port-glibc-gcompat` presente e de dono root, o binário glibc abre pelo carregador do `gcompat` em `/run/lume-gcompat/`, com o mesmo ambiente e sem montar o slot. O preferido é fazer isso no `lume-glibc`, ligando esse carregador em `/lib` no lugar do da base. Sem o arquivo, o caminho é o de hoje.
 
@@ -207,17 +189,21 @@ caminho crítico: 2.7 -> 3.4 -> 3.5 -> 3.3 -> 4.1 -> 4.2 -> 4.3 -> 4.5 -> 6.1
     - Com o desvio ligado, o `VK_DRIVER_FILES` que aponta para a base é apagado, porque a PanVK da base não existe no lado B.
     - **Para a 4.1:** no armv7 o carregador do `gcompat` executa `/lib/ld-musl-arm.so.1`, mas o musl instala `ld-musl-armhf.so.1`. O desvio cria esse link, e a troca definitiva vai precisar do mesmo link na imagem.
     - Só a prova no aparelho mostra o carregador de verdade, o loop e o bind sobre o `/run`: fica para as 3.2 e 3.3.
-- [ ] 3.4 Aports de teste musl dos ports de prova com fonte aberto que a 2.7 confirmar (Apotris, GZDoom, o runtime `frt` do Godot 3.5), fora da imagem (`_lume_test_only`). Cada um é compilado contra o SDL da imagem: o SDL3 nativo, se o upstream tiver versão SDL3, senão o `sdl2-compat`. Um port sem fonte aberto fica anotado como "sem degrau musl". Verificação: `test_aports.py` passando, e nenhuma lista da imagem citando os pacotes.
-- [ ] 3.5 Builds de 2.8, 2.10 e 3.4 nas duas arquiteturas, na fila de CPU e sob a proteção de calor. Verificação: os pacotes em `out/repo/<arch>/` e o launcher portado num build de fragmento.
-- [ ] 3.2 Prova final no GA36, sobre a imagem da 2.4: os ports de prova pelo nativo (A), pelo `gcompat` (B) e, onde houver, pelo binário musl da 3.4 (M), na ordem A, B, M, A, B, M, ligando e desligando o desvio e trocando o binário sem reboot, com o clock fixo e a conferência do usuário. Vale a regra do D10; entre o `gcompat` e o nativo, no empate fica o `gcompat`. Um port que não abre num degrau conta como "sem compatibilidade" nele. Verificação:
+- [x] 3.4 (Não se aplica: o usuário decidiu em 2026-12-17 que os jogos ficam sempre no glibc.) Aports de teste musl dos ports de prova com fonte aberto que a 2.7 confirmar (Apotris, GZDoom, o runtime `frt` do Godot 3.5), fora da imagem (`_lume_test_only`). Cada um é compilado contra o SDL da imagem: o SDL3 nativo, se o upstream tiver versão SDL3, senão o `sdl2-compat`. Um port sem fonte aberto fica anotado como "sem degrau musl". Verificação: `test_aports.py` passando, e nenhuma lista da imagem citando os pacotes.
+- [ ] 3.5 Builds de 2.8 e 2.10 nas duas arquiteturas, na fila de CPU e sob a proteção de calor. Verificação: os pacotes em `out/repo/<arch>/` e o launcher portado num build de fragmento.
+- [x] 3.2 (Feita em parte e fechada pelo usuário em 2026-12-17: "para games é para sempre usar o glibc".)
+  - 2026-12-17, build `20261217-210113`, com o clock fixo: o port 1 pelo nativo (A) abriu a 55,1 quadros/s, com 63,9% de CPU, 33 MB de RSS e o primeiro quadro em 4,8 s. Pelo `gcompat` 1.1.0 (B), o port não abre: `Error relocating Apotris.armhf: fcntl64: symbol not found`. É o único símbolo ausente: o binário glibc armhf compilado com arquivos grandes chama o `fcntl64`, que o `gcompat` não tem. O usuário aceitou a perda: os jogos ficam no glibc nos dois consoles, e o desvio foi desligado.
+  - Texto original: prova final no GA36, sobre a imagem da 2.4: os ports de prova pelo nativo (A), pelo `gcompat` (B) e, onde houver, pelo binário musl da 3.4 (M), na ordem A, B, M, A, B, M, ligando e desligando o desvio e trocando o binário sem reboot, com o clock fixo e a conferência do usuário. Vale a regra do D10; entre o `gcompat` e o nativo, no empate fica o `gcompat`. Um port que não abre num degrau conta como "sem compatibilidade" nele. Verificação:
   - a tabela "musl × gcompat × nativo" no `docs/tuning/ga36.md`, com a causa de cada falha (símbolo, `time_t`, biblioteca);
   - a decisão do GA36 anotada no design.
-- [ ] 3.3 O mesmo no R36S, em GL e em Vulkan. Verificação: a tabela no `docs/tuning/r36s.md` e a decisão do R36S anotada no design.
+- [x] 3.3 (Não se aplica: decisão do usuário de 2026-12-17, os jogos ficam sempre no glibc.) O mesmo no R36S, em GL e em Vulkan. Verificação: a tabela no `docs/tuning/r36s.md` e a decisão do R36S anotada no design.
 
 ## 4. Troca para o `gcompat` (consoles em que ele empatou ou ganhou)
 
-- [ ] 4.1 Fechar o design D7 com o que a prova mostrou (e, para um port que ganhou no musl, a forma de entrega): as bibliotecas musl que faltaram, o caminho do `port-run`, o papel que sobra para o `lume-glibc` e os slots por console. Escrever o delta da spec `glibc-ports` em `specs/glibc-ports/spec.md` (requisitos "Port glibc nunca carrega biblioteca musl" e "Biblioteca ausente vira evento"). Verificação: `openspec validate sdl3-runtime --strict` passando, e o D7 sem "a decidir".
-- [ ] 4.2 Implementar a troca do D7:
+Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos ficam sempre no glibc (design D6 e D7).
+
+- [x] 4.1 (Não se aplica.) Fechar o design D7 com o que a prova mostrou (e, para um port que ganhou no musl, a forma de entrega): as bibliotecas musl que faltaram, o caminho do `port-run`, o papel que sobra para o `lume-glibc` e os slots por console. Escrever o delta da spec `glibc-ports` em `specs/glibc-ports/spec.md` (requisitos "Port glibc nunca carrega biblioteca musl" e "Biblioteca ausente vira evento"). Verificação: `openspec validate sdl3-runtime --strict` passando, e o D7 sem "a decidir".
+- [x] 4.2 (Não se aplica.) Implementar a troca do D7:
   - o `gcompat` e as bibliotecas musl na lista e no slot `runtime`;
   - o `port-run` abrindo o binário glibc pelo `gcompat`, com EGL e Vulkan da imagem;
   - o `lume-glibc` só com os runtimes (e o modo da base para o console que ficar nela);
@@ -226,17 +212,17 @@ caminho crítico: 2.7 -> 3.4 -> 3.5 -> 3.3 -> 4.1 -> 4.2 -> 4.3 -> 4.5 -> 6.1
   - o evento de biblioteca ausente lendo a mensagem do musl.
 
   Verificação: os testes de unidade e de host do `port-run`, do `lume-glibc`, dos slots e dos ports passando, e o `docs/LAUNCHER.md` com a forma nova dos ports glibc.
-- [ ] 4.3 Build das duas imagens com a troca, e `push`. Verificação: o manifesto com o `gcompat`, o `SLOTS` sem o slot `glibc` nos consoles que o adotaram, e os dois bootando até o launcher.
-- [ ] 4.4 Prova no GA36, com o usuário:
+- [x] 4.3 (Não se aplica.) Build das duas imagens com a troca, e `push`. Verificação: o manifesto com o `gcompat`, o `SLOTS` sem o slot `glibc` nos consoles que o adotaram, e os dois bootando até o launcher.
+- [x] 4.4 (Não se aplica.) Prova no GA36, com o usuário:
   - os ports de prova abrindo pela imagem nova;
   - o Fn+Start encerrando;
   - um port com runtime `.squashfs`, se o GA36 tiver algum;
   - o evento de biblioteca ausente com um binário de teste.
 
   Verificação: as medidas dentro da tolerância contra a 3.2, e o `events.log` com a linha `ports FAIL` sem nome de jogo.
-- [ ] 4.5 O mesmo no R36S, com o Starcatcher (runtime `frt`) e o GZDoom em GL e Vulkan. Verificação: as medidas dentro da tolerância contra a 3.3, e o evento como na 4.4.
+- [x] 4.5 (Não se aplica.) O mesmo no R36S, com o Starcatcher (runtime `frt`) e o GZDoom em GL e Vulkan. Verificação: as medidas dentro da tolerância contra a 3.3, e o evento como na 4.4.
 
-## 5. Base glibc no SDL3 (console em que o `gcompat` perdeu)
+## 5. Base glibc no SDL3, nos dois consoles (o `gcompat` foi recusado)
 
 - [ ] 5.1 No `glibc_base.py` (design D8):
   - o SDL3 3.4.10 e o `sdl2-compat` 2.32.68, de tarballs com SHA512 fixo;
@@ -246,14 +232,20 @@ caminho crítico: 2.7 -> 3.4 -> 3.5 -> 3.3 -> 4.1 -> 4.2 -> 4.3 -> 4.5 -> 6.1
   - o teste de versão contra o índice do Alpine.
 
   O `test_lume_glibc.sh` confere a `libSDL3.so.0` no `ld.so.cache`. Verificação: `test_glibc_base.py` passando, com os testes novos.
-- [ ] 5.2 Build da base SDL3 da arquitetura daquele console. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
-- [ ] 5.3 A/B da base naquele console: `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
+- [ ] 5.2 Build da base SDL3 das duas arquiteturas (armv7 e aarch64), com o `lume-glibc` da 5.4. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
+- [ ] 5.3 A/B da base em cada console: `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
+- [ ] 5.4 Tirar o desvio de teste do `gcompat` (3.1):
+  - o `lume-glibc` volta ao comportamento fixo de antes, sem o arquivo `/run/lume/port-glibc-gcompat` nem o código de saída 80;
+  - a receita `lume dev gcompat` e o `src/lume_tool/gcompat_detour.py` saem, com os testes deles;
+  - o `pkgrel` do `lume-glibc` sobe, e o README perde a seção do desvio.
+
+  O achado do `fcntl64` fica registrado no design (D6). Verificação: o `test_lume_glibc.sh` com um teste de que o arquivo de dono root é ignorado, a suíte de unidade passando, e nenhuma referência a `port-glibc-gcompat` fora do histórico da change.
 
 ## 6. Decisões
 
 - [ ] 6.1 Registrar no design, por console e com a data:
   - a imagem: SDL3, ou a volta ao SDL2;
-  - a forma dos ports: musl, `gcompat`, ou base glibc com SDL3 ou SDL2;
+  - a base glibc dos ports: SDL3, ou a volta ao SDL2;
   - a tabela completa do D10, por app e por port: cada degrau (SDL3 nativo, `sdl2-compat`; musl, `gcompat`, glibc nativo) com se abre, fps, CPU, memória, primeiro quadro, a conferência do usuário e o degrau escolhido, sem nome de jogo.
 
   O lado que voltar volta por `git revert` dos commits dele e um novo build. Verificação:

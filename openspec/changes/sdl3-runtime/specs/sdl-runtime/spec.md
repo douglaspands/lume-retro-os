@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Define o SDL do sistema: todo app SDL do Lume roda sobre o SDL3, inclusive os ports glibc. Os apps escritos para o SDL2 continuam abrindo pelo `sdl2-compat`, com os quadros contados, os controles do Lume e o desempenho de antes. A forma de rodar os ports glibc (`gcompat` sobre o musl ou base glibc nativa) é decidida por medida.
+Define o SDL do sistema: todo app SDL do Lume roda sobre o SDL3, inclusive os ports glibc. Os apps escritos para o SDL2 continuam abrindo pelo `sdl2-compat`, com os quadros contados, os controles do Lume e o desempenho de antes. Os ports glibc rodam sempre pela base glibc nativa, que também passa ao SDL3.
 
 ## ADDED Requirements
 
 ### Requirement: SDL3 por baixo de todo app SDL
-Na imagem dos consoles, a `libSDL2-2.0.so.0` MUST ser o `sdl2-compat` sobre o SDL3, e o SDL2 original MUST NOT estar na imagem. Onde uma base glibc continuar, o SDL dela MUST ser o mesmo par (SDL3 e `sdl2-compat`), nas mesmas versões da imagem, salvo se o A/B da base fizer voltar ao SDL2. As versões MUST ficar registradas no manifesto.
+Na imagem dos consoles, a `libSDL2-2.0.so.0` MUST ser o `sdl2-compat` sobre o SDL3, e o SDL2 original MUST NOT estar na imagem. O SDL da base glibc MUST ser o mesmo par (SDL3 e `sdl2-compat`), nas mesmas versões da imagem, salvo se o A/B da base fizer voltar ao SDL2. As versões MUST ficar registradas no manifesto.
 
 #### Scenario: Manifesto da imagem
 - **WHEN** a imagem `console` é construída
@@ -17,8 +17,8 @@ Na imagem dos consoles, a `libSDL2-2.0.so.0` MUST ser o `sdl2-compat` sobre o SD
 - **WHEN** um pacote da imagem depende de `libSDL2-2.0.so.0` e o resolvedor poderia escolher o `sdl2` original
 - **THEN** o build instala o `sdl2-compat`, ou falha com a mensagem do pacote proibido, sem gerar a imagem
 
-#### Scenario: Base glibc que continua
-- **WHEN** um console fica com a base glibc e o A/B dela não fez voltar ao SDL2
+#### Scenario: Base glibc no SDL3
+- **WHEN** a base glibc de um console é construída e o A/B dela não fez voltar ao SDL2
 - **THEN** o manifesto da base traz o SDL3 e o `sdl2-compat` nas mesmas versões do manifesto da imagem
 
 ### Requirement: Apps SDL2 abrem sem mudança
@@ -61,20 +61,16 @@ A imagem musl no SDL3 MUST ser comparada com a imagem no SDL2, nos dois consoles
 - **WHEN** uma das medidas com o SDL3 fica pior que a tolerância em um dos consoles
 - **THEN** a imagem volta ao SDL2, e o motivo fica registrado com a medida
 
-### Requirement: Ports glibc pelo gcompat quando não perdem
-Em cada console, os ports glibc MUST ser medidos pelo glibc nativo como está antes desta change e pelo `gcompat` sobre o musl, com o SDL3 e a Mesa da imagem. As medidas são: quais ports abrem, o fps, a CPU, a memória e o tempo até o primeiro quadro. Empate ou ganho do `gcompat` MUST fazer aquele console rodar os ports glibc pelo `gcompat`, sem a base glibc.
+### Requirement: Ports glibc sempre pela base glibc nativa
+Os ports e jogos glibc MUST rodar pela base glibc nativa em todos os consoles (decisão do usuário, 2026-12-17). O `gcompat` MUST NOT entrar na imagem nem no caminho dos ports. O desvio de teste do `gcompat` MUST sair do `lume-glibc`.
 
-#### Scenario: gcompat empata ou ganha
-- **WHEN** pelo `gcompat` abrem os mesmos ports que pelo glibc nativo, e as medidas ficam dentro da tolerância ou melhores
-- **THEN** naquele console os ports glibc passam a rodar pelo `gcompat`, e o slot `glibc` sai dele
+#### Scenario: Port glibc
+- **WHEN** um port glibc é aberto, inclusive um que monta um runtime `.squashfs`
+- **THEN** ele roda pela base glibc do slot `glibc`, e o Fn+Start o encerra como antes
 
-#### Scenario: gcompat perde
-- **WHEN** um port que abre pelo glibc nativo não abre pelo `gcompat`, ou uma medida fica pior que a tolerância
-- **THEN** aquele console fica com a base glibc, e o motivo é registrado sem nome de jogo
-
-#### Scenario: Port glibc pelo gcompat
-- **WHEN** num console que adotou o `gcompat` um port glibc que abria pela base é aberto, inclusive um que monta um runtime `.squashfs`
-- **THEN** ele abre e roda com o SDL3 da imagem, e o Fn+Start o encerra como antes
+#### Scenario: Arquivo do desvio de teste
+- **WHEN** existe um `/run/lume/port-glibc-gcompat` de dono root
+- **THEN** o `lume-glibc` o ignora e abre o port pela base, como sem o arquivo
 
 ### Requirement: Escada de SDL por app
 Cada app SDL do sistema MUST ser avaliado primeiro no SDL3 nativo, quando o upstream dele tem versão SDL3 ou, no caso do launcher, pelo porte nosso. Só sem compatibilidade ele MUST ir para o `sdl2-compat`. Vale o primeiro degrau que abre e fica dentro da tolerância contra o melhor degrau medido.
@@ -83,19 +79,15 @@ Cada app SDL do sistema MUST ser avaliado primeiro no SDL3 nativo, quando o upst
 - **WHEN** a versão SDL3 do upstream de um app abre e fica dentro da tolerância contra a versão no `sdl2-compat`
 - **THEN** aquele app fica no SDL3 nativo, e a tabela registra os dois degraus
 
-### Requirement: Escada de C por port e avaliação completa
-Cada port de prova MUST ser avaliado primeiro no musl, compilado do fonte quando ele é aberto, depois no `gcompat` e depois no glibc nativo, pela mesma regra do primeiro degrau dentro da tolerância. O resultado das duas escadas MUST ficar numa tabela completa por console, sem nome de jogo.
+### Requirement: Avaliação completa
+O resultado da escada de SDL, por app, e o A/B da base glibc MUST ficar numa tabela completa por console, sem nome de jogo, com a causa de cada degrau que não abre.
 
 #### Scenario: Degrau sem compatibilidade
 - **WHEN** um degrau não abre, ou perde além da tolerância
 - **THEN** o próximo degrau é medido, e a tabela registra a causa da falha
 
-#### Scenario: Port com fonte aberto no musl
-- **WHEN** a versão musl compilada de um port de prova abre e fica dentro da tolerância contra o `gcompat` e o glibc nativo
-- **THEN** aquele port fica no musl naquele console, e a forma de entrega é decidida antes do código
-
-### Requirement: Base glibc que fica passa ao SDL3 sem perda
-Num console em que o `gcompat` perder, a base glibc com o SDL3 e o `sdl2-compat` MUST ser comparada com a base com o SDL2, nos mesmos ports e medidas. Empate ou ganho MUST manter o SDL3 na base. Perda além da tolerância MUST fazer a base voltar ao SDL2, com o motivo registrado.
+### Requirement: Base glibc passa ao SDL3 sem perda
+Nos dois consoles, a base glibc com o SDL3 e o `sdl2-compat` MUST ser comparada com a base com o SDL2, nos mesmos ports e medidas. Empate ou ganho MUST manter o SDL3 na base. Perda além da tolerância MUST fazer a base voltar ao SDL2, com o motivo registrado.
 
 #### Scenario: Base no SDL3 empata
 - **WHEN** a base com o SDL3 abre os mesmos ports e as medidas ficam dentro da tolerância
