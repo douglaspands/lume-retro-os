@@ -25,13 +25,13 @@ O motivo está na proposta. O estado de hoje, que molda a solução:
 ## Objetivos e não objetivos
 
 **Objetivos:**
-- O modo overclock usa só pontos com a tensão de uma tabela validada pela fábrica, nunca uma tensão inventada.
+- O modo overclock usa só pontos com a tensão de uma tabela validada pela fábrica, nunca uma tensão inventada. Os pontos de teste da D8 seguem a mesma regra, com a tensão de um projeto da comunidade que já usa o ponto no mesmo SoC.
 - Toda configuração de fábrica entra no Lume só por A/B medido no Lume, e as gráficas só com a imagem conferida pelo usuário.
 
 **Não objetivos:**
 - O driver fechado da ARM (`libmali`). Ele exige o kernel 4.4 e é fechado, contra o projeto autocontido e aberto. A diferença de driver fica para o compilador aberto da `lume-gpu` (4.4 e 4.7).
 - Bootar os sistemas de fábrica ou medir neles (decisão do usuário).
-- Overclock acima das tabelas de fábrica, ou da RAM. O DMC está desligado na fábrica também, então não há tabela validada em uso.
+- Overclock acima das tabelas de fábrica na imagem, ou da RAM. O DMC está desligado na fábrica também, então não há tabela validada em uso. A exceção são os pontos de teste da D8, só num kernel de experimento.
 
 ## Decisões
 
@@ -96,7 +96,21 @@ Pedido do usuário em 2026-12-15. Ele decidiu ter os dois: a linha da Energia e 
 
 **Alternativa recusada:** um perfil inteiro por jogo (`game <chave> <perfil>`) com as faixas de overclock. O usuário teria de escolher um perfil, e o perfil e o modo são coisas separadas.
 
+### D8. Pontos de teste de 1416 e 1512 MHz da CPU no R36S (pedido do usuário, 2026-12-17)
+
+A tabela da fábrica do R36S para em 1296 MHz, o mesmo teto do Lume (`docs/referencia/r36s-arkos/README.md`). Outros sistemas para o mesmo aparelho chegam a 1416 e 1512 MHz. O usuário pediu esses pontos para teste.
+- **Onde:** só num kernel de experimento, `kernel/variants/r36s/cpu-oc-test` (um trecho do device tree com os dois pontos), construído com `lume build kernel --console r36s --variant cpu-oc-test` e enviado com `lume push --build <id>`. Esse build nunca é o `latest`, e um `lume push` comum devolve o kernel normal. A imagem e o modo overclock não mudam.
+- **Tensão:** a de um projeto da comunidade que já usa o ponto no RK3326 (dArkOS, ROCKNIX ou outro), lida do código dele com crédito e anotada em `docs/referencia/`. O valor só entra se couber na faixa do regulador da CPU (RK817) e no `rockchip,max-volt` do device tree. Se precisar passar do 1,35 V da fábrica, o valor e a fonte vão para o usuário antes do build. Sem fonte, o ponto não entra.
+- **Como medir:** com o clock fixo pelo `lume-power set` (um perfil de teste no `power.conf` do cartão, `min` e `max` no ponto), a GPU fixa em 480 MHz, e a ordem 1296, 1416, 1512 MHz. A 7.2 confere se o modo manual deixa a CPU passar do teto mainline; se não deixar, o teste usa o `scaling_max_freq` direto, só durante a medida.
+- **Ordem da prova:** primeiro o estresse da CPU sem jogo aberto e com a `ROMS` quieta, 30 min em cada ponto, olhando a temperatura e a queda de clock pelo kernel. Só depois os jogos de PSP e N64.
+- **Volta:** `lume push`, e o perfil de teste sai do cartão.
+- **Decisão:** a prova diz se algum ponto é estável e ganha. Entrar no modo overclock é outra decisão do usuário, com uma tarefa nova que muda a imagem e a spec.
+
 ## Riscos e compromissos
+
+- **[Ponto de teste instável trava o R36S ou corrompe o cartão]** → só num kernel de experimento; o estresse vem antes de abrir qualquer jogo, com a `ROMS` quieta; um travamento volta pelo `lume push` ou, sem boot, pelo cartão no leitor do PC.
+- **[Tensão acima da fábrica]** O `rockchip,max-volt` da fábrica é 1,35 V → um valor acima dele só com a fonte da comunidade e o aceite do usuário antes do build (D8).
+- **[Calor nos pontos de teste]** → as zonas térmicas mainline continuam; a prova registra a temperatura e o tempo em cada degrau, e um ganho que some pelo calor fica registrado como perda.
 
 - **[GPU a 520 MHz trava o R36S]** (um piso de GPU já causou "failed to get ack on domain 'gpu'" nos boots 311 e 312) → o ponto entra só no teto, nunca como piso; teste de 30 min num jogo limitado pela GPU, com o modo ligado, antes do merge; se travar, o ponto sai e o modo fica sem efeito no R36S.
 - **[Tensão da GPU compartilhada]** O `vdd_logic` do RK3326 alimenta a GPU e outros blocos → o 1,15 V vem da tabela da fábrica, que roda o mesmo hardware; o kernel ajusta a tensão pela tabela, sem valor fixo.

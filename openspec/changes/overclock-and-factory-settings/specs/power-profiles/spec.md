@@ -13,6 +13,10 @@ Todo perfil MUST ficar dentro da tabela de frequências e tensões do device tre
 - **WHEN** um perfil de jogo pede um ponto acima da tabela mainline e o modo overclock está desligado
 - **THEN** o recurso fica limitado ao maior ponto da tabela mainline, e o log diz que o ponto exige o modo overclock
 
+#### Scenario: Ponto acima da tabela de fábrica
+- **WHEN** um ponto de clock fica acima da tabela validada pela fábrica do console, como um ponto de teste
+- **THEN** ele existe só num kernel de experimento, que não é a imagem, e nunca entra na imagem nem no modo overclock sem uma nova decisão do usuário
+
 ## ADDED Requirements
 
 ### Requirement: Modo overclock

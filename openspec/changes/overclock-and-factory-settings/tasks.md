@@ -37,9 +37,14 @@ ARCH:aarch64, GA36, R36S, USUARIO, MERGE. Outras changes ativas no mesmo branch
 | 6.3 | 6.2 | — | AG | opus | 3 |
 | 6.4 | 6.1, 6.2 | — | AG | sonnet | 3 |
 | 6.5 | 6.3, 6.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 4 |
-| 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2, 4.4 | — | PR | — | 6 |
+| 7.1 | 1.1 | — | AG | opus | 6 |
+| 7.2 | 7.1 | — | AG | opus | 7 |
+| 7.3 | 7.2 | CPU, ARCH:aarch64 | PR | — | 8 |
+| 7.4 | 7.3 | R36S, USUARIO | PR | — | 9 |
+| 5.1 | 2.8, 2.9, 3.1 a 3.6, 4.2, 4.4, 7.4 | — | PR | — | 10 |
 
 Modelos aprovados pelo usuário em 2026-12-15 (as ondas 1 e 2 em paralelo, a pedido dele).
+O grupo 7 entrou em 2026-12-17, a pedido do usuário, com o opus proposto para 7.1 (tensões da comunidade, caminho incerto) e 7.2 (device tree do kernel de experimento); a aprovação dos modelos vem antes da onda 6.
 - opus: 2.2 (device tree do R36S), 2.3 (device tree do GA36, tensão da fábrica), 2.4 (`lume-power`: o teto de clock desde o boot), 3.4 (runner de teste do N64 standalone), 6.3 (`lume-power`: a escolha por jogo);
 - sonnet: 2.1 (formato `overclock` no Rust e no validador), 2.5 (protótipo), 2.6 (linha na tela Energia), 3.3 (ajuste por jogo do PPSSPP), 6.1 (protótipo da linha do jogo), 6.2 (formato `overclock_game`), 6.4 (linha nas Configurações do jogo). Os nós 6.x foram aprovados em 2026-12-15, junto com o grupo 6.
 
@@ -57,7 +62,8 @@ ppsspp 2.0  4.1 (pacote) ── 4.2 (A/B no R36S) ──────────
 por jogo    6.1 (protótipo, usuário) ──┐
             6.2 (formato) ──┬── 6.3 ───┼── 6.5 (builds) ── 2.8, 2.9
                             └── 6.4 ───┘
-caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
+teste CPU   7.1 (tensões) ── 7.2 (variante) ── 7.3 (build) ── 7.4 (R36S, usuário) ── 5.1
+caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
 ```
 
 **Ondas:**
@@ -66,11 +72,16 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
 - 3: o build 2.7, mais as provas 3.1 e 4.2 no R36S; o overclock por jogo (6.1 a 6.4);
 - 4: os builds 6.5, 3.3, a prova 2.8 e as provas 3.5 e 3.6;
 - 5: o GA36, com 2.9 e 3.2;
-- 6: 5.1.
+- 6: 7.1;
+- 7: 7.2;
+- 8: o build da variante, 7.3;
+- 9: a prova 7.4 no R36S;
+- 10: 5.1.
 
 **Janelas de aparelho:**
 - **J1, R36S no cabo, com o usuário olhando a tela:** 3.1 (opções do PSP), 4.2 (PPSSPP 2.0), 2.8 (overclock da GPU), 3.5 e 3.6 do R36S.
 - **J2, GA36 no cabo, com o usuário:** 3.2 (PSP no GA36), 2.9 (overclock da CPU) e 3.5 do GA36.
+- **J3, R36S no cabo, com o usuário perto:** 7.4 (os pontos de teste da CPU). Ela pode juntar-se à J1.
 
 ## 1. As imagens de fábrica (só leitura)
 
@@ -200,6 +211,19 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1
   - 2026-12-16 (commit 54f8f1a, merge na branch): `Row::Overclock` depois do Shader, com a chave `game_key_of` (a mesma do `lume-run`), gravada pelo `energy_set`; o estado de energia é relido ao abrir as Configurações. Sem textos novos (as chaves `oclock`, `default`, `on` e `off` já batiam com a tabela aprovada). 227 testes do `lume-ui` passam nas duas execuções, e 187 do `lume-core`. Achado fora da tarefa: com a Roboto, a linha Emulador corta um id longo de core ("Padrão (snes9x2005_plus_lume)").
 - [ ] 6.5 Builds dos dois consoles (`lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o push, sob a proteção de calor. Verificação: builds sem erro, o boot dos dois consoles com o `power.state` igual ao da 2.7, e a linha visível nas Configurações de um jogo.
   - 2026-12-16, GA36 feito: build `20261216-001828` (`lume-power` r29, `lume-launcher` r37/r36; o `lume-launcher-data` e o `lume-core` sem mudança), CPU do PC a 44 °C; push pelo GA36, boot 394 (frontend em 22,8 s): `overclock card off`, `overclock_points cpu=1344000`, teto em 1200000, nenhuma recusa. De ponta a ponta pela tela: a linha "Overclock · ‹ Padrão (Desligado) ›" depois do Shader num jogo de NES; A grava `overclock_game <chave> on` no cartão; o jogo abre com `profile: game -> game (overclock game on)` e o `scaling_max_freq` em 1344000; A duas vezes volta ao Padrão e apaga a linha. Capturas apagadas. Falta o boot do R36S (troca do cartão).
+
+## 7. Pontos de teste de 1416 e 1512 MHz da CPU no R36S (pedido do usuário, 2026-12-17, design D8)
+
+- [ ] 7.1 Tensões dos pontos de 1416 e 1512 MHz no RK3326, lidas do código de projetos da comunidade que já os usam no R36S ou em aparelhos do mesmo SoC (dArkOS, ROCKNIX ou outro), por `ctx upstream` ou pela fonte oficial do projeto, com o projeto, a versão e o arquivo anotados. Mais a faixa do regulador da CPU (RK817) no device tree do Lume e o `rockchip,max-volt`. Verificação: a tabela ponto → tensão → fonte em `docs/referencia/r36s-arkos/README.md`, com crédito, e a decisão de cada ponto (entra, ou sai por não ter fonte ou não caber). Tensão acima de 1,35 V vai para o usuário antes da 7.2.
+- [ ] 7.2 A variante `kernel/variants/r36s/cpu-oc-test`: um trecho do device tree com os pontos aceitos na 7.1, sem mexer na tabela da imagem. Conferir se o `lume-power set` deixa a CPU passar de 1296 MHz num perfil de teste do cartão; se não deixar, anotar o passo de medida pelo `scaling_max_freq`. Verificação: o teste da variante (os pontos e as tensões da 7.1, nada acima de 1512 MHz) e o device tree da imagem igual.
+- [ ] 7.3 Build da variante: `lume build kernel --console r36s --variant cpu-oc-test`, sob a proteção de calor. Verificação: o build arquivado, que não é o `latest`.
+- [ ] 7.4 Prova no R36S, com o usuário perto:
+  - `lume push --build <id>` da variante;
+  - o estresse da CPU sem jogo aberto, 30 min em cada ponto (1416, depois 1512), com a temperatura e o tempo em cada degrau;
+  - só com os pontos estáveis, o A/B de PSP e N64 em 1296, 1416 e 1512 MHz, com a GPU fixa em 480 MHz e a imagem conferida;
+  - a volta pelo `lume push`, e o perfil de teste fora do cartão.
+
+  Verificação: a tabela no `docs/tuning/r36s.md`, sem nome de jogo, e a recomendação ao usuário: manter só em teste, ou propor o ponto para o modo overclock numa tarefa nova.
 
 ## 5. Fechamento
 
