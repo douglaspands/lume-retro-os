@@ -94,13 +94,19 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
 
 ## 1. Medida de hoje e contagem de quadros
 
-- [ ] 1.1 Medir no R36S, com a imagem de hoje (SDL2 2.32.10, ports pelo glibc nativo) e o clock fixo do `bench1200`:
+- [x] 1.1 Medir no R36S, com a imagem de hoje (SDL2 2.32.10, ports pelo glibc nativo) e o clock fixo do `bench1200`:
   - o tempo do boot até o launcher aparecer;
   - a memória livre mínima num jogo do PPSSPP;
   - o fps do PPSSPP 1.20.4 (Vulkan e OpenGL);
   - para cada port de prova (em GL, e o GZDoom também em Vulkan): se abre, o fps, a CPU, o RSS e o tempo até o primeiro quadro.
 
   Verificação: a tabela "hoje (SDL2, nativo)" em `docs/tuning/r36s.md`, sem nome de jogo.
+  - 2026-12-17, imagem `20261217-155236`:
+    - boot até o launcher: mediana de 24,69 s, com 6,13 s do frontend ao launcher;
+    - PPSSPP: 59,0 quadros/s em Vulkan e em OpenGL, na abertura do jogo 1, porque o cartão não tem save state; 439 MB livres no mínimo;
+    - os 4 ports de prova abrem (o GZDoom em GL e em Vulkan).
+
+    A tabela está no `docs/tuning/r36s.md`.
 - [x] 1.2 A mesma medida no GA36 (PPSSPP e ports só em OpenGL). Verificação: a tabela "hoje (SDL2, nativo)" em `docs/tuning/ga36.md`.
   - 2026-12-17, imagem `20261217-161615`:
     - boot até o launcher: mediana de 25,92 s em 5 boots, com 4,50 s do frontend ao launcher;
