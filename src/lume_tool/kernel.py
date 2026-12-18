@@ -1,4 +1,4 @@
-"""Mainline LTS kernel source for the consoles (D3): pinned download, patches and DTBs.
+"""Mainline stable kernel source for the consoles (D3): pinned download, patches and DTBs.
 
 The official tarball is downloaded once into the cache and checked against its sha256.
 The tree used by the build is an extracted copy with the patches from `kernel/patches/`
@@ -20,10 +20,10 @@ from pathlib import Path
 
 from lume_tool.paths import REPO_ROOT, cache_dir, ensure_dir
 
-KERNEL_VERSION = "6.18.62"
-KERNEL_URL = f"https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-{KERNEL_VERSION}.tar.xz"
-# sha256sums.asc from cdn.kernel.org/pub/linux/kernel/v6.x/
-KERNEL_SHA256 = "490a7aedf1b355c565d3a6c05333ccccb5da82064eca46b590448a7099d7d651"
+KERNEL_VERSION = "7.3.9"
+KERNEL_URL = f"https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-{KERNEL_VERSION}.tar.xz"
+# sha256sums.asc from cdn.kernel.org/pub/linux/kernel/v7.x/
+KERNEL_SHA256 = "0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae"
 
 PATCHES_DIR = REPO_ROOT / "kernel/patches"
 
@@ -341,6 +341,7 @@ def kernel_inputs(board: str) -> list[Path]:
 # Add an entry with every KERNEL_VERSION bump; build_stamp fails loudly without one.
 KERNEL_RELEASE_DATES = {
     "6.18.62": "2026-11-06 00:00:00 UTC",
+    "7.3.9": "2026-12-14 00:00:00 UTC",
 }
 
 

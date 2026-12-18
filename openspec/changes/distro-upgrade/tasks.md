@@ -89,12 +89,14 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 
 ## 2. Kernel 7.3.9
 
-- [ ] 2.1 Versão e classificação da série (design D2):
+- [x] 2.1 Versão e classificação da série (design D2):
   - **versão:** `KERNEL_VERSION = "7.3.9"`, a URL `v7.x` e a soma conferida no kernel.org;
   - **classificação:** o `git am` da série inteira sobre o tarball pristino;
   - **tabela:** em `docs/referencia/distro-upgrade/kernel-patches.md`, uma linha por patch: aplica igual, aplica com contexto, foi incorporado (com o commit do mainline) ou conflita.
 
   Verificação: a tabela com os 36 patches, e os testes de `kernel.py` e de `kernel_packages.py` passando com a versão nova.
+
+  Nota (2026-12-18): sha256 `0b4e36af…34ae` pelo `sha256sums.asc` do kernel.org, conferida no tarball (assinatura PGP não verificada: chave fora do chaveiro). Série: 10 aplicam iguais, 17 com deslocamento, 6 com fuzz (0007, 0008, 0010, 0013, 0026, 0036), 0 incorporados, 3 conflitam (0005 no `panel/Makefile`, por causa do `FOCALTECH_OTA7290B`; 0032 e 0033 só por dependerem do 0005). Para a 2.2: o build aplica com `git apply`, que não aceita fuzz, então os 6 com fuzz também precisam do contexto regravado; o 0036 usa `drm_atomic_state`, renomeado no 7.3, e precisa ser refeito. Tabela em `docs/referencia/distro-upgrade/kernel-patches.md`. Testes do kernel passando; o `test_version` deixou de preparar a árvore do kernel no `.cache` real (antes da correção ele apagou a árvore `linux-6.18.62`, que se refaz do tarball).
 - [ ] 2.2 A série refeita e as configurações:
   - **série:** os patches que conflitam são refeitos, com o mesmo número e título e o que mudou no corpo; os incorporados saem; os de diagnóstico (0012 a 0017 e 0021) ficam ou saem com a aprovação do usuário;
   - **configuração:** a de cada console passa pelo `olddefconfig`, com as opções novas anotadas na tabela (memória, tamanho do `zImage`/`Image`, boot);

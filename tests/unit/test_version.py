@@ -98,6 +98,8 @@ def test_build_console_runs_both_layers_with_one_version(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "build_layer", fake_layer)
     monkeypatch.setattr(build, "build_noarch_fragments", lambda rebuild, timer: None)
     monkeypatch.setattr(build.image, "build_console_image", fake_console_image)
+    # the shared kernel source tree lives in the real cache: never prepare it here
+    monkeypatch.setattr(build.kernel, "source_tree", lambda: None)
     build.build_image_target(get_image("console"))
 
     assert calls == [("ga36", _V.build_id), ("r36s", _V.build_id)]

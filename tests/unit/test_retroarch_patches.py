@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from lume_tool.kernel import KERNEL_VERSION
 from lume_tool.paths import REPO_ROOT, cache_dir
 
 APORT = REPO_ROOT / "aports/retroarch"
@@ -470,7 +471,7 @@ def test_alsathread_patches_touch_only_the_driver_and_the_status():
     assert "#define ALSA_THREAD_LOST_WAIT_US 3000000" in added
 
 
-KERNEL = cache_dir() / "src/linux-6.18.62/sound/soc"
+KERNEL = cache_dir() / f"src/linux-{KERNEL_VERSION}/sound/soc"
 
 
 @pytest.mark.skipif(not (KERNEL / "soc-pcm.c").exists(), reason="needs the cached kernel source")
