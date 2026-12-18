@@ -79,7 +79,7 @@ O guardrail (`scripts/guardrail.py`, regras em `policy.toml`) aplica as decisõe
 ## Versões: sempre a estável (regra do projeto, usuário, 2026-12-18)
 
 - **Base e peças fixadas:** a base Alpine, o kernel e as bibliotecas e programas fixados pelo projeto (Mesa, SDL, RetroArch, emuladores standalone, base glibc dos ports) usam **sempre um lançamento estável**. Nunca o `edge` do Alpine, um `-rc` do kernel, um nightly ou um ramo de desenvolvimento.
-- **Qual estável:** a mais nova, com o Fedora como referência. O kernel pode ser LTS ou não.
+- **Qual estável:** a do **Alpine estável** da imagem, que fica muito perto do Fedora (decisão do usuário, 2026-12-18). Mesmo o que o projeto compila por conta própria segue a versão que o Alpine estável traz: o kernel acompanha o `linux-lts` dele, e o mesmo vale para o Mesa, o SDL e o RetroArch. O kernel pode ser LTS ou não.
 - **Cores sem lançamento:** um core libretro que só existe como `git` continua fixado num commit, como hoje.
 - **Troca de versão:** só por change com A/B medido nos consoles.
 
