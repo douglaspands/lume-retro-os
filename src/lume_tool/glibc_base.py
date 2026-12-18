@@ -157,7 +157,7 @@ class SdlRelease:
 
     @property
     def srcdir(self) -> str:
-        """The top folder of the tarball (`SDL3-3.4.10`, `sdl2-compat-2.32.68`)."""
+        """The top folder of the tarball (`SDL3-3.4.20`, `sdl2-compat-2.32.74`)."""
         return self.tarball.removesuffix(".tar.gz")
 
 
@@ -190,24 +190,25 @@ SDL2_OPTIONS = (
 
 SDL2 = SdlRelease("sdl2", "sdl2", SDL2_VERSION, SDL2_TARBALL, SDL2_URL, SDL2_SHA512)
 
-# The `sdl3` variant (default): the same versions as the image (Alpine 3.24 `sdl3` and
-# `sdl2-compat`; test_glibc_base compares them with the cached Alpine index). The sums are the
-# ones of Alpine's APKBUILDs (community/sdl3, community/sdl2-compat), checked on download.
-SDL3_VERSION = "3.4.10"
+# The `sdl3` variant (default): the same versions as the image (Alpine 3.25 `sdl3` and
+# `sdl2-compat`; they always follow Alpine stable; test_glibc_base compares them with the
+# cached Alpine index). The sums are the ones of Alpine's APKBUILDs (3.25-stable
+# community/sdl3, community/sdl2-compat), checked on download.
+SDL3_VERSION = "3.4.20"
 SDL3 = SdlRelease(
     "sdl3", "sdl3", SDL3_VERSION, f"SDL3-{SDL3_VERSION}.tar.gz",
     f"https://github.com/libsdl-org/SDL/releases/download/release-{SDL3_VERSION}/"
     f"SDL3-{SDL3_VERSION}.tar.gz",
-    "a66366071aa5dcc5949c3f48b2041dff8850cd05917c1ba5f6ae251e9eef3277"
-    "d31884fe020251388051887c8c1587cd80457a02bdb96c11eb41065ac9f69958")
-SDL2_COMPAT_VERSION = "2.32.68"
+    "6ac2566e58f4db58112dcf328ee829f855f5f3c00329ebb358be706f8958fa98"
+    "0d0e0d7247678b76a8bc6e9137fc4a17424d84105f39de178af3a99680559d63")
+SDL2_COMPAT_VERSION = "2.32.74"
 SDL2_COMPAT = SdlRelease(
     "sdl2_compat", "sdl2-compat", SDL2_COMPAT_VERSION,
     f"sdl2-compat-{SDL2_COMPAT_VERSION}.tar.gz",
     f"https://github.com/libsdl-org/sdl2-compat/releases/download/"
     f"release-{SDL2_COMPAT_VERSION}/sdl2-compat-{SDL2_COMPAT_VERSION}.tar.gz",
-    "fb0e8976dd5d04e206496259bb40f9e1271c6af02b37b467827b42dbc0e1af60"
-    "f361781a376b7fbec773d7d952993bbfb18906a85066b32fbb0ac8ebf76745d8")
+    "9130719dc57137c22fe9d553fdae0400e6d9ad4fa55592dc942b4d79e3654478"
+    "c494b932eebcfbe2f89da2f43bf37ea7705dcaea94c9bb5b01c655802cbd3b12")
 
 # The project's patches of the SDL of the base (changes as patches: the tarball stays
 # pristine), by manifest key, applied in order with `patch -p1` after unpacking: (file name in
@@ -218,7 +219,7 @@ SDL_PATCHES: dict[str, tuple[tuple[str, str], ...]] = {
     # the cursor of an idle mouse (psp-n64-portmaster 3.6, user, 2026-12-18): hidden until a
     # mouse moves, again after LUME_CURSOR_IDLE_MS without motion; port-run sets the variable
     "sdl3": (("0001-hide-the-cursor-of-an-idle-mouse.patch",
-              "16ae55fce0efc6a4b7b69154d50e985e1098a356f35c9c1ecfd574796725e999"),),
+              "7f3b4f6f1725d5a337ef652f90cfb634a2f56eb5b512745755ac2538b2cdd7d1"),),
 }
 
 
@@ -237,8 +238,8 @@ def check_sdl_patches(sdl: str = DEFAULT_SDL, root: Path | None = None) -> None:
                 raise GlibcBaseError(f"SDL patch {f.name}: sha256 {got}, glibc_base pins {sha256}")
 
 
-# SDL2_OPTIONS in SDL3 3.4.10 names, every one checked against its CMakeLists.txt (cmake
-# ignores an unknown -D silently). Changed from SDL2: SDL_TEST is SDL_TEST_LIBRARY plus
+# SDL2_OPTIONS in SDL3 names, every one checked against its CMakeLists.txt (3.4.10, again on
+# 3.4.20: the same option list; cmake ignores an unknown -D silently). Changed from SDL2: SDL_TEST is SDL_TEST_LIBRARY plus
 # SDL_TESTS (and SDL_EXAMPLES); SDL_DIRECTFB, SDL_ESD, SDL_ARTS, SDL_NAS, SDL_FUSIONSOUND and
 # SDL_LIBSAMPLERATE are gone (SDL3 has no such drivers and resamples itself). New in SDL3 and
 # off here: SDL_ROCKCHIP (on by default on ARM; needs a `mali` pkg-config), SDL_OPENVR and
@@ -268,9 +269,9 @@ SDL3_OPTIONS = (
 # an unknown -D silently, so each one is checked in the file that reads it).
 SDL3_PLAIN_VARIABLES = {"SDL_UNIX_CONSOLE_BUILD": "cmake/macros.cmake"}
 
-# sdl2-compat 2.32.68 (its CMakeLists.txt): only the headers of SDL3 at build time (SDL3 is
-# dlopened at run time as libSDL3.so.0), taken from the SDL3 just built; X11 is on by default
-# and `find_package(X11 REQUIRED)` would stop the configure.
+# sdl2-compat 2.32.74 (its CMakeLists.txt; the same options as 2.32.68): only the headers of
+# SDL3 at build time (SDL3 is dlopened at run time as libSDL3.so.0), taken from the SDL3 just
+# built; X11 is on by default and `find_package(X11 REQUIRED)` would stop the configure.
 SDL_DESTDIR = "/work/sdl"          # SDL3 (or SDL2) and sdl2-compat installed for the base
 SDL2_COMPAT_OPTIONS = (
     "-DSDL2COMPAT_TESTS=OFF", "-DSDL2COMPAT_STATIC=OFF", "-DSDL2COMPAT_X11=OFF",
@@ -1022,7 +1023,7 @@ def _sdl_distfile(distfiles: Path, rel: SdlRelease) -> Path:
 
 def read_apkindex_versions(archive: Path) -> tuple[str, dict[str, str]]:
     """(DESCRIPTION, {package: version}) of an APKINDEX.tar.gz (signature and index are
-    concatenated gzip streams; DESCRIPTION is the repository's `v3.24.4-...`)."""
+    concatenated gzip streams; DESCRIPTION is the repository's `v3.25.1-...`)."""
     import gzip
     import io
     import tarfile

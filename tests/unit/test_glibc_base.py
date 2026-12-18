@@ -272,19 +272,20 @@ def test_sdl3_is_the_default_variant():
 
 
 def test_sdl3_and_compat_pinned_releases():
-    # the versions of the image (Alpine 3.24 sdl3 and sdl2-compat)
-    assert gb.SDL3.version == "3.4.10" and gb.SDL2_COMPAT.version == "2.32.68"
+    # the versions of the image (Alpine 3.25 sdl3 and sdl2-compat)
+    assert gb.SDL3.version == "3.4.20" and gb.SDL2_COMPAT.version == "2.32.74"
     for rel in (gb.SDL3, gb.SDL2_COMPAT, gb.SDL2):
         assert re.fullmatch(r"[0-9a-f]{128}", rel.sha512)
         assert rel.url.startswith("https://github.com/libsdl-org/")
         assert rel.url.endswith(f"/release-{rel.version}/{rel.tarball}")
-    assert gb.SDL3.srcdir == "SDL3-3.4.10"
-    assert gb.SDL2_COMPAT.srcdir == "sdl2-compat-2.32.68"
+    assert gb.SDL3.srcdir == "SDL3-3.4.20"
+    assert gb.SDL2_COMPAT.srcdir == "sdl2-compat-2.32.74"
     assert gb.SDL2.srcdir == f"SDL2-{gb.SDL2_VERSION}"
     assert gb.SDL2.sha512 == gb.SDL2_SHA512
 
 
-# every option of SDL3_OPTIONS exists in SDL 3.4.10's CMakeLists.txt (checked 2026-12-17;
+# every option of SDL3_OPTIONS exists in SDL's CMakeLists.txt (3.4.10 on 2026-12-17, 3.4.20 on
+# 2026-12-18;
 # cmake ignores an unknown -D silently); the SDL2 names that are gone must not come back
 SDL3_GONE = ("SDL_TEST", "SDL_DIRECTFB", "SDL_ESD", "SDL_ARTS", "SDL_NAS", "SDL_FUSIONSOUND",
              "SDL_LIBSAMPLERATE")
@@ -384,10 +385,10 @@ def test_sdl_script_builds_sdl3_then_compat_into_one_folder(debarch):
     script = gb.sdl_script(arch, 3)
     sdl3 = script.index(f"tar -xzf /src/{gb.SDL3.tarball} -C /work/build\n")
     sdl3_install = script.index(
-        f"DESTDIR={gb.SDL_DESTDIR} cmake --install /work/build/SDL3-3.4.10/_build --strip\n")
+        f"DESTDIR={gb.SDL_DESTDIR} cmake --install /work/build/SDL3-3.4.20/_build --strip\n")
     compat = script.index(f"tar -xzf /src/{gb.SDL2_COMPAT.tarball} -C /work/build\n")
     assert sdl3 < sdl3_install < compat       # the compat needs the installed SDL3 headers
-    assert "ninja -C /work/build/sdl2-compat-2.32.68/_build -j 3\n" in script
+    assert "ninja -C /work/build/sdl2-compat-2.32.74/_build -j 3\n" in script
     assert "-DSDL2COMPAT_X11=OFF" in script and "-DSDL_KMSDRM=ON" in script
     assert "SDL2-2.32" not in script
     sdl2 = gb.sdl_script(arch, 3, "sdl2")
@@ -401,7 +402,7 @@ def test_sdl3_is_patched_after_unpacking_and_before_configuring(debarch):
     """The project's SDL patches (psp-n64-portmaster 3.6): applied in order to the pristine
     tarball, only to the library they belong to."""
     script = gb.sdl_script(gb.ARCHES[debarch], 3)
-    src = "/work/build/SDL3-3.4.10"
+    src = "/work/build/SDL3-3.4.20"
     unpack = script.index(f"tar -xzf /src/{gb.SDL3.tarball} -C /work/build\n")
     patch = script.index(
         f"patch -p1 -d {src} -i {gb.SDL_PATCHES_GUEST}/sdl3/0001-hide-the-cursor-of-an-idle-mouse.patch\n")
@@ -499,21 +500,21 @@ def _apkindex(path: Path, description: str, packages: dict[str, str]) -> Path:
 def test_alpine_sdl_versions_reads_the_index(tmp_path):
     cache = tmp_path / "cache"
     a = _apkindex(cache / "lume-cross/aarch64/sysroot/var/cache/apk/APKINDEX.1.tar.gz",
-                  "v3.24.4-333-g0e2628e9da9", {"sdl3": "3.4.10-r0", "sdl2-compat": "2.32.68-r1",
+                  "v3.25.1-333-g0e2628e9da9", {"sdl3": "3.4.20-r0", "sdl2-compat": "2.32.74-r1",
                                                "sdl2": "2.32.10-r0", "zlib": "1.3-r0"})
     b = _apkindex(cache / "lume-cross/armv7/apk-cache/APKINDEX.2.tar.gz",
-                  "v3.24.4-334-ge8fbe7cf23f", {"musl": "1.2.5-r0"})
+                  "v3.25.1-334-ge8fbe7cf23f", {"musl": "1.2.5-r0"})
     old = _apkindex(cache / "lume-cross/armv7/apk-cache/APKINDEX.3.tar.gz",
-                    "v3.23.2-1-gabc", {"sdl3": "3.2.0-r0"})
+                    "v3.24.4-1-gabc", {"sdl3": "3.4.10-r0"})
     assert gb.cached_alpine_indexes(cache) == sorted([a, b, old])
-    assert gb.read_apkindex_versions(a)[0] == "v3.24.4-333-g0e2628e9da9"
-    found = gb.alpine_sdl_versions(gb.cached_alpine_indexes(cache), "3.24")
-    assert found == {"sdl3": {"3.4.10"}, "sdl2-compat": {"2.32.68"}}   # 3.23 left out
+    assert gb.read_apkindex_versions(a)[0] == "v3.25.1-333-g0e2628e9da9"
+    found = gb.alpine_sdl_versions(gb.cached_alpine_indexes(cache), "3.25")
+    assert found == {"sdl3": {"3.4.20"}, "sdl2-compat": {"2.32.74"}}   # 3.24 left out
     gb.check_alpine_versions(found)
-    with pytest.raises(gb.GlibcBaseError, match=r"sdl3 3\.4\.12.*update glibc_base\.SDL3"):
-        gb.check_alpine_versions({"sdl3": {"3.4.12"}})
+    with pytest.raises(gb.GlibcBaseError, match=r"sdl3 3\.4\.22.*update glibc_base\.SDL3"):
+        gb.check_alpine_versions({"sdl3": {"3.4.22"}})
     with pytest.raises(gb.GlibcBaseError, match=r"SDL2_COMPAT"):
-        gb.check_alpine_versions({"sdl2-compat": {"2.32.70"}})
+        gb.check_alpine_versions({"sdl2-compat": {"2.32.76"}})
 
 
 def test_the_base_has_the_sdl_of_the_image():
@@ -715,9 +716,9 @@ def test_manifest_text():
     assert "sha256=" + "d" * 64 + "\n" in text
     # the default variant: SDL3 and sdl2-compat, each with its version, sum and options
     assert "\nsdl=sdl3\n" in text
-    assert f"\nsdl3=3.4.10 sha512={gb.SDL3.sha512}\n" in text
+    assert f"\nsdl3=3.4.20 sha512={gb.SDL3.sha512}\n" in text
     assert "\nsdl3_options=" + " ".join(gb.SDL3_OPTIONS) + "\n" in text
-    assert f"\nsdl2_compat=2.32.68 sha512={gb.SDL2_COMPAT.sha512}\n" in text
+    assert f"\nsdl2_compat=2.32.74 sha512={gb.SDL2_COMPAT.sha512}\n" in text
     assert "\nsdl2_compat_options=" + " ".join(gb.SDL2_COMPAT_OPTIONS) + "\n" in text
     assert "\nsdl3_patches=0001-hide-the-cursor-of-an-idle-mouse.patch\n" in text
     assert "sdl2_compat_patches" not in text

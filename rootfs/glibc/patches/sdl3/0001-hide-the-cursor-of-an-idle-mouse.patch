@@ -11,7 +11,8 @@ many milliseconds without motion. Absolute motion (a warp by the program or the 
 never shows it. Unset or 0: SDL's behaviour, unchanged.
 
 Lume only: not for upstream (SDL takes no AI-written code).
-Applied by src/lume_tool/glibc_base.py to the SDL3 3.4.10 of the glibc base (patch -p1).
+Applied by src/lume_tool/glibc_base.py to the SDL3 of the glibc base (patch -p1); written
+on 3.4.10, applies unchanged to 3.4.20 (Alpine 3.25).
 
 diff --git a/src/events/SDL_mouse.c b/src/events/SDL_mouse.c
 index eaf1f2c..a4222f9 100644

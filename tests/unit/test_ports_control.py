@@ -188,7 +188,7 @@ def test_portmaster_app_runs_with_the_system_python_and_sdl():
 
 
 # sdl3-runtime D5 (task 2.3): every SDL variable the Lume sets, checked in the sources of
-# sdl2-compat 2.32.68 and SDL3 3.4.10. SDL_VIDEODRIVER is renamed to SDL_VIDEO_DRIVER by the
+# sdl2-compat 2.32.68 and SDL3 3.4.10, again on 2.32.74 and 3.4.20. SDL_VIDEODRIVER is renamed to SDL_VIDEO_DRIVER by the
 # compat at startup and SDL3 still falls back to the old name; the others keep their name in
 # SDL3 (SDL_RENDER_SCALE_QUALITY is read by the compat itself when it creates a texture). None
 # needs a second, SDL3-only name. A new variable must be checked the same way and added to D5.
