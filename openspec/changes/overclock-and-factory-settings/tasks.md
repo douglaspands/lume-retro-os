@@ -182,7 +182,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
 
 - [x] 4.1 O pacote de teste `aports/ppsspp-standalone-next` (2.0, SDL3 e SDL3_ttf junto, os patches 0001 e 0002 portados) construído para o aarch64. Verificação: `lume pkg r36s ppsspp-standalone-next` sem erro, `test_aports.py` passando e o pacote fora de qualquer imagem.
   - 2026-12-15: `ppsspp-standalone-next-2.0-r0.apk` (46,6 MB) construído em 26 min 43 s; `test_aports.py` com 165 testes passando; nenhuma lista de imagem cita o pacote.
-- [ ] 4.2 A/B no R36S do 1.20.4 contra o 2.0, pelo `ppsspp_bench --builds`, com o 2.0 em `/run/ppsspp-builds/next/` com os assets e o SDL3 dele:
+- [x] 4.2 (**Não se aplica, decisão do usuário em 2026-12-18:** "vamos manter o 1.20 que tem mais performance". O PPSSPP fica no 1.20.4 nos dois consoles, como já decidido na `sdl3-runtime` em 2026-12-17; no GA36 o 2.0 foi ~11% mais lento e deixou 40 a 60 MB a menos livres (4.4). O A/B do R36S não roda, e o `ppsspp-standalone-next` continua só como pacote de teste.) A/B no R36S do 1.20.4 contra o 2.0, pelo `ppsspp_bench --builds`, com o 2.0 em `/run/ppsspp-builds/next/` com os assets e o SDL3 dele:
   - OpenGL e Vulkan;
   - as configurações de fábrica e as da 3.1;
   - a imagem, os controles (a persona do `lume-input` no SDL3) e o save state do Lume conferidos com o usuário.
