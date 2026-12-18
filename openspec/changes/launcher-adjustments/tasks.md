@@ -86,7 +86,9 @@ menu do sistema da `device-fixes` já mesclado.
 | 16.8 | 11.2 | CPU | PR | opus | 5 | J1, J2 |
 | 16.9 | 16.7 | CPU | AG | opus | 6 | J1, J2 |
 | 15.9 | — | — | AG | opus | 2 | J1, J2 |
-| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
+| 15.10 | 15.4 | USUARIO | AG+PR | opus | 2 | |
+| 15.11 | 15.10 | — | AG | opus (a aprovar) | 3 | J1, J2 |
+| 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
 
@@ -231,6 +233,28 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
 - [ ] 15.9 Nome do jogo, não o nome da ROM, nas pastas de arcade (pedido do usuário em 2026-12-12, incluído nesta change por ele). Hoje o `lume-index` usa o `gamelist.xml` do cartão e, sem o jogo nele, o nome do arquivo sem extensão (`default_name`), que no arcade é o nome curto do romset. **Proposta:** uma tabela nome curto → título gerada no build a partir dos próprios cores da imagem (os títulos dos drivers do FBNeo no fonte fixado; os DAT do FB Alpha 2012 e do MAME 2003-Plus), com crédito e licença conferidos, num arquivo de dados do `lume-games`; o `lume-index` usa o título nos sistemas com `romset` (arcade, CPS-1/2/3, Neo Geo) quando o `gamelist.xml` não tem o nome, e um nome editado pelo usuário no `gamelist.xml` sempre vence. A decidir com o usuário: o título com ou sem a região/versão entre parênteses dos clones (ex.: "(US Rev 1.9)"), e se a ordem da grade segue o título. Nenhum nome de jogo do usuário entra no repositório (só a tabela pública dos cores). Verificação: testes do `lume-index` (arcade com e sem gamelist, nome editado vence, sistema sem romset inalterado) e do gerador da tabela; J1, J2 (os jogos de arcade do cartão com o título).
 
 **Decisões do usuário em 2026-12-12 (as recomendações dos agentes):** 2.4: na pílula de foco o valor do brilho fica em `sel_fg` (o âmbar não se lê no azul), e o vermelho do "Forçar fechamento" continua fixo (o token `warn` existe, sem uso por enquanto); 5.3: o TRIM diz "Aguarde…" (só a `ROMS` passa pelo TRIM) e o `push` fica sem barra até haver um receptor no aparelho; 6.3: o SSH pela rede fica no painel Wi-Fi depois de "Adicionar rede", teclado físico só no layout US; 7.4: um dongle ligado depois do boot não reconecta sozinho, por enquanto; 8.2: os 9 avisos do RetroArch escolhidos, avanço rápido, taxa de atualização e netplay continuam desligados.
+- [ ] 15.10 (Pedido do usuário em 2026-12-18: no item Cartão das Configurações, uma opção para expandir a partição das ROMs até o fim do cartão. Revê a opção (c) da 15.3 e traz para esta change a parte da P-135 que não é a imagem pequena.) Protótipo do painel do Cartão, em `docs/lume-launcher/prototipo/`:
+  - **a linha:** com espaço sem uso depois da `ROMS` (a partir de 256 MiB), aparecem "Sem uso no fim do cartão" com o tamanho e a ação **"Expandir até o fim do cartão"**, abaixo de "Otimizar agora";
+  - **a nota:** se a partição pode crescer tudo, "os jogos passam a usar esse espaço; o console reinicia; nada é apagado". Se só pode crescer uma parte (o limite do exFAT de um cartão formatado antes, P-135 fato (b)), diz quanto e o caminho pelo PC para o resto. Se não pode crescer nada, fica a nota de hoje, só com o caminho pelo PC;
+  - **a confirmação:** na camada do menu do sistema, como a da otimização, com "Reiniciar e expandir" em cima e Cancelar embaixo, com o foco;
+  - **o resultado:** depois do boot, "Última expansão · boot N" e, na linha de baixo, "✓ +3,7 GB para os jogos" ou "Não expandiu; nada mudou".
+
+  Telas para avaliar: `?tela=card-exp`, `card-exp-confirm`, `card-exp-ok` e `card-exp-fail`, com `&expande=parte` (só uma parte) ou `&expande=0` (só pelo PC). Os textos estão em en, pt e es.
+
+  Verificação: o `check-i18n.js` passando, a régua a 640x480 sem corte e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+  - 2026-12-18: o protótipo está feito e o `check-i18n.js` passa, com 3 idiomas e 326 chaves. Vi as telas a 640x480 no Chrome (parcial, confirmação e resultado), e nada corta. Falta a aprovação do usuário.
+- [ ] 15.11 Código da 15.10, pelo desenho da P-135, sem a imagem pequena (o item (3) dela continua na P-135):
+  - **(1) `lume-exfatgrow`:** um programa C estático no `lume-initramfs-static`. O `--plan` diz quanto a partição pode crescer; o crescimento é feito no lugar, com `--backup` e `--restore`; recusa um volume sujo, o TexFAT e um bitmap não contíguo;
+  - **(2) initramfs:** atende o pedido `ROMS/system/card/expand-next-boot`, como o da otimização da 15.4. Desmonta, roda o `fsck.exfat -p` e o `--plan`, estende a partição 2 só até onde o exFAT vai usar, cresce o exFAT e roda o `fsck.exfat -n`. Se falhar, roda o `--restore` e volta a tabela antiga. No fim grava `last-expand-result` e o evento `roms`;
+  - **(3) `lume-ui`:** o painel e a confirmação como no protótipo aprovado (`ConfirmKind::Expand`). O `--plan` é lido ao abrir o painel, para dizer se o cartão cresce tudo, uma parte ou nada;
+  - **(4) prova:** num cartão de teste maior que a `ROMS` ou no emulador x86 (perguntar ao usuário antes), nunca no cartão com os jogos do usuário.
+
+  O modelo é opus, porque mexe na partição dos jogos, e o usuário precisa aprovar.
+
+  Verificação:
+  - imagens exFAT reais no `tests/initramfs/test_storage.sh`: cresce, cresce em parte no limite, nada a fazer, recusas, falha desfeita e `--restore` byte a byte;
+  - os testes do `lume-ui` nas duas execuções;
+  - J1, J2: a `ROMS` até onde o exFAT permite, os jogos intactos, o `fsck.exfat -n` limpo e o segundo boot sem refazer nada.
 
 ## 16. Correções achadas na onda de 2026-12-11
 

@@ -57,6 +57,12 @@
   /* device-fixes 4.1 · D5 card panel (simulated; on the device it reads statvfs, last-trim and last-check, keyed by boot number) */
   // run = result of the last optimization (idle: none shown); spare = unused space after ROMS (15.3 c; ?sobra=0 hides it)
   const CARD = { boot: 152, free: '58,4 GB', trim: 150, check: 150, run: 'ok', bytes: '1,2 GB', spare: QS.get('sobra') === '0' ? '' : '3,7 GB' };
+  /* launcher-adjustments 15.10 (user, 2026-12-18; P-135): "Expandir até o fim do cartão". grow = how much the games
+     partition can grow now (all the spare space; part of it, the exFAT limit of a card formatted before; '' = nothing,
+     only the way through the PC); exp = result of the last expansion ('' none, 'ok', 'fail'), expBytes its gain.
+     ?expande=tudo|parte|0 */
+  CARD.grow = { parte: '1,2 GB', '0': '' }[QS.get('expande')] ?? CARD.spare;
+  CARD.exp = ''; CARD.expBytes = '';
   if (['idle', 'ok', 'fail'].includes(QS.get('cartao'))) CARD.run = QS.get('cartao');
   /* launcher-adjustments 8.1 · "Modo avançado" (P-101): off from the factory; on = the full RetroArch menu during a game
      (lume_menu_lock off), from the next game. EXTRA = what else the mode unlocks, still to be decided with the user:
@@ -132,7 +138,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -422,10 +428,10 @@
       return;
     }
     if (m.kind === 'adv') return renderAdvConfirm(m);   // 8.1: vertical confirmation with the warning
-    if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
-      const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3)
-      m.opts = [{ k: 'yes', l: t(op ? 'optimizeYes' : st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
-      $('#o-menu .sheet').innerHTML = `<div class="sbody"><h2>${t(op ? 'trimNow' : st ? 'settime' : rs ? 'resetLearn' : 'power')}</h2><div class="sub">${st ? fmtDT(m.dt) : t(op ? 'optimizeAsk' : rs ? 'resetAsk' : 'powerAsk')}</div>` +
+    if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize' || m.kind === 'expand') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
+      const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize', ex = m.kind === 'expand';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3); 'expand' = Expandir até o fim do cartão (15.10)
+      m.opts = [{ k: 'yes', l: t(ex ? 'expandYes' : op ? 'optimizeYes' : st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
+      $('#o-menu .sheet').innerHTML = `<div class="sbody"><h2>${t(ex ? 'expand' : op ? 'trimNow' : st ? 'settime' : rs ? 'resetLearn' : 'power')}</h2><div class="sub">${st ? fmtDT(m.dt) : t(ex ? 'expandAsk' : op ? 'optimizeAsk' : rs ? 'resetAsk' : 'powerAsk')}</div>` +
         m.opts.map((o, i) => `<div class="opt${i === m.i ? ' sel' : ''}"><span class="l">${o.l}</span></div>`).join('') + '</div>';
       return;
     }
@@ -481,6 +487,7 @@
       if (m.kind === 'power') { closeMenu(); if (o.k === 'yes') shutdown(); return; }
       if (m.kind === 'reset') { closeMenu(); if (o.k === 'yes') resetLearning(); return; }
       if (m.kind === 'optimize') { closeMenu(); if (o.k === 'yes') shutdown('reboot'); return; }   // 15.3: the optimization runs at the next boot
+      if (m.kind === 'expand') { closeMenu(); if (o.k === 'yes') { expandDone(); shutdown('reboot'); } return; }   // 15.10: the expansion runs at the next boot
       if (m.kind === 'settime') { const dt = m.dt; closeMenu(); if (o.k === 'yes') applyTime(dt); return; }   // Cancelar returns to the fields, as they were
       if (m.kind === 'adv') { const to = m.to; closeMenu(); if (o.k === 'yes') setAdv(to); return; }   // 8.1: Cancelar keeps the mode as it was
       if (o.cyc) { cycleOpt(m, o.k, 1); renderMenu(); return; }
@@ -704,7 +711,27 @@
       (res ? `<div class="row"><span></span><span class="st${CARD.run === 'fail' ? ' bad' : ''}">${res}</span></div>` : '') + `
       <div class="row"><span class="muted">${t('lastCheck')}</span><span>${bootTxt(CARD.check)}</span></div>
       <div class="row act${i === 0 ? ' sel' : ''}"><span>${t('trimNow')}</span></div>` +
-      (CARD.spare ? `<div class="row"><span class="muted">${t('spare')}</span><span>${CARD.spare}</span></div><p class="note">${t('spareNote')}</p>` : '');
+      // 15.10: the result of the last expansion (made at a boot), then the unused space and the action
+      (CARD.exp ? `<div class="row"><span class="muted">${t('lastExpand')}</span><span>${bootTxt(CARD.boot)}</span></div>` +
+        `<div class="row"><span></span><span class="st${CARD.exp === 'fail' ? ' bad' : ''}">${CARD.exp === 'ok' ? '✓ ' + t('expOk').replace('{x}', CARD.expBytes) : t('expFail')}</span></div>` : '') +
+      (CARD.spare ? `<div class="row"><span class="muted">${t('spare')}</span><span>${CARD.spare}</span></div>` +
+        (CARD.grow ? `<div class="row act${i === 1 ? ' sel' : ''}"><span>${t('expand')}</span></div>` +
+          `<p class="note">${CARD.grow === CARD.spare ? t('expNote') : t('expPartNote').replace('{x}', CARD.grow)}</p>`
+          : `<p class="note">${t('spareNote')}</p>`) : '');
+  }
+  const cardActs = () => (CARD.spare && CARD.grow ? [0, 1] : [0]);   // 15.10: Otimizar agora, then Expandir
+  function expandNow() {
+    S.menu = { kind: 'expand', i: 1 }; renderMenu(); $('#o-menu').classList.add('on');
+  }
+  /* simulated: on the device the launcher writes ROMS/system/card/expand-next-boot and restarts; the initramfs grows
+     the partition and the exFAT before the games mount and writes last-expand-result (P-135) */
+  function expandDone() {
+    CARD.exp = QS.get('expfalha') === '1' ? 'fail' : 'ok';
+    if (CARD.exp === 'ok') {
+      CARD.expBytes = CARD.grow;
+      if (CARD.grow === CARD.spare) CARD.spare = '';
+      CARD.grow = '';
+    }
   }
   function briPanel(i) {
     return `<h3>${t('bri')}</h3><div class="big${BR.bigCls(P.bri)}">${P.bri}%</div>${BR.barHtml(P.bri)}` +
@@ -939,11 +966,11 @@
       if (S.sub.k === 'bt') { if (BT.key(k) === 'exit') S.sub = null; renderSettings(); return; }   // 7.1: the panel handles its own keys
       if (S.sub.k === 'settime') { timeKey(k); renderSettings(); return; }
       if (S.sub.k === 'wifi') { if (wf().key(k) === 'exit') { wf().leave(); S.sub = null; } renderSettings(); return; }
-      const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? [0] : S.sub.k === 'bri' ? [0] : S.sub.k === 'lite' ? TELA : S.sub.k === 'energy' ? energyRows() : null;
+      const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? cardActs() : S.sub.k === 'bri' ? [0] : S.sub.k === 'lite' ? TELA : S.sub.k === 'energy' ? energyRows() : null;
       if (k === 'B') { S.sub = null; stopSys(); }
       else if (S.sub.k === 'energy' && (k === 'A' || k === 'L' || k === 'R')) { energyAdjust(S.sub.i, k === 'L' ? -1 : 1); S.sub.i = Math.min(S.sub.i, energyRows().length - 1); }
       else if (S.sub.k === 'lite' && (k === 'A' || k === 'L' || k === 'R')) { telaToggle(S.sub.i); if (S.sub.i === 0) return; }   // 15.6
-      else if (k === 'A' && S.sub.k === 'card') { trimNow(); return; }   // 15.3: the one action, with its confirmation
+      else if (k === 'A' && S.sub.k === 'card') { if (S.sub.i === 1) expandNow(); else trimNow(); return; }   // 15.3, 15.10: each action asks first
       else if (k === 'A' && S.sub.k === 'bri') { askReset(); return; }
       else if (list && k === 'U') S.sub.i = (S.sub.i + list.length - 1) % list.length;
       else if (list && k === 'D') S.sub.i = (S.sub.i + 1) % list.length;
@@ -1083,6 +1110,11 @@
     else if (n === 'card-fail') { CARD.run = 'fail'; go('card', { i: 0 }); }
     else if (n === 'card-confirm') { go('card', { i: 0 }); trimNow(); }   // 15.3: Otimizar agora asks to restart
     else if (n === 'card-nospare') { CARD.spare = ''; go('card', { i: 0 }); }   // 15.3 (c): no unused space after ROMS
+    // 15.10: Expandir até o fim do cartão (with &expande=parte|0 for the partial and the PC-only cases)
+    else if (n === 'card-exp') go('card', { i: 1 });
+    else if (n === 'card-exp-confirm') { go('card', { i: 1 }); expandNow(); }
+    else if (n === 'card-exp-ok') { expandDone(); go('card', { i: 0 }); }
+    else if (n === 'card-exp-fail') { CARD.exp = 'fail'; go('card', { i: 1 }); }
     else if (n === 'set') go('lang');
     else if (n === 'set-games') go('gamesRow');
     else if (n === 'bri') go('bri');
