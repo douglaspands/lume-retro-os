@@ -251,12 +251,17 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
   O `test_lume_glibc.sh` confere a `libSDL3.so.0` no `ld.so.cache`. Verificação: `test_glibc_base.py` passando, com os testes novos.
 - [ ] 5.2 Build da base SDL3 das duas arquiteturas (armv7 e aarch64), com o `lume-glibc` da 5.4. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
 - [ ] 5.3 A/B da base em cada console (base de hoje: Debian 12 com SDL2; base nova: Debian 13 com SDL3; no GA36, conferir o risco do `time_t` dos pacotes `*t64` com o port de prova): `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
-- [ ] 5.4 Tirar o desvio de teste do `gcompat` (3.1):
+- [x] 5.4 Tirar o desvio de teste do `gcompat` (3.1):
   - o `lume-glibc` volta ao comportamento fixo de antes, sem o arquivo `/run/lume/port-glibc-gcompat` nem o código de saída 80;
   - a receita `lume dev gcompat` e o `src/lume_tool/gcompat_detour.py` saem, com os testes deles;
   - o `pkgrel` do `lume-glibc` sobe, e o README perde a seção do desvio.
 
   O achado do `fcntl64` fica registrado no design (D6). Verificação: o `test_lume_glibc.sh` com um teste de que o arquivo de dono root é ignorado, a suíte de unidade passando, e nenhuma referência a `port-glibc-gcompat` fora do histórico da change.
+  - 2026-12-17 (commit ab30957, merge na branch):
+    - o commit da 3.1 foi revertido exatamente, e o `lume-glibc.c` ficou idêntico ao de antes dela;
+    - o `lume-glibc` passou ao r3; a receita e os testes do desvio saíram;
+    - o `test_lume_glibc.sh` terminou com `FAILS=0`, com o caso novo (o arquivo antigo de dono root é ignorado), e a suíte de unidade passou;
+    - só o próprio teste ainda cita o caminho antigo.
 
 ## 7. Sobre nas Configurações (P-92, pedido do usuário, 2026-12-17, design D11)
 
