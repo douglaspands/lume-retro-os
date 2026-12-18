@@ -38,7 +38,7 @@ Estas changes ativas dividem os recursos no mesmo branch (`feature/launcher-adju
 | 7.1 | — | — | AG | sonnet | 4 |
 | 7.2 | 6.3, 6.4 | — | AG | sonnet | 8 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-17. Antes de cada onda, os nós dela e o modelo de cada um são mostrados de novo, e nenhum subagente é criado sem essa aprovação.
 - opus:
   - 2.1: congela os formatos (configuração, região crua, índice, assinaturas); um erro aqui contamina todos os consumidores;
   - 2.2: região crua na área de boot, com a checagem de não sobreposição entre os dois consoles;
