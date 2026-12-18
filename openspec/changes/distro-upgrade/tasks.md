@@ -28,7 +28,7 @@ Os nós de código (AG) rodam no checkout principal, no branch corrente `feature
 | 5.1 | 4.2 | GA36, R36S, USUARIO | PR | — | 6 | J2 |
 | 5.2 | 5.1 | — | AG | sonnet | 7 | |
 
-Modelos: aprovados pelo usuário em 2026-12-18 (a 5.2 nova, sonnet, aprovada na revisão sem A/B do mesmo dia).
+Modelos: aprovados pelo usuário em 2026-12-18 (a 5.2 nova, sonnet, aprovada na revisão sem A/B do mesmo dia). Onda 2 (1.3 e 2.1, opus, uma de cada vez) aprovada em 2026-12-18.
 
 **Trilhas e caminho crítico:**
 
@@ -98,7 +98,7 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 - [ ] 2.2 A série refeita e as configurações:
   - **série:** os patches que conflitam são refeitos, com o mesmo número e título e o que mudou no corpo; os incorporados saem; os de diagnóstico (0012 a 0017 e 0021) ficam ou saem com a aprovação do usuário;
   - **configuração:** a de cada console passa pelo `olddefconfig`, com as opções novas anotadas na tabela (memória, tamanho do `zImage`/`Image`, boot);
-  - **variantes:** as variantes de experimento de `kernel/variants/` são conferidas contra o 7.3.9.
+  - **variantes:** as variantes de experimento de `kernel/variants/` são conferidas contra o 7.3.9; as de preempção `none` e `voluntary` do R36S (`10-preempt-voluntary`, `11-preempt-none`) saem ou mudam, porque o arm64 do 7.x só tem `full` e `lazy` (levantamento K-20; aprovado pelo usuário, 2026-12-18).
 
   Verificação: o kernel dos dois consoles compila (`lume build kernel`, sem `--experiment` por enquanto só para compilar), o `dt-validate` dos DTS passa, os testes do kernel e das variantes passam, e a tabela tem o destino de cada patch.
 - [ ] 2.3 Kernel 7.3.9 sozinho nos consoles (J1):
@@ -113,6 +113,7 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 
 - [ ] 3.1 Mesa 26.3.1 no `aports/mesa` (design D3):
   - **versão:** `pkgver`, a soma e as dependências pelo APKBUILD do Alpine 3.25;
+  - **LLVM:** qual `llvmNN` o Mesa do 3.25 usa (o padrão passou ao 23, o `llvm21` continua; levantamento S-09), anotado na tabela;
   - **patches:** os 4 entram na tabela da 2.1 (aplica, incorporado ou refeito); o `lume-gpu-0001` do PanVK é refeito se precisar;
   - **testes:** os testes da `lume-gpu` que rodam no PC passam.
 
@@ -128,7 +129,8 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 
 - [ ] 4.1 Aports e Rust (design D4):
   - **aports:** o `pkgrel` sobe em todos os que compilam contra a base (cores `_lume` e `-lto-lume`, standalone, `lume-*`, `retroarch`); os perfis PGO são conferidos (aviso de perfil incompatível = refazer o perfil num nó à parte);
-  - **Rust:** o workspace `lume/` compila com o Rust 1.100, sem aviso novo do `clippy` silenciado.
+  - **Rust:** o workspace `lume/` compila com o Rust 1.100, sem aviso novo do `clippy` silenciado;
+  - **bluez-alsa 5.0.0:** `lume-audio` (`need bluealsa` do `lume-btaudio`, o `btaudio`), `lume-net` (`btd`) e `lume-input` (`input.c`) passam aos nomes novos `bluealsad` e `bluealsactl` (e ao serviço OpenRC que o pacote do 3.25 trouxer), com os testes deles (levantamento S-07; aprovado pelo usuário, 2026-12-18).
 
   Verificação: o `cargo test` do workspace, os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto) e o `test_aports.py` passando.
 - [ ] 4.2 As imagens completas, num build normal:

@@ -17,7 +17,9 @@ O usuário pediu (2026-12-18) o upgrade numa change só, para usufruir dos avan�
 | Rust (para o `lume-ui` e os outros crates) | 1.96.1 | 1.100.1 |
 | exfatprogs | 1.4.1 | 1.4.5 |
 
-RetroArch (1.22.2), LÖVE (11.5), Python (3.14.11) e LLVM (21.1.8) não mudam.
+RetroArch (1.22.2), LÖVE (11.5) e Python (3.14.11) não mudam. O LLVM padrão do Alpine passa ao 23; o `llvm21` (21.1.8) continua no 3.25 (levantamento S-09), e a 3.1 confere qual o Mesa usa.
+
+Também muda, e quebra o áudio por Bluetooth se nada for feito: o `bluez-alsa` 5.0.0 renomeia `bluealsa` para `bluealsad` e `bluealsa-cli` para `bluealsactl` (levantamento S-07).
 
 ## O que muda
 
