@@ -150,7 +150,7 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
   - manifestos com `sdl3 3.4.10` e `sdl2-compat 2.32.68`, sem `sdl2` e sem `gcompat`;
   - a soma dos slots abaixo de 448 MiB;
   - os dois consoles bootando até o launcher.
-- [ ] 2.5 A/B da imagem no GA36 contra a 1.2, com a tolerância da 1.5 e o clock fixo, e no empate fica o SDL3:
+- [x] 2.5 A/B da imagem no GA36 contra a 1.2, com a tolerância da 1.5 e o clock fixo, e no empate fica o SDL3:
   - abertura do launcher, memória e fps do PPSSPP em OpenGL;
   - com o usuário: imagem, som e botões no launcher, num jogo LÖVE, no PPSSPP e no app do PortMaster.
 
@@ -159,7 +159,8 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **boot até o launcher:** mediana de 27,21 s em 5 boots (417 a 421), contra 25,92 s; do frontend ao launcher, 5,34 s contra 4,50 s. São ~0,8 s a mais, fora da tolerância. A 2.11 mede o launcher no SDL3 nativo.
     - **PPSSPP em OpenGL:** 30,0 quadros/s nas duas rodadas, igual; EmuThread em 73,0% contra 70,9%; memória livre mínima de 230 MB contra 236 MB (dentro). A imagem foi conferida pela captura, já apagada.
     - **a 1.4 provada no GA36:** o PPSSPP apresenta pelo SDL3, e os 30 quadros/s são contados.
-    - **falta:** a sua conferência de imagem, som e botões.
+    - **conferência do usuário (2026-12-17):** imagem, som e botões normais no launcher, no LÖVE, no PPSSPP e no app do PortMaster.
+    - **Decisão:** o GA36 fica no SDL3, como o usuário pediu ao migrar para o SDL3. O launcher, que ficou fora da tolerância, volta a ser medido na 2.11 com o `lume-ui` no SDL3 nativo. A tabela está no `docs/tuning/ga36.md`.
 - [ ] 2.6 O mesmo A/B no R36S contra a 1.1 (PPSSPP em Vulkan e OpenGL), mais o controlador por gargalo vendo os quadros (`pacing` diferente de zero). Verificação: a tabela no `docs/tuning/r36s.md` e a decisão da imagem para o R36S.
 
 - [ ] 2.7 Inventário da escada (design D10): para cada app SDL da imagem (LÖVE, PPSSPP, mupen64plus, app do PortMaster), dizer:
