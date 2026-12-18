@@ -140,8 +140,9 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
   Verificação: os testes de unidade passando e, no aparelho (na 2.6), o `drm-page-flips` de um app SDL3 dentro de 5% do fps visto.
   - 2026-12-17: hipótese 1 (commit `e49668a`, merge na branch). O patch 0036 conta também o commit atômico real que põe um framebuffer novo num plano primário, uma vez por commit; o flip legado segue contado como antes. A série aplica no 6.18.62. No GA36 (kernel `20261217-210113`), o PPSSPP 1.20.4 sobre o SDL3 dá 30,0 quadros/s contados, o mesmo ritmo do jogo. Falta a mesma conferência no R36S, na 2.6.
 - [x] 1.5 (Aprovada pelo usuário em 2026-12-17, sem trocas.) O usuário aprova os números da tolerância do design D9 (fps, abertura do launcher, memória, primeiro quadro). Verificação: o D9 com "aprovado pelo usuário em <data>".
-- [ ] 1.6 Só se a 1.4 mexeu no kernel: build do kernel dos dois consoles pelo caminho só de kernel, e `push`. Verificação: os dois bootando, e o fdinfo trazendo `drm-page-flips` para o RetroArch como antes.
+- [x] 1.6 Só se a 1.4 mexeu no kernel: build do kernel dos dois consoles pelo caminho só de kernel, e `push`. Verificação: os dois bootando, e o fdinfo trazendo `drm-page-flips` para o RetroArch como antes.
   - 2026-12-17: o GA36 está feito. O kernel foi no build `20261217-210113` e bootou do 416 ao 421. Falta o R36S.
+  - 2026-12-18, R36S: o kernel foi no build `20261217-230858` e bootou do 19 ao 24 (os boots da 2.11, da 5.3 e um reinício). Com um jogo do RetroArch aberto, os três arquivos `rockchip` do processo deram `drm-page-flips` 1387 depois de ~25 s, como antes. Logo na abertura do jogo o contador ainda estava em 0.
 
 ## 2. Imagem musl no SDL3
 
@@ -156,10 +157,14 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
   - 2026-12-17: feita nos três aports; o `lume_cross.py` (sysroot e empacotamento do `lume-ui`) também passou ao `sdl2-compat-dev`/`sdl2-compat`. O `test_manifest_parity` fica vermelho até o build da 2.4, porque os manifestos em `out/` ainda são da imagem com o `sdl2`.
 - [x] 2.3 Conferir no código do `sdl2-compat` 2.32.68 (`ctx upstream`) quais variáveis de ambiente do Lume ele traduz para o SDL3 (design D5). Onde não traduz, os runners, o `port-run` e o `control.txt` exportam também o nome do SDL3. Verificação: a tabela variável → tradução no design D5, e o `test_ports_control.py` com os nomes novos.
   - 2026-12-17: as 7 variáveis valem no SDL3 sem nome novo. O compat traduz o `SDL_VIDEODRIVER` e ele mesmo lê o `SDL_RENDER_SCALE_QUALITY`; as outras 5 têm o mesmo nome no SDL3. Nenhum runner muda. No lugar dos "nomes novos", o `test_ports_control.py` ganhou um teste de guarda, que falha se o Lume passar a exportar uma variável `SDL_` que não está na tabela do D5. O efeito do filtro e o casamento da `gamecontrollerdb` ficam para as 2.5 e 2.6.
-- [ ] 2.4 Build dos pacotes trocados nas duas arquiteturas e das duas imagens (com o desvio da 3.1), e `push`. Verificação:
+- [x] 2.4 Build dos pacotes trocados nas duas arquiteturas e das duas imagens (com o desvio da 3.1), e `push`. Verificação:
   - manifestos com `sdl3 3.4.10` e `sdl2-compat 2.32.68`, sem `sdl2` e sem `gcompat`;
   - a soma dos slots abaixo de 448 MiB;
   - os dois consoles bootando até o launcher.
+  - 2026-12-18, conferido no build `20261217-230858` (o desvio saiu na 5.4):
+    - **manifestos:** os dois trazem `sdl3 3.4.10-r0` e `sdl2-compat 2.32.68-r0`, sem `sdl2` e sem `gcompat`.
+    - **slots do R36S:** somam ~351 MiB (base 29, runtime 301, lume 4, modules 16, glibc 18 MB).
+    - **boot:** o GA36 bootou do 416 ao 427, e o R36S do 19 ao 24.
 - [x] 2.5 A/B da imagem no GA36 contra a 1.2, com a tolerância da 1.5 e o clock fixo, e no empate fica o SDL3:
   - abertura do launcher, memória e fps do PPSSPP em OpenGL;
   - com o usuário: imagem, som e botões no launcher, num jogo LÖVE, no PPSSPP e no app do PortMaster.
@@ -212,6 +217,9 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **boots 423 a 427:** primeiro quadro do launcher em 30,75 / 25,52 / 24,92 / 26,54 / 25,48 s, mediana de **25,52 s**, contra 25,92 s no SDL2 e 27,21 s no compat. Do frontend ao launcher, mediana de **4,52 s**, contra 4,50 s e 5,34 s: dentro da tolerância. O porte recuperou o que o compat tinha perdido.
     - **conferência do usuário:** "aparentemente está igual".
     - **Decisão do GA36:** o launcher fica no SDL3 nativo. Falta o R36S.
+  - 2026-12-17, R36S (build `20261217-230858`):
+    - **boot:** mediana de 25,17 s em 5 boots, contra 24,69 s no SDL2. Do frontend ao launcher, 5,59 s contra 6,13 s, um empate.
+    - **falta:** a conferência do usuário no launcher do R36S (imagem, botões e textos).
 
 ## 3. Prova final: `gcompat` contra o glibc nativo (fechada: jogos sempre no glibc)
 
@@ -225,7 +233,8 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **Para a 4.1:** no armv7 o carregador do `gcompat` executa `/lib/ld-musl-arm.so.1`, mas o musl instala `ld-musl-armhf.so.1`. O desvio cria esse link, e a troca definitiva vai precisar do mesmo link na imagem.
     - Só a prova no aparelho mostra o carregador de verdade, o loop e o bind sobre o `/run`: fica para as 3.2 e 3.3.
 - [x] 3.4 (Não se aplica: o usuário decidiu em 2026-12-17 que os jogos ficam sempre no glibc.) Aports de teste musl dos ports de prova com fonte aberto que a 2.7 confirmar (Apotris, GZDoom, o runtime `frt` do Godot 3.5), fora da imagem (`_lume_test_only`). Cada um é compilado contra o SDL da imagem: o SDL3 nativo, se o upstream tiver versão SDL3, senão o `sdl2-compat`. Um port sem fonte aberto fica anotado como "sem degrau musl". Verificação: `test_aports.py` passando, e nenhuma lista da imagem citando os pacotes.
-- [ ] 3.5 Build da 2.10 (o launcher portado) nas duas arquiteturas, na fila de CPU e sob a proteção de calor. Verificação: os pacotes em `out/repo/<arch>/` e o launcher portado num build de fragmento.
+- [x] 3.5 Build da 2.10 (o launcher portado) nas duas arquiteturas, na fila de CPU e sob a proteção de calor. Verificação: os pacotes em `out/repo/<arch>/` e o launcher portado num build de fragmento.
+  - 2026-12-17: o `lume-launcher` r40 (SDL3 nativo) foi construído para armv7 e aarch64. Ele entrou nos builds de fragmento `20261217-215435` (GA36) e `20261217-230858` (R36S). O log do launcher mostra só a `libSDL3.so.0` carregada.
 - [x] 3.2 (Feita em parte e fechada pelo usuário em 2026-12-17: "para games é para sempre usar o glibc".)
   - 2026-12-17, build `20261217-210113`, com o clock fixo: o port 1 pelo nativo (A) abriu a 55,1 quadros/s, com 63,9% de CPU, 33 MB de RSS e o primeiro quadro em 4,8 s. Pelo `gcompat` 1.1.0 (B), o port não abre: `Error relocating Apotris.armhf: fcntl64: symbol not found`. É o único símbolo ausente: o binário glibc armhf compilado com arquivos grandes chama o `fcntl64`, que o `gcompat` não tem. O usuário aceitou a perda: os jogos ficam no glibc nos dois consoles, e o desvio foi desligado.
   - Texto original: prova final no GA36, sobre a imagem da 2.4: os ports de prova pelo nativo (A), pelo `gcompat` (B) e, onde houver, pelo binário musl da 3.4 (M), na ordem A, B, M, A, B, M, ligando e desligando o desvio e trocando o binário sem reboot, com o clock fixo e a conferência do usuário. Vale a regra do D10; entre o `gcompat` e o nativo, no empate fica o `gcompat`. Um port que não abre num degrau conta como "sem compatibilidade" nele. Verificação:
