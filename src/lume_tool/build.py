@@ -14,6 +14,7 @@ from pathlib import Path
 from lume_tool import (bootimg, heat, image, kernel, kernel_packages, lang, manifests, parallel,
                    rootfs, slots, stage_inputs, uboot, version)
 from lume_tool.archive import archive_image
+from lume_tool.archive import images_dir as archive_images_dir
 from lume_tool.initramfs import build_initramfs
 from lume_tool.packages import (build_noarch, build_packages, ensure_key, image_aports,
                             is_noarch_aport, local_aports, publish_noarch)
@@ -23,12 +24,15 @@ from lume_tool.targets import TARGETS, ImageTarget, Target
 
 
 def build_image_target(img_target: ImageTarget, rebuild_packages: bool = False,
-                       language: str = lang.DEFAULT) -> None:
+                       language: str = lang.DEFAULT, experiment: bool = False) -> None:
+    """Build the image; `experiment` archives it without moving `latest`
+    (`lume build --experiment`, distro-upgrade D1)."""
     lang.retro_language(language)  # validate before any stage
     timer = StageTimer()
     arch_timers: list[StageTimer] = []  # one per pipeline of a parallel build
     try:
-        _build_image_target(img_target, rebuild_packages, language, timer, arch_timers)
+        _build_image_target(img_target, rebuild_packages, language, timer, arch_timers,
+                            experiment)
     finally:
         # on success and on error alike; the error then propagates as before
         heat.add_summary(timer)  # max temperature and paused time, in the same block
@@ -76,8 +80,8 @@ def _build_layers(img_target: ImageTarget, v: version.BuildVersion, language: st
 
 
 def _build_image_target(img_target: ImageTarget, rebuild_packages: bool, language: str,
-                        timer: StageTimer, arch_timers: list[StageTimer] | None = None
-                        ) -> None:
+                        timer: StageTimer, arch_timers: list[StageTimer] | None = None,
+                        experiment: bool = False) -> None:
     v = version.current()  # one timestamp per build, in every stage and layer (D15)
     print(f"build {img_target.name} {v.build_id} (language {language})", flush=True)
     # noarch fragments (build-speed D2) come before any per-arch package and rootfs: built
@@ -104,10 +108,26 @@ def _build_image_target(img_target: ImageTarget, rebuild_packages: bool, languag
             # `lume push` sends and checks on the console
             extras[image.BOOT_LIST] = img.parent / image.BOOT_LIST
     # image archived with the timestamp in out/images/<image>/
+    info = {**info, "language": language}
+    if experiment:
+        info["experiment"] = True
     with timer.stage("archive"):
-        dest = archive_image(img_target, img, v, {**info, "language": language}, manifests,
-                             extras)
+        dest = archive_image(img_target, img, v, info, manifests, extras,
+                             latest=not experiment)
     print(f"ok: {img}\narchived: {dest}")
+    if experiment:
+        print(experiment_note(img_target, v.build_id), flush=True)
+
+
+def experiment_note(img_target: ImageTarget, build_id: str) -> str:
+    """What to do with an experiment build: `latest` did not move."""
+    latest = archive_images_dir(img_target) / "latest"
+    base = latest.resolve().name if latest.is_symlink() else "none"
+    if img_target.name == "vm":
+        return f"experiment build {build_id}: latest stays {base}"
+    return (f"experiment build {build_id}: latest stays {base}\n"
+            f"send it with: lume push --build {build_id}\n"
+            f"undo with:    lume push   (latest, {base})")
 
 
 def build_layer(target: Target, v: version.BuildVersion, language: str,

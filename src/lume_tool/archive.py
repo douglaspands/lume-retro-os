@@ -73,12 +73,14 @@ def _compress(src: Path, dest: Path) -> tuple[str, str]:
 
 def archive_image(target: ImageTarget | Target, img: Path, v: BuildVersion,
                   info: dict | None = None, manifests: dict[str, Path] | None = None,
-                  extras: dict[str, Path] | None = None) -> Path:
+                  extras: dict[str, Path] | None = None, latest: bool = True) -> Path:
     """Keep the image of this build with its manifests, build.json and sums; update `latest`.
 
     `manifests` maps the archived name to the manifest of each system (default: the
     manifest.txt next to the image). `extras` maps the archived name to other files of the
     build kept next to the image (the GA36 panel boot images), listed in SHA256SUMS.
+    `latest=False` (an experiment build, `lume build --experiment`): `latest` stays where it
+    is, so only `lume push --build <id>` or `lume flash --build <id>` use this build.
     """
     dest = ensure_dir(images_dir(target) / v.build_id)
     name = f"{target.name}-{v.build_id}.img"
@@ -104,7 +106,7 @@ def archive_image(target: ImageTarget | Target, img: Path, v: BuildVersion,
     parts = img.parent / "image-parts.sha256"
     if parts.exists():
         extras.setdefault(parts.name, parts)
-    _finish(target, v, dest, sums, extras)
+    _finish(target, v, dest, sums, extras, latest=latest)
     return dest
 
 
@@ -114,7 +116,8 @@ def archive_set(target: ImageTarget, v: BuildVersion, info: dict,
     """Keep a console build without an image (fragment build, build-speed 6.2): no
     .img.zst, its BOOT list and image parts (in `extras`, the files already in objects/),
     the manifests and build.json (`image` null); update `latest` (not for an experiment
-    kernel, `latest=False`: only `lume push --build <id>` sends it). `lume push` sends it,
+    kernel or an experiment build, `latest=False`: only `lume push --build <id>` sends
+    it). `lume push` sends it,
     `lume flash` assembles its image from the objects."""
     dest = ensure_dir(images_dir(target) / v.build_id)
     for archived, manifest in manifests.items():

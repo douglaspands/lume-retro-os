@@ -297,7 +297,7 @@ def test_cli_build_pauses_by_default_and_prints_summary_on_error(
                              containers=lambda: [], out=io.StringIO())
         return made["guard"]
 
-    def failing_build(image, language="en"):
+    def failing_build(image, language="en", experiment=False):
         raise RuntimeError("build broke")
 
     monkeypatch.setattr(heat, "guard_from_env", fake_guard)
@@ -359,7 +359,7 @@ def test_cli_heat_abort_replaces_the_build_error_and_unpauses(
         return real(root=hwmon, env={}, interval=3600, runner=runner,
                     containers=lambda: ["c1"], out=io.StringIO())
 
-    def killed_build(image, language="en"):
+    def killed_build(image, language="en", experiment=False):
         g = heat.ACTIVE
         _set(g.cpu, 95.0)
         g.clock = lambda: 0.0
@@ -381,7 +381,7 @@ def test_cli_build_without_cpu_sensor_fails_before_building(monkeypatch, capsys)
     def no_sensor(**kw):
         raise heat.SensorNotFound("no processor temperature sensor; set LUME_TEMP_SENSOR")
 
-    def must_not_run(image, language="en"):
+    def must_not_run(image, language="en", experiment=False):
         raise AssertionError("the build started")
 
     monkeypatch.setattr(heat, "guard_from_env", no_sensor)

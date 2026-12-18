@@ -258,6 +258,9 @@ uv run lume push                          # o build mais recente (out/images/con
 uv run lume push --build 20261114-100000  # um build específico
 ```
 
+Um build feito com `lume build ... --experiment` não move o `latest`: só vai ao console pelo
+`--build <id>`, e um `lume push` comum volta ao `latest` (ver `docs/BUILD.md`).
+
 1. Lê o console: build atual, placa, bateria, espaço livre e espaço perdido na `BOOT`.
 2. Separa os arquivos da `BOOT` do build que diferem dos do console.
 3. Envia esses arquivos para `/storage/.lume-push/` (na `ROMS`) e confere o SHA256 **no

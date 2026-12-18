@@ -15,10 +15,10 @@ MARKER = "RELEASED"
 CONSOLE_IMAGES = ("console",)
 
 
-def _build(name: str, language: str = "en") -> None:
+def _build(name: str, language: str = "en", experiment: bool = False) -> None:
     from lume_tool.build import build_image_target
 
-    build_image_target(IMAGES[name], language=language)
+    build_image_target(IMAGES[name], language=language, experiment=experiment)
 
 
 def _test_vm() -> int:
@@ -27,11 +27,13 @@ def _test_vm() -> int:
     return test_vm()
 
 
-def build_all(build=None, test=_test_vm, language: str = "en") -> int:
-    """Build the vm, run the acceptance test, then the console. Return 0 if all released."""
+def build_all(build=None, test=_test_vm, language: str = "en",
+              experiment: bool = False) -> int:
+    """Build the vm, run the acceptance test, then the console. Return 0 if all released.
+    `experiment`: every build is archived without moving `latest`."""
     if build is None:
         def build(name: str) -> None:
-            _build(name, language)
+            _build(name, language, experiment)
     report: dict = {"started": time.strftime("%Y-%m-%dT%H:%M:%S"), "targets": {}}
     for name in IMAGES:  # a new build never inherits the mark of an earlier one
         (target_out(IMAGES[name]) / MARKER).unlink(missing_ok=True)

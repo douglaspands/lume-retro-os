@@ -11,7 +11,7 @@
 
 Changes ativas no mesmo branch, que dividem esses recursos: `launcher-adjustments`, `sdl3-runtime`, `overclock-and-factory-settings`, `psp-n64-portmaster`, `lume-gpu`, `battery-tracking` e `r36s-usb-proof`.
 
-Os nós de código (AG) rodam na worktree `out/worktrees/distro-upgrade`, no branch `distro-upgrade` (design D1). Nesta change, a worktree é uma só para todos os nós: cada subagente trabalha nela, um por vez dentro da mesma área, e os merges de volta ao branch principal só acontecem na 5.3.
+Os nós de código (AG) rodam no checkout principal, no branch corrente `feature/launcher-adjustments`, sem worktree nem branch próprio (decisão do usuário, 2026-12-18; design D1). Os builds desta change saem com `--experiment`, fora do `latest`.
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda | Janela |
 |---|---|---|---|---|---|---|
@@ -29,7 +29,7 @@ Os nós de código (AG) rodam na worktree `out/worktrees/distro-upgrade`, no bra
 | 5.2 | 4.2 | R36S, USUARIO | PR | — | 6 | J3 |
 | 5.3 | 5.1, 5.2 | MERGE, CPU, USUARIO | PR | — | 7 | |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos: aprovados pelo usuário em 2026-12-18.
 
 **Trilhas e caminho crítico:**
 
@@ -69,12 +69,14 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **série do kernel**: se o 7.3 tem suporte longo no kernel.org, só como informação.
 
   Verificação: o arquivo com uma seção por área, cada achado com o link e o que se espera medir no A/B (5.1 e 5.2).
-- [ ] 1.2 A worktree e os builds de experimento (design D1):
-  - **worktree:** `out/worktrees/distro-upgrade` no branch `distro-upgrade`;
+- [x] 1.2 Os builds de experimento (design D1):
+  - **sem worktree:** o trabalho fica no branch corrente (decisão do usuário, 2026-12-18);
   - **opção nova:** `lume build ... --experiment` arquiva qualquer build (imagem, fragmento ou kernel) com `latest=False`, como a variante de kernel já faz. O `lume push` comum segue no `latest`, e o `lume push --build <id>` manda o build de experimento;
   - **ajuda e documentação:** o `--help` e o `docs/` dizem isso.
 
   Verificação: testes do `lume_tool` (o `--experiment` não move o `latest` em nenhum tipo de build; o `push` comum ignora o build de experimento) e a suíte de unidade passando.
+
+  Nota (2026-12-18): `--experiment` no `lume build` (imagem, fragmento, kernel e `--all`), com `"experiment": true` no `build.json` e os comandos de envio e de volta no fim do build; testes em `tests/unit/test_experiment_build.py` (13). Suíte de unidade: 3437 passam, 1 falha alheia (`test_manifest_parity`: o `out/` tem o `lume-games` r32 no GA36 e r33 no R36S, de um build de fragmento de um console só). Documentado em `docs/BUILD.md` e no `README.md`.
 - [ ] 1.3 Alpine 3.25 na worktree (design D4):
   - **versão:** `ALPINE_VERSION = "3.25"`;
   - **cópias do Alpine:** os APKBUILDs de `aports/_upstream` copiados de novo da tag do 3.25, com o diff contra os do 3.24 lido e anotado no commit;

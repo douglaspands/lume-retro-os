@@ -114,6 +114,20 @@ continuam no `lz4`. O algoritmo e o tamanho do A/B vêm do arquivo opcional
 `ROMS/system/lume/zram.conf` (`algorithm=zstd`, `size_percent=25`); sem ele nada muda (`lz4` e
 50% da RAM).
 
+### Build de experimento (`--experiment`)
+
+`lume build ... --experiment` vale para qualquer build: a imagem (`lume build console
+--experiment`), um build de fragmento ou só o kernel (`lume build --console ga36 kernel
+--experiment`), e também o `--all`. O build é arquivado como os outros, com `"experiment":
+true` no `build.json`, mas o `latest` continua onde estava. Assim o `lume push` e o `lume flash`
+comuns seguem mandando o `latest`; o experimento vai ao console só por `lume push --build <id>`
+(ou `lume flash --build <id>`), e um `lume push` comum desfaz. O fim do build mostra os dois
+comandos. É o caminho de uma troca de base ou de kernel (change `distro-upgrade`) antes do A/B.
+
+Atenção: o build de experimento usa as mesmas pastas de trabalho (`out/ga36`, `out/r36s`) do
+build padrão. Um build de fragmento comum depois de um experimento parte do que o experimento
+deixou lá; para voltar ao padrão sem dúvida, refazer a imagem sem `--experiment`.
+
 ## lume-launcher sem emulação
 
 No armv7 e no aarch64 o `cargo` do `lume-launcher` roda no PC (container x86_64, com o Rust

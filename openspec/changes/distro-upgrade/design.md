@@ -30,9 +30,11 @@ O motivo está na proposta. O que molda a solução:
 
 ## Decisões
 
-### D1. Uma worktree própria, com builds de experimento
+### D1. Builds de experimento, no branch corrente
 
-A change vive numa worktree em `out/worktrees/distro-upgrade`, no branch `distro-upgrade`, criado a partir do branch principal e trazido para perto dele de tempos em tempos. Lá:
+**Revisão (2026-12-18, decisão do usuário):** sem worktree e sem branch próprio; a change roda no checkout principal, no branch corrente. O que segue sobre a worktree fica como registro da proposta original; o `--experiment` vale igual.
+
+A change vivia numa worktree em `out/worktrees/distro-upgrade`, no branch `distro-upgrade`, criado a partir do branch principal e trazido para perto dele de tempos em tempos. Lá:
 - `ALPINE_VERSION` vai para `3.25`;
 - `KERNEL_VERSION` vai para `7.3.9`, com a URL `v7.x`;
 - a série de patches e os aports mudam direto, sem duas cópias de cada coisa.

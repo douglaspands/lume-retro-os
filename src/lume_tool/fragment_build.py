@@ -227,8 +227,9 @@ def latest_language() -> str | None:
 
 
 def build_fragments(names: list[str], console: str | None = None,
-                    language: str | None = None) -> Path:
-    """Run the plan; return the archived build folder (no image)."""
+                    language: str | None = None, experiment: bool = False) -> Path:
+    """Run the plan; return the archived build folder (no image). `experiment` archives
+    it without moving `latest` (`lume build --experiment`, distro-upgrade D1)."""
     from lume_tool import heat, lang
     from lume_tool.stages import StageTimer
 
@@ -238,7 +239,7 @@ def build_fragments(names: list[str], console: str | None = None,
     timer = StageTimer()
     arch_timers: list[StageTimer] = []
     try:
-        return _run(plan, language, timer, arch_timers)
+        return _run(plan, language, timer, arch_timers, experiment)
     finally:
         heat.add_summary(timer)
         if arch_timers:
@@ -248,7 +249,8 @@ def build_fragments(names: list[str], console: str | None = None,
         timer.print_summary()
 
 
-def _run(plan: FragmentPlan, language: str, timer, arch_timers: list) -> Path:
+def _run(plan: FragmentPlan, language: str, timer, arch_timers: list,
+         experiment: bool = False) -> Path:
     from lume_tool import build, image, kernel, parallel, rootfs, slots, version
     from lume_tool.archive import archive_set
     from lume_tool.packages import build_noarch, publish_noarch
@@ -302,13 +304,20 @@ def _run(plan: FragmentPlan, language: str, timer, arch_timers: list) -> Path:
     info = {"kind": "fragments", "plan": plan.as_dict(), "alpine": build._alpine(),
             "layers": layers, "bootloaders": build.console_bootloaders(),
             "language": language}
-    manifests = {f"manifest-{c}.txt": rootfs.target_out(TARGETS[c]) / "manifest.txt"
+    if experiment:
+        info["experiment"] = True
+    manifests ={f"manifest-{c}.txt": rootfs.target_out(TARGETS[c]) / "manifest.txt"
                  for c in CONSOLES}
     extras = image.ga36_android_boot_images(rootfs.target_out(TARGETS["ga36"]))
     extras[image.BOOT_LIST] = boot_list
     extras[image.IMAGE_PARTS] = out / image.IMAGE_PARTS
     with timer.stage("archive"):
-        dest = archive_set(IMAGES["console"], v, info, manifests, extras)
-    print(f"ok: build {v.build_id} (no image)\narchived: {dest}\n"
-          "send it with: lume push", flush=True)
+        dest = archive_set(IMAGES["console"], v, info, manifests, extras,
+                           latest=not experiment)
+    if experiment:
+        print(f"ok: build {v.build_id} (no image)\narchived: {dest}\n"
+              + build.experiment_note(IMAGES["console"], v.build_id), flush=True)
+    else:
+        print(f"ok: build {v.build_id} (no image)\narchived: {dest}\n"
+              "send it with: lume push", flush=True)
     return dest

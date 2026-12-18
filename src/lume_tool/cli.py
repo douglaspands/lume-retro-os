@@ -49,6 +49,10 @@ def _parser() -> argparse.ArgumentParser:
                         "kernel.config fragment), archived as a build that `latest` "
                         "does not point to (send it with `lume push --build <id>`, undo it "
                         "with `lume push`)")
+    b.add_argument("--experiment", action="store_true",
+                   help="archive this build (image, fragments or kernel) without moving "
+                        "`latest`: `lume push` and `lume flash` keep sending the latest "
+                        "build; send this one with `lume push --build <id>`")
 
     sub.add_parser("doctor", help="check what a full build needs (podman, binfmt, uv, disk, "
                                   "factory boot areas, git) and how to fix what is missing")
@@ -379,17 +383,20 @@ def _main(args: argparse.Namespace) -> int:
             stage_inputs.set_clean(args.clean)
             if fragments:
                 _heat_guarded(lambda: fragment_build.build_fragments(
-                    args.target, console=args.console, language=args.lang))
+                    args.target, console=args.console, language=args.lang,
+                    experiment=args.experiment))
                 return 0
             language = args.lang or lang.DEFAULT
             if args.all:
                 from lume_tool.release import build_all
 
-                return _heat_guarded(lambda: build_all(language=language))
+                return _heat_guarded(lambda: build_all(language=language,
+                                                       experiment=args.experiment))
             image = get_image(args.target[0])
             from lume_tool.build import build_image_target
 
-            _heat_guarded(lambda: build_image_target(image, language=language))
+            _heat_guarded(lambda: build_image_target(image, language=language,
+                                                     experiment=args.experiment))
             return 0
         if args.command == "doctor":
             from lume_tool.doctor import main_doctor

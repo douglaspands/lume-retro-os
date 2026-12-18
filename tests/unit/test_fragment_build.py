@@ -174,12 +174,13 @@ def test_cli_refuses_before_creating_anything(tmp_path, monkeypatch, capsys, arg
 def test_cli_runs_a_fragment_build(monkeypatch):
     seen = {}
     monkeypatch.setattr(fb, "build_fragments",
-                        lambda names, console=None, language=None:
-                        seen.update(names=names, console=console, language=language))
+                        lambda names, console=None, language=None, experiment=False:
+                        seen.update(names=names, console=console, language=language,
+                                    experiment=experiment))
     monkeypatch.setattr(cli, "_heat_guarded", lambda fn: fn())
     assert cli.main(["build", "lume-core", "lume-launcher", "--console", "ga36"]) == 0
     assert seen == {"names": ["lume-core", "lume-launcher"], "console": "ga36",
-                    "language": None}
+                    "language": None, "experiment": False}
 
 
 # --- the build without an image -------------------------------------------------------------
