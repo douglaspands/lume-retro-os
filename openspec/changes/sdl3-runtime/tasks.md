@@ -274,7 +274,9 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
     - fps igual, CPU +1,5 ponto e RSS +1 a 2 MB;
     - o primeiro quadro fica fora da tolerância: +0,5 s ao reabrir e até +1,8 s depois do boot;
     - **o usuário aceitou o atraso** ("aceito o atraso para ter algo mais novo"): o GA36 fica na base nova (slot `glibc-51bd25a96656`).
-    - A tabela está no `docs/tuning/ga36.md`. Falta a conferência de imagem, som e botões no port pela base nova. Falta o R36S, que precisa do build da base arm64.
+    - A tabela está no `docs/tuning/ga36.md`.
+    - Conferência do usuário no port pela base nova: "está tudo ok, aparentemente". O GA36 está encerrado.
+    - Falta o R36S, que precisa do build da base arm64.
 - [x] 5.4 Tirar o desvio de teste do `gcompat` (3.1):
   - o `lume-glibc` volta ao comportamento fixo de antes, sem o arquivo `/run/lume/port-glibc-gcompat` nem o código de saída 80;
   - a receita `lume dev gcompat` e o `src/lume_tool/gcompat_detour.py` saem, com os testes deles;
