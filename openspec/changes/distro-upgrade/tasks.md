@@ -122,6 +122,7 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
     - **usuário:** tela, som e botões ok;
     - **falha:** o USB não liga. O `umtprd` 1.8.1 do 3.25 abre uma fila de mensagem POSIX (`mq_open error 38`), o kernel do GA36 nunca teve o `POSIX_MQUEUE` (nem no 6.18), e o `lume-usb` não monta o gadget: o cabo não mostra nada e o `push` não volta. Correção: `CONFIG_POSIX_MQUEUE=y` no fragmento do GA36 (commit 65167de); o R36S já a tem pelo defconfig do arm64. O cartão volta pelo leitor (`lume flash --update`) com o kernel refeito;
     - visto no log, sem relação com o 7.3.9: uma trava do RetroArch num jogo de arcade com a recuperação do vblank, a mesma do boot 393 no 6.18.
+  - **GA36, 2026-12-18, build `20261218-125957` (boot 432), USB consertado:** o leitor de cartão do PC passou a falhar na leitura do cartão do GA36 (setor 0 incluído, "Unrecovered read error"); no segundo slot do R36S o mesmo cartão leu sem erro, então o defeito é do leitor do PC. Pelo R36S: os saves, os states e o `system` do GA36 salvos no PC (821 arquivos, mesma soma, `var/ga36-card-backup-20261218/`, fora do git); o `ga36/zImage`, o `ga36/SLOTS` e o `VERSION` trocados na BOOT e a imagem do painel gravada no setor 172032, tudo relido com o cache limpo e igual ao build. No boot: `usb OK network: up on usb0`, gadget `configured`, `umtprd` rodando, "kernel OK no error messages", frontend em 14,4 s. Falta a prova do usuário (carga, Wi-Fi, suspensão, um jogo) e o R36S.
 
 ## 3. Mesa e SDL
 
