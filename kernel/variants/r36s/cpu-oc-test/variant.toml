@@ -1,0 +1,3 @@
+# Experiment kernel (overclock-and-factory-settings 7.2, D8); never in the default image. Only
+# the device trees change (board.dtsi); the kernel image is the default one.
+description = "CPU test points 1416 and 1512 MHz at 1.35 V (ROCKNIX rk3326.dtsi), above the factory table"

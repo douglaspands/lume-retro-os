@@ -23,6 +23,8 @@ MODE_FIELDS = ("clock", "hdisplay", "hsync_start", "hsync_end", "htotal",
                "vdisplay", "vsync_start", "vsync_end", "vtotal")
 PLL_VIDEO_KHZ = 297_000      # locked by the DSI block (clk_set_rate_exclusive of its mod clock)
 EXPERIMENTS = {"e1", "e4-slow", "e4-nonburst", "e4-eotp", "60hz", "60hz-porch"}
+# overclock-and-factory-settings 7.2 (D8): the R36S CPU test points
+R36S_EXPERIMENTS = {"cpu-oc-test"}
 # lume-gpu 5.5: configuration variants, numbered by subject (1x preemption, 2x HZ, 3x zram,
 # 4x mitigations)
 CONFIG_VARIANTS = {
@@ -71,7 +73,7 @@ def pll_mipi_rates_khz() -> set[Fraction]:
 
 def test_the_experiments_of_the_task_exist():
     assert set(GA36) == EXPERIMENTS | CONFIG_VARIANTS["ga36"]
-    assert set(kernel_variants.available("r36s")) == CONFIG_VARIANTS["r36s"]
+    assert set(kernel_variants.available("r36s")) == CONFIG_VARIANTS["r36s"] | R36S_EXPERIMENTS
 
 
 @pytest.mark.parametrize("name", GA36)
@@ -168,6 +170,26 @@ def test_e1_sets_dcdc1_to_3v3_inside_the_axp223_range():
     dtsi = (REPO_ROOT / "board/ga36/dts/sun8i-a33-ga36-mb-v1.2.dtsi").read_text()
     default = re.search(r"^&reg_dcdc1 \{(.*?)^\};", dtsi, re.S | re.M).group(1)
     assert "microvolt" not in default
+
+
+def test_r36s_cpu_oc_test_adds_turbo_points_at_the_factory_top_voltage():
+    """overclock-and-factory-settings 7.2 (D8): 1416 and 1512 MHz at 1.35 V (ROCKNIX), only in
+    the experiment kernel, marked turbo-mode so cpufreq keeps them as boost frequencies (unused
+    unless cpufreq/boost is 1), and nothing above 1.35 V (the RK817 DCDC2 top of the board)."""
+    v = kernel_variants.load("r36s", "cpu-oc-test")
+    assert v.patches == () and v.dtsi is not None and v.config is None
+    code = re.sub(r"/\*.*?\*/", "", v.dtsi.read_text(), flags=re.S)
+    assert code.count("&") == 1 and "&cpu0_opp_table {" in code
+    points = re.findall(r"opp-hz = /bits/ 64 <(\d+)>;\s*opp-microvolt = <([\d ]+)>;"
+                        r"\s*clock-latency-ns = <40000>;\s*turbo-mode;", code)
+    assert [int(hz) for hz, _ in points] == [1_416_000_000, 1_512_000_000]
+    for _, uv in points:
+        assert [int(x) for x in uv.split()] == [1_350_000] * 3
+    board = (REPO_ROOT / "board/r36s/dts/rk3326-r36s-v5.dts").read_text()
+    vdd_arm = re.search(r"vdd_arm: DCDC_REG2 \{(.*?)\};", board, re.S).group(1)
+    assert "regulator-max-microvolt = <1350000>;" in vdd_arm
+    # the default device tree keeps the factory top (1296 MHz from px30.dtsi), no CPU point
+    assert "opp-1416000000" not in board and "opp-1512000000" not in board
 
 
 def test_stage_dts_includes_the_overrides_at_the_end_of_every_dts(tmp_path):

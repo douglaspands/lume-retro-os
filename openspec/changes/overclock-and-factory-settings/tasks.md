@@ -221,7 +221,12 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
     - **1512 MHz a 1,35 V:** só num aparelho e desligado lá, por travamento depois de voltar da suspensão;
     - **regulador:** o `vdd_arm` do Lume vai até 1,35 V, igual ao `max-volt` de fábrica, e nenhum ponto passa disso;
     - **decisão:** os dois entram na variante; o 1512 só é testado depois do 1416 passar, e sem suspensão.
-- [ ] 7.2 A variante `kernel/variants/r36s/cpu-oc-test`: um trecho do device tree com os pontos aceitos na 7.1, sem mexer na tabela da imagem. Conferir se o `lume-power set` deixa a CPU passar de 1296 MHz num perfil de teste do cartão; se não deixar, anotar o passo de medida pelo `scaling_max_freq`. Verificação: o teste da variante (os pontos e as tensões da 7.1, nada acima de 1512 MHz) e o device tree da imagem igual.
+- [x] 7.2 A variante `kernel/variants/r36s/cpu-oc-test`: um trecho do device tree com os pontos aceitos na 7.1, sem mexer na tabela da imagem. Conferir se o `lume-power set` deixa a CPU passar de 1296 MHz num perfil de teste do cartão; se não deixar, anotar o passo de medida pelo `scaling_max_freq`. Verificação: o teste da variante (os pontos e as tensões da 7.1, nada acima de 1512 MHz) e o device tree da imagem igual.
+  - 2026-12-17, feita pelo agente principal:
+    - **a variante:** o `board.dtsi` acrescenta a `&cpu0_opp_table` com 1416 e 1512 MHz a 1,35 V, como `turbo-mode`. No Linux, esses pontos ficam como frequências de *boost* e só são usados com `/sys/devices/system/cpu/cpufreq/boost` em 1; com o boost desligado, nada usa os pontos novos, nem fora do jogo.
+    - **o `lume-power`:** no R36S ele não corta a CPU, porque o console não tem ponto de overclock de CPU (`PW_CPU_TOP` vazio). O `lume-power set` não serve para a medida: ele só aceita os pontos da tabela normal (`scaling_available_frequencies`), e os de boost ficam fora dela.
+    - **como medir (7.4):** ligar o boost só durante a prova e fixar o clock pelo `scaling_min_freq` e pelo `scaling_max_freq`; desligar o boost no fim.
+    - **teste:** `test_r36s_cpu_oc_test_adds_turbo_points_at_the_factory_top_voltage` confere os pontos, a tensão de 1,35 V, o `turbo-mode`, o topo do `vdd_arm` e o device tree da imagem sem os pontos; a suíte das variantes passa (119).
 - [ ] 7.3 Build da variante: `lume build kernel --console r36s --variant cpu-oc-test`, sob a proteção de calor. Verificação: o build arquivado, que não é o `latest`.
 - [ ] 7.4 Prova no R36S, com o usuário perto:
   - `lume push --build <id>` da variante;

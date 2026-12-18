@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * CPU test points (overclock-and-factory-settings 7.2, design D8; user request 2026-12-17).
+ * Included at the end of every R36S .dts by
+ * `lume build --console r36s kernel --variant cpu-oc-test`; never in the default image (the
+ * default `lume push` puts the normal kernel back).
+ *
+ * The factory table (ArkOS) and mainline px30.dtsi stop at 1296 MHz at 1.35 V. Source of the
+ * new points (docs/referencia/r36s-arkos/README.md, section 6b): ROCKNIX distribution commit
+ * 5fb872eca2b9fe9e920842d5744c0f43981f4b10:
+ *  - 1416 MHz at 1.35 V, turbo-mode: projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/
+ *    rk3326.dtsi, enabled on every RK3326 device;
+ *  - 1512 MHz at 1.35 V, turbo-mode: rk3326s-gkd-pixel2.dts only, and disabled there ("post-
+ *    resume crash repro ... test 1512MHz itself before re-enabling"). Here it is enabled for
+ *    the stress test only, after 1416 MHz passes, and never across a suspend.
+ *
+ * No voltage goes above 1.35 V: the RK817 DCDC2 (vdd_arm) of this board tops at 1.35 V, the
+ * same as the factory rockchip,max-volt. Only the frequency rises.
+ */
+
+&cpu0_opp_table {
+	opp-1416000000 {
+		opp-hz = /bits/ 64 <1416000000>;
+		opp-microvolt = <1350000 1350000 1350000>;
+		clock-latency-ns = <40000>;
+		turbo-mode;
+	};
+
+	opp-1512000000 {
+		opp-hz = /bits/ 64 <1512000000>;
+		opp-microvolt = <1350000 1350000 1350000>;
+		clock-latency-ns = <40000>;
+		turbo-mode;
+	};
+};
