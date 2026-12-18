@@ -116,6 +116,13 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 
   Verificação: a nota nesta tarefa, por console, com os boots, o tamanho do kernel e o resultado de cada item. Uma falha volta à 2.2.
 
+  - **GA36, 2026-12-18, build `20261218-120216` (boot 431):**
+    - o build de fragmento do kernel também refez os slots `base` e `runtime` no Alpine 3.25 (o código já está no 3.25); os pacotes do projeto continuam os do 3.24 até a 4.1;
+    - `zImage` 8,68 MB contra 8,32 MB do 6.18 (+4%); o boot pelo U-Boot de fábrica e pelo kexec subiu: "kernel OK no error messages", frontend em 14,5 s;
+    - **usuário:** tela, som e botões ok;
+    - **falha:** o USB não liga. O `umtprd` 1.8.1 do 3.25 abre uma fila de mensagem POSIX (`mq_open error 38`), o kernel do GA36 nunca teve o `POSIX_MQUEUE` (nem no 6.18), e o `lume-usb` não monta o gadget: o cabo não mostra nada e o `push` não volta. Correção: `CONFIG_POSIX_MQUEUE=y` no fragmento do GA36 (commit 65167de); o R36S já a tem pelo defconfig do arm64. O cartão volta pelo leitor (`lume flash --update`) com o kernel refeito;
+    - visto no log, sem relação com o 7.3.9: uma trava do RetroArch num jogo de arcade com a recuperação do vblank, a mesma do boot 393 no 6.18.
+
 ## 3. Mesa e SDL
 
 - [ ] 3.1 Mesa 26.3.1 no `aports/mesa` (design D3):
