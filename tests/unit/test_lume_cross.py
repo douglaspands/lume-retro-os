@@ -39,12 +39,19 @@ def test_script_uses_the_alpine_toolchain_of_the_target(arch):
     # the sysroot without emulation, with the local repository key
     assert "--initdb" in s and "--no-scripts" in s and "--arch $A" in s
     assert "lume.rsa.pub $S/etc/apk/keys/" in s
-    for p in ("musl-dev", "gcc", "sdl2-compat-dev"):
-        assert p in s
-    # the original sdl2-dev is never installed, only removed from an older sysroot
+    # lume-ui links the system SDL3 (sdl3-runtime 2.10): no SDL2 in the sysroot
     add = next(l for l in s.splitlines() if " add -u -q " in l and "$S" in l)
-    assert " sdl2-dev" not in add
-    assert "del -q sdl2-dev" in s
+    assert add.split(" add -u -q ", 1)[1].split() == ["musl-dev", "gcc", "sdl3-dev"]
+    assert "sdl2" not in add
+    # the SDL2 development packages of an older sysroot are only removed: the original
+    # sdl2-dev before the add, sdl2-compat-dev after it (so apk keeps the sdl3 it shares)
+    lines = s.splitlines()
+    i_add = lines.index(add)
+    i_dev = lines.index("  apk --root $S --arch $A --no-scripts del -q sdl2-dev")
+    i_compat = lines.index("  apk --root $S --arch $A --no-scripts del -q sdl2-compat-dev")
+    assert i_dev < i_add < i_compat
+    assert "grep -qx sdl2-dev $S/etc/apk/world" in s
+    assert "grep -qx sdl2-compat-dev $S/etc/apk/world" in s
     # clang drives the GNU ld of binutils-<arch>, against the sysroot
     assert '--target=$T --sysroot=$S --ld-path=/usr/bin/$T-ld' in s
     assert f"export CARGO_TARGET_{var}_LINKER=lume-cc" in s
@@ -86,7 +93,7 @@ def test_build_mode_enters_the_inputs(monkeypatch):
 
 def test_packaging_installs_only_what_it_needs(monkeypatch):
     s = packages._package_script("armv7", "lume-launcher", "c" * 40)
-    assert "apk add -q sdl2-compat font-roboto\n" in s
+    assert "apk add -q sdl3 font-roboto\n" in s
     assert "abuild -F -d -P /repodest" in s and "abuild -F -r" not in s
     assert "ABUILD_LAST_COMMIT=" + "c" * 40 in s
     # the prebuilt makedepends of the APKBUILD are installed by the script
@@ -104,7 +111,10 @@ def test_packaging_installs_only_what_it_needs(monkeypatch):
 def test_aport_packages_prebuilt_binaries():
     assert re.search(r'^\[ -z "\$\{LUME_PREBUILT:-\}" \] \|\| makedepends="font-roboto"$',
                      APKBUILD, re.M)
-    assert re.search(r'^makedepends="cargo sdl2-compat-dev font-roboto"$', APKBUILD, re.M)
+    assert re.search(r'^makedepends="cargo sdl3-dev font-roboto"$', APKBUILD, re.M)
+    # the launcher runs on the system SDL3 (sdl3-runtime 2.10), no longer on sdl2-compat
+    assert re.search(r'^depends="sdl3 retroarch love"$', APKBUILD, re.M)
+    assert not re.search(r'makedepends="[^"]*sdl2|^depends="[^"]*sdl2', APKBUILD, re.M)
     assert 'install -Dm755 "$LUME_PREBUILT"/$b "$pkgdir"/usr/bin/$b' in APKBUILD
     assert "install -Dm755 target/release/$b" in APKBUILD   # the native fallback
     assert lume_cross.PREBUILT_ENV == "LUME_PREBUILT"

@@ -8,8 +8,9 @@ rust-version.workspace = true
 
 [features]
 default = ["sdl"]
-# the SDL2 backend (KMSDRM + GLES on the consoles); without it only the fake backend exists
-sdl = ["dep:sdl2"]
+# the SDL3 backend (KMSDRM + GLES on the consoles, sdl3-runtime 2.10); without it only the
+# fake backend exists
+sdl = ["dep:sdl3"]
 
 [dependencies]
 lume-core.workspace = true
@@ -19,7 +20,9 @@ toml.workspace = true
 libc.workspace = true
 fontdue = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
-sdl2 = { version = "0.37", optional = true, default-features = false, features = ["unsafe_textures"] }
+# linked to the system libSDL3 (Alpine's sdl3, found by pkg-config): never built from source
+# nor static (the build-from-source* and static-link features stay off)
+sdl3 = { version = "0.23", optional = true, default-features = false, features = ["unsafe_textures"] }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

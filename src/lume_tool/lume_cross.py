@@ -8,7 +8,7 @@ the abuild container of that architecture (still under qemu) only packages the b
   `*-alpine-linux-musl*` target into rustc, so the target spec is the native one);
 - the linker driver is clang (`--target`, `--sysroot`) with the GNU ld of Alpine's
   `binutils-<arch>` (the binutils of the native build), and the crt files, libgcc, musl
-  and SDL2 come from a sysroot of the target installed by `apk --root --arch --no-scripts`
+  and SDL3 come from a sysroot of the target installed by `apk --root --arch --no-scripts`
   (no emulation), kept in the cache and upgraded on each build;
 - RUSTFLAGS and the cargo profile come from the target's own abuild `default.conf`, so the
   flags are those of a native abuild build (aarch64 links with pack-relative-relocs,
@@ -41,11 +41,12 @@ BINARIES = ("lume-run", "lume-ui", "lume-index", "lume-menu")
 GUEST_PREBUILT = "/lume-prebuilt"   # where the abuild container sees the binaries
 PREBUILT_ENV = "LUME_PREBUILT"      # read by aports/lume-launcher/APKBUILD
 WORKSPACE_GUEST = "/aports/lume/lume-launcher/stage/lume"
-# sdl2-compat-dev: the SDL2 API over SDL3 (sdl3-runtime D1), never the original sdl2-dev
-SYSROOT_PACKAGES = ("musl-dev", "gcc", "sdl2-compat-dev")
+# sdl3-dev: lume-ui links the system libSDL3 (sdl3-runtime 2.10), never an SDL2 (neither the
+# original sdl2-dev nor sdl2-compat-dev)
+SYSROOT_PACKAGES = ("musl-dev", "gcc", "sdl3-dev")
 # what the packaging (abuild -d, in the arch container) needs: the fonts it installs and
-# sdl2-compat, against which abuild traces the so: dependency of lume-ui
-PACKAGE_DEPS = ("sdl2-compat", "font-roboto")
+# sdl3, against which abuild traces the so: dependency of lume-ui
+PACKAGE_DEPS = ("sdl3", "font-roboto")
 PACKAGE_DEPS_STEP = f"apk add -q {' '.join(PACKAGE_DEPS)}\n"
 
 
@@ -83,7 +84,7 @@ REPOS="-X $M/main -X $M/community"
 LOCAL=""
 if [ -f /localrepo/$A/APKINDEX.tar.gz ]; then LOCAL="-X /localrepo"; fi
 apk add -U -q rust cargo clang binutils-$A
-# the sysroot of the target: crt files, libgcc, musl and SDL2, without emulation
+# the sysroot of the target: crt files, libgcc, musl and SDL3, without emulation
 INIT=""
 if [ ! -f $S/lib/apk/db/installed ]; then
   rm -rf $S
@@ -92,12 +93,18 @@ if [ ! -f $S/lib/apk/db/installed ]; then
   INIT=--initdb
 fi
 if [ -f /root/.abuild/lume.rsa.pub ]; then cp /root/.abuild/lume.rsa.pub $S/etc/apk/keys/; fi
-# a sysroot made before sdl3-runtime has the original sdl2-dev, which conflicts with
-# sdl2-compat-dev: removed first (with the sdl2 it pulled)
+# a sysroot made before sdl3-runtime has the original sdl2-dev: removed first (with the
+# sdl2 it pulled), as before 2.10, so the upgrade below never has to resolve it
 if grep -qx sdl2-dev $S/etc/apk/world 2>/dev/null; then
   apk --root $S --arch $A --no-scripts del -q sdl2-dev
 fi
 apk --root $S --arch $A $INIT --no-scripts $REPOS $LOCAL add -u -q {" ".join(SYSROOT_PACKAGES)}
+# a sysroot made before 2.10 has sdl2-compat-dev: it blocks nothing (no conflict with
+# sdl3-dev), but it would keep a libSDL2.so to link against. Removed after sdl3-dev is in
+# the world, so apk only takes away sdl2-compat and keeps sdl3.
+if grep -qx sdl2-compat-dev $S/etc/apk/world 2>/dev/null; then
+  apk --root $S --arch $A --no-scripts del -q sdl2-compat-dev
+fi
 # the target std: from the target's rust package, the same version as the x86_64 rustc
 XV=$(apk info -v 2>/dev/null | grep '^rust-[0-9]')
 R=/cross/rust/$XV

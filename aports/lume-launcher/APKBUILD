@@ -6,16 +6,16 @@
 # $LUME_PREBUILT is the folder with its binaries: this APKBUILD only packages them.
 pkgname=lume-launcher
 pkgver=0.1.0
-pkgrel=30
+pkgrel=31
 pkgdesc="Game launcher of Lume Retro OS: interface, game lists and supervisor"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
 license="GPL-2.0-only AND Apache-2.0"
-# The launcher keeps the SDL2 API: the system runs sdl3 under sdl2-compat (sdl3-runtime), so it
-# needs sdl2-compat, which provides libSDL2-2.0.so.0 and pulls sdl3.
-depends="sdl2-compat retroarch love"
-makedepends="cargo sdl2-compat-dev font-roboto"
-# prebuilt: only the fonts; the so: dependencies are traced against sdl2-compat (in depends)
+# lume-ui is an SDL3 program (the sdl3 crate, sdl3-runtime 2.10): it links the system
+# libSDL3.so.0 of sdl3, never an SDL2 nor sdl2-compat.
+depends="sdl3 retroarch love"
+makedepends="cargo sdl3-dev font-roboto"
+# prebuilt: only the fonts; the so: dependencies are traced against sdl3 (in depends)
 [ -z "${LUME_PREBUILT:-}" ] || makedepends="font-roboto"
 options="!check" # cargo tests run on the host (cargo test --manifest-path lume/Cargo.toml)
 source=""

@@ -1,14 +1,50 @@
-//! The SDL2 backend of [`Canvas`] (lume-launcher D3): the KMSDRM video driver with the GLES
-//! renderer on the consoles (lima, panfrost), any driver on a PC. Glyphs are rasterized by
-//! fontdue once per size and kept as small white textures tinted per draw.
+//! The SDL3 backend of [`Canvas`] (lume-launcher D3, sdl3-runtime 2.10): the KMSDRM video
+//! driver with the GLES renderer on the consoles (lima, panfrost), any driver on a PC. Glyphs
+//! are rasterized by fontdue once per size and kept as small white textures tinted per draw.
 
 use std::collections::HashMap;
 
-use sdl2::pixels::PixelFormatEnum;
-use sdl2::render::{BlendMode, RenderTarget, Texture, TextureCreator};
+use sdl3::pixels::PixelFormat;
+use sdl3::render::{BlendMode, FRect, RenderTarget, ScaleMode, Texture, TextureCreator};
 
 use crate::canvas::{Align, Canvas, Color, Rect, TextureId};
 use crate::font::Font;
+
+/// The SDL_RENDER_DRIVER value lume-ui sets when the environment has none: GLES first, then
+/// the other compiled-in renderers in SDL's order. SDL3 tries only the renderers the hint
+/// lists, where SDL2 tried the hinted one and fell back to every accelerated renderer; the
+/// software renderer stays out, as SDL2's accelerated flag left it out.
+pub fn render_drivers(compiled: impl IntoIterator<Item = String>) -> String {
+    let mut list = vec!["opengles2".to_string()];
+    list.extend(compiled.into_iter().filter(|d| d != "opengles2" && d != "software"));
+    list.join(",")
+}
+
+/// The video driver under its SDL2 name for the log line "video KMSDRM, renderer ..." (read
+/// by the VM self-test and compared across builds): SDL3 names the driver "kmsdrm".
+pub fn sdl2_driver_name(driver: &str) -> &str {
+    match driver {
+        "kmsdrm" => "KMSDRM",
+        d => d,
+    }
+}
+
+/// A pixel rectangle for SDL3's float render calls. Built through `sdl3::rect::Rect`, which
+/// clamps a zero or negative size to 1 exactly as the SDL2 crate did, so every fill and copy
+/// covers the same pixels as before.
+fn frect(x: i32, y: i32, w: u32, h: u32) -> FRect {
+    FRect::from(sdl3::rect::Rect::new(x, y, w, h))
+}
+
+/// A static texture with linear filtering. SDL2 took the filter from the
+/// SDL_RENDER_SCALE_QUALITY=1 hint; SDL3 removed that hint, so every texture sets it itself
+/// (the Dock's logos and symbols are masks drawn smaller than decoded: nearest gave them
+/// jagged edges).
+fn static_texture<C>(creator: &TextureCreator<C>, format: PixelFormat, w: u32, h: u32) -> Option<Texture> {
+    let mut t = creator.create_texture_static(format, w, h).ok()?;
+    t.set_scale_mode(ScaleMode::Linear);
+    Some(t)
+}
 
 struct GlyphTex {
     tex: Option<Texture>,
@@ -21,7 +57,7 @@ struct GlyphTex {
 
 /// On a window (the device) or on a software surface (the screenshots).
 pub struct SdlCanvas<T: RenderTarget> {
-    pub canvas: sdl2::render::Canvas<T>,
+    pub canvas: sdl3::render::Canvas<T>,
     creator: TextureCreator<T::Context>,
     textures: HashMap<TextureId, Texture>,
     next: TextureId,
@@ -44,13 +80,13 @@ enum Face {
     Bold,
 }
 
-fn sdl(c: Color) -> sdl2::pixels::Color {
-    sdl2::pixels::Color::RGBA(c.r, c.g, c.b, c.a)
+fn sdl(c: Color) -> sdl3::pixels::Color {
+    sdl3::pixels::Color::RGBA(c.r, c.g, c.b, c.a)
 }
 
 impl<T: RenderTarget> SdlCanvas<T> {
-    /// `creator` is `canvas.texture_creator()` (not generic in sdl2).
-    pub fn new(canvas: sdl2::render::Canvas<T>, creator: TextureCreator<T::Context>, font: Font) -> SdlCanvas<T> {
+    /// `creator` is `canvas.texture_creator()` (not generic in sdl3).
+    pub fn new(canvas: sdl3::render::Canvas<T>, creator: TextureCreator<T::Context>, font: Font) -> SdlCanvas<T> {
         SdlCanvas {
             canvas,
             creator,
@@ -115,7 +151,7 @@ impl<T: RenderTarget> SdlCanvas<T> {
                 for a in &g.bitmap {
                     rgba.extend_from_slice(&[255, 255, 255, *a]);
                 }
-                self.creator.create_texture_static(PixelFormatEnum::ABGR8888, w, h).ok().map(|mut t| {
+                static_texture(&self.creator, PixelFormat::ABGR8888, w, h).map(|mut t| {
                     let _ = t.update(None, &rgba, (w * 4) as usize);
                     t.set_blend_mode(BlendMode::Blend);
                     t
@@ -148,19 +184,19 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
         self.canvas.set_blend_mode(if c.a < 255 { BlendMode::Blend } else { BlendMode::None });
         self.canvas.set_draw_color(sdl(c));
         let rad = radius.clamp(0, r.w.min(r.h) / 2);
-        let _ = self.canvas.fill_rect(sdl2::rect::Rect::new(r.x, r.y + rad, r.w as u32, (r.h - 2 * rad) as u32));
+        let _ = self.canvas.fill_rect(frect(r.x, r.y + rad, r.w as u32, (r.h - 2 * rad) as u32));
         // the rounded top and bottom bands, one line per row
         for dy in 0..rad {
             let yy = (rad - dy) as f32 - 0.5;
             let dx = rad - ((rad * rad) as f32 - yy * yy).max(0.0).sqrt().round() as i32;
             let w = (r.w - 2 * dx).max(0) as u32;
-            let _ = self.canvas.fill_rect(sdl2::rect::Rect::new(r.x + dx, r.y + dy, w, 1));
-            let _ = self.canvas.fill_rect(sdl2::rect::Rect::new(r.x + dx, r.bottom() - 1 - dy, w, 1));
+            let _ = self.canvas.fill_rect(frect(r.x + dx, r.y + dy, w, 1));
+            let _ = self.canvas.fill_rect(frect(r.x + dx, r.bottom() - 1 - dy, w, 1));
         }
     }
 
     fn texture_rgb565(&mut self, w: u32, h: u32, pixels: &[u8]) -> Option<TextureId> {
-        let mut t = self.creator.create_texture_static(PixelFormatEnum::RGB565, w, h).ok()?;
+        let mut t = static_texture(&self.creator, PixelFormat::RGB565, w, h)?;
         t.update(None, pixels, (w * 2) as usize).ok()?;
         let id = self.next;
         self.next += 1;
@@ -169,7 +205,7 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
     }
 
     fn set_clip(&mut self, r: Option<Rect>) {
-        self.canvas.set_clip_rect(r.map(|r| sdl2::rect::Rect::new(r.x, r.y, r.w.max(0) as u32, r.h.max(0) as u32)));
+        self.canvas.set_clip_rect(r.map(|r| sdl3::rect::Rect::new(r.x, r.y, r.w.max(0) as u32, r.h.max(0) as u32)));
     }
 
     fn texture_mask(&mut self, w: u32, h: u32, alpha: &[u8]) -> Option<TextureId> {
@@ -178,7 +214,7 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
         for a in alpha {
             rgba.extend_from_slice(&[255, 255, 255, *a]);
         }
-        let mut t = self.creator.create_texture_static(PixelFormatEnum::ABGR8888, w, h).ok()?;
+        let mut t = static_texture(&self.creator, PixelFormat::ABGR8888, w, h)?;
         t.update(None, &rgba, (w * 4) as usize).ok()?;
         t.set_blend_mode(BlendMode::Blend);
         let id = self.next;
@@ -188,7 +224,7 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
     }
 
     fn texture_rgba(&mut self, w: u32, h: u32, rgba: &[u8]) -> Option<TextureId> {
-        let mut t = self.creator.create_texture_static(PixelFormatEnum::ABGR8888, w, h).ok()?;
+        let mut t = static_texture(&self.creator, PixelFormat::ABGR8888, w, h)?;
         t.update(None, rgba, (w * 4) as usize).ok()?;
         t.set_blend_mode(BlendMode::Blend);
         let id = self.next;
@@ -201,7 +237,7 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
         if let Some(tex) = self.textures.get_mut(&t) {
             tex.set_color_mod(c.r, c.g, c.b);
             tex.set_alpha_mod(c.a);
-            let _ = self.canvas.copy(tex, None, sdl2::rect::Rect::new(dst.x, dst.y, dst.w.max(1) as u32, dst.h.max(1) as u32));
+            let _ = self.canvas.copy(tex, None, frect(dst.x, dst.y, dst.w.max(1) as u32, dst.h.max(1) as u32));
         }
     }
 
@@ -213,8 +249,8 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
 
     fn draw_texture(&mut self, t: TextureId, src: Rect, dst: Rect) {
         if let Some(tex) = self.textures.get(&t) {
-            let s = sdl2::rect::Rect::new(src.x, src.y, src.w.max(1) as u32, src.h.max(1) as u32);
-            let _ = self.canvas.copy(tex, s, sdl2::rect::Rect::new(dst.x, dst.y, dst.w.max(1) as u32, dst.h.max(1) as u32));
+            let s = frect(src.x, src.y, src.w.max(1) as u32, src.h.max(1) as u32);
+            let _ = self.canvas.copy(tex, s, frect(dst.x, dst.y, dst.w.max(1) as u32, dst.h.max(1) as u32));
         }
     }
 
@@ -236,7 +272,7 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
             if let Some(tex) = self.glyphs.get_mut(&key).and_then(|g| g.tex.as_mut()) {
                 tex.set_color_mod(c.r, c.g, c.b);
                 tex.set_alpha_mod(c.a);
-                let dst = sdl2::rect::Rect::new(pen.round() as i32 + gx, (base - gy as f32 - gh as f32).round() as i32, gw, gh);
+                let dst = frect(pen.round() as i32 + gx, (base - gy as f32 - gh as f32).round() as i32, gw, gh);
                 let _ = self.canvas.copy(tex, None, dst);
             }
             pen += adv;
@@ -268,6 +304,26 @@ impl<T: RenderTarget> Canvas for SdlCanvas<T> {
         if let Some(f) = self.before_present.take() {
             f();
         }
-        self.canvas.present();
+        let _ = self.canvas.present();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gles_comes_first_then_sdl_order_without_software() {
+        let compiled = ["opengl", "opengles2", "vulkan", "gpu", "software"].map(String::from);
+        assert_eq!(render_drivers(compiled), "opengles2,opengl,vulkan,gpu");
+        // an SDL without GLES still lists it first: SDL3 skips a name it does not have
+        assert_eq!(render_drivers(["software".to_string()]), "opengles2");
+    }
+
+    #[test]
+    fn the_log_keeps_the_sdl2_driver_name() {
+        assert_eq!(sdl2_driver_name("kmsdrm"), "KMSDRM");
+        assert_eq!(sdl2_driver_name("x11"), "x11");
+        assert_eq!(sdl2_driver_name("wayland"), "wayland");
     }
 }

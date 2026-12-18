@@ -1,7 +1,7 @@
 # lume-launcher (openspec change lume-launcher, D2): the launcher of Lume Retro OS.
 #   lume-core   catalog (schema 3), runners, options in 3 layers, index format, settings
 #   lume-index  scan, gamelist.xml diff, binary index, thumbnails
-#   lume-ui     the interface (SDL2 behind the Canvas trait)
+#   lume-ui     the interface (SDL3 behind the Canvas trait)
 #   lume-run    the supervisor that runs a game and brings the interface back
 #   lume-menu   the Lume menu over a game, drawn by the system (lume-hud-actions D14)
 [workspace]

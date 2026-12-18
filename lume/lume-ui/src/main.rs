@@ -16,7 +16,7 @@ fn main() -> ExitCode {
     use std::time::Duration;
 
     use lume_ui::app::{App, Ev, Paths};
-    use lume_ui::sdl::SdlCanvas;
+    use lume_ui::sdl::{render_drivers, sdl2_driver_name, SdlCanvas};
     use lume_ui::system::RealSystem;
 
     let log = |m: &str| lume_core::log::line("lume-ui", m);
@@ -42,9 +42,8 @@ fn main() -> ExitCode {
         log("no font in /usr/share/lume/fonts");
         return ExitCode::FAILURE;
     };
-    // linear scaling: the Dock's logos and symbols are masks drawn smaller than decoded, and
-    // nearest-neighbour scaling gave them jagged edges (set before any texture exists)
-    sdl2::hint::set("SDL_RENDER_SCALE_QUALITY", "1");
+    // linear scaling (SDL2's SDL_RENDER_SCALE_QUALITY=1, removed in SDL3): set on each texture
+    // by lume_ui::sdl, as the Dock's logos and symbols are masks drawn smaller than decoded
     // LUME_SCREENSHOT=out.png [LUME_KEYS=Right,A,...] [LUME_SIZE=640x480]: draws one frame in
     // software after those buttons and saves it (documentation and visual checks; no screen)
     if let Some(out) = std::env::var_os("LUME_SCREENSHOT") {
@@ -53,15 +52,17 @@ fn main() -> ExitCode {
     // RetroArch's language follows the launcher's (9.1); not in a screenshot run on a PC
     app.reconcile_language();
     // GLES first: on lima (GA36) the default "opengl" renderer only clears the screen, no
-    // tiles and no text (seen with lume-shot, 2026-11-14). SDL falls back to the other
-    // renderers when GLES is missing; SDL_RENDER_DRIVER in the environment still wins.
+    // tiles and no text (seen with lume-shot, 2026-11-14). SDL3 only tries the renderers the
+    // hint lists, so the list is GLES and then the others in SDL's own order, as SDL2 fell
+    // back; without "software", which SDL2's accelerated flag left out. SDL_RENDER_DRIVER in
+    // the environment still wins.
     if std::env::var_os("SDL_RENDER_DRIVER").is_none() {
-        sdl2::hint::set("SDL_RENDER_DRIVER", "opengles2");
+        sdl3::hint::set("SDL_RENDER_DRIVER", &render_drivers(sdl3::render::drivers()));
     }
     // SDL turns SIGTERM into a quit event, which this loop does not act on: the process would
     // outlive a plain kill and keep the display (an orphan held the GA36 screen, 2026-11-14)
-    sdl2::hint::set("SDL_NO_SIGNAL_HANDLERS", "1");
-    let sdl = match sdl2::init() {
+    sdl3::hint::set("SDL_NO_SIGNAL_HANDLERS", "1");
+    let sdl = match sdl3::init() {
         Ok(s) => s,
         Err(e) => {
             log(&format!("SDL: {e}"));
@@ -71,21 +72,28 @@ fn main() -> ExitCode {
     let video = sdl.video().expect("SDL video");
     // without the display (KMSDRM busy right after a restart) SDL falls back to a driver that
     // shows nothing: fail, so the session starts the frontend again (seen on the GA36)
-    if matches!(video.current_video_driver(), "offscreen" | "dummy") {
+    // ("evdev" is SDL3's dummy driver with evdev input)
+    if matches!(video.current_video_driver(), "offscreen" | "dummy" | "evdev") {
         log(&format!("no display: SDL chose the {} video driver", video.current_video_driver()));
         return ExitCode::FAILURE;
     }
-    let (w, h) = video.current_display_mode(0).map(|m| (m.w as u32, m.h as u32)).unwrap_or((640, 480));
-    let window = match video.window("lume", w, h).fullscreen_desktop().build() {
+    let (w, h) = video.get_primary_display().and_then(|d| d.get_mode()).map(|m| (m.w as u32, m.h as u32)).unwrap_or((640, 480));
+    // SDL3's fullscreen without a display mode is SDL2's fullscreen desktop
+    let window = match video.window("lume", w, h).fullscreen().build() {
         Ok(win) => win,
         Err(e) => {
             log(&format!("no window: {e}"));
             return ExitCode::FAILURE;
         }
     };
-    let canvas = window.into_canvas().accelerated().present_vsync().build().expect("SDL renderer");
+    let canvas = sdl3::render::create_renderer(window, None).expect("SDL renderer");
+    // SDL2's present_vsync: SDL_RenderPresent waits for the vertical blank
+    // SAFETY: the renderer is alive (owned by `canvas`)
+    if !unsafe { sdl3::sys::render::SDL_SetRenderVSync(canvas.raw(), 1) } {
+        log(&format!("vsync not set: {}", sdl3::get_error()));
+    }
     // read by the VM self-test (KMSDRM and a GLES renderer, not software) and the logs
-    log(&format!("video {}, renderer {}, {w}x{h}", video.current_video_driver(), canvas.info().name));
+    log(&format!("video {}, renderer {}, {w}x{h}", sdl2_driver_name(video.current_video_driver()), canvas.renderer_name));
     sdl.mouse().show_cursor(false);
     let creator = canvas.texture_creator();
     let mut c = SdlCanvas::new(canvas, creator, font).with_faces(lume_ui::font::Font::bundled_medium(), lume_ui::font::Font::bundled_bold());
@@ -253,7 +261,7 @@ fn main() -> ExitCode {
         redraw = event.map(|ev| app.handle(ev)).unwrap_or(false);
         // SDL's own events, without waiting: a window exposed again (VT switch back) draws
         for e in pump.poll_iter() {
-            redraw |= matches!(e, sdl2::event::Event::Window { .. }) && !app.sleeping;
+            redraw |= matches!(e, sdl3::event::Event::Window { .. }) && !app.sleeping;
         }
     };
     if let Err(e) = app.current_state().save(&app.runtime) {
@@ -291,7 +299,8 @@ fn screenshot(app: &mut lume_ui::app::App<lume_ui::system::RealSystem>, font: lu
         .ok()
         .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
         .unwrap_or((640u32, 480u32));
-    let surface = sdl2::surface::Surface::new(w, h, sdl2::pixels::PixelFormatEnum::RGB888).expect("surface");
+    // XRGB8888 is SDL2's RGB888 (the same layout under SDL3's name)
+    let surface = sdl3::surface::Surface::new(w, h, sdl3::pixels::PixelFormat::XRGB8888).expect("surface");
     let canvas = surface.into_canvas().expect("software canvas");
     let creator = canvas.texture_creator();
     let mut c = lume_ui::sdl::SdlCanvas::new(canvas, creator, font).with_faces(lume_ui::font::Font::bundled_medium(), lume_ui::font::Font::bundled_bold());
