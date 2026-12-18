@@ -194,6 +194,11 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **testes:** `cargo test` do workspace com 615 testes passando; o `lume-ui` passou nas duas execuções (81 + 20 + 128); a tela de início é igual pixel a pixel à do SDL2.
     - **para a 2.11:** o vsync (`SDL_SetRenderVSync`, procurar `vsync not set` no log); um renderer que não seja o GLES; a piscada na troca do splash para o launcher; o tempo de abertura.
 - [ ] 2.11 Build e `push` do launcher portado, e o A/B contra a 2.5 (launcher no compat) e a 1.2 (SDL2): abertura do launcher pela mediana de 5 boots, memória, e imagem, botões e textos conferidos pelo usuário nos dois consoles. Verificação: as linhas do launcher na tabela da 6.1 e a decisão.
+  - 2026-12-17, GA36 (build `20261217-215435`, `lume-launcher` r40 no SDL3 nativo):
+    - **o que subiu:** o renderer `opengles2`, sem `vsync not set` no log, e só a `libSDL3.so.0.4.10` carregada.
+    - **boots 423 a 427:** primeiro quadro do launcher em 30,75 / 25,52 / 24,92 / 26,54 / 25,48 s, mediana de **25,52 s**, contra 25,92 s no SDL2 e 27,21 s no compat. Do frontend ao launcher, mediana de **4,52 s**, contra 4,50 s e 5,34 s: dentro da tolerância. O porte recuperou o que o compat tinha perdido.
+    - **conferência do usuário:** "aparentemente está igual".
+    - **Decisão do GA36:** o launcher fica no SDL3 nativo. Falta o R36S.
 
 ## 3. Prova final: `gcompat` contra o glibc nativo (fechada: jogos sempre no glibc)
 
