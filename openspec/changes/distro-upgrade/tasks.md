@@ -137,12 +137,14 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **testes:** os testes da `lume-gpu` que rodam no PC passam.
 
   Verificação: o `test_aports.py` passando, o pacote compilado nas duas arquiteturas e a tabela atualizada.
-- [ ] 3.2 SDL3 3.4.20 e sdl2-compat 2.32.74 na base glibc dos ports (design D3):
+- [x] 3.2 SDL3 3.4.20 e sdl2-compat 2.32.74 na base glibc dos ports (design D3):
   - **versões e somas:** as dos APKBUILDs do Alpine 3.25 (o SDL3 e o `sdl2-compat` da base glibc seguem sempre os do Alpine estável, como os da imagem; confirmado pelo usuário em 2026-12-18);
   - **patch:** o `rootfs/glibc/patches/sdl3/0001-hide-the-cursor-of-an-idle-mouse.patch` é refeito se não aplicar, com a sha256 nova no `glibc_base.py`;
   - **opções:** as do cmake conferidas no `CMakeLists.txt` do 3.4.20, pela regra do `SDL3_PLAIN_VARIABLES`.
 
   Verificação: o `test_glibc_base.py` e o `test_ports_control.py` passando, e as bases armhf e arm64 construídas, com o manifesto mostrando as versões novas e o patch.
+
+  Nota (2026-12-18): versões e sha512 dos APKBUILDs do Alpine 3.25 (código no commit edd1793); o patch do cursor aplica sem mudança no 3.4.20; nenhuma opção do cmake mudou. Bases construídas: armhf em ~7 min (pico 75,1 °C), arm64 em ~10 min junto com o build da imagem (pico 74,0 °C); os manifestos mostram glibc 2.41, Mesa 26.3.1 (lima no armhf; panfrost e Vulkan no arm64), SDL3 3.4.20 com o patch e sdl2-compat 2.32.74. O build da base também compila o Mesa, então o tarball do 26.3.1 foi posto no `.cache/distfiles` com a sha512 conferida. Testes: 98 passando, nenhum pulado.
 
 ## 4. Aports e imagem
 
