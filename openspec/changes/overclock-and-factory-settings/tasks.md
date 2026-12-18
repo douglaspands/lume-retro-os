@@ -214,7 +214,13 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
 
 ## 7. Pontos de teste de 1416 e 1512 MHz da CPU no R36S (pedido do usuário, 2026-12-17, design D8)
 
-- [ ] 7.1 Tensões dos pontos de 1416 e 1512 MHz no RK3326, lidas do código de projetos da comunidade que já os usam no R36S ou em aparelhos do mesmo SoC (dArkOS, ROCKNIX ou outro), por `ctx upstream` ou pela fonte oficial do projeto, com o projeto, a versão e o arquivo anotados. Mais a faixa do regulador da CPU (RK817) no device tree do Lume e o `rockchip,max-volt`. Verificação: a tabela ponto → tensão → fonte em `docs/referencia/r36s-arkos/README.md`, com crédito, e a decisão de cada ponto (entra, ou sai por não ter fonte ou não caber). Tensão acima de 1,35 V vai para o usuário antes da 7.2.
+- [x] 7.1 Tensões dos pontos de 1416 e 1512 MHz no RK3326, lidas do código de projetos da comunidade que já os usam no R36S ou em aparelhos do mesmo SoC (dArkOS, ROCKNIX ou outro), por `ctx upstream` ou pela fonte oficial do projeto, com o projeto, a versão e o arquivo anotados. Mais a faixa do regulador da CPU (RK817) no device tree do Lume e o `rockchip,max-volt`. Verificação: a tabela ponto → tensão → fonte em `docs/referencia/r36s-arkos/README.md`, com crédito, e a decisão de cada ponto (entra, ou sai por não ter fonte ou não caber). Tensão acima de 1,35 V vai para o usuário antes da 7.2.
+  - 2026-12-17, feita pelo agente principal, sem subagente:
+    - **fonte:** ROCKNIX `5fb872e`, que é o que está na seção 6b da referência;
+    - **1416 MHz a 1,35 V:** ligado em todos os RK3326 do ROCKNIX;
+    - **1512 MHz a 1,35 V:** só num aparelho e desligado lá, por travamento depois de voltar da suspensão;
+    - **regulador:** o `vdd_arm` do Lume vai até 1,35 V, igual ao `max-volt` de fábrica, e nenhum ponto passa disso;
+    - **decisão:** os dois entram na variante; o 1512 só é testado depois do 1416 passar, e sem suspensão.
 - [ ] 7.2 A variante `kernel/variants/r36s/cpu-oc-test`: um trecho do device tree com os pontos aceitos na 7.1, sem mexer na tabela da imagem. Conferir se o `lume-power set` deixa a CPU passar de 1296 MHz num perfil de teste do cartão; se não deixar, anotar o passo de medida pelo `scaling_max_freq`. Verificação: o teste da variante (os pontos e as tensões da 7.1, nada acima de 1512 MHz) e o device tree da imagem igual.
 - [ ] 7.3 Build da variante: `lume build kernel --console r36s --variant cpu-oc-test`, sob a proteção de calor. Verificação: o build arquivado, que não é o `latest`.
 - [ ] 7.4 Prova no R36S, com o usuário perto:

@@ -133,6 +133,21 @@ nestas chaves).
 - Prioridade: `nice -n -19` contra o `lume-powerctl` (tarefa 3.6).
 - RetroArch: `video_threaded = true` e `audio_latency = 128`, só se o Lume ainda não tiver medido.
 
+## 6b. Pontos de teste de 1416 e 1512 MHz da CPU (overclock-and-factory-settings 7.1)
+
+Lido em 2026-12-17 no ROCKNIX (`ROCKNIX/distribution`, commit `5fb872eca2b9fe9e920842d5744c0f43981f4b10`, licença GPL-2.0+ ou MIT dos device trees), por `ctx upstream get rocknix`. Crédito: projeto ROCKNIX. O kernel do ArkOS (christianhaitian/linux), o outro projeto declarado, não aparece na busca de código do GitHub e não foi lido.
+
+| Ponto | Tensão | Onde | Estado na fonte |
+|---|---|---|---|
+| 1416 MHz | 1,35 V (`<1350000 1350000 1350000>`), `turbo-mode` | `projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326.dtsi` | **ligado em todos os aparelhos RK3326** do ROCKNIX; o mesmo arquivo tira os pontos de 600, 816 e 1200 MHz |
+| 1512 MHz | 1,35 V, `turbo-mode` | `.../rk3326s-gkd-pixel2.dts` (só nesse aparelho) | **desligado** (`status = "disabled"`), com a nota "post-resume crash repro (fixed by 034); test 1512MHz itself before re-enabling" |
+
+- O mesmo device tree anota que tensões menores que as da tabela de fábrica travavam o aparelho em 1416 e 1512 MHz.
+- **Regulador:** no Lume, o `vdd_arm` (DCDC2 do RK817, `board/r36s/dts/rk3326-r36s-v5.dts`) vai de 0,95 a 1,35 V. É o mesmo topo do ROCKNIX e o mesmo `rockchip,max-volt` da fábrica (seção 1). Os dois pontos cabem sem mudar o regulador, e **nenhum passa de 1,35 V**: a tensão é a do topo de fábrica (1296 MHz), só a frequência sobe.
+- **Decisão da 7.1:**
+  - **1416 MHz entra** na variante de teste, a 1,35 V: há fonte, e ela usa o ponto em todos os RK3326.
+  - **1512 MHz entra como teste de risco**, a 1,35 V: há fonte para a tensão, mas a própria fonte o deixa desligado, por travamento. Na 7.4 ele só é testado depois de o 1416 passar no estresse de 30 min, e nunca com suspensão.
+
 ## 7. Como refazer
 
 - `zstd -d` do backup em `cache/tmp/`, `udisksctl loop-setup -r -f <img>` e
