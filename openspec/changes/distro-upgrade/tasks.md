@@ -79,13 +79,15 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   Verificação: testes do `lume_tool` (o `--experiment` não move o `latest` em nenhum tipo de build; o `push` comum ignora o build de experimento) e a suíte de unidade passando.
 
   Nota (2026-12-18): `--experiment` no `lume build` (imagem, fragmento, kernel e `--all`), com `"experiment": true` no `build.json` e os comandos de envio e de volta no fim do build; testes em `tests/unit/test_experiment_build.py` (13). Suíte de unidade: 3437 passam, 1 falha alheia (`test_manifest_parity`: o `out/` tem o `lume-games` r32 no GA36 e r33 no R36S, de um build de fragmento de um console só). Documentado em `docs/BUILD.md` e no `README.md`.
-- [ ] 1.3 Alpine 3.25 na worktree (design D4):
+- [x] 1.3 Alpine 3.25 no branch corrente (design D4):
   - **versão:** `ALPINE_VERSION = "3.25"`;
   - **cópias do Alpine:** os APKBUILDs de `aports/_upstream` copiados de novo da tag do 3.25, com o diff contra os do 3.24 lido e anotado no commit;
   - **testes:** os que fixam versões do Alpine passam à 3.25;
   - **índice:** o cache do índice do Alpine baixado para o 3.25.
 
   Verificação: a suíte de unidade passando, e o `test_aports.py` e os testes de versões contra o índice do 3.25 em cache.
+
+  Nota (2026-12-18): `ALPINE_VERSION = "3.25"`; a imagem do builder passou a levar a versão no nome (`localhost/lume-builder:3.25-<arch>`), senão o `ensure_builder()` reaproveitaria a do 3.24; o gcc do distcc fixado no `main/gcc` do 3.25 (15.2.0-r9). As 4 cópias de `aports/_upstream` (fceumm, nestopia, gambatte, gpsp) são iguais às do 3.25 fora o cabeçalho local. Índice do 3.25 (`v3.25.1`) no sysroot do `lume-cross` das duas arquiteturas; as listas de pacotes da imagem não têm nada faltando. O 3.25 ainda traz o `sdl2` 2.32.10 ao lado do `sdl2-compat` 2.32.74 e do `sdl3` 3.4.20: a imagem fica no SDL3 com o compat, e o `sdl2` continua proibido (usuário, 2026-12-18: "manter o sdl3"). Testes: falha esperada do `test_glibc_base` (SDL da base glibc, dona: 3.2), a conhecida do `test_manifest_parity` e uma dependente de carga no `test_lume_input` (passa sozinha). Pendente fora do caminho padrão: o toolchain do distcc e a imagem `lume-distcc` ainda do r5 (refazer antes de usar `LUME_DISTCC`).
 
 ## 2. Kernel 7.3.9
 

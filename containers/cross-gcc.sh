@@ -1,12 +1,12 @@
 #!/bin/sh
 # Cross gcc for distcc (build-speed D7, P-36): an x86_64-hosted gcc that generates the same
-# code as the target's Alpine gcc. It is the Alpine 3.24 aports main/gcc APKBUILD (same
+# code as the target's Alpine gcc. It is the Alpine 3.25 aports main/gcc APKBUILD (same
 # source, patches and configure flags), built the way aports scripts/bootstrap.sh builds its
 # "Full cross GCC" step, but with the target's musl-dev and libucontext-dev taken from the
 # Alpine binary repository instead of being bootstrapped (no gcc-pass2, no musl build).
 # binutils-<arch> already ships in Alpine (same version as the target's binutils).
 #
-# Runs natively in localhost/lume-builder:x86_64 (no qemu). Inputs (environment):
+# Runs natively in localhost/lume-builder:<alpine>-x86_64 (no qemu). Inputs (environment):
 #   CTARGET_ARCH  armv7 | aarch64
 #   GCC_COMMIT    aports commit of main/gcc (pinned in src/lume_tool/distcc.py)
 #   GCC_VERSION   expected <pkgver>-r<pkgrel>; must match the target repository's gcc

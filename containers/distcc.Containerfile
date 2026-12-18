@@ -4,7 +4,7 @@
 # (/usr/bin/cc, /usr/bin/gcc, ...), so in this image those names ARE the cross compiler;
 # there is no x86_64 gcc here.
 # Build context: <cache>/cross-gcc/<arch>/repo/main (the abuild REPODEST of the toolchain).
-ARG ALPINE_VERSION=3.24
+ARG ALPINE_VERSION=3.25
 FROM docker.io/library/alpine:${ALPINE_VERSION}
 ARG CTARGET_ARCH
 ARG CTARGET

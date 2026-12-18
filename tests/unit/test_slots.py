@@ -689,10 +689,12 @@ def test_two_runs_give_the_same_squashfs(tmp_path):
     """The real mksquashfs (builder container): rootfs.tar made again with other times
     gives byte-identical slots, so a build without changes keeps the slot names."""
     from lume_tool import rootfs
+    from lume_tool.container import builder_image
+    from lume_tool.targets import TARGETS
 
     if shutil.which("podman") is None:
         pytest.skip("no podman")
-    r = subprocess.run(["podman", "image", "exists", "localhost/lume-builder:x86_64"])
+    r = subprocess.run(["podman", "image", "exists", builder_image(TARGETS["vm"])])
     if r.returncode != 0:
         pytest.skip("no builder image")
     names = []

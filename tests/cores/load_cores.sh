@@ -1,6 +1,6 @@
 #!/bin/sh
 # Task 2.2: every local core loads in RetroArch (dlopen + libretro API), with no content.
-# Runs in an alpine:3.24 container with /repo (out/repo) and /keys mounted.
+# Runs in an alpine:<container.ALPINE_VERSION> container with /repo (out/repo) and /keys mounted.
 set -u
 cp /keys/lume.rsa.pub /etc/apk/keys/
 # Nintendo 64 and PSP (psp-n64-portmaster 2.4): only their _lume builds exist in the image

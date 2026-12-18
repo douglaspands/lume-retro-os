@@ -3,7 +3,7 @@
 Path (a) of the P-36 proof: `abuild` keeps running in the emulated `lume-builder:<arch>`
 container (fetch, preprocessing, linking, packaging), but every compile goes through
 `distcc` to a `distccd` running natively on x86_64 with a cross gcc built from the very
-same Alpine 3.24 `main/gcc` APKBUILD as the target's gcc (same version, patches and
+same Alpine 3.25 `main/gcc` APKBUILD as the target's gcc (same version, patches and
 configure flags; `containers/cross-gcc.sh`).
 
 Opt-in per package with `LUME_DISTCC=<name>[,<name>...]` (or `all`); nothing changes when
@@ -34,10 +34,10 @@ from lume_tool.paths import REPO_ROOT, cache_dir, ensure_dir
 from lume_tool.targets import TARGETS, Target
 
 ENV_VAR = "LUME_DISTCC"
-# aports 3.24-stable commit of main/gcc and the version it builds; cross-gcc.sh checks
+# aports 3.25-stable commit of main/gcc and the version it builds; cross-gcc.sh checks
 # that the target repository still ships this gcc (a newer gcc there means: re-pin)
-GCC_COMMIT = "fd4fecacbfd0cd40be42efa3c9d72bc03a88428c"
-GCC_VERSION = "15.2.0-r5"
+GCC_COMMIT = "21530a8b7b00b34c648a6b3744d461f32203a885"
+GCC_VERSION = "15.2.0-r9"
 TRIPLETS = {"armv7": "armv7-alpine-linux-musleabihf", "aarch64": "aarch64-alpine-linux-musl"}
 # one distccd per architecture, so armv7 and aarch64 builds may overlap
 PORTS = {"armv7": 3632, "aarch64": 3633}

@@ -12,12 +12,14 @@ from lume_tool.jobs import CONTAINER_PRIORITY, PRIORITY_PREFIX
 from lume_tool.paths import REPO_ROOT
 from lume_tool.targets import Target
 
-ALPINE_VERSION = "3.24"
+ALPINE_VERSION = "3.25"
 CROSS_IMAGE = "localhost/lume-cross"
 
 
 def builder_image(target: Target) -> str:
-    return f"localhost/lume-builder:{target.alpine_arch}"
+    """The tag carries the Alpine version: ensure_builder() only builds a missing image, so
+    without it a builder of the previous release would keep being used after a bump."""
+    return f"localhost/lume-builder:{ALPINE_VERSION}-{target.alpine_arch}"
 
 
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:

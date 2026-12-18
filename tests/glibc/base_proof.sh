@@ -10,7 +10,7 @@
 # Usage (from the repository root, after `lume build-glibc --arch <debarch>` and unsquashfs of
 # .cache/glibc/<debarch>/glibc-<debarch>.squashfs into DIR):
 #   podman run --rm --platform linux/arm64 -v DIR:/opt/lume-glibc:ro -v PORT:/port:ro \
-#     -v tests/glibc:/t:ro alpine:3.24 sh /t/base_proof.sh aarch64-linux-gnu \
+#     -v tests/glibc:/t:ro alpine:3.25 sh /t/base_proof.sh aarch64-linux-gnu \
 #     ld-linux-aarch64.so.1 /port/<binary>
 #   (armhf: --platform linux/arm/v7, arm-linux-gnueabihf, ld-linux-armhf.so.3)
 set -eu

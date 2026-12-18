@@ -12,7 +12,9 @@ ROOTFS = REPO_ROOT / "rootfs"
 TREES = (ROOTFS / "overlay", *sorted((REPO_ROOT / "aports").glob("lume-*/files")))
 CONFIGURE = (ROOTFS / "configure.sh").read_text()
 
-# depend() of the init scripts that come from Alpine 3.24 packages (not in the repo)
+# depend() of the init scripts that come from Alpine 3.25 packages (not in the repo), only the
+# edges inside the default runlevel (alsa also has need localmount and after bootmisc, modules,
+# coldplug: all outside it; read from the 3.25 -openrc packages, 2026-12-18)
 PACKAGED = {
     "dbus": {"need": ["localmount"], "after": ["bootmisc"]},
     "networkmanager": {"need": ["dbus"], "provide": ["net"]},

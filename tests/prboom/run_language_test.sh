@@ -1,7 +1,7 @@
 #!/bin/sh
 # doom-core 1.3: build and run tests/prboom/language_test.c against the pinned PrBoom source
 # with the Lume patch applied. Run inside the builder image, with the repository at /repo:
-#   podman run --rm --network=host -v "$PWD":/repo:ro,z localhost/lume-builder:x86_64 \
+#   podman run --rm --network=host -v "$PWD":/repo:ro,z localhost/lume-builder:3.25-x86_64 \
 #     sh /repo/tests/prboom/run_language_test.sh
 set -eu
 REPO=${REPO:-/repo}

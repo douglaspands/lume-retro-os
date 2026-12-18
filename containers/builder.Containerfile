@@ -1,10 +1,10 @@
-# Builder Alpine (estágios 2, 3 e 4): abuild, rootfs com apk --root, SYSTEM e imagem.
-# É construído para cada arquitetura alvo (--platform linux/amd64|arm64|arm/v7),
-# para os scripts de pós-instalação do apk rodarem de verdade.
-ARG ALPINE_VERSION=3.24
+# Alpine builder (stages 2, 3 and 4): abuild, rootfs with apk --root, SYSTEM and image.
+# Built for each target architecture (--platform linux/amd64|arm64|arm/v7), so the apk
+# post-install scripts really run.
+ARG ALPINE_VERSION=3.25
 FROM docker.io/library/alpine:${ALPINE_VERSION}
 
-# syslinux só existe no Alpine x86 e só é usado pela imagem vm (os consoles usam U-Boot)
+# syslinux only exists on x86 Alpine and is only used by the vm image (the consoles use U-Boot)
 RUN apk add --no-cache \
         alpine-sdk abuild ccache sudo \
         mtools dosfstools sfdisk \
