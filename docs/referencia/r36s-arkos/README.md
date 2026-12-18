@@ -147,6 +147,7 @@ Lido em 2026-12-17 no ROCKNIX (`ROCKNIX/distribution`, commit `5fb872eca2b9fe9e9
 - **Decisão da 7.1:**
   - **1416 MHz entra** na variante de teste, a 1,35 V: há fonte, e ela usa o ponto em todos os RK3326.
   - **1512 MHz entra como teste de risco**, a 1,35 V: há fonte para a tensão, mas a própria fonte o deixa desligado, por travamento. Na 7.4 ele só é testado depois de o 1416 passar no estresse de 30 min, e nunca com suspensão.
+- **Prova no R36S (7.4, 2026-12-17):** a 1416 MHz e 1,35 V, com os 4 núcleos em carga, o console **travou em segundos** (tela congelada; religado pelo usuário). Este R36S não sustenta o ponto que o ROCKNIX usa nos RK3326. A diferença pode ser o chip (lote ou revisão) ou a fonte de alimentação da placa. O 1512 MHz não foi testado. O R36S fica sem overclock de CPU.
 
 ## 7. Como refazer
 

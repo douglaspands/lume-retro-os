@@ -229,7 +229,12 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
     - **teste:** `test_r36s_cpu_oc_test_adds_turbo_points_at_the_factory_top_voltage` confere os pontos, a tensão de 1,35 V, o `turbo-mode`, o topo do `vdd_arm` e o device tree da imagem sem os pontos; a suíte das variantes passa (119).
 - [x] 7.3 Build da variante: `lume build kernel --console r36s --variant cpu-oc-test`, sob a proteção de calor. Verificação: o build arquivado, que não é o `latest`.
   - 2026-12-17: arquivado como `20261217-232421`, que não é o `latest`. Ele parte do build `20261217-230858`, já com o SDL3 no R36S. Para enviar: `lume push --console r36s --build 20261217-232421`; para voltar: `lume push --console r36s`.
-- [ ] 7.4 Prova no R36S, com o usuário perto:
+- [x] 7.4 Prova no R36S, com o usuário perto:
+  - **2026-12-17: o 1416 MHz travou o R36S.** O kernel de experimento `20261217-232421` subiu com os pontos como boost (o boost desligado e o teto em 1296 MHz). Com o carregador na porta DC, a prova parou o `lume-power`, ligou o boost, fixou 1416 MHz no governor `performance` e pôs os 4 núcleos em carga. Em segundos o console parou de responder, e o usuário viu a tela congelada.
+  - O usuário religou. No boot 18, o cartão foi verificado ("previous abrupt", "dirty: checked: clean"), o boost voltou desligado e o teto em 1296 MHz. O kernel normal voltou por `lume push`.
+  - **Resultado:** o 1416 MHz não é estável neste R36S, nem a 1,35 V, que é o topo do regulador e o `max-volt` da fábrica. Não há tensão maior para tentar sem passar do limite da fábrica. O 1512 MHz, mais exigente, não foi testado, e o A/B no PSP com o save state do usuário não se aplica.
+  - **Recomendação ao usuário:** o R36S fica sem overclock de CPU; o modo overclock dele continua só com a GPU a 520 MHz. A variante `cpu-oc-test` fica no repositório como registro.
+  - Texto original da tarefa:
   - `lume push --build <id>` da variante;
   - o estresse da CPU sem jogo aberto, 30 min em cada ponto (1416, depois 1512), com a temperatura e o tempo em cada degrau;
   - só com os pontos estáveis, o A/B no PSP em 1296, 1416 e 1512 MHz, com a GPU fixa em 480 MHz e a imagem conferida. É o jogo 1 de PSP do cartão do R36S, a partir do save state que o usuário grava no slot 1, numa cena pesada (pedido do usuário em 2026-12-17: "o teste do overclock eu quero que seja no PSP", jogando, com o save state dele). O N64 fica fora. A medida é feita pelo `ppsspp_bench --load-state`, com o boost ligado e o clock fixado pelo `scaling_min_freq`/`scaling_max_freq` (7.2);
