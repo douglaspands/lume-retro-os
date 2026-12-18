@@ -35,18 +35,23 @@ O motivo está na proposta. O estado de hoje, que molda a solução:
 **Objetivos:**
 - Uma versão de SDL3 e uma de `sdl2-compat` no sistema inteiro, com cada passo reversível por build.
 - A medida do estado de hoje (imagem SDL2 e ports pelo glibc nativo) feita **antes** de qualquer troca, para os A/B terem base.
-- Uma prova final clara, por console, entre o `gcompat` e o glibc nativo.
+- Uma prova final clara, por console, entre o musl, o `gcompat` e o glibc nativo.
+- Uma avaliação completa, por app e por port, de cada degrau das escadas do D10.
 
 **Não objetivos:**
-- Portar código para a API do SDL3: `lume-ui`, patches do PPSSPP 1.20.4, ou o `gptokeyb`, que é cliente do `lume-input` e não usa SDL.
-- Adotar o PPSSPP 2.0. Essa decisão é da `overclock-and-factory-settings`.
+- Portar código de terceiros para a API do SDL3: patches do PPSSPP 1.20.4, do LÖVE ou dos ports. O `gptokeyb` é cliente do `lume-input` e não usa SDL. O nosso `lume-ui` é a exceção (D1).
+- Adotar o PPSSPP 2.0 sem a regra do D10. A decisão de 2026-12-16 da `overclock-and-factory-settings` (o GA36 fica no 1.20.4, porque o 2.0 foi ~11% mais lento) vale até a escada medir de novo; a regra da tolerância continua.
 - Trocar os `sdl2_ttf`, `sdl2_image`, `sdl2_mixer` e `sdl2_gfx`. Eles continuam, sobre o compat.
 
 ## Decisões
 
-### D1. SDL3 pelo `sdl2-compat`, sem porte de API
+### D1. SDL3 nativo onde o upstream já o tem; senão, o `sdl2-compat` (revisada pelo usuário em 2026-12-17)
 
-Cada app continua compilado para a API do SDL2, e a `libSDL2-2.0.so.0` passa a ser o `sdl2-compat`. Portar cada app para o SDL3 foi recusado porque o LÖVE 11, o PySDL2 do PortMaster e os ports compilados para SDL2 não têm porte, e o compat seria necessário de qualquer forma.
+- **Primeiro o SDL3 nativo:** um app usa a versão SDL3 do próprio upstream, quando existe (o PPSSPP 2.0, por exemplo). O degrau só vale se passar pela regra do D10.
+- **Sem compatibilidade, o `sdl2-compat`:** o app continua compilado para a API do SDL2, e a `libSDL2-2.0.so.0` é o `sdl2-compat`. É o caso do LÖVE 11, do PySDL2 do PortMaster e dos ports compilados para SDL2.
+- **O `lume-ui` é portado** para o SDL3 nativo, pelo crate `sdl3` (pedido do usuário, 2026-12-17). Ele é o único código nosso que usa o SDL; o `lume-run`, o `lume-menu` e o `lume-index` não usam. Com o porte, o `lume-launcher` deixa de depender do `sdl2-compat`.
+
+Portar código de terceiros continua fora: o compat cobre quem não tem versão SDL3 no upstream.
 
 ### D2. Uma versão só, a do Alpine
 
@@ -93,16 +98,19 @@ Fora da lista, só em testes: o `SDL_VIDEO_DOUBLE_BUFFER` (runner de teste `test
 - No SDL3, como no SDL2, a variável de ambiente vence a dica posta pelo app com prioridade normal (`SDL_hints.c:264-275`), então o `SDL_RENDER_DRIVER` do ambiente continua valendo sobre o padrão do `lume-ui`.
 - O `test_ports_control.py` falha se um script do Lume ou o `lume-ui` passar a definir uma variável `SDL_` fora desta tabela, para que ela seja conferida do mesmo jeito.
 
-### D6. Prova final: `gcompat` contra o glibc nativo de hoje (decisão do usuário, 2026-12-17)
+### D6. Prova final: musl, `gcompat` e glibc nativo (decisões do usuário, 2026-12-17)
 
-A comparação é do sistema que ficaria contra o que existe hoje:
+A comparação é dos sistemas que poderiam ficar contra o que existe hoje. A escada de C do D10 vai do musl ao glibc nativo:
 
-| | Nativo (A) | `gcompat` (B) |
-|---|---|---|
-| Carregador | glibc 2.36 da base Debian | carregador do musl com a `libgcompat` |
-| SDL | SDL2 2.32.10 da base | SDL3 3.4.10 da imagem, pelo `sdl2-compat` |
-| Mesa, ALSA, `libstdc++` | os da base | os da imagem |
-| Imagem | a mesma, já no SDL3 (depois da 2.4) | a mesma |
+| | musl (M) | `gcompat` (B) | Nativo (A) |
+|---|---|---|---|
+| Binário | compilado por nós do fonte do port (3.4), fora da imagem | o original do port | o original do port |
+| Carregador | o do musl da imagem | carregador do musl com a `libgcompat` | glibc 2.36 da base Debian |
+| SDL | o da imagem: SDL3 nativo, se o port tiver versão SDL3 no upstream, ou o `sdl2-compat` | SDL3 3.4.10 da imagem, pelo `sdl2-compat` | SDL2 2.32.10 da base |
+| Mesa, ALSA, `libstdc++` | os da imagem | os da imagem | os da base |
+| Imagem | a mesma, já no SDL3 (depois da 2.4) | a mesma | a mesma |
+
+O degrau M só existe para o port com fonte aberto. O binário musl é posto no lugar do original só durante a medida, e o original volta no fim.
 
 - **Como medir sem trocar a imagem:**
   - uma receita de desenvolvimento põe o `gcompat`, o `libucontext` e o `libobstack` do Alpine 3.24 da arquitetura do console em `/run/lume-gcompat/`, conferidos por SHA256;
@@ -110,7 +118,7 @@ A comparação é do sistema que ficaria contra o que existe hoje:
   - sem o arquivo, nada muda.
 
   O lugar do desvio é decidido na 3.1. O preferido é o `lume-glibc`, que já cria o namespace e já liga o carregador em `/lib`: ali basta ligar o carregador do `gcompat` em vez do da base, sem montar o slot. O desvio só vale com o arquivo de dono root, e um teste confere que sem ele o caminho é o de hoje.
-- **Ordem:** A, B, A, B sem reboot, ligando e desligando o desvio, com o clock fixo (`bench1200`).
+- **Ordem:** A, B, M, A, B, M sem reboot, ligando e desligando o desvio e trocando o binário, com o clock fixo (`bench1200`).
 - **Medidas, por port e sem nome de jogo:**
   - se abre ou não, e com que erro (`events.log`, log do port);
   - fps médio e pior janela (`drm-page-flips`, depois da D4);
@@ -119,7 +127,7 @@ A comparação é do sistema que ficaria contra o que existe hoje:
   - tempo do `port-run` até o primeiro flip;
   - botões, imagem e som, conferidos pelo usuário.
 - **Ports de prova:** os que já abrem (Apotris, Starcatcher com o runtime `frt` e GZDoom em GL, e também em Vulkan no R36S), mais os que o usuário escolher.
-- **Decisão por console. No empate, fica o `gcompat`.** Ele perde se algum port que abre pelo nativo não abrir, ou se uma medida passar da tolerância (D9).
+- **Decisão por console e por port, pela regra do D10.** Entre o `gcompat` e o nativo, no empate fica o `gcompat`. O `gcompat` perde se algum port que abre pelo nativo não abrir, ou se uma medida passar da tolerância (D9).
 - **Riscos conhecidos do `gcompat`:**
   - no armhf do GA36, o musl armv7 usa `time_t` de 64 bits e os binários glibc armhf antigos usam 32, então estruturas como `stat` e `timespec` podem não casar;
   - bibliotecas glibc que o port traz na pasta (como a `libfluidsynth` do GZDoom) passam a carregar a GLib e a `libbz2` do musl;
@@ -138,6 +146,7 @@ O desenho final depende do que a prova mostrar, e a 4.1 o fecha antes do código
 - **Spec `glibc-ports`:** o delta é escrito na 4.1:
   - o requisito "Port glibc nunca carrega biblioteca musl" passa a valer só para a base nativa;
   - o requisito "Biblioteca ausente vira evento" passa a ler a mensagem do carregador do musl (`Error loading shared library`).
+- **Port que ganhou no musl:** a 4.1 decide como ele é entregue. As opções são um pacote nosso, o binário instalado na pasta do port ou um runner. O port que fica no `gcompat` ou no nativo segue o desenho acima.
 - **Volta:** `git revert` dos commits da troca e um novo build. O slot `glibc` é refeito pelo `glibc_base.py`, que continua no repositório enquanto um console o usar.
 
 ### D8. Base glibc no SDL3, só no console em que o `gcompat` perder
@@ -162,6 +171,28 @@ Empates (decisões do usuário, 2026-12-17):
 | tempo até o primeiro quadro de um port | até 200 ms a mais |
 
 Tudo medido com o clock fixo, para o controlador de energia não mexer no resultado.
+
+### D10. As escadas e a avaliação completa (pedido do usuário, 2026-12-17)
+
+Cada app e cada port de prova é avaliado degrau por degrau:
+- **SDL**, para todo app SDL da imagem e para os ports: o SDL3 nativo (o upstream tem versão SDL3, ou o nosso `lume-ui` portado), depois o `sdl2-compat`;
+- **C**, para os ports de prova: musl (compilado do fonte, quando ele é aberto), depois o `gcompat`, depois o glibc nativo.
+
+**Regra de escolha:**
+- vale o primeiro degrau que abre e fica dentro da tolerância do D9 contra o melhor degrau medido;
+- um degrau que não abre fica como "sem compatibilidade", com a causa anotada (símbolo, `time_t`, biblioteca, API);
+- os empates do D9 continuam.
+
+**A tabela completa** (6.1) traz, por console e por app ou port, cada degrau com:
+- se abre;
+- fps;
+- CPU;
+- memória;
+- primeiro quadro;
+- a conferência do usuário;
+- o degrau escolhido.
+
+Tudo sem nome de jogo. A 2.7 faz o inventário: quem tem versão SDL3 no upstream, quem tem fonte aberto, a versão e a licença.
 
 ## Riscos / Trade-offs
 

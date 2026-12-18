@@ -13,6 +13,12 @@ Decisões do usuário em 2026-12-17:
 - só no console em que o `gcompat` perder a base glibc fica, e ela ganha o SDL3 com o compat; no empate, fica o SDL3;
 - o trabalho fica na branch atual (`feature/launcher-adjustments`), junto das outras changes ativas.
 
+Decisões do usuário, mais tarde no mesmo dia (2026-12-17):
+- **escada de SDL:** os testes usam primeiro o SDL3 nativo, onde o upstream do app já tem versão SDL3; sem compatibilidade, o `sdl2-compat`;
+- **escada de C:** cada port de prova roda primeiro no musl, compilado por nós do fonte quando ele é aberto; depois no `gcompat`; depois no glibc nativo;
+- **avaliação completa:** uma tabela por app e por port, com cada degrau medido;
+- **o `lume-launcher` é portado para o SDL3:** o `lume-ui` passa ao crate `sdl3`.
+
 ## O que muda
 
 - **Imagem musl:** o `sdl2` sai e entram o `sdl2-compat` e o `sdl3` do Alpine. O `sdl2` fica proibido nos slots. O `sdl2_ttf`, `sdl2_image`, `sdl2_mixer` e `sdl2_gfx` continuam, sobre o compat. Os aports que compilam contra o SDL2 (`lume-launcher`, `ppsspp-standalone` 1.20.4 e `mupen64plus-standalone-test`) passam ao `sdl2-compat-dev`, e o código Rust do `lume-ui` não muda.
@@ -25,10 +31,12 @@ Decisões do usuário em 2026-12-17:
   - o `lume-glibc` fica só com a montagem dos runtimes `.squashfs` do PortMaster.
 - **Se o `gcompat` perder num console**, a base glibc daquele console troca o SDL2 pelo SDL3 3.4.10 com o `sdl2-compat` 2.32.68 (as mesmas versões da imagem) e passa por um A/B próprio contra o SDL2. No empate, fica o SDL3.
 - **Prova nos dois consoles** da imagem musl: abertura do launcher, LÖVE, PPSSPP, o app do PortMaster, controles pela persona do `lume-input`, memória e fps.
+- **Escadas e avaliação completa:** pacotes de teste SDL3 nativo dos apps cujo upstream já tem versão SDL3, e aports de teste musl dos ports de prova com fonte aberto (Apotris, GZDoom, o runtime `frt` do Godot), fora da imagem. A prova final de cada port passa a ter três degraus: musl, `gcompat` e glibc nativo.
+- **Launcher no SDL3:** o `lume-ui` é portado do crate `sdl2` para o `sdl3`, e o `lume-launcher` passa a depender do `sdl3` em vez do `sdl2-compat`. O A/B mede a abertura do launcher, a memória, a imagem, os botões e os textos.
 - **Documentação:** o `docs/LAUNCHER.md` passa a dizer o que o sistema usa de fato (hoje ele diz que o `sdl2` do Alpine 3.24 já é o compat, e não é). A documentação dos ports glibc é atualizada conforme a forma escolhida.
 
 Fora do escopo:
-- portar o `lume-ui` para a API do SDL3 (crate `sdl3`), que fica para uma change própria se as medidas mostrarem ganho;
+- portar código de terceiros para a API do SDL3: o que não tem versão SDL3 no upstream fica no `sdl2-compat`;
 - ports que trazem a própria `libSDL2` na pasta deles: eles não passam pelo SDL3 do sistema, e isso fica registrado como limite.
 
 ## Capacidades
@@ -45,6 +53,8 @@ Fora do escopo:
 
 - `rootfs/packages.txt`, `rootfs/slots.toml` e os testes de slots e fragmentos.
 - `aports/lume-launcher`, `aports/ppsspp-standalone`, `aports/mupen64plus-standalone-test` e o `test_aports.py`.
+- `lume/lume-ui` (o porte para o crate `sdl3`) e o `src/lume_tool/lume_cross.py`.
+- Aports de teste novos: os apps no SDL3 nativo, conforme o inventário, e os ports de prova em musl.
 - `aports/lume-games/files/usr/libexec/lume/port-run`, `aports/lume-glibc` (o desvio de teste e, se o `gcompat` ganhar, a redução ao papel dos runtimes) e os testes dos ports.
 - Se o `gcompat` perder em algum console: `src/lume_tool/glibc_base.py`, `tests/unit/test_glibc_base.py`, `tests/glibc/test_lume_glibc.sh` e `rootfs/glibc/manifest-*.txt`.
 - Talvez `kernel/patches/0036-*` ou o `lume-powerctl`, conforme a investigação da contagem.

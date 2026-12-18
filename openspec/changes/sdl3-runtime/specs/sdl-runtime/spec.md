@@ -22,7 +22,7 @@ Na imagem dos consoles, a `libSDL2-2.0.so.0` MUST ser o `sdl2-compat` sobre o SD
 - **THEN** o manifesto da base traz o SDL3 e o `sdl2-compat` nas mesmas versões do manifesto da imagem
 
 ### Requirement: Apps SDL2 abrem sem mudança
-Todo app SDL2 que o sistema entrega MUST abrir e rodar sobre o SDL3 sem mudança no código dele: o launcher, o LÖVE, o PPSSPP da imagem, o app do PortMaster e os ports glibc.
+Todo app SDL2 de terceiros que o sistema entrega MUST abrir e rodar sobre o SDL3 sem mudança no código dele: o LÖVE, o PPSSPP da imagem, o app do PortMaster e os ports glibc. O launcher MUST usar o SDL3 nativo.
 
 #### Scenario: Apps musl da imagem
 - **WHEN** o launcher, um jogo LÖVE, um jogo do PPSSPP e o app do PortMaster são abertos no GA36 e no R36S
@@ -75,6 +75,24 @@ Em cada console, os ports glibc MUST ser medidos pelo glibc nativo como está an
 #### Scenario: Port glibc pelo gcompat
 - **WHEN** num console que adotou o `gcompat` um port glibc que abria pela base é aberto, inclusive um que monta um runtime `.squashfs`
 - **THEN** ele abre e roda com o SDL3 da imagem, e o Fn+Start o encerra como antes
+
+### Requirement: Escada de SDL por app
+Cada app SDL do sistema MUST ser avaliado primeiro no SDL3 nativo, quando o upstream dele tem versão SDL3 ou, no caso do launcher, pelo porte nosso. Só sem compatibilidade ele MUST ir para o `sdl2-compat`. Vale o primeiro degrau que abre e fica dentro da tolerância contra o melhor degrau medido.
+
+#### Scenario: App com versão SDL3 no upstream
+- **WHEN** a versão SDL3 do upstream de um app abre e fica dentro da tolerância contra a versão no `sdl2-compat`
+- **THEN** aquele app fica no SDL3 nativo, e a tabela registra os dois degraus
+
+### Requirement: Escada de C por port e avaliação completa
+Cada port de prova MUST ser avaliado primeiro no musl, compilado do fonte quando ele é aberto, depois no `gcompat` e depois no glibc nativo, pela mesma regra do primeiro degrau dentro da tolerância. O resultado das duas escadas MUST ficar numa tabela completa por console, sem nome de jogo.
+
+#### Scenario: Degrau sem compatibilidade
+- **WHEN** um degrau não abre, ou perde além da tolerância
+- **THEN** o próximo degrau é medido, e a tabela registra a causa da falha
+
+#### Scenario: Port com fonte aberto no musl
+- **WHEN** a versão musl compilada de um port de prova abre e fica dentro da tolerância contra o `gcompat` e o glibc nativo
+- **THEN** aquele port fica no musl naquele console, e a forma de entrega é decidida antes do código
 
 ### Requirement: Base glibc que fica passa ao SDL3 sem perda
 Num console em que o `gcompat` perder, a base glibc com o SDL3 e o `sdl2-compat` MUST ser comparada com a base com o SDL2, nos mesmos ports e medidas. Empate ou ganho MUST manter o SDL3 na base. Perda além da tolerância MUST fazer a base voltar ao SDL2, com o motivo registrado.
