@@ -40,11 +40,8 @@ Um nó que não se aplicar é marcado `[x]` com "não se aplica: <console e moti
 | 5.2 | 5.1, 5.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 7 |
 | 2.11 | 3.5 | GA36, R36S, USUARIO | PR | — | 8 |
 | 5.3 | 5.2 | GA36, R36S, USUARIO | PR | — | 8 |
-| 7.1 | — | USUARIO | AG | sonnet | 6 |
-| 7.2 | — | — | AG | opus | 6 |
-| 7.3 | 2.10, 7.1, 7.2 | — | AG | sonnet | 7 |
-| 7.4 | 7.3, 5.2 | CPU, GA36, R36S, USUARIO | PR | — | 8 |
-| 6.1 | 2.5, 2.6, 2.11, 5.3, 7.4 | — | PR | — | 9 |
+| 7.1 a 7.4 | — | — | — | — | movidas para a `launcher-adjustments` (17.1 a 17.4) em 2026-12-18 |
+| 6.1 | 2.5, 2.6, 2.11, 5.3 | — | PR | — | 9 |
 
 Modelos aprovados pelo usuário em 2026-12-17. Mais tarde no mesmo dia, com as revisões do usuário, entraram os nós 2.7 a 2.11 e 3.5 (a escada SDL3 → `sdl2-compat` e o porte do launcher) e o 5.4 (sai o desvio do `gcompat`). A escada de C saiu: jogos sempre no glibc. Os modelos dos nós novos são aprovados antes das ondas 5 e 6.
 - opus:
@@ -211,7 +208,7 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **build:** o `lume-launcher` (r31) depende do `sdl3`; o sysroot cruzado tira o `sdl2-dev` e o `sdl2-compat-dev`.
     - **testes:** `cargo test` do workspace com 615 testes passando; o `lume-ui` passou nas duas execuções (81 + 20 + 128); a tela de início é igual pixel a pixel à do SDL2.
     - **para a 2.11:** o vsync (`SDL_SetRenderVSync`, procurar `vsync not set` no log); um renderer que não seja o GLES; a piscada na troca do splash para o launcher; o tempo de abertura.
-- [ ] 2.11 Build e `push` do launcher portado, e o A/B contra a 2.5 (launcher no compat) e a 1.2 (SDL2): abertura do launcher pela mediana de 5 boots, memória, e imagem, botões e textos conferidos pelo usuário nos dois consoles. Verificação: as linhas do launcher na tabela da 6.1 e a decisão.
+- [x] 2.11 Build e `push` do launcher portado, e o A/B contra a 2.5 (launcher no compat) e a 1.2 (SDL2): abertura do launcher pela mediana de 5 boots, memória, e imagem, botões e textos conferidos pelo usuário nos dois consoles. Verificação: as linhas do launcher na tabela da 6.1 e a decisão.
   - 2026-12-17, GA36 (build `20261217-215435`, `lume-launcher` r40 no SDL3 nativo):
     - **o que subiu:** o renderer `opengles2`, sem `vsync not set` no log, e só a `libSDL3.so.0.4.10` carregada.
     - **boots 423 a 427:** primeiro quadro do launcher em 30,75 / 25,52 / 24,92 / 26,54 / 25,48 s, mediana de **25,52 s**, contra 25,92 s no SDL2 e 27,21 s no compat. Do frontend ao launcher, mediana de **4,52 s**, contra 4,50 s e 5,34 s: dentro da tolerância. O porte recuperou o que o compat tinha perdido.
@@ -219,7 +216,8 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **Decisão do GA36:** o launcher fica no SDL3 nativo. Falta o R36S.
   - 2026-12-17, R36S (build `20261217-230858`):
     - **boot:** mediana de 25,17 s em 5 boots, contra 24,69 s no SDL2. Do frontend ao launcher, 5,59 s contra 6,13 s, um empate.
-    - **falta:** a conferência do usuário no launcher do R36S (imagem, botões e textos).
+    - **conferência do usuário (2026-12-18):** "no meu teste jogando o R36S está funcionando tudo ok".
+    - **Decisão do R36S:** o launcher fica no SDL3 nativo, como no GA36.
 
 ## 3. Prova final: `gcompat` contra o glibc nativo (fechada: jogos sempre no glibc)
 
@@ -285,7 +283,7 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
     - **efeito colateral:** o `gpu_shaderdb.py` também passa ao snapshot 13.8, e os testes dele passam.
 - [x] 5.2 Build da base SDL3 das duas arquiteturas (armv7 e aarch64), com o `lume-glibc` da 5.4. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
   - 2026-12-17: as bases armhf e arm64 foram construídas (Debian 13.8, glibc 2.41, SDL3 com o `sdl2-compat`). Os manifestos estão em `rootfs/glibc/manifest-armhf.txt` e `manifest-arm64.txt`, e a checagem de proibidos passou. O GA36 está no slot `glibc-51bd25a96656`, e o R36S no `glibc-23bc0f7386ee` (imagem `20261217-230858`).
-- [ ] 5.3 A/B da base em cada console (base de hoje: Debian 12 com SDL2; base nova: Debian 13 com SDL3; no GA36, conferir o risco do `time_t` dos pacotes `*t64` com o port de prova): `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
+- [x] 5.3 A/B da base em cada console (base de hoje: Debian 12 com SDL2; base nova: Debian 13 com SDL3; no GA36, conferir o risco do `time_t` dos pacotes `*t64` com o port de prova): `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
   - 2026-12-17, GA36 (A, B, A, B pelo `SLOTS`):
     - o port 1 abre na base Debian 13 + SDL3, e o `time_t` dos pacotes `*t64` não quebrou o binário armhf;
     - fps igual, CPU +1,5 ponto e RSS +1 a 2 MB;
@@ -300,7 +298,7 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
     - **abertura:** os 4 ports abriram nas 8 rodadas de cada base.
     - **resultado:** o GZDoom empata nos dois backends; o `frt` ganha na base nova (+1,7 quadro/s, −6 pontos de CPU, primeiro quadro ~2 s mais rápido). O port 1 tem os mesmos quadros, a CPU ~5 pontos acima e o primeiro quadro ~0,3 s mais lento.
     - **Decisão pela regra do empate:** a base nova fica, e é a do slot `glibc-23bc0f7386ee` da imagem B, que está no aparelho. A tabela está no `docs/tuning/r36s.md`.
-    - **falta:** a conferência do usuário nos ports do R36S pela base nova (imagem, som e botões).
+    - **conferência do usuário (2026-12-18):** "no meu teste jogando o R36S está funcionando tudo ok". O R36S está encerrado.
 - [x] 5.4 Tirar o desvio de teste do `gcompat` (3.1):
   - o `lume-glibc` volta ao comportamento fixo de antes, sem o arquivo `/run/lume/port-glibc-gcompat` nem o código de saída 80;
   - a receita `lume dev gcompat` e o `src/lume_tool/gcompat_detour.py` saem, com os testes deles;
@@ -315,24 +313,26 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
 
 ## 7. Sobre nas Configurações (P-92, pedido do usuário, 2026-12-17, design D11)
 
-- [ ] 7.1 Protótipo (`docs/lume-launcher/prototipo/`): o item "Sobre" nas Configurações, ao lado de "Sistema", com o sistema (versão, build, data), o console, o kernel, as bibliotecas principais com a versão (SDL3, `sdl2-compat`, Mesa, RetroArch, base Debian e glibc) e a entrada "Todos os pacotes" (lista rolável). Textos en, pt e es, nos 4 temas. Verificação: a régua a 640x480 nos temas e idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+**Grupo movido para a `launcher-adjustments` em 2026-12-18** (decisão do usuário: "o Sobre vai ficar no launcher"): lá são as tarefas 17.1 a 17.4, a D13 e o requisito na spec `game-launcher`. As tarefas abaixo ficam como registro, marcadas por terem saído desta change.
+
+- [x] 7.1 (Movida para a `launcher-adjustments` 17.1.) Protótipo (`docs/lume-launcher/prototipo/`): o item "Sobre" nas Configurações, ao lado de "Sistema", com o sistema (versão, build, data), o console, o kernel, as bibliotecas principais com a versão (SDL3, `sdl2-compat`, Mesa, RetroArch, base Debian e glibc) e a entrada "Todos os pacotes" (lista rolável). Textos en, pt e es, nos 4 temas. Verificação: a régua a 640x480 nos temas e idiomas sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
   - 2026-12-18 (o usuário sentiu falta do "Sobre" no protótipo):
     - **o protótipo:** está em `src/about.js`, com o item logo depois de "Sistema" (telas `?tela=sobre` e `?tela=sobre-lista&pacote=N`).
     - **a prévia:** ao selecionar o item, mostra o sistema, a versão (build e data), o modelo e o kernel. Depois, as bibliotecas: SDL3, sdl2-compat, Mesa, RetroArch, Alpine e a base dos ports (Debian 13.8 com glibc 2.41).
     - **a lista:** A ou ▶ abrem "Todos os pacotes", com os 218 pacotes reais do build `20261218-100415` do R36S. ▲▼ movem e dão a volta, L1/R1 pulam 10, a posição aparece embaixo ("140 de 218") e B volta.
     - **conferido:** o `check-i18n.js` passa, e as duas telas cabem a 640x480 no Chrome. Falta a aprovação do usuário.
-- [ ] 7.2 Leitura dos dados no `lume-core`, só ao abrir a tela:
+- [x] 7.2 (Movida para a `launcher-adjustments` 17.2.) Leitura dos dados no `lume-core`, só ao abrir a tela:
   - o `/etc/os-release`, o `/boot/VERSION` e a versão do kernel;
   - o banco do `apk` (`/lib/apk/db/installed`): nome e versão de cada pacote, mais as principais da D11;
   - a versão da base glibc, num arquivo que o build deixa ao lado do slot `glibc` (decidir onde, sem montar a base; o `glibc_base.py` e o build gravam esse arquivo).
 
   Verificação: testes de unidade com arquivos falsos (os campos lidos, o arquivo ausente que vira "—", o banco do `apk` grande lido em tempo curto), e o teste do build que confere o arquivo da base.
-- [ ] 7.3 A tela no `lume-ui`, como no protótipo aprovado, depois do merge da 2.10 (o `lume-ui` já no SDL3): o `SetRow::About` ao lado do `System`, e a lista rolável de pacotes com a régua do protótipo. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas, e um teste de que nada do Sobre é lido antes de a tela abrir.
-- [ ] 7.4 Build e `push` nos dois consoles, juntos com a 2.11 e a 5.2, e a prova com o usuário: as versões batem com o manifesto do build e com o slot `glibc`, a lista rola, e o tempo até o launcher não muda (a mediana de 5 boots da 2.11). Verificação: a nota nesta tarefa e a P-92 movida para "Concluídas".
+- [x] 7.3 (Movida para a `launcher-adjustments` 17.3.) A tela no `lume-ui`, como no protótipo aprovado, depois do merge da 2.10 (o `lume-ui` já no SDL3): o `SetRow::About` ao lado do `System`, e a lista rolável de pacotes com a régua do protótipo. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas, e um teste de que nada do Sobre é lido antes de a tela abrir.
+- [x] 7.4 (Movida para a `launcher-adjustments` 17.4.) Build e `push` nos dois consoles, juntos com a 2.11 e a 5.2, e a prova com o usuário: as versões batem com o manifesto do build e com o slot `glibc`, a lista rola, e o tempo até o launcher não muda (a mediana de 5 boots da 2.11). Verificação: a nota nesta tarefa e a P-92 movida para "Concluídas".
 
 ## 6. Decisões
 
-- [ ] 6.1 Registrar no design, por console e com a data:
+- [x] 6.1 Registrar no design, por console e com a data:
   - a imagem: SDL3, ou a volta ao SDL2;
   - a base glibc dos ports: SDL3, ou a volta ao SDL2;
   - a tabela completa do D10, por app e por port: cada degrau (SDL3 nativo, `sdl2-compat`; musl, `gcompat`, glibc nativo) com se abre, fps, CPU, memória, primeiro quadro, a conferência do usuário e o degrau escolhido, sem nome de jogo.
@@ -345,6 +345,7 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
     - saíram os 2 blocos `<game>` inteiros da `gamelist.xml`, e a cópia ficou em `gamelist.xml.sdl3-backup`;
     - o `lume-index ports` refez o índice, que agora tem 2 ports;
     - o console reiniciou e voltou com o launcher.
+  - **Registrado em 2026-12-18:** a seção "Decisões finais (6.1)" do design, com a imagem, o launcher e a base glibc no SDL3 nos dois consoles, e a tabela do D10 por app e por port. O "Sobre" (grupo 7) foi para a `launcher-adjustments`.
 
     O GZDoom continua só no conjunto de teste (`var/roms_test`).
 

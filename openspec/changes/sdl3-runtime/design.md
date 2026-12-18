@@ -221,6 +221,8 @@ Resumo da escada: dos quatro apps, **só o PPSSPP** tem uma versão SDL3 estáve
 
 ### D11. Sobre nas Configurações (P-92, pedido do usuário, 2026-12-17)
 
+**Movida para a `launcher-adjustments` em 2026-12-18** (decisão do usuário: "o Sobre vai ficar no launcher"): lá ela é a D13, com o grupo 17 de tarefas e o requisito na spec `game-launcher`. O texto abaixo fica como registro.
+
 O pedido é mostrar a versão e as bibliotecas do sistema a quem quiser explorá-lo. Ele entra nesta change porque mostra justamente o que ela muda (SDL3, `sdl2-compat`, a base Debian 13), e porque a 2.10 já mexe no `lume-ui`.
 - **Lugar:** um item "Sobre" (en "About", es "Acerca de") nas Configurações, ao lado de "Sistema". O Sistema continua com os dados ao vivo do aparelho; o Sobre traz o que muda só com um build. A posição exata sai do protótipo (7.1).
 - **Conteúdo, nesta ordem:**
@@ -234,6 +236,30 @@ O pedido é mostrar a versão e as bibliotecas do sistema a quem quiser explorá
 - **Custo:** nenhum processo novo e nenhuma leitura fora da tela. A lista de pacotes só existe na memória enquanto a tela está aberta.
 - **Textos:** en, pt e es. Os nomes e as versões dos pacotes ficam como estão, sem tradução.
 - **Fora:** o changelog (P-90).
+
+## Decisões finais (6.1, registradas em 2026-12-18)
+
+| | GA36 | R36S |
+|---|---|---|
+| **Imagem** | SDL3 com o `sdl2-compat` (2.5, 2026-12-17: quadros iguais no PPSSPP em OpenGL, conferência do usuário normal no launcher, no LÖVE, no PPSSPP e no app do PortMaster) | SDL3 com o `sdl2-compat` (2.6, 2026-12-17/18: 59,0 quadros/s no PSP nos dois backends, igual ao SDL2; o controlador lê os quadros do SDL3) |
+| **Launcher** | SDL3 nativo (2.11, 2026-12-17: mediana de 25,52 s até o launcher, contra 25,92 s no SDL2; usuário: "aparentemente está igual") | SDL3 nativo (2.11, 2026-12-18: mediana de 25,17 s contra 24,69 s, empate; usuário, jogando: "está funcionando tudo ok") |
+| **Base glibc dos ports** | Debian 13 com SDL3 (5.3, 2026-12-17: o primeiro quadro passou da tolerância, e o usuário aceitou o atraso "para ter algo mais novo") | Debian 13 com SDL3 (5.3, 2026-12-18: ganha ou empata nos ports de prova; usuário, jogando: "está funcionando tudo ok") |
+
+Nenhum lado voltou ao SDL2. As tabelas com os números estão no `docs/tuning/ga36.md` e no `docs/tuning/r36s.md`.
+
+**Tabela do D10, por app e por port** (sem nome de jogo; os números estão nas tabelas de `docs/tuning/`):
+
+| App ou port | Degrau escolhido | Por quê |
+|---|---|---|
+| `lume-ui` (launcher) | SDL3 nativo | o porte (2.10) recuperou a abertura que o compat tinha perdido no GA36 |
+| LÖVE 11.5 | `sdl2-compat` | sem release SDL3 estável no upstream (o LÖVE 12 está em desenvolvimento) |
+| PPSSPP 1.20.4 | `sdl2-compat` | decisão do usuário (2026-12-17): não forçar o SDL3 nos apps escolhidos; o 2.0 SDL3 foi ~11% mais lento no GA36 |
+| `mupen64plus` standalone | `sdl2-compat` (fora da imagem) | o SDL3 só existe num PR em rascunho |
+| App do PortMaster | `sdl2-compat` | o PySDL2 não tem versão SDL3 |
+| Ports glibc (port 1, runtime `frt`) | base glibc nativa com SDL3 | jogos sempre no glibc (usuário, 2026-12-17); o `gcompat` não abriu o port 1 (`fcntl64`) |
+| GZDoom | — | saiu do cartão nos dois consoles (pedido do usuário, 2026-12-17) |
+
+**Continuação:** o SDL3, o `sdl2-compat` e a base glibc passam às versões do Alpine 3.25 na `distro-upgrade` (3.2 de lá). O "Sobre" (D11) foi para a `launcher-adjustments`.
 
 ## Riscos / Trade-offs
 

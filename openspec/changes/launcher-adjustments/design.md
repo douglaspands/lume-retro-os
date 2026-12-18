@@ -240,6 +240,22 @@ O que falhar vira tarefa desta change; o que exigir change própria vira P-NN.
   colocados pelo usuário); sem logo, o tile mostra a sigla na cor da marca. A regra da D7 e da
   `frontend-session` continua: nenhum logotipo de fabricante no repositório nem na imagem.
 
+### D13. Sobre nas Configurações (P-92; movida da `sdl3-runtime`, D11, em 2026-12-18)
+
+Pedido do usuário em 2026-12-17: mostrar a versão e as bibliotecas do sistema a quem quiser explorá-lo. Nasceu na `sdl3-runtime` e passou para esta change em 2026-12-18 ("o Sobre vai ficar no launcher"), porque é uma tela do launcher; as versões que ela mostra mudam com a `distro-upgrade`.
+- **Lugar:** um item "Sobre" (en "About", es "Acerca de") nas Configurações, logo depois de "Sistema". O Sistema continua com os dados ao vivo do aparelho; o Sobre traz o que muda só com um build.
+- **Conteúdo, nesta ordem:**
+  - o sistema: o nome, a versão (`/etc/os-release`), o build e a data (`/boot/VERSION`);
+  - o console e o kernel (a versão do `uname`);
+  - as bibliotecas principais, com a versão: SDL3, `sdl2-compat`, Mesa, RetroArch, o Alpine e a base dos jogos (Debian e glibc);
+  - "Todos os pacotes": uma lista rolável com o nome e a versão de cada pacote instalado.
+- **De onde vêm os dados:** lidos ao abrir a tela, nunca no boot (P-58):
+  - os pacotes, do banco do `apk` (`/lib/apk/db/installed`), lido e analisado só nessa hora;
+  - a base glibc, de um arquivo de versão que o build deixa ao lado do slot. A base só é montada dentro do namespace de um port, então a 17.2 decide onde esse arquivo fica, sem montar a base para ler.
+- **Custo:** nenhum processo novo e nenhuma leitura fora da tela. A lista de pacotes só existe na memória enquanto a tela está aberta.
+- **Textos:** en, pt e es. Os nomes e as versões dos pacotes ficam como estão, sem tradução.
+- **Fora:** o changelog (P-90).
+
 ## Risks / Trade-offs
 
 - [A `lume-hud-actions` atrasa e os eventos do Fn não existem] → Esta change não começa o

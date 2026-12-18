@@ -88,6 +88,10 @@ menu do sistema da `device-fixes` já mesclado.
 | 15.9 | — | — | AG | opus | 2 | J1, J2 |
 | 15.10 | 15.4 | USUARIO | AG+PR | opus | 2 | |
 | 15.11 | 15.10 | — | AG | opus (a aprovar) | 3 | J1, J2 |
+| 17.1 | — | USUARIO | AG+PR | opus (a aprovar) | 3 | |
+| 17.2 | — | — | AG | opus (a aprovar) | 3 | |
+| 17.3 | 17.1, 17.2 | — | AG | opus (a aprovar) | 4 | |
+| 17.4 | 17.3, `distro-upgrade` 4.2 | CPU, GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -323,6 +327,20 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
   - Kernels GA36 `20261214-093743` e R36S `20261214-093903`, `lume-core` em `20261214-094057`.
   - GA36, boot 372: `fbcon=font:VGA8x16` na linha do kernel, `Console: switching to colour frame buffer device 80x30`, frontend em 21,8 s.
   - **GA36 aprovado pelo usuário em 2026-12-14:** R2 no boot com a fonte pequena e colorida. **R36S aprovado em 2026-12-14, build `20261214-121406`.**
+
+## 17. Sobre nas Configurações (P-92; movido da `sdl3-runtime` em 2026-12-18, decisão do usuário: "o Sobre vai ficar no launcher")
+
+O desenho está na D11 da `sdl3-runtime` (copiada para a D13 do design desta change). As versões mostradas vêm do aparelho, então a imagem da `distro-upgrade` (Alpine 3.25, SDL3 3.4.20, Debian 13 com o glibc 2.41) aparece sem mudança no código.
+
+- [ ] 17.1 Protótipo (`docs/lume-launcher/prototipo/src/about.js`, telas `?tela=sobre` e `?tela=sobre-lista&pacote=N`): o item "Sobre" logo depois de "Sistema", com a prévia (sistema, versão com build e data, modelo, kernel, e as bibliotecas SDL3, `sdl2-compat`, Mesa, RetroArch, Alpine e a base dos ports) e a lista "Todos os pacotes" (A ou ▶ abrem, ▲▼ com volta, L1/R1 pulam 10, a posição embaixo, B volta). Já feito em 2026-12-18 na `sdl3-runtime` (7.1): o `check-i18n.js` passa e as duas telas cabem a 640x480 no Chrome. Verificação: a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+- [ ] 17.2 Leitura dos dados no `lume-core`, só ao abrir a tela:
+  - o `/etc/os-release`, o `/boot/VERSION` e a versão do kernel;
+  - o banco do `apk` (`/lib/apk/db/installed`): nome e versão de cada pacote, mais as principais da D13;
+  - a versão da base glibc, num arquivo que o build deixa ao lado do slot `glibc` (decidir onde, sem montar a base; o `glibc_base.py` e o build gravam esse arquivo).
+
+  Verificação: testes de unidade com arquivos falsos (os campos lidos, o arquivo ausente que vira "—", o banco do `apk` grande lido em tempo curto), e o teste do build que confere o arquivo da base.
+- [ ] 17.3 A tela no `lume-ui` (já no SDL3), como no protótipo aprovado: o `SetRow::About` ao lado do `System`, e a lista rolável de pacotes com a régua do protótipo. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas, e um teste de que nada do Sobre é lido antes de a tela abrir.
+- [ ] 17.4 Build e `push` nos dois consoles, sobre a imagem da `distro-upgrade`, e a prova com o usuário: as versões batem com o manifesto do build e com o slot `glibc`, a lista rola, e o tempo até o launcher não muda (mediana de 5 boots contra a imagem sem o Sobre). Verificação: a nota nesta tarefa e a P-92 movida para "Concluídas".
 
 ## 4. Build e provas nos consoles
 
