@@ -67,7 +67,6 @@ declara o runtime); a chamada `lume-glibc runtime NOME` no `funcs.txt` só confi
 | 77 | arquivo do runtime ausente |
 | 78 | ponto de montagem do runtime recusado (link, dono errado) ou já montado |
 | 79 | runtime não montado (chamada sem root) |
-| 80 | desvio de teste do `gcompat` ligado, mas os arquivos de `/run/lume-gcompat` faltam ou não são seguros (temporário, ver abaixo) |
 
 Cada recusa escreve uma linha em inglês no stderr (`lume-glibc: ...`) e no syslog (tag
 `lume-glibc`). Nenhum nome de port, jogo ou comando vai para o log.
@@ -104,40 +103,6 @@ mesmo nome (SIGSEGV, P-139). Por isso, dentro do namespace:
 
 Fora do namespace nada muda.
 
-## Desvio de teste do `gcompat` (TEMPORÁRIO: change `sdl3-runtime`, D6, tarefa 3.1)
-
-Só para a prova final "glibc nativo × `gcompat`" (tarefas 3.2 e 3.3). **Sai na tarefa 4.2**,
-junto com a troca definitiva.
-
-- **Liga** quando `/run/lume/port-glibc-gcompat` existe como arquivo comum de dono root
-  (conferido com `lstat`: link simbólico, pasta ou outro dono não contam, e o `lume-glibc`
-  registra que ignorou o arquivo). Em `/run`, some no reboot. Sem o arquivo, o caminho é
-  exatamente o de hoje.
-- **Arquivos:** `/run/lume-gcompat/` (pasta de root, sem escrita para grupo ou outros) com o
-  carregador do `gcompat` (`ld-linux-armhf.so.3` no GA36, `ld-linux-aarch64.so.1` no R36S),
-  `libgcompat.so.0`, `libucontext.so.1` e `libobstack.so.1`, todos arquivos comuns de root
-  sem escrita para grupo ou outros (nenhum link é seguido). Faltou algum ou algum não é
-  seguro: sai com 80 antes de abrir o namespace. Quem os põe lá é
-  `lume dev gcompat push` (Alpine 3.24, arquitetura do console, SHA256 conferido).
-- **No namespace:** o slot `glibc` não é procurado nem montado. A pasta `/run/lume-gcompat` é
-  montada por bind, somente leitura, `nosuid`, `nodev` (com exec, porque o `/run` pode ser
-  `noexec`) em `/opt/lume-glibc`. O `/lib` ganha o overlay **sem** whiteouts (o binário glibc
-  precisa ver as bibliotecas do Alpine: SDL3 pelo `sdl2-compat`, Mesa, ALSA), com links
-  para os quatro arquivos, os links de soname do pacote `gcompat` (`libc.so.6`,
-  `libcrypt.so.1`, `libm.so.6`, `libpthread.so.0`, `libresolv.so.2`, `librt.so.1`,
-  `libutil.so.1` → `libgcompat.so.0`) e, no armv7, `ld-musl-arm.so.1` →
-  `ld-musl-armhf.so.1`: o `gcompat` 1.1.0-r4 do Alpine armv7 executa
-  `/lib/ld-musl-arm.so.1`, nome que o musl não instala ali. O `/etc` ganha o overlay só para
-  o marcador do namespace. `/usr/lib`, as cópias em `/opt/lume-musl` e o
-  `ld-musl-<arch>.path` ficam como estão. Os runtimes (`--runtime`) montam como hoje.
-- **Ambiente:** o mesmo, menos o `VK_DRIVER_FILES` quando aponta para dentro de
-  `/opt/lume-glibc` (o `port-run` aponta para a PanVK da base no R36S, que não existe no
-  desvio): no lado B vale o driver Vulkan da imagem. A limpeza das variáveis do carregador é a
-  mesma.
-- **Uso na prova:** `lume dev gcompat push`, depois `lume dev gcompat on` (B) e
-  `lume dev gcompat off` (A), sem reboot. Cada port aberto pelo desvio escreve
-  `lume-glibc: gcompat test detour on ...` no stderr (vai para o log do frontend) e no syslog.
-
 ## Layout esperado da base (nó 3.1)
 
 Raiz Debian com `/usr` unificado: `usr/lib/<triplet>/<carregador>` (arquivo),
@@ -148,7 +113,4 @@ Raiz Debian com `/usr` unificado: `usr/lib/<triplet>/<carregador>` (arquivo),
 ## Testes
 
 `bash tests/glibc/test_lume_glibc.sh [PASTA]` no PC, sem root (namespace de usuário). Os
-loops e o squashfs de verdade só se provam no console. O desvio do `gcompat` é testado nos
-dois caminhos (arquivo de root: `gcompat`, sem slot; sem arquivo, de outro dono, link ou
-pasta: o caminho de hoje) e nas recusas (saída 80); o carregador de verdade do `gcompat` só se
-prova no console.
+loops e o squashfs de verdade só se provam no console.

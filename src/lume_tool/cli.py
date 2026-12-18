@@ -153,20 +153,14 @@ def _parser() -> argparse.ArgumentParser:
     rop.add_argument("--method", choices=("auto", "rsync", "tar"), default="auto",
                      help="transfer: rsync when the console and the PC have it (auto), "
                           "else a tar stream over ssh")
-    gcp = ds.add_parser("gcompat", help="TEMPORARY (sdl3-runtime D6, until task 4.2): the "
-                                        "gcompat test detour of lume-glibc; push: Alpine's "
-                                        "gcompat, libucontext and libobstack of the console's "
-                                        "arch to /run/lume-gcompat (SHA256 checked); on/off: "
-                                        "the flag file; status")
-    gcp.add_argument("action", choices=("push", "on", "off", "status"))
-    for action in (sh, st, ky, lg, ck, rp, rc, pl, rn, rop, gcp):  # not wait: may still be off
+    for action in (sh, st, ky, lg, ck, rp, rc, pl, rn, rop):  # not wait: may still be off
         action.add_argument("--console", choices=("ga36", "r36s", "vm"),
                             help="refuse to run when the console on the cable is the other one")
 
     wt = ds.add_parser("watch", help="on every saved file of a lume-* fragment: "
                                      "fragment build, then push --hot (Ctrl-C ends)")
     wt.add_argument("fragment", help="fragment (aports/ name), e.g. lume-core")
-    for action in (w, sh, st, ky, lg, ck, rp, rc, pl, rn, rop, wt, gcp):
+    for action in (w, sh, st, ky, lg, ck, rp, rc, pl, rn, rop, wt):
         # also after the action (`lume dev sh --host 127.0.0.1:2222 uname -m`); SUPPRESS
         # keeps the one given before the action when this one is absent
         action.add_argument("--host", metavar="ADDR[:PORT]", default=argparse.SUPPRESS,
