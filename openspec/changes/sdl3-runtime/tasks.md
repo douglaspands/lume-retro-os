@@ -140,14 +140,16 @@ caminho crítico: 2.7 -> 3.4 -> 3.5 -> 3.3 -> 4.1 -> 4.2 -> 4.3 -> 4.5 -> 6.1
   - Os flags do commit atômico do SDL3 valem `0x200` (`DRM_MODE_ATOMIC_NONBLOCK`), sem o `DRM_MODE_PAGE_FLIP_EVENT`: o SDL3 espera o quadro por fence, com `SYNCOBJ_*` a cada quadro. O patch 0036 só conta o commit atômico que pede o evento.
   - Hipótese 2 descartada: o processo tem os arquivos `card0` (um só `drm-client-id`) que o `lume-powerctl` acha pelos links `/dev/dri`.
   - Conserto (1.4): o 0036 passa a contar todo commit atômico real (não `TEST_ONLY`) que troca o framebuffer de um plano primário. Isso mexe no kernel, então a 1.6 se aplica.
-- [ ] 1.4 Consertar conforme a 1.3:
+- [x] 1.4 Consertar conforme a 1.3:
   - hipótese 1: o patch 0036 também conta os commits atômicos que trocam o framebuffer do plano primário;
   - hipótese 2: a busca de clientes no `lume-powerctl`, com teste de unidade;
   - hipótese 3: nada a consertar, só o registro.
 
   Verificação: os testes de unidade passando e, no aparelho (na 2.6), o `drm-page-flips` de um app SDL3 dentro de 5% do fps visto.
+  - 2026-12-17: hipótese 1 (commit `e49668a`, merge na branch). O patch 0036 conta também o commit atômico real que põe um framebuffer novo num plano primário, uma vez por commit; o flip legado segue contado como antes. A série aplica no 6.18.62. No GA36 (kernel `20261217-210113`), o PPSSPP 1.20.4 sobre o SDL3 dá 30,0 quadros/s contados, o mesmo ritmo do jogo. Falta a mesma conferência no R36S, na 2.6.
 - [x] 1.5 (Aprovada pelo usuário em 2026-12-17, sem trocas.) O usuário aprova os números da tolerância do design D9 (fps, abertura do launcher, memória, primeiro quadro). Verificação: o D9 com "aprovado pelo usuário em <data>".
 - [ ] 1.6 Só se a 1.4 mexeu no kernel: build do kernel dos dois consoles pelo caminho só de kernel, e `push`. Verificação: os dois bootando, e o fdinfo trazendo `drm-page-flips` para o RetroArch como antes.
+  - 2026-12-17: o GA36 está feito. O kernel foi no build `20261217-210113` e bootou do 416 ao 421. Falta o R36S.
 
 ## 2. Imagem musl no SDL3
 
