@@ -171,13 +171,14 @@ caminho crítico: 2.7 -> 2.8 -> 3.5 -> 2.9 -> 6.1
     - **a 1.4 provada no GA36:** o PPSSPP apresenta pelo SDL3, e os 30 quadros/s são contados.
     - **conferência do usuário (2026-12-17):** imagem, som e botões normais no launcher, no LÖVE, no PPSSPP e no app do PortMaster.
     - **Decisão:** o GA36 fica no SDL3, como o usuário pediu ao migrar para o SDL3. O launcher, que ficou fora da tolerância, volta a ser medido na 2.11 com o `lume-ui` no SDL3 nativo. A tabela está no `docs/tuning/ga36.md`.
-- [ ] 2.6 O mesmo A/B no R36S contra a 1.1 (PPSSPP em Vulkan e OpenGL), mais o controlador por gargalo vendo os quadros (`pacing` diferente de zero). Verificação: a tabela no `docs/tuning/r36s.md` e a decisão da imagem para o R36S.
+- [x] 2.6 O mesmo A/B no R36S contra a 1.1 (PPSSPP em Vulkan e OpenGL), mais o controlador por gargalo vendo os quadros (`pacing` diferente de zero). Verificação: a tabela no `docs/tuning/r36s.md` e a decisão da imagem para o R36S.
   - 2026-12-17/18, build `20261217-230858`, clock fixo de CPU 1200 MHz e GPU 400 MHz, a mesma cena da 1.1:
     - **quadros:** 59,0 quadros/s nos dois backends e nas duas rodadas, igual à 1.1.
     - **CPU:** no Vulkan, EmuThread em 43,9 e 43,6% e render em 6,7 e 7,0% (a 1.1 deu 43,8% e 6,3%). No OpenGL, EmuThread em 47,5% e render em 26,5%, contra 47,0% e 18,7%: o render gasta 8 pontos a mais com os mesmos quadros. O R36S usa o Vulkan no PSP.
     - **memória:** a livre mínima ficou em 433,7 MB, contra 439 MB.
     - **kernel:** a contagem pelo `drm-page-flips` prova a 1.4 no R36S.
-    - **falta:** o controlador por gargalo vendo os quadros, num jogo com o `lume-power` no automático, depois da 5.3.
+    - **controlador (2026-12-18):** com um perfil temporário no cartão (`controller=auto` e a GPU travada em 400 MHz, na classe `psp`), o `powerctl.state` deu `fps 59.7`. A linha final contou 2 quedas como `sync` e `pacing=0`, porque nenhum recurso passou de 50%. O controlador lê os quadros do SDL3, e o perfil saiu do cartão.
+    - **Decisão:** o R36S fica no SDL3. Os quadros são os mesmos, e o custo de render do OpenGL não pesa, porque o PSP do R36S usa o Vulkan. A tabela está no `docs/tuning/r36s.md`.
 
 - [x] 2.7 Inventário da escada (design D10): para cada app SDL da imagem (LÖVE, PPSSPP, mupen64plus, app do PortMaster), dizer:
   - se o upstream tem uma versão estável que usa o SDL3, e qual;
@@ -273,7 +274,8 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
     - **checagens:** `libsdl3.*` entre os proibidos, a `libSDL3.so.0` e a `libSDL2-2.0.so.0` exigidas no `ld.so.cache`, e as versões comparadas com o índice do Alpine.
     - **testes:** `test_glibc_base.py` com 75 passando; o `test_lume_glibc.sh` com `FAILS=0`.
     - **efeito colateral:** o `gpu_shaderdb.py` também passa ao snapshot 13.8, e os testes dele passam.
-- [ ] 5.2 Build da base SDL3 das duas arquiteturas (armv7 e aarch64), com o `lume-glibc` da 5.4. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
+- [x] 5.2 Build da base SDL3 das duas arquiteturas (armv7 e aarch64), com o `lume-glibc` da 5.4. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
+  - 2026-12-17: as bases armhf e arm64 foram construídas (Debian 13.8, glibc 2.41, SDL3 com o `sdl2-compat`). Os manifestos estão em `rootfs/glibc/manifest-armhf.txt` e `manifest-arm64.txt`, e a checagem de proibidos passou. O GA36 está no slot `glibc-51bd25a96656`, e o R36S no `glibc-23bc0f7386ee` (imagem `20261217-230858`).
 - [ ] 5.3 A/B da base em cada console (base de hoje: Debian 12 com SDL2; base nova: Debian 13 com SDL3; no GA36, conferir o risco do `time_t` dos pacotes `*t64` com o port de prova): `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
   - 2026-12-17, GA36 (A, B, A, B pelo `SLOTS`):
     - o port 1 abre na base Debian 13 + SDL3, e o `time_t` dos pacotes `*t64` não quebrou o binário armhf;
@@ -283,6 +285,13 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
     - A tabela está no `docs/tuning/ga36.md`.
     - Conferência do usuário no port pela base nova: "está tudo ok, aparentemente". O GA36 está encerrado.
     - Falta o R36S, que precisa do build da base arm64.
+  - 2026-12-18, R36S (A, B, A, B pelo `push`):
+    - **imagens:** A é a `20261217-155236`, com Debian 12 e SDL2. B é a `20261217-230858`, com Debian 13 e SDL3.
+    - **condições:** os 4 ports de prova, 2 rodadas por boot e o clock fixo.
+    - **abertura:** os 4 ports abriram nas 8 rodadas de cada base.
+    - **resultado:** o GZDoom empata nos dois backends; o `frt` ganha na base nova (+1,7 quadro/s, −6 pontos de CPU, primeiro quadro ~2 s mais rápido). O port 1 tem os mesmos quadros, a CPU ~5 pontos acima e o primeiro quadro ~0,3 s mais lento.
+    - **Decisão pela regra do empate:** a base nova fica, e é a do slot `glibc-23bc0f7386ee` da imagem B, que está no aparelho. A tabela está no `docs/tuning/r36s.md`.
+    - **falta:** a conferência do usuário nos ports do R36S pela base nova (imagem, som e botões).
 - [x] 5.4 Tirar o desvio de teste do `gcompat` (3.1):
   - o `lume-glibc` volta ao comportamento fixo de antes, sem o arquivo `/run/lume/port-glibc-gcompat` nem o código de saída 80;
   - a receita `lume dev gcompat` e o `src/lume_tool/gcompat_detour.py` saem, com os testes deles;
@@ -317,6 +326,13 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
   O lado que voltar volta por `git revert` dos commits dele e um novo build.
 
   Limpeza do cartão do R36S (pedido do usuário em 2026-12-17): depois da 5.3 no R36S e da 3.6 da `psp-n64-portmaster` (a seta do mouse), o GZDoom sai do cartão. Saem os dois scripts (`GZDoom OpenGL.sh`, `GZDoom Vulkan.sh`), a pasta `doomengines`, as entradas da `gamelist.xml` e o `port.json.sdl3-backup`, e o índice é refeito. No GA36 ele já saiu (2026-12-17); lá ele tinha ido por engano.
+  - **Feito no R36S em 2026-12-18:**
+    - saíram os dois scripts e a pasta `doomengines`, com o `port.json.sdl3-backup` dentro dela;
+    - saíram os 2 blocos `<game>` inteiros da `gamelist.xml`, e a cópia ficou em `gamelist.xml.sdl3-backup`;
+    - o `lume-index ports` refez o índice, que agora tem 2 ports;
+    - o console reiniciou e voltou com o launcher.
+
+    O GZDoom continua só no conjunto de teste (`var/roms_test`).
 
   Verificação:
   - a imagem e os slots de cada console no estado decidido, com os manifestos conferidos;
