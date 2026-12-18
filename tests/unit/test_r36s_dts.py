@@ -113,7 +113,7 @@ def test_dsi_dphy_escape_clock_not_inverted():
     assert "+  rockchip,txclkesc-not-inverted:" in patch  # binding, for dt-validate
 
 
-def test_dsi_dphy_detects_px30s_and_logs_the_lane_rate():
+def test_dsi_dphy_detects_px30s():
     # eighth boot on the R36S (2026-11-12): the panel answered every read over the low
     # power path and turned the display on, still grey; the high speed video path
     # depends on the D-PHY timing, which differs on PX30S/RK3326S (patch 0013)
@@ -121,10 +121,11 @@ def test_dsi_dphy_detects_px30s_and_logs_the_lane_rate():
                                           "drivers/phy/rockchip/phy-rockchip-inno-dsidphy.c"))
     assert "#define PX30_DDR_GRF_BASE\t0xff630000" in driver
     assert "((val >> 14) & 0x3) == 0x3" in driver  # vendor rockchip-cpuinfo.c px30_init()
-    assert '"SoC revision: %s (DDR_GRF_CON1 0x%08x)\\n"' in driver
     assert "inno->pdata = &max_2_5ghz_video_phy_plat_data;" in driver
     assert "inno->txclkesc_not_inverted = true;" in driver
-    assert '"lane rate %lu Hz' in driver
+    # distro-upgrade 2.2: the bring-up log of the lane rate left, the revision is dev_dbg
+    assert '"lane rate %lu Hz' not in driver
+    assert 'dev_dbg(dev, "SoC revision: %s (DDR_GRF_CON1 0x%08x)\\n",' in driver
 
 
 def test_dsi_host_times_lines_with_the_real_phy_lane_rate():
@@ -144,14 +145,15 @@ def test_dsi_host_times_lines_with_the_real_phy_lane_rate():
     assert '"failed to configure phy: %d\\n"' in glue
 
 
-def test_panel_is_read_back_while_video_runs():
-    # patch 0016: scanline twice and the DSI error count, read from enable in video mode
-    panel = "\n".join(kpatch.added_lines(kpatch.find("0016-"),
-                                         "drivers/gpu/drm/panel/panel-sitronix-st7703.c"))
-    assert "MIPI_DCS_GET_SCANLINE, MIPI_DCS_GET_SCANLINE," in panel
-    assert "MIPI_DCS_GET_ERROR_COUNT_ON_DSI" in panel
-    assert "st7703_log_video(ctx);" in panel
-    assert '"panel video %d %02x: %*ph\\n"' in panel
+def test_bring_up_diagnostic_patches_are_gone():
+    # distro-upgrade 2.2 (approved by the user, 2026-12-18): the 6.18 bring-up patches 0015
+    # (DSI error status), 0016 (panel read back in video mode), 0017 (PX30 register dump)
+    # and 0021 (every input event in the kernel log, CONFIG_INPUT_EVLOG) left with 7.3.9
+    names = [p.name for p in kpatch.PATCHES_DIR.glob("*.patch")]
+    for n in ("0015-", "0016-", "0017-", "0021-"):
+        assert not [p for p in names if p.startswith(n)], n
+    for board in ("ga36", "r36s"):
+        assert "INPUT_EVLOG" not in (REPO_ROOT / f"board/{board}/kernel.config").read_text()
 
 
 def test_dsi_link_as_the_factory_kernel_runs_it():
@@ -183,35 +185,6 @@ def test_adc_joystick_inverts_with_the_axis_code():
                                        "drivers/input/joystick/adc-joystick.c"))
     assert drv.count("adc_joystick_invert(") == 2
     assert drv.count("joy->axes[i].code, val)") == 2
-
-
-def test_input_event_log_is_bring_up_only():
-    # patch 0021 + CONFIG_INPUT_EVLOG (boot 15): only the R36S kernel turns it on
-    core = "\n".join(kpatch.added_lines(kpatch.find("0021-"), "drivers/input/input.c"))
-    assert "if (IS_ENABLED(CONFIG_INPUT_EVLOG))" in core
-    assert '"evlog: %s (%s) grabbed by %s\\n"' in core
-    assert "CONFIG_INPUT_EVLOG=y" in (REPO_ROOT / "board/r36s/kernel.config").read_text()
-    assert "INPUT_EVLOG" not in (REPO_ROOT / "board/ga36/kernel.config").read_text()
-
-
-def test_dsi_host_logs_the_px30_display_registers_once():
-    # patch 0017: same regions and line format as board/r36s/diag/regdump.sh
-    host = "\n".join(kpatch.added_lines(kpatch.find("0017-"),
-                                        "drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c"))
-    for region in ('{ "dsi",    0xff450000, 0x200 }', '{ "dphy",   0xff2e0000, 0x400 }',
-                   '{ "vop",    0xff460000, 0x300 }', '{ "grf",    0xff140000, 0x500 }'):
-        assert region in host
-    assert '"regdump %s %#010llx %#06x %#010x\\n"' in host
-    assert "if (dsi->status_samples == 0)" in host
-
-
-def test_dsi_host_logs_its_error_status_in_video_mode():
-    # patch 0015: INT_ST0/INT_ST1 (read to clear) and PHY_STATUS sampled after video starts
-    host = "\n".join(kpatch.added_lines(kpatch.find("0015-"),
-                                        "drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c"))
-    assert "INIT_DELAYED_WORK(&dsi->status_work, dw_mipi_dsi_status_work);" in host
-    assert host.count("cancel_delayed_work_sync(&dsi->status_work);") == 2  # disable, remove
-    assert '"status sample %u: int_st0 0x%06x int_st1 0x%06x phy_status 0x%04x' in host
 
 
 def test_panel_compatible_matches_binding_and_driver():

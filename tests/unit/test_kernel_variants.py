@@ -26,12 +26,13 @@ EXPERIMENTS = {"e1", "e4-slow", "e4-nonburst", "e4-eotp", "60hz", "60hz-porch"}
 # overclock-and-factory-settings 7.2 (D8): the R36S CPU test points
 R36S_EXPERIMENTS = {"cpu-oc-test"}
 # lume-gpu 5.5: configuration variants, numbered by subject (1x preemption, 2x HZ, 3x zram,
-# 4x mitigations)
+# 4x mitigations). The R36S has no voluntary nor none preemption since kernel 7.x: arm64
+# offers only full (the default) and lazy (distro-upgrade 2.2, K-20)
 CONFIG_VARIANTS = {
     "ga36": {"10-preempt-voluntary", "11-preempt-full", "20-hz-250", "21-hz-1000",
              "30-zram-zstd", "31-zram-lzo-rle", "40-no-mitigations"},
-    "r36s": {"10-preempt-voluntary", "11-preempt-none", "12-preempt-lazy", "20-hz-100",
-             "21-hz-1000", "30-zram-zstd", "31-zram-lzo-rle", "40-no-mitigations"},
+    "r36s": {"12-preempt-lazy", "20-hz-100", "21-hz-1000", "30-zram-zstd", "31-zram-lzo-rle",
+             "40-no-mitigations"},
 }
 # options of proposal 1.7 (tracefs, uclamp), waiting for the user's approval: not here
 PROPOSAL_1_7 = {"CONFIG_FTRACE", "CONFIG_ENABLE_DEFAULT_TRACERS", "CONFIG_UCLAMP_TASK"}
@@ -420,7 +421,7 @@ def test_cli_variant_only_with_kernel_and_console(capsys):
     assert "known: 10-preempt-voluntary" in err and "60hz" in err
     # the R36S has experiment kernels too since lume-gpu 5.5
     assert cli.main(["build", "--console", "r36s", "kernel", "--variant", "nope"]) == 2
-    assert "known: 10-preempt-voluntary" in capsys.readouterr().err
+    assert "known: 12-preempt-lazy" in capsys.readouterr().err
 
 
 # --- configuration variants (lume-gpu 5.5) -------------------------------------------------

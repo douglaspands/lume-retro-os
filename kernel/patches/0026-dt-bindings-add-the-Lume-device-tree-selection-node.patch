@@ -11,7 +11,7 @@ instead of rejecting its properties.
 
 diff --git a/Documentation/devicetree/bindings/misc/lume-select.yaml b/Documentation/devicetree/bindings/misc/lume-select.yaml
 new file mode 100644
-index 0000000..708e727
+index 000000000..dc7aa5bc9
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/misc/lume-select.yaml
 @@ -0,0 +1,103 @@
@@ -119,10 +119,10 @@ index 0000000..708e727
 +        lume,panel-id = [fe 52 02];
 +    };
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index a9cf85f..78ae2ad 100644
+index 0e767ed99..8b014ea3b 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -943,6 +943,8 @@ patternProperties:
+@@ -1021,6 +1021,8 @@ patternProperties:
      description: LSI Corp. (LSI Logic)
    "^luckfox,.*":
      description: Shenzhen Luckfox Technology Co., Ltd.
@@ -130,4 +130,4 @@ index a9cf85f..78ae2ad 100644
 +    description: Lume Retro OS (operating system for handheld game consoles)
    "^lunzn,.*":
      description: Shenzhen Lunzn Technology Co., Ltd.
-   "^luxul,.*":
+   "^luxshare,.*":

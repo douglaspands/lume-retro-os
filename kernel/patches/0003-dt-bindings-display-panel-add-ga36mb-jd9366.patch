@@ -5,6 +5,7 @@ The two 640x480 DSI panel variants (JD9366) of the GA36-MB V1.2.
 ---
 diff --git a/Documentation/devicetree/bindings/display/panel/ga36mb,jd9366.yaml b/Documentation/devicetree/bindings/display/panel/ga36mb,jd9366.yaml
 new file mode 100644
+index 000000000..dd940e217
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/display/panel/ga36mb,jd9366.yaml
 @@ -0,0 +1,62 @@
@@ -70,5 +71,3 @@ new file mode 100644
 +    };
 +
 +...
--- 
-2.0

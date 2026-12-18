@@ -8,34 +8,37 @@ The factory init sequence of the R36S V5 panel ends with exit sleep and a
 120 ms of the datasheet. Let a panel description set that wait and use
 the factory 250 ms on the R36S V5. Other panels keep 120 ms.
 
+Changes for 7.3.9: context only; the log_state field and its line in the
+R36S V5 description are gone with the bring-up logging of 0012.
+
 diff --git a/drivers/gpu/drm/panel/panel-sitronix-st7703.c b/drivers/gpu/drm/panel/panel-sitronix-st7703.c
-index 852030c..6456948 100644
+index 5361d46e7..833107d46 100644
 --- a/drivers/gpu/drm/panel/panel-sitronix-st7703.c
 +++ b/drivers/gpu/drm/panel/panel-sitronix-st7703.c
-@@ -79,6 +79,8 @@ struct st7703_panel_desc {
+@@ -78,6 +78,8 @@ struct st7703_panel_desc {
+ 	 * miss the long ones.
+ 	 */
  	bool init_in_prepare;
- 	/* log the panel state read back over DSI around the init sequence */
- 	bool log_state;
 +	/* wait after exit sleep before display on, in ms (0: the default 120) */
 +	unsigned int sleep_out_delay_ms;
  };
-
+ 
  static inline struct st7703 *panel_to_st7703(struct drm_panel *panel)
-@@ -784,6 +786,8 @@ static const struct st7703_panel_desc r36s_v5_desc = {
+@@ -876,6 +878,8 @@ static const struct st7703_panel_desc r36s_v5_desc = {
+ 	.format = MIPI_DSI_FMT_RGB888,
  	.init_sequence = r36s_v5_init_sequence,
  	.init_in_prepare = true,
- 	.log_state = true,
 +	/* the factory sequence waits 250 ms after exit sleep (05 fa 01 11) */
 +	.sleep_out_delay_ms = 250,
  };
-
- /*
-@@ -868,7 +872,7 @@ static int st7703_init_panel(struct st7703 *ctx)
+ 
+ static int st7703_init_panel(struct st7703 *ctx)
+@@ -888,7 +892,7 @@ static int st7703_init_panel(struct st7703 *ctx)
  	mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
-
+ 
  	/* It takes the controller 120 msec to wake up after sleep. */
 -	mipi_dsi_msleep(&dsi_ctx, 120);
 +	mipi_dsi_msleep(&dsi_ctx, ctx->desc->sleep_out_delay_ms ?: 120);
-
+ 
  	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
-
+ 

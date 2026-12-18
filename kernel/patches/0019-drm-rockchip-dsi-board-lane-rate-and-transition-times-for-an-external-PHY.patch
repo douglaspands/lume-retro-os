@@ -21,12 +21,13 @@ Let the board give both, on the DSI node:
 Without them nothing changes.
 
 diff --git a/Documentation/devicetree/bindings/display/rockchip/rockchip,dw-mipi-dsi.yaml b/Documentation/devicetree/bindings/display/rockchip/rockchip,dw-mipi-dsi.yaml
+index b968f2de9..8d02dce9a 100644
 --- a/Documentation/devicetree/bindings/display/rockchip/rockchip,dw-mipi-dsi.yaml
 +++ b/Documentation/devicetree/bindings/display/rockchip/rockchip,dw-mipi-dsi.yaml
-@@ -58,6 +58,22 @@ properties:
+@@ -60,6 +60,22 @@ properties:
    power-domains:
      maxItems: 1
-
+ 
 +  rockchip,lane-rate:
 +    $ref: /schemas/types.yaml#/definitions/uint32
 +    description:
@@ -47,10 +48,10 @@ diff --git a/Documentation/devicetree/bindings/display/rockchip/rockchip,dw-mipi
    - compatible
    - clocks
 diff --git a/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c b/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
-index f102039..35c0936 100644
+index e54fd4c3f..287e8fb88 100644
 --- a/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
 +++ b/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
-@@ -277,6 +277,10 @@ struct dw_mipi_dsi_rockchip {
+@@ -287,6 +287,10 @@ struct dw_mipi_dsi_rockchip {
  	/* optional external dphy */
  	struct phy *phy;
  	union phy_configure_opts phy_opts;
@@ -58,11 +59,11 @@ index f102039..35c0936 100644
 +	u32 lane_rate_mbps;
 +	bool has_hstt;
 +	struct dw_mipi_dsi_dphy_timing hstt;
-
+ 
  	/* being a phy for other mipi hosts */
  	unsigned int usage_mode;
-@@ -587,9 +591,15 @@ dw_mipi_dsi_get_lane_mbps(void *priv_data, const struct drm_display_mode *mode,
-
+@@ -597,9 +601,15 @@ dw_mipi_dsi_get_lane_mbps(void *priv_data, const struct drm_display_mode *mode,
+ 
  	/* for external phy only a the mipi_dphy_config is necessary */
  	if (dsi->phy) {
 -		phy_mipi_dphy_get_default_config(mode->clock * 1000 * 10 / 8,
@@ -80,13 +81,13 @@ index f102039..35c0936 100644
  		/*
  		 * The host line timings are counted in lane byte clocks, so they must
  		 * use the rate the PHY really runs at, not the requested one. The
-@@ -730,8 +740,18 @@ static int
+@@ -740,8 +750,18 @@ static int
  dw_mipi_dsi_phy_get_timing(void *priv_data, unsigned int lane_mbps,
  			   struct dw_mipi_dsi_dphy_timing *timing)
  {
 +	struct dw_mipi_dsi_rockchip *dsi = priv_data;
  	int i;
-
+ 
 +	/*
 +	 * hstt_table holds the transition times of the internal Synopsys PHY; a board
 +	 * with an external PHY can give its own (rockchip,phy-hstt).
@@ -99,10 +100,10 @@ index f102039..35c0936 100644
  	for (i = 0; i < ARRAY_SIZE(hstt_table); i++)
  		if (lane_mbps < hstt_table[i].maxfreq)
  			break;
-@@ -1409,6 +1429,25 @@ static int dw_mipi_dsi_rockchip_probe(struct platform_device *pdev)
+@@ -1425,6 +1445,25 @@ static int dw_mipi_dsi_rockchip_probe(struct platform_device *pdev)
  		return ret;
  	}
-
+ 
 +	if (dsi->phy) {
 +		u32 hstt[4] = {};
 +

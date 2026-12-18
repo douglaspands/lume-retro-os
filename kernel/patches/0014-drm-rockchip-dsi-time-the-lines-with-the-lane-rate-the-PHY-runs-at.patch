@@ -23,13 +23,13 @@ every DSI command times out). Also log the phy_configure() error instead of
 dropping it. PHYs without a validate op keep the old behaviour.
 
 diff --git a/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c b/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
-index 5523911..cb0ed35 100644
+index 268d4993a..e54fd4c3f 100644
 --- a/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
 +++ b/drivers/gpu/drm/rockchip/dw-mipi-dsi-rockchip.c
-@@ -534,7 +534,10 @@ static void dw_mipi_dsi_phy_power_on(void *priv_data)
+@@ -544,7 +544,10 @@ static void dw_mipi_dsi_phy_power_on(void *priv_data)
  		return;
  	}
-
+ 
 -	phy_configure(dsi->phy, &dsi->phy_opts);
 +	ret = phy_configure(dsi->phy, &dsi->phy_opts);
 +	if (ret)
@@ -37,8 +37,8 @@ index 5523911..cb0ed35 100644
 +
  	phy_power_on(dsi->phy);
  }
-
-@@ -587,6 +590,22 @@ dw_mipi_dsi_get_lane_mbps(void *priv_data, const struct drm_display_mode *mode,
+ 
+@@ -597,6 +600,22 @@ dw_mipi_dsi_get_lane_mbps(void *priv_data, const struct drm_display_mode *mode,
  		phy_mipi_dphy_get_default_config(mode->clock * 1000 * 10 / 8,
  						 bpp, lanes,
  						 &dsi->phy_opts.mipi_dphy);
@@ -60,15 +60,15 @@ index 5523911..cb0ed35 100644
 +		}
  		dsi->lane_mbps = target_mbps;
  		*lane_mbps = dsi->lane_mbps;
-
+ 
 diff --git a/drivers/phy/rockchip/phy-rockchip-inno-dsidphy.c b/drivers/phy/rockchip/phy-rockchip-inno-dsidphy.c
-index da98564..104ca5c 100644
+index b52d10279..26e4ee166 100644
 --- a/drivers/phy/rockchip/phy-rockchip-inno-dsidphy.c
 +++ b/drivers/phy/rockchip/phy-rockchip-inno-dsidphy.c
-@@ -683,8 +683,36 @@ static int inno_dsidphy_configure(struct phy *phy,
+@@ -751,8 +751,36 @@ static int inno_dsidphy_configure(struct phy *phy,
  	return 0;
  }
-
+ 
 +/*
 + * The PLL reaches only some rates (12 MHz / prediv * fbdiv from a 24 MHz reference,
 + * prediv 1 or 2), so report the rate it will really run at. The DSI host computes its

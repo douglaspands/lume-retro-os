@@ -6,12 +6,12 @@ Subject: [PATCH 08/10] dt-bindings: arm: rockchip: add R36S V5
 Board compatible of the R36S V5 handheld game console (Rockchip RK3326).
 
 diff --git a/Documentation/devicetree/bindings/arm/rockchip.yaml b/Documentation/devicetree/bindings/arm/rockchip.yaml
-index 6aceaa8..524d7e8 100644
+index a799bb843..13e35a9e4 100644
 --- a/Documentation/devicetree/bindings/arm/rockchip.yaml
 +++ b/Documentation/devicetree/bindings/arm/rockchip.yaml
-@@ -873,6 +873,11 @@ properties:
-           - const: qnap,ts433
-           - const: rockchip,rk3568
+@@ -972,6 +972,11 @@ properties:
+                   - qnap,ts433
+               - const: rockchip,rk3568
  
 +      - description: R36S V5 handheld game console (RK3326)
 +        items:

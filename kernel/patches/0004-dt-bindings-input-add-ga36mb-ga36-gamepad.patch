@@ -6,6 +6,7 @@ input device.
 ---
 diff --git a/Documentation/devicetree/bindings/input/ga36mb,ga36-gamepad.yaml b/Documentation/devicetree/bindings/input/ga36mb,ga36-gamepad.yaml
 new file mode 100644
+index 000000000..de7a01a91
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/input/ga36mb,ga36-gamepad.yaml
 @@ -0,0 +1,47 @@
@@ -56,5 +57,3 @@ new file mode 100644
 +    };
 +
 +...
--- 
-2.0

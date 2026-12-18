@@ -10,13 +10,13 @@ powers it on again for a device role. Describe such a port with a
 boolean, the same name the Rockchip BSP kernel uses.
 
 diff --git a/Documentation/devicetree/bindings/phy/rockchip,inno-usb2phy.yaml b/Documentation/devicetree/bindings/phy/rockchip,inno-usb2phy.yaml
-index 58e735b..9e9e43c 100644
+index f50fc69fb..1173a8144 100644
 --- a/Documentation/devicetree/bindings/phy/rockchip,inno-usb2phy.yaml
 +++ b/Documentation/devicetree/bindings/phy/rockchip,inno-usb2phy.yaml
-@@ -129,6 +129,14 @@ properties:
+@@ -137,6 +137,14 @@ properties:
            Phandle to a regulator that provides power to VBUS.
            See ./phy-bindings.txt for details.
-
+ 
 +      rockchip,vbus-always-on:
 +        type: boolean
 +        description:
@@ -27,4 +27,4 @@ index 58e735b..9e9e43c 100644
 +
      required:
        - "#phy-cells"
-
+ 

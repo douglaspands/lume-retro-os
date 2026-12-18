@@ -12,10 +12,10 @@ prepare then sends the sequence with the DSI host still in command mode
 woke up but kept a washed out grey screen.
 
 diff --git a/drivers/gpu/drm/panel/panel-sitronix-st7703.c b/drivers/gpu/drm/panel/panel-sitronix-st7703.c
-index 6c348fe..0703300 100644
+index 70f728247..5361d46e7 100644
 --- a/drivers/gpu/drm/panel/panel-sitronix-st7703.c
 +++ b/drivers/gpu/drm/panel/panel-sitronix-st7703.c
-@@ -70,6 +70,13 @@ struct st7703_panel_desc {
+@@ -71,6 +71,13 @@ struct st7703_panel_desc {
  	unsigned long mode_flags;
  	enum mipi_dsi_pixel_format format;
  	void (*init_sequence)(struct mipi_dsi_multi_context *dsi_ctx);
@@ -29,8 +29,8 @@ index 6c348fe..0703300 100644
  };
  
  static inline struct st7703 *panel_to_st7703(struct drm_panel *panel)
-@@ -673,9 +680,111 @@ static const struct st7703_panel_desc gameforcechi_desc = {
- 	.init_sequence = gameforcechi_init_sequence,
+@@ -768,9 +775,111 @@ static const struct st7703_panel_desc ayaneo_pocket_ds_lower_desc = {
+ 	.init_sequence = ayaneo_pocket_ds_lower_init_sequence,
  };
  
 -static int st7703_enable(struct drm_panel *panel)
@@ -143,7 +143,7 @@ index 6c348fe..0703300 100644
  	struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
  	struct mipi_dsi_multi_context dsi_ctx = {.dsi = dsi};
  
-@@ -694,6 +803,16 @@ static int st7703_enable(struct drm_panel *panel)
+@@ -789,6 +898,16 @@ static int st7703_enable(struct drm_panel *panel)
  	return dsi_ctx.accum_err;
  }
  
@@ -160,7 +160,7 @@ index 6c348fe..0703300 100644
  static int st7703_disable(struct drm_panel *panel)
  {
  	struct st7703 *ctx = panel_to_st7703(panel);
-@@ -748,6 +867,16 @@ static int st7703_prepare(struct drm_panel *panel)
+@@ -843,6 +962,16 @@ static int st7703_prepare(struct drm_panel *panel)
  	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
  	usleep_range(15000, 20000);
  
@@ -177,7 +177,7 @@ index 6c348fe..0703300 100644
  	return 0;
  }
  
-@@ -882,6 +1011,9 @@ static int st7703_probe(struct mipi_dsi_device *dsi)
+@@ -977,6 +1106,9 @@ static int st7703_probe(struct mipi_dsi_device *dsi)
  	if (ret)
  		return ret;
  
@@ -187,7 +187,7 @@ index 6c348fe..0703300 100644
  	drm_panel_add(&ctx->panel);
  
  	ret = mipi_dsi_attach(dsi);
-@@ -919,6 +1051,7 @@ static const struct of_device_id st7703_of_match[] = {
+@@ -1015,6 +1147,7 @@ static const struct of_device_id st7703_of_match[] = {
  	{ .compatible = "gameforce,chi-panel", .data = &gameforcechi_desc },
  	{ .compatible = "powkiddy,rgb10max3-panel", .data = &rgb10max3_panel_desc },
  	{ .compatible = "powkiddy,rgb30-panel", .data = &rgb30panel_desc },

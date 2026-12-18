@@ -22,7 +22,7 @@ get a status callback (resident when backed by pages) and an rss one
 
 
 diff --git a/drivers/gpu/drm/lima/lima_drv.c b/drivers/gpu/drm/lima/lima_drv.c
-index 65210ab..b1926ab 100644
+index 9a0eb1092..582ddcd4d 100644
 --- a/drivers/gpu/drm/lima/lima_drv.c
 +++ b/drivers/gpu/drm/lima/lima_drv.c
 @@ -10,6 +10,7 @@
@@ -135,7 +135,7 @@ index 65210ab..b1926ab 100644
  	.desc               = "lima DRM",
  	.major              = 1,
 diff --git a/drivers/gpu/drm/lima/lima_drv.h b/drivers/gpu/drm/lima/lima_drv.h
-index 6706c19..917d092 100644
+index 6706c19b1..917d092b4 100644
 --- a/drivers/gpu/drm/lima/lima_drv.h
 +++ b/drivers/gpu/drm/lima/lima_drv.h
 @@ -4,6 +4,8 @@
@@ -171,7 +171,7 @@ index 6706c19..917d092 100644
  
  struct lima_submit {
 diff --git a/drivers/gpu/drm/lima/lima_gem.c b/drivers/gpu/drm/lima/lima_gem.c
-index 9722b84..9a7374c 100644
+index 97e1dc541..60ac218da 100644
 --- a/drivers/gpu/drm/lima/lima_gem.c
 +++ b/drivers/gpu/drm/lima/lima_gem.c
 @@ -208,8 +208,30 @@ static int lima_gem_mmap(struct drm_gem_object *obj, struct vm_area_struct *vma)
@@ -215,10 +215,10 @@ index 9722b84..9a7374c 100644
  	if (err)
  		goto err_out2;
 diff --git a/drivers/gpu/drm/lima/lima_sched.c b/drivers/gpu/drm/lima/lima_sched.c
-index 739e8c6..5e3052a 100644
+index 9a1e6b9ec..5c80739d9 100644
 --- a/drivers/gpu/drm/lima/lima_sched.c
 +++ b/drivers/gpu/drm/lima/lima_sched.c
-@@ -153,6 +153,9 @@ void lima_sched_task_fini(struct lima_sched_task *task)
+@@ -155,6 +155,9 @@ void lima_sched_task_fini(struct lima_sched_task *task)
  	}
  
  	lima_vm_put(task->vm);
@@ -228,7 +228,7 @@ index 739e8c6..5e3052a 100644
  }
  
  int lima_sched_context_init(struct lima_sched_pipe *pipe,
-@@ -263,6 +266,7 @@ static struct dma_fence *lima_sched_run_job(struct drm_sched_job *job)
+@@ -265,6 +268,7 @@ static struct dma_fence *lima_sched_run_job(struct drm_sched_job *job)
  	trace_lima_task_run(task);
  
  	pipe->error = false;
@@ -236,7 +236,7 @@ index 739e8c6..5e3052a 100644
  	pipe->task_run(pipe, task);
  
  	return task->fence;
-@@ -552,6 +556,9 @@ void lima_sched_pipe_task_done(struct lima_sched_pipe *pipe)
+@@ -554,6 +558,9 @@ void lima_sched_pipe_task_done(struct lima_sched_pipe *pipe)
  			drm_sched_fault(&pipe->base);
  	} else {
  		pipe->task_fini(pipe);
@@ -247,7 +247,7 @@ index 739e8c6..5e3052a 100644
  
  		lima_pm_idle(ldev);
 diff --git a/drivers/gpu/drm/lima/lima_sched.h b/drivers/gpu/drm/lima/lima_sched.h
-index 1a08faf..2808b28 100644
+index 1a08faf8a..2808b28bd 100644
 --- a/drivers/gpu/drm/lima/lima_sched.h
 +++ b/drivers/gpu/drm/lima/lima_sched.h
 @@ -10,6 +10,7 @@

@@ -16,7 +16,7 @@ of the DSI device: lowercase hex, empty when the panel did not answer,
 "unsupported" when the host cannot do the read.
 
 diff --git a/drivers/gpu/drm/panel/panel-ga36mb-jd9366.c b/drivers/gpu/drm/panel/panel-ga36mb-jd9366.c
-index 65a25aa..2b6670d 100644
+index 65a25aa86..2b6670d11 100644
 --- a/drivers/gpu/drm/panel/panel-ga36mb-jd9366.c
 +++ b/drivers/gpu/drm/panel/panel-ga36mb-jd9366.c
 @@ -60,6 +60,10 @@ struct jd9366 {

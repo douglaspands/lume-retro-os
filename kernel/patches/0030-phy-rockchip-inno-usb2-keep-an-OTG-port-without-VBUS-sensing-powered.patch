@@ -27,10 +27,10 @@ and dropped the gadget: plugging the charger disconnected the console
 from the PC for good. The RK817 detects the charger on its own.
 
 diff --git a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
-index 8f4c08e..a4ca3ad 100644
+index 7d8a533f2..ae25f11ac 100644
 --- a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
 +++ b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
-@@ -209,6 +209,7 @@ struct rockchip_usb2phy_port {
+@@ -211,6 +211,7 @@ struct rockchip_usb2phy_port {
  	unsigned int	port_id;
  	bool		suspended;
  	bool		vbus_attached;
@@ -38,10 +38,10 @@ index 8f4c08e..a4ca3ad 100644
  	bool            host_disconnect;
  	int		bvalid_irq;
  	int		id_irq;
-@@ -666,7 +667,14 @@ static void rockchip_usb2phy_otg_sm_work(struct work_struct *work)
+@@ -680,7 +681,14 @@ static void rockchip_usb2phy_otg_sm_work(struct work_struct *work)
  	unsigned long delay;
  	bool vbus_attach, sch_work, notify_charger;
-
+ 
 -	vbus_attach = property_enabled(rphy->grf,
 +	/*
 +	 * A port without VBUS sensing of its own may still see a B-session from
@@ -52,9 +52,9 @@ index 8f4c08e..a4ca3ad 100644
 +	vbus_attach = !rport->vbus_always_on &&
 +		      property_enabled(rphy->grf,
  				       &rport->port_cfg->utmi_bvalid);
-
+ 
  	sch_work = false;
-@@ -678,7 +686,7 @@ static void rockchip_usb2phy_otg_sm_work(struct work_struct *work)
+@@ -692,7 +700,7 @@ static void rockchip_usb2phy_otg_sm_work(struct work_struct *work)
  	switch (rport->state) {
  	case OTG_STATE_UNDEFINED:
  		rport->state = OTG_STATE_B_IDLE;
@@ -63,7 +63,7 @@ index 8f4c08e..a4ca3ad 100644
  			rockchip_usb2phy_power_off(rport->phy);
  		fallthrough;
  	case OTG_STATE_B_IDLE:
-@@ -759,7 +767,8 @@ static void rockchip_usb2phy_otg_sm_work(struct work_struct *work)
+@@ -773,7 +781,8 @@ static void rockchip_usb2phy_otg_sm_work(struct work_struct *work)
  		if (extcon_get_state(rphy->edev, EXTCON_USB_HOST) == 0) {
  			dev_dbg(&rport->phy->dev, "usb otg host disconnect\n");
  			rport->state = OTG_STATE_B_IDLE;
@@ -73,7 +73,7 @@ index 8f4c08e..a4ca3ad 100644
  		}
  		break;
  	default:
-@@ -1298,6 +1307,10 @@ static int rockchip_usb2phy_otg_port_init(struct rockchip_usb2phy *rphy,
+@@ -1305,6 +1314,10 @@ static int rockchip_usb2phy_otg_port_init(struct rockchip_usb2phy *rphy,
  	 */
  	rport->suspended = true;
  	rport->vbus_attached = false;
@@ -81,6 +81,6 @@ index 8f4c08e..a4ca3ad 100644
 +						      "rockchip,vbus-always-on");
 +	if (rport->vbus_always_on)
 +		dev_info(rphy->dev, "otg port: no VBUS sensing, kept powered\n");
-
+ 
  	mutex_init(&rport->mutex);
-
+ 

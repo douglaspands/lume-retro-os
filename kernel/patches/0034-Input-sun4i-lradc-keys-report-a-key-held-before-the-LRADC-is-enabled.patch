@@ -19,11 +19,12 @@ keycode cached as the key down path does. Its release comes through
 the usual key up interrupt.
 
 diff --git a/drivers/input/keyboard/sun4i-lradc-keys.c b/drivers/input/keyboard/sun4i-lradc-keys.c
+index 5730f08f8..b2004b00a 100644
 --- a/drivers/input/keyboard/sun4i-lradc-keys.c
 +++ b/drivers/input/keyboard/sun4i-lradc-keys.c
 @@ -15,6 +15,7 @@
   */
-
+ 
  #include <linux/clk.h>
 +#include <linux/delay.h>
  #include <linux/err.h>
@@ -32,7 +33,7 @@ diff --git a/drivers/input/keyboard/sun4i-lradc-keys.c b/drivers/input/keyboard/
 @@ -145,6 +146,28 @@ static irqreturn_t sun4i_lradc_irq(int irq, void *dev_id)
  	return IRQ_HANDLED;
  }
-
+ 
 +/* The key that channel 0 reads now, if the voltage is within two LRADC steps of one */
 +static void sun4i_lradc_report_held(struct sun4i_lradc_data *lradc)
 +{
@@ -59,9 +60,9 @@ diff --git a/drivers/input/keyboard/sun4i-lradc-keys.c b/drivers/input/keyboard/
  {
  	struct sun4i_lradc_data *lradc = input_get_drvdata(dev);
 @@ -174,6 +197,13 @@ static int sun4i_lradc_open(struct input_dev *dev)
-
+ 
  	writel(CHAN0_KEYUP_IRQ | CHAN0_KEYDOWN_IRQ, lradc->base + LRADC_INTC);
-
+ 
 +	/*
 +	 * A key held when the LRADC starts (Vol- held at power on) never makes the key
 +	 * down transition: read the first conversions and report it as pressed.
@@ -70,5 +71,5 @@ diff --git a/drivers/input/keyboard/sun4i-lradc-keys.c b/drivers/input/keyboard/
 +	sun4i_lradc_report_held(lradc);
 +
  	return 0;
-
+ 
  err_assert_reset:

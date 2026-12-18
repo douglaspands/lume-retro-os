@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Panhota <douglaspands@gmail.com>
+Date: Thu, 12 Nov 2026 14:30:00 -0300
+Subject: [PATCH] drm/bridge: dw-mipi-dsi: drain the read FIFO before a read
+
+A read that times out leaves its answer in the read payload FIFO when it
+arrives late, and every later read then returned the answer of the read
+before it (seen on the R36S V5, first read in video mode). Drain the FIFO
+before a read.
+
+Changes for 7.3.9: this is the functional half of the 6.18 patch
+"drm/panel: sitronix-st7703: log the panel state read back over DSI".
+The panel state logging of the ST7703 driver (log_state) was bring-up
+only and is dropped; the FIFO drain stays, the panel ID read of 0031
+relies on it.
+
+diff --git a/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c b/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
+index 5dd475fca..db98d6f44 100644
+--- a/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
+@@ -502,6 +502,23 @@ static int dw_mipi_dsi_read(struct dw_mipi_dsi *dsi,
+ 	return ret;
+ }
+ 
++/*
++ * Drop read payload left in the FIFO by an earlier read that timed out: its
++ * answer arrives late, and every later read would return the answer of the
++ * read before it.
++ */
++static void dw_mipi_dsi_drain_read_fifo(struct dw_mipi_dsi *dsi)
++{
++	int n = 0;
++
++	while (n < 64 && !(dsi_read(dsi, DSI_CMD_PKT_STATUS) & GEN_PLD_R_EMPTY)) {
++		dsi_read(dsi, DSI_GEN_PLD_DATA);
++		n++;
++	}
++	if (n)
++		dev_warn(dsi->dev, "dropped %d stale read payload words\n", n);
++}
++
+ static ssize_t dw_mipi_dsi_host_transfer(struct mipi_dsi_host *host,
+ 					 const struct mipi_dsi_msg *msg)
+ {
+@@ -515,6 +532,9 @@ static ssize_t dw_mipi_dsi_host_transfer(struct mipi_dsi_host *host,
+ 		return ret;
+ 	}
+ 
++	if (msg->rx_buf && msg->rx_len)
++		dw_mipi_dsi_drain_read_fifo(dsi);
++
+ 	dw_mipi_message_config(dsi, msg);
+ 	if (dsi->slave)
+ 		dw_mipi_message_config(dsi->slave, msg);

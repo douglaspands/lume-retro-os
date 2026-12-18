@@ -27,7 +27,7 @@ probe, as the BSP does (a PMIC left with it clear comes back there), and
 never writes it otherwise. There is no charge_behaviour.
 
 diff --git a/drivers/power/supply/rk817_charger.c b/drivers/power/supply/rk817_charger.c
-index 9436c6b..052bcf1 100644
+index 5558b182a..bd81852c5 100644
 --- a/drivers/power/supply/rk817_charger.c
 +++ b/drivers/power/supply/rk817_charger.c
 @@ -12,11 +12,25 @@

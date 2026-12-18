@@ -106,6 +106,8 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **variantes:** as variantes de experimento de `kernel/variants/` são conferidas contra o 7.3.9; as de preempção `none` e `voluntary` do R36S (`10-preempt-voluntary`, `11-preempt-none`) saem ou mudam, porque o arm64 do 7.x só tem `full` e `lazy` (levantamento K-20; aprovado pelo usuário, 2026-12-18).
 
   Verificação: o kernel dos dois consoles compila (`lume build kernel`, sem `--experiment` por enquanto só para compilar), o `dt-validate` dos DTS passa, os testes do kernel e das variantes passam, e a tabela tem o destino de cada patch.
+
+  Nota (2026-12-18, série pronta, falta compilar): 32 patches, todos aplicando na posição exata com `git apply` sobre o 7.3.9 pristino. O 0005 refeito (`panel/Makefile` depois do `FOCALTECH_OTA7290B`), o 0033 com o `drm_of_get_panel_orientation()` do 7.3, o 0036 com o `drm_atomic_commit`; o 0012 virou "drain the read FIFO before a read" e o 0013 "use the 2.5 GHz settings on PX30S", sem os logs; saíram 0015, 0016, 0017 e 0021 (e o `CONFIG_INPUT_EVLOG` do R36S); o 0014 fica. Variantes do R36S `10-preempt-voluntary` e `11-preempt-none` removidas (a `12-preempt-lazy` já existe); as 5 do GA36 aplicam. `dt-validate` sem erro nos dois consoles. `olddefconfig` dos dois na tabela de `kernel-patches.md`, com as decisões que esperam o usuário (preempção do GA36, ATAGS, HID da Microsoft e da Logitech, plataformas novas do arm64). Testes do kernel e das variantes passando.
 - [ ] 2.3 Kernel 7.3.9 sozinho nos consoles (J1):
   - **build:** `lume build kernel --console <c> --experiment` e `lume push --build <id>` em cada console, sob a vigia de temperatura;
   - **GA36:** com o cabo serial, o boot pelo U-Boot de fábrica e pelo kexec do DTB;

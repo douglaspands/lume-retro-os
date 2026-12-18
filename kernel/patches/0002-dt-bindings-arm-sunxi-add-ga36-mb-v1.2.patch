@@ -4,9 +4,10 @@ Subject: [PATCH] dt-bindings: arm: sunxi: add GA36-MB V1.2
 Board compatible of the GA36-MB V1.2 handheld (Allwinner A33).
 ---
 diff --git a/Documentation/devicetree/bindings/arm/sunxi.yaml b/Documentation/devicetree/bindings/arm/sunxi.yaml
+index f04db28c6..4501b25a4 100644
 --- a/Documentation/devicetree/bindings/arm/sunxi.yaml
 +++ b/Documentation/devicetree/bindings/arm/sunxi.yaml
-@@ -321,6 +321,11 @@
+@@ -327,6 +327,11 @@ properties:
            - const: friendlyarm,zeropi
            - const: allwinner,sun8i-h3
  
@@ -18,5 +19,3 @@ diff --git a/Documentation/devicetree/bindings/arm/sunxi.yaml b/Documentation/de
        - description: Gemei G9 Tablet
          items:
            - const: gemei,g9
--- 
-2.0

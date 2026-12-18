@@ -27,9 +27,14 @@ so the initramfs can learn which device tree fits the panel (D15).
 
 Plus a binding for the compatible and the rocknix vendor prefix.
 
+Changes for 7.3.9: of_drm_get_panel_orientation() is now
+drm_of_get_panel_orientation() in <drm/drm_of.h> (b5a8b1f2a973); the
+Kconfig, Makefile and vendor-prefixes context follows the redone 0005
+and the new entries of 7.3.
+
 diff --git a/Documentation/devicetree/bindings/display/panel/rocknix,generic-dsi.yaml b/Documentation/devicetree/bindings/display/panel/rocknix,generic-dsi.yaml
 new file mode 100644
-index 0000000..a0fd123
+index 000000000..a0fd123c1
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/display/panel/rocknix,generic-dsi.yaml
 @@ -0,0 +1,89 @@
@@ -123,11 +128,11 @@ index 0000000..a0fd123
 +
 +...
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index fbf11e5..3c01718 100644
+index 8b014ea3b..246467d58 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1361,6 +1361,8 @@ patternProperties:
-     description: RISC-V Foundation
+@@ -1463,6 +1463,8 @@ patternProperties:
+     description: Riverdi Sp. z o.o
    "^rockchip,.*":
      description: Rockchip Electronics Co., Ltd.
 +  "^rocknix,.*":
@@ -136,12 +141,12 @@ index fbf11e5..3c01718 100644
      description: ROCKTECH DISPLAYS LIMITED
    "^rohm,.*":
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 17bc5a0..3b2cce9 100644
+index 89877561f..e9bf38b60 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -145,6 +145,17 @@ config DRM_PANEL_FEIYANG_FY07024DI26A30D
- 	  Say Y if you want to enable support for panels based on the
- 	  Feiyang FY07024DI26A30-D MIPI-DSI interface.
+@@ -189,6 +189,17 @@ config DRM_PANEL_FOCALTECH_OTA7290B
+ 	  to enable support for this panel. To compile this driver as a module,
+ 	  choose M here.
  
 +config DRM_PANEL_GENERIC_DSI
 +	tristate "Generic MIPI-DSI panel described in the device tree"
@@ -158,12 +163,12 @@ index 17bc5a0..3b2cce9 100644
  	tristate "GA36-MB JD9366 640x480 MIPI-DSI panels"
  	depends on OF
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 40ab48d..6aacd96 100644
+index f524149b1..132a34586 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
-@@ -18,6 +18,7 @@ obj-$(CONFIG_DRM_PANEL_ELIDA_KD35T133) += panel-elida-kd35t133.o
- obj-$(CONFIG_DRM_PANEL_FEIXIN_K101_IM2BA02) += panel-feixin-k101-im2ba02.o
+@@ -22,6 +22,7 @@ obj-$(CONFIG_DRM_PANEL_FEIXIN_K101_IM2BA02) += panel-feixin-k101-im2ba02.o
  obj-$(CONFIG_DRM_PANEL_FEIYANG_FY07024DI26A30D) += panel-feiyang-fy07024di26a30d.o
+ obj-$(CONFIG_DRM_PANEL_FOCALTECH_OTA7290B) += panel-focaltech-ota7290b.o
  obj-$(CONFIG_DRM_PANEL_GA36MB_JD9366) += panel-ga36mb-jd9366.o
 +obj-$(CONFIG_DRM_PANEL_GENERIC_DSI) += panel-generic-dsi.o
  obj-$(CONFIG_DRM_PANEL_HIMAX_HX8279) += panel-himax-hx8279.o
@@ -171,10 +176,10 @@ index 40ab48d..6aacd96 100644
  obj-$(CONFIG_DRM_PANEL_HIMAX_HX83112A) += panel-himax-hx83112a.o
 diff --git a/drivers/gpu/drm/panel/panel-generic-dsi.c b/drivers/gpu/drm/panel/panel-generic-dsi.c
 new file mode 100644
-index 0000000..72001aa
+index 000000000..5fe3059de
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-generic-dsi.c
-@@ -0,0 +1,578 @@
+@@ -0,0 +1,579 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Generic MIPI-DSI video mode panel described by text in the device tree
@@ -215,6 +220,7 @@ index 0000000..72001aa
 +#include <drm/drm_connector.h>
 +#include <drm/drm_mipi_dsi.h>
 +#include <drm/drm_modes.h>
++#include <drm/drm_of.h>
 +#include <drm/drm_panel.h>
 +
 +#define DRV_NAME "panel-generic-dsi"
@@ -695,7 +701,7 @@ index 0000000..72001aa
 +	if (IS_ERR(ctx->iovcc))
 +		return dev_err_probe(dev, PTR_ERR(ctx->iovcc), "cannot get iovcc\n");
 +
-+	ret = of_drm_get_panel_orientation(dev->of_node, &ctx->orientation);
++	ret = drm_of_get_panel_orientation(dev->of_node, &ctx->orientation);
 +	if (ret < 0)
 +		return dev_err_probe(dev, ret, "cannot read the orientation\n");
 +

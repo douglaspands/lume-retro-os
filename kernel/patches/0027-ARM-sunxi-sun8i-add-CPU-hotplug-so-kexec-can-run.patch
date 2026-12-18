@@ -19,7 +19,7 @@ which brings the core back from that state (it clears the gating and
 releases the reset), also in the kernel started by kexec.
 
 diff --git a/arch/arm/mach-sunxi/platsmp.c b/arch/arm/mach-sunxi/platsmp.c
-index 052097e..34a2dde 100644
+index 052097e78..34a2ddeb8 100644
 --- a/arch/arm/mach-sunxi/platsmp.c
 +++ b/arch/arm/mach-sunxi/platsmp.c
 @@ -14,15 +14,21 @@
@@ -32,7 +32,7 @@ index 052097e..34a2dde 100644
  #include <linux/of.h>
  #include <linux/of_address.h>
  #include <linux/smp.h>
-
+ 
 +#include <asm/cacheflush.h>
 +#include <asm/cp15.h>
 +
@@ -47,7 +47,7 @@ index 052097e..34a2dde 100644
 @@ -187,8 +193,61 @@ static int sun8i_smp_boot_secondary(unsigned int cpu,
  	return 0;
  }
-
+ 
 +#ifdef CONFIG_HOTPLUG_CPU
 +/*
 + * CPU hotplug on the A23/A33, needed by kexec: machine_kexec_prepare() refuses

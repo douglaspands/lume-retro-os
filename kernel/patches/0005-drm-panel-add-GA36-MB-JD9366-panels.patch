@@ -11,13 +11,21 @@ Driver for the two 640x480 MIPI-DSI panel variants (Jadard JD9366) of the GA36-M
  3 files changed, 461 insertions(+)
  create mode 100644 drivers/gpu/drm/panel/panel-ga36mb-jd9366.c
 
+Changes for 7.3.9: the Makefile line goes after the new
+DRM_PANEL_FOCALTECH_OTA7290B entry and the Kconfig entry after its block
+(07853e954248 added that driver where 6.18 had FEIYANG next to HIMAX).
+The driver itself is unchanged: every panel and MIPI-DSI call it makes
+(devm_drm_panel_alloc, mipi_dsi_dcs_write_buffer, mipi_dsi_dcs_read, the
+non-multi DCS helpers, drm_connector_helper_get_modes_fixed) still exists
+with the same signature in 7.3.9.
+
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 967265e..17bc5a0 100644
+index 67fc67134..89877561f 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -145,6 +145,16 @@ config DRM_PANEL_FEIYANG_FY07024DI26A30D
- 	  Say Y if you want to enable support for panels based on the
- 	  Feiyang FY07024DI26A30-D MIPI-DSI interface.
+@@ -189,6 +189,16 @@ config DRM_PANEL_FOCALTECH_OTA7290B
+ 	  to enable support for this panel. To compile this driver as a module,
+ 	  choose M here.
  
 +config DRM_PANEL_GA36MB_JD9366
 +	tristate "GA36-MB JD9366 640x480 MIPI-DSI panels"
@@ -33,20 +41,20 @@ index 967265e..17bc5a0 100644
  	tristate "Generic DSI command mode panels"
  	depends on OF
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 3615a76..40ab48d 100644
+index 3b523cf37..f524149b1 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
-@@ -17,6 +17,7 @@ obj-$(CONFIG_DRM_PANEL_EBBG_FT8719) += panel-ebbg-ft8719.o
- obj-$(CONFIG_DRM_PANEL_ELIDA_KD35T133) += panel-elida-kd35t133.o
+@@ -21,6 +21,7 @@ obj-$(CONFIG_DRM_PANEL_ELIDA_KD35T133) += panel-elida-kd35t133.o
  obj-$(CONFIG_DRM_PANEL_FEIXIN_K101_IM2BA02) += panel-feixin-k101-im2ba02.o
  obj-$(CONFIG_DRM_PANEL_FEIYANG_FY07024DI26A30D) += panel-feiyang-fy07024di26a30d.o
+ obj-$(CONFIG_DRM_PANEL_FOCALTECH_OTA7290B) += panel-focaltech-ota7290b.o
 +obj-$(CONFIG_DRM_PANEL_GA36MB_JD9366) += panel-ga36mb-jd9366.o
  obj-$(CONFIG_DRM_PANEL_HIMAX_HX8279) += panel-himax-hx8279.o
  obj-$(CONFIG_DRM_PANEL_HIMAX_HX83102) += panel-himax-hx83102.o
  obj-$(CONFIG_DRM_PANEL_HIMAX_HX83112A) += panel-himax-hx83112a.o
 diff --git a/drivers/gpu/drm/panel/panel-ga36mb-jd9366.c b/drivers/gpu/drm/panel/panel-ga36mb-jd9366.c
 new file mode 100644
-index 0000000..65a25aa
+index 000000000..65a25aa86
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-ga36mb-jd9366.c
 @@ -0,0 +1,450 @@

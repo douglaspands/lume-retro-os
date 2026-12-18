@@ -6,10 +6,10 @@ Subject: [PATCH 09/10] dt-bindings: display: panel: add R36S V5 panel
 The 3.5 inch 640x480 MIPI-DSI panel of the R36S V5 handheld, driven by a Sitronix ST7703 compatible controller (it answers B9 F1 12 87).
 
 diff --git a/Documentation/devicetree/bindings/display/panel/rocktech,jh057n00900.yaml b/Documentation/devicetree/bindings/display/panel/rocktech,jh057n00900.yaml
-index 4ae152c..06512dc 100644
+index 91e06d6a6..46f56e145 100644
 --- a/Documentation/devicetree/bindings/display/panel/rocktech,jh057n00900.yaml
 +++ b/Documentation/devicetree/bindings/display/panel/rocktech,jh057n00900.yaml
-@@ -28,6 +28,8 @@ properties:
+@@ -30,6 +30,8 @@ properties:
        - powkiddy,rgb10max3-panel
        # Powkiddy RGB30 3.0" 720x720 TFT LCD panel
        - powkiddy,rgb30-panel

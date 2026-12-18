@@ -38,7 +38,7 @@ the speaker clearly louder and cleaner, so the speaker path also needs the
 headphone charge pump and output stage supplies.
 
 diff --git a/sound/soc/codecs/rk817_codec.c b/sound/soc/codecs/rk817_codec.c
-index 229feef..492b11e 100644
+index 3c9957b00..4c8b29baa 100644
 --- a/sound/soc/codecs/rk817_codec.c
 +++ b/sound/soc/codecs/rk817_codec.c
 @@ -42,6 +42,13 @@ static int rk817_init(struct snd_soc_component *component)
@@ -118,7 +118,7 @@ index 229feef..492b11e 100644
 +	{"SPK DAC", NULL, "Headphone CP Discharge LDO"},
 +	{"SPK DAC", NULL, "Headphone OStage"},
 +	{"SPK DAC", NULL, "Headphone Pre Amp"},
-
+ 
  	/* headphone path L */
  	{"DAC L", NULL, "LDO Regulator"},
 @@ -254,6 +267,7 @@ static const struct snd_soc_dapm_route rk817_dapm_routes[] = {

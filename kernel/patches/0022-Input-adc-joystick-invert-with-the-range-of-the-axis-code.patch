@@ -15,12 +15,12 @@ and the menu took no other input.
 Pass the event code of the axis.
 
 diff --git a/drivers/input/joystick/adc-joystick.c b/drivers/input/joystick/adc-joystick.c
-index ff44f99..ea58c6e 100644
+index 4fa42f88b..ee29cc919 100644
 --- a/drivers/input/joystick/adc-joystick.c
 +++ b/drivers/input/joystick/adc-joystick.c
 @@ -27,10 +27,10 @@ struct adc_joystick {
  };
-
+ 
  static int adc_joystick_invert(struct input_dev *dev,
 -			       unsigned int axis, int val)
 +			       unsigned int code, int val)
@@ -29,7 +29,7 @@ index ff44f99..ea58c6e 100644
 -	int max = input_abs_get_max(dev, axis);
 +	int min = input_abs_get_min(dev, code);
 +	int max = input_abs_get_max(dev, code);
-
+ 
  	return (max + min) - val;
  }
 @@ -45,7 +45,7 @@ static void adc_joystick_poll(struct input_dev *input)
@@ -49,4 +49,4 @@ index ff44f99..ea58c6e 100644
 +			val = adc_joystick_invert(joy->input, joy->axes[i].code, val);
  		input_report_abs(joy->input, joy->axes[i].code, val);
  	}
-
+ 

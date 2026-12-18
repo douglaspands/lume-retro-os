@@ -14,7 +14,7 @@ GPIO buttons plus the analog sticks microcontroller on a UART (serdev, 9600 baud
  create mode 100644 drivers/input/joystick/ga36mb-gamepad.c
 
 diff --git a/drivers/input/joystick/Kconfig b/drivers/input/joystick/Kconfig
-index 7755e5b..889ab6c 100644
+index 7755e5b45..889ab6c2b 100644
 --- a/drivers/input/joystick/Kconfig
 +++ b/drivers/input/joystick/Kconfig
 @@ -74,6 +74,17 @@ config JOYSTICK_COBRA
@@ -36,7 +36,7 @@ index 7755e5b..889ab6c 100644
  	tristate "Genius Flight2000 Digital joysticks and gamepads"
  	select GAMEPORT
 diff --git a/drivers/input/joystick/Makefile b/drivers/input/joystick/Makefile
-index 9976f59..74bb091 100644
+index 9976f596a..74bb09121 100644
 --- a/drivers/input/joystick/Makefile
 +++ b/drivers/input/joystick/Makefile
 @@ -15,6 +15,7 @@ obj-$(CONFIG_JOYSTICK_COBRA)		+= cobra.o
@@ -49,7 +49,7 @@ index 9976f59..74bb091 100644
  obj-$(CONFIG_JOYSTICK_GRIP_MP)		+= grip_mp.o
 diff --git a/drivers/input/joystick/ga36mb-gamepad-proto.h b/drivers/input/joystick/ga36mb-gamepad-proto.h
 new file mode 100644
-index 0000000..b6e00b1
+index 000000000..b6e00b1f2
 --- /dev/null
 +++ b/drivers/input/joystick/ga36mb-gamepad-proto.h
 @@ -0,0 +1,108 @@
@@ -163,7 +163,7 @@ index 0000000..b6e00b1
 +#endif /* GA36MB_GAMEPAD_PROTO_H */
 diff --git a/drivers/input/joystick/ga36mb-gamepad.c b/drivers/input/joystick/ga36mb-gamepad.c
 new file mode 100644
-index 0000000..b683871
+index 000000000..b6838718c
 --- /dev/null
 +++ b/drivers/input/joystick/ga36mb-gamepad.c
 @@ -0,0 +1,237 @@

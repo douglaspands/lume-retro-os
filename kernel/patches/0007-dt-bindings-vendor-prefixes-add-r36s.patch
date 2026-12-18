@@ -6,11 +6,11 @@ Subject: [PATCH 07/10] dt-bindings: vendor-prefixes: add r36s
 Prefix for the R36S handheld game console (unbranded, Rockchip RK3326).
 
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index a74dd92..123c81f 100644
+index 5d3bc85b8..0e767ed99 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1313,6 +1313,8 @@ patternProperties:
-     description: QNAP Systems, Inc.
+@@ -1407,6 +1407,8 @@ patternProperties:
+     description: QST Corporation Limited
    "^quanta,.*":
      description: Quanta Computer Inc.
 +  "^r36s,.*":

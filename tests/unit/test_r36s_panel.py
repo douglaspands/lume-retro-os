@@ -80,24 +80,15 @@ def test_mode_is_the_60hz_timing_of_appendix_a():
     assert round(refresh, 2) == 59.02  # the rate of D8 (video_refresh_rate, task 6.4)
 
 
-def test_panel_state_is_read_back_and_logged():
-    # third and fourth boots on the R36S (2026-11-12): no error and a grey screen; the
-    # panel is read back over DSI before and after the init sequence (patch 0012) so
-    # the boot log tells whether the commands reached the controller
-    log = "\n".join(kpatch.added_lines(kpatch.find("0012-"),
-                                       "drivers/gpu/drm/panel/panel-sitronix-st7703.c"))
-    assert "bool log_state;" in log and ".log_state = true," in log
-    # logged from st7703_init_panel(), so the reads run where the sequence is sent
-    patch = kpatch.find("0012-").read_text()
-    assert 'st7703_log_state(ctx, "before-init");' in log
-    assert 'st7703_log_state(ctx, "after-init");' in patch.split("@@ static int st7703_init_panel(", 1)[1]
-    assert '"panel state %s %02x: %*ph\\n"' in log and '"panel state %s %02x: error %d\\n"' in log
-    regs = re.search(r"st7703_state_regs\[\] = \{(.*?)\n\};", log, re.S).group(1)
-    for name in ("MIPI_DCS_GET_DISPLAY_ID", "MIPI_DCS_GET_POWER_MODE", "MIPI_DCS_GET_SIGNAL_MODE",
-                 "MIPI_DCS_GET_DIAGNOSTIC_RESULT", "ST7703_CMD_SETEXTC", "ST7703_CMD_SETMIPI"):
-        assert f"{{ {name}," in regs, name
-    # every controller register read back fits the read buffer
-    assert max(int(n) for n in re.findall(r", (\d+) \}", regs)) <= 32
+def test_bring_up_logging_is_gone():
+    # distro-upgrade 2.2 (approved by the user, 2026-12-18): the panel state read back and
+    # logged around the init sequence (log_state, 6.18 patch 0012) and while video runs
+    # (0016) was bring-up only and left with kernel 7.3.9; 0012 keeps only the FIFO drain
+    for p in sorted(kpatch.PATCHES_DIR.glob("*.patch")):
+        st7703 = "\n".join(kpatch.added_lines(p, "drivers/gpu/drm/panel/panel-sitronix-st7703.c"))
+        assert "log_state" not in st7703 and "st7703_log_video" not in st7703, p.name
+    assert kpatch.added_lines(kpatch.find("0012-"),
+                              "drivers/gpu/drm/panel/panel-sitronix-st7703.c") == []
 
 
 def test_dsi_read_drops_stale_payload():

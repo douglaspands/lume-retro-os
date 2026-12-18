@@ -17,13 +17,13 @@ takes its commands in low power (MIPI_DSI_MODE_LPM), leave the clock lane
 in LP; video mode and HS commands keep requesting the clock as before.
 
 diff --git a/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c b/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
-index 3c1fda9..c8e2156 100644
+index db98d6f44..d22b69fe2 100644
 --- a/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
 +++ b/drivers/gpu/drm/bridge/synopsys/dw-mipi-dsi.c
-@@ -666,7 +666,17 @@ static void dw_mipi_dsi_set_mode(struct dw_mipi_dsi *dsi,
+@@ -663,7 +663,17 @@ static void dw_mipi_dsi_set_mode(struct dw_mipi_dsi *dsi,
  		dsi_write(dsi, DSI_MODE_CFG, ENABLE_CMD_MODE);
  	}
-
+ 
 -	val = PHY_TXREQUESTCLKHS;
 +	/*
 +	 * In command mode a peripheral that takes its commands in low power
