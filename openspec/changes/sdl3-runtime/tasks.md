@@ -263,6 +263,12 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
     - **efeito colateral:** o `gpu_shaderdb.py` também passa ao snapshot 13.8, e os testes dele passam.
 - [ ] 5.2 Build da base SDL3 das duas arquiteturas (armv7 e aarch64), com o `lume-glibc` da 5.4. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
 - [ ] 5.3 A/B da base em cada console (base de hoje: Debian 12 com SDL2; base nova: Debian 13 com SDL3; no GA36, conferir o risco do `time_t` dos pacotes `*t64` com o port de prova): `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
+  - 2026-12-17, GA36 (A, B, A, B pelo `SLOTS`):
+    - o port 1 abre na base Debian 13 + SDL3, e o `time_t` dos pacotes `*t64` não quebrou o binário armhf;
+    - fps igual, CPU +1,5 ponto e RSS +1 a 2 MB;
+    - o primeiro quadro fica fora da tolerância: +0,5 s ao reabrir e até +1,8 s depois do boot;
+    - **o usuário aceitou o atraso** ("aceito o atraso para ter algo mais novo"): o GA36 fica na base nova (slot `glibc-51bd25a96656`).
+    - A tabela está no `docs/tuning/ga36.md`. Falta a conferência de imagem, som e botões no port pela base nova. Falta o R36S, que precisa do build da base arm64.
 - [x] 5.4 Tirar o desvio de teste do `gcompat` (3.1):
   - o `lume-glibc` volta ao comportamento fixo de antes, sem o arquivo `/run/lume/port-glibc-gcompat` nem o código de saída 80;
   - a receita `lume dev gcompat` e o `src/lume_tool/gcompat_detour.py` saem, com os testes deles;
