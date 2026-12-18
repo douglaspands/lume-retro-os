@@ -185,6 +185,17 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
   - como a lista das Configurações fica sem a última linha.
 
   Textos en, pt e es nos 4 temas. Verificação: a régua a 640x480 sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+  - **Revisão do usuário (2026-12-18):** "a opção do menu do RetroArch (modo avançado) fica dentro do Games, e remova o modo avançado". Com isso, as três decisões ficam assim:
+    - **sem "Modo avançado":** nem o item nem o nome existem mais;
+    - **dentro de "Games", nesta ordem:**
+      - "Atualizar listas";
+      - "**Menu completo do RetroArch**", Ligado ou Desligado (A ou ◀▶), com a mesma confirmação vertical e o mesmo aviso curto, só que com o texto novo ("Ligar o menu completo do RetroArch?", "Menu do RetroArch: completo/rápido");
+      - com ele ligado, "**Abrir o RetroArch**" (o item que o modo liberava na 8.1, o menu sem jogo);
+    - **a lista das Configurações** termina em "Games".
+
+    Os extras na confirmação são só os aprovados na 8.1: "Abrir o RetroArch" em Games e os avisos do RetroArch. O valor continua sendo o `advanced_mode` do `settings.toml`, e o script do frontend não muda.
+
+    O protótipo está feito, com as telas `?tela=adv`, `adv-on`, `adv-ra`, `adv-confirm`, `adv-confirm-off` e `adv-toast-on`. O `check-i18n.js` passa, e o painel e a confirmação cabem a 640x480 no Chrome. Falta a aprovação do usuário.
 - [ ] 8.4 `lume-ui`: o "Modo avançado" dentro de "Jogos", como no protótipo aprovado da 8.3. O valor continua no `settings.toml` do cartão (`advanced_mode`) e o script do frontend não muda. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), a confirmação e o aviso iguais aos da 8.2, e nenhuma linha do Modo avançado no fim das Configurações; no aparelho (J1 e J2), ligar e desligar pelo item "Jogos".
 
 - [x] 8.1 (**Aprovada pelo usuário em 2026-12-11:** o modo libera o item RetroArch nas Configurações (`ra`) e os avisos do próprio RetroArch (`notif`); o idioma fica escondido mesmo no modo (9.1 (b)); SSH pela Wi-Fi e CPU por jogo ficam para depois; desligar sem confirmação.) Protótipo da opção "Modo avançado" nas Configurações (com confirmação vertical e aviso do que muda); o que o modo libera além do RetroArch fica decidido com o usuário no protótipo. Verificação: o usuário aprova no navegador.

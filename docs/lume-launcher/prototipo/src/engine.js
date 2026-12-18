@@ -69,7 +69,8 @@
      each id is a placeholder line of the warning (i18n key 'advX_<id>'); edit this list to add, drop or reorder them.
      Review overrides (not saved): &avancado=on|off, &avextra=ra,lang,notif,ssh,power|none, &avdesl=confirma (turning off asks too). */
   const ADV_EXTRA_ALL = ['ra', 'lang', 'notif', 'ssh', 'power'];
-  const ADV = { on: load('adv', false), extra: ADV_EXTRA_ALL.slice(), offAsks: QS.get('avdesl') === 'confirma' };
+  // 8.1 approved (2026-12-11): the mode unlocks RetroArch (now "Abrir o RetroArch" inside Games, 8.3) and its notifications
+  const ADV = { on: load('adv', false), extra: ['ra', 'notif'], offAsks: QS.get('avdesl') === 'confirma' };
   if (['on', 'off'].includes(QS.get('avancado'))) ADV.on = QS.get('avancado') === 'on';
   if (QS.has('avextra')) ADV.extra = QS.get('avextra') === 'none' ? [] : QS.get('avextra').split(',').filter(x => ADV_EXTRA_ALL.includes(x));
   /* save states válidos para o jogo COM um core: save state é específico do core, então trocar o emulador troca a lista.
@@ -738,6 +739,26 @@
       `<div class="row act${i === 0 ? ' sel' : ''}"><span>${t('resetLearn')}</span></div><p class="note">${t('adj')}</p>`;
   }
 
+  /* ------------------------------------------------------------ Jogos (8.3, user, 2026-12-18): "Atualizar listas", the
+     full RetroArch menu (what "Modo avançado" was, without that name or item) and, with it on, "Abrir o RetroArch" (the
+     RetroArch item the mode unlocked, 8.1). i = focused row (-1: preview). */
+  const gamesRows = () => ['refresh', 'adv'].concat(ADV.on ? ['raOpen'] : []);
+  function gamesPanel(i) {
+    const rows = gamesRows(), cur = rows[Math.max(i, 0)];
+    const val = k => k === 'adv' ? `<span class="st">${t(ADV.on ? 'on' : 'off')}</span>` : '';
+    const note = i < 0 ? t('open') : cur === 'adv' ? t(ADV.on ? 'advOnNote' : 'advOffNote') + ' ' + t('advW3') : cur === 'raOpen' ? t('raOpenNote') : t('open');
+    return `<h3>${t('gamesRow')}</h3>` + rows.map((k, j) => `<div class="row act${j === i ? ' sel' : ''}"><span>${t(k)}</span>${val(k)}</div>`).join('') +
+      `<p class="note">${note}</p>`;
+  }
+  function gamesAct(j, k) {                          // A on any row; ◀▶ only switch the RetroArch menu
+    const r = gamesRows()[j];
+    if (r === 'adv') { advToggle(); return true; }
+    if (k !== 'A') return false;
+    if (r === 'refresh') toast(t('refreshed'));
+    else if (r === 'raOpen') toast(t('raOpen') + '…');   // simulated: on the device the launcher leaves with 65 (RetroArch menu, no game)
+    return false;
+  }
+
   /* ------------------------------------------------------------ Modo avançado (launcher-adjustments 8.1, P-101) */
   /* Settings panel: Desligado / Ligado, like "Tela". Turning it on always asks (vertical confirmation, Ligar on top,
      Cancelar below and focused); turning it off goes straight back to the lock with a toast (recommended: it returns to
@@ -753,6 +774,7 @@
   }
   function setAdv(on) {                                // simulated; on the device the value lives on the card (8.2)
     ADV.on = on; save('adv', on);
+    if (S.sub && S.sub.k === 'gamesRow') S.sub.i = Math.min(S.sub.i, gamesRows().length - 1);   // 8.3: Abrir o RetroArch leaves with the switch off
     toast(t(on ? 'advOnDone' : 'advOffDone'), 2000); renderSettings();   // short toast: "from the next game" is in the panel note
   }
   function renderAdvConfirm(m) {
@@ -810,7 +832,7 @@
   }
 
   /* ------------------------------------------------------------ Configurações */
-  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'energy', 'system', 'about', 'card', 'gamesRow'); /* sdl3-runtime 7.1: Sobre right after Sistema */ a.push('adv'); return a; };   // 8.1: Modo avançado last   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
+  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'energy', 'system', 'about', 'card', 'gamesRow'); /* sdl3-runtime 7.1: Sobre right after Sistema */ return a; };   // 8.3 (user, 2026-12-18): no "Modo avançado" item; the full RetroArch menu lives inside Games   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
   const tn = id => { const k = 'th_' + id, v = t(k); return v === k ? ((themes.list().find(x => x.id === id) || {}).name || id) : v; };   // nome do tema no idioma atual
   const bar = v => `<div class="bar"><i style="width:${v}%"></i></div>`;
   function openSettings() { S.si = 0; S.sub = null; show('set'); renderSettings(); }
@@ -828,10 +850,10 @@
     $('#s-set .ghead').innerHTML = `${CLK_B}<span>${t('set')}</span>${CLK_C}<span class="r">${CLK_A}<span class="batt"></span></span>`;
     $('#s-set .slist').innerHTML = keys.map((k, i) => `<div class="sitem${i === S.si ? ' sel' : ''}">${t(k)}</div>`).join('');
     $('#s-set .spanel').innerHTML = S.sub ? subPanel() : panel(keys[S.si]);
-    const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri', 'adv'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite', 'energy', 'about'].includes(cur);
+    const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite', 'energy', 'about'].includes(cur);
     hints($('#s-set .hints'), withFn(S.sub && S.sub.k === 'wifi' ? wf().hints() : S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
       : S.sub && S.sub.k === 'about' ? [['▲▼', t('move')], ['L1 R1', t('pkgJump')], ['B', t('back')]]
-      : S.sub && (S.sub.k === 'lite' || S.sub.k === 'energy') ? [['▲▼', t('move')], ['◀▶', t('adj').replace('◀ ▶ ', '')], ['B', t('back')]]
+      : S.sub && (S.sub.k === 'lite' || S.sub.k === 'energy' || (S.sub.k === 'gamesRow' && gamesRows()[S.sub.i] === 'adv')) ? [['▲▼', t('move')], ['◀▶', t('adj').replace('◀ ▶ ', '')], ['B', t('back')]]
       : S.sub ? [['▲▼', t('move')], ['A', t('sel')], ['B', t('back')]]
       : [['▲▼', t('move')], ...(adj ? [['◀▶', t('adj').replace('◀ ▶ ', '')]] : []), ...(act ? [['A', t('openf')]] : []), ['B', t('back')]]));
     status();
@@ -848,7 +870,7 @@
     if (k === 'vol') return `<h3>${t('vol')}</h3><div class="big">${P.vol}%</div>${bar(P.vol)}<p class="note">${t('adj')}</p>`;
     if (k === 'bri') return briPanel(-1);
     if (k === 'card') return cardPanel(-1);
-    if (k === 'gamesRow') return `<h3>${t('gamesRow')}</h3><div class="row act"><span>${t('refresh')}</span></div><p class="note">${t('open')}</p>`;
+    if (k === 'gamesRow') return gamesPanel(-1);
     if (k === 'system') return sysPanel();
     if (k === 'about') return Lume.about.preview(t, false);
     if (k === 'adv') return advPanel();
@@ -901,6 +923,7 @@
     if (k === 'wifi') return wf().panel(false);
     if (k === 'bt') return BT.panel(S.sub);
     if (k === 'about') return Lume.about.list(t, S.sub);
+    if (k === 'gamesRow') return gamesPanel(i);
     return sysPanel();
   }
   /* "Acertar a hora": fields in the order y, mo, d, h, mi (ISO-like, the same in every language); f = focused field, -1 = preview only.
@@ -970,8 +993,9 @@
       if (S.sub.k === 'settime') { timeKey(k); renderSettings(); return; }
       if (S.sub.k === 'about') { if (Lume.about.key(S.sub, k) === 'exit') S.sub = null; renderSettings(); return; }   // sdl3-runtime 7.1
       if (S.sub.k === 'wifi') { if (wf().key(k) === 'exit') { wf().leave(); S.sub = null; } renderSettings(); return; }
-      const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? cardActs() : S.sub.k === 'bri' ? [0] : S.sub.k === 'lite' ? TELA : S.sub.k === 'energy' ? energyRows() : null;
+      const list = S.sub.k === 'wifi' ? NETS : S.sub.k === 'bt' ? DEVS : S.sub.k === 'card' ? cardActs() : S.sub.k === 'bri' ? [0] : S.sub.k === 'lite' ? TELA : S.sub.k === 'energy' ? energyRows() : S.sub.k === 'gamesRow' ? gamesRows() : null;
       if (k === 'B') { S.sub = null; stopSys(); }
+      else if (S.sub.k === 'gamesRow' && (k === 'A' || k === 'L' || k === 'R')) { if (gamesAct(S.sub.i, k)) return; }   // 8.3: the switch asks first (its confirmation redraws)
       else if (S.sub.k === 'energy' && (k === 'A' || k === 'L' || k === 'R')) { energyAdjust(S.sub.i, k === 'L' ? -1 : 1); S.sub.i = Math.min(S.sub.i, energyRows().length - 1); }
       else if (S.sub.k === 'lite' && (k === 'A' || k === 'L' || k === 'R')) { telaToggle(S.sub.i); if (S.sub.i === 0) return; }   // 15.6
       else if (k === 'A' && S.sub.k === 'card') { if (S.sub.i === 1) expandNow(); else trimNow(); return; }   // 15.3, 15.10: each action asks first
@@ -986,7 +1010,7 @@
     if (k === 'U') S.si = (S.si + keys.length - 1) % keys.length;
     else if (k === 'D') S.si = (S.si + 1) % keys.length;
     else if (k === 'L') { adjust(keys[S.si], -1); return; }
-    else if (k === 'R' && (keys[S.si] === 'card' || keys[S.si] === 'lite' || keys[S.si] === 'energy')) S.sub = { k: keys[S.si], i: 0 };   // ▶ passes to the panel column, as in the list today
+    else if (k === 'R' && (keys[S.si] === 'card' || keys[S.si] === 'lite' || keys[S.si] === 'energy' || keys[S.si] === 'gamesRow')) S.sub = { k: keys[S.si], i: 0 };   // ▶ passes to the panel column, as in the list today
     else if (k === 'R' && keys[S.si] === 'settime') openTime();
     else if (k === 'R' && keys[S.si] === 'about') S.sub = { k: 'about', i: 0, top: 0 };
     else if (k === 'R') { adjust(keys[S.si], 1); return; }
@@ -996,7 +1020,7 @@
       else if (key === 'bt' || key === 'card' || key === 'bri' || key === 'lite' || key === 'energy') S.sub = { k: key, i: 0 };
       else if (key === 'settime') openTime();
       else if (key === 'about') S.sub = { k: 'about', i: 0, top: 0 };   // sdl3-runtime 7.1: Todos os pacotes
-      else if (key === 'gamesRow') { toast(t('refreshed')); return; }   // "Atualizar listas": a panel action that A runs
+      else if (key === 'gamesRow') S.sub = { k: key, i: 0 };   // 8.3: Atualizar listas, the RetroArch menu and Abrir o RetroArch
       else if (key === 'system') return;                  // sem submenu: as estatísticas já estão no painel
       else { adjust(key, 1); return; }
     }
@@ -1167,10 +1191,12 @@
     else if (n === 'edge') { BL.stick = true; P.bri = BR.R.level ? BR.R.level * 10 : 80; applyBri(); showEdge(); }
     else if (n === 'report') { P.bri = 80; applyBri(); reportFailure(3600000); }
     /* 8.1 · Modo avançado: panel off / on, the confirmations, the toasts (state not saved) */
-    else if (n === 'adv' || n === 'adv-on') { ADV.on = n === 'adv-on'; go('adv'); }
-    else if (n === 'adv-confirm') { ADV.on = false; go('adv'); advToggle(); }
-    else if (n === 'adv-confirm-off') { ADV.on = true; ADV.offAsks = true; go('adv'); advToggle(); }
-    else if (n === 'adv-toast-on' || n === 'adv-toast-off') { ADV.on = n === 'adv-toast-on'; go('adv'); toast(t(ADV.on ? 'advOnDone' : 'advOffDone'), 3600000); }
+    // 8.3: the full RetroArch menu inside Games (row 1); with it on, Abrir o RetroArch is row 2
+    else if (n === 'adv' || n === 'adv-on') { ADV.on = n === 'adv-on'; go('gamesRow', { i: 1 }); }
+    else if (n === 'adv-ra') { ADV.on = true; go('gamesRow', { i: 2 }); }
+    else if (n === 'adv-confirm') { ADV.on = false; go('gamesRow', { i: 1 }); advToggle(); }
+    else if (n === 'adv-confirm-off') { ADV.on = true; ADV.offAsks = true; go('gamesRow', { i: 1 }); advToggle(); }
+    else if (n === 'adv-toast-on' || n === 'adv-toast-off') { ADV.on = n === 'adv-toast-on'; go('gamesRow', { i: 1 }); toast(t(ADV.on ? 'advOnDone' : 'advOffDone'), 3600000); }
     /* 12.1 · save state slots of a sample game ("Jogo de exemplo", drawn pictures), over the Dock: no catalog game on screen */
     else if (/^slots-lista/.test(n || '')) {
       const SL = window.Lume.slots, c = CONSOLES[0], x = n.split('-').slice(2).join('-');
