@@ -92,6 +92,9 @@ menu do sistema da `device-fixes` já mesclado.
 | 17.2 | — | — | AG | opus (a aprovar) | 3 | |
 | 17.3 | 17.1, 17.2 | — | AG | opus (a aprovar) | 4 | |
 | 17.4 | 17.3, `distro-upgrade` 4.2 | CPU, GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
+| 18.1 | — | USUARIO | AG+PR | opus (a aprovar) | 3 | |
+| 18.2 | 18.1 | — | AG | opus (a aprovar) | 4 | |
+| 18.3 | 18.2, `distro-upgrade` 4.2 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -341,6 +344,14 @@ O desenho está na D11 da `sdl3-runtime` (copiada para a D13 do design desta cha
   Verificação: testes de unidade com arquivos falsos (os campos lidos, o arquivo ausente que vira "—", o banco do `apk` grande lido em tempo curto), e o teste do build que confere o arquivo da base.
 - [ ] 17.3 A tela no `lume-ui` (já no SDL3), como no protótipo aprovado: o `SetRow::About` ao lado do `System`, e a lista rolável de pacotes com a régua do protótipo. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas, e um teste de que nada do Sobre é lido antes de a tela abrir.
 - [ ] 17.4 Build e `push` nos dois consoles, sobre a imagem da `distro-upgrade`, e a prova com o usuário: as versões batem com o manifesto do build e com o slot `glibc`, a lista rola, e o tempo até o launcher não muda (mediana de 5 boots contra a imagem sem o Sobre). Verificação: a nota nesta tarefa e a P-92 movida para "Concluídas".
+
+## 18. Suspender sozinho no launcher sem uso (pedido do usuário, 2026-12-18)
+
+Hoje, depois de `idle_after` (120 s de fábrica, `power.conf`) sem nenhum botão, o `lume-ui` entra no estado ocioso: o brilho cai para 10% sem ser gravado e o `lume-power` recebe `idle`. O console nunca suspende sozinho. O pedido: com o launcher parado mais um tempo, o console suspende, como no toque do botão de ligar.
+
+- [ ] 18.1 Protótipo (`docs/lume-launcher/prototipo/`): na tela Energia das Configurações, a linha "Suspender sem uso" (en "Suspend when idle", es "Suspender sin uso") com os valores Desligado, 5, 10 e 15 min (o padrão de fábrica a decidir com o usuário no protótipo), contada a partir do estado ocioso; textos en/pt/es nos 4 temas. Verificação: a régua a 640x480 sem corte, e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+- [ ] 18.2 `lume-ui`: no estado ocioso do launcher, passado o tempo da 18.1 sem nenhum botão, pedir a suspensão pelo mesmo caminho do toque no botão de ligar (o `lume-sleep`), com o valor no `settings.toml` do cartão. Não suspende: com o valor Desligado; fora do launcher (jogo aberto, menu do jogo); com uma tarefa demorada na tela (`fsck`, `trim`, `index`, `push`, `migrate`); com o cabo do PC ligado na OTG e o gadget configurado (o `push` e o `lume dev` caem se o console dormir, visto em 2026-12-18 no R36S). Qualquer botão antes do tempo volta ao normal, como hoje. Evento `sleep OK idle suspend after <n> s` no `events.log`. Verificação: testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto) com relógio falso (suspende no tempo; botão antes zera; Desligado nunca; jogo aberto, tarefa na tela e cabo do PC não suspendem), e nenhum processo nem leitura nova no boot (P-58).
+- [ ] 18.3 Prova nos dois consoles, com o usuário (na imagem nova da `distro-upgrade`): o launcher parado suspende no tempo escolhido e acorda pelo botão de ligar com o cartão só leitura na suspensão (sem `sleep FAIL card:`); com o cabo do PC ligado ele não suspende; um jogo aberto não suspende. Verificação: os eventos e o resultado anotados nesta tarefa.
 
 ## 4. Build e provas nos consoles
 
