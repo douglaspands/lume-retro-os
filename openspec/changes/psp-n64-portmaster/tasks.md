@@ -155,6 +155,11 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
       - **`port-run`:** exporta `LUME_CURSOR_IDLE_MS=3000`, mantendo o valor que já vier no ambiente; o `lume-glibc` passa a variável adiante.
       - **testes:** novos no `test_glibc_base.py` e no `test_ports_control.py`; os 98 passam.
       - **falta:** o build da base arm64 (e da armhf, para manter as duas iguais), o `push` e a prova no R36S.
+    - **Prova no R36S (2026-12-18, build `20261218-100415`, slot `glibc-e896e389aeed`, boot 25):**
+      - **ambiente:** o port 1 recebeu `LUME_CURSOR_IDLE_MS=3000` (visto no `/proc/<pid>/environ`).
+      - **sem movimento:** com o port aberto, o `plane-1` (o plano de cursor) ficou sem `crtc` e sem buffer: a seta não aparece.
+      - **com movimento:** 5 eventos `REL_X` gravados no aparelho "Lume gptokeyb" fizeram a seta aparecer (`fb=47`, do próprio port). 4 s depois, o plano voltou a ficar vazio.
+      - **falta:** a conferência do usuário na tela, e a base armhf com o patch, para as duas ficarem iguais. No GA36 a seta já não aparecia, porque ele não tem plano de cursor.
 
     O conserto não pode tirar o mouse de um port que precisa dele.
   - **Verificação:**
