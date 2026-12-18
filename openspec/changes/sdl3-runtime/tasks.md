@@ -241,7 +241,7 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
 
 ## 5. Base glibc no SDL3, nos dois consoles (o `gcompat` foi recusado)
 
-- [ ] 5.1 No `glibc_base.py` (design D8), mais a troca da base para o Debian 13 (trixie, glibc 2.41), decidida pelo usuário em 2026-12-17: o snapshot logo depois do 13.8, os nomes dos pacotes conferidos no índice do trixie para armhf e arm64 (os `*t64` do armhf) e as dependências de build da Mesa e do SDL3 no trixie:
+- [x] 5.1 No `glibc_base.py` (design D8), mais a troca da base para o Debian 13 (trixie, glibc 2.41), decidida pelo usuário em 2026-12-17: o snapshot logo depois do 13.8, os nomes dos pacotes conferidos no índice do trixie para armhf e arm64 (os `*t64` do armhf) e as dependências de build da Mesa e do SDL3 no trixie:
   - o SDL3 3.4.10 e o `sdl2-compat` 2.32.68, de tarballs com SHA512 fixo;
   - as opções do SDL3 conferidas no `CMakeLists.txt` do 3.4.10;
   - `libsdl3.*` no `FORBIDDEN_PACKAGE_PATTERNS`;
@@ -249,6 +249,13 @@ Grupo inteiro **não se aplica**: o usuário decidiu em 2026-12-17 que os jogos 
   - o teste de versão contra o índice do Alpine.
 
   O `test_lume_glibc.sh` confere a `libSDL3.so.0` no `ld.so.cache`. Verificação: `test_glibc_base.py` passando, com os testes novos.
+  - 2026-12-17 (commit bf6da1c, merge na branch):
+    - **base:** Debian 13.8, snapshot `20261122T000000Z`, `debian:trixie-slim`. Os nomes t64 (`libasound2t64`, `libglib2.0-0t64`) valem nas duas arquiteturas; o fecho dá 22 pacotes no armhf e 23 no arm64, nenhum proibido.
+    - **SDL:** o SDL3 3.4.10 e o `sdl2-compat` 2.32.68, com os SHA512 iguais aos dos APKBUILDs do Alpine 3.24. Todas as opções foram conferidas no `CMakeLists.txt`; o `SDL_ROCKCHIP`, o `SDL_OPENVR` e o `SDL_LIBURING` ficam desligados, e o `SDL2COMPAT_X11=OFF` é obrigatório.
+    - **seleção:** `lume build-glibc --arch <a>` faz o SDL3, e `--sdl sdl2` faz o SDL2 de antes, para o A/B. O manifesto ganhou a linha `sdl=`.
+    - **checagens:** `libsdl3.*` entre os proibidos, a `libSDL3.so.0` e a `libSDL2-2.0.so.0` exigidas no `ld.so.cache`, e as versões comparadas com o índice do Alpine.
+    - **testes:** `test_glibc_base.py` com 75 passando; o `test_lume_glibc.sh` com `FAILS=0`.
+    - **efeito colateral:** o `gpu_shaderdb.py` também passa ao snapshot 13.8, e os testes dele passam.
 - [ ] 5.2 Build da base SDL3 das duas arquiteturas (armv7 e aarch64), com o `lume-glibc` da 5.4. Verificação: o manifesto com as duas versões e a checagem de programas e bibliotecas proibidas passando.
 - [ ] 5.3 A/B da base em cada console (base de hoje: Debian 12 com SDL2; base nova: Debian 13 com SDL3; no GA36, conferir o risco do `time_t` dos pacotes `*t64` com o port de prova): `push` do slot com SDL2 e do slot com SDL3, na ordem A, B, A, B, com os ports de prova e a conferência do usuário. No empate, fica o SDL3. Verificação: a tabela "base SDL2 × base SDL3" no `docs/tuning/<console>.md` e a base decidida no `SLOTS`.
 - [x] 5.4 Tirar o desvio de teste do `gcompat` (3.1):
