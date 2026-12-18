@@ -224,7 +224,10 @@ def test_cross_file():
     assert "c = 'arm-linux-gnueabihf-gcc'" in text
     assert "cpu_family = 'arm'" in text
     assert "/usr/lib/arm-linux-gnueabihf/pkgconfig" in text
+    # Mesa 26.1 needs nm; trixie-slim has only the cross binutils
+    assert "nm = 'arm-linux-gnueabihf-nm'" in text
     assert "cpu_family = 'aarch64'" in gb.cross_file(gb.ARCHES["arm64"])
+    assert "nm = 'aarch64-linux-gnu-nm'" in gb.cross_file(gb.ARCHES["arm64"])
 
 
 # --- SDL2 ------------------------------------------------------------------------------------

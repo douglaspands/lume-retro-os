@@ -492,6 +492,9 @@ def cross_file(arch: Arch) -> str:
         f"cpp = '{t}-g++'\n"
         f"ar = '{t}-ar'\n"
         f"strip = '{t}-strip'\n"
+        # Mesa 26.1 calls find_program('nm') for the host; trixie-slim has no native
+        # binutils (bookworm's image pulled them in), and the target's nm is the right one
+        f"nm = '{t}-nm'\n"
         "pkg-config = 'pkg-config'\n"
         "\n"
         "[properties]\n"
