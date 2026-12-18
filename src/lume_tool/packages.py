@@ -54,10 +54,38 @@ def is_test_only(apkbuild: Path) -> bool:
     return frag._assignment(apkbuild.read_text(), TEST_ONLY_KEY) == "1"
 
 
+# Local aports an image build needs although no image list installs them: the initramfs
+# built into the console kernels takes its programs from them (fragment_build.STAGE1_FRAGMENTS)
+BUILD_INPUT_APORTS = ("lume-initramfs-static", "lume-bootsel")
+
+
 def image_aports(target: Target) -> list[str]:
-    """The local aports of `target` that an image build compiles: all but the test ones."""
-    return [n for n in local_aports(target)
-            if not is_test_only(REPO_ROOT / "aports" / n / "APKBUILD")]
+    """The local aports of `target` that an image build compiles, in local_aports order:
+    the ones whose packages the image lists install (rootfs/packages.txt and the board's
+    hw-packages.txt), the build inputs of BUILD_INPUT_APORTS, and every local aport those
+    need at run or build time. Test aports never; the A/B variants no list installs (the
+    other _lume, -lto-lume builds of a core) only by `lume pkg` (distro-upgrade 4.2)."""
+    from lume_tool import fragments as frag
+    from lume_tool import pkglists
+
+    names = [n for n in local_aports(target)
+             if not is_test_only(REPO_ROOT / "aports" / n / "APKBUILD")]
+    texts = {n: (REPO_ROOT / "aports" / n / "APKBUILD").read_text() for n in names}
+    owner: dict[str, str] = {}
+    for n, text in texts.items():
+        for p in frag.apkbuild_packages(text) or [n]:
+            owner.setdefault(p, n)
+    todo = [owner[p] for p in pkglists.all_packages(target) if p in owner]
+    todo += [n for n in BUILD_INPUT_APORTS if n in texts]
+    needed: set[str] = set()
+    while todo:
+        n = todo.pop()
+        if n in needed:
+            continue
+        needed.add(n)
+        todo += [owner[d] for d in frag.runtime_deps(texts[n]) + frag.build_deps(texts[n])
+                 if d in owner]
+    return [n for n in names if n in needed]
 
 
 def keys_dir() -> Path:
