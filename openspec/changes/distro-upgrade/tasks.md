@@ -98,7 +98,8 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 
   Nota (2026-12-18): sha256 `0b4e36af…34ae` pelo `sha256sums.asc` do kernel.org, conferida no tarball (assinatura PGP não verificada: chave fora do chaveiro). Série: 10 aplicam iguais, 17 com deslocamento, 6 com fuzz (0007, 0008, 0010, 0013, 0026, 0036), 0 incorporados, 3 conflitam (0005 no `panel/Makefile`, por causa do `FOCALTECH_OTA7290B`; 0032 e 0033 só por dependerem do 0005). Para a 2.2: o build aplica com `git apply`, que não aceita fuzz, então os 6 com fuzz também precisam do contexto regravado; o 0036 usa `drm_atomic_state`, renomeado no 7.3, e precisa ser refeito. Tabela em `docs/referencia/distro-upgrade/kernel-patches.md`. Testes do kernel passando; o `test_version` deixou de preparar a árvore do kernel no `.cache` real (antes da correção ele apagou a árvore `linux-6.18.62`, que se refaz do tarball).
 - [ ] 2.2 A série refeita e as configurações:
-  - **série:** os patches que conflitam são refeitos, com o mesmo número e título e o que mudou no corpo; os incorporados saem; os de diagnóstico (0012 a 0017 e 0021) ficam ou saem com a aprovação do usuário;
+  - **série:** os patches que conflitam são refeitos, com o mesmo número e título e o que mudou no corpo; os incorporados saem; os de diagnóstico seguem a divisão aprovada pelo usuário em 2026-12-18: saem o 0015, o 0016, o 0017 e o 0021; do 0012 e do 0013 sai só o log, e a parte funcional (o FIFO de leitura do DSI no 0012, a tabela do PX30S no 0013) fica num patch próprio; o 0014 (taxa de lane, a tela cinza do R36S) fica;
+  - **contexto:** os 6 patches com fuzz (0007, 0008, 0010, 0013, 0026, 0036) têm o contexto regravado, porque o build aplica com `git apply`; o 0036 é refeito para o `drm_atomic_commit` do 7.3;
   - **configuração:** a de cada console passa pelo `olddefconfig`, com as opções novas anotadas na tabela (memória, tamanho do `zImage`/`Image`, boot);
   - **variantes:** as variantes de experimento de `kernel/variants/` são conferidas contra o 7.3.9; as de preempção `none` e `voluntary` do R36S (`10-preempt-voluntary`, `11-preempt-none`) saem ou mudam, porque o arm64 do 7.x só tem `full` e `lazy` (levantamento K-20; aprovado pelo usuário, 2026-12-18).
 
@@ -121,7 +122,7 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 
   Verificação: o `test_aports.py` passando, o pacote compilado nas duas arquiteturas e a tabela atualizada.
 - [ ] 3.2 SDL3 3.4.20 e sdl2-compat 2.32.74 na base glibc dos ports (design D3):
-  - **versões e somas:** as dos APKBUILDs do Alpine 3.25;
+  - **versões e somas:** as dos APKBUILDs do Alpine 3.25 (o SDL3 e o `sdl2-compat` da base glibc seguem sempre os do Alpine estável, como os da imagem; confirmado pelo usuário em 2026-12-18);
   - **patch:** o `rootfs/glibc/patches/sdl3/0001-hide-the-cursor-of-an-idle-mouse.patch` é refeito se não aplicar, com a sha256 nova no `glibc_base.py`;
   - **opções:** as do cmake conferidas no `CMakeLists.txt` do 3.4.20, pela regra do `SDL3_PLAIN_VARIABLES`.
 
