@@ -30,9 +30,6 @@ refuses before running anything when the cable has the other one (build-speed 3.
   or overwriting, SHA256 checked, game lists merged; counts per system only
   (lume_tool.roms_push, game-experience-tuning D10).
 
-- `gcompat push|on|off|status`: TEMPORARY (sdl3-runtime D6, removed in task 4.2): the files
-  of the gcompat test detour of lume-glibc and its flag (lume_tool.gcompat_detour).
-
 - `run <script>`: run a device test script (lume_tool.dev_run, lume_tool.scripts): one line
   `passo <n> <name>: ok|FALHOU (<reason>)` per step, stops at the first failure, refuses a
   console the script does not list before any button, reads events.log only from the start
@@ -745,14 +742,6 @@ def main_dev(args) -> int:
             from lume_tool.dev_watch import cmd_watch
 
             return cmd_watch(args.fragment, args.host)
-        if args.dev_command == "gcompat":   # TEMPORARY: sdl3-runtime D6, until task 4.2
-            from lume_tool import gcompat_detour as gd
-
-            try:
-                return gd.cmd_gcompat(console_name, args.action,
-                                      gd._ssh_send(lambda cmd: ssh_argv(host, cmd)))
-            except gd.GcompatError as e:
-                raise DevError(str(e)) from None
     except PushError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
