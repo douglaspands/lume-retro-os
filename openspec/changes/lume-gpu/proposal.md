@@ -1,5 +1,11 @@
 # Proposal: lume-gpu
 
+> **Escopo desde 2026-12-19 (decisão do usuário): só a GPU.** O driver (Mesa, `lima`, `panfrost`
+> e PanVK), o compilador de shader, o cache de shaders e a conformidade. Um emulador só roda aqui
+> para validar o driver. A frente de CPU e sistema descrita abaixo fica como registro do que já
+> foi feito; o que faltava dela foi para a `psp-n64-portmaster` (grupos 9 e 10) e a
+> `battery-tracking` (8.1).
+
 ## Why
 
 O usuário comparou o Lume com o sistema original de cada console e o original ganhou: no R36S, o

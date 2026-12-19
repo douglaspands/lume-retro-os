@@ -33,7 +33,8 @@ madrugada).
 | 7.3 | 7.1 | R36S, GA36, USUARIO | PR | — | 9 |
 | 7.4 | 7.1 | R36S, GA36, USUARIO | PR | — | 9 |
 | 7.5 | 2.3, 3.2 | — | PR | — | 8 |
-| 5.1 | 4.1, 6.9, 6.12, 7.1, 7.2, 7.3, 7.4, 7.5 | — | PR | — | 10 |
+| 8.1 | 2.3, 3.2 | R36S, GA36, USUARIO | PR | — | 9 |
+| 5.1 | 4.1, 6.9, 6.12, 7.1, 7.2, 7.3, 7.4, 7.5, 8.1 | — | PR | — | 10 |
 
 Modelos: a princípio tudo pela sessão principal. Onda de subagentes aprovada pelo usuário em
 2026-12-14, cada um na sua worktree (`out/worktrees/<nó>`), enquanto o R36S descarregava:
@@ -130,6 +131,10 @@ Pedido do usuário (2026-12-14): todos os testes de bateria nesta change. Os ite
 - [ ] 7.3 Carregador fraco com a bateria vazia (P-129 c): no USB do PC, o console desliga para carregar; se o PMIC religar sozinho, o ciclo é curto (só o initramfs) e termina quando a bateria passa de 3,50 V. Verificação: os boots curtos e o fim do ciclo anotados.
 - [ ] 7.4 O PMIC religa sozinho? (P-129 e, P-122): quando o RK817 e o AXP223 ligam sem o botão (carregador presente, tensão que volta depois do corte); se houver registrador seguro para isso, o "ligar com o carregador" desligado. **Nenhuma escrita em registrador de carga do RK817 sem o OK do usuário (o bit 7 do 0xE4 desligou o R36S, 6.1).** Verificação: o comportamento de cada console anotado, e a P-122 fechada ou com a causa.
 - [ ] 7.5 A resistência interna (P-129 f): o `ir_mohm=110` contra a queda real de tensão por corrente de cada console, pelas descargas da 2.1 e da 3.2. Verificação: o valor medido de cada console anotado; se diferir além do ruído, o perfil do console corrigido.
+
+## 8. Núcleos ociosos (movida da `lume-gpu` 5.17 em 2026-12-19, porque só daria energia)
+
+- [ ] 8.1 Desligar os núcleos que o jogo não usa (hotplug), por um campo novo dos perfis do `lume-powerctl`, aplicado ao entrar no jogo e desfeito ao sair. Já medido na `lume-gpu` 5.17: a folga térmica não falta em nenhum console; no R36S os núcleos parados já dormem sozinhos no estado mais fundo; no GA36 não há cpuidle, e só o hotplug serve. Só entra com um A/B de energia na bateria que mostre ganho. Verificação: testes do `lume-powerctl` (aplica, desfaz, perfil sem o campo igual a antes); no aparelho, os núcleos voltam ao sair do jogo, e a corrente média com e sem, na bateria.
 
 ## 5. Fechamento
 

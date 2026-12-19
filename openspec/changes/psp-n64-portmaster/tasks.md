@@ -46,6 +46,10 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 3.7 | — | GA36, R36S, USUARIO | PR | — | 20 |
 | 9.1 | — | CPU, ARCH:armv7, GA36 | PR | — | 21 |
 | 9.2 | 9.1 | CPU, ARCH:aarch64, R36S | PR | — | 22 |
+| 10.1 | — | CPU, ARCH:armv7, GA36 | PR | — | 25 |
+| 10.2 | — | GA36 | PR | — | 23 |
+| 10.3 | 9.1, 9.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 24 |
+| 10.4 | — | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 23 |
 
 Grupo 5 (pedido do usuário, 2026-12-16): os testes que saíram da avaliação dos marcos do PPSSPP (abaixo, na seção 5). Os três nós são do agente principal, sem subagentes; a 5.2 só começa se a 5.1 mostrar ganho ou se o usuário pedir.
 
@@ -316,6 +320,15 @@ O N64 é limitado pela CPU nos dois consoles. O PGO compila o core guiado por um
 
 - [ ] 9.1 GA36: `lume pkg ga36 libretro-parallel-n64-pgogen-lume`, o treino com 60 s por jogo, o perfil empacotado em `aports/_pgo`, o build `-pgo-lume` e o A/B (A,B,A) contra o `parallel_n64_lume` nos jogos #1, #3 e #4. Entra na imagem só com ganho acima do ruído, o #3 incluído, e com a imagem do jogo igual. Verificação: o `test_aports.py` e o `test_cores_lume.py` (perfil fixado por hash), as linhas em `docs/tuning/ga36.md` e a decisão.
 - [ ] 9.2 R36S: o mesmo, com o perfil e o build do aarch64. Verificação: a mesma, em `docs/tuning/r36s.md`.
+
+## 10. Desempenho dos emuladores (movido da `lume-gpu` em 2026-12-19, pedido do usuário)
+
+A `lume-gpu` ficou só com a GPU, e as otimizações de emulador, CPU e sistema que estavam abertas nela vieram para cá. O portão é o mesmo, da spec `system-performance` da `lume-gpu`: entra só com ganho acima do ruído, com a energia registrada (não bloqueia). As medições já feitas ficam nas tarefas de origem, citadas em cada item.
+
+- [ ] 10.1 (era a `lume-gpu` 5.9; P-131) Emulação em várias threads no arcade, conferida pelo replay de entrada do `lume-evrec` (mesmo resultado com e sem threads). Alvo: o jogo de arcade que fica a ~80% no GA36. As threads do PPSSPP já foram medidas e não ganharam (`lume-gpu` 5.15). Verificação: testes de unidade da opção e o replay sem diferença.
+- [ ] 10.2 (era a `lume-gpu` 5.13; P-93) Ritmo de quadros e latência por sistema, nas classes com gargalo `sync`: hoje, só o PS1 do GA36 (~50 dos ~55 quadros do painel). Testar o hard GPU sync, o frame delay automático, o vídeo em thread, um resampler de áudio mais leve que o `sinc` e a latência de áudio; entra no `lume-retroarch-cfg`, por sistema, só o que passar. Verificação: testes do `lume-retroarch-cfg` (chaves por sistema) e, com e sem, os quadros perdidos e o percentil 99 do tempo de quadro.
+- [ ] 10.3 (era a `lume-gpu` 5.16) CPU e GPU emuladas em threads separadas no N64, como o modo de dois núcleos do Dolphin: só onde o upstream já tem o caminho ou um patch `_lume` pequeno o abre. Depois do PGO (9.1 e 9.2), que tem menos risco. Verificação: `test_aports.py` (patch numerado, sufixo `_lume`), replay do `lume-evrec` sem diferença de imagem e som, e o A/B.
+- [ ] 10.4 (era a `lume-gpu` 5.10) A/B do que já tem código e ainda não foi medido: a afinidade e o `uclamp` dos perfis (`lume-gpu` 5.4), as variantes de kernel (`lume-gpu` 5.5: preempção, `HZ`, zram, mitigações) e a carga de fundo (`logd` ligado e desligado). Verificação: o resultado e a decisão de cada item em `docs/tuning/<console>.md`.
 
 ## Workflow follow-up
 
