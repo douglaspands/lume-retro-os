@@ -210,8 +210,13 @@ Como funciona (para quem programa; `aports/lume-input/input.c`, regra em
   outros botões não acordam o console, e o que for apertado com ele suspenso é descartado.
 - **Segurar** o botão por 2 s desliga, pelo mesmo caminho do item Desligar (grava o pendente
   antes). Segurar por vários segundos continua desligando à força pelo hardware, como reserva.
-- O item **Suspender** do [menu do sistema](#menu-do-sistema-pelo-fn) (toque no Fn) faz o mesmo
-  que o toque, sem confirmação.
+- **Sozinho, com o launcher parado** (launcher-adjustments 18): depois de 120 s sem botão a tela
+  escurece e, passados mais 5 min, o console suspende como no toque. Em Configurações → Energia,
+  "Suspender sem uso" liga e desliga, e "Suspender depois de" escolhe 5, 10, 15 ou 30 min
+  (`idle_suspend` e `idle_suspend_min` do `settings.toml`). Nunca suspende com um jogo aberto; com
+  o cabo do PC ligado ou uma tarefa demorada na tela, olha de novo a cada minuto. O `events.log`
+  registra `sleep OK idle suspend after <s>` (segundos desde o último botão). Com `idle after=0`
+  no `power.conf` não há tela escurecida, e o console também não suspende sozinho.
 - Antes de suspender, o que estava pendente de gravação vai para o cartão (`sync`): acabar a
   bateria com o console suspenso não perde o save.
 - Se o cartão sair do console suspenso e iniciar no outro console, ao voltar e acordar o
@@ -232,7 +237,7 @@ pedido) e `lume/lume-core/src/input.rs` (o socket); `aports/lume-input/input.c` 
                                       lume-input -> clientes power_tap
  botão segurado 2 s                   lume-input -> pedido   /run/lume/sleep/poweroff
                                       lume-input -> clientes power_hold
- item Suspender                       lume-ui    -> pedido   /run/lume/sleep/suspend
+ launcher parado ("sem uso")          lume-ui    -> pedido   /run/lume/sleep/suspend
 
  lume-sleep (inotifyd)                grava phase    "suspend <seq>"
  lume-input repassa                   socket         "suspend <seq>"
@@ -278,7 +283,7 @@ sem ela não há serviço, e o toque só deixa uma linha no log do `lume-input`)
 
 | Arquivo | Quem grava | Conteúdo |
 |---|---|---|
-| `suspend` | `lume-input` (toque), `lume-ui` (item Suspender) | vazio: o pedido. Criado com `O_EXCL`: se já existe, o pedido está pendente e nada novo é feito |
+| `suspend` | `lume-input` (toque), `lume-ui` (launcher sem uso) | vazio: o pedido. Criado com `O_EXCL`: se já existe, o pedido está pendente e nada novo é feito |
 | `poweroff` | `lume-input` (segurado 2 s) | vazio: o pedido |
 | `phase` | `lume-sleep` (root, por `rename`) | `suspend <seq>` ou `resume <seq>`: o aviso ao `lume-input`, que observa a pasta |
 | `clients` | `lume-input` (root, por `rename`) | `suspend <seq> ok <n>/<n>` ou `suspend <seq> timeout <a>/<n>` |

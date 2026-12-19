@@ -8,7 +8,7 @@
 //!                                           lume-input  -> clients       power_tap
 //!  power button held 2 s                    lume-input  -> request file  <dir>/poweroff
 //!                                           lume-input  -> clients       power_hold
-//!  Suspend item of the launcher             lume-ui     -> request file  <dir>/suspend
+//!  launcher idle for "Suspend after"        lume-ui     -> request file  <dir>/suspend
 //!
 //!  lume-sleep (inotifyd on <dir>)           <dir>/phase    "suspend <seq>"
 //!  lume-input relays to its clients         socket         "suspend <seq>"
@@ -115,7 +115,7 @@ pub fn parse_suspend_ok(msg: &str) -> Option<u32> {
 /// A request to lume-sleep: an empty file named after the verb, created in [`dir`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
-    /// lume-input on `power_tap`; lume-ui on its Suspend item.
+    /// lume-input on `power_tap`; lume-ui when the launcher stays idle (18.2).
     Suspend,
     /// lume-input on `power_hold`: the session shuts down (the path of the Power off item).
     Poweroff,
@@ -497,6 +497,9 @@ pub enum Event {
     StepFailed(Step, String),
     /// `OK poweroff: power button held`.
     Poweroff,
+    /// `OK idle suspend after <s>`: the launcher asks for the suspension, idle for `s` seconds
+    /// since the last button (launcher-adjustments 18.2). Written by lume-ui, before `suspend`.
+    IdleSuspend(u64),
     /// `FAIL refused request: <name>`.
     Refused(String),
     /// `OK test wake armed <s>`: RTC alarm armed for one automated test suspension.
@@ -507,7 +510,7 @@ pub enum Event {
 
 impl Event {
     pub fn ok(&self) -> bool {
-        matches!(self, Event::Suspend(_) | Event::Resume(_) | Event::Poweroff | Event::TestWake(_))
+        matches!(self, Event::Suspend(_) | Event::Resume(_) | Event::Poweroff | Event::IdleSuspend(_) | Event::TestWake(_))
     }
 
     pub fn detail(&self) -> String {
@@ -517,6 +520,7 @@ impl Event {
             Event::SuspendFailed(m, why) => format!("suspend {}: {}", m.as_str(), one_line(why)),
             Event::StepFailed(step, why) => format!("{}: {}", step.as_str(), one_line(why)),
             Event::Poweroff => "poweroff: power button held".into(),
+            Event::IdleSuspend(s) => format!("idle suspend after {s}"),
             Event::Refused(name) => format!("refused request: {}", sanitize(name)),
             Event::TestWake(s) => format!("test wake armed {s}"),
             Event::TestWakeFailed(why) => format!("test wake: {}", one_line(why)),
@@ -537,6 +541,8 @@ impl Event {
             }
         } else if let Some(s) = detail.strip_prefix("resume after ") {
             Event::Resume(s.parse().ok()?)
+        } else if let Some(s) = detail.strip_prefix("idle suspend after ") {
+            Event::IdleSuspend(s.parse().ok()?)
         } else if let Some(s) = detail.strip_prefix("test wake armed ") {
             Event::TestWake(s.parse::<u64>().ok().filter(|&n| n > 0)?)
         } else if let Some(why) = detail.strip_prefix("test wake: ") {
@@ -757,6 +763,7 @@ mod tests {
             Event::StepFailed(Step::Usb, "UDC not rebound".into()),
             Event::StepFailed(Step::Clients, "0/1 answered within 2s".into()),
             Event::Poweroff,
+            Event::IdleSuspend(420),
             Event::Refused("reboot".into()),
             Event::TestWake(5),
             Event::TestWakeFailed("owner 1000 is not 0, ignored".into()),

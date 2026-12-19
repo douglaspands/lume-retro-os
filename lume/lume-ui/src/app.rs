@@ -357,6 +357,8 @@ impl Energy {
         if self.oc_point {
             v.push(EnergyLine::Overclock);
         }
+        // the launcher's own two (18.1), always there; the time without effect while it is off
+        v.extend([EnergyLine::IdleSuspend, EnergyLine::SuspendAfter]);
         v
     }
 
@@ -380,6 +382,10 @@ pub enum EnergyLine {
     Level,
     Critical,
     Overclock,
+    /// "Suspend when idle" and "Suspend after" (launcher-adjustments 18.1): in the launcher's
+    /// `settings.toml`, not in `power.conf`
+    IdleSuspend,
+    SuspendAfter,
 }
 
 /// What a menu sheet shows on its left (10.9).
@@ -653,6 +659,11 @@ pub struct App<S: SystemAdapter> {
     pub idle: bool,
     /// the user's brightness (percent) while dimmed, put back on waking; never saved
     idle_user: Option<u8>,
+    /// when the idle launcher asks for the suspension (launcher-adjustments 18.2); None: awake,
+    /// "Suspend when idle" off, or already asked in this idle state
+    pub suspend_at: Option<Instant>,
+    /// the request folder of lume-sleep (/run/lume/sleep)
+    pub sleep_dir: PathBuf,
     /// the low-battery level (percent), the service's `battery warn=`
     pub warn_level: u8,
     /// the warning already shown in this discharge
@@ -686,6 +697,8 @@ pub fn idle_config(state: &std::path::Path, conf: &std::path::Path) -> (u32, u8)
 
 /// The idle state's backlight: 10% of the panel, or the user's level when it is lower.
 const IDLE_BRIGHTNESS: u8 = 10;
+/// How long the idle launcher waits to look again when something held the suspension (18.2).
+pub const SUSPEND_RETRY: Duration = Duration::from_secs(60);
 /// the low-battery warning stays this long
 const WARN_TOAST: Duration = Duration::from_secs(4);
 
@@ -789,6 +802,8 @@ impl<S: SystemAdapter> App<S> {
             last_input: Instant::now(),
             idle: false,
             idle_user: None,
+            suspend_at: None,
+            sleep_dir: lume_core::sleep::dir(),
             warn_level: 10,
             warned: false,
             power_fifo: lume_core::power::fifo_path(),
@@ -1000,6 +1015,9 @@ impl<S: SystemAdapter> App<S> {
                 let was = std::mem::replace(&mut self.sleeping, false);
                 if was {
                     self.last_input = now; // the idle timer starts from the wake
+                    // asleep from the idle state (18.2, or the power button on a dimmed screen):
+                    // the waking press brings the light back too
+                    self.wake();
                 }
                 was
             }
@@ -1038,6 +1056,9 @@ impl<S: SystemAdapter> App<S> {
                 let mut redraw = false;
                 if !self.idle && self.idle_wait().is_some_and(|d| d.is_zero()) {
                     self.enter_idle();
+                }
+                if self.suspend_wait().is_some_and(|d| d.is_zero()) {
+                    self.idle_suspend(now);
                 }
                 if self.toast.as_ref().is_some_and(|(_, t)| now >= *t) {
                     self.toast = None;
@@ -1365,7 +1386,15 @@ impl<S: SystemAdapter> App<S> {
                     self.energy.overclock = on;
                 }
             }
-            None => {}
+            Some(EnergyLine::IdleSuspend) => {
+                self.settings.idle_suspend = !self.settings.idle_suspend;
+                self.save_settings();
+            }
+            Some(EnergyLine::SuspendAfter) if self.settings.idle_suspend => {
+                self.settings.idle_suspend_min = self.settings.suspend_after_step(dir);
+                self.save_settings();
+            }
+            Some(EnergyLine::SuspendAfter) | None => {}
         }
         // the focus stays on its line when "Stop charging at" comes or goes
         if let Some(line) = e.lines().get(pf) {
@@ -1506,6 +1535,33 @@ impl<S: SystemAdapter> App<S> {
             self.sys.set_brightness(user.min(IDLE_BRIGHTNESS));
         }
         let _ = lume_core::power::send_to(&self.power_fifo, &lume_core::power::Message::Idle);
+        self.suspend_at = self.settings.idle_suspend.then(|| Instant::now() + Duration::from_secs(self.settings.suspend_after() as u64 * 60));
+    }
+
+    /// How long until the idle launcher asks for the suspension (18.2), None when it will not:
+    /// one more timeout of the main loop's wait, as [`App::idle_wait`].
+    pub fn suspend_wait(&self) -> Option<Duration> {
+        let at = self.suspend_at.filter(|_| self.idle && !self.sleeping)?;
+        Some(at.saturating_duration_since(Instant::now()))
+    }
+
+    /// "Suspend after" is over with no button: the same request as the power button's tap. Not
+    /// with a PC on the cable (`lume push` and `lume dev` would lose the console) nor with a long
+    /// task on the screen: it looks again a minute later. A game never gets here, the launcher is
+    /// not running then.
+    fn idle_suspend(&mut self, now: Instant) {
+        if self.busy() || self.leaving.is_some() || self.sys.pc_connected() {
+            self.suspend_at = Some(now + SUSPEND_RETRY);
+            return;
+        }
+        self.suspend_at = None;
+        match lume_core::sleep::request_in(&self.sleep_dir, lume_core::sleep::Request::Suspend) {
+            Ok(_) => {
+                let e = lume_core::sleep::Event::IdleSuspend(now.duration_since(self.last_input).as_secs());
+                lume_core::events::append("sleep", e.ok(), &e.detail());
+            }
+            Err(e) => lume_core::log::line("lume-ui", &format!("idle suspend not asked: {e}")),
+        }
     }
 
     /// A button (or a volume or brightness key) pressed: restarts the idle timer. From the idle
@@ -1513,6 +1569,7 @@ impl<S: SystemAdapter> App<S> {
     /// the press is consumed.
     fn wake(&mut self) -> bool {
         self.last_input = Instant::now();
+        self.suspend_at = None;
         if !self.idle {
             return false;
         }
@@ -4408,8 +4465,17 @@ impl<S: SystemAdapter> App<S> {
                         EnergyLine::Level => ("blevel", format!("{}%", en.limit)),
                         EnergyLine::Critical => ("bcrit", onoff(self, en.shutdown)),
                         EnergyLine::Overclock => ("oclock", onoff(self, en.overclock)),
+                        EnergyLine::IdleSuspend => ("idle_suspend", onoff(self, self.settings.idle_suspend)),
+                        EnergyLine::SuspendAfter => ("suspend_after", format!("{} min", self.settings.suspend_after())),
                     };
-                    line(self, c, y, &self.tr(key), Some(&value), pill(i, false), false, false);
+                    if *l == EnergyLine::SuspendAfter && !self.settings.idle_suspend && !pill(i, false) {
+                        // without effect while the switch is off: in place, all in `muted`
+                        let (ty, vw) = (y.round() as i32 + pad_y, c.text_width(&value, px));
+                        c.text(&self.tr(key), inner.x + pad_x, ty, px, th.color("muted"), Align::Left, inner.w - 2 * pad_x - vw - e(0.5));
+                        c.text(&value, inner.right() - pad_x, ty, px, th.color("muted"), Align::Right, vw + 1);
+                    } else {
+                        line(self, c, y, &self.tr(key), Some(&value), pill(i, false), false, false);
+                    }
                     y += pitch;
                 }
                 // one note, the focused line's (the first two share the protection's)
@@ -4417,6 +4483,8 @@ impl<S: SystemAdapter> App<S> {
                 note = Some(match (focused, en.pause) {
                     (Some(EnergyLine::Critical), _) => ("bcrit_note", false),
                     (Some(EnergyLine::Overclock), _) => ("oclock_note", false),
+                    (Some(EnergyLine::SuspendAfter), _) if !self.settings.idle_suspend => ("suspend_after_off", false),
+                    (Some(EnergyLine::IdleSuspend | EnergyLine::SuspendAfter), _) => ("idle_suspend_note", false),
                     (_, true) => ("bprot_note", false),
                     (_, false) => ("bprot_note_cap", false),
                 });

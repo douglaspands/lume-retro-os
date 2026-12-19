@@ -254,7 +254,7 @@ fn main() -> ExitCode {
         // idle: wake once a second only to drain SDL's queue; an animation: its next frame
         // The idle timer is a timeout of this wait, not a polling loop: one wake-up when its
         // time is up (zero: a Tick enters the idle state), nothing while the screen is dimmed.
-        let event = match app.wait().into_iter().chain(app.idle_wait()).min() {
+        let event = match app.wait().into_iter().chain(app.idle_wait()).chain(app.suspend_wait()).min() {
             None => rx.recv_timeout(IDLE).ok(),
             Some(d) => Some(rx.recv_timeout(d.max(Duration::from_millis(1))).unwrap_or(Ev::Tick)),
         };

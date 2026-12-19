@@ -2928,7 +2928,7 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     assert_eq!(a.set_rows()[at + 1], SetRow::System);
     a.settings_focus = at - 1;
     press(&mut a, Action::Down);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 3, "protection, level, power off");
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 5, "protection, level, power off, the suspension's two");
     // every language, every line focused: nothing cut at 640x480 with the image's Roboto (the
     // stand-in's 0.55 em a character is wider than Roboto on these labels; the Spanish
     // Settings check of settings_adapters_and_language runs in both)
@@ -2950,7 +2950,7 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     press(&mut a, Action::Right);
     assert_eq!(fs::read_to_string(&conf).unwrap(), "charge limit=100 cap=off\n");
     assert_eq!(drain(&mut rd), "reload\n");
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 2);
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 4);
     // the automatic power off, without a card battery line: warn and critical from the state
     press(&mut a, Action::Down);
     press(&mut a, Action::A);
@@ -2970,7 +2970,7 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     press(&mut a, Action::Down);
     press(&mut a, Action::Up);
     assert!(a.energy.protect && !a.energy.pause);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 2);
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 4, "protection, power off and the two of the suspension");
 }
 
 /// The "Overclock" line of the Energy panel (overclock-and-factory-settings 2.6): the last line,
@@ -2994,15 +2994,15 @@ fn energy_panel_overclock_line() {
     // a console without a point (the vm): no line, no write
     fs::write(&state, base).unwrap();
     press(&mut a, Action::Down);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 3, "no overclock point: the line hides");
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 5, "no overclock point: the line hides");
     assert!(!a.energy.lines().contains(&lume_ui::app::EnergyLine::Overclock));
 
     // the R36S's GPU point, the mode off: the line is the fourth, after the power off
     fs::write(&state, format!("{base}overclock default off\noverclock_points gpu=520000000\n")).unwrap();
     press(&mut a, Action::Down);
     press(&mut a, Action::Up);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 4, "protection, level, power off, overclock");
-    assert_eq!(a.energy.lines().last(), Some(&lume_ui::app::EnergyLine::Overclock));
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 6, "protection, level, power off, overclock, the suspension's two");
+    assert_eq!(a.energy.lines()[3], lume_ui::app::EnergyLine::Overclock);
     assert!(!a.energy.overclock);
     press(&mut a, Action::Right);
     assert_eq!(a.panel_focus, Some(0));
@@ -3281,6 +3281,139 @@ fn idle_dims_without_saving_and_the_first_button_is_consumed() {
     assert_eq!(a.idle_wait(), None);
     a.handle(Ev::Tick);
     assert!(!a.idle);
+}
+
+/// The launcher dimmed (idle), with the suspension's request folder inside the test card.
+fn idle_app(c: &Card, sys: FakeSystem) -> App<FakeSystem> {
+    let mut a = app(c, sys);
+    a.power_fifo = c.root.join("no-power");
+    a.sleep_dir = c.root.join("sleep");
+    fs::create_dir_all(&a.sleep_dir).unwrap();
+    a.idle_after = Some(Duration::ZERO);
+    a.handle(Ev::Tick);
+    assert!(a.idle);
+    a
+}
+
+/// "Suspend when idle" (launcher-adjustments 18.2): counted from the idle state, the same request
+/// file as the power button's tap, once; any button before it starts over.
+#[test]
+fn idle_launcher_asks_for_the_suspension_once_after_the_chosen_time() {
+    let c = card("idle-suspend", 3, false);
+    let mut a = idle_app(&c, FakeSystem { bri: 80, ..Default::default() });
+    let asked = c.root.join("sleep/suspend");
+    // from the factory: on, 5 min after the idle state, one timeout of the main loop
+    let d = a.suspend_wait().expect("the suspension's timer");
+    assert!(d <= Duration::from_secs(300) && d > Duration::from_secs(290), "{d:?}");
+    a.handle(Ev::Tick);
+    assert!(!asked.exists(), "not before the time");
+    // a button before it: the light is back, nothing pending, and the next idle state counts anew
+    a.handle(Ev::Input(Action::Down, false));
+    assert!(!a.idle && a.suspend_wait().is_none());
+    a.handle(Ev::Tick);
+    assert!(a.idle && a.suspend_wait().unwrap() > Duration::from_secs(290));
+    // the time is up: one request, nothing drawn, no more timer
+    a.suspend_at = Some(Instant::now());
+    assert!(!a.handle(Ev::Tick));
+    assert!(asked.exists());
+    assert_eq!(a.suspend_wait(), None);
+    fs::remove_file(&asked).unwrap();
+    a.handle(Ev::Tick);
+    assert!(!asked.exists(), "asked once in each idle state");
+    // the suspension and the wake by the power button: the light and the timers are back
+    use lume_core::sleep::Notice;
+    a.handle(Ev::Sleep(Notice::Suspend(1)));
+    assert_eq!((a.suspend_reply.take(), a.suspend_wait()), (Some(1), None));
+    assert_eq!(a.sys.bri, 10);
+    a.idle_after = Some(Duration::from_secs(120));
+    assert!(a.handle(Ev::Sleep(Notice::Resume(1))), "one redraw");
+    assert!(!a.idle && a.sys.bri == 80 && a.idle_wait().unwrap() > Duration::from_secs(100));
+}
+
+#[test]
+fn idle_suspension_waits_for_the_pc_cable_and_a_long_task_and_never_comes_when_off() {
+    let c = card("idle-suspend-held", 3, false);
+    let asked = c.root.join("sleep/suspend");
+    let mut a = idle_app(&c, FakeSystem { bri: 80, pc: true, ..Default::default() });
+    let due = |a: &mut App<FakeSystem>| {
+        a.suspend_at = Some(Instant::now());
+        a.handle(Ev::Tick);
+    };
+    // a PC on the cable: looked at again a minute later, and asked once it is gone
+    due(&mut a);
+    assert!(!asked.exists() && a.suspend_wait().unwrap() > Duration::from_secs(50));
+    a.sys.pc = false;
+    // the lists being rebuilt
+    a.updating = Some((1, 4));
+    due(&mut a);
+    assert!(!asked.exists() && a.suspend_wait().is_some());
+    a.updating = None;
+    due(&mut a);
+    assert!(asked.exists() && a.suspend_wait().is_none());
+    fs::remove_file(&asked).unwrap();
+    // without lume-sleep (no folder): logged, not asked again and again
+    let mut b = idle_app(&c, FakeSystem::default());
+    b.sleep_dir = c.root.join("absent");
+    due(&mut b);
+    assert_eq!(b.suspend_wait(), None);
+    // off: dimmed as today, no timer
+    let mut b = app(&c, FakeSystem { bri: 80, ..Default::default() });
+    b.power_fifo = c.root.join("no-power");
+    b.settings.idle_suspend = false;
+    b.idle_after = Some(Duration::ZERO);
+    b.handle(Ev::Tick);
+    assert!(b.idle && b.suspend_wait().is_none());
+}
+
+#[test]
+fn energy_panel_suspend_lines_save_on_the_card_and_fit_in_every_language() {
+    let c = card("energy-suspend", 1, false);
+    for lang in ["en", "pt", "es"] {
+        let _ = fs::remove_file(c.root.join("storage/system/lume/settings.toml"));
+        let mut a = app(&c, FakeSystem::default());
+        a.settings.language = lang.into();
+        a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+        a.energy.oc_point = true;
+        go_dock(&mut a, DockItem::Settings);
+        press(&mut a, Action::A);
+        a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Energy).unwrap();
+        press(&mut a, Action::A);
+        let n = a.energy.lines().len();
+        let saved = || lume_core::settings::Settings::load(&c.root.join("storage/system/lume/settings.toml"));
+        // "Suspend after" is the last line: 5 -> 10 -> 5 -> 30 (◀▶ and A)
+        a.panel_focus = Some(n - 1);
+        let cv = draw_texts(&mut a);
+        assert!(cv.has_text("5 min"), "{lang}");
+        press(&mut a, Action::A);
+        assert_eq!(saved().suspend_after(), 10);
+        press(&mut a, Action::Left);
+        press(&mut a, Action::Left);
+        assert_eq!(saved().suspend_after(), 30);
+        // the switch off: the time stays in its place and the keys do nothing on it
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        assert!(!saved().idle_suspend);
+        let with = draw_texts(&mut a);
+        let i = with.texts.iter().position(|(t, _)| t == "30 min").expect("the time still shows");
+        assert_eq!(with.text_colors[i], a.theme.color("muted"), "{lang}");
+        press(&mut a, Action::Down);
+        press(&mut a, Action::Right);
+        assert_eq!(saved().suspend_after(), 30, "no effect while off");
+        // the panel's longest case fits (the labels with the image's Roboto only: the stand-in
+        // is wider, see energy_panel_overclock_line)
+        for f in [None, Some(n - 2), Some(n - 1)] {
+            for on in [true, false] {
+                a.panel_focus = f;
+                a.settings.idle_suspend = on;
+                let cv = draw_texts(&mut a);
+                let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+                assert!(cv.texts.iter().filter(|(_, r)| r.x > 280 && r.y < 440).all(|(_, r)| r.bottom() <= panel.bottom()), "{lang} {f:?}");
+                if std::env::var_os("LUME_FONT").is_some() {
+                    assert!(cv.clipped.is_empty(), "{lang} {f:?}: {:?}", cv.clipped);
+                }
+            }
+        }
+    }
 }
 
 fn card_settings_written(c: &Card) -> bool {

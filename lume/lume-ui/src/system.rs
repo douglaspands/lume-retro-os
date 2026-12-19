@@ -35,6 +35,9 @@ pub trait SystemAdapter {
     fn network(&self) -> (bool, bool);
     /// The IPv4 address of the Wi-Fi interface (not a Wi-Fi Direct one), for SSH over Wi-Fi
     fn wifi_address(&self) -> Option<String>;
+    /// A PC holds the USB gadget configured (a `state` of class/udc): the launcher never
+    /// suspends by itself then, `lume push` and `lume dev` would lose the console
+    fn pc_connected(&self) -> bool;
     /// Free bytes of the games partition (`statvfs` of /storage), for the Card panel
     fn card_free(&self) -> Option<u64>;
     /// Bytes of the card after the end of the games partition, unused by any partition
@@ -143,6 +146,13 @@ pub fn read_network(sys: &Path) -> (bool, bool) {
         .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().contains(':')))
         .unwrap_or(false);
     (wifi, bt)
+}
+
+/// Whether a USB device controller is in the state `configured`: a PC uses the gadget.
+pub fn udc_configured(sys: &Path) -> bool {
+    std::fs::read_dir(sys.join("class/udc"))
+        .map(|d| d.flatten().any(|e| std::fs::read_to_string(e.path().join("state")).is_ok_and(|s| s.trim() == "configured")))
+        .unwrap_or(false)
 }
 
 /// The CPU temperature in millidegrees: the thermal zone whose type names the CPU or the SoC
@@ -606,6 +616,10 @@ impl SystemAdapter for RealSystem {
         read_battery(&self.sys)
     }
 
+    fn pc_connected(&self) -> bool {
+        udc_configured(&self.sys)
+    }
+
     fn card_free(&self) -> Option<u64> {
         let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
         let storage = std::ffi::CString::new("/storage").ok()?;
@@ -648,6 +662,8 @@ pub struct FakeSystem {
     pub batt: Option<(u8, bool)>,
     pub net: (bool, bool),
     pub addr: Option<String>,
+    /// a PC on the USB cable
+    pub pc: bool,
     pub free: Option<u64>,
     pub spare: Option<u64>,
     /// the brightness last saved with `save_brightness` (the dimming never saves)
@@ -701,6 +717,9 @@ impl SystemAdapter for FakeSystem {
     fn wifi_address(&self) -> Option<String> {
         self.addr.clone()
     }
+    fn pc_connected(&self) -> bool {
+        self.pc
+    }
     fn card_free(&self) -> Option<u64> {
         self.free
     }
@@ -715,6 +734,20 @@ impl SystemAdapter for FakeSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pc_on_the_cable_is_a_configured_controller() {
+        let d = std::env::temp_dir().join(format!("lume-udc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(!udc_configured(&d), "no controller");
+        let udc = d.join("class/udc/ff300000.usb");
+        std::fs::create_dir_all(&udc).unwrap();
+        for (state, want) in [("not attached\n", false), ("powered\n", false), ("configured\n", true), ("suspended\n", false)] {
+            std::fs::write(udc.join("state"), state).unwrap();
+            assert_eq!(udc_configured(&d), want, "{state:?}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn unused_space_after_the_games_partition() {
