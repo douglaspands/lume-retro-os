@@ -147,6 +147,19 @@ def test_test_packages_never_join_a_build():
     assert not {"deqp-gles", "deqp-vk"} & set(fb.plan_fragments(["mesa"]).packages["r36s"])
 
 
+def test_an_undeclared_subpackage_is_alpines():
+    # the local eudev replaces only Alpine's main package: what uses eudev-dev (mesa, retroarch)
+    # is not rebuilt; a declared or a computed subpackage still counts
+    def user(dep):
+        return fb.Aport("user", ("armv7", "aarch64"), (dep,), ("user",))
+    main = fb.Aport("xdev", ("armv7", "aarch64"), (), ("xdev", "xdev-libs"))
+    assert "user" not in plan(["xdev"], aports={"xdev": main, "user": user("xdev-dev")}).packages["ga36"]
+    assert "user" in plan(["xdev"], aports={"xdev": main, "user": user("xdev-libs")}).packages["ga36"]
+    computed = fb.Aport("xdev", ("armv7", "aarch64"), (), ("xdev",), computed=True)
+    assert "user" in plan(["xdev"], aports={"xdev": computed, "user": user("xdev-dev")}).packages["ga36"]
+    assert fb.plan_fragments(["eudev"]).packages == {"ga36": ("eudev",), "r36s": ("eudev",)}
+
+
 def test_plan_of_the_real_aports():
     aports = fb.read_aports()
     assert not set(aports) & set(IMAGES)

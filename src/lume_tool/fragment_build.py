@@ -62,6 +62,7 @@ class Aport:
     build_deps: tuple[str, ...]
     packages: tuple[str, ...]      # pkgname and subpackages (only the name when computed)
     test_only: bool = False        # _lume_test_only=1: never in an image (lume-gpu 4.5)
+    computed: bool = False         # a subpackage name is computed: `packages` is not the whole list
 
     @property
     def noarch(self) -> bool:
@@ -82,19 +83,22 @@ def read_aports(aports_dir: Path | None = None) -> dict[str, Aport]:
     for apkbuild in sorted(aports_dir.glob("*/APKBUILD")):
         name = apkbuild.parent.name
         text = apkbuild.read_text()
+        packages = frag.apkbuild_packages(text, str(apkbuild))
         out[name] = Aport(name=name, arches=tuple(aport_arches(apkbuild)),
                           build_deps=tuple(frag.build_deps(text)),
-                          packages=tuple(frag.apkbuild_packages(text, str(apkbuild))
-                                         or [name]),
-                          test_only=is_test_only(apkbuild))
+                          packages=tuple(packages or [name]),
+                          test_only=is_test_only(apkbuild), computed=packages is None)
     return out
 
 
-def _origin(dep: str, names) -> str | None:
-    """The aport of `names` that makes the package `dep` (itself or `<aport>-<sub>`)."""
+def _origin(dep: str, names, aports: dict[str, Aport]) -> str | None:
+    """The aport of `names` that makes the package `dep`: itself or a subpackage it declares
+    (any `<aport>-<sub>` when the names are computed). An aport that replaces only the main
+    package of Alpine's (eudev: no -dev) does not rebuild what uses the others."""
     if dep in names:
         return dep
-    cands = [n for n in names if dep.startswith(n + "-")]
+    cands = [n for n in names if dep in aports[n].packages
+             or (aports[n].computed and dep.startswith(n + "-"))]
     return max(cands, key=len) if cands else None
 
 
@@ -109,7 +113,7 @@ def with_reverse_deps(aports: dict[str, Aport], seeds: list[str],
         for c in candidates:
             if c in chosen:
                 continue
-            if any(_origin(d, chosen) not in (None, c) for d in aports[c].build_deps):
+            if any(_origin(d, chosen, aports) not in (None, c) for d in aports[c].build_deps):
                 chosen.append(c)
                 changed = True
     return frag.build_order(chosen, {n: list(aports[n].build_deps) for n in chosen})
