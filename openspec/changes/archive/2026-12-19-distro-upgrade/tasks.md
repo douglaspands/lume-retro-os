@@ -130,7 +130,7 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 
 ## 3. Mesa e SDL
 
-- [ ] 3.1 Mesa 26.3.1 no `aports/mesa` (design D3):
+- [x] 3.1 Mesa 26.3.1 no `aports/mesa` (design D3):
   - **versão:** `pkgver`, a soma e as dependências pelo APKBUILD do Alpine 3.25;
   - **LLVM:** qual `llvmNN` o Mesa do 3.25 usa (o padrão passou ao 23, o `llvm21` continua; levantamento S-09), anotado na tabela;
   - **patches:** os 4 entram na tabela da 2.1 (aplica, incorporado ou refeito); o `lume-gpu-0001` do PanVK é refeito se precisar;
@@ -148,7 +148,7 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 
 ## 4. Aports e imagem
 
-- [ ] 4.1 Aports e Rust (design D4):
+- [x] 4.1 Aports e Rust (design D4):
   - **aports:** o `pkgrel` sobe em todos os que compilam contra a base (cores `_lume` e `-lto-lume`, standalone, `lume-*`, `retroarch`); os perfis PGO são conferidos (aviso de perfil incompatível = refazer o perfil num nó à parte);
   - **Rust:** o workspace `lume/` compila com o Rust 1.100, sem aviso novo do `clippy` silenciado;
   - **bluez-alsa 5.0.0:** `lume-audio` (`need bluealsa` do `lume-btaudio`, o `btaudio`), `lume-net` (`btd`) e `lume-input` (`input.c`) passam aos nomes novos `bluealsad` e `bluealsactl` (e ao serviço OpenRC que o pacote do 3.25 trouxer), com os testes deles (levantamento S-07; aprovado pelo usuário, 2026-12-18).
@@ -156,6 +156,8 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **`timespec` no armv7 (2026-12-19, build da 4.2):** o crate `libc` usado no build do 3.25 tem campos privados na `timespec` do musl de 32 bits (hora de 64 bits), e o `lume-core` a montava campo por campo em dois lugares do `progress.rs`: o `lume-launcher` do GA36 não compilava. Corrigido em 91f4d798, com a estrutura zerada como no `steptimes.rs`. A leitura dos botões (`InputEvent`, campos `c_long`) não muda de tamanho.
   - **Corrida na chave de assinatura (2026-12-19, build da 4.2):** as duas arquiteturas regravam o mesmo `.cache/abuild/abuild.conf` (`_KEY` do `packages.py`), e uma o leu vazio no meio da gravação da outra ("No private key found"). Relançar resolve. A correção (gravar num arquivo temporário e renomear) muda a entrada de **todos** os pacotes, então fica para o próximo build que já recompile tudo.
   - **Perfil PGO (2026-12-18, build da 4.2):** o `fbneo` do armv7 parou a imagem: a função `extract_basename` (`burner/libretro/libretro.cpp`, só trata nome de arquivo) tem outro fluxo no 3.25 e não bate com o perfil. O `cores_lume.py` ganhou `-Wno-error=coverage-mismatch` (c03af5cb): a função sai sem o perfil e o aviso fica no log. Contar os avisos no fim do build: muitos, ou um numa função quente, pedem um treino novo, num nó à parte (design D4).
+
+  - **Testes (2026-12-19):** o `cargo test` do workspace com a Roboto e o `lume-ui` também sem ela, todos passando. `tests/unit` inteiro: 3427 passando, 2 pulados e 2 falhas: o `test_local_sources_are_copied_unchanged[libretro-fbneo-lto-lume]`, por sobras `src` e `tmp` do abuild na pasta do aport, e o `test_no_client_or_one_that_hangs_up_is_not_awaited` do `lume-input`, que falhou uma vez com o `cargo test` ao mesmo tempo e depois passou sozinho e com o arquivo inteiro.
 
   Verificação: o `cargo test` do workspace, os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto) e o `test_aports.py` passando.
 - [x] 4.2 As imagens completas, num build normal:
@@ -169,7 +171,7 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
 
 ## 5. Prova e documentação
 
-- [ ] 5.1 Prova da imagem nova nos dois consoles (J2), pelo design D5, sem A/B:
+- [x] 5.1 Prova da imagem nova nos dois consoles (J2), pelo design D5, sem A/B:
   - **envio:** `lume push` do `latest` no GA36 e no R36S;
   - **boot e periféricos:** o boot até o launcher (tempo anotado), tela e brilho, som (alto-falante e fone), botões e analógicos, carga, USB (cabo e OTG), Wi-Fi e Bluetooth com os dongles, suspender e acordar 3 vezes;
   - **jogos:** o PSP (Vulkan no R36S, OpenGL no GA36), os dois cores de N64, os ports de prova e um jogo leve de cada sistema do conjunto de teste no RetroArch abrem e rodam;
@@ -180,10 +182,14 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **R36S, parte automática (2026-12-19, boot 28, build `20261219-110613`):** envio em 6min03s, boot em 51 s, frontend em 15,2 s (15,8 s no boot 27), "kernel OK no error messages", rede pelo cabo de volta. O N64 #1 e o PSP #1 abriram e fecharam com `exit=0`: **o PSP em Vulkan voltou**. Falta a conferência do usuário (tela, brilho, som, botões, jogos, suspensão) e os dongles.
   - **GA36, parte automática (2026-12-19, boot 433, o mesmo build):** envio em 6min39s, boot em 42 s, frontend em 14,6 s (14,4 s no boot 432), "kernel OK no error messages", rede pelo cabo de volta, nenhum serviço caído. O N64 #1 e o PSP #1 (OpenGL) abriram e fecharam, e o `card-readonly-in-game` passou nos 13 passos. Falta a conferência do usuário e os dongles.
 
+  - **Fechada por decisão do usuário (2026-12-19):** "pra mim, pode arquivar o distro-upgrade", depois de receber a lista do que conferir nos dois consoles. Não houve resposta item a item. No GA36 também rodaram GBA, SNES, Mega Drive e NES #1 (o A/B da `lume-gpu` 4.14, 100,4% da velocidade). **Sem registro nesta imagem:** o segundo core de N64, os ports de prova e os demais sistemas, nos dois consoles; no R36S, também os sistemas leves. O Wi-Fi e o Bluetooth com os dongles ficam na P-144.
+
   Verificação: a nota nesta tarefa, por console, com o resultado de cada item, sem nome de jogo e com as capturas lidas e apagadas. Uma falha volta à tarefa da peça (2.2, 3.1, 3.2 ou 4.1).
-- [ ] 5.2 Documentação e pendência:
+- [x] 5.2 Documentação e pendência:
   - **versões:** as citadas em `docs/` (e no `README.md`) passam ao Alpine 3.25, ao kernel 7.3.9, ao Mesa 26.3.1, ao SDL3 3.4.20 e ao sdl2-compat 2.32.74;
   - **pendência:** o A/B adiado (3.24 e 6.18 × 3.25 e 7.3, pelas medidas da `sdl3-runtime` 1.5) entra no `docs/PENDENCIAS.md` com um ID novo, no tema certo.
+
+  - **Feito (2026-12-19):** `docs/LAUNCHER.md` e `docs/LOGS.md` nas versões novas; o A/B adiado é a P-145. As citações antigas que ficam são registros datados (bring-up, medidas, levantamento) ou leituras do código do Mesa 26.1.6 em `docs/gpu/`, que não foram refeitas no 26.3.1.
 
   Verificação: nenhuma versão antiga citada como atual em `docs/` (`rg` pelas versões de antes), e a pendência com estado e evidência.
 

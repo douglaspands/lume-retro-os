@@ -18,11 +18,19 @@ Esta versão MUST suportar o GA36-MB V1.2 (Allwinner A33) com as duas variantes 
 - **THEN** a imagem de boot do painel 1 do GA36 está no setor 172032 (a variante padrão), as imagens de boot dos dois painéis do GA36 estão arquivadas com o build (`out/images/console/<build>/`), os DTBs dos dois painéis do GA36 estão em `BOOT/dtbs/a33/` (o do painel 1 como padrão) e o DTB do R36S V5 está em `BOOT/dtbs/rk3326/` como padrão
 
 ### Requirement: Kernel mainline
-O console MUST usar um kernel Linux mainline da série LTS, com device trees escritos para esse kernel. Device trees de kernels de fabricante MUST NOT ser usados pelo kernel do sistema. A única exceção são os DTBs do RG351 do cartão de fábrica do R36S na raiz da `BOOT`, que só o U-Boot de fábrica lê, para identificar a placa antes de carregar o `boot.ini`.
+O console MUST usar um kernel Linux mainline de uma série estável do kernel.org, de suporte longo (LTS) ou não, com device trees escritos para esse kernel. A troca de série MUST vir numa change, com o kernel novo provado nos dois consoles. Device trees de kernels de fabricante MUST NOT ser usados pelo kernel do sistema. A única exceção são os DTBs do RG351 do cartão de fábrica do R36S na raiz da `BOOT`, que só o U-Boot de fábrica lê, para identificar a placa antes de carregar o `boot.ini`.
 
 #### Scenario: Origem dos DTBs
 - **WHEN** os DTBs da `BOOT` e os anexados às imagens de boot do GA36 são inspecionados
 - **THEN** todos os que o kernel carrega foram compilados pelo build a partir dos fontes do repositório, para o kernel do próprio console, e os únicos DTBs de fábrica na imagem são os do RG351 na raiz da `BOOT`, que o kernel não usa
+
+#### Scenario: Série estável, LTS ou não
+- **WHEN** o build fixa a versão do kernel
+- **THEN** ela é um lançamento estável do kernel.org (nunca um `-rc` nem um ramo de desenvolvimento), e o build baixa o tarball dessa versão conferindo a soma fixada
+
+#### Scenario: Troca de série provada
+- **WHEN** uma change muda a série do kernel (por exemplo, do 6.18 para o 7.3)
+- **THEN** o kernel novo sobe antes como build de experimento fora do `latest` nos dois consoles, um `lume push` comum devolve o kernel anterior até a prova passar, e só depois a série nova entra no `latest`
 
 ### Requirement: Troca de variante pelo PC
 A variante de painel do GA36 MUST poder ser trocada num PC, sem recompilar a imagem e sem gravar setores: escrever o nome do DTB do painel em `BOOT/dtbs/force` faz o GA36 subir com esse DTB (ver `dtb-selection`). Enquanto a troca de DTB no boot não estiver provada no GA36, gravar no setor 172032 a imagem de boot do painel desejado, arquivada com o build, MUST continuar trocando o painel.

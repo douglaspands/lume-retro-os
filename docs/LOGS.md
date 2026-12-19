@@ -554,7 +554,7 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
   - `background=<comm>[,<comm>...]` com `background_cpus=<cpus>` (as duas juntas): todas as
     threads dos processos com esses nomes (`/proc/<pid>/comm`) vão para esses núcleos, fora
     do núcleo do jogo.
-  - O ajuste do `schedutil` é o `rate_limit_us` (o único parâmetro dele no kernel 6.18), que já
+  - O ajuste do `schedutil` é o `rate_limit_us` (o único parâmetro dele no kernel 7.3), que já
     é uma chave de perfil e vale em todo cenário.
 
   Os perfis da imagem **não** usam essas chaves: os valores saem das medições (nó 5.10). Exemplo
