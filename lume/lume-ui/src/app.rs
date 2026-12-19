@@ -23,6 +23,9 @@ use crate::state::State;
 use crate::system::SystemAdapter;
 use crate::theme::{IconFile, Theme, Themes};
 
+/// The About item of the Settings and the package list (launcher-adjustments 17.3).
+mod about_panel;
+pub use about_panel::{PackageList, ROWS as PACKAGE_ROWS};
 /// The Bluetooth panel of the Settings (launcher-adjustments 7.3).
 #[path = "bt.rs"]
 pub mod bt;
@@ -152,6 +155,8 @@ pub enum SetRow {
     /// critical battery, written to the card's `power.conf` for lume-power
     Energy,
     System,
+    /// "About" (launcher-adjustments 17.3): the versions of the system and every package
+    About,
     /// the card's maintenance: free space, last runs, Optimize now, Check on next boot (D5)
     Card,
     /// the game lists' actions: Update lists (A)
@@ -566,6 +571,9 @@ pub struct App<S: SystemAdapter> {
     /// the SSH code last drawn in the Wi-Fi panel (None: none yet, the panel waits for it)
     ssh_code_drawn: Option<String>,
     info:Option<(Instant, Vec<(&'static str, String)>)>,
+    /// the About item's data, only while it has the focus, and its package list while open (17.3)
+    about: Option<lume_core::about::About>,
+    pub packages: Option<PackageList>,
     /// the Card panel's data (read while the Card item is focused)
     pub card_info: Option<CardPanel>,
     /// the request folder of lume-card (/run/lume/card)
@@ -741,6 +749,8 @@ impl<S: SystemAdapter> App<S> {
             panel_focus: None,
             ssh_code_drawn: None,
             info: None,
+            about: None,
+            packages: None,
             card_info: None,
             card_run: lume_core::cardreq::request_dir(),
             clock_mark: false,
@@ -1260,6 +1270,7 @@ impl<S: SystemAdapter> App<S> {
                 } else {
                     self.card_info = None; // leaving the item stops the polling
                 }
+                self.about_follow();
                 // the Energy item got the focus: what the service has in force now
                 if self.on_energy_row() && !before_energy {
                     self.read_energy();
@@ -2169,7 +2180,7 @@ impl<S: SystemAdapter> App<S> {
         if self.sys.bluetooth_present() {
             v.push(SetRow::Bluetooth);
         }
-        v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::SetTime, SetRow::Volume, SetRow::Brightness, SetRow::Energy, SetRow::System, SetRow::Card, SetRow::Games]);
+        v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::SetTime, SetRow::Volume, SetRow::Brightness, SetRow::Energy, SetRow::System, SetRow::About, SetRow::Card, SetRow::Games]);
         // the Advanced mode (8.2) brings the RetroArch item back, before its own (the last)
         if self.settings.advanced_mode {
             v.push(SetRow::RetroArch);
@@ -2374,6 +2385,8 @@ impl<S: SystemAdapter> App<S> {
             // the Bluetooth panel (7.3): its own rows and keys (bt_input) while it has the focus
             SetRow::Bluetooth => vec![PanelRow::Action],
             SetRow::Games => vec![PanelRow::Action],
+            // All packages: the list has its own keys (about_input)
+            SetRow::About if self.about.as_ref().is_some_and(|i| !i.packages.is_empty()) => vec![PanelRow::Action],
             // Optimize now
             SetRow::Card => vec![PanelRow::Action],
             // the fields: their own keys (time_input) while the panel has the focus
@@ -2572,6 +2585,10 @@ impl<S: SystemAdapter> App<S> {
             self.bt_input(a);
             return;
         }
+        if row == SetRow::About && self.panel_focus.is_some() {
+            self.about_input(a);
+            return;
+        }
         // the Wi-Fi panel: its lines, sheets and keyboard (6.3)
         if row == SetRow::Wifi && self.panel_focus.is_some() {
             self.wifi_input(a);
@@ -2632,6 +2649,9 @@ impl<S: SystemAdapter> App<S> {
                 self.panel_focus = Some(self.panel_start(row));
                 if row == SetRow::SetTime {
                     self.time_edit = Some(TimeEdit::at(now_epoch()));
+                }
+                if row == SetRow::About {
+                    self.packages = Some(PackageList::default());
                 }
                 if row == SetRow::Bluetooth {
                     self.bt_open();
@@ -4195,6 +4215,7 @@ impl<S: SystemAdapter> App<S> {
             // three switches inside, as Display
             SetRow::Energy => (self.tr("energy"), String::new()),
             SetRow::System => (self.tr("system"), String::new()),
+            SetRow::About => (self.tr("about"), String::new()),
             SetRow::Card => (self.tr("card"), String::new()),
             SetRow::Games => (self.tr("games_item"), String::new()),
             SetRow::RetroArch => (self.tr("retroarch"), String::new()),
@@ -4265,7 +4286,7 @@ impl<S: SystemAdapter> App<S> {
         // from the sums in em, rounded once (not the panel's rounded edge plus a rounded pad)
         let inner = Rect::new(e(17.76 + 0.9), (top + ef(0.6)).round() as i32, w - e(1.0 + 0.9) - e(17.76 + 0.9), panel.h - e(0.6));
         let row = rows[focus];
-        let (label, _) = self.set_row_texts(row);
+        let label = if row == SetRow::About { self.about_title() } else { self.set_row_texts(row).0 };
         c.text_bold(&label, inner.x, inner.y, ef(1.2), th.color("fg"), Align::Left, inner.w);
         // the panel's lines are the list's items (user's request, 2026-11-15: one text size):
         // 1.669 em tall every 1.769 em, the text 1.05 em, 0.84 em in and 0.21 em down
@@ -4441,6 +4462,11 @@ impl<S: SystemAdapter> App<S> {
                         }
                     }
                 }
+            }
+            SetRow::About => {
+                // its own lines, denser, and hints (17.3, about_panel.rs)
+                self.draw_about_panel(c, w, h, inner, y);
+                return;
             }
             SetRow::Card => {
                 use lume_core::cardreq::Status;

@@ -4,6 +4,7 @@
 //! per-game options, settings, paths) that the interface, the indexer and the supervisor
 //! share.
 
+pub mod about;
 pub mod atomic;
 pub mod bluetooth;
 pub mod cardreq;

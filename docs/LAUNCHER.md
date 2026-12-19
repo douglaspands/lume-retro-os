@@ -480,7 +480,9 @@ você puser em `ROMS/system/lume/themes/lume-marcas/icons/<sistema>.color.png`; 
 escuro e claro), Tela (mostrar ou não o percentual ao lado
 da bateria), Volume, Brilho, Sistema (modelo, CPU,
 memória, cartão, bateria e a memória do próprio launcher, lidos só enquanto o item está
-selecionado), Games (com **Atualizar listas**: A atualiza) e, por último, **Modo avançado**; a
+selecionado), Sobre (o sistema, o build, o console, o kernel, as versões das bibliotecas
+principais e da base dos ports; A ou ▶ abrem **Todos os pacotes**, com ▲▼, L1/R1 de 10 em 10 e B;
+tudo lido quando o item recebe o foco, nada no boot), Games (com **Atualizar listas**: A atualiza) e, por último, **Modo avançado**; a
 lista dá a volta no último item. Wi-Fi e
 Bluetooth aparecem só com um adaptador USB conectado. **Desligar**, **Suspender** e **Reiniciar**
 não ficam aqui: moram no [menu do sistema](#menu-do-sistema-pelo-fn). Dentro de um jogo, Fn+B

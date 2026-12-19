@@ -1712,7 +1712,122 @@ fn card_item_sits_between_system_and_games() {
     let a = app(&c, FakeSystem::default());
     let rows = a.set_rows();
     let i = rows.iter().position(|r| *r == SetRow::Card).unwrap();
-    assert_eq!((rows[i - 1], rows[i + 1]), (SetRow::System, SetRow::Games));
+    assert_eq!((rows[i - 2], rows[i - 1], rows[i + 1]), (SetRow::System, SetRow::About, SetRow::Games));
+}
+
+/// The versions of a console, with `n` packages and one of the longest names of the image.
+fn about_info(n: usize) -> lume_core::about::About {
+    let mut packages: Vec<_> = (1..n).map(|i| lume_core::about::Package { name: format!("pkg-{i:03}"), version: format!("1.{i}-r0") }).collect();
+    packages.insert(0, lume_core::about::Package { name: "libretro-mame2003-plus-pgo-lume".into(), version: "0_git20261119-r3".into() });
+    lume_core::about::About {
+        system: Some("Lume Retro OS 0.1.0".into()),
+        build: Some("20261218-125957".into()),
+        date: Some("2026-12-18".into()),
+        kernel: Some("7.3.9-lume".into()),
+        libs: vec![("SDL3", Some("3.4.20".into())), ("sdl2-compat", Some("2.32.74".into())), ("Mesa", Some("26.3.1".into())), ("RetroArch", Some("1.22.2".into())), ("Alpine", None)],
+        ports_base: Some("Debian 13 · glibc 2.41".into()),
+        packages,
+    }
+}
+
+/// The Settings with the focus on About (reached with the keys, as on the console).
+fn open_about(c: &Card, lang: &str, n: usize) -> App<FakeSystem> {
+    let mut a = app(c, FakeSystem { about: about_info(n), ..Default::default() });
+    a.settings.language = lang.into();
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    while a.set_rows()[a.settings_focus] != SetRow::About {
+        press(&mut a, Action::Down);
+    }
+    a
+}
+
+#[test]
+fn about_is_read_only_when_its_item_gets_the_focus() {
+    let c = card("about-lazy", 3, false);
+    let mut a = app(&c, FakeSystem { about: about_info(5), ..Default::default() });
+    draw_texts(&mut a);
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    while a.set_rows()[a.settings_focus] != SetRow::System {
+        press(&mut a, Action::Down);
+        draw_texts(&mut a);
+    }
+    assert_eq!(a.sys.about_reads.get(), 0, "nothing read before the item is focused");
+    press(&mut a, Action::Down);
+    assert_eq!(a.sys.about_reads.get(), 1);
+    // the screen redrawn and the list used: no second read
+    draw_texts(&mut a);
+    for k in [Action::A, Action::Down, Action::R1, Action::B] {
+        press(&mut a, k);
+        draw_texts(&mut a);
+    }
+    assert_eq!(a.sys.about_reads.get(), 1);
+    // left and back: read again, so an update is seen
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Up);
+    assert_eq!(a.sys.about_reads.get(), 2);
+}
+
+#[test]
+fn about_shows_every_version_and_fits_in_the_three_languages() {
+    let c = card("about-fit", 3, false);
+    for lang in ["en", "pt", "es"] {
+        let mut a = open_about(&c, lang, 220);
+        let cv = draw_texts(&mut a);
+        for s in ["Lume Retro OS 0.1.0", "20261218-125957 · 2026-12-18", "Fake", "7.3.9-lume", "SDL3", "3.4.20", "sdl2-compat", "2.32.74", "Mesa", "26.3.1", "RetroArch", "1.22.2", "Alpine", "—", "Debian 13 · glibc 2.41", "220"] {
+            assert!(cv.has_text(s), "{lang}: {s}");
+        }
+        let check = |cv: &FakeCanvas, what: &str| {
+            assert!(cv.clipped.is_empty(), "{lang} {what}: {:?}", cv.clipped);
+            let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+            for (t, r) in cv.texts.iter().filter(|(_, r)| r.x > panel.x && r.y > panel.y && r.y < panel.bottom()) {
+                assert!(r.right() <= panel.right() && r.bottom() <= panel.bottom(), "{lang} {what}: {t} {r:?} in {panel:?}");
+            }
+        };
+        check(&cv, "versions");
+        let mut b = open_about(&c, lang, 220);
+        press(&mut b, Action::A);
+        let cv = draw_texts(&mut b);
+        check(&cv, "packages");
+        assert!(cv.has_text("libretro-mame2003-plus-pgo-lume") && cv.has_text("0_git20261119-r3"));
+    }
+}
+
+#[test]
+fn about_package_list_scrolls_wraps_and_jumps_ten() {
+    let c = card("about-list", 3, false);
+    let rows = lume_ui::app::PACKAGE_ROWS;
+    let mut a = open_about(&c, "en", 40);
+    press(&mut a, Action::Right); // ▶ opens it as A
+    let shown = |a: &mut App<FakeSystem>| {
+        let cv = draw_texts(a);
+        let first = cv.texts.iter().filter(|(t, r)| r.x > 280 && (t.starts_with("pkg-") || t.starts_with("libretro-"))).count();
+        let pos = cv.texts.iter().find(|(t, _)| t.contains(" of 40")).map(|(t, _)| t.clone()).unwrap();
+        (first, pos)
+    };
+    assert_eq!(shown(&mut a), (rows, "1 of 40".into()));
+    press(&mut a, Action::Up); // wraps to the last one, in sight
+    assert_eq!(shown(&mut a), (rows, "40 of 40".into()));
+    assert_eq!(a.packages.unwrap().top, 40 - rows);
+    press(&mut a, Action::Down);
+    assert_eq!((shown(&mut a).1.as_str(), a.packages.unwrap().top), ("1 of 40", 0));
+    for (k, want) in [(Action::R1, "11 of 40"), (Action::R1, "21 of 40"), (Action::R1, "31 of 40"), (Action::R1, "40 of 40"), (Action::L1, "30 of 40")] {
+        press(&mut a, k);
+        assert_eq!(shown(&mut a).1, want);
+    }
+    // B goes back to the versions, on the same item; B again leaves the Settings
+    press(&mut a, Action::B);
+    assert!(a.packages.is_none() && a.panel_focus.is_none() && a.set_rows()[a.settings_focus] == SetRow::About);
+    assert!(draw_texts(&mut a).has_text("3.4.20"));
+    // no package read: nothing to open
+    let mut b = open_about(&c, "en", 40);
+    b.sys.about.packages.clear();
+    press(&mut b, Action::Down);
+    press(&mut b, Action::Up);
+    press(&mut b, Action::A);
+    assert!(b.packages.is_none() && b.panel_focus.is_none());
 }
 
 #[test]

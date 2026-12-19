@@ -24,6 +24,11 @@ pub trait SystemAdapter {
     fn save_brightness(&mut self);
     /// (text key, value) pairs of the System panel
     fn info(&self) -> Vec<(&'static str, String)>;
+    /// The console's name (the device tree's model, else the board)
+    fn model(&self) -> Option<String>;
+    /// The versions of the About item (launcher-adjustments 17.3), read from the files of the
+    /// system; only called when the item gets the focus
+    fn about(&self) -> lume_core::about::About;
     /// battery level in percent and whether it is charging; None without a battery
     fn battery(&self) -> Option<(u8, bool)>;
     /// (Wi-Fi connected, Bluetooth connected), for the status bar
@@ -561,10 +566,7 @@ impl SystemAdapter for RealSystem {
 
     fn info(&self) -> Vec<(&'static str, String)> {
         let mut out = Vec::new();
-        let model = std::fs::read_to_string(self.proc_.join("device-tree/model"))
-            .map(|s| s.trim_end_matches('\0').trim().to_string())
-            .unwrap_or_else(|_| std::fs::read_to_string("/etc/lume/board").unwrap_or_default().trim().to_string());
-        out.push(("model", model));
+        out.push(("model", self.model().unwrap_or_default()));
         let cores = std::fs::read_to_string(self.proc_.join("cpuinfo")).map(|t| t.matches("processor").count()).unwrap_or(0);
         let mhz = read_num(&self.sys.join("devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")).map(|k| format!(" · {} MHz", k / 1000)).unwrap_or_default();
         out.push(("cpu", format!("{cores} × {}{mhz}", std::env::consts::ARCH)));
@@ -587,6 +589,17 @@ impl SystemAdapter for RealSystem {
             out.push(("battery", format!("{cap}%{}", if charging { " +" } else { "" })));
         }
         out
+    }
+
+    fn model(&self) -> Option<String> {
+        std::fs::read_to_string(self.proc_.join("device-tree/model"))
+            .or_else(|_| std::fs::read_to_string("/etc/lume/board"))
+            .ok()
+            .map(|s| s.trim_end_matches('\0').trim().to_string())
+    }
+
+    fn about(&self) -> lume_core::about::About {
+        lume_core::about::read(Path::new("/"))
     }
 
     fn battery(&self) -> Option<(u8, bool)> {
@@ -630,6 +643,8 @@ pub struct FakeSystem {
     pub vol: u8,
     pub bri: u8,
     pub info_reads: std::cell::Cell<u32>,
+    pub about: lume_core::about::About,
+    pub about_reads: std::cell::Cell<u32>,
     pub batt: Option<(u8, bool)>,
     pub net: (bool, bool),
     pub addr: Option<String>,
@@ -669,6 +684,13 @@ impl SystemAdapter for FakeSystem {
     fn info(&self) -> Vec<(&'static str, String)> {
         self.info_reads.set(self.info_reads.get() + 1);
         vec![("model", "Fake".into()), ("launcher_rss", "1234 KB".into())]
+    }
+    fn model(&self) -> Option<String> {
+        Some("Fake".into())
+    }
+    fn about(&self) -> lume_core::about::About {
+        self.about_reads.set(self.about_reads.get() + 1);
+        self.about.clone()
     }
     fn battery(&self) -> Option<(u8, bool)> {
         self.batt
