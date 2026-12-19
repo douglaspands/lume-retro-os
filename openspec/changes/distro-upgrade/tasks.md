@@ -169,6 +169,8 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **jogos:** o PSP (Vulkan no R36S, OpenGL no GA36), os dois cores de N64, os ports de prova e um jogo leve de cada sistema do conjunto de teste no RetroArch abrem e rodam;
   - **conferência do usuário:** a imagem e o som.
 
+  - **Achado antes do envio (2026-12-18 23:33, R36S, boot 27, build de kernel `20261218-125957`):** o PSP não abre (`game FAIL psp ppsspp exit=sig5 secs=2`); o log do frontend diz "DISPLAY Vulkan couldn't find any displays". Esse build de fragmento refez o slot `runtime` com o Mesa **do Alpine** (`mesa-vulkan-panfrost-26.3.1-r0`, com LLVM), sem o `lume-gpu-0001` (a tela do `VK_KHR_display`); no boot 26, com o Mesa do projeto, o PSP abria. A imagem da 4.2 leva o Mesa do projeto (`r100`, com o patch). **Conferir primeiro na J2:** o manifesto com o `r100` e o PSP em Vulkan abrindo no R36S.
+
   Verificação: a nota nesta tarefa, por console, com o resultado de cada item, sem nome de jogo e com as capturas lidas e apagadas. Uma falha volta à tarefa da peça (2.2, 3.1, 3.2 ou 4.1).
 - [ ] 5.2 Documentação e pendência:
   - **versões:** as citadas em `docs/` (e no `README.md`) passam ao Alpine 3.25, ao kernel 7.3.9, ao Mesa 26.3.1, ao SDL3 3.4.20 e ao sdl2-compat 2.32.74;

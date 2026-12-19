@@ -1,0 +1,71 @@
+description = """lume-gpu 4.20: the shader cache lives in RAM, so /storage can go read-only with the \
+launcher, a Nintendo 64 game and a PSP game open (what lume-sleep does before the console sleeps). \
+Nothing suspends here, so it runs without anyone near: the card goes back to read-write right \
+after each check. Also prints the size of the cache in RAM and on the card. No game is named."""
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "start from the launcher home"
+type = "home"
+
+[[step]]
+name = "launcher open: the card goes read-only and back"
+type = "sh"
+command = "sync; mount -o remount,ro /storage; r=$?; mount -o remount,rw /storage; w=$?; echo ro=$r rw=$w; [ $r = 0 ] && [ $w = 0 ]"
+
+[[step]]
+name = "open the first n64 game"
+type = "open_game"
+system = "n64"
+position = 1
+
+[[step]]
+name = "let the n64 game run"
+type = "sh"
+command = "sleep 30; pidof retroarch >/dev/null"
+timeout = 40
+
+[[step]]
+name = "n64 game open: the card goes read-only and back"
+type = "sh"
+command = "sync; mount -o remount,ro /storage; r=$?; mount -o remount,rw /storage; w=$?; echo ro=$r rw=$w; [ $r = 0 ] && [ $w = 0 ]"
+
+[[step]]
+name = "close the n64 game"
+type = "close_game"
+
+[[step]]
+name = "the launcher is back"
+type = "sh"
+command = "sleep 8"
+
+[[step]]
+name = "back to the launcher home"
+type = "home"
+
+[[step]]
+name = "open the first psp game"
+type = "open_game"
+system = "psp"
+position = 1
+
+[[step]]
+name = "let the psp game run (PSP games load slowly)"
+type = "sh"
+command = "sleep 45; pidof PPSSPPSDL >/dev/null"
+timeout = 60
+
+[[step]]
+name = "psp game open: the card goes read-only and back"
+type = "sh"
+command = "sync; mount -o remount,ro /storage; r=$?; mount -o remount,rw /storage; w=$?; echo ro=$r rw=$w; [ $r = 0 ] && [ $w = 0 ]"
+
+[[step]]
+name = "close the psp game"
+type = "close_game"
+
+[[step]]
+name = "the card is read-write; size of the shader cache in RAM and on the card"
+type = "sh"
+command = "sleep 8; du -sk /run/user/*/lume/mesa /storage/.cache/mesa; grep ' /storage ' /proc/mounts | grep -q '[ ,]rw,'"
+timeout = 20
