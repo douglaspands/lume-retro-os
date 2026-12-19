@@ -1258,6 +1258,27 @@ Régua a 640x480, escala 1:1: **96 telas** (4 temas × 3 idiomas × 8 estados), 
 | Aprovação do usuário | **aprovado em 2026-12-15** |
 | :--- | :--- |
 
+### Modo desempenho (change `overclock-and-factory-settings`, tarefas 8.1 e 8.4)
+
+Deixa a CPU no clock mais alto permitido enquanto um jogo está aberto, em três níveis: todos os jogos, um console ou um jogo. Vale a escolha mais específica: jogo, console, Energia. A ou ◀▶ troca o valor, sem diálogo, e vale a partir do próximo jogo aberto.
+
+- **Energia:** a linha "Modo desempenho", depois do Overclock, com Ligado e Desligado.
+- **Opções do console** (Y na lista de jogos): a linha "Desempenho", depois do Shader.
+- **Configurações do jogo:** a linha "Desempenho", depois do Overclock.
+
+Nas duas últimas, os valores são Padrão, Ligado e Desligado. O Padrão mostra entre parênteses o valor do nível de cima.
+
+| Idioma | Linha da Energia | Linha do console e do jogo | Nota |
+| :--- | :--- | :--- | :--- |
+| en | Performance mode | Performance | Processor always at full speed in games: more heat and much less battery. |
+| pt | Modo desempenho | Desempenho | Processador sempre no máximo nos jogos: mais calor e bem menos bateria. |
+| es | Modo rendimiento | Rendimiento | Procesador siempre al máximo en los juegos: más calor y mucha menos batería. |
+
+No protótipo: `...&tela=desemp`, `desemp-on`, `desemp-sis[-on|-off]` e `desemp-jogo[-on|-off|-sis]`. No protótipo, só o tema Lume em pt foi medido. No launcher, o teste `performance_mode_by_energy_console_and_game` confere os três idiomas com a fonte da imagem, sem corte.
+
+| Aprovação do usuário | **aprovado em 2026-12-19** |
+| :--- | :--- |
+
 ## Sobre nas Configurações (change `launcher-adjustments`, 17.1, D13; P-92)
 
 Protótipo: `prototipo/src/about.js`, telas `index.html?res=640x480&tela=sobre` (o item "Sobre" logo depois de "Sistema", com a prévia: sistema, versão com o build e a data, modelo, kernel, e as bibliotecas SDL3, `sdl2-compat`, Mesa, RetroArch, Alpine e a base dos ports) e `&tela=sobre-lista&pacote=N` ("Todos os pacotes": A ou ▶ abrem, ▲▼ com volta, L1/R1 pulam 10, a posição embaixo, "140 de 218", B volta). Os pacotes do protótipo são os do build `20261218-100415` do R36S; no aparelho, as versões vêm do próprio sistema ao abrir a tela. O `check-i18n.js` passa e as duas telas cabem a 640x480 no Chrome.
