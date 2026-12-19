@@ -112,6 +112,8 @@ PGO_FLAGS = ("-fprofile-partial-training -fprofile-correction -Wno-missing-profi
 PGO_TRAIN = {
     "libretro-fbneo": ("armv7",),
     "libretro-mame2003-plus": ("armv7",),
+    # N64, limited by the CPU on both consoles: each one trains its own profile (2026-12-18)
+    "libretro-parallel-n64": ("armv7", "aarch64"),
 }
 PGO_CARD_DIR = "/storage/.lume-test/pgo"
 
