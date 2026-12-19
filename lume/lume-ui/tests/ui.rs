@@ -1605,18 +1605,18 @@ fn settings_from_the_menu_and_b_back_to_the_grid_and_to_a_sheet() {
 }
 
 #[test]
-fn settings_lose_power_suspend_and_retroarch_and_wrap_at_advanced() {
-    // the Advanced mode is the last item since launcher-adjustments 8.2, after Games; the
-    // RetroArch item only comes back with the mode on (advanced_mode_* tests)
+fn settings_lose_power_suspend_and_retroarch_and_wrap_at_games() {
+    // Games is the last item since launcher-adjustments 8.4: the full RetroArch menu and Open
+    // RetroArch live in it (full_menu_* tests)
     let c = card("sys-setrows", 3, false);
     let a = app(&c, FakeSystem::default());
-    assert_eq!(&a.set_rows()[a.set_rows().len() - 2..], [SetRow::Games, SetRow::Advanced]);
+    assert_eq!(&a.set_rows()[a.set_rows().len() - 2..], [SetRow::Card, SetRow::Games]);
     let mut a = app(&c, FakeSystem { wifi: true, bluetooth: true, ..Default::default() });
     assert_eq!(&a.set_rows()[..2], [SetRow::Wifi, SetRow::Bluetooth]);
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
     let n = a.set_rows().len();
-    assert_eq!(a.set_rows()[n - 1], SetRow::Advanced);
+    assert_eq!(a.set_rows()[n - 1], SetRow::Games);
     // down on the last item goes to the first item; up on the first goes to the last
     a.settings_focus = n - 1;
     press(&mut a, Action::Down);
@@ -1626,7 +1626,7 @@ fn settings_lose_power_suspend_and_retroarch_and_wrap_at_advanced() {
     // no text of the removed items on any row of the list
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(!cv.has_text("Power off") && !cv.has_text("Suspend") && !cv.has_text("RetroArch"));
+    assert!(!cv.has_text("Power off") && !cv.has_text("Suspend") && !cv.has_text("RetroArch") && !cv.has_text("Advanced mode"));
 }
 
 #[test]
@@ -1676,13 +1676,13 @@ fn games_item_holds_update_lists() {
     assert!(list_texts.contains(&"Games".to_string()) && !list_texts.contains(&"Update lists".to_string()), "{list_texts:?}");
     let in_panel = cv.texts.iter().any(|(t, r)| t == "Update lists" && r.x > 280);
     assert!(in_panel, "Update lists is a line of the Games panel");
-    assert!(cv.has_text("A to update") && cv.has_text("Open"));
+    assert!(cv.has_text("A to open") && cv.has_text("Open"));
     // A on Games enters its panel; A there starts the update
     press(&mut a, Action::A);
     assert!(!a.start_update && a.panel_focus == Some(0));
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(cv.has_text("Update") && !cv.has_text("Navigate"), "one line: no ▲▼ hint");
+    assert!(cv.has_text("Update") && cv.has_text("A to update") && cv.has_text("Navigate"));
     press(&mut a, Action::A);
     assert!(a.start_update && a.updating.is_some());
 }
@@ -1712,7 +1712,122 @@ fn card_item_sits_between_system_and_games() {
     let a = app(&c, FakeSystem::default());
     let rows = a.set_rows();
     let i = rows.iter().position(|r| *r == SetRow::Card).unwrap();
-    assert_eq!((rows[i - 1], rows[i + 1]), (SetRow::System, SetRow::Games));
+    assert_eq!((rows[i - 2], rows[i - 1], rows[i + 1]), (SetRow::System, SetRow::About, SetRow::Games));
+}
+
+/// The versions of a console, with `n` packages and one of the longest names of the image.
+fn about_info(n: usize) -> lume_core::about::About {
+    let mut packages: Vec<_> = (1..n).map(|i| lume_core::about::Package { name: format!("pkg-{i:03}"), version: format!("1.{i}-r0") }).collect();
+    packages.insert(0, lume_core::about::Package { name: "libretro-mame2003-plus-pgo-lume".into(), version: "0_git20261119-r3".into() });
+    lume_core::about::About {
+        system: Some("Lume Retro OS 0.1.0".into()),
+        build: Some("20261218-125957".into()),
+        date: Some("2026-12-18".into()),
+        kernel: Some("7.3.9-lume".into()),
+        libs: vec![("SDL3", Some("3.4.20".into())), ("sdl2-compat", Some("2.32.74".into())), ("Mesa", Some("26.3.1".into())), ("RetroArch", Some("1.22.2".into())), ("Alpine", None)],
+        ports_base: Some("Debian 13 · glibc 2.41".into()),
+        packages,
+    }
+}
+
+/// The Settings with the focus on About (reached with the keys, as on the console).
+fn open_about(c: &Card, lang: &str, n: usize) -> App<FakeSystem> {
+    let mut a = app(c, FakeSystem { about: about_info(n), ..Default::default() });
+    a.settings.language = lang.into();
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    while a.set_rows()[a.settings_focus] != SetRow::About {
+        press(&mut a, Action::Down);
+    }
+    a
+}
+
+#[test]
+fn about_is_read_only_when_its_item_gets_the_focus() {
+    let c = card("about-lazy", 3, false);
+    let mut a = app(&c, FakeSystem { about: about_info(5), ..Default::default() });
+    draw_texts(&mut a);
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    while a.set_rows()[a.settings_focus] != SetRow::System {
+        press(&mut a, Action::Down);
+        draw_texts(&mut a);
+    }
+    assert_eq!(a.sys.about_reads.get(), 0, "nothing read before the item is focused");
+    press(&mut a, Action::Down);
+    assert_eq!(a.sys.about_reads.get(), 1);
+    // the screen redrawn and the list used: no second read
+    draw_texts(&mut a);
+    for k in [Action::A, Action::Down, Action::R1, Action::B] {
+        press(&mut a, k);
+        draw_texts(&mut a);
+    }
+    assert_eq!(a.sys.about_reads.get(), 1);
+    // left and back: read again, so an update is seen
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Up);
+    assert_eq!(a.sys.about_reads.get(), 2);
+}
+
+#[test]
+fn about_shows_every_version_and_fits_in_the_three_languages() {
+    let c = card("about-fit", 3, false);
+    for lang in ["en", "pt", "es"] {
+        let mut a = open_about(&c, lang, 220);
+        let cv = draw_texts(&mut a);
+        for s in ["Lume Retro OS 0.1.0", "20261218-125957 · 2026-12-18", "Fake", "7.3.9-lume", "SDL3", "3.4.20", "sdl2-compat", "2.32.74", "Mesa", "26.3.1", "RetroArch", "1.22.2", "Alpine", "—", "Debian 13 · glibc 2.41", "220"] {
+            assert!(cv.has_text(s), "{lang}: {s}");
+        }
+        let check = |cv: &FakeCanvas, what: &str| {
+            assert!(cv.clipped.is_empty(), "{lang} {what}: {:?}", cv.clipped);
+            let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+            for (t, r) in cv.texts.iter().filter(|(_, r)| r.x > panel.x && r.y > panel.y && r.y < panel.bottom()) {
+                assert!(r.right() <= panel.right() && r.bottom() <= panel.bottom(), "{lang} {what}: {t} {r:?} in {panel:?}");
+            }
+        };
+        check(&cv, "versions");
+        let mut b = open_about(&c, lang, 220);
+        press(&mut b, Action::A);
+        let cv = draw_texts(&mut b);
+        check(&cv, "packages");
+        assert!(cv.has_text("libretro-mame2003-plus-pgo-lume") && cv.has_text("0_git20261119-r3"));
+    }
+}
+
+#[test]
+fn about_package_list_scrolls_wraps_and_jumps_ten() {
+    let c = card("about-list", 3, false);
+    let rows = lume_ui::app::PACKAGE_ROWS;
+    let mut a = open_about(&c, "en", 40);
+    press(&mut a, Action::Right); // ▶ opens it as A
+    let shown = |a: &mut App<FakeSystem>| {
+        let cv = draw_texts(a);
+        let first = cv.texts.iter().filter(|(t, r)| r.x > 280 && (t.starts_with("pkg-") || t.starts_with("libretro-"))).count();
+        let pos = cv.texts.iter().find(|(t, _)| t.contains(" of 40")).map(|(t, _)| t.clone()).unwrap();
+        (first, pos)
+    };
+    assert_eq!(shown(&mut a), (rows, "1 of 40".into()));
+    press(&mut a, Action::Up); // wraps to the last one, in sight
+    assert_eq!(shown(&mut a), (rows, "40 of 40".into()));
+    assert_eq!(a.packages.unwrap().top, 40 - rows);
+    press(&mut a, Action::Down);
+    assert_eq!((shown(&mut a).1.as_str(), a.packages.unwrap().top), ("1 of 40", 0));
+    for (k, want) in [(Action::R1, "11 of 40"), (Action::R1, "21 of 40"), (Action::R1, "31 of 40"), (Action::R1, "40 of 40"), (Action::L1, "30 of 40")] {
+        press(&mut a, k);
+        assert_eq!(shown(&mut a).1, want);
+    }
+    // B goes back to the versions, on the same item; B again leaves the Settings
+    press(&mut a, Action::B);
+    assert!(a.packages.is_none() && a.panel_focus.is_none() && a.set_rows()[a.settings_focus] == SetRow::About);
+    assert!(draw_texts(&mut a).has_text("3.4.20"));
+    // no package read: nothing to open
+    let mut b = open_about(&c, "en", 40);
+    b.sys.about.packages.clear();
+    press(&mut b, Action::Down);
+    press(&mut b, Action::Up);
+    press(&mut b, Action::A);
+    assert!(b.packages.is_none() && b.panel_focus.is_none());
 }
 
 #[test]
@@ -2813,7 +2928,7 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     assert_eq!(a.set_rows()[at + 1], SetRow::System);
     a.settings_focus = at - 1;
     press(&mut a, Action::Down);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 3, "protection, level, power off");
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 5, "protection, level, power off, the suspension's two");
     // every language, every line focused: nothing cut at 640x480 with the image's Roboto (the
     // stand-in's 0.55 em a character is wider than Roboto on these labels; the Spanish
     // Settings check of settings_adapters_and_language runs in both)
@@ -2835,7 +2950,7 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     press(&mut a, Action::Right);
     assert_eq!(fs::read_to_string(&conf).unwrap(), "charge limit=100 cap=off\n");
     assert_eq!(drain(&mut rd), "reload\n");
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 2);
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 4);
     // the automatic power off, without a card battery line: warn and critical from the state
     press(&mut a, Action::Down);
     press(&mut a, Action::A);
@@ -2855,7 +2970,7 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     press(&mut a, Action::Down);
     press(&mut a, Action::Up);
     assert!(a.energy.protect && !a.energy.pause);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 2);
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 4, "protection, power off and the two of the suspension");
 }
 
 /// The "Overclock" line of the Energy panel (overclock-and-factory-settings 2.6): the last line,
@@ -2879,15 +2994,15 @@ fn energy_panel_overclock_line() {
     // a console without a point (the vm): no line, no write
     fs::write(&state, base).unwrap();
     press(&mut a, Action::Down);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 3, "no overclock point: the line hides");
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 5, "no overclock point: the line hides");
     assert!(!a.energy.lines().contains(&lume_ui::app::EnergyLine::Overclock));
 
     // the R36S's GPU point, the mode off: the line is the fourth, after the power off
     fs::write(&state, format!("{base}overclock default off\noverclock_points gpu=520000000\n")).unwrap();
     press(&mut a, Action::Down);
     press(&mut a, Action::Up);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 4, "protection, level, power off, overclock");
-    assert_eq!(a.energy.lines().last(), Some(&lume_ui::app::EnergyLine::Overclock));
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 6, "protection, level, power off, overclock, the suspension's two");
+    assert_eq!(a.energy.lines()[3], lume_ui::app::EnergyLine::Overclock);
     assert!(!a.energy.overclock);
     press(&mut a, Action::Right);
     assert_eq!(a.panel_focus, Some(0));
@@ -3166,6 +3281,139 @@ fn idle_dims_without_saving_and_the_first_button_is_consumed() {
     assert_eq!(a.idle_wait(), None);
     a.handle(Ev::Tick);
     assert!(!a.idle);
+}
+
+/// The launcher dimmed (idle), with the suspension's request folder inside the test card.
+fn idle_app(c: &Card, sys: FakeSystem) -> App<FakeSystem> {
+    let mut a = app(c, sys);
+    a.power_fifo = c.root.join("no-power");
+    a.sleep_dir = c.root.join("sleep");
+    fs::create_dir_all(&a.sleep_dir).unwrap();
+    a.idle_after = Some(Duration::ZERO);
+    a.handle(Ev::Tick);
+    assert!(a.idle);
+    a
+}
+
+/// "Suspend when idle" (launcher-adjustments 18.2): counted from the idle state, the same request
+/// file as the power button's tap, once; any button before it starts over.
+#[test]
+fn idle_launcher_asks_for_the_suspension_once_after_the_chosen_time() {
+    let c = card("idle-suspend", 3, false);
+    let mut a = idle_app(&c, FakeSystem { bri: 80, ..Default::default() });
+    let asked = c.root.join("sleep/suspend");
+    // from the factory: on, 5 min after the idle state, one timeout of the main loop
+    let d = a.suspend_wait().expect("the suspension's timer");
+    assert!(d <= Duration::from_secs(300) && d > Duration::from_secs(290), "{d:?}");
+    a.handle(Ev::Tick);
+    assert!(!asked.exists(), "not before the time");
+    // a button before it: the light is back, nothing pending, and the next idle state counts anew
+    a.handle(Ev::Input(Action::Down, false));
+    assert!(!a.idle && a.suspend_wait().is_none());
+    a.handle(Ev::Tick);
+    assert!(a.idle && a.suspend_wait().unwrap() > Duration::from_secs(290));
+    // the time is up: one request, nothing drawn, no more timer
+    a.suspend_at = Some(Instant::now());
+    assert!(!a.handle(Ev::Tick));
+    assert!(asked.exists());
+    assert_eq!(a.suspend_wait(), None);
+    fs::remove_file(&asked).unwrap();
+    a.handle(Ev::Tick);
+    assert!(!asked.exists(), "asked once in each idle state");
+    // the suspension and the wake by the power button: the light and the timers are back
+    use lume_core::sleep::Notice;
+    a.handle(Ev::Sleep(Notice::Suspend(1)));
+    assert_eq!((a.suspend_reply.take(), a.suspend_wait()), (Some(1), None));
+    assert_eq!(a.sys.bri, 10);
+    a.idle_after = Some(Duration::from_secs(120));
+    assert!(a.handle(Ev::Sleep(Notice::Resume(1))), "one redraw");
+    assert!(!a.idle && a.sys.bri == 80 && a.idle_wait().unwrap() > Duration::from_secs(100));
+}
+
+#[test]
+fn idle_suspension_waits_for_the_pc_cable_and_a_long_task_and_never_comes_when_off() {
+    let c = card("idle-suspend-held", 3, false);
+    let asked = c.root.join("sleep/suspend");
+    let mut a = idle_app(&c, FakeSystem { bri: 80, pc: true, ..Default::default() });
+    let due = |a: &mut App<FakeSystem>| {
+        a.suspend_at = Some(Instant::now());
+        a.handle(Ev::Tick);
+    };
+    // a PC on the cable: looked at again a minute later, and asked once it is gone
+    due(&mut a);
+    assert!(!asked.exists() && a.suspend_wait().unwrap() > Duration::from_secs(50));
+    a.sys.pc = false;
+    // the lists being rebuilt
+    a.updating = Some((1, 4));
+    due(&mut a);
+    assert!(!asked.exists() && a.suspend_wait().is_some());
+    a.updating = None;
+    due(&mut a);
+    assert!(asked.exists() && a.suspend_wait().is_none());
+    fs::remove_file(&asked).unwrap();
+    // without lume-sleep (no folder): logged, not asked again and again
+    let mut b = idle_app(&c, FakeSystem::default());
+    b.sleep_dir = c.root.join("absent");
+    due(&mut b);
+    assert_eq!(b.suspend_wait(), None);
+    // off: dimmed as today, no timer
+    let mut b = app(&c, FakeSystem { bri: 80, ..Default::default() });
+    b.power_fifo = c.root.join("no-power");
+    b.settings.idle_suspend = false;
+    b.idle_after = Some(Duration::ZERO);
+    b.handle(Ev::Tick);
+    assert!(b.idle && b.suspend_wait().is_none());
+}
+
+#[test]
+fn energy_panel_suspend_lines_save_on_the_card_and_fit_in_every_language() {
+    let c = card("energy-suspend", 1, false);
+    for lang in ["en", "pt", "es"] {
+        let _ = fs::remove_file(c.root.join("storage/system/lume/settings.toml"));
+        let mut a = app(&c, FakeSystem::default());
+        a.settings.language = lang.into();
+        a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+        a.energy.oc_point = true;
+        go_dock(&mut a, DockItem::Settings);
+        press(&mut a, Action::A);
+        a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Energy).unwrap();
+        press(&mut a, Action::A);
+        let n = a.energy.lines().len();
+        let saved = || lume_core::settings::Settings::load(&c.root.join("storage/system/lume/settings.toml"));
+        // "Suspend after" is the last line: 5 -> 10 -> 5 -> 30 (◀▶ and A)
+        a.panel_focus = Some(n - 1);
+        let cv = draw_texts(&mut a);
+        assert!(cv.has_text("5 min"), "{lang}");
+        press(&mut a, Action::A);
+        assert_eq!(saved().suspend_after(), 10);
+        press(&mut a, Action::Left);
+        press(&mut a, Action::Left);
+        assert_eq!(saved().suspend_after(), 30);
+        // the switch off: the time stays in its place and the keys do nothing on it
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        assert!(!saved().idle_suspend);
+        let with = draw_texts(&mut a);
+        let i = with.texts.iter().position(|(t, _)| t == "30 min").expect("the time still shows");
+        assert_eq!(with.text_colors[i], a.theme.color("muted"), "{lang}");
+        press(&mut a, Action::Down);
+        press(&mut a, Action::Right);
+        assert_eq!(saved().suspend_after(), 30, "no effect while off");
+        // the panel's longest case fits (the labels with the image's Roboto only: the stand-in
+        // is wider, see energy_panel_overclock_line)
+        for f in [None, Some(n - 2), Some(n - 1)] {
+            for on in [true, false] {
+                a.panel_focus = f;
+                a.settings.idle_suspend = on;
+                let cv = draw_texts(&mut a);
+                let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+                assert!(cv.texts.iter().filter(|(_, r)| r.x > 280 && r.y < 440).all(|(_, r)| r.bottom() <= panel.bottom()), "{lang} {f:?}");
+                if std::env::var_os("LUME_FONT").is_some() {
+                    assert!(cv.clipped.is_empty(), "{lang} {f:?}: {:?}", cv.clipped);
+                }
+            }
+        }
+    }
 }
 
 fn card_settings_written(c: &Card) -> bool {
@@ -3568,15 +3816,18 @@ fn set_time_without_the_service_or_refused_says_so() {
     assert!(draw_texts(&mut a).has_text("The time could not be set"));
 }
 
-// ---- the Advanced mode (launcher-adjustments 8.2, prototype 8.1 approved on 2026-12-11) ----
+// ---- the full RetroArch menu in Games (launcher-adjustments 8.2 and 8.4, approved 2026-12-19) ----
 
-/// The Settings on the Advanced mode's item (the last one), in `lang`.
-fn open_advanced(c: &Card, lang: &str) -> App<FakeSystem> {
+/// The Settings on Games with its panel entered, the focus on "Full menu", in `lang`.
+fn open_full_menu(c: &Card, lang: &str) -> App<FakeSystem> {
     let mut a = lang_app(c, lang);
     go_dock(&mut a, DockItem::Settings);
     press(&mut a, Action::A);
     a.settings_focus = a.set_rows().len() - 1;
-    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Advanced);
+    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Games);
+    press(&mut a, Action::A);
+    press(&mut a, Action::Down);
+    assert_eq!(a.panel_focus, Some(1));
     a
 }
 
@@ -3584,18 +3835,18 @@ fn settings_file(c: &Card) -> String {
     fs::read_to_string(c.root.join("storage/system/lume/settings.toml")).unwrap_or_default()
 }
 
-/// The texts of the confirmation of turning the mode on, in each language: the title, the
-/// three items of the warning, "Also unlocks:" and the two approved extras, the two choices.
+/// The texts of the confirmation of turning it on, in each language: the title, the three items
+/// of the warning, "Also unlocks:" and the two approved extras, the action.
 const ADV_CONFIRM: [(&str, [&str; 8]); 3] = [
-    ("en", ["Turn on advanced mode?", "Full RetroArch menu during a game, not only the Quick Menu.",
+    ("en", ["Turn on the full RetroArch menu?", "Full RetroArch menu during a game, not only the Quick Menu.",
             "A wrong change in RetroArch affects every game.", "Takes effect from the next game.",
-            "Also unlocks:", "RetroArch in Settings", "RetroArch notifications", "Turn on"]),
-    ("pt", ["Ligar o modo avançado?", "Menu completo do RetroArch durante o jogo, não só o Menu rápido.",
+            "Also unlocks:", "\"Open RetroArch\" in Games", "RetroArch notifications", "Turn on"]),
+    ("pt", ["Ligar o menu completo do RetroArch?", "Menu completo do RetroArch durante o jogo, não só o Menu rápido.",
             "Uma mudança errada no RetroArch afeta todos os jogos.", "Vale a partir do próximo jogo.",
-            "Também libera:", "RetroArch nas Configurações", "Avisos do RetroArch", "Ligar"]),
-    ("es", ["¿Activar el modo avanzado?", "Menú completo de RetroArch durante el juego, no solo el Menú rápido.",
+            "Também libera:", "\"Abrir o RetroArch\" em Games", "Avisos do RetroArch", "Ligar"]),
+    ("es", ["¿Activar el menú completo de RetroArch?", "Menú completo de RetroArch durante el juego, no solo el Menú rápido.",
             "Un cambio erróneo en RetroArch afecta a todos los juegos.", "Se aplica desde el próximo juego.",
-            "También libera:", "RetroArch en Ajustes", "Avisos de RetroArch", "Activar"]),
+            "También libera:", "\"Abrir RetroArch\" en Juegos", "Avisos de RetroArch", "Activar"]),
 ];
 
 /// The texts of the last frame joined in drawing order (wrapped lines come back together).
@@ -3604,71 +3855,57 @@ fn joined(cv: &FakeCanvas) -> String {
 }
 
 #[test]
-fn advanced_mode_is_the_last_item_off_from_the_factory_with_its_panel() {
+fn full_menu_line_is_off_from_the_factory_and_fits_in_every_language() {
     let c = card("adv-panel", 3, false);
-    let mut a = open_advanced(&c, "en");
-    assert!(!a.settings.advanced_mode, "off from the factory");
-    assert!(!a.set_rows().contains(&SetRow::RetroArch), "no RetroArch item while off");
-    let cv = draw_texts(&mut a);
-    assert!(cv.texts.iter().any(|(t, r)| t == "Advanced mode" && r.x < 280), "the list item");
-    // the panel: its title, Off / On (Off the current one, a pill while the list has the focus),
-    // the state's note with "from the next game", the arrows' note; hints ▲▼ Navigate, A Open
-    for t in ["Off", "On"] {
-        assert!(cv.texts.iter().any(|(s, r)| s == t && r.x > 280), "{t}");
+    for (lang, label, off, note) in [
+        ("en", "Full menu", "Off", "During a game, the RetroArch menu stays on the Quick Menu. Takes effect from the next game."),
+        ("pt", "Menu completo", "Desligado", "Durante o jogo, o menu do RetroArch fica no Menu rápido. Vale a partir do próximo jogo."),
+        ("es", "Menú completo", "Desactivado", "Durante el juego, el menú de RetroArch se queda en el Menú rápido. Se aplica desde el próximo juego."),
+    ] {
+        let mut a = open_full_menu(&c, lang);
+        assert!(!a.settings.advanced_mode, "off from the factory");
+        assert_eq!(a.panel_rows(SetRow::Games).len(), 2, "no Open RetroArch while off");
+        let cv = draw_texts(&mut a);
+        let at = |s: &str| cv.texts.iter().find(|(t, r)| t == s && r.x > 280).map(|(_, r)| *r).unwrap_or_else(|| panic!("{lang}: {s}"));
+        assert_eq!(at(label).y, at(off).y, "{lang}: the name and the value in one line");
+        assert!(joined(&cv).contains(note), "{lang}: {}", joined(&cv));
+        assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
     }
-    let text = joined(&cv);
-    assert!(text.contains("During a game, the RetroArch menu stays on the Quick Menu. Takes effect from the next game."), "{text}");
-    assert!(cv.has_text("to adjust") && cv.has_text("Open") && cv.has_text("Navigate"));
-    let off = cv.texts.iter().find(|(s, r)| s == "Off" && r.x > 280).map(|(_, r)| *r).unwrap();
-    let pill = cv.fills.iter().find(|(r, col)| *col == a.theme.color("sel_bg") && r.x > 280).map(|(r, _)| *r).unwrap();
-    assert!(pill.y <= off.y && off.y < pill.bottom(), "the pill on Off: {pill:?} {off:?}");
-    assert!(cv.clipped.is_empty(), "{:?}", cv.clipped);
-    // in the panel: the focus on the current value, ◀▶ to adjust
-    press(&mut a, Action::A);
-    assert_eq!(a.panel_focus, Some(0));
-    let cv = draw_texts(&mut a);
-    assert!(cv.has_text("to adjust") && cv.has_text("Back") && !cv.has_text("Select"));
-    // the list wraps from it to the first item
-    press(&mut a, Action::B);
-    press(&mut a, Action::Down);
-    assert_eq!(a.settings_focus, 0);
 }
 
 #[test]
-fn turning_advanced_mode_on_asks_first_and_cancel_or_b_keep_it_off() {
+fn turning_the_full_menu_on_asks_first_and_cancel_or_b_keep_it_off() {
     let c = card("adv-on", 3, false);
-    let mut a = open_advanced(&c, "en");
-    press(&mut a, Action::A); // the panel, on Off
-    press(&mut a, Action::Right); // On: the confirmation
-    let cv = draw_texts(&mut a);
+    let mut a = open_full_menu(&c, "en");
+    press(&mut a, Action::Right); // the confirmation
     let (_, texts) = ADV_CONFIRM[0];
+    let cv = draw_texts(&mut a);
     let all = joined(&cv);
     for t in texts {
         assert!(all.contains(t), "{t}: {all}");
     }
     assert!(cv.has_text("Cancel") && !all.contains("decided"), "no placeholder: {all}");
     assert!(!a.settings.advanced_mode && !settings_file(&c).contains("advanced_mode = true"), "asking writes nothing");
-    // the focus starts on Cancel; ◀▶ do nothing; A on Cancel: still off, back on the panel
+    // the focus starts on Cancel; ◀▶ do nothing; A on Cancel: still off, back on the line
     press(&mut a, Action::Left);
     press(&mut a, Action::Right);
     press(&mut a, Action::A);
     assert!(!a.settings.advanced_mode);
-    assert_eq!(a.panel_focus, Some(0));
+    assert_eq!(a.panel_focus, Some(1));
     let cv = draw_texts(&mut a);
-    assert!(!cv.has_text("Turn on advanced mode?") && !cv.has_text("System menu"));
-    // A on the On line asks too; B keeps it off
-    press(&mut a, Action::Down);
+    assert!(!cv.has_text(texts[0]) && !cv.has_text("System menu"));
+    // A on the line asks too; B keeps it off
     press(&mut a, Action::A);
-    assert!(draw_texts(&mut a).has_text("Turn on advanced mode?"));
+    assert!(draw_texts(&mut a).has_text(texts[0]));
     press(&mut a, Action::B);
-    assert!(!a.settings.advanced_mode && !draw_texts(&mut a).has_text("Turn on advanced mode?"));
+    assert!(!a.settings.advanced_mode && !draw_texts(&mut a).has_text(texts[0]));
     // Up then Down goes back to Cancel
     press(&mut a, Action::A);
     press(&mut a, Action::Up);
     press(&mut a, Action::Down);
     press(&mut a, Action::A);
     assert!(!a.settings.advanced_mode);
-    // Up, A: on, saved on the card, the short toast, the focus on On
+    // Up, A: on, saved on the card, the short toast, the focus still on the line
     press(&mut a, Action::A);
     press(&mut a, Action::Up);
     press(&mut a, Action::A);
@@ -3676,53 +3913,36 @@ fn turning_advanced_mode_on_asks_first_and_cancel_or_b_keep_it_off() {
     assert!(settings_file(&c).lines().any(|l| l == "advanced_mode = true"), "{}", settings_file(&c));
     assert_eq!(a.panel_focus, Some(1));
     let cv = draw_texts(&mut a);
-    assert!(cv.has_text("Advanced: On"));
+    assert!(cv.has_text("RetroArch menu: full") && cv.has_text("Open RetroArch"));
     assert!(joined(&cv).contains("Full RetroArch menu during a game. Takes effect from the next game."));
-    // the RetroArch item is back, before the Advanced mode, which keeps the focus
-    let rows = a.set_rows();
-    assert_eq!(&rows[rows.len() - 3..], [SetRow::Games, SetRow::RetroArch, SetRow::Advanced]);
-    assert_eq!(rows[a.settings_focus], SetRow::Advanced);
-    // the value survives a restart of the launcher (it is on the card)
+    // the list of the Settings does not change; the value survives a restart of the launcher
+    assert_eq!(a.set_rows().last(), Some(&SetRow::Games));
     assert!(app(&c, FakeSystem::default()).settings.advanced_mode);
-    // A on the current value changes nothing and asks nothing
-    press(&mut a, Action::A);
-    assert!(a.settings.advanced_mode && !draw_texts(&mut a).has_text("Turn on advanced mode?"));
 }
 
 #[test]
-fn turning_advanced_mode_off_needs_no_confirmation() {
+fn turning_the_full_menu_off_needs_no_confirmation() {
     let c = card("adv-off", 3, false);
-    let mut a = open_advanced(&c, "en");
-    a.settings.advanced_mode = true;
-    a.settings_focus = a.set_rows().len() - 1;
-    press(&mut a, Action::A);
-    assert_eq!(a.panel_focus, Some(1), "the focus on the current value");
-    // ◀: off at once, no question
-    press(&mut a, Action::Left);
-    assert!(!a.settings.advanced_mode);
-    assert!(settings_file(&c).lines().any(|l| l == "advanced_mode = false"));
-    let cv = draw_texts(&mut a);
-    assert!(cv.has_text("Advanced: Off") && !cv.has_text("Cancel"));
-    assert_eq!(a.panel_focus, Some(0));
-    assert!(!a.set_rows().contains(&SetRow::RetroArch));
-    assert_eq!(a.set_rows()[a.settings_focus], SetRow::Advanced, "the focus stays on the item");
-    // A on the Off line turns it off the same way
-    a.settings.advanced_mode = true;
-    a.settings_focus = a.set_rows().len() - 1;
-    a.panel_focus = Some(0);
-    press(&mut a, Action::A);
-    assert!(!a.settings.advanced_mode && !draw_texts(&mut a).has_text("Cancel"));
+    let mut a = open_full_menu(&c, "en");
+    for key in [Action::Left, Action::A] {
+        a.settings.advanced_mode = true;
+        press(&mut a, key);
+        assert!(!a.settings.advanced_mode, "{key:?}");
+        assert!(settings_file(&c).lines().any(|l| l == "advanced_mode = false"));
+        let cv = draw_texts(&mut a);
+        assert!(cv.has_text("RetroArch menu: quick") && !cv.has_text("Cancel") && !cv.has_text("Open RetroArch"));
+        assert_eq!((a.panel_focus, a.set_rows()[a.settings_focus]), (Some(1), SetRow::Games), "the focus stays");
+    }
     assert!(!app(&c, FakeSystem::default()).settings.advanced_mode);
 }
 
 #[test]
-fn advanced_mode_toasts_are_one_short_line_in_every_language() {
+fn full_menu_toasts_are_one_short_line_in_every_language() {
     let c = card("adv-toast", 3, false);
-    for (lang, on, off) in [("en", "Advanced: On", "Advanced: Off"), ("pt", "Avançado: Ligado", "Avançado: Desligado"),
-                            ("es", "Avanzado: Activado", "Avanzado: Desactivado")] {
-        let mut a = open_advanced(&c, lang);
+    for (lang, on, off) in [("en", "RetroArch menu: full", "RetroArch menu: quick"), ("pt", "Menu do RetroArch: completo", "Menu do RetroArch: rápido"),
+                            ("es", "Menú de RetroArch: completo", "Menú de RetroArch: rápido")] {
+        let mut a = open_full_menu(&c, lang);
         a.settings.advanced_mode = false;
-        press(&mut a, Action::A);
         press(&mut a, Action::Right);
         press(&mut a, Action::Up);
         press(&mut a, Action::A);
@@ -3741,8 +3961,7 @@ fn advanced_confirmation_matches_the_prototype_ruler() {
     let c = card("adv-ruler", 3, false);
     let near = |v: i32, b: f32| (v as f32 - b).abs() <= 1.5;
     for (lang, texts) in ADV_CONFIRM {
-        let mut a = open_advanced(&c, lang);
-        press(&mut a, Action::A);
+        let mut a = open_full_menu(&c, lang);
         press(&mut a, Action::Right);
         let cv = draw_texts(&mut a);
         assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
@@ -3779,20 +3998,21 @@ fn advanced_confirmation_matches_the_prototype_ruler() {
 }
 
 #[test]
-fn retroarch_item_of_the_advanced_mode_opens_the_menu_without_a_game() {
+fn open_retroarch_in_games_opens_the_menu_without_a_game() {
     let c = card("adv-ra", 3, false);
-    let mut a = open_advanced(&c, "en");
+    let mut a = open_full_menu(&c, "en");
     a.settings.advanced_mode = true;
-    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::RetroArch).unwrap();
+    press(&mut a, Action::Down);
+    assert_eq!(a.panel_focus, Some(2));
     let cv = draw_texts(&mut a);
-    assert!(cv.texts.iter().any(|(t, r)| t == "RetroArch" && r.x < 280));
-    assert!(cv.texts.iter().any(|(t, r)| t == "Open the RetroArch menu" && r.x > 280));
-    assert!(joined(&cv).contains("RetroArch settings for every game, without opening a game."));
-    // A enters the panel, A on its one line: the menu request, exit 65
-    press(&mut a, Action::A);
+    assert!(cv.texts.iter().any(|(t, r)| t == "Open RetroArch" && r.x > 280) && cv.has_text("Open"));
+    assert!(joined(&cv).contains("The RetroArch menu without a game: cores, options and controls."));
+    // ◀▶ do nothing; A: the menu request, exit 65, and no list update
+    press(&mut a, Action::Right);
     assert_eq!(a.exit, None);
     press(&mut a, Action::A);
     assert_eq!(a.exit, Some(Exit::RetroArch));
+    assert!(!a.start_update);
     assert_eq!(Exit::RetroArch as i32, 65);
     let launch = fs::read_to_string(c.root.join("run/launch")).unwrap();
     assert!(launch.starts_with("kind=menu\nsystem=-\nrunner=retroarch\n"), "{launch}");

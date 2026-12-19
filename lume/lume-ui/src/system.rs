@@ -24,12 +24,20 @@ pub trait SystemAdapter {
     fn save_brightness(&mut self);
     /// (text key, value) pairs of the System panel
     fn info(&self) -> Vec<(&'static str, String)>;
+    /// The console's name (the device tree's model, else the board)
+    fn model(&self) -> Option<String>;
+    /// The versions of the About item (launcher-adjustments 17.3), read from the files of the
+    /// system; only called when the item gets the focus
+    fn about(&self) -> lume_core::about::About;
     /// battery level in percent and whether it is charging; None without a battery
     fn battery(&self) -> Option<(u8, bool)>;
     /// (Wi-Fi connected, Bluetooth connected), for the status bar
     fn network(&self) -> (bool, bool);
     /// The IPv4 address of the Wi-Fi interface (not a Wi-Fi Direct one), for SSH over Wi-Fi
     fn wifi_address(&self) -> Option<String>;
+    /// A PC holds the USB gadget configured (a `state` of class/udc): the launcher never
+    /// suspends by itself then, `lume push` and `lume dev` would lose the console
+    fn pc_connected(&self) -> bool;
     /// Free bytes of the games partition (`statvfs` of /storage), for the Card panel
     fn card_free(&self) -> Option<u64>;
     /// Bytes of the card after the end of the games partition, unused by any partition
@@ -138,6 +146,13 @@ pub fn read_network(sys: &Path) -> (bool, bool) {
         .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().contains(':')))
         .unwrap_or(false);
     (wifi, bt)
+}
+
+/// Whether a USB device controller is in the state `configured`: a PC uses the gadget.
+pub fn udc_configured(sys: &Path) -> bool {
+    std::fs::read_dir(sys.join("class/udc"))
+        .map(|d| d.flatten().any(|e| std::fs::read_to_string(e.path().join("state")).is_ok_and(|s| s.trim() == "configured")))
+        .unwrap_or(false)
 }
 
 /// The CPU temperature in millidegrees: the thermal zone whose type names the CPU or the SoC
@@ -561,10 +576,7 @@ impl SystemAdapter for RealSystem {
 
     fn info(&self) -> Vec<(&'static str, String)> {
         let mut out = Vec::new();
-        let model = std::fs::read_to_string(self.proc_.join("device-tree/model"))
-            .map(|s| s.trim_end_matches('\0').trim().to_string())
-            .unwrap_or_else(|_| std::fs::read_to_string("/etc/lume/board").unwrap_or_default().trim().to_string());
-        out.push(("model", model));
+        out.push(("model", self.model().unwrap_or_default()));
         let cores = std::fs::read_to_string(self.proc_.join("cpuinfo")).map(|t| t.matches("processor").count()).unwrap_or(0);
         let mhz = read_num(&self.sys.join("devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")).map(|k| format!(" · {} MHz", k / 1000)).unwrap_or_default();
         out.push(("cpu", format!("{cores} × {}{mhz}", std::env::consts::ARCH)));
@@ -589,8 +601,23 @@ impl SystemAdapter for RealSystem {
         out
     }
 
+    fn model(&self) -> Option<String> {
+        std::fs::read_to_string(self.proc_.join("device-tree/model"))
+            .or_else(|_| std::fs::read_to_string("/etc/lume/board"))
+            .ok()
+            .map(|s| s.trim_end_matches('\0').trim().to_string())
+    }
+
+    fn about(&self) -> lume_core::about::About {
+        lume_core::about::read(Path::new("/"))
+    }
+
     fn battery(&self) -> Option<(u8, bool)> {
         read_battery(&self.sys)
+    }
+
+    fn pc_connected(&self) -> bool {
+        udc_configured(&self.sys)
     }
 
     fn card_free(&self) -> Option<u64> {
@@ -630,9 +657,13 @@ pub struct FakeSystem {
     pub vol: u8,
     pub bri: u8,
     pub info_reads: std::cell::Cell<u32>,
+    pub about: lume_core::about::About,
+    pub about_reads: std::cell::Cell<u32>,
     pub batt: Option<(u8, bool)>,
     pub net: (bool, bool),
     pub addr: Option<String>,
+    /// a PC on the USB cable
+    pub pc: bool,
     pub free: Option<u64>,
     pub spare: Option<u64>,
     /// the brightness last saved with `save_brightness` (the dimming never saves)
@@ -670,6 +701,13 @@ impl SystemAdapter for FakeSystem {
         self.info_reads.set(self.info_reads.get() + 1);
         vec![("model", "Fake".into()), ("launcher_rss", "1234 KB".into())]
     }
+    fn model(&self) -> Option<String> {
+        Some("Fake".into())
+    }
+    fn about(&self) -> lume_core::about::About {
+        self.about_reads.set(self.about_reads.get() + 1);
+        self.about.clone()
+    }
     fn battery(&self) -> Option<(u8, bool)> {
         self.batt
     }
@@ -678,6 +716,9 @@ impl SystemAdapter for FakeSystem {
     }
     fn wifi_address(&self) -> Option<String> {
         self.addr.clone()
+    }
+    fn pc_connected(&self) -> bool {
+        self.pc
     }
     fn card_free(&self) -> Option<u64> {
         self.free
@@ -693,6 +734,20 @@ impl SystemAdapter for FakeSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pc_on_the_cable_is_a_configured_controller() {
+        let d = std::env::temp_dir().join(format!("lume-udc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(!udc_configured(&d), "no controller");
+        let udc = d.join("class/udc/ff300000.usb");
+        std::fs::create_dir_all(&udc).unwrap();
+        for (state, want) in [("not attached\n", false), ("powered\n", false), ("configured\n", true), ("suspended\n", false)] {
+            std::fs::write(udc.join("state"), state).unwrap();
+            assert_eq!(udc_configured(&d), want, "{state:?}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn unused_space_after_the_games_partition() {

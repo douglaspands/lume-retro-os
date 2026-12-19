@@ -81,6 +81,10 @@ grep -qx 'user_language = "{retro_lang}"' $cfg
 mkdir -p $R/etc/lume
 echo {lang} > $R/etc/lume/language
 cp /work/LEIA-ME.txt $R/usr/share/lume/LEIA-ME.txt
+# Versions of the glibc base of the ports, for the About item of the launcher: the base is only
+# mounted while a port runs (launcher-adjustments 17.2)
+ports_base='{ports_base}'
+if [ -n "$ports_base" ]; then printf '%b' "$ports_base" > $R/usr/share/lume/ports-base; fi
 cp /configure.sh $R/tmp/configure.sh
 chroot $R /bin/sh /tmp/configure.sh {tty} {baud} {board}
 rm -f $R/tmp/configure.sh
@@ -108,11 +112,30 @@ tar -C $R --numeric-owner --sort=name -cf /out/rootfs.tar .
 """
 
 
+# Debian suite of the glibc base -> its release number
+DEBIAN_RELEASE = {"bookworm": "12", "trixie": "13"}
+
+
+def ports_base_text(target: Target, manifests: Path | None = None) -> str:
+    """`debian=` and `glibc=` lines of the glibc base of a console, from its versioned manifest
+    (rootfs/glibc/manifest-<debarch>.txt); "" for a target without a base (the vm)."""
+    from lume_tool import glibc_base, slots
+
+    debarch = slots.GLIBC_DEBARCH.get(target.name)
+    if debarch is None:
+        return ""
+    path = glibc_base.manifest_path(debarch, manifests or glibc_base.MANIFEST_DIR)
+    head = dict(line.split("=", 1) for line in path.read_text().split("\n\n", 1)[0].splitlines()
+                if "=" in line and not line.startswith("#"))
+    return f"debian={DEBIAN_RELEASE[head['suite']]}\nglibc={head['glibc']}\n"
+
+
 def _rootfs_script(target: Target, language: str) -> str:
     tty, baud = serial_console(target)
     return _ROOTFS_SCRIPT.format(
         ver=ALPINE_VERSION, mirror=MIRROR, tty=tty, baud=baud, arch=target.alpine_arch,
         board=target.name, lang=language, retro_lang=lang.retro_language(language),
+        ports_base=ports_base_text(target).replace("\n", "\\n"),
     )
 
 

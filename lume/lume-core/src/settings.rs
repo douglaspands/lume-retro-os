@@ -28,15 +28,45 @@ pub struct Settings {
     /// RetroArch menu during a game, its own notifications and the Settings' RetroArch item.
     /// The RetroArch frontend script reads it from this file at every start (the next game).
     pub advanced_mode: bool,
+    /// Energy: "Suspend when idle" (launcher-adjustments 18.1), on from the factory.
+    pub idle_suspend: bool,
+    /// Energy: "Suspend after", in minutes counted from the idle state ([`SUSPEND_AFTER`]); read
+    /// it with [`Settings::suspend_after`], which refuses a value edited by hand.
+    pub idle_suspend_min: u32,
 }
+
+/// The choices of "Suspend after", in minutes, and the factory one (the user, 2026-12-19).
+pub const SUSPEND_AFTER: [u32; 4] = [5, 10, 15, 30];
+pub const SUSPEND_AFTER_DEFAULT: u32 = 5;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { language: "en".into(), theme: String::new(), battery_percent: true, show_clock: true, ssh_wifi: false, advanced_mode: false }
+        Settings {
+            language: "en".into(),
+            theme: String::new(),
+            battery_percent: true,
+            show_clock: true,
+            ssh_wifi: false,
+            advanced_mode: false,
+            idle_suspend: true,
+            idle_suspend_min: SUSPEND_AFTER_DEFAULT,
+        }
     }
 }
 
 impl Settings {
+    /// The minutes of "Suspend after": one of [`SUSPEND_AFTER`], else the factory value.
+    pub fn suspend_after(&self) -> u32 {
+        if SUSPEND_AFTER.contains(&self.idle_suspend_min) { self.idle_suspend_min } else { SUSPEND_AFTER_DEFAULT }
+    }
+
+    /// The next (`dir` +1) or previous (-1) choice of "Suspend after", wrapping.
+    pub fn suspend_after_step(&self, dir: i32) -> u32 {
+        let n = SUSPEND_AFTER.len() as i32;
+        let i = SUSPEND_AFTER.iter().position(|m| *m == self.suspend_after()).unwrap_or(0) as i32;
+        SUSPEND_AFTER[(i + dir).rem_euclid(n) as usize]
+    }
+
     /// The settings of the file; without a valid `language` in it, the build's language (the
     /// factory RetroArch config, `lume build --lang`), English without one.
     pub fn load(path: &Path) -> Settings {
@@ -205,6 +235,16 @@ mod tests {
         assert!(Settings::load(&p).advanced_mode);
         std::fs::write(&p, "language = \"pt\"\n").unwrap();
         assert!(!Settings::load(&p).advanced_mode);
+        // "Suspend when idle" (18.1): on and 5 min unless the file says otherwise; a time that is
+        // not a choice is the factory one
+        let l = Settings::load(&p);
+        assert!(l.idle_suspend && l.suspend_after() == 5);
+        assert_eq!((l.suspend_after_step(1), l.suspend_after_step(-1)), (10, 30));
+        std::fs::write(&p, "idle_suspend = false\nidle_suspend_min = 30\n").unwrap();
+        let l = Settings::load(&p);
+        assert!(!l.idle_suspend && l.suspend_after() == 30 && l.suspend_after_step(1) == 5);
+        std::fs::write(&p, "idle_suspend_min = 0\n").unwrap();
+        assert_eq!(Settings::load(&p).suspend_after(), 5);
         std::fs::write(&p, "language = \"xx\"\nvolume = 250\nunknown = 1\n").unwrap();
         let l = Settings::load(&p);
         assert_eq!(l.language, "en");
