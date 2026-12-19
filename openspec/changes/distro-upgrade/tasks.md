@@ -153,6 +153,8 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **Rust:** o workspace `lume/` compila com o Rust 1.100, sem aviso novo do `clippy` silenciado;
   - **bluez-alsa 5.0.0:** `lume-audio` (`need bluealsa` do `lume-btaudio`, o `btaudio`), `lume-net` (`btd`) e `lume-input` (`input.c`) passam aos nomes novos `bluealsad` e `bluealsactl` (e ao serviço OpenRC que o pacote do 3.25 trouxer), com os testes deles (levantamento S-07; aprovado pelo usuário, 2026-12-18).
 
+  - **Perfil PGO (2026-12-18, build da 4.2):** o `fbneo` do armv7 parou a imagem: a função `extract_basename` (`burner/libretro/libretro.cpp`, só trata nome de arquivo) tem outro fluxo no 3.25 e não bate com o perfil. O `cores_lume.py` ganhou `-Wno-error=coverage-mismatch` (c03af5cb): a função sai sem o perfil e o aviso fica no log. Contar os avisos no fim do build: muitos, ou um numa função quente, pedem um treino novo, num nó à parte (design D4).
+
   Verificação: o `cargo test` do workspace, os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto) e o `test_aports.py` passando.
 - [ ] 4.2 As imagens completas, num build normal:
   - **build:** `lume build console` (sem `--experiment`, vira o `latest`) nas duas arquiteturas e as duas bases glibc, com a fila de CPU e a vigia de temperatura;

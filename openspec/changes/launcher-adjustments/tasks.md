@@ -343,6 +343,11 @@ O desenho está na D11 da `sdl3-runtime` (copiada para a D13 do design desta cha
 
   Verificação: testes de unidade com arquivos falsos (os campos lidos, o arquivo ausente que vira "—", o banco do `apk` grande lido em tempo curto), e o teste do build que confere o arquivo da base.
 - [ ] 17.3 A tela no `lume-ui` (já no SDL3), como no protótipo aprovado: o `SetRow::About` ao lado do `System`, e a lista rolável de pacotes com a régua do protótipo. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas, e um teste de que nada do Sobre é lido antes de a tela abrir.
+  - **Código da 17.2 e da 17.3 feito em 2026-12-19, na branch `la/17-about` (worktree `out/worktrees/la-17`), fora da imagem da `distro-upgrade` 4.2; falta o merge.**
+    - **Leitura:** `lume_core::about`, só quando o item recebe o foco; ao sair, os dados são soltos. O teste confere que nada é lido antes.
+    - **Base dos ports:** o build grava `/usr/share/lume/ports-base` (`debian=`, `glibc=`) a partir do manifesto versionado da base, sem montar a base. O manifesto só tem a série do Debian, então aparece "Debian 13", e não "Debian 13.8" como no protótipo.
+    - **Tela:** linhas de 1,55 em, mais densas que as dos outros painéis, para caberem as 13 linhas da lista e a posição. Um nome longo encolhe até 0,7 em para caber com a versão.
+    - **Testes:** `lume-core` `about` 4, `lume-ui` 81 + 131 nas duas execuções, `test_ports_base_file.py` e `test_stage_inputs.py` 18. O `tests/bt.rs` falhou em 2 de 3 rodadas com o build da imagem rodando no PC (na última, o `a_slow_or_absent_helper…`, que mede tempo; o teste da primeira não foi anotado): repetir com o PC livre antes do merge.
 - [ ] 17.4 Build e `push` nos dois consoles, sobre a imagem da `distro-upgrade`, e a prova com o usuário: as versões batem com o manifesto do build e com o slot `glibc`, a lista rola, e o tempo até o launcher não muda (mediana de 5 boots contra a imagem sem o Sobre). Verificação: a nota nesta tarefa e a P-92 movida para "Concluídas".
 
 ## 18. Suspender sozinho no launcher sem uso (pedido do usuário, 2026-12-18)
