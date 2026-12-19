@@ -33,6 +33,20 @@
   <main id="list"></main>
   <script>
     const ITEMS = [
+      { title: 'Modo desempenho', notes: [
+          'Com ele ligado, o processador fica sempre no máximo durante o jogo. Gasta bem mais bateria. Vem desligado.',
+          'Pode ser ligado para tudo (em Energia), para um sistema (botão Y na lista de jogos) ou para um jogo só.',
+          'O jogo manda no sistema, e o sistema manda na Energia. "Padrão" segue o nível de cima e mostra entre parênteses o que vale.',
+          'Nenhum dos três pede confirmação, como o Overclock.',
+        ], screens: [
+          ['desemp', 'Energia: desligado, como vem de fábrica'],
+          ['desemp-on', 'Energia: ligado para todos os jogos'],
+          ['desemp-sis', 'Opções do sistema (Y): no Padrão'],
+          ['desemp-sis-on', 'Opções do sistema: ligado só para ele'],
+          ['desemp-jogo', 'Opções do jogo: no Padrão, desligado'],
+          ['desemp-jogo-sis', 'Opções do jogo: no Padrão, com o sistema dele ligado'],
+          ['desemp-jogo-on', 'Opções do jogo: ligado só para ele'],
+        ] },
       { approved: '2026-12-19', title: '1. Menu completo do RetroArch, dentro de "Games"', notes: [
           'O item "Modo avançado" sai da lista das Configurações.',
           'Dentro de "Games" ficam: "Atualizar listas", "Menu completo do RetroArch" e, só com ele ligado, "Abrir o RetroArch".',

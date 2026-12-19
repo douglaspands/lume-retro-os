@@ -256,6 +256,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
   - o lugar da escolha por sistema (proposta: uma lista dos sistemas dentro da linha da Energia, cada um com Padrão, Ligado e Desligado).
 
   Textos en, pt e es, nos 4 temas. Verificação: a régua a 640x480 sem corte e a aprovação do usuário no navegador, anotada no `design-das-telas.md` com a data.
+  - **2026-12-19: protótipo feito, espera a aprovação do usuário** (`revisao.html`; telas `?tela=desemp`, `desemp-on`, `desemp-sis[-on|-off]` e `desemp-jogo[-on|-off|-sis]`). A escolha por sistema mudou de lugar em relação à proposta: em vez de uma lista dentro da Energia, é uma linha nas **opções do console** (Y na lista de jogos), junto do emulador, do aspecto e do shader. "Padrão" segue o nível de cima e mostra o valor que vale. O `check-i18n.js` passa, e as telas em pt no tema Lume cabem a 640x480; os outros temas e idiomas ainda não foram medidos.
 - [x] 8.2 Formato: `performance on|off`, `performance_system <sistema> on|off` e `performance_game <chave> on|off` no `power.conf` (parser e validador do `power-profiles.sh`, `lume-core::powerconf` com o `PowerConf::set`), publicados no `power.state`. "Padrão" é a ausência da linha, e a imagem traz `performance off`. Verificação: testes de shell do parser (aceito, recusado, a carta vence a imagem) e do `powerconf` em Rust, e o formato no `docs/LOGS.md`.
   - 2026-12-18, feita por opus na sessão principal, sem subagente.
     - **Parser:** o `power-profiles.sh` valida as três linhas por item e publica `performance default off` sem a linha.

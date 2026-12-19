@@ -379,7 +379,7 @@
 
   /* ------------------------------------------------------------ Menu do jogo */
   const coresOfId = cid => data.consoleOf(cid).cores.map(data.coreName);
-  const valuesFor = (cid, key) => key === 'core' ? coresOfId(cid) : key === 'aspect' ? ASPECTS : key === 'oc' ? ['on', 'off'] : SHADERS;   // 'oc' (overclock-and-factory-settings 6.1, D7): per game only, cycles Default / On / Off
+  const valuesFor = (cid, key) => key === 'core' ? coresOfId(cid) : key === 'aspect' ? ASPECTS : key === 'oc' || key === 'perf' ? ['on', 'off'] : SHADERS;   // 'oc' (overclock-and-factory-settings 6.1, D7): per game only, cycles Default / On / Off
   const sysDefault = (cid, key) => key === 'core' ? coresOfId(cid)[0] : key === 'aspect' ? 'core' : 'none';
   const optLabel = (k, v) => k === 'core' ? v : k === 'aspect' ? (v === 'core' ? t('coreAspect') : '4:3') : t('sh_' + v);
   const hasOverride = g => !!GOV[g.id] && Object.keys(GOV[g.id]).length > 0;
@@ -400,7 +400,17 @@
     if (Object.keys(o).length) GOV[g.id] = o; else delete GOV[g.id];
     save('gov', GOV);
   }
+  /* overclock-and-factory-settings 8.1 (D9): performance mode by game, by system, then the line of the Energy panel. "Default" is
+     the absence of the line in power.conf (performance_game, performance_system, performance). */
+  const perfOf = (g, cid) => (g && (GOV[g.id] || {}).perf) || (CDEF[cid] || {}).perf || (ENERGY.perf ? 'on' : 'off');
+  function cyclePerfConsole(cid, dir) {                // unlike the other console rows this one has Default (it follows the Energy line)
+    const vals = ['', 'on', 'off'], cur = (CDEF[cid] || {}).perf || '', nxt = vals[(vals.indexOf(cur) + dir + 3) % 3];
+    const o = Object.assign({}, CDEF[cid]); if (nxt) o.perf = nxt; else delete o.perf;
+    if (Object.keys(o).length) CDEF[cid] = o; else delete CDEF[cid];
+    save('cdef', CDEF);
+  }
   function cycleConsole(cid, key, dir) {               // padrão do console: só valores; voltar ao padrão do sistema apaga a chave
+    if (key === 'perf') { cyclePerfConsole(cid, dir); return; }
     const vals = valuesFor(cid, key), cur = eff({ id: '', cid })[key];
     const nxt = vals[(vals.indexOf(cur) + dir + vals.length) % vals.length];
     const o = Object.assign({}, CDEF[cid]); if (nxt === sysDefault(cid, key)) delete o[key]; else o[key] = nxt;
@@ -440,7 +450,9 @@
       const c = data.consoleOf(m.cid), o = eff({ id: '', cid: m.cid });
       const n = gamesOf(m.cid).filter(hasOverride).length, lset = (S.th && S.th.tokens['logo-set']) || 'white';
       const row = k => ({ k, l: t(k === 'core' ? 'emu' : k), v: optLabel(k, o[k]), cyc: true, ovr: o.src[k] === 'console' });
-      m.opts = [row('core'), row('aspect'), ...(data.isRetroarch(o.core) ? [row('shader')] : []), { k: 'clear', l: t('clearGames'), v: String(n), dis: n === 0 }];
+      const cp = (CDEF[m.cid] || {}).perf;
+      const perfRow = { k: 'perf', l: t('perfRow'), v: cp ? t(cp) : t('inherit') + ' (' + t(perfOf(null, '')) + ')', cyc: true, ovr: !!cp };   // 8.1
+      m.opts = [row('core'), row('aspect'), ...(data.isRetroarch(o.core) ? [row('shader')] : []), perfRow, { k: 'clear', l: t('clearGames'), v: String(n), dis: n === 0 }];
       m.i = Math.min(m.i, m.opts.length - 1);
       const mark = c.logo ? `<img class="big clogo" alt="${esc(c.abbr)}" src="assets/logos/${lset}/${c.id}.svg">` : `<b>${esc(c.abbr)}</b>`;
       $('#o-menu .sheet').innerHTML = `<div class="cover">${mark}</div><div class="sbody"><h2>${esc(c.sub)}</h2><div class="sub">${t('consoleOpts')}</div>` + rowsHtml(m.opts, m.i) + '</div>';
@@ -452,13 +464,14 @@
     /* overclock-and-factory-settings 6.1 (D7): any emulator, libretro or standalone. Default follows the Overclock line of the
        Energy panel and shows the value it resolves to; no confirmation. Simulated: on the device it is the `overclock_game <key> on|off` line of power.conf. */
     const ocRow = () => { const go = (GOV[g.id] || {}).oc; return { k: 'oc', l: t('oclock'), v: go ? t(go) : t('inherit') + ' (' + t(ENERGY.oc ? 'on' : 'off') + ')', cyc: true, ovr: !!go }; };
+    const perfGame = () => { const go = (GOV[g.id] || {}).perf; return { k: 'perf', l: t('perfRow'), v: go ? t(go) : t('inherit') + ' (' + t(perfOf(null, g.cid)) + ')', cyc: true, ovr: !!go }; };   // 8.1
     if (!m.slots) {
       const has = savesOf(g, o.core).length > 0, other = has ? 0 : savesElse(g, o.core);   // save state é do core: avisa se existem em outro
       opts = [{ k: 'play', l: t('play') },
               { k: 'state', l: t('state'), v: has ? '' : (other ? other + ' ' + t('otherCore') : t('nosave')), dis: !has },
               optRow('core'), optRow('aspect'),
               ...(data.isRetroarch(o.core) ? [optRow('shader')] : []),             // shader só existe em core do RetroArch
-              ocRow(),
+              ocRow(), perfGame(),
               { k: 'fav', l: favs.has(g.id) ? t('favDel') : t('favAdd'), v: favs.has(g.id) ? '★' : '☆' }];
     } else opts = savesOf(g, o.core).map(s => ({ k: 'slot:' + s.k, l: slotName(s.k), v: s.d, th: s.th }));
     m.opts = opts; m.i = Math.min(m.i, opts.length - 1);
@@ -898,14 +911,14 @@
   /* launcher-adjustments 18.1: "Suspend when idle" (on/off) and, right below, "Suspend after" (5/10/15/30 min, counted from the
      idle state). The time row stays in place with the switch off, dimmed and without effect. Factory values (the user,
      2026-12-19): on, 5 min. Simulated: on the device both values live in the settings.toml of the card. */
-  const ENERGY = { prot: load('eprot', true), lvl: load('elvl', 80), crit: load('ecrit', false), oc: load('eoc', false), susp: load('esusp', true), after: load('eafter', 5) };
+  const ENERGY = { prot: load('eprot', true), lvl: load('elvl', 80), crit: load('ecrit', false), oc: load('eoc', false), perf: load('eperf', false), susp: load('esusp', true), after: load('eafter', 5) };
   const ENERGY_LEVELS = [80, 85, 90], SUSPEND_MIN = [5, 10, 15, 30];
-  const energyRows = () => ['prot'].concat(ENERGY.prot ? ['level'] : [], ['crit', 'oc', 'susp', 'after']);
+  const energyRows = () => ['prot'].concat(ENERGY.prot ? ['level'] : [], ['crit', 'oc', 'perf', 'susp', 'after']);   // 'perf': overclock-and-factory-settings 8.1, the `performance on|off` line
   function energyPanel(i) {
     const rows = energyRows();
     const val = k => k === 'level' ? ENERGY.lvl + ' %' : k === 'after' ? ENERGY.after + ' min' : t(ENERGY[k] ? 'on' : 'off');
-    const lbl = { prot: 'bprot', level: 'blevel', crit: 'bcrit', oc: 'oclock', susp: 'isusp', after: 'iafter' };
-    const note = { crit: 'bcritNote', oc: 'ocNote', susp: 'isuspNote', after: ENERGY.susp ? 'isuspNote' : 'iafterOff' };
+    const lbl = { prot: 'bprot', level: 'blevel', crit: 'bcrit', oc: 'oclock', perf: 'perf', susp: 'isusp', after: 'iafter' };
+    const note = { crit: 'bcritNote', oc: 'ocNote', perf: 'perfNote', susp: 'isuspNote', after: ENERGY.susp ? 'isuspNote' : 'iafterOff' };
     const cur = rows[Math.max(i, 0)];
     return `<h3>${t('energy')}</h3>` + rows.map((k, j) => `<div class="row act${j === i ? ' sel' : ''}${k === 'after' && !ENERGY.susp ? ' dis' : ''}"><span>${t(lbl[k])}</span><span class="st">${val(k)}</span></div>`).join('') +
       `<p class="note">${t(note[cur] || 'bprotNote')}</p>`;
@@ -915,6 +928,7 @@
     if (k === 'prot') { ENERGY.prot = !ENERGY.prot; save('eprot', ENERGY.prot); }
     else if (k === 'crit') { ENERGY.crit = !ENERGY.crit; save('ecrit', ENERGY.crit); }
     else if (k === 'oc') { ENERGY.oc = !ENERGY.oc; save('eoc', ENERGY.oc); }
+    else if (k === 'perf') { ENERGY.perf = !ENERGY.perf; save('eperf', ENERGY.perf); }
     else if (k === 'susp') { ENERGY.susp = !ENERGY.susp; save('esusp', ENERGY.susp); }
     else if (k === 'after') { if (ENERGY.susp) { const n = SUSPEND_MIN.length; ENERGY.after = SUSPEND_MIN[(SUSPEND_MIN.indexOf(ENERGY.after) + dir + n) % n]; save('eafter', ENERGY.after); } }
     else { const n = ENERGY_LEVELS.length; ENERGY.lvl = ENERGY_LEVELS[(ENERGY_LEVELS.indexOf(ENERGY.lvl) + dir + n) % n]; save('elvl', ENERGY.lvl); }
@@ -1184,7 +1198,23 @@
       S.menu = { g, i: 0, slots: false }; renderMenu(); S.menu.i = S.menu.opts.findIndex(o => o.k === 'oc'); renderMenu();
       $('#o-menu').classList.add('on');
     }
-    else if (n === 'tela') go('lite');                                 // 15.6: the "Tela" panel previewed from the list
+    /* overclock-and-factory-settings 8.1: performance mode (review only, not saved). desemp / desemp-on = the Energy line;
+       desemp-sis[-on|-off] = the console options; desemp-jogo[-on|-off|-sis] = the game sheet, -sis following its system */
+    else if (n === 'desemp' || n === 'desemp-on') {
+      ENERGY.prot = true; ENERGY.perf = n === 'desemp-on'; go('energy', { i: energyRows().indexOf('perf') });
+    }
+    else if (/^desemp-(sis|jogo)(-on|-off|-sis)?$/.test(n || '')) {
+      const m = /^desemp-(sis|jogo)(-on|-off|-sis)?$/.exec(n), v = m[2] ? m[2].slice(1) : '', cid = CONSOLES[0].id;
+      ENERGY.perf = false; delete CDEF[cid];
+      if (m[1] === 'sis') { if (v) CDEF[cid] = { perf: v }; S.menu = { kind: 'console', cid, i: 0 }; }
+      else {
+        const g = { id: 'sample:perf', cid, abbr: CONSOLES[0].abbr, title: t('ss_sample'), img: null, saves: [] };
+        delete GOV[g.id]; if (v === 'sis') CDEF[cid] = { perf: 'on' }; else if (v) GOV[g.id] = { perf: v };
+        S.menu = { g, i: 0, slots: false };
+      }
+      renderMenu(); S.menu.i = S.menu.opts.findIndex(o => o.k === 'perf'); renderMenu(); $('#o-menu').classList.add('on');
+    }
+    else if (n === 'tela') go('lite');                                // 15.6: the "Tela" panel previewed from the list
     else if (n === 'time') go('settime');                                  // "Acertar a hora", preview
     else if (n === 'time-set') { go('settime'); openTime(); renderSettings(); }
     else if (n === 'time-confirm') { go('settime'); openTime(); S.sub.f = 4; S.sub.v.mi = (S.sub.v.mi + 7) % 60; timeKey('A'); }
