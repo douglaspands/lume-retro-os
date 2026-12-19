@@ -159,13 +159,10 @@ pub enum SetRow {
     About,
     /// the card's maintenance: free space, last runs, Optimize now, Check on next boot (D5)
     Card,
-    /// the game lists' actions: Update lists (A)
+    /// the last item: Update lists, "Full menu" (the full RetroArch menu, `advanced_mode` in
+    /// `settings.toml`; turning it on asks a vertical confirmation, turning it off does not) and,
+    /// with it on, the RetroArch menu without a game (exit 65) (launcher-adjustments 8.2, 8.4)
     Games,
-    /// the RetroArch menu without a game (exit 65): only with the Advanced mode on (8.2)
-    RetroArch,
-    /// "Advanced mode" (launcher-adjustments 8.2, P-101), the last item: Off / On; turning it
-    /// on asks a vertical confirmation, turning it off does not
-    Advanced,
 }
 
 /// "Set the time" (launcher-adjustments 3.1, 3.3): the fields year, month, day, hour and
@@ -2238,11 +2235,6 @@ impl<S: SystemAdapter> App<S> {
             v.push(SetRow::Bluetooth);
         }
         v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::SetTime, SetRow::Volume, SetRow::Brightness, SetRow::Energy, SetRow::System, SetRow::About, SetRow::Card, SetRow::Games]);
-        // the Advanced mode (8.2) brings the RetroArch item back, before its own (the last)
-        if self.settings.advanced_mode {
-            v.push(SetRow::RetroArch);
-        }
-        v.push(SetRow::Advanced);
         v
     }
 
@@ -2441,17 +2433,15 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Wifi => Vec::new(),
             // the Bluetooth panel (7.3): its own rows and keys (bt_input) while it has the focus
             SetRow::Bluetooth => vec![PanelRow::Action],
-            SetRow::Games => vec![PanelRow::Action],
+            // Update lists, the full RetroArch menu (8.4) and, with it on, Open RetroArch
+            SetRow::Games if self.settings.advanced_mode => vec![PanelRow::Action, PanelRow::Toggle, PanelRow::Action],
+            SetRow::Games => vec![PanelRow::Action, PanelRow::Toggle],
             // All packages: the list has its own keys (about_input)
             SetRow::About if self.about.as_ref().is_some_and(|i| !i.packages.is_empty()) => vec![PanelRow::Action],
             // Optimize now
             SetRow::Card => vec![PanelRow::Action],
             // the fields: their own keys (time_input) while the panel has the focus
             SetRow::SetTime => vec![PanelRow::Action],
-            // Open the RetroArch menu
-            SetRow::RetroArch => vec![PanelRow::Action],
-            // Off, On (8.2)
-            SetRow::Advanced => vec![PanelRow::Choice(0), PanelRow::Choice(1)],
             _ => Vec::new(),
         }
     }
@@ -2464,44 +2454,31 @@ impl<S: SystemAdapter> App<S> {
                 let current = self.themes.chosen(&self.settings.theme).to_string();
                 self.themes.list().iter().position(|t| *t == current).unwrap_or(0)
             }
-            SetRow::Advanced => self.settings.advanced_mode as usize,
             _ => 0,
         }
     }
 
-    /// Picks Off (0) or On (1) of the Advanced mode (8.2): On asks the vertical confirmation
-    /// first (Turn on on top, Cancel below and focused); Off is applied at once, with no
-    /// question (the way back to the safe state). The current value changes nothing.
-    fn choose_advanced(&mut self, on: bool) {
-        if on == self.settings.advanced_mode {
-            return;
-        }
-        if on {
-            self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind: ConfirmKind::Advanced, focus: 1 }) });
-        } else {
+    /// Games > "Full menu" (8.4): turning the full RetroArch menu on asks the vertical
+    /// confirmation first (Turn on on top, Cancel below and focused); turning it off is applied
+    /// at once, with no question (the way back to the safe state).
+    fn toggle_advanced(&mut self) {
+        if self.settings.advanced_mode {
             self.set_advanced(false);
+        } else {
+            self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind: ConfirmKind::Advanced, focus: 1 }) });
         }
     }
 
-    /// Saves the Advanced mode on the card (the RetroArch frontend script reads it at the next
-    /// game) and says so in a short toast; the panel's focus follows the value.
+    /// Saves the full RetroArch menu's switch on the card (the RetroArch frontend script reads it
+    /// at the next game) and says so in a short toast; the focus stays on its line.
     fn set_advanced(&mut self, on: bool) {
         self.settings.advanced_mode = on;
         self.save_settings();
         lume_core::log::line("lume-ui", &format!("advanced mode {}", if on { "on" } else { "off" }));
         self.toast_key(if on { "adv_on_done" } else { "adv_off_done" });
-        if self.panel_focus.is_some() {
-            self.panel_focus = Some(on as usize);
-        }
-        // turned off, the RetroArch item goes away: the focus stays on this item (the last)
-        let rows = self.set_rows();
-        if let Some(i) = rows.iter().position(|r| *r == SetRow::Advanced) {
-            self.settings_focus = i;
-            self.settings_row = Some(SetRow::Advanced);
-        }
     }
 
-    /// Settings > RetroArch (Advanced mode): the RetroArch menu without a game, through
+    /// Games > Open RetroArch (with the full menu on): the RetroArch menu without a game, through
     /// lume-run (exit 65); the launcher comes back to the Settings after it.
     fn open_retroarch_menu(&mut self) {
         let Some(r) = self.runners.get(lume_core::catalog::LIBRETRO_RUNNER) else {
@@ -2561,6 +2538,7 @@ impl<S: SystemAdapter> App<S> {
                 self.save_settings();
             }
             SetRow::Wifi => self.toggle_ssh(),
+            SetRow::Games => self.toggle_advanced(),
             SetRow::Energy => self.energy_adjust(self.panel_focus.unwrap_or(0), dir),
             SetRow::Volume | SetRow::Brightness => {
                 let key = if row == SetRow::Volume { "volume" } else { "brightness" };
@@ -2663,8 +2641,6 @@ impl<S: SystemAdapter> App<S> {
                 Action::Up => self.panel_focus = Some((pf + n - 1) % n),
                 Action::Down => self.panel_focus = Some((pf + 1) % n),
                 Action::Left | Action::Right => match lines[pf] {
-                    // Off <-> On; turning on asks first, so the focus follows the value
-                    PanelRow::Choice(_) if row == SetRow::Advanced => self.choose_advanced(!self.settings.advanced_mode),
                     // the neighbor option is picked and the focus goes with it
                     PanelRow::Choice(_) => {
                         let i = (pf as i32 + dir).rem_euclid(n as i32) as usize;
@@ -2675,13 +2651,12 @@ impl<S: SystemAdapter> App<S> {
                     PanelRow::Action => {}
                 },
                 Action::A => match lines[pf] {
-                    PanelRow::Choice(i) if row == SetRow::Advanced => self.choose_advanced(i == 1),
                     PanelRow::Choice(i) => self.choose(row, i),
                     PanelRow::Toggle => self.adjust(row, 1),
                     PanelRow::Action if row == SetRow::Card => self.card_action(),
-                    PanelRow::Action if row == SetRow::RetroArch => self.open_retroarch_menu(),
+                    PanelRow::Action if row == SetRow::Games && pf == 2 => self.open_retroarch_menu(),
                     PanelRow::Action => {
-                        // Games: the one action is Update lists
+                        // Games: Update lists
                         self.updating = Some((0, 0));
                         self.start_update = true;
                     }
@@ -4275,8 +4250,6 @@ impl<S: SystemAdapter> App<S> {
             SetRow::About => (self.tr("about"), String::new()),
             SetRow::Card => (self.tr("card"), String::new()),
             SetRow::Games => (self.tr("games_item"), String::new()),
-            SetRow::RetroArch => (self.tr("retroarch"), String::new()),
-            SetRow::Advanced => (self.tr("advanced"), self.tr(if self.settings.advanced_mode { "on" } else { "off" })),
         }
     }
 
@@ -4612,34 +4585,31 @@ impl<S: SystemAdapter> App<S> {
                 note = Some((if editing { "time_note" } else { "time_open" }, false));
             }
             SetRow::Games => {
-                // its actions as the panel's lines; one for now (A runs it)
-                line(self, c, y, &self.tr("update_lists"), Some(""), true, false, false);
+                // Update lists, the full RetroArch menu on or off and, with it on, the RetroArch
+                // menu without a game (8.4, the prototype approved on 2026-12-19)
+                let on = self.settings.advanced_mode;
+                line(self, c, y, &self.tr("update_lists"), None, pill(0, false), false, false);
                 y += pitch;
-                note = Some(("note_update", false));
-            }
-            SetRow::RetroArch => {
-                // its one action, as Games (A runs it): the RetroArch menu without a game
-                line(self, c, y, &self.tr("retroarch_open"), Some(""), true, false, false);
+                line(self, c, y, &self.tr("full_menu"), Some(&self.tr(if on { "on" } else { "off" })), pill(1, false), false, false);
                 y += pitch;
-                note = Some(("retroarch_note", false));
-            }
-            SetRow::Advanced => {
-                // Off / On as the language list: a pill and ✓ on the current one (8.1)
-                let chosen = self.settings.advanced_mode as usize;
-                for (i, key) in ["off", "on"].into_iter().enumerate() {
-                    line(self, c, y, &self.tr(key), None, pill(i, i == chosen), i == chosen, false);
+                if on {
+                    line(self, c, y, &self.tr("retroarch_open"), None, pill(2, false), false, false);
                     y += pitch;
                 }
-                // what the state means and when it counts, then the arrows' note
-                let text = format!("{} {}", self.tr(if chosen == 1 { "adv_on_note" } else { "adv_off_note" }), self.tr("adv_next"));
-                let (nx, max_w) = (inner.x + pad_x, inner.w - 2 * pad_x);
-                let lines = wrap(c, &text, px, max_w);
-                for (i, l) in lines.iter().enumerate() {
-                    let ly = y.round() as i32 + pad_y + (i as f32 * px * 1.3).round() as i32;
-                    c.text(l, nx, ly, px, th.color("muted"), Align::Left, max_w);
+                match pf {
+                    Some(1) => {
+                        // what the state means and when it counts
+                        let text = format!("{} {}", self.tr(if on { "adv_on_note" } else { "adv_off_note" }), self.tr("adv_next"));
+                        let max_w = inner.w - 2 * pad_x;
+                        for (i, l) in wrap(c, &text, px, max_w).iter().enumerate() {
+                            let ly = y.round() as i32 + pad_y + (i as f32 * px * 1.3).round() as i32;
+                            c.text(l, inner.x + pad_x, ly, px, th.color("muted"), Align::Left, max_w);
+                        }
+                    }
+                    Some(2) => note = Some(("retroarch_note", false)),
+                    Some(_) => note = Some(("note_update", false)),
+                    None => note = Some(("time_open", false)),
                 }
-                y += lines.len() as f32 * px * 1.3 + ef(0.3);
-                note = Some(("hint_adjust", true));
             }
         }
         if let Some((key, arrows)) = note {
@@ -4690,12 +4660,10 @@ impl<S: SystemAdapter> App<S> {
                     hints.push((NAV_UD, self.tr("hint_navigate")));
                 }
                 match l {
-                    // the Advanced mode (8.1): ◀▶ change it (A on a line too)
-                    PanelRow::Choice(_) if row == SetRow::Advanced => hints.push((NAV_LR, self.tr("hint_adjust"))),
                     PanelRow::Choice(_) => hints.push(("A", self.tr("hint_select"))),
                     PanelRow::Level | PanelRow::Toggle => hints.push((NAV_LR, self.tr("hint_adjust"))),
                     PanelRow::Action if matches!(row, SetRow::Wifi | SetRow::Card) => hints.push(("A", self.tr("hint_select"))),
-                    PanelRow::Action if row == SetRow::RetroArch => hints.push(("A", self.tr("hint_open"))),
+                    PanelRow::Action if row == SetRow::Games && pf == Some(2) => hints.push(("A", self.tr("hint_open"))),
                     PanelRow::Action => hints.push(("A", self.tr("hint_update"))),
                 }
             }
