@@ -44,6 +44,8 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 7.3 | 7.1, 6.2 | R36S, USUARIO | PR | — | 19 |
 | 3.6 | — | GA36, R36S, USUARIO | PR | opus (a aprovar, se o conserto sair por subagente) | 20 |
 | 3.7 | — | GA36, R36S, USUARIO | PR | — | 20 |
+| 9.1 | — | CPU, ARCH:armv7, GA36 | PR | — | 21 |
+| 9.2 | 9.1 | CPU, ARCH:aarch64, R36S | PR | — | 22 |
 
 Grupo 5 (pedido do usuário, 2026-12-16): os testes que saíram da avaliação dos marcos do PPSSPP (abaixo, na seção 5). Os três nós são do agente principal, sem subagentes; a 5.2 só começa se a 5.1 mostrar ganho ou se o usuário pedir.
 
@@ -305,6 +307,15 @@ O usuário: "quero que meça todas", com um jogo de futebol de PSP do usuário c
 | 8.4 | 8.3 | GA36, USUARIO | PR | — | 22 |
 
 - [x] 7.3 (**Fechada pela decisão do usuário em 2026-12-18:** o N64 fica com o `parallel_n64_lume` (padrão) e o `mupen64plus_next_lume`; o standalone não entra e o core antigo da fábrica perdeu para o `parallel_n64` nos três jogos do GA36 (7.2). O A/B do R36S não roda.) O mesmo A/B no R36S, na janela de aparelho dele, junto da 6.2. Verificação: a tabela no `docs/tuning/r36s.md` e a decisão do N64 dos dois consoles.
+
+## 9. Treino do N64: PGO do `parallel_n64` (movido da `lume-gpu` 5.8 em 2026-12-19, pedido do usuário)
+
+O N64 é limitado pela CPU nos dois consoles. O PGO compila o core guiado por um perfil gravado em jogos reais no próprio console; no arcade do GA36 ele deu de +2% a +8%. O fluxo é o da `lume-gpu` 5.8 (pacote `-pgogen-lume`, `lume cores-lume --pack-profile`, pacote `-pgo-lume`), com um perfil por arquitetura.
+
+- **Já feito (2026-12-19, na branch principal):** o pacote de treino `libretro-parallel-n64-pgogen-lume`, a entrada `PGO_TRAIN` para as duas arquiteturas e o plano `tests/device/tuning/pgo-train-parallel-n64.toml` (treina nos jogos #1 e #4; o #3 fica fora do treino, para confirmar o ganho num jogo que o perfil não viu).
+
+- [ ] 9.1 GA36: `lume pkg ga36 libretro-parallel-n64-pgogen-lume`, o treino com 60 s por jogo, o perfil empacotado em `aports/_pgo`, o build `-pgo-lume` e o A/B (A,B,A) contra o `parallel_n64_lume` nos jogos #1, #3 e #4. Entra na imagem só com ganho acima do ruído, o #3 incluído, e com a imagem do jogo igual. Verificação: o `test_aports.py` e o `test_cores_lume.py` (perfil fixado por hash), as linhas em `docs/tuning/ga36.md` e a decisão.
+- [ ] 9.2 R36S: o mesmo, com o perfil e o build do aarch64. Verificação: a mesma, em `docs/tuning/r36s.md`.
 
 ## Workflow follow-up
 

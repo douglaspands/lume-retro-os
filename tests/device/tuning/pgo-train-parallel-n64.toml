@@ -1,4 +1,4 @@
-# lume-gpu 5.8: the training runs of the parallel_n64 PGO build, one profile per console. The B
+# psp-n64-portmaster 9.1, 9.2 (was lume-gpu 5.8): the training runs of the parallel_n64 PGO build, one profile per console. The B
 # runs use the instrumented core (libretro-parallel-n64-pgogen-lume, copied to the card), which
 # writes its profile under /storage/.lume-test/pgo/parallel_n64 when RetroArch unloads it; its
 # speed is not a result, and its rows are dropped from the results file afterwards.
