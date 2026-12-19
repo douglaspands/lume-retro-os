@@ -48,6 +48,7 @@ pelo usuário em 2026-12-02; nenhum nó dela roda junto).
 | 9.2 | 9.1 | CPU, ARCH:aarch64, R36S | PR | — | 22 |
 | 10.1 | — | CPU, ARCH:armv7, GA36 | PR | — | 25 |
 | 10.2 | — | GA36 | PR | — | 23 |
+| 10.5 | — | CPU, ARCH:armv7, GA36 | PR | — | 23 |
 | 10.3 | 9.1, 9.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 24 |
 | 10.4 | — | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 23 |
 
@@ -332,7 +333,11 @@ O N64 é limitado pela CPU nos dois consoles. O PGO compila o core guiado por um
 A `lume-gpu` ficou só com a GPU, e as otimizações de emulador, CPU e sistema que estavam abertas nela vieram para cá. O portão é o mesmo, da spec `system-performance` da `lume-gpu`: entra só com ganho acima do ruído, com a energia registrada (não bloqueia). As medições já feitas ficam nas tarefas de origem, citadas em cada item.
 
 - [ ] 10.1 (era a `lume-gpu` 5.9; P-131) Emulação em várias threads no arcade, conferida pelo replay de entrada do `lume-evrec` (mesmo resultado com e sem threads). Alvo: o jogo de arcade que fica a ~80% no GA36. As threads do PPSSPP já foram medidas e não ganharam (`lume-gpu` 5.15). Verificação: testes de unidade da opção e o replay sem diferença.
-- [ ] 10.2 (era a `lume-gpu` 5.13; P-93) Ritmo de quadros e latência por sistema, nas classes com gargalo `sync`: hoje, só o PS1 do GA36 (~50 dos ~55 quadros do painel). Testar o hard GPU sync, o frame delay automático, o vídeo em thread, um resampler de áudio mais leve que o `sinc` e a latência de áudio; entra no `lume-retroarch-cfg`, por sistema, só o que passar. Verificação: testes do `lume-retroarch-cfg` (chaves por sistema) e, com e sem, os quadros perdidos e o percentil 99 do tempo de quadro.
+- [x] 10.2 (**fechada em 2026-12-19, sem ajuste a adotar**) (era a `lume-gpu` 5.13; P-93) Ritmo de quadros e latência por sistema, nas classes com gargalo `sync`: hoje, só o PS1 do GA36 (~50 dos ~55 quadros do painel). Testar o hard GPU sync, o frame delay automático, o vídeo em thread, um resampler de áudio mais leve que o `sinc` e a latência de áudio; entra no `lume-retroarch-cfg`, por sistema, só o que passar. Verificação: testes do `lume-retroarch-cfg` (chaves por sistema) e, com e sem, os quadros perdidos e o percentil 99 do tempo de quadro.
+  - **Medido em 2026-12-19 no GA36 (build `20261219-150134`, `tests/device/tuning/pacing-psx-ga36.toml`, PSX #1):** o PS1 agora mostra 53,0 dos ~55,7 quadros do painel (antes da troca de distro, 50,2 a 50,4). Sem V-Sync, com V-Sync adaptativo, com hard GPU sync e com atraso automático de quadro dá o mesmo: 53,1 quadros/s, 100,3 a 100,4% da velocidade, 600 MHz, 1 falha de áudio em 120 s. **Nenhum ajuste entra.** A segunda medida da base não terminou, porque o jogo caiu (10.5).
+- [ ] 10.5 (Achado em 2026-12-19, na 10.2.) O RetroArch cai no PS1 (`exit=139`) logo depois de o jogo mudar a resolução (`SET_GEOMETRY`), no GA36, boot 440, aos 22 s, com a configuração normal. É a mesma assinatura da queda de 2026-11-18, que foi atribuída à thread de vídeo. Ela está desligada no PS1 desde então e a queda voltou, então a causa é outra.
+  - **Fazer:** abrir o PSX #1 várias vezes com o rastro da queda ligado, achar a linha e corrigir num patch numerado; depois, decidir com o usuário se a thread de vídeo pode voltar no PS1.
+  - **Verificação:** a taxa de queda antes e depois, com o mesmo número de aberturas.
 - [ ] 10.3 (era a `lume-gpu` 5.16) CPU e GPU emuladas em threads separadas no N64, como o modo de dois núcleos do Dolphin: só onde o upstream já tem o caminho ou um patch `_lume` pequeno o abre. Depois do PGO (9.1 e 9.2), que tem menos risco. Verificação: `test_aports.py` (patch numerado, sufixo `_lume`), replay do `lume-evrec` sem diferença de imagem e som, e o A/B.
 - [ ] 10.4 (era a `lume-gpu` 5.10) A/B do que já tem código e ainda não foi medido: a afinidade e o `uclamp` dos perfis (`lume-gpu` 5.4), as variantes de kernel (`lume-gpu` 5.5: preempção, `HZ`, zram, mitigações) e a carga de fundo (`logd` ligado e desligado). Verificação: o resultado e a decisão de cada item em `docs/tuning/<console>.md`.
 
