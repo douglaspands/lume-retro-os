@@ -273,6 +273,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
 - [x] 8.4 `lume-ui`: as linhas da 8.1 como no protótipo aprovado, gravando pelo `PowerConf::set` e mandando `reload`, sem confirmação. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas.
   - 2026-12-19: a linha "Modo desempenho" na Energia (depois do Overclock), "Desempenho" nas opções do console e nas Configurações do jogo. "Padrão" mostra o valor do nível de cima (jogo, sistema, global), a mesma ordem do `lume-power`. Teste novo `performance_mode_by_energy_console_and_game`; a suíte passa nas duas execuções (237 testes), sem corte em en, pt e es.
 - [ ] 8.5 Builds dos dois consoles (`lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o `push`, sob a proteção de calor. Verificação: os dois bootando, e o `power.state` com `performance off`.
+  - 2026-12-19: build `20261219-184729` dos dois (o `lume-power` já estava na imagem). **R36S feito** (boot 37, `performance image off`): ligado pela tela só para o N64, a CPU ficou em 1296 MHz com o governor `performance` no jogo (log `performance system on`) e voltou ao `schedutil` no menu. Falta o GA36, ocupado com o teste do PS1.
 - [ ] 8.6 Prova nos dois consoles, com o usuário:
   - ligar o desempenho só num jogo, depois num sistema, depois global;
   - confirmar no `events.log` e no `scaling_cur_freq` a CPU no topo durante o jogo e a volta ao `schedutil` no menu;
