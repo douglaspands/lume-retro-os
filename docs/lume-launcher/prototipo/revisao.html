@@ -1,0 +1,78 @@
+<!doctype html>
+<!-- Review page: every screen of the prototypes that wait for the user's approval, live, side by side.
+     Screens are listed in ITEMS below; an approved item gets `approved: '<date>'` and leaves the page. -->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telas para aprovar</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #15171c; color: #e6e8ec; font: 16px/1.5 system-ui, sans-serif; padding: 24px clamp(16px, 3vw, 48px) 64px; }
+    h1 { font-size: 1.6rem; font-weight: 650; }
+    h2 { font-size: 1.25rem; font-weight: 650; margin: 48px 0 6px; padding-top: 20px; border-top: 1px solid #333842; }
+    p, li { max-width: 75ch; color: #bcc2cc; }
+    ul { margin: 6px 0 0 1.2em; }
+    b { color: #fff; font-weight: 600; }
+    #bar { position: sticky; top: 0; z-index: 2; background: #15171c; padding: 14px 0; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+    #bar select { background: #252932; color: #fff; border: 1px solid #454b57; border-radius: 6px; padding: 5px 8px; font: inherit; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 672px), 1fr)); gap: 28px; margin-top: 18px; }
+    figure { min-width: 0; }
+    figcaption { color: #dfe3ea; margin-bottom: 8px; }
+    .crop { width: 672px; max-width: 100%; height: 500px; overflow: hidden; border-radius: 8px; background: #0b0b0f; }
+    iframe { width: 672px; height: 630px; margin-top: -65px; border: 0; display: block; }
+  </style>
+</head>
+<body>
+  <h1>Telas para aprovar</h1>
+  <p>As telas funcionam: clique numa delas e use as <b>setas</b>, <b>Enter</b> (A) e <b>Esc</b> (B).</p>
+  <div id="bar">
+    <label>Tema <select id="tema"><option value="lume">Lume</option><option value="lume-marcas">Lume Marcas</option><option value="material-escuro">Material escuro</option><option value="material-claro">Material claro</option></select></label>
+    <label>Idioma <select id="idioma"><option value="pt-BR">Português</option><option value="en">English</option><option value="es">Español</option></select></label>
+  </div>
+  <main id="list"></main>
+  <script>
+    const ITEMS = [
+      { approved: '2026-12-19', title: '1. Menu completo do RetroArch, dentro de "Games"', notes: [
+          'O item "Modo avançado" sai da lista das Configurações.',
+          'Dentro de "Games" ficam: "Atualizar listas", "Menu completo do RetroArch" e, só com ele ligado, "Abrir o RetroArch".',
+          'Ligar pede confirmação. Desligar não pede.',
+        ], screens: [
+          ['adv', 'Desligado, como vem de fábrica'],
+          ['adv-confirm', 'A confirmação ao ligar, com o foco em Cancelar'],
+          ['adv-toast-on', 'O aviso curto depois de ligar'],
+          ['adv-ra', 'Ligado: aparece "Abrir o RetroArch"'],
+        ] },
+      { approved: '2026-12-19', title: '2. Expandir a partição dos jogos até o fim do cartão', notes: [
+          'Só aparece quando sobra espaço sem uso depois da partição dos jogos.',
+          'O console reinicia para expandir. Nada é apagado.',
+          'Se o cartão só puder crescer uma parte, ou nada, a tela diz isso e explica o caminho pelo PC.',
+        ], screens: [
+          ['card-exp', 'Pode crescer tudo'],
+          ['card-exp&expande=parte', 'Só pode crescer uma parte'],
+          ['card-exp&expande=0', 'Não pode crescer pelo console'],
+          ['card-exp-confirm', 'A confirmação, com o foco em Cancelar'],
+          ['card-exp-ok', 'Depois do boot: deu certo'],
+          ['card-exp-fail', 'Depois do boot: não expandiu'],
+        ] },
+    ];
+    const list = document.getElementById('list'), frames = [];
+    const open = ITEMS.filter(i => !i.approved);
+    if (!open.length) list.innerHTML = '<h2>Nenhuma tela esperando aprovação</h2>';
+    for (const it of open) {
+      const s = document.createElement('section'), h = document.createElement('h2'), u = document.createElement('ul'), g = document.createElement('div');
+      h.textContent = it.title; g.className = 'grid';
+      for (const n of it.notes) { const li = document.createElement('li'); li.textContent = n; u.append(li); }
+      for (const [q, text] of it.screens) {
+        const f = document.createElement('figure'), c = document.createElement('figcaption'), d = document.createElement('div'), i = document.createElement('iframe');
+        c.textContent = text; d.className = 'crop'; i.title = text; i.dataset.q = q; d.append(i); f.append(c, d); g.append(f); frames.push(i);
+      }
+      s.append(h, u, g); list.append(s);
+    }
+    const tema = document.getElementById('tema'), idioma = document.getElementById('idioma');
+    const load = () => frames.forEach(i => { i.src = `index.html?limpo=1&res=640x480&tema=${tema.value}&idioma=${idioma.value}&hora=14:35&tela=${i.dataset.q}`; });
+    tema.onchange = idioma.onchange = load;
+    load();
+  </script>
+</body>
+</html>

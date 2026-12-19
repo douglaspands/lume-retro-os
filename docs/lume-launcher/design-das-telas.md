@@ -1265,4 +1265,20 @@ Protótipo: `prototipo/src/about.js`, telas `index.html?res=640x480&tela=sobre` 
 | Aprovação do usuário | **aprovado em 2026-12-18** |
 | :--- | :--- |
 
+## Menu completo do RetroArch em "Games" (change `launcher-adjustments`, tarefa 8.3)
+
+Revê a seção "Modo avançado" acima: o item e o nome saem, e a lista das Configurações termina em "Games". O painel "Games" fica com "Atualizar listas", "Menu completo" (Ligado ou Desligado) e, só com ele ligado, "Abrir o RetroArch". Ligar pede a confirmação vertical, com o foco em Cancelar; desligar não pede. Telas: `?tela=adv`, `adv-on`, `adv-ra`, `adv-confirm` e `adv-toast-on`.
+
+O nome da linha é curto ("Menu completo", en "Full menu", es "Menú completo"), porque "Menu completo do RetroArch" mais "Desligado" quebrava em duas linhas a 640x480. A nota embaixo e a confirmação dizem que é o menu do RetroArch.
+
+| Aprovação do usuário | **aprovado em 2026-12-19** |
+| :--- | :--- |
+
+## Expandir a partição dos jogos (change `launcher-adjustments`, tarefa 15.10; P-135)
+
+No painel do Cartão, com espaço sem uso depois da `ROMS`: "Sem uso no fim do cartão" com o tamanho e a ação "Expandir até o fim do cartão", abaixo de "Otimizar agora". A nota diz se a partição cresce tudo, uma parte ou nada (neste caso só o caminho pelo PC, sem a ação). A confirmação tem "Reiniciar e expandir" em cima e Cancelar embaixo, com o foco. Depois do boot: "Última expansão" com o resultado na linha de baixo. Telas: `?tela=card-exp` (`&expande=parte` ou `&expande=0`), `card-exp-confirm`, `card-exp-ok` e `card-exp-fail`.
+
+| Aprovação do usuário | **aprovado em 2026-12-19** |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)

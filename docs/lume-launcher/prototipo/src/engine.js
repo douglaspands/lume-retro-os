@@ -1241,6 +1241,7 @@
   }, true);
 
   BR.apply(stage);
+  if (QS.has('limpo')) document.body.classList.add('clean');   // review page (revisao.html): only the screen, no tools
   buildDock(); bindTools(); applyBri(); applyTheme(); applyRes(); checkBattery();
   /* 1.3 review: &dock=<system id> starts the Dock focused on that system (with &consoles=catalogo for the whole catalog) */
   if (QS.has('dock')) { const di = dockItems().findIndex(x => x.id === QS.get('dock')); if (di >= 0) { S.dock = di; renderDock(); } }
