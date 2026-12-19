@@ -27,7 +27,11 @@ PGO_GEN = [v for v in cl.VARIANTS if v.pgo_gen]
 
 
 def _pgo_files(v) -> list[str]:
-    return [cl.pgo_profile_name(v.upstream, a) for a in cl.PGO_PROFILES[v.upstream]] if v.pgo else []
+    return [cl.pgo_profile_name(v.upstream, a) for a in v.profile_arches]
+
+
+# every build that reads a profile: the -pgo-lume ones and the plain _lume of PGO_IN_LUME
+PROFILED = [v for v in cl.VARIANTS if v.profile_arches]
 PLAIN_IDS = [v.package for v in PLAIN]
 CYCLONE_IDS = [v.package for v in CYCLONE]
 LTO_IDS = [v.package for v in LTO]
@@ -107,9 +111,9 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
     body = body.replace("_upstream_build() {", "build() {", 1)
     body = body.replace("_upstream_package() {", "package() {", 1)
     body = body.replace(f"  {v.package}-", f"  {v.upstream}-")
-    # the PGO variant adds its profiles to the sources and the checksums (lume-gpu 5.8)
-    if v.pgo:
-        names = _pgo_files(v)
+    # a build with a profile adds it to the sources and the checksums (lume-gpu 5.8)
+    names = _pgo_files(v)
+    if names:
         body = body.replace("".join(f"\n\t{n}" for n in names) + '\n\t"', '"', 1)
         body = re.sub(r"^[0-9a-f]{128}  (" + "|".join(map(re.escape, names)) + r")\n", "",
                       body, flags=re.M)
@@ -195,6 +199,14 @@ def _bin(tmp_path, readelf=None):
     return bindir
 
 
+def _fake_profiles(tmp_path, v):
+    """What abuild unpacks from the profile sources; build() stops without it."""
+    for arch in v.profile_arches:
+        d = tmp_path / "src" / f"pgo-profile-{arch}"
+        d.mkdir(parents=True)
+        (d / "a.gcda").write_bytes(b"x")
+
+
 def _run_build(tmp_path, apkbuild, carch):
     """Source an APKBUILD for CARCH and run build() with a fake make on PATH; returns the
     CFLAGS, CXXFLAGS and arguments of the last make call. The FFmpeg copy PPSSPP builds first
@@ -202,16 +214,19 @@ def _run_build(tmp_path, apkbuild, carch):
     script = (f'CFLAGS="{DISTRO}"\nCXXFLAGS="{DISTRO}"\nexport CFLAGS CXXFLAGS\n. "$1"\n'
               "_ffmpeg_build() { :; }\nbuild\n")
     out = subprocess.run(["sh", "-c", script, "sh", str(apkbuild)],
-                         env={"CARCH": carch, "PATH": f"{_bin(tmp_path)}:/usr/bin:/bin"},
+                         env={"CARCH": carch, "srcdir": str(tmp_path / "src"),
+                              "PATH": f"{_bin(tmp_path)}:/usr/bin:/bin"},
                          capture_output=True, text=True, check=True).stdout.splitlines()
-    got = dict(line.split("=", 1) for line in out[-3:])
+    got =dict(line.split("=", 1) for line in out[-3:])
     return got["CFLAGS"].split(), got["CXXFLAGS"].split(), got["ARGS"].split()
 
 
 @pytest.mark.parametrize("v", PLAIN, ids=PLAIN_IDS)
 @pytest.mark.parametrize("carch,flags", [("armv7", ARMV7), ("aarch64", AARCH64), ("x86_64", "")])
 def test_flags_reach_make_and_nothing_else_changes(tmp_path, v, carch, flags):
+    _fake_profiles(tmp_path, v)
     cflags, cxxflags, args = _run_build(tmp_path, cl.target_path(v), carch)
+    assert any(f.startswith("-fprofile-use=") for f in cflags) is (carch in v.profile_arches)
     expected, base = flags.split(), DISTRO.split()
     for got in (cflags, cxxflags):
         # the distro flags first, then the CPU flags, once each and at the end
@@ -244,7 +259,17 @@ def test_pgo_variants_only_for_the_cores_with_a_profile():
             # out of every image build until the A/B adopts it (only `lume pkg` builds it)
             assert is_test_only(cl.target_path(v))
             assert _arch(text) == " ".join(cl.PGO_PROFILES[v.upstream])
-        assert f'_lume_pgo_arches="{" ".join(cl.PGO_PROFILES[v.upstream])}"' in text
+    # a core takes its profile in one build only: its own package or the plain _lume build
+    assert not set(cl.PGO_PROFILES) & set(cl.PGO_IN_LUME)
+    assert [v.upstream for v in PROFILED if not v.pgo] == list(cl.PGO_IN_LUME)
+    for v in PROFILED:
+        text = cl.target_path(v).read_text()
+        if not v.pgo:
+            # in the image under the same core id (the options on the cards stay valid), on
+            # every architecture of the upstream
+            assert v.package in cl.ADOPTED and not is_test_only(cl.target_path(v))
+            assert _arch(text) == _arch(_upstream(v))
+        assert f'_lume_pgo_arches="{" ".join(v.profile_arches)}"' in text
         for name in _pgo_files(v):
             # one top folder pgo-profile-<arch>/ of .gcda files named relative to the build
             # folder (no absolute, mangled build path left in them)
@@ -255,9 +280,9 @@ def test_pgo_variants_only_for_the_cores_with_a_profile():
             assert all(n.endswith(".gcda") and "#pgo#" not in n for n in names)
 
 
-@pytest.mark.parametrize("v", PGO, ids=[v.package for v in PGO])
+@pytest.mark.parametrize("v", PROFILED, ids=[v.package for v in PROFILED])
 def test_pgo_build_reads_the_profile_from_any_build_folder(tmp_path, v):
-    arch = cl.PGO_PROFILES[v.upstream][0]
+    arch = v.profile_arches[0]
     src = tmp_path / "src"
     (src / f"pgo-profile-{arch}").mkdir(parents=True)
     (src / f"pgo-profile-{arch}" / "a.gcda").write_bytes(b"x")
@@ -453,7 +478,12 @@ def test_lto_variant_adds_lto_and_nothing_else(tmp_path, v, carch, flags):
     assert run.returncode == 0, run.stderr
     got = dict(line.split("=", 1) for line in run.stdout.splitlines()[-3:])
     plain = next(p for p in PLAIN if p.upstream == v.upstream)
+    _fake_profiles(tmp_path, plain)
     want_c, want_cxx, want_args = _run_build(tmp_path, cl.target_path(plain), carch)
+    if plain.profile_arches:
+        # the profile is the plain build's alone (PGO_IN_LUME), never in the LTO variant
+        profile = ("-fprofile-", *cl.PGO_FLAGS.split())
+        want_c, want_cxx = ([f for f in w if not f.startswith(profile)] for w in (want_c, want_cxx))
     # the flags of the _lume build without LTO, with LTO_FLAGS once, right after the CPU flags
     # (an upstream aport may add its own warning flags after them); the LTO_FAT cores get fat
     # objects too, and nothing else

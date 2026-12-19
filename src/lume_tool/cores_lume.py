@@ -43,7 +43,8 @@ others:
   source file, is unpacked by abuild and read with `-fprofile-use` and
   `-fprofile-prefix-path=$builddir`, so the names, made relative to the build folder once
   (`lume cores-lume` does not make profiles), match whatever the build folder is. Out of the
-  image until the A/B adopts it.
+  image until the A/B adopts it. A core in PGO_IN_LUME has no such package: its plain `_lume`
+  build reads the profile and keeps the core id.
 
 * an upstream aport that ships a file besides the core (prboom's factory `prboom.wad` in
   `/usr/share/lume/bios-seed/`, doom-core D4) declares `replaces=` with its builds; each
@@ -99,8 +100,14 @@ PGO_PROFILES: dict[str, tuple[str, ...]] = {
     "libretro-fbneo": ("armv7",),
     # GA36, 2026-12-11: libretro-mame2003-plus-pgogen-lume on arcade games #5-#7
     "libretro-mame2003-plus": ("armv7",),
+}
+# Cores whose plain `_lume` build itself takes the profile (no `-pgo-lume` package): the A/B was
+# won on every console that ships the core, and keeping the core id keeps the options and the
+# per-game choices already on the cards.
+PGO_IN_LUME: dict[str, tuple[str, ...]] = {
     # both consoles, 2026-12-19, each with its own profile: libretro-parallel-n64-pgogen-lume on
-    # N64 games #1 and #4 (60 s each)
+    # N64 games #1 and #4 (60 s each); up to +6% on the GA36 and +5% on the R36S (the user,
+    # 2026-12-19; psp-n64-portmaster 9)
     "libretro-parallel-n64": ("armv7", "aarch64"),
 }
 # A function whose control flow changed since the training (a new libc header in a distro upgrade)
@@ -183,6 +190,15 @@ class Variant:
         """What the core id gets after the upstream id (`_lto_lume` for fbneo_lto_lume)."""
         return (("_cyclone" if self.cyclone else "") + ("_lto" if self.lto else "")
                 + ("_pgo" if self.pgo else "") + ("_pgogen" if self.pgo_gen else "") + "_lume")
+
+    @property
+    def profile_arches(self) -> tuple[str, ...]:
+        """The architectures this build reads a PGO profile on, () for a build without one."""
+        if self.pgo:
+            return PGO_PROFILES[self.upstream]
+        if self.cyclone or self.lto or self.pgo_gen:
+            return ()
+        return PGO_IN_LUME.get(self.upstream, ())
 
 
 # The 12 local cores and the 4 Alpine ones (copies in aports/_upstream)
@@ -517,7 +533,7 @@ def _wrapper(v: Variant, text: str) -> str:
     rec = recompiler(v)
     what = ("CPU flags of the architecture and LTO, nothing else changed (no -Ofast)" if v.lto
             else "CPU flags of the architecture and the PGO profile, nothing else changed "
-                 "(no -Ofast, no LTO)" if v.pgo
+                 "(no -Ofast, no LTO)" if v.profile_arches
             else "CPU flags of the architecture and the PGO counters (training build), "
                  "nothing else changed" if v.pgo_gen
             else "CPU flags of the architecture, nothing else changed (no -Ofast, no LTO)")
@@ -534,12 +550,12 @@ def _wrapper(v: Variant, text: str) -> str:
         ("@LTO@", (_LTO.replace("@LTO_FLAGS@", lto_flags(v)) if v.lto else "")
          + ((("" if v.package in ADOPTED else _PGO_TEST_ONLY)
              + _PGO.replace("@PGO_FLAGS@", PGO_FLAGS)
-             .replace("@PGO_ARCHES@", " ".join(PGO_PROFILES[v.upstream]))) if v.pgo else "")
+             .replace("@PGO_ARCHES@", " ".join(v.profile_arches))) if v.profile_arches else "")
          + (_PGO_GEN.replace("@DIR@", f"{PGO_CARD_DIR}/{core_id(text)}") if v.pgo_gen
             else "")),
         ("@MAKE@", _MAKE.replace("@ARGS@", v.make_args) if v.make_args
          else _recompiler_block(rec) if rec else ""),
-        ("@UPSTREAM_BUILD@", _LTO_BUILD if v.lto else _PGO_BUILD if v.pgo
+        ("@UPSTREAM_BUILD@", _LTO_BUILD if v.lto else _PGO_BUILD if v.profile_arches
          else _UPSTREAM_BUILD),
         ("@CYCLONE_CHECK@", _CYCLONE_CHECK if v.cyclone else ""),
         ("@RECOMPILER_CHECK@",
@@ -591,9 +607,9 @@ def generate(v: Variant) -> str:
     marker = '\nsha512sums="'
     if text.count(marker) != 1:
         raise CoresLumeError(f"{src}: expected one sha512sums block")
-    if v.pgo:
+    if v.profile_arches:
         # the profiles are local sources, pinned by their checksum like the tarball
-        names = [pgo_profile_name(v.upstream, a) for a in PGO_PROFILES[v.upstream]]
+        names = [pgo_profile_name(v.upstream, a) for a in v.profile_arches]
         text = _sub1(r'^source="([^"]*)"$',
                      lambda m: 'source="' + m.group(1).rstrip("\n\t ") + "".join(
                          f"\n\t{n}" for n in names) + '\n\t"', text, "source")
@@ -621,6 +637,9 @@ def generate(v: Variant) -> str:
            "# on the console (aports/_pgo, pinned below), only for the architectures that have\n"
            "# one, measured against the _lume build without it.\n"
            if v.pgo else "")
+        + ("# Guided by the PGO profile of training runs on the consoles (aports/_pgo, pinned\n"
+           "# below; PGO_IN_LUME), on the architectures that have one.\n"
+           if v.profile_arches and not v.pgo else "")
         + ("# PGO training variant (lume-gpu 5.8): the same build with the profile counters, a\n"
            "# test package run on the console to write the profile of the -pgo-lume build.\n"
            if v.pgo_gen else "")
@@ -650,9 +669,8 @@ def _copies(v: Variant) -> list[tuple[Path, Path]]:
     src = upstream_path(v.upstream).parent
     dst = target_path(v).parent
     out = [(src / name, dst / name) for name in local_sources(v)]
-    if v.pgo:
-        out += [(PGO_DIR / n, dst / n)
-                for n in (pgo_profile_name(v.upstream, a) for a in PGO_PROFILES[v.upstream])]
+    out += [(PGO_DIR / n, dst / n)
+            for n in (pgo_profile_name(v.upstream, a) for a in v.profile_arches)]
     return out
 
 
