@@ -281,19 +281,26 @@ impl Progress {
     }
 }
 
+/// CLOCK_BOOTTIME now, in seconds and nanoseconds.
+fn boottime() -> (u64, u64) {
+    // SAFETY: an all-zero timespec is valid (musl on armv7 has private padding fields, so it
+    // cannot be written field by field), and clock_gettime fills the one given
+    let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
+    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };
+    (ts.tv_sec as u64, ts.tv_nsec as u64)
+}
+
 /// Uptime in centiseconds (CLOCK_BOOTTIME, the clock of /proc/uptime).
 pub fn uptime_cs() -> u64 {
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };
-    ts.tv_sec as u64 * 100 + ts.tv_nsec as u64 / 10_000_000
+    let (s, ns) = boottime();
+    s * 100 + ns / 10_000_000
 }
 
 /// Uptime in milliseconds, the same clock as [`uptime_cs`] (the last run of a bar, task 16.9:
 /// a file's `t` times 10 is on this clock).
 pub fn uptime_ms() -> u64 {
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };
-    ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
+    let (s, ns) = boottime();
+    s * 1000 + ns / 1_000_000
 }
 
 /// Writes `text` to `dir/name` through a new temporary `.<name>.tmp.<pid>` renamed in.
