@@ -185,6 +185,10 @@ ADDED_AFTER_MOVE = {
     "usr/share/lume/runners.d/ppsspp.toml",
     "usr/share/lume/factory/ppsspp/ppsspp.ini",
     "usr/share/lume/factory/ppsspp/controls.ini",
+    # launcher-adjustments 7 (2026-12-19): a Bluetooth dongle plugged with the console on (lume-net)
+    "etc/udev/rules.d/92-lume-bluetooth.rules",
+    # the arcade titles by romset (lume-games)
+    "usr/share/lume/arcade-titles.tsv",
 }
 
 # files of the base commit removed on purpose after the move
