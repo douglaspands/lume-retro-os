@@ -158,10 +158,12 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **Perfil PGO (2026-12-18, build da 4.2):** o `fbneo` do armv7 parou a imagem: a função `extract_basename` (`burner/libretro/libretro.cpp`, só trata nome de arquivo) tem outro fluxo no 3.25 e não bate com o perfil. O `cores_lume.py` ganhou `-Wno-error=coverage-mismatch` (c03af5cb): a função sai sem o perfil e o aviso fica no log. Contar os avisos no fim do build: muitos, ou um numa função quente, pedem um treino novo, num nó à parte (design D4).
 
   Verificação: o `cargo test` do workspace, os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto) e o `test_aports.py` passando.
-- [ ] 4.2 As imagens completas, num build normal:
+- [x] 4.2 As imagens completas, num build normal:
   - **build:** `lume build console` (sem `--experiment`, vira o `latest`) nas duas arquiteturas e as duas bases glibc, com a fila de CPU e a vigia de temperatura;
   - **manifestos:** o Alpine 3.25, o kernel 7.3.9, o Mesa 26.3.1, o SDL3 3.4.20 e o sdl2-compat 2.32.74, sem pacote proibido (`sdl2`, `gcompat`);
   - **tamanho:** a soma dos slots de cada console abaixo de 448 MiB.
+
+  - **Feito em 2026-12-19, build `20261219-110613` (`latest`):** pico de 78,9 °C e nenhuma pausa por calor na última rodada. Manifestos dos dois: Alpine 3.25.1, Mesa 26.3.1-r100 (com o `mesa-vulkan-panfrost` no R36S), SDL3 3.4.20, sdl2-compat 2.32.74, RetroArch r126, PPSSPP 1.20.4-r6 e bluez-alsa 5.0.0, sem `sdl2`, `gcompat` nem LLVM; kernel 7.3.9. Slots: GA36 `base` 26,3 + `runtime` 269,6 + `lume` 3,3 MiB; R36S 28,4 + 269,6 + 3,4 MiB e `modules` 18,1 MiB. Os dois ficam perto de 300 a 320 MiB, abaixo de 448. Perfil PGO: só a `extract_basename` do `fbneo` sem o perfil, nenhuma no `mame2003_plus`.
 
   Verificação: o build no `latest`, e os manifestos e o tamanho anotados nesta tarefa.
 
@@ -174,6 +176,8 @@ Se um console estiver fora do cabo numa janela, perguntar ao usuário se a prova
   - **conferência do usuário:** a imagem e o som.
 
   - **Achado antes do envio (2026-12-18 23:33, R36S, boot 27, build de kernel `20261218-125957`):** o PSP não abre (`game FAIL psp ppsspp exit=sig5 secs=2`); o log do frontend diz "DISPLAY Vulkan couldn't find any displays". Esse build de fragmento refez o slot `runtime` com o Mesa **do Alpine** (`mesa-vulkan-panfrost-26.3.1-r0`, com LLVM), sem o `lume-gpu-0001` (a tela do `VK_KHR_display`); no boot 26, com o Mesa do projeto, o PSP abria. A imagem da 4.2 leva o Mesa do projeto (`r100`, com o patch). **Conferir primeiro na J2:** o manifesto com o `r100` e o PSP em Vulkan abrindo no R36S.
+  - **Espaço na BOOT (2026-12-19):** o `push` parou nos dois cartões, que guardam a versão atual e a anterior dos dois consoles. Com o OK do usuário, saíram antes da hora os slots que só o `SLOTS.old` citava: no R36S, os do GA36; no GA36, os dos dois. O cartão do GA36 ainda tem 284 MiB em clusters perdidos, que só saem com o `fsck.vfat` no PC.
+  - **R36S, parte automática (2026-12-19, boot 28, build `20261219-110613`):** envio em 6min03s, boot em 51 s, frontend em 15,2 s (15,8 s no boot 27), "kernel OK no error messages", rede pelo cabo de volta. O N64 #1 e o PSP #1 abriram e fecharam com `exit=0`: **o PSP em Vulkan voltou**. Falta a conferência do usuário (tela, brilho, som, botões, jogos, suspensão) e os dongles.
 
   Verificação: a nota nesta tarefa, por console, com o resultado de cada item, sem nome de jogo e com as capturas lidas e apagadas. Uma falha volta à tarefa da peça (2.2, 3.1, 3.2 ou 4.1).
 - [ ] 5.2 Documentação e pendência:
