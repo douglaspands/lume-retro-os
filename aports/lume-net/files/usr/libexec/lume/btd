@@ -17,6 +17,8 @@
 #   btd job <what> <arg> <id>      a discovery job (scan, pair-first, pair), in its own
 #                                  process group, so cancel stops it with its bluetoothctl
 #   btd reconnect-run              the reconnection task
+#   btd hotplug add|remove         a dongle plugged or removed (udev); hotplug-run is its
+#                                  background part
 #   btd <event> <dir> <file>       the inotifyd handler
 #
 # A request is the file "req.<id>" (id: 1 to 20 digits) in /run/lume/bt/, written by the
@@ -166,11 +168,14 @@ hexname() {
 
 # ---- BlueZ --------------------------------------------------------------------------------
 
-# bt <seconds> <command...>: bluetoothctl, bounded in time; its output on stdout
+# bt <seconds> <command...>: bluetoothctl, bounded in time; its output on stdout. Never with its
+# own --timeout: with it bluetoothctl stays until the time is over even when the command has
+# answered (5.88: "devices" in 3.04 s with --timeout 3, 0.04 s without), and the searches ended
+# before the first look at the devices. Only "scan on" wants that (scan_start).
 bt() {
 	local t=$1
 	shift
-	"$BTCTL" --timeout "$t" "$@" 2>/dev/null
+	timeout "$t" "$BTCTL" "$@" </dev/null 2>/dev/null
 }
 
 # show: ADAPTER (the controller's address, "" without one) and POWERED (on|off)
@@ -504,7 +509,7 @@ job_start() {
 # the scan process of a job: bluetoothctl keeps the discovery on while it runs
 scan_start() {
 	# bluetoothctl itself in the background (not a function: $! must be its pid)
-	"$BTCTL" --timeout "$BTD_SCAN_SECS" scan on >/dev/null 2>&1 &
+	"$BTCTL" --timeout "$BTD_SCAN_SECS" scan on </dev/null >/dev/null 2>&1 &
 	SCAN_PID=$!
 }
 scan_stop() {
@@ -943,6 +948,34 @@ start() {
 	return 0
 }
 
+# hotplug add|remove: a dongle plugged or removed with the console on (udev,
+# 92-lume-bluetooth.rules). Before the daemon runs (the coldplug of the boot) nothing is done:
+# its own start looks at the adapter. udev waits for this program, so the work goes to the
+# background.
+hotplug() {
+	case "$1" in add | remove) ;; *) return 0 ;; esac
+	[ -d "$BTD_WORK" ] || return 0
+	setsid "$BTD_SELF" hotplug-run "$1" </dev/null >/dev/null 2>&1 &
+}
+
+# hotplug_run add: bluetoothd up, then what the start does (the power state of the card, the
+# reconnection). remove: the last adapter is gone, so a job, the reconnection and the headset
+# output stop.
+hotplug_run() {
+	if [ "$1" = add ]; then
+		event bluetooth OK "adapter plugged"
+		"$RC_SERVICE" bluetooth status >/dev/null 2>&1 || "$RC_SERVICE" bluetooth start >/dev/null 2>&1
+		start
+		return
+	fi
+	ls "$BT_SYS" 2>/dev/null | grep -q '^hci[0-9]*$' && return 0
+	event bluetooth OK "adapter removed"
+	job_stop
+	stop_group "$BTD_WORK/reconnect.pid"
+	"$RC_SERVICE" lume-btaudio stop >/dev/null 2>&1
+	return 0
+}
+
 # req_run: the daemon (does not return)
 req_run() {
 	local f
@@ -968,6 +1001,8 @@ run) req_run ;;
 restore) restore ;;
 job) job_run "$2" "$3" "$4" ;;
 reconnect-run) reconnect_run ;;
+hotplug) hotplug "${2:-}" ;;
+hotplug-run) hotplug_run "${2:-}" ;;
 *) req_handle "$@" ;;
 esac
 exit 0

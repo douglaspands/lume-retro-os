@@ -1,0 +1,5 @@
+# A Bluetooth dongle plugged or removed with the console on (launcher-adjustments 7.5): lume-btd
+# applies the power state of the card and reconnects, or stops what was running. Only the
+# adapter (DEVTYPE host), not the connections (hci0:11, DEVTYPE link). At the coldplug of the
+# boot the helper does nothing: the service looks at the adapter when it starts.
+ACTION=="add|remove", SUBSYSTEM=="bluetooth", KERNEL=="hci[0-9]*", ENV{DEVTYPE}=="host", RUN+="/usr/libexec/lume/btd hotplug $env{ACTION}"

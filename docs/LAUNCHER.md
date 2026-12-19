@@ -1377,7 +1377,11 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
   lê. Nada no caminho do boot (o `bluetooth` já era "depois do frontend", P-58). Em seguida o
   serviço espera o `bluetoothd` responder (só se houver adaptador em
   `/sys/class/bluetooth`; sem dongle não espera nada), aplica a energia guardada no cartão
-  (desligado continua desligado) e, ligado, começa a reconexão; depois espera em `inotifyd`
+  (desligado continua desligado) e, ligado, começa a reconexão. Um dongle plugado ou tirado com o
+  console ligado chega pelo udev (`92-lume-bluetooth.rules`, `btd hotplug add|remove`, 7.5):
+  plugado, faz o mesmo do início; tirado, para a busca, a reconexão e a saída do fone. O
+  `bluetoothctl` nunca é chamado com o `--timeout` dele, que segura a resposta até o fim do
+  prazo (só o `scan on` usa). Depois o serviço espera em `inotifyd`
   (sem laço, sem CPU parado).
 - **Pasta:** `/run/lume/bt/`, `root:game` e modo `0770`; sem ela o cliente devolve
   `NoService`. O serviço a apaga ao parar.

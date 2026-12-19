@@ -34,13 +34,16 @@ F=$FAKE
 echo "$*" >> "$F/../argv.log"
 echo "$*" >> "$F/../argv.all"
 T=5
+TIMED=0
 while :; do
 	case "${1:-}" in
-	--timeout) T=$2; shift 2 ;;
+	--timeout) T=$2; TIMED=1; shift 2 ;;
 	--agent) shift 2 ;;
 	*) break ;;
 	esac
 done
+# as the real one (5.88): with --timeout it stays until the time is over, whatever the command
+[ "$TIMED" = 1 ] && [ "$1" != scan ] && trap 'sleep "$T"' EXIT
 D=$F/dev/${2:-none}
 case "$1" in
 show)
@@ -374,7 +377,7 @@ reset_range
 reconnect_run
 check "reconnect: last headset and the controllers" 'connected $HS1 && connected $PAD2 && ! connected $PAD1'
 check "reconnect: the file" 'grep -qx "device $HS1 headset connected" "$W/run/bt/reconnect" && grep -qx "device $PAD2 controller connected" "$W/run/bt/reconnect" && grep -qx "device $PAD1 controller failed" "$W/run/bt/reconnect" && grep -qx "state done" "$W/run/bt/reconnect"'
-check "reconnect: the headset first" '[ "$(grep " connect " "$W/argv.log" | head -n1 | sed "s/.* connect //")" = "$HS1" ]'
+check "reconnect: the headset first" '[ "$(grep "^connect " "$W/argv.log" | head -n1 | cut -d" " -f2)" = "$HS1" ]'
 check "reconnect: logged" 'events | grep -q " bluetooth OK reconnect: 2/3 connected$"'
 
 ### the daemon: power off on the card is applied, folder 0770, a pending request served
@@ -400,6 +403,38 @@ rm -rf "$W/run/bt" "$W/run/bt-work"
 : > "$W/argv.log"
 timeout 1 busybox sh "$BTD" run > /dev/null 2>&1
 check "daemon: no adapter, no wait for bluetoothd" '! grep -q show "$W/argv.log" && events | grep -q " bluetooth OK no adapter$"'
+check "only scan on runs with bluetoothctl's own --timeout (it waits it all)" '! grep -e "--timeout" "$W/argv.all" | grep -vq " scan on$"'
+
+### a dongle plugged or removed with the console on (launcher-adjustments 7.5)
+rm -rf "$W/run/bt" "$W/run/bt-work"
+: > "$W/argv.log"
+hotplug add
+sleep 0.3
+check "hotplug before the daemon (coldplug): nothing done" '[ ! -s "$W/argv.log" ]'
+mkdir -p "$W/sys/hci0" "$W/run/bt" "$W/run/bt-work"
+rm -f "$W"/fake/dev/*/connected
+printf '#!/bin/sh\nexec busybox sh "%s" "$@"\n' "$BTD" > "$W/bin/btd-self"
+chmod +x "$W/bin/btd-self"
+export BTD_SELF="$W/bin/btd-self"
+hotplug add
+i=0
+while ! grep -qx "state done" "$W/run/bt/reconnect" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+check "hotplug add: the last headset and the controllers reconnected" 'connected $HS1 && connected $PAD1'
+check "hotplug add: bluetoothd checked, logged" 'grep -qx "rc bluetooth status" "$W/argv.log" && events | grep -q " bluetooth OK adapter plugged$"'
+reset_range
+request "verb pair-first" "kind headset"
+wait_job searching
+: > "$W/argv.log"
+hotplug_run remove
+check "hotplug remove with another adapter there: the search goes on" '[ "$(job_state)" = searching ]'
+rm -rf "$W/sys/hci0"
+hotplug_run remove
+check "hotplug remove: the search stopped, the headset output stopped" '[ "$(job_state)" = cancelled ] && grep -qx "rc lume-btaudio stop" "$W/argv.log"'
+check "hotplug remove: logged" 'events | grep -q " bluetooth OK adapter removed$"'
+: > "$W/argv.log"
+hotplug change
+check "hotplug: another action ignored" '[ ! -s "$W/argv.log" ]'
+export BTD_SELF="$BTD"
 mkdir -p "$W/sys/hci0" "$W/run/bt-work"
 
 ### forget all: BlueZ and the card, every adapter of the card
@@ -461,6 +496,7 @@ S=aports/lume-net/files/etc/init.d/lume-btd
 check "service: restores in start_pre, then runs the daemon" 'grep -q "btd restore" $S && grep -q "command_args=run" $S'
 check "service: after the frontend, before bluetooth" 'grep -q "after frontend" $S && grep -q "before bluetooth" $S'
 check "btd: executable script" '[ -x "$BTD" ]'
+check "udev: the adapter runs btd hotplug" 'grep -q "DEVTYPE.*host.*btd hotplug" aports/lume-net/files/etc/udev/rules.d/92-lume-bluetooth.rules'
 
 rm -rf "$W"
 echo "failures: $FAILS"
