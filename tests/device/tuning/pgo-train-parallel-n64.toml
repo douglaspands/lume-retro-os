@@ -1,0 +1,17 @@
+# lume-gpu 5.8: the training runs of the parallel_n64 PGO build, one profile per console. The B
+# runs use the instrumented core (libretro-parallel-n64-pgogen-lume, copied to the card), which
+# writes its profile under /storage/.lume-test/pgo/parallel_n64 when RetroArch unloads it; its
+# speed is not a result, and its rows are dropped from the results file afterwards.
+# Games 1 and 4 only: game 3 stays out of the training, so the A/B of the PGO build on games 1, 3
+# and 4 also says whether the gain holds on a game the profile never saw. Run with --measure 60:
+#   .venv/bin/python tests/device/tuning_ab.py pgo-train-parallel-n64 --console ga36 --measure 60
+description = "Training runs of the instrumented parallel_n64 (PGO profile), not a measurement"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "parallel_n64_lume"
+system = "n64"
+positions = [1, 4]
+
+[[core.variant]]
+core = "parallel_n64_pgogen_lume"
