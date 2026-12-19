@@ -895,22 +895,28 @@
      while the protection is on. Simulated: on the device these are the `charge` and `battery shutdown=` lines of power.conf. */
   /* overclock-and-factory-settings 2.5: "Overclock" row after the others (on/off, off by default, no confirmation).
      Simulated: on the device it is the `overclock on|off` line of power.conf. */
-  const ENERGY = { prot: load('eprot', true), lvl: load('elvl', 80), crit: load('ecrit', false), oc: load('eoc', false) };
-  const ENERGY_LEVELS = [80, 85, 90];
-  const energyRows = () => ['prot'].concat(ENERGY.prot ? ['level'] : [], ['crit', 'oc']);
+  /* launcher-adjustments 18.1: "Suspend when idle" (on/off) and, right below, "Suspend after" (5/10/15/30 min, counted from the
+     idle state). The time row stays in place with the switch off, dimmed and without effect. Factory values to be decided by the
+     user; proposal: on, 10 min. Simulated: on the device both values live in the settings.toml of the card. */
+  const ENERGY = { prot: load('eprot', true), lvl: load('elvl', 80), crit: load('ecrit', false), oc: load('eoc', false), susp: load('esusp', true), after: load('eafter', 10) };
+  const ENERGY_LEVELS = [80, 85, 90], SUSPEND_MIN = [5, 10, 15, 30];
+  const energyRows = () => ['prot'].concat(ENERGY.prot ? ['level'] : [], ['crit', 'oc', 'susp', 'after']);
   function energyPanel(i) {
     const rows = energyRows();
-    const val = k => k === 'level' ? ENERGY.lvl + ' %' : t(ENERGY[k] ? 'on' : 'off');
-    const lbl = { prot: 'bprot', level: 'blevel', crit: 'bcrit', oc: 'oclock' };
+    const val = k => k === 'level' ? ENERGY.lvl + ' %' : k === 'after' ? ENERGY.after + ' min' : t(ENERGY[k] ? 'on' : 'off');
+    const lbl = { prot: 'bprot', level: 'blevel', crit: 'bcrit', oc: 'oclock', susp: 'isusp', after: 'iafter' };
+    const note = { crit: 'bcritNote', oc: 'ocNote', susp: 'isuspNote', after: ENERGY.susp ? 'isuspNote' : 'iafterOff' };
     const cur = rows[Math.max(i, 0)];
-    return `<h3>${t('energy')}</h3>` + rows.map((k, j) => `<div class="row act${j === i ? ' sel' : ''}"><span>${t(lbl[k])}</span><span class="st">${val(k)}</span></div>`).join('') +
-      `<p class="note">${t(cur === 'crit' ? 'bcritNote' : cur === 'oc' ? 'ocNote' : 'bprotNote')}</p>`;
+    return `<h3>${t('energy')}</h3>` + rows.map((k, j) => `<div class="row act${j === i ? ' sel' : ''}${k === 'after' && !ENERGY.susp ? ' dis' : ''}"><span>${t(lbl[k])}</span><span class="st">${val(k)}</span></div>`).join('') +
+      `<p class="note">${t(note[cur] || 'bprotNote')}</p>`;
   }
   function energyAdjust(j, dir) {                      // A and ▶ go forward, ◀ goes back (only the level has more than two values)
     const k = energyRows()[j];
     if (k === 'prot') { ENERGY.prot = !ENERGY.prot; save('eprot', ENERGY.prot); }
     else if (k === 'crit') { ENERGY.crit = !ENERGY.crit; save('ecrit', ENERGY.crit); }
     else if (k === 'oc') { ENERGY.oc = !ENERGY.oc; save('eoc', ENERGY.oc); }
+    else if (k === 'susp') { ENERGY.susp = !ENERGY.susp; save('esusp', ENERGY.susp); }
+    else if (k === 'after') { if (ENERGY.susp) { const n = SUSPEND_MIN.length; ENERGY.after = SUSPEND_MIN[(SUSPEND_MIN.indexOf(ENERGY.after) + dir + n) % n]; save('eafter', ENERGY.after); } }
     else { const n = ENERGY_LEVELS.length; ENERGY.lvl = ENERGY_LEVELS[(ENERGY_LEVELS.indexOf(ENERGY.lvl) + dir + n) % n]; save('elvl', ENERGY.lvl); }
   }
   function subPanel() {
@@ -1161,7 +1167,11 @@
     else if (n === 'energia' || n === 'energia-prot' || n === 'energia-crit' || n === 'energia-oc' || n === 'energia-off') {   // battery-tracking 6.4 + overclock 2.5: Energy panel states
       if (n === 'energia-off') ENERGY.prot = false; else { ENERGY.prot = true; ENERGY.lvl = n === 'energia-prot' ? 85 : 80; }   // review only, not saved
       ENERGY.crit = n === 'energia-crit'; ENERGY.oc = n === 'energia-oc';
-      go('energy', n === 'energia' ? null : { i: n === 'energia-crit' ? energyRows().length - 2 : n === 'energia-oc' ? energyRows().length - 1 : 0 });
+      go('energy', n === 'energia' ? null : { i: n === 'energia-crit' ? energyRows().indexOf('crit') : n === 'energia-oc' ? energyRows().indexOf('oc') : 0 });
+    }
+    else if (n === 'energia-susp' || n === 'energia-susp-tempo' || n === 'energia-susp-off') {   // launcher-adjustments 18.1 (review only, not saved)
+      ENERGY.prot = true; ENERGY.susp = n !== 'energia-susp-off'; ENERGY.after = n === 'energia-susp-tempo' ? 30 : 10;
+      go('energy', { i: energyRows().indexOf(n === 'energia-susp' ? 'susp' : 'after') });
     }
     /* overclock-and-factory-settings 6.1: the game sheet of a sample game with the Overclock row focused (review only, not saved).
        jogo-oc = libretro core (Snes9x), jogo-oc-psp = standalone (PPSSPP); suffix: (none) Default with the Energy line off, -glob Default

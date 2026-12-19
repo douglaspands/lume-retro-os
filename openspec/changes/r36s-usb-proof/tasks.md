@@ -25,7 +25,7 @@ log é lido depois, com o cabo de volta. Os scripts de captura saem da `ROMS` ao
 ## 4. Dongle Wi-Fi/Bluetooth (tarefa 8.4, parte do reconhecimento)
 
 - [x] 4.1 (**Fechada pelo usuário em 2026-12-18:** "No R36S e GA36 eu testei as USB OTG com dongles e funcionou, controle de Xbox também funcionou". No R36S o `events.log` mostra o modo host nos boots 25 e 26, das 11:40 às 12:00: `USB-HOST=1`, `role=host`, até `host_devs=3`. No GA36 o log atual não guarda o teste; vale a confirmação do usuário.) Nos dois consoles (GA36 com hub alimentado), ligar o dongle RTL8821CU. Verificação: no log do kernel, o `rtw88_8821cu` e o `btusb` associados e o firmware carregado sem erro; `wlan0` e `hci0` presentes; o menu Wi-Fi do RetroArch lista redes; anotado nos `docs/BRINGUP-*.md`.
-- [ ] 4.2 `docs/PENDENCIAS.md`: pendência nova para a prova completa do Wi-Fi e do Bluetooth (rede conectada pelo menu e de volta no boot seguinte, cabo USB e Wi-Fi juntos, controle Bluetooth pareado, UDP 55355 sem resposta de outro aparelho), que exige uma rede e um controle Bluetooth de teste. Verificação: item novo com estado e evidência.
+- [x] 4.2 (2026-12-18: P-144, no tema 10.) `docs/PENDENCIAS.md`: pendência nova para a prova completa do Wi-Fi e do Bluetooth (rede conectada pelo menu e de volta no boot seguinte, cabo USB e Wi-Fi juntos, controle Bluetooth pareado, UDP 55355 sem resposta de outro aparelho), que exige uma rede e um controle Bluetooth de teste. Verificação: item novo com estado e evidência.
 
 ## 5. Módulos do kernel fora do `SYSTEM` (tarefa 3.3 da `kernel-modules-image`)
 

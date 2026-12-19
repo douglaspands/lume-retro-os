@@ -1215,6 +1215,32 @@ Pior caso do espanhol: "Overclock" + "Desactivado" cabe em uma linha.
 | Aprovação do usuário | **aprovado em 2026-12-15** |
 | :--- | :--- |
 
+### Linhas "Suspender sem uso" e "Suspender depois de" (change `launcher-adjustments`, tarefa 18.1)
+
+Pedido do usuário (2026-12-18): "configuração para ligar e desligar e escolher o tempo". Duas linhas no fim do painel Energia, depois do Overclock: as outras quatro não mudam de lugar. A primeira é o interruptor; a segunda, o tempo (5, 10, 15 ou 30 min, ◀▶ ou A trocam), contado a partir do estado ocioso. Com o interruptor desligado, a linha do tempo continua no lugar, em `muted`, sem efeito, e a nota diz como ligar.
+
+| Idioma | Interruptor | Tempo | Nota | Nota com o interruptor desligado |
+| :--- | :--- | :--- | :--- | :--- |
+| en | Suspend when idle | Suspend after | Only in the launcher, never with a game open or the PC cable connected. The power button wakes it. | Turn on "Suspend when idle" to choose the time. |
+| pt | Suspender sem uso | Suspender depois de | Só no launcher, nunca com um jogo aberto nem com o cabo do PC. O botão de ligar acorda. | Ligue "Suspender sem uso" para escolher o tempo. |
+| es | Suspender sin uso | Suspender después de | Solo en el launcher, nunca con un juego abierto ni con el cable del PC. El botón de encendido lo despierta. | Activa "Suspender sin uso" para elegir el tiempo. |
+
+No protótipo: `...&tela=energia-susp` (ligado, foco no interruptor), `energia-susp-tempo` (foco no tempo, 30 min) e `energia-susp-off` (desligado, foco no tempo).
+
+Régua a 640x480, pelos retângulos do DOM convertidos para a escala 1 (Chrome headless, 2026-12-18): **36 telas** (4 temas × 3 idiomas × 3 estados), nenhum erro de script, nada fora do painel e nenhuma linha quebrada.
+
+| Elemento | x | y | largura | altura | Observação |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Linha "Suspender sem uso" | 298,5 | 194,4 | 311,1 | 25,8 | com a proteção ligada; passo 28,2 |
+| Linha "Suspender depois de" | 298,5 | 222,6 | 311,1 | 25,8 | |
+| Nota abaixo das 6 linhas | 298,5 | 255,6 | 311,1 | 38 a 57 | 38 com o interruptor desligado |
+| Painel | 284,2 | 44,1 | 339,8 | 389 | sem mudança |
+
+**A decidir pelo usuário: os padrões de fábrica.** Proposta do protótipo: **ligado, 10 min** (bateria primeiro; o tempo conta depois dos 120 s até o estado ocioso, então a suspensão vem uns 12 min depois do último botão).
+
+| Aprovação do usuário | **pendente** |
+| :--- | :--- |
+
 ### Linha "Overclock" do jogo (change `overclock-and-factory-settings`, tarefa 6.1)
 
 Pedido do usuário (2026-12-15): ligar o overclock por jogo, em vez de tudo com overclock. A linha da Energia continua sendo o padrão de todos os jogos (decisão do usuário: "os dois"). As Configurações do jogo ganham a linha "Overclock", depois de Emulador, Aspecto e Shader, com qualquer emulador (também nos standalone, como o PPSSPP), e só quando o console publica pontos de overclock. A ou ◀▶ troca o valor, sem diálogo.
