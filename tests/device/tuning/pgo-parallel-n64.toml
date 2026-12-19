@@ -1,0 +1,15 @@
+# psp-n64-portmaster 9.1, 9.2: libretro-parallel-n64-pgo-lume (the generated build with the profile
+# of pgo-train-parallel-n64.toml, games #1 and #4) against the image's parallel_n64_lume, the same
+# CPU flags without the profile. Game #3 was not in the training: the gain counts only if it shows
+# there too, above the noise.
+#   .venv/bin/python tests/device/tuning_ab.py pgo-parallel-n64 --console ga36 --warmup 30 --measure 120
+description = "parallel_n64 with PGO against parallel_n64_lume"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "parallel_n64_lume"
+system = "n64"
+positions = [3, 1, 4]
+
+[[core.variant]]
+core = "parallel_n64_pgo_lume"

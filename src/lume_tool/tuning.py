@@ -1517,8 +1517,12 @@ def write_cores_section(path: Path, console: str, results: list[CoreResult],
     of the file stay as they are, above it)."""
     section = cores_section(results, families)
     text = path.read_text(encoding="utf-8") if path.exists() else report_header(console)
-    main, _ = _split_cores_section(text)
-    path.write_text(main.rstrip("\n") + "\n\n" + section, encoding="utf-8")
+    main, old = _split_cores_section(text)
+    # what was written by hand after the section stays (other measures of the console)
+    _, end, after = old.partition(CORES_END)
+    after = after.lstrip("\n") if end else ""
+    path.write_text(main.rstrip("\n") + "\n\n" + section + ("\n" + after if after else ""),
+                    encoding="utf-8")
 
 
 def parse_cores_section(text: str) -> list[dict]:

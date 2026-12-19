@@ -1025,6 +1025,19 @@ def test_ab_rows_and_the_cores_section_live_together(tmp_path):
     assert text.count(tuning.CORES_BEGIN) == 1 and len(tuning.parse_cores_section(text)) == 4
 
 
+def test_what_comes_after_the_cores_section_stays(tmp_path):
+    # 2026-12-19: a core comparison erased 139 lines of docs/tuning/ga36.md written after it
+    report = tmp_path / "ga36.md"
+    tuning.write_cores_section(report, "ga36", RESULTS[:1], {})
+    hand = "## By hand\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+    report.write_text(report.read_text() + "\n" + hand)
+    for _ in range(2):
+        tuning.write_cores_section(report, "ga36", RESULTS, {})
+        text = report.read_text()
+        assert text.endswith(tuning.CORES_END + "\n\n" + hand)
+        assert text.count(tuning.CORES_BEGIN) == 1 and len(tuning.parse_cores_section(text)) == 4
+
+
 def test_report_section_refuses_a_name_in_a_family():
     with pytest.raises(TuningError):
         tuning.cores_section(RESULTS, {"arcade": {1: "Some Game.zip"}})
