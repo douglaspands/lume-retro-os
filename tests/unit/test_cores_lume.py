@@ -271,7 +271,10 @@ def test_pgo_build_reads_the_profile_from_any_build_folder(tmp_path, v):
     commit = re.search(r'^_commit="([^"]+)"$', cl.target_path(v).read_text(), re.M).group(1)
     assert f"-fprofile-use={src}/pgo-profile-{arch}" in cflags
     assert f"-fprofile-prefix-path={src}/" + builddir.group(1).replace("$_commit", commit) in cflags
-    assert {"-fprofile-partial-training", "-fprofile-correction"} <= set(cflags)
+    # a function that no longer matches its profile warns in the log, it does not stop the image
+    assert {"-fprofile-partial-training", "-fprofile-correction",
+            "-Wno-error=coverage-mismatch"} <= set(cflags)
+    assert "-Wno-coverage-mismatch" not in cflags
     # the CPU flags still come first, the profile flags after them
     assert cflags.index("-mcpu=cortex-a7") < cflags.index(f"-fprofile-use={src}/pgo-profile-{arch}")
     # no profile: the build stops instead of building without it

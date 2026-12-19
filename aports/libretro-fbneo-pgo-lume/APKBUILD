@@ -49,7 +49,7 @@ esac
 # flags (an adopted core ships on both consoles, its profile trained on each in turn)
 _lume_pgo_arches="armv7"
 case " $_lume_pgo_arches " in
-*" $CARCH "*) _lume_flags="$_lume_flags -fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-prefix-path=$builddir -fprofile-partial-training -fprofile-correction -Wno-missing-profile" ;;
+*" $CARCH "*) _lume_flags="$_lume_flags -fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-prefix-path=$builddir -fprofile-partial-training -fprofile-correction -Wno-missing-profile -Wno-error=coverage-mismatch" ;;
 esac
 
 build() {

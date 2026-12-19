@@ -100,7 +100,12 @@ PGO_PROFILES: dict[str, tuple[str, ...]] = {
     # GA36, 2026-12-11: libretro-mame2003-plus-pgogen-lume on arcade games #5-#7
     "libretro-mame2003-plus": ("armv7",),
 }
-PGO_FLAGS = ("-fprofile-partial-training -fprofile-correction -Wno-missing-profile")
+# A function whose control flow changed since the training (a new libc header in a distro upgrade)
+# is built without its profile, with a warning instead of an error: one cold function must not stop
+# the image (distro-upgrade 4.2: extract_basename of fbneo on Alpine 3.25). The warnings stay in the
+# build log (`coverage-mismatch`): more than a few, or one in a hot function, means a new training.
+PGO_FLAGS = ("-fprofile-partial-training -fprofile-correction -Wno-missing-profile "
+             "-Wno-error=coverage-mismatch")
 # The training builds (`-pgogen-lume`): the same flags as every _lume build of abuild plus the
 # instrumentation, so the profile matches the official build; the profile goes to the card,
 # under PGO_CARD_DIR/<core id>, named relative to the build folder already.
