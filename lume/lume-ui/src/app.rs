@@ -135,6 +135,9 @@ enum Row {
     /// the game's overclock choice (Default, On, Off): any emulator, only on a console with a
     /// factory point to unlock (overclock-and-factory-settings 6.4)
     Overclock,
+    /// the performance choice (Default, On, Off) of the game, or of the console in its options
+    /// (overclock-and-factory-settings 8.1)
+    Performance,
     Favorite,
     ClearGames,
 }
@@ -299,13 +302,15 @@ pub struct Energy {
     /// the console has a factory point to unlock (`overclock_points`): without it the
     /// "Overclock" line hides (the vm)
     pub oc_point: bool,
+    /// the performance mode in force for every game (`power.state` `performance`)
+    pub performance: bool,
 }
 
 impl Default for Energy {
     /// The factory values: protection on at 80%, no automatic power off (D6, 4.1), overclock
-    /// off and no point to unlock until the service says so.
+    /// off and no point to unlock until the service says so, performance mode off.
     fn default() -> Energy {
-        Energy { protect: true, limit: 80, pause: true, shutdown: false, overclock: false, oc_point: false }
+        Energy { protect: true, limit: 80, pause: true, shutdown: false, overclock: false, oc_point: false, performance: false }
     }
 }
 
@@ -322,6 +327,7 @@ impl Energy {
                 shutdown: st.battery_shutdown,
                 overclock: st.overclock,
                 oc_point: st.overclock_cpu.is_some() || st.overclock_gpu.is_some(),
+                performance: st.performance,
             };
         }
         let d = Energy::default();
@@ -336,6 +342,7 @@ impl Energy {
                     overclock: c.overclock().unwrap_or(d.overclock),
                     // the card's file does not know the console: no point, no line
                     oc_point: d.oc_point,
+                    performance: c.performance().unwrap_or(d.performance),
                 }
             }
             Err(_) => d,
@@ -343,8 +350,8 @@ impl Energy {
     }
 
     /// The panel's lines: "Stop charging at" only with the protection on and a console that
-    /// can pause (the approved prototype hides it; the R36S has the cap only); "Overclock",
-    /// the last one, only on a console with a factory point to unlock.
+    /// can pause (the approved prototype hides it; the R36S has the cap only); "Overclock"
+    /// only on a console with a factory point to unlock; "Performance mode" always.
     pub fn lines(&self) -> Vec<EnergyLine> {
         let mut v = vec![EnergyLine::Protect];
         if self.protect && self.pause {
@@ -354,6 +361,7 @@ impl Energy {
         if self.oc_point {
             v.push(EnergyLine::Overclock);
         }
+        v.push(EnergyLine::Performance);
         // the launcher's own two (18.1), always there; the time without effect while it is off
         v.extend([EnergyLine::IdleSuspend, EnergyLine::SuspendAfter]);
         v
@@ -379,6 +387,8 @@ pub enum EnergyLine {
     Level,
     Critical,
     Overclock,
+    /// "Performance mode" (overclock-and-factory-settings 8.1): `performance on|off`
+    Performance,
     /// "Suspend when idle" and "Suspend after" (launcher-adjustments 18.1): in the launcher's
     /// `settings.toml`, not in `power.conf`
     IdleSuspend,
@@ -1383,6 +1393,12 @@ impl<S: SystemAdapter> App<S> {
                     self.energy.overclock = on;
                 }
             }
+            Some(EnergyLine::Performance) => {
+                let on = !e.performance;
+                if self.energy_set(&Setting::Performance(on)) {
+                    self.energy.performance = on;
+                }
+            }
             Some(EnergyLine::IdleSuspend) => {
                 self.settings.idle_suspend = !self.settings.idle_suspend;
                 self.save_settings();
@@ -1778,6 +1794,8 @@ impl<S: SystemAdapter> App<S> {
             }
             Action::Y => {
                 if let ListKind::System(s) = g.kind {
+                    // the global mode in force now: what the Performance row's "Default" shows
+                    self.read_energy();
                     self.overlay = Some(Overlay::Menu { sys: s, game: None, focus: 0, sub: false });
                 }
                 return;
@@ -1848,6 +1866,7 @@ impl<S: SystemAdapter> App<S> {
         if game.is_some() && self.energy.oc_point {
             rows.push(Row::Overclock);
         }
+        rows.push(Row::Performance);
         if game.is_none() {
             rows.push(Row::ClearGames);
         }
@@ -1876,6 +1895,36 @@ impl<S: SystemAdapter> App<S> {
         let on = order[(i + dir).rem_euclid(order.len() as i32) as usize];
         let key = self.game_power_key(g);
         self.energy_set(&lume_core::powerconf::Setting::GameOverclock { key, on });
+    }
+
+    /// The performance choice of the sheet (the game's, or the console's without a game) and
+    /// the value its "Default" gives: the level above, the order lume-power resolves (game,
+    /// system, then the Energy panel's line).
+    fn performance_choice(&self, sys: usize, game: Option<GameRef>) -> (Option<bool>, bool) {
+        let global = self.energy.performance;
+        let Ok(conf) = lume_core::powerconf::PowerConf::load(&self.card.join("power.conf")) else {
+            return (None, global);
+        };
+        let system = conf.system_performance(&self.lib.systems[sys].id);
+        match game {
+            Some(g) => (conf.game_performance(&self.game_power_key(g)), system.unwrap_or(global)),
+            None => (system, global),
+        }
+    }
+
+    /// A or ◀▶ on the Performance row: Default -> On -> Off -> Default, written as the
+    /// Overclock row is (Default removes the line), with no confirmation.
+    fn cycle_performance(&mut self, sys: usize, game: Option<GameRef>, dir: i32) {
+        use lume_core::powerconf::Setting;
+        let order = [None, Some(true), Some(false)];
+        let cur = self.performance_choice(sys, game).0;
+        let i = order.iter().position(|v| *v == cur).unwrap_or(0) as i32;
+        let on = order[(i + dir).rem_euclid(order.len() as i32) as usize];
+        let setting = match game {
+            Some(g) => Setting::GamePerformance { key: self.game_power_key(g), on },
+            None => Setting::SystemPerformance { system: self.lib.systems[sys].id.clone(), on },
+        };
+        self.energy_set(&setting);
     }
 
     /// Save state slots of a game split by the effective core (D7, the lume registry).
@@ -2056,6 +2105,8 @@ impl<S: SystemAdapter> App<S> {
                             self.cycle(sys, game, rows[focus], dir);
                         } else if let (Row::Overclock, Some(g)) = (rows[focus], game) {
                             self.cycle_overclock(g, dir);
+                        } else if rows[focus] == Row::Performance {
+                            self.cycle_performance(sys, game, dir);
                         }
                     }
                     Action::A => match rows[focus] {
@@ -2096,6 +2147,7 @@ impl<S: SystemAdapter> App<S> {
                                 self.cycle_overclock(g, 1);
                             }
                         }
+                        Row::Performance => self.cycle_performance(sys, game, 1),
                     },
                     _ => {}
                 }
@@ -3791,6 +3843,14 @@ impl<S: SystemAdapter> App<S> {
                             };
                             SheetRow { label: self.tr("oclock"), value, enabled: true, cycle: true }
                         }
+                        Row::Performance => {
+                            let onoff = |on: bool| self.tr(if on { "on" } else { "off" });
+                            let value = match self.performance_choice(*sys, *game) {
+                                (Some(on), _) => SheetValue::Own(onoff(on)),
+                                (None, above) => SheetValue::Text(format!("{} ({})", self.tr("default"), onoff(above))),
+                            };
+                            SheetRow { label: self.tr("perf_row"), value, enabled: true, cycle: true }
+                        }
                         Row::Favorite => {
                             let on = self.lib.is_favorite(game.unwrap());
                             SheetRow { label: self.tr(if on { "fav_del" } else { "fav_add" }), value: SheetValue::Star(on), enabled: true, cycle: false }
@@ -4441,6 +4501,7 @@ impl<S: SystemAdapter> App<S> {
                         EnergyLine::Level => ("blevel", format!("{}%", en.limit)),
                         EnergyLine::Critical => ("bcrit", onoff(self, en.shutdown)),
                         EnergyLine::Overclock => ("oclock", onoff(self, en.overclock)),
+                        EnergyLine::Performance => ("perf", onoff(self, en.performance)),
                         EnergyLine::IdleSuspend => ("idle_suspend", onoff(self, self.settings.idle_suspend)),
                         EnergyLine::SuspendAfter => ("suspend_after", format!("{} min", self.settings.suspend_after())),
                     };
@@ -4459,6 +4520,7 @@ impl<S: SystemAdapter> App<S> {
                 note = Some(match (focused, en.pause) {
                     (Some(EnergyLine::Critical), _) => ("bcrit_note", false),
                     (Some(EnergyLine::Overclock), _) => ("oclock_note", false),
+                    (Some(EnergyLine::Performance), _) => ("perf_note", false),
                     (Some(EnergyLine::SuspendAfter), _) if !self.settings.idle_suspend => ("suspend_after_off", false),
                     (Some(EnergyLine::IdleSuspend | EnergyLine::SuspendAfter), _) => ("idle_suspend_note", false),
                     (_, true) => ("bprot_note", false),

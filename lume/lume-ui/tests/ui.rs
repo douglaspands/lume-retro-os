@@ -1243,9 +1243,9 @@ fn game_menu_sheet_matches_the_prototype_ruler() {
     assert!(cv.has_text(&format!("{} · Settings", a.lib.systems[1].abbr)));
     let focused = cv.texts.iter().filter(|(t, _)| t.starts_with("‹ Default (") && t.ends_with(") ›")).count();
     let others = cv.texts.iter().filter(|(t, _)| t.starts_with("Default (") && !t.contains('‹')).count();
-    assert_eq!((focused, others), (1, 2), "{:?}", cv.texts);
-    assert!(cv.has_text("Default (Core)") && cv.has_text("Default (None)"));
-    // (three rows: the sheet is shorter and centered again)
+    assert_eq!((focused, others), (1, 3), "{:?}", cv.texts);
+    assert!(cv.has_text("Default (Core)") && cv.has_text("Default (None)") && cv.has_text("Default (Off)"));
+    // (four rows, Emulator, Aspect, Shader and Performance: the sheet stays centered)
     let title = cv.texts.iter().find(|(t, r)| *t == name && r.x > 200 && r.y < 300).map(|(_, r)| *r).unwrap();
     let value = cv.texts.iter().find(|(t, _)| t.starts_with("‹ Default")).map(|(_, r)| *r).unwrap();
     assert!(near(value.right(), 593.6 - 16.0) && near(value.h, 17.0) && near(value.y, title.y as f32 + 70.5 + 9.6), "{value:?} {title:?}");
@@ -1255,7 +1255,7 @@ fn game_menu_sheet_matches_the_prototype_ruler() {
     press(&mut a, Action::Up); // the focus off it: no arrows
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(!cv.has_text("Default (Core)") && cv.texts.iter().filter(|(t, _)| t.starts_with("Default (")).count() == 1, "{:?}", cv.texts);
+    assert!(!cv.has_text("Default (Core)") && cv.texts.iter().filter(|(t, _)| t.starts_with("Default (")).count() == 2, "{:?}", cv.texts);
     press(&mut a, Action::B); // the game menu
     press(&mut a, Action::B); // the grid
     assert!(!a.overlay_open());
@@ -2928,7 +2928,7 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     assert_eq!(a.set_rows()[at + 1], SetRow::System);
     a.settings_focus = at - 1;
     press(&mut a, Action::Down);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 5, "protection, level, power off, the suspension's two");
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 6, "protection, level, power off, performance, the suspension's two");
     // every language, every line focused: nothing cut at 640x480 with the image's Roboto (the
     // stand-in's 0.55 em a character is wider than Roboto on these labels; the Spanish
     // Settings check of settings_adapters_and_language runs in both)
@@ -2950,7 +2950,7 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     press(&mut a, Action::Right);
     assert_eq!(fs::read_to_string(&conf).unwrap(), "charge limit=100 cap=off\n");
     assert_eq!(drain(&mut rd), "reload\n");
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 4);
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 5);
     // the automatic power off, without a card battery line: warn and critical from the state
     press(&mut a, Action::Down);
     press(&mut a, Action::A);
@@ -2970,7 +2970,112 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     press(&mut a, Action::Down);
     press(&mut a, Action::Up);
     assert!(a.energy.protect && !a.energy.pause);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 4, "protection, power off and the two of the suspension");
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 5, "protection, power off, performance and the two of the suspension");
+}
+
+/// "Performance mode" (overclock-and-factory-settings 8.4): the Energy line, the row of the
+/// console options and the row of the game's Settings, each one `power.conf` line and one
+/// `reload`, with no dialog. "Default" removes the line and shows the level above (game,
+/// system, global). Nothing of it cut in the three languages.
+#[test]
+fn performance_mode_by_energy_console_and_game() {
+    use lume_ui::app::EnergyLine;
+    let c = card("perf", 3, false);
+    let (fifo, mut rd) = power_fifo(&c);
+    let state = c.root.join("power.state");
+    let conf = c.root.join("storage/system/lume/power.conf");
+    let base = "battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\noverclock default off\noverclock_points cpu=1344000\n";
+    let publish = |perf: &str| fs::write(&state, format!("{base}performance {perf}\n")).unwrap();
+    let saved = || fs::read_to_string(&conf).unwrap();
+    publish("image off");
+    let mut a = app(&c, FakeSystem::default());
+    a.power_fifo = fifo;
+    a.power_state = state.clone();
+
+    // the Energy line, right after Overclock
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    a.settings_focus = a.set_rows().iter().position(|r| *r == SetRow::Energy).unwrap();
+    a.read_energy();
+    let at = a.energy.lines().iter().position(|l| *l == EnergyLine::Performance).expect("the line");
+    assert_eq!(a.energy.lines()[at - 1], EnergyLine::Overclock);
+    a.panel_focus = Some(at);
+    let _ = drain(&mut rd);
+    press(&mut a, Action::A);
+    assert_eq!(saved(), "performance on\n");
+    assert_eq!(drain(&mut rd), "reload\n");
+    assert!(a.energy.performance && a.panel_focus == Some(at));
+    press(&mut a, Action::Left);
+    assert_eq!(saved(), "performance off\n");
+    for (lang, label, note) in [
+        ("en", "Performance mode", "Processor always at full speed in games: more heat and much less battery."),
+        ("pt", "Modo desempenho", "Processador sempre no máximo nos jogos: mais calor e bem menos bateria."),
+        ("es", "Modo rendimiento", "Procesador siempre al máximo en los juegos: más calor y mucha menos batería."),
+    ] {
+        a.settings.language = lang.into();
+        a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+        assert_eq!(a.texts.get("perf_note"), note);
+        let cv = draw_texts(&mut a);
+        assert!(cv.has_text(label), "{lang}: {:?}", cv.texts);
+        assert!(!cv.clipped.iter().any(|t| t == label || note.contains(t.as_str())), "cut in {lang}: {:?}", cv.clipped);
+        if std::env::var_os("LUME_FONT").is_some() {
+            assert!(cv.clipped.is_empty(), "cut in {lang}: {:?}", cv.clipped);
+        }
+    }
+    a.settings.language = "en".into();
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), "en");
+    press(&mut a, Action::B);
+    go_back(&mut a);
+    fs::write(&conf, "").unwrap();
+    let _ = drain(&mut rd);
+
+    // the console options: Emulator, Aspect, Shader, Performance, Clear
+    go_dock(&mut a, DockItem::System(1)); // snes
+    press(&mut a, Action::A);
+    press(&mut a, Action::Y);
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    assert!(draw_texts(&mut a).has_text("‹ Default (Off) ›"));
+    press(&mut a, Action::A);
+    assert_eq!(saved(), "performance_system snes on\n");
+    assert_eq!(drain(&mut rd), "reload\n");
+    assert!(a.overlay_open() && draw_texts(&mut a).has_text("‹ On ›"));
+    press(&mut a, Action::B);
+
+    // the game follows its console, then has its own choice
+    open_game_settings(&mut a);
+    for _ in 0..4 {
+        press(&mut a, Action::Down); // Emulator, Aspect, Shader, Overclock, Performance
+    }
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Performance") && cv.has_text("‹ Default (On) ›"), "{:?}", cv.texts);
+    let g = a.grid.as_ref().unwrap().items[0];
+    let key = lume_core::power::game_key_of("snes", a.lib.path(g));
+    press(&mut a, Action::Left); // Default -> Off
+    assert_eq!(saved(), format!("performance_system snes on\nperformance_game {key} off\n"));
+    assert!(draw_texts(&mut a).has_text("‹ Off ›"));
+    press(&mut a, Action::Right); // back to Default
+    assert_eq!(saved(), "performance_system snes on\n");
+    for (lang, label, value) in [("pt", "Desempenho", "‹ Padrão (Ligado) ›"), ("es", "Rendimiento", "‹ Predet. (Activado) ›")] {
+        a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+        let cv = draw_texts(&mut a);
+        assert!(cv.has_text(label) && cv.has_text(value), "{lang}: {:?}", cv.texts);
+        assert!(!cv.clipped.iter().any(|t| t == label || t == value), "cut in {lang}: {:?}", cv.clipped);
+    }
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), "en");
+    press(&mut a, Action::B);
+    press(&mut a, Action::B);
+
+    // the console back to "Default": the global mode published by the service applies
+    publish("card on");
+    press(&mut a, Action::Y);
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    press(&mut a, Action::Left); // On -> Default
+    assert_eq!(saved(), "");
+    assert!(draw_texts(&mut a).has_text("‹ Default (On) ›"));
 }
 
 /// The "Overclock" line of the Energy panel (overclock-and-factory-settings 2.6): the last line,
@@ -2994,14 +3099,14 @@ fn energy_panel_overclock_line() {
     // a console without a point (the vm): no line, no write
     fs::write(&state, base).unwrap();
     press(&mut a, Action::Down);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 5, "no overclock point: the line hides");
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 6, "no overclock point: the line hides");
     assert!(!a.energy.lines().contains(&lume_ui::app::EnergyLine::Overclock));
 
     // the R36S's GPU point, the mode off: the line is the fourth, after the power off
     fs::write(&state, format!("{base}overclock default off\noverclock_points gpu=520000000\n")).unwrap();
     press(&mut a, Action::Down);
     press(&mut a, Action::Up);
-    assert_eq!(a.panel_rows(SetRow::Energy).len(), 6, "protection, level, power off, overclock, the suspension's two");
+    assert_eq!(a.panel_rows(SetRow::Energy).len(), 7, "protection, level, power off, overclock, performance, the suspension's two");
     assert_eq!(a.energy.lines()[3], lume_ui::app::EnergyLine::Overclock);
     assert!(!a.energy.overclock);
     press(&mut a, Action::Right);

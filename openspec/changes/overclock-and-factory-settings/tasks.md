@@ -250,7 +250,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
 
 ## 8. Modo desempenho: global, por sistema e por jogo (pedido do usuário, 2026-12-17, design D9)
 
-- [ ] 8.1 Protótipo (`docs/lume-launcher/prototipo/`):
+- [x] 8.1 (**Aprovado pelo usuário em 2026-12-19**, com a escolha por sistema nas opções do console) Protótipo (`docs/lume-launcher/prototipo/`):
   - a linha "Modo desempenho" na Energia, depois de "Overclock", com Ligado e Desligado e a nota de custo;
   - a linha "Desempenho" nas Configurações do jogo, depois de "Overclock", com Padrão, Ligado e Desligado;
   - o lugar da escolha por sistema (proposta: uma lista dos sistemas dentro da linha da Energia, cada um com Padrão, Ligado e Desligado).
@@ -270,7 +270,8 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
     - **Aplicação:** o `pw_apply` põe o governor `performance` e `min` = `max` no topo da tabela. O `pw_cut` corta esse topo ao teto mainline sem o overclock, sem o evento "needs overclock mode". Saem o controlador e os parâmetros do governor, e a GPU fica no degrau mais baixo.
     - **Log:** o evento termina com `(performance <origem> on|off)`.
     - **Testes:** 5 testes novos do serviço: global, desligado com o controlador, a ordem jogo > sistema > global, o overclock junto (1344 MHz e 1200 MHz pela linha do jogo) e o `reload` valendo no próximo jogo. A suíte de energia passou inteira, com 127 testes.
-- [ ] 8.4 `lume-ui`: as linhas da 8.1 como no protótipo aprovado, gravando pelo `PowerConf::set` e mandando `reload`, sem confirmação. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas.
+- [x] 8.4 `lume-ui`: as linhas da 8.1 como no protótipo aprovado, gravando pelo `PowerConf::set` e mandando `reload`, sem confirmação. Verificação: os testes do `lume-ui` nas duas execuções (sem a fonte e com a Roboto), sem corte nos 3 idiomas.
+  - 2026-12-19: a linha "Modo desempenho" na Energia (depois do Overclock), "Desempenho" nas opções do console e nas Configurações do jogo. "Padrão" mostra o valor do nível de cima (jogo, sistema, global), a mesma ordem do `lume-power`. Teste novo `performance_mode_by_energy_console_and_game`; a suíte passa nas duas execuções (237 testes), sem corte em en, pt e es.
 - [ ] 8.5 Builds dos dois consoles (`lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o `push`, sob a proteção de calor. Verificação: os dois bootando, e o `power.state` com `performance off`.
 - [ ] 8.6 Prova nos dois consoles, com o usuário:
   - ligar o desempenho só num jogo, depois num sistema, depois global;
