@@ -896,9 +896,9 @@
   /* overclock-and-factory-settings 2.5: "Overclock" row after the others (on/off, off by default, no confirmation).
      Simulated: on the device it is the `overclock on|off` line of power.conf. */
   /* launcher-adjustments 18.1: "Suspend when idle" (on/off) and, right below, "Suspend after" (5/10/15/30 min, counted from the
-     idle state). The time row stays in place with the switch off, dimmed and without effect. Factory values to be decided by the
-     user; proposal: on, 10 min. Simulated: on the device both values live in the settings.toml of the card. */
-  const ENERGY = { prot: load('eprot', true), lvl: load('elvl', 80), crit: load('ecrit', false), oc: load('eoc', false), susp: load('esusp', true), after: load('eafter', 10) };
+     idle state). The time row stays in place with the switch off, dimmed and without effect. Factory values (the user,
+     2026-12-19): on, 5 min. Simulated: on the device both values live in the settings.toml of the card. */
+  const ENERGY = { prot: load('eprot', true), lvl: load('elvl', 80), crit: load('ecrit', false), oc: load('eoc', false), susp: load('esusp', true), after: load('eafter', 5) };
   const ENERGY_LEVELS = [80, 85, 90], SUSPEND_MIN = [5, 10, 15, 30];
   const energyRows = () => ['prot'].concat(ENERGY.prot ? ['level'] : [], ['crit', 'oc', 'susp', 'after']);
   function energyPanel(i) {
@@ -1170,7 +1170,7 @@
       go('energy', n === 'energia' ? null : { i: n === 'energia-crit' ? energyRows().indexOf('crit') : n === 'energia-oc' ? energyRows().indexOf('oc') : 0 });
     }
     else if (n === 'energia-susp' || n === 'energia-susp-tempo' || n === 'energia-susp-off') {   // launcher-adjustments 18.1 (review only, not saved)
-      ENERGY.prot = true; ENERGY.susp = n !== 'energia-susp-off'; ENERGY.after = n === 'energia-susp-tempo' ? 30 : 10;
+      ENERGY.prot = true; ENERGY.susp = n !== 'energia-susp-off'; ENERGY.after = n === 'energia-susp-tempo' ? 30 : 5;
       go('energy', { i: energyRows().indexOf(n === 'energia-susp' ? 'susp' : 'after') });
     }
     /* overclock-and-factory-settings 6.1: the game sheet of a sample game with the Overclock row focused (review only, not saved).

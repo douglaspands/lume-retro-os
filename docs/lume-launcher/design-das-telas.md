@@ -1236,9 +1236,9 @@ Régua a 640x480, pelos retângulos do DOM convertidos para a escala 1 (Chrome h
 | Nota abaixo das 6 linhas | 298,5 | 255,6 | 311,1 | 38 a 57 | 38 com o interruptor desligado |
 | Painel | 284,2 | 44,1 | 339,8 | 389 | sem mudança |
 
-**A decidir pelo usuário: os padrões de fábrica.** Proposta do protótipo: **ligado, 10 min** (bateria primeiro; o tempo conta depois dos 120 s até o estado ocioso, então a suspensão vem uns 12 min depois do último botão).
+**Padrões de fábrica (decisão do usuário, 2026-12-19): ligado, 5 min.** O tempo conta depois dos 120 s até o estado ocioso, então a suspensão vem uns 7 min depois do último botão.
 
-| Aprovação do usuário | **pendente** |
+| Aprovação do usuário | **aprovado em 2026-12-19** |
 | :--- | :--- |
 
 ### Linha "Overclock" do jogo (change `overclock-and-factory-settings`, tarefa 6.1)
