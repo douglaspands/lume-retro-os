@@ -1,0 +1,58 @@
+From b02de7ea0e8aa7969f7fbe51c1a2749f3905bef4 Mon Sep 17 00:00:00 2001
+From: Alex Kiernan <alex.kiernan@gmail.com>
+Subject: [PATCH] udevd: keep a copy of the event devnode
+
+Commit 4b83740d95be added a devnode check to is_devpath_busy(), caching
+the pointer returned by udev_device_get_devnode() in struct event. That
+string belongs to the udev_device and can be freed while the event is
+still queued (udev_monitor_send_device() -> udev_device_get_devtype()
+re-reads the uevent file). The next is_devpath_busy() then strcmp()s
+freed memory. Under musl this segfaults the main daemon.
+
+Fixes: 4b83740d95be ("udevd: make newer event also blocked by DEVPATH_OLD and by events for the same device node")
+Origin: https://github.com/eudev-project/eudev/pull/304 (not merged there)
+
+Lume: seen on the R36S on 2026-12-19, boot 30 (udev-settle waited its whole 120 s) and 1 of 40
+restarts of udevd; the core has strcmp("/dev/ptyp7", <freed>) in the main process.
+---
+diff --git a/src/udev/udevd.c b/src/udev/udevd.c
+index 93d9466e0..6ba3efa52 100644
+--- a/src/udev/udevd.c
++++ b/src/udev/udevd.c
+@@ -97,7 +97,7 @@ struct event {
+         unsigned long long int seqnum;
+         const char *devpath;
+         const char *devpath_old;
+-        const char *devnode;
++        char *devnode;
+         dev_t devnum;
+         int ifindex;
+         bool is_block;
+@@ -140,6 +140,7 @@ static void event_free(struct event *event) {
+         udev_list_node_remove(&event->node);
+         udev_device_unref(event->dev);
+         udev_device_unref(event->dev_kernel);
++        free(event->devnode);
+
+         if (event->worker)
+                 event->worker->event = NULL;
+@@ -495,7 +496,18 @@ static int event_queue_insert(struct udev_device *dev) {
+         event->seqnum = udev_device_get_seqnum(dev);
+         event->devpath = udev_device_get_devpath(dev);
+         event->devpath_old = udev_device_get_devpath_old(dev);
+-        event->devnode = udev_device_get_devnode(dev);
++        /* Keep our own copy of the DEVNAME the event arrived with: unlike
++         * systemd's sealed sd_device, libudev may re-read the uevent file
++         * later (udev_monitor_send_device() -> udev_device_get_devtype()),
++         * which frees and replaces the device's devnode string. */
++        if (udev_device_get_devnode(dev) != NULL) {
++                event->devnode = strdup(udev_device_get_devnode(dev));
++                if (event->devnode == NULL) {
++                        udev_device_unref(event->dev_kernel);
++                        free(event);
++                        return -1;
++                }
++        }
+         event->devnum = udev_device_get_devnum(dev);
+         event->is_block = streq("block", udev_device_get_subsystem(dev));
+         event->ifindex = udev_device_get_ifindex(dev);

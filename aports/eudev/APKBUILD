@@ -1,0 +1,69 @@
+# Lume Retro OS eudev, based on Alpine v3.25 main/eudev 3.2.15-r0 (Ariadne Conill, Sören Tempel).
+#
+# Why it is here: udevd 3.2.15 reads freed memory during the coldplug of the boot and, with musl,
+# its main process dies in 2 to 4% of the starts; udev-settle then waits its whole 120 s and the
+# boot takes two and a half minutes (R36S, 2026-12-19, boot 30). Alpine 3.25 has no fix yet, so
+# the same release gets the one patch of eudev's pull request 304. Drop this aport when Alpine
+# ships a fixed eudev.
+#
+# Only the main package (udevd, udevadm, the helpers and the rules): eudev-libs, -openrc and the
+# others stay Alpine's (-dev too, so nothing that builds against libudev is rebuilt). The same
+# configure options and patches as Alpine. pkgrel is Alpine's plus 100, so the local repository
+# wins.
+pkgname=eudev
+pkgver=3.2.15
+pkgrel=100
+pkgdesc="init system agnostic fork of systemd-udev (Lume Retro OS: no crash at the coldplug)"
+url="https://github.com/eudev-project/eudev"
+arch="armv7 aarch64 x86_64"
+license="GPL-2.0-or-later"
+depends="udev-init-scripts"
+replaces="udev"
+provides="udev=176"
+provider_priority=100
+makedepends="gperf linux-headers kmod-dev util-linux-dev"
+options="!check" # the suite needs root and device nodes; proven on the consoles (udevd restarts)
+triggers="eudev.trigger=/usr/lib/udev/rules.d"
+source="https://github.com/eudev-project/eudev/releases/download/v$pkgver/eudev-$pkgver.tar.gz
+	load-fbcon.patch
+	no-sgx.patch
+	lume-0001-udevd-keep-a-copy-of-the-event-devnode.patch
+	"
+builddir="$srcdir/$pkgname-$pkgver"
+
+build() {
+	CFLAGS="$CFLAGS -flto=auto" \
+	./configure \
+		--build=$CBUILD \
+		--host=$CHOST \
+		--prefix=/usr \
+		--sysconfdir=/etc \
+		--mandir=/usr/share/man \
+		--localstatedir=/var \
+		--disable-manpages \
+		--enable-kmod \
+		--bindir=/bin \
+		--sbindir=/sbin
+	make
+}
+
+package() {
+	make DESTDIR="$pkgdir" sharepkgconfigdir=/usr/lib/pkgconfig install
+
+	# Make symlink relative
+	rm "$pkgdir"/sbin/udevadm
+	ln -s ../bin/udevadm "$pkgdir"/sbin/udevadm
+
+	# what Alpine's other packages of eudev hold (-libs, -dev, -hwids, -netifnames, -doc)
+	rm -rf "$pkgdir"/usr/lib/libudev* "$pkgdir"/usr/lib/pkgconfig "$pkgdir"/usr/include \
+		"$pkgdir"/etc/udev/hwdb.d "$pkgdir"/usr/share \
+		"$pkgdir"/usr/lib/udev/rules.d/80-net-name-slot.rules
+	rmdir "$pkgdir"/etc/udev/rules.d 2>/dev/null || true
+}
+
+sha512sums="
+d192b57094969edade50d8fcb72815ea46da9474b3f9be93fb4bcb9d43680037f3dbfa3d1b9a4a7a1bd5b783ff25b92ad7dc52a96b5a4865dc82881835a6dd1f  eudev-3.2.15.tar.gz
+ff5928fd555e095d9f3234dd004ac4c5925405d308777e9b018e8e03112cd109935b51d75a3bc4a2a1018eb486e8a5e5ef6ee978860002a8fff93b116e9721f5  load-fbcon.patch
+365c52d07894ee29a1bd0ab65abf893c1846fccc7648a82bcbd7c8064155aae8e68bd7e8f8c16b2e1b8d5a876abf438e8da533bf88c638e57e72476debd27bcf  no-sgx.patch
+6f892dee1ceebe2538091f48f80978879b972211344f16a90d3bfb7b02b2db24f1e4063d796552bdc84cfe3331975da793347348c3ccf4399eed196aadd97429  lume-0001-udevd-keep-a-copy-of-the-event-devnode.patch
+"

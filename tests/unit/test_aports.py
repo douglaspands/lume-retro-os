@@ -342,6 +342,24 @@ def test_mesa_for_every_target():
     assert not (REPO_ROOT / "aports/mesa-panvk-lume").exists()
 
 
+def test_eudev_is_alpines_release_with_the_crash_fix():
+    # udevd 3.2.15 dies at the coldplug of the boot (eudev pull request 304): Alpine's release
+    # and patches plus that one; only the main package, so nothing that builds against libudev
+    # (mesa, retroarch) is rebuilt
+    text = _apkbuild("eudev")
+    folder = REPO_ROOT / "aports/eudev"
+    assert re.search(r"^pkgver=3\.2\.15$", text, re.M)
+    assert int(re.search(r"^pkgrel=(\d+)$", text, re.M).group(1)) >= 100
+    assert "subpackages=" not in text
+    source = re.search(r'^source="([^"]*)"$', text, re.M).group(1).split()
+    assert source[1:] == ["load-fbcon.patch", "no-sgx.patch",
+                          "lume-0001-udevd-keep-a-copy-of-the-event-devnode.patch"]
+    assert sorted(p.name for p in folder.iterdir() if p.name not in ("src", "tmp")) == sorted(
+        ["APKBUILD", "eudev.trigger", *source[1:]])
+    for t in ("r36s", "ga36"):
+        assert "eudev" in local_aports(get_target(t))
+
+
 def test_mesa_vm_keeps_its_set(tmp_path):
     calls = _mesa_build(tmp_path, "x86_64")
     setups = [c for c in calls if c[0] == "abuild-meson"]
