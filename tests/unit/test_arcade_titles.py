@@ -1,0 +1,42 @@
+"""The arcade title table (launcher-adjustments 15.9): the parsers and the versioned file."""
+from lume_tool import arcade_titles as at
+
+FBA = (
+    "+------+---+\n"
+    "| name\t| status| full name\t| parent | year | company | hardware | remarks |\n"
+    "| 1941\t|  \t| 1941 - Counter Attack (World)\t\t| \t| 1990\t| Capcom | CPS1 | |\n"
+    "| longone\t|  \t| " + "A" * 54 + "| \t| 1990\t| X | Y | |\n"
+    "| openone\t|  \t| Street Game (street fighter \t| \t| 1992\t| X | Y | |\n"
+    "| onlycut\t|  \t| Only Here (cut note\t| \t| 1992\t| X | Y | |\n"
+)
+FBNEO = ('<game name="openone">\n<description>Street Game (street fighter 2, USA)</description>\n</game>\n'
+         '<game name="1941" cloneof="x">\n<comment>note</comment>\n<description>From FBNeo</description>\n</game>\n'
+         '<game name="Bad Name"><description>No</description></game>\n')
+MAME = ('<game name="longone" sourcefile="a.c">\n\t<description>Tom &amp; Jerry  Long</description>\n'
+        '<game name="onlymame" sourcefile="a.c">\n\t<description>Only MAME</description>\n')
+
+
+def test_lists_are_merged_in_order():
+    t = at.merge(FBA, FBNEO, MAME)
+    assert t == {
+        "1941": "1941 - Counter Attack (World)",         # FB Alpha, the default core, wins
+        "openone": "Street Game (street fighter 2, USA)",  # cut in FB Alpha: FBNeo has it whole
+        "longone": "Tom & Jerry Long",                   # cut in FB Alpha: MAME has it
+        "onlymame": "Only MAME",
+        "onlycut": "Only Here (cut note",                # nobody else has it
+    }
+
+
+def test_versioned_table_is_sorted_and_clean():
+    text = at.TABLE.read_text()
+    assert text.startswith(at.HEADER)
+    rows = [line.split("\t") for line in text[len(at.HEADER):].splitlines()]
+    assert all(len(r) == 2 and at.SHORT.fullmatch(r[0]) and r[1] == at.clean(r[1]) for r in rows)
+    names = [r[0] for r in rows]
+    assert names == sorted(set(names)) and len(names) > 5000
+
+
+def test_the_pinned_sources_are_the_cores_of_the_image():
+    packages = (at.REPO_ROOT / "rootfs/packages.txt").read_text().split()
+    for package in at.LISTS:
+        assert package in packages

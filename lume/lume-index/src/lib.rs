@@ -10,6 +10,7 @@
 pub mod gamelist;
 pub mod index;
 pub mod thumbs;
+pub mod titles;
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
@@ -127,12 +128,16 @@ fn meta_key(path: &Path) -> (u64, i64, i64) {
     std::fs::metadata(path).map(|m| (m.len(), m.mtime(), m.mtime_nsec())).unwrap_or((0, 0, 0))
 }
 
-fn source_hash(files: &[RomFile], gamelist: &Path, options: &Path, tile: Tile) -> u64 {
+/// `titles`: the title table, only for a system named by romset (another table, another index).
+fn source_hash(files: &[RomFile], gamelist: &Path, options: &Path, tile: Tile, titles: Option<&Path>) -> u64 {
     let mut h = DefaultHasher::new();
     files.hash(&mut h);
     meta_key(gamelist).hash(&mut h);
     meta_key(options).hash(&mut h);
     tile.packed().hash(&mut h);
+    if let Some(t) = titles {
+        meta_key(t).hash(&mut h);
+    }
     h.finish()
 }
 
@@ -163,10 +168,12 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
     let opt_path = ctx.card().join("games").join(format!("{}.toml", system.id));
     let idx_path = ctx.index_path(&system.id);
     let files = scan(&dir, system);
+    // arcade files are named after their romset: the title comes from the table (15.9)
+    let table = system.romset.is_some().then(|| lume_core::paths::share().join(titles::FILE));
     let old_index = index::Index::open(&idx_path).ok();
     if !force {
         if let Some(old) = &old_index {
-            if old.header.source == source_hash(&files, &gl_path, &opt_path, ctx.tile) {
+            if old.header.source == source_hash(&files, &gl_path, &opt_path, ctx.tile, table.as_deref()) {
                 return Ok(SystemResult { games: old.len(), skipped: true, ..Default::default() });
             }
         }
@@ -198,6 +205,10 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
         result.added = new.len();
     }
 
+    let shown = match &table {
+        Some(t) => titles::shown(&titles::lookup(t, &files.iter().map(|f| default_name(&f.rel)).collect())),
+        None => Default::default(),
+    };
     let options = Options::new(ctx.card()).games(&system.id);
     let mut games = Vec::with_capacity(files.len());
     let mut images = Vec::new();
@@ -215,9 +226,15 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
         if let Some(i) = &image {
             images.push(i.clone());
         }
+        // a name of the gamelist wins, except the file name this program put there itself
+        let file_name = default_name(&f.rel);
+        let name = match field("name") {
+            Some(n) if n != file_name => n.to_string(),
+            _ => shown.get(&file_name).cloned().unwrap_or(file_name),
+        };
         games.push((
             Game {
-                name: field("name").map(str::to_string).unwrap_or_else(|| default_name(&f.rel)),
+                name,
                 path: f.rel.clone(),
                 flags,
                 lastplayed: field("lastplayed").map(gamelist::parse_es_time).unwrap_or(0),
@@ -239,7 +256,7 @@ pub fn update_system(ctx: &Ctx, system: &System, force: bool) -> Result<SystemRe
             g
         })
         .collect();
-    let bytes = index::encode(&games, source_hash(&files, &gl_path, &opt_path, ctx.tile), ctx.tile.packed());
+    let bytes = index::encode(&games, source_hash(&files, &gl_path, &opt_path, ctx.tile, table.as_deref()), ctx.tile.packed());
     let same = std::fs::read(&idx_path).map(|old| old == bytes).unwrap_or(false);
     if !same {
         lume_core::atomic::write(&idx_path, &bytes).map_err(|e| format!("{}: {e}", idx_path.display()))?;
