@@ -30,11 +30,12 @@ pkgrel=3
 _commit="cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d"
 pkgdesc="Nintendo 64 core for libretro (ParaLLEl N64, GLES2 renderers) (Lume, PGO build)"
 url="https://github.com/libretro/parallel-n64"
-arch="armv7"
+arch="armv7 aarch64"
 license="GPL-2.0-or-later"
 makedepends="mesa-dev linux-headers libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archive/$_commit.tar.gz
 	libretro-parallel-n64-armv7.tar.xz
+	libretro-parallel-n64-aarch64.tar.xz
 	"
 builddir="$srcdir/parallel-n64-$_commit"
 options="!check" # no tests for the libretro target
@@ -80,7 +81,7 @@ _lume_test_only=1
 # abuild from its pinned source; -fprofile-prefix-path makes its names relative to the build
 # folder, whatever that folder is. An architecture without a profile yet builds the plain _lume
 # flags (an adopted core ships on both consoles, its profile trained on each in turn)
-_lume_pgo_arches="armv7"
+_lume_pgo_arches="armv7 aarch64"
 case " $_lume_pgo_arches " in
 *" $CARCH "*) _lume_flags="$_lume_flags -fprofile-use=$srcdir/pgo-profile-$CARCH -fprofile-prefix-path=$builddir -fprofile-partial-training -fprofile-correction -Wno-missing-profile -Wno-error=coverage-mismatch" ;;
 esac
@@ -135,4 +136,5 @@ package() {
 sha512sums="
 3f5966cf5e6f88bc147a35cbcbbb4f7684cd87e5d2f0f273bdff1d21388dc280e83a36905c559e2c2d7fdc4234c619085e14c52919f72de9235a1caeda959eea  libretro-parallel-n64-pgo-lume-cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d.tar.gz
 666e44c2bd377b923e5e97183cf74593e60b7514a444c03d146927328fd11cfe172b66cf2cd6d7989e97213dfe5aec063ef98c27beeabb4ffaedcb131069c747  libretro-parallel-n64-armv7.tar.xz
+82a414efa846dc6a2653a7c224a596b741556365a7ae78f8a18f83e1af3fd3f4f1843e72cb687869d11a112075117651ad0c7c28d920ca8f0acdbe49d14143cb  libretro-parallel-n64-aarch64.tar.xz
 "

@@ -322,6 +322,8 @@ O N64 é limitado pela CPU nos dois consoles. O PGO compila o core guiado por um
   - **Medido em 2026-12-19, com ganho nos três jogos** (tabela em `docs/tuning/ga36.md`): +6% no #3, que ficou fora do treino, +5% no #1 e +2% no #4, com o áudio, o clock e a temperatura iguais. O perfil (245 arquivos, jogos #1 e #4) está em `aports/_pgo/libretro-parallel-n64-armv7.tar.xz`.
   - **Falta a adoção.** Um core com outro id (`parallel_n64_pgo_lume`) deixaria os save states e as opções do N64 como sendo de "outro core". Decidir depois da 9.2: com perfil nas duas arquiteturas, o próprio `parallel_n64_lume` pode passar a ser compilado com ele, sem trocar de nome.
 - [ ] 9.2 R36S: o mesmo, com o perfil e o build do aarch64. Verificação: a mesma, em `docs/tuning/r36s.md`.
+  - **Medido em 2026-12-19** (tabela em `docs/tuning/r36s.md`): +5% no #3, fora do treino, +3% no #1 e +1% no #4, este dentro do ruído; áudio igual ou melhor, e a imagem certa. O perfil está em `aports/_pgo/libretro-parallel-n64-aarch64.tar.xz`.
+  - **Falta a decisão do usuário sobre a adoção.** Recomendação: compilar o próprio `parallel_n64_lume` com o perfil, nos dois consoles, sem trocar o id, para os save states e as opções continuarem valendo.
 
 ## 10. Desempenho dos emuladores (movido da `lume-gpu` em 2026-12-19, pedido do usuário)
 

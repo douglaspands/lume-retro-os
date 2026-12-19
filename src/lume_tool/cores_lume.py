@@ -99,8 +99,9 @@ PGO_PROFILES: dict[str, tuple[str, ...]] = {
     "libretro-fbneo": ("armv7",),
     # GA36, 2026-12-11: libretro-mame2003-plus-pgogen-lume on arcade games #5-#7
     "libretro-mame2003-plus": ("armv7",),
-    # GA36, 2026-12-19: libretro-parallel-n64-pgogen-lume on N64 games #1 and #4 (60 s each)
-    "libretro-parallel-n64": ("armv7",),
+    # both consoles, 2026-12-19, each with its own profile: libretro-parallel-n64-pgogen-lume on
+    # N64 games #1 and #4 (60 s each)
+    "libretro-parallel-n64": ("armv7", "aarch64"),
 }
 # A function whose control flow changed since the training (a new libc header in a distro upgrade)
 # is built without its profile, with a warning instead of an error: one cold function must not stop
