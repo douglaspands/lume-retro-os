@@ -3910,7 +3910,10 @@ impl<S: SystemAdapter> App<S> {
         c.fill(r_(sx, sy, sw, sh), th.em("radius_panel", w), panel_bg);
         let (fg, muted, accent) = (th.color("fg"), th.color("muted"), th.color("accent"));
         let mut y = sy + pad;
-        c.text_bold(&title, bx.round() as i32, y.round() as i32, title_px, fg, Align::Left, bw as i32);
+        // a long title shrinks to fit (down to 0.7 of its size), its line keeps the height
+        let title_w = c.text_width_bold(&title, title_px) as f32;
+        let fit_px = if title_w > bw { (title_px * bw / title_w).floor().max(title_px * 0.7) } else { title_px };
+        c.text_bold(&title, bx.round() as i32, y.round() as i32, fit_px, fg, Align::Left, bw as i32);
         y += title_px * 1.15 + ef(0.175);
         for (i, lines) in warn.iter().enumerate() {
             if i > 0 {

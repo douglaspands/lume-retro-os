@@ -144,7 +144,8 @@ lateral (valores de uma execução só, devolvidos ao fim dela). Os avisos do pr
 ficam desligados (device-fixes 9.8). O atualizador de cores fica sempre escondido (os cores dele
 são para glibc).
 
-O **Modo avançado** das Configurações do launcher (launcher-adjustments 8.2, P-101) é o
+O Modo avançado, que na tela é a linha **Menu completo** de Configurações → Games
+(launcher-adjustments 8.2 e 8.4, P-101), é o
 `advanced_mode = true` do `ROMS/system/lume/settings.toml`. O script do frontend o lê a cada
 início (sem processo extra), então vale a partir do próximo jogo e sobrevive ao reboot. Ligado:
 

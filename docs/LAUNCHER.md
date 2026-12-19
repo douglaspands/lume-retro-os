@@ -487,20 +487,20 @@ da bateria), Volume, Brilho, Sistema (modelo, CPU,
 memória, cartão, bateria e a memória do próprio launcher, lidos só enquanto o item está
 selecionado), Sobre (o sistema, o build, o console, o kernel, as versões das bibliotecas
 principais e da base dos ports; A ou ▶ abrem **Todos os pacotes**, com ▲▼, L1/R1 de 10 em 10 e B;
-tudo lido quando o item recebe o foco, nada no boot), Games (com **Atualizar listas**: A atualiza) e, por último, **Modo avançado**; a
-lista dá a volta no último item. Wi-Fi e
+tudo lido quando o item recebe o foco, nada no boot), e, por último, Games (**Atualizar listas**, **Menu completo** e, com ele ligado, **Abrir o
+RetroArch**); a lista dá a volta no último item. Wi-Fi e
 Bluetooth aparecem só com um adaptador USB conectado. **Desligar**, **Suspender** e **Reiniciar**
 não ficam aqui: moram no [menu do sistema](#menu-do-sistema-pelo-fn). Dentro de um jogo, Fn+B
-abre o menu do RetroArch, preso ao Menu rápido enquanto o Modo avançado estiver desligado.
+abre o menu do RetroArch, preso ao Menu rápido enquanto o Menu completo estiver desligado.
 
-**Modo avançado** (launcher-adjustments 8.2, P-101), desligado de fábrica: o painel tem
-Desligado / Ligado (◀▶ ou A mudam) e diz o que o estado faz e que vale a partir do próximo jogo.
+**Menu completo** (launcher-adjustments 8.2 e 8.4, P-101), em Games, desligado de fábrica: a linha
+tem Desligado / Ligado (◀▶ ou A mudam) e diz o que o estado faz e que vale a partir do próximo jogo.
 Ligar pede a confirmação vertical ("Ligar" em cima, Cancelar embaixo com o foco; só ▲▼ movem,
 B ou Cancelar deixam como estava) com o aviso do que muda: o menu completo do RetroArch durante o
 jogo, uma mudança errada no RetroArch afeta todos os jogos, vale a partir do próximo jogo, e
-também libera o item **RetroArch** nas Configurações (o menu do RetroArch sem jogo, saída 65) e
+também libera **Abrir o RetroArch** em Games (o menu do RetroArch sem jogo, saída 65) e
 os avisos do próprio RetroArch. Desligar não pergunta: volta à trava na hora, com o aviso curto
-"Avançado: Desligado". O valor fica no cartão (`advanced_mode` do `settings.toml`) e é lido pelo
+"Menu do RetroArch: rápido". O valor fica no cartão (`advanced_mode` do `settings.toml`) e é lido pelo
 script do frontend do RetroArch a cada início ([FRONTEND.md](FRONTEND.md#menu-do-retroarch-num-jogo-e-modo-avançado)). O
 idioma do RetroArch continua vindo do Lume mesmo no modo (o item Idioma do RetroArch fica
 escondido).
