@@ -1,25 +1,29 @@
-# Baseado em testing/libretro-pcsx-rearmed do Alpine edge (David Demelier),
-# atualizado para o master atual, que também compila em armv7 (dynarec ARM).
+# Based on testing/libretro-pcsx-rearmed of Alpine edge (David Demelier), moved to a newer
+# master, which builds on armv7 too (ARM dynarec).
+# 0001: the flag the dynarec's compile thread hands its work over with gets memory barriers
+#       (rare crash of the PS1 on the GA36, psp-n64-portmaster 10.5).
 pkgname=libretro-pcsx-rearmed
 pkgver=0_git20261029
-pkgrel=1
+pkgrel=2
 _commit="7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e"
 pkgdesc="ARM optimized PCSX fork for libretro"
 url="https://github.com/libretro/pcsx_rearmed"
 arch="all !loongarch64"
 license="GPL-2.0-only"
 makedepends="linux-headers"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/pcsx_rearmed/archive/$_commit.tar.gz"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/pcsx_rearmed/archive/$_commit.tar.gz
+	0001-drc-thread-handoff-barriers.patch
+	"
 builddir="$srcdir/pcsx_rearmed-$_commit"
 options="!check" # No tests
 
 case "$CARCH" in
 aarch64) _make_opts="DYNAREC=ari64" ;;
-# Só neste core, no armv7 (o resto dos pacotes fica nos padrões do Alpine):
-#  -marm: o gcc do Alpine armv7 gera Thumb-2 por padrão, e o dynarec ARM recusa
-#         compilar com funções Thumb ("#error the dynarec is incompatible with Thumb");
-#  -mfpu=neon: o padrão do Alpine armv7 é vfpv3-d16, sem NEON, e a GPU NEON do core
-#         (o renderizador padrão dele em ARMv7) não compila sem isso. O A33 tem NEON.
+# Only this core, on armv7 (the other packages keep the Alpine defaults):
+#  -marm: the gcc of Alpine armv7 makes Thumb-2 by default, and the ARM dynarec refuses to
+#         build with Thumb functions ("#error the dynarec is incompatible with Thumb");
+#  -mfpu=neon: the Alpine armv7 default is vfpv3-d16, without NEON, and the NEON GPU of the
+#         core (its default renderer on ARMv7) does not build without it. The A33 has NEON.
 armv7) _make_opts="DYNAREC=ari64 HAVE_NEON=1 BUILTIN_GPU=neon ARCH=arm"; _cflags="-marm -mfpu=neon" ;;
 esac
 
@@ -32,4 +36,5 @@ package() {
 }
 sha512sums="
 b6c8ab654cd29124a5976778ac8eaaf8bc34e498f06138e4d2e74fdd4149947eeb9182d1b7aab5b711ebc1891b89aad95b05afdd5e1ad1984642f089f73c4b5c  libretro-pcsx-rearmed-7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e.tar.gz
+2a23fc587906829c557a8c129ec130aeff7d6a7c20b241b94ccdde6e95ca2339486e09a9c559f0c91011d9863879194bc8539516987e5e584b8ad9d326caa707  0001-drc-thread-handoff-barriers.patch
 "

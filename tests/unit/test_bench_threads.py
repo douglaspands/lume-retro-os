@@ -114,8 +114,8 @@ def test_inventory_matches_what_the_image_ships():
     assert re.search(r'^video_threaded = "true"', ga36, re.M)
     assert re.search(r'^video_threaded = "true"', r36s, re.M)
     keys = (CFG / "retroarch-core.keys").read_text()
-    assert "pcsx_rearmed video_threaded=false" in keys
-    assert "pcsx_rearmed" in by[("retroarch", "video_threaded")].lume
+    assert not re.search(r"^\S+ video_threaded=", keys, re.M)       # every system, the PS1 too (10.6)
+    assert "pcsx_rearmed" not in by[("retroarch", "video_threaded")].lume
     assert 'audio_driver = "alsathread"' in (CFG / "retroarch-lume.cfg").read_text()
     opt = (CFG / "factory/retroarch/config/Mupen64Plus-Next/Mupen64Plus-Next.opt").read_text()
     assert 'mupen64plus-ThreadedRenderer = "True"' in opt

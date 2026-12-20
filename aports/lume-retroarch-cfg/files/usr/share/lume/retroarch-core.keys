@@ -40,13 +40,10 @@ lock content_show_contentless_cores=0
 lock content_show_playlists=false
 lock content_show_playlist_tabs=false
 
-# PlayStation (game-governor, 2026-11-18): the video thread of the boards (retroarch-ga36.cfg)
-# crashed RetroArch once right after a resolution change of the core (SET_GEOMETRY,
-# exit 139 on the GA36). PS1 games change resolution all the time, so this core keeps the
-# video in the main thread, as before (user decision).
-pcsx_rearmed video_threaded=false
-# its CPU-flag build, the PlayStation core of the image (game-experience-tuning 11.5)
-pcsx_rearmed_lume video_threaded=false
+# PlayStation: no line since 2026-12-19, it runs with the video thread of the boards as every
+# other system (psp-n64-portmaster 10.6). It was off from 2026-11-18 for a crash right after a
+# resolution change (exit 139, GA36), which came back with it off: the thread was not the cause.
+# With it on the GA36 shows 55 frames of its ~55.7 Hz panel instead of 50 to 53.
 
 # Doom (doom-core, the user's request of 2026-12-14): the bilinear filter of the GPU on the
 # picture, to soften the texture squares at no CPU cost. The engine's own texture filter

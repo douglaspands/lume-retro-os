@@ -497,19 +497,15 @@ def test_run_only_keys_go_back_after_a_kill(tmp_path):
 
 
 def test_core_keys_count_for_that_core_only_and_go_back(tmp_path):
-    # retroarch-core.keys (game-governor, 2026-11-18): the PlayStation core keeps the video
-    # in the main thread (a crash after a resolution change with the video thread)
-    psx = ("-L", "/usr/lib/libretro/pcsx_rearmed_libretro.so", "/storage/roms/psx/x.chd")
-    out, cfg, _ = _frontend(tmp_path, "ga36", "", args=psx)
+    env = _share_with_keys(tmp_path, "pcsx_rearmed video_threaded=false\n")
+    out, cfg, _ = _frontend(tmp_path, "ga36", "", args=PSX, env_extra=env)
     assert 'during: video_threaded = "false"' in out
     assert 'video_threaded = "true"' in cfg.splitlines()         # the board's value comes back
     assert not (tmp_path / "card/restore.cfg").exists()
     snes = ("-L", "/usr/lib/libretro/snes9x2005_plus_libretro.so", "/storage/roms/snes/x.sfc")
-    out, cfg, _ = _frontend(tmp_path, "ga36", "", args=snes)
+    out, cfg, _ = _frontend(tmp_path, "ga36", "", args=snes, env_extra=env)
     assert 'during: video_threaded = "true"' in out
-    keys = (SHARE / "retroarch-core.keys").read_text()
-    assert "pcsx_rearmed video_threaded=false" in keys
-    assert not any(ord(c) > 127 for c in keys)
+    assert not any(ord(c) > 127 for c in (SHARE / "retroarch-core.keys").read_text())
 
 
 def _share_with_keys(tmp_path, keys: str):
@@ -568,18 +564,14 @@ def test_console_keys_user_value_comes_back_once(tmp_path):
     assert not (tmp_path / "card/restore.cfg").exists()
 
 
-def test_shipped_core_keys_keep_pcsx_rearmed_threaded_off_on_both_consoles(tmp_path):
+def test_the_playstation_runs_with_the_video_thread_of_the_boards(tmp_path):
+    # psp-n64-portmaster 10.6 (2026-12-19): 50 to 53 -> 55 frames on the GA36, no crash in 75
+    # opens; it was off since 2026-11-18 for a crash that came back without the thread
     lume = ("-L", "/usr/lib/libretro/pcsx_rearmed_lume_libretro.so", *PSX[2:])
     for board in ("ga36", "r36s"):
         for args in (PSX, lume):
             out, _, _ = _frontend(tmp_path, board, "", args=args)
-            assert 'during: video_threaded = "false"' in out, args[1]
-    # every core of the catalog's PlayStation folder keeps it
-    from lume_tool import catalog
-    psx = next(s for s in catalog.load()["systems"] if s["id"] == "psx")
-    keys = (SHARE / "retroarch-core.keys").read_text().splitlines()
-    for core in catalog.core_refs(psx):
-        assert f"{core} video_threaded=false" in keys, core
+            assert 'during: video_threaded = "true"' in out, args[1]
 
 
 MENU_LOCK_HIDDEN = {
@@ -670,8 +662,8 @@ def test_mode_on_unlocks_the_menu_from_the_next_game(tmp_path):
     assert during["content_show_settings"] == "true" and "menu_show_load_core" not in during
     assert not (tmp_path / "card/restore.cfg").exists()
     # the core's own keys still count
-    psx = ("-L", "/usr/lib/libretro/pcsx_rearmed_libretro.so", "/storage/roms/psx/x.chd")
-    out, _, _ = _frontend(tmp_path, "ga36", args=psx, env_extra=LAUNCHER)
+    env = _share_with_keys(tmp_path, "lock menu_show_load_core=false\npcsx_rearmed video_threaded=false\n")
+    out, _, _ = _frontend(tmp_path, "ga36", args=PSX, env_extra={**LAUNCHER, **env})
     assert _during(out)["video_threaded"] == "false" and "menu_show_load_core" not in _during(out)
 
 
@@ -736,8 +728,9 @@ def test_game_runs_hide_the_main_menu_and_the_menu_alone_keeps_it(tmp_path):
     assert 'during: content_show_settings = "true"' in out
     assert "menu_show_load_core" not in out
     # a core of its own keeps its keys along with the "*" ones
-    psx = ("-L", "/usr/lib/libretro/pcsx_rearmed_libretro.so", "/storage/roms/psx/x.chd")
-    out, _, _ = _frontend(tmp_path, "ga36", args=psx)
+    env = _share_with_keys(tmp_path, (SHARE / "retroarch-core.keys").read_text()
+                           + "pcsx_rearmed video_threaded=false\n")
+    out, _, _ = _frontend(tmp_path, "ga36", args=PSX, env_extra=env)
     assert 'during: video_threaded = "false"' in out
     assert 'during: content_show_settings = "false"' in out
 

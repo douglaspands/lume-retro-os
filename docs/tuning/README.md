@@ -186,7 +186,7 @@ fica registrada aqui. Nenhum nome de jogo, caminho de ROM nem resultado por jogo
 | `video_max_swapchain_images = 2` | recusado em todos | fora |
 | `audio_resampler_quality = 1` | recusado (sem ganho acima do ruído) | fora |
 | `audio_latency = 96` | aceito só no `gambatte` (GBC: +1,4 quadros/s) no GA36; recusado no R36S (GBC e GB, sem ganho) | **fora** (recomendação; 32 ms a mais de atraso do som para um jogo de um console) |
-| `video_threaded = false` | travou o GA36 (fora das medições) | fora; o PS1 já roda sem thread de vídeo por estabilidade (`retroarch-core.keys`) |
+| `video_threaded = false` | travou o GA36 (fora das medições) | fora; desde 2026-12-19 o PS1 também usa a thread de vídeo (psp-n64-portmaster 10.6: 50 a 53 → 55 quadros/s no GA36, sem perda no R36S) |
 | core por placa de arcade | comparação de cores (10.2) | aplicado: catálogo (10.5) e core por jogo no cartão do usuário |
 | build `_lume` (flags do processador) | comparação de cores (11.3) | aplicado: `genesis_plus_gx_lume`, `snes9x2005_plus_lume`, `pcsx_rearmed_lume` |
 | BIOS oficial e abertura | pedido do usuário (1.5), não é ganho de desempenho | aplicado (`.opt` de fábrica e `new-defaults`) |
@@ -194,7 +194,7 @@ fica registrada aqui. Nenhum nome de jogo, caminho de ROM nem resultado por jogo
 Medidos também: as opções do `fbneo` e do `mame2003_plus` nos jogos lentos (7.3, todas
 recusadas: limite da CPU do A33), as variáveis do LÖVE (7.4, recusadas) e o R36S (7.5, nenhuma
 chave aceita). Com isso, nenhuma chave de desempenho entra no `retroarch-core.keys` (ficam só a
-trava do menu e o `video_threaded=false` do PS1 por estabilidade), nenhuma opção de desempenho
+trava do menu e o filtro do Doom), nenhuma opção de desempenho
 entra nos `.opt` de fábrica (ficam só as de BIOS e abertura da 1.5) e o `love.toml` segue sem
 `[runner.env]`. **Velocidade no R36S:** a tela de 59,02 Hz fica dentro dos 5% de
 `audio_max_timing_skew`, e o RetroArch põe o core no ritmo dela; a velocidade é medida contra a

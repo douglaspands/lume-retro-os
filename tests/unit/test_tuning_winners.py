@@ -21,8 +21,6 @@ CONSOLES = ("ga36", "r36s")
 # Non-performance baseline entries shipped for UI lock (device-fixes 9.9), crash stability
 # (game-governor / 11.5), or official BIOS bootlogo (game-experience-tuning 1.5).
 STABILITY_CORE_KEYS = {
-    ("pcsx_rearmed", "video_threaded", "false"),
-    ("pcsx_rearmed_lume", "video_threaded", "false"),
     # not a tuning result but the look the user asked for (doom-core, 2026-12-14): the GPU's
     # bilinear filter on the Doom picture, at no CPU cost
     ("prboom", "video_smooth", "true"),

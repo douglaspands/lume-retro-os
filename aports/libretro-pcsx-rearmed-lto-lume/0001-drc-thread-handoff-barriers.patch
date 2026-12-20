@@ -1,0 +1,89 @@
+diff --git a/libpcsxcore/new_dynarec/emu_if.c b/libpcsxcore/new_dynarec/emu_if.c
+index a6333f2..f248f73 100644
+--- a/libpcsxcore/new_dynarec/emu_if.c
++++ b/libpcsxcore/new_dynarec/emu_if.c
+@@ -308,6 +308,20 @@ static void ari64_apply_config()
+ }
+ 
+ #ifdef NDRC_THREAD
++// The compile thread hands its work over (the code, the block lists, the hash
++// table, dirty_start/end) by setting busy_addr to ~0, and the emulation thread
++// checks it without taking the lock. ARM may reorder both the stores and the
++// loads, so the flag needs release/acquire or it can be seen before the data.
++static inline unsigned int thread_busy_addr(void)
++{
++	return __atomic_load_n(&ndrc_g.thread.busy_addr, __ATOMIC_ACQUIRE);
++}
++
++static inline void thread_set_busy_addr(unsigned int addr)
++{
++	__atomic_store_n(&ndrc_g.thread.busy_addr, addr, __ATOMIC_RELEASE);
++}
++
+ static void clear_local_cache(void)
+ {
+ #if defined(__arm__) || defined(__aarch64__)
+@@ -361,10 +375,10 @@ static R3000Acpu psxMixedCpu = {
+ static noinline void ari64_execute_threaded_slow(struct psxRegisters *regs,
+ 	enum blockExecCaller block_caller)
+ {
+-	if (ndrc_g.thread.busy_addr == ~0u) {
++	if (thread_busy_addr() == ~0u) {
+ 		memcpy(ndrc_smrv_regs, regs->GPR.r, sizeof(ndrc_smrv_regs));
+ 		slock_lock(ndrc_g.thread.lock);
+-		ndrc_g.thread.busy_addr = regs->pc;
++		thread_set_busy_addr(regs->pc);
+ 		slock_unlock(ndrc_g.thread.lock);
+ 		scond_signal(ndrc_g.thread.cond);
+ 	}
+@@ -382,7 +396,7 @@ static noinline void ari64_execute_threaded_slow(struct psxRegisters *regs,
+ 			continue;
+ 		if (!regs->stop && cacheIsolated(regs))
+ 			continue;
+-		if (ndrc_g.thread.busy_addr == ~0u)
++		if (thread_busy_addr() == ~0u)
+ 			break;
+ 		if (block_caller == EXEC_CALLER_HLE) {
+ 			if (!psxBiosSoftcallEnded())
+@@ -412,7 +426,7 @@ static void ari64_execute_threaded_once(struct psxRegisters *regs,
+ 		*(void **)((char *)drc_local + LO_hash_table_ptr);
+ 	void *target;
+ 
+-	if (likely(ndrc_g.thread.busy_addr == ~0u)) {
++	if (likely(thread_busy_addr() == ~0u)) {
+ 		target = ndrc_get_addr_ht_param(hash_table, regs->pc,
+ 				ndrc_cm_no_compile);
+ 		if (target) {
+@@ -456,12 +470,12 @@ static void ari64_execute_threaded_block(struct psxRegisters *regs,
+ 
+ static void ari64_thread_sync(void)
+ {
+-	if (!ndrc_g.thread.lock || ndrc_g.thread.busy_addr == ~0u)
++	if (!ndrc_g.thread.lock || thread_busy_addr() == ~0u)
+ 		return;
+ 	for (;;) {
+ 		slock_lock(ndrc_g.thread.lock);
+ 		slock_unlock(ndrc_g.thread.lock);
+-		if (ndrc_g.thread.busy_addr == ~0)
++		if (thread_busy_addr() == ~0u)
+ 			break;
+ 		retro_sleep(0);
+ 	}
+@@ -469,7 +483,7 @@ static void ari64_thread_sync(void)
+ 
+ static int ari64_thread_check_range(unsigned int start, unsigned int end)
+ {
+-	u32 addr = ndrc_g.thread.busy_addr;
++	u32 addr = thread_busy_addr();
+ 	if (addr == ~0u)
+ 		return 0;
+ 
+@@ -505,7 +519,7 @@ static STRHEAD_RET_TYPE ari64_compile_thread(void *unused)
+ 		target = ndrc_get_addr_ht_param(hash_table, addr,
+ 				ndrc_cm_compile_in_thread);
+ 		//printf("c  %08x -> %p\n", addr, target);
+-		ndrc_g.thread.busy_addr = ~0u;
++		thread_set_busy_addr(~0u);
+ 	}
+ 	slock_unlock(ndrc_g.thread.lock);
+ 	(void)target;

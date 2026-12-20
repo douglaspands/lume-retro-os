@@ -1,0 +1,20 @@
+# psp-n64-portmaster 10.6 (the user, 2026-12-19): RetroArch's threaded video for the PS1, off since
+# 2026-11-18 because of a crash at a resolution change. The crash came back with it off, so the
+# reason is gone: does it show more of the panel's frames? The core's own GPU thread
+# (gpu_thread_rendering) is already on by its `auto` with four cores, in A and in B.
+#
+# retroarch-core.keys wins over the keys of a plan, so the line of the core is taken out first, in
+# RAM only (a reboot brings it back), and then A = the board's value (threaded), B = today's image:
+#   lume dev --host <addr> sh 'sed -i "/^pcsx_rearmed_lume video_threaded/d" /usr/share/lume/retroarch-core.keys'
+#   .venv/bin/python tests/device/tuning_ab.py video-thread-psx --console ga36
+description = "PS1 with the video driver on its own thread (A) against the main thread (B, today)"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "pcsx_rearmed_lume"
+system = "psx"
+positions = [1, 2, 3]
+
+[[core.variant]]
+name = "main-thread-video"
+retroarch = { video_threaded = "false" }

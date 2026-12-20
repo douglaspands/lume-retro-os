@@ -50,8 +50,7 @@ THREAD_OPTIONS: tuple[ThreadOption, ...] = (
     ThreadOption(
         "retroarch", "video_threaded", "video driver on its own thread (frame upload and swap "
         "off the core's thread)", "true/false", "false",
-        "true on both consoles (retroarch-ga36.cfg, retroarch-r36s.cfg); false for "
-        "pcsx_rearmed (retroarch-core.keys)", "always", "RetroArch 1.22.2 configuration"),
+        "true on both consoles (retroarch-ga36.cfg, retroarch-r36s.cfg)", "always", "RetroArch 1.22.2 configuration"),
     ThreadOption(
         "retroarch", "audio_driver", "alsathread: audio delivery on its own thread",
         "alsa/alsathread/...", "alsa", "alsathread (retroarch-lume.cfg)", "always",
@@ -137,8 +136,8 @@ def inventory_markdown() -> str:
         "- O arcade (`fbneo`, `mame2003_plus`, `fbalpha2012`) não tem opção de thread: o que",
         "  sobra para outros núcleos é o vídeo e o som do RetroArch (já ligados); dividir a",
         "  emulação é a P-131 (5.9).",
-        "- O `pcsx_rearmed` desliga o `video_threaded` do RetroArch porque já desenha numa thread",
-        "  própria (`gpu_thread_rendering`).",
+        "- O `pcsx_rearmed` usa as duas: o `video_threaded` do RetroArch (psp-n64-portmaster 10.6) e",
+        "  a thread de desenho própria (`gpu_thread_rendering`).",
         "- A ParaLLEl-RDP precisa de Vulkan: só conta no R36S, com o PanVK (4.15).",
         "",
     ]
