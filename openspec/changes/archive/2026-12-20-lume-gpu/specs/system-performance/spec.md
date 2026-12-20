@@ -96,8 +96,8 @@ portão sem mudar o replay de entrada.
 ### Requirement: Clocks dentro da tabela validada
 Um ponto de clock novo de CPU ou DRAM MUST usar só tensões da tabela validada do SoC ou do firmware
 de fábrica, MUST passar por 30 minutos de carga contínua sem travar e MUST ser usado sob demanda
-pelo controlador de energia, nunca fixo. Um ponto acima do máximo seguro de hoje (overclock)
-está fora desta change (P-130).
+pelo controlador de energia, nunca fixo. Um ponto acima da tabela mainline segue as regras do modo
+overclock (ver `power-profiles`).
 
 #### Scenario: Ponto novo instável
 - **WHEN** um ponto de clock novo trava o console antes de 30 minutos de carga contínua

@@ -44,7 +44,7 @@ A variante de painel do GA36 MUST poder ser trocada num PC, sem recompilar a ima
 - **THEN** o kernel sobe com o DTB do painel 2
 
 ### Requirement: Vídeo no painel interno
-O painel interno MUST mostrar imagem a 640x480 desde as mensagens do kernel, com aceleração GLES pelo driver mainline da GPU (Mali-400 com `lima` no GA36, Mali-G31 com `panfrost` no R36S) e brilho ajustável.
+O painel interno MUST mostrar imagem a 640x480 desde as mensagens do kernel, com aceleração GLES pelo driver mainline da GPU (Mali-400 com `lima` no GA36, Mali-G31 com `panfrost` no R36S), Vulkan pelo PanVK no R36S, e brilho ajustável. Os drivers MUST vir do Mesa do projeto com os patches `lume-gpu` (ver `gpu-driver`); o GA36 fica só com GLES 2, porque o hardware não tem Vulkan.
 
 #### Scenario: Primeiras mensagens no painel
 - **WHEN** o console é ligado
@@ -53,6 +53,10 @@ O painel interno MUST mostrar imagem a 640x480 desde as mensagens do kernel, com
 #### Scenario: GPU disponível para o frontend
 - **WHEN** o frontend inicia no console
 - **THEN** ele usa renderização GLES acelerada pela GPU, e não renderização por software
+
+#### Scenario: Vulkan no R36S
+- **WHEN** um programa Vulkan abre no R36S
+- **THEN** ele encontra a Mali-G31 pelo PanVK do Mesa do projeto, e o GLES do `panfrost` continua disponível para os outros programas
 
 ### Requirement: Controle integrado
 O console MUST expor seus botões e direcionais como um único controle de jogo do Linux, com A, B, X, Y, L1, R1, L2, R2, Start, Select, direcional e os analógicos presentes no aparelho. Os analógicos MUST ser calibrados no início, pelo repouso lido no próprio aparelho, para que um stick solto fique no centro em qualquer unidade do mesmo modelo.

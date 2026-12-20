@@ -100,7 +100,7 @@ Ainda fora da imagem: `lume gpu precompile` reexecuta no aparelho o corpus captu
     lume gpu precompile status | cancel
 
 Nunca no boot; recusa com um jogo aberto e para sozinho se um jogo abrir. Detalhes no D14 do
-`openspec/changes/lume-gpu/design.md` (adendo da 4.13). Apagar o cache (acima) desfaz tudo.
+`openspec/changes/archive/2026-12-20-lume-gpu/design.md` (adendo da 4.13). Apagar o cache (acima) desfaz tudo.
 
 ## Caches próprios dos emuladores
 

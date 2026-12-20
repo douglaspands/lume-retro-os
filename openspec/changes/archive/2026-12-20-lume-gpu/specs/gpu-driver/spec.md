@@ -3,8 +3,8 @@
 ## Purpose
 
 Define o driver de vídeo aberto do Lume: a pilha do Mesa com os patches numerados `lume-gpu` por
-console, o Vulkan do R36S, o corpus de shaders, a comparação com o compilador da ARM só pela saída
-e o portão de qualidade de cada patch.
+console, o Vulkan do R36S, o corpus de shaders, o cache de shaders, a imagem sem o driver fechado da
+ARM e o portão de qualidade de cada patch.
 
 ## ADDED Requirements
 
@@ -51,14 +51,14 @@ de captura e um manifesto com hashes e origens.
 - **WHEN** o corpus é capturado no R36S
 - **THEN** cada shader tem a origem (core, PPSSPP, port ou interface) e a classe, e nenhum identifica o jogo
 
-### Requirement: Comparação com o compilador da ARM só pela saída
-O corpus MAY ser compilado também pelo compilador da ARM, e a comparação MUST usar só a saída dele
-(assembly e estatísticas). O código da ARM MUST NOT ser descompilado, copiado ou distribuído, e o
-blob (`libmali`, `libMali.so`) MUST NOT entrar na imagem nem no git, assim como as saídas dele.
+### Requirement: Sem o driver nem o compilador fechados da ARM
+O custo dos shaders MUST ser medido com as ferramentas abertas do Mesa (shader-db e Fossilize), sem
+depender do compilador da ARM. O código da ARM MUST NOT ser descompilado, copiado ou distribuído, e o
+blob (`libmali`, `libMali.so`) MUST NOT entrar na imagem nem no git.
 
-#### Scenario: Diff de um shader
-- **WHEN** um shader do corpus é comparado entre o Mesa e a ARM
-- **THEN** a comparação usa o assembly desmontado e as estatísticas dos dois, e nenhum arquivo da ARM é versionado
+#### Scenario: Estatísticas de um shader
+- **WHEN** o corpus de um console é analisado no PC
+- **THEN** as estatísticas vêm do compilador do Mesa, e nenhuma ferramenta da ARM é necessária
 
 #### Scenario: Imagem sem blob
 - **WHEN** a imagem `console` e o repositório são inspecionados
@@ -88,9 +88,11 @@ um patch aceito que aumente a energia além do ruído MUST ser anotado na P-137.
 - **THEN** o patch não entra e o resultado fica registrado
 
 ### Requirement: Cache de shaders persistente
-O cache de disco do Mesa MUST ficar no cartão, com teto de tamanho, para todo processo gráfico dos
-consoles, e MUST sobreviver ao reboot. Ligar o cache MUST NOT acrescentar trabalho ao caminho do
-boot. Uma troca do build do Mesa MUST invalidar as entradas antigas.
+O cache de shaders dos jogos MUST ser guardado no cartão, com teto de tamanho, e MUST sobreviver ao
+reboot. Durante o uso ele MUST ficar na RAM: copiado do cartão antes do primeiro jogo e gravado de
+volta depois de cada jogo, só o que mudou, para que nenhum processo segure um arquivo do cartão
+aberto para escrita. O cache da interface MAY ficar só na RAM. O cache MUST NOT acrescentar trabalho
+ao caminho do boot. Uma troca do build do Mesa MUST invalidar as entradas antigas.
 
 #### Scenario: Segundo lançamento depois do reboot
 - **WHEN** um jogo já aberto uma vez é aberto de novo depois de reiniciar o console
@@ -100,14 +102,9 @@ boot. Uma troca do build do Mesa MUST invalidar as entradas antigas.
 - **WHEN** a imagem traz um build novo do Mesa
 - **THEN** as entradas do build anterior não são usadas
 
-### Requirement: Pré-compilação sob demanda
-O console MAY pré-compilar o corpus capturado (GLES e, no R36S, os pipelines Vulkan do Fossilize)
-pelo driver real para encher o cache antes do jogo. A pré-compilação MUST rodar só sob demanda ou
-com o console parado, nunca no boot, e MUST poder ser cancelada.
-
-#### Scenario: Depois de atualizar o Mesa
-- **WHEN** o usuário pede a pré-compilação depois de uma atualização do Mesa
-- **THEN** o corpus é compilado com progresso na tela e, no jogo seguinte, os shaders dele vêm do cache
+#### Scenario: Suspensão com um jogo aberto
+- **WHEN** o console suspende com a interface e um jogo abertos
+- **THEN** o cache de shaders não impede o cartão de ficar só leitura
 
 ### Requirement: Registro de cada patch
 Cada patch avaliado MUST ter registrado o console, a hipótese, os números do shader-db, o resultado
