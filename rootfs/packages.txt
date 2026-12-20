@@ -81,6 +81,9 @@ lume-power
 lume-games
 lume-launcher-data
 lume-retroarch-cfg
+# How much the games partition can grow, for the Card panel (launcher-adjustments 15.11): a
+# subpackage of lume-initramfs-static, run by lume-card
+lume-exfatgrow
 
 # Frontend
 retroarch

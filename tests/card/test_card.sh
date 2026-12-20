@@ -119,6 +119,38 @@ check "check: status ok" '[ "$(cat "$W/card/status")" = ok ]'
 check "check: request deleted" '[ ! -e "$W/card/check-next-boot" ]'
 check "check: event OK" 'events | grep -q " 152 card OK check-next-boot: requested for the next boot$"'
 
+### plan-expand (launcher-adjustments 15.11): the answer of lume-exfatgrow without the sectors
+mkdir -p "$W/block/disk/mmcblk0p2"
+echo 1000000 > "$W/block/disk/size"; echo 2000 > "$W/block/disk/mmcblk0p2/start"; echo 598000 > "$W/block/disk/mmcblk0p2/size"
+ln -s disk/mmcblk0p2 "$W/block/mmcblk0p2"
+printf '/dev/mmcblk0p1 /boot vfat ro 0 0\n/dev/mmcblk0p2 %s exfat rw 0 0\n' "$W/storage" > "$W/mounts"
+cat > "$W/exfatgrow" <<'EOF'
+#!/bin/sh
+echo "$*" > "$GROW_LOG"
+[ -z "${GROW_FAILS:-}" ] || { echo "refused: bad boot checksum" >&2; exit 1; }
+echo "part 3758096384 900000"
+EOF
+chmod +x "$W/exfatgrow"
+export CARD_MOUNTS="$W/mounts" CARD_BLOCK="$W/block" CARD_DEV="$W/dev" EXFATGROW="$W/exfatgrow" GROW_LOG="$W/grow.log"
+echo ok > "$W/card/status"
+request plan-expand
+check "plan: the answer" '[ "$(cat "$W/card/expand-plan")" = "part 3758096384" ]'
+check "plan: the partition in use and the free sectors" '[ "$(cat "$W/grow.log")" = "--plan --mounted $W/dev/mmcblk0p2 400000" ]'
+check "plan: request deleted, status untouched" '[ ! -e "$W/card/plan-expand" ] && [ "$(cat "$W/card/status")" = ok ] && [ -z "$(ls -A "$W/card" | grep tmp)" ]'
+GROW_FAILS=1 request plan-expand
+check "plan: refused by the program" '[ "$(cat "$W/card/expand-plan")" = "fail refused: bad boot checksum" ]'
+rm "$W/grow.log"; mkdir "$W/block/disk/mmcblk0p3"
+request plan-expand
+check "plan: a partition after ROMS: none, nothing run" '[ "$(cat "$W/card/expand-plan")" = "none 0" ] && [ ! -e "$W/grow.log" ]'
+rmdir "$W/block/disk/mmcblk0p3"; echo 998000 > "$W/block/disk/mmcblk0p2/size"
+request plan-expand
+check "plan: ROMS up to the end: none, nothing run" '[ "$(cat "$W/card/expand-plan")" = "none 0" ] && [ ! -e "$W/grow.log" ]'
+: > "$W/mounts"; request plan-expand
+check "plan: no games partition" '[ "$(cat "$W/card/expand-plan")" = "fail no games partition" ]'
+$EV y "$W/card" expand-plan
+check "own files: expand-plan kept" '[ -e "$W/card/expand-plan" ]'
+rm "$W/card/expand-plan"
+
 ### unknown verb: deleted and logged as refused (name sanitized), nothing run
 : > "$FAKE_LOG"
 echo ok > "$W/card/status"

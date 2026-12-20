@@ -1,18 +1,23 @@
-# Ferramenta de build (não vai para o SYSTEM): binários estáticos do initramfs (D6).
+# Static binaries of the initramfs (D6): a build tool, not in the image. The subpackage
+# lume-exfatgrow is the exception: lume-card asks it how much the games partition can grow, for
+# the Card panel (launcher-adjustments 15.11).
 pkgname=lume-initramfs-static
 pkgver=1.0
-pkgrel=1
+pkgrel=2
 _utilver=2.42.3
 _exfatver=1.4.1
-pkgdesc="sfdisk, mkfs.exfat e fsck.exfat estáticos para o initramfs do Lume Retro OS"
+pkgdesc="Static sfdisk, mkfs.exfat, fsck.exfat and lume-exfatgrow for the initramfs of Lume Retro OS"
 url="https://github.com/util-linux/util-linux"
 arch="all"
 license="GPL-2.0-or-later"
-# ncurses: cores do terminal (libtcolors) no link estático; util-linux: libblkid do exfatprogs
+# ncurses: terminal colors (libtcolors) in the static link; util-linux: libblkid for exfatprogs
 makedepends="linux-headers ncurses-dev ncurses-static util-linux-dev util-linux-static"
+# lume-exfatgrow is tested in tests/initramfs/test_expand.sh
 options="!check"
+subpackages="lume-exfatgrow:_exfatgrow"
 source="https://www.kernel.org/pub/linux/utils/util-linux/v${_utilver%.*}/util-linux-$_utilver.tar.xz
 	https://github.com/exfatprogs/exfatprogs/releases/download/$_exfatver/exfatprogs-$_exfatver.tar.xz
+	lume-exfatgrow.c
 	"
 
 build() {
@@ -30,8 +35,11 @@ build() {
 
 	cd "$srcdir"/exfatprogs-$_exfatver
 	./configure --disable-shared
-	# libtool ignora -static; -all-static gera o binário estático de verdade
+	# libtool ignores -static; -all-static makes a really static binary
 	make LDFLAGS="$LDFLAGS -all-static"
+
+	cd "$srcdir"
+	${CC:-cc} $CFLAGS -Wall -Wextra -static -o lume-exfatgrow lume-exfatgrow.c $LDFLAGS
 }
 
 package() {
@@ -39,8 +47,16 @@ package() {
 	install -Dm755 "$srcdir"/util-linux-$_utilver/sfdisk.static "$d"/sfdisk
 	install -Dm755 "$srcdir"/exfatprogs-$_exfatver/mkfs/mkfs.exfat "$d"/mkfs.exfat
 	install -Dm755 "$srcdir"/exfatprogs-$_exfatver/fsck/fsck.exfat "$d"/fsck.exfat
+	install -Dm755 "$srcdir"/lume-exfatgrow "$d"/lume-exfatgrow
 }
+
+_exfatgrow() {
+	pkgdesc="How much the games partition can grow, read by lume-card for the Card panel"
+	install -Dm755 "$srcdir"/lume-exfatgrow "$subpkgdir"/usr/libexec/lume/exfatgrow
+}
+
 sha512sums="
 2a307943d4fbb34ac02131e10ff7260f181dd706b21e68a891d25d6eb30476a612bcc19b674bb2256283c9c716146e0d79909f37324efc9aa9d45a44e0d58988  util-linux-2.42.3.tar.xz
 38ae2afcce7d8a8a593f0932051c386bcae64f539031ddebacd584b4df5bcb8178166996e6db04b64efb9664c1d4e7a1f762e4ebb1a47b8cf13bd8f6dbd02104  exfatprogs-1.4.1.tar.xz
+a84e6f096f698eaf96680d0ee2a5e4f4fa19e30b3b3e8e9fdfd25437a23740a101f167540c35e8b58b618a1c4933773828f37950b11f8dfa9941aa82c9ce0fb3  lume-exfatgrow.c
 "

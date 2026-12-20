@@ -184,7 +184,7 @@ def test_no_fragment_of_the_real_image_compiles_anything_outside_it():
     for c in fb.CONSOLES:
         listed = set(pkglists.all_packages(TARGETS[c]))
         outside = [n for n in images[c] if not listed & set(aports[n].packages)]
-        assert sorted(outside) == sorted(BUILD_INPUT_APORTS), c
+        assert set(outside) <= set(BUILD_INPUT_APORTS), c
 
 
 def test_an_undeclared_subpackage_is_alpines():

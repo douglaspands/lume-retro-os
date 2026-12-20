@@ -95,7 +95,7 @@ INIT=../../initramfs/init
 line_of() { grep -n "$1" "$INIT" | head -n1 | cut -d: -f1; }
 check "init: sources brightness.sh after storage.sh" '[ "$(line_of "^\. /lib/brightness.sh$")" -gt "$(line_of "^\. /lib/storage.sh$")" ]'
 check "init: one call, only with ROMS mounted" '[ "$(grep -c "brightness_restore" "$INIT")" = 1 ] && grep -qx "\[ -n \"\$ROMS_MOUNTED\" \] && brightness_restore /roms/system/display/brightness" "$INIT"'
-check "init: after the ROMS mount, before select_dtb" '[ "$(line_of "brightness_restore")" -gt "$(line_of "if mount_roms; then")" ] && [ "$(line_of "brightness_restore")" -lt "$(line_of "^select_dtb$")" ]'
+check "init: after the ROMS mount, before select_dtb" '[ "$(line_of "brightness_restore")" -gt "$(line_of "if mount_roms ||")" ] && [ "$(line_of "brightness_restore")" -lt "$(line_of "^select_dtb$")" ]'
 check "lib: no sleep, no mount, no wait" '! grep -v "^[[:space:]]*#" ../../initramfs/lib/brightness.sh | grep -Eq "sleep|mount|wait|udevadm|settle"'
 
 rm -rf "$W"

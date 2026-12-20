@@ -6,6 +6,9 @@
 #                    fail <reason>; ROMS/system/card/last-trim gets the boot number. A request
 #                    while one runs is deleted without running.
 #   check-next-boot  writes ROMS/system/card/check-next-boot with the boot number; status ok.
+#   plan-expand      how much the games partition can grow (launcher-adjustments 15.11), for the
+#                    Card panel: /run/lume/card/expand-plan gets "all|part|none <bytes>", or
+#                    "fail <reason>". Only reads the card; no event.
 # Any other name is deleted and logged as refused. Every request file is deleted when picked
 # up. "card-event run-trim" is the background worker of the trim.
 #
@@ -13,7 +16,7 @@
 # lib.sh progress, launcher-adjustments 5.2).
 #
 # Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_STORAGE, FSTRIM, MOUNTPOINT, LOGS_RAM,
-# PROGRESS_DIR.
+# PROGRESS_DIR, CARD_MOUNTS, CARD_BLOCK, CARD_DEV, EXFATGROW.
 . "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${CARD_LIBDIR:-/usr/libexec/lume}/logs.sh"
 
@@ -108,6 +111,36 @@ request_check() {
 	return 0
 }
 
+# The plan of the expansion. The partition and the space after it come from /proc/mounts and
+# /sys (a partition after ROMS: none); the rest is read by lume-exfatgrow from the raw partition,
+# which only root can open. --mounted: the volume in use always has its dirty flag.
+plan_text() {
+	local dev mnt rest part dir start size disk free out
+	while read -r dev mnt rest; do
+		[ "$mnt" = "$CARD_STORAGE" ] && part=${dev##*/}
+	done < "${CARD_MOUNTS:-/proc/mounts}"
+	[ -n "$part" ] || { echo "fail no games partition"; return; }
+	dir=${CARD_BLOCK:-/sys/class/block}/$part
+	{ read -r start < "$dir/start" && read -r size < "$dir/size" && read -r disk < "$dir/../size"; } 2>/dev/null ||
+		{ echo "fail no partition size"; return; }
+	case "$part" in *2) [ ! -e "$dir/../${part%2}3" ] || { echo "none 0"; return; } ;; *) echo "none 0"; return ;; esac
+	[ "$disk" -le 4294967295 ] || disk=4294967295
+	free=$((disk - start - size))
+	[ "$free" -gt 0 ] || { echo "none 0"; return; }
+	if out=$("${EXFATGROW:-/usr/libexec/lume/exfatgrow}" --plan --mounted "${CARD_DEV:-/dev}/$part" "$free" 2>&1); then
+		echo "${out% *}"
+	else
+		echo "fail $(printf '%s\n' "$out" | head -n 1)"
+	fi
+}
+
+request_plan() {
+	local text
+	text=$(plan_text)
+	printf '%s\n' "$text" > "$CARD_DIR/.expand-plan.tmp.$$" && mv -f "$CARD_DIR/.expand-plan.tmp.$$" "$CARD_DIR/expand-plan"
+	return 0
+}
+
 if [ "$1" = run-trim ]; then
 	run_trim
 	exit 0
@@ -116,13 +149,14 @@ fi
 # only closed writes and files moved in are requests (the status file is renamed in too)
 case "$1" in w|y) ;; *) exit 0 ;; esac
 name=$3
-# our own files (status and its temporary) are not requests
-case "$name" in status|.*|'') exit 0 ;; esac
+# our own files (status, expand-plan and their temporaries) are not requests
+case "$name" in status|expand-plan|.*|'') exit 0 ;; esac
 [ -f "$CARD_DIR/$name" ] || exit 0
 rm -f "$CARD_DIR/$name"
 case "$name" in
 trim) request_trim ;;
 check-next-boot) request_check ;;
+plan-expand) request_plan ;;
 *)
 	shown=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-32)
 	event card FAIL "refused request: $shown"

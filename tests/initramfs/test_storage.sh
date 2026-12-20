@@ -152,7 +152,7 @@ check "request, mount again fails: fails, request kept" '[ $RC = 1 ] && [ -e "$M
 unset -f umount
 # the init: the request right after the first mount, with the result of setup_storage
 INIT=../../initramfs/init
-check "init: request after the first mount" 'grep -A 6 "^	if mount_roms; then" "$INIT" | grep -q "roms_request \"\$DISK\" /roms mount_roms \"\${ROMS_OK#ok }\""'
+check "init: request after the first mount" 'grep -A 6 "^	if mount_roms ||" "$INIT" | grep -q "roms_request \"\$DISK\" /roms mount_roms \"\${ROMS_OK#ok }\""'
 check "init: ROMS mounted for ok and ok checked" 'grep -q "^case \"\$ROMS_OK\" in ok\*)" "$INIT"'
 
 ### 3d. The ROMS lines across a kexec (R36S) or the reboot into a new boot image (GA36): the
@@ -173,7 +173,7 @@ roms_carry_drop "$M"
 check "carry: dropped when the restart failed" '[ ! -e "$M/system/card/.restart-log" ]'
 check "init: saved before each restart, dropped after a failed one" \
 	'[ "$(grep -c "roms_carry_save /roms" "$INIT")" = 2 ] && [ "$(grep -c "roms_carry_drop /roms" "$INIT")" = 2 ] && grep -B 2 "^	sync$" "$INIT" | grep -q "roms_carry_save /roms \"(before kexec)\""'
-check "init: replayed right after the first mount" 'grep -A 4 "^	if mount_roms; then" "$INIT" | grep -q "roms_carry_replay /roms"'
+check "init: replayed right after the first mount" 'grep -A 4 "^	if mount_roms ||" "$INIT" | grep -q "roms_carry_replay /roms"'
 ### 4. p2 com outro sistema de arquivos: não toca, segue sem ROMS
 IMG4=$W/foreign.img
 mkimg "$IMG4" 1200M

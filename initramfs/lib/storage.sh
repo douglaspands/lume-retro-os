@@ -3,7 +3,8 @@
 # operations on a partition use a temporary copy that is then written back at the
 # right offset.
 #
-# Core rule: an existing partition 2 is never formatted, recreated or resized.
+# Core rule: an existing partition 2 is never formatted, recreated or resized. One exception, on
+# the user's request only: roms_expand makes it larger.
 
 SECTOR=512
 ALIGN=2048          # partitions aligned to 1 MiB
@@ -236,6 +237,126 @@ roms_request() {
 	rm -f "$dir/check-next-boot"
 	roms_boot_n "$mnt" > "$dir/last-check.tmp" && mv -f "$dir/last-check.tmp" "$dir/last-check"
 	return 0
+}
+
+# Growing ROMS to the end of the card (launcher-adjustments 15.11), asked by the Card panel with
+# ROMS/system/card/expand-next-boot. The one exception to the core rule at the top: partition 2
+# gets a new size, only here, only larger, and never a new file system.
+EXFATGROW=${EXFATGROW:-lume-exfatgrow}
+fsck_clean() { fsck.exfat -n "$1" >/dev/null 2>&1; }
+grow_plan() { "$EXFATGROW" --plan "$2" "$1"; }      # free sectors, partition
+grow_run() { "$EXFATGROW" --grow "$2" "$1"; }       # backup file, partition
+grow_undo() { "$EXFATGROW" --restore "$2" "$1"; }   # backup file, partition
+
+# The kernel takes the table of the disk again (no partition of it may be mounted).
+reread_table() {
+	[ -b "$1" ] || return 0
+	blockdev --rereadpt "$1" && wait_node "$(part_node "$1" 2)"
+}
+
+# Partition 2 of disk $1 with $2 sectors: the same start and type.
+resize_p2() {
+	echo "start=$(part_field "$1" 2 start), size=$2, type=$(part_field "$1" 2 type)" \
+		| sfdisk --no-reread --wipe never --wipe-partitions never -q -N 2 "$1" >/dev/null || return 1
+	reread_table "$1" || return 1
+	[ "$(part_field "$1" 2 size)" = "$2" ] || return 1
+	[ ! -b "$1" ] || [ "$(cat "/sys/class/block/$(basename "$(part_node "$1" 2)")/size")" = "$2" ]
+}
+
+# The work on disk $1, with ROMS and BOOT unmounted. EXPAND_RESULT: "ok <bytes>" or "fail
+# <reason>". The volume is checked before and after; whatever fails after the first change puts
+# the sectors of the volume and then the old table back.
+expand_roms() {
+	local disk="$1" start size total plan rc=0 mbr="$TMPDIR/expand.mbr" bak="$TMPDIR/expand.bak" err="$TMPDIR/expand.err"
+	EXPAND_RESULT="fail partition table"
+	if has_part "$disk" 3; then
+		EXPAND_RESULT="fail the games partition is not the last one"
+		return 1
+	fi
+	start=$(part_field "$disk" 2 start); size=$(part_field "$disk" 2 size); total=$(disk_sectors "$disk")
+	[ -n "$start" ] && [ -n "$size" ] && [ -n "$total" ] || return 1
+	[ "$total" -le 4294967295 ] || total=4294967295     # the limit of the MBR
+	[ $(( total - start - size )) -ge 0 ] || return 1
+	with_part "$disk" 2 check_roms expand ""
+	if ! with_part "$disk" 2 fsck_clean; then
+		EXPAND_RESULT="fail the file system has errors"
+		return 1
+	fi
+	plan=$(with_part "$disk" 2 grow_plan $(( total - start - size )) 2>"$err") || rc=$?
+	if [ $rc != 0 ]; then
+		EXPAND_RESULT="fail $(head -n 1 "$err")"
+		return 1
+	fi
+	set -- $plan
+	if [ "$1" != all ] && [ "$1" != part ]; then
+		EXPAND_RESULT="fail no room to grow"
+		return 1
+	fi
+	dd if="$disk" of="$mbr" bs=$SECTOR count=1 2>/dev/null && [ "$(wc -c < "$mbr")" = $SECTOR ] || return 1
+	rm -f "$bak"
+	if [ "$3" -gt "$size" ] && ! resize_p2 "$disk" "$3"; then
+		EXPAND_RESULT="fail the partition table was not changed"
+		rc=1
+	elif ! with_part "$disk" 2 grow_run "$bak" >/dev/null 2>"$err"; then
+		EXPAND_RESULT="fail $(head -n 1 "$err")"
+		rc=1
+	elif ! with_part "$disk" 2 fsck_clean; then
+		EXPAND_RESULT="fail the check after the expansion found errors"
+		rc=1
+	fi
+	if [ $rc = 0 ]; then
+		EXPAND_RESULT="ok $2"
+		rm -f "$mbr" "$bak" "$err"
+		return 0
+	fi
+	if [ -s "$bak" ] && ! with_part "$disk" 2 grow_undo "$bak" 2>"$err"; then
+		log "ERROR: ROMS not put back after the failed expansion: $(head -n 1 "$err")"
+	fi
+	if ! dd if="$mbr" of="$disk" bs=$SECTOR count=1 conv=notrunc 2>/dev/null || ! reread_table "$disk"; then
+		log "ERROR: the partition table was not put back after the failed expansion"
+	fi
+	sync
+	return 1
+}
+
+# The request, seen once ROMS of disk $1 is mounted at $2 ($3 mounts it again; $4 and $5 unmount
+# and mount BOOT, because the kernel does not take a new table with a partition mounted). Without
+# a request this is one file test. ROMS/system/card/last-expand gets the number of this boot and
+# last-expand-result the outcome (the status format of lume-core cardreq). The request is
+# deleted whatever the outcome; a power cut in the middle leaves it, and the next boot goes on.
+# Fails only when ROMS could not be mounted again.
+roms_expand() {
+	local disk="$1" mnt="$2" mountcmd="$3" bootoff="$4" booton="$5" dir="$2/system/card"
+	[ -e "$dir/expand-next-boot" ] || return 0
+	if ! umount "$mnt"; then
+		log "ERROR: failed to unmount ROMS for the expansion; the request stays for the next boot"
+		return 0
+	fi
+	if "$bootoff"; then
+		if expand_roms "$disk"; then
+			log "ROMS expand: expanded: ${EXPAND_RESULT#ok } bytes"
+		else
+			log "ROMS expand: not expanded: ${EXPAND_RESULT#fail }"
+		fi
+		"$booton"
+	else
+		EXPAND_RESULT="fail BOOT is in use"
+		log "ROMS expand: not expanded: BOOT is in use"
+	fi
+	"$mountcmd" || return 1
+	rm -f "$dir/expand-next-boot"
+	echo "$EXPAND_RESULT" > "$dir/last-expand-result.tmp" && mv -f "$dir/last-expand-result.tmp" "$dir/last-expand-result"
+	roms_boot_n "$mnt" > "$dir/last-expand.tmp" && mv -f "$dir/last-expand.tmp" "$dir/last-expand"
+	return 0
+}
+
+# ROMS did not mount: when its boot region was cut in the middle of a write, the copy goes back,
+# the volume is checked, and the command $2 tries once more. Nothing is written otherwise.
+roms_repair_mount() {
+	with_part "$1" 2 "$EXFATGROW" --fix-boot 2>/dev/null || return 1
+	log "ROMS boot region repaired from its copy"
+	with_part "$1" 2 check_roms dirty "boot region"
+	"$2"
 }
 
 # The ROMS lines of this start survive a restart of the kernel in the same boot (kexec, or
