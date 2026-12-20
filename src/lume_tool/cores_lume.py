@@ -46,6 +46,12 @@ others:
   image until the A/B adopts it. A core in PGO_IN_LUME has no such package: its plain `_lume`
   build reads the profile and keeps the core id.
 
+* the patches of `aports/_lume_patches/<upstream>/*.patch` (LUME_PATCH_DIR), changes that only
+  the Lume builds of a core carry (the gpsp link cable over netpacket, lume-link): copied next
+  to the generated APKBUILD, added to its source= and pinned by their sha512 like the tarball;
+  abuild applies them in its default prepare(). The upstream aport stays without them, and so
+  do the Cyclone builds (another emulator).
+
 * an upstream aport that ships a file besides the core (prboom's factory `prboom.wad` in
   `/usr/share/lume/bios-seed/`, doom-core D4) declares `replaces=` with its builds; each
   generated build gets `replaces=` with the upstream package and every other build of the
@@ -67,6 +73,8 @@ from lume_tool.paths import REPO_ROOT
 
 APORTS = REPO_ROOT / "aports"
 UPSTREAM_COPIES = APORTS / "_upstream"
+# Patches only the Lume builds of a core carry: aports/_lume_patches/<upstream>/*.patch
+LUME_PATCH_DIR = APORTS / "_lume_patches"
 
 FLAGS = {
     "armv7": "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard",
@@ -329,6 +337,14 @@ def core_id(text: str) -> str:
     if len(ids) != 1:
         raise CoresLumeError(f"expected one core library in package(), found {sorted(ids)}")
     return ids.pop()
+
+
+def lume_patches(v: Variant) -> list[str]:
+    """The file names of the patches only the Lume builds of this core carry, in order."""
+    folder = LUME_PATCH_DIR / v.upstream
+    if v.cyclone or not folder.is_dir():
+        return []
+    return sorted(p.name for p in folder.glob("*.patch"))
 
 
 def lume_id(v: Variant) -> str:
@@ -618,6 +634,20 @@ def generate(v: Variant) -> str:
         text = text.replace(marker, marker + "@PGO_SUMS@", 1)
         text = re.sub(r'(sha512sums="@PGO_SUMS@)(.*?)(^")', lambda m: 'sha512sums="'
                       + m.group(2) + sums + m.group(3), text, count=1, flags=re.S | re.M)
+    patches = lume_patches(v)
+    if patches:
+        # local sources pinned by their checksum, applied by abuild's default prepare()
+        text = _sub1(r'^source="([^"]*)"$',
+                     lambda m: 'source="' + m.group(1).rstrip("\n\t ") + "".join(
+                         f"\n\t{n}" for n in patches) + '\n\t"', text, "source")
+        sums = "".join(
+            f"{hashlib.sha512((LUME_PATCH_DIR / v.upstream / n).read_bytes()).hexdigest()}  {n}\n"
+            for n in patches)
+        text, n = re.subn(r'(^sha512sums=")(.*?)(^")',
+                          lambda m: m.group(1) + m.group(2) + sums + m.group(3), text,
+                          count=1, flags=re.S | re.M)
+        if n != 1:
+            raise CoresLumeError(f"{src}: no sha512sums block closed on its own line")
     head, tail = text.split(marker)
     text = head.rstrip("\n") + "\n" + wrapper + marker + tail
 
@@ -643,6 +673,8 @@ def generate(v: Variant) -> str:
         + ("# PGO training variant (lume-gpu 5.8): the same build with the profile counters, a\n"
            "# test package run on the console to write the profile of the -pgo-lume build.\n"
            if v.pgo_gen else "")
+        + (f"# Carries the patches only the Lume builds have, from aports/_lume_patches/{v.upstream}\n"
+           "# (LUME_PATCH_DIR), pinned below.\n" if lume_patches(v) else "")
         + "# The comments below are the ones of the upstream aport, which describes its own build.\n"
         "\n"
     )
@@ -671,6 +703,7 @@ def _copies(v: Variant) -> list[tuple[Path, Path]]:
     out = [(src / name, dst / name) for name in local_sources(v)]
     out += [(PGO_DIR / n, dst / n)
             for n in (pgo_profile_name(v.upstream, a) for a in v.profile_arches)]
+    out += [(LUME_PATCH_DIR / v.upstream / n, dst / n) for n in lume_patches(v)]
     return out
 
 

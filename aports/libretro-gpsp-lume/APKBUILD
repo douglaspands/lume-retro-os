@@ -2,6 +2,8 @@
 # Do not edit: change the upstream aport or the generator and generate again.
 # Lume Retro OS build of the core with the CPU flags of the console, next to the build
 # of the upstream (game-experience-tuning 11, P-114). Not in the catalog until 11.5.
+# Carries the patches only the Lume builds have, from aports/_lume_patches/libretro-gpsp
+# (LUME_PATCH_DIR), pinned below.
 # The comments below are the ones of the upstream aport, which describes its own build.
 
 # Contributor: David Demelier <markand@malikania.fr>
@@ -21,7 +23,9 @@ url="https://github.com/libretro/gpsp"
 arch="all"
 license="GPL-2.0-only"
 makedepends="libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/gpsp/archive/$_commit.tar.gz"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/gpsp/archive/$_commit.tar.gz
+	0001-serial-link-cable-multiplayer-mode-over-netpacket.patch
+	"
 builddir="$srcdir/gpsp-$_commit"
 options="!check" # No tests
 
@@ -106,4 +110,5 @@ package() {
 
 sha512sums="
 31b2ad127b876a25db9b9ed5e633e5a244d6bc141ebbf2cdda1fe5a2443e3e1c591e0a01e71cce3ba7eb1ad569ff6e6974816c32db8cc89f5fd27ae0b0403105  libretro-gpsp-lume-b0d5d27ae51c23f514974ddffa5760f1e1d05d9b.tar.gz
+f6198c0b68a5b89f96dc66881de271cfedcfacff968e583fe4ae054eb92ff0f097d6cb1dc3da463a1bf7d2315183be48118d2a54d02fb7ecd5b58018b1e048b7  0001-serial-link-cable-multiplayer-mode-over-netpacket.patch
 "
