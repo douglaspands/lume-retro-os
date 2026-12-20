@@ -166,7 +166,7 @@ def plan_fragments(names: list[str], console: str | None = None,
                    aports: dict[str, Aport] | None = None, groups=None,
                    image: dict[str, frozenset[str]] | None = None) -> FragmentPlan:
     """The plan of a fragment build (see the module doc). Only aports of the image are compiled
-    (the user, 2026-12-20): an A/B variant or an upstream model of a core neither joins as a
+    (the user, 2026-12-19): an A/B variant or an upstream model of a core neither joins as a
     reverse dependency nor is accepted by name (`lume pkg` builds it). `image` is in_image() for
     the real aports; without it, injected `aports` are all taken as of the image."""
     from lume_tool import slots

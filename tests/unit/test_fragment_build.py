@@ -148,7 +148,7 @@ def test_test_packages_never_join_a_build():
 
 
 def test_only_aports_of_the_image_are_compiled():
-    # the user, 2026-12-20: what does not go into the image is not compiled. A dependency of the
+    # the user, 2026-12-19: what does not go into the image is not compiled. A dependency of the
     # image's aports still is (libretro-common here is in image_aports for that reason)
     image_of = {"ga36": frozenset({"libretro-common", "libretro-b", "libretro-a"}),
                 "r36s": frozenset({"libretro-common"})}
