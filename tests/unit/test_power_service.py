@@ -1275,10 +1275,16 @@ def test_ga36_conf_initial_values():
         ["profile", "heavy", "governor=performance", "gpu_max_oc=520000000"],
         ["class", "psp", "heavy"],
         ["class", "n64", "heavy"],
+        # the overclock by system (overclock-and-factory-settings D10): the PSP and the N64 only
+        ["overclock", "off"],
+        ["overclock_system", "n64", "on"],
+        ["overclock_system", "psp", "on"],
         # the performance mode (overclock-and-factory-settings D9): off from the factory
         ["performance", "off"],
     ]
     assert ["performance", "off"] in entries
+    assert [e for e in entries if e[0].startswith("overclock")] == [
+        ["overclock", "off"], ["overclock_system", "n64", "on"], ["overclock_system", "psp", "on"]]
 
 
 def test_r36s_conf_slows_the_launcher_rate_and_leaves_games_on_the_kernel(tmp_path, services):
@@ -1965,6 +1971,43 @@ def test_a_game_line_by_reload_counts_from_the_next_game(tmp_path, services):
     assert mx() == "1200000"
 
 
+# --- overclock by system (overclock-and-factory-settings 9.1, D10) --------------------------------
+
+def test_the_image_turns_the_overclock_on_for_the_psp_and_the_n64_only(tmp_path, services):
+    s = oc_game_service(tmp_path, services, "")
+    mx = lambda: s.sysfs(f"{CF}/scaling_max_freq")  # noqa: E731
+    for system, core in (("psp", "ppsspp"), ("n64", "parallel_n64_lume")):
+        s.send(f"game {system} {core} {KEY_A}")
+        s.wait_event("profile: game -> heavy (overclock system on)", count=1 if system == "psp" else 2)
+        assert mx() == "1344000", system
+    # another heavy system and a light one follow the global line, off from the factory
+    s.send(f"game nds core {KEY_A}")
+    s.wait_event("profile: game -> heavy (overclock global off)")
+    assert mx() == "1200000"
+    s.send(f"game nes fceumm {KEY_A}")
+    s.wait_event("profile: game -> game (overclock global off)")
+    assert mx() == "1200000"
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    assert mx() == "1200000"                            # the launcher never gets it
+    assert not any(CUT in e or "FAIL" in e for e in s.events()), s.events()
+
+
+def test_overclock_game_wins_over_system_which_wins_over_global(tmp_path, services):
+    s = oc_game_service(tmp_path, services,
+                        f"overclock on\noverclock_system psp off\noverclock_game {KEY_A} on\n")
+    mx = lambda: s.sysfs(f"{CF}/scaling_max_freq")  # noqa: E731
+    s.send(f"game psp ppsspp {KEY_A}")
+    s.wait_event("(overclock game on)")
+    assert mx() == "1344000"
+    s.send(f"game psp ppsspp {KEY_B}")                   # the card's system line over the image's
+    s.wait_event("(overclock system off)")
+    assert mx() == "1200000"
+    s.send(f"game nes fceumm {KEY_B}")
+    s.wait_event("(overclock global on)")
+    assert mx() == "1344000"
+
+
 # --- performance mode (overclock-and-factory-settings 8.3, D9) -------------------------------------
 
 GA36_GPU = "class/devfreq/1c40000.gpu"
@@ -2028,8 +2071,8 @@ def test_performance_game_wins_over_system_which_wins_over_global(tmp_path, serv
     assert s.sysfs(f"{CF}/scaling_governor") != "performance"
     # another psp game: the system line
     s.send(f"game psp ppsspp {KEY_B}")
-    s.wait_event("(performance system on)")
-    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    s.wait_event("(overclock system on) (performance system on)")
+    assert perf_clocks(s) == ("performance", "1344000", "1344000")   # the PSP comes overclocked
     # another system: the global line
     s.send(f"game nes fceumm {KEY_B}")
     s.wait_event("(performance global off)")
@@ -2115,9 +2158,9 @@ def test_r36s_gpu_ceiling_at_520_in_a_game_with_the_mode_never_as_a_floor(tmp_pa
     # the mode off: the next game stays at 480 MHz
     s.send("end")
     s.wait_event("profile: menu -> menu", count=4)
-    s.card.write_text(card.replace("overclock on", "overclock off"))
+    s.card.write_text(card.replace("overclock on", "overclock off\noverclock_system psp off"))
     s.send("reload")
-    s.wait(lambda: "overclock card off" in s.state(), "mode off")
+    s.wait(lambda: "overclock_system card psp off" in s.state(), "mode off")
     s.send("game psp ppsspp")
     s.wait_event("profile: game -> heavy", count=2)
     assert gmax() == "480000000"

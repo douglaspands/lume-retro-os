@@ -354,6 +354,34 @@ def test_overclock_game_is_per_key_and_the_card_wins(tmp_path):
     assert rc == 1 and f"overclock_game image {GK1} off" in got, got
 
 
+def test_overclock_system_lines_are_checked_and_the_card_wins(tmp_path):
+    """overclock-and-factory-settings 9.1 (D10): `overclock_system <system> on|off`."""
+    sys = make_sysfs(tmp_path / "sys")
+    img = write(tmp_path / "x.conf", "profile boot governor=performance\noverclock off\n"
+                                     "overclock_system psp on\noverclock_system n64 on\n")
+    card = write(tmp_path / "power.conf", "overclock_system psp off\n")
+    rc, out, _ = run(sys, f'pp_load "{img}" "{card}"')
+    got = lines(out)
+    assert rc == 0, got
+    assert "overclock_system card psp off" in got and "overclock_system image psp on" not in got
+    assert "overclock_system image n64 on" in got and "overclock image off" in got
+    for bad, why in (("overclock_system psp\n", "overclock_system needs <system> on|off"),
+                     ("overclock_system psp ON\n", "overclock_system needs <system> on|off"),
+                     ("overclock_system a=b on\n", "overclock_system a=b is not a system name")):
+        c = write(tmp_path / "bad.conf", bad)
+        rc, out, _ = run(sys, f'pp_load "{img}" "{c}"')
+        got = lines(out)
+        assert rc == 1 and any(l.startswith("refused card overclock_system ") and l.endswith(why) for l in got), got
+        assert "overclock_system image psp on" in got    # the image's line stays in force
+    # both consoles: on for the PSP and the N64, and nothing else (the user, 2026-12-19)
+    for console in ("ga36", "r36s"):
+        conf = REPO_ROOT / "aports/lume-power/files/usr/share/lume/power" / f"{console}.conf"
+        rc, out, _ = run(sys, f'pp_state {console} "{conf}"')
+        got = [l for l in lines(out) if l.startswith("overclock")]
+        assert sorted(got) == ["overclock image off", "overclock_system image n64 on",
+                               "overclock_system image psp on"], (console, got)
+
+
 def test_overclock_in_the_state_defaults_to_off(tmp_path):
     sys = make_sysfs(tmp_path / "sys")
     img = write(tmp_path / "ga36.conf", VALID)

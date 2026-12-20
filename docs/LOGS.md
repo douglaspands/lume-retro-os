@@ -448,9 +448,12 @@ charge [limit=<%>] [cap=on|off] proteção de carga (battery-tracking, P-125): l
                                 padrão 80 (100: sem pausa); cap on (padrão) ou off
 overclock on|off                modo overclock (overclock-and-factory-settings D2): on libera os
                                 pontos de clock acima do teto de hoje; padrão off (imagem)
+overclock_system <sistema> on|off   overclock de um sistema (D10): vale acima da global; a imagem
+                                liga no `psp` e no `n64`
 overclock_game <chave> on|off   overclock de um jogo (overclock-and-factory-settings D7): vale no
-                                jogo acima da linha `overclock`; <chave> é a `game_key` de 16
-                                dígitos hex; sem a linha o jogo segue a global
+                                jogo acima do sistema e da linha `overclock`; <chave> é a
+                                `game_key` de 16 dígitos hex; sem a linha o jogo segue o sistema
+                                e depois a global
 performance on|off              modo desempenho (overclock-and-factory-settings D9): on, o jogo
                                 roda no governor performance no topo permitido; padrão off
 performance_system <sistema> on|off   modo desempenho de um sistema: vale acima da global
@@ -472,8 +475,12 @@ limit game_min=<khz>            piso de jogo; só no arquivo da imagem
   `class`/`core` que apontam para perfil recusado ou desconhecido são recusadas (a classe usa o
   perfil `game`). Linha desconhecida é registrada e ignorada. O cartão vale por chave: `profile
   <nome>`, `class <sistema>`, `core <core>`, `game <chave>`, `battery`, `charge`, `overclock`,
-  `overclock_game <chave>`, `performance`, `performance_system <sistema>`,
-  `performance_game <chave>`, `idle`, `enabled`.
+  `overclock_system <sistema>`, `overclock_game <chave>`, `performance`,
+  `performance_system <sistema>`, `performance_game <chave>`, `idle`, `enabled`.
+- `overclock_system <sistema> on|off` (overclock-and-factory-settings D10, tarefa 9.1) vale nas duas
+  camadas e por sistema, com as regras do `performance_system`. A imagem dos dois consoles traz
+  `overclock off`, `overclock_system n64 on` e `overclock_system psp on`. No jogo, a ordem é a linha
+  do jogo, a do sistema e a global, e o evento do perfil diz `(overclock game|system|global on|off)`.
 - `overclock` vale nas duas camadas, com a mesma gramática do `charge` (linha da imagem, a do
   cartão por cima, por chave). Só `on` ou `off`, exatamente: `overclock yes`, `overclock` sem
   valor ou com palavra a mais é recusada, e a linha da imagem continua valendo. A recusa sai no

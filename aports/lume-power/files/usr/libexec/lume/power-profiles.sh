@@ -32,9 +32,11 @@
 #                                 charger's lower charge voltage, default on (lume-power)
 #   overclock on|off              the overclock mode (overclock-and-factory-settings D2): on
 #                                 unlocks the top points of the console; default off (image)
+#   overclock_system <system> on|off   the mode of one system (D10): wins over `overclock`
 #   overclock_game <key> on|off   the overclock mode of one game (overclock-and-factory-settings
-#                                 D7); in a game it wins over the global `overclock`; <key> as in
-#                                 `game`; no line = follow the global one; image or card file
+#                                 D7); in a game it wins over the system and the global line;
+#                                 <key> as in `game`; no line = follow the wider choice; image or
+#                                 card file
 #   performance on|off            the performance mode (overclock-and-factory-settings D9): on, a
 #                                 game runs on the performance governor at the top allowed clock,
 #                                 without the controller and without a GPU floor; default off
@@ -54,7 +56,8 @@
 #   stdout, one record per line (origin is image or card):
 #     <kind> <origin> <args...>        accepted entry, merged (card wins per key: profile <name>,
 #                                      class <system>, core <name>, game <key>, battery, charge,
-#                                      overclock, overclock_game <key>, performance,
+#                                      overclock, overclock_system <system>,
+#                                      overclock_game <key>, performance,
 #                                      performance_system <system>, performance_game <key>,
 #                                      idle, enabled);
 #                                      profiles come with the floor already in min=
@@ -530,12 +533,12 @@ _pp_validate() {
 			_pp_no "performance needs on|off"
 		fi
 		;;
-	performance_system)
+	overclock_system | performance_system)
 		if [ $# -ne 2 ] || { [ "$2" != on ] && [ "$2" != off ]; }; then
-			_pp_no "performance_system needs <system> on|off"
+			_pp_no "$_pe_kind needs <system> on|off"
 		else
 			case $1 in
-			*=*) _pp_no "performance_system $1 is not a system name" ;;
+			*=*) _pp_no "$_pe_kind $1 is not a system name" ;;
 			esac
 		fi
 		;;
@@ -570,7 +573,7 @@ _pp_cb_entry() {
 	limit | profile)
 		[ "$_PP_PASS" = 1 ] || return 0
 		;;
-	class | core | game | battery | charge | overclock | overclock_game | performance | performance_system | performance_game | idle | enabled)
+	class | core | game | battery | charge | overclock | overclock_system | overclock_game | performance | performance_system | performance_game | idle | enabled)
 		[ "$_PP_PASS" = 2 ] || return 0
 		;;
 	*)
@@ -584,14 +587,14 @@ _pp_cb_entry() {
 		;;
 	esac
 	case $_pe_kind in
-	profile | class | core | game | overclock_game | performance_system | performance_game) _pe_key="$_pe_kind ${2:-}" ;;
+	profile | class | core | game | overclock_system | overclock_game | performance_system | performance_game) _pe_key="$_pe_kind ${2:-}" ;;
 	*) _pe_key=$_pe_kind ;;
 	esac
 	case "$_PP_SEEN" in
 	*"|$_pe_key|"*) return 0 ;; # taken by the card entry already
 	esac
 	case $_pe_kind in
-	profile | class | core | game | overclock_game | performance_system | performance_game) _pe_name=${2:--} ;;
+	profile | class | core | game | overclock_system | overclock_game | performance_system | performance_game) _pe_name=${2:--} ;;
 	*) _pe_name=- ;;
 	esac
 	_pp_validate "$@"

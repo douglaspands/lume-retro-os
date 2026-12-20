@@ -281,6 +281,14 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
 
   Verificação: a tabela no `docs/tuning/<console>.md`, sem nome de jogo.
 
+## 9. Overclock só no PSP e no N64, de fábrica (pedido do usuário, 2026-12-19, design D10)
+
+- [x] 9.1 `overclock_system <sistema> on|off` no `power-profiles.sh` e no `lume-power` (ordem jogo, sistema, global), com `overclock off`, `overclock_system n64 on` e `overclock_system psp on` na imagem dos dois consoles. Verificação: testes do parser e do serviço (PSP e N64 no ponto de overclock, os outros sistemas no teto mainline, cada nível e a ordem) e o formato no `docs/LOGS.md`.
+  - 2026-12-19: 3 testes novos e 3 ajustados, porque esperavam o PSP sem overclock; as duas suítes de energia passam.
+- [x] 9.2 `lume-core` e `lume-ui`: `Setting::SystemOverclock` e a linha Overclock nas opções do console, antes da Desempenho; "Padrão" mostra o valor da imagem para o sistema, e o jogo segue o console. Verificação: os testes do `lume-core` e do `lume-ui`, com e sem a fonte da imagem.
+  - 2026-12-19: teste novo `console_overclock_row_follows_the_image_and_the_game_follows_it`; as suítes passam nas duas execuções.
+- [ ] 9.3 Build e push nos dois consoles. Verificação: o `power.state` com as duas linhas da imagem; um jogo de PSP e um de N64 com `(overclock system on)` no `events.log`; um jogo de outro sistema com `(overclock global off)`.
+
 ## 5. Fechamento
 
 - [ ] 5.1 `docs/PENDENCIAS.md`: a P-130 (overclock) apontando para esta change e, ao fechar, em "Concluídas"; as decisões do usuário de 2026-12-15 anotadas. Verificação: `openspec validate overclock-and-factory-settings --strict`.

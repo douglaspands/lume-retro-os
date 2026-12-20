@@ -1035,15 +1035,16 @@ pw_resolve() {
 	PW_GAME=0
 	# the overclock mode reaches games only (launcher, menu, idle and suspend keep the mainline
 	# ceiling), fixed here at the boundary so a `reload` takes effect at the next one. In a game
-	# the `overclock_game <key>` line of the game (D7) wins over the global `overclock`; PW_OC_SRC
-	# says where the choice came from ("game on", "global off"...) for the profile event. The
-	# record scan runs only for a game with a key, once per game boundary.
+	# the `overclock_game <key>` line of the game (D7) wins over the `overclock_system` line of its
+	# system (D10), which wins over the global `overclock`; PW_OC_SRC says where the choice came
+	# from ("game on", "system on", "global off"...) for the profile event. Once per game boundary.
 	PW_OC_ON=0
 	PW_OC_SRC=
 	PW_PERF_ON=0
 	PW_PERF_SRC=
 	if [ "$PW_SCENARIO" = game ]; then
 		PW_OC_SRC="global $PW_OC"
+		[ "$PW_SYSTEM" = - ] || [ -z "$PW_SYSTEM" ] || ! pw_rec overclock_system "$PW_SYSTEM" || PW_OC_SRC="system $PW_F"
 		[ -z "$PW_GAMEKEY" ] || ! pw_rec overclock_game "$PW_GAMEKEY" || PW_OC_SRC="game $PW_F"
 		[ "${PW_OC_SRC#* }" != on ] || PW_OC_ON=1
 	fi

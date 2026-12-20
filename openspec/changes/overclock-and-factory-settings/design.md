@@ -130,6 +130,15 @@ O usuário perguntou se os jogos ficam no `ondemand` ou no `performance`. Hoje a
   - **Sistema:** o lugar da escolha sai do protótipo; por exemplo, uma lista de sistemas dentro da linha da Energia.
 - **Cuidado:** ligar fixa o clock mais alto. Isso vai contra a regra "bateria primeiro" e serve só a quem prefere desempenho. O padrão continua desligado, e a tela não recomenda ligar.
 
+### D10. Overclock por sistema, ligado de fábrica no PSP e no N64 (pedido do usuário, 2026-12-19)
+
+O usuário: "Ative o overclock apenas no psp e n64 nos 2 consoles. Já foi validado isso."
+
+- **Formato:** `overclock_system <sistema> on|off`, nas duas camadas, no molde do `performance_system` (D9). A imagem dos dois consoles traz `overclock off`, `overclock_system n64 on` e `overclock_system psp on`.
+- **Precedência:** jogo, sistema, global. A linha do sistema no cartão cobre a da imagem. Um cartão que já tem `overclock off` continua com o overclock ligado no PSP e no N64, porque a linha do sistema é mais específica.
+- **Tela:** as opções do console ganham a linha Overclock, antes da Desempenho, com os mesmos textos da linha do jogo. É por ela que o usuário desliga um sistema. "Padrão" mostra o valor da imagem para aquele sistema ou, sem linha, o da Energia.
+- **O que as medidas dizem:** no GA36, o N64 ganha ~14% e esquenta ~10 °C; o PSP não ganha nos dois consoles nas cenas medidas (limite da GPU no GA36; 28,6 contra 28,3 a 28,9 quadros por segundo no R36S). A decisão de ligar também no PSP é do usuário.
+
 ## Riscos e compromissos
 
 - **[Ponto de teste instável trava o R36S ou corrompe o cartão]** → só num kernel de experimento; o estresse vem antes de abrir qualquer jogo, com a `ROMS` quieta; um travamento volta pelo `lume push` ou, sem boot, pelo cartão no leitor do PC.
@@ -145,7 +154,7 @@ O usuário perguntou se os jogos ficam no `ondemand` ou no `performance`. Hoje a
 
 ## Plano de migração
 
-Os padrões não mudam para quem não liga o modo. Sem a linha `overclock` no cartão, vale o `off` da imagem. Desligar o modo devolve o teto de hoje no jogo seguinte. Os arquivos por jogo do PPSSPP só são criados se não existirem, e um arquivo do usuário nunca é tocado.
+Fora do PSP e do N64 (D10), os padrões não mudam para quem não liga o modo. Sem a linha `overclock` no cartão, vale o `off` da imagem. Desligar o modo devolve o teto de hoje no jogo seguinte. Os arquivos por jogo do PPSSPP só são criados se não existirem, e um arquivo do usuário nunca é tocado.
 
 ## Perguntas abertas
 

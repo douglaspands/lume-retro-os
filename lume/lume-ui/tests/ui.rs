@@ -3029,11 +3029,11 @@ fn performance_mode_by_energy_console_and_game() {
     fs::write(&conf, "").unwrap();
     let _ = drain(&mut rd);
 
-    // the console options: Emulator, Aspect, Shader, Performance, Clear
+    // the console options: Emulator, Aspect, Shader, Overclock, Performance, Clear
     go_dock(&mut a, DockItem::System(1)); // snes
     press(&mut a, Action::A);
     press(&mut a, Action::Y);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     assert!(draw_texts(&mut a).has_text("‹ Default (Off) ›"));
@@ -3070,7 +3070,7 @@ fn performance_mode_by_energy_console_and_game() {
     // the console back to "Default": the global mode published by the service applies
     publish("card on");
     press(&mut a, Action::Y);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut a, Action::Down);
     }
     press(&mut a, Action::Left); // On -> Default
@@ -3273,13 +3273,70 @@ fn game_settings_overclock_row() {
     let pkey = lume_core::power::game_key_of("ports", a.lib.path(g));
     press(&mut a, Action::Right);
     assert_eq!(fs::read_to_string(&conf).unwrap(), format!("overclock_game {key} off\noverclock_game {pkey} on\n"));
-    // the console's own options (no game) never show it
+}
+
+/// Overclock by console (overclock-and-factory-settings 9.2): the row of the console options
+/// writes `overclock_system <id>`; its "Default" is the image's line of that console (the PSP
+/// and the N64 come on), else the Energy panel's value, and a game follows its console.
+#[test]
+fn console_overclock_row_follows_the_image_and_the_game_follows_it() {
+    let c = card("console-oc", 3, false);
+    let (fifo, mut rd) = power_fifo(&c);
+    let state = c.root.join("power.state");
+    let conf = c.root.join("storage/system/lume/power.conf");
+    let image = c.root.join("power-image");
+    fs::create_dir_all(&image).unwrap();
+    fs::write(image.join("ga36.conf"), "overclock off\noverclock_system snes on\n").unwrap();
+    fs::write(&state, "console ga36\nbattery default warn=10 critical=5\noverclock image off\noverclock_points cpu=1344000\n").unwrap();
+    let mut a = app(&c, FakeSystem::default());
+    a.power_fifo = fifo;
+    a.power_state = state;
+    a.power_image = image;
+    let saved = || fs::read_to_string(&conf).unwrap();
+
+    go_dock(&mut a, DockItem::System(1)); // snes: on in this image
+    press(&mut a, Action::A);
+    press(&mut a, Action::Y);
+    for _ in 0..3 {
+        press(&mut a, Action::Down); // Emulator, Aspect, Shader, Overclock
+    }
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Overclock") && cv.has_text("‹ Default (On) ›"), "{:?}", cv.texts);
+    let _ = drain(&mut rd);
+    press(&mut a, Action::Left); // Default -> Off
+    assert_eq!(saved(), "overclock_system snes off\n");
+    assert_eq!(drain(&mut rd), "reload\n");
+    assert!(draw_texts(&mut a).has_text("‹ Off ›"));
+    press(&mut a, Action::B);
+
+    // the game follows its console: off now, on again with the console back to "Default"
+    open_game_settings(&mut a);
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    assert!(draw_texts(&mut a).has_text("‹ Default (Off) ›"));
     press(&mut a, Action::B);
     press(&mut a, Action::B);
     press(&mut a, Action::Y);
-    let mut cv = FakeCanvas::new(640, 480);
-    a.draw(&mut cv);
-    assert!(cv.has_text("Console options") && !cv.has_text("Overclock"));
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    press(&mut a, Action::Right); // Off -> Default
+    assert_eq!(saved(), "");
+    press(&mut a, Action::B);
+    open_game_settings(&mut a);
+    for _ in 0..3 {
+        press(&mut a, Action::Down);
+    }
+    assert!(draw_texts(&mut a).has_text("‹ Default (On) ›"));
+    go_back(&mut a);
+
+    // a console the image does not turn on: the global value
+    go_dock(&mut a, DockItem::System(2));
+    press(&mut a, Action::A);
+    press(&mut a, Action::Y);
+    press(&mut a, Action::Down);
+    assert!(draw_texts(&mut a).has_text("‹ Default (Off) ›"));
 }
 
 /// The row's texts in the three languages (the approved table): the label, the three values,

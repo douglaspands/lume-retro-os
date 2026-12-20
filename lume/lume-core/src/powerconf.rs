@@ -27,9 +27,13 @@ pub enum Setting {
     Charge { limit: Option<u32>, cap: Option<bool> },
     /// The `overclock on|off` line (the overclock mode, overclock-and-factory-settings D2).
     Overclock(bool),
+    /// The `overclock_system <system> on|off` line (D10): the overclock mode of one system.
+    /// `Some` writes or replaces the line, `None` REMOVES it (the "Default" choice: the image's
+    /// line of the system, else the global `overclock`).
+    SystemOverclock { system: String, on: Option<bool> },
     /// The `overclock_game <key> on|off` line (the overclock mode of one game, D7): `key` is
     /// `power::game_key` of the ROM. `Some` writes or replaces the line, `None` REMOVES it
-    /// (the "Default" choice: the game follows the global `overclock`).
+    /// (the "Default" choice: the game follows its system, then the global `overclock`).
     GameOverclock { key: String, on: Option<bool> },
     /// The `performance on|off` line (the performance mode, overclock-and-factory-settings D9):
     /// on, a game runs on the `performance` governor at the top allowed clock.
@@ -71,6 +75,7 @@ impl Setting {
             Setting::Battery { .. } | Setting::Shutdown(_) => "battery".into(),
             Setting::Charge { .. } => "charge".into(),
             Setting::Overclock(_) => "overclock".into(),
+            Setting::SystemOverclock { system, .. } => format!("overclock_system {system}"),
             Setting::GameOverclock { key, .. } => format!("overclock_game {key}"),
             Setting::Performance(_) => "performance".into(),
             Setting::SystemPerformance { system, .. } => format!("performance_system {system}"),
@@ -94,6 +99,7 @@ impl Setting {
             Setting::Game { key, profile } => format!("game {key} {profile}"),
             Setting::Battery { .. } | Setting::Shutdown(_) | Setting::Charge { .. } => Self::merge(self, &[]),
             Setting::Overclock(on) => format!("overclock {}", onoff(*on)),
+            Setting::SystemOverclock { system, on } => format!("overclock_system {system} {}", onoff(on.unwrap_or(false))),
             Setting::GameOverclock { key, on } => format!("overclock_game {key} {}", onoff(on.unwrap_or(false))),
             Setting::Performance(on) => format!("performance {}", onoff(*on)),
             Setting::SystemPerformance { system, on } => {
@@ -133,7 +139,7 @@ impl Setting {
     fn item_choice(&self) -> Option<(&str, Option<bool>)> {
         match self {
             Setting::GameOverclock { key, on } | Setting::GamePerformance { key, on } => Some((key, *on)),
-            Setting::SystemPerformance { system, on } => Some((system, *on)),
+            Setting::SystemOverclock { system, on } | Setting::SystemPerformance { system, on } => Some((system, *on)),
             _ => None,
         }
     }
@@ -143,7 +149,7 @@ impl Setting {
     fn item_ok(&self) -> bool {
         match self {
             Setting::GameOverclock { key, .. } | Setting::GamePerformance { key, .. } => crate::power::is_game_key(key),
-            Setting::SystemPerformance { system, .. } => token_ok(system),
+            Setting::SystemOverclock { system, .. } | Setting::SystemPerformance { system, .. } => token_ok(system),
             _ => true,
         }
     }
@@ -301,7 +307,10 @@ pub fn validate(setting: &Setting, st: &PowerState) -> Result<(), ConfError> {
             Some(l) if !(50..=100).contains(l) => Err(ConfError::OutOfState(format!("charge limit={l}"))),
             _ => Ok(()),
         },
-        Setting::GameOverclock { .. } | Setting::SystemPerformance { .. } | Setting::GamePerformance { .. } => {
+        Setting::SystemOverclock { .. }
+        | Setting::GameOverclock { .. }
+        | Setting::SystemPerformance { .. }
+        | Setting::GamePerformance { .. } => {
             match setting.item_choice() {
                 Some((item, _)) if !setting.item_ok() => Err(ConfError::BadToken(item.to_string())),
                 _ => Ok(()),
@@ -427,6 +436,15 @@ impl PowerConf {
         self.global_switch("overclock")
     }
 
+    /// The overclock choice of one system on the card (`overclock_system <system> on|off`),
+    /// `None` for "Default" (the image's own file, the same format, may still have a line).
+    pub fn system_overclock(&self, system: &str) -> Option<bool> {
+        if !token_ok(system) {
+            return None;
+        }
+        self.item_switch("overclock_system", system)
+    }
+
     /// The overclock choice of one game (`overclock_game <key> on|off`), `None` for "Default".
     pub fn game_overclock(&self, key: &str) -> Option<bool> {
         if !crate::power::is_game_key(key) {
@@ -465,7 +483,8 @@ impl PowerConf {
         let mut w = code.split_whitespace();
         let kind = w.next()?;
         match kind {
-            "profile" | "class" | "core" | "game" | "overclock_game" | "performance_system" | "performance_game" => {
+            "profile" | "class" | "core" | "game" | "overclock_system" | "overclock_game" | "performance_system"
+            | "performance_game" => {
                 Some(format!("{kind} {}", w.next()?))
             }
             "battery" | "charge" | "overclock" | "performance" | "idle" | "enabled" => Some(kind.to_string()),
@@ -881,6 +900,22 @@ mod tests {
         let mut g = PowerConf::parse(&dup);
         g.set(&go(A, None), None).unwrap();
         assert_eq!(g.to_text(), "future x\n");
+    }
+
+    #[test]
+    fn system_overclock_is_written_replaced_and_removed_apart_from_the_other_lines() {
+        let sys = |on| Setting::SystemOverclock { system: "psp".into(), on };
+        let mut c = PowerConf::parse("overclock off\nperformance_system psp on\noverclock_system n64 on\n");
+        assert_eq!((c.system_overclock("psp"), c.system_overclock("n64")), (None, Some(true)));
+        c.set(&sys(Some(false)), Some(&st())).unwrap();
+        assert_eq!(c.to_text(), "overclock off\nperformance_system psp on\noverclock_system n64 on\noverclock_system psp off\n");
+        assert_eq!((c.system_overclock("psp"), c.system_performance("psp"), c.overclock()), (Some(false), Some(true), Some(false)));
+        c.set(&sys(None), None).unwrap(); // "Default": the line goes away
+        assert_eq!(c.to_text(), "overclock off\nperformance_system psp on\noverclock_system n64 on\n");
+        assert!(matches!(
+            c.set(&Setting::SystemOverclock { system: "a b".into(), on: Some(true) }, Some(&st())),
+            Err(ConfError::BadToken(_))
+        ));
     }
 
     #[test]

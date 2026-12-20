@@ -361,6 +361,8 @@ mod tests {
         let s = PowerState::parse("overclock image off\noverclock_points cpu=1344000 future=1\n");
         assert!(!s.overclock);
         assert_eq!((s.overclock_cpu, s.overclock_gpu), (Some(1344000), None));
+        let s = PowerState::parse("overclock image off\noverclock_system image psp on\n");
+        assert!(!s.overclock, "the system lines are not the global one");
     }
 
     #[test]

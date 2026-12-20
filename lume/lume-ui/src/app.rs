@@ -132,8 +132,9 @@ enum Row {
     Emulator,
     Aspect,
     Shader,
-    /// the game's overclock choice (Default, On, Off): any emulator, only on a console with a
-    /// factory point to unlock (overclock-and-factory-settings 6.4)
+    /// the overclock choice (Default, On, Off) of the game, or of the console in its options: any
+    /// emulator, only on a console with a factory point to unlock
+    /// (overclock-and-factory-settings 6.4, 9.2)
     Overclock,
     /// the performance choice (Default, On, Off) of the game, or of the console in its options
     /// (overclock-and-factory-settings 8.1)
@@ -679,6 +680,8 @@ pub struct App<S: SystemAdapter> {
     pub power_fifo: PathBuf,
     /// the power service's published state (`/run/lume/power.state`)
     pub power_state: PathBuf,
+    /// the power profiles of the image (`<console>.conf`): its overclock by console
+    pub power_image: PathBuf,
     /// the Energy panel, read when its item gets the focus (6.5)
     pub energy: Energy,
     /// Bluetooth (launcher-adjustments 7.3): the helper's client, its threads, the panel
@@ -815,6 +818,7 @@ impl<S: SystemAdapter> App<S> {
             warned: false,
             power_fifo: lume_core::power::fifo_path(),
             power_state: lume_core::powerstate::state_path(),
+            power_image: PathBuf::from("/usr/share/lume/power"),
             energy: Energy::default(),
             // only a path: nothing is asked until the item is focused
             bt: bt::Bt::new(std::sync::Arc::new(lume_core::bluetooth::Client::default())),
@@ -1851,8 +1855,8 @@ impl<S: SystemAdapter> App<S> {
 
     /// Rows of a menu: the game menu (start, save states, settings, favorite), the game's
     /// Settings submenu, or the console options. Aspect and shader only for a libretro core;
-    /// the game's Overclock for any emulator, but only when the service published a factory
-    /// point (`overclock_points`, read into `energy` when the submenu opens).
+    /// Overclock for any emulator, but only when the service published a factory point
+    /// (`overclock_points`, read into `energy` when the sheet opens).
     fn menu_rows(&self, sys: usize, game: Option<GameRef>, sub: bool) -> Vec<Row> {
         if game.is_some() && !sub {
             return vec![Row::Start, Row::StartState, Row::Settings, Row::Favorite];
@@ -1863,7 +1867,7 @@ impl<S: SystemAdapter> App<S> {
         if libretro {
             rows.extend([Row::Aspect, Row::Shader]);
         }
-        if game.is_some() && self.energy.oc_point {
+        if self.energy.oc_point {
             rows.push(Row::Overclock);
         }
         rows.push(Row::Performance);
@@ -1879,22 +1883,39 @@ impl<S: SystemAdapter> App<S> {
         lume_core::power::game_key_of(&self.lib.systems[g.sys].id, self.lib.path(g))
     }
 
-    /// The game's own overclock choice in the card's `power.conf`: `None` is "Default".
-    fn game_overclock(&self, g: GameRef) -> Option<bool> {
-        let conf = lume_core::powerconf::PowerConf::load(&self.card.join("power.conf")).ok()?;
-        conf.game_overclock(&self.game_power_key(g))
+    /// The overclock choice of the sheet (the game's, or the console's without a game) and the
+    /// value its "Default" gives, in the order lume-power resolves: the game, the console's line
+    /// on the card, the console's line of the image (the PSP and the N64 come on), the Energy
+    /// panel's value.
+    fn overclock_choice(&self, sys: usize, game: Option<GameRef>) -> (Option<bool>, bool) {
+        use lume_core::powerconf::PowerConf;
+        let id = &self.lib.systems[sys].id;
+        let conf = PowerConf::load(&self.card.join("power.conf")).unwrap_or_default();
+        let image = lume_core::powerstate::PowerState::read(&self.power_state)
+            .and_then(|st| PowerConf::load(&self.power_image.join(format!("{}.conf", st.console))).ok())
+            .and_then(|c| c.system_overclock(id));
+        let factory = image.unwrap_or(self.energy.overclock);
+        let system = conf.system_overclock(id);
+        match game {
+            Some(g) => (conf.game_overclock(&self.game_power_key(g)), system.unwrap_or(factory)),
+            None => (system, factory),
+        }
     }
 
-    /// A or ◀▶ on the game's Overclock row: Default -> On -> Off -> Default. Default removes the
-    /// game's line (the Energy panel's value applies again); the others write it. Written and
-    /// `reload`ed like the Energy panel, with no confirmation.
-    fn cycle_overclock(&mut self, g: GameRef, dir: i32) {
+    /// A or ◀▶ on the Overclock row: Default -> On -> Off -> Default. Default removes the line
+    /// of the game or of the console (the wider choice applies again); the others write it.
+    /// Written and `reload`ed like the Energy panel, with no confirmation.
+    fn cycle_overclock(&mut self, sys: usize, game: Option<GameRef>, dir: i32) {
+        use lume_core::powerconf::Setting;
         let order = [None, Some(true), Some(false)];
-        let cur = self.game_overclock(g);
+        let cur = self.overclock_choice(sys, game).0;
         let i = order.iter().position(|v| *v == cur).unwrap_or(0) as i32;
         let on = order[(i + dir).rem_euclid(order.len() as i32) as usize];
-        let key = self.game_power_key(g);
-        self.energy_set(&lume_core::powerconf::Setting::GameOverclock { key, on });
+        let setting = match game {
+            Some(g) => Setting::GameOverclock { key: self.game_power_key(g), on },
+            None => Setting::SystemOverclock { system: self.lib.systems[sys].id.clone(), on },
+        };
+        self.energy_set(&setting);
     }
 
     /// The performance choice of the sheet (the game's, or the console's without a game) and
@@ -2103,8 +2124,8 @@ impl<S: SystemAdapter> App<S> {
                         let dir = if a == Action::Left { -1 } else { 1 };
                         if matches!(rows[focus], Row::Emulator | Row::Aspect | Row::Shader) {
                             self.cycle(sys, game, rows[focus], dir);
-                        } else if let (Row::Overclock, Some(g)) = (rows[focus], game) {
-                            self.cycle_overclock(g, dir);
+                        } else if rows[focus] == Row::Overclock {
+                            self.cycle_overclock(sys, game, dir);
                         } else if rows[focus] == Row::Performance {
                             self.cycle_performance(sys, game, dir);
                         }
@@ -2142,11 +2163,7 @@ impl<S: SystemAdapter> App<S> {
                             return None;
                         }
                         Row::Emulator | Row::Aspect | Row::Shader => self.cycle(sys, game, rows[focus], 1),
-                        Row::Overclock => {
-                            if let Some(g) = game {
-                                self.cycle_overclock(g, 1);
-                            }
-                        }
+                        Row::Overclock => self.cycle_overclock(sys, game, 1),
                         Row::Performance => self.cycle_performance(sys, game, 1),
                     },
                     _ => {}
@@ -3834,12 +3851,12 @@ impl<S: SystemAdapter> App<S> {
                             SheetRow { label: self.tr(key), value: self.row_value(*sys, *game, *row), enabled: true, cycle: true }
                         }
                         Row::Overclock => {
-                            // the game's own choice highlighted; "Default (value)" shows what
-                            // the Energy panel's Overclock gives the game
+                            // the sheet's own choice highlighted; "Default (value)" shows what
+                            // the wider choice gives
                             let onoff = |on: bool| self.tr(if on { "on" } else { "off" });
-                            let value = match game.and_then(|g| self.game_overclock(g)) {
-                                Some(on) => SheetValue::Own(onoff(on)),
-                                None => SheetValue::Text(format!("{} ({})", self.tr("default"), onoff(self.energy.overclock))),
+                            let value = match self.overclock_choice(*sys, *game) {
+                                (Some(on), _) => SheetValue::Own(onoff(on)),
+                                (None, above) => SheetValue::Text(format!("{} ({})", self.tr("default"), onoff(above))),
                             };
                             SheetRow { label: self.tr("oclock"), value, enabled: true, cycle: true }
                         }
