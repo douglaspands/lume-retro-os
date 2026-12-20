@@ -112,7 +112,8 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
     body = body.replace("_upstream_package() {", "package() {", 1)
     body = body.replace(f"  {v.package}-", f"  {v.upstream}-")
     # a build with a profile adds it to the sources and the checksums (lume-gpu 5.8)
-    names = _pgo_files(v)
+    # and so do the patches only the Lume builds carry (aports/_lume_patches)
+    names = _pgo_files(v) + cl.lume_patches(v)
     if names:
         body = body.replace("".join(f"\n\t{n}" for n in names) + '\n\t"', '"', 1)
         body = re.sub(r"^[0-9a-f]{128}  (" + "|".join(map(re.escape, names)) + r")\n", "",
@@ -137,12 +138,17 @@ def test_names_end_in_lume(v):
     # local patches keep theirs); the hashes are the upstream ones, so the files are too
     up, sums = _sums(_upstream(v)), _sums(text)
     profiles = _pgo_files(v)
-    assert [h for h, n in sums if n not in profiles] == [h for h, _ in up]
-    # a PGO profile is pinned by the checksum of the file in aports/_pgo
+    patches = cl.lume_patches(v)
+    assert [h for h, n in sums if n not in profiles + patches] == [h for h, _ in up]
+    # a PGO profile is pinned by the checksum of the file in aports/_pgo, a Lume patch by the
+    # one of the file in aports/_lume_patches
     for h, n in sums:
         if n in profiles:
             assert h == hashlib.sha512((cl.PGO_DIR / n).read_bytes()).hexdigest(), n
-    local = cl.local_sources(v) + profiles
+        if n in patches:
+            data = (cl.LUME_PATCH_DIR / v.upstream / n).read_bytes()
+            assert h == hashlib.sha512(data).hexdigest(), n
+    local = cl.local_sources(v) + profiles + patches
     assert all(n.startswith(v.package + "-") for _, n in sums if n not in local)
     assert [n for _, n in sums if n in local] == local
     assert re.search(r'^source="\$pkgname-\$(_commit|pkgver)\.tar\.(gz|xz)::', text, re.M)
@@ -158,9 +164,32 @@ def test_local_sources_are_copied_unchanged(v):
     # the PGO profiles too, byte copies of aports/_pgo
     for name in _pgo_files(v):
         assert (cl.target_path(v).parent / name).read_bytes() == (cl.PGO_DIR / name).read_bytes()
+    # the Lume patches too, byte copies of aports/_lume_patches
+    for name in cl.lume_patches(v):
+        assert (cl.target_path(v).parent / name).read_bytes() == \
+            (cl.LUME_PATCH_DIR / v.upstream / name).read_bytes()
     # and nothing else lives in the generated folder
     files = sorted(p.name for p in cl.target_path(v).parent.iterdir())
-    assert files == sorted(["APKBUILD", *cl.local_sources(v), *_pgo_files(v)])
+    assert files == sorted(["APKBUILD", *cl.local_sources(v), *_pgo_files(v),
+                            *cl.lume_patches(v)])
+
+
+def test_lume_patches_go_to_the_lume_builds_only():
+    # lume-link: the gpsp link cable over netpacket is in every Lume build of gpsp, never in
+    # the upstream aport (the baseline) nor in a Cyclone build
+    folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
+    assert folders == ["libretro-gpsp"]
+    for name in folders:
+        patches = sorted(p.name for p in (cl.LUME_PATCH_DIR / name).iterdir())
+        assert patches and all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in patches)
+        assert all(n not in cl.upstream_path(name).read_text() for n in patches)
+    gpsp = [v for v in cl.VARIANTS if v.upstream == "libretro-gpsp"]
+    assert gpsp and all(cl.lume_patches(v) for v in gpsp)
+    assert "libretro-gpsp-lume" in {v.package for v in gpsp}
+    assert not any(cl.lume_patches(v) for v in cl.VARIANTS
+                   if v.cyclone or v.upstream not in folders)
+    text = cl.target_path(gpsp[0]).read_text()
+    assert "0001-serial-link-cable-multiplayer-mode-over-netpacket.patch" in text
 
 
 def test_flags_per_architecture():
@@ -652,5 +681,8 @@ def test_the_four_alpine_cores_are_pinned_to_the_commit_the_image_has_today():
     for name, commit in pinned.items():
         text = (cl.APORTS / f"{name}-lume" / "APKBUILD").read_text()
         assert f'_commit="{commit}"' in text
-        assert [n for _, n in _sums(text)] == [f"{name}-lume-{commit}.tar.gz"]
+        # the tarball, then the Lume patches of the core, if any (lume-link: gpsp)
+        v = next(x for x in cl.VARIANTS if x.package == f"{name}-lume")
+        assert [n for _, n in _sums(text)] == \
+            [f"{name}-lume-{commit}.tar.gz", *cl.lume_patches(v)]
         assert not (cl.APORTS / name).exists()      # Alpine keeps providing the upstream build

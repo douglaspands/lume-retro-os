@@ -41,6 +41,8 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 9.5 | 9.1, 1.3, 1.4 | USUARIO | PR | — | 6 |
 | 10.1 | 1.5, 7.1 | R36S, GA36 | PR | — | 6 |
 | 10.2 | 10.1 | USUARIO | PR | — | 6 |
+| 10.3 | 10.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 6 |
+| 10.4 | 10.3 | GA36, R36S, USUARIO | PR | — | 6 |
 
 Modelos aprovados pelo usuário em 2026-12-20.
 
@@ -145,5 +147,9 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 
 **Achado no mesmo dia, ainda sem medir:** o core libretro `mgba_splitscreen` (MPL 2.0, experimental, do `Spuds0588`, sobre o mGBA) já é a saída B do D12: 2 a 4 GBAs ligados dentro de um core, com save state determinístico, netplay do RetroArch e a tela de um jogador só em cada console ("Focus", por quem vê). A dúvida é a velocidade: ele emula os dois GBAs sem recompilador, e o GA36 é o ponto fraco. Primeiro passo: pacote de teste e velocidade nos dois consoles, com um e com dois GBAs.
 
-- [ ] 10.1 Medir o que decide entre as saídas A e B do D12: transferências por quadro do jogo pedido, atraso entre os consoles (1.5) e custo de duas emulações no GA36. Verificação: os números em `docs/LUME-LINK.md`, sem nome de jogo.
-- [ ] 10.2 Recomendação e decisão do usuário: A, B ou recusado. Verificação: a decisão aqui e, se for A ou B, uma pendência nova em `docs/PENDENCIAS.md` com o resumo do estudo.
+- [x] 10.1 (2026-12-20, pelo proxy do PC; números em `docs/LUME-LINK.md`, seção "Cabo link do GBA no `gpsp`") Medir o que decide entre as saídas A e B do D12: transferências por quadro do jogo pedido, atraso entre os consoles (1.5) e custo de duas emulações no GA36. Verificação: os números em `docs/LUME-LINK.md`, sem nome de jogo.
+  - Jogo de corrida: ~9,1 transferências por quadro nos menus, 1 na corrida. Esperar o outro console a cada uma custou ~8 ms (o pai caiu para ~14 quadros/s e o jogo não viu o outro). B com o `mgba_splitscreen` no GA36: 54 a 56 de 59,73 quadros/s já nos menus.
+- [x] 10.2 (2026-12-20, o usuário: "criar um patch para o gpsp para funcionar"; a preferência é o `gpsp`, e o console escolhe o emulador, nunca a pessoa) Recomendação e decisão do usuário: A, B ou recusado. Verificação: a decisão aqui e, se for A ou B, uma pendência nova em `docs/PENDENCIAS.md` com o resumo do estudo.
+  - Decisão: A, numa forma sem espera (o pai não espera o filho; cada resposta chega um quadro depois, no lugar certo da troca). Feita nesta change, nas tarefas 10.3 e 10.4, e não numa change nova, a pedido do usuário; sem pendência nova.
+- [ ] 10.3 (2026-12-20: código e teste de unidade prontos no nó `lume-link-gpsp`; provado no R36S e no GA36 com o build de teste: os dois reconhecem o cabo e uma corrida de 2 jogadores roda em velocidade cheia. Falta o pacote) Patch do cabo link comum no `gpsp` (`aports/_lume_patches/libretro-gpsp/0001-*.patch`), só nos builds `_lume`, com o gerador `lume cores-lume` levando-o aos aports. Verificação: `test_cores_lume.py` passa, `lume pkg` dos dois consoles sem erro, e a corrida de 2 jogadores de novo com o pacote, pelo `link_match.py --core`.
+- [ ] 10.4 Os três jogos de cabo comum do usuário, com ele jogando nos dois consoles (o de corrida, o de aventura de quatro e os dois do herói rosa), e uma troca de um jogo de troca pelo cabo comum. Verificação: cada um chega à partida e joga 5 minutos sem queda, a velocidade fica em pelo menos 98% nos dois, e o resultado (sem nome de jogo) em `docs/LUME-LINK.md`.

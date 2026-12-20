@@ -124,3 +124,33 @@ Com `--keep-open --record <pasta>`, ele deixa a partida para uma pessoa e guarda
 Cada conexão aparece na tela, com a duração, os bytes nos dois sentidos e como terminou.
 
 **O que ele não prova:** o papel da porta, a energia, o driver do lado host e o atraso do cabo direto. O proxy soma dois trechos de USB, então a velocidade medida por ele não vale como resultado. O `--cut-after` encerra a conexão com erro; um cabo arrancado é silêncio até o tempo esgotar, e isso só o cabo mostra.
+
+## Cabo link do GBA no `gpsp` (estudo D12)
+
+O `gpsp` do Lume (`gpsp_lume`) emula o cabo link comum do GBA, o modo multijogador do registrador serial, pelo netpacket do RetroArch. É o patch `aports/_lume_patches/libretro-gpsp/0001-*.patch`, aplicado só nos builds `_lume` do core (o gerador `lume cores-lume` o copia); o aport do Alpine fica intacto. O modo serial automático (o padrão) já liga o cabo quando há uma partida do RetroArch; jogando sozinho, nada muda. Há também o valor `link` na opção "Link Cable Connectivity".
+
+**Papéis:** quem hospeda a partida é o GBA 1 (pai); quem conecta é o 2, 3 ou 4 (filho), pelo número de cliente do RetroArch.
+
+**Protocolo (`LNK1`, palavras de 32 bits em ordem de rede):**
+
+| Mensagem | De, para | Conteúdo |
+|---|---|---|
+| `XFER` | pai, todos | sequência; a palavra do pai e as dos filhos que ele usou |
+| `REPLY` | filho, pai | sequência; a palavra do filho |
+
+**Por que o pai não espera:** um jogo de corrida faz cerca de 9 transferências por quadro nos menus (1 por quadro na corrida). Esperar a resposta a cada uma custava ~8 ms (a rede mais o tempo em que o outro console está parado esperando o vsync); o pai caía para ~14 quadros/s e o jogo nunca via o outro console. Usar sempre a resposta mais nova do filho também falhou: o atraso variava de transferência para transferência, e o pai via o filho fora de lugar.
+
+**O que funciona:** o pai completa cada transferência na hora. O filho completa a dele em cada `XFER`, com a palavra do pai daquela mesma transferência e a sua, no máximo uma por tempo de palavra (para o tratador de interrupção do jogo carregar a próxima), e responde. O pai põe na vaga de cada filho a resposta dele à transferência de um período antes, sendo o período o número de transferências do quadro anterior. Como os jogos repetem a mesma troca a cada quadro, cada palavra chega no seu lugar, um quadro depois. Sem resposta a tempo, vale a mais nova do filho.
+
+**Medido em 2026-12-20** (R36S pai, GA36 filho, pelo proxy do PC; jogo de corrida de 2 jogadores, build de teste com o patch):
+
+| | Valor |
+|---|---|
+| Transferências por quadro | ~9,1 nos menus (alternando 9 e 10), 1 na corrida |
+| Respostas no lugar certo | ~96% nos menus |
+| Velocidade | cheia nos dois (59,2 e 60 de 59,73 quadros/s) |
+| Resultado | os dois reconhecem o cabo, menus de 2 jogadores, escolha de personagem com a do outro visível, pista escolhida pelo pai e corrida com o kart do outro na tela |
+
+A saída B (dois GBAs em cada console) foi medida com o `mgba_splitscreen` no GA36: 54 a 56 de 59,73 quadros/s ainda nos menus, com um núcleo cheio. Ficou de fora.
+
+**Para testar:** `tests/device/link_match.py --core <pasta>` monta em RAM um core em teste (`<pasta>/<arch>/gpsp_libretro.so`) por cima dos dois cores de GBA do console. Os consoles suspendem por falta de uso: durante uma prova longa, `idle after=0` no `power.conf` do cartão e `reload` em `/run/lume/power`, desfeitos no fim.
