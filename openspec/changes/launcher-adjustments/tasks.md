@@ -280,6 +280,7 @@ Modelos aprovados pelo usuário em 2026-11-17; em 2026-11-30 o usuário pediu op
   - **(4) prova:** num cartão de teste maior que a `ROMS` ou no emulador x86 (perguntar ao usuário antes), nunca no cartão com os jogos do usuário.
 
   - **Código e testes feitos em 2026-12-20 (nada instalado em console):** o `lume-exfatgrow` (`--plan`, `--grow`, `--restore` e `--fix-boot`), o `roms_expand` do initramfs, o verbo `plan-expand` do `lume-card` e o painel do `lume-ui`. O `--plan` é pedido ao serviço, porque a partição crua só abre para o root e o volume montado tem sempre a marca de sujo. O `test_expand.sh` usa volumes exFAT reais: cresce tudo e em parte, recusas sem gravar nada, falha depois de cada gravação com volta byte a byte, e corte de energia em cada etapa terminado no boot seguinte. Telas conferidas nas duas fontes e nos três idiomas. No painel mais cheio (expansão anterior com falha e uma nova oferecida), o resultado da otimização e a última verificação saem para a nota caber.
+  - **Build de experimento `20261220-010758` (2026-12-20):** os dois consoles, sem mover o `latest`. O `test_expand.sh` passa também em armv7 e aarch64 (qemu). Até este build virar o `latest`, o `test_manifest_parity.py` acusa a falta do `lume-exfatgrow` no manifesto anterior.
   - **Falta:** (4), a prova num cartão de teste com o usuário, e só então a instalação nos consoles.
 
   O modelo é opus, porque mexe na partição dos jogos, e o usuário precisa aprovar.
