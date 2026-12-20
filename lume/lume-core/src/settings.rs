@@ -24,7 +24,7 @@ pub struct Settings {
     /// Wi-Fi: SSH over the Wi-Fi network, key only (lume-launcher D18); off from the factory.
     /// The root service lume-ssh-wifi reads it from this file.
     pub ssh_wifi: bool,
-    /// USB-SSH (lume-link D13): SSH, file copies and MTP over the USB cable, on from the
+    /// The USB option (lume-link D13): SSH, file copies and MTP over the USB cable, on from the
     /// factory; off, the cable only serves the link between consoles. The root service lume-usb
     /// (usb-gadget) reads it from this file, off only for a top-level `usb_ssh = false` in a
     /// well-formed file; `load_or` reads it the same way, so the screen never shows another

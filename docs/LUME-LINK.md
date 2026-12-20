@@ -1,8 +1,8 @@
 # lume-link: consoles ligados entre si
 
-Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto existem o proxy de desenvolvimento, a opção USB-SSH (sem a tela) e os formatos da sessão.
+Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto existem o proxy de desenvolvimento, a opção USB (sem a tela) e os formatos da sessão.
 
-## Opção USB-SSH
+## Opção USB
 
 Chave `usb_ssh` em `ROMS/system/lume/settings.toml`. Quem obedece é o `usb-gadget`, na hora, sem reiniciar.
 
@@ -17,7 +17,7 @@ Chave `usb_ssh` em `ROMS/system/lume/settings.toml`. Quem obedece é o `usb-gadg
 - **A troca refaz o gadget:** o PC vê o cabo sair e voltar. Uma cópia por MTP em andamento é cortada.
 - **Para religar sem a tela:** ponha o cartão num leitor do PC, mude a linha para `usb_ssh = true` (ou apague-a) e ligue o console.
 - **Uma sessão que cai não mata tudo:** um programa que ela deixou rodando pode continuar no console, sem conexão com o PC.
-- No `events.log`: `usb OK usb-ssh: turned off in the settings (no SSH, no file copy, no MTP)` e `usb OK usb-ssh: turned on in the settings`.
+- No `events.log`: `usb OK usb option: turned off in the settings (no SSH, no file copy, no MTP)` e `usb OK usb option: turned on in the settings`.
 
 ## Mensagens da sessão
 

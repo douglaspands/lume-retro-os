@@ -1,4 +1,4 @@
-# USB-SSH (lume-link 4.1, D13): one settings.toml per line and what it means, read by both
+# USB option (lume-link 4.1, D13): one settings.toml per line and what it means, read by both
 # tests/usb/test_usb_gadget.sh (the service) and lume-core's settings.rs (the launcher).
 # <on|off> <file>, where \n and \r are written as such. Only a well-formed file with a
 # top-level `usb_ssh = false` turns the access by the cable off.

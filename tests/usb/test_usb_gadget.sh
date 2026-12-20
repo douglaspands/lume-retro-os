@@ -363,7 +363,7 @@ kill -TERM $RUN; wait $RUN; rc=$?
 dt=$(($(now_cs) - t0))
 check "TERM: the loop leaves the wait at once (took ${dt} cs)" '[ $rc = 0 ] && [ $dt -lt 150 ] && [ ! -e "$G" ]'
 
-### lume-link 4.1 (D13): the USB-SSH option. Until here there was no settings file: on
+### lume-link 4.1 (D13): the USB option. Until here there was no settings file: on
 S=$LUME_SETTINGS
 # what each file means, the same cases as lume-core (settings.rs)
 while IFS= read -r case; do
@@ -372,12 +372,12 @@ while IFS= read -r case; do
 	printf '%b' "${case#* }" > "$S"
 	$GADGET_SH start > /dev/null
 	if [ -L "$G/configs/c.1/ffs.mtp" ]; then got=on; else got=off; fi
-	check "usb-ssh: $want for: ${case#* }" '[ $got = $want ] && [ -L $G/configs/c.1/ncm.usb0 ] && [ -s $G/UDC ]'
+	check "usb option: $want for: ${case#* }" '[ $got = $want ] && [ -L $G/configs/c.1/ncm.usb0 ] && [ -s $G/UDC ]'
 	$GADGET_SH stop > /dev/null
 done < tests/usb/usb_ssh_cases.txt
 rm -f "$S"; mkdir "$S"
 $GADGET_SH start > /dev/null
-check "usb-ssh: on when the settings are not a file" '[ -L $G/configs/c.1/ffs.mtp ]'
+check "usb option: on when the settings are not a file" '[ -L $G/configs/c.1/ffs.mtp ]'
 $GADGET_SH stop > /dev/null
 rmdir "$S"
 # a card that fails in the middle of the reading: cat gave the line, and an error
@@ -386,7 +386,7 @@ printf '#!/bin/sh\n/bin/busybox cat "$@"\n[ "$1" != "%s" ]\n' "$S" > "$W/badcard
 chmod +x "$W/badcard/cat"
 echo 'usb_ssh = false' > "$S"
 PATH="$W/badcard:$PATH" $GADGET_SH start > /dev/null
-check "usb-ssh: on when the card gives a read error" '[ -L $G/configs/c.1/ffs.mtp ]'
+check "usb option: on when the card gives a read error" '[ -L $G/configs/c.1/ffs.mtp ]'
 $GADGET_SH stop > /dev/null
 rm -f "$S"
 
@@ -416,28 +416,28 @@ RUN=$!
 until_cs 500 '[ -s "$W/session.pid" ]'
 sleep 5
 srv=$(cat "$W/run/dropbear.pid"); ses=$(cat "$W/session.pid"); mtp=$(cat "$W/run/umtprd.pid")
-check "usb-ssh: on without the key, with a session open" 'alive $srv && alive $ses && alive $mtp'
+check "usb option: on without the key, with a session open" 'alive $srv && alive $ses && alive $mtp'
 : > "$LOG"
 echo 'usb_ssh = false' >> "$S"
 t0=$(now_cs)
 until_cs 800 '! alive $srv && ! alive $ses && ! alive $mtp'
 dt=$(($(now_cs) - t0))
-check "usb-ssh off: server, session and MTP gone within 5 s (took ${dt} cs)" '[ $dt -le 500 ] && ! alive $srv && ! alive $ses && ! alive $mtp'
+check "usb option off: server, session and MTP gone within 5 s (took ${dt} cs)" '[ $dt -le 500 ] && ! alive $srv && ! alive $ses && ! alive $mtp'
 until_cs 500 'grep -q "^udhcpd " "$LOG"'
 sleep 2
-check "usb-ssh off: the gadget is back with the network only" '[ ! -e $G/configs/c.1/ffs.mtp ] && [ ! -e $G/functions/ffs.mtp ] && [ -L $G/configs/c.1/ncm.usb0 ] && [ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
-check "usb-ssh off: address and udhcpd as before, no SSH" 'grep -qx "ip addr replace 10.55.26.141/30 dev usb0" "$LOG" && ! grep -q "^dropbear \|^umtprd " "$LOG" && [ ! -e "$W/run/dropbear.pid" ] && [ ! -e "$W/run/umtprd.pid" ]'
-check "usb-ssh off: logged, and what MTP copied is scanned" 'grep -q " usb OK usb-ssh: turned off in the settings (no SSH, no file copy, no MTP)$" $EV && [ "$(grep -c "^rc-service lume-index restart$" "$LOG")" = 1 ]'
-check "usb-ssh off: the SSH of the Wi-Fi goes on" 'alive $wifi'
+check "usb option off: the gadget is back with the network only" '[ ! -e $G/configs/c.1/ffs.mtp ] && [ ! -e $G/functions/ffs.mtp ] && [ -L $G/configs/c.1/ncm.usb0 ] && [ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
+check "usb option off: address and udhcpd as before, no SSH" 'grep -qx "ip addr replace 10.55.26.141/30 dev usb0" "$LOG" && ! grep -q "^dropbear \|^umtprd " "$LOG" && [ ! -e "$W/run/dropbear.pid" ] && [ ! -e "$W/run/umtprd.pid" ]'
+check "usb option off: logged, and what MTP copied is scanned" 'grep -q " usb OK usb option: turned off in the settings (no SSH, no file copy, no MTP)$" $EV && [ "$(grep -c "^rc-service lume-index restart$" "$LOG")" = 1 ]'
+check "usb option off: the SSH of the Wi-Fi goes on" 'alive $wifi'
 
 # on again, with the cable in
 t0=$(now_cs)
 echo 'usb_ssh = true' > "$S"
 until_cs 1200 'grep -q "^dropbear -F" "$LOG"'
 dt=$(($(now_cs) - t0))
-check "usb-ssh on again: SSH and MTP back within 10 s (took ${dt} cs)" '[ $dt -le 1000 ] && [ -L $G/configs/c.1/ffs.mtp ] && alive $(cat $W/run/umtprd.pid) && alive $(cat $W/run/dropbear.pid) && [ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
+check "usb option on again: SSH and MTP back within 10 s (took ${dt} cs)" '[ $dt -le 1000 ] && [ -L $G/configs/c.1/ffs.mtp ] && alive $(cat $W/run/umtprd.pid) && alive $(cat $W/run/dropbear.pid) && [ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
 kill -TERM $RUN; wait $RUN; rc=$?
-check "usb-ssh: TERM still removes everything" '[ $rc = 0 ] && [ ! -e "$G" ] && [ ! -e "$W/run/wake" ]'
+check "usb option: TERM still removes everything" '[ $rc = 0 ] && [ ! -e "$G" ] && [ ! -e "$W/run/wake" ]'
 kill $(cat "$W/session.pid") 2>/dev/null
 
 # faster rounds from here
@@ -453,41 +453,41 @@ REPLUG=0.1 SLEEP_RUN="$W/sleep" $GADGET_SH run > "$W/run.out" 2>&1 &
 RUN=$!
 until_cs 300 'grep -q "^udhcpd " "$LOG"'
 sleep 0.5
-check "usb-ssh off at the start: the network only, no SSH and no MTP" 'gone && ! grep -q "^dropbear \|^umtprd \|functionfs" "$LOG" && grep -q "bound to musb-hdrc.2.auto (NCM only: USB-SSH is off)" $W/run.out'
-check "usb-ssh off at the start: an old session is cut" '! alive $old && alive $wifi'
+check "usb option off at the start: the network only, no SSH and no MTP" 'gone && ! grep -q "^dropbear \|^umtprd \|functionfs" "$LOG" && grep -q "bound to musb-hdrc.2.auto (NCM only: the USB option is off)" $W/run.out'
+check "usb option off at the start: an old session is cut" '! alive $old && alive $wifi'
 # left unbound: bound again, with no umtprd to wait for
 echo "not attached" > "$W/udc/musb-hdrc.2.auto/state"
 sleep 0.5
 echo "" > "$G/UDC"
 until_cs 200 '[ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
-check "usb-ssh off: a gadget left unbound is bound again" '[ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
+check "usb option off: a gadget left unbound is bound again" '[ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
 echo configured > "$W/udc/musb-hdrc.2.auto/state"
 # the file goes away (or the card): on
 rm -f "$S"
 until_cs 300 back
-check "usb-ssh: on when the file goes away" back
+check "usb option: on when the file goes away" back
 # a file older than the last one (the clock of the console went back)
 echo 'usb_ssh = false' > "$S.new"; touch -d "2001-01-01 00:00:00" "$S.new"; mv "$S.new" "$S"
 until_cs 300 gone
-check "usb-ssh: a file with an older time is seen" gone
+check "usb option: a file with an older time is seen" gone
 # two changes in the same second: the last one counts
 echo 'usb_ssh = true' > "$S.new"; touch -d "2001-01-01 00:00:00" "$S.new"; mv "$S.new" "$S"
 until_cs 300 back
-check "usb-ssh: a second change with the same time is seen" back
+check "usb option: a second change with the same time is seen" back
 sleep 1
 # another setting changes: nothing is taken down
 : > "$LOG"; pid=$(cat "$W/run/umtprd.pid")
 printf 'theme = "x"\nusb_ssh = true\n' > "$S"
 sleep 1
-check "usb-ssh: another setting does not touch the gadget" 'alive $pid && ! grep -q "^rmdir\|flush" "$LOG"'
+check "usb option: another setting does not touch the gadget" 'alive $pid && ! grep -q "^rmdir\|flush" "$LOG"'
 # lume-sleep holds the gadget: later
 echo "suspended 4 freeze" > "$W/sleep/sleep.status"
 echo 'usb_ssh = false' > "$S"
 sleep 1
-check "usb-ssh: waits while lume-sleep has the console asleep" back
+check "usb option: waits while lume-sleep has the console asleep" back
 echo awake > "$W/sleep/sleep.status"
 until_cs 300 gone
-check "usb-ssh: obeyed once awake" gone
+check "usb option: obeyed once awake" gone
 kill -TERM $RUN; wait $RUN
 kill $wifi 2>/dev/null
 rm -f "$S" "$W/udc/musb-hdrc.2.auto/state"

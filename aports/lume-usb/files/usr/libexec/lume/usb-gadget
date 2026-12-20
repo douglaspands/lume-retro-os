@@ -21,7 +21,7 @@
 # network (D4): dropbear, root with no password, no forwarding, listening on the console's
 # address only. Both stop when the link goes down.
 #
-# USB-SSH (lume-link D13): `usb_ssh = false` in the launcher's settings.toml leaves the cable
+# USB option (lume-link D13): `usb_ssh = false` in the launcher's settings.toml leaves the cable
 # for the link between consoles only: no SSH (so no scp, sftp or rsync), no MTP, every open
 # session cut; the NCM network, the addresses and udhcpd stay. On unless the file says false
 # (see usb_ssh_load). run obeys a change of the file at once, building the gadget again.
@@ -37,7 +37,7 @@
 # /sys/class/extcon), POLL (seconds between two looks at the port while the UDC state
 # changes), POLL_IDLE (seconds between two looks with nothing changing), USB_LIBDIR (lib.sh and
 # logs.sh), LOGS_RAM, NET_CLASS (default /sys/class/net), POWER_CLASS (default /sys/class/power_supply), IP, UDHCPD, DROPBEAR, RC_SERVICE,
-# LUME_SETTINGS (lib.sh), PKILL, REPLUG (seconds the PC sees the cable out when USB-SSH changes).
+# LUME_SETTINGS (lib.sh), PKILL, REPLUG (seconds the PC sees the cable out when the USB option changes).
 BOARD_FILE=${BOARD_FILE:-/etc/lume/board}
 CONFIGFS=${CONFIGFS:-/sys/kernel/config}
 UDC_CLASS=${UDC_CLASS:-/sys/class/udc}
@@ -140,7 +140,7 @@ game_id() {  # -u|-g
 	id "$1" game 2>/dev/null || echo 1000
 }
 
-# --- USB-SSH (lume-link D13) -------------------------------------------------------------
+# --- the USB option (lume-link D13) ------------------------------------------------------
 # USB_SSH: what the gadget now has (1 on, 0 off). USB_SSH_WANT: what the settings ask for.
 USB_SSH=1 USB_SSH_WANT=1
 # an empty file with the modification time of the settings at the last reading, to see a
@@ -458,7 +458,7 @@ cmd_start() {
 		ssh_cut
 		echo "$udc" > "$GADGET/UDC"
 		$IP link set "$(ncm_ifname)" up 2>/dev/null
-		say "gadget \"$product\" bound to $udc (NCM only: USB-SSH is off), serial $serial"
+		say "gadget \"$product\" bound to $udc (NCM only: the USB option is off), serial $serial"
 		return 0
 	fi
 	$MOUNT -t functionfs mtp "$FFS_DIR" || { say "ERROR: cannot mount functionfs"; cmd_stop >/dev/null; return 1; }
@@ -617,7 +617,7 @@ sleep_holds_usb() {
 	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
 }
 
-# Obeys a change of the USB-SSH option. A still round starts no process: the settings file is
+# Obeys a change of the USB option. A still round starts no process: the settings file is
 # only read again when its time is not the one of the stamp (older counts too: the clock of
 # the console may go back), or when it came or went. The times are compared in whole seconds,
 # so after a change the file is read on the next rounds as well: a second change in the same
@@ -646,9 +646,9 @@ usb_ssh_watch() {
 # after any cable.
 usb_ssh_switch() {
 	if [ "$USB_SSH_WANT" = 1 ]; then
-		event usb OK "usb-ssh: turned on in the settings"
+		event usb OK "usb option: turned on in the settings"
 	else
-		event usb OK "usb-ssh: turned off in the settings (no SSH, no file copy, no MTP)"
+		event usb OK "usb option: turned off in the settings (no SSH, no file copy, no MTP)"
 		ssh_cut
 	fi
 	cmd_stop
@@ -658,7 +658,7 @@ usb_ssh_switch() {
 		rm -f "$USB_FIFO" "$USB_RUN/run.pid"
 		exit 1
 	fi
-	[ "$PC_LAST" = configured ] && pc_left "USB-SSH changed"
+	[ "$PC_LAST" = configured ] && pc_left "USB option changed"
 	USB_IF=$(ncm_ifname)
 	PC_LAST="" USB_ST="" USB_ST_PREV="" UNBOUND_SEEN=0 VBUS_GLITCH=0 USB_FAST=4
 }
@@ -689,7 +689,7 @@ gadget_watch() {
 		UNBOUND_SEEN=0
 		return 0
 	fi
-	# with USB-SSH off there is no umtprd to wait for
+	# with the USB option off there is no umtprd to wait for
 	if [ "$USB_SSH" = 1 ]; then
 		[ -e "$FFS_DIR/ep1" ] || return 0
 		read -r pid 2>/dev/null <"$USB_RUN/umtprd.pid"
