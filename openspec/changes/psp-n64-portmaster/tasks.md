@@ -177,7 +177,7 @@ Seção removida em 2026-12-02 por decisão do usuário (sem marca de experiment
     - os testes do conserto (`lume-input` ou `port-run`);
     - no aparelho, nos dois consoles, os ports de prova sem a seta e um port que use mouse ainda movendo o cursor, conferidos pelo usuário.
 
-- [ ] 3.7 (Achado do usuário em 2026-12-17.) O port 1 de prova (Apotris) aparece com "zoom" nos dois consoles. A tela de título sai cortada nas bordas (a versão e o autor) com o SDL2 e com o SDL3, então não é efeito da `sdl3-runtime`.
+- [x] 3.7 (**fechada em 2026-12-20:** a mesma opção desligada e salva no GA36, boot 442; fechado e reaberto, a tela aparece inteira. Conferida por captura nos dois consoles) (Achado do usuário em 2026-12-17.) O port 1 de prova (Apotris) aparece com "zoom" nos dois consoles. A tela de título sai cortada nas bordas (a versão e o autor) com o SDL2 e com o SDL3, então não é efeito da `sdl3-runtime`.
   - **Hipótese:** o jogo desenha em 240x160 (o tamanho do GBA), escalado 3x = 720x480. Num painel de 640x480 isso corta 40 px de cada lado.
   - **Fazer:**
     - conferir a escala nas opções do próprio port (menu de vídeo do Apotris) e no `Apotris.sh` / arquivos de configuração da pasta dele;
