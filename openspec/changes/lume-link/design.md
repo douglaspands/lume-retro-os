@@ -134,6 +134,8 @@ Pedido do usuário (2026-12-20): testar com os dois consoles no PC, sem ligar um
 - **Defeitos de propósito:** atraso, perda e corte da conexão por opção, para provar a queda e os limites sem tirar cabo. O registro das mensagens da sessão sai no PC.
 - **O que ele não prova:** o papel da porta, a energia, o driver do lado host e o atraso real. O proxy soma dois trechos de USB, então o atraso é maior que o do cabo direto, e a velocidade medida por ele não vale como resultado. As tarefas do grupo 1 e do 9 continuam com o cabo entre os consoles.
 
+- **Projeto à parte (usuário, 2026-12-20):** o proxy mora em `tools/link-proxy/`, com código, testes e instruções próprios, só com a biblioteca padrão do Python e sem importar nada do `lume_tool` (um teste garante). O plano dele é ir para outro repositório e evoluir em paralelo, com vários consoles ao mesmo tempo. Aqui ele é uma dependência por caminho, e o `lume link-proxy` só o chama.
+
 O repasse é genérico, então serve antes de o `lume-link` existir: abre já uma partida com o netplay do RetroArch e o core atual, entre o ARM de 64 bits do R36S e o de 32 bits do GA36.
 
 ### D15. Pedidos do launcher ao `lume-link`

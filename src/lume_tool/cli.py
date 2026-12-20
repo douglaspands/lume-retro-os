@@ -274,9 +274,11 @@ def _parser() -> argparse.ArgumentParser:
 
     discs.add_parser(sub)
 
-    from lume_tool import link_proxy  # lume-link 2.3: `lume link-proxy`
+    from lume_link_proxy import cli as link_proxy  # lume-link 2.3 (tools/link-proxy)
 
-    link_proxy.add_parser(sub)
+    link_proxy.add_arguments(sub.add_parser(
+        "link-proxy", help="development: relay a match between consoles that are all on the PC's "
+                           "USB cables (lume-link)"))
 
     c = sub.add_parser("clean", help="free the space of build leftovers (dry run by default)")
     c.add_argument("--yes", action="store_true", help="remove (without it, only list)")
@@ -468,9 +470,9 @@ def _main(args: argparse.Namespace) -> int:
 
             return main_discs(args)
         if args.command == "link-proxy":
-            from lume_tool.link_proxy import main_link_proxy
+            from lume_link_proxy.cli import run as run_link_proxy
 
-            return main_link_proxy(args)
+            return run_link_proxy(args)
         if args.command == "eject":
             from lume_tool.flash import main_eject
 

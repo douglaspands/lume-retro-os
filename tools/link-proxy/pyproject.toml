@@ -1,0 +1,21 @@
+[project]
+name = "lume-link-proxy"
+version = "0.1.0"
+description = "Relays a multiplayer match between handheld consoles plugged into one PC"
+readme = "README.md"
+requires-python = ">=3.11"  # asyncio.TaskGroup and asyncio.timeout
+dependencies = []
+
+[project.scripts]
+lume-link-proxy = "lume_link_proxy.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.8"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

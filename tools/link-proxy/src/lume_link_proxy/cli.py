@@ -1,0 +1,61 @@
+"""The command: `lume-link-proxy --center r36s` (in the Lume repository also `lume link-proxy`)."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+import time
+
+from lume_link_proxy import lume
+from lume_link_proxy.plan import GB_LINK_PORT, NETPLAY_PORT, DEFAULT_PORTS, Plan, PlanError, make_plan
+from lume_link_proxy.relay import LOSS_PAUSE, Faults, Relay, RelayError
+
+
+def add_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--center", required=True, metavar="CONSOLE",
+                   help="the console that hosts: its model (ga36, r36s) or its cable address")
+    p.add_argument("--port", type=int, action="append", metavar="N",
+                   help=f"a TCP port to relay, repeatable (default {NETPLAY_PORT} for RetroArch's "
+                        f"netplay and {GB_LINK_PORT} for the Game Boy link cable)")
+    p.add_argument("--delay", type=float, default=0, metavar="MS", help="extra delay each way")
+    p.add_argument("--loss", type=float, default=0, metavar="PERCENT",
+                   help=f"share of the data that waits {LOSS_PAUSE * 1000:.0f} ms more, as after a "
+                        "lost packet")
+    p.add_argument("--cut-after", type=float, default=0, metavar="S",
+                   help="cut each connection after S seconds")
+
+
+async def serve(plan: Plan, faults: Faults) -> None:
+    relay = Relay(plan.routes, faults, log=lambda s: print(f"{time.strftime('%H:%M:%S')} {s}", flush=True))
+    await relay.start()
+    for m in plan.members:
+        print(f"member {m} finds the centre {plan.centre} at {m.pc_address}, "
+              f"ports {', '.join(map(str, plan.ports))}")
+    print("through the PC: a speed measured here is not the one of a direct cable. Ctrl+C ends it.",
+          flush=True)
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await relay.close()
+
+
+def run(args: argparse.Namespace) -> int:
+    if args.delay < 0 or args.cut_after < 0 or not 0 <= args.loss <= 100:
+        print("link-proxy: --delay and --cut-after take 0 or more, --loss 0 to 100", file=sys.stderr)
+        return 2
+    try:
+        plan = make_plan(args.center, lume.consoles(), args.port or DEFAULT_PORTS)
+        asyncio.run(serve(plan, Faults(args.delay / 1000, args.loss / 100, args.cut_after)))
+    except (PlanError, RelayError) as e:
+        print(f"link-proxy: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="lume-link-proxy",
+                                description="Relay a match between consoles plugged into this PC")
+    add_arguments(p)
+    return run(p.parse_args(argv))

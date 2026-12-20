@@ -1,0 +1,259 @@
+"""Device test: a link cable match between two consoles on the PC's cables (change lume-link 2.4).
+
+Both consoles stay in the device role; `lume link-proxy` relays the match. The game opens from the
+launcher of each one, with a copy in RAM of the RetroArch frontend script that adds the netplay
+arguments (a bind mount, gone at the end and at any reboot): the centre hosts, the member connects
+to the PC's address on its own cable. Nothing of the build changes.
+
+    uv run python tests/device/link_match.py --game <text in the file name> [--member-game <text>]
+        [--center r36s] [--system gba] [--hold 60] [--cut] [--keep-open] [--shots DIR]
+
+Checks: the two games run; the connection is up on both and through the proxy; data goes both ways
+for --hold seconds; with --cut, the proxy goes away and each game goes on alone. The save of the
+game and RetroArch's settings are copied before and put back after, whatever happens. No game name
+is printed; the captures of --shots show the game: read them, then delete them.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import shlex
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+PORT = 55435
+SCRIPT = "/usr/libexec/lume/frontends/retroarch"
+WORK = "/run/lume-link-test"
+RAM_CFG = "/home/game/.config/retroarch/retroarch.cfg"
+EXTRA = "/run/lume/retroarch-extra.cfg"
+# a match is announced to nobody: RetroArch's defaults tell its public lobby and open the router
+EXTRA_KEYS = ('netplay_public_announce = "false"', 'netplay_nat_traversal = "false"')
+
+
+def netplay_args(center: bool, server: str, name: str) -> str:
+    who = "--host" if center else f"--connect {server}"
+    return f"{who} --port {PORT} --nick {name}"
+
+
+def patched_script(text: str, args: str) -> str:
+    """The frontend script with the arguments after every `--verbose` that starts RetroArch."""
+    out, n = re.subn(r'--verbose "\$@"', lambda _: f'--verbose {args} "$@"', text)
+    if n != 2:
+        raise SystemExit(f"the frontend script changed: {n} places to add the arguments, expected 2")
+    return out
+
+
+def position(paths: list[str], text: str) -> int:
+    """The 1-based place in the grid of the only game whose file name has `text`."""
+    hits = [i for i, p in enumerate(paths, 1) if text.lower() in p.lower()]
+    if len(hits) != 1:
+        raise SystemExit(f"{len(hits)} games match the text given, expected 1")
+    return hits[0]
+
+
+@dataclass
+class Check:
+    results: list[tuple[str, bool]] = field(default_factory=list)
+
+    def __call__(self, what: str, ok: bool, detail: str = "") -> bool:
+        self.results.append((what, ok))
+        print(f"{'PASS' if ok else 'FAIL'} {what}{': ' + detail if detail else ''}", flush=True)
+        return ok
+
+    @property
+    def failed(self) -> int:
+        return sum(not ok for _, ok in self.results)
+
+
+class Console:
+    def __init__(self, host: str, name: str, system: str, text: str):
+        from lume_tool import bench_import
+
+        self.host, self.name, self.system = host, name, system
+        paths = bench_import.read_index(self.sh, system)
+        self.pos = position(paths, text)
+        stem = paths[self.pos - 1].rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        self.save = f"/storage/saves/{system}/{stem}.srm"
+
+    def sh(self, cmd: str) -> str:
+        from lume_tool.dev import run_capture
+
+        return run_capture(self.host, cmd)
+
+    def prepare(self, args: str) -> None:
+        if "scenario game" in self.sh("cat /run/lume/power.state"):
+            raise SystemExit(f"{self.name}: a game is open: nothing was done")
+        script = patched_script(self.sh(f"cat {SCRIPT}"), args)
+        q = shlex.quote(self.save)
+        self.sh(f"mkdir -p {WORK} && rm -rf {WORK}/* && cp {RAM_CFG} {WORK}/retroarch.cfg && "
+                f"{{ [ ! -f {q} ] || cp -p {q} {WORK}/save ; }} && "
+                f"{{ [ ! -f {EXTRA} ] || cp {EXTRA} {WORK}/extra ; }} && sync")
+        lines = "\\n".join(EXTRA_KEYS)
+        self.sh(f"printf '{lines}\\n' >> {EXTRA} && chmod 644 {EXTRA}")
+        r = subprocess.run(self._ssh(f"cat > {WORK}/frontend && chmod 755 {WORK} {WORK}/frontend && "
+                                     f"mount --bind {WORK}/frontend {SCRIPT}"),
+                           input=script.encode(), capture_output=True)
+        if r.returncode:
+            raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
+
+    def _ssh(self, cmd: str) -> list[str]:
+        from lume_tool.dev import ssh_argv
+
+        return ssh_argv(self.host, cmd)
+
+    def open(self) -> bool:
+        toml = Path("cache/tmp") / f"link-open-{self.name.lower()}.toml"
+        toml.write_text(f'description = "Open one game (by position)."\nconsoles = ["{self.name.lower()}"]\n\n'
+                        '[[step]]\nname = "home"\ntype = "home"\n\n[[step]]\nname = "open"\n'
+                        f'type = "open_game"\nsystem = "{self.system}"\nposition = {self.pos}\n')
+        return self._run(toml)
+
+    def close(self) -> bool:
+        toml = Path("cache/tmp") / f"link-close-{self.name.lower()}.toml"
+        toml.write_text(f'description = "Close the game."\nconsoles = ["{self.name.lower()}"]\n\n'
+                        '[[step]]\nname = "close"\ntype = "close_game"\n')
+        return self._run(toml)
+
+    def _run(self, toml: Path) -> bool:
+        return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "run", "--console",
+                               self.name.lower(), str(toml)], capture_output=True).returncode == 0
+
+    def running(self) -> bool:
+        return bool(self.sh("pidof retroarch || true").strip())
+
+    def linked(self) -> bool:
+        return bool(self.sh(f"netstat -tn 2>/dev/null | grep ':{PORT} ' | grep ESTABLISHED || true").strip())
+
+    def netplay_log(self) -> list[str]:
+        return self.sh("tail -n 400 /var/log/frontend.log | grep '\\[Netplay\\]' | tail -n 12 || true").splitlines()
+
+    def speed(self) -> str:
+        """The last `fps` and `fps_nominal` of the metrics."""
+        head, last = self.sh("head -n 1 /run/lume/logs/metrics.header; tail -n 1 /run/lume/logs/metrics.pending").splitlines()[:2]
+        row = dict(zip(head.split(","), last.split(",")))
+        return f"{row.get('fps') or '?'} of {row.get('fps_nominal') or '?'} fps"
+
+    def record(self) -> bool:
+        return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "record"],
+                              capture_output=True).returncode == 0
+
+    def keep(self, folder: Path) -> None:
+        """The recording and the save of before and after, on the PC."""
+        folder.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "record", "--stop"],
+                           capture_output=True, text=True)
+        print(f"  {self.name}: {(r.stdout + r.stderr).strip().splitlines()[-1:]}")
+        for what, path in (("before", f"{WORK}/save"), ("after", self.save)):
+            data = subprocess.run(self._ssh(f"cat {shlex.quote(path)} 2>/dev/null"), capture_output=True).stdout
+            if data:
+                (folder / f"{self.name.lower()}-{what}.srm").write_bytes(data)
+
+    def restore(self) -> None:
+        q = shlex.quote(self.save)
+        self.sh(f"grep -q ' {SCRIPT} ' /proc/mounts && umount {SCRIPT} ; "
+                f"if [ -f {WORK}/extra ] ; then cp {WORK}/extra {EXTRA} ; else rm -f {EXTRA} ; fi ; "
+                f"if [ -f {WORK}/save ] ; then cp -p {WORK}/save {q} ; else rm -f {q} ; fi ; "
+                f"[ ! -f {WORK}/retroarch.cfg ] || {{ cp {WORK}/retroarch.cfg {RAM_CFG} && chown game:game {RAM_CFG} ; }} ; "
+                f"rm -rf {WORK} ; sync")
+
+
+def wait(what, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if what():
+            return True
+        time.sleep(1)
+    return what()
+
+
+def main(argv: list[str] | None = None) -> int:
+    from lume_tool.dev import cmd_shot
+    from lume_link_proxy import lume, make_plan
+
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--game", required=True, help="text in the file name of the centre's game")
+    ap.add_argument("--member-game", help="the same for the member (default: --game)")
+    ap.add_argument("--center", default="r36s")
+    ap.add_argument("--system", default="gba")
+    ap.add_argument("--hold", type=float, default=60)
+    ap.add_argument("--cut", action="store_true", help="end the proxy and see each game go on")
+    ap.add_argument("--keep-open", action="store_true", help="leave the match to a person: Ctrl+C ends it")
+    ap.add_argument("--shots", type=Path)
+    ap.add_argument("--record", type=Path, metavar="DIR",
+                    help="with --keep-open: the buttons of both consoles, for `lume dev play`, and "
+                         "each save as the match left it, before the old one comes back")
+    args = ap.parse_args(argv)
+
+    plan = make_plan(args.center, lume.consoles(), [PORT])
+    if len(plan.members) != 1:
+        raise SystemExit("this test takes two consoles")
+    center = Console(plan.centre.address, plan.centre.model.upper(), args.system, args.game)
+    member = Console(plan.members[0].address, plan.members[0].model.upper(), args.system,
+                     args.member_game or args.game)
+    check, both = Check(), (center, member)
+    proxy = subprocess.Popen(["uv", "run", "lume", "link-proxy", "--center", center.host, "--port", str(PORT)],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    prepared = []
+    try:
+        for c, a in ((center, netplay_args(True, "", center.name)),
+                     (member, netplay_args(False, plan.members[0].pc_address, member.name))):
+            prepared.append(c)
+            c.prepare(a)
+        check("the centre opens the game", center.open())
+        check("the centre listens", wait(lambda: f":{PORT} " in center.sh(f"netstat -tln | grep ':{PORT} ' || true"), 20))
+        check("the member opens the game", member.open())
+        check("connected on both", wait(lambda: all(c.linked() for c in both), 20))
+        began = time.monotonic()
+        while time.monotonic() - began < args.hold:
+            time.sleep(min(10, args.hold))
+            if not all(c.linked() and c.running() for c in both):
+                break
+        held = time.monotonic() - began
+        check(f"still connected after {held:.0f} s", all(c.linked() and c.running() for c in both))
+        for c in both:
+            print(f"  {c.name}: {c.speed()}")
+            print("\n".join("    " + s for s in c.netplay_log()))
+            if args.shots:
+                cmd_shot(c.host, args.shots / f"{c.name.lower()}.png")
+        if args.keep_open:
+            if args.record:
+                for c in both:
+                    check(f"{c.name}: recording the buttons", c.record())
+            print("the match is open: play; closing the game on one console ends the test", flush=True)
+            while all(c.running() for c in both):
+                time.sleep(5)
+                if not all(c.linked() for c in both):
+                    print("  the link went away", flush=True)
+                    break
+            print("\n".join(f"    {c.name} {s}" for c in both for s in c.netplay_log()[-4:]))
+        if args.cut:
+            proxy.terminate()
+            check("both see the cut", wait(lambda: not any(c.linked() for c in both), 20))
+            time.sleep(5)
+            check("each game goes on alone", all(c.running() for c in both))
+    except KeyboardInterrupt:
+        print()
+    finally:
+        for c in prepared:
+            if c.running():
+                check(f"{c.name}: the game closes", c.close())
+                wait(lambda c=c: not c.running(), 10)
+            if args.record:
+                c.keep(args.record)
+            c.restore()
+            print(f"  {c.name}: save and settings put back")
+        proxy.terminate()
+        out = proxy.communicate(timeout=10)[0]
+        print("\n".join("  proxy: " + s for s in out.splitlines()))
+    traffic = [(int(a), int(b)) for a, b in re.findall(r"(\d+) bytes to the centre, (\d+) back", out)]
+    if not args.cut:
+        check("data went both ways", any(a > 0 and b > 0 for a, b in traffic), str(traffic))
+    print(f"{len(check.results) - check.failed} passed, {check.failed} failed")
+    return 1 if check.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

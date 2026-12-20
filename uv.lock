@@ -21,9 +21,22 @@ wheels = [
 ]
 
 [[package]]
+name = "lume-link-proxy"
+version = "0.1.0"
+source = { editable = "tools/link-proxy" }
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
+
+[[package]]
 name = "lume-tool"
 version = "0.1.0"
 source = { editable = "." }
+dependencies = [
+    { name = "lume-link-proxy" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -31,6 +44,7 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "lume-link-proxy", editable = "tools/link-proxy" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]

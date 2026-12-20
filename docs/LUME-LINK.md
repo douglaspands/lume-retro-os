@@ -89,7 +89,15 @@ Um arquivo de outra versão, cortado ou sem o que a fase garante é lido como se
 
 ## Proxy no PC (`lume link-proxy`)
 
-Liga dois ou mais consoles através do PC, sem cabo entre eles. Serve só para desenvolvimento.
+Liga dois ou mais consoles através do PC, sem cabo entre eles. Serve só para desenvolvimento. É um projeto à parte, em `tools/link-proxy/` (ver o `README.md` dele), e vai para outro repositório no futuro.
+
+**Teste automático de uma partida** (abre o jogo nos dois, confere a ligação e devolve saves e configuração):
+
+```
+uv run python tests/device/link_match.py --game <texto do nome do arquivo> --cut
+```
+
+Com `--keep-open --record <pasta>`, ele deixa a partida para uma pessoa e guarda os botões dos dois consoles e os saves de antes e depois.
 
 ```
  R36S (.1) --cabo-- (.2) PC (.2) --cabo-- (.1) GA36
