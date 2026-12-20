@@ -57,15 +57,19 @@ Na grade, X MUST abrir a busca como num launcher de TV: a barra de busca no luga
 - **THEN** só aparecem os jogos cujo nome contém as duas palavras, sem diferença de maiúsculas ou acentos
 
 ### Requirement: Menu do jogo
-A num jogo MUST abrir o menu do jogo com: Iniciar jogo, Save states, Configurações e Favoritos. Configurações MUST abrir Emulador, Aspecto e Shader do jogo; Aspecto e Shader MUST aparecer só quando o emulador efetivo é um core do RetroArch. B nas Configurações MUST voltar ao menu do jogo.
+A num jogo MUST abrir o menu do jogo com: Iniciar jogo, Save states, Configurações e Favoritos. Configurações MUST abrir Emulador, Aspecto, Shader, Overclock e Desempenho do jogo; Aspecto e Shader MUST aparecer só quando o emulador efetivo é um core do RetroArch; Overclock e Desempenho MUST aparecer com qualquer emulador, com Padrão, Ligado e Desligado, o Overclock só quando o console publica pontos de overclock. B nas Configurações MUST voltar ao menu do jogo.
 
 #### Scenario: Emulador standalone
 - **WHEN** o emulador efetivo de um jogo não é um core do RetroArch
-- **THEN** as Configurações do jogo não mostram Aspecto nem Shader
+- **THEN** as Configurações do jogo não mostram Aspecto nem Shader, e mostram Overclock e Desempenho
 
 #### Scenario: Core fora do menu principal
 - **WHEN** o usuário abre o menu de um jogo
 - **THEN** vê Iniciar jogo, Save states, Configurações e Favoritos, e o Emulador só aparece dentro de Configurações
+
+#### Scenario: Overclock do jogo
+- **WHEN** o usuário troca a linha Overclock nas Configurações de um jogo
+- **THEN** a escolha vale a partir da próxima abertura daquele jogo, sem confirmação e sem reiniciar o console
 
 ### Requirement: Iniciar de um save state
 "Save states" MUST listar só os slots do core efetivo do jogo, com a imagem do slot em foco quando o RetroArch a salvou junto do estado. Quando o jogo tem save states só de outro core, a linha MUST ficar indisponível e dizer quantos estão em outro core. Escolher um slot MUST abrir o jogo já nesse estado.

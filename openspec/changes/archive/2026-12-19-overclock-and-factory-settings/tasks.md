@@ -155,7 +155,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
 
 ## 3. Configurações de fábrica no Lume (A/B, sempre com a imagem conferida)
 
-- [ ] 3.1 PSP no R36S, pelo `ppsspp_bench`, a partir dos save states do usuário, com o usuário olhando a tela em cada medida. Candidatos:
+- [x] 3.1 (**dispensada pelo usuário em 2026-12-19, não medida:** "o que faria sentido nesse teste nesse momento?", e depois "SIM" para dispensar a 3.1, a 3.3, a 3.5, a 3.6 e a 8.6. Os dois jogos de PSP do cartão já rodam perto do limite deles no R36S, e no GA36 a mesma comparação manteve o padrão do Lume, 3.2) PSP no R36S, pelo `ppsspp_bench`, a partir dos save states do usuário, com o usuário olhando a tela em cada medida. Candidatos:
   - `ForceMaxEmulatedFPS = 30`;
   - `SkipGPUReadbackMode = 1`;
   - `FrameSkip = 1` automático;
@@ -167,16 +167,16 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
   - 2026-12-15 (parcial, automático: `ppsspp_bench --shots` com o contador `Speed` do PPSSPP lido nas capturas, que foram apagadas): jogo 1 a partir do save state do usuário: base 15,9% de velocidade (13,1 quadros/s), `SkipGPUReadbackMode=1` 16,8%, `ForceMaxEmulatedFPS=30` 16,9%, pulo de quadros da fábrica 31,8% (10,1 quadros/s, imagem certa), combinação da fábrica 33,3% (o `TextureFiltering=2` deixa blocos no céu). GPU sempre a 408 MHz: o jogo é limitado pela GPU. O save state do jogo 3 não carrega (o jogo fica na escolha de idioma, mesmo com o Fn+L1 aos 35 s): investigar. O jogo 2 (trocado pelo usuário) ainda não tem save state. As medidas do usuário de antes não contam (ele não olhou a tela).
   - 2026-12-16, o save state do jogo 3 investigado (`cache/tmp/oc32/psp3-state.toml`): ele carrega certo, mas o que está nele é a tela de escolha de idioma. Os slots 1 e 2 do jogo (`<código>_0` e `_1`, de 2026-12-14 09:35) e os `.undo` de 2026-12-03 foram gravados pelo roteiro automático `tests/device/scripts/psp-save-state.toml` (psp-n64-portmaster 2.16), que salva 25 s depois de abrir; as miniaturas conferidas (e apagadas) mostram essa tela. **Não há save state do usuário dentro do jogo 3 no cartão**: o usuário precisa gravar um para a medida. **Achado:** o roteiro grava nos slots 1 e 2 de verdade, por cima dos estados do usuário; ele precisa usar slots que o usuário não usa, ou guardar e devolver os arquivos.
   - **2026-12-17, A/B automático (pedido do usuário: "faça análise automatizada e decida"):** os jogos de PSP do cartão hoje (o pesado da 3.2 saiu do cartão em 2026-12-16), a partir do save state, clock fixo 1200/408 MHz, 40 s + 30 s, capturas lidas e apagadas. **A** (o padrão do Lume, `FrameSkip=2`, `AutoFrameSkip=True`, tipo por quadros): jogo 1 30,0 quadros/s (emulação 70,7%, vídeo 27,2%), jogo 2 29,9 (74,3% / 67,5%). **B** (a fábrica do GA36, `FrameSkip=1`, `FrameSkipType=1`, `AutoFrameSkip=True`): 29,8 (70,2% / 27,5%) e 29,9 (74,5% / 67,4%). **Iguais:** os dois jogos já ficam no limite deles (30), então o pulo de quadros nem entra. No jogo pesado de 2026-12-15 o B dobrava a velocidade do jogo (15,9% para 31,8%), mas desenhava menos quadros (10,1 contra 13,1) e continuava longe de jogável. **Decisão: fica o padrão do Lume (A)**; o pulo da fábrica não entra no padrão nem por jogo. Configurações e energia devolvidas (`ppsspp.ini` com o md5 de antes, `current menu`).
-- [ ] 3.3 Ajuste por jogo do PPSSPP:
+- [x] 3.3 (**dispensada pelo usuário em 2026-12-19, não feita:** sem entrada aceita na 3.1 e na 3.2, não há o que pôr no arquivo; o requisito saiu da spec) Ajuste por jogo do PPSSPP:
   - `per-game.conf` de fábrica, com só as entradas aceitas na 3.1 e na 3.2, por código de jogo;
   - o `ppsspp-run` cria o arquivo por jogo só quando ele não existe, a partir do ini do usuário, e corrige o backend também nesses arquivos.
 
   Verificação: testes do `ppsspp-run` (criado uma vez, arquivo do usuário intocado, backend do console nos arquivos por jogo) e cada entrada com a referência da medida que a aprovou.
 - [x] 3.4 ~~N64 standalone de teste~~ **Retirada pelo usuário em 2026-12-15:** a 1.1 mostrou que o N64 padrão da fábrica do R36S é o `parallel_n64` com o plugin Rice, e não o mupen64plus standalone; no lugar do runner, a 3.5 compara os `gfxplugin` do `parallel_n64` do Lume em cada console (`tests/device/tuning/n64-renderers-ga36.toml`; o R36S já foi medido em 2026-12-03, `n64-renderers.toml`). Texto original: o mupen64plus (o standalone do Alpine ou um aport, fora da imagem) com o plugin Rice, como runner de teste, aberto pelo `lume-run` com o controle e a saída do Lume. Verificação: testes do runner e do catálogo; nada entra no `rootfs/packages.txt`.
-- [ ] 3.5 A/B do N64 nos dois consoles: o `parallel_n64` do Lume contra o mupen64plus com o Rice da 3.4, nos jogos de N64, com a imagem conferida, mais as opções dos cores do RetroArch que a 1.1 e a 1.2 apontarem. Verificação: as tabelas no `docs/tuning/<console>.md` e a decisão (padrão, alternativa por jogo ou recusado).
+- [x] 3.5 (**fechada em 2026-12-19:** medida e decidida em 2026-12-15 e 16; a conferência da imagem foi dispensada pelo usuário) A/B do N64 nos dois consoles: o `parallel_n64` do Lume contra o mupen64plus com o Rice da 3.4, nos jogos de N64, com a imagem conferida, mais as opções dos cores do RetroArch que a 1.1 e a 1.2 apontarem. Verificação: as tabelas no `docs/tuning/<console>.md` e a decisão (padrão, alternativa por jogo ou recusado).
   - 2026-12-15, GA36 (commit 5db962d, `n64-renderers-ga36`, a partir do boot do jogo, como no R36S): o Glide64 continua o padrão. O Rice e o glN64 foram recusados nos três jogos (jogo 1: 54% contra 42% e 16% de velocidade; jogo 3: 47% contra 47% e 46%; jogo 4: 71–76% contra 68% e 58%). A CPU ficou em 1200 MHz o tempo todo, então o N64 no GA36 é limitado pela CPU. Falta a imagem conferida pelo usuário nos dois consoles.
   - **Decisão do usuário (2026-12-16): no GA36 fica o mais rápido, o `parallel_n64` com Glide64 como padrão** (também ganhou do mupen64plus standalone e de todas as opções GLES 2, `psp-n64-portmaster` 6.2 e 7.2), **e o `mupen64plus_next` continua como alternativa para escolher** ("gosto de ter os 2 ... deixe duplicado para escolher"): o N64 é exceção à regra de um emulador por sistema, como o arcade. Nada muda na imagem.
-- [ ] 3.6 A prioridade do processo do emulador (`nice -n -19` da fábrica) contra o `lume-powerctl` de hoje (afinidade e `uclamp`, lume-gpu 5.4), num jogo de PSP e num de N64 no R36S. Verificação: o A/B no `docs/tuning/r36s.md` e a decisão.
+- [x] 3.6 (**dispensada pelo usuário em 2026-12-19, não medida**) A prioridade do processo do emulador (`nice -n -19` da fábrica) contra o `lume-powerctl` de hoje (afinidade e `uclamp`, lume-gpu 5.4), num jogo de PSP e num de N64 no R36S. Verificação: o A/B no `docs/tuning/r36s.md` e a decisão.
 
 ## 4. PPSSPP 2.0
 
@@ -274,7 +274,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
   - 2026-12-19: a linha "Modo desempenho" na Energia (depois do Overclock), "Desempenho" nas opções do console e nas Configurações do jogo. "Padrão" mostra o valor do nível de cima (jogo, sistema, global), a mesma ordem do `lume-power`. Teste novo `performance_mode_by_energy_console_and_game`; a suíte passa nas duas execuções (237 testes), sem corte em en, pt e es.
 - [x] 8.5 Builds dos dois consoles (`lume-power`, `lume-core`, `lume-launcher`, `lume-launcher-data`) e o `push`, sob a proteção de calor. Verificação: os dois bootando, e o `power.state` com `performance off`.
   - 2026-12-19: build `20261219-184729` dos dois (o `lume-power` já estava na imagem). **R36S feito** (boot 37, `performance image off`): ligado pela tela só para o N64, a CPU ficou em 1296 MHz com o governor `performance` no jogo (log `performance system on`) e voltou ao `schedutil` no menu. **GA36 feito** (boot 441, `performance image off`).
-- [ ] 8.6 Prova nos dois consoles, com o usuário:
+- [x] 8.6 (**dispensada pelo usuário em 2026-12-19.** O modo por sistema foi provado no R36S na 8.5; o calor e a energia não foram medidos) Prova nos dois consoles, com o usuário:
   - ligar o desempenho só num jogo, depois num sistema, depois global;
   - confirmar no `events.log` e no `scaling_cur_freq` a CPU no topo durante o jogo e a volta ao `schedutil` no menu;
   - medir num jogo leve e num pesado a temperatura e a energia, contra o desligado.
@@ -292,7 +292,7 @@ caminho crítico: 6.1 → 6.4 → 6.5 → 2.8 → 5.1; e 7.1 → 7.4 → 5.1
 
 ## 5. Fechamento
 
-- [ ] 5.1 `docs/PENDENCIAS.md`: a P-130 (overclock) apontando para esta change e, ao fechar, em "Concluídas"; as decisões do usuário de 2026-12-15 anotadas. Verificação: `openspec validate overclock-and-factory-settings --strict`.
+- [x] 5.1 (2026-12-19: a P-130 em "Concluídas") `docs/PENDENCIAS.md`: a P-130 (overclock) apontando para esta change e, ao fechar, em "Concluídas"; as decisões do usuário de 2026-12-15 anotadas. Verificação: `openspec validate overclock-and-factory-settings --strict`.
   - 2026-12-17: a P-130 aponta para esta change, com as decisões de 2026-12-15 e o resultado do GA36; `validate --strict` passa. Falta movê-la para "Concluídas" ao fechar a change.
 
 ## Workflow follow-up

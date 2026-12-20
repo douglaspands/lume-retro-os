@@ -37,10 +37,3 @@ As configurações dos emuladores da fábrica de cada console, lidas das imagens
 #### Scenario: Opção que apaga a imagem
 - **WHEN** uma opção da fábrica sobe o fps, mas o jogo fica com a imagem preta ou faltando partes
 - **THEN** ela é recusada, e o relatório diz que foi recusada pela imagem
-
-### Requirement: Ajuste por jogo de um emulador standalone
-Um ajuste aceito só para alguns jogos MUST poder entrar pelo arquivo por jogo do próprio emulador, identificado pelo código do jogo e nunca pelo nome. O arquivo MUST ser criado só quando não existe, a partir da configuração atual do usuário, e MUST NOT mudar depois de criado.
-
-#### Scenario: Arquivo por jogo do usuário
-- **WHEN** o usuário já tem um arquivo por jogo para um código da lista de fábrica
-- **THEN** o arquivo dele fica como está, e o ajuste de fábrica não é aplicado a esse jogo
