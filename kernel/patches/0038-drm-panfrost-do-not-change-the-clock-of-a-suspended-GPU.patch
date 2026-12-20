@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Panhota <douglaspands@gmail.com>
+Date: Sun, 20 Dec 2026 16:20:00 -0300
+Subject: [PATCH] drm/panfrost: do not change the clock of a suspended GPU
+
+A new devfreq limit (max_freq or min_freq in sysfs, or a cooling device)
+calls the target callback at once, even while the GPU is runtime
+suspended and its power domain is off. On the R36S (RK3326) the domain
+then never acknowledges leaving idle at the next resume, and the first
+register access takes the kernel down:
+
+  rockchip-pm-domain: failed to get ack on domain 'gpu', val=0x43644364
+  SError Interrupt on CPU1, code 0x00000000bf000000 -- SError
+  pc : panfrost_gpu_soft_reset+0xf8/0x180
+  lr : panfrost_device_runtime_resume+0x88/0x120
+
+Measured on the console: 36 of 36 resumes failed after a change of rate
+made while suspended, and none of 2758 with the same changes made while
+the GPU was active, between the same two rates (200 and 480 MHz).
+
+Keep the rate asked for while suspended and set it at the next resume,
+after the reset. The flag and the rate are protected by devfreq->lock,
+which the devfreq core holds around the target callback.
+
+diff --git a/drivers/gpu/drm/panfrost/panfrost_devfreq.c b/drivers/gpu/drm/panfrost/panfrost_devfreq.c
+index 0fe81d2..8fd370f 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_devfreq.c
++++ b/drivers/gpu/drm/panfrost/panfrost_devfreq.c
+@@ -40,6 +40,16 @@ static int panfrost_devfreq_target(struct device *dev, unsigned long *freq,
+ 		return PTR_ERR(opp);
+ 	dev_pm_opp_put(opp);
+
++	/*
++	 * A new limit (sysfs, cooling device) sets a rate even while the
++	 * device is suspended. With the power domain off the clock must not
++	 * change: keep the rate for panfrost_devfreq_resume().
++	 */
++	if (pfdev->pfdevfreq.suspended) {
++		pfdev->pfdevfreq.deferred_rate = *freq;
++		return 0;
++	}
++
+ 	err = dev_pm_opp_set_rate(dev, *freq);
+ 	if (!err)
+ 		pfdev->pfdevfreq.current_frequency = *freq;
+@@ -236,10 +246,23 @@ void panfrost_devfreq_fini(struct panfrost_device *pfdev)
+ void panfrost_devfreq_resume(struct panfrost_device *pfdev)
+ {
+ 	struct panfrost_devfreq *pfdevfreq = &pfdev->pfdevfreq;
++	unsigned long rate;
+
+ 	if (!pfdevfreq->devfreq)
+ 		return;
+
++	mutex_lock(&pfdevfreq->devfreq->lock);
++	pfdevfreq->suspended = false;
++	rate = pfdevfreq->deferred_rate;
++	pfdevfreq->deferred_rate = 0;
++	if (rate) {
++		if (dev_pm_opp_set_rate(pfdev->base.dev, rate))
++			dev_warn(pfdev->base.dev, "failed to set the deferred rate %lu\n", rate);
++		else
++			pfdevfreq->current_frequency = rate;
++	}
++	mutex_unlock(&pfdevfreq->devfreq->lock);
++
+ 	panfrost_devfreq_reset(pfdevfreq);
+
+ 	devfreq_resume_device(pfdevfreq->devfreq);
+@@ -253,6 +276,10 @@ void panfrost_devfreq_suspend(struct panfrost_device *pfdev)
+ 		return;
+
+ 	devfreq_suspend_device(pfdevfreq->devfreq);
++
++	mutex_lock(&pfdevfreq->devfreq->lock);
++	pfdevfreq->suspended = true;
++	mutex_unlock(&pfdevfreq->devfreq->lock);
+ }
+
+ void panfrost_devfreq_record_busy(struct panfrost_devfreq *pfdevfreq)
+diff --git a/drivers/gpu/drm/panfrost/panfrost_devfreq.h b/drivers/gpu/drm/panfrost/panfrost_devfreq.h
+index 48dbe18..97738ca 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_devfreq.h
++++ b/drivers/gpu/drm/panfrost/panfrost_devfreq.h
+@@ -22,6 +22,10 @@ struct panfrost_devfreq {
+ 	unsigned long current_frequency;
+ 	unsigned long fast_rate;
+
++	/* Protected by devfreq->lock, which is held around the target callback */
++	bool suspended;
++	unsigned long deferred_rate;
++
+ 	ktime_t busy_time;
+ 	ktime_t idle_time;
+ 	ktime_t time_last_update;
