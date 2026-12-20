@@ -1,0 +1,59 @@
+description = "Opens a PSP, an N64 and a PlayStation game and checks in events.log that only the first two run with the overclock of their system (overclock-and-factory-settings 9.3; no game is named; a card with its own overclock lines for these games or systems fails it)."
+consoles = ["ga36", "r36s"]
+
+[[step]]
+name = "go to the home"
+type = "home"
+
+[[step]]
+name = "open a psp game"
+type = "open_game"
+system = "psp"
+position = 2
+
+[[step]]
+name = "psp: overclock of the system"
+type = "sh"
+command = '''sleep 8; cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep "profile: game -> " | tail -n 1 | grep -q "(overclock system on)"'''
+
+[[step]]
+name = "close the psp game"
+type = "close_game"
+
+[[step]]
+name = "go home after the psp"
+type = "home"
+
+[[step]]
+name = "open an n64 game"
+type = "open_game"
+system = "n64"
+position = 1
+
+[[step]]
+name = "n64: overclock of the system"
+type = "sh"
+command = '''sleep 8; cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep "profile: game -> " | tail -n 1 | grep -q "(overclock system on)"'''
+
+[[step]]
+name = "close the n64 game"
+type = "close_game"
+
+[[step]]
+name = "go home after the n64"
+type = "home"
+
+[[step]]
+name = "open a playstation game"
+type = "open_game"
+system = "psx"
+position = 1
+
+[[step]]
+name = "playstation: no overclock"
+type = "sh"
+command = '''sleep 8; cat /storage/logs/events.log /run/lume/logs/events.pending 2>/dev/null | grep "profile: game -> " | tail -n 1 | grep -q "(overclock global off)"'''
+
+[[step]]
+name = "close the playstation game"
+type = "close_game"
