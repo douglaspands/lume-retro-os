@@ -99,7 +99,7 @@ As portas da sessão e da partida escutam só no endereço da ligação e só en
 
 ### D13. Opção USB-SSH
 
-Pedido do usuário (2026-12-20): um interruptor nas Configurações para o acesso pelo cabo; desligado, o cabo serve só para jogar entre consoles.
+Pedido do usuário (2026-12-20): um interruptor nas Configurações para o acesso pelo cabo; desligado, o cabo serve só para jogar entre consoles. Confirmado por ele no mesmo dia: desligado, o PC perde também os arquivos, e a opção vem ligada de fábrica. Os dois consoles de teste ficam com ela ligada durante o desenvolvimento.
 
 - **O que desliga:** o servidor SSH (e com ele `scp`, `sftp` e `rsync`) **e o MTP**, porque o pedido é que o cabo só sirva para a partida. A rede NCM e o endereço continuam, porque a ligação entre consoles passa por eles; sem serviço nenhum, um PC recebe um endereço e nada mais.
 - **Onde fica:** chave `usb_ssh` no `settings.toml` do cartão, lida pelo `usb-gadget`, como a `ssh_wifi`. Sem a chave, vale ligado.

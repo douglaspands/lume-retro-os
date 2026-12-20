@@ -274,6 +274,10 @@ def _parser() -> argparse.ArgumentParser:
 
     discs.add_parser(sub)
 
+    from lume_tool import link_proxy  # lume-link 2.3: `lume link-proxy`
+
+    link_proxy.add_parser(sub)
+
     c = sub.add_parser("clean", help="free the space of build leftovers (dry run by default)")
     c.add_argument("--yes", action="store_true", help="remove (without it, only list)")
     c.add_argument("--keep", type=int, default=3, metavar="N",
@@ -463,6 +467,10 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.discs import main_discs
 
             return main_discs(args)
+        if args.command == "link-proxy":
+            from lume_tool.link_proxy import main_link_proxy
+
+            return main_link_proxy(args)
         if args.command == "eject":
             from lume_tool.flash import main_eject
 
