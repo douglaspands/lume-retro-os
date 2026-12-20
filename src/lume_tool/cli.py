@@ -102,6 +102,9 @@ def _parser() -> argparse.ArgumentParser:
     u.add_argument("--console", choices=("ga36", "r36s"),
                    help="refuse, before sending anything, when the console on the cable is "
                         "the other one")
+    u.add_argument("--own-only", action="store_true",
+                   help="send only the files of the console on the cable: the other console's "
+                        "set on its card is left as it is (for a BOOT without room for both)")
     u.add_argument("--dry-run", action="store_true",
                    help="only list what would change: the packages of each slot set, the "
                         "files to send with their sizes and what would be deleted")
@@ -423,7 +426,7 @@ def _main(args: argparse.Namespace) -> int:
             from lume_tool.push import main_push
 
             return main_push(args.build, args.yes, wait=not args.no_wait, console=args.console,
-                             dry_run=args.dry_run, host=args.host)
+                             dry_run=args.dry_run, host=args.host, own_only=args.own_only)
         if args.command == "dev":
             from lume_tool.dev import main_dev
 

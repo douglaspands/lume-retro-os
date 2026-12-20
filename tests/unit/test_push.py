@@ -1160,6 +1160,24 @@ def test_normal_push_of_a_changed_slot_cleans_the_set_before_the_previous(builds
         "mv SLOTS.new SLOTS && sync" in c.cmds
 
 
+def test_own_only_sends_one_console_and_leaves_the_other_set_whole(tmp_path, monkeypatch):
+    # one card per console since 2026-12-18: BOOT may have no room for the new slots of both
+    builds = archive_builds(tmp_path, monkeypatch, {
+        B: slot_boot(B), C: slot_boot(C, ga=contents("ga36", lume="ga36 lume C"),
+                                      r=contents("r36s", lume="r36s lume C"))})
+    first, _ = pushed_to_old_card(builds)
+    c = rebooted(first)
+    other = {p: d for p, d in c.boot.items() if p.startswith("r36s/") and p.count("/") == 2
+             or p == "r36s/SLOTS"}
+    rc, out = slot_push(c, C, wait=True, own_only=True)
+    assert rc == 0 and out[-1].startswith(f"ok: boot 44 completed with build {C}")
+    assert sent_files(c) == {slot_file_of(builds[C], "ga36", "lume"), "ga36/SLOTS", "VERSION"}
+    assert c.boot["ga36/SLOTS"] == builds[C]["ga36/SLOTS"]
+    # the R36S set is the one of before, complete: the card still boots there
+    assert {p: c.boot[p] for p in other} == other and "r36s/SLOTS.old" not in c.boot
+    assert c.mounted("r36s")[0] == "r36s/SLOTS"
+
+
 def card_after_two_pushes(builds):
     first, _ = pushed_to_old_card(builds)
     second = rebooted(first)

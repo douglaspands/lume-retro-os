@@ -604,6 +604,14 @@ def plan_files(boot_list: list[tuple[str, str]], console: Console,
     return files + version if files or other_change else []
 
 
+def own_files(boot_list: list[tuple[str, str]], board: str) -> list[tuple[str, str]]:
+    """The BOOT files without the folder of the other console (`--own-only`): since 2026-12-18
+    each console has its own card, so the other one's set is dead weight there. What the card
+    has of it stays untouched, a whole older set that still boots."""
+    return [(p, d) for p, d in boot_list
+            if p.split("/")[0] == board or p.split("/")[0] not in CONSOLES]
+
+
 def object_sources(build_dir: Path, files: list[tuple[str, str]], extractor,
                    out=print) -> dict[str, Path]:
     """BOOT path -> local file of each of `files`: its object (D10), or, for a build
@@ -932,7 +940,8 @@ def verify_boot(remote, build: str, old_boot_n: str | None, sleep=time.sleep,
 def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
          extractor=extract_boot, out=print, wait: bool = True, sleep=time.sleep,
          now=time.monotonic, checks: list[AfterBootCheck] | None = None,
-         console_wanted: str | None = None, dry_run: bool = False) -> int:
+         console_wanted: str | None = None, dry_run: bool = False,
+         own_only: bool = False) -> int:
     build_dir = (images_dir(IMAGES["console"]) / build).resolve()
     list_path = build_dir / image.BOOT_LIST
     if not list_path.exists():
@@ -950,6 +959,12 @@ def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
     if refusal := console_refusal(console_name(console.board), console_wanted):
         raise PushError(f"{refusal}: nothing was sent")
     out(f"push:    build {build_dir.name}")
+    if own_only:
+        if console.board not in CONSOLES:
+            raise PushError(f"--own-only: {console.board} has no folder of its own on BOOT")
+        boot_list = own_files(boot_list, console.board)
+        out(f"own:     only the files of the {console.board}; the other console's set on this "
+            "card stays as it is")
     if warning := lost_clusters_warning(console):
         out(warning)                    # only a warning: the push goes on (D3)
     if console.battery is not None and console.battery < MIN_BATTERY:
@@ -1132,12 +1147,13 @@ def push(build: str = "latest", remote: Remote | None = None, yes: bool = False,
 
 
 def main_push(build: str, yes: bool, wait: bool = True, console: str | None = None,
-              dry_run: bool = False, host: str | None = None) -> int:
+              dry_run: bool = False, host: str | None = None, own_only: bool = False) -> int:
     try:
         remote = Remote(host or cable_host(console))
         if host is None:
             remote.follow_console = console or identify_at(remote.host) or None
-        return push(build, remote, yes, wait=wait, console_wanted=console, dry_run=dry_run)
+        return push(build, remote, yes, wait=wait, console_wanted=console, dry_run=dry_run,
+                    own_only=own_only)
     except PushError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
