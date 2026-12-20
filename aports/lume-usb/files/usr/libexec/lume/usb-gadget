@@ -21,6 +21,11 @@
 # network (D4): dropbear, root with no password, no forwarding, listening on the console's
 # address only. Both stop when the link goes down.
 #
+# USB-SSH (lume-link D13): `usb_ssh = false` in the launcher's settings.toml leaves the cable
+# for the link between consoles only: no SSH (so no scp, sftp or rsync), no MTP, every open
+# session cut; the NCM network, the addresses and udhcpd stay. On unless the file says false
+# (see usb_ssh_load). run obeys a change of the file at once, building the gadget again.
+#
 # Every message also goes to the kernel log (KMSG), so the logd trace keeps it; port,
 # network and login changes are usb events of events.log (logs.sh).
 #
@@ -31,7 +36,8 @@
 # umtprd), ROLE_CLASS (default /sys/class/usb_role), EXTCON_CLASS (default
 # /sys/class/extcon), POLL (seconds between two looks at the port while the UDC state
 # changes), POLL_IDLE (seconds between two looks with nothing changing), USB_LIBDIR (lib.sh and
-# logs.sh), LOGS_RAM, NET_CLASS (default /sys/class/net), POWER_CLASS (default /sys/class/power_supply), IP, UDHCPD, DROPBEAR, RC_SERVICE.
+# logs.sh), LOGS_RAM, NET_CLASS (default /sys/class/net), POWER_CLASS (default /sys/class/power_supply), IP, UDHCPD, DROPBEAR, RC_SERVICE,
+# LUME_SETTINGS (lib.sh), PKILL, REPLUG (seconds the PC sees the cable out when USB-SSH changes).
 BOARD_FILE=${BOARD_FILE:-/etc/lume/board}
 CONFIGFS=${CONFIGFS:-/sys/kernel/config}
 UDC_CLASS=${UDC_CLASS:-/sys/class/udc}
@@ -58,6 +64,8 @@ IP=${IP:-ip}
 UDHCPD=${UDHCPD:-udhcpd}
 DROPBEAR=${DROPBEAR:-dropbear}
 RC_SERVICE=${RC_SERVICE:-rc-service}
+PKILL=${PKILL:-pkill}
+REPLUG=${REPLUG:-0.5}
 
 . "${USB_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${USB_LIBDIR:-/usr/libexec/lume}/logs.sh"
@@ -132,6 +140,59 @@ game_id() {  # -u|-g
 	id "$1" game 2>/dev/null || echo 1000
 }
 
+# --- USB-SSH (lume-link D13) -------------------------------------------------------------
+# USB_SSH: what the gadget now has (1 on, 0 off). USB_SSH_WANT: what the settings ask for.
+USB_SSH=1 USB_SSH_WANT=1
+# an empty file with the modification time of the settings at the last reading, to see a
+# change with no process; USB_CFG_HAD=1 when there was a file then
+USB_CFG_STAMP=$USB_RUN/settings.stamp
+USB_CFG_HAD=0 USB_CFG_LOOKS=0
+
+# Prints "off" only for a well-formed settings file with one top-level `usb_ssh = false`. Any
+# line that is not blank, a comment, a [table] or `key = <string, boolean or number>` makes
+# the file malformed, as it is for the launcher (lume-core's Settings::load).
+USB_SSH_AWK='
+{ sub(/\r$/, "") }
+/^[ \t]*(#.*)?$/ { next }
+/^[ \t]*\[.*\][ \t]*(#.*)?$/ { table = 1; next }
+!/^[ \t]*[A-Za-z0-9_-]+[ \t]*=[ \t]*("[^"]*"|true|false|[-+]?[0-9][0-9_.]*)[ \t]*(#.*)?$/ { bad = 1; next }
+table { next }
+/^[ \t]*usb_ssh[ \t]*=/ { n++; if ($0 ~ /=[ \t]*false[ \t]*(#.*)?$/) off = 1 }
+END { if (!bad && n == 1 && off) print "off" }'
+
+# The option in USB_SSH_WANT. A wrong "off" locks the developer out of the console, so it is
+# off only when every step worked and the file says so: a missing, unreadable (cat fails, an
+# I/O error in the middle included), malformed or cut file is on. The stamp is set before the
+# reading, so a write in between is seen as a new change.
+usb_ssh_load() {
+	local text
+	USB_SSH_WANT=1
+	USB_CFG_HAD=0
+	[ -f "$LUME_SETTINGS" ] || return 0
+	USB_CFG_HAD=1
+	mkdir -p "$USB_RUN"
+	touch -r "$LUME_SETTINGS" "$USB_CFG_STAMP" 2>/dev/null || rm -f "$USB_CFG_STAMP"
+	text=$(cat "$LUME_SETTINGS" 2>/dev/null) || return 0
+	text=$(printf '%s\n' "$text" | awk "$USB_SSH_AWK" 2>/dev/null)
+	[ "$text" = off ] && USB_SSH_WANT=0
+	return 0
+}
+
+# Every dropbear of the cable: the server and the sessions it started, which outlive it (and
+# the gadget: the address comes back, so an open session would go on). They are told from the
+# Wi-Fi one by the address in their command line. Again until none is left, since the server
+# may start one more while it dies.
+ssh_cut() {
+	local i=0
+	stop_pid dropbear
+	while "$PKILL" -KILL -f "dropbear .*-p $CONSOLE_ADDR:22" 2>/dev/null; do
+		i=$((i + 1))
+		[ $i -lt 20 ] || { say "ERROR: an SSH session is still open"; return 1; }
+		sleep 0.1
+	done
+	return 0
+}
+
 # umtprd configuration (D3): one storage "ROMS" on /storage with the frontend's user, so
 # files copied from the PC belong to it; nothing outside /storage (BOOT is not exported)
 write_umtprd_conf() {  # product serial
@@ -162,8 +223,7 @@ EOF
 
 build_gadget() {  # product serial
 	local c="$GADGET/configs/c.1"
-	mkdir -p "$GADGET/strings/0x409" "$c/strings/0x409" \
-		"$GADGET/functions/ffs.mtp" "$GADGET/functions/ncm.usb0"
+	mkdir -p "$GADGET/strings/0x409" "$c/strings/0x409" "$GADGET/functions/ncm.usb0"
 	echo "$VENDOR_ID" > "$GADGET/idVendor"
 	echo "$PRODUCT_ID" > "$GADGET/idProduct"
 	echo 0x0100 > "$GADGET/bcdDevice"
@@ -171,10 +231,15 @@ build_gadget() {  # product serial
 	echo "$MANUFACTURER" > "$GADGET/strings/0x409/manufacturer"
 	echo "$1" > "$GADGET/strings/0x409/product"
 	echo "$2" > "$GADGET/strings/0x409/serialnumber"
-	echo "MTP + NCM" > "$c/strings/0x409/configuration"
 	mac 02 "$2" > "$GADGET/functions/ncm.usb0/dev_addr"
 	mac 06 "$2" > "$GADGET/functions/ncm.usb0/host_addr"
-	ln -s "$GADGET/functions/ffs.mtp" "$c/ffs.mtp"
+	if [ "$USB_SSH" = 1 ]; then
+		echo "MTP + NCM" > "$c/strings/0x409/configuration"
+		mkdir -p "$GADGET/functions/ffs.mtp"
+		ln -s "$GADGET/functions/ffs.mtp" "$c/ffs.mtp"
+	else
+		echo "NCM" > "$c/strings/0x409/configuration"
+	fi
 	ln -s "$GADGET/functions/ncm.usb0" "$c/ncm.usb0"
 }
 
@@ -248,7 +313,8 @@ net_up() {  # interface
 	echo $! > "$USB_RUN/udhcpd.pid"
 	NET_UP=1
 	event usb OK "network: up on $1 (console $CONSOLE_ADDR, PC $PC_ADDR)"
-	ssh_start
+	[ "$USB_SSH" = 1 ] && ssh_start
+	return 0
 }
 
 net_down() {  # interface
@@ -382,9 +448,19 @@ cmd_start() {
 	product=$(product_name)
 	serial=$(serial_number)
 	net_addrs "$serial"
+	usb_ssh_load
+	USB_SSH=$USB_SSH_WANT
 	$MOUNTPOINT -q "$CONFIGFS" || $MOUNT -t configfs none "$CONFIGFS" || return 1
 	build_gadget "$product" "$serial"
 	mkdir -p "$FFS_DIR" "$USB_RUN"
+	if [ "$USB_SSH" = 0 ]; then
+		# sessions of a server that a crashed run left behind
+		ssh_cut
+		echo "$udc" > "$GADGET/UDC"
+		$IP link set "$(ncm_ifname)" up 2>/dev/null
+		say "gadget \"$product\" bound to $udc (NCM only: USB-SSH is off), serial $serial"
+		return 0
+	fi
 	$MOUNT -t functionfs mtp "$FFS_DIR" || { say "ERROR: cannot mount functionfs"; cmd_stop >/dev/null; return 1; }
 	write_umtprd_conf "$product" "$serial"
 	# umtprd's own words go to the kernel log line by line (the logd trace keeps them on
@@ -520,11 +596,71 @@ pc_watch() {
 	local st=$USB_ST
 	[ "$USB_HAS_ST" = 1 ] || return 0
 	if [ "$PC_LAST" = configured ] && [ "$st" != configured ]; then
-		say "PC disconnected ($st): rescanning the game lists"
-		$RC_SERVICE lume-index restart >/dev/null 2>&1 || say "lume-index not restarted"
+		pc_left "$st"
 	fi
 	PC_LAST=$st
 	return 0
+}
+
+pc_left() {  # why
+	say "PC disconnected ($1): rescanning the game lists"
+	$RC_SERVICE lume-index restart >/dev/null 2>&1 || say "lume-index not restarted"
+}
+
+# lume-sleep holds the gadget: asleep, or its own rebind is still waiting (a dead one that left
+# its pid file does not count, or the option would never be obeyed again)
+sleep_holds_usb() {
+	local st="" pid=""
+	read -r st _ 2>/dev/null <"$SLEEP_RUN/sleep.status"
+	case "$st" in "" | awake) ;; *) return 0 ;; esac
+	read -r pid 2>/dev/null <"$SLEEP_RUN/sleep.usb.pid"
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# Obeys a change of the USB-SSH option. A still round starts no process: the settings file is
+# only read again when its time is not the one of the stamp (older counts too: the clock of
+# the console may go back), or when it came or went. The times are compared in whole seconds,
+# so after a change the file is read on the next rounds as well: a second change in the same
+# second is not lost.
+usb_ssh_watch() {
+	if [ "$USB_CFG_LOOKS" = 0 ] && [ "$USB_SSH_WANT" = "$USB_SSH" ]; then
+		if [ ! -f "$LUME_SETTINGS" ]; then
+			[ "$USB_CFG_HAD" = 0 ] && return 0
+		elif [ "$USB_CFG_HAD" = 1 ] && [ -e "$USB_CFG_STAMP" ] &&
+			[ ! "$LUME_SETTINGS" -nt "$USB_CFG_STAMP" ] &&
+			[ ! "$USB_CFG_STAMP" -nt "$LUME_SETTINGS" ]; then
+			return 0
+		fi
+		USB_CFG_LOOKS=4
+		USB_FAST=4
+	fi
+	[ "$USB_CFG_LOOKS" -gt 0 ] && USB_CFG_LOOKS=$((USB_CFG_LOOKS - 1))
+	usb_ssh_load
+	[ "$USB_SSH_WANT" = "$USB_SSH" ] && return 0
+	sleep_holds_usb && return 0
+	usb_ssh_switch
+}
+
+# The gadget built again with or without MTP: the PC sees the cable go out and come back. The
+# SSH goes first, so nothing waits for the rest. The network comes back with the UDC state, as
+# after any cable.
+usb_ssh_switch() {
+	if [ "$USB_SSH_WANT" = 1 ]; then
+		event usb OK "usb-ssh: turned on in the settings"
+	else
+		event usb OK "usb-ssh: turned off in the settings (no SSH, no file copy, no MTP)"
+		ssh_cut
+	fi
+	cmd_stop
+	sleep "$REPLUG"
+	if ! cmd_start; then
+		# as a failed start of the service: the supervisor starts it again
+		rm -f "$USB_FIFO" "$USB_RUN/run.pid"
+		exit 1
+	fi
+	[ "$PC_LAST" = configured ] && pc_left "USB-SSH changed"
+	USB_IF=$(ncm_ifname)
+	PC_LAST="" USB_ST="" USB_ST_PREV="" UNBOUND_SEEN=0 VBUS_GLITCH=0 USB_FAST=4
 }
 
 # The gadget left unbound behind our back (game-experience-tuning 9.7): FunctionFS unbinds
@@ -553,9 +689,12 @@ gadget_watch() {
 		UNBOUND_SEEN=0
 		return 0
 	fi
-	[ -e "$FFS_DIR/ep1" ] || return 0
-	read -r pid 2>/dev/null <"$USB_RUN/umtprd.pid"
-	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 0
+	# with USB-SSH off there is no umtprd to wait for
+	if [ "$USB_SSH" = 1 ]; then
+		[ -e "$FFS_DIR/ep1" ] || return 0
+		read -r pid 2>/dev/null <"$USB_RUN/umtprd.pid"
+		[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 0
+	fi
 	UNBOUND_SEEN=$((UNBOUND_SEEN + 1))
 	[ "$UNBOUND_SEEN" -ge 2 ] || return 0
 	UNBOUND_SEEN=0
@@ -629,9 +768,10 @@ usb_guard() {
 # One look at the port. USB_FAST counts the rounds left at POLL: some after the UDC state
 # changed, and while the network waits for its interface; otherwise the next look is POLL_IDLE.
 # Short path: the same UDC state as the last round and nothing waiting (the network up while
-# configured) only reads VBUS (logged) and the ID pin.
+# configured) only reads VBUS (logged) and the ID pin, and the time of the settings file.
 USB_ST_PREV="" USB_FAST=3
 usb_tick() {
+	usb_ssh_watch
 	udc_read_state
 	role_watch
 	[ "$USB_ST" = configured ] || gadget_watch

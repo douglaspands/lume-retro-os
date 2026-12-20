@@ -249,6 +249,9 @@ como "Lume GA36" ou "Lume R36S" e oferece duas coisas:
   `docs/BRINGUP-GA36.md`. O SSH só escuta na rede do cabo: só quem tem o console e um cabo chega
   a ele, e essa pessoa já pode tirar o cartão.
 
+Com `usb_ssh = false` em `ROMS/system/lume/settings.toml`, os dois acessos saem e o cabo fica só
+para ligar um console ao outro (`docs/LUME-LINK.md`).
+
 ### Atualizar pelo cabo USB (`lume push`)
 
 Com o console ligado no PC pela porta OTG:

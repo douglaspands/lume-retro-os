@@ -1,0 +1,30 @@
+# USB-SSH (lume-link 4.1, D13): one settings.toml per line and what it means, read by both
+# tests/usb/test_usb_gadget.sh (the service) and lume-core's settings.rs (the launcher).
+# <on|off> <file>, where \n and \r are written as such. Only a well-formed file with a
+# top-level `usb_ssh = false` turns the access by the cable off.
+off usb_ssh = false\n
+off usb_ssh = false
+off language = "pt"\ntheme = ""\nbattery_percent = true\nshow_clock = true\nssh_wifi = false\nusb_ssh = false\nadvanced_mode = false\nidle_suspend = true\nidle_suspend_min = 5\n
+off   usb_ssh=false   # cable for playing only\n
+off # by hand\r\nusb_ssh = false\r\nlanguage = "es"\r\n
+off usb_ssh = false\n[other]\nusb_ssh = true\n
+off show_clock = 3\nusb_ssh = false\n
+on usb_ssh = true\n
+on language = "pt"\nssh_wifi = false\n
+on usb_ssh = "false"\n
+on usb_ssh = 0\n
+on usb_ssh = False\n
+on usb_ssh = fals
+on usb_ssh =\n
+on usb_ssh\n
+on # usb_ssh = false\n
+on usb_ssh_x = false\n
+on x_usb_ssh = false\n
+on theme = "usb_ssh = false"\n
+on [other]\nusb_ssh = false\n
+on usb_ssh = false\nusb_ssh = false\n
+on usb_ssh = true\nusb_ssh = false\n
+on usb_ssh = false\nnot toml [\n
+on usb_ssh = false\nlanguage = "p
+on usb_ssh = false true\n
+on USBC usb_ssh = false\n

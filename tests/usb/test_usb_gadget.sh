@@ -71,7 +71,7 @@ export BOARD_FILE="$W/board" CONFIGFS="$W/cfg" UDC_CLASS="$W/udc" FFS_DIR="$W/ff
 	MOUNT="$W/bin/mount" UMOUNT="$W/bin/umount" MOUNTPOINT="$W/bin/mountpoint" \
 	RMDIR="$W/bin/rmdir" KMSG="$W/kmsg" USB_LIBDIR="$PWD/aports/lume-core/files/usr/libexec/lume" \
 	LOGS_RAM="$W/logs" NET_CLASS="$W/net" IP="$W/bin/ip" UDHCPD="$W/bin/udhcpd" \
-	DROPBEAR="$W/bin/dropbear"
+	DROPBEAR="$W/bin/dropbear" LUME_SETTINGS="$W/settings.toml"
 EV="$W/logs/events.pending"
 G="$W/cfg/usb_gadget/lume"
 echo ga36 > "$W/board"
@@ -363,6 +363,135 @@ kill -TERM $RUN; wait $RUN; rc=$?
 dt=$(($(now_cs) - t0))
 check "TERM: the loop leaves the wait at once (took ${dt} cs)" '[ $rc = 0 ] && [ $dt -lt 150 ] && [ ! -e "$G" ]'
 
+### lume-link 4.1 (D13): the USB-SSH option. Until here there was no settings file: on
+S=$LUME_SETTINGS
+# what each file means, the same cases as lume-core (settings.rs)
+while IFS= read -r case; do
+	case $case in '#'* | '') continue ;; esac
+	want=${case%% *}
+	printf '%b' "${case#* }" > "$S"
+	$GADGET_SH start > /dev/null
+	if [ -L "$G/configs/c.1/ffs.mtp" ]; then got=on; else got=off; fi
+	check "usb-ssh: $want for: ${case#* }" '[ $got = $want ] && [ -L $G/configs/c.1/ncm.usb0 ] && [ -s $G/UDC ]'
+	$GADGET_SH stop > /dev/null
+done < tests/usb/usb_ssh_cases.txt
+rm -f "$S"; mkdir "$S"
+$GADGET_SH start > /dev/null
+check "usb-ssh: on when the settings are not a file" '[ -L $G/configs/c.1/ffs.mtp ]'
+$GADGET_SH stop > /dev/null
+rmdir "$S"
+# a card that fails in the middle of the reading: cat gave the line, and an error
+mkdir "$W/badcard"
+printf '#!/bin/sh\n/bin/busybox cat "$@"\n[ "$1" != "%s" ]\n' "$S" > "$W/badcard/cat"
+chmod +x "$W/badcard/cat"
+echo 'usb_ssh = false' > "$S"
+PATH="$W/badcard:$PATH" $GADGET_SH start > /dev/null
+check "usb-ssh: on when the card gives a read error" '[ -L $G/configs/c.1/ffs.mtp ]'
+$GADGET_SH stop > /dev/null
+rm -f "$S"
+
+# a dropbear with one open session: a child with the command line of the server, as the real
+# one leaves (it runs itself again with -2), that does not die with it
+mkdir "$W/ses"
+cat > "$W/ses/dropbear" <<EOF
+#!/bin/sh
+echo "dropbear \$*" >> "$LOG"
+if [ "\$1" != -2 ]; then
+	"\$0" -2 5 "\$@" &
+	echo \$! > "$W/session.pid"
+fi
+while :; do sleep 1; done
+EOF
+chmod +x "$W/ses/dropbear"
+alive() { kill -0 "$1" 2>/dev/null && ! grep -q '^State:.Z' "/proc/$1/status" 2>/dev/null; }
+# the SSH of the Wi-Fi, which the option does not touch
+"$W/ses/dropbear" -2 -F -E -j -k -p 192.168.1.20:22 & wifi=$!
+
+# turned off with the cable in and a session open, at the real rhythm
+echo configured > "$W/udc/musb-hdrc.2.auto/state"
+echo 'language = "pt"' > "$S"
+rm -f "$EV"; : > "$LOG"
+DROPBEAR="$W/ses/dropbear" RC_SERVICE="$W/bin/rc-service" POLL=1 POLL_IDLE=2 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 500 '[ -s "$W/session.pid" ]'
+sleep 5
+srv=$(cat "$W/run/dropbear.pid"); ses=$(cat "$W/session.pid"); mtp=$(cat "$W/run/umtprd.pid")
+check "usb-ssh: on without the key, with a session open" 'alive $srv && alive $ses && alive $mtp'
+: > "$LOG"
+echo 'usb_ssh = false' >> "$S"
+t0=$(now_cs)
+until_cs 800 '! alive $srv && ! alive $ses && ! alive $mtp'
+dt=$(($(now_cs) - t0))
+check "usb-ssh off: server, session and MTP gone within 5 s (took ${dt} cs)" '[ $dt -le 500 ] && ! alive $srv && ! alive $ses && ! alive $mtp'
+until_cs 500 'grep -q "^udhcpd " "$LOG"'
+sleep 2
+check "usb-ssh off: the gadget is back with the network only" '[ ! -e $G/configs/c.1/ffs.mtp ] && [ ! -e $G/functions/ffs.mtp ] && [ -L $G/configs/c.1/ncm.usb0 ] && [ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
+check "usb-ssh off: address and udhcpd as before, no SSH" 'grep -qx "ip addr replace 10.55.26.141/30 dev usb0" "$LOG" && ! grep -q "^dropbear \|^umtprd " "$LOG" && [ ! -e "$W/run/dropbear.pid" ] && [ ! -e "$W/run/umtprd.pid" ]'
+check "usb-ssh off: logged, and what MTP copied is scanned" 'grep -q " usb OK usb-ssh: turned off in the settings (no SSH, no file copy, no MTP)$" $EV && [ "$(grep -c "^rc-service lume-index restart$" "$LOG")" = 1 ]'
+check "usb-ssh off: the SSH of the Wi-Fi goes on" 'alive $wifi'
+
+# on again, with the cable in
+t0=$(now_cs)
+echo 'usb_ssh = true' > "$S"
+until_cs 1200 'grep -q "^dropbear -F" "$LOG"'
+dt=$(($(now_cs) - t0))
+check "usb-ssh on again: SSH and MTP back within 10 s (took ${dt} cs)" '[ $dt -le 1000 ] && [ -L $G/configs/c.1/ffs.mtp ] && alive $(cat $W/run/umtprd.pid) && alive $(cat $W/run/dropbear.pid) && [ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
+kill -TERM $RUN; wait $RUN; rc=$?
+check "usb-ssh: TERM still removes everything" '[ $rc = 0 ] && [ ! -e "$G" ] && [ ! -e "$W/run/wake" ]'
+kill $(cat "$W/session.pid") 2>/dev/null
+
+# faster rounds from here
+gone() { [ ! -e "$G/configs/c.1/ffs.mtp" ] && [ -s "$G/UDC" ]; }
+back() { [ -L "$G/configs/c.1/ffs.mtp" ] && [ -s "$G/UDC" ]; }
+# started with it off (a reboot): neither SSH nor MTP at any moment, and a session that a
+# crashed run left behind is cut
+echo 'usb_ssh = false' > "$S"
+"$W/ses/dropbear" -2 -F -p 10.55.26.141:22 & old=$!
+sleep 0.2
+rm -f "$EV"; : > "$LOG"
+REPLUG=0.1 SLEEP_RUN="$W/sleep" $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 'grep -q "^udhcpd " "$LOG"'
+sleep 0.5
+check "usb-ssh off at the start: the network only, no SSH and no MTP" 'gone && ! grep -q "^dropbear \|^umtprd \|functionfs" "$LOG" && grep -q "bound to musb-hdrc.2.auto (NCM only: USB-SSH is off)" $W/run.out'
+check "usb-ssh off at the start: an old session is cut" '! alive $old && alive $wifi'
+# left unbound: bound again, with no umtprd to wait for
+echo "not attached" > "$W/udc/musb-hdrc.2.auto/state"
+sleep 0.5
+echo "" > "$G/UDC"
+until_cs 200 '[ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
+check "usb-ssh off: a gadget left unbound is bound again" '[ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
+echo configured > "$W/udc/musb-hdrc.2.auto/state"
+# the file goes away (or the card): on
+rm -f "$S"
+until_cs 300 back
+check "usb-ssh: on when the file goes away" back
+# a file older than the last one (the clock of the console went back)
+echo 'usb_ssh = false' > "$S.new"; touch -d "2001-01-01 00:00:00" "$S.new"; mv "$S.new" "$S"
+until_cs 300 gone
+check "usb-ssh: a file with an older time is seen" gone
+# two changes in the same second: the last one counts
+echo 'usb_ssh = true' > "$S.new"; touch -d "2001-01-01 00:00:00" "$S.new"; mv "$S.new" "$S"
+until_cs 300 back
+check "usb-ssh: a second change with the same time is seen" back
+sleep 1
+# another setting changes: nothing is taken down
+: > "$LOG"; pid=$(cat "$W/run/umtprd.pid")
+printf 'theme = "x"\nusb_ssh = true\n' > "$S"
+sleep 1
+check "usb-ssh: another setting does not touch the gadget" 'alive $pid && ! grep -q "^rmdir\|flush" "$LOG"'
+# lume-sleep holds the gadget: later
+echo "suspended 4 freeze" > "$W/sleep/sleep.status"
+echo 'usb_ssh = false' > "$S"
+sleep 1
+check "usb-ssh: waits while lume-sleep has the console asleep" back
+echo awake > "$W/sleep/sleep.status"
+until_cs 300 gone
+check "usb-ssh: obeyed once awake" gone
+kill -TERM $RUN; wait $RUN
+kill $wifi 2>/dev/null
+rm -f "$S" "$W/udc/musb-hdrc.2.auto/state"
+
 # processes: none per round with everything still (cable in, network up, VBUS read). PIDs are
 # handed out one after the other inside the container's own PID namespace, so the PID of a
 # probe before and after 10 rounds counts every process started in between.
@@ -371,18 +500,21 @@ if [ -f /run/.containerenv ] || [ -f /.dockerenv ]; then
 	printf '#!/bin/sh\nexec sleep 100000\n' > "$W/bin/serve-quiet"
 	chmod +x "$W/bin/umtprd-quiet" "$W/bin/serve-quiet"
 	echo configured > "$W/udc/musb-hdrc.2.auto/state"
-	rm -f "$EV"; : > "$LOG"
-	UMTPRD="$W/bin/umtprd-quiet" UDHCPD="$W/bin/serve-quiet" DROPBEAR="$W/bin/serve-quiet" \
-		POWER_CLASS="$W/power" $GADGET_SH run > "$W/run.out" 2>&1 &
-	RUN=$!
-	until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
-	sleep 1.5   # past the fast rounds after the change
-	: & p0=$!
-	sleep 2.2   # 10 rounds of POLL_IDLE=0.2
-	: & p1=$!
-	n=$((p1 - p0 - 2))   # minus the sleep and the second probe
-	check "processes: none started by 10 still rounds (saw $n)" '[ $n = 0 ]'
-	kill -TERM $RUN; wait $RUN
+	for set in "no settings file" "usb_ssh = true" "usb_ssh = false"; do
+		case $set in usb_ssh*) echo "$set" > "$S" ;; esac
+		rm -f "$EV"; : > "$LOG"
+		UMTPRD="$W/bin/umtprd-quiet" UDHCPD="$W/bin/serve-quiet" DROPBEAR="$W/bin/serve-quiet" \
+			POWER_CLASS="$W/power" $GADGET_SH run > "$W/run.out" 2>&1 &
+		RUN=$!
+		until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
+		sleep 1.5   # past the fast rounds after the change
+		: & p0=$!
+		sleep 2.2   # 10 rounds of POLL_IDLE=0.2
+		: & p1=$!
+		n=$((p1 - p0 - 2))   # minus the sleep and the second probe
+		check "processes: none started by 10 still rounds, $set (saw $n)" '[ $n = 0 ]'
+		kill -TERM $RUN; wait $RUN
+	done
 else
 	echo "SKIP processes: needs the PID namespace of the builder container"
 fi

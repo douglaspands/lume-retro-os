@@ -1,6 +1,23 @@
 # lume-link: consoles ligados entre si
 
-Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto só existe o proxy de desenvolvimento.
+Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto existem o proxy de desenvolvimento, a opção USB-SSH (sem a tela) e os formatos da sessão.
+
+## Opção USB-SSH
+
+Chave `usb_ssh` em `ROMS/system/lume/settings.toml`. Quem obedece é o `usb-gadget`, na hora, sem reiniciar.
+
+| | `usb_ssh = true` (de fábrica) | `usb_ssh = false` |
+|---|---|---|
+| SSH, `scp`, `sftp`, `rsync` | sim | não; as sessões abertas caem |
+| Arquivos por MTP | sim | não |
+| Rede do cabo (`.1` e `.2`) | sim | sim |
+| SSH pelo Wi-Fi | conforme a `ssh_wifi` | conforme a `ssh_wifi` |
+
+- **Na dúvida, ligada.** Só um arquivo bem formado, com uma única linha `usb_ssh = false` fora de qualquer tabela, desliga. Chave ausente, arquivo ausente, cortado, inválido ou com erro de leitura valem ligado. O launcher e o `usb-gadget` leem do mesmo jeito: os casos estão em `tests/usb/usb_ssh_cases.txt`, usados pelos testes dos dois.
+- **A troca refaz o gadget:** o PC vê o cabo sair e voltar. Uma cópia por MTP em andamento é cortada.
+- **Para religar sem a tela:** ponha o cartão num leitor do PC, mude a linha para `usb_ssh = true` (ou apague-a) e ligue o console.
+- **Uma sessão que cai não mata tudo:** um programa que ela deixou rodando pode continuar no console, sem conexão com o PC.
+- No `events.log`: `usb OK usb-ssh: turned off in the settings (no SSH, no file copy, no MTP)` e `usb OK usb-ssh: turned on in the settings`.
 
 ## Proxy no PC (`lume link-proxy`)
 

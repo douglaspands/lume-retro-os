@@ -104,7 +104,7 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 
 ## 4. Opção USB-SSH
 
-- [ ] 4.1 Chave `usb_ssh` no `settings.toml` (ligada sem a chave) e o `usb-gadget` obedecendo na hora: desligada, sem SSH, sem cópia e sem MTP, com a rede do cabo de pé (D13). Verificação: suíte de shell com a chave ausente, ligada, desligada, e trocada com sessão aberta e com o cabo ligado.
+- [x] 4.1 (2026-12-20, provada só no PC: suíte do `usb-gadget` no busybox e `lume-core`; com o dropbear e o busybox da imagem x86 num container, duas sessões abertas caíram e um login novo foi recusado. Com um USB de verdade, MTP e UDC, é a 9.2) Chave `usb_ssh` no `settings.toml` (ligada sem a chave) e o `usb-gadget` obedecendo na hora: desligada, sem SSH, sem cópia e sem MTP, com a rede do cabo de pé (D13). Verificação: suíte de shell com a chave ausente, ligada, desligada, e trocada com sessão aberta e com o cabo ligado.
 - [ ] 4.2 Item USB-SSH nas Configurações, com o estado, o endereço do console no cabo e o aviso do que muda ao desligar. Verificação: testes do `lume-ui` (régua do protótipo aprovado na 5.1, valor guardado, três idiomas).
 - [ ] 4.3 `lume push` e `lume dev` com mensagem clara quando o cabo responde e o SSH está desligado na opção. Verificação: teste de unidade que separa "opção desligada" de "console não ligado".
 
