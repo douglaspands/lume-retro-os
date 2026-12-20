@@ -115,6 +115,35 @@ def test_fragment_has_the_host_role_and_the_usb_radios():
         assert opts.get(o) == "m", o
 
 
+# the host side of the cable between two consoles (lume-link 1.2)
+LINK_MODULES = ("CONFIG_USB_USBNET", "CONFIG_USB_NET_CDC_NCM")
+
+
+def test_fragment_has_the_network_driver_of_another_console_as_a_module():
+    # a module and never built in: udev loads it when a console shows up on the port, so the
+    # boot and a console without a cable pay nothing (P-58). The R36S has both from the arm64
+    # defconfig (checked in its built config).
+    opts = _options(FRAGMENT)
+    for o in LINK_MODULES:
+        assert opts.get(o) == "m", o
+    # only that driver: these are "default y" and come along with USB_USBNET
+    for o in ("CONFIG_USB_NET_AX8817X", "CONFIG_USB_NET_AX88179_178A", "CONFIG_USB_NET_NET1080",
+              "CONFIG_USB_NET_CDC_SUBSET", "CONFIG_USB_NET_ZAURUS"):
+        assert o in _off(FRAGMENT), o
+    # USB_NET_CDC_NCM selects it: turning it off would fail the build
+    assert "CONFIG_USB_NET_CDCETHER" not in _off(FRAGMENT)
+
+
+def test_nothing_in_the_image_loads_the_link_driver_by_name():
+    # udev alone, from the alias of the USB interface
+    for top in ("rootfs", "initramfs", "aports"):
+        for p in (REPO_ROOT / top).rglob("*"):
+            if not p.is_file() or p.suffix == ".patch":
+                continue
+            assert p.parent.name != "modules-load.d" and p.name != "modules", p
+            assert b"cdc_ncm" not in p.read_bytes(), p
+
+
 def test_a33_secondary_cpus_can_be_killed_for_kexec():
     # machine_kexec_prepare() refuses SMP without .cpu_kill (GA36 boot 20): patch 0027
     # gives the sun8i enable method of the A33 .cpu_die and .cpu_kill

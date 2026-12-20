@@ -155,6 +155,10 @@ def test_built_config():
         assert opts.get(want) == value, want
     for off in re.findall(r"^# (CONFIG_\w+) is not set$", FRAGMENT, re.M):
         assert off not in opts, off               # CONFIG_LOGO: no Tux on the boot screen
+    # the network driver of another console on the cable, from the arm64 defconfig (lume-link 1.2)
+    from tests.unit.test_ga36_kernel_config import LINK_MODULES
+    for o in LINK_MODULES:
+        assert opts.get(o) == "m", o
     kdir = BUILT.parent
     assert (kdir / "Image").stat().st_size > 1_000_000
     assert "warning:" not in (kdir / "build-warnings.log").read_text()
