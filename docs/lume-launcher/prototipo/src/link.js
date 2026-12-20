@@ -1,5 +1,5 @@
 /* lume-link 5.1 (change lume-link, design D3, D5, D7, D8, D13): playing with another console over the cable.
-   Sheets opened from the game menu ("Jogar com outro console") and by an invitation that arrives; the "USB-SSH" item of the
+   Sheets opened from the game menu ("Jogar com outro console") and by an invitation that arrives; the "USB" item of the
    Settings; the copies of the save made before a match. Everything here is simulated: on the device the state comes from
    /run/lume/link/ and the answers go to the lume-link program. The other console is a sample one, with a sample game.
    Sheets follow the launcher's rules: the affirmative on top, Cancelar below; a question that interrupts the user opens with
@@ -57,7 +57,7 @@
   }
   const open = (g, step) => ({ kind: 'link', g, step, i: step === 'copies' ? 0 : STEP[step].i });
 
-  /* Settings > USB-SSH: i = -1 in the list, 0 inside the panel */
+  /* Settings > USB: i = -1 in the list, 0 inside the panel */
   function panel(t, on, i) {
     return `<h3>${t('usbssh')}</h3><div class="row act${i === 0 ? ' sel' : ''}"><span>${t('lkPc')}</span><span class="st">${t(on ? 'on' : 'off')}</span></div>` +
       (on ? `<div class="row"><span class="muted">${t('lkAddr')}</span><span>${ADDR}</span></div>` : '') +

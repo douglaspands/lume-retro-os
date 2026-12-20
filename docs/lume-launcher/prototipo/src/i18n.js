@@ -59,8 +59,8 @@
       wConnect: 'Conectar', wDisconnect: 'Desconectar', wForget: 'Esquecer', wForgetQ: 'Esquecer a rede', wForgetAsk: 'A senha salva será apagada.', wForgot: 'Rede esquecida',
       wWrong: 'Senha incorreta', wWrongAsk: 'Não foi possível conectar a', wRetry: 'Tentar de novo', wPass: 'Senha de', wMin: 'mín. 8',
       wType: 'Digitar', wDel: 'Apagar', wSavedTag: 'Rede salva', wOpenNet: 'aberta', wSecured: 'protegida',
-      /* lume-link 5.1: playing with another console (src/link.js, jogo.html) and the USB-SSH item */
-      usbssh: 'USB-SSH', lkPc: 'Acesso do PC pelo cabo', lkAddr: 'Endereço',
+      /* lume-link 5.1: playing with another console (src/link.js, jogo.html) and the USB item */
+      usbssh: 'USB', lkPc: 'Acesso do PC pelo cabo', lkAddr: 'Endereço',
       lkOnNote: 'Um PC no cabo USB acessa os arquivos e o sistema deste console.',
       lkOffNote: 'O cabo USB só serve para jogar com outro console. O PC não vê os arquivos nem o sistema.',
       lkPlay: 'Jogar com outro console',
@@ -131,7 +131,7 @@
       wConnect: 'Connect', wDisconnect: 'Disconnect', wForget: 'Forget', wForgetQ: 'Forget network', wForgetAsk: 'The saved password will be erased.', wForgot: 'Network forgotten',
       wWrong: 'Wrong password', wWrongAsk: 'Could not connect to', wRetry: 'Try again', wPass: 'Password for', wMin: 'min. 8',
       wType: 'Type', wDel: 'Delete', wSavedTag: 'Saved network', wOpenNet: 'open', wSecured: 'secured',
-      usbssh: 'USB-SSH', lkPc: 'PC access by cable', lkAddr: 'Address',
+      usbssh: 'USB', lkPc: 'PC access by cable', lkAddr: 'Address',
       lkOnNote: 'A PC on the USB cable reaches the files and the system of this console.',
       lkOffNote: 'The USB cable only serves to play with another console. The PC sees neither the files nor the system.',
       lkPlay: 'Play with another console',
@@ -202,7 +202,7 @@
       wConnect: 'Conectar', wDisconnect: 'Desconectar', wForget: 'Olvidar', wForgetQ: 'Olvidar la red', wForgetAsk: 'Se borrará la contraseña guardada.', wForgot: 'Red olvidada',
       wWrong: 'Contraseña incorrecta', wWrongAsk: 'No se pudo conectar a', wRetry: 'Reintentar', wPass: 'Contraseña de', wMin: 'mín. 8',
       wType: 'Escribir', wDel: 'Borrar', wSavedTag: 'Red guardada', wOpenNet: 'abierta', wSecured: 'protegida',
-      usbssh: 'USB-SSH', lkPc: 'Acceso del PC por cable', lkAddr: 'Dirección',
+      usbssh: 'USB', lkPc: 'Acceso del PC por cable', lkAddr: 'Dirección',
       lkOnNote: 'Un PC en el cable USB accede a los archivos y al sistema de esta consola.',
       lkOffNote: 'El cable USB solo sirve para jugar con otra consola. El PC no ve los archivos ni el sistema.',
       lkPlay: 'Jugar con otra consola',

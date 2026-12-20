@@ -853,7 +853,7 @@
   }
 
   /* ------------------------------------------------------------ Configurações */
-  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'energy', 'system', 'about', 'card', 'usbssh', 'gamesRow'); /* lume-link 5.1: USB-SSH after Cartão; sdl3-runtime 7.1: Sobre right after Sistema */ return a; };   // 8.3 (user, 2026-12-18): no "Modo avançado" item; the full RetroArch menu lives inside Games   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
+  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'energy', 'system', 'about', 'card', 'usbssh', 'gamesRow'); /* lume-link 5.1: USB after Cartão; sdl3-runtime 7.1: Sobre right after Sistema */ return a; };   // 8.3 (user, 2026-12-18): no "Modo avançado" item; the full RetroArch menu lives inside Games   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
   const tn = id => { const k = 'th_' + id, v = t(k); return v === k ? ((themes.list().find(x => x.id === id) || {}).name || id) : v; };   // nome do tema no idioma atual
   const LINK = { on: false, ssh: load('usbssh', true) };   // lume-link 5.1: a console on the cable; PC access by cable (simulated: `usb_ssh` of settings.toml)
   const bar = v => `<div class="bar"><i style="width:${v}%"></i></div>`;

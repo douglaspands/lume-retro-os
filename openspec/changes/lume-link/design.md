@@ -97,7 +97,7 @@ A dúvida que abre a change: num cabo USB-C para USB-C direto, os dois podem con
 
 As portas da sessão e da partida escutam só no endereço da ligação e só enquanto são usadas. O `lume-link` não usa o SSH nem o MTP. O NetworkManager não gerencia a interface da ligação.
 
-### D13. Opção USB-SSH
+### D13. Opção USB
 
 Pedido do usuário (2026-12-20): um interruptor nas Configurações para o acesso pelo cabo; desligado, o cabo serve só para jogar entre consoles. Confirmado por ele no mesmo dia: desligado, o PC perde também os arquivos, e a opção vem ligada de fábrica. Os dois consoles de teste ficam com ela ligada durante o desenvolvimento.
 
@@ -129,7 +129,7 @@ Pedido do usuário (2026-12-20): testar com os dois consoles no PC, sem ligar um
 ```
 
 - **Como funciona:** os dois ficam no papel device. O membro procura o centro no `.2` da rede dele, que aqui é o PC; o `lume link-proxy` escuta nesse endereço e repassa a conexão ao console escolhido como centro, nas portas da sessão e da partida. O membro não muda nada.
-- **O centro em desenvolvimento:** o device normalmente não escuta (D4). O proxy inicia o `lume-link` do centro por SSH num modo de desenvolvimento, que escuta no `.1` e termina com o proxy. Por isso a opção USB-SSH precisa estar ligada nesse console.
+- **O centro em desenvolvimento:** o device normalmente não escuta (D4). O proxy inicia o `lume-link` do centro por SSH num modo de desenvolvimento, que escuta no `.1` e termina com o proxy. Por isso a opção USB precisa estar ligada nesse console.
 - **Sem privilégio:** repasse em espaço de usuário, portas acima de 1024, escutando só nos endereços das redes dos consoles. Sem `sudo`, sem rota e sem encaminhamento no kernel.
 - **Defeitos de propósito:** atraso, perda e corte da conexão por opção, para provar a queda e os limites sem tirar cabo. O registro das mensagens da sessão sai no PC.
 - **O que ele não prova:** o papel da porta, a energia, o driver do lado host e o atraso real. O proxy soma dois trechos de USB, então o atraso é maior que o do cabo direto, e a velocidade medida por ele não vale como resultado. As tarefas do grupo 1 e do 9 continuam com o cabo entre os consoles.
@@ -144,7 +144,7 @@ O repasse é genérico, então serve antes de o `lume-link` existir: abre já um
 - [Troca cortada estraga os saves] → D7, e a prova corta o cabo no meio de uma troca com saves de teste, nunca os do usuário.
 - [Patch do PHY do GA36 declara VBUS onde não há e confunde o papel device] → o patch age só no papel host; o cabo no PC e o hub alimentado são provados de novo. Um patch de kernel não vai ao padrão sem essa prova.
 - [GA36 descarrega o R36S] → medir na primeira ligação (D9).
-- [USB-SSH desligado e o launcher quebrado deixam o console sem manutenção pelo cabo] → a chave no cartão religa, e o slot anterior do sistema continua disponível.
+- [Opção USB desligada e o launcher quebrado deixam o console sem manutenção pelo cabo] → a chave no cartão religa, e o slot anterior do sistema continua disponível.
 - [Só há um console de cada modelo] → prova por papel; a prova com dois iguais fica numa tarefa do usuário.
 
 ## Migration Plan

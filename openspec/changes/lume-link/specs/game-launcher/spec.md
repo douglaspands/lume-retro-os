@@ -26,7 +26,7 @@ A num jogo MUST abrir o menu do jogo com: Iniciar jogo, Save states, Configuraç
 - **THEN** o menu é o de sempre, sem "Jogar com outro console"
 
 ### Requirement: Configurações do aparelho
-O item Configurações MUST oferecer Idioma, Tema, Tela (por enquanto, mostrar ou não o percentual da bateria; ligado de fábrica), Volume, Brilho, Sistema, Cartão, USB-SSH (ligar e desligar o acesso de um PC pelo cabo) e Games (com Atualizar listas, uma ação do painel que A executa), numa lista à esquerda, com o painel do item em foco à direita (pouco mais da metade da tela) mostrando o valor, o nível ou o que o item faz, e onde os valores são mudados. Desligar, Suspender e Reiniciar MUST ficar só no menu do sistema, e o menu completo do RetroArch MUST NOT ser oferecido nas Configurações (o acesso a ele volta pela opção de liberar, P-101). A lista MUST dar a volta: para baixo no último item vai ao primeiro, para cima no primeiro vai ao último. Wi-Fi e Bluetooth MUST aparecer só quando houver adaptador presente. As escolhas MUST sobreviver ao reboot.
+O item Configurações MUST oferecer Idioma, Tema, Tela (por enquanto, mostrar ou não o percentual da bateria; ligado de fábrica), Volume, Brilho, Sistema, Cartão, USB (ligar e desligar o acesso de um PC pelo cabo) e Games (com Atualizar listas, uma ação do painel que A executa), numa lista à esquerda, com o painel do item em foco à direita (pouco mais da metade da tela) mostrando o valor, o nível ou o que o item faz, e onde os valores são mudados. Desligar, Suspender e Reiniciar MUST ficar só no menu do sistema, e o menu completo do RetroArch MUST NOT ser oferecido nas Configurações (o acesso a ele volta pela opção de liberar, P-101). A lista MUST dar a volta: para baixo no último item vai ao primeiro, para cima no primeiro vai ao último. Wi-Fi e Bluetooth MUST aparecer só quando houver adaptador presente. As escolhas MUST sobreviver ao reboot.
 
 #### Scenario: Lista que dá a volta
 - **WHEN** o foco está em Games, o último item sem adaptador, e o usuário aperta para baixo
@@ -48,6 +48,6 @@ O item Configurações MUST oferecer Idioma, Tema, Tela (por enquanto, mostrar o
 - **WHEN** o usuário põe o foco no item Cartão e entra no painel
 - **THEN** vê o espaço livre, a última otimização e a última verificação pelo número do boot, e as ações "Otimizar agora" e "Verificar no próximo boot", que A executa
 
-#### Scenario: Painel do USB-SSH
-- **WHEN** o usuário põe o foco no item USB-SSH
+#### Scenario: Painel do USB
+- **WHEN** o usuário põe o foco no item USB
 - **THEN** o painel mostra se o acesso está ligado, o endereço do console no cabo quando ligado, e que desligado o cabo serve só para jogar com outro console

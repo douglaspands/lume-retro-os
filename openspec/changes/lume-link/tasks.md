@@ -102,15 +102,15 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 - [ ] 3.2 Programa `lume-link` (D2, D3, D4): centro que escuta só no endereço da ligação, device que procura o centro por tempo limitado, lista de membros, convite, resposta, conferência de versão e de modo em comum, e queda. Verificação: testes com dois e com três processos na máquina, incluindo recusa, tempo esgotado, outro console ocupado e versão incompatível; nenhuma porta aberta no device.
 - [ ] 3.3 Orientação na tela quando o papel host fica sem energia e quando as versões são incompatíveis, em en, pt e es. Verificação: teste do `lume-ui` para cada mensagem e o evento correspondente no log.
 
-## 4. Opção USB-SSH
+## 4. Opção USB
 
 - [ ] 4.1 Chave `usb_ssh` no `settings.toml` (ligada sem a chave) e o `usb-gadget` obedecendo na hora: desligada, sem SSH, sem cópia e sem MTP, com a rede do cabo de pé (D13). Verificação: suíte de shell com a chave ausente, ligada, desligada, e trocada com sessão aberta e com o cabo ligado.
-- [ ] 4.2 Item USB-SSH nas Configurações, com o estado, o endereço do console no cabo e o aviso do que muda ao desligar. Verificação: testes do `lume-ui` (régua do protótipo aprovado na 5.1, valor guardado, três idiomas).
+- [ ] 4.2 Item USB nas Configurações, com o estado, o endereço do console no cabo e o aviso do que muda ao desligar. Verificação: testes do `lume-ui` (régua do protótipo aprovado na 5.1, valor guardado, três idiomas).
 - [ ] 4.3 `lume push` e `lume dev` com mensagem clara quando o cabo responde e o SSH está desligado na opção. Verificação: teste de unidade que separa "opção desligada" de "console não ligado".
 
 ## 5. Telas
 
-- [ ] 5.1 Protótipo, com a leitura de `docs/lume-launcher/README.md` antes: "Jogar com outro console" no menu do jogo, convite recebido, espera, erros, aviso de queda, item USB-SSH e restauração do save. Verificação: aprovação do usuário tela a tela, registrada aqui com a data.
+- [x] 5.1 (**Aprovada pelo usuário em 2026-12-20**, com o item das Configurações chamado "USB". Valem as escolhas do protótipo: o convite abre com o foco em Recusar, e as cópias do save ficam dentro de "Save states". Telas em `docs/lume-launcher/prototipo/` (`src/link.js`, `jogo.html`), `?tela=link-*` e `?tela=usbssh*`; textos nos três idiomas, vistas a 640x480 em português e espanhol. No protótipo o menu do jogo mostra todas as opções juntas; no launcher a linha entra depois de Iniciar, com as outras dentro de Configurações.) Protótipo, com a leitura de `docs/lume-launcher/README.md` antes: "Jogar com outro console" no menu do jogo, convite recebido, espera, erros, aviso de queda, item USB e restauração do save. Verificação: aprovação do usuário tela a tela, registrada aqui com a data.
 - [ ] 5.2 Menu do jogo e convite no `lume-ui`, lendo o estado do `lume-link`. Verificação: testes de tela contra o protótipo, com e sem outro console, jogo sem modo de ligação, convite aceito e recusado, nos três idiomas; parado, o launcher continua sem gastar CPU.
 
 ## 6. Partida
@@ -131,7 +131,7 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 ## 9. Provas no aparelho
 
 - [ ] 9.1 Build dos dois consoles com tudo mesclado e instalação com o usuário por perto. Verificação: suítes completas passam, os dois consoles ligam, o tempo de boot fica dentro do ruído e nenhum processo do `lume-link` roda sem cabo.
-- [ ] 9.2 USB-SSH no aparelho, nos dois consoles. Verificação: os cenários da spec `usb-otg`: desligar com sessão aberta, reboot desligado, religar com o cabo, ligação entre consoles com a opção desligada.
+- [ ] 9.2 Opção USB no aparelho, nos dois consoles. Verificação: os cenários da spec `usb-otg`: desligar com sessão aberta, reboot desligado, religar com o cabo, ligação entre consoles com a opção desligada.
 - [ ] 9.3 GBA e GB/GBC entre o R36S e o GA36, com o usuário: uma troca e uma batalha em cada, com saves de teste, e 10 minutos de partida. Verificação: a troca está nos dois saves depois de reabrir cada jogo sozinho, e a velocidade fica em pelo menos 98% nos dois.
 - [ ] 9.4 Queda e regras da partida: cabo tirado no meio de uma troca, um lado encerrando, menu do Lume aberto por 30 s, Wi-Fi ligado ao mesmo tempo. Verificação: avisos em até 5 s, a cópia do save restaurada, e nenhuma porta aceita conexão pelo Wi-Fi.
 - [ ] 9.5 Pares iguais: R36S com R36S e GA36 com GA36. Verificação: uma partida em cada par com dois aparelhos; sem eles, o usuário decide se aceita a prova por papel (9.3 e 1.3) e a decisão fica registrada aqui.
