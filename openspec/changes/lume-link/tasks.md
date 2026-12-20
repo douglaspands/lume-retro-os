@@ -89,7 +89,7 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 
 ## 2. Formatos compartilhados
 
-- [ ] 2.1 Congelar no `lume-core` as mensagens da sessão (D4) e o arquivo de estado de `/run/lume/link/`, com número de membro e versão. Verificação: testes de leitura e escrita, mensagem truncada, versão desconhecida e sessão de três membros; formato em `docs/LUME-LINK.md`.
+- [x] 2.1 (2026-12-20, `lume-core/src/link.rs`, 14 testes; só os formatos, sem rede. Além do D4: `welcome`, `members`, `ping` para a queda em silêncio, e o convite com a lista de modos do jogo, de que o D5 precisa) Congelar no `lume-core` as mensagens da sessão (D4) e o arquivo de estado de `/run/lume/link/`, com número de membro e versão. Verificação: testes de leitura e escrita, mensagem truncada, versão desconhecida e sessão de três membros; formato em `docs/LUME-LINK.md`.
 - [ ] 2.2 Modos de ligação por core no catálogo (D5): nome, máximo de membros, forma de ligar e o que tem de ser igual. Verificação: testes do catálogo, com core sem modo e modo de campo inválido recusado com mensagem.
 
 - [x] 2.3 (2026-12-20, feita na sessão principal: `src/lume_tool/link_proxy.py`, 15 testes em `tests/unit/test_link_proxy.py`, suíte completa verde; ainda não usado entre os dois consoles, o que é a 2.4) `lume link-proxy` no PC (D14): repasse em espaço de usuário entre as redes USB dos dois consoles, com o centro escolhido por opção, portas configuráveis, atraso, perda e corte simulados, e registro. Verificação: testes de unidade com dois servidores locais (repasse nos dois sentidos, atraso, corte, porta ocupada, console ausente), escuta só nos endereços das redes dos consoles, e o uso em `docs/LUME-LINK.md`.

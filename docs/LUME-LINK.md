@@ -19,6 +19,74 @@ Chave `usb_ssh` em `ROMS/system/lume/settings.toml`. Quem obedece é o `usb-gadg
 - **Uma sessão que cai não mata tudo:** um programa que ela deixou rodando pode continuar no console, sem conexão com o PC.
 - No `events.log`: `usb OK usb-ssh: turned off in the settings (no SSH, no file copy, no MTP)` e `usb OK usb-ssh: turned on in the settings`.
 
+## Mensagens da sessão
+
+Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma linha dos exemplos exige uma versão nova; acrescentar um campo, um tipo ou um motivo, não.
+
+- **Transporte:** TCP, um objeto JSON em UTF-8 por linha, terminada em `\n`, com até 64 KiB.
+- **Campos de toda mensagem:** `v` (versão do protocolo), `from` (número do membro que fala) e `type`.
+- **Membros:** o centro é o 1 e numera os outros a partir do 2; 0 é quem ainda não tem número. O formato não supõe dois consoles: o limite de uma partida é o `max` do modo de ligação.
+- **Estrela:** cada membro fala só com o centro, que repassa aos outros com o `from` de quem falou.
+
+| `type` | Quem manda | Campos | Para quê |
+|---|---|---|---|
+| `hello` | os dois lados, sempre a primeira linha | `name`, `model`, `build` | apresentação |
+| `welcome` | centro | `you`, `session` | o número dado ao console e o identificador da sessão |
+| `members` | centro, a cada mudança | `members`: lista de `n`, `name`, `model`, `build` | quem está na sessão |
+| `invite` | qualquer membro | `invite` e a oferta | convite |
+| `accept` | cada convidado | `invite` e a oferta dele | aceite, com o jogo que ele escolheu |
+| `refuse` | convidado ou centro | `invite`, `reason` | recusa |
+| `ready` | cada jogador | `invite` | o save está copiado e o jogo pode abrir |
+| `start` | centro | `invite`, `mode`, `players`, `port` | o servidor da partida está de pé: abrir o jogo |
+| `end` | qualquer membro | `invite`, `reason` | o convite ou a partida acabou; a sessão continua |
+| `ping` | qualquer membro | | ainda aqui; não tem resposta |
+
+**Oferta:** `system`, `core`, `core_version`, `modes` (lista de `id` e `max`, o preferido primeiro), `game` (código do cabeçalho da ROM) e `title` (para a tela do outro; nunca vai a um log). O centro escolhe o primeiro modo do convite que todos os jogadores têm. É assim que um jogo só com cabo força o modo de cabo nos dois.
+
+**Motivos (`reason`):** `refused`, `timeout`, `busy`, `cancelled`, `full`, `core_version`, `no_mode`, `save_copy`, `start_failed`, `quit`, `sleep`, `link_lost`, `other`. Um motivo desconhecido é lido como `other`.
+
+**Servidor da partida:** fica no endereço que a conexão da sessão já usa, na porta do `start`. Assim a partida também passa pelo `lume link-proxy`.
+
+**Exemplo:** o membro 2 convida, com três consoles na sessão, e o jogo é para dois.
+
+```
+{"v":1,"from":2,"type":"invite","invite":7,"system":"gba","core":"gpsp_lume","core_version":"0.91-r3","modes":[{"id":"wireless","max":2}],"game":"ABCD","title":"Exemplo"}
+{"v":1,"from":3,"type":"accept","invite":7,"system":"gba", ...}
+{"v":1,"from":1,"type":"refuse","invite":7,"reason":"full"}
+{"v":1,"from":3,"type":"ready","invite":7}
+{"v":1,"from":1,"type":"start","invite":7,"mode":"wireless","players":[2,3],"port":55435}
+{"v":1,"from":3,"type":"end","invite":7,"reason":"quit"}
+```
+
+**Leitura:**
+
+- **Versão diferente:** não há sessão. O `hello` mantém `v`, `name`, `model` e `build` em toda versão futura, então cada console sabe quem é o outro; o de `v` menor é o que precisa ser atualizado.
+- **Campo desconhecido:** ignorado. **Tipo desconhecido:** a mensagem é pulada e a conexão continua.
+- **Mensagem cortada, longa demais ou inválida:** recusada, com o campo errado na mensagem de erro, sem repetir o texto recebido.
+
+## Arquivo de estado (`/run/lume/link/state`)
+
+Escrito pelo `lume-link` e lido pelo launcher e pelo `lume-run`. É um objeto JSON com fim de linha, trocado inteiro, e só existe enquanto o `lume-link` roda. Tem a versão própria (`STATE_VERSION` = 1), porque não sai do console.
+
+| `phase` | Significado | Campos garantidos |
+|---|---|---|
+| `search` | procurando outro console | |
+| `no_power` | papel host sem 5 V | |
+| `version` | o outro console usa outra versão do protocolo | `other` |
+| `session` | em sessão, sem convite | `me`, `session`, `members` |
+| `invite` | um convite espera resposta | os da sessão e `play` |
+| `starting` | aceito: copiando os saves e abrindo | os da sessão e `play` |
+| `match` | em partida | os da sessão, `play` e `play.start` |
+| `lost` | a ligação caiu durante a partida; o jogo continua | |
+
+- `pid`: o processo do `lume-link`. `me`: o número deste console (0 fora de sessão).
+- `members`: todos da sessão, este console incluído.
+- `play`: `invite`, `from` (quem convidou), a oferta dele e, a partir do início, `start` com `mode`, `players` e `server` (endereço e porta; o centro escuta nele, os outros conectam).
+- `reason`: por que o último convite ou partida acabou.
+- `other`: `v` e, se ele se apresentou, `console`.
+
+Um arquivo de outra versão, cortado ou sem o que a fase garante é lido como se não existisse. O `title` do jogo fica neste arquivo, que está em RAM; nenhum log o copia.
+
 ## Proxy no PC (`lume link-proxy`)
 
 Liga dois ou mais consoles através do PC, sem cabo entre eles. Serve só para desenvolvimento.
