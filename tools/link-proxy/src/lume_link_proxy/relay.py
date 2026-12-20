@@ -37,11 +37,11 @@ class Faults:
 
 
 async def _pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, faults: Faults,
-                rng: random.Random) -> int:
+                rng: random.Random, count: list[int]) -> int:
     """One direction. Each chunk leaves `delay` after it arrived (the delay does not limit the
-    rate), never before the one ahead of it. Returns the bytes relayed."""
+    rate), never before the one ahead of it. The bytes relayed go to `count[0]` as they go, so a
+    connection that is lost still tells them; also returned."""
     queue: asyncio.Queue[tuple[float, bytes]] = asyncio.Queue(QUEUE)
-    total = 0
 
     async def read() -> None:
         while True:
@@ -52,7 +52,6 @@ async def _pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, faul
                 return
 
     async def write() -> None:
-        nonlocal total
         while True:
             due, data = await queue.get()
             wait = due - time.monotonic()
@@ -64,19 +63,23 @@ async def _pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, faul
                 return
             writer.write(data)
             await writer.drain()
-            total += len(data)
+            count[0] += len(data)
 
     async with asyncio.TaskGroup() as group:
         group.create_task(read())
         group.create_task(write())
-    return total
+    return count[0]
 
 
 def _reset(writer: asyncio.StreamWriter) -> None:
     """End a connection with a TCP reset, so the console sees a failure and not the clean end of
-    a player who leaves. (A cable pulled out is silence, then a timeout: only the cable shows it.)"""
-    writer.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
-                                               struct.pack("ii", 1, 0))
+    a player who leaves. (A cable pulled out is silence, then a timeout: only the cable shows it.)
+    A socket the other side already ended is left as it is."""
+    try:
+        writer.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                                                   struct.pack("ii", 1, 0))
+    except OSError:
+        pass
     writer.transport.abort()
 
 
@@ -120,14 +123,13 @@ class Relay:
             _reset(writer)
             return
         self.log(f"{name}: open")
-        sent = received = None
+        sent, received = [0], [0]
         end = "closed"
         try:
             async with asyncio.timeout(self.faults.cut_after or None):
                 async with asyncio.TaskGroup() as group:
-                    out = group.create_task(_pump(reader, up_writer, self.faults, self.rng))
-                    back = group.create_task(_pump(up_reader, writer, self.faults, self.rng))
-            sent, received = out.result(), back.result()
+                    group.create_task(_pump(reader, up_writer, self.faults, self.rng, sent))
+                    group.create_task(_pump(up_reader, writer, self.faults, self.rng, received))
         except TimeoutError:
             end = "cut on purpose"
         except ExceptionGroup as group_error:
@@ -140,5 +142,5 @@ class Relay:
                     w.close()
                 else:
                     _reset(w)
-        size = "" if sent is None else f", {sent} bytes to the centre, {received} back"
-        self.log(f"{name}: {end} after {time.monotonic() - began:.1f} s{size}")
+        self.log(f"{name}: {end} after {time.monotonic() - began:.1f} s, "
+                 f"{sent[0]} bytes to the centre, {received[0]} back")
