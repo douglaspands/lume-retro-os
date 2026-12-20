@@ -141,5 +141,9 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 
 ## 10. Estudo do cabo link geral do GBA
 
+**Prioridade do usuário (2026-12-20):** três jogos de cabo link comum são o alvo principal da ligação, antes dos jogos de troca e batalha. O core de hoje não liga nenhum deles.
+
+**Achado no mesmo dia, ainda sem medir:** o core libretro `mgba_splitscreen` (MPL 2.0, experimental, do `Spuds0588`, sobre o mGBA) já é a saída B do D12: 2 a 4 GBAs ligados dentro de um core, com save state determinístico, netplay do RetroArch e a tela de um jogador só em cada console ("Focus", por quem vê). A dúvida é a velocidade: ele emula os dois GBAs sem recompilador, e o GA36 é o ponto fraco. Primeiro passo: pacote de teste e velocidade nos dois consoles, com um e com dois GBAs.
+
 - [ ] 10.1 Medir o que decide entre as saídas A e B do D12: transferências por quadro do jogo pedido, atraso entre os consoles (1.5) e custo de duas emulações no GA36. Verificação: os números em `docs/LUME-LINK.md`, sem nome de jogo.
 - [ ] 10.2 Recomendação e decisão do usuário: A, B ou recusado. Verificação: a decisão aqui e, se for A ou B, uma pendência nova em `docs/PENDENCIAS.md` com o resumo do estudo.

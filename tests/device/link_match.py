@@ -131,9 +131,9 @@ class Console:
         return self.sh("tail -n 400 /var/log/frontend.log | grep '\\[Netplay\\]' | tail -n 12 || true").splitlines()
 
     def speed(self) -> str:
-        """The last `fps` and `fps_nominal` of the metrics."""
-        head, last = self.sh("head -n 1 /run/lume/logs/metrics.header; tail -n 1 /run/lume/logs/metrics.pending").splitlines()[:2]
-        row = dict(zip(head.split(","), last.split(",")))
+        """The last `fps` and `fps_nominal` of the metrics (the file is away while it goes to the card)."""
+        lines = self.sh("head -n 1 /run/lume/logs/metrics.header; tail -n 1 /run/lume/logs/metrics.pending 2>/dev/null || true").splitlines()
+        row = dict(zip(lines[0].split(","), lines[1].split(","))) if len(lines) > 1 else {}
         return f"{row.get('fps') or '?'} of {row.get('fps_nominal') or '?'} fps"
 
     def record(self) -> bool:
