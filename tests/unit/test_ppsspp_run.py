@@ -118,6 +118,41 @@ def test_seeds_once_and_sets_the_backend_of_the_console(tmp_path, board, backend
         "[ControlMapping]\nCross = 10-189\nSave State = 1-132\nLoad State = 1-134\n")
 
 
+START7 = "2026-12-20T10:00:00 7 game OK psp ppsspp - start"
+START8 = "2026-12-20T11:00:00 8 game OK psp ppsspp - start"
+ENDED = "2026-12-20T10:00:03 7 game OK psp ppsspp - exit=0 end=quit-combo secs=3"
+CRASH = "2026-12-20T10:00:03 7 game FAIL psp ppsspp - exit=sig5 end=normal secs=2"
+OTHER = "2026-12-20T10:30:00 8 game OK snes retroarch snes9x exit=0 end=menu-quit secs=99"
+
+
+@pytest.mark.parametrize("card,pending,kept", [
+    ([START7, ENDED], [], False),                    # closed while opening, start line not written yet
+    ([START7, ENDED], [OTHER, START8], False),       # the same, with this session's start line
+    ([], [START8, ENDED.replace(" 7 ", " 8 "), START8], False),   # both sessions in this boot
+    ([START7, CRASH], [START8], True),               # Vulkan crashed: PPSSPP's fallback stays
+    ([START7, CRASH], [OTHER, START8], True),        # another system's good end does not count
+    ([START7, ENDED, START7], [], True),             # power cut: a start of another boot, no end
+    ([START7, ENDED, START7], [START8], True),
+    ([], [], True),                                  # nothing known
+])
+def test_the_failed_backend_mark_goes_only_after_a_good_end(tmp_path, card, pending, kept):
+    system = tmp_path / "saves/psp/ppsspp/PSP/SYSTEM"
+    system.mkdir(parents=True)
+    mark = system / "FailedGraphicsBackends.txt"
+    mark.write_text("VULKAN")
+    logs, run = tmp_path / "logs", tmp_path / "run/logs"
+    logs.mkdir()
+    run.mkdir(parents=True)
+    (run / "boot-n").write_text("8\n")
+    if card:
+        (logs / "events.log").write_text("\n".join(card) + "\n")
+    if pending:
+        (run / "events.pending").write_text("\n".join(pending) + "\n")
+    _, err = _run(tmp_path, "r36s", {"LUME_RUN": str(tmp_path / "run"), "LUME_LOGS_DIR": str(logs)})
+    assert mark.exists() == kept
+    assert ("backend mark" in err) == (not kept)
+
+
 def test_the_shoulders_follow_the_codes_ppsspps_sdl_sends(tmp_path):
     # 2026-12-16: PPSSPP's SDL sends L as 10-193 and R as 10-192; the factory file has them, an
     # old factory file (10-194/195) is rewritten, and a mapping the user made stays

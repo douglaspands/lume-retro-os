@@ -20,8 +20,8 @@
 #
 # usage: ppsspp-run GAME
 # LUME_PPSSPP_DIR (the app's folder), LUME_PPSSPP_FACTORY (the factory ini), LUME_SAVES
-# (/storage/saves), LUME_BENCH_PRELOAD_FILE, LUME_MIMALLOC_LIB, LUME_PERSONA (lume-persona), LUME_BOARD_FILE (/etc/lume/board) change for
-# the tests.
+# (/storage/saves), LUME_BENCH_PRELOAD_FILE, LUME_MIMALLOC_LIB, LUME_PERSONA (lume-persona), LUME_BOARD_FILE (/etc/lume/board),
+# LUME_RUN (/run/lume), LUME_LOGS_DIR (/storage/logs) change for the tests.
 set -u
 
 rom="${1:-}"
@@ -68,6 +68,23 @@ else
 fi
 if [ -f "$system/ppsspp.ini" ]; then
 	sed -i "s/^GraphicsBackend = .*/GraphicsBackend = $backend/" "$system/ppsspp.ini"
+fi
+# PPSSPP writes the backend it is about to try in FailedGraphicsBackends.txt and deletes the file
+# after 10 drawn frames, so a game closed while it still opens leaves the mark and the next one
+# falls back from Vulkan to OpenGL ES (2026-12-20). The mark goes only when the last PSP session
+# ended well (exit=0 in the events log); after a crash, a forced end or a power cut (a start with
+# no end) it stays, and PPSSPP's fallback works. lume-run writes the start line of this session
+# around now: it is the one of this boot, and it is skipped.
+mark="$system/FailedGraphicsBackends.txt"
+if [ -f "$mark" ]; then
+	run_logs="${LUME_RUN:-/run/lume}/logs"
+	if cat "${LUME_LOGS_DIR:-/storage/logs}/events.log" "$run_logs/events.pending" 2>/dev/null |
+		awk -v boot="$(cat "$run_logs/boot-n" 2>/dev/null)" '
+			$3 == "game" && $5 == "psp" && $6 == "ppsspp" && !(/ start$/ && $2 == boot) { last = $0 }
+			END { exit last !~ / exit=0 / }'; then
+		rm -f "$mark"
+		echo "ppsspp-run: backend mark of a session closed early removed" >&2
+	fi
 fi
 # The system's save state keys (psp-n64-portmaster 2.16): lume-run taps F2 (Save State, 1-132)
 # and F4 (Load State, 1-134) on "Lume Keys"; a controls.ini made before they existed gets them
