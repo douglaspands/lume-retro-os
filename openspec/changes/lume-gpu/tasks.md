@@ -362,7 +362,7 @@ usuário: o placar não compara com o sistema de fábrica.
 
 ## 6. Integração
 
-- [ ] 6.1 (**só a GPU desde 2026-12-19:** as classes limitadas por ela, que são o PSP pesado, os shaders e os ports 3D; o N64 e o arcade são da CPU e ficam com a `psp-n64-portmaster`) J5, placar final dos dois consoles com tudo o que foi aceito, juntando os antes/depois de cada mudança aceita (sem linha de base separada, 2026-12-14): por classe, a média geométrica antes/depois e o ruído, o gargalo que sobrou e a energia; registrar o que falta como pendência nova (decisão do usuário, 2026-12-12: sem comparação com o sistema de fábrica). Verificação: `docs/benchmark/ga36.md` e `docs/benchmark/r36s.md` com o veredito por classe; validado com ROMs de teste do usuário.
+- [x] 6.1 (**fechada em 2026-12-20:** placar final nos dois `docs/benchmark/<console>.md`; o PSP foi medido de novo na imagem de 2026-12-19 e encerrado a pedido do usuário na 10ª de 12 rodadas do R36S; sem energia no PSP, consoles no carregador; o que falta já está na P-89 e na P-147) (**só a GPU desde 2026-12-19:** as classes limitadas por ela, que são o PSP pesado, os shaders e os ports 3D; o N64 e o arcade são da CPU e ficam com a `psp-n64-portmaster`) J5, placar final dos dois consoles com tudo o que foi aceito, juntando os antes/depois de cada mudança aceita (sem linha de base separada, 2026-12-14): por classe, a média geométrica antes/depois e o ruído, o gargalo que sobrou e a energia; registrar o que falta como pendência nova (decisão do usuário, 2026-12-12: sem comparação com o sistema de fábrica). Verificação: `docs/benchmark/ga36.md` e `docs/benchmark/r36s.md` com o veredito por classe; validado com ROMs de teste do usuário.
 
 ## Propostas da onda 2 (esperam a aprovação do usuário)
 
