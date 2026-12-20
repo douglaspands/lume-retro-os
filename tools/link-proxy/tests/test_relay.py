@@ -134,6 +134,24 @@ def test_a_cut_ends_the_connection_and_a_new_one_works():
     assert any("cut on purpose" in line for line in log)
 
 
+def test_a_member_that_resets_is_lost_with_the_bytes_counted():
+    # a console whose game closes ends its socket at once: the relay reports the connection as
+    # lost, with the bytes of both ways so far, and does not fail on the socket already gone
+    async def client(port, log):
+        reader, writer = await asyncio.open_connection(PC, port)
+        writer.write(b"abcd")
+        assert await reader.readexactly(4) == b"ABCD"
+        sock = writer.get_extra_info("socket")
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")
+        writer.transport.abort()
+        await _ended(log, "after")
+
+    _, log = _session(client)
+    end = log[-1]
+    assert "lost" in end or "closed" in end
+    assert "4 bytes to the centre, 4 back" in end
+
+
 def test_a_centre_that_does_not_answer_ends_the_member_connection():
     async def client(port, log):
         with pytest.raises(OSError):
