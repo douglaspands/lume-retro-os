@@ -177,8 +177,8 @@ def rootfs_stage(target: Target, v: version.BuildVersion, language: str,
         timer, f"{target.name}: rootfs", tar, lambda: rootfs.stage_inputs(target, v, language),
         lambda: rootfs.build_rootfs(target, v, language), required=[out / "manifest.txt"])
     # checked on a skipped stage too, so no image ever comes from a rootfs with a forbidden
-    # package (sdl3-runtime D3: the original sdl2)
-    rootfs.check_manifest(out / "manifest.txt")
+    # package (sdl3-runtime D3: the original sdl2) or with Alpine's build of one of ours
+    rootfs.check_manifest(out / "manifest.txt", rootfs.project_versions(target))
     return tar
 
 

@@ -42,6 +42,43 @@ FORBIDDEN_PACKAGES = {
 }
 
 
+class AlpinePackageError(RuntimeError):
+    """The image has Alpine's build of a package the project makes."""
+
+
+def project_versions(target: Target) -> dict[str, str]:
+    """Package -> version, of every package in out/repo/<arch> that a current aport makes (the
+    aport itself or a subpackage of it, at the pkgver of its APKBUILD).
+
+    apk installs the highest version of any repository, and -r100 only wins over the same pkgver:
+    on 2026-12-20 Alpine's mesa 26.3.2-r0 replaced the project's 26.3.1-r100 (with the lume-gpu
+    patches) in a build that only changed the kernel. So the image asks for these versions, and
+    its manifest is checked against them (r36s-gpu-wake D3)."""
+    from lume_tool import fragments as frag
+    from lume_tool import packages
+    from lume_tool.fragment_build import read_aports
+
+    arch = target.alpine_arch
+    aports = {n: a for n, a in read_aports().items() if a.builds_for(arch) and not a.test_only}
+    pkgver = {n: frag.apkbuild_version((REPO_ROOT / "aports" / n / "APKBUILD").read_text(),
+                                       f"{n}/APKBUILD")[0] for n in aports}
+    hashes = packages.read_repo_hashes(arch).packages
+    found = {}
+    for name, files in frag.apk_files(packages.arch_repo_dir(arch)).items():
+        # the origin abuild wrote in the package: an APKBUILD may add a subpackage for one arch
+        # only (mesa-vulkan-panfrost), which no reading of `subpackages` sees
+        origin = dict(packages.read_apk_pkginfo(files[0].path)).get("origin", name)
+        version_ = hashes[name].version if name in hashes else files[0].version
+        if origin in aports and version_.rpartition("-r")[0] == pkgver[origin]:
+            found[name] = version_
+    return found
+
+
+def pinned(names: list[str], versions: dict[str, str]) -> list[str]:
+    """The image's package list with `name=version` for what the project makes."""
+    return [f"{n}={versions[n]}" if n in versions else n for n in names]
+
+
 def target_out(target: Target) -> Path:
     return out_dir() / target.name
 
@@ -65,6 +102,8 @@ printf '%s/v{ver}/main\\n%s/v{ver}/community\\n' {mirror} {mirror} > $R/etc/apk/
 apk add --root $R --initdb --update-cache --no-progress \\
     --repositories-file $R/etc/apk/repositories -X /repo \\
     $(cat /work/packages.txt)
+# the versions were for this install only (project_versions): the world keeps the names
+sed -i 's/=.*$//' $R/etc/apk/world
 
 # Mount point of the console modules image (BOOT/<console>/modules, kernel-modules-image
 # D3): the modules of the cross-compiled kernel stay out of SYSTEM, so a kernel-only change
@@ -144,7 +183,8 @@ def stage_inputs(target: Target, v: version.BuildVersion | None, language: str):
     from lume_tool import stage_inputs
 
     return stage_inputs.rootfs_inputs(
-        target, _rootfs_script(target, language), pkglists.all_packages(target), language,
+        target, _rootfs_script(target, language),
+        pinned(pkglists.all_packages(target), project_versions(target)), language,
         version.os_release() if v is not None else "", leiame.render(),
         stage_inputs.mirror_index_hash(ALPINE_VERSION, MIRROR, target.alpine_arch))
 
@@ -163,7 +203,8 @@ def build_rootfs(target: Target, v: version.BuildVersion | None = None,
     osr.unlink(missing_ok=True)
     if v is not None:
         osr.write_text(version.os_release())
-    (work / "packages.txt").write_text("\n".join(pkglists.all_packages(target)) + "\n")
+    (work / "packages.txt").write_text("\n".join(
+        pinned(pkglists.all_packages(target), project_versions(target))) + "\n")
     # The catalog and the launcher runners of the image are checked before any build step
     # (game-library: an emulator citing a missing runner stops the build)
     errs = catalog.validate(catalog.load())
@@ -200,13 +241,20 @@ def forbidden_in(packages: dict[str, str]) -> list[str]:
     return sorted(n for n in packages if n in FORBIDDEN_PACKAGES)
 
 
-def check_manifest(path: Path) -> None:
-    """Fail when the image manifest lists a forbidden package (sdl3-runtime D3)."""
-    bad = forbidden_in(read_manifest(path))
+def check_manifest(path: Path, versions: dict[str, str] | None = None) -> None:
+    """Fail when the image manifest lists a forbidden package (sdl3-runtime D3) or, with the
+    `project_versions` of the target, a package of the project at another version (a dependency
+    is not in the package list, so only this sees it)."""
+    installed = read_manifest(path)
+    bad = forbidden_in(installed)
     if bad:
         raise ForbiddenPackageError(
             f"{path}: forbidden packages in the image: "
             + "; ".join(f"{n} ({FORBIDDEN_PACKAGES[n]})" for n in bad))
+    foreign = [f"{n} {installed[n]} (the project's is {v})"
+               for n, v in sorted((versions or {}).items()) if installed.get(n, v) != v]
+    if foreign:
+        raise AlpinePackageError(f"{path}: not the project's build: " + "; ".join(foreign))
 
 
 def make_system(target: Target, rootfs_tar: Path, dest: Path,

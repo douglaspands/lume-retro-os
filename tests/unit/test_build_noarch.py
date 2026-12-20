@@ -88,7 +88,7 @@ def test_layers_never_build_a_noarch_fragment_per_arch(calls, monkeypatch):
     monkeypatch.setattr(build, "_initramfs_stage", lambda *a, **k: None)
     monkeypatch.setattr(build.rootfs, "system_limit_mib", lambda t: 1)
     # the stages are fakes: no manifest to check for forbidden packages
-    monkeypatch.setattr(build.rootfs, "check_manifest", lambda path: None)
+    monkeypatch.setattr(build.rootfs, "check_manifest", lambda path, versions: None)
     build.build_layer(get_target("vm"), None, "en", rebuild_packages=True,
                       timer=StageTimer(out=lambda s: None))
     names, force = built[0]

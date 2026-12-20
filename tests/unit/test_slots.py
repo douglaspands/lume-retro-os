@@ -310,6 +310,45 @@ def test_a_manifest_with_the_original_sdl2_is_refused(tmp_path):
         rootfs.check_manifest(manifest)
 
 
+def test_alpines_build_of_a_project_package_is_refused(tmp_path):
+    """2026-12-20: Alpine's mesa 26.3.2-r0 took the place of the project's 26.3.1-r100."""
+    ours = {"mesa": "26.3.1-r100", "mesa-egl": "26.3.1-r100", "lume-core": "1.0-r42"}
+    manifest = tmp_path / "manifest.txt"
+    manifest.write_text("# arch: aarch64\nlume-core 1.0-r42\nmesa 26.3.1-r100\nmusl 1.2.6-r7\n")
+    rootfs.check_manifest(manifest, ours)            # one that is not installed is no error
+    manifest.write_text("# arch: aarch64\nlume-core 1.0-r42\nmesa 26.3.2-r0\n")
+    with pytest.raises(rootfs.AlpinePackageError, match=r"mesa 26\.3\.2-r0 \(the project's is 26\.3\.1"):
+        rootfs.check_manifest(manifest, ours)
+    assert rootfs.pinned(["musl", "mesa-egl"], ours) == ["musl", "mesa-egl=26.3.1-r100"]
+
+
+def test_project_versions_take_the_packages_of_the_current_aports(tmp_path, monkeypatch):
+    from lume_tool import fragment_build, manifests, packages
+    from lume_tool.targets import get_target
+
+    repo = tmp_path / "out/repo/aarch64"
+    repo.mkdir(parents=True)
+    for f in ("mesa-26.3.1-r100", "mesa-26.1.6-r101", "mesa-vulkan-panfrost-26.3.1-r100",
+              "gone-1.0-r3", "eudev-3.2.14-r100"):
+        (repo / f"{f}.apk").write_bytes(b"x")
+    aports = tmp_path / "repo/aports"
+    for name, ver in (("mesa", "26.3.1"), ("eudev", "3.2.15")):
+        (aports / name).mkdir(parents=True)
+        # a subpackage added inside a `case`, as mesa does: only the built package tells its aport
+        (aports / name / "APKBUILD").write_text(
+            f'pkgname={name}\npkgver={ver}\npkgrel=100\narch="all"\n')
+    monkeypatch.setattr(packages, "read_apk_pkginfo",
+                        lambda apk: [("origin", apk.name.split("-", 1)[0])])
+    read = fragment_build.read_aports
+    monkeypatch.setattr(fragment_build, "read_aports", lambda: read(aports))
+    monkeypatch.setattr(rootfs, "REPO_ROOT", tmp_path / "repo")
+    monkeypatch.setattr(packages, "arch_repo_dir", lambda arch: tmp_path / "out/repo" / arch)
+    monkeypatch.setattr(packages, "read_repo_hashes", manifests.RepoHashes)
+    # not `gone` (no aport makes it) nor eudev (published before its aport moved on)
+    assert rootfs.project_versions(get_target("r36s")) == {
+        "mesa": "26.3.1-r100", "mesa-vulkan-panfrost": "26.3.1-r100"}
+
+
 def test_the_rootfs_stage_fails_on_a_forbidden_package(tmp_path, monkeypatch):
     """Checked after the stage, also when it was skipped: no slots and no image follow."""
     from lume_tool import build
