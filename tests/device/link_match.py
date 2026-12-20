@@ -6,7 +6,11 @@ arguments (a bind mount, gone at the end and at any reboot): the centre hosts, t
 to the PC's address on its own cable. Nothing of the build changes.
 
     uv run python tests/device/link_match.py --game <text in the file name> [--member-game <text>]
-        [--center r36s] [--system gba] [--hold 60] [--cut] [--keep-open] [--shots DIR]
+        [--center r36s] [--system gba] [--hold 60] [--cut] [--keep-open] [--shots DIR] [--core DIR]
+
+--core DIR tries a core under test: DIR/<arch>/<name>_libretro.so (arch armv7 or aarch64) goes in
+RAM over the console's <name>_libretro.so and <name>_lume_libretro.so (bind mounts, gone at the end
+and at any reboot), and the core's `link:` log lines are printed.
 
 Checks: the two games run; the connection is up on both and through the proxy; data goes both ways
 for --hold seconds; with --cut, the proxy goes away and each game goes on alone. The save of the
@@ -28,6 +32,7 @@ PORT = 55435
 SCRIPT = "/usr/libexec/lume/frontends/retroarch"
 WORK = "/run/lume-link-test"
 RAM_CFG = "/home/game/.config/retroarch/retroarch.cfg"
+CORES = "/usr/lib/libretro"
 EXTRA = "/run/lume/retroarch-extra.cfg"
 # a match is announced to nobody: RetroArch's defaults tell its public lobby and open the router
 EXTRA_KEYS = ('netplay_public_announce = "false"', 'netplay_nat_traversal = "false"')
@@ -99,6 +104,27 @@ class Console:
         if r.returncode:
             raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
 
+    def mount_core(self, folder: Path) -> list[str]:
+        """The cores of folder/<arch>/ in RAM over the console's; the paths covered."""
+        arch = "armv7" if self.sh("uname -m").strip().startswith("armv7") else "aarch64"
+        covered = []
+        for so in sorted((folder / arch).glob("*_libretro.so")):
+            stem = so.name.removesuffix("_libretro.so")
+            r = subprocess.run(self._ssh(f"cat > {WORK}/{so.name} && chmod 644 {WORK}/{so.name}"),
+                               input=so.read_bytes(), capture_output=True)
+            if r.returncode:
+                raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
+            for target in (f"{CORES}/{stem}_libretro.so", f"{CORES}/{stem}_lume_libretro.so"):
+                if self.sh(f"[ -f {target} ] && echo yes || true").strip():
+                    self.sh(f"mount --bind {WORK}/{so.name} {target}")
+                    covered.append(target)
+        if not covered:
+            raise SystemExit(f"{self.name}: no core of {folder / arch} is on the console")
+        return covered
+
+    def core_log(self) -> list[str]:
+        return self.sh("tail -n 2000 /var/log/frontend.log | grep 'link:' | tail -n 8 || true").splitlines()
+
     def _ssh(self, cmd: str) -> list[str]:
         from lume_tool.dev import ssh_argv
 
@@ -153,7 +179,8 @@ class Console:
 
     def restore(self) -> None:
         q = shlex.quote(self.save)
-        self.sh(f"grep -q ' {SCRIPT} ' /proc/mounts && umount {SCRIPT} ; "
+        self.sh(f"for m in $(grep -o ' {CORES}/[^ ]*_libretro.so ' /proc/mounts) ; do umount $m ; done ; "
+                f"grep -q ' {SCRIPT} ' /proc/mounts && umount {SCRIPT} ; "
                 f"if [ -f {WORK}/extra ] ; then cp {WORK}/extra {EXTRA} ; else rm -f {EXTRA} ; fi ; "
                 f"if [ -f {WORK}/save ] ; then cp -p {WORK}/save {q} ; else rm -f {q} ; fi ; "
                 f"[ ! -f {WORK}/retroarch.cfg ] || {{ cp {WORK}/retroarch.cfg {RAM_CFG} && chown game:game {RAM_CFG} ; }} ; "
@@ -185,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--record", type=Path, metavar="DIR",
                     help="with --keep-open: the buttons of both consoles, for `lume dev play`, and "
                          "each save as the match left it, before the old one comes back")
+    ap.add_argument("--core", type=Path, metavar="DIR",
+                    help="a core under test: DIR/<arch>/<name>_libretro.so in RAM over the console's")
     args = ap.parse_args(argv)
 
     plan = make_plan(args.center, lume.consoles(), [PORT])
@@ -202,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
                      (member, netplay_args(False, plan.members[0].pc_address, member.name))):
             prepared.append(c)
             c.prepare(a)
+            if args.core:
+                print(f"  {c.name}: core under test over {', '.join(c.mount_core(args.core))}")
         check("the centre opens the game", center.open())
         check("the centre listens", wait(lambda: f":{PORT} " in center.sh(f"netstat -tln | grep ':{PORT} ' || true"), 20))
         check("the member opens the game", member.open())
@@ -216,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         for c in both:
             print(f"  {c.name}: {c.speed()}")
             print("\n".join("    " + s for s in c.netplay_log()))
+            if args.core:
+                print("\n".join("    " + s for s in c.core_log()))
             if args.shots:
                 cmd_shot(c.host, args.shots / f"{c.name.lower()}.png")
         if args.keep_open:
@@ -229,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
                     print("  the link went away", flush=True)
                     break
             print("\n".join(f"    {c.name} {s}" for c in both for s in c.netplay_log()[-4:]))
+            if args.core:
+                print("\n".join(f"    {c.name} {s}" for c in both for s in c.core_log()))
         if args.cut:
             proxy.terminate()
             check("both see the cut", wait(lambda: not any(c.linked() for c in both), 20))
