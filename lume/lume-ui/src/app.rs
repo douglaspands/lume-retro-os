@@ -259,6 +259,11 @@ const TIME_ANSWER: Duration = Duration::from_secs(10);
 /// Unused space after ROMS below this is the partition alignment, not worth a line.
 const SPARE_MIN: u64 = 256 << 20;
 
+/// How long the Card panel waits for the service to say how much ROMS can grow, and how often it
+/// looks (only while it waits).
+const PLAN_WAIT: Duration = Duration::from_secs(3);
+const PLAN_TICK: Duration = Duration::from_millis(50);
+
 /// What the Card panel shows (device-fixes D5, launcher-adjustments 15.4), read when the
 /// item is focused: nothing runs while it is open, "Optimize now" restarts into it.
 #[derive(Debug, Clone, Default)]
@@ -272,6 +277,18 @@ pub struct CardPanel {
     pub result: Option<lume_core::cardreq::Status>,
     /// unused bytes after ROMS (None: none worth showing)
     pub spare: Option<u64>,
+    /// how much ROMS can grow into them (15.11); None until the service answers
+    pub growth: Option<lume_core::cardreq::Growth>,
+    /// the last expansion: its boot and its result
+    pub last_expand: Option<u64>,
+    pub expanded: Option<lume_core::cardreq::Status>,
+}
+
+impl CardPanel {
+    /// The panel offers "Expand to the end of the card".
+    fn can_expand(&self) -> bool {
+        self.spare.is_some() && self.growth.is_some_and(|g| g.bytes() >= SPARE_MIN)
+    }
 }
 
 /// A byte count as GB with one decimal ("58,4 GB" outside English, as the prototype).
@@ -474,6 +491,8 @@ enum ConfirmKind {
     /// "Optimize now" of the Card panel: the request on the card, then a restart (15.4);
     /// Cancel and B close it, back to the panel (no system menu behind it)
     Optimize,
+    /// "Expand to the end of the card" of the same panel (15.11), the same way
+    Expand,
     /// "Set the time" (3.3): the request to the clock service; Cancel and B go back to the
     /// fields as they were
     SetTime,
@@ -605,6 +624,8 @@ pub struct App<S: SystemAdapter> {
     pub clock_run: PathBuf,
     /// a time request waits for the service's answer since then
     time_asked: Option<Instant>,
+    /// when the Card panel asked the service how much ROMS can grow (15.11)
+    plan_asked: Option<Instant>,
     level: BTreeMap<&'static str, u8>,
     /// cover texture and the part of it that is the image
     thumbs: Lru<GameRef, (TextureId, Rect)>,
@@ -782,6 +803,7 @@ impl<S: SystemAdapter> App<S> {
             time_edit: None,
             clock_run: lume_core::clock::request_dir(),
             time_asked: None,
+            plan_asked: None,
             level: BTreeMap::new(),
             thumbs: Lru::new(cache),
             free_list: Vec::new(),
@@ -1064,7 +1086,7 @@ impl<S: SystemAdapter> App<S> {
         }
         match ev {
             Ev::Tick => {
-                let mut redraw = false;
+                let mut redraw = self.plan_poll(now);
                 if !self.idle && self.idle_wait().is_some_and(|d| d.is_zero()) {
                     self.enter_idle();
                 }
@@ -1301,6 +1323,7 @@ impl<S: SystemAdapter> App<S> {
                     }
                 } else {
                     self.card_info = None; // leaving the item stops the polling
+                    self.plan_asked = None;
                 }
                 self.about_follow();
                 // the Energy item got the focus: what the service has in force now
@@ -1446,6 +1469,9 @@ impl<S: SystemAdapter> App<S> {
         if self.on_system_row() || self.waiting_for_ssh_code() || self.time_asked.is_some() {
             min(Duration::from_millis(1000));
         }
+        if self.plan_asked.is_some() {
+            min(PLAN_TICK);
+        }
         // a loading screen: the indeterminate bar's next frame, the smooth bar's while a step
         // runs (task 16.7, 10 a second); a long task that does not move only looks every 2 s
         // whether its process still lives
@@ -1505,24 +1531,52 @@ impl<S: SystemAdapter> App<S> {
             last_check: self.read_marker("last-check"),
             result: lume_core::cardreq::read_trim_result(&self.card_markers()),
             spare: self.sys.card_spare().filter(|b| *b >= SPARE_MIN),
+            growth: None,
+            last_expand: self.read_marker(lume_core::cardreq::LAST_EXPAND),
+            expanded: lume_core::cardreq::read_expand_result(&self.card_markers()),
         };
+        // only root reads the raw partition: the service says how much it can grow
+        self.plan_asked = None;
+        if c.spare.is_some() {
+            let _ = std::fs::remove_file(self.card_run.join(lume_core::cardreq::PLAN_ANSWER));
+            if std::fs::write(self.card_run.join(lume_core::cardreq::PLAN_REQUEST), b"").is_ok() {
+                self.plan_asked = Some(Instant::now());
+            }
+        }
         self.card_info = Some(c);
     }
 
-    /// A on "Optimize now" (launcher-adjustments 15.4, option c of the user): the confirmation
-    /// of the system menu, "Restart and optimize" on top, Cancel below and focused.
-    fn card_action(&mut self) {
-        self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind: ConfirmKind::Optimize, focus: 1 }) });
+    /// The service's answer to the question of `read_card`: true when the panel changes. Without
+    /// one in `PLAN_WAIT` the panel only shows the way through the PC.
+    fn plan_poll(&mut self, now: Instant) -> bool {
+        let Some(asked) = self.plan_asked else { return false };
+        let answer = std::fs::read_to_string(self.card_run.join(lume_core::cardreq::PLAN_ANSWER)).ok();
+        if answer.is_none() && now.duration_since(asked) < PLAN_WAIT {
+            return false;
+        }
+        self.plan_asked = None;
+        if let Some(ci) = &mut self.card_info {
+            ci.growth = Some(answer.map_or(lume_core::cardreq::Growth::None, |t| lume_core::cardreq::Growth::parse(&t)));
+        }
+        true
     }
 
-    /// Leaves the optimization request on the card for the initramfs of the next boot
-    /// (`ROMS/system/card/check-next-boot` with the number of this boot), written here and not
-    /// by the service so it is on the card before the restart.
-    fn request_optimize(&self) -> std::io::Result<()> {
+    /// A on "Optimize now" (launcher-adjustments 15.4, option c of the user) or, on the second
+    /// line, "Expand to the end of the card" (15.11): the confirmation of the system menu, the
+    /// affirmative on top, Cancel below and focused.
+    fn card_action(&mut self, line: usize) {
+        let kind = if line == 1 { ConfirmKind::Expand } else { ConfirmKind::Optimize };
+        self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind, focus: 1 }) });
+    }
+
+    /// Leaves a request on the card for the initramfs of the next boot
+    /// (`ROMS/system/card/<name>` with the number of this boot), written here and not by the
+    /// service so it is on the card before the restart.
+    fn request_at_boot(&self, name: &str) -> std::io::Result<()> {
         let boot: u64 = std::fs::read_to_string(self.dirs.storage.join("logs/.boot")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
         let dir = self.card_markers();
         std::fs::create_dir_all(&dir)?;
-        lume_core::atomic::write(&dir.join(lume_core::cardreq::Verb::CheckNextBoot.name()), format!("{boot}\n").as_bytes())
+        lume_core::atomic::write(&dir.join(name), format!("{boot}\n").as_bytes())
     }
 
     fn toast_key(&mut self, key: &'static str) {
@@ -1644,7 +1698,7 @@ impl<S: SystemAdapter> App<S> {
     /// (left and right do nothing, D8) and B goes back to the menu.
     fn system_input(&mut self, mut m: SystemMenu, a: Action) -> Option<SystemMenu> {
         if let Some(mut c) = m.confirm {
-            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::SetTime | ConfirmKind::Advanced);
+            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::Expand | ConfirmKind::SetTime | ConfirmKind::Advanced);
             match a {
                 Action::Up => c.focus = 0,
                 Action::Down => c.focus = 1,
@@ -1665,16 +1719,19 @@ impl<S: SystemAdapter> App<S> {
                                 self.exit = Some(Exit::Shutdown);
                                 self.leaving = power(false);
                             }
-                            ConfirmKind::Optimize => match self.request_optimize() {
-                                Ok(()) => {
-                                    self.exit = Some(Exit::Restart);
-                                    self.leaving = power(true);
+                            ConfirmKind::Optimize | ConfirmKind::Expand => {
+                                let name = if c.kind == ConfirmKind::Expand { lume_core::cardreq::EXPAND_REQUEST } else { lume_core::cardreq::Verb::CheckNextBoot.name() };
+                                match self.request_at_boot(name) {
+                                    Ok(()) => {
+                                        self.exit = Some(Exit::Restart);
+                                        self.leaving = power(true);
+                                    }
+                                    Err(e) => {
+                                        lume_core::log::line("lume-ui", &format!("{name} request not written: {e}"));
+                                        self.toast_key("card_optimize_fail");
+                                    }
                                 }
-                                Err(e) => {
-                                    lume_core::log::line("lume-ui", &format!("optimization request not written: {e}"));
-                                    self.toast_key("card_optimize_fail");
-                                }
-                            },
+                            }
                             ConfirmKind::SetTime => self.request_time(),
                             ConfirmKind::Advanced => self.set_advanced(true),
                         }
@@ -2507,7 +2564,8 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Games => vec![PanelRow::Action, PanelRow::Toggle],
             // All packages: the list has its own keys (about_input)
             SetRow::About if self.about.as_ref().is_some_and(|i| !i.packages.is_empty()) => vec![PanelRow::Action],
-            // Optimize now
+            // Optimize now, and Expand to the end of the card when ROMS can grow (15.11)
+            SetRow::Card if self.card_info.as_ref().is_some_and(|c| c.can_expand()) => vec![PanelRow::Action, PanelRow::Action],
             SetRow::Card => vec![PanelRow::Action],
             // the fields: their own keys (time_input) while the panel has the focus
             SetRow::SetTime => vec![PanelRow::Action],
@@ -2722,7 +2780,7 @@ impl<S: SystemAdapter> App<S> {
                 Action::A => match lines[pf] {
                     PanelRow::Choice(i) => self.choose(row, i),
                     PanelRow::Toggle => self.adjust(row, 1),
-                    PanelRow::Action if row == SetRow::Card => self.card_action(),
+                    PanelRow::Action if row == SetRow::Card => self.card_action(pf),
                     PanelRow::Action if row == SetRow::Games && pf == 2 => self.open_retroarch_menu(),
                     PanelRow::Action => {
                         // Games: Update lists
@@ -3904,6 +3962,7 @@ impl<S: SystemAdapter> App<S> {
                     ConfirmKind::Restart => (self.tr("restart"), self.tr("restart_title"), self.tr("restart_ask")),
                     ConfirmKind::PowerOff => (self.tr("power_off"), self.tr("power_title"), self.tr("power_ask")),
                     ConfirmKind::Optimize => (self.tr("card_optimize_yes"), self.tr("card_trim_now"), self.tr("card_optimize_ask")),
+                    ConfirmKind::Expand => (self.tr("card_expand_yes"), self.tr("card_expand"), self.tr("card_expand_ask")),
                     ConfirmKind::SetTime => (self.tr("time_apply"), self.tr("set_time"), self.time_edit.map(|t| t.text()).unwrap_or_default()),
                     ConfirmKind::Advanced => unreachable!("drawn by draw_advanced_confirm"),
                 };
@@ -4446,6 +4505,7 @@ impl<S: SystemAdapter> App<S> {
         // in sight, with room left for the note
         let fit = (((inner.bottom() as f32 - y) / pitch) as usize).saturating_sub(1).max(1);
         let mut note: Option<(&'static str, bool)> = None; // (text key, with the ◀▶ arrows)
+        let mut note_x = String::new(); // what goes in the note's {x}
         match row {
             SetRow::Language | SetRow::Theme => {
                 let (names, chosen): (Vec<String>, usize) = if row == SetRow::Language {
@@ -4602,8 +4662,12 @@ impl<S: SystemAdapter> App<S> {
                 line(self, c, y, &self.tr("card_last_trim"), Some(&boot(ci.last_trim, self)), false, false, true);
                 y += pitch;
                 // the result of the last optimization on a line of its own, value only (the
-                // label and the result do not fit one line at 640x480)
+                // label and the result do not fit one line at 640x480); it and the last check give
+                // their lines to the note when the last expansion failed and another one is offered
+                // (the fullest panel; the Spanish note takes five lines)
+                let crowded = ci.can_expand() && matches!(ci.expanded, Some(Status::Fail(_)));
                 match &ci.result {
+                    _ if crowded => {}
                     Some(Status::Ok(Some(b))) => {
                         let t = format!("✓ {} {}", gb_text(*b, &lang), self.tr("card_freed"));
                         line(self, c, y, "", Some(&t), false, false, true);
@@ -4618,16 +4682,46 @@ impl<S: SystemAdapter> App<S> {
                     }
                     _ => {}
                 }
-                line(self, c, y, &self.tr("card_last_check"), Some(&boot(ci.last_check, self)), false, false, true);
-                y += pitch;
-                // the one action: the confirmation, then a restart into the optimization
+                if !crowded {
+                    line(self, c, y, &self.tr("card_last_check"), Some(&boot(ci.last_check, self)), false, false, true);
+                    y += pitch;
+                }
+                // the confirmation, then a restart into the optimization
                 line(self, c, y, &self.tr("card_trim_now"), None, pill(0, false), false, false);
                 y += pitch;
-                // the unused space after ROMS, and how to use it (only through the PC)
+                // the last expansion (15.10), its result on a line of its own as the optimization's
+                if let Some(done) = &ci.expanded {
+                    line(self, c, y, &self.tr("card_last_expand"), Some(&boot(ci.last_expand, self)), false, false, true);
+                    y += pitch;
+                    if let Status::Fail(_) = done {
+                        let t = self.tr("card_expand_fail");
+                        let vw = c.text_width(&t, px);
+                        c.text(&t, inner.right() - pad_x, y.round() as i32 + pad_y, px, Color { r: 0xff, g: 0x8a, b: 0x80, a: 255 }, Align::Right, vw + 1);
+                    } else {
+                        let gained = if let Status::Ok(Some(b)) = done { *b } else { 0 };
+                        let t = format!("✓ {}", self.tr("card_expand_ok").replace("{x}", &gb_text(gained, &lang)));
+                        line(self, c, y, "", Some(&t), false, false, true);
+                    }
+                    y += pitch;
+                }
+                // the unused space after ROMS and how to use it: here, all or a part of it, or only
+                // through the PC. While the service has not answered, no note
                 if let Some(b) = ci.spare {
                     line(self, c, y, &self.tr("card_spare"), Some(&gb_text(b, &lang)), false, false, true);
                     y += pitch;
-                    note = Some(("card_spare_note", false));
+                    if ci.can_expand() {
+                        line(self, c, y, &self.tr("card_expand"), None, pill(1, false), false, false);
+                        y += pitch;
+                    }
+                    note = match ci.growth {
+                        Some(lume_core::cardreq::Growth::All(_)) if ci.can_expand() => Some(("card_expand_note", false)),
+                        Some(lume_core::cardreq::Growth::Part(g)) if ci.can_expand() => {
+                            note_x = gb_text(g, &lang);
+                            Some(("card_expand_part", false))
+                        }
+                        None if self.plan_asked.is_some() => None,
+                        _ => Some(("card_spare_note", false)),
+                    };
                 }
             }
             SetRow::SetTime => {
@@ -4711,7 +4805,7 @@ impl<S: SystemAdapter> App<S> {
             }
             // broken into lines as the prototype (the card's note takes three)
             let max_w = inner.right() - pad_x - nx;
-            for (i, l) in wrap(c, &self.tr(key), npx, max_w).iter().enumerate() {
+            for (i, l) in wrap(c, &self.tr(key).replace("{x}", &note_x), npx, max_w).iter().enumerate() {
                 let ly = ny + (i as f32 * npx * 1.3).round() as i32;
                 if ly + npx.round() as i32 > inner.bottom() {
                     break;

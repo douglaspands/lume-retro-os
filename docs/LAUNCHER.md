@@ -1179,6 +1179,7 @@ escreve tudo isto; nenhum outro programa deve montar esses caminhos à mão.
 |---|---|---|
 | `trim` | `fstrim -v /storage`; um pedido com outro em andamento é apagado sem rodar | `status`, e `ROMS/system/card/last-trim` com o boot |
 | `check-next-boot` | cria `ROMS/system/card/check-next-boot` | `status` = `ok` |
+| `plan-expand` | calcula quanto a `ROMS` pode crescer (só lê; a partição crua só abre para o root) | `/run/lume/card/expand-plan`: `all <bytes>`, `part <bytes>`, `none 0` ou `fail <motivo>` |
 
 Um arquivo com outro nome é apagado e registrado como recusado.
 
@@ -1202,6 +1203,9 @@ Arquivos no cartão (`ROMS/system/card/`), cada um com o **número do boot em te
 | `last-check` | boot que consumiu o último pedido de verificação |
 | `check-next-boot` | pedido de otimização completa (boot que o fez); o initramfs só testa se o arquivo existe e o apaga ao atendê-lo |
 | `last-trim-result` | resultado do último TRIM do boot, no formato do `status` (`ok <bytes>`, `ok` ou `fail <motivo>`) |
+| `expand-next-boot` | pedido de expansão da `ROMS` (boot que o fez), gravado pelo launcher; o initramfs o apaga ao atendê-lo |
+| `last-expand` | boot da última expansão pedida, com ou sem sucesso |
+| `last-expand-result` | `ok <bytes ganhos>` ou `fail <motivo>` |
 
 Arquivo ausente ou com conteúdo inválido vale "nunca". Os caminhos seguem `LUME_RUN` (padrão
 `/run/lume`) e `LUME_STORAGE` (padrão `/storage`), movíveis nos testes.
@@ -1216,8 +1220,21 @@ mostra esse resultado numa linha própria. Se o pedido não puder ser gravado, o
 reinicia e avisa ("Não foi possível gravar no cartão"). O painel não tem mais "Verificar no
 próximo boot" nem roda TRIM com o sistema no ar; os verbos `trim` e `check-next-boot` do
 serviço continuam para uso manual. O painel mostra ainda o espaço sem uso depois da `ROMS`
-(sysfs: tamanho do disco menos o fim da partição, acima de 256 MiB) com o caminho pelo PC; o
-console nunca mexe nas partições.
+(sysfs: tamanho do disco menos o fim da partição, acima de 256 MiB).
+
+**"Expandir até o fim do cartão" (change `launcher-adjustments`, 15.11):** com espaço sem uso, o
+painel pergunta ao serviço (`plan-expand`) quanto a `ROMS` pode crescer **sem mover dados**. O exFAT
+só cresce até onde as tabelas dele já têm folga, então o painel mostra um de três casos: cresce tudo,
+cresce uma parte (com o valor e o caminho pelo PC para o resto) ou só o caminho pelo PC, sem a ação.
+Confirmado, o launcher grava `expand-next-boot` e reinicia. No boot seguinte o initramfs, com a
+`ROMS` e a `BOOT` desmontadas:
+1. verifica a `ROMS` e recusa um volume com erros;
+2. aumenta a partição 2 só até onde o exFAT vai usar (mesmo início e mesmo tipo);
+3. cresce o exFAT com o `lume-exfatgrow`, que guarda antes cada setor que muda;
+4. verifica de novo. Se algo falhar, devolve os setores e a tabela como estavam, byte a byte.
+
+Um corte de energia no meio deixa o pedido no cartão, e o boot seguinte verifica o volume e termina.
+É a única situação em que o console muda uma partição. Testes: `tests/initramfs/test_expand.sh`.
 
 ## Pedido de acerto da hora (interface congelada, change `launcher-adjustments`, 3.2)
 

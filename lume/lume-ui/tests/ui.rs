@@ -1959,6 +1959,143 @@ fn card_unused_space_after_roms_with_the_way_through_the_pc() {
     assert!(!draw_texts(&mut a).has_text("Unused at the end of the card"));
 }
 
+/// The Card item with 3.7 GB unused after ROMS and the service's folder present, in `lang`.
+fn open_card_spare(c: &Card, lang: &str) -> App<FakeSystem> {
+    let mut a = app(c, FakeSystem { free: Some(58_400_000_000), spare: Some(3_700_000_000), ..Default::default() });
+    a.card_run = c.root.join("cardrun");
+    fs::create_dir_all(&a.card_run).unwrap();
+    a.settings.language = lang.into();
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    while a.set_rows()[a.settings_focus] != SetRow::Card {
+        press(&mut a, Action::Down);
+    }
+    a
+}
+
+/// The service's answer, taken by the next tick.
+fn answer_plan(a: &mut App<FakeSystem>, text: &str) {
+    fs::write(a.card_run.join("expand-plan"), text).unwrap();
+    assert!(a.handle(Ev::Tick), "the answer changes the panel");
+}
+
+#[test]
+fn card_expansion_asks_the_service_and_waits_without_a_note() {
+    let c = card("card-plan", 3, false);
+    fs::create_dir_all(c.root.join("cardrun")).unwrap();
+    fs::write(c.root.join("cardrun/expand-plan"), "all 1\n").unwrap(); // an old answer is not read
+    let mut a = open_card_spare(&c, "en");
+    assert!(a.card_run.join("plan-expand").exists() && !a.card_run.join("expand-plan").exists());
+    assert!(a.wait().is_some_and(|d| d <= std::time::Duration::from_millis(50)), "looks for the answer");
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Unused at the end of the card") && cv.has_text("3.7 GB"));
+    assert!(!cv.has_text("Expand to the end of the card") && !cv.texts.iter().any(|(t, _)| t.starts_with("For the games")));
+    answer_plan(&mut a, "all 3700000000\n");
+    assert!(a.wait().is_none_or(|d| d > std::time::Duration::from_millis(50)), "nothing wakes the panel any more");
+    assert!(draw_texts(&mut a).has_text("Expand to the end of the card"));
+    // leaving the item before an answer stops the waiting
+    let mut a = open_card_spare(&c, "en");
+    press(&mut a, Action::Up);
+    assert!(a.wait().is_none_or(|d| d > std::time::Duration::from_millis(50)));
+    // no unused space: nothing is asked
+    fs::remove_file(c.root.join("cardrun/plan-expand")).unwrap();
+    open_card(&c, None);
+    assert!(!c.root.join("cardrun/plan-expand").exists());
+}
+
+#[test]
+fn card_expansion_all_part_and_only_through_the_pc() {
+    let c = card("card-grow", 3, false);
+    let m = c.root.join("storage/system/card");
+    fs::create_dir_all(&m).unwrap();
+    // the fullest panel: an optimization's result, and the last expansion failed
+    fs::write(m.join("last-trim"), "152\n").unwrap();
+    fs::write(m.join("last-check"), "152\n").unwrap();
+    for full in [false, true] {
+        if full {
+            fs::write(m.join("last-trim-result"), "ok 1288490188\n").unwrap();
+            fs::write(m.join("last-expand"), "160\n").unwrap();
+            fs::write(m.join("last-expand-result"), "fail the volume is dirty\n").unwrap();
+        }
+        for lang in ["en", "pt", "es"] {
+            for (answer, key, x, action) in [
+                ("all 3700000000\n", "card_expand_note", "", true),
+                ("part 1200000000\n", "card_expand_part", if lang == "en" { "1.2 GB" } else { "1,2 GB" }, true),
+                ("part 1000000\n", "card_spare_note", "", false), // less than a line is worth
+                ("none 0\n", "card_spare_note", "", false),
+                ("fail refused: not exFAT\n", "card_spare_note", "", false),
+            ] {
+                let mut a = open_card_spare(&c, lang);
+                answer_plan(&mut a, answer);
+                let what = format!("{lang} {answer:?} full {full}");
+                assert_eq!(a.panel_rows(SetRow::Card).len(), if action { 2 } else { 1 }, "{what}");
+                let cv = draw_texts(&mut a);
+                assert_eq!(cv.has_text(a.texts.get("card_expand")), action, "{what}");
+                assert_eq!(cv.has_text(a.texts.get("card_expand_fail")), full, "{what}");
+                // the fit, with the font of the console (the stand-in's letters are wider)
+                if std::env::var_os("LUME_FONT").is_none() {
+                    continue;
+                }
+                assert!(cv.clipped.is_empty(), "{what}: {:?}", cv.clipped);
+                let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+                assert!(cv.texts.iter().filter(|(_, r)| r.x > 280 && r.y > panel.y && r.y < panel.bottom()).all(|(_, r)| r.right() <= panel.right() && r.bottom() <= panel.bottom()), "{what}");
+                // the whole note, word by word
+                let want = a.texts.get(key).replace("{x}", x);
+                let all = cv.texts.iter().filter(|(_, r)| r.x > 280 && r.y < panel.bottom()).map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(" ");
+                assert!(all.contains(&want), "{what}: {want:?} in {all:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn card_expansion_confirms_then_restarts_with_its_own_request() {
+    let c = card("card-expand", 3, false);
+    let m = c.root.join("storage/system/card");
+    fs::create_dir_all(c.root.join("storage/logs")).unwrap();
+    fs::write(c.root.join("storage/logs/.boot"), "151\n").unwrap();
+    let mut a = open_card_spare(&c, "en");
+    answer_plan(&mut a, "all 3700000000\n");
+    press(&mut a, Action::A); // the panel, on "Optimize now"
+    press(&mut a, Action::Down);
+    let cv = draw_texts(&mut a);
+    let pill = cv.fills.iter().find(|(r, col)| *col == a.theme.color("sel_bg") && r.x > 280).map(|(r, _)| *r).unwrap();
+    let row = cv.texts.iter().find(|(t, _)| t == "Expand to the end of the card").map(|(_, r)| *r).unwrap();
+    assert!(row.y >= pill.y && row.bottom() <= pill.bottom(), "the focus is on the expansion");
+    assert!(cv.has_text("Navigate") && cv.has_text("Select"));
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Restart and expand") && cv.has_text("Cancel"));
+    // Cancel has the focus: nothing happens, back on the panel
+    press(&mut a, Action::A);
+    assert!(a.exit.is_none() && !m.join("expand-next-boot").exists() && !draw_texts(&mut a).has_text("System menu"));
+    press(&mut a, Action::A);
+    press(&mut a, Action::B);
+    assert!(a.exit.is_none() && !m.join("expand-next-boot").exists());
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert_eq!(fs::read_to_string(m.join("expand-next-boot")).unwrap(), "151\n");
+    assert!(!m.join("check-next-boot").exists(), "only its own request");
+    assert_eq!(a.exit, Some(Exit::Restart));
+}
+
+#[test]
+fn card_result_of_the_last_expansion() {
+    let c = card("card-expanded", 3, false);
+    let m = c.root.join("storage/system/card");
+    fs::create_dir_all(&m).unwrap();
+    fs::write(m.join("last-expand"), "161\n").unwrap();
+    fs::write(m.join("last-expand-result"), "ok 3700000000\n").unwrap();
+    let mut a = open_card(&c, Some(62_100_000_000)); // all used: no unused space any more
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Last expansion") && cv.has_text("boot 161") && cv.has_text("+3.7 GB for the games"));
+    assert!(!cv.has_text("Unused at the end of the card") && !cv.has_text("Expand to the end of the card"));
+    let y = |s: &str| cv.texts.iter().find(|(t, r)| t == s && r.x > 280).map(|(_, r)| r.y).unwrap();
+    assert!(y("Optimize now") < y("Last expansion") && y("Last expansion") < y("+3.7 GB for the games"));
+}
+
 /// The Card panel against the prototype's table (task 4.1) at 640x480, in the layout of the
 /// other panels (lines like the list's items, panel from 49.6): x 298.6, 311.0 wide, title
 /// 19.2 px, info rows and the action every 28.3 from 37.5 under the panel's top, the

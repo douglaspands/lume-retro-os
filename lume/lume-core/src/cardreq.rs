@@ -12,6 +12,11 @@
 //! (no race with the service before the reboot it starts right after), and the initramfs
 //! of the next boot checks ROMS, TRIMs it, then writes `last-check`, `last-trim` and
 //! `last-trim-result` (a status line: `ok <bytes>`, bare `ok` or `fail <reason>`).
+//!
+//! "Expand to the end of the card" (launcher-adjustments 15.11): the same way, with the request
+//! `expand-next-boot` and the answers `last-expand` and `last-expand-result` of the initramfs. How
+//! much the games partition can grow is asked of the service (`plan-expand`, only root reads the
+//! raw partition), which answers in `/run/lume/card/expand-plan`.
 
 use std::fs;
 use std::io;
@@ -116,10 +121,58 @@ pub fn check_request_path() -> PathBuf {
 /// Name of the result of the last boot-time TRIM, in the marker folder.
 pub const LAST_TRIM_RESULT: &str = "last-trim-result";
 
+/// The request of the expansion and what the initramfs leaves after it, in the marker folder.
+pub const EXPAND_REQUEST: &str = "expand-next-boot";
+pub const LAST_EXPAND: &str = "last-expand";
+pub const LAST_EXPAND_RESULT: &str = "last-expand-result";
+
+/// The question to the service and its answer, in the request folder.
+pub const PLAN_REQUEST: &str = "plan-expand";
+pub const PLAN_ANSWER: &str = "expand-plan";
+
+/// How much the games partition can grow without moving data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Growth {
+    /// to the end of the card
+    All(u64),
+    /// only this much: the tables of the volume end there
+    Part(u64),
+    /// nothing, or it cannot be known
+    None,
+}
+
+impl Growth {
+    /// `all <bytes>`, `part <bytes>`; `none ...`, `fail ...` and anything else is no growth.
+    pub fn parse(text: &str) -> Growth {
+        let mut f = text.lines().next().unwrap_or("").split_whitespace();
+        match (f.next(), f.next().and_then(|b| b.parse::<u64>().ok()), f.next()) {
+            (Some("all"), Some(b), None) if b > 0 => Growth::All(b),
+            (Some("part"), Some(b), None) if b > 0 => Growth::Part(b),
+            _ => Growth::None,
+        }
+    }
+
+    pub fn bytes(self) -> u64 {
+        match self {
+            Growth::All(b) | Growth::Part(b) => b,
+            Growth::None => 0,
+        }
+    }
+}
+
 /// The result of the last boot-time TRIM in `dir` (the marker folder); `None` when missing
 /// or invalid. `running` is no result.
 pub fn read_trim_result(dir: &std::path::Path) -> Option<Status> {
-    Status::parse(&fs::read_to_string(dir.join(LAST_TRIM_RESULT)).ok()?).filter(|s| *s != Status::Running)
+    read_result(dir, LAST_TRIM_RESULT)
+}
+
+/// The same for the last expansion.
+pub fn read_expand_result(dir: &std::path::Path) -> Option<Status> {
+    read_result(dir, LAST_EXPAND_RESULT)
+}
+
+fn read_result(dir: &std::path::Path, name: &str) -> Option<Status> {
+    Status::parse(&fs::read_to_string(dir.join(name)).ok()?).filter(|s| *s != Status::Running)
 }
 
 /// Boot number in a marker file: decimal text; anything else (empty, text, negative) is
@@ -195,6 +248,16 @@ mod tests {
         assert_eq!(Verb::parse("status"), None);
         assert_eq!(Verb::parse("rm"), None);
         assert_eq!(Verb::parse(""), None);
+    }
+
+    #[test]
+    fn growth_of_the_service_answer() {
+        assert_eq!(Growth::parse("all 49283072\n"), Growth::All(49283072));
+        assert_eq!(Growth::parse("part 3758096384\n"), Growth::Part(3758096384));
+        for no in ["none 0\n", "fail refused: not exFAT\n", "", "all", "all x", "all 0", "part -1", "all 1 2", "ok 5"] {
+            assert_eq!(Growth::parse(no), Growth::None, "{no:?}");
+        }
+        assert_eq!((Growth::All(5).bytes(), Growth::Part(6).bytes(), Growth::None.bytes()), (5, 6, 0));
     }
 
     #[test]
