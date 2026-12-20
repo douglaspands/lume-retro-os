@@ -136,6 +136,10 @@ Pedido do usuário (2026-12-20): testar com os dois consoles no PC, sem ligar um
 
 O repasse é genérico, então serve antes de o `lume-link` existir: abre já uma partida com o netplay do RetroArch e o core atual, entre o ARM de 64 bits do R36S e o de 32 bits do GA36.
 
+### D15. Pedidos do launcher ao `lume-link`
+
+O launcher escreve uma linha JSON por pedido (convidar, aceitar com o jogo escolhido, recusar, cancelar) no FIFO `/run/lume/link/cmd`, como já faz com o serviço de rede; só o usuário `game` e o root escrevem nele. Não há resposta pelo FIFO: o resultado é a mudança do arquivo de estado, que o launcher já acompanha. Os pedidos são congelados no `lume-core` junto da 3.2, com os mesmos cuidados das mensagens.
+
 ## Risks / Trade-offs
 
 - [O cabo não forma a ligação em nenhum arranjo] → é a primeira tarefa; sem ela nada mais começa.

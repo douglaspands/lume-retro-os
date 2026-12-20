@@ -24,6 +24,12 @@ pub struct Settings {
     /// Wi-Fi: SSH over the Wi-Fi network, key only (lume-launcher D18); off from the factory.
     /// The root service lume-ssh-wifi reads it from this file.
     pub ssh_wifi: bool,
+    /// The USB option (lume-link D13): SSH, file copies and MTP over the USB cable, on from the
+    /// factory; off, the cable only serves the link between consoles. The root service lume-usb
+    /// (usb-gadget) reads it from this file, off only for a top-level `usb_ssh = false` in a
+    /// well-formed file; `load_or` reads it the same way, so the screen never shows another
+    /// state than the one in force.
+    pub usb_ssh: bool,
     /// "Advanced mode" (launcher-adjustments 8.2, P-101), off from the factory: the full
     /// RetroArch menu during a game, its own notifications and the Settings' RetroArch item.
     /// The RetroArch frontend script reads it from this file at every start (the next game).
@@ -47,6 +53,7 @@ impl Default for Settings {
             battery_percent: true,
             show_clock: true,
             ssh_wifi: false,
+            usb_ssh: true,
             advanced_mode: false,
             idle_suspend: true,
             idle_suspend_min: SUSPEND_AFTER_DEFAULT,
@@ -76,12 +83,15 @@ impl Settings {
     /// `load` with the language used when the file names none (read only then).
     pub fn load_or(path: &Path, default_language: impl FnOnce() -> &'static str) -> Settings {
         let text = std::fs::read_to_string(path).ok();
-        let explicit = text
-            .as_deref()
-            .and_then(|t| toml::from_str::<toml::Table>(t).ok())
+        let table = text.as_deref().and_then(|t| toml::from_str::<toml::Table>(t).ok());
+        let explicit = table
+            .as_ref()
             .and_then(|t| t.get("language").and_then(|v| v.as_str().map(String::from)))
             .filter(|l| LANGUAGES.contains(&l.as_str()));
         let mut s: Settings = text.and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
+        // on its own: a wrong type in another key puts every other setting back to the default,
+        // but usb-gadget still obeys this one
+        s.usb_ssh = table.and_then(|t| t.get("usb_ssh").and_then(|v| v.as_bool())).unwrap_or(true);
         s.language = match explicit {
             Some(l) => l,
             None => default_language().into(),
@@ -262,6 +272,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// The cases of tests/usb/usb_ssh_cases.txt, shared with the suite of usb-gadget: the
+    /// launcher and the service must agree on every file, and on means on.
+    #[test]
+    fn usb_ssh_is_read_as_usb_gadget_reads_it() {
+        let d = tmp("usb-ssh");
+        let p = d.join("settings.toml");
+        assert!(Settings::load_or(&p, || "en").usb_ssh, "no file");
+        let mut seen = [0, 0];
+        for case in include_str!("../../../tests/usb/usb_ssh_cases.txt").lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+            let (want, text) = case.split_once(' ').unwrap();
+            std::fs::write(&p, text.replace("\\n", "\n").replace("\\r", "\r")).unwrap();
+            assert_eq!(Settings::load_or(&p, || "en").usb_ssh, want == "on", "{case}");
+            seen[(want == "on") as usize] += 1;
+        }
+        assert!(seen[0] >= 5 && seen[1] >= 10, "{seen:?}");
+        // saved as the service reads it, one line; a file that was malformed comes back on
+        Settings { usb_ssh: false, ..Default::default() }.save(&p).unwrap();
+        assert!(std::fs::read_to_string(&p).unwrap().lines().any(|l| l == "usb_ssh = false"));
+        assert!(!Settings::load_or(&p, || "en").usb_ssh);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
