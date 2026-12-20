@@ -147,6 +147,46 @@ def test_test_packages_never_join_a_build():
     assert not {"deqp-gles", "deqp-vk"} & set(fb.plan_fragments(["mesa"]).packages["r36s"])
 
 
+def test_only_aports_of_the_image_are_compiled():
+    # the user, 2026-12-20: what does not go into the image is not compiled. A dependency of the
+    # image's aports still is (libretro-common here is in image_aports for that reason)
+    image_of = {"ga36": frozenset({"libretro-common", "libretro-b", "libretro-a"}),
+                "r36s": frozenset({"libretro-common"})}
+
+    def limited(names, console=None):
+        return fb.plan_fragments(names, console, aports=APORTS, groups=GROUPS, image=image_of)
+
+    assert limited(["libretro-common"]).packages == {
+        "ga36": ("libretro-common", "libretro-a", "libretro-b"), "r36s": ("libretro-common",)}
+    with pytest.raises(fb.FragmentPlanError, match="retroarch is in no console image.*lume pkg"):
+        limited(["retroarch"])
+    with pytest.raises(fb.FragmentPlanError, match="libretro-a is not built for the r36s"):
+        limited(["libretro-a"], "r36s")
+
+
+def test_no_fragment_of_the_real_image_compiles_anything_outside_it():
+    from lume_tool import pkglists
+    from lume_tool.packages import BUILD_INPUT_APORTS
+    from lume_tool.targets import TARGETS
+
+    aports, images = fb.read_aports(), fb.in_image()
+    for name in sorted(images["ga36"] | images["r36s"]):
+        p = fb.plan_fragments([name])
+        for c in p.consoles:
+            assert set(p.packages[c]) <= images[c], (name, c)
+    # a Mesa build used to compile four N64 cores no image has, on each console
+    assert not {n for c in fb.CONSOLES for n in fb.plan_fragments(["mesa"]).packages[c]
+                if n.endswith("-lto-lume") or n in ("libretro-parallel-n64", "libretro-mupen64plus-next")}
+    for name in ("libretro-fbneo-lto-lume", "libretro-pcsx-rearmed", "mimalloc"):
+        with pytest.raises(fb.FragmentPlanError, match="is in no console image"):
+            fb.plan_fragments([name])
+    # and the image build itself: every aport it compiles is installed, or feeds the initramfs
+    for c in fb.CONSOLES:
+        listed = set(pkglists.all_packages(TARGETS[c]))
+        outside = [n for n in images[c] if not listed & set(aports[n].packages)]
+        assert sorted(outside) == sorted(BUILD_INPUT_APORTS), c
+
+
 def test_an_undeclared_subpackage_is_alpines():
     # the local eudev replaces only Alpine's main package: what uses eudev-dev (mesa, retroarch)
     # is not rebuilt; a declared or a computed subpackage still counts

@@ -86,6 +86,18 @@ Nunca são apagados: a árvore e as pastas de build atuais, `ccache`, `cargo`, `
 o build só avisa que as deixou). O `lume clean` (simulação por padrão, `--yes` para apagar)
 usa as mesmas regras e lista as mesmas gerações antigas.
 
+### O que o build compila: só o que vai para a imagem
+
+`lume build console` e `lume build <fragmentos>` compilam apenas os pacotes locais (`aports/`) que
+a imagem do console instala (`rootfs/packages.txt` e `board/<console>/hw-packages.txt`), o que
+eles precisam e as entradas do initramfs (`packages.image_aports`). Vale também para as
+dependências: mudar o Mesa recompila o que usa o Mesa **e está na imagem**.
+
+As variantes de teste (`-lto-lume`, `-pgogen-lume`), os cores do upstream que servem só de modelo e
+os pacotes de medida ficam de fora, e o `lume build` recusa o nome deles. Para compilar um:
+`lume pkg <console> <pacote>`. Para um pacote passar a ser compilado sempre, basta pôr o nome dele
+na lista da imagem.
+
 ### Só o kernel de um console (`lume build --console ga36 kernel`)
 
 Para mudar um driver, um patch de `kernel/patches/` ou um device tree sem refazer a imagem:

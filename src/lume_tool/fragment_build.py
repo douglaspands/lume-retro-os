@@ -154,12 +154,26 @@ def is_fragment_target(names: list[str]) -> bool:
     return not (len(names) == 1 and names[0] in IMAGES)
 
 
+def in_image() -> dict[str, frozenset[str]]:
+    """Console -> the local aports its image build compiles (packages.image_aports): what the
+    image installs, the initramfs inputs and their local dependencies."""
+    from lume_tool.packages import image_aports
+
+    return {c: frozenset(image_aports(TARGETS[c])) for c in CONSOLES}
+
+
 def plan_fragments(names: list[str], console: str | None = None,
-                   aports: dict[str, Aport] | None = None, groups=None) -> FragmentPlan:
-    """The plan of a fragment build (see the module doc)."""
+                   aports: dict[str, Aport] | None = None, groups=None,
+                   image: dict[str, frozenset[str]] | None = None) -> FragmentPlan:
+    """The plan of a fragment build (see the module doc). Only aports of the image are compiled
+    (the user, 2026-12-20): an A/B variant or an upstream model of a core neither joins as a
+    reverse dependency nor is accepted by name (`lume pkg` builds it). `image` is in_image() for
+    the real aports; without it, injected `aports` are all taken as of the image."""
     from lume_tool import slots
 
-    aports = read_aports() if aports is None else aports
+    if aports is None:
+        aports = read_aports()
+        image = in_image() if image is None else image
     clash = sorted(set(aports) & set(IMAGES))
     if clash:
         raise FragmentPlanError(f"aports/{clash[0]} has the name of an image: rename it")
@@ -180,13 +194,21 @@ def plan_fragments(names: list[str], console: str | None = None,
     if tests:
         raise FragmentPlanError(f"{tests[0]} is a test package, never in a build: "
                                 f"`lume pkg <console> {tests[0]}`")
-    groups = groups or slots.load_groups()
     wanted = (console,) if console else CONSOLES
+    if image is not None:
+        # a name of the other console only is refused below, with its arch=
+        out = [n for n in names if n in aports and not any(n in image[c] for c in CONSOLES)]
+        if out:
+            raise FragmentPlanError(f"{out[0]} is in no console image (rootfs/packages.txt, "
+                                    f"board/<console>/hw-packages.txt), so no build compiles it: "
+                                    f"`lume pkg <console> {out[0]}`")
+    groups = groups or slots.load_groups()
     per_console: dict[str, list[str]] = {}
     for c in wanted:
         arch = TARGETS[c].alpine_arch
         # a test package (the dEQP suites build-depend on mesa) never joins a build
-        candidates = [n for n in aports if aports[n].builds_for(arch) and not aports[n].test_only]
+        candidates = [n for n in aports if aports[n].builds_for(arch) and not aports[n].test_only
+                      and (image is None or n in image[c])]
         seeds = [n for n in names if n in candidates]
         if seeds:
             per_console[c] = with_reverse_deps(aports, seeds, candidates)

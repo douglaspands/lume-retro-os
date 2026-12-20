@@ -273,7 +273,9 @@ def build_noarch_fragments(rebuild_packages: bool = False,
     one gets the next pkgrel; `rebuild_packages` compiles them all (same content is still
     not published)."""
     timer = timer or StageTimer()
-    names = noarch_fragments()
+    # only what some image takes, like the arch packages (image_aports)
+    wanted = {n for t in TARGETS.values() for n in image_aports(t)}
+    names = [n for n in noarch_fragments() if n in wanted]
     if not names:
         timer.skip("noarch fragments", "none")
         return
