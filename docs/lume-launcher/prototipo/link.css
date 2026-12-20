@@ -1,0 +1,13 @@
+/* lume-link 5.1: the sheets of a match with another console (src/link.js). Same sheet as the game menu, without the cover. */
+.sheet:has(> .sbody.lk) { max-width: 28em; }
+.sbody.lk h2 b { font-weight: inherit; }
+.sbody.lk .lktext { font-size: var(--fs-m); line-height: 1.35; margin: .3em 0 .8em; }
+.sbody.lk .lktext b { color: var(--fg); font-weight: 600; }
+.sbody.lk.warn h2 { color: color-mix(in srgb, #f0503f 70%, var(--fg)); }   /* red that reads on the dark and the light themes */
+.sbody.lk .nb { white-space: nowrap; }
+.lkwait { display: flex; gap: .4em; margin: 0 0 .9em; }
+.lkwait i { width: .5em; height: .5em; border-radius: 50%; background: var(--accent); opacity: .3; animation: lkdot 1.2s infinite; }
+.lkwait i:nth-child(2) { animation-delay: .2s; }
+.lkwait i:nth-child(3) { animation-delay: .4s; }
+@keyframes lkdot { 30% { opacity: 1; } 60% { opacity: .3; } }
+#stage.lite .lkwait i { animation: none; opacity: 1; }

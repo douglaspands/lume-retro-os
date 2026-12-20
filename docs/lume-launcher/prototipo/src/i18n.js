@@ -58,7 +58,25 @@
       wNoAd: 'Nenhum adaptador Wi-Fi', wNoAdNote: 'Conecte um adaptador USB de Wi-Fi: o painel aparece sozinho.', wOut: 'fora de alcance', wNone: 'Nenhuma rede encontrada.',
       wConnect: 'Conectar', wDisconnect: 'Desconectar', wForget: 'Esquecer', wForgetQ: 'Esquecer a rede', wForgetAsk: 'A senha salva será apagada.', wForgot: 'Rede esquecida',
       wWrong: 'Senha incorreta', wWrongAsk: 'Não foi possível conectar a', wRetry: 'Tentar de novo', wPass: 'Senha de', wMin: 'mín. 8',
-      wType: 'Digitar', wDel: 'Apagar', wSavedTag: 'Rede salva', wOpenNet: 'aberta', wSecured: 'protegida'
+      wType: 'Digitar', wDel: 'Apagar', wSavedTag: 'Rede salva', wOpenNet: 'aberta', wSecured: 'protegida',
+      /* lume-link 5.1: playing with another console (src/link.js, jogo.html) and the USB-SSH item */
+      usbssh: 'USB-SSH', lkPc: 'Acesso do PC pelo cabo', lkAddr: 'Endereço',
+      lkOnNote: 'Um PC no cabo USB acessa os arquivos e o sistema deste console.',
+      lkOffNote: 'O cabo USB só serve para jogar com outro console. O PC não vê os arquivos nem o sistema.',
+      lkPlay: 'Jogar com outro console',
+      lkWaitT: 'Convite enviado', lkWaitX: 'Esperando o {c} aceitar {g}.', lkCancel: 'Cancelar',
+      lkInvT: 'Jogar com {c}?', lkInvX: 'O {c} quer jogar {g} com você.', lkAccept: 'Aceitar', lkRefuse: 'Recusar',
+      lkPickT: 'Com qual jogo?', lkPickX: 'Estes jogos se ligam a {g}.', lkGameSame: 'Jogo de exemplo', lkGameOther: 'Jogo de exemplo 2',
+      lkCopyT: 'Preparando a partida', lkCopyX: 'Guardando uma cópia do save antes de ligar ao {c}.',
+      lkRefT: 'O {c} não aceitou', lkRefX: 'O convite foi recusado ou ninguém respondeu.', lkAgain: 'Convidar de novo', lkOk: 'Voltar',
+      lkBusyT: 'O {c} está em outro jogo', lkBusyX: 'Convide de novo quando o outro jogador voltar ao menu.',
+      lkNoT: 'Estes jogos não se ligam', lkNoX: 'O {c} não tem um jogo que se ligue a {g}.',
+      lkFullT: 'Cartão cheio', lkFullX: 'Não há espaço para a cópia do save, e a partida não abre sem ela.',
+      lkOldT: 'O {c} precisa ser atualizado', lkOldX: 'Os dois consoles precisam da mesma versão do Lume para jogar juntos.',
+      lkPowT: 'O cabo está sem energia', lkPowX: 'Passe o adaptador USB para o outro console ou ligue um hub com fonte.',
+      lkCopies: 'Cópias do save', lkCopiesX: 'Guardadas antes de cada partida',
+      lkRstT: 'Voltar a esta cópia?', lkRstX: 'O save atual de {g} será trocado pelo de 2026-12-20 16:40.', lkRstYes: 'Voltar à cópia', lkRstDone: 'Save de antes da partida de volta',
+      lkWith: 'Ligado ao {c}', lkLost: 'O {c} desconectou', lkLostX: 'O jogo continua só aqui', lkEnded: 'O {c} saiu do jogo', lkNoLoad: 'Não vale na partida', lkNoLoadX: 'Carregar estado'
     },
     'en': {
       /* launcher-adjustments 5.1: loading screens (carregamento.html) */
@@ -112,7 +130,24 @@
       wNoAd: 'No Wi-Fi adapter', wNoAdNote: 'Plug in a USB Wi-Fi adapter: the panel appears on its own.', wOut: 'out of range', wNone: 'No networks found.',
       wConnect: 'Connect', wDisconnect: 'Disconnect', wForget: 'Forget', wForgetQ: 'Forget network', wForgetAsk: 'The saved password will be erased.', wForgot: 'Network forgotten',
       wWrong: 'Wrong password', wWrongAsk: 'Could not connect to', wRetry: 'Try again', wPass: 'Password for', wMin: 'min. 8',
-      wType: 'Type', wDel: 'Delete', wSavedTag: 'Saved network', wOpenNet: 'open', wSecured: 'secured'
+      wType: 'Type', wDel: 'Delete', wSavedTag: 'Saved network', wOpenNet: 'open', wSecured: 'secured',
+      usbssh: 'USB-SSH', lkPc: 'PC access by cable', lkAddr: 'Address',
+      lkOnNote: 'A PC on the USB cable reaches the files and the system of this console.',
+      lkOffNote: 'The USB cable only serves to play with another console. The PC sees neither the files nor the system.',
+      lkPlay: 'Play with another console',
+      lkWaitT: 'Invitation sent', lkWaitX: 'Waiting for the {c} to accept {g}.', lkCancel: 'Cancel',
+      lkInvT: 'Play with {c}?', lkInvX: 'The {c} wants to play {g} with you.', lkAccept: 'Accept', lkRefuse: 'Decline',
+      lkPickT: 'With which game?', lkPickX: 'These games link with {g}.', lkGameSame: 'Sample game', lkGameOther: 'Sample game 2',
+      lkCopyT: 'Getting the match ready', lkCopyX: 'Keeping a copy of the save before linking to the {c}.',
+      lkRefT: 'The {c} did not accept', lkRefX: 'The invitation was declined or nobody answered.', lkAgain: 'Invite again', lkOk: 'Back',
+      lkBusyT: 'The {c} is in another game', lkBusyX: 'Invite again when the other player is back in the menu.',
+      lkNoT: 'These games do not link', lkNoX: 'The {c} has no game that links with {g}.',
+      lkFullT: 'Card full', lkFullX: 'There is no room for the copy of the save, and the match does not open without it.',
+      lkOldT: 'The {c} needs an update', lkOldX: 'Both consoles need the same version of Lume to play together.',
+      lkPowT: 'The cable has no power', lkPowX: 'Move the USB adapter to the other console, or plug in a powered hub.',
+      lkCopies: 'Copies of the save', lkCopiesX: 'Kept before each match',
+      lkRstT: 'Go back to this copy?', lkRstX: 'The current save of {g} will be replaced by the one of 2026-12-20 16:40.', lkRstYes: 'Use the copy', lkRstDone: 'The save from before the match is back',
+      lkWith: 'Linked to {c}', lkLost: 'The {c} disconnected', lkLostX: 'The game goes on here', lkEnded: 'The {c} left the game', lkNoLoad: 'Not in a match', lkNoLoadX: 'Load state'
     },
     'es': {
       /* launcher-adjustments 5.1: loading screens (carregamento.html) */
@@ -166,7 +201,24 @@
       wNoAd: 'Ningún adaptador Wi-Fi', wNoAdNote: 'Conecta un adaptador USB de Wi-Fi: el panel aparece solo.', wOut: 'fuera de alcance', wNone: 'No se encontraron redes.',
       wConnect: 'Conectar', wDisconnect: 'Desconectar', wForget: 'Olvidar', wForgetQ: 'Olvidar la red', wForgetAsk: 'Se borrará la contraseña guardada.', wForgot: 'Red olvidada',
       wWrong: 'Contraseña incorrecta', wWrongAsk: 'No se pudo conectar a', wRetry: 'Reintentar', wPass: 'Contraseña de', wMin: 'mín. 8',
-      wType: 'Escribir', wDel: 'Borrar', wSavedTag: 'Red guardada', wOpenNet: 'abierta', wSecured: 'protegida'
+      wType: 'Escribir', wDel: 'Borrar', wSavedTag: 'Red guardada', wOpenNet: 'abierta', wSecured: 'protegida',
+      usbssh: 'USB-SSH', lkPc: 'Acceso del PC por cable', lkAddr: 'Dirección',
+      lkOnNote: 'Un PC en el cable USB accede a los archivos y al sistema de esta consola.',
+      lkOffNote: 'El cable USB solo sirve para jugar con otra consola. El PC no ve los archivos ni el sistema.',
+      lkPlay: 'Jugar con otra consola',
+      lkWaitT: 'Invitación enviada', lkWaitX: 'Esperando que la {c} acepte {g}.', lkCancel: 'Cancelar',
+      lkInvT: '¿Jugar con {c}?', lkInvX: 'La {c} quiere jugar a {g} contigo.', lkAccept: 'Aceptar', lkRefuse: 'Rechazar',
+      lkPickT: '¿Con qué juego?', lkPickX: 'Estos juegos se conectan con {g}.', lkGameSame: 'Juego de ejemplo', lkGameOther: 'Juego de ejemplo 2',
+      lkCopyT: 'Preparando la partida', lkCopyX: 'Guardando una copia de la partida guardada antes de conectar con la {c}.',
+      lkRefT: 'La {c} no aceptó', lkRefX: 'La invitación fue rechazada o nadie respondió.', lkAgain: 'Invitar de nuevo', lkOk: 'Volver',
+      lkBusyT: 'La {c} está en otro juego', lkBusyX: 'Invita de nuevo cuando el otro jugador vuelva al menú.',
+      lkNoT: 'Estos juegos no se conectan', lkNoX: 'La {c} no tiene un juego que se conecte con {g}.',
+      lkFullT: 'Tarjeta llena', lkFullX: 'No hay espacio para la copia de la partida guardada, y sin ella no se abre el juego.',
+      lkOldT: 'La {c} necesita actualizarse', lkOldX: 'Las dos consolas necesitan la misma versión de Lume para jugar juntas.',
+      lkPowT: 'El cable no tiene energía', lkPowX: 'Pasa el adaptador USB a la otra consola o conecta un hub con fuente.',
+      lkCopies: 'Copias guardadas', lkCopiesX: 'Guardadas antes de cada partida',
+      lkRstT: '¿Volver a esta copia?', lkRstX: 'La partida guardada de {g} se cambiará por la de 2026-12-20 16:40.', lkRstYes: 'Usar la copia', lkRstDone: 'Se recuperó la copia anterior',
+      lkWith: 'Conectado a {c}', lkLost: 'La {c} se desconectó', lkLostX: 'El juego sigue aquí', lkEnded: 'La {c} salió del juego', lkNoLoad: 'No vale en la partida', lkNoLoadX: 'Cargar estado'
     }
   };
   /* launcher-adjustments 7.1 · Bluetooth panel (src/bluetooth.js); kept in one block so it merges cleanly */

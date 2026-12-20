@@ -64,6 +64,8 @@
     #note .nt { display: flex; flex-direction: column; min-width: 0; font-size: 1.2em; line-height: 1.2; white-space: nowrap; }
     #note .nt b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
     #note .nt span { color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+    /* lume-link 5.1: "Ligado ao ..." under the header of the Lume menu in a match */
+    #lmenu .lkline { padding: 0 .75em .35em; color: var(--accent); font-size: var(--fs-m); }
     #hint b.cur { color: var(--fg); }
     /* ?limpo: só a tela de 640x480, para a captura da régua */
     body.limpo #tools, body.limpo #themedesc { display: none; }
@@ -95,6 +97,10 @@
       <option value="n-slot-empty">Aviso: slot trocado, vazio</option>
       <option value="n-fail-empty">Aviso: falha, slot vazio</option>
       <option value="n-fail-write">Aviso: falha, erro de gravação</option>
+      <option value="link-menu">Partida: menu do Lume, sem pausar</option>
+      <option value="n-link-lost">Partida: o outro console desconectou</option>
+      <option value="n-link-end">Partida: o outro jogador saiu</option>
+      <option value="n-link-noload">Partida: carregar estado não vale</option>
     </select></label>
     <label title="12.1: canto do aviso (também &aviso=bl|tl|tr|br)">Aviso <select id="npos"><option value="bl">inferior esq.</option><option value="br">inferior dir.</option><option value="tl">superior esq.</option><option value="tr">superior dir.</option></select></label>
     <label title="12.1: a próxima gravação falha (cartão cheio ou protegido)"><input type="checkbox" id="werr"> Erro de gravação</label>
@@ -202,7 +208,17 @@
     const NOTE_MS = { saved: 2000, loaded: 2000, slot: 1500, 'slot-empty': 1500, 'fail-empty': 3000, 'fail-write': 3000 };
     let noteT = null, noteFrozen = false;
     /* frozen = a URL or toolbar state for the ruler: fixed slot, stays on screen */
+    /* lume-link 5.1: notices of a match, the same card */
+    const peer = k => tt(k).replace('{c}', 'GA36');
+    function linkNote(kind) {
+      const [title, sub] = { 'link-lost': [peer('lkLost'), tt('lkLostX')], 'link-end': [peer('lkEnded'), tt('lkLostX')], 'link-noload': [tt('lkNoLoad'), tt('lkNoLoadX')] }[kind];
+      const el = $('#note');
+      el.className = 'on ' + SS.pos + ' fail' + ($('#hud').classList.contains('on') ? ' hud' : '');
+      el.innerHTML = `<span class="np x">!</span><span class="nt"><b>${esc(title)}</b><span>${esc(sub)}</span></span>`;
+      clearTimeout(noteT); noteFrozen = true;
+    }
     function note(kind, frozen) {
+      if (kind.startsWith('link-')) return linkNote(kind);
       if (frozen) SS.cur = { saved: 0, loaded: 1, slot: 4, 'slot-empty': 3, 'fail-empty': 5, 'fail-write': 2 }[kind];
       const el = $('#note'), i = SS.cur, has = i in SS.files;
       let pic = has ? `<span class="np">${miniPic(i)}</span>` : '<span class="np e"></span>', title, sub, fail = false;
@@ -240,6 +256,8 @@
       if (st.view === 'native') return [it('end')];
       if (st.view === 'silent') return [it('end'), it('force')];
       const has = SS.cur in SS.files;
+      /* lume-link 5.1 (D8): in a match no Reset and no Load state; saving a state stays */
+      if (st.view === 'link-menu') return [it('end'), { k: 'ss-save', l: tt('ss_save') }, { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
       const ss = [{ k: 'ss-save', l: tt('ss_save') }, { k: 'ss-load', l: tt('ss_load') },
         { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
       return SS.endLast ? [it('reset'), it('end'), ...ss] : [it('end'), it('reset'), ...ss];
@@ -249,7 +267,7 @@
     function reopenFocus() { const i = items().findIndex(x => x.k === st.last); return i < 0 ? 0 : i; }
     function render() {
       Lume.themes.apply(stage, st.theme);
-      const v = st.view, onMenu = ['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(v);
+      const v = st.view, onMenu = ['menu', 'confirm', 'confirm-reset', 'silent', 'native', 'link-menu'].includes(v);
       $('#hud').classList.toggle('on', v.startsWith('hud') || st.withHud);
       $('#hud').innerHTML = hud(v === 'hud-charging');
       $('#hint').classList.toggle('on', v === 'hint');
@@ -275,6 +293,7 @@
       } else if (onMenu) {
         const f = Math.min(st.focus, it.length - 1), tm = menuTime();
         p.innerHTML = `<h2 class="${tm ? 'clk' : ''}"><span class="gt">${esc(v === 'silent' ? t('silent') : 'Exemplo de Jogo (Rev 1)')}</span>${tm ? `<span class="tm">${tm}</span>` : ''}</h2>` +
+          (v === 'link-menu' ? `<div class="lkline">${esc(peer('lkWith'))}</div>` : '') +
           it.map((x, i) => `<div class="opt${i === f ? ' sel' : ''}${x.k === 'force' ? ' warn' : ''}"><span class="l"><span class="lt">${esc(x.l)}</span></span>${x.v ? `<span class="v">${esc(x.v)}</span>` : ''}</div>`).join('');
       }
       $('#lmenu').insertAdjacentHTML('beforeend', '');
@@ -309,7 +328,7 @@
         holdT = setTimeout(() => { if (!['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(st.view)) { prevView = st.view; st.view = 'hint'; render(); } }, 500); return; }
       const ch = { s: 'save', S: 'save', l: 'load', L: 'load', ',': 'prev', '.': 'next' }[e.key];   // 12.1 simulated Fn chords
       if (ch) { e.preventDefault(); chord(ch); return; }
-      const menu = ['menu', 'silent', 'native'].includes(st.view), conf = st.view.startsWith('confirm');
+      const menu = ['menu', 'silent', 'native', 'link-menu'].includes(st.view), conf = st.view.startsWith('confirm');
       const n = conf ? 2 : items().length, cur = menu ? (items()[st.focus] || {}).k : null;
       if (menu && cur === 'ss-slot' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) slotStep(e.key === 'ArrowRight' ? 1 : -1);   // ◀▶ change the current slot
       else if (e.key === 'ArrowUp' || (conf && e.key === 'ArrowLeft')) st.focus = Math.max(0, st.focus - 1);

@@ -439,6 +439,7 @@
       return;
     }
     if (m.kind === 'adv') return renderAdvConfirm(m);   // 8.1: vertical confirmation with the warning
+    if (m.kind === 'link') { $('#o-menu .sheet').innerHTML = Lume.link.html(m, t, art); return; }   // lume-link 5.1 (src/link.js)
     if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize' || m.kind === 'expand') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
       const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize', ex = m.kind === 'expand';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3); 'expand' = Expandir até o fim do cartão (15.10)
       m.opts = [{ k: 'yes', l: t(ex ? 'expandYes' : op ? 'optimizeYes' : st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
@@ -468,6 +469,7 @@
     if (!m.slots) {
       const has = savesOf(g, o.core).length > 0, other = has ? 0 : savesElse(g, o.core);   // save state é do core: avisa se existem em outro
       opts = [{ k: 'play', l: t('play') },
+              ...(LINK.on && (m.linkable || ['gba', 'gb', 'gbc'].includes(g.cid)) ? [{ k: 'link', l: t('lkPlay'), v: Lume.link.PEER.name }] : []),   // lume-link 5.1: only with a console on the cable and a game that links
               { k: 'state', l: t('state'), v: has ? '' : (other ? other + ' ' + t('otherCore') : t('nosave')), dis: !has },
               optRow('core'), optRow('aspect'),
               ...(data.isRetroarch(o.core) ? [optRow('shader')] : []),             // shader só existe em core do RetroArch
@@ -480,6 +482,11 @@
   }
   function menuKey(k) {
     const m = S.menu;
+    if (m.kind === 'link') {                            // lume-link 5.1
+      const r = Lume.link.key(m, k);
+      if (r) { closeMenu(); if (r === 'restored') toast(t('lkRstDone')); } else renderMenu();
+      return;
+    }
     if (m.slots && window.Lume.slots) {                // 12.1: slot screen keys (src/slots.js)
       const r = window.Lume.slots.key(m, k);
       if (r === 'back') { if (m.sample) closeMenu(); else { m.slots = false; m.i = 1; renderMenu(); } }
@@ -510,6 +517,7 @@
         return;
       }
       if (o.k === 'play') launch(m.g, null);
+      else if (o.k === 'link') { S.menu = Lume.link.open(m.g, 'waiting'); renderMenu(); }
       else if (o.k === 'state') { m.slots = true; m.i = 0; renderMenu(); }
       else if (o.k === 'fav') {
         if (favs.has(m.g.id)) { favs.delete(m.g.id); toast(t('removed')); } else { favs.add(m.g.id); toast(t('added')); }
@@ -845,8 +853,9 @@
   }
 
   /* ------------------------------------------------------------ Configurações */
-  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'energy', 'system', 'about', 'card', 'gamesRow'); /* sdl3-runtime 7.1: Sobre right after Sistema */ return a; };   // 8.3 (user, 2026-12-18): no "Modo avançado" item; the full RetroArch menu lives inside Games   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
+  const setKeys = () => { const a = ['wifi']; /* 6.1: Wi-Fi always listed; without an adapter its panel says so */ if (env.bt) a.push('bt'); a.push('lang', 'theme', 'lite', 'settime', 'vol', 'bri', 'energy', 'system', 'about', 'card', 'usbssh', 'gamesRow'); /* lume-link 5.1: USB-SSH after Cartão; sdl3-runtime 7.1: Sobre right after Sistema */ return a; };   // 8.3 (user, 2026-12-18): no "Modo avançado" item; the full RetroArch menu lives inside Games   // D19: no Desligar, Suspender or RetroArch here (they live in the Fn system menu)
   const tn = id => { const k = 'th_' + id, v = t(k); return v === k ? ((themes.list().find(x => x.id === id) || {}).name || id) : v; };   // nome do tema no idioma atual
+  const LINK = { on: false, ssh: load('usbssh', true) };   // lume-link 5.1: a console on the cable; PC access by cable (simulated: `usb_ssh` of settings.toml)
   const bar = v => `<div class="bar"><i style="width:${v}%"></i></div>`;
   function openSettings() { S.si = 0; S.sub = null; show('set'); renderSettings(); }
   /* launcher-adjustments 7.1: the Bluetooth panel lives in src/bluetooth.js; the engine only routes input and redraws */
@@ -863,10 +872,10 @@
     $('#s-set .ghead').innerHTML = `${CLK_B}<span>${t('set')}</span>${CLK_C}<span class="r">${CLK_A}<span class="batt"></span></span>`;
     $('#s-set .slist').innerHTML = keys.map((k, i) => `<div class="sitem${i === S.si ? ' sel' : ''}">${t(k)}</div>`).join('');
     $('#s-set .spanel').innerHTML = S.sub ? subPanel() : panel(keys[S.si]);
-    const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite', 'energy', 'about'].includes(cur);
+    const cur = keys[S.si], adj = ['lang', 'theme', 'vol', 'bri'].includes(cur), act = ['wifi', 'bt', 'card', 'gamesRow', 'bri', 'settime', 'lite', 'energy', 'about', 'usbssh'].includes(cur);
     hints($('#s-set .hints'), withFn(S.sub && S.sub.k === 'wifi' ? wf().hints() : S.sub && S.sub.k === 'settime' ? [['▲▼', t('chg')], ['◀▶', t('fld')], ['A', t('apply')], ['B', t('no')]]
       : S.sub && S.sub.k === 'about' ? [['▲▼', t('move')], ['L1 R1', t('pkgJump')], ['B', t('back')]]
-      : S.sub && (S.sub.k === 'lite' || S.sub.k === 'energy' || (S.sub.k === 'gamesRow' && gamesRows()[S.sub.i] === 'adv')) ? [['▲▼', t('move')], ['◀▶', t('adj').replace('◀ ▶ ', '')], ['B', t('back')]]
+      : S.sub && (S.sub.k === 'lite' || S.sub.k === 'energy' || S.sub.k === 'usbssh' || (S.sub.k === 'gamesRow' && gamesRows()[S.sub.i] === 'adv')) ? [['▲▼', t('move')], ['◀▶', t('adj').replace('◀ ▶ ', '')], ['B', t('back')]]
       : S.sub ? [['▲▼', t('move')], ['A', t('sel')], ['B', t('back')]]
       : [['▲▼', t('move')], ...(adj ? [['◀▶', t('adj').replace('◀ ▶ ', '')]] : []), ...(act ? [['A', t('openf')]] : []), ['B', t('back')]]));
     status();
@@ -884,6 +893,7 @@
     if (k === 'bri') return briPanel(-1);
     if (k === 'card') return cardPanel(-1);
     if (k === 'gamesRow') return gamesPanel(-1);
+    if (k === 'usbssh') return Lume.link.panel(t, LINK.ssh, -1);
     if (k === 'system') return sysPanel();
     if (k === 'about') return Lume.about.preview(t, false);
     if (k === 'adv') return advPanel();
@@ -944,6 +954,7 @@
     if (k === 'bt') return BT.panel(S.sub);
     if (k === 'about') return Lume.about.list(t, S.sub);
     if (k === 'gamesRow') return gamesPanel(i);
+    if (k === 'usbssh') return Lume.link.panel(t, LINK.ssh, 0);
     return sysPanel();
   }
   /* "Acertar a hora": fields in the order y, mo, d, h, mi (ISO-like, the same in every language); f = focused field, -1 = preview only.
@@ -1018,6 +1029,7 @@
       else if (S.sub.k === 'gamesRow' && (k === 'A' || k === 'L' || k === 'R')) { if (gamesAct(S.sub.i, k)) return; }   // 8.3: the switch asks first (its confirmation redraws)
       else if (S.sub.k === 'energy' && (k === 'A' || k === 'L' || k === 'R')) { energyAdjust(S.sub.i, k === 'L' ? -1 : 1); S.sub.i = Math.min(S.sub.i, energyRows().length - 1); }
       else if (S.sub.k === 'lite' && (k === 'A' || k === 'L' || k === 'R')) { telaToggle(S.sub.i); if (S.sub.i === 0) return; }   // 15.6
+      else if (S.sub.k === 'usbssh' && (k === 'A' || k === 'L' || k === 'R')) { LINK.ssh = !LINK.ssh; save('usbssh', LINK.ssh); }   // lume-link 5.1: at once, no confirmation
       else if (k === 'A' && S.sub.k === 'card') { if (S.sub.i === 1) expandNow(); else trimNow(); return; }   // 15.3, 15.10: each action asks first
       else if (k === 'A' && S.sub.k === 'bri') { askReset(); return; }
       else if (list && k === 'U') S.sub.i = (S.sub.i + list.length - 1) % list.length;
@@ -1030,14 +1042,14 @@
     if (k === 'U') S.si = (S.si + keys.length - 1) % keys.length;
     else if (k === 'D') S.si = (S.si + 1) % keys.length;
     else if (k === 'L') { adjust(keys[S.si], -1); return; }
-    else if (k === 'R' && (keys[S.si] === 'card' || keys[S.si] === 'lite' || keys[S.si] === 'energy' || keys[S.si] === 'gamesRow')) S.sub = { k: keys[S.si], i: 0 };   // ▶ passes to the panel column, as in the list today
+    else if (k === 'R' && (keys[S.si] === 'card' || keys[S.si] === 'lite' || keys[S.si] === 'energy' || keys[S.si] === 'usbssh' || keys[S.si] === 'gamesRow')) S.sub = { k: keys[S.si], i: 0 };   // ▶ passes to the panel column, as in the list today
     else if (k === 'R' && keys[S.si] === 'settime') openTime();
     else if (k === 'R' && keys[S.si] === 'about') S.sub = { k: 'about', i: 0, top: 0 };
     else if (k === 'R') { adjust(keys[S.si], 1); return; }
     else if (k === 'A') {
       const key = keys[S.si];
       if (key === 'wifi') { if (wf().open()) S.sub = { k: key, i: 0 }; }
-      else if (key === 'bt' || key === 'card' || key === 'bri' || key === 'lite' || key === 'energy') S.sub = { k: key, i: 0 };
+      else if (key === 'bt' || key === 'card' || key === 'bri' || key === 'lite' || key === 'energy' || key === 'usbssh') S.sub = { k: key, i: 0 };
       else if (key === 'settime') openTime();
       else if (key === 'about') S.sub = { k: 'about', i: 0, top: 0 };   // sdl3-runtime 7.1: Todos os pacotes
       else if (key === 'gamesRow') S.sub = { k: key, i: 0 };   // 8.3: Atualizar listas, the RetroArch menu and Abrir o RetroArch
@@ -1237,6 +1249,17 @@
     else if (n === 'adv-confirm') { ADV.on = false; go('gamesRow', { i: 1 }); advToggle(); }
     else if (n === 'adv-confirm-off') { ADV.on = true; ADV.offAsks = true; go('gamesRow', { i: 1 }); advToggle(); }
     else if (n === 'adv-toast-on' || n === 'adv-toast-off') { ADV.on = n === 'adv-toast-on'; go('gamesRow', { i: 1 }); toast(t(ADV.on ? 'advOnDone' : 'advOffDone'), 3600000); }
+    /* lume-link 5.1 (review only, not saved): usbssh[-off][-lista]; link-menu = the game menu with a console on the cable;
+       link-<step> = a sheet of src/link.js */
+    else if (/^usbssh/.test(n || '')) { LINK.ssh = !n.includes('-off'); go('usbssh', n.endsWith('-lista') ? null : { i: 0 }); }
+    else if (/^link-/.test(n || '')) {
+      const step = n.slice(5), c = CONSOLES.find(x => x.id === 'gba') || CONSOLES[0];
+      const g = { id: 'sample:link', cid: c.id, abbr: c.abbr, title: t('ss_sample'), img: null, saves: [] };
+      LINK.on = true;
+      if (step === 'menu') { S.menu = { g, i: 0, slots: false, linkable: true }; renderMenu(); S.menu.i = 1; }
+      else if (Lume.link.DEMO.includes(step)) S.menu = Lume.link.open(g, step);
+      if (S.menu) { renderMenu(); $('#o-menu').classList.add('on'); }
+    }
     /* 12.1 · save state slots of a sample game ("Jogo de exemplo", drawn pictures), over the Dock: no catalog game on screen */
     else if (/^slots-lista/.test(n || '')) {
       const SL = window.Lume.slots, c = CONSOLES[0], x = n.split('-').slice(2).join('-');

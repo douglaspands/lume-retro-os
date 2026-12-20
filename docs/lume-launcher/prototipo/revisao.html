@@ -21,6 +21,7 @@
     figcaption { color: #dfe3ea; margin-bottom: 8px; }
     .crop { width: 672px; max-width: 100%; height: 500px; overflow: hidden; border-radius: 8px; background: #0b0b0f; }
     iframe { width: 672px; height: 630px; margin-top: -65px; border: 0; display: block; }
+    .crop.over iframe { margin-top: 0; height: 500px; }
   </style>
 </head>
 <body>
@@ -32,7 +33,52 @@
   </div>
   <main id="list"></main>
   <script>
-    const ITEMS = [
+    const ITEMS = [   // a screen 'jogo:<tela>' is one of jogo.html (over a game)
+      { title: 'lume-link 1. Convidar o outro console', notes: [
+          '"Jogar com outro console" só aparece com um console ligado pelo cabo e num jogo que se liga a outro.',
+          'O outro jogador recebe o convite com o foco em Recusar, para um aperto sem querer não abrir nada.',
+          'Quem aceita escolhe com qual jogo: pode ser outra versão da mesma família.',
+        ], screens: [
+          ['link-menu', 'Menu do jogo, com o outro console ligado'],
+          ['link-waiting', 'Quem convidou: esperando a resposta'],
+          ['link-invite', 'O outro console: o convite chega'],
+          ['link-pick', 'O outro console: aceitou e escolhe o jogo'],
+          ['link-copying', 'Nos dois: cópia do save antes de abrir'],
+        ] },
+      { title: 'lume-link 2. Quando não dá para jogar', notes: [
+          'Cada aviso diz o motivo e o que fazer.',
+        ], screens: [
+          ['link-refused', 'Recusado ou sem resposta em 60 segundos'],
+          ['link-busy', 'O outro console está com um jogo aberto'],
+          ['link-nomode', 'Os jogos não se ligam'],
+          ['link-old', 'Versões diferentes do Lume'],
+          ['link-power', 'Adaptador no GA36, sem fonte'],
+          ['link-nospace', 'Sem espaço para a cópia do save'],
+        ] },
+      { title: 'lume-link 3. Durante a partida', notes: [
+          'O menu do Lume abre sem pausar, porque pausar um lado derruba o outro.',
+          'Reiniciar e Carregar estado saem do menu. Gravar estado continua.',
+          'Se o outro sair ou o cabo soltar, o seu jogo continua aberto.',
+        ], screens: [
+          ['jogo:link-menu', 'Menu do Lume na partida'],
+          ['jogo:n-link-lost', 'O cabo soltou ou o outro console caiu'],
+          ['jogo:n-link-end', 'O outro jogador encerrou o jogo'],
+          ['jogo:n-link-noload', 'Fn+L1 durante a partida'],
+        ] },
+      { title: 'lume-link 4. Voltar ao save de antes da partida', notes: [
+          'Ficam guardadas as 5 últimas cópias de cada jogo.',
+          'Serve para quando uma troca é cortada no meio.',
+        ], screens: [
+          ['link-copies', 'As cópias guardadas de um jogo'],
+          ['link-restore', 'A confirmação, com o foco em Cancelar'],
+        ] },
+      { title: 'lume-link 5. USB-SSH nas Configurações', notes: [
+          'Vem ligado de fábrica. Muda na hora, sem confirmação.',
+          'Desligado, o cabo só serve para jogar entre consoles.',
+        ], screens: [
+          ['usbssh', 'Ligado'],
+          ['usbssh-off', 'Desligado'],
+        ] },
       { approved: '2026-12-19', title: 'Modo desempenho', notes: [
           'Com ele ligado, o processador fica sempre no máximo durante o jogo. Gasta bem mais bateria. Vem desligado.',
           'Pode ser ligado para tudo (em Energia), para um sistema (botão Y na lista de jogos) ou para um jogo só.',
@@ -84,7 +130,12 @@
       s.append(h, u, g); list.append(s);
     }
     const tema = document.getElementById('tema'), idioma = document.getElementById('idioma');
-    const load = () => frames.forEach(i => { i.src = `index.html?limpo=1&res=640x480&tema=${tema.value}&idioma=${idioma.value}&hora=14:35&tela=${i.dataset.q}`; });
+    const load = () => frames.forEach(i => {
+      const over = i.dataset.q.startsWith('jogo:');
+      i.parentNode.classList.toggle('over', over);
+      i.src = over ? `jogo.html?limpo=1&tema=${tema.value}&idioma=${idioma.value.slice(0, 2)}&hora=14:35&tela=${i.dataset.q.slice(5)}`
+        : `index.html?limpo=1&res=640x480&tema=${tema.value}&idioma=${idioma.value}&hora=14:35&tela=${i.dataset.q}`;
+    });
     tema.onchange = idioma.onchange = load;
     load();
   </script>
