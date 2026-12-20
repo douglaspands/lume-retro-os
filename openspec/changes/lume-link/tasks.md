@@ -1,0 +1,140 @@
+# Tasks
+
+## Grafo de execução
+
+Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
+
+**Recursos exclusivos:** `CPU` (um build pesado por vez, sob a proteção de calor), `ARCH:armv7` e `ARCH:aarch64` (um `lume pkg` por arquitetura), `GA36`, `R36S`, `USUARIO` (ação física ou olho humano), `MERGE` (um merge por vez). Sem nó `TREE`. Valem também para as outras changes ativas do branch: `psp-n64-portmaster`, `launcher-adjustments` e `battery-tracking`.
+
+**Executores:** `AG` = subagente em `out/worktrees/<nó>` (código e teste de unidade); `PR` = sessão principal (merge, build, aparelho, aprovação do usuário).
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | GA36, R36S, USUARIO | PR | — | 1 |
+| 1.2 | 1.1 | — | AG | opus | 2 |
+| 1.3 | 1.2, 9.1 | GA36, R36S, USUARIO | PR | — | 5 |
+| 1.4 | 1.2 | CPU, GA36, USUARIO | PR | — | 5 |
+| 1.5 | 1.1 | GA36, R36S | PR | — | 1 |
+| 2.1 | 1.1 | — | AG | opus | 2 |
+| 2.2 | 1.1 | — | AG | sonnet | 2 |
+| 2.3 | — | — | AG | sonnet | 1 |
+| 2.4 | 2.3 | GA36, R36S, USUARIO | PR | — | 2 |
+| 2.5 | 2.3, 3.2 | GA36, R36S | PR | — | 4 |
+| 3.1 | 2.1 | — | AG | opus | 3 |
+| 3.2 | 2.1 | — | AG | opus | 3 |
+| 3.3 | 3.1, 3.2, 5.1 | — | AG | sonnet | 4 |
+| 4.1 | 1.1 | — | AG | opus | 2 |
+| 4.2 | 4.1, 5.1 | — | AG | sonnet | 4 |
+| 4.3 | 4.1 | — | AG | opus | 3 |
+| 5.1 | 1.1 | USUARIO | PR | — | 2 |
+| 5.2 | 2.1, 2.2, 5.1 | — | AG | opus | 4 |
+| 6.1 | 2.1, 2.2 | — | AG | opus | 3 |
+| 6.2 | 2.1, 5.1 | — | AG | opus | 4 |
+| 7.1 | 1.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 2 |
+| 7.2 | 7.1 | GA36, R36S | PR | — | 3 |
+| 7.3 | 2.2, 7.2 | — | AG | opus | 4 |
+| 8.1 | 2.2, 6.1 | — | AG | opus | 4 |
+| 9.1 | 1.2, 2.5, 3.3, 4.2, 4.3, 5.2, 6.2, 7.3, 8.1 | CPU, GA36, R36S, USUARIO, MERGE | PR | — | 5 |
+| 9.2 | 9.1 | GA36, R36S, USUARIO | PR | — | 5 |
+| 9.3 | 9.1 | GA36, R36S, USUARIO | PR | — | 5 |
+| 9.4 | 9.1 | GA36, R36S, USUARIO | PR | — | 5 |
+| 9.5 | 9.1, 1.3, 1.4 | USUARIO | PR | — | 6 |
+| 10.1 | 1.5, 7.1 | R36S, GA36 | PR | — | 6 |
+| 10.2 | 10.1 | USUARIO | PR | — | 6 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+
+**Trilhas e caminho crítico (`*`):**
+
+```
+*1.1 --+--> *2.1 --> *3.2 --> 3.3 --+
+       |       \---> *6.1 --> *8.1 -+
+       +--> 2.2 ------------> 5.2 --+--> *9.1 --> *9.3 --> 9.5
+       +--> 5.1 --> 4.2, 6.2 -------+      \--> 1.3, 1.4
+       +--> 4.1 --> 4.3 ------------+
+       +--> 7.1 --> 7.2 --> 7.3 ----+
+       +--> 1.2 --------------------+
+       +--> 1.5 --> 10.1 --> 10.2
+ 2.3 --> 2.4
+ 2.3 --> 2.5 (com 3.2) --> 9.1
+```
+
+**Ondas:**
+
+1. 1.1 e 1.5, na mesma janela, e 2.3 (o proxy, que não precisa do cabo entre os consoles). **Se nenhum arranjo de cabo formar a ligação, a change para aqui** e volta ao usuário.
+2. 1.2, 2.1, 2.2, 4.1 (código), 5.1 (protótipo), 7.1 (build dos cores) e 2.4 (primeira partida pelo PC).
+3. 3.1, 3.2, 4.3, 6.1 (código) e 7.2 (A/B, sem o usuário).
+4. 3.3, 4.2, 5.2, 6.2, 7.3, 8.1 e 2.5 (a sessão nos dois consoles pelo PC).
+5. 9.1, depois as provas 1.3, 1.4, 9.2, 9.3 e 9.4.
+6. 9.5 (dois aparelhos iguais) e o estudo 10.1 e 10.2.
+
+**Janelas de aparelho:**
+
+- **J1 (onda 1):** os dois consoles, um adaptador OTG, um cabo USB-A para USB-C e, se houver, um cabo USB-C para USB-C. O usuário só troca os cabos. Provas: 1.1 e 1.5.
+- **JP (onda 2):** os dois consoles no PC pelos cabos de sempre, sem adaptador, e o usuário jogando uma troca com saves de teste. Prova: 2.4.
+- **J2 (onda 5):** os dois consoles com o build novo, o hub alimentado e o usuário jogando. Provas: 1.3, 1.4, 9.2, 9.3 e 9.4, com saves de teste.
+- **J3 (onda 6):** dois R36S e dois GA36, se o usuário conseguir. Prova: 9.5.
+
+Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; capturas que mostram jogos são apagadas depois de lidas.
+
+## 1. Cabo, papéis e energia
+
+- [ ] 1.1 Descobrir qual arranjo de cabo liga o R36S ao GA36, com o build de hoje: adaptador OTG no R36S com cabo USB-A para USB-C, e cabo USB-C para USB-C direto, este nos dois sentidos. Para cada um, anotar o papel da porta, a interface de rede no R36S e o endereço recebido. Verificação: ao menos um arranjo em que o R36S recebe o `.2` da rede do GA36 e o `ping` ao `.1` responde; a tabela em `docs/LUME-LINK.md`.
+- [ ] 1.2 Driver de rede USB do lado host (`USB_USBNET` e `USB_NET_CDC_NCM`) como módulo no kernel do GA36, carregado pelo udev, com os dois kernels conferidos pelo teste de configuração. Verificação: o teste de unidade da configuração passa nos dois, e a imagem do GA36 não carrega o módulo sem cabo.
+- [ ] 1.3 GA36 no papel host com o hub alimentado, e o R36S no papel device. Verificação: o `lume-link` reconhece o outro console nos dois lados, e o cabo no PC e o hub com controle e pendrive continuam funcionando.
+- [ ] 1.4 Estudo do GA36 host sem 5 V (D9): patch numerado do PHY que declara o VBUS válido só no papel host sem energia externa, em build de teste. Verificação: a ligação se forma, ou não, só com o adaptador e o cabo; com resultado positivo, provar de novo o PC, o hub e o boot, e o usuário decide se entra; com negativo, o hub alimentado fica documentado como exigência.
+- [ ] 1.5 Medir no arranjo da 1.1 o atraso (200 pings) e a corrente: se o GA36 puxa carga do R36S e quanto isso encurta a bateria dele. Verificação: os números em `docs/LUME-LINK.md` e a decisão de limitar ou não a entrada do GA36 durante a ligação.
+
+## 2. Formatos compartilhados
+
+- [ ] 2.1 Congelar no `lume-core` as mensagens da sessão (D4) e o arquivo de estado de `/run/lume/link/`, com número de membro e versão. Verificação: testes de leitura e escrita, mensagem truncada, versão desconhecida e sessão de três membros; formato em `docs/LUME-LINK.md`.
+- [ ] 2.2 Modos de ligação por core no catálogo (D5): nome, máximo de membros, forma de ligar e o que tem de ser igual. Verificação: testes do catálogo, com core sem modo e modo de campo inválido recusado com mensagem.
+
+- [ ] 2.3 `lume link-proxy` no PC (D14): repasse em espaço de usuário entre as redes USB dos dois consoles, com o centro escolhido por opção, portas configuráveis, atraso, perda e corte simulados, e registro. Verificação: testes de unidade com dois servidores locais (repasse nos dois sentidos, atraso, corte, porta ocupada, console ausente), escuta só nos endereços das redes dos consoles, e o uso em `docs/LUME-LINK.md`.
+- [ ] 2.4 Primeira partida de GBA pelo proxy com o build de hoje: netplay do RetroArch, modo sem fio do core atual, dois jogos compatíveis e saves de teste. Verificação: o usuário conclui uma troca, e ela está nos dois saves depois de reabrir cada jogo sozinho; um resultado negativo volta ao desenho antes das ondas 3 e 4.
+- [ ] 2.5 Sessão do `lume-link` nos dois consoles pelo proxy, com o programa levado à RAM. Verificação: descoberta, convite aceito e recusado, versão incompatível e queda com o corte simulado, com os eventos certos nos dois logs.
+
+## 3. Ligação e sessão
+
+- [ ] 3.1 `lume-usb` inicia o `lume-link` quando a rede do cabo sobe, nos dois papéis, e o encerra quando ela cai; o NetworkManager não gerencia a interface do papel host. Verificação: suíte de shell do `usb-gadget` com os dois papéis, cabo tirado e cabo no PC.
+- [ ] 3.2 Programa `lume-link` (D2, D3, D4): centro que escuta só no endereço da ligação, device que procura o centro por tempo limitado, lista de membros, convite, resposta, conferência de versão e de modo em comum, e queda. Verificação: testes com dois e com três processos na máquina, incluindo recusa, tempo esgotado, outro console ocupado e versão incompatível; nenhuma porta aberta no device.
+- [ ] 3.3 Orientação na tela quando o papel host fica sem energia e quando as versões são incompatíveis, em en, pt e es. Verificação: teste do `lume-ui` para cada mensagem e o evento correspondente no log.
+
+## 4. Opção USB-SSH
+
+- [ ] 4.1 Chave `usb_ssh` no `settings.toml` (ligada sem a chave) e o `usb-gadget` obedecendo na hora: desligada, sem SSH, sem cópia e sem MTP, com a rede do cabo de pé (D13). Verificação: suíte de shell com a chave ausente, ligada, desligada, e trocada com sessão aberta e com o cabo ligado.
+- [ ] 4.2 Item USB-SSH nas Configurações, com o estado, o endereço do console no cabo e o aviso do que muda ao desligar. Verificação: testes do `lume-ui` (régua do protótipo aprovado na 5.1, valor guardado, três idiomas).
+- [ ] 4.3 `lume push` e `lume dev` com mensagem clara quando o cabo responde e o SSH está desligado na opção. Verificação: teste de unidade que separa "opção desligada" de "console não ligado".
+
+## 5. Telas
+
+- [ ] 5.1 Protótipo, com a leitura de `docs/lume-launcher/README.md` antes: "Jogar com outro console" no menu do jogo, convite recebido, espera, erros, aviso de queda, item USB-SSH e restauração do save. Verificação: aprovação do usuário tela a tela, registrada aqui com a data.
+- [ ] 5.2 Menu do jogo e convite no `lume-ui`, lendo o estado do `lume-link`. Verificação: testes de tela contra o protótipo, com e sem outro console, jogo sem modo de ligação, convite aceito e recusado, nos três idiomas; parado, o launcher continua sem gastar CPU.
+
+## 6. Partida
+
+- [ ] 6.1 `lume-run` abre a partida com opções só da sessão (D6) e aplica as regras de D8: menu sem pausa, carregar estado, avanço rápido e Reiniciar fora, sem suspensão por falta de uso, aviso de queda e fim. Verificação: testes do `lume-run` para cada regra, e a configuração do usuário idêntica byte a byte depois da partida.
+- [ ] 6.2 Cópia do save antes da partida, com as 5 últimas por jogo, e restauração pelo launcher (D7). Verificação: testes com cartão cheio, cópia interrompida, sexta cópia e restauração.
+
+## 7. GBA
+
+- [ ] 7.1 Pacote de teste do `gpsp` no commit novo, com os modos de cabo por família, fora da imagem, com as flags `_lume`, nas duas arquiteturas. Verificação: `lume pkg` sem erro, `test_aports.py` passa, e um save state e um save do core atual abrem no novo.
+- [ ] 7.2 A/B do `gpsp` novo contra o atual nos dois consoles, pelo `tuning_ab`. Verificação: linhas em `docs/tuning/<console>.md`; o novo entra só com velocidade igual ou melhor e clock dentro do ruído, e a imagem conferida por captura.
+- [ ] 7.3 Escolha do modo pelo código do jogo no cabeçalho da ROM (D5), com o modo de cabo forçado nos dois lados quando um jogo não tem o sem fio. Verificação: testes com cabeçalhos sintéticos para as três regras e para ROM compactada.
+
+## 8. GB e GBC
+
+- [ ] 8.1 Cabo link por rede do `gambatte` na partida: servidor no centro, cliente no membro, endereço e porta passados como opções da sessão. Verificação: o símbolo de rede presente nos builds das duas arquiteturas e o teste do `lume-run` com as opções certas em cada papel.
+
+## 9. Provas no aparelho
+
+- [ ] 9.1 Build dos dois consoles com tudo mesclado e instalação com o usuário por perto. Verificação: suítes completas passam, os dois consoles ligam, o tempo de boot fica dentro do ruído e nenhum processo do `lume-link` roda sem cabo.
+- [ ] 9.2 USB-SSH no aparelho, nos dois consoles. Verificação: os cenários da spec `usb-otg`: desligar com sessão aberta, reboot desligado, religar com o cabo, ligação entre consoles com a opção desligada.
+- [ ] 9.3 GBA e GB/GBC entre o R36S e o GA36, com o usuário: uma troca e uma batalha em cada, com saves de teste, e 10 minutos de partida. Verificação: a troca está nos dois saves depois de reabrir cada jogo sozinho, e a velocidade fica em pelo menos 98% nos dois.
+- [ ] 9.4 Queda e regras da partida: cabo tirado no meio de uma troca, um lado encerrando, menu do Lume aberto por 30 s, Wi-Fi ligado ao mesmo tempo. Verificação: avisos em até 5 s, a cópia do save restaurada, e nenhuma porta aceita conexão pelo Wi-Fi.
+- [ ] 9.5 Pares iguais: R36S com R36S e GA36 com GA36. Verificação: uma partida em cada par com dois aparelhos; sem eles, o usuário decide se aceita a prova por papel (9.3 e 1.3) e a decisão fica registrada aqui.
+
+## 10. Estudo do cabo link geral do GBA
+
+- [ ] 10.1 Medir o que decide entre as saídas A e B do D12: transferências por quadro do jogo pedido, atraso entre os consoles (1.5) e custo de duas emulações no GA36. Verificação: os números em `docs/LUME-LINK.md`, sem nome de jogo.
+- [ ] 10.2 Recomendação e decisão do usuário: A, B ou recusado. Verificação: a decisão aqui e, se for A ou B, uma pendência nova em `docs/PENDENCIAS.md` com o resumo do estudo.
