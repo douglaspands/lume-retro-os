@@ -36,8 +36,7 @@ CLOCK_REQ_GROUP=${CLOCK_REQ_GROUP:-game}
 CLOCK_REQ_MAX_BYTES=16
 
 req_status() {
-	printf '%s\n' "$1" > "$CLOCK_REQ_DIR/.status.tmp.$$" &&
-		mv -f "$CLOCK_REQ_DIR/.status.tmp.$$" "$CLOCK_REQ_DIR/status"
+	run_write "$CLOCK_REQ_DIR/status" "$1"
 }
 
 req_refuse() {  # <reason>

@@ -33,7 +33,7 @@ MARKERS=$CARD_STORAGE/system/card
 TRIM_PID=${CARD_TRIM_PID:-$LUME_RUN/card-trim.pid}
 
 set_status() {
-	printf '%s\n' "$1" > "$CARD_DIR/.status.tmp.$$" && mv -f "$CARD_DIR/.status.tmp.$$" "$CARD_DIR/status"
+	run_write "$CARD_DIR/status" "$1"
 }
 
 # marker <name> <boot>: atomic write of a boot number into ROMS/system/card/
@@ -141,7 +141,7 @@ plan_text() {
 request_plan() {
 	local text
 	text=$(plan_text)
-	printf '%s\n' "$text" > "$CARD_DIR/.expand-plan.tmp.$$" && mv -f "$CARD_DIR/.expand-plan.tmp.$$" "$CARD_DIR/expand-plan"
+	run_write "$CARD_DIR/expand-plan" "$text"
 	return 0
 }
 
@@ -155,7 +155,7 @@ request_card2() {
 		event card FAIL "card2: busy, request dropped"
 		return 0
 	fi
-	printf 'running\n' > "$CARD_DIR/.card2-status.tmp.$$" && mv -f "$CARD_DIR/.card2-status.tmp.$$" "$CARD_DIR/card2-status"
+	run_write "$CARD_DIR/card2-status" running
 	CARD2_PID=$CARD2_PID "$CARD2_BIN" > /dev/null 2>&1 < /dev/null &
 	kill -0 "$!" 2>/dev/null && echo "$!" > "$CARD2_PID"
 	return 0

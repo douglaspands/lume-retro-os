@@ -24,6 +24,7 @@ CORE = {
     "usr/libexec/lume/frontends/retroarch", "usr/libexec/lume/lib.sh",
     "usr/libexec/lume/logd", "usr/libexec/lume/logs.sh", "usr/libexec/lume/rc-tee",
     "usr/libexec/lume/session",
+    "usr/libexec/lume/reqdir.sh",                     # lume-integration 0.3
 }
 
 
@@ -139,6 +140,8 @@ ADDED_AFTER_MOVE = {
     # launcher-adjustments 7.4: the Bluetooth pairings on the card and requests (lume-net)
     "usr/libexec/lume/btd",
     "etc/init.d/lume-btd",
+    # lume-integration 0.3: the server side of the request folders of btd and netd (lume-core)
+    "usr/libexec/lume/reqdir.sh",
     # launcher-adjustments 6.4: the guide of the card's network folder (lume-net)
     "usr/share/lume/LEIA-ME-rede.txt",
     # launcher-adjustments 14.2: the Lume Brands image theme (lume-launcher-data)

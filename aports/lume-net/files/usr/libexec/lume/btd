@@ -52,6 +52,7 @@
 BTD_LIBDIR=${BTD_LIBDIR:-/usr/libexec/lume}
 . "$BTD_LIBDIR/lib.sh"
 . "$BTD_LIBDIR/logs.sh"
+. "$BTD_LIBDIR/reqdir.sh"
 
 BTCTL=${BTCTL:-bluetoothctl}
 RC_SERVICE=${RC_SERVICE:-rc-service}
@@ -142,23 +143,7 @@ check_fields() {
 }
 
 # check_file <file>: a regular file of BTD_USER, not larger than BTD_MAX_BYTES
-check_file() {
-	local uid want size
-	[ -L "$1" ] && { REASON="not a regular file"; return 1; }
-	[ -f "$1" ] || { REASON="not a regular file"; return 1; }
-	uid=$(stat -c %u "$1" 2>/dev/null)
-	want=$(id -u "$BTD_USER" 2>/dev/null)
-	if [ -z "$uid" ] || [ -z "$want" ] || [ "$uid" != "$want" ]; then
-		REASON="not owned by $BTD_USER"
-		return 1
-	fi
-	size=$(stat -c %s "$1" 2>/dev/null)
-	if [ -z "$size" ] || [ "$size" -gt "$BTD_MAX_BYTES" ]; then
-		REASON="too large"
-		return 1
-	fi
-	return 0
-}
+check_file() { reqdir_check_file "$1" "$BTD_USER" "$BTD_MAX_BYTES"; }
 
 # hexname <name>: the name in lowercase hex (at most 64 bytes), so no byte of a device name
 # ever reaches the launcher as free text
@@ -859,37 +844,16 @@ verb_save() {
 # ---- requests ------------------------------------------------------------------------------
 
 # reply <id> <text>: written in the root folder, then moved into place
-reply() {
-	local tmp="$BTD_WORK/.reply.$$"
-	printf '%s\n' "$2" > "$tmp" || return 1
-	chgrp "$BTD_GROUP" "$tmp" 2>/dev/null
-	chmod 0640 "$tmp"
-	mv -f "$tmp" "$BTD_DIR/reply.$1"
-}
+reply() { reqdir_reply "$BTD_DIR" "$BTD_WORK" "$BTD_GROUP" "$1" "$2"; }
 
 # req_handle <event> <dir> <file>: one inotifyd event
 req_handle() {
-	local name="$3" id work shown rc
+	local name="$3" id work rc
 	case "$1" in w | y) ;; *) return 0 ;; esac
 	# our answers and progress files, the launcher's temporaries
 	case "$name" in reply.* | job | reconnect | .* | '') return 0 ;; esac
-	id=${name#req.}
-	case "$name" in req.*) ;; *) id="" ;; esac
-	case "$id" in '' | *[!0-9]*) id="" ;; esac
-	if [ -z "$id" ] || [ ${#id} -gt 20 ]; then
-		[ -e "$BTD_DIR/$name" ] || [ -L "$BTD_DIR/$name" ] || return 0
-		rm -rf "$BTD_DIR/$name"
-		shown=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-32)
-		event bluetooth FAIL "refused request: $shown"
-		return 0
-	fi
-	mkdir -p "$BTD_WORK" && chmod 0700 "$BTD_WORK" || {
-		event bluetooth FAIL "request: no work folder"
-		return 0
-	}
-	work="$BTD_WORK/req.$id"
-	rm -rf "$work"
-	mv -f "$BTD_DIR/$name" "$work" 2>/dev/null || return 0
+	reqdir_take "$BTD_DIR" "$BTD_WORK" bluetooth "$name" || return 0
+	id=$RD_ID work=$RD_WORK
 	if ! check_file "$work" || ! parse_fields "$work" || ! check_fields; then
 		rm -rf "$work"
 		reply "$id" "fail $REASON"
@@ -978,19 +942,10 @@ hotplug_run() {
 
 # req_run: the daemon (does not return)
 req_run() {
-	local f
-	mkdir -p "$BTD_DIR"
-	chown "root:$BTD_GROUP" "$BTD_DIR" 2>/dev/null ||
-		log "btd: cannot give $BTD_DIR to the group $BTD_GROUP"
-	chmod 0770 "$BTD_DIR"
-	rm -f "$BTD_DIR"/reply.* "$BTD_DIR"/.reply.* "$BTD_DIR/job" "$BTD_DIR/reconnect"
-	rm -rf "$BTD_WORK"
-	mkdir -p "$BTD_WORK" && chmod 0700 "$BTD_WORK"
+	reqdir_init "$BTD_DIR" "$BTD_WORK" "$BTD_GROUP" btd
+	rm -f "$BTD_DIR/job" "$BTD_DIR/reconnect"
 	start
-	for f in "$BTD_DIR"/*; do
-		[ -e "$f" ] || [ -L "$f" ] || continue
-		req_handle w "$BTD_DIR" "${f##*/}"
-	done
+	reqdir_pending "$BTD_DIR" req_handle
 	exec inotifyd "$BTD_SELF" "$BTD_DIR:wy"
 }
 
