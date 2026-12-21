@@ -992,7 +992,7 @@ Depois de "Atualizar listas", o emulador aparece nas Configurações de cada jog
 boot. **GA36:** a entrada do fone tem uma chave mecânica e nenhuma detecção, então só existe o
 `level-speaker`; o `headphones` fica sem uso. **R36S:** os dois valem (D10): o serviço `jack`
 (`lume-audio`) troca o `Playback Mux` (`SPK`/`HP`) a cada encaixe ou retirada do fone, grava a
-saída ativa em `/run/lume/audio/output` (`speaker` ou `headphones`) e aplica o nível da saída
+saída ativa no `/run/lume/audio/state` (a chave `output`: `speaker` ou `headphones`) e aplica o nível da saída
 nova pela conversão desta seção (no `Master` digital até a 7.1 medir um ganho analógico). No
 GA36 o `jack` não faz nada: chave mecânica, um nível só. Um fone Bluetooth é uma saída a mais,
 `bluetooth`, com o próprio `level-bluetooth` nos dois consoles (ver "Fone Bluetooth" abaixo).
@@ -1048,7 +1048,7 @@ tabela a curva é linear em dB; de 1% a 4% vale o ganho de 5%.
 
 **Curvas do R36S (tarefas 13.2 e 13.4, medidas de ouvido em 2026-11-22).** A tabela acima é a
 do GA36. O R36S tem uma curva e um `ref` por saída, escolhidos pela saída ativa
-(`/run/lume/audio/output`):
+(a chave `output` de `/run/lume/audio/state`):
 
 - alto-falante: 100% é -15 dB absolutos (posição 215; -12 dB e acima ficaram altos demais em
   dois jogos) e 5% é -60 dB absolutos (posição 94, 45 dB abaixo do `ref`); abaixo de -64 dB o
@@ -1152,17 +1152,25 @@ rodar pela primeira vez no boot (o arquivo fica em `/run`, que o usuário `game`
 jogo aberto antes disso não segue o fone; segue a partir do próximo jogo. Como o Bluetooth se
 liga pelas Configurações do launcher, o caso comum (ligar, conectar, abrir o jogo) está coberto.
 
-**Arquivos em `/run/lume/audio`.**
+**Arquivos em `/run/lume/audio`** (o contrato da `lume-integration`, tarefa 3.4; a descrição completa está em
+[`SERVICOS.md`](SERVICOS.md), seção 4).
 
 | Arquivo | Conteúdo |
 |---|---|
 | `asound-route.conf` | a rota do `default` (acima); criado quando o `btaudio` sobe, nunca apagado |
+| `state` | `version 1` e as chaves abaixo, uma por linha (`chave valor`), escrito inteiro por `rename`; **ausente = `speaker`** (o GA36 sem fone) |
+
+As chaves do `state`:
+
+| Chave | Conteúdo |
+|---|---|
 | `bluetooth` | `<endereço> <caminho do PCM>` enquanto um fone é a saída |
 | `output` | a saída ativa: `bluetooth` enquanto há fone; senão a com fio |
-| `output-wired` | a saída com fio que o `jack` achou (`speaker` ou `headphones`); o `btaudio` a devolve a `output` quando o fone sai |
+| `wired` | a saída com fio que o `jack` achou (`speaker` ou `headphones`); o `btaudio` a devolve a `output` quando o fone sai |
 
 Enquanto há fone, o `jack` (R36S) continua trocando o `Playback Mux` e grava a saída com fio em
-`output-wired`, mas não muda `output`.
+`wired`, mas não muda `output`. Os dois serviços escrevem o mesmo `state` (processos diferentes): cada um
+guarda as suas chaves em `/run/lume/audio-work/` e o `state.sh` publica o estado inteiro a partir delas.
 
 **Volume.** `bluetooth` é uma saída a mais na escala desta página: `level-bluetooth` no cartão,
 70% na primeira vez, na mesma grade de 5%. As teclas (`lume-input`) e a linha Volume das
@@ -1265,29 +1273,32 @@ estado de energia, o progresso, o `launch` e o `state` do launcher) estão inven
 
 ## Pedidos de manutenção do cartão (interface congelada)
 
-O launcher pede o trabalho ao serviço `lume-card` criando um arquivo vazio, com o nome do
-verbo, em `/run/lume/card/` (pasta do grupo `game`). O módulo `lume-core::cardreq` lê e
-escreve tudo isto; nenhum outro programa deve montar esses caminhos à mão.
+O launcher pede o trabalho ao serviço `lume-card` com uma linha na FIFO `/run/lume/card/cmd` (o contrato da
+`lume-integration`, tarefa 3.4: nunca espera e nunca cria a FIFO; sem o serviço a resposta é "service not running"
+na hora) e o serviço responde nas chaves de `/run/lume/card/state`. O módulo `lume-core::cardreq` lê e
+escreve tudo isto; nenhum outro programa deve montar esses caminhos à mão. Descrição completa e exemplo do
+estado em [`SERVICOS.md`](SERVICOS.md), seção 9.
 
-| Pedido (arquivo) | Efeito | Resultado |
+| Pedido (uma linha) | Efeito | Resultado (chave do `state`) |
 |---|---|---|
-| `trim` | `fstrim -v /storage`; um pedido com outro em andamento é apagado sem rodar | `status`, e `ROMS/system/card/last-trim` com o boot |
-| `check-next-boot` | cria `ROMS/system/card/check-next-boot` | `status` = `ok` |
-| `plan-expand` | calcula quanto a `ROMS` pode crescer (só lê; a partição crua só abre para o root) | `/run/lume/card/expand-plan`: `all <bytes>`, `part <bytes>`, `none 0` ou `fail <motivo>` |
-| `build-card2` | formata o cartão do slot 2 e instala nele o Lume (20.2, abaixo), em segundo plano; um pedido com outro em andamento é apagado sem rodar | `/run/lume/card/card2-status`: `running`, `ok <bytes da ROMS nova>` ou `fail <código>` |
+| `trim` | `fstrim -v /storage`; um pedido com outro em andamento é descartado, com um evento | `trim`, e `ROMS/system/card/last-trim` com o boot |
+| `plan-expand` | calcula quanto a `ROMS` pode crescer (só lê; a partição crua só abre para o root) | `plan`: `all <bytes>`, `part <bytes>`, `none 0` ou `fail <motivo>` |
+| `build-card2` | formata o cartão do slot 2 e instala nele o Lume (20.2, abaixo), em segundo plano; um pedido com outro em andamento é descartado | `card2`: `running`, `ok <bytes da ROMS nova>` ou `fail <código>` |
 
-Um arquivo com outro nome é apagado e registrado como recusado.
+Uma linha com outro verbo (ou com argumento) é recusada e registrada. O `check-next-boot` **não é** pedido do
+serviço: o launcher grava o marcador `ROMS/system/card/check-next-boot` direto no cartão, antes do reinício, e o
+initramfs o lê (abaixo).
 
-`/run/lume/card/status` tem uma linha, em um destes formatos:
+As chaves `trim` e `card2` do `state` têm uma linha, em um destes formatos:
 
 | Conteúdo | Significado |
 |---|---|
-| `running` | o TRIM está em andamento |
-| `ok <bytes>` | TRIM concluído; `<bytes>` liberados (decimal) |
-| `ok` | pedido sem tamanho concluído (`check-next-boot`) |
+| `running` | o trabalho está em andamento |
+| `ok <bytes>` | concluído; `<bytes>` liberados pelo TRIM (decimal), ou os da `ROMS` nova do cartão 2 |
 | `fail <motivo>` | falhou; o motivo é texto de uma linha |
 
-Conteúdo fora desses formatos é ignorado (como se não houvesse `status`).
+Conteúdo fora desses formatos é ignorado (como se não houvesse a chave). O `ok` sem tamanho só aparece nos
+resultados do initramfs no cartão (abaixo).
 
 Arquivos no cartão (`ROMS/system/card/`), cada um com o **número do boot em texto decimal**
 (sem data, o console não tem relógio):
@@ -1357,12 +1368,13 @@ Um corte de energia no meio deixa o pedido no cartão, e o boot seguinte verific
 "quero que formate o cartão e construa o cartão com o lumeos e expanda a partição de rom até o
 fim"):** a última linha do painel, só com um cartão SD no slot 2 (`mmcblk1` nos dois consoles,
 P-119) sem nenhuma partição montada, com o tamanho dele. Confirmado ("Formatar e instalar" em cima,
-Cancelar embaixo com o foco; a pergunta avisa que tudo no cartão 2 será apagado), o launcher apaga o
-`card2-status` anterior e cria o pedido `build-card2`, sem reiniciar. O serviço responde `running`
-na hora e roda o `/usr/libexec/lume/card2` como root, desligado do `inotifyd`, um de cada vez
+Cancelar embaixo com o foco; a pergunta avisa que tudo no cartão 2 será apagado), o launcher tira o
+resultado anterior do painel e manda a linha `build-card2` à FIFO do serviço, sem reiniciar. O serviço
+põe `card2 running` no `state` na hora (o resultado antigo some) e roda o `/usr/libexec/lume/card2` como root,
+desligado do laço que lê a FIFO, um de cada vez
 (`/run/lume/card2.pid`). A tela de tarefa demorada (tarefa `card2`, 4 etapas) cobre o launcher até o
 fim; nesse tempo o `lume-sleep` recusa a suspensão ("card 2 being written"). Quando a tela sai, o
-painel lê o `card2-status`: "✓ 29,7 GB para os jogos" (a `ROMS` nova) ou o motivo em vermelho, e a
+painel lê a chave `card2` do `state`: "✓ 29,7 GB para os jogos" (a `ROMS` nova) ou o motivo em vermelho, e a
 nota da linha em foco diz que o cartão 2 já dá boot no slot 1 dos dois consoles, ou que nada mudou no
 cartão do sistema.
 
@@ -1401,30 +1413,29 @@ Testes: `tests/card/test_card2.sh` (cartões em arquivo, sem loop) e os do `lume
 ## Pedido de acerto da hora (interface congelada, change `launcher-adjustments`, 3.2)
 
 O `lume-ui` roda como `game` e não pode mudar a hora. O acerto à mão das Configurações vira um
-pedido ao serviço `lume-clock` (root), que depois do `restore` fica esperando em `inotifyd` na
-pasta `/run/lume/clock/` (sem laço, sem CPU parado; depois do `frontend`, nada no caminho do
-boot). O módulo `lume-core::clock` lê e escreve tudo isto (`request_clock_set(epoch)`,
-`read_status()`, `clock_was_set()`); nenhum outro programa deve montar esses caminhos à mão.
+pedido ao serviço `lume-clock` (root), que depois do `restore` fica lendo a FIFO
+`/run/lume/clock/cmd`, parado no kernel (sem laço, sem CPU parado; depois do `frontend`, nada no caminho do
+boot). É o contrato da `lume-integration` (tarefa 3.4; ver [`SERVICOS.md`](SERVICOS.md), seção 10). O módulo
+`lume-core::clock` lê e escreve tudo isto (`request_clock_set(epoch)`, `read_status(epoch)`,
+`clock_was_set()`); nenhum outro programa deve montar esses caminhos à mão.
 
-- **Pasta:** `/run/lume/clock/`, `root:game` e modo `0770`: só o root e o grupo `game` criam
-  arquivos nela. O serviço cria a pasta ao subir e a apaga ao parar; sem a pasta, o
-  `request_clock_set` falha com `NotFound` (não há quem atenda).
-- **Pedido:** o arquivo `set`, com **uma linha**: a hora em segundos desde 1970 (UTC), em decimal.
-  O `lume-ui` grava um temporário oculto e o renomeia para `set` (escrita atômica) e apaga o
-  `status` anterior antes.
-- **Conferência (pelo serviço):** o pedido primeiro é movido para `/run/lume/clock-work/` (só do
-  root, `0700`), para que não seja trocado durante a conferência; é recusado se não for arquivo
-  comum (link simbólico, pasta), se o dono não for o usuário `game`, se tiver mais de 16 bytes ou
-  mais de uma linha, se não for só dígitos, se passar de 2100-01-01 ou se for anterior à data do
-  build da imagem. Pedido aceito: `lume-clock set <epoch> manual` (hora do sistema, RTC,
-  `ROMS/system/clock` e a marca abaixo). Pedido em dobro: o `inotifyd` atende um por vez, e o
-  segundo evento do mesmo arquivo não acha nada. Outro nome de arquivo é apagado e registrado.
-- **Resposta:** `/run/lume/clock/status`, uma linha:
+- **Pasta:** `/run/lume/clock/`, `root` e modo `0755` (todos leem o `state`); a FIFO `cmd` é `root:game`
+  `0620`: só o root e o grupo `game` escrevem nela. O serviço cria a pasta ao subir e a apaga ao parar; sem a
+  FIFO, o `request_clock_set` falha com `NotFound` na hora (não há quem atenda) e nada é criado.
+- **Pedido:** uma linha na FIFO, `set <epoch>`: a hora em segundos desde 1970 (UTC), em decimal. O `lume-ui` não
+  espera na FIFO nem a cria.
+- **Conferência (pelo serviço):** é recusado se não for só dígitos, se passar de 2100-01-01 (ou de 11 dígitos) ou
+  se for anterior à data do build da imagem. Como o pedido não é mais um arquivo, as checagens de arquivo (link,
+  dono, tamanho, mais de uma linha) e a pasta `clock-work/` deixaram de existir: o formato do contrato já é uma
+  linha só, e só o root e o grupo `game` escrevem na FIFO. Pedido aceito: `lume-clock set <epoch> manual` (hora do
+  sistema, RTC, `ROMS/system/clock` e a marca abaixo). O serviço atende um pedido por vez. Outro verbo é recusado
+  e registrado.
+- **Resposta:** a chave `result` de `/run/lume/clock/state`, que nomeia o pedido que responde:
 
 | Conteúdo | Significado |
 |---|---|
-| `ok <epoch>` | hora acertada |
-| `fail <motivo>` | recusado ou não acertado: `not a regular file`, `not owned by game`, `too large`, `more than one line`, `not an epoch`, `out of range`, `before the build date`, `could not set the time` |
+| `<epoch> ok` | hora acertada |
+| `<epoch> fail <motivo>` | recusado ou não acertado: `not an epoch`, `out of range`, `before the build date`, `could not set the time`; `-` no lugar da época para uma palavra que não era época |
 
 - **Marca "hora acertada por uma fonte real":** `ROMS/system/clock-set`
   (`/storage/system/clock-set`), uma linha `<fonte> <epoch>`: a fonte (`pc` no `lume push` e no
@@ -1684,7 +1695,7 @@ nada** (ninguém lê): o `lume-run` nem pergunta nada ao RetroArch.
 | `bar` | `steps` (por etapas), `bytes` ou `indet` (indeterminada): a barra que a tela desenha |
 | `step`, `total` | etapa atual (a partir de 1) e o número de etapas; `0` e `0` quando não há etapas |
 | `text` **ou** `unit` | chave de tradução da etapa (`ld_e2`), ou de uma unidade contada (`unit=ld_part`: a tela mostra "Partição 2 de 3") |
-| `title` | opcional: chave de tradução do título (`ld_tfsck`, `off1`) |
+| `title` | opcional: chave de tradução do título (`ld_tcard2`, `off1`) |
 | `bytes`, `bytes_total` | só com `bar=bytes` |
 | `expect` | opcional (tarefa 16.7): quanto a etapa atual costuma levar, em centésimos de segundo; sem ele, o padrão de fábrica da tarefa e da etapa. Um valor inválido vale como ausente |
 | `t` | uptime da escrita em centésimos de segundo (`/proc/uptime`, o relógio de quem publica); numa barra por etapas, é quando a etapa atual começou |
@@ -1765,8 +1776,7 @@ valor, e uma tarefa sem lista usa 200):
 | `load` | 230, 5, 320 | jogo no RetroArch aberto no GA36 em 2026-12-14 (log do frontend): `step 2 after 2307 ms`, `step 3 after 2357 ms`, `first frame after 5583 ms` |
 | `exit` | 120, 30, 90 | o mesmo log: a tela de fim `ended after 2407 ms`; a divisão entre as etapas é estimada |
 | `power` | 50, 150, 100 | estimativa (ainda sem medida); o console corrige no primeiro desligar |
-| `fsck`, `index`, `migrate` | 300, 50, 100 (por unidade) | estimativas |
-| `push` | 1000, 300, 500 | estimativa |
+| `index` | 50 (por unidade) | estimativa (a tela das listas, desenhada pelo próprio launcher) |
 
 **Tarefas e quem publica:**
 
@@ -1777,8 +1787,8 @@ valor, e uma tarefa sem lista usa 200):
 | `exit` | `lume-run` | `ld_e1` ao pedir o fim (ou ao ver o jogo acabar), `ld_e2` antes do gancho de fim e do `syncfs`, `ld_e3` antes de abrir o launcher; quem termina é o launcher, logo antes do primeiro quadro dele, que espera a barra cheia (5.3, 16.9). O `lume-run` apaga `load` e `exit` antigos a cada jogo |
 | `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS`, `done` depois de soltá-la (a barra cheia, a última imagem), e 0,3 s para a barra correr até o fim antes do `poweroff` (16.9); título `off1` ou `reboot1` |
 | `trim` | `card-event` (`lume-card`) | indeterminada, `text=ld_wait`, título `ld_ttrim`; `done` ou `fail` no fim. Exemplo para as outras tarefas demoradas |
-| `card2` | `card2` (`lume-card`, pedido `build-card2`, 20.2) | por etapas, título `ld_tcard2`: `ld_c1` área de boot, `ld_c2` cópia do sistema, `ld_c3` partição de jogos, `ld_c4` conferência; o `card2-status` é gravado antes do `done` ou `fail` |
-| `fsck`, `push`, `migrate` | ainda ninguém no aparelho (5.3): a verificação roda no initramfs (tela do splash, 11.2), o `push` é feito pelo PC por ssh e não há migração no aparelho; o `lume-ui` já desenha qualquer uma delas quando um publicador escrever o arquivo | `fsck`: `unit=ld_part`; `push`: `bar=bytes`, `ld_pu1`..`ld_pu3`; `migrate`: `unit=ld_step` |
+| `card2` | `card2` (`lume-card`, pedido `build-card2`, 20.2) | por etapas, título `ld_tcard2`: `ld_c1` área de boot, `ld_c2` cópia do sistema, `ld_c3` partição de jogos, `ld_c4` conferência; a chave `card2` do `state` é gravada antes do `done` ou `fail` |
+| `fsck`, `push`, `migrate` | **saíram** (`lume-integration` 3.4, decisão 5): nenhum código as escrevia; a verificação roda no initramfs (tela do splash, 11.2), sem `/run`, o `push` é feito pelo PC por ssh e não há migração no aparelho. O formato continua aceitando uma barra por bytes (`bar=bytes`) e uma unidade contada (`unit=ld_part`, `unit=ld_step`), para a próxima tarefa que precisar | |
 | `index` | sem arquivo: o `lume-ui` lê o `lume-index --progress` que ele mesmo inicia e desenha a mesma tela | `unit=ld_folder`, uma etapa por pasta de console |
 
 **O boot não tem arquivo.** No initramfs ainda não existe `/run`, e o OpenRC monta um tmpfs novo
@@ -1837,9 +1847,9 @@ tempo aprendido da etapa 4 vai até o launcher ficar pronto, sem essa corrida.
 
 ```sh
 . /usr/libexec/lume/lib.sh
-progress fsck steps 2 3 unit:ld_part ld_tfsck   # <tarefa> <steps|bytes|indet> <etapa> <total> <texto|unit:chave> [título] [bytes total]
-progress_end fsck done                           # a última escrita de novo, com done ou fail
-progress_clear fsck                              # apaga o arquivo
+progress card2 steps 2 4 ld_c2 ld_tcard2        # <tarefa> <steps|bytes|indet> <etapa> <total> <texto|unit:chave> [título] [bytes total]
+progress_end card2 done                          # a última escrita de novo, com done ou fail
+progress_clear card2                             # apaga o arquivo
 progress_learn power reboot                      # as próximas etapas de power levam expect= e são medidas
 progress_save power                              # grava as etapas medidas (uma escrita no cartão)
 step_times_get boot - 3                          # STEP_CS = o tempo aprendido, ou vazio
@@ -1872,7 +1882,7 @@ feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
   console e capa do jogo, que o `lume-ui` grava em `$XDG_RUNTIME_DIR/lume/loading-game` e
   `loading-cover` ao abrir um jogo).
 - **`lume-ui`** (`src/loading.rs`, pelo Canvas): as tarefas demoradas enquanto rodam (vigia por
-  inotify `fsck`, `trim`, `index`, `push`, `migrate` e `card2` na pasta do progresso; a tela cobre o
+  inotify `trim` e `card2` na pasta do progresso; a tela cobre o
   launcher e ele não aceita botão até a tarefa acabar ou o processo dela sumir), a atualização das
   listas (uma etapa por pasta de console) e o último quadro antes de sair (o jogo abrindo; desligar
   ou reiniciar). Antes do primeiro quadro o `lume-ui` termina a tarefa `exit` (`done`) e pede o
