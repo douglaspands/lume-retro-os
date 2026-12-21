@@ -30,7 +30,9 @@
 //!
 //! The automatic link of the direct cable (task 5.5): a RetroArch game whose core has a
 //! `netpacket` mode (GBA) is opened with the standby netplay settings, leaves the flag
-//! [`AUTO_FLAG`] for `usb-gadget` while it runs, and tells every `lume-link` it sees that it links
+//! [`AUTO_FLAG`] for `usb-gadget` while the game waits for a link (since 5.7: while its core says
+//! the game is in its link menu, [`WANT_FLAG`], or its match goes on; [`AutoFlag`]), and tells
+//! every `lume-link` it sees that it links
 //! by itself (`busy` with its offer). When an automatic match forms, both copy the save and say
 //! `ready`; the host (the center, the R36S) hosts in the running game ([`ask_host`]) and says
 //! `serving`; the other one joins in the running game with [`CONNECT_COMMAND`] (RetroArch patch
@@ -38,6 +40,9 @@
 //! saves a state in RetroArch's current slot (the user's state of that slot set aside and put
 //! back after the load), closes the game and opens it again at once as a member of the match
 //! from that state ([`AutoLink`], [`with_entry_slot`]).
+//!
+//! Every match, of any mode, runs in the performance mode (task 5.7, [`MatchPower`]): `match on`
+//! to the power service when it begins in the running game, `match off` when it ends there.
 
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -696,6 +701,85 @@ pub fn blocked_notice(lang: &str, a: Action, app: &str) -> crate::slots::Notice 
     }
 }
 
+// ---- task 5.7: the rules of the first cable test ----
+
+/// The file a core writes while the game waits for a link (the gpsp patch of lume-link 5.7): the
+/// core's pid and an end of line, in lume-run's runtime folder (`$XDG_RUNTIME_DIR/lume`), written
+/// when the game switches the serial port to multiplayer mode and removed when it leaves it or
+/// the core unloads. An older core never writes it: its game is never probed for.
+pub const WANT_FLAG: &str = "link-want";
+
+/// How long [`AUTO_FLAG`] stays after the core took [`WANT_FLAG`] away: a game that leaves the
+/// multiplayer mode for a moment (between two screens of its link menu) keeps the probes going.
+pub const WANT_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The core says the game waits for a link: [`WANT_FLAG`] holds the pid of a living process (a
+/// file a crashed core left does not count).
+pub fn link_wanted(runtime: &Path) -> bool {
+    let Ok(s) = std::fs::read_to_string(runtime.join(WANT_FLAG)) else { return false };
+    let Ok(pid) = s.trim().parse::<libc::pid_t>() else { return false };
+    pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+}
+
+/// [`AUTO_FLAG`] of a game that links by itself (5.7): there only while the game waits for a
+/// link (its core's [`WANT_FLAG`], [`WANT_GRACE`] after it goes) or an automatic match this
+/// console hosts goes on (taking the flag away then would end the link under the match).
+#[derive(Debug)]
+pub struct AutoFlag {
+    on: bool,
+    last_want: Option<std::time::Instant>,
+    grace: std::time::Duration,
+}
+
+impl AutoFlag {
+    /// `grace`: [`WANT_GRACE`] (the tests make it short)
+    pub fn new(grace: std::time::Duration) -> AutoFlag {
+        AutoFlag { on: false, last_want: None, grace }
+    }
+
+    /// Some(true): write the flag (again, when it is not `there`); Some(false): remove it; None:
+    /// nothing to do.
+    pub fn step(&mut self, wanted: bool, in_match: bool, there: bool, now: std::time::Instant) -> Option<bool> {
+        if wanted || in_match {
+            self.last_want = Some(now);
+        }
+        let want = self.last_want.is_some_and(|t| now.saturating_duration_since(t) < self.grace);
+        if want && (!self.on || !there) {
+            self.on = true;
+            return Some(true);
+        }
+        if !want && self.on {
+            self.on = false;
+            self.last_want = None;
+            return Some(false);
+        }
+        None
+    }
+}
+
+/// This console is in a multiplayer match now: a game the launch file opened as a match whose
+/// end has not been seen (any mode), or an automatic match it hosts.
+pub fn in_match(launched: Option<&Watch>, auto: Option<&AutoLink>) -> bool {
+    launched.is_some_and(|w| !w.told) || auto.is_some_and(AutoLink::hosting_a_match)
+}
+
+/// The performance mode of a match (5.7, the user's rule of 2026-12-21): `match on` to the power
+/// service when a match begins in the running game, `match off` when it ends there. Each change
+/// once. The `end` of the game clears it in the service too.
+#[derive(Debug, Default)]
+pub struct MatchPower {
+    on: bool,
+}
+
+impl MatchPower {
+    pub fn step(&mut self, in_match: bool) -> Option<bool> {
+        (self.on != in_match).then(|| {
+            self.on = in_match;
+            in_match
+        })
+    }
+}
+
 /// The match of a launch: its mode in the catalog and its plan. Errors leave the game alone.
 pub fn prepare(m: &MatchInput, catalog: &Catalog, content: &Path, dirs: &OptionsDirs) -> Result<Plan, String> {
     let mode = m.link_mode(catalog).ok_or_else(|| format!("core {} has no link mode {} for {}", m.core, m.mode, m.system))?;
@@ -1072,6 +1156,87 @@ mod tests {
         let n = blocked_notice("pt", Action::LoadState, "RetroArch");
         assert_eq!(n.line(), "note fail 3000 Não vale na partida|Carregar estado|");
         assert_eq!(blocked_notice("en", Action::AppMenu, "RetroArch").sub, "RetroArch menu");
+    }
+
+    // ---- 5.7 ----
+
+    #[test]
+    fn the_core_says_when_the_game_waits_for_a_link() {
+        let d = tmp("want");
+        assert!(!link_wanted(&d), "no file: an older core, or the game is not in its link menu");
+        std::fs::write(d.join(WANT_FLAG), format!("{}\n", std::process::id())).unwrap();
+        assert!(link_wanted(&d));
+        // a file a crashed core left, or garbage
+        std::fs::write(d.join(WANT_FLAG), "999999999\n").unwrap();
+        assert!(!link_wanted(&d));
+        std::fs::write(d.join(WANT_FLAG), "x\n").unwrap();
+        assert!(!link_wanted(&d));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_auto_flag_follows_the_link_menu_and_the_match() {
+        let t0 = std::time::Instant::now();
+        let at = |s: u64| t0 + std::time::Duration::from_secs(s);
+        let mut f = AutoFlag::new(WANT_GRACE);
+        // a GBA game open, not in its link menu: no flag, no probe
+        assert_eq!(f.step(false, false, false, at(0)), None);
+        // the game enters its link menu: the flag, once
+        assert_eq!(f.step(true, false, false, at(1)), Some(true));
+        assert_eq!(f.step(true, false, true, at(2)), None);
+        // removed by someone else: written again
+        assert_eq!(f.step(true, false, false, at(3)), Some(true));
+        // the menu left for a moment: kept for the grace
+        assert_eq!(f.step(false, false, true, at(5)), None);
+        assert_eq!(f.step(true, false, true, at(6)), None);
+        // a match it found goes on with the game out of the menu: kept
+        assert_eq!(f.step(false, true, true, at(30)), None);
+        assert_eq!(f.step(false, true, true, at(60)), None);
+        // the match over and the menu left: gone after the grace, once
+        assert_eq!(f.step(false, false, true, at(65)), None);
+        assert_eq!(f.step(false, false, true, at(71)), Some(false));
+        assert_eq!(f.step(false, false, false, at(72)), None);
+        // back in the menu
+        assert_eq!(f.step(true, false, false, at(80)), Some(true));
+    }
+
+    #[test]
+    fn every_match_runs_in_the_performance_mode_while_it_lasts() {
+        let mut p = MatchPower::default();
+        // a game alone
+        assert!(!in_match(None, None));
+        assert_eq!(p.step(false), None);
+        // a game the launcher opened as a match (any mode): on at once, until its end is seen
+        let mut w = Watch::default();
+        assert!(in_match(Some(&w), None));
+        assert_eq!(p.step(true), Some(true));
+        assert_eq!(p.step(true), None, "once");
+        w.observe(Some(&state(Phase::Match, None)));
+        assert!(in_match(Some(&w), None));
+        w.observe(Some(&state(Phase::Lost, Some(Reason::LinkLost))));
+        assert!(!in_match(Some(&w), None), "the game goes on alone");
+        assert_eq!(p.step(false), Some(false));
+        // the automatic match this console hosts: from its start to its end
+        let mut a = AutoLink::default();
+        a.observe(Some(&auto_state(Phase::Starting, 1, Some((&[1, 2], "10.55.0.202:0")))));
+        assert!(!in_match(None, Some(&a)));
+        a.observe(Some(&auto_state(Phase::Match, 1, Some((&[1, 2], "10.55.0.202:55435")))));
+        assert!(in_match(None, Some(&a)));
+        assert_eq!(p.step(true), Some(true));
+        a.observe(None);
+        assert!(!in_match(None, Some(&a)));
+        assert_eq!(p.step(false), Some(false));
+        // the member that joined in the running game (5.8): from the join to the end
+        let mut j = AutoLink::default();
+        let m = auto_state(Phase::Match, 2, Some((&[1, 2], "10.55.0.202:55435")));
+        j.observe(Some(&m));
+        assert!(!in_match(None, Some(&j)), "not before the join");
+        j.joined_here(Some(&m));
+        assert!(in_match(None, Some(&j)));
+        assert_eq!(p.step(true), Some(true));
+        j.observe(None);
+        assert!(!in_match(None, Some(&j)));
+        assert_eq!(p.step(false), Some(false));
     }
 
     #[test]
