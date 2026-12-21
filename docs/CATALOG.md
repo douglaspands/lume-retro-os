@@ -26,7 +26,7 @@ preferido primeiro. Sem o campo, o core não liga consoles. Cada `<modo>`:
 |---|---|---|
 | `id` | texto, 1 a 64 de `[A-Za-z0-9._+-]` | nome do modo, único no core; vai no convite (`docs/LUME-LINK.md`) |
 | `max` | inteiro de 2 a 16 | máximo de consoles numa partida |
-| `how` | `input`, `netpacket` ou `core_options` | como liga: `input` = o netplay do RetroArch manda os botões de cada console (sistemas de dois controles); `netpacket` = pacotes do próprio core pelo RetroArch (cabo do GBA no `gpsp`); `core_options` = ligação do próprio core, ligada pelas opções dele (cabo do GB no `gambatte`) |
+| `how` | `input`, `netpacket` ou `core_options` | como liga: `input` = o netplay do RetroArch manda os botões de cada console (sistemas de dois controles); `netpacket` = pacotes do próprio core pelo RetroArch, até 4 consoles (cabo do GBA no `gpsp`; *lockstep* de entrada do N64 no `parallel_n64`); `core_options` = ligação do próprio core, ligada pelas opções dele (cabo do GB no `gambatte`) |
 | `same` | lista de `core_version`, `game` e `arch` | o que tem de ser igual nos consoles; `core_version` sempre; `game` obrigatório no `input`, que roda o mesmo jogo nos dois; `arch` = só consoles da mesma arquitetura de CPU (armv7 com armv7, aarch64 com aarch64), para o core cujo estado ou cuja temporização muda entre as duas (`LinkMode::same_arch()` no `lume-core`) |
 | `systems` | lista de sistemas, **opcional** | os sistemas do core que o modo atende; sem o campo, todos. O `genesis_plus_gx_lume` liga o Master System e o Mega Drive, não o Game Gear |
 | `retroarch` | objeto `{chave: "valor"}`, **opcional** | configurações do RetroArch só da partida (D6); chaves `[a-z0-9_]+`, valores sem aspas nem fim de linha |
@@ -35,7 +35,11 @@ preferido primeiro. Sem o campo, o core não liga consoles. Cada `<modo>`:
 O validador recusa o modo que quebrar uma regra, com o core e o modo na mensagem. Os sistemas
 de dois controles têm o modo `pads` (`input`, 2 consoles) no core padrão (nos tabuleiros de
 arcade, no FinalBurn Neo, uma das alternativas), e o `gambatte_lume` (GB e GBC) tem o modo
-`cable` (`core_options`, 2 consoles); a tabela por sistema, com o porquê das configurações e dos
+`cable` (`core_options`, 2 consoles). O `gpsp_lume` (GBA) tem o modo `cable` (`netpacket`, até 4
+consoles) e o `parallel_n64_lume` (N64) o modo `pads` (`netpacket`, até 4 consoles, `same` =
+`core_version` e `game`: todos rodam o mesmo jogo; o *lockstep* de entrada está no próprio core, sem
+configuração do RetroArch além das da sessão, e o `tests/device/link_match.py --system n64` lê o
+log `[parallel-n64] link:` e falha com `desync` ou `refused`); a tabela por sistema, com o porquê das configurações e dos
 sistemas de fora, está em `docs/LUME-LINK.md`, "Multijogador por netplay" e "Cabo link do GB e
 do GBC no `gambatte`". O endereço que preenche `{server_ip}` é, no centro, o dele na ligação (onde
 escuta) e, no membro, o endereço pelo qual alcança o centro (o PC, com o `lume link-proxy`):

@@ -131,6 +131,45 @@ def test_another_core_goes_over_the_default_one_in_ram():
     assert link_match.swap_core_cmds("fbneo", "fbneo") == []
 
 
+def test_n64_links_by_the_cores_lockstep_over_the_netpacket():
+    for arch in ("armv7", "aarch64"):
+        core, mode = link_match.link_mode("n64", arch)
+        assert core == "parallel_n64_lume" and link_match.by_lockstep(core)
+        assert (mode["id"], mode["max"], mode["how"]) == ("pads", 4, "netpacket")
+        assert not link_match.by_core_options(mode)
+        assert link_match.match_port(mode) == link_match.PORT
+        # no netplay settings come from the mode, like the GBA's netpacket
+        assert link_match.mode_keys("n64", arch) == link_match.EXTRA_KEYS
+    assert not link_match.by_lockstep("gpsp_lume") and not link_match.by_lockstep(None)
+
+
+LOCK = "[parallel-n64] link: "
+LOCK_OK = [
+    f"{LOCK}session started as player 2",
+    f"{LOCK}sync 1: state 16777216 bytes (2400000 packed), save memory 296960 bytes, players 0x3, delay 2 frames, 41 ms",
+    f"{LOCK}player 2: 60 frames, 0 shown twice, waited 3 ms (longest 2 ms), 0 desyncs, players 0x0, sync 1",
+    f"{LOCK}player 2: 60 frames, 1 shown twice, waited 9 ms (longest 5 ms), 0 desyncs, players 0x0, sync 1",
+    "[Netplay] Connected",
+]
+
+
+def test_a_clean_lockstep_log_has_no_trouble():
+    # the per-second lines say "0 desyncs": the bare word is not trouble
+    assert link_match.lockstep_trouble(LOCK_OK) == []
+    assert len(link_match.lockstep_seconds(LOCK_OK)) == 2
+
+
+def test_a_desync_a_refused_sync_or_a_count_is_trouble():
+    desync = f"{LOCK}desync: player 2 differs in frames 1984-2047 of sync 3"
+    refused = f"{LOCK}sync 4 refused: state of 16777000 bytes, this core makes 16777216 (another core version?)"
+    expect = f"{LOCK}the host has other core options or another core version: expect a desync"
+    counted = f"{LOCK}player 1: 60 frames, 0 shown twice, waited 3 ms (longest 2 ms), 2 desyncs, players 0x3, sync 1"
+    for line in (desync, refused, expect, counted):
+        assert link_match.lockstep_trouble(LOCK_OK + [line]) == [line]
+    # a line of another core, or of the netplay, is not read as the lockstep's
+    assert link_match.lockstep_trouble(["[Netplay] desync", "[gpsp] link: refused"]) == []
+
+
 def test_trouble_in_the_netplay_log():
     assert link_match.trouble(["[Netplay] Netplay savestate loading failed: Prepare for desync!",
                                "[Netplay] Netplay CRCs mismatch!", "[Netplay] Connected"]) == [
