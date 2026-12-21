@@ -15,6 +15,8 @@
 //! action=pause retroarch-pause                 one line per declared action, optional
 //! action=save_state retroarch-cmd:SAVE_STATE
 //! env=SDL_VIDEODRIVER=kmsdrm  one line per variable of the runner (game-experience-tuning D5)
+//! link=member 10.55.8.214:55435 pads   a match with another console (lume-link 6.1), optional:
+//!                      <role> <server ip:port> <link mode>, lume_core::linkmatch::MatchInput
 //! arg=/usr/libexec/lume/frontends/retroarch
 //! arg=-L
 //! ...
@@ -45,6 +47,8 @@ pub struct Launch {
     pub actions: Vec<(String, ActionForm)>,
     /// the runner's environment variables (game-experience-tuning D5), in the order of the file
     pub env: Vec<(String, String)>,
+    /// the `link=` value: the game opens linked to another console (read by linkrun.rs)
+    pub link: Option<String>,
 }
 
 impl Launch {
@@ -67,6 +71,7 @@ pub fn parse(text: &str) -> Result<Launch, String> {
         overlay: false,
         actions: Vec::new(),
         env: Vec::new(),
+        link: None,
     };
     for line in text.lines() {
         if line.is_empty() {
@@ -120,6 +125,7 @@ pub fn parse(text: &str) -> Result<Launch, String> {
                 }
                 l.env.push((name.into(), value.into()));
             }
+            lume_core::linkmatch::LAUNCH_KEY => l.link = Some(v.into()),
             // unknown keys come from a newer interface: ignored
             _ => {}
         }
@@ -177,6 +183,14 @@ mod tests {
         for bad in ["env=NOVALUE", "env=1A=x", "env==x", "env=A B=x"] {
             assert!(parse(&format!("{base}{bad}\n")).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn link_line() {
+        let base = "kind=game\nsystem=gb\nrunner=retroarch\ncore=gambatte_lume\narg=/bin/ra\n";
+        assert_eq!(parse(base).unwrap().link, None);
+        let l = parse(&format!("{base}link=center 10.55.237.17:56400 cable\n")).unwrap();
+        assert_eq!(l.link.as_deref(), Some("center 10.55.237.17:56400 cable"));
     }
 
     #[test]

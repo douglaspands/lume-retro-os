@@ -79,6 +79,8 @@ pub struct Menu {
     /// drawn by RetroArch's LUME_MENU widget (lume-menu failed): the reserve menu keeps its
     /// short path, without the state items (D10)
     reserve: bool,
+    /// a match with another console (lume-link D8): no Reset and no Load state
+    linked: bool,
     lang: String,
     app: String,
     title: String,
@@ -96,6 +98,7 @@ impl Menu {
             unresponsive: false,
             slot_row: None,
             reserve: false,
+            linked: false,
             lang: lang.into(),
             app: app.into(),
             title: title.into(),
@@ -129,18 +132,28 @@ impl Menu {
         }
     }
 
+    /// A match with another console (lume-link D8): Reset and Load state leave the list.
+    pub fn set_linked(&mut self, linked: bool) {
+        self.linked = linked;
+    }
+
     /// The order the user chose (2026-12-01, launcher-adjustments 12.4): End, Reset, then the
-    /// save state items at the end in this order: Save state, Load state, ◀ Slot N ▶.
+    /// save state items at the end in this order: Save state, Load state, ◀ Slot N ▶. In a
+    /// match, without Reset and Load state.
     pub fn items(&self) -> Vec<Item> {
         if self.unresponsive {
             return vec![Item::End, Item::ForceClose];
         }
         let mut v = vec![Item::End];
-        if self.has_reset {
+        if self.has_reset && !self.linked {
             v.push(Item::Reset);
         }
         if self.slot_row.is_some() && !self.reserve {
-            v.extend([Item::SaveState, Item::LoadState, Item::Slot]);
+            v.push(Item::SaveState);
+            if !self.linked {
+                v.push(Item::LoadState);
+            }
+            v.push(Item::Slot);
         }
         v
     }
@@ -417,6 +430,20 @@ mod tests {
         m.nav(Nav::Right);
         assert_eq!(m.state, State::Confirm { item: Item::End, yes: true }, "Yes stays Yes");
         assert_eq!(m.nav(Nav::A), [Effect::Quit]);
+    }
+
+    #[test]
+    fn a_match_leaves_reset_and_load_state_out() {
+        let mut m = ra();
+        m.set_slot_row(Some(("Slot 1".into(), "Empty".into())));
+        assert_eq!(m.items(), [Item::End, Item::Reset, Item::SaveState, Item::LoadState, Item::Slot]);
+        m.set_linked(true);
+        assert_eq!(m.items(), [Item::End, Item::SaveState, Item::Slot]);
+        m.tap();
+        assert!(!m.draw_text().contains("Reset") && !m.draw_text().contains("Load state"));
+        // the same game alone again: everything is back
+        m.set_linked(false);
+        assert_eq!(m.items().len(), 5);
     }
 
     #[test]
