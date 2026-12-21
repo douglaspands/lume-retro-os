@@ -1,0 +1,424 @@
+# Serviços e canais entre componentes (inventário)
+
+Inventário de todo canal pelo qual um componente do sistema fala com outro no console: arquivos de
+estado, FIFOs, sockets, pastas de pedidos e sinais de jogo, em `/run/lume/` e em
+`/run/user/<uid>/lume/` (o uid do usuário `game` é 1000). Change `lume-integration`, tarefa 1.1.
+Levantado **do código** (não das docs) em 2026-12-21; o método, repetível, está no fim.
+
+Este documento é só o inventário. O contrato comum (`/run/lume/<serviço>/state` e `cmd`, versão,
+cliente no `lume-core`) entra pela tarefa 1.2 e as migrações pelo grupo 3; até lá cada canal está
+**como é hoje**. As tabelas dizem o que existe, não o que deveria existir.
+
+## Como ler
+
+- **Escreve / Lê:** o componente e, quando muda, a função ou o arquivo. `lume-core` é a biblioteca Rust
+  (`lume/lume-core/src/`), compartilhada por `lume-ui`, `lume-run`, `lume-menu` e `lume-link`.
+  "PC" é uma ferramenta do `lume` no PC que age no console por ssh (`src/lume_tool/`).
+- **Versão:** "não tem" quer dizer que o formato não carrega número de versão (a maioria); onde há,
+  vem escrita (`v`, `v=1`).
+- **Existe quando:** quando o caminho aparece e some. Tudo aqui é RAM (`/run` é tmpfs): nada
+  sobrevive ao reboot.
+- **Dono:** `/run/lume/` é do root; `game` escreve só onde a tabela diz (pastas `root:game`).
+  `/run/user/1000/lume/` é do usuário `game` (a sessão a cria com `0700`), e o root a lê onde a
+  tabela diz.
+- Variável entre parênteses é a que move o caminho nos testes (`LUME_RUN` move toda a árvore).
+- Cada formato tem uma linha de exemplo, copiada do código ou do teste que a congela.
+
+## Resumo
+
+| # | Serviço | Pasta ou caminho | Canais |
+|---|---|---|---|
+| 1 | Energia (`lume-power`, `lume-powerctl`) | `/run/lume/power*`, `powerctl.*`, `powersched.saved` | 8 |
+| 2 | Sono (`lume-sleep`) | `/run/lume/sleep/`, `sleep.*` | 12 |
+| 3 | Entrada (`lume-input`) | `/run/lume/input.sock` | 1 |
+| 4 | Áudio (`jack`, `btaudio`) | `/run/lume/audio/` | 4 |
+| 5 | Ligação entre consoles (`usb-gadget`, `lume-link`) | `/run/lume/usb/`, `/run/lume/link/` | 13 |
+| 6 | Sinais de jogo (`lume-run`, os cores, `usb-gadget`) | `/run/user/1000/lume/link-*` e vizinhos | 8 |
+| 7 | Bluetooth (`lume-btd`) | `/run/lume/bt/` | 4 |
+| 8 | Wi-Fi (`lume-netd`, `ssh-wifi`) | `/run/lume/net/`, `ssh-wifi.*` | 7 |
+| 9 | Cartão (`lume-card`, `card2`) | `/run/lume/card/` | 8 |
+| 10 | Relógio (`lume-clock`) | `/run/lume/clock/` | 3 |
+| 11 | Progresso das telas de carregamento | `/run/lume/progress/` | 1 |
+| 12 | Logs e diagnóstico (`lume-logd`, `logs.sh`) | `/run/lume/logs/`, `hwsummary`, `bootlog` | 9 |
+| 13 | Pasta de execução do launcher e do `lume-run` | `/run/user/1000/lume/` | 8 |
+| 14 | Saves e home dos ports | `/run/lume/*.dirty`, `/run/user/1000/lume/porthome.*` | 9 |
+| 15 | Ferramentas do PC e autoteste | `/run/lume/{retroarch-extra.cfg,bench,tuning,...}` | 11 |
+| | **Total** | | **106** |
+
+A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
+`reply.<id>` ou `udhcpd.*`). As seções 16 a 18 ficam fora da conta: o que parece canal e não é, o que não
+tem cliente hoje e o que mora ao lado de `/run/lume/`.
+
+---
+
+## 1. Energia: `lume-power` e `lume-powerctl`
+
+Serviço em shell `/usr/bin/lume-power run` (OpenRC, runlevel boot, root, sob `supervise-daemon`).
+Cliente Rust: `lume-core` `power.rs` (escritor da FIFO), `powerstate.rs` (leitor do estado),
+`powerconf.rs`. Protocolo detalhado em [`LOGS.md`](LOGS.md#energia-fifo-perfis-e-powerstate-game-governor).
+Variável do caminho: `PW_RUN` (a árvore usa o `LUME_RUN` por baixo).
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/power` | FIFO `root:game` `0620` | `lume-ui` (`menu`, `idle`, `reload`), `lume-run` (`game`, `end`, `match on\|off`), `lume-sleep` (`suspend`, `resume`), o próprio serviço (`controller <chave>`, `manual`), `lume-power set\|auto\|reload` | `lume-power` (`read -t 60`, aberta leitura e escrita) | uma linha por mensagem: `game snes snes9x 1a2b3c4d5e6f7a8b` (`game <sistema> <core> [<chave>]`); `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on`, `controller <chave>`, `manual` | não tem | do start do serviço até parar; refeita (`rm`, `mkfifo`) a cada start. Escrita sem criar a FIFO e sem bloquear (`fifo::send_line`) |
+| `/run/lume/power.state` | arquivo, `root:game` `0640` | `lume-power` (grava `power.state.tmp` e renomeia, a cada carga e troca de perfil) | `lume-ui` (tela Energia, `idle_config`, painel de ligação), `lume-core` `powerstate.rs`; `lume-power set` e `status`; PC (`tuning.py`, `gpu_precompile.py`) | `<chave> <valor...>` por linha: `console ga36`, `scenario game`, `current heavy`, `battery default warn=10 critical=5 critical_mv=3450 ir_mohm=110`, `charge default limit=80 cap=on`, `performance image off`; chaves desconhecidas são ignoradas | não tem (chaves novas entram sem versão) | a primeira escrita marca "o serviço subiu"; não é apagado ao parar |
+| `/run/lume/power.manual` | arquivo | `lume-power set` (temporário e `mv`); `auto` o apaga | `lume-power` (na mensagem `manual` e no start) | `heavy` (um nome de perfil, ou `default`) | não tem | enquanto o modo manual (medição) vale; sobrevive a um respawn |
+| `/run/lume/power.default` | arquivo | `lume-power` (`pw_defaults`, no primeiro start do boot) | `lume-power` (um respawn o reaproveita) | `schedutil 120000 1512000 520000000 144000000 -` = `<governor> <min kHz> <max kHz> <gpu max Hz> <gpu min Hz> <rate_limit_us>`, `-` = sem valor | não tem (um arquivo mais curto de serviço antigo é aceito) | do primeiro start do boot até o reboot |
+| `/run/lume/power.early` | arquivo | `lume-power` (`pw_event`, antes de o `lume-logd` numerar o boot) | `lume-power` (`pw_events_flush`, joga em `events.pending`) | `1766340000 OK profile: boot -> default` = `<epoch> <OK\|FAIL> <detalhe>` | não tem | do start até o `logs/boot-n` existir |
+| `/run/lume/powersched.saved` | arquivo | `lume-power` (`sched_save`) | `lume-power` (`sched_undo`; um start após queda o restaura) | `irq 45 f`, `task 812 f`, `uclamp 812 0 1024` | não tem | só durante um jogo cujo perfil tem chaves de agendamento |
+| `/run/lume/powerctl.out` | arquivo | `lume-powerctl` (stdout e stderr, redirecionados por `lume-power`) | `lume-power` (a última linha vira o evento `controller`) | texto livre; a linha final `cpu: 1008000=12.0s ... end=stop` | não tem | enquanto o controlador de carga vive (`controller=load`) |
+| `/run/lume/powerctl.state` | arquivo | `lume-powerctl` (`--state`, reescrito a cada 1 s) | `lume-logd` (só a linha `fps`, e só se o arquivo tem menos de 10 s) | `mode auto`, `cpu_khz 912000`, `cpu_load 63`, `gpu_hz 240000000`, `gpu_busy 41`, `fps 59.9`, `fps_target 60.0`, `bottleneck gpu`, `mem_avail_kb 412000` | não tem | enquanto o controlador vive; apagado ao parar |
+
+## 2. Sono: `lume-sleep`
+
+Serviço em shell `/usr/libexec/lume/lume-sleep run` (OpenRC, root, depois do frontend), com
+`inotifyd` na pasta de pedidos. Formato congelado em `lume-core` `sleep.rs` e espelhado em
+`aports/lume-input/input.c`; ver [`LAUNCHER.md`](LAUNCHER.md#suspender-e-desligar-pelo-botão-de-energia).
+Variáveis: `LUME_SLEEP_DIR` (a pasta), `SL_RUN` (os arquivos privados). O `lume-core` lê a pasta por
+`sleep::dir()` (não por `paths::service_dir`).
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/sleep/` | pasta `root:game` `1770` | `lume-sleep` (cria) | `lume-input`, `lume-ui` (para a existência) | pasta de pedidos e respostas | não tem | do start do serviço; a falta da pasta = "sem serviço de sono" |
+| `/run/lume/sleep/suspend` | arquivo vazio (pedido) | `lume-input` (toque no botão, `O_EXCL`), `lume-ui` (`sleep::request_in`, "Suspender ao ficar parado"), PC (`dev_run.py`, a suspensão de teste) | `lume-sleep` (`inotifyd`, apaga ao pegar) | arquivo vazio, o nome é o pedido | não tem | do pedido até o serviço o apagar |
+| `/run/lume/sleep/poweroff` | arquivo vazio (pedido) | `lume-input` (botão seguro 2 s) | `lume-sleep` (apaga ao pegar) | idem | não tem | idem |
+| `/run/lume/sleep/phase` | arquivo | `lume-sleep` (temporário em `/run/lume/.sleep.phase.tmp` e `mv`) | `lume-input` (inotify) | `suspend 3` ou `resume 3` (o número é a sequência) | não tem | do primeiro pedido; um `suspend` deixado por um serviço que morreu vira `resume` no start |
+| `/run/lume/sleep/clients` | arquivo | `lume-input` (`.clients.tmp` e rename) | `lume-sleep` (`sl_clients`, espera até 3 s) | `suspend 3 ok 2/2` ou `suspend 3 timeout 1/2` | não tem | uma resposta por sequência; apagada no start do serviço |
+| `/run/lume/sleep/status` | arquivo | `lume-sleep` (`sl_put status`, cópia publicada de `sleep.status`) | **ninguém no código** (ver seção 17) | `awake`, `suspending 3`, `suspended 3 freeze`, `resuming 3`, `poweroff` | não tem | do start do serviço |
+| `/run/lume/sleep.status` | arquivo (privado, fora da pasta que `game` escreve) | `lume-sleep` (`sl_status`) | `lume-sleep` (admissão: `sl_current`), `usb-gadget` (`gadget_watch`), PC (`dev_run.py`, espera o console acordar) | mesma linha de `sleep/status` | não tem | do start do serviço |
+| `/run/lume/sleep.seq` | arquivo | `lume-sleep` | `lume-sleep` | `7` (a última sequência) | não tem | do primeiro `suspend` |
+| `/run/lume/sleep.awake` | arquivo | `lume-sleep` (ao acordar) | `lume-sleep` (guarda de 1 s contra o toque que acordou) | `123456` (uptime em centésimos de segundo) | não tem | depois do primeiro despertar |
+| `/run/lume/sleep.usb` | arquivo | `lume-sleep` (o nome do UDC a religar) | `lume-sleep` (religação do gadget em segundo plano) | `ff300000.usb` | não tem | de `suspend` até a religação ~1 s depois do despertar |
+| `/run/lume/sleep.usb.pid` | arquivo | `lume-sleep` | `lume-sleep`, `usb-gadget` (`gadget_watch`: só confere que existe) | `3412` | não tem | idem |
+| `/run/lume/sleep.test-wake` | arquivo (`root`, `0600`, regular) | PC (`dev_run.py`, a suspensão de teste com despertar pelo RTC; grava `.sleep.test-wake.tmp.<pid>` e renomeia) | `lume-sleep` (confere dono e modo, arma o RTC e apaga) | `30` (segundos, inteiro positivo) | não tem | só no modo de teste; apagado ao ser lido |
+
+## 3. Entrada: `lume-input`
+
+Daemon em C (`aports/lume-input/input.c`), root, antes do frontend. Protocolo em
+`lume-core` `input.rs` e no cabeçalho do `input.c` (os dois mudam juntos).
+Variável: `LUME_INPUT_SOCK` (Rust) / `LUME_INPUT_SOCKET` (C: `persona.c`, `gptk.c`).
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/input.sock` | socket `SOCK_SEQPACKET`, uma mensagem por pacote | `lume-input` (cria; manda `fn_tap`, `fn_hold <botão>=<ação>...`, `volume 45`, `brightness 80`, `nav up`, `suspend 3`, `resume 3`, `power_tap`, `power_hold`, `quit`, `app_menu`, `save_state`, `load_state`, `screenshot`, `hud`, `slot_prev`, `slot_next`, `gptk_kill`, `persona_on <nome>`); clientes mandam `tap KEY_A`, `capture on`, `capture off`, `suspend_ok 3`, `gptk_begin`, `gptk_line <linha>`, `gptk_on ...`, `gptk_off`, `persona arkos`, `persona off` | clientes: `lume-run` (`proc::connect_input`), `lume-ui` (`input.rs`), `gptk` (o cliente do gptokeyb de um port), `lume-persona` (o `persona.c`); o `lume-input` lê os pedidos dos clientes | texto de uma linha por pacote; mensagem desconhecida de um daemon mais novo é ignorada | não tem | de o `lume-input` subir até parar; recriado a cada start |
+
+## 4. Áudio: `jack` e `btaudio`
+
+Serviços em shell do pacote `lume-audio`. Sem cliente Rust próprio: `lume-ui` lê `output` com um
+caminho fixo (`system.rs` `OUTPUT_FILE`). Variáveis: `OUTPUT_FILE` (`jack`), `AUDIO_DIR` (`btaudio`),
+`LUME_INPUT_AUDIO_OUTPUT` (`lume-input`). No GA36 o `jack` sai na hora (a chave é mecânica) e
+`output` só existe se um fone Bluetooth ligar.
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/audio/output` | arquivo (rename) | `jack` (R36S: `speaker` ou `headphones`), `btaudio` (`bluetooth` com fone) | `lume-input` (teclas de volume escolhem o nível da saída), `lume-ui` (`system.rs`, volume nas Configurações) | `speaker` | não tem | R36S: do start do `jack`; qualquer console: com fone Bluetooth |
+| `/run/lume/audio/output-wired` | arquivo (rename) | `jack` (sempre a saída com fio) | `btaudio` (volta a saída com fio ao sair o fone) | `headphones` | não tem | R36S, do start do `jack` |
+| `/run/lume/audio/bluetooth` | arquivo | `btaudio` (enquanto um fone é a saída) | `btaudio`, `jack` (se existe, `output` fica `bluetooth`) | `AA:BB:CC:DD:EE:FF /org/bluealsa/hci0/dev_AA_BB_CC_DD_EE_FF/a2dpsrc/sink` = `<endereço> <PCM>` | não tem | só com fone conectado |
+| `/run/lume/audio/asound-route.conf` | arquivo (rename, inode novo de propósito) | `btaudio` (criado no start, nunca removido) | `frontends/retroarch` (entra em `ALSA_CONFIG_PATH`; o ALSA relê quando muda) | configuração do ALSA; sem fone só comentários (`# lume btaudio: no Bluetooth headset, ...`) | não tem | do primeiro start do `btaudio` (o `lume-btd` o liga com o primeiro fone) |
+
+## 5. Ligação entre consoles: `usb-gadget` e `lume-link`
+
+`usb-gadget` é um script em shell (`aports/lume-usb`, serviço `lume-usb`, root); `lume-link` é o programa
+Rust (`lume/lume-link`), iniciado e parado pelo `usb-gadget` (nada no boot). Formatos Rust em `lume-core`
+`link.rs` e `linkmatch.rs`; contrato em [`LUME-LINK.md`](LUME-LINK.md). Variáveis: `USB_RUN`
+(`usb/`), `LUME_RUN` (`link/`).
+
+### 5.1 `/run/lume/link/` (o `lume-link`)
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/link/state` | arquivo (trocado inteiro) | `lume-link` (`Node::publish`) | `lume-ui` (inotify em `main.rs`, painel de ligação), `lume-run` (`run/link.rs`, `run/call.rs`, `run/overlay.rs`, `main.rs`), por `LinkState::read`; PC (`link_match.py`) | JSON de uma linha: `{"v":1,"phase":"search","pid":345,"me":0}`; fases `search`, `no_power`, `version`, `session`, `invite`, `starting`, `match`, `lost` | `v` (`STATE_VERSION` = 1); outra versão é lida como "sem arquivo" | só enquanto o `lume-link` roda; removido ao sair. Um arquivo cujo `pid` morreu é tratado como inexistente |
+| `/run/lume/link/cmd` | FIFO `root:game` `0620` | `lume-ui` (convite, aceitar, recusar, cancelar), `lume-run` (`ready`, `serving`, `end`, `busy`, `invite`; `linkrun.rs` `end_request`) | `lume-link` (aberta leitura e escrita) | JSON de uma linha, até 4096 bytes: `{"v":1,"req":"ready","invite":7}`; `req` = `invite`, `accept`, `refuse`, `cancel`, `ready`, `serving`, `end`, `busy` | `v` (`REQUEST_VERSION` = 1) | só enquanto o `lume-link` roda; sem resposta no canal (o resultado é o próximo `state`) |
+
+### 5.2 `/run/lume/usb/` (o `usb-gadget`)
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/usb/address` | arquivo | `usb-gadget` (`cmd_start`) | `lume-ui` (item USB das Configurações, `usb_address()`) | `10.55.8.213` (o `.1` do /30 do console) | não tem | depois do primeiro start do gadget; **nunca apagado** ao parar |
+| `/run/lume/usb/console-host` | arquivo | `usb-gadget` (`ch_status`) | `usb-gadget console-host on\|off` (a resposta do próprio comando); nenhum programa Rust | `waiting`, `on usb0 10.55.8.213 10.55.8.214`, `off <motivo>`, `refused <motivo>` | não tem | de um `console-host on` em diante (apagado antes de cada pedido) |
+| `/run/lume/usb/host.<if>` | arquivo | `usb-gadget` (`host_add`) | `usb-gadget` (`host_remove`, `ch_tick`: o outro console saiu?) | `10.55.8.214 10.55.8.213` = `<este console> <o outro>` | não tem | enquanto o outro console está na interface `<if>` (papel host) |
+| `/run/lume/usb/link.<if>.pid` | arquivo | `usb-gadget` (`link_start`) | `usb-gadget` (`link_stop`) | `3412` | não tem | enquanto o `lume-link` da interface roda |
+| `/run/lume/usb/link.<if>.log` | arquivo | `lume-link` (stdout e stderr, redirecionados pelo `usb-gadget`) | nenhum programa (só a depuração à mão) | linhas de log do `lume-link` | não tem | idem; reescrito a cada start |
+| `/run/lume/usb/wake` | FIFO `0600` | `usb-gadget stop`, `host-add <if>`, `host-remove <if>` (a regra do udev), `console-host on\|off` | `usb-gadget run` (`read -t`, aberta leitura e escrita) | `host-add usb0`, `host-remove usb0`, `console-host on`, `console-host off`, `stop` | não tem | do `run` até parar |
+| `/run/lume/usb/run.pid` | arquivo | `usb-gadget run` | `usb-gadget` (os comandos acima conferem se o laço vive) | `3401` | não tem | do `run` até parar |
+| `/run/lume/usb/settings.stamp` | arquivo vazio | `usb-gadget` (marca a hora do `settings.toml`) | `usb-gadget` (vê a mudança da opção USB sem processo) | vazio; só o horário de modificação vale | não tem | do primeiro start |
+| `/run/lume/usb/udhcpd.conf`, `udhcpd.leases`, `udhcpd.pid` | arquivos | `usb-gadget` (`write_udhcpd_conf`, `net_up`) | `udhcpd` (`.conf`, `.leases`); `usb-gadget` (`.pid`) | configuração do `udhcpd` (um endereço, sem rota e sem DNS) | não tem | com a rede do cabo de pé |
+| `/run/lume/usb/dropbear.pid`, `dropbear.fifo` | arquivo e FIFO | `usb-gadget` (`ssh_start`) | `usb-gadget` (`stop_pid`); `ssh_log` lê a FIFO (o stderr do `dropbear` vai ao log) | `3420` | não tem | enquanto o SSH do cabo roda (opção USB ligada) |
+| `/run/lume/usb/umtprd.pid`, `umtprd.fifo`, `umtprd.log` | arquivos e FIFO | `usb-gadget` (`cmd_start`) | `usb-gadget` (`gadget_watch`, `cmd_stop`); o log serve à depuração | `3430`; `umtprd.log` é o log do MTP | não tem | enquanto o MTP roda (opção USB ligada) |
+
+As seis últimas linhas da tabela 5.2 (de `wake` a `umtprd.*`) são estado interno do `usb-gadget`, sem leitor
+fora dele (a FIFO `wake` é a exceção: a regra do udev e o comando `usb-gadget` escrevem nela); estão aqui porque
+moram na mesma pasta que os canais públicos `address` e `host.<if>`.
+
+## 6. Sinais de jogo: `/run/user/1000/lume/link-*`
+
+Arquivos pequenos entre o `lume-run`, os cores (dentro do RetroArch, usuário `game`), o launcher e o
+`usb-gadget` (root). Ficam na pasta do usuário porque o core roda sem permissão em `/run/lume/`.
+Nomes e formatos em `lume-core` `signals.rs`; patches dos cores em `aports/_lume_patches/`
+(duplicados em `aports/libretro-*-lume/`). Caminho: `$XDG_RUNTIME_DIR/lume` (`/run/user/<uid>/lume`
+sem a variável, como o core faz com `getuid()`).
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/user/1000/lume/link-auto` | arquivo (rename) | `lume-run` (`run/link.rs`, `main.rs`: `AutoFlag`, `write_pid_flag`) | `usb-gadget` (`LINK_AUTO`, `probe_watch`: só testa o cabo enquanto existir e o pid viver) | `4242` (o pid do `lume-run`) e fim de linha | não tem | enquanto o jogo que liga sozinho espera um link (ou a partida automática dura); removido ao sair |
+| `/run/user/1000/lume/link-want` | arquivo | o core: `gpsp` (patch 0002) e `gambatte` (patch 0002) | `lume-run` (`linkrun/auto.rs`, `read_pid_flag`); removido por `lume-run` ao fim do jogo (`main.rs`) | `3590` (o pid do processo do core) | não tem | enquanto o jogo usa a porta serial; o core o apaga ao largá-la por ~3 s e ao descarregar |
+| `/run/user/1000/lume/link-cable` | arquivo (rename) | `lume-run` (`signals::write_cable`, `run/link.rs`) | o core `gambatte` (patch 0002: lê ao ver `link-want` e a cada ~1 s enquanto o cabo vale) | `server 10.55.237.17 56400` ou `client 10.55.237.17 56400` | não tem | durante uma partida automática de um core com `core_options`; remover o arquivo tira o cabo |
+| `/run/user/1000/lume/link-search` | arquivo (rename) | `lume-run` (`linkcall.rs`, "Procurar outro console" do menu do jogo) | `usb-gadget` (`LINK_SEARCH`, `search_watch`: lê e apaga) | `4242` | não tem | do pedido até o `usb-gadget` apagar |
+| `/run/user/1000/lume/link-notice` | arquivo (rename) | `lume-run` (`signals::write_notice`) | `lume-ui` (`link_panel.rs`, `take_notice`: lê e apaga) | `no_bios` | não tem | até o launcher voltar e ler |
+| `/run/user/1000/lume/link-core-options.opt` | arquivo | `lume-run` (`linkrun.rs`, `Plan.options`) | o RetroArch (a chave `core_options_path` da partida) | opções do core, `chave = "valor"` por linha | não tem | durante uma partida de um core com `core_options`, no modo cabo |
+| `/run/user/1000/lume/single-pak/` | pasta | `lume-run` (`fresh_no_game_dir`) | o RetroArch (`savefile_directory` e `savestate_directory` da partida sem jogo) | os saves do núcleo sem cartucho, descartados | não tem | numa partida sem o jogo (P-150); removida com o jogo |
+| `/run/user/1000/lume/state-info` e `state-slot` | arquivos | `state-info`: o PPSSPP (patch `0002-lume-state-slots`, variável `LUME_STATE_INFO`); `state-slot`: `lume-run` (`slots.rs`, `LUME_STATE_SLOT`) | `lume-run` (`slots.rs`, `announced`); o PPSSPP (`LumeReadStateSlot`) | `state-info`: `state=/storage/states/psp/G_{slot}.ppst`, `picture=...`, `slots=5`; `state-slot`: `1` | não tem | durante um jogo de um emulador standalone com atalhos próprios; `state-info` apagado antes de cada jogo |
+
+## 7. Bluetooth: `lume-btd`
+
+Serviço em shell `/usr/libexec/lume/btd run` (root). Cliente Rust: `lume-core` `bluetooth.rs` (e `reqdir.rs`,
+a pasta de pedidos); servidor em shell: `reqdir.sh`. Variáveis: `BTD_DIR`, `BTD_WORK`. A pasta é
+`root:game` `0770`.
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/bt/req.<id>` | arquivo (temporário `.req.<id>.tmp` `0600` renomeado) | `lume-ui` (`Bluetooth` por `ReqDir::write_request`) | `lume-btd` (`inotifyd`; move para `bt-work/`, confere e apaga) | `verb pair`, `mac AA:BB:CC:DD:EE:FF`, `kind headset`, `job 42`; até 256 bytes; `<id>` 1 a 20 dígitos | não tem | do pedido até o serviço pegar; o cliente o retira se desiste |
+| `/run/lume/bt/reply.<id>` | arquivo (`0640` `root:game`) | `lume-btd` (`reqdir_reply`) | `lume-ui` (`ReqDir::wait_reply`, que apaga) | `ok` ou `fail <motivo>` na primeira linha, depois linhas de dados; verbo longo: `ok` e `job 99` | não tem | da resposta até o cliente a ler; as de uma rodada anterior são apagadas no start |
+| `/run/lume/bt/job` | arquivo (rename) | `lume-btd` (`job_write`: busca, "parear o primeiro", parear) | `lume-ui` (`Bluetooth::job`, a cada quadro do painel) | `id 99`, `what scan`, `state searching`, `left 12`, `device <mac> <tipo> <nome hex>`, `found <mac> <tipo> <nome hex>`; estados `starting`, `searching`, `pairing`, `done`, `nothing`, `cancelled`, `failed <motivo>` | não tem | durante e depois de um job |
+| `/run/lume/bt/reconnect` | arquivo (rename) | `lume-btd` (`reconnect_run`) | `lume-ui` (linhas "Reconectando…") | `device AA:BB:CC:DD:EE:FF headset connected` (`reconnecting`, `connected`, `failed`) e `state running` ou `state done` | não tem | durante e depois da reconexão do boot |
+
+Uso interno do `lume-btd` em `/run/lume/bt-work/` (`0700`, só root): os pedidos pegos (`req.<id>`),
+`job.pid`, `job.mac`, `reconnect.pid` (e `.job.<pid>`, os temporários do `publish`). Sem leitor fora do
+serviço. O `lume-btd` liga e desliga o `btaudio` (seção 4) por `rc-service`.
+
+## 8. Wi-Fi: `lume-netd` e `ssh-wifi`
+
+Serviço em shell `/usr/libexec/lume/netd run` (root). Cliente Rust: `lume-core` `wifi.rs` e `reqdir.rs`.
+Variáveis: `NETD_DIR`, `NETD_WORK`. A pasta é `root:game` `0770`. O `ssh-wifi` é um serviço à parte
+(`ssh-wifi watch`).
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/net/req.<id>` | arquivo (temporário `0600` renomeado) | `lume-ui` (`Wifi` por `ReqDir`) | `lume-netd` (`inotifyd`, move para `net-work/`, confere e apaga) | `verb connect`, `ssid 4c756d65` (hex), `psk <senha>`; até 512 bytes; verbos `status on off scan connect disconnect forget saved import wps wps-status wps-cancel forget-all` | não tem | do pedido até o serviço pegar. A senha só viaja dentro deste arquivo |
+| `/run/lume/net/reply.<id>` | arquivo | `lume-netd` | `lume-ui` (`wait_reply`, apaga) | `ok` ou `fail <motivo>`, depois linhas de dados | não tem | da resposta até o cliente a ler |
+| `/run/lume/ssh-wifi.pid` | arquivo (interno) | `ssh-wifi` | `ssh-wifi` | `3551` | não tem | enquanto o `dropbear` da Wi-Fi roda |
+| `/run/lume/ssh-wifi.addr` | arquivo (interno) | `ssh-wifi` | `ssh-wifi` | `192.168.0.40` | não tem | enquanto o SSH por Wi-Fi escuta |
+| `/run/lume/ssh-wifi.applied` | arquivo (interno) | `ssh-wifi` | `ssh-wifi` | o código aplicado a `console` (8 caracteres de 32) | não tem | até o SSH por Wi-Fi parar |
+| `/run/lume/ssh-wifi.wake` | FIFO `0600` (interna) | `ssh-wifi watch` (cria); nenhum programa escreve nela hoje | `ssh-wifi watch` | uma linha qualquer acorda o laço | não tem | do `watch` até parar |
+| `/run/lume/vm-net.addr` | arquivo (interno) | `vm-net` (só na imagem `vm`) | `vm-net` | `10.0.2.15` | não tem | só na `vm` |
+
+Uso interno do `lume-netd` em `/run/lume/net-work/` (`0700`): `req.<id>` pegos, `backup.<pid>`, `wps.state`
+(`running <prazo>`, `ok <hex> <0|1>`, `fail <timeout\|refused\|cancelled\|nodevice\|error>`), `wps.pid`,
+`wps.cancel`, `wps.fifo`. O resultado do WPS chega ao launcher pelo verbo `wps-status`, nunca por arquivo.
+
+## 9. Cartão: `lume-card` e `card2`
+
+Serviço `/usr/libexec/lume/card` (OpenRC `lume-card`, root) com `inotifyd` e o tratador
+`card-event`; `card2` é o trabalhador de "Instalar no cartão 2". Cliente Rust: `lume-core` `cardreq.rs`.
+Variáveis: `CARD_DIR`, `CARD2_WORK`, `CARD2_PID`, `CARD_TRIM_PID`. A pasta `/run/lume/card/` é `root:game` `0775`.
+Os marcadores em `ROMS/system/card/` (`check-next-boot`, `last-*`) são do cartão e não entram aqui.
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/card/plan-expand` | arquivo vazio (pedido) | `lume-ui` (`app.rs`, painel do Cartão) | `card-event` (apaga ao pegar) | vazio; o nome é o pedido | não tem | do pedido até o serviço apagar |
+| `/run/lume/card/expand-plan` | arquivo (`run_write`) | `card-event` (`request_plan`) | `lume-ui` (`app.rs`, que apaga antes de pedir) | `all 3221225472`, `part 1073741824`, `none 0` ou `fail <motivo>` | não tem | da resposta até o próximo pedido; apagado no start do serviço |
+| `/run/lume/card/build-card2` | arquivo vazio (pedido) | `lume-ui` (`request_card2`) | `card-event` (apaga ao pegar) | vazio | não tem | do pedido até o serviço apagar |
+| `/run/lume/card/card2-status` | arquivo (`run_write`) | `card-event` (`running`), `card2` (o fim) | `lume-ui` (`app.rs`: o fim da execução deste boot; `running` conta como nada) | `running`, `ok 63887458304` (bytes do novo ROMS) ou `fail <código>` | não tem | apagado no start do serviço e antes de cada pedido |
+| `/run/lume/card/trim` | arquivo vazio (pedido) | **ninguém no código** (ver seção 17) | `card-event` (`request_trim`) | vazio | não tem | |
+| `/run/lume/card/check-next-boot` | arquivo vazio (pedido) | **ninguém no código** (o `lume-ui` grava direto o marcador `ROMS/system/card/check-next-boot`) | `card-event` (`request_check`) | vazio | não tem | |
+| `/run/lume/card/status` | arquivo (`run_write`) | `card-event` (`set_status`) | **ninguém no código** (`cardreq::status_path` existe, sem chamador) | `running`, `ok 1288490188`, `ok`, `fail <motivo>` | não tem | apagado no start do serviço |
+| `/run/lume/card-trim.pid`, `/run/lume/card2.pid`, `/run/lume/card2/` | arquivos e pasta de trabalho | `card-event` (pids dos trabalhadores), `card2` (a pasta) | `card-event` (evita dois trabalhos ao mesmo tempo) | pid; a pasta guarda os arquivos temporários do `card2` | não tem | enquanto o trabalhador roda |
+
+## 10. Relógio: `lume-clock` (pedido de acerto)
+
+Serviço `clock-request run` (OpenRC `lume-clock`, root, `inotifyd`). Cliente Rust: `lume-core` `clock.rs`.
+Variáveis: `CLOCK_REQ_DIR`, `CLOCK_REQ_WORK`. A pasta é `root:game` `0770`. A marca de "hora certa"
+(`ROMS/system/clock-set`) é do cartão e não entra aqui.
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/clock/set` | arquivo (temporário oculto renomeado) | `lume-ui` (`request_clock_set`, "Acertar a hora") | `clock-request` (move para `clock-work/`, confere dono, tamanho e faixa) | `1766340000` (época em segundos UTC, uma linha, até 16 bytes) | não tem | do pedido até o serviço pegar |
+| `/run/lume/clock/status` | arquivo (`run_write`) | `clock-request` | `lume-ui` (`read_status_at`) | `ok 1766340000` ou `fail before the build date` (outros: `not an epoch`, `out of range`, `not owned by game`, `too large`, `more than one line`, `not a regular file`, `could not set the time`) | não tem | da resposta até o próximo pedido (o cliente a apaga antes de pedir); apagado no start |
+| `/run/lume/clock-work/` | pasta `0700` | `clock-request` | `clock-request` | o pedido em checagem (`set.<pid>`) | não tem | durante a checagem |
+
+## 11. Progresso das telas de carregamento
+
+Pasta criada pela sessão (`session`: `mkdir`, `chown game:game`). Cliente Rust: `lume-core` `progress.rs`
+(`Publisher`, leitura, `BootTracker`); o shell escreve pelo `progress` do `lib.sh` (`PROGRESS_DIR`).
+Contrato em [`LAUNCHER.md`](LAUNCHER.md#protocolo-do-progresso-para-quem-programa-formato-congelado-launcher-adjustments-52).
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/progress/<tarefa>` | arquivo por tarefa (temporário `.<tarefa>.tmp.<pid>` e rename) | `lume-run` (`load`, `exit`), `lume-ui` (`exit`, adotado), `session` (`power`), `card-event` (`trim`), `card2` (`card2`) | `lume-ui` (`loading::watch_tasks`, `Handover`), `lume-menu` (`holder.rs`) | linhas `chave=valor`: `v=1`, `state=run`, `bar=steps`, `step=2`, `total=3`, `text=ld_l2`, `title=ld_tfsck`, `expect=320`, `t=1234`, `pid=345` (e `unit=`, `bytes=`, `bytes_total=`) | `v=1`; outra versão é ignorada | enquanto a tarefa roda e até alguém a limpar. A pasta não existir = "ninguém lê": o publicador não faz nada |
+
+As tarefas `fsck`, `index`, `push` e `migrate` constam de `LONG_TASKS` (têm tela) e são lidas, mas
+nenhum código as escreve hoje (seção 17).
+
+## 12. Logs e diagnóstico
+
+`/run/lume/logs/` é a RAM dos coletores (`LOGS_RAM`), `lume-logd` (C, `aports/lume-logd/logd.c`) a descarrega
+em `ROMS/logs/`. Pasta `1775` do grupo `game`; `events.pending` é `0666` (compartilhada). Cliente Rust:
+`lume-core` `events.rs` (`append`, `append_in`; `lume-run/events.rs` o usa). Formato completo em
+[`LOGS.md`](LOGS.md).
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/logs/events.pending` | arquivo, só acréscimo | todo serviço em shell (`event`, de `logs.sh`), `lume-logd`, `lume-power`, `lume-link`, `lume-run` (`events.rs`), `lume-core` `events::append` | `lume-logd` (`_drain` para `ROMS/logs/events.log`), `ppsspp-run` (procura um evento do jogo), PC (`dev_run.py`: lê os eventos novos) | `2026-12-21T17:16:09 458 usb OK network: up on usb0 (console 10.55.8.213, PC 10.55.8.214)` = `<hora> <boot> <categoria> <OK\|FAIL> <detalhe>` | não tem | do boot até ser descarregado |
+| `/run/lume/logs/boot-n` | arquivo | `lume-logd` | todo escritor de evento (`boot_n`, `events::append_in`), `lume-run` (`events.rs`), `lume-power`, `ppsspp-run`, `hwinfo`, `selftest`, PC (`push.py`, `dev.py`, `battery_watch.py`) | `458` | não tem | do start do `lume-logd` (antes disso os eventos esperam em `power.early`) |
+| `/run/lume/logs/trace.pending` | arquivo, só acréscimo | `lume-logd`, `trace` de `logs.sh` | `lume-logd` (`_drain` para `trace/boot-<n>.log`) | `17:16:09 <texto>` | não tem | do boot até ser descarregado |
+| `/run/lume/logs/metrics.pending` e `metrics.header` | arquivos | `lume-logd` (as amostras e o cabeçalho com as colunas) | `lume-logd` (`_drain` para `metrics/boot-<n>.csv`); PC (`link_match.py`) | CSV; o cabeçalho `time,...,bat_mah,bat_full_mah` | não tem | do boot |
+| `/run/lume/logs/boot/boot-<n>.log` | arquivo | **ninguém no código** (o `bootlog` grava em `ROMS/logs/boot/`, no cartão; ver seção 17) | `selftest-device`, PC (`dev.py`, `push.py`: tentam este caminho e depois o do cartão) | texto do log do boot | não tem | |
+| `/run/lume/logs/frontend.size`, `frontend.copy` | arquivos | `logs.sh` (`logs_flush`) | `logs.sh` | o tamanho já copiado do `frontend.log`; a cauda a copiar | não tem | durante a descarga |
+| `/run/lume/logs/{kmsg.fifo,tick.fifo,snapshot.tmp,audio.mark,fps.mark,hw.txt}` | FIFOs e arquivos internos do `logd` | `lume-logd` (script `logd` e `logd.c`) | `lume-logd` | estado interno da coleta (kmsg, intervalo, instantâneo, marcas de áudio e de fps, o resumo de hardware) | não tem | enquanto o coletor roda |
+| `/run/lume/hwsummary` | arquivo | `hwsummary` (OpenRC, no boot) | `hwinfo`, `bootlog`, `selftest`, o `motd` | `key value` por linha (o resumo do hardware) | não tem | do boot |
+| `/run/lume/bootlog` (`bootlog.tmp`) | arquivo (rename) | `bootlog` (no fim do boot) | `selftest`, `selftest-device` | `/storage/logs/boot/boot-458.log` (o caminho do log do boot) | não tem | do boot |
+
+## 13. Pasta de execução do launcher e do `lume-run`: `/run/user/1000/lume/`
+
+O `lume-ui` e o `lume-run` dividem esta pasta (`paths::runtime()`, `$XDG_RUNTIME_DIR/lume`, `/tmp/lume`
+sem a variável). O `lume-logd` e o PC a leem. Os sinais da seção 6 também moram aqui.
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/user/1000/lume/launch` | arquivo (`atomic::write`) | `lume-ui` (`launch.rs`, antes de sair com 64 ou 65) | `lume-run` (`launch.rs`: lê e apaga) | `key=value` por linha: `kind=game`, `system=snes`, `runner=retroarch`, `core=snes9x`, `quit=retroarch-cmd`, `timeout=3`, `link=member 10.55.8.214:55435 pads`, `arg=-L` ... | não tem | da saída da interface até o `lume-run` ler |
+| `/run/user/1000/lume/state` | arquivo (`atomic::write`) | `lume-ui` (`state.rs`, ao sair e em `app.rs`), `selftest` | `lume-ui` (volta ao mesmo lugar), PC (`dev_game.py`), `selftest` | `screen=grid`, `dock=sys:nes`, `list=sys:nes`, `game_system=nes`, `game_path=...`, `filter=`, `settings=0` | não tem | da primeira saída do launcher até o reboot |
+| `/run/user/1000/lume/status` | arquivo (`fs::write`, sem rename) | `lume-run` (`status()`) | `lume-logd` (`LUME_STATUS`, o estado do frontend), PC (`dev_game.py`, `scripts/dev/exit-timeline.sh`) | `ui`, `game:retroarch`, `off` | não tem | enquanto o `lume-run` roda |
+| `/run/user/1000/lume/hud` | arquivo | `lume-run` (`save_shown`) | `lume-run` (`load_shown`, de jogo a jogo) | `1` ou `0` (a barra de estado) | não tem | depois do primeiro Fn+barra; entre jogos |
+| `/run/user/1000/lume/loading-game` | arquivo (rename) | `lume-ui` (`GameInfo::save`, ao abrir um jogo) | `lume-menu` (`holder.rs`, `GameInfo::load`) | `name=<jogo>` e `system=<id>` (o nome do jogo só vive aqui, em RAM, e nenhum log o copia) | não tem | do abrir do jogo até o próximo |
+| `/run/user/1000/lume/loading-cover` | arquivo (rename) | `lume-ui` (`GameInfo::save`) | `lume-menu` (`GameInfo::load`) | binário: `LUMECOV1` e quatro `u16` (`w`, `h`, `content`) e os pixels RGB565 | magia `LUMECOV1` (versão 1 implícita) | idem; removido quando o jogo não tem capa |
+| `/run/user/1000/lume/boot-steps-learned` | arquivo (marcador) | `lume-core` `steptimes.rs` (`learn_boot`) | `lume-core` (uma tentativa por boot) | vazio; só a existência vale | não tem | depois do aprendizado do boot |
+| `/run/user/1000/lume/mesa/` e `mesa-ui/` | pastas (cache do Mesa) | `lume-run` (`shadercache.rs`, copia do cartão e para o cartão ao redor de cada jogo; `mesa-ui` para a interface) | o Mesa do jogo (`MESA_SHADER_CACHE_DIR`) | arquivos de cache do Mesa (`mesa_shader_cache_db/...`) | não tem | do primeiro jogo do boot |
+`link-*`, `single-pak/`, `state-info` e `state-slot` desta pasta estão na seção 6; `porthome.*`, `portsync.pid`,
+`watch.*` e `rescan.*`, na seção 14.
+
+## 14. Saves e home dos ports
+
+Scripts do pacote `lume-saves` (`savesync`, `persist`, `port-home`, `port-sync`) e `watch_tree`/`watch_wake`
+do `lib.sh`. `port-home` e `port-sync` rodam como o usuário `game` e põem o estado em
+`/run/user/1000/lume/` (variável `PORTHOME_RUN`), porque `/run/lume` é do root; os outros usam `/run/lume/`.
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/watch.<nome>` (`savesync`, `persist`) | FIFO `0600` | `watch_tree` (cria); `watch_wake` (os tratadores `savesync-event`, `persist-event`) | `watch_tree` (`read -t` com `inotifyd`) | uma linha (`dirty`, `rescan`) | não tem | enquanto o vigia roda; sem arquivo nada acorda |
+| `/run/lume/rescan.<nome>` | arquivo vazio | `note_new_dir` (de `lib.sh`) | `watch_tree` | vazio | não tem | até a próxima volta do vigia |
+| `/run/lume/persist.dirty` | arquivo vazio | `persist-event` | `persist` (o ciclo de descarga) | vazio | não tem | do primeiro evento até a descarga |
+| `/run/lume/savesync.log` | arquivo, só acréscimo | `savesync-event` | `selftest` | `1766340000 saves/snes/Jogo.srm` = `<época> <pasta>/<arquivo>` (a pasta pode nomear um jogo: só aparece no autoteste) | não tem | durante o autoteste e o uso |
+| `/run/user/1000/lume/porthome.pid` | arquivo | `port-home` | `port-home` e a sessão (no desligamento) | `3801` | não tem | enquanto o vigia da home dos ports roda |
+| `/run/user/1000/lume/porthome.restored` | arquivo vazio | `port-home` (`restore`) | `port-home` (um flush antes disso não faz nada) | vazio | não tem | depois do primeiro port do boot |
+| `/run/user/1000/lume/porthome.dirty` | arquivo vazio | `port-home-event` | `port-home` (descarga com espera de 2 s) | vazio | não tem | do evento até a descarga |
+| `/run/user/1000/lume/porthome.{big,big-card,other}` | arquivos | `port-home` (`warn_once`: avisa só quando o número muda) | `port-home` | `2` (a contagem) | não tem | enquanto o aviso valha |
+| `/run/user/1000/lume/portsync.pid`, `watch.portsync`, `watch.porthome` | arquivo e FIFOs | `port-sync` (`portsync.pid`), `watch_tree` | idem | `3802`; uma linha | não tem | enquanto o port roda (o `port-sync` fica no cgroup do jogo) |
+
+## 15. Ferramentas do PC e autoteste
+
+Arquivos em `/run/lume/` que o PC (`lume dev`, `lume bench`, `lume tuning`, `lume gpu`) ou o
+`lume-selftest` criam no console e que um componente do sistema lê. Existem só durante a ferramenta.
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/retroarch-extra.cfg` | arquivo | PC (`tuning.py`, `link_match.py`, `kernel_variants.py`), `lume-selftest` (OpenRC) | `frontends/retroarch` (`LUME_EXTRA_CFG`, entra em `--appendconfig`) | `network_cmd_enable = "true"` (chaves do `retroarch.cfg`) | não tem | só quando uma ferramenta o cria |
+| `/run/lume/bench/preload` | arquivo | PC (`bench_run.py`, a chave `preload`) | `frontends/retroarch`, `ppsspp-run` (`LUME_BENCH_PRELOAD_FILE`) | `mimalloc` | não tem | enquanto a execução do `lume bench` dura |
+| `/run/lume/bench/<chave>` (por exemplo `gzdoom-timedemo`) | arquivo vazio | PC (`bench_run.py`, `switch`) | os scripts de port de teste (`tests/device/ports`) | vazio | não tem | enquanto a execução dura |
+| `/run/lume/gpu-capture` | arquivo (uma linha) | PC (`gpu_corpus.py`, `capture_on_script`) | `lume-run` (`gameenv.rs` `capture`, só enquanto existir) | `/run/lume/gpu-capture.d/seg1` (pasta absoluta, só `[A-Za-z0-9/_.-]`, sem `..`) | não tem | durante uma captura de shaders |
+| `/run/lume/gpu-capture.d/` | pasta | PC (`gpu_corpus.py`) | o Mesa e a camada Fossilize do jogo (`MESA_SHADER_CAPTURE_PATH`, `FOSSILIZE_DUMP_PATH`) | pastas `gles/` e `vulkan/` | não tem | idem |
+| `/run/lume/gpu-precompile/` | pasta | PC (`gpu_precompile.py`) | PC | estado da pré-compilação de shaders | não tem | durante o comando |
+| `/run/lume/tuning/` | pasta | PC (`tuning.py`, `SAVE_DIR`) | PC | arquivos de ajuste por jogo (saves temporários do A/B) | não tem | durante o comando |
+| `/run/lume/evrec/current.evrec` | arquivo | `lume-evrec record` (programa em `aports/lume-input/evrec.c`, chamado pelo PC) | PC (`dev.py --stop` baixa a gravação) | `# lume-evrec 1 ga36` e eventos | linha `# lume-evrec 1` | durante a gravação |
+| `/run/lume/testdata/` (`fail-service`) | pasta montada e marcador | `lume-selftest` (OpenRC) | `lume-selftest` | o conteúdo do pen drive de teste; `fail-service` pede uma falha de serviço | não tem | só no autoteste |
+| `/run/lume/{core-<core>.log,state.log,logs-game.log,load.log,keys.log}` | arquivos | `selftest` (a saída do RetroArch de cada passo) | `selftest` | texto livre | não tem | só no autoteste |
+| `/run/lume/cgroup.err` | arquivo | `session` (a mensagem do `lume_cgroup`) | `session` | texto livre | não tem | só no boot em que o cgroup v2 falha |
+
+## 16. O que parece canal e não é (estado interno, sem leitor fora do serviço)
+
+Fora da conta do resumo. Constam aqui para o teste do inventário (2.1) não os tomar por canais esquecidos.
+
+- `/run/lume/bt-work/`, `/run/lume/net-work/`, `/run/lume/clock-work/`: pastas `0700` só do root, onde cada helper
+  confere um pedido antes de agir (as seções 7, 8 e 10).
+- `/run/lume/usb/{wake,run.pid,settings.stamp,udhcpd.*,dropbear.*,umtprd.*}`: estado interno do `usb-gadget` (seção 5.2).
+- `/run/lume/sleep.{seq,awake,usb,usb.pid}`: estado interno do `lume-sleep`; `usb-gadget` só confere `sleep.usb.pid`
+  e lê `sleep.status`.
+- `/run/lume/powerctl.out`, `power.early`, `powersched.saved`, `power.default`: estado interno do `lume-power`.
+- `/run/lume/logs/{kmsg.fifo,tick.fifo,snapshot.tmp,audio.mark,fps.mark,hw.txt,frontend.*}`: estado interno do `lume-logd`.
+- Arquivos de pid do OpenRC fora de `/run/lume/`: `/run/lume-logd.pid`, `/run/lume-clock.pid`, `/run/lume-sleep.pid`,
+  `/run/lume-btd.pid`, `/run/lume-netd.pid`, `/run/lume-card.pid`, `/run/lume-savesync.pid`, `/run/lume-persist.pid`,
+  `/run/lume-index.pid`, `/run/lume-selftest.pid`, e `/run/frontend.pid` (a sessão; o `lume-sleep` manda `SIGUSR1`
+  para esse pid no desligamento pelo botão). Quem lê é o próprio script do OpenRC, o `selftest` e o `lume-sleep`.
+
+## 17. Sem cliente hoje (a decidir pela sessão principal)
+
+Caminhos que o código ou a documentação declaram, mas em que um dos lados não existe no código (conferido
+por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
+
+1. **`/run/lume/card/trim`, `/run/lume/card/check-next-boot` e `/run/lume/card/status`:** o `card-event` atende os dois
+   pedidos e escreve o `status`, e o `lume-core` tem `cardreq::Verb::{Trim, CheckNextBoot}` e `status_path()`, mas nenhum
+   programa cria esses pedidos nem lê o `status`. O `lume-ui` grava o marcador `ROMS/system/card/check-next-boot` direto
+   (`request_at_boot`), sem passar pelo serviço. Candidatos a sair, ou a ganhar cliente na 2.1.
+2. **`/run/lume/sleep/status`:** a cópia publicada do estado do sono não é lida por nenhum componente; os leitores
+   usam o `sleep.status` privado (`usb-gadget`, PC). Pode sair da pasta que o `game` escreve, ou ser a base do
+   `state` do contrato.
+3. **`/run/lume/usb/console-host`:** só a resposta do comando `usb-gadget console-host on|off`; nenhum programa o chama
+   no código (nem o launcher, nem o `lume-run`, nem o PC): o caminho usado de verdade é `link-search`.
+4. **`/run/lume/usb/address`:** nunca é apagado ao parar o gadget (o `lume-ui` lê um endereço velho se o serviço
+   parar).
+5. **Tarefas `fsck`, `index`, `push`, `migrate` de `progress/`:** estão em `LONG_TASKS` (têm título e tela) e são lidas,
+   mas nenhum código as escreve (só `trim`, `card2`, `power`, `load` e `exit` têm escritor). O boot e o `fsck` do
+   initramfs não usam o arquivo (não há `/run` ainda).
+6. **`/run/lume/audio/output` e `output-wired` no GA36:** não existem sem fone Bluetooth (o `jack` sai na hora); os
+   leitores já tratam a falta (`speaker`), mas o contrato precisará dizer isso.
+7. **`/run/lume/logs/boot/boot-<n>.log` (na RAM):** `selftest-device` e o PC (`dev.py`, `push.py`) tentam este caminho
+   antes do cartão, mas nada o escreve; o `bootlog` grava só em `ROMS/logs/boot/`.
+8. **`/run/lume/ssh-wifi.wake`:** a FIFO existe para o laço do `ssh-wifi watch` acordar na hora, mas nenhum programa
+   escreve nela (o launcher só grava o `settings.toml`, que o laço relê a cada 5 s). O mesmo vale para
+   `usb/link.<if>.log` e `usb/umtprd.log` (logs sem leitor).
+9. **Caminhos montados à mão, fora de `paths::*` do `lume-core`:** `lume-ui/src/input.rs` (`INPUT_SOCK`, aceita
+   `LUME_INPUT_SOCK` pelo `main.rs`), `lume-ui/src/system.rs` (`OUTPUT_FILE`) e `lume-core/src/sleep.rs` (`dir()`, com
+   `LUME_SLEEP_DIR` próprio, não `LUME_RUN`); `lume-core/src/power.rs`, `link.rs`, `powerstate.rs` e os demais usam
+   `paths::service_dir`.
+
+## 18. Vizinhos de `/run/lume/` que não entram no escopo
+
+- **Porta de comandos do RetroArch**, UDP `127.0.0.1:55355` (`network_cmd_port`): `lume-run` (`QUIT`, `GET_STATUS`,
+  `SAVE_STATE`, `NETPLAY_CONNECT`), `lume-input` (`LUME_LEVEL`) e `lume-power` (`SHOW_MSG`) mandam; o RetroArch responde.
+  É um canal, mas é de rede e não tem caminho; fica para a 1.2 decidir se entra.
+- **`$XDG_RUNTIME_DIR` sem o `lume/`:** `/run/user/1000/retroarch-defaults.cfg`, `retroarch-launcher.cfg`,
+  `retroarch-reserve.cfg`, `retroarch-run.cfg` (o frontend `retroarch` escreve e o RetroArch lê, em cada jogo),
+  `/run/user/1000/mesa` (o cache de shaders do frontend de reserva) e `/run/user/1000/lume-port-glibc` (a marca de
+  `port-run` lida por `game-end`).
+- **`/run/lume-deqp/lib`:** os links da biblioteca do dEQP, do PC (`gpu_conformance.py`).
+- **Programas por linha de comando:** `btaudio volume <pct>` (chamado por `lume-input` e `lume-ui`), `lume-clock save`,
+  `usb-gadget console-host on|off`, `lume-power set|auto|reload|status`.
+
+---
+
+## Método (repetível)
+
+Levantamento de 2026-12-21, na worktree `li-1.1` (sem rodar nada no console). Os comandos, em ordem:
+
+1. **Caminhos literais em shell, C e patches:**
+   `rg -n -o '/run/(user/[^/"\x27 ]+/)?lume[A-Za-z0-9_./<>${}-]*' aports -g '!**/tests/**' -g '!*.md'`
+   e o mesmo em `lume -g '*.rs' -g '!**/target/**' -g '!**/tests/**'`, em `src`, `scripts`, `initramfs`,
+   `tests/device` e `build`.
+2. **Caminhos montados por variável (shell):**
+   `rg -n 'LUME_RUN|PW_RUN|SL_RUN|USB_RUN|CARD_DIR|NETD_DIR|BTD_DIR|CLOCK_REQ_DIR|AUDIO_DIR|OUTPUT_FILE|PROGRESS_DIR|LOGS_RAM|PORTHOME_RUN|RUN=' aports`,
+   e as variáveis de caminho de cada serviço lidas no cabeçalho do script (`LINK_AUTO`, `LINK_SEARCH`, `LUME_EXTRA_CFG`,
+   `LUME_ALSA_ROUTE`, `LUME_BENCH_PRELOAD_FILE`, `LUME_STATUS`, `POWERCTL_STATE`, `LUME_SLEEP_DIR`, `SLEEP_RUN`).
+3. **Caminhos montados por função (Rust):**
+   `rg -n 'service_dir\(|paths::run\(\)|input_sock\(|runtime\(\)|LUME_RUN|XDG_RUNTIME_DIR|LUME_INPUT_SOCK|LUME_SLEEP_DIR' lume --glob '*.rs'`;
+   depois cada módulo de `lume-core` que expõe um caminho (`paths.rs`, `signals.rs`, `reqdir.rs`, `fifo.rs`, `link.rs`,
+   `linkmatch.rs`, `power.rs`, `powerstate.rs`, `sleep.rs`, `clock.rs`, `cardreq.rs`, `bluetooth.rs`, `wifi.rs`,
+   `progress.rs`, `loading.rs`, `steptimes.rs`, `events.rs`, `input.rs`) e quem chama cada função
+   (`rg 'signals::|write_cable|take_notice|state_path|cmd_path|request_in|send_to'`).
+4. **Arquivos da pasta do usuário:**
+   `rg -n 'runtime[a-z_]*(\(\))?\s*\.join\(|self\.runtime|dirs\.runtime' lume --glob '*.rs'` e as constantes
+   `AUTO_FLAG`, `WANT_FLAG`, `CABLE_FILE`, `SEARCH_FLAG`, `NOTICE_FILE`, `NO_GAME_DIR`, `BOOT_MARKER`.
+5. **Patches dos cores e emuladores:** `rg -n 'link-want|link-cable|run/user|XDG_RUNTIME|LUME_STATE' aports/_lume_patches
+   aports/ppsspp-standalone` (os `aports/libretro-*-lume/` repetem os mesmos patches).
+6. **Todo `/run/` de `aports` fora de `/run/lume`:**
+   `rg -n -o '/run/[A-Za-z0-9_.-]+[A-Za-z0-9_./${}-]*' aports --glob '!**/*.patch' --glob '!**/APKBUILD'`, para os pids do
+   OpenRC e os vizinhos da seção 18.
+7. **Quem lê e quem escreve:** para cada caminho, `rg` do nome do arquivo (`powerctl\.state`, `power\.manual`, `link-want`,
+   `sleep\.status`, `console-host`, `card/trim`, `card2-status`, `progress/` ...) em `aports lume src scripts initramfs`,
+   excluindo `tests/` e `target/`, e leitura do código em volta de cada ocorrência.
+
+Fora das buscas, de propósito: `tests/` (os testes montam árvores falsas e repetem caminhos), `docs/` e `openspec/`
+(o levantamento é do código, não do que a documentação diz), e o `lume-link` dentro de `tests/e2e`.
+
+**Verificação à mão (a automática é a tarefa 2.1):** cada caminho achado pelos passos 1 a 6 está numa linha ou numa lista das
+seções 1 a 16 (os de `/run/lume/` e os de `/run/user/1000/lume/`; os pids do OpenRC e os arquivos da seção 18 estão nas
+seções 16 e 18); nenhum caminho das tabelas é inventado: os que o passo 7 não achou com leitor ou com escritor estão
+marcados "**ninguém no código**" e explicados na seção 17.
