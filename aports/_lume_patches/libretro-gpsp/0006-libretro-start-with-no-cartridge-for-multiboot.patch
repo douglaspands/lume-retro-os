@@ -1,0 +1,150 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 14:48:15 -0300
+Subject: [PATCH] libretro: a start with no cartridge, for multiboot
+
+Started with no content (RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME), the
+core runs a GBA with no cartridge: the ROM space reads as an empty slot
+and the real BIOS boots, finds no game and waits for a program over the
+link cable, as a GBA switched on with no cartridge does for a game's
+single-pak mode. The built-in BIOS has no multiboot, so this start needs
+gba_bios.bin and fails with a message without it. The log tells it in a
+[gpSP] link: line (lume-link, Lume Retro OS).
+---
+ gba_memory.c        | 18 ++++++++++++++++++
+ gba_memory.h        |  1 +
+ libretro/libretro.c | 32 +++++++++++++++++++++++++++-----
+ 3 files changed, 46 insertions(+), 5 deletions(-)
+
+diff --git a/gba_memory.c b/gba_memory.c
+index d6b9dab..bd8f3d5 100644
+--- a/gba_memory.c
++++ b/gba_memory.c
+@@ -2580,6 +2580,24 @@ u32 load_gamepak(const struct retro_game_info* info, const char *name,
+    return 0;
+ }
+ 
++// No cartridge (Lume Retro OS): the ROM space reads as an empty slot, so the
++// BIOS finds no game and waits for a multiboot program over the cable.
++u32 load_gamepak_none(int force_serial)
++{
++   map_null(read, 0x8000000, 0xD000000);
++   gamepak_size = 0;
++
++   idle_loop_target_pc = 0xFFFFFFFF;
++   translation_gate_targets = 0;
++   flash_device_id = FLASH_DEVICE_MACRONIX_64KB;
++   flash_bank_cnt = FLASH_SIZE_64KB;
++   rtc_enabled = false;
++   rumble_enabled = false;
++   backup_type_reset = BACKUP_UNKN;
++   serial_mode = force_serial;
++   return 0;
++}
++
+ s32 load_bios(char *name)
+ {
+   RFILE *fd = filestream_open(name, RETRO_VFS_FILE_ACCESS_READ,
+diff --git a/gba_memory.h b/gba_memory.h
+index c97e77f..c137fd2 100644
+--- a/gba_memory.h
++++ b/gba_memory.h
+@@ -247,6 +247,7 @@ cpu_alert_type dma_transfer(unsigned dma_chan, int *cycles);
+ u8 *memory_region(u32 address, u32 *memory_limit);
+ u32 load_gamepak(const struct retro_game_info* info, const char *name,
+                  int force_rtc, int force_rumble, int force_serial);
++u32 load_gamepak_none(int force_serial);
+ s32 load_bios(char *name);
+ void init_memory(void);
+ void init_gamepak_buffer(void);
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index 530f94f..3df0e52 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -90,6 +90,7 @@ struct retro_perf_callback perf_cb;
+ 
+ int dynarec_enable;
+ boot_mode selected_boot_mode = boot_game;
++static bool no_cartridge = false;   // Started with no content (Lume Retro OS)
+ int sprite_limit = 1;
+ 
+ static int rtc_mode = FEAT_AUTODETECT;
+@@ -776,6 +777,13 @@ void retro_set_environment(retro_environment_t cb)
+       filestream_vfs_init(&vfs_iface_info);
+ 
+    libretro_set_core_options(environ_cb);
++
++   // Started with no content: a GBA with no cartridge, which boots the BIOS
++   // and waits for a program over the link cable (multiboot).
++   {
++      bool no_game = true;
++      environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
++   }
+ }
+ 
+ void retro_set_video_refresh(retro_video_refresh_t cb)
+@@ -919,6 +927,8 @@ static void check_variables(bool started_from_load)
+         else if (!strcmp(var.value, "bios"))
+            selected_boot_mode = boot_bios;
+      }
++     if (no_cartridge)
++        selected_boot_mode = boot_bios;   // Only the BIOS runs with no cartridge
+ 
+      var.key                = "gpsp_rtc";
+      var.value              = 0;
+@@ -1115,8 +1125,7 @@ static void set_memory_descriptors(void)
+ 
+ bool retro_load_game(const struct retro_game_info* info)
+ {
+-   if (!info)
+-      return false;
++   no_cartridge = !info || !info->path || !*info->path;
+ 
+    check_variables(true);
+    set_input_descriptors();
+@@ -1128,7 +1137,10 @@ bool retro_load_game(const struct retro_game_info* info)
+    if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt))
+       info_msg("RGB565 is not supported.");
+ 
+-   extract_directory(main_path, info->path, sizeof(main_path));
++   if (no_cartridge)
++      main_path[0] = '\0';
++   else
++      extract_directory(main_path, info->path, sizeof(main_path));
+ 
+    if (environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir) && dir)
+       strcpy(filename_bios, dir);
+@@ -1136,7 +1148,7 @@ bool retro_load_game(const struct retro_game_info* info)
+       strcpy(filename_bios, main_path);
+ 
+    bool bios_loaded = false;
+-   if (selected_bios == auto_detect || selected_bios == official_bios)
++   if (selected_bios == auto_detect || selected_bios == official_bios || no_cartridge)
+    {
+      bios_loaded = true;
+      strcat(filename_bios, "/gba_bios.bin");
+@@ -1156,13 +1168,23 @@ bool retro_load_game(const struct retro_game_info* info)
+      }
+    }
+ 
++   if (!bios_loaded && no_cartridge) {
++     /* The built-in BIOS has no multiboot: no cartridge needs the real one. */
++     error_msg("A start with no cartridge needs the GBA BIOS (gba_bios.bin).");
++     return false;
++   }
++
+    if (!bios_loaded) {
+      /* Load the built-in BIOS */
+      memcpy(bios_rom, open_gba_bios_rom, sizeof(bios_rom));
+    }
+ 
+    memset(gamepak_backup, 0xff, sizeof(gamepak_backup));
+-   if (load_gamepak(info, info->path, rtc_mode, rumble_mode, serial_setting) != 0)
++   if (no_cartridge) {
++      load_gamepak_none(serial_setting);
++      link_log_msg("link: no cartridge, the BIOS waits for a program over the cable");
++   }
++   else if (load_gamepak(info, info->path, rtc_mode, rumble_mode, serial_setting) != 0)
+    {
+       error_msg("Could not load the game file.");
+       return false;

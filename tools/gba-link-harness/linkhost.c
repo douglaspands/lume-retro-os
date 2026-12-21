@@ -6,7 +6,9 @@
  *
  * script lines: "<frame> <button> <frames held>" (button: a b start select up
  * down left right l r) or "<frame> shot" (PNG of that frame in outdir).
- * LINKHOST_FAST=1 runs without the 60 Hz pacing.
+ * LINKHOST_FAST=1 runs without the 60 Hz pacing. <rom> "none" starts the core
+ * with no content (a GBA with no cartridge, for multiboot); <port> 0 runs one
+ * GBA alone, with no session.
  *
  * Console-like conditions (all optional, in microseconds):
  * LINKHOST_LAT_US   one-way network delay: a packet is delivered that long
@@ -262,17 +264,22 @@ int main(int argc, char **argv) {
   ((void (*)(retro_input_poll_t))retro_set_input_poll_p)(input_poll);
   ((void (*)(retro_input_state_t))retro_set_input_state_p)(input_state);
   ((void (*)(void))retro_init_p)();
+  /* "none": no content, a GBA with no cartridge (multiboot from the other). */
   struct retro_game_info gi = { .path = argv[2] };
-  if (!((bool (*)(const struct retro_game_info *))retro_load_game_p)(&gi)) {
+  if (!((bool (*)(const struct retro_game_info *))retro_load_game_p)(
+          strcmp(argv[2], "none") ? &gi : NULL)) {
     fprintf(stderr, "linkhost: load failed\n"); return 1;
   }
   if (!np) { fprintf(stderr, "linkhost: the core has no netpacket interface\n"); return 1; }
 
-  connect_tcp(atoi(argv[4]));
-  peer_id = role_host ? 1 : 0;
-  np->start(role_host ? 0 : 1, np_send, np_poll);
-  if (role_host && np->connected && !np->connected(1)) {
-    fprintf(stderr, "linkhost: the core refused the client\n"); return 1;
+  /* Port 0: one GBA alone, no session (to see what a game does by itself). */
+  if (atoi(argv[4])) {
+    connect_tcp(atoi(argv[4]));
+    peer_id = role_host ? 1 : 0;
+    np->start(role_host ? 0 : 1, np_send, np_poll);
+    if (role_host && np->connected && !np->connected(1)) {
+      fprintf(stderr, "linkhost: the core refused the client\n"); return 1;
+    }
   }
 
   lat_us = getenv("LINKHOST_LAT_US") ? atol(getenv("LINKHOST_LAT_US")) : 0;

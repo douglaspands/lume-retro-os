@@ -29,6 +29,9 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/gpsp/archive/$_com
 	0001-serial-link-cable-multiplayer-mode-over-netpacket.patch
 	0002-serial-link-want-file-for-the-system.patch
 	0003-serial-link-child-alive-by-time.patch
+	0004-serial-link-child-word-at-its-own-slot.patch
+	0005-serial-link-cable-normal-mode-over-netpacket.patch
+	0006-libretro-start-with-no-cartridge-for-multiboot.patch
 	"
 builddir="$srcdir/gpsp-$_commit"
 options="!check" # No tests
@@ -127,4 +130,7 @@ sha512sums="
 3820939b80e69e2c1c24e2907cc2f195fbd7fbab23f6705760b28c0bdfb891ecfb8e33e6cb00d6bd25b4318321103e36504b36fed6636c0f966d554384600d7c  0001-serial-link-cable-multiplayer-mode-over-netpacket.patch
 85067ca96686e66b46e76fad1745d3bdd0307e10d02dc710c84d7d8e2cde0371e040ec71d0877859a92a95456669150bf3ef5b48fda951d751d3d284c9f48e1f  0002-serial-link-want-file-for-the-system.patch
 399a3bd4ef729fbe164b0c90108441b7e73143d0dbae45c9bf98d83068ff21a345918acbea7953050a7ce641f39e9c97563e8838253e5f3dc2f1cd1880be87f9  0003-serial-link-child-alive-by-time.patch
+7ce6ead7552eeaadc82724e0889abd7ea9e003eb93a1ffe38ef8a94d71d301afa494792eb1b27dd5906052374323b5d4919b80542351d9e3a4637085f374840f  0004-serial-link-child-word-at-its-own-slot.patch
+232b4e61c2f41acc7abd54837fe195c7798beed97540e1bc454a42914c52a1a82fb52c0ed01de9b640f3cebe1e1504f4328dc0c5c7149f938b1d261c600fa850  0005-serial-link-cable-normal-mode-over-netpacket.patch
+b4b737c758289d1f511001be1a29e523892a7d774c18f8340a2d0dc4f9c480f650f7df78cb59ee591bd9237c4ff3b36214935d2295b0c549217515195ce9ae1a  0006-libretro-start-with-no-cartridge-for-multiboot.patch
 "
