@@ -222,7 +222,7 @@ impl Request {
         if self.argv.iter().chain([&self.path, &self.states]).chain(self.runner.env.values()).chain(&self.link).any(|v| v.contains('\n')) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "line break in a path or a runner variable"));
         }
-        lume_core::atomic::write(&runtime.join("launch"), text.as_bytes())
+        lume_core::rundir::write_launch(runtime, &text)
     }
 }
 

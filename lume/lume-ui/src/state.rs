@@ -45,14 +45,14 @@ impl State {
     }
 
     pub fn load(runtime: &Path) -> Option<State> {
-        std::fs::read_to_string(runtime.join("state")).ok().map(|t| State::parse(&t))
+        lume_core::rundir::read_ui_state(runtime).map(|t| State::parse(&t))
     }
 
     pub fn save(&self, runtime: &Path) -> std::io::Result<()> {
         if [&self.game_path, &self.filter].iter().any(|v| v.contains('\n')) {
             return Ok(());
         }
-        lume_core::atomic::write(&runtime.join("state"), self.to_text().as_bytes())
+        lume_core::rundir::write_ui_state(runtime, &self.to_text())
     }
 }
 

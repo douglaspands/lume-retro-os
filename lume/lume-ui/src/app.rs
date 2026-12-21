@@ -947,7 +947,7 @@ impl<S: SystemAdapter> App<S> {
             wifi: wifi_panel::WifiUi::new(std::sync::Arc::new(lume_core::wifi::Client::default())),
             link: None,
             link_cmd: lume_core::link::cmd_path(),
-            usb_address_file: lume_core::paths::service_dir("usb").join("address"),
+            usb_address_file: lume_core::usb::address_path(),
             info_dir: lume_core::paths::info_dir(),
             link_sheet: None,
             link_flow: None,
@@ -1678,11 +1678,8 @@ impl<S: SystemAdapter> App<S> {
         };
         // only root reads the raw partition: the service says how much it can grow
         self.plan_asked = None;
-        if c.spare.is_some() {
-            let _ = std::fs::remove_file(self.card_run.join(lume_core::cardreq::PLAN_ANSWER));
-            if std::fs::write(self.card_run.join(lume_core::cardreq::PLAN_REQUEST), b"").is_ok() {
-                self.plan_asked = Some(Instant::now());
-            }
+        if c.spare.is_some() && lume_core::cardreq::ask_plan(&self.card_run).is_ok() {
+            self.plan_asked = Some(Instant::now());
         }
         self.card_info = Some(c);
     }
@@ -1691,11 +1688,10 @@ impl<S: SystemAdapter> App<S> {
     /// run goes from the panel at once; the long-task screen (task `card2`) covers the launcher
     /// while the service works, and the panel reads the new result when it ends.
     fn request_card2(&mut self) {
-        let _ = std::fs::remove_file(self.card_run.join(lume_core::cardreq::CARD2_STATUS));
         if let Some(ci) = &mut self.card_info {
             ci.card2_done = None;
         }
-        if let Err(e) = std::fs::create_dir_all(&self.card_run).and_then(|_| std::fs::write(self.card_run.join(lume_core::cardreq::CARD2_REQUEST), b"")) {
+        if let Err(e) = lume_core::cardreq::ask_card2(&self.card_run) {
             lume_core::log::line("lume-ui", &format!("build-card2 request not written: {e}"));
             self.toast_key("card2_f_other");
         }
@@ -1717,21 +1713,20 @@ impl<S: SystemAdapter> App<S> {
 
     /// The end of this boot's run on card 2 (`card2-status` of the service; `running` is none).
     fn read_card2_done(&self) -> Option<lume_core::cardreq::Status> {
-        let t = std::fs::read_to_string(self.card_run.join(lume_core::cardreq::CARD2_STATUS)).ok()?;
-        lume_core::cardreq::Status::parse(&t).filter(|s| *s != lume_core::cardreq::Status::Running)
+        lume_core::cardreq::read_card2_status(&self.card_run).filter(|s| *s != lume_core::cardreq::Status::Running)
     }
 
     /// The service's answer to the question of `read_card`: true when the panel changes. Without
     /// one in `PLAN_WAIT` the panel only shows the way through the PC.
     fn plan_poll(&mut self, now: Instant) -> bool {
         let Some(asked) = self.plan_asked else { return false };
-        let answer = std::fs::read_to_string(self.card_run.join(lume_core::cardreq::PLAN_ANSWER)).ok();
+        let answer = lume_core::cardreq::read_plan(&self.card_run);
         if answer.is_none() && now.duration_since(asked) < PLAN_WAIT {
             return false;
         }
         self.plan_asked = None;
         if let Some(ci) = &mut self.card_info {
-            ci.growth = Some(answer.map_or(lume_core::cardreq::Growth::None, |t| lume_core::cardreq::Growth::parse(&t)));
+            ci.growth = Some(answer.unwrap_or(lume_core::cardreq::Growth::None));
         }
         true
     }
@@ -2857,8 +2852,7 @@ impl<S: SystemAdapter> App<S> {
     /// The console's address on the USB cable (lume-link 4.2), as usb-gadget computed it from the
     /// serial number; None before the USB service started (or without a USB controller).
     pub fn usb_address(&self) -> Option<String> {
-        let t = std::fs::read_to_string(&self.usb_address_file).ok()?;
-        t.trim().parse::<std::net::Ipv4Addr>().ok().map(|a| a.to_string())
+        lume_core::usb::read_address(&self.usb_address_file).map(|a| a.to_string())
     }
 
     /// Games > "Full menu" (8.4): turning the full RetroArch menu on asks the vertical

@@ -13,10 +13,10 @@ use super::{ask_host, Join};
 
 // ---- task 5.5: the automatic link of the direct cable ----
 
-/// The flag of a game open that links by itself, in lume-run's runtime folder (in RAM): the
-/// game's pid and an end of line. `usb-gadget` on the R36S probes the cable for another console
-/// only while it exists and that process lives (docs/LUME-LINK.md, "Ligação automática").
-pub use lume_core::signals::AUTO_FLAG;
+// The flag of a game open that links by itself, in lume-run's runtime folder (in RAM), is
+// lume_core::signals::AUTO_FLAG: the game's pid and an end of line. `usb-gadget` on the R36S
+// probes the cable for another console only while it exists and that process lives
+// (docs/LUME-LINK.md, "Ligação automática").
 
 /// The ways of linking a running game can take without the launcher: RetroArch's netplay over
 /// packets (`netpacket`, 5.5) and, since 8.3, the core's own cable set in the running game
@@ -245,24 +245,24 @@ impl Watch {
 
 // ---- task 5.7: the rules of the first cable test ----
 
-/// The file a core writes while the game waits for a link (the gpsp patch of lume-link 5.7): the
-/// core's pid and an end of line, in lume-run's runtime folder (`$XDG_RUNTIME_DIR/lume`), written
-/// when the game switches the serial port to multiplayer mode and removed when it leaves it or
-/// the core unloads. An older core never writes it: its game is never probed for.
-pub use lume_core::signals::WANT_FLAG;
+// The file a core writes while the game waits for a link (the gpsp patch of lume-link 5.7) is
+// lume_core::signals::WANT_FLAG: the core's pid and an end of line, in lume-run's runtime folder
+// (`$XDG_RUNTIME_DIR/lume`), written when the game switches the serial port to multiplayer mode
+// and removed when it leaves it or the core unloads. An older core never writes it: its game is
+// never probed for.
 
-/// How long [`AUTO_FLAG`] stays after the core took [`WANT_FLAG`] away: a game that leaves the
+/// How long `AUTO_FLAG` stays after the core took `WANT_FLAG` away: a game that leaves the
 /// multiplayer mode for a moment (between two screens of its link menu) keeps the probes going.
 pub const WANT_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// The core says the game waits for a link: [`WANT_FLAG`] holds the pid of a living process (a
+/// The core says the game waits for a link: `WANT_FLAG` holds the pid of a living process (a
 /// file a crashed core left does not count).
 pub fn link_wanted(runtime: &Path) -> bool {
-    lume_core::signals::read_pid_flag(&runtime.join(WANT_FLAG))
+    lume_core::signals::link_wanted(runtime)
 }
 
-/// [`AUTO_FLAG`] of a game that links by itself (5.7): there only while the game waits for a
-/// link (its core's [`WANT_FLAG`], [`WANT_GRACE`] after it goes) or an automatic match this
+/// `AUTO_FLAG` of a game that links by itself (5.7): there only while the game waits for a
+/// link (its core's `WANT_FLAG`, [`WANT_GRACE`] after it goes) or an automatic match this
 /// console hosts goes on (taking the flag away then would end the link under the match).
 #[derive(Debug)]
 pub struct AutoFlag {
@@ -325,7 +325,7 @@ mod tests {
     use super::*;
     use crate::linkrun::testutil::{auto_state, catalog, state, tmp};
     use lume_core::linkmatch::MatchInput;
-    use lume_core::signals::{cable_line, CABLE_FILE};
+    use lume_core::signals::{cable_line, CABLE_FILE, WANT_FLAG};
 
     // ---- 5.5 ----
 

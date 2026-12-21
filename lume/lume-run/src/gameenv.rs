@@ -164,7 +164,7 @@ pub fn for_game(runner: &[(String, String)]) -> Vec<Var> {
         .unwrap_or_else(|_| "/usr/share/vulkan/implicit_layer.d:/etc/vulkan/implicit_layer.d".to_string());
     let layers: Vec<PathBuf> = layers.split(':').filter(|s| !s.is_empty()).map(PathBuf::from).collect();
     let card = env_path("LUME_VK_CARD_LAYER_DIR", CARD_LAYER_DIR);
-    with_capture(env, &capture(&lume_core::paths::service_dir("gpu-capture"), &layers, &card))
+    with_capture(env, &capture(&lume_core::paths::GPU_CAPTURE.path(), &layers, &card))
 }
 
 /// Sets one variable of a built environment (lume-gpu 4.20: the games' shader cache folder).

@@ -578,7 +578,7 @@ pub(crate) fn running(pid: u32) -> bool {
 
 /// `$LUME_RUN/link/state` (default `/run/lume/link/state`).
 pub fn state_path() -> PathBuf {
-    crate::paths::service_dir("link").join("state")
+    crate::paths::LINK_STATE.path()
 }
 
 // ---- the requests of the launcher (D15) ----
@@ -675,7 +675,7 @@ impl Request {
 
 /// `$LUME_RUN/link/cmd` (default `/run/lume/link/cmd`).
 pub fn cmd_path() -> PathBuf {
-    crate::paths::service_dir("link").join("cmd")
+    crate::paths::LINK_CMD.path()
 }
 
 /// Writes the request to the FIFO at `path` without blocking and without creating it. An error

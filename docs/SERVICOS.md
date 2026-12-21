@@ -42,9 +42,9 @@ lá cada canal está **como é hoje**. As tabelas dizem o que existe, não o que
 | 11 | Progresso das telas de carregamento | `/run/lume/progress/` | 1 |
 | 12 | Logs e diagnóstico (`lume-logd`, `logs.sh`) | `/run/lume/logs/`, `hwsummary`, `bootlog` | 9 |
 | 13 | Pasta de execução do launcher e do `lume-run` | `/run/user/1000/lume/` | 8 |
-| 14 | Saves e home dos ports | `/run/lume/*.dirty`, `/run/user/1000/lume/porthome.*` | 9 |
-| 15 | Ferramentas do PC e autoteste | `/run/lume/{retroarch-extra.cfg,bench,tuning,...}` | 11 |
-| | **Total** | | **106** |
+| 14 | Saves e home dos ports | `/run/lume/*.dirty`, `/run/user/1000/lume/porthome.*` | 10 |
+| 15 | Ferramentas do PC e autoteste | `/run/lume/{retroarch-extra.cfg,bench,tuning,...}` | 13 |
+| | **Total** | | **109** |
 
 A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
 `reply.<id>` ou `udhcpd.*`). As seções 16 a 20 ficam fora da conta: o que parece canal e não é, o que não
@@ -76,7 +76,7 @@ Serviço em shell `/usr/libexec/lume/lume-sleep run` (OpenRC, root, depois do fr
 `inotifyd` na pasta de pedidos. Formato congelado em `lume-core` `sleep.rs` e espelhado em
 `aports/lume-input/input.c`; ver [`LAUNCHER.md`](LAUNCHER.md#suspender-e-desligar-pelo-botão-de-energia).
 Variáveis: `LUME_SLEEP_DIR` (a pasta), `SL_RUN` (os arquivos privados). O `lume-core` lê a pasta por
-`sleep::dir()` (não por `paths::service_dir`).
+`paths::sleep_dir()` (`LUME_SLEEP_DIR`, senão `paths::SLEEP` sob o `LUME_RUN`; tarefa 2.1).
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
@@ -105,8 +105,8 @@ Variável: `LUME_INPUT_SOCK` (Rust) / `LUME_INPUT_SOCKET` (C: `persona.c`, `gptk
 
 ## 4. Áudio: `jack` e `btaudio`
 
-Serviços em shell do pacote `lume-audio`. Sem cliente Rust próprio: `lume-ui` lê `output` com um
-caminho fixo (`system.rs` `OUTPUT_FILE`). Variáveis: `OUTPUT_FILE` (`jack`), `AUDIO_DIR` (`btaudio`),
+Serviços em shell do pacote `lume-audio`. Cliente Rust: `lume-core` `audio.rs` (desde a tarefa 2.1; arquivo
+ausente ou palavra desconhecida = `speaker`), usado pelo `lume-ui` (`system.rs`). Variáveis: `OUTPUT_FILE` (`jack`), `AUDIO_DIR` (`btaudio`),
 `LUME_INPUT_AUDIO_OUTPUT` (`lume-input`). No GA36 o `jack` sai na hora (a chave é mecânica) e
 `output` só existe se um fone Bluetooth ligar.
 
@@ -135,7 +135,7 @@ Rust (`lume/lume-link`), iniciado e parado pelo `usb-gadget` (nada no boot). For
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/usb/address` | arquivo | `usb-gadget` (`cmd_start`) | `lume-ui` (item USB das Configurações, `usb_address()`) | `10.55.8.213` (o `.1` do /30 do console) | não tem | depois do primeiro start do gadget; **nunca apagado** ao parar |
+| `/run/lume/usb/address` | arquivo | `usb-gadget` (`cmd_start`) | `lume-ui` (item USB das Configurações, `usb_address()`, pelo `lume-core` `usb.rs`) | `10.55.8.213` (o `.1` do /30 do console) | não tem | depois do primeiro start do gadget; **nunca apagado** ao parar |
 | `/run/lume/usb/console-host` | arquivo | `usb-gadget` (`ch_status`) | `usb-gadget console-host on\|off` (a resposta do próprio comando); nenhum programa Rust | `waiting`, `on usb0 10.55.8.213 10.55.8.214`, `off <motivo>`, `refused <motivo>` | não tem | de um `console-host on` em diante (apagado antes de cada pedido) |
 | `/run/lume/usb/host.<if>` | arquivo | `usb-gadget` (`host_add`) | `usb-gadget` (`host_remove`, `ch_tick`: o outro console saiu?) | `10.55.8.214 10.55.8.213` = `<este console> <o outro>` | não tem | enquanto o outro console está na interface `<if>` (papel host) |
 | `/run/lume/usb/link.<if>.pid` | arquivo | `usb-gadget` (`link_start`) | `usb-gadget` (`link_stop`) | `3412` | não tem | enquanto o `lume-link` da interface roda |
@@ -272,14 +272,16 @@ em `ROMS/logs/`. Pasta `1775` do grupo `game`; `events.pending` é `0666` (compa
 ## 13. Pasta de execução do launcher e do `lume-run`: `/run/user/1000/lume/`
 
 O `lume-ui` e o `lume-run` dividem esta pasta (`paths::runtime()`, `$XDG_RUNTIME_DIR/lume`, `/tmp/lume`
-sem a variável). O `lume-logd` e o PC a leem. Os sinais da seção 6 também moram aqui.
+sem a variável). O `lume-logd` e o PC a leem. Os sinais da seção 6 também moram aqui. Cliente Rust (tarefa 2.1):
+`lume-core` `rundir.rs` (`launch`, `state`, `status`, `hud` e os caminhos de `link-core-options.opt`, `single-pak/`,
+`state-info`, `state-slot`, `mesa/`, `mesa-ui/`), `loading.rs` (`loading-game`, `loading-cover`) e `steptimes.rs`.
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
 | `/run/user/1000/lume/launch` | arquivo (`atomic::write`) | `lume-ui` (`launch.rs`, antes de sair com 64 ou 65) | `lume-run` (`launch.rs`: lê e apaga) | `key=value` por linha: `kind=game`, `system=snes`, `runner=retroarch`, `core=snes9x`, `quit=retroarch-cmd`, `timeout=3`, `link=member 10.55.8.214:55435 pads`, `arg=-L` ... | não tem | da saída da interface até o `lume-run` ler |
 | `/run/user/1000/lume/state` | arquivo (`atomic::write`) | `lume-ui` (`state.rs`, ao sair e em `app.rs`), `selftest` | `lume-ui` (volta ao mesmo lugar), PC (`dev_game.py`), `selftest` | `screen=grid`, `dock=sys:nes`, `list=sys:nes`, `game_system=nes`, `game_path=...`, `filter=`, `settings=0` | não tem | da primeira saída do launcher até o reboot |
 | `/run/user/1000/lume/status` | arquivo (`fs::write`, sem rename) | `lume-run` (`status()`) | `lume-logd` (`LUME_STATUS`, o estado do frontend), PC (`dev_game.py`, `scripts/dev/exit-timeline.sh`) | `ui`, `game:retroarch`, `off` | não tem | enquanto o `lume-run` roda |
-| `/run/user/1000/lume/hud` | arquivo | `lume-run` (`save_shown`) | `lume-run` (`load_shown`, de jogo a jogo) | `1` ou `0` (a barra de estado) | não tem | depois do primeiro Fn+barra; entre jogos |
+| `/run/user/1000/lume/hud` | arquivo | `lume-run` (`rundir::set_hud_shown`) | `lume-run` (`rundir::hud_shown`, de jogo a jogo) | `1` ou `0` (a barra de estado) | não tem | depois do primeiro Fn+barra; entre jogos |
 | `/run/user/1000/lume/loading-game` | arquivo (rename) | `lume-ui` (`GameInfo::save`, ao abrir um jogo) | `lume-menu` (`holder.rs`, `GameInfo::load`) | `name=<jogo>` e `system=<id>` (o nome do jogo só vive aqui, em RAM, e nenhum log o copia) | não tem | do abrir do jogo até o próximo |
 | `/run/user/1000/lume/loading-cover` | arquivo (rename) | `lume-ui` (`GameInfo::save`) | `lume-menu` (`GameInfo::load`) | binário: `LUMECOV1` e quatro `u16` (`w`, `h`, `content`) e os pixels RGB565 | magia `LUMECOV1` (versão 1 implícita) | idem; removido quando o jogo não tem capa |
 | `/run/user/1000/lume/boot-steps-learned` | arquivo (marcador) | `lume-core` `steptimes.rs` (`learn_boot`) | `lume-core` (uma tentativa por boot) | vazio; só a existência vale | não tem | depois do aprendizado do boot |
@@ -304,6 +306,7 @@ do `lib.sh`. `port-home` e `port-sync` rodam como o usuário `game` e põem o es
 | `/run/user/1000/lume/porthome.dirty` | arquivo vazio | `port-home-event` | `port-home` (descarga com espera de 2 s) | vazio | não tem | do evento até a descarga |
 | `/run/user/1000/lume/porthome.{big,big-card,other}` | arquivos | `port-home` (`warn_once`: avisa só quando o número muda) | `port-home` | `2` (a contagem) | não tem | enquanto o aviso valha |
 | `/run/user/1000/lume/portsync.pid`, `watch.portsync`, `watch.porthome` | arquivo e FIFOs | `port-sync` (`portsync.pid`), `watch_tree` | idem | `3802`; uma linha | não tem | enquanto o port roda (o `port-sync` fica no cgroup do jogo) |
+| `/run/user/1000/lume/rescan.porthome`, `rescan.portsync` | arquivos vazios | `note_new_dir` (de `lib.sh`), chamado por `port-home-event` e `port-sync-event` | `watch_tree` | vazio | não tem | até a próxima volta do vigia |
 
 ## 15. Ferramentas do PC e autoteste
 
@@ -320,6 +323,8 @@ Arquivos em `/run/lume/` que o PC (`lume dev`, `lume bench`, `lume tuning`, `lum
 | `/run/lume/gpu-precompile/` | pasta | PC (`gpu_precompile.py`) | PC | estado da pré-compilação de shaders | não tem | durante o comando |
 | `/run/lume/tuning/` | pasta | PC (`tuning.py`, `SAVE_DIR`) | PC | arquivos de ajuste por jogo (saves temporários do A/B) | não tem | durante o comando |
 | `/run/lume/evrec/current.evrec` | arquivo | `lume-evrec record` (programa em `aports/lume-input/evrec.c`, chamado pelo PC) | PC (`dev.py --stop` baixa a gravação) | `# lume-evrec 1 ga36` e eventos | linha `# lume-evrec 1` | durante a gravação |
+| `/run/lume/evrec/record.pid` | arquivo | PC (`dev.py`, o script remoto do `record`: `echo $! >`) | PC (`dev.py`: "já grava?" e o `--stop`, que o apaga) | `3612` (o pid do `lume-evrec record`) | não tem | durante a gravação |
+| `/run/lume/evrec/play.evrec` | arquivo | PC (`dev.py play`, envia a gravação por ssh) | `lume-evrec play` | o mesmo formato de `current.evrec` | linha `# lume-evrec 1` | da reprodução até o PC apagar |
 | `/run/lume/testdata/` (`fail-service`) | pasta montada e marcador | `lume-selftest` (OpenRC) | `lume-selftest` | o conteúdo do pen drive de teste; `fail-service` pede uma falha de serviço | não tem | só no autoteste |
 | `/run/lume/{core-<core>.log,state.log,logs-game.log,load.log,keys.log}` | arquivos | `selftest` (a saída do RetroArch de cada passo) | `selftest` | texto livre | não tem | só no autoteste |
 | `/run/lume/cgroup.err` | arquivo | `session` (a mensagem do `lume_cgroup`) | `session` | texto livre | não tem | só no boot em que o cgroup v2 falha |
@@ -369,7 +374,9 @@ por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
 9. **Caminhos montados à mão, fora de `paths::*` do `lume-core`:** `lume-ui/src/input.rs` (`INPUT_SOCK`, aceita
    `LUME_INPUT_SOCK` pelo `main.rs`), `lume-ui/src/system.rs` (`OUTPUT_FILE`) e `lume-core/src/sleep.rs` (`dir()`, com
    `LUME_SLEEP_DIR` próprio, não `LUME_RUN`); `lume-core/src/power.rs`, `link.rs`, `powerstate.rs` e os demais usam
-   `paths::service_dir`.
+   `paths::service_dir`. **Feito na tarefa 2.1:** todo canal que o Rust nomeia é uma constante `paths::Channel`
+   (`paths::CHANNELS`), `paths::input_sock()` e `paths::sleep_dir()` partem delas, e o teste do inventário pega um
+   programa que monte um caminho à mão.
 
 ## 18. Vizinhos de `/run/lume/` que não entram no escopo
 
@@ -384,6 +391,20 @@ por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
 - **`/run/lume-deqp/lib`:** os links da biblioteca do dEQP, do PC (`gpu_conformance.py`).
 - **Programas por linha de comando:** `btaudio volume <pct>` (chamado por `lume-input` e `lume-ui`), `lume-clock save`,
   `usb-gadget console-host on|off`, `lume-power set|auto|reload|status`.
+
+### 18.1 Canal de rede: a porta de comandos do RetroArch (exceção documentada)
+
+Decisão da seção 20, item 10 (tarefa 2.1): é o protocolo do próprio RetroArch, um datagrama UDP por comando para
+`127.0.0.1:55355` (`network_cmd_port`; o patch 0009 do RetroArch só escuta no `127.0.0.1`), sem caminho e sem versão
+nossa. Fica **fora do contrato de arquivos** (seção 19) e o `lume-ctl` não o usa. Só existe enquanto o RetroArch roda com
+`network_cmd_enable` (o `retroarch-lume.cfg` o liga). Quem manda cada comando:
+
+| Quem manda | Comandos | Resposta |
+|---|---|---|
+| `lume-run` (`actions.rs`, `slots.rs`, `loading.rs`, `linkrun/netplay.rs`, `main.rs`) | `QUIT`, `GET_STATUS`, `PAUSE_TOGGLE`, `STATE_SLOT_PLUS`, `STATE_SLOT_MINUS`, `NETPLAY_HOST_TOGGLE`, `NETPLAY_CONNECT <ip> <porta>` (patch 0024) e os comandos `retroarch-cmd` das ações do runner (`runners.d/retroarch.toml`: `SAVE_STATE`, `LOAD_STATE`...) | `GET_STATUS` responde `GET_STATUS PLAYING ...`, `PAUSED ...` ou `CONTENTLESS`; `NETPLAY_CONNECT` responde (patch 0024); os demais não respondem |
+| `lume-input` (`input.c`) | `LUME_LEVEL <left\|right> <pct> <cor> [<zona> <risco>]` (patch 0011: o RetroArch desenha a linha de nível) | não tem |
+| `lume-power` (`pw_show_msg`) | `SHOW_MSG <texto>` | não tem |
+| `lume-logd` (`logd.c` e o script `logd`), `selftest` | `GET_STATUS` (o estado do frontend nos logs, o autoteste) | como acima |
 
 ## 19. Contrato dos canais (congelado na tarefa 1.2)
 
@@ -545,7 +566,27 @@ Levantamento de 2026-12-21, na worktree `li-1.1` (sem rodar nada no console). Os
 Fora das buscas, de propósito: `tests/` (os testes montam árvores falsas e repetem caminhos), `docs/` e `openspec/`
 (o levantamento é do código, não do que a documentação diz), e o `lume-link` dentro de `tests/e2e`.
 
-**Verificação à mão (a automática é a tarefa 2.1):** cada caminho achado pelos passos 1 a 6 está numa linha ou numa lista das
-seções 1 a 16 (os de `/run/lume/` e os de `/run/user/1000/lume/`; os pids do OpenRC e os arquivos da seção 18 estão nas
-seções 16 e 18); nenhum caminho das tabelas é inventado: os que o passo 7 não achou com leitor ou com escritor estão
-marcados "**ninguém no código**" e explicados na seção 17.
+**Verificação automática (tarefa 2.1):** `tests/unit/test_service_inventory.py` faz os passos acima a cada execução da
+suíte e falha, dizendo o caminho e onde ele está, quando:
+
+1. o código nomeia um caminho de `/run/lume/` ou de `/run/user/<uid>/lume/` que não está numa linha (primeira coluna das
+   tabelas, com os nomes irmãos depois de `, ` ou ` e `) ou na lista da seção 16;
+2. um caminho das seções 1 a 16 não é nomeado por código nenhum (nem por quem escreve, nem por quem lê);
+3. um programa em Rust fora do `lume-core` (`lume-ui`, `lume-run`, `lume-menu`, `lume-link`, `lume-index`) nomeia um
+   canal à mão: um literal `/run/...`, `paths::service_dir`, ou o nome de um canal juntado (`.join`) a uma pasta de canais
+   (`runtime`, `run`, `card_run`...). Os programas passam pelos clientes do `lume-core`, e todo canal que o Rust nomeia é
+   uma constante de `lume-core/src/paths.rs` (`paths::CHANNELS`).
+
+Como o teste lê o código: os literais (shell, C, patches, Rust, Python); no shell, as variáveis de caminho em maiúsculas
+de cada script sobre as do `lib.sh` e do `logs.sh` (um tratador `<nome>-event` herda as do vigia `<nome>`; as funções do
+`lib.sh` que o script chama usam as variáveis dele, como o `watch.$WATCH_NAME` do `port-home`); o nome lido de uma pasta de
+pedidos (`$CARD_DIR/$name` e o `case "$name" in trim) ...`); as constantes do Python (`EXTRA_CFG = "/run/lume/..."`) e as
+f-strings feitas delas; as constantes `Channel` de `paths.rs`. Um arquivo lido pelo nome numa pasta de serviço conta como
+usado quando o mesmo arquivo de código nomeia a pasta e o nome (`"%s/suspend"` no C). Ficam de fora, como no levantamento:
+`tests/` (inclusive `tests/device`), a documentação, os módulos `#[cfg(test)]` dos programas Rust e os temporários
+(`.x.tmp`, `x.tmp`). Os que o passo 7 não achou com leitor ou com escritor seguem marcados "**ninguém no código**" e
+explicados na seção 17.
+
+O teste achou, na primeira execução, três lacunas do levantamento à mão, já nas tabelas: `/run/lume/evrec/record.pid` e
+`play.evrec` (o `lume dev record`/`play` do PC) e `/run/user/1000/lume/rescan.porthome` e `rescan.portsync` (o
+`note_new_dir` do `lib.sh` chamado com o `LUME_RUN` da pasta do usuário).

@@ -254,7 +254,7 @@ impl PowerState {
 
 /// `$LUME_RUN/power.state` (default `/run/lume/power.state`).
 pub fn state_path() -> PathBuf {
-    crate::paths::service_dir("power.state")
+    crate::paths::POWER_STATE.path()
 }
 
 #[cfg(test)]

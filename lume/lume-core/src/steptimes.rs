@@ -232,7 +232,7 @@ pub fn record_boot(path: &Path, durations_cs: &[u64]) -> io::Result<()> {
 pub const BOOT_STEP4_MAX_US: u64 = 120_000_000;
 
 /// The marker of this boot's learning in the launcher's runtime folder (tmpfs): one try a boot.
-pub const BOOT_MARKER: &str = "boot-steps-learned";
+pub const BOOT_MARKER: &str = crate::paths::BOOT_STEPS_LEARNED.name;
 
 /// `(usec, message)` of a `/dev/kmsg` record `prio,seq,usec,flags;message`.
 fn kmsg_record(line: &str) -> Option<(u64, &str)> {
@@ -349,7 +349,7 @@ pub fn learn_boot_at(kmsg: &Path, splash_kept: impl FnOnce() -> bool, marker: &P
 /// launcher's runtime folder and the card's step-times file.
 pub fn learn_boot(first_frame_us: u64) -> Option<String> {
     let kept = || splash_kept_screen(Path::new("/dev/tty1"));
-    learn_boot_at(Path::new("/dev/kmsg"), kept, &crate::paths::runtime().join(BOOT_MARKER), &path(), first_frame_us)
+    learn_boot_at(Path::new("/dev/kmsg"), kept, &crate::paths::BOOT_STEPS_LEARNED.path(), &path(), first_frame_us)
 }
 
 #[cfg(test)]

@@ -242,9 +242,6 @@ pub fn backlight_value(pct: u8, max: u64, ceiling: Option<u64>) -> u64 {
 
 /// The level folder on the card (`ROMS/system/audio`, frozen in docs/LAUNCHER.md).
 pub const LEVEL_DIR: &str = "/storage/system/audio";
-/// The active output written by the jack service (R36S) and by btaudio ("bluetooth" while a
-/// headset is the output, launcher-adjustments 7.2); absent: the speaker.
-pub const OUTPUT_FILE: &str = "/run/lume/audio/output";
 /// The program that applies a level to the Bluetooth headset ("btaudio volume <pct>").
 pub const BTAUDIO: &str = "/usr/libexec/lume/btaudio";
 
@@ -327,7 +324,7 @@ pub fn board_mixer(profile: &Path) -> Option<Mixer> {
                     amp: None,
                     old: None,
                     level_dir: LEVEL_DIR.into(),
-                    output_file: OUTPUT_FILE.into(),
+                    output_file: lume_core::audio::output_path(),
                     btaudio: BTAUDIO.into(),
                 });
             }
@@ -367,12 +364,7 @@ impl Mixer {
     /// The active output: "headphones" when the jack service says so, "bluetooth" while a
     /// headset is the output (btaudio, launcher-adjustments 7.2), else "speaker".
     pub fn output_name(&self) -> &'static str {
-        let text = std::fs::read_to_string(&self.output_file).unwrap_or_default();
-        match text.trim() {
-            "headphones" => "headphones",
-            "bluetooth" => "bluetooth",
-            _ => "speaker",
-        }
+        lume_core::audio::read_output(&self.output_file).name()
     }
 
     /// The control description of the active output (task 13.4): the headphones one while the
@@ -961,7 +953,8 @@ mod tests {
         assert!(!r36s.switch && r36s.keep.is_none() && r36s.old.is_none());
         let vm = profile_mixer("vm");
         assert_eq!((vm.card.as_str(), vm.ctl.as_str(), vm.scale), ("0", "Master", None));
-        assert_eq!((ga36.level_dir.as_path(), ga36.output_file.as_path()), (Path::new(LEVEL_DIR), Path::new(OUTPUT_FILE)));
+        assert_eq!((ga36.level_dir.as_path(), ga36.output_file.clone()), (Path::new(LEVEL_DIR), lume_core::audio::output_path()));
+        assert!(ga36.output_file.ends_with("audio/output"));
         // a control name with spaces
         let p = lume_core::testdir::TestDir::new("lume-mixer-conf");
         std::fs::write(&p, "name X\nmixer card0 AIF1 DA0 5\nmixer_scale 0 63 64 1500\n").unwrap();

@@ -606,7 +606,7 @@ const COVER_MAGIC: &[u8; 8] = b"LUMECOV1";
 
 /// `$XDG_RUNTIME_DIR/lume/loading-game` and its cover `loading-cover`.
 pub fn game_info_paths(runtime: &Path) -> (PathBuf, PathBuf) {
-    (runtime.join("loading-game"), runtime.join("loading-cover"))
+    (crate::paths::LOADING_GAME.under(runtime), crate::paths::LOADING_COVER.under(runtime))
 }
 
 impl GameInfo {

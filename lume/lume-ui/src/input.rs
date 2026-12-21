@@ -393,9 +393,8 @@ pub fn run_keys(mut send: impl FnMut(Input)) {
     }
 }
 
-/// The input daemon's socket (lume-input, design D8): "volume" after each volume key it
-/// applied, "quit" for Fn+Start (not for the launcher: ignored).
-pub const INPUT_SOCK: &str = "/run/lume/input.sock";
+// The input daemon's socket (lume-input, design D8; lume_core::paths::input_sock): "volume" after
+// each volume key it applied, "quit" for Fn+Start (not for the launcher: ignored).
 
 fn connect_seqpacket(path: &std::path::Path) -> Option<OwnedFd> {
     let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC, 0) };

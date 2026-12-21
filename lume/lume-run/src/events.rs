@@ -37,8 +37,9 @@ pub fn detail_end(l: &Launch, end: &str, exit: &str, secs: u64) -> String {
 }
 
 impl Events {
-    pub fn new(run: &Path) -> Events {
-        Events { dir: run.join("logs") }
+    /// Events appended in the logs folder `logs` (`lume_core::events::logs_dir`, a test tree).
+    pub fn new(logs: &Path) -> Events {
+        Events { dir: logs.to_path_buf() }
     }
 
     fn write(&self, ok: bool, detail: &str) {
@@ -74,7 +75,7 @@ mod tests {
         let run = lume_core::testdir::TestDir::new("lume-events");
         std::fs::create_dir_all(run.join("logs")).unwrap();
         std::fs::write(run.join("logs/boot-n"), "44\n").unwrap();
-        let ev = Events::new(&run);
+        let ev = Events::new(&run.join("logs"));
         let l = parse("system=nes\nrunner=retroarch\ncore=fceumm\narg=/bin/ra\n").unwrap();
         ev.game_start(&l);
         ev.game(false, &l, "normal", "1", 5);

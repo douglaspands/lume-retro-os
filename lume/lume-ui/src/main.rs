@@ -122,7 +122,7 @@ fn main() -> ExitCode {
         let backlight = RealSystem::new();
         let t = tx.clone();
         let link = link.clone();
-        let sock = std::env::var_os("LUME_INPUT_SOCK").map(std::path::PathBuf::from).unwrap_or_else(|| lume_ui::input::INPUT_SOCK.into());
+        let sock = lume_core::paths::input_sock();
         std::thread::spawn(move || {
             use lume_ui::input::Sock;
             lume_ui::input::watch_socket(

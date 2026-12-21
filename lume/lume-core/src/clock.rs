@@ -75,7 +75,7 @@ impl Status {
 
 /// Request folder: `$LUME_RUN/clock` (default `/run/lume/clock`).
 pub fn request_dir() -> PathBuf {
-    crate::paths::service_dir("clock")
+    crate::paths::CLOCK.path()
 }
 
 /// The mark: `$LUME_STORAGE/system/clock-set` (ROMS/system/clock-set).

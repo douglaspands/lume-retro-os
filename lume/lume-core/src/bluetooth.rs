@@ -487,7 +487,7 @@ pub fn wait_job(
 
 /// Request folder: `$LUME_RUN/bt` (default `/run/lume/bt`).
 pub fn request_dir() -> PathBuf {
-    crate::paths::service_dir("bt")
+    crate::paths::BT.path()
 }
 
 /// How long each kind of call waits for its answer. The helper serves one request at a time.
