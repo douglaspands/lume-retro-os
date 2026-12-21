@@ -63,6 +63,7 @@
 NETD_LIBDIR=${NETD_LIBDIR:-/usr/libexec/lume}
 . "$NETD_LIBDIR/lib.sh"
 . "$NETD_LIBDIR/logs.sh"
+. "$NETD_LIBDIR/reqdir.sh"
 
 NMCLI=${NMCLI:-nmcli}
 NETD_DIR=${NETD_DIR:-$LUME_RUN/net}
@@ -154,23 +155,7 @@ check_fields() {
 }
 
 # check_file <file>: a regular file of NETD_USER, not larger than NETD_MAX_BYTES
-check_file() {
-	local uid want size
-	[ -L "$1" ] && { REASON="not a regular file"; return 1; }
-	[ -f "$1" ] || { REASON="not a regular file"; return 1; }
-	uid=$(stat -c %u "$1" 2>/dev/null)
-	want=$(id -u "$NETD_USER" 2>/dev/null)
-	if [ -z "$uid" ] || [ -z "$want" ] || [ "$uid" != "$want" ]; then
-		REASON="not owned by $NETD_USER"
-		return 1
-	fi
-	size=$(stat -c %s "$1" 2>/dev/null)
-	if [ -z "$size" ] || [ "$size" -gt "$NETD_MAX_BYTES" ]; then
-		REASON="too large"
-		return 1
-	fi
-	return 0
-}
+check_file() { reqdir_check_file "$1" "$NETD_USER" "$NETD_MAX_BYTES"; }
 
 # ---- NetworkManager -----------------------------------------------------------------------
 
@@ -804,38 +789,16 @@ verb_wps_cancel() {
 
 # reply <id> <text>: written in the root folder, then moved into place (game cannot plant a
 # link where root writes)
-reply() {
-	local tmp="$NETD_WORK/.reply.$$"
-	printf '%s\n' "$2" > "$tmp" || return 1
-	chgrp "$NETD_GROUP" "$tmp" 2>/dev/null
-	chmod 0640 "$tmp"
-	mv -f "$tmp" "$NETD_DIR/reply.$1"
-}
+reply() { reqdir_reply "$NETD_DIR" "$NETD_WORK" "$NETD_GROUP" "$1" "$2"; }
 
 # req_handle <event> <dir> <file>: one inotifyd event
 req_handle() {
-	local name="$3" id work data shown
+	local name="$3" id work data
 	case "$1" in w | y) ;; *) return 0 ;; esac
 	# our answers, the launcher's temporaries
 	case "$name" in reply.* | .* | '') return 0 ;; esac
-	id=${name#req.}
-	case "$name" in req.*) ;; *) id="" ;; esac
-	case "$id" in '' | *[!0-9]*) id="" ;; esac
-	if [ -z "$id" ] || [ ${#id} -gt 20 ]; then
-		[ -e "$NETD_DIR/$name" ] || [ -L "$NETD_DIR/$name" ] || return 0
-		rm -rf "$NETD_DIR/$name"
-		shown=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-32)
-		event wifi FAIL "refused request: $shown"
-		return 0
-	fi
-	mkdir -p "$NETD_WORK" && chmod 0700 "$NETD_WORK" || {
-		event wifi FAIL "request: no work folder"
-		return 0
-	}
-	work="$NETD_WORK/req.$id"
-	rm -rf "$work"
-	# taken already (a second event for the same file) or gone: nothing to do
-	mv -f "$NETD_DIR/$name" "$work" 2>/dev/null || return 0
+	reqdir_take "$NETD_DIR" "$NETD_WORK" wifi "$name" || return 0
+	id=$RD_ID work=$RD_WORK
 	if ! check_file "$work" || ! parse_fields "$work" || ! check_fields; then
 		rm -rf "$work"
 		F_PSK=""
@@ -918,20 +881,10 @@ readme_install() {
 
 # req_run: the daemon (does not return)
 req_run() {
-	local f
-	mkdir -p "$NETD_DIR"
-	chown "root:$NETD_GROUP" "$NETD_DIR" 2>/dev/null ||
-		log "netd: cannot give $NETD_DIR to the group $NETD_GROUP"
-	chmod 0770 "$NETD_DIR"
-	rm -f "$NETD_DIR"/reply.* "$NETD_DIR"/.reply.*
-	rm -rf "$NETD_WORK"
-	mkdir -p "$NETD_WORK" && chmod 0700 "$NETD_WORK"
+	reqdir_init "$NETD_DIR" "$NETD_WORK" "$NETD_GROUP" netd
 	readme_install
 	restore
-	for f in "$NETD_DIR"/*; do
-		[ -e "$f" ] || [ -L "$f" ] || continue
-		req_handle w "$NETD_DIR" "${f##*/}"
-	done
+	reqdir_pending "$NETD_DIR" req_handle
 	exec inotifyd "$0" "$NETD_DIR:wy"
 }
 

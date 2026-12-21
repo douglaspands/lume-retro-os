@@ -78,6 +78,9 @@ pub enum Text {
     /// the line under "Linked with the ..." when a call from the menu begins: the same words for
     /// every way of linking (user, 2026-12-21: screens never say how the consoles link)
     PlayingTogether,
+    /// the other console when its model is not known (lume-link gone before it said who it
+    /// was): the word that fills `app` of the match notices ("The console disconnected")
+    TheConsole,
 }
 
 /// The display name of a runner for "<App> menu" and "<App> is not responding".
@@ -154,6 +157,7 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NotFoundT => "Nenhum console no cabo",
             NotFoundX => "Confira o cabo e se o outro console está ligado.",
             PlayingTogether => "Jogando com outro console",
+            TheConsole => "console",
         },
         "es" => match t {
             BackToGame => "Volver al juego",
@@ -212,6 +216,7 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NotFoundT => "Ninguna consola en el cable",
             NotFoundX => "Revisa el cable y que la otra consola esté encendida.",
             PlayingTogether => "Jugando con otra consola",
+            TheConsole => "consola",
         },
         _ => match t {
             BackToGame => "Back to game",
@@ -270,6 +275,7 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NotFoundT => "No console on the cable",
             NotFoundX => "Check the cable and that the other console is on.",
             PlayingTogether => "Playing with another console",
+            TheConsole => "console",
         },
     };
     s.into()

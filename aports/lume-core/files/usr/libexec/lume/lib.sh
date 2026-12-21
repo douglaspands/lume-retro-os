@@ -1,12 +1,12 @@
-# Funções comuns dos scripts do Lume Retro OS (ash/busybox).
+# Shared functions of the Lume Retro OS scripts (ash/busybox).
 
 LUME_RUN=${LUME_RUN:-/run/lume}
 mkdir -p "$LUME_RUN"
 
-# Mensagem na tela/serial (stdout do serviço) e no syslog.
+# A message on the screen/serial (the service's stdout) and in the syslog.
 log() { echo "lume: $*"; logger -t lume "$*" 2>/dev/null; return 0; }
 
-# Cópia atômica: temporário no mesmo diretório, fsync, rename, fsync do diretório.
+# Atomic copy (for the card): a temporary in the same folder, fsync, rename, fsync of the folder.
 atomic_copy() {
 	local src="$1" dst="$2" tmp
 	mkdir -p "$(dirname "$dst")"
@@ -18,8 +18,8 @@ atomic_copy() {
 	return 0
 }
 
-# Espelha $1 em $2 (só arquivos que mudaram, removendo os que sumiram).
-# Ignora temporários (*.tmp.*) e a pasta logs/.
+# Mirrors $1 into $2 (only the files that changed, removing the ones that are gone).
+# Skips temporaries (*.tmp.*) and the logs/ folder.
 mirror() {
 	local src="$1" dst="$2" f rel
 	mkdir -p "$dst"
@@ -35,11 +35,33 @@ mirror() {
 	return 0
 }
 
-# uptime in centiseconds in LUME_UP (no process)
+# uptime_cs [<var>]: the uptime in centiseconds in LUME_UP, or in <var> (no process)
 uptime_cs() {
 	local u
 	read -r u _ </proc/uptime
-	LUME_UP=$((${u%.*} * 100 + 1${u#*.} - 100))
+	u=$((${u%.*} * 100 + 1${u#*.} - 100))
+	if [ -z "${1:-}" ]; then LUME_UP=$u; else eval "$1=\$u"; fi
+}
+
+# run_write <path> <text>: a state file in RAM (/run) replaced whole: <text> and an end of line
+# go to the hidden temporary .<name>.tmp.<pid> of the same folder, renamed in (no fsync: RAM).
+# A failure leaves no temporary.
+run_write() {
+	local tmp="${1%/*}/.${1##*/}.tmp.$$"
+	printf '%s\n' "$2" > "$tmp" && mv -f "$tmp" "$1" || {
+		rm -f "$tmp"
+		return 1
+	}
+}
+
+# fifo_open <path> <mode> [<group>]: a new FIFO of the service at <path>, opened read-write on
+# file descriptor 3 (the open never blocks and the service is always a writer of its own FIFO,
+# so a read -t on it never sees an end of file). Fails when the FIFO cannot be made.
+fifo_open() {
+	rm -f "$1"
+	mkfifo -m "$2" "$1" 2>/dev/null || return 1
+	[ -z "${3:-}" ] || chgrp "$3" "$1" 2>/dev/null
+	exec 3<>"$1"
 }
 
 # Progress of a long task for the loading screens (launcher-adjustments 5.2; format frozen in
@@ -202,9 +224,8 @@ watch_tree() {
 	WATCH_WAIT=$WATCH_IDLE
 	pid=""
 	trap 'kill $pid 2>/dev/null; rm -f "$fifo"; exit 0' TERM INT
-	rm -f "$fifo"
 	# read-write: the open never blocks and the loop never sees an end of file
-	if mkfifo -m 0600 "$fifo" 2>/dev/null; then exec 3<>"$fifo"; else fifo=""; fi
+	fifo_open "$fifo" 0600 || fifo=""
 	while :; do
 		# One line per directory: names with spaces ("config/Genesis Plus GX") stay whole.
 		args=""

@@ -72,29 +72,11 @@ pub fn label(lang: &str, slot: u32) -> String {
     format!("{} {}", text(lang, Text::Slot, ""), slot + 1)
 }
 
-/// Local time of `t` (seconds since the epoch).
-fn local(t: i64) -> libc::tm {
-    unsafe {
-        let t = t as libc::time_t;
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        tm
-    }
-}
-
-fn now() -> i64 {
-    unsafe { libc::time(std::ptr::null_mut()) as i64 }
-}
-
-/// "dd/mm hh:mm", the date of a slot in the three languages (as the prototype)
-pub fn day_time(tm: &libc::tm) -> String {
-    format!("{:02}/{:02} {:02}:{:02}", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min)
-}
-
-/// "hh:mm", the time of a save just made
-pub fn time_of_day(tm: &libc::tm) -> String {
-    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
-}
+// local time of `t` (seconds since the epoch), and now
+use lume_core::time::{local_tm as local, now};
+// "dd/mm hh:mm", the date of a slot in the three languages (as the prototype); "hh:mm", the
+// time of a save just made
+pub use lume_core::time::{day_time, time_of_day};
 
 /// The local time now, "hh:mm" (24 h), for the header of the Lume menu (15.6).
 pub fn clock_now() -> String {

@@ -59,7 +59,7 @@ MBR_MAX=4294967295  # the last sector an MBR table can describe
 TASK=card2
 
 set_status() {
-	printf '%s\n' "$1" > "$CARD_DIR/.card2-status.tmp.$$" && mv -f "$CARD_DIR/.card2-status.tmp.$$" "$CARD_DIR/card2-status"
+	run_write "$CARD_DIR/card2-status" "$1"
 }
 
 # fail <code> <reason>: the end of a run that did not build the card

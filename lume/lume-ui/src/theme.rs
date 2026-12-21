@@ -677,7 +677,7 @@ mod tests {
 
     #[test]
     fn every_catalog_system_of_the_image_themes_is_known() {
-        let catalog = lume_core::catalog::Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
+        let catalog = lume_core::catalog::Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
         let t = image_themes().with_catalog(catalog.systems.iter().map(|s| s.id.clone()));
         for id in t.list() {
             let th = t.load(&id).unwrap();

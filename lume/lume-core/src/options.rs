@@ -196,8 +196,7 @@ mod tests {
     use crate::catalog::Catalog;
 
     fn snes() -> System {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../aports/lume-games/files/usr/share/lume/systems.json");
+        let path = crate::testdir::repo_catalog();
         let mut cat = Catalog::load(&path).unwrap();
         let mut s = cat.systems.remove(cat.systems.iter().position(|s| s.id == "snes").unwrap());
         s.alt_cores = vec!["snes9x".into(), "bsnes".into()];
@@ -281,8 +280,7 @@ mod tests {
     fn core_that_left_the_image_falls_back_to_the_default() {
         // one core per system outside the arcade (2026-12-21): a card file of the console or of
         // a game that still names the old alternative (nestopia) resolves to the default core
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../aports/lume-games/files/usr/share/lume/systems.json");
+        let path = crate::testdir::repo_catalog();
         let cat = Catalog::load(&path).unwrap();
         let nes = cat.system("nes").unwrap();
         let gone = Layer { emulator: Some(Emulator::libretro("nestopia")), ..Default::default() };

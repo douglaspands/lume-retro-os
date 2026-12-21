@@ -4,21 +4,23 @@
 //! Runs with the stand-in widths and with the image's Roboto, as tests/ui.rs (its header says
 //! how). Every test removes its folder at the end, also when it fails.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use common::press;
 use image::{ImageFormat, Rgb, RgbImage};
 use lume_core::catalog::Catalog;
 use lume_core::runner::Runner;
-use lume_ui::app::{App, DockItem, Ev, Paths, Screen};
+use lume_ui::app::{App, DockItem, Ev, Screen};
 use lume_ui::canvas::{FakeCanvas, Rect};
 use lume_ui::input::Action;
 use lume_ui::system::FakeSystem;
 
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+// one frame on a new 640x480 fake canvas
+use common::draw as drawn;
 
 /// A card with a few NES games and the pictures folder; removed when dropped.
 struct Card {
@@ -52,50 +54,29 @@ impl Card {
 }
 
 fn card(name: &str) -> Card {
-    let root = std::env::temp_dir().join(format!("lume-ui-shots-{name}-{}", std::process::id()));
+    let root = common::temp_root(&format!("lume-ui-shots-{name}"));
     let _ = fs::remove_dir_all(&root);
     let roms = root.join("storage/roms");
     fs::create_dir_all(roms.join("nes")).unwrap();
     for g in ["Alpha", "Beta"] {
         fs::write(roms.join("nes").join(format!("{g}.nes")), g).unwrap();
     }
-    let catalog = Catalog::load(&repo().join("aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
-    let ctx = lume_index::Ctx { storage: root.join("storage"), catalog: catalog.clone(), tile: lume_index::DEFAULT_TILE };
-    for (_, r) in lume_index::update_all(&ctx, &[], false, |_, _, _| {}) {
-        r.unwrap();
-    }
-    let (runners, _) = lume_core::runner::load(&[repo().join("aports/lume-games/files/usr/share/lume/runners.d")], false);
+    let catalog = common::catalog();
+    common::index(&root, &catalog);
+    let runners = common::runners();
     Card { root, catalog, runners }
 }
 
 fn app(c: &Card, lang: &str) -> App<FakeSystem> {
-    let p = Paths {
-        storage: c.root.join("storage"),
-        share: repo().join("aports/lume-launcher-data/files/usr/share/lume"),
-        cores: "/usr/lib/libretro".into(),
-        runtime: c.root.join("run"),
-        ra_cfg: c.root.join("home/.config/retroarch/retroarch.cfg"),
-    };
-    fs::create_dir_all(&p.runtime).unwrap();
-    let mut a = App::new(p, c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem { batt: Some((82, false)), ..Default::default() });
+    let mut a = App::new(common::paths(&c.root), c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem { batt: Some((82, false)), ..Default::default() });
     a.settings.language = lang.into();
-    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    a.texts = common::texts(lang);
     a
 }
 
 /// What the watcher thread sends after the first frame and on each change.
 fn read_folder(a: &mut App<FakeSystem>, c: &Card) -> bool {
     a.handle(Ev::Shots(lume_core::shots::scan(&c.shots())))
-}
-
-fn press(a: &mut App<FakeSystem>, act: Action) {
-    a.handle(Ev::Input(act, false));
-}
-
-fn drawn(a: &mut App<FakeSystem>) -> FakeCanvas {
-    let mut cv = FakeCanvas::new(640, 480);
-    a.draw(&mut cv);
-    cv
 }
 
 /// Draws on the same canvas (the textures live across frames, as on the device).

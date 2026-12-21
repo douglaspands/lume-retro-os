@@ -8,31 +8,12 @@
 //! 2026-11-14T18:43:37 44 game OK snes retroarch snes9x exit=0 end=quit-combo secs=812
 //! ```
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::launch::Launch;
 
 pub struct Events {
     dir: PathBuf,
-}
-
-/// Local time as `YYYY-MM-DDTHH:MM:SS` (what `date '+%Y-%m-%dT%H:%M:%S'` prints).
-fn now() -> String {
-    unsafe {
-        let t = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-            tm.tm_year + 1900,
-            tm.tm_mon + 1,
-            tm.tm_mday,
-            tm.tm_hour,
-            tm.tm_min,
-            tm.tm_sec
-        )
-    }
 }
 
 /// A word of the detail: no spaces, never empty.
@@ -61,12 +42,7 @@ impl Events {
     }
 
     fn write(&self, ok: bool, detail: &str) {
-        let boot = std::fs::read_to_string(self.dir.join("boot-n")).map(|s| s.trim().to_string()).unwrap_or_else(|_| "0".into());
-        let line = format!("{} {} game {} {detail}\n", now(), if boot.is_empty() { "0" } else { &boot }, if ok { "OK" } else { "FAIL" });
-        let _ = std::fs::create_dir_all(&self.dir);
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("events.pending")) {
-            let _ = f.write_all(line.as_bytes());
-        }
+        lume_core::events::append_in(&self.dir, "game", ok, detail);
     }
 
     pub fn game_start(&self, l: &Launch) {

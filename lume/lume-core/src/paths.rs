@@ -36,6 +36,28 @@ pub fn runtime() -> PathBuf {
     }
 }
 
+/// Runtime folder of the system services (`$LUME_RUN`, default `/run/lume`, tmpfs): the
+/// request folders, FIFOs and state files of the services.
+pub fn run() -> PathBuf {
+    env_or("LUME_RUN", "/run/lume")
+}
+
+/// The folder (or file) of one service in [`run`]: `/run/lume/<name>`.
+pub fn service_dir(name: &str) -> PathBuf {
+    run().join(name)
+}
+
+/// The .info files of the installed cores (`$LUME_INFO`, default
+/// `/usr/share/lume/libretro-info`).
+pub fn info_dir() -> PathBuf {
+    env_or("LUME_INFO", "/usr/share/lume/libretro-info")
+}
+
+/// The socket of the input daemon (`$LUME_INPUT_SOCK`, default `/run/lume/input.sock`).
+pub fn input_sock() -> PathBuf {
+    env_or("LUME_INPUT_SOCK", "/run/lume/input.sock")
+}
+
 /// RetroArch's user config, the one the frontend script gives it (`$HOME/.config/retroarch/
 /// retroarch.cfg`, /home/game without HOME); LUME_RA_CFG moves it for the tests.
 pub fn retroarch_cfg() -> PathBuf {

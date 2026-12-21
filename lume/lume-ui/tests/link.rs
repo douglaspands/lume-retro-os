@@ -5,24 +5,23 @@
 //!
 //! Runs as tests/ui.rs (both font runs, see its header).
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use common::{draw, press, repo};
 use lume_core::catalog::Catalog;
 use lume_core::link::{Console, LinkState, Member, Mode, Offer, Phase, Play, Reason, Request, Start};
 use lume_core::runner::Runner;
-use lume_ui::app::{App, DockItem, Ev, Exit, LinkStep, Paths, Screen};
+use lume_ui::app::{App, DockItem, Ev, Exit, LinkStep, Screen};
 use lume_ui::canvas::{FakeCanvas, Rect};
 use lume_ui::input::Action;
 use lume_ui::system::FakeSystem;
-
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 struct Card {
     root: PathBuf,
@@ -54,12 +53,9 @@ fn card_with(name: &str, snes_games: usize, gba_games: usize) -> Card {
     }
     fs::create_dir_all(roms.join("ports")).unwrap();
     fs::write(roms.join("ports/Tool.sh"), "echo").unwrap();
-    let catalog = Catalog::load(&repo().join("aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
-    let ctx = lume_index::Ctx { storage: root.join("storage"), catalog: catalog.clone(), tile: lume_index::DEFAULT_TILE };
-    for (_, r) in lume_index::update_all(&ctx, &[], false, |_, _, _| {}) {
-        r.unwrap();
-    }
-    let (runners, _) = lume_core::runner::load(&[repo().join("aports/lume-games/files/usr/share/lume/runners.d")], false);
+    let catalog = common::catalog();
+    common::index(&root, &catalog);
+    let runners = common::runners();
     fs::create_dir_all(root.join("info")).unwrap();
     fs::write(root.join("info/snes9x2005_plus_lume_libretro.info"), "display_version = \"1.36\"\n").unwrap();
     fs::write(root.join("info/gpsp_lume_libretro.info"), "display_version = \"0.91\"\n").unwrap();
@@ -68,17 +64,9 @@ fn card_with(name: &str, snes_games: usize, gba_games: usize) -> Card {
 
 /// The launcher with its requests going to a FIFO of the card's folder, and the reader of it.
 fn app(c: &Card, lang: &str) -> (App<FakeSystem>, fs::File) {
-    let p = Paths {
-        storage: c.root.join("storage"),
-        share: repo().join("aports/lume-launcher-data/files/usr/share/lume"),
-        cores: "/usr/lib/libretro".into(),
-        runtime: c.root.join("run"),
-        ra_cfg: c.root.join("home/.config/retroarch/retroarch.cfg"),
-    };
-    fs::create_dir_all(&p.runtime).unwrap();
-    let mut a = App::new(p, c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem::default());
+    let mut a = App::new(common::paths(&c.root), c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem::default());
     a.settings.language = lang.into();
-    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    a.texts = common::texts(lang);
     a.info_dir = c.root.join("info");
     a.power_state = c.root.join("no-power-state");
     a.power_fifo = c.root.join("no-power");
@@ -100,16 +88,6 @@ fn requests(fifo: &mut fs::File) -> Vec<Request> {
 /// What the watcher of the state file sends.
 fn link(st: Option<LinkState>) -> Ev {
     Ev::Link(st.map(Box::new))
-}
-
-fn press(a: &mut App<FakeSystem>, act: Action) {
-    a.handle(Ev::Input(act, false));
-}
-
-fn draw(a: &mut App<FakeSystem>) -> FakeCanvas {
-    let mut cv = FakeCanvas::new(640, 480);
-    a.draw(&mut cv);
-    cv
 }
 
 fn console(model: &str) -> Console {

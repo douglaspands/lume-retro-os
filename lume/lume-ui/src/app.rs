@@ -263,15 +263,7 @@ impl TimeEdit {
     }
 }
 
-fn local_tm(epoch: i64) -> libc::tm {
-    // SAFETY: localtime_r only writes the given struct
-    unsafe {
-        let t = epoch as libc::time_t;
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        tm
-    }
-}
+use lume_core::time::local_tm;
 
 fn now_epoch() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
@@ -955,8 +947,8 @@ impl<S: SystemAdapter> App<S> {
             wifi: wifi_panel::WifiUi::new(std::sync::Arc::new(lume_core::wifi::Client::default())),
             link: None,
             link_cmd: lume_core::link::cmd_path(),
-            usb_address_file: std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("usb/address"),
-            info_dir: std::env::var_os("LUME_INFO").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/usr/share/lume/libretro-info")),
+            usb_address_file: lume_core::paths::service_dir("usb").join("address"),
+            info_dir: lume_core::paths::info_dir(),
             link_sheet: None,
             link_flow: None,
             link_answered: None,

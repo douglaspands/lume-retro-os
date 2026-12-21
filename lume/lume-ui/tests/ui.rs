@@ -15,23 +15,26 @@
 //!   the glyphs (`i18n::tests::the_font_has_every_glyph_the_launcher_draws`), so a test
 //!   must not count lines or pixels that only one of the two fonts gives.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use common::{press, repo};
 use image::{ImageFormat, Rgb, RgbImage};
 use lume_core::catalog::Catalog;
 use lume_core::runner::Runner;
 use lume_core::testdir::TestDir;
-use lume_ui::app::{App, DockItem, Ev, Exit, Paths, Screen, SetRow, WItem, WSheet};
+use lume_ui::app::{App, DockItem, Ev, Exit, Screen, SetRow, WItem, WSheet};
 use lume_ui::canvas::{Canvas, FakeCanvas};
 use lume_ui::input::Action;
 use lume_ui::system::FakeSystem;
 
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+// one frame on a new 640x480 fake canvas
+use common::draw as draw_texts;
+use common::draw as drawn;
 
 struct Card {
     root: PathBuf,
@@ -67,29 +70,14 @@ fn card(name: &str, snes_games: usize, covers: bool) -> Card {
     fs::write(roms.join("snes/gamelist.xml"), gl).unwrap();
     fs::create_dir_all(roms.join("ports")).unwrap();
     fs::write(roms.join("ports/Tool.sh"), "echo").unwrap();
-    let catalog = Catalog::load(&repo().join("aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
-    let ctx = lume_index::Ctx { storage: root.join("storage"), catalog: catalog.clone(), tile: lume_index::DEFAULT_TILE };
-    for (_, r) in lume_index::update_all(&ctx, &[], false, |_, _, _| {}) {
-        r.unwrap();
-    }
-    let (runners, _) = lume_core::runner::load(&[repo().join("aports/lume-games/files/usr/share/lume/runners.d")], false);
+    let catalog = common::catalog();
+    common::index(&root, &catalog);
+    let runners = common::runners();
     Card { root, catalog, runners, _guard: guard }
 }
 
 fn app(c: &Card, sys: FakeSystem) -> App<FakeSystem> {
-    let p = Paths {
-        storage: c.root.join("storage"),
-        share: repo().join("aports/lume-launcher-data/files/usr/share/lume"),
-        cores: "/usr/lib/libretro".into(),
-        runtime: c.root.join("run"),
-        ra_cfg: c.root.join("home/.config/retroarch/retroarch.cfg"),
-    };
-    fs::create_dir_all(&p.runtime).unwrap();
-    App::new(p, c.catalog.clone(), c.runners.clone(), "aarch64", sys)
-}
-
-fn press(a: &mut App<FakeSystem>, act: Action) {
-    a.handle(Ev::Input(act, false));
+    App::new(common::paths(&c.root), c.catalog.clone(), c.runners.clone(), "aarch64", sys)
 }
 
 /// Ticks until the Wi-Fi calls in flight answered (their threads; 3 s at most).
@@ -1704,12 +1692,6 @@ fn open_card(c: &Card, free: Option<u64>) -> App<FakeSystem> {
     a
 }
 
-fn draw_texts(a: &mut App<FakeSystem>) -> FakeCanvas {
-    let mut cv = FakeCanvas::new(640, 480);
-    a.draw(&mut cv);
-    cv
-}
-
 #[test]
 fn card_item_sits_between_system_and_games() {
     let c = card("card-order", 3, false);
@@ -2941,12 +2923,6 @@ fn open_slots(a: &mut App<FakeSystem>) {
     press(a, Action::A);
     press(a, Action::Down);
     press(a, Action::A);
-}
-
-fn drawn(a: &mut App<FakeSystem>) -> FakeCanvas {
-    let mut cv = FakeCanvas::new(640, 480);
-    a.draw(&mut cv);
-    cv
 }
 
 fn set_mtime(p: &Path, secs: u64) -> std::time::SystemTime {

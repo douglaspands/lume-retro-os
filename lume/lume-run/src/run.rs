@@ -1,0 +1,13 @@
+//! The methods of [`crate::Run`] by subject, as `impl Run` blocks: main.rs keeps the start, the
+//! interface, the game loop, the input messages and the menu's effects.
+//!
+//! - `link`: a game opened as a match and the automatic link of the direct cable (lume-link)
+//! - `call`: calling another console from the Lume menu, and the search on the cable
+//! - `overlay`: what the system draws over the game (bar, level line, menu, hint, notices,
+//!   Fn+Y) and the renewal of every second
+//! - `slots`: the save state slots of the running game
+
+mod call;
+mod link;
+mod overlay;
+mod slots;

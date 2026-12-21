@@ -268,11 +268,7 @@ impl<S: SystemAdapter> App<S> {
     /// The other console of the session, as the screens name it: its model, as lume-run's
     /// notices ("Linked to the GA36").
     fn link_other_of(st: &LinkState, n: Option<u8>) -> String {
-        let m = match n {
-            Some(n) => st.member(n),
-            None => st.others().next(),
-        };
-        m.map(|m| m.console.model.to_uppercase())
+        st.other_model(n)
             .or_else(|| st.other.as_ref().and_then(|o| o.console.as_ref()).map(|c| c.model.to_uppercase()))
             .unwrap_or_default()
     }
@@ -355,9 +351,7 @@ impl<S: SystemAdapter> App<S> {
     /// lume-run did not open a game it was asked to (its notice file, P-150): the sheet of why,
     /// once, when the launcher comes back.
     pub(super) fn link_notice(&mut self) {
-        let path = self.runtime.join("link-notice");
-        let Ok(word) = std::fs::read_to_string(&path) else { return };
-        let _ = std::fs::remove_file(&path);
+        let Some(word) = lume_core::signals::take_notice(&self.runtime) else { return };
         if word.trim() == "no_bios" {
             lume_core::log::line("lume-ui", "link: the game-less start did not open: the GBA BIOS is missing");
             self.sheet(LinkStep::NoBios, String::new(), String::new(), None);

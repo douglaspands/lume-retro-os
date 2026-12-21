@@ -27,7 +27,7 @@ use lume_core::linkmatch::{MatchInput, MATCH_PORT};
 
 /// The flag of a search asked from the menu, in lume-run's runtime folder (in RAM): the game's
 /// pid and an end of line. `usb-gadget` (root) reads it once per round and removes it.
-pub const SEARCH_FLAG: &str = "link-search";
+pub use lume_core::signals::SEARCH_FLAG;
 
 /// How long the search sheet waits for another console (console-host waits 20 s for one).
 pub const NO_CONSOLE_AFTER: Duration = Duration::from_secs(25);
@@ -103,7 +103,7 @@ impl CallGame {
 
 /// The other console of the session as the screens name it (its model).
 pub fn other_of(st: &LinkState) -> String {
-    st.others().next().map(|m| m.console.model.to_uppercase()).unwrap_or_default()
+    st.other_model(None).unwrap_or_default()
 }
 
 /// The menu line for the moment: "Call another console" in a session with another console (or
@@ -181,9 +181,9 @@ impl Call {
         if !matches!(s.phase, Phase::Session | Phase::Invite | Phase::Starting | Phase::Match) {
             return self.end(Some(Sheet::Lost));
         }
-        if let Some(m) = s.others().next() {
+        if let Some(m) = s.other_model(None) {
             if self.other.is_empty() {
-                self.other = m.console.model.to_uppercase();
+                self.other = m;
             }
         }
         let ours = s.play.as_ref().filter(|p| !p.auto && (Some(p.invite) == self.invite || (self.invite.is_none() && p.from == s.me)));
@@ -268,7 +268,7 @@ pub fn sheet_of(reason: Option<Reason>) -> Sheet {
 
 /// The search asked from the menu: the flag for usb-gadget (overwritten by a new search).
 pub fn ask_search(runtime: &Path, pid: i32) -> std::io::Result<()> {
-    lume_core::atomic::write(&runtime.join(SEARCH_FLAG), format!("{pid}\n").as_bytes())
+    lume_core::signals::write_pid_flag(&runtime.join(SEARCH_FLAG), pid)
 }
 
 /// The flag goes when the search ends here (usb-gadget removes it once read).
@@ -435,7 +435,7 @@ mod tests {
     fn a_gba_call_from_the_menu_also_offers_the_single_pak_start() {
         // P-150: the console that calls from its running game hosts in place, so a console
         // without the game may join its single-pak start
-        let cat = Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
+        let cat = Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
         let g = CallGame::of(&cat, "gba", "gpsp_lume", Path::new("/r/a.gba"), "a.gba", "A").unwrap();
         let (o, port) = g.offer(&cat, Path::new("/none")).unwrap();
         assert_eq!(o.modes.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["cable", "single-pak"]);

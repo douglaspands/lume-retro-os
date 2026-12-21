@@ -220,14 +220,7 @@ impl Stamp {
     pub fn local(t: SystemTime) -> Option<Stamp> {
         let secs = t.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs();
         let t = libc::time_t::try_from(secs).ok()?;
-        // SAFETY: localtime_r only writes the given struct
-        let tm = unsafe {
-            let mut tm: libc::tm = std::mem::zeroed();
-            if libc::localtime_r(&t, &mut tm).is_null() {
-                return None;
-            }
-            tm
-        };
+        let tm = crate::time::try_local_tm(t)?;
         Some(Stamp { year: tm.tm_year + 1900, month: (tm.tm_mon + 1) as u8, day: tm.tm_mday as u8, hour: tm.tm_hour as u8, minute: tm.tm_min as u8 })
     }
 
