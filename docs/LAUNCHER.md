@@ -1449,29 +1449,31 @@ de tela); nenhum outro programa deve montar esses arquivos à mão.
 
 - **Serviço:** `lume-netd` (`/usr/libexec/lume/netd`), depois do `frontend` e do
   `networkmanager`, nada no caminho do boot. Ao subir, recria os perfis a partir do cartão e
-  repõe o rádio desligado, se for o caso; depois espera em `inotifyd` (sem laço, sem CPU
+  repõe o rádio desligado, se for o caso; depois espera em `read` na FIFO `cmd` (sem laço, sem CPU
   parado). A autoconexão é a do próprio NetworkManager: com os perfis carregados, ele conecta
   sozinho quando o dongle aparece (perfis com `autoconnect=true`).
-- **Pasta:** `/run/lume/net/`, `root:game` e modo `0770`; sem ela o cliente devolve
-  `NoService`. O serviço a apaga ao parar.
-- **Pedido:** `req.<id>` (`id` de 1 a 20 dígitos, único por chamada), gravado como temporário
-  oculto de modo `0600` e renomeado, até 512 bytes, linhas `<chave> <valor>`:
+- **Pasta:** `/run/lume/net/` (a pasta de serviço do contrato, `docs/SERVICOS.md` seções 8 e 19, desde a
+  `lume-integration` 3.3), `root:game` e modo `2750`, só com `state` e `cmd`; sem ela (ou sem a FIFO) o cliente
+  devolve `NoService`. O serviço a apaga ao parar.
+- **Pedido:** uma linha na FIFO `cmd` (`root:game` `0620`, o launcher só escreve nela), até 512 bytes:
+  `<verbo> <chave>=<valor>... id=<n> by=<n>` (`id`: o número da resposta, de 1 a 20 dígitos, único por chamada;
+  `by`: o segundo do `uptime` até o qual alguém espera, e o pedido pego depois dele não roda, como o arquivo
+  retirado de antes):
 
-| Linha | Quando |
+| Palavra | Quando |
 |---|---|
-| `verb <verbo>` | sempre: `status`, `on`, `off`, `scan`, `connect`, `disconnect`, `forget`, `saved`; desde a 6.4, `import`, `wps`, `wps-status`, `wps-cancel`, `forget-all` |
-| `ssid <hex>` | `connect` e `forget`: os bytes do SSID em hexadecimal minúsculo (1 a 32 bytes) |
-| `psk <senha>` | só `connect`, opcional: 8 a 63 caracteres ASCII imprimíveis ou 64 dígitos hex |
+| `<verbo>` | sempre: `status`, `on`, `off`, `scan`, `connect`, `disconnect`, `forget`, `saved`; desde a 6.4, `import`, `wps`, `wps-status`, `wps-cancel`, `forget-all` |
+| `ssid=<hex>` | `connect` e `forget`: os bytes do SSID em hexadecimal minúsculo (1 a 32 bytes) |
+| `psk=<hex>` | só `connect`, opcional: os bytes da senha em hex (a senha: 8 a 63 caracteres ASCII imprimíveis ou 64 dígitos hex; em hex para um espaço na ponta chegar inteiro) |
 
-- **Conferência (pelo serviço):** o pedido é movido para `/run/lume/net-work/` (só do root,
-  `0700`) antes de ser lido; é recusado se não for arquivo comum, se o dono não for `game`, se
-  passar de 512 bytes, se tiver chave desconhecida, chave repetida, linha sem valor, verbo
-  desconhecido, campo que o verbo não leva, SSID fora do formato ou senha fora da regra. O SSID
-  em hexadecimal nunca chega ao shell como texto livre. Outro nome de arquivo na pasta é
-  apagado e registrado.
-- **Resposta:** `reply.<id>`, escrita na pasta do root e movida para o lugar (o `game` não
-  consegue pôr um link onde o root escreve). Primeira linha `ok` ou `fail <motivo>`; depois,
-  as linhas de dados:
+- **Conferência (pelo serviço):** a linha é dividida só com comandos internos do shell (a senha nunca chega a
+  um processo); é recusada se passar de 512 bytes, se tiver palavra sem `=`, chave desconhecida ou repetida,
+  `id` ou `by` que não é número, verbo desconhecido, campo que o verbo não leva, SSID fora do formato ou senha fora
+  da regra. O SSID em hexadecimal nunca chega ao shell como texto livre. Como a FIFO só o root lê, não há mais
+  arquivo do `game` para conferir (dono, link simbólico) nem senha em disco no caminho de ida.
+- **Resposta:** no `state` da pasta (`version 1`), as linhas `reply <id> ok` ou `reply <id> fail <motivo>` e
+  `data <id> <linha>`; as seis mais novas ficam. O cliente (`reqstate`) lê o `state` até achá-la. As linhas de
+  dados:
 
 | Verbo | Linhas depois do `ok` |
 |---|---|
@@ -1492,7 +1494,7 @@ de tela); nenhum outro programa deve montar esses arquivos à mão.
 | `nodevice` | sem dongle Wi-Fi |
 | `not connected` | `disconnect` sem conexão |
 | `networkmanager down` | o NetworkManager não respondeu |
-| os da conferência | `not a regular file`, `not owned by game`, `too large`, `bad line`, `unknown field`, `field twice`, `unknown verb`, `unexpected field`, `bad ssid`, `bad password` |
+| os da conferência | `too large`, `bad line`, `bad id`, `bad by`, `unknown field`, `field twice`, `unknown verb`, `unexpected field`, `bad ssid`, `bad password`; e `expired` (o `by` passou) |
 
 - **A senha:** só dentro do pedido `0600`. O serviço a lê com o `read` do shell e a grava com
   `printf` (embutidos, sem processo) no perfil do NetworkManager
@@ -1564,22 +1566,25 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
   console ligado chega pelo udev (`92-lume-bluetooth.rules`, `btd hotplug add|remove`, 7.5):
   plugado, faz o mesmo do início; tirado, para a busca, a reconexão e a saída do fone. O
   `bluetoothctl` nunca é chamado com o `--timeout` dele, que segura a resposta até o fim do
-  prazo (só o `scan on` usa). Depois o serviço espera em `inotifyd`
+  prazo (só o `scan on` usa). Depois o serviço espera em `read` na FIFO `cmd`
   (sem laço, sem CPU parado).
-- **Pasta:** `/run/lume/bt/`, `root:game` e modo `0770`; sem ela o cliente devolve
-  `NoService`. O serviço a apaga ao parar.
-- **Pedido:** `req.<id>` (`id` de 1 a 20 dígitos), temporário oculto de modo `0600`
-  renomeado, até 256 bytes, linhas `<chave> <valor>`; conferido como no `lume-netd` (movido para
-  `/run/lume/bt-work/`, só do root, antes de ser lido):
+- **Pasta:** `/run/lume/bt/` (a pasta de serviço do contrato, `docs/SERVICOS.md` seções 7 e 19, desde a
+  `lume-integration` 3.3), `root:game` e modo `2750`, só com `state` e `cmd`; sem ela (ou sem a FIFO) o cliente
+  devolve `NoService`. O serviço a apaga ao parar.
+- **Pedido:** uma linha na FIFO `cmd` (`root:game` `0620`, o launcher só escreve nela), até 256 bytes:
+  `<verbo> <chave>=<valor>... id=<n> by=<n>` (`id` de 1 a 20 dígitos: o número da resposta; `by`: o segundo do
+  `uptime` até o qual alguém espera, e o pedido pego depois dele não roda, como o arquivo retirado de antes);
+  conferido como no `lume-netd`:
 
-| Linha | Quando |
+| Palavra | Quando |
 |---|---|
-| `verb <verbo>` | sempre: `status`, `on`, `off`, `paired`, `scan`, `pair-first`, `pair`, `cancel`, `connect`, `disconnect`, `forget`, `forget-all`, `reconnect`, `save` |
-| `mac <endereço>` | `pair`, `connect`, `disconnect` e `forget`: `AA:BB:CC:DD:EE:FF`, hexadecimal maiúsculo |
-| `kind <tipo>` | só `pair-first`: `headset` (fone, headset ou caixa de som, A2DP) ou `controller` (controle ou joystick) |
-| `job <id>` | opcional, só `cancel`: o `id` do trabalho a parar (1 a 20 dígitos); um trabalho mais novo que o substituiu fica rodando |
+| `<verbo>` | sempre: `status`, `on`, `off`, `paired`, `scan`, `pair-first`, `pair`, `cancel`, `connect`, `disconnect`, `forget`, `forget-all`, `reconnect`, `save` |
+| `mac=<endereço>` | `pair`, `connect`, `disconnect` e `forget`: `AA:BB:CC:DD:EE:FF`, hexadecimal maiúsculo |
+| `kind=<tipo>` | só `pair-first`: `headset` (fone, headset ou caixa de som, A2DP) ou `controller` (controle ou joystick) |
+| `job=<id>` | opcional, só `cancel`: o `id` do trabalho a parar (1 a 20 dígitos); um trabalho mais novo que o substituiu fica rodando |
 
-- **Resposta:** `reply.<id>`, primeira linha `ok` ou `fail <motivo>`; depois as linhas de dados.
+- **Resposta:** no `state` da pasta (`version 1`), as linhas `reply <id> ok` ou `reply <id> fail <motivo>` e
+  `data <id> <linha>`; as seis mais novas ficam. O cliente (`reqstate`) lê o `state` até achá-la.
   Os nomes dos aparelhos vão sempre em hexadecimal (até 64 bytes), nunca como texto livre.
 
 | Verbo | Efeito e linhas depois do `ok` |
@@ -1590,7 +1595,7 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
 | `scan` | começa a busca de 15 s (um trabalho): `job <id>` |
 | `pair-first` | começa "parear o primeiro deste tipo" (um trabalho): `job <id>` |
 | `pair` | começa parear, confiar e conectar um aparelho escolhido na lista (um trabalho): `job <id>` |
-| `cancel` | para o trabalho em andamento e desfaz um pareamento pela metade; sem trabalho, a linha `idle`. Com `job <id>`, só se `/run/lume/bt/job` ainda for desse trabalho (conferido e parado no mesmo pedido); senão nada para e vem a linha `other` |
+| `cancel` | para o trabalho em andamento e desfaz um pareamento pela metade; sem trabalho, a linha `idle`. Com `job=<id>`, só se o `job.id` do `state` ainda for desse trabalho (conferido e parado no mesmo pedido); senão nada para e vem a linha `other` |
 | `connect`, `disconnect` | um aparelho pareado; conectar um fone desconecta o outro (uma saída de som por vez) e o torna o último fone |
 | `forget` | tira o aparelho do BlueZ e do cartão |
 | `forget-all` | tira todos os aparelhos do BlueZ e todos os pareamentos do cartão (de qualquer adaptador), e esquece o último fone |
@@ -1604,21 +1609,21 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
 | `power failed` | o adaptador não mudou de estado |
 | `not paired`, `not connected`, `still connected` | `connect` de aparelho não pareado ou que não conectou; `disconnect` que não desconectou |
 | `card not written` | `forget` ou `save` sem conseguir gravar no cartão |
-| os da conferência | `not a regular file`, `not owned by game`, `too large`, `bad line`, `unknown field`, `field twice`, `unknown verb`, `unexpected field`, `bad mac`, `bad kind`, `bad job` |
+| os da conferência | `too large`, `bad line`, `bad id`, `bad by`, `unknown field`, `field twice`, `unknown verb`, `unexpected field`, `bad mac`, `bad kind`, `bad job`; e `expired` (o `by` passou) |
 
 - **Trabalhos** (`scan`, `pair-first`, `pair`): um por vez (um novo cancela o anterior, como
   "Parear fone" para a busca do painel), num grupo de processos próprio, para que o `cancel`
-  pare o `bluetoothctl` junto. O progresso fica em `/run/lume/bt/job` (escrito inteiro e
-  renomeado, `0640` do grupo `game`):
+  pare o `bluetoothctl` junto. O progresso fica no `state` (escrito inteiro e renomeado, `0640` do grupo `game`),
+  nas linhas com prefixo `job.`:
 
 | Linha | Conteúdo |
 |---|---|
-| `id <id>` | o `id` do pedido que começou o trabalho |
-| `what <trabalho>` | `scan`, `pair-first headset`, `pair-first controller` ou `pair <endereço>` |
-| `state <estado>` | `starting`, `searching`, `pairing`, `connecting`, e no fim `done`, `nothing` (15 s sem aparelho daquele tipo), `fail pair`, `fail connect` ou `cancelled` |
-| `left <s>` | os segundos que faltam da busca, enquanto `searching` |
-| `device <endereço> <tipo> <nome hex>` | o aparelho sendo pareado |
-| `found <endereço> <tipo> <nome hex>` | (`scan`) um por aparelho achado e não pareado: fones primeiro, depois controles, depois o resto |
+| `job.id <id>` | o `id` do pedido que começou o trabalho |
+| `job.what <trabalho>` | `scan`, `pair-first headset`, `pair-first controller` ou `pair <endereço>` |
+| `job.state <estado>` | `starting`, `searching`, `pairing`, `connecting`, e no fim `done`, `nothing` (15 s sem aparelho daquele tipo), `fail pair`, `fail connect` ou `cancelled` |
+| `job.left <s>` | os segundos que faltam da busca, enquanto `searching` |
+| `job.device <endereço> <tipo> <nome hex>` | o aparelho sendo pareado |
+| `job.found <endereço> <tipo> <nome hex>` | (`scan`) um por aparelho achado e não pareado: fones primeiro, depois controles, depois o resto |
 
   "Parear o primeiro": descoberta de 15 s; a cada segundo o serviço olha os aparelhos que a
   descoberta viu (com RSSI desta descoberta) e que não estão pareados, e o primeiro **do tipo
@@ -1632,9 +1637,9 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
   aparelho é removido (`remove`): nada fica pareado pela metade.
 - **Reconexão:** ao subir (com o Bluetooth ligado), a cada `on` e no `reconnect`: o último fone
   primeiro (um fone por vez), depois os controles pareados; quem já está conectado fica como
-  está. O estado fica em `/run/lume/bt/reconnect`: uma linha `device <endereço> <tipo>
+  está. O estado fica no `state` do serviço: uma linha `reconnect.device <endereço> <tipo>
   reconnecting|connected|failed` por aparelho (as linhas "Reconectando…" do painel; `failed`
-  volta a linha a ficar sem estado) e `state running|done`.
+  volta a linha a ficar sem estado) e `reconnect.state running|done`.
 - **No cartão:** `ROMS/system/bluetooth/<adaptador>/<aparelho>/info`, o arquivo do BlueZ de cada
   aparelho pareado (com a chave do pareamento), com `_` no lugar de `:` nos nomes das pastas (o
   exFAT não aceita `:`), gravado depois de cada pareamento e esquecimento (só os arquivos que
@@ -1647,7 +1652,7 @@ tela da 7.3); nenhum outro programa deve montar esses arquivos à mão.
   contado no log.
 - **Tempo:** o serviço atende um pedido por vez; os trabalhos e a reconexão correm em segundo
   plano, então o `cancel` é atendido na hora. O cliente espera 10 s pelos verbos rápidos e 30 s
-  por `connect` e `forget-all`; o painel acompanha o trabalho lendo `job` (um arquivo pequeno)
+  por `connect` e `forget-all`; o painel acompanha o trabalho lendo o `state` (um arquivo pequeno)
   ou com `wait_job` numa thread, nunca no laço da tela. O painel (7.3) chama `scan` ao abrir e
   depois de `set_on(true)` (a busca começa sozinha, recomendações 2 e 3 da 7.1).
 
