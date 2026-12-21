@@ -241,17 +241,95 @@ fn an_invitation_nobody_answers_times_out() {
 #[test]
 fn a_console_in_a_game_is_busy_and_its_game_goes_on() {
     let (c, m) = pair("busy", &[]);
-    m.send(Request::Busy { on: true });
+    m.send(Request::Busy { on: true, auto: None });
     std::thread::sleep(Duration::from_millis(200));
     c.send(Request::Invite { offer: gba(), port: None });
     c.wait("busy", |s| s.phase == Phase::Session && s.reason == Some(Reason::Busy));
     let s = m.state().unwrap();
     assert!(s.phase == Phase::Session && s.play.is_none(), "the busy console never shows the invitation");
     // its game closed: invitations come again
-    m.send(Request::Busy { on: false });
+    m.send(Request::Busy { on: false, auto: None });
     std::thread::sleep(Duration::from_millis(200));
     c.send(Request::Invite { offer: gba(), port: None });
     m.phase(Phase::Invite);
+}
+
+// ---- task 5.5: a game that links by itself on the direct cable ----
+
+fn auto(on: bool) -> Request {
+    Request::Busy { on, auto: on.then(gba) }
+}
+
+fn auto_starting(l: &Lume) -> LinkState {
+    l.wait("an automatic start", |s| s.phase == Phase::Starting && s.play.as_ref().is_some_and(|p| p.auto))
+}
+
+#[test]
+fn the_cable_goes_in_with_a_gba_game_open_on_both_and_the_match_starts_by_itself() {
+    // the R36S has its game open when the cable goes in: its lume-link starts, lume-run tells it
+    // at once; the GA36 joins with its own game open, and calls
+    let port = free_port();
+    let c = Lume::center("auto", port, &[]);
+    c.send(auto(true));
+    let m = Lume::member("auto", "ga36", port, &[]);
+    m.send(auto(true));
+    let s = auto_starting(&c);
+    let play = s.play.unwrap();
+    let start = play.start.expect("the center hosts in place: the mode, port 0 until it serves");
+    assert_eq!((start.players.as_slice(), start.server.port()), (&[1u8, 2][..], 0));
+    let invite = play.invite;
+    let s = auto_starting(&m);
+    assert_eq!(s.play.unwrap().invite, invite);
+    // lume-run on each side: the save copied, the host serving in place
+    m.send(Request::Ready { invite });
+    c.send(Request::Ready { invite });
+    c.send(Request::Serving { invite, port: 55435 });
+    let s = m.phase(Phase::Match);
+    let play = s.play.unwrap();
+    assert!(play.auto);
+    assert_eq!(play.start.unwrap().server, "127.0.0.1:55435".parse::<SocketAddr>().unwrap());
+    assert!(c.phase(Phase::Match).play.unwrap().auto);
+    assert!(m.log().contains("link OK automatic invite"), "{}", m.log());
+}
+
+#[test]
+fn an_automatic_call_without_such_a_game_on_the_other_side_is_refused_quietly() {
+    let (c, m) = pair("auto-refused", &[]);
+    m.send(auto(true));
+    m.wait("refused", |s| s.phase == Phase::Session && s.reason == Some(Reason::Busy));
+    let s = c.state().unwrap();
+    assert!(s.phase == Phase::Session && s.play.is_none(), "nothing for a screen on the center: {s:?}");
+    assert!(c.log().contains("refused: no game here that links by itself"), "{}", c.log());
+    // later the center opens its game: it calls, and the member's open game answers
+    c.send(auto(true));
+    let invite = auto_starting(&m).play.unwrap().invite;
+    assert_eq!(invite >> 24, 1, "the center called");
+    assert_eq!(auto_starting(&c).play.unwrap().invite, invite);
+    // a game closing before the start ends it for both, and nothing is left open
+    m.send(auto(false));
+    c.wait("ended", |s| s.phase == Phase::Session && s.reason == Some(Reason::Quit));
+    m.wait("ended here", |s| s.phase == Phase::Session && s.reason == Some(Reason::Quit));
+}
+
+#[test]
+fn a_console_without_such_a_game_answers_an_automatic_call_with_busy_even_when_idle() {
+    // the member has no game open (the launcher): an automatic call never reaches its screen
+    let (c, m) = pair("auto-idle", &[]);
+    c.send(auto(true));
+    c.wait("refused", |s| s.phase == Phase::Session && s.reason == Some(Reason::Busy));
+    let s = m.state().unwrap();
+    assert!(s.phase == Phase::Session && s.play.is_none(), "{s:?}");
+}
+
+#[test]
+fn both_games_opening_at_once_form_one_match() {
+    // the two calls may cross: the center takes the member's, the member ignores the center's
+    let (c, m) = pair("auto-cross", &[]);
+    c.send(auto(true));
+    m.send(auto(true));
+    let invite = auto_starting(&c).play.unwrap().invite;
+    let s = m.wait("the same start", |s| s.phase == Phase::Starting && s.play.as_ref().is_some_and(|p| p.invite == invite));
+    assert!(s.play.unwrap().auto);
 }
 
 #[test]

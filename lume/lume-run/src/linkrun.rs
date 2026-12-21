@@ -27,15 +27,22 @@
 //! does, docs/LAUNCHER.md); a suspension by the power button ends the match first, with the
 //! request to `lume-link` that tells the others. The state of `lume-link` is read every second:
 //! the other console gone, or the match ended there, shows the notice of the prototype.
+//!
+//! The automatic link of the direct cable (task 5.5): a RetroArch game whose core has a
+//! `netpacket` mode (GBA) is opened with the standby netplay settings, leaves the flag
+//! [`AUTO_FLAG`] for `usb-gadget` while it runs, and tells every `lume-link` it sees that it links
+//! by itself (`busy` with its offer). When an automatic match forms, both copy the save and say
+//! `ready`; the host (the center, the R36S) hosts in the running game ([`ask_host`]) and says
+//! `serving`; the other one saves a state in RetroArch's current slot (the user's state of that
+//! slot set aside and put back after the load), closes the game and opens it again at once as a
+//! member of the match from that state ([`AutoLink`], [`with_entry_slot`]).
 
-use std::io::Write;
 use std::net::Ipv4Addr;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use lume_core::catalog::{Catalog, LinkMode, LinkRole};
 use lume_core::input::Action;
-use lume_core::link::{LinkState, Phase, Reason};
+use lume_core::link::{LinkState, Phase, Reason, Request};
 use lume_core::linkmatch::MatchInput;
 
 /// RetroArch's settings of every match, whatever the mode (D8): no hotkey loads a state,
@@ -281,29 +288,256 @@ pub fn blocked(a: Action) -> bool {
 }
 
 /// The request that ends the match for everyone, to `lume-link` (D15: one JSON line in the FIFO
-/// `/run/lume/link/cmd`). The requests are frozen with task 3.2; this one must follow them.
-pub fn end_request(reason: Reason) -> String {
-    // the names of link.rs (`Reason`, snake_case); lume-run ends a match only for these
+/// `/run/lume/link/cmd`, in the format frozen with task 3.2, `Request::End`). `invite` is the
+/// one of the match (0 when it is no longer known: after a `lost` phase `lume-link` takes any).
+pub fn end_request(invite: u32, reason: Reason) -> Request {
+    // lume-run ends a match only for these
     let reason = match reason {
-        Reason::Quit => "quit",
-        Reason::Sleep => "sleep",
-        Reason::StartFailed => "start_failed",
-        _ => "other",
+        Reason::Quit | Reason::Sleep | Reason::StartFailed | Reason::SaveCopy => reason,
+        _ => Reason::Other,
     };
-    format!("{{\"cmd\":\"end\",\"reason\":\"{reason}\"}}\n")
+    Request::End { invite, reason }
 }
 
 /// `$LUME_RUN/link/cmd`, next to the state file.
 pub fn cmd_path() -> PathBuf {
-    lume_core::link::state_path().with_file_name("cmd")
+    lume_core::link::cmd_path()
 }
 
 /// Sends a request without waiting: no `lume-link` reading the FIFO (or no FIFO) is not an
 /// error of the game. False when it did not go.
-pub fn send(path: &Path, line: &str) -> bool {
-    match std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(path) {
-        Ok(mut f) => f.write_all(line.as_bytes()).is_ok(),
-        Err(_) => false,
+pub fn send(path: &Path, r: &Request) -> bool {
+    lume_core::link::send_to(path, r).is_ok()
+}
+
+// ---- task 5.5: the automatic link of the direct cable ----
+
+/// The flag of a game open that links by itself, in lume-run's runtime folder (in RAM): the
+/// game's pid and an end of line. `usb-gadget` on the R36S probes the cable for another console
+/// only while it exists and that process lives (docs/LUME-LINK.md, "Ligação automática").
+pub const AUTO_FLAG: &str = "link-auto";
+
+/// The GBA cartridge header's game code (4 letters at 0xAC); None for anything else (a packed
+/// ROM, a short file, other bytes).
+pub fn game_code(rom: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(rom).ok()?;
+    f.seek(SeekFrom::Start(0xAC)).ok()?;
+    let mut b = [0u8; 4];
+    f.read_exact(&mut b).ok()?;
+    b.iter().all(u8::is_ascii_alphanumeric).then(|| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// The version of a core as its .info says (`display_version`), made an id of the protocol
+/// (`[A-Za-z0-9._+-]`, up to 64); "unknown" without one. Both consoles carry the same image, so
+/// the same text means the same build of the core.
+pub fn core_version(info_dir: &Path, core: &str) -> String {
+    let text = std::fs::read_to_string(info_dir.join(format!("{core}_libretro.info"))).unwrap_or_default();
+    let v = text
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .find(|(k, _)| k.trim() == "display_version")
+        .map(|(_, v)| v.trim().trim_matches('"').to_string())
+        .unwrap_or_default();
+    let v: String = v.chars().map(|c| if c.is_ascii_alphanumeric() || "._+-".contains(c) { c } else { '-' }).take(64).collect();
+    if v.is_empty() { "unknown".into() } else { v }
+}
+
+/// The offer of a game that links by itself: a core with a `netpacket` mode for the system (the
+/// catalog decides; GBA on `gpsp`). None for every other game.
+pub fn auto_offer(catalog: &Catalog, system: &str, core: &str, rom: &Path, info_dir: &Path, title: &str) -> Option<lume_core::link::Offer> {
+    let modes: Vec<lume_core::link::Mode> = catalog.link_modes(system, core).into_iter().filter(|m| m.how == "netpacket" && m.max >= 2).map(LinkMode::offer).collect();
+    if modes.is_empty() {
+        return None;
+    }
+    let title: String = title.chars().filter(|c| !c.is_control()).take(128).collect();
+    let offer = lume_core::link::Offer {
+        system: system.into(),
+        core: core.into(),
+        core_version: core_version(info_dir, core),
+        modes,
+        game: game_code(rom).unwrap_or_else(|| "unknown".into()),
+        title: if title.trim().is_empty() { system.into() } else { title },
+    };
+    // what the format refuses is never sent (an odd system or core id)
+    Request::Busy { on: true, auto: Some(offer.clone()) }.encode().ok().map(|_| offer)
+}
+
+/// What the state of `lume-link` asks of a game that links by itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AutoStep {
+    /// tell this `lume-link` (a new one: the cable came) that the game is open and links
+    Tell,
+    /// an automatic match forms: copy the save, say `ready`; the host also hosts in place and
+    /// says `serving`
+    Prepare { invite: u32, host: bool },
+    /// the match began here, the host: the notice
+    Linked { other: String },
+    /// the match began and this console connects to the other: save a state, close and reopen
+    /// the game as a member of the match
+    Reopen { invite: u32, server: std::net::SocketAddr, mode: String, other: String },
+    /// the match of the host ended (the other left, the cable went)
+    Ended(LinkEvent),
+}
+
+/// Follows `lume-link` for a game that links by itself, every second; each step comes once.
+#[derive(Debug, Default)]
+pub struct AutoLink {
+    /// the `lume-link` already told
+    told: Option<u32>,
+    prepared: Option<u32>,
+    begun: Option<u32>,
+    /// RetroArch hosts already (the toggle would turn it off)
+    pub hosting: bool,
+    /// the host's watch of its match
+    watch: Option<Watch>,
+}
+
+impl AutoLink {
+    /// A game opened as a member of the match `invite` (the reopen): that match is joined.
+    pub fn joined(invite: Option<u32>) -> AutoLink {
+        AutoLink { prepared: invite, begun: invite, ..AutoLink::default() }
+    }
+
+    pub fn observe(&mut self, st: Option<&LinkState>) -> Vec<AutoStep> {
+        let mut out = Vec::new();
+        if let Some(w) = self.watch.as_mut() {
+            if let Some(ev) = w.observe(st) {
+                self.watch = None;
+                out.push(AutoStep::Ended(ev));
+            }
+        }
+        let Some(s) = st else {
+            self.told = None;
+            return out;
+        };
+        if self.told != Some(s.pid) {
+            self.told = Some(s.pid);
+            out.push(AutoStep::Tell);
+        }
+        let Some(p) = s.play.as_ref().filter(|p| p.auto) else { return out };
+        let host = |start: &lume_core::link::Start| start.players.first() == Some(&s.me);
+        let other = s.others().next().map(|m| m.console.model.to_uppercase()).unwrap_or_default();
+        match s.phase {
+            Phase::Starting if self.prepared != Some(p.invite) => {
+                self.prepared = Some(p.invite);
+                out.push(AutoStep::Prepare { invite: p.invite, host: p.start.as_ref().is_some_and(host) });
+            }
+            Phase::Match if self.begun != Some(p.invite) => {
+                let Some(start) = p.start.as_ref() else { return out };
+                self.begun = Some(p.invite);
+                if host(start) {
+                    let mut w = Watch::default();
+                    w.observe(st);
+                    self.watch = Some(w);
+                    out.push(AutoStep::Linked { other });
+                } else {
+                    out.push(AutoStep::Reopen { invite: p.invite, server: start.server, mode: start.mode.clone(), other });
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// This console hosts an automatic match that goes on (its end goes to `lume-link`).
+    pub fn hosting_a_match(&self) -> bool {
+        self.watch.is_some()
+    }
+}
+
+/// The `link=` value of the reopened game: a member of the match at the center's server.
+pub fn member_link(server: std::net::SocketAddr, mode: &str) -> String {
+    format!("member {server} {mode}")
+}
+
+/// The argv of the reopened game: RetroArch's entry slot (`-e`) on `slot`, which loads the state
+/// just saved there, before the content (the last argument).
+pub fn with_entry_slot(argv: &[String], slot: u32) -> Vec<String> {
+    let mut v = argv.to_vec();
+    if let Some(i) = v.iter().position(|a| a == "-e").filter(|i| i + 1 < v.len()) {
+        v[i + 1] = slot.to_string();
+    } else {
+        let at = v.len().saturating_sub(1).max(1);
+        v.splice(at..at, ["-e".to_string(), slot.to_string()]);
+    }
+    v
+}
+
+/// The suffix of a user's state file kept aside while the slot holds the state of the reopen.
+pub const KEEP_SUFFIX: &str = ".lume-keep";
+
+fn with_suffix(p: &Path, s: &str) -> PathBuf {
+    let mut o = p.as_os_str().to_owned();
+    o.push(s);
+    PathBuf::from(o)
+}
+
+/// Before the save of the reopen: the user's state of that slot (and its picture) is set aside
+/// by a rename on the card, so the state of the reopen never takes its place for good.
+pub fn keep_slot(state: &Path, picture: &Path) -> std::io::Result<()> {
+    for f in [state, picture] {
+        let kept = with_suffix(f, KEEP_SUFFIX);
+        let _ = std::fs::remove_file(&kept);
+        match std::fs::rename(f, &kept) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// After the reopened game loaded the state (or when it failed): the slot as the user left it.
+/// The state of the reopen goes; a slot that was empty is empty again. True when anything was
+/// put back or removed.
+pub fn restore_slot(state: &Path, picture: &Path) -> bool {
+    let mut any = false;
+    for f in [state, picture] {
+        let kept = with_suffix(f, KEEP_SUFFIX);
+        if kept.exists() {
+            any |= std::fs::rename(&kept, f).is_ok();
+        } else {
+            any |= std::fs::remove_file(f).is_ok();
+        }
+    }
+    any
+}
+
+/// At the start of a game alone: a slot set aside by a reopen that never finished (the console
+/// went off in between) goes back. Only the kept files are looked at.
+pub fn restore_left_behind(prefix: &str) -> usize {
+    let p = Path::new(prefix);
+    let (Some(dir), Some(name)) = (p.parent(), p.file_name().and_then(|n| n.to_str())) else { return 0 };
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let mut n = 0;
+    for e in rd.flatten() {
+        let f = e.file_name();
+        let Some(f) = f.to_str() else { continue };
+        if f.starts_with(name) && f.ends_with(KEEP_SUFFIX) && std::fs::rename(e.path(), dir.join(&f[..f.len() - KEEP_SUFFIX.len()])).is_ok() {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// The notice of the host when the automatic match begins.
+pub fn linked_notice(lang: &str, other: &str) -> crate::slots::Notice {
+    use lume_core::gametext::{text, Text};
+    crate::slots::Notice { kind: crate::slots::Kind::Ok, ms: LINK_NOTICE_MS, title: text(lang, Text::LinkLinked, &other_or_console(lang, other)), sub: text(lang, Text::LinkCableOn, ""), pic: None }
+}
+
+/// The notice of the console that reopens, before it closes the game.
+pub fn reopen_notice(lang: &str, other: &str) -> crate::slots::Notice {
+    use lume_core::gametext::{text, Text};
+    crate::slots::Notice { kind: crate::slots::Kind::Ok, ms: LINK_NOTICE_MS, title: text(lang, Text::LinkLinking, &other_or_console(lang, other)), sub: text(lang, Text::LinkReopens, ""), pic: None }
+}
+
+fn other_or_console(lang: &str, other: &str) -> String {
+    match (other.is_empty(), lang) {
+        (false, _) => other.to_string(),
+        (true, "es") => "consola".into(),
+        (true, _) => "console".into(),
     }
 }
 
@@ -550,12 +784,145 @@ mod tests {
 
     #[test]
     fn the_end_request_names_the_reason() {
-        assert_eq!(end_request(Reason::Quit), "{\"cmd\":\"end\",\"reason\":\"quit\"}\n");
-        assert_eq!(end_request(Reason::Sleep), "{\"cmd\":\"end\",\"reason\":\"sleep\"}\n");
+        // the frozen request of lume-link (3.2), with the match's invitation
+        assert_eq!(end_request(3, Reason::Quit).encode().unwrap(), "{\"v\":1,\"req\":\"end\",\"invite\":3,\"reason\":\"quit\"}\n");
+        assert_eq!(end_request(3, Reason::Sleep).encode().unwrap(), "{\"v\":1,\"req\":\"end\",\"invite\":3,\"reason\":\"sleep\"}\n");
+        assert_eq!(end_request(3, Reason::LinkLost), Request::End { invite: 3, reason: Reason::Other });
         // no lume-link: nothing waits, nothing fails
         let d = tmp("cmd");
-        assert!(!send(&d.join("cmd"), &end_request(Reason::Quit)));
+        assert!(!send(&d.join("cmd"), &end_request(3, Reason::Quit)));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // ---- 5.5 ----
+
+    fn auto_state(phase: Phase, me: u8, players: Option<(&[u8], &str)>) -> LinkState {
+        use lume_core::link::{Console, Member, Mode, Offer, Play, Start};
+        let c = |m: &str| Console { name: format!("Lume {m}"), model: m.into(), build: "1".into(), arch: String::new() };
+        let offer = Offer { system: "gba".into(), core: "gpsp_lume".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "T".into() };
+        let start = players.map(|(p, server)| Start { mode: "wireless".into(), players: p.to_vec(), server: server.parse().unwrap() });
+        LinkState {
+            me,
+            pid: 40,
+            session: "s".into(),
+            members: vec![Member { n: 1, console: c("r36s") }, Member { n: 2, console: c("ga36") }],
+            play: Some(Play { invite: 33554433, from: 2, offer, start, auto: true }),
+            ..LinkState::new(phase)
+        }
+    }
+
+    #[test]
+    fn the_center_prepares_hosts_in_place_and_tells_the_end() {
+        let mut a = AutoLink::default();
+        // no lume-link: nothing; a new one: told once
+        assert!(a.observe(None).is_empty());
+        let session = LinkState { play: None, ..auto_state(Phase::Session, 1, None) };
+        assert_eq!(a.observe(Some(&session)), [AutoStep::Tell]);
+        assert!(a.observe(Some(&session)).is_empty());
+        // the match forms: the center has the mode and port 0, it hosts
+        let starting = auto_state(Phase::Starting, 1, Some((&[1, 2], "10.55.0.202:0")));
+        assert_eq!(a.observe(Some(&starting)), [AutoStep::Prepare { invite: 33554433, host: true }]);
+        assert!(a.observe(Some(&starting)).is_empty(), "once");
+        let m = auto_state(Phase::Match, 1, Some((&[1, 2], "10.55.0.202:55435")));
+        assert_eq!(a.observe(Some(&m)), [AutoStep::Linked { other: "GA36".into() }]);
+        assert!(a.hosting_a_match());
+        assert!(a.observe(Some(&m)).is_empty());
+        // the cable goes: lume-link stops, the notice once, and a new lume-link is told again
+        assert_eq!(a.observe(None), [AutoStep::Ended(LinkEvent::Lost("GA36".into()))]);
+        assert!(!a.hosting_a_match());
+        assert_eq!(a.observe(Some(&session)), [AutoStep::Tell]);
+        // a play that is not automatic is the launcher's business
+        let mut plain = auto_state(Phase::Starting, 1, Some((&[1, 2], "10.55.0.202:0")));
+        plain.play.as_mut().unwrap().auto = false;
+        plain.pid = 41;
+        assert_eq!(AutoLink::default().observe(Some(&plain)), [AutoStep::Tell]);
+    }
+
+    #[test]
+    fn the_member_prepares_then_reopens_as_a_member_of_the_match() {
+        let mut a = AutoLink::default();
+        let starting = auto_state(Phase::Starting, 2, None);
+        assert_eq!(a.observe(Some(&starting)), [AutoStep::Tell, AutoStep::Prepare { invite: 33554433, host: false }]);
+        let m = auto_state(Phase::Match, 2, Some((&[1, 2], "10.55.0.202:55435")));
+        let server: std::net::SocketAddr = "10.55.0.202:55435".parse().unwrap();
+        assert_eq!(a.observe(Some(&m)), [AutoStep::Reopen { invite: 33554433, server, mode: "wireless".into(), other: "R36S".into() }]);
+        assert!(a.observe(Some(&m)).is_empty(), "one reopen per match");
+        // the reopened game is in that match: it never reopens for it again
+        assert_eq!(AutoLink::joined(Some(33554433)).observe(Some(&m)), [AutoStep::Tell]);
+        assert_eq!(member_link(server, "wireless"), "member 10.55.0.202:55435 wireless");
+        let launch = lume_core::linkmatch::MatchInput::from_launch(&member_link(server, "wireless"), "gba", "gpsp_lume", "a.gba").unwrap();
+        assert_eq!((launch.role, launch.port()), (LinkRole::Member, 55435));
+    }
+
+    #[test]
+    fn the_reopened_game_loads_the_saved_slot() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(with_entry_slot(&a(&["ra", "--lume-set", "x=1", "-e", "3", "-L", "c.so", "/r/a.gba"]), 5), a(&["ra", "--lume-set", "x=1", "-e", "5", "-L", "c.so", "/r/a.gba"]));
+        assert_eq!(with_entry_slot(&a(&["ra", "-L", "c.so", "/r/a.gba"]), 0), a(&["ra", "-L", "c.so", "-e", "0", "/r/a.gba"]));
+        assert_eq!(slots_start(&with_entry_slot(&a(&["ra", "/r/a.gba"]), 2)), 2);
+    }
+
+    fn slots_start(argv: &[String]) -> u32 {
+        crate::slots::start_slot(argv)
+    }
+
+    #[test]
+    fn the_users_slot_is_set_aside_and_put_back() {
+        let d = tmp("keep");
+        let (st, pic) = (d.join("G.state2"), d.join("G.state2.png"));
+        std::fs::write(&st, "mine").unwrap();
+        std::fs::write(&pic, "my picture").unwrap();
+        keep_slot(&st, &pic).unwrap();
+        assert!(!st.exists() && !pic.exists());
+        // the save of the reopen takes the slot for a moment
+        std::fs::write(&st, "reopen").unwrap();
+        assert!(restore_slot(&st, &pic));
+        assert_eq!(std::fs::read_to_string(&st).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(&pic).unwrap(), "my picture");
+        // a slot that was empty is empty again
+        let st0 = d.join("G.state");
+        keep_slot(&st0, &d.join("G.state.png")).unwrap();
+        std::fs::write(&st0, "reopen").unwrap();
+        std::fs::write(d.join("G.state.png"), "p").unwrap();
+        assert!(restore_slot(&st0, &d.join("G.state.png")));
+        assert!(!st0.exists() && !d.join("G.state.png").exists());
+        // the console went off in between: the next game alone puts it back
+        keep_slot(&st, &pic).unwrap();
+        std::fs::write(&st, "reopen").unwrap();
+        assert_eq!(restore_left_behind(&d.join("G").display().to_string()), 2);
+        assert_eq!(std::fs::read_to_string(&st).unwrap(), "mine");
+        assert_eq!(restore_left_behind(&d.join("G").display().to_string()), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_a_core_with_a_netpacket_mode_links_by_itself() {
+        let d = tmp("offer");
+        let cat = d.join("systems.json");
+        std::fs::write(&cat, r#"{"schema":3,"systems":[],"cores":{
+            "pk":{"package":"p","file":"pk_libretro.so","link":[{"id":"wireless","max":4,"how":"netpacket","same":["core_version"]}]},
+            "pads":{"package":"q","file":"q_libretro.so","link":[{"id":"pads","max":2,"how":"input","same":["core_version","game"]}]}}}"#).unwrap();
+        let cat = Catalog::load(&cat).unwrap();
+        std::fs::write(d.join("pk_libretro.info"), "display_name = \"x\"\ndisplay_version = \"0.91 (abc)\"\n").unwrap();
+        let mut rom = vec![0u8; 0xC0];
+        rom[0xAC..0xB0].copy_from_slice(b"BPEE");
+        std::fs::write(d.join("a.gba"), &rom).unwrap();
+        let o = auto_offer(&cat, "gba", "pk", &d.join("a.gba"), &d, "A Game").unwrap();
+        assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("0.91--abc-", "BPEE", "A Game"));
+        assert_eq!(o.modes, [lume_core::link::Mode { id: "wireless".into(), max: 4 }]);
+        // a packed ROM, no .info: still an offer
+        let o = auto_offer(&cat, "gba", "pk", &d.join("a.zip"), &d.join("none"), "").unwrap();
+        assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("unknown", "unknown", "gba"));
+        assert!(auto_offer(&cat, "snes", "pads", &d.join("a.gba"), &d, "x").is_none(), "input sync is not automatic");
+        assert!(auto_offer(&cat, "gba", "none", &d.join("a.gba"), &d, "x").is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_notices_of_the_automatic_link() {
+        assert_eq!(linked_notice("pt", "GA36").line(), "note ok 5000 Ligado ao GA36|Cabo link conectado|");
+        assert_eq!(reopen_notice("en", "R36S").line(), "note ok 5000 Linking with the R36S|The game reopens at the same point|");
+        assert_eq!(reopen_notice("es", "").title, "Conectando a la consola");
     }
 
     fn state(phase: Phase, reason: Option<Reason>) -> LinkState {

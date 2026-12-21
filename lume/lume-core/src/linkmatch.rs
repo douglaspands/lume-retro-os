@@ -138,6 +138,7 @@ mod tests {
                     title: "T".into(),
                 },
                 start: Some(Start { mode: "cable".into(), players, server: server.parse().unwrap() }),
+                auto: false,
             }),
             reason: None,
             other: None,

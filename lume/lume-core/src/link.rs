@@ -123,13 +123,18 @@ pub enum Body {
     /// Everyone in the session, the center included; sent at each change.
     Members { members: Vec<Member> },
     /// `invite` numbers the invitation within the session; the answers repeat it. With `port`,
-    /// who invites already plays and serves the match there (task 5.3), so it hosts it.
+    /// who invites already plays and serves the match there (task 5.3), so it hosts it. With
+    /// `auto` (task 5.5), the inviter has a game open that links by itself on the direct cable:
+    /// a console with such a game open accepts with no question, any other refuses with `busy`,
+    /// and no screen ever shows it.
     Invite {
         invite: u32,
         #[serde(flatten)]
         offer: Offer,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         port: Option<u16>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        auto: bool,
     },
     Accept {
         invite: u32,
@@ -147,6 +152,10 @@ pub enum Body {
     End { invite: u32, reason: Reason },
     /// Still here; nothing to answer.
     Ping,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 const TYPES: [&str; 10] = ["hello", "welcome", "members", "invite", "accept", "refuse", "ready", "start", "end", "ping"];
@@ -392,6 +401,10 @@ pub struct Play {
     /// mode, then [`Request::Serving`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<Start>,
+    /// an automatic match of the direct cable (task 5.5): no screen shows it, `lume-run` copies
+    /// the save, says `ready` and opens the match by itself
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -555,8 +568,13 @@ pub enum Request {
     /// The match is over here: `quit`, `sleep`, `save_copy`, `start_failed`. After a `lost`
     /// phase, the game closed.
     End { invite: u32, reason: Reason },
-    /// A game is open on this console outside a match: invitations get `busy`.
-    Busy { on: bool },
+    /// A game is open on this console outside a match: invitations get `busy`. With `auto`
+    /// (task 5.5), the game links by itself on the direct cable: the offer of the open game.
+    Busy {
+        on: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auto: Option<Offer>,
+    },
 }
 
 const REQUESTS: [&str; 8] = ["invite", "accept", "refuse", "cancel", "ready", "serving", "end", "busy"];
@@ -565,7 +583,7 @@ impl Request {
     fn check(&self) -> Result<(), &'static str> {
         match self {
             Request::Invite { port: Some(p), .. } | Request::Serving { port: p, .. } if *p < 1024 => Err("port"),
-            Request::Invite { offer, .. } | Request::Accept { offer, .. } => offer.check(),
+            Request::Invite { offer, .. } | Request::Accept { offer, .. } | Request::Busy { auto: Some(offer), .. } => offer.check(),
             _ => Ok(()),
         }
     }
@@ -654,7 +672,7 @@ mod tests {
                 r#"{"v":1,"from":1,"type":"members","members":[{"n":1,"name":"Lume R36S","model":"r36s","build":"20261220-120000"},{"n":2,"name":"Lume GA36","model":"ga36","build":"20261220-120000"},{"n":3,"name":"Lume GA36","model":"ga36","build":"20261220-120000"}]}"#,
             ),
             (
-                m(2, Body::Invite { invite: 7, offer: offer(), port: None }),
+                m(2, Body::Invite { invite: 7, offer: offer(), port: None, auto: false }),
                 r#"{"v":1,"from":2,"type":"invite","invite":7,"system":"gba","core":"gpsp_lume","core_version":"0.91-r3","modes":[{"id":"wireless","max":4},{"id":"mul_poke","max":2}],"game":"ABCD","title":"Example \"A\"\\é"}"#,
             ),
             (
@@ -758,12 +776,33 @@ mod tests {
         let line = r#"{"v":1,"from":0,"type":"hello","name":"Lume GA36","model":"ga36","build":"20261220-120000","arch":"armv7"}"#;
         assert_eq!(Message::new(0, Body::Hello(c.clone())).encode().unwrap(), format!("{line}\n"));
         assert_eq!(decode(line), Ok(Message::new(0, Body::Hello(c))));
-        let m = Message::new(2, Body::Invite { invite: 7, offer: offer(), port: Some(55435) });
+        let m = Message::new(2, Body::Invite { invite: 7, offer: offer(), port: Some(55435), auto: false });
         let line = m.encode().unwrap();
         assert!(line.ends_with(",\"port\":55435}\n"), "{line}");
         assert_eq!(Message::decode(line.as_bytes()), Ok(m));
         assert_eq!(decode(r#"{"v":1,"from":2,"type":"invite","invite":7,"system":"gba","core":"c","core_version":"1","modes":[{"id":"w","max":2}],"game":"A","title":"T","port":80}"#), Err(Error::Malformed("port")));
         assert_eq!(decode(r#"{"v":1,"from":0,"type":"hello","name":"a","model":"ga36","build":"1","arch":"arm v7"}"#), Err(Error::Malformed("arch")));
+    }
+
+    #[test]
+    fn the_fields_added_by_5_5_keep_the_frozen_lines() {
+        // the automatic invitation of the direct cable, its play in the state file, and the
+        // offer of the open game in `busy`: optional, absent when off, so every frozen line stays
+        let m = Message::new(2, Body::Invite { invite: 7, offer: offer(), port: None, auto: true });
+        let line = m.encode().unwrap();
+        assert!(line.ends_with(",\"auto\":true}\n"), "{line}");
+        assert_eq!(Message::decode(line.as_bytes()), Ok(m));
+        let r = Request::Busy { on: true, auto: Some(offer()) };
+        let line = r.encode().unwrap();
+        assert!(line.starts_with(r#"{"v":1,"req":"busy","on":true,"auto":{"system":"gba","core":"gpsp_lume""#), "{line}");
+        assert_eq!(Request::decode(line.as_bytes()), Ok(r));
+        assert_eq!(Request::decode(br#"{"v":1,"req":"busy","on":false}"#), Ok(Request::Busy { on: false, auto: None }));
+        // an offer out of the format is refused here too
+        let bad = Request::Busy { on: true, auto: Some(Offer { modes: Vec::new(), ..offer() }) };
+        assert_eq!(bad.encode(), Err(Error::Malformed("modes")));
+        let s = LinkState { play: Some(Play { invite: 7, from: 3, offer: offer(), start: None, auto: true }), ..in_session(Phase::Starting) };
+        assert!(s.format().contains(",\"auto\":true}"), "{}", s.format());
+        assert_eq!(LinkState::parse(&s.format()), Some(s));
     }
 
     #[test]
@@ -776,7 +815,7 @@ mod tests {
             (Request::Ready { invite: 7 }, r#"{"v":1,"req":"ready","invite":7}"#),
             (Request::Serving { invite: 7, port: 55435 }, r#"{"v":1,"req":"serving","invite":7,"port":55435}"#),
             (Request::End { invite: 7, reason: Reason::Quit }, r#"{"v":1,"req":"end","invite":7,"reason":"quit"}"#),
-            (Request::Busy { on: true }, r#"{"v":1,"req":"busy","on":true}"#),
+            (Request::Busy { on: true, auto: None }, r#"{"v":1,"req":"busy","on":true}"#),
         ];
         for (r, line) in &all {
             assert_eq!(r.encode().unwrap(), format!("{line}\n"));
@@ -809,11 +848,11 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("cmd");
         // no lume-link: not created, not delivered
-        assert!(send_to(&p, &Request::Busy { on: true }).is_err());
+        assert!(send_to(&p, &Request::Busy { on: true, auto: None }).is_err());
         assert!(!p.exists());
         let c = std::ffi::CString::new(p.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o620) }, 0);
-        assert!(send_to(&p, &Request::Busy { on: true }).is_err(), "no reader: dropped, not blocked");
+        assert!(send_to(&p, &Request::Busy { on: true, auto: None }).is_err(), "no reader: dropped, not blocked");
         use std::io::Read;
         use std::os::unix::fs::OpenOptionsExt;
         let mut r = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&p).unwrap();
@@ -860,7 +899,7 @@ mod tests {
         let bad = |f: &dyn Fn(&mut Offer)| {
             let mut o = offer();
             f(&mut o);
-            Message::new(2, Body::Invite { invite: 1, offer: o, port: None }).encode().unwrap_err()
+            Message::new(2, Body::Invite { invite: 1, offer: o, port: None, auto: false }).encode().unwrap_err()
         };
         assert_eq!(bad(&|o| o.modes.clear()), Error::Malformed("modes"));
         assert_eq!(bad(&|o| o.modes[1].max = 1), Error::Malformed("modes"));
@@ -921,7 +960,7 @@ mod tests {
     }
 
     fn play(start: Option<Start>) -> Option<Play> {
-        Some(Play { invite: 7, from: 3, offer: offer(), start })
+        Some(Play { invite: 7, from: 3, offer: offer(), start, auto: false })
     }
 
     #[test]

@@ -721,16 +721,123 @@ kill -TERM $RUN; wait $RUN
 until_cs 200 '! alive $p'
 check "console-host: TERM of the service turns it off" '[ "$out" = "console-host: on usb1 10.55.0.202 10.55.0.201" ] && [ "$(cat $RS)" = device ] && ! alive $p && [ "$(chs)" = "off the USB service stopped" ]'
 rm -rf "$W/net/usb1"
+
+### lume-link 5.5: the automatic link of the direct cable. The R36S probes the cable (VBUS on for
+### PROBE_WAIT, every PROBE_EVERY) only while a game that links by itself is open (lume-run's
+### flag with the game's pid) and the port is free; it keeps the host role only for a Lume console.
+AF="$W/link-auto"
+export LINK_AUTO="$AF" PROBE_EVERY=1 PROBE_WAIT=0.5 PROBE_POLL=0.1 USB_DEVICES="$W/usbbus"
+mkdir -p "$W/usbbus/usb1"   # the root hub of the port: not a device that answered
+echo "not attached" > "$W/udc/ff300000.usb/state"
+# every change of VBUS (the regulator), in order
+vbuswatch() {
+	local c p=""
+	while :; do
+		read -r c < "$REG"
+		[ "$c" = "$p" ] || echo "$c" >> "$W/vbus.log"
+		p=$c
+		sleep 0.01
+	done
+}
+vbus_on() {
+	local n
+	n=$(grep -c '^enabled$' "$W/vbus.log" 2>/dev/null)
+	echo "${n:-0}"
+}
+# the other end of the cable: something enumerates once the port is host (VBUS on); a Lume
+# console then shows its network
+peer() {  # lume|other
+	# the start of a probe, not the tail of one
+	while [ "$(cat "$RS")" != host ] || [ "$(chs)" != waiting ]; do sleep 0.02; done
+	mkdir -p "$W/usbbus/1-1"
+	[ "$1" = lume ] || return 0
+	sleep 0.3
+	plug usb1 1-1
+	$GADGET_SH host-add usb1
+}
+rm -f "$EV" "$L" "$W/vbus.log" "$AF"; : > "$LOG"
+vbuswatch & VW=$!
+$GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 '[ -p "$W/run/wake" ] && [ "$(cat $RS)" = device ]'
+sleep 1.5
+check "auto link: no game that links by itself, no probe: VBUS never on" '[ "$(vbus_on)" = 0 ] && ! grep -q "auto link" $W/run.out'
+# a flag left by a game that is gone does not count
+echo 999999 > "$AF"
+sleep 1
+check "auto link: a flag whose game is gone does not count" '[ "$(vbus_on)" = 0 ]'
+# the game opens: probes, each one short and back to the device role
+sleep 1000 & GAME=$!
+echo $GAME > "$AF"
+sleep 3.5
+n=$(vbus_on)
+check "auto link: a game open and the port free: a probe every second or so (saw $n)" '[ $n -ge 2 ] && [ $n -le 4 ]'
+until_cs 200 '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+check "auto link: VBUS off and the device role between the probes" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ] && [ "$(chs)" = "off no Lume console within 0.5 s" ]'
+check "auto link: probing said once, the probes themselves not logged" '[ "$(grep -c "auto link: probing for another console every 1 s" "$EV")" = 1 ] && ! grep -q "console-host: on, waiting" "$EV" && ! grep -q "console-host: port role host" $W/run.out'
+check "auto link: cdc_ncm loaded once for every probe" '[ "$(grep -c "^modprobe cdc_ncm" "$LOG")" = 1 ]'
+# a PC comes: never VBUS with the UDC in use
+until_cs 300 '[ "$(cat $REG)" = disabled ] && [ "$(cat $RS)" = device ]'
+echo configured > "$W/udc/ff300000.usb/state"
+until_cs 300 'grep -q "auto link: stopped probing (a PC is on the cable (UDC configured))" "$EV"'
+n=$(vbus_on)
+sleep 2
+check "auto link: a PC on the cable stops the probes, VBUS stays off" '[ "$(vbus_on)" = $n ] && [ "$(cat $REG)" = disabled ] && [ "$(cat $RS)" = device ]'
+echo "not attached" > "$W/udc/ff300000.usb/state"
+until_cs 300 '[ "$(grep -c "auto link: probing for another console" "$EV")" = 2 ]'
+check "auto link: the PC gone, probing again (said once more)" '[ "$(grep -c "auto link: probing for another console" "$EV")" = 2 ]'
+# the GA36 at the other end: it answers, its network shows, the link stays
+rm -f "$L"
+peer lume &
+until_cs 500 '[ -s "$L" ] && grep -q "auto link: another console on usb1" $W/run.out'
+check "auto link: another console found: lume-link the centre on the link" '[ "$(tail -n 1 $L)" = "start center --listen 10.55.0.202 --model ga36" ] && alive $(linkpid usb1) && grep -q "usb: auto link: another console on usb1, linked" $W/run.out'
+sleep 1.5
+check "auto link: the host role and VBUS stay with a console on the cable" '[ "$(cat $RS)" = host ] && [ "$(cat $REG)" = enabled ] && [ "$(chs)" = "on usb1 10.55.0.202 10.55.0.201" ] && [ "$(grep -c " usb OK console-host: another console on usb1" "$EV")" = 1 ]'
+# the game closes: the link goes, VBUS off, no more probes
+p=$(linkpid usb1)
+kill $GAME
+until_cs 300 '[ "$(cat $RS)" = device ]'
+sleep 0.3
+check "auto link: the game closed: lume-link stopped, device role, VBUS off" '! alive $p && [ "$(cat $REG)" = disabled ] && [ "$(chs)" = "off the game closed" ] && grep -q " usb OK auto link: stopped probing (the game closed)$" "$EV"'
+n=$(vbus_on)
+sleep 1.5
+check "auto link: no probe after the game closed" '[ "$(vbus_on)" = $n ]'
+rm -rf "$W/net/usb1" "$W/usbbus/1-1"
+# something that is not a Lume console answers: the whole wait once, then no more probes
+sleep 1000 & GAME=$!
+echo $GAME > "$AF"
+peer other &
+until_cs 800 'grep -q "auto link: a USB device that is not a Lume console is on the cable" "$EV"'
+check "auto link: a device that answers gets the whole wait, then the probes stop for this game" 'grep -q "usb: auto link: a USB device answered the probe, waiting up to 3 s" $W/run.out && [ "$(cat $REG)" = disabled ] && [ "$(cat $RS)" = device ]'
+n=$(vbus_on)
+sleep 2
+check "auto link: no probe while that device stays" '[ "$(vbus_on)" = $n ]'
+kill $GAME
+until_cs 300 '[ "$(grep -c "auto link: stopped probing (the game closed)" "$EV")" = 2 ]'
+rm -rf "$W/usbbus/1-1"
+# TERM with a probe going: the port a device again
+sleep 1000 & GAME=$!
+echo $GAME > "$AF"
+until_cs 300 '[ "$(cat $RS)" = host ]'
+kill -TERM $RUN; wait $RUN
+check "auto link: TERM during a probe leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+kill $VW $GAME
 # the GA36: no role switch
 kill $VBUSD
 rm -rf "$W/role/"*
+sleep 1000 & GAME=$!
+echo $GAME > "$AF"
 $GADGET_SH run > "$W/run.out" 2>&1 &
 RUN=$!
 until_cs 300 '[ -p "$W/run/wake" ]'
 out=$($GADGET_SH console-host on); rc=$?
 check "console-host: refused without a role switch (GA36)" '[ $rc = 1 ] && [ "$out" = "console-host: refused no USB role switch: this console cannot be the host of a USB-C cable" ]'
+sleep 1
+check "auto link: the GA36 never probes (it cannot give VBUS)" '! grep -q "auto link" $W/run.out'
 kill -TERM $RUN; wait $RUN
-unset LUME_LINK REGULATOR_CLASS MODPROBE CONSOLE_HOST_WAIT
+kill $GAME
+rm -f "$AF"
+unset LUME_LINK REGULATOR_CLASS MODPROBE CONSOLE_HOST_WAIT LINK_AUTO PROBE_EVERY PROBE_WAIT PROBE_POLL USB_DEVICES
 rm -rf "$W/udc/"*; mkdir -p "$W/udc/musb-hdrc.2.auto"
 
 # processes: none per round with everything still (cable in, network up, VBUS read). PIDs are
@@ -756,6 +863,23 @@ if [ -f /run/.containerenv ] || [ -f /.dockerenv ]; then
 		check "processes: none started by 10 still rounds, $set (saw $n)" '[ $n = 0 ]'
 		kill -TERM $RUN; wait $RUN
 	done
+	# the R36S (a role switch) with no game that links by itself: the probe of lume-link 5.5
+	# costs no process either
+	mkdir -p "$W/role/ff300000.usb-role-switch"
+	echo device > "$W/role/ff300000.usb-role-switch/role"
+	rm -f "$EV"; : > "$LOG"
+	LINK_AUTO="$W/no-game" UMTPRD="$W/bin/umtprd-quiet" UDHCPD="$W/bin/serve-quiet" DROPBEAR="$W/bin/serve-quiet" \
+		POWER_CLASS="$W/power" $GADGET_SH run > "$W/run.out" 2>&1 &
+	RUN=$!
+	until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
+	sleep 1.5
+	: & p0=$!
+	sleep 2.2
+	: & p1=$!
+	n=$((p1 - p0 - 2))
+	check "processes: none started by 10 still rounds with a role switch and no game that links (saw $n)" '[ $n = 0 ]'
+	kill -TERM $RUN; wait $RUN
+	rm -rf "$W/role/"*
 else
 	echo "SKIP processes: needs the PID namespace of the builder container"
 fi

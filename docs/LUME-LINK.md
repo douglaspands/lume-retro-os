@@ -43,6 +43,7 @@ Num cabo C-C entre dois consoles nenhum pino ID muda e nenhum lado dá VBUS, ent
 ```
 
 - **on:** recusa sem *role switch*, com o UDC fora de `not attached` (um PC no cabo: duas fontes de VBUS) ou com adaptador OTG. Senão: papel host, confere o regulador `otg_switch` ligado (até 2 s), `modprobe cdc_ncm` e espera até 20 s (`CONSOLE_HOST_WAIT`) um console Lume; ao achar, o `lume-link` centro começa como acima. Enquanto está ligado, o pino ID não decide o papel.
+- **Sozinho com um jogo de GBA aberto:** ver "Ligação automática pelo cabo C-C (5.5)" (a sondagem usa este mesmo caminho, sem log por sondagem).
 - **off** (pedido, ninguém em 20 s, o outro console saiu ou o serviço parou): `lume-link` encerrado, papel device, `otg_switch` desligado, a rede do gadget volta com um PC.
 - **Resposta:** o comando espera e imprime o estado de `/run/lume/usb/console-host`: `on <if> <endereço próprio> <endereço do outro>`, `off <motivo>` ou `refused <motivo>`; sai com 0 quando o estado é o pedido. Cada passo vai ao log do kernel (`lume-usb: console-host: ...`) e ao `events.log` (`usb OK|FAIL console-host: ...`).
 
@@ -75,6 +76,8 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 **Servidor da partida:** fica no endereço que a conexão da sessão já usa, na porta do `start`. Assim a partida também passa pelo `lume link-proxy`. O primeiro de `players` hospeda: o centro, ou o membro que convidou com `port` (ver "Contrato do `lume-link`").
 
 **Acréscimos da 3.2** (campos opcionais, as linhas acima não mudam): `arch` no `hello` (a arquitetura como o catálogo a chama, para os modos com `arch` em `same`) e `port` no `invite`. A sessão escuta na porta TCP **55430** (`link::PORT`).
+
+**Acréscimos da 5.5** (opcionais, ausentes quando desligados; nenhuma linha congelada muda): `auto: true` no `invite` (o chamado de um jogo que se liga sozinho pelo cabo direto), o mesmo `auto` no `play` do arquivo de estado, e `auto` (a oferta do jogo aberto) no pedido `busy`. Ver "Ligação automática pelo cabo C-C (5.5)".
 
 **Exemplo:** o membro 2 convida, com três consoles na sessão, e o jogo é para dois.
 
@@ -152,13 +155,14 @@ Uma linha JSON por pedido, com `v` (`REQUEST_VERSION` = 1) e `req`, escrita sem 
 | `ready` | `lume-run` | `invite` | `starting`: o save foi copiado (6.2) |
 | `serving` | `lume-run` de quem hospeda | `invite`, `port` | `starting`, com `play.start` de porta 0 |
 | `end` | `lume-run` | `invite`, `reason` (`quit`, `sleep`, `save_copy`, `start_failed`) | `starting` ou `match`; depois de `lost`, avisa que o jogo fechou |
-| `busy` | `lume-run` | `on` | um jogo aberto fora de partida (`true`) e fechado (`false`) |
+| `busy` | `lume-run` | `on` e, desde a 5.5, `auto` (a oferta de um jogo que se liga sozinho) | um jogo aberto fora de partida (`true`) e fechado (`false`) |
 
 ```
 {"v":1,"req":"invite","system":"gba","core":"gpsp_lume","core_version":"0.91-r3","modes":[{"id":"wireless","max":4}],"game":"ABCD","title":"Exemplo"}
 {"v":1,"req":"accept","invite":33554433,"system":"gba", ...}
 {"v":1,"req":"serving","invite":33554433,"port":55435}
 {"v":1,"req":"busy","on":true}
+{"v":1,"req":"busy","on":true,"auto":{"system":"gba","core":"gpsp_lume", ...}}
 ```
 
 A oferta é a do jogo deste console (`LinkMode::offer()` dá os modos do catálogo). O número do convite é escolhido por quem convida: o número do membro nos 8 bits altos e um contador nos 24 baixos, então dois consoles nunca repetem.
@@ -176,6 +180,7 @@ A oferta é a do jogo deste console (`LinkMode::offer()` dá os modos do catálo
 | `starting` | aceito: o `lume-run` copia o save e manda `ready`. Quem hospeda e ainda não serve tem `play.start` com `mode`, `players` e porta 0: abre o jogo como servidor nesse modo e manda `serving` |
 | `match` | `play.start`: `mode`, `players` (o primeiro hospeda) e `server`. Se `players[0] == me`, este console é o servidor (o papel `center` das opções do core, `LinkRole::Center`) e escuta em `server`; senão conecta em `server` (`LinkRole::Member`) |
 | `lost` | a ligação deste console caiu na partida: o jogo segue, aviso na tela; ao fechar o jogo, `end` |
+| qualquer, `play.auto` | partida automática do cabo direto (5.5): o launcher não mostra nada; o `lume-run` do jogo aberto cuida de tudo |
 | `match` vira `session` ou `search` | a partida acabou para todos; `reason` diz por quê (`quit`, `link_lost`, `sleep` ...): aviso na tela, o jogo segue sozinho |
 
 O `lume-ui` não precisa acordar para isso: o arquivo é trocado inteiro (rename), e um `inotify` na pasta `/run/lume/link/` basta.
@@ -189,6 +194,7 @@ O `lume-ui` não precisa acordar para isso: o arquivo é trocado inteiro (rename
 - **Início:** o centro manda `start` quando todos mandaram `ready` e quem hospeda serve (`serving`, ou o `port` do convite). Sem isso em 30 s, `end` com `start_failed`.
 - **Queda:** um console calado por 4 s, ou com a conexão fechada, saiu. No centro: a lista muda, e o convite ou a partida dele acaba com `link_lost` para os outros. No membro: na partida, fase `lost`; fora dela, volta a procurar o centro por 30 s.
 - **Versão diferente:** o centro responde com o próprio `hello` e fecha; os dois ficam na fase `version` até o cabo sair, sem tentar de novo.
+- **Chamado automático (5.5):** um `invite` com `auto` é aceito na hora por um console com `busy` ligado e uma oferta `auto` (um jogo que se liga sozinho aberto, sem convite nem partida em curso), e recusado com `busy` por qualquer outro, mesmo parado no launcher; nenhuma tela mostra um `play` com `auto`. O membro chama ao entrar na sessão ou quando o jogo abre; o centro chama só quando o jogo dele abre (ou um `lume-link` novo é avisado). Dois chamados cruzados: o centro desiste do seu (`end` com `cancelled`) e aceita o do membro; o membro ignora o do centro. O jogo que fecha (`busy` desligado) antes do início encerra o chamado com `quit`.
 
 ### Log
 
@@ -484,7 +490,7 @@ link=<papel> <ip:porta> <modo>        link=member 10.55.8.214:55435 pads
 - **Fora da partida:** Fn+L1 (carregar estado) e Fn+B (menu do RetroArch, cujo Quick Menu carrega estado e reinicia) não chegam ao jogo; o aviso "Não vale na partida" mostra o nome da ação. Avanço rápido não tem atalho do Lume; os do RetroArch ficam fora pelas opções acima.
 - **Sem suspensão por falta de uso:** só o launcher suspende sozinho, e nunca com um jogo aberto (`docs/LAUNCHER.md`). O launcher esperando um convite ou a abertura (fases `invite` e `starting`) é coisa da 5.2.
 - **Botão de ligar:** antes de responder `suspend_ok`, o `lume-run` pede ao `lume-link` o fim da partida (`sleep`), que avisa os outros.
-- **Fim e queda:** ao fim do jogo, por qualquer caminho, o pedido de fim (`quit`), uma vez por jogo; uma partida já encerrada pela suspensão não manda outro. O pedido é uma linha JSON no FIFO `/run/lume/link/cmd` (D15), aberto sem esperar: `{"cmd":"end","reason":"quit"}`. **O formato dos pedidos é congelado com a 3.2; este tem de seguir o que ela congelar.** Com a partida aberta, o `lume-run` lê o arquivo de estado a cada segundo: fase `lost`, volta à busca ou `lume-link` ausente dão "O GA36 desconectou / O jogo continua só aqui"; fase `session` com motivo `quit` ou `sleep` dá "O GA36 saiu do jogo". Um aviso por jogo, e o jogo continua.
+- **Fim e queda:** ao fim do jogo, por qualquer caminho, o pedido de fim (`quit`), uma vez por jogo; uma partida já encerrada pela suspensão não manda outro. O pedido é o `end` congelado da 3.2, no FIFO `/run/lume/link/cmd` (D15), aberto sem esperar: `{"v":1,"req":"end","invite":3,"reason":"quit"}`, com o convite lido no arquivo de estado (ou o último visto; 0 se nunca houve). Até a 5.5 o `lume-run` mandava `{"cmd":"end",...}`, que o `lume-link` recusava. Um jogo aberto sozinho manda `busy` ligado ao abrir e desligado ao fechar. Com a partida aberta, o `lume-run` lê o arquivo de estado a cada segundo: fase `lost`, volta à busca ou `lume-link` ausente dão "O GA36 desconectou / O jogo continua só aqui"; fase `session` com motivo `quit` ou `sleep` dá "O GA36 saiu do jogo". Um aviso por jogo, e o jogo continua.
 
 **Cópia do save antes da partida (D7, 6.2).** `lume/lume-core/src/savecopy.rs`, para o launcher (5.2, ao aceitar) e para o `lume-run` (5.3, antes da primeira chamada com o jogo aberto):
 
@@ -518,5 +524,55 @@ Lido no RetroArch 1.22.2 (`retroarch.c`, `runloop.c`, `command.h`, `tasks/task_n
   - core de sincronização de entrada (`input`, os de dois controles): `task_push_netplay_content_reload` **descarrega o core e reabre o conteúdo do começo** como host. O ponto do jogo se perde (a SRAM é gravada ao descarregar);
   - `core_options` (GB e GBC): o comando não serve; as opções do cabo só valem quando o core abre (não há comando de rede que mude opções do core).
 - **Quem entra no meio recebe o estado:** quando um cliente conecta, o host marca `force_send_savestate` e manda o save state inteiro (`NETPLAY_CMD_LOAD_SAVESTATE`); o cliente começa dele. Então, uma vez hospedando, o outro console entra no ponto do jogo do centro.
-- **As configurações do netplay são as do início:** a interface de comandos só tem `GET_CONFIG_PARAM`, sem escrita. Um jogo aberto sozinho que depois vira centro usaria o anúncio no lobby público e o pedido de porta ao roteador do padrão. Por isso o `lume-run` dá a um jogo RetroArch aberto sozinho, quando o `lume-link` está numa sessão e o core tem um modo `netpacket`, as configurações do netplay da partida e a porta 55435 só para aquela execução (`standby_keys`). O `lume-link` tem de usar essa porta numa partida começada assim.
+- **As configurações do netplay são as do início:** a interface de comandos só tem `GET_CONFIG_PARAM`, sem escrita. Um jogo aberto sozinho que depois vira centro usaria o anúncio no lobby público e o pedido de porta ao roteador do padrão. Por isso o `lume-run` dá a um jogo RetroArch aberto sozinho cujo core tem um modo `netpacket` as configurações do netplay da partida e a porta 55435 só para aquela execução (`standby_keys`); desde a 5.5 também sem sessão, porque o cabo pode entrar com o jogo aberto. O `lume-link` tem de usar essa porta numa partida começada assim.
 - **No `lume-run`** (`linkrun.rs`): `HOST_COMMAND`, `ask_host(porta)` (manda o comando; teste com o texto que chega à porta) e `host_way(how)`: `InPlace` para `netpacket`, `Reopen` para `input` e `core_options`. Para `Reopen`, a 5.3 faz o que a tarefa já prevê: grava um save state, fecha o RetroArch e reabre o mesmo jogo como partida (`link=` com o papel de centro) a partir desse estado, com aviso. Num patch do RetroArch, o caminho do `netpacket` (iniciar o netplay no jogo aberto) poderia valer também para o `input` (o cliente recebe o estado na conexão de qualquer jeito), mas isso muda o ponto em que o netplay começa a guardar estados e não foi provado; fica descrito, sem patch.
+
+## Ligação automática pelo cabo C-C (5.5)
+
+Pedido do usuário (2026-12-21): com um jogo de GBA aberto, ligar um cabo USB-C para USB-C entre os dois consoles liga os dois sozinhos, sem menu. Código e testes de 2026-12-21, só no PC; a prova nos consoles está pendente.
+
+**Por que o R36S sonda.** Num cabo C-C nenhum lado vê o outro: o R36S não sente VBUS e nenhum dos dois tem controlador CC; o GA36 não fornece VBUS (P-54). Mas o GA36 vira device sozinho quando recebe VBUS, como num PC (a rede do gadget sobe e o `lume-usb` inicia o `lume-link` membro). Então só o R36S pode procurar, ligando o papel host por um instante.
+
+**Quem conta como "jogo que se liga sozinho".** Um jogo RetroArch cujo core tem, no catálogo, um modo de ligação com `how = "netpacket"` para o sistema (o GBA no `gpsp`; o modo dele chega com a 7.1, então até lá nada se liga sozinho). O `lume-run` decide ao abrir o jogo, pelo catálogo, e:
+
+- escreve `link-auto` na pasta de execução dele (`/run/user/1000/lume/link-auto`, em RAM) com o pid do jogo, e apaga ao fechar;
+- dá ao jogo as configurações de netplay da partida e a porta 55435 só para essa execução (`standby_keys`), mesmo sem sessão;
+- avisa cada `lume-link` que aparece (um `pid` novo no arquivo de estado, lido a cada segundo durante o jogo) com `busy` ligado e a oferta do jogo em `auto`: sistema, core, versão do core (`display_version` do `.info`), os modos `netpacket`, o código do cabeçalho da ROM (`0xAC`, ou `unknown`) e o título.
+
+**A sondagem no `usb-gadget` (só no R36S).** A cada volta do laço, com o arquivo `link-auto` presente e o processo do jogo vivo, a porta livre (UDC `not attached`: nunca VBUS com um PC no cabo) e nenhum adaptador OTG: `console-host on` por `PROBE_WAIT` (1,5 s) a cada `PROBE_EVERY` (5 s), em voltas curtas de `PROBE_POLL` (0,25 s) enquanto espera. Fica no papel host só se um console Lume aparecer. Um aparelho USB que responde à sondagem (aparece em `/sys/bus/usb/devices`) ganha a espera inteira de `CONSOLE_HOST_WAIT` (20 s) para mostrar a rede; se não for um console Lume, as sondagens param até o jogo fechar. A sondagem para quando o jogo fecha (a ligação que ela achou cai junto: VBUS desligado, o GA36 vê o cabo sair) e quando um PC aparece; volta quando o PC sai. O GA36 nunca sonda (não tem *role switch*). Um `console-host on` pedido à mão durante uma sondagem passa a ser do pedido, com a espera inteira e os logs.
+
+**Log: uma linha por mudança de estado, nunca por sondagem.** No log do kernel (`lume-usb: auto link: ...`) e no `events.log` (`usb OK auto link: ...`): `probing for another console every 5 s`, `stopped probing (the game closed)`, `stopped probing (a PC is on the cable (UDC configured))`, `the link ended, probing again`, `a USB device that is not a Lume console is on the cable, no more probes for this game`, e o `console-host: another console on <if>` de quando acha. Os passos de uma sondagem que não achou ninguém (papel, VBUS, espera) não vão a log nenhum; os erros (`ERROR: ... otg_switch is still ...`) vão sempre.
+
+**Custo (estimado; a medir na prova do aparelho).**
+
+- Sem jogo de GBA aberto: nada novo no `usb-gadget` além de uma abertura de arquivo que falha por volta (a cada 2 s, sem processo); o teste de processos da suíte confere zero processos por volta no R36S sem jogo. No `lume-run`, nada.
+- Com o jogo aberto e sem cabo: VBUS ligado ~1,5 s a cada ~5 a 7 s (cerca de 25% do tempo) com nada pendurado no cabo, mais o controlador `dwc2` no papel host nesse tempo; o regulador de *boost* sem carga gasta poucos mA. Estimativa: da ordem de alguns mW em média, bem abaixo de 1% do consumo de um jogo. O `cdc_ncm` é carregado uma vez por serviço (nenhum `modprobe` por sondagem); cada sondagem são ~6 voltas de comandos internos do shell, sem processo (o `sleep 0.1` da espera do regulador só roda se ele não seguir o papel na hora). O `lume-run` passa a acordar uma vez por segundo durante um jogo de GBA para ler o arquivo de estado do `lume-link` (que não existe sem cabo).
+- Ligados: o R36S alimenta o GA36 pelo cabo enquanto o jogo dele está aberto (o GA36 carrega pela bateria do R36S). É o preço do cabo; fechar o jogo no R36S desliga o VBUS.
+
+**A partida começa sozinha.** Com a sessão formada (o `lume-link` centro no R36S, membro no GA36):
+
+1. O membro com o jogo aberto manda um `invite` com `auto` ao entrar na sessão (ou quando o jogo abre); o centro com o jogo aberto aceita na hora com a oferta dele. Se o jogo do centro abriu depois, é o centro que chama e o membro aceita. Jogos de GBA diferentes nos dois valem (cada um roda o seu, como numa troca); o core e a versão têm de ser iguais. Sem jogo que se ligue sozinho do outro lado: `refuse` com `busy`, nada na tela.
+2. O centro (R36S) hospeda: `start` com porta 0 na fase `starting`.
+3. Os dois `lume-run` copiam o save (6.2; uma falha manda `end` com `save_copy`) e mandam `ready`. O do R36S manda `NETPLAY_HOST_TOGGLE` ao RetroArch (uma vez por jogo: é uma alternância) e `serving` com a porta 55435. O `lume-link` manda o `start` e os dois passam a `match`.
+4. R36S: o jogo segue onde estava, já hospedando; aviso "Ligado ao GA36 / Cabo link conectado" (en: "Linked with the GA36 / Link cable connected"; es: "Conectada a la GA36 / Cable link conectado").
+5. GA36: o RetroArch não conecta com o jogo aberto, então o `lume-run` mostra "Ligando ao R36S / O jogo reabre no mesmo ponto" (en: "Linking with the R36S / The game reopens at the same point"; es: "Conectando a la R36S / El juego se reabre en el mismo punto"), grava um save state no slot atual do RetroArch, fecha o jogo e o abre de novo na hora, sem passar pelo launcher, com `link=member <ip do centro>:55435 <modo>` e `-e <slot>` (o RetroArch carrega o estado ao abrir). O estado do usuário daquele slot (e a imagem) fica de lado como `<arquivo>.lume-keep`, por renomeação no cartão, e volta assim que o jogo reaberto carregou (primeiro quadro, ou 20 s sem as telas de carregamento); se o console desligar no meio, volta no próximo jogo aberto sozinho. Estado que não grava em 15 s: o slot volta como estava, `end` com `start_failed`, aviso "Não foi possível gravar", e o jogo segue sozinho.
+6. Cabo tirado: cada um segue sozinho com o aviso da queda (6.1); o R36S volta a sondar enquanto o jogo dele estiver aberto, e o cabo de volta liga de novo (o GA36 reabre de novo, o R36S já hospeda e só manda `serving`).
+7. Um jogador fecha o jogo: o `end` com `quit` vai ao outro ("O R36S saiu do jogo"); `busy` desligado.
+
+**Correção junto (6.1).** O `lume-run` mandava o fim da partida como `{"cmd":"end","reason":...}`, que o `lume-link` recusa; agora manda o `end` congelado da 3.2, com o convite. E um jogo aberto sozinho manda `busy` ligado e desligado, como o contrato pedia.
+
+**Testes (2026-12-21, sem aparelho).** `tests/usb/test_usb_gadget.sh` (pela `tests/integration/test_shell_suites.py -k usb`): sem jogo nenhuma sondagem; um `link-auto` de um processo morto não conta; com o jogo, sondagens curtas e o papel device com VBUS desligado entre elas; a sondagem dita uma vez e os passos dela fora do log; `cdc_ncm` uma vez; um PC no cabo para as sondagens e o VBUS fica desligado, e elas voltam quando ele sai; o outro console achado fica (o `lume-link` centro no endereço da ligação, VBUS ligado); o jogo fechado desliga tudo e não sonda mais; um aparelho que não é console ganha a espera inteira e as sondagens param; TERM durante uma sondagem deixa o papel device; o GA36 nunca sonda; zero processos por volta no R36S sem jogo. `lume-link` (`tests/session.rs`): o cabo entra com os dois jogos abertos e a partida começa sozinha com o R36S hospedando; chamado sem jogo do outro lado recusado com `busy` sem nada na tela (também com o outro parado no launcher); o centro chama quando o jogo dele abre; o jogo fechado antes do início encerra para os dois; chamados cruzados formam uma partida só. `lume-core`: os campos novos sem mudar nenhuma linha congelada. `lume-run` (`linkrun` e `tests/run.rs`): o centro copia o save, hospeda uma vez só, avisa o início e a queda, e um `lume-link` novo é avisado de novo; o membro grava o estado, fecha, reabre como membro com `-e` sem passar pelo launcher, devolve o slot do usuário e não reabre de novo; estado que não grava deixa o jogo sozinho com o slot intacto; o arquivo `link-auto` só com um core `netpacket`; os textos nos três idiomas.
+
+**Prova nos consoles (pendente).** Depende do modo `netpacket` do `gpsp` no catálogo e no pacote (7.1). Passos:
+
+1. Imagem com esta change nos dois; nenhum dos dois no cabo do PC (o cabo C-C ocupa a porta OTG).
+2. R36S com um jogo de GBA aberto, sem cabo: `events.log` com uma única linha `auto link: probing ...`; um minuto sem outra linha de `console-host`.
+3. GA36 com um jogo de GBA aberto; ligar o cabo C-C. Esperado: em até ~7 s o R36S acha o GA36 (`console-host: another console on usb...`), os dois `lume-link` em sessão, `automatic invite` no log do `link`, o aviso "Ligado ao GA36" no R36S, e o GA36 fecha e reabre no mesmo ponto com o aviso. Conferir que o estado do slot do GA36 voltou a ser o do usuário (data do arquivo).
+4. Troca ou batalha pelo cabo sem fio do jogo; depois tirar o cabo: aviso da queda nos dois, os dois seguem.
+5. Religar o cabo: liga de novo (o GA36 reabre de novo; o R36S não liga o host duas vezes).
+6. Fechar o jogo no R36S: VBUS desligado (o GA36 para de carregar), `stopped probing (the game closed)`.
+7. Cabo do PC no R36S com o jogo aberto: `stopped probing (a PC ...)`, nenhum VBUS (conferir `/sys/class/regulator/*/state` do `otg_switch` em `disabled` o tempo todo).
+8. Custo: corrente da bateria do R36S (método da battery-tracking) com o jogo aberto e sem cabo, com e sem a sondagem (`PROBE_EVERY` alto), anotada aqui.
+9. No GA36 reaberto (cliente do netplay aberto com `-e`): conferir que o jogo está no ponto em que estava antes da ligação, e não no estado do R36S (o host `netpacket` não deveria mandar o estado dele: cada um roda o seu jogo).
+
+**Pontos abertos.** Um PC ligado durante os ~1,5 s de uma sondagem fica com duas fontes de VBUS nesse instante (o papel host não lê o estado do UDC); um pendrive USB-C ligado direto no R36S com o jogo aberto recebe VBUS em pulsos até as sondagens pararem (uma espera de 20 s); os textos dos avisos novos ainda não passaram pelo protótipo; o netplay cliente com `-e` no `gpsp` não foi visto no aparelho; o launcher (5.2) ainda não usa `play.auto` (não há tela de convite ainda).

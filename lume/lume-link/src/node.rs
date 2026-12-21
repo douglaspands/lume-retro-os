@@ -83,11 +83,13 @@ struct Pending {
     ready: Vec<u8>,
     serving: Option<u16>,
     start: Option<Start>,
+    /// an automatic invitation of the direct cable (task 5.5)
+    auto: bool,
 }
 
 impl Pending {
     fn new(invite: u32, from: u8, offer: Offer, port: Option<u16>) -> Pending {
-        Pending { invite, from, offer, port, invitees: Vec::new(), accepts: Vec::new(), last: Reason::Refused, deadline: None, mode: None, players: Vec::new(), ready: Vec::new(), serving: None, start: None }
+        Pending { invite, from, offer, port, invitees: Vec::new(), accepts: Vec::new(), last: Reason::Refused, deadline: None, mode: None, players: Vec::new(), ready: Vec::new(), serving: None, start: None, auto: false }
     }
 }
 
@@ -105,6 +107,8 @@ pub struct Node {
     reason: Option<Reason>,
     other: Option<Other>,
     busy: bool,
+    /// the game open here links by itself on the direct cable (task 5.5): its offer
+    auto: Option<Offer>,
     counter: u32,
     search_until: Option<Instant>,
     retry_at: Option<Instant>,
@@ -180,6 +184,7 @@ impl Node {
             reason: None,
             other: None,
             busy: false,
+            auto: None,
             counter: 0,
             search_until,
             retry_at,
@@ -240,7 +245,7 @@ impl Node {
             st.session = self.session.clone();
             st.members = members;
         }
-        st.play = self.play.as_ref().map(|p| Play { invite: p.invite, from: p.from, offer: p.offer.clone(), start: p.start.clone() });
+        st.play = self.play.as_ref().map(|p| Play { invite: p.invite, from: p.from, offer: p.offer.clone(), start: p.start.clone(), auto: p.auto });
         st.reason = self.reason;
         st.other = self.other.clone();
         let text = st.format();
@@ -495,7 +500,8 @@ impl Node {
     fn center_message(&mut self, n: u8, body: Body) {
         let pending = |s: &Node, invite: u32| s.play.as_ref().is_some_and(|p| p.invite == invite);
         match body {
-            Body::Invite { invite, offer, port } => self.member_invites(n, invite, offer, port),
+            Body::Invite { invite, offer, port, auto: true } => self.member_invites_auto(n, invite, offer, port),
+            Body::Invite { invite, offer, port, .. } => self.member_invites(n, invite, offer, port),
             Body::Accept { invite, offer } if self.is_invitee(invite, n) => self.answer_accept(n, offer),
             Body::Refuse { invite, reason } if self.is_invitee(invite, n) => self.answer_refuse(n, reason),
             Body::Ready { invite } => self.ready(invite, n),
@@ -529,28 +535,89 @@ impl Node {
         self.reason = None;
     }
 
+    /// A member with a game open that links by itself (task 5.5): the center accepts at once
+    /// when its own open game does too, and refuses with `busy` otherwise; nothing is shown. When
+    /// both called at the same moment, the member's call wins and the center drops its own (the
+    /// member ignored it).
+    fn member_invites_auto(&mut self, n: u8, invite: u32, offer: Offer, port: Option<u16>) {
+        if self.play.as_ref().is_some_and(|p| p.from == CENTER && p.auto && p.mode.is_none() && p.accepts.is_empty()) {
+            note(&format!("automatic invite {invite} from member {n} crossed this console's own: taking the member's"));
+            self.end_play(Reason::Cancelled, None);
+        }
+        let Some(mine) = self.auto.clone().filter(|_| self.play.is_none() && self.phase == Phase::Session) else {
+            event(true, &format!("automatic invite {invite} from member {n} refused: no game here that links by itself"));
+            self.write(n, &Message::new(CENTER, Body::Refuse { invite, reason: Reason::Busy }));
+            return;
+        };
+        event(true, &format!("automatic invite {invite} from member {n}: {} {} {} modes {}", offer.system, offer.core, offer.core_version, modes(&offer)));
+        let mut p = Pending::new(invite, n, offer, port);
+        p.auto = true;
+        p.invitees = vec![CENTER];
+        p.deadline = Some(Instant::now() + self.cfg.timing.answer);
+        self.play = Some(p);
+        self.phase = Phase::Invite;
+        self.reason = None;
+        self.answer_accept(CENTER, mine);
+    }
+
+    /// The center invites every member; `auto`: the call of a game that links by itself.
+    fn center_invite(&mut self, offer: Offer, port: Option<u16>, auto: bool) {
+        let invitees = self.welcomed();
+        if self.play.is_some() || invitees.is_empty() || self.phase != Phase::Session {
+            note("invite request skipped: no other console, or an invitation is open");
+            return;
+        }
+        self.counter += 1;
+        let invite = (u32::from(CENTER) << 24) | (self.counter & 0x00ff_ffff);
+        let m = Message::new(CENTER, Body::Invite { invite, offer: offer.clone(), port, auto });
+        for n in &invitees {
+            self.write(*n, &m);
+        }
+        let what = if auto { "automatic invite" } else { "invite" };
+        event(true, &format!("{what} {invite} from this console to members {}: {} {} {} modes {}", list(&invitees), offer.system, offer.core, offer.core_version, modes(&offer)));
+        let mut p = Pending::new(invite, CENTER, offer, port);
+        p.auto = auto;
+        p.invitees = invitees;
+        p.deadline = Some(Instant::now() + self.cfg.timing.answer);
+        self.play = Some(p);
+        self.phase = Phase::Invite;
+        self.reason = None;
+    }
+
+    /// `busy` from `lume-run` (task 5.5 adds the offer of a game that links by itself). A game
+    /// that closes ends its automatic invitation or start; one that opens with `auto` calls the
+    /// other consoles of the session at once.
+    fn set_busy(&mut self, on: bool, auto: Option<Offer>) {
+        self.busy = on;
+        self.auto = auto.filter(|_| on);
+        let open_auto = self.play.as_ref().filter(|p| p.auto && matches!(self.phase, Phase::Invite | Phase::Starting)).map(|p| p.invite);
+        if let (false, Some(invite)) = (on, open_auto) {
+            let r = Request::End { invite, reason: Reason::Quit };
+            if self.center() { self.center_request(r) } else { self.member_request(r) }
+        }
+        self.auto_invite();
+    }
+
+    /// The call of a game that links by itself, when there is someone to call and nothing going
+    /// on. A member calls when it joins too; the center only when its game opens (or `lume-run`
+    /// tells a new `lume-link`), so the two do not call each other at every cable.
+    fn auto_invite(&mut self) {
+        let Some(offer) = self.auto.clone() else { return };
+        if self.phase != Phase::Session || self.play.is_some() {
+            return;
+        }
+        if self.center() {
+            if !self.welcomed().is_empty() {
+                self.center_invite(offer, None, true);
+            }
+        } else if self.me != NO_MEMBER {
+            self.member_invite(offer, None, true);
+        }
+    }
+
     fn center_request(&mut self, r: Request) {
         match r {
-            Request::Invite { offer, port } => {
-                let invitees = self.welcomed();
-                if self.play.is_some() || invitees.is_empty() || self.phase != Phase::Session {
-                    note("invite request skipped: no other console, or an invitation is open");
-                    return;
-                }
-                self.counter += 1;
-                let invite = (u32::from(CENTER) << 24) | (self.counter & 0x00ff_ffff);
-                let m = Message::new(CENTER, Body::Invite { invite, offer: offer.clone(), port });
-                for n in &invitees {
-                    self.write(*n, &m);
-                }
-                event(true, &format!("invite {invite} from this console to members {}: {} {} {} modes {}", list(&invitees), offer.system, offer.core, offer.core_version, modes(&offer)));
-                let mut p = Pending::new(invite, CENTER, offer, port);
-                p.invitees = invitees;
-                p.deadline = Some(Instant::now() + self.cfg.timing.answer);
-                self.play = Some(p);
-                self.phase = Phase::Invite;
-                self.reason = None;
-            }
+            Request::Invite { offer, port } => self.center_invite(offer, port, false),
             Request::Accept { invite, offer } if self.is_invitee(invite, CENTER) => self.answer_accept(CENTER, offer),
             Request::Refuse { invite } if self.is_invitee(invite, CENTER) => self.answer_refuse(CENTER, Reason::Refused),
             Request::Cancel { invite } => {
@@ -570,7 +637,7 @@ impl Node {
                     self.end_play(reason, None);
                 }
             }
-            Request::Busy { on } => self.busy = on,
+            Request::Busy { on, auto } => self.set_busy(on, auto),
             r => note(&format!("request {} skipped in phase {:?}", req_name(&r), self.phase)),
         }
     }
@@ -837,9 +904,12 @@ impl Node {
                 self.search_until = None;
                 self.reason = None;
                 event(true, &format!("joined the session as member {you}"));
+                // a game that links by itself is already open here (task 5.5)
+                self.auto_invite();
             }
             Body::Members { members } => self.members = members,
-            Body::Invite { invite, offer, port } if self.me != NO_MEMBER => {
+            Body::Invite { invite, offer, port, auto: true } if self.me != NO_MEMBER => self.auto_invited(id, m.from, invite, offer, port),
+            Body::Invite { invite, offer, port, .. } if self.me != NO_MEMBER => {
                 if self.phase != Phase::Session || self.busy || self.play.is_some() {
                     event(true, &format!("invite {invite} from member {} refused: busy", m.from));
                     self.write_id(id, &Message::new(self.me, Body::Refuse { invite, reason: Reason::Busy }));
@@ -876,6 +946,28 @@ impl Node {
         }
     }
 
+    /// An automatic call (task 5.5) on a member: accepted at once with the game open here when it
+    /// links by itself, refused with `busy` otherwise; nothing is shown. Its own call crossing
+    /// the center's is left to the center, which takes the member's.
+    fn auto_invited(&mut self, id: u64, from: u8, invite: u32, offer: Offer, port: Option<u16>) {
+        if self.play.as_ref().is_some_and(|p| p.from == self.me && p.auto) && self.phase == Phase::Invite {
+            note(&format!("automatic invite {invite} from member {from} crossed this console's own: left to the center"));
+            return;
+        }
+        let Some(mine) = self.auto.clone().filter(|_| self.phase == Phase::Session && self.play.is_none()) else {
+            event(true, &format!("automatic invite {invite} from member {from} refused: no game here that links by itself"));
+            self.write_id(id, &Message::new(self.me, Body::Refuse { invite, reason: Reason::Busy }));
+            return;
+        };
+        event(true, &format!("automatic invite {invite} from member {from}: {} {} {} modes {}; accepted", offer.system, offer.core, offer.core_version, modes(&offer)));
+        self.write_id(id, &Message::new(self.me, Body::Accept { invite, offer: mine }));
+        let mut p = Pending::new(invite, from, offer, port);
+        p.auto = true;
+        self.play = Some(p);
+        self.phase = Phase::Starting;
+        self.reason = None;
+    }
+
     fn member_request(&mut self, r: Request) {
         let me = self.me;
         let current = self.play.as_ref().map(|p| (p.invite, p.from));
@@ -884,15 +976,7 @@ impl Node {
                 note("the game of the lost match closed; looking for the center again");
                 self.search_again();
             }
-            Request::Invite { offer, port } if self.phase == Phase::Session && current.is_none() => {
-                self.counter += 1;
-                let invite = (u32::from(me) << 24) | (self.counter & 0x00ff_ffff);
-                self.write(CENTER, &Message::new(me, Body::Invite { invite, offer: offer.clone(), port }));
-                event(true, &format!("invite {invite} from this console: {} {} {} modes {}", offer.system, offer.core, offer.core_version, modes(&offer)));
-                self.play = Some(Pending::new(invite, me, offer, port));
-                self.phase = Phase::Invite;
-                self.reason = None;
-            }
+            Request::Invite { offer, port } if self.phase == Phase::Session && current.is_none() => self.member_invite(offer, port, false),
             Request::Accept { invite, offer } if self.phase == Phase::Invite && current.is_some_and(|(i, f)| i == invite && f != me) => {
                 self.write(CENTER, &Message::new(me, Body::Accept { invite, offer }));
                 note(&format!("invite {invite}: accepted here"));
@@ -922,8 +1006,22 @@ impl Node {
                 self.phase = Phase::Session;
                 self.reason = Some(r);
             }
-            Request::Busy { on } => self.busy = on,
+            Request::Busy { on, auto } => self.set_busy(on, auto),
             r => note(&format!("request {} skipped in phase {:?}", req_name(&r), self.phase)),
         }
+    }
+
+    fn member_invite(&mut self, offer: Offer, port: Option<u16>, auto: bool) {
+        let me = self.me;
+        self.counter += 1;
+        let invite = (u32::from(me) << 24) | (self.counter & 0x00ff_ffff);
+        self.write(CENTER, &Message::new(me, Body::Invite { invite, offer: offer.clone(), port, auto }));
+        let what = if auto { "automatic invite" } else { "invite" };
+        event(true, &format!("{what} {invite} from this console: {} {} {} modes {}", offer.system, offer.core, offer.core_version, modes(&offer)));
+        let mut p = Pending::new(invite, me, offer, port);
+        p.auto = auto;
+        self.play = Some(p);
+        self.phase = Phase::Invite;
+        self.reason = None;
     }
 }
