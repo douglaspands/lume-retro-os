@@ -150,9 +150,8 @@ impl ShaderCache {
 mod tests {
     use super::*;
 
-    fn dirs(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-        let base = std::env::temp_dir().join(format!("lume-run-sc-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+    fn dirs(name: &str) -> (PathBuf, PathBuf, lume_core::testdir::TestDir) {
+        let base = lume_core::testdir::TestDir::new(&format!("lume-run-sc-{name}"));
         (base.join("card/.cache/mesa"), base.join("run/mesa"), base)
     }
 

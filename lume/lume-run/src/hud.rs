@@ -440,9 +440,8 @@ pub fn save_shown(file: &Path, shown: bool) {
 mod tests {
     use super::*;
 
-    fn tree(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-hud-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
+    fn tree(name: &str) -> lume_core::testdir::TestDir {
+        let d = lume_core::testdir::TestDir::new(&format!("lume-hud-{name}"));
         fs::create_dir_all(d.join("proc/42/fd")).unwrap();
         fs::create_dir_all(d.join("proc/42/fdinfo")).unwrap();
         fs::create_dir_all(d.join("sys/devices/system/cpu/cpufreq/policy0")).unwrap();

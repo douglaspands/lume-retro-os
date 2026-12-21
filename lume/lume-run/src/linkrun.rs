@@ -798,11 +798,8 @@ mod tests {
         Catalog::load(&repo().join("aports/lume-games/files/usr/share/lume/systems.json")).unwrap()
     }
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-linkrun-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn tmp(name: &str) -> lume_core::testdir::TestDir {
+        lume_core::testdir::TestDir::create(&format!("lume-linkrun-{name}"))
     }
 
     fn dirs(d: &Path) -> OptionsDirs {
