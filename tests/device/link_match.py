@@ -734,7 +734,9 @@ def run_match(args: argparse.Namespace) -> Outcome:
                 if c.match_power(True):
                     powered.append(c)
             for c in both:
-                end = time.monotonic() + 5     # the service switches at once; the event follows
+                # the service switches at once; the event reaches the card's events.log later (on
+                # the R36S over 5 s after power.state already had `match on`, 2026-12-21)
+                end = time.monotonic() + 20
                 ok, why = c.match_power_ok()
                 while not ok and time.monotonic() < end:
                     time.sleep(1)
