@@ -101,6 +101,8 @@ menu do sistema da `device-fixes` já mesclado.
 | 21.1 | — | USUARIO | AG+PR | opus (a aprovar) | 3 | |
 | 21.2 | 21.1 | — | AG | opus (a aprovar) | 4 | |
 | 21.3 | 21.2 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
+| 22.1 | 21.1 | — | AG | opus (a aprovar) | 4 | |
+| 22.2 | 22.1 | USUARIO | PR | — | 5 | |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -426,6 +428,13 @@ O usuário: "Ao dar prints das telas nos jogos, na lista de consoles, ter um men
 - [ ] 21.1 Protótipo, com a leitura de `docs/lume-launcher/README.md` antes: uma entrada "Fotos" na lista de consoles (o Dock), que só aparece com ao menos uma foto; a grade das fotos, da mais nova para a mais velha, com a data e, se der para saber, o sistema e o jogo de cada uma (decidir com o usuário se o nome da foto passa a levar o sistema e o jogo, e como as antigas aparecem); a foto em tela cheia com ◀▶ para passar, e Apagar com a confirmação de sempre ("Apagar" em cima, Cancelar com o foco); sem fotos, a entrada some. Verificação: aprovação do usuário tela a tela, com a régua a 640x480, nos três idiomas e nos temas.
 - [ ] 21.2 Código no `lume-ui` pelo protótipo aprovado: a entrada no Dock, a grade com miniaturas geradas sob demanda e guardadas (sem custo no launcher parado e sem nada novo no boot), a tela cheia e o apagar; o `lume-index` (ou a leitura da pasta) avisa quando uma foto nova chega. Verificação: testes do `lume-ui` pela régua do protótipo, pasta vazia, uma foto, muitas fotos (rolagem), foto corrompida, apagar, os três idiomas.
 - [ ] 21.3 Prova com o usuário nos dois consoles: tirar fotos em dois jogos com o Fn+Y, ver na entrada "Fotos", passar, apagar uma. Verificação: anotada aqui e no `docs/BRINGUP-*.md`, sem nome de jogo.
+
+## 22. Manual de instruções na wiki do GitHub (pedido do usuário, 2026-12-21)
+
+O usuário: "gostaria que fosse criado uma wiki no github com prints das telas e explicação de cada menu, tipo um manual de instruções, para ajudar qualquer um que vá usar o sistema". Decisões do usuário no mesmo dia: **português, inglês e espanhol**; os prints **saem do protótipo** (renderizados no PC a 640x480, sem jogos nem capas de verdade, refeitos por script quando uma tela muda).
+
+- [ ] 22.1 As páginas do manual no repositório (`docs/wiki/<idioma>/`, Markdown no formato da wiki do GitHub, com `Home`, `_Sidebar` e uma página por menu: primeiros passos e botões, lista de consoles e jogos, menu do jogo, menu do Fn durante o jogo, Configurações item a item (idioma, tema, tela, hora, volume, brilho, Energia, Sistema, Sobre, Cartão, USB, Bluetooth, Wi-Fi, jogos), jogar com outro console, save states e cópias do save, fotos, cartão 2, atualização pelo cabo do PC) e um script que renderiza cada tela do protótipo (`docs/lume-launcher/prototipo`, `?tela=...`, por idioma, com o Chrome sem tela por `asdf exec node`) para `docs/wiki/images/<idioma>/`, sem nome de jogo de verdade. Verificação: o script refaz todas as imagens sem erro; cada página cita só imagens que existem; as três línguas com as mesmas páginas; nenhum nome de jogo, caminho do cartão do usuário ou dado pessoal.
+- [ ] 22.2 Publicar na wiki do GitHub do projeto (o repositório `<repo>.wiki.git`): é um `git push`, que só acontece com o OK do usuário na hora. Verificação: a wiki aberta no navegador com as páginas e as imagens, nas três línguas.
 
 ## 4. Build e provas nos consoles
 
