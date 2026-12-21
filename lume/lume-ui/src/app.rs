@@ -789,9 +789,9 @@ pub struct App<S: SystemAdapter> {
     pub link: Option<lume_core::link::LinkState>,
     /// its FIFO of requests (`/run/lume/link/cmd`)
     pub link_cmd: PathBuf,
-    /// the console's address on the USB cable, written by usb-gadget (`/run/lume/usb/address`,
-    /// lume-link 4.2)
-    pub usb_address_file: PathBuf,
+    /// the state of usb-gadget, with the console's address on the USB cable
+    /// (`/run/lume/usb/state`, lume-link 4.2, lume-integration 3.1)
+    pub usb_state_file: PathBuf,
     /// the cores' .info files (the core's version in an offer)
     pub info_dir: PathBuf,
     /// the sheet of an invitation, over every screen but the system menu
@@ -947,7 +947,7 @@ impl<S: SystemAdapter> App<S> {
             wifi: wifi_panel::WifiUi::new(std::sync::Arc::new(lume_core::wifi::Client::default())),
             link: None,
             link_cmd: lume_core::link::cmd_path(),
-            usb_address_file: lume_core::usb::address_path(),
+            usb_state_file: lume_core::usb::state_path(),
             info_dir: lume_core::paths::info_dir(),
             link_sheet: None,
             link_flow: None,
@@ -2850,9 +2850,9 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The console's address on the USB cable (lume-link 4.2), as usb-gadget computed it from the
-    /// serial number; None before the USB service started (or without a USB controller).
+    /// serial number; None while the USB service does not run (or without a USB controller).
     pub fn usb_address(&self) -> Option<String> {
-        lume_core::usb::read_address(&self.usb_address_file).map(|a| a.to_string())
+        lume_core::usb::read_address(&self.usb_state_file).map(|a| a.to_string())
     }
 
     /// Games > "Full menu" (8.4): turning the full RetroArch menu on asks the vertical

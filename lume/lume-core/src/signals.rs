@@ -10,12 +10,29 @@
 //! link-search  lume-run   "<pid>\n"  look for another console on the direct cable (5.4)
 //! link-notice  lume-run   "<word>\n" a start lume-run refused, for the launcher (P-150)
 //! ```
+//!
+//! They stay in the user's folder and out of the line contract of `/run/lume/<service>/`
+//! (lume-integration D3, docs/SERVICOS.md section 6): the core runs as `game`, without
+//! permission in `/run/lume`, and reads them with a `sscanf` or a `read` of one line. Their
+//! format is version [`VERSION`], with no version line in the file (an older core reading a
+//! `version` line would take it for its own line): a new format takes a new file name, and the
+//! old name keeps its old format for the cores of the build before. Every file is written whole
+//! (a rename) by the Rust side, and one a dead process left is ignored (its pid).
+//!
+//! The sample lines both sides test are in `lume-core/samples/`: `link-flag` (the pid files,
+//! written here and read by `usb-gadget`, tests/usb/test_usb_gadget.sh, and the `link-want` the
+//! core writes) and `link-cable` (written here, read by the gambatte patch:
+//! tests/unit/test_link_signals.py).
 
 use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 
 use crate::catalog::LinkRole;
+
+/// The format of every signal file, declared (never written in the files): changing one is a new
+/// file name, never a new meaning for an old one.
+pub const VERSION: u32 = 1;
 
 /// The flag of a game open that links by itself: the game's pid and an end of line.
 /// `usb-gadget` on the R36S probes the cable for another console only while it exists and that
@@ -159,5 +176,33 @@ mod tests {
         assert!(!d.join("link-search").exists());
         // the names the shell and the core patches use
         assert_eq!([AUTO_FLAG, WANT_FLAG, CABLE_FILE, SEARCH_FLAG, NOTICE_FILE], ["link-auto", "link-want", "link-cable", "link-search", "link-notice"]);
+    }
+
+    /// The pid files, as the sample both sides test: the shell suite writes `link-auto` and
+    /// `link-search` from it for usb-gadget, and the cores write `link-want` with `"%d\n"`.
+    const FLAG_SAMPLE: &str = include_str!("../samples/link-flag");
+    /// The line the gambatte patch reads with `sscanf("%15s %63s %d")`.
+    const CABLE_SAMPLE: &str = include_str!("../samples/link-cable");
+
+    #[test]
+    fn the_signals_are_the_samples_of_both_sides() {
+        assert_eq!(VERSION, 1);
+        let d = crate::testdir::TestDir::create("lume-signals-samples");
+        // what this side writes is the sample, byte for byte
+        set_auto(&d, 4242).unwrap();
+        ask_search(&d, 4242).unwrap();
+        write_pid_flag(&d.join(WANT_FLAG), 4242).unwrap();
+        for name in [AUTO_FLAG, SEARCH_FLAG, WANT_FLAG] {
+            assert_eq!(std::fs::read_to_string(d.join(name)).unwrap(), FLAG_SAMPLE, "{name}");
+        }
+        write_cable(&d, LinkRole::Center, "10.55.237.17:56400".parse().unwrap()).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join(CABLE_FILE)).unwrap(), CABLE_SAMPLE);
+        // and what the other side writes in the sample's format is read here: the core's
+        // `link-want` of a living process
+        std::fs::write(d.join(WANT_FLAG), FLAG_SAMPLE.replace("4242", &std::process::id().to_string())).unwrap();
+        assert!(link_wanted(&d));
+        // nothing a shell `read -r pid` would split otherwise: one line, digits only
+        assert!(FLAG_SAMPLE.ends_with('\n') && FLAG_SAMPLE.trim_end().bytes().all(|b| b.is_ascii_digit()));
+        assert_eq!(CABLE_SAMPLE.split_whitespace().count(), 3);
     }
 }

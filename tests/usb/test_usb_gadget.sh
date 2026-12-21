@@ -77,6 +77,14 @@ G="$W/cfg/usb_gadget/lume"
 echo ga36 > "$W/board"
 echo 0x1a2b3c4d > "$W/mmc/serial"
 : > "$W/kmsg"     # a writable "kernel log": what say() sends to /dev/kmsg
+# the state of the service (lume-integration 3.1, docs/SERVICOS.md 5.2 and 19), its console-host
+# line, and the sample both sides test (lume-core's usb.rs reads the same file) with a pid
+state() { cat "$W/run/state" 2>/dev/null; }
+chs() { sed -n 's/^host //p' "$W/run/state" 2>/dev/null; }
+SAMPLE=lume/lume-core/samples/usb-state
+sample() {  # pid [no-host]
+	if [ -n "${2:-}" ]; then grep -v '^host ' "$SAMPLE"; else cat "$SAMPLE"; fi | sed "s/^pid 4242\$/pid $1/"
+}
 
 ### the vm: no UDC, nothing is built
 out=$($GADGET_SH start); rc=$?
@@ -114,6 +122,7 @@ check "stop: exit 0" '[ $rc = 0 ]'
 check "stop: umtprd stopped" '! kill -0 "$pid" 2>/dev/null'
 check "stop: functionfs unmounted" 'grep -qx "umount $W/ffs" "$LOG"'
 check "stop: the gadget is gone" '[ ! -e "$G" ]'
+check "stop: the state is gone with it (no address of a gadget that is down)" '[ ! -e "$W/run/state" ] && [ ! -e "$W/run/address" ]'
 check "stop: configuration removed before the functions, the gadget last" '[ "$(grep "^rmdir" "$LOG" | sed "s|^rmdir $G||" | tr "\n" " ")" = "/configs/c.1/strings/0x409 /configs/c.1 /functions/ffs.mtp /functions/ncm.usb0 /strings/0x409  " ]'
 out=$($GADGET_SH stop); rc=$?
 check "stop: a second stop is harmless" '[ $rc = 0 ]'
@@ -523,7 +532,8 @@ check "link device: no lume-link while the cable network is down" '[ ! -e "$L" ]
 echo 1 > "$W/net/usb0/carrier"
 until_cs 300 '[ -s "$L" ]'
 check "link device: lume-link as a member at the .1, the centre looked for at the .2" '[ "$(cat $L)" = "start member --center 10.55.26.142 --model ga36" ] && alive $(linkpid usb0)'
-check "usb item (4.2): the console's address on the cable for the Settings" '[ "$(cat $W/run/address)" = 10.55.26.141 ]'
+check "usb item (4.2): the console's address on the cable for the Settings, in the state" '[ "$(state)" = "$(sample $RUN no-host)" ] && [ "$(sed -n "s/^address //p" $W/run/state)" = 10.55.26.141 ]'
+check "usb state: written whole (no temporary left)" '[ -z "$(ls -A $W/run | grep "^\.")" ]'
 p=$(linkpid usb0)
 # the lease udhcpd gave the PC (one address, for a day) must not outlive the cable
 echo "lease of the PC" > "$W/run/udhcpd.leases"
@@ -547,9 +557,11 @@ echo 1 > "$W/net/usb0/carrier"
 until_cs 300 '[ -s "$L" ]'
 check "lease: the next cable (another console after the PC) finds the lease file empty and udhcpd new" '[ ! -s "$W/run/udhcpd.leases" ] && alive $(cat $W/run/udhcpd.pid)'
 p=$(linkpid usb0)
+check "usb state: the address stays while the service runs" '[ "$(state)" = "$(sample $RUN no-host)" ]'
 kill -TERM $RUN; wait $RUN
 until_cs 200 'grep -q "^term" "$L"'
 check "link device: TERM of the service stops lume-link" 'grep -q "^term member --center" "$L" && ! alive $p'
+check "usb state: removed when the service stops" '[ ! -e "$W/run/state" ]'
 echo 0 > "$W/net/usb0/carrier"
 
 ### lume-link 5.7: a new host on the cable while the UDC stays "configured". The GA36 came off
@@ -684,82 +696,102 @@ vbusd & VBUSD=$!
 printf '#!/bin/sh\necho "modprobe $*" >> "%s"\n' "$LOG" > "$W/bin/modprobe"
 chmod +x "$W/bin/modprobe"
 export REGULATOR_CLASS="$W/reg" MODPROBE="$W/bin/modprobe" CONSOLE_HOST_WAIT=3
-chs() { cat "$W/run/console-host" 2>/dev/null; }
+# console-host is asked by the search from the game menu (lume-link 5.4): lume-run's flag with the
+# game's pid, in the format of the sample both sides test (lume-core's signals.rs writes it)
+SF="$W/link-search"
+export LINK_SEARCH="$SF"
+sleep 1000 & GAME=$!
+ask() { sed "s/^4242\$/$GAME/" lume/lume-core/samples/link-flag > "$SF"; }
+# the status of the last ask once the run loop took the flag (a refusal is at once)
+asked() { until_cs 300 '[ ! -e "$SF" ]'; sleep 0.2; }
 
-out=$($GADGET_SH console-host on); rc=$?
-check "console-host: without the run loop it says so and fails" '[ $rc = 1 ] && [ "$out" = "usb: console-host: no run loop (is the lume-usb service running?)" ]'
-out=$($GADGET_SH console-host maybe 2>&1); rc=$?
-check "console-host: a wrong argument is refused" '[ $rc = 2 ]'
-rm -f "$EV" "$L"; : > "$LOG"
+# lume-integration 3.1 (decision 3 of docs/SERVICOS.md section 20): the command and its answer
+# file are gone; the search is the way in
+out=$($GADGET_SH console-host on 2>&1); rc=$?
+check "console-host: the command is gone (usage)" '[ $rc = 2 ] && ! printf "%s" "$out" | grep -q "console-host"'
+check "console-host: no command left in the script" '! grep -q "cmd_console_host\|console-host on)\|console-host off)" aports/lume-usb/files/usr/libexec/lume/usb-gadget'
+rm -f "$EV" "$L" "$SF"; : > "$LOG"
 $GADGET_SH run > "$W/run.out" 2>&1 &
 RUN=$!
 until_cs 300 '[ -p "$W/run/wake" ] && [ -s "$G/UDC" ]'
+check "console-host: never on, no host line in the state" '[ -z "$(chs)" ] && [ "$(state)" = "$(sample $RUN no-host)" ]'
 
-# a PC on the cable: never (two VBUS sources)
+# a PC on the cable: never (two VBUS sources). With the gadget network up the search only starts
+# the member again (its own test below); here the PC has the gadget but no network yet
+mv "$W/net/usb0" "$W/net/usb0.off"
 echo configured > "$W/udc/ff300000.usb/state"
 sleep 0.5
-out=$($GADGET_SH console-host on); rc=$?
-check "console-host: refused while a PC has the gadget configured" '[ $rc = 1 ] && [ "$out" = "console-host: refused the port is in use (UDC configured, VBUS unknown): never the host while a PC or another console powers the cable" ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+ask; asked
+check "console-host: refused while a PC has the gadget configured" '[ "$(chs)" = "refused the port is in use (UDC configured, VBUS unknown): never the host while a PC or another console powers the cable" ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
 check "console-host: the refusal is an event" 'grep -q " usb FAIL console-host: refused: the port is in use (UDC configured, VBUS unknown)" "$EV"'
 echo "not attached" > "$W/udc/ff300000.usb/state"
+mv "$W/net/usb0.off" "$W/net/usb0"
 # an OTG adapter: the port is already host
 printf 'USB=0\nUSB-HOST=1\n' > "$W/extcon/extcon0/state"
 until_cs 300 '[ "$(cat $RS)" = host ]'
-out=$($GADGET_SH console-host on); rc=$?
-check "console-host: refused with an OTG adapter on the port" '[ $rc = 1 ] && [ "$out" = "console-host: refused an OTG adapter is on the port: the port is already host" ]'
+ask; asked
+check "console-host: refused with an OTG adapter on the port" '[ "$(chs)" = "refused an OTG adapter is on the port: the port is already host" ]'
 printf 'USB=0\nUSB-HOST=0\n' > "$W/extcon/extcon0/state"
 until_cs 300 '[ "$(cat $RS)" = device ]'
 
 # nobody comes within CONSOLE_HOST_WAIT: everything back
 : > "$LOG"
 t0=$(now_cs)
-out=$($GADGET_SH console-host on); rc=$?
+ask
+until_cs 800 '[ "$(chs)" = "off no Lume console within 3 s" ]'
 dt=$(($(now_cs) - t0))
-check "console-host: no console within 3 s, off again (took ${dt} cs)" '[ $rc = 1 ] && [ "$out" = "console-host: off no Lume console within 3 s" ] && [ $dt -le 600 ]'
+check "console-host: no console within 3 s, off again (took ${dt} cs)" '[ "$(chs)" = "off no Lume console within 3 s" ] && [ $dt -le 600 ]'
 check "console-host: back to the device role, VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
 check "console-host: each step logged" 'grep -q "usb: console-host: port role host" $W/run.out && grep -q "usb: console-host: VBUS on (otg_switch enabled)" $W/run.out && grep -qx "modprobe cdc_ncm" "$LOG" && grep -q "usb: console-host: VBUS off (otg_switch disabled)" $W/run.out && grep -q " usb OK console-host: off (no Lume console within 3 s), the port is a device again$" "$EV"'
 
 # another console comes: this one is the centre
-rm -f "$L" "$W/ch.rc"
-( $GADGET_SH console-host on > "$W/ch.out"; echo $? > "$W/ch.rc" ) &
+rm -f "$L"
+ask
 until_cs 300 '[ "$(cat $RS)" = host ] && [ "$(chs)" = waiting ]'
 check "console-host: host role and VBUS on while waiting" '[ "$(cat $REG)" = enabled ]'
 plug usb1 1-1
 $GADGET_SH host-add usb1
-until_cs 500 '[ -s "$W/ch.rc" ]'
-check "console-host: on, the answer names the interface and both addresses" '[ "$(cat $W/ch.rc)" = 0 ] && [ "$(cat $W/ch.out)" = "console-host: on usb1 10.55.0.202 10.55.0.201" ]'
+until_cs 500 '[ "$(chs)" = "on usb1 10.55.0.202 10.55.0.201" ]'
+check "console-host: on, the state names the interface and both addresses (the sample of both sides)" '[ "$(state)" = "$(sample $RUN)" ]'
 check "console-host: lume-link is the centre on the address of the link" '[ "$(cat $L)" = "start center --listen 10.55.0.202 --search-ms 0 --model ga36" ] && alive $(linkpid usb1)'
 sleep 0.8
 check "console-host: the ID pin (high) does not take the role back while on" '[ "$(cat $RS)" = host ] && [ "$(cat $REG)" = enabled ]'
-out=$($GADGET_SH console-host on); rc=$?
-check "console-host: on again answers the same, nothing restarted" '[ $rc = 0 ] && [ "$out" = "console-host: on usb1 10.55.0.202 10.55.0.201" ] && [ "$(grep -c "^start" "$L")" = 1 ]'
+ask; asked
+check "console-host: asked again while on, the same state, nothing restarted" '[ "$(state)" = "$(sample $RUN)" ] && [ "$(grep -c "^start" "$L")" = 1 ]'
 # the other console leaves (cable pulled)
 p=$(linkpid usb1)
 rm -rf "$W/net/usb1"
 $GADGET_SH host-remove usb1
 until_cs 300 '[ "$(cat $RS)" = device ]'
 sleep 0.3
-check "console-host: the other console left, lume-link stopped, device role, VBUS off" 'grep -qx "term center --listen 10.55.0.202 --search-ms 0 --model ga36" "$L" && ! alive $p && [ "$(chs)" = "off the other console left" ] && [ "$(cat $REG)" = disabled ]'
-# turned off by request
+check "console-host: the other console left, lume-link stopped, device role, VBUS off" 'grep -qx "term center --listen 10.55.0.202 --search-ms 0 --model ga36" "$L" && ! alive $p && [ "$(chs)" = "off the other console left" ] && [ "$(cat $REG)" = disabled ] && [ ! -e "$W/run/host.usb1" ]'
+# the console already enumerated when asked
 plug usb1 1-1
-out=$($GADGET_SH console-host on)
-check "console-host: on with the console already enumerated" '[ "$out" = "console-host: on usb1 10.55.0.202 10.55.0.201" ]'
-out=$($GADGET_SH console-host off); rc=$?
-check "console-host: off by request" '[ $rc = 0 ] && [ "$out" = "console-host: off turned off by request" ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ] && [ ! -e "$W/run/host.usb1" ]'
+ask
+until_cs 300 '[ "$(chs)" = "on usb1 10.55.0.202 10.55.0.201" ]'
+check "console-host: on with the console already enumerated" '[ "$(chs)" = "on usb1 10.55.0.202 10.55.0.201" ]'
+p=$(linkpid usb1)
+rm -rf "$W/net/usb1"
+$GADGET_SH host-remove usb1
+until_cs 300 '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
 # the gadget network comes back with a PC
 : > "$LOG"
 echo configured > "$W/udc/ff300000.usb/state"
 until_cs 300 'grep -q "^udhcpd " "$LOG"'
 check "console-host: after off, a PC gets the network as before" 'grep -q "ip addr replace .* dev usb0" "$LOG"'
 echo "not attached" > "$W/udc/ff300000.usb/state"
+until_cs 300 'grep -q " usb OK network: down on usb0$" "$EV"'
 sleep 0.5
-# on, then the service stops: the port is a device again
-out=$($GADGET_SH console-host on)
+# on, then the service stops: the port is a device again and the state is gone
+plug usb1 1-1
+ask
+until_cs 300 '[ "$(chs)" = "on usb1 10.55.0.202 10.55.0.201" ]'
 p=$(linkpid usb1)
 kill -TERM $RUN; wait $RUN
 until_cs 200 '! alive $p'
-check "console-host: TERM of the service turns it off" '[ "$out" = "console-host: on usb1 10.55.0.202 10.55.0.201" ] && [ "$(cat $RS)" = device ] && ! alive $p && [ "$(chs)" = "off the USB service stopped" ]'
+check "console-host: TERM of the service turns it off" '[ "$(cat $RS)" = device ] && ! alive $p && grep -q " usb OK console-host: off (the USB service stopped), the port is a device again$" "$EV" && [ ! -e "$W/run/state" ]'
 rm -rf "$W/net/usb1"
+kill $GAME
 
 ### lume-link 5.4: the search asked from the game menu. lume-run (no root) writes LINK_SEARCH with
 ### the game's pid; the run loop reads it once, removes it, and on the R36S turns console-host on.
@@ -820,8 +852,9 @@ vbus_on() {
 # the other end of the cable: something enumerates once the port is host (VBUS on); a Lume
 # console then shows its network
 peer() {  # lume|other
-	# the start of a probe, not the tail of one
-	while [ "$(cat "$RS")" != host ] || [ "$(chs)" != waiting ]; do sleep 0.02; done
+	# the start of a probe, not the tail of one (a probe is quiet: not in the state; its tail
+	# sets the role back first)
+	while [ "$(cat "$RS")" != host ]; do sleep 0.02; done
 	mkdir -p "$W/usbbus/1-1"
 	[ "$1" = lume ] || return 0
 	sleep 0.3
@@ -846,7 +879,7 @@ sleep 3.5
 n=$(vbus_on)
 check "auto link: a game open and the port free: a probe every second or so (saw $n)" '[ $n -ge 2 ] && [ $n -le 4 ]'
 until_cs 200 '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
-check "auto link: VBUS off and the device role between the probes" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ] && [ "$(chs)" = "off no Lume console within 0.5 s" ]'
+check "auto link: VBUS off and the device role between the probes, the state untouched by them" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ] && [ -z "$(chs)" ] && [ "$(state)" = "$(sample $RUN no-host)" ]'
 check "auto link: probing said once, the probes themselves not logged" '[ "$(grep -c "auto link: probing for another console every 1 s" "$EV")" = 1 ] && ! grep -q "console-host: on, waiting" "$EV" && ! grep -q "console-host: port role host" $W/run.out'
 check "auto link: cdc_ncm loaded once for every probe" '[ "$(grep -c "^modprobe cdc_ncm" "$LOG")" = 1 ]'
 # a PC comes: never VBUS with the UDC in use
@@ -966,7 +999,7 @@ RUN=$!
 until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
 : > "$W/peer.arm"
 until_cs 500 'grep -q "auto link: stopped probing" "$EV"'
-check "two R36S: VBUS read 1 right before the role is written refuses the probe" '[ "$(chs)" = "refused another host powers the cable (VBUS rk817-charger:1): this console stays a device" ] && [ ! -e "$W/peer.arm" ]'
+check "two R36S: VBUS read 1 right before the role is written refuses the probe" '[ ! -e "$W/peer.arm" ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ] && [ -z "$(chs)" ]'
 check "two R36S: that refusal is quiet (no log line, no event)" '! grep -q "console-host: refused" $W/run.out && ! grep -q "usb FAIL console-host" "$EV"'
 check "two R36S: the other R36S powering the cable stops the probing" 'grep -q " usb OK auto link: stopped probing (a PC or another console powers the cable (UDC configured, VBUS rk817-charger:1))$" "$EV"'
 until_cs 300 '[ "$(grep -c " usb OK network: up on usb0" "$EV")" = 2 ]'
@@ -984,16 +1017,15 @@ POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 PROBE_WAIT=3 VBUS_SETTLE=0.3 $GADGET_SH r
 RUN=$!
 until_cs 800 'grep -q " usb OK console-host: own VBUS not seen by the PMIC (rk817-charger:0)" "$EV" 2>/dev/null'
 check "two R36S: a probe with VBUS on and the PMIC at 0 learns that the own VBUS is not seen" 'grep -q " usb OK console-host: own VBUS not seen by the PMIC (rk817-charger:0), another console.s VBUS is told apart$" "$EV"'
-until_cs 800 '[ "$(cat $RS)" = host ] && [ "$(chs)" = waiting ]'
+until_cs 800 '[ "$(cat $RS)" = host ] && [ "$(cat $REG)" = enabled ]'
 n=$(vbus_on)
 t0=$(now_cs)
 echo 1 > "$PW"
 until_cs 300 '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
 dt=$(($(now_cs) - t0))
-# the status is written once the regulator has followed the role
-until_cs 100 '[ "$(chs)" != waiting ]'
 check "two R36S: the other R36S powering too: this one leaves the host role within a round (took ${dt} cs)" '[ $dt -le 80 ]'
-check "two R36S: leaving the host role for the other R36S is said and logged (status: $(chs))" '[ "$(chs)" = "off another console powers the cable" ] && grep -q " usb OK console-host: another console powers the cable (rk817-charger:1), this one stays a device$" "$EV"'
+# a probe's own steps stay out of the state (quiet); the event says why it left
+check "two R36S: leaving the host role for the other R36S is said and logged" '[ -z "$(chs)" ] && grep -q " usb OK console-host: another console powers the cable (rk817-charger:1), this one stays a device$" "$EV"'
 until_cs 300 'grep -q "auto link: stopped probing (a PC or another console powers the cable" "$EV"'
 sleep 2
 check "two R36S: no probe while the other one powers the cable" '[ "$(vbus_on)" = $n ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
@@ -1012,8 +1044,6 @@ echo $GAME > "$AF"
 $GADGET_SH run > "$W/run.out" 2>&1 &
 RUN=$!
 until_cs 300 '[ -p "$W/run/wake" ]'
-out=$($GADGET_SH console-host on); rc=$?
-check "console-host: refused without a role switch (GA36)" '[ $rc = 1 ] && [ "$out" = "console-host: refused no USB role switch: this console cannot be the host of a USB-C cable" ]'
 sleep 1
 check "auto link: the GA36 never probes (it cannot give VBUS)" '! grep -q "auto link" $W/run.out'
 # lume-link 5.4 on the GA36: no role switch and nothing powers the cable: it only says so

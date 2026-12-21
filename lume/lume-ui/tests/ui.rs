@@ -1717,8 +1717,10 @@ fn usb_item_switches_pc_access_at_once_and_shows_the_address() {
         let mut a = app(&c, FakeSystem::default());
         a.settings.language = lang.into();
         a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
-        a.usb_address_file = c.root.join("usb-address");
-        fs::write(&a.usb_address_file, "10.55.237.17\n").unwrap();
+        // usb-gadget's state (lume-integration 3.1): written by a living run loop
+        a.usb_state_file = c.root.join("usb-state");
+        let state = lume_core::usb::UsbState { address: Some("10.55.237.17".parse().unwrap()), host: None };
+        fs::write(&a.usb_state_file, state.to_state(std::process::id()).format().unwrap()).unwrap();
         go_dock(&mut a, DockItem::Settings);
         press(&mut a, Action::A);
         while a.set_rows()[a.settings_focus] != SetRow::Usb {
@@ -1750,8 +1752,8 @@ fn usb_item_switches_pc_access_at_once_and_shows_the_address() {
         assert!(a.settings.usb_ssh);
         let saved = fs::read_to_string(c.root.join("storage/system/lume/settings.toml")).unwrap();
         assert!(!saved.contains("usb_ssh = false"), "{saved}");
-        // no address yet (the USB service has not started): a dash
-        fs::remove_file(&a.usb_address_file).unwrap();
+        // no address (the USB service has not started, or stopped and took its state away): a dash
+        fs::remove_file(&a.usb_state_file).unwrap();
         assert!(all_texts(&draw_texts(&mut a)).contains("—"));
     }
 }

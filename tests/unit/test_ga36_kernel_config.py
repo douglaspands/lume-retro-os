@@ -135,8 +135,9 @@ def test_fragment_has_the_network_driver_of_another_console_as_a_module():
 
 
 # lume-link 3.1, 5.5: the udev rule matches the driver of a console on the port (it loads
-# nothing), and `usb-gadget console-host on` loads it on demand on the R36S, the console with a
-# role switch, only when it powers a direct cable; never at boot, never on the GA36
+# nothing), and usb-gadget's console-host (the search from the game menu, the probes of the
+# automatic link) loads it on demand on the R36S, the console with a role switch, only when it
+# powers a direct cable; never at boot, never on the GA36
 LINK_DRIVER_ON_DEMAND = {
     "aports/lume-usb/files/usr/libexec/lume/usb-gadget",
     "aports/lume-usb/files/etc/udev/rules.d/90-lume-usb-link.rules",

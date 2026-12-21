@@ -561,4 +561,22 @@ mod tests {
         assert!(!in_match(None, Some(&j)));
         assert_eq!(p.step(false), Some(false));
     }
+
+    /// lume-integration 3.1: the `match on|off` line lume-run sends to the power service
+    /// (run/link.rs, `power::Message::Match`) is the sample both sides test
+    /// (`lume-core/samples/power-match`; the power service's side is tests/unit/test_power_service.py),
+    /// and one request line of the contract (docs/SERVICOS.md 19.4), so it keeps its meaning
+    /// when the power FIFO becomes a contract `cmd`.
+    #[test]
+    fn the_match_line_is_the_sample_of_both_sides() {
+        use lume_core::power::Message;
+        const SAMPLE: &str = include_str!("../../../lume-core/samples/power-match");
+        let mut lines = SAMPLE.lines();
+        for on in [true, false] {
+            let line = Message::Match(on).line();
+            assert_eq!(Some(line.trim_end()), lines.next(), "{on}");
+            assert_eq!(lume_core::contract::parse_request(&line), Some(("match", if on { "on" } else { "off" })));
+        }
+        assert_eq!(lines.next(), None);
+    }
 }
