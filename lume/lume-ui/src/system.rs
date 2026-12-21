@@ -749,8 +749,7 @@ mod tests {
 
     #[test]
     fn a_pc_on_the_cable_is_a_configured_controller() {
-        let d = std::env::temp_dir().join(format!("lume-udc-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d = lume_core::testdir::TestDir::new("lume-udc");
         assert!(!udc_configured(&d), "no controller");
         let udc = d.join("class/udc/ff300000.usb");
         std::fs::create_dir_all(&udc).unwrap();
@@ -763,8 +762,7 @@ mod tests {
 
     #[test]
     fn unused_space_after_the_games_partition() {
-        let d = std::env::temp_dir().join(format!("lume-spare-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d = lume_core::testdir::TestDir::new("lume-spare");
         // sysfs: the disk folder holds its partitions; class/block links to both
         let disk = d.join("devices/mmcblk0");
         std::fs::create_dir_all(disk.join("mmcblk0p2")).unwrap();
@@ -787,7 +785,7 @@ mod tests {
 
     #[test]
     fn backlight_ceiling_from_the_profile_is_100_percent() {
-        let p = std::env::temp_dir().join(format!("lume-bl-{}.conf", std::process::id()));
+        let p = lume_core::testdir::TestDir::new("lume-bl-conf");
         std::fs::write(&p, "name X\nmixer C DAC 3 160\nbacklight_max 8\n").unwrap();
         assert_eq!(board_backlight_max(&p), Some(8));
         std::fs::write(&p, "name X\n").unwrap();
@@ -807,8 +805,7 @@ mod tests {
     #[test]
     fn the_risk_zone_follows_backlight_warn() {
         // launcher-adjustments 2.4: the GA36 (0-10, backlight_warn 8, no ceiling)
-        let dir = std::env::temp_dir().join(format!("lume-zone-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = lume_core::testdir::TestDir::new("lume-zone");
         let panel = dir.join("sys/class/backlight/panel");
         std::fs::create_dir_all(&panel).unwrap();
         std::fs::write(panel.join("max_brightness"), "10\n").unwrap();
@@ -839,8 +836,7 @@ mod tests {
 
     #[test]
     fn cpu_temperature_from_the_cpu_zone() {
-        let sys = std::env::temp_dir().join(format!("lume-thermal-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&sys);
+        let sys = lume_core::testdir::TestDir::new("lume-thermal");
         assert_eq!(read_cpu_temp(&sys), None, "no thermal class");
         for (z, kind, temp) in [("thermal_zone0", "gpu-thermal", "51000"), ("thermal_zone1", "cpu-thermal", "42606")] {
             let d = sys.join("class/thermal").join(z);
@@ -855,8 +851,7 @@ mod tests {
 
     #[test]
     fn wifi_interface_and_address() {
-        let root = std::env::temp_dir().join(format!("lume-wifi-if-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = lume_core::testdir::TestDir::new("lume-wifi-if");
         for (n, wireless) in [("eth0", false), ("wlan0", true), ("p2p-wlan0-0", true)] {
             std::fs::create_dir_all(root.join("class/net").join(n)).unwrap();
             if wireless {
@@ -872,8 +867,7 @@ mod tests {
 
     #[test]
     fn network_from_sysfs() {
-        let sys = std::env::temp_dir().join(format!("lume-net-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&sys);
+        let sys = lume_core::testdir::TestDir::new("lume-net");
         std::fs::create_dir_all(sys.join("class/net/eth0")).unwrap();
         std::fs::write(sys.join("class/net/eth0/operstate"), "up\n").unwrap();
         std::fs::create_dir_all(sys.join("class/net/wlan0/wireless")).unwrap();
@@ -889,8 +883,7 @@ mod tests {
 
     #[test]
     fn battery_from_sysfs() {
-        let sys = std::env::temp_dir().join(format!("lume-sys-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&sys);
+        let sys = lume_core::testdir::TestDir::new("lume-sys");
         let ps = sys.join("class/power_supply");
         for (name, kind) in [("axp20x-usb", "USB"), ("axp20x-battery", "Battery")] {
             std::fs::create_dir_all(ps.join(name)).unwrap();
@@ -910,8 +903,7 @@ mod tests {
     #[test]
     fn the_brightness_is_saved_as_it_reads_back() {
         // GA36: 0-10 with the ceiling 7; 3 of 7 reads back as 43% and is saved as 43
-        let dir = std::env::temp_dir().join(format!("lume-bri-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = lume_core::testdir::TestDir::new("lume-bri");
         let panel = dir.join("sys/class/backlight/panel");
         std::fs::create_dir_all(&panel).unwrap();
         std::fs::write(panel.join("max_brightness"), "10\n").unwrap();
@@ -927,7 +919,7 @@ mod tests {
 
     #[test]
     fn language_is_written_for_retroarch() {
-        let p = std::env::temp_dir().join(format!("lume-ra-{}.cfg", std::process::id()));
+        let p = lume_core::testdir::TestDir::new("lume-ra-cfg");
         std::fs::write(&p, "video_driver = \"gl\"\nuser_language = \"0\"\n").unwrap();
         set_retroarch_language(&p, 3).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
@@ -971,7 +963,7 @@ mod tests {
         assert_eq!((vm.card.as_str(), vm.ctl.as_str(), vm.scale), ("0", "Master", None));
         assert_eq!((ga36.level_dir.as_path(), ga36.output_file.as_path()), (Path::new(LEVEL_DIR), Path::new(OUTPUT_FILE)));
         // a control name with spaces
-        let p = std::env::temp_dir().join(format!("lume-mixer-{}.conf", std::process::id()));
+        let p = lume_core::testdir::TestDir::new("lume-mixer-conf");
         std::fs::write(&p, "name X\nmixer card0 AIF1 DA0 5\nmixer_scale 0 63 64 1500\n").unwrap();
         let m = board_mixer(&p).unwrap();
         assert_eq!((m.ctl.as_str(), m.scale), ("AIF1 DA0", None), "a bad scale is no scale");
@@ -990,16 +982,15 @@ mod tests {
         format!("  Limits: Playback 0 - 192\n  Front Left: Playback {raw} [83%] [0.00dB] [on]\n")
     }
 
-    fn temp_mixer(board: &str, tag: &str) -> Mixer {
-        let dir = std::env::temp_dir().join(format!("lume-vol-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Mixer { level_dir: dir.join("audio"), output_file: dir.join("output"), ..profile_mixer(board) }
+    /// The mixer and the guard of its folder (keep it until the end of the test).
+    fn temp_mixer(board: &str, tag: &str) -> (Mixer, lume_core::testdir::TestDir) {
+        let dir = lume_core::testdir::TestDir::create(&format!("lume-vol-{tag}"));
+        (Mixer { level_dir: dir.join("audio"), output_file: dir.join("output"), ..profile_mixer(board) }, dir)
     }
 
     #[test]
     fn level_of_the_active_output_on_the_user_scale() {
-        let m = temp_mixer("ga36", "ga36");
+        let (m, _d) = temp_mixer("ga36", "ga36");
         // no file: the old DAC while it holds an old level (154 = -4.5 dB is 85%) ...
         let read = |dac: i32, hp: Option<i32>| {
             move |ctl: &str| match ctl {
@@ -1018,7 +1009,7 @@ mod tests {
         assert_eq!(m.level_with(|_| None), Some(35));
         assert!(!m.level_dir.join(".level-speaker.tmp").exists());
         // R36S: each output its own file, chosen by the jack service's output file
-        let r = temp_mixer("r36s", "r36s");
+        let (r, _d) = temp_mixer("r36s", "r36s");
         r.save(70).unwrap();
         std::fs::write(&r.output_file, "headphones\n").unwrap();
         assert_eq!(r.output_name(), "headphones");
@@ -1047,7 +1038,7 @@ mod tests {
         // ref raw 231, 70% is -11 dB = raw 202, 5% is raw 105. The "Internal Speakers"
         // amplifier is off at 0% and while the output is the headphones, on otherwise.
         let sp = |on: &str| s(&["Internal Speakers", on]);
-        let r = temp_mixer("r36s", "amp");
+        let (r, _d) = temp_mixer("r36s", "amp");
         assert_eq!(r.set_args(70), vec![s(&["Master", "186"]), sp("on")]);
         assert_eq!(r.set_args(100), vec![s(&["Master", "215"]), sp("on")]);
         assert_eq!(r.set_args(5), vec![s(&["Master", "94"]), sp("on")]);
@@ -1072,7 +1063,7 @@ mod tests {
         // and never by the board's amixer
         use std::os::unix::fs::PermissionsExt;
         for board in ["ga36", "r36s"] {
-            let mut m = temp_mixer(board, &format!("bt-{board}"));
+            let (mut m, _d) = temp_mixer(board, &format!("bt-{board}"));
             let dir = m.output_file.parent().unwrap().to_path_buf();
             let log = dir.join("btaudio.log");
             let fake = dir.join("btaudio");

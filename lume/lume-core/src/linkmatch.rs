@@ -271,9 +271,7 @@ mod tests {
 
     #[test]
     fn the_offer_of_a_game_comes_from_the_catalog_and_the_rom() {
-        let d = std::env::temp_dir().join(format!("lume-linkmatch-offer-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = crate::testdir::TestDir::create("lume-linkmatch-offer");
         std::fs::write(d.join("pk_libretro.info"), "display_name = \"x\"\ndisplay_version = \"0.91 (abc)\"\n").unwrap();
         let mut rom = vec![0u8; 0xC0];
         rom[0xAC..0xB0].copy_from_slice(b"BPEE");

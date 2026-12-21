@@ -26,11 +26,13 @@ struct Card {
     root: PathBuf,
     catalog: Catalog,
     runners: BTreeMap<String, Runner>,
+    /// removes `root` when the card goes out of scope
+    _guard: lume_core::testdir::TestDir,
 }
 
 fn card(name: &str) -> Card {
-    let root = std::env::temp_dir().join(format!("lume-ui-bt-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    let guard = lume_core::testdir::TestDir::new(&format!("lume-ui-bt-{name}"));
+    let root = guard.to_path_buf();
     let roms = root.join("storage/roms");
     fs::create_dir_all(roms.join("nes")).unwrap();
     fs::write(roms.join("nes/Game.nes"), "x").unwrap();
@@ -40,7 +42,7 @@ fn card(name: &str) -> Card {
         r.unwrap();
     }
     let (runners, _) = lume_core::runner::load(&[repo().join("aports/lume-games/files/usr/share/lume/runners.d")], false);
-    Card { root, catalog, runners }
+    Card { root, catalog, runners, _guard: guard }
 }
 
 /// The launcher with Bluetooth present, in `lang`, on `backend`.

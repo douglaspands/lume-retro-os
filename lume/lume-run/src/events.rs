@@ -95,8 +95,7 @@ mod tests {
 
     #[test]
     fn appends_in_logs_sh_format() {
-        let run = std::env::temp_dir().join(format!("lume-events-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&run);
+        let run = lume_core::testdir::TestDir::new("lume-events");
         std::fs::create_dir_all(run.join("logs")).unwrap();
         std::fs::write(run.join("logs/boot-n"), "44\n").unwrap();
         let ev = Events::new(&run);

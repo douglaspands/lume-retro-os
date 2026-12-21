@@ -248,8 +248,7 @@ mod tests {
 
     #[test]
     fn record_and_split() {
-        let root = std::env::temp_dir().join(format!("lume-states-reg-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::testdir::TestDir::new("lume-states-reg");
         record(&root, "snes", "Alpha.sfc", "snes9x", &["1", "2"]).unwrap();
         record(&root, "snes", "Alpha.sfc", "snes9x2005_plus", &["2"]).unwrap();
         let rec = cores(&root, "snes", "Alpha.sfc");
@@ -272,9 +271,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-states-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+    fn scratch(name: &str) -> crate::testdir::TestDir {
+        let d = crate::testdir::TestDir::new(&format!("lume-states-{name}"));
         std::fs::create_dir_all(d.join("states/snes")).unwrap();
         d
     }

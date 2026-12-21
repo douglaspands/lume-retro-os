@@ -431,11 +431,8 @@ mod tests {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-run-loading-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
+    fn tmpdir(name: &str) -> lume_core::testdir::TestDir {
+        lume_core::testdir::TestDir::create(&format!("lume-run-loading-{name}"))
     }
 
     fn clocked(d: &Path, task: &str) -> (Rc<Cell<u64>>, Publisher) {

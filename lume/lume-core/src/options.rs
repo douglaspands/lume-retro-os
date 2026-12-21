@@ -204,15 +204,15 @@ mod tests {
         s
     }
 
-    fn tmp(name: &str) -> Options {
-        let d = std::env::temp_dir().join(format!("lume-options-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        Options::new(d)
+    /// The options and the guard of their folder (keep it until the end of the test)
+    fn tmp(name: &str) -> (Options, crate::testdir::TestDir) {
+        let d = crate::testdir::TestDir::new(&format!("lume-options-{name}"));
+        (Options::new(d.to_path_buf()), d)
     }
 
     #[test]
     fn game_then_console_then_catalog() {
-        let o = tmp("layers");
+        let (o, _d) = tmp("layers");
         let s = snes();
         let e = o.resolve(&s, "aarch64", "./a.sfc");
         assert_eq!(e.emulator, Emulator::libretro("snes9x2005_plus_lume"));
@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn game_keeps_only_what_differs() {
-        let o = tmp("differs");
+        let (o, _d) = tmp("differs");
         let s = snes();
         o.set_game(&s, "aarch64", "./a.sfc", Layer { emulator: Some(Emulator::libretro("snes9x2005_plus_lume")), ..Default::default() }).unwrap();
         assert!(o.games("snes").is_empty());
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn default_removes_the_exception() {
-        let o = tmp("default");
+        let (o, _d) = tmp("default");
         let s = snes();
         o.set_game(&s, "aarch64", "./a.sfc", Layer { emulator: Some(Emulator::libretro("bsnes")), shader: Some("crt.glslp".into()), ..Default::default() }).unwrap();
         o.clear_game_field("snes", "./a.sfc", Field::Emulator).unwrap();
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn clear_game_options() {
-        let o = tmp("clear");
+        let (o, _d) = tmp("clear");
         let s = snes();
         for p in ["./a.sfc", "./b.sfc"] {
             o.set_game(&s, "aarch64", p, Layer { aspect: Some("16:9".into()), ..Default::default() }).unwrap();
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn emulator_no_longer_offered_falls_back() {
-        let o = tmp("gone");
+        let (o, _d) = tmp("gone");
         let s = snes();
         o.set_system("snes", &Layer { emulator: Some(Emulator { runner: "removed".into(), core: None }), ..Default::default() }).unwrap();
         assert_eq!(o.resolve(&s, "aarch64", "./a.sfc").emulator_from, Source::Catalog);
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn interrupted_write_keeps_old_games_file() {
         use std::os::unix::fs::PermissionsExt;
-        let o = tmp("interrupted");
+        let (o, _d) = tmp("interrupted");
         let s = snes();
         o.set_game(&s, "aarch64", "./a.sfc", Layer { aspect: Some("4:3".into()), ..Default::default() }).unwrap();
         let dir = o.root.join("games");

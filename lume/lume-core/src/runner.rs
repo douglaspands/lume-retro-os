@@ -379,11 +379,8 @@ quit = "sigterm"
 timeout = 3
 "#;
 
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-runner-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
+    fn tmpdir(name: &str) -> crate::testdir::TestDir {
+        crate::testdir::TestDir::create(&format!("lume-runner-{name}"))
     }
 
     #[test]
@@ -539,7 +536,7 @@ timeout = 3"#,
         fs::write(card.join("sh.toml"), SH.replace("timeout = 3", "timeout = 9")).unwrap();
         fs::write(card.join("broken.toml"), "[runner]\nid = \"broken\"\n").unwrap();
         fs::write(card.join("notes.txt"), "ignored").unwrap();
-        let (runners, errors) = load(&[image, card.clone()], true);
+        let (runners, errors) = load(&[image.to_path_buf(), card.clone()], true);
         assert_eq!(runners.len(), 1);
         assert_eq!(runners["sh"].timeout, 9);
         assert_eq!(errors.len(), 1);

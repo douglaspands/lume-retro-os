@@ -339,9 +339,7 @@ mod tests {
 
     #[test]
     fn a_task_that_ends_done_is_shown_done_once_and_a_failed_one_goes() {
-        let d = std::env::temp_dir().join(format!("lume-ui-loading-done-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create("lume-ui-loading-done");
         let mut readers: Vec<(&'static str, Reader)> = loading::LONG_TASKS.iter().map(|t| (*t, Reader::new(&d, t))).collect();
         let mut w = progress::Publisher::new(&d, "fsck").unwrap();
         w.step(1, 2, "ld_part").unwrap();
@@ -364,9 +362,7 @@ mod tests {
 
     #[test]
     fn the_running_task_is_found_and_a_finished_one_is_not() {
-        let d = std::env::temp_dir().join(format!("lume-ui-loading-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create("lume-ui-loading");
         let mut readers: Vec<(&'static str, Reader)> = loading::LONG_TASKS.iter().map(|t| (*t, Reader::new(&d, t))).collect();
         assert_eq!(running_task(&mut readers), None);
         let mut w = progress::Publisher::new(&d, "trim").unwrap();
@@ -381,9 +377,7 @@ mod tests {
 
     #[test]
     fn the_launcher_ends_the_exit_task_and_leaves_others_alone() {
-        let d = std::env::temp_dir().join(format!("lume-ui-exit-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create("lume-ui-exit");
         let store = d.join("step-times");
         end_exit_task(&d, &store);
         assert!(!d.join("exit").exists(), "no task, nothing written");
@@ -400,9 +394,7 @@ mod tests {
 
     #[test]
     fn the_launcher_learns_the_steps_of_the_exit_task() {
-        let d = std::env::temp_dir().join(format!("lume-ui-exitlearn-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create("lume-ui-exitlearn");
         let store = d.join("step-times");
         // lume-run's end of a game, step by step, then the launcher's first frame
         let mut w = progress::Publisher::new(&d, "exit").unwrap().learning(&store, "retroarch/snes9x");
@@ -497,9 +489,7 @@ mod tests {
     /// exit task nothing is written and nothing waits.
     #[test]
     fn the_first_frame_after_a_game_waits_for_the_exit_screen() {
-        let d = std::env::temp_dir().join(format!("lume-ui-handover-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create("lume-ui-handover");
         let store = d.join("step-times");
         let started = std::time::Instant::now();
         assert!(!end_exit_task(&d, &store));

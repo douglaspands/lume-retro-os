@@ -60,9 +60,7 @@ mod tests {
 
     #[test]
     fn only_the_changed_slot() {
-        let d = std::env::temp_dir().join(format!("lume-states-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create("lume-states");
         std::fs::write(d.join("My Game.state1"), b"one").unwrap();
         std::fs::write(d.join("My Game.state2"), b"two").unwrap();
         std::fs::write(d.join("Other.state3"), b"x").unwrap();

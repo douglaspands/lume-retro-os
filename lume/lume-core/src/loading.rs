@@ -913,8 +913,7 @@ mod tests {
 
     #[test]
     fn game_info_round_trip_and_cover_fit() {
-        let d = std::env::temp_dir().join(format!("lume-loading-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d = crate::testdir::TestDir::new("lume-loading");
         let g = GameInfo {
             name: "A Game\nwith a newline".into(),
             system: "Console".into(),

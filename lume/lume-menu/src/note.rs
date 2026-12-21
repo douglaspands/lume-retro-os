@@ -273,8 +273,7 @@ mod tests {
 
     #[test]
     fn the_slot_picture_is_read_from_its_png() {
-        let d = std::env::temp_dir().join(format!("lume-note-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create("lume-note");
         let p = d.join("G.state1.png");
         {
             let f = std::fs::File::create(&p).unwrap();

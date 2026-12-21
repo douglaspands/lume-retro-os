@@ -183,5 +183,6 @@ line_of() { grep -n "$1" "$INIT" | head -n 1 | cut -d: -f1; }
 check "init: boot_request right before roms_request" '[ $(( $(line_of "^		boot_request \"\$DISK\" /roms /boot boot_off boot_on$") + 1 )) = "$(line_of "roms_request \"\$DISK\"")" ]'
 check "init: BOOT mounted read-only before it" '[ "$(line_of "^mount -t vfat -o ro,noatime \"\$BOOT\" /boot")" -lt "$(line_of "boot_request")" ]'
 
+rm -rf "$W"
 echo "$FAILS failure(s)"
 [ $FAILS = 0 ]

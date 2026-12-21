@@ -28,18 +28,20 @@ exit "$code"
 struct Env {
     dir: PathBuf,
     cgroup: Option<PathBuf>,
+    /// removes `dir` after `Drop for Env` has stopped what runs in it
+    _guard: lume_core::testdir::TestDir,
 }
 
 fn setup(name: &str, cgroup: bool) -> Env {
-    let dir = std::env::temp_dir().join(format!("lume-run-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let guard = lume_core::testdir::TestDir::new(&format!("lume-run-{name}"));
+    let dir = guard.to_path_buf();
     fs::create_dir_all(dir.join("xdg/lume")).unwrap();
     fs::create_dir_all(dir.join("run/logs")).unwrap();
     let ui = dir.join("ui");
     fs::write(&ui, FAKE_UI).unwrap();
     fs::set_permissions(&ui, fs::Permissions::from_mode(0o755)).unwrap();
     let cgroup = if cgroup { test_cgroup(name) } else { None };
-    Env { dir, cgroup }
+    Env { dir, cgroup, _guard: guard }
 }
 
 /// A child of our own cgroup v2, if we may create it and it has cgroup.kill.
