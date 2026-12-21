@@ -303,11 +303,15 @@ uv run python tests/device/link_suite.py record --config <suite.toml> --system <
 | `connect` | o centro escuta, conectado nos dois, ainda conectado depois de `hold`; cabo do core ligado (GB/GBC) e o *lockstep* rodando (N64) |
 | `data` | dados nos dois sentidos pelo proxy (no GB/GBC só com botões gravados) |
 | `desync` | nada de core sem netplay, dessincronia ou sincronia recusada no log do netplay ou do core, **só nas linhas desta partida** (a partir da marca tirada antes de abrir o jogo; até 2026-12-21 a leitura pegava o fim do log e cobrava do Master System e do Mega Drive a dessincronia da partida de SNES de antes) |
-| `match_on` | o modo desempenho da partida em vigor nos dois: `match on` no `power.state`, em jogo, e o último evento `profile:` do jogo com o modo ligado (`performance match on`, ou o `on` da própria pessoa para o jogo, o sistema ou tudo, que a partida mantém) |
+| `match_on` | o modo desempenho da partida em vigor nos dois, **pelo estado do serviço de energia** (a testemunha imediata: `/run/lume/power/state`, `power.state` numa imagem anterior à `lume-integration` 3.2): `match on` e `scenario game`, sem linha `manual` e sem `enabled ... 0`, e o `pid` do estado vivo. O `events.log` é só a segunda testemunha: a linha `profile:` do jogo (`performance match on`, ou o `on` da própria pessoa) aparece no detalhe quando já está no cartão, e não ter chegado ainda não reprova (ver abaixo) |
 | `speed` | a velocidade da partida durante o `hold`, já no modo desempenho (uma amostra das métricas a cada 5 s): a menor média dos dois consoles, de pelo menos `min_speed` do nominal |
-| `cut` | quando o `hold` acaba, o proxy corta as conexões (sinal `SIGUSR1`), os dois veem o corte, cada jogo segue sozinho e, 10 s depois, roda na própria velocidade (no máximo 110% do nominal) |
+| `cut` | quando o `hold` acaba, o proxy corta as conexões (sinal `SIGUSR1`), os dois veem o corte, cada jogo segue sozinho e, na primeira amostra das métricas cuja janela de 5 s começou 10 s depois do corte, roda na própria velocidade (no máximo 110% do nominal); a amostra é esperada por até 45 s |
 
 **Modo desempenho da partida (5.7).** Toda partida roda no modo desempenho nos dois consoles. A suíte abre a partida por fora do launcher (os argumentos do netplay numa cópia em RAM do script do frontend), então o `lume-run` não sabe que é uma partida e não manda nada. A suíte faz o que o `lume-run` faz: assim que os dois jogos rodam e estão conectados, manda `match on` para o FIFO do serviço de energia (`/run/lume/power/cmd` desde a `lume-integration` 3.2, `/run/lume/power` numa imagem anterior; a mesma linha de `lume_core::power`, aberto em leitura e escrita como o `pw_send` do `lume-power`, para nunca esperar) e confere que entrou em vigor antes de começar a medir. No fim, aconteça o que acontecer, manda `match off` (o fim do jogo também limpa a partida no serviço).
+
+**De onde a suíte lê o modo desempenho (2026-12-21, à noite).** O `lume-power` escreve o estado (`pw_state_write`) antes do evento `profile:` (`pw_switch`), e o evento só chega ao `events.log` do cartão com a descarga em lote do `lume-logd` (a cada 60 s, numa troca de estado do frontend). No R36S o `match on` já estava no `power.state` mais de 5 s antes de o evento aparecer, e a conferência reprovava sem o modo estar errado. Agora o estado decide, com a leitura de `/run/lume/power/state` (arquivo do contrato: `version 1`, `pid`, depois as linhas `chave valor`) e, numa imagem anterior à 3.2, de `/run/lume/power.state`; o `pid` precisa estar vivo (o estado não é apagado quando o serviço para). Reprovam: sem `match on`, fora de jogo (`scenario` diferente de `game`), modo manual (`manual <perfil>`: a partida não muda nada) e perfis desligados (`enabled <origem> 0`), os mesmos casos em que o `pw_match` não aplica nada. O `events.log` é lido depois, com até 5 s de espera, e o detalhe da conferência diz o que ele mostra (`performance match on`, `performance game on`, ou "no profile event yet" se a descarga ainda não veio); o que ele mostra não muda o resultado.
+
+**A leitura do jogo sozinho depois do corte (2026-12-21, à noite).** Na rodada das 18:36 a conferência `R36S: alone at its speed` saiu `None of None fps` no centro em toda partida, e a do membro funcionava. A suíte lia só a última linha de `/run/lume/logs/metrics.pending`, o lote em RAM. Pelo código do `lume-logd` (`logs_flush` no `logs.sh`, `trace_sample` no `logd.c`), o lote vai para o cartão (`/storage/logs/metrics/boot-<n>.csv`) a cada 60 s, em toda troca de estado do frontend e **a cada amostra enquanto o RetroArch não responde ao `GET_STATUS`** (`no_answer`), e o arquivo some nessa troca até a amostra seguinte: uma leitura nesse instante, ou com o frontend sem resposta, não acha linha alguma (sem linha, o `fps_nominal` também sai vazio, como no registro). A linha também sai sem `fps` quando o estado do frontend não é `game` (`paused`, `menu`, `no_answer`) ou na primeira amostra depois de uma troca. Não dá para dizer do código qual dos casos o R36S estava; a suíte agora não depende dele: lê as últimas linhas do arquivo do cartão **e** do lote, junta, tira as repetidas e as de um boot antigo, usa a primeira amostra com `fps` cuja janela começou 10 s depois do corte (pela hora de funcionamento do console tirada na hora do corte) e espera por ela até 45 s; sem amostra, o detalhe diz por quê (nenhuma linha depois do corte, ou "N rows after the cut, none with an fps (frontend: ...)"), o que mostra na próxima rodada se o centro ficou sem resposta depois do corte (um achado do produto, não da suíte).
 
 **A velocidade de cada console e a da partida.** O fps das métricas é o contador de quadros de vídeo do RetroArch (patch `0004`) a cada 5 s. Ele conta também a imagem que o RetroArch mostra de novo enquanto o netplay espera o outro console (`video_driver_cached_frame` quando o pré-quadro do netplay para), e enquanto o netplay alcança o outro (`catch_up`) o limitador de quadros fica desligado, então essas repetições não seguem a tela. Por isso o membro do netplay (o GA36 na rodada de 2026-12-21) leu 70 a 90 fps em jogos de 60. Os quadros do jogo nos dois andam juntos (a poucos quadros um do outro): o console que não acompanha lê a própria velocidade, o outro lê mais. A velocidade da partida é a **menor** das duas médias; a de cada console fica na tabela só como informação, com `+` quando passa do nominal. Nos cores que ligam por conta própria (cabo do GB, netpacket do GBA, *lockstep* do N64) cada console tem de manter a velocidade de qualquer jeito, e a menor também é a que conta.
 
@@ -318,6 +322,65 @@ uv run python tests/device/link_suite.py record --config <suite.toml> --system <
 **O patch `0026` (tarefa 9.8, código 2026-12-21).** A causa, conferida no fonte fixado do RetroArch 1.22.2 (`network/netplay/netplay_frontend.c`): o console que fica para trás liga o alcance em `netplay_sync_input_post_frame` (`netplay->catch_up = true` e `INP_FLAG_NONBLOCKING`, que desliga o limitador de quadros e põe vídeo e áudio sem bloqueio pelo `driver_set_nonblock_state`). Só esse mesmo pós-quadro desliga o alcance, quando o console chega ao outro ou quando a conexão já não está jogando. No membro que perde o centro, porém, a queda vai direto ao fim: um erro de leitura ou de envio chama `netplay_hangup`, e o `netplay_pre_frame` ou o `netplay_post_frame` chamam em seguida `netplay_disconnect` → `deinit_netplay`, que libera o estado do netplay sem outro pós-quadro. O `catch_up` some com a estrutura e o `INP_FLAG_NONBLOCKING` fica ligado: o jogo sozinho roda tão rápido quanto o console consegue. O mesmo vale para o fim pelo comando de desligar o netplay. O centro que perde o último membro continua com o netplay ligado e já era coberto: com menos de dois jogadores, o pós-quadro desliga o alcance. O `0026` desliga, no `deinit_netplay` e antes de liberar o estado, um alcance que ainda esteja ligado: limpa o `catch_up` e o `INP_FLAG_NONBLOCKING` e chama `driver_set_nonblock_state`, e o log diz `[Netplay] Catch-up ended with the connection (Lume).`. Um avanço rápido ligado pelo jogador (`RUNLOOP_FLAG_FASTMOTION`, que o RetroArch liga junto com o `INP_FLAG_NONBLOCKING`) não é tocado; numa partida do Lume ele nem é permitido. Prova no PC: o patch aplica sobre `0001`-`0025` (teste `tests/unit/test_retroarch_patches.py`, que confere também que o alcance é desligado antes do `netplay_free`) e o `netplay_frontend.c` com `0025` e `0026` compila sem aviso no `lume-builder:3.25-x86_64`. Falta a prova nos consoles: o RetroArch novo (`pkgrel` 128) nos dois e a suíte de novo, em que a conferência `cut` falha quando o jogo sozinho passa de 110% do nominal.
 
 **A abertura que pulava de sistema (2026-12-21).** O `open_game` do `lume dev` contava só três peças fixas no Dock (Favoritos, Recentes, Ajustes). Com uma foto em `ROMS/screenshots`, o launcher mostra também a peça Fotos (launcher-adjustments 21.2), e todo sistema alcançado andando para a esquerda a partir dos Favoritos ficava uma peça adiante: a suíte pediu arcade e abriu o CPS-1, pediu CPS-1 e abriu o CPS-2, e assim até o PlayStation, que abriu o N64. O passo de abrir esperava a linha do sistema pedido até os 60 s e falhava, e esses 60 s levavam o corte do proxy para dentro do `hold`. A falha de netplay "Falha em inicializar a Netplay" daquela rodada era o jogo que estava na mesma posição na grade do CPS-2, com o *romset* incompleto para o FinalBurn Neo, não o jogo da configuração. O `lume dev` agora conta a peça Fotos quando a pasta tem uma imagem que o launcher lista.
+
+**GB, GBC e N64 na suíte (2026-12-21, à noite).** Os três já estão em `link_systems` (o core padrão deles liga nos dois consoles) e a configuração aceita `replay`, `replay_delay`, `open_timeout` e `min_speed` para cada um. O caminho que o `run_match` toma vem do modo do core (`match_kind`, com teste de unidade nas duas arquiteturas):
+
+| Sistema | Caminho | O que a suíte faz de diferente |
+|---|---|---|
+| GB, GBC | `cable`: o cabo do próprio `gambatte_lume` (`how = "core_options"`) | sem argumentos de netplay no script do frontend; as opções do core de cada papel (centro servidor no endereço dele no cabo, membro cliente do endereço do PC) vão para a cópia em RAM de `config/Gambatte/Gambatte.opt` (e do `.opt` do jogo, se houver) e voltam no fim; o proxy repassa a porta 56400; a conferência `connect` lê as linhas `link: connected` **desta partida** (até esta data lia o fim do log inteiro, com as de um jogo anterior); `data` só com botões gravados, porque o jogo só usa o cabo na sala de ligação |
+| N64 | `lockstep`: o `parallel_n64_lume` pelo netpacket (`how = "netpacket"`) | `--host` e `--connect` do netplay do RetroArch como no GBA; o mesmo jogo nos dois (o *lockstep* exige); o log do core (`[parallel-n64] link:`) decide: o *lockstep* roda (linhas por segundo) e nada de `desync` nem sincronia recusada; a velocidade conta o N64 no GA36, o ponto fraco |
+
+Exemplo de configuração (os textos são marcadores: o arquivo fica fora do git):
+
+```toml
+[systems.gb]
+replay_delay = 5            # segundos depois de o jogo abrir até o primeiro botão gravado
+[systems.gb.r36s]
+game = "<texto do jogo A de GB>"
+replay = "gb-r36s.evrec"
+[systems.gb.ga36]
+game = "<texto do jogo B de GB, o outro lado da troca>"
+replay = "gb-ga36.evrec"
+# o mesmo para [systems.gbc]
+
+[systems.n64]
+replay_delay = 30           # o N64 demora a chegar ao menu; o gravador também espera isso
+open_timeout = 150
+[systems.n64.r36s]
+game = "<texto do jogo de N64>"
+replay = "n64-r36s.evrec"
+[systems.n64.ga36]
+game = "<o mesmo texto>"
+replay = "n64-ga36.evrec"
+```
+
+**Gravar os botões, uma vez, com uma pessoa no console.** Valem para cada um dos dois consoles e para cada sistema (`<sistema>` = `gb`, `gbc` ou `n64`; `<console>` = `r36s` ou `ga36`). Os saves voltam ao que eram no fim de `record` e de toda partida, então **a gravação sai do ponto em que o save está**:
+
+1. No console, jogue pelo launcher como de costume e **salve no próprio jogo** (não um save state) no ponto de onde o caminho parte, feche o jogo e volte à tela inicial: GB e GBC, de pé na frente da porta da sala de ligação (ou na mesa do atendente); N64, sem ponto de save: o caminho parte do título (não há sala de ligação), e um save do jogo, se houver, volta ao que era. Faça isso nos dois consoles, com os jogos da configuração.
+2. Ponha os dois jogos na configuração, com o `replay_delay` do sistema (GB e GBC: o tempo que o jogo leva para aceitar botões depois de abrir, em geral 5 s; N64: o tempo até o título ou o menu aceitar botões, 20 a 30 s). O `record` espera esse tempo antes de ligar o gravador, e a partida espera o mesmo antes de tocar o arquivo, então os dois começam do mesmo ponto.
+3. No PC, com o console no cabo (só ele precisa estar):
+
+   ```
+   uv run python tests/device/link_suite.py record --config <suite.toml> --system <sistema> --console <console>
+   ```
+
+   O PC leva o console à tela inicial, abre o jogo dele, espera `replay_delay` s, liga o gravador e escreve `recording on the <CONSOLE>: go to the game's link menu, then press Enter here`.
+4. **No console**, aperte os botões que levam o jogo ao ponto em que ele passa a esperar o outro console, e pare nesse último botão:
+   - **GB e GBC:** entre na sala de ligação, fale com o atendente e escolha a troca (ou a batalha) até a última confirmação que faz o jogo esperar o outro lado. Sem o outro console o jogo vai mostrar um erro de ligação depois disso; não aperte mais nada. Os dois consoles gravam o mesmo caminho para o mesmo tipo de partida (o jogo A e o jogo B escolhem a mesma opção).
+   - **N64:** no título e nos menus, escolha o modo de dois jogadores e confirme até a partida começar (personagem, pista...). No console que é o jogador 1 (o centro, `r36s` por padrão) são os menus todos; no que é o jogador 2, aperte o que o jogo pede do segundo controle (entrar, escolher personagem). Se o jogo não pedir nada do segundo controle, grave um único toque inofensivo (um direcional): uma gravação sem nenhum botão é recusada.
+5. De volta ao PC, **Enter**. O `record` para o gravador, traz o arquivo para `<pasta da configuração>/<sistema>-<console>.evrec`, devolve save e configurações do console e escreve a linha `replay = "..."` para pôr na configuração.
+6. Repita para o outro console e para os outros sistemas. Depois, a partida: `uv run python tests/device/link_suite.py run --config <suite.toml> --only <sistema>` (a conferência `data` do GB e do GBC passa a valer com os botões gravados; no N64 os dados do *lockstep* já passam sem eles, e a gravação serve para medir a velocidade dentro da partida, não no menu).
+
+Sem gravação, a partida do GB, do GBC e do N64 roda mesmo assim: confere o cabo ligado (GB e GBC) ou o *lockstep* rodando (N64) e a velocidade no menu, mas não a ida e volta de dados nem a velocidade dentro do jogo.
+
+**Pontos abertos para a próxima janela de aparelho (achados do produto, não da suíte).** Vistos nas rodadas de 2026-12-21; as causas não foram achadas e nada aqui as supõe.
+
+- **Arcade (FinalBurn Neo):** a partida roda a ~46 de 60 fps no GA36 (membro) e a ~51 no R36S (rodada das 18:15), abaixo de 98%.
+- **CPS-2:** a partida não conecta (`connect` e `data` reprovam; sem amostra de fps no R36S, 60,0 fps no GA36 sozinho). A "Falha em inicializar a Netplay" da primeira rodada foi de um jogo do CPS-2 com *romset* incompleto na posição da grade, e a abertura errada do `open_game` já foi corrigida; falta ver o CPS-2 com a configuração certa.
+- **PlayStation:** ~50 de 60 fps (R36S), 58,8 no GA36, na rodada das 18:15 (40 e 45 na primeira, sem o modo desempenho).
+- **Sega CD:** ~56 de 59,92 fps (53,9 na primeira rodada, sem o modo desempenho).
+- **Depois do corte, o centro sem amostra:** se a leitura nova (acima) também sair vazia no R36S, o detalhe da conferência diz se foi por não haver linha ou pelo estado do frontend (`no_answer`, `paused`), e isso passa a ser um achado do produto.
+- Medidas que a janela deve repetir com tudo corrigido: os 32X (49,2 de 50, 98,4%) e os que passaram por pouco (Neo Geo 58,8 de 59,18).
 
 ```
  R36S (.1) --cabo-- (.2) PC (.2) --cabo-- (.1) GA36
