@@ -127,9 +127,11 @@ class World:
         self.dri.mkdir()
         (self.ram / "boot-n").write_text("7\n")
         self.procs = []
+        self.scan = tmp / "scan"
+        self.scan.mkdir()
         self.ra = None
         self.env = {
-            "PATH": os.environ["PATH"],
+            "PATH": os.environ["PATH"], "PID_SCAN_DIR": str(self.scan),
             "PROC_ROOT": str(self.proc), "SYS_ROOT": str(self.sys), "LOGS_RAM": str(self.ram),
             "LOGS_CONF": str(self.conf), "LUME_STATUS": str(tmp / "lume-status"),
             "FRONTEND_LOG": str(self.frontend_log), "INTERRUPTS_FILE": str(self.interrupts),
@@ -152,6 +154,9 @@ class World:
             shutil.copy(SLEEP, b)
         p = subprocess.Popen([str(b), *(args or ("1000",))])
         self.procs.append(p)
+        # the only pids logd may look at (PID_SCAN_DIR): a retroarch or lume-run of the machine
+        # running the tests is none of its business
+        (self.scan / str(p.pid)).symlink_to(f"/proc/{p.pid}")
         time.sleep(0.1)
         return p
 

@@ -8,6 +8,7 @@ through its FIFO (power/cmd) and reads the sysfs writes (PW_TRACE), the events a
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import time
@@ -160,11 +161,17 @@ class Service:
             "RA_FACTORY_CFG": str(tmp / "none.cfg"),
         }
         self.proc = None
+        self.groups = []
 
     # --- process ---
     def start(self):
+        # its own session: the service forks subshells (the controller's supervisor, the
+        # message readers) that outlive the shell a test terminates or kills; the whole group
+        # is taken down at the end of the test, never just the shell
         self.proc = subprocess.Popen(["sh", str(SERVICE), "run"], env=self.env,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                     start_new_session=True)
+        self.groups.append(self.proc.pid)
         self.wait(lambda: (self.run / "power/state").exists(), "power/state")
         return self
 
@@ -172,6 +179,29 @@ class Service:
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
             self.proc.wait(5)
+        self.reap_groups()
+
+    def reap_groups(self):
+        """Nothing of any service this object started stays alive: TERM to each process group,
+        KILL to what is left after two seconds."""
+        for sig, wait in ((signal.SIGTERM, 2.0), (signal.SIGKILL, 5.0)):
+            end = time.monotonic() + wait
+            for pgid in self.groups:
+                try:
+                    os.killpg(pgid, sig)
+                except ProcessLookupError:
+                    continue
+            while time.monotonic() < end and any(self._group_alive(g) for g in self.groups):
+                time.sleep(0.05)
+        self.groups = [g for g in self.groups if self._group_alive(g)]
+
+    @staticmethod
+    def _group_alive(pgid):
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return False
+        return True
 
     def cli(self, *args):
         return subprocess.run(["sh", str(SERVICE), *args], env=self.env, capture_output=True,

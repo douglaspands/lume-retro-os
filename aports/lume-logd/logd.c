@@ -27,7 +27,10 @@
  * tests), LOGD_NOWAIT (no wait between samples, tests), RECOVER_MAX (3), KICK_MAX (5),
  * HANG_LIMIT (2), LUME_FRONTENDS (/usr/libexec/lume/frontends/), TIMEZONE_FILE
  * (/etc/timezone), ZONEINFO_DIR (/usr/share/zoneinfo).
- * Processes (retroarch, lume-run...) are always looked up in the real /proc.
+ * Processes (retroarch, lume-run...) are always looked up in the real /proc; PID_SCAN_DIR
+ * (/proc) is only the directory whose numeric entries say which pids to look at (the tests
+ * point it at links to their own processes, so a lume-run of the machine they run on is not
+ * taken for theirs).
  */
 #define _GNU_SOURCE
 /* every text goes into a fixed buffer and a longer one is cut on purpose (a log line, a
@@ -72,7 +75,7 @@ static void on_term(int s) { (void)s; stop_sig = 1; }
 
 static const char *proc_root, *sys_root, *logs_ram, *logs_conf_path, *lume_status, *frontend_log,
 	*interrupts_file, *irq_sys, *dri_dir, *asound_dir, *devfreq_dir, *kmsg_dev, *logd_cmd,
-	*frontends_dir, *powerctl_state;
+	*frontends_dir, *powerctl_state, *pid_scan_dir;
 static int ra_port = 55355, recover_max = 3, kick_max = 5, hang_limit = 2;
 static int log_enable = 1, log_interval = 5, log_flush = 60;
 static long samples_max = -1;
@@ -456,7 +459,7 @@ static int comm_is(pid_t pid, const char *name)
 
 static pid_t find_pid(const char *name)
 {
-	DIR *d = opendir("/proc");
+	DIR *d = opendir(pid_scan_dir);
 	struct dirent *e;
 	pid_t best = 0;
 
@@ -552,7 +555,7 @@ static pid_t ra_pid(void)
 /* any process whose command line contains s (the shell's pgrep -f) */
 static int pgrep_f(const char *s)
 {
-	DIR *d = opendir("/proc");
+	DIR *d = opendir(pid_scan_dir);
 	struct dirent *e;
 	int found = 0;
 
@@ -1822,6 +1825,7 @@ static int cmd_run(void)
 int main(int argc, char **argv)
 {
 	proc_root = env("PROC_ROOT", "/proc");
+	pid_scan_dir = env("PID_SCAN_DIR", "/proc");
 	sys_root = env("SYS_ROOT", "/sys");
 	logs_ram = env("LOGS_RAM", "/run/lume/logs");
 	logs_conf_path = env("LOGS_CONF", "/storage/system/etc/logs.conf");
