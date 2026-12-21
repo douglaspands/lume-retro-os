@@ -57,7 +57,10 @@ SLEEP_CATEGORY = "sleep"
 EVENTS_PENDING = "/run/lume/logs/events.pending"
 TEST_WAKE_FILE = "/run/lume/sleep.test-wake"
 SLEEP_DIR = "/run/lume/sleep"
-SLEEP_STATUS = "/run/lume/sleep.status"
+# lume-sleep's state of the channel contract (lume-integration 3.2), and the private status an
+# image from before it is read by
+SLEEP_STATE = f"{SLEEP_DIR}/state"
+SLEEP_STATUS_OLD = "/run/lume/sleep.status"
 SLEEP_REQUEST = f"{SLEEP_DIR}/suspend"
 SUSPEND_GONE_TIMEOUT = 20.0
 
@@ -128,10 +131,18 @@ def suspend_command(wake_after: int) -> str:
     if secs < 1:
         raise ValueError(f"wake_after must be >= 1, got {wake_after!r}")
     tmp = "/run/lume/.sleep.test-wake.tmp.$$"
+    # the phase from lume-sleep's state (the channel contract, `version 1`); an image from before
+    # lume-integration 3.2 has only its private one-line status
     return (
         f"test -d {SLEEP_DIR} || {{ echo 'lume-sleep is not running' >&2; exit 2; }}; "
-        f"if [ -f {SLEEP_STATUS} ]; then "
-        f"st=$(cat {SLEEP_STATUS} 2>/dev/null); "
+        f"if [ -f {SLEEP_STATE} ]; then "
+        "ver= st=; "
+        "while read -r k v; do case $k in version) ver=$v ;; phase) st=$v ;; esac; "
+        f"done < {SLEEP_STATE}; "
+        "[ \"$ver\" = 1 ] || { echo \"lume-sleep state version $ver unknown\" >&2; exit 3; }; "
+        "[ \"$st\" = awake ] || { echo \"lume-sleep busy ($st)\" >&2; exit 3; }; "
+        f"elif [ -f {SLEEP_STATUS_OLD} ]; then "
+        f"st=$(cat {SLEEP_STATUS_OLD} 2>/dev/null); "
         "[ \"$st\" = awake ] || { echo \"lume-sleep busy ($st)\" >&2; exit 3; }; "
         "fi; "
         f"umask 077 && printf '%s\\n' {secs} > {tmp} && "

@@ -19,7 +19,8 @@ T=$W/trace
 export SL_LIBDIR=$L SL_RUN=$W/run LUME_SLEEP_DIR=$DIR LUME_SLEEP_CONF=$W/conf SL_SYS=$SYS
 export SL_GROUP=nobody SL_KMSG=$W/kmsg SL_WAIT=10 SL_USB_DELAY=0.5 SL_POWEROFF=$W/bin/poweroff
 export SL_POWEROFF_WAIT=0.5 SL_SESSION_PID=$W/run/frontend.pid SL_CLOCK=$W/bin/lume-clock
-export SL_NMCLI=$W/bin/nmcli SL_SYNC=$W/bin/sync SL_POWER_FIFO=$W/run/power SL_TRACE=$T
+# lume-power's FIFO at its default place under SL_RUN: power/cmd (the contract, 3.2)
+export SL_NMCLI=$W/bin/nmcli SL_SYNC=$W/bin/sync SL_TRACE=$T
 export BOARD_FILE=$W/board LOGS_RAM=$W/logs CALLS=$W/calls WIFI=$W/wifi
 
 # fake commands: each call goes to $CALLS
@@ -36,9 +37,10 @@ case "$*" in
 esac
 EOF
 chmod +x "$W/bin/"*
-mkfifo "$W/run/power"
+mkdir -p "$W/run/power"
+mkfifo "$W/run/power/cmd"
 # a reader that keeps the FIFO of lume-power open, as the service does
-exec 5<>"$W/run/power"
+exec 5<>"$W/run/power/cmd"
 
 # fake sysfs
 reset_sys() {
@@ -63,6 +65,8 @@ fake_input() {
 				s=${p#suspend }
 				if [ "$s" != "$last" ]; then
 					last=$s
+					# the state the clients see while they are asked (the contract, 3.2)
+					cp "$DIR/state" "$W/suspending.state" 2>/dev/null
 					case $1 in
 					timeout) printf 'suspend %s timeout 0/1\n' "$s" >"$W/c.tmp" ;;
 					*) printf 'suspend %s ok 1/1\n' "$s" >"$W/c.tmp" ;;
@@ -92,6 +96,7 @@ request() {  # request <name>: the file and the inotifyd call
 	: >"$DIR/$1"
 	busybox sh "$S" w "$DIR" "$1"
 }
+AWAKE=$(printf 'version 1\nphase awake')
 events() { cat "$LOGS_RAM/events.pending" 2>/dev/null; }
 has_event() { events | grep -q " sleep $1\$"; }
 trace() { tr '\n' '|' <"$T"; }
@@ -119,7 +124,12 @@ check "suspend: the Wi-Fi radio is back on" '[ "$(cat "$WIFI")" = enabled ]'
 check "suspend: events OK suspend freeze and OK resume after <s>" \
 	'has_event "OK suspend freeze" && events | grep -Eq " sleep OK resume after [0-9]+$" && ! events | grep -q " sleep FAIL"'
 check "suspend: phase resume 1 and status awake" \
-	'[ "$(cat "$DIR/phase")" = "resume 1" ] && [ "$(cat "$DIR/status")" = awake ] && [ "$(cat "$W/run/sleep.status")" = awake ]'
+	'[ "$(cat "$DIR/phase")" = "resume 1" ] && [ "$(cat "$DIR/state")" = "$AWAKE" ] && [ "$(cat "$W/run/sleep.status")" = awake ]'
+# the state of the contract (lume-integration 3.2), the same text as lume-core's
+# sleep::Status::to_state (the_state_is_the_contract_text_of_the_service): no pid for a handler
+# run by hand, no published `status` any more
+check "state: suspending 1 while the clients are asked, awake after, whole lines" \
+	'[ "$(cat "$W/suspending.state")" = "$(printf "version 1\nphase suspending\nseq 1")" ] && [ "$(tail -c 1 "$DIR/state" | wc -l)" -eq 1 ] && [ ! -e "$DIR/status" ]'
 check "suspend: the request file is gone" '[ ! -e "$DIR/suspend" ]'
 check "usb: still unbound when the screen comes back" '[ -z "$UDC_AT_RETURN" ]'
 sleep 0.8
@@ -179,7 +189,7 @@ check "kernel refusal: the failed suspend event with the reason" \
 check "kernel refusal: no resume event" '! events | grep -q " sleep OK resume"'
 check "kernel refusal: the screen is on again at its level" '[ "$(cat "$SYS/class/backlight/backlight/brightness")" = 7 ]'
 check "kernel refusal: Wi-Fi back, governor back, clients resumed, status awake" \
-	'[ "$(cat "$WIFI")" = enabled ] && grep -qx "power resume" "$T" && [ "$(cat "$DIR/phase")" = "resume 1" ] && [ "$(cat "$DIR/status")" = awake ]'
+	'[ "$(cat "$WIFI")" = enabled ] && grep -qx "power resume" "$T" && [ "$(cat "$DIR/phase")" = "resume 1" ] && [ "$(cat "$DIR/state")" = "$AWAKE" ]'
 fifo_lines >/dev/null
 sleep 0.8
 check "kernel refusal: the gadget bound again" '[ "$(cat "$SYS/kernel/config/usb_gadget/lume/UDC")" = musb-hdrc.1.auto ]'
@@ -247,6 +257,7 @@ ln -s "$W/state.fifo" "$SYS/power/state"
 		bus/platform/devices/rtc.2.auto bus/platform/devices/pek bus/platform/devices/idle; do
 		printf '%s=%s|' "${d##*/}" "$(cat "$SYS/$d/power/wakeup")"
 	done >"$W/asleep"
+	cp "$DIR/state" "$W/asleep.state"
 	read -r _ <"$W/state.fifo"
 ) &
 RD=$!
@@ -254,6 +265,8 @@ fake_input ok
 request suspend
 stop_input
 wait "$RD"
+check "state: suspended 1 in freeze while the console sleeps" \
+	'[ "$(cat "$W/asleep.state")" = "$(printf "version 1\nphase suspended\nseq 1\nmode freeze")" ]'
 check "wakeup: the listed sources are disabled while asleep, the power key and the rest untouched" \
 	'[ "$(cat "$W/asleep")" = "usb=disabled|bat=disabled|rtc.1.auto=disabled|rtc.2.auto=disabled|pek=enabled|idle=disabled|" ]'
 check "wakeup: enabled again after the wake, the one already disabled stays so" \
@@ -418,7 +431,7 @@ rm -rf "$SYS/class/backlight" "$SYS/kernel"
 echo disabled >"$WIFI"
 mv "$W/bin/lume-clock" "$W/lume-clock.off"
 exec 5>&-
-rm -f "$W/run/power"
+rm -f "$W/run/power/cmd"
 fake_input ok
 request suspend
 stop_input
@@ -427,8 +440,8 @@ check "missing pieces: no clock, no Wi-Fi change, no unbind" \
 check "missing pieces: only the governor is logged (no lume-power FIFO), the suspension runs" \
 	'has_event "FAIL governor: power service not running" && [ "$(events | grep -c " sleep FAIL")" = 1 ] && has_event "OK suspend freeze"'
 mv "$W/lume-clock.off" "$W/bin/lume-clock"
-mkfifo "$W/run/power"
-exec 5<>"$W/run/power"
+mkfifo "$W/run/power/cmd"
+exec 5<>"$W/run/power/cmd"
 
 ### 7. a second request during the sequence, and a busy status
 fresh
@@ -662,7 +675,7 @@ request poweroff
 sleep 0.2
 check "poweroff: SIGUSR1 to the session and the event" \
 	'grep -qx usr1 "$CALLS" && has_event "OK poweroff: power button held" && grep -qx "session $SP" "$T"'
-check "poweroff: status poweroff" '[ "$(cat "$DIR/status")" = poweroff ]'
+check "poweroff: status poweroff" '[ "$(cat "$DIR/state")" = "$(printf "version 1\nphase poweroff")" ] && [ "$(cat "$W/run/sleep.status")" = poweroff ]'
 sleep 0.6
 check "poweroff: a session that does not power off in time gets the fallback poweroff" \
 	'grep -qx poweroff "$CALLS" && grep -qx "poweroff fallback" "$T"'
@@ -694,6 +707,8 @@ rm -rf "$DIR"
 mkdir -p "$DIR"
 echo "suspend 7" >"$DIR/phase"
 echo "suspend 7 ok 1/1" >"$DIR/clients"
+# the published status of a service from before the contract (lume-integration 3.2)
+echo awake >"$DIR/status"
 : >"$DIR/bogus"
 SL_SELF=$S busybox sh "$S" run &
 SV=$!
@@ -704,7 +719,9 @@ check "service: the folder is root:nobody 1770" \
 	'[ "$(stat -c %a "$DIR")" = 1770 ] && [ "$(stat -c %U:%G "$DIR")" = root:nobody ]'
 check "service: a phase left at suspend is answered with resume" '[ "$(cat "$DIR/phase")" = "resume 7" ]'
 check "service: status awake, stale clients gone, the pending request handled" \
-	'[ "$(cat "$DIR/status")" = awake ] && [ ! -e "$DIR/clients" ] && [ ! -e "$DIR/bogus" ]'
+	'[ "$(cat "$W/run/sleep.status")" = awake ] && [ ! -e "$DIR/clients" ] && [ ! -e "$DIR/bogus" ]'
+check "service: the state of the contract carries the service's pid (inotifyd), the old status is gone" \
+	'[ "$(cat "$DIR/state")" = "$(printf "version 1\nphase awake\npid %s" "$SV")" ] && [ ! -e "$DIR/status" ] && kill -0 "$SV"'
 fake_input ok
 : >"$DIR/suspend"
 n=0
@@ -712,6 +729,8 @@ while [ $n -lt 60 ] && ! events | grep -q " sleep OK resume after"; do sleep 0.0
 stop_input
 check "service: inotifyd runs a request made by creating the file" \
 	'has_event "OK suspend freeze" && events | grep -q " sleep OK resume after" && [ ! -e "$DIR/suspend" ]'
+check "service: a handler's state carries the service's pid too" \
+	'[ "$(cat "$W/suspending.state")" = "$(printf "version 1\nphase suspending\nseq 1\npid %s" "$SV")" ] && [ "$(cat "$DIR/state")" = "$(printf "version 1\nphase awake\npid %s" "$SV")" ]'
 kill "$SV" 2>/dev/null
 wait "$SV" 2>/dev/null
 sleep 0.8

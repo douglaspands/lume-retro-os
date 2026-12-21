@@ -14,7 +14,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 
 use lume_core::contract::{self, SendError, Service, Unavailable};
-use lume_core::{audio, bluetooth, cardreq, clock, link, paths, power, powerstate, progress, sleep, wifi};
+use lume_core::{audio, bluetooth, cardreq, clock, link, power, powerstate, progress, sleep, wifi};
 
 /// What `status` shows of one service.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +54,7 @@ pub enum Legacy {
     Folder,
     /// The same, one line per file (the `key=value` lines of a progress task joined).
     FolderJoined,
-    /// One file of `key value` lines (`power.state`); no file = not running.
+    /// One file of `key value` lines (`power/state`); no file = not running.
     File(fn() -> PathBuf),
     /// The JSON state of `lume-link`, a frozen exception of the contract (D2).
     Link,
@@ -93,18 +93,15 @@ pub struct View {
     pub send: Option<fn(&[String]) -> Outcome>,
 }
 
-/// Version 1 of the contract. A migration (tasks 3.1 to 3.4) that gives the client its own
-/// constant puts that constant in the row instead.
-const V1: &[u32] = &[1];
 
 /// Every service lume-ctl shows, in the order of `status`.
 pub fn table() -> Vec<View> {
     vec![
         View {
             name: "power",
-            about: "lume-power: power profile of the scenario (power.state)",
-            dir: || paths::service_dir("power"),
-            contract: Some(V1),
+            about: "lume-power: power profile of the scenario",
+            dir: powerstate::dir,
+            contract: Some(powerstate::VERSIONS),
             legacy: Legacy::File(powerstate::state_path),
             requests: "menu | idle | end | reload | suspend | resume | match on|off | game <system> <core> [<key>]",
             send: Some(send_power),
@@ -113,7 +110,7 @@ pub fn table() -> Vec<View> {
             name: "sleep",
             about: "lume-sleep: suspend and power off by the power button",
             dir: sleep::dir,
-            contract: Some(V1),
+            contract: Some(sleep::VERSIONS),
             legacy: Legacy::Folder,
             requests: "suspend | poweroff (only the power button wakes the console)",
             send: Some(send_sleep),
@@ -234,6 +231,12 @@ pub fn watched(v: &View) -> (PathBuf, Option<PathBuf>) {
     ((v.dir)(), file)
 }
 
+/// Services whose `lume-core` client checks every request and writes it to the contract `cmd`
+/// itself: their own way is kept after the migration, so a line the service would read as
+/// something else (`power game snes`, a `game` without its core) is still refused before it is
+/// sent (lume-integration 3.2).
+const CLIENT_CHECKS: &[&str] = &["power"];
+
 /// A request to `v`: the contract `cmd` when the service has one, else its own way.
 pub fn request(v: &View, args: &[String]) -> Outcome {
     if args.is_empty() {
@@ -245,7 +248,7 @@ pub fn request(v: &View, args: &[String]) -> Outcome {
     if let Some(versions) = v.contract {
         let svc = Service::at(v.name, (v.dir)(), versions);
         let fifo = fs::metadata(svc.cmd_path()).is_ok_and(|m| m.file_type().is_fifo());
-        if fifo || v.send.is_none() {
+        if (fifo && !CLIENT_CHECKS.contains(&v.name)) || v.send.is_none() {
             return match svc.send(&args.join(" ")) {
                 Ok(()) => Outcome::Sent,
                 Err(SendError::NotRunning) => Outcome::NotRunning,
@@ -360,22 +363,9 @@ fn fifo_outcome(r: io::Result<()>) -> Outcome {
     }
 }
 
+/// Checked by the client (`power::Message::parse`), then written to `power/cmd`.
 fn send_power(args: &[String]) -> Outcome {
-    use power::Message;
-    let game = |system: &str, core: &str, key: &str| Message::Game { system: system.into(), core: core.into(), key: key.into() };
-    let msg = match words(args).as_slice() {
-        ["menu"] => Message::Menu,
-        ["idle"] => Message::Idle,
-        ["end"] => Message::End,
-        ["reload"] => Message::Reload,
-        ["suspend"] => Message::Suspend,
-        ["resume"] => Message::Resume,
-        ["match", "on"] => Message::Match(true),
-        ["match", "off"] => Message::Match(false),
-        ["game", system, core] => game(system, core, ""),
-        ["game", system, core, key] if power::is_game_key(key) => game(system, core, key),
-        _ => return Outcome::Usage("not a power request".into()),
-    };
+    let Some(msg) = power::Message::parse(&args.join(" ")) else { return Outcome::Usage("not a power request".into()) };
     fifo_outcome(power::send_to(&power::fifo_path(), &msg))
 }
 

@@ -20,8 +20,9 @@
  * Environment (the tests set them; defaults are the console paths): PROC_ROOT (/proc, for
  * uptime, stat and meminfo), SYS_ROOT (/sys), LOGS_RAM (/run/lume/logs), LOGS_CONF,
  * LUME_STATUS, FRONTEND_LOG, INTERRUPTS_FILE, IRQ_SYS, DRI_DIR, ASOUND_DIR, GPU_DEVFREQ_DIR,
- * KMSG_DEV, POWERCTL_STATE (/run/lume/powerctl.state: the FPS of a native game, from the
- * DRM page flips the bottleneck controller counts), RA_PORT (55355), LOGD_CMD (the shell
+ * KMSG_DEV, POWERCTL_STATE (/run/lume/powerctl/state, the controller's state of the channel
+ * contract since lume-integration 3.2: the FPS of a native game, from the DRM page flips the
+ * bottleneck controller counts), RA_PORT (55355), LOGD_CMD (the shell
  * logd), LOGD_SAMPLES (stop after N samples,
  * tests), LOGD_NOWAIT (no wait between samples, tests), RECOVER_MAX (3), KICK_MAX (5),
  * HANG_LIMIT (2), LUME_FRONTENDS (/usr/libexec/lume/frontends/), TIMEZONE_FILE
@@ -1834,7 +1835,7 @@ int main(int argc, char **argv)
 	kmsg_dev = env("KMSG_DEV", "/dev/kmsg");
 	logd_cmd = env("LOGD_CMD", "/usr/libexec/lume/logd");
 	frontends_dir = env("LUME_FRONTENDS", "/usr/libexec/lume/frontends/");
-	powerctl_state = env("POWERCTL_STATE", "/run/lume/powerctl.state");
+	powerctl_state = env("POWERCTL_STATE", "/run/lume/powerctl/state");
 	tz_file = env("TIMEZONE_FILE", "/etc/timezone");
 	zoneinfo_dir = env("ZONEINFO_DIR", "/usr/share/zoneinfo");
 	ra_port = envi("RA_PORT", 55355);

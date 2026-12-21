@@ -73,8 +73,9 @@ class World:
         self.eng_ns = {e: 0 for e in engines}
         self.has_flips = flips
         self.p = None
-        self.state = tmp / "run/powerctl.state"
-        self.state.parent.mkdir()
+        # the controller's folder of the channel contract (lume-integration 3.2)
+        self.state = tmp / "run/powerctl/state"
+        self.state.parent.mkdir(parents=True)
 
     def game(self, pid=100, fds=(5,), client_id=7):
         d = self.cg / "game-1"
@@ -316,11 +317,18 @@ def test_state_file_and_summary(exe, world):
     world.game()
     world.start(exe)
     world.run(3, cpu=30, gpu=95, fps=60)
-    st = dict(line.split(" ", 1) for line in world.state.read_text().splitlines())
+    text = world.state.read_text()
+    # the state of the channel contract: the version and the controller's pid first, every line
+    # `key value` and ended, renamed in from a hidden temporary of the folder
+    lines = text.splitlines()
+    assert text.endswith("\n") and lines[:2] == ["version 1", f"pid {world.p.pid}"]
+    assert all(re.fullmatch(r"[a-z0-9_.-]+ \S+", line) for line in lines), lines
+    assert [p.name for p in world.state.parent.iterdir()] == ["state"]
+    st = dict(line.split(" ", 1) for line in lines)
     assert st["mode"] == "auto" and st["bottleneck"] == "gpu"
     assert st["gpu_busy"] == "95" and st["fps"] == "60.0" and st["fps_target"] == "60.0"
     assert st["mem_avail_kb"] == "600000"
-    assert not any(ord(c) > 127 for c in world.state.read_text())
+    assert not any(ord(c) > 127 for c in text)
     world.p.send_signal(signal.SIGTERM)
     rc, summary, _ = world.finish()
     assert rc == 0

@@ -732,16 +732,27 @@ static void write_state(long ckhz, long load, long ghz, long gbusy, long fps10, 
 			int b, long avail)
 {
 	char tmp[600], text[512];
+	const char *slash;
 	int fd, n;
 
 	if (!state_file)
 		return;
+	/* the state of the channel contract (lume-integration 3.2, docs/SERVICOS.md 19.2): the
+	 * version and this process first, the lines of before after them */
 	n = snprintf(text, sizeof(text),
+		     "version 1\npid %ld\n"
 		     "mode auto\ncpu_khz %ld\ncpu_load %ld\ngpu_hz %ld\ngpu_busy %ld\n"
 		     "fps %ld.%ld\nfps_target %ld.%ld\nbottleneck %s\nmem_avail_kb %ld\n",
-		     ckhz, load, ghz, gbusy, fps10 < 0 ? -1 : fps10 / 10, fps10 < 0 ? 0 : fps10 % 10,
+		     (long)getpid(), ckhz, load, ghz, gbusy, fps10 < 0 ? -1 : fps10 / 10, fps10 < 0 ? 0 : fps10 % 10,
 		     target10 / 10, target10 % 10, bname[b], avail);
-	mkpath(tmp, sizeof(tmp), "%s.tmp", state_file);
+	if (n < 0 || n >= (int)sizeof(text))
+		return;
+	/* a hidden temporary in the same folder, renamed in */
+	slash = strrchr(state_file, '/');
+	if (slash)
+		mkpath(tmp, sizeof(tmp), "%.*s/.%s.tmp", (int)(slash - state_file), state_file, slash + 1);
+	else
+		mkpath(tmp, sizeof(tmp), ".%s.tmp", state_file);
 	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (fd < 0)
 		return;

@@ -3389,7 +3389,7 @@ fn energy_panel_writes_power_conf_and_hides_the_level() {
     let state = c.root.join("power.state");
     let conf = c.root.join("storage/system/lume/power.conf");
     let publish = |pause: &str| {
-        fs::write(&state, format!("battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause {pause}\n")).unwrap();
+        fs::write(&state, format!("version 1\nbattery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause {pause}\n")).unwrap();
     };
     publish("on");
     let mut a = app(&c, FakeSystem::default());
@@ -3458,7 +3458,7 @@ fn performance_mode_by_energy_console_and_game() {
     let (fifo, mut rd) = power_fifo(&c);
     let state = c.root.join("power.state");
     let conf = c.root.join("storage/system/lume/power.conf");
-    let base = "battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\noverclock default off\noverclock_points cpu=1344000\n";
+    let base = "version 1\nbattery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\noverclock default off\noverclock_points cpu=1344000\n";
     let publish = |perf: &str| fs::write(&state, format!("{base}performance {perf}\n")).unwrap();
     let saved = || fs::read_to_string(&conf).unwrap();
     publish("image off");
@@ -3561,7 +3561,7 @@ fn energy_panel_overclock_line() {
     let (fifo, mut rd) = power_fifo(&c);
     let state = c.root.join("power.state");
     let conf = c.root.join("storage/system/lume/power.conf");
-    let base = "battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\n";
+    let base = "version 1\nbattery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\n";
     let mut a = app(&c, FakeSystem::default());
     a.power_fifo = fifo;
     a.power_state = state.clone();
@@ -3658,7 +3658,7 @@ fn game_settings_overclock_row() {
     let (fifo, mut rd) = power_fifo(&c);
     let state = c.root.join("power.state");
     let conf = c.root.join("storage/system/lume/power.conf");
-    let base = "battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\n";
+    let base = "version 1\nbattery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\n";
     let mut a = app(&c, FakeSystem::default());
     a.power_fifo = fifo;
     a.power_state = state.clone();
@@ -3761,7 +3761,7 @@ fn console_overclock_row_follows_the_image_and_the_game_follows_it() {
     let image = c.root.join("power-image");
     fs::create_dir_all(&image).unwrap();
     fs::write(image.join("ga36.conf"), "overclock off\noverclock_system snes on\n").unwrap();
-    fs::write(&state, "console ga36\nbattery default warn=10 critical=5\noverclock image off\noverclock_points cpu=1344000\n").unwrap();
+    fs::write(&state, "version 1\nconsole ga36\nbattery default warn=10 critical=5\noverclock image off\noverclock_points cpu=1344000\n").unwrap();
     let mut a = app(&c, FakeSystem::default());
     a.power_fifo = fifo;
     a.power_state = state;
@@ -3822,7 +3822,7 @@ fn game_settings_overclock_row_in_three_languages() {
     let state = c.root.join("power.state");
     fs::write(
         &state,
-        "battery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\noverclock card on\noverclock_points cpu=1344000\n",
+        "version 1\nbattery default warn=10 critical=5\nshutdown off\ncharge default limit=80 cap=on\ncharge_pause on\noverclock card on\noverclock_points cpu=1344000\n",
     )
     .unwrap();
     let mut a = app(&c, FakeSystem::default());
@@ -4066,7 +4066,10 @@ fn idle_timeout_comes_from_the_state_then_power_conf_then_120() {
     fs::write(&conf, "idle after=0\n").unwrap();
     assert_eq!(lume_ui::app::idle_config(&state, &conf), (0, 10));
     // the service's merged state wins (also with the voltage key of game-experience-tuning 14.2)
+    // the file of a lume-power from before the contract (no version) is not its state: the card
     fs::write(&state, "idle card after=300\nbattery card warn=12 critical=4 critical_mv=3450\n").unwrap();
+    assert_eq!(lume_ui::app::idle_config(&state, &conf), (0, 10));
+    fs::write(&state, "version 1\nidle card after=300\nbattery card warn=12 critical=4 critical_mv=3450\n").unwrap();
     assert_eq!(lume_ui::app::idle_config(&state, &conf), (300, 12));
     let _ = fs::remove_dir_all(&d);
 }

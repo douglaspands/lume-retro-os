@@ -386,8 +386,9 @@ def test_native_game_fps_from_the_power_controller_and_no_stale_nominal(exe, wor
     status = world.tmp / "lume-status"
     world.spawn("lume-run")
     status.write_text("game:ppsspp\n")
+    # the controller's state of the channel contract (lume-integration 3.2): version and pid first
     world.powerctl_state.write_text(
-        "mode auto\ncpu_khz 1200000\ncpu_load 80\ngpu_hz -1\ngpu_busy -1\n"
+        "version 1\npid 812\nmode auto\ncpu_khz 1200000\ncpu_load 80\ngpu_hz -1\ngpu_busy -1\n"
         "fps 26.1\nfps_target 30.0\nbottleneck cpu\nmem_avail_kb 300000\n")
     world.run(exe, 2)
     f = world.metrics()[-1].split(",")

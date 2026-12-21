@@ -1,7 +1,8 @@
 #!/sbin/openrc-run
 # Power profile of each scenario (boot, menu, idle, game) and the low battery shutdown
 # (openspec game-governor D2, D6, D7). Boot runlevel, early: the `boot` profile holds from here
-# to the first launcher screen. lume-ui and lume-run write to the FIFO /run/lume/power.
+# to the first launcher screen. lume-ui and lume-run write to the FIFO /run/lume/power/cmd; the
+# state is /run/lume/power/state (docs/SERVICOS.md, section 1).
 
 description="Power profiles per scenario and low battery shutdown"
 supervisor="supervise-daemon"
@@ -16,7 +17,8 @@ depend() {
 }
 
 stop_post() {
-	# writers find no FIFO and drop their messages (they never wait for the service)
-	rm -f /run/lume/power
+	# writers find no FIFO and drop their messages (they never wait for the service); the state
+	# stays, and its pid tells a reader the service is gone
+	rm -f /run/lume/power/cmd
 	return 0
 }

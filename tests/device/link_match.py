@@ -86,9 +86,14 @@ LOCKSTEP_TAG = "[parallel-n64] link: "
 EVENTS = "/storage/logs/events.log"
 FRONTEND_LOG = "/var/log/frontend.log"
 # the power service (aports/lume-power): its FIFO takes `match on|off` (lume_core::power, 5.7)
-# and power.state has a `match on` line while a match is on
-POWER_FIFO = "/run/lume/power"
-POWER_STATE = "/run/lume/power.state"
+# and its state has a `match on` line while a match is on. Since lume-integration 3.2 both are in
+# its folder of the channel contract (power/cmd, power/state); an image from before has the FIFO
+# at the folder's path and power.state (a link to power/state on a newer one)
+POWER_FIFO = "/run/lume/power/cmd"
+POWER_FIFO_OLD = "/run/lume/power"
+POWER_STATE = "/run/lume/power/state"
+POWER_STATE_OLD = "/run/lume/power.state"
+POWER_STATE_CAT = f"cat {POWER_STATE} 2>/dev/null || cat {POWER_STATE_OLD} 2>/dev/null || true"
 # the time both consoles get to see a cut made by the proxy
 CUT_SEEN = 30
 # a game alone after the cut runs at its nominal speed: above this share it runs unthrottled
@@ -300,9 +305,10 @@ def power_line(on: bool) -> str:
 
 def power_send_cmd(on: bool) -> str:
     """Shell command: the match line to the power FIFO without blocking, like `lume-power`'s own
-    pw_send (opened read-write, so it never waits for a reader); exit 3 without the service."""
-    return (f"[ -p {POWER_FIFO} ] || exit 3 ; exec 4<>{POWER_FIFO} ; "
-            f"printf '{power_line(on)}\\n' >&4 ; exec 4>&-")
+    pw_send (opened read-write, so it never waits for a reader); exit 3 without the service.
+    The FIFO of this build, or the one of an image from before lume-integration 3.2."""
+    return (f"f={POWER_FIFO} ; [ -p $f ] || f={POWER_FIFO_OLD} ; [ -p $f ] || exit 3 ; "
+            f"exec 4<>$f ; printf '{power_line(on)}\\n' >&4 ; exec 4>&-")
 
 
 def performance_source(lines: list[str]) -> str | None:
@@ -371,7 +377,7 @@ class Console:
         return run_capture(self.host, cmd)
 
     def prepare(self, args: str) -> None:
-        if "scenario game" in self.sh("cat /run/lume/power.state"):
+        if "scenario game" in self.sh(POWER_STATE_CAT):
             raise SystemExit(f"{self.name}: a game is open: nothing was done")
         script = patched_script(self.sh(f"cat {SCRIPT}"), args)
         q = shlex.quote(self.save)
@@ -514,7 +520,7 @@ class Console:
         return self.sh(f"tail -n +{start} {EVENTS} 2>/dev/null || true").splitlines()
 
     def power_state(self) -> str:
-        return self.sh(f"cat {POWER_STATE} 2>/dev/null || true")
+        return self.sh(POWER_STATE_CAT)
 
     def power_match_on(self) -> bool:
         """The power service is in a match now (the `match on` line of power.state, task 5.7)."""
@@ -539,7 +545,7 @@ class Console:
         return self.log_since_mark("grep 'link: '")
 
     def in_game(self) -> bool:
-        return self.running() or "scenario game" in self.sh("cat /run/lume/power.state 2>/dev/null || true")
+        return self.running() or "scenario game" in self.sh(POWER_STATE_CAT)
 
     def go_home(self) -> str:
         """Close any open game and go to the launcher's home; the reason it could not ("": done).

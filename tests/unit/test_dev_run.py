@@ -395,6 +395,37 @@ def test_suspend_step_arms_test_wake_and_waits_for_return(capsys):
     assert clock.t >= 2
 
 
+def test_suspend_command_reads_the_sleep_state_or_the_old_status(tmp_path):
+    """The remote check of lume-sleep (lume-integration 3.2): its state of the channel contract,
+    or the private status of an image from before it; busy or unknown is refused (exit 3)
+    before anything is written."""
+    import subprocess
+
+    run_dir = tmp_path / "run"
+    sleep_dir = run_dir / "sleep"
+    sleep_dir.mkdir(parents=True)
+    cmd = dev_run.suspend_command(5).replace("/run/lume", str(run_dir))
+
+    def run():
+        return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True)
+
+    (sleep_dir / "state").write_text("version 1\nphase suspended\nseq 3\nmode freeze\npid 1\n")
+    r = run()
+    assert (r.returncode, r.stderr) == (3, "lume-sleep busy (suspended)\n")
+    (sleep_dir / "state").write_text("version 2\nphase awake\n")
+    r = run()
+    assert (r.returncode, r.stderr) == (3, "lume-sleep state version 2 unknown\n")
+    # an image from before the contract: the private one-line status
+    (sleep_dir / "state").unlink()
+    (run_dir / "sleep.status").write_text("suspending 4\n")
+    r = run()
+    assert (r.returncode, r.stderr) == (3, "lume-sleep busy (suspending 4)\n")
+    assert not (sleep_dir / "suspend").exists()
+    # awake: past the check (the root-only test-wake file is not possible here, or is written)
+    (sleep_dir / "state").write_text("version 1\nphase awake\npid 1\n")
+    assert run().returncode != 3
+
+
 def test_suspend_fails_if_lume_sleep_command_fails(capsys):
     class BrokenConsole(FakeConsole):
         def __call__(self, cmd):

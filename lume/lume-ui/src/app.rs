@@ -776,7 +776,7 @@ pub struct App<S: SystemAdapter> {
     warned: bool,
     /// the power service's FIFO (`menu` and `idle` are written here)
     pub power_fifo: PathBuf,
-    /// the power service's published state (`/run/lume/power.state`)
+    /// the power service's published state (`/run/lume/power/state`)
     pub power_state: PathBuf,
     /// the power profiles of the image (`<console>.conf`): its overclock by console
     pub power_image: PathBuf,

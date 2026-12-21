@@ -23,15 +23,39 @@
 //! `<dir>` is `/run/lume/sleep` (`$LUME_SLEEP_DIR` in tests). Everything here is pure: parsing,
 //! serializing, the reply wait with its deadline and the admission of a request; only
 //! [`request_in`] and [`mode_of`] touch files.
+//!
+//! Where lume-sleep is shows in `<dir>/state`, the `state` of the channel contract
+//! (lume-integration 3.2, docs/SERVICOS.md sections 2 and 19): `version 1`, `phase`, `seq` and
+//! `mode` as the [`Status`] has them, and `pid` of the service ([`Status::to_state`]). The
+//! service also keeps the private one-line copy `/run/lume/sleep.status` ([`Status::line`]) for
+//! its own admission of a request; nothing else reads it.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::contract::{Service, State};
+
 /// The request folder (root:game, 1770): `$LUME_SLEEP_DIR`, default `/run/lume/sleep`
 /// ([`crate::paths::sleep_dir`]).
 pub fn dir() -> PathBuf {
     crate::paths::sleep_dir()
+}
+
+/// The version of `<dir>/state` this build writes and reads.
+pub const VERSION: u32 = 1;
+/// Every version this build reads.
+pub const VERSIONS: &[u32] = &[VERSION];
+
+/// lume-sleep as a service of the contract: its `state` in [`dir`] (it takes its requests as
+/// files, not on a `cmd`).
+pub fn service() -> Service {
+    Service::at("sleep", dir(), VERSIONS)
+}
+
+/// `<dir>/state`.
+pub fn state_path() -> PathBuf {
+    dir().join(crate::contract::STATE)
 }
 
 /// How long lume-input waits for `suspend_ok <seq>` from every connected client.
@@ -158,14 +182,14 @@ pub fn request(req: Request) -> std::io::Result<Made> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     Request(Request),
-    /// Its own files and lume-input's (`phase`, `clients`, `status`) and hidden names (temporary
+    /// Its own files and lume-input's (`phase`, `clients`, `state`) and hidden names (temporary
     /// files of the atomic writes, the lock): not requests, left alone.
     Own,
     /// Anything else: deleted, with `sleep FAIL refused request: <name>` (name sanitized).
     Refused(String),
 }
 
-pub const OWN_FILES: [&str; 3] = ["phase", "clients", "status"];
+pub const OWN_FILES: [&str; 3] = ["phase", "clients", "state"];
 
 pub fn classify(name: &str) -> Entry {
     match name {
@@ -383,7 +407,8 @@ pub fn mode_of(board: &str) -> Mode {
     std::fs::read_to_string(mode_dir().join(format!("{board}.conf"))).map(|t| parse_mode_conf(&t)).unwrap_or(DEFAULT_MODE)
 }
 
-/// The content of `<dir>/status` (root, by rename): where lume-sleep is.
+/// Where lume-sleep is: the private one-line `/run/lume/sleep.status` ([`Status::line`]) and
+/// the contract's `<dir>/state` ([`Status::to_state`]), both root, by rename.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Awake,
@@ -416,6 +441,49 @@ impl Status {
             ["suspended", s, m] => Status::Suspended(parse_seq(s)?, Mode::parse(m)?),
             ["resuming", s] => Status::Resuming(parse_seq(s)?),
             ["poweroff"] => Status::Poweroff,
+            _ => return None,
+        })
+    }
+
+    /// The `phase` of the state: `awake`, `suspending`, `suspended`, `resuming` or `poweroff`.
+    pub fn phase(&self) -> &'static str {
+        match self {
+            Status::Awake => "awake",
+            Status::Suspending(_) => "suspending",
+            Status::Suspended(..) => "suspended",
+            Status::Resuming(_) => "resuming",
+            Status::Poweroff => "poweroff",
+        }
+    }
+
+    /// The contract's `<dir>/state` (lume-integration 3.2): `version 1`, `phase`, then `seq` while
+    /// a sequence runs, `mode` while suspended, and the service's `pid` when known. lume-sleep
+    /// (`sl_status`) writes these lines in this order.
+    pub fn to_state(&self, pid: Option<u32>) -> State {
+        let mut s = State::new(VERSION).with("phase", self.phase());
+        match *self {
+            Status::Suspending(n) | Status::Resuming(n) => s.push("seq", n.to_string()),
+            Status::Suspended(n, m) => {
+                s.push("seq", n.to_string());
+                s.push("mode", m.as_str());
+            }
+            Status::Awake | Status::Poweroff => {}
+        }
+        if let Some(p) = pid {
+            s.push(crate::contract::PID_KEY, p.to_string());
+        }
+        s
+    }
+
+    /// The status of a state read through the contract; None when its lines do not make one.
+    pub fn from_state(state: &State) -> Option<Status> {
+        let seq = || state.get("seq").and_then(parse_seq);
+        Some(match state.get("phase")? {
+            "awake" => Status::Awake,
+            "suspending" => Status::Suspending(seq()?),
+            "suspended" => Status::Suspended(seq()?, Mode::parse(state.get("mode")?)?),
+            "resuming" => Status::Resuming(seq()?),
+            "poweroff" => Status::Poweroff,
             _ => return None,
         })
     }
@@ -625,6 +693,39 @@ mod tests {
         }
     }
 
+    /// The contract side of `<dir>/state`: the exact text lume-sleep writes (tests/sleep/
+    /// test_sleep.sh checks the same lines on the shell side), read back through the contract.
+    #[test]
+    fn the_state_is_the_contract_text_of_the_service() {
+        let cases = [
+            (Status::Awake, "version 1\nphase awake\npid 1\n"),
+            (Status::Suspending(3), "version 1\nphase suspending\nseq 3\npid 1\n"),
+            (Status::Suspended(3, Mode::Freeze), "version 1\nphase suspended\nseq 3\nmode freeze\npid 1\n"),
+            (Status::Suspended(4, Mode::Mem), "version 1\nphase suspended\nseq 4\nmode mem\npid 1\n"),
+            (Status::Resuming(3), "version 1\nphase resuming\nseq 3\npid 1\n"),
+            (Status::Poweroff, "version 1\nphase poweroff\npid 1\n"),
+        ];
+        let d = tmpdir("state");
+        let svc = Service::at("sleep", d.to_path_buf(), VERSIONS);
+        let mut r = svc.reader("test");
+        for (status, text) in cases {
+            assert_eq!(status.to_state(Some(1)).format().unwrap(), text, "{status:?}");
+            svc.write_state(&status.to_state(Some(1))).unwrap();
+            assert_eq!(std::fs::read_to_string(svc.state_path()).unwrap(), text);
+            let back = r.read().unwrap();
+            assert_eq!(Status::from_state(&back), Some(status), "{status:?}");
+            // the phase word is the first word of the private status line
+            assert!(status.line().starts_with(status.phase()));
+        }
+        // without the service's pid (a handler run by hand) the lines are the same, less `pid`
+        assert_eq!(Status::Awake.to_state(None).format().unwrap(), "version 1\nphase awake\n");
+        for bad in ["version 1\n", "version 1\nphase asleep\n", "version 1\nphase suspended\nseq 3\n", "version 1\nphase resuming\nseq 0\n"] {
+            assert_eq!(Status::from_state(&State::parse(bad).unwrap()), None, "{bad:?}");
+        }
+        assert!(state_path().ends_with("sleep/state") || std::env::var_os("LUME_SLEEP_DIR").is_some());
+        assert_eq!(service().state_path(), state_path());
+    }
+
     #[test]
     fn every_client_answering_ends_the_wait_before_the_deadline() {
         let t0 = Instant::now();
@@ -718,9 +819,11 @@ mod tests {
     fn names_in_the_folder() {
         assert_eq!(classify("suspend"), Entry::Request(Request::Suspend));
         assert_eq!(classify("poweroff"), Entry::Request(Request::Poweroff));
-        for own in ["phase", "clients", "status", ".lock", ".phase.tmp"] {
+        for own in ["phase", "clients", "state", ".lock", ".phase.tmp", ".state.tmp"] {
             assert_eq!(classify(own), Entry::Own, "{own}");
         }
+        // the published `status` of before 3.2 is gone: lume-sleep removes one at its start
+        assert_eq!(classify("status"), Entry::Refused("status".into()));
         assert_eq!(classify("reboot"), Entry::Refused("reboot".into()));
         assert_eq!(classify("a b\n$(x)"), Entry::Refused("a?b???x?".into()));
         assert_eq!(sanitize(&"x".repeat(40)).len(), 32);
