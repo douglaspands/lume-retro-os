@@ -111,7 +111,7 @@
       <option value="n-link-end">Partida: o outro jogador saiu</option>
       <option value="n-link-noload">Partida: carregar estado não vale</option>
       <option value="menu-call">Chamar (5.4): menu com outro console no cabo</option>
-      <option value="menu-find">Chamar (5.4): menu de jogo de cabo, sem outro console</option>
+      <option value="menu-find">Chamar (5.4): menu sem outro console no cabo</option>
       <option value="link-call-wait">Chamar: esperando a resposta</option>
       <option value="link-call-refused">Chamar: o outro não aceitou</option>
       <option value="link-call-busy">Chamar: o outro está em outro jogo</option>
@@ -119,7 +119,7 @@
       <option value="link-call-full">Chamar: cartão cheio (cópia do save)</option>
       <option value="link-call-copyfail">Chamar: cópia do save falhou</option>
       <option value="link-call-lost">Chamar: o outro desconectou</option>
-      <option value="n-link-call-ok">Chamar: aceito, GBA hospeda no jogo aberto</option>
+      <option value="n-link-call-ok">Chamar: aceito, o jogo segue aberto</option>
       <option value="n-link-call-reopen">Chamar: aceito, o jogo reabre no mesmo ponto</option>
       <option value="link-find">Procurar pelo cabo (R36S, alimenta o cabo)</option>
       <option value="link-find-ga36">Procurar pelo cabo (GA36, não alimenta)</option>
@@ -252,7 +252,7 @@
     function linkNote(kind) {
       const ok = kind === 'link-call-ok' || kind === 'link-call-reopen';
       const [title, sub] = { 'link-lost': [peer('lkLost'), tt('lkLostX')], 'link-end': [peer('lkEnded'), tt('lkLostX')], 'link-noload': [tt('lkNoLoad'), tt('lkNoLoadX')],
-        'link-call-ok': [peer('lkWith'), tt('lkCableOn')], 'link-call-reopen': [peer('lkLinking'), tt('lkReopens')] }[kind];
+        'link-call-ok': [peer('lkWith'), tt('lkPlaying')], 'link-call-reopen': [peer('lkLinking'), tt('lkReopens')] }[kind];
       const el = $('#note');
       el.className = 'on ' + SS.pos + (ok ? '' : ' fail') + ($('#hud').classList.contains('on') ? ' hud' : '');
       /* lume-menu draws an "ok" card without a picture as the dashed frame (note.rs) */
@@ -302,9 +302,9 @@
       if (st.view === 'link-menu') return [it('end'), { k: 'ss-save', l: tt('ss_save') }, { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
       const ss = [{ k: 'ss-save', l: tt('ss_save') }, { k: 'ss-load', l: tt('ss_load') },
         { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
-      /* lume-link 5.4: the line of the call after Reset, before the save state items: with another console
-         in the session "Chamar outro console" and its model at the right; with no session, for a game that
-         links by cable (GBA, GB), "Procurar outro console" */
+      /* lume-link 5.4: the line of the call after Reset, before the save state items, in every game whose
+         core has a link mode (user 2026-12-21: two ways to link, one way to play): with another console in
+         the session "Chamar outro console" and its model at the right; with no session "Procurar outro console" */
       const call = st.call === 'call' ? [{ k: 'call', l: tt('lkCall'), v: 'GA36', peer: true }] : st.call === 'find' ? [{ k: 'find', l: tt('lkFind') }] : [];
       return SS.endLast ? [it('reset'), it('end'), ...call, ...ss] : [it('end'), it('reset'), ...call, ...ss];
     }

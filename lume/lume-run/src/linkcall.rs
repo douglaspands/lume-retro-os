@@ -13,8 +13,8 @@
 //!        starting, other ways  -> `ready`; the center saves a state and reopens as the server
 //!                                 (MatchInput::to_serve), a member reopens at `match`
 //!                                 (MatchInput::from_state), both from the state just saved
-//!  menu line "Look for another console"  (no session, a core that links by cable: netpacket or
-//!     core_options) -> the flag `link-search` for usb-gadget (root): console-host on (R36S) or
+//!  menu line "Look for another console"  (no session; every link mode, the same procedure for
+//!     the player whatever links underneath, user 2026-12-21) -> the flag `link-search` for usb-gadget (root): console-host on (R36S) or
 //!     a new search of the member (GA36); the sheet waits for a session, NO_CONSOLE_AFTER at most
 //! ```
 
@@ -110,12 +110,13 @@ pub fn other_of(st: &LinkState) -> String {
 /// while this console's call goes on), "Look for another console" with no session for a game
 /// that links by cable; none for a game without a link mode, or with lume-link in another phase.
 pub fn row(game: Option<&CallGame>, st: Option<&LinkState>, calling: bool) -> Option<CallRow> {
-    let g = game?;
+    game?;
     match st {
         Some(s) if s.phase == Phase::Session && s.others().next().is_some() => Some(CallRow::Call(other_of(s))),
         Some(s) if calling && matches!(s.phase, Phase::Invite | Phase::Starting) => Some(CallRow::Call(other_of(s))),
-        None if g.cable => Some(CallRow::Find),
-        Some(s) if g.cable && s.phase == Phase::Search => Some(CallRow::Find),
+        // one way to play for every link mode (user, 2026-12-21): the search too
+        None => Some(CallRow::Find),
+        Some(s) if s.phase == Phase::Search => Some(CallRow::Find),
         _ => None,
     }
 }
@@ -322,8 +323,9 @@ mod tests {
         assert_eq!(row(None, Some(&s), false), None);
         // no cable (no lume-link): the search of a game that links by cable, none for another
         assert_eq!(row(Some(&game(true)), None, false), Some(CallRow::Find));
+        // one way to play (user, 2026-12-21): a two-pad game (netplay) looks on the cable too
         let pads = CallGame { cable: false, in_place: false, ..game(false) };
-        assert_eq!(row(Some(&pads), None, false), None, "a two-pad game has no cable to look on");
+        assert_eq!(row(Some(&pads), None, false), Some(CallRow::Find));
         assert_eq!(row(Some(&game(true)), Some(&st(Phase::Search, 0, None, None)), false), Some(CallRow::Find));
         // a match, another invitation: none; this console's call keeps its line
         let inv = st(Phase::Invite, 2, Some((7, 1, None)), None);

@@ -875,7 +875,9 @@ impl Run {
                     let mut w = linkrun::Watch::default();
                     w.observe(st.as_ref());
                     ov.link_watch = Some(w);
-                    let n = linkrun::linked_notice(&ov.lang, &other);
+                    // the same words whatever links underneath (user, 2026-12-21)
+                    let mut n = linkrun::linked_notice(&ov.lang, &other);
+                    n.sub = lume_core::gametext::text(&ov.lang, lume_core::gametext::Text::PlayingTogether, "");
                     self.notice(ov, pid, &n);
                 }
             }

@@ -85,7 +85,7 @@
       lkFindT: 'Procurando pelo cabo', lkFindX: 'Ligue o cabo USB-C nos dois consoles. Leva até 20 segundos.',
       lkFindGaX: 'Este console não alimenta o cabo: no outro, abra o menu do jogo e procure também.',
       lkFindNoT: 'Nenhum console no cabo', lkFindNoX: 'Confira o cabo e se o outro console está ligado.',
-      lkCableOn: 'Cabo link conectado', lkLinking: 'Ligando ao {c}', lkReopens: 'O jogo reabre no mesmo ponto'
+      lkPlaying: 'Jogando com outro console', lkLinking: 'Ligando ao {c}', lkReopens: 'O jogo reabre no mesmo ponto'
     },
     'en': {
       /* launcher-adjustments 5.1: loading screens (carregamento.html) */
@@ -164,7 +164,7 @@
       lkFindT: 'Looking on the cable', lkFindX: 'Plug the USB-C cable into both consoles. It takes up to 20 seconds.',
       lkFindGaX: 'This console does not power the cable: on the other one, open the game menu and look too.',
       lkFindNoT: 'No console on the cable', lkFindNoX: 'Check the cable and that the other console is on.',
-      lkCableOn: 'Link cable connected', lkLinking: 'Linking with the {c}', lkReopens: 'The game reopens at the same point'
+      lkPlaying: 'Playing with another console', lkLinking: 'Linking with the {c}', lkReopens: 'The game reopens at the same point'
     },
     'es': {
       /* launcher-adjustments 5.1: loading screens (carregamento.html) */
@@ -243,7 +243,7 @@
       lkFindT: 'Buscando por el cable', lkFindX: 'Conecta el cable USB-C en las dos consolas. Tarda hasta 20 segundos.',
       lkFindGaX: 'Esta consola no alimenta el cable: en la otra, abre el menú del juego y busca también.',
       lkFindNoT: 'Ninguna consola en el cable', lkFindNoX: 'Revisa el cable y que la otra consola esté encendida.',
-      lkCableOn: 'Cable link conectado', lkLinking: 'Conectando a la {c}', lkReopens: 'El juego se reabre en el mismo punto'
+      lkPlaying: 'Jugando con otra consola', lkLinking: 'Conectando a la {c}', lkReopens: 'El juego se reabre en el mismo punto'
     }
   };
   /* launcher-adjustments 7.1 · Bluetooth panel (src/bluetooth.js); kept in one block so it merges cleanly */

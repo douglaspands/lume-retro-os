@@ -2368,7 +2368,8 @@ fn a_gba_game_calls_the_other_console_and_hosts_in_place() {
     assert!(alive(pid) && proc_state(pid) != 'T', "the game runs");
     call_state(&e, "match", 2, Some((33554433, 2, Some(("2,1", "10.55.8.213:55435")))), None);
     let n = wait_notes(&e, 1);
-    assert_eq!(n[0], "note ok 5000 Linked with the R36S|Link cable connected|");
+    // the same words for every way of linking (user, 2026-12-21)
+    assert_eq!(n[0], "note ok 5000 Linked with the R36S|Playing with another console|");
     // a match now (D8): the menu opens without the pause, without Reset and Load state
     d.send("load_state");
     let n = wait_notes(&e, 2);

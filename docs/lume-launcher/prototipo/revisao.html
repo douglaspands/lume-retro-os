@@ -36,15 +36,16 @@
     const ITEMS = [   // a screen 'jogo:<tela>' is one of jogo.html (over a game)
       { approved: '', title: 'lume-link 5.4 Chamar o outro console com o jogo aberto', notes: [
           'No menu do Fn (Encerrar, Reiniciar...) entra "Chamar outro console" depois de Reiniciar, com o modelo do outro à direita: só num jogo que se liga a outro e com outro console no cabo.',
-          'O save é copiado antes da primeira chamada. No GBA o jogo continua de onde estava e passa a hospedar; nos outros sistemas ele reabre no mesmo ponto.',
+          'Vale para todo jogo que joga com outro console, com o mesmo jeito de chamar e os mesmos textos; a tela nunca diz como os consoles se ligam.',
+          'O save é copiado antes da primeira chamada. Conforme o jogo, ele continua aberto de onde estava ou reabre no mesmo ponto.',
           'O outro console recebe o convite no launcher, como na 5.1.',
           'Esperando: só Cancelar (B também cancela). O Fn fecha o menu e a chamada continua; a resposta vira um aviso.',
           'Recusado: "Chamar de novo" em cima, o foco em OK.',
         ], screens: [
           ['jogo:menu-call', 'Menu do Fn com outro console no cabo'],
           ['jogo:link-call-wait', 'Esperando a resposta'],
-          ['jogo:n-link-call-ok', 'Aceito (GBA): hospeda no jogo aberto'],
-          ['jogo:n-link-call-reopen', 'Aceito (outros): o jogo reabre no mesmo ponto'],
+          ['jogo:n-link-call-ok', 'Aceito: o jogo segue aberto'],
+          ['jogo:n-link-call-reopen', 'Aceito: o jogo reabre no mesmo ponto'],
           ['jogo:link-call-refused', 'Recusado ou sem resposta'],
           ['jogo:link-call-busy', 'O outro está em outro jogo'],
           ['jogo:link-call-nomode', 'Os jogos não se ligam'],
@@ -53,11 +54,11 @@
           ['jogo:link-call-lost', 'O outro console saiu do cabo'],
         ] },
       { approved: '', title: 'lume-link 5.4 Procurar o outro console pelo cabo', notes: [
-          'Num jogo de cabo (GBA, GB, GBC) sem outro console ligado, a linha é "Procurar outro console": força a procura na hora, sem esperar a sondagem.',
+          'Sem outro console ligado, a linha é "Procurar outro console" (em todo jogo que joga com outro console): força a procura na hora, sem esperar a sondagem.',
           'No R36S liga o cabo como host por até 20 s; no GA36, que não alimenta o cabo, só refaz a procura quando o outro já dá energia.',
           'Achou: a linha vira "Chamar outro console" (no GBA a ligação automática da 5.5 começa sozinha se os dois estão no jogo).',
         ], screens: [
-          ['jogo:menu-find', 'Menu do Fn sem outro console (jogo de cabo)'],
+          ['jogo:menu-find', 'Menu do Fn sem outro console no cabo'],
           ['jogo:link-find', 'Procurando (R36S)'],
           ['jogo:link-find-ga36', 'Procurando (GA36)'],
           ['jogo:link-find-none', 'Ninguém em 25 segundos'],

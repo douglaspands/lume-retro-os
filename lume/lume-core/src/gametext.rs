@@ -75,6 +75,9 @@ pub enum Text {
     SearchNoPowerX,
     NotFoundT,
     NotFoundX,
+    /// the line under "Linked with the ..." when a call from the menu begins: the same words for
+    /// every way of linking (user, 2026-12-21: screens never say how the consoles link)
+    PlayingTogether,
 }
 
 /// The display name of a runner for "<App> menu" and "<App> is not responding".
@@ -150,6 +153,7 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             SearchNoPowerX => "Este console não alimenta o cabo: no outro, abra o menu do jogo e procure também.",
             NotFoundT => "Nenhum console no cabo",
             NotFoundX => "Confira o cabo e se o outro console está ligado.",
+            PlayingTogether => "Jogando com outro console",
         },
         "es" => match t {
             BackToGame => "Volver al juego",
@@ -207,6 +211,7 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             SearchNoPowerX => "Esta consola no alimenta el cable: en la otra, abre el menú del juego y busca también.",
             NotFoundT => "Ninguna consola en el cable",
             NotFoundX => "Revisa el cable y que la otra consola esté encendida.",
+            PlayingTogether => "Jugando con otra consola",
         },
         _ => match t {
             BackToGame => "Back to game",
@@ -264,6 +269,7 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             SearchNoPowerX => "This console does not power the cable: on the other one, open the game menu and look too.",
             NotFoundT => "No console on the cable",
             NotFoundX => "Check the cable and that the other console is on.",
+            PlayingTogether => "Playing with another console",
         },
     };
     s.into()
@@ -287,7 +293,7 @@ mod tests {
                    LinkLost, LinkGoesOn, LinkEnded, NotInMatch, LinkLinked, LinkCableOn, LinkLinking, LinkReopens,
                    CallOther, FindOther, Cancel, Ok, CallAgain, CallWaitT, CallWaitX, CallRefusedT, CallRefusedX,
                    CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CardFullT, CardFullX, CopyFailT, CopyFailX,
-                   CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX];
+                   CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, PlayingTogether];
         for lang in crate::settings::LANGUAGES {
             for t in all {
                 let s = text(lang, t, "RetroArch");
