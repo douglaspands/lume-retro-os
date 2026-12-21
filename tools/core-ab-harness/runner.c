@@ -6,6 +6,7 @@
  *   -o key=value      core option (others take the core's declared default, like RetroArch)
  *   -w out.wav        write the audio of frames [wav_from, frames) as 16-bit stereo WAV
  *   -f N              first frame written to the WAV (default 0)
+ *   -m out.srm        write the battery save (RETRO_MEMORY_SAVE_RAM) at the end
  *   -s N:out.png      PNG of frame N (repeatable)
  *   -x N              print "FRAMEHASH N <rgb hash> WxH shape <hash>" for frame N (repeatable;
  *                     the shape hash ignores how a core scales colour levels)
@@ -317,7 +318,7 @@ int main(int argc, char **argv) {
   const char *core = argv[1], *rom = argv[2];
   long frames = atol(argv[3]);
   sysdir = argv[4];
-  const char *wav_path = NULL;
+  const char *wav_path = NULL, *sram_path = NULL;
   long shot_at[32]; const char *shot_path[32]; int nshot = 0;
   long det_at = -1, det_len = 0;
   long fh_at[32]; int nfh = 0;
@@ -328,6 +329,7 @@ int main(int argc, char **argv) {
       *eq = 0; set_opt(kv, eq + 1, 1);
     } else if (!strcmp(argv[i], "-w") && i + 1 < argc) wav_path = argv[++i];
     else if (!strcmp(argv[i], "-f") && i + 1 < argc) wav_from = atol(argv[++i]);
+    else if (!strcmp(argv[i], "-m") && i + 1 < argc) sram_path = argv[++i];
     else if (!strcmp(argv[i], "-s") && i + 1 < argc && nshot < 32) {
       char *a = argv[++i], *c = strchr(a, ':');
       if (!c) return 2;
@@ -457,9 +459,17 @@ int main(int argc, char **argv) {
     if (shot_at[s] >= frames - 1) write_png(shot_path[s]);
   if (wav_path) write_wav(wav_path);
   double per = cpu / frames * 1000.0;
-  printf("RESULT core=%s frames=%ld cpu_s=%.3f ms_per_frame=%.3f pct_of_frame=%.1f fps=%.3f rate=%.0f state=%zu det=%s\n",
+  /* the battery save the frontend writes as .srm (its size tells two cores' formats apart) */
+  size_t (*p_mem_size)(unsigned) = (size_t (*)(unsigned))dlsym(h, "retro_get_memory_size");
+  void *(*p_mem_data)(unsigned) = (void *(*)(unsigned))dlsym(h, "retro_get_memory_data");
+  size_t sram = p_mem_size ? p_mem_size(RETRO_MEMORY_SAVE_RAM) : 0;
+  if (sram_path && p_mem_data && sram) {
+    FILE *f = fopen(sram_path, "wb");
+    if (f) { fwrite(p_mem_data(RETRO_MEMORY_SAVE_RAM), 1, sram, f); fclose(f); }
+  }
+  printf("RESULT core=%s frames=%ld cpu_s=%.3f ms_per_frame=%.3f pct_of_frame=%.1f fps=%.3f rate=%.0f state=%zu sram=%zu det=%s\n",
          si.library_name, frames, cpu, per, per / (1000.0 / fps) * 100.0, fps, sample_rate, state_size,
-         det_ok < 0 ? "-" : det_ok ? "ok" : "FAIL");
+         sram, det_ok < 0 ? "-" : det_ok ? "ok" : "FAIL");
   p_retro_unload_game();
   p_retro_deinit();
   return 0;
