@@ -7,8 +7,6 @@
 //! reader, no FIFO, full pipe) the message is dropped and the caller goes on. A game or the
 //! launcher never waits for the power service. English only, and never a game name or path.
 
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
 /// One scenario change.
@@ -92,15 +90,13 @@ pub fn is_game_key(s: &str) -> bool {
 
 /// Path of the FIFO: `$LUME_RUN/power` (default `/run/lume/power`).
 pub fn fifo_path() -> PathBuf {
-    std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("power")
+    crate::paths::service_dir("power")
 }
 
 /// Writes the message to `path` without blocking. Errors mean "not delivered" (no FIFO, no
 /// reader, full pipe); they are returned only so tests can tell.
 pub fn send_to(path: &std::path::Path, msg: &Message) -> std::io::Result<()> {
-    let mut f = std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(path)?;
-    // one write of at most PIPE_BUF bytes is atomic: lines of concurrent writers never mix
-    f.write_all(msg.line().as_bytes())
+    crate::fifo::send_line(path, &msg.line())
 }
 
 /// Tells the power service the scenario changed; every failure is ignored.
@@ -114,6 +110,7 @@ mod tests {
     use std::ffi::CString;
     use std::io::Read;
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
     use std::path::Path;
     use std::time::{Duration, Instant};
 

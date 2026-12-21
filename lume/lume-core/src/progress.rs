@@ -55,7 +55,7 @@ pub const VERSION: u32 = 1;
 
 /// `$LUME_RUN/progress` (`/run/lume/progress`).
 pub fn dir() -> PathBuf {
-    std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("progress")
+    crate::paths::service_dir("progress")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

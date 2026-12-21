@@ -96,7 +96,7 @@ impl Status {
 
 /// Request folder: `$LUME_RUN/card` (default `/run/lume/card`).
 pub fn request_dir() -> PathBuf {
-    std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("card")
+    crate::paths::service_dir("card")
 }
 
 pub fn status_path() -> PathBuf {

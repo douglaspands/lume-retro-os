@@ -493,6 +493,17 @@ impl LinkState {
         self.members.iter().find(|m| m.n == n)
     }
 
+    /// The other console as the screens and notices name it: its model in capitals ("GA36").
+    /// `n` picks a member; None takes the first other one of the session. None when there is
+    /// none.
+    pub fn other_model(&self, n: Option<u8>) -> Option<String> {
+        let m = match n {
+            Some(n) => self.member(n),
+            None => self.others().next(),
+        };
+        m.map(|m| m.console.model.to_uppercase())
+    }
+
     /// What each phase promises to a reader.
     fn valid(&self) -> bool {
         let known = |n: &u8| self.member(*n).is_some();
@@ -566,7 +577,7 @@ fn running(pid: u32) -> bool {
 
 /// `$LUME_RUN/link/state` (default `/run/lume/link/state`).
 pub fn state_path() -> PathBuf {
-    std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("link/state")
+    crate::paths::service_dir("link").join("state")
 }
 
 // ---- the requests of the launcher (D15) ----
@@ -663,17 +674,20 @@ impl Request {
 
 /// `$LUME_RUN/link/cmd` (default `/run/lume/link/cmd`).
 pub fn cmd_path() -> PathBuf {
-    std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("link/cmd")
+    crate::paths::service_dir("link").join("cmd")
 }
 
 /// Writes the request to the FIFO at `path` without blocking and without creating it. An error
 /// means "not delivered" (no `lume-link`, a full pipe, or a request out of the format).
 pub fn send_to(path: &Path, request: &Request) -> io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let line = request.encode().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
-    let mut f = std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(path)?;
-    f.write_all(line.as_bytes())
+    crate::fifo::send_line(path, &line)
+}
+
+/// Sends a request to this console's `lume-link` ([`cmd_path`]) without waiting: no `lume-link`
+/// reading the FIFO (or no FIFO) is not an error of the caller. False when it did not go.
+pub fn send(request: &Request) -> bool {
+    send_to(&cmd_path(), request).is_ok()
 }
 
 #[cfg(test)]

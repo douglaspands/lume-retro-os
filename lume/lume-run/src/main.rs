@@ -311,12 +311,8 @@ fn slot_wake(ov: &Overlay) -> Option<Instant> {
 /// Local time as `YYMMDD-HHMMSS`, the suffix of a screenshot's name (RetroArch's own style,
 /// so the pictures of both ways sort together).
 fn stamp() -> String {
-    unsafe {
-        let t = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        format!("{:02}{:02}{:02}-{:02}{:02}{:02}", tm.tm_year % 100, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
-    }
+    let tm = lume_core::time::local_tm(lume_core::time::now());
+    format!("{:02}{:02}{:02}-{:02}{:02}{:02}", tm.tm_year % 100, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
 /// The game is RetroArch, which draws the level line itself: lume-input sends it LUME_LEVEL
@@ -369,7 +365,7 @@ fn power_end(l: &Launch) {
 /// left in the page cache of the card goes to it (`sync -f /storage`, syncfs of LUME_STORAGE).
 /// Nothing dirty, nothing written: the card is not woken for nothing.
 fn sync_storage() {
-    let dir = env_path("LUME_STORAGE", "/storage");
+    let dir = lume_core::paths::storage();
     match std::fs::File::open(&dir) {
         Ok(f) => {
             if unsafe { libc::syncfs(f.as_raw_fd()) } != 0 {
@@ -383,10 +379,7 @@ fn sync_storage() {
 
 impl Run {
     fn from_env() -> std::io::Result<Run> {
-        let runtime = match std::env::var_os("XDG_RUNTIME_DIR") {
-            Some(d) => PathBuf::from(d).join("lume"),
-            None => PathBuf::from("/tmp/lume"),
-        };
+        let runtime = lume_core::paths::runtime();
         std::fs::create_dir_all(&runtime)?;
         // every child knows it was opened by the launcher: the RetroArch frontend script
         // then labels "Quit" as going back to the game list (aports/retroarch patch 0010).
@@ -406,9 +399,9 @@ impl Run {
             ui: env_path("LUME_UI", "/usr/bin/lume-ui"),
             index: env_path("LUME_INDEX", "/usr/bin/lume-index"),
             cgroup_base: env_path("LUME_CGROUP", "/sys/fs/cgroup/lume"),
-            input_sock: env_path("LUME_INPUT_SOCK", "/run/lume/input.sock"),
+            input_sock: lume_core::paths::input_sock(),
             ra_port: std::env::var("LUME_RA_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(55355),
-            events: events::Events::new(&env_path("LUME_RUN", "/run/lume")),
+            events: events::Events::new(&lume_core::paths::run()),
             sig: proc::signal_fd()?,
             games: 0,
             helpers: Vec::new(),
@@ -450,7 +443,7 @@ impl Run {
             Err(e) => return alone(&e),
         };
         // P-150: a member of a single-pak start with no copy of the game
-        let bios_dir = env_path("LUME_STORAGE", "/storage").join("bios");
+        let bios_dir = lume_core::paths::storage().join("bios");
         let no_game = match m.link_mode(&catalog).map(|mode| linkrun::no_game_plan(&m, mode, &l.path, &bios_dir, &self.runtime)) {
             Some(Err(e)) => return Err(e),
             Some(Ok(set)) => set,
@@ -460,7 +453,7 @@ impl Run {
         let ra_cfg = lume_core::paths::retroarch_cfg();
         let dirs = linkrun::OptionsDirs {
             config: ra_cfg.parent().map(Path::to_path_buf).unwrap_or_default(),
-            info: env_path("LUME_INFO", "/usr/share/lume/libretro-info"),
+            info: lume_core::paths::info_dir(),
             runtime: self.runtime.clone(),
         };
         let mut plan = match linkrun::prepare(&m, &catalog, &content, &dirs) {
@@ -496,7 +489,7 @@ impl Run {
     fn no_game_refused(&self, why: &str) {
         log(&format!("link: the game-less start does not open: {why}"));
         let invite = lume_core::link::LinkState::read(&lume_core::link::state_path()).and_then(|s| s.play.map(|p| p.invite)).unwrap_or(0);
-        if !linkrun::send(&linkrun::cmd_path(), &linkrun::end_request(invite, lume_core::link::Reason::StartFailed)) {
+        if !lume_core::link::send(&linkrun::end_request(invite, lume_core::link::Reason::StartFailed)) {
             log("link: the end of the start did not reach lume-link");
         }
         if why.starts_with(linkrun::NO_BIOS) {
@@ -529,7 +522,7 @@ impl Run {
         }
         let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
         let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
-        linkrun::auto_offer(&catalog, &l.system, &l.core, &rom, &env_path("LUME_INFO", "/usr/share/lume/libretro-info"), &game_title(l))
+        linkrun::auto_offer(&catalog, &l.system, &l.core, &rom, &lume_core::paths::info_dir(), &game_title(l))
     }
 
     /// How the game of [`Self::auto_offer_of`] starts its automatic match (8.3).
@@ -545,7 +538,7 @@ impl Run {
             return;
         }
         let now = lume_core::link::LinkState::read(&lume_core::link::state_path()).and_then(|s| s.play.map(|p| p.invite));
-        if !linkrun::send(&linkrun::cmd_path(), &linkrun::end_request(now.or(invite).unwrap_or(0), reason)) {
+        if !lume_core::link::send(&linkrun::end_request(now.or(invite).unwrap_or(0), reason)) {
             log("link: the end of the match did not reach lume-link");
         }
     }
@@ -554,7 +547,7 @@ impl Run {
     /// links by itself, 5.5), or closed. Nothing waits; no lume-link is no error.
     fn link_busy(&self, on: bool) {
         let r = lume_core::link::Request::Busy { on, auto: self.auto_offer.clone().filter(|_| on) };
-        if linkrun::send(&linkrun::cmd_path(), &r) {
+        if lume_core::link::send(&r) {
             log(&format!("link: busy {} told to lume-link{}", if on { "on" } else { "off" }, if on && self.auto_offer.is_some() { " (the game links by itself)" } else { "" }));
         }
     }
@@ -569,7 +562,6 @@ impl Run {
             ov.link_invite = Some(p.invite);
         }
         let steps = a.observe(st.as_ref());
-        let cmd = linkrun::cmd_path();
         for step in steps {
             match step {
                 linkrun::AutoStep::Tell => self.link_busy(true),
@@ -581,7 +573,7 @@ impl Run {
                         Ok(b) => log(&format!("link: automatic match {invite}: save copied ({})", if matches!(b, lume_core::savecopy::Backup::NoSave) { "no save yet" } else { "copy made" })),
                         Err(e) => {
                             log(&format!("link: automatic match {invite}: the save was not copied ({e}): no match"));
-                            linkrun::send(&cmd, &Request::End { invite, reason: Reason::SaveCopy });
+                            lume_core::link::send(&Request::End { invite, reason: Reason::SaveCopy });
                             continue;
                         }
                     }
@@ -590,21 +582,21 @@ impl Run {
                         // running game through the cable file
                         let Some(ip) = server else {
                             log(&format!("link: automatic match {invite}: no link address for the cable: no match"));
-                            linkrun::send(&cmd, &Request::End { invite, reason: Reason::StartFailed });
+                            lume_core::link::send(&Request::End { invite, reason: Reason::StartFailed });
                             continue;
                         };
                         let at = std::net::SocketAddr::new(ip, port);
                         if let Err(e) = linkrun::write_cable(&self.runtime, lume_core::catalog::LinkRole::Center, at) {
                             log(&format!("link: automatic match {invite}: the cable file was not written ({e}): no match"));
-                            linkrun::send(&cmd, &Request::End { invite, reason: Reason::StartFailed });
+                            lume_core::link::send(&Request::End { invite, reason: Reason::StartFailed });
                             continue;
                         }
                         log(&format!("link: automatic match {invite}: the core's cable serves on {at} in the running game"));
-                        linkrun::send(&cmd, &Request::Ready { invite });
-                        linkrun::send(&cmd, &Request::Serving { invite, port });
+                        lume_core::link::send(&Request::Ready { invite });
+                        lume_core::link::send(&Request::Serving { invite, port });
                         continue;
                     }
-                    linkrun::send(&cmd, &Request::Ready { invite });
+                    lume_core::link::send(&Request::Ready { invite });
                     if host {
                         // RetroArch hosts in the running game (netpacket, NETPLAY_HOST_TOGGLE);
                         // a toggle: never twice
@@ -613,7 +605,7 @@ impl Run {
                             a.hosting = true;
                             log(&format!("link: automatic match {invite}: hosting in place on port {}", linkrun::STANDBY_PORT));
                         }
-                        linkrun::send(&cmd, &Request::Serving { invite, port: linkrun::STANDBY_PORT });
+                        lume_core::link::send(&Request::Serving { invite, port: linkrun::STANDBY_PORT });
                     }
                 }
                 linkrun::AutoStep::Linked { other } => {
@@ -704,7 +696,7 @@ impl Run {
         use lume_core::link::{Reason, Request};
         if let Err(e) = linkrun::write_cable(&self.runtime, lume_core::catalog::LinkRole::Member, server) {
             log(&format!("link: automatic match {invite}: the cable file was not written ({e}): the game goes on alone"));
-            linkrun::send(&linkrun::cmd_path(), &Request::End { invite, reason: Reason::StartFailed });
+            lume_core::link::send(&Request::End { invite, reason: Reason::StartFailed });
             return;
         }
         log(&format!("link: automatic match {invite}: the core's cable joins {server} in the running game"));
@@ -745,7 +737,7 @@ impl Run {
         use lume_core::link::{Reason, Request};
         let fail = |why: &str| {
             log(&format!("link: automatic match {invite}: {why}: the game goes on alone"));
-            linkrun::send(&linkrun::cmd_path(), &Request::End { invite, reason: Reason::StartFailed });
+            lume_core::link::send(&Request::End { invite, reason: Reason::StartFailed });
         };
         let cmd = match l.action("save_state") {
             Some(lume_core::runner::ActionForm::RetroarchCmd(c)) => c.clone(),
@@ -779,7 +771,7 @@ impl Run {
                 linkrun::restore_slot(&r.state, &r.picture);
                 log(&format!("link: automatic match {}: the state was not saved: the game goes on alone", r.invite));
                 let end = lume_core::link::Request::End { invite: r.invite, reason: lume_core::link::Reason::StartFailed };
-                linkrun::send(&linkrun::cmd_path(), &end);
+                lume_core::link::send(&end);
                 if let Some(n) = ov.slots.as_ref().map(|s| s.notice_not_saved(&ov.lang, r.slot)) {
                     self.notice(ov, pid, &n);
                 }
@@ -856,13 +848,13 @@ impl Run {
                 }
             }
         }
-        let offer = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok().and_then(|c| g.offer(&c, &env_path("LUME_INFO", "/usr/share/lume/libretro-info")));
+        let offer = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok().and_then(|c| g.offer(&c, &lume_core::paths::info_dir()));
         let Some((offer, port)) = offer else {
             log("link: call: no offer for this game (no link mode, or out of the format)");
             return self.call_sheet(ov, pid, Sheet::NoMode);
         };
         let modes: Vec<&str> = offer.modes.iter().map(|m| m.id.as_str()).collect();
-        if !linkrun::send(&linkrun::cmd_path(), &lume_core::link::Request::Invite { offer: offer.clone(), port }) {
+        if !lume_core::link::send(&lume_core::link::Request::Invite { offer: offer.clone(), port }) {
             log("link: call: the invitation did not reach lume-link");
             return self.call_sheet(ov, pid, Sheet::Lost);
         }
@@ -883,7 +875,7 @@ impl Run {
         };
         let started = st.as_ref().is_some_and(|s| matches!(s.phase, Phase::Starting | Phase::Match));
         let r = if started { Request::End { invite, reason: Reason::Cancelled } } else { Request::Cancel { invite } };
-        linkrun::send(&linkrun::cmd_path(), &r);
+        lume_core::link::send(&r);
         log(&format!("link: call: invitation {invite} cancelled in the menu"));
     }
 
@@ -916,7 +908,6 @@ impl Run {
             }
             _ => Vec::new(),
         };
-        let cmd = linkrun::cmd_path();
         for step in steps {
             match step {
                 Step::Ended(sheet) => {
@@ -941,7 +932,7 @@ impl Run {
                     log(&format!("link: call: invitation {invite} accepted, hosting in place on port {}", linkrun::STANDBY_PORT));
                 }
                 Step::Ready { invite } => {
-                    linkrun::send(&cmd, &Request::Ready { invite });
+                    lume_core::link::send(&Request::Ready { invite });
                     log(&format!("link: call: invitation {invite} accepted, ready (the save was copied)"));
                 }
                 Step::Reopen { invite, link } => {
@@ -1801,7 +1792,7 @@ impl Run {
         if let (false, Some(s), Some(Some(now))) = (ov.link_served, self.link.as_ref(), st.as_ref()) {
             if let Some(r) = linkrun::serve_request(now, &s.input) {
                 ov.link_served = true;
-                let sent = linkrun::send(&linkrun::cmd_path(), &r);
+                let sent = lume_core::link::send(&r);
                 log(&format!("link: serving on port {} told to lume-link{}", s.input.port(), if sent { "" } else { " (not delivered)" }));
             }
         }

@@ -24,14 +24,14 @@
 //! whole wait in one thread) and [`Wifi::forget_all`].
 
 use std::fmt;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use crate::reqdir::{self, ReqDir, WaitError};
 
 /// Longest SSID (IEEE 802.11): 32 bytes.
 pub const SSID_MAX: usize = 32;
@@ -666,7 +666,7 @@ where
 
 /// Request folder: `$LUME_RUN/net` (default `/run/lume/net`).
 pub fn request_dir() -> PathBuf {
-    std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("net")
+    crate::paths::service_dir("net")
 }
 
 /// How long each kind of call waits for its answer. The helper serves one request at a time,
@@ -708,28 +708,6 @@ impl Default for Client {
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-fn next_id() -> u64 {
-    // unique per process and call; the helper takes 1 to 20 digits
-    (u64::from(std::process::id()) % 1_000_000) * 1_000_000 + NEXT_ID.fetch_add(1, Ordering::Relaxed) % 1_000_000
-}
-
-/// Writes the request: a hidden temporary of mode 0600, renamed to `req.<id>` (the helper
-/// watches for moved-in files).
-fn write_request(dir: &Path, id: u64, body: &Secret) -> io::Result<()> {
-    let tmp = dir.join(format!(".req.{id}.tmp"));
-    let _ = fs::remove_file(&tmp);
-    let r = (|| {
-        let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
-        f.write_all(body.expose().as_bytes())?;
-        drop(f);
-        fs::rename(&tmp, dir.join(format!("req.{id}")))
-    })();
-    if r.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    r
-}
-
 impl Client {
     pub fn new(dir: PathBuf) -> Client {
         Client { dir, ..Client::default() }
@@ -738,29 +716,17 @@ impl Client {
     /// One request and its answer, within `timeout`.
     pub fn call(&self, req: &Request, timeout: Duration) -> Result<Reply> {
         let body = req.render().map_err(|e| WifiError::Invalid(e.to_string()))?;
-        if !self.dir.is_dir() {
+        let rd = ReqDir { dir: &self.dir, poll: self.poll };
+        if !rd.present() {
             return Err(WifiError::NoService);
         }
-        let id = next_id();
-        write_request(&self.dir, id, &body).map_err(WifiError::Io)?;
+        let id = reqdir::next_id(&NEXT_ID);
+        rd.write_request(id, body.expose().as_bytes()).map_err(WifiError::Io)?;
         drop(body);
-        let reply = self.dir.join(format!("reply.{id}"));
-        let deadline = Instant::now() + timeout;
-        loop {
-            match fs::read_to_string(&reply) {
-                Ok(text) => {
-                    let _ = fs::remove_file(&reply);
-                    return Reply::parse(&text).ok_or_else(|| WifiError::Refused("unreadable answer".into()));
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(WifiError::Io(e)),
-            }
-            if Instant::now() >= deadline {
-                // not taken yet: withdrawn, so it does not run after the screen gave up
-                let _ = fs::remove_file(self.dir.join(format!("req.{id}")));
-                return Err(WifiError::Timeout);
-            }
-            thread::sleep(self.poll);
+        match rd.wait_reply(id, timeout) {
+            Ok(text) => Reply::parse(&text).ok_or_else(|| WifiError::Refused("unreadable answer".into())),
+            Err(WaitError::Timeout) => Err(WifiError::Timeout),
+            Err(WaitError::Io(e)) => Err(WifiError::Io(e)),
         }
     }
 
@@ -1132,7 +1098,9 @@ impl Wifi for Fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
     fn tmpdir(name: &str) -> crate::testdir::TestDir {
         crate::testdir::TestDir::create(&format!("lume-wifi-{name}"))

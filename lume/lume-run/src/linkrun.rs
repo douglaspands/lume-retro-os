@@ -43,7 +43,7 @@
 //!
 //! Since task 8.3 a game whose core has a `core_options` mode (GB and GBC on `gambatte`) links by
 //! itself too ([`AutoWay::Cable`]): no netplay at all; the match starts in the running game
-//! through [`CABLE_FILE`], which the core (patch 0002) reads while its game uses the serial
+//! through the cable file (`link-cable`), which the core (patch 0002) reads while its game uses the serial
 //! port: the center writes `server <its link address> <port>` and says `serving` on that port,
 //! the member writes `client <center> <port>`; the file goes when the match or the game ends.
 //!
@@ -55,7 +55,7 @@
 //! P-150, a console without the game ([`no_game_plan`]): the launch has no content (`path=`
 //! empty, nothing after `-L <core>`), in a mode where only the host has the game; this console
 //! connects as any member, its saves and states go to [`NO_GAME_DIR`] in RAM (removed with the
-//! game), and a missing BIOS of the mode opens nothing ([`NOTICE_FILE`] for the launcher).
+//! game), and a missing BIOS of the mode opens nothing (`link-notice` for the launcher).
 
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -410,27 +410,16 @@ pub fn end_request(invite: u32, reason: Reason) -> Request {
     Request::End { invite, reason }
 }
 
-/// `$LUME_RUN/link/cmd`, next to the state file.
-pub fn cmd_path() -> PathBuf {
-    lume_core::link::cmd_path()
-}
-
-/// Sends a request without waiting: no `lume-link` reading the FIFO (or no FIFO) is not an
-/// error of the game. False when it did not go.
-pub fn send(path: &Path, r: &Request) -> bool {
-    lume_core::link::send_to(path, r).is_ok()
-}
-
 // ---- task 5.5: the automatic link of the direct cable ----
 
 /// The flag of a game open that links by itself, in lume-run's runtime folder (in RAM): the
 /// game's pid and an end of line. `usb-gadget` on the R36S probes the cable for another console
 /// only while it exists and that process lives (docs/LUME-LINK.md, "Ligação automática").
-pub const AUTO_FLAG: &str = "link-auto";
+pub use lume_core::signals::AUTO_FLAG;
 
 /// The ways of linking a running game can take without the launcher: RetroArch's netplay over
 /// packets (`netpacket`, 5.5) and, since 8.3, the core's own cable set in the running game
-/// (`core_options` of a core that reads [`CABLE_FILE`]).
+/// (`core_options` of a core that reads the cable file, `link-cable`).
 fn links_by_itself(how: &str) -> bool {
     how == "netpacket" || how == "core_options"
 }
@@ -450,7 +439,7 @@ pub enum AutoWay {
     /// RetroArch hosts ([`ask_host`]) or joins ([`Join`]) in the running game (`netpacket`, 5.5,
     /// 5.8), with the standby netplay settings from the start
     Netplay,
-    /// the core's own cable, set in the running game through [`CABLE_FILE`] (`core_options`,
+    /// the core's own cable, set in the running game through the cable file (`core_options`,
     /// gambatte patch 0002, 8.3): the center is its server on `port`, the member its client
     Cable { port: u16 },
 }
@@ -464,12 +453,11 @@ pub fn auto_way(catalog: &Catalog, system: &str, core: &str) -> Option<AutoWay> 
 
 // ---- task 8.3: the GB and GBC cable set in the running game ----
 
-/// The file lume-run writes in its runtime folder (`$XDG_RUNTIME_DIR/lume`) when an automatic
-/// match of a `core_options` core begins: one line, `server <ip> <port>` on the center (its link
-/// address) or `client <ip> <port>` on the member (the center's server). The core (gambatte patch
-/// 0002) reads it while its game uses the serial port and brings that cable up without closing
-/// the game; removing it takes the cable away.
-pub const CABLE_FILE: &str = "link-cable";
+// The file lume-run writes in its runtime folder (`$XDG_RUNTIME_DIR/lume`) when an automatic
+// match of a `core_options` core begins, CABLE_FILE of lume_core::signals: one line,
+// `server <ip> <port>` on the center (its link address) or `client <ip> <port>` on the member
+// (the center's server). The core (gambatte patch 0002) reads it while its game uses the serial
+// port and brings that cable up without closing the game; removing it takes the cable away.
 
 /// The port of the cable when the mode does not name one: the one `link_match.py` and the proxy
 /// use for the gambatte cable.
@@ -485,23 +473,9 @@ pub fn cable_port(mode: &LinkMode) -> u16 {
         .unwrap_or(CABLE_PORT)
 }
 
-/// The line of [`CABLE_FILE`].
-pub fn cable_line(role: LinkRole, server: std::net::SocketAddr) -> String {
-    let side = if role == LinkRole::Center { "server" } else { "client" };
-    format!("{side} {} {}\n", server.ip(), server.port())
-}
-
-/// Writes [`CABLE_FILE`] whole (a rename: the core never reads half a line).
-pub fn write_cable(runtime: &Path, role: LinkRole, server: std::net::SocketAddr) -> std::io::Result<()> {
-    let tmp = runtime.join(format!("{CABLE_FILE}.tmp"));
-    std::fs::write(&tmp, cable_line(role, server))?;
-    std::fs::rename(&tmp, runtime.join(CABLE_FILE))
-}
-
-/// Takes the cable away; true when there was one.
-pub fn remove_cable(runtime: &Path) -> bool {
-    std::fs::remove_file(runtime.join(CABLE_FILE)).is_ok()
-}
+// the cable file written whole (a rename: the core never reads half a line) and taken away
+// (true when there was one)
+pub use lume_core::signals::{remove_cable, write_cable};
 
 /// The `serving` of the console that hosts a match the launcher opened (task 5.2): the launcher
 /// opens the host's game in the `starting` phase, with the server of the match at port 0; once the
@@ -571,7 +545,7 @@ impl AutoLink {
         }
         let Some(p) = s.play.as_ref().filter(|p| p.auto) else { return out };
         let host = |start: &lume_core::link::Start| start.players.first() == Some(&s.me);
-        let other = s.others().next().map(|m| m.console.model.to_uppercase()).unwrap_or_default();
+        let other = s.other_model(None).unwrap_or_default();
         match s.phase {
             Phase::Starting if self.prepared != Some(p.invite) => {
                 self.prepared = Some(p.invite);
@@ -698,11 +672,13 @@ pub fn reopen_notice(lang: &str, other: &str) -> crate::slots::Notice {
     crate::slots::Notice { kind: crate::slots::Kind::Ok, ms: LINK_NOTICE_MS, title: text(lang, Text::LinkLinking, &other_or_console(lang, other)), sub: text(lang, Text::LinkReopens, ""), pic: None }
 }
 
+/// The other console's model, or "the console" when it is not known (lume-link gone before it
+/// said who the other was).
 fn other_or_console(lang: &str, other: &str) -> String {
-    match (other.is_empty(), lang) {
-        (false, _) => other.to_string(),
-        (true, "es") => "consola".into(),
-        (true, _) => "console".into(),
+    if other.is_empty() {
+        lume_core::gametext::text(lang, lume_core::gametext::Text::TheConsole, "")
+    } else {
+        other.to_string()
     }
 }
 
@@ -728,8 +704,8 @@ impl Watch {
         if self.told {
             return None;
         }
-        if let Some(m) = st.and_then(|s| s.others().next()) {
-            self.other = m.console.model.to_uppercase();
+        if let Some(m) = st.and_then(|s| s.other_model(None)) {
+            self.other = m;
         }
         let ev = match st {
             None => LinkEvent::Lost(self.other.clone()),
@@ -756,16 +732,10 @@ pub fn event_notice(lang: &str, ev: &LinkEvent) -> crate::slots::Notice {
         LinkEvent::Lost(o) => (Text::LinkLost, o),
         LinkEvent::Ended(o) => (Text::LinkEnded, o),
     };
-    // lume-link gone before it said who the other was: "the console"
-    let other = match (other.is_empty(), lang) {
-        (false, _) => other.as_str(),
-        (true, "es") => "consola",
-        (true, _) => "console",
-    };
     crate::slots::Notice {
         kind: crate::slots::Kind::Fail,
         ms: LINK_NOTICE_MS,
-        title: text(lang, title, other),
+        title: text(lang, title, &other_or_console(lang, other)),
         sub: text(lang, Text::LinkGoesOn, ""),
         pic: None,
     }
@@ -790,7 +760,7 @@ pub fn blocked_notice(lang: &str, a: Action, app: &str) -> crate::slots::Notice 
 /// core's pid and an end of line, in lume-run's runtime folder (`$XDG_RUNTIME_DIR/lume`), written
 /// when the game switches the serial port to multiplayer mode and removed when it leaves it or
 /// the core unloads. An older core never writes it: its game is never probed for.
-pub const WANT_FLAG: &str = "link-want";
+pub use lume_core::signals::WANT_FLAG;
 
 /// How long [`AUTO_FLAG`] stays after the core took [`WANT_FLAG`] away: a game that leaves the
 /// multiplayer mode for a moment (between two screens of its link menu) keeps the probes going.
@@ -799,9 +769,7 @@ pub const WANT_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 /// The core says the game waits for a link: [`WANT_FLAG`] holds the pid of a living process (a
 /// file a crashed core left does not count).
 pub fn link_wanted(runtime: &Path) -> bool {
-    let Ok(s) = std::fs::read_to_string(runtime.join(WANT_FLAG)) else { return false };
-    let Ok(pid) = s.trim().parse::<libc::pid_t>() else { return false };
-    pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+    lume_core::signals::read_pid_flag(&runtime.join(WANT_FLAG))
 }
 
 /// [`AUTO_FLAG`] of a game that links by itself (5.7): there only while the game waits for a
@@ -870,10 +838,6 @@ impl MatchPower {
 /// received has no cartridge to save to; whatever lands there goes with the game.
 pub const NO_GAME_DIR: &str = "single-pak";
 
-/// The file lume-run leaves for the launcher when it did not open a game it was asked to (one
-/// word and an end of line: `no_bios`); the launcher shows its sheet and removes the file.
-pub const NOTICE_FILE: &str = "link-notice";
-
 /// The start of the error of [`no_game_plan`] for a missing BIOS (the launcher's sheet).
 pub const NO_BIOS: &str = "no BIOS";
 
@@ -913,9 +877,11 @@ pub fn fresh_no_game_dir(runtime: &Path) -> std::io::Result<PathBuf> {
     Ok(d)
 }
 
-/// The launcher's sheet of a game-less start refused for the BIOS ([`NOTICE_FILE`]).
+/// The launcher's sheet of a game-less start refused for the BIOS (`link-notice`, the
+/// NOTICE_FILE of lume_core::signals: one word and an end of line, `no_bios`; the launcher
+/// shows its sheet and removes the file).
 pub fn write_notice(runtime: &Path, word: &str) -> std::io::Result<()> {
-    lume_core::atomic::write(&runtime.join(NOTICE_FILE), format!("{word}\n").as_bytes())
+    lume_core::signals::write_notice(runtime, word)
 }
 
 /// The match of a launch: its mode in the catalog and its plan. Errors leave the game alone.
@@ -927,6 +893,7 @@ pub fn prepare(m: &MatchInput, catalog: &Catalog, content: &Path, dirs: &Options
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lume_core::signals::{cable_line, CABLE_FILE, NOTICE_FILE};
 
     fn repo() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -938,6 +905,10 @@ mod tests {
 
     fn tmp(name: &str) -> lume_core::testdir::TestDir {
         lume_core::testdir::TestDir::create(&format!("lume-linkrun-{name}"))
+    }
+
+    fn send(path: &Path, r: &Request) -> bool {
+        lume_core::link::send_to(path, r).is_ok()
     }
 
     fn dirs(d: &Path) -> OptionsDirs {

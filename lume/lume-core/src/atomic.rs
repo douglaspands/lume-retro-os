@@ -35,6 +35,25 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     result
 }
 
+/// Replaces a file of the RAM folders (`/run`, `$XDG_RUNTIME_DIR`) whole: the same temporary
+/// and rename as [`write`] (the parent folder made if needed), without the fsyncs (tmpfs has
+/// nothing to flush). A reader never sees half of it; the temporary goes on an error.
+pub fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fs::create_dir_all(dir)?;
+    let tmp = tmp_path(path);
+    let result = (|| {
+        let mut f = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
+        f.write_all(data)?;
+        drop(f);
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// Removes `path` if it exists, with fsync of the folder.
 pub fn remove(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
@@ -86,6 +105,16 @@ mod tests {
             assert_eq!(fs::read(&p).unwrap(), b"old");
         }
         assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn replace_leaves_the_whole_file_and_no_temporary() {
+        let d = tmpdir("ram");
+        let p = d.join("run/flag");
+        replace(&p, b"1\n").unwrap();
+        replace(&p, b"22\n").unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"22\n");
+        assert_eq!(fs::read_dir(d.join("run")).unwrap().count(), 1);
     }
 
     #[test]
