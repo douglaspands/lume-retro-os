@@ -112,8 +112,8 @@ def _parser() -> argparse.ArgumentParser:
                    help="console address (default: the USB cable's); 127.0.0.1:PORT for "
                         "`lume vm --ssh`")
 
-    dv = sub.add_parser("dev", help="test the console over the USB cable (wait, sh, shot, "
-                                    "keys, log)")
+    dv = sub.add_parser("dev", help="test the console over the USB cable (wait, sh, ctl, "
+                                    "shot, keys, log)")
     dv.add_argument("--host", metavar="ADDR[:PORT]",
                     help="console address (default: the USB cable's); 127.0.0.1:PORT for "
                          "`lume vm --ssh`")
@@ -122,6 +122,9 @@ def _parser() -> argparse.ArgumentParser:
     w.add_argument("--timeout", type=float, default=120, metavar="SECONDS")
     sh = ds.add_parser("sh", help="run a command on the console as root (exit code passed)")
     sh.add_argument("cmd", nargs=argparse.REMAINDER, help="the command")
+    ct = ds.add_parser("ctl", help="the console's lume-ctl: status, watch, list, or "
+                                   "<service> <request> (exit code passed)")
+    ct.add_argument("args", nargs=argparse.REMAINDER, help="lume-ctl's arguments")
     st = ds.add_parser("shot", help="save a PNG of the console screen")
     st.add_argument("file", type=Path, nargs="?")
     st.add_argument("--compare", metavar="SCREEN",
@@ -160,14 +163,14 @@ def _parser() -> argparse.ArgumentParser:
     rop.add_argument("--method", choices=("auto", "rsync", "tar"), default="auto",
                      help="transfer: rsync when the console and the PC have it (auto), "
                           "else a tar stream over ssh")
-    for action in (sh, st, ky, lg, ck, rp, rc, pl, rn, rop):  # not wait: may still be off
+    for action in (sh, ct, st, ky, lg, ck, rp, rc, pl, rn, rop):  # not wait: may still be off
         action.add_argument("--console", choices=("ga36", "r36s", "vm"),
                             help="refuse to run when the console on the cable is the other one")
 
     wt = ds.add_parser("watch", help="on every saved file of a lume-* fragment: "
                                      "fragment build, then push --hot (Ctrl-C ends)")
     wt.add_argument("fragment", help="fragment (aports/ name), e.g. lume-core")
-    for action in (w, sh, st, ky, lg, ck, rp, rc, pl, rn, rop, wt):
+    for action in (w, sh, ct, st, ky, lg, ck, rp, rc, pl, rn, rop, wt):
         # also after the action (`lume dev sh --host 127.0.0.1:2222 uname -m`); SUPPRESS
         # keeps the one given before the action when this one is absent
         action.add_argument("--host", metavar="ADDR[:PORT]", default=argparse.SUPPRESS,
