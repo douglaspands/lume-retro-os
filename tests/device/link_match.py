@@ -44,13 +44,23 @@ them.
 
 `run_match` is the match itself; `tests/device/link_suite.py` (lume-link 9.7) runs one per system
 with more checks: both consoles at the launcher home first, recorded buttons to the game's link
-menu, the speed during the hold, the performance mode of a match, and a cut made by the proxy.
+menu, the performance mode of a match sent to both consoles once both games run (`match on` to
+the power service, as lume-run does for a match of the launcher, task 5.7) and seen in effect,
+the speed of the match during the hold under it, and a cut made by the proxy when the hold ends,
+after which each game must run alone at its own speed.
+
+The speed of a console is the metrics' fps: RetroArch's video frame counter over 5 s. It also
+counts the picture RetroArch shows again while netplay waits for the other console, and while
+netplay catches up the frame limiter is off: the member of a netplay match reads 70 to 90 fps
+for a 60 fps game. The game frames of both consoles advance together, so the speed of the match
+is the lower of the two figures (see `match_speed`).
 """
 from __future__ import annotations
 
 import argparse
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -74,9 +84,20 @@ OPTIONS_FOLDER = {"gambatte_lume": "Gambatte"}
 LOCKSTEP_CORES = {"parallel_n64_lume"}
 LOCKSTEP_TAG = "[parallel-n64] link: "
 EVENTS = "/storage/logs/events.log"
-# the margin of a cut by the proxy (--cut-after) past the planned end of the hold: the member's
-# connection opens a little before its game runs
-CUT_MARGIN = 30
+FRONTEND_LOG = "/var/log/frontend.log"
+# the power service (aports/lume-power): its FIFO takes `match on|off` (lume_core::power, 5.7)
+# and power.state has a `match on` line while a match is on
+POWER_FIFO = "/run/lume/power"
+POWER_STATE = "/run/lume/power.state"
+# the time both consoles get to see a cut made by the proxy
+CUT_SEEN = 30
+# a game alone after the cut runs at its nominal speed: above this share it runs unthrottled
+# (RetroArch left its netplay catch-up on, 2026-12-21: hundreds of fps on the GA36)
+ALONE_MAX = 1.10
+# the default time of the open_game step of `lume dev run` (lume_tool.scripts)
+OPEN_TIMEOUT = 60.0
+# seconds between two speed samples: the metrics take one every 5 s
+SAMPLE_EVERY = 5
 
 
 def _system(system: str) -> dict:
@@ -198,6 +219,22 @@ def patched_script(text: str, args: str) -> str:
     return out
 
 
+def open_script(console: str, system: str, pos: int, timeout: float = OPEN_TIMEOUT) -> str:
+    """The `lume dev run` script that opens game `pos` of `system` from the launcher's home; the
+    open step waits `timeout` s for lume-run's start line of that system."""
+    return (f'description = "Open one game (by position)."\nconsoles = ["{console}"]\n\n'
+            '[[step]]\nname = "home"\ntype = "home"\n\n[[step]]\nname = "open"\n'
+            f'type = "open_game"\nsystem = "{system}"\nposition = {pos}\ntimeout = {timeout:g}\n')
+
+
+def step_failure(output: str) -> str:
+    """The failed step's line of a `lume dev run` output (`passo 2 open: FALHOU (...)`), else
+    its last line; the runner prints no game name."""
+    lines = [s.strip() for s in output.splitlines() if s.strip()]
+    failed = [s for s in lines if "FALHOU" in s or s.startswith("error")]
+    return (failed or lines or ["no output"])[-1]
+
+
 def position(paths: list[str], text: str) -> int:
     """The 1-based place in the grid of the only game whose file name has `text`."""
     hits = [i for i, p in enumerate(paths, 1) if text.lower() in p.lower()]
@@ -225,9 +262,75 @@ def mean_speed(samples: list[tuple[float | None, float | None]]) -> tuple[float 
     return (sum(fps) / len(fps) if fps else None), (nominal[-1] if nominal else None)
 
 
-def match_on_lines(lines: list[str]) -> list[str]:
-    """The events.log lines that show the performance mode of a match (`... match on`, task 5.7)."""
-    return [s for s in lines if "match on" in s]
+def match_speed(center: list[tuple[float | None, float | None]],
+                member: list[tuple[float | None, float | None]]) -> tuple[float | None, float | None]:
+    """The speed of the match: the lower of the two consoles' mean fps, and the nominal fps.
+
+    The metrics' fps is RetroArch's video frame counter (patch 0004), which also counts the
+    picture shown again while netplay waits for the other console (`video_driver_cached_frame`
+    when the netplay pre-frame stalls); while netplay catches up (`catch_up`, the input
+    non-blocking) those frames are not paced by the screen. So the console that waits reads
+    above the game's speed (the member read 70 to 90 fps for 60 fps games on 2026-12-21),
+    while the game frames of both advance together, within a few frames. The console that
+    cannot keep up reads its real speed, the other one more: the lower figure is the match's.
+    For the cores that link by themselves (GB cable, GBA netpacket, N64 lockstep) both must keep
+    the speed anyway, so the lower one is the one to judge there too."""
+    a, an = mean_speed(center)
+    b, bn = mean_speed(member)
+    fps = [f for f in (a, b) if f is not None]
+    if len(fps) < 2:
+        return None, an or bn
+    return min(fps), an or bn
+
+
+def repeats_counted(fps: float | None, nominal: float | None) -> bool:
+    """A figure above the nominal speed: the frames RetroArch shows again were counted."""
+    return fps is not None and bool(nominal) and fps > nominal * 1.02
+
+
+def alone_ok(fps: float | None, nominal: float | None) -> bool:
+    """A game alone after the cut runs at its speed, not unthrottled."""
+    return fps is not None and bool(nominal) and fps <= nominal * ALONE_MAX
+
+
+def power_line(on: bool) -> str:
+    """The line lume-run sends the power service when a match begins or ends (lume_core::power)."""
+    return "match on" if on else "match off"
+
+
+def power_send_cmd(on: bool) -> str:
+    """Shell command: the match line to the power FIFO without blocking, like `lume-power`'s own
+    pw_send (opened read-write, so it never waits for a reader); exit 3 without the service."""
+    return (f"[ -p {POWER_FIFO} ] || exit 3 ; exec 4<>{POWER_FIFO} ; "
+            f"printf '{power_line(on)}\\n' >&4 ; exec 4>&-")
+
+
+def performance_source(lines: list[str]) -> str | None:
+    """The source of the performance mode of the last power profile event (`... (performance
+    match on)`, `(performance game on)`, `(performance global off)`), None without one."""
+    found = None
+    for s in lines:
+        m = re.search(r"\(performance ([^)]*)\)", s)
+        if m and "profile:" in s:
+            found = m.group(1)
+    return found
+
+
+def match_power_ok(state: str, events: list[str]) -> tuple[bool, str]:
+    """The performance mode of a match is in effect: power.state of a game with `match on`, and
+    the last profile event of the game with the mode on (the match's, or the person's own `on`
+    for the game, its system or all, which the match keeps). The reason, either way."""
+    lines = state.splitlines()
+    if "match on" not in lines:
+        return False, "power.state has no `match on` (the service did not take it)"
+    if "scenario game" not in lines:
+        return False, "power.state is not in a game"
+    src = performance_source(events)
+    if src is None:
+        return False, "no power profile event of the game"
+    if not src.endswith(" on"):
+        return False, f"performance {src} (manual mode or profiles off?)"
+    return True, f"performance {src}"
 
 
 @dataclass
@@ -260,6 +363,7 @@ class Console:
         self.options: list[tuple[str, str | None]] = []
         self.log_mark = 0
         self.events_mark = 0
+        self.last_error = ""      # the failure of the last `lume dev run` (no game name in it)
 
     def sh(self, cmd: str) -> str:
         from lume_tool.dev import run_capture
@@ -340,11 +444,11 @@ class Console:
 
         return ssh_argv(self.host, cmd)
 
-    def open(self) -> bool:
+    def open(self, timeout: float = OPEN_TIMEOUT) -> bool:
+        """Open the game from the launcher (`lume dev run`, open_game): passes when lume-run tells
+        the game of this system started within `timeout` s; `last_error` says why not."""
         toml = Path("cache/tmp") / f"link-open-{self.name.lower()}.toml"
-        toml.write_text(f'description = "Open one game (by position)."\nconsoles = ["{self.name.lower()}"]\n\n'
-                        '[[step]]\nname = "home"\ntype = "home"\n\n[[step]]\nname = "open"\n'
-                        f'type = "open_game"\nsystem = "{self.system}"\nposition = {self.pos}\n')
+        toml.write_text(open_script(self.name.lower(), self.system, self.pos, timeout))
         return self._run(toml)
 
     def close(self) -> bool:
@@ -354,8 +458,10 @@ class Console:
         return self._run(toml)
 
     def _run(self, toml: Path) -> bool:
-        return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "run", "--console",
-                               self.name.lower(), str(toml)], capture_output=True).returncode == 0
+        r = subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "run", "--console",
+                            self.name.lower(), str(toml)], capture_output=True, text=True)
+        self.last_error = "" if r.returncode == 0 else step_failure(r.stdout + r.stderr)
+        return r.returncode == 0
 
     def running(self) -> bool:
         return bool(self.sh("pidof retroarch || true").strip())
@@ -369,19 +475,23 @@ class Console:
                        "| tail -n 4 || true").splitlines()
 
     def mark_log(self) -> None:
-        """Where the frontend log is now, so the lockstep lines of an older game are not read."""
-        out = self.sh("wc -l < /var/log/frontend.log 2>/dev/null || true").strip()
+        """Where the frontend log is now, so the lines of an older game are not read."""
+        out = self.sh(f"wc -l < {FRONTEND_LOG} 2>/dev/null || true").strip()
         self.log_mark = int(out) if out.isdigit() else 0
+
+    def log_since_mark(self, grep: str) -> list[str]:
+        """The frontend log lines since mark_log that `grep` keeps (all of it when it turned over)."""
+        out = self.sh(f"wc -l < {FRONTEND_LOG} 2>/dev/null || true").strip()
+        start = self.log_mark + 1 if out.isdigit() and int(out) >= self.log_mark else 1
+        return self.sh(f"tail -n +{start} {FRONTEND_LOG} | {grep} || true").splitlines()
 
     def lockstep_log(self) -> list[str]:
         """Every lockstep line of this match (`[parallel-n64] link: ...`)."""
-        out = self.sh("wc -l < /var/log/frontend.log 2>/dev/null || true").strip()
-        start = self.log_mark + 1 if out.isdigit() and int(out) >= self.log_mark else 1
-        return self.sh(f"tail -n +{start} /var/log/frontend.log | grep -F '{LOCKSTEP_TAG.strip()}' || true"
-                       ).splitlines()
+        return self.log_since_mark(f"grep -F '{LOCKSTEP_TAG.strip()}'")
 
     def netplay_log(self) -> list[str]:
-        return self.sh("tail -n 400 /var/log/frontend.log | grep '\\[Netplay\\]' | tail -n 12 || true").splitlines()
+        """Every netplay line of this match: a desync of the system before is not this one's."""
+        return self.log_since_mark("grep '\\[Netplay\\]'")
 
     def speed_values(self) -> tuple[float | None, float | None]:
         """The last `fps` and `fps_nominal` of the metrics (the file is away while it goes to the card)."""
@@ -403,15 +513,30 @@ class Console:
         start = self.events_mark + 1 if out.isdigit() and int(out) >= self.events_mark else 1
         return self.sh(f"tail -n +{start} {EVENTS} 2>/dev/null || true").splitlines()
 
+    def power_state(self) -> str:
+        return self.sh(f"cat {POWER_STATE} 2>/dev/null || true")
+
     def power_match_on(self) -> bool:
         """The power service is in a match now (the `match on` line of power.state, task 5.7)."""
-        return "match on" in self.sh("cat /run/lume/power.state 2>/dev/null || true")
+        return "match on" in self.power_state().splitlines()
+
+    def match_power(self, on: bool) -> bool:
+        """`match on|off` to the power service, as lume-run sends it for a match of the launcher
+        (5.7); False when it could not be sent (no service)."""
+        from lume_tool.dev import DevError
+
+        try:
+            self.sh(power_send_cmd(on))
+            return True
+        except DevError:
+            return False
+
+    def match_power_ok(self) -> tuple[bool, str]:
+        return match_power_ok(self.power_state(), self.events())
 
     def link_lines(self) -> list[str]:
         """Every core `link:` line of the frontend log since mark_log (round trips, waits)."""
-        out = self.sh("wc -l < /var/log/frontend.log 2>/dev/null || true").strip()
-        start = self.log_mark + 1 if out.isdigit() and int(out) >= self.log_mark else 1
-        return self.sh(f"tail -n +{start} /var/log/frontend.log | grep 'link: ' || true").splitlines()
+        return self.log_since_mark("grep 'link: '")
 
     def in_game(self) -> bool:
         return self.running() or "scenario game" in self.sh("cat /run/lume/power.state 2>/dev/null || true")
@@ -487,28 +612,31 @@ class Outcome:
     match_on: dict[str, bool] = field(default_factory=dict)
     link_lines: dict[str, list[str]] = field(default_factory=dict)
     traffic: list[tuple[int, int]] = field(default_factory=list)
+    # the lower of both consoles' mean fps during the hold, and the nominal fps (match_speed)
+    speed: tuple[float | None, float | None] = (None, None)
 
 
-def replay_seconds(files: dict[str, Path]) -> float:
-    """The length of the longest recording of `files` (console name -> .evrec), in seconds."""
-    from lume_tool import evrec
+def proxy_argv(center: str, port: int) -> list[str]:
+    """The PC proxy of the match, run by this Python (not under `uv run`), so the SIGUSR1 that
+    cuts the match at the end of the hold goes to the proxy itself."""
+    return [sys.executable, "-m", "lume_link_proxy.cli", "--center", center, "--port", str(port)]
 
-    return max((evrec.read(f).end_ms / 1000 for f in files.values()), default=0.0)
 
-
-def cut_after(hold: float, replay_delay: float, replay_secs: float) -> float:
-    """The --cut-after of the proxy for a cut planned after the hold: the replays and the hold
-    from the member's connection on, with CUT_MARGIN to spare."""
-    return replay_delay + replay_secs + hold + CUT_MARGIN
+def cut_now(proxy: subprocess.Popen) -> None:
+    """The proxy cuts every connection of the match now (a reset, the bytes of each told)."""
+    proxy.send_signal(signal.SIGUSR1)
 
 
 def run_match(args: argparse.Namespace) -> Outcome:
     """One match with the options of `main`; the suite (link_suite.py) adds, all optional:
     `home` (close any game and go to the launcher home first), `replay` (console name in lower
     case -> .evrec played `replay_delay` s after its game opens, to reach the link menu),
-    `min_speed` (share of the nominal fps both keep during the hold), `match_on` (the performance
-    mode of a match seen on both) and `cut_by_proxy` (the proxy cuts by itself, so the traffic
-    of the cut connections is known)."""
+    `min_speed` (share of the nominal fps the match keeps during the hold: `match_speed`),
+    `match_on` (`match on` sent to the power service of both once both games run, `match off`
+    at the end whatever happens, and the mode seen in effect), `open_timeout` (seconds the open
+    step waits for the game, default the dev tool's 60) and `cut_by_proxy` (the proxy cuts the
+    connections when the hold ends, so their traffic is known, and each game alone must keep its
+    speed)."""
     import threading
 
     from lume_tool.dev import cmd_shot
@@ -521,6 +649,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
     min_speed = getattr(args, "min_speed", None)
     want_match_on = bool(getattr(args, "match_on", False))
     by_proxy = bool(args.cut and getattr(args, "cut_by_proxy", False))
+    open_timeout = float(getattr(args, "open_timeout", None) or OPEN_TIMEOUT)
 
     plan = make_plan(args.center, lume.consoles(), [PORT])
     if len(plan.members) != 1:
@@ -541,13 +670,12 @@ def run_match(args: argparse.Namespace) -> Outcome:
     cable = by_core_options(mode)
     lockstep = by_lockstep(core)
     port = match_port(mode)
-    proxy_cmd = ["uv", "run", "lume", "link-proxy", "--center", center.host, "--port", str(port)]
-    if by_proxy:
-        proxy_cmd += ["--cut-after", f"{cut_after(args.hold, replay_delay, replay_seconds(replay)):.0f}"]
-    proxy = subprocess.Popen(proxy_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    proxy = subprocess.Popen(proxy_argv(center.host, port), stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True)
     prepared = []
     players: list[threading.Thread] = []
     played: dict[str, bool] = {}
+    powered: list[Console] = []       # the consoles told `match on`: `match off` at the end
 
     def start_replay(c: Console) -> None:
         file = replay.get(c.name.lower())
@@ -564,8 +692,13 @@ def run_match(args: argparse.Namespace) -> Outcome:
     def sample() -> None:
         for c in both:
             result.speeds[c.name].append(c.speed_values())
-            if want_match_on and c.power_match_on():
-                result.match_on[c.name] = True
+
+    def opened(c: Console, what: str) -> None:
+        ok = c.open(open_timeout)
+        check(what, ok, c.last_error, kind="run")
+        if not ok and c.in_game():
+            # the step failed, the game opened anyway: which one is the step's message
+            print(f"  {c.name}: a game is open although the open step failed", flush=True)
     try:
         from lume_tool import catalog
 
@@ -582,11 +715,11 @@ def run_match(args: argparse.Namespace) -> Outcome:
                 c.set_core_options(OPTIONS_FOLDER[core], catalog.core_option_lines(mode, role, server))
             if args.core:
                 print(f"  {c.name}: core under test over {', '.join(c.mount_core(args.core))}")
-        check("the centre opens the game", center.open(), kind="run")
+        opened(center, "the centre opens the game")
         start_replay(center)
         check("the centre listens", wait(lambda: f":{port} " in center.sh(f"netstat -tln | grep ':{port} ' || true"), 20),
               kind="connect")
-        check("the member opens the game", member.open(), kind="run")
+        opened(member, "the member opens the game")
         start_replay(member)
         for t in players:
             t.join()
@@ -594,28 +727,43 @@ def run_match(args: argparse.Namespace) -> Outcome:
             if c.name.lower() in replay:
                 check(f"{c.name}: the buttons to the link menu played", played.get(c.name, False), kind="run")
         check("connected on both", wait(lambda: all(c.linked(port) for c in both), 20), kind="connect")
+        if want_match_on:
+            # both games run: the performance mode of a match, as lume-run sends it (5.7), before
+            # the hold, so the speed is measured under it
+            for c in both:
+                if c.match_power(True):
+                    powered.append(c)
+            for c in both:
+                end = time.monotonic() + 5     # the service switches at once; the event follows
+                ok, why = c.match_power_ok()
+                while not ok and time.monotonic() < end:
+                    time.sleep(1)
+                    ok, why = c.match_power_ok()
+                result.match_on[c.name] = ok
+                check(f"{c.name}: the performance mode of a match (match on)", ok,
+                      why if c in powered else "the power service took no message", kind="match_on")
         began = time.monotonic()
         while time.monotonic() - began < args.hold:
-            time.sleep(min(10, args.hold))
+            time.sleep(min(SAMPLE_EVERY, args.hold))
             sample()
             if not all(c.linked(port) and c.running() for c in both):
                 break
         held = time.monotonic() - began
         check(f"still connected after {held:.0f} s", all(c.linked(port) and c.running() for c in both),
               kind="connect")
+        result.speed = match_speed(result.speeds[center.name], result.speeds[member.name])
         for c in both:
             fps, nominal = mean_speed(result.speeds[c.name])
-            print(f"  {c.name}: {c.speed()}")
-            if min_speed is not None:
-                ok = fps is not None and bool(nominal) and fps >= min_speed * nominal
-                detail = (f"{fps:.1f} of {nominal:.2f} fps, {len(result.speeds[c.name])} samples"
-                          if fps is not None and nominal else "no metrics")
-                check(f"{c.name}: speed at least {min_speed:.0%} of the nominal", ok, detail, kind="speed")
-            if want_match_on:
-                seen = match_on_lines(c.events())
-                result.match_on[c.name] = result.match_on[c.name] or bool(seen)
-                check(f"{c.name}: the performance mode of a match (match on)", result.match_on[c.name],
-                      seen[-1] if seen else "", kind="match_on")
+            note = " (counts the frames netplay shows again)" if repeats_counted(fps, nominal) else ""
+            print(f"  {c.name}: mean {fps if fps is not None else '?'} of "
+                  f"{nominal if nominal is not None else '?'} fps{note}", flush=True)
+        if min_speed is not None:
+            fps, nominal = result.speed
+            ok = fps is not None and bool(nominal) and fps >= min_speed * nominal
+            detail = (f"{fps:.1f} of {nominal:.2f} fps, the lower of both consoles"
+                      if fps is not None and nominal else "no metrics")
+            check(f"the match keeps at least {min_speed:.0%} of the nominal speed", ok, detail, kind="speed")
+        for c in both:
             if cable:
                 log = c.cable_log()
                 print("\n".join("    " + s for s in log))
@@ -659,17 +807,28 @@ def run_match(args: argparse.Namespace) -> Outcome:
             elif args.core:
                 print("\n".join(f"    {c.name} {s}" for c in both for s in c.core_log()))
         if args.cut:
-            if by_proxy:  # the proxy cuts each connection by itself and tells its traffic
-                check("both see the cut", wait(lambda: not any(c.linked(port) for c in both), CUT_MARGIN + 30),
-                      kind="cut")
+            if by_proxy:  # the proxy cuts each connection now and tells its traffic
+                cut_now(proxy)
             else:
                 proxy.terminate()
-                check("both see the cut", wait(lambda: not any(c.linked(port) for c in both), 20), kind="cut")
+            check("both see the cut", wait(lambda: not any(c.linked(port) for c in both), CUT_SEEN),
+                  kind="cut")
             time.sleep(5)
             check("each game goes on alone", all(c.running() for c in both), kind="cut")
+            if by_proxy:
+                # a full metrics window after the cut: each game alone at its own speed, not
+                # unthrottled (RetroArch's netplay catch-up left on, 2026-12-21)
+                time.sleep(2 * SAMPLE_EVERY)
+                for c in both:
+                    fps, nominal = c.speed_values()
+                    check(f"{c.name}: alone at its speed (at most {ALONE_MAX:.0%} of the nominal)",
+                          alone_ok(fps, nominal), f"{fps} of {nominal} fps", kind="cut")
     except KeyboardInterrupt:
         print()
     finally:
+        for c in powered:     # the match is over: as lume-run does when it ends (5.7)
+            if not c.match_power(False):
+                print(f"  {c.name}: match off not sent (no power service)", flush=True)
         for c in prepared:
             if c.running():
                 check(f"{c.name}: the game closes", c.close())

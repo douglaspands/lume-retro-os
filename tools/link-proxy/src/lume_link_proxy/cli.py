@@ -65,3 +65,7 @@ def main(argv: list[str] | None = None) -> int:
                                 description="Relay a match between consoles plugged into this PC")
     add_arguments(p)
     return run(p.parse_args(argv))
+
+
+if __name__ == "__main__":     # python -m lume_link_proxy.cli: signals go to the proxy itself
+    sys.exit(main())

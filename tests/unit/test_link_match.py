@@ -170,6 +170,43 @@ def test_a_desync_a_refused_sync_or_a_count_is_trouble():
     assert link_match.lockstep_trouble(["[Netplay] desync", "[gpsp] link: refused"]) == []
 
 
+def _local_console(monkeypatch, log):
+    """A Console whose shell is this PC's, on a frontend log in `log`."""
+    monkeypatch.setattr(link_match, "FRONTEND_LOG", str(log))
+    c = object.__new__(link_match.Console)
+    c.log_mark = 0
+    c.sh = lambda cmd: subprocess.run(["/bin/sh", "-c", cmd], capture_output=True, text=True).stdout
+    return c
+
+
+def test_the_netplay_lines_of_the_system_before_are_not_this_matchs(tmp_path, monkeypatch):
+    # 2026-12-21: the SNES desync lines were charged to the Master System and Mega Drive
+    log = tmp_path / "frontend.log"
+    log.write_text("[INFO] [Netplay] Connected\n"
+                   "[ERROR] [Netplay] Netplay savestate loading failed: Prepare for desync!\n")
+    c = _local_console(monkeypatch, log)
+    c.mark_log()
+    assert c.log_mark == 2
+    with log.open("a") as f:
+        f.write("[INFO] [Core] Geometry: 256x192\n[INFO] [Netplay] Connected to R36S\n")
+    assert c.netplay_log() == ["[INFO] [Netplay] Connected to R36S"]
+    assert not link_match.trouble(c.netplay_log())
+    # a log that turned over (shorter than the mark) is read whole
+    log.write_text("[INFO] [Netplay] x\n")
+    assert c.netplay_log() == ["[INFO] [Netplay] x"]
+
+
+def test_the_lockstep_and_link_lines_also_start_at_the_mark(tmp_path, monkeypatch):
+    log = tmp_path / "frontend.log"
+    log.write_text(f"{LOCK}desync: old\n[gpSP] link: old\n")
+    c = _local_console(monkeypatch, log)
+    c.mark_log()
+    with log.open("a") as f:
+        f.write(f"{LOCK}session started as player 2\n[gpSP] link: new\n")
+    assert c.lockstep_log() == [f"{LOCK}session started as player 2"]
+    assert c.link_lines() == [f"{LOCK}session started as player 2", "[gpSP] link: new"]
+
+
 def test_trouble_in_the_netplay_log():
     assert link_match.trouble(["[Netplay] Netplay savestate loading failed: Prepare for desync!",
                                "[Netplay] Netplay CRCs mismatch!", "[Netplay] Connected"]) == [

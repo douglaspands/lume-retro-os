@@ -30,6 +30,7 @@ replay = "/elsewhere/gba-ga36.evrec"
 
 [systems.snes]
 cut = false
+open_timeout = 150
 [systems.snes.r36s]
 game = "third"
 [systems.snes.ga36]
@@ -127,9 +128,86 @@ def test_speed_rows_and_their_mean():
     assert link_match.mean_speed([]) == (None, None)
 
 
-def test_match_on_is_read_from_the_events():
-    lines = ["12:00 4 power OK profile: game -> game (gba) (performance match on)", "12:01 4 usb OK x"]
-    assert link_match.match_on_lines(lines) == lines[:1]
+def test_the_match_speed_is_the_lower_of_both_consoles():
+    # 2026-12-21: the netplay member read 75 fps for a 60 fps game (the frames netplay shows
+    # again are counted); the game frames of both advance together
+    center = [(59.0, 60.1), (59.2, 60.1)]
+    member = [(75.0, 60.1), (76.0, 60.1)]
+    assert link_match.match_speed(center, member) == (59.1, 60.1)
+    # a member that cannot keep up reads its real speed: the centre waits for it
+    assert link_match.match_speed([(60.0, 60.0)], [(44.0, 60.0)]) == (44.0, 60.0)
+    assert link_match.match_speed([(60.0, 60.0)], []) == (None, 60.0)
+    assert link_match.repeats_counted(75.0, 60.1) and not link_match.repeats_counted(60.5, 60.1)
+    assert not link_match.repeats_counted(None, 60.1)
+
+
+def test_a_game_alone_after_the_cut_must_not_run_unthrottled():
+    assert link_match.alone_ok(59.5, 60.1) and link_match.alone_ok(64.0, 60.1)
+    assert not link_match.alone_ok(1040.4, 60.1)        # the GA36 after the cut, 2026-12-21
+    assert not link_match.alone_ok(None, 60.1) and not link_match.alone_ok(59.0, None)
+
+
+def test_the_match_line_goes_to_the_power_fifo_without_blocking(tmp_path):
+    import subprocess
+
+    for on, line in ((True, "match on"), (False, "match off")):
+        assert link_match.power_line(on) == line
+        cmd = link_match.power_send_cmd(on)
+        assert f"exec 4<>{link_match.POWER_FIFO}" in cmd and f"printf '{line}\\n' >&4" in cmd
+    # without the service there is no FIFO: exit 3, nothing waits
+    missing = link_match.power_send_cmd(True).replace(link_match.POWER_FIFO, str(tmp_path / "none"))
+    assert subprocess.run(["/bin/sh", "-c", missing], timeout=5).returncode == 3
+    # with a FIFO and no reader the read-write open does not block
+    import os
+
+    fifo = tmp_path / "power"
+    os.mkfifo(fifo)
+    cmd = link_match.power_send_cmd(True).replace(link_match.POWER_FIFO, str(fifo))
+    assert subprocess.run(["/bin/sh", "-c", cmd], timeout=5).returncode == 0
+
+
+STATE_ON = "console ga36\nperformance image off\nscenario game\ncurrent game\nmatch on\n"
+
+
+def test_the_performance_mode_of_a_match_is_seen_in_power_state_and_the_events():
+    began = "12:00 4 power OK profile: game -> game (overclock global off) (performance global off)"
+    on = "12:01 4 power OK profile: game -> game (overclock global off) (performance match on)"
+    assert link_match.performance_source([began, "12:01 4 power OK match: on", on]) == "match on"
+    assert link_match.match_power_ok(STATE_ON, [began, on]) == (True, "performance match on")
+    # the person's own mode for the game stays: the match changes nothing and it is still on
+    own = "12:00 4 power OK profile: game -> game (overclock game on) (performance game on)"
+    assert link_match.match_power_ok(STATE_ON, [own]) == (True, "performance game on")
+    ok, why = link_match.match_power_ok(STATE_ON, [began])
+    assert not ok and "global off" in why
+    ok, why = link_match.match_power_ok(STATE_ON.replace("match on\n", ""), [began, on])
+    assert not ok and "no `match on`" in why
+    ok, why = link_match.match_power_ok(STATE_ON.replace("scenario game", "scenario menu"), [on])
+    assert not ok and "not in a game" in why
+    assert not link_match.match_power_ok(STATE_ON, [])[0]
+    # a `performance_game` header line of power.state is not the `match on` line
+    assert not link_match.match_power_ok("performance_game card x on\nscenario game\n", [on])[0]
+
+
+def test_the_open_step_waits_the_time_given_and_its_failure_is_kept():
+    text = link_match.open_script("r36s", "psx", 7, 150)
+    assert 'type = "open_game"' in text and 'system = "psx"' in text and "position = 7" in text
+    assert "timeout = 150\n" in text
+    assert "timeout = 60\n" in link_match.open_script("r36s", "nes", 1)
+    from lume_tool import scripts
+
+    assert scripts.loads(text).steps[-1].timeout == 150     # the dev tool reads the script
+    out = ("passo 1 home: ok\n"
+           "passo 2 open: FALHOU (timeout after 60s waiting for an event (category game, pattern x))\n")
+    assert link_match.step_failure(out).startswith("passo 2 open: FALHOU (timeout after 60s")
+    assert link_match.step_failure("error: the console r36s is not in the script\n").startswith("error")
+    assert link_match.step_failure("") == "no output"
+
+
+def test_the_proxy_runs_in_this_python_so_the_cut_signal_reaches_it():
+    argv = link_match.proxy_argv("10.55.237.17", 55435)
+    assert argv[:3] == [sys.executable, "-m", "lume_link_proxy.cli"]
+    assert argv[3:] == ["--center", "10.55.237.17", "--port", "55435"]
+    assert "--cut-after" not in argv
 
 
 def _outcome(**kinds):
@@ -138,7 +216,8 @@ def _outcome(**kinds):
         check(kind, ok, kind=kind)
     return link_match.Outcome(check, roles={"R36S": "center", "GA36": "member"},
                               speeds={"R36S": [(59.7, 59.73)], "GA36": [(59.0, 59.73), (59.2, 59.73)]},
-                              link_lines={"R36S": ["link: answer avg 2.0 ms, max 3.0 ms"]})
+                              link_lines={"R36S": ["link: answer avg 2.0 ms, max 3.0 ms"]},
+                              speed=(59.1, 59.73))
 
 
 def test_check_kinds_aggregate_every_check_of_a_kind():
@@ -156,7 +235,14 @@ def test_a_row_passes_with_every_kind_passed_and_shows_fps_and_round_trip():
     assert row.ok
     assert row.kinds["desync"] == "-"
     assert row.fps == {"center": "59.7/59.73", "member": "59.1/59.73"}
+    assert row.speed == "59.1/59.73"
     assert row.rtt == {"center": "2.0 ms (max 3.0)", "member": "-"}
+
+
+def test_a_figure_above_the_nominal_is_marked_in_the_row():
+    out = _outcome(run=True)
+    out.speeds["GA36"] = [(75.0, 59.73)]
+    assert link_suite.row_of("nes", out, ()).fps["member"] == "75.0/59.73+"
 
 
 def test_a_failed_kind_fails_the_row_unless_it_is_skipped():
@@ -184,11 +270,12 @@ def test_the_report_table_and_the_exit_code():
     text = link_suite.render(rows, "r36s")
     lines = text.splitlines()
     assert lines[0].split()[:9] == ["system", *link_suite.KINDS, "result"]
-    assert "fps r36s" in lines[0] and "rtt ga36" in lines[0]
-    assert "gba" in lines[2] and "pass" in lines[2]
+    assert "fps match" in lines[0] and "fps r36s" in lines[0] and "rtt ga36" in lines[0]
+    assert "gba" in lines[2] and "pass" in lines[2] and "59.1/59.73" in lines[2]
     assert "FAIL" in lines[3] and "a console is not at home" in lines[3]
     assert "not run" in lines[4]
-    assert lines[-1] == "1 of 2 systems passed, 1 not in the config"
+    assert lines[-2] == "1 of 2 systems passed, 1 not in the config"
+    assert lines[-1].startswith("fps match: the lower of both consoles")
     assert link_suite.exit_code(rows) == 1
     assert link_suite.exit_code([rows[0], rows[2]]) == 0
 
@@ -199,18 +286,19 @@ def test_the_match_options_of_a_system():
     assert (args.game, args.member_game, args.center, args.system) == ("first", "second", "r36s", "gba")
     assert args.home and args.match_on and args.cut_by_proxy and args.cut
     assert args.replay == suite.plans["gba"].replay and args.min_speed == 0.95
+    assert args.open_timeout == 60
     assert link_suite.match_args(suite, suite.plans["snes"], "fbneo").use_core == "fbneo"
+    assert link_suite.match_args(suite, suite.plans["snes"], None).open_timeout == 150
     ga = link_suite.parse_config(GOOD.replace('center = "r36s"', 'center = "ga36"'), BASE)
     assert link_suite.match_args(ga, ga.plans["gba"], None).game == "second"
 
 
-def test_the_cut_of_the_proxy_comes_after_the_buttons_and_the_hold(tmp_path):
-    rec = tmp_path / "r.evrec"
-    rec.write_text("# lume-evrec 1 r36s\n0 1 304 1\n100 1 304 0\n# end 12000\n")
-    secs = link_match.replay_seconds({"r36s": rec})
-    assert secs == 12.0
-    assert link_match.cut_after(60, 3, secs) == 60 + 3 + 12 + link_match.CUT_MARGIN
-    assert link_match.replay_seconds({}) == 0
+def test_the_open_timeout_of_a_config():
+    suite = link_suite.parse_config(GOOD, BASE)
+    assert suite.plans["gba"].open_timeout == 60
+    with pytest.raises(link_suite.ConfigError, match="open_timeout must be at least"):
+        link_suite.parse_config("open_timeout = 0\n[systems.nes.r36s]\ngame='a'\n"
+                                "[systems.nes.ga36]\ngame='b'\n", BASE)
 
 
 def test_the_recording_name():
