@@ -62,7 +62,8 @@ pub struct LinkMode {
     /// `input` (RetroArch's netplay sends the buttons), `netpacket` (the core's own packets)
     /// or `core_options` (the core's own link, set by its options)
     pub how: String,
-    /// what must be equal on every console: `core_version`, `game`
+    /// what must be equal on every console: `core_version`, `game`, `arch` (the CPU
+    /// architecture, for a core whose state or timing differs between armv7 and aarch64)
     pub same: Vec<String>,
     /// the systems of the core the mode serves; empty = all of them
     #[serde(default)]
@@ -95,6 +96,12 @@ impl LinkRole {
 impl LinkMode {
     pub fn serves(&self, system: &str) -> bool {
         self.systems.is_empty() || self.systems.iter().any(|s| s == system)
+    }
+
+    /// Only consoles of the same CPU architecture play together (`arch` in `same`): RetroArch
+    /// refuses the core between armv7 and aarch64, or the two would drift apart.
+    pub fn same_arch(&self) -> bool {
+        self.same.iter().any(|s| s == "arch")
     }
 
     /// The mode as an offer carries it (link.rs).
@@ -497,28 +504,45 @@ mod tests {
     #[test]
     fn two_pad_systems_link_by_input_sync() {
         let cat = image_catalog();
-        for (system, core) in [
-            ("nes", "fceumm"),
-            ("nes", "nestopia"),
-            ("snes", "snes9x2005_plus_lume"),
-            ("mastersystem", "genesis_plus_gx_lume"),
-            ("megadrive", "genesis_plus_gx_lume"),
-            ("megadrive", "picodrive"),
+        // (system, core, same CPU architecture only, minimum input latency in frames)
+        for (system, core, same_arch, min) in [
+            ("nes", "fceumm", false, "1"),
+            ("nes", "nestopia", false, "1"),
+            ("snes", "snes9x2005_plus_lume", false, "1"),
+            ("mastersystem", "genesis_plus_gx_lume", true, "1"),
+            ("megadrive", "genesis_plus_gx_lume", true, "1"),
+            ("sg1000", "genesis_plus_gx_lume", true, "1"),
+            ("segacd", "genesis_plus_gx_lume", true, "1"),
+            ("megadrive", "picodrive", false, "1"),
+            ("sega32x", "picodrive_lume", true, "1"),
+            ("pcengine", "mednafen_pce_fast", false, "1"),
+            ("pcenginecd", "mednafen_pce_fast", false, "1"),
+            ("atari2600", "stella_lume", false, "1"),
+            ("psx", "pcsx_rearmed_lume", false, "2"),
+            ("arcade", "fbneo", false, "2"),
+            ("cps3", "fbneo", false, "2"),
+            ("neogeo", "fbneo_pgo_lume", false, "2"),
         ] {
             let modes = cat.link_modes(system, core);
             assert_eq!(modes.len(), 1, "{system} {core}");
             let m = modes[0];
-            assert_eq!((m.how.as_str(), m.same.as_slice()), ("input", ["core_version".to_string(), "game".into()].as_slice()));
+            assert_eq!(m.how, "input");
+            assert_eq!(m.same[..2], ["core_version".to_string(), "game".into()], "{system} {core}");
+            assert_eq!(m.same_arch(), same_arch, "{system} {core}");
             assert_eq!(m.offer(), crate::link::Mode { id: "pads".into(), max: 2 });
             let cfg = m.retroarch_cfg();
             assert!(cfg.contains("run_ahead_enabled = \"false\"\n"), "{cfg}");
             assert!(cfg.contains("netplay_input_latency_frames_range = \"2\"\n"), "{cfg}");
+            assert!(cfg.contains(&format!("netplay_input_latency_frames_min = \"{min}\"\n")), "{cfg}");
         }
         // same core, a system without a second pad; GBA is still the netpacket of gpsp (7.3);
-        // a core only the card names
+        // a core only the card names; the arcade default refused by RetroArch's netplay
         assert!(cat.link_modes("gamegear", "genesis_plus_gx_lume").is_empty());
         assert!(cat.link_modes("gba", "gpsp_lume").is_empty());
         assert!(cat.link_modes("snes", "snes9x").is_empty());
+        assert!(cat.link_modes("arcade", "fbalpha2012").is_empty());
+        assert!(cat.link_modes("arcade", "mame2003_plus").is_empty());
+        assert!(cat.link_modes("doom", "prboom_lto_lume").is_empty());
     }
 
     #[test]

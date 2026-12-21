@@ -81,7 +81,7 @@ def test_systems_match_design_table():
     assert (cps3["name"], cps3["abbr"], cps3["extensions"]) == ("CPS-3", "CPS3", ["zip"])
     assert cps3["core"] == "fbneo" and cps3["alt_cores"] == ["fbneo_pgo_lume"]
     assert cps3["core_by_arch"] == {}
-    assert CAT["cores"]["fbneo_pgo_lume"] == {
+    assert {k: v for k, v in CAT["cores"]["fbneo_pgo_lume"].items() if k != "link"} == {
         "package": "libretro-fbneo-pgo-lume", "file": "fbneo_pgo_lume_libretro.so"}
     assert cps3["romset"].startswith("FBNeo")
     # TurboGrafx-16 and -CD (D8): mednafen_pce_fast on every console, extensions from the core
@@ -112,7 +112,7 @@ def test_systems_match_design_table():
     assert a26["extensions"] == ["a26", "bin", "zip"]
     assert a26["core"] == "stella_lume" and a26["alt_cores"] == ["stella"]
     assert a26["bios"] == [] and a26["romset"] is None and a26["core_by_arch"] == {}
-    assert CAT["cores"]["stella_lume"] == {
+    assert {k: v for k, v in CAT["cores"]["stella_lume"].items() if k != "link"} == {
         "package": "libretro-stella-lume", "file": "stella_lume_libretro.so"}
     assert CAT["cores"]["stella"] == {"package": "libretro-stella", "file": "stella_libretro.so"}
     # Doom (doom-core D5, 4.8): one core only, the PrBoom LTO build that won the A/B on the
@@ -419,24 +419,75 @@ def test_validator_romset_must_be_null_or_text():
     assert any(e.startswith("gb:") for e in errs)
 
 
-# lume-link D5: two-pad systems link by RetroArch's input sync netplay
-PADS = {"nes", "snes", "mastersystem", "megadrive"}
+# lume-link D5: two-pad systems link by RetroArch's input sync netplay (docs/LUME-LINK.md,
+# "Multijogador por netplay"): system -> the cores with the `pads` mode
+ARCADE_BOARDS = ("arcade", "cps1", "cps2", "cps3", "neogeo")
+PADS = {
+    "nes": {"fceumm", "nestopia"},
+    "snes": {"snes9x2005_plus_lume"},
+    "mastersystem": {"genesis_plus_gx_lume", "picodrive"},
+    "megadrive": {"genesis_plus_gx_lume", "picodrive"},
+    "sg1000": {"genesis_plus_gx_lume"},
+    "segacd": {"genesis_plus_gx_lume"},
+    "sega32x": {"picodrive_lume"},
+    "pcengine": {"mednafen_pce_fast"},
+    "pcenginecd": {"mednafen_pce_fast"},
+    "atari2600": {"stella_lume"},
+    "psx": {"pcsx_rearmed_lume"},
+    # FB Alpha 2012 ("serialized") and MAME 2003-Plus ("basic") are below the "deterministic" of
+    # RetroArch's netplay: the boards link on FinalBurn Neo
+    **{board: {"fbneo", "fbneo_pgo_lume"} for board in ARCADE_BOARDS},
+}
+# state platform-dependent (Genesis Plus GX) or another 68000/Z80 core per architecture (PicoDrive)
+SAME_ARCH = {"genesis_plus_gx_lume", "picodrive_lume"}
+# heavy on the GA36: a replayed frame costs more, so the latency starts at 2 frames
+HEAVY = {"pcsx_rearmed_lume", "fbneo", "fbneo_pgo_lume"}
 
 
-def test_two_pad_systems_have_the_input_mode_on_every_core():
+def test_two_pad_systems_have_the_input_mode_on_their_cores():
     for s in CAT["systems"]:
-        for e in catalog.emulators(s, "armv7"):
-            modes = catalog.link_modes(CAT, s["id"], e["core"]) if "core" in e else []
-            if s["id"] in PADS:
-                assert [m["id"] for m in modes] == ["pads"], (s["id"], e["core"])
-                m = modes[0]
-                assert (m["max"], m["how"], m["same"]) == (2, "input", ["core_version", "game"])
-            elif s["id"] not in ("gba", "gb", "gbc"):
-                # gba (gpsp, netpacket) is task 7.3; gb and gbc have the cable (8.1)
-                assert modes == [], (s["id"], e["core"])
+        for arch in ("armv7", "aarch64"):
+            for e in catalog.emulators(s, arch):
+                modes = catalog.link_modes(CAT, s["id"], e["core"]) if "core" in e else []
+                if e.get("core") in PADS.get(s["id"], ()):
+                    assert [m["id"] for m in modes] == ["pads"], (s["id"], e["core"])
+                    m = modes[0]
+                    same = ["core_version", "game"] + (["arch"] if e["core"] in SAME_ARCH else [])
+                    assert (m["max"], m["how"], m["same"]) == (2, "input", same), (s["id"], e["core"])
+                elif s["id"] not in ("gba", "gb", "gbc"):
+                    # gba (gpsp, netpacket) is task 7.3; gb and gbc have the cable (8.1)
+                    assert modes == [], (s["id"], e["core"])
     # the core of the Master System also runs the Game Gear, which has no second pad
     assert catalog.link_modes(CAT, "gamegear", "genesis_plus_gx_lume") == []
     assert catalog.link_modes(CAT, "gba", "gpsp_lume") == []
+    # Doom: one player per console in the core, its multiplayer is Doom's own network game
+    assert catalog.link_modes(CAT, "doom", "prboom_lto_lume") == []
+
+
+def test_every_two_pad_system_links_on_its_default_core_but_the_fb_alpha_boards():
+    for s in CAT["systems"]:
+        if s["id"] not in PADS:
+            continue
+        for arch in ("armv7", "aarch64"):
+            core = catalog.default_core(s, arch)
+            modes = catalog.link_modes(CAT, s["id"], core)
+            if core == "fbalpha2012":
+                # the boards link on an alternative core, FinalBurn Neo
+                assert modes == [] and set(s["alt_cores"]) & PADS[s["id"]], s["id"]
+            else:
+                assert [m["id"] for m in modes] == ["pads"], (s["id"], arch, core)
+
+
+def test_heavy_cores_start_with_more_input_latency():
+    for core, c in CAT["cores"].items():
+        for m in c.get("link", []):
+            if m["how"] != "input":
+                continue
+            lines = catalog.retroarch_lines(m)
+            low = "2" if core in HEAVY else "1"
+            assert f'netplay_input_latency_frames_min = "{low}"' in lines, core
+            assert 'netplay_input_latency_frames_range = "2"' in lines, core
+            assert 'run_ahead_enabled = "false"' in lines, core
 
 
 def test_input_mode_settings_for_a_weak_console():
@@ -453,6 +504,8 @@ def test_input_mode_settings_for_a_weak_console():
 def test_validator_checks_the_link_modes():
     assert catalog.link_errors("c", [{"id": "pads", "max": 2, "how": "input",
                                       "same": ["core_version", "game"]}], {"nes"}) == []
+    assert catalog.link_errors("c", [{"id": "pads", "max": 2, "how": "input",
+                                      "same": ["core_version", "game", "arch"]}], {"nes"}) == []
     cases = [
         ([], "non-empty list"),
         ([{"id": "pads", "max": 2, "how": "input"}], "fields must be"),

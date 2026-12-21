@@ -39,7 +39,9 @@ OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect"}
 _ASPECT = re.compile(r"^([0-9]{1,3}):([0-9]{1,3})$")
 # Link modes of a core (lume-link D5): `link` in a core entry, a list of modes
 LINK_HOWS = {"input", "netpacket", "core_options"}
-LINK_SAME = {"core_version", "game"}
+# what must be equal on every console: the core version (always), the game (input sync) and the
+# CPU architecture (a core whose state or timing differs between armv7 and aarch64)
+LINK_SAME = {"core_version", "game", "arch"}
 LINK_FIELDS = {"id", "max", "how", "same"}
 LINK_OPTIONAL = {"systems", "retroarch", "core_options"}
 _LINK_ID = re.compile(r"^[A-Za-z0-9._+-]{1,64}$")  # lume-core link.rs is_id

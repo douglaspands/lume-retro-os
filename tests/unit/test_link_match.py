@@ -101,6 +101,36 @@ def test_the_link_options_replace_the_same_keys():
     assert link_match.options_text("", ['a = "1"']) == 'a = "1"\n'
 
 
+def test_the_other_two_pad_systems_add_their_settings():
+    for system in ("sg1000", "segacd", "sega32x", "pcengine", "pcenginecd", "atari2600", "psx"):
+        for arch in ("armv7", "aarch64"):
+            keys = link_match.mode_keys(system, arch)
+            assert 'run_ahead_enabled = "false"' in keys, (system, arch)
+            assert not any("'" in k or "%" in k or "\\" in k for k in keys)
+    assert 'netplay_input_latency_frames_min = "2"' in link_match.mode_keys("psx", "armv7")
+
+
+def test_the_arcade_boards_play_on_finalburn_neo():
+    for board in ("arcade", "cps1", "cps2", "neogeo"):
+        # the default FB Alpha 2012 has no mode: RetroArch refuses its netplay
+        assert link_match.mode_keys(board, "armv7") == link_match.EXTRA_KEYS
+        keys = link_match.mode_keys(board, "aarch64", "fbneo")
+        assert 'netplay_input_latency_frames_min = "2"' in keys
+    assert link_match.match_core("cps3", "armv7") == "fbneo"
+    with pytest.raises(SystemExit, match="not a core of"):
+        link_match.match_core("nes", "armv7", "fbneo")
+
+
+def test_another_core_goes_over_the_default_one_in_ram():
+    cmds = link_match.swap_core_cmds("fbalpha2012", "fbneo")
+    assert cmds[0] == ("mount --bind /usr/lib/libretro/fbneo_libretro.so "
+                       "/usr/lib/libretro/fbalpha2012_libretro.so")
+    # RetroArch reads the netplay support from the .info of the file it opened
+    assert cmds[1].endswith("mount --bind /usr/share/lume/libretro-info/fbneo_libretro.info "
+                            "/usr/share/lume/libretro-info/fbalpha2012_libretro.info")
+    assert link_match.swap_core_cmds("fbneo", "fbneo") == []
+
+
 def test_trouble_in_the_netplay_log():
     assert link_match.trouble(["[Netplay] Netplay savestate loading failed: Prepare for desync!",
                                "[Netplay] Netplay CRCs mismatch!", "[Netplay] Connected"]) == [
