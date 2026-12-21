@@ -131,25 +131,30 @@ O `gpsp` do Lume (`gpsp_lume`) emula o cabo link comum do GBA, o modo multijogad
 
 **Papéis:** quem hospeda a partida é o GBA 1 (pai); quem conecta é o 2, 3 ou 4 (filho), pelo número de cliente do RetroArch.
 
-**Protocolo (`LNK1`, palavras de 32 bits em ordem de rede):**
+**Como funciona: o filho segue o relógio do pai.** Cada console roda um GBA. O filho nunca passa do relógio do pai (ciclos emulados), e assim cada transferência acontece no mesmo instante emulado nos dois, como no hardware:
 
-| Mensagem | De, para | Conteúdo |
+| Mensagem (`LNK2`, palavras de 32 bits) | De, para | Conteúdo |
 |---|---|---|
-| `XFER` | pai, todos | sequência; a palavra do pai e as dos filhos que ele usou |
-| `REPLY` | filho, pai | sequência; a palavra do filho |
+| `TIME` | pai, todos | o relógio do pai, a cada 4096 ciclos enquanto o cabo está no modo multijogador |
+| `XFER` | pai, todos | sequência, o relógio do início, a duração e a palavra do pai |
+| `REPLY` | filho, pai | sequência e a palavra do filho naquele instante |
+| `DONE` | pai, todos | sequência e as quatro palavras |
 
-**Por que o pai não espera:** um jogo de corrida faz cerca de 9 transferências por quadro nos menus (1 por quadro na corrida). Esperar a resposta a cada uma custava ~8 ms (a rede mais o tempo em que o outro console está parado esperando o vsync); o pai caía para ~14 quadros/s e o jogo nunca via o outro console. Usar sempre a resposta mais nova do filho também falhou: o atraso variava de transferência para transferência, e o pai via o filho fora de lugar.
+O filho responde ao chegar no relógio do início, ou na hora se o jogo dele já escreveu a palavra desde a transferência anterior (os jogos escrevem uma vez por transferência). O pai espera as respostas (até 50 ms) e completa depois da duração; o filho completa no mesmo ciclo, com as mesmas palavras. Um filho que não responde não é esperado: a vaga dele vale `FFFF`.
 
-**O que funciona:** o pai completa cada transferência na hora. O filho completa a dele em cada `XFER`, com a palavra do pai daquela mesma transferência e a sua, no máximo uma por tempo de palavra (para o tratador de interrupção do jogo carregar a próxima), e responde. O pai põe na vaga de cada filho a resposta dele à transferência de um período antes, sendo o período o número de transferências do quadro anterior. Como os jogos repetem a mesma troca a cada quadro, cada palavra chega no seu lugar, um quadro depois. Sem resposta a tempo, vale a mais nova do filho.
+**Por que assim:** dois desenhos anteriores falharam. Com o pai sem esperar e as respostas alinhadas a um quadro antes, o jogo de corrida ligava, mas jogos que trocam blocos de dados (16 palavras por quadro, cada uma dependendo da anterior) davam "erro de comunicação". Com o pai esperando, mas o filho livre no próprio ritmo, o filho chegava a ~34.000 ciclos fora do lugar quando o intervalo entre transferências mudava, e o handshake de um jogo de aventura de quatro nunca fechava. Seguindo o relógio, os dois casos fecham.
 
-**Medido em 2026-12-20** (R36S pai, GA36 filho, pelo proxy do PC; jogo de corrida de 2 jogadores, build de teste com o patch):
+**O custo:** cada transferência espera uma ida e volta pela rede. Num trecho com 16 por quadro (~960 por segundo), pelo proxy do PC (~3,5 ms por ida e volta), o jogo cai para ~14 quadros/s; com 1 por quadro, nada muda. O cabo direto entre os consoles deve ter uma ida e volta menor, e o log mostra quanto (abaixo).
 
-| | Valor |
+**Medido em 2026-12-20**, no banco de testes do PC (`tools/gba-link-harness`) e, nos consoles, pelo proxy (sem nome de jogo):
+
+| Jogo (2 jogadores) | Resultado |
 |---|---|
-| Transferências por quadro | ~9,1 nos menus (alternando 9 e 10), 1 na corrida |
-| Respostas no lugar certo | ~96% nos menus |
-| Velocidade | cheia nos dois (59,2 e 60 de 59,73 quadros/s) |
-| Resultado | os dois reconhecem o cabo, menus de 2 jogadores, escolha de personagem com a do outro visível, pista escolhida pelo pai e corrida com o kart do outro na tela |
+| corrida | reconhece o cabo, menus, personagens, pista e corrida, nos consoles e no PC |
+| aventura cooperativa (rosa) | reconhece o cabo, troca os dados do arquivo e chega à fase, nos consoles (~14 quadros/s no trecho de 16 transferências por quadro) e no PC |
+| aventura de quatro | reconhece o cabo e chega à escolha da fase, no PC; nos consoles, ainda a provar com o core novo |
+
+**O log da ligação** (no log do frontend, `ROMS/logs/frontend/boot-<n>.log`, linhas `[gpSP] link: ...`): início e fim da sessão, quem entrou e saiu, entrada e saída do modo multijogador, e uma linha por segundo enquanto o cabo está em uso. No pai: transferências, palavras dos filhos a tempo, tempo esperando, **ida e volta média e máxima** (a velocidade da ligação) e esperas esgotadas. No filho: transferências, respostas antecipadas, **escritas tardias** (o jogo mudou a palavra depois de uma resposta antecipada: esse jogo quebra a regra de uma escrita por transferência e precisa de olhar), tempo esperando, esperas esgotadas, ressincronizações e se está seguindo o pai.
 
 A saída B (dois GBAs em cada console) foi medida com o `mgba_splitscreen` no GA36: 54 a 56 de 59,73 quadros/s ainda nos menus, com um núcleo cheio. Ficou de fora.
 
