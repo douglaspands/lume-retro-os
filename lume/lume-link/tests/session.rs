@@ -572,5 +572,10 @@ fn a_pc_on_the_cable_is_not_a_console() {
     let (mut s, _) = l.accept().unwrap();
     s.write_all(b"SSH-2.0-OpenSSH_9.9\r\n").unwrap();
     std::thread::sleep(Duration::from_millis(300));
+    // the state file may come late on a loaded machine
+    let until = std::time::Instant::now() + Duration::from_secs(3);
+    while m.state().is_none() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert_eq!(m.state().unwrap().phase, Phase::Search);
 }
