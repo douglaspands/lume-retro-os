@@ -7,6 +7,17 @@
  * script lines: "<frame> <button> <frames held>" (button: a b start select up
  * down left right l r) or "<frame> shot" (PNG of that frame in outdir).
  * LINKHOST_FAST=1 runs without the 60 Hz pacing.
+ *
+ * Console-like conditions (all optional, in microseconds):
+ * LINKHOST_LAT_US   one-way network delay: a packet is delivered that long
+ *                   after it was sent (both processes share CLOCK_MONOTONIC);
+ * LINKHOST_WORK_US  extra busy time per frame, as a slower CPU would spend;
+ * LINKHOST_PHASE_US the frame pacing starts that much later, so the two
+ *                   processes' frames are out of phase, as two displays are;
+ * LINKHOST_STALL    "<frame>:<us>": one pause of that length after that
+ *                   frame, as a console that hiccups (a slow card write).
+ * At the end the game is unloaded (retro_unload_game, retro_deinit) and the
+ * speed is printed: frames, seconds and frames per second.
  */
 #include <dlfcn.h>
 #include <errno.h>
@@ -91,14 +102,23 @@ static void write_png(const char *path) {
   fclose(f); free(raw); free(z);
 }
 
-/* ---- netpacket over TCP: frames of [u32 len][payload] ---- */
+/* ---- netpacket over TCP: frames of [u32 len][u64 sent us][payload] ---- */
+static long lat_us;
+static uint64_t now_us(void) {
+  struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000;
+}
 static void RETRO_CALLCONV np_send(int flags, const void *buf, size_t len, uint16_t to) {
   (void)flags; (void)to;
   if (sock < 0 || !buf || !len) return;
-  unsigned char h[4]; be32(h, (uint32_t)len);
-  if (write(sock, h, 4) != 4 || write(sock, buf, len) != (ssize_t)len) {
+  unsigned char h[12]; uint64_t t = now_us();
+  be32(h, (uint32_t)len); be32(h + 4, (uint32_t)(t >> 32)); be32(h + 8, (uint32_t)t);
+  if (write(sock, h, 12) != 12 || write(sock, buf, len) != (ssize_t)len) {
     fprintf(stderr, "linkhost: send failed\n"); exit(1);
   }
+}
+static uint32_t rd32(const unsigned char *p) {
+  return ((uint32_t)p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
 }
 static void RETRO_CALLCONV np_poll(void) {
   if (sock < 0) return;
@@ -109,11 +129,14 @@ static void RETRO_CALLCONV np_poll(void) {
     else break;
   }
   size_t off = 0;
-  while (rlen - off >= 4) {
-    uint32_t n = (rbuf[off] << 24) | (rbuf[off + 1] << 16) | (rbuf[off + 2] << 8) | rbuf[off + 3];
-    if (rlen - off - 4 < n) break;
-    np->receive(rbuf + off + 4, n, peer_id);
-    off += 4 + n;
+  uint64_t now = now_us();
+  while (rlen - off >= 12) {
+    uint32_t n = rd32(rbuf + off);
+    uint64_t sent = ((uint64_t)rd32(rbuf + off + 4) << 32) | rd32(rbuf + off + 8);
+    if (rlen - off - 12 < n) break;
+    if (lat_us && now < sent + (uint64_t)lat_us) break;   /* still on the wire */
+    np->receive(rbuf + off + 12, n, peer_id);
+    off += 12 + n;
   }
   memmove(rbuf, rbuf + off, rlen - off);
   rlen -= off;
@@ -231,7 +254,7 @@ int main(int argc, char **argv) {
 #define SYM(n) void *n##_p = dlsym(h, #n); if (!n##_p) { fprintf(stderr, "no " #n "\n"); return 1; }
   SYM(retro_set_environment) SYM(retro_set_video_refresh) SYM(retro_set_audio_sample)
   SYM(retro_set_audio_sample_batch) SYM(retro_set_input_poll) SYM(retro_set_input_state)
-  SYM(retro_init) SYM(retro_load_game) SYM(retro_run)
+  SYM(retro_init) SYM(retro_load_game) SYM(retro_run) SYM(retro_unload_game) SYM(retro_deinit)
   ((void (*)(retro_environment_t))retro_set_environment_p)(env);
   ((void (*)(retro_video_refresh_t))retro_set_video_refresh_p)(video);
   ((void (*)(retro_audio_sample_t))retro_set_audio_sample_p)(audio1);
@@ -252,10 +275,24 @@ int main(int argc, char **argv) {
     fprintf(stderr, "linkhost: the core refused the client\n"); return 1;
   }
 
+  lat_us = getenv("LINKHOST_LAT_US") ? atol(getenv("LINKHOST_LAT_US")) : 0;
+  long work_us = getenv("LINKHOST_WORK_US") ? atol(getenv("LINKHOST_WORK_US")) : 0;
+  long phase_us = getenv("LINKHOST_PHASE_US") ? atol(getenv("LINKHOST_PHASE_US")) : 0;
+  long stall_frame = -1, stall_us = 0;
+  if (getenv("LINKHOST_STALL"))
+    sscanf(getenv("LINKHOST_STALL"), "%ld:%ld", &stall_frame, &stall_us);
+  if (phase_us > 0) usleep(phase_us);
+
   struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0);
+  uint64_t start_us = now_us();
   for (cur_frame = 0; cur_frame < frames; cur_frame++) {
     np_poll();
     ((void (*)(void))retro_run_p)();
+    if (work_us) {
+      uint64_t until = now_us() + work_us;
+      while (now_us() < until) np_poll();   /* busy, as a slower CPU; the network still moves */
+    }
+    if (cur_frame == stall_frame) usleep(stall_us);
     for (int i = 0; i < nev; i++)
       if (evs[i].shot && evs[i].frame == cur_frame) {
         char p[512];
@@ -264,10 +301,17 @@ int main(int argc, char **argv) {
       }
     if (!fast) {
       struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
-      long due_us = (cur_frame + 1) * 16743L;
+      /* As a display with vsync: wait for the next refresh; a late frame
+       * misses it and waits for the one after (no catching up). */
       long el_us = (now.tv_sec - t0.tv_sec) * 1000000L + (now.tv_nsec - t0.tv_nsec) / 1000;
-      if (due_us > el_us) usleep(due_us - el_us);
+      long due_us = (el_us / 16743L + 1) * 16743L;
+      usleep(due_us - el_us);
     }
   }
+  double secs = (now_us() - start_us) / 1e6;
+  fprintf(stderr, "linkhost: %ld frames in %.2f s (%.2f fps)\n", frames, secs, frames / secs);
+  fflush(stderr);
+  ((void (*)(void))retro_unload_game_p)();
+  ((void (*)(void))retro_deinit_p)();
   return 0;
 }
