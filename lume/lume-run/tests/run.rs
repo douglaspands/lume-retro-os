@@ -1516,12 +1516,14 @@ fn the_reserve_menu_of_retroarch_has_no_state_items() {
 
 // ---- lume-link 6.1: a game linked to another console (D6, D8) ----
 
-/// A fake RetroArch frontend: its pid in `game`, its arguments one per line in `args`, then it
-/// waits for `exit`.
+/// A fake RetroArch frontend: its arguments one per line in `args` (written whole, by a rename,
+/// so a reader never sees a partial file), then its pid in `game` (so a test that waits for the
+/// pid finds the arguments already there), then it waits for `exit`.
 fn link_frontend(e: &Env) -> String {
     let d = e.dir.display().to_string();
     let p = e.dir.join("frontend");
-    fs::write(&p, format!("#!/bin/sh\necho $$ > \"{d}/game\"\nprintf '%s\\n' \"$@\" > \"{d}/args\"\n\
+    fs::write(&p, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{d}/args.tmp\"\nmv \"{d}/args.tmp\" \"{d}/args\"\n\
+                           echo $$ > \"{d}/game\"\n\
                            while [ ! -f \"{d}/exit\" ]; do sleep 0.05; done\n")).unwrap();
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
     p.display().to_string()
@@ -1589,13 +1591,7 @@ fn a_match_runs_without_pause_load_state_or_reset_and_ends_for_the_other() {
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     // D6: the settings of the run first (the frontend script reads them), the netplay after
     // the launcher's own pairs, then the game
-    // the fake game writes its pid before its arguments: wait for them under a loaded machine
-    let args_file = e.dir.join("args");
-    let until = std::time::Instant::now() + Duration::from_secs(5);
-    while !args_file.exists() && std::time::Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let args: Vec<String> = fs::read_to_string(&args_file).unwrap().lines().map(String::from).collect();
+    let args = game_args(&e);
     let at = args.iter().position(|a| a == "--connect").expect("netplay arguments");
     assert_eq!(&args[at..], ["--connect", "10.55.8.214", "--port", "55435", "-L", "/usr/lib/libretro/snes9x2005_plus_lume_libretro.so", "/storage/roms/snes/Secret Name.x"]);
     assert!(args[..at].chunks(2).all(|p| p[0] == "--lume-set"), "{args:?}");
@@ -2537,13 +2533,19 @@ fn no_game_launch(fe: &str) -> String {
     )
 }
 
+/// The arguments of the fake frontend (`link_frontend` writes them whole, by a rename).
 fn game_args(e: &Env) -> Vec<String> {
     let args_file = e.dir.join("args");
-    let until = Instant::now() + Duration::from_secs(5);
-    while !args_file.exists() && Instant::now() < until {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(t) = fs::read_to_string(&args_file) {
+            if !t.is_empty() {
+                return t.lines().map(String::from).collect();
+            }
+        }
+        assert!(Instant::now() < until, "no arguments in {}", args_file.display());
         std::thread::sleep(Duration::from_millis(20));
     }
-    fs::read_to_string(&args_file).unwrap().lines().map(String::from).collect()
 }
 
 #[test]
