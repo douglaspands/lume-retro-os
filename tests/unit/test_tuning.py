@@ -163,6 +163,24 @@ def test_baseline_plan_file_is_valid():
     assert defaults - own_plans <= tested, defaults - tested
 
 
+def test_sega_core_plans_are_valid():
+    # picodrive A/B (docs/tuning/picodrive-ab.md): the core comparison runs every Sega 8/16-bit
+    # system of the test set on the catalog default; the sound options plan only picodrive_lume
+    plan = tuning.load_plan(REPO / "tests/device/tuning/sega-cores.toml")
+    assert {c.system for c in plan.cores} == {"megadrive", "mastersystem", "segacd"}
+    from lume_tool import catalog
+    cat = {s["id"]: s for s in catalog.load()["systems"]}
+    for c in plan.cores:
+        assert c.core == catalog.default_core(cat[c.system], "armv7")
+        assert {v.core for v in c.variants} == {"picodrive_lume", "picodrive"}
+    sound = tuning.load_plan(REPO / "tests/device/tuning/picodrive-sound.toml")
+    assert {c.core for c in sound.cores} == {"picodrive_lume"}
+    for c in sound.cores:
+        assert all(v.core is None and v.options for v in c.variants)
+        assert {k for v in c.variants for k, _ in v.options} == {
+            "picodrive_fm_filter", "picodrive_sound_rate", "picodrive_fmchip"}
+
+
 def test_frame_upload_plans_are_valid():
     # lume-gpu 4.14 (D15): the frame upload A/B of 5.10, only through the frontend's bench switch;
     # noafbc (panfrost) only on the R36S, frame-dmabuf (RetroArch 0023) on both consoles

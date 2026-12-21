@@ -1,0 +1,45 @@
+# One core for the Sega 8/16-bit systems (picodrive A/B, docs/tuning/picodrive-ab.md): every
+# Mega Drive game of the test set (var/roms_test/, positions 1..10 in the launcher grid), the
+# Master System game and the Sega CD game in the default core (genesis_plus_gx_lume, the A
+# runs) and in picodrive_lume and the upstream picodrive (B), as A, B, A per game and core.
+# The tool picks per game the core of lowest average clock among those at full speed and
+# without more audio failures than the default: that clock is the answer to "how much CPU
+# does the switch save". Picture and sound are judged apart (protocol in the study).
+# Run: .venv/bin/python tests/device/tuning_ab.py sega-cores --console ga36 [--dry-run]
+#      [--only genesis_plus_gx_lume:picodrive_lume]
+# Results per game: out/tuning/<console>-cores.jsonl (private, out of git). No game names.
+description = "picodrive against genesis_plus_gx_lume on Mega Drive, Master System and Sega CD"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "genesis_plus_gx_lume"
+system = "megadrive"
+positions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+[[core.variant]]
+core = "picodrive_lume"
+
+[[core.variant]]
+core = "picodrive"
+
+[[core]]
+core = "genesis_plus_gx_lume"
+system = "mastersystem"
+position = 1
+
+[[core.variant]]
+core = "picodrive_lume"
+
+[[core.variant]]
+core = "picodrive"
+
+[[core]]
+core = "genesis_plus_gx_lume"
+system = "segacd"
+position = 1
+
+[[core.variant]]
+core = "picodrive_lume"
+
+[[core.variant]]
+core = "picodrive"

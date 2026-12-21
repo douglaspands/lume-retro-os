@@ -118,9 +118,12 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
         body = body.replace("".join(f"\n\t{n}" for n in names) + '\n\t"', '"', 1)
         body = re.sub(r"^[0-9a-f]{128}  (" + "|".join(map(re.escape, names)) + r")\n", "",
                       body, flags=re.M)
-    # (the blank lines before the checksums are the only thing the generator normalises)
-    assert re.sub(r"\n+sha512sums=", "\nsha512sums=", body) == \
-        re.sub(r"\n+sha512sums=", "\nsha512sums=", upstream)
+    # (the blank lines before the checksums are the only thing the generator normalises, and
+    # the space before the closing quote of source= when it adds files there: picodrive)
+    def norm(s):
+        s = re.sub(r"\n+sha512sums=", "\nsha512sums=", s)
+        return re.sub(r'(source="[^"]*?)\s*"', r'\1"', s, count=1, flags=re.S) if names else s
+    assert norm(body) == norm(upstream)
 
 
 @pytest.mark.parametrize("v", cl.VARIANTS, ids=ALL_IDS)
@@ -177,9 +180,11 @@ def test_local_sources_are_copied_unchanged(v):
 def test_lume_patches_go_to_the_lume_builds_only():
     # lume-link: the gpsp link cable and the parallel-n64 input lockstep over netpacket, and the
     # gambatte network link cable, are in every Lume build of their core, never in the upstream
-    # aport (the baseline) nor in a Cyclone build
+    # aport (the baseline) nor in a Cyclone build (and the optional TMSS boot ROM of picodrive,
+    # docs/tuning/picodrive-ab.md)
     folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
-    assert folders == ["libretro-gambatte", "libretro-gpsp", "libretro-parallel-n64"]
+    assert folders == ["libretro-gambatte", "libretro-gpsp", "libretro-parallel-n64",
+                       "libretro-picodrive"]
     for name in folders:
         patches = sorted(p.name for p in (cl.LUME_PATCH_DIR / name).iterdir())
         assert patches and all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in patches)
@@ -198,6 +203,14 @@ def test_lume_patches_go_to_the_lume_builds_only():
     assert n64 and all(cl.lume_patches(v) == ["0001-lume-link-input-lockstep-over-netpacket.patch"]
                        for v in n64)
     assert "libretro-parallel-n64-lume" in {v.package for v in n64}
+
+    pico = [v for v in cl.VARIANTS if v.upstream == "libretro-picodrive"]
+    assert {v.package for v in pico} >= {"libretro-picodrive-lume", "libretro-picodrive-lto-lume"}
+    for v in pico:
+        if cl.lume_patches(v):
+            assert "0001-optional-mega-drive-tmss-boot-rom.patch" in cl.target_path(v).read_text()
+    # the upstream picodrive stays without it
+    assert "tmss" not in cl.upstream_path("libretro-picodrive").read_text().lower()
 
 
 def test_patch_marker_is_checked_in_the_patched_builds():

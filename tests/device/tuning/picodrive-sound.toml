@@ -1,0 +1,27 @@
+# Cost of picodrive's sound quality options on the console (picodrive A/B,
+# docs/tuning/picodrive-ab.md): Mega Drive games 1, 4 and 7 of the test set in picodrive_lume
+# with the default sound (44100 Hz, FM computed at the output rate: the A runs) and with each
+# quality option (B). On the PC the options cost about 1% of picodrive's CPU; the console
+# tells whether the polyphase FIR of the FM filter costs clock there.
+# Before running: picodrive_lume as the per-game core of these three games on the card
+# (launcher, game options, Core), so the start event shows picodrive_lume; undo it after.
+# Run: .venv/bin/python tests/device/tuning_ab.py picodrive-sound --console ga36 [--dry-run]
+description = "picodrive_lume sound options against its defaults, Mega Drive games 1, 4, 7"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "picodrive_lume"
+system = "megadrive"
+positions = [1, 4, 7]
+
+[[core.variant]]
+name = "fm-filter"
+options = { picodrive_fm_filter = "on" }
+
+[[core.variant]]
+name = "native-rate"
+options = { picodrive_sound_rate = "native" }
+
+[[core.variant]]
+name = "native-ym2612"
+options = { picodrive_sound_rate = "native", picodrive_fmchip = "ym2612" }
