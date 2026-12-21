@@ -1328,6 +1328,8 @@ Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `ca
 | Confirmação | folha 576 de largura em x 32; pt e es 213,7 de altura em y 133,2 (a linha de texto em 2 linhas), en 240,7 em y 119,7 (3 linhas); opções de 42,2, "Formatar e instalar" em cima, Cancelar com o foco embaixo |
 | Tarefa (`carregamento.html`) | título em y 160,6 (pt 307,4 de largura, es 342,4), barra 384 × 12 em (128; 218,2), etapa e "2/4" em y 239,8 |
 
+**Na `lume-ui` (20.2, `lume/lume-ui/src/app.rs`, testes `card2_*` em `lume/lume-ui/tests/ui.rs`):** as linhas do painel são as da `lume-ui` (28,3 de passo, não 25,8), por isso o painel mais cheio do protótipo (12 linhas) não cabe com a nota: com o cartão 2 presente e as linhas passando do pé do painel, somem as duas linhas do resultado da otimização (a mesma regra que já valia para a expansão que falhou). A confirmação quebra a pergunta em até 3 linhas de 1,2 em a cada 1,4 (como o protótipo); a regra vale para todas as confirmações da camada do sistema, e a de "Otimizar agora", que antes era cortada numa linha só, também passou a quebrar. O teste confere, com a Roboto, os 3 idiomas sem corte e nada fora do painel nos estados mais cheios.
+
 | Aprovação do usuário | **aprovado em 2026-12-21, antes de as telas existirem:** "Pode aprovar o protótipo das telas" |
 | :--- | :--- |
 

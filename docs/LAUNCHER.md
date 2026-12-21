@@ -493,6 +493,13 @@ Bluetooth aparecem só com um adaptador USB conectado. **Desligar**, **Suspender
 não ficam aqui: moram no [menu do sistema](#menu-do-sistema-pelo-fn). Dentro de um jogo, Fn+B
 abre o menu do RetroArch, preso ao Menu rápido enquanto o Menu completo estiver desligado.
 
+**Cartão:** espaço livre, a última otimização e "Otimizar agora", "Expandir até o fim do cartão"
+quando sobra espaço depois da partição dos jogos e, com um cartão no slot 2, **Instalar no cartão 2**
+(launcher-adjustments 20.2): o cartão 2 é **apagado** e recebe o Lume dos dois consoles, com a
+partição de jogos vazia até o fim; nada dos jogos, saves ou configurações do cartão do sistema vai
+junto. Ao terminar, o cartão 2 já dá boot no slot 1 do GA36 e do R36S. Detalhes em
+["Pedidos de manutenção do cartão"](#pedidos-de-manutenção-do-cartão-interface-congelada).
+
 **Menu completo** (launcher-adjustments 8.2 e 8.4, P-101), em Games, desligado de fábrica: a linha
 tem Desligado / Ligado (◀▶ ou A mudam) e diz o que o estado faz e que vale a partir do próximo jogo.
 Ligar pede a confirmação vertical ("Ligar" em cima, Cancelar embaixo com o foco; só ▲▼ movem,
@@ -1180,6 +1187,7 @@ escreve tudo isto; nenhum outro programa deve montar esses caminhos à mão.
 | `trim` | `fstrim -v /storage`; um pedido com outro em andamento é apagado sem rodar | `status`, e `ROMS/system/card/last-trim` com o boot |
 | `check-next-boot` | cria `ROMS/system/card/check-next-boot` | `status` = `ok` |
 | `plan-expand` | calcula quanto a `ROMS` pode crescer (só lê; a partição crua só abre para o root) | `/run/lume/card/expand-plan`: `all <bytes>`, `part <bytes>`, `none 0` ou `fail <motivo>` |
+| `build-card2` | formata o cartão do slot 2 e instala nele o Lume (20.2, abaixo), em segundo plano; um pedido com outro em andamento é apagado sem rodar | `/run/lume/card/card2-status`: `running`, `ok <bytes da ROMS nova>` ou `fail <código>` |
 
 Um arquivo com outro nome é apagado e registrado como recusado.
 
@@ -1255,7 +1263,53 @@ Confirmado, o launcher grava `expand-next-boot` e reinicia. No boot seguinte o i
 4. verifica de novo. Se algo falhar, devolve os setores e a tabela como estavam, byte a byte.
 
 Um corte de energia no meio deixa o pedido no cartão, e o boot seguinte verifica o volume e termina.
-É a única situação em que o console muda uma partição. Testes: `tests/initramfs/test_expand.sh`.
+É a única situação em que o console muda uma partição do cartão do sistema. Testes:
+`tests/initramfs/test_expand.sh`.
+
+**"Instalar no cartão 2" (change `launcher-adjustments`, 20.2; decisão do usuário de 2026-12-21:
+"quero que formate o cartão e construa o cartão com o lumeos e expanda a partição de rom até o
+fim"):** a última linha do painel, só com um cartão SD no slot 2 (`mmcblk1` nos dois consoles,
+P-119) sem nenhuma partição montada, com o tamanho dele. Confirmado ("Formatar e instalar" em cima,
+Cancelar embaixo com o foco; a pergunta avisa que tudo no cartão 2 será apagado), o launcher apaga o
+`card2-status` anterior e cria o pedido `build-card2`, sem reiniciar. O serviço responde `running`
+na hora e roda o `/usr/libexec/lume/card2` como root, desligado do `inotifyd`, um de cada vez
+(`/run/lume/card2.pid`). A tela de tarefa demorada (tarefa `card2`, 4 etapas) cobre o launcher até o
+fim; nesse tempo o `lume-sleep` recusa a suspensão ("card 2 being written"). Quando a tela sai, o
+painel lê o `card2-status`: "✓ 29,7 GB para os jogos" (a `ROMS` nova) ou o motivo em vermelho, e a
+nota da linha em foco diz que o cartão 2 já dá boot no slot 1 dos dois consoles, ou que nada mudou no
+cartão do sistema.
+
+O que o `card2` faz, sem copiar jogos, saves nem configurações (o cartão é montado do zero):
+1. **área de boot:** zera o setor 0 do cartão 2 e copia do cartão do sistema todos os setores antes
+   da `BOOT` (as cadeias dos dois consoles e a imagem de boot do painel do GA36 no setor 172032: a
+   área é a mesma em todo cartão do Lume). Grava a tabela: o código de boot e a `BOOT` iguais aos do
+   sistema (mesmo início e tamanho, ativa), a `ROMS` do MiB seguinte até o fim do cartão (tipo 7,
+   até o limite do MBR), partições 3 e 4 vazias, e a **assinatura do disco ainda 0**;
+2. **`BOOT`:** `mkfs.vfat -n BOOT` (o do busybox), os setores ocultos iguais ao início da partição
+   (no setor de boot e na cópia dele) e os arquivos do `/boot` em uso (montado só leitura): todos,
+   menos os `*.new` e `*.old` que um `push` deixa (o `SLOTS.old` fica, é o recuo do boot) e os
+   arquivos de slot que nem o `SLOTS` nem o `SLOTS.old` do console citam;
+3. **`ROMS`:** `mkfs.exfat -L ROMS`, vazia. As pastas e a configuração de fábrica ficam para o
+   primeiro boot do cartão, como num cartão gravado só com a imagem;
+4. **conferência**, lendo de volta com os buffers do kernel descartados: a área de boot contra a do
+   sistema, a tabela, cada arquivo da `BOOT` contra o sha256 da origem e os slots contra o `SLOTS`
+   deles, e o `fsck.exfat -n` da `ROMS`. Só então grava a **assinatura do cartão do sistema**
+   (`4c554d32`, a que os kernels procuram em `root=PARTUUID=<assinatura>-01`) e relê o setor 0.
+
+O cartão pronto tem a mesma assinatura do cartão do sistema, porque é ela que faz o initramfs achar o
+disco de boot (`find_disk`). No slot 2, com o cartão do sistema no slot 1, ele nunca é escolhido: o
+`find_disk` prefere o `mmcblk0` (P-119). Um cartão que parou no meio fica com a assinatura 0 e não é
+um cartão do Lume para o initramfs.
+
+Recusa, sem gravar nada: sem cartão no slot 2 (`nocard`), um dispositivo que não é SD (`notsd`, um
+eMMC também seria um `mmcblk`), o próprio cartão do sistema (`system`: o disco da `/boot` ou da
+`/storage`), um cartão com partição montada (`mounted`), menor que a área de boot e a `BOOT` do
+sistema mais 64 MiB de `ROMS` (`small`), e uma `/boot` que não é a partição 1 do cartão do sistema,
+está montada para escrita (um `push` em andamento) ou cujo cartão não tem tabela válida (`source`).
+Uma falha ao gravar (`write`) ou na conferência (`verify`) só mexe no cartão 2. O cartão do sistema
+só é lido: toda escrita vai para o `mmcblk1`. Eventos `card OK|FAIL card2: ...` (`docs/LOGS.md`).
+Testes: `tests/card/test_card2.sh` (cartões em arquivo, sem loop) e os do `lume-ui`
+(`card2_*` em `lume/lume-ui/tests/ui.rs`).
 
 ## Pedido de acerto da hora (interface congelada, change `launcher-adjustments`, 3.2)
 
@@ -1636,6 +1690,7 @@ valor, e uma tarefa sem lista usa 200):
 | `exit` | `lume-run` | `ld_e1` ao pedir o fim (ou ao ver o jogo acabar), `ld_e2` antes do gancho de fim e do `syncfs`, `ld_e3` antes de abrir o launcher; quem termina é o launcher, logo antes do primeiro quadro dele, que espera a barra cheia (5.3, 16.9). O `lume-run` apaga `load` e `exit` antigos a cada jogo |
 | `power` | `session` (desligar e reiniciar) | `ld_p1` ao fechar o frontend, `ld_e2` antes do `persist flush`, `ld_p3` antes de remontar a `ROMS`, `done` depois de soltá-la (a barra cheia, a última imagem), e 0,3 s para a barra correr até o fim antes do `poweroff` (16.9); título `off1` ou `reboot1` |
 | `trim` | `card-event` (`lume-card`) | indeterminada, `text=ld_wait`, título `ld_ttrim`; `done` ou `fail` no fim. Exemplo para as outras tarefas demoradas |
+| `card2` | `card2` (`lume-card`, pedido `build-card2`, 20.2) | por etapas, título `ld_tcard2`: `ld_c1` área de boot, `ld_c2` cópia do sistema, `ld_c3` partição de jogos, `ld_c4` conferência; o `card2-status` é gravado antes do `done` ou `fail` |
 | `fsck`, `push`, `migrate` | ainda ninguém no aparelho (5.3): a verificação roda no initramfs (tela do splash, 11.2), o `push` é feito pelo PC por ssh e não há migração no aparelho; o `lume-ui` já desenha qualquer uma delas quando um publicador escrever o arquivo | `fsck`: `unit=ld_part`; `push`: `bar=bytes`, `ld_pu1`..`ld_pu3`; `migrate`: `unit=ld_step` |
 | `index` | sem arquivo: o `lume-ui` lê o `lume-index --progress` que ele mesmo inicia e desenha a mesma tela | `unit=ld_folder`, uma etapa por pasta de console |
 
@@ -1730,7 +1785,7 @@ feito por dois pintores com as mesmas medidas, tiradas de um módulo só:
   console e capa do jogo, que o `lume-ui` grava em `$XDG_RUNTIME_DIR/lume/loading-game` e
   `loading-cover` ao abrir um jogo).
 - **`lume-ui`** (`src/loading.rs`, pelo Canvas): as tarefas demoradas enquanto rodam (vigia por
-  inotify `fsck`, `trim`, `index`, `push` e `migrate` na pasta do progresso; a tela cobre o
+  inotify `fsck`, `trim`, `index`, `push`, `migrate` e `card2` na pasta do progresso; a tela cobre o
   launcher e ele não aceita botão até a tarefa acabar ou o processo dela sumir), a atualização das
   listas (uma etapa por pasta de console) e o último quadro antes de sair (o jogo abrindo; desligar
   ou reiniciar). Antes do primeiro quadro o `lume-ui` termina a tarefa `exit` (`done`) e pede o
