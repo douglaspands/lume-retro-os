@@ -734,6 +734,9 @@ pub struct App<S: SystemAdapter> {
     link_flow: Option<link_panel::LinkFlow>,
     /// the last invitation received that was shown (never shown twice)
     link_answered: Option<u32>,
+    /// the guidance of a cable that cannot link (another version, a host port without power,
+    /// lume-link 3.3) already shown for this lume-link (its pid) and phase: once per cable
+    link_guided: Option<(u32, lume_core::link::Phase)>,
 }
 
 /// The idle timeout (seconds; 0 switches it off) and the low-battery level (percent):
@@ -876,6 +879,7 @@ impl<S: SystemAdapter> App<S> {
             link_sheet: None,
             link_flow: None,
             link_answered: None,
+            link_guided: None,
         };
         let (idle, warn) = idle_config(&lume_core::powerstate::state_path(), &app.card.join("power.conf"));
         app.idle_after = (idle > 0).then(|| Duration::from_secs(idle as u64));
