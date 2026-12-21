@@ -3,7 +3,9 @@
 Método da medição A/B da change `game-experience-tuning` (D6). Os relatórios por console são
 [`ga36.md`](ga36.md) e [`r36s.md`](r36s.md); os ajustes aceitos e a ligação com a P-10
 (otimização por compilação) estão no fim deste arquivo (tarefa 8.1). O aprendizado do melhor
-core por jogo fica só no cartão ([`aprendizado-cores.md`](aprendizado-cores.md)).
+core por jogo fica só no cartão ([`aprendizado-cores.md`](aprendizado-cores.md)). Estudos de
+troca de core com medidas no PC antes do console: [`picodrive-ab.md`](picodrive-ab.md) (um core
+para os Sega de 8 e 16 bits, P-149).
 
 ## Como rodar
 
