@@ -38,6 +38,11 @@ export const SHOTS = [
   { name: 'system-menu-power', page: 'index', q: 'tela=sys-power' },
   { name: 'fn-hint-launcher', page: 'index', q: 'tela=hold' },
   { name: 'brightness-edge', page: 'index', q: 'tela=edge' },
+  // the pictures of Fn+Y (launcher-adjustments 21)
+  { name: 'photos-dock', page: 'index', q: 'tela=dock-fotos' },
+  { name: 'photos', page: 'index', q: 'tela=fotos' },
+  { name: 'photos-view', page: 'index', q: 'tela=fotos-ver' },
+  { name: 'photos-delete', page: 'index', q: 'tela=fotos-ver-apagar' },
   // Settings, item by item (the list order: Wi-Fi, Bluetooth, Language, Theme, Display, Time, Volume,
   // Brightness, Energy, System, About, Card, USB, Games)
   { name: 'settings-wifi', page: 'index', q: 'tela=wifi' },
@@ -119,6 +124,7 @@ const PRELUDE = `(() => {
       const orig = v.gamesOf;
       v.gamesOf = cid => { const list = orig(cid); list.forEach((g, i) => { g.title = base + ' ' + (i + 1); }); return list; };
     }
+    if (v && Array.isArray(v.shots)) v.shots.forEach((s, i) => { if (s.title) s.title = base + ' ' + (i + 1); });
     data = v;
   } });
 })();`;

@@ -83,7 +83,7 @@ Once accepted, a notice confirms it and the game goes on (on some systems the ga
 
 - Both consoles with the same version of Lume.
 - On systems other than the Game Boy, the same game on both, with the same emulator.
-- Mega Drive, Master System, SG-1000 and Sega CD, for now, only between two consoles of the same model (two GA36 or two R36S).
+- The 32X, for now, only between two consoles of the same model (two GA36 or two R36S).
 
 If your progress gets spoiled, bring the save back from the [save copies](en-Save-states-and-save-copies).
 

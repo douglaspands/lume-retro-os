@@ -17,6 +17,12 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 - 2026-12-20 · Play through a PC: both consoles on the PC's USB cables, the PC relays the match
 - 2026-12-20 · **USB** in Settings: turn the PC's access over the cable on or off
 
+- 2026-12-21 · Master System, Mega Drive, SG-1000 and Sega CD matches between a GA36 and an R36S (one save state format on both) **(being tested)**
+
+### Screenshots
+
+- 2026-12-21 · **Screenshots** in the Dock: see the pictures taken with Fn+Y, page through them full screen and delete them **(being tested)**
+
 ### Card and system
 
 - 2026-12-21 · **Install on card 2**: format a card in slot 2 and install Lume for both consoles on it, with the games partition up to its end

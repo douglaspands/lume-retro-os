@@ -83,7 +83,7 @@ Aceito, o aviso confirma e o jogo segue (em alguns sistemas o jogo reabre no mes
 
 - Os dois consoles com a mesma versão do Lume.
 - Nos sistemas que não são Game Boy, o mesmo jogo nos dois, com o mesmo emulador.
-- Mega Drive, Master System, SG-1000 e Sega CD, por enquanto, só entre dois consoles do mesmo modelo (dois GA36 ou dois R36S).
+- O 32X, por enquanto, só entre dois consoles do mesmo modelo (dois GA36 ou dois R36S).
 
 Se o seu progresso estragar, volte o save pelas [cópias do save](pt-Save-states-e-copias-do-save).
 

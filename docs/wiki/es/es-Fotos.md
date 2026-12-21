@@ -1,24 +1,31 @@
-# Fotos
+# Fotos (Capturas)
 
-<!-- TODO(launcher-adjustments 21.1): add the screens of the Photos entry (grid, full screen, delete)
-     to tools/wiki-shots/render.mjs when the prototype screens are approved and merged, and cite them here. -->
+## Tomar una captura
 
-> Esta pantalla se está haciendo ahora. El texto describe cómo va a funcionar; las imágenes entran cuando se apruebe el prototipo.
+Durante un juego, **Fn + Y** toma una foto de la pantalla del juego, sin la barra de estado ni los menús. La captura va a la carpeta `ROMS/screenshots/` de la tarjeta, con el juego, la fecha, la hora y la consola en el nombre.
 
-## Tomar una foto
+## Ver las capturas
 
-Durante un juego, **Fn + Y** toma una foto de la pantalla del juego, sin la barra de estado ni los menús. La foto va a la carpeta `ROMS/screenshots/` de la tarjeta, con la fecha y la hora en el nombre.
+En el Dock, la entrada **Capturas** está entre la última consola y los Ajustes, y solo aparece cuando hay al menos una. Debajo, cuántas hay.
 
-## Ver las fotos
+![Capturas en el Dock](images/es/photos-dock.png)
 
-- En el Dock, la entrada **Fotos** aparece cuando hay al menos una foto (sin fotos, desaparece).
-- **A** abre la cuadrícula de las fotos, de la más nueva a la más antigua, con la fecha de cada una y, cuando se puede saber, la consola y el juego.
-- **A** en una foto la abre a pantalla completa; **◀ ▶** pasan a la anterior y a la siguiente; **B** vuelve a la cuadrícula.
+**A** abre la cuadrícula, de la captura más nueva a la más antigua. Abajo aparecen el juego y la consola de la captura con el foco, la fecha y la hora, y la posición en la lista. Las capturas antiguas muestran solo el juego y la fecha; una con otro tipo de nombre, solo la fecha.
 
-## Borrar una foto
+![La cuadrícula de capturas](images/es/photos.png)
 
-En la foto a pantalla completa, **Borrar** pide la confirmación de siempre: "Borrar" arriba y **Cancelar** abajo, con el foco. La foto sale de la tarjeta.
+**A** en una captura la abre a pantalla completa. **◀ ▶** pasan a la anterior y a la siguiente, **B** vuelve a la cuadrícula.
+
+![Captura a pantalla completa](images/es/photos-view.png)
+
+Una captura que no se abre (archivo dañado) muestra un aviso en lugar de la imagen.
+
+## Borrar una captura
+
+**X**, en la cuadrícula o a pantalla completa, pregunta **¿Borrar esta captura?**, con la confirmación de siempre: "Borrar" arriba y **Cancelar** abajo, con el foco. La imagen sale de la tarjeta. Al borrar la última, la entrada Capturas desaparece del Dock.
+
+![Borrar una captura](images/es/photos-delete.png)
 
 ## Desde el PC
 
-Las fotos son archivos PNG comunes en `ROMS/screenshots/`: cópialas con un lector de tarjetas o por el cable USB (ver [Actualizar por el cable del PC](es-Actualizar-por-el-cable-del-PC), parte "Archivos por el cable").
+Las capturas son archivos PNG comunes en `ROMS/screenshots/`: cópialas con un lector de tarjetas o por el cable USB (ver [Actualizar por el cable del PC](es-Actualizar-por-el-cable-del-PC), parte "Archivos por el cable"). Una captura nueva aparece sola en la cuadrícula.
