@@ -3,20 +3,24 @@
 # the Card panel (launcher-adjustments 15.11).
 pkgname=lume-initramfs-static
 pkgver=1.0
-pkgrel=2
+pkgrel=3
 _utilver=2.42.3
 _exfatver=1.4.1
-pkgdesc="Static sfdisk, mkfs.exfat, fsck.exfat and lume-exfatgrow for the initramfs of Lume Retro OS"
+# the dosfstools of Alpine stable 3.25 (main/dosfstools 4.2-r2)
+_dosfsver=4.2
+pkgdesc="Static sfdisk, mkfs.exfat, fsck.exfat, fsck.fat and lume-exfatgrow for the initramfs of Lume Retro OS"
 url="https://github.com/util-linux/util-linux"
 arch="all"
-license="GPL-2.0-or-later"
+license="GPL-2.0-or-later GPL-3.0-or-later"
 # ncurses: terminal colors (libtcolors) in the static link; util-linux: libblkid for exfatprogs
 makedepends="linux-headers ncurses-dev ncurses-static util-linux-dev util-linux-static"
-# lume-exfatgrow is tested in tests/initramfs/test_expand.sh
+# lume-exfatgrow is tested in tests/initramfs/test_expand.sh, the BOOT check with fsck.fat in
+# tests/initramfs/test_bootcheck.sh
 options="!check"
 subpackages="lume-exfatgrow:_exfatgrow"
 source="https://www.kernel.org/pub/linux/utils/util-linux/v${_utilver%.*}/util-linux-$_utilver.tar.xz
 	https://github.com/exfatprogs/exfatprogs/releases/download/$_exfatver/exfatprogs-$_exfatver.tar.xz
+	https://github.com/dosfstools/dosfstools/releases/download/v$_dosfsver/dosfstools-$_dosfsver.tar.gz
 	lume-exfatgrow.c
 	"
 
@@ -38,6 +42,11 @@ build() {
 	# libtool ignores -static; -all-static makes a really static binary
 	make LDFLAGS="$LDFLAGS -all-static"
 
+	# fsck.fat: the BOOT check asked by "Optimize now" (launcher-adjustments 15.12)
+	cd "$srcdir"/dosfstools-$_dosfsver
+	./configure
+	make -C src fsck.fat LDFLAGS="$LDFLAGS -static"
+
 	cd "$srcdir"
 	${CC:-cc} $CFLAGS -Wall -Wextra -static -o lume-exfatgrow lume-exfatgrow.c $LDFLAGS
 }
@@ -47,6 +56,7 @@ package() {
 	install -Dm755 "$srcdir"/util-linux-$_utilver/sfdisk.static "$d"/sfdisk
 	install -Dm755 "$srcdir"/exfatprogs-$_exfatver/mkfs/mkfs.exfat "$d"/mkfs.exfat
 	install -Dm755 "$srcdir"/exfatprogs-$_exfatver/fsck/fsck.exfat "$d"/fsck.exfat
+	install -Dm755 "$srcdir"/dosfstools-$_dosfsver/src/fsck.fat "$d"/fsck.fat
 	install -Dm755 "$srcdir"/lume-exfatgrow "$d"/lume-exfatgrow
 }
 
@@ -58,5 +68,6 @@ _exfatgrow() {
 sha512sums="
 2a307943d4fbb34ac02131e10ff7260f181dd706b21e68a891d25d6eb30476a612bcc19b674bb2256283c9c716146e0d79909f37324efc9aa9d45a44e0d58988  util-linux-2.42.3.tar.xz
 38ae2afcce7d8a8a593f0932051c386bcae64f539031ddebacd584b4df5bcb8178166996e6db04b64efb9664c1d4e7a1f762e4ebb1a47b8cf13bd8f6dbd02104  exfatprogs-1.4.1.tar.xz
+3cc0808edb4432428df8a67da4bb314fd1f27adc4a05754c1a492091741a7b6875ebd9f6a509cc4c5ad85643fc40395b6e0cadee548b25cc439cc9b725980156  dosfstools-4.2.tar.gz
 a84e6f096f698eaf96680d0ee2a5e4f4fa19e30b3b3e8e9fdfd25437a23740a101f167540c35e8b58b618a1c4933773828f37950b11f8dfa9941aa82c9ce0fb3  lume-exfatgrow.c
 "

@@ -15,6 +15,7 @@ pytestmark = pytest.mark.skipif(shutil.which("podman") is None, reason="sem podm
 @pytest.mark.parametrize("script", [
     "tests/initramfs/test_storage.sh",   # 4.1-4.3
     "tests/initramfs/test_expand.sh",    # launcher-adjustments 15.11
+    "tests/initramfs/test_bootcheck.sh",  # launcher-adjustments 15.12
     "tests/initramfs/test_slots.sh",     # build-speed 4.0
     "tests/initramfs/test_find_disk.sh",  # P-119 (slot 1 wins)
     "tests/initramfs/test_brightness.sh",  # device-fixes 9.16

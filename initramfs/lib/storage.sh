@@ -239,6 +239,90 @@ roms_request() {
 	return 0
 }
 
+# The BOOT check of "Optimize now" (launcher-adjustments 15.12): the same request also checks
+# partition 1 (FAT), in this boot and before anything opens a file on it (once the system runs,
+# the slots are loop mounts of BOOT files and it cannot be checked). fsck.fat -a takes lost
+# clusters back into files FSCKnnnn.REC at the root of BOOT (in -a it cannot free them without
+# asking); they are deleted right after, with BOOT mounted read-write for that only, and their
+# size is the space recovered.
+FSCKFAT=${FSCKFAT:-fsck.fat}
+
+# fsck.fat -a on the FAT volume $1, then fsck.fat -n to know whether it is clean now (the exit
+# code of -a says "changed" and "failed" alike). BOOT_RESULT: "ok" or "fail <reason>".
+fsck_boot() {
+	local out rc=0 n
+	out=$("$FSCKFAT" -a "$1" 2>&1) || rc=$?
+	if ! "$FSCKFAT" -n "$1" > /dev/null 2>&1; then
+		BOOT_RESULT="fail errors left"
+		log "ROMS requested: BOOT checked: uncorrected errors (code $rc)"
+		echo "$out" | tail -n 5 | while read -r l; do log "  $l"; done
+		return 1
+	fi
+	BOOT_RESULT=ok
+	n=$(echo "$out" | sed -n 's/^Reclaimed [0-9]* unused clusters* (\([0-9]*\) bytes).*/\1/p' | head -n 1)
+	case "$out" in
+	*"Filesystem was changed"*) log "ROMS requested: BOOT checked: errors corrected${n:+, $n bytes of lost clusters into FSCK files}" ;;
+	*) log "ROMS requested: BOOT checked: clean" ;;
+	esac
+}
+
+# Deletes the FSCKnnnn.REC files at the root of the BOOT mounted at $1 (the chains fsck.fat
+# took back, of this boot or an older check) and prints their bytes. Fails on a file it could
+# not delete.
+boot_rec_drop() {
+	local f s n=0
+	for f in "$1"/FSCK[0-9][0-9][0-9][0-9].REC "$1"/fsck[0-9][0-9][0-9][0-9].rec; do
+		[ -f "$f" ] || continue
+		s=$(ls -ln "$f" | awk '{ print $5 }')
+		rm -f "$f" || return 1
+		[ ! -e "$f" ] || return 1
+		n=$(( n + ${s:-0} ))
+	done
+	echo "$n"
+}
+
+# The request (ROMS/system/card/check-next-boot), seen once ROMS of disk $1 is mounted at $2;
+# BOOT is mounted at $3, $4 unmounts it and $5 mounts it again (read-only). Without a request
+# this is one file test. ROMS/system/card/last-boot-check gets "ok <bytes recovered>" or "fail
+# <reason>" (the status format of lume-core cardreq). The request itself is left for
+# roms_request, which deletes it at its end: a power cut in the middle leaves it, and the next
+# boot checks again (a clean volume, and the FSCK files of the cut boot deleted and counted).
+boot_request() {
+	local disk="$1" dir="$2/system/card" boot="$3" bytes off=1
+	[ -e "$dir/check-next-boot" ] || return 0
+	if ! "$4"; then
+		BOOT_RESULT="fail BOOT is in use"
+		log "ROMS requested: BOOT not checked: BOOT is in use"
+		off=""
+	else
+		with_part "$disk" 1 fsck_boot
+	fi
+	if [ "$BOOT_RESULT" = ok ]; then
+		if ! mount -t vfat -o rw,noatime "$(part_node "$disk" 1)" "$boot"; then
+			BOOT_RESULT="fail BOOT not mounted to delete the FSCK files"
+			log "ROMS requested: BOOT recovered: nothing, BOOT did not mount read-write"
+		else
+			if bytes=$(boot_rec_drop "$boot"); then
+				BOOT_RESULT="ok $bytes"
+				[ "$bytes" = 0 ] || log "ROMS requested: BOOT recovered: $bytes bytes"
+			else
+				BOOT_RESULT="fail FSCK files not deleted"
+				log "ROMS requested: BOOT recovered: nothing, the FSCK files were not deleted"
+			fi
+			sync
+			if ! umount "$boot"; then
+				# still mounted: read-only again, as the init expects it
+				log "ERROR: failed to unmount BOOT after the check; remounting it read-only"
+				mount -o remount,ro "$boot"
+				off=""
+			fi
+		fi
+	fi
+	[ -z "$off" ] || "$5"
+	echo "$BOOT_RESULT" > "$dir/last-boot-check.tmp" && mv -f "$dir/last-boot-check.tmp" "$dir/last-boot-check"
+	return 0
+}
+
 # Growing ROMS to the end of the card (launcher-adjustments 15.11), asked by the Card panel with
 # ROMS/system/card/expand-next-boot. The one exception to the core rule at the top: partition 2
 # gets a new size, only here, only larger, and never a new file system.

@@ -97,6 +97,8 @@ case "$ROMS_OK" in ok*)
 		# the ROMS lines of a start that restarted the kernel, then the check request
 		# (device-fixes D3): one file test each when there is nothing
 		roms_carry_replay /roms
+		# the same request checks BOOT first (launcher-adjustments 15.12); roms_request deletes it
+		boot_request "$DISK" /roms /boot boot_off boot_on
 		if ! roms_request "$DISK" /roms mount_roms "${ROMS_OK#ok }"; then
 			ROMS_MOUNTED=""
 			log "ERROR: failed to mount ROMS after the requested check; continuing without games partition"
