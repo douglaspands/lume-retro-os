@@ -10,6 +10,7 @@ pub mod bluetooth;
 pub mod cardreq;
 pub mod catalog;
 pub mod clock;
+pub mod contract;
 pub mod events;
 pub mod fifo;
 pub mod gametext;
