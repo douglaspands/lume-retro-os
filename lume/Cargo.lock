@@ -186,6 +186,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lume-ctl"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "lume-core",
+ "serde_json",
+]
+
+[[package]]
 name = "lume-index"
 version = "0.1.0"
 dependencies = [

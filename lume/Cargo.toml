@@ -5,10 +5,11 @@
 #   lume-run    the supervisor that runs a game and brings the interface back
 #   lume-menu   the Lume menu over a game, drawn by the system (lume-hud-actions D14)
 #   lume-link   the session between consoles on the link cable (lume-link D2)
+#   lume-ctl    the state, events and requests of every service, on demand (lume-integration D4)
 [workspace]
 # MSRV-aware: the lock keeps crate versions that build with the rust-version below
 resolver = "3"
-members = ["lume-core", "lume-index", "lume-ui", "lume-run", "lume-menu", "lume-link"]
+members = ["lume-core", "lume-index", "lume-ui", "lume-run", "lume-menu", "lume-link", "lume-ctl"]
 
 [workspace.package]
 version = "0.1.0"

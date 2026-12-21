@@ -1,0 +1,12 @@
+[package]
+name = "lume-ctl"
+description = "State, events and requests of every Lume service on the console, with no resident process (lume-integration D4)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libc.workspace = true
+lume-core.workspace = true
+serde_json.workspace = true
