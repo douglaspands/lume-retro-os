@@ -1,0 +1,854 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Sun, 20 Dec 2026 22:31:36 -0300
+Subject: [PATCH] libretro: network link cable that never freezes the game
+
+The Game Link network cable of the core, made fit for two consoles on a
+cable network. Same frames on the wire as upstream; what changed:
+
+- the server listens only on the server address of the core options when
+  one is set (the address of the link interface), so the port is not open
+  on Wi-Fi; 0.0.0.0, the default, is every interface, as upstream;
+- nothing blocks the game: the client connects in the background, and both
+  sides retry every second of real time (upstream waited 5 s of CPU time
+  between tries, and a connect to an address that does not answer froze
+  the game for minutes);
+- a transfer the other side does not answer in 100 ms reads 0xFF, as on
+  the hardware with nobody on the cable (upstream waited forever: a pulled
+  cable froze the game). While that answer is still due the next transfers
+  read 0xFF at once and send nothing; the late answer is dropped;
+- frames are read whole (TCP may split them), writes never raise SIGPIPE,
+  TCP_NODELAY, keepalive finds a dead link in a few seconds, and a new
+  client connection replaces the old one;
+- starting again with the same server, port and role keeps the connection
+  (upstream dropped it whenever any core option changed);
+- the link logs to stderr, which the frontend log keeps whatever its log
+  level: start and stop, connections, and once a second while the cable
+  is in use the transfers, answer times, timeouts and late answers.
+
+POSIX only (the Windows branches are gone); lume-link, Lume Retro OS.
+---
+ libgambatte/libretro/net_serial.cpp | 648 ++++++++++++++++++++--------
+ libgambatte/libretro/net_serial.h   |  33 +-
+ 2 files changed, 491 insertions(+), 190 deletions(-)
+
+diff --git a/libgambatte/libretro/net_serial.cpp b/libgambatte/libretro/net_serial.cpp
+index b19605b..05479a0 100644
+--- a/libgambatte/libretro/net_serial.cpp
++++ b/libgambatte/libretro/net_serial.cpp
+@@ -1,20 +1,104 @@
++/* The Game Link cable over TCP, for two consoles on a cable network (Lume
++ * Retro OS, lume-link). The frames are the upstream ones; what changed:
++ *
++ * - the server listens only on the server address of the core options when
++ *   one is set (the address of the link interface); 0.0.0.0, the default,
++ *   is every interface, as upstream;
++ * - nothing blocks the game: the client connects in the background, and
++ *   both sides retry the connection every second of real time (upstream
++ *   waited 5 s of CPU time between tries, and a connect to an address that
++ *   does not answer froze the game for minutes);
++ * - a transfer the other side does not answer in LINK_ANSWER_TIMEOUT_MS reads
++ *   0xFF, as on the hardware with nobody on the cable (upstream waited
++ *   forever: a pulled cable froze the game). While that answer is still due,
++ *   the next transfers read 0xFF at once and send nothing; the late answer is
++ *   dropped when it comes;
++ * - frames are read whole, writes never raise SIGPIPE, TCP_NODELAY, and
++ *   keepalive finds a dead link in a few seconds; a new client connection
++ *   replaces the old one (the other console started the game again);
++ * - starting again with the same server, port and role keeps the connection
++ *   (upstream dropped it whenever any core option changed);
++ * - the link logs to stderr, which the frontend log keeps whatever its log
++ *   level: start and stop, connections, and once a second while the cable is
++ *   in use the transfers, answer times and timeouts.
++ */
+ #include "net_serial.h"
+-#include "libretro.h"
+-#include "gambatte_log.h"
++#include <stdarg.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
+ #include <errno.h>
++#include <fcntl.h>
++#include <poll.h>
+ #include <sys/types.h>
+-#ifdef _WIN32
+-#include <winsock2.h>
+-#include <ws2tcpip.h>
+-#else
+ #include <sys/socket.h>
+ #include <sys/ioctl.h>
+ #include <netinet/in.h>
+-#include <netdb.h>
++#include <netinet/tcp.h>
++#include <arpa/inet.h>
++
++#ifndef MSG_NOSIGNAL
++#define MSG_NOSIGNAL 0
++#endif
++#ifndef SOCK_CLOEXEC
++#define SOCK_CLOEXEC 0
++#endif
++
++/* how long a transfer waits for the answer: the other side answers while its
++ * emulation runs, so up to a frame (16.7 ms) plus the trip over the cable */
++#define LINK_ANSWER_TIMEOUT_MS 100
++/* between two connection attempts, and between two looks at the sockets */
++#define LINK_RETRY_S 1.0
++#define LINK_TICK_S 0.25
++#define LINK_CONNECT_TIMEOUT_S 3.0
++/* the second byte of an answer frame (a transfer has 0 or 1 there) */
++#define LINK_FRAME_ANSWER 128
++
++static double now_s(bool coarse)
++{
++	struct timespec ts;
++#ifdef CLOCK_MONOTONIC_COARSE
++	clock_gettime(coarse ? CLOCK_MONOTONIC_COARSE : CLOCK_MONOTONIC, &ts);
++#else
++	(void)coarse;
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++#endif
++	return ts.tv_sec + ts.tv_nsec / 1e9;
++}
++
++static void link_log(const char *format, ...)
++{
++	char msg[320];
++	va_list ap;
++	va_start(ap, format);
++	vsnprintf(msg, sizeof(msg), format, ap);
++	va_end(ap);
++	fprintf(stderr, "[Gambatte] link: %s\n", msg);
++}
++
++static bool set_nonblocking(int fd)
++{
++	int flags = fcntl(fd, F_GETFL, 0);
++	return flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
++}
++
++static void tune_socket(int fd)
++{
++	int one = 1;
++	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++	setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
++#ifdef TCP_KEEPIDLE
++	int idle = 3, interval = 1, count = 3;
++	setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
++	setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
++	setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+ #endif
++#ifdef TCP_USER_TIMEOUT
++	unsigned int unacked_ms = 6000;
++	setsockopt(fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &unacked_ms, sizeof(unacked_ms));
++#endif
++}
+ 
+ NetSerial::NetSerial()
+ : is_stopped_(true)
+@@ -23,7 +107,17 @@ NetSerial::NetSerial()
+ , hostname_()
+ , server_fd_(-1)
+ , sockfd_(-1)
++, connect_fd_(-1)
+ , lastConnectAttempt_(0)
++, lastClientStart_(0)
++, connectStarted_(0)
++, lastTick_(0)
++, statsSince_(0)
++, lastError_()
++, pending_(0)
++, sent_(0), answered_(0), timeouts_(0), noPartner_(0), received_(0), lateDropped_(0)
++, rttSum_(0), rttMax_(0)
++, totalSent_(0), totalReceived_(0), totalTimeouts_(0)
+ {
+ }
+ 
+@@ -34,263 +128,443 @@ NetSerial::~NetSerial()
+ 
+ bool NetSerial::start(bool is_server, int port, const std::string& hostname)
+ {
++	/* the core starts the link again whenever any of its options changes */
++	if (!is_stopped_ && is_server == is_server_ && port == port_ && hostname == hostname_)
++		return sockfd_ >= 0;
+ 	stop();
+ 
+-	gambatte_log(RETRO_LOG_INFO, "Starting GameLink network %s on %s:%d\n",
+-			is_server ? "server" : "client", hostname.c_str(), port);
+ 	is_server_ = is_server;
+ 	port_ = port;
+ 	hostname_ = hostname;
+ 	is_stopped_ = false;
++	pending_ = 0;
++	sent_ = answered_ = timeouts_ = noPartner_ = received_ = lateDropped_ = 0;
++	rttSum_ = rttMax_ = 0;
++	totalSent_ = totalReceived_ = totalTimeouts_ = 0;
++	lastError_.clear();
++	lastConnectAttempt_ = lastClientStart_ = -1e9;
++	lastTick_ = statsSince_ = now_s(true);
++	link_log("started as the %s, server %s port %d", is_server ? "server" : "client",
++			hostname.c_str(), port);
+ 
+ 	return checkAndRestoreConnection(false);
+ }
++
+ void NetSerial::stop()
+ {
+-	if (!is_stopped_) {
+-		gambatte_log(RETRO_LOG_INFO, "Stopping GameLink network\n");
+-		is_stopped_ = true;
+-		if (sockfd_ >= 0) {
+-			close(sockfd_);
+-			sockfd_ = -1;
+-		}
+-		if (server_fd_ >= 0) {
+-			close(server_fd_);
+-			server_fd_ = -1;
+-		}
++	if (is_stopped_)
++		return;
++	link_log("stopped: %lu transfers sent, %lu received, %lu timeouts",
++			totalSent_, totalReceived_, totalTimeouts_);
++	is_stopped_ = true;
++	if (sockfd_ >= 0) {
++		close(sockfd_);
++		sockfd_ = -1;
++	}
++	if (connect_fd_ >= 0) {
++		close(connect_fd_);
++		connect_fd_ = -1;
++	}
++	if (server_fd_ >= 0) {
++		close(server_fd_);
++		server_fd_ = -1;
+ 	}
+ }
+ 
+-bool NetSerial::checkAndRestoreConnection(bool throttle)
++void NetSerial::logError(const char *msg)
+ {
+-	if (is_stopped_) {
+-		return false;
++	if (lastError_ != msg) {
++		lastError_ = msg;
++		link_log("%s", msg);
+ 	}
+-	if (sockfd_ < 0 && throttle) {
+-		clock_t now = clock();
+-		// Only attempt to establish the connection every 5 seconds
+-		if (((now - lastConnectAttempt_) / CLOCKS_PER_SEC) < 5) {
+-			return false;
+-		}
+-	}
+-	lastConnectAttempt_ = clock();
+-	if (is_server_) {
+-		if (!startServerSocket()) {
+-			return false;
+-		}
+-		if (!acceptClient()) {
+-			return false;
+-		}
+-	} else {
+-		if (!startClientSocket()) {
+-			return false;
+-		}
++}
++
++void NetSerial::connected(int fd, const char *who)
++{
++	set_nonblocking(fd);
++	tune_socket(fd);
++	sockfd_ = fd;
++	pending_ = 0;
++	lastError_.clear();
++	link_log("connected %s", who);
++}
++
++void NetSerial::dropConnection(const char *why)
++{
++	link_log("disconnected: %s", why);
++	if (sockfd_ >= 0) {
++		close(sockfd_);
++		sockfd_ = -1;
+ 	}
+-	return true;
++	pending_ = 0;
++	lastError_.clear();
++}
++
++bool NetSerial::checkAndRestoreConnection(bool throttle)
++{
++	if (is_stopped_)
++		return false;
++	if (sockfd_ >= 0)
++		return true;
++	double now = now_s(true);
++	/* the game asks on every emulated event: look at the sockets a few times a second */
++	if (throttle && now - lastConnectAttempt_ < LINK_TICK_S)
++		return false;
++	lastConnectAttempt_ = now;
++	if (is_server_)
++		return startServerSocket() && acceptClient();
++	if (connect_fd_ >= 0)
++		return finishClientSocket();
++	if (now - lastClientStart_ < LINK_RETRY_S)
++		return false;
++	lastClientStart_ = now;
++	return startClientSocket();
+ }
++
+ bool NetSerial::startServerSocket()
+ {
+-	int fd;
++	char msg[200];
+ 	struct sockaddr_in server_addr;
++	int one = 1;
+ 
+-	if (server_fd_ < 0) {
+-		memset((char *)&server_addr, '\0', sizeof(server_addr));
+-		server_addr.sin_family = AF_INET;
+-		server_addr.sin_port = htons(port_);
+-		server_addr.sin_addr.s_addr = INADDR_ANY;
+-
+-		int fd = socket(AF_INET, SOCK_STREAM, 0);
+-		if (fd < 0) {
+-			gambatte_log(RETRO_LOG_ERROR, "Error opening socket: %s\n", strerror(errno));
+-			return false;
+-		}
+-
+-		if (bind(fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0) {
+-			gambatte_log(RETRO_LOG_ERROR, "Error on binding: %s\n", strerror(errno));
+-			close(fd);
+-			return false;
+-		}
++	if (server_fd_ >= 0)
++		return true;
+ 
+-		if (listen(fd, 1) < 0) {
+-			gambatte_log(RETRO_LOG_ERROR, "Error listening: %s\n", strerror(errno));
+-			close(fd);
+-			return false;
+-		}
+-		server_fd_ = fd;
+-		gambatte_log(RETRO_LOG_INFO, "GameLink network server started!\n");
++	memset(&server_addr, 0, sizeof(server_addr));
++	server_addr.sin_family = AF_INET;
++	server_addr.sin_port = htons(port_);
++	server_addr.sin_addr.s_addr = htonl(INADDR_ANY);
++	if (!hostname_.empty() && inet_pton(AF_INET, hostname_.c_str(), &server_addr.sin_addr) != 1) {
++		snprintf(msg, sizeof(msg), "the server address %s is not an IPv4 address", hostname_.c_str());
++		logError(msg);
++		return false;
+ 	}
+ 
++	int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
++	if (fd < 0) {
++		snprintf(msg, sizeof(msg), "cannot open a socket: %s", strerror(errno));
++		logError(msg);
++		return false;
++	}
++	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
++	if (!set_nonblocking(fd)
++			|| bind(fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0
++			|| listen(fd, 1) < 0) {
++		/* the address of the link interface may not be up yet: tried again */
++		snprintf(msg, sizeof(msg), "cannot listen on %s port %d: %s", hostname_.c_str(), port_,
++				strerror(errno));
++		logError(msg);
++		close(fd);
++		return false;
++	}
++	server_fd_ = fd;
++	lastError_.clear();
++	link_log("listening on %s port %d", hostname_.c_str(), port_);
+ 	return true;
+ }
++
+ bool NetSerial::acceptClient()
+ {
+ 	struct sockaddr_in client_addr;
+-	struct timeval tv;
+-	fd_set rfds;
++	socklen_t client_len = sizeof(client_addr);
++	struct pollfd pfd;
++	char who[64];
++
++	if (server_fd_ < 0)
++		return sockfd_ >= 0;
++	pfd.fd = server_fd_;
++	pfd.events = POLLIN;
++	pfd.revents = 0;
++	if (poll(&pfd, 1, 0) <= 0 || !(pfd.revents & POLLIN))
++		return sockfd_ >= 0;
+ 
+-	if (server_fd_ < 0) {
++	int fd = accept(server_fd_, (struct sockaddr *)&client_addr, &client_len);
++	if (fd < 0)
++		return sockfd_ >= 0;
++	char addr[INET_ADDRSTRLEN] = "?";
++	inet_ntop(AF_INET, &client_addr.sin_addr, addr, sizeof(addr));
++	if (sockfd_ >= 0) {
++		/* the other console started the game again: its new connection wins */
++		link_log("a new connection from %s replaces the old one", addr);
++		close(sockfd_);
++		sockfd_ = -1;
++	}
++	snprintf(who, sizeof(who), "to the client %s", addr);
++	connected(fd, who);
++	return true;
++}
++
++bool NetSerial::startClientSocket()
++{
++	char msg[200];
++	struct sockaddr_in server_addr;
++
++	memset(&server_addr, 0, sizeof(server_addr));
++	server_addr.sin_family = AF_INET;
++	server_addr.sin_port = htons(port_);
++	if (inet_pton(AF_INET, hostname_.c_str(), &server_addr.sin_addr) != 1
++			|| server_addr.sin_addr.s_addr == htonl(INADDR_ANY)) {
++		snprintf(msg, sizeof(msg), "no server address to connect to (%s)", hostname_.c_str());
++		logError(msg);
+ 		return false;
+ 	}
+-	if (sockfd_ < 0) {
+-		int retval;
+ 
+-		FD_ZERO(&rfds);
+-		FD_SET(server_fd_, &rfds);
+-		tv.tv_sec = 0;
+-		tv.tv_usec = 0;
++	int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
++	if (fd < 0 || !set_nonblocking(fd)) {
++		snprintf(msg, sizeof(msg), "cannot open a socket: %s", strerror(errno));
++		logError(msg);
++		if (fd >= 0)
++			close(fd);
++		return false;
++	}
++	if (connect(fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) == 0) {
++		connected(fd, "to the server");
++		return true;
++	}
++	if (errno == EINPROGRESS) {
++		connect_fd_ = fd;
++		connectStarted_ = now_s(true);
++		return false;
++	}
++	snprintf(msg, sizeof(msg), "cannot connect to %s port %d: %s", hostname_.c_str(), port_,
++			strerror(errno));
++	logError(msg);
++	close(fd);
++	return false;
++}
+ 
+-		if (select(server_fd_ + 1, &rfds, NULL, NULL, &tv) <= 0) {
+-			return false;
+-		}
++bool NetSerial::finishClientSocket()
++{
++	char msg[200];
++	struct pollfd pfd;
++	int err = 0;
++	socklen_t len = sizeof(err);
+ 
+-		socklen_t client_len = sizeof(client_addr);
+-		sockfd_ = accept(server_fd_, (struct sockaddr*)&client_addr, &client_len);
+-		if (sockfd_ < 0) {
+-			gambatte_log(RETRO_LOG_ERROR, "Error on accept: %s\n", strerror(errno));
+-			return false;
++	pfd.fd = connect_fd_;
++	pfd.events = POLLOUT;
++	pfd.revents = 0;
++	int ready = poll(&pfd, 1, 0);
++	if (ready == 0) {
++		if (now_s(true) - connectStarted_ > LINK_CONNECT_TIMEOUT_S) {
++			snprintf(msg, sizeof(msg), "connecting to %s port %d timed out", hostname_.c_str(), port_);
++			logError(msg);
++			close(connect_fd_);
++			connect_fd_ = -1;
+ 		}
+-		gambatte_log(RETRO_LOG_INFO, "GameLink network server connected to client!\n");
++		return false;
+ 	}
++	if (ready < 0)
++		err = errno;
++	else if (getsockopt(connect_fd_, SOL_SOCKET, SO_ERROR, &err, &len) < 0)
++		err = errno;
++	if (err != 0) {
++		snprintf(msg, sizeof(msg), "cannot connect to %s port %d: %s", hostname_.c_str(), port_,
++				strerror(err));
++		logError(msg);
++		close(connect_fd_);
++		connect_fd_ = -1;
++		return false;
++	}
++	int fd = connect_fd_;
++	connect_fd_ = -1;
++	connected(fd, "to the server");
+ 	return true;
+ }
+-bool NetSerial::startClientSocket()
+-{
+-	int fd;
+-	struct sockaddr_in server_addr;
+ 
+-	if (sockfd_ < 0) {
+-		memset((char *)&server_addr, '\0', sizeof(server_addr));
+-		server_addr.sin_family = AF_INET;
+-		server_addr.sin_port = htons(port_);
++/* A whole frame within timeout_ms: 1, nothing came: 0, closed by the other
++ * side: -1, error (errno): -2. A frame cut in half waits for its second byte
++ * once more, then counts as an error: the stream would be out of step. */
++int NetSerial::readFrame(unsigned char *frame, int timeout_ms)
++{
++	int got = 0;
++	bool second_wait = false;
++	double deadline = now_s(false) + timeout_ms / 1000.0;
+ 
+-		int fd = socket(AF_INET, SOCK_STREAM, 0);
+-		if (fd < 0) {
+-			gambatte_log(RETRO_LOG_ERROR, "Error opening socket: %s\n", strerror(errno));
+-			return false;
++	for (;;) {
++		ssize_t n = recv(sockfd_, frame + got, 2 - got, 0);
++		if (n > 0) {
++			got += (int)n;
++			if (got == 2)
++				return 1;
++			continue;
+ 		}
++		if (n == 0)
++			return -1;
++		if (errno == EINTR)
++			continue;
++		if (errno != EAGAIN && errno != EWOULDBLOCK)
++			return -2;
+ 
+-		struct hostent* server_hostname = gethostbyname(hostname_.c_str());
+-		if (server_hostname == NULL) {
+-			gambatte_log(RETRO_LOG_ERROR, "Error, no such host: %s\n", hostname_.c_str());
+-			close(fd);
+-			return false;
++		int left = (int)((deadline - now_s(false)) * 1000.0 + 0.999);
++		if (left <= 0) {
++			if (got == 0)
++				return 0;
++			if (second_wait) {
++				errno = EPROTO;
++				return -2;
++			}
++			second_wait = true;
++			left = LINK_ANSWER_TIMEOUT_MS;
++			deadline = now_s(false) + left / 1000.0;
+ 		}
++		struct pollfd pfd;
++		pfd.fd = sockfd_;
++		pfd.events = POLLIN;
++		pfd.revents = 0;
++		if (poll(&pfd, 1, left) < 0 && errno != EINTR)
++			return -2;
++	}
++}
+ 
+-		memmove((char*)&server_addr.sin_addr.s_addr, (char*)server_hostname->h_addr, server_hostname->h_length);
+-		if (connect(fd, (struct sockaddr*)&server_addr, sizeof(server_addr)) < 0) {
+-			gambatte_log(RETRO_LOG_ERROR, "Error connecting to server: %s\n", strerror(errno));
+-			close(fd);
+-			return false;
+-		}
+-		sockfd_ = fd;
+-		gambatte_log(RETRO_LOG_INFO, "GameLink network client connected to server!\n");
++bool NetSerial::writeFrame(unsigned char b0, unsigned char b1)
++{
++	unsigned char frame[2] = { b0, b1 };
++	ssize_t n;
++	do {
++		n = ::send(sockfd_, frame, 2, MSG_NOSIGNAL);
++	} while (n < 0 && errno == EINTR);
++	if (n == 2)
++		return true;
++	dropConnection(n < 0 ? strerror(errno) : "a frame was cut on the way out");
++	return false;
++}
++
++/* A few times a second: a new client, a closed connection, and the log line. */
++void NetSerial::tick()
++{
++	double now = now_s(true);
++	if (now - lastTick_ < LINK_TICK_S)
++		return;
++	lastTick_ = now;
++	if (sockfd_ >= 0) {
++		unsigned char b;
++		ssize_t n = recv(sockfd_, &b, 1, MSG_PEEK | MSG_DONTWAIT);
++		if (n == 0)
++			dropConnection("closed by the other side");
++		else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
++			dropConnection(strerror(errno));
++	}
++	if (is_server_ && sockfd_ >= 0)
++		acceptClient();
++	if (now - statsSince_ >= 1.0) {
++		logStats(now - statsSince_);
++		statsSince_ = now;
+ 	}
+-	return true;
+ }
+ 
++void NetSerial::logStats(double seconds)
++{
++	if (sent_ + received_ + noPartner_ + lateDropped_ != 0) {
++		link_log("%.1f s: sent %u, answered %u (answer avg %.1f ms, max %.1f ms), timeouts %u, "
++				"no partner %u, received %u, late answers dropped %u", seconds, sent_, answered_,
++				answered_ ? rttSum_ / answered_ : 0.0, rttMax_, timeouts_, noPartner_, received_,
++				lateDropped_);
++	}
++	sent_ = answered_ = timeouts_ = noPartner_ = received_ = lateDropped_ = 0;
++	rttSum_ = rttMax_ = 0;
++}
++
++/* This side's game drives the clock: send its byte, the answer is the byte of
++ * the other side (0xFF with nobody on the cable). */
+ unsigned char NetSerial::send(unsigned char data, bool fastCgb)
+ {
+-	unsigned char buffer[2];
++	unsigned char frame[2];
++	int r;
+ 
+-	if (is_stopped_) {
++	if (is_stopped_)
++		return 0xFF;
++	tick();
++	if (sockfd_ < 0 && !checkAndRestoreConnection(true)) {
++		noPartner_++;
+ 		return 0xFF;
+ 	}
+-	if (sockfd_ < 0) {
+-		if (!checkAndRestoreConnection(true)) {
++
++	/* an answer still due from a transfer that timed out: the late answer, or
++	 * the other side's own transfer that took our frame as its answer, settles it */
++	while (pending_ > 0) {
++		r = readFrame(frame, 0);
++		if (r == 0) {
++			noPartner_++;
+ 			return 0xFF;
+ 		}
++		if (r < 0) {
++			dropConnection(r == -1 ? "closed by the other side" : strerror(errno));
++			return 0xFF;
++		}
++		pending_--;
++		lateDropped_++;
+ 	}
+ 
+-	buffer[0] = data;
+-	buffer[1] = fastCgb;
+-#ifdef _WIN32
+-   if (::send(sockfd_, (char*) buffer, 2, 0) <= 0)
+-#else
+-	if (write(sockfd_, buffer, 2) <= 0)
+-#endif
+-   {
+-		gambatte_log(RETRO_LOG_ERROR, "Error writing to socket: %s\n", strerror(errno));
+-		close(sockfd_);
+-		sockfd_ = -1;
++	double start = now_s(false);
++	if (!writeFrame(data, fastCgb ? 1 : 0))
+ 		return 0xFF;
+-	}
++	sent_++;
++	totalSent_++;
+ 
+-#ifdef _WIN32
+-	if (recv(sockfd_, (char*) buffer, 2, 0) <= 0) 
+-#else
+-   if (read(sockfd_, buffer, 2) <= 0) 
+-#endif
+-   {
+-		gambatte_log(RETRO_LOG_ERROR, "Error reading from socket: %s\n", strerror(errno));
+-		close(sockfd_);
+-		sockfd_ = -1;
++	r = readFrame(frame, LINK_ANSWER_TIMEOUT_MS);
++	if (r == 1) {
++		double ms = (now_s(false) - start) * 1000.0;
++		rttSum_ += ms;
++		if (ms > rttMax_)
++			rttMax_ = ms;
++		answered_++;
++		return frame[0];
++	}
++	if (r == 0) {
++		pending_++;
++		timeouts_++;
++		totalTimeouts_++;
+ 		return 0xFF;
+ 	}
+-
+-	return buffer[0];
++	dropConnection(r == -1 ? "closed by the other side" : strerror(errno));
++	return 0xFF;
+ }
+ 
++/* The other side's game drives the clock: when its byte has come, answer with
++ * ours and start the transfer here. */
+ bool NetSerial::check(unsigned char out, unsigned char& in, bool& fastCgb)
+ {
+-	unsigned char buffer[2];
+-#ifdef _WIN32
+-	u_long bytes_avail = 0;
+-#else
++	unsigned char frame[2];
+ 	int bytes_avail = 0;
+-#endif
+-	if (is_stopped_) {
++
++	if (is_stopped_)
+ 		return false;
+-	}
+-	if (sockfd_ < 0) {
+-		if (!checkAndRestoreConnection(true)) {
+-			return false;
+-		}
+-	}
+-#ifdef _WIN32
+-   if (ioctlsocket(sockfd_, FIONREAD, &bytes_avail) < 0)
+-#else
+-	if (ioctl(sockfd_, FIONREAD, &bytes_avail) < 0)
+-#endif
+-   {
+-		gambatte_log(RETRO_LOG_ERROR, "IOCTL Failed: %s\n", strerror(errno));
++	tick();
++	if (sockfd_ < 0 && !checkAndRestoreConnection(true))
++		return false;
++	if (ioctl(sockfd_, FIONREAD, &bytes_avail) < 0) {
++		dropConnection(strerror(errno));
+ 		return false;
+ 	}
++	/* no data available yet */
++	if (bytes_avail < 2)
++		return false;
+ 
+-	// No data available yet
+-	if (bytes_avail < 2) {
++	int r = readFrame(frame, 0);
++	if (r == 0)
++		return false;
++	if (r < 0) {
++		dropConnection(r == -1 ? "closed by the other side" : strerror(errno));
+ 		return false;
+ 	}
+-
+-#ifdef _WIN32
+-	if (recv(sockfd_, (char*) buffer, 2, 0) <= 0) 
+-#else
+-   if (read(sockfd_, buffer, 2) <= 0) 
+-#endif
+-   {
+-		gambatte_log(RETRO_LOG_ERROR, "Error reading from socket: %s\n", strerror(errno));
+-		close(sockfd_);
+-		sockfd_ = -1;
++	if (pending_ > 0) {
++		/* the late answer to a transfer of ours that timed out, or a transfer of
++		 * the other side that crossed it and took our frame as its answer */
++		pending_--;
++		lateDropped_++;
+ 		return false;
+ 	}
+-
+-//	slave_txn_cnt++;
+-
+-	in = buffer[0];
+-	fastCgb = buffer[1];
+-
+-	buffer[0] = out;
+-	buffer[1] = 128;
+-   #ifdef _WIN32
+-      if (::send(sockfd_, (char*) buffer, 2, 0) <= 0)
+-   #else
+-   	if (write(sockfd_, buffer, 2) <= 0)
+-   #endif
+-   {
+-		gambatte_log(RETRO_LOG_ERROR, "Error writing to socket: %s\n", strerror(errno));
+-		close(sockfd_);
+-		sockfd_ = -1;
++	if (frame[1] == LINK_FRAME_ANSWER) {
++		/* an answer with no transfer of ours waiting for it */
++		lateDropped_++;
+ 		return false;
+ 	}
++	if (!writeFrame(out, LINK_FRAME_ANSWER))
++		return false;
++	received_++;
++	totalReceived_++;
+ 
++	in = frame[0];
++	fastCgb = frame[1] != 0;
+ 	return true;
+ }
+diff --git a/libgambatte/libretro/net_serial.h b/libgambatte/libretro/net_serial.h
+index fb0edeb..8ce1161 100644
+--- a/libgambatte/libretro/net_serial.h
++++ b/libgambatte/libretro/net_serial.h
+@@ -8,7 +8,11 @@
+ 
+ #include <gambatte.h>
+ #include <time.h>
++#include <string>
+ 
++/* The Game Link cable over TCP. Each transfer is a frame of two bytes: the
++ * data byte, then 0 or 1 (the CGB fast clock) from the side whose game drives
++ * the clock, or 128 in the answer of the other side. */
+ class NetSerial : public gambatte::SerialIO
+ {
+ 	public:
+@@ -22,10 +26,18 @@ class NetSerial : public gambatte::SerialIO
+ 		virtual unsigned char send(unsigned char data, bool fastCgb);
+ 
+ 	private:
++		bool checkAndRestoreConnection(bool throttle);
+ 		bool startServerSocket();
+-		bool startClientSocket();
+ 		bool acceptClient();
+-		bool checkAndRestoreConnection(bool throttle);
++		bool startClientSocket();
++		bool finishClientSocket();
++		void connected(int fd, const char *who);
++		void dropConnection(const char *why);
++		void logError(const char *msg);
++		void tick();
++		void logStats(double seconds);
++		int  readFrame(unsigned char *frame, int timeout_ms);
++		bool writeFrame(unsigned char b0, unsigned char b1);
+ 
+ 		bool is_stopped_;
+ 		bool is_server_;
+@@ -34,8 +46,23 @@ class NetSerial : public gambatte::SerialIO
+ 
+ 		int server_fd_;
+ 		int sockfd_;
++		int connect_fd_;           /* a client connection still being made */
++
++		double lastConnectAttempt_; /* monotonic seconds */
++		double lastClientStart_;
++		double connectStarted_;
++		double lastTick_;
++		double statsSince_;
++		std::string lastError_;     /* an error is logged once until it changes */
++
++		/* transfers this side started whose answer did not come in time; the
++		 * late answer is dropped when it comes */
++		unsigned pending_;
+ 
+-		clock_t lastConnectAttempt_;
++		/* the link log, once a second while the cable is in use */
++		unsigned sent_, answered_, timeouts_, noPartner_, received_, lateDropped_;
++		double rttSum_, rttMax_;
++		unsigned long totalSent_, totalReceived_, totalTimeouts_;
+ };
+ 
+ #endif

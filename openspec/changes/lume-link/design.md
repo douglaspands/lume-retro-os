@@ -144,6 +144,8 @@ O repasse é genérico, então serve antes de o `lume-link` existir: abre já um
 
 O launcher escreve uma linha JSON por pedido (convidar, aceitar com o jogo escolhido, recusar, cancelar) no FIFO `/run/lume/link/cmd`, como já faz com o serviço de rede; só o usuário `game` e o root escrevem nele. Não há resposta pelo FIFO: o resultado é a mudança do arquivo de estado, que o launcher já acompanha. Os pedidos são congelados no `lume-core` junto da 3.2, com os mesmos cuidados das mensagens.
 
+Na 3.2 (2026-12-21) o mesmo FIFO recebe também os pedidos do `lume-run`: `ready` (save copiado), `serving` (o servidor da partida de pé), `end` e `busy` (jogo aberto fora de partida, que recusa convites sozinho), e o `invite` ganhou `port` para quem já joga (5.3), que então hospeda a partida. Como os membros não se alcançam (D3), o centro joga em toda partida: o convite de um membro vai só ao centro. Contrato em `docs/LUME-LINK.md`, "Contrato do `lume-link`".
+
 ## Risks / Trade-offs
 
 - [O cabo não forma a ligação em nenhum arranjo] → é a primeira tarefa; sem ela nada mais começa.

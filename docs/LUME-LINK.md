@@ -1,6 +1,6 @@
 # lume-link: consoles ligados entre si
 
-Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto existem o proxy de desenvolvimento, a opção USB (sem a tela) e os formatos da sessão.
+Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto existem o proxy de desenvolvimento, a opção USB (sem a tela), os formatos da sessão e o programa `lume-link` (provado só no PC; ver "Contrato do `lume-link`").
 
 ## Opção USB
 
@@ -19,6 +19,34 @@ Chave `usb_ssh` em `ROMS/system/lume/settings.toml`. Quem obedece é o `usb-gadg
 - **Uma sessão que cai não mata tudo:** um programa que ela deixou rodando pode continuar no console, sem conexão com o PC.
 - No `events.log`: `usb OK usb option: turned off in the settings (no SSH, no file copy, no MTP)` e `usb OK usb option: turned on in the settings`.
 
+## Quem inicia o `lume-link` (tarefa 3.1)
+
+O `usb-gadget` (serviço `lume-usb`) inicia e encerra o `lume-link`; nada roda no boot nem sem cabo. A chamada fica isolada em `link_start` e `link_stop` no `usb-gadget`: `/usr/bin/lume-link center --listen <endereço próprio>` ou `/usr/bin/lume-link member --center <endereço do centro>`, com `--model` da placa, em segundo plano, um por interface do cabo (pid em `/run/lume/usb/link.<if>.pid`, saída em `link.<if>.log`), encerrado por SIGTERM. Sem o programa instalado, nada acontece.
+
+| Papel da porta | Quando inicia | Como | Quando encerra |
+|---|---|---|---|
+| device (o console é o gadget) | a rede do cabo sobe (UDC `configured`) | `member --center <.2>` | a rede cai (cabo tirado, PC solta), o serviço para |
+| host (outro console no cabo) | o udev vê uma interface do `cdc_ncm` cujo aparelho USB diz `Lume Retro OS` | `center --listen <.2 da rede do outro>` | a interface some, o serviço para |
+
+- **Endereços:** no papel host o console pega o `.2` do `/30` do outro, calculado pelo número de série que o outro publica no USB (a mesma conta do `net_addrs`), sem cliente DHCP: é o mesmo endereço que o `udhcpd` do outro daria. O outro fica com o `.1`.
+- **Cabo no PC:** no papel device o console não sabe se a outra ponta é um PC. O `lume-link` membro procura o centro no `.2` por 30 segundos e desiste sozinho (D4); o `usb-gadget` não o inicia de novo enquanto a rede continuar de pé. O MTP e o SSH seguem como antes. No papel host, uma interface `cdc_ncm` que não é de um console Lume (um adaptador de rede USB) fica de fora, com um evento.
+- **NetworkManager:** não gerencia nenhuma das duas interfaces (`unmanaged-devices=*,except:type:wifi` e `NM_UNMANAGED` na regra do udev `90-lume-usb-link.rules`).
+- **Concessão do DHCP:** o `udhcpd` do papel device dá um único endereço; o arquivo de concessões é zerado e o `udhcpd` reiniciado a cada vez que a rede sobe, então um console ligado depois do PC recebe o endereço.
+
+### Cabo USB-C para USB-C: `usb-gadget console-host on|off`
+
+Num cabo C-C entre dois consoles nenhum pino ID muda e nenhum lado dá VBUS, então nada acontece sozinho. O R36S (único com *role switch*; o GA36 não fornece VBUS, P-54) vira host por pedido:
+
+```
+/usr/libexec/lume/usb-gadget console-host on    # pelo menu (5.x) ou por SSH
+/usr/libexec/lume/usb-gadget console-host off
+```
+
+- **on:** recusa sem *role switch*, com o UDC fora de `not attached` (um PC no cabo: duas fontes de VBUS) ou com adaptador OTG. Senão: papel host, confere o regulador `otg_switch` ligado (até 2 s), `modprobe cdc_ncm` e espera até 20 s (`CONSOLE_HOST_WAIT`) um console Lume; ao achar, o `lume-link` centro começa como acima. Enquanto está ligado, o pino ID não decide o papel.
+- **Sozinho com um jogo de GBA aberto:** ver "Ligação automática pelo cabo C-C (5.5)" (a sondagem usa este mesmo caminho, sem log por sondagem).
+- **off** (pedido, ninguém em 20 s, o outro console saiu ou o serviço parou): `lume-link` encerrado, papel device, `otg_switch` desligado, a rede do gadget volta com um PC.
+- **Resposta:** o comando espera e imprime o estado de `/run/lume/usb/console-host`: `on <if> <endereço próprio> <endereço do outro>`, `off <motivo>` ou `refused <motivo>`; sai com 0 quando o estado é o pedido. Cada passo vai ao log do kernel (`lume-usb: console-host: ...`) e ao `events.log` (`usb OK|FAIL console-host: ...`).
+
 ## Mensagens da sessão
 
 Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma linha dos exemplos exige uma versão nova; acrescentar um campo, um tipo ou um motivo, não.
@@ -30,10 +58,10 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 
 | `type` | Quem manda | Campos | Para quê |
 |---|---|---|---|
-| `hello` | os dois lados, sempre a primeira linha | `name`, `model`, `build` | apresentação |
+| `hello` | os dois lados, sempre a primeira linha | `name`, `model`, `build` e, desde a 3.2, `arch` | apresentação |
 | `welcome` | centro | `you`, `session` | o número dado ao console e o identificador da sessão |
 | `members` | centro, a cada mudança | `members`: lista de `n`, `name`, `model`, `build` | quem está na sessão |
-| `invite` | qualquer membro | `invite` e a oferta | convite |
+| `invite` | qualquer membro | `invite`, a oferta e, se quem convida já joga, `port` | convite |
 | `accept` | cada convidado | `invite` e a oferta dele | aceite, com o jogo que ele escolheu |
 | `refuse` | convidado ou centro | `invite`, `reason` | recusa |
 | `ready` | cada jogador | `invite` | o save está copiado e o jogo pode abrir |
@@ -45,7 +73,11 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 
 **Motivos (`reason`):** `refused`, `timeout`, `busy`, `cancelled`, `full`, `core_version`, `no_mode`, `save_copy`, `start_failed`, `quit`, `sleep`, `link_lost`, `other`. Um motivo desconhecido é lido como `other`.
 
-**Servidor da partida:** fica no endereço que a conexão da sessão já usa, na porta do `start`. Assim a partida também passa pelo `lume link-proxy`.
+**Servidor da partida:** fica no endereço que a conexão da sessão já usa, na porta do `start`. Assim a partida também passa pelo `lume link-proxy`. O primeiro de `players` hospeda: o centro, ou o membro que convidou com `port` (ver "Contrato do `lume-link`").
+
+**Acréscimos da 3.2** (campos opcionais, as linhas acima não mudam): `arch` no `hello` (a arquitetura como o catálogo a chama, para os modos com `arch` em `same`) e `port` no `invite`. A sessão escuta na porta TCP **55430** (`link::PORT`).
+
+**Acréscimos da 5.5** (opcionais, ausentes quando desligados; nenhuma linha congelada muda): `auto: true` no `invite` (o chamado de um jogo que se liga sozinho pelo cabo direto), o mesmo `auto` no `play` do arquivo de estado, e `auto` (a oferta do jogo aberto) no pedido `busy`. Ver "Ligação automática pelo cabo C-C (5.5)".
 
 **Exemplo:** o membro 2 convida, com três consoles na sessão, e o jogo é para dois.
 
@@ -86,6 +118,87 @@ Escrito pelo `lume-link` e lido pelo launcher e pelo `lume-run`. É um objeto JS
 - `other`: `v` e, se ele se apresentou, `console`.
 
 Um arquivo de outra versão, cortado ou sem o que a fase garante é lido como se não existisse. O `title` do jogo fica neste arquivo, que está em RAM; nenhum log o copia.
+
+## Contrato do `lume-link`
+
+Programa `/usr/bin/lume-link` (crate `lume/lume-link`, pacote `lume-launcher`; tarefa 3.2). Liga a sessão entre consoles: descoberta, membros, convite, resposta, conferência de versão e de modo, e queda. Não abre jogo nenhum: quem abre é o `lume-run` (6.1), lendo o arquivo de estado.
+
+### Início e fim (para o `lume-usb`, tarefa 3.1)
+
+Roda como root, só enquanto a rede do cabo existe; nunca no boot. Um processo por console.
+
+| Papel da porta | Comando |
+|---|---|
+| host (centro) | `lume-link center --listen <ip do console nessa interface> [--listen <outro ip>]... --model <ga36\|r36s>` |
+| device (membro) | `lume-link member --center <ip .2 da rede dele> --model <ga36\|r36s>` |
+| device, modo de desenvolvimento do proxy (D14) | `lume-link center --listen <ip .1 do console> --model ...` |
+
+- **Parar:** `SIGTERM` (ou `SIGINT`, `SIGHUP`) quando a rede do cabo cai. Ele fecha as conexões, apaga `/run/lume/link/state` e `/run/lume/link/cmd` e grava `link OK stopped`. Sai com 0.
+- **Termina sozinho:** o membro que não acha o centro em 30 s, e o centro que fica 60 s sem nenhum membro (o cabo foi a um PC). Saída 0, com o evento `search: ...`. Não é para reiniciar: o próximo início é a próxima subida da rede do cabo.
+- **Saída 1:** não escutou no endereço pedido, ou não criou o FIFO (evento `FAIL`). **Saída 2:** opções erradas.
+- **Escuta:** só o centro, só nos endereços de `--listen`, na porta 55430 (`--port`). O membro não abre porta nenhuma (D4); o teste confere pelos sockets do processo.
+- **Identidade:** `--model` (o `board` do `lib.sh`), `--name` (padrão `Lume <MODELO>`), `--build` (padrão: o `build:` de `/boot/VERSION`); a arquitetura vem do próprio binário.
+- **Tempos** (opções em milissegundos, curtas só nos testes): procura `--search-ms` (30000 no membro, 60000 no centro), nova tentativa `--retry-ms` 1000, resposta ao convite `--answer-ms` 60000, do aceite ao início `--start-ms` 30000, `--ping-ms` 1000 e `--drop-ms` 4000 (um console calado por 4 s caiu: o aviso sai antes dos 5 s da spec).
+- **Custo:** parado, dorme em chamadas bloqueantes (uma thread por conexão, uma no FIFO, uma nos sinais); o teste mede zero de CPU no centro esperando. Em sessão, acorda uma vez por segundo para o `ping`.
+- **Ambiente:** `LUME_RUN` (padrão `/run/lume`), `LUME_CATALOG` (o `same` de cada modo), `LUME_ARCH`.
+
+### Pedidos (FIFO `/run/lume/link/cmd`, D15)
+
+Uma linha JSON por pedido, com `v` (`REQUEST_VERSION` = 1) e `req`, escrita sem bloquear por `lume_core::link::send_to` (até 4096 bytes, então linhas de dois escritores nunca se misturam). O FIFO é criado pelo `lume-link` com modo `0620` e grupo `game`: só o root e o usuário `game` escrevem. Não há resposta: o resultado é o próximo arquivo de estado. Um pedido fora de hora é ignorado (linha no stderr).
+
+| `req` | Quem manda | Campos | Quando vale |
+|---|---|---|---|
+| `invite` | launcher (5.2), `lume-menu` (5.3) | a oferta e, se este console já joga e serve a partida, `port` | fase `session` |
+| `accept` | launcher | `invite` e a oferta do jogo escolhido aqui | `invite` de outro console |
+| `refuse` | launcher | `invite` | `invite` de outro console |
+| `cancel` | launcher, `lume-menu` | `invite` | o próprio convite, antes do início |
+| `ready` | `lume-run` | `invite` | `starting`: o save foi copiado (6.2) |
+| `serving` | `lume-run` de quem hospeda | `invite`, `port` | `starting`, com `play.start` de porta 0 |
+| `end` | `lume-run` | `invite`, `reason` (`quit`, `sleep`, `save_copy`, `start_failed`) | `starting` ou `match`; depois de `lost`, avisa que o jogo fechou |
+| `busy` | `lume-run` | `on` e, desde a 5.5, `auto` (a oferta de um jogo que se liga sozinho) | um jogo aberto fora de partida (`true`) e fechado (`false`) |
+
+```
+{"v":1,"req":"invite","system":"gba","core":"gpsp_lume","core_version":"0.91-r3","modes":[{"id":"wireless","max":4}],"game":"ABCD","title":"Exemplo"}
+{"v":1,"req":"accept","invite":33554433,"system":"gba", ...}
+{"v":1,"req":"serving","invite":33554433,"port":55435}
+{"v":1,"req":"busy","on":true}
+{"v":1,"req":"busy","on":true,"auto":{"system":"gba","core":"gpsp_lume", ...}}
+```
+
+A oferta é a do jogo deste console (`LinkMode::offer()` dá os modos do catálogo). O número do convite é escolhido por quem convida: o número do membro nos 8 bits altos e um contador nos 24 baixos, então dois consoles nunca repetem.
+
+### O que o launcher e o `lume-run` leem no arquivo de estado
+
+| Fase | Mostrar / fazer |
+|---|---|
+| sem arquivo | nenhum outro console: a linha "Jogar com outro console" some |
+| `search` | procurando; a linha some |
+| `version` | o outro usa outra versão: `other.is_older()` diz qual atualizar (3.3) |
+| `session` | `members` (nome e modelo de cada um), linha disponível; `reason` diz como acabou o último convite ou partida |
+| `invite`, `play.from == me` | esperando a resposta, com Cancelar |
+| `invite`, `play.from != me` | convite recebido: quem (`member(play.from)`), o jogo (`play.title`, `play.system`), Aceitar e Recusar (5.1: foco em Recusar) |
+| `starting` | aceito: o `lume-run` copia o save e manda `ready`. Quem hospeda e ainda não serve tem `play.start` com `mode`, `players` e porta 0: abre o jogo como servidor nesse modo e manda `serving` |
+| `match` | `play.start`: `mode`, `players` (o primeiro hospeda) e `server`. Se `players[0] == me`, este console é o servidor (o papel `center` das opções do core, `LinkRole::Center`) e escuta em `server`; senão conecta em `server` (`LinkRole::Member`) |
+| `lost` | a ligação deste console caiu na partida: o jogo segue, aviso na tela; ao fechar o jogo, `end` |
+| qualquer, `play.auto` | partida automática do cabo direto (5.5): o launcher não mostra nada; o `lume-run` do jogo aberto cuida de tudo |
+| `match` vira `session` ou `search` | a partida acabou para todos; `reason` diz por quê (`quit`, `link_lost`, `sleep` ...): aviso na tela, o jogo segue sozinho |
+
+O `lume-ui` não precisa acordar para isso: o arquivo é trocado inteiro (rename), e um `inotify` na pasta `/run/lume/link/` basta.
+
+### Regras da sessão
+
+- **Estrela:** cada membro fala só com o centro. O centro joga em toda partida: um convite do centro vai a todos os membros; o de um membro vai só ao centro, porque os membros não se alcançam (sem encaminhamento, spec `usb-otg`). Uma partida entre dois membros precisa de um repasse no centro, que não existe (pendência aberta, só com hub).
+- **Quem hospeda:** o centro, ou quem convidou com `port` (5.3: o jogo já está aberto e serve a partida; o centro conecta nele pelo endereço da conexão da sessão).
+- **Um convite por vez:** outro convite durante um convite ou uma partida recebe `refuse` com `busy`. Um console com `busy` ligado recusa sozinho, sem mostrar nada, e quem convidou vê `busy`.
+- **Formação:** o centro confere cada aceite (mesmo core e mesma versão; o primeiro modo do convite que todos têm, para esse número de jogadores, com o `same` do catálogo: `game` e `arch`; sem catálogo, tudo igual). Aceite que não serve recebe `refuse` com `core_version` ou `no_mode`; com todos respondidos e nenhum aceite, o convite acaba com o motivo da última recusa. A partida forma quando o modo enche ou todos responderam (ou no fim dos 60 s, com quem aceitou); quem sobrou recebe `refuse` com `full`, e quem convidou recebe o `accept` de cada jogador.
+- **Início:** o centro manda `start` quando todos mandaram `ready` e quem hospeda serve (`serving`, ou o `port` do convite). Sem isso em 30 s, `end` com `start_failed`.
+- **Queda:** um console calado por 4 s, ou com a conexão fechada, saiu. No centro: a lista muda, e o convite ou a partida dele acaba com `link_lost` para os outros. No membro: na partida, fase `lost`; fora dela, volta a procurar o centro por 30 s.
+- **Versão diferente:** o centro responde com o próprio `hello` e fecha; os dois ficam na fase `version` até o cabo sair, sem tentar de novo.
+- **Chamado automático (5.5):** um `invite` com `auto` é aceito na hora por um console com `busy` ligado e uma oferta `auto` (um jogo que se liga sozinho aberto, sem convite nem partida em curso), e recusado com `busy` por qualquer outro, mesmo parado no launcher; nenhuma tela mostra um `play` com `auto`. O membro chama ao entrar na sessão ou quando o jogo abre; o centro chama só quando o jogo dele abre (ou um `lume-link` novo é avisado). Dois chamados cruzados: o centro desiste do seu (`end` com `cancelled`) e aceita o do membro; o membro ignora o do centro. O jogo que fecha (`busy` desligado) antes do início encerra o chamado com `quit`.
+
+### Log
+
+Linhas `lume-link: ...` no stderr (o `lume-usb` as manda ao log do boot) e eventos da categoria `link` no `events.log` (ver `docs/LOGS.md`), em inglês, nunca com o título do jogo nem o nome dos consoles (vêm do outro console): início (`center: listening on ...`, `member: looking for the center at ...`), `member <n> joined: <modelo> build <build> <arch>`, `member <n> left: <motivo>`, `joined the session as member <n>`, `invite <n> from ...: <sistema> <core> <versão> modes ...`, `invite <n>: accepted by member <n>`, `refused by member <n>: <motivo>`, `invite <n>: match <modo> for members ..., member <n> hosts`, `match <n> started: <modo>, members ..., port <p>`, `<invite|match> <n> ended: <motivo>`, `version: ...` (`FAIL`), `search: ...` (`FAIL`), `center lost ...` (`FAIL`), `stopped`.
 
 ## Proxy no PC (`lume link-proxy`)
 
@@ -160,16 +273,77 @@ A saída B (dois GBAs em cada console) foi medida com o `mgba_splitscreen` no GA
 
 **Para testar (GBA):** `tests/device/link_match.py --core <pasta>` monta em RAM um core em teste (`<pasta>/<arch>/gpsp_libretro.so`) por cima dos dois cores de GBA do console. Os consoles suspendem por falta de uso: durante uma prova longa, `idle after=0` no `power.conf` do cartão e `reload` em `/run/lume/power`, desfeitos no fim.
 
-## Multijogador por netplay (NES, Master System, Mega Drive, SNES)
+## Cabo link do GB e do GBC no `gambatte`
 
-Estes sistemas não têm cabo link: o multijogador deles é com dois controles no mesmo console. Entre dois consoles, é o netplay comum do RetroArch 1.22.2, por **sincronização de entrada** (`NETPLAY_MODUS_INPUT_FRAME_SYNC` em `network/netplay/netplay_frontend.c`): os dois consoles rodam o mesmo jogo, e cada um manda só os botões do seu jogador a cada quadro. Quando a entrada do outro ainda não chegou, o RetroArch segue com a anterior e, ao recebê-la diferente, volta ao estado guardado daquele quadro e refaz os quadros até o atual (*rollback*). No catálogo é o modo `pads` (`how = "input"`, 2 consoles) dos cores `fceumm`, `nestopia`, `snes9x2005_plus_lume`, `genesis_plus_gx_lume` e `picodrive`, só nesses quatro sistemas (o Game Gear, no mesmo core, fica de fora: não tem segundo controle). Formato em `docs/CATALOG.md`.
+O GB e o GBC usam o cabo link por rede do próprio `gambatte` (tarefa 8.1), não o netplay do RetroArch. O core da imagem nos dois sistemas é o `gambatte_lume`, o único de GB e GBC desde a 8.1: o build `_lume` empatou com o do Alpine no GA36 (mesmo clock, mesmos quadros, 2026-11-20) e é o que leva o patch `aports/_lume_patches/libretro-gambatte/0001-*.patch`. O pacote do Alpine (`libretro-gambatte`) saiu da imagem. As opções do core ficam na mesma pasta de antes (`config/Gambatte/`), porque o nome que o core informa ao RetroArch não muda.
+
+**Como o cabo do core funciona** (commit `cd1e180` do upstream, `libgambatte/libretro/net_serial.cpp`): uma conexão TCP entre dois consoles, com as opções do core `gambatte_gb_link_mode` (`Network Server` ou `Network Client`), `gambatte_gb_link_network_port` (56400 a 56420) e o endereço do servidor em 12 opções de um dígito (`gambatte_gb_link_network_server_ip_1` a `_12`, quatro octetos de 3 dígitos). Ser servidor ou cliente só decide quem escuta; o resto é igual nos dois lados. Cada transferência é um quadro de 2 bytes:
+
+- o jogo que manda o relógio (escreve o registrador serial com o relógio interno) envia o byte dele e **espera a resposta**: a emulação desse console fica parada até ela chegar;
+- o outro console confere a conexão a cada evento da emulação enquanto o jogo dele espera com o relógio externo; quando o byte chega, responde com o seu (segundo byte 128) e completa a transferência ali.
+
+Os dois **não precisam rodar na mesma velocidade** nem no mesmo quadro: só o lado do relógio espera, e só durante cada transferência. O custo é que a resposta chega quando a emulação do outro roda, ou seja, até um quadro (16,7 ms) mais a ida e volta pelo cabo. Uma troca com centenas de bytes fica mais lenta que no hardware, como no upstream; a prova no aparelho mede quanto.
+
+**O que o patch muda**, sem mudar os quadros (um PC com o core do upstream ainda liga):
+
+| Upstream | Com o patch |
+|---|---|
+| a resposta é esperada para sempre: um cabo tirado no meio trava o jogo | sem resposta em 100 ms, a transferência lê `FF`, como no hardware sem ninguém no cabo; enquanto essa resposta não chega, as próximas leem `FF` na hora, sem enviar nada, e a resposta atrasada é descartada |
+| o cliente conecta com `connect` bloqueante: um endereço que não responde trava o jogo por minutos | a conexão é feita em segundo plano, com nova tentativa a cada segundo |
+| novas tentativas a cada 5 s de tempo de CPU (`clock()`) | a cada segundo de relógio (o centro e o membro abrem o jogo quase juntos) |
+| o servidor escuta em todas as interfaces | escuta só no endereço das opções quando há um (D11: só a interface da ligação, nada pelo Wi-Fi); `0.0.0.0`, o padrão, continua sendo todas |
+| qualquer opção do core mudada no menu derruba a conexão | a mesma função, porta e endereço mantêm a conexão |
+| leitura de 2 bytes sem conferir se vieram os dois; `write` pode matar o RetroArch com `SIGPIPE` | quadros lidos inteiros, `MSG_NOSIGNAL`, `TCP_NODELAY`, *keepalive* que acha uma ligação morta em poucos segundos, e uma conexão nova do cliente substitui a antiga |
+
+**No catálogo:** o modo `cable` do `gambatte_lume` (`how = "core_options"`, 2 consoles, `same = ["core_version"]`), com as opções do core de cada papel (formato em `docs/CATALOG.md`). O centro é o servidor e escuta no endereço dele na ligação; o membro é o cliente e conecta no endereço pelo qual alcança o centro (o `.1` do centro pelo cabo direto, ou o `.2` do PC com o `lume link-proxy`). A porta é a 56400, que o proxy já repassa. O jogo não precisa ser o mesmo: a troca entre versões diferentes de uma família, e entre um jogo de GB e um de GBC no mesmo core, é o uso central. A partida (6.1) grava essas opções num arquivo de opções só da sessão, junto das opções do usuário para o core, e o apaga no fim; o arquivo do usuário fica intacto.
+
+**O log da ligação** (no log do frontend, linhas `[Gambatte] link: ...`): início e fim, com o papel, o endereço e a porta, e os totais; escuta e conexões (`listening on`, `connected to the client <endereço>`, `connected to the server`, `disconnected: <motivo>`, `a new connection ... replaces the old one`); um erro de conexão uma vez até mudar; e, uma vez por segundo enquanto o cabo está em uso: transferências enviadas e respondidas, **tempo de resposta médio e máximo**, esperas esgotadas, transferências sem ninguém no cabo, recebidas e respostas atrasadas descartadas.
+
+**Provado no PC** (2026-12-20, só o código do cabo, `net_serial.cpp` com o patch, compilado para x86 e ligado a um programa de teste com dois processos pelo *loopback*): 200 transferências em ordem; cliente aberto antes do servidor; outro lado morto e outro lado sem ouvir (`FF` em 100 ms, depois na hora, e o fluxo em ordem quando ele volta); servidor num endereço não aceita no outro; 2000 transferências contra um endereço que não responde em 2,1 s sem travar; cliente que reabre o jogo; e a mesma opção de novo sem derrubar a conexão. O core inteiro compila no PC com o patch (`-std=c++98`, sem aviso). Falta o aparelho (8.2).
+
+**Para testar:** `uv run python tests/device/link_match.py --system gb --game <texto> --member-game <texto> --keep-open`, com os consoles no PC: o teste grava as opções de cada papel na cópia em RAM das opções do core (e as devolve no fim), o proxy repassa a 56400, e ele confere a conexão nos dois pelo log do core. Como o jogo só usa o cabo na sala de ligação, os dados nos dois sentidos só são conferidos com `--keep-open`, com uma pessoa jogando. Antes da imagem nova, o core em teste vai por `--core <pasta>` (`<pasta>/<arch>/gambatte_libretro.so` cobre o `gambatte_lume_libretro.so` do console).
+
+## Multijogador por netplay (sistemas de dois controles)
+
+Estes sistemas não têm cabo link: o multijogador deles é com dois controles no mesmo console. Entre dois consoles, é o netplay comum do RetroArch 1.22.2, por **sincronização de entrada** (`NETPLAY_MODUS_INPUT_FRAME_SYNC` em `network/netplay/netplay_frontend.c`): os dois consoles rodam o mesmo jogo, e cada um manda só os botões do seu jogador a cada quadro. Quando a entrada do outro ainda não chegou, o RetroArch segue com a anterior e, ao recebê-la diferente, volta ao estado guardado daquele quadro e refaz os quadros até o atual (*rollback*). No catálogo é o modo `pads` (`how = "input"`, 2 consoles) do core padrão de cada sistema de dois controles (nos tabuleiros de arcade, do FinalBurn Neo, uma das alternativas); a tabela abaixo diz quais sistemas, com que core e por quê. Formato em `docs/CATALOG.md`.
+
+### Sistemas (2026-12-21)
+
+Valores lidos nas fontes, não medidos: o `savestate_features` do `.info` do `libretro-core-info` 1.22.2 (os builds `_lume` copiam o do upstream), os avisos de estado (`RETRO_SERIALIZATION_QUIRK_*`) e o código de save state de cada core no commit fixado no `aports/`. O atraso é o ponto de partida (`netplay_input_latency_frames_min` e `_range` do modo); a prova no aparelho (11.6) confirma ou ajusta.
+
+| Sistema | Core | `.info` | Avisos do core | Entre GA36 e R36S | Atraso (mín. + faixa) | Situação |
+|---|---|---|---|---|---|---|
+| NES | `fceumm`, `nestopia` | deterministic | nenhum | sim | 1 + 2 | modo `pads` (11.1) |
+| SNES | `snes9x2005_plus_lume` | deterministic | nenhum | sim | 1 + 2 | modo `pads` (11.1) |
+| Master System, Mega Drive, SG-1000, Sega CD | `genesis_plus_gx_lume` | deterministic | `PLATFORM_DEPENDENT` | **não** (`same` com `arch`) | 1 + 2 | modo `pads`; só entre consoles da mesma arquitetura até o patch da 11.7 |
+| 32X | `picodrive_lume` | deterministic | nenhum | a provar (`same` com `arch`) | 1 + 2 | modo `pads`; só entre consoles da mesma arquitetura até a prova da 11.6 |
+| TurboGrafx-16 e -CD | `mednafen_pce_fast` | deterministic | nenhum | sim | 1 + 2 | modo `pads` |
+| Atari 2600 | `stella_lume` | deterministic | nenhum | sim | 1 + 2 | modo `pads` |
+| PlayStation | `pcsx_rearmed_lume` | deterministic | nenhum | sim | 2 + 2 | modo `pads`, com o patch 0002 do core |
+| Arcade, CPS-1, CPS-2, CPS-3, Neo Geo | `fbneo`, `fbneo_pgo_lume` | deterministic | `ENDIAN_DEPENDENT` (os dois são little-endian) | sim | 2 + 2 | modo `pads`; o jogo abre no FinalBurn Neo |
+| Arcade, CPS-1, CPS-2, Neo Geo | `fbalpha2012` (o padrão) | serialized | nenhum | — | — | **fora**: o RetroArch recusa |
+| Arcade | `mame2003_plus`, `mame2003_plus_pgo_lume` | basic | nenhum | — | — | **fora**: o RetroArch recusa |
+| Game Gear | `genesis_plus_gx_lume` | — | — | — | — | **fora**: um controle só (o cabo Gear-to-Gear não é emulado pelo core) |
+| Doom | `prboom_lto_lume` | basic | — | — | — | **fora**: o core tem um jogador; o multijogador do Doom é o jogo em rede dele mesmo, não dois controles |
+| GB, GBC, GBA | — | — | — | — | — | cabo link (seções acima, 7.x e 8.x) |
+| N64, PSP | — | — | — | — | — | outro estudo |
+
+**Genesis Plus GX entre 32 e 64 bits.** O core avisa `RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT` em `retro_init` (`libretro/libretro.c`), e com razão: o save state copia estruturas inteiras com ponteiros dentro, `Z80_Regs` (`daisy`, `irq_callback`, `core/z80/z80.h`) e o `YM2612` (`FM_SLOT.DT`, `FM_CH.connect1` a `connect4` e `mem_connect`, `core/sound/ym2612.c`). Num ARM de 32 bits o ponteiro tem 4 bytes e no de 64, 8 com alinhamento de 8, então o estado do GA36 e o do R36S têm tamanhos e posições diferentes. O RetroArch recusa a conexão entre os dois ("This core does not support netplay between different platforms"), e por isso o modo leva `arch` em `same`: o par GA36 e R36S do usuário não joga Master System, Mega Drive, SG-1000 nem Sega CD por netplay; dois GA36 ou dois R36S jogam. A correção possível (11.7) é um patch dos builds `_lume` que grava essas estruturas no formato de 64 bits nos dois consoles (o ponteiro num campo de 8 bytes, zerado, e refeito na leitura como o core já faz), sem mudar nada no R36S; no GA36 os save states antigos desses sistemas deixariam de abrir, ou precisariam de um leitor do formato antigo. Essa troca é decisão do usuário, por isso o patch não foi escrito nesta tarefa. Os valores das tabelas de som (`sin`, `pow` na inicialização) podem diferir no último bit entre as duas arquiteturas; só mudam o som e o CRC do estado, não o jogo.
+
+**PicoDrive entre 32 e 64 bits.** O core não avisa nada, e o estado tem formato próprio que um core de 68000 lê do outro. Mas o build de armv7 usa os núcleos em assembly ARM (Cyclone no 68000, DrZ80 no Z80, o YM2612 em assembly) e o de aarch64 os em C (FAME, CZ80): dois emuladores de CPU diferentes, cuja contagem de ciclos não tem garantia de ser igual. Por isso o modo do 32X leva `arch` até a prova no par misto (11.6) mostrar o contrário.
+
+**PlayStation: o patch 0002.** O `pcsx_rearmed` liga, no padrão `auto` de uma CPU de vários núcleos, uma thread que compila os blocos do dynarec; enquanto ela compila, o bloco roda no interpretador (`ari64_execute_threaded_slow`), que conta ciclos de outro jeito. Os ciclos de um quadro passam a depender do tempo da thread: os dois consoles se afastam e um quadro refeito sai diferente do original. O patch `aports/libretro-pcsx-rearmed/0002-netplay-dynarec-thread-off.patch` (os builds `_lume` o copiam) desliga a thread quando o RetroArch diz que a sessão é de netplay (`RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT` = `ROLLBACK_NETPLAY`, perguntado em cada `retro_serialize`), como a opção "disabled", até o fim da sessão; fora do netplay nada muda. O resto do estado é portátil: a estrutura `psxRegisters` é gravada só até antes dos ponteiros (`offsetof(psxRegisters, gteBusyCycle)`). O GTE do armv7 usa rotinas NEON e ARM e o do aarch64 as suas: as duas seguem o GTE em C bit a bit (o dynarec as confere com `DRC_DBG`), a confirmar na prova.
+
+**Arcade no FinalBurn Neo.** O padrão dos tabuleiros, o FB Alpha 2012, tem `savestate_features = "serialized"` no `.info`, abaixo do `deterministic` que o netplay pede: o RetroArch recusa ("Core does not support netplay.") e o modo não existe nele. O MAME 2003-Plus tem `basic`, mesma recusa. O FinalBurn Neo, já no catálogo como alternativa de todos os tabuleiros e padrão do CPS-3, é `deterministic`, só avisa `ENDIAN_DEPENDENT` (os dois consoles são little-endian) e foi escrito para o netplay: grava o contexto do 68000 sem os ponteiros (`m68k_context_size_no_pointers`), não usa o Cyclone no ARM justamente para o estado valer entre plataformas (`retro_common.cpp`) e desliga as pontuações salvas (`hiscore`) quando o contexto é de netplay (`retro_memory.cpp`). Na partida o jogo abre no FinalBurn Neo nos dois consoles; o romset tem de ser o do FinalBurn Neo, não o do FB Alpha 0.2.97.29. O `fbneo_pgo_lume` só existe no armv7: com o R36S no `fbneo`, os dois são a mesma fonte e a mesma versão (o PGO não muda o resultado de nenhuma conta), mas a sessão (6.1) precisa aceitar os dois como o mesmo core.
+
+**Por que o atraso maior no PlayStation e no arcade.** No netplay o RetroArch grava um save state a cada quadro e, quando a entrada do outro chega diferente, carrega um e refaz os quadros. No PlayStation o estado tem 4,25 MB (`retro_serialize_size` = 0x440000): só copiá-lo a cada quadro já é cerca de 255 MB/s, uma parte grande da memória do Cortex-A7 do GA36, que já roda o PlayStation perto do limite. No arcade, o CPS-2 e o Neo Geo são os sistemas mais pesados do GA36. Começar com 2 quadros (33 ms) de atraso faz o outro console quase sempre chegar a tempo, e a faixa de 2 deixa subir até 4 quadros (67 ms) quando refazer não cabe. O NES, o SNES, os Sega, o PC Engine e o Atari, mais leves, começam em 1 quadro, como no 11.1. Se a prova mostrar o GA36 abaixo da velocidade, o próximo passo é o mínimo 3; se sobrar folga, o mínimo 1.
 
 **Jogadores:** quem hospeda (o centro) é o jogador 1. Quem conecta recebe a primeira porta livre do host, a 2. O controle do próprio console dirige a porta recebida: o RetroArch lê, para cada porta que o console recebeu, o primeiro controle local do mesmo tipo (`get_self_input_state`), e com `netplay_client_swap_input = "true"` (padrão) o cliente usa os botões configurados do jogador 1. Nada é remapeado, e `netplay_request_device_pN` fica desligado: um pedido de porta fixa só atrapalharia com três consoles.
 
 **O que o core precisa:**
 
-- **Save state determinístico.** O RetroArch recusa o netplay de entrada ("Core does not support netplay.") quando o `.info` do core declara `savestate_features` abaixo de `deterministic`, ou quando o core avisa que o estado é incompleto ou de uma sessão só (`RETRO_SERIALIZATION_QUIRK_INCOMPLETE`, `_SINGLE_SESSION`). Sem `.info`, vale determinístico (`core_info.c`). Os builds `_lume` copiam o `.info` do upstream, só com outro `corename` (`lume cores-lume`). Os cinco cores do modo são os de uso comum no netplay; a prova no aparelho (11.2) confere a mensagem no log.
-- **Entre 32 e 64 bits.** O GA36 é ARM de 32 bits e o R36S de 64. Um core que avisa estado dependente da plataforma (`RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT`) é recusado na conexão ("This core does not support netplay between different platforms"). O `link_match.py` trata essas mensagens como falha.
+- **Save state determinístico.** O RetroArch recusa o netplay de entrada ("Core does not support netplay.") quando o `.info` do core declara `savestate_features` abaixo de `deterministic`, ou quando o core avisa que o estado é incompleto ou de uma sessão só (`RETRO_SERIALIZATION_QUIRK_INCOMPLETE`, `_SINGLE_SESSION`). Sem `.info`, vale determinístico (`core_info.c`). Os builds `_lume` copiam o `.info` do upstream, só com outro `corename` (`lume cores-lume`). Os valores de cada core estão na tabela acima; a prova no aparelho (11.2, 11.6) confere a mensagem no log.
+- **Entre 32 e 64 bits.** O GA36 é ARM de 32 bits e o R36S de 64. Um core que avisa estado dependente da plataforma (`RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT`) é recusado na conexão ("This core does not support netplay between different platforms"). O `link_match.py` trata essas mensagens como falha. No catálogo, `arch` em `same` marca o modo que só vale entre consoles da mesma arquitetura (hoje o Genesis Plus GX, que avisa, e o PicoDrive do 32X, que troca de núcleo de CPU entre as duas).
 - **Mesmo jogo e mesma versão do core** nos dois (`same = ["core_version", "game"]`): ao contrário do GBA, a troca entre jogos diferentes não existe aqui. As opções do core que mudam a emulação (região, *overclock*, limite de sprites) também têm de ser iguais; o netplay não as sincroniza.
 - **O estado do host vence.** Na conexão o host manda o save state inteiro, e o cliente começa dele. Um core que guarda a SRAM no estado leva a do host para o cliente; ao fechar, o cliente pode gravar no próprio save o progresso da partida do host. A cópia do save antes da partida (D7, 6.2) cobre isso, e a prova confere o save do membro.
 
@@ -179,8 +353,8 @@ Estes sistemas não têm cabo link: o multijogador deles é com dois controles n
 |---|---|---|
 | `netplay_public_announce` | `false` | o padrão anuncia a partida no lobby público da internet |
 | `netplay_nat_traversal` | `false` | o padrão pede ao roteador uma porta aberta |
-| `netplay_input_latency_frames_min` | `1` | atraso local mínimo, em quadros, para a entrada do outro chegar antes de ser preciso refazer quadros |
-| `netplay_input_latency_frames_range` | `2` | deixa o RetroArch subir o atraso até 3 quadros (50 ms) quando refazer não cabe no quadro |
+| `netplay_input_latency_frames_min` | `1` (`2` no PlayStation e no arcade) | atraso local mínimo, em quadros, para a entrada do outro chegar antes de ser preciso refazer quadros |
+| `netplay_input_latency_frames_range` | `2` | deixa o RetroArch subir o atraso até 3 quadros (50 ms; 4 quadros, 67 ms, no PlayStation e no arcade) quando refazer não cabe no quadro |
 | `netplay_check_frames` | `600` | a cada 600 quadros o host manda o CRC do estado; diferente, o cliente pede o estado inteiro |
 | `netplay_client_swap_input` | `true` | o controle do cliente como o jogador dele, com os botões do jogador 1 |
 | `run_ahead_enabled` | `false` | ligado, o RetroArch tira os quadros do *run ahead* do atraso mínimo do netplay (conta sem sinal) |
@@ -190,4 +364,215 @@ Estes sistemas não têm cabo link: o multijogador deles é com dois controles n
 
 **Ainda a ver no aparelho:** o netplay mantém os dois consoles no mesmo quadro, então uma diferença pequena de taxa de quadros entre os dois painéis vira uma espera curta de vez em quando no mais rápido. Entre 32 e 64 bits, o estado pode ter bytes diferentes com a mesma emulação: aí o primeiro CRC já difere e o RetroArch desliga as conferências sem aviso, e só a tela dos dois mostra uma dessincronia. A pausa (D8) é `netplay_allow_pausing`, desligado por padrão e regra da 6.1 para todos os modos.
 
-**Para testar:** `uv run python tests/device/link_match.py --system <sistema> --game <texto do nome do arquivo>`, o mesmo jogo nos dois, com os consoles no PC e o proxy aberto pelo próprio teste. Ele soma as configurações do modo às da sessão e falha se o log do netplay disser que o core não aceita netplay ou que houve dessincronia.
+**Para testar:** `uv run python tests/device/link_match.py --system <sistema> --game <texto do nome do arquivo>`, o mesmo jogo nos dois, com os consoles no PC e o proxy aberto pelo próprio teste. Ele soma as configurações do modo às da sessão e falha se o log do netplay disser que o core não aceita netplay ou que houve dessincronia. Nos tabuleiros de arcade, `--use-core fbneo` põe em RAM o FinalBurn Neo do console (biblioteca e `.info`) por cima do FB Alpha 2012 só até o fim do teste, e usa as configurações do modo dele.
+
+## Multijogador no N64
+
+Estudo de 2026-12-21 (tarefas do grupo 12). Pergunta do usuário: dois jogadores (ou mais) de N64 entre dois consoles, e um patch no core, que ele vê como limitado para isso. Fontes conferidas: `parallel-n64` no commit fixado do aport (`cb83dd0`), `mupen64plus-libretro-nx` (`8623e49`), `libretro-core-info` 1.22.2 e o RetroArch 1.22.2.
+
+**Veredito:** o netplay do RetroArch não roda o N64 nestes consoles, em nenhum dos dois cores; um *lockstep* de entrada dentro do core, pelo netpacket, roda, e foi feito como patch (`aports/_lume_patches/libretro-parallel-n64/0001-*.patch`). Provado no PC, quadro a quadro; falta o pacote e a prova nos consoles (12.3 a 12.7). Entre GA36 e R36S, só o `parallel_n64_lume` com Glide64 serve: é o único N64 dos dois (o `mupen64plus_next` com GLideN64 só existe no R36S).
+
+### Por que o netplay do RetroArch não serve
+
+| Limite | Evidência |
+|---|---|
+| Recusado de cara | os dois `.info` (1.22.2) declaram `savestate_features = "serialized"`; o netplay de entrada exige `deterministic` (`core_info_current_supports_netplay`, `core_info.c`) e para com "Core does not support netplay" (`netplay_frontend.c`, `netplay_init`) |
+| O estado é enorme | 16,8 MB nos dois cores (`retro_serialize_size`): 8 MB de RDRAM e 8 MB das tabelas de TLB (`LUT_r`, `LUT_w`), mais os registradores |
+| Um estado por quadro | o netplay de entrada serializa **todo quadro** (`netplay_sync_pre_frame`), mesmo sem *rollback*, num anel de 62 quadros no cliente e 124 no host (`NETPLAY_MAX_STALL_FRAMES` + 2, dobrado no host): ~1 GB e ~2 GB, acima da RAM dos dois consoles (512 MB no GA36, 1 GB no R36S) |
+| Copiar 16,8 MB custa um quadro | só a cópia passa de vários ms no Cortex-A7 do GA36 (estimativa pela banda de memória, a medir na 12.3), num console que mal chega à velocidade cheia com um quadro só; o *rollback* ainda refaz quadros |
+
+Forçar com `core_info_savestate_bypass` só troca a recusa pela falta de memória. O "limite do core" é isso: o estado grande e sem garantia de determinismo, não um bloqueio de propósito.
+
+**O que ajuda:** o formato do estado é portátil entre 32 e 64 bits (campos de tamanho fixo, em *little-endian*, sem ponteiros, `savestates.c`), e o `parallel_n64` só avisa `RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE` (o `mupen64plus_next` não avisa nada), então o netplay não recusaria a mistura GA36 e R36S por plataforma. Um `retro_run` é um VI: o quadro termina sempre no mesmo ponto da emulação (`retro_return` chamado em `new_vi`). O recompilador (`new_dynarec`, ari64) tem o mesmo *frontend* no ARM e no ARM64 (contagem de ciclos e interrupções em `new_dynarec.c`); os *backends* mudam a alocação de registradores e as ligações entre blocos. O Glide64 com a precisão `low` (a de fábrica do Lume) desliga a leitura do *framebuffer* da GPU de volta para a RDRAM (`smart_read` e `read_always` zerados em `Glide64_Ini.c`): a GPU, diferente nos dois consoles, fica fora do estado do jogo.
+
+**O que quebra o determinismo** (achado no código e na prova do PC):
+
+| Fonte | Tratamento no patch |
+|---|---|
+| relógio do cartucho (`time()` em `libretro_clock.c`) | o relógio do host no início da sessão, mais o tempo emulado |
+| memória de save fora do estado (EEPROM, SRAM, Flash, Controller Pak) | o host manda a dele junto com o estado |
+| controles presentes, da configuração de cada console | os do host |
+| contador de VIs dos *hacks* da base de ROMs (`g_gs_vi_counter`), fora do estado | o host manda o dele; **achado pela prova do PC**: sem isso, 8 bytes de código na RDRAM ficavam diferentes por 7 quadros depois da sessão começar cedo |
+| estado das listas de áudio do RSP HLE (envelopes, ganhos, tabelas ADPCM, laço: `alist_*` em `hle_internal.h`), fora do estado | o host manda o dele (campos de 8, 16 e 32 bits, os mesmos bytes em armv7, aarch64 e x86_64); **achado pela prova do PC**: sem isso, quadros soltos com a RDRAM diferente (o áudio que o RSP escreve) depois de entrar em jogo |
+| carga de *save state* num console só | recusada durante a sessão |
+| opções do core que mudam a emulação | hash das opções trocado na entrada; diferente, o log avisa |
+| a semente do ID do Controller Pak (`time()` em `main.c`) e o `srand(time)` | só valem ao formatar um pak novo, coberto pela memória do host; o sorteio de interrupções está desligado (`randomize_interrupt = 0`) |
+
+**Também achado:** com um core que usa o netpacket e avisa `MUST_INITIALIZE`, o RetroArch 1.22.2 tenta serializar a cada quadro num buffer de 128 KB (`netplay_try_init_serialization` no modo netpacket), e o `savestates_save_m64p` escreve os 16,8 MB sem olhar o tamanho: estouro de memória. O patch faz o `retro_serialize` recusar um buffer menor que o estado.
+
+### Opções comparadas
+
+| Opção | Esforço | Risco | Velocidade esperada |
+|---|---|---|---|
+| A. Netplay do RetroArch com *rollback* (forçado) | baixo (opção) | memória acima da RAM, cópia de 16,8 MB por quadro | inviável nos dois |
+| B. Netplay do RetroArch só com atraso, sem *rollback* | patch no RetroArch (ele serializa todo quadro mesmo assim) | alto: mexer no netplay de todos os sistemas | GA36 abaixo da velocidade cheia pela cópia |
+| C. Estado barato (sem as tabelas de TLB, só a RDRAM que mudou) | grande, dentro do core e do RetroArch | alto: estado incompleto vira dessincronia | ainda ~8 MB por quadro no pior caso |
+| **D. *Lockstep* de entrada no core, pelo netpacket** (escolhida) | médio, só no core (`lume_link.c`, ~1.000 linhas com os comentários) | médio: depende de a emulação ser determinística entre ARM e ARM64, o que a 12.3 prova | sem cópia por quadro: o custo é o atraso de 2 quadros e o console mais lento ditando o ritmo |
+
+Um *lockstep* com troca de entrada pelo netpacket é o mesmo caminho do cabo do GBA (`gpsp`), e o RetroArch, no modo netpacket, não pede estado nem `.info` determinístico.
+
+### O patch: *lockstep* de entrada pelo netpacket
+
+`aports/_lume_patches/libretro-parallel-n64/0001-lume-link-input-lockstep-over-netpacket.patch`, aplicado só nos builds `_lume` do core (`lume cores-lume` o leva aos aports `libretro-parallel-n64-*-lume`); o aport upstream fica intacto. Arquivo novo `libretro/lume_link.c`, ganchos em `libretro.c`, `libretro_clock.c` e `hle_plugin.c`. O perfil de PGO do `_lume` foi treinado sem o patch: as funções mudadas do `libretro.c` perdem o perfil (`-Wno-error=coverage-mismatch` já está nas flags), o resto não. Sem sessão netpacket nada muda: jogando sozinho, o custo é um teste por quadro.
+
+**Papéis:** quem hospeda é o jogador 1; o cliente `k` do RetroArch é o jogador `k + 1`, até 4 (os quatro controles do N64). O controle do próprio console vira a porta do seu jogador.
+
+| Mensagem (`N64L`, *little-endian*) | De, para | Conteúdo |
+|---|---|---|
+| `HELLO` | cliente, host | o hash das opções; repetido a cada 3 s até chegar um `SYNC` |
+| `SYNC` | host, todos | a época nova da sessão, os tamanhos, os controles presentes, o relógio, o atraso e o contador de VIs |
+| `CHUNK` | host, todos | o estado (16,8 MB, as sequências de zeros compactadas: 1,7 MB nos menus, 2,5 a 3,2 MB em jogo), a memória de save (290 KB) e o estado do áudio HLE, em pedaços de 60 KB |
+| `INPUT` | cliente, host | o controle dele para o quadro `f + 2` |
+| `FRAME` | host, todos | os controles de todos os jogadores de um quadro, mandados assim que o host conhece todos |
+| `HASH` | cliente, host | o hash da RDRAM numa janela de 64 quadros |
+
+**Como funciona:** cada entrada de jogador refaz a sessão de todos: o host serializa a própria máquina, manda o estado e a memória de save, e **carrega ele mesmo os mesmos bytes**, então todos começam iguais, inclusive o que fica fora do estado. Em cada quadro `f`, cada console lê o próprio controle para o quadro `f + 2` (33 ms); o host junta os de todos e manda o `FRAME` assim que fecha, então os clientes o recebem uns 2 quadros antes de precisar. Um console só roda o quadro `f` com o `FRAME` de `f`; enquanto não chega, mostra a imagem anterior de novo (até 12 ms de espera por chamada). Um jogador mudo por 5 s deixa de ser esperado. Sem *save state* por quadro, sem *rollback*.
+
+**Dessincronia:** a cada quadro entra no hash 1/64 da RDRAM (128 KB, a RDRAM inteira a cada 64 quadros); o cliente manda o dele, o host compara, registra a dessincronia e refaz a sessão (no máximo uma vez a cada 10 s). Uma diferença que some antes de a parte dela entrar no hash passa sem ser vista; uma dessincronia de verdade cresce e é vista na janela seguinte.
+
+**O custo:** sem sessão, um teste por quadro e uma chamada a mais por leitura de controle. Na sessão, por quadro: um pacote pequeno em cada sentido e o hash de 128 KB. Na entrada de um jogador, o host serializa, compacta e manda o estado e todos o carregam: no PC, 20 a 200 ms no host e 3 a 11 ms no cliente; no GA36, a medir na 12.4 (uma parada curta, uma vez).
+
+**O save do cliente:** durante a sessão o jogo do cliente usa a memória de save do host; ao fechar, o RetroArch do cliente pode gravá-la no save dele. A cópia do save antes da partida (D7, 6.2) cobre isso, como no netplay dos outros sistemas.
+
+**O log** (no log do frontend, linhas `[parallel-n64] link: ...`): início e fim da sessão, quem entrou e saiu, cada `SYNC` com o tamanho do estado, o compactado, a memória de save, os jogadores e o tempo gasto, as dessincronias com a janela de quadros, e uma linha por segundo por jogador: quadros, quadros mostrados duas vezes, tempo esperando e a espera mais longa.
+
+### Prova no PC (2026-12-21)
+
+Banco de testes em `tools/n64-link-harness` (README lá): um host e até três clientes, cada um num processo com a sua cópia do core compilada para o PC, ligados por sockets no lugar do netpacket, cada um apertando os próprios botões por um roteiro diferente; o core grava um hash por quadro e o `compare.py` compara. Interpretador com cache (o recompilador do x86_64 pede `nasm`), renderizador por software, um jogo de corrida de quatro jogadores (sem nome aqui).
+
+| Prova | Resultado |
+|---|---|
+| 2 jogadores, o cliente entra depois de rodar sozinho e com outra memória de save | 783 quadros com a RDRAM inteira igual nos dois |
+| 3 jogadores entrando em momentos diferentes (cada entrada refaz a sessão) | sem o contador de VIs, 8 bytes diferentes por 7 quadros depois de uma sessão que começa cedo; com ele, todos os quadros iguais |
+| 2 jogadores, entrada já em jogo (quadro 1.500) | sem o estado do áudio HLE, 3 quadros soltos diferentes em ~2.900; com ele, nenhum |
+| 4 jogadores, entradas nos quadros 20, 700 e 1.400 (3 sessões, as duas últimas em jogo), hash do *save state* inteiro (CPU, TLB, RDRAM, registradores dos chips) por quadro | 1.579 a 2.938 quadros por cliente, todos iguais aos do host; nenhuma dessincronia no log |
+| 2 jogadores num segundo jogo (de tiro, que usa a TLB), entrada no quadro 900, hash do *save state* inteiro | 2.087 quadros iguais |
+| um byte da RDRAM trocado de propósito no cliente, no quadro 2.000 | o log acusa a dessincronia na janela 1.984-2.047, o host refaz a sessão e daí em diante todos os quadros são iguais |
+
+Numa rodada anterior, com o envio do estado preso 23 s porque o banco mandava também a clientes que ainda não tinham entrado (defeito do banco, corrigido: o RetroArch só manda a quem está jogando), o quadro 0 da primeira sessão saiu diferente em dois clientes no hash do estado inteiro e o 1 em diante igual; não se repetiu.
+
+**O que o PC não prova:** o recompilador do ARM e do ARM64 (o PC roda o interpretador), o Glide64 nas duas GPUs, a velocidade do GA36 e o atraso do cabo.
+
+### Prova nos consoles (a fazer, tarefas 12.3 a 12.7)
+
+1. **12.3 Pacote** (CPU, `ARCH`): `lume pkg` do `libretro-parallel-n64-lume` nos dois consoles, e um jogo sozinho na mesma velocidade de antes.
+2. **12.4 Determinismo entre GA36 e R36S** (GA36, R36S, sem o usuário): o `.so` do pacote nos dois pelo `link_match.py --core`, a mesma partida de 2 jogadores com o recompilador por 10 minutos; o log sem `desync`, o tempo do `SYNC` e os quadros mostrados duas vezes. Se divergir, repetir com `parallel-n64-cpucore = cached_interpreter` nos dois (mais lento) para separar o recompilador do resto.
+3. **12.5 O usuário joga** (GA36, R36S, USUARIO): 5 minutos em cada sentido; a velocidade da dupla igual à do GA36 sozinho, que é o mais lento e dita o ritmo dos dois; o atraso de 2 quadros aceito.
+4. **12.6 Catálogo:** o modo `pads` com `how = "netpacket"` e até 4 consoles no `parallel_n64_lume`, e o `link_match.py` lendo o log do *lockstep*.
+5. **12.7 Três e quatro consoles** (J3).
+
+## Partida no `lume-run` (6.1)
+
+**Entrada.** O `lume-run` abre um jogo como parte de uma partida quando o arquivo de lançamento tem a linha `link=`:
+
+```text
+link=<papel> <ip:porta> <modo>        link=member 10.55.8.214:55435 pads
+```
+
+É o `MatchInput` de `lume/lume-core/src/linkmatch.rs`: papel (`center` ou `member`), servidor da partida (para o centro, o endereço em que ele escuta; para o membro, o endereço pelo qual alcança o centro, o `.2` do PC com o proxy), porta, modo do catálogo; sistema, core e jogo são os do próprio arquivo (`system=`, `core=`, `path=`), porque cada console abre o seu jogo. Quem escreve a linha é o launcher (5.2): `MatchInput::from_state(estado, sistema, core, jogo)` lê o arquivo de estado do `lume-link` (fase `match`, `play.start`, este console entre os `players`; o papel é centro quando `me` é 1) e `launch_value()` dá o texto. O core tem de ser o da oferta; o sistema pode diferir (GB com GBC no mesmo core). Linha inválida, modo que o core da imagem não tem ou falha ao gravar as opções: o jogo abre sozinho, com o motivo no log.
+
+**O que muda no jogo**, por `how` do modo (`lume/lume-run/src/linkrun.rs`):
+
+| `how` | Argumentos do RetroArch | Opções só da partida (D6) |
+|---|---|---|
+| `input` (dois controles) | centro `--host --port P`; membro `--connect IP --port P` | atalhos fora + netplay + chave `retroarch` do modo |
+| `netpacket` (GBA, `gpsp`) | os mesmos | atalhos fora + netplay + chave `retroarch` do modo |
+| `core_options` (GB e GBC, `gambatte`) | nenhum (cabo do próprio core) | atalhos fora + arquivo de opções do core da sessão |
+
+- **Opções do RetroArch:** vão como `--lume-set CHAVE=VALOR` antes de tudo no argv do script do frontend, que guarda os valores do usuário no cartão antes de abrir o RetroArch e os devolve quando ele fecha (ou no próximo início, depois de um `kill`). A `retroarch.cfg` do usuário fica byte a byte igual à de um jogo sozinho (`test_match_keys_leave_the_users_config_byte_identical`). Os argumentos do netplay vêm depois dos pares `--lume-*` do launcher.
+- **Atalhos fora (D8):** `input_load_state`, `input_reset`, `input_toggle_fast_forward` e `input_hold_fast_forward`, com os `_btn` e `_axis`, em `nul`. O Lume não liga nenhum deles ao controle; um teclado no console ligaria.
+- **Netplay:** `netplay_public_announce`, `netplay_nat_traversal`, `netplay_use_mitm_server` e `netplay_allow_pausing` em `false`.
+- **Opções do core (`core_options`):** um arquivo da sessão em RAM (`$XDG_RUNTIME_DIR/lume/link-core-options.opt`) feito do arquivo do usuário que o RetroArch usaria (o do jogo, senão o da pasta, senão o do core, na pasta do `corename` do `.info`) com as opções do papel por cima; o RetroArch o lê e grava só ele (`global_core_options = true`, `core_options_path`, `game_specific_options = false`), e ele some com o jogo. Os arquivos do usuário não são tocados.
+
+**Durante a partida (D8):**
+
+- **Menu do Lume sem pausa:** nada de `PAUSE_TOGGLE` nem `SIGSTOP`. O `lume-menu` só desenha por cima de um jogo parado (ele toma o plano do jogo), então numa partida o menu vai pelo widget do RetroArch (`LUME_MENU`, patch 0012), no jogo correndo; os botões ficam com o menu. O menu da partida não tem Reiniciar nem Carregar estado (e, por ser o widget, nem os itens de estado; Fn+R1 grava).
+- **Fora da partida:** Fn+L1 (carregar estado) e Fn+B (menu do RetroArch, cujo Quick Menu carrega estado e reinicia) não chegam ao jogo; o aviso "Não vale na partida" mostra o nome da ação. Avanço rápido não tem atalho do Lume; os do RetroArch ficam fora pelas opções acima.
+- **Sem suspensão por falta de uso:** só o launcher suspende sozinho, e nunca com um jogo aberto (`docs/LAUNCHER.md`). O launcher esperando um convite ou a abertura (fases `invite` e `starting`) é coisa da 5.2.
+- **Botão de ligar:** antes de responder `suspend_ok`, o `lume-run` pede ao `lume-link` o fim da partida (`sleep`), que avisa os outros.
+- **Fim e queda:** ao fim do jogo, por qualquer caminho, o pedido de fim (`quit`), uma vez por jogo; uma partida já encerrada pela suspensão não manda outro. O pedido é o `end` congelado da 3.2, no FIFO `/run/lume/link/cmd` (D15), aberto sem esperar: `{"v":1,"req":"end","invite":3,"reason":"quit"}`, com o convite lido no arquivo de estado (ou o último visto; 0 se nunca houve). Até a 5.5 o `lume-run` mandava `{"cmd":"end",...}`, que o `lume-link` recusava. Um jogo aberto sozinho manda `busy` ligado ao abrir e desligado ao fechar. Com a partida aberta, o `lume-run` lê o arquivo de estado a cada segundo: fase `lost`, volta à busca ou `lume-link` ausente dão "O GA36 desconectou / O jogo continua só aqui"; fase `session` com motivo `quit` ou `sleep` dá "O GA36 saiu do jogo". Um aviso por jogo, e o jogo continua.
+
+**Cópia do save antes da partida (D7, 6.2).** `lume/lume-core/src/savecopy.rs`, para o launcher (5.2, ao aceitar) e para o `lume-run` (5.3, antes da primeira chamada com o jogo aberto):
+
+```text
+/storage/saves/<pasta do conteúdo>/<nome>.srm (e .rtc)     o save do RetroArch
+/storage/saves/.link-copies/<pasta>/<nome>/000007-20261220-164000/   uma cópia
+/storage/saves/.link-copies/<pasta>/<nome>/000008-....part/          cópia cortada: nunca listada
+```
+
+- `backup` lê o save, grava cada arquivo numa pasta `.part` com `fsync`, **lê de volta e compara** (o leitor USB da bancada já escreveu lixo em gravações pequenas), só então renomeia e apaga as mais antigas que as 5 últimas. Cartão cheio dá `NoSpace` (a tela "Cartão cheio" e a partida não abre); outra falha, `Io`; leitura diferente, `Mismatch`. Em qualquer falha a pasta `.part` some e as cópias de antes ficam. Jogo sem save: `NoSave`, a partida pode abrir.
+- O número ordena as cópias mesmo com o relógio errado; a data e a hora (`date()`, `time()`) são o que a tela mostra.
+- `restore` (o usuário no launcher, sem jogo aberto): lê a cópia escolhida, guarda o save atual como uma cópia nova (a restauração se desfaz) e troca cada arquivo inteiro (gravação atômica) conferindo a leitura. A mais antiga das cinco também volta, mesmo saindo da lista pela cópia nova.
+
+**Testes (2026-12-21, sem aparelho):** `lume-core` (`linkmatch`, `savecopy`: cartão cheio, cópia interrompida, sexta cópia, leitura errada, restauração da mais antiga), `lume-run` (`linkrun` e `tests/run.rs`: partida de dois controles sem pausa e sem SIGSTOP, menu sem Reiniciar, Fn+L1 e Fn+B com o aviso, `sleep` antes do `suspend_ok`, aviso de queda, fim uma vez por jogo, o jogo seguinte sozinho sem nada da partida, cabo do GB com o arquivo de opções da sessão e o do usuário byte a byte igual, modo que a imagem não tem) e `tests/unit/test_retroarch_cfg.py` (as opções da partida pelo script do frontend, com a configuração do usuário byte a byte igual, também depois de um `kill`).
+
+**Pendente no aparelho e na integração:**
+
+- O widget do RetroArch como menu da partida foi escolhido sem tela: conferir no aparelho que ele aparece por cima do jogo correndo e some a 3 s sem renovação (9.4, "menu do Lume aberto por 30 s"). Desenhar o menu do `lume-menu` sobre um jogo correndo pede outro plano no `lume-menu`.
+- **D11 no netplay do RetroArch:** o host do netplay escuta em todas as interfaces (`init_tcp_socket` com `AI_PASSIVE` e sem endereço, `network/netplay/netplay_frontend.c`), e o build tem a descoberta na rede local. Com o Wi-Fi ligado, a porta da partida aceita conexão por ele: a prova 9.4 ("nenhuma porta aceita conexão pelo Wi-Fi") falha assim. Saída: um patch numerado do RetroArch que faça o host escutar só num endereço dado (por exemplo `LUME_NETPLAY_BIND`, passado pelo `lume-run` com o endereço do centro) e não responda à descoberta; não escrito nesta tarefa.
+- **Membro antes do host:** o `--connect` do RetroArch tenta uma vez; se o membro abrir antes do servidor do centro estar de pé, ele fica sozinho. O `lume-link` só manda o `start` com o servidor pronto (D4), mas o RetroArch do centro leva alguns segundos para abrir; a ordem (o membro abre depois do `ready` do centro, ou o `lume-run` refaz a conexão) fica para a 3.2 e a 5.2.
+- `fbneo_pgo_lume` (GA36) e `fbneo` (R36S) são o mesmo core para a partida, mas `MatchInput::from_state` exige o mesmo nome da oferta: a sessão (3.2) tem de tratar os dois como iguais, e o `lume-run` de cada lado abre o seu.
+- As opções de fábrica de um core ainda não aplicadas no cartão (`seed_defaults` do frontend) entram no arquivo do usuário só no início do RetroArch, depois de o `lume-run` montar o arquivo da sessão: na primeira partida depois de uma imagem nova, uma opção nova de fábrica pode faltar só nessa partida.
+
+### Chamar o outro console com o jogo aberto (preparação da 5.3)
+
+Lido no RetroArch 1.22.2 (`retroarch.c`, `runloop.c`, `command.h`, `tasks/task_netplay_find_content.c`, `network/netplay/netplay_frontend.c`):
+
+- **Comando:** `NETPLAY_HOST_TOGGLE` pela porta de comandos de rede (a mesma do `QUIT`), que vira o atalho `RARCH_NETPLAY_HOST_TOGGLE` e o evento `CMD_EVENT_NETPLAY_HOST_TOGGLE`. Não há `NETPLAY_ENABLE_HOST` separado na interface de comandos. É uma alternância: mandado com o netplay ligado (hospedando ou conectado), ele desconecta.
+- **O que ele faz depende do core** (`CMD_EVENT_NETPLAY_ENABLE_HOST`):
+  - core com a interface de pacotes (`netpacket`, o `gpsp` do GBA): liga o servidor **no jogo aberto** (`RARCH_NETPLAY_CTL_ENABLE_SERVER` e `CMD_EVENT_NETPLAY_INIT`), sem recarregar; o core é avisado de que a partida começou e segue de onde está;
+  - core de sincronização de entrada (`input`, os de dois controles): `task_push_netplay_content_reload` **descarrega o core e reabre o conteúdo do começo** como host. O ponto do jogo se perde (a SRAM é gravada ao descarregar);
+  - `core_options` (GB e GBC): o comando não serve; as opções do cabo só valem quando o core abre (não há comando de rede que mude opções do core).
+- **Quem entra no meio recebe o estado:** quando um cliente conecta, o host marca `force_send_savestate` e manda o save state inteiro (`NETPLAY_CMD_LOAD_SAVESTATE`); o cliente começa dele. Então, uma vez hospedando, o outro console entra no ponto do jogo do centro.
+- **As configurações do netplay são as do início:** a interface de comandos só tem `GET_CONFIG_PARAM`, sem escrita. Um jogo aberto sozinho que depois vira centro usaria o anúncio no lobby público e o pedido de porta ao roteador do padrão. Por isso o `lume-run` dá a um jogo RetroArch aberto sozinho cujo core tem um modo `netpacket` as configurações do netplay da partida e a porta 55435 só para aquela execução (`standby_keys`); desde a 5.5 também sem sessão, porque o cabo pode entrar com o jogo aberto. O `lume-link` tem de usar essa porta numa partida começada assim.
+- **No `lume-run`** (`linkrun.rs`): `HOST_COMMAND`, `ask_host(porta)` (manda o comando; teste com o texto que chega à porta) e `host_way(how)`: `InPlace` para `netpacket`, `Reopen` para `input` e `core_options`. Para `Reopen`, a 5.3 faz o que a tarefa já prevê: grava um save state, fecha o RetroArch e reabre o mesmo jogo como partida (`link=` com o papel de centro) a partir desse estado, com aviso. Num patch do RetroArch, o caminho do `netpacket` (iniciar o netplay no jogo aberto) poderia valer também para o `input` (o cliente recebe o estado na conexão de qualquer jeito), mas isso muda o ponto em que o netplay começa a guardar estados e não foi provado; fica descrito, sem patch.
+
+## Ligação automática pelo cabo C-C (5.5)
+
+Pedido do usuário (2026-12-21): com um jogo de GBA aberto, ligar um cabo USB-C para USB-C entre os dois consoles liga os dois sozinhos, sem menu. Código e testes de 2026-12-21, só no PC; a prova nos consoles está pendente.
+
+**Por que o R36S sonda.** Num cabo C-C nenhum lado vê o outro: o R36S não sente VBUS e nenhum dos dois tem controlador CC; o GA36 não fornece VBUS (P-54). Mas o GA36 vira device sozinho quando recebe VBUS, como num PC (a rede do gadget sobe e o `lume-usb` inicia o `lume-link` membro). Então só o R36S pode procurar, ligando o papel host por um instante.
+
+**Quem conta como "jogo que se liga sozinho".** Um jogo RetroArch cujo core tem, no catálogo, um modo de ligação com `how = "netpacket"` para o sistema (o GBA no `gpsp`; o modo dele chega com a 7.1, então até lá nada se liga sozinho). O `lume-run` decide ao abrir o jogo, pelo catálogo, e:
+
+- escreve `link-auto` na pasta de execução dele (`/run/user/1000/lume/link-auto`, em RAM) com o pid do jogo, e apaga ao fechar;
+- dá ao jogo as configurações de netplay da partida e a porta 55435 só para essa execução (`standby_keys`), mesmo sem sessão;
+- avisa cada `lume-link` que aparece (um `pid` novo no arquivo de estado, lido a cada segundo durante o jogo) com `busy` ligado e a oferta do jogo em `auto`: sistema, core, versão do core (`display_version` do `.info`), os modos `netpacket`, o código do cabeçalho da ROM (`0xAC`, ou `unknown`) e o título.
+
+**A sondagem no `usb-gadget` (só no R36S).** A cada volta do laço, com o arquivo `link-auto` presente e o processo do jogo vivo, a porta livre (UDC `not attached`: nunca VBUS com um PC no cabo) e nenhum adaptador OTG: `console-host on` por `PROBE_WAIT` (1,5 s) a cada `PROBE_EVERY` (5 s), em voltas curtas de `PROBE_POLL` (0,25 s) enquanto espera. Fica no papel host só se um console Lume aparecer. Um aparelho USB que responde à sondagem (aparece em `/sys/bus/usb/devices`) ganha a espera inteira de `CONSOLE_HOST_WAIT` (20 s) para mostrar a rede; se não for um console Lume, as sondagens param até o jogo fechar. A sondagem para quando o jogo fecha (a ligação que ela achou cai junto: VBUS desligado, o GA36 vê o cabo sair) e quando um PC aparece; volta quando o PC sai. O GA36 nunca sonda (não tem *role switch*). Um `console-host on` pedido à mão durante uma sondagem passa a ser do pedido, com a espera inteira e os logs.
+
+**Log: uma linha por mudança de estado, nunca por sondagem.** No log do kernel (`lume-usb: auto link: ...`) e no `events.log` (`usb OK auto link: ...`): `probing for another console every 5 s`, `stopped probing (the game closed)`, `stopped probing (a PC is on the cable (UDC configured))`, `the link ended, probing again`, `a USB device that is not a Lume console is on the cable, no more probes for this game`, e o `console-host: another console on <if>` de quando acha. Os passos de uma sondagem que não achou ninguém (papel, VBUS, espera) não vão a log nenhum; os erros (`ERROR: ... otg_switch is still ...`) vão sempre.
+
+**Custo (estimado; a medir na prova do aparelho).**
+
+- Sem jogo de GBA aberto: nada novo no `usb-gadget` além de uma abertura de arquivo que falha por volta (a cada 2 s, sem processo); o teste de processos da suíte confere zero processos por volta no R36S sem jogo. No `lume-run`, nada.
+- Com o jogo aberto e sem cabo: VBUS ligado ~1,5 s a cada ~5 a 7 s (cerca de 25% do tempo) com nada pendurado no cabo, mais o controlador `dwc2` no papel host nesse tempo; o regulador de *boost* sem carga gasta poucos mA. Estimativa: da ordem de alguns mW em média, bem abaixo de 1% do consumo de um jogo. O `cdc_ncm` é carregado uma vez por serviço (nenhum `modprobe` por sondagem); cada sondagem são ~6 voltas de comandos internos do shell, sem processo (o `sleep 0.1` da espera do regulador só roda se ele não seguir o papel na hora). O `lume-run` passa a acordar uma vez por segundo durante um jogo de GBA para ler o arquivo de estado do `lume-link` (que não existe sem cabo).
+- Ligados: o R36S alimenta o GA36 pelo cabo enquanto o jogo dele está aberto (o GA36 carrega pela bateria do R36S). É o preço do cabo; fechar o jogo no R36S desliga o VBUS.
+
+**A partida começa sozinha.** Com a sessão formada (o `lume-link` centro no R36S, membro no GA36):
+
+1. O membro com o jogo aberto manda um `invite` com `auto` ao entrar na sessão (ou quando o jogo abre); o centro com o jogo aberto aceita na hora com a oferta dele. Se o jogo do centro abriu depois, é o centro que chama e o membro aceita. Jogos de GBA diferentes nos dois valem (cada um roda o seu, como numa troca); o core e a versão têm de ser iguais. Sem jogo que se ligue sozinho do outro lado: `refuse` com `busy`, nada na tela.
+2. O centro (R36S) hospeda: `start` com porta 0 na fase `starting`.
+3. Os dois `lume-run` copiam o save (6.2; uma falha manda `end` com `save_copy`) e mandam `ready`. O do R36S manda `NETPLAY_HOST_TOGGLE` ao RetroArch (uma vez por jogo: é uma alternância) e `serving` com a porta 55435. O `lume-link` manda o `start` e os dois passam a `match`.
+4. R36S: o jogo segue onde estava, já hospedando; aviso "Ligado ao GA36 / Cabo link conectado" (en: "Linked with the GA36 / Link cable connected"; es: "Conectada a la GA36 / Cable link conectado").
+5. GA36: o RetroArch não conecta com o jogo aberto, então o `lume-run` mostra "Ligando ao R36S / O jogo reabre no mesmo ponto" (en: "Linking with the R36S / The game reopens at the same point"; es: "Conectando a la R36S / El juego se reabre en el mismo punto"), grava um save state no slot atual do RetroArch, fecha o jogo e o abre de novo na hora, sem passar pelo launcher, com `link=member <ip do centro>:55435 <modo>` e `-e <slot>` (o RetroArch carrega o estado ao abrir). O estado do usuário daquele slot (e a imagem) fica de lado como `<arquivo>.lume-keep`, por renomeação no cartão, e volta assim que o jogo reaberto carregou (primeiro quadro, ou 20 s sem as telas de carregamento); se o console desligar no meio, volta no próximo jogo aberto sozinho. Estado que não grava em 15 s: o slot volta como estava, `end` com `start_failed`, aviso "Não foi possível gravar", e o jogo segue sozinho.
+6. Cabo tirado: cada um segue sozinho com o aviso da queda (6.1); o R36S volta a sondar enquanto o jogo dele estiver aberto, e o cabo de volta liga de novo (o GA36 reabre de novo, o R36S já hospeda e só manda `serving`).
+7. Um jogador fecha o jogo: o `end` com `quit` vai ao outro ("O R36S saiu do jogo"); `busy` desligado.
+
+**Correção junto (6.1).** O `lume-run` mandava o fim da partida como `{"cmd":"end","reason":...}`, que o `lume-link` recusa; agora manda o `end` congelado da 3.2, com o convite. E um jogo aberto sozinho manda `busy` ligado e desligado, como o contrato pedia.
+
+**Testes (2026-12-21, sem aparelho).** `tests/usb/test_usb_gadget.sh` (pela `tests/integration/test_shell_suites.py -k usb`): sem jogo nenhuma sondagem; um `link-auto` de um processo morto não conta; com o jogo, sondagens curtas e o papel device com VBUS desligado entre elas; a sondagem dita uma vez e os passos dela fora do log; `cdc_ncm` uma vez; um PC no cabo para as sondagens e o VBUS fica desligado, e elas voltam quando ele sai; o outro console achado fica (o `lume-link` centro no endereço da ligação, VBUS ligado); o jogo fechado desliga tudo e não sonda mais; um aparelho que não é console ganha a espera inteira e as sondagens param; TERM durante uma sondagem deixa o papel device; o GA36 nunca sonda; zero processos por volta no R36S sem jogo. `lume-link` (`tests/session.rs`): o cabo entra com os dois jogos abertos e a partida começa sozinha com o R36S hospedando; chamado sem jogo do outro lado recusado com `busy` sem nada na tela (também com o outro parado no launcher); o centro chama quando o jogo dele abre; o jogo fechado antes do início encerra para os dois; chamados cruzados formam uma partida só. `lume-core`: os campos novos sem mudar nenhuma linha congelada. `lume-run` (`linkrun` e `tests/run.rs`): o centro copia o save, hospeda uma vez só, avisa o início e a queda, e um `lume-link` novo é avisado de novo; o membro grava o estado, fecha, reabre como membro com `-e` sem passar pelo launcher, devolve o slot do usuário e não reabre de novo; estado que não grava deixa o jogo sozinho com o slot intacto; o arquivo `link-auto` só com um core `netpacket`; os textos nos três idiomas.
+
+**Prova nos consoles (pendente).** Depende do modo `netpacket` do `gpsp` no catálogo e no pacote (7.1). Passos:
+
+1. Imagem com esta change nos dois; nenhum dos dois no cabo do PC (o cabo C-C ocupa a porta OTG).
+2. R36S com um jogo de GBA aberto, sem cabo: `events.log` com uma única linha `auto link: probing ...`; um minuto sem outra linha de `console-host`.
+3. GA36 com um jogo de GBA aberto; ligar o cabo C-C. Esperado: em até ~7 s o R36S acha o GA36 (`console-host: another console on usb...`), os dois `lume-link` em sessão, `automatic invite` no log do `link`, o aviso "Ligado ao GA36" no R36S, e o GA36 fecha e reabre no mesmo ponto com o aviso. Conferir que o estado do slot do GA36 voltou a ser o do usuário (data do arquivo).
+4. Troca ou batalha pelo cabo sem fio do jogo; depois tirar o cabo: aviso da queda nos dois, os dois seguem.
+5. Religar o cabo: liga de novo (o GA36 reabre de novo; o R36S não liga o host duas vezes).
+6. Fechar o jogo no R36S: VBUS desligado (o GA36 para de carregar), `stopped probing (the game closed)`.
+7. Cabo do PC no R36S com o jogo aberto: `stopped probing (a PC ...)`, nenhum VBUS (conferir `/sys/class/regulator/*/state` do `otg_switch` em `disabled` o tempo todo).
+8. Custo: corrente da bateria do R36S (método da battery-tracking) com o jogo aberto e sem cabo, com e sem a sondagem (`PROBE_EVERY` alto), anotada aqui.
+9. No GA36 reaberto (cliente do netplay aberto com `-e`): conferir que o jogo está no ponto em que estava antes da ligação, e não no estado do R36S (o host `netpacket` não deveria mandar o estado dele: cada um roda o seu jogo).
+
+**Pontos abertos.** Um PC ligado durante os ~1,5 s de uma sondagem fica com duas fontes de VBUS nesse instante (o papel host não lê o estado do UDC); um pendrive USB-C ligado direto no R36S com o jogo aberto recebe VBUS em pulsos até as sondagens pararem (uma espera de 20 s); os textos dos avisos novos ainda não passaram pelo protótipo; o netplay cliente com `-e` no `gpsp` não foi visto no aparelho; o launcher (5.2) ainda não usa `play.auto` (não há tela de convite ainda).

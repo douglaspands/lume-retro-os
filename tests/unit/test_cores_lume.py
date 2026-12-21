@@ -118,9 +118,12 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
         body = body.replace("".join(f"\n\t{n}" for n in names) + '\n\t"', '"', 1)
         body = re.sub(r"^[0-9a-f]{128}  (" + "|".join(map(re.escape, names)) + r")\n", "",
                       body, flags=re.M)
-    # (the blank lines before the checksums are the only thing the generator normalises)
-    assert re.sub(r"\n+sha512sums=", "\nsha512sums=", body) == \
-        re.sub(r"\n+sha512sums=", "\nsha512sums=", upstream)
+    # (the blank lines before the checksums are the only thing the generator normalises, and
+    # the space before the closing quote of source= when it adds files there: picodrive)
+    def norm(s):
+        s = re.sub(r"\n+sha512sums=", "\nsha512sums=", s)
+        return re.sub(r'(source="[^"]*?)\s*"', r'\1"', s, count=1, flags=re.S) if names else s
+    assert norm(body) == norm(upstream)
 
 
 @pytest.mark.parametrize("v", cl.VARIANTS, ids=ALL_IDS)
@@ -175,21 +178,67 @@ def test_local_sources_are_copied_unchanged(v):
 
 
 def test_lume_patches_go_to_the_lume_builds_only():
-    # lume-link: the gpsp link cable over netpacket is in every Lume build of gpsp, never in
-    # the upstream aport (the baseline) nor in a Cyclone build
+    # lume-link: the gpsp link cable and the parallel-n64 input lockstep over netpacket, and the
+    # gambatte network link cable, are in every Lume build of their core, never in the upstream
+    # aport (the baseline) nor in a Cyclone build (and the optional TMSS boot ROM of picodrive,
+    # docs/tuning/picodrive-ab.md)
     folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
-    assert folders == ["libretro-gpsp"]
+    assert folders == ["libretro-gambatte", "libretro-gpsp", "libretro-parallel-n64",
+                       "libretro-picodrive"]
     for name in folders:
         patches = sorted(p.name for p in (cl.LUME_PATCH_DIR / name).iterdir())
         assert patches and all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in patches)
         assert all(n not in cl.upstream_path(name).read_text() for n in patches)
-    gpsp = [v for v in cl.VARIANTS if v.upstream == "libretro-gpsp"]
-    assert gpsp and all(cl.lume_patches(v) for v in gpsp)
-    assert "libretro-gpsp-lume" in {v.package for v in gpsp}
+    for name, patch in (
+            ("libretro-gpsp", "0001-serial-link-cable-multiplayer-mode-over-netpacket.patch"),
+            ("libretro-gambatte",
+             "0001-libretro-network-link-cable-that-never-freezes-the-game.patch")):
+        builds = [v for v in cl.VARIANTS if v.upstream == name]
+        assert builds and all(cl.lume_patches(v) for v in builds)
+        assert f"{name}-lume" in {v.package for v in builds}
+        assert patch in cl.target_path(builds[0]).read_text()
     assert not any(cl.lume_patches(v) for v in cl.VARIANTS
                    if v.cyclone or v.upstream not in folders)
-    text = cl.target_path(gpsp[0]).read_text()
-    assert "0001-serial-link-cable-multiplayer-mode-over-netpacket.patch" in text
+    n64 = [v for v in cl.VARIANTS if v.upstream == "libretro-parallel-n64"]
+    assert n64 and all(cl.lume_patches(v) == ["0001-lume-link-input-lockstep-over-netpacket.patch"]
+                       for v in n64)
+    assert "libretro-parallel-n64-lume" in {v.package for v in n64}
+
+    pico = [v for v in cl.VARIANTS if v.upstream == "libretro-picodrive"]
+    assert {v.package for v in pico} >= {"libretro-picodrive-lume", "libretro-picodrive-lto-lume"}
+    for v in pico:
+        if cl.lume_patches(v):
+            assert "0001-optional-mega-drive-tmss-boot-rom.patch" in cl.target_path(v).read_text()
+    # the upstream picodrive stays without it
+    assert "tmss" not in cl.upstream_path("libretro-picodrive").read_text().lower()
+
+
+def test_patch_marker_is_checked_in_the_patched_builds():
+    # the gambatte link cable: package() fails when the text of the patch is not in the
+    # library (a patch that did not apply, or a build without HAVE_NETWORK)
+    assert set(cl.PATCH_MARKERS) <= {p.name for p in cl.LUME_PATCH_DIR.iterdir()}
+    for v in cl.VARIANTS:
+        text = cl.target_path(v).read_text()
+        marker = cl.PATCH_MARKERS.get(v.upstream)
+        checked = marker is not None and bool(cl.lume_patches(v))
+        assert ("the Lume patches are not in" in text) is checked, v.package
+        if checked:
+            assert f'grep -qF "{marker}" "$_so"' in text
+    text = (cl.APORTS / "libretro-gambatte-lume" / "APKBUILD").read_text()
+    assert 'grep -qF "[Gambatte] link: " "$_so"' in text
+
+
+def test_gambatte_link_patch_text():
+    # the patch keeps the wire frames of upstream (both consoles run the same core version, but
+    # a PC with the upstream core still links) and never blocks the game
+    patch = (cl.LUME_PATCH_DIR / "libretro-gambatte" /
+             "0001-libretro-network-link-cable-that-never-freezes-the-game.patch").read_text()
+    assert "+#define LINK_ANSWER_TIMEOUT_MS 100" in patch
+    assert "+#define LINK_FRAME_ANSWER 128" in patch
+    assert "MSG_NOSIGNAL" in patch and "TCP_NODELAY" in patch and "EINPROGRESS" in patch
+    # the server binds the address of the core options (D11: only the link interface)
+    assert "inet_pton(AF_INET, hostname_.c_str(), &server_addr.sin_addr)" in patch
+    assert '+\tfprintf(stderr, "[Gambatte] link: %s\\n", msg);' in patch
 
 
 def test_flags_per_architecture():

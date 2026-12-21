@@ -31,7 +31,9 @@ Removed (all of it comes back by itself on the next build or download):
   - scratch in cache/tmp/ (the project's place for temporary files, CLAUDE.md): each entry
     directly under it whose newest file is older than `scratch_days` (1 by default), so a
     scratch still in use stays. Names listed in cache/tmp/.lume-keep (one a line, `#`
-    comments) are never removed: helpers that are run again, like a temperature watch.
+    comments) are never removed: helpers that are run again, like a temperature watch;
+  - cargo targets of sessions in cache/cargo-target/<name> whose worktree out/worktrees/<name>
+    is gone and that nothing touched for `scratch_days`.
 
 Listed for review, never removed: unknown entries directly under out/ and git worktrees
 in out/worktrees/ whose branch is already merged into the current branch.
@@ -300,6 +302,31 @@ def _old_scratch(repo: Path, days: float, now: float | None = None) -> list[Item
     return items
 
 
+CARGO_TARGETS = Path("cache") / "cargo-target"   # per-worktree cargo targets of the sessions
+
+
+def _old_cargo_targets(repo: Path, days: float, now: float | None = None) -> list[Item]:
+    """Cargo targets under cache/cargo-target/<name> (one per worktree a session built in)
+    untouched for `days` days and whose worktree out/worktrees/<name> is gone: cargo builds
+    them again from nothing."""
+    base = repo / CARGO_TARGETS
+    if not base.is_dir():
+        return []
+    limit = (time.time() if now is None else now) - days * 86400
+    items = []
+    for p in sorted(base.iterdir()):
+        if not p.is_dir() or p.is_symlink() or (repo / "out" / "worktrees" / p.name).exists():
+            continue
+        try:
+            if _newest_mtime(p) >= limit:
+                continue
+        except OSError:
+            continue
+        items.append(Item(p, size_of(p), f"cargo target of a worktree that is gone, untouched "
+                                         f"for {days:g} day(s) or more"))
+    return items
+
+
 def _merged_worktrees(repo: Path, out: Path) -> list[Item]:
     """Worktrees under out/worktrees whose branch is merged into HEAD (report only)."""
     try:
@@ -343,7 +370,8 @@ def plan(repo: Path, out: Path, cache: Path, version: str, keep: int = DEFAULT_K
     # a Python cache inside scratch that goes is not listed twice
     work = [w for w in _work_folders(repo) if not any(g in w.path.parents for g in gone)]
     remove = (old_kernels + images + objects
-              + _stale_flash_cache(cache, out) + work + scratch)
+              + _stale_flash_cache(cache, out) + work + scratch
+              + _old_cargo_targets(repo, scratch_days, now))
     review = kept_kernels + [Item(p, size_of(p), "unknown entry in out/ (a one-off test?)")
                              for p in sorted(out.glob("*")) if p.name not in KNOWN_OUT]
     review += objects_review + _merged_worktrees(repo, out) + _baselines(cache)

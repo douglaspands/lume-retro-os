@@ -68,8 +68,33 @@ def test_root_logs_in_without_a_password_on_the_cable_only():
     assert '"$DROPBEAR" -F -E -R -B -j -k -p "$CONSOLE_ADDR:22"' in gadget
     # one /30 per console, from its serial number (2026-12-17), set before the network
     assert 'net_addrs "$serial"' in gadget
-    assert "CONSOLE_ADDR=10.55.$((n >> 6)).$(((n & 63) * 4 + 1))" in gadget
+    # the rule is shared with the host role of lume-link (addr_pair): .1 the console, .2 the PC
+    assert "ADDR_ONE=10.55.$((n >> 6)).$(((n & 63) * 4 + 1))" in gadget
+    assert "ADDR_TWO=10.55.$((n >> 6)).$(((n & 63) * 4 + 2))" in gadget
+    assert "CONSOLE_ADDR=$ADDR_ONE" in gadget and "PC_ADDR=$ADDR_TWO" in gadget
     assert "passwd -d root" in CONFIGURE
+
+
+def test_another_console_on_the_port_reaches_the_run_loop_through_udev():
+    # lume-link 3.1 (D2, D3): the host-role interface of the cdc_ncm driver, on cable events
+    # only (nothing at boot); the remove event matches by the property kept in the udev db
+    rules = (REPO_ROOT / "aports/lume-usb/files/etc/udev/rules.d/90-lume-usb-link.rules").read_text()
+    lines = [line for line in rules.splitlines() if line and not line.startswith("#")]
+    add, remove = lines
+    assert 'ACTION=="add"' in add and 'SUBSYSTEM=="net"' in add and 'DRIVERS=="cdc_ncm"' in add
+    assert 'ENV{LUME_LINK}="1"' in add
+    assert 'RUN+="/usr/libexec/lume/usb-gadget host-add %k"' in add
+    assert 'ACTION=="remove"' in remove and 'ENV{LUME_LINK}=="1"' in remove
+    assert 'RUN+="/usr/libexec/lume/usb-gadget host-remove %k"' in remove
+    # NetworkManager manages neither cable interface (D11)
+    assert 'ENV{NM_UNMANAGED}="1"' in add
+    nm = (REPO_ROOT / "aports/lume-net/files/etc/NetworkManager/conf.d/lume.conf").read_text()
+    assert "unmanaged-devices=*,except:type:wifi" in nm
+    # lume-link is never a boot service: only usb-gadget starts it
+    assert "lume-link" not in INIT and "lume-link" not in CONFIGURE
+    gadget = GADGET.read_text()
+    assert "LUME_LINK=${LUME_LINK:-/usr/bin/lume-link}" in gadget
+    assert "host-add | host-remove) cmd_host_request" in gadget
 
 
 def test_overlay_scripts_are_executable():

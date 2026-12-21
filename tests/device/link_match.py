@@ -7,11 +7,24 @@ to the PC's address on its own cable. Nothing of the build changes.
 
     uv run python tests/device/link_match.py --game <text in the file name> [--member-game <text>]
         [--center r36s] [--system gba] [--hold 60] [--cut] [--keep-open] [--shots DIR] [--core DIR]
+        [--use-core ID]
 
---system also takes the two-pad systems (nes, snes, mastersystem, megadrive): RetroArch's netplay
-sends each console's buttons, the centre is player 1 and the member player 2, on the same game;
-the RetroArch settings of the core's link mode in the catalog (`link` in systems.json) go into the
+--system also takes the two-pad systems (nes, snes, mastersystem, megadrive, sg1000, segacd,
+sega32x, pcengine, pcenginecd, atari2600, psx and the arcade boards): RetroArch's netplay sends
+each console's buttons, the centre is player 1 and the member player 2, on the same game; the
+RetroArch settings of the core's link mode in the catalog (`link` in systems.json) go into the
 session with the others.
+
+--system gb and gbc use the core's own cable (a `core_options` link mode, lume-link 8.1): no
+netplay; the core options of each role (the centre the server on its own cable address, the member
+the client of the PC's address on its cable) go into the RAM copy of the core's options file, and
+the proxy relays the port of the mode. The game only uses the cable in its link room, so data both
+ways is checked with --keep-open, while a person plays.
+
+--use-core ID plays on another core of the system that the console has (the arcade boards link on
+FinalBurn Neo, not on their default FB Alpha 2012): its library and its .info go in RAM over the
+default core's (bind mounts, gone at the end and at any reboot), and its link mode gives the
+settings.
 
 --core DIR tries a core under test: DIR/<arch>/<name>_libretro.so (arch armv7 or aarch64) goes in
 RAM over the console's <name>_libretro.so and <name>_lume_libretro.so (bind mounts, gone at the end
@@ -19,8 +32,9 @@ and at any reboot), and the core's `link:` log lines are printed.
 
 Checks: the two games run; the connection is up on both and through the proxy; data goes both ways
 for --hold seconds; with --cut, the proxy goes away and each game goes on alone. The save of the
-game and RetroArch's settings are copied before and put back after, whatever happens. No game name
-is printed; the captures of --shots show the game: read them, then delete them.
+game, RetroArch's settings and the core options are copied before and put back after, whatever
+happens. No game name is printed; the captures of --shots show the game: read them, then delete
+them.
 """
 from __future__ import annotations
 
@@ -38,23 +52,85 @@ SCRIPT = "/usr/libexec/lume/frontends/retroarch"
 WORK = "/run/lume-link-test"
 RAM_CFG = "/home/game/.config/retroarch/retroarch.cfg"
 CORES = "/usr/lib/libretro"
+INFO = "/usr/share/lume/libretro-info"
 EXTRA = "/run/lume/retroarch-extra.cfg"
 # a match is announced to nobody: RetroArch's defaults tell its public lobby and open the router
 EXTRA_KEYS = ('netplay_public_announce = "false"', 'netplay_nat_traversal = "false"')
+# RetroArch's core options in RAM: <folder>/<folder>.opt per core, <folder>/<game>.opt per game
+OPTIONS = "/home/game/.config/retroarch/config"
+# the options folder of a core is the library_name it reports, which its _lume build keeps
+OPTIONS_FOLDER = {"gambatte_lume": "Gambatte"}
 
 
-def mode_keys(system: str, arch: str) -> tuple[str, ...]:
-    """EXTRA_KEYS and the RetroArch settings of the link mode of the system's default core on
-    `arch` (the input sync of the two-pad systems; none for the GBA's netpacket)."""
+def _system(system: str) -> dict:
     from lume_tool import catalog
 
-    cat = catalog.load()
-    s = next((s for s in cat["systems"] if s["id"] == system), None)
+    s = next((s for s in catalog.load()["systems"] if s["id"] == system), None)
     if s is None:
         raise SystemExit(f"system {system} is not in the catalog")
-    core = catalog.default_core(s, arch)
-    modes = catalog.link_modes(cat, system, core) if core else []
-    return EXTRA_KEYS + tuple(catalog.retroarch_lines(modes[0]) if modes else ())
+    return s
+
+
+def match_core(system: str, arch: str, use: str | None = None) -> str | None:
+    """The core of the match: `use` (one of the system's cores) or the default core on `arch`."""
+    from lume_tool import catalog
+
+    s = _system(system)
+    if use is None:
+        return catalog.default_core(s, arch)
+    if use not in catalog.core_refs(s):
+        raise SystemExit(f"core {use} is not a core of {system}")
+    return use
+
+
+def link_mode(system: str, arch: str, use: str | None = None) -> tuple[str | None, dict | None]:
+    """The core of the match on `arch` and its preferred link mode (None: none)."""
+    from lume_tool import catalog
+
+    core = match_core(system, arch, use)
+    modes = catalog.link_modes(catalog.load(), system, core) if core else []
+    return core, (modes[0] if modes else None)
+
+
+def mode_keys(system: str, arch: str, use: str | None = None) -> tuple[str, ...]:
+    """EXTRA_KEYS and the RetroArch settings of the link mode of the match's core on `arch`
+    (the input sync of the two-pad systems; none for the GBA's netpacket and the GB cable)."""
+    from lume_tool import catalog
+
+    _, mode = link_mode(system, arch, use)
+    return EXTRA_KEYS + tuple(catalog.retroarch_lines(mode) if mode else ())
+
+
+def by_core_options(mode: dict | None) -> bool:
+    """The core links by its own options (the GB cable), not by RetroArch's netplay."""
+    return mode is not None and mode["how"] == "core_options"
+
+
+def match_port(mode: dict | None) -> int:
+    """The TCP port of the match: RetroArch's netplay, or the port option of the core's cable."""
+    if not by_core_options(mode):
+        return PORT
+    ports = {v for k, v in mode["core_options"]["center"].items() if k.endswith("_port")}
+    if len(ports) != 1 or not next(iter(ports)).isdigit():
+        raise SystemExit(f"link mode {mode['id']}: expected one port option, found {sorted(ports)}")
+    return int(ports.pop())
+
+
+def options_text(old: str, lines: list[str]) -> str:
+    """A core options file with `lines` (key = "value") in place of the same keys of `old`."""
+    keys = {line.split(" = ", 1)[0] for line in lines}
+    kept = [line for line in old.splitlines() if line.split("=", 1)[0].strip() not in keys]
+    return "\n".join(kept + lines) + "\n"
+
+
+def swap_core_cmds(default: str, use: str) -> list[str]:
+    """Shell commands that put the console's `use` core, library and .info, over the `default`
+    core's for this boot (bind mounts; `restore` takes them away)."""
+    if use == default:
+        return []
+    return [f"mount --bind {CORES}/{use}_libretro.so {CORES}/{default}_libretro.so",
+            f"[ ! -f {INFO}/{use}_libretro.info ] || [ ! -f {INFO}/{default}_libretro.info ] || "
+            f"mount --bind {INFO}/{use}_libretro.info {INFO}/{default}_libretro.info"]
 
 
 def trouble(lines: list[str]) -> list[str]:
@@ -98,14 +174,16 @@ class Check:
 
 
 class Console:
-    def __init__(self, host: str, name: str, system: str, text: str):
+    def __init__(self, host: str, name: str, system: str, text: str, use_core: str | None = None):
         from lume_tool import bench_import
 
-        self.host, self.name, self.system = host, name, system
+        self.host, self.name, self.system, self.use_core = host, name, system, use_core
         paths = bench_import.read_index(self.sh, system)
         self.pos = position(paths, text)
-        stem = paths[self.pos - 1].rsplit("/", 1)[-1].rsplit(".", 1)[0]
-        self.save = f"/storage/saves/{system}/{stem}.srm"
+        self.stem = paths[self.pos - 1].rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        self.save = f"/storage/saves/{system}/{self.stem}.srm"
+        # the core options files changed for the match: (path, its copy, or None if it was not there)
+        self.options: list[tuple[str, str | None]] = []
 
     def sh(self, cmd: str) -> str:
         from lume_tool.dev import run_capture
@@ -120,13 +198,42 @@ class Console:
         self.sh(f"mkdir -p {WORK} && rm -rf {WORK}/* && cp {RAM_CFG} {WORK}/retroarch.cfg && "
                 f"{{ [ ! -f {q} ] || cp -p {q} {WORK}/save ; }} && "
                 f"{{ [ ! -f {EXTRA} ] || cp {EXTRA} {WORK}/extra ; }} && sync")
-        lines = "\\n".join(mode_keys(self.system, self.arch()))
+        arch = self.arch()
+        lines = "\\n".join(mode_keys(self.system, arch, self.use_core))
         self.sh(f"printf '{lines}\\n' >> {EXTRA} && chmod 644 {EXTRA}")
+        if self.use_core:
+            default = match_core(self.system, arch)
+            if not self.sh(f"[ -f {CORES}/{self.use_core}_libretro.so ] && echo yes || true").strip():
+                raise SystemExit(f"{self.name}: the console has no {self.use_core} core")
+            for cmd in swap_core_cmds(default, self.use_core):
+                self.sh(cmd)
         r = subprocess.run(self._ssh(f"cat > {WORK}/frontend && chmod 755 {WORK} {WORK}/frontend && "
                                      f"mount --bind {WORK}/frontend {SCRIPT}"),
                            input=script.encode(), capture_output=True)
         if r.returncode:
             raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
+
+    def set_core_options(self, folder: str, lines: list[str]) -> None:
+        """The link options in the RAM copy of the core's options file, and in the game's own
+        file if it has one (that one wins in RetroArch); restore() puts the files back."""
+        base = f"{OPTIONS}/{folder}"
+        files = [f"{base}/{folder}.opt"]
+        game = f"{base}/{self.stem}.opt"
+        if self.sh(f"[ -f {shlex.quote(game)} ] && echo yes || true").strip():
+            files.append(game)
+        self.sh(f"mkdir -p {shlex.quote(base)} && chown game:game {shlex.quote(base)}")
+        for i, path in enumerate(files):
+            q = shlex.quote(path)
+            had = bool(self.sh(f"[ -f {q} ] && echo yes || true").strip())
+            copy = f"{WORK}/options{i}" if had else None
+            if copy:
+                self.sh(f"cp -p {q} {copy}")
+            self.options.append((path, copy))
+            text = options_text(self.sh(f"cat {q} 2>/dev/null || true"), lines)
+            r = subprocess.run(self._ssh(f"cat > {q} && chown game:game {q}"), input=text.encode(),
+                               capture_output=True)
+            if r.returncode:
+                raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
 
     def arch(self) -> str:
         return "armv7" if self.sh("uname -m").strip().startswith("armv7") else "aarch64"
@@ -177,8 +284,13 @@ class Console:
     def running(self) -> bool:
         return bool(self.sh("pidof retroarch || true").strip())
 
-    def linked(self) -> bool:
-        return bool(self.sh(f"netstat -tn 2>/dev/null | grep ':{PORT} ' | grep ESTABLISHED || true").strip())
+    def linked(self, port: int = PORT) -> bool:
+        return bool(self.sh(f"netstat -tn 2>/dev/null | grep ':{port} ' | grep ESTABLISHED || true").strip())
+
+    def cable_log(self) -> list[str]:
+        """The connection lines of the core's cable (`[Gambatte] link: connected ...`)."""
+        return self.sh("tail -n 4000 /var/log/frontend.log | grep 'link: connected\\|link: disconnected' "
+                       "| tail -n 4 || true").splitlines()
 
     def netplay_log(self) -> list[str]:
         return self.sh("tail -n 400 /var/log/frontend.log | grep '\\[Netplay\\]' | tail -n 12 || true").splitlines()
@@ -206,7 +318,10 @@ class Console:
 
     def restore(self) -> None:
         q = shlex.quote(self.save)
-        self.sh(f"for m in $(grep -o ' {CORES}/[^ ]*_libretro.so ' /proc/mounts) ; do umount $m ; done ; "
+        options = "".join(f"cp -p {copy} {shlex.quote(path)} ; " if copy else f"rm -f {shlex.quote(path)} ; "
+                          for path, copy in self.options)
+        self.sh(f"{options}for m in $(grep -o ' {CORES}/[^ ]*_libretro.so ' /proc/mounts) ; do umount $m ; done ; "
+                f"for m in $(grep -o ' {INFO}/[^ ]*_libretro.info ' /proc/mounts) ; do umount $m ; done ; "
                 f"grep -q ' {SCRIPT} ' /proc/mounts && umount {SCRIPT} ; "
                 f"if [ -f {WORK}/extra ] ; then cp {WORK}/extra {EXTRA} ; else rm -f {EXTRA} ; fi ; "
                 f"if [ -f {WORK}/save ] ; then cp -p {WORK}/save {q} ; else rm -f {q} ; fi ; "
@@ -241,41 +356,61 @@ def main(argv: list[str] | None = None) -> int:
                          "each save as the match left it, before the old one comes back")
     ap.add_argument("--core", type=Path, metavar="DIR",
                     help="a core under test: DIR/<arch>/<name>_libretro.so in RAM over the console's")
+    ap.add_argument("--use-core", metavar="ID",
+                    help="play on this core of the system (in RAM over the default core)")
     args = ap.parse_args(argv)
+    if args.use_core:
+        match_core(args.system, "armv7", args.use_core)  # a core of the system, before any console
 
     plan = make_plan(args.center, lume.consoles(), [PORT])
     if len(plan.members) != 1:
         raise SystemExit("this test takes two consoles")
-    center = Console(plan.centre.address, plan.centre.model.upper(), args.system, args.game)
+    center = Console(plan.centre.address, plan.centre.model.upper(), args.system, args.game,
+                     args.use_core)
     member = Console(plan.members[0].address, plan.members[0].model.upper(), args.system,
-                     args.member_game or args.game)
+                     args.member_game or args.game, args.use_core)
     check, both = Check(), (center, member)
-    proxy = subprocess.Popen(["uv", "run", "lume", "link-proxy", "--center", center.host, "--port", str(PORT)],
+    core, mode = link_mode(args.system, center.arch(), args.use_core)
+    cable = by_core_options(mode)
+    port = match_port(mode)
+    proxy = subprocess.Popen(["uv", "run", "lume", "link-proxy", "--center", center.host, "--port", str(port)],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     prepared = []
     try:
-        for c, a in ((center, netplay_args(True, "", center.name)),
-                     (member, netplay_args(False, plan.members[0].pc_address, member.name))):
+        from lume_tool import catalog
+
+        for c, role, server in ((center, "center", center.host),
+                                (member, "member", plan.members[0].pc_address)):
             prepared.append(c)
-            c.prepare(a)
+            # the core's cable needs no netplay: the frontend script stays as it is
+            c.prepare("" if cable else netplay_args(role == "center", server, c.name))
+            if cable:
+                if core not in OPTIONS_FOLDER:
+                    raise SystemExit(f"the options folder of {core} is not known (OPTIONS_FOLDER)")
+                c.set_core_options(OPTIONS_FOLDER[core], catalog.core_option_lines(mode, role, server))
             if args.core:
                 print(f"  {c.name}: core under test over {', '.join(c.mount_core(args.core))}")
         check("the centre opens the game", center.open())
-        check("the centre listens", wait(lambda: f":{PORT} " in center.sh(f"netstat -tln | grep ':{PORT} ' || true"), 20))
+        check("the centre listens", wait(lambda: f":{port} " in center.sh(f"netstat -tln | grep ':{port} ' || true"), 20))
         check("the member opens the game", member.open())
-        check("connected on both", wait(lambda: all(c.linked() for c in both), 20))
+        check("connected on both", wait(lambda: all(c.linked(port) for c in both), 20))
         began = time.monotonic()
         while time.monotonic() - began < args.hold:
             time.sleep(min(10, args.hold))
-            if not all(c.linked() and c.running() for c in both):
+            if not all(c.linked(port) and c.running() for c in both):
                 break
         held = time.monotonic() - began
-        check(f"still connected after {held:.0f} s", all(c.linked() and c.running() for c in both))
+        check(f"still connected after {held:.0f} s", all(c.linked(port) and c.running() for c in both))
         for c in both:
             print(f"  {c.name}: {c.speed()}")
-            log = c.netplay_log()
-            print("\n".join("    " + s for s in log))
-            check(f"{c.name}: netplay reports no unsupported core and no desync", not trouble(log))
+            if cable:
+                log = c.cable_log()
+                print("\n".join("    " + s for s in log))
+                check(f"{c.name}: the core's cable is connected", any("link: connected" in s for s in log))
+            else:
+                log = c.netplay_log()
+                print("\n".join("    " + s for s in log))
+                check(f"{c.name}: netplay reports no unsupported core and no desync", not trouble(log))
             if args.core:
                 print("\n".join("    " + s for s in c.core_log()))
             if args.shots:
@@ -287,15 +422,16 @@ def main(argv: list[str] | None = None) -> int:
             print("the match is open: play; closing the game on one console ends the test", flush=True)
             while all(c.running() for c in both):
                 time.sleep(5)
-                if not all(c.linked() for c in both):
+                if not all(c.linked(port) for c in both):
                     print("  the link went away", flush=True)
                     break
-            print("\n".join(f"    {c.name} {s}" for c in both for s in c.netplay_log()[-4:]))
+            print("\n".join(f"    {c.name} {s}" for c in both
+                            for s in (c.core_log() if cable else c.netplay_log())[-4:]))
             if args.core:
                 print("\n".join(f"    {c.name} {s}" for c in both for s in c.core_log()))
         if args.cut:
             proxy.terminate()
-            check("both see the cut", wait(lambda: not any(c.linked() for c in both), 20))
+            check("both see the cut", wait(lambda: not any(c.linked(port) for c in both), 20))
             time.sleep(5)
             check("each game goes on alone", all(c.running() for c in both))
     except KeyboardInterrupt:
@@ -313,7 +449,8 @@ def main(argv: list[str] | None = None) -> int:
         out = proxy.communicate(timeout=10)[0]
         print("\n".join("  proxy: " + s for s in out.splitlines()))
     traffic = [(int(a), int(b)) for a, b in re.findall(r"(\d+) bytes to the centre, (\d+) back", out)]
-    if not args.cut:
+    # the core's cable carries data only in the game's link room, where a person takes it
+    if not args.cut and (not cable or args.keep_open):
         check("data went both ways", any(a > 0 and b > 0 for a, b in traffic), str(traffic))
     print(f"{len(check.results) - check.failed} passed, {check.failed} failed")
     return 1 if check.failed else 0

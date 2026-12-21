@@ -4,6 +4,8 @@
 # of the upstream (game-experience-tuning 11, P-114). Not in the catalog until 11.5.
 # LTO variant (lume-gpu 5.2): the same build with link-time optimisation, consoles
 # only, out of the image, measured against the _lume build without LTO.
+# Carries the patches only the Lume builds have, from aports/_lume_patches/libretro-picodrive
+# (LUME_PATCH_DIR), pinned below.
 # The comments below are the ones of the upstream aport, which describes its own build.
 
 # Baseado em testing/libretro-picodrive do Alpine edge (David Demelier),
@@ -28,6 +30,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/picodrive/archive/
 	$pkgname-emu2413-$_commit_emu2413.tar.gz::https://github.com/digital-sound-antiques/emu2413/archive/$_commit_emu2413.tar.gz
 	$pkgname-cyclone-$_commit_cyclone.tar.gz::https://github.com/irixxxx/cyclone68000/archive/$_commit_cyclone.tar.gz
 	$pkgname-libpicofe-$_commit_libpicofe.tar.gz::https://github.com/irixxxx/libpicofe/archive/$_commit_libpicofe.tar.gz
+	0001-optional-mega-drive-tmss-boot-rom.patch
 	"
 builddir="$srcdir/picodrive-$_commit"
 options="!check" # No tests
@@ -151,4 +154,5 @@ sha512sums="
 61011a8596bde05f87ac9c438cac7d19808e99e22bbf40ce2f16961194293e03aac9828fed416975e9de26efff17976be1e4f8d94fea23cd3d1381378902eae6  libretro-picodrive-lto-lume-emu2413-a2dfc20ff507e4fd075cd325620bcea655e2c1f7.tar.gz
 8ef0a9064a6d3e1356e3c5a0b83f5de6250adee10c1b9100fc7ef96aac7aba89f20495d7918af24aa91bd4d7e79ebef81dbe2e0b33caa1218116a5460d147b0e  libretro-picodrive-lto-lume-cyclone-3ac7cf1bdeecb60e2414980e8dc72ff092f69769.tar.gz
 2c5d76429baf0052130e141ed4a539e055aed52bb19a57f02e7adbe8badddc2ca14450ec3eac5105620e043ab446d1f6b0eb9d0ed5802dc696d1cc5ff8c67f21  libretro-picodrive-lto-lume-libpicofe-9ed5822606dd7ff20a782a882e8fd611cb53ba88.tar.gz
+7463abc5e9e1f4ce9095d34686603225644329d3b18f4f4d2f8500c15760e00301f0d3007888c97833e8746ea91ca35170c398add899c1ad1790b0a0153d51c5  0001-optional-mega-drive-tmss-boot-rom.patch
 "

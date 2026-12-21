@@ -1,0 +1,58 @@
+# Banco de A/B de cores no PC
+
+Ferramentas para comparar dois cores libretro do mesmo sistema no PC, sem os consoles e sem o
+RetroArch, de forma repetível. Usadas no estudo do `picodrive` contra o `genesis_plus_gx`
+([`docs/tuning/picodrive-ab.md`](../../docs/tuning/picodrive-ab.md)). O resultado no PC (x86) é
+só relativo: a prova de velocidade e de clock é a do console (`tests/device/tuning_ab.py`).
+
+## `runner.c`: frontend libretro mínimo, sem tela
+
+```
+gcc -O2 -Wall -o cache/tmp/runner tools/core-ab-harness/runner.c \
+    -I<fonte de um core>/libretro-common/include -ldl
+runner <core.so> <rom> <quadros> <pasta de sistema> [opções]
+```
+
+- As opções do core que não forem passadas com `-o chave=valor` ficam no padrão que o próprio
+  core declara (como no RetroArch).
+- `RESULT ... ms_per_frame=...`: tempo de CPU só do `retro_run` (relógio da thread), por quadro.
+- `-w arquivo.wav` grava o som (16 bits, estéreo, na taxa que o core informa); `-f N` começa no
+  quadro N.
+- `-s N:arquivo.png` e `-x N` (hash da imagem e da forma) para conferir telas.
+- `-d N:K` confere o determinismo: estado no quadro N, K quadros, carrega, K de novo; `-L`
+  carrega o estado antes das duas passadas (como o *rollback* do netplay), `-H video|audio`
+  escolhe o que entra no hash. Não medir tempo junto com `-d`.
+- `-i none` sem botões; o padrão (`play`) aperta uma sequência fixa, a mesma para todo core.
+- A pasta de sistema é a do RetroArch (`system/`): ponha nela as BIOS que o teste pede
+  (`bios_MD.bin`, `bios_CD_U.bin`...). BIOS e jogos nunca entram no repositório.
+
+## `tmss_check.py`: prova do patch da BIOS do Mega Drive no `picodrive`
+
+Compara o `picodrive` com o patch `aports/_lume_patches/libretro-picodrive/0001-*.patch`, o
+mesmo core sem o patch e o `genesis_plus_gx`, em cada ROM dada:
+
+```
+.venv/bin/python -I tools/core-ab-harness/tmss_check.py <runner> <picodrive com patch .so> \
+    <picodrive sem patch .so> <genesis_plus_gx .so> <pasta com bios_MD.bin> <rom> [<rom> ...]
+```
+
+- `off`: com a opção desligada, 1800 quadros com imagem e som idênticos ao core sem o patch.
+- `screen`: com a opção ligada, a tela de licença nos quadros 60 e 120 tem a mesma forma que no
+  `genesis_plus_gx` com a BIOS dele, e a BIOS passa o controle ao cartucho.
+- `replay`: um estado salvo durante a BIOS, carregado duas vezes, refaz a passagem para o
+  cartucho com as mesmas imagens.
+
+Os cores para o PC: a fonte fixada no aport (`_commit`, tarballs em `.cache/distfiles`), com os
+submódulos no lugar como no `prepare()` do APKBUILD, `make -f Makefile.libretro`; para a versão
+com o patch, `patch -p1` antes. A saída cita as ROMs pela posição, nunca pelo nome.
+
+## `spectra.py`: comparação objetiva do som
+
+```
+.venv/bin/python -I tools/core-ab-harness/spectra.py <pasta com os .wav>
+```
+
+Para cada jogo, compara cada arquivo com a referência (no estudo, o `genesis_plus_gx` com o
+YM2612 Nuked, que é exato ao ciclo): nível, distância espectral (LSD), energia acima de 12 kHz
+(onde aparecem *aliasing* e chiado) e o piso dos trechos quietos (aparece um nível DC). Os WAV
+ficam em `cache/`, fora do git: são o som do jogo.

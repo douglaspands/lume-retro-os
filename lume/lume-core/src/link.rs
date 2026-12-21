@@ -30,6 +30,8 @@ pub const CENTER: u8 = 1;
 pub const NO_MEMBER: u8 = 0;
 /// Longest message, with its end of line.
 pub const MAX_LINE: usize = 64 * 1024;
+/// TCP port of the session, on the link address of the center (task 3.2).
+pub const PORT: u16 = 55430;
 
 /// How a console presents itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +42,10 @@ pub struct Console {
     pub model: String,
     /// the build id of the system
     pub build: String,
+    /// the CPU architecture as the catalog names it (`armv7`, `aarch64`), for the link modes
+    /// with `arch` in `same`; empty = not told (added with task 3.2)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub arch: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,11 +122,19 @@ pub enum Body {
     Welcome { you: u8, session: String },
     /// Everyone in the session, the center included; sent at each change.
     Members { members: Vec<Member> },
-    /// `invite` numbers the invitation within the session; the answers repeat it.
+    /// `invite` numbers the invitation within the session; the answers repeat it. With `port`,
+    /// who invites already plays and serves the match there (task 5.3), so it hosts it. With
+    /// `auto` (task 5.5), the inviter has a game open that links by itself on the direct cable:
+    /// a console with such a game open accepts with no question, any other refuses with `busy`,
+    /// and no screen ever shows it.
     Invite {
         invite: u32,
         #[serde(flatten)]
         offer: Offer,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        auto: bool,
     },
     Accept {
         invite: u32,
@@ -130,13 +144,18 @@ pub enum Body {
     Refuse { invite: u32, reason: Reason },
     /// The save is copied and the game can open.
     Ready { invite: u32 },
-    /// The center's server is up: open the game. The server is at the address this connection
-    /// already uses, so a relay in between (`lume link-proxy`) works.
+    /// The server of the match is up: open the game. The first of `players` hosts it: the
+    /// center, or a member that invited with a `port`. The server is at the address this
+    /// connection already uses, so a relay in between (`lume link-proxy`) works.
     Start { invite: u32, mode: String, players: Vec<u8>, port: u16 },
     /// The invitation or the match is over, for everyone; the session goes on.
     End { invite: u32, reason: Reason },
     /// Still here; nothing to answer.
     Ping,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 const TYPES: [&str; 10] = ["hello", "welcome", "members", "invite", "accept", "refuse", "ready", "start", "end", "ping"];
@@ -203,6 +222,9 @@ impl Console {
         if !is_id(&self.build) {
             return Err("build");
         }
+        if !self.arch.is_empty() && !is_id(&self.arch) {
+            return Err("arch");
+        }
         Ok(())
     }
 }
@@ -258,6 +280,7 @@ impl Message {
                 }
             }
             Body::Members { members } => check_members(members),
+            Body::Invite { port: Some(p), .. } if *p < 1024 => Err("port"),
             Body::Invite { offer, .. } | Body::Accept { offer, .. } => offer.check(),
             Body::Start { mode, players, port, .. } => {
                 if !is_id(mode) {
@@ -372,10 +395,16 @@ pub struct Play {
     /// the offer of who invited
     #[serde(flatten)]
     pub offer: Offer,
-    /// from `start` on: the mode, the players and the server of the match. The center listens
-    /// on `server`, the others connect to it.
+    /// from `start` on: the mode, the players and the server of the match. The first player
+    /// hosts it and listens on `server`, the others connect to it. In `starting`, only the
+    /// console that hosts and has no server yet has it, with port 0: open the server in this
+    /// mode, then [`Request::Serving`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<Start>,
+    /// an automatic match of the direct cable (task 5.5): no screen shows it, `lume-run` copies
+    /// the save, says `ready` and opens the match by itself
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -502,12 +531,119 @@ pub fn state_path() -> PathBuf {
     std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("link/state")
 }
 
+// ---- the requests of the launcher (D15) ----
+
+/// Version of the requests. They never leave the console, so it changes on its own.
+pub const REQUEST_VERSION: u32 = 1;
+/// Longest request: one write of up to `PIPE_BUF` bytes to a FIFO is never mixed with another.
+pub const MAX_REQUEST: usize = 4096;
+
+/// What the launcher, `lume-menu` or `lume-run` asks of `lume-link`, one JSON line in the FIFO
+/// `/run/lume/link/cmd`. There is no answer: the result is the next state file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "req", rename_all = "snake_case")]
+pub enum Request {
+    /// Invite the other consoles to this game. With `port`, this console already plays and
+    /// serves the match there (task 5.3).
+    Invite {
+        #[serde(flatten)]
+        offer: Offer,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+    },
+    /// Yes to the invitation, with the game chosen here.
+    Accept {
+        invite: u32,
+        #[serde(flatten)]
+        offer: Offer,
+    },
+    /// No to the invitation.
+    Refuse { invite: u32 },
+    /// Who invited gives up before the match starts.
+    Cancel { invite: u32 },
+    /// The save of this console is copied (D7): its game may open.
+    Ready { invite: u32 },
+    /// The server of the match listens on `port` of this console (the one that hosts).
+    Serving { invite: u32, port: u16 },
+    /// The match is over here: `quit`, `sleep`, `save_copy`, `start_failed`. After a `lost`
+    /// phase, the game closed.
+    End { invite: u32, reason: Reason },
+    /// A game is open on this console outside a match: invitations get `busy`. With `auto`
+    /// (task 5.5), the game links by itself on the direct cable: the offer of the open game.
+    Busy {
+        on: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auto: Option<Offer>,
+    },
+}
+
+const REQUESTS: [&str; 8] = ["invite", "accept", "refuse", "cancel", "ready", "serving", "end", "busy"];
+
+impl Request {
+    fn check(&self) -> Result<(), &'static str> {
+        match self {
+            Request::Invite { port: Some(p), .. } | Request::Serving { port: p, .. } if *p < 1024 => Err("port"),
+            Request::Invite { offer, .. } | Request::Accept { offer, .. } | Request::Busy { auto: Some(offer), .. } => offer.check(),
+            _ => Ok(()),
+        }
+    }
+
+    /// The line to write, with its end.
+    pub fn encode(&self) -> Result<String, Error> {
+        self.check().map_err(Error::Malformed)?;
+        #[derive(Serialize)]
+        struct Line<'a> {
+            v: u32,
+            #[serde(flatten)]
+            request: &'a Request,
+        }
+        let mut s = serde_json::to_string(&Line { v: REQUEST_VERSION, request: self }).map_err(|_| Error::Malformed("json"))?;
+        s.push('\n');
+        if s.len() > MAX_REQUEST { Err(Error::TooLong) } else { Ok(s) }
+    }
+
+    /// One line, with or without its end.
+    pub fn decode(line: &[u8]) -> Result<Request, Error> {
+        if line.len() > MAX_REQUEST {
+            return Err(Error::TooLong);
+        }
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        let value: Value = serde_json::from_slice(line).map_err(|_| Error::Malformed("json"))?;
+        let v = value.get("v").and_then(Value::as_u64).ok_or(Error::Malformed("version"))?;
+        if v != u64::from(REQUEST_VERSION) {
+            return Err(Error::Version { theirs: u32::try_from(v).unwrap_or(u32::MAX), console: None });
+        }
+        let kind = value.get("req").and_then(Value::as_str).ok_or(Error::Malformed("req"))?;
+        if !REQUESTS.contains(&kind) {
+            return Err(Error::UnknownType);
+        }
+        let r: Request = serde_json::from_value(value).map_err(|_| Error::Malformed("fields"))?;
+        r.check().map_err(Error::Malformed)?;
+        Ok(r)
+    }
+}
+
+/// `$LUME_RUN/link/cmd` (default `/run/lume/link/cmd`).
+pub fn cmd_path() -> PathBuf {
+    std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("link/cmd")
+}
+
+/// Writes the request to the FIFO at `path` without blocking and without creating it. An error
+/// means "not delivered" (no `lume-link`, a full pipe, or a request out of the format).
+pub fn send_to(path: &Path, request: &Request) -> io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let line = request.encode().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+    let mut f = std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+    f.write_all(line.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn console(model: &str) -> Console {
-        Console { name: format!("Lume {}", model.to_uppercase()), model: model.into(), build: "20261220-120000".into() }
+        Console { name: format!("Lume {}", model.to_uppercase()), model: model.into(), build: "20261220-120000".into(), arch: String::new() }
     }
 
     fn three() -> Vec<Member> {
@@ -536,7 +672,7 @@ mod tests {
                 r#"{"v":1,"from":1,"type":"members","members":[{"n":1,"name":"Lume R36S","model":"r36s","build":"20261220-120000"},{"n":2,"name":"Lume GA36","model":"ga36","build":"20261220-120000"},{"n":3,"name":"Lume GA36","model":"ga36","build":"20261220-120000"}]}"#,
             ),
             (
-                m(2, Body::Invite { invite: 7, offer: offer() }),
+                m(2, Body::Invite { invite: 7, offer: offer(), port: None, auto: false }),
                 r#"{"v":1,"from":2,"type":"invite","invite":7,"system":"gba","core":"gpsp_lume","core_version":"0.91-r3","modes":[{"id":"wireless","max":4},{"id":"mul_poke","max":2}],"game":"ABCD","title":"Example \"A\"\\é"}"#,
             ),
             (
@@ -634,6 +770,100 @@ mod tests {
     }
 
     #[test]
+    fn the_fields_added_by_3_2_keep_the_frozen_lines() {
+        // the architecture in the hello, and the port of an inviter that already plays (5.3)
+        let c = Console { arch: "armv7".into(), ..console("ga36") };
+        let line = r#"{"v":1,"from":0,"type":"hello","name":"Lume GA36","model":"ga36","build":"20261220-120000","arch":"armv7"}"#;
+        assert_eq!(Message::new(0, Body::Hello(c.clone())).encode().unwrap(), format!("{line}\n"));
+        assert_eq!(decode(line), Ok(Message::new(0, Body::Hello(c))));
+        let m = Message::new(2, Body::Invite { invite: 7, offer: offer(), port: Some(55435), auto: false });
+        let line = m.encode().unwrap();
+        assert!(line.ends_with(",\"port\":55435}\n"), "{line}");
+        assert_eq!(Message::decode(line.as_bytes()), Ok(m));
+        assert_eq!(decode(r#"{"v":1,"from":2,"type":"invite","invite":7,"system":"gba","core":"c","core_version":"1","modes":[{"id":"w","max":2}],"game":"A","title":"T","port":80}"#), Err(Error::Malformed("port")));
+        assert_eq!(decode(r#"{"v":1,"from":0,"type":"hello","name":"a","model":"ga36","build":"1","arch":"arm v7"}"#), Err(Error::Malformed("arch")));
+    }
+
+    #[test]
+    fn the_fields_added_by_5_5_keep_the_frozen_lines() {
+        // the automatic invitation of the direct cable, its play in the state file, and the
+        // offer of the open game in `busy`: optional, absent when off, so every frozen line stays
+        let m = Message::new(2, Body::Invite { invite: 7, offer: offer(), port: None, auto: true });
+        let line = m.encode().unwrap();
+        assert!(line.ends_with(",\"auto\":true}\n"), "{line}");
+        assert_eq!(Message::decode(line.as_bytes()), Ok(m));
+        let r = Request::Busy { on: true, auto: Some(offer()) };
+        let line = r.encode().unwrap();
+        assert!(line.starts_with(r#"{"v":1,"req":"busy","on":true,"auto":{"system":"gba","core":"gpsp_lume""#), "{line}");
+        assert_eq!(Request::decode(line.as_bytes()), Ok(r));
+        assert_eq!(Request::decode(br#"{"v":1,"req":"busy","on":false}"#), Ok(Request::Busy { on: false, auto: None }));
+        // an offer out of the format is refused here too
+        let bad = Request::Busy { on: true, auto: Some(Offer { modes: Vec::new(), ..offer() }) };
+        assert_eq!(bad.encode(), Err(Error::Malformed("modes")));
+        let s = LinkState { play: Some(Play { invite: 7, from: 3, offer: offer(), start: None, auto: true }), ..in_session(Phase::Starting) };
+        assert!(s.format().contains(",\"auto\":true}"), "{}", s.format());
+        assert_eq!(LinkState::parse(&s.format()), Some(s));
+    }
+
+    #[test]
+    fn requests_are_frozen() {
+        let all = [
+            (Request::Invite { offer: offer(), port: None }, r#"{"v":1,"req":"invite","system":"gba","core":"gpsp_lume","core_version":"0.91-r3","modes":[{"id":"wireless","max":4},{"id":"mul_poke","max":2}],"game":"ABCD","title":"Example \"A\"\\é"}"#),
+            (Request::Accept { invite: 7, offer: offer() }, r#"{"v":1,"req":"accept","invite":7,"system":"gba","core":"gpsp_lume","core_version":"0.91-r3","modes":[{"id":"wireless","max":4},{"id":"mul_poke","max":2}],"game":"ABCD","title":"Example \"A\"\\é"}"#),
+            (Request::Refuse { invite: 7 }, r#"{"v":1,"req":"refuse","invite":7}"#),
+            (Request::Cancel { invite: 7 }, r#"{"v":1,"req":"cancel","invite":7}"#),
+            (Request::Ready { invite: 7 }, r#"{"v":1,"req":"ready","invite":7}"#),
+            (Request::Serving { invite: 7, port: 55435 }, r#"{"v":1,"req":"serving","invite":7,"port":55435}"#),
+            (Request::End { invite: 7, reason: Reason::Quit }, r#"{"v":1,"req":"end","invite":7,"reason":"quit"}"#),
+            (Request::Busy { on: true, auto: None }, r#"{"v":1,"req":"busy","on":true}"#),
+        ];
+        for (r, line) in &all {
+            assert_eq!(r.encode().unwrap(), format!("{line}\n"));
+            assert_eq!(Request::decode(line.as_bytes()).as_ref(), Ok(r));
+        }
+        let seen: Vec<String> = all.iter().map(|(_, l)| serde_json::from_str::<Value>(l).unwrap()["req"].as_str().unwrap().to_string()).collect();
+        assert_eq!(seen, REQUESTS);
+        let invite = Request::Invite { offer: offer(), port: Some(55435) };
+        assert_eq!(Request::decode(invite.encode().unwrap().as_bytes()), Ok(invite));
+        for (line, e) in [
+            ("nonsense", Error::Malformed("json")),
+            (r#"{"req":"busy","on":true}"#, Error::Malformed("version")),
+            (r#"{"v":2,"req":"busy","on":true}"#, Error::Version { theirs: 2, console: None }),
+            (r#"{"v":1,"on":true}"#, Error::Malformed("req")),
+            (r#"{"v":1,"req":"dance"}"#, Error::UnknownType),
+            (r#"{"v":1,"req":"busy"}"#, Error::Malformed("fields")),
+            (r#"{"v":1,"req":"serving","invite":7,"port":22}"#, Error::Malformed("port")),
+            (r#"{"v":1,"req":"accept","invite":7,"system":"gba","core":"c","core_version":"1","modes":[],"game":"A","title":"T"}"#, Error::Malformed("modes")),
+        ] {
+            assert_eq!(Request::decode(line.as_bytes()), Err(e), "{line}");
+        }
+        let long = Request::Invite { offer: Offer { title: "x".repeat(128), modes: vec![Mode { id: "m".repeat(64), max: 2 }; 60], ..offer() }, port: None };
+        assert_eq!(long.encode(), Err(Error::TooLong));
+    }
+
+    #[test]
+    fn a_request_reaches_the_fifo_and_never_blocks() {
+        let d = std::env::temp_dir().join(format!("lume-link-req-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("cmd");
+        // no lume-link: not created, not delivered
+        assert!(send_to(&p, &Request::Busy { on: true, auto: None }).is_err());
+        assert!(!p.exists());
+        let c = std::ffi::CString::new(p.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o620) }, 0);
+        assert!(send_to(&p, &Request::Busy { on: true, auto: None }).is_err(), "no reader: dropped, not blocked");
+        use std::io::Read;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut r = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&p).unwrap();
+        send_to(&p, &Request::Ready { invite: 7 }).unwrap();
+        let mut s = String::new();
+        r.read_to_string(&mut s).ok();
+        assert_eq!(Request::decode(s.as_bytes()), Ok(Request::Ready { invite: 7 }));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn what_is_not_the_format_is_refused() {
         for (line, what) in [
             ("", "json"),
@@ -669,7 +899,7 @@ mod tests {
         let bad = |f: &dyn Fn(&mut Offer)| {
             let mut o = offer();
             f(&mut o);
-            Message::new(2, Body::Invite { invite: 1, offer: o }).encode().unwrap_err()
+            Message::new(2, Body::Invite { invite: 1, offer: o, port: None, auto: false }).encode().unwrap_err()
         };
         assert_eq!(bad(&|o| o.modes.clear()), Error::Malformed("modes"));
         assert_eq!(bad(&|o| o.modes[1].max = 1), Error::Malformed("modes"));
@@ -719,7 +949,7 @@ mod tests {
     #[test]
     fn the_largest_session_fits_in_a_message() {
         // nothing but the u8 of the member number limits it
-        let c = Console { name: "é".repeat(64), model: "m".repeat(16), build: "b".repeat(16) };
+        let c = Console { name: "é".repeat(64), model: "m".repeat(16), build: "b".repeat(16), arch: "aarch64".into() };
         let members: Vec<Member> = (1..=255).map(|n| Member { n, console: c.clone() }).collect();
         let m = Message::new(1, Body::Members { members });
         assert_eq!(Message::decode(m.encode().unwrap().as_bytes()), Ok(m));
@@ -730,7 +960,7 @@ mod tests {
     }
 
     fn play(start: Option<Start>) -> Option<Play> {
-        Some(Play { invite: 7, from: 3, offer: offer(), start })
+        Some(Play { invite: 7, from: 3, offer: offer(), start, auto: false })
     }
 
     #[test]

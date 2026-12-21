@@ -135,7 +135,6 @@ sdl2_gfx
 # Alpine v3.25 cores
 libretro-fceumm
 libretro-nestopia
-libretro-gambatte
 # (libretro-gpsp left the image: GBA has one core, libretro-gpsp-lume with the link cable patch,
 # lume-link, the user, 2026-12-21)
 
@@ -165,6 +164,9 @@ libretro-picodrive-lume
 libretro-gpsp-lume
 libretro-genesis-plus-gx-lume
 libretro-pcsx-rearmed-lume
+# GB and GBC (lume-link 8.1): the build with the network link cable patch, the only GB core of
+# the image; as fast as the upstream build on the GA36 (11.3: same clock and frame rate)
+libretro-gambatte-lume
 # fbneo with PGO (lume-gpu 5.8, the user, 2026-12-07): the profile of GA36 training runs takes the
 # two arcade games still under full speed from 73.7% to 78.9% and from 79.0% to 80.9%; offered
 # before fbneo wherever fbneo is (the upstream fbneo stays, the CPS-3 default); on the R36S it is

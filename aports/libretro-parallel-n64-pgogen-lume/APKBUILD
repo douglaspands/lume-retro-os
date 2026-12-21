@@ -4,6 +4,8 @@
 # of the upstream (game-experience-tuning 11, P-114). Not in the catalog until 11.5.
 # PGO training variant (lume-gpu 5.8): the same build with the profile counters, a
 # test package run on the console to write the profile of the -pgo-lume build.
+# Carries the patches only the Lume builds have, from aports/_lume_patches/libretro-parallel-n64
+# (LUME_PATCH_DIR), pinned below.
 # The comments below are the ones of the upstream aport, which describes its own build.
 
 # Lume Retro OS local aport: the ParaLLEl N64 core (Nintendo 64) for libretro, the
@@ -32,7 +34,9 @@ url="https://github.com/libretro/parallel-n64"
 arch="armv7 aarch64"
 license="GPL-2.0-or-later"
 makedepends="mesa-dev linux-headers libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archive/$_commit.tar.gz"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archive/$_commit.tar.gz
+	0001-lume-link-input-lockstep-over-netpacket.patch
+	"
 builddir="$srcdir/parallel-n64-$_commit"
 options="!check" # no tests for the libretro target
 
@@ -120,4 +124,5 @@ package() {
 
 sha512sums="
 3f5966cf5e6f88bc147a35cbcbbb4f7684cd87e5d2f0f273bdff1d21388dc280e83a36905c559e2c2d7fdc4234c619085e14c52919f72de9235a1caeda959eea  libretro-parallel-n64-pgogen-lume-cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d.tar.gz
+4db0f4b77cc8ba83413f4eba40e79f9a25dc02196f97577e5a1f2daef6e1ce0389a47e2b4a218515deaa867811ff0bc915facf777cd57ce12e498313d9750ca5  0001-lume-link-input-lockstep-over-netpacket.patch
 "

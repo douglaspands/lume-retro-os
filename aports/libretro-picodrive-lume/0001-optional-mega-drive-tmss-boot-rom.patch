@@ -1,0 +1,319 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume <lume@localhost>
+Date: Sun, 20 Dec 2026 00:00:00 +0000
+Subject: [PATCH] libretro: optional Mega Drive TMSS boot ROM (picodrive_bios)
+
+New core option picodrive_bios (default disabled). Enabled, the core reads
+bios_MD.bin (its first 2 KB) from the system directory and, on power on of a
+Mega Drive cartridge, maps it over the first 64 KB of the cartridge area, as a
+TMSS console does and as Genesis Plus GX does with genesis_plus_gx_bios:
+the boot ROM shows the license screen and hands over to the cartridge by
+writing 1 to bit 0 of $A14101 (0 maps the boot ROM again). The version
+register reports 1 (a TMSS console) while the boot ROM is loaded.
+
+The mapping lives in bit 0 of Pico.m.tmss (the unused pad0 of PicoMisc,
+already in every savestate), so a state saved during the boot ROM loads back
+with it, and old states (pad0 = 0) load with the cartridge. The VDP lock of
+TMSS is not emulated. Sega CD, Master System and Pico are left as they were;
+a 32X cartridge runs the boot ROM first too, as on a TMSS console, and starts
+the 32X after it. With the option disabled the core runs as before (same
+pictures and sound, checked frame by frame on the PC).
+
+Lume patch: only the _lume builds of picodrive carry it
+(aports/_lume_patches/libretro-picodrive, docs/tuning/picodrive-ab.md).
+---
+ pico/memory.c                             | 99 +++++++++++++++++++++++
+ pico/pico.c                               |  8 ++
+ pico/pico.h                               |  6 ++
+ pico/pico_int.h                           |  4 +-
+ pico/state.c                              |  4 +
+ platform/libretro/libretro.c              | 39 +++++++++
+ platform/libretro/libretro_core_options.h | 14 ++++
+ 7 files changed, 173 insertions(+), 1 deletion(-)
+
+diff --git a/pico/memory.c b/pico/memory.c
+index b90b0ea..083d641 100644
+--- a/pico/memory.c
++++ b/pico/memory.c
+@@ -1160,6 +1160,103 @@ static void PicoWrite16_vdp(u32 a, u32 d)
+ 
+ // -----------------------------------------------------------------
+ 
++// Mega Drive TMSS boot ROM (Lume patch)
++//
++// As on a TMSS console (and in Genesis Plus GX): on power on, the 2 KB boot ROM is mapped
++// over the first 64 KB of the cartridge area; bit 0 of $A14101 written as 1 maps the
++// cartridge back (0 maps the boot ROM again). The boot ROM checks the cartridge header,
++// shows the license screen and starts the cartridge from its reset vector. Pico.m.tmss
++// bit 0 keeps the mapping in the savestates. The VDP lock of TMSS is not emulated (as
++// before, a cartridge that never writes "SEGA" to $A14000 still runs).
++
++void *PicoTmssRom;
++static u16 *tmss_bank;      // the boot ROM, byteswapped, mirrored over one 64 KB map bank
++static uptr tmss_saved[3];  // the cartridge mapping of that bank: read8, read16, FAME fetch
++static uptr tmss_map16;     // read16 map entry of the boot ROM, to see a mapper's remap
++static int tmss_mapped;
++
++int PicoTmssLoaded(void)
++{
++  return tmss_bank != NULL;
++}
++
++// make the mapping of the first bank follow bit 0 of Pico.m.tmss
++void PicoTmssApply(void)
++{
++  int want = tmss_bank != NULL && (Pico.m.tmss & 1);
++
++  if (tmss_bank == NULL)
++    Pico.m.tmss &= ~1;
++  if (want) {
++    // a cartridge mapper may have remapped the bank since (reset or state load hooks)
++    if (tmss_mapped && m68k_read16_map[0] == tmss_map16)
++      return;
++    tmss_saved[0] = m68k_read8_map[0];
++    tmss_saved[1] = m68k_read16_map[0];
++#ifdef EMU_F68K
++    tmss_saved[2] = PicoCpuFM68k.Fetch[0];
++#endif
++    cpu68k_map_set(m68k_read8_map,  0x000000, 0x00ffff, tmss_bank, 0);
++    cpu68k_map_set(m68k_read16_map, 0x000000, 0x00ffff, tmss_bank, 0);
++    tmss_map16 = m68k_read16_map[0];
++  } else {
++    if (!tmss_mapped)
++      return;
++    if (m68k_read16_map[0] == tmss_map16) {
++      m68k_read8_map[0]  = tmss_saved[0];
++      m68k_read16_map[0] = tmss_saved[1];
++#ifdef EMU_F68K
++      PicoCpuFM68k.Fetch[0] = tmss_saved[2];
++#endif
++    }
++  }
++  tmss_mapped = want;
++  elprintf(EL_STATUS, "tmss: %s mapped", want ? "boot ROM" : "cartridge");
++}
++
++static void tmss_write8_io(u32 a, u32 d)
++{
++  if (a == 0xa14101) { // bit 0: 1 = cartridge, 0 = boot ROM
++    Pico.m.tmss = (Pico.m.tmss & ~1) | (~d & 1);
++    PicoTmssApply();
++    return;
++  }
++  PicoWrite8_io(a, d);
++}
++
++static void tmss_write16_io(u32 a, u32 d)
++{
++  if (a == 0xa14100) {
++    Pico.m.tmss = (Pico.m.tmss & ~1) | (~d & 1);
++    PicoTmssApply();
++    return;
++  }
++  PicoWrite16_io(a, d);
++}
++
++// called by PicoMemSetup, with the cartridge mapped in the first bank
++static void tmss_setup(void)
++{
++  int i;
++
++  tmss_mapped = 0;
++  if (PicoTmssRom == NULL || (PicoIn.AHW & ~PAHW_SVP)) {
++    free(tmss_bank);
++    tmss_bank = NULL;
++    return;
++  }
++  if (tmss_bank == NULL)
++    tmss_bank = malloc(0x10000);
++  if (tmss_bank == NULL)
++    return;
++  for (i = 0; i < 0x10000; i += PICO_TMSS_ROM_SIZE)
++    Byteswap((u8 *)tmss_bank + i, PicoTmssRom, PICO_TMSS_ROM_SIZE);
++
++  // the bank register sits in the IO area, which has one handler for all of it
++  cpu68k_map_set(m68k_write8_map,  0xa10000, 0xa1ffff, tmss_write8_io, 1);
++  cpu68k_map_set(m68k_write16_map, 0xa10000, 0xa1ffff, tmss_write16_io, 1);
++}
++
+ #ifdef EMU_M68K
+ static void m68k_mem_setup(void);
+ #endif
+@@ -1247,6 +1344,8 @@ PICO_INTERNAL void PicoMemSetup(void)
+     cpu68k_map_set(m68k_write16_map, a, a + 0xffff, PicoMem.ram, 0);
+   }
+ 
++  tmss_setup();
++
+   // Setup memory callbacks:
+ #ifdef EMU_C68K
+   PicoCpuCM68k.read8  = (void *)m68k_read8_map;
+diff --git a/pico/pico.c b/pico/pico.c
+index 5cde710..40276fa 100644
+--- a/pico/pico.c
++++ b/pico/pico.c
+@@ -88,6 +88,10 @@ void PicoPower(void)
+   if (PicoIn.opt & POPT_EN_32X)
+     PicoPower32x();
+ 
++  // TMSS boot ROM first on power on, if loaded (Lume patch)
++  if (PicoTmssLoaded())
++    Pico.m.tmss = 1;
++
+   PicoReset();
+ 
+   // powerup default VDP register values from TMSS BIOS
+@@ -158,6 +162,7 @@ PICO_INTERNAL void PicoDetectRegion(void)
+   else hw=0x80; // USA
+ 
+   if (!(PicoIn.AHW & PAHW_MCD)) hw |= 0x20; // No disk attached
++  if (PicoTmssLoaded()) hw |= 1; // version 1: a console with TMSS (Lume patch)
+ 
+   Pico.m.hardware=(unsigned char)hw; 
+   Pico.m.pal=pal;
+@@ -181,6 +186,9 @@ int PicoReset(void)
+     return 0;
+   }
+ 
++  // after the reset hook (cartridge mappers), before the vectors are fetched
++  PicoTmssApply();
++
+   SekReset();
+   // ..but do not reset SekCycle* to not desync with addons
+ 
+diff --git a/pico/pico.h b/pico/pico.h
+index e245ae4..e6dd9ef 100644
+--- a/pico/pico.h
++++ b/pico/pico.h
+@@ -54,6 +54,12 @@ extern void emu_32x_startup(void);
+ // must be 256, 2048, 1024 bytes
+ extern void *p32x_bios_g, *p32x_bios_m, *p32x_bios_s;
+ 
++// optional Mega Drive TMSS boot ROM (bios_MD.bin, 2048 bytes, as read from the file), NULL
++// if not used; set before loading a cartridge. On power on, a cartridge runs it first, as on
++// a TMSS console (Lume patch)
++#define PICO_TMSS_ROM_SIZE 0x800
++extern void *PicoTmssRom;
++
+ // Pico.c
+ #define POPT_EN_FM          (1<< 0) // 00 000x
+ #define POPT_EN_PSG         (1<< 1)
+diff --git a/pico/pico_int.h b/pico/pico_int.h
+index b9a506e..1dd7d7d 100644
+--- a/pico/pico_int.h
++++ b/pico/pico_int.h
+@@ -336,7 +336,7 @@ struct PicoMisc
+   unsigned char pal;           // 08 1=PAL 0=NTSC
+   unsigned char sram_reg;      // 09 SRAM reg. See SRR_* below
+   unsigned short z80_bank68k;  // 0a
+-  unsigned short pad0;
++  unsigned short tmss;         // 0c was pad0; bit 0: TMSS boot ROM mapped at 0 (Lume patch)
+   unsigned char  ncart_in;     // 0e !cart_in
+   unsigned char  z80_reset;    // 0f z80 reset held
+   unsigned char  padDelay[2];  // 10 gamepad phase time outs, so we count a delay
+@@ -754,6 +754,8 @@ void PicoDrawSetOutputSMS(pdso_t which);
+ 
+ // memory.c
+ PICO_INTERNAL void PicoMemSetup(void);
++int  PicoTmssLoaded(void);
++void PicoTmssApply(void);
+ PICO_INTERNAL u32 PicoRead16_floating(u32 a);
+ u32 PicoRead8_io(u32 a);
+ u32 PicoRead16_io(u32 a);
+diff --git a/pico/state.c b/pico/state.c
+index 575153f..7418869 100644
+--- a/pico/state.c
++++ b/pico/state.c
+@@ -629,6 +629,10 @@ readend:
+   if (PicoLoadStateHook != NULL)
+     PicoLoadStateHook();
+ 
++  // TMSS boot ROM or cartridge in the first bank, as saved (Lume patch)
++  if (!(PicoIn.AHW & PAHW_SMS))
++    PicoTmssApply();
++
+   // must unpack 68k and z80 after banks are set up
+   if (!(PicoIn.AHW & PAHW_SMS))
+     SekUnpackCpu(buff_m68k, 0);
+diff --git a/platform/libretro/libretro.c b/platform/libretro/libretro.c
+index 207350d..86f66b7 100644
+--- a/platform/libretro/libretro.c
++++ b/platform/libretro/libretro.c
+@@ -1336,6 +1336,43 @@ static const char *find_bios(int *region, const char *cd_fname)
+    return NULL;
+ }
+ 
++/* Mega Drive TMSS boot ROM (Lume patch): read bios_MD.bin from the system directory
++ * when the option asks for it; the core runs it on power on for cartridges only */
++static void load_tmss_rom(void)
++{
++   struct retro_variable var = { "picodrive_bios", NULL };
++   static char path[256];
++   FILE *f;
++   long size;
++
++   free(PicoTmssRom);
++   PicoTmssRom = NULL;
++   if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value ||
++       strcmp(var.value, "enabled") != 0)
++      return;
++
++   make_system_path(path, sizeof(path), "bios_MD", ".bin");
++   f = fopen(path, "rb");
++   if (f == NULL) {
++      if (log_cb)
++         log_cb(RETRO_LOG_WARN, "boot ROM not found: %s\n", path);
++      return;
++   }
++   fseek(f, 0, SEEK_END);
++   size = ftell(f);
++   fseek(f, 0, SEEK_SET);
++   /* the first 2 KB, as Genesis Plus GX reads it (some dumps are padded or mirrored) */
++   if (size >= PICO_TMSS_ROM_SIZE && (PicoTmssRom = malloc(PICO_TMSS_ROM_SIZE)) != NULL &&
++       fread(PicoTmssRom, 1, PICO_TMSS_ROM_SIZE, f) != PICO_TMSS_ROM_SIZE) {
++      free(PicoTmssRom);
++      PicoTmssRom = NULL;
++   }
++   fclose(f);
++   if (log_cb)
++      log_cb(PicoTmssRom ? RETRO_LOG_INFO : RETRO_LOG_WARN,
++             PicoTmssRom ? "using boot ROM: %s\n" : "boot ROM not usable (at least 2048 bytes expected): %s\n", path);
++}
++
+ static const char *find_msu(const char *cd_fname)
+ {
+    static char path[256];
+@@ -1626,6 +1663,8 @@ bool retro_load_game(const struct retro_game_info *info)
+ 
+    make_system_path(carthw_path, sizeof(carthw_path), "carthw", ".cfg");
+ 
++   load_tmss_rom();
++
+    media_type = PicoLoadMedia(content_path, content_data, content_size,
+          carthw_path, find_bios, find_msu, NULL);
+ 
+diff --git a/platform/libretro/libretro_core_options.h b/platform/libretro/libretro_core_options.h
+index aa5e859..d912181 100644
+--- a/platform/libretro/libretro_core_options.h
++++ b/platform/libretro/libretro_core_options.h
+@@ -173,6 +173,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       },
+       "disabled"
+    },
++   {
++      "picodrive_bios",
++      "Mega Drive Boot ROM (Restart)",
++      NULL,
++      "Run the official TMSS boot ROM (bios_MD.bin in the system directory) before a Mega Drive cartridge, as on a TMSS console: shows the license screen, then starts the game. Takes effect when the content is loaded.",
++      NULL,
++      "system",
++      {
++         { "disabled", NULL },
++         { "enabled",  NULL },
++         { NULL, NULL },
++      },
++      "disabled"
++   },
+    {
+       "picodrive_aspect",
+       "Core-Provided Aspect Ratio",

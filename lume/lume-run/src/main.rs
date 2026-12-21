@@ -32,6 +32,7 @@ mod events;
 mod gameenv;
 mod hud;
 mod launch;
+mod linkrun;
 mod loading;
 mod menu;
 mod proc;
@@ -91,6 +92,40 @@ struct Run {
     /// the games' Mesa shader cache in RAM and its card copy (lume-gpu 4.20); None when the
     /// session gives no absolute MESA_SHADER_CACHE_DIR
     shader_cache: Option<shadercache::ShaderCache>,
+    /// the match of the game that runs (lume-link 6.1): None for a game alone
+    link: Option<LinkSession>,
+    /// the game that runs links by itself on the direct cable (lume-link 5.5): its offer
+    auto_offer: Option<lume_core::link::Offer>,
+    /// the same game again, as a member of an automatic match (5.5), right after this one ends
+    reopen: Option<Launch>,
+    /// the slot whose user state was set aside for the reopen: put back once the reopened game
+    /// loaded the state (the state file and its picture)
+    resume_slot: Option<(PathBuf, PathBuf)>,
+}
+
+/// The reopen of a member of an automatic match (5.5) on its way: the state being saved.
+struct Relink {
+    invite: u32,
+    link: String,
+    slot: u32,
+    wait: slots::SaveWait,
+    state: PathBuf,
+    picture: PathBuf,
+}
+
+/// How long the reopened game may take to load before the user's slot is put back anyway
+/// (without the loading screens there is no first frame to wait for); LUME_RESTORE_WAIT_MS
+/// for the tests
+fn restore_wait() -> Duration {
+    std::env::var("LUME_RESTORE_WAIT_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(Duration::from_secs(20))
+}
+
+/// A game opened linked to another console (linkrun.rs).
+struct LinkSession {
+    input: lume_core::linkmatch::MatchInput,
+    how: linkrun::How,
+    /// the core options file of the session, removed with the game
+    _options: Option<linkrun::SessionFile>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +138,8 @@ enum End {
     ForceClose,
     Killed,
     Session,
+    /// closed to reopen as a member of an automatic match (lume-link 5.5)
+    Relink,
 }
 
 impl End {
@@ -114,6 +151,7 @@ impl End {
             End::ForceClose => "force-close",
             End::Killed => "killed",
             End::Session => "session",
+            End::Relink => "relink",
         }
     }
 }
@@ -149,6 +187,18 @@ struct Overlay {
     queue: slots::Queue,
     /// a SAVE_STATE sent, waiting for its file
     save_wait: Option<slots::SaveWait>,
+    /// a match: the state of lume-link, read every second (None for a game alone)
+    link_watch: Option<linkrun::Watch>,
+    /// the end of the match went to lume-link
+    link_end_sent: bool,
+    /// the invitation of the match, as last seen in the state of lume-link
+    link_invite: Option<u32>,
+    /// a game that links by itself on the direct cable (5.5): lume-link followed every second
+    auto: Option<linkrun::AutoLink>,
+    /// the reopen as a member of an automatic match, saving its state
+    relink: Option<Relink>,
+    /// the reopened game: the user's slot to put back after the load, and the latest time
+    restore: Option<(Instant, PathBuf, PathBuf)>,
 }
 
 /// The slots of a game: RetroArch's save and load by network command, and a states prefix; or
@@ -323,7 +373,213 @@ impl Run {
             pending_end: std::cell::Cell::new(None),
             runtime,
             shader_cache,
+            link: None,
+            auto_offer: None,
+            reopen: None,
+            resume_slot: None,
         })
+    }
+
+    /// The match of a launch with a `link=` line (lume-link 6.1): the game's argv gets the
+    /// netplay arguments and the settings of the run, and a `core_options` mode its options
+    /// file of the session. Anything wrong opens the game alone, said in the log.
+    fn link_session(&self, l: &mut Launch) -> Option<LinkSession> {
+        let value = l.link.as_deref()?;
+        if l.menu || l.runner != "retroarch" {
+            log(&format!("link ignored: runner {} has no link", l.runner));
+            return None;
+        }
+        let alone = |why: &str| log(&format!("link: {why}: the game opens alone"));
+        let m = match lume_core::linkmatch::MatchInput::from_launch(value, &l.system, &l.core, &l.path) {
+            Ok(m) => m,
+            Err(e) => {
+                alone(&e);
+                return None;
+            }
+        };
+        let catalog = match lume_core::catalog::Catalog::load(&lume_core::paths::catalog()) {
+            Ok(c) => c,
+            Err(e) => {
+                alone(&e);
+                return None;
+            }
+        };
+        let content = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
+        let ra_cfg = lume_core::paths::retroarch_cfg();
+        let dirs = linkrun::OptionsDirs {
+            config: ra_cfg.parent().map(Path::to_path_buf).unwrap_or_default(),
+            info: env_path("LUME_INFO", "/usr/share/lume/libretro-info"),
+            runtime: self.runtime.clone(),
+        };
+        let plan = match linkrun::prepare(&m, &catalog, &content, &dirs) {
+            Ok(p) => p,
+            Err(e) => {
+                alone(&e);
+                return None;
+            }
+        };
+        let options = match &plan.options {
+            Some((path, text)) => match linkrun::SessionFile::write(path, text) {
+                Ok(f) => Some(f),
+                Err(e) => {
+                    alone(&format!("core options of the session not written: {e}"));
+                    return None;
+                }
+            },
+            None => None,
+        };
+        linkrun::apply(&mut l.argv, &plan);
+        log(&format!("link: {} of a {} match ({:?}), server port {}", m.role.as_str(), m.mode, plan.how, m.port()));
+        Some(LinkSession { input: m, how: plan.how, _options: options })
+    }
+
+    /// A RetroArch game opened alone on a core that can host with the game open (`netpacket`,
+    /// tasks 5.3 and 5.5): the netplay settings of a match for this run, so a later call, or the
+    /// cable going in, never announces the game or opens the router. Since 5.5 also without a
+    /// session: the cable may come while the game runs.
+    fn link_standby(&self, l: &mut Launch) {
+        if l.link.is_some() || self.auto_offer.is_none() {
+            return;
+        }
+        let plan = linkrun::Plan { how: linkrun::How::Netpacket, set: linkrun::standby_keys(), args: Vec::new(), options: None };
+        linkrun::apply(&mut l.argv, &plan);
+        log("link: standby netplay settings for this run (the game links by itself)");
+    }
+
+    /// The offer of a game that links by itself on the direct cable (5.5): a RetroArch game whose
+    /// core has a `netpacket` mode for its system in the catalog. None for any other.
+    fn auto_offer_of(&self, l: &Launch) -> Option<lume_core::link::Offer> {
+        if l.menu || l.runner != "retroarch" {
+            return None;
+        }
+        let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
+        let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
+        linkrun::auto_offer(&catalog, &l.system, &l.core, &rom, &env_path("LUME_INFO", "/usr/share/lume/libretro-info"), &game_title(l))
+    }
+
+    /// Asks `lume-link` to end the match for everyone (D8, D15), once per game: a match the
+    /// launch file opened, or an automatic one this console hosts in place (5.5).
+    fn link_end(&self, reason: lume_core::link::Reason, sent: &mut bool, invite: Option<u32>, auto_match: bool) {
+        if (self.link.is_none() && !auto_match) || std::mem::replace(sent, true) {
+            return;
+        }
+        let now = lume_core::link::LinkState::read(&lume_core::link::state_path()).and_then(|s| s.play.map(|p| p.invite));
+        if !linkrun::send(&linkrun::cmd_path(), &linkrun::end_request(now.or(invite).unwrap_or(0), reason)) {
+            log("link: the end of the match did not reach lume-link");
+        }
+    }
+
+    /// `busy` to lume-link (D15): a game open outside a match (with the offer of a game that
+    /// links by itself, 5.5), or closed. Nothing waits; no lume-link is no error.
+    fn link_busy(&self, on: bool) {
+        let r = lume_core::link::Request::Busy { on, auto: self.auto_offer.clone().filter(|_| on) };
+        if linkrun::send(&linkrun::cmd_path(), &r) {
+            log(&format!("link: busy {} told to lume-link{}", if on { "on" } else { "off" }, if on && self.auto_offer.is_some() { " (the game links by itself)" } else { "" }));
+        }
+    }
+
+    /// The automatic link of the direct cable (5.5), every second: lume-link told of the game,
+    /// the save copied and `ready` said, the host serving in place, the member reopening.
+    fn auto_tick(&self, ov: &mut Overlay, l: &Launch, pid: libc::pid_t) {
+        use lume_core::link::{Reason, Request};
+        let Some(a) = ov.auto.as_mut() else { return };
+        let st = lume_core::link::LinkState::read(&lume_core::link::state_path());
+        if let Some(p) = st.as_ref().and_then(|s| s.play.as_ref()) {
+            ov.link_invite = Some(p.invite);
+        }
+        let steps = a.observe(st.as_ref());
+        let cmd = linkrun::cmd_path();
+        for step in steps {
+            match step {
+                linkrun::AutoStep::Tell => self.link_busy(true),
+                linkrun::AutoStep::Prepare { invite, host } => {
+                    // the save copied before the match (6.2, D7); a failure ends the start
+                    let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
+                    let saves = lume_core::savecopy::SaveSet::of_rom(&lume_core::paths::storage().join("saves"), &rom);
+                    match saves.backup(&lume_core::savecopy::stamp_now()) {
+                        Ok(b) => log(&format!("link: automatic match {invite}: save copied ({})", if matches!(b, lume_core::savecopy::Backup::NoSave) { "no save yet" } else { "copy made" })),
+                        Err(e) => {
+                            log(&format!("link: automatic match {invite}: the save was not copied ({e}): no match"));
+                            linkrun::send(&cmd, &Request::End { invite, reason: Reason::SaveCopy });
+                            continue;
+                        }
+                    }
+                    linkrun::send(&cmd, &Request::Ready { invite });
+                    if host {
+                        // RetroArch hosts in the running game (netpacket, NETPLAY_HOST_TOGGLE);
+                        // a toggle: never twice
+                        if let Some(a) = ov.auto.as_mut().filter(|a| !a.hosting) {
+                            linkrun::ask_host(self.ra_port);
+                            a.hosting = true;
+                            log(&format!("link: automatic match {invite}: hosting in place on port {}", linkrun::STANDBY_PORT));
+                        }
+                        linkrun::send(&cmd, &Request::Serving { invite, port: linkrun::STANDBY_PORT });
+                    }
+                }
+                linkrun::AutoStep::Linked { other } => {
+                    log(&format!("link: automatic match with the {other} began, hosted here"));
+                    let n = linkrun::linked_notice(&ov.lang, &other);
+                    self.notice(ov, pid, &n);
+                }
+                linkrun::AutoStep::Ended(ev) => {
+                    log(&format!("link: automatic match: {ev:?}"));
+                    let n = linkrun::event_notice(&ov.lang, &ev);
+                    self.notice(ov, pid, &n);
+                }
+                linkrun::AutoStep::Reopen { invite, server, mode, other } => self.relink_start(ov, l, pid, invite, linkrun::member_link(server, &mode), &other),
+            }
+        }
+    }
+
+    /// The member of an automatic match (5.5): RetroArch cannot connect with the game open, so a
+    /// state is saved in RetroArch's current slot (the user's state of that slot set aside),
+    /// then the game closes and opens again as a member of the match, from that state.
+    fn relink_start(&self, ov: &mut Overlay, l: &Launch, pid: libc::pid_t, invite: u32, link: String, other: &str) {
+        use lume_core::link::{Reason, Request};
+        let fail = |why: &str| {
+            log(&format!("link: automatic match {invite}: {why}: the game goes on alone"));
+            linkrun::send(&linkrun::cmd_path(), &Request::End { invite, reason: Reason::StartFailed });
+        };
+        let cmd = match l.action("save_state") {
+            Some(lume_core::runner::ActionForm::RetroarchCmd(c)) => c.clone(),
+            _ => return fail("no save state for this game"),
+        };
+        let Some(slots) = ov.slots.as_ref() else { return fail("no save state for this game") };
+        let Some(slot) = slots.ra_slot() else { return fail("no save state for this game") };
+        if ov.queue.due().is_some() || ov.save_wait.is_some() || ov.relink.is_some() {
+            return fail("a state action is going on");
+        }
+        let (state, picture) = (slots.file(slot), slots.picture(slot));
+        if let Err(e) = linkrun::keep_slot(&state, &picture) {
+            return fail(&format!("the state of slot {} could not be set aside ({e})", slot + 1));
+        }
+        let wait = slots::SaveWait::new(slots, slot, Instant::now(), save_wait());
+        let n = linkrun::reopen_notice(&ov.lang, other);
+        self.notice(ov, pid, &n);
+        self.ra(&cmd);
+        log(&format!("link: automatic match {invite}: saving a state in slot {} to reopen as a member", slot + 1));
+        ov.relink = Some(Relink { invite, link, slot, wait, state, picture });
+    }
+
+    /// The state of the reopen: saved (true: close the game now), or failed (the slot as the
+    /// user left it, the match ended, the game goes on alone).
+    fn relink_work(&self, ov: &mut Overlay, pid: libc::pid_t) -> bool {
+        let (Some(r), Some(s)) = (ov.relink.as_mut(), ov.slots.as_ref()) else { return false };
+        match r.wait.check(s, Instant::now()) {
+            Some(true) => true,
+            Some(false) => {
+                let r = ov.relink.take().expect("relink");
+                linkrun::restore_slot(&r.state, &r.picture);
+                log(&format!("link: automatic match {}: the state was not saved: the game goes on alone", r.invite));
+                let end = lume_core::link::Request::End { invite: r.invite, reason: lume_core::link::Reason::StartFailed };
+                linkrun::send(&linkrun::cmd_path(), &end);
+                if let Some(n) = ov.slots.as_ref().map(|s| s.notice_not_saved(&ov.lang, r.slot)) {
+                    self.notice(ov, pid, &n);
+                }
+                false
+            }
+            None => false,
+        }
     }
 
     fn status(&self, s: &str) {
@@ -415,6 +671,10 @@ impl Run {
             Ok(c) => c,
             Err(e) => {
                 log(&format!("game not started ({}): {e}", l.runner));
+                self.link_end(lume_core::link::Reason::StartFailed, &mut false, None, false);
+                if let Some((st, pic)) = self.resume_slot.take() {
+                    linkrun::restore_slot(&st, &pic);
+                }
                 power_end(l);
                 self.events.game(false, l, "start-failed", "error", 0);
                 return true;
@@ -458,7 +718,30 @@ impl Run {
             slots: game_slots(l, &external),
             queue: slots::Queue::default(),
             save_wait: None,
+            link_watch: self.link.as_ref().map(|_| linkrun::Watch::default()),
+            link_end_sent: false,
+            link_invite: None,
+            // a game opened as a match is in that match already: no reopen for it
+            auto: self.auto_offer.as_ref().map(|_| {
+                let invite = self.link.as_ref().and_then(|_| lume_core::link::LinkState::read(&lume_core::link::state_path())).and_then(|s| s.play.map(|p| p.invite));
+                linkrun::AutoLink::joined(invite)
+            }),
+            relink: None,
+            restore: self.resume_slot.take().map(|(st, pic)| (Instant::now() + restore_wait(), st, pic)),
         };
+        // a game that links by itself (5.5): the flag usb-gadget probes the cable by, and
+        // lume-link told now; any other game is busy for the invitations (D15)
+        let flag = self.runtime.join(linkrun::AUTO_FLAG);
+        if ov.auto.is_some() {
+            if let Err(e) = std::fs::write(&flag, format!("{}\n", child.pid)) {
+                log(&format!("link: the flag of a game that links by itself was not written: {e}"));
+            }
+            self.auto_tick(&mut ov, l, child.pid);
+        } else if !l.menu && self.link.is_none() {
+            self.link_busy(true);
+        }
+        // a match (D8): no Reset and no Load state in the menu
+        ov.menu.set_linked(self.link.is_some());
         // lume-menu now, so its buffers are made as soon as the game has a screen, before the
         // game fills the CMA (device-fixes 9.14); idle on its stdin after that
         if self.menu_bin().is_some() {
@@ -488,8 +771,9 @@ impl Run {
                 fds.push(fd);
                 fds.len() - 1
             });
-            // a picture of Fn+Y still running needs the tick that reaps it
-            let ticking = ov.hud.is_some() || ov.menu.is_open() || !ov.shots.is_empty();
+            // a picture of Fn+Y still running needs the tick that reaps it; a match reads the
+            // state of lume-link every second
+            let ticking = ov.hud.is_some() || ov.menu.is_open() || !ov.shots.is_empty() || ov.link_watch.is_some() || ov.auto.is_some() || ov.restore.is_some();
             let mut wake = match (deadline, ticking) {
                 (Some(d), true) => Some(d.min(next_tick)),
                 (Some(d), false) => Some(d),
@@ -505,6 +789,11 @@ impl Run {
             }
             if let Some(q) = quit_pending {
                 wake = Some(wake.map_or(q, |w| w.min(q)));
+            }
+            // the state of a reopen (5.5), looked at as often as a save of the slots
+            if ov.relink.is_some() {
+                let r = Instant::now() + slots::CHECK_EVERY;
+                wake = Some(wake.map_or(r, |w| w.min(r)));
             }
             let wait = wake.map(|d| d.saturating_duration_since(Instant::now()));
             let r = proc::poll(&fds, wait);
@@ -553,8 +842,20 @@ impl Run {
             }
             if !quit && deadline.is_none() && quit_pending.is_none() {
                 self.slot_work(l, child.pid, input.as_ref().map(|i| i.as_raw_fd()), &mut ov);
+                // 5.5: the state of the reopen is on the card: the game closes to reopen
+                if self.relink_work(&mut ov, child.pid) {
+                    end = End::Relink;
+                    quit = true;
+                }
             }
             let loading = load.as_ref().is_some_and(|w| !w.finished());
+            // the reopened game (5.5) loaded its state: the user's slot as it was
+            if ov.restore.as_ref().is_some_and(|(until, _, _)| load.as_ref().is_some_and(|w| w.finished()) || Instant::now() >= *until) {
+                if let Some((_, st, pic)) = ov.restore.take() {
+                    linkrun::restore_slot(&st, &pic);
+                    log("link: the state of the reopen loaded, the slot is the user's again");
+                }
+            }
             if quit && deadline.is_none() && quit_pending.is_none() {
                 if let Some(x) = exit_steps.as_mut() {
                     x.to(1);
@@ -580,15 +881,46 @@ impl Run {
             }
             if deadline.is_some_and(|d| Instant::now() >= d) {
                 log(&format!("the game did not end in {} s: killing it", l.timeout));
-                end = if end == End::Session { End::Session } else { End::Killed };
+                // a reopen (5.5) goes on: its state is saved already
+                end = if matches!(end, End::Session | End::Relink) { end } else { End::Killed };
                 self.force_kill(cg.as_ref(), child.pid);
                 break proc::reap(child.pid);
             }
             if Instant::now() >= next_tick {
                 self.tick(&mut ov, child.pid, input.as_ref().map(|i| i.as_raw_fd()));
+                if !quit && deadline.is_none() && quit_pending.is_none() {
+                    self.auto_tick(&mut ov, l, child.pid);
+                }
                 next_tick = Instant::now() + TICK;
             }
         };
+        let _ = std::fs::remove_file(&flag);
+        if let Some((_, st, pic)) = ov.restore.take() {
+            linkrun::restore_slot(&st, &pic);
+        }
+        if end == End::Relink {
+            // 5.5: the same game again, at once, as a member of the match, from the state just
+            // saved; nothing of the match ends and the game stays busy
+            if let Some(r) = ov.relink.take() {
+                let mut next = l.clone();
+                next.link = Some(r.link.clone());
+                next.argv = linkrun::with_entry_slot(&l.argv, r.slot);
+                log(&format!("link: automatic match {}: reopening as {} from slot {}", r.invite, r.link, r.slot + 1));
+                self.reopen = Some(next);
+                self.resume_slot = Some((r.state, r.picture));
+            }
+        } else {
+            // the match ends for the others too (a player ended it, D8); after a suspension it
+            // was ended already
+            let auto_match = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match());
+            self.link_end(lume_core::link::Reason::Quit, &mut ov.link_end_sent, ov.link_invite, auto_match);
+            if ov.auto.is_some() || (!l.menu && self.link.is_none()) {
+                self.link_busy(false);
+            }
+        }
+        if let Some(s) = &self.link {
+            log(&format!("link: the {} match ended ({:?}, {})", s.input.mode, s.how, end.as_str()));
+        }
         // a game that ended before its first frame failed its start; the end begins (saving)
         if let Some(w) = load.as_mut() {
             w.finish(lume_core::progress::State::Fail);
@@ -646,7 +978,7 @@ impl Run {
         }
         sync_storage();
         let secs = started.elapsed().as_secs();
-        let ok = matches!(exit, Exit::Code(0)) || end == End::QuitCombo || end == End::MenuQuit;
+        let ok = matches!(exit, Exit::Code(0)) || matches!(end, End::QuitCombo | End::MenuQuit | End::Relink);
         self.events.game(ok, l, end.as_str(), &exit.describe(), secs);
         if !l.menu && !l.path.is_empty() {
             self.touch(l, &states::changed(&l.states, &before));
@@ -1008,6 +1340,18 @@ impl Run {
         }
         // the pictures of Fn+Y that ended (lume-menu --shot exits on its own)
         ov.shots.retain_mut(|c| !matches!(c.try_wait(), Ok(Some(_))));
+        // a match: the other console gone or the game ended there (the game goes on here)
+        let st = ov.link_watch.as_ref().map(|_| lume_core::link::LinkState::read(&lume_core::link::state_path()));
+        if let Some(p) = st.as_ref().and_then(|s| s.as_ref()).and_then(|s| s.play.as_ref()) {
+            ov.link_invite = Some(p.invite);
+        }
+        if let (Some(st), Some(w)) = (st, ov.link_watch.as_mut()) {
+            if let Some(ev) = w.observe(st.as_ref()) {
+                log(&format!("link: {ev:?}"));
+                let n = linkrun::event_notice(&ov.lang, &ev);
+                self.notice(ov, pid, &n);
+            }
+        }
     }
 
     /// One message of the input daemon; Some(end) when the game must end.
@@ -1030,7 +1374,12 @@ impl Run {
                 }
                 let name = a.as_str();
                 let has_slots = ov.slots.is_some();
-                if a == Action::Screenshot {
+                if self.link.is_some() && linkrun::blocked(a) {
+                    // D8: the game goes on as it was, the notice says why
+                    log(&format!("action {name} does not count in a match"));
+                    let n = linkrun::blocked_notice(&ov.lang, a, &lume_core::gametext::app_name(&l.runner));
+                    self.notice(ov, pid, &n);
+                } else if a == Action::Screenshot {
                     self.screenshot(l, pid, ov);
                 } else if has_slots && matches!(a, Action::SaveState | Action::LoadState) {
                     // the current slot's file is checked after the command (12.3)
@@ -1090,6 +1439,9 @@ impl Run {
             // the sleep protocol (device-fixes D11): the game is paused for the suspension and
             // continues on its own at the wake-up; the power taps are the daemon's business
             Message::Sleep(lume_core::sleep::Notice::Suspend(seq)) => {
+                // a match ends before the console sleeps, and the others are told (D8)
+                let auto_match = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match());
+                self.link_end(lume_core::link::Reason::Sleep, &mut ov.link_end_sent, ov.link_invite, auto_match);
                 // the Lume menu open: the game is paused already, keep it as is; a repeated
                 // suspend keeps the first pause
                 if !ov.menu.is_open() && ov.sleep_paused.is_none() {
@@ -1119,6 +1471,15 @@ impl Run {
                 // the time in the header (15.6): "Show clock" on and the time set by a real source
                 let settings = lume_core::settings::Settings::load(&lume_core::paths::card().join("settings.toml"));
                 ov.menu.set_clock((settings.show_clock && lume_core::clock::clock_was_set()).then(slots::clock_now));
+                if self.link.is_some() {
+                    // a match (D8): one side stopped drops the other, so no pause and no
+                    // SIGSTOP; lume-menu draws only over a stopped game (it takes the game's
+                    // plane), so RetroArch's widget draws the menu in the running game. The
+                    // controls are taken: the buttons do not reach the game.
+                    actions::to_daemon(input, lume_core::input::CAPTURE_ON);
+                    self.draw_menu(ov);
+                    return;
+                }
                 let r = actions::pause(l.action("pause"), self.ra_port, pid, &log);
                 ov.paused = Some(r.paused);
                 if r.unresponsive {
@@ -1279,8 +1640,30 @@ fn main() -> ExitCode {
         match parsed {
             Ok(mut l) => {
                 l.menu |= code == EXIT_MENU;
-                if !run.run_game(&l) {
-                    return ExitCode::SUCCESS;
+                let mut next = Some(l);
+                // the same game may open again at once as a member of an automatic match (5.5)
+                while let Some(mut l) = next.take() {
+                    // a reopen that never finished (the console went off) left the user's
+                    // state of a slot aside: back before a game alone
+                    if run.resume_slot.is_none() && !l.menu && !l.states.is_empty() {
+                        let n = linkrun::restore_left_behind(&l.states);
+                        if n > 0 {
+                            log(&format!("link: {n} state file(s) set aside by an unfinished reopen put back"));
+                        }
+                    }
+                    // a match with another console (lume-link 6.1), or a game alone that may
+                    // host one later (5.3) or link by itself on the direct cable (5.5)
+                    run.link = run.link_session(&mut l);
+                    run.auto_offer = run.auto_offer_of(&l);
+                    run.link_standby(&mut l);
+                    let go_on = run.run_game(&l);
+                    // the core options file of the session goes with the game
+                    run.link = None;
+                    run.auto_offer = None;
+                    if !go_on {
+                        return ExitCode::SUCCESS;
+                    }
+                    next = run.reopen.take();
                 }
             }
             Err(e) => log(&format!("launch request refused: {e}")),
