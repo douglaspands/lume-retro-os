@@ -1,0 +1,46 @@
+From: Lume Retro OS
+Subject: [PATCH] netplay: a catch-up ends with the connection
+
+A peer that falls behind turns on catch-up: netplay_sync_input_post_frame
+sets netplay->catch_up and INP_FLAG_NONBLOCKING (no frame limiter, video
+and audio non-blocking) and only a later netplay post-frame turns them
+back. When the connection ends (a client losing its host: netplay_hangup
+from a read or send error, then netplay_disconnect from netplay_pre_frame
+or netplay_post_frame; or a NETPLAY deinit command), deinit_netplay frees
+the netplay state without that post-frame, so the flag stays set and the
+game left alone runs as fast as the console can (up to ~1040 fps for a
+60 fps game on the GA36, lume-link 9.7/9.8).
+
+deinit_netplay now clears a catch-up still running and restores the
+blocking state, unless the user's fast-forward (RUNLOOP_FLAG_FASTMOTION,
+which upstream sets together with INP_FLAG_NONBLOCKING) owns it. A host
+that loses its last client keeps netplay on and is already covered
+upstream: netplay_sync_input_post_frame clears catch-up when fewer than
+two players are connected.
+
+diff --git a/network/netplay/netplay_frontend.c b/network/netplay/netplay_frontend.c
+index cbef99e..f941149 100644
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -9068,6 +9068,21 @@ void deinit_netplay(void)
+       if (netplay->nat_traversal)
+          netplay_deinit_nat_traversal();
+
++      /* Lume: a catch-up still running when the connection ends would
++       * leave the frontend non-blocking (no frame limiter, no vsync), as
++       * only a netplay post-frame turns it back. Restore normal speed,
++       * unless the user's fast-forward (FASTMOTION) owns the state. */
++      if (netplay->catch_up)
++      {
++         netplay->catch_up = false;
++         if (!(runloop_state_get_ptr()->flags & RUNLOOP_FLAG_FASTMOTION))
++         {
++            input_state_get_ptr()->flags &= ~INP_FLAG_NONBLOCKING;
++            driver_set_nonblock_state();
++         }
++         RARCH_LOG("[Netplay] Catch-up ended with the connection (Lume).\n");
++      }
++
+       netplay_free(netplay);
+
+ #ifdef HAVE_NETPLAYDISCOVERY

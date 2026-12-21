@@ -32,7 +32,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0022-status-without-system-id.patch",
            "0023-kms-frame-dmabuf.patch",
            "0024-netplay-connect-network-command.patch",
-           "0025-netplay-host-bind-address.patch"]
+           "0025-netplay-host-bind-address.patch",
+           "0026-netplay-catch-up-ends-with-the-connection.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -58,6 +59,42 @@ def test_netplay_bind_hosts_on_one_address_without_discovery():
     assert "+      if (!server && !is_mitm && !bind_addr)" in text   # no fallback to any
     assert "+   if (!server && !is_mitm && !bind_addr && addr->ai_family == AF_INET6)" in text
     assert "+      if (!netplay->mitm_handler && !lume_netplay_bind())" in text
+
+
+CATCH_UP = "0026-netplay-catch-up-ends-with-the-connection.patch"
+
+
+def test_netplay_catch_up_ends_with_the_connection():
+    # 0026 (lume-link 9.8): a client that lost its host kept the catch-up's non-blocking state
+    # (no frame limiter) and ran the game alone at hundreds of fps; deinit_netplay ends it
+    text = (APORT / CATCH_UP).read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["network/netplay/netplay_frontend.c"]
+    assert "@@ -9068,6 +9068,21 @@ void deinit_netplay(void)" in text
+    assert "+      if (netplay->catch_up)" in text
+    assert "+         if (!(runloop_state_get_ptr()->flags & RUNLOOP_FLAG_FASTMOTION))" in text
+    assert "+            input_state_get_ptr()->flags &= ~INP_FLAG_NONBLOCKING;" in text
+    assert "+            driver_set_nonblock_state();" in text
+    removed = [l for l in text.splitlines() if l.startswith("-") and not l.startswith("---")]
+    assert removed == []
+
+
+@pytest.mark.skipif(not SRC.exists() or shutil.which("patch") is None,
+                    reason="needs the cached RetroArch tarball and patch(1)")
+def test_catch_up_is_cleared_in_deinit_before_the_state_is_freed(tmp_path: Path):
+    name = "network/netplay/netplay_frontend.c"
+    with tarfile.open(SRC) as tar:
+        member = tar.getmember(f"RetroArch-1.22.2/{name}")
+        member.name = name
+        tar.extract(member, tmp_path, filter="data")
+    for patch in ["0025-netplay-host-bind-address.patch", CATCH_UP]:
+        r = subprocess.run(["patch", "-p1", "--no-backup-if-mismatch", "-i", str(APORT / patch)],
+                           cwd=tmp_path, capture_output=True, text=True)
+        assert r.returncode == 0, f"{patch}: {r.stdout}{r.stderr}"
+    source = (tmp_path / name).read_text()
+    deinit = source.split("\nvoid deinit_netplay(void)\n{", 1)[1].split("\n}\n", 1)[0]
+    assert deinit.index("if (netplay->catch_up)") < deinit.index("netplay_free(netplay);")
+    # upstream sets the flag in one place only, the catch-up of the input-sync post-frame
+    assert source.count("input_state_get_ptr()->flags |= INP_FLAG_NONBLOCKING;") == 1
 
 
 def test_status_never_copies_a_null_system_id():
