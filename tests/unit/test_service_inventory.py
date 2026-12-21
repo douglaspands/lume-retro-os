@@ -310,8 +310,13 @@ def scan_rust(src: Source) -> None:
 
 def code_files() -> list[Path]:
     files: list[Path] = []
+    # the build's own folders of an aport (git-ignored copies: stage/, and abuild's src/, pkg/,
+    # tmp/) hold the sources of an older build, not the code
+    build_dirs = {"stage", "src", "pkg", "tmp"}
     for p in sorted((REPO_ROOT / "aports").rglob("*")):
         rel = p.relative_to(REPO_ROOT).parts
+        if len(rel) > 3 and rel[2] in build_dirs:
+            continue
         if p.is_file() and "tests" not in rel and p.suffix != ".md":
             files.append(p)
     for top in ("lume",):
