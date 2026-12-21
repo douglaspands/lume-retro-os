@@ -154,6 +154,17 @@
           ['card-sys-ok', 'Depois do boot: nada a reparar'],
           ['card-sys-fail', 'Depois do boot: não reparou'],
         ] },
+      { approved: '2026-12-21', title: '4. Instalar o Lume no cartão 2 (20.1)', notes: [
+          'Só aparece com um cartão no slot 2, com o tamanho dele.',
+          'O cartão 2 é formatado e recebe o Lume dos dois consoles, com a partição de jogos até o fim. Nada do cartão do sistema é copiado.',
+          'A confirmação avisa que tudo nele será apagado. O progresso usa a tela de tarefa demorada (carregamento.html?tela=task&tarefa=card2).',
+        ], screens: [
+          ['card2', 'Um cartão no slot 2'],
+          ['card2-confirm', 'A confirmação, com o foco em Cancelar'],
+          ['card2-ok', 'Pronto'],
+          ['card2-fail&motivo=write', 'Falhou: nada mudou no cartão do sistema'],
+          ['card2-full', 'O painel mais cheio'],
+        ] },
     ];
     const list = document.getElementById('list'), frames = [];
     const open = ITEMS.filter(i => !i.approved);
