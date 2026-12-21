@@ -8,9 +8,11 @@
 # master, which builds on armv7 too (ARM dynarec).
 # 0001: the flag the dynarec's compile thread hands its work over with gets memory barriers
 #       (rare crash of the PS1 on the GA36, psp-n64-portmaster 10.5).
+# 0002: in a RetroArch netplay session the dynarec's compile thread goes off, so the
+#       emulation is deterministic and two consoles stay in step (lume-link 11.4).
 pkgname=libretro-pcsx-rearmed-lume
 pkgver=0_git20261029
-pkgrel=4
+pkgrel=5
 _commit="7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e"
 pkgdesc="ARM optimized PCSX fork for libretro (Lume build)"
 url="https://github.com/libretro/pcsx_rearmed"
@@ -19,6 +21,7 @@ license="GPL-2.0-only"
 makedepends="linux-headers libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/pcsx_rearmed/archive/$_commit.tar.gz
 	0001-drc-thread-handoff-barriers.patch
+	0002-netplay-dynarec-thread-off.patch
 	"
 builddir="$srcdir/pcsx_rearmed-$_commit"
 options="!check" # No tests
@@ -96,4 +99,5 @@ package() {
 sha512sums="
 b6c8ab654cd29124a5976778ac8eaaf8bc34e498f06138e4d2e74fdd4149947eeb9182d1b7aab5b711ebc1891b89aad95b05afdd5e1ad1984642f089f73c4b5c  libretro-pcsx-rearmed-lume-7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e.tar.gz
 2a23fc587906829c557a8c129ec130aeff7d6a7c20b241b94ccdde6e95ca2339486e09a9c559f0c91011d9863879194bc8539516987e5e584b8ad9d326caa707  0001-drc-thread-handoff-barriers.patch
+4b31fd5b21990a8630e0bb9fb2a3406ce5b2790ea46f78d169d82605f25406f1f22f9c25ed2ec01ca166ea9ce515141fb6c94691980df1b0bc8e286c57405227  0002-netplay-dynarec-thread-off.patch
 "

@@ -1,0 +1,94 @@
+Subject: netplay: turn the dynarec compile thread off in a netplay session
+
+Lume, change lume-link (two-console multiplayer, task 11.4). RetroArch's
+netplay (input sync) runs the same frames on both consoles from the same
+state and replays frames from saved states when the other console's input
+comes late, so the emulation must be deterministic. With the dynarec's
+compile thread on (NDRC_THREAD, option pcsx_rearmed_drc_thread = "auto",
+which turns it on with more than one CPU core: both consoles have four), a
+block runs in the interpreter until the thread has compiled it
+(ari64_execute_threaded_slow), and the interpreter and the compiled block
+count cycles differently. The cycles of a frame then depend on the
+thread's timing: two consoles drift apart, and a replayed frame differs
+from its first run, the netplay desync this patch prevents.
+
+When RetroArch reports the netplay save state context
+(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT = ROLLBACK_NETPLAY, asked at every
+retro_serialize and retro_unserialize, which netplay calls before the first
+frame), the thread is turned off as the option "disabled" does, and stays
+off for the session even if the option changes. Without netplay nothing
+changes. Re-apply on a core update: the three places are retro_serialize,
+retro_unserialize and the pcsx_rearmed_drc_thread block of
+update_variables.
+
+diff --git a/frontend/libretro.c b/frontend/libretro.c
+index 734fc30..de5275e 100644
+--- a/frontend/libretro.c
++++ b/frontend/libretro.c
+@@ -1243,6 +1243,40 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
+    info->geometry.aspect_ratio   = 4.0 / 3.0;
+ }
+
++/* Netplay (Lume, lume-link): RetroArch's netplay keeps two consoles in step by
++ * running the same frames from the same state, and replays frames from saved
++ * states when an input comes late. With the dynarec's compile thread on (the
++ * "auto" default on a multi-core CPU), a block runs in the interpreter until
++ * the thread has compiled it, so the cycles a frame takes depend on the
++ * thread's timing: the consoles drift apart and a replay differs from the
++ * first run. In a netplay session the thread goes off, as with the option
++ * "disabled", and stays off until the core is unloaded. */
++#if !defined(DRC_DISABLE) && !defined(LIGHTREC) && defined(NDRC_THREAD)
++static bool netplay_drc_thread_off;
++
++static void netplay_force_drc_thread_off(void)
++{
++   ndrc_g.hacks = (ndrc_g.hacks & ~NDHACK_THREAD_FORCE_ON) | NDHACK_THREAD_FORCE;
++}
++
++static void netplay_check_drc_thread(void)
++{
++   int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
++
++   if (netplay_drc_thread_off)
++      return;
++   if (!environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context)
++         || context != RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY)
++      return;
++   netplay_drc_thread_off = true;
++   netplay_force_drc_thread_off();
++   psxCpu->ApplyConfig();
++   SysPrintf("netplay: dynarec compile thread off\n");
++}
++#else
++static void netplay_check_drc_thread(void) {}
++#endif
++
+ /* savestates */
+ size_t retro_serialize_size(void)
+ {
+@@ -1339,6 +1373,7 @@ struct PcsxSaveFuncs SaveFuncs = {
+ bool retro_serialize(void *data, size_t size)
+ {
+    int ret;
++   netplay_check_drc_thread();
+    CdromFrontendId = disk_current_index;
+    ret = SaveState(data);
+
+@@ -1352,6 +1387,7 @@ static bool disk_set_image_index(unsigned int index);
+ bool retro_unserialize(const void *data, size_t size)
+ {
+    int ret;
++   netplay_check_drc_thread();
+    CdromFrontendId = -1;
+    ret = LoadState(data);
+    if (ret)
+@@ -2580,6 +2616,9 @@ static void update_variables(bool in_flight)
+          ndrc_g.hacks |= NDHACK_THREAD_FORCE | NDHACK_THREAD_FORCE_ON;
+       // psxCpu->ApplyConfig(); will start/stop the thread
+    }
++   // an option changed during a netplay session does not bring the thread back
++   if (netplay_drc_thread_off)
++      netplay_force_drc_thread_off();
+ #endif
+
+    var.value = NULL;
