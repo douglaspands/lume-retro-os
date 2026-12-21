@@ -487,8 +487,7 @@ mod tests {
     #[test]
     fn lume_marcas_logos_come_from_its_card_folder_only() {
         // a card folder themes/lume-marcas/icons/ with no theme.toml: the image's theme stays
-        let card = std::env::temp_dir().join(format!("lume-marcas-icons-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&card);
+        let card = lume_core::testdir::TestDir::new("lume-marcas-icons");
         let icons = card.join("lume-marcas/icons");
         std::fs::create_dir_all(&icons).unwrap();
         std::fs::write(icons.join("snes.color.png"), b"png").unwrap();
@@ -507,12 +506,11 @@ mod tests {
 
     #[test]
     fn a_new_theme_is_only_a_folder() {
-        let dir = std::env::temp_dir().join(format!("lume-themes-new-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = lume_core::testdir::TestDir::new("lume-themes-new");
         std::fs::create_dir_all(dir.join("ocean")).unwrap();
         std::fs::write(dir.join("ocean/theme.toml"), "[theme]\nid = \"ocean\"\nname = { en = \"Ocean\" }\nextends = \"lume\"\n[tokens]\naccent = \"#00ffaa\"\n").unwrap();
         let mut t = image_themes();
-        t.dirs.insert(0, dir);
+        t.dirs.insert(0, dir.to_path_buf());
         assert!(t.list().contains(&"ocean".to_string()));
         assert_eq!(t.name("ocean", "pt"), "Ocean"); // English when the language is missing
         let o = t.load("ocean").unwrap();
@@ -522,8 +520,7 @@ mod tests {
 
     #[test]
     fn icons_of_a_theme_and_its_parents_card_first() {
-        let card = std::env::temp_dir().join(format!("lume-icons-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&card);
+        let card = lume_core::testdir::TestDir::new("lume-icons");
         // icons only, no theme.toml: they belong to the image's lume theme
         std::fs::create_dir_all(card.join("lume/icons")).unwrap();
         let mut t = image_themes();
@@ -549,8 +546,7 @@ mod tests {
     fn the_cards_model_is_ignored_and_is_the_original_theme() {
         let template = share().join("theme-template/_lume-original/theme.toml");
         let text = std::fs::read_to_string(&template).unwrap();
-        let card = std::env::temp_dir().join(format!("lume-template-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&card);
+        let card = lume_core::testdir::TestDir::new("lume-template");
         // as lume-index copies it: the folder starting with "_" is not a theme
         std::fs::create_dir_all(card.join("_lume-original")).unwrap();
         std::fs::write(card.join("_lume-original/theme.toml"), &text).unwrap();
@@ -558,7 +554,7 @@ mod tests {
         std::fs::create_dir_all(card.join("meu-tema")).unwrap();
         std::fs::write(card.join("meu-tema/theme.toml"), text.replace("id = \"_lume-original\"", "id = \"meu-tema\"")).unwrap();
         let mut t = image_themes();
-        t.dirs.insert(0, card);
+        t.dirs.insert(0, card.to_path_buf());
         assert!(!t.list().iter().any(|id| id.starts_with('_')), "{:?}", t.list());
         assert!(t.load("_lume-original").is_err());
         // the copy is exactly the image's lume theme, in every token
@@ -574,8 +570,7 @@ mod tests {
 
     #[test]
     fn invalid_theme_falls_back_to_the_default() {
-        let dir = std::env::temp_dir().join(format!("lume-themes-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = lume_core::testdir::TestDir::new("lume-themes");
         for (id, body) in [
             ("bad-color", "[theme]\nid = \"bad-color\"\nextends = \"material-dark\"\n[tokens]\nbg = \"red\"\n"),
             ("unknown", "[theme]\nid = \"unknown\"\n[tokens]\nsparkles = 3\n"),
@@ -586,7 +581,7 @@ mod tests {
             std::fs::write(dir.join(id).join("theme.toml"), body).unwrap();
         }
         let mut t = image_themes();
-        t.dirs.insert(0, dir);
+        t.dirs.insert(0, dir.to_path_buf());
         for id in ["bad-color", "unknown", "loop", "cols", "missing", "../x"] {
             assert!(t.load(id).is_err(), "{id}");
             assert_eq!(t.load_or_default(id).id, t.default, "{id}");
@@ -594,9 +589,9 @@ mod tests {
     }
 
     /// Image themes with a card folder holding `themes` (id, theme.toml body) in front.
-    fn card_themes(tag: &str, themes: &[(&str, &str)]) -> (Themes, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("lume-themes-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    /// The folder goes away with the guard returned: keep it until the end of the test.
+    fn card_themes(tag: &str, themes: &[(&str, &str)]) -> (Themes, lume_core::testdir::TestDir) {
+        let dir = lume_core::testdir::TestDir::new(&format!("lume-themes-{tag}"));
         for (id, body) in themes {
             std::fs::create_dir_all(dir.join(id)).unwrap();
             std::fs::write(dir.join(id).join("theme.toml"), body).unwrap();
@@ -611,7 +606,7 @@ mod tests {
 
     #[test]
     fn system_colors_inherit_one_key_at_a_time() {
-        let (t, _) = card_themes(
+        let (t, _dir) = card_themes(
             "sys-inherit",
             &[
                 ("parent", PARENT),
@@ -634,7 +629,7 @@ mod tests {
 
     #[test]
     fn a_system_without_a_table_uses_the_general_tokens() {
-        let (t, _) = card_themes("sys-general", &[("parent", PARENT)]);
+        let (t, _dir) = card_themes("sys-general",&[("parent", PARENT)]);
         let p = t.load("parent").unwrap();
         for k in SYSTEM_TOKENS {
             assert_eq!(p.system_color("nes", k), p.color(k), "{k}");
@@ -649,7 +644,7 @@ mod tests {
 
     #[test]
     fn a_bad_system_entry_is_logged_and_does_not_refuse_the_theme() {
-        let (t, _) = card_themes(
+        let (t, _dir) = card_themes(
             "sys-bad",
             &[
                 ("parent", PARENT),
@@ -739,12 +734,11 @@ mod tests {
     #[test]
     fn there_is_no_lite_mode_any_more() {
         // the old [features] lite flag is an unknown section now: such a theme is refused
-        let dir = std::env::temp_dir().join(format!("lume-themes-lite-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = lume_core::testdir::TestDir::new("lume-themes-lite");
         std::fs::create_dir_all(dir.join("old")).unwrap();
         std::fs::write(dir.join("old/theme.toml"), "[theme]\nid = \"old\"\n[features]\nlite = true\n").unwrap();
         let mut t = image_themes();
-        t.dirs.insert(0, dir);
+        t.dirs.insert(0, dir.to_path_buf());
         assert!(t.load("old").is_err());
         // animation is a token like any other: a theme turns it off with anim_ms = 0
         assert!(t.load("lume").unwrap().num("anim_ms") > 0.0);

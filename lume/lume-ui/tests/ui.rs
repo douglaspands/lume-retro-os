@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use image::{ImageFormat, Rgb, RgbImage};
 use lume_core::catalog::Catalog;
 use lume_core::runner::Runner;
+use lume_core::testdir::TestDir;
 use lume_ui::app::{App, DockItem, Ev, Exit, Paths, Screen, SetRow, WItem, WSheet};
 use lume_ui::canvas::{Canvas, FakeCanvas};
 use lume_ui::input::Action;
@@ -36,11 +37,13 @@ struct Card {
     root: PathBuf,
     catalog: Catalog,
     runners: BTreeMap<String, Runner>,
+    /// removes `root` when the card goes out of scope
+    _guard: TestDir,
 }
 
 fn card(name: &str, snes_games: usize, covers: bool) -> Card {
-    let root = std::env::temp_dir().join(format!("lume-ui-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    let guard = TestDir::new(&format!("lume-ui-{name}"));
+    let root = guard.to_path_buf();
     let roms = root.join("storage/roms");
     fs::create_dir_all(roms.join("nes")).unwrap();
     for g in ["Super Mario Bros", "Súper Bros Ação", "Zelda"] {
@@ -70,7 +73,7 @@ fn card(name: &str, snes_games: usize, covers: bool) -> Card {
         r.unwrap();
     }
     let (runners, _) = lume_core::runner::load(&[repo().join("aports/lume-games/files/usr/share/lume/runners.d")], false);
-    Card { root, catalog, runners }
+    Card { root, catalog, runners, _guard: guard }
 }
 
 fn app(c: &Card, sys: FakeSystem) -> App<FakeSystem> {
@@ -4039,9 +4042,7 @@ fn card_settings_written(c: &Card) -> bool {
 
 #[test]
 fn idle_timeout_comes_from_the_state_then_power_conf_then_120() {
-    let d = std::env::temp_dir().join(format!("lume-ui-idlecfg-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
+    let d = TestDir::create("lume-ui-idlecfg");
     let (state, conf) = (d.join("power.state"), d.join("power.conf"));
     assert_eq!(lume_ui::app::idle_config(&state, &conf), (120, 10));
     fs::write(&conf, "idle after=45\nbattery warn=8 critical=3\n").unwrap();
@@ -4926,9 +4927,7 @@ fn power_off_and_restart_leave_with_the_power_screen() {
 
 #[test]
 fn the_launcher_ends_the_exit_of_a_game_at_its_first_frame() {
-    let d = std::env::temp_dir().join(format!("lume-ui-exit-first-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
+    let d = TestDir::create("lume-ui-exit-first");
     let mut w = Publisher::new(&d, "exit").unwrap();
     w.step(3, 3, "ld_e3").unwrap();
     lume_ui::loading::end_exit_task(&d, &d.join("step-times"));

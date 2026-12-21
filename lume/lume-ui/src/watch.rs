@@ -70,8 +70,7 @@ mod tests {
 
     #[test]
     fn checks_once_when_the_watch_starts_then_on_each_new_gen() {
-        let dir = std::env::temp_dir().join(format!("lume-ui-watch-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = lume_core::testdir::TestDir::create("lume-ui-watch");
         let (tx, rx) = mpsc::channel();
         let d = dir.clone();
         std::thread::spawn(move || super::gen(&d, move || {
