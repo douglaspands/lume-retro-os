@@ -564,7 +564,8 @@ impl LinkState {
 
 /// The process `pid` runs. One of another user counts (`lume-link` runs as root, its readers as
 /// the games user: EPERM); a zombie (dead, not yet reaped by who started it) does not.
-fn running(pid: u32) -> bool {
+/// The `pid` key of the service contract ([`crate::contract`]) uses it too.
+pub(crate) fn running(pid: u32) -> bool {
     let Ok(p) = libc::pid_t::try_from(pid) else { return false };
     if p <= 0 {
         return false;
