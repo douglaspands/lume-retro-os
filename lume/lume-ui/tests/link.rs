@@ -34,12 +34,23 @@ struct Card {
 
 /// A card with SNES games (they link: `pads` on snes9x2005_plus_lume) and a port (it does not).
 fn card(name: &str, snes_games: usize) -> Card {
+    card_with(name, snes_games, 0)
+}
+
+/// The same with GBA games too (P-150).
+fn card_with(name: &str, snes_games: usize, gba_games: usize) -> Card {
     let guard = lume_core::testdir::TestDir::new(&format!("lume-ui-link-{name}"));
     let root = guard.to_path_buf();
     let roms = root.join("storage/roms");
     fs::create_dir_all(roms.join("snes")).unwrap();
     for i in 0..snes_games {
         fs::write(roms.join("snes").join(format!("Game {i:04}.sfc")), format!("g{i}")).unwrap();
+    }
+    if gba_games > 0 {
+        fs::create_dir_all(roms.join("gba")).unwrap();
+        for i in 0..gba_games {
+            fs::write(roms.join("gba").join(format!("Pocket {i:04}.gba")), vec![0u8; 0xC0]).unwrap();
+        }
     }
     fs::create_dir_all(roms.join("ports")).unwrap();
     fs::write(roms.join("ports/Tool.sh"), "echo").unwrap();
@@ -51,6 +62,7 @@ fn card(name: &str, snes_games: usize) -> Card {
     let (runners, _) = lume_core::runner::load(&[repo().join("aports/lume-games/files/usr/share/lume/runners.d")], false);
     fs::create_dir_all(root.join("info")).unwrap();
     fs::write(root.join("info/snes9x2005_plus_lume_libretro.info"), "display_version = \"1.36\"\n").unwrap();
+    fs::write(root.join("info/gpsp_lume_libretro.info"), "display_version = \"0.91\"\n").unwrap();
     Card { root, catalog, runners, _guard: guard }
 }
 
@@ -658,6 +670,171 @@ fn every_link_sheet_in_the_three_languages() {
         press(&mut a, Action::A);
         let cv = draw(&mut a);
         assert!(cv.has_text(a.texts.get("link_copy_t")) && cv.has_text(a.texts.get("cancel")), "{lang}: {:?}", cv.texts);
+        assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
+    }
+}
+
+// ---- P-150: joining without the game (the GBA single-pak start) ----
+
+/// The invitation of a GBA game from the R36S (1): the cable, then the single-pak start.
+fn gba_play(phase: Phase, invite: u32, start: Option<Start>) -> LinkState {
+    let offer = Offer {
+        system: "gba".into(),
+        core: "gpsp_lume".into(),
+        core_version: "0.91".into(),
+        modes: vec![Mode { id: "cable".into(), max: 4 }, Mode { id: "single-pak".into(), max: 4 }],
+        game: "AKRT".into(),
+        title: "Kart Race".into(),
+        no_game: false,
+    };
+    LinkState { phase, play: Some(Play { invite, from: 1, offer, start, auto: false }), ..session(2) }
+}
+
+fn single_pak_start() -> Option<Start> {
+    Some(Start { mode: "single-pak".into(), players: vec![1, 2], server: "10.55.8.214:55435".parse().unwrap() })
+}
+
+fn with_bios(c: &Card) {
+    fs::create_dir_all(c.root.join("storage/bios")).unwrap();
+    fs::write(c.root.join("storage/bios/gba_bios.bin"), [0u8; 16]).unwrap();
+}
+
+#[test]
+fn an_invitation_for_a_game_this_console_lacks_joins_without_the_game() {
+    let c = card("nogame", 1);
+    with_bios(&c);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(gba_play(Phase::Invite, 0x0100_0011, None))));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    // no GBA game here: the note of the other console's single-pak menu, the focus on Decline
+    assert_eq!(a.link_step(), Some(LinkStep::NoGame));
+    let cv = draw(&mut a);
+    let all = all_text(&cv);
+    assert!(all.contains("Join without the game?") && all.contains("single-pak mode") && cv.has_text("R36S") && cv.has_text("Kart Race"), "{all}");
+    let (join, decline) = (text(&cv, "Join without the game"), text(&cv, "Decline"));
+    let pill = cv.fills.iter().rev().find(|(_, col)| *col == a.theme.color("sel_bg")).map(|(r, _)| *r).unwrap();
+    assert!(join.y < decline.y && pill.y < decline.y && decline.y < pill.bottom(), "the affirmative on top, the focus on Decline");
+    assert!(cv.clipped.is_empty(), "{:?}", cv.clipped);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    // the answer without the game: the invitation's code, only the single-pak mode
+    let sent = requests(&mut f);
+    let [Request::Accept { invite: 0x0100_0011, offer: o }] = &sent[..] else { panic!("{sent:?}") };
+    assert!(o.no_game);
+    assert_eq!((o.system.as_str(), o.core.as_str(), o.core_version.as_str(), o.game.as_str()), ("gba", "gpsp_lume", "0.91", "AKRT"));
+    assert_eq!(o.modes, [Mode { id: "single-pak".into(), max: 4 }]);
+    assert_eq!(a.link_step(), Some(LinkStep::Copying));
+    assert!(all_text(&draw(&mut a)).contains("single-pak mode"), "the wait says what to do on the other console");
+    // no save to copy: ready at once, then the core opens with no content as the member
+    a.handle(link(Some(gba_play(Phase::Starting, 0x0100_0011, None))));
+    assert_eq!(requests(&mut f), [Request::Ready { invite: 0x0100_0011 }]);
+    assert_eq!(a.exit, None);
+    a.handle(link(Some(gba_play(Phase::Match, 0x0100_0011, single_pak_start()))));
+    assert_eq!(a.exit, Some(Exit::Launch));
+    let file = launch_file(&c);
+    let lines: Vec<&str> = file.lines().collect();
+    for l in ["system=gba", "core=gpsp_lume", "path=", "states=", "link=member 10.55.8.214:55435 single-pak"] {
+        assert!(lines.contains(&l), "{l}: {file}");
+    }
+    let args: Vec<&str> = lines.iter().filter_map(|l| l.strip_prefix("arg=")).collect();
+    assert_eq!(args[args.len() - 2..], ["-L", "/usr/lib/libretro/gpsp_lume_libretro.so"], "no content after the core: {file}");
+    assert!(args.contains(&"state_slot=0"));
+    assert!(lume_core::linkmatch::MatchInput::from_launch("member 10.55.8.214:55435 single-pak", "gba", "gpsp_lume", "").is_ok());
+}
+
+#[test]
+fn without_the_bios_the_invitation_is_declined_and_the_sheet_says_what_is_missing() {
+    let c = card("nobios", 1);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(gba_play(Phase::Invite, 0x0100_0012, None))));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert_eq!(requests(&mut f), [Request::Refuse { invite: 0x0100_0012 }]);
+    assert_eq!(a.link_step(), Some(LinkStep::NoBios));
+    let cv = draw(&mut a);
+    let all = all_text(&cv);
+    assert!(all.contains("The GBA BIOS is missing") && all.contains("gba_bios.bin"), "{all}");
+    let first = cv.texts.iter().position(|(_, r)| r.h == 28 && r.x == 110).expect("the title");
+    assert_eq!(cv.text_colors[first], lume_ui::app::warn_color(a.theme.color("fg")), "a warning");
+    press(&mut a, Action::A);
+    assert_eq!(a.link_step(), None);
+}
+
+#[test]
+fn a_console_with_other_gba_games_picks_one_or_joins_without_the_game() {
+    let c = card_with("nogame-pick", 1, 2);
+    with_bios(&c);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(gba_play(Phase::Invite, 0x0100_0013, None))));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert_eq!(a.link_step(), Some(LinkStep::Pick));
+    let cv = draw(&mut a);
+    let (game, join, decline) = (text(&cv, "Pocket 0000"), text(&cv, "Join without the game"), text(&cv, "Decline"));
+    assert!(game.y < join.y && join.y < decline.y, "the games, then Join without the game, then Decline");
+    // the third line: the note first, then the answer
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    assert_eq!(a.link_step(), Some(LinkStep::NoGame));
+    assert!(requests(&mut f).is_empty(), "nothing answered yet");
+    // B declines
+    press(&mut a, Action::B);
+    assert_eq!(requests(&mut f), [Request::Refuse { invite: 0x0100_0013 }]);
+    assert_eq!(a.link_step(), None);
+}
+
+#[test]
+fn an_invitation_without_a_single_pak_mode_offers_no_join_without_the_game() {
+    // a SNES game: every console needs its own copy
+    let c = card_with("nogame-snes", 0, 1);
+    with_bios(&c);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0014, 1, None))));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert_eq!(requests(&mut f), [Request::Refuse { invite: 0x0100_0014 }], "no game links with it: declined");
+    assert_eq!(a.link_step(), None);
+}
+
+#[test]
+fn the_launcher_shows_why_lume_run_did_not_open_the_game_less_start() {
+    let c = card("nogame-notice", 1);
+    fs::create_dir_all(c.root.join("run")).unwrap();
+    fs::write(c.root.join("run/link-notice"), "no_bios\n").unwrap();
+    let (mut a, _f) = app(&c, "pt");
+    assert_eq!(a.link_step(), Some(LinkStep::NoBios));
+    assert!(!c.root.join("run/link-notice").exists(), "shown once");
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), "pt");
+    assert!(all_text(&draw(&mut a)).contains("Falta a BIOS do GBA"));
+}
+
+#[test]
+fn the_sheets_without_the_game_in_the_three_languages_fit() {
+    let c = card("nogame-langs", 1);
+    for (lang, t, bios) in [("en", "Join without the game?", "The GBA BIOS is missing"), ("pt", "Entrar sem o jogo?", "Falta a BIOS do GBA"), ("es", "¿Entrar sin el juego?", "Falta la BIOS de GBA")] {
+        let (mut a, _f) = app(&c, lang);
+        a.handle(link(Some(session(2))));
+        a.handle(link(Some(gba_play(Phase::Invite, 0x0100_0020, None))));
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        let cv = draw(&mut a);
+        assert!(all_text(&cv).contains(t) && cv.has_text(a.texts.get("link_nogame")), "{lang}: {:?}", cv.texts);
+        assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
+        // the sheet inside the 640x480 screen, clear of the status bar and the hints
+        let sheet = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+        assert!(sheet.x == 96 && sheet.w == 448 && sheet.y > 48 && sheet.bottom() < 432, "{lang}: {sheet:?}");
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        let cv = draw(&mut a);
+        assert!(all_text(&cv).contains(bios), "{lang}: {:?}", cv.texts);
         assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
     }
 }

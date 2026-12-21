@@ -16,6 +16,15 @@
 //! `serving` once the game runs; the others open theirs when the match starts
 //! (`MatchInput::from_state`). An automatic match of the direct cable (5.5, `play.auto`) never
 //! shows anything here.
+//!
+//! P-150: an invitation with a mode where only the host has the game (the GBA single-pak start)
+//! offers "Join without the game" (alone when this console has no game on that core, else after
+//! its games in the Pick step), with a note: the other console opens the game in its single-pak
+//! mode. Confirmed, the BIOS of the mode is checked (`NoBios` without it, the invitation
+//! declined), the answer goes with `no_game`, `ready` comes with no save to copy, and the core
+//! opens with no content (`launch::no_game`) as a member when the match starts. lume-run leaves
+//! `link-notice` when it refused such a start; the launcher shows it once when it comes back.
+//! Screens of the prototype: `?tela=link-sem-jogo*` (for the user's review).
 
 use super::{App, Cover, Overlay, SheetRow, SheetValue, TOAST};
 use crate::canvas::{Align, Canvas, Color, Rect};
@@ -48,17 +57,22 @@ pub enum LinkStep {
     Old,
     /// the port is host and gives no 5 V
     Power,
+    /// P-150: join without a copy of the game (the GBA single-pak start): the note of the
+    /// other console's single-pak menu, "Join without the game" over Decline, the focus on Decline
+    NoGame,
+    /// P-150: the BIOS a console without the game needs is not on the card
+    NoBios,
 }
 
 impl LinkStep {
     /// The errors: the title in the warning color.
     fn warn(self) -> bool {
-        matches!(self, LinkStep::Refused | LinkStep::Busy | LinkStep::NoMode | LinkStep::NoSpace | LinkStep::CopyFail | LinkStep::Old | LinkStep::Power)
+        matches!(self, LinkStep::Refused | LinkStep::Busy | LinkStep::NoMode | LinkStep::NoSpace | LinkStep::CopyFail | LinkStep::Old | LinkStep::Power | LinkStep::NoBios)
     }
 
     /// The steps of an invitation going on (the others are notices).
     fn live(self) -> bool {
-        matches!(self, LinkStep::Waiting | LinkStep::Invite | LinkStep::Pick | LinkStep::Copying)
+        matches!(self, LinkStep::Waiting | LinkStep::Invite | LinkStep::Pick | LinkStep::Copying | LinkStep::NoGame)
     }
 
     fn texts(self) -> (&'static str, &'static str) {
@@ -74,6 +88,8 @@ impl LinkStep {
             LinkStep::CopyFail => ("link_copy_fail_t", "link_copy_fail_x"),
             LinkStep::Old => ("link_old_t", "link_old_x"),
             LinkStep::Power => ("link_pow_t", "link_pow_x"),
+            LinkStep::NoGame => ("link_nogame_t", "link_nogame_x"),
+            LinkStep::NoBios => ("link_nobios_t", "link_nobios_x"),
         }
     }
 }
@@ -87,6 +103,10 @@ enum Act {
     Pick(usize),
     Again,
     Close,
+    /// "Join without the game" of the Pick step: its note first (P-150)
+    NoGame,
+    /// the answer without the game (P-150)
+    JoinNoGame,
 }
 
 /// The sheet on the screen: its step, the focused line, and what its texts name.
@@ -102,6 +122,8 @@ pub struct LinkSheet {
     game: Option<(String, String)>,
     /// the games of the Pick step
     picks: Vec<GameRef>,
+    /// the Pick step offers "Join without the game" (P-150)
+    no_game: bool,
 }
 
 /// The invitation this console follows, from the request to the launch.
@@ -120,6 +142,8 @@ pub struct LinkFlow {
     /// the save copied and `ready` said
     prepared: bool,
     launched: bool,
+    /// P-150: accepted without a copy of the game: the core opens with no content
+    no_game: bool,
 }
 
 /// The red of the warnings, mixed with the text color as the prototype's
@@ -307,10 +331,37 @@ impl<S: SystemAdapter> App<S> {
 
     fn sheet(&mut self, step: LinkStep, other: String, title: String, game: Option<(String, String)>) {
         let focus = match step {
-            LinkStep::Invite | LinkStep::Refused => 1,
+            LinkStep::Invite | LinkStep::Refused | LinkStep::NoGame => 1,
             _ => 0,
         };
-        self.link_sheet = Some(LinkSheet { step, focus, other, title, game, picks: Vec::new() });
+        self.link_sheet = Some(LinkSheet { step, focus, other, title, game, picks: Vec::new(), no_game: false });
+    }
+
+    /// P-150: the answer of this console, without a copy of the game, to the invitation of
+    /// `offer` (None: no mode of it takes a console without the game).
+    fn link_no_game_offer(&self, offer: &Offer) -> Option<Offer> {
+        lume_core::linkmatch::no_game_offer(&self.catalog, offer, &self.info_dir)
+    }
+
+    /// The BIOS files a console without the game needs for `offer` that the card lacks.
+    fn link_missing_bios(&self, offer: &Offer) -> Vec<String> {
+        let dir = self.dirs.storage.join("bios");
+        let mut v: Vec<String> = lume_core::linkmatch::no_game_modes(&self.catalog, offer).iter().flat_map(|m| m.missing_bios(&dir)).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// lume-run did not open a game it was asked to (its notice file, P-150): the sheet of why,
+    /// once, when the launcher comes back.
+    pub(super) fn link_notice(&mut self) {
+        let path = self.runtime.join("link-notice");
+        let Ok(word) = std::fs::read_to_string(&path) else { return };
+        let _ = std::fs::remove_file(&path);
+        if word.trim() == "no_bios" {
+            lume_core::log::line("lume-ui", "link: the game-less start did not open: the GBA BIOS is missing");
+            self.sheet(LinkStep::NoBios, String::new(), String::new(), None);
+        }
     }
 
     /// A on "Play with another console": the invitation, or the sheet that says why not.
@@ -335,7 +386,7 @@ impl<S: SystemAdapter> App<S> {
                     return self.sheet(LinkStep::Refused, other, title, game);
                 }
                 lume_core::log::line("lume-ui", "link: invitation sent");
-                self.link_flow = Some(LinkFlow { invite: None, mine: true, game: game.clone(), offer: None, other: other.clone(), title: title.clone(), prepared: false, launched: false });
+                self.link_flow = Some(LinkFlow { invite: None, mine: true, game: game.clone(), offer: None, other: other.clone(), title: title.clone(), prepared: false, launched: false, no_game: false });
                 self.sheet(LinkStep::Waiting, other, title, game);
             }
             _ => {}
@@ -418,7 +469,7 @@ impl<S: SystemAdapter> App<S> {
                 self.link_answered = Some(p.invite);
                 let other = Self::link_other_of(&st, Some(p.from));
                 lume_core::log::line("lume-ui", &format!("link: invitation {} from member {}", p.invite, p.from));
-                self.link_flow = Some(LinkFlow { invite: Some(p.invite), mine: false, game: None, offer: Some(p.offer.clone()), other: other.clone(), title: p.offer.title.clone(), prepared: false, launched: false });
+                self.link_flow = Some(LinkFlow { invite: Some(p.invite), mine: false, game: None, offer: Some(p.offer.clone()), other: other.clone(), title: p.offer.title.clone(), prepared: false, launched: false, no_game: false });
                 self.sheet(LinkStep::Invite, other, p.offer.title.clone(), None);
                 self.system = None;
                 self.hold_hint = None;
@@ -498,6 +549,15 @@ impl<S: SystemAdapter> App<S> {
     /// start for everyone and says why.
     fn link_prepare(&mut self, invite: u32) -> bool {
         let Some(f) = self.link_flow.clone() else { return false };
+        if f.no_game {
+            // no game here, no save to copy (P-150): ready at once
+            lume_core::log::line("lume-ui", &format!("link: invitation {invite}: no copy of the game here, nothing to copy"));
+            self.link_send(&Request::Ready { invite });
+            if let Some(f) = self.link_flow.as_mut() {
+                f.prepared = true;
+            }
+            return true;
+        }
         let g = f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p));
         let Some(g) = g else {
             lume_core::log::line("lume-ui", &format!("link: invitation {invite}: the game is not in the lists any more"));
@@ -536,6 +596,23 @@ impl<S: SystemAdapter> App<S> {
     /// the match starts.
     fn link_open(&mut self, st: &LinkState) {
         let Some(f) = self.link_flow.clone().filter(|f| f.prepared && !f.launched) else { return };
+        if f.no_game {
+            // P-150: the core of the invitation with no content, a member of the match
+            let Some(o) = f.offer.clone() else { return };
+            let Some(m) = MatchInput::from_state(st, &o.system, &o.core, "") else { return };
+            lume_core::log::line("lume-ui", &format!("link: invitation {}: the core opens with no content as the {} of a {} match", f.invite.unwrap_or(0), m.role.as_str(), m.mode));
+            if let Some(f) = self.link_flow.as_mut() {
+                f.launched = true;
+            }
+            if !self.launch_no_game(&o.system, &o.core, m.launch_value()) {
+                if let Some(invite) = f.invite {
+                    self.link_send(&Request::End { invite, reason: Reason::StartFailed });
+                }
+                self.link_flow = None;
+                self.sheet(LinkStep::Refused, f.other, f.title, None);
+            }
+            return;
+        }
         let Some(g) = f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p)) else { return };
         let Some(core) = self.link_core(g) else { return };
         let (id, path) = self.game_key(g);
@@ -586,9 +663,13 @@ impl<S: SystemAdapter> App<S> {
             LinkStep::Invite => vec![(self.tr("link_accept"), Act::Accept), (self.tr("link_refuse"), Act::Refuse)],
             LinkStep::Pick => {
                 let mut v: Vec<(String, Act)> = s.picks.iter().enumerate().map(|(i, g)| (self.lib.name(*g).to_string(), Act::Pick(i))).collect();
+                if s.no_game {
+                    v.push((self.tr("link_nogame"), Act::NoGame));
+                }
                 v.push((self.tr("link_refuse"), Act::Refuse));
                 v
             }
+            LinkStep::NoGame => vec![(self.tr("link_nogame"), Act::JoinNoGame), (self.tr("link_refuse"), Act::Refuse)],
             LinkStep::Refused => vec![(self.tr("link_again"), Act::Again), (self.tr("hint_back"), Act::Close)],
             _ => vec![(self.tr("hint_back"), Act::Close)],
         }
@@ -611,7 +692,7 @@ impl<S: SystemAdapter> App<S> {
             }
             Action::B => Some(match s.step {
                 LinkStep::Waiting | LinkStep::Copying => Act::Cancel,
-                LinkStep::Invite | LinkStep::Pick => Act::Refuse,
+                LinkStep::Invite | LinkStep::Pick | LinkStep::NoGame => Act::Refuse,
                 _ => Act::Close,
             }),
             Action::A => lines.get(s.focus).map(|l| l.1),
@@ -633,7 +714,13 @@ impl<S: SystemAdapter> App<S> {
             Act::Accept => {
                 let offer = self.link_flow.as_ref().and_then(|f| f.offer.clone());
                 let picks = offer.as_ref().map(|o| self.link_picks(o)).unwrap_or_default();
-                if picks.is_empty() {
+                // P-150: a mode of the invitation takes a console without the game
+                let no_game = offer.as_ref().is_some_and(|o| self.link_no_game_offer(o).is_some());
+                if picks.is_empty() && no_game {
+                    s.step = LinkStep::NoGame;
+                    s.focus = 1;
+                    self.link_sheet = Some(s);
+                } else if picks.is_empty() {
                     // no game here links with it: as a refusal
                     lume_core::log::line("lume-ui", "link: no game of this console links with the invitation: refused");
                     if let Some(invite) = self.link_flow.take().and_then(|f| f.invite) {
@@ -643,9 +730,17 @@ impl<S: SystemAdapter> App<S> {
                     s.step = LinkStep::Pick;
                     s.focus = 0;
                     s.picks = picks;
+                    s.no_game = no_game;
                     self.link_sheet = Some(s);
                 }
             }
+            Act::NoGame => {
+                s.step = LinkStep::NoGame;
+                s.focus = 1;
+                s.picks.clear();
+                self.link_sheet = Some(s);
+            }
+            Act::JoinNoGame => self.link_join_no_game(s),
             Act::Pick(i) => {
                 let g = s.picks[i];
                 let invite = self.link_flow.as_ref().and_then(|f| f.invite);
@@ -678,6 +773,37 @@ impl<S: SystemAdapter> App<S> {
                 }
             }
         }
+    }
+
+    /// "Join without the game" confirmed (P-150): the BIOS checked, then the answer without the
+    /// game; the core opens with no content when the match starts. Without the BIOS the
+    /// invitation is declined and the sheet says what is missing.
+    fn link_join_no_game(&mut self, mut s: LinkSheet) {
+        let Some(f) = self.link_flow.clone() else { return };
+        let (Some(invite), Some(offer)) = (f.invite, f.offer.clone()) else { return };
+        let missing = self.link_missing_bios(&offer);
+        if !missing.is_empty() {
+            lume_core::log::line("lume-ui", &format!("link: invitation {invite}: no {} in the BIOS folder: declined", missing.join(", ")));
+            self.link_send(&Request::Refuse { invite });
+            self.link_flow = None;
+            self.sheet(LinkStep::NoBios, f.other, f.title, None);
+            return;
+        }
+        let Some(answer) = self.link_no_game_offer(&offer) else {
+            self.link_send(&Request::Refuse { invite });
+            self.link_flow = None;
+            return;
+        };
+        self.link_send(&Request::Accept { invite, offer: answer });
+        lume_core::log::line("lume-ui", &format!("link: invitation {invite} accepted without the game"));
+        if let Some(f) = self.link_flow.as_mut() {
+            f.no_game = true;
+            f.game = None;
+        }
+        s.step = LinkStep::Copying;
+        s.focus = 0;
+        self.link_sheet = Some(s);
+        self.link_follow();
     }
 
     /// Cancel on the sheet: the invitation this console sent, or the start it accepted.
@@ -769,7 +895,11 @@ impl<S: SystemAdapter> App<S> {
     /// The link sheet over everything but the system menu.
     pub(super) fn draw_link(&mut self, c: &mut dyn Canvas, w: i32, h: i32) {
         let Some(s) = self.link_sheet.clone() else { return };
-        let (tk, xk) = s.step.texts();
+        let (tk, mut xk) = s.step.texts();
+        // without the game there is no save to copy: the note of the single-pak menu (P-150)
+        if s.step == LinkStep::Copying && self.link_flow.as_ref().is_some_and(|f| f.no_game) {
+            xk = "link_nogame_x";
+        }
         let (title_t, text_t) = (self.tr(tk), self.tr(xk));
         let title: String = segments(&title_t, &s.other, &s.title, "", false).into_iter().map(|g| g.text).collect();
         let text = segments(&text_t, &s.other, &s.title, "", true);

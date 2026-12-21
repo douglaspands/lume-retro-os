@@ -976,6 +976,8 @@ impl<S: SystemAdapter> App<S> {
         if let Some(st) = State::load(&app.runtime) {
             app.restore(&st);
         }
+        // a game-less start lume-run refused (P-150): why, on its sheet
+        app.link_notice();
         app
     }
 
@@ -2553,6 +2555,30 @@ impl<S: SystemAdapter> App<S> {
                 self.system = None;
                 self.exit = Some(Exit::Launch);
                 self.leave_for_game(g);
+                true
+            }
+            Err(e) => {
+                lume_core::log::line("lume-ui", &format!("launch file not written: {e}"));
+                false
+            }
+        }
+    }
+
+    /// P-150: the core of an invitation opened with no content, as a member of the match (the
+    /// GBA single-pak start: the BIOS gets the game over the link). False when the launch file
+    /// was not written.
+    fn launch_no_game(&mut self, system: &str, core: &str, link: String) -> bool {
+        let Some(runner) = self.runners.get(lume_core::catalog::LIBRETRO_RUNNER).cloned() else {
+            lume_core::log::line("lume-ui", "runner retroarch missing");
+            return false;
+        };
+        let req = launch::no_game(&self.dirs, &self.catalog, &runner, system, core, link);
+        match req.write(&self.runtime, false) {
+            Ok(()) => {
+                self.link_sheet = None;
+                self.overlay = None;
+                self.system = None;
+                self.exit = Some(Exit::Launch);
                 true
             }
             Err(e) => {
