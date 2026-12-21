@@ -487,10 +487,11 @@ versionado, o `lume-link` é Rust dos dois lados e as mensagens cruzam consoles 
 
 Nenhum canal novo usa JSON sem uma decisão própria.
 
-## 20. Decisões propostas para a seção 17 (proposta, a confirmar pelo usuário)
+## 20. Decisões para a seção 17 (aprovadas pelo usuário em 2026-12-21)
 
-Nada disto muda comportamento agora: são propostas para as tarefas 2.1 e 3.1 a 3.4, a confirmar pelo usuário
-antes da onda 2. "Entra" = ganha lugar no contrato (seção 19) e cliente no `lume-core`; "sai" = a migração do
+Aprovadas pelo usuário em 2026-12-21 ("sim, aprova as decisões"), todas como propostas abaixo; no item do
+`ssh-wifi.wake`, a escolha é o pedido `wake` do launcher (o laço dorme mais que 5 s), e a chave reservada `pid`
+do `state` também foi aceita. Nada disto muda comportamento agora: valem para as tarefas 2.1 e 3.1 a 3.4. "Entra" = ganha lugar no contrato (seção 19) e cliente no `lume-core`; "sai" = a migração do
 grupo remove o caminho e o código que o atende.
 
 | # | Item da seção 17 | Proposta | Tarefa |
