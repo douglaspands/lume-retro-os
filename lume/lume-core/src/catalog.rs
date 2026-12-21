@@ -70,6 +70,26 @@ pub struct LinkMode {
     /// RetroArch settings of the match, only for its session (D6)
     #[serde(default)]
     pub retroarch: BTreeMap<String, String>,
+    /// a `core_options` mode: the core options of each role ("center", "member") in the match,
+    /// with `{server_ip}` or `{server_ip_digit_N}` for the server's address (core_options_cfg)
+    #[serde(default)]
+    pub core_options: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+/// The role of a console in a match: the center runs the server, a member connects to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkRole {
+    Center,
+    Member,
+}
+
+impl LinkRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LinkRole::Center => "center",
+            LinkRole::Member => "member",
+        }
+    }
 }
 
 impl LinkMode {
@@ -85,6 +105,25 @@ impl LinkMode {
     /// The RetroArch settings as lines of a .cfg, in key order.
     pub fn retroarch_cfg(&self) -> String {
         self.retroarch.iter().map(|(k, v)| format!("{k} = \"{v}\"\n")).collect()
+    }
+
+    /// The core options of `role` in a match, as lines of a core options file (.opt), in key
+    /// order, with the server's address filled in: for the center its own address on the link
+    /// (where it listens), for a member the address it reaches the center at. Empty for a mode
+    /// without core options; the build validates the placeholders
+    /// (`lume_tool.catalog.link_errors`), and an unknown one is left as it is.
+    pub fn core_options_cfg(&self, role: LinkRole, server: std::net::Ipv4Addr) -> String {
+        let digits: String = server.octets().iter().map(|o| format!("{o:03}")).collect();
+        let fill = |v: &str| {
+            let mut out = v.replace("{server_ip}", &server.to_string());
+            for n in 1..=12 {
+                out = out.replace(&format!("{{server_ip_digit_{n}}}"), &digits[n - 1..n]);
+            }
+            out
+        };
+        self.core_options
+            .get(role.as_str())
+            .map_or_else(String::new, |opts| opts.iter().map(|(k, v)| format!("{k} = \"{}\"\n", fill(v))).collect())
     }
 }
 
@@ -480,6 +519,50 @@ mod tests {
         assert!(cat.link_modes("gamegear", "genesis_plus_gx_lume").is_empty());
         assert!(cat.link_modes("gba", "gpsp_lume").is_empty());
         assert!(cat.link_modes("snes", "snes9x").is_empty());
+    }
+
+    #[test]
+    fn gb_and_gbc_link_by_the_gambatte_cable() {
+        let cat = image_catalog();
+        for system in ["gb", "gbc"] {
+            let s = cat.system(system).unwrap();
+            assert_eq!(s.emulators("armv7"), vec![Emulator::libretro("gambatte_lume")]);
+            assert_eq!(s.emulators("aarch64"), vec![Emulator::libretro("gambatte_lume")]);
+            let modes = cat.link_modes(system, "gambatte_lume");
+            assert_eq!(modes.len(), 1, "{system}");
+            let m = modes[0];
+            assert_eq!((m.how.as_str(), m.same.as_slice()), ("core_options", ["core_version".to_string()].as_slice()));
+            assert_eq!(m.offer(), crate::link::Mode { id: "cable".into(), max: 2 });
+            assert!(m.retroarch_cfg().is_empty());
+        }
+        let m = cat.link_modes("gb", "gambatte_lume")[0];
+        let center = m.core_options_cfg(LinkRole::Center, "10.55.8.213".parse().unwrap());
+        let member = m.core_options_cfg(LinkRole::Member, "10.55.8.214".parse().unwrap());
+        assert!(center.contains("gambatte_gb_link_mode = \"Network Server\"\n"), "{center}");
+        assert!(member.contains("gambatte_gb_link_mode = \"Network Client\"\n"), "{member}");
+        assert!(center.contains("gambatte_gb_link_network_port = \"56400\"\n"));
+        // 010.055.008.213 in 12 one-digit options
+        let digits = |cfg: &str| -> String {
+            (1..=12)
+                .map(|n| {
+                    let key = format!("gambatte_gb_link_network_server_ip_{n} = \"");
+                    let at = cfg.find(&key).unwrap() + key.len();
+                    cfg[at..at + 1].to_string()
+                })
+                .collect()
+        };
+        assert_eq!(digits(&center), "010055008213");
+        assert_eq!(digits(&member), "010055008214");
+        assert_eq!(center.lines().count(), 14);
+        assert!(!center.contains('{') && !member.contains('{'));
+    }
+
+    #[test]
+    fn a_mode_without_core_options_has_none() {
+        let cat = image_catalog();
+        let m = cat.link_modes("nes", "fceumm")[0];
+        assert!(m.core_options.is_empty());
+        assert_eq!(m.core_options_cfg(LinkRole::Center, std::net::Ipv4Addr::LOCALHOST), "");
     }
 
     #[test]

@@ -47,10 +47,11 @@ others:
   build reads the profile and keeps the core id.
 
 * the patches of `aports/_lume_patches/<upstream>/*.patch` (LUME_PATCH_DIR), changes that only
-  the Lume builds of a core carry (the gpsp link cable over netpacket, lume-link): copied next
-  to the generated APKBUILD, added to its source= and pinned by their sha512 like the tarball;
-  abuild applies them in its default prepare(). The upstream aport stays without them, and so
-  do the Cyclone builds (another emulator).
+  the Lume builds of a core carry (the gpsp link cable over netpacket and the gambatte network
+  link cable, lume-link): copied next to the generated APKBUILD, added to its source= and
+  pinned by their sha512 like the tarball; abuild applies them in its default prepare(). The
+  upstream aport stays without them, and so do the Cyclone builds (another emulator). A core
+  in PATCH_MARKERS gets a check in package() that a text of its patches is in the library.
 
 * an upstream aport that ships a file besides the core (prboom's factory `prboom.wad` in
   `/usr/share/lume/bios-seed/`, doom-core D4) declares `replaces=` with its builds; each
@@ -75,6 +76,12 @@ APORTS = REPO_ROOT / "aports"
 UPSTREAM_COPIES = APORTS / "_upstream"
 # Patches only the Lume builds of a core carry: aports/_lume_patches/<upstream>/*.patch
 LUME_PATCH_DIR = APORTS / "_lume_patches"
+# A text only the Lume patches of a core put in its library, checked by package(): the patches
+# were applied and their code was built (gambatte builds its link cable only with HAVE_NETWORK,
+# which the Makefile sets per platform)
+PATCH_MARKERS = {
+    "libretro-gambatte": "[Gambatte] link: ",
+}
 
 FLAGS = {
     "armv7": "-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard",
@@ -277,6 +284,10 @@ ADOPTED = (
     # LTO build won the A/B on the GA36 (full speed on the four games with 948 against 1042 MHz
     # on game 1 and never above the others), so it is the only Doom core of the image
     "libretro-prboom-lto-lume",
+    # GB and GBC (lume-link 8.1): the build that carries the network link cable patch
+    # (aports/_lume_patches/libretro-gambatte), the one GB core of the image; even with the
+    # upstream build on the GA36 (11.3, 2026-11-20: same clock, same frame rate)
+    "libretro-gambatte-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
@@ -441,7 +452,12 @@ package() {
 		echo "$_attrs" | grep -q Tag_Advanced_SIMD_arch \
 			|| { error "no NEON in $_so: the CPU flags did not reach the compiler"; return 1; }
 @CYCLONE_CHECK@	fi
-@RECOMPILER_CHECK@}
+@RECOMPILER_CHECK@@PATCH_CHECK@}
+'''
+
+_PATCH_CHECK = '''	# the Lume patches are in the library (aports/_lume_patches)
+	grep -qF "@MARKER@" "$_so" \\
+		|| { error "the Lume patches are not in $_so"; return 1; }
 '''
 
 _RECOMPILER = '''
@@ -576,6 +592,9 @@ def _wrapper(v: Variant, text: str) -> str:
         ("@CYCLONE_CHECK@", _CYCLONE_CHECK if v.cyclone else ""),
         ("@RECOMPILER_CHECK@",
          _RECOMPILER_CHECK.replace("@SYMBOL@", rec.symbol) if rec else ""),
+        ("@PATCH_CHECK@",
+         _PATCH_CHECK.replace("@MARKER@", PATCH_MARKERS[v.upstream])
+         if lume_patches(v) and v.upstream in PATCH_MARKERS else ""),
     ):
         out = out.replace(key, value)
     return out

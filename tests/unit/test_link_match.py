@@ -57,6 +57,50 @@ def test_two_pad_systems_add_the_input_sync_settings():
         link_match.mode_keys("nosuch", "armv7")
 
 
+def test_netplay_systems_keep_the_netplay_port():
+    for system in ("gba", "nes", "snes", "mastersystem", "megadrive"):
+        _, mode = link_match.link_mode(system, "armv7")
+        assert not link_match.by_core_options(mode)
+        assert link_match.match_port(mode) == link_match.PORT == 55435
+
+
+def test_gb_and_gbc_use_the_cores_cable():
+    from lume_tool import catalog
+
+    for system in ("gb", "gbc"):
+        for arch in ("armv7", "aarch64"):
+            core, mode = link_match.link_mode(system, arch)
+            assert core == "gambatte_lume" and link_match.by_core_options(mode)
+            # the port the proxy relays is the one of the core's options (lume link-proxy's default)
+            assert link_match.match_port(mode) == 56400
+            # no netplay settings come from the mode; the match is never announced anyway
+            assert link_match.mode_keys(system, arch) == link_match.EXTRA_KEYS
+        assert core in link_match.OPTIONS_FOLDER
+    _, mode = link_match.link_mode("gb", "armv7")
+    center = catalog.core_option_lines(mode, "center", "10.55.237.17")
+    assert 'gambatte_gb_link_mode = "Network Server"' in center
+    assert 'gambatte_gb_link_network_server_ip_4 = "0"' in center   # 010.055.237.017
+
+
+def test_a_mode_with_no_single_port_is_refused():
+    mode = {"id": "cable", "how": "core_options", "core_options": {"center": {"a": "1"}, "member": {}}}
+    with pytest.raises(SystemExit, match="one port option"):
+        link_match.match_port(mode)
+
+
+def test_the_link_options_replace_the_same_keys():
+    old = ('gambatte_gb_bootloader = "enabled"\n'
+           'gambatte_gb_link_mode = "Not Connected"\n'
+           'gambatte_gb_colorization = "auto"\n')
+    text = link_match.options_text(old, ['gambatte_gb_link_mode = "Network Client"',
+                                         'gambatte_gb_link_network_port = "56400"'])
+    assert text == ('gambatte_gb_bootloader = "enabled"\n'
+                    'gambatte_gb_colorization = "auto"\n'
+                    'gambatte_gb_link_mode = "Network Client"\n'
+                    'gambatte_gb_link_network_port = "56400"\n')
+    assert link_match.options_text("", ['a = "1"']) == 'a = "1"\n'
+
+
 def test_trouble_in_the_netplay_log():
     assert link_match.trouble(["[Netplay] Netplay savestate loading failed: Prepare for desync!",
                                "[Netplay] Netplay CRCs mismatch!", "[Netplay] Connected"]) == [

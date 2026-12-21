@@ -431,8 +431,8 @@ def test_two_pad_systems_have_the_input_mode_on_every_core():
                 assert [m["id"] for m in modes] == ["pads"], (s["id"], e["core"])
                 m = modes[0]
                 assert (m["max"], m["how"], m["same"]) == (2, "input", ["core_version", "game"])
-            elif s["id"] != "gba":
-                # gba (gpsp, netpacket) and the cable systems are tasks 2.2, 7.3 and 8.1
+            elif s["id"] not in ("gba", "gb", "gbc"):
+                # gba (gpsp, netpacket) is task 7.3; gb and gbc have the cable (8.1)
                 assert modes == [], (s["id"], e["core"])
     # the core of the Master System also runs the Game Gear, which has no second pad
     assert catalog.link_modes(CAT, "gamegear", "genesis_plus_gx_lume") == []
@@ -478,3 +478,75 @@ def test_validator_checks_the_link_modes():
     errs = catalog.validate(bad)
     assert any(e.startswith("core fceumm: link mode pads: systems") for e in errs)
     assert any(e.startswith("core gpsp: fields") for e in errs)
+
+
+# lume-link 8.1: GB and GBC link by gambatte's own network cable
+GB_LINK = {"center": {"gambatte_gb_link_mode": "Network Server",
+                      "gambatte_gb_link_network_server_ip_1": "{server_ip_digit_1}"},
+           "member": {"gambatte_gb_link_mode": "Network Client"}}
+
+
+def test_gb_and_gbc_link_by_the_gambatte_cable():
+    by_id = {s["id"]: s for s in CAT["systems"]}
+    for sid in ("gb", "gbc"):
+        # one core per system: the build with the link patch, on both consoles
+        assert by_id[sid]["core"] == "gambatte_lume" and by_id[sid]["alt_cores"] == []
+        modes = catalog.link_modes(CAT, sid, "gambatte_lume")
+        assert [m["id"] for m in modes] == ["cable"]
+        m = modes[0]
+        # trades between different games of a family: only the core version must match
+        assert (m["max"], m["how"], m["same"]) == (2, "core_options", ["core_version"])
+        assert "retroarch" not in m
+    assert "gambatte" not in CAT["cores"]
+
+
+def test_gb_cable_options_per_role():
+    m = catalog.link_modes(CAT, "gb", "gambatte_lume")[0]
+    center = catalog.core_option_values(m, "center", "10.55.8.213")
+    member = catalog.core_option_values(m, "member", "10.55.8.214")
+    assert center["gambatte_gb_link_mode"] == "Network Server"
+    assert member["gambatte_gb_link_mode"] == "Network Client"
+    # the port of the match, one of the values gambatte offers (56400 to 56420)
+    assert center["gambatte_gb_link_network_port"] == member["gambatte_gb_link_network_port"] == "56400"
+    # the address in 12 one-digit options; the center listens on it (only the link interface)
+    def address(opts):
+        digits = "".join(opts[f"gambatte_gb_link_network_server_ip_{i}"] for i in range(1, 13))
+        return ".".join(str(int(digits[i:i + 3])) for i in range(0, 12, 3))
+    assert address(center) == "10.55.8.213" and address(member) == "10.55.8.214"
+    assert center["gambatte_gb_link_network_server_ip_4"] == "0"   # 010.055.008.213
+    assert center["gambatte_gb_link_network_server_ip_10"] == "2"
+    lines = catalog.core_option_lines(m, "member", "192.168.0.1")
+    assert 'gambatte_gb_link_mode = "Network Client"' in lines
+    assert 'gambatte_gb_link_network_server_ip_1 = "1"' in lines
+    assert len(lines) == 14
+    for bad_role, bad_ip in (("host", "10.0.0.1"), ("center", "10.0.0.256"), ("center", "::1")):
+        try:
+            catalog.core_option_values(m, bad_role, bad_ip)
+        except ValueError:
+            continue
+        raise AssertionError((bad_role, bad_ip))
+
+
+def test_validator_checks_the_core_options_modes():
+    ok = {"id": "cable", "max": 2, "how": "core_options", "same": ["core_version"],
+          "core_options": GB_LINK}
+    assert catalog.link_errors("c", [ok], {"gb"}) == []
+    cases = [
+        ({k: v for k, v in ok.items() if k != "core_options"}, "core_options must map"),
+        ({**ok, "core_options": {"center": GB_LINK["center"]}}, "core_options must map"),
+        ({**ok, "core_options": {**GB_LINK, "member": {}}}, "core_options must map"),
+        ({**ok, "core_options": {**GB_LINK, "member": {"Mode": "x"}}}, "core_options must map"),
+        ({**ok, "core_options": {**GB_LINK, "member": {"m": 'a"b'}}}, "core_options must map"),
+        ({**ok, "core_options": {**GB_LINK, "member": {"m": "{center_ip}"}}}, "unknown ['center_ip']"),
+        ({**ok, "core_options": {**GB_LINK, "member": {"m": "{server_ip_digit_13}"}}}, "unknown"),
+        ({**ok, "max": 3}, "links 2 consoles"),
+        ({"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"],
+          "core_options": GB_LINK}, "only a core_options mode"),
+    ]
+    for mode, why in cases:
+        errs = catalog.link_errors("c", [mode], {"gb"})
+        assert any(e.startswith("core c: link mode") and why in e for e in errs), (mode, errs)
+    bad = copy.deepcopy(CAT)
+    del bad["cores"]["gambatte_lume"]["link"][0]["core_options"]["member"]
+    assert any(e.startswith("core gambatte_lume: link mode cable: core_options")
+               for e in catalog.validate(bad))
