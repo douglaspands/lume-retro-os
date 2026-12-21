@@ -152,6 +152,8 @@ ADDED_AFTER_MOVE = {
     "usr/libexec/lume/card",
     "usr/libexec/lume/card-event",
     "etc/init.d/lume-card",
+    # launcher-adjustments 20: a Lume card built in the second slot (lume-saves)
+    "usr/libexec/lume/card2",
     # game-experience-tuning 1.4: the factory defaults old cards get once (lume-retroarch-cfg)
     "usr/share/lume/factory/new-defaults",
     # 2026-11-20, the user: the official BIOS and its opening in every core that offers it
