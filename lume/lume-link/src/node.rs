@@ -24,7 +24,9 @@ pub enum Role {
 #[derive(Debug, Clone)]
 pub struct Timing {
     /// how long a member looks for the center (D4: 30 s), and the center waits for its first
-    /// member (60 s, the spec "Sem custo sem outro console")
+    /// member (60 s, the spec "Sem custo sem outro console"); zero: no limit, the search goes on
+    /// until the process is stopped (the center of a USB cable, which `usb-gadget` stops when the
+    /// cable interface goes: lume-link 5.7)
     pub search: Duration,
     /// between two tries of a member to reach the center
     pub retry: Duration,
@@ -49,6 +51,11 @@ pub struct Config {
 }
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The end of a search that starts now; None when the search has no limit.
+fn search_end(t: &Timing, now: Instant) -> Option<Instant> {
+    (!t.search.is_zero()).then(|| now + t.search)
+}
 
 struct Conn {
     id: u64,
@@ -169,7 +176,7 @@ fn session_id() -> String {
 impl Node {
     pub fn new(cfg: Config, tx: Sender<Event>) -> Node {
         let now = Instant::now();
-        let search_until = Some(now + cfg.timing.search);
+        let search_until = search_end(&cfg.timing, now);
         let retry_at = (cfg.role == Role::Member).then_some(now);
         Node {
             cfg,
@@ -493,7 +500,7 @@ impl Node {
         }
         if self.welcomed().is_empty() && self.phase == Phase::Session {
             self.phase = Phase::Search;
-            self.search_until = Some(Instant::now() + self.cfg.timing.search);
+            self.search_until = search_end(&self.cfg.timing, Instant::now());
         }
     }
 
@@ -805,7 +812,7 @@ impl Node {
         self.reason = Some(r);
         if self.welcomed().is_empty() {
             self.phase = Phase::Search;
-            self.search_until = Some(Instant::now() + self.cfg.timing.search);
+            self.search_until = search_end(&self.cfg.timing, Instant::now());
         } else {
             self.phase = Phase::Session;
         }
@@ -843,7 +850,7 @@ impl Node {
         self.play = None;
         self.phase = Phase::Search;
         let now = Instant::now();
-        self.search_until = Some(now + self.cfg.timing.search);
+        self.search_until = search_end(&self.cfg.timing, now);
         self.retry_at = Some(now);
     }
 

@@ -26,7 +26,9 @@
 #   refused profile and with `enabled 0`;
 # - a profile change only happens at a scenario boundary: `reload` during a game only takes
 #   effect at the next message (D16), the manual mode is the only exception;
-# - writes $PW_RUN/power.state at each load and change (D16).
+# - writes $PW_RUN/power.state at each load and change (D16);
+# - `match on|off` (lume-run, lume-link 5.7): a multiplayer match runs in the performance mode,
+#   switched at once inside the running game and back when the match ends (pw_match below).
 #
 # - starts the load controller lume-powerctl (D12) after a game profile with controller=load,
 #   stops it before the next profile and, when it ends by itself (crash, refusal, game over),
@@ -1075,6 +1077,11 @@ pw_resolve() {
 		[ "$PW_SYSTEM" = - ] || [ -z "$PW_SYSTEM" ] || ! pw_rec performance_system "$PW_SYSTEM" || PW_PERF_SRC="system $PW_F"
 		[ -z "$PW_GAMEKEY" ] || ! pw_rec performance_game "$PW_GAMEKEY" || PW_PERF_SRC="game $PW_F"
 		[ "${PW_PERF_SRC#* }" != on ] || PW_PERF_ON=1
+		# a multiplayer match (lume-link 5.7): the mode on for the match, over the user's off;
+		# a user's on stays the source (nothing changes when the match ends)
+		if [ "$PW_PERF_ON" = 0 ] && [ "$PW_MATCH" = 1 ]; then
+			PW_PERF_ON=1 PW_PERF_SRC="match on"
+		fi
 		p=game
 		# precedence (D18): game key, core, class, then the `game` profile
 		if [ -n "$PW_GAMEKEY" ] && pw_rec game "$PW_GAMEKEY"; then
@@ -1099,6 +1106,7 @@ pw_state_write() {
 		printf '%s\n' "$PW_HEAD"
 		printf 'scenario %s\ncurrent %s\n' "$PW_SCENARIO" "$cur"
 		[ -z "$PW_MANUAL" ] || printf 'manual %s\n' "$PW_MANUAL"
+		[ "$PW_MATCH" != 1 ] || printf 'match on\n'
 	} >"$PW_STATE.tmp"
 	chgrp "$PW_GROUP" "$PW_STATE.tmp" 2>/dev/null
 	chmod 0640 "$PW_STATE.tmp"
@@ -1164,6 +1172,9 @@ pw_message() {
 		PW_PREV=
 		pw_switch 1
 		;;
+	match)
+		pw_match "$2"
+		;;
 	menu | idle | game | end | manual | controller | reload)
 		# while suspended the scenario messages wait for `resume`, only `reload` and `manual`
 		# (profile files, measurement mode) take effect, on the suspend profile
@@ -1177,15 +1188,50 @@ pw_message() {
 	esac
 }
 
+# pw_match on|off: a multiplayer match began or ended in the running game (lume-link 5.7, the
+# user's rule of 2026-12-21: every match runs in the performance mode on every console). Applied
+# at once, with no game restart: the emulator thread waits for the other console's answer every
+# frame, so schedutil kept the clock at its lowest (22.6 fps of 59.73 on the device). Nothing
+# changes when the game is already in the mode by the user's own lines, in the manual mode, with
+# the profiles disabled, or while suspended (resume brings the scenario back with the match).
+# Each `game`, `end`, `menu` and `idle` starts with no match: a new game is told again.
+pw_match() {  # on|off
+	local m
+	case $1 in
+	on) m=1 ;;
+	off) m=0 ;;
+	*) return 0 ;;
+	esac
+	[ "$m" != "$PW_MATCH" ] || return 0
+	PW_MATCH=$m
+	pw_event OK "match: $1"
+	if [ "$PW_SCENARIO" != game ] || [ -n "$PW_MANUAL" ] || [ "$PW_ENABLED" != 1 ]; then
+		pw_state_write
+		return 0
+	fi
+	# on: only when the mode is off now; off: only when the match turned it on
+	if [ "$m" = 1 ] && [ "$PW_PERF_ON" = 1 ]; then
+		pw_state_write
+		return 0
+	fi
+	if [ "$m" = 0 ] && [ "$PW_PERF_SRC" != "match on" ]; then
+		pw_state_write
+		return 0
+	fi
+	pw_switch 1
+}
+
 pw_message_run() {
 	case $1 in
 	menu | idle)
+		PW_MATCH=0
 		[ "$PW_SCENARIO" != "$1" ] || return 0
 		PW_SCENARIO=$1 PW_SYSTEM= PW_CORE= PW_GAMEKEY=
 		pw_switch 0
 		;;
 	game)
 		# `game <system> <core> [<key>]`: the key (D18) is optional, older writers send 3 words
+		PW_MATCH=0
 		PW_SCENARIO=game PW_SYSTEM=${2:--} PW_CORE=${3:--} PW_GAMEKEY=
 		! pp_is_game_key "${4:-}" || PW_GAMEKEY=$4
 		# a game after a game without `end`: the first one ends here
@@ -1194,6 +1240,7 @@ pw_message_run() {
 		priority_schedule
 		;;
 	end)
+		PW_MATCH=0
 		PW_SCENARIO=menu PW_SYSTEM= PW_CORE= PW_GAMEKEY=
 		pw_switch 1
 		;;
@@ -1574,7 +1621,7 @@ cmd_run() {
 	pw_ceiling_init
 	PW_NCPU=$(pp_cpu_count)
 	PW_SCENARIO=boot PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_REC= PW_CTL= PW_BAT= PW_WARNED=0 PW_CRITN=0 PW_CRITOFF=0 PW_DOWN=0
-	PW_OC=off PW_OC_ON=0 PW_OC_SRC= PW_CMAX= PW_PERF=off PW_PERF_ON=0 PW_PERF_SRC=
+	PW_OC=off PW_OC_ON=0 PW_OC_SRC= PW_CMAX= PW_PERF=off PW_PERF_ON=0 PW_PERF_SRC= PW_MATCH=0
 	pw_defaults
 	pw_read "$PW_MANUAL_FILE"
 	PW_MANUAL=$PW_V

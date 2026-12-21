@@ -502,6 +502,22 @@ fn a_center_alone_stops_after_its_search() {
     assert!(c.log().contains("link FAIL search: no console joined"), "{}", c.log());
 }
 
+#[test]
+fn a_center_without_a_search_limit_waits_until_it_is_stopped() {
+    // the center of a USB cable (5.7): usb-gadget stops it when the cable interface goes
+    let port = free_port();
+    let mut c = Lume::center("nolimit", port, &["--search-ms", "0"]);
+    c.phase(Phase::Search);
+    // longer than the helper's own 3 s search, which the 0 replaces
+    assert_eq!(c.exited(4), None, "{}", c.log());
+    // a member that comes late still joins
+    let _m = Lume::member("nolimit", "ga36", port, &[]);
+    c.phase(Phase::Session);
+    c.signal(libc::SIGTERM);
+    assert_eq!(c.exited(5), Some(0));
+    assert!(!c.log().contains("search: no console joined"), "{}", c.log());
+}
+
 /// A console of a later version: its hello, then whatever the other one says.
 fn hello_v2(s: &mut TcpStream) {
     s.write_all(b"{\"v\":2,\"from\":0,\"type\":\"hello\",\"name\":\"Lume R36S\",\"model\":\"r36s\",\"build\":\"20270101-000000\",\"caps\":[1]}\n").unwrap();
