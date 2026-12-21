@@ -340,7 +340,7 @@
       {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["snes"],
        "retroarch": {"netplay_input_latency_frames_min": "1", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
     "genesis_plus_gx_lume": {"package": "libretro-genesis-plus-gx-lume", "file": "genesis_plus_gx_lume_libretro.so", "link": [
-      {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game", "arch"], "systems": ["mastersystem", "megadrive", "sg1000", "segacd"],
+      {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["mastersystem", "megadrive", "sg1000", "segacd"],
        "retroarch": {"netplay_input_latency_frames_min": "1", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
     "picodrive_lume": {"package": "libretro-picodrive-lume", "file": "picodrive_lume_libretro.so", "link": [
       {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game", "arch"], "systems": ["sega32x"],
