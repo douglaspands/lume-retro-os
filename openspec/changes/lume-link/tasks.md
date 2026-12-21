@@ -63,7 +63,7 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 12.6 | 12.4, 11.1 | — | AG | sonnet | 4 |
 | 12.7 | 12.5, 12.6, 9.1 | GA36, R36S, USUARIO | PR | — | 6 |
 
-Modelos aprovados pelo usuário em 2026-12-20; de novo em 2026-12-21 para as ondas 3 e 4 ("pode seguir com as ondas": opus em todos, sonnet na 3.3), com a 5.3 e a 5.4 novas (pedido do usuário: chamar o outro console do menu de dentro do jogo). 11.3 e 11.4 rodaram em opus (subagente da 11.x); o modelo da 11.7 espera a aprovação do usuário, junto com a decisão dos save states antigos. Os do grupo 12: 12.1 e 12.2 feitas a pedido do usuário em `opus`; a 12.6 (`sonnet`) espera a aprovação.
+Modelos aprovados pelo usuário em 2026-12-20; de novo em 2026-12-21 para as ondas 3 e 4 ("pode seguir com as ondas": opus em todos, sonnet na 3.3), com a 5.3 e a 5.4 novas (pedido do usuário: chamar o outro console do menu de dentro do jogo). 11.3 e 11.4 rodaram em opus (subagente da 11.x); o modelo da 11.7 espera a aprovação do usuário, junto com a decisão dos save states antigos. Os do grupo 12: 12.1 e 12.2 feitas a pedido do usuário em `opus`; a 12.6 em `sonnet`, aprovada pelo usuário em 2026-12-21 (com a 5.6 em `opus`, o convite da 5.2 em `opus` e a retirada dos cores alternativos em `sonnet`).
 
 **Acessórios (usuário, 2026-12-20):** há adaptador OTG, cabo USB-A para USB-C e hub USB com fonte.
 
