@@ -597,8 +597,9 @@ fn three_consoles_one_game_in_the_single_pak_start() {
     }
     c.send(Request::Serving { invite, port: 55435 });
     for l in [&m2, &m3] {
+        // every console gets the order the center decided, whatever it is
         let s = l.phase(Phase::Match);
-        assert_eq!(s.play.unwrap().start.unwrap().players, [1, 2, 3]);
+        assert_eq!(s.play.unwrap().start.unwrap().players, start.players);
     }
 }
 
