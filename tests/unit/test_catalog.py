@@ -162,7 +162,7 @@ def test_systems_match_design_table():
         assert not any("experimental" in k for k in s)
     for arch in ("x86_64", "armv7", "aarch64"):
         assert catalog.default_core(n64, arch) == "parallel_n64_lume"
-    assert CAT["cores"]["parallel_n64_lume"] == {
+    assert {k: v for k, v in CAT["cores"]["parallel_n64_lume"].items() if k != "link"} == {
         "package": "libretro-parallel-n64-lume", "file": "parallel_n64_lume_libretro.so"}
     assert CAT["cores"]["mupen64plus_next_lume"] == {
         "package": "libretro-mupen64plus-next-lume", "file": "mupen64plus_next_lume_libretro.so"}
@@ -454,14 +454,20 @@ def test_two_pad_systems_have_the_input_mode_on_their_cores():
                     m = modes[0]
                     same = ["core_version", "game"] + (["arch"] if e["core"] in SAME_ARCH else [])
                     assert (m["max"], m["how"], m["same"]) == (2, "input", same), (s["id"], e["core"])
-                elif s["id"] not in ("gba", "gb", "gbc"):
-                    # gba (gpsp, netpacket) is task 7.3; gb and gbc have the cable (8.1)
+                elif s["id"] not in ("gba", "gb", "gbc") and e.get("core") != "parallel_n64_lume":
+                    # gba (gpsp, netpacket) is task 7.3; gb and gbc have the cable (8.1); the
+                    # N64 has the input lockstep of parallel_n64_lume (12.6)
                     assert modes == [], (s["id"], e["core"])
     # the core of the Master System also runs the Game Gear, which has no second pad
     assert catalog.link_modes(CAT, "gamegear", "genesis_plus_gx_lume") == []
     # GBA: the link cable of the gpsp patch, over RetroArch's netpacket (lume-link 10.3, 5.5)
     [gba] = catalog.link_modes(CAT, "gba", "gpsp_lume")
     assert (gba["id"], gba["max"], gba["how"], gba["same"]) == ("cable", 4, "netpacket", ["core_version"])
+    # N64: the input lockstep inside parallel_n64_lume over the netpacket, same game, up to 4 (12.6)
+    [n64] = catalog.link_modes(CAT, "n64", "parallel_n64_lume")
+    assert (n64["id"], n64["max"], n64["how"], n64["same"]) == (
+        "pads", 4, "netpacket", ["core_version", "game"])
+    assert catalog.retroarch_lines(n64) == []
     # Doom: one player per console in the core, its multiplayer is Doom's own network game
     assert catalog.link_modes(CAT, "doom", "prboom_lto_lume") == []
 

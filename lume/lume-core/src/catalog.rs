@@ -539,6 +539,13 @@ mod tests {
         // default refused by RetroArch's netplay. GBA links by the gpsp cable (netpacket)
         assert!(cat.link_modes("gamegear", "genesis_plus_gx_lume").is_empty());
         assert_eq!(cat.link_modes("gba", "gpsp_lume").len(), 1);
+        // N64: the input lockstep of parallel_n64_lume over the netpacket, up to 4 consoles
+        let n64 = cat.link_modes("n64", "parallel_n64_lume");
+        assert_eq!(n64.len(), 1);
+        assert_eq!(n64[0].how, "netpacket");
+        assert_eq!(n64[0].same[..2], ["core_version".to_string(), "game".into()]);
+        assert_eq!(n64[0].offer(), crate::link::Mode { id: "pads".into(), max: 4 });
+        assert!(n64[0].retroarch_cfg().is_empty());
         assert!(cat.link_modes("snes", "snes9x").is_empty());
         assert!(cat.link_modes("arcade", "fbalpha2012").is_empty());
         assert!(cat.link_modes("arcade", "mame2003_plus").is_empty());
