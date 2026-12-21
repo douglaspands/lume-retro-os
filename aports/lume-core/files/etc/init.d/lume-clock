@@ -1,8 +1,9 @@
 #!/sbin/openrc-run
 # Clock that only moves forward (device-fixes D15): restores the time as the largest of the
 # one saved on the card, the build date and the RTC; see /usr/bin/lume-clock. Then serves the
-# launcher's manual time set requests in /run/lume/clock/ (launcher-adjustments 3.2), waiting
-# in inotifyd: no loop, no CPU while idle; see /usr/libexec/lume/clock-request. After the
+# launcher's manual time set requests (launcher-adjustments 3.2): one line on the FIFO
+# /run/lume/clock/cmd, answered in /run/lume/clock/state (docs/SERVICOS.md), read blocked in
+# the kernel: no loop, no CPU while idle; see /usr/libexec/lume/clock-request. After the
 # frontend, so nothing is added to the boot path.
 
 description="Restore the system time (saved on the card, build date, RTC) and serve the launcher's time set requests"
@@ -23,6 +24,6 @@ start_pre() {
 
 stop_post() {
 	# no folder: a request written now finds no service instead of waiting forever
-	rm -rf /run/lume/clock /run/lume/clock-work
+	rm -rf /run/lume/clock
 	return 0
 }

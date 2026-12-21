@@ -12,7 +12,7 @@
 # architecture (lume build, packages.build_noarch). No ELF file may be added to files/.
 pkgname=lume-core
 pkgver=1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Core scripts and settings of Lume Retro OS (logs, session, frontend service)"
 url="https://example.invalid"
 arch="noarch"
