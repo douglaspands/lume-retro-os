@@ -207,6 +207,38 @@ def test_the_lockstep_and_link_lines_also_start_at_the_mark(tmp_path, monkeypatc
     assert c.link_lines() == [f"{LOCK}session started as player 2", "[gpSP] link: new"]
 
 
+def test_the_path_of_a_match_follows_the_cores_link_mode():
+    # GB and GBC: the core's own cable, no netplay; N64: the core's lockstep over the netpacket;
+    # the rest: RetroArch's netplay (the GBA's netpacket included)
+    for arch in ("armv7", "aarch64"):
+        for system, kind in (("gb", "cable"), ("gbc", "cable"), ("n64", "lockstep"), ("gba", "netplay"),
+                             ("nes", "netplay"), ("snes", "netplay"), ("psx", "netplay")):
+            core, mode = link_match.link_mode(system, arch)
+            assert link_match.match_kind(core, mode) == kind, (system, arch)
+    assert link_match.match_kind(None, None) == "netplay"
+
+
+def test_the_cable_and_core_lines_of_a_match_start_at_the_mark(tmp_path, monkeypatch):
+    # the frontend log keeps the lines of the games before: a `connected` of an older match
+    # must not pass the check of this one
+    log = tmp_path / "frontend.log"
+    log.write_text("[Gambatte] link: connected to the server\n[Gambatte] link: 1.0 s: sent 4\n")
+    c = _local_console(monkeypatch, log)
+    c.mark_log()
+    assert c.cable_log() == [] and c.core_log() == []
+    with log.open("a") as f:
+        f.write("[Gambatte] link: listening on 10.55.237.17:56400\n"
+                "[Gambatte] link: connected to the client 10.55.237.18\n")
+    assert c.cable_log() == ["[Gambatte] link: connected to the client 10.55.237.18"]
+    assert len(c.core_log()) == 2
+
+
+def test_a_netplay_that_failed_to_start_is_trouble():
+    lines = ["[Netplay] Failed to initialize netplay", "[Netplay] Falha em inicializar a Netplay",
+             "[Netplay] Connected"]
+    assert link_match.trouble(lines) == lines[:2]
+
+
 def test_trouble_in_the_netplay_log():
     assert link_match.trouble(["[Netplay] Netplay savestate loading failed: Prepare for desync!",
                                "[Netplay] Netplay CRCs mismatch!", "[Netplay] Connected"]) == [

@@ -103,6 +103,18 @@ ALONE_MAX = 1.10
 OPEN_TIMEOUT = 60.0
 # seconds between two speed samples: the metrics take one every 5 s
 SAMPLE_EVERY = 5
+# the metrics of lume-logd: the batch in RAM (header and the rows not yet on the card) and the
+# card's file of the boot. logd moves the batch to the card on every state change of the
+# frontend, every 60 s and at every sample while RetroArch does not answer, so the last row is
+# in either place
+METRICS_RAM = "/run/lume/logs"
+METRICS_CARD = "/storage/logs/metrics"
+# a game alone is read from the first metrics row whose 5 s window began this long after the
+# cut (the catch-up of the netplay ends with the connection), and waited for this long
+ALONE_AFTER = 2 * SAMPLE_EVERY
+ALONE_WAIT = 45
+# the time events.log gets to show the profile event, once the power state says the match is on
+EVENTS_GRACE = 5
 
 
 def _system(system: str) -> dict:
@@ -178,7 +190,16 @@ def swap_core_cmds(default: str, use: str) -> list[str]:
 
 def trouble(lines: list[str]) -> list[str]:
     """The netplay log lines that tell a core without netplay or a match out of step."""
-    return [s for s in lines if re.search(r"desync|mismatch|does not support|unsupported", s, re.I)]
+    return [s for s in lines if re.search(
+        r"desync|mismatch|does not support|unsupported|failed to init|falha em inicializar", s, re.I)]
+
+
+def match_kind(core: str | None, mode: dict | None) -> str:
+    """How a match of this core links: `cable` (the core's own cable by its options: GB, GBC),
+    `lockstep` (the core's input lockstep over the netpacket: N64) or `netplay` (RetroArch's)."""
+    if by_core_options(mode):
+        return "cable"
+    return "lockstep" if by_lockstep(core) else "netplay"
 
 
 def by_lockstep(core: str | None) -> bool:
@@ -298,6 +319,71 @@ def alone_ok(fps: float | None, nominal: float | None) -> bool:
     return fps is not None and bool(nominal) and fps <= nominal * ALONE_MAX
 
 
+@dataclass(frozen=True)
+class Sample:
+    """One row of the metrics: the console's uptime, fps and nominal fps, and the frontend state."""
+    uptime: float
+    fps: float | None
+    nominal: float | None
+    frontend: str
+
+
+def metrics_cmd() -> str:
+    """Shell command: the console's uptime, the metrics header, and the last rows of both places
+    the metrics are in (the card's file of the boot, the batch not yet on the card)."""
+    return (f"cut -d. -f1 /proc/uptime ; head -n 1 {METRICS_RAM}/metrics.header 2>/dev/null ; "
+            f"f=$(ls -t {METRICS_CARD}/boot-*.csv 2>/dev/null | head -n 1) ; "
+            f"[ -z \"$f\" ] || tail -n 8 \"$f\" ; tail -n 8 {METRICS_RAM}/metrics.pending 2>/dev/null ; true")
+
+
+def metric_samples(text: str) -> tuple[float | None, list[Sample]]:
+    """The console's uptime and the samples of `metrics_cmd`'s output, oldest first. The header is
+    the line that starts with `time,`; a row cut in the middle, a repeated row and a row from the
+    future (the file of an older boot) are left out. logd moves the batch to the card in one
+    step, so a row is in the card's file or in the batch, never in neither and never both."""
+    lines = text.splitlines()
+    try:
+        now = float(lines[0])
+    except (IndexError, ValueError):
+        return None, []
+    header = next((s for s in lines[1:] if s.startswith("time,")), None)
+    if header is None:
+        return now, []
+    names, seen, out = header.split(","), set(), []
+    for line in lines[1:]:
+        cells = line.split(",")
+        if line == header or len(cells) != len(names) or line in seen:
+            continue
+        seen.add(line)
+        row = dict(zip(names, cells))
+        try:
+            up = float(row["uptime_s"])
+        except (KeyError, ValueError):
+            continue
+        if up > now + 2:
+            continue
+        fps, nominal = speed_row(header, line)
+        out.append(Sample(up, fps, nominal, row.get("frontend", "")))
+    return now, sorted(out, key=lambda s: s.uptime)
+
+
+def alone_sample(samples: list[Sample], after: float) -> tuple[float | None, float | None, str]:
+    """The reading of a game alone: the newest sample with an fps among those at or after
+    `after` (uptime), its nominal (the last one seen when the row has none), and, without one,
+    why: no row yet, or rows without an fps (RetroArch not in the game state at that sample)."""
+    late = [s for s in samples if s.uptime >= after]
+    with_fps = [s for s in late if s.fps is not None]
+    if with_fps:
+        last = with_fps[-1]
+        nominal = last.nominal or next((s.nominal for s in reversed(samples) if s.nominal), None)
+        return last.fps, nominal, ""
+    if not late:
+        newest = f"the newest is at {samples[-1].uptime:.0f} s" if samples else "no row at all"
+        return None, None, f"no metrics row at or after {after:.0f} s of uptime ({newest})"
+    states = ", ".join(sorted({s.frontend or "?" for s in late}))
+    return None, None, f"{len(late)} rows after the cut, none with an fps (frontend: {states})"
+
+
 def power_line(on: bool) -> str:
     """The line lume-run sends the power service when a match begins or ends (lume_core::power)."""
     return "match on" if on else "match off"
@@ -322,21 +408,57 @@ def performance_source(lines: list[str]) -> str | None:
     return found
 
 
-def match_power_ok(state: str, events: list[str]) -> tuple[bool, str]:
-    """The performance mode of a match is in effect: power.state of a game with `match on`, and
-    the last profile event of the game with the mode on (the match's, or the person's own `on`
-    for the game, its system or all, which the match keeps). The reason, either way."""
+def power_pid(state: str) -> str | None:
+    """The `pid` line of the power state (the service's process; only in the contract's file)."""
+    for s in state.splitlines():
+        if s.startswith("pid ") and s[4:].strip().isdigit():
+            return s[4:].strip()
+    return None
+
+
+def power_state_ok(state: str, alive: bool | None = None) -> tuple[bool, str]:
+    """The service's own state says the performance mode of a match is in effect. The state is
+    written before the profile event, at once, and is the first witness: `match on` in a game,
+    with the profiles on and no manual mode (`pw_match` applies nothing in those cases).
+    `alive` is whether the `pid` of the state is a living process (None: not asked). The state
+    is the contract's file (`version 1`, `pid`) or the plain file of an image from before."""
     lines = state.splitlines()
+    if not lines:
+        return False, "no power state (no power service?)"
+    if "version 1" not in lines and any(s.startswith("version ") for s in lines):
+        return False, "power state of a version this test does not read"
+    if alive is False:
+        return False, "the power service of the state is not running (its pid is gone)"
     if "match on" not in lines:
-        return False, "power.state has no `match on` (the service did not take it)"
+        return False, "the power state has no `match on` (the service did not take it)"
     if "scenario game" not in lines:
-        return False, "power.state is not in a game"
+        return False, "the power state is not in a game"
+    if any(s.startswith("manual ") for s in lines):
+        return False, "the power service is in a manual mode: a match changes nothing"
+    off = [s for s in lines if s.startswith("enabled ") and s.split()[-1] == "0"]
+    if off:
+        return False, "the power profiles are off: a match changes nothing"
+    return True, "power state: match on in a game"
+
+
+def events_witness(events: list[str]) -> str:
+    """The second witness, events.log: the last power profile event of the game. It reaches the
+    card with the logs' flush, so having none yet is not a failure."""
     src = performance_source(events)
     if src is None:
-        return False, "no power profile event of the game"
+        return "events.log: no profile event yet (it comes with the logs' flush)"
     if not src.endswith(" on"):
-        return False, f"performance {src} (manual mode or profiles off?)"
-    return True, f"performance {src}"
+        return f"events.log: performance {src} (older than the match, or not flushed yet)"
+    return f"events.log: performance {src}"
+
+
+def match_power_ok(state: str, events: list[str], alive: bool | None = None) -> tuple[bool, str]:
+    """The performance mode of a match is in effect, and the reason either way. The power state
+    decides (`power_state_ok`); events.log, the last profile event of the game with the mode on
+    (the match's, or the person's own `on` for the game, its system or all, which the match
+    keeps), is only told next to it: it does not depend on the flush to the card."""
+    ok, why = power_state_ok(state, alive)
+    return ok, f"{why}; {events_witness(events)}" if ok else why
 
 
 @dataclass
@@ -443,7 +565,8 @@ class Console:
         return covered
 
     def core_log(self) -> list[str]:
-        return self.sh("tail -n 2000 /var/log/frontend.log | grep 'link:' | tail -n 8 || true").splitlines()
+        """The last core `link:` lines of this match (not of a game before it)."""
+        return self.log_since_mark("grep 'link:' | tail -n 8")
 
     def _ssh(self, cmd: str) -> list[str]:
         from lume_tool.dev import ssh_argv
@@ -476,9 +599,9 @@ class Console:
         return bool(self.sh(f"netstat -tn 2>/dev/null | grep ':{port} ' | grep ESTABLISHED || true").strip())
 
     def cable_log(self) -> list[str]:
-        """The connection lines of the core's cable (`[Gambatte] link: connected ...`)."""
-        return self.sh("tail -n 4000 /var/log/frontend.log | grep 'link: connected\\|link: disconnected' "
-                       "| tail -n 4 || true").splitlines()
+        """The connection lines of the core's cable (`[Gambatte] link: connected ...`) of this
+        match: the log keeps the lines of the games before it."""
+        return self.log_since_mark("grep 'link: connected\\|link: disconnected' | tail -n 4")
 
     def mark_log(self) -> None:
         """Where the frontend log is now, so the lines of an older game are not read."""
@@ -499,10 +622,33 @@ class Console:
         """Every netplay line of this match: a desync of the system before is not this one's."""
         return self.log_since_mark("grep '\\[Netplay\\]'")
 
+    def uptime(self) -> float:
+        """The console's uptime in seconds, the clock of the metrics' `uptime_s`."""
+        return float(self.sh("cut -d. -f1 /proc/uptime").strip())
+
+    def metrics(self) -> tuple[float | None, list[Sample]]:
+        """The console's uptime and the newest metrics samples, from the card's file and from the
+        batch in RAM: logd moves the batch to the card on a state change of the frontend, every
+        60 s and at every sample while RetroArch does not answer, and the batch file is away
+        then, so a reading of the batch alone finds nothing right after a move."""
+        return metric_samples(self.sh(metrics_cmd()))
+
     def speed_values(self) -> tuple[float | None, float | None]:
-        """The last `fps` and `fps_nominal` of the metrics (the file is away while it goes to the card)."""
-        lines = self.sh("head -n 1 /run/lume/logs/metrics.header; tail -n 1 /run/lume/logs/metrics.pending 2>/dev/null || true").splitlines()
-        return speed_row(lines[0], lines[1]) if len(lines) > 1 else (None, None)
+        """The `fps` and `fps_nominal` of the newest metrics sample (None: no sample, or one
+        without an fps: no game state at that sample, the first sample of a game)."""
+        _, samples = self.metrics()
+        return (samples[-1].fps, samples[-1].nominal) if samples else (None, None)
+
+    def alone_speed(self, after: float, wait_for: float = ALONE_WAIT) -> tuple[float | None, float | None, str]:
+        """The speed of the game alone: the newest sample with an fps whose window began at or
+        after `after` (uptime), waited for up to `wait_for` s; the reason when there is none."""
+        end = time.monotonic() + wait_for
+        while True:
+            _, samples = self.metrics()
+            fps, nominal, why = alone_sample(samples, after)
+            if fps is not None or time.monotonic() >= end:
+                return fps, nominal, why
+            time.sleep(SAMPLE_EVERY / 2)
 
     def speed(self) -> str:
         fps, nominal = self.speed_values()
@@ -537,8 +683,27 @@ class Console:
         except DevError:
             return False
 
-    def match_power_ok(self) -> tuple[bool, str]:
-        return match_power_ok(self.power_state(), self.events())
+    def power_alive(self, state: str) -> bool | None:
+        """Whether the `pid` of the power state is a living process (None: the state has none)."""
+        pid = power_pid(state)
+        if pid is None:
+            return None
+        return bool(self.sh(f"[ -d /proc/{pid} ] && echo yes || true").strip())
+
+    def match_power_ok(self, grace: float = 0.0) -> tuple[bool, str]:
+        """The performance mode of a match is in effect: the power state decides, at once; with
+        `grace` seconds, events.log gets that long to show its profile event (not waited for
+        when the state says no)."""
+        state = self.power_state()
+        alive = self.power_alive(state)
+        events = self.events()
+        ok, why = match_power_ok(state, events, alive)
+        end = time.monotonic() + grace
+        while ok and performance_source(events) is None and time.monotonic() < end:
+            time.sleep(1)
+            events = self.events()
+            ok, why = match_power_ok(state, events, alive)
+        return ok, why
 
     def link_lines(self) -> list[str]:
         """Every core `link:` line of the frontend log since mark_log (round trips, waits)."""
@@ -673,8 +838,8 @@ def run_match(args: argparse.Namespace) -> Outcome:
             if not check(f"{c.name}: on the launcher home", not reason, reason, kind="run"):
                 return result
     core, mode = link_mode(args.system, center.arch(), args.use_core)
-    cable = by_core_options(mode)
-    lockstep = by_lockstep(core)
+    kind = match_kind(core, mode)
+    cable, lockstep = kind == "cable", kind == "lockstep"
     port = match_port(mode)
     proxy = subprocess.Popen(proxy_argv(center.host, port), stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True)
@@ -740,13 +905,17 @@ def run_match(args: argparse.Namespace) -> Outcome:
                 if c.match_power(True):
                     powered.append(c)
             for c in both:
-                # the service switches at once; the event reaches the card's events.log later (on
-                # the R36S over 5 s after power.state already had `match on`, 2026-12-21)
+                # the service switches at once and writes its state before the profile event; the
+                # event reaches the card's events.log later (on the R36S over 5 s after the state
+                # already had `match on`, 2026-12-21): the state decides, the log is the second
+                # witness and gets a short time only
                 end = time.monotonic() + 20
                 ok, why = c.match_power_ok()
-                while not ok and time.monotonic() < end:
+                while not ok and c in powered and time.monotonic() < end:
                     time.sleep(1)
                     ok, why = c.match_power_ok()
+                if ok:
+                    ok, why = c.match_power_ok(EVENTS_GRACE)
                 result.match_on[c.name] = ok
                 check(f"{c.name}: the performance mode of a match (match on)", ok,
                       why if c in powered else "the power service took no message", kind="match_on")
@@ -817,6 +986,8 @@ def run_match(args: argparse.Namespace) -> Outcome:
         if args.cut:
             if by_proxy:  # the proxy cuts each connection now and tells its traffic
                 cut_now(proxy)
+                # the console's clock at the cut, to read only the samples after it
+                cut_at = {c.name: c.uptime() for c in both}
             else:
                 proxy.terminate()
             check("both see the cut", wait(lambda: not any(c.linked(port) for c in both), CUT_SEEN),
@@ -824,13 +995,16 @@ def run_match(args: argparse.Namespace) -> Outcome:
             time.sleep(5)
             check("each game goes on alone", all(c.running() for c in both), kind="cut")
             if by_proxy:
-                # a full metrics window after the cut: each game alone at its own speed, not
-                # unthrottled (RetroArch's netplay catch-up left on, 2026-12-21)
-                time.sleep(2 * SAMPLE_EVERY)
+                # each game alone at its own speed, not unthrottled (RetroArch's netplay catch-up
+                # left on, 2026-12-21): the first metrics sample whose window began after the
+                # cut. It is waited for, and read from the card's file as well as the batch in
+                # RAM: the centre's reading came out empty on 2026-12-21, with the batch gone
+                # to the card at the moment of the read
                 for c in both:
-                    fps, nominal = c.speed_values()
+                    fps, nominal, why = c.alone_speed(cut_at[c.name] + ALONE_AFTER)
                     check(f"{c.name}: alone at its speed (at most {ALONE_MAX:.0%} of the nominal)",
-                          alone_ok(fps, nominal), f"{fps} of {nominal} fps", kind="cut")
+                          alone_ok(fps, nominal), f"{fps} of {nominal} fps" + (f" ({why})" if why else ""),
+                          kind="cut")
     except KeyboardInterrupt:
         print()
     finally:
