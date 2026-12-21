@@ -1,7 +1,7 @@
 #!/bin/sh
 # Card maintenance requests (device-fixes D4, lume-integration 3.4; interface in docs/SERVICOS.md,
-# section 9): the handler of lume-card, "card-event request <verb>" for each line the launcher
-# (or lume-ctl) writes to the FIFO /run/lume/card/cmd. The verb:
+# section 9): the handler of lume-card, "card-event request <verb>" for each line a client (the
+# launcher, or a person on the console) writes to the FIFO /run/lume/card/cmd. The verb:
 #   trim             fstrim -v /storage in the background; the state key trim says running, then
 #                    ok <bytes> or fail <reason>; ROMS/system/card/last-trim gets the boot number.
 #                    A request while one runs is dropped, with an event.

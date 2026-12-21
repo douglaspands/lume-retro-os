@@ -25,6 +25,7 @@ CORE = {
     "usr/libexec/lume/logd", "usr/libexec/lume/logs.sh", "usr/libexec/lume/rc-tee",
     "usr/libexec/lume/session",
     "usr/libexec/lume/reqdir.sh",                     # lume-integration 0.3
+    "usr/libexec/lume/state.sh",                      # lume-integration 3.4
 }
 
 
@@ -142,6 +143,8 @@ ADDED_AFTER_MOVE = {
     "etc/init.d/lume-btd",
     # lume-integration 0.3: the server side of the request folders of btd and netd (lume-core)
     "usr/libexec/lume/reqdir.sh",
+    # lume-integration 3.4: the shell side of a state with several writers (lume-core)
+    "usr/libexec/lume/state.sh",
     # launcher-adjustments 6.4: the guide of the card's network folder (lume-net)
     "usr/share/lume/LEIA-ME-rede.txt",
     # launcher-adjustments 14.2: the Lume Brands image theme (lume-launcher-data)
