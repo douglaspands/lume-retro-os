@@ -51,7 +51,8 @@
 # changes), POLL_IDLE (seconds between two looks with nothing changing), USB_LIBDIR (lib.sh and
 # logs.sh), LOGS_RAM, NET_CLASS (default /sys/class/net), POWER_CLASS (default /sys/class/power_supply), IP, UDHCPD, DROPBEAR, RC_SERVICE,
 # LUME_SETTINGS (lib.sh), PKILL, REPLUG (seconds the PC sees the cable out when the USB option changes),
-# LUME_LINK (the lume-link program).
+# LUME_LINK (the lume-link program); for the automatic link of the direct cable (lume-link 5.5)
+# LINK_AUTO, PROBE_EVERY, PROBE_WAIT, PROBE_POLL and USB_DEVICES.
 BOARD_FILE=${BOARD_FILE:-/etc/lume/board}
 CONFIGFS=${CONFIGFS:-/sys/kernel/config}
 UDC_CLASS=${UDC_CLASS:-/sys/class/udc}
@@ -427,17 +428,29 @@ CONSOLE_HOST_WAIT=${CONSOLE_HOST_WAIT:-20}
 REGULATOR_CLASS=${REGULATOR_CLASS:-/sys/class/regulator}
 VBUS_REGULATOR=${VBUS_REGULATOR:-otg_switch}
 MODPROBE=${MODPROBE:-modprobe}
-CH="" CH_END=0 CH_IF="" CH_STATUS="off" CH_VBUS=""
+CH="" CH_END=0 CH_IF="" CH_STATUS="off" CH_VBUS="" CH_WAIT_S=$CONSOLE_HOST_WAIT CH_MODPROBED=0
+# CH_PROBE=1: this console-host is a probe of the automatic link (below), which owns it;
+# CH_QUIET=1: its steps are neither said nor logged (a probe that found nobody is not news);
+# CH_EXT=1: a USB device answered the probe, so it waits the whole CONSOLE_HOST_WAIT
+CH_PROBE=0 CH_QUIET=0 CH_EXT=0
+
+ch_say() {
+	[ "$CH_QUIET" = 1 ] || say "$1"
+}
+
+ch_event() {  # OK|FAIL message
+	[ "$CH_QUIET" = 1 ] || event usb "$1" "$2"
+}
 
 ch_status() {
 	CH_STATUS=$1
-	mkdir -p "$USB_RUN"
+	[ -d "$USB_RUN" ] || mkdir -p "$USB_RUN"
 	echo "$1" > "$USB_RUN/console-host"
 }
 
 ch_refuse() {  # why
-	say "console-host: refused: $1"
-	event usb FAIL "console-host: refused: $1"
+	ch_say "console-host: refused: $1"
+	ch_event FAIL "console-host: refused: $1"
 	ch_status "refused $1"
 }
 
@@ -468,11 +481,23 @@ ch_vbus_wait() {  # enabled|disabled
 	return 1
 }
 
-ch_on() {
+ch_on() {  # [seconds to wait for a console, CONSOLE_HOST_WAIT]
 	if [ -n "$CH" ]; then
+		# asked by hand while a probe holds it: the hand's from now on, with its logs and its
+		# whole wait
+		if [ "$CH_PROBE" = 1 ]; then
+			CH_PROBE=0 CH_QUIET=0
+			if [ "$CH" = wait ]; then
+				CH_WAIT_S=$CONSOLE_HOST_WAIT
+				uptime_cs
+				to_cs "$CH_WAIT_S"
+				CH_END=$((USB_UP + USB_CS))
+			fi
+		fi
 		ch_status "$CH_STATUS"
 		return 0
 	fi
+	CH_WAIT_S=${1:-$CONSOLE_HOST_WAIT} CH_EXT=0
 	USB_ROLE_WAIT=0
 	if ! role_find; then
 		ch_refuse "no USB role switch: this console cannot be the host of a USB-C cable"
@@ -491,34 +516,38 @@ ch_on() {
 		ch_refuse "an OTG adapter is on the port: the port is already host"
 		return 0
 	fi
-	say "console-host: on: the port is free (UDC not attached), switching to the host role"
+	ch_say "console-host: on: the port is free (UDC not attached), switching to the host role"
 	[ "$NET_UP" = 1 ] && net_down "$USB_IF"
 	if ! echo host > "$USB_ROLE_FILE" 2>/dev/null; then
 		ch_refuse "cannot write the role switch $USB_ROLE_FILE"
 		return 0
 	fi
 	ROLE_LAST=host CH=wait
-	say "console-host: port role host"
+	ch_say "console-host: port role host"
 	ch_vbus_wait enabled
 	case $? in
-	0) say "console-host: VBUS on ($VBUS_REGULATOR enabled)" ;;
-	2) say "console-host: no regulator $VBUS_REGULATOR, VBUS not checked" ;;
+	0) ch_say "console-host: VBUS on ($VBUS_REGULATOR enabled)" ;;
+	2) ch_say "console-host: no regulator $VBUS_REGULATOR, VBUS not checked" ;;
 	*)
 		say "console-host: ERROR: $VBUS_REGULATOR is still ${CH_VBUS:-unknown} in the host role"
 		ch_off "VBUS did not come on"
 		return 0
 		;;
 	esac
-	if $MODPROBE cdc_ncm 2>/dev/null; then
-		say "console-host: cdc_ncm loaded"
-	else
-		say "console-host: modprobe cdc_ncm failed (built in, or udev loads it)"
+	# once per service run: the module stays (a probe every 5 s starts no process for it)
+	if [ "$CH_MODPROBED" = 0 ]; then
+		CH_MODPROBED=1
+		if $MODPROBE cdc_ncm 2>/dev/null; then
+			ch_say "console-host: cdc_ncm loaded"
+		else
+			ch_say "console-host: modprobe cdc_ncm failed (built in, or udev loads it)"
+		fi
 	fi
 	uptime_cs
-	to_cs "$CONSOLE_HOST_WAIT"
+	to_cs "$CH_WAIT_S"
 	CH_END=$((USB_UP + USB_CS))
 	ch_status waiting
-	event usb OK "console-host: on, waiting $CONSOLE_HOST_WAIT s for another console"
+	ch_event OK "console-host: on, waiting $CH_WAIT_S s for another console"
 	ch_tick
 }
 
@@ -531,20 +560,22 @@ ch_off() {  # why
 	host_remove_all
 	USB_ROLE_WAIT=0
 	if role_find && echo device > "$USB_ROLE_FILE" 2>/dev/null; then
-		say "console-host: port role device"
+		ch_say "console-host: port role device"
 	else
 		say "console-host: ERROR: cannot set the role switch back to device"
 	fi
 	ROLE_LAST=device
 	ch_vbus_wait disabled
 	case $? in
-	0) say "console-host: VBUS off ($VBUS_REGULATOR disabled)" ;;
+	0) ch_say "console-host: VBUS off ($VBUS_REGULATOR disabled)" ;;
 	2) ;;
 	*) say "console-host: ERROR: $VBUS_REGULATOR is still ${CH_VBUS:-unknown} in the device role" ;;
 	esac
 	ch_status "off $1"
-	event usb OK "console-host: off ($1), the port is a device again"
+	ch_event OK "console-host: off ($1), the port is a device again"
 	USB_ST_PREV="" USB_FAST=3
+	probe_after_off
+	CH_PROBE=0 CH_QUIET=0 CH_EXT=0
 }
 
 # Each round while console-host is on: waiting, a Lume console found (host_add made it the
@@ -559,12 +590,25 @@ ch_tick() {
 			CH=on CH_IF=${f##*/host.}
 			read -r a b 2>/dev/null <"$f"
 			ch_status "on $CH_IF $a $b"
+			# a probe that found a console is news: everything from here is said and logged
+			if [ "$CH_PROBE" = 1 ]; then
+				CH_QUIET=0 CH_FOUND=1
+				say "auto link: another console on $CH_IF, linked"
+			fi
 			event usb OK "console-host: another console on $CH_IF (this console $a, the other $b)"
 			return 0
 		done
 		uptime_cs
+		# a probe that a USB device answered: it gets the whole wait to show its network (the
+		# other console enumerates in well under a second, its network takes longer)
+		if [ "$CH_PROBE" = 1 ] && [ "$CH_EXT" = 0 ] && usb_peer_seen; then
+			CH_EXT=1
+			to_cs "$CONSOLE_HOST_WAIT"
+			CH_END=$((USB_UP + USB_CS)) CH_WAIT_S=$CONSOLE_HOST_WAIT
+			say "auto link: a USB device answered the probe, waiting up to $CONSOLE_HOST_WAIT s for a Lume console"
+		fi
 		if [ "$USB_UP" -ge "$CH_END" ]; then
-			ch_off "no Lume console within $CONSOLE_HOST_WAIT s"
+			ch_off "no Lume console within $CH_WAIT_S s"
 			return 0
 		fi
 		USB_FAST=1
@@ -572,6 +616,103 @@ ch_tick() {
 	fi
 	[ -e "$NET_CLASS/$CH_IF" ] || host_remove "$CH_IF"
 	[ -e "$USB_RUN/host.$CH_IF" ] || ch_off "the other console left"
+	return 0
+}
+
+# --- the automatic link of the direct cable (lume-link 5.5) --------------------------------
+# Neither console sees the other on a C-C cable (no VBUS sensing on the R36S, no CC controller),
+# and the GA36 cannot give VBUS; once it sees VBUS it is a device by itself, as with a PC (its
+# network comes up and its lume-link looks for the centre). So the R36S probes: only while a
+# game that links by itself is open (lume-run's flag LINK_AUTO holds the game's pid, written
+# from the catalog: a core with a netpacket mode, the GBA today) and the port is free (UDC "not
+# attached": never VBUS with a PC on the cable, nor with an OTG adapter), console-host goes on
+# for PROBE_WAIT seconds every PROBE_EVERY seconds and stays on only when a Lume console shows
+# up. A USB device that answers gets the whole CONSOLE_HOST_WAIT to show its network; when it is
+# not a Lume console, no more probes until the game closes. The probe stops when the game closes
+# (a link it found goes off too) or a PC comes. One line per change of state, never per probe.
+# Cost: no process while the flag is absent (one failed open per round); while probing, VBUS
+# on ~1.5 s of every ~5-7 s and a few rounds of builtins (docs/LUME-LINK.md, "Ligação
+# automática").
+LINK_AUTO=${LINK_AUTO:-/run/user/1000/lume/link-auto}
+PROBE_EVERY=${PROBE_EVERY:-5}
+PROBE_WAIT=${PROBE_WAIT:-1.5}
+PROBE_POLL=${PROBE_POLL:-0.25}
+USB_DEVICES=${USB_DEVICES:-/sys/bus/usb/devices}
+# PROBE: "" (not probing), "on", "blocked" (a device that is not a Lume console is on the cable)
+PROBE="" PROBE_NEXT=0 CH_FOUND=0
+
+# a USB device enumerated on a port of this host (1-1, 2-1.3; not the root hubs, not interfaces)
+usb_peer_seen() {
+	local d
+	for d in "$USB_DEVICES"/*-*; do
+		case ${d##*/} in *:*) continue ;; esac
+		[ -e "$d" ] && return 0
+	done
+	return 1
+}
+
+probe_watch() {
+	local pid="" why=""
+	# the GA36 has no role switch: never
+	[ -n "$USB_ROLE_FILE" ] || return 0
+	# console-host asked by hand is not the probe's
+	[ -n "$CH" ] && [ "$CH_PROBE" = 0 ] && return 0
+	if ! read -r pid 2>/dev/null <"$LINK_AUTO" || [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+		why="the game closed"
+	elif [ -z "$CH" ] && [ "$USB_HAS_ST" = 1 ] && [ "$USB_ST" != "not attached" ]; then
+		why="a PC is on the cable (UDC $USB_ST)"
+	elif [ -z "$CH" ] && id_low; then
+		why="an OTG adapter is on the port"
+	fi
+	if [ -n "$why" ]; then
+		probe_stop "$why"
+		return 0
+	fi
+	if [ -z "$PROBE" ]; then
+		PROBE=on PROBE_NEXT=0
+		say "auto link: a game that links by itself is open and the port is free: probing the cable for another console every $PROBE_EVERY s"
+		event usb OK "auto link: probing for another console every $PROBE_EVERY s"
+	fi
+	[ "$PROBE" = on ] || return 0
+	[ -z "$CH" ] || return 0
+	uptime_cs
+	[ "$USB_UP" -ge "$PROBE_NEXT" ] || return 0
+	CH_PROBE=1 CH_QUIET=1 CH_FOUND=0
+	ch_on "$PROBE_WAIT"
+	# refused (the port changed under it): quietly, the next one later
+	if [ -z "$CH" ]; then
+		CH_PROBE=0 CH_QUIET=0
+		uptime_cs
+		to_cs "$PROBE_EVERY"
+		PROBE_NEXT=$((USB_UP + USB_CS))
+	fi
+	return 0
+}
+
+probe_stop() {  # why
+	[ -n "$PROBE" ] || return 0
+	PROBE=""
+	[ -n "$CH" ] && [ "$CH_PROBE" = 1 ] && ch_off "$1"
+	say "auto link: stopped probing ($1)"
+	event usb OK "auto link: stopped probing ($1)"
+	return 0
+}
+
+# ch_off of a console-host the probe owned: the next probe in PROBE_EVERY seconds
+probe_after_off() {
+	[ "$CH_PROBE" = 1 ] || return 0
+	uptime_cs
+	to_cs "$PROBE_EVERY"
+	PROBE_NEXT=$((USB_UP + USB_CS))
+	[ "$PROBE" = on ] || return 0
+	if [ "$CH_FOUND" = 1 ]; then
+		say "auto link: the link ended, probing again every $PROBE_EVERY s"
+		event usb OK "auto link: the link ended, probing again"
+	elif [ "$CH_EXT" = 1 ]; then
+		PROBE=blocked
+		say "auto link: the device on the cable is not a Lume console: no more probes while this game is open"
+		event usb OK "auto link: a USB device that is not a Lume console is on the cable, no more probes for this game"
+	fi
 	return 0
 }
 
@@ -1051,6 +1192,7 @@ usb_tick() {
 	usb_ssh_watch
 	udc_read_state
 	if [ -n "$CH" ]; then ch_tick; else role_watch; fi
+	probe_watch
 	[ "$USB_ST" = configured ] || gadget_watch
 	if [ "$USB_HAS_ST" = 1 ] && [ "$USB_ST" = "$USB_ST_PREV" ]; then
 		if [ "$USB_ST" != configured ]; then
@@ -1079,7 +1221,7 @@ usb_quit() {
 }
 
 cmd_run() {
-	local fast_cs idle_cs
+	local fast_cs idle_cs probe_cs
 	cmd_start || exit 1
 	trap 'usb_quit' TERM INT
 	USB_IF=$(ncm_ifname)
@@ -1091,11 +1233,17 @@ cmd_run() {
 	fast_cs=$USB_CS
 	to_cs "$POLL_IDLE"
 	idle_cs=$USB_CS
+	to_cs "$PROBE_POLL"
+	probe_cs=$USB_CS
 	uptime_cs
 	USB_T0=$USB_UP
 	while :; do
 		usb_tick
-		if [ "$USB_FAST" -gt 0 ]; then
+		if [ "$CH" = wait ] && [ "$CH_PROBE" = 1 ]; then
+			# a probe of the automatic link: short rounds, so VBUS is on no longer than asked
+			usb_wait "$PROBE_POLL"
+			[ -n "$USB_MSG" ] || USB_ASKED=$((USB_ASKED + probe_cs))
+		elif [ "$USB_FAST" -gt 0 ]; then
 			USB_FAST=$((USB_FAST - 1))
 			usb_wait "$POLL"
 			[ -n "$USB_MSG" ] || USB_ASKED=$((USB_ASKED + fast_cs))
