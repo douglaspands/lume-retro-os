@@ -255,6 +255,58 @@ uv run python tests/device/link_match.py --game <texto do nome do arquivo> --cut
 
 Com `--keep-open --record <pasta>`, ele deixa a partida para uma pessoa e guarda os botões dos dois consoles e os saves de antes e depois.
 
+### Suíte de partidas sem ninguém nos consoles (tarefa 9.7)
+
+`tests/device/link_suite.py` roda uma partida do `link_match.py` para cada sistema com modo de ligação no catálogo (`link` no `systems.json`), com os dois consoles nos cabos do PC e ninguém nos controles. Antes de cada sistema, os dois vão para a tela inicial do launcher (um jogo aberto é fechado; uma pasta `/run/lume-link-test` de uma partida antiga que não devolveu as coisas faz o sistema falhar sem mexer em nada). Saves e configurações voltam ao fim de cada partida, aconteça o que acontecer.
+
+**Configuração da suíte.** Um TOML **fora do git** (em `cache/` ou `var/`), porque diz os jogos; as gravações de botões ficam na mesma pasta. Nada dele entra no repositório nem nos registros.
+
+```toml
+center = "r36s"          # quem hospeda (padrão r36s)
+hold = 60                # segundos de partida, depois dos botões gravados
+min_speed = 0.98         # fração dos fps nominais que os dois mantêm
+cut = true               # o proxy corta a partida no fim; os dois jogos seguem sozinhos
+replay_delay = 3         # segundos entre o jogo abrir e os botões gravados
+skip = []                # tipos de conferência que não contam (ver abaixo)
+
+[systems.<sistema>]      # as mesmas chaves, só para este sistema; e use_core
+[systems.<sistema>.r36s]
+game = "<texto do nome do arquivo>"
+replay = "<sistema>-r36s.evrec"   # opcional, relativo à pasta da configuração
+[systems.<sistema>.ga36]
+game = "<texto do nome do arquivo>"
+```
+
+O jogo é achado pela posição na grade do launcher, como no `link_match.py` (o texto tem de achar um jogo só). Um sistema cujo core padrão não liga (os tabuleiros de arcade) usa sozinho o core do sistema que tem o modo (`fbneo`); `use_core` troca.
+
+**Comandos:**
+
+```
+uv run python tests/device/link_suite.py list --config <suite.toml>
+uv run python tests/device/link_suite.py run --config <suite.toml> [--only <sistema>]... [--report <arquivo>]
+uv run python tests/device/link_suite.py record --config <suite.toml> --system <sistema> --console r36s|ga36
+```
+
+- `list`: os sistemas com modo de ligação e se a configuração tem cada um.
+- `run`: uma partida por sistema (ou só os de `--only`, repetível). Sistema que falta na configuração aparece como "not run" e não conta como falha. No fim, a tabela: sistema, cada conferência (`pass`, `FAIL`, `skip`, `-` quando não se aplica), o resultado, os fps médios de cada console durante a partida (medido/nominal) e o tempo de ida e volta tirado do log do core quando ele existe (`round trip` do `gpsp`, `answer avg` do `gambatte`). A tabela não tem nome de jogo e vai também para `cache/tmp/link-suite/report-<hora>.txt` (fora do git). Sai com 1 se algum sistema falhar, 2 com a configuração errada.
+- `record`: com uma pessoa no console, abre o jogo do sistema só nele, espera `replay_delay` s como na partida, grava os botões até a sala de ligação do jogo (`lume dev record`; Enter no PC termina) e guarda `<sistema>-<console>.evrec` ao lado da configuração. Serve para os jogos de GBA e de GB/GBC, que só usam o cabo na sala de ligação, e para o N64. Saves e configurações do console voltam no fim.
+
+**Conferências (tipos da tabela):**
+
+| Tipo | O que confere |
+|---|---|
+| `run` | os dois na tela inicial, os dois jogos abrem, os botões gravados tocam |
+| `connect` | o centro escuta, conectado nos dois, ainda conectado depois de `hold`; cabo do core ligado (GB/GBC) e o *lockstep* rodando (N64) |
+| `data` | dados nos dois sentidos pelo proxy (no GB/GBC só com botões gravados) |
+| `desync` | nada de core sem netplay, dessincronia ou sincronia recusada no log do netplay ou do core |
+| `speed` | média dos fps durante a partida (uma amostra das métricas a cada 10 s) de pelo menos `min_speed` do nominal, nos dois |
+| `match_on` | o modo desempenho da partida (`match on`, 5.7) no `events.log` ou no `power.state` dos dois durante a partida |
+| `cut` | o proxy corta sozinho (`--cut-after`, calculado com os botões, o `hold` e uma folga de 30 s), os dois veem o corte e cada jogo segue sozinho |
+
+Com o corte feito pelo próprio proxy, a linha de cada conexão (`cut on purpose`) traz os bytes, e os dados são conferidos também com `cut`; o `--cut` do `link_match.py` encerra o proxy e não confere os dados.
+
+**Limite conhecido do `match_on`:** a suíte abre a partida como o `link_match.py`, com os argumentos do netplay numa cópia em RAM do script do frontend, e não pela linha `link=` que o launcher passa ao `lume-run`. O `lume-run` só manda `match on` numa partida que ele conhece (convite, partida automática ou entrada no jogo aberto), então essa conferência pode falhar enquanto a suíte não abrir a partida pelo caminho do launcher. `skip = ["match_on"]` tira o tipo da conta sem esconder a linha da tabela.
+
 ```
  R36S (.1) --cabo-- (.2) PC (.2) --cabo-- (.1) GA36
  centro                 proxy                  membro
