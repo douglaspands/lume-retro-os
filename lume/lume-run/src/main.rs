@@ -97,6 +97,9 @@ struct Run {
     link: Option<LinkSession>,
     /// the game that runs links by itself on the direct cable (lume-link 5.5): its offer
     auto_offer: Option<lume_core::link::Offer>,
+    /// how that game starts its automatic match in the running game (netplay, or the core's
+    /// own cable through the cable file: 8.3)
+    auto_way: Option<linkrun::AutoWay>,
     /// the same game again, as a member of an automatic match (5.5), right after this one ends
     reopen: Option<Launch>,
     /// the slot whose user state was set aside for the reopen: put back once the reopened game
@@ -414,6 +417,7 @@ impl Run {
             shader_cache,
             link: None,
             auto_offer: None,
+            auto_way: None,
             reopen: None,
             resume_slot: None,
         })
@@ -482,7 +486,8 @@ impl Run {
     /// cable going in, never announces the game or opens the router. Since 5.5 also without a
     /// session: the cable may come while the game runs.
     fn link_standby(&self, l: &mut Launch) {
-        if l.link.is_some() || self.auto_offer.is_none() {
+        // the core's own cable (8.3) needs no netplay settings
+        if l.link.is_some() || self.auto_offer.is_none() || self.auto_way != Some(linkrun::AutoWay::Netplay) {
             return;
         }
         let plan = linkrun::Plan { how: linkrun::How::Netpacket, set: linkrun::standby_keys(), args: Vec::new(), options: None };
@@ -499,6 +504,12 @@ impl Run {
         let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
         let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
         linkrun::auto_offer(&catalog, &l.system, &l.core, &rom, &env_path("LUME_INFO", "/usr/share/lume/libretro-info"), &game_title(l))
+    }
+
+    /// How the game of [`Self::auto_offer_of`] starts its automatic match (8.3).
+    fn auto_way_of(&self, l: &Launch) -> Option<linkrun::AutoWay> {
+        let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
+        linkrun::auto_way(&catalog, &l.system, &l.core)
     }
 
     /// Asks `lume-link` to end the match for everyone (D8, D15), once per game: a match the
@@ -536,7 +547,7 @@ impl Run {
         for step in steps {
             match step {
                 linkrun::AutoStep::Tell => self.link_busy(true),
-                linkrun::AutoStep::Prepare { invite, host } => {
+                linkrun::AutoStep::Prepare { invite, host, server } => {
                     // the save copied before the match (6.2, D7); a failure ends the start
                     let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
                     let saves = lume_core::savecopy::SaveSet::of_rom(&lume_core::paths::storage().join("saves"), &rom);
@@ -547,6 +558,25 @@ impl Run {
                             linkrun::send(&cmd, &Request::End { invite, reason: Reason::SaveCopy });
                             continue;
                         }
+                    }
+                    if let (true, Some(linkrun::AutoWay::Cable { port })) = (host, self.auto_way) {
+                        // 8.3: the core's own cable, its server on the link address, set in the
+                        // running game through the cable file
+                        let Some(ip) = server else {
+                            log(&format!("link: automatic match {invite}: no link address for the cable: no match"));
+                            linkrun::send(&cmd, &Request::End { invite, reason: Reason::StartFailed });
+                            continue;
+                        };
+                        let at = std::net::SocketAddr::new(ip, port);
+                        if let Err(e) = linkrun::write_cable(&self.runtime, lume_core::catalog::LinkRole::Center, at) {
+                            log(&format!("link: automatic match {invite}: the cable file was not written ({e}): no match"));
+                            linkrun::send(&cmd, &Request::End { invite, reason: Reason::StartFailed });
+                            continue;
+                        }
+                        log(&format!("link: automatic match {invite}: the core's cable serves on {at} in the running game"));
+                        linkrun::send(&cmd, &Request::Ready { invite });
+                        linkrun::send(&cmd, &Request::Serving { invite, port });
+                        continue;
                     }
                     linkrun::send(&cmd, &Request::Ready { invite });
                     if host {
@@ -567,8 +597,15 @@ impl Run {
                 }
                 linkrun::AutoStep::Ended(ev) => {
                     log(&format!("link: automatic match: {ev:?}"));
+                    // 8.3: the core's cable goes with the match
+                    if linkrun::remove_cable(&self.runtime) {
+                        log("link: the core's cable taken away");
+                    }
                     let n = linkrun::event_notice(&ov.lang, &ev);
                     self.notice(ov, pid, &n);
+                }
+                linkrun::AutoStep::Join { invite, server, other, .. } if matches!(self.auto_way, Some(linkrun::AutoWay::Cable { .. })) => {
+                    self.cable_join(ov, pid, invite, server, &other);
                 }
                 linkrun::AutoStep::Join { invite, server, mode, other } => self.join_start(ov, l, pid, invite, server, mode, other),
             }
@@ -632,6 +669,25 @@ impl Run {
                 self.relink_start(ov, l, pid, invite, linkrun::member_link(server, &mode), &other);
             }
         }
+    }
+
+    /// The member of an automatic match of the core's own cable (8.3): the cable file makes the
+    /// running game a client of the center's server, no reopen. The match is followed as the
+    /// host's; a file that cannot be written ends it.
+    fn cable_join(&self, ov: &mut Overlay, pid: libc::pid_t, invite: u32, server: std::net::SocketAddr, other: &str) {
+        use lume_core::link::{Reason, Request};
+        if let Err(e) = linkrun::write_cable(&self.runtime, lume_core::catalog::LinkRole::Member, server) {
+            log(&format!("link: automatic match {invite}: the cable file was not written ({e}): the game goes on alone"));
+            linkrun::send(&linkrun::cmd_path(), &Request::End { invite, reason: Reason::StartFailed });
+            return;
+        }
+        log(&format!("link: automatic match {invite}: the core's cable joins {server} in the running game"));
+        let st = lume_core::link::LinkState::read(&lume_core::link::state_path());
+        if let Some(a) = ov.auto.as_mut() {
+            a.joined_here(st.as_ref());
+        }
+        let n = linkrun::linked_notice(&ov.lang, other);
+        self.notice(ov, pid, &n);
     }
 
     /// The answer of RetroArch to the join: in the match (the notice of the host, the match
@@ -971,6 +1027,8 @@ impl Run {
         // the core's "waits for a link" file of a game before this one (a crashed core) does not
         // count for this one (5.7)
         let _ = std::fs::remove_file(self.runtime.join(linkrun::WANT_FLAG));
+        // nor the core's cable of a match before it (8.3)
+        linkrun::remove_cable(&self.runtime);
         // launcher-adjustments 9.1: RetroArch's user_language follows the launcher language
         // before each RetroArch run (game or menu), undoing a change made in its own menu
         if l.runner == "retroarch" {
@@ -1257,6 +1315,8 @@ impl Run {
             }
         };
         let _ = std::fs::remove_file(&flag);
+        // the core's cable of an automatic match (8.3) goes with the game
+        linkrun::remove_cable(&self.runtime);
         // a call or a search of the menu (5.3, 5.4) still going on ends with the game
         self.call_end(&mut ov, end == End::Relink);
         if let Some((_, st, pic)) = ov.restore.take() {
@@ -2040,11 +2100,13 @@ fn main() -> ExitCode {
                     // host one later (5.3) or link by itself on the direct cable (5.5)
                     run.link = run.link_session(&mut l);
                     run.auto_offer = run.auto_offer_of(&l);
+                    run.auto_way = run.auto_offer.as_ref().and_then(|_| run.auto_way_of(&l));
                     run.link_standby(&mut l);
                     let go_on = run.run_game(&l);
                     // the core options file of the session goes with the game
                     run.link = None;
                     run.auto_offer = None;
+                    run.auto_way = None;
                     if !go_on {
                         return ExitCode::SUCCESS;
                     }

@@ -38,6 +38,7 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 6.2 | 2.1, 5.1 | — | AG | opus | 4 |
 | 8.1 | 2.2, 6.1 | — | AG | opus | 4 |
 | 8.2 | 8.1, 2.3 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO | PR | — | 4 |
+| 8.3 | 8.1, 5.5, 5.7 | — | AG | opus | 4 |
 | 9.1 | 1.2, 2.5, 3.3, 4.2, 4.3, 5.2, 6.2, 8.1 | CPU, GA36, R36S, USUARIO, MERGE | PR | — | 5 |
 | 9.2 | 9.1 | GA36, R36S, USUARIO | PR | — | 5 |
 | 9.3 | 9.1, 8.2 | GA36, R36S, USUARIO | PR | — | 5 |
@@ -84,6 +85,7 @@ Modelos aprovados pelo usuário em 2026-12-20; de novo em 2026-12-21 para as ond
  2.3 --> 2.5 (com 3.2) --> 9.1
  2.3, 11.1 --> 11.2
  8.1 (só o código), 2.3 --> 8.2 --> 9.3
+ 8.1, 5.5, 5.7 --> 8.3
  11.1 --> 11.3 -----------------+--> 11.6
  11.1 --> 11.4 --> 11.5 --------+
  11.3 --> 11.7 --> 11.8
@@ -94,7 +96,7 @@ Modelos aprovados pelo usuário em 2026-12-20; de novo em 2026-12-21 para as ond
 1. 1.1 e 1.5, na mesma janela, e 2.3 (o proxy, que não precisa do cabo entre os consoles). **Se nenhum arranjo de cabo formar a ligação, a change para aqui** e volta ao usuário.
 2. 1.2, 2.1, 2.2, 4.1, 11.1, 11.3 e 11.4 (código), 5.1 (protótipo), 11.5 (build dos cores), 2.4 (primeira partida pelo PC), 11.2 (netplay de NES, Master System, Mega Drive e SNES pelo PC) e 11.6 (netplay dos outros sistemas de dois controles pelo PC).
 3. 3.1, 3.2, 4.3 e 6.1 (código).
-4. 3.3, 4.2, 5.2, 5.3, 6.2, 8.1 e 2.5 (a sessão nos dois consoles pelo PC), e 8.2 (cabo do GB pelo PC, na janela JP).
+4. 3.3, 4.2, 5.2, 5.3, 6.2, 8.1, 8.3 (código) e 2.5 (a sessão nos dois consoles pelo PC), e 8.2 (cabo do GB pelo PC, na janela JP).
 5. 9.1, depois as provas 1.3, 1.4, 9.2, 9.3 e 9.4.
 6. 9.5 (dois aparelhos iguais) e o estudo 10.1 e 10.2.
 
@@ -177,6 +179,8 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
   - Falta: o símbolo nos pacotes das duas arquiteturas (`lume pkg`, na 8.2) e o teste do `lume-run` com as opções de cada papel, que depende da 6.1 (ela grava as opções num arquivo só da sessão).
   - 2026-12-21 (com a 6.1): o teste do `lume-run` com as opções de cada papel existe (`linkrun::tests::the_gb_cable_gets_its_options_in_a_file_of_the_session` e `a_gb_cable_match_reads_its_options_from_a_session_file_and_leaves_the_users_alone`); falta só o símbolo nos pacotes (8.2).
 - [ ] 8.2 Cabo do GB pelo proxy do PC, com o pacote novo do `gambatte_lume` levado à RAM: `lume pkg` das duas arquiteturas, depois `tests/device/link_match.py --system gb` e `--system gbc` com `--core`, R36S no centro e GA36 no membro, e o usuário fazendo uma troca com saves de teste. Verificação: `package()` sem erro nas duas arquiteturas (o texto do cabo no `.so`), o `link_match.py` passa (conexão nos dois, `link: connected` no log do core, dados nos dois sentidos), a troca está nos dois saves depois de reabrir cada jogo sozinho, a velocidade fica em pelo menos 98% fora da troca, e o tempo de resposta médio do log anotado em `docs/LUME-LINK.md` (sem nome de jogo); com `--cut`, os dois jogos seguem sem travar.
+- [ ] 8.3 (usuário, 2026-12-21: o GB e o GBC se ligam sozinhos pelo cabo C-C direto, como o GBA; modelo opus) Ligação automática do GB e do GBC: o patch `0002` do `gambatte` escreve o `link-want` com o contrato do `gpsp` (pid e fim de linha, ~3 s de folga ao sair, apagado ao descarregar) quando o jogo começa uma transferência no relógio interno ou arma uma no externo (a sala de ligação), e o `lume-run` começa a partida automática sem reabrir o jogo: o core lê o arquivo `link-cable` (`server|client <ip> <porta>`) só com o `link-want` presente ou um cabo dele de pé e liga o cabo no jogo aberto; o centro grava `server <endereço dele na ligação> 56400` e manda `serving`, o membro grava `client <centro> 56400` no início da partida; o arquivo sai com a partida ou o jogo. Verificação: banco do PC para o patch (`tools/gb-link-harness`), testes do `lume-run` para o início automático nos dois papéis; prova nos consoles (R36S centro, GA36 membro, cabo C-C, os dois jogos na sala de ligação, uma troca com saves de teste, o cabo tirado e posto de volta).
+  - 2026-12-21, código e testes no PC (sem aparelho, sem `lume pkg`; `docs/LUME-LINK.md`, "Ligação automática do GB e do GBC (8.3)"): patch `aports/_lume_patches/libretro-gambatte/0002-*.patch` (aports `_lume` e `-lto-lume` regerados), o banco `tools/gb-link-harness` passa todas as conferências com o core do PC (o `link-want` nos dois relógios e a folga, o cabo de servidor e de cliente ligado e tirado com o jogo aberto, linha inválida, nenhuma leitura sem `link-want`); no `lume-run`, `AutoWay::Cable` com o arquivo `link-cable`, sem as configurações de netplay de espera, e os testes `the_gb_center_serves_the_cores_cable_in_the_running_game` e `the_gb_member_joins_the_cores_cable_without_a_reopen`. Escolha documentada: cabo ligado com o jogo aberto em vez de reabrir pelo save state. Falta: o pacote das duas arquiteturas (`lume pkg`, com a 8.2) e a prova nos consoles; ver se algum jogo deixa a porta armada fora da sala de ligação (a sondagem do R36S ficaria ligada).
 
 ## 9. Provas no aparelho
 

@@ -1,0 +1,448 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 15:00:00 -0300
+Subject: [PATCH] libretro: link-want and the cable set while the game runs
+
+While the game uses the serial port (it starts a transfer, or arms one on
+the external clock: the link room of a GB game), the file
+$XDG_RUNTIME_DIR/lume/link-want (/run/user/<uid>/lume/link-want without
+it) holds the pid of the process running the core; the system probes the
+cable for another console only while it exists. Written when the game
+starts using the port, removed when the game leaves it alone for about
+3 s (180 frames) and when the game is unloaded or the core deinitialized.
+Checked once per frame, one file operation per change.
+
+When an automatic match forms, the system writes link-cable in the same
+folder, one line "server <ip> <port>" or "client <ip> <port>": the core
+brings that network cable up in the running game (its options are read
+only when the game opens, so without this the game had to reopen). The
+file is read when link-want is written and once a second while link-want
+is there or a cable of it is up, never otherwise; while that cable is up
+it wins over the core options, and its removal (or a line that is not
+valid) takes it away and puts back the cable of the options. Both in the
+[Gambatte] link: lines (lume-link 8.3, Lume Retro OS).
+---
+ libgambatte/include/gambatte.h      |   4 ++
+ libgambatte/libretro/libretro.cpp   | 100 ++++++++++++++++++++++----
+ libgambatte/libretro/net_serial.cpp | 106 +++++++++++++++++++++++++++-
+ libgambatte/libretro/net_serial.h   |  45 ++++++++++++
+ libgambatte/src/cpu.h               |   4 ++
+ libgambatte/src/gambatte-memory.cpp |   4 ++
+ libgambatte/src/gambatte-memory.h   |   8 +++
+ libgambatte/src/gambatte.cpp        |   4 ++
+ 8 files changed, 259 insertions(+), 16 deletions(-)
+
+diff --git a/libgambatte/include/gambatte.h b/libgambatte/include/gambatte.h
+index 5f67921..cefa0ca 100644
+--- a/libgambatte/include/gambatte.h
++++ b/libgambatte/include/gambatte.h
+@@ -95,6 +95,10 @@ public:
+ #ifdef HAVE_NETWORK
+ 	/** Sets the callback used for transferring serial data. */
+ 	void setSerialIO(SerialIO *serial_io);
++
++	/** True when the game used the serial port since the last call: it started
++	  * a transfer, or one on the external clock is armed (Lume Retro OS). */
++	bool takeSerialUse();
+ #endif
+ 	
+ 	/** Sets the directory used for storing save data. The default is the same directory as the ROM Image file. */
+diff --git a/libgambatte/libretro/libretro.cpp b/libgambatte/libretro/libretro.cpp
+index 1c4471c..6698a53 100644
+--- a/libgambatte/libretro/libretro.cpp
++++ b/libgambatte/libretro/libretro.cpp
+@@ -1526,6 +1526,78 @@ static NetSerial gb_net_serial;
+ static SerialMode gb_serialMode = SERIAL_NONE;
+ static int gb_NetworkPort = 12345;
+ static std::string gb_NetworkClientAddr;
++
++/* The cable and the system (Lume Retro OS, lume-link 8.3, net_serial.h):
++ * link-want while the game uses the serial port, and the cable of an
++ * automatic match from link-cable, set while the game runs. */
++static SystemLink lume_link;
++static bool lume_cable_on = false;
++static bool lume_cable_bad = false;
++
++/* the cable of the core options again (none, or a match the launcher opened) */
++static void lume_cable_options(void)
++{
++   switch (gb_serialMode)
++   {
++      case SERIAL_SERVER:
++         gb_net_serial.start(true, gb_NetworkPort, gb_NetworkClientAddr);
++         gb.setSerialIO(&gb_net_serial);
++         break;
++      case SERIAL_CLIENT:
++         gb_net_serial.start(false, gb_NetworkPort, gb_NetworkClientAddr);
++         gb.setSerialIO(&gb_net_serial);
++         break;
++      default:
++         gb_net_serial.stop();
++         gb.setSerialIO(NULL);
++         break;
++   }
++}
++
++/* once per frame, after the emulation */
++static void lume_link_frame(void)
++{
++   bool is_server = false;
++   std::string host;
++   int port = 0;
++
++   if (!lume_link.frame(gb.takeSerialUse(), lume_cable_on))
++      return;
++   int r = SystemLink::readCable(is_server, host, port);
++   if (r < 0 && !lume_cable_bad)
++      link_log("%s is not \"<server|client> <ip> <port>\": no cable from it",
++            SystemLink::cablePath().c_str());
++   lume_cable_bad = r < 0;
++   if (r > 0)
++   {
++      /* the same cable again keeps its connection (NetSerial::start) */
++      if (!lume_cable_on)
++         link_log("the system set the cable as the %s, server %s port %d",
++               is_server ? "server" : "client", host.c_str(), port);
++      gb_net_serial.start(is_server, port, host);
++      gb.setSerialIO(&gb_net_serial);
++      lume_cable_on = true;
++   }
++   else if (lume_cable_on)
++   {
++      link_log("the system took the cable away (no valid %s)", SystemLink::cablePath().c_str());
++      lume_cable_on = false;
++      lume_cable_options();
++   }
++}
++
++/* the game unloaded: link-want goes, and a cable of link-cable with it */
++static void lume_link_clear(void)
++{
++   lume_link.clear();
++   if (lume_cable_on)
++   {
++      lume_cable_on = false;
++      gb_net_serial.stop();
++      gb.setSerialIO(NULL);
++   }
++   lume_cable_bad = false;
++}
+ #endif
+ 
+ void retro_get_system_info(struct retro_system_info *info)
+@@ -1624,6 +1696,9 @@ void retro_init(void)
+ 
+ void retro_deinit(void)
+ {
++#ifdef HAVE_NETWORK
++   lume_link_clear();
++#endif
+ #ifdef _3DS
+    linearFree(video_buf);
+ #else
+@@ -2278,21 +2353,9 @@ static void check_variables(bool startup)
+       gb_NetworkClientAddr += octet;
+    }
+ 
+-   switch(gb_serialMode)
+-   {
+-      case SERIAL_SERVER:
+-         gb_net_serial.start(true, gb_NetworkPort, gb_NetworkClientAddr);
+-         gb.setSerialIO(&gb_net_serial);
+-         break;
+-      case SERIAL_CLIENT:
+-         gb_net_serial.start(false, gb_NetworkPort, gb_NetworkClientAddr);
+-         gb.setSerialIO(&gb_net_serial);
+-         break;
+-      default:
+-         gb_net_serial.stop();
+-         gb.setSerialIO(NULL);
+-         break;
+-   }
++   /* a cable the system set (link-cable) wins over the options while it is up */
++   if (!lume_cable_on)
++      lume_cable_options();
+ 
+    /* Show/hide core options */
+    update_option_visibility();
+@@ -2649,6 +2712,9 @@ bool retro_load_game_special(unsigned, const struct retro_game_info*, size_t) {
+ 
+ void retro_unload_game()
+ {
++#ifdef HAVE_NETWORK
++   lume_link_clear();
++#endif
+    rom_loaded = false;
+ }
+ 
+@@ -2762,6 +2828,10 @@ void retro_run()
+ 
+    frames_count++;
+ 
++#ifdef HAVE_NETWORK
++   lume_link_frame();
++#endif
++
+    bool updated = false;
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+       check_variables(false);
+diff --git a/libgambatte/libretro/net_serial.cpp b/libgambatte/libretro/net_serial.cpp
+index 05479a0..f320686 100644
+--- a/libgambatte/libretro/net_serial.cpp
++++ b/libgambatte/libretro/net_serial.cpp
+@@ -37,6 +37,7 @@
+ #include <netinet/in.h>
+ #include <netinet/tcp.h>
+ #include <arpa/inet.h>
++#include <sys/stat.h>
+ 
+ #ifndef MSG_NOSIGNAL
+ #define MSG_NOSIGNAL 0
+@@ -67,7 +68,7 @@ static double now_s(bool coarse)
+ 	return ts.tv_sec + ts.tv_nsec / 1e9;
+ }
+ 
+-static void link_log(const char *format, ...)
++void link_log(const char *format, ...)
+ {
+ 	char msg[320];
+ 	va_list ap;
+@@ -568,3 +569,106 @@ bool NetSerial::check(unsigned char out, unsigned char& in, bool& fastCgb)
+ 	fastCgb = frame[1] != 0;
+ 	return true;
+ }
++
++/* ---- the cable and the system (Lume Retro OS, lume-link 8.3) ---- */
++
++/* frames without the serial port before link-want goes (~3 s), and between
++ * two reads of link-cable (~1 s) */
++#define LINK_WANT_OFF_FRAMES 180
++#define LINK_CABLE_POLL_FRAMES 60
++
++static std::string runtime_dir()
++{
++	char dir[256];
++	const char *xdg = getenv("XDG_RUNTIME_DIR");
++	if (xdg && *xdg)
++		snprintf(dir, sizeof(dir), "%s/lume", xdg);
++	else
++		snprintf(dir, sizeof(dir), "/run/user/%u/lume", (unsigned)getuid());
++	return dir;
++}
++
++std::string SystemLink::wantPath()
++{
++	return runtime_dir() + "/link-want";
++}
++
++std::string SystemLink::cablePath()
++{
++	return runtime_dir() + "/link-cable";
++}
++
++SystemLink::SystemLink()
++: want_on_(false)
++, off_frames_(0)
++, poll_frames_(0)
++{
++}
++
++void SystemLink::setWant(bool on)
++{
++	std::string path = wantPath();
++	if (on) {
++		mkdir(runtime_dir().c_str(), 0700);   /* usually there already */
++		FILE *f = fopen(path.c_str(), "w");
++		if (f) {
++			fprintf(f, "%d\n", (int)getpid());
++			fclose(f);
++			link_log("the game wants the cable, wrote %s", path.c_str());
++		} else
++			link_log("the game wants the cable, cannot write %s: %s", path.c_str(), strerror(errno));
++	} else {
++		unlink(path.c_str());
++		link_log("the game no longer wants the cable, removed %s", path.c_str());
++	}
++	want_on_ = on;
++	off_frames_ = 0;
++}
++
++bool SystemLink::frame(bool used, bool cable_on)
++{
++	bool read = false;
++	if (used) {
++		off_frames_ = 0;
++		if (!want_on_) {
++			setWant(true);
++			/* a cable the system set before the game got here comes up now */
++			read = true;
++			poll_frames_ = 0;
++		}
++	} else if (want_on_ && ++off_frames_ >= LINK_WANT_OFF_FRAMES)
++		setWant(false);
++	if ((want_on_ || cable_on) && ++poll_frames_ >= LINK_CABLE_POLL_FRAMES) {
++		poll_frames_ = 0;
++		read = true;
++	}
++	return read;
++}
++
++void SystemLink::clear()
++{
++	if (want_on_)
++		setWant(false);
++	poll_frames_ = 0;
++}
++
++int SystemLink::readCable(bool &is_server, std::string &host, int &port)
++{
++	char line[96], role[16], addr[64];
++	struct in_addr ip;
++	int p = 0;
++	FILE *f = fopen(cablePath().c_str(), "r");
++	if (!f)
++		return 0;
++	bool got = fgets(line, sizeof(line), f) != NULL;
++	fclose(f);
++	if (!got || sscanf(line, "%15s %63s %d", role, addr, &p) != 3)
++		return -1;
++	if ((strcmp(role, "server") && strcmp(role, "client")) || p < 1024 || p > 65535
++			|| inet_pton(AF_INET, addr, &ip) != 1)
++		return -1;
++	is_server = !strcmp(role, "server");
++	host = addr;
++	port = p;
++	return 1;
++}
+diff --git a/libgambatte/libretro/net_serial.h b/libgambatte/libretro/net_serial.h
+index 8ce1161..ead959f 100644
+--- a/libgambatte/libretro/net_serial.h
++++ b/libgambatte/libretro/net_serial.h
+@@ -65,4 +65,49 @@ class NetSerial : public gambatte::SerialIO
+ 		unsigned long totalSent_, totalReceived_, totalTimeouts_;
+ };
+ 
++/* One line of the link log on stderr: "[Gambatte] link: <text>". */
++void link_log(const char *format, ...);
++
++/* The cable and the system (Lume Retro OS, lume-link 8.3), in the runtime
++ * folder of the user ($XDG_RUNTIME_DIR/lume, /run/user/<uid>/lume without it):
++ *
++ * - link-want: while the game uses the serial port (it starts a transfer, or
++ *   arms one on the external clock: the link room of a GB game), the pid of
++ *   this process and an end of line. Written when the game starts using the
++ *   port, removed when it leaves the port alone for LINK_WANT_OFF_FRAMES and
++ *   when the game is unloaded. The system probes the cable for another console
++ *   only while it is there.
++ * - link-cable: written by the system when an automatic match forms, one line
++ *   "server <ip> <port>" or "client <ip> <port>": the network cable of this
++ *   game, set without reopening it (the core options are read only when the
++ *   game opens). Read when link-want is written and once a second while
++ *   link-want is there or a cable of this file is up; nothing is read
++ *   otherwise. Its removal takes that cable away. */
++class SystemLink
++{
++	public:
++		SystemLink();
++
++		/* Once per frame. `used`: the game used the serial port this frame;
++		 * `cable_on`: a cable of link-cable is up. True when link-cable must be
++		 * read now. */
++		bool frame(bool used, bool cable_on);
++		/* the game unloaded: link-want goes */
++		void clear();
++		bool wants() const { return want_on_; }
++
++		static std::string wantPath();
++		static std::string cablePath();
++		/* link-cable: 1 and the cable, 0 without the file, -1 when its line is
++		 * not "<server|client> <IPv4> <port 1024-65535>" */
++		static int readCable(bool &is_server, std::string &host, int &port);
++
++	private:
++		void setWant(bool on);
++
++		bool want_on_;
++		unsigned off_frames_;
++		unsigned poll_frames_;
++};
++
+ #endif
+diff --git a/libgambatte/src/cpu.h b/libgambatte/src/cpu.h
+index 76c29de..0ef8f23 100644
+--- a/libgambatte/src/cpu.h
++++ b/libgambatte/src/cpu.h
+@@ -69,6 +69,10 @@ public:
+ 	void setSerialIO(SerialIO *serial_io) {
+ 		mem_.setSerialIO(serial_io);
+ 	}
++
++	bool takeSerialUse() {
++		return mem_.takeSerialUse();
++	}
+ #endif
+ 
+ 	void setSaveDir(std::string const &sdir) {
+diff --git a/libgambatte/src/gambatte-memory.cpp b/libgambatte/src/gambatte-memory.cpp
+index e4c3435..c485bf5 100644
+--- a/libgambatte/src/gambatte-memory.cpp
++++ b/libgambatte/src/gambatte-memory.cpp
+@@ -34,6 +34,7 @@ Memory::Memory(Interrupter const &interrupter) :
+    getInput_(0)
+ #ifdef HAVE_NETWORK
+ , serial_io_(0)
++, serialUsed_(false)
+ #endif
+ , divLastUpdate_(0)
+ , lastOamDmaUpdate_(disabled_time)
+@@ -686,6 +687,9 @@ void Memory::nontrivial_ff_write(unsigned const p, unsigned data, unsigned long
+ 		serialCnt_ = 8;
+ 
+ #ifdef HAVE_NETWORK
++		/* a transfer started or armed: the game is where it uses the cable */
++		if (data & 0x80)
++			serialUsed_ = true;
+ 		if ((data & 0x81) == 0x81)
+       {
+ 			unsigned char receivedByte = 0xFF;
+diff --git a/libgambatte/src/gambatte-memory.h b/libgambatte/src/gambatte-memory.h
+index b925718..11b7f5a 100644
+--- a/libgambatte/src/gambatte-memory.h
++++ b/libgambatte/src/gambatte-memory.h
+@@ -118,6 +118,13 @@ public:
+ 	void setInputGetter(InputGetter *getInput) { getInput_ = getInput; }
+ #ifdef HAVE_NETWORK
+ 	void setSerialIO(SerialIO* serial_io) { serial_io_ = serial_io; }
++	/* the game used the serial port since the last call: it started a transfer
++	 * (either clock), or a transfer on the external clock is still armed */
++	bool takeSerialUse() {
++		bool used = serialUsed_ || (ioamhram_[0x102] & 0x80);
++		serialUsed_ = false;
++		return used;
++	}
+ #endif
+ 	void setEndtime(unsigned long cc, unsigned long inc);
+ 	void setSoundBuffer(uint_least32_t *buf, std::size_t size) { psg_.setBuffer(buf, size); }
+@@ -147,6 +154,7 @@ private:
+ 	unsigned char serialize_value_;
+ 	bool serialize_is_fastcgb_;
+ 	SerialIO *serial_io_;
++	bool serialUsed_;
+ #endif
+ 	InputGetter *getInput_;
+ 	unsigned long divLastUpdate_;
+diff --git a/libgambatte/src/gambatte.cpp b/libgambatte/src/gambatte.cpp
+index bef0bf2..b65829d 100644
+--- a/libgambatte/src/gambatte.cpp
++++ b/libgambatte/src/gambatte.cpp
+@@ -95,6 +95,10 @@ void GB::setBootloaderGetter(bool (*getter)(void* userdata, bool isgbc, uint8_t*
+ void GB::setSerialIO(SerialIO *serial_io) {
+ 	p_->cpu.setSerialIO(serial_io);
+ }
++
++bool GB::takeSerialUse() {
++	return p_->cpu.takeSerialUse();
++}
+ #endif
+ 
+ void *GB::savedata_ptr() { return p_->cpu.savedata_ptr(); }

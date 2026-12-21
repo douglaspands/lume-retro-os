@@ -22,6 +22,7 @@ license="GPL-2.0-only"
 makedepends="libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/gambatte-libretro/archive/$_commit.tar.gz
 	0001-libretro-network-link-cable-that-never-freezes-the-game.patch
+	0002-libretro-link-want-and-the-cable-set-while-the-game-runs.patch
 	"
 builddir="$srcdir/gambatte-libretro-$_commit"
 options="!check" # No tests
@@ -92,4 +93,5 @@ package() {
 sha512sums="
 9b2a21e149e9001966d91f0fb3e4b5cadb5aed7679a8822bfd3bce76bfdb2defa1daf8aaa006472fdadda8d9726d1dcefbb12c338dc308c5f96536b8cd98d20d  libretro-gambatte-lume-cd1e180b1edf6e6853cf4d501adac0538076de34.tar.gz
 3691357829aae4f0ed1a7bf4d5c7acecc03b2118a6aa24435b7de6b3f683c719258db3e3f50178f2404ab6c2c527527c06121d51d8cc2dfe7c575cb6eafdf395  0001-libretro-network-link-cable-that-never-freezes-the-game.patch
+7542877501e1a45d1a6b7f3169234f1df30fd3d15effe732af2baab220dc6b5a561d6e965e6d4fea54acb47ff4f5d578234dc45202a7a187e32e2c4c464cdd0e  0002-libretro-link-want-and-the-cable-set-while-the-game-runs.patch
 "

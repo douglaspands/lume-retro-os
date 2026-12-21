@@ -1984,14 +1984,20 @@ fn auto_catalog(e: &Env) -> String {
 /// lume-link's state with an automatic play: this console is `me`, the other one the other
 /// model; `start` the players and the server.
 fn auto_state(e: &Env, pid: u32, phase: &str, me: u8, invite: u32, start: Option<(&str, &str)>) {
+    auto_state_of(e, ("gba", "pk", "wireless"), pid, phase, me, invite, start);
+}
+
+/// [`auto_state`] for a game of `(system, core, mode)`.
+fn auto_state_of(e: &Env, game: (&str, &str, &str), pid: u32, phase: &str, me: u8, invite: u32, start: Option<(&str, &str)>) {
+    let (system, core, mode) = game;
     let dir = e.dir.join("run/link");
     fs::create_dir_all(&dir).unwrap();
-    let start = start.map_or(String::new(), |(players, server)| format!(",\"start\":{{\"mode\":\"wireless\",\"players\":[{players}],\"server\":\"{server}\"}}"));
+    let start = start.map_or(String::new(), |(players, server)| format!(",\"start\":{{\"mode\":\"{mode}\",\"players\":[{players}],\"server\":\"{server}\"}}"));
     let play = if phase == "session" {
         String::new()
     } else {
-        format!(",\"play\":{{\"invite\":{invite},\"from\":2,\"system\":\"gba\",\"core\":\"pk\",\"core_version\":\"unknown\",\
-                 \"modes\":[{{\"id\":\"wireless\",\"max\":2}}],\"game\":\"ABCD\",\"title\":\"T\"{start},\"auto\":true}}")
+        format!(",\"play\":{{\"invite\":{invite},\"from\":2,\"system\":\"{system}\",\"core\":\"{core}\",\"core_version\":\"unknown\",\
+                 \"modes\":[{{\"id\":\"{mode}\",\"max\":2}}],\"game\":\"ABCD\",\"title\":\"T\"{start},\"auto\":true}}")
     };
     let text = format!(
         "{{\"v\":1,\"phase\":\"{phase}\",\"pid\":{pid},\"me\":{me},\"session\":\"s1\",\"members\":[\
@@ -2273,6 +2279,157 @@ fn a_state_that_is_not_saved_leaves_the_member_alone_with_its_slot() {
     assert_eq!(n[1], "note fail 3000 Could not save|Slot 1 · card error|");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+// ---- lume-link 8.3: the GB and GBC cable set in the running game ----
+
+/// A catalog with one core, `cb`, whose cable is its own (`core_options`), on port 56401.
+fn cable_catalog(e: &Env) -> String {
+    let cat = e.dir.join("systems.json");
+    fs::write(&cat, r#"{"schema":3,"systems":[],"cores":{"cb":{"package":"c","file":"cb_libretro.so",
+        "link":[{"id":"cable","max":2,"how":"core_options","same":["core_version"],"core_options":{
+          "center":{"cb_link_mode":"Network Server","cb_link_network_port":"56401"},
+          "member":{"cb_link_mode":"Network Client","cb_link_network_port":"56401"}}}]}}}"#).unwrap();
+    cat.display().to_string()
+}
+
+/// A GB game on `cb` with its states and save, as [`auto_game`].
+fn cable_game(e: &Env, fe: &str) -> PathBuf {
+    let states = e.dir.join("storage/states/gb");
+    fs::create_dir_all(&states).unwrap();
+    fs::create_dir_all(e.dir.join("storage/saves/gb")).unwrap();
+    fs::write(e.dir.join("storage/saves/gb/a.srm"), b"sram").unwrap();
+    let prefix = states.join("a");
+    e.step(1, 64, &format!("kind=game\nsystem=gb\nrunner=retroarch\ncore=cb\nquit=retroarch-cmd\ntimeout=1\npath=a.gb\n\
+                             {RA_ACTIONS}states={}\narg={fe}\narg=-L\narg=cb.so\narg=/storage/roms/gb/a.gb\n", prefix.display()));
+    e.step(2, 0, "");
+    prefix
+}
+
+const GB: (&str, &str, &str) = ("gb", "cb", "cable");
+
+fn wait_file(p: &Path, want: Option<&str>) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while fs::read_to_string(p).ok().as_deref() != want {
+        assert!(Instant::now() < end, "{}: {:?}, not {want:?}", p.display(), fs::read_to_string(p).ok());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn the_gb_center_serves_the_cores_cable_in_the_running_game() {
+    use lume_core::link::{Reason, Request};
+    let e = setup("cable-center", false);
+    let ra = FakeRa::new("PLAYING");
+    let _listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    cable_game(&e, &fe);
+    fake_lume_menu(&e, "ok");
+    let cat = cable_catalog(&e);
+    let (_pp, mut pw) = power_fifo(&e);
+    let mut power = String::new();
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let args = fs::read_to_string(e.dir.join("args")).unwrap();
+    assert!(!args.contains("netplay"), "the core's own cable: no netplay settings\n{args}");
+    // the game enters its link room (the core's link-want): the flag for usb-gadget
+    fs::write(e.dir.join("xdg/lume/link-want"), format!("{}\n", std::process::id())).unwrap();
+    wait_file(&e.dir.join("xdg/lume/link-auto"), Some(&format!("{pid}\n")));
+    // the cable goes in: lume-link is told of the game, with its offer
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    auto_state_of(&e, GB, 7, "session", 1, 0, None);
+    let r = wait_requests(&mut fifo, &mut acc, 1);
+    match &r[0] {
+        Request::Busy { on: true, auto: Some(o) } => assert_eq!((o.system.as_str(), o.core.as_str(), o.modes[0].id.as_str()), GB),
+        other => panic!("{other:?}"),
+    }
+    // the match forms: the core's server on the link address, set in the running game
+    auto_state_of(&e, GB, 7, "starting", 1, 16777217, Some(("1,2", "10.55.0.202:0")));
+    let r = wait_requests(&mut fifo, &mut acc, 3);
+    assert_eq!(r[1..], [Request::Ready { invite: 16777217 }, Request::Serving { invite: 16777217, port: 56401 }]);
+    let cable = e.dir.join("xdg/lume/link-cable");
+    assert_eq!(fs::read_to_string(&cable).unwrap(), "server 10.55.0.202 56401\n");
+    assert_eq!(fs::read_dir(e.dir.join("storage/saves/.link-copies/gb/a")).unwrap().count(), 1, "the save copied before the match (6.2)");
+    auto_state_of(&e, GB, 7, "match", 1, 16777217, Some(("1,2", "10.55.0.202:56401")));
+    let n = wait_notes(&e, 1);
+    assert_eq!(n[0], "note ok 5000 Linked with the GA36|Link cable connected|");
+    wait_power(&mut pw, &mut power, "match on\n");
+    // nothing of RetroArch's netplay, and the same game
+    assert!(!ra.plain().iter().any(|c| c.starts_with("NETPLAY") || c == "SAVE_STATE" || c == "QUIT"), "{:?}", ra.plain());
+    // the cable goes: the notice, the core's cable taken away, the game goes on
+    fs::remove_file(e.dir.join("run/link/state")).unwrap();
+    let n = wait_notes(&e, 2);
+    assert_eq!(n[1], "note fail 5000 The GA36 disconnected|The game goes on here|");
+    assert!(!cable.exists());
+    assert!(alive(pid));
+    wait_power(&mut pw, &mut power, "match off\n");
+    // back in, a second match; the player ends the game: the match ends, the cable goes
+    auto_state_of(&e, GB, 8, "session", 1, 0, None);
+    wait_requests(&mut fifo, &mut acc, 4);
+    auto_state_of(&e, GB, 8, "starting", 1, 16777218, Some(("1,2", "10.55.0.202:0")));
+    wait_requests(&mut fifo, &mut acc, 6);
+    auto_state_of(&e, GB, 8, "match", 1, 16777218, Some(("1,2", "10.55.0.202:56401")));
+    wait_notes(&e, 3);
+    assert!(cable.exists());
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    let r = requests(&mut fifo, &mut acc);
+    assert_eq!(r[6..], [Request::End { invite: 16777218, reason: Reason::Quit }, Request::Busy { on: false, auto: None }]);
+    assert!(!cable.exists() && !e.dir.join("xdg/lume/link-auto").exists());
+    assert!(stderr(&e).contains("link: automatic match 16777217: the core's cable serves on 10.55.0.202:56401 in the running game"), "{}", stderr(&e));
+}
+
+#[test]
+fn the_gb_member_joins_the_cores_cable_without_a_reopen() {
+    use lume_core::link::{Reason, Request};
+    let e = setup("cable-member", false);
+    let ra = FakeRa::new("PLAYING");
+    let _listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    let prefix = cable_game(&e, &fe);
+    let st = PathBuf::from(format!("{}.state", prefix.display()));
+    fs::write(&st, b"mine").unwrap();
+    fake_lume_menu(&e, "ok");
+    let cat = cable_catalog(&e);
+    // a cable file a match before this game left: it does not count
+    fs::create_dir_all(e.dir.join("xdg/lume")).unwrap();
+    let cable = e.dir.join("xdg/lume/link-cable");
+    fs::write(&cable, "client 10.55.0.9 56401\n").unwrap();
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    auto_state_of(&e, GB, 9, "starting", 2, 16777217, None);
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let r = wait_requests(&mut fifo, &mut acc, 2);
+    assert_eq!(r[1], Request::Ready { invite: 16777217 }, "the member only says ready");
+    assert!(!cable.exists(), "no cable before the match begins");
+    // the match began: the core's client of the center's server, in the running game
+    auto_state_of(&e, GB, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:56401")));
+    let n = wait_notes(&e, 1);
+    assert_eq!(n[0], "note ok 5000 Linked with the R36S|Link cable connected|");
+    assert_eq!(fs::read_to_string(&cable).unwrap(), "client 10.55.0.202 56401\n");
+    // no join of RetroArch, no state, no QUIT, the same game, the user's slot untouched
+    std::thread::sleep(Duration::from_millis(1300));
+    assert!(alive(pid));
+    assert!(!ra.plain().iter().any(|c| c.starts_with("NETPLAY") || c == "SAVE_STATE" || c == "QUIT"), "{:?}", ra.plain());
+    assert_eq!(fs::read(&st).unwrap(), b"mine");
+    assert_eq!(e.ui_runs(), 1);
+    // the center ends the game: the notice, the cable goes, the game goes on
+    auto_state_of(&e, GB, 9, "session", 2, 0, None);
+    let dir = e.dir.join("run/link");
+    let text = fs::read_to_string(dir.join("state")).unwrap().replacen("\"phase\":\"session\"", "\"phase\":\"session\",\"reason\":\"quit\"", 1);
+    fs::write(dir.join("state"), text).unwrap();
+    let n = wait_notes(&e, 2);
+    assert_eq!(n[1], "note fail 5000 The R36S left the game|The game goes on here|");
+    wait_file(&cable, None);
+    assert!(alive(pid));
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    let r = requests(&mut fifo, &mut acc);
+    assert_eq!(r.last(), Some(&Request::Busy { on: false, auto: None }));
+    assert!(!r.iter().any(|q| matches!(q, Request::End { reason: Reason::Quit, .. })), "the match had ended already: {r:?}");
+    assert!(stderr(&e).contains("link: automatic match 16777217: the core's cable joins 10.55.0.202:56401 in the running game"), "{}", stderr(&e));
 }
 
 #[test]
