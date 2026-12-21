@@ -24,6 +24,10 @@ linkhost <core.so> <rom.gba> host|client <porta> <quadros> <roteiro> <pasta>
 ```
 
 - Rode o `host` e o `client` ao mesmo tempo, com a mesma porta.
+- `<rom>` = `none`: o core abre sem conteúdo, um GBA sem cartucho que roda a BIOS e espera um
+  programa pelo cabo (modo de um cartucho só, *multiboot*; precisa do `gba_bios.bin` na pasta).
+- `<porta>` = `0`: um GBA sozinho, sem sessão (para ver o que um jogo faz no registrador serial
+  por conta própria).
 - `LINKHOST_FAST=1`: sem o ritmo de 60 Hz, o mais rápido possível. Sem ele, cada quadro espera
   o próximo "vsync" de 60 Hz, e um quadro atrasado perde o vsync, como numa tela (sem recuperar
   o atraso depois).
@@ -42,3 +46,20 @@ linkhost <core.so> <rom.gba> host|client <porta> <quadros> <roteiro> <pasta>
   up down left right l r`) ou `<quadro> shot` (captura `host-<quadro>.png` ou
   `client-<quadro>.png` na pasta). Os roteiros citam jogos e telas: ficam em `cache/`, fora do
   repositório.
+
+## Programa de teste do modo normal
+
+`normal-test.c` testa o modo normal do cabo (8 e 32 bits, cada lado dando o relógio) sem
+depender de um jogo: o mesmo programa roda nos dois lados, o lado com A apertado no início é o
+"A", e quatro fases de 240 transferências pintam uma faixa cada (verde: o dado certo; vermelho:
+errado; azul embaixo: esperas esgotadas). Compilar com o clang do PC, sem linker:
+
+```
+clang --target=armv4t-none-eabi -marm -mcpu=arm7tdmi -O2 -ffreestanding -fno-builtin \
+    -nostdlib -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-exceptions \
+    -c -o cache/tmp/normal.o tools/gba-link-harness/normal-test.c
+uv run tools/gba-link-harness/mkrom.py cache/tmp/normal.o cache/tmp/normal.gba
+```
+
+Roteiro do host: `0 a 200` e capturas (por exemplo em 2900); o cliente só captura. Com os dois
+lados certos, as quatro faixas ficam verdes nos dois.
