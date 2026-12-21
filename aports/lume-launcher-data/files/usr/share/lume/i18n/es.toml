@@ -324,3 +324,10 @@ link_rst_x = "La partida guardada de {g} se cambiará por la de {d}."
 link_rst_yes = "Usar la copia"
 link_rst_done = "Se recuperó la copia anterior"
 link_lost = "La {c} se desconectó"
+# lume-link 4.2: the USB item of the Settings (prototype usbssh, lkPc, lkAddr, lkOnNote, lkOffNote)
+usb = "USB"
+# shorter than the prototype's "Acceso del PC por cable": with "Desactivado" it was cut at 640x480
+usb_pc = "Acceso por cable"
+usb_addr = "Dirección"
+usb_on_note = "Un PC en el cable USB accede a los archivos y al sistema de esta consola."
+usb_off_note = "El cable USB solo sirve para jugar con otra consola. El PC no ve los archivos ni el sistema."

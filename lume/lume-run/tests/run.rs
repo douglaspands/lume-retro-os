@@ -2285,3 +2285,206 @@ fn a_link_the_image_cannot_play_opens_the_game_alone() {
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
     assert!(stderr(&e).contains("has no link mode pads for gb: the game opens alone"), "{}", stderr(&e));
 }
+
+// ---- lume-link 5.3, 5.4: calling another console from the Lume menu of a running game ----
+
+/// The play of a call state: invite, from, and the start's players and server.
+type CallPlay<'a> = Option<(u32, u8, Option<(&'a str, &'a str)>)>;
+
+/// lume-link's state for a call of this console (member `me`, the other a R36S or a GA36):
+/// `play` as (invite, from, start players and server), `reason` of the last end.
+fn call_state(e: &Env, phase: &str, me: u8, play: CallPlay, reason: Option<&str>) {
+    let dir = e.dir.join("run/link");
+    fs::create_dir_all(&dir).unwrap();
+    let play = play.map_or(String::new(), |(invite, from, start)| {
+        let start = start.map_or(String::new(), |(players, server)| format!(",\"start\":{{\"mode\":\"wireless\",\"players\":[{players}],\"server\":\"{server}\"}}"));
+        format!(",\"play\":{{\"invite\":{invite},\"from\":{from},\"system\":\"gba\",\"core\":\"pk\",\"core_version\":\"unknown\",\
+                 \"modes\":[{{\"id\":\"wireless\",\"max\":2}}],\"game\":\"ABCD\",\"title\":\"T\"{start}}}")
+    });
+    let reason = reason.map_or(String::new(), |r| format!(",\"reason\":\"{r}\""));
+    let text = format!(
+        "{{\"v\":1,\"phase\":\"{phase}\",\"pid\":7,\"me\":{me},\"session\":\"s1\",\"members\":[\
+         {{\"n\":1,\"name\":\"Lume R36S\",\"model\":\"r36s\",\"build\":\"1\"}},{{\"n\":2,\"name\":\"Lume GA36\",\"model\":\"ga36\",\"build\":\"1\"}}]{play}{reason}}}\n"
+    );
+    assert!(lume_core::link::LinkState::parse(&text).is_some(), "{text}");
+    fs::write(dir.join("state.tmp"), text).unwrap();
+    fs::rename(dir.join("state.tmp"), dir.join("state")).unwrap();
+}
+
+/// The last menu line lume-menu got, once it satisfies `want` (5 s at most).
+fn wait_menu(e: &Env, want: impl Fn(&str) -> bool) -> String {
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let last = menu_lines(e).last().cloned().unwrap_or_default();
+        if want(&last) {
+            return last;
+        }
+        assert!(Instant::now() < end, "menu line: {last}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_gba_game_calls_the_other_console_and_hosts_in_place() {
+    use lume_core::link::{Reason, Request};
+    let e = setup("call-in-place", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    auto_game(&e, &fe);
+    fake_lume_menu(&e, "ok");
+    let cat = auto_catalog(&e);
+    // the GA36 (member 2) in a session with the R36S, which is in its launcher
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    call_state(&e, "session", 2, None, Some("busy"));
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    wait_requests(&mut fifo, &mut acc, 1);
+    d.send("fn_tap");
+    let open = wait_menu(&e, |l| l.starts_with("menu "));
+    assert!(open.starts_with("menu a|End game|Reset|Call another console\tR36S|Save state|Load state|◀ Slot 1 ▶"), "{open}");
+    d.send("nav down");
+    d.send("nav down");
+    d.send("nav a");
+    // the save copied, then the invitation with the netpacket modes and the port of the game
+    let r = wait_requests(&mut fifo, &mut acc, 2);
+    match &r[1] {
+        Request::Invite { offer, port: Some(55435) } => assert_eq!((offer.system.as_str(), offer.core.as_str(), offer.modes[0].id.as_str()), ("gba", "pk", "wireless")),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(fs::read_dir(e.dir.join("storage/saves/.link-copies/gba/a")).unwrap().count(), 1, "the save copied before the call (6.2)");
+    let waiting = wait_menu(&e, |l| l.contains("Invitation sent"));
+    assert_eq!(waiting, "menu Invitation sent\t\tWaiting for the R36S to accept. The game goes on from where it stopped.|Cancel|0");
+    // the old session's reason is not this call's end
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(menu_lines(&e).last().unwrap().contains("Invitation sent"));
+    // lume-link shows it, then the R36S accepts: the menu closes, RetroArch hosts in the game
+    call_state(&e, "invite", 2, Some((33554433, 2, None)), None);
+    call_state(&e, "starting", 2, Some((33554433, 2, None)), None);
+    ra.wait_for("NETPLAY_HOST_TOGGLE");
+    assert_eq!(menu_lines(&e).iter().filter(|l| *l == "menu -").count(), 1, "the menu closed: {:?}", menu_lines(&e));
+    assert!(alive(pid) && proc_state(pid) != 'T', "the game runs");
+    call_state(&e, "match", 2, Some((33554433, 2, Some(("2,1", "10.55.8.213:55435")))), None);
+    let n = wait_notes(&e, 1);
+    // the same words for every way of linking (user, 2026-12-21)
+    assert_eq!(n[0], "note ok 5000 Linked with the R36S|Playing with another console|");
+    // a match now (D8): the menu opens without the pause, without Reset and Load state
+    d.send("load_state");
+    let n = wait_notes(&e, 2);
+    assert_eq!(n[1], "note fail 3000 Not in a match|Load state|");
+    // the player ends the game: the match ends for the other
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    let r = requests(&mut fifo, &mut acc);
+    assert!(r.contains(&Request::End { invite: 33554433, reason: Reason::Quit }), "{r:?}");
+    assert_eq!(ra.plain().iter().filter(|c| *c == "NETPLAY_HOST_TOGGLE").count(), 1);
+}
+
+#[test]
+fn a_refused_call_shows_call_again_over_ok_and_cancel_goes_back_to_the_list() {
+    use lume_core::link::Request;
+    let e = setup("call-refused", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    auto_game(&e, &fe);
+    fake_lume_menu(&e, "ok");
+    let cat = auto_catalog(&e);
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    // pt: the texts of the prototype's ?tela=link-call-refused
+    fs::create_dir_all(e.dir.join("storage/system/lume")).unwrap();
+    fs::write(e.dir.join("storage/system/lume/settings.toml"), "language = \"pt\"\n").unwrap();
+    call_state(&e, "session", 1, None, None);
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    wait_requests(&mut fifo, &mut acc, 1);
+    d.send("fn_tap");
+    wait_menu(&e, |l| l.starts_with("menu "));
+    for n in ["nav down", "nav down", "nav a"] {
+        d.send(n);
+    }
+    wait_requests(&mut fifo, &mut acc, 2);
+    call_state(&e, "invite", 1, Some((16777217, 1, None)), None);
+    wait_menu(&e, |l| l.contains("Convite enviado"));
+    call_state(&e, "session", 1, None, Some("refused"));
+    let refused = wait_menu(&e, |l| l.contains("não aceitou"));
+    assert_eq!(refused, "menu O GA36 não aceitou\t\tO convite foi recusado ou ninguém respondeu.|Chamar de novo|OK|1");
+    // OK: back to the list, on the call line
+    d.send("nav a");
+    let list = wait_menu(&e, |l| l.contains("Chamar outro console"));
+    assert!(list.ends_with("|2"), "{list}");
+    // a new call, then Cancel: the invitation is cancelled
+    d.send("nav a");
+    wait_requests(&mut fifo, &mut acc, 3);
+    call_state(&e, "invite", 1, Some((16777218, 1, None)), None);
+    std::thread::sleep(Duration::from_millis(1200));
+    d.send("nav b");
+    let r = wait_requests(&mut fifo, &mut acc, 4);
+    assert_eq!(r[3], Request::Cancel { invite: 16777218 });
+    wait_menu(&e, |l| l.contains("Chamar outro console") && l.ends_with("|2"));
+    d.send("nav b");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn the_search_line_raises_the_flag_for_usb_gadget_and_finds_the_other_console() {
+    let e = setup("call-search", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    auto_game(&e, &fe);
+    fake_lume_menu(&e, "ok");
+    let cat = auto_catalog(&e);
+    // the R36S: a USB role switch, it powers the cable
+    fs::create_dir_all(e.dir.join("usb_role/ff300000.usb-role-switch")).unwrap();
+    let role = e.dir.join("usb_role").display().to_string();
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string()), ("LUME_USB_ROLE_CLASS", &role)]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    // no cable: the line looks for another console
+    d.send("fn_tap");
+    let open = wait_menu(&e, |l| l.starts_with("menu "));
+    assert!(open.starts_with("menu a|End game|Reset|Look for another console|Save state|"), "{open}");
+    for n in ["nav down", "nav down", "nav a"] {
+        d.send(n);
+    }
+    let sheet = wait_menu(&e, |l| l.contains("Looking on the cable"));
+    assert_eq!(sheet, "menu Looking on the cable\t\tPlug the USB-C cable into both consoles. It takes up to 20 seconds.|Cancel|0");
+    assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-search")).unwrap(), format!("{pid}\n"), "the flag usb-gadget reads");
+    // usb-gadget found the other console: lume-link in a session; the line becomes the call
+    call_state(&e, "session", 1, None, None);
+    let list = wait_menu(&e, |l| l.contains("Call another console"));
+    assert!(list.starts_with("menu a|End game|Reset|Call another console\tGA36|") && list.ends_with("|2"), "{list}");
+    assert!(!e.dir.join("xdg/lume/link-search").exists());
+    d.send("nav b");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
+fn a_game_without_a_link_mode_has_no_call_line() {
+    let e = setup("call-none", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    auto_game(&e, &fe);
+    fake_lume_menu(&e, "ok");
+    // a catalog without the core's mode
+    let cat = e.dir.join("systems.json");
+    fs::write(&cat, r#"{"schema":3,"systems":[],"cores":{"pk":{"package":"p","file":"pk_libretro.so"}}}"#).unwrap();
+    call_state(&e, "session", 2, None, None);
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat.display().to_string())]);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("fn_tap");
+    let open = wait_menu(&e, |l| l.starts_with("menu "));
+    assert!(open.starts_with("menu a|End game|Reset|Save state|"), "{open}");
+    d.send("nav b");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}

@@ -523,6 +523,7 @@ check "link device: no lume-link while the cable network is down" '[ ! -e "$L" ]
 echo 1 > "$W/net/usb0/carrier"
 until_cs 300 '[ -s "$L" ]'
 check "link device: lume-link as a member at the .1, the centre looked for at the .2" '[ "$(cat $L)" = "start member --center 10.55.26.142 --model ga36" ] && alive $(linkpid usb0)'
+check "usb item (4.2): the console's address on the cable for the Settings" '[ "$(cat $W/run/address)" = 10.55.26.141 ]'
 p=$(linkpid usb0)
 # the lease udhcpd gave the PC (one address, for a day) must not outlive the cable
 echo "lease of the PC" > "$W/run/udhcpd.leases"
@@ -760,6 +761,39 @@ until_cs 200 '! alive $p'
 check "console-host: TERM of the service turns it off" '[ "$out" = "console-host: on usb1 10.55.0.202 10.55.0.201" ] && [ "$(cat $RS)" = device ] && ! alive $p && [ "$(chs)" = "off the USB service stopped" ]'
 rm -rf "$W/net/usb1"
 
+### lume-link 5.4: the search asked from the game menu. lume-run (no root) writes LINK_SEARCH with
+### the game's pid; the run loop reads it once, removes it, and on the R36S turns console-host on.
+SF="$W/link-search"
+export LINK_SEARCH="$SF"
+rm -f "$EV" "$L" "$SF"; : > "$LOG"
+echo "not attached" > "$W/udc/ff300000.usb/state"
+$GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 '[ -p "$W/run/wake" ] && [ "$(cat $RS)" = device ]'
+sleep 0.5
+check "link search: no flag, nothing (no host role, no event)" '[ "$(cat $RS)" = device ] && ! grep -q "link search" "$EV" 2>/dev/null'
+# a flag of a game that is gone, or not a pid: removed, nothing done
+echo 999999 > "$SF"
+until_cs 300 '[ ! -e "$SF" ]'
+echo "1;x" > "$SF"
+until_cs 300 '[ ! -e "$SF" ]'
+sleep 0.5
+check "link search: a flag of a game that is gone (or not a pid) is removed and does nothing" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ] && ! grep -q "link search" "$EV" 2>/dev/null'
+# the game asks: console-host on with its whole wait and its logs
+sleep 1000 & GAME=$!
+echo $GAME > "$SF"
+until_cs 300 '[ "$(cat $RS)" = host ] && [ "$(chs)" = waiting ]'
+check "link search (R36S): the flag is read once and removed, console-host on" '[ ! -e "$SF" ] && grep -q " usb OK link search: asked from the game menu, console-host on$" "$EV" && grep -q " usb OK console-host: on, waiting 3 s for another console$" "$EV" && [ "$(cat $REG)" = enabled ]'
+plug usb1 1-1
+$GADGET_SH host-add usb1
+until_cs 500 '[ -s "$L" ]'
+check "link search (R36S): another console found, lume-link the centre on the link" '[ "$(cat $L)" = "start center --listen 10.55.0.202 --search-ms 0 --model ga36" ] && [ "$(chs)" = "on usb1 10.55.0.202 10.55.0.201" ]'
+kill -TERM $RUN; wait $RUN
+check "link search (R36S): TERM leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+kill $GAME
+rm -rf "$W/net/usb1"
+rm -f "$SF"
+
 ### lume-link 5.5: the automatic link of the direct cable. The R36S probes the cable (VBUS on for
 ### PROBE_WAIT, every PROBE_EVERY) only while a game that links by itself is open (lume-run's
 ### flag with the game's pid) and the port is free; it keeps the host role only for a Lume console.
@@ -982,10 +1016,27 @@ out=$($GADGET_SH console-host on); rc=$?
 check "console-host: refused without a role switch (GA36)" '[ $rc = 1 ] && [ "$out" = "console-host: refused no USB role switch: this console cannot be the host of a USB-C cable" ]'
 sleep 1
 check "auto link: the GA36 never probes (it cannot give VBUS)" '! grep -q "auto link" $W/run.out'
+# lume-link 5.4 on the GA36: no role switch and nothing powers the cable: it only says so
+rm -f "$EV"
+echo $GAME > "$SF"
+until_cs 300 '[ ! -e "$SF" ]'
+sleep 0.3
+check "link search (GA36): no cable network and no role switch: said, never a refused console-host" 'grep -q " usb OK link search: asked from the game menu, no cable network and no role switch (the other console powers the cable)$" "$EV" && ! grep -q "console-host" "$EV"'
+# the other console powers the cable: the gadget network is up and lume-link the member gave up
+touch "$W/link.giveup"; rm -f "$L"
+echo configured > "$W/udc/ff300000.usb/state"
+until_cs 500 'grep -q "^gave up" "$L" 2>/dev/null'
+sleep 0.5
+check "link search (GA36): the member that gave up is not started again by itself" '[ "$(grep -c "^start member" "$L")" = 1 ]'
+rm -f "$W/link.giveup"
+echo $GAME > "$SF"
+until_cs 300 '[ "$(grep -c "^start member" "$L")" = 2 ]'
+check "link search (GA36): asked from the menu, the member looks for the centre again" '[ "$(grep -c "^start member" "$L")" = 2 ] && grep -q " usb OK link search: asked from the game menu, the member looks for the centre again$" "$EV" && [ ! -e "$SF" ]'
+echo "not attached" > "$W/udc/ff300000.usb/state"
 kill -TERM $RUN; wait $RUN
 kill $GAME
 rm -f "$AF"
-unset LUME_LINK REGULATOR_CLASS MODPROBE CONSOLE_HOST_WAIT LINK_AUTO PROBE_EVERY PROBE_WAIT PROBE_POLL PROBE_JITTER USB_DEVICES
+unset LUME_LINK REGULATOR_CLASS MODPROBE CONSOLE_HOST_WAIT LINK_AUTO PROBE_EVERY PROBE_WAIT PROBE_POLL PROBE_JITTER USB_DEVICES LINK_SEARCH
 rm -rf "$W/udc/"*; mkdir -p "$W/udc/musb-hdrc.2.auto"
 
 # processes: none per round with everything still (cable in, network up, VBUS read). PIDs are

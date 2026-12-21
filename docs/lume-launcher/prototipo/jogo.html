@@ -67,6 +67,15 @@
     /* lume-link 5.1: "Ligado ao ..." under the header of the Lume menu in a match */
     #lmenu .lkline { padding: 0 .75em .35em; color: var(--accent); font-size: var(--fs-m); }
     #hint b.cur { color: var(--fg); }
+    /* lume-link 5.4: the sheets of the call to another console in the Lume menu (drawn by lume-menu,
+       lume/lume-menu/src/draw.rs px::SUB_*): the panel 440 px wide, the title as the menu's, under its
+       rule a muted line of 17 px on lines of 22 px (6 px over it, 8 px under it), then the rows */
+    #lmenu .panel.lksheet { min-width: 27.5em; width: min-content; }
+    #lmenu .panel.lksheet h2 { overflow: visible; }
+    #lmenu .panel.lksheet h2 { margin-bottom: 0; }
+    #lmenu .lksub { font-size: 1.0625em; line-height: 1.2941em; color: var(--muted); padding: .353em .941em .47em; white-space: normal; }
+    #lmenu .opt .v.peer { color: var(--muted); }
+    #lmenu .opt.sel .v.peer { color: inherit; }
     /* ?limpo: só a tela de 640x480, para a captura da régua */
     body.limpo #tools, body.limpo #themedesc { display: none; }
     body.limpo #fit { padding: 0; }
@@ -101,6 +110,20 @@
       <option value="n-link-lost">Partida: o outro console desconectou</option>
       <option value="n-link-end">Partida: o outro jogador saiu</option>
       <option value="n-link-noload">Partida: carregar estado não vale</option>
+      <option value="menu-call">Chamar (5.4): menu com outro console no cabo</option>
+      <option value="menu-find">Chamar (5.4): menu sem outro console no cabo</option>
+      <option value="link-call-wait">Chamar: esperando a resposta</option>
+      <option value="link-call-refused">Chamar: o outro não aceitou</option>
+      <option value="link-call-busy">Chamar: o outro está em outro jogo</option>
+      <option value="link-call-nomode">Chamar: jogos que não se ligam</option>
+      <option value="link-call-full">Chamar: cartão cheio (cópia do save)</option>
+      <option value="link-call-copyfail">Chamar: cópia do save falhou</option>
+      <option value="link-call-lost">Chamar: o outro desconectou</option>
+      <option value="n-link-call-ok">Chamar: aceito, o jogo segue aberto</option>
+      <option value="n-link-call-reopen">Chamar: aceito, o jogo reabre no mesmo ponto</option>
+      <option value="link-find">Procurar pelo cabo (R36S, alimenta o cabo)</option>
+      <option value="link-find-ga36">Procurar pelo cabo (GA36, não alimenta)</option>
+      <option value="link-find-none">Procurar: nenhum console no cabo</option>
     </select></label>
     <label title="12.1: canto do aviso (também &aviso=bl|tl|tr|br)">Aviso <select id="npos"><option value="bl">inferior esq.</option><option value="br">inferior dir.</option><option value="tl">superior esq.</option><option value="tr">superior dir.</option></select></label>
     <label title="12.1: a próxima gravação falha (cartão cheio ou protegido)"><input type="checkbox" id="werr"> Erro de gravação</label>
@@ -210,11 +233,30 @@
     /* frozen = a URL or toolbar state for the ruler: fixed slot, stays on screen */
     /* lume-link 5.1: notices of a match, the same card */
     const peer = k => tt(k).replace('{c}', 'GA36');
+    /* lume-link 5.4: the call of the other console from the Lume menu (lume-run linkcall.rs, menu.rs). The
+       sheets take the menu's panel: title, a muted line under it, the rows; the affirmative on top and the
+       focus on the negative (Refused: "Chamar de novo" over OK, the focus on OK). */
+    const SHEETS = {
+      'link-call-wait': ['lkWaitT', 'lkCallWaitX', ['lkCancel'], 0],
+      'link-call-refused': ['lkRefT', 'lkRefX', ['lkCallAgain', 'lkCallOk'], 1],
+      'link-call-busy': ['lkBusyT', 'lkCallBusyX', ['lkCallOk'], 0],
+      'link-call-nomode': ['lkNoT', 'lkCallNoX', ['lkCallOk'], 0],
+      'link-call-full': ['lkFullT', 'lkFullX', ['lkCallOk'], 0],
+      'link-call-copyfail': ['lkCopyFailT', 'lkCopyFailX', ['lkCallOk'], 0],
+      'link-call-lost': ['lkLost', 'lkCallLostX', ['lkCallOk'], 0],
+      'link-find': ['lkFindT', 'lkFindX', ['lkCancel'], 0],
+      'link-find-ga36': ['lkFindT', 'lkFindGaX', ['lkCancel'], 0],
+      'link-find-none': ['lkFindNoT', 'lkFindNoX', ['lkCallOk'], 0],
+    };
+    const isSheet = v => v in SHEETS;
     function linkNote(kind) {
-      const [title, sub] = { 'link-lost': [peer('lkLost'), tt('lkLostX')], 'link-end': [peer('lkEnded'), tt('lkLostX')], 'link-noload': [tt('lkNoLoad'), tt('lkNoLoadX')] }[kind];
+      const ok = kind === 'link-call-ok' || kind === 'link-call-reopen';
+      const [title, sub] = { 'link-lost': [peer('lkLost'), tt('lkLostX')], 'link-end': [peer('lkEnded'), tt('lkLostX')], 'link-noload': [tt('lkNoLoad'), tt('lkNoLoadX')],
+        'link-call-ok': [peer('lkWith'), tt('lkPlaying')], 'link-call-reopen': [peer('lkLinking'), tt('lkReopens')] }[kind];
       const el = $('#note');
-      el.className = 'on ' + SS.pos + ' fail' + ($('#hud').classList.contains('on') ? ' hud' : '');
-      el.innerHTML = `<span class="np x">!</span><span class="nt"><b>${esc(title)}</b><span>${esc(sub)}</span></span>`;
+      el.className = 'on ' + SS.pos + (ok ? '' : ' fail') + ($('#hud').classList.contains('on') ? ' hud' : '');
+      /* lume-menu draws an "ok" card without a picture as the dashed frame (note.rs) */
+      el.innerHTML = (ok ? '<span class="np e"></span>' : '<span class="np x">!</span>') + `<span class="nt"><b>${esc(title)}</b><span>${esc(sub)}</span></span>`;
       clearTimeout(noteT); noteFrozen = true;
     }
     function note(kind, frozen) {
@@ -260,14 +302,18 @@
       if (st.view === 'link-menu') return [it('end'), { k: 'ss-save', l: tt('ss_save') }, { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
       const ss = [{ k: 'ss-save', l: tt('ss_save') }, { k: 'ss-load', l: tt('ss_load') },
         { k: 'ss-slot', l: '◀ ' + slotLabel(SS.cur) + ' ▶', v: has ? SS.files[SS.cur] : tt('ss_empty') }];
-      return SS.endLast ? [it('reset'), it('end'), ...ss] : [it('end'), it('reset'), ...ss];
+      /* lume-link 5.4: the line of the call after Reset, before the save state items, in every game whose
+         core has a link mode (user 2026-12-21: two ways to link, one way to play): with another console in
+         the session "Chamar outro console" and its model at the right; with no session "Procurar outro console" */
+      const call = st.call === 'call' ? [{ k: 'call', l: tt('lkCall'), v: 'GA36', peer: true }] : st.call === 'find' ? [{ k: 'find', l: tt('lkFind') }] : [];
+      return SS.endLast ? [it('reset'), it('end'), ...call, ...ss] : [it('end'), it('reset'), ...call, ...ss];
     }
     /* 12.4: the list remembers its last item while the game runs (st.last, a row key); a new game starts on the first */
     function closeOn(k) { st.last = k; st.view = 'game'; }
     function reopenFocus() { const i = items().findIndex(x => x.k === st.last); return i < 0 ? 0 : i; }
     function render() {
       Lume.themes.apply(stage, st.theme);
-      const v = st.view, onMenu = ['menu', 'confirm', 'confirm-reset', 'silent', 'native', 'link-menu'].includes(v);
+      const v = st.view, onMenu = ['menu', 'confirm', 'confirm-reset', 'silent', 'native', 'link-menu'].includes(v) || isSheet(v);
       $('#hud').classList.toggle('on', v.startsWith('hud') || st.withHud);
       $('#hud').innerHTML = hud(v === 'hud-charging');
       $('#hint').classList.toggle('on', v === 'hint');
@@ -280,13 +326,18 @@
       if (onMenu) { clearTimeout(noteT); $('#note').classList.remove('on'); }   // the open Lume menu hides the notices
       $('#npos').value = SS.pos; $('#werr').checked = SS.werr;
       $('#lmenu').classList.toggle('on', onMenu);
-      const p = $('#lmenu .panel'), it = onMenu && !v.startsWith('confirm') ? items() : [];
+      const p = $('#lmenu .panel'), it = onMenu && !v.startsWith('confirm') && !isSheet(v) ? items() : [];
+      p.classList.toggle('lksheet', isSheet(v));
       const onSlot = it.length && (it[Math.min(st.focus, it.length - 1)] || {}).k === 'ss-slot';   // on "◀ Slot N ▶" the A hint becomes ◀▶
       // 15.8: B left of A (Nintendo layout); the slot row's ◀▶ stays first
       const back = `<span><b>B</b>${t('ret')}</span>`;
       const hints = `<div class="hints">${onSlot ? `<span><b class="nav">◀▶</b>${esc(tt('ss_slotHint'))}</span>${back}` : `${back}<span><b>A</b>${t('choose')}</span>`}</div>`;
       p.classList.toggle('many', it.length > 4);
-      if (v.startsWith('confirm')) {
+      if (isSheet(v)) {
+        const [tk, xk, rows] = SHEETS[v], f = Math.min(st.focus, rows.length - 1);
+        p.innerHTML = `<h2>${esc(peer(tk))}</h2><div class="lksub">${esc(peer(xk))}</div>` +
+          rows.map((k, i) => `<div class="opt${i === f ? ' sel' : ''}"><span class="l"><span class="lt">${esc(tt(k))}</span></span></div>`).join('');
+      } else if (v.startsWith('confirm')) {
         const q = v === 'confirm' ? t('askEnd') : t('askReset');
         /* regra de toda confirmação (usuário, 2026-11-17): Sim em cima ou à esquerda, Não embaixo com o foco */
         p.innerHTML = `<h2>${esc(q)}</h2>` + [t('yes'), t('no')].map((x, i) => `<div class="opt${i === Math.min(st.focus, 1) ? ' sel' : ''}"><span class="l"><span class="lt">${esc(x)}</span></span></div>`).join('');
@@ -294,7 +345,7 @@
         const f = Math.min(st.focus, it.length - 1), tm = menuTime();
         p.innerHTML = `<h2 class="${tm ? 'clk' : ''}"><span class="gt">${esc(v === 'silent' ? t('silent') : 'Exemplo de Jogo (Rev 1)')}</span>${tm ? `<span class="tm">${tm}</span>` : ''}</h2>` +
           (v === 'link-menu' ? `<div class="lkline">${esc(peer('lkWith'))}</div>` : '') +
-          it.map((x, i) => `<div class="opt${i === f ? ' sel' : ''}${x.k === 'force' ? ' warn' : ''}"><span class="l"><span class="lt">${esc(x.l)}</span></span>${x.v ? `<span class="v">${esc(x.v)}</span>` : ''}</div>`).join('');
+          it.map((x, i) => `<div class="opt${i === f ? ' sel' : ''}${x.k === 'force' ? ' warn' : ''}"><span class="l"><span class="lt">${esc(x.l)}</span></span>${x.v ? `<span class="v${x.peer ? ' peer' : ''}">${esc(x.v)}</span>` : ''}</div>`).join('');
       }
       $('#lmenu').insertAdjacentHTML('beforeend', '');
       $('#lmenu .hints') && $('#lmenu .hints').remove();
@@ -306,7 +357,10 @@
        focus on "Carregar estado"; menu-port = the port runner (native) */
     function setView(v) {
       st.focus = v === 'silent' ? 1 : v.startsWith('confirm') ? 1 : 0;
-      if (v === 'menu-port') v = 'native';
+      st.call = /^link-find/.test(v) || v === 'menu-find' ? 'find' : /^(link-call|n-link-call)/.test(v) || v === 'menu-call' ? 'call' : '';
+      if (isSheet(v)) st.focus = SHEETS[v][3];
+      if (v === 'menu-call' || v === 'menu-find') { v = 'menu'; st.focus = 2; }   // the focus on the line of the call
+      else if (v === 'menu-port') v = 'native';
       else if (v === 'menu-slot') { v = 'menu'; st.focus = 4; }
       else if (v === 'menu-vazio') { v = 'menu'; SS.cur = 3; st.focus = 3; }
       st.view = v;
@@ -325,7 +379,24 @@
     let f1Down = 0, holdT = null, prevView = 'game';
     addEventListener('keydown', e => {
       if (e.key === 'F1') { e.preventDefault(); if (e.repeat) return; f1Down = Date.now();
-        holdT = setTimeout(() => { if (!['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(st.view)) { prevView = st.view; st.view = 'hint'; render(); } }, 500); return; }
+        holdT = setTimeout(() => { if (!['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(st.view) && !isSheet(st.view)) { prevView = st.view; st.view = 'hint'; render(); } }, 500); return; }
+      /* lume-link 5.4: a sheet of the call. ▲▼ move, A the line, B the negative (Cancel, or back to the
+         list). Simulated answers of the other console: 1 accepted, 2 declined, 3 busy while waiting;
+         1 a console found, 2 none while looking on the cable */
+      if (isSheet(st.view)) {
+        const v = st.view, rows = SHEETS[v][2], back = () => { st.view = 'menu'; st.focus = Math.max(0, items().findIndex(x => x.k === st.call)); };
+        if (e.key === 'ArrowUp') st.focus = Math.max(0, st.focus - 1);
+        else if (e.key === 'ArrowDown') st.focus = Math.min(rows.length - 1, st.focus + 1);
+        else if (e.key === 'Enter' && rows[st.focus] === 'lkCallAgain') { st.view = 'link-call-wait'; st.focus = 0; }
+        else if (e.key === 'Enter' || e.key === 'Escape') back();
+        else if (v === 'link-call-wait' && e.key === '1') { st.view = 'n-link-call-ok'; }
+        else if (v === 'link-call-wait' && e.key === '2') { st.view = 'link-call-refused'; st.focus = 1; }
+        else if (v === 'link-call-wait' && e.key === '3') { st.view = 'link-call-busy'; st.focus = 0; }
+        else if (v.startsWith('link-find') && v !== 'link-find-none' && e.key === '1') { st.call = 'call'; back(); }
+        else if (v.startsWith('link-find') && v !== 'link-find-none' && e.key === '2') { st.view = 'link-find-none'; st.focus = 0; }
+        else return;
+        e.preventDefault(); render(); return;
+      }
       const ch = { s: 'save', S: 'save', l: 'load', L: 'load', ',': 'prev', '.': 'next' }[e.key];   // 12.1 simulated Fn chords
       if (ch) { e.preventDefault(); chord(ch); return; }
       const menu = ['menu', 'silent', 'native', 'link-menu'].includes(st.view), conf = st.view.startsWith('confirm');
@@ -338,6 +409,7 @@
         if (cur === 'end') { st.last = cur; st.view = 'confirm'; st.focus = 1; }
         else if (cur === 'reset') { st.last = cur; st.view = 'confirm-reset'; st.focus = 1; }
         else if (cur === 'ss-slot') return;                              // A does nothing on the slot row
+        else if (cur === 'call' || cur === 'find') { st.last = cur; st.view = cur === 'call' ? 'link-call-wait' : 'link-find'; st.focus = 0; }   // lume-link 5.4
         else if (cur === 'ss-save' || cur === 'ss-load') {               // 12.1 (f): the menu closes FIRST, then the same notice as Fn+R1 / Fn+L1
           e.preventDefault(); closeOn(cur); render(); chord(cur === 'ss-save' ? 'save' : 'load'); return;
         }
@@ -351,8 +423,9 @@
       clearTimeout(holdT);
       if (st.view === 'hint') { st.view = prevView; render(); return; }
       if (Date.now() - f1Down < 500) {
-        const open = ['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(st.view);
-        if (open) { if (!st.view.startsWith('confirm')) st.last = (items()[st.focus] || {}).k; st.view = 'game'; }
+        const open = ['menu', 'confirm', 'confirm-reset', 'silent', 'native'].includes(st.view) || isSheet(st.view);
+        // a sheet of the call closes with the menu (the call goes on); the menu opens again on its line
+        if (open) { if (isSheet(st.view)) st.last = st.call; else if (!st.view.startsWith('confirm')) st.last = (items()[st.focus] || {}).k; st.view = 'game'; }
         else { st.view = 'menu'; st.focus = reopenFocus(); }
         render();
       }

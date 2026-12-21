@@ -76,7 +76,16 @@
       lkPowT: 'O cabo está sem energia', lkPowX: 'Passe o adaptador USB para o outro console ou ligue um hub com fonte.',
       lkCopies: 'Cópias do save', lkCopiesX: 'Guardadas antes de cada partida',
       lkRstT: 'Voltar a esta cópia?', lkRstX: 'O save atual de {g} será trocado pelo de 2026-12-20 16:40.', lkRstYes: 'Voltar à cópia', lkRstDone: 'Save de antes da partida de volta',
-      lkWith: 'Ligado ao {c}', lkLost: 'O {c} desconectou', lkLostX: 'O jogo continua só aqui', lkEnded: 'O {c} saiu do jogo', lkNoLoad: 'Não vale na partida', lkNoLoadX: 'Carregar estado'
+      lkWith: 'Ligado ao {c}', lkLost: 'O {c} desconectou', lkLostX: 'O jogo continua só aqui', lkEnded: 'O {c} saiu do jogo', lkNoLoad: 'Não vale na partida', lkNoLoadX: 'Carregar estado',
+      /* lume-link 5.4: calling another console from the Lume menu of a running game (jogo.html, ?tela=link-call-*, link-find*) */
+      lkCall: 'Chamar outro console', lkFind: 'Procurar outro console', lkCallAgain: 'Chamar de novo', lkCallOk: 'OK',
+      lkCallWaitX: 'Esperando o {c} aceitar. O jogo continua de onde parou.', lkCallBusyX: 'Chame de novo quando o outro jogador voltar ao menu.',
+      lkCallNoX: 'O {c} não tem um jogo que se ligue a este.', lkCallLostX: 'Confira o cabo e chame de novo.',
+      lkCopyFailT: 'Não foi possível copiar o save', lkCopyFailX: 'A partida não abre sem a cópia do save.',
+      lkFindT: 'Procurando pelo cabo', lkFindX: 'Ligue o cabo USB-C nos dois consoles. Leva até 20 segundos.',
+      lkFindGaX: 'Este console não alimenta o cabo: no outro, abra o menu do jogo e procure também.',
+      lkFindNoT: 'Nenhum console no cabo', lkFindNoX: 'Confira o cabo e se o outro console está ligado.',
+      lkPlaying: 'Jogando com outro console', lkLinking: 'Ligando ao {c}', lkReopens: 'O jogo reabre no mesmo ponto'
     },
     'en': {
       /* launcher-adjustments 5.1: loading screens (carregamento.html) */
@@ -147,7 +156,15 @@
       lkPowT: 'The cable has no power', lkPowX: 'Move the USB adapter to the other console, or plug in a powered hub.',
       lkCopies: 'Copies of the save', lkCopiesX: 'Kept before each match',
       lkRstT: 'Go back to this copy?', lkRstX: 'The current save of {g} will be replaced by the one of 2026-12-20 16:40.', lkRstYes: 'Use the copy', lkRstDone: 'The save from before the match is back',
-      lkWith: 'Linked to {c}', lkLost: 'The {c} disconnected', lkLostX: 'The game goes on here', lkEnded: 'The {c} left the game', lkNoLoad: 'Not in a match', lkNoLoadX: 'Load state'
+      lkWith: 'Linked to {c}', lkLost: 'The {c} disconnected', lkLostX: 'The game goes on here', lkEnded: 'The {c} left the game', lkNoLoad: 'Not in a match', lkNoLoadX: 'Load state',
+      lkCall: 'Call another console', lkFind: 'Look for another console', lkCallAgain: 'Call again', lkCallOk: 'OK',
+      lkCallWaitX: 'Waiting for the {c} to accept. The game goes on from where it stopped.', lkCallBusyX: 'Call again when the other player is back in the menu.',
+      lkCallNoX: 'The {c} has no game that links with this one.', lkCallLostX: 'Check the cable and call again.',
+      lkCopyFailT: 'The save could not be copied', lkCopyFailX: 'The match does not open without the copy of the save.',
+      lkFindT: 'Looking on the cable', lkFindX: 'Plug the USB-C cable into both consoles. It takes up to 20 seconds.',
+      lkFindGaX: 'This console does not power the cable: on the other one, open the game menu and look too.',
+      lkFindNoT: 'No console on the cable', lkFindNoX: 'Check the cable and that the other console is on.',
+      lkPlaying: 'Playing with another console', lkLinking: 'Linking with the {c}', lkReopens: 'The game reopens at the same point'
     },
     'es': {
       /* launcher-adjustments 5.1: loading screens (carregamento.html) */
@@ -202,7 +219,7 @@
       wConnect: 'Conectar', wDisconnect: 'Desconectar', wForget: 'Olvidar', wForgetQ: 'Olvidar la red', wForgetAsk: 'Se borrará la contraseña guardada.', wForgot: 'Red olvidada',
       wWrong: 'Contraseña incorrecta', wWrongAsk: 'No se pudo conectar a', wRetry: 'Reintentar', wPass: 'Contraseña de', wMin: 'mín. 8',
       wType: 'Escribir', wDel: 'Borrar', wSavedTag: 'Red guardada', wOpenNet: 'abierta', wSecured: 'protegida',
-      usbssh: 'USB', lkPc: 'Acceso del PC por cable', lkAddr: 'Dirección',
+      usbssh: 'USB', lkPc: 'Acceso por cable', lkAddr: 'Dirección',
       lkOnNote: 'Un PC en el cable USB accede a los archivos y al sistema de esta consola.',
       lkOffNote: 'El cable USB solo sirve para jugar con otra consola. El PC no ve los archivos ni el sistema.',
       lkPlay: 'Jugar con otra consola',
@@ -218,7 +235,15 @@
       lkPowT: 'El cable no tiene energía', lkPowX: 'Pasa el adaptador USB a la otra consola o conecta un hub con fuente.',
       lkCopies: 'Copias guardadas', lkCopiesX: 'Guardadas antes de cada partida',
       lkRstT: '¿Volver a esta copia?', lkRstX: 'La partida guardada de {g} se cambiará por la de 2026-12-20 16:40.', lkRstYes: 'Usar la copia', lkRstDone: 'Se recuperó la copia anterior',
-      lkWith: 'Conectado a {c}', lkLost: 'La {c} se desconectó', lkLostX: 'El juego sigue aquí', lkEnded: 'La {c} salió del juego', lkNoLoad: 'No vale en la partida', lkNoLoadX: 'Cargar estado'
+      lkWith: 'Conectado a {c}', lkLost: 'La {c} se desconectó', lkLostX: 'El juego sigue aquí', lkEnded: 'La {c} salió del juego', lkNoLoad: 'No vale en la partida', lkNoLoadX: 'Cargar estado',
+      lkCall: 'Llamar a otra consola', lkFind: 'Buscar otra consola', lkCallAgain: 'Llamar de nuevo', lkCallOk: 'OK',
+      lkCallWaitX: 'Esperando que la {c} acepte. El juego sigue desde donde se detuvo.', lkCallBusyX: 'Llama de nuevo cuando el otro jugador vuelva al menú.',
+      lkCallNoX: 'La {c} no tiene un juego que se conecte con este.', lkCallLostX: 'Revisa el cable y llama de nuevo.',
+      lkCopyFailT: 'No se pudo copiar la partida guardada', lkCopyFailX: 'Sin la copia de la partida guardada no se abre el juego.',
+      lkFindT: 'Buscando por el cable', lkFindX: 'Conecta el cable USB-C en las dos consolas. Tarda hasta 20 segundos.',
+      lkFindGaX: 'Esta consola no alimenta el cable: en la otra, abre el menú del juego y busca también.',
+      lkFindNoT: 'Ninguna consola en el cable', lkFindNoX: 'Revisa el cable y que la otra consola esté encendida.',
+      lkPlaying: 'Jugando con otra consola', lkLinking: 'Conectando a la {c}', lkReopens: 'El juego se reabre en el mismo punto'
     }
   };
   /* launcher-adjustments 7.1 · Bluetooth panel (src/bluetooth.js); kept in one block so it merges cleanly */

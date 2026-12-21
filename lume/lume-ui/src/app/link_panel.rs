@@ -320,10 +320,7 @@ impl<S: SystemAdapter> App<S> {
         let game = Some(self.game_key(g));
         match st.phase {
             Phase::Version => {
-                // the console to update: the other one, or this one
-                let older = st.other.as_ref().is_some_and(|o| o.is_older());
-                let this = lume_core::powerstate::PowerState::read(&self.power_state).map(|p| p.console.to_uppercase());
-                let who = if older { Self::link_other_of(&st, None) } else { this.unwrap_or_else(|| Self::link_other_of(&st, None)) };
+                let who = self.link_outdated(&st);
                 self.sheet(LinkStep::Old, who, title, game);
             }
             Phase::NoPower => self.sheet(LinkStep::Power, String::new(), title, game),
@@ -356,8 +353,50 @@ impl<S: SystemAdapter> App<S> {
         before != (self.link.clone(), self.link_step()) || self.link_sheet.is_some()
     }
 
+    /// The console to update when the two speak different versions: the other one when it is
+    /// older, else this one (its model from the power state).
+    fn link_outdated(&self, st: &LinkState) -> String {
+        let older = st.other.as_ref().is_some_and(|o| o.is_older());
+        let this = lume_core::powerstate::PowerState::read(&self.power_state).map(|p| p.console.to_uppercase());
+        if older { Self::link_other_of(st, None) } else { this.unwrap_or_else(|| Self::link_other_of(st, None)) }
+    }
+
+    /// The guidance of a cable that cannot link (lume-link 3.3): the other console of another
+    /// version of the protocol (`version`), or this console the host of the cable with no 5 V
+    /// (`no_power`, a GA36 with the OTG adapter and no powered hub). Shown on its own, once per
+    /// lume-link and phase, over any screen but an invitation going on; logged in events.log.
+    fn link_guide(&mut self, st: &LinkState) {
+        let key = (st.pid, st.phase);
+        if self.link_guided == Some(key) || self.link_sheet.as_ref().is_some_and(|s| s.step.live()) {
+            return;
+        }
+        self.link_guided = Some(key);
+        let (step, who) = match st.phase {
+            Phase::Version => (LinkStep::Old, self.link_outdated(st)),
+            _ => (LinkStep::Power, String::new()),
+        };
+        let detail = match step {
+            LinkStep::Old => {
+                let v = st.other.as_ref().map_or_else(|| "unknown".to_string(), |o| o.v.to_string());
+                let older = st.other.as_ref().is_some_and(|o| o.is_older());
+                format!("guidance: the other console speaks protocol {v}, this one {}: {} needs an update", lume_core::link::VERSION, if older { "the other console" } else { "this console" })
+            }
+            _ => "guidance: this console is the host of the cable and gives it no power (no_power)".to_string(),
+        };
+        lume_core::log::line("lume-ui", &format!("link: {detail}"));
+        lume_core::events::append("link", false, &detail);
+        self.sheet(step, who, String::new(), None);
+        self.system = None;
+        self.hold_hint = None;
+        self.wake();
+    }
+
     fn link_follow(&mut self) {
         let Some(st) = self.link.clone() else { return self.link_gone() };
+        if matches!(st.phase, Phase::Version | Phase::NoPower) {
+            self.link_gone();
+            return self.link_guide(&st);
+        }
         if !matches!(st.phase, Phase::Session | Phase::Invite | Phase::Starting | Phase::Match | Phase::Lost) {
             return self.link_gone();
         }

@@ -32,6 +32,7 @@ mod events;
 mod gameenv;
 mod hud;
 mod launch;
+mod linkcall;
 mod linkrun;
 mod loading;
 mod menu;
@@ -222,6 +223,21 @@ struct Overlay {
     auto_flag: linkrun::AutoFlag,
     /// the performance mode of a match told to the power service (5.7)
     match_power: linkrun::MatchPower,
+    /// calling another console from the Lume menu (lume-link 5.3, 5.4, linkcall.rs): what the
+    /// game offers (None: no link mode, or the game is a match already), the call going on,
+    /// when it went out with the mark of lume-link's state then, the save copied once per game,
+    /// the match begun with this game hosting in place, and the search on the direct cable
+    call_game: Option<linkcall::CallGame>,
+    call: Option<linkcall::Call>,
+    call_since: Option<(Instant, Option<std::time::SystemTime>)>,
+    call_copied: bool,
+    call_match: bool,
+    search: Option<Instant>,
+}
+
+/// The mark of lume-link's state file (its time): any rewrite since a call is news for it.
+fn link_state_mark() -> Option<std::time::SystemTime> {
+    std::fs::metadata(lume_core::link::state_path()).and_then(|m| m.modified()).ok()
 }
 
 /// The slots of a game: RetroArch's save and load by network command, and a states prefix; or
@@ -594,7 +610,8 @@ impl Run {
     /// changes: an in-place match keeps the user's; Lume binds none of them to the pad, and its
     /// own chords and menu follow this.
     fn in_a_match(&self, ov: &Overlay) -> bool {
-        self.link.is_some() || ov.auto.as_ref().is_some_and(|a| a.hosting_a_match())
+        // a call from the Lume menu that hosts in place is a match too (5.3)
+        self.link.is_some() || ov.auto.as_ref().is_some_and(|a| a.hosting_a_match()) || ov.call_match
     }
 
     /// The member of an automatic match (5.8): RetroArch joins the center in the running game
@@ -687,6 +704,220 @@ impl Run {
                 false
             }
             None => false,
+        }
+    }
+
+    // ---- lume-link 5.3, 5.4: calling another console from the Lume menu (linkcall.rs) ----
+
+    /// What a game alone offers for a call: a RetroArch game whose core has a link mode in the
+    /// catalog. None for a game opened in a match, the RetroArch menu and every other runner.
+    fn call_game_of(&self, l: &Launch) -> Option<linkcall::CallGame> {
+        if l.menu || l.runner != "retroarch" || self.link.is_some() {
+            return None;
+        }
+        let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
+        let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
+        linkcall::CallGame::of(&catalog, &l.system, &l.core, &rom, &l.path, &game_title(l))
+    }
+
+    /// The menu's line of the call from lume-link's state (read here when not given). True when
+    /// the list changed.
+    fn refresh_call_row(&self, ov: &mut Overlay, st: Option<Option<&lume_core::link::LinkState>>) -> bool {
+        if ov.call_game.is_none() || ov.call_match {
+            return ov.menu.set_call_row(None);
+        }
+        let read;
+        let st = match st {
+            Some(s) => s,
+            None => {
+                read = lume_core::link::LinkState::read(&lume_core::link::state_path());
+                read.as_ref()
+            }
+        };
+        let row = linkcall::row(ov.call_game.as_ref(), st, ov.call.is_some());
+        ov.menu.set_call_row(row)
+    }
+
+    /// A sheet of the call over the open menu, or its notice with the menu closed.
+    fn call_sheet(&self, ov: &mut Overlay, pid: libc::pid_t, sheet: linkcall::Sheet) {
+        if ov.menu.show_sheet(sheet) {
+            return;
+        }
+        let (title, sub) = ov.menu.sheet_notice(sheet);
+        let n = slots::Notice { kind: slots::Kind::Fail, ms: linkrun::LINK_NOTICE_MS, title, sub, pic: None };
+        self.notice(ov, pid, &n);
+    }
+
+    /// A on "Call another console": the save copied once per game (6.2, D7), then the invitation
+    /// with the game's offer; a game that hosts in place (netpacket) offers its port.
+    fn call_start(&self, ov: &mut Overlay, pid: libc::pid_t) {
+        use linkcall::Sheet;
+        let Some(g) = ov.call_game.clone() else { return };
+        let st = lume_core::link::LinkState::read(&lume_core::link::state_path());
+        let Some(s) = st.as_ref().filter(|s| s.phase == lume_core::link::Phase::Session && s.others().next().is_some()) else {
+            log("link: call: no other console in the session any more");
+            return self.call_sheet(ov, pid, Sheet::Lost);
+        };
+        let other = linkcall::other_of(s);
+        ov.menu.set_other(&other);
+        if !ov.call_copied {
+            let saves = lume_core::savecopy::SaveSet::of_rom(&lume_core::paths::storage().join("saves"), &g.rom);
+            match saves.backup(&lume_core::savecopy::stamp_now()) {
+                Ok(b) => {
+                    log(&format!("link: call: save copied ({})", if matches!(b, lume_core::savecopy::Backup::NoSave) { "no save yet" } else { "copy made" }));
+                    ov.call_copied = true;
+                }
+                Err(e) => {
+                    log(&format!("link: call: the save was not copied ({e}): no call"));
+                    let sheet = if e == lume_core::savecopy::CopyError::NoSpace { Sheet::CardFull } else { Sheet::CopyFail };
+                    return self.call_sheet(ov, pid, sheet);
+                }
+            }
+        }
+        let offer = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok().and_then(|c| g.offer(&c, &env_path("LUME_INFO", "/usr/share/lume/libretro-info")));
+        let Some((offer, port)) = offer else {
+            log("link: call: no offer for this game (no link mode, or out of the format)");
+            return self.call_sheet(ov, pid, Sheet::NoMode);
+        };
+        let modes: Vec<&str> = offer.modes.iter().map(|m| m.id.as_str()).collect();
+        if !linkrun::send(&linkrun::cmd_path(), &lume_core::link::Request::Invite { offer: offer.clone(), port }) {
+            log("link: call: the invitation did not reach lume-link");
+            return self.call_sheet(ov, pid, Sheet::Lost);
+        }
+        log(&format!("link: call: invitation sent from the running game ({} {}, modes {}{})", g.system, g.core, modes.join(","), port.map_or_else(|| ", the game reopens".to_string(), |p| format!(", hosting in place on port {p}"))));
+        ov.call = Some(linkcall::Call::new(g.in_place, &other));
+        ov.call_since = Some((Instant::now(), link_state_mark()));
+        ov.menu.show_sheet(Sheet::Waiting);
+    }
+
+    /// Cancel on the waiting sheet: the invitation, or the start it reached.
+    fn call_cancel(&self, ov: &mut Overlay) {
+        use lume_core::link::{Phase, Reason, Request};
+        let Some(c) = ov.call.take() else { return };
+        let st = lume_core::link::LinkState::read(&lume_core::link::state_path());
+        let Some(invite) = c.cancel_invite(st.as_ref()) else {
+            log("link: call: cancelled before lume-link showed it");
+            return;
+        };
+        let started = st.as_ref().is_some_and(|s| matches!(s.phase, Phase::Starting | Phase::Match));
+        let r = if started { Request::End { invite, reason: Reason::Cancelled } } else { Request::Cancel { invite } };
+        linkrun::send(&linkrun::cmd_path(), &r);
+        log(&format!("link: call: invitation {invite} cancelled in the menu"));
+    }
+
+    /// A on "Look for another console": the flag for usb-gadget (root), which turns the host
+    /// role on (R36S) or starts the member's search again (GA36); the sheet waits for a session.
+    fn find_start(&self, ov: &mut Overlay, pid: libc::pid_t) {
+        let power = linkcall::has_role_switch();
+        if let Err(e) = linkcall::ask_search(&self.runtime, pid) {
+            log(&format!("link: search: the flag for usb-gadget was not written: {e}"));
+            return self.call_sheet(ov, pid, linkcall::Sheet::NotFound);
+        }
+        log(&format!("link: search on the direct cable asked from the menu ({})", if power { "this console powers the cable" } else { "the other console powers the cable" }));
+        ov.search = Some(Instant::now() + linkcall::NO_CONSOLE_AFTER);
+        ov.menu.show_sheet(linkcall::Sheet::Search { power });
+    }
+
+    /// Every second while a call or a search goes on, or the menu is open: lume-link's state.
+    fn call_tick(&self, ov: &mut Overlay, l: &Launch, pid: libc::pid_t, input: Option<RawFd>) {
+        use linkcall::{Sheet, Step};
+        use lume_core::link::{Phase, Request};
+        if ov.call_game.is_none() || !(ov.call.is_some() || ov.search.is_some() || ov.menu.is_open()) {
+            return;
+        }
+        let st = lume_core::link::LinkState::read(&lume_core::link::state_path());
+        let mut redraw = false;
+        let steps = match (ov.call.as_mut(), ov.call_game.as_ref()) {
+            (Some(c), Some(g)) => {
+                let (since, mark) = ov.call_since.unwrap_or((Instant::now(), None));
+                c.observe(st.as_ref(), link_state_mark() != mark, since.elapsed(), g)
+            }
+            _ => Vec::new(),
+        };
+        let cmd = linkrun::cmd_path();
+        for step in steps {
+            match step {
+                Step::Ended(sheet) => {
+                    log(&format!("link: call: ended ({})", sheet.map_or("cancelled".to_string(), |s| format!("{s:?}"))));
+                    ov.call = None;
+                    match sheet {
+                        Some(s) => self.call_sheet(ov, pid, s),
+                        None if ov.menu.sheet() == Some(Sheet::Waiting) => ov.menu.back_to_list(),
+                        None => {}
+                    }
+                    redraw = true;
+                }
+                Step::HostInPlace { invite } => {
+                    // the game runs again, then RetroArch hosts in it (a toggle: never twice)
+                    self.close_overlays(l, pid, input, ov);
+                    if !ov.auto.as_ref().is_some_and(|a| a.hosting) {
+                        linkrun::ask_host(self.ra_port);
+                        if let Some(a) = ov.auto.as_mut() {
+                            a.hosting = true;
+                        }
+                    }
+                    log(&format!("link: call: invitation {invite} accepted, hosting in place on port {}", linkrun::STANDBY_PORT));
+                }
+                Step::Ready { invite } => {
+                    linkrun::send(&cmd, &Request::Ready { invite });
+                    log(&format!("link: call: invitation {invite} accepted, ready (the save was copied)"));
+                }
+                Step::Reopen { invite, link } => {
+                    let other = ov.call.as_ref().map(|c| c.other.clone()).unwrap_or_default();
+                    self.close_overlays(l, pid, input, ov);
+                    log(&format!("link: call: invitation {invite}: the game reopens as {link}"));
+                    self.relink_start(ov, l, pid, invite, link, &other);
+                }
+                Step::Linked { other } => {
+                    log(&format!("link: call: the match with the {other} began, hosted here"));
+                    ov.call_match = true;
+                    ov.menu.set_linked(true);
+                    let mut w = linkrun::Watch::default();
+                    w.observe(st.as_ref());
+                    ov.link_watch = Some(w);
+                    // the same words whatever links underneath (user, 2026-12-21)
+                    let mut n = linkrun::linked_notice(&ov.lang, &other);
+                    n.sub = lume_core::gametext::text(&ov.lang, lume_core::gametext::Text::PlayingTogether, "");
+                    self.notice(ov, pid, &n);
+                }
+            }
+        }
+        if let Some(until) = ov.search {
+            let found = st.as_ref().is_some_and(|s| s.phase == Phase::Session && s.others().next().is_some());
+            if found || Instant::now() >= until {
+                ov.search = None;
+                linkcall::end_search(&self.runtime);
+                if found {
+                    log("link: search: another console is on the cable");
+                    self.refresh_call_row(ov, Some(st.as_ref()));
+                    if matches!(ov.menu.sheet(), Some(Sheet::Search { .. })) {
+                        ov.menu.back_to_list();
+                    }
+                } else {
+                    log("link: search: no console on the cable");
+                    if matches!(ov.menu.sheet(), Some(Sheet::Search { .. })) || !ov.menu.is_open() {
+                        self.call_sheet(ov, pid, Sheet::NotFound);
+                    }
+                }
+                redraw = true;
+            }
+        }
+        if ov.menu.is_open() {
+            redraw |= self.refresh_call_row(ov, Some(st.as_ref()));
+            if redraw {
+                self.draw_menu(ov);
+            }
+        }
+    }
+
+    /// The game ends with a call or a search going on: the invitation is cancelled (a reopen
+    /// keeps its match), the flag of the search goes.
+    fn call_end(&self, ov: &mut Overlay, reopen: bool) {
+        if ov.search.take().is_some() {
+            linkcall::end_search(&self.runtime);
+        }
+        if !reopen && ov.call.as_ref().is_some_and(|c| !c.in_match()) {
+            self.call_cancel(ov);
         }
     }
 
@@ -843,6 +1074,12 @@ impl Run {
             restore: self.resume_slot.take().map(|(st, pic)| (Instant::now() + restore_wait(), st, pic)),
             auto_flag: linkrun::AutoFlag::new(want_grace()),
             match_power: linkrun::MatchPower::default(),
+            call_game: self.call_game_of(l),
+            call: None,
+            call_since: None,
+            call_copied: false,
+            call_match: false,
+            search: None,
         };
         // a game that links by itself (5.5): lume-link told now; the flag usb-gadget probes the
         // cable by follows the game's link menu (5.7, link_rules_tick); any other game is busy
@@ -888,7 +1125,8 @@ impl Run {
             });
             // a picture of Fn+Y still running needs the tick that reaps it; a match reads the
             // state of lume-link every second
-            let ticking = ov.hud.is_some() || ov.menu.is_open() || !ov.shots.is_empty() || ov.link_watch.is_some() || ov.auto.is_some() || ov.restore.is_some();
+            let ticking = ov.hud.is_some() || ov.menu.is_open() || !ov.shots.is_empty() || ov.link_watch.is_some() || ov.auto.is_some() || ov.restore.is_some()
+                || ov.call.is_some() || ov.search.is_some();
             let mut wake = match (deadline, ticking) {
                 (Some(d), true) => Some(d.min(next_tick)),
                 (Some(d), false) => Some(d),
@@ -1013,11 +1251,14 @@ impl Run {
                 if !quit && deadline.is_none() && quit_pending.is_none() {
                     self.auto_tick(&mut ov, l, child.pid);
                     self.link_rules_tick(&mut ov, child.pid);
+                    self.call_tick(&mut ov, l, child.pid, input.as_ref().map(|i| i.as_raw_fd()));
                 }
                 next_tick = Instant::now() + TICK;
             }
         };
         let _ = std::fs::remove_file(&flag);
+        // a call or a search of the menu (5.3, 5.4) still going on ends with the game
+        self.call_end(&mut ov, end == End::Relink);
         if let Some((_, st, pic)) = ov.restore.take() {
             linkrun::restore_slot(&st, &pic);
         }
@@ -1035,7 +1276,7 @@ impl Run {
         } else {
             // the match ends for the others too (a player ended it, D8); after a suspension it
             // was ended already
-            let auto_match = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match());
+            let auto_match = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match()) || ov.call_match;
             self.link_end(lume_core::link::Reason::Quit, &mut ov.link_end_sent, ov.link_invite, auto_match);
             if ov.auto.is_some() || (!l.menu && self.link.is_none()) {
                 self.link_busy(false);
@@ -1571,7 +1812,7 @@ impl Run {
             // continues on its own at the wake-up; the power taps are the daemon's business
             Message::Sleep(lume_core::sleep::Notice::Suspend(seq)) => {
                 // a match ends before the console sleeps, and the others are told (D8)
-                let auto_match = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match());
+                let auto_match = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match()) || ov.call_match;
                 self.link_end(lume_core::link::Reason::Sleep, &mut ov.link_end_sent, ov.link_invite, auto_match);
                 // the Lume menu open: the game is paused already, keep it as is; a repeated
                 // suspend keeps the first pause
@@ -1602,6 +1843,8 @@ impl Run {
                 // the time in the header (15.6): "Show clock" on and the time set by a real source
                 let settings = lume_core::settings::Settings::load(&lume_core::paths::card().join("settings.toml"));
                 ov.menu.set_clock((settings.show_clock && lume_core::clock::clock_was_set()).then(slots::clock_now));
+                // the line of the call to another console (lume-link 5.3, 5.4)
+                self.refresh_call_row(ov, None);
                 if self.in_a_match(ov) {
                     // a match (D8): one side stopped drops the other, so no pause and no
                     // SIGSTOP; lume-menu draws only over a stopped game (it takes the game's
@@ -1671,6 +1914,15 @@ impl Run {
             Effect::Quit => {
                 self.menu_effect(Effect::Close, l, pid, input, ov);
                 self.pending_end.set(Some(End::MenuQuit));
+            }
+            // the call to another console (lume-link 5.3, 5.4); the caller redraws the menu
+            Effect::Call => self.call_start(ov, pid),
+            Effect::CallCancel => self.call_cancel(ov),
+            Effect::Find => self.find_start(ov, pid),
+            Effect::FindCancel => {
+                ov.search = None;
+                linkcall::end_search(&self.runtime);
+                log("link: the search on the cable was cancelled in the menu");
             }
             Effect::ForceClose => {
                 actions::to_daemon(input, lume_core::input::CAPTURE_OFF);

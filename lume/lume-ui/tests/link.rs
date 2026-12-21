@@ -308,22 +308,61 @@ fn the_errors_of_an_invitation_and_invite_again() {
 #[test]
 fn another_version_and_a_port_without_power_say_so() {
     let c = card("version", 1);
+    // the events log of this test (lume-link 3.3: the guidance is an event of the `link` category)
+    std::env::set_var("LUME_RUN", c.root.join("run"));
+    for (lang, old, old_x, pow, pow_x) in [
+        ("en", "The GA36 needs an update", "Both consoles need the same version of Lume to play together.", "The cable has no power", "Move the USB adapter to the other console, or plug in a powered hub."),
+        ("pt", "O GA36 precisa ser atualizado", "Os dois consoles precisam da mesma versão do Lume para jogar juntos.", "O cabo está sem energia", "Passe o adaptador USB para o outro console ou ligue um hub com fonte."),
+        ("es", "La GA36 necesita actualizarse", "Las dos consolas necesitan la misma versión de Lume para jugar juntas.", "El cable no tiene energía", "Pasa el adaptador USB a la otra consola o conecta un hub con fuente."),
+    ] {
+        let (mut a, mut f) = app(&c, lang);
+        let st = LinkState { pid: 41, other: Some(lume_core::link::Other { v: 0, console: Some(console("ga36")) }), ..LinkState::new(Phase::Version) };
+        // 3.3: the guidance comes on its own as the cable shows the other version, once
+        a.handle(link(Some(st.clone())));
+        assert_eq!(a.link_step(), Some(LinkStep::Old), "{lang}");
+        let text = all_text(&draw(&mut a));
+        assert!(text.contains(old) && text.contains(old_x), "{lang}: {text}");
+        press(&mut a, Action::A);
+        assert_eq!(a.link_step(), None);
+        a.handle(link(Some(st)));
+        assert_eq!(a.link_step(), None, "shown once per cable");
+        // the line of the game menu still says it
+        open_game_menu(&mut a);
+        press(&mut a, Action::Down);
+        press(&mut a, Action::A);
+        assert_eq!(a.link_step(), Some(LinkStep::Old));
+        assert!(requests(&mut f).is_empty(), "nothing asked of lume-link");
+        press(&mut a, Action::A);
+        // a host port without power (a GA36 with the adapter and no powered hub)
+        a.handle(link(Some(LinkState { pid: 42, ..LinkState::new(Phase::NoPower) })));
+        assert_eq!(a.link_step(), Some(LinkStep::Power), "{lang}");
+        let text = all_text(&draw(&mut a));
+        assert!(text.contains(pow) && text.contains(pow_x), "{lang}: {text}");
+        press(&mut a, Action::B);
+        assert_eq!(a.link_step(), None);
+        // a new cable (a new lume-link) shows it again
+        a.handle(link(None));
+        a.handle(link(Some(LinkState { pid: 43, ..LinkState::new(Phase::NoPower) })));
+        assert_eq!(a.link_step(), Some(LinkStep::Power));
+    }
+    let ev = fs::read_to_string(c.root.join("run/logs/events.pending")).unwrap();
+    assert!(ev.contains(" link FAIL guidance: the other console speaks protocol 0, this one 1: the other console needs an update"), "{ev}");
+    assert!(ev.contains(" link FAIL guidance: this console is the host of the cable and gives it no power (no_power)"), "{ev}");
+}
+
+#[test]
+fn the_guidance_waits_for_an_invitation_going_on() {
+    let c = card("guide-busy", 1);
     let (mut a, mut f) = app(&c, "en");
-    let st = LinkState { other: Some(lume_core::link::Other { v: 0, console: Some(console("ga36")) }), ..LinkState::new(Phase::Version) };
-    a.handle(link(Some(st)));
+    a.handle(link(Some(session(1))));
     open_game_menu(&mut a);
     press(&mut a, Action::Down);
     press(&mut a, Action::A);
-    assert_eq!(a.link_step(), Some(LinkStep::Old));
-    assert!(all_text(&draw(&mut a)).contains("The GA36 needs an update"));
-    assert!(requests(&mut f).is_empty(), "nothing asked of lume-link");
-    press(&mut a, Action::A);
-    a.handle(link(Some(LinkState::new(Phase::NoPower))));
-    open_game_menu(&mut a);
-    press(&mut a, Action::Down);
-    press(&mut a, Action::A);
+    requests(&mut f);
+    assert_eq!(a.link_step(), Some(LinkStep::Waiting));
+    // the invitation ends with the cable: its notice, then the guidance of the new state
+    a.handle(link(Some(LinkState { pid: 50, ..LinkState::new(Phase::NoPower) })));
     assert_eq!(a.link_step(), Some(LinkStep::Power));
-    assert!(all_text(&draw(&mut a)).contains("The cable has no power"));
 }
 
 #[test]

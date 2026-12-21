@@ -122,7 +122,9 @@ impl MatchInput {
             return None;
         }
         let SocketAddr::V4(server) = start.server else { return None };
-        let role = if state.me == CENTER { LinkRole::Center } else { LinkRole::Member };
+        // the first player hosts: the center, or the member that invited from a running game
+        // with a port (task 5.3); the center then connects to that member
+        let role = if start.players.first() == Some(&state.me) { LinkRole::Center } else { LinkRole::Member };
         Some(MatchInput { role, server, system: system.into(), core: core.into(), mode: start.mode.clone(), game: game.into() })
     }
 
@@ -234,6 +236,16 @@ mod tests {
         assert!(MatchInput::from_state(&s, "gb", "gambatte_lume", "b.gb").is_none());
         assert!(MatchInput::from_state(&state(2, vec![1, 2], "10.55.8.214:56400"), "gb", "gambatte", "b.gb").is_none());
         assert!(MatchInput::from_state(&state(2, vec![1, 2], "[fe80::1]:56400"), "gb", "gambatte_lume", "b.gb").is_none());
+    }
+
+    #[test]
+    fn the_first_player_hosts_even_when_it_is_a_member() {
+        // task 5.3: the member called from its running game with a port; the center connects
+        let center = state(1, vec![2, 1], "10.55.8.214:55435");
+        let m = MatchInput::from_state(&center, "gba", "gambatte_lume", "a.gb").unwrap();
+        assert_eq!(m.launch_value(), "member 10.55.8.214:55435 cable");
+        let member = state(2, vec![2, 1], "10.55.8.213:55435");
+        assert_eq!(MatchInput::from_state(&member, "gba", "gambatte_lume", "a.gb").unwrap().role, LinkRole::Center);
     }
 
     #[test]

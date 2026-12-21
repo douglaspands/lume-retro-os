@@ -390,7 +390,8 @@ impl<G: Gpu> Server<G> {
             let (w, h) = self.size.expect("open menu has buffers");
             (w as usize, h as usize)
         };
-        let key = (st.title.clone(), st.items.clone());
+        // a sheet of the call (lume-link 5.4) may keep the title and change its line under it
+        let key = (format!("{}\t{}", st.title, st.sub.as_deref().unwrap_or("")), st.items.clone());
         if self.base_key.as_ref() != Some(&key) {
             self.base.copy_from_slice(&self.frame);
             let mut img = Image { px: &mut self.base, w, h, pitch: w * 4 };
