@@ -15,9 +15,25 @@ build), com os testes em `tests/unit/test_catalog.py`.
 {
   "schema": 3,
   "systems": [ <sistema>, ... ],
-  "cores":   { "<core>": { "package": "<pacote apk>", "file": "<core>_libretro.so" } }
+  "cores":   { "<core>": { "package": "<pacote apk>", "file": "<core>_libretro.so", "link": [ <modo>, ... ] } }
 }
 ```
+
+`link` é **opcional**: os modos de ligação entre consoles do core (change `lume-link`, D5), o
+preferido primeiro. Sem o campo, o core não liga consoles. Cada `<modo>`:
+
+| Campo | Tipo | Significado |
+|---|---|---|
+| `id` | texto, 1 a 64 de `[A-Za-z0-9._+-]` | nome do modo, único no core; vai no convite (`docs/LUME-LINK.md`) |
+| `max` | inteiro de 2 a 16 | máximo de consoles numa partida |
+| `how` | `input`, `netpacket` ou `core_options` | como liga: `input` = o netplay do RetroArch manda os botões de cada console (sistemas de dois controles); `netpacket` = pacotes do próprio core pelo RetroArch (cabo do GBA no `gpsp`); `core_options` = ligação do próprio core, ligada pelas opções dele (cabo do GB no `gambatte`) |
+| `same` | lista de `core_version` e `game` | o que tem de ser igual nos consoles; `core_version` sempre; `game` obrigatório no `input`, que roda o mesmo jogo nos dois |
+| `systems` | lista de sistemas, **opcional** | os sistemas do core que o modo atende; sem o campo, todos. O `genesis_plus_gx_lume` liga o Master System e o Mega Drive, não o Game Gear |
+| `retroarch` | objeto `{chave: "valor"}`, **opcional** | configurações do RetroArch só da partida (D6); chaves `[a-z0-9_]+`, valores sem aspas nem fim de linha |
+
+O validador recusa o modo que quebrar uma regra, com o core e o modo na mensagem. Hoje só os
+cores de NES, SNES, Master System e Mega Drive têm o modo `pads` (`input`, 2 consoles); o
+porquê das configurações está em `docs/LUME-LINK.md`, "Multijogador por netplay".
 
 Cada `<sistema>` tem exatamente estes campos:
 

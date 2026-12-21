@@ -8,6 +8,11 @@ to the PC's address on its own cable. Nothing of the build changes.
     uv run python tests/device/link_match.py --game <text in the file name> [--member-game <text>]
         [--center r36s] [--system gba] [--hold 60] [--cut] [--keep-open] [--shots DIR] [--core DIR]
 
+--system also takes the two-pad systems (nes, snes, mastersystem, megadrive): RetroArch's netplay
+sends each console's buttons, the centre is player 1 and the member player 2, on the same game;
+the RetroArch settings of the core's link mode in the catalog (`link` in systems.json) go into the
+session with the others.
+
 --core DIR tries a core under test: DIR/<arch>/<name>_libretro.so (arch armv7 or aarch64) goes in
 RAM over the console's <name>_libretro.so and <name>_lume_libretro.so (bind mounts, gone at the end
 and at any reboot), and the core's `link:` log lines are printed.
@@ -36,6 +41,25 @@ CORES = "/usr/lib/libretro"
 EXTRA = "/run/lume/retroarch-extra.cfg"
 # a match is announced to nobody: RetroArch's defaults tell its public lobby and open the router
 EXTRA_KEYS = ('netplay_public_announce = "false"', 'netplay_nat_traversal = "false"')
+
+
+def mode_keys(system: str, arch: str) -> tuple[str, ...]:
+    """EXTRA_KEYS and the RetroArch settings of the link mode of the system's default core on
+    `arch` (the input sync of the two-pad systems; none for the GBA's netpacket)."""
+    from lume_tool import catalog
+
+    cat = catalog.load()
+    s = next((s for s in cat["systems"] if s["id"] == system), None)
+    if s is None:
+        raise SystemExit(f"system {system} is not in the catalog")
+    core = catalog.default_core(s, arch)
+    modes = catalog.link_modes(cat, system, core) if core else []
+    return EXTRA_KEYS + tuple(catalog.retroarch_lines(modes[0]) if modes else ())
+
+
+def trouble(lines: list[str]) -> list[str]:
+    """The netplay log lines that tell a core without netplay or a match out of step."""
+    return [s for s in lines if re.search(r"desync|mismatch|does not support|unsupported", s, re.I)]
 
 
 def netplay_args(center: bool, server: str, name: str) -> str:
@@ -96,7 +120,7 @@ class Console:
         self.sh(f"mkdir -p {WORK} && rm -rf {WORK}/* && cp {RAM_CFG} {WORK}/retroarch.cfg && "
                 f"{{ [ ! -f {q} ] || cp -p {q} {WORK}/save ; }} && "
                 f"{{ [ ! -f {EXTRA} ] || cp {EXTRA} {WORK}/extra ; }} && sync")
-        lines = "\\n".join(EXTRA_KEYS)
+        lines = "\\n".join(mode_keys(self.system, self.arch()))
         self.sh(f"printf '{lines}\\n' >> {EXTRA} && chmod 644 {EXTRA}")
         r = subprocess.run(self._ssh(f"cat > {WORK}/frontend && chmod 755 {WORK} {WORK}/frontend && "
                                      f"mount --bind {WORK}/frontend {SCRIPT}"),
@@ -104,9 +128,12 @@ class Console:
         if r.returncode:
             raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
 
+    def arch(self) -> str:
+        return "armv7" if self.sh("uname -m").strip().startswith("armv7") else "aarch64"
+
     def mount_core(self, folder: Path) -> list[str]:
         """The cores of folder/<arch>/ in RAM over the console's; the paths covered."""
-        arch = "armv7" if self.sh("uname -m").strip().startswith("armv7") else "aarch64"
+        arch = self.arch()
         covered = []
         for so in sorted((folder / arch).glob("*_libretro.so")):
             stem = so.name.removesuffix("_libretro.so")
@@ -246,7 +273,9 @@ def main(argv: list[str] | None = None) -> int:
         check(f"still connected after {held:.0f} s", all(c.linked() and c.running() for c in both))
         for c in both:
             print(f"  {c.name}: {c.speed()}")
-            print("\n".join("    " + s for s in c.netplay_log()))
+            log = c.netplay_log()
+            print("\n".join("    " + s for s in log))
+            check(f"{c.name}: netplay reports no unsupported core and no desync", not trouble(log))
             if args.core:
                 print("\n".join("    " + s for s in c.core_log()))
             if args.shots:

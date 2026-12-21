@@ -417,3 +417,64 @@ def test_validator_romset_must_be_null_or_text():
     errs = catalog.validate(bad)
     assert any(e.startswith("nes:") and "romset" in e for e in errs)
     assert any(e.startswith("gb:") for e in errs)
+
+
+# lume-link D5: two-pad systems link by RetroArch's input sync netplay
+PADS = {"nes", "snes", "mastersystem", "megadrive"}
+
+
+def test_two_pad_systems_have_the_input_mode_on_every_core():
+    for s in CAT["systems"]:
+        for e in catalog.emulators(s, "armv7"):
+            modes = catalog.link_modes(CAT, s["id"], e["core"]) if "core" in e else []
+            if s["id"] in PADS:
+                assert [m["id"] for m in modes] == ["pads"], (s["id"], e["core"])
+                m = modes[0]
+                assert (m["max"], m["how"], m["same"]) == (2, "input", ["core_version", "game"])
+            elif s["id"] != "gba":
+                # gba (gpsp, netpacket) and the cable systems are tasks 2.2, 7.3 and 8.1
+                assert modes == [], (s["id"], e["core"])
+    # the core of the Master System also runs the Game Gear, which has no second pad
+    assert catalog.link_modes(CAT, "gamegear", "genesis_plus_gx_lume") == []
+    assert catalog.link_modes(CAT, "gba", "gpsp_lume") == []
+
+
+def test_input_mode_settings_for_a_weak_console():
+    lines = catalog.retroarch_lines(catalog.link_modes(CAT, "snes", "snes9x2005_plus_lume")[0])
+    # run ahead would take its frames from the netplay latency (an unsigned underflow)
+    assert 'run_ahead_enabled = "false"' in lines and 'preemptive_frames_enable = "false"' in lines
+    # a latency that can grow, so the Cortex-A7 does not replay frames after every late input
+    assert 'netplay_input_latency_frames_min = "1"' in lines
+    assert 'netplay_input_latency_frames_range = "2"' in lines
+    # the console's own pad drives the player the host gives it
+    assert 'netplay_client_swap_input = "true"' in lines
+
+
+def test_validator_checks_the_link_modes():
+    assert catalog.link_errors("c", [{"id": "pads", "max": 2, "how": "input",
+                                      "same": ["core_version", "game"]}], {"nes"}) == []
+    cases = [
+        ([], "non-empty list"),
+        ([{"id": "pads", "max": 2, "how": "input"}], "fields must be"),
+        ([{"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "x": 1}], "fields must be"),
+        ([{"id": "a b", "max": 2, "how": "input", "same": ["core_version", "game"]}], "id must be"),
+        ([{"id": "p", "max": 1, "how": "input", "same": ["core_version", "game"]}], "max must be"),
+        ([{"id": "p", "max": True, "how": "input", "same": ["core_version", "game"]}], "max must be"),
+        ([{"id": "p", "max": 2, "how": "radio", "same": ["core_version"]}], "how must be"),
+        ([{"id": "p", "max": 2, "how": "netpacket", "same": ["save"]}], "same must be"),
+        ([{"id": "p", "max": 2, "how": "netpacket", "same": ["game"]}], "core_version"),
+        ([{"id": "p", "max": 2, "how": "input", "same": ["core_version"]}], "same game"),
+        ([{"id": "p", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["gb"]}], "systems must be"),
+        ([{"id": "p", "max": 2, "how": "input", "same": ["core_version", "game"],
+           "retroarch": {"netplay_check_frames": 'x"y'}}], "retroarch must"),
+        ([{"id": "p", "max": 2, "how": "netpacket", "same": ["core_version"]}] * 2, "repeated id"),
+    ]
+    for modes, why in cases:
+        errs = catalog.link_errors("c", modes, {"nes"})
+        assert any(e.startswith("core c:") and why in e for e in errs), (modes, errs)
+    bad = copy.deepcopy(CAT)
+    bad["cores"]["fceumm"]["link"][0]["systems"] = ["snes"]
+    bad["cores"]["gpsp"]["extra"] = 1
+    errs = catalog.validate(bad)
+    assert any(e.startswith("core fceumm: link mode pads: systems") for e in errs)
+    assert any(e.startswith("core gpsp: fields") for e in errs)

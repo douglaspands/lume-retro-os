@@ -39,3 +39,26 @@ def test_one_game_only():
 
 def test_the_lobby_is_never_told():
     assert 'netplay_public_announce = "false"' in link_match.EXTRA_KEYS
+
+
+def test_gba_keeps_its_settings():
+    for arch in ("armv7", "aarch64"):
+        assert link_match.mode_keys("gba", arch) == link_match.EXTRA_KEYS
+
+
+def test_two_pad_systems_add_the_input_sync_settings():
+    for system in ("nes", "snes", "mastersystem", "megadrive"):
+        keys = link_match.mode_keys(system, "armv7")
+        assert keys[:len(link_match.EXTRA_KEYS)] == link_match.EXTRA_KEYS
+        assert 'run_ahead_enabled = "false"' in keys and 'netplay_client_swap_input = "true"' in keys
+        # a quote or a percent sign would break the printf that writes them on the console
+        assert not any("'" in k or "%" in k or "\\" in k for k in keys)
+    with pytest.raises(SystemExit, match="not in the catalog"):
+        link_match.mode_keys("nosuch", "armv7")
+
+
+def test_trouble_in_the_netplay_log():
+    assert link_match.trouble(["[Netplay] Netplay savestate loading failed: Prepare for desync!",
+                               "[Netplay] Netplay CRCs mismatch!", "[Netplay] Connected"]) == [
+        "[Netplay] Netplay savestate loading failed: Prepare for desync!",
+        "[Netplay] Netplay CRCs mismatch!"]

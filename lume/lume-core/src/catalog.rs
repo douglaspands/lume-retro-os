@@ -47,6 +47,45 @@ impl Emulator {
 pub struct Core {
     pub package: String,
     pub file: String,
+    /// the ways this core links consoles, the preferred first (lume-link D5); the build
+    /// validates them (`lume_tool.catalog.link_errors`)
+    #[serde(default)]
+    pub link: Vec<LinkMode>,
+}
+
+/// A link mode of a core (lume-link D5, docs/CATALOG.md).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LinkMode {
+    pub id: String,
+    /// the most consoles in one match
+    pub max: u8,
+    /// `input` (RetroArch's netplay sends the buttons), `netpacket` (the core's own packets)
+    /// or `core_options` (the core's own link, set by its options)
+    pub how: String,
+    /// what must be equal on every console: `core_version`, `game`
+    pub same: Vec<String>,
+    /// the systems of the core the mode serves; empty = all of them
+    #[serde(default)]
+    pub systems: Vec<String>,
+    /// RetroArch settings of the match, only for its session (D6)
+    #[serde(default)]
+    pub retroarch: BTreeMap<String, String>,
+}
+
+impl LinkMode {
+    pub fn serves(&self, system: &str) -> bool {
+        self.systems.is_empty() || self.systems.iter().any(|s| s == system)
+    }
+
+    /// The mode as an offer carries it (link.rs).
+    pub fn offer(&self) -> crate::link::Mode {
+        crate::link::Mode { id: self.id.clone(), max: self.max }
+    }
+
+    /// The RetroArch settings as lines of a .cfg, in key order.
+    pub fn retroarch_cfg(&self) -> String {
+        self.retroarch.iter().map(|(k, v)| format!("{k} = \"{v}\"\n")).collect()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -219,6 +258,11 @@ impl Catalog {
 
     pub fn system(&self, id: &str) -> Option<&System> {
         self.systems.iter().find(|s| s.id == id)
+    }
+
+    /// The link modes of `core` for `system`, the preferred first; empty = no link.
+    pub fn link_modes(&self, system: &str, core: &str) -> Vec<&LinkMode> {
+        self.cores.get(core).map_or_else(Vec::new, |c| c.link.iter().filter(|m| m.serves(system)).collect())
     }
 
     /// Path of a libretro core: the file of the catalog entry, or `<core>_libretro.so` for a
@@ -409,6 +453,43 @@ mod tests {
                 assert!(runners.contains_key(&e.runner), "{} {}", s.id, e.runner);
             }
         }
+    }
+
+    #[test]
+    fn two_pad_systems_link_by_input_sync() {
+        let cat = image_catalog();
+        for (system, core) in [
+            ("nes", "fceumm"),
+            ("nes", "nestopia"),
+            ("snes", "snes9x2005_plus_lume"),
+            ("mastersystem", "genesis_plus_gx_lume"),
+            ("megadrive", "genesis_plus_gx_lume"),
+            ("megadrive", "picodrive"),
+        ] {
+            let modes = cat.link_modes(system, core);
+            assert_eq!(modes.len(), 1, "{system} {core}");
+            let m = modes[0];
+            assert_eq!((m.how.as_str(), m.same.as_slice()), ("input", ["core_version".to_string(), "game".into()].as_slice()));
+            assert_eq!(m.offer(), crate::link::Mode { id: "pads".into(), max: 2 });
+            let cfg = m.retroarch_cfg();
+            assert!(cfg.contains("run_ahead_enabled = \"false\"\n"), "{cfg}");
+            assert!(cfg.contains("netplay_input_latency_frames_range = \"2\"\n"), "{cfg}");
+        }
+        // same core, a system without a second pad; GBA is still the netpacket of gpsp (7.3);
+        // a core only the card names
+        assert!(cat.link_modes("gamegear", "genesis_plus_gx_lume").is_empty());
+        assert!(cat.link_modes("gba", "gpsp_lume").is_empty());
+        assert!(cat.link_modes("snes", "snes9x").is_empty());
+    }
+
+    #[test]
+    fn a_core_without_link_reads_as_before() {
+        let text = r#"{"schema":3,"systems":[],"cores":{"a":{"package":"p","file":"a_libretro.so"},
+            "b":{"package":"q","file":"b_libretro.so","link":[{"id":"cable","max":4,"how":"netpacket","same":["core_version"]}]}}}"#;
+        let cat = Catalog::parse(text).unwrap();
+        assert!(cat.cores["a"].link.is_empty());
+        let m = &cat.link_modes("gba", "b")[0];
+        assert!(m.serves("anything") && m.retroarch_cfg().is_empty());
     }
 
     #[test]
