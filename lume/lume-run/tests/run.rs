@@ -210,10 +210,11 @@ fn retroarch_quit_arrives_before_any_signal() {
     assert!(e.events().contains("game OK snes fake fakecore exit=0 end=quit-combo"), "{}", e.events());
 }
 
-/// The power FIFO `$LUME_RUN/power`, read without blocking (the test is the power service).
+/// The power FIFO `$LUME_RUN/power/cmd`, read without blocking (the test is the power service).
 fn power_fifo(e: &Env) -> (PathBuf, fs::File) {
     use std::os::unix::fs::OpenOptionsExt;
-    let p = e.dir.join("run/power");
+    fs::create_dir_all(e.dir.join("run/power")).unwrap();
+    let p = e.dir.join("run/power/cmd");
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o660) }, 0);
     let r = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&p).unwrap();

@@ -68,7 +68,8 @@
 #   only a `refused` record is printed). A missing card file is not an error.
 # pp_floor <image.conf>   prints the effective game floor in kHz (empty: none).
 # pp_state <console> <image.conf> [card.conf]
-#   prints the /run/lume/power.state content (docs/LOGS.md): header from sysfs, then the pp_load
+#   prints the lines of /run/lume/power/state after its `version` and `pid` (docs/LOGS.md,
+#   docs/SERVICOS.md section 1): header from sysfs, then the pp_load
 #   records, then `scenario $PP_SCENARIO` and `current $PP_PROFILE`.
 #
 # Environment: PP_SYS = sysfs root (default /sys), for tests. pp_log may be defined by the

@@ -228,7 +228,7 @@ impl Drop for FakeRa {
     }
 }
 
-/// The power service: the FIFO `$LUME_RUN/power`, read without blocking.
+/// The power service: the FIFO `$LUME_RUN/power/cmd`, read without blocking.
 struct Power {
     r: fs::File,
     got: RefCell<String>,
@@ -236,7 +236,8 @@ struct Power {
 
 impl Power {
     fn new(run: &Path) -> Power {
-        let p = run.join("power");
+        fs::create_dir_all(run.join("power")).unwrap();
+        let p = run.join("power/cmd");
         mkfifo(&p);
         Power { r: fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&p).unwrap(), got: RefCell::new(String::new()) }
     }

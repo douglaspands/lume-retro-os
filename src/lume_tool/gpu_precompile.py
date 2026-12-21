@@ -66,7 +66,10 @@ FOSSILIZE_BIN = f"{gpu_corpus.LAYER_DIR}/root/usr/bin/fossilize-replay"
 # A game is open while the power service's scenario is `game` (lume-run tells it at every game,
 # RetroArch, PPSSPP and ports alike). Not `pidof lume-run`: lume-run is the session supervisor,
 # the launcher's parent, and runs all the time (seen on the R36S, 2026-12-14: no job ever started)
-POWER_STATE = "/run/lume/power.state"
+# Its state is power/state (the channel contract since lume-integration 3.2); an image from before
+# has only power.state (on a newer one, a link to the same file)
+POWER_STATE = "/run/lume/power/state"
+POWER_STATE_OLD = "/run/lume/power.state"
 GLES_BATCH = 16                     # .shader_test files per replayer process
 PIPELINE_BATCH = 16                 # pipelines of one database per fossilize-replay process
 IDLE_MIN_UPTIME_S = 600             # the idle mode keeps well away from the boot (P-58)
@@ -228,7 +231,8 @@ def _step_line(step: Step, corpus: str, threads: int) -> str:
             f" {q(f'{corpus}/vulkan/{h}.foz')}")
 
 
-GAME_CHECK = f"grep -qx 'scenario game' {POWER_STATE} 2>/dev/null"
+# -q: a match in either file is a game, a missing one is no error (-s)
+GAME_CHECK = f"grep -qxs 'scenario game' {POWER_STATE} {POWER_STATE_OLD}"
 
 
 def job_script(plan: Plan, mesa: str, *, base: str = DEVICE_DIR, state: str = STATE_DIR,

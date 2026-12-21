@@ -69,8 +69,10 @@ fn dead_pid() -> u32 {
 fn status_prints_one_block_per_service_in_well_under_a_second() {
     let d = tree("status");
     let run = d.join("run");
-    write(&run.join("power.state"), "console ga36\nscenario menu\ncurrent default\n");
-    write(&run.join("sleep/status"), "awake\n");
+    // lume-power and lume-sleep follow the contract (lume-integration 3.2): their `state`, as
+    // the services write it; lume-sleep's other files are not its state
+    write(&run.join("power/state"), &format!("version 1\npid {}\nconsole ga36\nscenario menu\ncurrent default\n", std::process::id()));
+    write(&run.join("sleep/state"), "version 1\nphase resuming\nseq 3\n");
     write(&run.join("sleep/phase"), "resume 3\n");
     fs::create_dir_all(run.join("link")).unwrap();
     LinkState::new(Phase::Search).write(&run.join("link/state")).unwrap();
@@ -89,15 +91,15 @@ fn status_prints_one_block_per_service_in_well_under_a_second() {
     assert_eq!(
         s,
         format!(
-            "power: running\n  console ga36\n  scenario menu\n  current default\n\
-             sleep: running\n  phase resume 3\n  status awake\n\
-             link: running\n  me 0\n  phase search\n  pid {}\n\
+            "power: running\n  version 1\n  pid {pid}\n  console ga36\n  scenario menu\n  current default\n\
+             sleep: running\n  version 1\n  phase resuming\n  seq 3\n\
+             link: running\n  me 0\n  phase search\n  pid {pid}\n\
              bt: running\n  job id 9\n  job what scan\n  job state done\n\
              net: running\n\
              card: running\n  card2-status ok 63887458304\n\
              clock: unavailable (unknown state version 9)\n\
              progress: not running\n",
-            std::process::id()
+            pid = std::process::id()
         )
     );
     assert!(!s.contains("secretpass") && !s.contains("pair"));
@@ -106,7 +108,10 @@ fn status_prints_one_block_per_service_in_well_under_a_second() {
     assert_eq!(err, "lume-ctl: clock state version 9 unknown (this side knows 1): service treated as unavailable\n");
     // one service, or a few
     let out = ctl(&d, &["status", "card", "power"]);
-    assert_eq!(text(&out.stdout), "card: running\n  card2-status ok 63887458304\npower: running\n  console ga36\n  scenario menu\n  current default\n");
+    assert_eq!(
+        text(&out.stdout),
+        format!("card: running\n  card2-status ok 63887458304\npower: running\n  version 1\n  pid {}\n  console ga36\n  scenario menu\n  current default\n", std::process::id())
+    );
 }
 
 #[test]
@@ -129,6 +134,15 @@ fn a_stopped_service_and_one_left_by_a_dead_process_are_not_running() {
     let out = ctl(&d, &["status", "card", "link"]);
     assert_eq!(text(&out.stdout), "card: not running\nlink: not running\n");
     assert_eq!(text(&out.stderr), "");
+    // the same for lume-power and lume-sleep (a crash leaves the `state`; the FIFO is gone)
+    write(&run.join("power/state"), &format!("version 1\npid {dead}\nconsole ga36\nscenario menu\n"));
+    write(&run.join("sleep/state"), &format!("version 1\nphase awake\npid {dead}\n"));
+    let out = ctl(&d, &["status", "power", "sleep"]);
+    assert_eq!(text(&out.stdout), "power: not running\nsleep: not running\n");
+    // the file of a lume-power from before the contract (no version) is not read as a state
+    write(&run.join("power/state"), "console ga36\nscenario menu\n");
+    let out = ctl(&d, &["status", "power"]);
+    assert_eq!(text(&out.stdout), "power: unavailable (malformed state: version)\n");
     // a link state of another version is not read
     write(&run.join("link/state"), "{\"v\":2,\"phase\":\"search\",\"pid\":1}\n");
     let out = ctl(&d, &["status", "link"]);
@@ -165,7 +179,7 @@ fn a_request_to_a_service_that_is_not_running_returns_at_once() {
     // the client never makes the folder of a service that is not there
     assert!(!run.join("card").exists() && !run.join("sleep").exists());
     // FIFOs left by services that stopped: nobody reads them
-    mkfifo(&run.join("power"));
+    mkfifo(&run.join("power/cmd"));
     mkfifo(&run.join("link/cmd"));
     mkfifo(&run.join("clock/cmd"));
     not_running(&["power", "reload"]);
@@ -177,9 +191,9 @@ fn a_request_to_a_service_that_is_not_running_returns_at_once() {
 fn a_request_reaches_the_service_and_says_where_to_look() {
     let d = tree("up");
     let run = d.join("run");
-    // power: the FIFO of lume-power
-    mkfifo(&run.join("power"));
-    let mut power = reader(&run.join("power"));
+    // power: the contract `cmd` of lume-power, through its client
+    mkfifo(&run.join("power/cmd"));
+    let mut power = reader(&run.join("power/cmd"));
     let out = ctl(&d, &["power", "reload"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(
@@ -240,8 +254,9 @@ fn a_request_reaches_the_service_and_says_where_to_look() {
 fn what_is_not_a_request_is_refused_before_anything_is_sent() {
     let d = tree("usage");
     let run = d.join("run");
-    mkfifo(&run.join("power"));
-    let mut power = reader(&run.join("power"));
+    // lume-power has its contract `cmd`: its client still checks the request before it
+    mkfifo(&run.join("power/cmd"));
+    let mut power = reader(&run.join("power/cmd"));
     for args in [
         &[][..],
         &["bogus"],
@@ -310,12 +325,14 @@ fn watch_prints_a_change_and_an_event_within_a_second() {
     let d = tree("watch");
     let run: PathBuf = d.join("run");
     write(&run.join("logs/events.pending"), "2026-12-21T10:00:00 7 old OK before the watch\n");
+    // lume-power's folder, made at its start before any state
+    fs::create_dir(run.join("power")).unwrap();
     let mut child = Killed(command(&d, &["watch"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
     let rx = lines_of(&mut child.0);
     expect(&rx, Duration::from_secs(5), "start", |l| l.starts_with("watching: power sleep link bt net card clock progress"));
     // a state replaced by its writer
-    fs::write(run.join(".power.state.tmp"), "console ga36\nscenario game\n").unwrap();
-    fs::rename(run.join(".power.state.tmp"), run.join("power.state")).unwrap();
+    fs::write(run.join("power/.state.tmp"), "version 1\nconsole ga36\nscenario game\n").unwrap();
+    fs::rename(run.join("power/.state.tmp"), run.join("power/state")).unwrap();
     expect(&rx, SECOND, "power block", |l| l.starts_with('[') && l.ends_with("] power: running"));
     expect(&rx, SECOND, "power line", |l| l == "  scenario game");
     // an event, and only the new one

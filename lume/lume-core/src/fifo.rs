@@ -1,4 +1,4 @@
-//! Requests to a service through its FIFO (`/run/lume/power`, `/run/lume/link/cmd`): one line,
+//! Requests to a service through its FIFO (`/run/lume/power/cmd`, `/run/lume/link/cmd`): one line,
 //! written without blocking and without creating the FIFO. No reader, no FIFO or a full pipe
 //! is "not delivered", never a wait: a game or the launcher never waits for a service.
 

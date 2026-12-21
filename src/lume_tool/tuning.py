@@ -80,7 +80,10 @@ INFO_DIR = "/usr/share/lume/libretro-info"
 SAVE_DIR = "/run/lume/tuning"
 LOGS_RAM = "/run/lume/logs"
 LOGS_DIR = "/storage/logs"
-POWER_STATE = "/run/lume/power.state"
+# lume-power's state (the channel contract since lume-integration 3.2), and its path on an image
+# from before it (power.state, kept there as a link while an older reader may look)
+POWER_STATE = "/run/lume/power/state"
+POWER_STATE_OLD = "/run/lume/power.state"
 # the launcher's folder on the card (lume-core paths::card) and the cores (paths::cores_dir)
 CARD = "/storage/system/lume"
 INDEX_DIR = f"{CARD}/cache/index"          # lume-index: <system>.bin, records sorted for the grid
@@ -403,7 +406,7 @@ def started_core(line: str) -> str | None:
 def power_check_command() -> str:
     """Prints `manual <profile>` when lume-power is in manual mode (the measurement wants
     the normal governor profile), nothing otherwise."""
-    return f"grep '^manual ' {POWER_STATE} 2>/dev/null; true"
+    return f"{{ cat {POWER_STATE} 2>/dev/null || cat {POWER_STATE_OLD} 2>/dev/null; }} | grep '^manual '; true"
 
 
 def build_id_command() -> str:

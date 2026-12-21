@@ -1,4 +1,6 @@
-//! Writer of the power FIFO `/run/lume/power` (openspec game-governor, D1/D2).
+//! Writer of the request FIFO of `lume-power`, `/run/lume/power/cmd` (openspec game-governor,
+//! D1/D2; the `cmd` of the channel contract since lume-integration 3.2, docs/SERVICOS.md
+//! sections 1 and 19; until then the FIFO was `/run/lume/power` itself).
 //!
 //! Protocol: one message per line, `menu`, `idle`, `game <system> <core> [<key>]`, `end`,
 //! `reload`, `suspend` or `resume` (the last two from `lume-sleep`), `match on|off` (lume-run,
@@ -6,6 +8,7 @@
 //! The writer opens the FIFO with `O_NONBLOCK` and never creates it: without the service (no
 //! reader, no FIFO, full pipe) the message is dropped and the caller goes on. A game or the
 //! launcher never waits for the power service. English only, and never a game name or path.
+//! Every line is a request of the contract (`verb [args]`, [`crate::contract::check_request`]).
 
 use std::path::PathBuf;
 
@@ -53,6 +56,32 @@ impl Message {
             Message::Match(false) => "match off\n".to_string(),
         }
     }
+
+    /// The message of one request line (with or without its end), as the service takes it:
+    /// [`Message::line`] read back. None for anything the service would not act on as asked (an
+    /// unknown verb, a `game` without its core, a fourth word that is not a game key), so a
+    /// client that checks with it never sends a line that means something else.
+    pub fn parse(line: &str) -> Option<Message> {
+        let (verb, args) = crate::contract::parse_request(line)?;
+        let words: Vec<&str> = if args.is_empty() { Vec::new() } else { args.split(' ').collect() };
+        Some(match (verb, words.as_slice()) {
+            ("menu", []) => Message::Menu,
+            ("idle", []) => Message::Idle,
+            ("end", []) => Message::End,
+            ("reload", []) => Message::Reload,
+            ("suspend", []) => Message::Suspend,
+            ("resume", []) => Message::Resume,
+            ("match", ["on"]) => Message::Match(true),
+            ("match", ["off"]) => Message::Match(false),
+            ("game", [system, core]) if !system.is_empty() && !core.is_empty() => {
+                Message::Game { system: system.to_string(), core: core.to_string(), key: String::new() }
+            }
+            ("game", [system, core, key]) if !system.is_empty() && !core.is_empty() && is_game_key(key) => {
+                Message::Game { system: system.to_string(), core: core.to_string(), key: key.to_string() }
+            }
+            _ => return None,
+        })
+    }
 }
 
 /// The roms root that per-game keys are relative to (`ROMS/roms/`).
@@ -88,9 +117,9 @@ pub fn is_game_key(s: &str) -> bool {
     s.len() == 16 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Path of the FIFO: `$LUME_RUN/power` (default `/run/lume/power`).
+/// Path of the FIFO: `$LUME_RUN/power/cmd` (default `/run/lume/power/cmd`).
 pub fn fifo_path() -> PathBuf {
-    crate::paths::POWER.path()
+    crate::paths::POWER_CMD.path()
 }
 
 /// Writes the message to `path` without blocking. Errors mean "not delivered" (no FIFO, no
@@ -142,6 +171,35 @@ mod tests {
             Message::Game { system: "snes".into(), core: "snes9x2005_plus".into(), key: key.clone() }.line(),
             format!("game snes snes9x2005_plus {key}\n")
         );
+    }
+
+    /// The contract side of the `cmd` (docs/SERVICOS.md 19.4): every line is one request of the
+    /// format, and the service's reading of it gives the same message back.
+    #[test]
+    fn every_line_is_a_contract_request_and_reads_back() {
+        let key = game_key("/storage/roms/snes/x.sfc");
+        let all = [
+            Message::Menu,
+            Message::Idle,
+            Message::End,
+            Message::Reload,
+            Message::Suspend,
+            Message::Resume,
+            Message::Match(true),
+            Message::Match(false),
+            Message::Game { system: "snes".into(), core: "snes9x".into(), key: String::new() },
+            Message::Game { system: "snes".into(), core: "snes9x".into(), key },
+        ];
+        for m in all {
+            let line = m.line();
+            assert!(crate::contract::check_request(line.trim_end_matches('\n')).is_ok(), "{line:?}");
+            assert_eq!(Message::parse(&line), Some(m.clone()), "{line:?}");
+        }
+        // what the service would not take as asked is refused before the FIFO
+        for bad in ["", "bogus", "menu now", "match", "match maybe", "game snes", "game snes snes9x not-a-key", "game a b c d", "Menu", "menu ", "end\r"] {
+            assert_eq!(Message::parse(bad), None, "{bad:?}");
+        }
+        assert!(fifo_path().ends_with("power/cmd"));
     }
 
     #[test]

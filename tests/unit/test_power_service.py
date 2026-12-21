@@ -1,7 +1,8 @@
 """Tests for the lume-power service (openspec game-governor, node 2.2).
 
 The service is POSIX shell: each test runs it with `sh` against a fake sysfs tree, talks to it
-through its FIFO and reads the sysfs writes (PW_TRACE), the events and power.state.
+through its FIFO (power/cmd) and reads the sysfs writes (PW_TRACE), the events and its state
+(power/state, the channel contract since lume-integration 3.2).
 """
 
 import os
@@ -164,7 +165,7 @@ class Service:
     def start(self):
         self.proc = subprocess.Popen(["sh", str(SERVICE), "run"], env=self.env,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        self.wait(lambda: (self.run / "power.state").exists(), "power.state")
+        self.wait(lambda: (self.run / "power/state").exists(), "power/state")
         return self
 
     def stop(self):
@@ -177,7 +178,7 @@ class Service:
                               text=True, timeout=10)
 
     def send(self, line: str):
-        fd = os.open(self.run / "power", os.O_WRONLY | os.O_NONBLOCK)
+        fd = os.open(self.run / "power/cmd", os.O_WRONLY | os.O_NONBLOCK)
         try:
             os.write(fd, (line + "\n").encode())
         finally:
@@ -208,7 +209,7 @@ class Service:
         self.trace.write_text("")
 
     def state(self):
-        return (self.run / "power.state").read_text().splitlines()
+        return (self.run / "power/state").read_text().splitlines()
 
     def sysfs(self, rel):
         return (self.sys / rel).read_text().strip()
@@ -416,10 +417,28 @@ def test_reload_outside_a_game_applies_now(tmp_path, services):
     assert "profile card menu max=648000" in s.state()
 
 
+# The state of the channel contract (docs/SERVICOS.md 19.2, lume-core contract.rs): the first
+# line `version <n>`, then `key value` lines, a key of [a-z0-9_.-], one space, no space at either
+# end of the value, no control character, every line ended (lume-integration 3.2)
+CONTRACT_LINE = re.compile(r"[a-z0-9_.-]{1,64}(?: [^\x00-\x1f\x7f ](?:[^\x00-\x1f\x7f]*[^\x00-\x1f\x7f ])?)?")
+
+
+def assert_contract_state(text: str, version: int = 1):
+    assert text.endswith("\n"), "a state ends with its end of line"
+    lines = text[:-1].split("\n")
+    assert lines[0] == f"version {version}"
+    for line in lines[1:]:
+        assert CONTRACT_LINE.fullmatch(line), f"out of the contract: {line!r}"
+        assert not line.startswith("version"), line
+
+
 def test_power_state_content(tmp_path, services):
     s = services(tmp_path, conf=PROFILES, card="idle after=300\n").start()
     st = s.state()
-    assert st[0] == "console ga36"
+    # the contract's lines first: the version and the service's pid
+    assert st[0] == "version 1"
+    assert st[1] == f"pid {s.proc.pid}"
+    assert st[2] == "console ga36"
     assert "enabled default 1" in st
     assert f"cpu_freqs {A33_FREQS}" in st
     assert "cpu_cores 4" in st
@@ -431,11 +450,62 @@ def test_power_state_content(tmp_path, services):
     assert "battery image warn=5 critical=3" in st
     assert "idle card after=300" in st
     assert st[-2:] == ["scenario boot", "current boot"]
-    mode = (s.run / "power.state").stat().st_mode & 0o777
+    assert_contract_state((s.run / "power/state").read_text())
+    folder = s.run / "power"
+    assert folder.is_dir() and folder.stat().st_mode & 0o777 == 0o750
+    mode = (folder / "state").stat().st_mode & 0o777
     assert mode == 0o640
-    assert not (s.run / "power.state.tmp").exists()
-    fifo = s.run / "power"
+    # the temporary of the rename is hidden in the folder and gone
+    assert sorted(p.name for p in folder.iterdir()) == ["cmd", "state"]
+    fifo = folder / "cmd"
     assert fifo.is_fifo() and fifo.stat().st_mode & 0o777 == 0o620
+    # the path of before the contract is a link to the state, for an older reader
+    old = s.run / "power.state"
+    assert old.is_symlink() and os.readlink(old) == "power/state"
+    assert old.read_text() == (folder / "state").read_text()
+    # the command line prints the state
+    assert s.cli("status").stdout.splitlines() == s.state()
+
+
+def test_power_state_follows_the_contract_in_every_scenario(tmp_path, services):
+    # a card file saved on a PC with CR LF ends, a key with spaces around and an empty table: the
+    # service reads its records as before, the published state stays in the contract's format
+    card = "idle  after=300  \r\nprofile heavy governor=performance\r\ncore snes9x heavy\r\n"
+    s = services(tmp_path, conf=PROFILES, card=card).start()
+    for line in ("game snes snes9x", "match on", "end", "idle", "menu"):
+        s.send(line)
+        time.sleep(0.2)
+        assert_contract_state((s.run / "power/state").read_text())
+    s.wait(lambda: "scenario menu" in s.state(), "menu")
+    st = s.state()
+    assert not any("\r" in line for line in st)
+    assert any(line.startswith(("idle card", "refused card idle")) for line in st), st
+    r = s.cli("set", "idle")
+    assert r.returncode == 0, r.stderr
+    s.wait(lambda: "manual idle" in s.state(), "manual line")
+    assert_contract_state((s.run / "power/state").read_text())
+
+
+def test_the_layout_of_an_older_service_is_replaced(tmp_path, services):
+    # before lume-integration 3.2 the FIFO was run/power itself and the state run/power.state;
+    # a service of this build takes their place (a respawn after an upgrade without a reboot)
+    s = services(tmp_path, conf=PROFILES)
+    os.mkfifo(s.run / "power")
+    (s.run / "power.state").write_text("console ga36\nscenario menu\n")
+    s.start()
+    assert (s.run / "power").is_dir() and (s.run / "power/cmd").is_fifo()
+    assert os.readlink(s.run / "power.state") == "power/state"
+    assert s.state()[0] == "version 1"
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    # a respawn finds the folder and the link in place (the state of the first one stays until
+    # the new one writes its own, with its pid)
+    s.stop()
+    s.start()
+    s.wait(lambda: f"pid {s.proc.pid}" in s.state(), "the new service's state")
+    s.send("idle")
+    s.wait_event("profile: idle -> idle")
+    assert os.readlink(s.run / "power.state") == "power/state"
 
 
 def test_battery_default_line_without_battery_entry(tmp_path, services):
@@ -1169,7 +1239,11 @@ def test_auto_profile_starts_the_controller_with_the_gpu_range(tmp_path, service
     assert a[a.index("--mode") + 1] == "auto"
     assert a[a.index("--gpu-min") + 1] == "144000000" and a[a.index("--gpu-max") + 1] == "384000000"
     assert a[a.index("--gpu") + 1] == str(s.sys / "class/devfreq/1c40000.gpu")
-    assert a[a.index("--state") + 1] == str(s.run / "powerctl.state")
+    # the controller's contract state in its folder, made with its first start, and the path of
+    # before as a link for an older lume-logd (lume-integration 3.2)
+    assert a[a.index("--state") + 1] == str(s.run / "powerctl/state")
+    assert (s.run / "powerctl").is_dir()
+    assert os.readlink(s.run / "powerctl.state") == "powerctl/state"
     s.send("end")
     s.wait_event("power OK controller:")
 

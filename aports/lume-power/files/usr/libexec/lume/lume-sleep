@@ -27,8 +27,8 @@
 #      logged and the suspension goes on, with the check at the wake all the same.
 #   5. backlight 0, the level remembered
 #   6. Wi-Fi radio off, only when it was on (NetworkManager, nmcli)
-#   7. governor: `suspend` to the FIFO of lume-power (device-fixes 8.6 adds the scenario; an
-#      older lume-power ignores the message)
+#   7. governor: `suspend` to the FIFO of lume-power, /run/lume/power/cmd (device-fixes 8.6 adds
+#      the scenario; an older lume-power ignores the message)
 #   8. USB gadget unbound from the UDC, the name remembered (J1 on the GA36: without it the
 #      musb never comes back after freeze and the PC loses the console)
 #   8b. wakeup sources (task 8.1): each `nowake <device folder under /sys>` line of the console
@@ -64,12 +64,19 @@
 # no session, or one that did not power off within 30 s, this runs `poweroff` itself (the
 # shutdown runlevel, with its own read-only remount).
 #
+# Where the service is shows in <dir>/state, the state of the channel contract (lume-integration
+# 3.2, docs/SERVICOS.md sections 2 and 19; lume_core::sleep::Status::to_state): `version 1`,
+# `phase awake|suspending|suspended|resuming|poweroff`, `seq <n>` while a sequence runs, `mode
+# freeze|mem` while suspended, and `pid` of the service (the inotifyd that runs the handlers,
+# SL_PID). usb-gadget and the PC read it. The private one-line copy /run/lume/sleep.status
+# (outside the folder the game group writes to) is only for the admission of a request here.
+#
 # Environment for the tests: SL_LIBDIR, SL_RUN, LUME_SLEEP_DIR, LUME_SLEEP_CONF, SL_SYS,
 # SL_GROUP, SL_OWNER (uid trusted for `clients`), SL_KMSG, SL_WAIT (tenths of a second),
 # SL_STEP, SL_GUARD (centiseconds), SL_USB_DELAY, SL_POWEROFF, SL_POWEROFF_WAIT,
 # SL_SESSION_PID, SL_CLOCK, SL_NMCLI, SL_SYNC, SL_TIMEOUT, SL_POWER_FIFO, SL_UPTIME, SL_SELF,
 # SL_TRACE (one line per step and per sysfs write), SL_PERSIST, SL_MOUNT, SL_CARDID,
-# SL_REBOOT, SL_SYSRQ, SL_RO_TRIES, SL_CARD_TRIES, SL_TEST_WAKE, SL_RTC_DIR, BOARD_FILE,
+# SL_REBOOT, SL_SYSRQ, SL_RO_TRIES, SL_CARD_TRIES, SL_TEST_WAKE, SL_RTC_DIR, SL_PID, BOARD_FILE,
 # LOGS_RAM, LOGS_DIR, LOGS_MOUNT, MOUNTS_FILE.
 
 SL_LIBDIR=${SL_LIBDIR:-/usr/libexec/lume}
@@ -97,7 +104,7 @@ SL_CLOCK=${SL_CLOCK:-lume-clock}
 SL_NMCLI=${SL_NMCLI:-nmcli}
 SL_SYNC=${SL_SYNC:-sync}
 SL_TIMEOUT=${SL_TIMEOUT:-timeout}
-SL_POWER_FIFO=${SL_POWER_FIFO:-$SL_RUN/power}
+SL_POWER_FIFO=${SL_POWER_FIFO:-$SL_RUN/power/cmd}
 SL_UPTIME=${SL_UPTIME:-/proc/uptime}
 SL_SELF=${SL_SELF:-$0}
 SL_TRACE=${SL_TRACE:-}
@@ -113,6 +120,8 @@ SL_CARD_TRIES=${SL_CARD_TRIES:-5}
 SL_UDC_FILE=$SL_SYS/kernel/config/usb_gadget/lume/UDC
 SL_TEST_WAKE=${SL_TEST_WAKE:-$SL_RUN/sleep.test-wake}
 SL_RTC_DIR=${SL_RTC_DIR:-$SL_SYS/class/rtc/rtc0}
+# the pid of the service (inotifyd, exported by sl_service to its handlers), for `pid` of the state
+SL_PID=${SL_PID:-}
 # private state, outside the folder the game group writes to (root only)
 SL_SEQ_FILE=$SL_RUN/sleep.seq
 SL_STATUS_FILE=$SL_RUN/sleep.status
@@ -168,10 +177,19 @@ sl_put() {
 	printf '%s\n' "$2" >"$SL_RUN/.sleep.$1.tmp" && mv -f "$SL_RUN/.sleep.$1.tmp" "$SL_DIR/$1"
 }
 
-# sl_status <status line>: the private copy (what the admission reads) and the published one
+# sl_status <status line>: the private copy (what the admission reads) and the state of the
+# contract, `phase`, `seq` and `mode` from the words of the line (lume_core::sleep::Status)
 sl_status() {
 	printf '%s\n' "$*" >"$SL_STATUS_FILE"
-	sl_put status "$*"
+	set -f
+	# shellcheck disable=SC2086
+	set -- $*
+	set +f
+	sl_put state "version 1
+phase $1${2:+
+seq $2}${3:+
+mode $3}${SL_PID:+
+pid $SL_PID}"
 }
 
 sl_phase() {
@@ -811,7 +829,7 @@ sl_handle() {
 	esac
 	# own files, lume-input's and hidden names are not requests
 	case $name in
-	'' | phase | clients | status | .*) return 0 ;;
+	'' | phase | clients | state | .*) return 0 ;;
 	esac
 	[ -f "$SL_DIR/$name" ] || return 0
 	rm -f "$SL_DIR/$name"
@@ -837,7 +855,11 @@ sl_service() {
 	case $l in
 	"suspend "*) sl_phase "resume ${l#suspend }" ;;
 	esac
-	rm -f "$SL_DIR/clients" "$SL_USB_PID" "$SL_USB_NAME"
+	# `status`: the published copy of a service from before the contract (its `state` now)
+	rm -f "$SL_DIR/clients" "$SL_DIR/status" "$SL_USB_PID" "$SL_USB_NAME"
+	# the pid inotifyd takes over below (exec), for the state and the handlers it runs
+	SL_PID=$$
+	export SL_PID
 	sl_status awake
 	# requests made before the service came up
 	for f in "$SL_DIR"/*; do

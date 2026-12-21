@@ -32,7 +32,8 @@ def script(arm: str, wakes: int) -> str:
     awake, top = ARMS[arm]
     hold = f"echo on > {GPU}/power/control" if awake else ":"
     free = f"echo auto > {GPU}/power/control ; usleep 80000" if awake else ":"
-    return f"""grep -q '^scenario game' /run/lume/power.state && {{ echo game ; exit 4 ; }}
+    # lume-power's state (power/state since lume-integration 3.2; power.state on an older image)
+    return f"""grep -qs '^scenario game' /run/lume/power/state /run/lume/power.state && {{ echo game ; exit 4 ; }}
 used() {{ awk '$1 == "S0" {{ print $3 }}' /sys/kernel/debug/pm_genpd/gpu/idle_states ; }}
 acks() {{ dmesg | grep -c "failed to get ack on domain 'gpu'" ; }}
 {hold}

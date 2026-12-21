@@ -111,10 +111,12 @@ impl Channel {
     }
 }
 
-/// The power FIFO of `lume-power` ([`crate::power`]).
+/// The folder of `lume-power` (the contract's `state` and `cmd`, lume-integration 3.2).
 pub const POWER: Channel = Channel::run("power");
+/// The request FIFO of `lume-power` ([`crate::power`]).
+pub const POWER_CMD: Channel = Channel::run("power/cmd");
 /// The state of `lume-power` ([`crate::powerstate`]).
-pub const POWER_STATE: Channel = Channel::run("power.state");
+pub const POWER_STATE: Channel = Channel::run("power/state");
 /// The request folder of `lume-sleep` ([`sleep_dir`], [`crate::sleep`]).
 pub const SLEEP: Channel = Channel::run("sleep");
 /// The socket of `lume-input` ([`input_sock`], [`crate::input`]).
@@ -182,6 +184,7 @@ pub const STATE_SLOT: Channel = Channel::runtime("state-slot");
 /// Every channel above.
 pub const CHANNELS: &[Channel] = &[
     POWER,
+    POWER_CMD,
     POWER_STATE,
     SLEEP,
     INPUT_SOCK,
@@ -272,5 +275,10 @@ mod tests {
         }
         assert_eq!(AUDIO_OUTPUT.under(Path::new("/run/lume")), Path::new("/run/lume/audio/output"));
         assert_eq!(HUD.under(Path::new("/run/user/1000/lume")), Path::new("/run/user/1000/lume/hud"));
+        // lume-power follows the contract (lume-integration 3.2): its folder, `state` and `cmd`
+        assert_eq!(POWER_STATE.under(Path::new("/run/lume")), Path::new("/run/lume/power/state"));
+        assert_eq!(POWER_CMD.under(Path::new("/run/lume")), Path::new("/run/lume/power/cmd"));
+        assert_eq!(POWER.path().join(crate::contract::STATE), POWER_STATE.path());
+        assert_eq!(POWER.path().join(crate::contract::CMD), POWER_CMD.path());
     }
 }

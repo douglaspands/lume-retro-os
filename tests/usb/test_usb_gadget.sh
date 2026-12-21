@@ -183,17 +183,25 @@ kill -TERM $RUN; wait $RUN
 
 ### game-experience-tuning 9.7: the gadget left unbound (umtprd reopened FunctionFS) is bound
 ### again, never while lume-sleep holds it
-mkdir -p "$W/sleep"
+mkdir -p "$W/sleep/sleep"
+# sleep_state <lines>: lume-sleep's state of the channel contract (lume-integration 3.2), the
+# lines after `version 1`, written whole as the service does (lume_core::sleep::Status::to_state)
+sleep_state() {
+	printf 'version %s\n%s\n' "${SLEEP_VERSION:-1}" "$1" > "$W/sleep/.sleep.state.tmp"
+	mv -f "$W/sleep/.sleep.state.tmp" "$W/sleep/sleep/state"
+}
 echo "not attached" > "$W/udc/musb-hdrc.2.auto/state"
 rm -f "$EV"
 SLEEP_RUN="$W/sleep" $GADGET_SH run > "$W/run.out" 2>&1 &
 RUN=$!
 i=0; while [ ! -s "$G/UDC" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
-echo "suspended 4 freeze" > "$W/sleep/sleep.status"
+sleep_state "$(printf 'phase suspended\nseq 4\nmode freeze\npid 1')"
 echo "" > "$G/UDC"
 sleep 0.8
 check "unbound: left alone while lume-sleep has the console asleep" '[ -z "$(cat $G/UDC)" ]'
-echo awake > "$W/sleep/sleep.status"
+# the private one-line status of lume-sleep is not read any more: only its state counts
+echo "suspended 4 freeze" > "$W/sleep/sleep.status"
+sleep_state "$(printf 'phase awake\npid 1')"
 echo 123 > "$W/sleep/sleep.usb.pid"
 sleep 0.8
 check "unbound: left alone while lume-sleep's own rebind waits" '[ -z "$(cat $G/UDC)" ]'
@@ -201,6 +209,14 @@ rm -f "$W/sleep/sleep.usb.pid"
 sleep 0.9
 check "unbound: bound again once awake with no rebind waiting" '[ "$(cat $G/UDC)" = musb-hdrc.2.auto ]'
 check "unbound: said and logged as a usb event" 'grep -q "usb: gadget bound again to musb-hdrc.2.auto (it was left unbound)" $W/run.out && grep -q "usb OK gadget bound again: it was left unbound" "$EV"'
+# a state of a version this build does not know: one event, and the console counts as awake
+# (as without lume-sleep): the gadget is bound again
+SLEEP_VERSION=2 sleep_state "$(printf 'phase suspended\nseq 5\nmode freeze')"
+echo "" > "$G/UDC"
+sleep 0.9
+check "unbound: an unknown sleep state version is logged once and read as no service" \
+	'[ "$(cat $G/UDC)" = musb-hdrc.2.auto ] && [ "$(grep -c "usb FAIL sleep state version 2 unknown (this side knows 1): service treated as unavailable" "$EV")" = 1 ]'
+rm -f "$W/sleep/sleep/state" "$W/sleep/sleep.status"
 kill -TERM $RUN; wait $RUN
 rm -f "$W/udc/musb-hdrc.2.auto/state"
 
@@ -483,11 +499,11 @@ printf 'theme = "x"\nusb_ssh = true\n' > "$S"
 sleep 1
 check "usb option: another setting does not touch the gadget" 'alive $pid && ! grep -q "^rmdir\|flush" "$LOG"'
 # lume-sleep holds the gadget: later
-echo "suspended 4 freeze" > "$W/sleep/sleep.status"
+sleep_state "$(printf 'phase suspended\nseq 4\nmode freeze')"
 echo 'usb_ssh = false' > "$S"
 sleep 1
 check "usb option: waits while lume-sleep has the console asleep" back
-echo awake > "$W/sleep/sleep.status"
+sleep_state "phase awake"
 until_cs 300 gone
 check "usb option: obeyed once awake" gone
 kill -TERM $RUN; wait $RUN

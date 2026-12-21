@@ -1,10 +1,21 @@
-//! Reader of `/run/lume/power.state`, the state the `lume-power` service publishes
-//! (openspec game-governor, D16; format in docs/LOGS.md, "power.state").
+//! Reader of `/run/lume/power/state`, the state the `lume-power` service publishes
+//! (openspec game-governor, D16; format in docs/LOGS.md, "power.state"). Since lume-integration
+//! 3.2 it is the `state` of the channel contract (docs/SERVICOS.md sections 1 and 19): first line
+//! `version 1`, then `pid <service>` and the `key value...` lines; the old path
+//! `/run/lume/power.state` is a link to it while an older reader may still look there.
 //!
 //! One `key value...` per line; unknown keys are ignored so the service may add keys. The
 //! settings screen and the `power.conf` editor (`powerconf`) validate against this.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use crate::contract::{Reader, Service};
+
+/// The version of `power/state` this build writes and reads.
+pub const VERSION: u32 = 1;
+/// Every version this build reads.
+pub const VERSIONS: &[u32] = &[VERSION];
 
 /// Where a line came from: the image console file or the card `power.conf`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -229,9 +240,18 @@ impl PowerState {
         st
     }
 
-    /// Reads and parses the file; `None` when the service has not published it.
+    /// Reads and parses the file; `None` when the service has not published it, or when it is
+    /// not readable as the contract says (see [`PowerState::from_state_text`]).
     pub fn read(path: &Path) -> Option<PowerState> {
-        std::fs::read_to_string(path).ok().map(|t| PowerState::parse(&t))
+        std::fs::read_to_string(path).ok().and_then(|t| PowerState::from_state_text(&t))
+    }
+
+    /// The state file's text through the contract reader: `None` for a file cut in the middle,
+    /// out of the format, of a version this build does not know (logged once per process) or
+    /// left by a service that died (its `pid`). The lines are then read as [`PowerState::parse`].
+    pub fn from_state_text(text: &str) -> Option<PowerState> {
+        let mut r = reader().lock().unwrap_or_else(|e| e.into_inner());
+        r.parse(text).ok().map(|_| PowerState::parse(text))
     }
 
     pub fn profile(&self, name: &str) -> Option<&Profile> {
@@ -252,9 +272,32 @@ impl PowerState {
     }
 }
 
-/// `$LUME_RUN/power.state` (default `/run/lume/power.state`).
+/// `$LUME_RUN/power/state` (default `/run/lume/power/state`).
 pub fn state_path() -> PathBuf {
     crate::paths::POWER_STATE.path()
+}
+
+/// The folder of `lume-power`: `$LUME_RUN/power`.
+pub fn dir() -> PathBuf {
+    crate::paths::POWER.path()
+}
+
+/// `lume-power` as a service of the contract, in this build's versions.
+pub fn service() -> Service {
+    Service::at("power", dir(), VERSIONS)
+}
+
+/// One reader per process, so an unknown version is logged once (the launcher reads the state at
+/// every visit of the Energy screen).
+fn reader() -> &'static Mutex<Reader> {
+    static READER: OnceLock<Mutex<Reader>> = OnceLock::new();
+    READER.get_or_init(|| {
+        let prog = std::env::args()
+            .next()
+            .and_then(|a| Path::new(&a).file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "lume".into());
+        Mutex::new(Reader::new(service(), Box::new(move |msg| crate::log::line(&prog, msg))))
+    })
 }
 
 #[cfg(test)]
@@ -378,6 +421,76 @@ mod tests {
 
     #[test]
     fn missing_file_is_none() {
-        assert!(PowerState::read(Path::new("/nonexistent/power.state")).is_none());
+        assert!(PowerState::read(Path::new("/nonexistent/power/state")).is_none());
+    }
+
+    /// What `lume-power` writes (pw_state_write, tests/unit/test_power_service.py checks the same
+    /// lines on the shell side): the contract's first line, the service's pid, the lines of
+    /// before. `pid 1` is a living process in any test environment.
+    const WRITTEN: &str = "\
+version 1
+pid 1
+console ga36
+enabled default 1
+overclock default off
+performance default off
+cpu_freqs 120000 240000 600000 1008000
+cpu_governors performance schedutil
+cpu_cores 4
+gpu_freqs
+game_min 600000
+profile image game min=600000
+battery default warn=10 critical=5 critical_mv=3450 ir_mohm=110
+shutdown off
+charge default limit=80 cap=on
+charge_pause on
+idle default after=120
+scenario game
+current game
+match on
+";
+
+    #[test]
+    fn the_state_of_the_service_reads_through_the_contract() {
+        let s = PowerState::from_state_text(WRITTEN).expect("the service's state");
+        assert_eq!(s.console, "ga36");
+        assert_eq!((s.scenario.as_str(), s.current_profile.as_str()), ("game", "game"));
+        assert_eq!(s.cpu_freqs.len(), 4);
+        assert!(s.gpu_freqs.is_empty());
+        assert_eq!(s.game_min, Some(600000));
+        assert_eq!(s.battery, Some((10, 5)));
+        // the contract's own lines are not power keys
+        assert_eq!(PowerState::parse(WRITTEN), s);
+        let st = crate::contract::State::parse(WRITTEN).unwrap();
+        assert_eq!((st.version, st.get("pid")), (VERSION, Some("1")));
+    }
+
+    #[test]
+    fn a_state_the_contract_refuses_is_none() {
+        // the file of an older service (no version), one cut in the middle, a newer version and
+        // one left by a service that died
+        assert!(PowerState::from_state_text("console ga36\nscenario menu\n").is_none());
+        assert!(PowerState::from_state_text(&WRITTEN[..WRITTEN.len() - 1]).is_none());
+        assert!(PowerState::from_state_text(&WRITTEN.replacen("version 1", "version 2", 1)).is_none());
+        let mut dead = std::process::Command::new("/bin/true").spawn().unwrap();
+        let pid = dead.id();
+        dead.wait().unwrap();
+        assert!(PowerState::from_state_text(&WRITTEN.replacen("pid 1", &format!("pid {pid}"), 1)).is_none());
+        // read from a file the same way
+        let d = crate::testdir::TestDir::create("lume-powerstate-read");
+        let p = d.join("state");
+        std::fs::write(&p, WRITTEN).unwrap();
+        assert_eq!(PowerState::read(&p).map(|s| s.console), Some("ga36".into()));
+        std::fs::write(&p, "console ga36\n").unwrap();
+        assert!(PowerState::read(&p).is_none());
+    }
+
+    #[test]
+    fn the_service_lives_in_its_folder() {
+        let s = service();
+        assert_eq!(s.state_path(), state_path());
+        assert_eq!(s.cmd_path(), crate::power::fifo_path());
+        assert_eq!(s.dir, crate::paths::service_dir("power"));
+        assert_eq!(s.versions, VERSIONS);
     }
 }

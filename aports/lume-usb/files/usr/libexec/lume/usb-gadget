@@ -1222,12 +1222,36 @@ pc_left() {  # why
 	$RC_SERVICE lume-index restart >/dev/null 2>&1 || say "lume-index not restarted"
 }
 
+# The phase of lume-sleep -> SLEEP_PHASE, from its state (the channel contract, lume-integration
+# 3.2, docs/SERVICOS.md section 2: `version 1`, `phase awake|suspending|suspended|resuming|
+# poweroff`, ...). Empty without the service, or with a state of a version this build does not
+# know (one event, then the console counts as awake, as without lume-sleep). The read builtin
+# only: no process per round.
+SLEEP_VERSION_LOGGED=""
+sleep_phase() {
+	local k v ver=""
+	SLEEP_PHASE=""
+	while read -r k v; do
+		case "$k" in
+		version) ver=$v ;;
+		phase) SLEEP_PHASE=$v ;;
+		esac
+	done 2>/dev/null <"$SLEEP_RUN/sleep/state"
+	[ "$ver" != 1 ] || return 0
+	# no file, a state out of the format (no version) or another version: no service
+	SLEEP_PHASE=""
+	[ -n "$ver" ] || return 0
+	[ "$SLEEP_VERSION_LOGGED" != "$ver" ] || return 0
+	SLEEP_VERSION_LOGGED=$ver
+	event usb FAIL "sleep state version $ver unknown (this side knows 1): service treated as unavailable"
+}
+
 # lume-sleep holds the gadget: asleep, or its own rebind is still waiting (a dead one that left
 # its pid file does not count, or the option would never be obeyed again)
 sleep_holds_usb() {
-	local st="" pid=""
-	read -r st _ 2>/dev/null <"$SLEEP_RUN/sleep.status"
-	case "$st" in "" | awake) ;; *) return 0 ;; esac
+	local pid=""
+	sleep_phase
+	case "$SLEEP_PHASE" in "" | awake) ;; *) return 0 ;; esac
 	read -r pid 2>/dev/null <"$SLEEP_RUN/sleep.usb.pid"
 	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
 }
@@ -1282,21 +1306,21 @@ usb_ssh_switch() {
 # the gadget from the UDC when umtprd closes and opens its ep0 again, as umtprd does after
 # an MTP session cut short (seen on the GA36: a suspend 5 s after the last wake, then
 # "uMTP Responder : Disconnected", "read descriptors", the UDC empty and the cable dead until
-# a reboot). Bound again once the console is awake (lume-sleep's status), lume-sleep has no
+# a reboot). Bound again once the console is awake (lume-sleep's state), lume-sleep has no
 # rebind of its own waiting, umtprd lives and wrote its descriptors, and the UDC was seen
 # empty on two rounds in a row. Read only while the PC does not have the gadget configured,
 # with the read builtin: one sysfs read per round.
 SLEEP_RUN=${SLEEP_RUN:-/run/lume}
 UNBOUND_SEEN=0
 gadget_watch() {
-	local cur="" st="" pid=""
+	local cur="" pid=""
 	read -r cur 2>/dev/null <"$GADGET/UDC" || return 0
 	if [ -n "$cur" ]; then
 		UNBOUND_SEEN=0
 		return 0
 	fi
-	read -r st _ 2>/dev/null <"$SLEEP_RUN/sleep.status"
-	case "$st" in
+	sleep_phase
+	case "$SLEEP_PHASE" in
 	"" | awake) ;;
 	*) UNBOUND_SEEN=0; return 0 ;;
 	esac

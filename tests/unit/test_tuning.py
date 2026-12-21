@@ -1061,6 +1061,30 @@ def test_report_section_refuses_a_name_in_a_family():
         tuning.cores_section(RESULTS, {"arcade": {1: "Some Game.zip"}})
 
 
+def test_power_check_reads_the_contract_state_or_the_old_path(tmp_path, monkeypatch):
+    # lume-power's state is power/state since lume-integration 3.2; an image from before has
+    # power.state only (a link to power/state on a newer one)
+    new, old = tmp_path / "power/state", tmp_path / "power.state"
+    monkeypatch.setattr(tuning, "POWER_STATE", str(new))
+    monkeypatch.setattr(tuning, "POWER_STATE_OLD", str(old))
+
+    def check():
+        r = subprocess.run(["sh", "-c", tuning.power_check_command()], capture_output=True, text=True)
+        assert r.returncode == 0 and r.stderr == ""
+        return r.stdout
+
+    assert check() == ""
+    old.write_text("console ga36\nscenario menu\nmanual heavy\n")
+    assert check() == "manual heavy\n"
+    new.parent.mkdir()
+    new.write_text("version 1\npid 1\nconsole ga36\nscenario menu\n")
+    old.unlink()
+    old.symlink_to("power/state")
+    assert check() == ""
+    new.write_text("version 1\npid 1\nconsole ga36\nscenario menu\nmanual idle\n")
+    assert check() == "manual idle\n"
+
+
 # --- the driver: B that does not open does not stop the measurement ---------------------
 
 class EventConsole:

@@ -105,6 +105,24 @@ def _status(state: Path) -> gp.Status:
     return gp.parse_status((state / "status").read_text())
 
 
+def test_the_game_check_reads_the_contract_state_or_the_old_path(tmp_path):
+    check = gp.GAME_CHECK.replace("/run/lume", str(tmp_path))
+    game = lambda: subprocess.run(["sh", "-c", check], capture_output=True, text=True)  # noqa: E731
+    r = game()
+    assert r.returncode != 0 and r.stderr == "", "no service: no game and no error"
+    # an image from before lume-integration 3.2: power.state only
+    (tmp_path / "power.state").write_text("console r36s\nscenario game\ncurrent game\n")
+    assert game().returncode == 0
+    # this build: power/state, and power.state a link to it
+    (tmp_path / "power.state").unlink()
+    (tmp_path / "power").mkdir()
+    (tmp_path / "power/state").write_text("version 1\npid 1\nconsole r36s\nscenario menu\ncurrent menu\n")
+    (tmp_path / "power.state").symlink_to("power/state")
+    assert game().returncode != 0
+    (tmp_path / "power/state").write_text("version 1\npid 1\nconsole r36s\nscenario game\ncurrent game\n")
+    assert game().returncode == 0
+
+
 def test_job_script_is_valid_posix_sh():
     script = gp.job_script(gp.make_plan(_manifest(), "r36s"), "26.1.6-r101")
     assert subprocess.run(["sh", "-n", "-c", script]).returncode == 0
@@ -112,7 +130,8 @@ def test_job_script_is_valid_posix_sh():
     assert "export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1" in script
     # a game is the power service's `game` scenario, never `pidof lume-run` (the session
     # supervisor, always running: no job ever started on the R36S, 2026-12-14)
-    assert "grep -qx 'scenario game' /run/lume/power.state" in script
+    # its state of the channel contract, or the path of an image from before it (3.2)
+    assert "grep -qxs 'scenario game' /run/lume/power/state /run/lume/power.state" in script
     assert "pidof lume-run" not in script
     assert "pidof lume-run" not in gp.facts_command()
     assert "scenario game" in gp.facts_command()

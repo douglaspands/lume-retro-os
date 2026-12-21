@@ -153,17 +153,34 @@ def test_the_match_line_goes_to_the_power_fifo_without_blocking(tmp_path):
     for on, line in ((True, "match on"), (False, "match off")):
         assert link_match.power_line(on) == line
         cmd = link_match.power_send_cmd(on)
-        assert f"exec 4<>{link_match.POWER_FIFO}" in cmd and f"printf '{line}\\n' >&4" in cmd
+        assert "exec 4<>$f" in cmd and f"printf '{line}\\n' >&4" in cmd
+        assert f"f={link_match.POWER_FIFO} " in cmd and f"f={link_match.POWER_FIFO_OLD} " in cmd
+
+    def at(cmd: str, new: str, old: str) -> str:
+        return cmd.replace(link_match.POWER_FIFO, new).replace(link_match.POWER_FIFO_OLD, old)
+
     # without the service there is no FIFO: exit 3, nothing waits
-    missing = link_match.power_send_cmd(True).replace(link_match.POWER_FIFO, str(tmp_path / "none"))
+    missing = at(link_match.power_send_cmd(True), str(tmp_path / "none/cmd"), str(tmp_path / "none"))
     assert subprocess.run(["/bin/sh", "-c", missing], timeout=5).returncode == 3
-    # with a FIFO and no reader the read-write open does not block
+    # with a FIFO and no reader the read-write open does not block: the contract's power/cmd
+    # (lume-integration 3.2), or the FIFO of an image from before it at the folder's path
     import os
 
-    fifo = tmp_path / "power"
+    (tmp_path / "power").mkdir()
+    fifo = tmp_path / "power/cmd"
     os.mkfifo(fifo)
-    cmd = link_match.power_send_cmd(True).replace(link_match.POWER_FIFO, str(fifo))
+    reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    cmd = at(link_match.power_send_cmd(True), str(fifo), str(tmp_path / "old"))
     assert subprocess.run(["/bin/sh", "-c", cmd], timeout=5).returncode == 0
+    assert os.read(reader, 100) == b"match on\n"
+    old = tmp_path / "old"
+    os.mkfifo(old)
+    old_reader = os.open(old, os.O_RDONLY | os.O_NONBLOCK)
+    cmd = at(link_match.power_send_cmd(False), str(tmp_path / "none/cmd"), str(old))
+    assert subprocess.run(["/bin/sh", "-c", cmd], timeout=5).returncode == 0
+    assert os.read(old_reader, 100) == b"match off\n"
+    os.close(reader)
+    os.close(old_reader)
 
 
 STATE_ON = "console ga36\nperformance image off\nscenario game\ncurrent game\nmatch on\n"

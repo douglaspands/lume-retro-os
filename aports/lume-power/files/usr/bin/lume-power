@@ -4,14 +4,21 @@
 #
 #   lume-power run              the service (OpenRC lume-power, boot runlevel, as root)
 #   lume-power set <profile>    manual mode for the measurement (D5): applies <profile> (a
-#                                profile of power.state, or "default" for the kernel default)
+#                                profile of the state, or "default" for the kernel default)
 #                                now, in every scenario, until `auto` or a reboot
 #   lume-power auto             back to the profile of each scenario
 #   lume-power reload           reads the profile files again (the FIFO message `reload`)
-#   lume-power status           prints /run/lume/power.state
+#   lume-power status           prints /run/lume/power/state
+#
+# The channels follow the contract (lume-integration 3.2, docs/SERVICOS.md sections 1 and 19):
+# the folder $PW_RUN/power (root:game 0750) holds the request FIFO `cmd` and the `state`
+# (`version 1`, `pid`, then the lines of before). Until then the FIFO was $PW_RUN/power itself
+# and the state $PW_RUN/power.state: a FIFO left there by an older service is removed at the
+# start, and power.state stays as a link to power/state for an older reader (a package of an
+# older build). The load controller's state is $PW_RUN/powerctl/state, with the same link.
 #
 # The service:
-# - creates the FIFO $PW_RUN/power (group game, 0620) and keeps it open read-write itself, so
+# - creates the FIFO $PW_RUN/power/cmd (group game, 0620) and keeps it open read-write itself, so
 #   `read -t` sleeps until a message or the timeout and never sees an end of file (no busy
 #   loop when no writer is connected);
 # - wakes up on each message and at most every $PW_TICK s (60) to read the battery (D7): two
@@ -26,7 +33,7 @@
 #   refused profile and with `enabled 0`;
 # - a profile change only happens at a scenario boundary: `reload` during a game only takes
 #   effect at the next message (D16), the manual mode is the only exception;
-# - writes $PW_RUN/power.state at each load and change (D16);
+# - writes $PW_RUN/power/state at each load and change (D16);
 # - `match on|off` (lume-run, lume-link 5.7): a multiplayer match runs in the performance mode,
 #   switched at once inside the running game and back when the match ends (pw_match below).
 #
@@ -69,17 +76,24 @@ PW_RENICE=${PW_RENICE:-renice}
 PW_IONICE=${PW_IONICE:-ionice}
 PW_PRIO_STEP=${PW_PRIO_STEP:-200}
 PW_PRIO_N=0 PW_PRIO_DUE=0
-# load controller (D12): the binary and the file with its output
+# load controller (D12): the binary, the file with its output and its contract state (the
+# folder made at its first start, with the link of the old path)
 PW_CTL_BIN=${PW_CTL_BIN:-/usr/bin/lume-powerctl}
 PW_CTL_OUT=$PW_RUN/powerctl.out
+PW_CTL_DIR=$PW_RUN/powerctl
+PW_CTL_STATE=$PW_CTL_DIR/state
+PW_CTL_STATE_OLD=$PW_RUN/powerctl.state
 PW_CTL_SUP= PW_CTL_KEY= PW_CTL_N=0
 # scheduling keys of a game profile (lume-gpu D11 item 5): the affinity tool and the file with
 # the values to put back
 PW_TASKSET=${PW_TASKSET:-taskset}
 PW_SCHED_SAVED=$PW_RUN/powersched.saved
 PW_SG_CPUS= PW_SG_UMIN= PW_SG_UMAX= PW_SG_KEYS=
-PW_FIFO=$PW_RUN/power
-PW_STATE=$PW_RUN/power.state
+PW_DIR=$PW_RUN/power
+PW_FIFO=$PW_DIR/cmd
+PW_STATE=$PW_DIR/state
+# the state's path before the contract: a link to it, for an older reader
+PW_STATE_OLD=$PW_RUN/power.state
 PW_MANUAL_FILE=$PW_RUN/power.manual
 PW_DEFAULT_FILE=$PW_RUN/power.default
 PW_EARLY=$PW_RUN/power.early
@@ -259,9 +273,14 @@ controller_start() {
 	read -r PW_CTL_KEY </proc/sys/kernel/random/uuid 2>/dev/null
 	PW_CTL_N=$((PW_CTL_N + 1))
 	PW_CTL_KEY=${PW_CTL_KEY:-$PW_CTL_N}
+	# its contract folder, once per boot (a game, never the boot path), and the old path as a link
+	if [ ! -d "$PW_CTL_DIR" ]; then
+		mkdir -p "$PW_CTL_DIR"
+		ln -sfn powerctl/state "$PW_CTL_STATE_OLD"
+	fi
 	# shellcheck disable=SC2086
 	pw_ctl_supervise "$PW_CTL_KEY" --sys "$PP_SYS" --proc "$PW_PROC" --cgroup "$PW_CGROOT" \
-		--owner "$$" ${max:+--max $max} --state "$PW_RUN/powerctl.state" "$@" &
+		--owner "$$" ${max:+--max $max} --state "$PW_CTL_STATE" "$@" &
 	PW_CTL_SUP=$!
 }
 
@@ -1024,6 +1043,47 @@ pw_load() {
 	PW_PERF=off
 	! pw_rec performance || PW_PERF=$PW_F
 	[ "$PW_ENABLED" = 1 ] || pw_event OK "disabled: enabled 0"
+	pw_tidy "$PW_HEAD"
+	PW_PUB=$PW_V
+}
+
+# pw_tidy <lines>: the lines as the state of the contract takes them (docs/SERVICOS.md 19.2) ->
+# PW_V, one per line with its end: `key value`, one space between, no space at either end of the
+# value. A carriage return (a card file saved with CR LF ends) is dropped; a line with another
+# control character, or with a key out of [a-z0-9_.-], is left out of the published state only
+# (the service reads its own records as before). Builtins only, once per load.
+pw_tidy() {
+	local l k v out= o=$IFS
+	set -f
+	IFS=$PW_NL
+	# shellcheck disable=SC2086
+	set -- $1
+	IFS=$o
+	set +f
+	for l in "$@"; do
+		case $l in
+		*[[:cntrl:]]*)
+			[ -n "$PW_CR" ] || PW_CR=$(printf '\r')
+			while :; do
+				case $l in
+				*"$PW_CR"*) l=${l%%"$PW_CR"*}${l#*"$PW_CR"} ;;
+				*) break ;;
+				esac
+			done
+			case $l in *[[:cntrl:]]*) continue ;; esac
+			;;
+		esac
+		l=${l#"${l%%[! ]*}"}
+		k=${l%% *}
+		v=${l#"$k"}
+		v=${v#"${v%%[! ]*}"}
+		v=${v%"${v##*[! ]}"}
+		case $k in
+		'' | *[!a-z0-9_.-]*) continue ;;
+		esac
+		out="$out$k${v:+ $v}$PW_NL"
+	done
+	PW_V=$out
 }
 
 # --- scenarios -------------------------------------------------------------------------------
@@ -1099,18 +1159,21 @@ pw_resolve() {
 	return 0
 }
 
+# power/state, the contract's state (docs/SERVICOS.md 19.2): `version 1` and the service's `pid`
+# first, then the lines of before (the files read, tidied by pw_tidy, and the scenario), written
+# whole to a hidden temporary of the folder and renamed in
 pw_state_write() {
-	local cur=$PW_NAME
+	local cur=$PW_NAME tmp=$PW_DIR/.state.tmp
 	[ "$cur" != default ] || cur=-
 	{
-		printf '%s\n' "$PW_HEAD"
+		printf 'version 1\npid %s\n%s' "$$" "$PW_PUB"
 		printf 'scenario %s\ncurrent %s\n' "$PW_SCENARIO" "$cur"
 		[ -z "$PW_MANUAL" ] || printf 'manual %s\n' "$PW_MANUAL"
 		[ "$PW_MATCH" != 1 ] || printf 'match on\n'
-	} >"$PW_STATE.tmp"
-	chgrp "$PW_GROUP" "$PW_STATE.tmp" 2>/dev/null
-	chmod 0640 "$PW_STATE.tmp"
-	mv -f "$PW_STATE.tmp" "$PW_STATE"
+	} >"$tmp"
+	chgrp "$PW_GROUP" "$tmp" 2>/dev/null
+	chmod 0640 "$tmp"
+	mv -f "$tmp" "$PW_STATE"
 }
 
 # pw_switch <log 0|1>: applies the profile of the scenario; the event is written when the
@@ -1608,9 +1671,22 @@ pw_open_fifo() {
 	exec 3<>"$PW_FIFO"
 }
 
+# pw_layout: the service's folder (lume-integration 3.2). The FIFO an older service made at the
+# folder's path goes first; the old state path becomes a link to the state (a respawn finds both
+# in place and only checks them).
+pw_layout() {
+	[ -d "$PW_DIR" ] || {
+		rm -f "$PW_DIR"
+		mkdir -m 0750 "$PW_DIR" || exit 1
+		chgrp "$PW_GROUP" "$PW_DIR" 2>/dev/null
+	}
+	[ -L "$PW_STATE_OLD" ] || ln -sfn power/state "$PW_STATE_OLD"
+}
+
 cmd_run() {
 	local w1 w2 w3 w4 rest rc t0
 	mkdir -p "$PW_RUN"
+	pw_layout
 	PW_CONSOLE=$(board)
 	[ -n "$PW_CONSOLE" ] || PW_CONSOLE=unknown
 	PW_CPU=$PP_SYS/devices/system/cpu
