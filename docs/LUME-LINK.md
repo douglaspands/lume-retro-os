@@ -191,3 +191,98 @@ Estes sistemas não têm cabo link: o multijogador deles é com dois controles n
 **Ainda a ver no aparelho:** o netplay mantém os dois consoles no mesmo quadro, então uma diferença pequena de taxa de quadros entre os dois painéis vira uma espera curta de vez em quando no mais rápido. Entre 32 e 64 bits, o estado pode ter bytes diferentes com a mesma emulação: aí o primeiro CRC já difere e o RetroArch desliga as conferências sem aviso, e só a tela dos dois mostra uma dessincronia. A pausa (D8) é `netplay_allow_pausing`, desligado por padrão e regra da 6.1 para todos os modos.
 
 **Para testar:** `uv run python tests/device/link_match.py --system <sistema> --game <texto do nome do arquivo>`, o mesmo jogo nos dois, com os consoles no PC e o proxy aberto pelo próprio teste. Ele soma as configurações do modo às da sessão e falha se o log do netplay disser que o core não aceita netplay ou que houve dessincronia.
+
+## Multijogador no N64
+
+Estudo de 2026-12-21 (tarefas do grupo 12). Pergunta do usuário: dois jogadores (ou mais) de N64 entre dois consoles, e um patch no core, que ele vê como limitado para isso. Fontes conferidas: `parallel-n64` no commit fixado do aport (`cb83dd0`), `mupen64plus-libretro-nx` (`8623e49`), `libretro-core-info` 1.22.2 e o RetroArch 1.22.2.
+
+**Veredito:** o netplay do RetroArch não roda o N64 nestes consoles, em nenhum dos dois cores; um *lockstep* de entrada dentro do core, pelo netpacket, roda, e foi feito como patch (`aports/_lume_patches/libretro-parallel-n64/0001-*.patch`). Provado no PC, quadro a quadro; falta o pacote e a prova nos consoles (12.3 a 12.7). Entre GA36 e R36S, só o `parallel_n64_lume` com Glide64 serve: é o único N64 dos dois (o `mupen64plus_next` com GLideN64 só existe no R36S).
+
+### Por que o netplay do RetroArch não serve
+
+| Limite | Evidência |
+|---|---|
+| Recusado de cara | os dois `.info` (1.22.2) declaram `savestate_features = "serialized"`; o netplay de entrada exige `deterministic` (`core_info_current_supports_netplay`, `core_info.c`) e para com "Core does not support netplay" (`netplay_frontend.c`, `netplay_init`) |
+| O estado é enorme | 16,8 MB nos dois cores (`retro_serialize_size`): 8 MB de RDRAM e 8 MB das tabelas de TLB (`LUT_r`, `LUT_w`), mais os registradores |
+| Um estado por quadro | o netplay de entrada serializa **todo quadro** (`netplay_sync_pre_frame`), mesmo sem *rollback*, num anel de 62 quadros no cliente e 124 no host (`NETPLAY_MAX_STALL_FRAMES` + 2, dobrado no host): ~1 GB e ~2 GB, acima da RAM dos dois consoles (512 MB no GA36, 1 GB no R36S) |
+| Copiar 16,8 MB custa um quadro | só a cópia passa de vários ms no Cortex-A7 do GA36 (estimativa pela banda de memória, a medir na 12.3), num console que mal chega à velocidade cheia com um quadro só; o *rollback* ainda refaz quadros |
+
+Forçar com `core_info_savestate_bypass` só troca a recusa pela falta de memória. O "limite do core" é isso: o estado grande e sem garantia de determinismo, não um bloqueio de propósito.
+
+**O que ajuda:** o formato do estado é portátil entre 32 e 64 bits (campos de tamanho fixo, em *little-endian*, sem ponteiros, `savestates.c`), e o `parallel_n64` só avisa `RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE` (o `mupen64plus_next` não avisa nada), então o netplay não recusaria a mistura GA36 e R36S por plataforma. Um `retro_run` é um VI: o quadro termina sempre no mesmo ponto da emulação (`retro_return` chamado em `new_vi`). O recompilador (`new_dynarec`, ari64) tem o mesmo *frontend* no ARM e no ARM64 (contagem de ciclos e interrupções em `new_dynarec.c`); os *backends* mudam a alocação de registradores e as ligações entre blocos. O Glide64 com a precisão `low` (a de fábrica do Lume) desliga a leitura do *framebuffer* da GPU de volta para a RDRAM (`smart_read` e `read_always` zerados em `Glide64_Ini.c`): a GPU, diferente nos dois consoles, fica fora do estado do jogo.
+
+**O que quebra o determinismo** (achado no código e na prova do PC):
+
+| Fonte | Tratamento no patch |
+|---|---|
+| relógio do cartucho (`time()` em `libretro_clock.c`) | o relógio do host no início da sessão, mais o tempo emulado |
+| memória de save fora do estado (EEPROM, SRAM, Flash, Controller Pak) | o host manda a dele junto com o estado |
+| controles presentes, da configuração de cada console | os do host |
+| contador de VIs dos *hacks* da base de ROMs (`g_gs_vi_counter`), fora do estado | o host manda o dele; **achado pela prova do PC**: sem isso, 8 bytes de código na RDRAM ficavam diferentes por 7 quadros depois da sessão começar cedo |
+| estado das listas de áudio do RSP HLE (envelopes, ganhos, tabelas ADPCM, laço: `alist_*` em `hle_internal.h`), fora do estado | o host manda o dele (campos de 8, 16 e 32 bits, os mesmos bytes em armv7, aarch64 e x86_64); **achado pela prova do PC**: sem isso, quadros soltos com a RDRAM diferente (o áudio que o RSP escreve) depois de entrar em jogo |
+| carga de *save state* num console só | recusada durante a sessão |
+| opções do core que mudam a emulação | hash das opções trocado na entrada; diferente, o log avisa |
+| a semente do ID do Controller Pak (`time()` em `main.c`) e o `srand(time)` | só valem ao formatar um pak novo, coberto pela memória do host; o sorteio de interrupções está desligado (`randomize_interrupt = 0`) |
+
+**Também achado:** com um core que usa o netpacket e avisa `MUST_INITIALIZE`, o RetroArch 1.22.2 tenta serializar a cada quadro num buffer de 128 KB (`netplay_try_init_serialization` no modo netpacket), e o `savestates_save_m64p` escreve os 16,8 MB sem olhar o tamanho: estouro de memória. O patch faz o `retro_serialize` recusar um buffer menor que o estado.
+
+### Opções comparadas
+
+| Opção | Esforço | Risco | Velocidade esperada |
+|---|---|---|---|
+| A. Netplay do RetroArch com *rollback* (forçado) | baixo (opção) | memória acima da RAM, cópia de 16,8 MB por quadro | inviável nos dois |
+| B. Netplay do RetroArch só com atraso, sem *rollback* | patch no RetroArch (ele serializa todo quadro mesmo assim) | alto: mexer no netplay de todos os sistemas | GA36 abaixo da velocidade cheia pela cópia |
+| C. Estado barato (sem as tabelas de TLB, só a RDRAM que mudou) | grande, dentro do core e do RetroArch | alto: estado incompleto vira dessincronia | ainda ~8 MB por quadro no pior caso |
+| **D. *Lockstep* de entrada no core, pelo netpacket** (escolhida) | médio, só no core (`lume_link.c`, ~1.000 linhas com os comentários) | médio: depende de a emulação ser determinística entre ARM e ARM64, o que a 12.3 prova | sem cópia por quadro: o custo é o atraso de 2 quadros e o console mais lento ditando o ritmo |
+
+Um *lockstep* com troca de entrada pelo netpacket é o mesmo caminho do cabo do GBA (`gpsp`), e o RetroArch, no modo netpacket, não pede estado nem `.info` determinístico.
+
+### O patch: *lockstep* de entrada pelo netpacket
+
+`aports/_lume_patches/libretro-parallel-n64/0001-lume-link-input-lockstep-over-netpacket.patch`, aplicado só nos builds `_lume` do core (`lume cores-lume` o leva aos aports `libretro-parallel-n64-*-lume`); o aport upstream fica intacto. Arquivo novo `libretro/lume_link.c`, ganchos em `libretro.c`, `libretro_clock.c` e `hle_plugin.c`. O perfil de PGO do `_lume` foi treinado sem o patch: as funções mudadas do `libretro.c` perdem o perfil (`-Wno-error=coverage-mismatch` já está nas flags), o resto não. Sem sessão netpacket nada muda: jogando sozinho, o custo é um teste por quadro.
+
+**Papéis:** quem hospeda é o jogador 1; o cliente `k` do RetroArch é o jogador `k + 1`, até 4 (os quatro controles do N64). O controle do próprio console vira a porta do seu jogador.
+
+| Mensagem (`N64L`, *little-endian*) | De, para | Conteúdo |
+|---|---|---|
+| `HELLO` | cliente, host | o hash das opções; repetido a cada 3 s até chegar um `SYNC` |
+| `SYNC` | host, todos | a época nova da sessão, os tamanhos, os controles presentes, o relógio, o atraso e o contador de VIs |
+| `CHUNK` | host, todos | o estado (16,8 MB, as sequências de zeros compactadas: 1,7 MB nos menus, 2,5 a 3,2 MB em jogo), a memória de save (290 KB) e o estado do áudio HLE, em pedaços de 60 KB |
+| `INPUT` | cliente, host | o controle dele para o quadro `f + 2` |
+| `FRAME` | host, todos | os controles de todos os jogadores de um quadro, mandados assim que o host conhece todos |
+| `HASH` | cliente, host | o hash da RDRAM numa janela de 64 quadros |
+
+**Como funciona:** cada entrada de jogador refaz a sessão de todos: o host serializa a própria máquina, manda o estado e a memória de save, e **carrega ele mesmo os mesmos bytes**, então todos começam iguais, inclusive o que fica fora do estado. Em cada quadro `f`, cada console lê o próprio controle para o quadro `f + 2` (33 ms); o host junta os de todos e manda o `FRAME` assim que fecha, então os clientes o recebem uns 2 quadros antes de precisar. Um console só roda o quadro `f` com o `FRAME` de `f`; enquanto não chega, mostra a imagem anterior de novo (até 12 ms de espera por chamada). Um jogador mudo por 5 s deixa de ser esperado. Sem *save state* por quadro, sem *rollback*.
+
+**Dessincronia:** a cada quadro entra no hash 1/64 da RDRAM (128 KB, a RDRAM inteira a cada 64 quadros); o cliente manda o dele, o host compara, registra a dessincronia e refaz a sessão (no máximo uma vez a cada 10 s). Uma diferença que some antes de a parte dela entrar no hash passa sem ser vista; uma dessincronia de verdade cresce e é vista na janela seguinte.
+
+**O custo:** sem sessão, um teste por quadro e uma chamada a mais por leitura de controle. Na sessão, por quadro: um pacote pequeno em cada sentido e o hash de 128 KB. Na entrada de um jogador, o host serializa, compacta e manda o estado e todos o carregam: no PC, 20 a 200 ms no host e 3 a 11 ms no cliente; no GA36, a medir na 12.4 (uma parada curta, uma vez).
+
+**O save do cliente:** durante a sessão o jogo do cliente usa a memória de save do host; ao fechar, o RetroArch do cliente pode gravá-la no save dele. A cópia do save antes da partida (D7, 6.2) cobre isso, como no netplay dos outros sistemas.
+
+**O log** (no log do frontend, linhas `[parallel-n64] link: ...`): início e fim da sessão, quem entrou e saiu, cada `SYNC` com o tamanho do estado, o compactado, a memória de save, os jogadores e o tempo gasto, as dessincronias com a janela de quadros, e uma linha por segundo por jogador: quadros, quadros mostrados duas vezes, tempo esperando e a espera mais longa.
+
+### Prova no PC (2026-12-21)
+
+Banco de testes em `tools/n64-link-harness` (README lá): um host e até três clientes, cada um num processo com a sua cópia do core compilada para o PC, ligados por sockets no lugar do netpacket, cada um apertando os próprios botões por um roteiro diferente; o core grava um hash por quadro e o `compare.py` compara. Interpretador com cache (o recompilador do x86_64 pede `nasm`), renderizador por software, um jogo de corrida de quatro jogadores (sem nome aqui).
+
+| Prova | Resultado |
+|---|---|
+| 2 jogadores, o cliente entra depois de rodar sozinho e com outra memória de save | 783 quadros com a RDRAM inteira igual nos dois |
+| 3 jogadores entrando em momentos diferentes (cada entrada refaz a sessão) | sem o contador de VIs, 8 bytes diferentes por 7 quadros depois de uma sessão que começa cedo; com ele, todos os quadros iguais |
+| 2 jogadores, entrada já em jogo (quadro 1.500) | sem o estado do áudio HLE, 3 quadros soltos diferentes em ~2.900; com ele, nenhum |
+| 4 jogadores, entradas nos quadros 20, 700 e 1.400 (3 sessões, as duas últimas em jogo), hash do *save state* inteiro (CPU, TLB, RDRAM, registradores dos chips) por quadro | 1.579 a 2.938 quadros por cliente, todos iguais aos do host; nenhuma dessincronia no log |
+| 2 jogadores num segundo jogo (de tiro, que usa a TLB), entrada no quadro 900, hash do *save state* inteiro | 2.087 quadros iguais |
+| um byte da RDRAM trocado de propósito no cliente, no quadro 2.000 | o log acusa a dessincronia na janela 1.984-2.047, o host refaz a sessão e daí em diante todos os quadros são iguais |
+
+Numa rodada anterior, com o envio do estado preso 23 s porque o banco mandava também a clientes que ainda não tinham entrado (defeito do banco, corrigido: o RetroArch só manda a quem está jogando), o quadro 0 da primeira sessão saiu diferente em dois clientes no hash do estado inteiro e o 1 em diante igual; não se repetiu.
+
+**O que o PC não prova:** o recompilador do ARM e do ARM64 (o PC roda o interpretador), o Glide64 nas duas GPUs, a velocidade do GA36 e o atraso do cabo.
+
+### Prova nos consoles (a fazer, tarefas 12.3 a 12.7)
+
+1. **12.3 Pacote** (CPU, `ARCH`): `lume pkg` do `libretro-parallel-n64-lume` nos dois consoles, e um jogo sozinho na mesma velocidade de antes.
+2. **12.4 Determinismo entre GA36 e R36S** (GA36, R36S, sem o usuário): o `.so` do pacote nos dois pelo `link_match.py --core`, a mesma partida de 2 jogadores com o recompilador por 10 minutos; o log sem `desync`, o tempo do `SYNC` e os quadros mostrados duas vezes. Se divergir, repetir com `parallel-n64-cpucore = cached_interpreter` nos dois (mais lento) para separar o recompilador do resto.
+3. **12.5 O usuário joga** (GA36, R36S, USUARIO): 5 minutos em cada sentido; a velocidade da dupla igual à do GA36 sozinho, que é o mais lento e dita o ritmo dos dois; o atraso de 2 quadros aceito.
+4. **12.6 Catálogo:** o modo `pads` com `how = "netpacket"` e até 4 consoles no `parallel_n64_lume`, e o `link_match.py` lendo o log do *lockstep*.
+5. **12.7 Três e quatro consoles** (J3).
