@@ -34,9 +34,10 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 7.2 | 7.1 | GA36, R36S | PR | — | 3 |
 | 7.3 | 2.2, 7.2 | — | AG | opus | 4 |
 | 8.1 | 2.2, 6.1 | — | AG | opus | 4 |
+| 8.2 | 8.1, 2.3 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO | PR | — | 4 |
 | 9.1 | 1.2, 2.5, 3.3, 4.2, 4.3, 5.2, 6.2, 7.3, 8.1 | CPU, GA36, R36S, USUARIO, MERGE | PR | — | 5 |
 | 9.2 | 9.1 | GA36, R36S, USUARIO | PR | — | 5 |
-| 9.3 | 9.1 | GA36, R36S, USUARIO | PR | — | 5 |
+| 9.3 | 9.1, 8.2 | GA36, R36S, USUARIO | PR | — | 5 |
 | 9.4 | 9.1 | GA36, R36S, USUARIO | PR | — | 5 |
 | 9.5 | 9.1, 1.3, 1.4 | USUARIO | PR | — | 6 |
 | 10.1 | 1.5, 7.1 | R36S, GA36 | PR | — | 6 |
@@ -64,6 +65,7 @@ Modelos aprovados pelo usuário em 2026-12-20.
  2.3 --> 2.4
  2.3 --> 2.5 (com 3.2) --> 9.1
  2.3, 11.1 --> 11.2
+ 8.1 (só o código), 2.3 --> 8.2 --> 9.3
 ```
 
 **Ondas:**
@@ -71,14 +73,14 @@ Modelos aprovados pelo usuário em 2026-12-20.
 1. 1.1 e 1.5, na mesma janela, e 2.3 (o proxy, que não precisa do cabo entre os consoles). **Se nenhum arranjo de cabo formar a ligação, a change para aqui** e volta ao usuário.
 2. 1.2, 2.1, 2.2, 4.1, 11.1 (código), 5.1 (protótipo), 7.1 (build dos cores), 2.4 (primeira partida pelo PC) e 11.2 (netplay de NES, Master System, Mega Drive e SNES pelo PC).
 3. 3.1, 3.2, 4.3, 6.1 (código) e 7.2 (A/B, sem o usuário).
-4. 3.3, 4.2, 5.2, 6.2, 7.3, 8.1 e 2.5 (a sessão nos dois consoles pelo PC).
+4. 3.3, 4.2, 5.2, 6.2, 7.3, 8.1 e 2.5 (a sessão nos dois consoles pelo PC), e 8.2 (cabo do GB pelo PC, na janela JP).
 5. 9.1, depois as provas 1.3, 1.4, 9.2, 9.3 e 9.4.
 6. 9.5 (dois aparelhos iguais) e o estudo 10.1 e 10.2.
 
 **Janelas de aparelho:**
 
 - **J1 (onda 1):** os dois consoles, um adaptador OTG, um cabo USB-A para USB-C e, se houver, um cabo USB-C para USB-C. O usuário só troca os cabos. Provas: 1.1 e 1.5.
-- **JP (onda 2):** os dois consoles no PC pelos cabos de sempre, sem adaptador, e o usuário jogando uma troca com saves de teste. Provas: 2.4 e 11.2.
+- **JP (onda 2):** os dois consoles no PC pelos cabos de sempre, sem adaptador, e o usuário jogando uma troca com saves de teste. Provas: 2.4 e 11.2; a 8.2 na mesma montagem, quando o pacote do `gambatte` estiver pronto.
 - **J2 (onda 5):** os dois consoles com o build novo, o hub alimentado e o usuário jogando. Provas: 1.3, 1.4, 9.2, 9.3 e 9.4, com saves de teste.
 - **J3 (onda 6):** dois R36S e dois GA36, se o usuário conseguir. Prova: 9.5.
 
@@ -135,6 +137,9 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 ## 8. GB e GBC
 
 - [ ] 8.1 Cabo link por rede do `gambatte` na partida: servidor no centro, cliente no membro, endereço e porta passados como opções da sessão. Verificação: o símbolo de rede presente nos builds das duas arquiteturas e o teste do `lume-run` com as opções certas em cada papel.
+  - 2026-12-20, código e testes de unidade prontos, sem aparelho nem `lume pkg` (detalhes em `docs/LUME-LINK.md`, "Cabo link do GB e do GBC no `gambatte`"): patch `aports/_lume_patches/libretro-gambatte/0001-*.patch` só nos builds `_lume` (o cabo do upstream travava o jogo quando o outro lado sumia e escutava em todas as interfaces), com o `package()` conferindo o texto do log do cabo no `.so` (`PATCH_MARKERS`); o `gambatte_lume` virou o único core de GB e GBC da imagem (empatou com o do Alpine no GA36); modo `cable` (`how = "core_options"`) no catálogo, com as opções de cada papel e o endereço do servidor, lidas no Python (`core_option_lines`) e no `lume-core` (`LinkMode::core_options_cfg`); o `link_match.py` roda GB e GBC pelo cabo do core. Provado no PC: o código do cabo com dois processos (ordem, espera esgotada, resposta atrasada, endereço de escuta, endereço mudo, reconexão).
+  - Falta: o símbolo nos pacotes das duas arquiteturas (`lume pkg`, na 8.2) e o teste do `lume-run` com as opções de cada papel, que depende da 6.1 (ela grava as opções num arquivo só da sessão).
+- [ ] 8.2 Cabo do GB pelo proxy do PC, com o pacote novo do `gambatte_lume` levado à RAM: `lume pkg` das duas arquiteturas, depois `tests/device/link_match.py --system gb` e `--system gbc` com `--core`, R36S no centro e GA36 no membro, e o usuário fazendo uma troca com saves de teste. Verificação: `package()` sem erro nas duas arquiteturas (o texto do cabo no `.so`), o `link_match.py` passa (conexão nos dois, `link: connected` no log do core, dados nos dois sentidos), a troca está nos dois saves depois de reabrir cada jogo sozinho, a velocidade fica em pelo menos 98% fora da troca, e o tempo de resposta médio do log anotado em `docs/LUME-LINK.md` (sem nome de jogo); com `--cut`, os dois jogos seguem sem travar.
 
 ## 9. Provas no aparelho
 
