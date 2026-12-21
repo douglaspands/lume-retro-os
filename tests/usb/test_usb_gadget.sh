@@ -660,8 +660,8 @@ until_cs 300 '[ -p "$W/run/wake" ] && [ -s "$G/UDC" ]'
 echo configured > "$W/udc/ff300000.usb/state"
 sleep 0.5
 out=$($GADGET_SH console-host on); rc=$?
-check "console-host: refused while a PC has the gadget configured" '[ $rc = 1 ] && [ "$out" = "console-host: refused the port is in use (UDC configured): never the host while a PC is on the cable" ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
-check "console-host: the refusal is an event" 'grep -q " usb FAIL console-host: refused: the port is in use (UDC configured)" "$EV"'
+check "console-host: refused while a PC has the gadget configured" '[ $rc = 1 ] && [ "$out" = "console-host: refused the port is in use (UDC configured, VBUS unknown): never the host while a PC is on the cable" ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+check "console-host: the refusal is an event" 'grep -q " usb FAIL console-host: refused: the port is in use (UDC configured, VBUS unknown)" "$EV"'
 echo "not attached" > "$W/udc/ff300000.usb/state"
 # an OTG adapter: the port is already host
 printf 'USB=0\nUSB-HOST=1\n' > "$W/extcon/extcon0/state"
@@ -779,7 +779,7 @@ check "auto link: cdc_ncm loaded once for every probe" '[ "$(grep -c "^modprobe 
 # a PC comes: never VBUS with the UDC in use
 until_cs 300 '[ "$(cat $REG)" = disabled ] && [ "$(cat $RS)" = device ]'
 echo configured > "$W/udc/ff300000.usb/state"
-until_cs 300 'grep -q "auto link: stopped probing (a PC is on the cable (UDC configured))" "$EV"'
+until_cs 300 'grep -q "auto link: stopped probing (a PC is on the cable (UDC configured" "$EV"'
 n=$(vbus_on)
 sleep 2
 check "auto link: a PC on the cable stops the probes, VBUS stays off" '[ "$(vbus_on)" = $n ] && [ "$(cat $REG)" = disabled ] && [ "$(cat $RS)" = device ]'
@@ -821,6 +821,25 @@ echo $GAME > "$AF"
 until_cs 300 '[ "$(cat $RS)" = host ]'
 kill -TERM $RUN; wait $RUN
 check "auto link: TERM during a probe leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+# the R36S PHY has no VBUS sensing: after the PC's cable comes out the UDC stays "configured"
+# (seen on the device, 2026-12-21); the PMIC's VBUS reading frees the port, never while it is 1
+mkdir -p "$W/pw2/rk817-charger"
+echo USB > "$W/pw2/rk817-charger/type"
+echo 1 > "$W/pw2/rk817-charger/online"
+echo configured > "$W/udc/ff300000.usb/state"
+rm -f "$EV"
+n=$(vbus_on)
+POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 '[ -p "$W/run/wake" ]'
+sleep 2
+check "auto link: UDC configured and VBUS from the PC: no probe" '[ "$(vbus_on)" = $n ] && [ "$(cat $REG)" = disabled ]'
+echo 0 > "$W/power/../pw2/rk817-charger/online"
+until_cs 500 'grep -q "auto link: probing for another console" "$EV" 2>/dev/null && [ "$(vbus_on)" -gt $n ]'
+check "auto link: the PC cable out (UDC still configured, no VBUS for 1 s): probing" 'grep -q "auto link: probing for another console" "$EV" && [ "$(vbus_on)" -gt $n ]'
+kill -TERM $RUN; wait $RUN
+check "auto link: TERM after that leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+echo "not attached" > "$W/udc/ff300000.usb/state"
 kill $VW $GAME
 # the GA36: no role switch
 kill $VBUSD

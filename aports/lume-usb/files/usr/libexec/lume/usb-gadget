@@ -503,13 +503,8 @@ ch_on() {  # [seconds to wait for a console, CONSOLE_HOST_WAIT]
 		ch_refuse "no USB role switch: this console cannot be the host of a USB-C cable"
 		return 0
 	fi
-	udc_read_state
-	if [ "$USB_HAS_ST" != 1 ]; then
-		ch_refuse "the state of the USB device controller cannot be read"
-		return 0
-	fi
-	if [ "$USB_ST" != "not attached" ]; then
-		ch_refuse "the port is in use (UDC $USB_ST): never the host while a PC is on the cable"
+	if ! port_free; then
+		ch_refuse "the port is in use (UDC ${USB_ST:-unknown}, VBUS ${USB_VBUS:-unknown}): never the host while a PC is on the cable"
 		return 0
 	fi
 	if id_low; then
@@ -651,6 +646,28 @@ usb_peer_seen() {
 	return 1
 }
 
+# The port has no PC: the UDC is "not attached", or (R36S) the PMIC has seen no VBUS for
+# PORT_FREE_AFTER seconds. On the R36S the PHY has no VBUS sensing, so the UDC stays
+# "configured" after the PC's cable comes out (seen on the device, 2026-12-21); the RK817
+# reading follows the cable there. Without a PC there is no other VBUS source on the port.
+PORT_FREE_AFTER=${PORT_FREE_AFTER:-3}
+VBUS_ZERO_SINCE=""
+port_free() {
+	udc_read_state
+	[ "$USB_HAS_ST" = 1 ] && [ "$USB_ST" = "not attached" ] && return 0
+	vbus_online
+	case "$USB_VBUS" in
+	*:0)
+		uptime_cs
+		[ -n "$VBUS_ZERO_SINCE" ] || VBUS_ZERO_SINCE=$USB_UP
+		to_cs "$PORT_FREE_AFTER"
+		[ $((USB_UP - VBUS_ZERO_SINCE)) -ge "$USB_CS" ] && return 0
+		;;
+	*) VBUS_ZERO_SINCE="" ;;
+	esac
+	return 1
+}
+
 probe_watch() {
 	local pid="" why=""
 	# the GA36 has no role switch: never
@@ -659,8 +676,8 @@ probe_watch() {
 	[ -n "$CH" ] && [ "$CH_PROBE" = 0 ] && return 0
 	if ! read -r pid 2>/dev/null <"$LINK_AUTO" || [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
 		why="the game closed"
-	elif [ -z "$CH" ] && [ "$USB_HAS_ST" = 1 ] && [ "$USB_ST" != "not attached" ]; then
-		why="a PC is on the cable (UDC $USB_ST)"
+	elif [ -z "$CH" ] && ! port_free; then
+		why="a PC is on the cable (UDC $USB_ST, VBUS ${USB_VBUS:-unknown})"
 	elif [ -z "$CH" ] && id_low; then
 		why="an OTG adapter is on the port"
 	fi
