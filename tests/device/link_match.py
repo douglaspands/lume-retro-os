@@ -30,6 +30,12 @@ settings.
 RAM over the console's <name>_libretro.so and <name>_lume_libretro.so (bind mounts, gone at the end
 and at any reboot), and the core's `link:` log lines are printed.
 
+--system n64 uses the input lockstep inside parallel_n64_lume over the netpacket (lume-link 12):
+the centre hosts and the member connects like any netplay match, both open the same game, and the
+core's log decides: the `[parallel-n64] link:` lines of the match are read from the frontend log, the
+per-second lines (frames, shown twice, waited) are printed, and the test fails on a `desync` or a
+`refused` sync (or a console that expects a desync).
+
 Checks: the two games run; the connection is up on both and through the proxy; data goes both ways
 for --hold seconds; with --cut, the proxy goes away and each game goes on alone. The save of the
 game, RetroArch's settings and the core options are copied before and put back after, whatever
@@ -60,6 +66,9 @@ EXTRA_KEYS = ('netplay_public_announce = "false"', 'netplay_nat_traversal = "fal
 OPTIONS = "/home/game/.config/retroarch/config"
 # the options folder of a core is the library_name it reports, which its _lume build keeps
 OPTIONS_FOLDER = {"gambatte_lume": "Gambatte"}
+# cores whose own input lockstep runs over the netpacket (lume-link 12): the log of the session
+LOCKSTEP_CORES = {"parallel_n64_lume"}
+LOCKSTEP_TAG = "[parallel-n64] link: "
 
 
 def _system(system: str) -> dict:
@@ -138,6 +147,36 @@ def trouble(lines: list[str]) -> list[str]:
     return [s for s in lines if re.search(r"desync|mismatch|does not support|unsupported", s, re.I)]
 
 
+def by_lockstep(core: str | None) -> bool:
+    """The core is one with its own input lockstep over the netpacket (the N64's parallel_n64):
+    its session is judged by its `link:` log lines, not by RetroArch's netplay lines."""
+    return core in LOCKSTEP_CORES
+
+
+def lockstep_lines(lines: list[str]) -> list[str]:
+    """The core's lockstep log lines (`[parallel-n64] link: ...`) of the frontend log."""
+    return [s for s in lines if LOCKSTEP_TAG in s]
+
+
+def lockstep_trouble(lines: list[str]) -> list[str]:
+    """The lockstep log lines of a match that went wrong: a desync, a refused sync (another core
+    version), a console that expects a desync (other core options), or a per-second line that
+    counts desyncs. The per-second lines always say `N desyncs`, so the bare word is not the test."""
+    out = []
+    for s in lockstep_lines(lines):
+        msg = s.split(LOCKSTEP_TAG, 1)[1]
+        counted = re.search(r"(\d+) desyncs", msg)
+        if (msg.startswith("desync") or "refused" in msg or "expect a desync" in msg
+                or (counted and int(counted.group(1)) > 0)):
+            out.append(s)
+    return out
+
+
+def lockstep_seconds(lines: list[str]) -> list[str]:
+    """The per-second lines of the lockstep (`player 1: 60 frames, 0 shown twice, waited ...`)."""
+    return [s for s in lockstep_lines(lines) if re.search(r"player \d+: \d+ frames, ", s)]
+
+
 def netplay_args(center: bool, server: str, name: str) -> str:
     who = "--host" if center else f"--connect {server}"
     return f"{who} --port {PORT} --nick {name}"
@@ -184,6 +223,7 @@ class Console:
         self.save = f"/storage/saves/{system}/{self.stem}.srm"
         # the core options files changed for the match: (path, its copy, or None if it was not there)
         self.options: list[tuple[str, str | None]] = []
+        self.log_mark = 0
 
     def sh(self, cmd: str) -> str:
         from lume_tool.dev import run_capture
@@ -292,6 +332,18 @@ class Console:
         return self.sh("tail -n 4000 /var/log/frontend.log | grep 'link: connected\\|link: disconnected' "
                        "| tail -n 4 || true").splitlines()
 
+    def mark_log(self) -> None:
+        """Where the frontend log is now, so the lockstep lines of an older game are not read."""
+        out = self.sh("wc -l < /var/log/frontend.log 2>/dev/null || true").strip()
+        self.log_mark = int(out) if out.isdigit() else 0
+
+    def lockstep_log(self) -> list[str]:
+        """Every lockstep line of this match (`[parallel-n64] link: ...`)."""
+        out = self.sh("wc -l < /var/log/frontend.log 2>/dev/null || true").strip()
+        start = self.log_mark + 1 if out.isdigit() and int(out) >= self.log_mark else 1
+        return self.sh(f"tail -n +{start} /var/log/frontend.log | grep -F '{LOCKSTEP_TAG.strip()}' || true"
+                       ).splitlines()
+
     def netplay_log(self) -> list[str]:
         return self.sh("tail -n 400 /var/log/frontend.log | grep '\\[Netplay\\]' | tail -n 12 || true").splitlines()
 
@@ -372,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
     check, both = Check(), (center, member)
     core, mode = link_mode(args.system, center.arch(), args.use_core)
     cable = by_core_options(mode)
+    lockstep = by_lockstep(core)
     port = match_port(mode)
     proxy = subprocess.Popen(["uv", "run", "lume", "link-proxy", "--center", center.host, "--port", str(port)],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -384,6 +437,7 @@ def main(argv: list[str] | None = None) -> int:
             prepared.append(c)
             # the core's cable needs no netplay: the frontend script stays as it is
             c.prepare("" if cable else netplay_args(role == "center", server, c.name))
+            c.mark_log()
             if cable:
                 if core not in OPTIONS_FOLDER:
                     raise SystemExit(f"the options folder of {core} is not known (OPTIONS_FOLDER)")
@@ -411,7 +465,14 @@ def main(argv: list[str] | None = None) -> int:
                 log = c.netplay_log()
                 print("\n".join("    " + s for s in log))
                 check(f"{c.name}: netplay reports no unsupported core and no desync", not trouble(log))
-            if args.core:
+            if lockstep:
+                lock = c.lockstep_log()
+                print("\n".join("    " + s for s in lockstep_seconds(lock)[-6:]))
+                check(f"{c.name}: the core's lockstep runs", bool(lockstep_seconds(lock)))
+                bad = lockstep_trouble(lock)
+                print("\n".join("    " + s for s in bad[-6:]))
+                check(f"{c.name}: the lockstep reports no desync and no refused sync", not bad)
+            if args.core and not lockstep:
                 print("\n".join("    " + s for s in c.core_log()))
             if args.shots:
                 cmd_shot(c.host, args.shots / f"{c.name.lower()}.png")
@@ -427,7 +488,13 @@ def main(argv: list[str] | None = None) -> int:
                     break
             print("\n".join(f"    {c.name} {s}" for c in both
                             for s in (c.core_log() if cable else c.netplay_log())[-4:]))
-            if args.core:
+            if lockstep:
+                for c in both:
+                    lock = c.lockstep_log()
+                    print("\n".join(f"    {c.name} {s}" for s in lockstep_seconds(lock)[-4:]))
+                    check(f"{c.name}: the lockstep reported no desync and no refused sync until the end",
+                          not lockstep_trouble(lock))
+            elif args.core:
                 print("\n".join(f"    {c.name} {s}" for c in both for s in c.core_log()))
         if args.cut:
             proxy.terminate()
