@@ -54,7 +54,9 @@ struct Lume {
 }
 
 /// Short times, so a test takes seconds.
-const FAST: [&str; 10] = ["--ping-ms", "100", "--drop-ms", "500", "--answer-ms", "1500", "--start-ms", "3000", "--retry-ms", "100"];
+// drop at 1.5 s: with every test of the workspace running at once a member that is only slow
+// went silent for over 500 ms and was dropped (the console uses 4 s)
+const FAST: [&str; 10] = ["--ping-ms", "100", "--drop-ms", "1500", "--answer-ms", "3000", "--start-ms", "4000", "--retry-ms", "100"];
 
 impl Lume {
     fn start(test: &str, who: &str, args: &[&str]) -> Lume {
@@ -445,7 +447,7 @@ fn a_silent_member_is_dropped_and_the_match_ends() {
     c.wait("link lost", |s| s.reason == Some(Reason::LinkLost) && s.phase == Phase::Search);
     assert!(t.elapsed() < Duration::from_secs(5), "the warning comes in 5 s");
     m.signal(libc::SIGCONT);
-    assert!(c.log().contains("member 2 left: no answer in 500 ms"), "{}", c.log());
+    assert!(c.log().contains("member 2 left: no answer in 1500 ms"), "{}", c.log());
 }
 
 #[test]
