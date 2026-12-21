@@ -100,6 +100,8 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 | `start` | centro | `invite`, `mode`, `players`, `port` | o servidor da partida está de pé: abrir o jogo |
 | `end` | qualquer membro | `invite`, `reason` | o convite ou a partida acabou; a sessão continua |
 | `ping` | qualquer membro | | ainda aqui; não tem resposta |
+| `host` | centro | `invite`, `mode`, `players` | (P-150) o membro que convidou sem `port` hospeda: abre o servidor da partida nesse modo |
+| `serving` | o membro de um `host` | `invite`, `port` | (P-150) o servidor dele está de pé nessa porta |
 
 **Oferta:** `system`, `core`, `core_version`, `modes` (lista de `id` e `max`, o preferido primeiro), `game` (código do cabeçalho da ROM) e `title` (para a tela do outro; nunca vai a um log). O centro escolhe o primeiro modo do convite que todos os jogadores têm. É assim que um jogo só com cabo força o modo de cabo nos dois.
 
@@ -110,6 +112,14 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 **Acréscimos da 3.2** (campos opcionais, as linhas acima não mudam): `arch` no `hello` (a arquitetura como o catálogo a chama, para os modos com `arch` em `same`) e `port` no `invite`. A sessão escuta na porta TCP **55430** (`link::PORT`).
 
 **Acréscimos da 5.5** (opcionais, ausentes quando desligados; nenhuma linha congelada muda): `auto: true` no `invite` (o chamado de um jogo que se liga sozinho pelo cabo direto), o mesmo `auto` no `play` do arquivo de estado, e `auto` (a oferta do jogo aberto) no pedido `busy`. Ver "Ligação automática pelo cabo C-C (5.5)".
+
+**Acréscimos da P-150** (tarefa 10.6; nenhuma linha congelada muda): `no_game: true` na oferta de um `accept` (ausente quando falso) de um console sem cópia do jogo, que só entra num modo em que só quem hospeda tem o jogo (`content = "host"` no catálogo); o `game` e o `title` dela repetem os do convite, e os `modes` são só esses modos. E os tipos novos `host` e `serving` (acima): uma versão sem eles os pula. Ver "Entrar sem o jogo (P-150)".
+
+```
+{"v":1,"from":1,"type":"accept","invite":33554433,"system":"gba","core":"gpsp_lume","core_version":"0.91","modes":[{"id":"single-pak","max":4}],"game":"ABCD","title":"Exemplo","no_game":true}
+{"v":1,"from":1,"type":"host","invite":33554433,"mode":"single-pak","players":[2,1]}
+{"v":1,"from":2,"type":"serving","invite":33554433,"port":55435}
+```
 
 **Exemplo:** o membro 2 convida, com três consoles na sessão, e o jogo é para dois.
 
@@ -185,7 +195,7 @@ Uma linha JSON por pedido, com `v` (`REQUEST_VERSION` = 1) e `req`, escrita sem 
 | `refuse` | launcher | `invite` | `invite` de outro console |
 | `cancel` | launcher, `lume-menu` | `invite` | o próprio convite, antes do início |
 | `ready` | `lume-run` | `invite` | `starting`: o save foi copiado (6.2) |
-| `serving` | `lume-run` de quem hospeda | `invite`, `port` | `starting`, com `play.start` de porta 0 |
+| `serving` | `lume-run` de quem hospeda | `invite`, `port` | `starting`, com `play.start` de porta 0 (desde a P-150 também num membro que hospeda: vai ao centro como a mensagem `serving`) |
 | `end` | `lume-run` | `invite`, `reason` (`quit`, `sleep`, `save_copy`, `start_failed`) | `starting` ou `match`; depois de `lost`, avisa que o jogo fechou |
 | `busy` | `lume-run` | `on` e, desde a 5.5, `auto` (a oferta de um jogo que se liga sozinho) | um jogo aberto fora de partida (`true`) e fechado (`false`) |
 
@@ -220,7 +230,8 @@ O `lume-ui` não precisa acordar para isso: o arquivo é trocado inteiro (rename
 ### Regras da sessão
 
 - **Estrela:** cada membro fala só com o centro. O centro joga em toda partida: um convite do centro vai a todos os membros; o de um membro vai só ao centro, porque os membros não se alcançam (sem encaminhamento, spec `usb-otg`). Uma partida entre dois membros precisa de um repasse no centro, que não existe (pendência aberta, só com hub).
-- **Quem hospeda:** o centro, ou quem convidou com `port` (5.3: o jogo já está aberto e serve a partida; o centro conecta nele pelo endereço da conexão da sessão).
+- **Quem hospeda:** o centro, ou quem convidou com `port` (5.3: o jogo já está aberto e serve a partida; o centro conecta nele pelo endereço da conexão da sessão). Desde a P-150, num modo em que só quem hospeda tem o jogo (`content = "host"`), quem convidou hospeda sempre: um membro que convidou pelo launcher (sem `port`) recebe `host`, abre o servidor (fase `starting` com `play.start` de porta 0, como o centro) e responde `serving`.
+- **Sem o jogo (P-150):** um aceite com `no_game` só serve num modo `content = "host"`, e só se quem convidou (quem hospeda) tem o jogo; os outros modos pedem o jogo em todos. Sem o catálogo, nenhum modo aceita um console sem o jogo (`no_mode`).
 - **Um convite por vez:** outro convite durante um convite ou uma partida recebe `refuse` com `busy`. Um console com `busy` ligado recusa sozinho, sem mostrar nada, e quem convidou vê `busy`.
 - **Formação:** o centro confere cada aceite (mesmo core e mesma versão; o primeiro modo do convite que todos têm, para esse número de jogadores, com o `same` do catálogo: `game` e `arch`; sem catálogo, tudo igual). Aceite que não serve recebe `refuse` com `core_version` ou `no_mode`; com todos respondidos e nenhum aceite, o convite acaba com o motivo da última recusa. A partida forma quando o modo enche ou todos responderam (ou no fim dos 60 s, com quem aceitou); quem sobrou recebe `refuse` com `full`, e quem convidou recebe o `accept` de cada jogador.
 - **Início:** o centro manda `start` quando todos mandaram `ready` e quem hospeda serve (`serving`, ou o `port` do convite). Sem isso em 30 s, `end` com `start_failed`.
@@ -346,7 +357,35 @@ O filho aplica os estados do pai ao chegar no relógio deles; o pai aplica os do
 
 **O custo.** No modo normal com o mestre esperando o SI a cada troca, cada troca espera o estado do outro chegar: em condições de console (0,5 ms de ida, quadros fora de fase em 8 ms, CPU mais lenta) foram ~30 a 60 trocas por segundo, cerca de uma por quadro, sem queda de quadros (59,73 quadros/s nos dois). Um jogo que troca 1 KB em palavras de 32 bits leva uns 5 s. No modo de um cartucho só, o jogo de karts manda ~8 mil transferências pela BIOS até o programa rodar, ~69 mil a mais pelo próprio programa e ~13 mil ao escolher a pista, uma ida e volta cada. Em condições de console (as mesmas acima) as idas e voltas dessas rajadas ficaram em ~1,25 ms, e o envio todo levou **~2 min** até a escolha de pista; depois, ~9 transferências por quadro nos menus (~30 quadros/s) e 1 por quadro depois de carregar a pista (~42 quadros/s: a ida e volta sobe a ~7 ms porque o lado sem cartucho responde no quadro seguinte dele; a corrida em si foi vista só no teste rápido). Nenhuma espera esgotada além de uma em cada mudança de fase.
 
-**O que falta para jogar nos consoles.** O core está pronto; o sistema ainda não abre um console sem o jogo: o convite casa os dois pelo código do jogo, o launcher não oferece "Entrar sem o jogo" e o `lume-run` sempre abre um conteúdo. É a pendência P-150 (convite, launcher, `lume-run` com `-L` sem conteúdo e `--connect`, e conferir o netplay do RetroArch com um cliente sem conteúdo). Até lá, nos consoles, o modo a escolher nesses jogos é o de vários cartuchos.
+**Para jogar nos consoles:** o sistema abre o console sem o jogo desde a tarefa 10.6 (P-150); ver "Entrar sem o jogo (P-150)", logo abaixo.
+
+### Entrar sem o jogo (P-150, tarefa 10.6, 2026-12-21)
+
+O modo de um cartucho só do GBA de ponta a ponta: o console que tem o jogo convida, o outro entra **sem ter o jogo**, abre o `gpsp_lume` sem conteúdo, a BIOS real recebe o programa pelo cabo e os dois jogam.
+
+**Catálogo.** O `gpsp_lume` tem, depois do `cable`, o modo `single-pak`: `netpacket`, até 4, `same = ["core_version"]`, `content = "host"` (só quem hospeda tem o jogo) e `bios = ["gba_bios.bin"]` (o que o console sem o jogo precisa na pasta `bios`). Regras dos campos em `docs/CATALOG.md`. A oferta de todo jogo de GBA leva os dois modos, `cable` primeiro: com o jogo nos dois lados a partida é sempre `cable`, como antes.
+
+**Sessão (`lume-link`).** O console sem o jogo aceita com `no_game` (seção "Mensagens da sessão"): o código e o título do convite, a versão do core dele e só os modos `content = "host"` que o catálogo dele tem para o sistema e o core do convite (`linkmatch::no_game_offer`). O centro escolhe o modo como sempre (o primeiro do convite que todos têm); um console sem o jogo só cabe num modo `host`, e esse modo exige o jogo em quem convidou, que hospeda (`compat::choose`). Quem hospeda: o centro que convidou; o membro que chamou com o jogo aberto (5.3, com `port`); ou, mensagem nova, o membro que convidou pelo launcher, a quem o centro manda `host` (ele abre o servidor e responde `serving`). Provas de duas e de três instâncias em `lume/lume-link/tests/session.rs`.
+
+**Launcher.** No convite de um jogo cujo modo aceita um console sem o jogo (o launcher não sabe se o jogo do outro tem o modo de um cartucho só; o convite só diz o modo do core): sem jogo desse core aqui, Aceitar vai direto à pergunta "Entrar sem o jogo?"; com outros jogos de GBA, eles vêm primeiro em "Com qual jogo?" e "Entrar sem o jogo" fica antes de Recusar. A pergunta diz o que fazer no outro console ("No {c}, abra {g} no modo de um cartucho só. O jogo vem pelo cabo em uns 2 minutos."), afirmativa em cima e foco em Recusar. Confirmado: confere a BIOS (sem ela, o aviso "Falta a BIOS do GBA" e o convite recusado), manda o aceite com `no_game`, diz `ready` sem cópia de save e, no início da partida, grava o pedido de abertura sem conteúdo (`launch::no_game`: `system=gba`, `core=gpsp_lume`, `path=` vazio, `link=member <servidor> single-pak`, o argv do runner sem a ROM). O mesmo vale para o convite feito pelo menu do Fn (5.3): o jogo aberto oferece os dois modos e hospeda no lugar. Telas no protótipo (`?tela=link-sem-jogo`, `-lista`, `-espera`, `-bios`), **implementadas antes da aprovação do usuário** e marcadas para a revisão dele (`revisao.html`, grupo "P-150"; régua em `docs/lume-launcher/design-das-telas.md`).
+
+**`lume-run`.** Um pedido com `link=` e sem `path` num modo `content = "host"`, este console membro (`linkrun::no_game_plan`): o RetroArch abre com `-L <core>` e nada depois, com os argumentos de cliente (`--connect <servidor> --port 55435`), as regras da partida (D8: menu sem pausa, sem Carregar estado nem Reiniciar) e as configurações do netplay de toda partida. Os saves e os estados desse console vão para `$XDG_RUNTIME_DIR/lume/single-pak` (em RAM: `savefile_directory` e `savestate_directory` só desta execução, sem estado automático) e somem com o jogo: o programa que a BIOS recebeu não tem cartucho onde gravar, e o RetroArch dá ao save de um core sem conteúdo o nome do core, que não deve ficar no cartão. **Sem a BIOS** (`/storage/bios/gba_bios.bin`): nada abre, o `lume-run` manda `end` com `start_failed` (o outro console é avisado) e deixa `link-notice` (`no_bios`) para o launcher, que mostra o aviso ao voltar. Um host nunca abre sem o jogo.
+
+**Modo desempenho (regra do usuário, 2026-12-21).** O envio do programa são ~90 mil transferências, uma ida e volta cada: os dois consoles ficam no modo desempenho (`match on` ao serviço de energia, regra 2 da 5.7) **desde a abertura do jogo**, não só quando a partida começa: o console sem o jogo assim que o core abre, e o que hospeda assim que o jogo dele abre como servidor (fase `starting`). Um jogo que o launcher abre como partida (`link=`) já pede o modo desempenho na abertura; os testes `a_console_without_the_game_opens_the_core_alone_connects_and_runs_in_the_performance_mode` e `the_host_of_a_single_pak_start_serves_and_runs_in_the_performance_mode_from_its_launch` (`lume/lume-run/tests/run.rs`) conferem. No convite feito pelo menu do Fn, o host já está com o jogo aberto e entra no modo desempenho quando a partida começa (5.7).
+
+**RetroArch 1.22.2: sem patch.** Conferido em `network/netplay/netplay_frontend.c` (`netplay_handshake_info`, `netplay_handshake_pre_info`): o cliente manda o CRC do conteúdo (`content_get_crc()`, 0 sem conteúdo) e quem recebe só compara se o próprio CRC não é 0, e um CRC diferente só gera um aviso (`MSG_CONTENT_NETPACKET_CRC32S_DIFFER` no modo `netpacket`), sem recusar; o nome do core tem de ser igual (é o mesmo `gpsp_lume`), a versão diferente só avisa, e o SRAM não é conferido no modo `netpacket`. O core sem conteúdo (`RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME`) passa pelo mesmo `content_load`, e o `CMD_EVENT_NETPLAY_INIT` do fim do carregamento (`runloop.c`, `event_init_content`) liga o cliente do `--connect`.
+
+**Prova nos consoles (a fazer).** Depende do pacote do `gpsp_lume` com os patches `0004` a `0006` e do `lume-launcher` desta tarefa na imagem, e da BIOS no cartão do console sem o jogo:
+
+1. Copiar `gba_bios.bin` para a pasta `bios` do cartão do console que **não** tem o jogo (só o dele precisa).
+2. Os dois consoles no cabo, em sessão (o launcher mostra o outro console).
+3. No console com o jogo de corrida de karts: menu do jogo, "Jogar com outro console".
+4. No outro console: Aceitar; se ele tiver outros jogos de GBA, escolher "Entrar sem o jogo" na lista; na pergunta, subir para "Entrar sem o jogo" e apertar A.
+5. No console com o jogo, quando ele abrir: entrar no modo de um cartucho só do jogo (o menu de vários jogadores, "um cartucho") e iniciar o envio.
+6. Esperar o envio (~2 min em condições de console; o log do frontend mostra `link: no cartridge, the BIOS waits for a program over the cable` no console sem o jogo e as linhas `round trip` nos dois), e jogar até a corrida nos dois.
+7. Conferir no log do `lume-run` dos dois: `match on` logo depois da abertura; no console sem o jogo, `link: no copy of the game here: the core opens with no content`. Ao fechar, nada em `/storage/saves` com o nome do core.
+8. Repetir pelo menu do Fn: com o jogo aberto no console que o tem, "Chamar outro console"; o outro entra sem o jogo como no passo 4.
+9. Sem a BIOS: tirar o `gba_bios.bin` e convidar de novo: o aviso "Falta a BIOS do GBA" e nenhum jogo aberto; o console que convidou vê a recusa.
 
 A saída B (dois GBAs em cada console) foi medida com o `mgba_splitscreen` no GA36: 54 a 56 de 59,73 quadros/s ainda nos menus, com um núcleo cheio. Ficou de fora.
 
