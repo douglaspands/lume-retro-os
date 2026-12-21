@@ -196,6 +196,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lume-link"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "lume-core",
+ "serde_json",
+]
+
+[[package]]
 name = "lume-menu"
 version = "0.1.0"
 dependencies = [
