@@ -185,9 +185,11 @@ Protocolo congelado na change `game-governor` (nó 1.1). Código: `lume/lume-cor
 `aports/lume-power/files/usr/libexec/lume/power-profiles.sh` (validador em shell, `source` pelo
 `lume-power`).
 
-### FIFO `/run/lume/power`
+### FIFO `/run/lume/power/cmd`
 
-Uma mensagem por linha, escrita pelo `lume-ui` e pelo `lume-run` (grupo `game`):
+O `cmd` do contrato dos canais desde a `lume-integration` (tarefa 3.2, [`SERVICOS.md`](SERVICOS.md), seção 1):
+antes a FIFO era `/run/lume/power` e hoje esse caminho é a pasta do serviço. Uma mensagem por linha, escrita
+pelo `lume-ui` e pelo `lume-run` (grupo `game`):
 
 | Mensagem | Quem | Efeito |
 |---|---|---|
@@ -344,7 +346,7 @@ controlador fica em `/run/lume/powerctl.out`.
 
 **Controlador por gargalo (D17):** com `controller=auto`, o mesmo binário roda com `--mode auto`,
 a faixa da GPU do perfil (`--gpu-min`, `--gpu-max`, o diretório do devfreq em `--gpu`) e
-`--state /run/lume/powerctl.state`; no R36S o serviço liga antes o `profiling` do `panfrost`.
+`--state /run/lume/powerctl/state`; no R36S o serviço liga antes o `profiling` do `panfrost`.
 Uma decisão por segundo, com três sinais de fora do jogo: a thread mais ocupada da CPU (como
 acima), a ocupação da GPU (o maior `drm-engine-*` do `fdinfo` dos arquivos do DRM que o jogo
 tem abertos, `/proc/<pid>/fd` -> `/dev/dri/*`, achados a cada 2 s, um cliente por
@@ -362,10 +364,14 @@ recursos. A linha ao parar:
 power OK controller: cpu: 1008000=12.0s 912000=3.0s gpu: 384000000=4.0s 240000000=11.0s up=2 down=3 bottleneck cpu=1 gpu=2 pacing=0 thermal=0 memory=0 sync=0 mem_min=412000k end=stop
 ```
 
-`/run/lume/powerctl.state` (reescrito a cada segundo enquanto o controlador vive, apagado ao
-parar; para a barra de status e a tela futura):
+`/run/lume/powerctl/state` (reescrito a cada segundo enquanto o controlador vive, apagado ao
+parar; para a barra de status e a tela futura). É um `state` do contrato desde a `lume-integration` (tarefa 3.2,
+[`SERVICOS.md`](SERVICOS.md) seção 1), com `version 1` e o `pid` do controlador no topo; o caminho antigo
+`/run/lume/powerctl.state` é uma ligação simbólica para ele:
 
 ```
+version 1
+pid 4321
 mode auto
 cpu_khz 912000          # degrau atual (ou o clock atual, com a CPU travada)
 cpu_load 63             # % de um núcleo da thread mais ocupada, -1 sem amostra
@@ -595,12 +601,16 @@ inteira); `pp_floor <imagem>` imprime o piso efetivo em kHz; `pp_state <console>
 [cartão]` imprime o `power.state`. Cada recusa vai também para `pp_log FAIL`, que o serviço liga
 ao `event power`. `PP_SYS` troca a raiz do sysfs nos testes (`tests/unit/test_power_profiles.py`).
 
-### `/run/lume/power.state`
+### `/run/lume/power/state`
 
 Gravado pelo serviço a cada carga e troca de perfil (legível pelo grupo `game`), uma chave por
-linha, `<chave> <valor...>`; leitores ignoram chaves desconhecidas:
+linha, `<chave> <valor...>`; leitores ignoram chaves desconhecidas. Desde a `lume-integration` (tarefa 3.2) é o
+`state` do contrato ([`SERVICOS.md`](SERVICOS.md), seções 1 e 19): começa com `version 1` e `pid <serviço>`, e o
+caminho antigo `/run/lume/power.state` é uma ligação simbólica para ele:
 
 ```
+version 1
+pid 812
 console ga36
 enabled default 1                       # enabled <origem> 0|1; origem image, card ou default
 cpu_freqs 120000 240000 ...             # kHz
@@ -672,7 +682,7 @@ hardware são descobertas a cada boot, e o cabeçalho de cada arquivo diz quais 
 | `frontend` | `launcher` (a interface do lume-launcher na tela), `menu`, `game`, `paused`, `no_answer` (RetroArch sem resposta), `other` (outro frontend) ou `stopped` |
 | `core` | no RetroArch, o sistema que o core informa no `GET_STATUS` (`nes` com o fceumm, não o nome do core; o core exato está no evento `game` do `events.log`); vazio fora de jogo; num runner nativo do launcher, o nome do runner (`love`, `sh`) |
 | `content` | nome do jogo em execução (vazio fora de jogo); sempre vazio com o lume-launcher |
-| `fps` | quadros por segundo do jogo desde a amostra anterior: diferença do contador de quadros do `GET_STATUS` (patch 0004 do RetroArch) dividida pelo tempo. Num jogo nativo do launcher (PPSSPP, ports, LÖVE), sem RetroArch, é o `fps` da última janela do controlador de gargalo (`/run/lume/powerctl.state`, trocas de quadro do DRM). Vazio no menu, na pausa, na primeira amostra de um jogo do RetroArch, quando o contador recomeça e, no jogo nativo, sem o controlador, com o estado parado há mais de 10 s ou sem trocas de quadro registradas |
+| `fps` | quadros por segundo do jogo desde a amostra anterior: diferença do contador de quadros do `GET_STATUS` (patch 0004 do RetroArch) dividida pelo tempo. Num jogo nativo do launcher (PPSSPP, ports, LÖVE), sem RetroArch, é o `fps` da última janela do controlador de gargalo (`/run/lume/powerctl/state`, trocas de quadro do DRM). Vazio no menu, na pausa, na primeira amostra de um jogo do RetroArch, quando o contador recomeça e, no jogo nativo, sem o controlador, com o estado parado há mais de 10 s ou sem trocas de quadro registradas |
 | `fps_nominal` | FPS nominal do core (linha `Geometry: ... FPS:` do log do RetroArch), para comparar com `fps`; vazio fora de jogo e nos jogos nativos |
 | `lume_ui_rss_kb` | memória residente da interface do launcher (`lume-ui`) em KiB; vazio quando ela não está rodando (durante um jogo) |
 | `lume_ui_cpu_pct` | CPU do `lume-ui` em % de um núcleo desde a amostra anterior; vazio na primeira amostra |

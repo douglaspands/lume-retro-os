@@ -288,9 +288,14 @@ sem ela não há serviço, e o toque só deixa uma linha no log do `lume-input`)
 | `poweroff` | `lume-input` (segurado 2 s) | vazio: o pedido |
 | `phase` | `lume-sleep` (root, por `rename`) | `suspend <seq>` ou `resume <seq>`: o aviso ao `lume-input`, que observa a pasta |
 | `clients` | `lume-input` (root, por `rename`) | `suspend <seq> ok <n>/<n>` ou `suspend <seq> timeout <a>/<n>` |
-| `status` | `lume-sleep` (root, por `rename`) | `awake`, `suspending <seq>`, `suspended <seq> <modo>`, `resuming <seq>` ou `poweroff` |
+| `state` | `lume-sleep` (root, por `rename`) | o `state` do contrato dos canais (`lume-integration` 3.2, [`SERVICOS.md`](SERVICOS.md) seção 2): `version 1`, `phase awake\|suspending\|suspended\|resuming\|poweroff`, `seq <seq>` durante uma sequência, `mode <modo>` em `suspended` e `pid` do serviço. Lido pelo `usb-gadget` e pelo PC |
 
-O `lume-sleep` e o `lume-input` só confiam em `phase`, `clients` e `status` do dono root (o
+O "status" abaixo é a linha privada `/run/lume/sleep.status` (`awake`, `suspending <seq>`,
+`suspended <seq> <modo>`, `resuming <seq>` ou `poweroff`), fora da pasta e só do `lume-sleep`, que a
+usa na admissão; o `state` da pasta diz o mesmo para os outros. Até a 3.2 havia uma cópia dela na pasta,
+`status`, que ninguém lia.
+
+O `lume-sleep` e o `lume-input` só confiam em `phase`, `clients` e `state` do dono root (o
 grupo `game` pode criar arquivos na pasta). Nomes começados por `.` (temporários, trava) não
 são pedidos. Qualquer outro nome é apagado e registrado (`sleep FAIL refused request: <nome>`).
 
@@ -316,7 +321,7 @@ se ela não desligar em 30 s (frontend travado), o `lume-sleep` chama `poweroff`
 cartão (game-experience-tuning D11, abaixo): marca da suspensão, `ROMS` remontada só leitura
 e a impressão digital do cartão; luz em 0 (o nível
 guardado); rádio do Wi-Fi desligado, se estava ligado (`nmcli`); `suspend` na FIFO do
-`lume-power` (`/run/lume/power`); gadget USB solto do UDC (nome guardado); as fontes de
+`lume-power` (`/run/lume/power/cmd`); gadget USB solto do UDC (nome guardado); as fontes de
 despertar da lista do console desligadas (8.1, abaixo); o modo do console
 (`deep` em `mem_sleep` antes do `mem`); `sleep OK suspend <modo>`, `status`
 `suspended <seq> <modo>` e a gravação em `/sys/power/state`. Na volta, antes de tudo, a

@@ -30,7 +30,7 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 
 | # | Serviço | Pasta ou caminho | Canais |
 |---|---|---|---|
-| 1 | Energia (`lume-power`, `lume-powerctl`) | `/run/lume/power*`, `powerctl.*`, `powersched.saved` | 8 |
+| 1 | Energia (`lume-power`, `lume-powerctl`) | `/run/lume/power/`, `powerctl/`, `power.*`, `powerctl.*`, `powersched.saved` | 12 |
 | 2 | Sono (`lume-sleep`) | `/run/lume/sleep/`, `sleep.*` | 12 |
 | 3 | Entrada (`lume-input`) | `/run/lume/input.sock` | 1 |
 | 4 | Áudio (`jack`, `btaudio`) | `/run/lume/audio/` | 4 |
@@ -45,7 +45,7 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 | 13 | Pasta de execução do launcher e do `lume-run` | `/run/user/1000/lume/` | 8 |
 | 14 | Saves e home dos ports | `/run/lume/*.dirty`, `/run/user/1000/lume/porthome.*` | 10 |
 | 15 | Ferramentas do PC e autoteste | `/run/lume/{retroarch-extra.cfg,bench,tuning,...}` | 13 |
-| | **Total** | | **109** |
+| | **Total** | | **113** |
 
 A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
 `reply.<id>` ou `udhcpd.*`). As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
@@ -56,20 +56,46 @@ tem cliente hoje, o que mora ao lado de `/run/lume/`, o contrato e as decisões 
 ## 1. Energia: `lume-power` e `lume-powerctl`
 
 Serviço em shell `/usr/bin/lume-power run` (OpenRC, runlevel boot, root, sob `supervise-daemon`).
-Cliente Rust: `lume-core` `power.rs` (escritor da FIFO), `powerstate.rs` (leitor do estado),
-`powerconf.rs`. Protocolo detalhado em [`LOGS.md`](LOGS.md#energia-fifo-perfis-e-powerstate-game-governor).
-Variável do caminho: `PW_RUN` (a árvore usa o `LUME_RUN` por baixo).
+Cliente Rust: `lume-core` `power.rs` (escritor do `cmd`, `Message::parse` confere um pedido),
+`powerstate.rs` (leitor do `state` pelo `contract::Reader`, `powerstate::VERSIONS`), `powerconf.rs`.
+Protocolo detalhado em [`LOGS.md`](LOGS.md#energia-fifo-perfis-e-powerstate-game-governor).
+Variável do caminho: `PW_RUN` (a árvore usa o `LUME_RUN` por baixo). **Segue o contrato desde a tarefa 3.2**
+(seção 19): a pasta `/run/lume/power/` com o `cmd` e o `state`; o controlador de carga tem a sua,
+`/run/lume/powerctl/`. Os arquivos internos (`power.manual`, `.default`, `.early`, `powersched.saved`,
+`powerctl.out`) ficam onde estavam (seção 16).
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/power` | FIFO `root:game` `0620` | `lume-ui` (`menu`, `idle`, `reload`), `lume-run` (`game`, `end`, `match on\|off`), `lume-sleep` (`suspend`, `resume`), o próprio serviço (`controller <chave>`, `manual`), `lume-power set\|auto\|reload` | `lume-power` (`read -t 60`, aberta leitura e escrita) | uma linha por mensagem: `game snes snes9x 1a2b3c4d5e6f7a8b` (`game <sistema> <core> [<chave>]`); `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on`, `controller <chave>`, `manual` | não tem | do start do serviço até parar; refeita (`rm`, `mkfifo`) a cada start. Escrita sem criar a FIFO e sem bloquear (`fifo::send_line`) |
-| `/run/lume/power.state` | arquivo, `root:game` `0640` | `lume-power` (grava `power.state.tmp` e renomeia, a cada carga e troca de perfil) | `lume-ui` (tela Energia, `idle_config`, painel de ligação), `lume-core` `powerstate.rs`; `lume-power set` e `status`; PC (`tuning.py`, `gpu_precompile.py`) | `<chave> <valor...>` por linha: `console ga36`, `scenario game`, `current heavy`, `battery default warn=10 critical=5 critical_mv=3450 ir_mohm=110`, `charge default limit=80 cap=on`, `performance image off`; chaves desconhecidas são ignoradas | não tem (chaves novas entram sem versão) | a primeira escrita marca "o serviço subiu"; não é apagado ao parar |
+| `/run/lume/power/` | pasta `root:game` `0750` | `lume-power` (`pw_layout`, no start: apaga antes a FIFO que um serviço anterior à 3.2 deixou nesse caminho) | quem pede e quem lê o estado (atravessa a pasta) | a pasta do serviço (seção 19.1) | não tem | do primeiro start do boot até o reboot; não some ao parar |
+| `/run/lume/power/cmd` | FIFO `root:game` `0620` | `lume-ui` (`menu`, `idle`, `reload`), `lume-run` (`game`, `end`, `match on\|off`), `lume-sleep` (`suspend`, `resume`; `SL_POWER_FIFO`), o próprio serviço (`controller <chave>`, `manual`), `lume-power set\|auto\|reload`, `lume-ctl power <pedido>` (conferido por `power::Message::parse`), PC (`tests/device/link_match.py`: `match on\|off`) | `lume-power` (`read -t 60`, aberta leitura e escrita) | uma linha por pedido (`verbo [argumentos]`, seção 19.4): `game snes snes9x 1a2b3c4d5e6f7a8b` (`game <sistema> <core> [<chave>]`); `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on`, `controller <chave>`, `manual` | não tem (o `cmd` do contrato não leva versão) | do start do serviço até parar (o `stop_post` apaga); refeita (`rm`, `mkfifo`) a cada start. Escrita sem criar a FIFO e sem bloquear (`fifo::send_line`) |
+| `/run/lume/power/state` | arquivo, `root:game` `0640` | `lume-power` (`pw_state_write`: `.state.tmp` na pasta e `mv`, a cada carga e troca de perfil) | `lume-ui` (tela Energia, `idle_config`, painel de ligação), pelo `powerstate::PowerState::read`; `lume-ctl status power`; `lume-power set` e `status`; PC (`tuning.py`, `gpu_precompile.py`, `tests/device/link_match.py`, `gpu_wake.py`, com volta ao `power.state` de uma imagem anterior) | `version 1`, `pid 812`, depois `<chave> <valor...>` por linha: `console ga36`, `scenario game`, `current heavy`, `battery default warn=10 critical=5 critical_mv=3450 ir_mohm=110`, `charge default limit=80 cap=on`, `performance image off`; chaves desconhecidas são ignoradas. As linhas do cartão saem arrumadas para o contrato (`pw_tidy`: sem `\r`, sem espaço sobrando; linha com outro caractere de controle fica fora) | `version 1` (`powerstate::VERSIONS`); outra versão = serviço indisponível, registrado uma vez por processo | a primeira escrita marca "o serviço subiu"; não é apagado ao parar (o `pid` morto diz que o serviço parou) |
+| `/run/lume/power.state` | ligação simbólica para `power/state` | `lume-power` (`pw_layout`, no start) | nenhum leitor deste build; um pacote de build anterior instalado por fragmento, e o PC com uma imagem anterior à 3.2 (onde é o arquivo de verdade) | o mesmo texto de `power/state` | a de `power/state` | do start; sai quando nenhum leitor depender dele (ver "Transição" abaixo) |
 | `/run/lume/power.manual` | arquivo | `lume-power set` (temporário e `mv`); `auto` o apaga | `lume-power` (na mensagem `manual` e no start) | `heavy` (um nome de perfil, ou `default`) | não tem | enquanto o modo manual (medição) vale; sobrevive a um respawn |
 | `/run/lume/power.default` | arquivo | `lume-power` (`pw_defaults`, no primeiro start do boot) | `lume-power` (um respawn o reaproveita) | `schedutil 120000 1512000 520000000 144000000 -` = `<governor> <min kHz> <max kHz> <gpu max Hz> <gpu min Hz> <rate_limit_us>`, `-` = sem valor | não tem (um arquivo mais curto de serviço antigo é aceito) | do primeiro start do boot até o reboot |
 | `/run/lume/power.early` | arquivo | `lume-power` (`pw_event`, antes de o `lume-logd` numerar o boot) | `lume-power` (`pw_events_flush`, joga em `events.pending`) | `1766340000 OK profile: boot -> default` = `<epoch> <OK\|FAIL> <detalhe>` | não tem | do start até o `logs/boot-n` existir |
 | `/run/lume/powersched.saved` | arquivo | `lume-power` (`sched_save`) | `lume-power` (`sched_undo`; um start após queda o restaura) | `irq 45 f`, `task 812 f`, `uclamp 812 0 1024` | não tem | só durante um jogo cujo perfil tem chaves de agendamento |
 | `/run/lume/powerctl.out` | arquivo | `lume-powerctl` (stdout e stderr, redirecionados por `lume-power`) | `lume-power` (a última linha vira o evento `controller`) | texto livre; a linha final `cpu: 1008000=12.0s ... end=stop` | não tem | enquanto o controlador de carga vive (`controller=load`) |
-| `/run/lume/powerctl.state` | arquivo | `lume-powerctl` (`--state`, reescrito a cada 1 s) | `lume-logd` (só a linha `fps`, e só se o arquivo tem menos de 10 s) | `mode auto`, `cpu_khz 912000`, `cpu_load 63`, `gpu_hz 240000000`, `gpu_busy 41`, `fps 59.9`, `fps_target 60.0`, `bottleneck gpu`, `mem_avail_kb 412000` | não tem | enquanto o controlador vive; apagado ao parar |
+| `/run/lume/powerctl/` | pasta `root` `0755` | `lume-power` (`controller_start`, no primeiro jogo com controlador do boot, nunca no boot) | `lume-logd` (atravessa) | a pasta do controlador (seção 19.1; sem `cmd`: o `lume-power` o comanda por sinal) | não tem | do primeiro jogo com controlador até o reboot |
+| `/run/lume/powerctl/state` | arquivo | `lume-powerctl` (`--state`, reescrito a cada 1 s: `.state.tmp` na pasta e `rename`) | `lume-logd` (`POWERCTL_STATE`: só a linha `fps`, e só se o arquivo tem menos de 10 s) | `version 1`, `pid 4321`, `mode auto`, `cpu_khz 912000`, `cpu_load 63`, `gpu_hz 240000000`, `gpu_busy 41`, `fps 59.9`, `fps_target 60.0`, `bottleneck gpu`, `mem_avail_kb 412000` | `version 1` | enquanto o controlador vive; apagado ao parar |
+| `/run/lume/powerctl.state` | ligação simbólica para `powerctl/state` | `lume-power` (`controller_start`, com a pasta) | nenhum leitor deste build; um `lume-logd` de build anterior instalado por fragmento | o mesmo texto de `powerctl/state` | a de `powerctl/state` | da primeira partida do controlador; sai com o `power.state` |
+
+**Transição (tarefa 3.2).** `/run/lume/power` era a FIFO e passou a ser a pasta: um caminho não pode ser os
+dois, então a FIFO **não** tem ligação antiga. A ordem que não quebra nenhum leitor:
+
+1. Escritor, leitores e cliente mudam no mesmo build (D6): `lume-power` e `lume-sleep` (pacote `lume-power`),
+   `lume-ui`, `lume-run` e `lume-ctl` (pacote `lume-launcher`, pelo `lume-core`), `usb-gadget` (`lume-usb`),
+   `lume-logd` e `lume-powerctl`. Esses pacotes vão **juntos** no mesmo push: um `lume-ui` ou `lume-run`
+   antigo com o `lume-power` novo escreveria na pasta (`EISDIR`, a mensagem se perde em silêncio) e os
+   perfis deixariam de seguir os cenários.
+2. Tudo em `/run` é RAM: o layout novo vale a partir do primeiro boot do build novo (o `lume push` reinicia o
+   console). Se o serviço novo subir sem reboot, o `pw_layout` apaga a FIFO velha antes de criar a pasta, e o
+   `lume-sleep` apaga o `sleep/status` velho.
+3. Os estados mudam de lugar com uma ligação simbólica no caminho antigo (`power.state` → `power/state`,
+   `powerctl.state` → `powerctl/state`), feita pelo `lume-power`: um leitor de pacote anterior (fragmento) ou
+   um script de fora continua lendo, e vê a linha nova `version 1` no topo (os leitores antigos ignoram
+   chave desconhecida). As ferramentas do PC leem o caminho novo e voltam ao antigo numa imagem anterior à 3.2.
+4. As ligações saem numa change futura, quando nenhum console tiver imagem anterior à 3.2 e as voltas do PC
+   saírem junto. Até lá o teste do inventário as mantém nas tabelas, porque o `lume-power` e o PC as nomeiam.
 
 ## 2. Sono: `lume-sleep`
 
@@ -77,7 +103,10 @@ Serviço em shell `/usr/libexec/lume/lume-sleep run` (OpenRC, root, depois do fr
 `inotifyd` na pasta de pedidos. Formato congelado em `lume-core` `sleep.rs` e espelhado em
 `aports/lume-input/input.c`; ver [`LAUNCHER.md`](LAUNCHER.md#suspender-e-desligar-pelo-botão-de-energia).
 Variáveis: `LUME_SLEEP_DIR` (a pasta), `SL_RUN` (os arquivos privados). O `lume-core` lê a pasta por
-`paths::sleep_dir()` (`LUME_SLEEP_DIR`, senão `paths::SLEEP` sob o `LUME_RUN`; tarefa 2.1).
+`paths::sleep_dir()` (`LUME_SLEEP_DIR`, senão `paths::SLEEP` sob o `LUME_RUN`; tarefa 2.1). **O estado segue o
+contrato desde a tarefa 3.2** (seção 19, decisão 2 da seção 20): `sleep/state`, escrito por
+`sleep::Status::to_state` no Rust e por `sl_status` no shell, com as mesmas linhas; os pedidos continuam
+arquivos vazios na pasta (o `lume-input` os cria em C com `O_EXCL`), sem `cmd`.
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
@@ -86,8 +115,8 @@ Variáveis: `LUME_SLEEP_DIR` (a pasta), `SL_RUN` (os arquivos privados). O `lume
 | `/run/lume/sleep/poweroff` | arquivo vazio (pedido) | `lume-input` (botão seguro 2 s) | `lume-sleep` (apaga ao pegar) | idem | não tem | idem |
 | `/run/lume/sleep/phase` | arquivo | `lume-sleep` (temporário em `/run/lume/.sleep.phase.tmp` e `mv`) | `lume-input` (inotify) | `suspend 3` ou `resume 3` (o número é a sequência) | não tem | do primeiro pedido; um `suspend` deixado por um serviço que morreu vira `resume` no start |
 | `/run/lume/sleep/clients` | arquivo | `lume-input` (`.clients.tmp` e rename) | `lume-sleep` (`sl_clients`, espera até 3 s) | `suspend 3 ok 2/2` ou `suspend 3 timeout 1/2` | não tem | uma resposta por sequência; apagada no start do serviço |
-| `/run/lume/sleep/status` | arquivo | `lume-sleep` (`sl_put status`, cópia publicada de `sleep.status`) | **ninguém no código** (ver seção 17) | `awake`, `suspending 3`, `suspended 3 freeze`, `resuming 3`, `poweroff` | não tem | do start do serviço |
-| `/run/lume/sleep.status` | arquivo (privado, fora da pasta que `game` escreve) | `lume-sleep` (`sl_status`) | `lume-sleep` (admissão: `sl_current`), `usb-gadget` (`gadget_watch`), PC (`dev_run.py`, espera o console acordar) | mesma linha de `sleep/status` | não tem | do start do serviço |
+| `/run/lume/sleep/state` | arquivo, root, `0644` | `lume-sleep` (`sl_status` → `sl_put state`: temporário privado `/run/lume/.sleep.state.tmp` e `mv`, nunca um caminho em que `game` plante uma ligação) | `usb-gadget` (`sleep_phase`, em `gadget_watch` e `sleep_holds_usb`), PC (`dev_run.py`, antes da suspensão de teste, com volta ao `sleep.status` de uma imagem anterior), `lume-ctl status sleep` | `version 1`, `phase suspended`, `seq 3`, `mode freeze`, `pid 812`: `phase awake\|suspending\|suspended\|resuming\|poweroff`; `seq` enquanto uma sequência corre, `mode` só em `suspended`, `pid` do serviço (o `inotifyd`, `SL_PID`) | `version 1` (`sleep::VERSIONS`); o `usb-gadget` trata outra versão como "sem serviço" (console acordado) e registra uma vez | do start do serviço; some com a pasta ao parar |
+| `/run/lume/sleep.status` | arquivo (privado, fora da pasta que `game` escreve) | `lume-sleep` (`sl_status`) | `lume-sleep` (admissão: `sl_current`); PC (`dev_run.py`) só numa imagem anterior à 3.2 | `awake`, `suspending 3`, `suspended 3 freeze`, `resuming 3`, `poweroff` (`sleep::Status::line`) | não tem | do start do serviço |
 | `/run/lume/sleep.seq` | arquivo | `lume-sleep` | `lume-sleep` | `7` (a última sequência) | não tem | do primeiro `suspend` |
 | `/run/lume/sleep.awake` | arquivo | `lume-sleep` (ao acordar) | `lume-sleep` (guarda de 1 s contra o toque que acordou) | `123456` (uptime em centésimos de segundo) | não tem | depois do primeiro despertar |
 | `/run/lume/sleep.usb` | arquivo | `lume-sleep` (o nome do UDC a religar) | `lume-sleep` (religação do gadget em segundo plano) | `ff300000.usb` | não tem | de `suspend` até a religação ~1 s depois do despertar |
@@ -338,7 +367,9 @@ Fora da conta do resumo. Constam aqui para o teste do inventário (2.1) não os 
   confere um pedido antes de agir (as seções 7, 8 e 10).
 - `/run/lume/usb/{wake,run.pid,settings.stamp,udhcpd.*,dropbear.*,umtprd.*}`: estado interno do `usb-gadget` (seção 5.2).
 - `/run/lume/sleep.{seq,awake,usb,usb.pid}`: estado interno do `lume-sleep`; `usb-gadget` só confere `sleep.usb.pid`
-  e lê `sleep.status`.
+  (e lê o `sleep/state` da seção 2).
+- `/run/lume/sleep/status`: a cópia publicada do estado do sono antes da tarefa 3.2 (virou o `sleep/state`); o
+  `lume-sleep` só a apaga no start, para o caso de um serviço novo subir sobre a pasta de um antigo sem reboot.
 - `/run/lume/powerctl.out`, `power.early`, `powersched.saved`, `power.default`: estado interno do `lume-power`.
 - `/run/lume/logs/{kmsg.fifo,tick.fifo,snapshot.tmp,audio.mark,fps.mark,hw.txt,frontend.*}`: estado interno do `lume-logd`.
 - Arquivos de pid do OpenRC fora de `/run/lume/`: `/run/lume-logd.pid`, `/run/lume-clock.pid`, `/run/lume-sleep.pid`,
@@ -357,7 +388,8 @@ por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
    (`request_at_boot`), sem passar pelo serviço. Candidatos a sair, ou a ganhar cliente na 2.1.
 2. **`/run/lume/sleep/status`:** a cópia publicada do estado do sono não é lida por nenhum componente; os leitores
    usam o `sleep.status` privado (`usb-gadget`, PC). Pode sair da pasta que o `game` escreve, ou ser a base do
-   `state` do contrato.
+   `state` do contrato. **Feito na tarefa 3.2:** virou o `sleep/state` (seção 2), lido pelo `usb-gadget` e pelo
+   PC; o `sleep.status` privado ficou só para a admissão do próprio `lume-sleep`.
 3. **`/run/lume/usb/console-host`:** só a resposta do comando `usb-gadget console-host on|off`; nenhum programa o chama
    no código (nem o launcher, nem o `lume-run`, nem o PC): o caminho usado de verdade é `link-search`.
 4. **`/run/lume/usb/address`:** nunca é apagado ao parar o gadget (o `lume-ui` lê um endereço velho se o serviço
@@ -553,10 +585,14 @@ Exemplo de `lume-ctl status`:
 
 ```text
 power: running
+  version 1
+  pid 812
   console ga36
   scenario menu
 sleep: running
-  status awake
+  version 1
+  phase awake
+  pid 1104
 link: not running
 bt: running
   job id 9
@@ -586,8 +622,8 @@ progress: not running
 
 | Serviço | Pasta | Estado hoje | Pedidos |
 |---|---|---|---|
-| `power` | `/run/lume/power.state` (até a 3.2) | as linhas do `power.state` | `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on\|off`, `game <sistema> <core> [<chave>]` (FIFO `/run/lume/power`) |
-| `sleep` | `/run/lume/sleep/` | `phase`, `clients`, `status` | `suspend`, `poweroff` (só o botão de energia acorda o console: nunca por ssh num console fora do alcance) |
+| `power` | `/run/lume/power/` | o `state` do contrato (desde a 3.2): `version`, `pid` e as linhas de antes | `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on\|off`, `game <sistema> <core> [<chave>]` (FIFO `/run/lume/power/cmd`; o cliente confere o pedido com `power::Message::parse` antes de mandar, também com o `cmd` do contrato: `CLIENT_CHECKS` em `views.rs`) |
+| `sleep` | `/run/lume/sleep/` | o `state` do contrato (desde a 3.2): `version`, `phase`, `seq`, `mode`, `pid` | `suspend`, `poweroff` (só o botão de energia acorda o console: nunca por ssh num console fora do alcance) |
 | `link` | `/run/lume/link/` | os campos do `state` JSON (seção 19.5), sem o `title` | `<req> [<chave>=<valor>...]`, por exemplo `cancel invite=7`; o cliente confere o pedido inteiro |
 | `bt` | `/run/lume/bt/` | `job`, `reconnect` | `status`, `on`, `off`, `paired`, `scan`, `cancel`, `reconnect`, `forget-all`, `save`, `pair-first headset\|controller`, `pair\|connect\|disconnect\|forget <mac>` |
 | `net` | `/run/lume/net/` | nenhum arquivo de estado (só pedidos) | `status`, `on`, `off`, `scan`, `disconnect`, `saved`, `import`, `wps`, `wps-status`, `wps-cancel`, `forget-all`, `forget <ssid>`; o `connect` fica só no launcher (a senha na linha de comando apareceria no `ps`) |
