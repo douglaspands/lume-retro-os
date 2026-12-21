@@ -1,6 +1,6 @@
 # lume-link: consoles ligados entre si
 
-Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto existem o proxy de desenvolvimento, a opção USB (sem a tela) e os formatos da sessão.
+Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto existem o proxy de desenvolvimento, a opção USB (sem a tela), os formatos da sessão e o programa `lume-link` (provado só no PC; ver "Contrato do `lume-link`").
 
 ## Opção USB
 
@@ -30,10 +30,10 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 
 | `type` | Quem manda | Campos | Para quê |
 |---|---|---|---|
-| `hello` | os dois lados, sempre a primeira linha | `name`, `model`, `build` | apresentação |
+| `hello` | os dois lados, sempre a primeira linha | `name`, `model`, `build` e, desde a 3.2, `arch` | apresentação |
 | `welcome` | centro | `you`, `session` | o número dado ao console e o identificador da sessão |
 | `members` | centro, a cada mudança | `members`: lista de `n`, `name`, `model`, `build` | quem está na sessão |
-| `invite` | qualquer membro | `invite` e a oferta | convite |
+| `invite` | qualquer membro | `invite`, a oferta e, se quem convida já joga, `port` | convite |
 | `accept` | cada convidado | `invite` e a oferta dele | aceite, com o jogo que ele escolheu |
 | `refuse` | convidado ou centro | `invite`, `reason` | recusa |
 | `ready` | cada jogador | `invite` | o save está copiado e o jogo pode abrir |
@@ -45,7 +45,9 @@ Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma lin
 
 **Motivos (`reason`):** `refused`, `timeout`, `busy`, `cancelled`, `full`, `core_version`, `no_mode`, `save_copy`, `start_failed`, `quit`, `sleep`, `link_lost`, `other`. Um motivo desconhecido é lido como `other`.
 
-**Servidor da partida:** fica no endereço que a conexão da sessão já usa, na porta do `start`. Assim a partida também passa pelo `lume link-proxy`.
+**Servidor da partida:** fica no endereço que a conexão da sessão já usa, na porta do `start`. Assim a partida também passa pelo `lume link-proxy`. O primeiro de `players` hospeda: o centro, ou o membro que convidou com `port` (ver "Contrato do `lume-link`").
+
+**Acréscimos da 3.2** (campos opcionais, as linhas acima não mudam): `arch` no `hello` (a arquitetura como o catálogo a chama, para os modos com `arch` em `same`) e `port` no `invite`. A sessão escuta na porta TCP **55430** (`link::PORT`).
 
 **Exemplo:** o membro 2 convida, com três consoles na sessão, e o jogo é para dois.
 
@@ -86,6 +88,84 @@ Escrito pelo `lume-link` e lido pelo launcher e pelo `lume-run`. É um objeto JS
 - `other`: `v` e, se ele se apresentou, `console`.
 
 Um arquivo de outra versão, cortado ou sem o que a fase garante é lido como se não existisse. O `title` do jogo fica neste arquivo, que está em RAM; nenhum log o copia.
+
+## Contrato do `lume-link`
+
+Programa `/usr/bin/lume-link` (crate `lume/lume-link`, pacote `lume-launcher`; tarefa 3.2). Liga a sessão entre consoles: descoberta, membros, convite, resposta, conferência de versão e de modo, e queda. Não abre jogo nenhum: quem abre é o `lume-run` (6.1), lendo o arquivo de estado.
+
+### Início e fim (para o `lume-usb`, tarefa 3.1)
+
+Roda como root, só enquanto a rede do cabo existe; nunca no boot. Um processo por console.
+
+| Papel da porta | Comando |
+|---|---|
+| host (centro) | `lume-link center --listen <ip do console nessa interface> [--listen <outro ip>]... --model <ga36\|r36s>` |
+| device (membro) | `lume-link member --center <ip .2 da rede dele> --model <ga36\|r36s>` |
+| device, modo de desenvolvimento do proxy (D14) | `lume-link center --listen <ip .1 do console> --model ...` |
+
+- **Parar:** `SIGTERM` (ou `SIGINT`, `SIGHUP`) quando a rede do cabo cai. Ele fecha as conexões, apaga `/run/lume/link/state` e `/run/lume/link/cmd` e grava `link OK stopped`. Sai com 0.
+- **Termina sozinho:** o membro que não acha o centro em 30 s, e o centro que fica 60 s sem nenhum membro (o cabo foi a um PC). Saída 0, com o evento `search: ...`. Não é para reiniciar: o próximo início é a próxima subida da rede do cabo.
+- **Saída 1:** não escutou no endereço pedido, ou não criou o FIFO (evento `FAIL`). **Saída 2:** opções erradas.
+- **Escuta:** só o centro, só nos endereços de `--listen`, na porta 55430 (`--port`). O membro não abre porta nenhuma (D4); o teste confere pelos sockets do processo.
+- **Identidade:** `--model` (o `board` do `lib.sh`), `--name` (padrão `Lume <MODELO>`), `--build` (padrão: o `build:` de `/boot/VERSION`); a arquitetura vem do próprio binário.
+- **Tempos** (opções em milissegundos, curtas só nos testes): procura `--search-ms` (30000 no membro, 60000 no centro), nova tentativa `--retry-ms` 1000, resposta ao convite `--answer-ms` 60000, do aceite ao início `--start-ms` 30000, `--ping-ms` 1000 e `--drop-ms` 4000 (um console calado por 4 s caiu: o aviso sai antes dos 5 s da spec).
+- **Custo:** parado, dorme em chamadas bloqueantes (uma thread por conexão, uma no FIFO, uma nos sinais); o teste mede zero de CPU no centro esperando. Em sessão, acorda uma vez por segundo para o `ping`.
+- **Ambiente:** `LUME_RUN` (padrão `/run/lume`), `LUME_CATALOG` (o `same` de cada modo), `LUME_ARCH`.
+
+### Pedidos (FIFO `/run/lume/link/cmd`, D15)
+
+Uma linha JSON por pedido, com `v` (`REQUEST_VERSION` = 1) e `req`, escrita sem bloquear por `lume_core::link::send_to` (até 4096 bytes, então linhas de dois escritores nunca se misturam). O FIFO é criado pelo `lume-link` com modo `0620` e grupo `game`: só o root e o usuário `game` escrevem. Não há resposta: o resultado é o próximo arquivo de estado. Um pedido fora de hora é ignorado (linha no stderr).
+
+| `req` | Quem manda | Campos | Quando vale |
+|---|---|---|---|
+| `invite` | launcher (5.2), `lume-menu` (5.3) | a oferta e, se este console já joga e serve a partida, `port` | fase `session` |
+| `accept` | launcher | `invite` e a oferta do jogo escolhido aqui | `invite` de outro console |
+| `refuse` | launcher | `invite` | `invite` de outro console |
+| `cancel` | launcher, `lume-menu` | `invite` | o próprio convite, antes do início |
+| `ready` | `lume-run` | `invite` | `starting`: o save foi copiado (6.2) |
+| `serving` | `lume-run` de quem hospeda | `invite`, `port` | `starting`, com `play.start` de porta 0 |
+| `end` | `lume-run` | `invite`, `reason` (`quit`, `sleep`, `save_copy`, `start_failed`) | `starting` ou `match`; depois de `lost`, avisa que o jogo fechou |
+| `busy` | `lume-run` | `on` | um jogo aberto fora de partida (`true`) e fechado (`false`) |
+
+```
+{"v":1,"req":"invite","system":"gba","core":"gpsp_lume","core_version":"0.91-r3","modes":[{"id":"wireless","max":4}],"game":"ABCD","title":"Exemplo"}
+{"v":1,"req":"accept","invite":33554433,"system":"gba", ...}
+{"v":1,"req":"serving","invite":33554433,"port":55435}
+{"v":1,"req":"busy","on":true}
+```
+
+A oferta é a do jogo deste console (`LinkMode::offer()` dá os modos do catálogo). O número do convite é escolhido por quem convida: o número do membro nos 8 bits altos e um contador nos 24 baixos, então dois consoles nunca repetem.
+
+### O que o launcher e o `lume-run` leem no arquivo de estado
+
+| Fase | Mostrar / fazer |
+|---|---|
+| sem arquivo | nenhum outro console: a linha "Jogar com outro console" some |
+| `search` | procurando; a linha some |
+| `version` | o outro usa outra versão: `other.is_older()` diz qual atualizar (3.3) |
+| `session` | `members` (nome e modelo de cada um), linha disponível; `reason` diz como acabou o último convite ou partida |
+| `invite`, `play.from == me` | esperando a resposta, com Cancelar |
+| `invite`, `play.from != me` | convite recebido: quem (`member(play.from)`), o jogo (`play.title`, `play.system`), Aceitar e Recusar (5.1: foco em Recusar) |
+| `starting` | aceito: o `lume-run` copia o save e manda `ready`. Quem hospeda e ainda não serve tem `play.start` com `mode`, `players` e porta 0: abre o jogo como servidor nesse modo e manda `serving` |
+| `match` | `play.start`: `mode`, `players` (o primeiro hospeda) e `server`. Se `players[0] == me`, este console é o servidor (o papel `center` das opções do core, `LinkRole::Center`) e escuta em `server`; senão conecta em `server` (`LinkRole::Member`) |
+| `lost` | a ligação deste console caiu na partida: o jogo segue, aviso na tela; ao fechar o jogo, `end` |
+| `match` vira `session` ou `search` | a partida acabou para todos; `reason` diz por quê (`quit`, `link_lost`, `sleep` ...): aviso na tela, o jogo segue sozinho |
+
+O `lume-ui` não precisa acordar para isso: o arquivo é trocado inteiro (rename), e um `inotify` na pasta `/run/lume/link/` basta.
+
+### Regras da sessão
+
+- **Estrela:** cada membro fala só com o centro. O centro joga em toda partida: um convite do centro vai a todos os membros; o de um membro vai só ao centro, porque os membros não se alcançam (sem encaminhamento, spec `usb-otg`). Uma partida entre dois membros precisa de um repasse no centro, que não existe (pendência aberta, só com hub).
+- **Quem hospeda:** o centro, ou quem convidou com `port` (5.3: o jogo já está aberto e serve a partida; o centro conecta nele pelo endereço da conexão da sessão).
+- **Um convite por vez:** outro convite durante um convite ou uma partida recebe `refuse` com `busy`. Um console com `busy` ligado recusa sozinho, sem mostrar nada, e quem convidou vê `busy`.
+- **Formação:** o centro confere cada aceite (mesmo core e mesma versão; o primeiro modo do convite que todos têm, para esse número de jogadores, com o `same` do catálogo: `game` e `arch`; sem catálogo, tudo igual). Aceite que não serve recebe `refuse` com `core_version` ou `no_mode`; com todos respondidos e nenhum aceite, o convite acaba com o motivo da última recusa. A partida forma quando o modo enche ou todos responderam (ou no fim dos 60 s, com quem aceitou); quem sobrou recebe `refuse` com `full`, e quem convidou recebe o `accept` de cada jogador.
+- **Início:** o centro manda `start` quando todos mandaram `ready` e quem hospeda serve (`serving`, ou o `port` do convite). Sem isso em 30 s, `end` com `start_failed`.
+- **Queda:** um console calado por 4 s, ou com a conexão fechada, saiu. No centro: a lista muda, e o convite ou a partida dele acaba com `link_lost` para os outros. No membro: na partida, fase `lost`; fora dela, volta a procurar o centro por 30 s.
+- **Versão diferente:** o centro responde com o próprio `hello` e fecha; os dois ficam na fase `version` até o cabo sair, sem tentar de novo.
+
+### Log
+
+Linhas `lume-link: ...` no stderr (o `lume-usb` as manda ao log do boot) e eventos da categoria `link` no `events.log` (ver `docs/LOGS.md`), em inglês, nunca com o título do jogo nem o nome dos consoles (vêm do outro console): início (`center: listening on ...`, `member: looking for the center at ...`), `member <n> joined: <modelo> build <build> <arch>`, `member <n> left: <motivo>`, `joined the session as member <n>`, `invite <n> from ...: <sistema> <core> <versão> modes ...`, `invite <n>: accepted by member <n>`, `refused by member <n>: <motivo>`, `invite <n>: match <modo> for members ..., member <n> hosts`, `match <n> started: <modo>, members ..., port <p>`, `<invite|match> <n> ended: <motivo>`, `version: ...` (`FAIL`), `search: ...` (`FAIL`), `center lost ...` (`FAIL`), `stopped`.
 
 ## Proxy no PC (`lume link-proxy`)
 
