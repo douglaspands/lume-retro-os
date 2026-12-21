@@ -129,6 +129,25 @@ def test_old_scratch_goes_recent_and_kept_names_stay(tmp_path):
     assert sorted(p.name for p in tmp.iterdir()) == [".lume-keep", "tempwatch.py"]
 
 
+def test_cargo_targets_of_worktrees_that_are_gone_go(tmp_path):
+    repo = tmp_path / "repo"
+    targets = repo / "cache" / "cargo-target"
+    now = 1_800_000_000.0
+    _mk(targets / "la-5.3" / "debug" / "lume-ui")        # worktree gone, old: goes
+    _mk(targets / "lume-link-x" / "debug" / "lume-run")  # worktree still there: stays
+    _mk(repo / "out" / "worktrees" / "lume-link-x" / "README.md")
+    _mk(targets / "main" / "debug" / "lume-ui")          # built an hour ago: stays
+    for p in ("la-5.3", "lume-link-x"):
+        _age(targets / p, 5, now)
+    _age(targets / "main", 0.04, now)
+    remove, _review = clean.plan(repo, repo / "out", tmp_path / "cache", DIGEST, cited=set(),
+                                 now=now)
+    gone = [i for i in remove if "cargo target" in i.reason]
+    assert [i.path for i in gone] == [targets / "la-5.3"]
+    clean.remove(gone, repo, repo / "out", tmp_path / "cache")
+    assert sorted(p.name for p in targets.iterdir()) == ["lume-link-x", "main"]
+
+
 def test_remove_frees_the_plan_and_keeps_the_rest(tree):
     repo, out, cache, stamps = tree
     to_remove, _ = clean.plan(repo, out, cache, DIGEST, keep=3, keep_cited=True)
