@@ -52,7 +52,8 @@
 # logs.sh), LOGS_RAM, NET_CLASS (default /sys/class/net), POWER_CLASS (default /sys/class/power_supply), IP, UDHCPD, DROPBEAR, RC_SERVICE,
 # LUME_SETTINGS (lib.sh), PKILL, REPLUG (seconds the PC sees the cable out when the USB option changes),
 # LUME_LINK (the lume-link program); for the automatic link of the direct cable (lume-link 5.5)
-# LINK_AUTO, PROBE_EVERY, PROBE_WAIT, PROBE_POLL and USB_DEVICES.
+# LINK_AUTO, PROBE_EVERY, PROBE_WAIT, PROBE_POLL and USB_DEVICES; LINK_SEARCH for the search
+# asked from the game menu (lume-link 5.4).
 BOARD_FILE=${BOARD_FILE:-/etc/lume/board}
 CONFIGFS=${CONFIGFS:-/sys/kernel/config}
 UDC_CLASS=${UDC_CLASS:-/sys/class/udc}
@@ -841,6 +842,37 @@ probe_after_off() {
 	return 0
 }
 
+# --- a search asked from the game menu (lume-link 5.4) ---------------------------------------
+# "Look for another console" in the Lume menu of a game that links by cable: lume-run (user
+# game, no root) writes LINK_SEARCH with the game's pid. Each round looks for it with one read
+# (a failed open while absent: no process) and removes it. With the gadget network up (another
+# console powers the cable) lume-link the member looks for the centre again (it gave up after
+# 30 s and is not started again by itself); otherwise a console with a role switch (R36S) turns
+# console-host on as asked by hand (its whole wait and its logs, a probe's included); the GA36
+# cannot power the cable and only says so.
+LINK_SEARCH=${LINK_SEARCH:-/run/user/1000/lume/link-search}
+search_watch() {
+	local pid=""
+	read -r pid 2>/dev/null <"$LINK_SEARCH" || return 0
+	rm -f "$LINK_SEARCH"
+	case $pid in '' | *[!0-9]*) return 0 ;; esac
+	kill -0 "$pid" 2>/dev/null || return 0
+	USB_ROLE_WAIT=0
+	if [ "$NET_UP" = 1 ]; then
+		say "link search: asked from the game menu: lume-link looks for the centre again on $USB_IF"
+		event usb OK "link search: asked from the game menu, the member looks for the centre again"
+		link_start member "$CONSOLE_ADDR" "$PC_ADDR" "$USB_IF"
+	elif role_find; then
+		say "link search: asked from the game menu: console-host on"
+		event usb OK "link search: asked from the game menu, console-host on"
+		ch_on
+	else
+		say "link search: asked from the game menu, but no other console powers the cable and this one cannot"
+		event usb OK "link search: asked from the game menu, no cable network and no role switch (the other console powers the cable)"
+	fi
+	return 0
+}
+
 NET_UP=0
 net_up() {  # interface
 	$IP addr replace "$CONSOLE_ADDR/30" dev "$1"
@@ -1318,6 +1350,7 @@ usb_tick() {
 	udc_read_state
 	if [ -n "$CH" ]; then ch_tick; else role_watch; fi
 	probe_watch
+	search_watch
 	[ "$USB_ST" = configured ] || gadget_watch
 	if [ "$USB_HAS_ST" = 1 ] && [ "$USB_ST" = "$USB_ST_PREV" ]; then
 		if [ "$USB_ST" != configured ]; then
