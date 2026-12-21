@@ -19,6 +19,33 @@ Chave `usb_ssh` em `ROMS/system/lume/settings.toml`. Quem obedece é o `usb-gadg
 - **Uma sessão que cai não mata tudo:** um programa que ela deixou rodando pode continuar no console, sem conexão com o PC.
 - No `events.log`: `usb OK usb option: turned off in the settings (no SSH, no file copy, no MTP)` e `usb OK usb option: turned on in the settings`.
 
+## Quem inicia o `lume-link` (tarefa 3.1)
+
+O `usb-gadget` (serviço `lume-usb`) inicia e encerra o `lume-link`; nada roda no boot nem sem cabo. A chamada fica isolada em `link_start` e `link_stop` no `usb-gadget`: `/usr/bin/lume-link --role center|member --addr <endereço próprio> [--peer <endereço do outro>]`, em segundo plano, um por interface do cabo (pid em `/run/lume/usb/link.<if>.pid`, saída em `link.<if>.log`), encerrado por SIGTERM. Sem o programa instalado, nada acontece.
+
+| Papel da porta | Quando inicia | Como | Quando encerra |
+|---|---|---|---|
+| device (o console é o gadget) | a rede do cabo sobe (UDC `configured`) | `--role member --addr <.1 próprio> --peer <.2>` | a rede cai (cabo tirado, PC solta), o serviço para |
+| host (outro console no cabo) | o udev vê uma interface do `cdc_ncm` cujo aparelho USB diz `Lume Retro OS` | `--role center --addr <.2 da rede do outro>` | a interface some, o serviço para |
+
+- **Endereços:** no papel host o console pega o `.2` do `/30` do outro, calculado pelo número de série que o outro publica no USB (a mesma conta do `net_addrs`), sem cliente DHCP: é o mesmo endereço que o `udhcpd` do outro daria. O outro fica com o `.1`.
+- **Cabo no PC:** no papel device o console não sabe se a outra ponta é um PC. O `lume-link` membro procura o centro no `.2` por 30 segundos e desiste sozinho (D4); o `usb-gadget` não o inicia de novo enquanto a rede continuar de pé. O MTP e o SSH seguem como antes. No papel host, uma interface `cdc_ncm` que não é de um console Lume (um adaptador de rede USB) fica de fora, com um evento.
+- **NetworkManager:** não gerencia nenhuma das duas interfaces (`unmanaged-devices=*,except:type:wifi` e `NM_UNMANAGED` na regra do udev `90-lume-usb-link.rules`).
+- **Concessão do DHCP:** o `udhcpd` do papel device dá um único endereço; o arquivo de concessões é zerado e o `udhcpd` reiniciado a cada vez que a rede sobe, então um console ligado depois do PC recebe o endereço.
+
+### Cabo USB-C para USB-C: `usb-gadget console-host on|off`
+
+Num cabo C-C entre dois consoles nenhum pino ID muda e nenhum lado dá VBUS, então nada acontece sozinho. O R36S (único com *role switch*; o GA36 não fornece VBUS, P-54) vira host por pedido:
+
+```
+/usr/libexec/lume/usb-gadget console-host on    # pelo menu (5.x) ou por SSH
+/usr/libexec/lume/usb-gadget console-host off
+```
+
+- **on:** recusa sem *role switch*, com o UDC fora de `not attached` (um PC no cabo: duas fontes de VBUS) ou com adaptador OTG. Senão: papel host, confere o regulador `otg_switch` ligado (até 2 s), `modprobe cdc_ncm` e espera até 20 s (`CONSOLE_HOST_WAIT`) um console Lume; ao achar, o `lume-link` centro começa como acima. Enquanto está ligado, o pino ID não decide o papel.
+- **off** (pedido, ninguém em 20 s, o outro console saiu ou o serviço parou): `lume-link` encerrado, papel device, `otg_switch` desligado, a rede do gadget volta com um PC.
+- **Resposta:** o comando espera e imprime o estado de `/run/lume/usb/console-host`: `on <if> <endereço próprio> <endereço do outro>`, `off <motivo>` ou `refused <motivo>`; sai com 0 quando o estado é o pedido. Cada passo vai ao log do kernel (`lume-usb: console-host: ...`) e ao `events.log` (`usb OK|FAIL console-host: ...`).
+
 ## Mensagens da sessão
 
 Formato congelado em `lume/lume-core/src/link.rs` (`VERSION` = 1). Mudar uma linha dos exemplos exige uma versão nova; acrescentar um campo, um tipo ou um motivo, não.
