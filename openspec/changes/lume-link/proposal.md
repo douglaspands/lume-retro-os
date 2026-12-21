@@ -10,7 +10,7 @@ Dois consoles com o Lume não conseguem jogar juntos: nada no sistema liga um ao
 - **Ligação pelo cabo nos três pares**: R36S com GA36, R36S com R36S e GA36 com GA36. Como o GA36 não fornece 5 V, um GA36 no papel host usa uma fonte externa (hub alimentado). Um estudo tenta dispensar a fonte entre dois consoles, que têm bateria própria.
 - **"Jogar com outro console"** no menu do jogo, só quando há um console ligado e o jogo tem um modo de ligação. O outro console recebe o convite e aceita ou recusa.
 - **Opção USB** nas Configurações: liga e desliga o acesso de um PC pelo cabo (SSH, cópia de arquivos e MTP). Desligada, o cabo serve só para jogar entre consoles. Ligada de fábrica, como hoje.
-- **GBA**: atualização do core `gpsp`, que hoje só simula o adaptador sem fio, para a versão que também simula o cabo dos jogos de troca e batalha; a versão nova só entra se não ficar mais lenta nos dois consoles.
+- **GBA**: atualização do core `gpsp`, que hoje só simula o adaptador sem fio, para a versão que também simula o cabo dos jogos de troca e batalha; a versão nova só entra se não ficar mais lenta nos dois consoles. *(Revisado em 2026-12-21: o `gpsp` novo foi descartado; o cabo do GBA é o patch do `gpsp_lume` no commit fixado, tarefa 10.3.)*
 - **GB e GBC**: o cabo link por rede do core `gambatte`, ligado e desligado pela partida.
 - **Saves protegidos**: cópia do save de cada console antes da partida, porque uma troca cortada no meio pode estragar os dois.
 - **Durante a partida**: o menu do Lume não pausa o jogo, carregar save state e avanço rápido ficam fora, e o console não suspende por falta de uso.
