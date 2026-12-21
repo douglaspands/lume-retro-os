@@ -124,11 +124,11 @@ def test_systems_match_design_table():
     assert doom["bios"] == [] and doom["romset"] is None and doom["core_by_arch"] == {}
     assert CAT["cores"]["prboom_lto_lume"] == {
         "package": "libretro-prboom-lto-lume", "file": "prboom_lto_lume_libretro.so"}
-    # GBA: the gpsp build with the ARM recompiler on every target (lume-gpu 5.11: full speed at
-    # 600 MHz instead of 874 on the GA36), the upstream gpsp as the alternative (no mgba yet)
+    # GBA: one core only (lume-link, the user, 2026-12-21), the gpsp build with the ARM
+    # recompiler on every target (lume-gpu 5.11) and the link cable patch
     for arch in ("x86_64", "aarch64", "armv7"):
         assert catalog.default_core(by_id["gba"], arch) == "gpsp_lume"
-    assert by_id["gba"]["alt_cores"] == ["gpsp"]
+    assert by_id["gba"]["alt_cores"] == []
     assert "mgba" not in CAT["cores"]
     # arcade (game-experience-tuning 10.5, the user, 2026-11-20): the full FB Alpha 2012 on every
     # console (fastest on the measured boards), MAME 2003-Plus (best on Konami and Irem M92) and

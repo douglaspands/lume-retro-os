@@ -139,7 +139,7 @@
       "extensions": ["gba", "zip", "7z"],
       "core": "gpsp_lume",
       "core_by_arch": {},
-      "alt_cores": ["gpsp"],
+      "alt_cores": [],
       "emulators": [],
       "bios": [],
       "romset": null

@@ -136,7 +136,8 @@ sdl2_gfx
 libretro-fceumm
 libretro-nestopia
 libretro-gambatte
-libretro-gpsp
+# (libretro-gpsp left the image: GBA has one core, libretro-gpsp-lume with the link cable patch,
+# lume-link, the user, 2026-12-21)
 
 # Local cores (aports/)
 libretro-picodrive
@@ -158,7 +159,8 @@ libretro-mame2003-plus
 libretro-snes9x2005-plus-lume
 # The recompiler builds (lume-gpu 5.11, measured on the GA36 2026-12-07): the 32X's SH-2
 # dynarec takes the first 32X test game from 38.7% to full speed (1200 -> 912 MHz), the GBA's
-# ARM dynarec keeps full speed at 600 MHz instead of 874; the upstream cores stay as alternatives
+# ARM dynarec keeps full speed at 600 MHz instead of 874 (gpsp: also the link cable, lume-link);
+# the upstream picodrive stays as the alternative
 libretro-picodrive-lume
 libretro-gpsp-lume
 libretro-genesis-plus-gx-lume

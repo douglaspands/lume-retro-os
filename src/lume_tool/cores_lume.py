@@ -281,10 +281,11 @@ ADOPTED = (
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
 # system in the catalog (Stella, until the A/B of 16.4; picodrive, also the alternative of the
-# Sega 8/16-bit systems; gpsp, the fallback of the recompiler build; fbneo, the CPS-3 default
-# and the alternative of the PGO build; mame2003_plus, the alternative of its PGO build). Doom
-# keeps one core only (doom-core 4.8), so the upstream prboom left the image.
-UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive", "libretro-gpsp",
+# Sega 8/16-bit systems; fbneo, the CPS-3 default and the alternative of the PGO build;
+# mame2003_plus, the alternative of its PGO build). Doom keeps one core only (doom-core 4.8),
+# so the upstream prboom left the image; GBA too (lume-link, the user, 2026-12-21: one core,
+# the gpsp build with the link cable patch), so the upstream gpsp left it.
+UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive",
                           "libretro-fbneo", "libretro-mame2003-plus")
 
 
