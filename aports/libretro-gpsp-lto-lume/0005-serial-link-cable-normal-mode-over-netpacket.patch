@@ -1,0 +1,708 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 14:48:08 -0300
+Subject: [PATCH] serial: link cable normal mode (8 and 32 bits) over
+ netpacket
+
+Two GBAs in normal mode, either one driving the clock (internal clock)
+and the other an armed slave (external clock, start set). Each side
+tells the other when it becomes ready or stops being ready, and its SO,
+at the parent's clock (NSTATE): the child applies the parent's states
+when it reaches their clock, the parent applies the child's at once (the
+child is behind it), so each side's SI shows the other's SO at its own
+emulated time. An armed slave's data is final until a clock comes, so a
+master that saw the other side ready takes its data with no wait: the
+parent drives with NXFER and the child completes at the start's clock;
+the child drives with NCXFER and the parent completes when it arrives. A
+master that starts without waiting for SI waits for the other side
+(NREPLY, NDONE) or gets 0xFFFFFFFF. After a transfer SO reads high until
+the game arms again. The 8-bit data is SIODATA8 at 0x400012A (the
+register of SIOMLT_SEND).
+
+Normal mode counts as the cable in use for ~3 s after the game last
+started a transfer: the parent tells its clock, the child follows it,
+the link-want file is there, and the log tells when it starts and stops.
+Single player is unchanged (lume-link, Lume Retro OS).
+---
+ serial.c | 524 +++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 514 insertions(+), 10 deletions(-)
+
+diff --git a/serial.c b/serial.c
+index 1c902bb..568c572 100644
+--- a/serial.c
++++ b/serial.c
+@@ -79,6 +79,12 @@ static u32 get_serial_mode(u16 siocnt, u16 rcnt) {
+ #define LINK_MSG_XFER        2            // parent: a transfer starts
+ #define LINK_MSG_REPLY       3            // child: its word for a transfer
+ #define LINK_MSG_DONE        4            // parent: the four words of a transfer
++// Normal mode (8 and 32 bits), two GBAs; either one may drive the clock.
++#define LINK_MSG_NXFER       5            // parent drives: a transfer starts
++#define LINK_MSG_NREPLY      6            // child: its data, if it was ready
++#define LINK_MSG_NDONE       7            // parent: the transfer took place
++#define LINK_MSG_NSTATE      8            // either: ready (slave armed) or not, and SO
++#define LINK_MSG_NCXFER      9            // child drives: a transfer took place
+ #define LINK_BROADCAST  0xFFFF            // RETRO_NETPACKET_BROADCAST
+ 
+ #define LINK_WAIT_US         50000   // The longest wait for the other side
+@@ -89,6 +95,9 @@ static u32 get_serial_mode(u16 siocnt, u16 rcnt) {
+ #define LINK_RING              256   // Parent: replies kept, by sequence
+ #define LINK_QUEUE              64   // Child: transfers waiting for their clock
+ #define LINK_FRAME_CYCLES   280896
++#define LINK_NSTATES            16   // Child: parent ready states waiting for their clock
++#define LINK_NORMAL_FRAMES     180   // Normal mode counts as in use this long (~3 s)
++                                     // after the game last started a transfer
+ 
+ // Cycles per transferred word, for each baud rate (CLOCK / baud * 18)
+ static const u32 link_word_cycles[4] = { 31457, 7864, 5242, 2621 };
+@@ -108,6 +117,14 @@ struct link_xfer {
+   bool started;              // The child reached the start (busy bit set)
+   bool early;                // Replied before reaching the start
+   bool multi;                // This child was in multiplayer mode at the reply
++  // Normal mode (the parent drives the clock)
++  bool normal;               // A normal mode transfer
++  bool known;                // The parent took this child's data already
++  bool ready;                // This child was ready (armed slave) and took part
++  bool ok;                   // From NDONE: the parent got this child's data
++  u64 begin;                 // Parent clock where it starts here (the later of
++                             // the start and this child getting ready)
++  u32 ndata, nown;           // The parent's and this child's data
+ };
+ 
+ static struct {
+@@ -130,17 +147,39 @@ static struct {
+   struct link_xfer q[LINK_QUEUE];
+   u32 q_head, q_count;
+   bool send_written;         // The game wrote its word since the last transfer
++  // Normal mode
++  u32 npending;              // Data the running own transfer brings in
++  bool npending_on;          // A normal transfer of this GBA is running
++  struct { u32 data; bool ready; u16 seq; } nreply;   // Parent: the child's answer
++  u32 nstate_sent;           // The ready state last told (bit 31: told)
++  u32 ngen;                  // Normal transfers completed here
++  bool so_busy;              // SO high since the last transfer, until armed again
++  struct { u64 at; u32 data; bool ready, so; } nst[LINK_NSTATES];
++  u32 nst_head, nst_count;   // Child: parent states waiting for their clock
++  bool peer_ready, peer_so;  // The other side's state at the own clock
++  u32 peer_data;
++  u32 ncx_data;              // Parent: data from a transfer the child drove
++  bool ncx_on;
+   // Statistics, logged once per second while the cable is in use
+   bool was_multi;            // In multiplayer mode at the last log check
++  bool was_normal;           // Normal mode in use at the last log check
+   u32 frames, transfers, exact, timeouts, dropped, early, late_writes, resyncs;
+   u64 waited_us;
+ } lnk;
+ 
++// Frames run, and the frame where the game last started a normal mode
++// transfer (any role): normal mode is the port's idle state too, so it only
++// counts as "the cable in use" for a while after a transfer.
++static u32 link_frame_no;
++static u32 link_normal_frame;
++static bool link_normal_seen;
++
+ void link_reset(void) {
+   u32 i;
+   memset(&lnk, 0, sizeof(lnk));
+   for (i = 0; i < 4; i++)
+     lnk.last[i] = 0xFFFF;
++  lnk.peer_so = true;         // Nothing known: the other side's SO idles high
+ }
+ 
+ static bool link_active(void) {
+@@ -157,6 +196,69 @@ static bool link_multi(void) {
+          SERIAL_MODE_MULTI;
+ }
+ 
++static bool link_normal(void) {
++  return get_serial_mode(read_ioreg(REG_SIOCNT), read_ioreg(REG_RCNT)) ==
++         SERIAL_MODE_NORMAL;
++}
++
++// Normal mode in use: a transfer started lately (a game, or the BIOS waiting
++// for a multiboot program, may switch between normal and multiplayer mode
++// meanwhile).
++static bool link_normal_live(void) {
++  return link_normal_seen && link_frame_no - link_normal_frame < LINK_NORMAL_FRAMES;
++}
++
++// The cable is in use (the parent tells its clock, the child follows it).
++static bool link_cable_mode(void) {
++  return link_multi() || link_normal_live();
++}
++
++// Normal mode: this GBA is an armed slave (external clock, start set): its
++// data is final and it waits for the other side's clock.
++static bool link_normal_armed(void) {
++  u16 c = read_ioreg(REG_SIOCNT);
++  return link_normal() && !(c & 0x1) && (c & 0x80);
++}
++
++// The level of this GBA's SO line as the other side sees it on SI: low
++// while armed (ready), else the "SO during inactivity" bit.
++// After a transfer it stays high until the game arms again: a master that
++// waits for SI low then never takes a slave that has not got its next data
++// ready (GBATEK leaves open whether the hardware does this by itself).
++static bool link_normal_so(void) {
++  if (link_normal_armed())
++    return false;
++  return !link_normal() || (read_ioreg(REG_SIOCNT) & 0x8) || lnk.so_busy;
++}
++
++// The 8-bit data register (SIODATA8) is 0x400012A, the same register as
++// SIOMLT_SEND (REG_SIODATA8 in gba_memory.h is the next one).
++static u32 link_normal_data(void) {
++  if (read_ioreg(REG_SIOCNT) & 0x1000)
++    return read_ioreg(REG_SIODATA32_L) | ((u32)read_ioreg(REG_SIODATA32_H) << 16);
++  return read_ioreg(REG_SIOMLT_SEND) & 0xFF;
++}
++
++static void link_normal_set_data(u32 v) {
++  if (read_ioreg(REG_SIOCNT) & 0x1000) {
++    write_ioreg(REG_SIODATA32_L, v & 0xFFFF);
++    write_ioreg(REG_SIODATA32_H, v >> 16);
++  }
++  else
++    write_ioreg(REG_SIOMLT_SEND, (read_ioreg(REG_SIOMLT_SEND) & 0xFF00) | (v & 0xFF));
++}
++
++// A normal transfer of this GBA completed.
++static void link_normal_done(void) {
++  lnk.ngen++;
++  lnk.so_busy = true;
++}
++
++static u32 link_normal_cycles(u16 siocnt) {
++  u32 c = (siocnt & 0x2) ? CLOCK_CYC_2MHZ_8BIT : CLOCK_CYC_256KHZ_8BIT;
++  return (siocnt & 0x1000) ? c * 4 : c;
++}
++
+ // SIOCNT read-only bits in multiplayer mode: SI (bit 2, child), SD (bit 3,
+ // all GBAs ready), ID (bits 4-5). Bit 6 (error) stays clear.
+ static u16 link_siocnt_bits(void) {
+@@ -212,10 +314,30 @@ static bool link_wait(bool (*done)(void)) {
+ 
+ /* ---- Parent ---- */
+ 
+-static void link_parent_update(unsigned cycles) {
++static void link_tell_nstate(void);
++
++// Returns whether to raise the serial IRQ (a normal transfer the child drove).
++static bool link_parent_update(unsigned cycles) {
+   lnk.clock += cycles;
+   link_poll(cycles);
+-  if (link_multi()) {
++  link_tell_nstate();
++  if (lnk.ncx_on) {
++    // The child drove a normal transfer with this (armed) GBA: it is done.
++    lnk.ncx_on = false;
++    if (link_normal_armed()) {
++      link_normal_done();
++      link_normal_set_data(lnk.ncx_data);
++      write_ioreg(REG_SIOCNT, read_ioreg(REG_SIOCNT) & ~0x80);
++      lnk.transfers++;
++      link_tell_nstate();
++#ifdef LINK_TRACE
++      fprintf(stderr, "P normal driven by the child clock=%llu got=%08x\n",
++              (unsigned long long)lnk.clock, lnk.ncx_data);
++#endif
++      return read_ioreg(REG_SIOCNT) & 0x4000;
++    }
++  }
++  if (link_cable_mode()) {
+     lnk.tell_cycles += cycles;
+     if (lnk.tell_cycles >= LINK_TELL_CYCLES) {
+       u32 w[2] = { (u32)lnk.clock, (u32)(lnk.clock >> 32) };
+@@ -223,6 +345,110 @@ static void link_parent_update(unsigned cycles) {
+       link_send(LINK_BROADCAST, LINK_MSG_TIME, 0, w, 2);
+     }
+   }
++  return false;
++}
++
++static u64 link_parent_now(void);
++
++// Normal mode: tells the other side when this GBA becomes ready (an armed
++// slave, with its final data) or stops being ready, and its SO, at the
++// parent's clock. The child applies the parent's states when it reaches
++// their clock; the parent applies the child's at once (the child is behind,
++// so they are already in the past), and so each side's SI shows the other's
++// SO at its own emulated time.
++static void link_tell_nstate(void) {
++  // With the count of completed transfers: an armed slave that completes and
++  // arms again between two checks is a new state too.
++  u32 st = 0x80000000u | (link_normal_armed() ? 1 : 0) | (link_normal_so() ? 2 : 0) |
++           ((lnk.ngen & 0xFF) << 8);
++  u64 at;
++  if (st == lnk.nstate_sent)
++    return;
++  lnk.nstate_sent = st;
++  at = netplay_client_id ? (lnk.synced ? link_parent_now() : 0) : lnk.clock;
++  {
++    u32 w[4] = { (u32)at, (u32)(at >> 32), st & 3, link_normal_data() };
++    link_send(netplay_client_id ? 0 : LINK_BROADCAST, LINK_MSG_NSTATE, 0, w, 4);
++  }
++}
++
++// SI shows the other side's SO.
++static void link_show_si(void) {
++  if (link_normal())
++    write_ioreg(REG_SIOCNT, (read_ioreg(REG_SIOCNT) & ~0x4) | (lnk.peer_so ? 0x4 : 0));
++}
++
++// The child that takes part in normal mode transfers: the first one.
++static u32 link_normal_child(void) {
++  u32 i;
++  for (i = 1; i <= 3; i++)
++    if (link_peer_mask & (1 << i))
++      return i;
++  return 0;
++}
++
++static bool link_nreply_in(void) {
++  u32 c = link_normal_child();
++  if (!c || lnk.nreply.seq == lnk.seq)
++    return true;
++  // A child heard before and silent for a while (paused, gone) is not waited for.
++  return lnk.live[c] && link_now_us() - lnk.live_us[c] > LINK_LIVE_US;
++}
++
++// Parent drives a normal mode transfer (internal clock), now. A child known
++// to be an armed slave (its state came, and an armed slave stays so until a
++// clock comes) gives its data at once, with no wait: the child completes when
++// it reaches the start's clock. Otherwise (the game did not wait for SI) the
++// child answers with its data if it is an armed slave at the start's clock or
++// gets ready soon after it. Returns the cycles to completion; the data comes
++// in then.
++static u32 link_parent_ntransfer(u16 siocnt) {
++  u32 dur = link_normal_cycles(siocnt), w[5];
++  bool ok, known;
++
++  netpacket_poll_receive();
++  known = lnk.peer_ready;
++  lnk.seq++;
++  lnk.tell_cycles = 0;
++  w[0] = (u32)lnk.clock;
++  w[1] = (u32)(lnk.clock >> 32);
++  w[2] = dur;
++  w[3] = link_normal_data();
++  w[4] = siocnt | (known ? 0x10000 : 0);
++  lnk.ring[lnk.seq % LINK_RING].seq = lnk.seq;
++  lnk.ring[lnk.seq % LINK_RING].got = 0;
++  lnk.ring[lnk.seq % LINK_RING].sent_us = link_now_us();
++  link_send(LINK_BROADCAST, LINK_MSG_NXFER, lnk.seq, w, 5);
++
++  if (known) {
++    lnk.nreply.seq = lnk.seq;
++    lnk.nreply.ready = true;
++    lnk.nreply.data = lnk.peer_data;
++  }
++  else if (!link_wait(link_nreply_in))
++    lnk.timeouts++;
++  ok = lnk.nreply.seq == lnk.seq && lnk.nreply.ready;
++  if (ok) {
++    // The child's data is taken; it tells when it is ready again.
++    lnk.peer_ready = false;
++    lnk.peer_so = true;
++    link_show_si();
++  }
++  lnk.npending = ok ? lnk.nreply.data : 0xFFFFFFFF;
++  lnk.npending_on = true;
++  lnk.transfers++;
++  if (ok)
++    lnk.exact++;
++#ifdef LINK_TRACE
++  fprintf(stderr, "P normal seq=%u clock=%llu siocnt=%04x send=%08x got=%08x%s\n",
++          lnk.seq, (unsigned long long)lnk.clock, siocnt, w[3], lnk.npending,
++          ok ? "" : " (child not ready)");
++#endif
++  if (link_session && !known) {
++    u32 d = ok;
++    link_send(LINK_BROADCAST, LINK_MSG_NDONE, lnk.seq, &d, 1);
++  }
++  return dur;
+ }
+ 
+ // The live children whose reply to this transfer has not arrived yet.
+@@ -320,6 +546,92 @@ static bool link_ahead_told(void) {
+   return lnk.q_count || link_parent_now() < lnk.limit;
+ }
+ 
++// Child, normal mode: the parent's ready states up to the given parent clock.
++static void link_child_nstates(u64 upto, bool all) {
++  bool changed = false;
++  while (lnk.nst_count && (all || lnk.nst[lnk.nst_head].at <= upto)) {
++    lnk.peer_ready = lnk.nst[lnk.nst_head].ready;
++    lnk.peer_so = lnk.nst[lnk.nst_head].so;
++    lnk.peer_data = lnk.nst[lnk.nst_head].data;
++    lnk.nst_head = (lnk.nst_head + 1) % LINK_NSTATES;
++    lnk.nst_count--;
++    changed = true;
++  }
++  if (changed)
++    link_show_si();
++}
++
++// Child, normal mode: answers the parent's transfer at the head of the queue.
++static void link_child_nreply(struct link_xfer *e, bool ready, u64 now) {
++  u32 w[2];
++  e->replied = true;
++  e->ready = ready;
++  e->nown = ready ? link_normal_data() : 0xFFFFFFFF;
++  e->early = now < e->at;
++  e->begin = e->early ? e->at : now;
++  if (e->early)
++    lnk.early++;
++  w[0] = e->nown;
++  w[1] = ready;
++  link_send(0, LINK_MSG_NREPLY, e->seq, w, 2);
++}
++
++// Child drives a normal mode transfer (internal clock), now: it takes the
++// parent's data if the parent was an armed slave at this clock. All the
++// parent's states up to this clock are known once its clock passed it.
++static u64 link_ntarget;
++static bool link_told_target(void) {
++  return lnk.limit >= link_ntarget;
++}
++static u32 link_child_ntransfer(u16 siocnt) {
++  u32 dur = link_normal_cycles(siocnt), w[4];
++  u64 at = 0;
++  bool ok;
++
++  netpacket_poll_receive();
++  if (lnk.synced) {
++    at = link_parent_now();
++    link_ntarget = at;
++    if (!link_wait(link_told_target))
++      lnk.timeouts++;
++    link_child_nstates(at, false);
++  }
++  else
++    link_child_nstates(0, true);
++  ok = lnk.peer_ready;
++  lnk.npending = ok ? lnk.peer_data : 0xFFFFFFFF;
++  lnk.npending_on = true;
++  if (ok) {
++    // The parent's data is taken; it tells when it is ready again.
++    lnk.peer_ready = false;
++    lnk.peer_so = true;
++    link_show_si();
++  }
++  lnk.transfers++;
++  w[0] = (u32)at;
++  w[1] = (u32)(at >> 32);
++  w[2] = link_normal_data();
++  w[3] = ok;
++  link_send(0, LINK_MSG_NCXFER, 0, w, 4);
++#ifdef LINK_TRACE
++  fprintf(stderr, "C normal drives clock=%llu siocnt=%04x send=%08x got=%08x%s\n",
++          (unsigned long long)at, siocnt, w[2], lnk.npending,
++          ok ? "" : " (parent not ready)");
++#endif
++  return dur;
++}
++
++// Child, normal mode: the game armed this GBA as a slave; a parent transfer
++// waiting for it gets its answer now.
++static void link_child_armed(void) {
++  struct link_xfer *e;
++  if (!lnk.q_count || !lnk.synced)
++    return;
++  e = &lnk.q[lnk.q_head];
++  if (e->normal && !e->known && !e->replied)
++    link_child_nreply(e, true, link_parent_now());
++}
++
+ // Child: answers and completes transfers at the parent's clock. Returns
+ // whether to raise the serial IRQ.
+ static bool link_child_update(unsigned cycles) {
+@@ -327,11 +639,59 @@ static bool link_child_update(unsigned cycles) {
+   link_poll(cycles);
+   if (!link_active() || !lnk.synced)
+     return false;
++  link_tell_nstate();
++  if (lnk.nst_count)
++    link_child_nstates(link_parent_now(), false);
+ 
+   while (lnk.q_count) {
+     struct link_xfer *e = &lnk.q[lnk.q_head];
+     u64 now = link_parent_now();
+ 
++    if (e->normal) {
++      if (!e->replied && e->known) {
++        // The parent took this child's data already (it saw it armed).
++        if (now < e->at)
++          return false;
++        e->replied = true;
++        e->ready = link_normal_armed();
++        e->nown = e->ready ? link_normal_data() : 0xFFFFFFFF;
++        e->begin = e->at;
++      }
++      if (!e->replied) {
++        if (link_normal_armed())
++          link_child_nreply(e, true, now);
++        else if (now < e->at)
++          return false;
++        else if (link_normal() && !(read_ioreg(REG_SIOCNT) & 0x1) &&
++                 now < e->at + LINK_FRAME_CYCLES)
++          return false;   // A slave not ready yet: the parent waits for it
++        else
++          link_child_nreply(e, false, now);   // Not a slave: it does not take part
++      }
++      if (e->ready) {
++        if (now < e->begin + e->dur)
++          return false;
++        if (!e->done && !link_wait(link_head_done)) {
++          e->ok = false;   // The parent's word on it never came
++          lnk.timeouts++;
++        }
++      }
++      lnk.q_head = (lnk.q_head + 1) % LINK_QUEUE;
++      lnk.q_count--;
++      if (e->ready && e->ok && link_normal_armed()) {
++        link_normal_done();
++        link_normal_set_data(e->ndata);
++        write_ioreg(REG_SIOCNT, read_ioreg(REG_SIOCNT) & ~0x80);
++        lnk.transfers++;
++#ifdef LINK_TRACE
++        fprintf(stderr, "C normal seq=%u clock=%llu got=%08x send=%08x\n", e->seq,
++                (unsigned long long)now, e->ndata, e->nown);
++#endif
++        return read_ioreg(REG_SIOCNT) & 0x4000;
++      }
++      continue;
++    }
++
+     if (!e->replied) {
+       // Games write their word once per transfer, right after the previous
+       // one: once written it is final, and the answer need not wait for the
+@@ -419,7 +779,7 @@ static u32 link_next_event(void) {
+   next = lnk.poll_cycles < LINK_POLL_CYCLES ?
+          LINK_POLL_CYCLES - lnk.poll_cycles : 1;
+   if (!netplay_client_id) {
+-    if (link_multi())
++    if (link_cable_mode())
+       next = MIN(next, lnk.tell_cycles < LINK_TELL_CYCLES ?
+                        LINK_TELL_CYCLES - lnk.tell_cycles : 1);
+   }
+@@ -427,15 +787,22 @@ static u32 link_next_event(void) {
+     u64 now = link_parent_now(), due = ~0ULL;
+     if (lnk.q_count) {
+       const struct link_xfer *e = &lnk.q[lnk.q_head];
+-      if (!e->replied)
++      if (!e->normal && !e->replied)
+         due = now < e->at ? e->at : e->at + link_child_slot();
+-      else
++      else if (!e->normal)
+         due = e->started ? e->at + e->dur : e->at;
++      else if (!e->replied)
++        // Past the start, a slave not ready yet: the poll checks it.
++        due = (now < e->at || e->known) ? e->at : ~0ULL;
++      else
++        due = e->ready ? e->begin + e->dur : now;
+     }
+     else if (lnk.following)
+       due = lnk.limit;
+     if (lnk.q_count && !lnk.q[lnk.q_head].replied && lnk.send_written && link_multi())
+       due = now;   // An early answer is due now
++    if (lnk.nst_count)
++      due = MIN(due, lnk.nst[lnk.nst_head].at);
+     if (due != ~0ULL)
+       next = MIN(next, due > now ? (u32)MIN(due - now, LINK_FRAME_CYCLES) : 1);
+   }
+@@ -476,6 +843,97 @@ void link_net_receive(const void* buf, size_t len, uint16_t client_id) {
+           lnk.rtt_max_us = (u32)rtt;
+       }
+     }
++    else if (type == LINK_MSG_NREPLY && n >= 2 && client_id == link_normal_child()) {
++      lnk.live[client_id] = true;
++      lnk.live_us[client_id] = link_now_us();
++      lnk.nreply.seq = seq;
++      lnk.nreply.data = netorder32(pkt[2]);
++      lnk.nreply.ready = netorder32(pkt[3]) & 1;
++      if (lnk.ring[seq % LINK_RING].seq == seq && lnk.ring[seq % LINK_RING].sent_us) {
++        u64 rtt = link_now_us() - lnk.ring[seq % LINK_RING].sent_us;
++        lnk.rtt_sum_us += rtt;
++        lnk.rtt_n++;
++        if (rtt > lnk.rtt_max_us)
++          lnk.rtt_max_us = (u32)rtt;
++      }
++    }
++    else if (type == LINK_MSG_NSTATE && n >= 4 && client_id == link_normal_child()) {
++      // The child's state: it is behind, so this is already the past here.
++      u32 f = netorder32(pkt[4]);
++      lnk.peer_ready = f & 1;
++      lnk.peer_so = (f >> 1) & 1;
++      lnk.peer_data = netorder32(pkt[5]);
++      link_show_si();
++    }
++    else if (type == LINK_MSG_NCXFER && n >= 4 && client_id == link_normal_child()) {
++      // The child drove a transfer while this GBA was ready: it completes now.
++      if ((netorder32(pkt[5]) & 1) && link_normal_armed()) {
++        lnk.ncx_data = netorder32(pkt[4]);
++        lnk.ncx_on = true;
++      }
++    }
++    return;
++  }
++
++  if (type == LINK_MSG_NSTATE && n >= 4) {
++    u64 at = netorder32(pkt[2]) | ((u64)netorder32(pkt[3]) << 32);
++    u32 f = netorder32(pkt[4]);
++    if (lnk.nst_count >= LINK_NSTATES)
++      link_child_nstates(0, true);   // Full: the oldest states are history now
++    {
++      u32 i = (lnk.nst_head + lnk.nst_count) % LINK_NSTATES;
++      lnk.nst[i].at = at;
++      lnk.nst[i].ready = f & 1;
++      lnk.nst[i].so = (f >> 1) & 1;
++      lnk.nst[i].data = netorder32(pkt[5]);
++      lnk.nst_count++;
++    }
++    if (!lnk.synced) {
++      lnk.off = (s64)at - (s64)lnk.clock;
++      lnk.synced = true;
++    }
++    if (at > lnk.limit)
++      lnk.limit = at;
++    return;
++  }
++  if (type == LINK_MSG_NXFER && n >= 5) {
++    struct link_xfer *e;
++    u64 at = netorder32(pkt[2]) | ((u64)netorder32(pkt[3]) << 32);
++    if (!lnk.synced || (s64)link_parent_now() - (s64)at > LINK_FRAME_CYCLES) {
++      if (lnk.synced)
++        lnk.resyncs++;
++      lnk.off = (s64)at - (s64)lnk.clock;
++      lnk.synced = true;
++    }
++    if (lnk.q_count >= LINK_QUEUE) {
++      lnk.dropped++;
++      return;
++    }
++    e = &lnk.q[(lnk.q_head + lnk.q_count) % LINK_QUEUE];
++    memset(e, 0, sizeof(*e));
++    e->normal = true;
++    e->seq = seq;
++    e->at = at;
++    e->dur = netorder32(pkt[4]);
++    e->ndata = netorder32(pkt[5]);
++    e->known = (netorder32(pkt[6]) >> 16) & 1;
++    e->done = e->ok = e->known;
++    lnk.q_count++;
++    if (at > lnk.limit)
++      lnk.limit = at;
++    lnk.following = true;
++    return;
++  }
++  if (type == LINK_MSG_NDONE && n >= 1) {
++    u32 i;
++    for (i = 0; i < lnk.q_count; i++) {
++      struct link_xfer *e = &lnk.q[(lnk.q_head + i) % LINK_QUEUE];
++      if (e->seq == seq && e->normal) {
++        e->ok = netorder32(pkt[2]) & 1;
++        e->done = true;
++        break;
++      }
++    }
+     return;
+   }
+ 
+@@ -535,7 +993,7 @@ void link_net_receive(const void* buf, size_t len, uint16_t client_id) {
+ // is in use, what it did (docs/LOGS.md, "Cabo link do GBA").
+ void link_frame_update(void) {
+   char msg[256];
+-  bool multi;
++  bool multi, normal;
+   if (!link_session || !link_active())
+     return;
+   multi = link_multi();
+@@ -545,6 +1003,13 @@ void link_frame_update(void) {
+              netplay_client_id + 1, multi ? "entered" : "left", read_ioreg(REG_SIOCNT));
+     link_log_msg(msg);
+   }
++  normal = link_normal_live();
++  if (normal != lnk.was_normal) {
++    lnk.was_normal = normal;
++    snprintf(msg, sizeof(msg), "link: player %u %s normal mode (siocnt %04x)",
++             netplay_client_id + 1, normal ? "entered" : "left", read_ioreg(REG_SIOCNT));
++    link_log_msg(msg);
++  }
+   if (++lnk.frames < LINK_STATS_FRAMES)
+     return;
+   if (lnk.transfers || lnk.timeouts || lnk.dropped || lnk.resyncs) {
+@@ -622,8 +1087,10 @@ static void link_want_set(bool on) {
+ }
+ 
+ void link_want_frame(void) {
+-  bool want = (serial_mode == SERIAL_MODE_AUTO || serial_mode == SERIAL_MODE_LINK) &&
+-              link_multi();
++  bool want;
++  link_frame_no++;
++  want = (serial_mode == SERIAL_MODE_AUTO || serial_mode == SERIAL_MODE_LINK) &&
++         link_cable_mode();
+   if (want) {
+     lwant.off_frames = 0;
+     if (!lwant.on)
+@@ -715,6 +1182,31 @@ cpu_alert_type write_siocnt(u16 value) {
+         serial_irq_cycles = CLOCK_CYC_64KHZ_32BIT;
+       }
+     }
++    else if (serial_mode == SERIAL_MODE_AUTO || serial_mode == SERIAL_MODE_LINK) {
++      // Link cable, normal mode (Lume Retro OS): a start counts as the cable
++      // in use for a while, with or without a session.
++      if ((newval & 0x80) && !(oldval & 0x80)) {
++        link_normal_frame = link_frame_no;
++        link_normal_seen = true;
++        lnk.so_busy = false;
++      }
++      if (link_active()) {
++        // SI: the other side's SO (link_tell_nstate).
++        newval &= ~0x0004;
++        if (lnk.peer_so)
++          newval |= 0x0004;
++        write_ioreg(REG_SIOCNT, newval);
++        // The new state goes first: the other side must not take an answer
++        // below for this GBA's next one.
++        link_tell_nstate();
++        if ((newval & 0x81) == 0x81 && !(oldval & 0x80) && !serial_irq_cycles)
++          serial_irq_cycles = netplay_client_id ? link_child_ntransfer(newval) :
++                                                  link_parent_ntransfer(newval);
++        else if (netplay_client_id && link_normal_armed())
++          link_child_armed();
++        return CPU_ALERT_NONE;
++      }
++    }
+     break;
+ 
+   case SERIAL_MODE_MULTI:
+@@ -757,8 +1249,12 @@ bool update_serial(unsigned cycles) {
+   case SERIAL_MODE_AUTO:
+   case SERIAL_MODE_LINK:
+     if (link_active()) {
+-      if (!netplay_client_id)
+-        link_parent_update(cycles);
++      // An armed slave's transfer driven by the other side has no own
++      // transfer running here (serial_irq_cycles is idle).
++      if (!netplay_client_id) {
++        if (link_parent_update(cycles))
++          return true;
++      }
+       else if (link_child_update(cycles))
+         return true;
+     }
+@@ -771,6 +1267,14 @@ bool update_serial(unsigned cycles) {
+     else {
+       // Event happening now!
+       serial_irq_cycles = 0;
++      if (lnk.npending_on) {
++        // Own normal mode transfer done: the other side's data is in.
++        lnk.npending_on = false;
++        link_normal_done();
++        link_normal_set_data(lnk.npending);
++        write_ioreg(REG_SIOCNT, read_ioreg(REG_SIOCNT) & ~0x80);
++        return read_ioreg(REG_SIOCNT) & 0x4000;
++      }
+       if (link_multi()) {
+         // Parent transfer done: clear the start bit, data is in SIOMULTI.
+         write_ioreg(REG_SIOCNT, read_ioreg(REG_SIOCNT) & ~0x80);

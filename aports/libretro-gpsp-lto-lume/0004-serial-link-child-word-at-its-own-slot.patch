@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 14:47:59 -0300
+Subject: [PATCH] serial: a link child's word is taken at its own slot
+
+A child answered a multiplayer transfer with the word its game held at
+the transfer's start. On the cable a child's word goes after the words
+of the GBAs before it, a slot of 18 bits later at each baud rate, so a
+game that writes its next word in the serial interrupt of the previous
+transfer has that long. The BIOS receiving a multiboot program (a GBA
+with no cartridge) does just that, and the host's BIOS starts the next
+transfer the cycle after the previous one ends: the child answered with
+its old word and the download failed at its first data word. A child
+that has not written its word yet now answers at the start of its slot
+(lume-link, Lume Retro OS).
+---
+ serial.c | 26 +++++++++++++++++++++++---
+ 1 file changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/serial.c b/serial.c
+index 7eb8f08..1c902bb 100644
+--- a/serial.c
++++ b/serial.c
+@@ -309,6 +309,13 @@ static u64 link_parent_now(void) {
+ static bool link_head_done(void) {
+   return !lnk.q_count || lnk.q[lnk.q_head].done;
+ }
++
++// Multiplayer mode: cycles from a transfer's start to this child's slot (the
++// words of the GBAs before it go first).
++static u32 link_child_slot(void) {
++  return link_word_cycles[read_ioreg(REG_SIOCNT) & 0x3] * netplay_client_id;
++}
++
+ static bool link_ahead_told(void) {
+   return lnk.q_count || link_parent_now() < lnk.limit;
+ }
+@@ -328,10 +335,20 @@ static bool link_child_update(unsigned cycles) {
+     if (!e->replied) {
+       // Games write their word once per transfer, right after the previous
+       // one: once written it is final, and the answer need not wait for the
+-      // start's clock (the round trip is the cost of every transfer).
++      // start's clock (the round trip is the cost of every transfer). Else
++      // the word is taken where this GBA's slot of the transfer begins, after
++      // the words before it, as on the cable: a game that writes it in the
++      // serial interrupt of the previous transfer (the BIOS receiving a
++      // multiboot program) has that long.
+       bool ready = lnk.send_written && link_multi();
+-      if (now < e->at && !ready)
++      if (now < e->at + link_child_slot() && !ready) {
++        if (!e->started && now >= e->at) {
++          e->started = true;
++          if (link_multi())
++            write_ioreg(REG_SIOCNT, read_ioreg(REG_SIOCNT) | 0x80);   // Busy
++        }
+         return false;
++      }
+       e->multi = link_multi();
+       e->own = e->multi ? read_ioreg(REG_SIOMLT_SEND) : 0xFFFF;
+       e->replied = true;
+@@ -410,7 +427,10 @@ static u32 link_next_event(void) {
+     u64 now = link_parent_now(), due = ~0ULL;
+     if (lnk.q_count) {
+       const struct link_xfer *e = &lnk.q[lnk.q_head];
+-      due = e->started ? e->at + e->dur : e->at;
++      if (!e->replied)
++        due = now < e->at ? e->at : e->at + link_child_slot();
++      else
++        due = e->started ? e->at + e->dur : e->at;
+     }
+     else if (lnk.following)
+       due = lnk.limit;
