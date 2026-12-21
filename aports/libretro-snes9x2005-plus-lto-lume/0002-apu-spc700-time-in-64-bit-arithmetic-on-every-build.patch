@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 17:45:51 -0300
+Subject: [PATCH] apu: SPC700 time in 64-bit arithmetic on every build
+
+The SPC700 time of a CPU time (S9X_APU_GET_CLOCK and its remainder)
+multiplied the uint32_t ratio by the `long` CPU cycle count. On a 64-bit
+build that is a signed 64-bit product; on a 32-bit build an unsigned
+32-bit one, which wraps (past 2^32, or below zero for a CPU time before
+the reference time). The APU of a 32-bit build then ran to another time
+than on a 64-bit one: the same game, with the same input, drifted apart
+between an ARM 32-bit and an ARM 64-bit build within 20 s (APU, RAM and
+CPU state), so netplay between the two consoles desynchronized even
+with one save state layout.
+
+The time is now computed in 64 bits on every build, as a 64-bit build
+did (nothing changes there), keeping the 32-bit division when the count
+fits in 32 bits, the usual case (lume-link 11.9, Lume Retro OS).
+---
+ source/apu_blargg.c | 29 +++++++++++++++++++++++++++--
+ 1 file changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/source/apu_blargg.c b/source/apu_blargg.c
+index cfa7aae..80d2093 100644
+--- a/source/apu_blargg.c
++++ b/source/apu_blargg.c
+@@ -3334,8 +3334,33 @@ void S9xDeinitAPU()
+    }
+ }
+ 
+-#define S9X_APU_GET_CLOCK(cpucycles)		((ratio_numerator * (cpucycles - reference_time) + spc_remainder) / ratio_denominator)
+-#define S9X_APU_GET_CLOCK_REMAINDER(cpucycles)	((ratio_numerator * (cpucycles - reference_time) + spc_remainder) % ratio_denominator)
++/* Lume Retro OS: the SPC700 time of a CPU time in 64-bit arithmetic on every build, as a
++   64-bit build (`long` CPU.Cycles) computes it. With a 32-bit `long` the product was unsigned
++   32-bit and wrapped (past 2^32, or below zero for a CPU time before the reference time), so a
++   32-bit build ran the SPC700 to another time than a 64-bit one and the two drifted apart
++   (netplay between ARM 32-bit and 64-bit consoles, lume-link 11.9). A count that fits in 32
++   bits, the usual case, keeps the 32-bit division. */
++static INLINE int64_t lume_apu_ticks(long cpucycles)
++{
++   return (int64_t) ratio_numerator * ((int64_t) cpucycles - reference_time) + spc_remainder;
++}
++
++static INLINE int64_t lume_apu_clock(long cpucycles)
++{
++   int64_t t = lume_apu_ticks(cpucycles);
++   return ((uint64_t) t >> 32) == 0 ? (int64_t) ((uint32_t) t / ratio_denominator)
++                                    : t / ratio_denominator;
++}
++
++static INLINE int64_t lume_apu_clock_remainder(long cpucycles)
++{
++   int64_t t = lume_apu_ticks(cpucycles);
++   return ((uint64_t) t >> 32) == 0 ? (int64_t) ((uint32_t) t % ratio_denominator)
++                                    : t % ratio_denominator;
++}
++
++#define S9X_APU_GET_CLOCK(cpucycles)		lume_apu_clock(cpucycles)
++#define S9X_APU_GET_CLOCK_REMAINDER(cpucycles)	lume_apu_clock_remainder(cpucycles)
+ 
+ /* Emulated port read at specified time */
+ 

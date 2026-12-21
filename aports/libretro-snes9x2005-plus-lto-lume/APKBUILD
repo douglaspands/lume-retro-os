@@ -25,6 +25,7 @@ license="custom"
 makedepends="linux-headers libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/snes9x2005/archive/$_commit.tar.gz
 	0001-state-one-save-state-layout-on-32-and-64-bit.patch
+	0002-apu-spc700-time-in-64-bit-arithmetic-on-every-build.patch
 	"
 builddir="$srcdir/snes9x2005-$_commit"
 options="!check" # No tests
@@ -106,4 +107,5 @@ package() {
 sha512sums="
 2841253b9232928be32c3d1cd8a0efe8fcdc5460a858230a067894c02fcac711fe3405d39a97ba0aa38c8147d842cfd28f74d951a20b2705168086e5a34cd96b  libretro-snes9x2005-plus-lto-lume-a79dfe9047e7fec58808aefe48ad2bf499c7af11.tar.gz
 7db75357343d8f08b77728e9a0071310bc34c4631ce4040463dd1b97459f779ca25751df69711c1b1b29152dd90907f025cfd0176044e226fe2559fe8ee794c1  0001-state-one-save-state-layout-on-32-and-64-bit.patch
+06667f56d27afd15302be4bc8966ee45e5221207dba9074d27d576dc8b0c7ca10a53897ba9f8f78b332ef8d1939e67a93cf80a70a496e9f55504703db9dc33a3  0002-apu-spc700-time-in-64-bit-arithmetic-on-every-build.patch
 "

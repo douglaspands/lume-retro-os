@@ -228,7 +228,8 @@ def test_lume_patches_go_to_the_lume_builds_only():
     assert {v.package for v in snes} >= {"libretro-snes9x2005-plus-lume",
                                          "libretro-snes9x2005-plus-lto-lume"}
     for v in snes:
-        assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch"]
+        assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch",
+                                      "0002-apu-spc700-time-in-64-bit-arithmetic-on-every-build.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-snes9x2005-plus").read_text()
 
@@ -249,6 +250,12 @@ def test_snes9x2005_state_patch_text():
     assert "size != lume_native_state_size()" in patch
     # the pending CPU event is kept for a state of the new layout
     assert "if (!lume_marked)\n+      S9xReschedule();" in patch
+    # the SPC700 time in 64-bit arithmetic on every build (a 32-bit `long` product wrapped)
+    apu = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+           "0002-apu-spc700-time-in-64-bit-arithmetic-on-every-build.patch").read_text()
+    assert "+++ b/source/apu_blargg.c" in apu
+    assert "(int64_t) ratio_numerator * ((int64_t) cpucycles - reference_time)" in apu
+    assert "+#define S9X_APU_GET_CLOCK(cpucycles)\t\tlume_apu_clock(cpucycles)" in apu
 
 
 def test_patch_marker_is_checked_in_the_patched_builds():
