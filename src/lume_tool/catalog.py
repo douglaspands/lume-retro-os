@@ -43,7 +43,14 @@ LINK_HOWS = {"input", "netpacket", "core_options"}
 # CPU architecture (a core whose state or timing differs between armv7 and aarch64)
 LINK_SAME = {"core_version", "game", "arch"}
 LINK_FIELDS = {"id", "max", "how", "same"}
-LINK_OPTIONAL = {"systems", "retroarch", "core_options"}
+LINK_OPTIONAL = {"systems", "retroarch", "core_options", "content", "bios"}
+# Who needs the game (lume-link P-150): `all` (the default: every console opens its own game) or
+# `host` (only the console that hosts has it; the others open the core with no content and get
+# the program over the link, the GBA single-pak start). A `host` mode is `netpacket` and never
+# asks for the same game; its `bios` lists the files of the BIOS folder a console without the game
+# needs (the GBA BIOS: the free one built into gpsp has no multiboot).
+LINK_CONTENT = {"all", "host"}
+_BIOS_FILE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}$")
 _LINK_ID = re.compile(r"^[A-Za-z0-9._+-]{1,64}$")  # lume-core link.rs is_id
 _CFG_KEY = re.compile(r"^[a-z0-9_]+$")
 # A `core_options` mode (the core's own link) sets core options per role of the match: the
@@ -275,7 +282,33 @@ def link_errors(core: str, modes, users: set[str]) -> list[str]:
             errs.append(f"{where}: retroarch must map [a-z0-9_]+ keys to text without quotes "
                         "or line ends")
         errs += _core_options_errors(where, m)
+        errs += _content_errors(where, m)
     return errs
+
+
+def _content_errors(where: str, m: dict) -> list[str]:
+    """`content` and `bios` of a mode (P-150): only the host has the game in a `host` mode."""
+    content = m.get("content", "all")
+    if content not in LINK_CONTENT:
+        return [f"{where}: content must be one of {sorted(LINK_CONTENT)}"]
+    if content == "all":
+        return [f"{where}: only a content host mode has bios"] if "bios" in m else []
+    errs = []
+    if m["how"] != "netpacket":
+        # the host sends the program over the core's own packets
+        errs.append(f"{where}: a content host mode is netpacket")
+    if isinstance(m["same"], list) and "game" in m["same"]:
+        errs.append(f"{where}: a content host mode cannot ask for the same game")
+    bios = m.get("bios", [])
+    if (not isinstance(bios, list) or not all(isinstance(b, str) and _BIOS_FILE.match(b) for b in bios)
+            or len(set(bios)) != len(bios)):
+        errs.append(f"{where}: bios must be a list of file names of the BIOS folder")
+    return errs
+
+
+def content_host(mode: dict) -> bool:
+    """Only the console that hosts has the game in this mode (P-150)."""
+    return mode.get("content", "all") == "host"
 
 
 def _cfg_ok(cfg) -> bool:
