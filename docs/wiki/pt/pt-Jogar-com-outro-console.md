@@ -5,7 +5,7 @@
 Dois consoles com o Lume, ligados por um **cabo USB-C para USB-C** na porta OTG de cada um, jogam juntos. Para quem joga, o jeito é um só, qualquer que seja o console emulado:
 
 - **Game Boy, Game Boy Color e Game Boy Advance**: o cabo faz o papel do cabo link de antigamente. Cada console roda o **seu** jogo e o **seu** save; podem ser jogos diferentes que conversam (as trocas entre versões de uma mesma série, por exemplo). A ligação acontece quando o jogo entra no modo de link dele.
-- **Os outros (NES, Super Nintendo, Mega Drive, PC Engine, PlayStation, arcade, Nintendo 64...)**: os dois rodam o **mesmo** jogo; cada console é um jogador (quem hospeda é o jogador 1). O save do segundo console não muda.
+- **Os outros (NES, Super Nintendo, Mega Drive, PC Engine, PlayStation, arcade, Nintendo 64...)**: os dois rodam o **mesmo** jogo; cada console é um jogador (quem hospeda é o jogador 1). O save do segundo console não muda. O Super Nintendo também funciona entre um GA36 e um R36S.
 
 As telas dizem só "jogar com outro console".
 
@@ -16,10 +16,16 @@ As telas dizem só "jogar com outro console".
    - no launcher, no [menu do jogo](pt-Menu-do-jogo): **Jogar com outro console** (aparece com o modelo do outro console à direita);
    - com o jogo aberto, no [menu do Fn](pt-Menu-do-Fn-durante-o-jogo): **Chamar outro console** (ou **Procurar outro console**, se o outro ainda não foi achado no cabo).
 3. **O outro console recebe o convite** e escolhe **Aceitar**. Se ele tiver mais de um jogo que se liga, escolhe com qual.
-4. **Os dois guardam uma cópia do save** e a partida começa. Durante a partida, os consoles ficam no modo desempenho.
+4. **Os dois guardam uma cópia do save** e a partida começa. Toda partida roda no **modo desempenho** nos dois consoles, e o modo volta à sua escolha quando ela acaba.
 5. **Para terminar**, feche o jogo ou tire o cabo: cada um segue sozinho, com um aviso.
 
-No Game Boy Advance, a ligação também acontece **sozinha**: com o jogo aberto nos dois, ligar o cabo e entrar no modo de link do jogo basta.
+## Game Boy, Game Boy Color e Game Boy Advance: a ligação é automática
+
+Nesses sistemas não precisa convidar ninguém: com o jogo aberto nos dois consoles e o cabo ligado, a partida **começa sozinha** quando **os dois jogos entram no menu de link** (a sala de ligação do próprio jogo). Não aparece tela nenhuma e o jogo não reinicia; o aviso "Ligado" confirma.
+
+- Alguns jogos pedem para escolher o modo de ligação. Escolha o de vários cartuchos (em alguns jogos, a opção se chama **Multipak link**); o modo de um cartucho só é o da próxima seção.
+- Se a ligação demorar, a linha **Procurar outro console** do [menu do Fn](pt-Menu-do-Fn-durante-o-jogo) procura o outro console no cabo na hora.
+- Os sistemas que não são Game Boy usam o convite dos passos acima.
 
 ## Pelo launcher
 
@@ -59,11 +65,28 @@ Aceito, o aviso confirma e o jogo segue (em alguns sistemas o jogo reabre no mes
 
 ![Ligado](images/pt/ingame-link-on.png)
 
+## Entrar sem o jogo (Game Boy Advance, um cartucho só)
+
+Alguns jogos de Game Boy Advance têm o modo de **um cartucho só**: um console tem o jogo e o outro recebe o programa pelo cabo, como um GBA sem cartucho. Aqui o segundo console **não precisa ter o jogo**.
+
+1. No console que **tem** o jogo: menu do jogo, **Jogar com outro console** (ou **Chamar outro console**, no menu do Fn).
+2. No outro console: **Aceitar** e, na pergunta, **Entrar sem o jogo** (se ele tiver outros jogos de GBA, a opção vem na lista, antes de Recusar).
+3. No console que tem o jogo, quando ele abrir, entre no modo de um cartucho só do jogo e inicie o envio.
+4. Espere: o jogo vem pelo cabo em uns **2 minutos**, e então os dois jogam.
+
+![Entrar sem o jogo?](images/pt/link-no-game.png)
+
+- O console sem o jogo precisa do arquivo **`gba_bios.bin`** na pasta `bios` do cartão dele (só ele). Sem a BIOS, nada abre: aparece o aviso **Falta a BIOS do GBA** e o console que convidou vê a recusa.
+- Os dois consoles ficam no modo desempenho desde que o jogo abre, porque o envio é longo.
+- O console sem o jogo não guarda nada no cartão: o programa que ele recebeu some quando o jogo fecha.
+
+![Falta a BIOS do GBA](images/pt/link-no-bios.png)
+
 ## Durante a partida
 
 - O menu do Fn **não pausa** o jogo (o outro jogador continua) e não tem Reiniciar nem Carregar estado. Gravar estado continua valendo.
 - Carregar estado e o menu do RetroArch não valem na partida: aparece o aviso "Não vale na partida".
-- Se o outro console sair ou o cabo cair, o aviso diz isso e o jogo continua só no seu console.
+- Se o outro console sair ou o cabo cair, o aviso diz isso e o jogo continua só no seu console, **em velocidade normal** (o modo desempenho da partida acaba junto com ela).
 
 ![Menu na partida](images/pt/ingame-link-menu.png)
 
@@ -78,6 +101,7 @@ Aceito, o aviso confirma e o jogo segue (em alguns sistemas o jogo reabre no mes
 | **Cartão cheio** | libere espaço: a partida não abre sem a cópia do save |
 | **O … precisa ser atualizado** | os dois consoles precisam da mesma versão do Lume |
 | **O cabo está sem energia** | passe o adaptador USB para o outro console ou ligue um hub com fonte |
+| **Falta a BIOS do GBA** | copie `gba_bios.bin` para a pasta `bios` do cartão do console que entra sem o jogo |
 
 ## O que é preciso
 

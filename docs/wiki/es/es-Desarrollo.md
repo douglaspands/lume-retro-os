@@ -1,6 +1,6 @@
 # Desarrollo
 
-Esta parte es para quien quiere generar la imagen, cambiar el sistema o probar en las consolas. La documentación completa (en portugués) está en el repositorio: `README.md`, `docs/BUILD.md`, `docs/LAUNCHER.md`, `docs/LOGS.md`, `docs/LUME-LINK.md` y los cambios en `openspec/`.
+Esta parte es para quien quiere generar la imagen, cambiar el sistema o probar en las consolas. La documentación completa (en portugués) está en el repositorio: `README.md`, `docs/BUILD.md`, `docs/LAUNCHER.md`, `docs/LOGS.md`, `docs/LUME-LINK.md`, `docs/SERVICOS.md` y los cambios en `openspec/`.
 
 > **Hecho por IA, con supervisión humana.** Lume Retro OS fue creado por inteligencia artificial (Claude, de Anthropic) bajo la supervisión del desarrollador Douglas Panhota. El código, los parches, las pruebas y esta documentación los escribió Claude; cada cambio fue pedido, decidido, revisado y probado en las consolas por el desarrollador, con un plan en `openspec/` para cada uno.
 
@@ -42,7 +42,7 @@ Una tarjeta, dos capas de hardware: cada consola arranca su propio sistema, y la
 
 | Paquete | Qué hace |
 |---|---|
-| `lume-launcher` | el launcher: la interfaz (`lume-ui`, en Rust y SDL3), las listas de juegos y el supervisor que abre cada juego (`lume-run`) y dibuja el menú Fn (`lume-menu`) |
+| `lume-launcher` | el launcher: la interfaz (`lume-ui`, en Rust y SDL3), las listas de juegos y el supervisor que abre cada juego (`lume-run`) y dibuja el menú Fn (`lume-menu`); y `lume-ctl`, que muestra el estado de los servicios, sigue los eventos y envía pedidos, solo cuando se le llama |
 | `lume-launcher-data` | traducciones, temas y la plantilla de tema |
 | `lume-games` | el catálogo de juegos: sistemas, runners, listas y el servicio del índice del launcher (`lume-index`) |
 | `lume-core` | los scripts y ajustes centrales: logs, sesión, servicio del frontend |
@@ -99,6 +99,7 @@ Todos aceptan `--host` (la dirección de la consola; `127.0.0.1:PUERTO` para la 
 |---|---|
 | `lume dev wait` | espera a que la consola responda por el cable |
 | `lume dev sh <comando>` | ejecuta un comando en la consola como root |
+| `lume dev ctl <args>` | ejecuta el `lume-ctl` de la consola: `status` (el estado de cada servicio, o "not running"), `watch` (los cambios y eventos, al instante), `list` y `<servicio> <pedido>` (por ejemplo `power reload`); detalles en `docs/SERVICOS.md` |
 | `lume dev shot [archivo]` | guarda un PNG de la pantalla; `--compare`/`--update` comparan con la referencia |
 | `lume dev keys <secuencia>` | pulsa botones, por ejemplo `a,down*3,fn+start` |
 | `lume dev log` | muestra el log del arranque actual |
@@ -130,6 +131,42 @@ Todos aceptan `--host` (la dirección de la consola; `127.0.0.1:PUERTO` para la 
 | Comando | Qué hace |
 |---|---|
 | `lume clean` | lista (y con `--yes` borra) los restos de build: imágenes antiguas, árboles de kernel viejos, borradores de `cache/tmp` |
+
+## Los servicios de la consola y las pruebas automáticas
+
+### `lume-ctl`: ver y tocar los servicios
+
+`lume-ctl` (paquete `lume-launcher`) muestra el estado de los servicios de la consola, sigue los eventos y envía pedidos. **Nada lo inicia y nada de él se queda ejecutándose:** cada llamada lee los archivos de `/run/lume` y termina. Se ejecuta como root (por SSH, o desde el PC con `lume dev ctl`). La salida es en inglés y nunca trae el nombre de un juego ni el contenido de un pedido.
+
+| En la consola | Qué hace |
+|---|---|
+| `lume-ctl status [<servicio>...]` | un bloque por servicio: su estado, o `not running` (parado), o `unavailable` (hay estado, pero de una versión que este build no lee) |
+| `lume-ctl watch [<servicio>...]` | los bloques y, después, cada cambio y cada evento nuevo del `events.log`, al instante; Ctrl-C termina |
+| `lume-ctl list` | los servicios y los pedidos que acepta cada uno |
+| `lume-ctl <servicio>` | el bloque de un servicio y sus pedidos |
+| `lume-ctl <servicio> <pedido...>` | envía el pedido (por ejemplo `power reload`) y dice dónde ver el resultado |
+
+- **Servicios:** `power`, `sleep`, `link`, `bt`, `net`, `card`, `clock`, `audio` y `progress`.
+- **Códigos de salida:** `0` hecho; `1` rechazado o servicio ocupado; `2` pedido que el servicio no acepta (no se envía nada); `3` servicio parado.
+- **En el PC:** `uv run lume dev ctl status`, `uv run lume dev ctl --console r36s watch power`, `uv run lume dev ctl power reload`. Es el mismo programa, con su salida y su código de salida.
+
+### El contrato de los servicios
+
+Cada servicio vive en `/run/lume/<servicio>/` y tiene dos canales: el **`state`**, un archivo de líneas `clave valor` con la versión en la primera línea (`version 1`), reemplazado entero, que solo escribe el servicio; y el **`cmd`**, una FIFO donde cualquier cliente escribe un pedido por línea, sin esperar respuesta (el resultado aparece en el `state` o en el `events.log`). Quien lee comprueba la versión y trata una versión que no conoce como servicio no disponible; un `state` que dejó un servicio que murió (su `pid` ya no existe) cuenta como "no está en marcha". Los canales, quién escribe y quién lee cada uno, los formatos y las versiones están en el inventario de `docs/SERVICOS.md` (la sección 19 tiene el contrato y la 21 el `lume-ctl`).
+
+### Pruebas de jugar con otra consola
+
+- **En el PC, sin aparato:** `cargo test --manifest-path lume/Cargo.toml -p lume-link --test e2e` (unos 15 s; se ejecuta en cada merge). Dos consolas simuladas en loopback, cada una con el `lume-link` y el `lume-run` reales y un launcher, RetroArch, menú y servicio de energía falsos: invitación, la partida automática de la GBA, el cable de la GB, un solo cartucho con y sin BIOS, modo rendimiento, una caída y una versión distinta.
+- **En las consolas, sin nadie en los mandos:** `tests/device/link_suite.py`, con las dos consolas en los cables del PC (la partida pasa por `lume link-proxy`). Una partida por sistema con modo de conexión en el catálogo; antes de cada una las dos vuelven a la pantalla de inicio, y las partidas guardadas y los ajustes se devuelven al final.
+
+  ```sh
+  uv run python tests/device/link_suite.py list --config <suite.toml>
+  uv run python tests/device/link_suite.py run --config <suite.toml> [--only <sistema>]... [--report <archivo>]
+  uv run python tests/device/link_suite.py record --config <suite.toml> --system <sistema> --console r36s|ga36
+  ```
+
+  `list` muestra los sistemas con modo de conexión y si la configuración tiene cada uno. `run` juega las partidas e imprime la tabla de comprobaciones (el juego abre, conexión, datos en los dos sentidos, desincronización, modo rendimiento en las dos, velocidad, el corte de la conexión con cada juego siguiendo solo a velocidad normal), sin nombres de juegos, y la guarda en `cache/tmp/link-suite/`; sale con 1 si algún sistema falla. `record` graba, con una persona en la consola, los botones hasta la sala de conexión de los juegos que solo usan el cable allí (GBA, GB/GBC y N64).
+- **La configuración queda fuera de git** (en `cache/` o `var/`), porque dice qué juegos usar: un TOML con el centro, el tiempo de partida y, por sistema y consola, un trozo del nombre del archivo del juego. Nada de ella entra en el repositorio. Formato y comprobaciones: `docs/LUME-LINK.md`.
 
 ## La carpeta `tools/`
 
