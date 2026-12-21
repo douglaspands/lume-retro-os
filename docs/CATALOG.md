@@ -55,7 +55,7 @@ Cada `<sistema>` tem exatamente estes campos:
 | `extensions` | lista de textos | extensões aceitas, minúsculas e sem ponto; o resto é ignorado |
 | `core` | nome de core ou `null` | core padrão; `null` num sistema sem core do RetroArch (`love`, `ports`) |
 | `core_by_arch` | objeto `{arch: core}` | core padrão numa arquitetura (`x86_64`, `aarch64`, `armv7`) |
-| `alt_cores` | lista de cores | cores alternativos instalados |
+| `alt_cores` | lista de cores | cores alternativos instalados; **só o arcade** (`arcade`, `cps1` a `cps3`, `neogeo`) tem alternativos, porque algumas placas só abrem num core. Todo outro sistema tem `[]`: a imagem leva só o core escolhido (decisão do usuário, 2026-12-21). Um arquivo do cartão que ainda nomeie um core que saiu da imagem cai no core padrão (`options::resolve_layers`) |
 | `emulators` | lista de `{runner, core?}` | emuladores que não são cores do RetroArch, depois dos cores (ver abaixo) |
 | `bios` | lista de `{files, required, note}` | BIOS aceitas em `ROMS/bios/` (a do Neo Geo, `neogeo.zip`, vai em `roms/neogeo/`, como diz a `note`); `files` são nomes alternativos |
 | `romset` | texto ou `null` | `null` nos sistemas comuns; nos de arcade, o romset que o core padrão aceita (o `LEIA-ME.txt` o imprime) |
@@ -77,8 +77,15 @@ Regras:
   core. Com a evolução, cada console pode seguir o próprio caminho pelo `core_by_arch`, medido
   no aparelho (P-24). O teste `test_same_cores_on_both_consoles_for_now` guarda a regra até
   essa decisão mudar. Master System, Mega Drive e Sega CD usavam o `picodrive` no armv7 por
-  desempenho no A33; agora usam o `genesis_plus_gx` nos dois, com o `picodrive` como
-  alternativo (a velocidade no GA36 fica para a J2 dele).
+  desempenho no A33; agora usam o `genesis_plus_gx_lume` nos dois, sem alternativo: o
+  `picodrive` upstream saiu da imagem (2026-12-21; ficou só o `picodrive_lume` do 32X).
+- **Um core por sistema, fora o arcade** (decisão do usuário, 2026-12-21: "não quero
+  alternativos, quero apenas os cores já selecionados"): `alt_cores` é `[]` em todo sistema
+  menos no arcade, e saíram do catálogo e da imagem o `nestopia` (NES), o `picodrive` upstream
+  (Master System, Mega Drive, Sega CD, 32X), o `gpsp` (GBA, que fica com o `gpsp_lume`, com o
+  cabo link), o `stella` upstream (Atari 2600) e o `mupen64plus_next_lume` (N64, que fica com o
+  `parallel_n64_lume`). Os aports upstream continuam em `aports/` como modelo do gerador
+  `lume cores-lume`; só saem do `rootfs/packages.txt`.
 
 - **TurboGrafx e CPS-3** (`game-experience-tuning`, D8): `pcengine` ("TurboGrafx-16", `TG16`,
   só `.pce`) e `pcenginecd` ("TurboGrafx-CD", `TGCD`, `.cue`, `.ccd`, `.chd`, `.toc`, `.m3u`) usam
@@ -90,9 +97,9 @@ Regras:
   Dock mostra a sigla de cada sistema (`abbr`), sem logotipo de fabricante: nenhum ícone novo.
 - **Atari 2600** (`game-experience-tuning` 16.3, P-132; decisão do usuário, 2026-11-23):
   `atari2600` ("Atari 2600", `2600`, `.a26`, `.bin`, `.zip`; sem BIOS) usa o `stella_lume` (build
-  com as flags de CPU do console) como padrão e o `stella` (upstream) como alternativo, nos dois
-  consoles; os dois pacotes estão no `rootfs/packages.txt`. O A/B da tarefa 16.4 pode trocar o
-  padrão (uma linha, o `core` do sistema). `.bin` também é extensão do Mega Drive, mas cada
+  com as flags de CPU do console) nos dois consoles; o `stella` upstream era o alternativo e
+  saiu da imagem em 2026-12-21 (um core por sistema), então só o `libretro-stella-lume` está no
+  `rootfs/packages.txt`. `.bin` também é extensão do Mega Drive, mas cada
   sistema lê só a própria pasta. **Controles:** o Stella já mapeia sozinho o Select e o Start do
   RetroPad para o Select e o Reset do console, o direcional para o joystick e o botão `B` do
   RetroPad (o rotulado B no GA36 e no R36S) para o disparo (`A` é o segundo disparo, só do

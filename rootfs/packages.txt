@@ -134,11 +134,11 @@ sdl2_gfx
 
 # Alpine v3.25 cores
 libretro-fceumm
-libretro-nestopia
-libretro-gpsp
+# (the image ships only the selected core of each system, the user, 2026-12-21: libretro-nestopia,
+# libretro-gpsp, the upstream libretro-picodrive and libretro-stella and the N64 alternative
+# mupen64plus_next left it; arcade keeps its alternatives, some boards open on one core only)
 
 # Local cores (aports/)
-libretro-picodrive
 libretro-fbneo
 # PC Engine / TurboGrafx-16 and PCE-CD (game-experience-tuning D8)
 libretro-mednafen-pce-fast
@@ -157,7 +157,8 @@ libretro-mame2003-plus
 libretro-snes9x2005-plus-lume
 # The recompiler builds (lume-gpu 5.11, measured on the GA36 2026-12-07): the 32X's SH-2
 # dynarec takes the first 32X test game from 38.7% to full speed (1200 -> 912 MHz), the GBA's
-# ARM dynarec keeps full speed at 600 MHz instead of 874; the upstream cores stay as alternatives
+# ARM dynarec keeps full speed at 600 MHz instead of 874 (gpsp: also the link cable, lume-link);
+# the upstream picodrive left the image
 libretro-picodrive-lume
 libretro-gpsp-lume
 libretro-genesis-plus-gx-lume
@@ -176,10 +177,8 @@ libretro-fbneo-pgo-lume
 libretro-mame2003-plus-pgo-lume
 
 # Atari 2600 (game-experience-tuning 16.3, P-132, the user, 2026-11-23): the CPU-flag build is
-# the default of the system and the upstream build the alternative, so both are in the image
-# until the A/B of 16.4 decides (a one-line change of "core" in systems.json)
+# the only core of the system (the upstream build left the image, the user, 2026-12-21)
 libretro-stella-lume
-libretro-stella
 
 # Doom (doom-core 4.8, the user, 2026-12-14: "only one core on the console, the best of the
 # three"): PrBoom in its LTO build, which won the A/B on the GA36; it ships the factory
@@ -188,10 +187,9 @@ libretro-prboom-lto-lume
 
 # Nintendo 64 and PSP (psp-n64-portmaster D1, the user, 2026-12-02 and 2026-12-03): only the
 # CPU-flag builds ship; the N64 runs on parallel_n64 with Glide64 on both consoles (faster than
-# mupen64plus_next on the R36S too, measured 2026-12-03), mupen64plus_next with GLideN64 as the
-# alternative core. The upstream aports are only the model of the generator and stay out of
-# the image. The PSP runs on the PPSSPP standalone app
+# mupen64plus_next on the R36S too, measured 2026-12-03); mupen64plus_next (GLideN64) left the
+# image, one core per system (the user, 2026-12-21). The upstream aports are only the model of
+# the generator and stay out of the image. The PSP runs on the PPSSPP standalone app
 # (psp-n64-portmaster D9), opened by the lume-games runner `ppsspp`
 libretro-parallel-n64-lume
-libretro-mupen64plus-next-lume
 ppsspp-standalone

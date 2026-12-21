@@ -134,6 +134,15 @@ def test_fragment_has_the_network_driver_of_another_console_as_a_module():
     assert "CONFIG_USB_NET_CDCETHER" not in _off(FRAGMENT)
 
 
+# lume-link 3.1, 5.5: the udev rule matches the driver of a console on the port (it loads
+# nothing), and `usb-gadget console-host on` loads it on demand on the R36S, the console with a
+# role switch, only when it powers a direct cable; never at boot, never on the GA36
+LINK_DRIVER_ON_DEMAND = {
+    "aports/lume-usb/files/usr/libexec/lume/usb-gadget",
+    "aports/lume-usb/files/etc/udev/rules.d/90-lume-usb-link.rules",
+}
+
+
 def test_nothing_in_the_image_loads_the_link_driver_by_name():
     # udev alone, from the alias of the USB interface
     for top in ("rootfs", "initramfs", "aports"):
@@ -141,7 +150,12 @@ def test_nothing_in_the_image_loads_the_link_driver_by_name():
             if not p.is_file() or p.suffix == ".patch":
                 continue
             assert p.parent.name != "modules-load.d" and p.name != "modules", p
+            if str(p.relative_to(REPO_ROOT)) in LINK_DRIVER_ON_DEMAND:
+                continue
             assert b"cdc_ncm" not in p.read_bytes(), p
+    # the on-demand load is console-host's only, behind the role switch it refuses without
+    gadget = (REPO_ROOT / "aports/lume-usb/files/usr/libexec/lume/usb-gadget").read_text()
+    assert gadget.count("cdc_ncm") >= 1 and "modules-load" not in gadget
 
 
 def test_a33_secondary_cpus_can_be_killed_for_kexec():

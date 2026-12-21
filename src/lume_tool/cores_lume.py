@@ -266,9 +266,7 @@ ADOPTED = (
     # Nintendo 64 (psp-n64-portmaster D1): only the _lume build ships, never measured against
     # the upstream one
     "libretro-parallel-n64-lume",
-    # Nintendo 64 on the R36S (core_by_arch aarch64): GLideN64, better looking; too slow for
-    # the Mali-400 of the GA36 (~15 fps against 60 of parallel_n64 + Glide64, 2026-12-02)
-    "libretro-mupen64plus-next-lume",
+    # (mupen64plus_next, GLideN64, left the image 2026-12-21: one core per system, the user)
     # 32X and GBA (lume-gpu 5.11, the GA36 2026-12-07): the builds with the recompiler, 32X
     # from 38.7% to full speed, GBA at full speed on 600 MHz instead of 874
     "libretro-picodrive-lume",
@@ -292,12 +290,11 @@ ADOPTED = (
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
-# system in the catalog (Stella, until the A/B of 16.4; picodrive, also the alternative of the
-# Sega 8/16-bit systems; gpsp, the fallback of the recompiler build; fbneo, the CPS-3 default
-# and the alternative of the PGO build; mame2003_plus, the alternative of its PGO build). Doom
-# keeps one core only (doom-core 4.8), so the upstream prboom left the image.
-UPSTREAM_ALSO_IN_IMAGE = ("libretro-stella", "libretro-picodrive", "libretro-gpsp",
-                          "libretro-fbneo", "libretro-mame2003-plus")
+# system in the catalog: only the arcade ones (fbneo, the CPS-3 default and the alternative of
+# the PGO build; mame2003_plus, the alternative of its PGO build). The image ships only the
+# selected core of every other system (the user, 2026-12-21: Doom since doom-core 4.8, GBA and
+# the rest since lume-link), so the upstream prboom, gpsp, picodrive and stella left it.
+UPSTREAM_ALSO_IN_IMAGE = ("libretro-fbneo", "libretro-mame2003-plus")
 
 
 @dataclass(frozen=True)

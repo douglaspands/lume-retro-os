@@ -1285,7 +1285,7 @@ def test_catalog_lume_cores_reach_the_factory_options_of_their_upstream_core(tmp
         user = _user_opt(tmp_path, name)
         assert user.read_text() == (FACTORY_OPT_DIR / name / f"{name}.opt").read_text(), core
         assert not _user_opt(tmp_path, corenames[core]).exists(), core
-    assert {"parallel_n64_lume", "mupen64plus_next_lume"} <= seen
+    assert "parallel_n64_lume" in seen and "mupen64plus_next_lume" not in seen
 
 
 # --- factory core remaps (doom-core: the Doom two-stick device) ---

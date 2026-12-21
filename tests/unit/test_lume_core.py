@@ -99,6 +99,8 @@ def _roots():
 
 # files created in a fragment after the move (they have no base commit entry)
 ADDED_AFTER_MOVE = {
+    # lume-link 3.1: another console on the USB port starts lume-link as the centre (lume-usb)
+    "etc/udev/rules.d/90-lume-usb-link.rules",
     "usr/libexec/lume/power-profiles.sh",  # game-governor 1.1: profile validator (lume-power)
     "usr/bin/lume-power",                  # game-governor 2.2: the power service (lume-power)
     "etc/init.d/lume-power",

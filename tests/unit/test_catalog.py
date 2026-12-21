@@ -31,12 +31,13 @@ def test_systems_match_design_table():
         assert catalog.default_core(by_id["snes"], arch) == "snes9x2005_plus_lume"
     assert not any("snes9x" in c and c != "snes9x2005_plus_lume" for c in CAT["cores"])
     # Sega CD, Master System, Mega Drive: genesis_plus_gx (the _lume build, 11.5) on every
-    # console, picodrive as the alternative (the user, 2026-11-19: same cores on both consoles)
+    # console (the user, 2026-11-19: same cores on both consoles); no alternative since
+    # 2026-12-21 (one core per system outside the arcade), so the upstream picodrive left
     assert by_id["segacd"]["extensions"] == ["cue", "chd", "iso", "m3u"]
     for sid in ("segacd", "mastersystem", "megadrive"):
         for arch in ("x86_64", "aarch64", "armv7"):
             assert catalog.default_core(by_id[sid], arch) == "genesis_plus_gx_lume"
-        assert by_id[sid]["alt_cores"] == ["picodrive"]
+        assert by_id[sid]["alt_cores"] == []
     # Game Gear and SG-1000 (the user, 2026-11-19): the same genesis_plus_gx as the rest of the
     # Sega 8/16-bit family, so one core to optimize
     assert by_id["gamegear"]["extensions"] == ["gg", "zip", "7z"]
@@ -52,11 +53,12 @@ def test_systems_match_design_table():
         "bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin"]
     assert by_id["segacd"]["bios"][0]["required"] is True
     # 32X: the picodrive build with the SH-2 recompiler everywhere (lume-gpu 5.11: the GA36 went
-    # from 38.7% to full speed), the upstream picodrive as the alternative
+    # from 38.7% to full speed), no alternative (the user, 2026-12-21)
     assert by_id["sega32x"]["extensions"] == ["32x", "zip", "7z"]
     for arch in ("x86_64", "aarch64", "armv7"):
         assert catalog.default_core(by_id["sega32x"], arch) == "picodrive_lume"
-    assert by_id["sega32x"]["alt_cores"] == ["picodrive"]
+    assert by_id["sega32x"]["alt_cores"] == []
+    assert "picodrive" not in CAT["cores"]
     # CPS-1, CPS-2, Neo Geo: the full FB Alpha 2012 (as fast as the per-board cuts on the GA36,
     # game-experience-tuning 10.5), fbneo as the alternative, its PGO build first (lume-gpu 5.8,
     # the user, 2026-12-07); the cuts left the catalog
@@ -105,16 +107,16 @@ def test_systems_match_design_table():
     assert pce["bios"] == []
     assert pcecd["bios"][0]["files"] == ["syscard3.pce"]
     assert pcecd["bios"][0]["required"] is True
-    # Atari 2600 (16.3, P-132): the Stella _lume build by default, upstream Stella as the
-    # alternative, no BIOS; the A/B of 16.4 may swap them (the "core" line of the system)
+    # Atari 2600 (16.3, P-132): the Stella _lume build only (the upstream Stella left the image
+    # and the catalog, the user, 2026-12-21), no BIOS
     a26 = by_id["atari2600"]
     assert (a26["name"], a26["abbr"]) == ("Atari 2600", "2600")
     assert a26["extensions"] == ["a26", "bin", "zip"]
-    assert a26["core"] == "stella_lume" and a26["alt_cores"] == ["stella"]
+    assert a26["core"] == "stella_lume" and a26["alt_cores"] == []
     assert a26["bios"] == [] and a26["romset"] is None and a26["core_by_arch"] == {}
     assert {k: v for k, v in CAT["cores"]["stella_lume"].items() if k != "link"} == {
         "package": "libretro-stella-lume", "file": "stella_lume_libretro.so"}
-    assert CAT["cores"]["stella"] == {"package": "libretro-stella", "file": "stella_libretro.so"}
+    assert "stella" not in CAT["cores"]
     # Doom (doom-core D5, 4.8): one core only, the PrBoom LTO build that won the A/B on the
     # GA36, IWADs and PWADs as .wad, no user BIOS (prboom.wad is a factory seed file)
     doom = by_id["doom"]
@@ -124,11 +126,11 @@ def test_systems_match_design_table():
     assert doom["bios"] == [] and doom["romset"] is None and doom["core_by_arch"] == {}
     assert CAT["cores"]["prboom_lto_lume"] == {
         "package": "libretro-prboom-lto-lume", "file": "prboom_lto_lume_libretro.so"}
-    # GBA: the gpsp build with the ARM recompiler on every target (lume-gpu 5.11: full speed at
-    # 600 MHz instead of 874 on the GA36), the upstream gpsp as the alternative (no mgba yet)
+    # GBA: one core only (lume-link, the user, 2026-12-21), the gpsp build with the ARM
+    # recompiler on every target (lume-gpu 5.11) and the link cable patch
     for arch in ("x86_64", "aarch64", "armv7"):
         assert catalog.default_core(by_id["gba"], arch) == "gpsp_lume"
-    assert by_id["gba"]["alt_cores"] == ["gpsp"]
+    assert by_id["gba"]["alt_cores"] == []
     assert "mgba" not in CAT["cores"]
     # arcade (game-experience-tuning 10.5, the user, 2026-11-20): the full FB Alpha 2012 on every
     # console (fastest on the measured boards), MAME 2003-Plus (best on Konami and Irem M92) and
@@ -145,7 +147,8 @@ def test_systems_match_design_table():
     # Nintendo 64 and PSP (psp-n64-portmaster D1, D2, D9): no BIOS, no experimental field. The
     # N64 on the _lume builds: parallel_n64 with Glide64 on every console (the user, 2026-12-03,
     # after the R36S comparison: 55-63% of full speed against 17-51% for mupen64plus_next on the
-    # games where they differ), mupen64plus_next (GLideN64) as the alternative. The PSP on the
+    # games where they differ); mupen64plus_next (GLideN64) left the catalog and the image
+    # (the user, 2026-12-21: one core per system outside the arcade). The PSP on the
     # PPSSPP standalone app (runner ppsspp), no libretro core
     n64, psp = by_id["n64"], by_id["psp"]
     assert (n64["name"], n64["abbr"]) == ("Nintendo 64", "N64")
@@ -155,7 +158,7 @@ def test_systems_match_design_table():
     assert n64["screen_aspect"] == "4:3" and "screen_aspect" not in psp
     assert n64["core_by_arch"] == {} and psp["core_by_arch"] == {}
     assert n64["core"] == "parallel_n64_lume" and psp["core"] is None
-    assert n64["alt_cores"] == ["mupen64plus_next_lume"] and psp["alt_cores"] == []
+    assert n64["alt_cores"] == [] and psp["alt_cores"] == []
     assert psp["emulators"] == [{"runner": "ppsspp"}] and n64["emulators"] == []
     for s in (n64, psp):
         assert s["bios"] == [] and s["romset"] is None
@@ -164,14 +167,14 @@ def test_systems_match_design_table():
         assert catalog.default_core(n64, arch) == "parallel_n64_lume"
     assert {k: v for k, v in CAT["cores"]["parallel_n64_lume"].items() if k != "link"} == {
         "package": "libretro-parallel-n64-lume", "file": "parallel_n64_lume_libretro.so"}
-    assert CAT["cores"]["mupen64plus_next_lume"] == {
-        "package": "libretro-mupen64plus-next-lume", "file": "mupen64plus_next_lume_libretro.so"}
+    assert "mupen64plus_next_lume" not in CAT["cores"]
     # the upstream builds are neither in the catalog nor in the image; no PSP core at all
     common = set(pkglists.common_packages())
     for core in ("parallel_n64", "mupen64plus_next"):
         assert core not in CAT["cores"]
         assert f"libretro-{core.replace('_', '-')}" not in common
-        assert f"libretro-{core.replace('_', '-')}-lume" in common
+    assert "libretro-parallel-n64-lume" in common
+    assert "libretro-mupen64plus-next-lume" not in common
     assert not any("ppsspp" in c for c in CAT["cores"])
     assert "ppsspp-standalone" in common
     assert not any(p.startswith("libretro-ppsspp") for p in common)
@@ -203,7 +206,7 @@ def test_vm_core_tests_cover_what_has_a_free_rom():
 
     tests = testdata.core_tests(CAT)
     assert tests["fbneo"] == ("arcade", "roms/arcade/gridlee.zip")
-    assert tests["picodrive"][0] in ("mastersystem", "megadrive")
+    assert "picodrive" not in tests    # the upstream picodrive left the image (2026-12-21)
     assert tests["genesis_plus_gx_lume"][0] in ("mastersystem", "megadrive")
     assert not any(core.startswith(("fbalpha2012", "mame")) for core in tests)
     assert all(system not in testdata.NO_TEST_ROM for system, _ in tests.values())
@@ -213,7 +216,7 @@ def test_validator_catches_errors():
     bad = copy.deepcopy(CAT)
     bad["systems"][0]["core"] = "doesnotexist"
     bad["systems"][1]["extensions"] = [".SFC"]
-    bad["systems"][2]["core_by_arch"] = {"mips": "picodrive"}
+    bad["systems"][2]["core_by_arch"] = {"mips": "genesis_plus_gx_lume"}
     del bad["systems"][3]["bios"]
     errs = catalog.validate(bad)
     assert any("doesnotexist" in e for e in errs)
@@ -250,14 +253,16 @@ def test_emulators_derived_from_core_fields():
     # the two forms agree: the libretro emulators are the default core of the architecture
     # first, then the other cores of the system, and lume-playlists keeps using `core`
     by_id = {s["id"]: s for s in CAT["systems"]}
-    assert catalog.emulators(by_id["nes"], "x86_64") == [
-        {"runner": "retroarch", "core": "fceumm"}, {"runner": "retroarch", "core": "nestopia"}]
+    assert catalog.emulators(by_id["nes"], "x86_64") == [{"runner": "retroarch", "core": "fceumm"}]
     assert catalog.emulators(by_id["segacd"], "armv7") == [
-        {"runner": "retroarch", "core": "genesis_plus_gx_lume"},
-        {"runner": "retroarch", "core": "picodrive"}]
-    assert catalog.emulators(by_id["segacd"], "aarch64") == [
-        {"runner": "retroarch", "core": "genesis_plus_gx_lume"},
-        {"runner": "retroarch", "core": "picodrive"}]
+        {"runner": "retroarch", "core": "genesis_plus_gx_lume"}]
+    # only the arcade keeps its alternatives (the user, 2026-12-21)
+    assert catalog.emulators(by_id["neogeo"], "aarch64") == [
+        {"runner": "retroarch", "core": "fbalpha2012"},
+        {"runner": "retroarch", "core": "fbneo_pgo_lume"},
+        {"runner": "retroarch", "core": "fbneo"}]
+    assert {s["id"] for s in CAT["systems"] if s["alt_cores"]} == {
+        "arcade", "cps1", "cps2", "cps3", "neogeo"}
     for s in CAT["systems"]:
         for arch in ("x86_64", "aarch64", "armv7"):
             emus = catalog.emulators(s, arch)
@@ -423,10 +428,10 @@ def test_validator_romset_must_be_null_or_text():
 # "Multijogador por netplay"): system -> the cores with the `pads` mode
 ARCADE_BOARDS = ("arcade", "cps1", "cps2", "cps3", "neogeo")
 PADS = {
-    "nes": {"fceumm", "nestopia"},
+    "nes": {"fceumm"},
     "snes": {"snes9x2005_plus_lume"},
-    "mastersystem": {"genesis_plus_gx_lume", "picodrive"},
-    "megadrive": {"genesis_plus_gx_lume", "picodrive"},
+    "mastersystem": {"genesis_plus_gx_lume"},
+    "megadrive": {"genesis_plus_gx_lume"},
     "sg1000": {"genesis_plus_gx_lume"},
     "segacd": {"genesis_plus_gx_lume"},
     "sega32x": {"picodrive_lume"},
@@ -535,10 +540,10 @@ def test_validator_checks_the_link_modes():
         assert any(e.startswith("core c:") and why in e for e in errs), (modes, errs)
     bad = copy.deepcopy(CAT)
     bad["cores"]["fceumm"]["link"][0]["systems"] = ["snes"]
-    bad["cores"]["gpsp"]["extra"] = 1
+    bad["cores"]["fbalpha2012"]["extra"] = 1
     errs = catalog.validate(bad)
     assert any(e.startswith("core fceumm: link mode pads: systems") for e in errs)
-    assert any(e.startswith("core gpsp: fields") for e in errs)
+    assert any(e.startswith("core fbalpha2012: fields") for e in errs)
 
 
 # lume-link 8.1: GB and GBC link by gambatte's own network cable

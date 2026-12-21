@@ -1,8 +1,10 @@
 """game-experience-tuning 16.3: the Stella core (Atari 2600, P-132) is in the image and the catalog.
 
 Replaces the 16.1 test that kept it out. The user decided on 2026-11-23 that the Atari 2600
-enters the image now: both packages are in the common list (every console and the vm), the
-catalog has the system, and every target builds the aports.
+enters the image now; on 2026-12-21 (one core per system outside the arcade) the upstream
+build left the image and the catalog: only libretro-stella-lume is in the common list (every
+console and the vm), the catalog has the system, and every target still builds both aports
+(the upstream one is the model of the generator).
 """
 
 import re
@@ -15,18 +17,19 @@ from lume_tool.targets import get_target
 PACKAGES = ("libretro-stella", "libretro-stella-lume")
 
 
-def test_stella_packages_are_in_the_common_list():
+def test_only_the_stella_lume_package_is_in_the_common_list():
     text = (REPO_ROOT / "rootfs/packages.txt").read_text()
-    for pkg in PACKAGES:
-        assert re.search(rf"^{re.escape(pkg)}$", text, re.M), pkg
+    assert re.search(r"^libretro-stella-lume$", text, re.M)
+    assert not re.search(r"^libretro-stella$", text, re.M)
 
 
-def test_stella_is_in_the_catalog_with_both_packages():
+def test_stella_is_in_the_catalog_with_the_lume_build_only():
     cat = catalog.load()
     assert catalog.validate(cat) == []
-    assert {cat["cores"][c]["package"] for c in ("stella", "stella_lume")} == set(PACKAGES)
+    assert "stella" not in cat["cores"]
+    assert cat["cores"]["stella_lume"]["package"] == "libretro-stella-lume"
     system = next(s for s in cat["systems"] if s["id"] == "atari2600")
-    assert system["core"] == "stella_lume" and system["alt_cores"] == ["stella"]
+    assert system["core"] == "stella_lume" and system["alt_cores"] == []
 
 
 def test_stella_aports_exist_for_every_arch_and_every_target_builds_them():

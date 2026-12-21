@@ -484,12 +484,20 @@ mod tests {
     fn image_catalog_matches_python_rules() {
         let cat = image_catalog();
         let nes = cat.system("nes").unwrap();
-        assert_eq!(nes.emulators("x86_64"), vec![Emulator::libretro("fceumm"), Emulator::libretro("nestopia")]);
+        // one core per system outside the arcade (the user, 2026-12-21)
+        assert_eq!(nes.emulators("x86_64"), vec![Emulator::libretro("fceumm")]);
         let scd = cat.system("segacd").unwrap();
         // same core on both consoles (2026-11-19): genesis_plus_gx (its CPU-flag build since
-        // game-experience-tuning 11.5), picodrive as the alternative
-        assert_eq!(scd.emulators("armv7")[0], Emulator::libretro("genesis_plus_gx_lume"));
-        assert_eq!(scd.emulators("aarch64")[0], Emulator::libretro("genesis_plus_gx_lume"));
+        // game-experience-tuning 11.5), no alternative
+        assert_eq!(scd.emulators("armv7"), vec![Emulator::libretro("genesis_plus_gx_lume")]);
+        assert_eq!(scd.emulators("aarch64"), vec![Emulator::libretro("genesis_plus_gx_lume")]);
+        // the arcade keeps its alternatives: some boards open on one core only
+        assert!(cat.system("neogeo").unwrap().emulators("armv7").len() > 1);
+        for s in &cat.systems {
+            if !["arcade", "cps1", "cps2", "cps3", "neogeo"].contains(&s.id.as_str()) {
+                assert!(s.alt_cores.is_empty(), "{}", s.id);
+            }
+        }
         let love = cat.system("love").unwrap();
         assert_eq!(love.emulators("armv7"), vec![Emulator { runner: "love".into(), core: None }]);
         // every runner cited by the image exists
@@ -507,13 +515,11 @@ mod tests {
         // (system, core, same CPU architecture only, minimum input latency in frames)
         for (system, core, same_arch, min) in [
             ("nes", "fceumm", false, "1"),
-            ("nes", "nestopia", false, "1"),
             ("snes", "snes9x2005_plus_lume", false, "1"),
             ("mastersystem", "genesis_plus_gx_lume", true, "1"),
             ("megadrive", "genesis_plus_gx_lume", true, "1"),
             ("sg1000", "genesis_plus_gx_lume", true, "1"),
             ("segacd", "genesis_plus_gx_lume", true, "1"),
-            ("megadrive", "picodrive", false, "1"),
             ("sega32x", "picodrive_lume", true, "1"),
             ("pcengine", "mednafen_pce_fast", false, "1"),
             ("pcenginecd", "mednafen_pce_fast", false, "1"),
@@ -547,6 +553,9 @@ mod tests {
         assert_eq!(n64[0].offer(), crate::link::Mode { id: "pads".into(), max: 4 });
         assert!(n64[0].retroarch_cfg().is_empty());
         assert!(cat.link_modes("snes", "snes9x").is_empty());
+        // a core that left the image has no mode (a card file may still name it)
+        assert!(cat.link_modes("megadrive", "picodrive").is_empty());
+        assert!(cat.link_modes("nes", "nestopia").is_empty());
         assert!(cat.link_modes("arcade", "fbalpha2012").is_empty());
         assert!(cat.link_modes("arcade", "mame2003_plus").is_empty());
         assert!(cat.link_modes("doom", "prboom_lto_lume").is_empty());
