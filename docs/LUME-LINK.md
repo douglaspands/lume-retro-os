@@ -19,6 +19,15 @@ Chave `usb_ssh` em `ROMS/system/lume/settings.toml`. Quem obedece é o `usb-gadg
 - **Uma sessão que cai não mata tudo:** um programa que ela deixou rodando pode continuar no console, sem conexão com o PC.
 - No `events.log`: `usb OK usb option: turned off in the settings (no SSH, no file copy, no MTP)` e `usb OK usb option: turned on in the settings`.
 
+### `lume push` e `lume dev` com o SSH desligado (tarefa 4.3)
+
+Com `usb_ssh = false` a rede do cabo fica de pé e o `dropbear` não, então a porta 22 do console **recusa** a conexão (o TCP dele responde). Um console que não está ligado (sem cabo, desligado, ainda subindo) não responde nada: o `ssh` dá "timed out", "No route to host" ou "Network is unreachable". A recusa é o sinal barato de que o console está lá.
+
+- **Mensagem:** `SSH is off on the console: it answers on the USB cable but refuses port 22; turn SSH on in Settings > USB on the console (if it is on already, the console is still starting)`. O "ainda subindo" cobre os segundos do boot em que a rede já subiu e o `dropbear` ainda não. Sem a recusa, a mensagem de sempre: `ssh to the console failed: <erro do ssh> (is the console on, with the cable on its OTG port?)`.
+- **Como detecta:** o erro do próprio `ssh` (`Connection refused`, saída 255), sem sonda extra (`lume_tool.push.ssh_failure_message`, usada por `lume push`, `lume dev sh|keys|shot|check|play...` e `lume dev roms push`). Quando não há texto de erro, e em `lume dev wait` depois de esgotar o tempo, uma conexão TCP à porta 22 (`tcp_state`, 2 s): recusada = SSH desligado; sem resposta = não ligado.
+- **Fora do escopo:** um endereço com porta (`HOST:PORT`, o `vm` por `lume vm --ssh`) não tem a opção USB: uma recusa ali é a vm parada, nunca "SSH desligado".
+- Testes: `tests/unit/test_ssh_off.py` (sondas simuladas: recusa, tempo esgotado, sem rota, rede inalcançável, a vm). A prova com o aparelho de verdade é a 9.2.
+
 ## Quem inicia o `lume-link` (tarefa 3.1)
 
 O `usb-gadget` (serviço `lume-usb`) inicia e encerra o `lume-link`; nada roda no boot nem sem cabo. A chamada fica isolada em `link_start` e `link_stop` no `usb-gadget`: `/usr/bin/lume-link center --listen <endereço próprio>` ou `/usr/bin/lume-link member --center <endereço do centro>`, com `--model` da placa, em segundo plano, um por interface do cabo (pid em `/run/lume/usb/link.<if>.pid`, saída em `link.<if>.log`), encerrado por SIGTERM. Sem o programa instalado, nada acontece.

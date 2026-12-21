@@ -55,6 +55,7 @@ from __future__ import annotations
 import hashlib
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import time
@@ -208,6 +209,54 @@ class PushError(RuntimeError):
     pass
 
 
+# --- SSH off in the console's USB option (lume-link 4.1, 4.3) -------------------------------
+# With `usb_ssh = false` in settings.toml the cable network stays up but dropbear is off, so
+# the console's TCP stack answers port 22 with a refusal. A console that is not connected
+# (no cable, off, still booting) never answers: ssh says "timed out", "No route to host" or
+# "Network is unreachable". The refusal is therefore the cheap sign that the console is there.
+
+SSH_PORT = 22
+TCP_PROBE_TIMEOUT = 2.0          # seconds for one TCP connect to the console's port 22
+SSH_OFF_MESSAGE = ("SSH is off on the console: it answers on the USB cable but refuses "
+                   "port 22; turn SSH on in Settings > USB on the console (if it is on "
+                   "already, the console is still starting)")
+NOT_CONNECTED_HINT = "is the console on, with the cable on its OTG port?"
+
+
+def tcp_state(host: str, port: int = SSH_PORT, timeout: float = TCP_PROBE_TIMEOUT,
+              connect=socket.create_connection) -> str:
+    """"open" (something listens), "refused" (the console answers and nothing listens: SSH
+    is off) or "silent" (no answer in `timeout`: not connected)."""
+    try:
+        with connect((host, port), timeout=timeout):
+            return "open"
+    except ConnectionRefusedError:
+        return "refused"
+    except OSError:                  # timeout, no route, network unreachable
+        return "silent"
+
+
+def ssh_is_off(host: str, err: str = "", probe=tcp_state) -> bool:
+    """True when the console is there but its SSH is off: ssh's own error says the connection
+    was refused, else (no error text) one TCP connect to port 22 is refused. A host with a
+    port (`lume vm --ssh`: the forwarded vm) has no USB option and is never "off"."""
+    addr, port = split_host(host)
+    if port is not None:
+        return False
+    if err.strip():
+        return "connection refused" in err.lower()
+    return probe(addr) == "refused"
+
+
+def ssh_failure_message(host: str, err: str, probe=None) -> str:
+    """The text for a failed ssh (exit 255): SSH off in the USB option, or the console not
+    connected. `probe` (a TCP check) is used only when ssh gave no error text."""
+    if err.strip() or probe is not None:
+        if ssh_is_off(host, err, probe or tcp_state):
+            return SSH_OFF_MESSAGE
+    return f"ssh to the console failed: {err or 'no answer'} ({NOT_CONNECTED_HINT})"
+
+
 def split_host(addr: str) -> tuple[str, int | None]:
     """"host" or "host:port" (`lume vm --ssh`: 127.0.0.1:2222) -> (host, port or None).
 
@@ -265,8 +314,7 @@ class Remote:
         if r.returncode != 0:
             err = (r.stderr or b"").decode(errors="replace").strip()
             if r.returncode == 255:
-                raise PushError(f"ssh to the console failed: {err or 'no answer'} (is the "
-                                "console on, with the cable on its OTG port?)")
+                raise PushError(ssh_failure_message(self.host, err))
             raise PushError(f"on the console, `{cmd}` failed ({r.returncode}): {err}")
         return r.stdout.decode(errors="replace")
 

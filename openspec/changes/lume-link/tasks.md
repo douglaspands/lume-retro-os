@@ -137,7 +137,7 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 
 - [x] 4.1 (2026-12-20, provada só no PC: suíte do `usb-gadget` no busybox e `lume-core`; com o dropbear e o busybox da imagem x86 num container, duas sessões abertas caíram e um login novo foi recusado. Com um USB de verdade, MTP e UDC, é a 9.2) Chave `usb_ssh` no `settings.toml` (ligada sem a chave) e o `usb-gadget` obedecendo na hora: desligada, sem SSH, sem cópia e sem MTP, com a rede do cabo de pé (D13). Verificação: suíte de shell com a chave ausente, ligada, desligada, e trocada com sessão aberta e com o cabo ligado.
 - [ ] 4.2 Item USB nas Configurações, com o estado, o endereço do console no cabo e o aviso do que muda ao desligar. Verificação: testes do `lume-ui` (régua do protótipo aprovado na 5.1, valor guardado, três idiomas).
-- [ ] 4.3 `lume push` e `lume dev` com mensagem clara quando o cabo responde e o SSH está desligado na opção. Verificação: teste de unidade que separa "opção desligada" de "console não ligado".
+- [x] 4.3 (2026-12-21, código e testes no PC; a prova com o aparelho é a 9.2) `lume push` e `lume dev` com mensagem clara quando o cabo responde e o SSH está desligado na opção: a recusa da porta 22 (erro `Connection refused` do `ssh`, ou uma conexão TCP recusada quando não há texto de erro e em `lume dev wait`) vira `SSH is off on the console ... turn SSH on in Settings > USB`; tempo esgotado, sem rota e rede inalcançável seguem como "console não ligado". Vale também para `lume dev roms push`; endereço com porta (a vm) nunca é "SSH desligado". Verificação: teste de unidade que separa "opção desligada" de "console não ligado" (`tests/unit/test_ssh_off.py`, sondas simuladas). Doc: `docs/LUME-LINK.md`.
 
 ## 5. Telas
 
