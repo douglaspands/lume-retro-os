@@ -5,9 +5,12 @@ Both consoles stay on the PC's cables. For every system whose core has a link mo
 go to the launcher home first (any open game closed), each opens its game, plays the recorded
 buttons that reach the game's link menu (when the config gives them), and the match holds for the
 time of the system. Checks: both games run, connected on both, data both ways through the proxy,
-no desync or refused sync in the netplay or core link logs, a speed of at least `min_speed` of
-the nominal fps on both during the hold, the performance mode of a match (`match on`, task 5.7)
-on both, and with `cut` the proxy cuts by itself and both games go on alone. Every console
+no desync or refused sync in the netplay or core link logs of this match, the performance mode
+of a match (the suite sends `match on` to both power services once both games run, as lume-run
+does for a match of the launcher, task 5.7, and `match off` at the end) seen in effect on both,
+a match speed of at least `min_speed` of the nominal fps during the hold under it (the lower of
+both consoles' figures: link_match.match_speed says why), and with `cut` the proxy cuts the
+connections when the hold ends, both games go on alone, at their own speed. Every console
 setting and save is put back after each match (link_match does it whatever happens).
 
     uv run python tests/device/link_suite.py run --config <suite.toml> [--only gba] [--only n64]
@@ -23,6 +26,7 @@ repository; the recordings go next to it. Its format:
     min_speed = 0.98         # share of the nominal fps both consoles keep
     cut = true               # the proxy cuts the match at the end; both games go on alone
     replay_delay = 3         # seconds between the game opening and its recorded buttons
+    open_timeout = 60        # seconds the launcher gets to start each game (slow boards, CDs)
     skip = []                # check kinds not counted: run connect data desync speed match_on cut
 
     [systems.gba]            # any of the keys above, for this system only; and use_core
@@ -51,10 +55,11 @@ from pathlib import Path
 CONSOLES = ("r36s", "ga36")
 ARCHES = ("armv7", "aarch64")
 KINDS = ("run", "connect", "data", "desync", "speed", "match_on", "cut")
-TOP_KEYS = {"center", "hold", "min_speed", "cut", "replay_delay", "skip", "systems"}
+TOP_KEYS = {"center", "hold", "min_speed", "cut", "replay_delay", "open_timeout", "skip", "systems"}
 SYSTEM_KEYS = (TOP_KEYS - {"center", "systems"}) | {"use_core"} | set(CONSOLES)
 CONSOLE_KEYS = {"game", "replay"}
-DEFAULTS = {"hold": 60.0, "min_speed": 0.98, "cut": True, "replay_delay": 3.0, "skip": []}
+DEFAULTS = {"hold": 60.0, "min_speed": 0.98, "cut": True, "replay_delay": 3.0, "open_timeout": 60.0,
+            "skip": []}
 REPORT_DIR = Path("cache/tmp/link-suite")
 
 
@@ -73,6 +78,7 @@ class SystemPlan:
     replay_delay: float = 3.0
     skip: tuple[str, ...] = ()
     use_core: str | None = None
+    open_timeout: float = 60.0
 
 
 @dataclass
@@ -100,6 +106,8 @@ def _settings(where: str, table: dict, base: dict) -> dict:
         out["min_speed"] = _number(where, "min_speed", table["min_speed"], 0, 1)
     if "replay_delay" in table:
         out["replay_delay"] = _number(where, "replay_delay", table["replay_delay"], 0)
+    if "open_timeout" in table:
+        out["open_timeout"] = _number(where, "open_timeout", table["open_timeout"], 1)
     if "cut" in table:
         if not isinstance(table["cut"], bool):
             raise ConfigError(f"{where}: cut must be true or false")
@@ -155,7 +163,7 @@ def parse_config(text: str, base: Path) -> Suite:
         if use_core is not None and not isinstance(use_core, str):
             raise ConfigError(f"{where}: use_core must be a core id")
         plans[sid] = SystemPlan(sid, games, replay, s["hold"], s["min_speed"], s["cut"],
-                                s["replay_delay"], tuple(s["skip"]), use_core)
+                                s["replay_delay"], tuple(s["skip"]), use_core, s["open_timeout"])
     return Suite(center, plans, base)
 
 
@@ -225,15 +233,21 @@ class Row:
     rtt: dict[str, str]            # role -> round trip
     ok: bool
     note: str = ""
+    speed: str = "-"               # the match: the lower of both ("59.1/59.73"), judged by `speed`
 
 
-def _fps(samples) -> str:
-    import link_match
-
-    fps, nominal = link_match.mean_speed(samples)
+def _speed(fps: float | None, nominal: float | None) -> str:
     if fps is None:
         return "-"
     return f"{fps:.1f}/{nominal:.2f}" if nominal else f"{fps:.1f}/?"
+
+
+def _fps(samples) -> str:
+    """One console's mean fps; `+` when above the nominal (the frames netplay shows again)."""
+    import link_match
+
+    fps, nominal = link_match.mean_speed(samples)
+    return _speed(fps, nominal) + ("+" if link_match.repeats_counted(fps, nominal) else "")
 
 
 def row_of(system: str, outcome, skip: tuple[str, ...]) -> Row:
@@ -251,7 +265,8 @@ def row_of(system: str, outcome, skip: tuple[str, ...]) -> Row:
     by_role = {role: name for name, role in outcome.roles.items()}
     fps = {r: _fps(outcome.speeds.get(by_role.get(r, ""), [])) for r in ("center", "member")}
     rtt = {r: round_trip(outcome.link_lines.get(by_role.get(r, ""), [])) for r in ("center", "member")}
-    return Row(system, kinds, fps, rtt, ok, "" if other else "a game did not close")
+    return Row(system, kinds, fps, rtt, ok, "" if other else "a game did not close",
+               _speed(*outcome.speed))
 
 
 def failed_row(system: str, why: str) -> Row:
@@ -267,11 +282,11 @@ def missing_row(system: str) -> Row:
 def render(rows: list[Row], center: str) -> str:
     """The summary table (no game names)."""
     member = next(c for c in CONSOLES if c != center)
-    head = (["system", *KINDS, "result", f"fps {center}", f"fps {member}",
+    head = (["system", *KINDS, "result", "fps match", f"fps {center}", f"fps {member}",
              f"rtt {center}", f"rtt {member}", "note"])
     body = [[r.system, *(r.kinds[k] for k in KINDS),
              ("pass" if r.ok else "FAIL") if not r.note.startswith("not in") else "not run",
-             r.fps["center"], r.fps["member"], r.rtt["center"], r.rtt["member"], r.note]
+             r.speed, r.fps["center"], r.fps["member"], r.rtt["center"], r.rtt["member"], r.note]
             for r in rows]
     widths = [max(len(str(x)) for x in col) for col in zip(head, *body)]
     lines = ["  ".join(str(x).ljust(w) for x, w in zip(line, widths)).rstrip() for line in [head, *body]]
@@ -279,6 +294,8 @@ def render(rows: list[Row], center: str) -> str:
     ran = [r for r in rows if not r.note.startswith("not in")]
     lines.append(f"{sum(r.ok for r in ran)} of {len(ran)} systems passed"
                  + (f", {len(rows) - len(ran)} not in the config" if len(rows) > len(ran) else ""))
+    lines.append("fps match: the lower of both consoles, the one judged; + a console's figure above "
+                 "the nominal (it counts the frames netplay shows again)")
     return "\n".join(lines) + "\n"
 
 
@@ -294,7 +311,7 @@ def match_args(suite: Suite, plan: SystemPlan, use_core: str | None) -> argparse
         system=plan.system, hold=plan.hold, cut=plan.cut, keep_open=False, shots=None,
         record=None, core=None, use_core=plan.use_core or use_core, home=True,
         replay=dict(plan.replay), replay_delay=plan.replay_delay, min_speed=plan.min_speed,
-        match_on=True, cut_by_proxy=True)
+        match_on=True, cut_by_proxy=True, open_timeout=plan.open_timeout)
 
 
 def cmd_run(args) -> int:
@@ -364,8 +381,8 @@ def cmd_record(args) -> int:
     try:
         c.prepare("")
         prepared = True
-        if not c.open():
-            raise SystemExit(f"{c.name}: the game did not open")
+        if not c.open(plan.open_timeout):
+            raise SystemExit(f"{c.name}: the game did not open ({c.last_error})")
         time.sleep(plan.replay_delay)
         if not c.record():
             raise SystemExit(f"{c.name}: the recorder did not start")

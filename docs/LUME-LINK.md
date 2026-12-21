@@ -274,6 +274,7 @@ hold = 60                # segundos de partida, depois dos botões gravados
 min_speed = 0.98         # fração dos fps nominais que os dois mantêm
 cut = true               # o proxy corta a partida no fim; os dois jogos seguem sozinhos
 replay_delay = 3         # segundos entre o jogo abrir e os botões gravados
+open_timeout = 60        # segundos que o launcher tem para abrir cada jogo (tabuleiros, CDs)
 skip = []                # tipos de conferência que não contam (ver abaixo)
 
 [systems.<sistema>]      # as mesmas chaves, só para este sistema; e use_core
@@ -284,7 +285,7 @@ replay = "<sistema>-r36s.evrec"   # opcional, relativo à pasta da configuraçã
 game = "<texto do nome do arquivo>"
 ```
 
-O jogo é achado pela posição na grade do launcher, como no `link_match.py` (o texto tem de achar um jogo só). Um sistema cujo core padrão não liga (os tabuleiros de arcade) usa sozinho o core do sistema que tem o modo (`fbneo`); `use_core` troca.
+O jogo é achado pela posição na grade do launcher, como no `link_match.py` (o texto tem de achar um jogo só), e aberto pelo `open_game` do `lume dev run`, que espera a linha de início do `lume-run` **daquele sistema** por `open_timeout` segundos (o padrão do `lume dev` é 60, que basta: o `lume-run` escreve a linha ao iniciar o RetroArch, antes de o jogo carregar). Quando o passo falha, a mensagem dele vai para a conferência. Um sistema cujo core padrão não liga (os tabuleiros de arcade) usa sozinho o core do sistema que tem o modo (`fbneo`); `use_core` troca.
 
 **Comandos:**
 
@@ -295,7 +296,7 @@ uv run python tests/device/link_suite.py record --config <suite.toml> --system <
 ```
 
 - `list`: os sistemas com modo de ligação e se a configuração tem cada um.
-- `run`: uma partida por sistema (ou só os de `--only`, repetível). Sistema que falta na configuração aparece como "not run" e não conta como falha. No fim, a tabela: sistema, cada conferência (`pass`, `FAIL`, `skip`, `-` quando não se aplica), o resultado, os fps médios de cada console durante a partida (medido/nominal) e o tempo de ida e volta tirado do log do core quando ele existe (`round trip` do `gpsp`, `answer avg` do `gambatte`). A tabela não tem nome de jogo e vai também para `cache/tmp/link-suite/report-<hora>.txt` (fora do git). Sai com 1 se algum sistema falhar, 2 com a configuração errada.
+- `run`: uma partida por sistema (ou só os de `--only`, repetível). Sistema que falta na configuração aparece como "not run" e não conta como falha. No fim, a tabela: sistema, cada conferência (`pass`, `FAIL`, `skip`, `-` quando não se aplica), o resultado, a velocidade da partida (`fps match`, a menor dos dois consoles, a que é julgada), os fps médios de cada console durante a partida (medido/nominal, com `+` quando passa do nominal) e o tempo de ida e volta tirado do log do core quando ele existe (`round trip` do `gpsp`, `answer avg` do `gambatte`). A tabela não tem nome de jogo e vai também para `cache/tmp/link-suite/report-<hora>.txt` (fora do git). Sai com 1 se algum sistema falhar, 2 com a configuração errada.
 - `record`: com uma pessoa no console, abre o jogo do sistema só nele, espera `replay_delay` s como na partida, grava os botões até a sala de ligação do jogo (`lume dev record`; Enter no PC termina) e guarda `<sistema>-<console>.evrec` ao lado da configuração. Serve para os jogos de GBA e de GB/GBC, que só usam o cabo na sala de ligação, e para o N64. Saves e configurações do console voltam no fim.
 
 **Conferências (tipos da tabela):**
@@ -305,14 +306,20 @@ uv run python tests/device/link_suite.py record --config <suite.toml> --system <
 | `run` | os dois na tela inicial, os dois jogos abrem, os botões gravados tocam |
 | `connect` | o centro escuta, conectado nos dois, ainda conectado depois de `hold`; cabo do core ligado (GB/GBC) e o *lockstep* rodando (N64) |
 | `data` | dados nos dois sentidos pelo proxy (no GB/GBC só com botões gravados) |
-| `desync` | nada de core sem netplay, dessincronia ou sincronia recusada no log do netplay ou do core |
-| `speed` | média dos fps durante a partida (uma amostra das métricas a cada 10 s) de pelo menos `min_speed` do nominal, nos dois |
-| `match_on` | o modo desempenho da partida (`match on`, 5.7) no `events.log` ou no `power.state` dos dois durante a partida |
-| `cut` | o proxy corta sozinho (`--cut-after`, calculado com os botões, o `hold` e uma folga de 30 s), os dois veem o corte e cada jogo segue sozinho |
+| `desync` | nada de core sem netplay, dessincronia ou sincronia recusada no log do netplay ou do core, **só nas linhas desta partida** (a partir da marca tirada antes de abrir o jogo; até 2026-12-21 a leitura pegava o fim do log e cobrava do Master System e do Mega Drive a dessincronia da partida de SNES de antes) |
+| `match_on` | o modo desempenho da partida em vigor nos dois: `match on` no `power.state`, em jogo, e o último evento `profile:` do jogo com o modo ligado (`performance match on`, ou o `on` da própria pessoa para o jogo, o sistema ou tudo, que a partida mantém) |
+| `speed` | a velocidade da partida durante o `hold`, já no modo desempenho (uma amostra das métricas a cada 5 s): a menor média dos dois consoles, de pelo menos `min_speed` do nominal |
+| `cut` | quando o `hold` acaba, o proxy corta as conexões (sinal `SIGUSR1`), os dois veem o corte, cada jogo segue sozinho e, 10 s depois, roda na própria velocidade (no máximo 110% do nominal) |
 
-Com o corte feito pelo próprio proxy, a linha de cada conexão (`cut on purpose`) traz os bytes, e os dados são conferidos também com `cut`; o `--cut` do `link_match.py` encerra o proxy e não confere os dados.
+**Modo desempenho da partida (5.7).** Toda partida roda no modo desempenho nos dois consoles. A suíte abre a partida por fora do launcher (os argumentos do netplay numa cópia em RAM do script do frontend), então o `lume-run` não sabe que é uma partida e não manda nada. A suíte faz o que o `lume-run` faz: assim que os dois jogos rodam e estão conectados, manda `match on` para o FIFO do serviço de energia (`/run/lume/power`, a mesma linha de `lume_core::power`, aberto em leitura e escrita como o `pw_send` do `lume-power`, para nunca esperar) e confere que entrou em vigor antes de começar a medir. No fim, aconteça o que acontecer, manda `match off` (o fim do jogo também limpa a partida no serviço).
 
-**Limite conhecido do `match_on`:** a suíte abre a partida como o `link_match.py`, com os argumentos do netplay numa cópia em RAM do script do frontend, e não pela linha `link=` que o launcher passa ao `lume-run`. O `lume-run` só manda `match on` numa partida que ele conhece (convite, partida automática ou entrada no jogo aberto), então essa conferência pode falhar enquanto a suíte não abrir a partida pelo caminho do launcher. `skip = ["match_on"]` tira o tipo da conta sem esconder a linha da tabela.
+**A velocidade de cada console e a da partida.** O fps das métricas é o contador de quadros de vídeo do RetroArch (patch `0004`) a cada 5 s. Ele conta também a imagem que o RetroArch mostra de novo enquanto o netplay espera o outro console (`video_driver_cached_frame` quando o pré-quadro do netplay para), e enquanto o netplay alcança o outro (`catch_up`) o limitador de quadros fica desligado, então essas repetições não seguem a tela. Por isso o membro do netplay (o GA36 na rodada de 2026-12-21) leu 70 a 90 fps em jogos de 60. Os quadros do jogo nos dois andam juntos (a poucos quadros um do outro): o console que não acompanha lê a própria velocidade, o outro lê mais. A velocidade da partida é a **menor** das duas médias; a de cada console fica na tabela só como informação, com `+` quando passa do nominal. Nos cores que ligam por conta própria (cabo do GB, netpacket do GBA, *lockstep* do N64) cada console tem de manter a velocidade de qualquer jeito, e a menor também é a que conta.
+
+**O corte no fim do `hold`.** Até 2026-12-21 o proxy cortava cada conexão um tempo fixo depois de ela abrir (`--cut-after`, com uma folga de 30 s). Uma abertura de jogo lenta, ou um passo de abrir que esperou o tempo todo, levava esse tempo para dentro do `hold`, e a partida caía no meio ("still connected after 31 s"). Agora a suíte manda `SIGUSR1` ao proxy quando o `hold` termina, e o proxy corta na hora todas as conexões abertas, com a linha `cut on purpose` e os bytes de cada uma; os dados são conferidos também com `cut`. Para o sinal chegar ao proxy, a suíte o roda no próprio Python (`python -m lume_link_proxy.cli`), não por `uv run`. O `--cut` do `link_match.py` sozinho continua encerrando o proxy e não confere os dados.
+
+**Depois do corte, o jogo sozinho em velocidade livre.** Na rodada de 2026-12-21, o GA36 (membro) seguiu sozinho a centenas de quadros por segundo depois do corte (até ~1.040 fps num jogo de 60): o netplay do RetroArch 1.22.2 liga o modo sem bloqueio para alcançar o outro (`catch_up`) e só o desliga num pós-quadro de netplay, que não acontece mais depois que a conexão cai. A conferência `cut` agora pega isso; a correção é um patch do RetroArch (desligar o `catch_up` ao desconectar).
+
+**A abertura que pulava de sistema (2026-12-21).** O `open_game` do `lume dev` contava só três peças fixas no Dock (Favoritos, Recentes, Ajustes). Com uma foto em `ROMS/screenshots`, o launcher mostra também a peça Fotos (launcher-adjustments 21.2), e todo sistema alcançado andando para a esquerda a partir dos Favoritos ficava uma peça adiante: a suíte pediu arcade e abriu o CPS-1, pediu CPS-1 e abriu o CPS-2, e assim até o PlayStation, que abriu o N64. O passo de abrir esperava a linha do sistema pedido até os 60 s e falhava, e esses 60 s levavam o corte do proxy para dentro do `hold`. A falha de netplay "Falha em inicializar a Netplay" daquela rodada era o jogo que estava na mesma posição na grade do CPS-2, com o *romset* incompleto para o FinalBurn Neo, não o jogo da configuração. O `lume dev` agora conta a peça Fotos quando a pasta tem uma imagem que o launcher lista.
 
 ```
  R36S (.1) --cabo-- (.2) PC (.2) --cabo-- (.1) GA36
@@ -335,6 +342,7 @@ Com o corte feito pelo próprio proxy, a linha de cada conexão (`cut on purpose
 | `--delay MS` | atraso a mais em cada sentido |
 | `--loss P` | porcentagem dos dados que espera mais 200 ms, como depois de um pacote perdido |
 | `--cut-after S` | corta cada conexão depois de S segundos |
+| sinal `SIGUSR1` | corta na hora todas as conexões abertas, como o `--cut-after` (a suíte usa no fim do `hold`) |
 
 Cada conexão aparece na tela, com a duração, os bytes nos dois sentidos e como terminou.
 

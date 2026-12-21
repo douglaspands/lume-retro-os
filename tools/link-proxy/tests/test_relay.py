@@ -134,6 +134,51 @@ def test_a_cut_ends_the_connection_and_a_new_one_works():
     assert any("cut on purpose" in line for line in log)
 
 
+def test_cut_all_cuts_every_open_connection_now_and_tells_the_bytes():
+    async def echo(reader, writer):
+        try:
+            while data := await reader.read(65536):
+                writer.write(data.upper())
+                await writer.drain()
+        except OSError:
+            pass
+        writer.close()
+
+    async def run():
+        port, log = _free_port(), []
+        server = await asyncio.start_server(echo, CENTRE, port)
+        relay = Relay([Route(PC, port, CENTRE)], Faults(), log.append, seed=1)
+        await relay.start()
+        try:
+            links = [await asyncio.open_connection(PC, port) for _ in range(2)]
+            for r, w in links:
+                w.write(b"ab")
+                assert await r.readexactly(2) == b"AB"
+            assert relay.cut_all() == 2
+            for r, w in links:
+                with pytest.raises(ConnectionResetError):
+                    await asyncio.wait_for(r.readexactly(1), 5)
+                w.close()
+            for _ in range(200):
+                if sum("cut on purpose" in line for line in log) == 2:
+                    break
+                await asyncio.sleep(0.01)
+            assert relay.cut_all() == 0       # nothing open any more
+            # a new connection is relayed as before
+            r, w = await asyncio.open_connection(PC, port)
+            w.write(b"c")
+            assert await r.readexactly(1) == b"C"
+            w.close()
+            return log
+        finally:
+            await relay.close()
+            server.close()
+
+    log = asyncio.run(run())
+    cuts = [line for line in log if "cut on purpose" in line]
+    assert len(cuts) == 2 and all("2 bytes to the centre, 2 back" in line for line in cuts)
+
+
 def test_a_member_that_resets_is_lost_with_the_bytes_counted():
     # a console whose game closes ends its socket at once: the relay reports the connection as
     # lost, with the bytes of both ways so far, and does not fail on the socket already gone

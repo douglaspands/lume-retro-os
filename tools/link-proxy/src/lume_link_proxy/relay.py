@@ -92,6 +92,15 @@ class Relay:
         self.rng = random.Random(seed)
         self.servers: list[asyncio.Server] = []
         self.count = 0
+        # one event per open connection: set, it cuts that connection (cut_all)
+        self.cuts: set[asyncio.Event] = set()
+
+    def cut_all(self) -> int:
+        """Cut every open connection now, like --cut-after does at its time (a reset, the bytes
+        told): a test cuts when its hold ends, whenever the connections opened. The number cut."""
+        for cut in self.cuts:
+            cut.set()
+        return len(self.cuts)
 
     async def start(self) -> None:
         for r in self.routes:
@@ -125,18 +134,33 @@ class Relay:
         self.log(f"{name}: open")
         sent, received = [0], [0]
         end = "closed"
+
+        async def pumps() -> None:
+            async with asyncio.TaskGroup() as group:
+                group.create_task(_pump(reader, up_writer, self.faults, self.rng, sent))
+                group.create_task(_pump(up_reader, writer, self.faults, self.rng, received))
+        cut = asyncio.Event()
+        self.cuts.add(cut)
+        relay = asyncio.ensure_future(pumps())
+        cutting = asyncio.ensure_future(cut.wait())
         try:
-            async with asyncio.timeout(self.faults.cut_after or None):
-                async with asyncio.TaskGroup() as group:
-                    group.create_task(_pump(reader, up_writer, self.faults, self.rng, sent))
-                    group.create_task(_pump(up_reader, writer, self.faults, self.rng, received))
-        except TimeoutError:
-            end = "cut on purpose"
-        except ExceptionGroup as group_error:
-            if group_error.split(OSError)[1] is not None:
-                raise
-            end = "lost"
+            done, _ = await asyncio.wait({relay, cutting}, timeout=self.faults.cut_after or None,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if relay in done:
+                try:
+                    relay.result()
+                except ExceptionGroup as group_error:
+                    if group_error.split(OSError)[1] is not None:
+                        raise
+                    end = "lost"
+            else:                     # the time of --cut-after, or cut_all
+                end = "cut on purpose"
         finally:
+            self.cuts.discard(cut)
+            cutting.cancel()
+            if not relay.done():
+                relay.cancel()
+                await asyncio.gather(relay, return_exceptions=True)
             for w in (writer, up_writer):
                 if end == "closed":
                     w.close()
