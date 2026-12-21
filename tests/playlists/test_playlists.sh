@@ -70,12 +70,15 @@ check "psp: no RetroArch playlist (no core)" '[ ! -e "$O/PlayStation Portable.lp
 check "doom: the catalog core, the LTO build of prboom (doom-core 4.8)" '[ "$(first "$O/Doom.lpl")" = "$(want "$CAT" doom x86_64)" ] && [ "$(first "$O/Doom.lpl")" = /usr/lib/libretro/prboom_lto_lume_libretro.so ]'
 check "doom: the two WADs, the demo lump skipped" '[ "$(jq ".items | length" "$O/Doom.lpl")" = 2 ]'
 
-### armv7: core_by_arch wins (a catalog copy with segacd on picodrive for armv7)
+### armv7: core_by_arch wins. The shipped catalog has one core per system (segacd is on
+### genesis_plus_gx_lume everywhere), so a catalog copy puts segacd on another core of the
+### catalog (picodrive_lume) for armv7 only, to prove the mechanism.
 CAT7=$W/systems-arch.json
-jq '(.systems[] | select(.id == "segacd") | .core_by_arch) = {"armv7": "picodrive"}' "$CAT" > "$CAT7"
+jq '(.systems[] | select(.id == "segacd") | .core_by_arch) = {"armv7": "picodrive_lume"}' "$CAT" > "$CAT7"
 O7=$W/out-arm
 $GEN -c "$CAT7" -r "$R" -o "$O7" -a armv7l >/dev/null
-check "segacd armv7: core_by_arch picodrive" '[ "$(first "$O7/Sega CD.lpl")" = /usr/lib/libretro/picodrive_libretro.so ]'
+check "segacd armv7: core_by_arch picodrive_lume" '[ "$(first "$O7/Sega CD.lpl")" = /usr/lib/libretro/picodrive_lume_libretro.so ]'
+check "segacd armv7: not the catalog core" '[ "$(first "$O7/Sega CD.lpl")" != "$(want "$CAT" segacd armv7)" ]'
 O8=$W/out-x86-arch
 $GEN -c "$CAT7" -r "$R" -o "$O8" -a x86_64 >/dev/null
 check "segacd x86_64 with the same catalog: core, not the armv7 one" '[ "$(first "$O8/Sega CD.lpl")" = "$(want "$CAT" segacd x86_64)" ]'
