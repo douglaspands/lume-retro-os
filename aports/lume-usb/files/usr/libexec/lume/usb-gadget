@@ -337,7 +337,10 @@ link_start() {  # role own-address peer-address|"" interface
 	# the contract of lume-link 3.2 (docs/LUME-LINK.md): the centre listens on its own link
 	# address, the member looks for the centre at the other end
 	if [ "$1" = center ]; then
-		"$LUME_LINK" center --listen "$2" --model "${model:-unknown}" > "$USB_RUN/link.$4.log" 2>&1 &
+		# the centre listens as long as the cable interface lives (lume-link 5.7: it gave up after
+		# 60 s with the other console still enumerated, whose member had not started yet); it is
+		# stopped by host_remove when the interface goes
+		"$LUME_LINK" center --listen "$2" --search-ms 0 --model "${model:-unknown}" > "$USB_RUN/link.$4.log" 2>&1 &
 	else
 		"$LUME_LINK" member --center "$3" --model "${model:-unknown}" > "$USB_RUN/link.$4.log" 2>&1 &
 	fi
@@ -685,12 +688,13 @@ ch_tick() {
 # Neither console sees the other on a C-C cable (no VBUS sensing on the R36S, no CC controller),
 # and the GA36 cannot give VBUS; once it sees VBUS it is a device by itself, as with a PC (its
 # network comes up and its lume-link looks for the centre). So the R36S probes: only while a
-# game that links by itself is open (lume-run's flag LINK_AUTO holds the game's pid, written
-# from the catalog: a core with a netpacket mode, the GBA today) and the port is free (UDC "not
-# attached": never VBUS with a PC on the cable, nor with an OTG adapter), console-host goes on
+# game that links by itself waits for a link (lume-run's flag LINK_AUTO holds the game's pid: a
+# core with a netpacket mode, the GBA today, and since 5.7 only while the core says the game is
+# in its link menu, or a match it found goes on) and the port is free (UDC "not attached":
+# never VBUS with a PC on the cable, nor with an OTG adapter), console-host goes on
 # for PROBE_WAIT seconds every PROBE_EVERY seconds and stays on only when a Lume console shows
 # up. A USB device that answers gets the whole CONSOLE_HOST_WAIT to show its network; when it is
-# not a Lume console, no more probes until the game closes. The probe stops when the game closes
+# not a Lume console, no more probes until the flag goes. The probe stops when the flag goes
 # (a link it found goes off too) or a PC comes. One line per change of state, never per probe.
 # Two R36S on one cable (5.6): the period has a random part (probe_next), VBUS is read again
 # right before the host role, and VBUS from the other R36S stops the probing (port_free).
@@ -783,7 +787,7 @@ probe_watch() {
 	# console-host asked by hand is not the probe's
 	[ -n "$CH" ] && [ "$CH_PROBE" = 0 ] && return 0
 	if ! read -r pid 2>/dev/null <"$LINK_AUTO" || [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-		why="the game closed"
+		why="no game waits for a link"
 	elif [ -z "$CH" ]; then
 		port_free
 		case $? in
@@ -851,7 +855,7 @@ net_up() {  # interface
 	write_udhcpd_conf "$1"
 	"$UDHCPD" -f "$USB_RUN/udhcpd.conf" > /dev/null 2>&1 &
 	echo $! > "$USB_RUN/udhcpd.pid"
-	NET_UP=1
+	NET_UP=1 NET_CC=""
 	event usb OK "network: up on $1 (console $CONSOLE_ADDR, PC $PC_ADDR)"
 	[ "$USB_SSH" = 1 ] && ssh_start
 	# a member looking for the centre at the .2 (a PC does not answer: lume-link gives up)
@@ -950,6 +954,38 @@ vbus_watch() {
 	return 0
 }
 
+# A new host on the cable while the UDC state looks the same (lume-link 5.7). The GA36 came off
+# the PC with its UDC still "configured" (its VBUS reading flickers, so VBUS 0 there is a
+# glitch); when the R36S then powered the cable, the gadget was disconnected and enumerated
+# again in less than one round, the loop saw "configured" on both sides of it, and the network
+# (the lease) and the lume-link member of the PC session stayed: the member had given up long
+# before, so nothing looked for the centre. The NCM function turns its carrier off at every
+# disconnect and on again when a host selects it, and the kernel counts those changes
+# (carrier_changes): a count that moved, with the carrier on again, is a new enumeration, and
+# the network starts again from scratch (address, lease, SSH, lume-link member). A VBUS glitch
+# with no disconnect moves nothing, so the glitch rule stays. NET_CC: the count when the
+# carrier was last seen on, empty right after net_up (the first look only records it). One read
+# per round while the network is up; none without the file.
+NET_CC=""
+net_cc_watch() {
+	local cc="" c=""
+	read -r cc 2>/dev/null <"$NET_CLASS/$USB_IF/carrier_changes" || return 0
+	[ "$cc" = "$NET_CC" ] && return 0
+	read -r c 2>/dev/null <"$NET_CLASS/$USB_IF/carrier"
+	[ "$c" = 1 ] || return 0
+	if [ -z "$NET_CC" ]; then
+		NET_CC=$cc
+		return 0
+	fi
+	say "a new host enumerated the gadget on $USB_IF (carrier changes $NET_CC -> $cc): network started again"
+	event usb OK "network: a new host on $USB_IF, started again"
+	net_down "$USB_IF"
+	$IP link set "$USB_IF" up 2>/dev/null
+	net_up "$USB_IF"
+	NET_CC=$cc
+	return 0
+}
+
 # The network follows the UDC state, not VBUS: up while the UDC is "configured", down when
 # it leaves that state. Every return to "configured" after leaving it brings the network up
 # again from scratch (address, udhcpd, dropbear), since the PC may have re-enumerated while
@@ -965,6 +1001,8 @@ net_watch() {
 			if [ "$NET_UP" = 0 ]; then
 				$IP link set "$n" up 2>/dev/null
 				net_up "$n"
+			else
+				net_cc_watch
 			fi
 			vbus_watch
 		else
@@ -1311,7 +1349,8 @@ usb_guard() {
 # One look at the port. USB_FAST counts the rounds left at POLL: some after the UDC state
 # changed, and while the network waits for its interface; otherwise the next look is POLL_IDLE.
 # Short path: the same UDC state as the last round and nothing waiting (the network up while
-# configured) only reads VBUS (logged) and the ID pin, and the time of the settings file.
+# configured) only reads the carrier count (a new host, net_cc_watch), VBUS (logged) and the
+# ID pin, and the time of the settings file.
 USB_ST_PREV="" USB_FAST=3
 usb_tick() {
 	usb_ssh_watch
@@ -1323,6 +1362,7 @@ usb_tick() {
 		if [ "$USB_ST" != configured ]; then
 			return 0
 		elif [ "$NET_UP" = 1 ]; then
+			net_cc_watch
 			vbus_watch
 			return 0
 		fi

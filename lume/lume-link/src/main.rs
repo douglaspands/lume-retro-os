@@ -28,7 +28,7 @@ use node::{Config, Node, Role, Timing};
 const USAGE: &str = "usage: lume-link center --listen <ip> [--listen <ip>]... [options]
        lume-link member --center <ip> [options]
 options: --port <n> (55430)  --model <id>  --name <text>  --build <id>  --group <name> (game)
-         --search-ms <n> (member 30000, center 60000)  --retry-ms <n> (1000)
+         --search-ms <n> (member 30000, center 60000; 0: no limit)  --retry-ms <n> (1000)
          --answer-ms <n> (60000)  --start-ms <n> (30000)  --ping-ms <n> (1000)  --drop-ms <n> (4000)
 environment: LUME_RUN (/run/lume), LUME_CATALOG, LUME_ARCH";
 
