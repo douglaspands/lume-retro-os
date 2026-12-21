@@ -459,7 +459,9 @@ def test_two_pad_systems_have_the_input_mode_on_their_cores():
                     assert modes == [], (s["id"], e["core"])
     # the core of the Master System also runs the Game Gear, which has no second pad
     assert catalog.link_modes(CAT, "gamegear", "genesis_plus_gx_lume") == []
-    assert catalog.link_modes(CAT, "gba", "gpsp_lume") == []
+    # GBA: the link cable of the gpsp patch, over RetroArch's netpacket (lume-link 10.3, 5.5)
+    [gba] = catalog.link_modes(CAT, "gba", "gpsp_lume")
+    assert (gba["id"], gba["max"], gba["how"], gba["same"]) == ("cable", 4, "netpacket", ["core_version"])
     # Doom: one player per console in the core, its multiplayer is Doom's own network game
     assert catalog.link_modes(CAT, "doom", "prboom_lto_lume") == []
 

@@ -535,10 +535,10 @@ mod tests {
             assert!(cfg.contains("netplay_input_latency_frames_range = \"2\"\n"), "{cfg}");
             assert!(cfg.contains(&format!("netplay_input_latency_frames_min = \"{min}\"\n")), "{cfg}");
         }
-        // same core, a system without a second pad; GBA is still the netpacket of gpsp (7.3);
-        // a core only the card names; the arcade default refused by RetroArch's netplay
+        // same core, a system without a second pad; a core only the card names; the arcade
+        // default refused by RetroArch's netplay. GBA links by the gpsp cable (netpacket)
         assert!(cat.link_modes("gamegear", "genesis_plus_gx_lume").is_empty());
-        assert!(cat.link_modes("gba", "gpsp_lume").is_empty());
+        assert_eq!(cat.link_modes("gba", "gpsp_lume").len(), 1);
         assert!(cat.link_modes("snes", "snes9x").is_empty());
         assert!(cat.link_modes("arcade", "fbalpha2012").is_empty());
         assert!(cat.link_modes("arcade", "mame2003_plus").is_empty());

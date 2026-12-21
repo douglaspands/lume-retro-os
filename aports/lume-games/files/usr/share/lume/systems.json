@@ -365,7 +365,8 @@
          "gambatte_gb_link_network_server_ip_7": "{server_ip_digit_7}", "gambatte_gb_link_network_server_ip_8": "{server_ip_digit_8}", "gambatte_gb_link_network_server_ip_9": "{server_ip_digit_9}",
          "gambatte_gb_link_network_server_ip_10": "{server_ip_digit_10}", "gambatte_gb_link_network_server_ip_11": "{server_ip_digit_11}", "gambatte_gb_link_network_server_ip_12": "{server_ip_digit_12}"}}}]},
     "gpsp": {"package": "libretro-gpsp", "file": "gpsp_libretro.so"},
-    "gpsp_lume": {"package": "libretro-gpsp-lume", "file": "gpsp_lume_libretro.so"},
+    "gpsp_lume": {"package": "libretro-gpsp-lume", "file": "gpsp_lume_libretro.so", "link": [
+      {"id": "cable", "max": 4, "how": "netpacket", "same": ["core_version"], "systems": ["gba"]}]},
     "fbneo": {"package": "libretro-fbneo", "file": "fbneo_libretro.so", "link": [
       {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["arcade", "cps1", "cps2", "cps3", "neogeo"],
        "retroarch": {"netplay_input_latency_frames_min": "2", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
