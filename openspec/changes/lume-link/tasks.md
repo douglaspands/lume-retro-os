@@ -44,6 +44,7 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 9.3 | 9.1, 8.2 | GA36, R36S, USUARIO | PR | — | 5 |
 | 9.4 | 9.1 | GA36, R36S, USUARIO | PR | — | 5 |
 | 9.5 | 9.1, 1.3, 1.4 | USUARIO | PR | — | 6 |
+| 9.6 | 5.5, 5.8, 8.3, 10.6 | — | AG | opus | 4 |
 | 10.1 | 1.5 | R36S, GA36 | PR | — | 6 |
 | 10.2 | 10.1 | USUARIO | PR | — | 6 |
 | 10.3 | 10.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S | PR | — | 6 |
@@ -190,6 +191,7 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 - [ ] 9.3 GBA e GB/GBC entre o R36S e o GA36, com o usuário: uma troca e uma batalha em cada, com saves de teste, e 10 minutos de partida. Verificação: a troca está nos dois saves depois de reabrir cada jogo sozinho, e a velocidade fica em pelo menos 98% nos dois.
 - [ ] 9.4 Queda e regras da partida: cabo tirado no meio de uma troca, um lado encerrando, menu do Lume aberto por 30 s, Wi-Fi ligado ao mesmo tempo. Verificação: avisos em até 5 s, a cópia do save restaurada, e nenhuma porta aceita conexão pelo Wi-Fi.
 - [ ] 9.5 Pares iguais: R36S com R36S e GA36 com GA36. Verificação: uma partida em cada par com dois aparelhos; sem eles, o usuário decide se aceita a prova por papel (9.3 e 1.3) e a decisão fica registrada aqui.
+- [x] 9.6 Testes de ponta a ponta no PC, sem aparelho, em todo merge (aprovado pelo usuário em 2026-12-21, `opus`): dois consoles simulados no loopback, cada um com o `lume-link` real (com a linha de comando lida do `usb-gadget`), o `lume-run` real, e launcher, RetroArch (script e porta de comandos), `lume-menu` e serviço de energia falsos, numa raiz temporária própria (`lume/lume-link/tests/e2e.rs`). Cenários: convite de dois controles pelos pedidos do launcher (5.2, D8), partida automática do GBA no jogo aberto (5.5, 5.7, 5.8) e a reabertura quando o RetroArch recusa, cabo do GB (8.3), um cartucho só com e sem BIOS (10.6), modo desempenho em toda partida, queda (um `lume-link` morto e um calado) e versão diferente do protocolo. Código feito em 2026-12-21; achou um defeito: o estado de um `lume-link` morto continuava valendo (corrigido em `LinkState::read`). Verificação: `cargo test --manifest-path lume/Cargo.toml -p lume-link --test e2e` passa em ~15 s, também com a suíte inteira do workspace rodando junto.
 
 ## 10. Estudo do cabo link geral do GBA
 

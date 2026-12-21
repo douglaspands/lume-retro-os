@@ -159,7 +159,11 @@ Escrito pelo `lume-link` e lido pelo launcher e pelo `lume-run`. É um objeto JS
 - `reason`: por que o último convite ou partida acabou.
 - `other`: `v` e, se ele se apresentou, `console`.
 
-Um arquivo de outra versão, cortado ou sem o que a fase garante é lido como se não existisse. O `title` do jogo fica neste arquivo, que está em RAM; nenhum log o copia.
+Um arquivo de outra versão, cortado ou sem o que a fase garante é lido como se não existisse. Também o de um `lume-link` que morreu sem apagá-lo (o `pid` não roda mais, ou é um zumbi): a partida dele acabou, e o `lume-run` mostra o aviso de queda e sai do modo desempenho (achado pelos testes de ponta a ponta, 9.6). O `title` do jogo fica neste arquivo, que está em RAM; nenhum log o copia.
+
+### Testes de ponta a ponta no PC (9.6)
+
+`cargo test --manifest-path lume/Cargo.toml -p lume-link --test e2e` (também roda no `cargo test --manifest-path lume/Cargo.toml` de todo merge; ~15 s). Dois consoles simulados no loopback, cada um numa raiz temporária própria (`LUME_RUN`, `XDG_RUNTIME_DIR`, `LUME_STORAGE`): o `lume-link` real, iniciado com a mesma linha de comando do `usb-gadget` (lida do script: se um lado mudar sem o outro, o teste falha), o `lume-run` real (compilado do mesmo workspace), e falsos o launcher (escreve os pedidos da 5.2 e os arquivos de lançamento), o RetroArch (o script de frontend grava os argumentos; a porta de comandos responde `NETPLAY_CONNECT`, grava o estado no `SAVE_STATE` e encerra no `QUIT`), o `lume-menu` (os avisos) e o serviço de energia (a FIFO, `match on/off`). O núcleo falso escreve o `link-want`; o `link-cable` é lido nos dois lados. Os testes conferem só o que se observa: os argumentos do RetroArch, os comandos na porta, os arquivos de estado, as linhas da FIFO e os avisos.
 
 ## Contrato do `lume-link`
 
