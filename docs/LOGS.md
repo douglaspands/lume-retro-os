@@ -57,6 +57,12 @@ No `frontend/boot-<n>.log`, cada início do `lume-ui` grava o driver de vídeo e
 do SDL, por exemplo `lume-ui: video KMSDRM, renderer opengles2, 640x480`. Um renderer
 `software` indica que a GPU não foi usada.
 
+O cabo link do GBA (core `gpsp_lume`, change `lume-link`) também escreve nele, em linhas
+`[gpSP] link: ...`: início e fim da sessão, jogador que entrou ou saiu, entrada e saída do
+modo multijogador e, enquanto o cabo está em uso, uma linha por segundo com as transferências,
+as esperas, a ida e volta pela rede (no pai) e as escritas tardias (no filho). O formato e o
+que cada número quer dizer estão em [`docs/LUME-LINK.md`](LUME-LINK.md), seção "Cabo link do GBA".
+
 **Sem a partição de jogos** (por exemplo, quando a partição 2 não é exFAT), os logs
 ficam só na RAM, e o log de boot vai para `BOOT/logs/boot-<n>.log` (os 10 mais recentes),
 porque é justamente o caso que precisa de diagnóstico. O log do frontend que falhou vai
