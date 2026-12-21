@@ -1,0 +1,857 @@
+//! Playing with another console (openspec lume-link 5.2, D3, D7, D8): the "Play with another
+//! console" line of the game menu, the invitation sent and received, the errors, and the copies
+//! of the save inside "Save states", as approved on the prototype of 5.1
+//! (`docs/lume-launcher/prototipo/src/link.js`, `?tela=link-*`).
+//!
+//! The launcher only reads the state file of `lume-link` (`/run/lume/link/state`, frozen in
+//! `lume_core::link`) and writes requests to its FIFO; it never talks to the other console. The
+//! state comes as [`super::Ev::Link`] from a thread that sleeps on inotify (main.rs): with no
+//! cable the launcher does nothing more than before, and nothing here ticks (the waiting dots
+//! stand still, as the prototype's "lite" look).
+//!
+//! An invitation followed here ([`LinkFlow`]) ends with the game opened in the match: the save
+//! copied (D7, `lume_core::savecopy`), `ready` said, then the launch file with the `link=` line of
+//! `lume_core::linkmatch` and the exit 64. The console that hosts opens its game in the
+//! `starting` phase (its server is not up yet: `MatchInput::to_serve`), and lume-run says
+//! `serving` once the game runs; the others open theirs when the match starts
+//! (`MatchInput::from_state`). An automatic match of the direct cable (5.5, `play.auto`) never
+//! shows anything here.
+
+use super::{App, Cover, Overlay, SheetRow, SheetValue, TOAST};
+use crate::canvas::{Align, Canvas, Color, Rect};
+use crate::input::Action;
+use crate::library::GameRef;
+use crate::system::SystemAdapter;
+use lume_core::link::{LinkState, Offer, Phase, Reason, Request};
+use lume_core::linkmatch::{MatchInput, MATCH_PORT};
+use lume_core::savecopy::{Backup, CopyError, SaveSet};
+
+/// What the link sheet shows (the steps of the prototype's `STEP`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkStep {
+    /// the invitation went out: Cancel
+    Waiting,
+    /// an invitation came: Accept over Decline, the focus on Decline
+    Invite,
+    /// which game of this console plays: the games that link, then Decline
+    Pick,
+    /// accepted: the save is copied, the games open
+    Copying,
+    Refused,
+    Busy,
+    NoMode,
+    /// the card has no room for the copy of the save
+    NoSpace,
+    /// the copy of the save failed for another reason
+    CopyFail,
+    /// the consoles speak different versions of the protocol
+    Old,
+    /// the port is host and gives no 5 V
+    Power,
+}
+
+impl LinkStep {
+    /// The errors: the title in the warning color.
+    fn warn(self) -> bool {
+        matches!(self, LinkStep::Refused | LinkStep::Busy | LinkStep::NoMode | LinkStep::NoSpace | LinkStep::CopyFail | LinkStep::Old | LinkStep::Power)
+    }
+
+    /// The steps of an invitation going on (the others are notices).
+    fn live(self) -> bool {
+        matches!(self, LinkStep::Waiting | LinkStep::Invite | LinkStep::Pick | LinkStep::Copying)
+    }
+
+    fn texts(self) -> (&'static str, &'static str) {
+        match self {
+            LinkStep::Waiting => ("link_wait_t", "link_wait_x"),
+            LinkStep::Invite => ("link_inv_t", "link_inv_x"),
+            LinkStep::Pick => ("link_pick_t", "link_pick_x"),
+            LinkStep::Copying => ("link_copy_t", "link_copy_x"),
+            LinkStep::Refused => ("link_ref_t", "link_ref_x"),
+            LinkStep::Busy => ("link_busy_t", "link_busy_x"),
+            LinkStep::NoMode => ("link_no_t", "link_no_x"),
+            LinkStep::NoSpace => ("link_full_t", "link_full_x"),
+            LinkStep::CopyFail => ("link_copy_fail_t", "link_copy_fail_x"),
+            LinkStep::Old => ("link_old_t", "link_old_x"),
+            LinkStep::Power => ("link_pow_t", "link_pow_x"),
+        }
+    }
+}
+
+/// What A does on a line of the sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Act {
+    Cancel,
+    Accept,
+    Refuse,
+    Pick(usize),
+    Again,
+    Close,
+}
+
+/// The sheet on the screen: its step, the focused line, and what its texts name.
+#[derive(Debug, Clone)]
+pub struct LinkSheet {
+    pub step: LinkStep,
+    pub focus: usize,
+    /// `{c}`: the other console, as the screens name it (its model)
+    pub other: String,
+    /// `{g}`: the game of the invitation
+    pub title: String,
+    /// the game of this console (system id, gamelist path): "Invite again"
+    game: Option<(String, String)>,
+    /// the games of the Pick step
+    picks: Vec<GameRef>,
+}
+
+/// The invitation this console follows, from the request to the launch.
+#[derive(Debug, Clone)]
+pub struct LinkFlow {
+    /// None until the state file shows the invitation this console sent
+    invite: Option<u32>,
+    /// this console invited
+    mine: bool,
+    /// the game of this console (system id, gamelist path)
+    game: Option<(String, String)>,
+    /// the offer of an invitation received
+    offer: Option<Offer>,
+    other: String,
+    title: String,
+    /// the save copied and `ready` said
+    prepared: bool,
+    launched: bool,
+}
+
+/// The red of the warnings, mixed with the text color as the prototype's
+/// `color-mix(in srgb, #f0503f 70%, var(--fg))`: readable on the dark and the light themes.
+pub fn warn_color(fg: Color) -> Color {
+    let mix = |a: u8, b: u8| ((a as f32 * 0.7 + b as f32 * 0.3).round()) as u8;
+    Color::rgb(mix(0xf0, fg.r), mix(0x50, fg.g), mix(0x3f, fg.b))
+}
+
+/// A piece of a sheet's text: bold (a name) or not, and kept on one line (a date).
+struct Seg {
+    text: String,
+    bold: bool,
+    nowrap: bool,
+}
+
+/// `template` with `{c}`, `{g}` and `{d}` filled: the names bold, the date unbroken.
+fn segments(template: &str, other: &str, game: &str, date: &str, names_bold: bool) -> Vec<Seg> {
+    let mut out = Vec::new();
+    let mut rest = template;
+    while let Some(i) = rest.find('{') {
+        let (key, val) = match rest.get(i..i + 3) {
+            Some("{c}") => ("{c}", other),
+            Some("{g}") => ("{g}", game),
+            Some("{d}") => ("{d}", date),
+            _ => {
+                out.push(Seg { text: rest[..=i].to_string(), bold: false, nowrap: false });
+                rest = &rest[i + 1..];
+                continue;
+            }
+        };
+        if i > 0 {
+            out.push(Seg { text: rest[..i].to_string(), bold: false, nowrap: false });
+        }
+        out.push(Seg { text: val.to_string(), bold: names_bold && key != "{d}", nowrap: key == "{d}" });
+        rest = &rest[i + 3..];
+    }
+    if !rest.is_empty() {
+        out.push(Seg { text: rest.to_string(), bold: false, nowrap: false });
+    }
+    out
+}
+
+/// One run of a laid out line: its text, bold or not, and its left edge from the line's start.
+type Run = (String, bool, i32);
+
+/// The segments broken into lines no wider than `max_w` at their spaces (a word wider keeps its
+/// own line), each line as runs of one style.
+fn layout(c: &mut dyn Canvas, segs: &[Seg], px: f32, max_w: i32) -> Vec<Vec<Run>> {
+    // words: pieces glued together (a name followed by its "?" or ".")
+    let mut words: Vec<Vec<(String, bool)>> = Vec::new();
+    let mut space = true;
+    for s in segs {
+        let parts: Vec<&str> = if s.nowrap { vec![s.text.as_str()] } else { s.text.split(' ').collect() };
+        for (i, p) in parts.iter().enumerate() {
+            if i > 0 {
+                space = true;
+            }
+            if p.is_empty() {
+                continue;
+            }
+            match words.last_mut() {
+                Some(w) if !space => w.push((p.to_string(), s.bold)),
+                _ => words.push(vec![(p.to_string(), s.bold)]),
+            }
+            space = false;
+        }
+    }
+    let width = |c: &mut dyn Canvas, t: &str, bold: bool| if bold { c.text_width_bold(t, px) } else { c.text_width(t, px) };
+    let gap = c.text_width(" ", px);
+    // (text, bold, left edge, place in its word)
+    let mut lines: Vec<Vec<(String, bool, i32, usize)>> = vec![Vec::new()];
+    let mut x = 0;
+    for w in words {
+        let ww: i32 = w.iter().map(|(t, b)| width(c, t, *b)).sum();
+        let line = lines.last_mut().unwrap();
+        if !line.is_empty() && x + gap + ww > max_w {
+            lines.push(Vec::new());
+            x = 0;
+        }
+        let line = lines.last_mut().unwrap();
+        if !line.is_empty() {
+            x += gap;
+        }
+        for (k, (t, b)) in w.into_iter().enumerate() {
+            let tw = width(c, &t, b);
+            line.push((t, b, x, k));
+            x += tw;
+        }
+    }
+    // the runs: words of one style next to each other become one text
+    lines
+        .into_iter()
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let mut runs: Vec<Run> = Vec::new();
+            for (t, b, x, k) in l {
+                match runs.last_mut() {
+                    Some(r) if r.1 == b => {
+                        if k == 0 {
+                            r.0.push(' ');
+                        }
+                        r.0.push_str(&t);
+                    }
+                    _ => {
+                        // a run starting after a space begins at its word's left edge
+                        runs.push((t, b, x));
+                    }
+                }
+            }
+            runs
+        })
+        .collect()
+}
+
+impl<S: SystemAdapter> App<S> {
+    /// The step of the link sheet on the screen (None: none).
+    pub fn link_step(&self) -> Option<LinkStep> {
+        self.link_sheet.as_ref().map(|s| s.step)
+    }
+
+    /// The other console of the session, as the screens name it: its model, as lume-run's
+    /// notices ("Linked to the GA36").
+    fn link_other_of(st: &LinkState, n: Option<u8>) -> String {
+        let m = match n {
+            Some(n) => st.member(n),
+            None => st.others().next(),
+        };
+        m.map(|m| m.console.model.to_uppercase())
+            .or_else(|| st.other.as_ref().and_then(|o| o.console.as_ref()).map(|c| c.model.to_uppercase()))
+            .unwrap_or_default()
+    }
+
+    /// The core a game runs on, when it is a libretro core (only RetroArch plays a match).
+    fn link_core(&self, g: GameRef) -> Option<String> {
+        let eff = self.effective(g.sys, Some(g));
+        let libretro = self.runner_of(&eff.emulator).is_some_and(|r| r.kind == lume_core::runner::Kind::Libretro);
+        eff.emulator.core.filter(|_| libretro)
+    }
+
+    /// The game has a link mode in the catalog for its core.
+    fn game_links(&self, g: GameRef) -> bool {
+        self.link_core(g).is_some_and(|core| !self.catalog.link_modes(&self.lib.systems[g.sys].id, &core).is_empty())
+    }
+
+    /// "Play with another console" in the game menu: a game that links, and another console on
+    /// the cable (a session; or one of another version, or a port without power, whose sheets
+    /// say so).
+    pub(super) fn link_row(&self, g: GameRef) -> bool {
+        let Some(st) = &self.link else { return false };
+        let other = match st.phase {
+            Phase::Session => st.others().next().is_some(),
+            Phase::Version | Phase::NoPower => true,
+            _ => false,
+        };
+        other && self.game_links(g)
+    }
+
+    /// The value of the line: the other console.
+    pub(super) fn link_row_value(&self) -> String {
+        self.link.as_ref().map(|s| Self::link_other_of(s, None)).unwrap_or_default()
+    }
+
+    fn link_send(&self, r: &Request) -> bool {
+        match lume_core::link::send_to(&self.link_cmd, r) {
+            Ok(()) => true,
+            Err(e) => {
+                lume_core::log::line("lume-ui", &format!("link: request not delivered to lume-link: {e}"));
+                false
+            }
+        }
+    }
+
+    /// The offer of a game of this console.
+    fn link_offer(&self, g: GameRef) -> Option<Offer> {
+        let core = self.link_core(g)?;
+        let id = &self.lib.systems[g.sys].id;
+        let rom = self.dirs.rom(id, self.lib.path(g));
+        lume_core::linkmatch::offer_of(&self.catalog, id, &core, &rom, &self.info_dir, self.lib.name(g), |_| true)
+    }
+
+    fn game_key(&self, g: GameRef) -> (String, String) {
+        (self.lib.systems[g.sys].id.clone(), self.lib.path(g).to_string())
+    }
+
+    fn sheet(&mut self, step: LinkStep, other: String, title: String, game: Option<(String, String)>) {
+        let focus = match step {
+            LinkStep::Invite | LinkStep::Refused => 1,
+            _ => 0,
+        };
+        self.link_sheet = Some(LinkSheet { step, focus, other, title, game, picks: Vec::new() });
+    }
+
+    /// A on "Play with another console": the invitation, or the sheet that says why not.
+    pub(super) fn link_invite(&mut self, g: GameRef) {
+        let Some(st) = self.link.clone() else { return };
+        let title = self.lib.name(g).to_string();
+        let game = Some(self.game_key(g));
+        match st.phase {
+            Phase::Version => {
+                // the console to update: the other one, or this one
+                let older = st.other.as_ref().is_some_and(|o| o.is_older());
+                let this = lume_core::powerstate::PowerState::read(&self.power_state).map(|p| p.console.to_uppercase());
+                let who = if older { Self::link_other_of(&st, None) } else { this.unwrap_or_else(|| Self::link_other_of(&st, None)) };
+                self.sheet(LinkStep::Old, who, title, game);
+            }
+            Phase::NoPower => self.sheet(LinkStep::Power, String::new(), title, game),
+            Phase::Session => {
+                let other = Self::link_other_of(&st, None);
+                let Some(offer) = self.link_offer(g) else {
+                    lume_core::log::line("lume-ui", "link: no offer for this game (no link mode, or out of the format)");
+                    return self.sheet(LinkStep::NoMode, other, title, game);
+                };
+                if !self.link_send(&Request::Invite { offer, port: None }) {
+                    // lume-link did not take it: as an invitation nobody answered
+                    return self.sheet(LinkStep::Refused, other, title, game);
+                }
+                lume_core::log::line("lume-ui", "link: invitation sent");
+                self.link_flow = Some(LinkFlow { invite: None, mine: true, game: game.clone(), offer: None, other: other.clone(), title: title.clone(), prepared: false, launched: false });
+                self.sheet(LinkStep::Waiting, other, title, game);
+            }
+            _ => {}
+        }
+    }
+
+    /// A new state of `lume-link` (None: it does not run). True when the screen changes.
+    pub(super) fn link_update(&mut self, st: Option<LinkState>) -> bool {
+        let before = (self.link.clone(), self.link_step());
+        self.link = st;
+        if self.exit.is_none() {
+            self.link_follow();
+        }
+        // the game menu line comes or goes with the session
+        before != (self.link.clone(), self.link_step()) || self.link_sheet.is_some()
+    }
+
+    fn link_follow(&mut self) {
+        let Some(st) = self.link.clone() else { return self.link_gone() };
+        if !matches!(st.phase, Phase::Session | Phase::Invite | Phase::Starting | Phase::Match | Phase::Lost) {
+            return self.link_gone();
+        }
+        // an automatic match of the direct cable (5.5): lume-run's, never a screen
+        if st.play.as_ref().is_some_and(|p| p.auto) {
+            return;
+        }
+        match (st.phase, st.play.clone()) {
+            (Phase::Invite, Some(p)) if p.from == st.me => {
+                if let Some(f) = self.link_flow.as_mut().filter(|f| f.mine && f.invite.is_none()) {
+                    f.invite = Some(p.invite);
+                }
+            }
+            (Phase::Invite, Some(p)) => {
+                // an invitation of another console, shown once, over whatever is open
+                if self.link_answered == Some(p.invite) || self.link_flow.is_some() {
+                    return;
+                }
+                self.link_answered = Some(p.invite);
+                let other = Self::link_other_of(&st, Some(p.from));
+                lume_core::log::line("lume-ui", &format!("link: invitation {} from member {}", p.invite, p.from));
+                self.link_flow = Some(LinkFlow { invite: Some(p.invite), mine: false, game: None, offer: Some(p.offer.clone()), other: other.clone(), title: p.offer.title.clone(), prepared: false, launched: false });
+                self.sheet(LinkStep::Invite, other, p.offer.title.clone(), None);
+                self.system = None;
+                self.hold_hint = None;
+                // a dimmed screen lights up for it
+                self.wake();
+            }
+            (Phase::Starting | Phase::Match, Some(p)) => {
+                let ours = |f: &LinkFlow| f.invite == Some(p.invite) || (f.mine && f.invite.is_none() && p.from == st.me);
+                if !self.link_flow.as_ref().is_some_and(ours) {
+                    return;
+                }
+                if let Some(f) = self.link_flow.as_mut() {
+                    f.invite = Some(p.invite);
+                }
+                if !self.link_flow.as_ref().is_some_and(|f| f.prepared) && !self.link_prepare(p.invite) {
+                    return;
+                }
+                self.link_open(&st);
+            }
+            (Phase::Session, None) => {
+                // an invitation (or a match) ended; one this console sent and never saw shown
+                // ends at the first state after it that says why
+                let waiting_unseen = self.link_flow.as_ref().is_some_and(|f| f.mine && f.invite.is_none());
+                if waiting_unseen && st.reason.is_none() {
+                    return;
+                }
+                if let Some(f) = self.link_flow.take() {
+                    self.link_ended(f, st.reason);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The session is gone (the cable, or `lume-link`): an invitation on the screen goes, with
+    /// the notice of the other console gone.
+    fn link_gone(&mut self) {
+        let Some(f) = self.link_flow.take() else { return };
+        if f.launched {
+            return;
+        }
+        if self.link_sheet.as_ref().is_some_and(|s| s.step.live()) {
+            self.link_sheet = None;
+        }
+        self.toast = Some((self.tr("link_lost").replace("{c}", &f.other), std::time::Instant::now() + TOAST));
+        lume_core::log::line("lume-ui", "link: the other console went away during the invitation");
+    }
+
+    /// How an invitation this console followed ended, on its sheet.
+    fn link_ended(&mut self, f: LinkFlow, reason: Option<Reason>) {
+        if !self.link_sheet.as_ref().is_some_and(|s| s.step.live()) {
+            return;
+        }
+        lume_core::log::line("lume-ui", &format!("link: invitation {} ended: {reason:?}", f.invite.unwrap_or(0)));
+        if reason == Some(Reason::LinkLost) {
+            self.link_sheet = None;
+            self.toast = Some((self.tr("link_lost").replace("{c}", &f.other), std::time::Instant::now() + TOAST));
+            return;
+        }
+        let step = match (f.mine, reason) {
+            (_, Some(Reason::NoMode | Reason::CoreVersion)) => Some(LinkStep::NoMode),
+            (true, Some(Reason::Busy | Reason::Full)) => Some(LinkStep::Busy),
+            (true, Some(Reason::Cancelled)) => None,
+            (true, _) => Some(LinkStep::Refused),
+            // who invited gave up, or nobody started: the sheet goes
+            (false, _) => None,
+        };
+        // the invited console names its own game: the other has none that links with it
+        let title = if f.mine { f.title } else { f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p)).map(|g| self.lib.name(g).to_string()).unwrap_or(f.title) };
+        match step {
+            Some(step) => self.sheet(step, f.other, title, f.game.filter(|_| f.mine)),
+            None => self.link_sheet = None,
+        }
+    }
+
+    /// The save of this console's game copied (D7), then `ready`. A copy that fails ends the
+    /// start for everyone and says why.
+    fn link_prepare(&mut self, invite: u32) -> bool {
+        let Some(f) = self.link_flow.clone() else { return false };
+        let g = f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p));
+        let Some(g) = g else {
+            lume_core::log::line("lume-ui", &format!("link: invitation {invite}: the game is not in the lists any more"));
+            self.link_send(&Request::End { invite, reason: Reason::StartFailed });
+            self.link_flow = None;
+            self.link_sheet = None;
+            return false;
+        };
+        let rom = self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g));
+        let saves = SaveSet::of_rom(&self.dirs.storage.join("saves"), &rom);
+        match saves.backup(&lume_core::savecopy::stamp_now()) {
+            Ok(b) => {
+                lume_core::log::line("lume-ui", &format!("link: invitation {invite}: save copied ({})", if matches!(b, Backup::NoSave) { "no save yet" } else { "copy made" }));
+                self.link_send(&Request::Ready { invite });
+                if let Some(f) = self.link_flow.as_mut() {
+                    f.prepared = true;
+                }
+                if let Some(s) = self.link_sheet.as_mut().filter(|s| s.step.live()) {
+                    s.step = LinkStep::Copying;
+                    s.focus = 0;
+                }
+                true
+            }
+            Err(e) => {
+                lume_core::log::line("lume-ui", &format!("link: invitation {invite}: the save was not copied ({e}): no match"));
+                self.link_send(&Request::End { invite, reason: Reason::SaveCopy });
+                self.link_flow = None;
+                let step = if e == CopyError::NoSpace { LinkStep::NoSpace } else { LinkStep::CopyFail };
+                self.sheet(step, f.other, f.title, None);
+                false
+            }
+        }
+    }
+
+    /// The game of this console opens in the match: as its server before the start, or when
+    /// the match starts.
+    fn link_open(&mut self, st: &LinkState) {
+        let Some(f) = self.link_flow.clone().filter(|f| f.prepared && !f.launched) else { return };
+        let Some(g) = f.game.as_ref().and_then(|(s, p)| self.lib.find(s, p)) else { return };
+        let Some(core) = self.link_core(g) else { return };
+        let (id, path) = self.game_key(g);
+        let m = MatchInput::to_serve(st, &id, &core, &path, MATCH_PORT).or_else(|| MatchInput::from_state(st, &id, &core, &path));
+        let Some(m) = m else { return };
+        lume_core::log::line("lume-ui", &format!("link: invitation {}: the game opens as the {} of a {} match", f.invite.unwrap_or(0), m.role.as_str(), m.mode));
+        if let Some(f) = self.link_flow.as_mut() {
+            f.launched = true;
+        }
+        if !self.launch_linked(g, m.launch_value()) {
+            if let Some(invite) = f.invite {
+                self.link_send(&Request::End { invite, reason: Reason::StartFailed });
+            }
+            self.link_flow = None;
+            self.sheet(LinkStep::Refused, f.other, f.title, f.game.filter(|_| f.mine));
+        }
+    }
+
+    /// The candidates of an invitation received: the games of this console on the core of the
+    /// offer whose systems share one of its modes; a game of the same name first.
+    fn link_picks(&self, offer: &Offer) -> Vec<GameRef> {
+        let mut out = Vec::new();
+        for sys in 0..self.lib.systems.len() {
+            let s = self.system_of(sys);
+            let modes = self.catalog.link_modes(&s.id, &offer.core);
+            if !modes.iter().any(|m| offer.modes.iter().any(|o| o.id == m.id)) {
+                continue;
+            }
+            let console = self.options.system(&s.id);
+            let games = self.options.games(&s.id);
+            for g in self.lib.games_of(sys) {
+                let layer = games.get(self.lib.path(g)).cloned().unwrap_or_default();
+                let eff = lume_core::options::Options::resolve_layers(s, &self.arch, &console, &layer);
+                let libretro = self.runner_of(&eff.emulator).is_some_and(|r| r.kind == lume_core::runner::Kind::Libretro);
+                if libretro && eff.emulator.core.as_deref() == Some(offer.core.as_str()) {
+                    out.push(g);
+                }
+            }
+        }
+        out.sort_by_key(|g| self.lib.name(*g) != offer.title);
+        out
+    }
+
+    /// The lines of the sheet and what A does on each.
+    fn link_lines(&self, s: &LinkSheet) -> Vec<(String, Act)> {
+        match s.step {
+            LinkStep::Waiting | LinkStep::Copying => vec![(self.tr("cancel"), Act::Cancel)],
+            LinkStep::Invite => vec![(self.tr("link_accept"), Act::Accept), (self.tr("link_refuse"), Act::Refuse)],
+            LinkStep::Pick => {
+                let mut v: Vec<(String, Act)> = s.picks.iter().enumerate().map(|(i, g)| (self.lib.name(*g).to_string(), Act::Pick(i))).collect();
+                v.push((self.tr("link_refuse"), Act::Refuse));
+                v
+            }
+            LinkStep::Refused => vec![(self.tr("link_again"), Act::Again), (self.tr("hint_back"), Act::Close)],
+            _ => vec![(self.tr("hint_back"), Act::Close)],
+        }
+    }
+
+    /// A button with the link sheet open: ▲▼ move (wrapping), A does the line's action, B is the
+    /// negative (Cancel, Decline) or closes a notice.
+    pub(super) fn link_input(&mut self, a: Action) {
+        let Some(mut s) = self.link_sheet.take() else { return };
+        let lines = self.link_lines(&s);
+        let n = lines.len().max(1);
+        let act = match a {
+            Action::Up => {
+                s.focus = (s.focus + n - 1) % n;
+                None
+            }
+            Action::Down => {
+                s.focus = (s.focus + 1) % n;
+                None
+            }
+            Action::B => Some(match s.step {
+                LinkStep::Waiting | LinkStep::Copying => Act::Cancel,
+                LinkStep::Invite | LinkStep::Pick => Act::Refuse,
+                _ => Act::Close,
+            }),
+            Action::A => lines.get(s.focus).map(|l| l.1),
+            _ => None,
+        };
+        let Some(act) = act else {
+            self.link_sheet = Some(s);
+            return;
+        };
+        match act {
+            Act::Close => {}
+            Act::Cancel => self.link_cancel(),
+            Act::Refuse => {
+                if let Some(invite) = self.link_flow.take().and_then(|f| f.invite) {
+                    self.link_send(&Request::Refuse { invite });
+                    lume_core::log::line("lume-ui", &format!("link: invitation {invite} refused here"));
+                }
+            }
+            Act::Accept => {
+                let offer = self.link_flow.as_ref().and_then(|f| f.offer.clone());
+                let picks = offer.as_ref().map(|o| self.link_picks(o)).unwrap_or_default();
+                if picks.is_empty() {
+                    // no game here links with it: as a refusal
+                    lume_core::log::line("lume-ui", "link: no game of this console links with the invitation: refused");
+                    if let Some(invite) = self.link_flow.take().and_then(|f| f.invite) {
+                        self.link_send(&Request::Refuse { invite });
+                    }
+                } else {
+                    s.step = LinkStep::Pick;
+                    s.focus = 0;
+                    s.picks = picks;
+                    self.link_sheet = Some(s);
+                }
+            }
+            Act::Pick(i) => {
+                let g = s.picks[i];
+                let invite = self.link_flow.as_ref().and_then(|f| f.invite);
+                match (invite, self.link_offer(g)) {
+                    (Some(invite), Some(offer)) => {
+                        self.link_send(&Request::Accept { invite, offer });
+                        lume_core::log::line("lume-ui", &format!("link: invitation {invite} accepted"));
+                        let key = self.game_key(g);
+                        if let Some(f) = self.link_flow.as_mut() {
+                            f.game = Some(key);
+                        }
+                        s.step = LinkStep::Copying;
+                        s.focus = 0;
+                        s.picks.clear();
+                        self.link_sheet = Some(s);
+                        // a start already in the state (the answer came fast)
+                        self.link_follow();
+                    }
+                    (Some(invite), None) => {
+                        self.link_send(&Request::Refuse { invite });
+                        self.link_flow = None;
+                    }
+                    (None, _) => {}
+                }
+            }
+            Act::Again => {
+                let g = s.game.as_ref().and_then(|(id, p)| self.lib.find(id, p));
+                if let Some(g) = g {
+                    self.link_invite(g);
+                }
+            }
+        }
+    }
+
+    /// Cancel on the sheet: the invitation this console sent, or the start it accepted.
+    fn link_cancel(&mut self) {
+        let Some(f) = self.link_flow.take() else { return };
+        let invite = f.invite.or_else(|| self.link.as_ref().and_then(|s| s.play.as_ref()).filter(|p| f.mine && p.from == self.link.as_ref().map_or(0, |s| s.me)).map(|p| p.invite));
+        let Some(invite) = invite else { return };
+        let started = self.link.as_ref().is_some_and(|s| matches!(s.phase, Phase::Starting | Phase::Match));
+        let r = if f.mine && !started { Request::Cancel { invite } } else { Request::End { invite, reason: Reason::Cancelled } };
+        self.link_send(&r);
+        lume_core::log::line("lume-ui", &format!("link: invitation {invite} cancelled here"));
+    }
+
+    /// An invitation on its way or the start of a match: the idle launcher does not suspend
+    /// (D8; lume-run takes over once the game opens).
+    pub(super) fn link_holds_sleep(&self) -> bool {
+        self.link_sheet.as_ref().is_some_and(|s| s.step.live()) || self.link.as_ref().is_some_and(|s| matches!(s.phase, Phase::Invite | Phase::Starting))
+    }
+
+    // ---- the copies of the save, inside "Save states" ----
+
+    pub(super) fn save_set(&self, g: GameRef) -> SaveSet {
+        let rom = self.dirs.rom(&self.lib.systems[g.sys].id, self.lib.path(g));
+        SaveSet::of_rom(&self.dirs.storage.join("saves"), &rom)
+    }
+
+    /// A button in the list of copies (Some: the overlay to keep). ▲▼ move; A asks to go back to
+    /// the copy (the affirmative on top, No focused); B goes back to the save states.
+    pub(super) fn copies_input(&mut self, game: GameRef, mut focus: usize, ask: Option<usize>, a: Action) -> Option<Overlay> {
+        let copies = self.save_set(game).list();
+        if let Some(choice) = ask {
+            return match a {
+                Action::Up => Some(Overlay::Copies { game, focus, ask: Some(0) }),
+                Action::Down => Some(Overlay::Copies { game, focus, ask: Some(1) }),
+                Action::B => Some(Overlay::Copies { game, focus, ask: None }),
+                Action::A if choice == 0 => {
+                    let copy = copies.get(focus)?;
+                    match self.save_set(game).restore(copy, &lume_core::savecopy::stamp_now()) {
+                        Ok(()) => {
+                            lume_core::log::line("lume-ui", &format!("link: save copy {} put back", copy.n));
+                            self.toast_key("link_rst_done");
+                        }
+                        Err(e) => {
+                            lume_core::log::line("lume-ui", &format!("link: save copy {} not put back: {e}", copy.n));
+                            self.toast_key("link_copy_fail_t");
+                        }
+                    }
+                    None
+                }
+                Action::A => Some(Overlay::Copies { game, focus, ask: None }),
+                _ => Some(Overlay::Copies { game, focus, ask }),
+            };
+        }
+        let n = copies.len();
+        match a {
+            Action::B => {
+                let rows = self.slot_rows(game);
+                let mut list = crate::slots::SlotList::new(game, rows);
+                list.focus = list.rows.len().saturating_sub(1);
+                return Some(Overlay::Slots(list));
+            }
+            _ if n == 0 => return None,
+            Action::Up => focus = (focus + n - 1) % n,
+            Action::Down => focus = (focus + 1) % n,
+            Action::A => return Some(Overlay::Copies { game, focus, ask: Some(1) }),
+            _ => {}
+        }
+        Some(Overlay::Copies { game, focus: focus.min(n - 1), ask: None })
+    }
+
+    /// The list of copies (the prototype's `copies`: the game's cover, "Copies of the save",
+    /// one line per copy, its date and its time), or over it the question of going back to one
+    /// (`restore`, the link sheet's look).
+    pub(super) fn draw_copies(&mut self, c: &mut dyn Canvas, game: GameRef, focus: usize, ask: Option<usize>, w: i32, h: i32) {
+        let copies = self.save_set(game).list();
+        let rows: Vec<SheetRow> = copies.iter().map(|k| SheetRow { label: k.date(), value: SheetValue::Text(k.time()), enabled: true, cycle: false }).collect();
+        let (title, sub) = (self.tr("link_copies"), self.tr("link_copies_x"));
+        self.draw_sheet(c, w, h, Cover::Game(game), &title, &sub, &rows, focus);
+        if let (Some(choice), Some(k)) = (ask, copies.get(focus)) {
+            let name = self.lib.name(game).to_string();
+            let date = format!("{} {}", k.date(), k.time());
+            let lines = [self.tr("link_rst_yes"), self.tr("no")];
+            let title = self.tr("link_rst_t");
+            let text = self.tr("link_rst_x");
+            self.draw_link_body(c, w, h, &title, &segments(&text, "", &name, &date, true), false, false, &lines, choice);
+        }
+    }
+
+    /// The link sheet over everything but the system menu.
+    pub(super) fn draw_link(&mut self, c: &mut dyn Canvas, w: i32, h: i32) {
+        let Some(s) = self.link_sheet.clone() else { return };
+        let (tk, xk) = s.step.texts();
+        let (title_t, text_t) = (self.tr(tk), self.tr(xk));
+        let title: String = segments(&title_t, &s.other, &s.title, "", false).into_iter().map(|g| g.text).collect();
+        let text = segments(&text_t, &s.other, &s.title, "", true);
+        let lines: Vec<String> = self.link_lines(&s).into_iter().map(|l| l.0).collect();
+        let wait = matches!(s.step, LinkStep::Waiting | LinkStep::Copying);
+        self.draw_link_body(c, w, h, &title, &text, s.step.warn(), wait, &lines, s.focus);
+    }
+
+    /// The link sheet as the approved prototype draws it at 640x480 (1 em = 16 px; the CSS of
+    /// `link.css` and `base.css`): over the `overlay`, centered, 28 em wide at most (448 px),
+    /// `panel_bg`, 0.9 em of padding, no cover; the title 1.75 em bold (line 1.15), in the
+    /// warning red for the errors; 0.42 em lower (the collapsed margins: 0.3 of the text's size)
+    /// the text 1.4 em muted (line 1.35), the names bold in the text color, broken at spaces (a
+    /// date never); 1.12 em lower (0.8 of the text's size) three still accent dots of 0.5 em,
+    /// 0.4 em apart, and 0.9 em under them, when it waits; then the rows of the sheets (2.45 em,
+    /// the label 1.25 em at (1 em, 0.475 em), the focused one a `sel_bg` pill). More rows than
+    /// fit (the Pick step): the list scrolls to keep the focus in sight.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_link_body(&mut self, c: &mut dyn Canvas, w: i32, h: i32, title: &str, text: &[Seg], warn: bool, wait: bool, lines: &[String], focus: usize) {
+        let th = self.theme.clone();
+        let em = w as f32 / 40.0;
+        let ef = |v: f32| v * em;
+        let r_ = |x: f32, y: f32, rw: f32, rh: f32| Rect::new(x.round() as i32, y.round() as i32, (x + rw).round() as i32 - x.round() as i32, (y + rh).round() as i32 - y.round() as i32);
+        let (pad, row_h) = (ef(0.9), ef(2.45));
+        let sw = (w as f32 * 0.94).min(ef(28.0));
+        let sx = (w as f32 - sw) / 2.0;
+        let (bx, bw) = (sx + pad, sw - 2.0 * pad);
+        let (title_px, text_px) = (ef(1.75), ef(1.4));
+        let (title_line, text_line) = (title_px * 1.15, text_px * 1.35);
+        let (gap1, gap2) = ((title_px * 0.1).max(text_px * 0.3), text_px * 0.8);
+        let (dot, dot_gap, dots_after) = (ef(0.5), ef(0.4), ef(0.9));
+        let title_runs = layout(c, &[Seg { text: title.to_string(), bold: true, nowrap: false }], title_px, bw as i32);
+        let text_runs = layout(c, text, text_px, bw as i32);
+        let head = title_runs.len() as f32 * title_line + gap1 + text_runs.len() as f32 * text_line + gap2 + if wait { dot + dots_after } else { 0.0 };
+        // the sheet keeps clear of the status bar and of the hints, as the other sheets
+        let room = ((h as f32 - ef(6.0) - 2.0 * pad - head) / row_h).floor().max(1.0) as usize;
+        let visible = lines.len().min(room);
+        let first = focus.saturating_sub(visible.saturating_sub(1));
+        let body = head + visible as f32 * row_h;
+        let sh = body + 2.0 * pad;
+        let sy = (h as f32 - sh) / 2.0;
+        c.fill(Rect::new(0, 0, w, h), 0, th.color("overlay"));
+        c.fill(r_(sx, sy, sw, sh), th.em("radius_panel", w), th.color("panel_bg"));
+        let (fg, muted, accent) = (th.color("fg"), th.color("muted"), th.color("accent"));
+        let top = |line_top: f32, line: f32, px: f32| (line_top + (line - px * 1.172) / 2.0).round() as i32;
+        let mut y = sy + pad;
+        let title_col = if warn { warn_color(fg) } else { fg };
+        for line in &title_runs {
+            for (t, _, x) in line {
+                c.text_bold(t, bx.round() as i32 + x, top(y, title_line, title_px), title_px, title_col, Align::Left, bw as i32 - x);
+            }
+            y += title_line;
+        }
+        y += gap1;
+        for line in &text_runs {
+            for (t, bold, x) in line {
+                let (tx, ty, mw) = (bx.round() as i32 + x, top(y, text_line, text_px), bw as i32 - x);
+                if *bold {
+                    c.text_bold(t, tx, ty, text_px, fg, Align::Left, mw);
+                } else {
+                    c.text(t, tx, ty, text_px, muted, Align::Left, mw);
+                }
+            }
+            y += text_line;
+        }
+        y += gap2;
+        if wait {
+            for i in 0..3 {
+                c.fill(r_(bx + i as f32 * (dot + dot_gap), y, dot, dot), (dot / 2.0).round() as i32, accent);
+            }
+            y += dot + dots_after;
+        }
+        for (j, label) in lines.iter().enumerate().skip(first).take(visible) {
+            let rr = r_(bx, y + (j - first) as f32 * row_h, bw, row_h);
+            let sel = j == focus;
+            if sel {
+                c.fill(rr, rr.h / 2, th.color("sel_bg"));
+            }
+            let col = if sel { th.color("sel_fg") } else { fg };
+            c.text(label, rr.x + ef(1.0).round() as i32, rr.y + ef(0.475).round() as i32, ef(1.25), col, Align::Left, rr.w - 2 * ef(1.0).round() as i32);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_names_are_filled_bold_and_the_date_unbroken() {
+        let s = segments("O {c} quer jogar {g} com você.", "GA36", "Game 1", "", true);
+        let got: Vec<(&str, bool)> = s.iter().map(|g| (g.text.as_str(), g.bold)).collect();
+        assert_eq!(got, [("O ", false), ("GA36", true), (" quer jogar ", false), ("Game 1", true), (" com você.", false)]);
+        let s = segments("pelo de {d}.", "", "", "2026-12-20 16:40", true);
+        assert!(s[1].nowrap && !s[1].bold);
+        // a brace that is not a key stays
+        let s = segments("a {x} b", "", "", "", true);
+        assert_eq!(s.iter().map(|g| g.text.as_str()).collect::<String>(), "a {x} b");
+    }
+
+    #[test]
+    fn a_text_is_laid_out_in_runs_of_one_style() {
+        let mut c = crate::canvas::FakeCanvas::new(640, 480);
+        let segs = segments("Jogar com {c}?", "GA36", "", "", true);
+        let lines = layout(&mut c, &segs, 20.0, 1000);
+        assert_eq!(lines.len(), 1);
+        let texts: Vec<(&str, bool)> = lines[0].iter().map(|r| (r.0.as_str(), r.1)).collect();
+        assert_eq!(texts, [("Jogar com", false), ("GA36", true), ("?", false)]);
+        // the "?" right after the name, no space
+        let name_end = lines[0][1].2 + c.text_width_bold("GA36", 20.0);
+        assert_eq!(lines[0][2].2, name_end);
+        // narrow: broken at the spaces, the date kept whole
+        let segs = segments("trocado pelo de {d}.", "", "", "2026-12-20 16:40", true);
+        let lines = layout(&mut c, &segs, 20.0, 120);
+        assert!(lines.len() >= 2);
+        assert!(lines.iter().any(|l| l.iter().any(|r| r.0.contains("2026-12-20 16:40"))), "{:?}", lines);
+    }
+
+    #[test]
+    fn the_warning_red_reads_on_both_themes() {
+        assert_eq!(warn_color(Color::rgb(255, 255, 255)), Color::rgb(245, 133, 121));
+        assert_eq!(warn_color(Color::rgb(0, 0, 0)), Color::rgb(168, 56, 44));
+    }
+}

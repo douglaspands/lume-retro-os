@@ -182,6 +182,26 @@ fn main() -> ExitCode {
         let _ = t.send(Ev::LongTask(task));
     }));
 
+    // the state of lume-link (lume-link 5.2): inotify on its folder in RAM, one read per change
+    // of the file (lume-link writes it only when it changes); no cable, no folder: the thread
+    // only looks for the folder every 5 s, the loop is never woken
+    let t = tx.clone();
+    let link_state = lume_core::link::state_path();
+    std::thread::spawn(move || {
+        let Some(dir) = link_state.parent().map(std::path::Path::to_path_buf) else { return };
+        let mut last: Option<Option<lume_core::link::LinkState>> = None;
+        lume_ui::watch::files(&dir, |n| n == b"state", move || {
+            let now = lume_core::link::LinkState::read(&link_state);
+            // the first look with nothing there says nothing
+            if last.is_none() && now.is_none() {
+                last = Some(None);
+                return;
+            }
+            last = Some(now.clone());
+            let _ = t.send(Ev::Link(now.map(Box::new)));
+        })
+    });
+
     const IDLE: Duration = Duration::from_secs(1);
     // the first screen is the menu scenario for the power service (D9)
     app.announce_menu();

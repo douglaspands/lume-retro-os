@@ -75,7 +75,7 @@ pub const NETPLAY_KEYS: &[(&str, &str)] = &[
 
 /// The match port RetroArch hosts on when asked to while a game runs (task 5.3): the one the
 /// proxy and `link_match.py` use. `lume-link` must give this port to a match it starts that way.
-pub const STANDBY_PORT: u16 = 55435;
+pub const STANDBY_PORT: u16 = lume_core::linkmatch::MATCH_PORT;
 
 /// RetroArch's network command that starts hosting with the game open (task 5.3). A toggle:
 /// sent while hosting or connected, it ends the netplay. Its effect depends on the core
@@ -317,50 +317,25 @@ pub fn send(path: &Path, r: &Request) -> bool {
 /// only while it exists and that process lives (docs/LUME-LINK.md, "Ligação automática").
 pub const AUTO_FLAG: &str = "link-auto";
 
-/// The GBA cartridge header's game code (4 letters at 0xAC); None for anything else (a packed
-/// ROM, a short file, other bytes).
-pub fn game_code(rom: &Path) -> Option<String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(rom).ok()?;
-    f.seek(SeekFrom::Start(0xAC)).ok()?;
-    let mut b = [0u8; 4];
-    f.read_exact(&mut b).ok()?;
-    b.iter().all(u8::is_ascii_alphanumeric).then(|| String::from_utf8_lossy(&b).into_owned())
-}
-
-/// The version of a core as its .info says (`display_version`), made an id of the protocol
-/// (`[A-Za-z0-9._+-]`, up to 64); "unknown" without one. Both consoles carry the same image, so
-/// the same text means the same build of the core.
-pub fn core_version(info_dir: &Path, core: &str) -> String {
-    let text = std::fs::read_to_string(info_dir.join(format!("{core}_libretro.info"))).unwrap_or_default();
-    let v = text
-        .lines()
-        .filter_map(|l| l.split_once('='))
-        .find(|(k, _)| k.trim() == "display_version")
-        .map(|(_, v)| v.trim().trim_matches('"').to_string())
-        .unwrap_or_default();
-    let v: String = v.chars().map(|c| if c.is_ascii_alphanumeric() || "._+-".contains(c) { c } else { '-' }).take(64).collect();
-    if v.is_empty() { "unknown".into() } else { v }
-}
-
 /// The offer of a game that links by itself: a core with a `netpacket` mode for the system (the
-/// catalog decides; GBA on `gpsp`). None for every other game.
+/// catalog decides; GBA on `gpsp`). None for every other game. (The ROM's code and the core's
+/// version live in `lume_core::linkmatch` since task 5.2: the launcher makes offers too.)
 pub fn auto_offer(catalog: &Catalog, system: &str, core: &str, rom: &Path, info_dir: &Path, title: &str) -> Option<lume_core::link::Offer> {
-    let modes: Vec<lume_core::link::Mode> = catalog.link_modes(system, core).into_iter().filter(|m| m.how == "netpacket" && m.max >= 2).map(LinkMode::offer).collect();
-    if modes.is_empty() {
+    // what the format refuses is never sent (an odd system or core id)
+    lume_core::linkmatch::offer_of(catalog, system, core, rom, info_dir, title, |m| m.how == "netpacket")
+}
+
+/// The `serving` of the console that hosts a match the launcher opened (task 5.2): the launcher
+/// opens the host's game in the `starting` phase, with the server of the match at port 0; once the
+/// game runs, lume-run says where it serves, and `lume-link` starts the match. None for any other
+/// state (a member, a server already up, the match begun).
+pub fn serve_request(st: &LinkState, m: &lume_core::linkmatch::MatchInput) -> Option<Request> {
+    if m.role != LinkRole::Center || st.phase != Phase::Starting {
         return None;
     }
-    let title: String = title.chars().filter(|c| !c.is_control()).take(128).collect();
-    let offer = lume_core::link::Offer {
-        system: system.into(),
-        core: core.into(),
-        core_version: core_version(info_dir, core),
-        modes,
-        game: game_code(rom).unwrap_or_else(|| "unknown".into()),
-        title: if title.trim().is_empty() { system.into() } else { title },
-    };
-    // what the format refuses is never sent (an odd system or core id)
-    Request::Busy { on: true, auto: Some(offer.clone()) }.encode().ok().map(|_| offer)
+    let p = st.play.as_ref()?;
+    let start = p.start.as_ref()?;
+    (start.server.port() == 0 && start.players.first() == Some(&st.me) && start.mode == m.mode).then_some(Request::Serving { invite: p.invite, port: m.port() })
 }
 
 /// What the state of `lume-link` asks of a game that links by itself.
@@ -935,6 +910,26 @@ mod tests {
             reason,
             ..LinkState::new(phase)
         }
+    }
+
+    #[test]
+    fn the_host_of_a_match_the_launcher_opened_says_where_it_serves() {
+        use lume_core::link::{Mode, Offer, Play, Start};
+        let offer = Offer { system: "snes".into(), core: "c".into(), core_version: "1".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: "T".into() };
+        let starting = |server: &str, players: Vec<u8>| LinkState {
+            play: Some(Play { invite: 9, from: 2, offer: offer.clone(), start: Some(Start { mode: "pads".into(), players, server: server.parse().unwrap() }), auto: false }),
+            ..state(Phase::Starting, None)
+        };
+        let center = MatchInput::from_launch("center 10.55.237.17:55435 pads", "snes", "c", "a.sfc").unwrap();
+        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![1, 2]), &center), Some(Request::Serving { invite: 9, port: 55435 }));
+        // already serving, the match begun, another host, a member, another mode: nothing
+        assert_eq!(serve_request(&starting("10.55.237.17:55435", vec![1, 2]), &center), None);
+        assert_eq!(serve_request(&LinkState { phase: Phase::Match, ..starting("10.55.237.17:0", vec![1, 2]) }, &center), None);
+        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![2, 1]), &center), None);
+        let member = MatchInput::from_launch("member 10.55.237.17:55435 pads", "snes", "c", "a.sfc").unwrap();
+        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![1, 2]), &member), None);
+        let other = MatchInput::from_launch("center 10.55.237.17:55435 cable", "snes", "c", "a.sfc").unwrap();
+        assert_eq!(serve_request(&starting("10.55.237.17:0", vec![1, 2]), &other), None);
     }
 
     #[test]

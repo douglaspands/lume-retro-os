@@ -38,6 +38,9 @@ pub struct Request {
     pub path: String,
     pub states: String,
     pub argv: Vec<String>,
+    /// a game opened as part of a match with another console (lume-link 5.2): the value of
+    /// the `link=` line, `MatchInput::launch_value()` (lume-run opens the game alone without it)
+    pub link: Option<String>,
 }
 
 pub struct Dirs {
@@ -133,7 +136,7 @@ pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path:
         argv.splice(1..1, extra);
         states = dirs.states_prefix(&rom).to_string_lossy().into_owned();
     }
-    Request { system: system.into(), runner: runner.clone(), core, path: path.into(), states, argv }
+    Request { system: system.into(), runner: runner.clone(), core, path: path.into(), states, argv, link: None }
 }
 
 /// The RetroArch menu without a game (Settings > RetroArch, exit code 65).
@@ -145,6 +148,7 @@ pub fn retroarch_menu(runner: &Runner) -> Request {
         path: String::new(),
         states: String::new(),
         argv: vec![runner.exec[0].clone()],
+        link: None,
     }
 }
 
@@ -177,6 +181,10 @@ impl Request {
         for (name, value) in self.runner.env_pairs() {
             s.push_str(&format!("env={name}={value}\n"));
         }
+        // lume-link 6.1: the match this game opens in (lume-run's MatchInput::from_launch)
+        if let Some(v) = &self.link {
+            s.push_str(&format!("{}={v}\n", lume_core::linkmatch::LAUNCH_KEY));
+        }
         for a in &self.argv {
             s.push_str(&format!("arg={a}\n"));
         }
@@ -187,7 +195,7 @@ impl Request {
     /// format), which only a strange file name can cause.
     pub fn write(&self, runtime: &Path, menu: bool) -> std::io::Result<()> {
         let text = self.file(menu);
-        if self.argv.iter().chain([&self.path, &self.states]).chain(self.runner.env.values()).any(|v| v.contains('\n')) {
+        if self.argv.iter().chain([&self.path, &self.states]).chain(self.runner.env.values()).chain(&self.link).any(|v| v.contains('\n')) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "line break in a path or a runner variable"));
         }
         lume_core::atomic::write(&runtime.join("launch"), text.as_bytes())
@@ -281,7 +289,7 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let (runners, _) = lume_core::runner::load(&[repo.join("aports/lume-games/files/usr/share/lume/runners.d")], false);
         let sh = Request { system: "ports".into(), runner: runners["sh"].clone(), core: String::new(),
-                           path: "x.sh".into(), states: String::new(), argv: vec!["/bin/sh".into()] };
+                           path: "x.sh".into(), states: String::new(), argv: vec!["/bin/sh".into()], link: None };
         assert!(!sh.file(false).contains("action=") && !sh.file(false).contains("overlay="));
         assert!(!sh.file(false).contains("env="));
     }
@@ -294,7 +302,7 @@ mod tests {
         runner.env.insert("ZED".into(), "a=b c".into());
         runner.env.insert("SDL_VIDEODRIVER".into(), "kmsdrm".into());
         let r = Request { system: "ports".into(), runner, core: String::new(),
-                          path: "x.sh".into(), states: String::new(), argv: vec!["/bin/sh".into()] };
+                          path: "x.sh".into(), states: String::new(), argv: vec!["/bin/sh".into()], link: None };
         let text = r.file(false);
         let env: Vec<&str> = text.lines().filter(|l| l.starts_with("env=")).collect();
         // sorted by name, the value kept whole (an `=` in it included)
@@ -303,6 +311,21 @@ mod tests {
         let mut bad = r;
         bad.runner.env.insert("X".into(), "a\nb".into());
         assert!(bad.write(&std::env::temp_dir(), false).is_err());
+    }
+
+    #[test]
+    fn launch_file_carries_the_match() {
+        let (d, cat, ra) = setup();
+        let mut r = game(&d, &cat, &ra, "snes", "a.sfc", &eff("snes9x2005_plus_lume", None, None), None);
+        assert!(!r.file(false).contains("link="), "a game alone has no link line");
+        r.link = Some("member 10.55.8.214:55435 pads".into());
+        let text = r.file(false);
+        assert!(text.lines().any(|l| l == "link=member 10.55.8.214:55435 pads"), "{text}");
+        // lume-run reads it back as the match of this launch
+        let m = lume_core::linkmatch::MatchInput::from_launch("member 10.55.8.214:55435 pads", "snes", "snes9x2005_plus_lume", "a.sfc").unwrap();
+        assert_eq!(m.port(), 55435);
+        r.link = Some("member\n10.55.8.214:55435 pads".into());
+        assert!(r.write(&std::env::temp_dir(), false).is_err());
     }
 
     #[test]

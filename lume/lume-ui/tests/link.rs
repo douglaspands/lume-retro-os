@@ -1,0 +1,622 @@
+//! Playing with another console in the launcher (openspec lume-link 5.2), driven with the fake
+//! backend against the prototype approved in 5.1 (`docs/lume-launcher/prototipo/src/link.js`,
+//! `link.css`; 640x480, 1 em = 16 px). The state of `lume-link` is given as the events its
+//! watcher sends; the requests are read back from a FIFO in place of `/run/lume/link/cmd`.
+//!
+//! Runs as tests/ui.rs (both font runs, see its header).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use lume_core::catalog::Catalog;
+use lume_core::link::{Console, LinkState, Member, Mode, Offer, Phase, Play, Reason, Request, Start};
+use lume_core::runner::Runner;
+use lume_ui::app::{App, DockItem, Ev, Exit, LinkStep, Paths, Screen};
+use lume_ui::canvas::{FakeCanvas, Rect};
+use lume_ui::input::Action;
+use lume_ui::system::FakeSystem;
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+struct Card {
+    root: PathBuf,
+    catalog: Catalog,
+    runners: BTreeMap<String, Runner>,
+}
+
+/// A card with SNES games (they link: `pads` on snes9x2005_plus_lume) and a port (it does not).
+fn card(name: &str, snes_games: usize) -> Card {
+    let root = std::env::temp_dir().join(format!("lume-ui-link-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let roms = root.join("storage/roms");
+    fs::create_dir_all(roms.join("snes")).unwrap();
+    for i in 0..snes_games {
+        fs::write(roms.join("snes").join(format!("Game {i:04}.sfc")), format!("g{i}")).unwrap();
+    }
+    fs::create_dir_all(roms.join("ports")).unwrap();
+    fs::write(roms.join("ports/Tool.sh"), "echo").unwrap();
+    let catalog = Catalog::load(&repo().join("aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
+    let ctx = lume_index::Ctx { storage: root.join("storage"), catalog: catalog.clone(), tile: lume_index::DEFAULT_TILE };
+    for (_, r) in lume_index::update_all(&ctx, &[], false, |_, _, _| {}) {
+        r.unwrap();
+    }
+    let (runners, _) = lume_core::runner::load(&[repo().join("aports/lume-games/files/usr/share/lume/runners.d")], false);
+    fs::create_dir_all(root.join("info")).unwrap();
+    fs::write(root.join("info/snes9x2005_plus_lume_libretro.info"), "display_version = \"1.36\"\n").unwrap();
+    Card { root, catalog, runners }
+}
+
+/// The launcher with its requests going to a FIFO of the card's folder, and the reader of it.
+fn app(c: &Card, lang: &str) -> (App<FakeSystem>, fs::File) {
+    let p = Paths {
+        storage: c.root.join("storage"),
+        share: repo().join("aports/lume-launcher-data/files/usr/share/lume"),
+        cores: "/usr/lib/libretro".into(),
+        runtime: c.root.join("run"),
+        ra_cfg: c.root.join("home/.config/retroarch/retroarch.cfg"),
+    };
+    fs::create_dir_all(&p.runtime).unwrap();
+    let mut a = App::new(p, c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem::default());
+    a.settings.language = lang.into();
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    a.info_dir = c.root.join("info");
+    a.power_state = c.root.join("no-power-state");
+    a.power_fifo = c.root.join("no-power");
+    a.link_cmd = c.root.join("cmd");
+    let _ = fs::remove_file(&a.link_cmd);
+    let path = std::ffi::CString::new(a.link_cmd.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    let fifo = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&a.link_cmd).unwrap();
+    (a, fifo)
+}
+
+/// The requests the launcher wrote since the last call.
+fn requests(fifo: &mut fs::File) -> Vec<Request> {
+    let mut buf = Vec::new();
+    let _ = fifo.read_to_end(&mut buf);
+    String::from_utf8(buf).unwrap().lines().map(|l| Request::decode(l.as_bytes()).unwrap()).collect()
+}
+
+/// What the watcher of the state file sends.
+fn link(st: Option<LinkState>) -> Ev {
+    Ev::Link(st.map(Box::new))
+}
+
+fn press(a: &mut App<FakeSystem>, act: Action) {
+    a.handle(Ev::Input(act, false));
+}
+
+fn draw(a: &mut App<FakeSystem>) -> FakeCanvas {
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    cv
+}
+
+fn console(model: &str) -> Console {
+    Console { name: format!("Lume {}", model.to_uppercase()), model: model.into(), build: "20261221-120000".into(), arch: String::new() }
+}
+
+/// A session of the R36S (the center, 1) and the GA36 (2); `me` is this console.
+fn session(me: u8) -> LinkState {
+    LinkState { me, pid: 77, session: "5f3a".into(), members: vec![Member { n: 1, console: console("r36s") }, Member { n: 2, console: console("ga36") }], ..LinkState::new(Phase::Session) }
+}
+
+fn offer(title: &str) -> Offer {
+    Offer { system: "snes".into(), core: "snes9x2005_plus_lume".into(), core_version: "1.36".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: title.into() }
+}
+
+fn with_play(me: u8, phase: Phase, invite: u32, from: u8, start: Option<Start>) -> LinkState {
+    LinkState { phase, play: Some(Play { invite, from, offer: offer("Game 0001"), start, auto: false }), ..session(me) }
+}
+
+fn start(server: &str) -> Option<Start> {
+    Some(Start { mode: "pads".into(), players: vec![1, 2], server: server.parse().unwrap() })
+}
+
+fn ended(me: u8, r: Reason) -> LinkState {
+    LinkState { reason: Some(r), ..session(me) }
+}
+
+/// The game menu of the first SNES game, from wherever the launcher is.
+fn open_game_menu(a: &mut App<FakeSystem>) {
+    for _ in 0..4 {
+        if a.screen == Screen::Dock && !a.overlay_open() {
+            break;
+        }
+        press(a, Action::B);
+    }
+    a.dock_focus = a.dock.iter().position(|d| *d == DockItem::System(a.lib.system_index("snes").unwrap())).unwrap();
+    press(a, Action::A);
+    press(a, Action::A);
+}
+
+fn launch_file(c: &Card) -> String {
+    fs::read_to_string(c.root.join("run/launch")).unwrap()
+}
+
+/// Every text of the frame in one line (a sentence may be drawn in pieces: its names bold, its
+/// lines broken).
+fn all_text(cv: &FakeCanvas) -> String {
+    cv.texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(" ")
+}
+
+fn text(cv: &FakeCanvas, s: &str) -> Rect {
+    cv.texts.iter().rev().find(|(t, _)| t == s).map(|(_, r)| *r).unwrap_or_else(|| panic!("{s:?} not drawn: {:?}", cv.texts.iter().map(|t| &t.0).collect::<Vec<_>>()))
+}
+
+#[test]
+fn the_line_shows_only_with_another_console_and_a_game_that_links() {
+    let c = card("row", 2);
+    let (mut a, _f) = app(&c, "en");
+    open_game_menu(&mut a);
+    assert!(!draw(&mut a).has_text("Play with another console"), "no cable");
+    // another console in the session: right after Start, with its name
+    assert!(a.handle(link(Some(session(1)))), "the line comes: a new frame");
+    let cv = draw(&mut a);
+    let (start, line, states) = (text(&cv, "Start game"), text(&cv, "Play with another console"), text(&cv, "Save states"));
+    assert!(start.y < line.y && line.y < states.y, "{start:?} {line:?} {states:?}");
+    assert!(cv.has_text("GA36"));
+    // Save states, Settings and Favorite keep working one row lower
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    press(&mut a, Action::B);
+    assert!(draw(&mut a).has_text("Play with another console"), "B in Settings is back on the game menu");
+    // searching, or no lume-link: the line goes
+    a.handle(link(Some(LinkState::new(Phase::Search))));
+    assert!(!draw(&mut a).has_text("Play with another console"));
+    a.handle(link(Some(session(1))));
+    a.handle(link(None));
+    assert!(!draw(&mut a).has_text("Play with another console"));
+    // a game whose core has no link mode (a port): never
+    a.handle(link(Some(session(1))));
+    press(&mut a, Action::B);
+    press(&mut a, Action::B);
+    a.dock_focus = a.dock.iter().position(|d| *d == DockItem::System(a.lib.system_index("ports").unwrap())).unwrap();
+    press(&mut a, Action::A);
+    press(&mut a, Action::A);
+    let cv = draw(&mut a);
+    assert!(cv.has_text("Start game") && !cv.has_text("Play with another console"));
+}
+
+#[test]
+fn the_idle_launcher_never_wakes_for_the_link() {
+    let c = card("idle", 1);
+    let (mut a, _f) = app(&c, "en");
+    a.idle_after = None;
+    for st in [None, Some(LinkState::new(Phase::Search)), Some(session(2)), Some(with_play(2, Phase::Invite, 5, 1, None))] {
+        a.handle(link(st));
+        draw(&mut a);
+        assert_eq!(a.wait(), None, "no timer: the dots of the sheet stand still");
+    }
+}
+
+#[test]
+fn the_center_invites_copies_the_save_and_opens_as_the_host() {
+    let c = card("center", 2);
+    let saves = c.root.join("storage/saves/snes");
+    fs::create_dir_all(&saves).unwrap();
+    fs::write(saves.join("Game 0000.srm"), b"sram").unwrap();
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(1))));
+    open_game_menu(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    // the offer of this game: its system, core, version, modes and title (never a file name)
+    let sent = requests(&mut f);
+    let Request::Invite { offer: o, port: None } = &sent[0] else { panic!("{sent:?}") };
+    assert_eq!((o.system.as_str(), o.core.as_str(), o.core_version.as_str(), o.title.as_str()), ("snes", "snes9x2005_plus_lume", "1.36", "Game 0000"));
+    assert_eq!(o.modes, [Mode { id: "pads".into(), max: 2 }]);
+    assert_eq!(a.link_step(), Some(LinkStep::Waiting));
+    let cv = draw(&mut a);
+    assert!(cv.has_text("Invitation sent") && cv.has_text("Cancel") && cv.has_text("GA36") && cv.has_text("Game 0000"), "{:?}", cv.texts);
+    assert!(!a.overlay_open(), "the game menu gave way to the sheet");
+    // the invitation shows in the state, then the other accepts: the save is copied, `ready`
+    // said, and the game opens as the server of the match (its port 0 still)
+    a.handle(link(Some(LinkState { play: Some(Play { invite: 0x0100_0001, from: 1, offer: offer("Game 0000"), start: None, auto: false }), ..LinkState { phase: Phase::Invite, ..session(1) } })));
+    assert_eq!(a.link_step(), Some(LinkStep::Waiting));
+    let st = LinkState { play: Some(Play { invite: 0x0100_0001, from: 1, offer: offer("Game 0000"), start: start("10.55.237.17:0"), auto: false }), ..LinkState { phase: Phase::Starting, ..session(1) } };
+    a.handle(link(Some(st)));
+    assert_eq!(requests(&mut f), [Request::Ready { invite: 0x0100_0001 }]);
+    assert_eq!(a.exit, Some(Exit::Launch));
+    let file = launch_file(&c);
+    assert!(file.lines().any(|l| l == "link=center 10.55.237.17:55435 pads"), "{file}");
+    assert!(file.contains("path=Game 0000.sfc"));
+    let copies = lume_core::savecopy::SaveSet::of_content(&c.root.join("storage/saves"), "snes", "Game 0000").list();
+    assert_eq!(copies.len(), 1, "one copy of the save before the match");
+}
+
+#[test]
+fn a_member_that_invites_waits_for_the_start_and_connects() {
+    let c = card("member", 2);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    open_game_menu(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    requests(&mut f);
+    let mine = |phase, start| LinkState { play: Some(Play { invite: 0x0200_0001, from: 2, offer: offer("Game 0000"), start, auto: false }), ..LinkState { phase, ..session(2) } };
+    a.handle(link(Some(mine(Phase::Invite, None))));
+    // accepted: the center hosts; this console copies, says ready and waits
+    a.handle(link(Some(mine(Phase::Starting, None))));
+    assert_eq!(requests(&mut f), [Request::Ready { invite: 0x0200_0001 }]);
+    assert_eq!(a.link_step(), Some(LinkStep::Copying));
+    assert_eq!(a.exit, None);
+    let cv = draw(&mut a);
+    assert!(cv.has_text("Getting the match ready"), "{:?}", cv.texts);
+    // the match: opened as a member, at the address the state gives
+    a.handle(link(Some(mine(Phase::Match, start("10.55.8.214:55435")))));
+    assert_eq!(a.exit, Some(Exit::Launch));
+    assert!(launch_file(&c).lines().any(|l| l == "link=member 10.55.8.214:55435 pads"));
+    assert!(requests(&mut f).is_empty(), "ready only once");
+}
+
+#[test]
+fn the_errors_of_an_invitation_and_invite_again() {
+    let c = card("errors", 2);
+    for (reason, step, title) in [
+        (Reason::Refused, LinkStep::Refused, "The GA36 did not accept"),
+        (Reason::Timeout, LinkStep::Refused, "The GA36 did not accept"),
+        (Reason::Busy, LinkStep::Busy, "The GA36 is in another game"),
+        (Reason::NoMode, LinkStep::NoMode, "These games do not link"),
+        (Reason::CoreVersion, LinkStep::NoMode, "These games do not link"),
+    ] {
+        let (mut a, mut f) = app(&c, "en");
+        a.handle(link(Some(session(1))));
+        open_game_menu(&mut a);
+        press(&mut a, Action::Down);
+        press(&mut a, Action::A);
+        requests(&mut f);
+        // a refusal may come before the invitation was ever seen in the state
+        a.handle(link(Some(ended(1, reason))));
+        assert_eq!(a.link_step(), Some(step), "{reason:?}");
+        let cv = draw(&mut a);
+        assert!(all_text(&cv).contains(title) && cv.has_text("Back"), "{reason:?}: {:?}", cv.texts);
+        // the title in the warning red (its first line: 28 px at the sheet's content edge)
+        let first = cv.texts.iter().position(|(_, r)| r.h == 28 && r.x == 110).expect("the title");
+        assert_eq!(cv.text_colors[first], lume_ui::app::warn_color(a.theme.color("fg")), "{reason:?}");
+        if step == LinkStep::Refused {
+            // Invite again over Back, the focus on Back
+            let again = text(&cv, "Invite again");
+            assert!(again.y < text(&cv, "Back").y);
+            press(&mut a, Action::A);
+            assert_eq!(a.link_step(), None, "Back closes");
+            a.handle(link(Some(session(1))));
+            open_game_menu(&mut a);
+            press(&mut a, Action::Down);
+            press(&mut a, Action::A);
+            requests(&mut f);
+            a.handle(link(Some(ended(1, reason))));
+            press(&mut a, Action::Up);
+            press(&mut a, Action::A);
+            assert!(matches!(requests(&mut f)[..], [Request::Invite { .. }]), "invited again");
+            assert_eq!(a.link_step(), Some(LinkStep::Waiting));
+        } else {
+            press(&mut a, Action::B);
+            assert_eq!(a.link_step(), None);
+        }
+    }
+}
+
+#[test]
+fn another_version_and_a_port_without_power_say_so() {
+    let c = card("version", 1);
+    let (mut a, mut f) = app(&c, "en");
+    let st = LinkState { other: Some(lume_core::link::Other { v: 0, console: Some(console("ga36")) }), ..LinkState::new(Phase::Version) };
+    a.handle(link(Some(st)));
+    open_game_menu(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    assert_eq!(a.link_step(), Some(LinkStep::Old));
+    assert!(all_text(&draw(&mut a)).contains("The GA36 needs an update"));
+    assert!(requests(&mut f).is_empty(), "nothing asked of lume-link");
+    press(&mut a, Action::A);
+    a.handle(link(Some(LinkState::new(Phase::NoPower))));
+    open_game_menu(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    assert_eq!(a.link_step(), Some(LinkStep::Power));
+    assert!(all_text(&draw(&mut a)).contains("The cable has no power"));
+}
+
+#[test]
+fn cancel_while_waiting_and_the_other_console_gone() {
+    let c = card("cancel", 1);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(1))));
+    open_game_menu(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    requests(&mut f);
+    a.handle(link(Some(with_play(1, Phase::Invite, 9, 1, None))));
+    press(&mut a, Action::B);
+    assert_eq!(requests(&mut f), [Request::Cancel { invite: 9 }]);
+    assert_eq!(a.link_step(), None);
+    // the cancelled end comes back: nothing shows
+    a.handle(link(Some(ended(1, Reason::Cancelled))));
+    assert_eq!(a.link_step(), None);
+    // invited again, and the cable goes: the sheet goes with the notice
+    open_game_menu(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    a.handle(link(Some(with_play(1, Phase::Invite, 10, 1, None))));
+    a.handle(link(Some(LinkState::new(Phase::Search))));
+    assert_eq!(a.link_step(), None);
+    assert!(draw(&mut a).has_text("The GA36 disconnected"));
+}
+
+#[test]
+fn an_invitation_received_opens_on_decline_and_declining_answers_once() {
+    let c = card("decline", 2);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    // shown wherever the user is (here the Dock), the focus on Decline
+    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0005, 1, None))));
+    assert_eq!(a.link_step(), Some(LinkStep::Invite));
+    let cv = draw(&mut a);
+    assert!(cv.has_text("Play with R36S?") && cv.has_text("R36S") && cv.has_text("Game 0001"), "{:?}", cv.texts);
+    let pill = cv.fills.iter().rev().find(|(_, col)| *col == a.theme.color("sel_bg")).map(|(r, _)| *r).unwrap();
+    let (accept, decline) = (text(&cv, "Accept"), text(&cv, "Decline"));
+    assert!(accept.y < decline.y && pill.y < decline.y && decline.y < pill.bottom(), "the affirmative on top, the focus on Decline");
+    press(&mut a, Action::A);
+    assert_eq!(requests(&mut f), [Request::Refuse { invite: 0x0100_0005 }]);
+    assert_eq!(a.link_step(), None);
+    // the same invitation again (another write of the state): not shown twice
+    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0005, 1, None))));
+    assert_eq!(a.link_step(), None);
+    // B declines too
+    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0006, 1, None))));
+    press(&mut a, Action::B);
+    assert_eq!(requests(&mut f), [Request::Refuse { invite: 0x0100_0006 }]);
+    // an automatic call of the direct cable (5.5) never shows
+    let mut auto = with_play(2, Phase::Invite, 0x0100_0007, 1, None);
+    auto.play.as_mut().unwrap().auto = true;
+    a.handle(link(Some(auto)));
+    assert_eq!(a.link_step(), None);
+}
+
+#[test]
+fn accepting_picks_a_game_copies_its_save_and_joins_the_match() {
+    let c = card("accept", 3);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0008, 1, None))));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    // the games that link with it: the one of the same name first, then Decline
+    assert_eq!(a.link_step(), Some(LinkStep::Pick));
+    let cv = draw(&mut a);
+    assert!(cv.has_text("With which game?"));
+    let (first, other, decline) = (text(&cv, "Game 0001"), text(&cv, "Game 0000"), text(&cv, "Decline"));
+    assert!(first.y < other.y && other.y < decline.y && cv.has_text("Game 0002"), "{:?}", cv.texts);
+    press(&mut a, Action::Down); // Game 0000
+    press(&mut a, Action::A);
+    let sent = requests(&mut f);
+    let [Request::Accept { invite: 0x0100_0008, offer: o }] = &sent[..] else { panic!("{sent:?}") };
+    assert_eq!(o.title, "Game 0000");
+    assert_eq!(a.link_step(), Some(LinkStep::Copying));
+    a.handle(link(Some(with_play(2, Phase::Starting, 0x0100_0008, 1, None))));
+    assert_eq!(requests(&mut f), [Request::Ready { invite: 0x0100_0008 }]);
+    a.handle(link(Some(with_play(2, Phase::Match, 0x0100_0008, 1, start("10.55.8.214:55435")))));
+    assert_eq!(a.exit, Some(Exit::Launch));
+    let file = launch_file(&c);
+    assert!(file.contains("path=Game 0000.sfc") && file.lines().any(|l| l == "link=member 10.55.8.214:55435 pads"), "{file}");
+}
+
+#[test]
+fn accepted_with_a_game_that_does_not_fit_says_so() {
+    let c = card("nofit", 1);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(with_play(2, Phase::Invite, 3, 1, None))));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    press(&mut a, Action::A);
+    requests(&mut f);
+    a.handle(link(Some(ended(2, Reason::NoMode))));
+    assert_eq!(a.link_step(), Some(LinkStep::NoMode));
+    // the other console has no game that links with the one chosen here
+    let cv = draw(&mut a);
+    assert!(all_text(&cv).contains("These games do not link") && cv.has_text("Game 0000") && cv.has_text("R36S"), "{:?}", cv.texts);
+    // who invited gave up: the sheet just goes
+    press(&mut a, Action::A);
+    a.handle(link(Some(with_play(2, Phase::Invite, 4, 1, None))));
+    a.handle(link(Some(ended(2, Reason::Cancelled))));
+    assert_eq!(a.link_step(), None);
+}
+
+#[test]
+fn a_save_that_cannot_be_copied_ends_the_start() {
+    let c = card("copyfail", 1);
+    let saves = c.root.join("storage/saves");
+    fs::create_dir_all(saves.join("snes")).unwrap();
+    fs::write(saves.join("snes/Game 0000.srm"), b"sram").unwrap();
+    // the copies' folder is a file: the copy cannot be written
+    fs::write(saves.join(".link-copies"), b"").unwrap();
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(with_play(2, Phase::Invite, 6, 1, None))));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    press(&mut a, Action::A);
+    requests(&mut f);
+    a.handle(link(Some(with_play(2, Phase::Starting, 6, 1, None))));
+    assert_eq!(requests(&mut f), [Request::End { invite: 6, reason: Reason::SaveCopy }]);
+    assert_eq!(a.link_step(), Some(LinkStep::CopyFail));
+    assert_eq!(a.exit, None);
+    assert!(all_text(&draw(&mut a)).contains("The save could not be copied"));
+}
+
+#[test]
+fn the_idle_launcher_does_not_suspend_while_an_invitation_waits() {
+    let c = card("hold", 1);
+    let (mut a, _f) = app(&c, "en");
+    a.sleep_dir = c.root.join("sleep");
+    fs::create_dir_all(&a.sleep_dir).unwrap();
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(with_play(2, Phase::Invite, 6, 1, None))));
+    a.idle = true;
+    a.suspend_at = Some(Instant::now());
+    a.handle(Ev::Tick);
+    assert!(!c.root.join("sleep/suspend").exists() && a.suspend_wait().unwrap() > Duration::from_secs(50));
+}
+
+#[test]
+fn the_copies_of_the_save_live_in_save_states_and_one_goes_back() {
+    let c = card("copies", 1);
+    let saves = c.root.join("storage/saves");
+    fs::create_dir_all(saves.join("snes")).unwrap();
+    let set = lume_core::savecopy::SaveSet::of_content(&saves, "snes", "Game 0000");
+    fs::write(saves.join("snes/Game 0000.srm"), b"before").unwrap();
+    set.backup("20261220-164000").unwrap();
+    fs::write(saves.join("snes/Game 0000.srm"), b"after").unwrap();
+    set.backup("20261221-090500").unwrap();
+    let (mut a, _f) = app(&c, "pt");
+    open_game_menu(&mut a);
+    // no save state, but copies: "Save states" opens
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    let cv = draw(&mut a);
+    assert!(cv.has_text("Cópias do save") && cv.has_text("2026-12-21 09:05"), "the row with the newest copy: {:?}", cv.texts);
+    press(&mut a, Action::Up); // the last row
+    let cv = draw(&mut a);
+    assert!(cv.has_text("Guardadas antes de cada partida") && cv.has_text("Abrir"), "{:?}", cv.texts);
+    press(&mut a, Action::A);
+    // the list: the game's cover sheet, newest first, date and time
+    let cv = draw(&mut a);
+    let (newer, older) = (text(&cv, "2026-12-21"), text(&cv, "2026-12-20"));
+    assert!(newer.y < older.y && cv.has_text("09:05") && cv.has_text("16:40"));
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    // the question: the affirmative on top, No focused; B back to the list
+    let cv = draw(&mut a);
+    // (the date never broken)
+    assert!(cv.has_text("Voltar a esta cópia?") && cv.texts.iter().any(|(t, _)| t.contains("2026-12-20 16:40")), "{:?}", cv.texts);
+    let (yes, no) = (text(&cv, "Voltar à cópia"), text(&cv, "Não"));
+    assert!(yes.y < no.y);
+    press(&mut a, Action::A);
+    assert_eq!(fs::read(saves.join("snes/Game 0000.srm")).unwrap(), b"after", "No keeps the save");
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert_eq!(fs::read(saves.join("snes/Game 0000.srm")).unwrap(), b"before");
+    assert!(draw(&mut a).has_text("Save de antes da partida de volta"));
+    assert!(!a.overlay_open());
+    // B from the copies goes back to the save states, on the copies' row
+    open_game_menu(&mut a);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    press(&mut a, Action::B);
+    assert!(draw(&mut a).has_text("Guardadas antes de cada partida"));
+}
+
+/// The ruler of the approved prototype at 640x480 (`link.css` on `base.css`, 1 em = 16 px): the
+/// sheet 448 wide at x 96 (28 em, centered), 14.4 of padding; the title 28 px bold on a 32.2 line;
+/// 6.72 lower the text 22.4 px on 30.24 lines; 17.92 lower the rows of 39.2 (the label 20 px at
+/// 16, 7.6), or first the dots (8 px, 6.4 apart, 14.4 above the rows); the sheet centered.
+#[test]
+fn the_link_sheets_match_the_prototype_ruler() {
+    let c = card("ruler", 2);
+    for lang in ["pt", "en", "es"] {
+        let (mut a, _f) = app(&c, lang);
+        a.handle(link(Some(session(2))));
+        a.handle(link(Some(with_play(2, Phase::Invite, 1, 1, None))));
+        let cv = draw(&mut a);
+        let near = |v: i32, b: f32| (v as f32 - b).abs() <= 1.0;
+        let sheet = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).expect("sheet");
+        assert!(near(sheet.x, 96.0) && near(sheet.w, 448.0), "{lang}: {sheet:?}");
+        assert!((sheet.y + sheet.bottom() - 480).abs() <= 1, "{lang}: centered {sheet:?}");
+        // the title's lines (28 px), the text's (22 px): each starts at the sheet's content edge
+        // (110.4), where nothing under the sheet starts
+        let ys = |px: i32| {
+            let mut v: Vec<i32> = cv.texts.iter().filter(|(_, r)| r.h == px && r.x == 110 && r.y > sheet.y && r.y < sheet.bottom()).map(|(_, r)| r.y).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        let (title, body) = (ys(28), ys(22));
+        assert!(!title.is_empty() && !body.is_empty(), "{lang}: {:?}", cv.texts);
+        let top = sheet.y as f32 + 14.4;
+        let glyph = |line: f32, px: f32| (line - px * 1.172) / 2.0;
+        assert!(near(title[0], top + glyph(32.2, 28.0)), "{lang}: title at {} {sheet:?}", title[0]);
+        let text_top = top + title.len() as f32 * 32.2 + 6.72;
+        for (i, y) in body.iter().enumerate() {
+            assert!(near(*y, text_top + i as f32 * 30.24 + glyph(30.24, 22.4)), "{lang}: text line {i} at {y}");
+        }
+        let rows_top = text_top + body.len() as f32 * 30.24 + 17.92;
+        let (accept, decline) = (a.texts.get("link_accept").to_string(), a.texts.get("link_refuse").to_string());
+        let (ra, rd) = (text(&cv, &accept), text(&cv, &decline));
+        assert!(near(ra.x, 110.4 + 16.0) && near(ra.y, rows_top + 7.6) && near(rd.y, rows_top + 39.2 + 7.6) && ra.h == 20, "{lang}: {ra:?} {rd:?}");
+        let pill = cv.fills.iter().rev().find(|(_, col)| *col == a.theme.color("sel_bg")).map(|(r, _)| *r).unwrap();
+        assert!(near(pill.x, 110.4) && near(pill.w, 419.2) && near(pill.h, 39.2) && near(pill.y, rows_top + 39.2), "{lang}: {pill:?}");
+        assert!(near(sheet.bottom(), rows_top + 2.0 * 39.2 + 14.4), "{lang}: {sheet:?}");
+        // the waiting sheet: the three dots 8 px, 6.4 apart, 17.92 under the text, 14.4 over Cancel
+        press(&mut a, Action::B);
+        a.handle(link(Some(session(2))));
+        open_game_menu(&mut a);
+        press(&mut a, Action::Down);
+        press(&mut a, Action::A);
+        let cv = draw(&mut a);
+        let sheet = cv.fills.iter().rev().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+        let dots: Vec<Rect> = cv.fills.iter().filter(|(r, col)| *col == a.theme.color("accent") && r.w == 8 && r.h == 8).map(|(r, _)| *r).collect();
+        assert_eq!(dots.len(), 3, "{lang}");
+        assert!(near(dots[0].x, 110.4) && near(dots[1].x, 110.4 + 14.4) && near(dots[2].x, 110.4 + 28.8), "{lang}: {dots:?}");
+        let body: Vec<i32> = {
+            let mut v: Vec<i32> = cv.texts.iter().filter(|(_, r)| r.h == 22 && r.x == 110 && r.y > sheet.y && r.y < sheet.bottom()).map(|(_, r)| r.y).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        let last_line_top = *body.last().unwrap() as f32 - glyph(30.24, 22.4);
+        assert!(near(dots[0].y, last_line_top + 30.24 + 17.92), "{lang}: {dots:?} {body:?}");
+        let cancel = text(&cv, a.texts.get("cancel"));
+        assert!(near(cancel.y, dots[0].y as f32 + 8.0 + 14.4 + 7.6), "{lang}: {cancel:?}");
+    }
+}
+
+/// Every sheet in the three languages: its texts with the names, inside the sheet.
+#[test]
+fn every_link_sheet_in_the_three_languages() {
+    let c = card("langs", 2);
+    let cases: [(Reason, &str); 4] = [(Reason::Refused, "link_ref_t"), (Reason::Busy, "link_busy_t"), (Reason::NoMode, "link_no_t"), (Reason::SaveCopy, "link_ref_t")];
+    for lang in ["en", "pt", "es"] {
+        for (reason, key) in cases {
+            let (mut a, _f) = app(&c, lang);
+            a.handle(link(Some(session(1))));
+            open_game_menu(&mut a);
+            press(&mut a, Action::Down);
+            press(&mut a, Action::A);
+            let cv = draw(&mut a);
+            let waiting = a.texts.get("link_wait_t").to_string();
+            assert!(cv.has_text(&waiting), "{lang}");
+            a.handle(link(Some(ended(1, reason))));
+            let cv = draw(&mut a);
+            let title = a.texts.get(key).replace("{c}", "GA36");
+            assert!(all_text(&cv).contains(&title), "{lang} {reason:?}: {title:?} in {:?}", cv.texts);
+            assert!(cv.clipped.is_empty(), "{lang} {reason:?}: {:?}", cv.clipped);
+        }
+        let (mut a, _f) = app(&c, lang);
+        a.handle(link(Some(session(2))));
+        a.handle(link(Some(with_play(2, Phase::Invite, 1, 1, None))));
+        let cv = draw(&mut a);
+        assert!(cv.has_text("R36S") && cv.has_text("Game 0001") && cv.has_text(a.texts.get("link_refuse")), "{lang}: {:?}", cv.texts);
+        assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        let cv = draw(&mut a);
+        assert!(cv.has_text(a.texts.get("link_pick_t")), "{lang}");
+        press(&mut a, Action::A);
+        let cv = draw(&mut a);
+        assert!(cv.has_text(a.texts.get("link_copy_t")) && cv.has_text(a.texts.get("cancel")), "{lang}: {:?}", cv.texts);
+        assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
+    }
+}

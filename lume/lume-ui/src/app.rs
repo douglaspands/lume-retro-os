@@ -29,6 +29,10 @@ pub use about_panel::{PackageList, ROWS as PACKAGE_ROWS};
 /// The Bluetooth panel of the Settings (launcher-adjustments 7.3).
 #[path = "bt.rs"]
 pub mod bt;
+/// Playing with another console: the game menu's line, the invitations, the copies of the save
+/// (lume-link 5.2).
+mod link_panel;
+pub use link_panel::{warn_color, LinkStep};
 /// The Wi-Fi panel of the Settings and the password keyboard (launcher-adjustments 6.3).
 mod wifi_panel;
 pub use wifi_panel::{LastKey, PassKb, WItem, WSheet, PASS_MAX, PASS_MIN};
@@ -90,6 +94,9 @@ pub enum Ev {
     FnRelease,
     /// a sleep notice of the input daemon (D11; used by 8.5)
     Sleep(lume_core::sleep::Notice),
+    /// the state file of `lume-link` changed (lume-link 5.2): what it says now (None: no
+    /// `lume-link` runs, or the file is not readable by this version)
+    Link(Option<Box<lume_core::link::LinkState>>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +133,9 @@ pub struct Grid {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Row {
     Start,
+    /// "Play with another console" (lume-link 5.2): right after Start, only with another
+    /// console on the cable and a game that links
+    Link,
     StartState,
     /// opens the game's Settings submenu
     Settings,
@@ -464,6 +474,9 @@ enum Overlay {
     /// save states of a game: the scrollable list, the picture of the focused one and the
     /// delete confirmation (launcher-adjustments 12.2)
     Slots(SlotList),
+    /// the copies of a game's save made before the matches (lume-link 5.2, D7), from "Save
+    /// states"; `ask`: the question of going back to the focused one (0 yes, 1 no)
+    Copies { game: GameRef, focus: usize, ask: Option<usize> },
     Keyboard { focus: usize },
 }
 
@@ -709,6 +722,18 @@ pub struct App<S: SystemAdapter> {
     bt: bt::Bt,
     /// the Wi-Fi panel (6.3): its backend, the calls in flight, the lists, sheets and keyboard
     wifi: wifi_panel::WifiUi,
+    /// the state of `lume-link` as last read (lume-link 5.2; None: no cable, nothing runs)
+    pub link: Option<lume_core::link::LinkState>,
+    /// its FIFO of requests (`/run/lume/link/cmd`)
+    pub link_cmd: PathBuf,
+    /// the cores' .info files (the core's version in an offer)
+    pub info_dir: PathBuf,
+    /// the sheet of an invitation, over every screen but the system menu
+    link_sheet: Option<link_panel::LinkSheet>,
+    /// the invitation this console follows until its game opens
+    link_flow: Option<link_panel::LinkFlow>,
+    /// the last invitation received that was shown (never shown twice)
+    link_answered: Option<u32>,
 }
 
 /// The idle timeout (seconds; 0 switches it off) and the low-battery level (percent):
@@ -845,6 +870,12 @@ impl<S: SystemAdapter> App<S> {
             // only a path: nothing is asked until the item is focused
             bt: bt::Bt::new(std::sync::Arc::new(lume_core::bluetooth::Client::default())),
             wifi: wifi_panel::WifiUi::new(std::sync::Arc::new(lume_core::wifi::Client::default())),
+            link: None,
+            link_cmd: lume_core::link::cmd_path(),
+            info_dir: std::env::var_os("LUME_INFO").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/usr/share/lume/libretro-info")),
+            link_sheet: None,
+            link_flow: None,
+            link_answered: None,
         };
         let (idle, warn) = idle_config(&lume_core::powerstate::state_path(), &app.card.join("power.conf"));
         app.idle_after = (idle > 0).then(|| Duration::from_secs(idle as u64));
@@ -1061,7 +1092,7 @@ impl<S: SystemAdapter> App<S> {
     /// An event while suspended: never a frame. Input and the timers are dropped (lume-input
     /// already drops the input; this is defence in depth), the data events still update the state.
     fn handle_asleep(&mut self, ev: Ev) -> bool {
-        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_)) {
+        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_) | Ev::Link(_)) {
             self.sleeping = false;
             self.handle(ev);
             self.sleeping = true;
@@ -1276,6 +1307,8 @@ impl<S: SystemAdapter> App<S> {
                 self.network = (wifi, bt);
                 changed
             }
+            // the other console: the game menu's line, an invitation, the start of a match
+            Ev::Link(st) => self.link_update(st.map(|s| *s)),
             // a keyboard's key: typed into the open password keyboard, else its action
             Ev::Key(k) => {
                 if self.wifi_typing() {
@@ -1621,7 +1654,8 @@ impl<S: SystemAdapter> App<S> {
     /// task on the screen: it looks again a minute later. A game never gets here, the launcher is
     /// not running then.
     fn idle_suspend(&mut self, now: Instant) {
-        if self.busy() || self.leaving.is_some() || self.sys.pc_connected() {
+        // nor while an invitation waits or a match starts (lume-link D8)
+        if self.busy() || self.leaving.is_some() || self.sys.pc_connected() || self.link_holds_sleep() {
             self.suspend_at = Some(now + SUSPEND_RETRY);
             return;
         }
@@ -1680,6 +1714,11 @@ impl<S: SystemAdapter> App<S> {
         // the system menu takes the input before everything else (D19)
         if let Some(m) = self.system.take() {
             self.system = self.system_input(m, a);
+            return;
+        }
+        // an invitation's sheet, over any screen or sheet (lume-link 5.2)
+        if self.link_sheet.is_some() {
+            self.link_input(a);
             return;
         }
         if let Some(ov) = self.overlay.take() {
@@ -1915,8 +1954,13 @@ impl<S: SystemAdapter> App<S> {
     /// Overclock for any emulator, but only when the service published a factory point
     /// (`overclock_points`, read into `energy` when the sheet opens).
     fn menu_rows(&self, sys: usize, game: Option<GameRef>, sub: bool) -> Vec<Row> {
-        if game.is_some() && !sub {
-            return vec![Row::Start, Row::StartState, Row::Settings, Row::Favorite];
+        if let (Some(g), false) = (game, sub) {
+            let mut rows = vec![Row::Start];
+            if self.link_row(g) {
+                rows.push(Row::Link);
+            }
+            rows.extend([Row::StartState, Row::Settings, Row::Favorite]);
+            return rows;
         }
         let eff = self.effective(sys, game);
         let libretro = self.runner_of(&eff.emulator).is_some_and(|r| r.kind == Kind::Libretro);
@@ -2034,6 +2078,11 @@ impl<S: SystemAdapter> App<S> {
         // `saved` is already Auto first, then by number
         for s in saved.iter().filter(|s| slots.usable.contains(&s.key)) {
             rows.push(SlotRow::Saved { key: s.key.clone(), stamp: s.modified.and_then(lume_core::states::Stamp::local) });
+        }
+        // the copies of the save made before the matches (lume-link 5.2), last
+        let copies = self.save_set(g).list().len();
+        if copies > 0 {
+            rows.push(SlotRow::Copies(copies));
         }
         rows
     }
@@ -2173,7 +2222,10 @@ impl<S: SystemAdapter> App<S> {
                 focus = focus.min(rows.len() - 1);
                 match a {
                     // B in the Settings submenu goes back to the game menu, on Settings
-                    Action::B if sub => return Some(Overlay::Menu { sys, game, focus: 2, sub: false }),
+                    Action::B if sub => {
+                        let at = self.menu_rows(sys, game, false).iter().position(|r| *r == Row::Settings).unwrap_or(0);
+                        return Some(Overlay::Menu { sys, game, focus: at, sub: false });
+                    }
                     Action::B => return None,
                     Action::Up => focus = (focus + rows.len() - 1) % rows.len(),
                     Action::Down => focus = (focus + 1) % rows.len(),
@@ -2192,11 +2244,17 @@ impl<S: SystemAdapter> App<S> {
                             self.launch(game.unwrap(), None);
                             return None;
                         }
+                        Row::Link => {
+                            // the game menu gives way to the invitation's sheet
+                            self.link_invite(game.unwrap());
+                            return None;
+                        }
                         Row::StartState => {
                             let g = game.unwrap();
                             let s = self.slots(g);
-                            // dimmed when the effective core has no state (D7)
-                            if !s.usable.is_empty() {
+                            // dimmed when the effective core has no state (D7) and the game
+                            // has no copy of its save (lume-link 5.2)
+                            if !s.usable.is_empty() || !self.save_set(g).list().is_empty() {
                                 return Some(Overlay::Slots(SlotList::new(g, self.slot_rows(g))));
                             }
                         }
@@ -2232,15 +2290,20 @@ impl<S: SystemAdapter> App<S> {
                 match list.key(a) {
                     Outcome::Stay => {}
                     // back on "Save states" of the game menu
-                    Outcome::Back => return Some(Overlay::Menu { sys: game.sys, game: Some(game), focus: 1, sub: false }),
+                    Outcome::Back => {
+                        let at = self.menu_rows(game.sys, Some(game), false).iter().position(|r| *r == Row::StartState).unwrap_or(0);
+                        return Some(Overlay::Menu { sys: game.sys, game: Some(game), focus: at, sub: false });
+                    }
                     Outcome::Start(slot) => {
                         self.launch(game, Some(slot));
                         return None;
                     }
                     Outcome::Delete(key) => self.delete_slot(&mut list, &key),
+                    Outcome::Copies => return Some(Overlay::Copies { game, focus: 0, ask: None }),
                 }
                 Some(Overlay::Slots(list))
             }
+            Overlay::Copies { game, focus, ask } => self.copies_input(game, focus, ask, a),
             Overlay::Keyboard { mut focus } => {
                 let row_len = |r: usize| if r < KEYS.len() { KEYS[r].chars().count() } else { KEY_ACTIONS };
                 let (mut r, mut c) = (focus / 16, focus % 16);
@@ -2310,6 +2373,34 @@ impl<S: SystemAdapter> App<S> {
                 self.leave_for_game(g);
             }
             Err(e) => lume_core::log::line("lume-ui", &format!("launch file not written: {e}")),
+        }
+    }
+
+    /// The game opened as part of a match (lume-link 5.2, 6.1): the launch of a game alone, from
+    /// its current save (no state loaded), with the `link=` line lume-run opens the match by.
+    /// False when the launch file was not written.
+    fn launch_linked(&mut self, g: GameRef, link: String) -> bool {
+        let eff = self.effective(g.sys, Some(g));
+        let Some(runner) = self.runner_of(&eff.emulator).cloned() else {
+            lume_core::log::line("lume-ui", &format!("runner {} missing", eff.emulator.runner));
+            return false;
+        };
+        let id = self.lib.systems[g.sys].id.clone();
+        let mut req = launch::game(&self.dirs, &self.catalog, &runner, &id, self.lib.path(g), &eff, None);
+        req.link = Some(link);
+        match req.write(&self.runtime, false) {
+            Ok(()) => {
+                self.link_sheet = None;
+                self.overlay = None;
+                self.system = None;
+                self.exit = Some(Exit::Launch);
+                self.leave_for_game(g);
+                true
+            }
+            Err(e) => {
+                lume_core::log::line("lume-ui", &format!("launch file not written: {e}"));
+                false
+            }
         }
     }
 
@@ -2982,6 +3073,7 @@ impl<S: SystemAdapter> App<S> {
             let ov = match ov {
                 Overlay::Menu { sys, game, focus, sub } => Overlay::Menu { sys: *sys, game: *game, focus: *focus, sub: *sub },
                 Overlay::Slots(list) => Overlay::Slots(list.clone()),
+                Overlay::Copies { game, focus, ask } => Overlay::Copies { game: *game, focus: *focus, ask: *ask },
                 Overlay::Keyboard { focus } => Overlay::Keyboard { focus: *focus },
             };
             self.draw_overlay(c, &ov, w, h);
@@ -2991,6 +3083,14 @@ impl<S: SystemAdapter> App<S> {
                 let dimmed = th.color("bg").under(th.color("overlay"));
                 self.draw_status_battery_on(c, w, dimmed);
             }
+        }
+        // an invitation's sheet (lume-link 5.2): over the screens and sheets, the battery
+        // undimmed in its spot as over the other sheets
+        if self.link_sheet.is_some() {
+            self.draw_link(c, w, h);
+            let dimmed = th.color("bg").under(th.color("overlay"));
+            let dimmed = if self.overlay.as_ref().is_some_and(|o| !matches!(o, Overlay::Keyboard { .. })) { dimmed.under(th.color("overlay")) } else { dimmed };
+            self.draw_status_battery_on(c, w, dimmed);
         }
         // the system menu: above every screen and sheet, under the short notices
         if let Some(m) = self.system {
@@ -3887,18 +3987,21 @@ impl<S: SystemAdapter> App<S> {
                     let plain = |label: String| SheetRow { label, value: SheetValue::None, enabled: true, cycle: false };
                     out.push(match row {
                         Row::Start => plain(self.tr("start")),
+                        Row::Link => SheetRow { label: self.tr("link_play"), value: SheetValue::Text(self.link_row_value()), enabled: true, cycle: false },
                         Row::Settings => plain(self.tr("settings")),
                         Row::StartState => {
                             // states belong to a core: say so when they are in another one
                             let s = self.slots(game.unwrap());
-                            let v = if !s.usable.is_empty() {
+                            // the copies of the save live in the list too (lume-link 5.2)
+                            let copies = !self.save_set(game.unwrap()).list().is_empty();
+                            let v = if !s.usable.is_empty() || copies {
                                 SheetValue::None
                             } else if s.other_core > 0 {
                                 SheetValue::Text(self.texts.n("other_core", s.other_core))
                             } else {
                                 SheetValue::Text(self.tr("no_states"))
                             };
-                            SheetRow { label: self.tr("start_state"), value: v, enabled: !s.usable.is_empty(), cycle: false }
+                            SheetRow { label: self.tr("start_state"), value: v, enabled: !s.usable.is_empty() || copies, cycle: false }
                         }
                         Row::Emulator | Row::Aspect | Row::Shader => {
                             let key = match row {
@@ -3946,6 +4049,7 @@ impl<S: SystemAdapter> App<S> {
                 self.draw_sheet(c, w, h, cover, &title, &subtitle, &out, *focus);
             }
             Overlay::Slots(list) => self.draw_slots(c, list, w, h),
+            Overlay::Copies { game, focus, ask } => self.draw_copies(c, *game, *focus, *ask, w, h),
             Overlay::Keyboard { .. } => {}
         }
     }
@@ -4182,9 +4286,11 @@ impl<S: SystemAdapter> App<S> {
                     let m = std::fs::metadata(&p).ok().and_then(|m| m.modified().ok());
                     (p, m)
                 }),
-                SlotRow::New(_) => None,
+                SlotRow::New(_) | SlotRow::Copies(_) => None,
             })
             .collect();
+        // the newest copy of the save, for the Copies row's date
+        let newest = l.rows.iter().any(|r| matches!(r, SlotRow::Copies(_))).then(|| self.save_set(l.game).list().into_iter().next()).flatten();
         let keep: Vec<PathBuf> = thumbs.iter().flatten().map(|(p, _)| p.clone()).collect();
         self.free_slot_pictures(c, &keep);
         for (j, &i) in shown.iter().enumerate() {
@@ -4203,6 +4309,8 @@ impl<S: SystemAdapter> App<S> {
                     let plus = ef(1.6);
                     c.text_bold("+", tb.x + tb.w / 2, tb.y + ((tb.h as f32 - plus * 1.172) / 2.0).round() as i32, plus, col, Align::Center, tb.w);
                 }
+                // the copies of the save: a plain box (no picture)
+                SlotRow::Copies(_) => c.fill(tb, ef(0.25).round() as i32, th.color("tile_bg_opaque")),
                 SlotRow::Saved { .. } => {
                     c.fill(tb, ef(0.25).round() as i32, th.color("tile_bg_opaque"));
                     if let Some(Some((p, m))) = thumbs.get(j) {
@@ -4220,6 +4328,7 @@ impl<S: SystemAdapter> App<S> {
             let (title, date) = match row {
                 SlotRow::New(k) => (self.tr("ss_new"), format!("{} · {}", self.slot_name(&k.to_string()), self.tr("ss_empty"))),
                 SlotRow::Saved { key, stamp } => (self.slot_name(key), stamp.map(|s| s.short()).unwrap_or_default()),
+                SlotRow::Copies(_) => (self.tr("link_copies"), newest.as_ref().map(|k| format!("{} {}", k.date(), k.time())).unwrap_or_default()),
             };
             let tx = tb.right() + ef(0.6).round() as i32;
             let tw = (cx + lw - ef(0.4)).round() as i32 - tx;
@@ -4274,14 +4383,23 @@ impl<S: SystemAdapter> App<S> {
                     None => self.slot_name(key),
                 }
             }
+            // the copies: what they are, in the picture's place
+            Some(SlotRow::Copies(_)) => {
+                c.fill(big, th.em("radius_tile", w), th.color("tile_bg_opaque"));
+                let note = self.tr("link_copies_x");
+                c.text(&note, big.x + big.w / 2, text_y(big.y as f32 + (big.h as f32 - line) / 2.0, line), px, muted, Align::Center, big.w - 16);
+                self.tr("link_copies")
+            }
             None => String::new(),
         };
         let cap_y = by + rw * 0.75 + ef(0.35);
         c.text(&caption, rx.round() as i32, text_y(cap_y, head_h), px, fg, Align::Left, rw.round() as i32);
         // the hints inside the sheet: X only where there is something to delete
         let focused_new = matches!(l.focused(), Some(SlotRow::New(_)) | None);
-        let mut hints = vec![(NAV_UD, self.tr("hint_navigate")), ("A", self.tr(if focused_new { "ss_fresh" } else { "ss_start" }))];
-        if !focused_new {
+        let focused_copies = matches!(l.focused(), Some(SlotRow::Copies(_)));
+        let a_hint = if focused_copies { "hint_open" } else if focused_new { "ss_fresh" } else { "ss_start" };
+        let mut hints = vec![(NAV_UD, self.tr("hint_navigate")), ("A", self.tr(a_hint))];
+        if !focused_new && !focused_copies {
             hints.push(("X", self.tr("ss_delete")));
         }
         hints.push(("B", self.tr("hint_back")));
