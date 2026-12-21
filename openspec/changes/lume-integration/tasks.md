@@ -1,0 +1,72 @@
+# Tasks
+
+## Grafo de execução
+
+Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
+
+**Recursos exclusivos:** `CPU` (um build pesado por vez, sob a proteção de calor), `ARCH:armv7` e `ARCH:aarch64` (um `lume pkg` por arquitetura), `GA36`, `R36S`, `USUARIO` (ação física ou olho humano), `MERGE` (um merge por vez). Sem nó `TREE`. Valem também para as outras changes ativas do branch: `lume-link`, `launcher-adjustments`, `battery-tracking` e `r36s-gpu-wake`.
+
+**Executores:** `AG` = subagente em `out/worktrees/<nó>` (código e teste de unidade); `PR` = sessão principal (merge, build, aparelho, aprovação do usuário).
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | AG | sonnet | 1 |
+| 1.2 | 1.1 | — | AG | opus | 1 |
+| 2.1 | 1.2 | — | AG | opus | 2 |
+| 2.2 | 1.2 | — | AG | opus | 2 |
+| 3.1 | 2.1 | — | AG | opus | 3 |
+| 3.2 | 2.1 | — | AG | opus | 3 |
+| 3.3 | 2.1 | — | AG | sonnet | 3 |
+| 3.4 | 2.1 | — | AG | sonnet | 3 |
+| 4.1 | 2.2, 3.1, 3.2, 3.3, 3.4 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 4 |
+| 4.2 | 4.1 | GA36, R36S, USUARIO | PR | — | 5 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+
+**Trilhas e caminho crítico (`*`):**
+
+```
+*1.1 --> *1.2 --+--> *2.1 --+--> *3.1 --+
+                |           +--> 3.2 ---+
+                |           +--> 3.3 ---+--> *4.1 --> *4.2
+                |           +--> 3.4 ---+
+                +--> 2.2 ----------------+
+```
+
+**Ondas:**
+
+1. 1.1 (inventário) e 1.2 (contrato congelado).
+2. 2.1 (clientes no `lume-core` e teste do inventário) e 2.2 (`lume-ctl`).
+3. 3.1 a 3.4 (migração por grupo de serviços, em paralelo: cada grupo mexe em serviços diferentes).
+4. 4.1 (build e prova sem o usuário).
+5. 4.2 (olho do usuário no `lume-ctl` e o uso normal dos consoles).
+
+**Janelas de aparelho:** **J1 (onda 5):** os dois consoles no PC; o usuário usa o console normalmente (jogo, suspensão, Wi-Fi ou Bluetooth se houver, ligação entre consoles) e olha o `lume-ctl status` e o `watch`. Pode juntar as provas abertas da `lume-link`.
+
+## 1. Inventário e contrato
+
+- [ ] 1.1 Inventário de todos os canais em `docs/SERVICOS.md` (português): por serviço, cada caminho em `/run/lume/` e `/run/user/<uid>/lume/`, quem escreve, quem lê, formato (com uma linha de exemplo), versão e quando existe, levantado do código (`aports/lume-*`, `lume/`, os patches dos cores em `aports/_lume_patches/`). `docs/LOGS.md`, `docs/LUME-LINK.md` e `docs/LAUNCHER.md` apontam para ele. Verificação: cada caminho achado por `rg` no código está na tabela, e a tabela não cita caminho que ninguém usa (conferido à mão nesta tarefa; o teste automático é a 2.1).
+- [ ] 1.2 Contrato congelado no `lume-core` (D1, D2): o módulo do contrato (estado inteiro e atômico com `version <n>`, pedido de uma linha que não bloqueia, leitor que recusa versão desconhecida e registra uma vez), com testes de leitura e escrita, estado cortado no meio, versão nova e serviço parado; os formatos de linha `chave valor` e as exceções em JSON (`link/state`, `link/cmd`) descritos no `docs/SERVICOS.md`. Verificação: `cargo test -p lume-core` com os testes do contrato.
+
+## 2. Clientes e ferramenta
+
+- [ ] 2.1 Um cliente no `lume-core` para cada canal do inventário que ainda não tem (os sinais `link-want`, `link-auto`, `link-cable`, `link-search`, `usb/address`, `usb/console-host`, `match` do `lume-power`, `hud`, `audio/output` e o que mais o inventário mostrar), e os programas em Rust (`lume-run`, `lume-ui`, `lume-menu`, `lume-link`) passando a usar só os clientes. Teste do inventário (D5): falha com caminho fora da tabela, caminho da tabela que ninguém usa, ou programa Rust que nomeia um caminho do inventário fora dos clientes. Verificação: `cargo test` dos crates mexidos e o teste do inventário verdes.
+- [ ] 2.2 `lume-ctl` (D4) no pacote `lume-launcher`: `status` (um bloco por serviço, ou "not running", em bem menos de 1 s), `watch` (inotify nas pastas do inventário e o `events.log`, mudança impressa em até 1 s, sem laço de sondagem) e `<serviço> <pedido>` (manda pelo cliente e diz onde ver o resultado), saída em inglês; o `lume dev` do PC ganha `lume dev ctl <args>` que roda o `lume-ctl` do console. Verificação: testes do `lume-ctl` com serviços falsos em pastas temporárias (estado ausente, versão desconhecida, pedido com o serviço parado), o `lume dev ctl` testado com o ssh falso, e a seção do `lume-ctl` no `docs/SERVICOS.md` e no manual de desenvolvimento da wiki (`docs/wiki/*/…-Desenvolvimento.md`).
+
+## 3. Migração por grupo de serviços (D6)
+
+Cada tarefa: escritor (shell ou Rust), leitores e cliente no mesmo merge; testes de contrato dos dois lados (a mesma linha de exemplo lida e escrita pelos dois); o `docs/SERVICOS.md` atualizado. Um canal que já segue o contrato só ganha a versão e os testes.
+
+- [ ] 3.1 Ligação entre consoles: os sinais `link-*` de `/run/user/<uid>/lume/` (formato e versão declarados, D3), `usb/*` do `usb-gadget` e o `match` do `lume-power`. Verificação: suíte do `usb-gadget` e testes do `lume-run` e do `lume-link` com as linhas de exemplo do contrato; nenhum leitor à mão no teste do inventário.
+- [ ] 3.2 Energia e sono: `power`/`power.state`, `powerctl.state` e `sleep/` no contrato (estado em `/run/lume/power/state` e `/run/lume/sleep/state`, os caminhos antigos mantidos como ligação simbólica até nenhum leitor depender deles). Verificação: `tests/unit/test_power_service.py`, a suíte do `lume-sleep` e os testes do `lume-core` (`power`, `powerstate`, `sleep`) verdes com as linhas do contrato.
+- [ ] 3.3 Bluetooth e Wi-Fi: `bt/` e `net/` (os verbos e respostas de hoje viram `cmd` e `state` com versão). Verificação: `tests/net/test_btd.sh`, `tests/net/test_netd.sh` e os testes `bluetooth` e `wifi` do `lume-core`.
+- [ ] 3.4 Cartão, relógio, áudio e progresso: `card/`, `clock/`, `audio/output` e `progress/`. Verificação: `tests/card/test_card.sh`, `tests/clock/*.sh`, `tests/audio/*.sh`, `tests/progress/test_progress.sh` e os testes do `lume-core`.
+
+## 4. Build e prova
+
+- [ ] 4.1 Build dos dois consoles com tudo mesclado (incluindo `lume-launcher-data` quando um texto mudar) e instalação; sem o usuário: `lume-ctl status` e `watch` nos dois consoles por ssh, o launcher parado sem processo novo (`ps`) e CPU zero em 30 s, tempo de boot dentro do ruído do build anterior, e o `lume-link` ligando pelo cabo como antes (se os dois consoles estiverem no cabo direto). Verificação: os números anotados aqui.
+- [ ] 4.2 Uso normal com o usuário (J1): um jogo, a suspensão e o despertar, Wi-Fi ou Bluetooth se houver adaptador, a ligação entre consoles, e o `lume-ctl status`/`watch` acompanhando. Verificação: nenhum erro de versão desconhecida nem de canal ausente nos `events.log` dos dois consoles, e o usuário aprova.
+
+## Workflow follow-up
+
+- Arquivar a change depois da 4.2.
