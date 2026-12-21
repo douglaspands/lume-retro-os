@@ -21,6 +21,7 @@
 //! when lume-menu fails, the same menu line goes to RetroArch's `LUME_MENU` widget (patch
 //! 0012); the hint has no RetroArch widget since launcher-adjustments 10.1.
 
+use crate::linkcall::{CallRow, Sheet};
 use lume_core::gametext::{text, Text};
 use lume_core::input::{HoldEntry, Nav};
 
@@ -34,6 +35,10 @@ pub enum Item {
     LoadState,
     /// "◀ Slot N ▶": ◀▶ change the current slot, A does nothing
     Slot,
+    /// "Call another console" (lume-link 5.3), with the other console's model at the right
+    Call,
+    /// "Look for another console" on the direct cable (lume-link 5.4)
+    Find,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +47,8 @@ pub enum State {
     List { focus: usize },
     /// Reset or End waiting for Yes; `yes` is the focus (false: No, the default)
     Confirm { item: Item, yes: bool },
+    /// a sheet of the call to another console (lume-link 5.3, 5.4), in place of the list
+    Sheet { sheet: Sheet, focus: usize },
 }
 
 /// What lume-run does for the menu.
@@ -63,6 +70,14 @@ pub enum Effect {
     LoadState,
     /// ◀ (-1) or ▶ (+1) on the slot row
     Slot(i32),
+    /// A on "Call another console" (or "Call again"): the call goes out (linkcall.rs)
+    Call,
+    /// Cancel (or B) on the waiting sheet
+    CallCancel,
+    /// A on "Look for another console": the search on the direct cable
+    Find,
+    /// Cancel (or B) on the search sheet
+    FindCancel,
 }
 
 pub struct Menu {
@@ -81,6 +96,11 @@ pub struct Menu {
     reserve: bool,
     /// a match with another console (lume-link D8): no Reset and no Load state
     linked: bool,
+    /// the line of the call to another console (lume-link 5.3, 5.4); none for a game without a
+    /// link mode, with no cable for one that does not link by cable, or in a match
+    call_row: Option<CallRow>,
+    /// the other console as the sheets name it (its model)
+    other: String,
     lang: String,
     app: String,
     title: String,
@@ -99,6 +119,8 @@ impl Menu {
             slot_row: None,
             reserve: false,
             linked: false,
+            call_row: None,
+            other: String::new(),
             lang: lang.into(),
             app: app.into(),
             title: title.into(),
@@ -137,9 +159,115 @@ impl Menu {
         self.linked = linked;
     }
 
+    /// The line of the call (lume-link 5.3, 5.4) for the moment; the list keeps its focus on the
+    /// same item when the line comes or goes under it. True when the list changed.
+    pub fn set_call_row(&mut self, row: Option<CallRow>) -> bool {
+        if let Some(CallRow::Call(other)) = &row {
+            if !other.is_empty() {
+                self.other = other.clone();
+            }
+        }
+        if row == self.call_row {
+            return false;
+        }
+        let at = self.focused_in_list();
+        self.call_row = row;
+        if let (State::List { .. }, Some(item)) = (self.state, at) {
+            // the call line becomes the other one (the search found a console): the focus follows
+            let item = match item {
+                Item::Find | Item::Call if self.items().contains(&Item::Call) => Item::Call,
+                Item::Find | Item::Call if self.items().contains(&Item::Find) => Item::Find,
+                i => i,
+            };
+            self.state = State::List { focus: self.items().iter().position(|i| *i == item).unwrap_or(0) };
+        }
+        true
+    }
+
+    /// The other console as the sheets name it, when the call line does not say it (a search).
+    pub fn set_other(&mut self, other: &str) {
+        if !other.is_empty() {
+            self.other = other.into();
+        }
+    }
+
+    fn focused_in_list(&self) -> Option<Item> {
+        match self.state {
+            State::List { focus } => self.items().get(focus).copied(),
+            _ => None,
+        }
+    }
+
+    /// The sheet on the screen (None: the list, a confirmation or closed).
+    pub fn sheet(&self) -> Option<Sheet> {
+        match self.state {
+            State::Sheet { sheet, .. } => Some(sheet),
+            _ => None,
+        }
+    }
+
+    /// A sheet of the call over the open menu; nothing when the menu is closed (lume-run shows a
+    /// notice then). Refused opens on OK, the negative; the others on their only line.
+    pub fn show_sheet(&mut self, sheet: Sheet) -> bool {
+        if self.state == State::Closed {
+            return false;
+        }
+        let focus = if sheet == Sheet::Refused { 1 } else { 0 };
+        self.state = State::Sheet { sheet, focus };
+        true
+    }
+
+    /// Back to the list from a sheet, on the line of the call (or the first item).
+    pub fn back_to_list(&mut self) {
+        if let State::Sheet { sheet, .. } = self.state {
+            let item = if matches!(sheet, Sheet::Search { .. } | Sheet::NotFound) { Item::Find } else { Item::Call };
+            let items = self.items();
+            let at = items.iter().position(|i| *i == item).or_else(|| items.iter().position(|i| matches!(i, Item::Call | Item::Find)));
+            self.state = State::List { focus: at.unwrap_or(0) };
+        }
+    }
+
+    /// The lines of a sheet and what A does on each.
+    fn sheet_lines(&self, sheet: Sheet) -> Vec<(Text, Option<Effect>)> {
+        match sheet {
+            Sheet::Waiting => vec![(Text::Cancel, Some(Effect::CallCancel))],
+            Sheet::Search { .. } => vec![(Text::Cancel, Some(Effect::FindCancel))],
+            // the affirmative on top, the focus on the negative (confirm-yes-on-top)
+            Sheet::Refused => vec![(Text::CallAgain, Some(Effect::Call)), (Text::Ok, None)],
+            _ => vec![(Text::Ok, None)],
+        }
+    }
+
+    /// The title and the line under it of a sheet.
+    fn sheet_texts(&self, sheet: Sheet) -> (String, String) {
+        let other = match (self.other.is_empty(), self.lang.as_str()) {
+            (false, _) => self.other.clone(),
+            (true, "es") => "consola".into(),
+            (true, _) => "console".into(),
+        };
+        let t = |x: Text| text(&self.lang, x, &other);
+        match sheet {
+            Sheet::Waiting => (t(Text::CallWaitT), t(Text::CallWaitX)),
+            Sheet::Refused => (t(Text::CallRefusedT), t(Text::CallRefusedX)),
+            Sheet::Busy => (t(Text::CallBusyT), t(Text::CallBusyX)),
+            Sheet::NoMode => (t(Text::CallNoModeT), t(Text::CallNoModeX)),
+            Sheet::CardFull => (t(Text::CardFullT), t(Text::CardFullX)),
+            Sheet::CopyFail => (t(Text::CopyFailT), t(Text::CopyFailX)),
+            Sheet::Lost => (t(Text::LinkLost), t(Text::CallLostX)),
+            Sheet::Search { power } => (t(Text::SearchT), t(if power { Text::SearchX } else { Text::SearchNoPowerX })),
+            Sheet::NotFound => (t(Text::NotFoundT), t(Text::NotFoundX)),
+        }
+    }
+
+    /// The title and line of a sheet, for the notice shown when it comes with the menu closed.
+    pub fn sheet_notice(&self, sheet: Sheet) -> (String, String) {
+        self.sheet_texts(sheet)
+    }
+
     /// The order the user chose (2026-12-01, launcher-adjustments 12.4): End, Reset, then the
     /// save state items at the end in this order: Save state, Load state, ◀ Slot N ▶. In a
-    /// match, without Reset and Load state.
+    /// match, without Reset and Load state. The line of the call (lume-link 5.3) comes after
+    /// Reset, before the save state items; never in a match nor in RetroArch's widget.
     pub fn items(&self) -> Vec<Item> {
         if self.unresponsive {
             return vec![Item::End, Item::ForceClose];
@@ -147,6 +275,12 @@ impl Menu {
         let mut v = vec![Item::End];
         if self.has_reset && !self.linked {
             v.push(Item::Reset);
+        }
+        match &self.call_row {
+            Some(_) if self.linked || self.reserve => {}
+            Some(CallRow::Call(_)) => v.push(Item::Call),
+            Some(CallRow::Find) => v.push(Item::Find),
+            None => {}
         }
         if self.slot_row.is_some() && !self.reserve {
             v.push(Item::SaveState);
@@ -169,6 +303,8 @@ impl Menu {
         match self.state {
             State::List { focus } => self.items().get(focus).copied(),
             State::Confirm { item, .. } => Some(item),
+            State::Sheet { sheet: Sheet::Search { .. } | Sheet::NotFound, .. } => Some(Item::Find),
+            State::Sheet { .. } => Some(Item::Call),
             State::Closed => None,
         }
     }
@@ -225,6 +361,9 @@ impl Menu {
                                 vec![Effect::Close, Effect::LoadState]
                             }
                             Item::Slot => vec![],
+                            // lume-run sends the call and puts its sheet up (show_sheet)
+                            Item::Call => vec![Effect::Call],
+                            Item::Find => vec![Effect::Find],
                             item @ (Item::Reset | Item::End) => {
                                 self.state = State::Confirm { item, yes: false };
                                 vec![]
@@ -235,6 +374,31 @@ impl Menu {
                         return vec![Effect::Slot(if n == Nav::Left { -1 } else { 1 })];
                     }
                     Nav::Left | Nav::Right => {}
+                }
+                vec![]
+            }
+            // a sheet of the call: ▲▼ move (stopping at the ends), A does the line's action, B
+            // is the negative: Cancel of a wait or a search, back to the list otherwise
+            State::Sheet { sheet, focus } => {
+                let lines = self.sheet_lines(sheet);
+                let last = lines.len() - 1;
+                match n {
+                    Nav::Up => self.state = State::Sheet { sheet, focus: focus.saturating_sub(1) },
+                    Nav::Down => self.state = State::Sheet { sheet, focus: (focus + 1).min(last) },
+                    Nav::Left | Nav::Right => {}
+                    Nav::A | Nav::B => {
+                        let act = match (n, sheet) {
+                            (Nav::B, Sheet::Waiting) => Some(Effect::CallCancel),
+                            (Nav::B, Sheet::Search { .. }) => Some(Effect::FindCancel),
+                            (Nav::B, _) => None,
+                            _ => lines[focus.min(last)].1,
+                        };
+                        // Call again keeps the sheet for lume-run to put the wait up
+                        if act != Some(Effect::Call) {
+                            self.back_to_list();
+                        }
+                        return act.into_iter().collect();
+                    }
                 }
                 vec![]
             }
@@ -279,6 +443,13 @@ impl Menu {
                 let clean = |s: &str| s.replace(['|', '\t'], " ");
                 return format!("◀ {} ▶\t{}\t{}", clean(&label), clean(&value), text(&self.lang, Text::ChangeSlot, ""));
             }
+            // the other console's model at the right of the line, as the launcher's line
+            Item::Call => {
+                let other = self.other.replace(['|', '\t'], " ");
+                let label = text(&self.lang, Text::CallOther, "");
+                return if other.is_empty() { label } else { format!("{label}\t{other}") };
+            }
+            Item::Find => Text::FindOther,
         };
         text(&self.lang, t, &self.app)
     }
@@ -301,6 +472,17 @@ impl Menu {
                 };
                 let mut parts = vec![title];
                 parts.extend(self.items().into_iter().map(|i| self.label(i)));
+                parts.push(focus.to_string());
+                parts.join("|")
+            }
+            // `title\t\tline|line|...|focus`: lume-menu draws the line under the title; RetroArch's
+            // widget (the reserve) gets the title and the lines only
+            State::Sheet { sheet, focus } => {
+                let clean = |s: String| s.replace(['|', '\t'], " ");
+                let (title, sub) = self.sheet_texts(sheet);
+                let head = if self.reserve { clean(title) } else { format!("{}\t\t{}", clean(title), clean(sub)) };
+                let mut parts = vec![head];
+                parts.extend(self.sheet_lines(sheet).into_iter().map(|(t, _)| text(&self.lang, t, "")));
                 parts.push(focus.to_string());
                 parts.join("|")
             }
@@ -669,6 +851,138 @@ mod tests {
         assert_eq!(m.state, State::Confirm { item: Item::End, yes: false });
         m.nav(Nav::B);
         assert_eq!(m.state, State::List { focus: 0 });
+    }
+
+    #[test]
+    fn the_call_line_comes_after_reset_with_the_other_console() {
+        // lume-link 5.3, the prototype's ?tela=menu-call (jogo.html)
+        for (lang, line) in [
+            ("pt", "Alpha|Encerrar jogo|Reiniciar|Chamar outro console\tGA36|Gravar estado|Carregar estado|◀ Slot 1 ▶\t28/11 21:40\tTrocar de slot|2"),
+            ("en", "Alpha|End game|Reset|Call another console\tGA36|Save state|Load state|◀ Slot 1 ▶\t28/11 21:40\tChange slot|2"),
+            ("es", "Alpha|Salir del juego|Reiniciar|Llamar a otra consola\tGA36|Guardar estado|Cargar estado|◀ Slot 1 ▶\t28/11 21:40\tCambiar de slot|2"),
+        ] {
+            let mut m = with_slots(lang);
+            m.set_call_row(Some(CallRow::Call("GA36".into())));
+            m.tap();
+            m.nav(Nav::Down);
+            m.nav(Nav::Down);
+            assert_eq!(m.draw_text(), line);
+            assert_eq!(m.nav(Nav::A), [Effect::Call]);
+        }
+        // the search line of a game that links by cable, with no session (5.4)
+        let mut m = ra();
+        m.set_call_row(Some(CallRow::Find));
+        m.tap();
+        assert_eq!(m.draw_text(), "Alpha|End game|Reset|Look for another console|0");
+        m.nav(Nav::Down);
+        m.nav(Nav::Down);
+        assert_eq!(m.nav(Nav::A), [Effect::Find]);
+        // no line in a match, in RetroArch's widget, nor over a silent application
+        let mut m = ra();
+        m.set_call_row(Some(CallRow::Call("GA36".into())));
+        m.set_linked(true);
+        assert_eq!(m.items(), [Item::End]);
+        m.set_linked(false);
+        m.set_reserve(true);
+        assert_eq!(m.items(), [Item::End, Item::Reset]);
+        m.set_reserve(false);
+        m.unresponsive = true;
+        assert_eq!(m.items(), [Item::End, Item::ForceClose]);
+    }
+
+    #[test]
+    fn the_waiting_sheet_cancels_with_a_or_b_and_the_tap_closes_it() {
+        let mut m = ra();
+        m.set_call_row(Some(CallRow::Call("GA36".into())));
+        m.tap();
+        m.nav(Nav::Down);
+        m.nav(Nav::Down);
+        assert_eq!(m.nav(Nav::A), [Effect::Call]);
+        assert!(m.show_sheet(Sheet::Waiting));
+        assert_eq!(m.draw_text(), "Invitation sent\t\tWaiting for the GA36 to accept. The game goes on from where it stopped.|Cancel|0");
+        assert_eq!(m.nav(Nav::B), [Effect::CallCancel]);
+        assert_eq!(m.state, State::List { focus: 2 }, "back on the call line");
+        m.nav(Nav::A);
+        m.show_sheet(Sheet::Waiting);
+        assert_eq!(m.nav(Nav::A), [Effect::CallCancel]);
+        // the Fn tap closes the menu with the call going on; it opens again on its line
+        m.nav(Nav::A);
+        m.show_sheet(Sheet::Waiting);
+        assert_eq!(m.tap(), [Effect::Close]);
+        assert!(!m.show_sheet(Sheet::Refused), "no sheet with the menu closed: a notice");
+        m.tap();
+        assert_eq!(m.state, State::List { focus: 2 });
+        // RetroArch's widget gets no line under the title
+        m.nav(Nav::A);
+        m.show_sheet(Sheet::Waiting);
+        m.set_reserve(true);
+        assert_eq!(m.draw_text(), "Invitation sent|Cancel|0");
+    }
+
+    #[test]
+    fn the_refusal_puts_call_again_on_top_with_the_focus_on_ok() {
+        for (lang, line) in [
+            ("pt", "O GA36 não aceitou\t\tO convite foi recusado ou ninguém respondeu.|Chamar de novo|OK|1"),
+            ("en", "The GA36 did not accept\t\tThe invitation was declined or nobody answered.|Call again|OK|1"),
+            ("es", "La GA36 no aceptó\t\tLa invitación fue rechazada o nadie respondió.|Llamar de nuevo|OK|1"),
+        ] {
+            let mut m = Menu::new(lang, "RetroArch", "Alpha", true);
+            m.set_call_row(Some(CallRow::Call("GA36".into())));
+            m.tap();
+            m.show_sheet(Sheet::Refused);
+            assert_eq!(m.draw_text(), line);
+            // A without moving: OK, back to the list
+            assert!(m.nav(Nav::A).is_empty());
+            assert_eq!(m.state, State::List { focus: 2 });
+            // Up reaches Call again, which calls again from the sheet
+            m.show_sheet(Sheet::Refused);
+            m.nav(Nav::Up);
+            assert_eq!(m.nav(Nav::A), [Effect::Call]);
+            assert_eq!(m.sheet(), Some(Sheet::Refused), "lume-run puts the wait up");
+        }
+    }
+
+    #[test]
+    fn the_sheets_of_the_call_in_three_languages() {
+        let all = [Sheet::Busy, Sheet::NoMode, Sheet::CardFull, Sheet::CopyFail, Sheet::Lost, Sheet::Search { power: true }, Sheet::Search { power: false }, Sheet::NotFound];
+        for lang in ["pt", "en", "es"] {
+            for s in all {
+                let mut m = Menu::new(lang, "RetroArch", "Alpha", true);
+                m.set_call_row(Some(CallRow::Find));
+                m.set_other("R36S");
+                m.tap();
+                m.show_sheet(s);
+                let t = m.draw_text();
+                let (head, rest) = t.split_once('|').unwrap();
+                let (title, sub) = head.split_once("\t\t").expect(&t);
+                assert!(!title.is_empty() && !sub.is_empty() && !sub.contains('\t'), "{lang} {s:?}: {t}");
+                assert!(rest.ends_with("|0") && rest.matches('|').count() == 1, "one line, focused: {t}");
+            }
+        }
+        let mut m = Menu::new("pt", "RetroArch", "Alpha", true);
+        m.set_call_row(Some(CallRow::Find));
+        m.tap();
+        m.show_sheet(Sheet::Search { power: true });
+        assert_eq!(m.draw_text(), "Procurando pelo cabo\t\tLigue o cabo USB-C nos dois consoles. Leva até 20 segundos.|Cancelar|0");
+        assert_eq!(m.nav(Nav::B), [Effect::FindCancel]);
+        assert_eq!(m.state, State::List { focus: 2 });
+        // the search found the other console: the line becomes the call, the focus stays on it
+        assert!(m.set_call_row(Some(CallRow::Call("GA36".into()))));
+        assert_eq!(m.state, State::List { focus: 2 });
+        assert_eq!(m.draw_text(), "Alpha|Encerrar jogo|Reiniciar|Chamar outro console\tGA36|2");
+        assert!(!m.set_call_row(Some(CallRow::Call("GA36".into()))), "nothing changed");
+        // the session gone: no line; the focus stays on the item it was on, or the first
+        m.nav(Nav::Up);
+        m.set_call_row(None);
+        assert_eq!(m.state, State::List { focus: 1 });
+        // no console found
+        let mut m = Menu::new("es", "RetroArch", "Alpha", true);
+        m.set_call_row(Some(CallRow::Find));
+        m.tap();
+        m.show_sheet(Sheet::NotFound);
+        assert_eq!(m.draw_text(), "Ninguna consola en el cable\t\tRevisa el cable y que la otra consola esté encendida.|OK|0");
+        assert!(m.nav(Nav::A).is_empty());
+        assert_eq!(m.state, State::List { focus: 2 });
     }
 
     #[test]
