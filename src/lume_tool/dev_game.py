@@ -6,8 +6,12 @@ from them and sends it with `dev keys`. The game name never leaves the console.
 
 Navigation model, derived from lume/lume-ui/src/app.rs (see docs/BUILD.md):
 - Dock tiles, left to right: Favorites, one tile per system WITH games in the catalog order
-  (library.rs `Library::load` skips an empty or missing index), Recent, Settings. Left/Right
-  wrap around; A enters the system's grid, with the focus on the first game (`open_grid`).
+  (library.rs `Library::load` skips an empty or missing index), Recent, Photos (only with at
+  least one picture in ROMS/screenshots, launcher-adjustments 21.2, app.rs `build_dock`),
+  Settings. Left/Right wrap around; A enters the system's grid, with the focus on the first
+  game (`open_grid`). A Photos tile left out of the count put every system reached by going
+  left from Favorites one tile off (lume-link 9.7, 2026-12-21: the arcade boards opened the
+  next system's game).
 - The grid is sorted by name (lume-index sort_key), `cols` columns (4 in every shipped theme).
   Right moves +1 (no wrap), Down moves +cols (the last row clamps to the last game).
 - A on a game opens its menu with "Start" first; A again launches.
@@ -32,6 +36,9 @@ INDEX_DIR = "/storage/system/lume/cache/index"
 GRID_COLS = 4
 BACK_PRESSES = 4            # B from the deepest screen: submenu, menu, filter, grid -> Dock
 FIXED_DOCK_TILES = 3        # Favorites + Recent + Settings around the systems
+SHOTS_DIR = "/storage/screenshots"   # ROMS/screenshots: any picture adds the Photos tile
+# the names lume_core::shots::is_picture lists: not hidden, png/jpg/jpeg/webp in any case
+SHOT_GLOBS = "*.[pP][nN][gG]|*.[jJ][pP][gG]|*.[jJ][pP][eE][gG]|*.[wW][eE][bB][pP]"
 SYSTEM_ID = re.compile(r"[a-z0-9][a-z0-9_-]*")
 STATE_FILE = "/run/user/$u/lume/state"     # $u = uid of the games user, 0 as fallback
 INFO_LINE = re.compile(r"dock_index=(\d+) dock_count=(\d+) games=(\d+) focus=(\d+)")
@@ -50,10 +57,12 @@ def info_command(system: str) -> str:
 
     The system ids come from the image catalog in order; the games count is the u32 at offset
     8 of the system's index file (lume-index header). A system with no games (or no index) is
-    not a Dock tile, so it prints dock_index=0 games=0. `focus` is the Dock tile the launcher
-    will have focused: only the `dock=` line of the state file is read (never `game_path`):
-    favorites -> 0, sys:<id> -> its Dock index, recent -> count-2, settings -> count-1; no
-    file or an unknown value -> 0. Only numbers are printed."""
+    not a Dock tile, so it prints dock_index=0 games=0. The Photos tile is counted when
+    ROMS/screenshots has a picture (a regular file, not hidden, of the extensions the launcher
+    lists). `focus` is the Dock tile the launcher will have focused: only the `dock=` line of
+    the state file is read (never `game_path`): favorites -> 0, sys:<id> -> its Dock index,
+    recent -> after the systems, shots -> after Recent (when the tile is there), settings ->
+    the last; no file or an unknown value -> 0. Only numbers are printed."""
     if not SYSTEM_ID.fullmatch(system):
         raise DevError(f"bad system id `{system}`")
     return (
@@ -68,8 +77,11 @@ def info_command(system: str) -> str:
         f"if [ \"$id\" = {system} ]; then di=$n; g=$c; fi; "
         f"if [ \"$d\" = \"sys:$id\" ]; then fi=$n; fi; "
         f"done; "
-        f"case \"$d\" in recent) fi=$((n+1));; settings) fi=$((n+2));; esac; "
-        f"echo \"dock_index=$di dock_count=$((n+{FIXED_DOCK_TILES})) games=$g focus=$fi\""
+        f"p=0; for f in {SHOTS_DIR}/*; do case \"${{f##*/}}\" in .*) ;; "
+        f"{SHOT_GLOBS}) if [ -f \"$f\" ]; then p=1; break; fi;; esac; done; "
+        f"case \"$d\" in recent) fi=$((n+1));; shots) [ $p = 0 ] || fi=$((n+2));; "
+        f"settings) fi=$((n+2+p));; esac; "
+        f"echo \"dock_index=$di dock_count=$((n+{FIXED_DOCK_TILES}+p)) games=$g focus=$fi\""
     )
 
 

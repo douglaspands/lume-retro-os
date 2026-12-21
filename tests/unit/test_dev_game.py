@@ -13,7 +13,8 @@ def test_info_command_prints_only_numbers_and_rejects_bad_ids():
     cmd = dev_game.info_command("gba")
     assert dev_game.CATALOG in cmd and dev_game.INDEX_DIR in cmd
     assert "od -An -tu4 -j8 -N4" in cmd
-    assert 'echo "dock_index=$di dock_count=$((n+3)) games=$g focus=$fi"' in cmd
+    assert 'echo "dock_index=$di dock_count=$((n+3+p)) games=$g focus=$fi"' in cmd
+    assert dev_game.SHOTS_DIR in cmd
     assert "id -u game" in cmd and dev_game.STATE_FILE in cmd
     assert "game_path" not in cmd
     for bad in ("", "a b", "x;rm", "../x", "A$(x)"):
@@ -21,9 +22,10 @@ def test_info_command_prints_only_numbers_and_rejects_bad_ids():
             dev_game.info_command(bad)
 
 
-def fixture_query(tmp_path, system, state_text):
-    """Run the snippet under /bin/sh against a fake catalog, index files and state file
-    (None = no state file). Dock: Favorites 0, nes 1, gba 2, Recent 3, Settings 4."""
+def fixture_query(tmp_path, system, state_text, shots=None):
+    """Run the snippet under /bin/sh against a fake catalog, index files, state file (None = no
+    state file) and screenshots folder (file names; None = no folder). Dock: Favorites 0, nes 1,
+    gba 2, Recent 3, [Photos 4,] Settings 4 or 5."""
     import struct
     import subprocess
     catalog = tmp_path / "systems.json"
@@ -38,9 +40,16 @@ def fixture_query(tmp_path, system, state_text):
     state = tmp_path / "state"
     if state_text is not None:
         state.write_text(state_text)
+    pics = tmp_path / "screenshots"
+    for name in shots or ():
+        pics.mkdir(exist_ok=True)
+        if name.endswith("/"):
+            (pics / name.rstrip("/")).mkdir()
+        else:
+            (pics / name).write_bytes(b"x")
     cmd = (dev_game.info_command(system)
            .replace(dev_game.CATALOG, str(catalog)).replace(dev_game.INDEX_DIR, str(idx))
-           .replace(dev_game.STATE_FILE, str(state)))
+           .replace(dev_game.STATE_FILE, str(state)).replace(dev_game.SHOTS_DIR, str(pics)))
     return subprocess.run(["/bin/sh", "-c", cmd], capture_output=True, text=True).stdout.strip()
 
 
@@ -65,6 +74,42 @@ def test_info_command_runs_against_a_fixture_index(tmp_path):
 def test_focus_from_the_state_file(tmp_path, state, focus):
     assert fixture_query(tmp_path, "gba", state) == \
         f"dock_index=2 dock_count=5 games=12 focus={focus}"
+
+
+@pytest.mark.parametrize("shots, count", [
+    (None, 5),                                   # no folder
+    ([], 5),
+    (["notes.txt", ".hidden.png", "dir.png/"], 5),   # the launcher lists none of these
+    (["Game-261221-143502.snes.png"], 6),
+    (["pc.JPG"], 6),
+    (["a.webp", "b.jpeg"], 6),
+])
+def test_the_photos_tile_counts_only_with_a_picture(tmp_path, shots, count):
+    assert fixture_query(tmp_path, "gba", None, shots) == \
+        f"dock_index=2 dock_count={count} games=12 focus=0"
+
+
+@pytest.mark.parametrize("state, focus", [
+    ("dock=recent\n", 3),
+    ("dock=shots\n", 4),
+    ("dock=settings\n", 5),
+])
+def test_focus_with_the_photos_tile(tmp_path, state, focus):
+    assert fixture_query(tmp_path, "gba", state, ["x.png"]) == \
+        f"dock_index=2 dock_count=6 games=12 focus={focus}"
+
+
+def test_shots_focus_without_pictures_is_unknown(tmp_path):
+    assert fixture_query(tmp_path, "gba", "dock=shots\n") == \
+        "dock_index=2 dock_count=5 games=12 focus=0"
+
+
+def test_a_system_reached_by_going_left_lands_on_it_with_the_photos_tile():
+    # 2026-12-21: Dock of 22 systems + Favorites, Recent, Photos, Settings = 26 tiles; tile 14
+    # is reached by going left from Favorites: 26 - 14 = 12 presses; a count without the
+    # Photos (25) pressed 11 and opened the next system's game
+    assert dev_game.dock_moves(0, 14, 26) == "left*12"
+    assert dev_game.dock_moves(0, 14, 25) == "left*11"
 
 
 def test_state_file_game_path_never_reaches_the_output(tmp_path):
