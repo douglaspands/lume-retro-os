@@ -121,8 +121,8 @@ pub const SLEEP: Channel = Channel::run("sleep");
 pub const INPUT_SOCK: Channel = Channel::run("input.sock");
 /// The sound output in use, of `jack` and `btaudio` ([`crate::audio`]).
 pub const AUDIO_OUTPUT: Channel = Channel::run("audio/output");
-/// The console's address on the USB cable, of `usb-gadget` ([`crate::usb`]).
-pub const USB_ADDRESS: Channel = Channel::run("usb/address");
+/// The folder of `usb-gadget`, with its contract `state` ([`crate::usb`]).
+pub const USB: Channel = Channel::run("usb");
 /// The state of `lume-link` ([`crate::link`]).
 pub const LINK_STATE: Channel = Channel::run("link/state");
 /// The request FIFO of `lume-link` ([`crate::link`]).
@@ -186,7 +186,7 @@ pub const CHANNELS: &[Channel] = &[
     SLEEP,
     INPUT_SOCK,
     AUDIO_OUTPUT,
-    USB_ADDRESS,
+    USB,
     LINK_STATE,
     LINK_CMD,
     BT,

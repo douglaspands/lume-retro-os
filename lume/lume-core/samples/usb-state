@@ -1,0 +1,4 @@
+version 1
+address 10.55.26.141
+host on usb1 10.55.0.202 10.55.0.201
+pid 4242
