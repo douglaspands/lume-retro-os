@@ -120,6 +120,11 @@ fn restore_wait() -> Duration {
     std::env::var("LUME_RESTORE_WAIT_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(Duration::from_secs(20))
 }
 
+/// How long the probe flag outlives the core's "waits for a link" file (5.7); the tests shorten it.
+fn want_grace() -> Duration {
+    std::env::var("LUME_LINK_WANT_GRACE_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(linkrun::WANT_GRACE)
+}
+
 /// A game opened linked to another console (linkrun.rs).
 struct LinkSession {
     input: lume_core::linkmatch::MatchInput,
@@ -201,6 +206,10 @@ struct Overlay {
     relink: Option<Relink>,
     /// the reopened game: the user's slot to put back after the load, and the latest time
     restore: Option<(Instant, PathBuf, PathBuf)>,
+    /// the flag usb-gadget probes the cable by, only while the game waits for a link (5.7)
+    auto_flag: linkrun::AutoFlag,
+    /// the performance mode of a match told to the power service (5.7)
+    match_power: linkrun::MatchPower,
 }
 
 /// The slots of a game: RetroArch's save and load by network command, and a states prefix; or
@@ -533,6 +542,31 @@ impl Run {
         }
     }
 
+    /// The rules of the first cable test (5.7), every second of a game: the flag usb-gadget
+    /// probes the cable by only while the core says the game waits for a link (or the match it
+    /// found goes on), and the performance mode while a match lasts (any mode, both roles).
+    fn link_rules_tick(&self, ov: &mut Overlay, pid: libc::pid_t) {
+        if ov.auto.is_some() {
+            let flag = self.runtime.join(linkrun::AUTO_FLAG);
+            let hosting = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match());
+            match ov.auto_flag.step(linkrun::link_wanted(&self.runtime), hosting, flag.exists(), Instant::now()) {
+                Some(true) => match std::fs::write(&flag, format!("{pid}\n")) {
+                    Ok(()) => log("link: the game waits for a link: the cable may be probed"),
+                    Err(e) => log(&format!("link: the flag of a game that links by itself was not written: {e}")),
+                },
+                Some(false) => {
+                    let _ = std::fs::remove_file(&flag);
+                    log("link: the game no longer waits for a link: no more probes");
+                }
+                None => {}
+            }
+        }
+        if let Some(on) = ov.match_power.step(linkrun::in_match(ov.link_watch.as_ref(), ov.auto.as_ref())) {
+            lume_core::power::notify(&lume_core::power::Message::Match(on));
+            log(&format!("link: match {}: performance mode {}", if on { "on" } else { "off" }, if on { "asked" } else { "back to the user's setting" }));
+        }
+    }
+
     /// The member of an automatic match (5.5): RetroArch cannot connect with the game open, so a
     /// state is saved in RetroArch's current slot (the user's state of that slot set aside),
     /// then the game closes and opens again as a member of the match, from that state.
@@ -631,6 +665,9 @@ impl Run {
         let started = Instant::now();
         // power service: the scenario changes before the game's exec (non-blocking, never fails)
         power_game(l);
+        // the core's "waits for a link" file of a game before this one (a crashed core) does not
+        // count for this one (5.7)
+        let _ = std::fs::remove_file(self.runtime.join(linkrun::WANT_FLAG));
         // launcher-adjustments 9.1: RetroArch's user_language follows the launcher language
         // before each RetroArch run (game or menu), undoing a change made in its own menu
         if l.runner == "retroarch" {
@@ -731,18 +768,20 @@ impl Run {
             }),
             relink: None,
             restore: self.resume_slot.take().map(|(st, pic)| (Instant::now() + restore_wait(), st, pic)),
+            auto_flag: linkrun::AutoFlag::new(want_grace()),
+            match_power: linkrun::MatchPower::default(),
         };
-        // a game that links by itself (5.5): the flag usb-gadget probes the cable by, and
-        // lume-link told now; any other game is busy for the invitations (D15)
+        // a game that links by itself (5.5): lume-link told now; the flag usb-gadget probes the
+        // cable by follows the game's link menu (5.7, link_rules_tick); any other game is busy
+        // for the invitations (D15)
         let flag = self.runtime.join(linkrun::AUTO_FLAG);
         if ov.auto.is_some() {
-            if let Err(e) = std::fs::write(&flag, format!("{}\n", child.pid)) {
-                log(&format!("link: the flag of a game that links by itself was not written: {e}"));
-            }
             self.auto_tick(&mut ov, l, child.pid);
         } else if !l.menu && self.link.is_none() {
             self.link_busy(true);
         }
+        // a game opened as a match: the performance mode from its start (5.7)
+        self.link_rules_tick(&mut ov, child.pid);
         // a match (D8): no Reset and no Load state in the menu
         ov.menu.set_linked(self.link.is_some());
         // lume-menu now, so its buffers are made as soon as the game has a screen, before the
@@ -893,6 +932,7 @@ impl Run {
                 self.tick(&mut ov, child.pid, input.as_ref().map(|i| i.as_raw_fd()));
                 if !quit && deadline.is_none() && quit_pending.is_none() {
                     self.auto_tick(&mut ov, l, child.pid);
+                    self.link_rules_tick(&mut ov, child.pid);
                 }
                 next_tick = Instant::now() + TICK;
             }
