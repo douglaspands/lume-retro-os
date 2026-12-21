@@ -9,6 +9,10 @@
 #   plan-expand      how much the games partition can grow (launcher-adjustments 15.11), for the
 #                    Card panel: /run/lume/card/expand-plan gets "all|part|none <bytes>", or
 #                    "fail <reason>". Only reads the card; no event.
+#   build-card2      formats the card of slot 2 and builds Lume on it (launcher-adjustments 20.2):
+#                    card2-status gets "running" at once, then the worker card2 runs detached and
+#                    leaves "ok <bytes of ROMS>" or "fail <code>". A request while it runs is
+#                    deleted without running.
 # Any other name is deleted and logged as refused. Every request file is deleted when picked
 # up. "card-event run-trim" is the background worker of the trim.
 #
@@ -16,7 +20,7 @@
 # lib.sh progress, launcher-adjustments 5.2).
 #
 # Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_STORAGE, FSTRIM, MOUNTPOINT, LOGS_RAM,
-# PROGRESS_DIR, CARD_MOUNTS, CARD_BLOCK, CARD_DEV, EXFATGROW.
+# PROGRESS_DIR, CARD_MOUNTS, CARD_BLOCK, CARD_DEV, EXFATGROW, CARD2_BIN, CARD2_PID (and those of card2).
 . "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${CARD_LIBDIR:-/usr/libexec/lume}/logs.sh"
 
@@ -141,6 +145,22 @@ request_plan() {
 	return 0
 }
 
+# Card 2 (launcher-adjustments 20.2): the worker, detached, one at a time.
+CARD2_BIN=${CARD2_BIN:-/usr/libexec/lume/card2}
+CARD2_PID=${CARD2_PID:-$LUME_RUN/card2.pid}
+request_card2() {
+	local pid=
+	{ read -r pid < "$CARD2_PID"; } 2>/dev/null
+	if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+		event card FAIL "card2: busy, request dropped"
+		return 0
+	fi
+	printf 'running\n' > "$CARD_DIR/.card2-status.tmp.$$" && mv -f "$CARD_DIR/.card2-status.tmp.$$" "$CARD_DIR/card2-status"
+	CARD2_PID=$CARD2_PID "$CARD2_BIN" > /dev/null 2>&1 < /dev/null &
+	kill -0 "$!" 2>/dev/null && echo "$!" > "$CARD2_PID"
+	return 0
+}
+
 if [ "$1" = run-trim ]; then
 	run_trim
 	exit 0
@@ -149,14 +169,15 @@ fi
 # only closed writes and files moved in are requests (the status file is renamed in too)
 case "$1" in w|y) ;; *) exit 0 ;; esac
 name=$3
-# our own files (status, expand-plan and their temporaries) are not requests
-case "$name" in status|expand-plan|.*|'') exit 0 ;; esac
+# our own files (status, expand-plan, card2-status and their temporaries) are not requests
+case "$name" in status|expand-plan|card2-status|.*|'') exit 0 ;; esac
 [ -f "$CARD_DIR/$name" ] || exit 0
 rm -f "$CARD_DIR/$name"
 case "$name" in
 trim) request_trim ;;
 check-next-boot) request_check ;;
 plan-expand) request_plan ;;
+build-card2) request_card2 ;;
 *)
 	shown=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-32)
 	event card FAIL "refused request: $shown"

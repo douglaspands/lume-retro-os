@@ -1,0 +1,220 @@
+#!/bin/busybox sh
+# launcher-adjustments 20.2: Lume built fresh on the card of slot 2 (card2, request build-card2 of
+# card-event). Runs in the builder container: busybox sh tests/card/test_card2.sh
+# The cards are image files (no loop device): the system card with its boot area and table, card 2
+# of several sizes. The device's busybox mkfs.vfat makes BOOT; mount and umount are replaced by
+# mtools on the image of the partition (the container cannot mount).
+set -u
+cd "$(dirname "$0")/../.."
+REPO=$PWD
+. initramfs/lib/storage.sh
+LIB="$REPO/aports/lume-core/files/usr/libexec/lume"
+C2="$REPO/aports/lume-saves/files/usr/libexec/lume/card2"
+EV="busybox sh $REPO/aports/lume-saves/files/usr/libexec/lume/card-event"
+W=$(mktemp -d)
+export TMPDIR=$W MTOOLS_SKIP_CHECK=1
+FAILS=0
+check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; FAILS=$((FAILS + 1)); fi; }
+sum() { sha256sum < "$1" | cut -d' ' -f1; }
+bytes() { dd if="$1" bs=1 skip="$2" count="$3" 2>/dev/null | hexdump -v -e '/1 "%02x"'; }
+le32() { set -- $(dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | hexdump -v -e '/1 "%u "'); echo $(( $1 + $2 * 256 + $3 * 65536 + $4 * 16777216 )); }
+
+AREA=4096            # the boot area of the test cards (sectors before BOOT; 262144 on the consoles)
+BOOTN=131072         # BOOT: 64 MiB (2 GiB on the consoles)
+P2S=$((AREA + BOOTN))
+
+mkdir -p "$W/card" "$W/logs" "$W/progress" "$W/bin" "$W/sys/mmcblk1/device"
+echo 160 > "$W/logs/boot-n"
+echo SD > "$W/sys/mmcblk1/device/type"
+
+### the fake mount and umount: the partition image <-> a folder, with mtools
+cat > "$W/bin/mount" <<'EOF'
+#!/bin/sh
+# mount -t vfat -o <opts> <image> <dir>
+eval "img=\${$(($# - 1))}"; eval "dir=\${$#}"
+case "$*" in *" -o rw"*) mode=rw ;; *) mode=ro ;; esac
+[ -n "${MOUNT_FAILS:-}" ] && exit 32
+rm -rf "$dir"; mkdir -p "$dir"
+mcopy -s -n -i "$img" '::*' "$dir/" 2>/dev/null
+# a bad read of card 2: a file differs when it is read back
+[ -n "${MOUNT_TAMPER:-}" ] && [ "$mode" = ro ] && echo changed > "$dir/VERSION"
+printf '%s %s\n' "$img" "$mode" > "$dir.state"
+echo "mount $mode" >> "$MOUNT_LOG"
+EOF
+cat > "$W/bin/umount" <<'EOF'
+#!/bin/sh
+dir=$1
+read -r img mode < "$dir.state" || exit 1
+if [ "$mode" = rw ]; then
+	for f in "$dir"/* ; do [ -e "$f" ] && { mcopy -s -o -i "$img" "$f" :: || exit 1; }; done
+fi
+rm -rf "$dir" "$dir.state"; mkdir -p "$dir"
+echo "umount" >> "$MOUNT_LOG"
+EOF
+printf '#!/bin/sh\nexit 1\n' > "$W/bin/false"
+chmod +x "$W/bin/mount" "$W/bin/umount" "$W/bin/false"
+
+### the system card: a boot area of noise, the table with the Lume signature (BOOT and ROMS)
+SRC=$W/dev/mmcblk0
+mkdir -p "$W/dev"
+truncate -s 400M "$SRC"
+dd if=/dev/urandom of="$SRC" bs=512 seek=1 count=$((AREA - 1)) conv=notrunc 2>/dev/null
+printf 'label: dos\nlabel-id: 0x4c554d32\nstart=%s, size=%s, type=c, bootable\nstart=%s, type=7\n' "$AREA" "$BOOTN" "$P2S" | sfdisk -q "$SRC"
+printf 'boot code' | dd of="$SRC" conv=notrunc 2>/dev/null
+SRC_SUM=$(sum "$SRC")
+
+### the running /boot: both slot sets, leftovers of a push, a slot file no set cites
+B=$W/boot
+slot() {  # <console> <name> <text>: a slot file; prints its SLOTS line
+	printf '%s' "$3" > "$W/s"
+	local h; h=$(sum "$W/s")
+	mkdir -p "$B/$1/slot"; mv "$W/s" "$B/$1/slot/$2-${h%"${h#????????????}"}"
+	echo "slot $2 slot/$2-${h%"${h#????????????}"} $h ${#3} -"
+}
+mkdir -p "$B/dtbs/rk3326" "$B/ga36" "$B/r36s"
+echo "build: 20261221-120000" > "$B/VERSION"
+echo "boot.ini of the R36S" > "$B/boot.ini"
+echo "dtb" > "$B/dtbs/rk3326/rk3326-r36s-v5.dtb"
+echo "zImage" > "$B/ga36/zImage"
+echo "Image" > "$B/r36s/Image"
+echo "a factory file" > "$B/name with space.txt"
+for c in ga36 r36s; do
+	{ echo "lume-slots 1"; echo "build 20261221-120000"; echo "console $c"; slot $c base "base of $c new"; slot $c lume "lume of $c new"; echo "end 2 0"; } > "$W/SLOTS"
+	mv "$W/SLOTS" "$B/$c/SLOTS"
+	{ echo "lume-slots 1"; echo "build 20261220-120000"; echo "console $c"; slot $c base "base of $c old"; echo "end 1 0"; } > "$W/SLOTS"
+	mv "$W/SLOTS" "$B/$c/SLOTS.old"
+done
+slot ga36 base "a stale slot no set cites" > /dev/null
+echo "half sent" > "$B/ga36/zImage.new"
+echo "the previous kernel" > "$B/r36s/Image.old"
+echo "a new set" > "$B/r36s/SLOTS.new"
+# what card 2 must get
+(cd "$B" && find . -type f | sed 's|^\./||' | grep -v -e '\.new$' -e 'zImage\.new' -e 'Image\.old$' | grep -v "slot/base-$(printf '%s' "a stale slot no set cites" | sha256sum | cut -c1-12)" | sort) > "$W/expected"
+
+mounts() {  # the mounts of the running system (and an extra line)
+	printf '%sp1 %s vfat ro,noatime 0 0\n%sp2 /storage exfat rw 0 0\n%s' "$SRC" "$B" "$SRC" "${1:-}" > "$W/mounts"
+}
+mounts
+export CARD_LIBDIR="$LIB" CARD_DIR="$W/card" LOGS_RAM="$W/logs" PROGRESS_DIR="$W/progress" CARD_MOUNTS="$W/mounts" \
+	CARD2_SRC="$SRC" CARD2_DST="$W/dev/mmcblk1" CARD2_SYS="$W/sys" CARD2_BOOT="$B" CARD2_WORK="$W/work" \
+	CARD2_PID="$W/card2.pid" MKFS_VFAT="busybox mkfs.vfat" CARD2_MOUNT="$W/bin/mount" CARD2_UMOUNT="$W/bin/umount" \
+	MOUNT_LOG="$W/mount.log"
+D=$W/dev/mmcblk1
+newcard() {  # <MiB>: a used card in slot 2 (another table, data everywhere)
+	rm -f "$D"; truncate -s "$1M" "$D"
+	tr '\000' '\252' < /dev/zero | dd of="$D" bs=1M count=8 conv=notrunc iflag=fullblock 2>/dev/null
+	printf 'label: dos\nlabel-id: 0x12345678\nstart=2048, type=c\n' | sfdisk -q "$D"
+	: > "$W/mount.log"; rm -f "$W/card/card2-status"
+}
+run() { env "$@" busybox sh "$C2" > "$W/out" 2>&1; }   # run [VAR=value...]
+status() { cat "$W/card/card2-status" 2>/dev/null; }
+events() { cat "$W/logs/events.pending" 2>/dev/null; }
+untouched() { [ "$(sum "$SRC")" = "$SRC_SUM" ]; }
+p() { part_field "$D" "$@"; }
+
+### 1. a 300 MiB card: built
+newcard 300
+run
+N=$((300 * 2048))
+check "built: status ok with the ROMS bytes" '[ "$(status)" = "ok $(( (N - P2S) * 512 ))" ]'
+check "built: the system card untouched" 'untouched'
+check "built: the Lume signature, written last" '[ "$(bytes "$D" 440 4)" = 324d554c ]'
+check "built: the boot code of the system card" '[ "$(dd if="$D" bs=9 count=1 2>/dev/null)" = "boot code" ]'
+check "built: the boot area equal to the system card" '[ "$(dd if="$D" bs=512 skip=1 count=$((AREA - 1)) 2>/dev/null | sha256sum)" = "$(dd if="$SRC" bs=512 skip=1 count=$((AREA - 1)) 2>/dev/null | sha256sum)" ]'
+check "built: BOOT where the system has it, active, FAT32" '[ "$(p 1 start)" = $AREA ] && [ "$(p 1 size)" = $BOOTN ] && [ "$(p 1 type)" = c ] && [ "$(bytes "$D" 446 1)" = 80 ]'
+check "built: ROMS from the next MiB to the end, exFAT" '[ "$(p 2 start)" = $P2S ] && [ "$(p 2 size)" = $((N - P2S)) ] && [ "$(p 2 type)" = 7 ] && [ -z "$(p 3 start)" ]'
+dd if="$D" of="$W/p1" bs=512 skip=$AREA count=$BOOTN 2>/dev/null
+dd if="$D" of="$W/p2" bs=512 skip=$P2S 2>/dev/null
+check "built: BOOT is a clean FAT labelled BOOT" 'fsck.fat -n "$W/p1" > /dev/null 2>&1 && mlabel -s -i "$W/p1" :: | grep -q BOOT'
+BK=$(( $(le32 "$W/p1" 48) >> 16 ))   # BPB_BkBootSec, the copy of the boot sector
+check "built: BOOT hidden sectors = its start, in the boot sector and its copy" '[ "$(le32 "$W/p1" 28)" = $AREA ] && [ "$BK" -gt 0 ] && [ "$(le32 "$W/p1" $((BK * 512 + 28)))" = $AREA ]'
+rm -rf "$W/got"; mkdir "$W/got"; mcopy -s -n -i "$W/p1" '::*' "$W/got/"
+check "built: BOOT has exactly the files to copy" '[ "$(cd "$W/got" && find . -type f | sed "s|^\./||" | sort)" = "$(cat "$W/expected")" ]'
+check "built: every file equal to the system one" '(cd "$W/got" && while read -r f; do cmp -s "$f" "$B/$f" || exit 1; done < "$W/expected")'
+check "built: no push leftover, no stale slot" '[ ! -e "$W/got/ga36/zImage.new" ] && [ ! -e "$W/got/r36s/Image.old" ] && [ ! -e "$W/got/r36s/SLOTS.new" ] && [ -e "$W/got/ga36/SLOTS.old" ] && [ "$(ls "$W/got/ga36/slot" | wc -l)" = 3 ]'
+check "built: ROMS is a clean exFAT labelled ROMS, empty" 'fsck.exfat -n "$W/p2" > /dev/null 2>&1 && exfatlabel "$W/p2" 2>/dev/null | grep -q ROMS'
+check "built: BOOT written once, then read back read-only" '[ "$(tr "\n" " " < "$W/mount.log")" = "mount rw umount mount ro umount " ]'
+check "built: events" 'events | grep -q " 160 card OK card2: started: 300 MiB card, ROMS 234 MiB$" && events | grep -q " 160 card OK card2: built: BOOT $(grep -c "" "$W/expected") files, ROMS $(( (N - P2S) * 512 )) bytes$"'
+check "built: the long task, 4 steps, done" 'grep -qx "state=done" "$W/progress/card2" && grep -qx "step=4" "$W/progress/card2" && grep -qx "total=4" "$W/progress/card2" && grep -qx "title=ld_tcard2" "$W/progress/card2"'
+check "built: nothing left behind" '[ ! -e "$W/work" ] && [ ! -e "$W/card2.pid" ] && [ -z "$(ls -A "$W/card" | grep tmp)" ]'
+# the initramfs of either console boots it from slot 1 (the signature is the system card's) and
+# keeps it as ROMS: the next boot only checks its partition 2
+check "built: the initramfs takes its ROMS as it is" '[ "$(decide_p2 "$D")" = check ]'
+
+### 2. a card of another size, and a second build over a Lume card
+newcard 1000
+run
+check "1000 MiB: ROMS to the end" '[ "$(status)" = "ok $(( (1000 * 2048 - P2S) * 512 ))" ] && [ "$(p 2 size)" = $((1000 * 2048 - P2S)) ] && untouched'
+SUM=$(sum "$D"); rm -f "$W/card/card2-status"
+run
+check "built again over a Lume card: the same card" '[ "$(status | cut -d" " -f1)" = ok ] && [ "$(bytes "$D" 440 4)" = 324d554c ] && untouched'
+
+### 3. refusals: nothing written anywhere
+refused() {  # <name> <code>
+	R=$(status) CODE=$2
+	check "refused, $1: fail $2, card 2 and the system card untouched" '[ "$R" = "fail $CODE" ] && [ "$(sum "$D")" = "$SUM" ] && untouched && [ ! -s "$W/mount.log" ] && [ ! -e "$W/card2.pid" ]'
+}
+newcard 100; SUM=$(sum "$D"); run; refused "too small (100 MiB)" small
+check "refused: the event says why" 'events | grep -q "card FAIL card2: refused: card 2 has 100 MiB, it needs 130 MiB$"'
+newcard 300; SUM=$(sum "$D")
+mounts "$W/dev/mmcblk1p2 /media/x exfat rw 0 0
+"; run; refused "a mounted partition" mounted
+mounts "$W/dev/mmcblk1p1 /storage vfat rw 0 0
+"; run; refused "the disk of /storage" system
+mounts; run CARD2_SRC="$D"; refused "the same disk as the system" system
+printf '%sp1 %s vfat rw,noatime 0 0\n' "$SRC" "$B" > "$W/mounts"; run; refused "/boot read-write (a push)" source
+printf '/dev/sda1 %s vfat ro 0 0\n' "$B" > "$W/mounts"; run; refused "/boot on another disk" source
+mounts
+echo MMC > "$W/sys/mmcblk1/device/type"; run; refused "not an SD card" notsd
+echo SD > "$W/sys/mmcblk1/device/type"
+mv "$D" "$D.away"; rm -f "$W/card/card2-status"; run; R=$(status); mv "$D.away" "$D"
+check "refused, no card in slot 2: fail nocard" '[ "$R" = "fail nocard" ] && untouched'
+rm -f "$W/card/card2-status"
+sleep 30 & SLEEPER=$!
+echo "$SLEEPER" > "$W/card2.pid"; run
+check "busy: a second run does nothing" '[ ! -e "$W/card/card2-status" ] && [ "$(sum "$D")" = "$SUM" ] && events | grep -q "card FAIL card2: busy, request dropped$"'
+kill "$SLEEPER"; rm -f "$W/card2.pid"
+
+### 4. a failure in the middle: card 2 never carries the signature; the system card untouched
+for n in 1 2 3; do
+	newcard 300
+	run CARD2_STOP_AFTER=$n
+	check "stopped after step $n: fail write, signature 0, system untouched" '[ "$(status)" = "fail write" ] && [ "$(bytes "$D" 440 4)" = 00000000 ] && untouched && grep -qx "state=fail" "$W/progress/card2" && [ ! -e "$W/work" ] && [ ! -e "$W/card2.pid" ]'
+done
+check "stopped: the event" 'events | grep -q "card FAIL card2: test stop after step 2$"'
+newcard 300; run FSCK_EXFAT="$W/bin/false"
+check "the ROMS check fails: fail verify, signature 0" '[ "$(status)" = "fail verify" ] && [ "$(bytes "$D" 440 4)" = 00000000 ] && untouched'
+newcard 300; run MKFS_EXFAT="$W/bin/false"
+check "ROMS not formatted: fail write" '[ "$(status)" = "fail write" ] && [ "$(bytes "$D" 440 4)" = 00000000 ] && untouched'
+newcard 300; run MOUNT_FAILS=1
+check "BOOT cannot be mounted: fail write" '[ "$(status)" = "fail write" ] && [ "$(bytes "$D" 440 4)" = 00000000 ] && untouched'
+# a BOOT file that differs between the copy and the check (a bad read of card 2)
+newcard 300
+run MOUNT_TAMPER=1
+check "a BOOT file read back different: fail verify, signature 0" '[ "$(status)" = "fail verify" ] && [ "$(bytes "$D" 440 4)" = 00000000 ] && untouched && events | grep -q "card FAIL card2: BOOT files differ"'
+
+### 5. the request of the launcher through card-event
+newcard 300
+cat > "$W/bin/card2" <<EOF
+#!/bin/sh
+exec busybox sh "$C2" "\$@"
+EOF
+chmod +x "$W/bin/card2"
+export CARD2_BIN=$W/bin/card2
+: > "$W/card/build-card2"; $EV w "$W/card" build-card2
+check "request: running at once, request deleted" '[ "$(status)" = running ] || [ "$(status | cut -d" " -f1)" = ok ]'
+check "request: the file is gone" '[ ! -e "$W/card/build-card2" ]'
+n=0; while [ "$(status)" = running ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+check "request: the worker built the card" '[ "$(status | cut -d" " -f1)" = ok ] && [ "$(bytes "$D" 440 4)" = 324d554c ] && untouched'
+$EV y "$W/card" card2-status
+check "request: card2-status is no request" '[ -e "$W/card/card2-status" ]'
+sleep 30 & SLEEPER=$!
+echo "$SLEEPER" > "$W/card2.pid"; : > "$W/card/build-card2"; $EV w "$W/card" build-card2
+check "request while one runs: dropped" '[ ! -e "$W/card/build-card2" ] && [ "$(events | grep -c "card2: busy, request dropped")" = 2 ]'
+kill "$SLEEPER"; rm -f "$W/card2.pid"
+check "service: a stale card2-status goes at the start" 'grep -q "card2-status" aports/lume-saves/files/usr/libexec/lume/card'
+check "package: the worker is executable in git" '[ -x aports/lume-saves/files/usr/libexec/lume/card2 ]'
+
+rm -rf "$W"
+echo "failures: $FAILS"
+[ "$FAILS" -eq 0 ]
