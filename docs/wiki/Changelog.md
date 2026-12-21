@@ -8,6 +8,11 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 - 2026-12-21 · **Play with another console** over a USB-C to USB-C cable: invite from the game menu, or call the other console from the Fn menu with the game open; one way to play for every system **(being tested)**
 - 2026-12-21 · Game Boy Advance link cable that connects **by itself** when the game enters its link room, without restarting the game **(being tested)**
+- 2026-12-21 · Game Boy and Game Boy Color link cable that connects by itself too, when both games enter their link menu **(being tested)**
+- 2026-12-21 · **Join without the game** (Game Boy Advance single-cartridge mode): the other console does not need the game, it receives it over the cable in about 2 minutes; it needs `gba_bios.bin` in the card's bios folder, otherwise a "The GBA BIOS is missing" notice shows **(being tested)**
+- 2026-12-21 · **Super Nintendo** matches now work between a GA36 and an R36S (one save state format on both consoles) **(being tested)**
+- 2026-12-21 · Fix: after the cable drops, each game goes on alone at normal speed (it used to run far too fast on the console that lost the other) **(being tested)**
+- 2026-12-21 · Game Boy Advance link: more reliable transfers for games that exchange a lot of data, and the normal link mode between two consoles **(being tested)**
 - 2026-12-21 · Nintendo 64 multiplayer between two consoles **(being tested)**
 - 2026-12-21 · Two R36S on the same cable find each other **(being tested)**
 - 2026-12-21 · Every match runs in performance mode, and the console tells when the other one needs an update or the cable has no power **(being tested)**
@@ -18,6 +23,11 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 - 2026-12-20 · **USB** in Settings: turn the PC's access over the cable on or off
 
 - 2026-12-21 · Master System, Mega Drive, SG-1000 and Sega CD matches between a GA36 and an R36S (one save state format on both) **(being tested)**
+
+### Tools for developers
+
+- 2026-12-21 · **`lume-ctl`** on the console (and `lume dev ctl` on the PC): the state of every service, its events live, and requests to it, all on one fixed contract; nothing of it runs unless called
+- 2026-12-21 · Automated tests for playing together: the whole flow on a PC with no device (`cargo test -p lume-link --test e2e`), and a suite that plays one match per system on both consoles from the PC (`tests/device/link_suite.py`)
 
 ### Screenshots
 
