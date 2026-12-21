@@ -252,3 +252,69 @@ Valores lidos nas fontes, não medidos: o `savestate_features` do `.info` do `li
 **Ainda a ver no aparelho:** o netplay mantém os dois consoles no mesmo quadro, então uma diferença pequena de taxa de quadros entre os dois painéis vira uma espera curta de vez em quando no mais rápido. Entre 32 e 64 bits, o estado pode ter bytes diferentes com a mesma emulação: aí o primeiro CRC já difere e o RetroArch desliga as conferências sem aviso, e só a tela dos dois mostra uma dessincronia. A pausa (D8) é `netplay_allow_pausing`, desligado por padrão e regra da 6.1 para todos os modos.
 
 **Para testar:** `uv run python tests/device/link_match.py --system <sistema> --game <texto do nome do arquivo>`, o mesmo jogo nos dois, com os consoles no PC e o proxy aberto pelo próprio teste. Ele soma as configurações do modo às da sessão e falha se o log do netplay disser que o core não aceita netplay ou que houve dessincronia. Nos tabuleiros de arcade, `--use-core fbneo` põe em RAM o FinalBurn Neo do console (biblioteca e `.info`) por cima do FB Alpha 2012 só até o fim do teste, e usa as configurações do modo dele.
+
+## Partida no `lume-run` (6.1)
+
+**Entrada.** O `lume-run` abre um jogo como parte de uma partida quando o arquivo de lançamento tem a linha `link=`:
+
+```text
+link=<papel> <ip:porta> <modo>        link=member 10.55.8.214:55435 pads
+```
+
+É o `MatchInput` de `lume/lume-core/src/linkmatch.rs`: papel (`center` ou `member`), servidor da partida (para o centro, o endereço em que ele escuta; para o membro, o endereço pelo qual alcança o centro, o `.2` do PC com o proxy), porta, modo do catálogo; sistema, core e jogo são os do próprio arquivo (`system=`, `core=`, `path=`), porque cada console abre o seu jogo. Quem escreve a linha é o launcher (5.2): `MatchInput::from_state(estado, sistema, core, jogo)` lê o arquivo de estado do `lume-link` (fase `match`, `play.start`, este console entre os `players`; o papel é centro quando `me` é 1) e `launch_value()` dá o texto. O core tem de ser o da oferta; o sistema pode diferir (GB com GBC no mesmo core). Linha inválida, modo que o core da imagem não tem ou falha ao gravar as opções: o jogo abre sozinho, com o motivo no log.
+
+**O que muda no jogo**, por `how` do modo (`lume/lume-run/src/linkrun.rs`):
+
+| `how` | Argumentos do RetroArch | Opções só da partida (D6) |
+|---|---|---|
+| `input` (dois controles) | centro `--host --port P`; membro `--connect IP --port P` | atalhos fora + netplay + chave `retroarch` do modo |
+| `netpacket` (GBA, `gpsp`) | os mesmos | atalhos fora + netplay + chave `retroarch` do modo |
+| `core_options` (GB e GBC, `gambatte`) | nenhum (cabo do próprio core) | atalhos fora + arquivo de opções do core da sessão |
+
+- **Opções do RetroArch:** vão como `--lume-set CHAVE=VALOR` antes de tudo no argv do script do frontend, que guarda os valores do usuário no cartão antes de abrir o RetroArch e os devolve quando ele fecha (ou no próximo início, depois de um `kill`). A `retroarch.cfg` do usuário fica byte a byte igual à de um jogo sozinho (`test_match_keys_leave_the_users_config_byte_identical`). Os argumentos do netplay vêm depois dos pares `--lume-*` do launcher.
+- **Atalhos fora (D8):** `input_load_state`, `input_reset`, `input_toggle_fast_forward` e `input_hold_fast_forward`, com os `_btn` e `_axis`, em `nul`. O Lume não liga nenhum deles ao controle; um teclado no console ligaria.
+- **Netplay:** `netplay_public_announce`, `netplay_nat_traversal`, `netplay_use_mitm_server` e `netplay_allow_pausing` em `false`.
+- **Opções do core (`core_options`):** um arquivo da sessão em RAM (`$XDG_RUNTIME_DIR/lume/link-core-options.opt`) feito do arquivo do usuário que o RetroArch usaria (o do jogo, senão o da pasta, senão o do core, na pasta do `corename` do `.info`) com as opções do papel por cima; o RetroArch o lê e grava só ele (`global_core_options = true`, `core_options_path`, `game_specific_options = false`), e ele some com o jogo. Os arquivos do usuário não são tocados.
+
+**Durante a partida (D8):**
+
+- **Menu do Lume sem pausa:** nada de `PAUSE_TOGGLE` nem `SIGSTOP`. O `lume-menu` só desenha por cima de um jogo parado (ele toma o plano do jogo), então numa partida o menu vai pelo widget do RetroArch (`LUME_MENU`, patch 0012), no jogo correndo; os botões ficam com o menu. O menu da partida não tem Reiniciar nem Carregar estado (e, por ser o widget, nem os itens de estado; Fn+R1 grava).
+- **Fora da partida:** Fn+L1 (carregar estado) e Fn+B (menu do RetroArch, cujo Quick Menu carrega estado e reinicia) não chegam ao jogo; o aviso "Não vale na partida" mostra o nome da ação. Avanço rápido não tem atalho do Lume; os do RetroArch ficam fora pelas opções acima.
+- **Sem suspensão por falta de uso:** só o launcher suspende sozinho, e nunca com um jogo aberto (`docs/LAUNCHER.md`). O launcher esperando um convite ou a abertura (fases `invite` e `starting`) é coisa da 5.2.
+- **Botão de ligar:** antes de responder `suspend_ok`, o `lume-run` pede ao `lume-link` o fim da partida (`sleep`), que avisa os outros.
+- **Fim e queda:** ao fim do jogo, por qualquer caminho, o pedido de fim (`quit`), uma vez por jogo; uma partida já encerrada pela suspensão não manda outro. O pedido é uma linha JSON no FIFO `/run/lume/link/cmd` (D15), aberto sem esperar: `{"cmd":"end","reason":"quit"}`. **O formato dos pedidos é congelado com a 3.2; este tem de seguir o que ela congelar.** Com a partida aberta, o `lume-run` lê o arquivo de estado a cada segundo: fase `lost`, volta à busca ou `lume-link` ausente dão "O GA36 desconectou / O jogo continua só aqui"; fase `session` com motivo `quit` ou `sleep` dá "O GA36 saiu do jogo". Um aviso por jogo, e o jogo continua.
+
+**Cópia do save antes da partida (D7, 6.2).** `lume/lume-core/src/savecopy.rs`, para o launcher (5.2, ao aceitar) e para o `lume-run` (5.3, antes da primeira chamada com o jogo aberto):
+
+```text
+/storage/saves/<pasta do conteúdo>/<nome>.srm (e .rtc)     o save do RetroArch
+/storage/saves/.link-copies/<pasta>/<nome>/000007-20261220-164000/   uma cópia
+/storage/saves/.link-copies/<pasta>/<nome>/000008-....part/          cópia cortada: nunca listada
+```
+
+- `backup` lê o save, grava cada arquivo numa pasta `.part` com `fsync`, **lê de volta e compara** (o leitor USB da bancada já escreveu lixo em gravações pequenas), só então renomeia e apaga as mais antigas que as 5 últimas. Cartão cheio dá `NoSpace` (a tela "Cartão cheio" e a partida não abre); outra falha, `Io`; leitura diferente, `Mismatch`. Em qualquer falha a pasta `.part` some e as cópias de antes ficam. Jogo sem save: `NoSave`, a partida pode abrir.
+- O número ordena as cópias mesmo com o relógio errado; a data e a hora (`date()`, `time()`) são o que a tela mostra.
+- `restore` (o usuário no launcher, sem jogo aberto): lê a cópia escolhida, guarda o save atual como uma cópia nova (a restauração se desfaz) e troca cada arquivo inteiro (gravação atômica) conferindo a leitura. A mais antiga das cinco também volta, mesmo saindo da lista pela cópia nova.
+
+**Testes (2026-12-21, sem aparelho):** `lume-core` (`linkmatch`, `savecopy`: cartão cheio, cópia interrompida, sexta cópia, leitura errada, restauração da mais antiga), `lume-run` (`linkrun` e `tests/run.rs`: partida de dois controles sem pausa e sem SIGSTOP, menu sem Reiniciar, Fn+L1 e Fn+B com o aviso, `sleep` antes do `suspend_ok`, aviso de queda, fim uma vez por jogo, o jogo seguinte sozinho sem nada da partida, cabo do GB com o arquivo de opções da sessão e o do usuário byte a byte igual, modo que a imagem não tem) e `tests/unit/test_retroarch_cfg.py` (as opções da partida pelo script do frontend, com a configuração do usuário byte a byte igual, também depois de um `kill`).
+
+**Pendente no aparelho e na integração:**
+
+- O widget do RetroArch como menu da partida foi escolhido sem tela: conferir no aparelho que ele aparece por cima do jogo correndo e some a 3 s sem renovação (9.4, "menu do Lume aberto por 30 s"). Desenhar o menu do `lume-menu` sobre um jogo correndo pede outro plano no `lume-menu`.
+- **D11 no netplay do RetroArch:** o host do netplay escuta em todas as interfaces (`init_tcp_socket` com `AI_PASSIVE` e sem endereço, `network/netplay/netplay_frontend.c`), e o build tem a descoberta na rede local. Com o Wi-Fi ligado, a porta da partida aceita conexão por ele: a prova 9.4 ("nenhuma porta aceita conexão pelo Wi-Fi") falha assim. Saída: um patch numerado do RetroArch que faça o host escutar só num endereço dado (por exemplo `LUME_NETPLAY_BIND`, passado pelo `lume-run` com o endereço do centro) e não responda à descoberta; não escrito nesta tarefa.
+- **Membro antes do host:** o `--connect` do RetroArch tenta uma vez; se o membro abrir antes do servidor do centro estar de pé, ele fica sozinho. O `lume-link` só manda o `start` com o servidor pronto (D4), mas o RetroArch do centro leva alguns segundos para abrir; a ordem (o membro abre depois do `ready` do centro, ou o `lume-run` refaz a conexão) fica para a 3.2 e a 5.2.
+- `fbneo_pgo_lume` (GA36) e `fbneo` (R36S) são o mesmo core para a partida, mas `MatchInput::from_state` exige o mesmo nome da oferta: a sessão (3.2) tem de tratar os dois como iguais, e o `lume-run` de cada lado abre o seu.
+- As opções de fábrica de um core ainda não aplicadas no cartão (`seed_defaults` do frontend) entram no arquivo do usuário só no início do RetroArch, depois de o `lume-run` montar o arquivo da sessão: na primeira partida depois de uma imagem nova, uma opção nova de fábrica pode faltar só nessa partida.
+
+### Chamar o outro console com o jogo aberto (preparação da 5.3)
+
+Lido no RetroArch 1.22.2 (`retroarch.c`, `runloop.c`, `command.h`, `tasks/task_netplay_find_content.c`, `network/netplay/netplay_frontend.c`):
+
+- **Comando:** `NETPLAY_HOST_TOGGLE` pela porta de comandos de rede (a mesma do `QUIT`), que vira o atalho `RARCH_NETPLAY_HOST_TOGGLE` e o evento `CMD_EVENT_NETPLAY_HOST_TOGGLE`. Não há `NETPLAY_ENABLE_HOST` separado na interface de comandos. É uma alternância: mandado com o netplay ligado (hospedando ou conectado), ele desconecta.
+- **O que ele faz depende do core** (`CMD_EVENT_NETPLAY_ENABLE_HOST`):
+  - core com a interface de pacotes (`netpacket`, o `gpsp` do GBA): liga o servidor **no jogo aberto** (`RARCH_NETPLAY_CTL_ENABLE_SERVER` e `CMD_EVENT_NETPLAY_INIT`), sem recarregar; o core é avisado de que a partida começou e segue de onde está;
+  - core de sincronização de entrada (`input`, os de dois controles): `task_push_netplay_content_reload` **descarrega o core e reabre o conteúdo do começo** como host. O ponto do jogo se perde (a SRAM é gravada ao descarregar);
+  - `core_options` (GB e GBC): o comando não serve; as opções do cabo só valem quando o core abre (não há comando de rede que mude opções do core).
+- **Quem entra no meio recebe o estado:** quando um cliente conecta, o host marca `force_send_savestate` e manda o save state inteiro (`NETPLAY_CMD_LOAD_SAVESTATE`); o cliente começa dele. Então, uma vez hospedando, o outro console entra no ponto do jogo do centro.
+- **As configurações do netplay são as do início:** a interface de comandos só tem `GET_CONFIG_PARAM`, sem escrita. Um jogo aberto sozinho que depois vira centro usaria o anúncio no lobby público e o pedido de porta ao roteador do padrão. Por isso o `lume-run` dá a um jogo RetroArch aberto sozinho, quando o `lume-link` está numa sessão e o core tem um modo `netpacket`, as configurações do netplay da partida e a porta 55435 só para aquela execução (`standby_keys`). O `lume-link` tem de usar essa porta numa partida começada assim.
+- **No `lume-run`** (`linkrun.rs`): `HOST_COMMAND`, `ask_host(porta)` (manda o comando; teste com o texto que chega à porta) e `host_way(how)`: `InPlace` para `netpacket`, `Reopen` para `input` e `core_options`. Para `Reopen`, a 5.3 faz o que a tarefa já prevê: grava um save state, fecha o RetroArch e reabre o mesmo jogo como partida (`link=` com o papel de centro) a partir desse estado, com aviso. Num patch do RetroArch, o caminho do `netpacket` (iniciar o netplay no jogo aberto) poderia valer também para o `input` (o cliente recebe o estado na conexão de qualquer jeito), mas isso muda o ponto em que o netplay começa a guardar estados e não foi provado; fica descrito, sem patch.
