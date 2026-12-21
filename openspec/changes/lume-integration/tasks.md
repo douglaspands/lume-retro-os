@@ -21,7 +21,7 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 4.1 | 2.2, 3.1, 3.2, 3.3, 3.4 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 4 |
 | 4.2 | 4.1 | GA36, R36S, USUARIO | PR | — | 5 |
 
-Modelos: propostos, aguardando aprovação do usuário.
+Modelos aprovados pelo usuário em 2026-12-21, com a change ("aprovo a change e os modelos"); a execução espera um apply pedido por ele.
 
 **Trilhas e caminho crítico (`*`):**
 
