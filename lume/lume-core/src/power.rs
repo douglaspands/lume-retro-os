@@ -1,7 +1,8 @@
 //! Writer of the power FIFO `/run/lume/power` (openspec game-governor, D1/D2).
 //!
 //! Protocol: one message per line, `menu`, `idle`, `game <system> <core> [<key>]`, `end`,
-//! `reload`, `suspend` or `resume` (the last two from `lume-sleep`). `<key>` is [`game_key`] of the ROM (D18): a per-game profile without the name.
+//! `reload`, `suspend` or `resume` (the last two from `lume-sleep`), `match on|off` (lume-run,
+//! a multiplayer match in the running game: lume-link 5.7). `<key>` is [`game_key`] of the ROM (D18): a per-game profile without the name.
 //! The writer opens the FIFO with `O_NONBLOCK` and never creates it: without the service (no
 //! reader, no FIFO, full pipe) the message is dropped and the caller goes on. A game or the
 //! launcher never waits for the power service. English only, and never a game name or path.
@@ -25,6 +26,9 @@ pub enum Message {
     Suspend,
     /// The console woke up: back to the exact scenario of before the suspend.
     Resume,
+    /// A multiplayer match began (true) or ended (false) in the running game (lume-link 5.7):
+    /// the performance mode for the match, switched at once, the user's setting after it.
+    Match(bool),
 }
 
 impl Message {
@@ -47,6 +51,8 @@ impl Message {
             Message::Reload => "reload\n".to_string(),
             Message::Suspend => "suspend\n".to_string(),
             Message::Resume => "resume\n".to_string(),
+            Message::Match(true) => "match on\n".to_string(),
+            Message::Match(false) => "match off\n".to_string(),
         }
     }
 }
@@ -131,6 +137,8 @@ mod tests {
         assert_eq!(Message::Reload.line(), "reload\n");
         assert_eq!(Message::Suspend.line(), "suspend\n");
         assert_eq!(Message::Resume.line(), "resume\n");
+        assert_eq!(Message::Match(true).line(), "match on\n");
+        assert_eq!(Message::Match(false).line(), "match off\n");
         assert_eq!(
             Message::Game { system: "snes".into(), core: "snes9x2005_plus".into(), key: String::new() }.line(),
             "game snes snes9x2005_plus\n"
