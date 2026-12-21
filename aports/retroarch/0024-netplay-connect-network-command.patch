@@ -1,0 +1,156 @@
+From: Lume Retro OS
+Subject: [PATCH] command: NETPLAY_CONNECT joins a netplay host without a content reload
+
+In an automatic link cable match (lume-link 5.5) the centre console starts
+hosting in place with the NETPLAY_HOST_TOGGLE network command, but no network
+command made a running RetroArch join a host: lume-run saved a state, closed
+RetroArch and opened the game again with --connect, so the member's game
+restarted on screen (lume-link 5.8).
+
+Upstream already joins a host without reloading the content when the core
+uses the netpacket interface: the menu's "connect to a room" path enables the
+client and runs CMD_EVENT_NETPLAY_INIT_DIRECT on the loaded content. The new
+command does the same:
+
+  NETPLAY_CONNECT <host address> [<port>]
+                       (network command, port 55355, 127.0.0.1 only by 0009)
+                       with a netpacket core loaded and no netplay running,
+                       RARCH_NETPLAY_CTL_ENABLE_CLIENT and
+                       CMD_EVENT_NETPLAY_INIT_DIRECT "<host>|<port>"; the port
+                       defaults to netplay_ip_port
+  reply                "NETPLAY_CONNECT OK <host> <port>" or
+                       "NETPLAY_CONNECT ERROR <reason>", reason one of
+                       usage, not-netpacket, busy (netplay already running)
+                       or failed (the connection could not start)
+
+An input-sync core (no netpacket interface) is refused with not-netpacket:
+upstream always reloads the content for a client of those
+(CMD_EVENT_NETPLAY_INIT_DIRECT_DEFERRED), so the netplay hooks and the core
+state start together; the client would get the host's savestate on connect
+anyway, so the reopen costs nothing that a live join would keep. lume-run
+reopens the game with --connect when the command is refused or not answered.
+
+diff --git a/command.c b/command.c
+index 4cb89d5..b1140ae 100644
+--- a/command.c
++++ b/command.c
+@@ -991,6 +991,95 @@ bool command_load_core(command_t *cmd, const char* arg)
+    return true;
+ }
+
++#ifdef HAVE_NETWORKING
++/* Lume: join a netplay host as a client without reloading the content
++ * (lume-link 5.8). Only for a core that uses the netpacket interface (the
++ * gpsp link cable): netplay then only carries the core's own packets, as in
++ * upstream's "connect to a room" path of the menu, which skips the content
++ * reload for those cores too. An input-sync core is refused: upstream always
++ * reloads the content for a client of those (CMD_EVENT_NETPLAY_INIT_DIRECT_DEFERRED),
++ * so the caller starts RetroArch again with --connect.
++ * Reply: "NETPLAY_CONNECT OK <host> <port>" or "NETPLAY_CONNECT ERROR <reason>",
++ * reason one of usage, not-netpacket, busy, failed. */
++bool command_netplay_connect(command_t *cmd, const char *arg)
++{
++   char host[256];
++   char hostname[300];
++   char reply[384];
++   const char *reason = NULL;
++   const char *sep    = NULL;
++   unsigned long port = 0;
++   size_t host_len    = 0;
++   settings_t *settings = config_get_ptr();
++
++   host[0] = '\0';
++
++   if (arg)
++   {
++      while (*arg == ' ')
++         arg++;
++      sep      = strchr(arg, ' ');
++      host_len = sep ? (size_t)(sep - arg) : strlen(arg);
++   }
++
++   if (!host_len || host_len >= sizeof(host))
++      reason = "usage";
++   else
++   {
++      memcpy(host, arg, host_len);
++      host[host_len] = '\0';
++      if (strchr(host, '|'))
++         reason = "usage";
++      else if (sep)
++      {
++         char *end = NULL;
++         while (*sep == ' ')
++            sep++;
++         if (*sep)
++         {
++            port = strtoul(sep, &end, 10);
++            while (end && *end == ' ')
++               end++;
++            if (!port || port > 65535 || (end && *end))
++               reason = "usage";
++         }
++      }
++   }
++
++   if (!reason && !port)
++      port = settings->uints.netplay_port;
++
++   if (!reason && !netplay_driver_ctl(
++            RARCH_NETPLAY_CTL_USE_CORE_PACKET_INTERFACE, NULL))
++      reason = "not-netpacket";
++   else if (!reason && netplay_driver_ctl(
++            RARCH_NETPLAY_CTL_IS_DATA_INITED, NULL))
++      reason = "busy";
++
++   if (!reason)
++   {
++      snprintf(hostname, sizeof(hostname), "%s|%lu", host, port);
++      RARCH_LOG("[NetCMD] Netplay connect to %s|%lu without a content reload.\n",
++            host, port);
++      if (     !netplay_driver_ctl(RARCH_NETPLAY_CTL_ENABLE_CLIENT, NULL)
++            || !command_event(CMD_EVENT_NETPLAY_INIT_DIRECT, (void*)hostname))
++      {
++         /* init_netplay clears the client flags on failure; clear them
++          * here too for the ENABLE_CLIENT refusal */
++         netplay_driver_ctl(RARCH_NETPLAY_CTL_DISABLE, NULL);
++         reason = "failed";
++      }
++   }
++
++   if (reason)
++      snprintf(reply, sizeof(reply), "NETPLAY_CONNECT ERROR %s\n", reason);
++   else
++      snprintf(reply, sizeof(reply), "NETPLAY_CONNECT OK %s %lu\n", host, port);
++   cmd->replier(cmd, reply, strlen(reply));
++   return (reason == NULL);
++}
++#endif
++
+ static const rarch_memory_descriptor_t* command_memory_get_descriptor(const rarch_memory_map_t* mmap, unsigned address, size_t* offset)
+ {
+    const rarch_memory_descriptor_t* desc = mmap->descriptors;
+diff --git a/command.h b/command.h
+index 27aa8ad..9c0170c 100644
+--- a/command.h
++++ b/command.h
+@@ -440,6 +440,9 @@ bool command_write_ram(command_t *cmd, const char *arg);
+ bool command_read_memory(command_t *cmd, const char *arg);
+ bool command_write_memory(command_t *cmd, const char *arg);
+ bool command_load_core(command_t *cmd, const char* arg);
++#ifdef HAVE_NETWORKING
++bool command_netplay_connect(command_t *cmd, const char* arg);
++#endif
+
+ static const struct cmd_action_map action_map[] = {
+ #if defined(HAVE_CG) || defined(HAVE_GLSL) || defined(HAVE_SLANG) || defined(HAVE_HLSL)
+@@ -468,6 +471,9 @@ static const struct cmd_action_map action_map[] = {
+    { "LOAD_FILES", command_load_savefiles, "No argument"},
+
+    { "LOAD_CORE", command_load_core, "<core path>"},
++#ifdef HAVE_NETWORKING
++   { "NETPLAY_CONNECT", command_netplay_connect, "<host address> [<port>]"},
++#endif
+ };
+
+ static const struct cmd_map map[] = {
