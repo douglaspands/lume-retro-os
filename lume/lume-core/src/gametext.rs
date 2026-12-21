@@ -129,7 +129,7 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkLinked => return format!("Ligado ao {app}"),
             LinkCableOn => "Cabo link conectado",
             LinkLinking => return format!("Ligando ao {app}"),
-            LinkReopens => "O jogo reabre no mesmo ponto",
+            LinkReopens => "Reabrindo no mesmo ponto",
             CallOther => "Chamar outro console",
             FindOther => "Procurar outro console",
             Cancel => "Cancelar",
@@ -187,7 +187,7 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkLinked => return format!("Conectada a la {app}"),
             LinkCableOn => "Cable link conectado",
             LinkLinking => return format!("Conectando a la {app}"),
-            LinkReopens => "El juego se reabre en el mismo punto",
+            LinkReopens => "Se reabre donde estaba",
             CallOther => "Llamar a otra consola",
             FindOther => "Buscar otra consola",
             Cancel => "Cancelar",
@@ -245,7 +245,7 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkLinked => return format!("Linked with the {app}"),
             LinkCableOn => "Link cable connected",
             LinkLinking => return format!("Linking with the {app}"),
-            LinkReopens => "The game reopens at the same point",
+            LinkReopens => "Reopening where you were",
             CallOther => "Call another console",
             FindOther => "Look for another console",
             Cancel => "Cancel",
@@ -310,7 +310,7 @@ mod tests {
         // the automatic link of the direct cable (5.5)
         assert_eq!(text("pt", LinkLinked, "GA36"), "Ligado ao GA36");
         assert_eq!(text("es", LinkLinking, "R36S"), "Conectando a la R36S");
-        assert_eq!(text("en", LinkReopens, ""), "The game reopens at the same point");
+        assert_eq!(text("en", LinkReopens, ""), "Reopening where you were");
         assert_eq!(text("pt", LinkCableOn, ""), "Cabo link conectado");
         // the call from the Lume menu (5.3, 5.4), the texts of the prototype's ?tela=link-call-*
         assert_eq!(text("pt", CallOther, ""), "Chamar outro console");

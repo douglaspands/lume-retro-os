@@ -1087,7 +1087,7 @@ mod tests {
     #[test]
     fn the_notices_of_the_automatic_link() {
         assert_eq!(linked_notice("pt", "GA36").line(), "note ok 5000 Ligado ao GA36|Cabo link conectado|");
-        assert_eq!(reopen_notice("en", "R36S").line(), "note ok 5000 Linking with the R36S|The game reopens at the same point|");
+        assert_eq!(reopen_notice("en", "R36S").line(), "note ok 5000 Linking with the R36S|Reopening where you were|");
         assert_eq!(reopen_notice("es", "").title, "Conectando a la consola");
     }
 

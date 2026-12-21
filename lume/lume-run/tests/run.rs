@@ -2158,7 +2158,7 @@ fn the_member_saves_a_state_closes_and_reopens_as_a_member_from_it() {
     assert_eq!(fs::read(format!("{}.lume-keep", st.display())).unwrap(), b"mine");
     fs::write(&st, b"reopen").unwrap();
     let n = wait_notes(&e, 1);
-    assert_eq!(n[0], "note ok 5000 Linking with the R36S|The game reopens at the same point|");
+    assert_eq!(n[0], "note ok 5000 Linking with the R36S|Reopening where you were|");
     ra.wait_for("QUIT");
     // the same game again, at once, a member of the match, from slot 1
     let second = read_pid(&e.dir.join("game"), Duration::from_secs(5));
