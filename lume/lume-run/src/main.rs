@@ -1656,15 +1656,17 @@ impl Run {
     }
 
     /// Fn+Y in any game (the user, 2026-11-17: from the system, not the emulator): the picture
-    /// on the game's screen, without the bar or the hint, in ROMS/screenshots/ named by the game
-    /// and the time. lume-menu --shot runs once and exits; the loop does not wait for it.
+    /// on the game's screen, without the bar or the hint, in ROMS/screenshots/ named by the game,
+    /// the time and the system: `<game>-YYMMDD-HHMMSS.<system>.png` (launcher-adjustments 21.2:
+    /// the launcher's Photos read the game and the system from the name, no file beside it).
+    /// lume-menu --shot runs once and exits; the loop does not wait for it.
     fn screenshot(&self, l: &Launch, pid: libc::pid_t, ov: &mut Overlay) {
         let Some(bin) = self.menu_bin() else {
             log("screenshot: no lume-menu");
             return;
         };
         let dir = lume_core::paths::storage().join("screenshots");
-        let out = dir.join(format!("{}-{}.png", game_title(l), stamp()));
+        let out = dir.join(lume_core::shots::file_name(&game_title(l), &stamp(), &l.system));
         match std::process::Command::new(&bin)
             .arg("--shot")
             .arg(pid.to_string())

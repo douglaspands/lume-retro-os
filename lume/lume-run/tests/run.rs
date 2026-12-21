@@ -770,6 +770,12 @@ fn chords_become_retroarch_commands() {
     std::thread::sleep(Duration::from_millis(200));
     let args = fs::read_to_string(e.dir.join("shot.args")).unwrap();
     assert!(args.starts_with(&format!("--shot {pid} ")) && args.contains("/screenshots/") && args.trim_end().ends_with(".png"), "{args}");
+    // the game, the time and the system in the name (launcher-adjustments 21.2): the launcher's
+    // Photos read them back
+    let name = args.trim_end().rsplit('/').next().unwrap();
+    let p = lume_core::shots::parse(name);
+    assert_eq!((p.game.as_deref(), p.system.as_deref()), (Some("Secret Name"), Some("snes")), "{name}");
+    assert!(p.when.is_some(), "{name}");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }
