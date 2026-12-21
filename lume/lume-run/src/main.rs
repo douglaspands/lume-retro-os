@@ -425,27 +425,36 @@ impl Run {
 
     /// The match of a launch with a `link=` line (lume-link 6.1): the game's argv gets the
     /// netplay arguments and the settings of the run, and a `core_options` mode its options
-    /// file of the session. Anything wrong opens the game alone, said in the log.
-    fn link_session(&self, l: &mut Launch) -> Option<LinkSession> {
-        let value = l.link.as_deref()?;
+    /// file of the session. Anything wrong opens the game alone, said in the log; a start
+    /// without the game (P-150, no content) that cannot work is an error: no game opens.
+    fn link_session(&self, l: &mut Launch) -> Result<Option<LinkSession>, String> {
+        let Some(value) = l.link.as_deref() else { return Ok(None) };
+        let no_content = l.path.is_empty();
         if l.menu || l.runner != "retroarch" {
             log(&format!("link ignored: runner {} has no link", l.runner));
-            return None;
+            return if no_content { Err(format!("runner {} has no link", l.runner)) } else { Ok(None) };
         }
-        let alone = |why: &str| log(&format!("link: {why}: the game opens alone"));
+        let alone = |why: &str| -> Result<Option<LinkSession>, String> {
+            if no_content {
+                return Err(why.to_string());
+            }
+            log(&format!("link: {why}: the game opens alone"));
+            Ok(None)
+        };
         let m = match lume_core::linkmatch::MatchInput::from_launch(value, &l.system, &l.core, &l.path) {
             Ok(m) => m,
-            Err(e) => {
-                alone(&e);
-                return None;
-            }
+            Err(e) => return alone(&e),
         };
         let catalog = match lume_core::catalog::Catalog::load(&lume_core::paths::catalog()) {
             Ok(c) => c,
-            Err(e) => {
-                alone(&e);
-                return None;
-            }
+            Err(e) => return alone(&e),
+        };
+        // P-150: a member of a single-pak start with no copy of the game
+        let bios_dir = env_path("LUME_STORAGE", "/storage").join("bios");
+        let no_game = match m.link_mode(&catalog).map(|mode| linkrun::no_game_plan(&m, mode, &l.path, &bios_dir, &self.runtime)) {
+            Some(Err(e)) => return Err(e),
+            Some(Ok(set)) => set,
+            None => None,
         };
         let content = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
         let ra_cfg = lume_core::paths::retroarch_cfg();
@@ -454,23 +463,24 @@ impl Run {
             info: env_path("LUME_INFO", "/usr/share/lume/libretro-info"),
             runtime: self.runtime.clone(),
         };
-        let plan = match linkrun::prepare(&m, &catalog, &content, &dirs) {
+        let mut plan = match linkrun::prepare(&m, &catalog, &content, &dirs) {
             Ok(p) => p,
-            Err(e) => {
-                alone(&e);
-                return None;
-            }
+            Err(e) => return alone(&e),
         };
         let options = match &plan.options {
             Some((path, text)) => match linkrun::SessionFile::write(path, text) {
                 Ok(f) => Some(f),
-                Err(e) => {
-                    alone(&format!("core options of the session not written: {e}"));
-                    return None;
-                }
+                Err(e) => return alone(&format!("core options of the session not written: {e}")),
             },
             None => None,
         };
+        if let Some(set) = no_game {
+            if let Err(e) = linkrun::fresh_no_game_dir(&self.runtime) {
+                return Err(format!("the saves folder of the run was not made: {e}"));
+            }
+            plan.set.extend(set);
+            log(&format!("link: no copy of the game here: the core opens with no content, its saves in {} (discarded)", self.runtime.join(linkrun::NO_GAME_DIR).display()));
+        }
         linkrun::apply(&mut l.argv, &plan);
         // D11 (RetroArch patch 0025): the center's netplay host listens on its link address only
         if let Some(ip) = linkrun::bind_address(&m, plan.how) {
@@ -478,7 +488,22 @@ impl Run {
             log(&format!("link: the netplay host listens on {ip} only"));
         }
         log(&format!("link: {} of a {} match ({:?}), server port {}", m.role.as_str(), m.mode, plan.how, m.port()));
-        Some(LinkSession { input: m, how: plan.how, _options: options })
+        Ok(Some(LinkSession { input: m, how: plan.how, _options: options }))
+    }
+
+    /// A start without the game that cannot open (P-150): the match ends for the others, the
+    /// launcher is left the sheet of a missing BIOS, and no game opens.
+    fn no_game_refused(&self, why: &str) {
+        log(&format!("link: the game-less start does not open: {why}"));
+        let invite = lume_core::link::LinkState::read(&lume_core::link::state_path()).and_then(|s| s.play.map(|p| p.invite)).unwrap_or(0);
+        if !linkrun::send(&linkrun::cmd_path(), &linkrun::end_request(invite, lume_core::link::Reason::StartFailed)) {
+            log("link: the end of the start did not reach lume-link");
+        }
+        if why.starts_with(linkrun::NO_BIOS) {
+            if let Err(e) = linkrun::write_notice(&self.runtime, "no_bios") {
+                log(&format!("link: the notice for the launcher was not written: {e}"));
+            }
+        }
     }
 
     /// A RetroArch game opened alone on a core that can host with the game open (`netpacket`,
@@ -498,7 +523,8 @@ impl Run {
     /// The offer of a game that links by itself on the direct cable (5.5): a RetroArch game whose
     /// core has a `netpacket` mode for its system in the catalog. None for any other.
     fn auto_offer_of(&self, l: &Launch) -> Option<lume_core::link::Offer> {
-        if l.menu || l.runner != "retroarch" {
+        // a core opened with no content (P-150) has no game to offer
+        if l.menu || l.runner != "retroarch" || (l.path.is_empty() && l.link.is_some()) {
             return None;
         }
         let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
@@ -2098,11 +2124,23 @@ fn main() -> ExitCode {
                     }
                     // a match with another console (lume-link 6.1), or a game alone that may
                     // host one later (5.3) or link by itself on the direct cable (5.5)
-                    run.link = run.link_session(&mut l);
+                    run.link = match run.link_session(&mut l) {
+                        Ok(s) => s,
+                        Err(why) => {
+                            // a start without the game that cannot work (P-150): back to the
+                            // launcher, which shows why
+                            run.no_game_refused(&why);
+                            continue;
+                        }
+                    };
                     run.auto_offer = run.auto_offer_of(&l);
                     run.auto_way = run.auto_offer.as_ref().and_then(|_| run.auto_way_of(&l));
                     run.link_standby(&mut l);
                     let go_on = run.run_game(&l);
+                    // the saves of a game-less start go with it (P-150)
+                    if l.path.is_empty() && run.link.is_some() {
+                        let _ = std::fs::remove_dir_all(run.runtime.join(linkrun::NO_GAME_DIR));
+                    }
                     // the core options file of the session goes with the game
                     run.link = None;
                     run.auto_offer = None;
