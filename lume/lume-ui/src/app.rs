@@ -33,6 +33,9 @@ pub mod bt;
 /// (lume-link 5.2).
 mod link_panel;
 pub use link_panel::{warn_color, LinkStep};
+/// The Photos: the pictures of Fn+Y (launcher-adjustments 21.2).
+mod shots_panel;
+pub use shots_panel::{ShotsUi, SHOT_COLS};
 /// The Wi-Fi panel of the Settings and the password keyboard (launcher-adjustments 6.3).
 mod wifi_panel;
 pub use wifi_panel::{LastKey, PassKb, WItem, WSheet, PASS_MAX, PASS_MIN};
@@ -97,6 +100,9 @@ pub enum Ev {
     /// the state file of `lume-link` changed (lume-link 5.2): what it says now (None: no
     /// `lume-link` runs, or the file is not readable by this version)
     Link(Option<Box<lume_core::link::LinkState>>),
+    /// the pictures of Fn+Y as the folder holds them now, newest first (launcher-adjustments
+    /// 21.2): read by the watcher thread after the first frame and on each change of the folder
+    Shots(Vec<lume_core::shots::Shot>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +110,8 @@ pub enum DockItem {
     Favorites,
     System(usize),
     Recent,
+    /// the pictures of Fn+Y (launcher-adjustments 21.2), only with at least one
+    Shots,
     Settings,
 }
 
@@ -119,6 +127,8 @@ pub enum Screen {
     Dock,
     Grid,
     Settings,
+    /// the Photos: the grid of the pictures, their full view and the delete confirmation (21.2)
+    Shots,
 }
 
 pub struct Grid {
@@ -801,6 +811,11 @@ pub struct App<S: SystemAdapter> {
     /// the guidance of a cable that cannot link (another version, a host port without power,
     /// lume-link 3.3) already shown for this lume-link (its pid) and phase: once per cable
     link_guided: Option<(u32, lume_core::link::Phase)>,
+    /// the Photos (21.2): the pictures as last read, the focus, the full view, the textures
+    pub shots: ShotsUi,
+    /// the Dock item the saved state was on, still to come (the Photos item appears only once
+    /// the folder was read, after the first frame)
+    pending_dock: Option<String>,
 }
 
 /// The idle timeout (seconds; 0 switches it off) and the low-battery level (percent):
@@ -849,6 +864,7 @@ impl<S: SystemAdapter> App<S> {
         let theme = themes.load_or_default(&settings.theme);
         let cache = theme.num("cache_bytes") as usize;
         let lib = Library::load(&card, &catalog);
+        let shots = ShotsUi::new(p.storage.join(lume_core::shots::DIR), card.join("cache/shots"));
         let mut app = App {
             texts: Texts::load(&p.share.join("i18n"), &settings.language),
             theme,
@@ -945,6 +961,8 @@ impl<S: SystemAdapter> App<S> {
             link_flow: None,
             link_answered: None,
             link_guided: None,
+            shots,
+            pending_dock: None,
         };
         let (idle, warn) = idle_config(&lume_core::powerstate::state_path(), &app.card.join("power.conf"));
         app.idle_after = (idle > 0).then(|| Duration::from_secs(idle as u64));
@@ -971,18 +989,30 @@ impl<S: SystemAdapter> App<S> {
         format!("{n} {}", self.tr(if n == 1 { "game" } else { "games" }))
     }
 
+    /// The Dock: Favorites, the systems with games, Recent, the Photos (only with a picture,
+    /// 21.2) and Settings. The focus stays on its item when the list changes under it.
     fn build_dock(&mut self) {
+        let was = self.dock.get(self.dock_focus).copied();
         self.dock = std::iter::once(DockItem::Favorites)
             .chain((0..self.lib.systems.len()).map(DockItem::System))
-            .chain([DockItem::Recent, DockItem::Settings])
+            .chain([DockItem::Recent])
+            .chain((!self.shots.list.is_empty()).then_some(DockItem::Shots))
+            .chain([DockItem::Settings])
             .collect();
-        self.dock_focus = self.dock_focus.min(self.dock.len() - 1);
+        match was.and_then(|w| self.dock.iter().position(|d| *d == w)) {
+            // (a system index may name another system after a reload: restore() puts it right)
+            Some(i) => self.dock_focus = i,
+            // the Photos item went away: the focus on the item that took its place (Settings)
+            None if was == Some(DockItem::Shots) => self.dock_focus = self.dock.len() - 1,
+            None => self.dock_focus = self.dock_focus.min(self.dock.len() - 1),
+        }
     }
 
     fn dock_id(&self, item: DockItem) -> String {
         match item {
             DockItem::Favorites => "favorites".into(),
             DockItem::Recent => "recent".into(),
+            DockItem::Shots => "shots".into(),
             DockItem::Settings => "settings".into(),
             DockItem::System(s) => format!("sys:{}", self.lib.systems[s].id),
         }
@@ -1007,7 +1037,8 @@ impl<S: SystemAdapter> App<S> {
     pub fn current_state(&self) -> State {
         let mut st = State {
             screen: match self.screen {
-                Screen::Dock => "dock",
+                // the Photos open no game: the next start comes back to their Dock item
+                Screen::Dock | Screen::Shots => "dock",
                 Screen::Grid => "grid",
                 Screen::Settings => "settings",
             }
@@ -1029,8 +1060,11 @@ impl<S: SystemAdapter> App<S> {
 
     /// Back to where the user was (after a game, or a reload of the index).
     pub fn restore(&mut self, st: &State) {
-        if let Some(i) = self.dock.iter().position(|d| self.dock_id(*d) == st.dock) {
-            self.dock_focus = i;
+        match self.dock.iter().position(|d| self.dock_id(*d) == st.dock) {
+            Some(i) => self.dock_focus = i,
+            // the Photos item comes with the first read of its folder, after the first frame
+            None if st.dock == "shots" => self.pending_dock = Some(st.dock.clone()),
+            None => {}
         }
         self.settings_focus = st.settings;
         self.settings_row = None;
@@ -1161,7 +1195,7 @@ impl<S: SystemAdapter> App<S> {
     /// An event while suspended: never a frame. Input and the timers are dropped (lume-input
     /// already drops the input; this is defence in depth), the data events still update the state.
     fn handle_asleep(&mut self, ev: Ev) -> bool {
-        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_) | Ev::Link(_)) {
+        if matches!(ev, Ev::Battery(..) | Ev::Network(..) | Ev::Reload | Ev::Progress(..) | Ev::UpdateDone(_) | Ev::LongTask(_) | Ev::Link(_) | Ev::Shots(_)) {
             self.sleeping = false;
             self.handle(ev);
             self.sleeping = true;
@@ -1384,6 +1418,8 @@ impl<S: SystemAdapter> App<S> {
             }
             // the other console: the game menu's line, an invitation, the start of a match
             Ev::Link(st) => self.link_update(st.map(|s| *s)),
+            // the pictures folder read again (21.2): the Dock item, the grid, the full view
+            Ev::Shots(list) => self.shots_update(list),
             // a keyboard's key: typed into the open password keyboard, else its action
             Ev::Key(k) => {
                 if self.wifi_typing() {
@@ -1846,6 +1882,7 @@ impl<S: SystemAdapter> App<S> {
             Screen::Dock => self.dock_input(a),
             Screen::Grid => self.grid_input(a, now),
             Screen::Settings => self.settings_input(a, repeat),
+            Screen::Shots => self.shots_input(a),
         }
     }
 
@@ -1960,6 +1997,8 @@ impl<S: SystemAdapter> App<S> {
             _ => {}
         }
         if matches!(a, Action::Left | Action::Right) {
+            // the user moved: the saved focus waiting for the Photos item no longer matters
+            self.pending_dock = None;
             // the state file follows the Dock focus (tmpfs, one small write): the device test
             // scripts read it to find the focus (`dev run` open_game/home, virtual-gamepad D5)
             if let Err(e) = self.current_state().save(&self.runtime) {
@@ -1980,6 +2019,7 @@ impl<S: SystemAdapter> App<S> {
                 DockItem::Favorites => self.enter(ListKind::Favorites),
                 DockItem::Recent => self.enter(ListKind::Recent),
                 DockItem::System(s) => self.enter(ListKind::System(s)),
+                DockItem::Shots => self.open_shots(),
             },
             _ => {}
         }
@@ -3184,6 +3224,7 @@ impl<S: SystemAdapter> App<S> {
         match self.screen {
             Screen::Dock => self.draw_dock(c, w, h),
             Screen::Grid => self.draw_grid(c, w, h),
+            Screen::Shots => self.draw_shots(c, w, h),
             // the Wi-Fi password keyboard takes the whole screen (6.3)
             Screen::Settings if self.wifi_kb().is_some() => self.draw_wifi_keyboard(c, w, h),
             Screen::Settings => {
@@ -3195,6 +3236,10 @@ impl<S: SystemAdapter> App<S> {
                     self.draw_status_battery_on(c, w, dimmed);
                 }
             }
+        }
+        // the Photos' textures live only on their screen (21.2)
+        if self.screen != Screen::Shots {
+            self.shots_free(c);
         }
         // the save state pictures live only while their list is open
         if !matches!(self.overlay, Some(Overlay::Slots(_))) {
@@ -3398,6 +3443,7 @@ impl<S: SystemAdapter> App<S> {
         match item {
             DockItem::Favorites => (self.tr("favorites"), self.tr("dock_favorites")),
             DockItem::Recent => (self.tr("recent"), self.tr("dock_recent")),
+            DockItem::Shots => (self.tr("shots"), self.tr("dock_shots")),
             DockItem::Settings => (self.tr("settings"), self.tr("dock_settings")),
             DockItem::System(s) => (self.lib.systems[s].name.clone(), self.lib.systems[s].abbr.clone()),
         }
@@ -3489,6 +3535,7 @@ impl<S: SystemAdapter> App<S> {
                 DockItem::Favorites => ("@star".to_string(), DOCK_SYMBOL, 0.01),
                 DockItem::Settings => ("@gear".to_string(), DOCK_SYMBOL, 0.0),
                 DockItem::Recent => ("@clock".to_string(), DOCK_SYMBOL, 0.0),
+                DockItem::Shots => ("@photo".to_string(), DOCK_SYMBOL, 0.0),
             };
             let icon = if share > 0.0 { self.symbol(c, &key).map(|(tex, size)| Logo { tex, size, color: false }) } else { self.icon(c, &key) };
             match icon {
@@ -3530,6 +3577,7 @@ impl<S: SystemAdapter> App<S> {
             DockItem::System(s) => self.games_count(self.lib.systems[s].index.len()),
             DockItem::Favorites => self.games_count(self.lib.favorites().len()),
             DockItem::Recent => self.games_count(self.lib.recents(RECENT_MAX).len()),
+            DockItem::Shots => self.shots_count(self.shots.list.len()),
             DockItem::Settings => self.tr("dock_settings_sub"),
         };
         c.text(&sub, w / 2, name_y + (2.62 * em).round() as i32, sub_px, th.color("muted"), Align::Center, w - 2 * em as i32);
@@ -3562,6 +3610,8 @@ impl<S: SystemAdapter> App<S> {
             "@bt_headset" => (N, N, crate::glyphs::bt_headset(N)),
             "@bt_controller" => (N, N, crate::glyphs::bt_controller(N)),
             "@bt_other" => (N, N, crate::glyphs::bt_other(N)),
+            // the Photos item of the Dock (21.2)
+            "@photo" => (N, N, crate::glyphs::photo(N)),
             _ => (N, N, crate::glyphs::clock(N)),
         };
         let made = c.texture_mask(w, h, &alpha).map(|t| (t, Rect::new(0, 0, w as i32, h as i32)));
@@ -3579,6 +3629,12 @@ impl<S: SystemAdapter> App<S> {
 
     /// The hints `dy` pixels off their band (the save state list keeps them inside its sheet).
     fn draw_hints_shifted(&self, c: &mut dyn Canvas, w: i32, h: i32, hints: &[(&str, String)], dy: i32) {
+        self.draw_hints_colored(c, w, h, hints, dy, self.theme.color("muted"));
+    }
+
+    /// The hints with their texts in `text_color` (the Photos' full view: light over the black
+    /// band of the picture, 21.2).
+    fn draw_hints_colored(&self, c: &mut dyn Canvas, w: i32, h: i32, hints: &[(&str, String)], dy: i32, text_color: Color) {
         let ordered = order_hints(hints);
         let hints = ordered.as_slice();
         let h = h + dy;
@@ -3660,7 +3716,7 @@ impl<S: SystemAdapter> App<S> {
                 tx += cw + inner;
             }
             let tw = c.text_width(text, px);
-            c.text(text, tx, ty, px, th.color("muted"), Align::Left, tw + 1);
+            c.text(text, tx, ty, px, text_color, Align::Left, tw + 1);
         }
     }
 

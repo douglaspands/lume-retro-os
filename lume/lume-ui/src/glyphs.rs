@@ -222,6 +222,17 @@ pub fn bt_other(n: u32) -> Vec<u8> {
     mask_view(n, n, 24.0, 24.0, |x, y| to_polyline(x, y, &pts) <= 0.9)
 }
 
+/// The Photos item of the Dock (launcher-adjustments 21.2), the prototype's ICON_SHOTS (viewBox
+/// 24 x 24, a 1.8 stroke): a frame with round corners (3, 4, 18 x 16, radius 2.5), the sun (a dot
+/// of radius 1.8 at (9, 10)) and the hills (M4 18 l5.5-5.5 3.5 3.5 3-3 L20 17). An `n` x `n` mask.
+pub fn photo(n: u32) -> Vec<u8> {
+    let hills = [(4.0, 18.0), (9.5, 12.5), (13.0, 16.0), (16.0, 13.0), (20.0, 17.0)];
+    mask_view(n, n, 24.0, 24.0, |x, y| {
+        let frame = in_round_rect(x, y, 2.1, 3.1, 19.8, 17.8, 3.4) && !in_round_rect(x, y, 3.9, 4.9, 16.2, 14.2, 1.6);
+        frame || ((x - 9.0).powi(2) + (y - 10.0).powi(2)).sqrt() <= 1.8 || to_polyline(x, y, &hills) <= 0.9
+    })
+}
+
 /// The prototype's charge mark (its SVG path in the 30 x 14 battery viewBox):
 /// M15.6 2.6 10.4 7.6 h3.1 l-1 3.8 l5.2-5.2 h-3.2 z. Spans x 10.4..17.7, y 2.6..11.4.
 const BOLT: [(f32, f32); 6] = [(15.6, 2.6), (10.4, 7.6), (13.5, 7.6), (12.5, 11.4), (17.7, 6.2), (14.5, 6.2)];

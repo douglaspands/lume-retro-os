@@ -63,10 +63,132 @@ pub fn files(dir: &Path, wanted: impl Fn(&[u8]) -> bool, mut changed: impl FnMut
     }
 }
 
+/// The pictures of Fn+Y (launcher-adjustments 21.2): `changed` once at the start, then on each
+/// file of `dir` that `wanted` names (written whole, renamed in, deleted). Unlike `files`, a
+/// missing folder is not looked for every few seconds: `changed` runs once (no picture) and
+/// the thread waits on inotify in the parent folder for the folder to be made (lume-menu makes
+/// it on the first Fn+Y, a PC may copy it). No parent either: nothing more is watched.
+pub fn folder(dir: &Path, wanted: impl Fn(&[u8]) -> bool, mut changed: impl FnMut()) {
+    let mut told = false;
+    loop {
+        if !dir.is_dir() {
+            if !std::mem::replace(&mut told, true) {
+                changed();
+            }
+            let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else { return };
+            if !wait_for(parent, name.as_encoded_bytes(), dir) {
+                return;
+            }
+            continue;
+        }
+        let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
+        if fd < 0 {
+            return;
+        }
+        let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).unwrap();
+        if unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_MOVED_TO | libc::IN_MOVED_FROM | libc::IN_CLOSE_WRITE | libc::IN_DELETE | libc::IN_DELETE_SELF | libc::IN_MOVE_SELF) } < 0 {
+            unsafe { libc::close(fd) };
+            return;
+        }
+        changed();
+        let mut buf = [0u8; 4096];
+        'read: loop {
+            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            let mut at = 0usize;
+            let mut hit = false;
+            while at + 16 <= n as usize {
+                let mask = u32::from_ne_bytes(buf[at + 4..at + 8].try_into().unwrap());
+                let len = u32::from_ne_bytes(buf[at + 12..at + 16].try_into().unwrap()) as usize;
+                let name = buf[at + 16..at + 16 + len].split(|b| *b == 0).next().unwrap_or(&[]);
+                if mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0 {
+                    break 'read;
+                }
+                hit |= wanted(name);
+                at += 16 + len;
+            }
+            // one look per batch of events (a PC copying many pictures)
+            if hit {
+                changed();
+            }
+        }
+        unsafe { libc::close(fd) };
+        // the folder went away: say so once, then wait for it again
+        told = false;
+    }
+}
+
+/// Blocks until `name` appears in `parent` (made or renamed in) or `dir` already exists;
+/// false when the parent cannot be watched.
+fn wait_for(parent: &Path, name: &[u8], dir: &Path) -> bool {
+    let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
+    if fd < 0 {
+        return false;
+    }
+    let Ok(c) = std::ffi::CString::new(parent.as_os_str().as_encoded_bytes()) else {
+        unsafe { libc::close(fd) };
+        return false;
+    };
+    if unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_CREATE | libc::IN_MOVED_TO | libc::IN_DELETE_SELF) } < 0 {
+        unsafe { libc::close(fd) };
+        return false;
+    }
+    let mut buf = [0u8; 4096];
+    // made between the first look and the watch
+    let mut found = dir.is_dir();
+    while !found {
+        let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let mut at = 0usize;
+        while at + 16 <= n as usize {
+            let mask = u32::from_ne_bytes(buf[at + 4..at + 8].try_into().unwrap());
+            let len = u32::from_ne_bytes(buf[at + 12..at + 16].try_into().unwrap()) as usize;
+            let got = buf[at + 16..at + 16 + len].split(|b| *b == 0).next().unwrap_or(&[]);
+            if mask & libc::IN_DELETE_SELF != 0 {
+                unsafe { libc::close(fd) };
+                return false;
+            }
+            found |= got == name;
+            at += 16 + len;
+        }
+    }
+    unsafe { libc::close(fd) };
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn the_pictures_folder_is_waited_for_without_polling_then_watched() {
+        let root = std::env::temp_dir().join(format!("lume-ui-watch-shots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let dir = root.join("screenshots");
+        let (tx, rx) = mpsc::channel();
+        let d = dir.clone();
+        std::thread::spawn(move || super::folder(&d, |n| n.ends_with(b".png"), move || {
+            let _ = tx.send(());
+        }));
+        // no folder: one call (no picture), then nothing until it is made
+        rx.recv_timeout(Duration::from_secs(5)).expect("first look");
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        std::fs::create_dir(&dir).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).expect("the folder was made");
+        std::fs::write(dir.join("a.txt"), b"x").unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "not a picture");
+        std::fs::write(dir.join("a-261221-143502.snes.png"), b"x").unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).expect("a new picture");
+        std::fs::remove_file(dir.join("a-261221-143502.snes.png")).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).expect("a deleted picture");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn checks_once_when_the_watch_starts_then_on_each_new_gen() {
