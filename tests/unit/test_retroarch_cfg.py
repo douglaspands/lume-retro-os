@@ -496,6 +496,42 @@ def test_run_only_keys_go_back_after_a_kill(tmp_path):
     assert not (tmp_path / "card/restore.cfg").exists()
 
 
+# lume-link 6.1 (D6): what lume-run gives a two-pad match before the launcher's own pairs
+# (lume/lume-run/src/linkrun.rs: MATCH_KEYS, NETPLAY_KEYS and the mode's `retroarch` keys of the
+# catalog), then RetroArch's netplay arguments
+MATCH_SET = ("input_load_state=nul", "input_reset=nul", "input_toggle_fast_forward=nul",
+             "input_hold_fast_forward=nul", "netplay_public_announce=false",
+             "netplay_nat_traversal=false", "netplay_allow_pausing=false",
+             "netplay_input_latency_frames_min=1", "run_ahead_enabled=false")
+MATCH_ARGS = (tuple(a for kv in MATCH_SET for a in ("--lume-set", kv)) + RUN_ARGS[:4]
+              + ("--connect", "10.55.8.214", "--port", "55435") + RUN_ARGS[4:])
+
+
+def test_match_keys_leave_the_users_config_byte_identical(tmp_path):
+    user = ('aspect_ratio_index = "22"\nnetplay_public_announce = "true"\ninput_load_state = "f4"\n'
+            'menu_driver = "ozone"\n')
+    for d in ("alone", "match", "kill"):
+        (tmp_path / d).mkdir()
+    _, alone, _ = _frontend(tmp_path / "alone", "ga36", user, args=RUN_ARGS)
+    out, cfg, _ = _frontend(tmp_path / "match", "ga36", user, args=MATCH_ARGS)
+    assert cfg == alone   # byte for byte what the same game alone leaves
+    args = out.splitlines()[0]
+    assert "--lume-set" not in args and "nul" not in args
+    assert args.endswith("--connect 10.55.8.214 --port 55435 -L /usr/lib/libretro/x_libretro.so "
+                         "-e 3 /storage/roms/snes/a b.sfc")
+    assert not (tmp_path / "match/card/restore.cfg").exists()
+    # a match killed by Fn+Start: the user's values wait on the card for the next start
+    _frontend(tmp_path / "kill", "ga36", user, args=MATCH_ARGS, env_extra={"FAKE_DIE": "1"}, check=False)
+    restore = (tmp_path / "kill/card/restore.cfg").read_text().splitlines()
+    assert 'netplay_public_announce = "true"' in restore and 'input_load_state = "f4"' in restore
+    assert "#unset netplay_allow_pausing" in restore and "#unset input_reset" in restore
+    _, cfg, _ = _frontend(tmp_path / "kill", "ga36")
+    lines = cfg.splitlines()
+    assert 'netplay_public_announce = "true"' in lines and 'input_load_state = "f4"' in lines
+    assert not any(line.startswith(("netplay_allow_pausing", "input_reset ", "run_ahead_enabled"))
+                   for line in lines)
+
+
 def test_core_keys_count_for_that_core_only_and_go_back(tmp_path):
     env = _share_with_keys(tmp_path, "pcsx_rearmed video_threaded=false\n")
     out, cfg, _ = _frontend(tmp_path, "ga36", "", args=PSX, env_extra=env)

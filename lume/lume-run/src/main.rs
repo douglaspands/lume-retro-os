@@ -32,6 +32,7 @@ mod events;
 mod gameenv;
 mod hud;
 mod launch;
+mod linkrun;
 mod loading;
 mod menu;
 mod proc;
@@ -91,6 +92,16 @@ struct Run {
     /// the games' Mesa shader cache in RAM and its card copy (lume-gpu 4.20); None when the
     /// session gives no absolute MESA_SHADER_CACHE_DIR
     shader_cache: Option<shadercache::ShaderCache>,
+    /// the match of the game that runs (lume-link 6.1): None for a game alone
+    link: Option<LinkSession>,
+}
+
+/// A game opened linked to another console (linkrun.rs).
+struct LinkSession {
+    input: lume_core::linkmatch::MatchInput,
+    how: linkrun::How,
+    /// the core options file of the session, removed with the game
+    _options: Option<linkrun::SessionFile>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +160,10 @@ struct Overlay {
     queue: slots::Queue,
     /// a SAVE_STATE sent, waiting for its file
     save_wait: Option<slots::SaveWait>,
+    /// a match: the state of lume-link, read every second (None for a game alone)
+    link_watch: Option<linkrun::Watch>,
+    /// the end of the match went to lume-link
+    link_end_sent: bool,
 }
 
 /// The slots of a game: RetroArch's save and load by network command, and a states prefix; or
@@ -323,7 +338,91 @@ impl Run {
             pending_end: std::cell::Cell::new(None),
             runtime,
             shader_cache,
+            link: None,
         })
+    }
+
+    /// The match of a launch with a `link=` line (lume-link 6.1): the game's argv gets the
+    /// netplay arguments and the settings of the run, and a `core_options` mode its options
+    /// file of the session. Anything wrong opens the game alone, said in the log.
+    fn link_session(&self, l: &mut Launch) -> Option<LinkSession> {
+        let value = l.link.as_deref()?;
+        if l.menu || l.runner != "retroarch" {
+            log(&format!("link ignored: runner {} has no link", l.runner));
+            return None;
+        }
+        let alone = |why: &str| log(&format!("link: {why}: the game opens alone"));
+        let m = match lume_core::linkmatch::MatchInput::from_launch(value, &l.system, &l.core, &l.path) {
+            Ok(m) => m,
+            Err(e) => {
+                alone(&e);
+                return None;
+            }
+        };
+        let catalog = match lume_core::catalog::Catalog::load(&lume_core::paths::catalog()) {
+            Ok(c) => c,
+            Err(e) => {
+                alone(&e);
+                return None;
+            }
+        };
+        let content = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
+        let ra_cfg = lume_core::paths::retroarch_cfg();
+        let dirs = linkrun::OptionsDirs {
+            config: ra_cfg.parent().map(Path::to_path_buf).unwrap_or_default(),
+            info: env_path("LUME_INFO", "/usr/share/lume/libretro-info"),
+            runtime: self.runtime.clone(),
+        };
+        let plan = match linkrun::prepare(&m, &catalog, &content, &dirs) {
+            Ok(p) => p,
+            Err(e) => {
+                alone(&e);
+                return None;
+            }
+        };
+        let options = match &plan.options {
+            Some((path, text)) => match linkrun::SessionFile::write(path, text) {
+                Ok(f) => Some(f),
+                Err(e) => {
+                    alone(&format!("core options of the session not written: {e}"));
+                    return None;
+                }
+            },
+            None => None,
+        };
+        linkrun::apply(&mut l.argv, &plan);
+        log(&format!("link: {} of a {} match ({:?}), server port {}", m.role.as_str(), m.mode, plan.how, m.port()));
+        Some(LinkSession { input: m, how: plan.how, _options: options })
+    }
+
+    /// A RetroArch game opened alone while `lume-link` is in a session, on a core that can host
+    /// with the game open (`netpacket`, task 5.3): the netplay settings of a match for this run,
+    /// so a later call of the other console never announces the game or opens the router.
+    fn link_standby(&self, l: &mut Launch) {
+        if l.menu || l.runner != "retroarch" || l.link.is_some() {
+            return;
+        }
+        let Some(st) = lume_core::link::LinkState::read(&lume_core::link::state_path()) else { return };
+        if st.phase != lume_core::link::Phase::Session {
+            return;
+        }
+        let Ok(catalog) = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()) else { return };
+        if !catalog.link_modes(&l.system, &l.core).iter().any(|m| m.how == "netpacket") {
+            return;
+        }
+        let plan = linkrun::Plan { how: linkrun::How::Netpacket, set: linkrun::standby_keys(), args: Vec::new(), options: None };
+        linkrun::apply(&mut l.argv, &plan);
+        log("link: standby netplay settings for this run (a session is open)");
+    }
+
+    /// Asks `lume-link` to end the match for everyone (D8, D15), once per game.
+    fn link_end(&self, reason: lume_core::link::Reason, sent: &mut bool) {
+        if self.link.is_none() || std::mem::replace(sent, true) {
+            return;
+        }
+        if !linkrun::send(&linkrun::cmd_path(), &linkrun::end_request(reason)) {
+            log("link: the end of the match did not reach lume-link");
+        }
     }
 
     fn status(&self, s: &str) {
@@ -415,6 +514,7 @@ impl Run {
             Ok(c) => c,
             Err(e) => {
                 log(&format!("game not started ({}): {e}", l.runner));
+                self.link_end(lume_core::link::Reason::StartFailed, &mut false);
                 power_end(l);
                 self.events.game(false, l, "start-failed", "error", 0);
                 return true;
@@ -458,7 +558,11 @@ impl Run {
             slots: game_slots(l, &external),
             queue: slots::Queue::default(),
             save_wait: None,
+            link_watch: self.link.as_ref().map(|_| linkrun::Watch::default()),
+            link_end_sent: false,
         };
+        // a match (D8): no Reset and no Load state in the menu
+        ov.menu.set_linked(self.link.is_some());
         // lume-menu now, so its buffers are made as soon as the game has a screen, before the
         // game fills the CMA (device-fixes 9.14); idle on its stdin after that
         if self.menu_bin().is_some() {
@@ -488,8 +592,9 @@ impl Run {
                 fds.push(fd);
                 fds.len() - 1
             });
-            // a picture of Fn+Y still running needs the tick that reaps it
-            let ticking = ov.hud.is_some() || ov.menu.is_open() || !ov.shots.is_empty();
+            // a picture of Fn+Y still running needs the tick that reaps it; a match reads the
+            // state of lume-link every second
+            let ticking = ov.hud.is_some() || ov.menu.is_open() || !ov.shots.is_empty() || ov.link_watch.is_some();
             let mut wake = match (deadline, ticking) {
                 (Some(d), true) => Some(d.min(next_tick)),
                 (Some(d), false) => Some(d),
@@ -589,6 +694,12 @@ impl Run {
                 next_tick = Instant::now() + TICK;
             }
         };
+        // the match ends for the others too (a player ended it, D8); after a suspension it
+        // was ended already
+        self.link_end(lume_core::link::Reason::Quit, &mut ov.link_end_sent);
+        if let Some(s) = &self.link {
+            log(&format!("link: the {} match ended ({:?}, {})", s.input.mode, s.how, end.as_str()));
+        }
         // a game that ended before its first frame failed its start; the end begins (saving)
         if let Some(w) = load.as_mut() {
             w.finish(lume_core::progress::State::Fail);
@@ -1008,6 +1119,15 @@ impl Run {
         }
         // the pictures of Fn+Y that ended (lume-menu --shot exits on its own)
         ov.shots.retain_mut(|c| !matches!(c.try_wait(), Ok(Some(_))));
+        // a match: the other console gone or the game ended there (the game goes on here)
+        let st = ov.link_watch.as_ref().map(|_| lume_core::link::LinkState::read(&lume_core::link::state_path()));
+        if let (Some(st), Some(w)) = (st, ov.link_watch.as_mut()) {
+            if let Some(ev) = w.observe(st.as_ref()) {
+                log(&format!("link: {ev:?}"));
+                let n = linkrun::event_notice(&ov.lang, &ev);
+                self.notice(ov, pid, &n);
+            }
+        }
     }
 
     /// One message of the input daemon; Some(end) when the game must end.
@@ -1030,7 +1150,12 @@ impl Run {
                 }
                 let name = a.as_str();
                 let has_slots = ov.slots.is_some();
-                if a == Action::Screenshot {
+                if self.link.is_some() && linkrun::blocked(a) {
+                    // D8: the game goes on as it was, the notice says why
+                    log(&format!("action {name} does not count in a match"));
+                    let n = linkrun::blocked_notice(&ov.lang, a, &lume_core::gametext::app_name(&l.runner));
+                    self.notice(ov, pid, &n);
+                } else if a == Action::Screenshot {
                     self.screenshot(l, pid, ov);
                 } else if has_slots && matches!(a, Action::SaveState | Action::LoadState) {
                     // the current slot's file is checked after the command (12.3)
@@ -1090,6 +1215,8 @@ impl Run {
             // the sleep protocol (device-fixes D11): the game is paused for the suspension and
             // continues on its own at the wake-up; the power taps are the daemon's business
             Message::Sleep(lume_core::sleep::Notice::Suspend(seq)) => {
+                // a match ends before the console sleeps, and the others are told (D8)
+                self.link_end(lume_core::link::Reason::Sleep, &mut ov.link_end_sent);
                 // the Lume menu open: the game is paused already, keep it as is; a repeated
                 // suspend keeps the first pause
                 if !ov.menu.is_open() && ov.sleep_paused.is_none() {
@@ -1119,6 +1246,15 @@ impl Run {
                 // the time in the header (15.6): "Show clock" on and the time set by a real source
                 let settings = lume_core::settings::Settings::load(&lume_core::paths::card().join("settings.toml"));
                 ov.menu.set_clock((settings.show_clock && lume_core::clock::clock_was_set()).then(slots::clock_now));
+                if self.link.is_some() {
+                    // a match (D8): one side stopped drops the other, so no pause and no
+                    // SIGSTOP; lume-menu draws only over a stopped game (it takes the game's
+                    // plane), so RetroArch's widget draws the menu in the running game. The
+                    // controls are taken: the buttons do not reach the game.
+                    actions::to_daemon(input, lume_core::input::CAPTURE_ON);
+                    self.draw_menu(ov);
+                    return;
+                }
                 let r = actions::pause(l.action("pause"), self.ra_port, pid, &log);
                 ov.paused = Some(r.paused);
                 if r.unresponsive {
@@ -1279,7 +1415,14 @@ fn main() -> ExitCode {
         match parsed {
             Ok(mut l) => {
                 l.menu |= code == EXIT_MENU;
-                if !run.run_game(&l) {
+                // a match with another console (lume-link 6.1), or a game alone that may host
+                // one later (5.3)
+                run.link = run.link_session(&mut l);
+                run.link_standby(&mut l);
+                let go_on = run.run_game(&l);
+                // the core options file of the session goes with the game
+                run.link = None;
+                if !go_on {
                     return ExitCode::SUCCESS;
                 }
             }

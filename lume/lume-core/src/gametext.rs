@@ -35,6 +35,13 @@ pub enum Text {
     NothingToLoad,
     CouldNotSave,
     CardError,
+    /// a match with another console (lume-link D8, prototype `lkLost`, `lkEnded`, `lkNoLoad`):
+    /// the other console (its model, in `app`) went away, the line under it, it ended the
+    /// game, and an action that does not count in a match (its name on the second line)
+    LinkLost,
+    LinkGoesOn,
+    LinkEnded,
+    NotInMatch,
 }
 
 /// The display name of a runner for "<App> menu" and "<App> is not responding".
@@ -79,6 +86,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NothingToLoad => "Nada para carregar",
             CouldNotSave => "Não foi possível gravar",
             CardError => "erro no cartão",
+            LinkLost => return format!("O {app} desconectou"),
+            LinkGoesOn => "O jogo continua só aqui",
+            LinkEnded => return format!("O {app} saiu do jogo"),
+            NotInMatch => "Não vale na partida",
         },
         "es" => match t {
             BackToGame => "Volver al juego",
@@ -105,6 +116,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NothingToLoad => "Nada que cargar",
             CouldNotSave => "No se pudo guardar",
             CardError => "error en la tarjeta",
+            LinkLost => return format!("La {app} se desconectó"),
+            LinkGoesOn => "El juego sigue aquí",
+            LinkEnded => return format!("La {app} salió del juego"),
+            NotInMatch => "No vale en la partida",
         },
         _ => match t {
             BackToGame => "Back to game",
@@ -131,6 +146,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NothingToLoad => "Nothing to load",
             CouldNotSave => "Could not save",
             CardError => "card error",
+            LinkLost => return format!("The {app} disconnected"),
+            LinkGoesOn => "The game goes on here",
+            LinkEnded => return format!("The {app} left the game"),
+            NotInMatch => "Not in a match",
         },
     };
     s.into()
@@ -150,7 +169,8 @@ mod tests {
         use Text::*;
         let all = [BackToGame, Reset, AppMenu, EndGame, ForceClose, ConfirmReset, ConfirmEnd, No, Yes,
                    NotResponding, SaveState, LoadState, Screenshot, StatusBar, HintSelect, HintBack, Slot,
-                   ChangeSlot, Empty, StateSaved, StateLoaded, NothingToLoad, CouldNotSave, CardError];
+                   ChangeSlot, Empty, StateSaved, StateLoaded, NothingToLoad, CouldNotSave, CardError,
+                   LinkLost, LinkGoesOn, LinkEnded, NotInMatch];
         for lang in crate::settings::LANGUAGES {
             for t in all {
                 let s = text(lang, t, "RetroArch");
@@ -160,6 +180,10 @@ mod tests {
         assert_eq!(text("pt", AppMenu, "RetroArch"), "Menu do RetroArch");
         assert_eq!(text("es", ConfirmEnd, ""), "¿Salir del juego?");
         assert_eq!(text("xx", BackToGame, ""), "Back to game");
+        // the match notices of the approved prototype (5.1)
+        assert_eq!(text("pt", LinkLost, "GA36"), "O GA36 desconectou");
+        assert_eq!(text("es", LinkEnded, "GA36"), "La GA36 salió del juego");
+        assert_eq!(text("en", NotInMatch, ""), "Not in a match");
         assert_eq!(app_name("retroarch"), "RetroArch");
         assert_eq!(app_name("sh"), "Sh");
     }
