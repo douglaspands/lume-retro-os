@@ -70,6 +70,8 @@ O catálogo ganha, por core, os modos de ligação: nome, número máximo de mem
 - **Um dos dois só tem o cabo:** o modo de cabo da família é forçado nos dois. Sem isso o automático do core escolheria modos diferentes em cada lado.
 - **Nenhum modo em comum:** a partida não é oferecida.
 
+Nos sistemas de dois controles (NES, Master System, Mega Drive, SNES) não há cabo: o modo é o netplay de sincronização de entrada do RetroArch (`how = "input"`, tarefa 11.1), e aí o jogo tem de ser o mesmo nos dois, além da versão do core. O formato está em `docs/CATALOG.md`.
+
 ### D6. Opções só da partida
 
 O `lume-run` passa as opções da partida por arquivos temporários da sessão, sem gravar na configuração do usuário. O RetroArch lê a configuração da cópia em RAM (`/home/game/.config/retroarch`), não da do cartão; um arquivo gravado só no cartão não tem efeito até o próximo boot.
