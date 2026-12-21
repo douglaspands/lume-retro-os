@@ -41,6 +41,12 @@
 //! back after the load), closes the game and opens it again at once as a member of the match
 //! from that state ([`AutoLink`], [`with_entry_slot`]).
 //!
+//! Since task 8.3 a game whose core has a `core_options` mode (GB and GBC on `gambatte`) links by
+//! itself too ([`AutoWay::Cable`]): no netplay at all; the match starts in the running game
+//! through [`CABLE_FILE`], which the core (patch 0002) reads while its game uses the serial
+//! port: the center writes `server <its link address> <port>` and says `serving` on that port,
+//! the member writes `client <center> <port>`; the file goes when the match or the game ends.
+//!
 //! Every match, of any mode, runs in the performance mode (task 5.7, [`MatchPower`]): `match on`
 //! to the power service when it begins in the running game, `match off` when it ends there.
 
@@ -415,12 +421,79 @@ pub fn send(path: &Path, r: &Request) -> bool {
 /// only while it exists and that process lives (docs/LUME-LINK.md, "Ligação automática").
 pub const AUTO_FLAG: &str = "link-auto";
 
-/// The offer of a game that links by itself: a core with a `netpacket` mode for the system (the
-/// catalog decides; GBA on `gpsp`). None for every other game. (The ROM's code and the core's
-/// version live in `lume_core::linkmatch` since task 5.2: the launcher makes offers too.)
+/// The ways of linking a running game can take without the launcher: RetroArch's netplay over
+/// packets (`netpacket`, 5.5) and, since 8.3, the core's own cable set in the running game
+/// (`core_options` of a core that reads [`CABLE_FILE`]).
+fn links_by_itself(how: &str) -> bool {
+    how == "netpacket" || how == "core_options"
+}
+
+/// The offer of a game that links by itself: a core with a `netpacket` mode (GBA on `gpsp`) or a
+/// `core_options` mode (GB and GBC on `gambatte`, 8.3) for the system (the catalog decides). None
+/// for every other game. (The ROM's code and the core's version live in `lume_core::linkmatch`
+/// since task 5.2: the launcher makes offers too.)
 pub fn auto_offer(catalog: &Catalog, system: &str, core: &str, rom: &Path, info_dir: &Path, title: &str) -> Option<lume_core::link::Offer> {
     // what the format refuses is never sent (an odd system or core id)
-    lume_core::linkmatch::offer_of(catalog, system, core, rom, info_dir, title, |m| m.how == "netpacket")
+    lume_core::linkmatch::offer_of(catalog, system, core, rom, info_dir, title, |m| links_by_itself(&m.how))
+}
+
+/// How a game that links by itself starts its automatic match in the running game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoWay {
+    /// RetroArch hosts ([`ask_host`]) or joins ([`Join`]) in the running game (`netpacket`, 5.5,
+    /// 5.8), with the standby netplay settings from the start
+    Netplay,
+    /// the core's own cable, set in the running game through [`CABLE_FILE`] (`core_options`,
+    /// gambatte patch 0002, 8.3): the center is its server on `port`, the member its client
+    Cable { port: u16 },
+}
+
+/// The way of the first mode of the core for the system that links by itself (the same mode
+/// [`auto_offer`] offers first). None for every other core.
+pub fn auto_way(catalog: &Catalog, system: &str, core: &str) -> Option<AutoWay> {
+    let m = catalog.link_modes(system, core).into_iter().find(|m| links_by_itself(&m.how))?;
+    Some(if m.how == "netpacket" { AutoWay::Netplay } else { AutoWay::Cable { port: cable_port(m) } })
+}
+
+// ---- task 8.3: the GB and GBC cable set in the running game ----
+
+/// The file lume-run writes in its runtime folder (`$XDG_RUNTIME_DIR/lume`) when an automatic
+/// match of a `core_options` core begins: one line, `server <ip> <port>` on the center (its link
+/// address) or `client <ip> <port>` on the member (the center's server). The core (gambatte patch
+/// 0002) reads it while its game uses the serial port and brings that cable up without closing
+/// the game; removing it takes the cable away.
+pub const CABLE_FILE: &str = "link-cable";
+
+/// The port of the cable when the mode does not name one: the one `link_match.py` and the proxy
+/// use for the gambatte cable.
+pub const CABLE_PORT: u16 = 56400;
+
+/// The port of a `core_options` mode: the value of its center's core option that ends in
+/// `_port` (`gambatte_gb_link_network_port`), else [`CABLE_PORT`].
+pub fn cable_port(mode: &LinkMode) -> u16 {
+    mode.core_options
+        .get(LinkRole::Center.as_str())
+        .and_then(|o| o.iter().find(|(k, _)| k.ends_with("_port")).and_then(|(_, v)| v.parse().ok()))
+        .filter(|p| *p >= 1024)
+        .unwrap_or(CABLE_PORT)
+}
+
+/// The line of [`CABLE_FILE`].
+pub fn cable_line(role: LinkRole, server: std::net::SocketAddr) -> String {
+    let side = if role == LinkRole::Center { "server" } else { "client" };
+    format!("{side} {} {}\n", server.ip(), server.port())
+}
+
+/// Writes [`CABLE_FILE`] whole (a rename: the core never reads half a line).
+pub fn write_cable(runtime: &Path, role: LinkRole, server: std::net::SocketAddr) -> std::io::Result<()> {
+    let tmp = runtime.join(format!("{CABLE_FILE}.tmp"));
+    std::fs::write(&tmp, cable_line(role, server))?;
+    std::fs::rename(&tmp, runtime.join(CABLE_FILE))
+}
+
+/// Takes the cable away; true when there was one.
+pub fn remove_cable(runtime: &Path) -> bool {
+    std::fs::remove_file(runtime.join(CABLE_FILE)).is_ok()
 }
 
 /// The `serving` of the console that hosts a match the launcher opened (task 5.2): the launcher
@@ -442,8 +515,9 @@ pub enum AutoStep {
     /// tell this `lume-link` (a new one: the cable came) that the game is open and links
     Tell,
     /// an automatic match forms: copy the save, say `ready`; the host also hosts in place and
-    /// says `serving`
-    Prepare { invite: u32, host: bool },
+    /// says `serving`. `server`: the host's address on the link (lume-link's start with port
+    /// 0), where a cable of the core listens (8.3)
+    Prepare { invite: u32, host: bool, server: Option<std::net::IpAddr> },
     /// the match began here, the host: the notice
     Linked { other: String },
     /// the match began and this console connects to the other: join in the running game
@@ -494,7 +568,9 @@ impl AutoLink {
         match s.phase {
             Phase::Starting if self.prepared != Some(p.invite) => {
                 self.prepared = Some(p.invite);
-                out.push(AutoStep::Prepare { invite: p.invite, host: p.start.as_ref().is_some_and(host) });
+                let host = p.start.as_ref().is_some_and(host);
+                let server = p.start.as_ref().map(|s| s.server.ip()).filter(|ip| host && !ip.is_unspecified());
+                out.push(AutoStep::Prepare { invite: p.invite, host, server });
             }
             Phase::Match if self.begun != Some(p.invite) => {
                 let Some(start) = p.start.as_ref() else { return out };
@@ -979,7 +1055,8 @@ mod tests {
         assert!(a.observe(Some(&session)).is_empty());
         // the match forms: the center has the mode and port 0, it hosts
         let starting = auto_state(Phase::Starting, 1, Some((&[1, 2], "10.55.0.202:0")));
-        assert_eq!(a.observe(Some(&starting)), [AutoStep::Prepare { invite: 33554433, host: true }]);
+        let link_ip = Some("10.55.0.202".parse().unwrap());
+        assert_eq!(a.observe(Some(&starting)), [AutoStep::Prepare { invite: 33554433, host: true, server: link_ip }]);
         assert!(a.observe(Some(&starting)).is_empty(), "once");
         let m = auto_state(Phase::Match, 1, Some((&[1, 2], "10.55.0.202:55435")));
         assert_eq!(a.observe(Some(&m)), [AutoStep::Linked { other: "GA36".into() }]);
@@ -1000,7 +1077,7 @@ mod tests {
     fn the_member_prepares_then_reopens_as_a_member_of_the_match() {
         let mut a = AutoLink::default();
         let starting = auto_state(Phase::Starting, 2, None);
-        assert_eq!(a.observe(Some(&starting)), [AutoStep::Tell, AutoStep::Prepare { invite: 33554433, host: false }]);
+        assert_eq!(a.observe(Some(&starting)), [AutoStep::Tell, AutoStep::Prepare { invite: 33554433, host: false, server: None }]);
         let m = auto_state(Phase::Match, 2, Some((&[1, 2], "10.55.0.202:55435")));
         let server: std::net::SocketAddr = "10.55.0.202:55435".parse().unwrap();
         assert_eq!(a.observe(Some(&m)), [AutoStep::Join { invite: 33554433, server, mode: "wireless".into(), other: "R36S".into() }]);
@@ -1078,6 +1155,33 @@ mod tests {
         assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("unknown", "unknown", "gba"));
         assert!(auto_offer(&cat, "snes", "pads", &d.join("a.gba"), &d, "x").is_none(), "input sync is not automatic");
         assert!(auto_offer(&cat, "gba", "none", &d.join("a.gba"), &d, "x").is_none());
+        assert_eq!(auto_way(&cat, "gba", "pk"), Some(AutoWay::Netplay));
+        assert_eq!(auto_way(&cat, "snes", "pads"), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_gb_cable_links_by_itself_through_the_cable_file() {
+        // 8.3: the image's gambatte_lume, a `core_options` mode, links by itself on port 56400
+        let cat = catalog();
+        let d = tmp("gb-offer");
+        let o = auto_offer(&cat, "gbc", "gambatte_lume", &d.join("a.gbc"), &d, "A").expect("a GBC game links by itself");
+        assert_eq!(o.modes, [lume_core::link::Mode { id: "cable".into(), max: 2 }]);
+        assert!(auto_offer(&cat, "gb", "gambatte_lume", &d.join("a.gb"), &d, "A").is_some());
+        assert_eq!(auto_way(&cat, "gb", "gambatte_lume"), Some(AutoWay::Cable { port: 56400 }));
+        assert_eq!(auto_way(&cat, "gba", "gpsp_lume"), Some(AutoWay::Netplay));
+        // a mode without a port option: the default port
+        let mode = LinkMode { id: "c".into(), max: 2, how: "core_options".into(), same: Vec::new(), systems: Vec::new(), retroarch: Default::default(), core_options: Default::default() };
+        assert_eq!(cable_port(&mode), CABLE_PORT);
+        // the line the core reads, written whole and taken away
+        let server: std::net::SocketAddr = "10.55.237.17:56400".parse().unwrap();
+        assert_eq!(cable_line(LinkRole::Center, server), "server 10.55.237.17 56400\n");
+        assert_eq!(cable_line(LinkRole::Member, server), "client 10.55.237.17 56400\n");
+        write_cable(&d, LinkRole::Member, server).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join(CABLE_FILE)).unwrap(), "client 10.55.237.17 56400\n");
+        assert!(!d.join(format!("{CABLE_FILE}.tmp")).exists());
+        assert!(remove_cable(&d));
+        assert!(!remove_cable(&d), "nothing to take away");
         let _ = std::fs::remove_dir_all(&d);
     }
 
