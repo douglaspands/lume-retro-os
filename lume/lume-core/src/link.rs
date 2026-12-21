@@ -77,6 +77,12 @@ pub struct Offer {
     pub game: String,
     /// for the screen of the other consoles; never logged
     pub title: String,
+    /// P-150: this console has no copy of the game and joins only a mode where the host alone
+    /// has it (`content = "host"` in the catalog: the GBA single-pak start). Its `game` and
+    /// `title` repeat the invitation's, and its `modes` are only such modes. Absent when false,
+    /// so every frozen line stays.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_game: bool,
 }
 
 /// Why an invitation or a match ended, or was refused.
@@ -152,13 +158,19 @@ pub enum Body {
     End { invite: u32, reason: Reason },
     /// Still here; nothing to answer.
     Ping,
+    /// P-150: the center tells a member that invited without a `port` that it hosts the match
+    /// (a mode where only the host has the game, and the game is on that member): open the
+    /// server of the match in `mode`, then `serving`. A version without it skips the type.
+    Host { invite: u32, mode: String, players: Vec<u8> },
+    /// P-150: the member of a [`Body::Host`] serves the match on `port` of its link address.
+    Serving { invite: u32, port: u16 },
 }
 
 fn is_false(b: &bool) -> bool {
     !*b
 }
 
-const TYPES: [&str; 10] = ["hello", "welcome", "members", "invite", "accept", "refuse", "ready", "start", "end", "ping"];
+const TYPES: [&str; 12] = ["hello", "welcome", "members", "invite", "accept", "refuse", "ready", "start", "end", "ping", "host", "serving"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
@@ -293,6 +305,17 @@ impl Message {
                     Ok(())
                 }
             }
+            Body::Host { mode, players, .. } => {
+                if !is_id(mode) {
+                    Err("mode")
+                } else if players.len() < 2 || !distinct(players) {
+                    Err("players")
+                } else {
+                    Ok(())
+                }
+            }
+            Body::Serving { port, .. } if *port < 1024 => Err("port"),
+            Body::Serving { .. } => Ok(()),
             Body::Refuse { .. } | Body::Ready { .. } | Body::End { .. } | Body::Ping => Ok(()),
         }
     }
@@ -658,6 +681,7 @@ mod tests {
             modes: vec![Mode { id: "wireless".into(), max: 4 }, Mode { id: "mul_poke".into(), max: 2 }],
             game: "ABCD".into(),
             title: "Example \"A\"\\é".into(),
+            no_game: false,
         }
     }
 
@@ -687,6 +711,9 @@ mod tests {
             ),
             (m(2, Body::End { invite: 7, reason: Reason::Quit }), r#"{"v":1,"from":2,"type":"end","invite":7,"reason":"quit"}"#),
             (m(2, Body::Ping), r#"{"v":1,"from":2,"type":"ping"}"#),
+            // P-150, new types: a version without them skips them
+            (m(1, Body::Host { invite: 7, mode: "single-pak".into(), players: vec![2, 1] }), r#"{"v":1,"from":1,"type":"host","invite":7,"mode":"single-pak","players":[2,1]}"#),
+            (m(2, Body::Serving { invite: 7, port: 55435 }), r#"{"v":1,"from":2,"type":"serving","invite":7,"port":55435}"#),
         ]
     }
 
@@ -803,6 +830,33 @@ mod tests {
         let s = LinkState { play: Some(Play { invite: 7, from: 3, offer: offer(), start: None, auto: true }), ..in_session(Phase::Starting) };
         assert!(s.format().contains(",\"auto\":true}"), "{}", s.format());
         assert_eq!(LinkState::parse(&s.format()), Some(s));
+    }
+
+    #[test]
+    fn the_fields_added_by_p150_keep_the_frozen_lines() {
+        // an accept with no copy of the game: optional, absent when false
+        let none = Offer { no_game: true, modes: vec![Mode { id: "single-pak".into(), max: 4 }], ..offer() };
+        let m = Message::new(3, Body::Accept { invite: 7, offer: none.clone() });
+        let line = m.encode().unwrap();
+        assert!(line.ends_with(",\"no_game\":true}\n"), "{line}");
+        assert_eq!(Message::decode(line.as_bytes()), Ok(m));
+        let r = Request::Accept { invite: 7, offer: none.clone() };
+        assert_eq!(Request::decode(r.encode().unwrap().as_bytes()), Ok(r));
+        // a line of before reads as an offer with the game
+        let old = decode(r#"{"v":1,"from":3,"type":"accept","invite":7,"system":"gba","core":"c","core_version":"1","modes":[{"id":"w","max":2}],"game":"A","title":"T"}"#).unwrap();
+        assert!(matches!(old.body, Body::Accept { offer: Offer { no_game: false, .. }, .. }));
+        // the state file carries it too (the play of who invited never has it, but it parses)
+        let s = LinkState { play: Some(Play { invite: 7, from: 3, offer: none, start: None, auto: false }), ..in_session(Phase::Invite) };
+        assert_eq!(LinkState::parse(&s.format()), Some(s));
+        // host and serving out of the format
+        for (line, what) in [
+            (r#"{"v":1,"from":1,"type":"host","invite":7,"mode":"a b","players":[2,1]}"#, "mode"),
+            (r#"{"v":1,"from":1,"type":"host","invite":7,"mode":"single-pak","players":[2]}"#, "players"),
+            (r#"{"v":1,"from":1,"type":"host","invite":7,"mode":"single-pak","players":[2,2]}"#, "players"),
+            (r#"{"v":1,"from":2,"type":"serving","invite":7,"port":80}"#, "port"),
+        ] {
+            assert_eq!(decode(line), Err(Error::Malformed(what)), "{line}");
+        }
     }
 
     #[test]

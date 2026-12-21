@@ -295,7 +295,7 @@ mod tests {
 
     fn st(phase: Phase, me: u8, play: TestPlay, reason: Option<Reason>) -> LinkState {
         let c = |m: &str| Console { name: format!("Lume {m}"), model: m.into(), build: "1".into(), arch: String::new() };
-        let offer = Offer { system: "gba".into(), core: "pk".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "A".into() };
+        let offer = Offer { system: "gba".into(), core: "pk".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "A".into(), no_game: false };
         LinkState {
             me,
             pid: 9,

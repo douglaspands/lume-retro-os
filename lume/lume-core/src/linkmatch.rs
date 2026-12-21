@@ -19,7 +19,7 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::Path;
 
 use crate::catalog::{Catalog, LinkMode, LinkRole};
-use crate::link::{LinkState, Offer, Phase, CENTER};
+use crate::link::{LinkState, Offer, Phase};
 
 /// The key of the line in lume-run's launch file.
 pub const LAUNCH_KEY: &str = "link";
@@ -71,8 +71,32 @@ pub fn offer_of(catalog: &Catalog, system: &str, core: &str, rom: &Path, info_di
         modes,
         game: game_code(rom).unwrap_or_else(|| "unknown".into()),
         title: if title.trim().is_empty() { system.into() } else { title },
+        no_game: false,
     };
     crate::link::Request::Invite { offer: offer.clone(), port: None }.encode().ok().map(|_| offer)
+}
+
+/// P-150: the answer of this console, which has no copy of the game, to the invitation `invite`:
+/// the modes of the invitation where only the host has the game that this console's catalog has
+/// for the system and core (the GBA single-pak start), this console's version of the core, and
+/// the invitation's own code and title (`no_game`). None when there is no such mode: this console
+/// cannot join without the game.
+pub fn no_game_offer(catalog: &Catalog, invite: &Offer, info_dir: &Path) -> Option<Offer> {
+    let modes: Vec<crate::link::Mode> = no_game_modes(catalog, invite).into_iter().map(LinkMode::offer).collect();
+    if modes.is_empty() {
+        return None;
+    }
+    let offer = Offer { core_version: core_version(info_dir, &invite.core), modes, no_game: true, ..invite.clone() };
+    crate::link::Request::Accept { invite: 0, offer: offer.clone() }.encode().ok().map(|_| offer)
+}
+
+/// The modes of the invitation a console without the game may join, from this console's catalog.
+pub fn no_game_modes<'a>(catalog: &'a Catalog, invite: &Offer) -> Vec<&'a LinkMode> {
+    catalog
+        .link_modes(&invite.system, &invite.core)
+        .into_iter()
+        .filter(|m| m.host_only() && invite.modes.iter().any(|o| o.id == m.id))
+        .collect()
 }
 
 /// A game opened as part of a match.
@@ -130,10 +154,11 @@ impl MatchInput {
 
     /// The match this console hosts before its server is up (task 5.2): in the `starting`
     /// phase, `play.start` with port 0 and this console the first player (the center, for an
-    /// invitation without a port). The game opens as the server on `port`, on the link address
-    /// `lume-link` gave; lume-run then says `serving`. None otherwise.
+    /// invitation without a port; since P-150 also a member that has the game of a single-pak
+    /// start, told by the center's `host`). The game opens as the server on `port`, on the link
+    /// address `lume-link` gave; lume-run then says `serving`. None otherwise.
     pub fn to_serve(state: &LinkState, system: &str, core: &str, game: &str, port: u16) -> Option<MatchInput> {
-        if state.phase != Phase::Starting || state.me != CENTER || port < 1024 {
+        if state.phase != Phase::Starting || state.me == crate::link::NO_MEMBER || port < 1024 {
             return None;
         }
         let play = state.play.as_ref()?;
@@ -210,6 +235,7 @@ mod tests {
                     modes: vec![Mode { id: "cable".into(), max: 2 }],
                     game: "ABCD".into(),
                     title: "T".into(),
+                    no_game: false,
                 },
                 start: Some(Start { mode: "cable".into(), players, server: server.parse().unwrap() }),
                 auto: false,
@@ -263,10 +289,42 @@ mod tests {
         assert!(MatchInput::to_serve(&s, "gb", "gambatte", "a.gb", MATCH_PORT).is_none());
         assert!(MatchInput::to_serve(&state(1, vec![1, 2], "10.55.237.17:0"), "gb", "gambatte_lume", "a.gb", MATCH_PORT).is_none());
         assert!(MatchInput::to_serve(&s, "gb", "gambatte_lume", "a.gb", 80).is_none());
-        // a member that hosts (an invitation with a port, 5.3) is not this case
+        // another console hosts: not this one's server
         let mut far = s.clone();
         far.play.as_mut().unwrap().start.as_mut().unwrap().players = vec![2, 1];
         assert!(MatchInput::to_serve(&far, "gb", "gambatte_lume", "a.gb", MATCH_PORT).is_none());
+        // P-150: a member that has the game of a single-pak start hosts it
+        let mut host = far.clone();
+        host.me = 2;
+        host.play.as_mut().unwrap().start.as_mut().unwrap().server = "10.55.8.214:0".parse().unwrap();
+        let m = MatchInput::to_serve(&host, "gb", "gambatte_lume", "a.gb", MATCH_PORT).unwrap();
+        assert_eq!(m.launch_value(), "center 10.55.8.214:55435 cable");
+    }
+
+    #[test]
+    fn a_console_without_the_game_answers_with_the_single_pak_modes_only() {
+        let d = crate::testdir::TestDir::create("lume-linkmatch-nogame");
+        std::fs::write(d.join("gpsp_lume_libretro.info"), "display_version = \"0.91 (abc)\"\n").unwrap();
+        let cat = Catalog::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
+        let invite = Offer {
+            system: "gba".into(),
+            core: "gpsp_lume".into(),
+            core_version: "0.91--abc-".into(),
+            modes: vec![Mode { id: "cable".into(), max: 4 }, Mode { id: "single-pak".into(), max: 4 }],
+            game: "ABCD".into(),
+            title: "T".into(),
+            no_game: false,
+        };
+        let o = no_game_offer(&cat, &invite, &d).unwrap();
+        assert!(o.no_game);
+        assert_eq!(o.modes, [Mode { id: "single-pak".into(), max: 4 }]);
+        assert_eq!((o.game.as_str(), o.title.as_str(), o.core_version.as_str()), ("ABCD", "T", "0.91--abc-"));
+        // an invitation without the single-pak mode (an older image, another system): no way
+        let cable_only = Offer { modes: vec![Mode { id: "cable".into(), max: 4 }], ..invite.clone() };
+        assert!(no_game_offer(&cat, &cable_only, &d).is_none());
+        let snes = Offer { system: "snes".into(), core: "snes9x2005_plus_lume".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], ..invite };
+        assert!(no_game_offer(&cat, &snes, &d).is_none());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

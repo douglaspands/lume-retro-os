@@ -110,7 +110,7 @@ fn session(me: u8) -> LinkState {
 }
 
 fn offer(title: &str) -> Offer {
-    Offer { system: "snes".into(), core: "snes9x2005_plus_lume".into(), core_version: "1.36".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: title.into() }
+    Offer { system: "snes".into(), core: "snes9x2005_plus_lume".into(), core_version: "1.36".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: title.into(), no_game: false }
 }
 
 fn with_play(me: u8, phase: Phase, invite: u32, from: u8, start: Option<Start>) -> LinkState {

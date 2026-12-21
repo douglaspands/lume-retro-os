@@ -512,6 +512,14 @@ impl Node {
             Body::Accept { invite, offer } if self.is_invitee(invite, n) => self.answer_accept(n, offer),
             Body::Refuse { invite, reason } if self.is_invitee(invite, n) => self.answer_refuse(n, reason),
             Body::Ready { invite } => self.ready(invite, n),
+            Body::Serving { invite, port } => {
+                // the member host of a match the center told it to host (P-150)
+                if let Some(p) = self.play.as_mut().filter(|p| p.invite == invite && p.mode.is_some() && p.port.is_none() && p.players.first() == Some(&n)) {
+                    p.serving = Some(port);
+                    note(&format!("invite {invite}: member {n} serves on port {port}"));
+                    self.try_start();
+                }
+            }
             Body::End { invite, reason } if pending(self, invite) && self.involves(n) => self.end_play(reason, Some(n)),
             _ => {}
         }
@@ -670,9 +678,19 @@ impl Node {
         let catalog = self.catalog.as_ref().and_then(Option::as_ref);
         compat::choose(&players, |offer, id| {
             catalog
-                .and_then(|c| c.link_modes(&offer.system, &offer.core).into_iter().find(|m| m.id == id).map(|m| m.same.clone()))
-                .unwrap_or_else(|| compat::SAME_UNKNOWN.map(String::from).to_vec())
+                .and_then(|c| c.link_modes(&offer.system, &offer.core).into_iter().find(|m| m.id == id).map(|m| compat::Rule { same: m.same.clone(), host_only: m.host_only() }))
+                .unwrap_or_else(compat::Rule::unknown)
         })
+    }
+
+    /// Only the host has the game in this mode of the invitation (P-150): who invited hosts it.
+    fn host_only(&self, mode: &str) -> bool {
+        let Some(p) = self.play.as_ref() else { return false };
+        self.catalog
+            .as_ref()
+            .and_then(Option::as_ref)
+            .and_then(|c| c.link_modes(&p.offer.system, &p.offer.core).into_iter().find(|m| m.id == mode).map(|m| m.host_only()))
+            .unwrap_or(false)
     }
 
     fn answer_accept(&mut self, n: u8, offer: Offer) {
@@ -729,8 +747,10 @@ impl Node {
     }
 
     fn form(&mut self, mode: Mode) {
+        // a mode where only the host has the game: who invited has it and hosts (P-150)
+        let host_only = self.host_only(&mode.id);
         let Some(p) = self.play.as_mut() else { return };
-        let host = if p.port.is_some() { p.from } else { CENTER };
+        let host = if p.port.is_some() || host_only { p.from } else { CENTER };
         let mut players = vec![host];
         for k in std::iter::once(p.from).chain(p.accepts.iter().map(|(k, _)| *k)) {
             if !players.contains(&k) {
@@ -760,6 +780,10 @@ impl Node {
             if let Some(p) = self.play.as_mut() {
                 p.start = Some(Start { mode: mode.id.clone(), players: players.clone(), server });
             }
+        } else if host != CENTER && self.play.as_ref().is_some_and(|p| p.serving.is_none()) {
+            // a member that invited from the launcher hosts (P-150): it opens the server of
+            // the match, then says `serving`
+            self.write(host, &Message::new(CENTER, Body::Host { invite, mode: mode.id.clone(), players: players.clone() }));
         }
         self.phase = Phase::Starting;
         event(true, &format!("invite {invite}: match {} for members {}, member {host} hosts", mode.id, list(&players)));
@@ -949,6 +973,16 @@ impl Node {
                 }
                 self.phase = Phase::Match;
             }
+            Body::Host { invite, mode, players } if ours(self, invite) && players.first() == Some(&self.me) && self.phase == Phase::Starting => {
+                // P-150: this console has the game of a mode where only the host has it; the
+                // server opens on the link address the center reaches it at
+                let Some(c) = self.conns.iter().find(|c| c.id == id) else { return };
+                let server = SocketAddr::new(c.local.ip(), 0);
+                event(true, &format!("invite {invite}: this console hosts the {mode} match for members {}", list(&players)));
+                if let Some(p) = self.play.as_mut() {
+                    p.start = Some(Start { mode, players, server });
+                }
+            }
             _ => {}
         }
     }
@@ -1005,6 +1039,11 @@ impl Node {
             }
             Request::Ready { invite } if self.phase == Phase::Starting && current.is_some_and(|(i, _)| i == invite) => {
                 self.write(CENTER, &Message::new(me, Body::Ready { invite }));
+            }
+            Request::Serving { invite, port } if self.phase == Phase::Starting && self.play.as_ref().is_some_and(|p| p.invite == invite && p.start.as_ref().is_some_and(|s| s.players.first() == Some(&me))) => {
+                // the server of a match this member hosts is up (P-150)
+                self.write(CENTER, &Message::new(me, Body::Serving { invite, port }));
+                note(&format!("invite {invite}: serving on port {port}"));
             }
             Request::End { invite, reason: r } if current.is_some_and(|(i, _)| i == invite) => {
                 self.write(CENTER, &Message::new(me, Body::End { invite, reason: r }));

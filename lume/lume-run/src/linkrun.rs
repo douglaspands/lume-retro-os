@@ -1033,7 +1033,7 @@ mod tests {
     fn auto_state(phase: Phase, me: u8, players: Option<(&[u8], &str)>) -> LinkState {
         use lume_core::link::{Console, Member, Mode, Offer, Play, Start};
         let c = |m: &str| Console { name: format!("Lume {m}"), model: m.into(), build: "1".into(), arch: String::new() };
-        let offer = Offer { system: "gba".into(), core: "gpsp_lume".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "T".into() };
+        let offer = Offer { system: "gba".into(), core: "gpsp_lume".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "T".into(), no_game: false };
         let start = players.map(|(p, server)| Start { mode: "wireless".into(), players: p.to_vec(), server: server.parse().unwrap() });
         LinkState {
             me,
@@ -1207,7 +1207,7 @@ mod tests {
     #[test]
     fn the_host_of_a_match_the_launcher_opened_says_where_it_serves() {
         use lume_core::link::{Mode, Offer, Play, Start};
-        let offer = Offer { system: "snes".into(), core: "c".into(), core_version: "1".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: "T".into() };
+        let offer = Offer { system: "snes".into(), core: "c".into(), core_version: "1".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: "T".into(), no_game: false };
         let starting = |server: &str, players: Vec<u8>| LinkState {
             play: Some(Play { invite: 9, from: 2, offer: offer.clone(), start: Some(Start { mode: "pads".into(), players, server: server.parse().unwrap() }), auto: false }),
             ..state(Phase::Starting, None)
