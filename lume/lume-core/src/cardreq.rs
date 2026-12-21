@@ -11,7 +11,9 @@
 //! "Optimize now" (launcher-adjustments 15.4): the launcher writes `check-next-boot` itself
 //! (no race with the service before the reboot it starts right after), and the initramfs
 //! of the next boot checks ROMS, TRIMs it, then writes `last-check`, `last-trim` and
-//! `last-trim-result` (a status line: `ok <bytes>`, bare `ok` or `fail <reason>`).
+//! `last-trim-result` (a status line: `ok <bytes>`, bare `ok` or `fail <reason>`). The same
+//! request also checks the BOOT partition (FAT) before it is mounted (15.12): `last-boot-check`
+//! says `ok <bytes of lost clusters recovered>` (`ok 0`: nothing to fix) or `fail <reason>`.
 //!
 //! "Expand to the end of the card" (launcher-adjustments 15.11): the same way, with the request
 //! `expand-next-boot` and the answers `last-expand` and `last-expand-result` of the initramfs. How
@@ -121,6 +123,9 @@ pub fn check_request_path() -> PathBuf {
 /// Name of the result of the last boot-time TRIM, in the marker folder.
 pub const LAST_TRIM_RESULT: &str = "last-trim-result";
 
+/// Name of the result of the BOOT check of the same request, in the marker folder.
+pub const LAST_BOOT_CHECK: &str = "last-boot-check";
+
 /// The request of the expansion and what the initramfs leaves after it, in the marker folder.
 pub const EXPAND_REQUEST: &str = "expand-next-boot";
 pub const LAST_EXPAND: &str = "last-expand";
@@ -164,6 +169,11 @@ impl Growth {
 /// or invalid. `running` is no result.
 pub fn read_trim_result(dir: &std::path::Path) -> Option<Status> {
     read_result(dir, LAST_TRIM_RESULT)
+}
+
+/// The same for the BOOT check of the last optimization: the bytes of lost clusters it recovered.
+pub fn read_boot_check_result(dir: &std::path::Path) -> Option<Status> {
+    read_result(dir, LAST_BOOT_CHECK)
 }
 
 /// The same for the last expansion.
@@ -340,6 +350,15 @@ mod tests {
         assert_eq!(read_trim_result(&md), Some(Status::Fail("not supported".into())));
         fs::write(md.join(LAST_TRIM_RESULT), "running\n").unwrap();
         assert_eq!(read_trim_result(&md), None);
+
+        // the BOOT check of the same request (15.12)
+        assert_eq!(read_boot_check_result(&md), None);
+        fs::write(md.join(LAST_BOOT_CHECK), "ok 297795584\n").unwrap();
+        assert_eq!(read_boot_check_result(&md), Some(Status::Ok(Some(297795584))));
+        fs::write(md.join(LAST_BOOT_CHECK), "ok 0\n").unwrap();
+        assert_eq!(read_boot_check_result(&md), Some(Status::Ok(Some(0))));
+        fs::write(md.join(LAST_BOOT_CHECK), "fail errors left\n").unwrap();
+        assert_eq!(read_boot_check_result(&md), Some(Status::Fail("errors left".into())));
 
         let _ = fs::remove_dir_all(&d);
     }

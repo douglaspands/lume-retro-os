@@ -1941,6 +1941,64 @@ fn card_result_of_the_last_optimization_on_its_own_line() {
     assert!(cv.has_text("Card not supported") && !cv.texts.iter().any(|(t, _)| t.contains("freed")));
 }
 
+/// The Card item in `lang`, with no unused space after ROMS.
+fn open_card_lang(c: &Card, lang: &str) -> App<FakeSystem> {
+    let mut a = open_card(c, Some(1_000_000_000));
+    a.settings.language = lang.into();
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    a
+}
+
+#[test]
+fn card_result_of_the_boot_check_in_the_place_of_the_last_check() {
+    // launcher-adjustments 15.12: the optimization also repairs BOOT; its result, value only, takes
+    // the line of the last check (the same boot as the optimization's)
+    let c = card("card-bootcheck", 3, false);
+    let m = c.root.join("storage/system/card");
+    fs::create_dir_all(&m).unwrap();
+    fs::write(m.join("last-trim"), "152\n").unwrap();
+    fs::write(m.join("last-check"), "152\n").unwrap();
+    fs::write(m.join("last-trim-result"), "ok 1288490188\n").unwrap();
+    fs::write(m.join("last-boot-check"), "ok 297795584\n").unwrap();
+    let mut a = open_card(&c, Some(1_000_000_000));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("System: +298 MB recovered") && !cv.has_text("Last check"), "{}", all_texts(&cv));
+    assert!(!cv.texts.iter().any(|(t, _)| t.contains('✓')));
+    let y = |cv: &FakeCanvas, s: &str| cv.texts.iter().find(|(t, r)| t == s && r.x > 280).map(|(_, r)| r.y).unwrap_or_else(|| panic!("{s}"));
+    assert!(y(&cv, "1.3 GB freed") < y(&cv, "System: +298 MB recovered") && y(&cv, "System: +298 MB recovered") < y(&cv, "Optimize now"));
+    // the row of the last check: the action stays where it was
+    fs::remove_file(m.join("last-boot-check")).unwrap();
+    let mut b = open_card(&c, Some(1_000_000_000));
+    let before = draw_texts(&mut b);
+    assert!(before.has_text("Last check") && y(&before, "Optimize now") == y(&cv, "Optimize now"));
+    for (text, want) in [
+        ("ok 0\n", "System partition without errors"),
+        ("ok\n", "System partition without errors"),
+        ("ok 1500000000\n", "System: +1.5 GB recovered"),
+        ("ok 400000\n", "System: +1 MB recovered"),
+        ("fail errors left\n", "System partition not repaired"),
+    ] {
+        fs::write(m.join("last-boot-check"), text).unwrap();
+        let mut a = open_card(&c, Some(1_000_000_000));
+        let cv = draw_texts(&mut a);
+        assert!(cv.has_text(want) && !cv.has_text("Last check"), "{text:?}: {}", all_texts(&cv));
+    }
+    // every state fits the panel in the three languages, with the font of the console
+    if std::env::var_os("LUME_FONT").is_none() {
+        return;
+    }
+    for lang in ["en", "pt", "es"] {
+        for text in ["ok 297795584\n", "ok 0\n", "fail errors left\n"] {
+            fs::write(m.join("last-boot-check"), text).unwrap();
+            let mut a = open_card_lang(&c, lang);
+            let cv = draw_texts(&mut a);
+            assert!(cv.clipped.is_empty(), "{lang} {text:?}: {:?}", cv.clipped);
+            let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+            assert!(cv.texts.iter().filter(|(_, r)| r.x > 280 && r.y > panel.y && r.y < panel.bottom()).all(|(_, r)| r.x >= panel.x && r.right() <= panel.right()), "{lang} {text:?}");
+        }
+    }
+}
+
 #[test]
 fn card_optimize_now_asks_then_restarts_with_the_request_on_the_card() {
     let c = card("card-optimize", 3, false);
@@ -1952,7 +2010,8 @@ fn card_optimize_now_asks_then_restarts_with_the_request_on_the_card() {
     press(&mut a, Action::A); // "Optimize now": the confirmation
     let cv = draw_texts(&mut a);
     assert!(cv.has_text("Restart and optimize") && cv.has_text("Cancel"));
-    assert!(cv.has_text("The console restarts and optimizes the card before opening the games."));
+    // 15.12: the same optimization repairs the BOOT partition
+    assert!(all_texts(&cv).contains("The console restarts, optimizes the card and repairs the system partition before opening the games."), "{}", all_texts(&cv));
     assert!(!m.join("check-next-boot").exists(), "asking writes nothing");
     // the focus starts on Cancel: A closes it, back on the panel (no system menu)
     press(&mut a, Action::A);

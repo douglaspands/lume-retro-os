@@ -380,14 +380,16 @@ def read_console(remote: Remote) -> Console:
 
 
 def lost_clusters_warning(console: Console) -> str | None:
-    """push-boot-swap D3: the warning for BOOT clusters owned by no file, or None."""
+    """push-boot-swap D3: the warning for BOOT clusters owned by no file, or None. The console
+    recovers them itself (launcher-adjustments 15.12): "Optimize now" in Settings > Card
+    restarts and the initramfs checks BOOT with fsck.fat before mounting it."""
     lost = console.boot_lost
     if lost <= LOST_LIMIT:
         return None
     return (f"warning: BOOT has {lost >> 20} MiB in lost clusters (a SYSTEM replaced by an "
-            "older push, or a power cut); recover them from the PC with the card in the "
-            "reader: `sudo fsck.vfat -a <BOOT, partition 1 of the card>` and delete "
-            "BOOT/FSCK*.REC, or `lume flash --update`")
+            "older push, or a power cut); recover them on the console: Settings > Card > "
+            "Optimize now (it restarts and checks BOOT before mounting it), "
+            "or `lume flash --update`")
 
 
 # --- slot sets on BOOT (build-speed D9, task 4.6) ---------------------------------------

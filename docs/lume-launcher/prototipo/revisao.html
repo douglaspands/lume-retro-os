@@ -144,6 +144,16 @@
           ['card-exp-ok', 'Depois do boot: deu certo'],
           ['card-exp-fail', 'Depois do boot: não expandiu'],
         ] },
+      { title: '3. "Otimizar agora" também repara a partição do sistema (15.12)', notes: [
+          'Sem linha nova: a mesma otimização confere a partição do sistema (BOOT) no boot, antes de montá-la, e recupera os clusters perdidos.',
+          'A confirmação diz que o console reinicia e repara a partição do sistema.',
+          'Depois do boot, o resultado fica no lugar de "Última verificação", que é do mesmo boot da otimização.',
+        ], screens: [
+          ['card-confirm', 'A confirmação, com o foco em Cancelar'],
+          ['card-sys', 'Depois do boot: espaço recuperado'],
+          ['card-sys-ok', 'Depois do boot: nada a reparar'],
+          ['card-sys-fail', 'Depois do boot: não reparou'],
+        ] },
     ];
     const list = document.getElementById('list'), frames = [];
     const open = ITEMS.filter(i => !i.approved);

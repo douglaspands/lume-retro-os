@@ -152,7 +152,7 @@ check "request, mount again fails: fails, request kept" '[ $RC = 1 ] && [ -e "$M
 unset -f umount
 # the init: the request right after the first mount, with the result of setup_storage
 INIT=../../initramfs/init
-check "init: request after the first mount" 'grep -A 6 "^	if mount_roms ||" "$INIT" | grep -q "roms_request \"\$DISK\" /roms mount_roms \"\${ROMS_OK#ok }\""'
+check "init: request after the first mount" 'grep -A 8 "^	if mount_roms ||" "$INIT" | grep -q "roms_request \"\$DISK\" /roms mount_roms \"\${ROMS_OK#ok }\""'
 check "init: ROMS mounted for ok and ok checked" 'grep -q "^case \"\$ROMS_OK\" in ok\*)" "$INIT"'
 
 ### 3d. The ROMS lines across a kexec (R36S) or the reboot into a new boot image (GA36): the

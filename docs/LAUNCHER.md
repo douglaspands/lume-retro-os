@@ -1203,6 +1203,7 @@ Arquivos no cartão (`ROMS/system/card/`), cada um com o **número do boot em te
 | `last-check` | boot que consumiu o último pedido de verificação |
 | `check-next-boot` | pedido de otimização completa (boot que o fez); o initramfs só testa se o arquivo existe e o apaga ao atendê-lo |
 | `last-trim-result` | resultado do último TRIM do boot, no formato do `status` (`ok <bytes>`, `ok` ou `fail <motivo>`) |
+| `last-boot-check` | resultado da conferência da `BOOT` feita pela mesma otimização (15.12): `ok <bytes recuperados>` (`ok 0`: nada a reparar) ou `fail <motivo>` |
 | `expand-next-boot` | pedido de expansão da `ROMS` (boot que o fez), gravado pelo launcher; o initramfs o apaga ao atendê-lo |
 | `last-expand` | boot da última expansão pedida, com ou sem sucesso |
 | `last-expand-result` | `ok <bytes ganhos>` ou `fail <motivo>` |
@@ -1221,6 +1222,26 @@ reinicia e avisa ("Não foi possível gravar no cartão"). O painel não tem mai
 próximo boot" nem roda TRIM com o sistema no ar; os verbos `trim` e `check-next-boot` do
 serviço continuam para uso manual. O painel mostra ainda o espaço sem uso depois da `ROMS`
 (sysfs: tamanho do disco menos o fim da partição, acima de 256 MiB).
+
+**A partição do sistema na mesma otimização (change `launcher-adjustments`, 15.12, decisão do
+usuário de 2026-12-21: sem linha nova no painel):** com a `BOOT` montada, os slots ficam abertos
+por loop e ela não pode ser conferida; um `push` trocado por outro mais antigo ou um corte de
+energia deixam clusters perdidos nela (o `df` passa do `du`). Por isso o mesmo pedido
+`check-next-boot` confere a `BOOT` (partição 1, FAT) antes da `ROMS`, no início do boot
+(`boot_request` em `initramfs/lib/storage.sh`): desmonta a `BOOT` (montada só leitura e ainda sem
+nenhum arquivo aberto), roda o `fsck.fat -a` estático do `lume-initramfs-static` (dosfstools do
+Alpine estável) e o `fsck.fat -n` para saber se ficou limpa. O `-a` devolve os clusters perdidos em
+arquivos `FSCKnnnn.REC` na raiz (no modo automático ele não sabe só liberá-los); a `BOOT` é montada
+para leitura e escrita só para apagá-los, e o tamanho deles é o espaço recuperado. Depois volta a
+ser montada só leitura e o boot segue. O resultado vai em `last-boot-check`; o pedido continua lá
+até o fim do `roms_request`, então um corte de energia no meio termina no boot seguinte (o volume
+já limpo, e os `FSCK*.REC` que sobraram apagados e contados). Uma falha (erros que o `fsck.fat` não
+corrige, `BOOT` que não desmonta ou não monta para escrita) deixa a `BOOT` como estava ou como o
+`fsck.fat` a deixou, e é informada. O painel mostra o resultado, só com o valor, no lugar da linha
+"Última verificação" (do mesmo boot da otimização): "Sistema: +298 MB recuperados", "Partição do
+sistema sem erros" ou, em vermelho, "Partição do sistema não reparada". Cartões otimizados antes
+continuam com "Última verificação". O `lume push` sugere essa otimização quando acha clusters
+perdidos na `BOOT`, no lugar do leitor de cartão do PC.
 
 **"Expandir até o fim do cartão" (change `launcher-adjustments`, 15.11):** com espaço sem uso, o
 painel pergunta ao serviço (`plan-expand`) quanto a `ROMS` pode crescer **sem mover dados**. O exFAT

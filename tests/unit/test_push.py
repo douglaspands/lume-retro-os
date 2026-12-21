@@ -508,7 +508,9 @@ def test_lost_clusters_are_warned_and_the_push_goes_on(build, tmp_path, lost, wa
     if warned:
         assert len(warnings) == 1
         assert "290 MiB in lost clusters" in warnings[0]
-        assert "fsck.vfat -a" in warnings[0] and "FSCK*.REC" in warnings[0]
+        # launcher-adjustments 15.12: the console repairs BOOT itself, no PC card reader
+        assert "Settings > Card > Optimize now" in warnings[0]
+        assert "fsck.vfat" not in warnings[0] and "reader" not in warnings[0]
         assert "lume flash --update" in warnings[0]
     else:
         assert not warnings
