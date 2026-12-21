@@ -1,0 +1,21 @@
+**[Lume Retro OS](en-Home)**
+
+- [Home](en-Home)
+- [Getting started and buttons](en-Getting-started-and-buttons)
+- [Boot and choosing the screen (DTB)](en-Boot-and-choosing-the-screen-DTB)
+- [Console and game lists](en-Console-and-game-lists)
+- [Game menu](en-Game-menu)
+- [Fn menu during a game](en-Fn-menu-during-a-game)
+- [Save states and save copies](en-Save-states-and-save-copies)
+- [Photos](en-Photos)
+- [Settings](en-Settings)
+- [Play with another console](en-Play-with-another-console)
+- [Play with another console through the PC](en-Play-with-another-console-through-the-PC)
+- [Update over the PC cable](en-Update-over-the-PC-cable)
+- [Changelog](Changelog)
+
+**For developers**
+
+- [Development](en-Development)
+
+[Português](pt-Home) · [Español](es-Home)

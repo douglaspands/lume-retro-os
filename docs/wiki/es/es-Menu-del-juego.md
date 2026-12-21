@@ -1,0 +1,29 @@
+# Menú del juego
+
+**A** en un juego de la cuadrícula abre su menú: la carátula a la izquierda, las opciones a la derecha. ▲ ▼ eligen, **A** ejecuta, ◀ ▶ cambian un valor, **B** cierra.
+
+![Menú del juego](images/es/game-menu.png)
+
+| Línea | Qué hace |
+|---|---|
+| **Iniciar** | abre el juego en el emulador elegido |
+| **Jugar con otra consola** | solo aparece con otra consola Lume en el cable y un juego que se conecta con ella; ver [Jugar con otra consola](es-Jugar-con-otra-consola) |
+| **Iniciar desde save state** | abre la lista de los estados guardados del juego, con la imagen de cada slot; ver [Estados guardados](es-Estados-guardados-y-copias-de-la-partida). "sin saves" cuando no hay ninguno; "N en otro core" cuando son de otro emulador |
+| **Emulador** | el emulador (core) de este juego |
+| **Aspecto** | la proporción de la imagen ("Del core" o 4:3) |
+| **Shader** | un filtro de imagen (Ninguno, Scanlines, CRT, LCD, Píxel nítido) |
+| **Overclock** | más velocidad para este juego, con más calor y menos batería |
+| **Rendimiento** | el procesador siempre al máximo en este juego (mucha menos batería) |
+| **Añadir a favoritos** | pone el juego en Favoritos (★ cuando ya está) |
+
+Cada opción muestra **Predet. (valor)** mientras el juego sigue a la consola, o el valor del juego, resaltado, cuando tiene elección propia. Volver a **Predet.** borra la elección del juego. Aspecto y Shader solo existen en los emuladores de RetroArch. Un estado guardado solo funciona en el emulador que lo guardó: cambiar el emulador cambia la lista.
+
+## Al abrir y al cerrar el juego
+
+Abrir un juego muestra una pantalla de carga con la barra; cerrar muestra la grabación de la partida y la vuelta al launcher, que se reabre en el mismo juego.
+
+![Cargando el juego](images/es/game-loading.png)
+
+![Volviendo al launcher](images/es/game-exit.png)
+
+Para cerrar un juego: **Fn + Start**, o **Salir del juego** en el [menú Fn](es-Menu-Fn-durante-el-juego). La partida del juego se guarda antes de cerrar.

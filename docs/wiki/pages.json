@@ -1,0 +1,22 @@
+{
+  "_comment": "Pages of the user manual (GitHub wiki), in the order of Home and _Sidebar. Each key has the page name per language; the file is docs/wiki/<lang>/<name>.md. The developer page stays last. Checked by tests/unit/test_wiki_manual.py.",
+  "languages": ["pt", "en", "es"],
+  "pages": {
+    "home": {"pt": "pt-Home", "en": "en-Home", "es": "es-Home"},
+    "start": {"pt": "pt-Primeiros-passos-e-botoes", "en": "en-Getting-started-and-buttons", "es": "es-Primeros-pasos-y-botones"},
+    "boot": {"pt": "pt-Boot-e-escolha-da-tela-DTB", "en": "en-Boot-and-choosing-the-screen-DTB", "es": "es-Arranque-y-eleccion-de-la-pantalla-DTB"},
+    "lists": {"pt": "pt-Lista-de-consoles-e-jogos", "en": "en-Console-and-game-lists", "es": "es-Lista-de-consolas-y-juegos"},
+    "gamemenu": {"pt": "pt-Menu-do-jogo", "en": "en-Game-menu", "es": "es-Menu-del-juego"},
+    "fnmenu": {"pt": "pt-Menu-do-Fn-durante-o-jogo", "en": "en-Fn-menu-during-a-game", "es": "es-Menu-Fn-durante-el-juego"},
+    "saves": {"pt": "pt-Save-states-e-copias-do-save", "en": "en-Save-states-and-save-copies", "es": "es-Estados-guardados-y-copias-de-la-partida"},
+    "photos": {"pt": "pt-Fotos", "en": "en-Photos", "es": "es-Fotos"},
+    "settings": {"pt": "pt-Configuracoes", "en": "en-Settings", "es": "es-Ajustes"},
+    "link": {"pt": "pt-Jogar-com-outro-console", "en": "en-Play-with-another-console", "es": "es-Jugar-con-otra-consola"},
+    "proxy": {"pt": "pt-Jogar-com-outro-console-pelo-PC", "en": "en-Play-with-another-console-through-the-PC", "es": "es-Jugar-con-otra-consola-por-el-PC"},
+    "update": {"pt": "pt-Atualizar-pelo-cabo-do-PC", "en": "en-Update-over-the-PC-cable", "es": "es-Actualizar-por-el-cable-del-PC"},
+    "dev": {"pt": "pt-Desenvolvimento", "en": "en-Development", "es": "es-Desarrollo"}
+  },
+  "extra": ["_Sidebar", "_Footer"],
+  "_shared": "Pages in docs/wiki/ itself, one language for all: Home (the language chooser of the wiki) and Changelog (English only, user's decision 2026-12-21), linked from every _Sidebar right before the developer page.",
+  "shared": ["Home", "Changelog"]
+}
