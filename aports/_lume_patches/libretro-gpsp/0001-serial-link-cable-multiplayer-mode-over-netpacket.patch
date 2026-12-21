@@ -3,40 +3,66 @@ From: Lume Retro OS
 Date: Sun, 20 Dec 2026 18:58:51 -0300
 Subject: [PATCH] serial: link cable multiplayer mode over netpacket
 
-The netpacket host is the parent GBA, the clients its children. The
-parent never waits: it completes each transfer at once and tells the
-children its word; a child completes a transfer on each of them and
-replies with its own word, one per word time at most. The parent fills
-a child's slot with the reply to the transfer one period (the transfers
-of the previous frame) earlier: games repeat the same exchange every
-frame, so each word keeps its place and arrives one frame late.
+The netpacket host is the parent GBA (ID 0), the clients its children;
+each console runs one GBA. A child keeps behind the parent's clock in
+emulated cycles, so every transfer happens at the same emulated time on
+both, as on the hardware. While the cable is in multiplayer mode the
+parent tells its clock; a transfer starts on the parent at a given clock
+(XFER), the child answers with the word its game holds there (REPLY;
+early when the game already wrote its word since the previous transfer,
+since games write it once per transfer), the parent waits for the
+answers and tells all four words (DONE), and both complete at the same
+cycle.
 
-The automatic serial mode now takes up to three clients; single player
-is unchanged (lume-link, Lume Retro OS).
+The link logs to stderr (the frontend log): session and players, the
+multiplayer mode turning on and off, and once a second while the cable
+is in use the transfers, early answers, late writes, waits, round trips,
+timeouts and resyncs. The automatic serial mode now takes up to three
+clients; single player is unchanged (lume-link, Lume Retro OS).
 ---
- libretro/libretro.c              |  54 +++++-
+ gba_memory.c                     |   6 +
+ libretro/libretro.c              |  59 +++-
  libretro/libretro_core_options.h |   1 +
- serial.c                         | 299 ++++++++++++++++++++++++++++++-
- serial.h                         |  16 ++
- 4 files changed, 367 insertions(+), 3 deletions(-)
+ serial.c                         | 535 ++++++++++++++++++++++++++++++-
+ serial.h                         |  17 +
+ 5 files changed, 615 insertions(+), 3 deletions(-)
 
+diff --git a/gba_memory.c b/gba_memory.c
+index 06debed..d6b9dab 100644
+--- a/gba_memory.c
++++ b/gba_memory.c
+@@ -940,6 +940,12 @@ cpu_alert_type function_cc write_io_register16(u32 address, u32 value)
+     case REG_RCNT:
+       return write_rcnt(value);
+ 
++    // The word of this GBA for the next multiplayer transfer
++    case REG_SIOMLT_SEND:
++      write_ioreg(REG_SIOMLT_SEND, value);
++      link_send_written();
++      break;
++
+     // Interrupt flag, clears the bits it tries to write
+     case REG_IF:
+       write_ioreg(REG_IF, read_ioreg(REG_IF) & (~value));
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 6afa60d..c725608 100644
+index 6afa60d..919d6c4 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
-@@ -119,6 +119,11 @@ static void info_msg(const char* text)
+@@ -119,6 +119,13 @@ static void info_msg(const char* text)
        log_cb(RETRO_LOG_INFO, "[gpSP]: %s\n", text);
  }
  
++// The link cable's log goes to stderr, which the frontend log keeps whatever
++// its log level (the frontend may drop the core's INFO lines).
 +void link_log_msg(const char *text)
 +{
-+   info_msg(text);
++   fprintf(stderr, "[gpSP] %s\n", text);
 +}
 +
  static void show_warning_message(const char* text, unsigned durationms) {
    unsigned ifversion = 0;
    if (!environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &ifversion) || ifversion >= 1) {
-@@ -446,12 +451,29 @@ static void netpacket_start(uint16_t client_id, retro_netpacket_send_t send_fn,
+@@ -446,12 +453,29 @@ static void netpacket_start(uint16_t client_id, retro_netpacket_send_t send_fn,
    netpacket_send_fn_ptr = send_fn;
    netpacket_pollrcv_fn_ptr = poll_receive_fn;
    num_clients = 0;
@@ -66,7 +92,7 @@ index 6afa60d..c725608 100644
  }
  
  static void netpacket_receive(const void* buf, size_t len, uint16_t client_id) {
-@@ -459,21 +481,45 @@ static void netpacket_receive(const void* buf, size_t len, uint16_t client_id) {
+@@ -459,21 +483,48 @@ static void netpacket_receive(const void* buf, size_t len, uint16_t client_id) {
    case SERIAL_MODE_RFU:
      rfu_net_receive(buf, len, client_id);
      break;
@@ -107,13 +133,16 @@ index 6afa60d..c725608 100644
  
  static void netpacket_disconnected(uint16_t client_id) {
 +  if (client_id <= 3 && (link_peer_mask & (1 << client_id))) {
++    char msg[64];
 +    link_peer_mask &= ~(1 << client_id);
 +    link_peers_changed();
++    snprintf(msg, sizeof(msg), "link: player %u left", (unsigned)client_id + 1);
++    link_log_msg(msg);
 +  }
    num_clients--;
  }
  
-@@ -890,6 +936,8 @@ static void check_variables(bool started_from_load)
+@@ -890,6 +941,8 @@ static void check_variables(bool started_from_load)
             serial_setting = SERIAL_MODE_RFU;
          else if (!strcmp(var.value, "gbp"))
             serial_setting = SERIAL_MODE_GBP;
@@ -122,7 +151,7 @@ index 6afa60d..c725608 100644
          else
             serial_setting = SERIAL_MODE_AUTO;
       }
-@@ -1279,6 +1327,10 @@ void retro_run(void)
+@@ -1279,6 +1332,10 @@ void retro_run(void)
     case SERIAL_MODE_RFU:
       rfu_frame_update();
       break;
@@ -146,44 +175,49 @@ index 098db76..b80c039 100644
        },
        "auto"
 diff --git a/serial.c b/serial.c
-index e27df84..b482ba9 100644
+index e27df84..953cdb1 100644
 --- a/serial.c
 +++ b/serial.c
-@@ -51,6 +51,262 @@ static u32 get_serial_mode(u16 siocnt, u16 rcnt) {
+@@ -51,6 +51,503 @@ static u32 get_serial_mode(u16 siocnt, u16 rcnt) {
    }
  }
  
 +// Link cable, multiplayer mode (Lume Retro OS).
 +//
 +// The netpacket host is the parent GBA (ID 0), the clients are its children
-+// (IDs 1 to 3). On the hardware a transfer is one exchange: every GBA sends
-+// its SIOMLT_SEND word and receives all four. Over a network the parent
-+// cannot wait for the children at every transfer: games make up to ~10 of
-+// them per frame, more than a round trip allows. So:
++// (IDs 1 to 3); each console runs one GBA. A child keeps behind the parent's
++// clock (emulated cycles), so every transfer happens at the same emulated
++// time on both, as on the hardware:
 +//
-+// - the parent never waits. It completes each transfer at once and sends
-+//   XFER (sequence, its word and the children's words it used) to all;
-+// - a child completes a transfer on each XFER, with the parent's word of
-+//   that very transfer and its own current word, and replies REPLY
-+//   (sequence, its word). It takes one XFER per word time at most, so its
-+//   IRQ handler has loaded the next word;
-+// - the parent fills a child's slot with that child's reply to the transfer
-+//   one period earlier, the period being the transfers of the previous frame.
-+//   Games repeat the same exchange every frame, so every word keeps its
-+//   place in the exchange and arrives one frame late. Without a reply in
-+//   time, the newest word of the child is used.
++// - while the cable is in multiplayer mode the parent tells its clock (TIME)
++//   every few thousand cycles, and a child never runs past the newest clock
++//   it was told;
++// - a transfer starts on the parent at a given clock (XFER: clock, duration,
++//   word). The child reaches exactly that clock, answers with the word its
++//   game holds there (REPLY) and marks itself busy;
++// - the parent waits for the replies (the network round trip, the only cost),
++//   completes the transfer after its duration and tells all four words
++//   (DONE). The child completes at the same clock, with the same words.
 +//
-+// Single player is untouched: all of this needs a netpacket session.
++// A child that never answers (another mode, gone) is not waited for: its
++// slot reads 0xFFFF. Single player is untouched: all of this needs a
++// netpacket session.
 +
-+#define NET_LINK_HEADER      0x4c4e4b31   // LNK1
-+#define LINK_MSG_XFER        1
-+#define LINK_MSG_REPLY       2
++#define NET_LINK_HEADER      0x4c4e4b32   // LNK2
++#define LINK_MSG_TIME        1            // parent: its clock
++#define LINK_MSG_XFER        2            // parent: a transfer starts
++#define LINK_MSG_REPLY       3            // child: its word for a transfer
++#define LINK_MSG_DONE        4            // parent: the four words of a transfer
 +#define LINK_BROADCAST  0xFFFF            // RETRO_NETPACKET_BROADCAST
 +
++#define LINK_WAIT_US         50000   // The longest wait for the other side
++#define LINK_TELL_CYCLES      4096   // The parent tells its clock this often
 +#define LINK_POLL_CYCLES      4096   // The network is polled this often
-+#define LINK_STATS_FRAMES     3600   // Statistics in the log this often (~1 min)
++#define LINK_LIVE_SEQS          16   // A child that answered this recently
++#define LINK_STATS_FRAMES       60   // Statistics in the log this often (~1 s)
 +#define LINK_RING              256   // Parent: replies kept, by sequence
-+#define LINK_QUEUE              64   // Child: XFERs waiting for their turn
++#define LINK_QUEUE              64   // Child: transfers waiting for their clock
++#define LINK_FRAME_CYCLES   280896
 +
 +// Cycles per transferred word, for each baud rate (CLOCK / baud * 18)
 +static const u32 link_word_cycles[4] = { 31457, 7864, 5242, 2621 };
@@ -192,27 +226,48 @@ index e27df84..b482ba9 100644
 +u32 link_peer_mask = 0;
 +bool link_session = false;
 +
++struct link_xfer {
++  u16 seq;
++  u64 at;                    // Parent clock of the start
++  u32 dur;                   // Cycles to the completion
++  u16 word;                  // Parent's word
++  u16 own;                   // This child's word
++  u16 w[4];                  // All the words, from DONE
++  bool replied, done;
++  bool started;              // The child reached the start (busy bit set)
++  bool early;                // Replied before reaching the start
++  bool multi;                // This child was in multiplayer mode at the reply
++};
++
 +static struct {
++  u64 clock;                 // Own emulated cycles in the session
 +  u32 poll_cycles;           // Cycles since the last network poll
 +  // Parent
 +  u16 seq;                   // Sequence of the last transfer
++  u32 tell_cycles;           // Cycles since the clock was told
 +  u16 last[4];               // Newest word of each child
-+  struct { u16 seq; u8 got; u16 w[4]; } ring[LINK_RING];
-+  u32 frame_xfers;           // Transfers in the current frame
-+  u32 period;                // Transfers in the previous frame
++  u16 live_seq[4];           // Last transfer each child answered
++  bool live[4];
++  struct { u16 seq; u8 got; u16 w[4]; u64 sent_us; } ring[LINK_RING];
++  u64 rtt_sum_us;            // Round trips of the replies (XFER sent -> REPLY in)
++  u32 rtt_n, rtt_max_us;
 +  // Child
-+  u16 q_word[LINK_QUEUE][4]; // Queued XFERs: the four words
-+  u16 q_seq[LINK_QUEUE];
++  bool synced;               // The parent clock is known
++  s64 off;                   // Parent clock = own clock + off
++  u64 limit;                 // Newest parent clock told
++  bool following;            // The parent is using the cable: keep behind it
++  struct link_xfer q[LINK_QUEUE];
 +  u32 q_head, q_count;
-+  u32 since_done;            // Cycles since the last completed transfer
-+  // Statistics
-+  u32 frames, transfers, aligned, dropped;
++  bool send_written;         // The game wrote its word since the last transfer
++  // Statistics, logged once per second while the cable is in use
++  bool was_multi;            // In multiplayer mode at the last log check
++  u32 frames, transfers, exact, timeouts, dropped, early, late_writes, resyncs;
++  u64 waited_us;
 +} lnk;
 +
 +void link_reset(void) {
 +  u32 i;
 +  memset(&lnk, 0, sizeof(lnk));
-+  lnk.since_done = ~0U;
 +  for (i = 0; i < 4; i++)
 +    lnk.last[i] = 0xFFFF;
 +}
@@ -245,14 +300,19 @@ index e27df84..b482ba9 100644
 +                (read_ioreg(REG_SIOCNT) & 0xFF83) | link_siocnt_bits());
 +}
 +
-+static void link_send(u16 to, u32 type, u16 seq, u32 w0, u32 w1, u32 nwords) {
-+  u32 pkt[4] = {
-+    netorder32(NET_LINK_HEADER),
-+    netorder32((type << 24) | seq),
-+    netorder32(w0),
-+    netorder32(w1),
-+  };
-+  netpacket_send(to, pkt, (2 + nwords) * sizeof(u32));
++static void link_send(u16 to, u32 type, u16 seq, const u32 *words, u32 n) {
++  u32 pkt[8], i;
++  pkt[0] = netorder32(NET_LINK_HEADER);
++  pkt[1] = netorder32((type << 24) | seq);
++  for (i = 0; i < n; i++)
++    pkt[2 + i] = netorder32(words[i]);
++  netpacket_send(to, pkt, (2 + n) * sizeof(u32));
++}
++
++static u64 link_now_us(void) {
++  struct timespec ts;
++  clock_gettime(CLOCK_MONOTONIC, &ts);
++  return (u64)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 +}
 +
 +static void link_poll(unsigned cycles) {
@@ -263,156 +323,366 @@ index e27df84..b482ba9 100644
 +  }
 +}
 +
-+// Parent: a whole transfer, now. Fills SIOMULTI0-3.
-+static void link_parent_transfer(void) {
-+  u16 word = read_ioreg(REG_SIOMLT_SEND);
-+  u16 back;
-+  bool aligned;
-+  u32 i;
-+
-+  netpacket_poll_receive();   // The newest replies, without waiting
-+  lnk.seq++;
-+  lnk.transfers++;
-+  lnk.frame_xfers++;
-+
-+  back = lnk.seq - (u16)lnk.period;
-+  aligned = lnk.period && lnk.period < LINK_RING &&
-+            lnk.ring[back % LINK_RING].seq == back;
-+  if (aligned)
-+    lnk.aligned++;
-+
-+  write_ioreg(REG_SIOMULTI0, word);
-+  for (i = 1; i < 4; i++) {
-+    u16 w = 0xFFFF;
-+    if (link_peer_mask & (1 << i)) {
-+      if (aligned && (lnk.ring[back % LINK_RING].got & (1 << i)))
-+        w = lnk.ring[back % LINK_RING].w[i];
-+      else
-+        w = lnk.last[i];
-+    }
-+    write_ioreg(REG_SIOMULTI0 + i, w);
++// Polls the network until done() holds or the wait runs out; true if it holds.
++static bool link_wait(bool (*done)(void)) {
++  u64 start;
++  bool ok;
++  if (done())
++    return true;
++  start = link_now_us();
++  while (link_session && !done() && link_now_us() - start < LINK_WAIT_US) {
++    usleep(50);
++    netpacket_poll_receive();
 +  }
-+
-+  if (link_session)
-+    link_send(LINK_BROADCAST, LINK_MSG_XFER, lnk.seq,
-+              ((u32)word << 16) | read_ioreg(REG_SIOMULTI1),
-+              ((u32)read_ioreg(REG_SIOMULTI2) << 16) | read_ioreg(REG_SIOMULTI3),
-+              2);
++  ok = done();
++  lnk.waited_us += link_now_us() - start;
++  return ok;
 +}
 +
-+// Child: one queued XFER completes a transfer, at least one word time after
-+// the previous one. Returns whether to raise the serial IRQ.
-+static bool link_child_update(unsigned cycles) {
-+  u16 seq;
++/* ---- Parent ---- */
 +
-+  if (lnk.since_done < 0x80000000)
-+    lnk.since_done += cycles;
++static void link_parent_update(unsigned cycles) {
++  lnk.clock += cycles;
 +  link_poll(cycles);
-+  if (!link_active() || !lnk.q_count)
++  if (link_multi()) {
++    lnk.tell_cycles += cycles;
++    if (lnk.tell_cycles >= LINK_TELL_CYCLES) {
++      u32 w[2] = { (u32)lnk.clock, (u32)(lnk.clock >> 32) };
++      lnk.tell_cycles = 0;
++      link_send(LINK_BROADCAST, LINK_MSG_TIME, 0, w, 2);
++    }
++  }
++}
++
++// The live children whose reply to this transfer has not arrived yet.
++static u32 link_missing_mask(void) {
++  u32 i, want = 0;
++  const bool here = lnk.ring[lnk.seq % LINK_RING].seq == lnk.seq;
++  for (i = 1; i <= 3; i++) {
++    if (!(link_peer_mask & (1 << i)) || !lnk.live[i])
++      continue;
++    if ((u16)(lnk.seq - lnk.live_seq[i]) > LINK_LIVE_SEQS)
++      continue;
++    if (here && (lnk.ring[lnk.seq % LINK_RING].got & (1 << i)))
++      continue;
++    want |= 1 << i;
++  }
++  return want;
++}
++static bool link_replies_in(void) { return !link_missing_mask(); }
++
++// A whole transfer, now; fills SIOMULTI0-3. Returns the cycles to completion.
++static u32 link_parent_transfer(u16 siocnt) {
++  u16 word = read_ioreg(REG_SIOMLT_SEND);
++  u32 i, children = 0, dur, w[4];
++  u16 words[4];
++  bool here;
++
++  for (i = 1; i <= 3; i++)
++    if (link_peer_mask & (1 << i))
++      children++;
++  dur = link_word_cycles[siocnt & 0x3] * (children + 1);
++
++  netpacket_poll_receive();
++  lnk.seq++;
++  lnk.transfers++;
++  lnk.tell_cycles = 0;
++  w[0] = (u32)lnk.clock;
++  w[1] = (u32)(lnk.clock >> 32);
++  w[2] = dur;
++  w[3] = word;
++  if (lnk.ring[lnk.seq % LINK_RING].seq != lnk.seq) {
++    lnk.ring[lnk.seq % LINK_RING].seq = lnk.seq;
++    lnk.ring[lnk.seq % LINK_RING].got = 0;
++  }
++  lnk.ring[lnk.seq % LINK_RING].sent_us = link_now_us();
++  link_send(LINK_BROADCAST, LINK_MSG_XFER, lnk.seq, w, 4);
++
++  if (!link_wait(link_replies_in))
++    lnk.timeouts++;
++
++  here = lnk.ring[lnk.seq % LINK_RING].seq == lnk.seq;
++  words[0] = word;
++  for (i = 1; i < 4; i++) {
++    u16 v = 0xFFFF;
++    if (here && (lnk.ring[lnk.seq % LINK_RING].got & (1 << i))) {
++      v = lnk.ring[lnk.seq % LINK_RING].w[i];
++      lnk.exact++;
++    }
++    words[i] = v;
++    write_ioreg(REG_SIOMULTI0 + i, v);
++  }
++  write_ioreg(REG_SIOMULTI0, word);
++
++#ifdef LINK_TRACE
++  fprintf(stderr, "P seq=%u clock=%llu siocnt=%04x send=%04x got=%04x\n", lnk.seq,
++          (unsigned long long)lnk.clock, siocnt, word, words[1]);
++#endif
++  if (link_session) {
++    w[0] = ((u32)words[0] << 16) | words[1];
++    w[1] = ((u32)words[2] << 16) | words[3];
++    link_send(LINK_BROADCAST, LINK_MSG_DONE, lnk.seq, w, 2);
++  }
++  return dur;
++}
++
++/* ---- Child ---- */
++
++static u64 link_parent_now(void) {
++  return (u64)((s64)lnk.clock + lnk.off);
++}
++
++static bool link_head_done(void) {
++  return !lnk.q_count || lnk.q[lnk.q_head].done;
++}
++static bool link_ahead_told(void) {
++  return lnk.q_count || link_parent_now() < lnk.limit;
++}
++
++// Child: answers and completes transfers at the parent's clock. Returns
++// whether to raise the serial IRQ.
++static bool link_child_update(unsigned cycles) {
++  lnk.clock += cycles;
++  link_poll(cycles);
++  if (!link_active() || !lnk.synced)
 +    return false;
 +
-+  seq = lnk.q_seq[lnk.q_head];
-+  if (!link_multi()) {
-+    // Not in multiplayer mode: the parent reads nothing from us.
++  while (lnk.q_count) {
++    struct link_xfer *e = &lnk.q[lnk.q_head];
++    u64 now = link_parent_now();
++
++    if (!e->replied) {
++      // Games write their word once per transfer, right after the previous
++      // one: once written it is final, and the answer need not wait for the
++      // start's clock (the round trip is the cost of every transfer).
++      bool ready = lnk.send_written && link_multi();
++      if (now < e->at && !ready)
++        return false;
++      e->multi = link_multi();
++      e->own = e->multi ? read_ioreg(REG_SIOMLT_SEND) : 0xFFFF;
++      e->replied = true;
++      e->early = now < e->at;
++      if (e->early)
++        lnk.early++;
++      {
++        u32 w = e->own;
++        link_send(0, LINK_MSG_REPLY, e->seq, &w, 1);
++      }
++    }
++    if (!e->started) {
++      if (now < e->at)
++        return false;
++      e->started = true;
++      if (e->multi && link_multi()) {
++        write_ioreg(REG_SIOCNT, read_ioreg(REG_SIOCNT) | 0x80);   // Busy
++        // The game changed its word after an early answer: the parent got
++        // the old one. Counted for the log: such a game breaks the rule above.
++        if (e->early && read_ioreg(REG_SIOMLT_SEND) != e->own)
++          lnk.late_writes++;
++      }
++    }
++    if (now < e->at + e->dur)
++      return false;
++    if (!e->done && !link_wait(link_head_done)) {
++      // The parent's words never came: complete with what is known.
++      e->w[0] = e->word;
++      e->w[1] = e->w[2] = e->w[3] = 0xFFFF;
++      lnk.timeouts++;
++    }
 +    lnk.q_head = (lnk.q_head + 1) % LINK_QUEUE;
 +    lnk.q_count--;
-+    link_send(0, LINK_MSG_REPLY, seq, 0xFFFF, 0, 1);
-+    return false;
++    lnk.send_written = false;   // The game writes the next word from now on
++    if (e->multi && link_multi()) {
++      u32 i;
++      for (i = 0; i < 4; i++)
++        write_ioreg(REG_SIOMULTI0 + i, e->w[i]);
++      write_ioreg(REG_SIOMULTI0 + netplay_client_id, e->own);
++      write_ioreg(REG_SIOCNT, (read_ioreg(REG_SIOCNT) & 0xFF03) |
++                              link_siocnt_bits());
++      lnk.transfers++;
++#ifdef LINK_TRACE
++      fprintf(stderr, "C seq=%u clock=%llu got=%04x send=%04x\n", e->seq,
++              (unsigned long long)now, e->w[0], e->own);
++#endif
++      return read_ioreg(REG_SIOCNT) & 0x4000;
++    }
 +  }
 +
-+  if (lnk.since_done >= link_word_cycles[read_ioreg(REG_SIOCNT) & 0x3]) {
-+    const u16 *w = lnk.q_word[lnk.q_head];
-+    u16 own = read_ioreg(REG_SIOMLT_SEND);
-+    u32 i;
-+
-+    lnk.q_head = (lnk.q_head + 1) % LINK_QUEUE;
-+    lnk.q_count--;
-+    for (i = 0; i < 4; i++)
-+      write_ioreg(REG_SIOMULTI0 + i, w[i]);
-+    write_ioreg(REG_SIOMULTI0 + netplay_client_id, own);
-+    link_send(0, LINK_MSG_REPLY, seq, own, 0, 1);
-+
-+    write_ioreg(REG_SIOCNT, (read_ioreg(REG_SIOCNT) & 0xFF03) |
-+                            link_siocnt_bits());
-+    lnk.since_done = 0;
-+    lnk.transfers++;
-+    return read_ioreg(REG_SIOCNT) & 0x4000;
-+  }
++  // Keep behind the parent while it uses the cable.
++  if (lnk.following && link_parent_now() >= lnk.limit && !link_wait(link_ahead_told))
++    lnk.following = false;    // The parent stopped telling its clock
 +  return false;
 +}
 +
-+// Both poll the network between transfers.
++void link_send_written(void) {
++  lnk.send_written = true;
++}
++
++/* ---- Both ---- */
++
++// Where the CPU loop must stop next for the link.
 +static u32 link_next_event(void) {
++  u32 next;
 +  if (!link_active())
 +    return ~0U;
-+  return lnk.poll_cycles < LINK_POLL_CYCLES ?
++  next = lnk.poll_cycles < LINK_POLL_CYCLES ?
 +         LINK_POLL_CYCLES - lnk.poll_cycles : 1;
++  if (!netplay_client_id) {
++    if (link_multi())
++      next = MIN(next, lnk.tell_cycles < LINK_TELL_CYCLES ?
++                       LINK_TELL_CYCLES - lnk.tell_cycles : 1);
++  }
++  else if (lnk.synced) {
++    u64 now = link_parent_now(), due = ~0ULL;
++    if (lnk.q_count) {
++      const struct link_xfer *e = &lnk.q[lnk.q_head];
++      due = e->started ? e->at + e->dur : e->at;
++    }
++    else if (lnk.following)
++      due = lnk.limit;
++    if (lnk.q_count && !lnk.q[lnk.q_head].replied && lnk.send_written && link_multi())
++      due = now;   // An early answer is due now
++    if (due != ~0ULL)
++      next = MIN(next, due > now ? (u32)MIN(due - now, LINK_FRAME_CYCLES) : 1);
++  }
++  return next;
 +}
 +
 +void link_net_receive(const void* buf, size_t len, uint16_t client_id) {
 +  const u32 *pkt = (const u32*)buf;
-+  u32 hdr, type;
++  u32 hdr, type, n;
 +  u16 seq;
 +
-+  if (len < 12 || netorder32(pkt[0]) != NET_LINK_HEADER)
++  if (len < 8 || netorder32(pkt[0]) != NET_LINK_HEADER)
 +    return;
 +  hdr = netorder32(pkt[1]);
 +  type = hdr >> 24;
 +  seq = hdr & 0xFFFF;
++  n = (len - 8) / 4;
 +
 +  if (netplay_client_id == 0) {
-+    if (type == LINK_MSG_REPLY && client_id >= 1 && client_id <= 3) {
++    if (type == LINK_MSG_REPLY && n >= 1 && client_id >= 1 && client_id <= 3) {
 +      u16 w = netorder32(pkt[2]) & 0xFFFF;
 +      lnk.last[client_id] = w;
++      lnk.live[client_id] = true;
++      lnk.live_seq[client_id] = seq;
 +      if (lnk.ring[seq % LINK_RING].seq != seq) {
 +        lnk.ring[seq % LINK_RING].seq = seq;
 +        lnk.ring[seq % LINK_RING].got = 0;
++        lnk.ring[seq % LINK_RING].sent_us = 0;
 +      }
 +      lnk.ring[seq % LINK_RING].w[client_id] = w;
 +      lnk.ring[seq % LINK_RING].got |= 1 << client_id;
++      // The speed of the connection: the round trip of this reply.
++      if (lnk.ring[seq % LINK_RING].sent_us) {
++        u64 rtt = link_now_us() - lnk.ring[seq % LINK_RING].sent_us;
++        lnk.rtt_sum_us += rtt;
++        lnk.rtt_n++;
++        if (rtt > lnk.rtt_max_us)
++          lnk.rtt_max_us = (u32)rtt;
++      }
 +    }
++    return;
 +  }
-+  else if (type == LINK_MSG_XFER && len >= 16) {
-+    u32 w0 = netorder32(pkt[2]), w1 = netorder32(pkt[3]);
-+    u32 slot;
++
++  if (type == LINK_MSG_TIME && n >= 2) {
++    u64 at = netorder32(pkt[2]) | ((u64)netorder32(pkt[3]) << 32);
++    if (!lnk.synced) {
++      lnk.off = (s64)at - (s64)lnk.clock;
++      lnk.synced = true;
++    }
++    if (at > lnk.limit)
++      lnk.limit = at;
++    lnk.following = true;
++  }
++  else if (type == LINK_MSG_XFER && n >= 4) {
++    struct link_xfer *e;
++    u64 at = netorder32(pkt[2]) | ((u64)netorder32(pkt[3]) << 32);
++    // Far ahead of the parent (it left the cable and came back): meet it.
++    if (!lnk.synced || (s64)link_parent_now() - (s64)at > LINK_FRAME_CYCLES) {
++      if (lnk.synced)
++        lnk.resyncs++;
++      lnk.off = (s64)at - (s64)lnk.clock;
++      lnk.synced = true;
++    }
 +    if (lnk.q_count >= LINK_QUEUE) {
 +      lnk.dropped++;
 +      return;
 +    }
-+    slot = (lnk.q_head + lnk.q_count) % LINK_QUEUE;
-+    lnk.q_seq[slot] = seq;
-+    lnk.q_word[slot][0] = w0 >> 16;
-+    lnk.q_word[slot][1] = w0 & 0xFFFF;
-+    lnk.q_word[slot][2] = w1 >> 16;
-+    lnk.q_word[slot][3] = w1 & 0xFFFF;
++    e = &lnk.q[(lnk.q_head + lnk.q_count) % LINK_QUEUE];
++    memset(e, 0, sizeof(*e));
++    e->seq = seq;
++    e->at = at;
++    e->dur = netorder32(pkt[4]);
++    e->word = netorder32(pkt[5]) & 0xFFFF;
 +    lnk.q_count++;
++    if (at > lnk.limit)
++      lnk.limit = at;
++    lnk.following = true;
++  }
++  else if (type == LINK_MSG_DONE && n >= 2) {
++    u32 i, w0 = netorder32(pkt[2]), w1 = netorder32(pkt[3]);
++    for (i = 0; i < lnk.q_count; i++) {
++      struct link_xfer *e = &lnk.q[(lnk.q_head + i) % LINK_QUEUE];
++      if (e->seq == seq) {
++        e->w[0] = w0 >> 16;
++        e->w[1] = w0 & 0xFFFF;
++        e->w[2] = w1 >> 16;
++        e->w[3] = w1 & 0xFFFF;
++        e->done = true;
++        break;
++      }
++    }
 +  }
 +}
 +
++// The log of the cable, in the frontend log (ROMS/logs/frontend/boot-<n>.log):
++// the multiplayer mode turning on and off, and once a second while the cable
++// is in use, what it did (docs/LOGS.md, "Cabo link do GBA").
 +void link_frame_update(void) {
-+  char msg[160];
-+  if (!link_session)
++  char msg[256];
++  bool multi;
++  if (!link_session || !link_active())
 +    return;
-+  // The period of the exchange: the transfers of the frame just run.
-+  lnk.period = lnk.frame_xfers;
-+  lnk.frame_xfers = 0;
-+  if (++lnk.frames < LINK_STATS_FRAMES)
-+    return;
-+
-+  if (lnk.transfers) {
-+    snprintf(msg, sizeof(msg),
-+             "link: player %u, %u transfers in %u frames, %u aligned, %u dropped",
-+             netplay_client_id + 1, lnk.transfers, lnk.frames, lnk.aligned,
-+             lnk.dropped);
++  multi = link_multi();
++  if (multi != lnk.was_multi) {
++    lnk.was_multi = multi;
++    snprintf(msg, sizeof(msg), "link: player %u %s multiplayer mode (siocnt %04x)",
++             netplay_client_id + 1, multi ? "entered" : "left", read_ioreg(REG_SIOCNT));
 +    link_log_msg(msg);
 +  }
-+  lnk.frames = lnk.transfers = lnk.aligned = lnk.dropped = 0;
++  if (++lnk.frames < LINK_STATS_FRAMES)
++    return;
++  if (lnk.transfers || lnk.timeouts || lnk.dropped || lnk.resyncs) {
++    if (netplay_client_id)
++      snprintf(msg, sizeof(msg),
++               "link: player %u: %u transfers in %u frames, %u answered early, "
++               "%u late writes, waited %u ms, %u timeouts, %u dropped, %u resyncs, "
++               "queue %u, %s",
++               netplay_client_id + 1, lnk.transfers, lnk.frames, lnk.early,
++               lnk.late_writes, (unsigned)(lnk.waited_us / 1000), lnk.timeouts,
++               lnk.dropped, lnk.resyncs, lnk.q_count,
++               lnk.following ? "following the parent" : "free");
++    else
++      snprintf(msg, sizeof(msg),
++               "link: player 1: %u transfers in %u frames, %u child words in time, "
++               "waited %u ms, round trip avg %u us max %u us, %u timeouts, children 0x%x",
++               lnk.transfers, lnk.frames, lnk.exact, (unsigned)(lnk.waited_us / 1000),
++               lnk.rtt_n ? (unsigned)(lnk.rtt_sum_us / lnk.rtt_n) : 0, lnk.rtt_max_us,
++               lnk.timeouts, link_peer_mask);
++    link_log_msg(msg);
++  }
++  lnk.rtt_sum_us = 0;
++  lnk.rtt_n = lnk.rtt_max_us = 0;
++  lnk.frames = lnk.transfers = lnk.exact = lnk.timeouts = lnk.dropped = 0;
++  lnk.early = lnk.late_writes = lnk.resyncs = 0;
++  lnk.waited_us = 0;
 +}
 +
  cpu_alert_type write_rcnt(u16 value) {
    u16 pval = read_ioreg(REG_RCNT);
    write_ioreg(REG_RCNT, value);
-@@ -64,6 +320,11 @@ cpu_alert_type write_rcnt(u16 value) {
+@@ -64,6 +561,11 @@ cpu_alert_type write_rcnt(u16 value) {
      }
      break;
  
@@ -424,7 +694,7 @@ index e27df84..b482ba9 100644
    case SERIAL_MODE_NORMAL:
      break;
    };
-@@ -124,6 +385,25 @@ cpu_alert_type write_siocnt(u16 value) {
+@@ -124,6 +626,20 @@ cpu_alert_type write_siocnt(u16 value) {
        }
      }
      break;
@@ -437,20 +707,15 @@ index e27df84..b482ba9 100644
 +        newval = (newval & ~0x80) | (oldval & 0x80);
 +      }
 +      else if ((newval & 0x80) && !serial_irq_cycles) {
-+        u32 children = 0, i;
-+        for (i = 1; i <= 3; i++)
-+          if (link_peer_mask & (1 << i))
-+            children++;
-+        link_parent_transfer();
 +        // Complete (clear start, raise IRQ) after the transfer time.
-+        serial_irq_cycles = link_word_cycles[newval & 0x3] * (children + 1);
++        serial_irq_cycles = link_parent_transfer(newval);
 +      }
 +    }
 +    break;
    };
  
    // Update reg with its new value
-@@ -134,9 +414,10 @@ cpu_alert_type write_siocnt(u16 value) {
+@@ -134,9 +650,10 @@ cpu_alert_type write_siocnt(u16 value) {
  
  // How many cycles until the next serial event happens. Return MAX otherwise.
  u32 serial_next_event() {
@@ -463,7 +728,7 @@ index e27df84..b482ba9 100644
  }
  
  // Account for consumed cycles and return if a serial IRQ should be raised.
-@@ -147,6 +428,15 @@ bool update_serial(unsigned cycles) {
+@@ -147,6 +664,15 @@ bool update_serial(unsigned cycles) {
      if (rfu_update(cycles))
        return true;
      break;
@@ -471,7 +736,7 @@ index e27df84..b482ba9 100644
 +  case SERIAL_MODE_LINK:
 +    if (link_active()) {
 +      if (!netplay_client_id)
-+        link_poll(cycles);
++        link_parent_update(cycles);
 +      else if (link_child_update(cycles))
 +        return true;
 +    }
@@ -479,7 +744,7 @@ index e27df84..b482ba9 100644
    };
  
    if (serial_irq_cycles) {
-@@ -155,6 +445,11 @@ bool update_serial(unsigned cycles) {
+@@ -155,6 +681,11 @@ bool update_serial(unsigned cycles) {
      else {
        // Event happening now!
        serial_irq_cycles = 0;
@@ -492,10 +757,10 @@ index e27df84..b482ba9 100644
        // Set the device busy bit, to perform the weird SO/SI handshake.
        write_ioreg(REG_SIOCNT, (read_ioreg(REG_SIOCNT) & ~0x80) | 0x04);
 diff --git a/serial.h b/serial.h
-index f429da8..5cd965f 100644
+index f429da8..9ef40df 100644
 --- a/serial.h
 +++ b/serial.h
-@@ -21,9 +21,25 @@
+@@ -21,9 +21,26 @@
  #define SERIAL_MODE_RFU           1  // Wifi Adapter
  #define SERIAL_MODE_GBP           2  // Connected to the GB Player
  #define SERIAL_MODE_AUTO          3  // Choose best fit automatically
@@ -512,6 +777,7 @@ index f429da8..5cd965f 100644
 +void link_peers_changed(void);
 +void link_frame_update(void);
 +void link_net_receive(const void* buf, size_t len, uint16_t client_id);
++void link_send_written(void);
 +
 +// Netpacket helpers (libretro.c)
 +void netpacket_send(uint16_t client_id, const void *buf, size_t len);
