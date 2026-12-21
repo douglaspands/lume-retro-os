@@ -42,6 +42,16 @@ pub mod px {
     pub const HINT_Y: f32 = 443.0;
     pub const HINT_SIZE: f32 = 19.2;
     pub const HINT_BADGE: f32 = 23.0;
+    /// The line under the title of a sheet of the call to another console (lume-link 5.4, the
+    /// prototype's `?tela=link-call-*`): 17 px muted, lines of 22 px, broken at the spaces, at
+    /// most 3 lines; 6 px under the title's rule and 8 px over the first row; the panel 440 px
+    /// wide at least so the text keeps to 2 or 3 lines
+    pub const SUB_SIZE: f32 = 17.0;
+    pub const SUB_LINE: f32 = 22.0;
+    pub const SUB_TOP: f32 = 6.0;
+    pub const SUB_BOTTOM: f32 = 8.0;
+    pub const SUB_MAX_LINES: usize = 3;
+    pub const SUB_PANEL_MIN_W: f32 = 440.0;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +60,9 @@ pub struct MenuState {
     /// the time at the right of the title, muted (launcher-adjustments 15.6): the title comes
     /// as `name\tHH:MM`; none without the tab
     pub time: Option<String>,
+    /// the line under the title of a sheet (lume-link 5.4): the title comes as
+    /// `name\ttime\tline` (the time may be empty); none without it
+    pub sub: Option<String>,
     /// `label`, or `label\tvalue\thint` for a row with a value at its right and its own footer
     /// hint in place of A's while focused (the slot row: "◀ Slot 1 ▶", the date, "Change slot")
     pub items: Vec<String>,
@@ -128,11 +141,44 @@ pub fn parse(line: &str) -> Option<MenuState> {
     }
     let focus: usize = parts[parts.len() - 1].trim().parse().ok()?;
     let items: Vec<String> = parts[1..parts.len() - 1].iter().map(|s| s.to_string()).collect();
-    let (title, time) = match parts[0].split_once('\t') {
-        Some((t, tm)) => (t.to_string(), Some(tm.trim().to_string()).filter(|tm| !tm.is_empty())),
-        None => (parts[0].to_string(), None),
-    };
-    Some(MenuState { title, time, focus: focus.min(items.len() - 1), items })
+    let mut head = parts[0].splitn(3, '\t');
+    let title = head.next().unwrap_or("").to_string();
+    let time = head.next().map(|tm| tm.trim().to_string()).filter(|tm| !tm.is_empty());
+    let sub = head.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    Some(MenuState { title, time, sub, focus: focus.min(items.len() - 1), items })
+}
+
+/// The line under the title broken into lines of at most `max` px at `size` (a word wider keeps
+/// its own line, cut with "…"); at most `px::SUB_MAX_LINES`, the last one cut with "…".
+pub fn wrap(font: &fontdue::Font, s: &str, size: f32, max: f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in s.split(' ').filter(|w| !w.is_empty()) {
+        let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        if cur.is_empty() || text_width(font, &next, size) <= max {
+            cur = next;
+        } else {
+            lines.push(std::mem::replace(&mut cur, word.to_string()));
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    if lines.len() > px::SUB_MAX_LINES {
+        let rest = lines[px::SUB_MAX_LINES - 1..].join(" ");
+        lines.truncate(px::SUB_MAX_LINES - 1);
+        lines.push(format!("{rest}…"));
+    }
+    lines.into_iter().map(|l| fit(font, &l, size, max)).collect()
+}
+
+/// The lines of the sub-title in a panel `pw` px wide at scale `s`, and the height they take
+/// (unscaled, 0 without a sub-title).
+fn sub_block(fonts: &Fonts, st: &MenuState, pw: f32, s: f32) -> (Vec<String>, f32) {
+    let Some(sub) = &st.sub else { return (Vec::new(), 0.0) };
+    let lines = wrap(&fonts.regular, sub, px::SUB_SIZE * s, pw - 2.0 * px::TEXT_X * s);
+    let h = px::SUB_TOP + lines.len() as f32 * px::SUB_LINE + px::SUB_BOTTOM;
+    (lines, h)
 }
 
 /// `s` cut with "…" to fit `max` at `size` (the whole text when it fits).
@@ -377,8 +423,10 @@ pub fn panel_rect(fonts: &Fonts, st: &MenuState, w: f32, h: f32) -> (f32, f32, f
         content = content.max(iw);
     }
     let (step, row_h, bottom) = rows(st.items.len());
-    let pw = (content + 2.0 * px::TEXT_X * s).max(px::PANEL_MIN_W * s).min(w - 32.0 * s);
-    let ph = (px::ITEMS_TOP + step * (st.items.len() as f32 - 1.0) + row_h + bottom) * s;
+    let min_w = if st.sub.is_some() { px::SUB_PANEL_MIN_W } else { px::PANEL_MIN_W };
+    let pw = (content + 2.0 * px::TEXT_X * s).max(min_w * s).min(w - 32.0 * s);
+    let (_, sub_h) = sub_block(fonts, st, pw.round(), s);
+    let ph = (px::ITEMS_TOP + sub_h + step * (st.items.len() as f32 - 1.0) + row_h + bottom) * s;
     (((w - pw) / 2.0).round(), ((h - ph) / 2.0).round(), pw.round(), ph.round())
 }
 
@@ -411,6 +459,12 @@ pub fn draw_base(img: &mut Image, fonts: &Fonts, st: &MenuState) {
         None => img.text(fonts, &fonts.medium, &st.title, size, x + px::TEXT_X * s, y, px::TITLE_H * s, FG),
     }
     img.round_rect(x + px::ROW_INSET * s, y + px::TITLE_H * s - 1.0, pw - 2.0 * px::ROW_INSET * s, 1.0, 0.0, MUTED, 0.35);
+    // a sheet's line under the title, muted (lume-link 5.4)
+    let (lines, _) = sub_block(fonts, st, pw, s);
+    for (i, l) in lines.iter().enumerate() {
+        let top = y + (px::TITLE_H + px::SUB_TOP + px::SUB_LINE * i as f32) * s;
+        img.text(fonts, &fonts.regular, l, px::SUB_SIZE * s, x + px::TEXT_X * s, top, px::SUB_LINE * s, MUTED);
+    }
 }
 
 /// The items, the focused row and the footer hints, over the base. A row with a value shows
@@ -421,10 +475,11 @@ pub fn draw_items(img: &mut Image, fonts: &Fonts, st: &MenuState, hints: (&str, 
     let s = h / 480.0;
     let (x, y, pw, _) = panel_rect(fonts, st, w, h);
     let (step, row_h, _) = rows(st.items.len());
+    let (_, sub_h) = sub_block(fonts, st, pw, s);
     let mut first = ("A", hints.0);
     for (i, item) in st.items.iter().enumerate() {
         let (label, value, hint) = cells(item);
-        let ry = y + (px::ITEMS_TOP + step * i as f32) * s;
+        let ry = y + (px::ITEMS_TOP + sub_h + step * i as f32) * s;
         let focused = i == st.focus;
         if focused {
             img.round_rect(x + px::ROW_INSET * s, ry, pw - 2.0 * px::ROW_INSET * s, row_h * s, px::ROW_RADIUS * s, ACCENT, 1.0);
@@ -702,6 +757,61 @@ mod tests {
         draw(&mut img2, &f, &st, ("Escolher", "Voltar"), None);
         let badges = accent(&img2);
         assert!(badges < pill, "{badges} < {pill}");
+    }
+
+    #[test]
+    fn a_sheet_line_comes_after_the_time_field() {
+        // lume-link 5.4: `title\ttime\tline`; the time may be empty
+        let s = parse("Convite enviado\t\tEsperando o GA36 aceitar.|Cancelar|0").unwrap();
+        assert_eq!((s.title.as_str(), s.time.as_deref(), s.sub.as_deref()), ("Convite enviado", None, Some("Esperando o GA36 aceitar.")));
+        assert_eq!(s.items, ["Cancelar"]);
+        let s = parse("Alpha\t21:40|End game|0").unwrap();
+        assert_eq!(s.sub, None, "the menu of a game has no line under its title");
+        assert_eq!(parse("A\t\t |B|0").unwrap().sub, None, "a blank line is none");
+    }
+
+    #[test]
+    fn the_sheets_of_the_call_match_the_ruler() {
+        let Some(f) = fonts() else {
+            eprintln!("skipped: no Roboto on this host");
+            return;
+        };
+        // the prototype's ?tela=link-call-wait and link-call-refused (jogo.html, 640x480): the panel
+        // 440 px wide, the line under the title in 2 or 3 lines of 22 px, the rows after it
+        for (line, rows_n) in [
+            ("Convite enviado\t\tEsperando o GA36 aceitar. O jogo continua de onde parou.|Cancelar|0", 1usize),
+            ("O GA36 não aceitou\t\tO convite foi recusado ou ninguém respondeu.|Chamar de novo|OK|1", 2),
+            ("Procurando pelo cabo\t\tLigue o cabo USB-C nos dois consoles. Leva até 20 segundos.|Cancelar|0", 1),
+            ("Nenhuma consola en el cable\t\tRevisa el cable y que la otra consola esté encendida.|OK|0", 1),
+        ] {
+            let st = parse(line).unwrap();
+            let (x, y, w, h) = panel_rect(&f, &st, 640.0, 480.0);
+            assert_eq!(w, 440.0, "{line}");
+            assert_eq!(x, 100.0);
+            let lines = wrap(&f.regular, st.sub.as_deref().unwrap(), px::SUB_SIZE, w - 2.0 * px::TEXT_X);
+            assert!((1..=3).contains(&lines.len()), "{lines:?}");
+            let want = px::ITEMS_TOP + px::SUB_TOP + px::SUB_LINE * lines.len() as f32 + px::SUB_BOTTOM + px::ROW_STEP * (rows_n as f32 - 1.0) + px::ROW_H + px::BOTTOM_PAD;
+            assert_eq!(h, want.round(), "{line}");
+            assert!(y >= 40.0 && y + h <= 433.0, "clear of the hints: {y} {h}");
+            let mut buf = vec![0u8; 640 * 480 * 4];
+            let mut img = Image { px: &mut buf, w: 640, h: 480, pitch: 640 * 4 };
+            draw(&mut img, &f, &st, ("Escolher", "Voltar"), None);
+            // the line under the title is drawn muted in its band; the focused row lower down
+            let band = (y + px::TITLE_H + px::SUB_TOP) as usize;
+            let ink: Vec<u32> = (x as usize + 24..x as usize + 200).flat_map(|xx| (band..band + 22).map(move |yy| (xx, yy))).map(|(xx, yy)| img.get(xx, yy)).filter(|&p| p != PANEL).collect();
+            assert!(!ink.is_empty() && !ink.contains(&FG), "muted text under the title");
+            let first_row = y + px::ITEMS_TOP + px::SUB_TOP + px::SUB_LINE * lines.len() as f32 + px::SUB_BOTTOM;
+            let focus_row = first_row + px::ROW_STEP * st.focus as f32;
+            assert_eq!(img.get(x as usize + 12, focus_row as usize + 3), ACCENT, "{line}");
+            if let Ok(dir) = std::env::var("LUME_MENU_PNG") {
+                write_ppm(&img, &std::path::Path::new(&dir).join(format!("sheet-{}.ppm", st.title.len())));
+            }
+        }
+        // a line too long for 3 lines ends with "…"
+        let long = "palavra ".repeat(60);
+        let l = wrap(&f.regular, &long, px::SUB_SIZE, 392.0);
+        assert_eq!(l.len(), 3);
+        assert!(l[2].ends_with('…'));
     }
 
     #[test]
