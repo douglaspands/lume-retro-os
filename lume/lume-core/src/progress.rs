@@ -694,11 +694,8 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-progress-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
+    fn tmpdir(name: &str) -> crate::testdir::TestDir {
+        crate::testdir::TestDir::create(&format!("lume-progress-{name}"))
     }
 
     fn fake_clock(start: u64) -> (Rc<Cell<u64>>, Box<dyn Fn() -> u64>) {

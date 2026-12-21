@@ -597,11 +597,8 @@ mod tests {
         PowerState::parse(SAMPLE)
     }
 
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-powerconf-test-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn tmpdir(name: &str) -> crate::testdir::TestDir {
+        crate::testdir::TestDir::create(&format!("lume-powerconf-test-{name}"))
     }
 
     #[test]

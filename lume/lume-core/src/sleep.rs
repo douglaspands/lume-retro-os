@@ -669,11 +669,8 @@ mod tests {
         assert_eq!(w.outcome(t0), Some(Clients { seq: 2, timed_out: false, answered: 1, total: 1 }));
     }
 
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-sleep-test-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn tmpdir(name: &str) -> crate::testdir::TestDir {
+        crate::testdir::TestDir::create(&format!("lume-sleep-test-{name}"))
     }
 
     #[test]

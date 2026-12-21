@@ -287,11 +287,8 @@ pub fn stamp_now() -> String {
 mod tests {
     use super::*;
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-savecopy-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
+    fn tmp(name: &str) -> crate::testdir::TestDir {
+        crate::testdir::TestDir::create(&format!("lume-savecopy-{name}"))
     }
 
     fn game(root: &Path) -> SaveSet {

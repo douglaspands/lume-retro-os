@@ -108,9 +108,8 @@ pub fn read(root: &Path) -> About {
 mod tests {
     use super::*;
 
-    fn root(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-about-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+    fn root(name: &str, files: &[(&str, &str)]) -> crate::testdir::TestDir {
+        let d = crate::testdir::TestDir::new(&format!("lume-about-{name}"));
         for (p, t) in files {
             let f = d.join(p);
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
