@@ -8,6 +8,8 @@ refuses before running anything when the cable has the other one (build-speed 3.
 
 - `wait`: wait until the console answers over the cable (`--timeout` seconds).
 - `sh <cmd...>`: run a command as root, stream its output, pass its exit code through.
+- `ctl <args...>`: the console's `lume-ctl` (status, watch, list, `<service> <request>`), its
+  output and exit code passed through; `watch` runs on a terminal, so Ctrl-C ends it there.
 - `shot <file.png>`: screen capture of the console with the on-device `lume-shot`.
   `shot --compare <screen>` / `--update <screen>`: reference captures (lume_tool.shots).
 - `keys <sequence>`: press buttons through input_event writes (syntax below).
@@ -57,6 +59,7 @@ fixed per board.
 from __future__ import annotations
 
 import re
+import shlex
 import struct
 import subprocess
 import sys
@@ -332,6 +335,20 @@ def cmd_sh(host: str, command: list[str]) -> int:
         print("error: give a command", file=sys.stderr)
         return 2
     return subprocess.call(ssh_argv(host, " ".join(command)), stdin=subprocess.DEVNULL)
+
+
+def ctl_command(args: list[str]) -> str:
+    """The console command of `lume dev ctl`: `lume-ctl` and the words, quoted for its shell."""
+    return " ".join(["lume-ctl", *(shlex.quote(a) for a in args)])
+
+
+def cmd_ctl(host: str, args: list[str]) -> int:
+    """`lume dev ctl <args>`: the console's own `lume-ctl` (lume-integration D4), its output and
+    exit code passed through. `watch` gets a terminal on the console, so Ctrl-C here ends it
+    there too (no `lume-ctl` left running)."""
+    tty = bool(args) and args[0] == "watch"
+    return subprocess.call(ssh_argv(host, ctl_command(args), tty=tty),
+                           stdin=None if tty else subprocess.DEVNULL)
 
 
 def cmd_shot(host: str, out: Path) -> int:
@@ -721,6 +738,8 @@ def main_dev(args) -> int:
             return cmd_play(host, console_name, args.file)
         if args.dev_command == "sh":
             return cmd_sh(host, args.cmd)
+        if args.dev_command == "ctl":
+            return cmd_ctl(host, args.args)
         if args.dev_command == "shot":
             screen = args.compare or args.update
             if screen:

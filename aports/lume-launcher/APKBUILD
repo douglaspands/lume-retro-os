@@ -6,7 +6,7 @@
 # $LUME_PREBUILT is the folder with its binaries: this APKBUILD only packages them.
 pkgname=lume-launcher
 pkgver=0.1.0
-pkgrel=33
+pkgrel=34
 pkgdesc="Game launcher of Lume Retro OS: interface, game lists and supervisor"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -28,7 +28,7 @@ prepare() {
 
 build() {
 	if [ -n "${LUME_PREBUILT:-}" ]; then
-		for b in lume-run lume-ui lume-index lume-menu lume-link; do
+		for b in lume-run lume-ui lume-index lume-menu lume-link lume-ctl; do
 			[ -x "$LUME_PREBUILT/$b" ] || die "$LUME_PREBUILT/$b: missing (lume_tool.lume_cross)"
 		done
 		return 0
@@ -41,7 +41,9 @@ package() {
 	# runs as the games user with no capability (pidfd_getfd of its own user's game).
 	# lume-link: the session between consoles on the link cable (lume-link D2), started and
 	# stopped by lume-usb as root while the cable network is up, never at boot
-	for b in lume-run lume-ui lume-index lume-menu lume-link; do
+	# lume-ctl: the state, events and requests of every service (lume-integration D4), run
+	# only by hand or by `lume dev ctl`; nothing starts it and nothing of it stays running
+	for b in lume-run lume-ui lume-index lume-menu lume-link lume-ctl; do
 		if [ -n "${LUME_PREBUILT:-}" ]; then
 			install -Dm755 "$LUME_PREBUILT"/$b "$pkgdir"/usr/bin/$b
 		else

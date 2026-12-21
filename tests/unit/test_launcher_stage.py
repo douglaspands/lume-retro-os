@@ -46,13 +46,25 @@ def test_aport_builds_offline_from_the_stage():
     assert 'builddir="$startdir/stage/lume"' in APKBUILD
     assert "cargo build --release --offline --frozen" in APKBUILD
     assert re.search(r'^arch="x86_64 armv7 aarch64"$', APKBUILD, re.M)
-    for b in ("lume-run", "lume-ui", "lume-index", "lume-menu", "lume-link"):
+    for b in ("lume-run", "lume-ui", "lume-index", "lume-menu", "lume-link", "lume-ctl"):
         assert f"{b}" in APKBUILD
     # lume-hud-actions D14: the menu drawn by the system, built and packaged on every target;
-    # lume-link D2: the session between consoles, started by lume-usb
+    # lume-link D2: the session between consoles, started by lume-usb;
+    # lume-integration D4: lume-ctl, the services' state and requests, run only by hand
     from lume_tool import lume_cross
-    assert "lume-menu" in lume_cross.BINARIES and "lume-link" in lume_cross.BINARIES
-    assert "lume-run lume-ui lume-index lume-menu lume-link" in APKBUILD
+    for b in ("lume-menu", "lume-link", "lume-ctl"):
+        assert b in lume_cross.BINARIES, b
+    # the prebuilt check and the install loop name the same binaries
+    assert APKBUILD.count("lume-run lume-ui lume-index lume-menu lume-link lume-ctl") == 2
+    assert re.search(r'^members = \[.*"lume-ctl".*\]$', CARGO, re.M)
+
+
+def test_lume_ctl_is_never_started_by_the_system():
+    # lume-integration: no resident process and nothing on the boot path (P-58): no init
+    # script, session or service file of the image names lume-ctl
+    found = [p for p in (REPO_ROOT / "aports").glob("*/files/**/*")
+             if p.is_file() and b"lume-ctl" in p.read_bytes()]
+    assert found == []
     # the prototype's font, in the three weights the launcher draws with
     for face in ("Roboto-Regular", "Roboto-Medium", "Roboto-Bold"):
         assert face in APKBUILD

@@ -11,6 +11,16 @@ pub fn logs_dir() -> PathBuf {
     crate::paths::LOGS.path()
 }
 
+/// The file of the events not yet on the card, in the logs folder.
+const PENDING: &str = "events.pending";
+
+/// The live events of this boot, `$LUME_RUN/logs/events.pending`: every writer appends to it,
+/// and lume-logd moves it to the card's `events.log` now and then (the next event makes it
+/// again). Who follows the events (`lume-ctl watch`) reads it from where it left off.
+pub fn pending_path() -> PathBuf {
+    logs_dir().join(PENDING)
+}
+
 /// Local time as `YYYY-MM-DDTHH:MM:SS`.
 pub fn now() -> String {
     crate::time::iso_now()
@@ -28,7 +38,7 @@ pub fn append_in(dir: &Path, category: &str, ok: bool, detail: &str) {
     let boot = if boot.is_empty() { "0".to_string() } else { boot };
     let line = format!("{} {boot} {category} {} {detail}\n", now(), if ok { "OK" } else { "FAIL" });
     let _ = std::fs::create_dir_all(dir);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("events.pending")) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(PENDING)) {
         let _ = f.write_all(line.as_bytes());
     }
 }

@@ -8,7 +8,8 @@ Levantado **do código** (não das docs) em 2026-12-21; o método, repetível, e
 As seções 1 a 18 são o inventário. O contrato comum (`/run/lume/<serviço>/state` e `cmd`, versão,
 cliente no `lume-core`) está congelado na seção 19 (tarefa 1.2) e as migrações vêm pelo grupo 3; até
 lá cada canal está **como é hoje**. As tabelas dizem o que existe, não o que deveria existir. A seção
-20 traz as decisões propostas para os itens da seção 17, a confirmar pelo usuário.
+20 traz as decisões para os itens da seção 17, aprovadas pelo usuário, e a seção 21 o `lume-ctl`, o comando
+que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 
 ## Como ler
 
@@ -47,7 +48,7 @@ lá cada canal está **como é hoje**. As tabelas dizem o que existe, não o que
 | | **Total** | | **109** |
 
 A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
-`reply.<id>` ou `udhcpd.*`). As seções 16 a 20 ficam fora da conta: o que parece canal e não é, o que não
+`reply.<id>` ou `udhcpd.*`). As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
 tem cliente hoje, o que mora ao lado de `/run/lume/`, o contrato e as decisões propostas.
 
 ---
@@ -530,6 +531,81 @@ grupo remove o caminho e o código que o atende.
 | 8b | `usb/link.<if>.log`, `usb/umtprd.log` | **fora do contrato:** são logs de diagnóstico sem leitor; passam para a seção 16 | 3.1 |
 | 9 | caminhos montados à mão (`INPUT_SOCK`, `OUTPUT_FILE`, `sleep::dir()`) | **entram** nos `paths::*` do `lume-core`; o teste do inventário passa a pegá-los | 2.1 |
 | 10 | porta de comandos do RetroArch, UDP `127.0.0.1:55355` (seção 18) | **exceção documentada, fora do contrato de arquivos:** é o protocolo do próprio RetroArch (`QUIT`, `GET_STATUS`, `SAVE_STATE`, `NETPLAY_CONNECT`, `SHOW_MSG`, `LUME_LEVEL`), sem caminho e sem versão nossa; entra no inventário como canal de rede, com quem manda cada comando, e o `lume-ctl` não o usa | 2.1 |
+
+## 21. `lume-ctl`: ver e mexer nos serviços pelo console (tarefa 2.2)
+
+Decisão D4 do design da change `lume-integration`. Programa Rust `/usr/bin/lume-ctl`, do pacote
+`lume-launcher` (código em `lume/lume-ctl/`). **Nada o inicia e nada dele fica rodando:** cada chamada lê
+os arquivos de `/run/lume` pelos clientes do `lume-core` e termina; o `watch` termina com Ctrl-C. Não está em
+nenhum serviço do OpenRC, na sessão ou no boot. Roda como root (por ssh ou `lume dev ctl`); como `game` só
+vê o que a tabela das seções 1 a 15 deixa esse usuário ler. A saída é em inglês e nunca traz nome de jogo
+(o `title` do `link/state` é omitido) nem o conteúdo de um pedido (`req.*` pode ter a senha da Wi-Fi).
+
+```text
+lume-ctl status [<serviço>...]       um bloco por serviço: o estado, ou "not running"
+lume-ctl watch [<serviço>...]        os blocos, depois cada mudança e cada evento novo, na hora
+lume-ctl list                        os serviços e os pedidos que cada um aceita
+lume-ctl <serviço>                   o bloco de um serviço e os pedidos dele
+lume-ctl <serviço> <pedido...>       manda o pedido e diz onde ver o resultado
+```
+
+Exemplo de `lume-ctl status`:
+
+```text
+power: running
+  console ga36
+  scenario menu
+sleep: running
+  status awake
+link: not running
+bt: running
+  job id 9
+  job state done
+net: running
+card: running
+  card2-status ok 63887458304
+clock: unavailable (unknown state version 2)
+progress: not running
+```
+
+- **`running`**: o serviço está de pé (a pasta dele existe, ou o `state` tem um `pid` vivo) e as linhas são o
+  estado dele. **`not running`**: sem pasta, sem arquivo de estado, ou o `pid` do `state` morreu.
+  **`unavailable (...)`**: há estado, mas este build não o lê (versão desconhecida, arquivo cortado ou fora do
+  formato); a versão desconhecida também sai uma vez no stderr, na linha da seção 19.3.
+- **`watch`**: um único `inotify` nas pastas dos serviços, na pasta-mãe delas (um serviço que sobe ou para cria
+  ou apaga a pasta) e na pasta do `logs/events.pending`; o processo dorme no `poll` até o kernel avisar, sem
+  laço de sondagem. Uma mudança sai em menos de 1 s como `[HH:MM:SS] <bloco>`; um evento novo como
+  `event <linha do events.log>` (só os que chegaram depois do início; quando o `lume-logd` leva o arquivo ao
+  cartão, o seguinte é lido desde o começo).
+- **Pedido**: com o serviço migrado ao contrato (há a FIFO `/run/lume/<serviço>/cmd`), a linha `verbo args`
+  vai para ela pelo `contract::Service::send`; até lá, pelo cliente de hoje de cada serviço. A resposta diz
+  onde ver o resultado (`lume-ctl status <serviço>`, `lume-ctl watch <serviço>` e o `events.log`); o Bluetooth
+  e a Wi-Fi, que ainda respondem na pasta de pedidos, mostram a resposta (`bt: ok` e as linhas).
+- **Código de saída:** 0 feito, 1 recusado ou serviço ocupado (FIFO cheia), 2 comando ou pedido que o serviço
+  não aceita (nada é mandado), 3 serviço parado ("service not running", na hora, sem esperar).
+
+| Serviço | Pasta | Estado hoje | Pedidos |
+|---|---|---|---|
+| `power` | `/run/lume/power.state` (até a 3.2) | as linhas do `power.state` | `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on\|off`, `game <sistema> <core> [<chave>]` (FIFO `/run/lume/power`) |
+| `sleep` | `/run/lume/sleep/` | `phase`, `clients`, `status` | `suspend`, `poweroff` (só o botão de energia acorda o console: nunca por ssh num console fora do alcance) |
+| `link` | `/run/lume/link/` | os campos do `state` JSON (seção 19.5), sem o `title` | `<req> [<chave>=<valor>...]`, por exemplo `cancel invite=7`; o cliente confere o pedido inteiro |
+| `bt` | `/run/lume/bt/` | `job`, `reconnect` | `status`, `on`, `off`, `paired`, `scan`, `cancel`, `reconnect`, `forget-all`, `save`, `pair-first headset\|controller`, `pair\|connect\|disconnect\|forget <mac>` |
+| `net` | `/run/lume/net/` | nenhum arquivo de estado (só pedidos) | `status`, `on`, `off`, `scan`, `disconnect`, `saved`, `import`, `wps`, `wps-status`, `wps-cancel`, `forget-all`, `forget <ssid>`; o `connect` fica só no launcher (a senha na linha de comando apareceria no `ps`) |
+| `card` | `/run/lume/card/` | `card2-status`, `expand-plan`, `status` | `trim` |
+| `clock` | `/run/lume/clock/` | `status` | `set <época em segundos, UTC>` |
+| `progress` | `/run/lume/progress/` | uma linha por tarefa (`load v=1 state=run ...`) | nenhum |
+
+**Como um serviço novo ou migrado entra:** a tabela de serviços fica em `lume/lume-ctl/src/views.rs` (`table()`),
+uma linha por serviço com a pasta (do cliente), as versões do contrato que este build lê, o jeito de mostrar o
+estado antes da migração e o jeito de mandar um pedido. Um serviço migrado (3.1 a 3.4) não precisa de código
+novo no `lume-ctl`: o `state` passa a ser lido pelo leitor do contrato e o pedido vai para o `cmd`; a migração
+só troca a versão da linha pela constante do cliente e tira o jeito antigo. Um canal com cliente novo (2.1:
+`usb/address`, `audio/output`, os sinais `link-*` de `/run/user/<uid>/lume/`) entra como mais uma linha.
+
+**No PC:** `lume dev ctl <args>` roda o `lume-ctl` do console pelo cabo (o mesmo `--host` e `--console` dos outros
+`lume dev`), com a saída e o código de saída dele; o `watch` ganha um terminal no console, para o Ctrl-C do PC
+terminá-lo lá também. Exemplos: `uv run lume dev ctl status`, `uv run lume dev ctl --console r36s watch power`,
+`uv run lume dev ctl power reload`.
 
 ---
 

@@ -1,0 +1,330 @@
+//! lume-ctl as the user runs it, on fake `/run/lume` trees (LUME_RUN, LUME_SLEEP_DIR): every
+//! service's block, a stopped service, an unknown state version, requests to a service that is
+//! not running and to one that is, and `watch` printing a change within a second.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use lume_core::link::{LinkState, Phase, Request};
+use lume_core::testdir::TestDir;
+
+const SECOND: Duration = Duration::from_secs(1);
+
+fn tree(name: &str) -> TestDir {
+    let d = TestDir::create(&format!("lume-ctl-{name}"));
+    fs::create_dir_all(d.join("run/logs")).unwrap();
+    d
+}
+
+fn command(root: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_lume-ctl"));
+    c.args(args).env("LUME_RUN", root.join("run")).env("LUME_SLEEP_DIR", root.join("run/sleep")).env("TZ", "UTC");
+    c
+}
+
+fn ctl(root: &Path, args: &[&str]) -> Output {
+    command(root, args).output().unwrap()
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+fn mkfifo(p: &Path) {
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    let c = std::ffi::CString::new(p.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o620) }, 0);
+}
+
+/// The reading end of a FIFO, opened without waiting for a writer.
+fn reader(p: &Path) -> fs::File {
+    fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(p).unwrap()
+}
+
+fn drain(f: &mut fs::File) -> String {
+    let mut s = String::new();
+    let _ = f.read_to_string(&mut s);
+    s
+}
+
+fn write(p: &Path, content: &str) {
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, content).unwrap();
+}
+
+/// A pid that no process has any more.
+fn dead_pid() -> u32 {
+    let mut c = Command::new("/bin/true").spawn().unwrap();
+    let pid = c.id();
+    c.wait().unwrap();
+    pid
+}
+
+#[test]
+fn status_prints_one_block_per_service_in_well_under_a_second() {
+    let d = tree("status");
+    let run = d.join("run");
+    write(&run.join("power.state"), "console ga36\nscenario menu\ncurrent default\n");
+    write(&run.join("sleep/status"), "awake\n");
+    write(&run.join("sleep/phase"), "resume 3\n");
+    fs::create_dir_all(run.join("link")).unwrap();
+    LinkState::new(Phase::Search).write(&run.join("link/state")).unwrap();
+    write(&run.join("bt/job"), "id 9\nwhat scan\nstate done\n");
+    write(&run.join("bt/req.5"), "verb pair\n");
+    // a Wi-Fi request holds the password: never shown
+    write(&run.join("net/req.7"), "verb connect\nssid 4c756d65\npsk secretpass\n");
+    write(&run.join("card/card2-status"), "ok 63887458304\n");
+    // a state of a version this build does not know
+    write(&run.join("clock/state"), "version 9\nphase awake\n");
+    let t = Instant::now();
+    let out = ctl(&d, &["status"]);
+    assert!(t.elapsed() < SECOND, "{:?}", t.elapsed());
+    assert!(out.status.success());
+    let s = text(&out.stdout);
+    assert_eq!(
+        s,
+        format!(
+            "power: running\n  console ga36\n  scenario menu\n  current default\n\
+             sleep: running\n  phase resume 3\n  status awake\n\
+             link: running\n  me 0\n  phase search\n  pid {}\n\
+             bt: running\n  job id 9\n  job what scan\n  job state done\n\
+             net: running\n\
+             card: running\n  card2-status ok 63887458304\n\
+             clock: unavailable (unknown state version 9)\n\
+             progress: not running\n",
+            std::process::id()
+        )
+    );
+    assert!(!s.contains("secretpass") && !s.contains("pair"));
+    // the unknown version is logged once, never the state's text
+    let err = text(&out.stderr);
+    assert_eq!(err, "lume-ctl: clock state version 9 unknown (this side knows 1): service treated as unavailable\n");
+    // one service, or a few
+    let out = ctl(&d, &["status", "card", "power"]);
+    assert_eq!(text(&out.stdout), "card: running\n  card2-status ok 63887458304\npower: running\n  console ga36\n  scenario menu\n  current default\n");
+}
+
+#[test]
+fn a_stopped_service_and_one_left_by_a_dead_process_are_not_running() {
+    let d = tree("stopped");
+    let run = d.join("run");
+    // nothing at all: every service is down
+    let out = ctl(&d, &["status"]);
+    let s = text(&out.stdout);
+    for name in ["power", "sleep", "link", "bt", "net", "card", "clock", "progress"] {
+        assert!(s.contains(&format!("{name}: not running\n")), "{name}: {s}");
+    }
+    // a contract state and a link state whose writer died without removing them
+    let dead = dead_pid();
+    write(&run.join("card/state"), &format!("version 1\nphase trim\npid {dead}\n"));
+    let mut st = LinkState::new(Phase::Search);
+    st.pid = dead;
+    fs::create_dir_all(run.join("link")).unwrap();
+    st.write(&run.join("link/state")).unwrap();
+    let out = ctl(&d, &["status", "card", "link"]);
+    assert_eq!(text(&out.stdout), "card: not running\nlink: not running\n");
+    assert_eq!(text(&out.stderr), "");
+    // a link state of another version is not read
+    write(&run.join("link/state"), "{\"v\":2,\"phase\":\"search\",\"pid\":1}\n");
+    let out = ctl(&d, &["status", "link"]);
+    assert_eq!(text(&out.stdout), "link: unavailable (state not readable by this build: another version, or out of the format)\n");
+    // a contract state of a living writer reads, with its version
+    write(&run.join("card/state"), &format!("version 1\nphase trim\npid {}\nnote\n", std::process::id()));
+    let out = ctl(&d, &["card"]);
+    assert_eq!(text(&out.stdout), format!("card: running\n  version 1\n  phase trim\n  pid {}\n  note\nrequests: trim\n", std::process::id()));
+}
+
+#[test]
+fn a_request_to_a_service_that_is_not_running_returns_at_once() {
+    let d = tree("down");
+    let run = d.join("run");
+    let not_running = |args: &[&str]| {
+        let t = Instant::now();
+        let out = ctl(&d, args);
+        assert!(t.elapsed() < SECOND, "{args:?}: {:?}", t.elapsed());
+        assert_eq!(out.status.code(), Some(3), "{args:?}");
+        assert_eq!(text(&out.stderr), format!("{}: service not running\n", args[0]), "{args:?}");
+        assert_eq!(text(&out.stdout), "");
+    };
+    for args in [
+        &["power", "reload"][..],
+        &["sleep", "suspend"],
+        &["link", "cancel", "invite=7"],
+        &["bt", "status"],
+        &["net", "scan"],
+        &["card", "trim"],
+        &["clock", "set", "1766340000"],
+    ] {
+        not_running(args);
+    }
+    // the client never makes the folder of a service that is not there
+    assert!(!run.join("card").exists() && !run.join("sleep").exists());
+    // FIFOs left by services that stopped: nobody reads them
+    mkfifo(&run.join("power"));
+    mkfifo(&run.join("link/cmd"));
+    mkfifo(&run.join("clock/cmd"));
+    not_running(&["power", "reload"]);
+    not_running(&["link", "cancel", "invite=7"]);
+    not_running(&["clock", "set", "5"]);
+}
+
+#[test]
+fn a_request_reaches_the_service_and_says_where_to_look() {
+    let d = tree("up");
+    let run = d.join("run");
+    // power: the FIFO of lume-power
+    mkfifo(&run.join("power"));
+    let mut power = reader(&run.join("power"));
+    let out = ctl(&d, &["power", "reload"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(
+        text(&out.stdout),
+        "power: request sent; its outcome shows in `lume-ctl status power`, `lume-ctl watch power` and the events log\n"
+    );
+    assert!(ctl(&d, &["power", "game", "snes", "snes9x"]).status.success());
+    assert!(ctl(&d, &["power", "match", "on"]).status.success());
+    assert_eq!(drain(&mut power), "reload\ngame snes snes9x\nmatch on\n");
+    // link: one JSON request, checked by the client
+    mkfifo(&run.join("link/cmd"));
+    let mut link = reader(&run.join("link/cmd"));
+    assert!(ctl(&d, &["link", "cancel", "invite=7"]).status.success());
+    let got = drain(&mut link);
+    assert_eq!(Request::decode(got.as_bytes()).unwrap(), Request::Cancel { invite: 7 });
+    // the request files of lume-sleep, lume-card and lume-clock
+    fs::create_dir_all(run.join("sleep")).unwrap();
+    assert!(ctl(&d, &["sleep", "suspend"]).status.success());
+    assert!(run.join("sleep/suspend").is_file());
+    fs::create_dir_all(run.join("card")).unwrap();
+    assert!(ctl(&d, &["card", "trim"]).status.success());
+    assert!(run.join("card/trim").is_file());
+    fs::create_dir_all(run.join("clock")).unwrap();
+    assert!(ctl(&d, &["clock", "set", "1766340000"]).status.success());
+    assert_eq!(fs::read_to_string(run.join("clock/set")).unwrap(), "1766340000\n");
+    // once the service has its contract `cmd`, the request goes there as one line
+    mkfifo(&run.join("clock/cmd"));
+    let mut cmd = reader(&run.join("clock/cmd"));
+    assert!(ctl(&d, &["clock", "set", "5"]).status.success());
+    assert_eq!(drain(&mut cmd), "set 5\n");
+    // Bluetooth answers at once, in its request folder
+    fs::create_dir_all(run.join("bt")).unwrap();
+    let dir = run.join("bt");
+    let helper = std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < end {
+            for e in fs::read_dir(&dir).unwrap().flatten() {
+                let name = e.file_name().into_string().unwrap();
+                if let Some(id) = name.strip_prefix("req.") {
+                    let req = fs::read_to_string(e.path()).unwrap();
+                    fs::remove_file(e.path()).unwrap();
+                    fs::write(dir.join(".reply.tmp"), "ok\npower on\nadapter AA:BB:CC:DD:EE:FF\n").unwrap();
+                    fs::rename(dir.join(".reply.tmp"), dir.join(format!("reply.{id}"))).unwrap();
+                    return req;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        String::new()
+    });
+    let out = ctl(&d, &["bt", "status"]);
+    assert_eq!(helper.join().unwrap(), "verb status\n");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "bt: ok\n  power on\n  adapter AA:BB:CC:DD:EE:FF\n");
+}
+
+#[test]
+fn what_is_not_a_request_is_refused_before_anything_is_sent() {
+    let d = tree("usage");
+    let run = d.join("run");
+    mkfifo(&run.join("power"));
+    let mut power = reader(&run.join("power"));
+    for args in [
+        &[][..],
+        &["bogus"],
+        &["status", "bogus"],
+        &["power", "bogus"],
+        &["power", "game", "snes"],
+        &["power", "game", "snes", "snes9x", "not-a-key"],
+        &["link", "cancel", "invite"],
+        &["link", "bogus"],
+        &["clock", "set", "soon"],
+        &["progress", "clear"],
+    ] {
+        let out = ctl(&d, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(!text(&out.stderr).is_empty(), "{args:?}");
+    }
+    assert_eq!(drain(&mut power), "");
+    let out = ctl(&d, &["list"]);
+    assert!(out.status.success());
+    for name in ["power", "sleep", "link", "bt", "net", "card", "clock", "progress"] {
+        assert!(text(&out.stdout).lines().any(|l| l.starts_with(name)), "{name}");
+    }
+    let out = ctl(&d, &["progress"]);
+    assert_eq!(text(&out.stdout), "progress: not running\nrequests: none\n");
+}
+
+/// Lines of the child's stdout as they come.
+fn lines_of(child: &mut Child) -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    let out = child.stdout.take().unwrap();
+    std::thread::spawn(move || {
+        for l in BufReader::new(out).lines().map_while(Result::ok) {
+            if tx.send(l).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+/// Waits up to `within` for a line that `ok` accepts.
+fn expect(rx: &mpsc::Receiver<String>, within: Duration, what: &str, ok: impl Fn(&str) -> bool) {
+    let end = Instant::now() + within;
+    let mut seen = Vec::new();
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(l) if ok(&l) => return,
+            Ok(l) => seen.push(l),
+            Err(_) => break,
+        }
+    }
+    panic!("no {what} within {within:?}; saw {seen:?}");
+}
+
+struct Killed(Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn watch_prints_a_change_and_an_event_within_a_second() {
+    let d = tree("watch");
+    let run: PathBuf = d.join("run");
+    write(&run.join("logs/events.pending"), "2026-12-21T10:00:00 7 old OK before the watch\n");
+    let mut child = Killed(command(&d, &["watch"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
+    let rx = lines_of(&mut child.0);
+    expect(&rx, Duration::from_secs(5), "start", |l| l.starts_with("watching: power sleep link bt net card clock progress"));
+    // a state replaced by its writer
+    fs::write(run.join(".power.state.tmp"), "console ga36\nscenario game\n").unwrap();
+    fs::rename(run.join(".power.state.tmp"), run.join("power.state")).unwrap();
+    expect(&rx, SECOND, "power block", |l| l.starts_with('[') && l.ends_with("] power: running"));
+    expect(&rx, SECOND, "power line", |l| l == "  scenario game");
+    // an event, and only the new one
+    let mut f = fs::OpenOptions::new().append(true).open(run.join("logs/events.pending")).unwrap();
+    std::io::Write::write_all(&mut f, b"2026-12-21T10:00:01 7 test OK hello\n").unwrap();
+    expect(&rx, SECOND, "event", |l| l == "event 2026-12-21T10:00:01 7 test OK hello");
+    // a service that starts and stops
+    fs::create_dir(run.join("bt")).unwrap();
+    expect(&rx, SECOND, "bt up", |l| l.ends_with("] bt: running"));
+    fs::remove_dir(run.join("bt")).unwrap();
+    expect(&rx, SECOND, "bt down", |l| l.ends_with("] bt: not running"));
+}
