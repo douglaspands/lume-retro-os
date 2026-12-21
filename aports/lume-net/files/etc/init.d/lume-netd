@@ -1,7 +1,8 @@
 #!/sbin/openrc-run
 # Wi-Fi requests of the launcher (launcher-adjustments 6.2): puts the networks saved on the
 # card and the radio state back into NetworkManager, then serves the requests of lume-ui in
-# /run/lume/net/, waiting in inotifyd (no loop, no CPU while idle). NetworkManager connects a
+# /run/lume/net/cmd, waiting in a read on the FIFO (no loop, no CPU while idle); the answers
+# are in /run/lume/net/state (docs/SERVICOS.md). NetworkManager connects a
 # saved network by itself when the dongle appears. After the frontend: nothing on the boot
 # path. See /usr/libexec/lume/netd.
 

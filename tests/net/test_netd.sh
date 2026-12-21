@@ -102,14 +102,15 @@ exit 2
 EOF
 chmod +x "$W/bin/gdbus"
 
-ME=$(id -un)
 export FAKE="$W/fake" LUME_RUN="$W/run" LOGS_RAM="$W/logs" NETD_LIBDIR="$PWD/aports/lume-core/files/usr/libexec/lume" \
-	NMCLI="$W/bin/nmcli" NETD_DIR="$W/run/net" NETD_WORK="$W/run/net-work" NETD_USER="$ME" \
+	NMCLI="$W/bin/nmcli" NETD_DIR="$W/run/net" NETD_WORK="$W/run/net-work" \
 	NETD_GROUP="$(id -gn)" NM_CONN="$W/nm" NETD_CARD="$W/card/network" NETD_UUID="$W/uuid" \
 	NETD_WAIT=5 NETD_NM_TRIES=1 GDBUS="$W/bin/gdbus" \
 	NETD_README="$PWD/aports/lume-net/files/usr/share/lume/LEIA-ME-rede.txt"
 export LUME_NETD_LIB=1
 . "$NETD"
+# the service folder as the daemon makes it: the state of version 1 and the cmd FIFO (fd 3)
+svc_init "$NETD_DIR" "$NETD_WORK" "$NETD_GROUP" netd 1 "$SVC_PIECES" > /dev/null 2>&1
 
 # Networks: "home" (WPA, password with a space and a backslash), "cafe" (WPA), "open" (open),
 # "far" (saved but out of range).
@@ -126,18 +127,28 @@ printf '%s\n' "*:80:WPA2:$HOME_HEX" ":55:WPA1 WPA2:$CAFE_HEX" ":40::$OPEN_HEX" "
 	":20:--:$OPEN_HEX" ":x:WPA2:6262" > "$W/fake/scan"
 
 events() { cat "$W/logs/events.pending" 2>/dev/null; }
+# hexof <text>: the bytes in lowercase hex (the SSID of a request, and its password)
+hexof() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 N=0
-# request <lines...>: the launcher's way (hidden temporary, mode 0600, renamed to req.<id>),
-# then the inotifyd event; the answer is in ANSWER
+# request <verb> [key=value...]: one request line, as the launcher sends it (with its id),
+# served in this shell; the answer in ANSWER, as the old reply file read: "ok" or
+# "fail <reason>", then the data lines. The state of every answer is kept for the secret checks.
 request() {
 	N=$((N + 1))
-	local tmp="$W/run/net/.req.$N.tmp"
-	(umask 077; printf '%s\n' "$@" > "$tmp")
-	mv "$tmp" "$W/run/net/req.$N"
-	req_handle y "$W/run/net" "req.$N"
-	ANSWER=$(cat "$W/run/net/reply.$N" 2>/dev/null)
+	req_serve "$* id=$N"
+	ANSWER=$(answer_of "$N")
 	echo "$ANSWER" >> "$W/answers.all"
-	rm -f "$W/run/net/reply.$N"
+	cat "$W/run/net/state" >> "$W/states.all"
+}
+# answer_of <id>: the lines "reply <id> ..." and "data <id> ..." of the state
+answer_of() {
+	local line
+	while IFS= read -r line; do
+		case "$line" in
+		"reply $1 "*) printf '%s\n' "${line#"reply $1 "}" ;;
+		"data $1 "*) printf '%s\n' "${line#"data $1 "}" ;;
+		esac
+	done < "$W/run/net/state"
 }
 first() { echo "$ANSWER" | head -n1; }
 has() { echo "$ANSWER" | grep -qxF "$1"; }
@@ -152,52 +163,52 @@ check "keyfile: escapes" 'keyfile_escape "a b\\c"; [ "$ESCAPED" = "a\\sb\\\\c" ]
 check "keyfile: ssid bytes" '[ "$(ssid_list 4c756d65ff)" = "76;117;109;101;255;" ]'
 
 ### status, with and without the dongle
-request "verb status"
+request status
 check "status: ok, radio, device, state" '[ "$(first)" = ok ] && has "radio on" && has "device wlan0" && has "state disconnected"'
 echo "$HOME_HEX" > "$W/fake/active"; echo "wlan0:wifi:connected" > "$W/fake/dev"
-request "verb status"
+request status
 check "status: connected network and address" 'has "state connected" && has "ssid $HOME_HEX" && has "ip 192.168.50.7"'
 rm -f "$W/fake/active" "$W/fake/dev"
-request "verb status"
+request status
 check "status: no dongle" '[ "$(first)" = ok ] && has "device -" && has "state unavailable"'
 echo "wlan0:wifi:disconnected" > "$W/fake/dev"
 
 ### radio: the state goes to the card
-request "verb off"
+request off
 check "radio off: nmcli and the card" '[ "$(first)" = ok ] && [ "$(cat "$W/fake/radio")" = disabled ] && [ "$(cat "$W/card/network/radio")" = off ]'
-request "verb on"
+request on
 check "radio on: nmcli and the card" '[ "$(first)" = ok ] && [ "$(cat "$W/fake/radio")" = enabled ] && [ "$(cat "$W/card/network/radio")" = on ]'
 check "radio: logged" 'events | grep -q " 300 wifi OK radio off$" && events | grep -q " 300 wifi OK radio on$"'
 
 ### scan
-request "verb scan"
+request scan
 check "scan: one line per network, hidden and bad lines left out" '[ "$(first)" = ok ] && [ "$(echo "$ANSWER" | grep -c "^net ")" = 4 ]'
 check "scan: fields" 'has "net 80 1 1 $HOME_HEX" && has "net 55 1 0 $CAFE_HEX" && has "net 40 0 0 $OPEN_HEX" && has "net 20 0 0 $OPEN_HEX"'
 rm -f "$W/fake/dev"
-request "verb scan"
+request scan
 check "scan: no dongle" '[ "$ANSWER" = "fail nodevice" ]'
 echo "wlan0:wifi:disconnected" > "$W/fake/dev"
 
 ### connect: a new network with its password
-request "verb connect" "ssid $CAFE_HEX" "psk $CAFE_PSK"
+request connect "ssid=$CAFE_HEX" "psk=$(hexof "$CAFE_PSK")"
 check "connect: ok" '[ "$ANSWER" = ok ] && [ "$(cat "$W/fake/active")" = "$CAFE_HEX" ]'
 KF=$W/nm/lume-wifi-$CAFE_HEX.nmconnection
 check "connect: keyfile 0600 with the profile" '[ "$(stat -c %a "$KF")" = 600 ] && grep -qx "id=lume-wifi-$CAFE_HEX" "$KF" && grep -qx "ssid=99;97;102;101;" "$KF" && grep -qx "key-mgmt=wpa-psk" "$KF" && grep -qx "autoconnect=true" "$KF"'
 check "connect: saved on the card" '[ "$(cat "$W/card/network/$CAFE_HEX.wifi")" = "ssid $CAFE_HEX
 psk $CAFE_PSK" ]'
 check "connect: logged without the network" 'events | grep -q " wifi OK connected$"'
-request "verb saved"
+request saved
 check "saved: lists it" '[ "$(first)" = ok ] && has "saved $CAFE_HEX"'
 
 ### connect: the escapes of a password with a space and a backslash
-request "verb connect" "ssid $HOME_HEX" "psk $HOME_PSK"
+request connect "ssid=$HOME_HEX" "psk=$(hexof "$HOME_PSK")"
 check "connect: escaped password accepted" '[ "$ANSWER" = ok ] && [ "$(cat "$W/fake/active")" = "$HOME_HEX" ]'
 check "connect: card keeps the password as typed" 'grep -qxF "psk $HOME_PSK" "$W/card/network/$HOME_HEX.wifi"'
 
 ### wrong password: a new network leaves nothing behind
 rm -f "$W/fake/active"
 echo "psk=right-one-000" > "$W/fake/6f74686572.psk"; : > "$W/fake/6f74686572.range"
-request "verb connect" "ssid 6f74686572" "psk $WRONG_PSK"
+request connect "ssid=6f74686572" "psk=$(hexof "$WRONG_PSK")"
 check "wrong password: fail auth" '[ "$ANSWER" = "fail auth" ] && [ ! -f "$W/fake/active" ]'
 check "wrong password: no profile, nothing on the card" '[ ! -e "$W/nm/lume-wifi-6f74686572.nmconnection" ] && [ ! -e "$W/card/network/6f74686572.wifi" ]'
 check "wrong password: profile dropped from NetworkManager" 'grep -qx "connection delete id lume-wifi-6f74686572" "$W/argv.log"'
@@ -205,34 +216,34 @@ check "wrong password: logged" 'events | grep -q " wifi FAIL connect: auth$"'
 
 ### wrong password on a saved network: the saved one comes back
 cp "$KF" "$W/kf.before"
-request "verb connect" "ssid $CAFE_HEX" "psk $WRONG_PSK"
+request connect "ssid=$CAFE_HEX" "psk=$(hexof "$WRONG_PSK")"
 check "wrong password, saved network: fail auth" '[ "$ANSWER" = "fail auth" ]'
 check "wrong password, saved network: old profile and card copy kept" 'cmp -s "$KF" "$W/kf.before" && grep -qxF "psk $CAFE_PSK" "$W/card/network/$CAFE_HEX.wifi"'
-check "wrong password, saved network: no backup left" '[ -z "$(ls -A "$W/run/net-work" | grep -v "^\.reply")" ]'
+check "wrong password, saved network: no backup left" '[ -z "$(ls -A "$W/run/net-work" | grep "^backup")" ]'
 
 ### a saved network without a password; an open one; one out of range
-request "verb connect" "ssid $CAFE_HEX"
+request connect "ssid=$CAFE_HEX"
 check "saved network: connects with the saved password" '[ "$ANSWER" = ok ] && [ "$(cat "$W/fake/active")" = "$CAFE_HEX" ]'
-request "verb connect" "ssid $OPEN_HEX"
+request connect "ssid=$OPEN_HEX"
 check "open network: connects, no security section" '[ "$ANSWER" = ok ] && ! grep -q wifi-security "$W/nm/lume-wifi-$OPEN_HEX.nmconnection" && [ "$(cat "$W/card/network/$OPEN_HEX.wifi")" = "ssid $OPEN_HEX" ]'
-request "verb connect" "ssid $FAR_HEX" "psk far-away-123"
+request connect "ssid=$FAR_HEX" "psk=$(hexof "far-away-123")"
 check "out of range: fail range, nothing kept" '[ "$ANSWER" = "fail range" ] && [ ! -e "$W/nm/lume-wifi-$FAR_HEX.nmconnection" ] && [ ! -e "$W/card/network/$FAR_HEX.wifi" ]'
 rm -f "$W/fake/dev"
-request "verb connect" "ssid $CAFE_HEX"
+request connect "ssid=$CAFE_HEX"
 check "connect: no dongle" '[ "$ANSWER" = "fail nodevice" ]'
 echo "wlan0:wifi:connected" > "$W/fake/dev"
 
 ### disconnect
-request "verb disconnect"
+request disconnect
 check "disconnect: ok" '[ "$ANSWER" = ok ] && [ ! -f "$W/fake/active" ] && grep -qx "device disconnect wlan0" "$W/argv.log"'
-request "verb disconnect"
+request disconnect
 check "disconnect: not connected" '[ "$ANSWER" = "fail not connected" ]'
 
 ### forget
-request "verb forget" "ssid $OPEN_HEX"
+request forget "ssid=$OPEN_HEX"
 check "forget: profile, card copy gone" '[ "$ANSWER" = ok ] && [ ! -e "$W/nm/lume-wifi-$OPEN_HEX.nmconnection" ] && [ ! -e "$W/card/network/$OPEN_HEX.wifi" ]'
 check "forget: NetworkManager told" 'grep -qx "connection delete id lume-wifi-$OPEN_HEX" "$W/argv.log"'
-request "verb saved"
+request saved
 check "saved: what is left" 'has "saved $CAFE_HEX" && has "saved $HOME_HEX" && ! has "saved $OPEN_HEX"'
 
 ### refused requests: answered, logged, nothing run
@@ -247,48 +258,27 @@ refused() {  # <label> <reason> <lines...>
 	check "refused ($label): nmcli not run" '[ ! -s "$W/argv.log" ]'
 	check "refused ($label): logged" 'events | grep -qF " wifi FAIL request refused: $reason"'
 }
-refused "unknown verb" "unknown verb" "verb reboot"
-refused "no verb" "unknown verb" "ssid 61"
-refused "unknown field" "unknown field" "verb status" "cmd rm"
-refused "field twice" "field twice" "verb status" "verb on"
-refused "bare line" "bad line" "verb"
-refused "ssid not hex" "bad ssid" "verb connect" "ssid ../../etc"
-refused "ssid odd" "bad ssid" "verb forget" "ssid 616"
-refused "ssid too long" "bad ssid" "verb connect" "ssid $(printf "%066d" 0)"
-refused "ssid on status" "unexpected field" "verb status" "ssid 61"
-refused "psk on forget" "unexpected field" "verb forget" "ssid 61" "psk 12345678"
-refused "short psk" "bad password" "verb connect" "ssid 61" "psk 1234"
-refused "control char in psk" "bad password" "verb connect" "ssid 61" "psk $(printf "abc\033defgh")"
-refused "too large" "too large" "verb status" "$(printf "%0600d" 0)"
-
-# a symlink to a root file: moved away and refused, the target never read nor touched
+refused "unknown verb" "unknown verb" reboot
+refused "no verb" "bad line" "ssid=61"
+refused "uppercase verb" "bad line" Status
+refused "unknown field" "unknown field" status "cmd=rm"
+refused "field twice" "field twice" forget "ssid=61" "ssid=62"
+refused "bare word" "bad line" status bare
+refused "bad id" "bad id" status "id=7x"
+refused "ssid not hex" "bad ssid" connect "ssid=../../etc"
+refused "ssid odd" "bad ssid" forget "ssid=616"
+refused "ssid too long" "bad ssid" connect "ssid=$(printf "%066d" 0)"
+refused "ssid on status" "unexpected field" status "ssid=61"
+refused "psk on forget" "unexpected field" forget "ssid=61" "psk=$(hexof "12345678")"
+refused "short psk" "bad password" connect "ssid=61" "psk=$(hexof "1234")"
+refused "control char in psk" "bad password" connect "ssid=61" "psk=$(hexof "$(printf "abc\033defgh")")"
+refused "psk not hex" "bad password" connect "ssid=61" "psk=12345678"
+refused "too large" "too large" status "pad=$(printf "%0600d" 0)"
+# a blank line: nothing runs
+: > "$W/argv.log"
+req_serve ""
+check "blank line: nothing runs" '[ ! -s "$W/argv.log" ]'
 echo secret > "$W/target"
-ln -s "$W/target" "$W/run/net/req.900"
-req_handle y "$W/run/net" req.900
-check "symlink: refused" '[ "$(cat "$W/run/net/reply.900")" = "fail not a regular file" ] && [ "$(cat "$W/target")" = secret ] && [ ! -L "$W/run/net/req.900" ]'
-rm -f "$W/run/net/reply.900"
-
-# owned by another user (only as root)
-if [ "$(id -u)" = 0 ]; then
-	echo "verb status" > "$W/run/net/req.901"; chown 12345 "$W/run/net/req.901"
-	req_handle w "$W/run/net" req.901
-	check "owner: another user's request is refused" '[ "$(cat "$W/run/net/reply.901")" = "fail not owned by $ME" ]'
-else
-	echo "SKIP owner: needs root"
-fi
-
-# other names: deleted and logged, sanitized; our answers and temporaries are not requests
-: > "$W/run/net/reboot"; req_handle w "$W/run/net" reboot
-: > "$W/run/net/req.12a"; req_handle w "$W/run/net" req.12a
-: > "$W/run/net/a b;rm"; req_handle w "$W/run/net" 'a b;rm'
-check "unknown name: deleted" '[ ! -e "$W/run/net/reboot" ] && [ ! -e "$W/run/net/req.12a" ] && [ ! -e "$W/run/net/a b;rm" ]'
-check "unknown name: logged" 'events | grep -q " wifi FAIL refused request: reboot$" && events | grep -q " wifi FAIL refused request: a?b?rm$"'
-echo "x" > "$W/run/net/reply.77"
-req_handle y "$W/run/net" reply.77
-req_handle w "$W/run/net" .req.78.tmp
-req_handle d "$W/run/net" req.79
-check "own answers, temporaries, a second event: untouched" '[ "$(cat "$W/run/net/reply.77")" = x ]'
-rm -f "$W/run/net/reply.77"
 
 ### restore from the card (a new boot: empty /etc, radio state kept)
 rm -rf "$W/nm"; mkdir -p "$W/nm"
@@ -305,23 +295,65 @@ check "restore: radio off again" '[ "$(cat "$W/fake/radio")" = disabled ]'
 check "restore: NetworkManager reloaded" 'grep -qx "connection reload" "$W/argv.log"'
 check "restore: logged" 'events | grep -q " wifi OK restored networks=2 radio=off$" && events | grep -q " wifi FAIL restore: 4 saved network(s) refused$"'
 
-### the daemon: folder 0770, stale answers gone, a pending request served; 1 s of inotifyd
+### the daemon: the service folder (state, cmd), the first state, requests of the FIFO served
+### one at a time with the answers in the state
+# daemon_start: the daemon in the background; waits for its cmd FIFO. daemon_stop: TERM.
+daemon_start() {
+	LUME_NETD_LIB= busybox sh "$NETD" run > /dev/null 2>&1 &
+	DPID=$!
+	local i=0
+	while [ ! -p "$W/run/net/cmd" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+}
+daemon_stop() { kill "$DPID" 2>/dev/null; wait "$DPID" 2>/dev/null; return 0; }
+# wait_state <line>: up to 10 s for that whole line in the state
+wait_state() {
+	local i=0
+	while ! grep -qxF -- "$1" "$W/run/net/state" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+	grep -qxF -- "$1" "$W/run/net/state" 2>/dev/null
+}
 rm -rf "$W/run/net" "$W/run/net-work"
-mkdir -p "$W/run/net"
-echo "fail old" > "$W/run/net/reply.5"
-(umask 077; echo "verb saved" > "$W/run/net/req.6")
-LUME_NETD_LIB= timeout 1 busybox sh "$NETD" run > /dev/null 2>&1
-check "daemon: folder is 0770" '[ "$(stat -c %a "$W/run/net")" = 770 ]'
-check "daemon: stale answer removed" '[ ! -e "$W/run/net/reply.5" ]'
-check "daemon: pending request served" '[ "$(head -n1 "$W/run/net/reply.6")" = ok ] && grep -qx "saved $CAFE_HEX" "$W/run/net/reply.6"'
+echo "wlan0:wifi:disconnected" > "$W/fake/dev"
+daemon_start
+# the request is the example line of docs/SERVICOS.md section 8, written to the FIFO by hand
+# the way the launcher's client writes it
+printf 'saved id=6 by=999999999\n' > "$W/run/net/cmd"
+wait_state "reply 6 ok"
+check "daemon: folder 2750, the state 0640, the FIFO 0620" '[ "$(stat -c %a "$W/run/net")" = 2750 ] && [ "$(stat -c %a "$W/run/net/state")" = 640 ] && [ "$(stat -c %a "$W/run/net/cmd")" = 620 ]'
+check "daemon: the state starts with the version and the pid of the daemon" '[ "$(sed -n 1,2p "$W/run/net/state")" = "version 1
+pid $DPID" ]'
+check "daemon: request of the FIFO served, answered in the state" 'wait_state "data 6 saved $CAFE_HEX"'
+check "daemon: the first status is in the state" 'wait_state "radio off" && wait_state "device wlan0" && wait_state "state disconnected"'
 check "daemon: the guide of the card folder put there" 'cmp -s "$NETD_README" "$W/card/network/LEIA-ME.txt"'
+check "daemon: nothing but state and cmd in the folder" '[ -z "$(ls -A "$W/run/net" | grep -v "^state$\|^cmd$")" ]'
+# a connect through the FIFO, with a password that has a space at each end, in hex: the state
+# and the fake nmcli's arguments never hold it
+printf 'connect ssid=%s psk=%s id=7 by=999999999\n' "$CAFE_HEX" "$(hexof " cafe-PASS-1234 ")" > "$W/run/net/cmd"
+wait_state "reply 7 fail auth"
+check "daemon: a connect with a hex password is decoded whole (a wrong one: fail auth)" 'wait_state "reply 7 fail auth"'
+check "daemon: a request past its by second is dropped, not run" 'printf "disconnect id=8 by=1\n" > "$W/run/net/cmd"; wait_state "reply 8 fail expired"'
+# a request without an id is answered under id 0
+printf 'saved\n' > "$W/run/net/cmd"
+check "daemon: a request without an id is answered under id 0" 'wait_state "reply 0 ok"'
+check "daemon: the password is in no state of the daemon" '! grep -qiF -e "cafe-PASS" -e "$(hexof " cafe-PASS-1234 ")" "$W/run/net/state"'
+# the old answers are pushed out: only the last ones stay
+j=10
+while [ "$j" -lt 20 ]; do printf 'saved id=%s\n' "$j" > "$W/run/net/cmd"; j=$((j + 1)); done
+wait_state "reply 19 ok"
+check "daemon: the last 6 answers stay in the state" '[ "$(grep -c "^reply " "$W/run/net/state")" = 6 ] && ! grep -qx "reply 6 ok" "$W/run/net/state" && wait_state "reply 14 ok"'
+daemon_stop
+check "daemon: stopped, the FIFO has no reader" '[ -p "$W/run/net/cmd" ] && ! timeout 1 busybox sh -c "echo x > \"\$0\"" "$W/run/net/cmd"'
 echo "my notes" > "$W/card/network/LEIA-ME.txt"
-LUME_NETD_LIB= timeout 1 busybox sh "$NETD" run > /dev/null 2>&1
+daemon_start
+wait_state "version 1"
+daemon_stop
 check "daemon: a guide already there is not touched" '[ "$(cat "$W/card/network/LEIA-ME.txt")" = "my notes" ]'
 cp "$NETD_README" "$W/card/network/LEIA-ME.txt"
 mkdir -p "$W/run/net-work"
+rm -f "$W/argv.log"
+: > "$W/argv.log"
+# the service folder for the tests that follow (the fd 3 of the first one is gone with its folder)
+svc_init "$NETD_DIR" "$NETD_WORK" "$NETD_GROUP" netd 1 "$SVC_PIECES" > /dev/null 2>&1
 
-hexof() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 saved_card() { [ -f "$W/card/network/$1.wifi" ] && [ -f "$W/nm/lume-wifi-$1.nmconnection" ]; }
 
 ### import of the card files (launcher-adjustments 6.4)
@@ -350,7 +382,7 @@ printf 'nome =\nsenha = 12345678\n' > "$C/empty.txt"
 # not network files: no name line
 printf 'hello: world\npassword = notanetwork\n' > "$C/notes.txt"
 echo "ssid x" > "$C/other.wifi.bak"
-request "verb import"
+request import
 check "import: ok" '[ "$(first)" = ok ]'
 check "import: every good network added" 'has "added $CARD_HEX" && has "added $TWO_HEX" && has "added $OPEN1_HEX" && has "added $EARLY_HEX" && has "added $UPPER_HEX"'
 check "import: added once each" '[ "$(echo "$ANSWER" | grep -c "^added ")" = 5 ]'
@@ -364,15 +396,15 @@ check "import: bad files stay, nothing of them saved" '[ -f "$C/vizinho.txt" ] &
 check "import: files without a name line untouched, not reported" 'cmp -s "$NETD_README" "$C/LEIA-ME.txt" && [ -f "$C/notes.txt" ] && [ -f "$C/other.wifi.bak" ] && [ "$(echo "$ANSWER" | grep -c "^bad ")" = 3 ]'
 check "import: the network in range connected over the other one" 'has "connected $CARD_HEX" && [ "$(cat "$W/fake/active")" = "$CARD_HEX" ]'
 check "import: logged without names" 'events | grep -q " wifi OK import: networks=5$" && events | grep -q " wifi FAIL import: a card file refused (password)$" && events | grep -q " wifi OK import: connected$"'
-request "verb import"
+request import
 check "import: nothing new, bad files reported again" '[ "$(first)" = ok ] && ! has "added $CARD_HEX" && has "bad password $(hexof vizinho.txt)"'
 # a network in range with the wrong password in the file: saved, the failure reported
 echo 'psk=the-right-one' > "$W/fake/$(hexof WrongPass).psk"; : > "$W/fake/$(hexof WrongPass).range"
 printf 'name = WrongPass\npassword = not-the-right-one\n' > "$C/wrong.txt"
-request "verb import"
+request import
 check "import: wrong password saved and reported" 'has "added $(hexof WrongPass)" && has "failed $(hexof WrongPass) auth" && saved_card "$(hexof WrongPass)" && [ ! -e "$C/wrong.txt" ]'
 rm -f "$C/vizinho.txt" "$C/long.txt" "$C/empty.txt" "$C/notes.txt" "$C/other.wifi.bak"
-request "verb import"
+request import
 check "import: an empty folder is ok" '[ "$ANSWER" = ok ]'
 check "import: the guide alone gives nothing" 'import_parse check "$NETD_README" && [ "$NAMES" = 0 ]'
 
@@ -387,11 +419,11 @@ wps_reset() { rm -f "$W/fake/wps.started" "$W/fake/wps.cancelled" "$W/fake/wps.s
 wps_wait() {
 	local i=0
 	while [ "$i" -lt 100 ]; do
-		request "verb wps-status"
+		request wps-status
 		case "$ANSWER" in *"wps running"*) sleep 0.1; i=$((i + 1)) ;; *) return 0 ;; esac
 	done
 }
-request "verb wps-status"
+request wps-status
 check "wps: idle before any" '[ "$ANSWER" = "ok
 wps idle" ]'
 
@@ -399,7 +431,7 @@ wps_reset
 printf '%s\n' \
 	"$SIG: fi.w1.wpa_supplicant1.Interface.WPS.Event ('m2d', @a{sv} {})" \
 	"$SIG: fi.w1.wpa_supplicant1.Interface.WPS.Event ('fail', {'config_error': <int32 12>})" > "$W/fake/wps.signals"
-request "verb wps"
+request wps
 check "wps refused: started at once" '[ "$ANSWER" = ok ]'
 wps_wait
 check "wps refused: outcome" 'has "wps fail refused" && [ -e "$W/fake/wps.cancelled" ]'
@@ -410,10 +442,10 @@ printf '%s\n' \
 	"$SIG: fi.w1.wpa_supplicant1.Interface.WPS.Credentials ({'BSSID': <[byte 0x00, 0x11, 0x22, 0x33, 0x44, 0x55]>, 'SSID': <[byte $(bytes wpsnet)]>, 'AuthType': <['wpa-psk', 'wpa2-psk']>, 'EncrType': <['aes']>, 'Key': <[byte $(bytes "$WPS_PSK")]>, 'KeyIndex': <uint32 0>},)" \
 	"$SIG: fi.w1.wpa_supplicant1.Interface.WPS.Event ('success', @a{sv} {})" > "$W/fake/wps.signals"
 rm -f "$W/fake/active"
-request "verb wps"
-request "verb wps"
+request wps
+request wps
 check "wps: a second start while one runs is ok" '[ "$ANSWER" = ok ]'
-request "verb wps-status"
+request wps-status
 check "wps: running with the seconds left" 'echo "$ANSWER" | grep -qE "^wps (running (1[01][0-9]|120)|ok .*)$"'
 wps_wait
 check "wps ok: network saved and connected" 'has "wps ok $WPS_HEX 1" && [ "$(cat "$W/fake/active")" = "$WPS_HEX" ]'
@@ -424,15 +456,15 @@ check "wps ok: logged without the network" 'events | grep -q " wifi OK wps: netw
 
 wps_reset
 NETD_WPS_TIME=2
-request "verb wps"
+request wps
 wps_wait
 check "wps timeout: outcome and cancel" 'has "wps fail timeout" && [ -e "$W/fake/wps.cancelled" ]'
 check "wps timeout: logged" 'events | grep -q " wifi FAIL wps: timeout$"'
 
 wps_reset
 NETD_WPS_TIME=60
-request "verb wps"
-request "verb wps-cancel"
+request wps
+request wps-cancel
 check "wps cancel: ok" '[ "$ANSWER" = ok ]'
 wps_wait
 check "wps cancel: outcome" 'has "wps fail cancelled" && [ -e "$W/fake/wps.cancelled" ]'
@@ -442,17 +474,17 @@ wps_reset
 # an open network by WPS; then WEP, refused as an error
 printf '%s\n' "$SIG: fi.w1.wpa_supplicant1.Interface.WPS.Credentials ({'SSID': <[byte $(bytes wpsopen)]>, 'AuthType': <['open']>, 'Key': <@ay []>},)" > "$W/fake/wps.signals"
 : > "$W/fake/$(hexof wpsopen).range"
-request "verb wps"
+request wps
 wps_wait
 check "wps open network: saved without a password" 'has "wps ok $(hexof wpsopen) 1" && [ "$(cat "$C/$(hexof wpsopen).wifi")" = "ssid $(hexof wpsopen)" ]'
 wps_reset
 printf '%s\n' "$SIG: fi.w1.wpa_supplicant1.Interface.WPS.Credentials ({'SSID': <[byte 0x77]>, 'AuthType': <['shared']>, 'Key': <[byte 0x61, 0x62, 0x63, 0x64, 0x65]>},)" > "$W/fake/wps.signals"
-request "verb wps"
+request wps
 wps_wait
 check "wps WEP: refused as an error, nothing saved" 'has "wps fail error" && [ ! -e "$C/77.wifi" ]'
 
 rm -f "$W/fake/dev"
-request "verb wps"
+request wps
 check "wps: no dongle" '[ "$ANSWER" = "fail nodevice" ]'
 echo "wlan0:wifi:disconnected" > "$W/fake/dev"
 check "wps: the key never on gdbus' arguments" '! grep -F "$(bytes "$WPS_PSK")" "$W/argv.log"'
@@ -460,21 +492,34 @@ check "wps: the key never on gdbus' arguments" '! grep -F "$(bytes "$WPS_PSK")" 
 ### forget all
 echo on > "$C/radio"
 N_WIFI=$(ls "$C" | grep -c "\.wifi$")
-request "verb forget-all"
+request forget-all
 check "forget-all: ok with the count" '[ "$(first)" = ok ] && [ "$N_WIFI" -gt 5 ] && has "forgot $N_WIFI"'
 check "forget-all: no network left on the card nor as a profile" '[ -z "$(ls "$C" | grep "\.wifi$")" ] && [ -z "$(ls "$W/nm")" ]'
 check "forget-all: the radio state and the guide stay" '[ "$(cat "$C/radio")" = on ] && [ -f "$C/LEIA-ME.txt" ]'
 check "forget-all: every Wi-Fi profile of NetworkManager deleted, not the cable" 'grep -qx "connection delete uuid 0b1d0c3e-1111-4222-8333-444455556666" "$W/argv.log" && grep -qx "connection delete uuid 5a5a5a5a-1111-4222-8333-444455556666" "$W/argv.log" && ! grep -q "delete uuid 9f8e7d6c" "$W/argv.log"'
-request "verb saved"
+request saved
 check "forget-all: saved is empty" '[ "$ANSWER" = ok ]'
 
-### the password never in a process argument, a log or an answer (over the whole run)
+### the contract, the helper's side: the very lines of docs/SERVICOS.md section 8, the ones the
+### Rust client (lume-core wifi.rs) renders and its tests parse
+echo 'psk=right-one' > "$W/fake/43617361.psk"; : > "$W/fake/43617361.range"
+echo "wlan0:wifi:disconnected" > "$W/fake/dev"
+req_serve "connect ssid=43617361 psk=70617373776f7264 id=9 by=999999999"
+check "contract: the connect line of the client, the answer the client reads" 'wait_state "reply 9 fail auth"'
+req_serve "status id=10"
+req_serve "saved id=11"
+check "contract: the state is whole lines of key value, version first, no blank, no space at the end" '[ "$(sed -n 1p "$W/run/net/state")" = "version 1" ] && ! grep -q "^$" "$W/run/net/state" && ! grep -q " $" "$W/run/net/state" && grep -qx "radio on" "$W/run/net/state" && grep -qx "device wlan0" "$W/run/net/state" && grep -qx "state disconnected" "$W/run/net/state" && grep -qx "reply 9 fail auth" "$W/run/net/state" && grep -qx "reply 10 ok" "$W/run/net/state" && grep -qx "data 10 radio on" "$W/run/net/state" && ! grep -qi "psk" "$W/run/net/state"'
+
+### the password never in a process argument, a log, an answer or the state (over the whole
+### run, its hex of the wire included: every state of the run is kept in states.all)
 cat "$W/argv.log" >> "$W/argv.all"
+cat "$W/run/net/state" >> "$W/states.all"
 for p in "$CAFE_PSK" "$WRONG_PSK" "far-away-123" "s3cret" "right-one-000" "$CARD_PSK" "$TWO_PSK" \
-	"$EARLY_PSK" "upper-pass-9" "not-the-right-one" "$WPS_PSK" "$(hexof "$WPS_PSK")"; do
+	"$EARLY_PSK" "upper-pass-9" "not-the-right-one" "$WPS_PSK" "$(hexof "$WPS_PSK")" \
+	"$(hexof "$CAFE_PSK")" "$(hexof "$HOME_PSK")" "$(hexof "$WRONG_PSK")"; do
 	check "secret: not in nmcli's or gdbus' arguments ($p)" '! grep -qF -- "$p" "$W/argv.all"'
 	check "secret: not in the events ($p)" '! events | grep -qF -- "$p"'
-	check "secret: not in an answer ($p)" '! cat "$W/run/net"/reply.* "$W/answers.all" 2>/dev/null | grep -qF -- "$p"'
+	check "secret: not in an answer or a state ($p)" '! cat "$W/answers.all" "$W/states.all" "$W/run/net/state" 2>/dev/null | grep -qF -- "$p"'
 done
 check "secret: the argument log is not empty (the fake really ran)" 'grep -q "connection up id" "$W/argv.all"'
 

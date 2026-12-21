@@ -136,32 +136,42 @@ dev $PAD2 "Pad sem icone" - 0x002508 KEYPAD2DDDDDDDDDDDDDDDDDDDDDDDDD
 dev $KBD "Teclado" input-keyboard 0x002540 KEYKBDEEEEEEEEEEEEEEEEEEEEEEEEEE
 KEYS="KEYHS1AAAA KEYHS2BBBB KEYPAD1CCC KEYPAD2DDD KEYKBDEEEE"
 
-ME=$(id -un)
 export FAKE="$W/fake" LUME_RUN="$W/run" LOGS_RAM="$W/logs" BTD_LIBDIR="$PWD/aports/lume-core/files/usr/libexec/lume" \
 	BTCTL="$W/bin/bluetoothctl" RC_SERVICE="$W/bin/rc-service" BTD_DIR="$W/run/bt" \
-	BTD_WORK="$W/run/bt-work" BTD_USER="$ME" BTD_GROUP="$(id -gn)" BT_LIB="$W/lib" \
+	BTD_WORK="$W/run/bt-work" BTD_GROUP="$(id -gn)" BT_LIB="$W/lib" \
 	BT_SYS="$W/sys" BTD_CARD="$W/card/bluetooth" BTD_SCAN_SECS=10 BTD_TICK=0.1 BTD_TRIES=1 \
 	BTD_SELF="$BTD"
-mkdir -p "$W/run/bt-work"
 # the functions only, in this shell (not exported: the jobs run the whole program)
 LUME_BTD_LIB=1
 . "$BTD"
+# the service folder as the daemon makes it: the state of version 1 and the cmd FIFO (fd 3)
+svc_init "$BTD_DIR" "$BTD_WORK" "$BTD_GROUP" btd 1 "$SVC_PIECES" > /dev/null 2>&1
 
 events() { cat "$W/logs/events.pending" 2>/dev/null; }
 N=0
+# request <verb> [key=value...]: one request line, as the launcher sends it (with its id), served
+# in this shell; the answer in ANSWER, as the old reply file read: "ok" or "fail <reason>", then
+# the data lines
 request() {
 	N=$((N + 1))
-	local tmp="$W/run/bt/.req.$N.tmp"
-	(umask 077; printf '%s\n' "$@" > "$tmp")
-	mv "$tmp" "$W/run/bt/req.$N"
-	req_handle y "$W/run/bt" "req.$N"
-	ANSWER=$(cat "$W/run/bt/reply.$N" 2>/dev/null)
-	rm -f "$W/run/bt/reply.$N"
+	req_serve "$* id=$N"
+	ANSWER=$(answer_of "$N")
+}
+# answer_of <id>: the lines "reply <id> ..." and "data <id> ..." of the state
+answer_of() {
+	local line
+	while IFS= read -r line; do
+		case "$line" in
+		"reply $1 "*) printf '%s\n' "${line#"reply $1 "}" ;;
+		"data $1 "*) printf '%s\n' "${line#"data $1 "}" ;;
+		esac
+	done < "$W/run/bt/state"
 }
 first() { echo "$ANSWER" | head -n1; }
 has() { echo "$ANSWER" | grep -qxF "$1"; }
-job_has() { grep -qxF "$1" "$W/run/bt/job" 2>/dev/null; }
-job_state() { sed -n 's/^state //p' "$W/run/bt/job" 2>/dev/null; }
+# the job lines of the state (what the old job file held, with "job." in front)
+job_has() { grep -qxF "job.$1" "$W/run/bt/state" 2>/dev/null; }
+job_state() { sed -n 's/^job\.state //p' "$W/run/bt/state" 2>/dev/null; }
 # wait_job <state...>: up to 10 s for the job file to reach one of the states
 wait_job() {
 	local i=0 s
@@ -201,19 +211,19 @@ INFO=$(bt 5 info $KBD); check "kind: a keyboard is other" '[ "$(info_kind)" = ot
 reset_range
 
 ### status, power on/off kept on the card
-request "verb status"
+request status
 check "status: power, adapter" '[ "$(first)" = ok ] && has "power on" && has "adapter $AD"'
-request "verb off"
+request off
 check "off: adapter off, card says off, headset output stopped" '[ "$ANSWER" = ok ] && [ "$(cat "$W/fake/power")" = no ] && grep -qx "power off" "$W/card/bluetooth/state" && grep -qx "rc lume-btaudio stop" "$W/argv.log"'
-request "verb pair-first" "kind headset"
+request pair-first "kind=headset"
 check "pair-first while off: fail off" '[ "$ANSWER" = "fail off" ]'
-request "verb on"
+request on
 check "on: adapter on, card says on" '[ "$ANSWER" = ok ] && [ "$(cat "$W/fake/power")" = yes ] && grep -qx "power on" "$W/card/bluetooth/state"'
 check "power: logged" 'events | grep -q " 310 bluetooth OK power off$" && events | grep -q " 310 bluetooth OK power on$"'
 rm -f "$W/fake/adapter"
-request "verb status"
+request status
 check "status: no dongle" '[ "$(first)" = ok ] && has "adapter -"'
-request "verb on"
+request on
 check "on without a dongle: fail noadapter" '[ "$ANSWER" = "fail noadapter" ]'
 echo "$AD" > "$W/fake/adapter"
 sleep 0.3   # the reconnection that "on" started (nothing to reconnect)
@@ -223,7 +233,7 @@ reset_range
 in_pairing $PAD1 0
 in_pairing $HS1 3
 : > "$W/argv.log"
-request "verb pair-first" "kind headset"
+request pair-first "kind=headset"
 check "pair-first: started as a job" '[ "$(first)" = ok ] && has "job $N"'
 wait_job done "fail pair" "fail connect" nothing
 check "pair-first headset: done" '[ "$(job_state)" = done ] && job_has "id $N" && job_has "what pair-first headset"'
@@ -241,7 +251,7 @@ check "pair-first: no job process left" '[ ! -f "$W/run/bt-work/job.pid" ]'
 reset_range
 in_pairing $HS2 0
 in_pairing $PAD2 2
-request "verb pair-first" "kind controller"
+request pair-first "kind=controller"
 wait_job done "fail pair" "fail connect" nothing
 check "pair-first controller: the controller paired and connected" '[ "$(job_state)" = done ] && paired $PAD2 && connected $PAD2'
 check "pair-first controller: the headset ignored" '! paired $HS2'
@@ -251,8 +261,8 @@ check "pair-first controller: saved, the last headset unchanged" '[ -f "$(card_o
 reset_range
 in_pairing $HS2 0
 in_pairing $KBD 0
-request "verb pair-first" "kind controller"
-check "timeout: searching first, with the time left" 'wait_job searching && grep -q "^left [0-9]" "$W/run/bt/job"'
+request pair-first "kind=controller"
+check "timeout: searching first, with the time left" 'wait_job searching && grep -q "^job.left [0-9]" "$W/run/bt/state"'
 wait_job done nothing "fail pair"
 check "timeout: nothing found, nothing paired" '[ "$(job_state)" = nothing ] && ! paired $HS2 && ! paired $KBD'
 check "timeout: logged" 'events | grep -q " bluetooth FAIL pair-first controller: nothing found$"'
@@ -261,51 +271,51 @@ check "timeout: logged" 'events | grep -q " bluetooth FAIL pair-first controller
 reset_range
 in_pairing $HS2 0
 rm -f "$W/fake/dev/$HS2/pairable"
-request "verb pair-first" "kind headset"
+request pair-first "kind=headset"
 wait_job done nothing "fail pair" "fail connect"
 check "refused pairing: fail pair, not paired, not on the card" '[ "$(job_state)" = "fail pair" ] && ! paired $HS2 && [ ! -e "$(card_of $HS2)" ]'
 
 ### cancel while searching
 reset_range
 in_pairing $HS2 0
-request "verb pair-first" "kind controller"
+request pair-first "kind=controller"
 wait_job searching
-request "verb cancel"
+request cancel
 check "cancel while searching: ok, job cancelled" '[ "$ANSWER" = ok ] && [ "$(job_state)" = cancelled ]'
 check "cancel while searching: discovery stopped, no job left" '[ ! -f "$W/run/bt-work/job.pid" ] && ! ps -o pid,args | grep -v grep | grep -q "scan on"'
-request "verb cancel"
+request cancel
 check "cancel without a job: idle" '[ "$(first)" = ok ] && has idle'
 
 ### cancel of one job: a newer job that replaced it is left running (launcher-adjustments 16.2)
 reset_range
 in_pairing $HS2 0
-request "verb pair-first" "kind controller"
+request pair-first "kind=controller"
 OLD=$N
 wait_job searching
-request "verb pair-first" "kind controller"
+request pair-first "kind=controller"
 NEW=$N
 wait_job searching
-request "verb cancel" "job $OLD"
+request cancel "job=$OLD"
 check "cancel job <old>: ok other, the newer job still searching" '[ "$(first)" = ok ] && has other && job_has "id $NEW" && [ "$(job_state)" = searching ] && [ -f "$W/run/bt-work/job.pid" ]'
-request "verb cancel" "job $NEW"
+request cancel "job=$NEW"
 check "cancel job <current>: cancelled" '[ "$ANSWER" = ok ] && job_has "id $NEW" && [ "$(job_state)" = cancelled ] && [ ! -f "$W/run/bt-work/job.pid" ]'
-request "verb cancel" "job $NEW"
+request cancel "job=$NEW"
 check "cancel job <current> already ended: idle" '[ "$(first)" = ok ] && has idle'
-request "verb cancel" "job 12x"
+request cancel "job=12x"
 check "cancel job: a bad id refused" '[ "$ANSWER" = "fail bad job" ]'
-request "verb scan" "job 1"
+request scan "job=1"
 check "job field on another verb: refused" '[ "$ANSWER" = "fail unexpected field" ]'
-request "verb cancel" "job 1" "job 2"
+request cancel "job=1" "job=2"
 check "job field twice: refused" '[ "$ANSWER" = "fail field twice" ]'
 
 ### cancel while pairing undoes the pairing
 reset_range
 in_pairing $HS2 0
 echo 2 > "$W/fake/dev/$HS2/pairdelay"
-request "verb pair-first" "kind headset"
+request pair-first "kind=headset"
 wait_job pairing
 sleep 0.2
-request "verb cancel"
+request cancel
 check "cancel while pairing: cancelled" '[ "$ANSWER" = ok ] && [ "$(job_state)" = cancelled ]'
 sleep 2.2   # what the pairing would have taken: nothing comes back after the cancel
 check "cancel while pairing: the pairing undone" '! paired $HS2 && grep -q "remove $HS2" "$W/argv.log" && [ ! -e "$W/lib/$AD/$HS2" ] && [ ! -e "$(card_of $HS2)" ]'
@@ -316,15 +326,15 @@ reset_range
 in_pairing $KBD 0
 in_pairing $PAD1 0
 in_pairing $HS2 1
-request "verb scan"
+request scan
 wait_job done
-F1=$(grep "^found " "$W/run/bt/job" | cut -d" " -f2-3 | tr "\n" " ")
+F1=$(grep "^job.found " "$W/run/bt/state" | cut -d" " -f2-3 | tr "\n" " ")
 check "scan: found, headsets first" '[ "$F1" = "$HS2 headset $PAD1 controller $KBD other " ]'
-check "scan: the paired ones are not found again" '! grep -q "found $HS1" "$W/run/bt/job"'
+check "scan: the paired ones are not found again" '! grep -q "job.found $HS1" "$W/run/bt/state"'
 # a new job replaces the running one
-request "verb scan"
+request scan
 wait_job searching
-request "verb pair-first" "kind controller"
+request pair-first "kind=controller"
 wait_job done "fail pair" nothing
 check "a new job replaces the search: the controller paired" '[ "$(job_state)" = done ] && paired $PAD1'
 
@@ -332,24 +342,24 @@ check "a new job replaces the search: the controller paired" '[ "$(job_state)" =
 reset_range
 in_pairing $HS2 0
 : > "$W/fake/dev/$HS2/seen"
-request "verb pair" "mac $HS2"
+request pair "mac=$HS2"
 wait_job done "fail pair" "fail connect"
 check "pair: the chosen headset paired and connected, one headset at a time" '[ "$(job_state)" = done ] && connected $HS2 && ! connected $HS1 && grep -qx "headset $HS2" "$W/card/bluetooth/state"'
 
 ### paired list
-request "verb paired"
+request paired
 check "paired: one line per device" '[ "$(first)" = ok ] && [ "$(echo "$ANSWER" | grep -c "^dev ")" = 4 ] && has "dev $HS1 headset 0 $(hexname "Fone Azul")" && has "dev $HS2 headset 1 $(hexname Caixa)" && has "dev $PAD2 controller 1 $(hexname "Pad sem icone")"'
 
 ### connect and disconnect
-request "verb connect" "mac $HS1"
+request connect "mac=$HS1"
 check "connect: ok, the other headset disconnected" '[ "$ANSWER" = ok ] && connected $HS1 && ! connected $HS2 && grep -qx "headset $HS1" "$W/card/bluetooth/state"'
-request "verb disconnect" "mac $HS1"
+request disconnect "mac=$HS1"
 check "disconnect: ok" '[ "$ANSWER" = ok ] && ! connected $HS1'
-request "verb connect" "mac $KBD"
+request connect "mac=$KBD"
 check "connect: not paired" '[ "$ANSWER" = "fail not paired" ]'
 
 ### forget: BlueZ and the card
-request "verb forget" "mac $HS2"
+request forget "mac=$HS2"
 check "forget: removed from BlueZ and from the card" '[ "$ANSWER" = ok ] && ! paired $HS2 && [ ! -e "$(card_of $HS2)" ] && [ -e "$(card_of $HS1)" ]'
 
 ### reboot: /var/lib/bluetooth empty, the card restores it, the reconnection brings them back
@@ -376,33 +386,73 @@ reset_range
 : > "$W/argv.log"
 reconnect_run
 check "reconnect: last headset and the controllers" 'connected $HS1 && connected $PAD2 && ! connected $PAD1'
-check "reconnect: the file" 'grep -qx "device $HS1 headset connected" "$W/run/bt/reconnect" && grep -qx "device $PAD2 controller connected" "$W/run/bt/reconnect" && grep -qx "device $PAD1 controller failed" "$W/run/bt/reconnect" && grep -qx "state done" "$W/run/bt/reconnect"'
+check "reconnect: the state" 'grep -qx "reconnect.device $HS1 headset connected" "$W/run/bt/state" && grep -qx "reconnect.device $PAD2 controller connected" "$W/run/bt/state" && grep -qx "reconnect.device $PAD1 controller failed" "$W/run/bt/state" && grep -qx "reconnect.state done" "$W/run/bt/state"'
 check "reconnect: the headset first" '[ "$(grep "^connect " "$W/argv.log" | head -n1 | cut -d" " -f2)" = "$HS1" ]'
 check "reconnect: logged" 'events | grep -q " bluetooth OK reconnect: 2/3 connected$"'
 
-### the daemon: power off on the card is applied, folder 0770, a pending request served
+### the daemon: the service folder (state, cmd), power off on the card applied, requests of the
+### FIFO served one at a time, the answers in the state
+# daemon_start: the daemon in the background; waits for its cmd FIFO. daemon_stop: TERM.
+daemon_start() {
+	busybox sh "$BTD" run > /dev/null 2>&1 &
+	DPID=$!
+	local i=0
+	while [ ! -p "$W/run/bt/cmd" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+}
+daemon_stop() { kill "$DPID" 2>/dev/null; wait "$DPID" 2>/dev/null; return 0; }
+# wait_state <line>: up to 10 s for that whole line in the state
+wait_state() {
+	local i=0
+	while ! grep -qxF -- "$1" "$W/run/bt/state" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+	grep -qxF -- "$1" "$W/run/bt/state" 2>/dev/null
+}
 rm -f "$W/fake/dev/$PAD1/away" "$W"/fake/dev/*/connected
 printf 'power off\nheadset %s\n' "$HS1" > "$W/card/bluetooth/state"
 rm -rf "$W/run/bt" "$W/run/bt-work"
-mkdir -p "$W/run/bt"
-echo "fail old" > "$W/run/bt/reply.5"
-(umask 077; echo "verb status" > "$W/run/bt/req.6")
-timeout 1 busybox sh "$BTD" run > /dev/null 2>&1
-check "daemon: folder 0770, stale answer removed" '[ "$(stat -c %a "$W/run/bt")" = 770 ] && [ ! -e "$W/run/bt/reply.5" ]'
+daemon_start
+# the request is the example line of docs/SERVICOS.md section 7: written to the FIFO by hand,
+# the way the launcher's client writes it; the daemon may still be starting: it waits there
+printf 'status id=6 by=999999999\n' > "$W/run/bt/cmd"
+wait_state "reply 6 ok"
+check "daemon: folder 2750, the state 0640, the FIFO 0620" '[ "$(stat -c %a "$W/run/bt")" = 2750 ] && [ "$(stat -c %a "$W/run/bt/state")" = 640 ] && [ "$(stat -c %a "$W/run/bt/cmd")" = 620 ]'
+check "daemon: the state starts with the version and the pid of the daemon" '[ "$(sed -n 1,2p "$W/run/bt/state")" = "version 1
+pid $DPID" ]'
 check "daemon: power off from the card, nothing reconnected" '[ "$(cat "$W/fake/power")" = no ] && ! connected $HS1'
-check "daemon: pending request served" 'grep -qx "power off" "$W/run/bt/reply.6"'
+check "daemon: the request of the FIFO served, answered in the state" 'wait_state "data 6 power off" && wait_state "data 6 headset $HS1" && wait_state "power off" && wait_state "headset $HS1"'
+check "daemon: no process of the daemon holds a request file or a temporary" '[ -z "$(ls -A "$W/run/bt" | grep -v "^state$\|^cmd$")" ]'
+# a request that is late (its "by" second passed) is dropped, never run
+: > "$W/argv.log"
+printf 'forget mac=%s id=7 by=1\n' "$HS1" > "$W/run/bt/cmd"
+wait_state "reply 7 fail expired"
+check "daemon: a request past its by second is dropped, not run" 'wait_state "reply 7 fail expired" && ! grep -q "remove" "$W/argv.log"'
+# a request without an id is answered under id 0
+printf 'status\n' > "$W/run/bt/cmd"
+wait_state "reply 0 ok"
+check "daemon: a request without an id is answered under id 0" 'wait_state "reply 0 ok" && wait_state "data 0 power off"'
+# the old answers are pushed out: only the last ones stay
+j=10
+while [ "$j" -lt 20 ]; do printf 'status id=%s\n' "$j" > "$W/run/bt/cmd"; j=$((j + 1)); done
+wait_state "reply 19 ok"
+check "daemon: the last 6 answers stay in the state" '[ "$(grep -c "^reply " "$W/run/bt/state")" = 6 ] && ! grep -qx "reply 6 ok" "$W/run/bt/state" && wait_state "reply 14 ok"'
+daemon_stop
 echo yes > "$W/fake/power"
 printf 'power on\nheadset %s\n' "$HS1" > "$W/card/bluetooth/state"
 rm -rf "$W/run/bt" "$W/run/bt-work"
-timeout 2 busybox sh "$BTD" run > /dev/null 2>&1
-i=0
-while ! grep -qx "state done" "$W/run/bt/reconnect" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+daemon_start
+wait_state "reconnect.state done"
 check "daemon: power on from the card reconnects" 'connected $HS1 && connected $PAD1'
+check "daemon: the first state has the power, the adapter and the headset" 'wait_state "power on" && wait_state "adapter $AD" && wait_state "headset $HS1"'
+daemon_stop
+# the FIFO is the daemon's alone: with it gone nothing (the reconnection it started, its
+# bluetoothctl calls) keeps it open, so a request finds "no service" at once instead of waiting
+check "daemon: stopped, the FIFO has no reader" '[ -p "$W/run/bt/cmd" ] && ! timeout 1 busybox sh -c "echo x > \"\$0\"" "$W/run/bt/cmd"'
 rm -rf "$W/sys/hci0"
 rm -rf "$W/run/bt" "$W/run/bt-work"
 : > "$W/argv.log"
-timeout 1 busybox sh "$BTD" run > /dev/null 2>&1
-check "daemon: no adapter, no wait for bluetoothd" '! grep -q show "$W/argv.log" && events | grep -q " bluetooth OK no adapter$"'
+daemon_start
+wait_state "adapter -"
+daemon_stop
+check "daemon: no adapter, no wait for bluetoothd" '! grep -q show "$W/argv.log" && events | grep -q " bluetooth OK no adapter$" && grep -qx "power off" "$W/run/bt/state"'
 check "only scan on runs with bluetoothctl's own --timeout (it waits it all)" '! grep -e "--timeout" "$W/argv.all" | grep -vq " scan on$"'
 
 ### a dongle plugged or removed with the console on (launcher-adjustments 7.5)
@@ -417,12 +467,11 @@ printf '#!/bin/sh\nexec busybox sh "%s" "$@"\n' "$BTD" > "$W/bin/btd-self"
 chmod +x "$W/bin/btd-self"
 export BTD_SELF="$W/bin/btd-self"
 hotplug add
-i=0
-while ! grep -qx "state done" "$W/run/bt/reconnect" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+wait_state "reconnect.state done"
 check "hotplug add: the last headset and the controllers reconnected" 'connected $HS1 && connected $PAD1'
 check "hotplug add: bluetoothd checked, logged" 'grep -qx "rc bluetooth status" "$W/argv.log" && events | grep -q " bluetooth OK adapter plugged$"'
 reset_range
-request "verb pair-first" "kind headset"
+request pair-first "kind=headset"
 wait_job searching
 : > "$W/argv.log"
 hotplug_run remove
@@ -440,7 +489,7 @@ mkdir -p "$W/sys/hci0" "$W/run/bt-work"
 ### forget all: BlueZ and the card, every adapter of the card
 mkdir -p "$W/card/bluetooth/AA_AA_AA_AA_AA_AA/55_55_55_55_55_01"
 printf '[LinkKey]\nKey=OTHERDONGLE\n' > "$W/card/bluetooth/AA_AA_AA_AA_AA_AA/55_55_55_55_55_01/info"
-request "verb forget-all"
+request forget-all
 check "forget-all: nothing paired in BlueZ" '[ "$ANSWER" = ok ] && ! paired $HS1 && ! paired $PAD1 && ! paired $PAD2'
 check "forget-all: no pairing on the card, the last headset gone" '[ -z "$(ls "$W/card/bluetooth" | grep -v "^state$")" ] && ! grep -q headset "$W/card/bluetooth/state"'
 check "forget-all: logged" 'events | grep -q " bluetooth OK forgot all devices"'
@@ -448,7 +497,7 @@ check "forget-all: logged" 'events | grep -q " bluetooth OK forgot all devices"'
 ### save: a pairing made outside the helper reaches the card
 mkdir -p "$W/lib/$AD/$KBD"
 printf '[General]\nName=Teclado\n[LinkKey]\nKey=KEYKBDEEEEEEEE\n' > "$W/lib/$AD/$KBD/info"
-request "verb save"
+request save
 check "save: on the card" '[ "$(first)" = ok ] && has "saved 1" && [ -f "$(card_of $KBD)" ]'
 
 ### refused requests: answered, logged, nothing run
@@ -461,32 +510,41 @@ refused() {  # <label> <reason> <lines...>
 	check "refused ($label): bluetoothctl not run" '[ ! -s "$W/argv.log" ]'
 	check "refused ($label): logged" 'events | grep -qF " bluetooth FAIL request refused: $reason"'
 }
-refused "unknown verb" "unknown verb" "verb reboot"
-refused "unknown field" "unknown field" "verb status" "cmd rm"
-refused "field twice" "field twice" "verb forget" "mac $HS1" "mac $HS2"
-refused "bare line" "bad line" "verb"
-refused "mac not an address" "bad mac" "verb forget" "mac ../../etc"
-refused "mac lowercase" "bad mac" "verb connect" "mac aa:bb:cc:dd:ee:ff"
-refused "no mac" "bad mac" "verb pair"
-refused "bad kind" "bad kind" "verb pair-first" "kind keyboard"
-refused "mac on status" "unexpected field" "verb status" "mac $HS1"
-refused "kind on pair" "unexpected field" "verb pair" "mac $HS1" "kind headset"
-refused "too large" "too large" "verb status" "$(printf "%0300d" 0)"
-ln -s "$W/target" "$W/run/bt/req.900"
-req_handle y "$W/run/bt" req.900
-check "symlink: refused, the target untouched" '[ "$(cat "$W/run/bt/reply.900")" = "fail not a regular file" ] && [ "$(cat "$W/target")" = secret ]'
-: > "$W/run/bt/reboot"; req_handle w "$W/run/bt" reboot
-check "unknown name: deleted and logged" '[ ! -e "$W/run/bt/reboot" ] && events | grep -q " bluetooth FAIL refused request: reboot$"'
-echo "state done" > "$W/run/bt/job"
-req_handle w "$W/run/bt" job
-check "the progress files are not requests" '[ "$(cat "$W/run/bt/job")" = "state done" ]'
+refused "unknown verb" "unknown verb" reboot
+refused "unknown field" "unknown field" status "cmd=rm"
+refused "field twice" "field twice" forget "mac=$HS1" "mac=$HS2"
+refused "bare word" "bad line" status bare
+refused "uppercase verb" "bad line" Status
+refused "bad id" "bad id" status "id=7x"
+refused "mac not an address" "bad mac" forget "mac=../../etc"
+refused "mac lowercase" "bad mac" connect "mac=aa:bb:cc:dd:ee:ff"
+refused "no mac" "bad mac" pair
+refused "bad kind" "bad kind" pair-first "kind=keyboard"
+refused "mac on status" "unexpected field" status "mac=$HS1"
+refused "kind on pair" "unexpected field" pair "mac=$HS1" "kind=headset"
+refused "too large" "too large" status "pad=$(printf "%0300d" 0)"
+# a blank line, and a line the helper never answers: nothing runs
+: > "$W/argv.log"
+req_serve ""
+check "blank line: nothing runs" '[ ! -s "$W/argv.log" ]'
+
+### the contract, the helper's side: the very lines docs/SERVICOS.md section 7 and the Rust
+### client (lume-core bluetooth.rs, the tests that parse the same text) share
+: > "$W/argv.log"
+in_pairing $HS2 0
+req_serve "pair-first kind=headset id=901 by=999999999"
+wait_job done "fail pair" "fail connect" nothing
+check "contract: the request line of the client, the state the client reads" 'wait_state "reply 901 ok" && wait_state "data 901 job 901" && wait_state "job.id 901" && wait_state "job.what pair-first headset" && wait_state "job.state done" && wait_state "job.device $HS2 headset $(hexname Caixa)"'
+check "contract: the state is whole lines of key value, version first, no blank, no space at the end" '[ "$(sed -n 1p "$W/run/bt/state")" = "version 1" ] && ! grep -q "^$" "$W/run/bt/state" && ! grep -q " $" "$W/run/bt/state" && ! grep -q "^[A-Z]" "$W/run/bt/state"'
+req_serve "cancel job=901 id=902"
+check "contract: cancel of a job that has ended is idle, kept as data" 'wait_state "reply 902 ok" && wait_state "data 902 idle"'
 
 ### no link key in a process argument, a log or an answer (over the whole run: the fake
 ### logs every call in argv.all too)
 for k in $KEYS OTHERDONGLE; do
 	check "secret: not in bluetoothctl's arguments ($k)" '! grep -qF -- "$k" "$W/argv.all"'
 	check "secret: not in the events ($k)" '! events | grep -qF -- "$k"'
-	check "secret: not in an answer or a progress file ($k)" '! cat "$W/run/bt"/* 2>/dev/null | grep -qF -- "$k"'
+	check "secret: not in the state ($k)" '! grep -qF -- "$k" "$W/run/bt/state"'
 done
 check "no address nor name in the events" '! events | grep -qE "bluetooth.*(11:11|22:22|Fone|Controle)"'
 check "secret: the argument log is not empty (the fake really ran)" 'grep -q "NoInputNoOutput pair " "$W/argv.all"'

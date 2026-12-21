@@ -74,10 +74,11 @@ fn status_prints_one_block_per_service_in_well_under_a_second() {
     write(&run.join("sleep/phase"), "resume 3\n");
     fs::create_dir_all(run.join("link")).unwrap();
     LinkState::new(Phase::Search).write(&run.join("link/state")).unwrap();
-    write(&run.join("bt/job"), "id 9\nwhat scan\nstate done\n");
-    write(&run.join("bt/req.5"), "verb pair\n");
-    // a Wi-Fi request holds the password: never shown
-    write(&run.join("net/req.7"), "verb connect\nssid 4c756d65\npsk secretpass\n");
+    // Bluetooth and Wi-Fi follow the contract (lume-integration 3.3): one state each, with the
+    // answers of the requests among its lines; a password is never one of them
+    let me = std::process::id();
+    write(&run.join("bt/state"), &format!("version 1\npid {me}\npower on\njob.id 9\njob.what scan\njob.state done\nreply 5 ok\ndata 5 job 9\n"));
+    write(&run.join("net/state"), &format!("version 1\npid {me}\nradio on\ndevice wlan0\nwps fail timeout\nreply 7 fail auth\n"));
     write(&run.join("card/card2-status"), "ok 63887458304\n");
     // a state of a version this build does not know
     write(&run.join("clock/state"), "version 9\nphase awake\n");
@@ -92,15 +93,14 @@ fn status_prints_one_block_per_service_in_well_under_a_second() {
             "power: running\n  console ga36\n  scenario menu\n  current default\n\
              sleep: running\n  phase resume 3\n  status awake\n\
              link: running\n  me 0\n  phase search\n  pid {}\n\
-             bt: running\n  job id 9\n  job what scan\n  job state done\n\
-             net: running\n\
+             bt: running\n  version 1\n  pid {me}\n  power on\n  job.id 9\n  job.what scan\n  job.state done\n  reply 5 ok\n  data 5 job 9\n\
+             net: running\n  version 1\n  pid {me}\n  radio on\n  device wlan0\n  wps fail timeout\n  reply 7 fail auth\n\
              card: running\n  card2-status ok 63887458304\n\
              clock: unavailable (unknown state version 9)\n\
              progress: not running\n",
-            std::process::id()
+            me
         )
     );
-    assert!(!s.contains("secretpass") && !s.contains("pair"));
     // the unknown version is logged once, never the state's text
     let err = text(&out.stderr);
     assert_eq!(err, "lume-ctl: clock state version 9 unknown (this side knows 1): service treated as unavailable\n");
@@ -210,30 +210,21 @@ fn a_request_reaches_the_service_and_says_where_to_look() {
     let mut cmd = reader(&run.join("clock/cmd"));
     assert!(ctl(&d, &["clock", "set", "5"]).status.success());
     assert_eq!(drain(&mut cmd), "set 5\n");
-    // Bluetooth answers at once, in its request folder
-    fs::create_dir_all(run.join("bt")).unwrap();
-    let dir = run.join("bt");
-    let helper = std::thread::spawn(move || {
-        let end = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < end {
-            for e in fs::read_dir(&dir).unwrap().flatten() {
-                let name = e.file_name().into_string().unwrap();
-                if let Some(id) = name.strip_prefix("req.") {
-                    let req = fs::read_to_string(e.path()).unwrap();
-                    fs::remove_file(e.path()).unwrap();
-                    fs::write(dir.join(".reply.tmp"), "ok\npower on\nadapter AA:BB:CC:DD:EE:FF\n").unwrap();
-                    fs::rename(dir.join(".reply.tmp"), dir.join(format!("reply.{id}"))).unwrap();
-                    return req;
-                }
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        String::new()
-    });
-    let out = ctl(&d, &["bt", "status"]);
-    assert_eq!(helper.join().unwrap(), "verb status\n");
+    // Bluetooth and Wi-Fi: the same, one line each; their answer to a request without an id is
+    // `reply 0` in the state (the helpers write it, tests/net/test_btd.sh)
+    mkfifo(&run.join("bt/cmd"));
+    let mut bt = reader(&run.join("bt/cmd"));
+    let out = ctl(&d, &["bt", "pair", "mac=AA:BB:CC:DD:EE:FF"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
-    assert_eq!(text(&out.stdout), "bt: ok\n  power on\n  adapter AA:BB:CC:DD:EE:FF\n");
+    assert_eq!(
+        text(&out.stdout),
+        "bt: request sent; its outcome shows in `lume-ctl status bt`, `lume-ctl watch bt` and the events log\n"
+    );
+    mkfifo(&run.join("net/cmd"));
+    let mut net = reader(&run.join("net/cmd"));
+    assert!(ctl(&d, &["net", "scan"]).status.success());
+    assert_eq!(drain(&mut bt), "pair mac=AA:BB:CC:DD:EE:FF\n");
+    assert_eq!(drain(&mut net), "scan\n");
 }
 
 #[test]

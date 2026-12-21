@@ -127,10 +127,12 @@ pub const USB: Channel = Channel::run("usb");
 pub const LINK_STATE: Channel = Channel::run("link/state");
 /// The request FIFO of `lume-link` ([`crate::link`]).
 pub const LINK_CMD: Channel = Channel::run("link/cmd");
-/// The request folder of `lume-btd` ([`crate::bluetooth`]).
+/// The service folder of `lume-btd`, `state` and `cmd` ([`crate::bluetooth`]).
 pub const BT: Channel = Channel::run("bt");
-/// The request folder of `lume-netd` ([`crate::wifi`]).
+/// The service folder of `lume-netd`, `state` and `cmd` ([`crate::wifi`]).
 pub const NET: Channel = Channel::run("net");
+/// The service folder of `ssh-wifi`, whose `cmd` takes `wake` ([`crate::wifi::wake_ssh`]).
+pub const SSH_WIFI: Channel = Channel::run("ssh-wifi");
 /// The request folder of `lume-card` ([`crate::cardreq`]).
 pub const CARD: Channel = Channel::run("card");
 /// The request folder of `lume-clock` ([`crate::clock`]).
@@ -191,6 +193,7 @@ pub const CHANNELS: &[Channel] = &[
     LINK_CMD,
     BT,
     NET,
+    SSH_WIFI,
     CARD,
     CLOCK,
     PROGRESS,

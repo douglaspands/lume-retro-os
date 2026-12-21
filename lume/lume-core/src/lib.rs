@@ -26,7 +26,7 @@ pub mod power;
 pub mod powerconf;
 pub mod powerstate;
 pub mod progress;
-pub mod reqdir;
+pub mod reqstate;
 pub mod rundir;
 pub mod runner;
 pub mod savecopy;

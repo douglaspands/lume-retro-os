@@ -36,8 +36,8 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 | 4 | Áudio (`jack`, `btaudio`) | `/run/lume/audio/` | 4 |
 | 5 | Ligação entre consoles (`usb-gadget`, `lume-link`) | `/run/lume/usb/`, `/run/lume/link/` | 11 |
 | 6 | Sinais de jogo (`lume-run`, os cores, `usb-gadget`) | `/run/user/1000/lume/link-*` e vizinhos | 8 |
-| 7 | Bluetooth (`lume-btd`) | `/run/lume/bt/` | 4 |
-| 8 | Wi-Fi (`lume-netd`, `ssh-wifi`) | `/run/lume/net/`, `ssh-wifi.*` | 7 |
+| 7 | Bluetooth (`lume-btd`) | `/run/lume/bt/` (`state`, `cmd`) | 3 |
+| 8 | Wi-Fi (`lume-netd`, `ssh-wifi`) | `/run/lume/net/`, `/run/lume/ssh-wifi/` (`state`, `cmd`), `ssh-wifi.*` | 10 |
 | 9 | Cartão (`lume-card`, `card2`) | `/run/lume/card/` | 8 |
 | 10 | Relógio (`lume-clock`) | `/run/lume/clock/` | 3 |
 | 11 | Progresso das telas de carregamento | `/run/lume/progress/` | 1 |
@@ -45,10 +45,11 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 | 13 | Pasta de execução do launcher e do `lume-run` | `/run/user/1000/lume/` | 8 |
 | 14 | Saves e home dos ports | `/run/lume/*.dirty`, `/run/user/1000/lume/porthome.*` | 10 |
 | 15 | Ferramentas do PC e autoteste | `/run/lume/{retroarch-extra.cfg,bench,tuning,...}` | 13 |
-| | **Total** | | **107** |
+| | **Total** | | **109** |
 
 A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
-`reply.<id>` ou `udhcpd.*`). As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
+`udhcpd.*` ou `umtprd.*`). (109 = 107 depois da tarefa 3.1, menos 1 do Bluetooth e mais 3 da Wi-Fi na tarefa 3.3;
+as outras tarefas da migração acertam as linhas delas.) As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
 tem cliente hoje, o que mora ao lado de `/run/lume/`, o contrato e as decisões propostas.
 
 ---
@@ -200,40 +201,155 @@ serviço de energia e a pasta dele são da tarefa 3.2.
 
 ## 7. Bluetooth: `lume-btd`
 
-Serviço em shell `/usr/libexec/lume/btd run` (root). Cliente Rust: `lume-core` `bluetooth.rs` (e `reqdir.rs`,
-a pasta de pedidos); servidor em shell: `reqdir.sh`. Variáveis: `BTD_DIR`, `BTD_WORK`. A pasta é
-`root:game` `0770`.
+Serviço em shell `/usr/libexec/lume/btd run` (root), **no contrato da seção 19** desde a tarefa 3.3: a pasta
+de serviço `/run/lume/bt/` tem só `state` e `cmd`. Cliente Rust: `lume-core` `bluetooth.rs`, sobre `reqstate.rs`
+(manda a linha, espera a resposta no `state`); servidor em shell: `svc.sh` (a pasta, o `state`, o pedido e a
+resposta). Variáveis: `BTD_DIR`, `BTD_WORK`. Os pedidos que o serviço aceita e as respostas dele são os de
+antes (verbos, campos, textos de erro e tempos iguais); só o meio mudou: no lugar de um arquivo `req.<id>` e
+outro `reply.<id>`, a linha vai para a FIFO e a resposta volta no `state`.
+
+**O pedido.** Uma linha, até 256 bytes: `<verbo> <chave>=<valor>... id=<n> by=<n>`. Verbos: `status`, `on`, `off`,
+`paired`, `scan`, `pair-first`, `pair`, `cancel`, `connect`, `disconnect`, `forget`, `forget-all`, `reconnect`,
+`save`. Campos: `mac=<AA:BB:CC:DD:EE:FF>` (`pair`, `connect`, `disconnect`, `forget`), `kind=headset|controller`
+(`pair-first`), `job=<id>` (`cancel`, opcional: só esse job para; um mais novo continua). `id` (1 a 20 dígitos)
+dá o número da resposta; sem `id` a resposta sai com o número `0` (é o que o `lume-ctl` usa). `by` é o segundo
+do `uptime` até o qual alguém espera a resposta: um pedido que o serviço pega depois dele é largado sem rodar
+(`reply <id> fail expired`), o que o cliente fazia antes ao retirar o arquivo do pedido. Uma palavra fora do
+formato, repetida ou desconhecida recusa o pedido inteiro (`bad line`, `field twice`, `unknown field`,
+`unknown verb`, `bad mac`, `bad kind`, `bad job`, `bad id`, `too large`, `unexpected field`) e o serviço
+registra o motivo no `events.log` (categoria `bluetooth`), sem nunca copiar o texto lido. O `id` é lido antes
+dos outros campos: um pedido recusado ainda recebe a resposta dele.
+
+**A resposta e o estado.** A resposta do pedido `7` são as linhas `reply 7 ok` ou `reply 7 fail <motivo>` e, depois
+dela, `data 7 <linha>` (as linhas de dados de antes: `power on`, `dev <mac> <tipo> <0|1> <nome hex>`, `job 99`,
+`saved 3`...). As **seis** respostas mais novas ficam no `state` (e no máximo 6000 bytes, a mais nova sempre);
+as mais velhas saem. O `state` também traz o último `power`, `adapter` e `headset` conhecidos (do último
+`status`, `on`, `off` ou start), o job em andamento (`job.id`, `job.what`, `job.state`, `job.left`, `job.device`,
+`job.found`, os mesmos valores do antigo arquivo `job`) e a reconexão (`reconnect.device`, `reconnect.state`, os
+do antigo `reconnect`). Quem escreve cada parte é um processo: o daemon (respostas, `power`, `adapter`,
+`headset`), o job (o `btd job`, num grupo de processos próprio) e a reconexão (`btd reconnect-run`); cada um
+grava a sua peça em `/run/lume/bt-work/p.<peça>` e junta todas sob uma trava (`svc_compose`), então duas
+escritas nunca perdem uma à outra. O `pid` do `state` é o do daemon.
+
+Exemplo de um `state` (o mesmo texto que os testes dos dois lados leem e escrevem:
+`tests/net/test_btd.sh` e os testes de `lume-core` `bluetooth.rs` e `reqstate.rs`):
+
+```text
+version 1
+pid 812
+power on
+adapter 00:1A:7D:DA:71:13
+headset 11:11:11:11:11:01
+job.id 7
+job.what scan
+job.state searching
+job.left 12
+job.found 11:11:11:11:11:02 headset 4361697861
+job.found 22:22:22:22:22:02 controller
+reconnect.device 11:11:11:11:11:01 headset connected
+reconnect.device 22:22:22:22:22:01 controller reconnecting
+reconnect.state running
+reply 7 ok
+data 7 job 7
+reply 8 fail off
+reply 9 ok
+data 9 power on
+data 9 adapter 00:1A:7D:DA:71:13
+data 9 headset 11:11:11:11:11:01
+```
+
+e do pedido que gera a resposta 7: `scan id=7 by=1234`. Estados do job: `starting`, `searching`, `pairing`,
+`connecting`, `done`, `nothing`, `cancelled`, `fail <motivo>`; estados da reconexão de cada aparelho:
+`reconnecting`, `connected`, `failed`. Nome de aparelho só em hex (`4361697861` = "Caixa"), nunca em texto.
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/bt/req.<id>` | arquivo (temporário `.req.<id>.tmp` `0600` renomeado) | `lume-ui` (`Bluetooth` por `ReqDir::write_request`) | `lume-btd` (`inotifyd`; move para `bt-work/`, confere e apaga) | `verb pair`, `mac AA:BB:CC:DD:EE:FF`, `kind headset`, `job 42`; até 256 bytes; `<id>` 1 a 20 dígitos | não tem | do pedido até o serviço pegar; o cliente o retira se desiste |
-| `/run/lume/bt/reply.<id>` | arquivo (`0640` `root:game`) | `lume-btd` (`reqdir_reply`) | `lume-ui` (`ReqDir::wait_reply`, que apaga) | `ok` ou `fail <motivo>` na primeira linha, depois linhas de dados; verbo longo: `ok` e `job 99` | não tem | da resposta até o cliente a ler; as de uma rodada anterior são apagadas no start |
-| `/run/lume/bt/job` | arquivo (rename) | `lume-btd` (`job_write`: busca, "parear o primeiro", parear) | `lume-ui` (`Bluetooth::job`, a cada quadro do painel) | `id 99`, `what scan`, `state searching`, `left 12`, `device <mac> <tipo> <nome hex>`, `found <mac> <tipo> <nome hex>`; estados `starting`, `searching`, `pairing`, `done`, `nothing`, `cancelled`, `failed <motivo>` | não tem | durante e depois de um job |
-| `/run/lume/bt/reconnect` | arquivo (rename) | `lume-btd` (`reconnect_run`) | `lume-ui` (linhas "Reconectando…") | `device AA:BB:CC:DD:EE:FF headset connected` (`reconnecting`, `connected`, `failed`) e `state running` ou `state done` | não tem | durante e depois da reconexão do boot |
+| `/run/lume/bt/` | pasta `root:game` `2750` | `lume-btd` (`svc_init`, a cada start) | `lume-ui`, `lume-ctl` | pasta do serviço: só `state` e `cmd`; o grupo `game` lê e não escreve nela (nenhum arquivo plantado) | não tem | do start do serviço até parar (`stop_post` a apaga: a falta dela = "sem serviço de Bluetooth") |
+| `/run/lume/bt/cmd` | FIFO `root:game` `0620` | `lume-ui` (`Bluetooth` por `reqstate::Caller`, que usa o `contract::Service::send`), `lume-ctl bt <pedido>`, o PC (`printf` à mão) | `lume-btd` (`read` na fd 3, um pedido por vez; o cliente nunca cria a FIFO) | uma linha: `pair-first kind=headset id=7 by=1234`, `forget mac=AA:BB:CC:DD:EE:FF id=8 by=1234`, `cancel job=7`, `status` | os pedidos de `version 1` | do start do serviço até parar; sem a FIFO ou sem leitor o pedido volta na hora "service not running" |
+| `/run/lume/bt/state` | arquivo `0640` `root:game`, trocado inteiro (temporário `.state.tmp.<pid>` da mesma pasta) | `lume-btd` (o daemon, o job e a reconexão, por `svc_compose`) | `lume-ui` (as respostas; `Bluetooth::job` e `reconnect_status` a cada quadro do painel), `lume-ctl status bt` e `watch` | o exemplo acima | `version 1` (`bluetooth::VERSIONS`); outra versão: o serviço conta como indisponível e o cliente registra uma vez | do start do serviço até parar; o `pid` morto = serviço parado |
 
-Uso interno do `lume-btd` em `/run/lume/bt-work/` (`0700`, só root): os pedidos pegos (`req.<id>`),
-`job.pid`, `job.mac`, `reconnect.pid` (e `.job.<pid>`, os temporários do `publish`). Sem leitor fora do
-serviço. O `lume-btd` liga e desliga o `btaudio` (seção 4) por `rc-service`.
+Uso interno do `lume-btd` em `/run/lume/bt-work/` (`0700`, só root): `svc.pid`, `p.<peça>` (as peças do `state`:
+`base`, `headset`, `job`, `reconnect`, `replies`), `state.lock`, `job.pid`, `job.mac`, `reconnect.pid`. Sem leitor fora do
+serviço. O `lume-btd` liga e desliga o `btaudio` (seção 4) por `rc-service`. O que ficou no cartão não mudou:
+`ROMS/system/bluetooth/<adaptador>/<aparelho>/info` e `state` (`power on|off`, `headset <endereço>`).
 
 ## 8. Wi-Fi: `lume-netd` e `ssh-wifi`
 
-Serviço em shell `/usr/libexec/lume/netd run` (root). Cliente Rust: `lume-core` `wifi.rs` e `reqdir.rs`.
-Variáveis: `NETD_DIR`, `NETD_WORK`. A pasta é `root:game` `0770`. O `ssh-wifi` é um serviço à parte
-(`ssh-wifi watch`).
+Serviço em shell `/usr/libexec/lume/netd run` (root), **no contrato da seção 19** desde a tarefa 3.3: a pasta
+de serviço `/run/lume/net/` tem só `state` e `cmd`. Cliente Rust: `lume-core` `wifi.rs`, sobre `reqstate.rs`;
+servidor em shell: `svc.sh`. Variáveis: `NETD_DIR`, `NETD_WORK`. Os verbos, os campos, as respostas e os tempos
+que o usuário vê são os de antes; só o meio mudou (a FIFO `cmd` e o `state`, no lugar de `req.<id>` e `reply.<id>`).
+O `ssh-wifi` é um serviço à parte (`ssh-wifi watch`) e também tem pasta de serviço.
+
+**O pedido.** Uma linha, até 512 bytes: `<verbo> <chave>=<valor>... id=<n> by=<n>` (`id` e `by` como na seção 7).
+Verbos: `status`, `on`, `off`, `scan`, `connect`, `disconnect`, `forget`, `saved`, `import`, `wps`, `wps-status`,
+`wps-cancel`, `forget-all`. Campos: `ssid=<hex>` (`connect`, `forget`: de 1 a 32 bytes do SSID em hex minúsculo),
+`psk=<hex>` (`connect`, opcional: os bytes da senha em hex, 8 a 63 caracteres ASCII imprimíveis ou 64 dígitos
+hex). **A senha vai em hex** para um espaço no começo ou no fim dela chegar inteiro (a regra do contrato não
+deixa espaço na ponta de um valor). **Segurança da senha:** viaja só dentro da linha, na FIFO que só o root lê
+(nunca fica num arquivo em disco, como ficava no `req.<id>` `0600`); o `netd` divide a linha e decodifica o hex
+com comandos internos do shell (nenhum processo, nenhum argumento), escreve a senha só no arquivo do
+NetworkManager (root `0600`) e na cópia do cartão (o formato dos `<hex>.wifi` do cartão **não mudou**), e ela
+nunca vai ao `state`, ao `events.log` nem a um argumento de processo (o teste `tests/net/test_netd.sh` confere
+a senha e o hex dela em tudo isso). O cliente apaga da memória a linha com a senha depois de mandá-la
+(`Secret`). Pedido fora do formato, `by` vencido e `id` seguem como na seção 7 (motivos `bad ssid`,
+`bad password`, `unexpected field`...; log na categoria `wifi`).
+
+**A resposta e o estado.** `reply <id> ok` ou `reply <id> fail <motivo>` e as linhas `data <id> <linha>`
+(`net <sinal> <seguro> <em uso> <ssid hex>`, `saved <hex>`, `added <hex>`, `wps ok <hex> 1`, `forgot 3`...), as seis
+mais novas. O `state` também traz o último `status` (`radio`, `device`, `state`, `ssid`, `ip`; o `radio` também
+muda no `on` e no `off`) e a palavra do WPS (`wps running`, `wps ok` ou `wps fail <motivo>`, sem a rede). O
+resultado do WPS com a rede chega ao launcher pelo verbo `wps-status`.
+
+Exemplo de um `state` (o mesmo texto que os testes dos dois lados leem e escrevem: `tests/net/test_netd.sh` e os
+testes de `lume-core` `wifi.rs`):
+
+```text
+version 1
+pid 640
+radio on
+device wlan0
+state connected
+ssid 43617361
+ip 192.168.0.42
+wps fail timeout
+reply 8 ok
+data 8 net 80 1 1 43617361
+data 8 net 55 0 0 4f70656e
+reply 9 fail auth
+reply 10 ok
+data 10 saved 43617361
+```
+
+e dos pedidos que geram as respostas 9 e 8: `connect ssid=43617361 psk=70617373776f7264 id=9 by=1234` (a senha
+`password`, em hex) e `scan id=8 by=1234`.
+
+**O `ssh-wifi` e o pedido `wake`** (decisão 8 da seção 20, aprovada em 2026-12-21): o launcher grava o
+`settings.toml` (ou o código novo) e manda a linha `wake` em `/run/lume/ssh-wifi/cmd` (`lume-core`
+`wifi::wake_ssh`); o laço do `ssh-wifi` acorda na hora e aplica. Como o pedido avisa as mudanças do usuário, e o
+gancho do NetworkManager `91-lume-ssh-wifi` avisa as do Wi-Fi (interface que sobe, cai ou troca de endereço), o
+laço agora dorme **60 s** entre as olhadas de segurança (eram 5 s): CPU parada com a opção desligada, sem
+processo novo residente e nada no caminho do boot (o gancho só roda quando o NetworkManager muda uma interface, e
+sai logo se o serviço não existe). O `state` do `ssh-wifi` (`option on|off`, `listen <endereço>|-`, `pid`) só é
+regravado quando muda.
 
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/net/req.<id>` | arquivo (temporário `0600` renomeado) | `lume-ui` (`Wifi` por `ReqDir`) | `lume-netd` (`inotifyd`, move para `net-work/`, confere e apaga) | `verb connect`, `ssid 4c756d65` (hex), `psk <senha>`; até 512 bytes; verbos `status on off scan connect disconnect forget saved import wps wps-status wps-cancel forget-all` | não tem | do pedido até o serviço pegar. A senha só viaja dentro deste arquivo |
-| `/run/lume/net/reply.<id>` | arquivo | `lume-netd` | `lume-ui` (`wait_reply`, apaga) | `ok` ou `fail <motivo>`, depois linhas de dados | não tem | da resposta até o cliente a ler |
+| `/run/lume/net/` | pasta `root:game` `2750` | `lume-netd` (`svc_init`, a cada start) | `lume-ui`, `lume-ctl` | pasta do serviço: só `state` e `cmd`; o grupo `game` lê e não escreve nela | não tem | do start do serviço até parar (`stop_post` a apaga) |
+| `/run/lume/net/cmd` | FIFO `root:game` `0620` | `lume-ui` (`Wifi` por `reqstate::Caller`), `lume-ctl net <pedido>` (o `connect` só no launcher) | `lume-netd` (`read` na fd 3, um pedido por vez) | uma linha: `connect ssid=43617361 psk=70617373776f7264 id=9 by=1234`, `forget ssid=78 id=10`, `scan`, `wps-cancel` | os pedidos de `version 1` | do start do serviço até parar; a senha só viaja nesta linha |
+| `/run/lume/net/state` | arquivo `0640` `root:game`, trocado inteiro | `lume-netd` (o daemon e o job do WPS, por `svc_compose`) | `lume-ui` (as respostas), `lume-ctl status net` e `watch` | o exemplo acima | `version 1` (`wifi::VERSIONS`); outra versão: indisponível, registrada uma vez | do start do serviço até parar |
+| `/run/lume/ssh-wifi/` | pasta `root:game` `2750` | `ssh-wifi watch` (cria no start, apaga no TERM) | `lume-ui` e o gancho do NetworkManager (só a FIFO `cmd` dentro dela) | pasta do serviço: `state` e `cmd`; o grupo `game` lê e não escreve nela | não tem | enquanto o `watch` roda |
+| `/run/lume/ssh-wifi/cmd` | FIFO `root:game` `0620` | `lume-ui` (`wifi::wake_ssh`, ao salvar a opção e ao gerar código novo), o gancho `91-lume-ssh-wifi` do NetworkManager | `ssh-wifi watch` (`read -t 60` na fd 3; qualquer linha acorda, o pedido definido é `wake`) | `wake` | não tem | enquanto o `watch` roda; sem serviço o pedido volta "service not running" (o launcher ignora) |
+| `/run/lume/ssh-wifi/state` | arquivo `0640` `root:game` | `ssh-wifi watch` (só quando muda) | `lume-ctl status` (ainda sem linha própria) | `version 1`, `pid 3551`, `option on`, `listen 192.168.0.40` | `version 1` | enquanto o `watch` roda |
 | `/run/lume/ssh-wifi.pid` | arquivo (interno) | `ssh-wifi` | `ssh-wifi` | `3551` | não tem | enquanto o `dropbear` da Wi-Fi roda |
 | `/run/lume/ssh-wifi.addr` | arquivo (interno) | `ssh-wifi` | `ssh-wifi` | `192.168.0.40` | não tem | enquanto o SSH por Wi-Fi escuta |
 | `/run/lume/ssh-wifi.applied` | arquivo (interno) | `ssh-wifi` | `ssh-wifi` | o código aplicado a `console` (8 caracteres de 32) | não tem | até o SSH por Wi-Fi parar |
-| `/run/lume/ssh-wifi.wake` | FIFO `0600` (interna) | `ssh-wifi watch` (cria); nenhum programa escreve nela hoje | `ssh-wifi watch` | uma linha qualquer acorda o laço | não tem | do `watch` até parar |
 | `/run/lume/vm-net.addr` | arquivo (interno) | `vm-net` (só na imagem `vm`) | `vm-net` | `10.0.2.15` | não tem | só na `vm` |
 
-Uso interno do `lume-netd` em `/run/lume/net-work/` (`0700`): `req.<id>` pegos, `backup.<pid>`, `wps.state`
-(`running <prazo>`, `ok <hex> <0|1>`, `fail <timeout\|refused\|cancelled\|nodevice\|error>`), `wps.pid`,
-`wps.cancel`, `wps.fifo`. O resultado do WPS chega ao launcher pelo verbo `wps-status`, nunca por arquivo.
+Uso interno do `lume-netd` em `/run/lume/net-work/` (`0700`): `svc.pid`, `p.<peça>` (as peças do `state`: `radio`,
+`base`, `wps`, `replies`), `state.lock`, `backup.<pid>`, `wps.state` (`running <prazo>`, `ok <hex> <0|1>`,
+`fail <timeout\|refused\|cancelled\|nodevice\|error>`), `wps.pid`, `wps.cancel`, `wps.fifo`. O que ficou no cartão
+não mudou: `ROMS/system/network/<hex>.wifi` (`ssid <hex>` e `psk <senha>`), `radio` e os `*.txt` do usuário.
 
 ## 9. Cartão: `lume-card` e `card2`
 
@@ -399,9 +515,10 @@ por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
    leitores já tratam a falta (`speaker`), mas o contrato precisará dizer isso.
 7. **`/run/lume/logs/boot/boot-<n>.log` (na RAM):** `selftest-device` e o PC (`dev.py`, `push.py`) tentam este caminho
    antes do cartão, mas nada o escreve; o `bootlog` grava só em `ROMS/logs/boot/`.
-8. **`/run/lume/ssh-wifi.wake`:** a FIFO existe para o laço do `ssh-wifi watch` acordar na hora, mas nenhum programa
-   escreve nela (o launcher só grava o `settings.toml`, que o laço relê a cada 5 s). O mesmo vale para
-   `usb/link.<if>.log` e `usb/umtprd.log` (logs sem leitor; **na tarefa 3.1** passaram para a seção 16).
+8. **`/run/lume/ssh-wifi.wake`:** a FIFO existia para o laço do `ssh-wifi watch` acordar na hora, mas nenhum programa
+   escrevia nela (o launcher só gravava o `settings.toml`, que o laço relia a cada 5 s). **Feito na tarefa 3.3:** virou
+   o pedido `wake` em `/run/lume/ssh-wifi/cmd` (seção 8), mandado pelo launcher e pelo gancho do NetworkManager, e o laço
+   dorme 60 s. O mesmo vale para `usb/link.<if>.log` e `usb/umtprd.log` (logs sem leitor; **na tarefa 3.1** passaram para a seção 16).
 9. **Caminhos montados à mão, fora de `paths::*` do `lume-core`:** `lume-ui/src/input.rs` (`INPUT_SOCK`, aceita
    `LUME_INPUT_SOCK` pelo `main.rs`), `lume-ui/src/system.rs` (`OUTPUT_FILE`) e `lume-core/src/sleep.rs` (`dir()`, com
    `LUME_SLEEP_DIR` próprio, não `LUME_RUN`); `lume-core/src/power.rs`, `link.rs`, `powerstate.rs` e os demais usam
@@ -539,6 +656,19 @@ versionado, o `lume-link` é Rust dos dois lados e as mensagens cruzam consoles 
 
 Nenhum canal novo usa JSON sem uma decisão própria.
 
+### 19.6 Resposta a um pedido numerado (tarefa 3.3, Bluetooth e Wi-Fi)
+
+Um serviço cujo cliente precisa da resposta de cada pedido (os dois ajudantes do launcher) usa, em cima do
+contrato acima e sem mudar o `cmd` (que continua sem resposta): o pedido leva as palavras `id=<n>` (a resposta
+fica sob esse número) e `by=<n>` (o segundo do `uptime` até o qual alguém a espera); o serviço grava no
+**próximo `state`** as linhas `reply <n> ok` ou `reply <n> fail <motivo>` e `data <n> <linha>` (o `data` pode
+faltar ou repetir), e guarda as últimas respostas (seis, no máximo 6000 bytes). O cliente
+(`reqstate::Caller::call`) manda a linha e lê o `state` até achar o `reply <n>` ou acabar o tempo dele; o serviço
+larga sem rodar o pedido que pega depois do `by` (`reply <n> fail expired`), o efeito do pedido retirado que o
+cliente antigo tinha. Sem `id` a resposta sai com o número `0`. As chaves `reply` e `data` e os prefixos de
+progresso (`job.`, `reconnect.`) são só deste uso; o servidor em shell é `svc.sh` (`svc_init`, `svc_parse`,
+`svc_reply`, `svc_piece`, `svc_compose`), o cliente `lume-core/src/reqstate.rs`.
+
 ## 20. Decisões para a seção 17 (aprovadas pelo usuário em 2026-12-21)
 
 Aprovadas pelo usuário em 2026-12-21 ("sim, aprova as decisões"), todas como propostas abaixo; no item do
@@ -557,7 +687,7 @@ grupo remove o caminho e o código que o atende.
 | 5 | tarefas `fsck`, `index`, `push`, `migrate` de `progress/` | **saem** de `LONG_TASKS` as que não terão escritor (`fsck` roda no initramfs, sem `/run`; `push` e `migrate` nunca escreveram); `index` fica só se o `lume-index` passar a publicar (medir se a indexação demora a ponto de pedir tela) | 3.4 |
 | 6 | `/run/lume/audio/output` e `output-wired` no GA36 | **entram** no `audio/state` com a regra escrita: estado ausente = `speaker` (o comportamento de hoje) | 3.4 |
 | 7 | `/run/lume/logs/boot/boot-<n>.log` na RAM | **sai:** não é canal; `selftest-device`, `dev.py` e `push.py` leem só o caminho do cartão | 3.4 |
-| 8a | `/run/lume/ssh-wifi.wake` | **entra** como pedido (`wake`) que o launcher manda ao salvar o SSH por Wi-Fi, para o laço poder dormir mais que 5 s (CPU parada); se o usuário preferir, **sai** e o laço de 5 s fica | 3.3 |
+| 8a | `/run/lume/ssh-wifi.wake` | **entra** como pedido (`wake`) que o launcher manda ao salvar o SSH por Wi-Fi, para o laço poder dormir mais que 5 s (CPU parada); se o usuário preferir, **sai** e o laço de 5 s fica. **Feito na 3.3 pela primeira escolha:** `/run/lume/ssh-wifi/cmd`, laço de 60 s, e o gancho `91-lume-ssh-wifi` do NetworkManager para as mudanças da Wi-Fi | 3.3 |
 | 8b | `usb/link.<if>.log`, `usb/umtprd.log` | **fora do contrato:** são logs de diagnóstico sem leitor; passam para a seção 16 (feito) | 3.1 |
 | 9 | caminhos montados à mão (`INPUT_SOCK`, `OUTPUT_FILE`, `sleep::dir()`) | **entram** nos `paths::*` do `lume-core`; o teste do inventário passa a pegá-los | 2.1 |
 | 10 | porta de comandos do RetroArch, UDP `127.0.0.1:55355` (seção 18) | **exceção documentada, fora do contrato de arquivos:** é o protocolo do próprio RetroArch (`QUIT`, `GET_STATUS`, `SAVE_STATE`, `NETPLAY_CONNECT`, `SHOW_MSG`, `LUME_LEVEL`), sem caminho e sem versão nossa; entra no inventário como canal de rede, com quem manda cada comando, e o `lume-ctl` não o usa | 2.1 |
@@ -610,7 +740,8 @@ progress: not running
 - **Pedido**: com o serviço migrado ao contrato (há a FIFO `/run/lume/<serviço>/cmd`), a linha `verbo args`
   vai para ela pelo `contract::Service::send`; até lá, pelo cliente de hoje de cada serviço. A resposta diz
   onde ver o resultado (`lume-ctl status <serviço>`, `lume-ctl watch <serviço>` e o `events.log`); o Bluetooth
-  e a Wi-Fi, que ainda respondem na pasta de pedidos, mostram a resposta (`bt: ok` e as linhas).
+  e a Wi-Fi (3.3) guardam a resposta de um pedido sem `id` como `reply 0` e `data 0 <linha>` no `state`, que o
+  `lume-ctl bt` e o `lume-ctl net` mostram (as seis respostas mais novas).
 - **Código de saída:** 0 feito, 1 recusado ou serviço ocupado (FIFO cheia), 2 comando ou pedido que o serviço
   não aceita (nada é mandado), 3 serviço parado ("service not running", na hora, sem esperar).
 
@@ -619,8 +750,8 @@ progress: not running
 | `power` | `/run/lume/power.state` (até a 3.2) | as linhas do `power.state` | `menu`, `idle`, `end`, `reload`, `suspend`, `resume`, `match on\|off`, `game <sistema> <core> [<chave>]` (FIFO `/run/lume/power`) |
 | `sleep` | `/run/lume/sleep/` | `phase`, `clients`, `status` | `suspend`, `poweroff` (só o botão de energia acorda o console: nunca por ssh num console fora do alcance) |
 | `link` | `/run/lume/link/` | os campos do `state` JSON (seção 19.5), sem o `title` | `<req> [<chave>=<valor>...]`, por exemplo `cancel invite=7`; o cliente confere o pedido inteiro |
-| `bt` | `/run/lume/bt/` | `job`, `reconnect` | `status`, `on`, `off`, `paired`, `scan`, `cancel`, `reconnect`, `forget-all`, `save`, `pair-first headset\|controller`, `pair\|connect\|disconnect\|forget <mac>` |
-| `net` | `/run/lume/net/` | nenhum arquivo de estado (só pedidos) | `status`, `on`, `off`, `scan`, `disconnect`, `saved`, `import`, `wps`, `wps-status`, `wps-cancel`, `forget-all`, `forget <ssid>`; o `connect` fica só no launcher (a senha na linha de comando apareceria no `ps`) |
+| `bt` | `/run/lume/bt/` | o `state` do contrato (3.3): `power`, `adapter`, `headset`, `job.*`, `reconnect.*` e as últimas respostas | `status`, `on`, `off`, `paired`, `scan`, `cancel [job=<id>]`, `reconnect`, `forget-all`, `save`, `pair-first kind=headset\|controller`, `pair\|connect\|disconnect\|forget mac=<mac>` |
+| `net` | `/run/lume/net/` | o `state` do contrato (3.3): `radio`, `device`, `state`, `ssid`, `ip`, `wps` e as últimas respostas | `status`, `on`, `off`, `scan`, `disconnect`, `saved`, `import`, `wps`, `wps-status`, `wps-cancel`, `forget-all`, `forget ssid=<hex>`; o `connect` fica só no launcher (a senha na linha de comando apareceria no `ps`) |
 | `card` | `/run/lume/card/` | `card2-status`, `expand-plan`, `status` | `trim` |
 | `clock` | `/run/lume/clock/` | `status` | `set <época em segundos, UTC>` |
 | `progress` | `/run/lume/progress/` | uma linha por tarefa (`load v=1 state=run ...`) | nenhum |
@@ -653,7 +784,7 @@ Levantamento de 2026-12-21, na worktree `li-1.1` (sem rodar nada no console). Os
    `LUME_ALSA_ROUTE`, `LUME_BENCH_PRELOAD_FILE`, `LUME_STATUS`, `POWERCTL_STATE`, `LUME_SLEEP_DIR`, `SLEEP_RUN`).
 3. **Caminhos montados por função (Rust):**
    `rg -n 'service_dir\(|paths::run\(\)|input_sock\(|runtime\(\)|LUME_RUN|XDG_RUNTIME_DIR|LUME_INPUT_SOCK|LUME_SLEEP_DIR' lume --glob '*.rs'`;
-   depois cada módulo de `lume-core` que expõe um caminho (`paths.rs`, `signals.rs`, `reqdir.rs`, `fifo.rs`, `link.rs`,
+   depois cada módulo de `lume-core` que expõe um caminho (`paths.rs`, `signals.rs`, `reqstate.rs`, `fifo.rs`, `link.rs`,
    `linkmatch.rs`, `power.rs`, `powerstate.rs`, `sleep.rs`, `clock.rs`, `cardreq.rs`, `bluetooth.rs`, `wifi.rs`,
    `progress.rs`, `loading.rs`, `steptimes.rs`, `events.rs`, `input.rs`) e quem chama cada função
    (`rg 'signals::|write_cable|take_notice|state_path|cmd_path|request_in|send_to'`).

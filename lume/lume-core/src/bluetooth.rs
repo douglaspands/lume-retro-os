@@ -6,14 +6,18 @@
 //! the RAM layer of the root, so they were gone after a reboot. The root service `lume-btd`
 //! keeps them on the card (`ROMS/system/bluetooth/`), puts them back before `bluetoothd`
 //! starts, reconnects the last headset and the paired controllers, and serves fixed verbs
-//! through the folder `$LUME_RUN/bt` (default `/run/lume/bt`, root:game 0770):
+//! through the service folder `$LUME_RUN/bt` (default `/run/lume/bt`) of the contract of the
+//! service channels (docs/SERVICOS.md section 19, lume-integration 3.3):
 //!
-//! - request `req.<id>` (a hidden temporary, mode 0600, renamed into place): lines
-//!   `verb <verb>`, `mac <AA:BB:CC:DD:EE:FF>` (pair, connect, disconnect, forget),
-//!   `kind headset|controller` (pair-first);
-//! - answer `reply.<id>`: `ok` or `fail <reason>` on the first line, then data lines;
+//! - request: one line on the FIFO `cmd`, `<verb> <key>=<value>... id=<n> by=<n>`, with the
+//!   fields `mac=<AA:BB:CC:DD:EE:FF>` (pair, connect, disconnect, forget),
+//!   `kind=headset|controller` (pair-first) and `job=<id>` (cancel); [`Request::line`], and
+//!   [`crate::reqstate`] adds `id` and `by`;
+//! - answer: in the `state` file (`version 1`), the lines `reply <id> ok` or
+//!   `reply <id> fail <reason>` and `data <id> <line>` ([`crate::reqstate::Reply::of`]);
 //! - progress of the long verbs (scan, pair-first, pair), which answer at once with
-//!   `job <id>`: the file `job`; the reconnection: the file `reconnect`.
+//!   `job <id>`: the `job.*` lines of the state; the reconnection: its `reconnect.*` lines;
+//!   the last known `power`, `adapter` and `headset` are there too.
 //!
 //! [`Bluetooth`] is what the panel needs: the prototype's `Lume.system.bt` plus the revision
 //! of 2026-12-01 (pair the first device of a type, forget all, the reconnection rows). The
@@ -33,7 +37,10 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::reqdir::{self, ReqDir, WaitError};
+use crate::reqstate::{self, CallError, Caller};
+
+/// The versions of the `bt/state` this build reads (the writer, `lume-btd`, writes the last).
+pub const VERSIONS: &[u32] = &[1];
 
 /// The discovery of a search and of "pair the first": 15 s.
 pub const SEARCH_SECS: u32 = 15;
@@ -174,8 +181,9 @@ impl Request {
         Request { verb, mac: Some(mac.to_string()), kind: None, job: None }
     }
 
-    /// The request file, checked the way the helper checks it (it refuses anything else).
-    pub fn render(&self) -> Result<String> {
+    /// The request line (no `id` and no `by`), checked the way the helper checks it (it
+    /// refuses anything else): `<verb>` and its `key=value` fields.
+    pub fn line(&self) -> Result<String> {
         let bad = |m: String| Err(BtError::Invalid(m));
         match &self.mac {
             Some(_) if !self.verb.needs_mac() => return bad(format!("{}: no address expected", self.verb.name())),
@@ -192,21 +200,21 @@ impl Request {
         if self.job.is_some() && self.verb != Verb::Cancel {
             return bad(format!("{}: no job expected", self.verb.name()));
         }
-        let mut out = format!("verb {}\n", self.verb.name());
+        let mut out = self.verb.name().to_string();
         if let Some(m) = &self.mac {
-            out.push_str(&format!("mac {m}\n"));
+            out.push_str(&format!(" mac={m}"));
         }
         if let Some(k) = self.kind {
-            out.push_str(&format!("kind {}\n", k.name()));
+            out.push_str(&format!(" kind={}", k.name()));
         }
         if let Some(j) = self.job {
-            out.push_str(&format!("job {j}\n"));
+            out.push_str(&format!(" job={j}"));
         }
         Ok(out)
     }
 }
 
-pub use crate::wifi::Reply;
+pub use crate::reqstate::Reply;
 
 /// The prototype's `status()`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -485,9 +493,22 @@ pub fn wait_job(
 
 // ---- the client of lume-btd ----------------------------------------------------------------
 
-/// Request folder: `$LUME_RUN/bt` (default `/run/lume/bt`).
+/// Service folder (`state` and `cmd`): `$LUME_RUN/bt` (default `/run/lume/bt`).
 pub fn request_dir() -> PathBuf {
     crate::paths::BT.path()
+}
+
+impl From<CallError> for BtError {
+    fn from(e: CallError) -> BtError {
+        match e {
+            CallError::NotRunning => BtError::NoService,
+            CallError::Timeout => BtError::Timeout,
+            CallError::Busy => BtError::Refused("busy".into()),
+            CallError::Invalid(what) => BtError::Invalid(what.into()),
+            CallError::Unavailable(why) => BtError::Refused(why),
+            CallError::Io(e) => BtError::Io(e),
+        }
+    }
 }
 
 /// How long each kind of call waits for its answer. The helper serves one request at a time.
@@ -505,44 +526,34 @@ impl Default for Timeouts {
 }
 
 /// The client of `lume-btd`.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Client {
-    pub dir: PathBuf,
     pub timeouts: Timeouts,
-    pub poll: Duration,
+    caller: Caller,
 }
 
 impl Default for Client {
     fn default() -> Client {
-        Client { dir: request_dir(), timeouts: Timeouts::default(), poll: Duration::from_millis(50) }
+        Client::new(request_dir())
     }
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Client {
+    /// The helper whose service folder is `dir`, the answer looked for every 50 ms.
     pub fn new(dir: PathBuf) -> Client {
-        Client { dir, ..Client::default() }
+        Client::with_poll(dir, Duration::from_millis(50))
     }
 
-    fn reqdir(&self) -> ReqDir<'_> {
-        ReqDir { dir: &self.dir, poll: self.poll }
+    pub fn with_poll(dir: PathBuf, poll: Duration) -> Client {
+        Client { timeouts: Timeouts::default(), caller: Caller::new("bt", dir, VERSIONS, poll) }
     }
 
     /// One request and its answer, within `timeout`.
     pub fn call(&self, req: &Request, timeout: Duration) -> Result<Reply> {
-        let body = req.render()?;
-        let rd = self.reqdir();
-        if !rd.present() {
-            return Err(BtError::NoService);
-        }
-        let id = reqdir::next_id(&NEXT_ID);
-        rd.write_request(id, body.as_bytes()).map_err(BtError::Io)?;
-        match rd.wait_reply(id, timeout) {
-            Ok(text) => Reply::parse(&text).ok_or_else(|| BtError::Refused("unreadable answer".into())),
-            Err(WaitError::Timeout) => Err(BtError::Timeout),
-            Err(WaitError::Io(e)) => Err(BtError::Io(e)),
-        }
+        let line = req.line()?;
+        Ok(self.caller.call(&NEXT_ID, &line, timeout)?)
     }
 
     fn ok(&self, req: &Request, timeout: Duration) -> Result<Vec<String>> {
@@ -561,8 +572,11 @@ impl Client {
             .ok_or_else(|| BtError::Refused("no job id".into()))
     }
 
-    fn read(&self, name: &str) -> Result<Option<String>> {
-        self.reqdir().read(name).map_err(BtError::Io)
+    /// The lines of the state that start with `prefix` (`job.`, `reconnect.`) as the text
+    /// the progress parsers read; `None` while the helper has no state (not running, or a
+    /// version this build does not read, which the reader logged once).
+    fn section(&self, prefix: &str) -> Option<String> {
+        self.caller.state().ok().map(|s| reqstate::section(&s, prefix))
     }
 }
 
@@ -592,7 +606,7 @@ impl Bluetooth for Client {
     }
 
     fn job(&self) -> Result<Option<Job>> {
-        Ok(self.read("job")?.and_then(|t| Job::parse(&t)))
+        Ok(self.section("job.").and_then(|t| Job::parse(&t)))
     }
 
     fn cancel(&self) -> Result<()> {
@@ -624,7 +638,7 @@ impl Bluetooth for Client {
     }
 
     fn reconnect_status(&self) -> Result<Option<Reconnect>> {
-        Ok(self.read("reconnect")?.and_then(|t| Reconnect::parse(&t)))
+        Ok(self.section("reconnect.").and_then(|t| Reconnect::parse(&t)))
     }
 }
 
@@ -985,7 +999,6 @@ impl Bluetooth for Fake {
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     fn tmpdir(name: &str) -> crate::testdir::TestDir {
         crate::testdir::TestDir::create(&format!("lume-bt-{name}"))
@@ -1005,15 +1018,23 @@ mod tests {
         }
     }
 
+    /// The request lines of the contract (docs/SERVICOS.md section 7): the same ones
+    /// tests/net/test_btd.sh feeds the helper, the two sides of the format.
     #[test]
-    fn requests_render_like_the_helper_reads_them() {
-        assert_eq!(Request::new(Verb::Status).render().unwrap(), "verb status\n");
-        assert_eq!(Request::with_mac(Verb::Forget, HS).render().unwrap(), format!("verb forget\nmac {HS}\n"));
+    fn requests_are_the_lines_the_helper_reads() {
+        assert_eq!(Request::new(Verb::Status).line().unwrap(), "status");
+        assert_eq!(Request::with_mac(Verb::Forget, HS).line().unwrap(), format!("forget mac={HS}"));
         let pf = Request { verb: Verb::PairFirst, mac: None, kind: Some(Kind::Controller), job: None };
-        assert_eq!(pf.render().unwrap(), "verb pair-first\nkind controller\n");
-        assert_eq!(Request::new(Verb::ForgetAll).render().unwrap(), "verb forget-all\n");
-        assert_eq!(Request::new(Verb::Cancel).render().unwrap(), "verb cancel\n");
-        assert_eq!(Request::cancel_job(42).render().unwrap(), "verb cancel\njob 42\n");
+        assert_eq!(pf.line().unwrap(), "pair-first kind=controller");
+        assert_eq!(Request::new(Verb::ForgetAll).line().unwrap(), "forget-all");
+        assert_eq!(Request::new(Verb::Cancel).line().unwrap(), "cancel");
+        assert_eq!(Request::cancel_job(42).line().unwrap(), "cancel job=42");
+        // every line is of the frozen format of the cmd channel (verb, then key=value words)
+        for r in [Request::new(Verb::Scan), Request::with_mac(Verb::Pair, HS), Request::cancel_job(42), pf.clone()] {
+            let line = r.line().unwrap();
+            assert!(crate::contract::check_request(&format!("{line} id=7 by=1234")).is_ok(), "{line}");
+            assert_eq!(crate::contract::parse_request(&line).unwrap().0, r.verb.name());
+        }
         let bad = [
             Request::new(Verb::Connect),
             Request::with_mac(Verb::Connect, "aa:bb:cc:dd:ee:ff"),
@@ -1024,7 +1045,7 @@ mod tests {
             Request { verb: Verb::Scan, mac: None, kind: None, job: Some(7) },
         ];
         for r in bad {
-            assert!(r.render().is_err(), "{r:?}");
+            assert!(r.line().is_err(), "{r:?}");
         }
     }
 
@@ -1063,54 +1084,69 @@ mod tests {
         assert!(Reconnect::parse("state done\n").unwrap().done);
     }
 
-    /// A stand-in for lume-btd in a thread: answers every request with `answer(body)`.
-    fn serve(dir: PathBuf, n: usize, answer: fn(&str) -> String) -> thread::JoinHandle<Vec<(String, u32)>> {
-        thread::spawn(move || {
-            let mut seen = Vec::new();
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while seen.len() < n && Instant::now() < deadline {
-                for e in fs::read_dir(&dir).unwrap().flatten() {
-                    let name = e.file_name().to_string_lossy().into_owned();
-                    let Some(id) = name.strip_prefix("req.") else { continue };
-                    let body = fs::read_to_string(e.path()).unwrap();
-                    let mode = e.metadata().unwrap().permissions().mode() & 0o777;
-                    fs::remove_file(e.path()).unwrap();
-                    fs::write(dir.join(format!(".r{id}")), answer(&body)).unwrap();
-                    fs::rename(dir.join(format!(".r{id}")), dir.join(format!("reply.{id}"))).unwrap();
-                    seen.push((body, mode));
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-            seen
-        })
+    fn fast_client(dir: PathBuf) -> Client {
+        Client::with_poll(dir, Duration::from_millis(5))
+    }
+
+    /// The state of the contract, byte for byte what `lume-btd` writes in the example of
+    /// tests/net/test_btd.sh and docs/SERVICOS.md section 7: the last status, a search in
+    /// progress, the reconnection and the answers of three requests.
+    const STATE: &str = "version 1\npid 812\npower on\nadapter 00:1A:7D:DA:71:13\nheadset 11:11:11:11:11:01\njob.id 7\njob.what scan\njob.state searching\njob.left 12\njob.found 11:11:11:11:11:02 headset 4361697861\njob.found 22:22:22:22:22:02 controller\nreconnect.device 11:11:11:11:11:01 headset connected\nreconnect.device 22:22:22:22:22:01 controller reconnecting\nreconnect.state running\nreply 7 ok\ndata 7 job 7\nreply 8 fail off\nreply 9 ok\ndata 9 power on\ndata 9 adapter 00:1A:7D:DA:71:13\ndata 9 headset 11:11:11:11:11:01\n";
+
+    #[test]
+    fn the_state_of_the_contract_is_read_as_the_helper_writes_it() {
+        let d = tmpdir("state");
+        fs::write(d.join("state"), STATE.replace("pid 812", &format!("pid {}", std::process::id()))).unwrap();
+        let c = fast_client(d.to_path_buf());
+        let job = c.job().unwrap().unwrap();
+        assert_eq!((job.id, job.what, job.state.clone(), job.left), (Some(7), Some(JobWhat::Scan), JobState::Searching, Some(12)));
+        assert_eq!(job.found.len(), 2);
+        assert_eq!((job.found[0].name.as_str(), job.found[0].kind), ("Caixa", Kind::Headset));
+        assert_eq!((job.found[1].name.as_str(), job.found[1].kind), ("", Kind::Controller));
+        let r = c.reconnect_status().unwrap().unwrap();
+        assert!(!r.done);
+        assert_eq!(r.state_of("11:11:11:11:11:01"), Some(ReconnectState::Connected));
+        assert_eq!(r.state_of("22:22:22:22:22:01"), Some(ReconnectState::Reconnecting));
+        // the answers are the ones of the ids (the old reply files)
+        let s = c.caller.state().unwrap();
+        assert_eq!(s.get("power"), Some("on"));
+        assert_eq!(Status::parse(&match Reply::of(&s, 9).unwrap() {
+            Reply::Ok(l) => l,
+            r => panic!("{r:?}"),
+        }), Status { on: true, adapter: Some("00:1A:7D:DA:71:13".into()), last_headset: Some(HS.into()) });
+        assert_eq!(Reply::of(&s, 8), Some(Reply::Fail("off".into())));
+        // no job in the state: none; a state of a version this build does not read: none, logged once
+        fs::write(d.join("state"), format!("version 1\npid {}\npower off\n", std::process::id())).unwrap();
+        assert_eq!((c.job().unwrap(), c.reconnect_status().unwrap()), (None, None));
+        fs::write(d.join("state"), "version 2\njob.id 1\njob.state done\n").unwrap();
+        assert_eq!(c.job().unwrap(), None);
     }
 
     #[test]
     fn client_talks_to_the_helper_and_reads_the_progress() {
         let d = tmpdir("client");
-        let h = serve(d.clone(), 3, |body| {
-            if body.contains("verb pair-first") {
-                "ok\njob 99\n".into()
-            } else if body.contains("verb status") {
-                "ok\npower on\nadapter 00:1A:7D:DA:71:13\n".into()
+        let h = reqstate::fakesvc::serve("bt", d.to_path_buf(), 3, |line| {
+            if line.starts_with("pair-first ") {
+                Reply::Ok(vec!["job 99".into()])
+            } else if line.starts_with("status ") {
+                Reply::Ok(vec!["power on".into(), "adapter 00:1A:7D:DA:71:13".into()])
             } else {
-                "fail off\n".into()
+                Reply::Fail("off".into())
             }
         });
-        let c = Client { dir: d.clone(), timeouts: Timeouts::default(), poll: Duration::from_millis(5) };
+        let c = fast_client(d.to_path_buf());
         assert!(c.status().unwrap().on);
         assert_eq!(c.pair_first(Kind::Headset).unwrap(), 99);
         assert!(matches!(c.scan(), Err(BtError::Refused(r)) if r == "off"));
         let seen = h.join().unwrap();
-        assert!(seen.iter().all(|(_, m)| *m == 0o600), "{seen:?}");
-        assert_eq!(seen[1].0, "verb pair-first\nkind headset\n");
+        assert!(seen[1].starts_with("pair-first kind=headset id="), "{seen:?}");
+        assert!(seen[0].starts_with("status id=") && seen[2].starts_with("scan id="), "{seen:?}");
         assert_eq!(c.job().unwrap(), None);
         assert_eq!(c.reconnect_status().unwrap(), None);
-        fs::write(d.join("job"), "id 99\nwhat pair-first headset\nstate done\n").unwrap();
-        fs::write(d.join("reconnect"), format!("device {HS} headset connected\nstate done\n")).unwrap();
+        let svc = c.caller.service().clone();
+        svc.write_state(&crate::contract::State::new(1).with("pid", std::process::id().to_string()).with("job.id", "99").with("job.what", "pair-first headset").with("job.state", "done").with("reconnect.device", format!("{HS} headset connected")).with("reconnect.state", "done")).unwrap();
         assert_eq!(c.job().unwrap().unwrap().state, JobState::Done);
         assert!(c.reconnect_status().unwrap().unwrap().done);
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -1118,11 +1154,17 @@ mod tests {
         let d = tmpdir("noanswer");
         let c = Client::new(d.join("missing"));
         assert!(matches!(c.status(), Err(BtError::NoService)));
-        let mut c = Client { dir: d.clone(), timeouts: Timeouts::default(), poll: Duration::from_millis(5) };
+        assert_eq!((c.job().unwrap(), c.reconnect_status().unwrap()), (None, None));
+        // a helper that never answers
+        let svc = crate::contract::Service::at("bt", d.to_path_buf(), VERSIONS);
+        svc.write_state(&crate::contract::State::new(1)).unwrap();
+        reqstate::fakesvc::mkfifo(&svc.cmd_path());
+        let _held = fs::OpenOptions::new().read(true).write(true).open(svc.cmd_path()).unwrap();
+        let mut c = fast_client(d.to_path_buf());
         c.timeouts.quick = Duration::from_millis(60);
         assert!(matches!(c.forget(HS), Err(BtError::Timeout)));
-        assert_eq!(fs::read_dir(&d).unwrap().count(), 0);
-        let _ = fs::remove_dir_all(&d);
+        // a request the helper would refuse is not sent
+        assert!(matches!(c.forget("not-an-address"), Err(BtError::Invalid(_))));
     }
 
     fn fast() -> (Duration, Duration) {
@@ -1234,14 +1276,13 @@ mod tests {
     #[test]
     fn client_cancel_job_sends_the_job_id() {
         let d = tmpdir("canceljob");
-        let h = serve(d.clone(), 2, |_| "ok\n".into());
-        let c = Client { dir: d.clone(), timeouts: Timeouts::default(), poll: Duration::from_millis(5) };
+        let h = reqstate::fakesvc::serve("bt", d.to_path_buf(), 2, |_| Reply::Ok(vec![]));
+        let c = fast_client(d.to_path_buf());
         c.cancel_job(42).unwrap();
         c.cancel().unwrap();
         let seen = h.join().unwrap();
-        let bodies: Vec<&str> = seen.iter().map(|(b, _)| b.as_str()).collect();
-        assert_eq!(bodies, ["verb cancel\njob 42\n", "verb cancel\n"]);
-        let _ = fs::remove_dir_all(&d);
+        assert!(seen[0].starts_with("cancel job=42 id="), "{seen:?}");
+        assert!(seen[1].starts_with("cancel id="), "{seen:?}");
     }
 
     #[test]

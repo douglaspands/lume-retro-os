@@ -11,31 +11,34 @@
 #
 #   btd restore                    only the restore of the card (the init script's start_pre,
 #                                  before bluetoothd)
-#   btd run                        the daemon: request folder root:game 0770, power state of
-#                                  the card, reconnection, pending requests, then inotifyd
-#                                  (blocked in the kernel: no loop, no CPU while idle)
+#   btd run                        the daemon: the service folder /run/lume/bt (state and cmd,
+#                                  docs/SERVICOS.md section 19), power state of the card,
+#                                  reconnection, then the requests of cmd, one at a time
+#                                  (blocked in read on the FIFO: no loop, no CPU while idle)
 #   btd job <what> <arg> <id>      a discovery job (scan, pair-first, pair), in its own
 #                                  process group, so cancel stops it with its bluetoothctl
 #   btd reconnect-run              the reconnection task
 #   btd hotplug add|remove         a dongle plugged or removed (udev); hotplug-run is its
 #                                  background part
-#   btd <event> <dir> <file>       the inotifyd handler
 #
-# A request is the file "req.<id>" (id: 1 to 20 digits) in /run/lume/bt/, written by the
-# launcher as a hidden temporary renamed into place, mode 0600, at most 256 bytes, lines
-# "<key> <value>":
+# A request is one line of /run/lume/bt/cmd (a FIFO, root:game 0620; the launcher only writes
+# it, never creates it), at most 256 bytes: "<verb> <key>=<value>... id=<n> by=<n>":
 #
-#   verb <verb>        always
-#   mac <address>      pair, connect, disconnect, forget: AA:BB:CC:DD:EE:FF (uppercase)
-#   kind <kind>        pair-first: headset or controller
-#   job <id>           cancel, optional: only that job is stopped (a newer one is left alone)
+#   mac=<address>      pair, connect, disconnect, forget: AA:BB:CC:DD:EE:FF (uppercase)
+#   kind=<kind>        pair-first: headset or controller
+#   job=<id>           cancel, optional: only that job is stopped (a newer one is left alone)
+#   id=<n>             optional, 1 to 20 digits: the answer is kept under this number
+#   by=<n>             optional, the uptime second after which nobody waits for the answer: a
+#                      request taken later is dropped
 #
-# The handler moves it into a folder only root reaches (/run/lume/bt-work, 0700) before
-# checking it, as lume-netd does. The answer is "reply.<id>": "ok" or "fail <reason>" on the
-# first line, then data lines. The long verbs (scan, pair-first, pair) start a job and answer
-# at once ("job <id>"); the job writes its progress to /run/lume/bt/job, and the reconnection
-# to /run/lume/bt/reconnect (formats in docs/LAUNCHER.md). One job at a time: a new one
-# replaces the running one (cancelled, its half-done pairing undone).
+# The answer is in /run/lume/bt/state (version 1), never on cmd: "reply <id> ok" or
+# "reply <id> fail <reason>", then "data <id> <line>" lines (svc.sh keeps the last answers).
+# The long verbs (scan, pair-first, pair) start a job and answer at once ("job <id>"); the job
+# writes its progress to the state as "job.id", "job.what", "job.state", "job.left",
+# "job.device" and "job.found" lines, and the reconnection as "reconnect.device <address>
+# <kind> <state>" and "reconnect.state" (formats in docs/SERVICOS.md section 7). The last known
+# "power", "adapter" and "headset" are there too. One job at a time: a new one replaces the
+# running one (cancelled, its half-done pairing undone).
 #
 # On the card: ROMS/system/bluetooth/<adapter>/<device>/info, the BlueZ file of each paired
 # device (the link keys), with "_" for ":" in the folder names (exFAT takes no ":"), and
@@ -46,20 +49,22 @@
 #
 # Events in the category "bluetooth" (docs/LOGS.md): never a key, an address nor a name.
 #
-# Environment for the tests: BTD_LIBDIR, BTCTL, RC_SERVICE, BTD_DIR, BTD_WORK, BTD_USER,
-# BTD_GROUP, BT_LIB, BT_SYS, BTD_CARD, BTD_SCAN_SECS, BTD_TICK, BTD_PAIR_SECS,
-# BTD_CONNECT_SECS, BTD_CALL_SECS, BTD_TRIES; LUME_BTD_LIB=1 loads only the functions.
+# Environment for the tests: BTD_LIBDIR, BTCTL, RC_SERVICE, BTD_DIR, BTD_WORK, BTD_GROUP, BT_LIB,
+# BT_SYS, BTD_CARD, BTD_SCAN_SECS, BTD_TICK, BTD_PAIR_SECS, BTD_CONNECT_SECS, BTD_CALL_SECS,
+# BTD_TRIES; LUME_BTD_LIB=1 loads only the functions.
 BTD_LIBDIR=${BTD_LIBDIR:-/usr/libexec/lume}
 . "$BTD_LIBDIR/lib.sh"
 . "$BTD_LIBDIR/logs.sh"
-. "$BTD_LIBDIR/reqdir.sh"
+. "$BTD_LIBDIR/svc.sh"
 
 BTCTL=${BTCTL:-bluetoothctl}
 RC_SERVICE=${RC_SERVICE:-rc-service}
 BTD_DIR=${BTD_DIR:-$LUME_RUN/bt}
 BTD_WORK=${BTD_WORK:-$LUME_RUN/bt-work}
-BTD_USER=${BTD_USER:-game}
 BTD_GROUP=${BTD_GROUP:-game}
+# the state of the service (svc.sh): version 1, and its pieces in the order they are joined
+SVC_DIR=$BTD_DIR SVC_WORK=$BTD_WORK SVC_GROUP=$BTD_GROUP SVC_NAME=btd SVC_VERSION=1
+SVC_PIECES="base headset job reconnect replies"
 BT_LIB=${BT_LIB:-/var/lib/bluetooth}
 BT_SYS=${BT_SYS:-/sys/class/bluetooth}
 BTD_CARD=${BTD_CARD:-/storage/system/bluetooth}
@@ -94,31 +99,15 @@ valid_mac_us() {
 mac_us() { echo "$1" | tr : _; }
 mac_colon() { echo "$1" | tr _ :; }
 
-# parse_fields <file>: F_VERB, F_MAC, F_KIND, F_JOB; on a refusal REASON holds why
-parse_fields() {
-	local line key val
-	F_VERB="" F_MAC="" F_KIND="" F_JOB="" REASON=""
-	while IFS= read -r line || [ -n "$line" ]; do
-		key=${line%% *}
-		[ "$key" = "$line" ] && { REASON="bad line"; return 1; }
-		val=${line#* }
-		case "$key" in
-		verb)
-			[ -z "$F_VERB" ] || { REASON="field twice"; return 1; }
-			F_VERB=$val ;;
-		mac)
-			[ -z "$F_MAC" ] || { REASON="field twice"; return 1; }
-			F_MAC=$val ;;
-		kind)
-			[ -z "$F_KIND" ] || { REASON="field twice"; return 1; }
-			F_KIND=$val ;;
-		job)
-			[ -z "$F_JOB" ] || { REASON="field twice"; return 1; }
-			F_JOB=$val ;;
-		*) REASON="unknown field"; return 1 ;;
-		esac
-	done < "$1"
-	return 0
+# parse_field <key> <value>: a "key=value" word of a request (svc_parse); sets F_MAC, F_KIND or
+# F_JOB, or REASON and fails
+parse_field() {
+	case "$1" in
+	mac) F_MAC=$2 ;;
+	kind) F_KIND=$2 ;;
+	job) F_JOB=$2 ;;
+	*) REASON="unknown field"; return 1 ;;
+	esac
 }
 
 # check_fields: the fields fit the verb
@@ -141,9 +130,6 @@ check_fields() {
 	esac
 	return 0
 }
-
-# check_file <file>: a regular file of BTD_USER, not larger than BTD_MAX_BYTES
-check_file() { reqdir_check_file "$1" "$BTD_USER" "$BTD_MAX_BYTES"; }
 
 # hexname <name>: the name in lowercase hex (at most 64 bytes), so no byte of a device name
 # ever reaches the launcher as free text
@@ -309,6 +295,7 @@ state_load() {
 	return 0
 }
 state_store() {
+	local rc
 	mkdir -p "$BTD_CARD" || return 1
 	rm -f "$BTD_CARD/.state.tmp"
 	{
@@ -316,6 +303,25 @@ state_store() {
 		[ -n "$ST_HEADSET" ] && printf 'headset %s\n' "$ST_HEADSET"
 		:
 	} > "$BTD_CARD/.state.tmp" && mv -f "$BTD_CARD/.state.tmp" "$BTD_CARD/state" && sync
+	rc=$?
+	# the last headset is a line of the service state too
+	state_headset
+	return $rc
+}
+
+# state_headset: the "headset <address>" line of the service state, from ST_HEADSET (nothing
+# when the service folder does not exist, as in "btd restore" before the service starts)
+state_headset() {
+	[ -d "$BTD_WORK" ] || return 0
+	svc_piece headset "${ST_HEADSET:+headset $ST_HEADSET}"
+}
+
+# state_base: the "power" and "adapter" lines of the service state, from POWERED and ADAPTER
+# (what show found; "-" without an adapter)
+state_base() {
+	[ -d "$BTD_WORK" ] || return 0
+	svc_piece base "power $POWERED
+adapter ${ADAPTER:--}"
 }
 
 # card_save: every bonded device of every adapter of BlueZ goes to the card (only the files
@@ -402,25 +408,17 @@ restore() {
 	return 0
 }
 
-# ---- progress files (root writes them, the group game reads them) ---------------------------
+# ---- progress of the jobs (lines of the service state, read by the group game) --------------
 
-# publish <name> <text>: /run/lume/bt/<name>, written in the root folder and moved in
-publish() {
-	local tmp="$BTD_WORK/.$1.$$"
-	printf '%s\n' "$2" > "$tmp" || return 1
-	chgrp "$BTD_GROUP" "$tmp" 2>/dev/null
-	chmod 0640 "$tmp"
-	mv -f "$tmp" "$BTD_DIR/$1"
-}
-
-# job_write <state>: the job file: "id", "what", "state", "left" while searching, "device"
-# (the one being paired) and "found" lines (a scan)
+# job_write <state>: the "job.*" lines of the state: "job.id", "job.what", "job.state",
+# "job.left" while searching, "job.device" (the one being paired) and the "job.found" lines
+# (a scan; J_FOUND already holds them)
 job_write() {
-	publish job "id $J_ID
-what $J_WHAT
-state $1${J_LEFT:+
-left $J_LEFT}${J_DEVICE:+
-device $J_DEVICE}${J_FOUND:+
+	svc_piece job "job.id $J_ID
+job.what $J_WHAT
+job.state $1${J_LEFT:+
+job.left $J_LEFT}${J_DEVICE:+
+job.device $J_DEVICE}${J_FOUND:+
 ${J_FOUND%
 }}"
 }
@@ -460,10 +458,10 @@ job_stop() {
 			save_or_log
 		fi
 	fi
-	if [ -f "$BTD_DIR/job" ]; then
+	if [ -f "$BTD_WORK/p.job" ]; then
 		while read -r k v; do
-			case "$k" in id) id=$v ;; what) what=$v ;; esac
-		done < "$BTD_DIR/job"
+			case "$k" in job.id) id=$v ;; job.what) what=$v ;; esac
+		done < "$BTD_WORK/p.job"
 	fi
 	J_ID=$id J_WHAT=$what J_LEFT="" J_DEVICE="" J_FOUND=""
 	job_write cancelled
@@ -484,10 +482,14 @@ job_start() {
 	J_ID=$3 J_WHAT="$1${2:+ $2}" J_LEFT="" J_DEVICE="" J_FOUND=""
 	job_write starting
 	rm -f "$BTD_WORK/job.pid"
-	setsid "$BTD_SELF" job "$1" "${2:--}" "$3" </dev/null >/dev/null 2>&1 &
-	# the job writes its own pid as soon as it runs (setsid may fork); this one only covers a
-	# cancel that comes before that
-	[ -f "$BTD_WORK/job.pid" ] || echo $! > "$BTD_WORK/job.pid"
+	# from a subshell that ends at once, so the job is nobody's child (nothing here waits for
+	# it, and the daemon never collects zombies), and without the daemon's FIFO (fd 3)
+	(
+		setsid "$BTD_SELF" job "$1" "${2:--}" "$3" </dev/null >/dev/null 2>&1 3<&- &
+		# the job writes its own pid as soon as it runs (setsid may fork); this one only
+		# covers a cancel that comes before that
+		[ -f "$BTD_WORK/job.pid" ] || echo $! > "$BTD_WORK/job.pid"
+	)
 	put "job $3"
 }
 
@@ -521,7 +523,7 @@ first_new() {
 	return 1
 }
 
-# found_list: "found <address> <kind> <name hex>" per device the discovery has seen, not
+# found_list: "job.found <address> <kind> <name hex>" per device the discovery has seen, not
 # paired; headsets first, then controllers, then the rest, each in the order BlueZ lists them
 found_list() {
 	local mac k hs="" pads="" rest="" line nl='
@@ -531,7 +533,7 @@ found_list() {
 		info_yes Paired && continue
 		info_val RSSI >/dev/null || continue
 		k=$(info_kind)
-		line="found $mac $k $(hexname "$(info_val Name)")$nl"
+		line="job.found $mac $k $(hexname "$(info_val Name)")$nl"
 		case "$k" in
 		headset) hs="$hs$line" ;;
 		controller) pads="$pads$line" ;;
@@ -642,13 +644,16 @@ job_run() {
 reconnect_start() {
 	stop_group "$BTD_WORK/reconnect.pid"
 	rm -f "$BTD_WORK/reconnect.pid"
-	setsid "$BTD_SELF" reconnect-run </dev/null >/dev/null 2>&1 &
-	[ -f "$BTD_WORK/reconnect.pid" ] || echo $! > "$BTD_WORK/reconnect.pid"
+	# as the jobs: from a subshell that ends at once, without the daemon's FIFO
+	(
+		setsid "$BTD_SELF" reconnect-run </dev/null >/dev/null 2>&1 3<&- &
+		[ -f "$BTD_WORK/reconnect.pid" ] || echo $! > "$BTD_WORK/reconnect.pid"
+	)
 }
 
-# r_publish <state>: one line per device of R_LIST, "device <address> <kind>
+# r_publish <state>: one line per device of R_LIST, "reconnect.device <address> <kind>
 # reconnecting|connected|failed" (the result kept in R_RES as "<address>=<result>;"), then
-# "state running|done"
+# "reconnect.state running|done"
 r_publish() {
 	local text="" m k s nl='
 '
@@ -658,11 +663,11 @@ r_publish() {
 		*"$m="*) s=${R_RES#*"$m="}; s=${s%%;*} ;;
 		*) s=reconnecting ;;
 		esac
-		text="${text}device $m $k $s$nl"
+		text="${text}reconnect.device $m $k $s$nl"
 	done <<EOF
 $R_LIST
 EOF
-	publish reconnect "${text}state $1"
+	svc_piece reconnect "${text}reconnect.state $1"
 }
 
 # reconnect_run: the last headset first (one headset at a time), then the paired controllers;
@@ -709,13 +714,12 @@ put() { DATA="$DATA$1
 
 verb_status() {
 	state_load
-	if show; then
-		put "power $POWERED"
-		put "adapter $ADAPTER"
-	else
-		put "power off"
-		put "adapter -"
-	fi
+	# the same lines go to the state (the last known power, adapter and headset)
+	show || { POWERED=off; ADAPTER=""; }
+	state_base
+	state_headset
+	put "power $POWERED"
+	put "adapter ${ADAPTER:--}"
 	[ -n "$ST_HEADSET" ] && put "headset $ST_HEADSET"
 	return 0
 }
@@ -730,6 +734,7 @@ verb_power() {
 	fi
 	bt "$BTD_CALL_SECS" power "$1" >/dev/null
 	show
+	state_base
 	[ "$POWERED" = "$1" ] || { REASON="power failed"; return 1; }
 	state_load
 	ST_POWER=$1
@@ -768,16 +773,16 @@ verb_pair() {
 	job_start pair "$F_MAC" "$REQ_ID"
 }
 
-# cancel [job <id>]: with an id, only when the job file still holds that job; a newer job that
+# cancel [job=<id>]: with an id, only when the state still holds that job; a newer job that
 # replaced it is left running ("other"). One request at a time, so a job cannot start between
 # the check and the stop.
 verb_cancel() {
 	local k v cur=""
 	if [ -n "$F_JOB" ]; then
-		if [ -f "$BTD_DIR/job" ]; then
+		if [ -f "$BTD_WORK/p.job" ]; then
 			while read -r k v; do
-				[ "$k" = id ] && cur=$v
-			done < "$BTD_DIR/job"
+				[ "$k" = job.id ] && cur=$v
+			done < "$BTD_WORK/p.job"
 		fi
 		[ "$cur" = "$F_JOB" ] || { put "other"; return 0; }
 	fi
@@ -843,25 +848,31 @@ verb_save() {
 
 # ---- requests ------------------------------------------------------------------------------
 
-# reply <id> <text>: written in the root folder, then moved into place
-reply() { reqdir_reply "$BTD_DIR" "$BTD_WORK" "$BTD_GROUP" "$1" "$2"; }
-
-# req_handle <event> <dir> <file>: one inotifyd event
-req_handle() {
-	local name="$3" id work rc
-	case "$1" in w | y) ;; *) return 0 ;; esac
-	# our answers and progress files, the launcher's temporaries
-	case "$name" in reply.* | job | reconnect | .* | '') return 0 ;; esac
-	reqdir_take "$BTD_DIR" "$BTD_WORK" bluetooth "$name" || return 0
-	id=$RD_ID work=$RD_WORK
-	if ! check_file "$work" || ! parse_fields "$work" || ! check_fields; then
-		rm -rf "$work"
-		reply "$id" "fail $REASON"
+# req_serve <line>: one request of the cmd FIFO. Refused, late or run; the answer (when the
+# request has an id) goes to the state.
+req_serve() {
+	local line=$1 rc ok=0
+	[ -n "$line" ] || return 0
+	F_VERB="" F_MAC="" F_KIND="" F_JOB="" REASON=""
+	svc_parse "$line" && ok=1
+	if [ ${#line} -gt "$BTD_MAX_BYTES" ]; then
+		REASON="too large" ok=0
+	elif [ "$ok" = 1 ]; then
+		F_VERB=$Q_VERB ok=0
+		check_fields && ok=1
+	fi
+	if [ "$ok" != 1 ]; then
+		svc_reply "$Q_ID" "fail $REASON"
 		event bluetooth FAIL "request refused: $REASON"
 		return 0
 	fi
-	rm -f "$work"
-	DATA="" REASON="" REQ_ID=$id
+	# the launcher gave up on it: a request taken now would run after the screen left
+	if svc_late; then
+		svc_reply "$Q_ID" "fail expired"
+		return 0
+	fi
+	DATA="" REASON="" REQ_ID=$Q_ID
+	[ -n "$REQ_ID" ] || uptime_cs REQ_ID
 	case "$F_VERB" in
 	on | off) verb_power "$F_VERB" ;;
 	pair-first) verb_pair_first ;;
@@ -870,11 +881,9 @@ req_handle() {
 	esac
 	rc=$?
 	if [ "$rc" = 0 ]; then
-		reply "$id" "ok${DATA:+
-${DATA%
-}}"
+		svc_reply "$Q_ID" ok "$DATA"
 	else
-		reply "$id" "fail ${REASON:-error}"
+		svc_reply "$Q_ID" "fail ${REASON:-error}"
 		event bluetooth FAIL "$F_VERB: ${REASON:-error}"
 	fi
 	DATA=""
@@ -898,16 +907,21 @@ bluez_ready() {
 # (no dongle) nothing waits: the panel only shows Bluetooth with one.
 start() {
 	local n
+	ADAPTER="" POWERED=off
 	n=$(ls "$BT_SYS" 2>/dev/null | grep -c '^hci[0-9]*$')
-	[ "$n" -gt 0 ] || { event bluetooth OK "no adapter"; return 0; }
-	bluez_ready || { event bluetooth FAIL "bluetoothd does not answer"; return 1; }
+	[ "$n" -gt 0 ] || { state_base; event bluetooth OK "no adapter"; return 0; }
+	bluez_ready || { state_base; event bluetooth FAIL "bluetoothd does not answer"; return 1; }
 	state_load
+	state_headset
 	if [ "$ST_POWER" = off ]; then
 		bt "$BTD_CALL_SECS" power off >/dev/null
+		POWERED=off
+		state_base
 		event bluetooth OK "power off (card)"
 		return 0
 	fi
-	[ "$POWERED" = on ] || bt "$BTD_CALL_SECS" power on >/dev/null
+	[ "$POWERED" = on ] || { bt "$BTD_CALL_SECS" power on >/dev/null; POWERED=on; }
+	state_base
 	reconnect_start
 	return 0
 }
@@ -937,16 +951,29 @@ hotplug_run() {
 	job_stop
 	stop_group "$BTD_WORK/reconnect.pid"
 	"$RC_SERVICE" lume-btaudio stop >/dev/null 2>&1
+	ADAPTER="" POWERED=off
+	state_base
 	return 0
 }
 
-# req_run: the daemon (does not return)
+# req_run: the daemon (does not return). The service folder first, so a request made while
+# bluetoothd is still coming up waits in the FIFO; then the start, then the requests, one at a
+# time, in this shell. Each one runs without fd 3 (the FIFO), so nothing it starts keeps the
+# FIFO open after this daemon is gone.
 req_run() {
-	reqdir_init "$BTD_DIR" "$BTD_WORK" "$BTD_GROUP" btd
-	rm -f "$BTD_DIR/job" "$BTD_DIR/reconnect"
+	local line
+	svc_init "$BTD_DIR" "$BTD_WORK" "$BTD_GROUP" btd 1 "$SVC_PIECES" || {
+		log "btd: no request FIFO"
+		exit 1
+	}
 	start
-	reqdir_pending "$BTD_DIR" req_handle
-	exec inotifyd "$BTD_SELF" "$BTD_DIR:wy"
+	while :; do
+		if read -r line <&3; then
+			req_serve "$line" 3<&-
+		else
+			sleep 1
+		fi
+	done
 }
 
 [ -n "${LUME_BTD_LIB:-}" ] && return 0   # tests: only the functions
@@ -958,6 +985,6 @@ job) job_run "$2" "$3" "$4" ;;
 reconnect-run) reconnect_run ;;
 hotplug) hotplug "${2:-}" ;;
 hotplug-run) hotplug_run "${2:-}" ;;
-*) req_handle "$@" ;;
+*) echo "usage: btd run|restore|job|reconnect-run|hotplug" >&2; exit 2 ;;
 esac
 exit 0

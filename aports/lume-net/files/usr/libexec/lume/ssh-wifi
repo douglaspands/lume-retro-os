@@ -16,10 +16,20 @@
 #  - the host key lives on the card, so the PC sees the same one after every boot.
 #
 # usage: ssh-wifi apply   once: start, move or stop to match the option and the address
-#        ssh-wifi watch   the service: apply every few seconds (the option is a file the
-#                         launcher writes as the game user; this runs as root)
-# SETTINGS, CODE, KEYS, HOSTKEY, NET_CLASS, IP, DROPBEAR, DROPBEARKEY, CHPASSWD, ROOT_SSH, RUN
-# and INTERVAL only change for the tests.
+#        ssh-wifi watch   the service: apply when woken, and every INTERVAL seconds (60) as a
+#                         safety net (the option is a file the launcher writes as the game
+#                         user; this runs as root)
+#
+# What wakes the loop (lume-integration 3.3, docs/SERVICOS.md section 8): the line "wake" on
+# /run/lume/ssh-wifi/cmd (a FIFO root:game 0620, in the service folder of the contract), sent
+# by the launcher after it saves the option or a new code, and by the NetworkManager
+# dispatcher hook 91-lume-ssh-wifi when a Wi-Fi interface goes up, down or changes its address.
+# Nothing polls every few seconds any more: with the option off and no network change the
+# console runs no code of this service for a minute at a time. The state of the service is
+# /run/lume/ssh-wifi/state: "version 1", "pid", "option on|off" and "listen <address>|-"
+# (written only when it changes).
+# SETTINGS, CODE, KEYS, HOSTKEY, NET_CLASS, IP, DROPBEAR, DROPBEARKEY, CHPASSWD, ROOT_SSH, RUN,
+# SSH_GROUP and INTERVAL only change for the tests.
 SETTINGS=${SETTINGS:-/storage/system/lume/settings.toml}
 CODE=${CODE:-/storage/system/ssh/wifi-code}
 KEYS=${KEYS:-/storage/system/ssh/authorized_keys}
@@ -31,11 +41,15 @@ DROPBEARKEY=${DROPBEARKEY:-dropbearkey}
 CHPASSWD=${CHPASSWD:-chpasswd}
 ROOT_SSH=${ROOT_SSH:-/root/.ssh}
 RUN=${RUN:-/run/lume}
-INTERVAL=${INTERVAL:-5}
+INTERVAL=${INTERVAL:-60}
+SSH_GROUP=${SSH_GROUP:-game}
 PID=$RUN/ssh-wifi.pid
 ADDR=$RUN/ssh-wifi.addr
 APPLIED=$RUN/ssh-wifi.applied
-WAKE=$RUN/ssh-wifi.wake
+# the service folder of the contract: the wake FIFO (cmd) and the state
+SVC=$RUN/ssh-wifi
+WAKE=$SVC/cmd
+STATE=$SVC/state
 # the code's alphabet: no 0/O, 1/I/L (the launcher makes new codes with the same one)
 ALPHABET=23456789ABCDEFGHJKMNPQRSTUVWXYZ
 
@@ -187,7 +201,7 @@ start_ssh() {
 	mkdir -p "$RUN"
 	# passwords allowed (the code of "console"), but no -B: root's empty one does not work;
 	# -j -k: no forwarding
-	"$DROPBEAR" -F -E -j -k -r "$HOSTKEY" -p "$1:22" 2> /dev/null &
+	"$DROPBEAR" -F -E -j -k -r "$HOSTKEY" -p "$1:22" 2> /dev/null 3<&- &
 	echo $! > "$PID"
 	echo "$1" > "$ADDR"
 	say "listening on $1:22"
@@ -211,18 +225,41 @@ apply() {
 	return 0
 }
 
+# the state of the service, written only when it changes: no process on a quiet round
+publish_state() {
+	local text opt=off
+	enabled && opt=on
+	running_addr
+	text="version 1
+pid $$
+option $opt
+listen ${HAVE:--}"
+	[ "$text" = "$LAST_STATE" ] && return 0
+	LAST_STATE=$text
+	(umask 027; printf '%s\n' "$text" > "$STATE.tmp") && mv -f "$STATE.tmp" "$STATE"
+	return 0
+}
+
 case "${1:-}" in
 apply) apply ;;
 watch)
-	trap 'stop_ssh; rm -f "$WAKE"; exit 0' TERM INT
-	# the wait is read -t on a FIFO of its own, opened read-write (never blocks, never an end
-	# of file); a line on it applies at once
+	trap 'stop_ssh; rm -rf "$SVC"; exit 0' TERM INT
+	# the wait is read -t on the FIFO of the service folder, opened read-write (never blocks,
+	# never an end of file); a line on it applies at once. The folder is root:game 2750 and
+	# the FIFO root:game 0620: the launcher can only write it.
 	mkdir -p "$RUN"
-	rm -f "$WAKE"
+	rm -rf "$SVC"
+	mkdir -p "$SVC" && chgrp "$SSH_GROUP" "$SVC" 2>/dev/null
+	chmod 2750 "$SVC" 2>/dev/null
 	fifo=0
-	if mkfifo -m 0600 "$WAKE" 2>/dev/null; then exec 3<>"$WAKE" && fifo=1; fi
+	LAST_STATE=""
+	if mkfifo -m 0620 "$WAKE" 2>/dev/null; then
+		chgrp "$SSH_GROUP" "$WAKE" 2>/dev/null
+		exec 3<>"$WAKE" && fifo=1
+	fi
 	while :; do
 		apply
+		publish_state
 		if [ "$fifo" = 1 ]; then
 			read -t "$INTERVAL" -r _ <&3 || :
 		else

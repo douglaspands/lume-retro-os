@@ -1,0 +1,16 @@
+#!/bin/sh
+# Wakes lume-ssh-wifi when a network comes up, goes down or changes its address (lume-integration
+# 3.3): its loop sleeps a minute between looks, and this is what makes it follow the Wi-Fi at once.
+# $1 interface, $2 action. The cable network (usb0) is not Wi-Fi and is skipped.
+case "$2" in
+up | down | dhcp4-change) ;;
+*) exit 0 ;;
+esac
+case "$1" in
+lo | usb*) exit 0 ;;
+esac
+f=/run/lume/ssh-wifi/cmd
+# no service, no FIFO: nothing to do (the read-write open never blocks, see watch_wake in lib.sh)
+[ -p "$f" ] || exit 0
+{ printf 'wake\n' >&4; } 4<>"$f" 2>/dev/null
+exit 0

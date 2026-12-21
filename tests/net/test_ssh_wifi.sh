@@ -127,20 +127,53 @@ kill "$svc"
 sleep 0.5
 check "TERM stops it" '! running'
 
-### game-governor 7.2 (D20): a look every 5 s, with no process while off or with the Wi-Fi down
-check "rhythm: a look every 5 s by default" 'grep -qx "INTERVAL=\${INTERVAL:-5}" aports/lume-net/files/usr/libexec/lume/ssh-wifi'
-# a line on its FIFO applies at once, without waiting for the round
+### game-governor 7.2 (D20) and lume-integration 3.3: a look when woken, and every 60 s as a
+### safety net, with no process while off or with the Wi-Fi down
+check "rhythm: a look every 60 s by default (the wake request does the rest)" 'grep -qx "INTERVAL=\${INTERVAL:-60}" aports/lume-net/files/usr/libexec/lume/ssh-wifi'
+# the "wake" request of the launcher (cmd of the service folder) applies at once, without
+# waiting for the round
 echo 'ssh_wifi = false' > "$SETTINGS"
-INTERVAL=5 $SSH_WIFI watch > /dev/null &
+INTERVAL=600 $SSH_WIFI watch > /dev/null &
 svc=$!
-i=0; while [ ! -p "$W/run/ssh-wifi.wake" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+i=0; while [ ! -p "$W/run/ssh-wifi/cmd" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
 sleep 0.3
+check "wake: folder 2750 and FIFO 0620 (the launcher only writes)" '[ "$(stat -c %a "$W/run/ssh-wifi")" = 2750 ] && [ "$(stat -c %a "$W/run/ssh-wifi/cmd")" = 620 ]'
+check "state: version 1, the pid of the service, option off, not listening" '[ "$(cat "$W/run/ssh-wifi/state")" = "version 1
+pid $svc
+option off
+listen -" ]'
 echo 'ssh_wifi = true' > "$SETTINGS"
-{ echo apply >&4; } 4<>"$W/run/ssh-wifi.wake"
+check "wake: nothing happens before the request (600 s round)" '! running'
+{ echo wake >&4; } 4<>"$W/run/ssh-wifi/cmd"
 sleep 0.5
-check "wake: a line on the FIFO applies at once" 'running'
+check "wake: the request applies at once" 'running'
+check "state: option on, listening on the Wi-Fi address" 'grep -qx "option on" "$W/run/ssh-wifi/state" && grep -qx "listen 192.168.1.20" "$W/run/ssh-wifi/state" && [ "$(stat -c %a "$W/run/ssh-wifi/state")" = 640 ]'
+# the same example line of the contract that the launcher's client sends (lume-core wifi.rs)
+echo 'ssh_wifi = false' > "$SETTINGS"
+{ printf 'wake\n' >&4; } 4<>"$W/run/ssh-wifi/cmd"
+sleep 0.5
+check "wake: the example line of the contract stops it again" '! running && grep -qx "option off" "$W/run/ssh-wifi/state" && grep -qx "listen -" "$W/run/ssh-wifi/state"'
 kill "$svc"; wait "$svc"
-check "wake: TERM removes the FIFO" '[ ! -e "$W/run/ssh-wifi.wake" ]'
+check "wake: TERM removes the service folder" '[ ! -e "$W/run/ssh-wifi" ]'
+# the NetworkManager hook: a Wi-Fi interface going up wakes the service, the cable does not
+H=aports/lume-net/files/etc/NetworkManager/dispatcher.d/91-lume-ssh-wifi
+check "hook: executable" '[ -x "$H" ]'
+check "hook: only the wake line, only on a Wi-Fi change" 'grep -q "up | down | dhcp4-change" "$H" && grep -q "usb\*" "$H" && grep -q "printf .wake" "$H"'
+mkdir -p "$W/hook/ssh-wifi"
+mkfifo "$W/hook/ssh-wifi/cmd"
+sed "s|/run/lume/ssh-wifi/cmd|$W/hook/ssh-wifi/cmd|" "$H" > "$W/hook/hook.sh"
+exec 5<> "$W/hook/ssh-wifi/cmd"
+busybox sh "$W/hook/hook.sh" wlan0 up
+busybox sh "$W/hook/hook.sh" usb0 up
+busybox sh "$W/hook/hook.sh" wlan0 pre-up
+read -r -t 2 l1 <&5
+check "hook: wlan0 up sends wake" '[ "$l1" = wake ]'
+check "hook: usb0 and pre-up send nothing" '! read -r -t 1 l2 <&5'
+exec 5<&-
+rm -rf "$W/hook"
+busybox sh "$H" wlan0 up
+rc=$?
+check "hook: no service, no FIFO, no error" '[ "$rc" = 0 ]'
 
 # processes in 10 rounds: none while off, none with the Wi-Fi down, only ip while on and up
 count() {  # settings-line -> processes started by 10 rounds of the loop
