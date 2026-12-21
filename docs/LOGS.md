@@ -14,6 +14,10 @@ para o usuário seguem o idioma escolhido no menu do RetroArch (`user_language`)
 estados e configurações não são tocados, a pasta é recriada no próximo boot e a
 numeração dos boots recomeça do 1.
 
+**Canais em `/run/lume/`:** os arquivos, FIFOs e pastas de pedidos pelos quais os serviços falam entre si
+(inclusive `logs/events.pending`, `power.state` e `powerctl.state`, descritos abaixo) estão inventariados em
+[`SERVICOS.md`](SERVICOS.md): quem escreve, quem lê, formato, versão e quando existe.
+
 ## Estrutura
 
 ```
