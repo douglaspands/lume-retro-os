@@ -239,6 +239,17 @@ fn main() -> ExitCode {
                     lume_core::log::line("lume-ui", &m);
                 }
             });
+            // the pictures of Fn+Y (launcher-adjustments 21.2): read after the first frame,
+            // then again on each change of their folder (inotify; no folder: inotify on its
+            // parent until it is made). Nothing on the boot path, nothing while nothing changes.
+            let t = tx.clone();
+            let dir = app.shots.dir.clone();
+            std::thread::spawn(move || {
+                let read = dir.clone();
+                lume_ui::watch::folder(&dir, |n| lume_core::shots::is_picture(&String::from_utf8_lossy(n)), move || {
+                    let _ = t.send(Ev::Shots(lume_core::shots::scan(&read)));
+                })
+            });
         }
         // suspended: the last frame is out, the answer to `suspend <seq>` goes now
         if let Some(seq) = app.suspend_reply.take() {
@@ -335,6 +346,8 @@ fn screenshot(app: &mut lume_ui::app::App<lume_ui::system::RealSystem>, font: lu
             app.battery = Some((level.min(100), charging));
         }
     }
+    // the pictures of Fn+Y, as the watcher thread reads them on the device (21.2)
+    app.handle(Ev::Shots(lume_core::shots::scan(&app.shots.dir)));
     for k in std::env::var("LUME_KEYS").unwrap_or_default().split(',').filter(|k| !k.is_empty()) {
         let a = match k {
             "Up" => Action::Up,

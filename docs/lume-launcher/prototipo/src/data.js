@@ -87,9 +87,32 @@
     return uri;
   }
 
-  /* capturas de tela salvas pelo RetroArch (mais recentes primeiro). A data vem do nome do arquivo e é a hora do aparelho. */
-  const fmtUTC = sec => { const d = new Date(sec * 1000); return pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
-  const shots = ((cat && cat.shots) || []).map(s => ({ id: 'shot:' + s.f, title: s.g, d: fmtUTC(s.t), url: cat.base + 'screenshots/' + encodeURIComponent(s.f) }));
+  /* launcher-adjustments 21.1 · the pictures of Fn+Y (ROMS/screenshots/), newest first. The date comes from the file name
+     (the console's local time). New names (21.2): "<game>-YYMMDD-HHMMSS.<system>.png", so the game and the system are
+     known; the old ones ("<game>-YYMMDD-HHMMSS.png", lume-run before 21.2 and RetroArch's own) give the game only; any other
+     name only the date of the file. Each picture: title (game or ''), sys (console name or ''), d "dd/mm/yyyy hh:mm",
+     url, bad (a file that does not decode: the tile and the full view say so). Review: &fotos=0|1|muitas|corrompida. */
+  const fmtUTC = sec => { const d = new Date(sec * 1000); return pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
+  function demoShot(h, abbr, i) {                      // a game screen drawn with blocks (no third-party art), 4:3
+    const hue = (i * 67 + 120) % 360, hue2 = (hue + 140) % 360;
+    const blocks = [0, 1, 2, 3, 4].map(i => `<rect x="${40 + ((h >> (i + 2)) % 520)}" y="${250 + ((h >> (i + 5)) % 90)}" width="48" height="48" fill="hsl(${hue2},70%,48%)" stroke="#000" stroke-opacity=".35" stroke-width="4"/>`).join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue},65%,62%)"/><stop offset="1" stop-color="hsl(${hue},55%,32%)"/></linearGradient></defs><rect width="640" height="480" fill="url(#s)"/><circle cx="${80 + (h % 460)}" cy="90" r="40" fill="#fff" fill-opacity=".55"/><path d="M0 360 L120 290 L260 340 L400 270 L640 330 L640 480 L0 480Z" fill="#000" fill-opacity=".25"/>${blocks}<rect y="400" width="640" height="80" fill="hsl(${hue2},45%,20%)"/><rect x="${120 + (h % 360)}" y="330" width="40" height="70" rx="8" fill="#fff"/><text x="20" y="44" font-family="sans-serif" font-size="30" font-weight="700" fill="#fff" fill-opacity=".85">${abbr}  ${String(h % 99999).padStart(5, '0')}</text></svg>`;
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+  }
+  function demoShots() {
+    const q = new URLSearchParams(location.search).get('fotos');
+    if (q === '0') return [];
+    const WA = ['Super', 'Turbo', 'Mega', 'Astro', 'Pixel', 'Ninja', 'Cosmic', 'Dragon'], WB = ['Runner', 'Quest', 'Racer', 'Kingdom', 'Blaster', 'Legends'];
+    const n = q === '1' ? 1 : q === 'muitas' ? 23 : 9;
+    return Array.from({ length: n }, (_, i) => {
+      const c = CONSOLES[i % CONSOLES.length], h = hash('shot' + i);
+      const min = 35 - i * 7, day = 21 - Math.floor(i / 3), dd = new Date(Date.UTC(2026, 11, day, 14, 0) + min * 60000);
+      const kind = n === 1 ? 'new' : i % 4 === 3 ? 'old' : i === 7 ? 'none' : 'new';   // 'old': the name has no system; 'none': not a known name
+      return { id: 'shot:demo' + i, title: kind === 'none' ? '' : WA[h % 8] + ' ' + WB[(h >> 4) % 6], sys: kind === 'new' ? c.sub : '',
+        d: fmtUTC(dd.getTime() / 1000), url: demoShot(h, c.abbr, i), bad: q === 'corrompida' && i === 1 };
+    });
+  }
+  const shots = cat && cat.shots ? cat.shots.map(s => ({ id: 'shot:' + s.f, title: s.g, sys: '', d: fmtUTC(s.t), url: cat.base + 'screenshots/' + encodeURIComponent(s.f) })) : demoShots();
 
   /* SAVE STATES INVENTADOS, só para avaliar a tela (não existem no disco): cerca de 1 em cada 3 jogos ganha de 1 a 4
      slots, sempre com o automático, com data e miniatura gerada. Os jogos restantes ficam sem save, para ver os dois casos. */

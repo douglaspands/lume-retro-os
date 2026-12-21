@@ -89,9 +89,9 @@
      Saves reais só valem para o core a que pertencem; jogos sem nenhum save real ganham inventados (por core) se a opção estiver ligada. */
   const savesOf = (g, core) => { const real = data.savesFor(g, core); return real.length || g.saves.length ? real : (env.demo ? data.demoSaves(g, core) : []); };
   const savesElse = (g, core) => data.consoleOf(g.cid).cores.map(data.coreName).filter(c => c !== core).reduce((n, c) => n + savesOf(g, c).length, 0);
-  /* Dock: Favoritos, consoles, Arquivos, Capturas (imagens salvas pelo RetroArch) e, por último, Configurações */
+  /* Dock: Favoritos, consoles, Arquivos, Fotos (the pictures of Fn+Y; only with at least one, 21.1) e, por último, Configurações */
   const dockItems = () => [{ id: 'fav', kind: 'fav' }, ...CONSOLES.map(c => ({ id: c.id, kind: 'console', c })),
-    ...(files.available ? [{ id: 'files', kind: 'files' }] : []), { id: 'shots', kind: 'shots' }, { id: 'set', kind: 'set' }];
+    ...(files.available ? [{ id: 'files', kind: 'files' }] : []), ...(data.shots.length ? [{ id: 'shots', kind: 'shots' }] : []), { id: 'set', kind: 'set' }];
 
   /* ------------------------------------------------------------ DOM base */
   /* simulated; on the device it comes from /sys/class/power_supply (capacity + status).
@@ -139,7 +139,7 @@
           <div class="hints"></div></div>
         <div class="screen" id="s-games"><div class="ghead"></div><div id="grid"></div><div id="gtitle"></div><div id="gcount"></div><div class="hints"></div></div>
         <div class="screen" id="s-set"><div class="ghead"></div><div class="settings"><div class="slist"></div><div class="spanel"></div></div><div class="hints"></div></div>
-        <div class="screen" id="s-shots"><div class="ghead"></div><div id="sgrid"></div><div id="stitle"></div><div class="hints"></div></div>
+        <div class="screen" id="s-shots"><div class="ghead"></div><div id="sgrid"></div><div id="stitle"></div><div id="scount"></div><div class="hints"></div></div>
         <div class="screen" id="s-files"><div class="ghead"></div><div id="flist"></div><div class="hints"></div></div>
         <div id="o-view"></div>
         <div id="o-text"></div>
@@ -151,7 +151,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-sys|card-sys-ok|card-sys-fail|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|card2|card2-confirm|card2-ok|card2-fail (&motivo=small|mounted|system|nocard|write|verify|other)|card2-full|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-sys|card-sys-ok|card-sys-fail|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|card2|card2-confirm|card2-ok|card2-fail (&motivo=small|mounted|system|nocard|write|verify|other)|card2-full|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao · fotos (21.1): tela=dock-fotos|dock-sem-fotos|fotos|fotos-ver|fotos-apagar|fotos-ver-apagar|fotos-fim (&fotos=0|1|muitas|corrompida)</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -294,7 +294,7 @@
     const it = dockItems()[S.dock]; let name, sub;
     if (it.kind === 'fav') { name = t('fav'); sub = nGames(favList().length); }
     else if (it.kind === 'set') { name = t('set'); sub = t('setsub'); }
-    else if (it.kind === 'shots') { name = t('shots'); sub = data.shots.length + ' ' + t('imgs'); }
+    else if (it.kind === 'shots') { name = t('shots'); sub = data.shots.length + ' ' + t(data.shots.length === 1 ? 'img1' : 'imgs'); }
     else if (it.kind === 'files') { name = t('files'); sub = '/' + files.rootName; }
     else { name = it.c.sub; sub = nGames(gamesOf(it.id).length); }
     $('#dock-label h1').textContent = name; $('#dock-label p').textContent = sub;
@@ -310,8 +310,8 @@
     const fs = parseFloat(getComputedStyle(stage).fontSize) || 16, W = (stage.clientWidth || 640) / fs, H = (stage.clientHeight || 480) / fs;
     const tk = S.th ? S.th.tokens : {}, bc = +tk.cols || 4, br = +tk.rows || 2;
     COLS = Math.max(3, Math.min(6, Math.round(bc * W / 40))); ROWS = H >= 38 ? br + 1 : br;
-    SC = W >= 48 ? 3 : 2; SR = H >= 38 ? 3 : 2; FR = Math.max(4, Math.min(12, Math.floor((H - 8.5) / 2.55)));
-    stage.style.setProperty('--cols', COLS); stage.style.setProperty('--rows', ROWS); stage.style.setProperty('--scols', SC);
+    SC = W >= 48 ? 4 : 3; SR = H >= 38 ? 3 : 2; FR = Math.max(4, Math.min(12, Math.floor((H - 8.5) / 2.55)));
+    stage.style.setProperty('--cols', COLS); stage.style.setProperty('--rows', ROWS); stage.style.setProperty('--scols', SC); stage.style.setProperty('--srows', SR);
   };
   const favList = () => { const out = []; CONSOLES.forEach(c => gamesOf(c.id).forEach(g => { if (favs.has(g.id)) out.push(g); })); return out; };
   /* busca: filtra pelo nome sem diferenciar maiúsculas nem acentos; todas as palavras digitadas precisam aparecer */
@@ -435,7 +435,7 @@
     S.menu = { kind: 'console', cid: it.id, i: 0 }; renderMenu(); $('#o-menu').classList.add('on');
   }
   function openMenu() { const g = curGames()[S.g]; if (!g) return; S.menu = { g, i: 0, slots: false }; renderMenu(); $('#o-menu').classList.add('on'); }
-  function closeMenu() { S.menu = null; $('#o-menu').classList.remove('on'); if (S.screen === 'games') renderGames(); else if (S.screen === 'set') renderSettings(); }   // redesenha: o selo de "opção própria" pode ter mudado
+  function closeMenu() { S.menu = null; $('#o-menu').classList.remove('on', 'top'); if (S.screen === 'games') renderGames(); else if (S.screen === 'set') renderSettings(); }   // redesenha: o selo de "opção própria" pode ter mudado
   const slotName = k => (k === 'a' ? t('auto') : t('slot') + ' ' + k);
   const rowsHtml = (opts, cur) => opts.map((o, i) =>
     `<div class="opt${i === cur ? ' sel' : ''}${o.dis ? ' dis' : ''}"><span class="l">${o.th ? `<img class="sth" alt="" src="${o.th}">` : ''}<span class="lt">${o.l}</span></span><span class="v${o.ovr ? ' ov' : ''}">${o.cyc && i === cur ? '‹ ' + o.v + ' ›' : (o.v || '')}</span></div>`).join('');
@@ -451,6 +451,13 @@
       return;
     }
     if (m.kind === 'adv') return renderAdvConfirm(m);   // 8.1: vertical confirmation with the warning
+    if (m.kind === 'shotdel') {                          // 21.1: delete a picture (Apagar on top, Cancelar focused)
+      const s = data.shots[m.at];
+      m.opts = [{ k: 'yes', l: t('shotDel') }, { k: 'no', l: t('no') }];
+      $('#o-menu .sheet').innerHTML = `<div class="sbody"><h2>${t('shotDelAsk')}</h2><div class="sub">${esc([shotCap(s), s.d].filter(Boolean).join(' · '))} · ${t('shotDelNote')}</div>` +
+        m.opts.map((o, i) => `<div class="opt${i === m.i ? ' sel' : ''}"><span class="l">${o.l}</span></div>`).join('') + '</div>';
+      return;
+    }
     if (m.kind === 'link') { $('#o-menu .sheet').innerHTML = Lume.link.html(m, t, art); return; }   // lume-link 5.1 (src/link.js)
     if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize' || m.kind === 'expand' || m.kind === 'card2') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
       const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize', ex = m.kind === 'expand', c2 = m.kind === 'card2';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3); 'expand' = Expandir até o fim do cartão (15.10); 'card2' = Instalar no cartão 2 (20.1)
@@ -518,6 +525,7 @@
     else if (k === 'A') {
       const o = m.opts[m.i]; if (o.dis) return;
       if (m.kind === 'power') { closeMenu(); if (o.k === 'yes') shutdown(); return; }
+      if (m.kind === 'shotdel') { const at = m.at; closeMenu(); if (o.k === 'yes') shotDelete(at); return; }   // 21.1
       if (m.kind === 'reset') { closeMenu(); if (o.k === 'yes') resetLearning(); return; }
       if (m.kind === 'optimize') { closeMenu(); if (o.k === 'yes') shutdown('reboot'); return; }   // 15.3: the optimization runs at the next boot
       if (m.kind === 'expand') { closeMenu(); if (o.k === 'yes') { expandDone(); shutdown('reboot'); } return; }   // 15.10: the expansion runs at the next boot
@@ -837,29 +845,49 @@
       m.opts.map((o, i) => `<div class="opt${i === m.i ? ' sel' : ''}"><span class="l">${o.l}</span></div>`).join('') + '</div>';
   }
 
-  /* ------------------------------------------------------------ Capturas (imagens salvas pelo RetroArch) */
-  let SC = 2, SR = 2;                                // capturas são paisagem: poucas e grandes; syncGrid() ajusta à tela
+  /* ------------------------------------------------------------ Fotos (launcher-adjustments 21.1: the pictures of Fn+Y) */
+  /* The Dock item "Fotos" exists only with at least one picture in ROMS/screenshots/ (dockItems). The grid is the game
+     grid's: header with the title, 3 tiles a row at 640x480 (the pictures are 4:3), the focused one's game and system in
+     the name band, its date on the left of the counter line. A opens the full view (◀▶ pass, X deletes, B back); X
+     deletes from the grid too, after the standard vertical confirmation (Apagar on top, Cancelar focused). Deleting the
+     last picture goes back to the Dock, without the item. On the device the thumbnails are made when first shown and
+     kept on the card; nothing is read while the launcher waits. */
+  let SC = 3, SR = 2;                                // syncGrid() adjusts to the screen
+  const shotCap = s => [s.title, s.sys].filter(Boolean).join(' · ');
   function openShots() { S.s = 0; S.stop = 0; show('shots'); renderShots(); }
+  function shotTile(s, sel) {
+    const body = s.bad ? `<div class="bad">${t('shotBad')}</div>` : `<img alt="" decoding="async" src="${s.url}">`;
+    return `<div class="tile${sel ? ' sel' : ''}">${body}</div>`;
+  }
   function renderShots() {
+    syncGrid();
     const list = data.shots, grid = $('#sgrid');
-    $('#s-shots .ghead').innerHTML = `${CLK_B}<span>${t('shots')}</span>${CLK_C}<span class="r"><span>${list.length ? (S.s + 1) + ' / ' + list.length : '0'}</span>${CLK_A}<span class="batt"></span></span>`;
-    if (!list.length) { grid.innerHTML = `<div class="none">${t('noshots')}</div>`; $('#stitle').textContent = ''; }
+    $('#s-shots .ghead').innerHTML = `${CLK_B}<span class="hl">${t('shots')}</span>${CLK_C}<span class="r">${CLK_A}<span class="batt"></span></span>`;
+    if (!list.length) { grid.innerHTML = `<div class="none">${t('noshots')}</div>`; $('#stitle').textContent = ''; $('#scount').innerHTML = ''; }
     else {
+      S.s = Math.min(S.s, list.length - 1);
       const row = Math.floor(S.s / SC);
       if (row < S.stop) S.stop = row; if (row > S.stop + SR - 1) S.stop = row - SR + 1;
       let h = '';
-      for (let i = S.stop * SC; i < Math.min(list.length, (S.stop + SR) * SC); i++) h += `<div class="tile${i === S.s ? ' sel' : ''}"><img alt="" decoding="async" src="${list[i].url}"></div>`;
-      grid.innerHTML = h; $('#stitle').textContent = list[S.s].title + ' · ' + list[S.s].d;
+      for (let i = S.stop * SC; i < Math.min(list.length, (S.stop + SR) * SC); i++) h += shotTile(list[i], i === S.s);
+      grid.innerHTML = h;
+      const s = list[S.s];
+      $('#stitle').textContent = shotCap(s) || s.d;
+      $('#scount').innerHTML = `<span>${shotCap(s) ? s.d : ''}</span><span>${S.s + 1} / ${list.length}</span>`;
     }
-    hints($('#s-shots .hints'), withFn([['A', t('view')], ['B', t('back')]]));
+    hints($('#s-shots .hints'), withFn(list.length ? [['A', t('view')], ['X', t('shotDel')], ['B', t('back')]] : [['B', t('back')]]));
     status();
   }
   function renderView() {
-    const s = S.vlist[S.vi];                           // serve às Capturas e ao navegador de arquivos
-    $('#o-view').innerHTML = `<img alt="" src="${s.url}"><div class="cap"><span>${esc(s.title)}</span><span>${esc(s.d)} · ${S.vi + 1}/${S.vlist.length}</span></div>`;
+    const s = S.vlist[S.vi], own = S.screen === 'shots';   // the photos and the file browser share it
+    const pic = s.bad ? `<div class="vmsg">${t('badimg')}</div>` : `<img alt="" src="${s.url}">`;
+    const cap = own ? `<span>${esc(shotCap(s) || s.d)}</span><span>${shotCap(s) ? esc(s.d) + ' · ' : ''}${S.vi + 1} / ${S.vlist.length}</span>` : `<span>${esc(s.title)}</span><span>${esc(s.d)} · ${S.vi + 1}/${S.vlist.length}</span>`;
+    $('#o-view').innerHTML = `${pic}<div class="cap${own ? ' withh' : ''}">${cap}</div>${own ? '<div class="hints vh"></div>' : ''}`;
+    if (own) hints($('#o-view .vh'), [['◀▶', t('shotPass')], ['X', t('shotDel')], ['B', t('back')]]);
   }
   function viewKey(k) {                                // visualizador em tela cheia: ◀ ▶ trocam de imagem, A ou B fecham
     const n = S.vlist.length;
+    if (k === 'X' && S.screen === 'shots') return askShotDel(S.vi);
     if (k === 'A' || k === 'B') {
       S.view = false; $('#o-view').classList.remove('on');
       if (S.screen === 'shots') { S.s = S.vi; renderShots(); }
@@ -876,10 +904,25 @@
     if (k === 'L') S.s = Math.max(0, S.s - 1);
     else if (k === 'R') S.s = Math.min(n - 1, S.s + 1);
     else if (k === 'U') S.s = Math.max(0, S.s - SC);
-    else if (k === 'D') S.s = (S.s + SC < n) ? S.s + SC : S.s;
+    else if (k === 'D') S.s = (S.s + SC < n) ? S.s + SC : (Math.floor(S.s / SC) < Math.floor((n - 1) / SC) ? n - 1 : S.s);
     else if (k === 'PL') S.s = Math.max(0, S.s - SC * SR);
     else if (k === 'PR') S.s = Math.min(n - 1, S.s + SC * SR);
     else if (k === 'A') { S.vlist = data.shots; S.vi = S.s; S.view = true; renderView(); $('#o-view').classList.add('on'); return; }
+    else if (k === 'X') return askShotDel(S.s);
+    renderShots();
+  }
+  /* the delete confirmation, over the grid or over the full view (#o-menu.top) */
+  function askShotDel(i) { S.menu = { kind: 'shotdel', at: i, i: 1 }; renderMenu(); $('#o-menu').classList.add('on', 'top'); }
+  /* simulated: on the device the file and its cached thumbnail leave the card */
+  function shotDelete(i) {
+    data.shots.splice(i, 1); toast(t('shotDeleted'));
+    const n = data.shots.length;
+    if (!n) {                                          // the last one: back to the Dock, the item is gone
+      S.view = false; $('#o-view').classList.remove('on');
+      const d = dockItems().findIndex(x => x.kind === 'set'); buildDock(); S.dock = Math.max(0, d - 1); show('dock'); renderDock(); return;
+    }
+    S.s = Math.min(i, n - 1);
+    if (S.view) { S.vlist = data.shots; S.vi = S.s; renderView(); }
     renderShots();
   }
 
@@ -1097,6 +1140,7 @@
     if (S.fnm) return sysKey(k);                       // the system menu takes the input before everything else
     if (S.kb) return kbKey(k);
     if (S.text) return textKey(k);
+    if (S.menu && S.menu.kind === 'shotdel') return menuKey(k);   // 21.1: the confirmation is above the full view
     if (S.view) return viewKey(k);
     if (S.menu) return menuKey(k);
     if (S.screen === 'dock') {
@@ -1220,6 +1264,22 @@
     else if (n === 'card2-ok') { card2Done(''); go('card', { i: cardActs().indexOf('card2') }); }
     else if (n === 'card2-fail') { card2Done(QS.get('motivo') || 'small'); go('card', { i: cardActs().indexOf('card2') }); }
     else if (n === 'card2-full') { CARD.exp = 'fail'; CARD.sys = 'fail'; card2Done(QS.get('motivo') || 'write'); go('card', { i: cardActs().indexOf('card2') }); }
+    /* 21.1 · Fotos: dock-fotos = the Dock on the item; dock-sem-fotos = the Dock with no picture (&fotos=0 is implied:
+       no item, Configurações after the last console); fotos = the grid (with &fotos=corrompida the focus is on the
+       unreadable one); fotos-fim = the last picture (the grid scrolled, with &fotos=muitas); fotos-ver = the full view;
+       fotos-apagar / fotos-ver-apagar = the confirmation over the grid / over the full view */
+    else if (/^(dock-fotos|dock-sem-fotos|fotos)/.test(n || '')) {
+      if (n === 'dock-sem-fotos') { data.shots.length = 0; buildDock(); S.dock = dockItems().length - 2; renderDock(); }
+      else {
+        S.dock = dockItems().findIndex(x => x.kind === 'shots'); renderDock();
+        if (n !== 'dock-fotos' && S.dock >= 0) {
+          openShots();
+          S.s = n === 'fotos-fim' ? data.shots.length - 1 : QS.get('fotos') === 'corrompida' ? 1 : 0; renderShots();
+          if (n === 'fotos-ver' || n === 'fotos-ver-apagar') shotsKey('A');
+          if (n === 'fotos-apagar' || n === 'fotos-ver-apagar') { if (S.view) viewKey('X'); else shotsKey('X'); }
+        }
+      }
+    }
     else if (n === 'set') go('lang');
     else if (n === 'set-games') go('gamesRow');
     else if (n === 'bri') go('bri');

@@ -26,6 +26,7 @@ pub mod progress;
 pub mod runner;
 pub mod savecopy;
 pub mod settings;
+pub mod shots;
 pub mod sleep;
 pub mod states;
 pub mod steptimes;
