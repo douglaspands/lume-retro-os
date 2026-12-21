@@ -359,7 +359,7 @@ class Daemon:
     def client(self) -> socket.socket:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         s.connect(str(self.sock))
-        s.settimeout(1)
+        s.settimeout(3)   # a receive that times out is a failure: leave a loaded machine room
         time.sleep(0.1)
         return s
 
@@ -1502,15 +1502,17 @@ def test_a_mute_client_ends_the_wait_at_the_deadline(ga36):
 
 
 def test_no_client_or_one_that_hangs_up_is_not_awaited(ga36):
+    # the windows below stay under the daemon's 2 s wait (a client awaited by mistake would end
+    # as "timeout" only after it) yet leave a loaded machine room; the "ok n/n" text is the proof
     ga36.phase("suspend 1")
-    assert _clients_file(ga36, 1, 0.5) == "suspend 1 ok 0/0\n"
+    assert _clients_file(ga36, 1, 1.6) == "suspend 1 ok 0/0\n"
     ga36.phase("resume 1")
     stays, leaves = ga36.client(), ga36.client()
     ga36.phase("suspend 2")
     assert stays.recv(32) == b"suspend 2"
     leaves.close()
     stays.send(b"suspend_ok 2")
-    assert _clients_file(ga36, 2, 1.0) == "suspend 2 ok 1/1\n"
+    assert _clients_file(ga36, 2, 1.6) == "suspend 2 ok 1/1\n"
     # a client that connects after the notice is not awaited either
     ga36.phase("resume 2")
     assert stays.recv(32) == b"resume 2"
@@ -1518,7 +1520,7 @@ def test_no_client_or_one_that_hangs_up_is_not_awaited(ga36):
     late = ga36.client()
     assert stays.recv(32) == b"suspend 3"
     stays.send(b"suspend_ok 3")
-    assert _clients_file(ga36, 3, 1.0) == "suspend 3 ok 1/1\n"
+    assert _clients_file(ga36, 3, 1.6) == "suspend 3 ok 1/1\n"
     stays.close()
     late.close()
 
