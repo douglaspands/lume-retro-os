@@ -39,7 +39,8 @@
       card: 'Cartão', sleep: 'Suspender', sysMenu: 'Menu do sistema', reboot: 'Reiniciar', rebootTitle: 'Reiniciar o aparelho', rebootAsk: 'O aparelho será reiniciado.', reboot1: 'Reiniciando…', menuHint: 'Menu', hintTap: '(toque): Menu do sistema', hintBri: ': Brilho', gamesRow: 'Games', refresh: 'Atualizar listas', refreshed: 'Listas atualizadas', sleep1: 'Suspenso', sleep2: '(simulado) pressione qualquer tecla para acordar',
       free: 'Espaço livre', lastTrim: 'Última otimização', lastCheck: 'Última verificação', bootN: 'boot', never: 'nunca',
       trimNow: 'Otimizar agora', freed: 'liberados', trimFail: 'Cartão sem suporte',
-      optimizeAsk: 'O console reinicia e otimiza o cartão antes de abrir os jogos.', optimizeYes: 'Reiniciar e otimizar',
+      optimizeAsk: 'O console reinicia, otimiza o cartão e repara a partição do sistema antes de abrir os jogos.', optimizeYes: 'Reiniciar e otimizar',
+      bootFixed: 'Sistema: +{x} recuperados', bootClean: 'Partição do sistema sem erros', bootFail: 'Partição do sistema não reparada',   // 15.12
       spare: 'Sem uso no fim do cartão', spareNote: 'Para os jogos usarem esse espaço: no PC, copie a pasta ROMS, regrave o cartão com o Lume e devolva a pasta.',
       expand: 'Expandir até o fim do cartão', expandYes: 'Reiniciar e expandir',
       expandAsk: 'O console reinicia e a partição dos jogos cresce até o fim do cartão. Jogos e saves continuam como estão.',
@@ -120,7 +121,8 @@
       card: 'Card', sleep: 'Suspend', sysMenu: 'System menu', reboot: 'Restart', rebootTitle: 'Restart the device', rebootAsk: 'The device will restart.', reboot1: 'Restarting…', menuHint: 'Menu', hintTap: '(tap): System menu', hintBri: ': Brightness', gamesRow: 'Games', refresh: 'Refresh lists', refreshed: 'Lists refreshed', sleep1: 'Suspended', sleep2: '(simulated) press any key to wake',
       free: 'Free space', lastTrim: 'Last optimization', lastCheck: 'Last check', bootN: 'boot', never: 'never',
       trimNow: 'Optimize now', freed: 'freed', trimFail: 'Card not supported',
-      optimizeAsk: 'The console restarts and optimizes the card before opening the games.', optimizeYes: 'Restart and optimize',
+      optimizeAsk: 'The console restarts, optimizes the card and repairs the system partition before opening the games.', optimizeYes: 'Restart and optimize',
+      bootFixed: 'System: +{x} recovered', bootClean: 'System partition without errors', bootFail: 'System partition not repaired',   // 15.12
       spare: 'Unused at the end of the card', spareNote: 'For the games to use this space: on a PC, copy the ROMS folder, write the card again with Lume and copy the folder back.',
       expand: 'Expand to the end of the card', expandYes: 'Restart and expand',
       expandAsk: 'The console restarts and the games partition grows to the end of the card. Games and saves stay as they are.',
@@ -199,7 +201,8 @@
       card: 'Tarjeta', sleep: 'Suspender', sysMenu: 'Menú del sistema', reboot: 'Reiniciar', rebootTitle: 'Reiniciar el equipo', rebootAsk: 'El equipo se reiniciará.', reboot1: 'Reiniciando…', menuHint: 'Menú', hintTap: '(toque): Menú del sistema', hintBri: ': Brillo', gamesRow: 'Games', refresh: 'Actualizar listas', refreshed: 'Listas actualizadas', sleep1: 'Suspendido', sleep2: '(simulado) pulsa cualquier tecla para despertar',
       free: 'Espacio libre', lastTrim: 'Última optimización', lastCheck: 'Última verificación', bootN: 'arranque', never: 'nunca',
       trimNow: 'Optimizar ahora', freed: 'liberados', trimFail: 'Tarjeta no compatible',
-      optimizeAsk: 'La consola se reinicia y optimiza la tarjeta antes de abrir los juegos.', optimizeYes: 'Reiniciar y optimizar',
+      optimizeAsk: 'La consola se reinicia, optimiza la tarjeta y repara la partición del sistema antes de abrir los juegos.', optimizeYes: 'Reiniciar y optimizar',
+      bootFixed: 'Sistema: +{x} recuperados', bootClean: 'Partición del sistema sin errores', bootFail: 'Partición del sistema no reparada',   // 15.12
       spare: 'Sin uso al final de la tarjeta', spareNote: 'Para que los juegos usen este espacio: en un PC, copia la carpeta ROMS, graba de nuevo la tarjeta con Lume y devuelve la carpeta.',
       expand: 'Expandir hasta el final de la tarjeta', expandYes: 'Reiniciar y expandir',
       expandAsk: 'La consola se reinicia y la partición de los juegos crece hasta el final de la tarjeta. Juegos y partidas guardadas siguen como están.',

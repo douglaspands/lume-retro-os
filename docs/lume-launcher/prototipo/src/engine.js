@@ -64,6 +64,10 @@
   CARD.grow = { parte: '1,2 GB', '0': '' }[QS.get('expande')] ?? CARD.spare;
   CARD.exp = ''; CARD.expBytes = '';
   if (['idle', 'ok', 'fail'].includes(QS.get('cartao'))) CARD.run = QS.get('cartao');
+  /* launcher-adjustments 15.12 (user, 2026-12-21): the same optimization repairs the system partition (BOOT, fsck.fat
+     before it is mounted). sys = its result ('' none: cards optimized before it keep "Última verificação"; 'fixed'
+     with sysBytes recovered, 'clean', 'fail'), on the line of the last check (the same boot as the optimization's) */
+  CARD.sys = ''; CARD.sysBytes = '298 MB';
   /* launcher-adjustments 8.1 · "Modo avançado" (P-101): off from the factory; on = the full RetroArch menu during a game
      (lume_menu_lock off), from the next game. EXTRA = what else the mode unlocks, still to be decided with the user:
      each id is a placeholder line of the warning (i18n key 'advX_<id>'); edit this list to add, drop or reorder them.
@@ -139,7 +143,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-sys|card-sys-ok|card-sys-fail|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -727,11 +731,14 @@
   function cardPanel(i) {                            // i = focused action row inside the panel (-1: panel only previewed)
     // the result of the last optimization (made at a boot): freed bytes, or the card without TRIM
     const res = { idle: '', ok: '✓ ' + CARD.bytes + ' ' + t('freed'), fail: t('trimFail') }[CARD.run] || '';
+    // 15.12: the system partition, checked by the same optimization
+    const sys = { fixed: '✓ ' + t('bootFixed').replace('{x}', CARD.sysBytes), clean: '✓ ' + t('bootClean'), fail: t('bootFail') }[CARD.sys] || '';
     return `<h3>${t('card')}</h3>
       <div class="row"><span class="muted">${t('free')}</span><span>${CARD.free}</span></div>
       <div class="row"><span class="muted">${t('lastTrim')}</span><span>${bootTxt(CARD.trim)}</span></div>` +
       (res ? `<div class="row"><span></span><span class="st${CARD.run === 'fail' ? ' bad' : ''}">${res}</span></div>` : '') + `
-      <div class="row"><span class="muted">${t('lastCheck')}</span><span>${bootTxt(CARD.check)}</span></div>
+      ${sys ? `<div class="row"><span></span><span class="st${CARD.sys === 'fail' ? ' bad' : ''}">${sys}</span></div>`
+        : `<div class="row"><span class="muted">${t('lastCheck')}</span><span>${bootTxt(CARD.check)}</span></div>`}
       <div class="row act${i === 0 ? ' sel' : ''}"><span>${t('trimNow')}</span></div>` +
       // 15.10: the result of the last expansion (made at a boot), then the unused space and the action
       (CARD.exp ? `<div class="row"><span class="muted">${t('lastExpand')}</span><span>${bootTxt(CARD.boot)}</span></div>` +
@@ -1171,6 +1178,9 @@
     else if (n === 'card-ok') { CARD.run = 'ok'; CARD.trim = CARD.boot; go('card', { i: 0 }); }
     else if (n === 'card-fail') { CARD.run = 'fail'; go('card', { i: 0 }); }
     else if (n === 'card-confirm') { go('card', { i: 0 }); trimNow(); }   // 15.3: Otimizar agora asks to restart
+    else if (n === 'card-sys') { CARD.run = 'ok'; CARD.trim = CARD.boot; CARD.sys = 'fixed'; go('card', { i: 0 }); }   // 15.12: lost clusters recovered
+    else if (n === 'card-sys-ok') { CARD.run = 'ok'; CARD.trim = CARD.boot; CARD.sys = 'clean'; go('card', { i: 0 }); }   // 15.12: nothing to fix
+    else if (n === 'card-sys-fail') { CARD.run = 'ok'; CARD.trim = CARD.boot; CARD.sys = 'fail'; go('card', { i: 0 }); }   // 15.12: not repaired
     else if (n === 'card-nospare') { CARD.spare = ''; go('card', { i: 0 }); }   // 15.3 (c): no unused space after ROMS
     // sdl3-runtime 7.1: Sobre (the preview) and its package list (&pacote=N focuses the Nth)
     else if (n === 'sobre') go('about');

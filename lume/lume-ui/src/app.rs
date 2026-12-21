@@ -289,6 +289,9 @@ pub struct CardPanel {
     pub last_check: Option<u64>,
     /// the result of the last optimization: ok with the freed bytes, or fail
     pub result: Option<lume_core::cardreq::Status>,
+    /// the BOOT check of the same optimization (15.12): ok with the bytes of lost clusters
+    /// recovered (0: nothing to fix), or fail; None on cards optimized before it
+    pub boot_check: Option<lume_core::cardreq::Status>,
     /// unused bytes after ROMS (None: none worth showing)
     pub spare: Option<u64>,
     /// how much ROMS can grow into them (15.11); None until the service answers
@@ -313,6 +316,15 @@ fn gb_text(bytes: u64, lang: &str) -> String {
     } else {
         t.replace('.', ",")
     }
+}
+
+/// A byte count as MB below 1 GB ("298 MB"), else as `gb_text`: the space the BOOT check
+/// recovers is often a few hundred MB, which one decimal of GB would hide (15.12).
+fn size_text(bytes: u64, lang: &str) -> String {
+    if bytes >= 1_000_000_000 {
+        return gb_text(bytes, lang);
+    }
+    format!("{} MB", (bytes as f64 / 1e6).round().max(1.0) as u64)
 }
 
 /// The levels "Stop charging at" cycles through (the approved prototype, 6.4).
@@ -1575,6 +1587,7 @@ impl<S: SystemAdapter> App<S> {
             last_trim: self.read_marker("last-trim"),
             last_check: self.read_marker("last-check"),
             result: lume_core::cardreq::read_trim_result(&self.card_markers()),
+            boot_check: lume_core::cardreq::read_boot_check_result(&self.card_markers()),
             spare: self.sys.card_spare().filter(|b| *b >= SPARE_MIN),
             growth: None,
             last_expand: self.read_marker(lume_core::cardreq::LAST_EXPAND),
@@ -4829,8 +4842,26 @@ impl<S: SystemAdapter> App<S> {
                     }
                     _ => {}
                 }
+                // the BOOT check of the same optimization (15.12), value only, in the place of the
+                // last check (the same boot as the optimization's): what it recovered, nothing to
+                // fix, or the failure in red. Cards optimized before it keep the last check line
                 if !crowded {
-                    line(self, c, y, &self.tr("card_last_check"), Some(&boot(ci.last_check, self)), false, false, true);
+                    match &ci.boot_check {
+                        Some(Status::Fail(_)) => {
+                            let t = self.tr("card_boot_fail");
+                            let vw = c.text_width(&t, px);
+                            c.text(&t, inner.right() - pad_x, y.round() as i32 + pad_y, px, Color { r: 0xff, g: 0x8a, b: 0x80, a: 255 }, Align::Right, vw + 1);
+                        }
+                        Some(Status::Ok(Some(b))) if *b > 0 => {
+                            let t = format!("✓ {}", self.tr("card_boot_fixed").replace("{x}", &size_text(*b, &lang)));
+                            line(self, c, y, "", Some(&t), false, false, true);
+                        }
+                        Some(_) => {
+                            let t = format!("✓ {}", self.tr("card_boot_clean"));
+                            line(self, c, y, "", Some(&t), false, false, true);
+                        }
+                        None => line(self, c, y, &self.tr("card_last_check"), Some(&boot(ci.last_check, self)), false, false, true),
+                    }
                     y += pitch;
                 }
                 // the confirmation, then a restart into the optimization
