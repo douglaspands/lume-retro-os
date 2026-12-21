@@ -64,11 +64,9 @@ O centro (host) escuta; o console no papel device procura o centro no endereço 
 
 ### D5. Compatibilidade declarada por core
 
-O catálogo ganha, por core, os modos de ligação: nome, número máximo de membros, como ligar (netpacket ou opções do core) e o que tem de ser igual. A versão do core MUST ser a mesma nos consoles. O jogo não precisa ser o mesmo, porque a troca entre versões diferentes de uma família é um uso central. O modo é escolhido pelo código do jogo no cabeçalho da ROM, não pelo nome do arquivo:
+O catálogo ganha, por core, os modos de ligação: nome, número máximo de membros, como ligar (netpacket ou opções do core) e o que tem de ser igual. A versão do core MUST ser a mesma nos consoles. O jogo não precisa ser o mesmo, porque a troca entre versões diferentes de uma família é um uso central. O modo é o primeiro do convite que todos os jogadores têm (`lume-link`, `compat.rs`); a partida não é oferecida quando nenhum modo é comum.
 
-- **Os dois jogos têm o adaptador sem fio:** modo sem fio.
-- **Um dos dois só tem o cabo:** o modo de cabo da família é forçado nos dois. Sem isso o automático do core escolheria modos diferentes em cada lado.
-- **Nenhum modo em comum:** a partida não é oferecida.
+> **Revisado em 2026-12-21:** a escolha pelo código do cabeçalho da ROM (sem fio contra o cabo da família) valia para o `gpsp` novo, que o projeto deixou de usar: o cabo do GBA é o patch do `gpsp_lume` (modo `cable`, tarefa 10.3), o único modo do GBA no catálogo, e não há sem fio para escolher. As tarefas 7.1, 7.2 e 7.3 foram descartadas. O código do cabeçalho continua só na oferta (`same: game` dos modos `pads` e a tela do convite).
 
 Nos sistemas de dois controles (NES, Master System, Mega Drive, SNES) não há cabo: o modo é o netplay de sincronização de entrada do RetroArch (`how = "input"`, tarefa 11.1), e aí o jogo tem de ser o mesmo nos dois, além da versão do core. O formato está em `docs/CATALOG.md`.
 
