@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=126
+pkgrel=127
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -54,6 +54,8 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0021-lume-language-from-launcher.patch
 	0022-status-without-system-id.patch
 	0023-kms-frame-dmabuf.patch
+	0024-netplay-connect-network-command.patch
+	0025-netplay-host-bind-address.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -137,6 +139,13 @@ options="!check" # No tests
 # copied once into memory the GPU samples, without glTexSubImage. On the R36S that removes the
 # per-frame GPU blit panfrost does into its AFBC texture (the second fragment job per frame of
 # the 4.14 measurement); on the GA36 the CPU tiling of lima. Without the variable nothing changes.
+# 0024: the NETPLAY_CONNECT <host> [<port>] network command joins a netplay host as a client
+# without reloading the content, for a core with the netpacket interface (the gpsp link cable),
+# as upstream's menu does for those cores; it answers "NETPLAY_CONNECT OK|ERROR ...". An
+# input-sync core is refused (upstream reloads its content for a client). lume-run's member of
+# an automatic match uses it instead of reopening the game (lume-link 5.8).
+# 0025: LUME_NETPLAY_BIND=<address> makes a netplay host listen on that address only (the
+# cable address, set by lume-run) and answer no LAN discovery query (lume-link D11).
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -202,4 +211,6 @@ b91c9bacc243f5098bd828244e41b5aaa282567345e10f552f256eb686266546e25bee78c76e749c
 1c05b35b9b765db1ea0db499af2ce1e36fd37d74ee6127869168597af1f7f437f6535e8ce7856598bfeb92f5c8e3b221ac5b48f3812dc7f1675fe484fe36a64d  0021-lume-language-from-launcher.patch
 b62b68f8638ce8edce944e92df7ecf9f8c5ba5b5776e134442bb419b44e27880caff78f9c429d9f4195fd0acaca59d815308de808090603ced5533563facf01e  0022-status-without-system-id.patch
 1b0d468af47162cc967f1698a39a81c1a7af0c14f5db7e6c7be9d87e295ed397a6a6d1cb0d0cd4292f6a3bd33c53d51e8e127c32f3fc55d4853dbfccf1f4a43b  0023-kms-frame-dmabuf.patch
+75f2e2fef7eb30b1371807dab8e761dead758a7e914921022ea60fd4678020bafa03e99e1115f4480b8fcea2369432d648055123728c328bc91a56e331f8fbb8  0024-netplay-connect-network-command.patch
+9937ca2f38c8c9cb664378cb4f782776c64f251727fe0a2a07d0fb6365619a1e7ae482948ab2d5fb44fa5c9a3a992f94f49a46da4df90cd007103840fb3e1f34  0025-netplay-host-bind-address.patch
 "

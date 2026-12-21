@@ -30,7 +30,34 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0020-quiet-state-slot-network-command.patch",
            "0021-lume-language-from-launcher.patch",
            "0022-status-without-system-id.patch",
-           "0023-kms-frame-dmabuf.patch"]
+           "0023-kms-frame-dmabuf.patch",
+           "0024-netplay-connect-network-command.patch",
+           "0025-netplay-host-bind-address.patch"]
+
+
+def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
+    # 0024 (lume-link 5.8): the member of an automatic match joins the host in place, as the
+    # menu's "connect to a room" does for netpacket cores; input-sync cores are refused
+    text = (APORT / "0024-netplay-connect-network-command.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["command.c", "command.h"]
+    assert '+   { "NETPLAY_CONNECT", command_netplay_connect, "<host address> [<port>]"},' in text
+    assert "RARCH_NETPLAY_CTL_USE_CORE_PACKET_INTERFACE" in text
+    assert "+            || !command_event(CMD_EVENT_NETPLAY_INIT_DIRECT, (void*)hostname))" in text
+    assert "command_event(CMD_EVENT_NETPLAY_INIT_DIRECT_DEFERRED" not in text  # no reload path
+    assert '"NETPLAY_CONNECT OK %s %lu\\n"' in text
+    assert '"NETPLAY_CONNECT ERROR %s\\n"' in text
+    removed = [l for l in text.splitlines() if l.startswith("-") and not l.startswith("---")]
+    assert removed == []
+
+
+def test_netplay_bind_hosts_on_one_address_without_discovery():
+    # 0025 (lume-link D11): LUME_NETPLAY_BIND binds the host to the cable address, never any
+    text = (APORT / "0025-netplay-host-bind-address.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["network/netplay/netplay_frontend.c"]
+    assert '+      const char *env = getenv("LUME_NETPLAY_BIND");' in text
+    assert "+      if (!server && !is_mitm && !bind_addr)" in text   # no fallback to any
+    assert "+   if (!server && !is_mitm && !bind_addr && addr->ai_family == AF_INET6)" in text
+    assert "+      if (!netplay->mitm_handler && !lume_netplay_bind())" in text
 
 
 def test_status_never_copies_a_null_system_id():
@@ -54,7 +81,8 @@ TOUCHED = ["menu/cbs/menu_cbs_ok.c", "intl/msg_hash_us.h", "intl/msg_hash_pt_br.
            "command.h", "gfx/gfx_widgets.c", "gfx/gfx_widgets.h", "menu/menu_driver.c",
            "menu/menu_driver.h", "input/drivers_joypad/udev_joypad.c",
            "audio/drivers/alsathread.c", "audio/audio_driver.h", "menu/menu_displaylist.c",
-           "gfx/drivers/gl2.c", "gfx/drivers_context/drm_ctx.c"]
+           "gfx/drivers/gl2.c", "gfx/drivers_context/drm_ctx.c",
+           "network/netplay/netplay_frontend.c"]
 
 
 def test_frame_dmabuf_patch_is_off_unless_asked_and_touches_only_the_frame_path():
