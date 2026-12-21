@@ -30,10 +30,15 @@ preferido primeiro. Sem o campo, o core não liga consoles. Cada `<modo>`:
 | `same` | lista de `core_version` e `game` | o que tem de ser igual nos consoles; `core_version` sempre; `game` obrigatório no `input`, que roda o mesmo jogo nos dois |
 | `systems` | lista de sistemas, **opcional** | os sistemas do core que o modo atende; sem o campo, todos. O `genesis_plus_gx_lume` liga o Master System e o Mega Drive, não o Game Gear |
 | `retroarch` | objeto `{chave: "valor"}`, **opcional** | configurações do RetroArch só da partida (D6); chaves `[a-z0-9_]+`, valores sem aspas nem fim de linha |
+| `core_options` | `{"center": {chave: "valor"}, "member": {chave: "valor"}}`, **obrigatório no `core_options` e proibido nos outros** | opções do core só da partida, por papel: o centro roda o servidor, o membro conecta nele. Chaves e valores como em `retroarch`; um valor pode citar `{server_ip}` (o endereço IPv4 do servidor) ou `{server_ip_digit_1}` a `{server_ip_digit_12}` (um dígito do endereço escrito em quatro octetos de 3 dígitos, a forma do `gambatte`). Um modo `core_options` liga 2 consoles |
 
-O validador recusa o modo que quebrar uma regra, com o core e o modo na mensagem. Hoje só os
-cores de NES, SNES, Master System e Mega Drive têm o modo `pads` (`input`, 2 consoles); o
-porquê das configurações está em `docs/LUME-LINK.md`, "Multijogador por netplay".
+O validador recusa o modo que quebrar uma regra, com o core e o modo na mensagem. Hoje os
+cores de NES, SNES, Master System e Mega Drive têm o modo `pads` (`input`, 2 consoles), e o
+`gambatte_lume` (GB e GBC) tem o modo `cable` (`core_options`, 2 consoles); o porquê das
+configurações está em `docs/LUME-LINK.md`, "Multijogador por netplay" e "Cabo link do GB e do
+GBC no `gambatte`". O endereço que preenche `{server_ip}` é, no centro, o dele na ligação (onde
+escuta) e, no membro, o endereço pelo qual alcança o centro (o PC, com o `lume link-proxy`):
+`catalog.core_option_lines()` no Python e `LinkMode::core_options_cfg()` no `lume-core`.
 
 Cada `<sistema>` tem exatamente estes campos:
 

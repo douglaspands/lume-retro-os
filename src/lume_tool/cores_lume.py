@@ -284,6 +284,10 @@ ADOPTED = (
     # LTO build won the A/B on the GA36 (full speed on the four games with 948 against 1042 MHz
     # on game 1 and never above the others), so it is the only Doom core of the image
     "libretro-prboom-lto-lume",
+    # GB and GBC (lume-link 8.1): the build that carries the network link cable patch
+    # (aports/_lume_patches/libretro-gambatte), the one GB core of the image; even with the
+    # upstream build on the GA36 (11.3, 2026-11-20: same clock, same frame rate)
+    "libretro-gambatte-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the

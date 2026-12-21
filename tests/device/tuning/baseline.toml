@@ -42,7 +42,7 @@ system = "sega32x"
 position = 1
 
 [[core]]
-core = "gambatte"
+core = "gambatte_lume"
 system = "gbc"
 position = 1
 

@@ -5,6 +5,7 @@ The schemas are documented in docs/CATALOG.md and docs/LAUNCHER.md.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import tomllib
@@ -40,9 +41,16 @@ _ASPECT = re.compile(r"^([0-9]{1,3}):([0-9]{1,3})$")
 LINK_HOWS = {"input", "netpacket", "core_options"}
 LINK_SAME = {"core_version", "game"}
 LINK_FIELDS = {"id", "max", "how", "same"}
-LINK_OPTIONAL = {"systems", "retroarch"}
+LINK_OPTIONAL = {"systems", "retroarch", "core_options"}
 _LINK_ID = re.compile(r"^[A-Za-z0-9._+-]{1,64}$")  # lume-core link.rs is_id
 _CFG_KEY = re.compile(r"^[a-z0-9_]+$")
+# A `core_options` mode (the core's own link) sets core options per role of the match: the
+# center runs the server, every member connects to it
+LINK_ROLES = ("center", "member")
+# What a core option value of a link mode may name: the server's IPv4 address, dotted, or one
+# digit of it written as four 3-digit octets (gambatte takes the address in 12 one-digit options)
+_LINK_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+LINK_PLACEHOLDERS = {"server_ip"} | {f"server_ip_digit_{n}" for n in range(1, 13)}
 
 
 def _valid_aspect(value) -> bool:
@@ -261,13 +269,37 @@ def link_errors(core: str, modes, users: set[str]) -> list[str]:
         if (not isinstance(systems, list) or not systems
                 or not all(isinstance(x, str) for x in systems) or not set(systems) <= users):
             errs.append(f"{where}: systems must be a non-empty list of systems of this core")
-        cfg = m.get("retroarch", {})
-        if not isinstance(cfg, dict) or not all(
-                isinstance(k, str) and _CFG_KEY.match(k) and isinstance(v, str)
-                and not set(v) & {'"', "\n", "\r"} for k, v in cfg.items()):
+        if not _cfg_ok(m.get("retroarch", {})):
             errs.append(f"{where}: retroarch must map [a-z0-9_]+ keys to text without quotes "
                         "or line ends")
+        errs += _core_options_errors(where, m)
     return errs
+
+
+def _cfg_ok(cfg) -> bool:
+    return isinstance(cfg, dict) and all(
+        isinstance(k, str) and _CFG_KEY.match(k) and isinstance(v, str)
+        and not set(v) & {'"', "\n", "\r"} for k, v in cfg.items())
+
+
+def _core_options_errors(where: str, m: dict) -> list[str]:
+    """A `core_options` mode sets the core's options per role; no other mode has them."""
+    if m["how"] != "core_options":
+        return [f"{where}: only a core_options mode has core_options"] if "core_options" in m else []
+    opts = m.get("core_options")
+    if not isinstance(opts, dict) or set(opts) != set(LINK_ROLES) or not all(
+            isinstance(o, dict) and o and _cfg_ok(o) for o in opts.values()):
+        return [f"{where}: core_options must map center and member each to [a-z0-9_]+ keys and "
+                "text without quotes or line ends"]
+    unknown = sorted({p for o in opts.values() for v in o.values()
+                      for p in _LINK_PLACEHOLDER.findall(v)} - LINK_PLACEHOLDERS)
+    if unknown:
+        return [f"{where}: core_options names unknown {unknown}: {{server_ip}} or "
+                "{server_ip_digit_1} to {server_ip_digit_12}"]
+    if m["max"] != 2:
+        # the core's own link joins two consoles (one server, one client)
+        return [f"{where}: a core_options mode links 2 consoles"]
+    return []
 
 
 def link_modes(cat: dict, system_id: str, core: str) -> list[dict]:
@@ -279,6 +311,25 @@ def link_modes(cat: dict, system_id: str, core: str) -> list[dict]:
 def retroarch_lines(mode: dict) -> list[str]:
     """The RetroArch settings of a link mode, as lines of a .cfg."""
     return [f'{k} = "{v}"' for k, v in mode.get("retroarch", {}).items()]
+
+
+def core_option_values(mode: dict, role: str, server_ip: str) -> dict[str, str]:
+    """The core options of `role` (center or member) in a match of a core_options mode, with
+    the server's IPv4 address filled in: the center's own address on the link, where it listens,
+    or for a member the address it reaches the center at (the PC with `lume link-proxy`)."""
+    if role not in LINK_ROLES:
+        raise ValueError(f"role must be one of {LINK_ROLES}, not {role!r}")
+    addr = ipaddress.IPv4Address(server_ip)
+    digits = "".join(f"{int(o):03d}" for o in str(addr).split("."))
+    values = {"server_ip": str(addr)} | {f"server_ip_digit_{i}": d
+                                         for i, d in enumerate(digits, 1)}
+    return {k: _LINK_PLACEHOLDER.sub(lambda p: values[p.group(1)], v)
+            for k, v in mode.get("core_options", {}).get(role, {}).items()}
+
+
+def core_option_lines(mode: dict, role: str, server_ip: str) -> list[str]:
+    """core_option_values as lines of a RetroArch core options file (.opt)."""
+    return [f'{k} = "{v}"' for k, v in core_option_values(mode, role, server_ip).items()]
 
 
 def _validate_emulators(sid: str, emulators, runners: dict, cores: dict) -> list[str]:
