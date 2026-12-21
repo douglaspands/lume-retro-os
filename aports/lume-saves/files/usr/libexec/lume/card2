@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install Lume on the card of slot 2 (launcher-adjustments 20.2, P-119; interface in
-# docs/LAUNCHER.md): the card of slot 2 is formatted and built fresh from the running system card,
-# with nothing of its games, saves or settings. Started by card-event (request build-card2) as
+# docs/LAUNCHER.md and docs/SERVICOS.md): the card of slot 2 is formatted and built fresh from the
+# running system card, with nothing of its games, saves or settings. Started by card-event (verb build-card2) as
 # root, detached; one run at a time ($LUME_RUN/card2.pid).
 #
 # Steps (the long-task screen, task card2, 4 steps):
@@ -29,17 +29,19 @@
 # table (source). A failure while writing (write) or checking (verify) leaves card 2 with the
 # signature 0. The system card is only read: every write goes to $CARD2_DST.
 #
-# Status in $CARD_DIR/card2-status: running, ok <bytes of ROMS> or fail <code>. Events: card OK or
+# Status in the key card2 of $CARD_DIR/state: running, ok <bytes of ROMS> or fail <code>. Events: card OK or
 # FAIL "card2: ...". The card stays in slot 2 a Lume card of both consoles: the initramfs prefers
 # mmcblk0 (P-119), so it is never booted while the system card is in slot 1.
 #
 # Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_MOUNTS, CARD2_SRC, CARD2_DST, CARD2_SYS,
-# CARD2_BOOT, CARD2_WORK, CARD2_PID, MKFS_VFAT, MKFS_EXFAT, FSCK_EXFAT, BLOCKDEV, CARD2_MOUNT,
+# CARD2_BOOT, CARD2_WORK, CARD2_PID, CARD_PARTS, CARD_PID, MKFS_VFAT, MKFS_EXFAT, FSCK_EXFAT, BLOCKDEV, CARD2_MOUNT,
 # CARD2_UMOUNT, CARD2_STOP_AFTER (a write failure right after that step), PROGRESS_DIR, LOGS_RAM.
 . "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${CARD_LIBDIR:-/usr/libexec/lume}/logs.sh"
+. "${CARD_LIBDIR:-/usr/libexec/lume}/state.sh"
 
 CARD_DIR=${CARD_DIR:-$LUME_RUN/card}
+CARD_PARTS=${CARD_PARTS:-$LUME_RUN/card-work}
 SRC=${CARD2_SRC:-/dev/mmcblk0}
 DST=${CARD2_DST:-/dev/mmcblk1}
 SYSB=${CARD2_SYS:-/sys/class/block}
@@ -58,8 +60,11 @@ MIN_ROMS=131072     # 64 MiB, as the initramfs
 MBR_MAX=4294967295  # the last sector an MBR table can describe
 TASK=card2
 
+# the key card2 of the state of lume-card (card-event is the other writer: state.sh publishes the
+# whole state from the parts, CARD_PID is the pid of the service, which started this worker)
 set_status() {
-	run_write "$CARD_DIR/card2-status" "$1"
+	state_part "$CARD_PARTS" card2 "$1"
+	state_publish "$CARD_DIR/state" 1 "$CARD_PARTS" "${CARD_PID:-}"
 }
 
 # fail <code> <reason>: the end of a run that did not build the card

@@ -1,30 +1,39 @@
 #!/bin/sh
-# Card maintenance requests (device-fixes D4, interface in docs/LAUNCHER.md): inotifyd handler
-# of lume-card, "<event> <directory> <file>", for each file the launcher creates in
-# /run/lume/card/. The file name is the verb:
-#   trim             fstrim -v /storage in the background; status running, then ok <bytes> or
-#                    fail <reason>; ROMS/system/card/last-trim gets the boot number. A request
-#                    while one runs is deleted without running.
-#   check-next-boot  writes ROMS/system/card/check-next-boot with the boot number; status ok.
+# Card maintenance requests (device-fixes D4, lume-integration 3.4; interface in docs/SERVICOS.md,
+# section 9): the handler of lume-card, "card-event request <verb>" for each line the launcher
+# (or lume-ctl) writes to the FIFO /run/lume/card/cmd. The verb:
+#   trim             fstrim -v /storage in the background; the state key trim says running, then
+#                    ok <bytes> or fail <reason>; ROMS/system/card/last-trim gets the boot number.
+#                    A request while one runs is dropped, with an event.
 #   plan-expand      how much the games partition can grow (launcher-adjustments 15.11), for the
-#                    Card panel: /run/lume/card/expand-plan gets "all|part|none <bytes>", or
+#                    Card panel: the state key plan gets "all|part|none <bytes>", or
 #                    "fail <reason>". Only reads the card; no event.
 #   build-card2      formats the card of slot 2 and builds Lume on it (launcher-adjustments 20.2):
-#                    card2-status gets "running" at once, then the worker card2 runs detached and
-#                    leaves "ok <bytes of ROMS>" or "fail <code>". A request while it runs is
-#                    deleted without running.
-# Any other name is deleted and logged as refused. Every request file is deleted when picked
-# up. "card-event run-trim" is the background worker of the trim.
+#                    the state key card2 gets "running" at once, then the worker card2 runs
+#                    detached and leaves "ok <bytes of ROMS>" or "fail <code>". A request while
+#                    it runs is dropped, with an event.
+# Any other verb, or one with arguments, is refused and logged. "card-event publish" writes the
+# state from its parts (the service does it once at its start); "card-event run-trim" is the
+# background worker of the trim.
+#
+# The state is /run/lume/card/state (contract version 1): the keys trim, plan and card2, set by
+# this handler and its workers, which are different processes: each key is a part (a file in
+# CARD_PARTS, root only) and state_publish writes the whole state from the parts (state.sh).
+# The check at the next boot has no request here: the launcher writes the marker
+# ROMS/system/card/check-next-boot itself, before the restart it starts right after.
 #
 # The trim also publishes its progress for the long-task screen (task trim, indeterminate;
 # lib.sh progress, launcher-adjustments 5.2).
 #
-# Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_STORAGE, FSTRIM, MOUNTPOINT, LOGS_RAM,
-# PROGRESS_DIR, CARD_MOUNTS, CARD_BLOCK, CARD_DEV, EXFATGROW, CARD2_BIN, CARD2_PID (and those of card2).
+# Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_PARTS, CARD_PID (the pid the state
+# names), CARD_STORAGE, FSTRIM, MOUNTPOINT, LOGS_RAM, PROGRESS_DIR, CARD_MOUNTS, CARD_BLOCK,
+# CARD_DEV, EXFATGROW, CARD2_BIN, CARD2_PID (and those of card2).
 . "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${CARD_LIBDIR:-/usr/libexec/lume}/logs.sh"
+. "${CARD_LIBDIR:-/usr/libexec/lume}/state.sh"
 
 CARD_DIR=${CARD_DIR:-$LUME_RUN/card}
+CARD_PARTS=${CARD_PARTS:-$LUME_RUN/card-work}
 CARD_STORAGE=${CARD_STORAGE:-/storage}
 FSTRIM=${FSTRIM:-fstrim}
 MOUNTPOINT=${MOUNTPOINT:-mountpoint}
@@ -32,8 +41,15 @@ MARKERS=$CARD_STORAGE/system/card
 # pid of the running trim worker (outside the request folder, which the game group can write)
 TRIM_PID=${CARD_TRIM_PID:-$LUME_RUN/card-trim.pid}
 
-set_status() {
-	run_write "$CARD_DIR/status" "$1"
+# publish: the state from its parts
+publish() {
+	state_publish "$CARD_DIR/state" 1 "$CARD_PARTS" "${CARD_PID:-}"
+}
+
+# set_part <key> <value>: one key of the state, and the state again
+set_part() {
+	state_part "$CARD_PARTS" "$1" "$2"
+	publish
 }
 
 # marker <name> <boot>: atomic write of a boot number into ROMS/system/card/
@@ -47,9 +63,9 @@ marker() {
 
 run_trim() {
 	local out rc bytes reason
-	set_status running
+	set_part trim running
 	if ! $MOUNTPOINT -q "$CARD_STORAGE"; then
-		set_status "fail no games partition"
+		set_part trim "fail no games partition"
 		event card FAIL "trim: no games partition"
 		rm -f "$TRIM_PID"
 		return 0
@@ -66,13 +82,13 @@ run_trim() {
 		bytes=${bytes:-0}
 		boot_n_var
 		marker last-trim "$BOOT_N" || event card FAIL "trim: last-trim not written"
-		set_status "ok $bytes"
+		set_part trim "ok $bytes"
 		event card OK "trim: $bytes bytes trimmed"
 	else
 		reason=$(printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | tail -n 1)
 		reason=${reason:-exit $rc}
 		progress_end trim fail
-		set_status "fail $reason"
+		set_part trim "fail $reason"
 		event card FAIL "trim: $reason"
 	fi
 	rm -f "$TRIM_PID"
@@ -91,27 +107,10 @@ request_trim() {
 		return 0
 	fi
 	event card OK "trim: started"
-	# the worker is detached so the next event is not held up
+	# the worker is detached so the next request is not held up
 	"$0" run-trim > /dev/null 2>&1 < /dev/null &
 	# a worker that already ended leaves no file (it removes it itself)
 	kill -0 "$!" 2>/dev/null && echo "$!" > "$TRIM_PID"
-	return 0
-}
-
-request_check() {
-	boot_n_var
-	if ! $MOUNTPOINT -q "$CARD_STORAGE"; then
-		set_status "fail no games partition"
-		event card FAIL "check-next-boot: no games partition"
-		return 0
-	fi
-	if marker check-next-boot "$BOOT_N"; then
-		set_status ok
-		event card OK "check-next-boot: requested for the next boot"
-	else
-		set_status "fail cannot write the request"
-		event card FAIL "check-next-boot: cannot write the request"
-	fi
 	return 0
 }
 
@@ -141,7 +140,7 @@ plan_text() {
 request_plan() {
 	local text
 	text=$(plan_text)
-	run_write "$CARD_DIR/expand-plan" "$text"
+	set_part plan "$text"
 	return 0
 }
 
@@ -155,32 +154,37 @@ request_card2() {
 		event card FAIL "card2: busy, request dropped"
 		return 0
 	fi
-	run_write "$CARD_DIR/card2-status" running
+	set_part card2 running
 	CARD2_PID=$CARD2_PID "$CARD2_BIN" > /dev/null 2>&1 < /dev/null &
 	kill -0 "$!" 2>/dev/null && echo "$!" > "$CARD2_PID"
 	return 0
 }
 
-if [ "$1" = run-trim ]; then
+case "${1:-}" in
+run-trim)
 	run_trim
 	exit 0
-fi
+	;;
+publish)
+	publish
+	exit 0
+	;;
+request) ;;
+*) exit 0 ;;
+esac
 
-# only closed writes and files moved in are requests (the status file is renamed in too)
-case "$1" in w|y) ;; *) exit 0 ;; esac
-name=$3
-# our own files (status, expand-plan, card2-status and their temporaries) are not requests
-case "$name" in status|expand-plan|card2-status|.*|'') exit 0 ;; esac
-[ -f "$CARD_DIR/$name" ] || exit 0
-rm -f "$CARD_DIR/$name"
-case "$name" in
+verb=${2:-}
+[ -n "$verb" ] || exit 0
+shown=$(printf '%s' "$verb" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-32)
+# no verb of this service takes arguments
+if [ -n "${3:-}" ]; then
+	event card FAIL "refused request: $shown with arguments"
+	exit 0
+fi
+case "$verb" in
 trim) request_trim ;;
-check-next-boot) request_check ;;
 plan-expand) request_plan ;;
 build-card2) request_card2 ;;
-*)
-	shown=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-32)
-	event card FAIL "refused request: $shown"
-	;;
+*) event card FAIL "refused request: $shown" ;;
 esac
 exit 0

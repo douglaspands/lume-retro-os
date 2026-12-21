@@ -98,16 +98,18 @@ mounts
 export CARD_LIBDIR="$LIB" CARD_DIR="$W/card" LOGS_RAM="$W/logs" PROGRESS_DIR="$W/progress" CARD_MOUNTS="$W/mounts" \
 	CARD2_SRC="$SRC" CARD2_DST="$W/dev/mmcblk1" CARD2_SYS="$W/sys" CARD2_BOOT="$B" CARD2_WORK="$W/work" \
 	CARD2_PID="$W/card2.pid" MKFS_VFAT="busybox mkfs.vfat" CARD2_MOUNT="$W/bin/mount" CARD2_UMOUNT="$W/bin/umount" \
-	MOUNT_LOG="$W/mount.log"
+	MOUNT_LOG="$W/mount.log" CARD_PARTS="$W/parts" CARD_PID=1
 D=$W/dev/mmcblk1
 newcard() {  # <MiB>: a used card in slot 2 (another table, data everywhere)
 	rm -f "$D"; truncate -s "$1M" "$D"
 	tr '\000' '\252' < /dev/zero | dd of="$D" bs=1M count=8 conv=notrunc iflag=fullblock 2>/dev/null
 	printf 'label: dos\nlabel-id: 0x12345678\nstart=2048, type=c\n' | sfdisk -q "$D"
-	: > "$W/mount.log"; rm -f "$W/card/card2-status"
+	: > "$W/mount.log"; forget_status
 }
+forget_status() { rm -f "$W/parts/card2" "$W/card/state"; }
 run() { env "$@" busybox sh "$C2" > "$W/out" 2>&1; }   # run [VAR=value...]
-status() { cat "$W/card/card2-status" 2>/dev/null; }
+# the key card2 of the state of lume-card (docs/SERVICOS.md, section 9)
+status() { sed -n 's/^card2 //p' "$W/card/state" 2>/dev/null; }
 events() { cat "$W/logs/events.pending" 2>/dev/null; }
 untouched() { [ "$(sum "$SRC")" = "$SRC_SUM" ]; }
 p() { part_field "$D" "$@"; }
@@ -117,6 +119,7 @@ newcard 300
 run
 N=$((300 * 2048))
 check "built: status ok with the ROMS bytes" '[ "$(status)" = "ok $(( (N - P2S) * 512 ))" ]'
+check "built: the state is the frozen sample (contract version 1, the pid of the service)" '[ "$(cat "$W/card/state")" = "$(printf "version 1\ncard2 ok %s\npid 1" $(( (N - P2S) * 512 )))" ]'
 check "built: the system card untouched" 'untouched'
 check "built: the Lume signature, written last" '[ "$(bytes "$D" 440 4)" = 324d554c ]'
 check "built: the boot code of the system card" '[ "$(dd if="$D" bs=9 count=1 2>/dev/null)" = "boot code" ]'
@@ -145,7 +148,7 @@ check "built: the initramfs takes its ROMS as it is" '[ "$(decide_p2 "$D")" = ch
 newcard 1000
 run
 check "1000 MiB: ROMS to the end" '[ "$(status)" = "ok $(( (1000 * 2048 - P2S) * 512 ))" ] && [ "$(p 2 size)" = $((1000 * 2048 - P2S)) ] && untouched'
-SUM=$(sum "$D"); rm -f "$W/card/card2-status"
+SUM=$(sum "$D"); forget_status
 run
 check "built again over a Lume card: the same card" '[ "$(status | cut -d" " -f1)" = ok ] && [ "$(bytes "$D" 440 4)" = 324d554c ] && untouched'
 
@@ -167,12 +170,12 @@ printf '/dev/sda1 %s vfat ro 0 0\n' "$B" > "$W/mounts"; run; refused "/boot on a
 mounts
 echo MMC > "$W/sys/mmcblk1/device/type"; run; refused "not an SD card" notsd
 echo SD > "$W/sys/mmcblk1/device/type"
-mv "$D" "$D.away"; rm -f "$W/card/card2-status"; run; R=$(status); mv "$D.away" "$D"
+mv "$D" "$D.away"; forget_status; run; R=$(status); mv "$D.away" "$D"
 check "refused, no card in slot 2: fail nocard" '[ "$R" = "fail nocard" ] && untouched'
-rm -f "$W/card/card2-status"
+forget_status
 sleep 30 & SLEEPER=$!
 echo "$SLEEPER" > "$W/card2.pid"; run
-check "busy: a second run does nothing" '[ ! -e "$W/card/card2-status" ] && [ "$(sum "$D")" = "$SUM" ] && events | grep -q "card FAIL card2: busy, request dropped$"'
+check "busy: a second run does nothing" '[ -z "$(status)" ] && [ "$(sum "$D")" = "$SUM" ] && events | grep -q "card FAIL card2: busy, request dropped$"'
 kill "$SLEEPER"; rm -f "$W/card2.pid"
 
 ### 4. a failure in the middle: card 2 never carries the signature; the system card untouched
@@ -201,18 +204,17 @@ exec busybox sh "$C2" "\$@"
 EOF
 chmod +x "$W/bin/card2"
 export CARD2_BIN=$W/bin/card2
-: > "$W/card/build-card2"; $EV w "$W/card" build-card2
-check "request: running at once, request deleted" '[ "$(status)" = running ] || [ "$(status | cut -d" " -f1)" = ok ]'
-check "request: the file is gone" '[ ! -e "$W/card/build-card2" ]'
+forget_status
+$EV request build-card2
+check "request: running at once, or already done" '[ "$(status)" = running ] || [ "$(status | cut -d" " -f1)" = ok ]'
 n=0; while [ "$(status)" = running ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
 check "request: the worker built the card" '[ "$(status | cut -d" " -f1)" = ok ] && [ "$(bytes "$D" 440 4)" = 324d554c ] && untouched'
-$EV y "$W/card" card2-status
-check "request: card2-status is no request" '[ -e "$W/card/card2-status" ]'
+check "request: the state says so, in the contract's format" '[ "$(sed -n 1p "$W/card/state")" = "version 1" ] && [ "$(sed -n "\$p" "$W/card/state")" = "pid 1" ]'
 sleep 30 & SLEEPER=$!
-echo "$SLEEPER" > "$W/card2.pid"; : > "$W/card/build-card2"; $EV w "$W/card" build-card2
-check "request while one runs: dropped" '[ ! -e "$W/card/build-card2" ] && [ "$(events | grep -c "card2: busy, request dropped")" = 2 ]'
+echo "$SLEEPER" > "$W/card2.pid"; $EV request build-card2
+check "request while one runs: dropped" '[ "$(events | grep -c "card2: busy, request dropped")" = 2 ]'
 kill "$SLEEPER"; rm -f "$W/card2.pid"
-check "service: a stale card2-status goes at the start" 'grep -q "card2-status" aports/lume-saves/files/usr/libexec/lume/card'
+check "service: a stale state and its parts go at the start" 'grep -q "rm -rf \"\$CARD_PARTS\"" aports/lume-saves/files/usr/libexec/lume/card && grep -q "\"\$CARD_DIR\"/state" aports/lume-saves/files/usr/libexec/lume/card'
 check "package: the worker is executable in git" '[ -x aports/lume-saves/files/usr/libexec/lume/card2 ]'
 
 rm -rf "$W"
