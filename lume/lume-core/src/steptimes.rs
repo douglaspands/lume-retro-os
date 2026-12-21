@@ -49,8 +49,8 @@ pub const MAX_ENTRIES: usize = 512;
 pub const MAX_STEP: u32 = 64;
 
 /// The factory times, in centiseconds, of each step of the tasks published today (step 1
-/// first). A task whose steps are counted units (`fsck`, `index`, `migrate`) has one value for
-/// every unit; a step past the end of a list takes the list's last value.
+/// first). A task whose steps are counted units (`index`) has one value for every unit; a step
+/// past the end of a list takes the list's last value.
 ///
 /// Where the numbers come from:
 /// - `boot`: the GA36 boot of 2026-12-12 measured for task 16.5 (tasks.md): the splash starts
@@ -62,16 +62,14 @@ pub const MAX_STEP: u32 = 64;
 ///   writing to the card and the launcher's start is an estimate (no per-step log yet).
 /// - `power`: no measure yet; an estimate (closing the frontend, `persist flush` with its
 ///   `sync`, the remount of ROMS read-only). The console corrects it from the first power off.
-/// - `fsck` (a partition), `index` (a console folder), `migrate` (a step): estimates.
+/// - `index` (a console folder, drawn by the launcher itself): an estimate. The tasks `fsck`,
+///   `migrate` and `push` that were here were dropped with their screens (nothing wrote them).
 pub const DEFAULTS: &[(&str, &[u64])] = &[
     ("boot", &[250, 420, 1270, 400]),
     ("load", &[230, 5, 320]),
     ("exit", &[120, 30, 90]),
     ("power", &[50, 150, 100]),
-    ("fsck", &[300]),
     ("index", &[50]),
-    ("migrate", &[100]),
-    ("push", &[1000, 300, 500]),
 ];
 
 /// The factory time of step `step` (1-based) of `task`, in centiseconds.

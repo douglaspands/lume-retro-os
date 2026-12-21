@@ -324,7 +324,7 @@ pub fn board_mixer(profile: &Path) -> Option<Mixer> {
                     amp: None,
                     old: None,
                     level_dir: LEVEL_DIR.into(),
-                    output_file: lume_core::audio::output_path(),
+                    output_file: lume_core::audio::state_path(),
                     btaudio: BTAUDIO.into(),
                 });
             }
@@ -953,8 +953,8 @@ mod tests {
         assert!(!r36s.switch && r36s.keep.is_none() && r36s.old.is_none());
         let vm = profile_mixer("vm");
         assert_eq!((vm.card.as_str(), vm.ctl.as_str(), vm.scale), ("0", "Master", None));
-        assert_eq!((ga36.level_dir.as_path(), ga36.output_file.clone()), (Path::new(LEVEL_DIR), lume_core::audio::output_path()));
-        assert!(ga36.output_file.ends_with("audio/output"));
+        assert_eq!((ga36.level_dir.as_path(), ga36.output_file.clone()), (Path::new(LEVEL_DIR), lume_core::audio::state_path()));
+        assert!(ga36.output_file.ends_with("audio/state"));
         // a control name with spaces
         let p = lume_core::testdir::TestDir::new("lume-mixer-conf");
         std::fs::write(&p, "name X\nmixer card0 AIF1 DA0 5\nmixer_scale 0 63 64 1500\n").unwrap();
@@ -978,7 +978,13 @@ mod tests {
     /// The mixer and the guard of its folder (keep it until the end of the test).
     fn temp_mixer(board: &str, tag: &str) -> (Mixer, lume_core::testdir::TestDir) {
         let dir = lume_core::testdir::TestDir::create(&format!("lume-vol-{tag}"));
-        (Mixer { level_dir: dir.join("audio"), output_file: dir.join("output"), ..profile_mixer(board) }, dir)
+        (Mixer { level_dir: dir.join("audio"), output_file: dir.join("state"), ..profile_mixer(board) }, dir)
+    }
+
+    /// The state of the audio service naming `output` as the active one, as jack and btaudio
+    /// write it (docs/SERVICOS.md, section 4).
+    fn put_output(m: &Mixer, output: &str) {
+        std::fs::write(&m.output_file, format!("version 1\noutput {output}\nwired speaker\n")).unwrap();
     }
 
     #[test]
@@ -1004,12 +1010,15 @@ mod tests {
         // R36S: each output its own file, chosen by the jack service's output file
         let (r, _d) = temp_mixer("r36s", "r36s");
         r.save(70).unwrap();
-        std::fs::write(&r.output_file, "headphones\n").unwrap();
+        put_output(&r, "headphones");
         assert_eq!(r.output_name(), "headphones");
         r.save(30).unwrap();
         assert_eq!(r.level_with(|_| None), Some(30));
-        std::fs::write(&r.output_file, "speaker\n").unwrap();
+        put_output(&r, "speaker");
         assert_eq!(r.level_with(|_| None), Some(70));
+        // a state this build does not read is the speaker (the launcher never stops for it)
+        std::fs::write(&r.output_file, "version 2\noutput headphones\n").unwrap();
+        assert_eq!(r.output_name(), "speaker");
         // the vm: amixer's own percent
         let vm = profile_mixer("vm");
         assert_eq!(vm.level_with(|_| Some(sget(160))), Some(83));
@@ -1036,7 +1045,7 @@ mod tests {
         assert_eq!(r.set_args(100), vec![s(&["Master", "215"]), sp("on")]);
         assert_eq!(r.set_args(5), vec![s(&["Master", "94"]), sp("on")]);
         assert_eq!(r.set_args(0), vec![s(&["Master", "0"]), sp("off")]);
-        std::fs::write(&r.output_file, "headphones\n").unwrap();
+        put_output(&r, "headphones");
         assert_eq!(r.set_args(70), vec![s(&["Master", "202"]), sp("off")]);
         assert_eq!(r.set_args(100), vec![s(&["Master", "231"]), sp("off")]);
         assert_eq!(r.set_args(5), vec![s(&["Master", "105"]), sp("off")]);
@@ -1044,7 +1053,7 @@ mod tests {
         // 172 is 46% on the headphones and 58% on the speaker
         let sget = |_: &str| Some("  Front Left: Playback 172 [67%]\n".to_string());
         assert_eq!(r.level_with(sget), Some(46));
-        std::fs::write(&r.output_file, "speaker\n").unwrap();
+        put_output(&r, "speaker");
         assert_eq!(r.level_with(sget), Some(58));
         assert_eq!(profile_mixer("vm").set_args(40), vec![s(&["Master", "40%"])]);
     }
@@ -1064,7 +1073,7 @@ mod tests {
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
             m.btaudio = fake;
             m.save(40).unwrap();                       // the wired output's level
-            std::fs::write(&m.output_file, "bluetooth\n").unwrap();
+            put_output(&m, "bluetooth");
             assert_eq!(m.output_name(), "bluetooth");
             assert_eq!(m.level_with(|_| panic!("no amixer for the headset")), Some(70));
             assert!(m.set_args(55).is_empty());
@@ -1073,7 +1082,7 @@ mod tests {
             assert_eq!(std::fs::read_to_string(m.level_dir.join("level-bluetooth")).unwrap(), "55\n");
             assert_eq!(m.level_with(|_| None), Some(55));
             // the headset dropped: the wired level is untouched
-            std::fs::write(&m.output_file, "speaker\n").unwrap();
+            put_output(&m, "speaker");
             assert_eq!(m.level_with(|_| None), Some(40));
         }
     }

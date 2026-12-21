@@ -742,12 +742,12 @@ AfterBootCheck = Callable[[object, BootState], "str | None"]
 
 # The board, the build of its <board>/SLOTS on BOOT ("-" without one), then the `lume: slots:`
 # and `lume: root:` lines the initramfs logged in this boot (initramfs/lib/slots.sh), from the
-# boot log in RAM, else the one on ROMS, else the kernel buffer
+# boot log on ROMS (there is no copy in RAM), else the kernel buffer
 SLOTS_MOUNTED = (
     'n=$(cat /run/lume/logs/boot-n 2>/dev/null); b=$(cat /etc/lume/board 2>/dev/null); '
     'echo "${b:--}"; s=$(sed -n "s/^build //p" "/boot/$b/SLOTS" 2>/dev/null); '
     'echo "${s:--}"; shown=; '
-    'for f in "/run/lume/logs/boot/boot-$n.log" "/storage/logs/boot/boot-$n.log"; do '
+    'for f in "/storage/logs/boot/boot-$n.log"; do '
     'if [ -n "$n" ] && [ -f "$f" ]; then grep -E "lume: (slots|root): " "$f"; shown=1; break; '
     'fi; done; [ -n "$shown" ] || dmesg | grep -E "lume: (slots|root): "; true')
 

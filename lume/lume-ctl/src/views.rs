@@ -14,7 +14,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 
 use lume_core::contract::{self, SendError, Service, Unavailable};
-use lume_core::{bluetooth, cardreq, clock, link, paths, power, powerstate, progress, sleep, wifi};
+use lume_core::{audio, bluetooth, cardreq, clock, link, paths, power, powerstate, progress, sleep, wifi};
 
 /// What `status` shows of one service.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +58,9 @@ pub enum Legacy {
     File(fn() -> PathBuf),
     /// The JSON state of `lume-link`, a frozen exception of the contract (D2).
     Link,
+    /// A service that only has a contract `state`: with none it is not running (the audio state
+    /// is absent on the GA36 without a headset, and its folder holds files that are not state).
+    StateOnly,
 }
 
 /// What came of a request.
@@ -144,21 +147,30 @@ pub fn table() -> Vec<View> {
         },
         View {
             name: "card",
-            about: "lume-card: card maintenance",
+            about: "lume-card: card maintenance (the contract: state and cmd)",
             dir: cardreq::request_dir,
-            contract: Some(V1),
+            contract: Some(cardreq::VERSIONS),
             legacy: Legacy::Folder,
-            requests: "trim",
-            send: Some(send_card),
+            requests: "trim | plan-expand (build-card2 formats the card in slot 2: from the launcher only)",
+            send: None,
         },
         View {
             name: "clock",
-            about: "lume-clock: setting the time",
+            about: "lume-clock: setting the time (the contract: state and cmd)",
             dir: clock::request_dir,
-            contract: Some(V1),
+            contract: Some(clock::VERSIONS),
             legacy: Legacy::Folder,
             requests: "set <epoch seconds, UTC>",
-            send: Some(send_clock),
+            send: None,
+        },
+        View {
+            name: "audio",
+            about: "jack and btaudio: the sound output in use (state only; absent means the speaker)",
+            dir: audio::dir,
+            contract: Some(audio::VERSIONS),
+            legacy: Legacy::StateOnly,
+            requests: "",
+            send: None,
         },
         View {
             name: "progress",
@@ -207,6 +219,7 @@ impl States {
             Legacy::FolderJoined => folder(&(v.dir)(), true),
             Legacy::File(path) => file(&path()),
             Legacy::Link => link_block(),
+            Legacy::StateOnly => Block::NotRunning,
         }
     }
 }
@@ -225,6 +238,9 @@ pub fn watched(v: &View) -> (PathBuf, Option<PathBuf>) {
 pub fn request(v: &View, args: &[String]) -> Outcome {
     if args.is_empty() {
         return Outcome::Usage("no request".into());
+    }
+    if v.requests.is_empty() {
+        return Outcome::Usage(format!("{} takes no requests", v.name));
     }
     if let Some(versions) = v.contract {
         let svc = Service::at(v.name, (v.dir)(), versions);
@@ -401,36 +417,6 @@ fn send_link(args: &[String]) -> Outcome {
     }
 }
 
-fn send_card(args: &[String]) -> Outcome {
-    if words(args).as_slice() != ["trim"] {
-        return Outcome::Usage("not a card request".into());
-    }
-    // the client makes the folder; without the service nobody would take the request
-    if !cardreq::request_dir().is_dir() {
-        return Outcome::NotRunning;
-    }
-    match cardreq::request(cardreq::Verb::Trim) {
-        Ok(()) => Outcome::Sent,
-        Err(e) => Outcome::Refused(e.to_string()),
-    }
-}
-
-fn send_clock(args: &[String]) -> Outcome {
-    let epoch = match words(args).as_slice() {
-        ["set", n] => match n.parse::<u64>() {
-            Ok(n) => n,
-            Err(_) => return Outcome::Usage("set <epoch seconds>".into()),
-        },
-        _ => return Outcome::Usage("not a clock request".into()),
-    };
-    match clock::request_clock_set(epoch) {
-        Ok(()) => Outcome::Sent,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Outcome::NotRunning,
-        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Outcome::Usage(e.to_string()),
-        Err(e) => Outcome::Refused(e.to_string()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,9 +431,10 @@ mod tests {
         for v in &t {
             assert!(contract::is_key(v.name), "{}", v.name);
             assert!((v.dir)().ends_with(v.name), "{}: the folder is /run/lume/<name>", v.name);
-            // a request needs a way to go: the service's own, or its contract `cmd`
-            assert_eq!(v.requests.is_empty(), v.send.is_none() && v.contract.is_none(), "{}", v.name);
-            assert!(v.send.is_some() || v.contract.is_some() || v.requests.is_empty(), "{}", v.name);
+            // a service that takes requests has a way to send them (its own, or the contract's
+            // `cmd`); one that takes none has no way of its own
+            assert!(!v.requests.is_empty() || v.send.is_none(), "{}", v.name);
+            assert!(v.requests.is_empty() || v.send.is_some() || v.contract.is_some(), "{}", v.name);
         }
     }
 

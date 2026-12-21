@@ -1,22 +1,37 @@
 #!/bin/sh
-# lume-card (device-fixes D4): waits for card maintenance requests in /run/lume/card/ with
-# inotifyd. Blocked in the kernel while idle: no loop, no timer, no CPU. The handler is
-# card-event; the folder belongs to root with the group "game" able to create files in it.
+# lume-card (device-fixes D4, lume-integration 3.4): card maintenance requests, one line each on
+# the FIFO /run/lume/card/cmd (the contract of docs/SERVICOS.md, section 19), answered in
+# /run/lume/card/state. The service reads the FIFO blocked in the kernel while idle: no loop, no
+# timer, no CPU. The handler is card-event; the folder belongs to root, the FIFO to the group
+# "game" (which may write to it), and everyone reads the state.
 #
-# Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_GROUP, CARD_HANDLER.
+# Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_GROUP, CARD_HANDLER, CARD_PARTS.
 . "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
 CARD_DIR=${CARD_DIR:-$LUME_RUN/card}
 CARD_GROUP=${CARD_GROUP:-game}
 CARD_HANDLER=${CARD_HANDLER:-/usr/libexec/lume/card-event}
+# the parts of the state, root only: card-event and its workers publish from them
+CARD_PARTS=${CARD_PARTS:-$LUME_RUN/card-work}
 
 mkdir -p "$CARD_DIR"
 chown "root:$CARD_GROUP" "$CARD_DIR" 2>/dev/null || log "card: cannot give $CARD_DIR to the group $CARD_GROUP"
-chmod 0775 "$CARD_DIR"
-# a status left by a service that died while trimming must not read as "running"
-rm -f "$CARD_DIR"/status "$CARD_DIR"/expand-plan "$CARD_DIR"/card2-status "$CARD_DIR"/.*.tmp.* "$LUME_RUN/card-trim.pid"
-# requests made before the service came up
-for f in "$CARD_DIR"/*; do
-	[ -f "$f" ] && "$CARD_HANDLER" w "$CARD_DIR" "${f##*/}"
+chmod 0755 "$CARD_DIR"
+# what a service that died while trimming left must not read as "running"
+rm -f "$CARD_DIR"/state "$CARD_DIR"/.*.tmp.* "$LUME_RUN/card-trim.pid"
+rm -rf "$CARD_PARTS"
+mkdir -p "$CARD_PARTS" && chmod 0700 "$CARD_PARTS"
+# the process the state names: the handler runs as its child, and so do the workers
+CARD_PID=$$
+export CARD_PID CARD_PARTS
+"$CARD_HANDLER" publish
+fifo_open "$CARD_DIR/cmd" 0620 "$CARD_GROUP" || {
+	log "card: cannot make $CARD_DIR/cmd"
+	rm -f "$CARD_DIR/state"
+	exit 1
+}
+# one request per line; the FIFO is open for writing here too, so the read never sees an end
+while read -r verb args <&3; do
+	"$CARD_HANDLER" request "$verb" "$args"
 done
-# w: file closed after writing (the launcher creates it empty), y: moved in
-exec inotifyd "$CARD_HANDLER" "$CARD_DIR:wy"
+rm -f "$CARD_DIR/state"
+exit 1

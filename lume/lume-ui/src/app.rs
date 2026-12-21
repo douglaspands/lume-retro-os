@@ -699,7 +699,8 @@ pub struct App<S: SystemAdapter> {
     /// the request folder of the clock service (/run/lume/clock)
     pub clock_run: PathBuf,
     /// a time request waits for the service's answer since then
-    time_asked: Option<Instant>,
+    /// "Set the time" asked, and the epoch asked: the answer of the service names the request
+    time_asked: Option<(Instant, u64)>,
     /// when the Card panel asked the service how much ROMS can grow (15.11)
     plan_asked: Option<Instant>,
     level: BTreeMap<&'static str, u8>,
@@ -1902,7 +1903,7 @@ impl<S: SystemAdapter> App<S> {
                                 self.leaving = power(false);
                             }
                             ConfirmKind::Optimize | ConfirmKind::Expand => {
-                                let name = if c.kind == ConfirmKind::Expand { lume_core::cardreq::EXPAND_REQUEST } else { lume_core::cardreq::Verb::CheckNextBoot.name() };
+                                let name = if c.kind == ConfirmKind::Expand { lume_core::cardreq::EXPAND_REQUEST } else { lume_core::cardreq::CHECK_REQUEST };
                                 match self.request_at_boot(name) {
                                     Ok(()) => {
                                         self.exit = Some(Exit::Restart);
@@ -3129,12 +3130,12 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// "Set" confirmed: the request to the clock service (lume-clock set <epoch> manual); the
-    /// answer comes in its status file, read on the ticks.
+    /// answer comes in its state, read on the ticks.
     fn request_time(&mut self) {
         let Some(epoch) = self.time_edit.and_then(|t| t.epoch()) else { return };
         match lume_core::clock::request_at(&self.clock_run, epoch) {
             Ok(()) => {
-                self.time_asked = Some(Instant::now());
+                self.time_asked = Some((Instant::now(), epoch));
                 self.time_edit = None;
                 self.panel_focus = None;
             }
@@ -3147,8 +3148,8 @@ impl<S: SystemAdapter> App<S> {
 
     /// The answer to "Set the time" (each tick while one waits): true when it came.
     fn poll_time(&mut self, now: Instant) -> bool {
-        let Some(asked) = self.time_asked else { return false };
-        match lume_core::clock::read_status_at(&self.clock_run) {
+        let Some((asked, epoch)) = self.time_asked else { return false };
+        match lume_core::clock::read_status_at(&self.clock_run, epoch) {
             Some(lume_core::clock::Status::Ok(_)) => {
                 self.time_asked = None;
                 self.clock_mark = self.clock_was_set();

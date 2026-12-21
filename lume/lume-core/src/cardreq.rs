@@ -1,48 +1,74 @@
-//! Card maintenance request interface (openspec device-fixes D4/D5, docs/LAUNCHER.md).
+//! Card maintenance request interface (openspec device-fixes D4/D5, lume-integration 3.4;
+//! docs/LAUNCHER.md, docs/SERVICOS.md section 9).
 //!
-//! The launcher asks the `lume-card` service for work by creating a file named after the verb
-//! in `/run/lume/card/` (folder of the group `game`); the service answers in
-//! `/run/lume/card/status`. The last runs are kept on the card, by boot number (no clock):
-//! `ROMS/system/card/last-trim`, `last-check` and the request `check-next-boot`.
+//! The launcher asks the `lume-card` service for work with one line on its request FIFO,
+//! `/run/lume/card/cmd` (the contract of docs/SERVICOS.md section 19, `contract::Service::send`:
+//! it never waits and never makes the FIFO), and the service answers in the keys of
+//! `/run/lume/card/state` (`version 1`, then):
 //!
-//! This module is the frozen contract: the service (writer of status and markers), the
-//! initramfs (reader of `check-next-boot`) and the launcher panel (reader) agree on it.
+//! ```text
+//! version 1
+//! card2 ok 63887458304
+//! plan part 3758096384
+//! trim ok 1288490188
+//! pid 812
+//! ```
 //!
-//! "Optimize now" (launcher-adjustments 15.4): the launcher writes `check-next-boot` itself
-//! (no race with the service before the reboot it starts right after), and the initramfs
-//! of the next boot checks ROMS, TRIMs it, then writes `last-check`, `last-trim` and
-//! `last-trim-result` (a status line: `ok <bytes>`, bare `ok` or `fail <reason>`). The same
-//! request also checks the BOOT partition (FAT) before it is mounted (15.12): `last-boot-check`
-//! says `ok <bytes of lost clusters recovered>` (`ok 0`: nothing to fix) or `fail <reason>`.
+//! `trim` and `card2` hold a [`Status`] (`running`, `ok <bytes>`, `fail <reason>`), `plan` a
+//! [`Growth`]. The keys that were never set are not there. The last runs are kept on the card, by
+//! boot number (no clock): `ROMS/system/card/last-trim`, `last-check` and the request
+//! `check-next-boot`.
+//!
+//! This module is the frozen contract: the service (writer of the state and of the markers), the
+//! initramfs (reader of `check-next-boot`) and the launcher panel (reader) agree on it. The
+//! shell writer's sample is in `tests/card/test_card.sh`.
+//!
+//! "Optimize now" (launcher-adjustments 15.4): the launcher writes `check-next-boot` itself on
+//! the card (no race with the service before the reboot it starts right after; the service has
+//! no request for it), and the initramfs of the next boot checks ROMS, TRIMs it, then writes
+//! `last-check`, `last-trim` and `last-trim-result` (a status line: `ok <bytes>`, bare `ok` or
+//! `fail <reason>`). The same request also checks the BOOT partition (FAT) before it is mounted
+//! (15.12): `last-boot-check` says `ok <bytes of lost clusters recovered>` (`ok 0`: nothing to
+//! fix) or `fail <reason>`. That marker is on the card, not in `/run`: it stays as it is.
 //!
 //! "Expand to the end of the card" (launcher-adjustments 15.11): the same way, with the request
 //! `expand-next-boot` and the answers `last-expand` and `last-expand-result` of the initramfs. How
 //! much the games partition can grow is asked of the service (`plan-expand`, only root reads the
-//! raw partition), which answers in `/run/lume/card/expand-plan`.
+//! raw partition), which answers in the key `plan` of its state. The plan only depends on the
+//! partition table, which does not change while the console runs: the answer of an earlier
+//! request is as good as a new one, so the launcher does not wait for a fresh one.
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use crate::contract::{SendError, Service};
 use crate::{atomic, paths};
 
-/// A request the launcher can make. Any other file name in the request folder is refused.
+/// The state versions this build reads; the service writes the last one.
+pub const VERSIONS: &[u32] = &[1];
+
+/// A request the launcher (or `lume-ctl`) can make: the first word of a line of the FIFO. Any
+/// other verb is refused by the service, with an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
-    /// `fstrim -v /storage`.
+    /// `fstrim -v /storage`; the key `trim` of the state.
     Trim,
-    /// Creates `ROMS/system/card/check-next-boot`.
-    CheckNextBoot,
+    /// How much the games partition can grow; the key `plan`.
+    PlanExpand,
+    /// Formats the card of slot 2 and builds Lume on it; the key `card2`.
+    BuildCard2,
 }
 
 impl Verb {
-    pub const ALL: [Verb; 2] = [Verb::Trim, Verb::CheckNextBoot];
+    pub const ALL: [Verb; 3] = [Verb::Trim, Verb::PlanExpand, Verb::BuildCard2];
 
-    /// The file name of the request.
+    /// The word of the request.
     pub fn name(self) -> &'static str {
         match self {
             Verb::Trim => "trim",
-            Verb::CheckNextBoot => "check-next-boot",
+            Verb::PlanExpand => "plan-expand",
+            Verb::BuildCard2 => "build-card2",
         }
     }
 
@@ -51,7 +77,9 @@ impl Verb {
     }
 }
 
-/// Content of `/run/lume/card/status`.
+/// A result of the state: the key `trim` (`running`, `ok <bytes>`, `fail <reason>`), the key
+/// `card2` (`running`, `ok <bytes of the new ROMS>`, `fail <code>`), and the result lines of the
+/// initramfs on the card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     /// `running`: a trim is in progress.
@@ -94,13 +122,19 @@ impl Status {
     }
 }
 
-/// Request folder: `$LUME_RUN/card` (default `/run/lume/card`).
+/// The service folder: `$LUME_RUN/card` (default `/run/lume/card`), with `state` and `cmd`.
 pub fn request_dir() -> PathBuf {
     crate::paths::CARD.path()
 }
 
-pub fn status_path() -> PathBuf {
-    request_dir().join("status")
+/// The service in the folder `dir` (the launcher's, movable in tests).
+pub fn service_in(dir: &Path) -> Service {
+    Service::at("card", dir.to_path_buf(), VERSIONS)
+}
+
+/// The service in [`request_dir`].
+pub fn service() -> Service {
+    service_in(&request_dir())
 }
 
 /// Marker folder on the card: `ROMS/system/card`.
@@ -116,8 +150,12 @@ pub fn last_check_path() -> PathBuf {
     marker_dir().join("last-check")
 }
 
+/// The request of the check at the next boot, in the marker folder: it is the initramfs that
+/// reads it (the launcher writes it, no service takes part), so it stays a file on the card.
+pub const CHECK_REQUEST: &str = "check-next-boot";
+
 pub fn check_request_path() -> PathBuf {
-    marker_dir().join("check-next-boot")
+    marker_dir().join(CHECK_REQUEST)
 }
 
 /// Name of the result of the last boot-time TRIM, in the marker folder.
@@ -131,41 +169,65 @@ pub const EXPAND_REQUEST: &str = "expand-next-boot";
 pub const LAST_EXPAND: &str = "last-expand";
 pub const LAST_EXPAND_RESULT: &str = "last-expand-result";
 
-/// The question to the service and its answer, in the request folder.
-pub const PLAN_REQUEST: &str = "plan-expand";
-pub const PLAN_ANSWER: &str = "expand-plan";
+/// The keys of the state: a trim's status, the plan of the expansion, the status of card 2
+/// ("Install on card 2", launcher-adjustments 20.2: the service's worker `card2` formats the card
+/// of slot 2 and builds Lume on it).
+pub const KEY_TRIM: &str = "trim";
+pub const KEY_PLAN: &str = "plan";
+pub const KEY_CARD2: &str = "card2";
 
-/// "Install on card 2" (launcher-adjustments 20.2): the request that formats the card of slot 2
-/// and builds Lume on it (the service's worker `card2`), and its status in the request folder:
-/// `running`, `ok <bytes of the new ROMS>` or `fail <code>` ([`Status`]).
-pub const CARD2_REQUEST: &str = "build-card2";
-pub const CARD2_STATUS: &str = "card2-status";
-
-/// Asks the service in the request folder `dir` how much the games partition can grow: the
-/// answer of an earlier question goes first, so [`read_plan`] only sees this one.
-pub fn ask_plan(dir: &std::path::Path) -> io::Result<()> {
-    let _ = fs::remove_file(dir.join(PLAN_ANSWER));
-    fs::write(dir.join(PLAN_REQUEST), b"")
+/// Sends `verb` to the service in the folder `dir`, without waiting. Errors, as the contract
+/// says them: no service is `NotFound`, a full FIFO `WouldBlock`.
+pub fn request_in(dir: &Path, verb: Verb) -> io::Result<()> {
+    service_in(dir).send(verb.name()).map_err(|e| match e {
+        SendError::NotRunning => io::Error::new(io::ErrorKind::NotFound, e),
+        SendError::Busy => io::Error::new(io::ErrorKind::WouldBlock, e),
+        SendError::Invalid(_) => io::Error::new(io::ErrorKind::InvalidInput, e),
+        SendError::Io(k) => io::Error::new(k, e),
+    })
 }
 
-/// The service's answer to [`ask_plan`] in `dir`; None while there is none.
-pub fn read_plan(dir: &std::path::Path) -> Option<Growth> {
-    fs::read_to_string(dir.join(PLAN_ANSWER)).ok().map(|t| Growth::parse(&t))
+/// Launcher side: asks the service for `verb`.
+pub fn request(verb: Verb) -> io::Result<()> {
+    request_in(&request_dir(), verb)
 }
 
-/// Asks the service in `dir` to build Lume on the card of slot 2: the status of an earlier run
-/// goes first, then the request (the folder made if needed).
-pub fn ask_card2(dir: &std::path::Path) -> io::Result<()> {
-    let _ = fs::remove_file(dir.join(CARD2_STATUS));
-    fs::create_dir_all(dir)?;
-    fs::write(dir.join(CARD2_REQUEST), b"")
+/// The value of `key` in the state of the service in `dir`; None for a service that does not run
+/// (no state, a `pid` that is gone), a version this build does not know (logged once per read), a
+/// state out of the format, or a key not set yet.
+fn read_key(dir: &Path, key: &str) -> Option<String> {
+    service_in(dir).reader("lume").read().ok()?.get(key).map(str::to_string)
 }
 
-/// The status of this boot's run on card 2 in `dir` (`running`, `ok <bytes>`, `fail <code>`);
-/// None without one or with a broken one.
-pub fn read_card2_status(dir: &std::path::Path) -> Option<Status> {
-    Status::parse(&fs::read_to_string(dir.join(CARD2_STATUS)).ok()?)
+/// Asks the service in `dir` how much the games partition can grow. A state from an earlier
+/// question stays (it is the same answer, see the module docs): [`read_plan`] reads it.
+pub fn ask_plan(dir: &Path) -> io::Result<()> {
+    request_in(dir, Verb::PlanExpand)
 }
+
+/// The plan in the state of the service in `dir`; None while there is none.
+pub fn read_plan(dir: &Path) -> Option<Growth> {
+    read_key(dir, KEY_PLAN).map(|t| Growth::parse(&t))
+}
+
+/// Asks the service in `dir` to build Lume on the card of slot 2. The service answers `card2
+/// running` at once, then `ok <bytes>` or `fail <code>`; the result of an earlier run stays in
+/// the state until it does.
+pub fn ask_card2(dir: &Path) -> io::Result<()> {
+    request_in(dir, Verb::BuildCard2)
+}
+
+/// The status of this boot's run on card 2 in the state of the service in `dir` (`running`,
+/// `ok <bytes>`, `fail <code>`); None without one or with a broken one.
+pub fn read_card2_status(dir: &Path) -> Option<Status> {
+    Status::parse(&read_key(dir, KEY_CARD2)?)
+}
+
+/// The status of this boot's last trim in the state of the service in `dir`.
+pub fn read_trim_status(dir: &Path) -> Option<Status> {
+    Status::parse(&read_key(dir, KEY_TRIM)?)
+}
+
 /// The disk of slot 2 on both consoles (the `mmc1` of their device trees, P-119).
 pub const SLOT2_DISK: &str = "mmcblk1";
 
@@ -261,28 +323,11 @@ pub fn last_check() -> Option<u64> {
     read_boot(last_check_path())
 }
 
-/// Boot number written by the request `check-next-boot`; `None` = no request pending.
+/// Boot number written in the marker `check-next-boot`; `None` = no request pending.
 /// A file that exists with invalid content still is a pending request for the initramfs
 /// (it tests existence); this reader only reports the number.
 pub fn check_requested() -> Option<u64> {
     read_boot(check_request_path())
-}
-
-/// Current status; `None` when the file is missing or invalid.
-pub fn read_status() -> Option<Status> {
-    Status::parse(&fs::read_to_string(status_path()).ok()?)
-}
-
-/// Launcher side: asks the service for `verb` (creates the empty request file).
-pub fn request(verb: Verb) -> io::Result<()> {
-    let dir = request_dir();
-    fs::create_dir_all(&dir)?;
-    fs::write(dir.join(verb.name()), b"")
-}
-
-/// Service side: publishes the status.
-pub fn write_status(status: &Status) -> io::Result<()> {
-    atomic::write(&status_path(), status.render().as_bytes())
 }
 
 /// Service side: records the boot of the last trim.
@@ -310,7 +355,10 @@ mod tests {
             assert_eq!(Verb::parse(v.name()), Some(v));
         }
         assert_eq!(Verb::parse("trim"), Some(Verb::Trim));
-        assert_eq!(Verb::parse("check-next-boot"), Some(Verb::CheckNextBoot));
+        assert_eq!(Verb::parse("plan-expand"), Some(Verb::PlanExpand));
+        assert_eq!(Verb::parse("build-card2"), Some(Verb::BuildCard2));
+        // the check at the next boot is a marker on the card, no request of the service
+        assert_eq!(Verb::parse("check-next-boot"), None);
         assert_eq!(Verb::parse("status"), None);
         assert_eq!(Verb::parse("rm"), None);
         assert_eq!(Verb::parse(""), None);
@@ -352,31 +400,68 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    fn mkfifo(p: &Path) {
+        let c = std::ffi::CString::new(p.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o620) }, 0);
+    }
+
+    /// What `card-event` writes for a trim, a plan and a card 2 (tests/card/test_card.sh and
+    /// test_card2.sh check the shell's text against this same sample): the writer's side of the
+    /// contract is the shell, the reader's side is read here.
+    const SAMPLE: &str = "version 1\ncard2 ok 63887458304\nplan part 3758096384\ntrim ok 1288490188\npid 1\n";
+
     #[test]
-    fn plan_and_card2_requests_in_the_folder() {
-        let d = crate::testdir::TestDir::create("lume-cardreq-dir");
-        // the plan: an old answer goes with the question
-        fs::write(d.join("expand-plan"), "all 5\n").unwrap();
-        ask_plan(&d).unwrap();
-        assert!(d.join("plan-expand").is_file());
-        assert_eq!(read_plan(&d), None);
-        fs::write(d.join("expand-plan"), "part 3758096384\n").unwrap();
+    fn the_state_the_shell_writes_is_read() {
+        let d = crate::testdir::TestDir::create("lume-cardreq-state");
+        assert_eq!((read_plan(&d), read_card2_status(&d), read_trim_status(&d)), (None, None, None), "no service");
+        fs::write(d.join("state"), SAMPLE).unwrap();
         assert_eq!(read_plan(&d), Some(Growth::Part(3758096384)));
-        fs::write(d.join("expand-plan"), "fail refused\n").unwrap();
-        assert_eq!(read_plan(&d), Some(Growth::None));
-        // card 2: the status of an earlier run goes with the request; the folder is made
-        let sub = d.join("card");
-        fs::create_dir_all(&sub).unwrap();
-        fs::write(sub.join("card2-status"), "fail 3\n").unwrap();
-        ask_card2(&sub).unwrap();
-        assert!(sub.join("build-card2").is_file());
-        assert_eq!(read_card2_status(&sub), None);
-        ask_card2(&d.join("new")).unwrap();
-        assert!(d.join("new/build-card2").is_file());
-        for (text, s) in [("running\n", Status::Running), ("ok 63887458304\n", Status::Ok(Some(63887458304))), ("fail 7\n", Status::Fail("7".into()))] {
-            fs::write(sub.join("card2-status"), text).unwrap();
-            assert_eq!(read_card2_status(&sub), Some(s));
+        assert_eq!(read_card2_status(&d), Some(Status::Ok(Some(63887458304))));
+        assert_eq!(read_trim_status(&d), Some(Status::Ok(Some(1288490188))));
+        // the service just started: no key set, nothing is none
+        fs::write(d.join("state"), "version 1\npid 1\n").unwrap();
+        assert_eq!((read_plan(&d), read_card2_status(&d), read_trim_status(&d)), (None, None, None));
+        // each result the service has
+        for (text, s) in [("running", Status::Running), ("ok 63887458304", Status::Ok(Some(63887458304))), ("fail 7", Status::Fail("7".into()))] {
+            fs::write(d.join("state"), format!("version 1\ncard2 {text}\npid 1\n")).unwrap();
+            assert_eq!(read_card2_status(&d), Some(s));
         }
+        // a plan the service could not make is no growth, and is an answer all the same
+        fs::write(d.join("state"), "version 1\nplan fail refused: not exFAT\npid 1\n").unwrap();
+        assert_eq!(read_plan(&d), Some(Growth::None));
+        // a version this build does not know, a cut state, a service that died: unavailable
+        for text in ["version 2\nplan all 5\npid 1\n", "version 1\nplan all 5", "version 1\nplan all 5\npid 4194304\n"] {
+            fs::write(d.join("state"), text).unwrap();
+            assert_eq!(read_plan(&d), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn requests_are_lines_of_the_fifo() {
+        use std::io::Read;
+        use std::os::unix::fs::OpenOptionsExt;
+        let d = crate::testdir::TestDir::create("lume-cardreq-dir");
+        // no service: nothing is made and the answer is at once
+        for r in [ask_plan(&d), ask_card2(&d), request_in(&d, Verb::Trim)] {
+            assert_eq!(r.unwrap_err().kind(), io::ErrorKind::NotFound);
+        }
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 0, "the FIFO is never made by who asks");
+        mkfifo(&d.join("cmd"));
+        let mut rd = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(d.join("cmd")).unwrap();
+        ask_plan(&d).unwrap();
+        ask_card2(&d).unwrap();
+        request_in(&d, Verb::Trim).unwrap();
+        let mut got = String::new();
+        rd.read_to_string(&mut got).ok();
+        assert_eq!(got, "plan-expand\nbuild-card2\ntrim\n");
+        // the service side takes the same words back
+        for line in got.lines() {
+            assert!(Verb::parse(crate::contract::parse_request(line).unwrap().0).is_some());
+        }
+        // the earlier result stays in the state until the service answers the new request
+        fs::write(d.join("state"), "version 1\ncard2 fail 3\npid 1\n").unwrap();
+        ask_card2(&d).unwrap();
+        assert_eq!(read_card2_status(&d), Some(Status::Fail("3".into())));
     }
 
     #[test]
@@ -431,7 +516,6 @@ mod tests {
         assert_eq!(last_trim(), None);
         assert_eq!(last_check(), None);
         assert_eq!(check_requested(), None);
-        assert_eq!(read_status(), None);
 
         write_last_trim(150).unwrap();
         write_last_check(151).unwrap();
@@ -440,20 +524,17 @@ mod tests {
         assert_eq!(last_check(), Some(151));
         assert_eq!(check_requested(), Some(152));
         assert!(d.join("storage/system/card/last-trim").is_file());
+        // the marker the initramfs reads keeps its name and place (launcher-adjustments 15.12)
+        assert_eq!(check_request_path(), d.join("storage/system/card/check-next-boot"));
+        assert_eq!(fs::read_to_string(check_request_path()).unwrap(), "152\n");
 
-        write_status(&Status::Running).unwrap();
-        assert_eq!(read_status(), Some(Status::Running));
-        write_status(&Status::Ok(Some(4096))).unwrap();
-        assert_eq!(read_status(), Some(Status::Ok(Some(4096))));
-
-        // invalid content reads as never / no status
+        // invalid content reads as never
         fs::write(last_trim_path(), "garbage").unwrap();
-        fs::write(status_path(), "???").unwrap();
         assert_eq!(last_trim(), None);
-        assert_eq!(read_status(), None);
 
-        request(Verb::Trim).unwrap();
-        assert!(d.join("run/card/trim").is_file());
+        // the service folder follows LUME_RUN
+        assert_eq!(request_dir(), d.join("run/card"));
+        assert_eq!(request(Verb::Trim).unwrap_err().kind(), io::ErrorKind::NotFound);
 
         // the boot-time TRIM result
         let md = marker_dir();

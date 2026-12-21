@@ -39,14 +39,8 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("ld_e3", "Back to the launcher", "Voltando ao launcher", "Volviendo al launcher"),
     ("ld_p1", "Closing apps", "Fechando os apps", "Cerrando las apps"),
     ("ld_p3", "Unmounting the card", "Desmontando o cartão", "Desmontando la tarjeta"),
-    ("ld_tfsck", "Checking the card", "Verificando o cartão", "Verificando la tarjeta"),
     ("ld_ttrim", "Optimizing the card", "Otimizando o cartão", "Optimizando la tarjeta"),
     ("ld_tindex", "Refreshing the lists", "Atualizando as listas", "Actualizando las listas"),
-    ("ld_tpush", "Receiving an update", "Recebendo uma atualização", "Recibiendo una actualización"),
-    ("ld_tmigrate", "Updating settings", "Atualizando as configurações", "Actualizando los ajustes"),
-    ("ld_pu1", "Receiving files", "Recebendo os arquivos", "Recibiendo los archivos"),
-    ("ld_pu2", "Verifying files", "Conferindo os arquivos", "Comprobando los archivos"),
-    ("ld_pu3", "Installing", "Instalando", "Instalando"),
     // Lume built on the card of slot 2 (launcher-adjustments 20.1): the title and its 4 steps
     ("ld_tcard2", "Installing on card 2", "Instalando no cartão 2", "Instalando en la tarjeta 2"),
     ("ld_c1", "Writing the boot area", "Gravando a área de boot", "Escribiendo el área de arranque"),
@@ -85,18 +79,21 @@ pub fn text_keys() -> impl Iterator<Item = &'static str> {
 /// The title of a long task when its file names none.
 pub fn task_title(task: &str) -> &'static str {
     match task {
-        "fsck" => "ld_tfsck",
         "trim" => "ld_ttrim",
         "index" => "ld_tindex",
-        "push" => "ld_tpush",
         "card2" => "ld_tcard2",
-        _ => "ld_tmigrate",
+        _ => "ld_wait",
     }
 }
 
-/// The long tasks: their screen is drawn by the launcher while it runs (screen 5). `card2`:
-/// Lume built on the card of slot 2 (launcher-adjustments 20.2, the lume-card service).
-pub const LONG_TASKS: [&str; 6] = ["fsck", "trim", "index", "push", "migrate", "card2"];
+/// The long tasks: their screen is drawn by the launcher while it runs (screen 5), and each one
+/// has a writer: `trim` (the lume-card service) and `card2` (Lume built on the card of slot 2,
+/// launcher-adjustments 20.2, the same service). The tasks `fsck`, `push` and `migrate` were
+/// dropped (lume-integration 3.4, decision 5: nothing ever wrote them, and the check of the card
+/// runs in the initramfs, with no `/run`). `index` is no task of a file: the launcher draws its
+/// own screen while it rebuilds the game lists (`loading::lines(.., "index", ..)`); it joins this
+/// list when `lume-index` publishes a progress file, which is a change of its own.
+pub const LONG_TASKS: [&str; 2] = ["trim", "card2"];
 
 // ---- the lines under the bar ----
 
@@ -790,9 +787,9 @@ mod tests {
         let l = lines(&done, "en", "load", 0);
         assert_eq!((l.fill, l.moving), (Some(1.0), false), "done: full and still");
         // a counted unit: "Partition 2 of 3", no number at the right
-        let mut fsck = Progress::steps(2, 3, "ld_part");
-        fsck.label = Label::Unit("ld_part".into());
-        let l = lines(&fsck, "pt", "fsck", 0);
+        let mut counted = Progress::steps(2, 3, "ld_part");
+        counted.label = Label::Unit("ld_part".into());
+        let l = lines(&counted, "pt", "trim", 0);
         assert_eq!((l.text.as_str(), l.num.as_str()), ("Partição 2 de 3", ""));
         let mut index = Progress::steps(5, 18, "x");
         index.label = Label::Unit("ld_folder".into());
@@ -837,15 +834,15 @@ mod tests {
 
     #[test]
     fn bytes_show_the_percent_and_the_sizes_in_the_language() {
-        let mut p = Progress::steps(1, 3, "ld_pu1");
+        let mut p = Progress::steps(1, 3, "ld_c2");
         p.bar = Bar::Bytes;
         p.bytes = 216_000_000;
         p.bytes_total = 432_000_000;
-        let l = lines(&p, "pt", "push", 0);
-        assert_eq!((l.fill, l.num.as_str(), l.bytes.as_str(), l.text.as_str(), l.moving), (Some(0.5), "50%", "216 MB de 432 MB", "Recebendo os arquivos", false));
+        let l = lines(&p, "pt", "card2", 0);
+        assert_eq!((l.fill, l.num.as_str(), l.bytes.as_str(), l.text.as_str(), l.moving), (Some(0.5), "50%", "216 MB de 432 MB", "Copiando o sistema", false));
         p.bytes = 4_100_000;
-        assert_eq!(lines(&p, "pt", "push", 0).bytes, "4,1 MB de 432 MB");
-        assert_eq!(lines(&p, "en", "push", 0).bytes, "4.1 MB of 432 MB");
+        assert_eq!(lines(&p, "pt", "card2", 0).bytes, "4,1 MB de 432 MB");
+        assert_eq!(lines(&p, "en", "card2", 0).bytes, "4.1 MB of 432 MB");
         assert_eq!(size_text(12_345_000_000, "en"), "12,345 MB");
         assert_eq!(size_text(12_345_000_000, "es"), "12.345 MB");
         assert_eq!(size_text(1_234_000_000, "pt"), "1234 MB");
@@ -862,7 +859,7 @@ mod tests {
         p.label = Label::Unit("ld_part".into());
         p.step = 1;
         p.total = 1;
-        assert_eq!(lines(&p, "en", "fsck", 0).text, "Partition 1 of 1");
+        assert_eq!(lines(&p, "en", "trim", 0).text, "Partition 1 of 1");
         // the segment runs from out of the bar on the left to out of it on the right
         let bar = Area { x: 128.0, y: 0.0, w: 384.0, h: 12.0 };
         assert_eq!(indet_segment(bar, 0.0), None);
@@ -880,7 +877,13 @@ mod tests {
         }
         assert_eq!(Screen::Power { reboot: false }.title("pt").unwrap(), "Desligando…");
         assert_eq!(Screen::Power { reboot: true }.title("es").unwrap(), "Reiniciando…");
-        assert_eq!(Screen::Task { title: "ld_tpush".into() }.title("es").unwrap(), "Recibiendo una actualización");
+        assert_eq!(Screen::Task { title: "ld_tcard2".into() }.title("es").unwrap(), "Instalando en la tarjeta 2");
+        // the tasks nothing writes have no screen of their own any more (lume-integration 3.4)
+        for dropped in ["fsck", "push", "migrate"] {
+            assert!(!LONG_TASKS.contains(&dropped), "{dropped}");
+            assert_eq!(task_title(dropped), "ld_wait", "{dropped}");
+        }
+        assert_eq!(LONG_TASKS, ["trim", "card2"]);
         assert_eq!(text("xx", "ld_of"), "of");
         assert_eq!(text("pt", "nope"), "nope");
         for t in LONG_TASKS {

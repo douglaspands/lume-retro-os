@@ -155,11 +155,12 @@ def wait_for_console(host: str, timeout: float, interval: float = 2.0,
 
 
 def boot_log_command() -> str:
-    """Remote command that prints the log of the current boot: the RAM copy, else the one
-    on the card (ROMS/logs/boot/boot-<n>.log, docs/LOGS.md), else the kernel buffer; then
-    the events of that boot from events.log (`boot OK completed: ...` is only there)."""
+    """Remote command that prints the log of the current boot: the one on the card
+    (ROMS/logs/boot/boot-<n>.log, docs/LOGS.md; there is no copy in RAM), else the kernel
+    buffer; then the events of that boot from events.log (`boot OK completed: ...` is only
+    there)."""
     return ("n=$(cat /run/lume/logs/boot-n 2>/dev/null); shown=; "
-            'for f in "/run/lume/logs/boot/boot-$n.log" "/storage/logs/boot/boot-$n.log"; do '
+            'for f in "/storage/logs/boot/boot-$n.log"; do '
             'if [ -n "$n" ] && [ -f "$f" ]; then cat "$f"; shown=1; break; fi; done; '
             '[ -n "$shown" ] || dmesg; '
             'echo; echo "== events (boot $n)"; '

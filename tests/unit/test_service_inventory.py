@@ -413,7 +413,7 @@ def test_the_inventory_is_read():
     ):
         assert p in paths, p
     assert len(entries) > 100
-    assert rust_channels()["AUDIO_OUTPUT"] == "/run/lume/audio/output"
+    assert rust_channels()["AUDIO"] == "/run/lume/audio"
 
 
 def test_every_path_in_the_code_is_in_the_inventory():

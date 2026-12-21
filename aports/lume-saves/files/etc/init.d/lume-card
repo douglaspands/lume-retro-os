@@ -1,9 +1,10 @@
 #!/sbin/openrc-run
-# Card maintenance requests of the launcher (device-fixes D4): TRIM and check at next boot.
-# Waits in inotifyd on /run/lume/card/: no loop, no CPU while idle. After the frontend
+# Card maintenance requests of the launcher (device-fixes D4): TRIM, the plan of the expansion
+# and card 2. Reads the FIFO /run/lume/card/cmd blocked in the kernel, answers in
+# /run/lume/card/state (docs/SERVICOS.md): no loop, no CPU while idle. After the frontend
 # (build-speed D20): nothing here is needed to reach the launcher.
 
-description="Card maintenance requests (TRIM, check at next boot)"
+description="Card maintenance requests (TRIM, expansion plan, card 2)"
 command=/usr/libexec/lume/card
 command_background=yes
 pidfile=/run/lume-card.pid
@@ -11,4 +12,11 @@ pidfile=/run/lume-card.pid
 depend() {
 	need localmount
 	after lume-persist frontend
+}
+
+stop_post() {
+	# no state and no FIFO: a request written now finds no service instead of a stale answer
+	rm -f /run/lume/card/state /run/lume/card/cmd
+	rm -rf /run/lume/card-work
+	return 0
 }

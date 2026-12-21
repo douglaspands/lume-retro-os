@@ -7,7 +7,7 @@
 # architecture (lume build, packages.build_noarch). No ELF file may be added to files/.
 pkgname=lume-diag
 pkgver=1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Diagnostics: selftest, hardware info and the hardware summary"
 url="https://example.invalid"
 arch="noarch"

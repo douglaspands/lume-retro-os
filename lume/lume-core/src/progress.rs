@@ -12,7 +12,7 @@
 //! total=3             number of steps (0 when there are no steps)
 //! text=ld_l2          translation key of the current step, or
 //! unit=ld_part        translation key of a counted unit ("Partition 2 of 3"); one of the two
-//! title=ld_tfsck      optional translation key of the screen title
+//! title=ld_tcard2     optional translation key of the screen title
 //! bytes=270000000     with bar=bytes: done and total
 //! bytes_total=540000000
 //! expect=320          optional (task 16.7): the expected time of the current step, centiseconds
@@ -24,6 +24,15 @@
 //! a path: the screen translates them. Unknown keys are skipped (later fields stay readable by
 //! older readers, so `expect=` kept `v=1`). The folder exists only once the session made it (a
 //! reader may run); without it, a publisher does nothing.
+//!
+//! Where it stands in the contract of docs/SERVICOS.md (lume-integration 3.4): the files are
+//! whole by rename and versioned (`v=1`; a reader skips any other version, `Reader`), as the
+//! contract asks, but they stay `key=value` and one per task, in the folder of the service, and
+//! there is no `state` or `cmd`: the writers are many (the shell `progress` of `lib.sh`, lume-run,
+//! lume-ui) and it is the frozen format of the loading screens. The tasks that have a writer are
+//! the [`crate::loading::LONG_TASKS`] (`trim`, `card2`) and the ones of the launcher and
+//! `lume-run` (`load`, `exit`, `power`); the shell writer's sample is in
+//! `tests/progress/test_progress.sh` (see `progress::tests::the_text_the_shell_writes_is_read`).
 //!
 //! # The bar by steps: smooth progress (task 16.7)
 //!
@@ -706,11 +715,30 @@ mod tests {
 
     #[test]
     fn format_is_frozen() {
-        let mut p = Progress::steps(2, 3, "ld_l2").with_title("ld_tpush");
+        let mut p = Progress::steps(2, 3, "ld_l2").with_title("ld_tcard2");
         p.t = 1234;
         p.pid = 345;
-        assert_eq!(p.format(), "v=1\nstate=run\nbar=steps\nstep=2\ntotal=3\ntext=ld_l2\ntitle=ld_tpush\nt=1234\npid=345\n");
+        assert_eq!(p.format(), "v=1\nstate=run\nbar=steps\nstep=2\ntotal=3\ntext=ld_l2\ntitle=ld_tcard2\nt=1234\npid=345\n");
         assert_eq!(Progress::parse(&p.format()), Some(p));
+    }
+
+    /// The text the shell `progress` of lib.sh writes for a step of `card2` (the sample of
+    /// tests/progress/test_progress.sh, there with the pid of the shell, here 345): the writer and
+    /// the reader of the frozen format meet on the same lines.
+    #[test]
+    fn the_text_the_shell_writes_is_read() {
+        let text = "v=1\nstate=run\nbar=steps\nstep=2\ntotal=4\ntext=ld_c2\ntitle=ld_tcard2\nt=1234\npid=345\n";
+        let mut want = Progress::steps(2, 4, "ld_c2").with_title("ld_tcard2");
+        want.t = 1234;
+        want.pid = 345;
+        assert_eq!(Progress::parse(text), Some(want.clone()));
+        assert_eq!(want.format(), text);
+        // another version is skipped, as the contract asks of a reader
+        assert_eq!(Progress::parse(&text.replace("v=1", "v=2")), None);
+        // the tasks that have a writer
+        for task in crate::loading::LONG_TASKS {
+            assert!(is_task(task));
+        }
     }
 
     #[test]
@@ -730,7 +758,7 @@ mod tests {
         };
         assert!(p.format().contains("unit=ld_part\n") && p.format().contains("bytes=270\nbytes_total=540\n"));
         assert_eq!(Progress::parse(&p.format()), Some(p.clone()));
-        assert_eq!(p.fill_at("push", 0), Some(0.5));
+        assert_eq!(p.fill_at("card2",0), Some(0.5));
     }
 
     #[test]
@@ -798,11 +826,11 @@ mod tests {
         let mut fail = Progress::steps(2, 3, "ld_l2").with_expect(100);
         fail.state = State::Fail;
         assert_eq!(fail.fill_at("load", 10_000), Some(2.0 / 3.0), "fail stays at the number, still");
-        let mut bytes = Progress::steps(1, 3, "ld_pu1");
+        let mut bytes = Progress::steps(1, 3, "ld_c1");
         bytes.bar = Bar::Bytes;
         bytes.bytes = 1;
         bytes.bytes_total = 4;
-        assert_eq!(bytes.fill_at("push", 10_000), Some(0.25));
+        assert_eq!(bytes.fill_at("card2",10_000), Some(0.25));
         let mut indet = Progress::steps(0, 0, "ld_wait");
         indet.bar = Bar::Indet;
         assert_eq!(indet.fill_at("trim", 10_000), None);
@@ -810,11 +838,11 @@ mod tests {
 
     #[test]
     fn expect_round_trips_and_is_optional() {
-        let mut p = Progress::steps(2, 3, "ld_l2").with_title("ld_tpush").with_expect(320);
+        let mut p = Progress::steps(2, 3, "ld_l2").with_title("ld_tcard2").with_expect(320);
         p.t = 1234;
         p.pid = 345;
         let text = p.format();
-        assert_eq!(text, "v=1\nstate=run\nbar=steps\nstep=2\ntotal=3\ntext=ld_l2\ntitle=ld_tpush\nexpect=320\nt=1234\npid=345\n");
+        assert_eq!(text, "v=1\nstate=run\nbar=steps\nstep=2\ntotal=3\ntext=ld_l2\ntitle=ld_tcard2\nexpect=320\nt=1234\npid=345\n");
         assert_eq!(Progress::parse(&text), Some(p.clone()));
         let without = text.replace("expect=320\n", "");
         assert_eq!(Progress::parse(&without).unwrap().expect, None);
@@ -853,13 +881,13 @@ mod tests {
         let d = tmpdir("pub");
         let (clock, f) = fake_clock(500);
         let mut p = Publisher::with_clock(&d, "load", f).unwrap();
-        p.publish(Progress::steps(1, 3, "ld_l1").with_title("ld_tpush")).unwrap();
+        p.publish(Progress::steps(1, 3, "ld_l1").with_title("ld_tcard2")).unwrap();
         clock.set(512);
         p.step(2, 3, "ld_l2").unwrap();
         let text = fs::read_to_string(d.join("load")).unwrap();
         let got = Progress::parse(&text).unwrap();
         assert_eq!((got.step, got.t, got.pid), (2, 512, std::process::id()));
-        assert_eq!(got.title.as_deref(), Some("ld_tpush"), "the title stays");
+        assert_eq!(got.title.as_deref(), Some("ld_tcard2"), "the title stays");
         clock.set(530);
         p.end(State::Done).unwrap();
         let got = Progress::parse(&fs::read_to_string(d.join("load")).unwrap()).unwrap();

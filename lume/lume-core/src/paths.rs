@@ -119,8 +119,8 @@ pub const POWER_STATE: Channel = Channel::run("power.state");
 pub const SLEEP: Channel = Channel::run("sleep");
 /// The socket of `lume-input` ([`input_sock`], [`crate::input`]).
 pub const INPUT_SOCK: Channel = Channel::run("input.sock");
-/// The sound output in use, of `jack` and `btaudio` ([`crate::audio`]).
-pub const AUDIO_OUTPUT: Channel = Channel::run("audio/output");
+/// The service folder of the sound output, with the `state` of `jack` and `btaudio` ([`crate::audio`]).
+pub const AUDIO: Channel = Channel::run("audio");
 /// The folder of `usb-gadget`, with its contract `state` ([`crate::usb`]).
 pub const USB: Channel = Channel::run("usb");
 /// The state of `lume-link` ([`crate::link`]).
@@ -187,7 +187,7 @@ pub const CHANNELS: &[Channel] = &[
     POWER_STATE,
     SLEEP,
     INPUT_SOCK,
-    AUDIO_OUTPUT,
+    AUDIO,
     USB,
     LINK_STATE,
     LINK_CMD,
@@ -273,7 +273,7 @@ mod tests {
             assert_eq!(c.path(), base.join(c.name));
             assert_eq!(c.under(Path::new("/x")), Path::new("/x").join(c.name));
         }
-        assert_eq!(AUDIO_OUTPUT.under(Path::new("/run/lume")), Path::new("/run/lume/audio/output"));
+        assert_eq!(AUDIO.under(Path::new("/run/lume")), Path::new("/run/lume/audio"));
         assert_eq!(HUD.under(Path::new("/run/user/1000/lume")), Path::new("/run/user/1000/lume/hud"));
     }
 }

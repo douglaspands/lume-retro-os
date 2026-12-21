@@ -25,6 +25,7 @@ CORE = {
     "usr/libexec/lume/logd", "usr/libexec/lume/logs.sh", "usr/libexec/lume/rc-tee",
     "usr/libexec/lume/session",
     "usr/libexec/lume/svc.sh",                        # lume-integration 0.3 (reqdir.sh), 3.3
+    "usr/libexec/lume/state.sh",                      # lume-integration 3.4
 }
 
 
@@ -144,6 +145,8 @@ ADDED_AFTER_MOVE = {
     "usr/libexec/lume/svc.sh",
     # lume-integration 3.3: NetworkManager wakes lume-ssh-wifi on a Wi-Fi change (lume-net)
     "etc/NetworkManager/dispatcher.d/91-lume-ssh-wifi",
+    # lume-integration 3.4: the shell side of a state with several writers (lume-core)
+    "usr/libexec/lume/state.sh",
     # launcher-adjustments 6.4: the guide of the card's network folder (lume-net)
     "usr/share/lume/LEIA-ME-rede.txt",
     # launcher-adjustments 14.2: the Lume Brands image theme (lume-launcher-data)

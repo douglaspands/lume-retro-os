@@ -24,7 +24,11 @@ exit 0
 EOF
 chmod +x "$W/amixer"
 export AMIXER="$W/amixer" FAKE_LOG="$W/amixer.log" FAKE_STATE="$W/state" BOARD_FILE="$W/board"
-export OUTPUT_FILE="$W/run/audio/output"
+# the state of the audio service (docs/SERVICOS.md, section 4) and the parts jack and btaudio publish it
+# from; the same sample texts are read by lume-core's audio.rs and by lume-input
+export AUDIO_DIR="$W/run/audio" AUDIO_PARTS="$W/run/audio-work" STATE_LIB="$PWD/aports/lume-core/files/usr/libexec/lume/state.sh"
+STATE="$AUDIO_DIR/state"
+out_of() { sed -n 's/^output //p' "$STATE" 2>/dev/null; }
 events() { dd if=/dev/zero bs=24 count="$1" 2>/dev/null; }   # $1 events
 
 ### R36S without headphones: the speaker, set once, however many events come
@@ -38,7 +42,7 @@ check "speaker: no level file, the default 70% (raw 186, R36S speaker curve of t
 check "speaker: the speaker amplifier is switched on" 'grep -qxF -e "-c rk817int -q sset Internal Speakers on" "$FAKE_LOG"'
 check "speaker: set only once (amplifier, mux and level, no more writes per event)" '[ "$(grep -c "" "$FAKE_LOG")" = 3 ]'
 check "speaker: logged in English" 'printf "%s\n" "$out" | grep -qx "jack: headphones off, playback mux SPK, speaker amplifier on"'
-check "speaker: the active output is written for lume-input (7.2)" '[ "$(cat "$OUTPUT_FILE")" = speaker ] && [ ! -e "$OUTPUT_FILE.tmp" ]'
+check "speaker: the active output is written for lume-input (7.2), the state is the frozen sample" '[ "$(cat "$STATE")" = "$(printf "version 1\noutput speaker\nwired speaker")" ] && [ -z "$(ls -A "$AUDIO_DIR" | grep tmp)" ]'
 
 ### headphones plugged in: HP, with the level of that output (3.4 conversion)
 echo on > "$W/state"
@@ -51,7 +55,7 @@ JACK_EVDEV="$W/evdev" $JACK >/dev/null
 check "headphones: the mux is set to HP" 'grep -qxF -e "-c rk817int -q sset Playback Mux HP" "$FAKE_LOG"'
 check "headphones: the speaker amplifier is switched off (R36S J1: it played with headphones in)" 'grep -qxF -e "-c rk817int -q sset Internal Speakers off" "$FAKE_LOG"'
 check "headphones: 100% is the headphones ref (raw 231, -9 dB, measured 2026-11-22 tasks 13.2, 13.4)" 'grep -qxF -e "-c rk817int -q sset Master 231" "$FAKE_LOG"'
-check "headphones: the active output is written for lume-input (7.2)" '[ "$(cat "$OUTPUT_FILE")" = headphones ]'
+check "headphones: the active output is written for lume-input (7.2), the state is the frozen sample" '[ "$(cat "$STATE")" = "$(printf "version 1\noutput headphones\nwired headphones")" ]'
 echo off > "$W/state"
 : > "$FAKE_LOG"
 JACK_EVDEV="$W/evdev" $JACK >/dev/null
@@ -163,7 +167,7 @@ echo r36s > "$W/board"
 check "service: enabled only on the R36S" 'grep -q "r36s) add lume-jack default[;]" rootfs/configure.sh'
 
 ### a Bluetooth headset is the output (launcher-adjustments 7.2): the jack keeps the wired
-### output in output-wired for btaudio's way back and leaves the active output "bluetooth"
+### output in the key wired for btaudio's way back and leaves the active output "bluetooth"
 cat > "$W/amixer" <<'EOF'
 #!/bin/sh
 case "$*" in
@@ -172,17 +176,18 @@ case "$*" in
 esac
 exit 0
 EOF
-echo bluetooth > "$OUTPUT_FILE"
-echo "AA:BB:CC:DD:EE:FF /org/bluealsa/hci0/dev_AA_BB_CC_DD_EE_FF/a2dpsrc/sink" > "${OUTPUT_FILE%/*}/bluetooth"
+HS="AA:BB:CC:DD:EE:FF /org/bluealsa/hci0/dev_AA_BB_CC_DD_EE_FF/a2dpsrc/sink"
+echo bluetooth > "$AUDIO_PARTS/output"
+echo "$HS" > "$AUDIO_PARTS/bluetooth"
 echo on > "$W/state"
 events 1 > "$W/evdev"
 JACK_EVDEV="$W/evdev" $JACK >/dev/null
-check "bluetooth: the active output stays bluetooth while the headset is the output" '[ "$(cat "$OUTPUT_FILE")" = bluetooth ]'
-check "bluetooth: the wired output (headphones) goes to output-wired" '[ "$(cat "$OUTPUT_FILE-wired")" = headphones ] && [ ! -e "$OUTPUT_FILE-wired.tmp" ]'
-rm "${OUTPUT_FILE%/*}/bluetooth"
+check "bluetooth: the active output stays bluetooth while the headset is the output" '[ "$(out_of)" = bluetooth ]'
+check "bluetooth: the wired output (headphones) goes to the key wired, the state is the frozen sample" '[ "$(cat "$STATE")" = "$(printf "version 1\nbluetooth %s\noutput bluetooth\nwired headphones" "$HS")" ] && [ -z "$(ls -A "$AUDIO_PARTS" | grep tmp)" ]'
+rm "$AUDIO_PARTS/bluetooth"
 echo off > "$W/state"
 JACK_EVDEV="$W/evdev" $JACK >/dev/null
-check "no bluetooth: the active output and output-wired are the wired one again" '[ "$(cat "$OUTPUT_FILE")" = speaker ] && [ "$(cat "$OUTPUT_FILE-wired")" = speaker ]'
+check "no bluetooth: the active output and the wired one are the wired one again" '[ "$(cat "$STATE")" = "$(printf "version 1\noutput speaker\nwired speaker")" ]'
 
 rm -rf "$W"
 echo "failures: $FAILS"

@@ -23,12 +23,17 @@
 # driver. Without a headset the file has no definition (comments only), so "default" is the
 # board's own default device, as with no file at all.
 #
-# State, all under AUDIO_DIR (/run/lume/audio, RAM):
-#   asound-route.conf  the route (above); created when this service starts, never removed
-#   bluetooth          "<address> <PCM path>" while a headset is the output
-#   output             the active output for the volume keys: "bluetooth" while a headset
-#                      is connected, else the wired one
-#   output-wired       the wired output the jack service found (speaker or headphones)
+# What it writes, all in RAM:
+#   AUDIO_DIR/asound-route.conf  the route (above); created when this service starts, never
+#                                removed
+#   AUDIO_DIR/state              the audio state (docs/SERVICOS.md, section 4), published from
+#                                the parts below and the ones jack writes; the keys:
+#     bluetooth  "<address> <PCM path>" while a headset is the output
+#     output     the active output for the volume keys: "bluetooth" while a headset is
+#                connected, else the wired one
+#     wired      the wired output the jack service found (speaker or headphones)
+#   AUDIO_PARTS (/run/lume/audio-work)  one file per key of the state: the parts state.sh
+#                publishes it from, since jack writes the state too
 #
 # Every message also goes to the kernel log (KMSG), so the logd trace keeps it.
 #
@@ -36,17 +41,20 @@
 # (a pairing, a connection, the reconnection) and stops it when Bluetooth is turned off.
 #
 # Environment for the tests: BLUEALSACTL, AMIXER, KMSG (default /dev/kmsg), AUDIO_DIR
-# (default /run/lume/audio), LEVEL_DIR (default /storage/system/audio), AUDIO_LIBDIR
-# (volume.sh, default this folder).
+# (default /run/lume/audio), AUDIO_PARTS (default /run/lume/audio-work), LEVEL_DIR (default
+# /storage/system/audio), AUDIO_LIBDIR (volume.sh, default this folder), STATE_LIB (state.sh,
+# default next to volume.sh).
 BLUEALSACTL=${BLUEALSACTL:-bluealsactl}
 AMIXER=${AMIXER:-amixer}
 KMSG=${KMSG:-/dev/kmsg}
 AUDIO_DIR=${AUDIO_DIR:-/run/lume/audio}
+AUDIO_PARTS=${AUDIO_PARTS:-/run/lume/audio-work}
 ROUTE_FILE=$AUDIO_DIR/asound-route.conf
-BT_FILE=$AUDIO_DIR/bluetooth
-OUTPUT_FILE=$AUDIO_DIR/output
-WIRED_FILE=$AUDIO_DIR/output-wired
+BT_FILE=$AUDIO_PARTS/bluetooth
+OUTPUT_FILE=$AUDIO_PARTS/output
+WIRED_FILE=$AUDIO_PARTS/wired
 . "${AUDIO_LIBDIR:-${0%/*}}/volume.sh"
+. "${STATE_LIB:-${AUDIO_LIBDIR:-${0%/*}}/state.sh}"
 # The headset's volume control: bluealsa's CTL plugin in single device mode names it after
 # the profile ("A2DP"), 0-127 with a dB scale (TLV), so amixer takes the level in dB.
 BT_CTL=A2DP
@@ -65,6 +73,12 @@ put() {  # <file> <text>
 	mkdir -p "${1%/*}" 2>/dev/null
 	printf '%s\n' "$2" > "${1%/*}/.${1##*/}.tmp" 2>/dev/null &&
 		mv -f "${1%/*}/.${1##*/}.tmp" "$1" 2>/dev/null
+}
+
+# The audio state again from its parts (jack publishes the same way)
+publish() {
+	state_publish "$AUDIO_DIR/state" 1 "$AUDIO_PARTS" 2>/dev/null
+	return 0
 }
 
 # "/org/bluealsa/hci0/dev_AA_BB_CC_DD_EE_FF/a2dpsrc/sink" -> "AA:BB:CC:DD:EE:FF". Only the
@@ -147,6 +161,7 @@ connect() {  # <PCM path>
 	put "$BT_FILE" "$addr $1"
 	route_headset "$addr"
 	put "$OUTPUT_FILE" bluetooth
+	publish
 	pct=$(level_read bluetooth)
 	[ -z "$pct" ] && pct=$VOL_DEFAULT_PCT
 	say "btaudio: headset $addr connected, default output bluetooth"
@@ -162,6 +177,7 @@ disconnect() {  # <why>
 	out=$(cat "$WIRED_FILE" 2>/dev/null)
 	[ "$out" = headphones ] || out=speaker
 	put "$OUTPUT_FILE" "$out"
+	publish
 	say "btaudio: headset $1, default output $out"
 }
 

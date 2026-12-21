@@ -2061,11 +2061,40 @@ fn card_unused_space_after_roms_with_the_way_through_the_pc() {
     assert!(!draw_texts(&mut a).has_text("Unused at the end of the card"));
 }
 
+/// lume-card running in `dir`: its request FIFO `cmd`, with a reader that stays open for as long
+/// as the test process lives (without a reader a request finds no service). `card_requests`
+/// takes what the launcher wrote to it.
+fn card_service(dir: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::create_dir_all(dir).unwrap();
+    let p = dir.join("cmd");
+    if !p.exists() {
+        let cp = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(cp.as_ptr(), 0o620) }, 0);
+    }
+    std::mem::forget(fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&p).unwrap());
+}
+
+/// The lines the launcher wrote to the request FIFO of `card_service` since the last call.
+fn card_requests(dir: &Path) -> String {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut rd = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(dir.join("cmd")).unwrap();
+    drain(&mut rd)
+}
+
+/// The state lume-card publishes in `dir`, as its shell writes it (docs/SERVICOS.md, section 9):
+/// the contract's version line, `keys` (each line ending in a newline) and the pid of the service.
+fn card_state(dir: &Path, keys: &str) {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(dir.join("state"), format!("version 1\n{keys}pid {}\n", std::process::id())).unwrap();
+}
+
 /// The Card item with 3.7 GB unused after ROMS and the service's folder present, in `lang`.
 fn open_card_spare(c: &Card, lang: &str) -> App<FakeSystem> {
     let mut a = app(c, FakeSystem { free: Some(58_400_000_000), spare: Some(3_700_000_000), ..Default::default() });
     a.card_run = c.root.join("cardrun");
-    fs::create_dir_all(&a.card_run).unwrap();
+    card_service(&a.card_run);
     a.settings.language = lang.into();
     a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
     go_dock(&mut a, DockItem::Settings);
@@ -2078,17 +2107,15 @@ fn open_card_spare(c: &Card, lang: &str) -> App<FakeSystem> {
 
 /// The service's answer, taken by the next tick.
 fn answer_plan(a: &mut App<FakeSystem>, text: &str) {
-    fs::write(a.card_run.join("expand-plan"), text).unwrap();
+    card_state(&a.card_run, &format!("plan {text}"));
     assert!(a.handle(Ev::Tick), "the answer changes the panel");
 }
 
 #[test]
 fn card_expansion_asks_the_service_and_waits_without_a_note() {
     let c = card("card-plan", 3, false);
-    fs::create_dir_all(c.root.join("cardrun")).unwrap();
-    fs::write(c.root.join("cardrun/expand-plan"), "all 1\n").unwrap(); // an old answer is not read
     let mut a = open_card_spare(&c, "en");
-    assert!(a.card_run.join("plan-expand").exists() && !a.card_run.join("expand-plan").exists());
+    assert_eq!(card_requests(&a.card_run), "plan-expand\n", "the question is one line of the FIFO");
     assert!(a.wait().is_some_and(|d| d <= std::time::Duration::from_millis(50)), "looks for the answer");
     let cv = draw_texts(&mut a);
     assert!(cv.has_text("Unused at the end of the card") && cv.has_text("3.7 GB"));
@@ -2101,9 +2128,20 @@ fn card_expansion_asks_the_service_and_waits_without_a_note() {
     press(&mut a, Action::Up);
     assert!(a.wait().is_none_or(|d| d > std::time::Duration::from_millis(50)));
     // no unused space: nothing is asked
-    fs::remove_file(c.root.join("cardrun/plan-expand")).unwrap();
+    card_requests(&c.root.join("cardrun"));
     open_card(&c, None);
-    assert!(!c.root.join("cardrun/plan-expand").exists());
+    assert_eq!(card_requests(&c.root.join("cardrun")), "");
+    // no service: nothing is asked, and nothing is waited for
+    let c = card("card-plan-down", 3, false);
+    let mut a = app(&c, FakeSystem { free: Some(58_400_000_000), spare: Some(3_700_000_000), ..Default::default() });
+    a.card_run = c.root.join("cardrun");
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    while a.set_rows()[a.settings_focus] != SetRow::Card {
+        press(&mut a, Action::Down);
+    }
+    assert!(!a.card_run.exists(), "the FIFO is never made by the launcher");
+    assert!(a.wait().is_none_or(|d| d > std::time::Duration::from_millis(50)));
 }
 
 #[test]
@@ -2237,7 +2275,7 @@ fn card_matches_the_prototype_ruler() {
 fn open_card2(c: &Card, lang: &str, spare: Option<u64>) -> App<FakeSystem> {
     let mut a = app(c, FakeSystem { free: Some(58_400_000_000), spare, card2: Some(31_900_000_000), ..Default::default() });
     a.card_run = c.root.join("cardrun");
-    fs::create_dir_all(&a.card_run).unwrap();
+    card_service(&a.card_run);
     a.settings.language = lang.into();
     a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
     go_dock(&mut a, DockItem::Settings);
@@ -2293,7 +2331,8 @@ fn card2_line_only_with_a_card_in_slot_2() {
 fn card2_confirms_then_asks_the_service_without_a_restart() {
     let c = card("card2-ask", 3, false);
     let mut a = open_card2(&c, "en", None);
-    fs::write(a.card_run.join("card2-status"), "fail write\n").unwrap(); // an earlier run
+    card_state(&a.card_run, "card2 fail write\n"); // an earlier run
+    card_requests(&a.card_run);
     press(&mut a, Action::A);
     press(&mut a, Action::Down);
     press(&mut a, Action::A);
@@ -2306,18 +2345,18 @@ fn card2_confirms_then_asks_the_service_without_a_restart() {
     assert!(pill_on(&a, &cv, "Cancel") || cv.fills.iter().any(|(r, col)| *col == a.theme.color("sel_bg") && r.y <= y("Cancel") && r.bottom() >= y("Cancel")));
     // Cancel: back on the panel, nothing asked
     press(&mut a, Action::A);
-    assert!(!a.card_run.join("build-card2").exists() && a.exit.is_none());
+    assert!(!card_requests(&a.card_run).contains("build-card2") && a.exit.is_none());
     assert!(draw_texts(&mut a).has_text("Install on card 2"));
     // B closes it as well
     press(&mut a, Action::A);
     press(&mut a, Action::B);
-    assert!(!a.card_run.join("build-card2").exists());
-    // Up, A: the request to lume-card; no restart, the old result goes
+    assert!(!card_requests(&a.card_run).contains("build-card2"));
+    // Up, A: the request to lume-card, one line of its FIFO; no restart, the old result goes from
+    // the panel (the service replaces it in its state with "running" at once)
     press(&mut a, Action::A);
     press(&mut a, Action::Up);
     press(&mut a, Action::A);
-    assert!(a.card_run.join("build-card2").exists(), "the request");
-    assert!(!a.card_run.join("card2-status").exists(), "the earlier result is gone");
+    assert_eq!(card_requests(&a.card_run), "build-card2\n", "the request");
     assert_eq!(a.exit, None);
     assert!(!draw_texts(&mut a).has_text("Could not write to card 2"));
 }
@@ -2336,14 +2375,14 @@ fn card2_runs_as_a_long_task_then_shows_its_result() {
     assert!(cv.has_text("Installing on card 2") && cv.has_text("Copying the system") && cv.has_text("2/4"), "{:?}", cv.texts);
     assert!(!a.handle(Ev::Input(Action::B, false)), "no input while it runs");
     // it failed: the screen goes at once, the panel reads the result
-    fs::write(a.card_run.join("card2-status"), "fail write\n").unwrap();
+    card_state(&a.card_run, "card2 fail write\n");
     assert!(a.handle(Ev::LongTask(None)));
     let cv = draw_texts(&mut a);
     assert!(cv.has_text("Could not write to card 2") && all_texts(&cv).contains("Nothing changed on the system card."), "{}", all_texts(&cv));
     // done: the bar runs to full, then the panel with the size of the new ROMS
     let p = Progress::steps(4, 4, "ld_c4").with_title("ld_tcard2");
     a.handle(Ev::LongTask(Some(("card2".into(), p.clone()))));
-    fs::write(a.card_run.join("card2-status"), "ok 29700000000\n").unwrap();
+    card_state(&a.card_run, "card2 ok 29700000000\n");
     let mut done = p.clone();
     done.state = lume_core::progress::State::Done;
     a.handle(Ev::LongTask(Some(("card2".into(), done))));
@@ -2368,11 +2407,11 @@ fn card2_runs_as_a_long_task_then_shows_its_result() {
         ("fail notsd\n", "Could not install"),
         ("fail source\n", "Could not install"),
     ] {
-        fs::write(c.root.join("cardrun/card2-status"), status).unwrap();
+        card_state(&c.root.join("cardrun"), &format!("card2 {status}"));
         let mut a = open_card2(&c, "en", None);
         assert!(draw_texts(&mut a).has_text(want), "{status:?}");
     }
-    fs::write(c.root.join("cardrun/card2-status"), "running\n").unwrap();
+    card_state(&c.root.join("cardrun"), "card2 running\n");
     let mut a = open_card2(&c, "en", None);
     let cv = draw_texts(&mut a);
     assert!(!cv.texts.iter().any(|(t, r)| r.x > 280 && (t.contains("for the games") || t.contains("Could not"))));
@@ -2399,10 +2438,9 @@ fn card2_fits_the_panel_in_every_language() {
         for status in ["", "ok 29700000000\n", "fail write\n"] {
             for lang in ["en", "pt", "es"] {
                 if status.is_empty() {
-                    let _ = fs::remove_file(c.root.join("cardrun/card2-status"));
+                    let _ = fs::remove_file(c.root.join("cardrun/state"));
                 } else {
-                    fs::create_dir_all(c.root.join("cardrun")).unwrap();
-                    fs::write(c.root.join("cardrun/card2-status"), status).unwrap();
+                    card_state(&c.root.join("cardrun"), &format!("card2 {status}"));
                 }
                 let mut a = open_card2(&c, lang, Some(3_700_000_000));
                 answer_plan(&mut a, "all 3700000000\n");
@@ -4348,7 +4386,7 @@ fn set_time_asks_then_requests_and_shows_the_answer() {
     let c = card("settime-request", 3, false);
     let mut a = app(&c, FakeSystem::default());
     let run = c.root.join("clockrun");
-    fs::create_dir_all(&run).unwrap();
+    let mut asked = clock_service(&run);
     a.clock_run = run.clone();
     open_set_time(&mut a);
     a.time_edit = Some(lume_ui::app::TimeEdit { v: [2026, 12, 2, 21, 40], field: 4 });
@@ -4368,19 +4406,21 @@ fn set_time_asks_then_requests_and_shows_the_answer() {
     // Cancel: back to the fields as they were, nothing written
     press(&mut a, Action::A);
     assert_eq!(a.time_edit.unwrap().v, [2026, 12, 2, 20, 41]);
-    assert!(!run.join("set").exists());
+    assert_eq!(drain(&mut asked), "");
     assert!(!draw_texts(&mut a).has_text("System menu"));
-    // Up, A: the request with the epoch of the fields
+    // Up, A: the request with the epoch of the fields, one line of the FIFO
     press(&mut a, Action::A);
     press(&mut a, Action::Up);
     press(&mut a, Action::A);
     let want = lume_ui::app::TimeEdit { v: [2026, 12, 2, 20, 41], field: 0 }.epoch().unwrap();
-    assert_eq!(fs::read_to_string(run.join("set")).unwrap(), format!("{want}\n"));
+    assert_eq!(drain(&mut asked), format!("set {want}\n"));
     assert!(a.time_edit.is_none() && a.panel_focus.is_none(), "back on the list");
     assert!(a.wait().is_some_and(|w| w <= Duration::from_millis(1000)), "waiting for the answer");
-    // the service answers: the toast, the mark read, the clock appears
+    // the answer of an earlier request is not this one's
+    fs::write(run.join("state"), format!("version 1\nresult {} ok\npid {}\n", want - 60, std::process::id())).unwrap();
     assert!(!a.handle(Ev::Tick));
-    fs::write(run.join("status"), format!("ok {want}\n")).unwrap();
+    // the service answers: the toast, the mark read, the clock appears
+    fs::write(run.join("state"), format!("version 1\nresult {want} ok\npid {}\n", std::process::id())).unwrap();
     fs::write(c.root.join("storage/system/clock-set"), format!("manual {want}\n")).unwrap();
     assert!(a.handle(Ev::Tick));
     a.clock_fixed = Some("14:35".into());
@@ -4392,7 +4432,7 @@ fn set_time_asks_then_requests_and_shows_the_answer() {
 fn set_time_without_the_service_or_refused_says_so() {
     let c = card("settime-fail", 3, false);
     let mut a = app(&c, FakeSystem::default());
-    // no service folder: the request is not written, the failure is said at once
+    // no service (no FIFO, nothing made): the request is not sent, the failure is said at once
     a.clock_run = c.root.join("no-service");
     open_set_time(&mut a);
     press(&mut a, Action::A);
@@ -4400,16 +4440,30 @@ fn set_time_without_the_service_or_refused_says_so() {
     press(&mut a, Action::A);
     assert!(draw_texts(&mut a).has_text("The time could not be set"));
     assert!(a.time_edit.is_some(), "the fields stay");
+    assert!(!c.root.join("no-service").exists());
     // refused by the service
     let run = c.root.join("clockrun");
-    fs::create_dir_all(&run).unwrap();
+    let mut asked = clock_service(&run);
     a.clock_run = run.clone();
     press(&mut a, Action::A);
     press(&mut a, Action::Up);
     press(&mut a, Action::A);
-    fs::write(run.join("status"), "fail before the build date\n").unwrap();
+    let line = drain(&mut asked);
+    let want: u64 = line.strip_prefix("set ").and_then(|n| n.trim().parse().ok()).unwrap_or_else(|| panic!("{line:?}"));
+    fs::write(run.join("state"), format!("version 1\nresult {want} fail before the build date\npid {}\n", std::process::id())).unwrap();
     assert!(a.handle(Ev::Tick));
     assert!(draw_texts(&mut a).has_text("The time could not be set"));
+}
+
+/// lume-clock running in `dir`: its request FIFO `cmd` and a reader of what the launcher writes.
+fn clock_service(dir: &Path) -> fs::File {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::create_dir_all(dir).unwrap();
+    let p = dir.join("cmd");
+    let cp = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(cp.as_ptr(), 0o620) }, 0);
+    fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&p).unwrap()
 }
 
 // ---- the full RetroArch menu in Games (launcher-adjustments 8.2 and 8.4, approved 2026-12-19) ----
@@ -4644,30 +4698,29 @@ fn centred_at(cv: &FakeCanvas, s: &str, y: i32) -> bool {
 
 #[test]
 fn long_tasks_cover_the_launcher_with_the_ruler_of_5_1_in_the_three_themes() {
-    let mut fsck = Progress::steps(2, 3, "ld_part").with_title("ld_tfsck");
-    fsck.label = Label::Unit("ld_part".into());
+    // the tasks that have a writer (lume-integration 3.4): the card service's trim and card2, the
+    // last one by a counted unit and by bytes; the screen of the lists is the launcher's own
+    // (`updating_the_lists_is_the_long_task_screen_by_console_folder`)
+    let mut counted = Progress::steps(2, 3, "ld_part").with_title("ld_tcard2");
+    counted.label = Label::Unit("ld_part".into());
     let mut trim = Progress::steps(0, 0, "ld_wait").with_title("ld_ttrim");
     trim.bar = Bar::Indet;
-    let mut push = Progress::steps(1, 3, "ld_pu1").with_title("ld_tpush");
-    push.bar = Bar::Bytes;
-    push.bytes = 216_000_000;
-    push.bytes_total = 432_000_000;
-    let mut index = Progress::steps(5, 18, "ld_folder").with_title("ld_tindex");
-    index.label = Label::Unit("ld_folder".into());
-    let mut migrate = Progress::steps(2, 4, "ld_step");
-    migrate.label = Label::Unit("ld_step".into());
-    // (task, progress, title, the step line, the number, the bytes line)
+    let mut by_bytes = Progress::steps(1, 3, "ld_c2").with_title("ld_tcard2");
+    by_bytes.bar = Bar::Bytes;
+    by_bytes.bytes = 216_000_000;
+    by_bytes.bytes_total = 432_000_000;
+    // no title in the file: the task's own
+    let untitled = Progress::steps(2, 4, "ld_c2");
+    // (the case, task, progress, title, the step line, the number, the bytes line)
     let cases = [
-        ("fsck", fsck, "Checking the card", "Partition 2 of 3", "", ""),
-        ("trim", trim, "Optimizing the card", "Please wait…", "", ""),
-        ("push", push, "Receiving an update", "Receiving files", "50%", "216 MB of 432 MB"),
-        ("index", index, "Refreshing the lists", "Folder 5 of 18", "", ""),
-        // no title in the file: the task's own
-        ("migrate", migrate, "Updating settings", "Step 2 of 4", "", ""),
+        ("counted", "card2", counted, "Installing on card 2", "Partition 2 of 3", "", ""),
+        ("trim", "trim", trim, "Optimizing the card", "Please wait…", "", ""),
+        ("bytes", "card2", by_bytes, "Installing on card 2", "Copying the system", "50%", "216 MB of 432 MB"),
+        ("untitled", "card2", untitled, "Installing on card 2", "Copying the system", "2/4", ""),
     ];
     let c = card("loading-tasks", 3, false);
     let bar = Rect::new(128, 218, 384, 12);
-    for (task, p, title, step, num, bytes) in cases {
+    for (case, task, p, title, step, num, bytes) in cases {
         let mut rects: Option<Vec<Rect>> = None;
         for theme in ["lume", "material-dark", "material-light"] {
             choose_theme(&c, theme);
@@ -4711,10 +4764,10 @@ fn long_tasks_cover_the_launcher_with_the_ruler_of_5_1_in_the_three_themes() {
             // the accent fill by the steps done, or the segment of the indeterminate bar
             let accent = a.theme.color("accent");
             let fills: Vec<&(Rect, lume_ui::canvas::Color)> = cv.fills.iter().filter(|(r, col)| *col == accent && r.y == 218).collect();
-            match task {
-                "fsck" => {
+            match case {
+                "counted" => {
                     // step 2 of 3, smooth (16.7): past 1/3 (x 128 of the bar), short of 2/3
-                    let want = (384.0 * published.fill_at("fsck", 4321 + 150).unwrap()).round() as i32;
+                    let want = (384.0 * published.fill_at("card2", 4321 + 150).unwrap()).round() as i32;
                     assert_eq!(fills[0].0.w, want, "2 of 3 at 1.5 s");
                     assert!(want > 128 && want < 256, "{want}: within the share of step 2");
                     assert!(a.wait().is_some_and(|d| d <= Duration::from_millis(100)), "the bar moves at 10 fps");
@@ -4726,7 +4779,7 @@ fn long_tasks_cover_the_launcher_with_the_ruler_of_5_1_in_the_three_themes() {
                     assert!(later > want, "forward: {later} after {want}");
                     assert!(!a.handle(Ev::Tick), "the same uptime: nothing new to draw");
                 }
-                "push" => {
+                "bytes" => {
                     assert_eq!(fills[0].0.w, 192, "half the bytes");
                     assert!(a.wait().is_none_or(|d| d >= Duration::from_secs(1)), "bytes move only with the file");
                 }
@@ -4749,9 +4802,9 @@ fn a_long_task_whose_process_died_does_not_hold_the_launcher() {
     let procs = c.root.join("proc");
     fs::create_dir_all(procs.join("777")).unwrap();
     a.proc_root = procs.clone();
-    let mut p = Progress::steps(1, 3, "ld_part").with_title("ld_tfsck");
+    let mut p = Progress::steps(1, 3, "ld_part").with_title("ld_tcard2");
     p.pid = 777;
-    a.handle(Ev::LongTask(Some(("fsck".into(), p))));
+    a.handle(Ev::LongTask(Some(("card2".into(), p))));
     assert!(a.wait().is_some_and(|d| d <= Duration::from_secs(2)), "looked at again in 2 s");
     assert!(!a.handle(Ev::Tick) || a.long_task.is_some());
     assert!(a.long_task.is_some());
@@ -4811,15 +4864,15 @@ fn a_long_task_ends_with_the_full_bar_for_one_frame() {
     let mut a = app(&c, FakeSystem::default());
     a.clock_cs = Some(5000);
     let accent = a.theme.color("accent");
-    let mut p = Progress::steps(2, 3, "ld_part").with_title("ld_tfsck").with_expect(300);
+    let mut p = Progress::steps(2, 3, "ld_part").with_title("ld_tcard2").with_expect(300);
     p.label = Label::Unit("ld_part".into());
     p.t = 4900;
-    assert!(a.handle(Ev::LongTask(Some(("fsck".into(), p.clone())))));
+    assert!(a.handle(Ev::LongTask(Some(("card2".into(), p.clone())))));
     let w = |cv: &FakeCanvas| cv.fills.iter().find(|(r, col)| *col == accent && r.y == 218).map(|(r, _)| r.w);
     assert!(w(&draw_texts(&mut a)).unwrap() < 256);
     let before = w(&draw_texts(&mut a)).unwrap();
     p.state = State::Done;
-    assert!(a.handle(Ev::LongTask(Some(("fsck".into(), p.clone())))));
+    assert!(a.handle(Ev::LongTask(Some(("card2".into(), p.clone())))));
     assert!(a.wait().is_some_and(|d| d <= lume_core::loading::FINISH_FRAME));
     assert_eq!(w(&draw_texts(&mut a)), Some(before), "the run starts where the bar is, never a jump");
     // nothing of the launcher before the full bar: every tick of the run keeps the screen
@@ -4836,15 +4889,15 @@ fn a_long_task_ends_with_the_full_bar_for_one_frame() {
     assert_eq!(w(&draw_texts(&mut a)), Some(384), "full at the end of the run");
     assert!(a.handle(Ev::Tick));
     assert!(a.long_task.is_none());
-    assert!(!draw_texts(&mut a).has_text("Checking the card"));
+    assert!(!draw_texts(&mut a).has_text("Installing on card 2"));
     // a done file with nothing on the screen draws nothing
-    assert!(!a.handle(Ev::LongTask(Some(("fsck".into(), p.clone())))));
+    assert!(!a.handle(Ev::LongTask(Some(("card2".into(), p.clone())))));
     assert!(a.long_task.is_none());
     // a failed task: the screen goes with the None that follows
     p.state = State::Run;
-    a.handle(Ev::LongTask(Some(("fsck".into(), p.clone()))));
+    a.handle(Ev::LongTask(Some(("card2".into(), p.clone()))));
     assert!(a.handle(Ev::LongTask(None)));
-    assert!(!draw_texts(&mut a).has_text("Checking the card"));
+    assert!(!draw_texts(&mut a).has_text("Installing on card 2"));
 }
 
 #[test]
