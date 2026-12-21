@@ -1726,7 +1726,13 @@ fn a_match_runs_without_pause_load_state_or_reset_and_ends_for_the_other() {
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     // D6: the settings of the run first (the frontend script reads them), the netplay after
     // the launcher's own pairs, then the game
-    let args: Vec<String> = fs::read_to_string(e.dir.join("args")).unwrap().lines().map(String::from).collect();
+    // the fake game writes its pid before its arguments: wait for them under a loaded machine
+    let args_file = e.dir.join("args");
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while !args_file.exists() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let args: Vec<String> = fs::read_to_string(&args_file).unwrap().lines().map(String::from).collect();
     let at = args.iter().position(|a| a == "--connect").expect("netplay arguments");
     assert_eq!(&args[at..], ["--connect", "10.55.8.214", "--port", "55435", "-L", "/usr/lib/libretro/snes9x2005_plus_lume_libretro.so", "/storage/roms/snes/Secret Name.x"]);
     assert!(args[..at].chunks(2).all(|p| p[0] == "--lume-set"), "{args:?}");
