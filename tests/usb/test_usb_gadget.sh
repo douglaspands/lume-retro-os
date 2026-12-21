@@ -522,13 +522,13 @@ sleep 0.6
 check "link device: no lume-link while the cable network is down" '[ ! -e "$L" ]'
 echo 1 > "$W/net/usb0/carrier"
 until_cs 300 '[ -s "$L" ]'
-check "link device: lume-link as a member at the .1, the centre looked for at the .2" '[ "$(cat $L)" = "start --role member --addr 10.55.26.141 --peer 10.55.26.142" ] && alive $(linkpid usb0)'
+check "link device: lume-link as a member at the .1, the centre looked for at the .2" '[ "$(cat $L)" = "start member --center 10.55.26.142 --model ga36" ] && alive $(linkpid usb0)'
 p=$(linkpid usb0)
 # the lease udhcpd gave the PC (one address, for a day) must not outlive the cable
 echo "lease of the PC" > "$W/run/udhcpd.leases"
 echo 0 > "$W/net/usb0/carrier"
 until_cs 300 'grep -q "^term" "$L"'
-check "link device: cable pulled, lume-link gets a TERM" 'grep -qx "term --role member --addr 10.55.26.141 --peer 10.55.26.142" "$L" && ! alive $p && [ ! -e "$W/run/link.usb0.pid" ]'
+check "link device: cable pulled, lume-link gets a TERM" 'grep -qx "term member --center 10.55.26.142 --model ga36" "$L" && ! alive $p && [ ! -e "$W/run/link.usb0.pid" ]'
 
 # the cable on a PC: nothing answers at the .2, lume-link gives up and is not started again
 rm -f "$L"; touch "$W/link.giveup"
@@ -548,7 +548,7 @@ check "lease: the next cable (another console after the PC) finds the lease file
 p=$(linkpid usb0)
 kill -TERM $RUN; wait $RUN
 until_cs 200 'grep -q "^term" "$L"'
-check "link device: TERM of the service stops lume-link" 'grep -q "^term --role member" "$L" && ! alive $p'
+check "link device: TERM of the service stops lume-link" 'grep -q "^term member --center" "$L" && ! alive $p'
 echo 0 > "$W/net/usb0/carrier"
 
 # host role: another console on the port shows up as a cdc_ncm interface (udev: host-add).
@@ -574,7 +574,7 @@ until_cs 300 '[ -p "$W/run/wake" ]'
 plug usb1 1-1
 $GADGET_SH host-add usb1
 until_cs 300 '[ -s "$L" ]'
-check "link host: this console is the centre at the .2 of the other console's /30" '[ "$(cat $L)" = "start --role center --addr 10.55.0.202" ] && alive $(linkpid usb1)'
+check "link host: this console is the centre at the .2 of the other console's /30" '[ "$(cat $L)" = "start center --listen 10.55.0.202 --model ga36" ] && alive $(linkpid usb1)'
 check "link host: the address on the interface, and an event" 'grep -qx "ip link set usb1 up" "$LOG" && grep -qx "ip addr replace 10.55.0.202/30 dev usb1" "$LOG" && grep -q " usb OK link: host role, Lume R36S on usb1 (this console 10.55.0.202, the other 10.55.0.201)$" "$EV"'
 check "link host: the device-role network is not touched" '! grep -q "addr .* dev usb0" "$LOG"'
 $GADGET_SH host-add usb1
@@ -584,7 +584,7 @@ p=$(linkpid usb1)
 rm -rf "$W/net/usb1"
 $GADGET_SH host-remove usb1
 until_cs 300 'grep -q "^term" "$L"'
-check "link host: cable pulled, lume-link gets a TERM" 'grep -qx "term --role center --addr 10.55.0.202" "$L" && ! alive $p && [ ! -e "$W/run/host.usb1" ] && grep -q " usb OK link: host role, the other console left usb1$" "$EV"'
+check "link host: cable pulled, lume-link gets a TERM" 'grep -qx "term center --listen 10.55.0.202 --model ga36" "$L" && ! alive $p && [ ! -e "$W/run/host.usb1" ] && grep -q " usb OK link: host role, the other console left usb1$" "$EV"'
 # a network adapter that is not a Lume console (a USB Ethernet of the same driver)
 rm -f "$L"
 plug usb2 1-2
@@ -604,11 +604,11 @@ rm -f "$EV" "$L"; : > "$LOG"
 $GADGET_SH run > "$W/run.out" 2>&1 &
 RUN=$!
 until_cs 300 '[ -s "$L" ]'
-check "link host: a console already on the port is found when the loop starts" '[ "$(cat $L)" = "start --role center --addr 10.55.0.202" ]'
+check "link host: a console already on the port is found when the loop starts" '[ "$(cat $L)" = "start center --listen 10.55.0.202 --model ga36" ]'
 p=$(linkpid usb1)
 kill -TERM $RUN; wait $RUN
 until_cs 200 'grep -q "^term" "$L"'
-check "link host: TERM of the service stops lume-link and clears the address" 'grep -qx "term --role center --addr 10.55.0.202" "$L" && ! alive $p && grep -qx "ip addr flush dev usb1" "$LOG" && [ ! -e "$W/run/host.usb1" ]'
+check "link host: TERM of the service stops lume-link and clears the address" 'grep -qx "term center --listen 10.55.0.202 --model ga36" "$L" && ! alive $p && grep -qx "ip addr flush dev usb1" "$LOG" && [ ! -e "$W/run/host.usb1" ]'
 rm -rf "$W/net/usb1"
 
 # without the program (lume-link not installed): the network as before, nothing started
@@ -689,7 +689,7 @@ plug usb1 1-1
 $GADGET_SH host-add usb1
 until_cs 500 '[ -s "$W/ch.rc" ]'
 check "console-host: on, the answer names the interface and both addresses" '[ "$(cat $W/ch.rc)" = 0 ] && [ "$(cat $W/ch.out)" = "console-host: on usb1 10.55.0.202 10.55.0.201" ]'
-check "console-host: lume-link is the centre on the address of the link" '[ "$(cat $L)" = "start --role center --addr 10.55.0.202" ] && alive $(linkpid usb1)'
+check "console-host: lume-link is the centre on the address of the link" '[ "$(cat $L)" = "start center --listen 10.55.0.202 --model ga36" ] && alive $(linkpid usb1)'
 sleep 0.8
 check "console-host: the ID pin (high) does not take the role back while on" '[ "$(cat $RS)" = host ] && [ "$(cat $REG)" = enabled ]'
 out=$($GADGET_SH console-host on); rc=$?
@@ -700,7 +700,7 @@ rm -rf "$W/net/usb1"
 $GADGET_SH host-remove usb1
 until_cs 300 '[ "$(cat $RS)" = device ]'
 sleep 0.3
-check "console-host: the other console left, lume-link stopped, device role, VBUS off" 'grep -qx "term --role center --addr 10.55.0.202" "$L" && ! alive $p && [ "$(chs)" = "off the other console left" ] && [ "$(cat $REG)" = disabled ]'
+check "console-host: the other console left, lume-link stopped, device role, VBUS off" 'grep -qx "term center --listen 10.55.0.202 --model ga36" "$L" && ! alive $p && [ "$(chs)" = "off the other console left" ] && [ "$(cat $REG)" = disabled ]'
 # turned off by request
 plug usb1 1-1
 out=$($GADGET_SH console-host on)

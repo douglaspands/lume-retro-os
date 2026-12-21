@@ -46,12 +46,13 @@ def test_aport_builds_offline_from_the_stage():
     assert 'builddir="$startdir/stage/lume"' in APKBUILD
     assert "cargo build --release --offline --frozen" in APKBUILD
     assert re.search(r'^arch="x86_64 armv7 aarch64"$', APKBUILD, re.M)
-    for b in ("lume-run", "lume-ui", "lume-index", "lume-menu"):
+    for b in ("lume-run", "lume-ui", "lume-index", "lume-menu", "lume-link"):
         assert f"{b}" in APKBUILD
-    # lume-hud-actions D14: the menu drawn by the system, built and packaged on every target
+    # lume-hud-actions D14: the menu drawn by the system, built and packaged on every target;
+    # lume-link D2: the session between consoles, started by lume-usb
     from lume_tool import lume_cross
-    assert "lume-menu" in lume_cross.BINARIES
-    assert "lume-run lume-ui lume-index lume-menu" in APKBUILD
+    assert "lume-menu" in lume_cross.BINARIES and "lume-link" in lume_cross.BINARIES
+    assert "lume-run lume-ui lume-index lume-menu lume-link" in APKBUILD
     # the prototype's font, in the three weights the launcher draws with
     for face in ("Roboto-Regular", "Roboto-Medium", "Roboto-Bold"):
         assert face in APKBUILD

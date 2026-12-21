@@ -328,14 +328,17 @@ stop_pid() {  # name
 # role and addresses, one per cable interface (pid in link.<if>.pid, output in
 # link.<if>.log), stopped with SIGTERM. Without the program (not installed) nothing happens.
 link_start() {  # role own-address peer-address|"" interface
-	local pid=""
+	local pid="" model=""
 	[ -x "$LUME_LINK" ] || return 0
 	read -r pid 2>/dev/null <"$USB_RUN/link.$4.pid"
 	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && return 0
-	if [ -n "$3" ]; then
-		"$LUME_LINK" --role "$1" --addr "$2" --peer "$3" > "$USB_RUN/link.$4.log" 2>&1 &
+	read -r model 2>/dev/null <"$BOARD_FILE"
+	# the contract of lume-link 3.2 (docs/LUME-LINK.md): the centre listens on its own link
+	# address, the member looks for the centre at the other end
+	if [ "$1" = center ]; then
+		"$LUME_LINK" center --listen "$2" --model "${model:-unknown}" > "$USB_RUN/link.$4.log" 2>&1 &
 	else
-		"$LUME_LINK" --role "$1" --addr "$2" > "$USB_RUN/link.$4.log" 2>&1 &
+		"$LUME_LINK" member --center "$3" --model "${model:-unknown}" > "$USB_RUN/link.$4.log" 2>&1 &
 	fi
 	echo $! > "$USB_RUN/link.$4.pid"
 	say "lume-link started as $1 on $4 ($2)"

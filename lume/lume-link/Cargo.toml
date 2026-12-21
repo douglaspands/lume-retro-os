@@ -1,0 +1,12 @@
+[package]
+name = "lume-link"
+description = "Session between Lume consoles on the link cable: discovery, members, invitation, match (lume-link D2-D4, D11)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libc.workspace = true
+lume-core.workspace = true
+serde_json.workspace = true
