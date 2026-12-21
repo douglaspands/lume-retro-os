@@ -2,6 +2,9 @@
 
 Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto existem o proxy de desenvolvimento, a opção USB (sem a tela), os formatos da sessão e o programa `lume-link` (provado só no PC; ver "Contrato do `lume-link`").
 
+Os arquivos e FIFOs desta change (`/run/lume/link/`, `/run/lume/usb/`, os sinais `link-*` de `/run/user/1000/lume/`) estão
+inventariados, com quem escreve, quem lê, formato e versão, em [`SERVICOS.md`](SERVICOS.md).
+
 ## Dois jeitos de ligar, um jeito de jogar (usuário, 2026-12-21)
 
 Por baixo há duas ligações diferentes; para quem joga o procedimento é um só.

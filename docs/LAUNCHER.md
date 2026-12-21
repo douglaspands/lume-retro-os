@@ -1259,6 +1259,10 @@ por ninguém; saíram (um arquivo antigo com eles continua carregando, os campos
 Apagar `ROMS/system/lume/` volta o launcher ao padrão de fábrica; jogos, saves e states
 continuam.
 
+Os canais em RAM entre o launcher e os serviços do sistema (as pastas de pedidos e as FIFOs das seções a seguir, o
+estado de energia, o progresso, o `launch` e o `state` do launcher) estão inventariados em
+[`SERVICOS.md`](SERVICOS.md).
+
 ## Pedidos de manutenção do cartão (interface congelada)
 
 O launcher pede o trabalho ao serviço `lume-card` criando um arquivo vazio, com o nome do
