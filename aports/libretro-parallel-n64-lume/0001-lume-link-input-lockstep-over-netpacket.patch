@@ -1,0 +1,1293 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 01:00:00 -0300
+Subject: [PATCH] lume link: input lockstep between consoles over netpacket
+
+Every console of a netpacket session runs the same N64 from the same
+state with the same pads on every frame; no savestate per frame and no
+rollback, so it fits consoles where RetroArch's input netplay cannot
+(a 16.8 MB state serialized on every frame).
+
+The host is player 1, client id k is player k + 1, up to four. When a
+client says HELLO the host SYNCs everyone: it serializes its machine,
+sends the state (zero runs packed), its save memory, the HLE audio list
+state and the VI count of the ROM database hacks (both outside the
+savestate), the controllers present and its clock, and loads the very
+same state itself. On frame f each console reads its own pad for frame
+f + 2; the host gathers the pads of all players and sends each frame's
+set (FRAME) as soon as it is complete. A frame runs only with its FRAME
+pads; until they arrive the previous picture is shown again. Every 64
+frames the consoles compare an RDRAM hash and the host SYNCs again on a
+difference. During a session the cartridge clock is the host's, and
+frontend savestate loads are refused.
+
+retro_serialize now refuses a buffer smaller than the state: RetroArch
+1.22.2 asks a netpacket core with MUST_INITIALIZE for one of 128 KB.
+
+The link logs to stderr (the frontend log). Single player is unchanged
+(lume-link, Lume Retro OS).
+---
+ Makefile.common                               |    1 +
+ libretro/libretro.c                           |   57 +-
+ libretro/lume_link.c                          | 1029 +++++++++++++++++
+ libretro/lume_link.h                          |   40 +
+ .../src/backends/libretro_clock.c             |    6 +
+ mupen64plus-rsp-hle/src/hle_plugin.c          |   13 +
+ 6 files changed, 1144 insertions(+), 2 deletions(-)
+ create mode 100644 libretro/lume_link.c
+ create mode 100644 libretro/lume_link.h
+
+diff --git a/Makefile.common b/Makefile.common
+index f2e3b46..ee38cc5 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -318,6 +318,7 @@ SOURCES_C += $(LIBRETRO_DIR)/glsm/glsm.c \
+ endif
+ 
+ SOURCES_C += $(LIBRETRO_DIR)/libretro.c \
++				 $(LIBRETRO_DIR)/lume_link.c \
+ 				 $(LIBRETRO_DIR)/aleck64_mame.c \
+ 				 $(CORE_DIR)/src/plugin/emulate_game_controller_via_libretro.c \
+ 				 $(LIBRETRO_COMM_DIR)/memmap/memalign.c \
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index f3efbca..7f403fe 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -48,6 +48,7 @@ bool glsm_ctl(enum glsm_state_ctl state, void *data) { return false; }
+ #include "main/rom.h"
+ #include "libretro_memory.h"
+ #include "libretro_core_options.h"
++#include "lume_link.h"
+ 
+ /* Cxd4 RSP */
+ #include "../mupen64plus-rsp-cxd4/config.h"
+@@ -1520,8 +1521,38 @@ const char* retro_get_system_directory(void)
+ void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
+ void retro_set_audio_sample(retro_audio_sample_t cb)   { }
+ void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
+-void retro_set_input_poll(retro_input_poll_t cb) { poll_cb = cb; }
+-void retro_set_input_state(retro_input_state_t cb) { input_cb = cb; }
++void retro_set_input_poll(retro_input_poll_t cb) { poll_cb = cb; lume_link_set_input_poll(cb); }
++/* The pads through the Lume link: the frame's agreed pads during a session,
++ * the frontend's otherwise. */
++void retro_set_input_state(retro_input_state_t cb) { input_cb = lume_link_set_input_state(cb); }
++
++/* For the Lume link (lume_link.c): the machine is up, and which controllers
++ * are plugged in (the host's set wins during a session). */
++bool lume_core_ready(void) { return !initializing; }
++
++/* The VIs counted for the GameShark hacks of the ROM database: they switch
++ * from the boot hacks to the per-VI ones at 60, and the savestate does not
++ * keep the count, so a SYNC carries it. */
++unsigned lume_core_get_vi_counter(void) { return (unsigned)g_gs_vi_counter; }
++void lume_core_set_vi_counter(unsigned n) { g_gs_vi_counter = (int)n; }
++
++void lume_core_get_present(int present[4])
++{
++   unsigned i;
++   for (i = 0; i < 4; i++)
++      present[i] = controller[i].control ? controller[i].control->Present : pad_present[i];
++}
++
++void lume_core_set_present(const int present[4])
++{
++   unsigned i;
++   for (i = 0; i < 4; i++)
++   {
++      pad_present[i] = present[i];
++      if (controller[i].control)
++         controller[i].control->Present = present[i];
++   }
++}
+ 
+ 
+ void retro_set_environment(retro_environment_t cb)
+@@ -1551,6 +1582,7 @@ void retro_set_environment(retro_environment_t cb)
+    }
+ 
+    setup_variables();
++   lume_link_set_environment(cb);
+ }
+ 
+ void retro_get_system_info(struct retro_system_info *info)
+@@ -4241,6 +4273,14 @@ void retro_run (void)
+          frame_hidden = 0;
+    }
+ 
++   /* Lume link: the pads of this frame are not known yet; show the
++    * previous picture again and run the frame on a later call. */
++   if (!lume_link_frame_begin())
++   {
++      emu_step_render();
++      return;
++   }
++
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+    {
+       static float last_aspect = 4.0 / 3.0;
+@@ -4416,6 +4456,8 @@ void retro_run (void)
+ 
+    /* Exactly one audio batch per retro_run iteration. */
+    flush_audio_libretro();
++
++   lume_link_frame_end();
+ }
+ 
+ void retro_reset (void)
+@@ -4493,6 +4535,12 @@ bool retro_serialize(void *data, size_t size)
+     if (initializing)
+        return false;
+ 
++    /* savestates_save_m64p writes the whole state whatever the size: a
++     * smaller buffer (RetroArch's netplay of a netpacket core asks for one
++     * of 128 KB) would overflow. */
++    if (size < retro_serialize_size())
++       return false;
++
+     if (savestates_save_m64p(data, size))
+         return true;
+ 
+@@ -4504,6 +4552,11 @@ bool retro_unserialize(const void * data, size_t size)
+     if (initializing)
+        return false;
+ 
++    /* Lume link: a state loaded on one console only would split the
++     * machines of the session apart. */
++    if (lume_link_refuses_state_load())
++       return false;
++
+     if (savestates_load_m64p(data, size))
+     {
+ #if defined(HAVE_PARALLEL)
+diff --git a/libretro/lume_link.c b/libretro/lume_link.c
+new file mode 100644
+index 0000000..dc688d3
+--- /dev/null
++++ b/libretro/lume_link.c
+@@ -0,0 +1,1029 @@
++/* Lume link: input lockstep between consoles over the libretro netpacket
++ * interface (Lume Retro OS, lume-link). See lume_link.h.
++ *
++ * Roles: the netpacket host is player 1, client id k is player k + 1.
++ *
++ * - A client says HELLO when its session starts. The host then SYNCs every
++ *   player: it serializes its machine, sends that state and its save memory
++ *   (zero runs packed) to all, and loads the very same state itself, so every
++ *   console starts the session from identical bytes. Frame 0 of the session
++ *   follows the load.
++ * - On frame f each console reads its own pad, for frame f + delay: the host
++ *   keeps it, a client sends it to the host (INPUT). As soon as the host knows
++ *   the pads of every player for a frame it tells them to all (FRAME), so the
++ *   clients get them delay frames ahead. A console runs frame f only with the
++ *   FRAME pads of f; until they arrive the previous picture is shown again.
++ * - Every 64 frames each console hashes its RDRAM (1/64 of it per frame) and a
++ *   client sends its hash to the host (HASH). A different hash is a desync:
++ *   the host logs it and SYNCs again (at most once every 10 seconds).
++ *
++ * Nothing here runs without a netpacket session: single player is unchanged.
++ * The emulation must be deterministic for this to hold: the same options on
++ * every console (their hash goes in HELLO and is logged when it differs), the
++ * cartridge clock from the host (lume_link_rtc), the controllers present from
++ * the host, and no savestate loads from the frontend during the session. */
++
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <stdint.h>
++#include <time.h>
++#include <unistd.h>
++
++#include <libretro.h>
++#include <encodings/xxh3.h>
++
++#include "lume_link.h"
++
++/* Provided by libretro.c */
++bool lume_core_ready(void);
++void lume_core_get_present(int present[4]);
++void lume_core_set_present(const int present[4]);
++unsigned lume_core_get_vi_counter(void);
++void lume_core_set_vi_counter(unsigned n);
++/* mupen64plus-rsp-hle/src/hle_plugin.c */
++size_t hle_lume_audio_state(unsigned char **data);
++
++#define LL_MAGIC        0x4C34364Eu   /* "N64L" */
++#define LL_VERSION      1
++#define LL_HDR          12            /* magic, type, version, reserved, epoch */
++
++#define LL_MSG_HELLO    1   /* client: its options hash */
++#define LL_MSG_SYNC     2   /* host: a new session epoch, its state follows */
++#define LL_MSG_CHUNK    3   /* host: a piece of the state and save memory */
++#define LL_MSG_INPUT    5   /* client: its pad for a frame */
++#define LL_MSG_FRAME    6   /* host: the pads of every player for a frame */
++#define LL_MSG_HASH     7   /* client: its RDRAM hash for a 64-frame window */
++
++#define LL_DELAY        2        /* frames between a pad press and its frame */
++#define LL_RING         128      /* frames of pads kept */
++#define LL_WAIT_US      12000    /* longest wait for pads inside one retro_run */
++#define LL_STALL_US     5000000  /* a player silent this long is dropped */
++#define LL_HELLO_US     3000000  /* a client repeats HELLO until a SYNC comes */
++#define LL_RESYNC_US    10000000 /* at most one resync after a desync this often */
++#define LL_CHUNK        60000    /* bytes of state per CHUNK (netpacket max 64 KB) */
++#define LL_WINDOW       64       /* frames per RDRAM hash window */
++#define LL_WINDOWS      16       /* hash windows kept by the host */
++#define LL_STATS_FRAMES 60       /* statistics in the log this often (~1 s) */
++#define LL_PAD_BYTES    10
++
++struct ll_pad
++{
++   uint16_t bits;           /* RETRO_DEVICE_ID_JOYPAD_* bits */
++   int16_t lx, ly, rx, ry;  /* left and right sticks */
++};
++
++struct ll_slot
++{
++   uint32_t frame;
++   uint8_t got;             /* host: players whose pad is known */
++   bool have;               /* client: the FRAME arrived; host: it was sent */
++   struct ll_pad pad[4];
++};
++
++static struct
++{
++   retro_environment_t env;
++   retro_input_state_t fe_input;
++   retro_input_poll_t fe_poll;
++   retro_netpacket_send_t send;
++   retro_netpacket_poll_receive_t poll_receive;
++
++   bool session;            /* a netpacket session is running */
++   uint16_t id;             /* 0: host (player 1), k: client (player k + 1) */
++   uint32_t epoch;          /* session epoch, one per SYNC */
++   bool lockstep;           /* frames run on the agreed pads */
++   bool loading;            /* our own state load, let through */
++   uint32_t frame;          /* next frame to run in this epoch */
++   uint32_t delay;
++   uint64_t cfg;            /* hash of the options that change the emulation */
++   int64_t rtc_base;
++   struct ll_slot ring[LL_RING];
++   struct ll_pad cur[4];    /* the pads of the running frame */
++   uint32_t captured_to;    /* own pad known up to this frame (exclusive) */
++
++   /* host */
++   uint8_t connected;       /* client ids connected (bits 1..3) */
++   uint8_t joined;          /* client ids that said HELLO */
++   uint8_t players;         /* bit 0 and the clients in this epoch */
++   bool want_sync;
++   uint64_t last_resync_us;
++   uint64_t stall_since_us;
++   struct { uint32_t k; uint64_t h; bool set; } own_win[LL_WINDOWS];
++   struct { uint32_t k; uint64_t h; bool set; } peer_win[4];
++
++   /* client */
++   uint8_t *blob;           /* the state, save memory and audio list state of a SYNC */
++   uint32_t blob_size, blob_got, state_size, packed, save_size, hle_size;
++   bool pending_apply;
++   int present[4];
++   uint32_t vi_counter;     /* the host's VI count of the ROM hacks */
++   uint64_t hello_us;
++   bool synced_once;
++
++   /* both */
++   uint64_t hash_acc;
++   uint32_t trace_count;
++   FILE *trace;
++   bool trace_state;
++   long poke_frame;
++
++   /* statistics, logged once per second while in lockstep */
++   uint32_t st_frames, st_skipped, st_desyncs, st_waited_us, st_max_wait_us;
++} ll;
++
++static const char *const ll_cfg_keys[] = {
++   "parallel-n64-cpucore",
++   "parallel-n64-rspplugin",
++   "parallel-n64-gfxplugin",
++   "parallel-n64-gfxplugin-accuracy",
++   "parallel-n64-send_allist_to_hle_rsp",
++   "parallel-n64-enhanced-hle-audio",
++   "parallel-n64-virefresh",
++   "parallel-n64-disable_expmem",
++   "parallel-n64-64dd-hardware",
++   "parallel-n64-goldeneye-tlb-hack",
++   "parallel-n64-pak1",
++   "parallel-n64-pak2",
++   "parallel-n64-pak3",
++   "parallel-n64-pak4",
++   "parallel-n64-alt-map",
++   "parallel-n64-astick-deadzone",
++   "parallel-n64-astick-sensitivity",
++   "parallel-n64-astick-snap-angle-active",
++   "parallel-n64-astick-snap-max-angle",
++   "parallel-n64-astick-snap-min-displacement-percent",
++   NULL
++};
++
++static void ll_log(const char *fmt, ...)
++{
++   char msg[320];
++   va_list ap;
++   va_start(ap, fmt);
++   vsnprintf(msg, sizeof(msg), fmt, ap);
++   va_end(ap);
++   /* stderr: the frontend log keeps it whatever its log level */
++   fprintf(stderr, "[parallel-n64] link: %s\n", msg);
++}
++
++static uint64_t ll_now_us(void)
++{
++   struct timespec ts;
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   return (uint64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
++}
++
++/* ---- little-endian wire helpers ---- */
++
++static void put16(uint8_t *p, uint16_t v) { p[0] = v; p[1] = v >> 8; }
++static void put32(uint8_t *p, uint32_t v) { put16(p, v); put16(p + 2, v >> 16); }
++static void put64(uint8_t *p, uint64_t v) { put32(p, (uint32_t)v); put32(p + 4, (uint32_t)(v >> 32)); }
++static uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
++static uint32_t get32(const uint8_t *p) { return get16(p) | ((uint32_t)get16(p + 2) << 16); }
++static uint64_t get64(const uint8_t *p) { return get32(p) | ((uint64_t)get32(p + 4) << 32); }
++
++static void put_pad(uint8_t *p, const struct ll_pad *pad)
++{
++   put16(p, pad->bits);
++   put16(p + 2, (uint16_t)pad->lx);
++   put16(p + 4, (uint16_t)pad->ly);
++   put16(p + 6, (uint16_t)pad->rx);
++   put16(p + 8, (uint16_t)pad->ry);
++}
++
++static void get_pad(const uint8_t *p, struct ll_pad *pad)
++{
++   pad->bits = get16(p);
++   pad->lx   = (int16_t)get16(p + 2);
++   pad->ly   = (int16_t)get16(p + 4);
++   pad->rx   = (int16_t)get16(p + 6);
++   pad->ry   = (int16_t)get16(p + 8);
++}
++
++static void ll_header(uint8_t *p, uint8_t type)
++{
++   put32(p, LL_MAGIC);
++   p[4] = type;
++   p[5] = LL_VERSION;
++   put16(p + 6, 0);
++   put32(p + 8, ll.epoch);
++}
++
++static void ll_send(uint16_t to, const uint8_t *buf, size_t len)
++{
++   if (ll.send)
++      ll.send(RETRO_NETPACKET_RELIABLE | RETRO_NETPACKET_FLUSH_HINT, buf, len, to);
++}
++
++/* ---- options hash ---- */
++
++static uint64_t ll_config_hash(void)
++{
++   struct retro_system_info info;
++   xxh3_state_t s;
++   unsigned i;
++
++   xxh3_reset(&s, 0);
++   memset(&info, 0, sizeof(info));
++   retro_get_system_info(&info);
++   if (info.library_version)
++      xxh3_update(&s, info.library_version, strlen(info.library_version));
++   for (i = 0; ll_cfg_keys[i]; i++)
++   {
++      struct retro_variable var;
++      var.key   = ll_cfg_keys[i];
++      var.value = NULL;
++      xxh3_update(&s, var.key, strlen(var.key) + 1);
++      if (ll.env && ll.env(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++         xxh3_update(&s, var.value, strlen(var.value) + 1);
++   }
++   return xxh3_digest(&s);
++}
++
++/* ---- pads ---- */
++
++static void ll_read_own_pad(struct ll_pad *pad)
++{
++   unsigned i;
++   memset(pad, 0, sizeof(*pad));
++   if (!ll.fe_input)
++      return;
++   if (ll.fe_poll)
++      ll.fe_poll();
++   for (i = 0; i <= RETRO_DEVICE_ID_JOYPAD_R3; i++)
++      if (ll.fe_input(0, RETRO_DEVICE_JOYPAD, 0, i))
++         pad->bits |= (uint16_t)(1u << i);
++   pad->lx = ll.fe_input(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
++   pad->ly = ll.fe_input(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
++   pad->rx = ll.fe_input(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
++   pad->ry = ll.fe_input(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
++}
++
++static int16_t RETRO_CALLCONV ll_input_state(unsigned port, unsigned device,
++      unsigned index, unsigned id)
++{
++   const struct ll_pad *pad;
++
++   if (!ll.lockstep)
++      return ll.fe_input ? ll.fe_input(port, device, index, id) : 0;
++   if (port >= 4)
++      return 0;
++   pad = &ll.cur[port];
++   switch (device & RETRO_DEVICE_MASK)
++   {
++      case RETRO_DEVICE_JOYPAD:
++         if (id == RETRO_DEVICE_ID_JOYPAD_MASK)
++            return (int16_t)pad->bits;
++         return id < 16 ? (pad->bits >> id) & 1 : 0;
++      case RETRO_DEVICE_ANALOG:
++         if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT)
++            return id == RETRO_DEVICE_ID_ANALOG_X ? pad->lx : pad->ly;
++         if (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT)
++            return id == RETRO_DEVICE_ID_ANALOG_X ? pad->rx : pad->ry;
++         if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON)
++            return (id < 16 && ((pad->bits >> id) & 1)) ? 0x7fff : 0;
++         return 0;
++      default:
++         /* mouse, keyboard: not carried over the link */
++         return 0;
++   }
++}
++
++static struct ll_slot *ll_slot(uint32_t frame)
++{
++   struct ll_slot *s = &ll.ring[frame % LL_RING];
++   if (s->frame != frame)
++   {
++      memset(s, 0, sizeof(*s));
++      s->frame = frame;
++   }
++   return s;
++}
++
++static void ll_reset_ring(void)
++{
++   uint32_t f;
++   memset(ll.ring, 0, sizeof(ll.ring));
++   for (f = 0; f < LL_RING; f++)
++      ll.ring[f].frame = ~0u;
++   /* frames before the first pads arrive: nobody presses anything */
++   for (f = 0; f < ll.delay; f++)
++      ll_slot(f)->got = 0xF;
++   ll.captured_to = ll.delay;
++   memset(ll.cur, 0, sizeof(ll.cur));
++}
++
++/* Host: tell every frame whose pads are all known, in order. */
++static void ll_host_flush_frames(void)
++{
++   uint8_t pkt[LL_HDR + 5 + 4 * LL_PAD_BYTES];
++   uint32_t f;
++   for (f = ll.frame; f < ll.captured_to; f++)
++   {
++      struct ll_slot *s = ll_slot(f);
++      unsigned p;
++      if (s->have)
++         continue;
++      if ((s->got & ll.players) != ll.players)
++         break;
++      ll_header(pkt, LL_MSG_FRAME);
++      put32(pkt + LL_HDR, f);
++      pkt[LL_HDR + 4] = ll.players;
++      for (p = 0; p < 4; p++)
++      {
++         if (!(ll.players & (1 << p)))
++            memset(&s->pad[p], 0, sizeof(s->pad[p]));
++         put_pad(pkt + LL_HDR + 5 + p * LL_PAD_BYTES, &s->pad[p]);
++      }
++      s->have = true;
++      if (ll.players & ~1u)
++         ll_send(RETRO_NETPACKET_BROADCAST, pkt, sizeof(pkt));
++   }
++}
++
++/* ---- the state of a SYNC: the serialized machine, zero runs packed, then
++ * the save memory as it is ---- */
++
++static uint32_t ll_pack(const uint32_t *w, uint32_t n, uint8_t *out)
++{
++   uint32_t i = 0, o = 0;
++   while (i < n)
++   {
++      uint32_t j = i;
++      if (!w[i])
++      {
++         while (j < n && !w[j] && j - i < 0x7fffffff)
++            j++;
++         if (out)
++            put32(out + o, 0x80000000u | (j - i));
++         o += 4;
++      }
++      else
++      {
++         while (j < n && (w[j] || (j + 1 < n && w[j + 1])) && j - i < 0x7fffffff)
++            j++;
++         if (out)
++         {
++            put32(out + o, j - i);
++            memcpy(out + o + 4, w + i, (j - i) * 4);
++         }
++         o += 4 + (j - i) * 4;
++      }
++      i = j;
++   }
++   return o;
++}
++
++static bool ll_unpack(const uint8_t *in, uint32_t len, uint32_t *w, uint32_t n)
++{
++   uint32_t i = 0, o = 0;
++   while (i < len)
++   {
++      uint32_t t, c;
++      if (len - i < 4)
++         return false;
++      t = get32(in + i);
++      c = t & 0x7fffffff;
++      i += 4;
++      if (c > n - o)
++         return false;
++      if (t & 0x80000000u)
++         memset(w + o, 0, c * 4);
++      else
++      {
++         if (len - i < c * 4)
++            return false;
++         memcpy(w + o, in + i, c * 4);
++         i += c * 4;
++      }
++      o += c;
++   }
++   return o == n;
++}
++
++static void ll_start_epoch(void)
++{
++   ll.frame    = 0;
++   ll.hash_acc = 0;
++   ll_reset_ring();
++   memset(ll.own_win, 0, sizeof(ll.own_win));
++   memset(ll.peer_win, 0, sizeof(ll.peer_win));
++   ll.stall_since_us = 0;
++   ll.lockstep = true;
++}
++
++/* Host: a new epoch for every player, from this host's machine. */
++static bool ll_host_sync(void)
++{
++   size_t ss = retro_serialize_size();
++   uint32_t words = (uint32_t)((ss + 3) / 4);
++   uint8_t *state, *save, *blob, *hle;
++   uint32_t packed, save_size, hle_size, blob_size, off;
++   uint8_t hdr[LL_HDR + 46];
++   int present[4];
++   unsigned p;
++   uint64_t t0 = ll_now_us();
++
++   if (!lume_core_ready())
++      return false;
++   state = (uint8_t*)calloc(words, 4);
++   if (!state)
++      return false;
++   if (!retro_serialize(state, ss))
++   {
++      free(state);
++      return false;
++   }
++   save      = (uint8_t*)retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
++   save_size = save ? (uint32_t)retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) : 0;
++   hle_size  = (uint32_t)hle_lume_audio_state(&hle);
++   packed    = ll_pack((const uint32_t*)state, words, NULL);
++   blob_size = packed + save_size + hle_size;
++   blob      = (uint8_t*)malloc(blob_size ? blob_size : 1);
++   if (!blob)
++   {
++      free(state);
++      return false;
++   }
++   ll_pack((const uint32_t*)state, words, blob);
++   if (save_size)
++      memcpy(blob + packed, save, save_size);
++   memcpy(blob + packed + save_size, hle, hle_size);
++
++   ll.epoch++;
++   ll.players  = 1 | (ll.joined & ll.connected);
++   ll.rtc_base = (int64_t)time(NULL);
++   lume_core_get_present(present);
++
++   ll_header(hdr, LL_MSG_SYNC);
++   put32(hdr + LL_HDR, blob_size);
++   put32(hdr + LL_HDR + 4, (uint32_t)ss);
++   put32(hdr + LL_HDR + 8, packed);
++   put32(hdr + LL_HDR + 12, save_size);
++   hdr[LL_HDR + 16] = (uint8_t)ll.delay;
++   hdr[LL_HDR + 17] = ll.players;
++   for (p = 0; p < 4; p++)
++      hdr[LL_HDR + 18 + p] = (uint8_t)present[p];
++   put64(hdr + LL_HDR + 22, (uint64_t)ll.rtc_base);
++   put64(hdr + LL_HDR + 30, ll.cfg);
++   put32(hdr + LL_HDR + 38, lume_core_get_vi_counter());
++   put32(hdr + LL_HDR + 42, hle_size);
++   ll_send(RETRO_NETPACKET_BROADCAST, hdr, LL_HDR + 46);
++
++   for (off = 0; off < blob_size; off += LL_CHUNK)
++   {
++      uint8_t pkt[LL_HDR + 4 + LL_CHUNK];
++      uint32_t n = blob_size - off < LL_CHUNK ? blob_size - off : LL_CHUNK;
++      ll_header(pkt, LL_MSG_CHUNK);
++      put32(pkt + LL_HDR, off);
++      memcpy(pkt + LL_HDR + 4, blob + off, n);
++      ll_send(RETRO_NETPACKET_BROADCAST, pkt, LL_HDR + 4 + n);
++   }
++
++   /* The host loads the very same bytes: every console starts equal. */
++   ll.loading = true;
++   retro_unserialize(state, ss);
++   ll.loading = false;
++   free(state);
++   free(blob);
++
++   ll_start_epoch();
++   ll.last_resync_us = ll_now_us();
++   ll_log("sync %u: state %u bytes (%u packed), save memory %u bytes, players 0x%x, delay %u frames, %u ms",
++         ll.epoch, (unsigned)ss, packed, save_size, ll.players, ll.delay,
++         (unsigned)((ll.last_resync_us - t0) / 1000));
++   return true;
++}
++
++/* Client: load the host's machine of the SYNC that arrived. */
++static bool ll_client_apply(void)
++{
++   size_t ss = retro_serialize_size();
++   uint32_t words = (uint32_t)((ss + 3) / 4), packed;
++   uint32_t *state;
++   uint8_t *save, *hle;
++   size_t save_size, hle_size;
++   uint64_t t0 = ll_now_us();
++
++   if (!lume_core_ready())
++      return false;
++   ll.pending_apply = false;
++   packed = ll.packed;
++   if ((uint64_t)packed + ll.save_size + ll.hle_size != ll.blob_size)
++   {
++      ll_log("sync %u refused: its sizes do not add up", ll.epoch);
++      goto fail;
++   }
++   if (ss != ll.state_size)
++   {
++      ll_log("sync %u refused: state of %u bytes, this core makes %u (another core version?)",
++            ll.epoch, ll.state_size, (unsigned)ss);
++      goto fail;
++   }
++   state = (uint32_t*)calloc(words, 4);
++   if (!state)
++      goto fail;
++   if (!ll_unpack(ll.blob, packed, state, words))
++   {
++      ll_log("sync %u refused: the state does not unpack", ll.epoch);
++      free(state);
++      goto fail;
++   }
++   save      = (uint8_t*)retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
++   save_size = save ? retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) : 0;
++   if (save_size != ll.save_size)
++      ll_log("sync %u: save memory of %u bytes, this core has %u", ll.epoch,
++            ll.save_size, (unsigned)save_size);
++   if (save && ll.save_size)
++      memcpy(save, ll.blob + packed, save_size < ll.save_size ? save_size : ll.save_size);
++   hle_size = hle_lume_audio_state(&hle);
++   if (hle_size == ll.hle_size)
++      memcpy(hle, ll.blob + packed + ll.save_size, hle_size);
++   else
++      ll_log("sync %u: audio list state of %u bytes, this core has %u", ll.epoch,
++            ll.hle_size, (unsigned)hle_size);
++
++   ll.loading = true;
++   retro_unserialize(state, ss);
++   ll.loading = false;
++   free(state);
++   lume_core_set_present(ll.present);
++   lume_core_set_vi_counter(ll.vi_counter);
++
++   free(ll.blob);
++   ll.blob = NULL;
++   /* the ring already holds the FRAMEs of this epoch that came with it */
++   ll.frame       = 0;
++   ll.hash_acc    = 0;
++   ll.captured_to = ll.delay;
++   memset(ll.cur, 0, sizeof(ll.cur));
++   ll.lockstep    = true;
++   ll.synced_once = true;
++   ll_log("sync %u: loaded the host's machine, player %u, delay %u frames, %u ms",
++         ll.epoch, ll.id + 1, ll.delay, (unsigned)((ll_now_us() - t0) / 1000));
++   return true;
++
++fail:
++   free(ll.blob);
++   ll.blob = NULL;
++   ll.lockstep = false;
++   return false;
++}
++
++/* ---- netpacket callbacks ---- */
++
++static void ll_send_hello(void)
++{
++   uint8_t pkt[LL_HDR + 8];
++   ll_header(pkt, LL_MSG_HELLO);
++   put64(pkt + LL_HDR, ll.cfg);
++   ll_send(0, pkt, sizeof(pkt));
++   ll.hello_us = ll_now_us();
++}
++
++static void RETRO_CALLCONV ll_start(uint16_t client_id,
++      retro_netpacket_send_t send_fn, retro_netpacket_poll_receive_t poll_receive_fn)
++{
++   uint8_t keep_delay = LL_DELAY;
++   FILE *trace = ll.trace;
++   bool trace_state = ll.trace_state;
++   long poke = ll.poke_frame;
++   retro_environment_t env = ll.env;
++   retro_input_state_t fe_input = ll.fe_input;
++   retro_input_poll_t fe_poll = ll.fe_poll;
++
++   memset(&ll, 0, sizeof(ll));
++   ll.env = env;
++   ll.fe_input = fe_input;
++   ll.fe_poll = fe_poll;
++   ll.trace = trace;
++   ll.trace_state = trace_state;
++   ll.poke_frame = poke;
++   ll.send         = send_fn;
++   ll.poll_receive = poll_receive_fn;
++   ll.session      = true;
++   ll.id           = client_id;
++   ll.delay        = keep_delay;
++   ll.cfg          = ll_config_hash();
++   ll_log("session started as player %u", client_id + 1);
++   if (client_id)
++      ll_send_hello();
++}
++
++static void RETRO_CALLCONV ll_stop(void)
++{
++   if (ll.session)
++      ll_log("session ended (player %u)", ll.id + 1);
++   ll.session      = false;
++   ll.lockstep     = false;
++   ll.send         = NULL;
++   ll.poll_receive = NULL;
++   free(ll.blob);
++   ll.blob = NULL;
++}
++
++static bool RETRO_CALLCONV ll_connected(uint16_t client_id)
++{
++   if (client_id < 1 || client_id > 3)
++      return false;   /* four controllers */
++   ll.connected |= 1 << client_id;
++   ll_log("player %u connected", client_id + 1);
++   return true;
++}
++
++static void RETRO_CALLCONV ll_disconnected(uint16_t client_id)
++{
++   if (client_id > 3)
++      return;
++   ll.connected &= ~(1 << client_id);
++   ll.joined    &= ~(1 << client_id);
++   if (ll.players & (1 << client_id))
++   {
++      ll.players &= ~(1 << client_id);
++      ll_host_flush_frames();
++   }
++   ll_log("player %u left", client_id + 1);
++}
++
++static void ll_host_check_window(unsigned cid)
++{
++   unsigned i;
++   if (!ll.peer_win[cid].set)
++      return;
++   for (i = 0; i < LL_WINDOWS; i++)
++   {
++      if (!ll.own_win[i].set || ll.own_win[i].k != ll.peer_win[cid].k)
++         continue;
++      if (ll.own_win[i].h != ll.peer_win[cid].h)
++      {
++         uint64_t now = ll_now_us();
++         ll.st_desyncs++;
++         ll_log("desync: player %u differs in frames %u-%u of sync %u", cid + 1,
++               ll.peer_win[cid].k * LL_WINDOW, ll.peer_win[cid].k * LL_WINDOW + LL_WINDOW - 1,
++               ll.epoch);
++         if (now - ll.last_resync_us >= LL_RESYNC_US)
++            ll.want_sync = true;
++      }
++      ll.peer_win[cid].set = false;
++      return;
++   }
++}
++
++static void RETRO_CALLCONV ll_receive(const void *buf, size_t len, uint16_t client_id)
++{
++   const uint8_t *p = (const uint8_t*)buf;
++   uint8_t type;
++   uint32_t epoch;
++
++   if (len < LL_HDR || get32(p) != LL_MAGIC || p[5] != LL_VERSION)
++      return;
++   type  = p[4];
++   epoch = get32(p + 8);
++
++   if (!ll.id)
++   {
++      /* host */
++      if (client_id < 1 || client_id > 3)
++         return;
++      if (type == LL_MSG_HELLO && len >= LL_HDR + 8)
++      {
++         uint64_t cfg = get64(p + LL_HDR);
++         if (cfg != ll.cfg)
++            ll_log("player %u has other core options or another core version: expect a desync",
++                  client_id + 1);
++         ll.connected |= 1 << client_id;
++         ll.joined    |= 1 << client_id;
++         ll.want_sync  = true;
++         ll_log("player %u joined", client_id + 1);
++      }
++      else if (epoch != ll.epoch || !ll.lockstep)
++         return;
++      else if (type == LL_MSG_INPUT && len >= LL_HDR + 4 + LL_PAD_BYTES)
++      {
++         uint32_t f = get32(p + LL_HDR);
++         struct ll_slot *s;
++         if (!(ll.players & (1 << client_id)) || f < ll.frame || f >= ll.frame + LL_RING / 2)
++            return;
++         s = ll_slot(f);
++         get_pad(p + LL_HDR + 4, &s->pad[client_id]);
++         s->got |= 1 << client_id;
++         ll_host_flush_frames();
++      }
++      else if (type == LL_MSG_HASH && len >= LL_HDR + 12)
++      {
++         ll.peer_win[client_id].k   = get32(p + LL_HDR);
++         ll.peer_win[client_id].h   = get64(p + LL_HDR + 4);
++         ll.peer_win[client_id].set = true;
++         ll_host_check_window(client_id);
++      }
++      return;
++   }
++
++   /* client: everything comes from the host */
++   if (type == LL_MSG_SYNC && len >= LL_HDR + 46)
++   {
++      unsigned i;
++      free(ll.blob);
++      ll.epoch      = epoch;
++      ll.blob_size  = get32(p + LL_HDR);
++      ll.state_size = get32(p + LL_HDR + 4);
++      ll.packed     = get32(p + LL_HDR + 8);
++      ll.save_size  = get32(p + LL_HDR + 12);
++      ll.hle_size   = get32(p + LL_HDR + 42);
++      ll.delay      = p[LL_HDR + 16];
++      for (i = 0; i < 4; i++)
++         ll.present[i] = p[LL_HDR + 18 + i];
++      ll.rtc_base   = (int64_t)get64(p + LL_HDR + 22);
++      ll.vi_counter = get32(p + LL_HDR + 38);
++      ll.blob       = (uint8_t*)malloc(ll.blob_size ? ll.blob_size : 1);
++      ll.blob_got   = 0;
++      ll.lockstep   = false;   /* until the new state is in */
++      ll.pending_apply = false;
++      ll.frame      = 0;
++      if (get64(p + LL_HDR + 30) != ll.cfg)
++         ll_log("the host has other core options or another core version: expect a desync");
++      /* the FRAMEs of this epoch follow the state: keep them */
++      ll_reset_ring();
++      if (!ll.blob)
++         ll_log("sync %u: no memory for %u bytes", epoch, ll.blob_size);
++      return;
++   }
++   if (epoch != ll.epoch)
++      return;
++   if (type == LL_MSG_CHUNK && len >= LL_HDR + 4 && ll.blob)
++   {
++      uint32_t off = get32(p + LL_HDR), n = (uint32_t)(len - LL_HDR - 4);
++      if (off > ll.blob_size || n > ll.blob_size - off)
++         return;
++      memcpy(ll.blob + off, p + LL_HDR + 4, n);
++      ll.blob_got += n;
++      if (ll.blob_got >= ll.blob_size)
++         ll.pending_apply = true;
++   }
++   else if (type == LL_MSG_FRAME && len >= LL_HDR + 5 + 4 * LL_PAD_BYTES)
++   {
++      uint32_t f = get32(p + LL_HDR);
++      struct ll_slot *s;
++      unsigned i;
++      if (f < ll.frame || f >= ll.frame + LL_RING / 2)
++         return;
++      s = ll_slot(f);
++      for (i = 0; i < 4; i++)
++         get_pad(p + LL_HDR + 5 + i * LL_PAD_BYTES, &s->pad[i]);
++      s->have = true;
++   }
++}
++
++static void RETRO_CALLCONV ll_poll(void)
++{
++   /* nothing queued between frames: every send is flushed */
++}
++
++static const struct retro_netpacket_callback ll_callbacks = {
++   ll_start,
++   ll_receive,
++   ll_stop,
++   ll_poll,
++   ll_connected,
++   ll_disconnected,
++   "lume-n64-lockstep-1",
++};
++
++/* ---- the core side ---- */
++
++void lume_link_set_environment(retro_environment_t cb)
++{
++   const char *trace;
++   const char *poke;
++   ll.env = cb;
++   cb(RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE, (void*)&ll_callbacks);
++
++   /* Proof aids: a per-frame hash of the machine, and one wrong byte on
++    * purpose (both off unless asked for in the environment). */
++   trace = getenv("LUME_N64_LINK_TRACE");
++   if (trace && *trace && !ll.trace)
++      ll.trace = fopen(trace, "w");
++   ll.trace_state = getenv("LUME_N64_LINK_TRACE_STATE") != NULL;
++   poke = getenv("LUME_N64_LINK_TEST_POKE");
++   ll.poke_frame = poke && *poke ? atol(poke) : -1;
++}
++
++retro_input_state_t lume_link_set_input_state(retro_input_state_t cb)
++{
++   ll.fe_input = cb;
++   return ll_input_state;
++}
++
++void lume_link_set_input_poll(retro_input_poll_t cb)
++{
++   ll.fe_poll = cb;
++}
++
++bool lume_link_refuses_state_load(void)
++{
++   return ll.lockstep && !ll.loading;
++}
++
++bool lume_link_rtc(time_t *t)
++{
++   if (!ll.lockstep)
++      return false;
++   *t = (time_t)(ll.rtc_base + ll.frame / 60);
++   return true;
++}
++
++static bool ll_ready(void)
++{
++   struct ll_slot *s = &ll.ring[ll.frame % LL_RING];
++   if (s->frame != ll.frame)
++      return false;
++   if (!ll.id)
++      return (s->got & ll.players) == ll.players;
++   return s->have;
++}
++
++/* Own pad for frame + delay, once per frame. */
++static void ll_capture(void)
++{
++   while (ll.captured_to <= ll.frame + ll.delay)
++   {
++      uint32_t f = ll.captured_to++;
++      struct ll_pad pad;
++      ll_read_own_pad(&pad);
++      if (!ll.id)
++      {
++         struct ll_slot *s = ll_slot(f);
++         s->pad[0] = pad;
++         s->got   |= 1;
++      }
++      else
++      {
++         uint8_t pkt[LL_HDR + 4 + LL_PAD_BYTES];
++         ll_header(pkt, LL_MSG_INPUT);
++         put32(pkt + LL_HDR, f);
++         put_pad(pkt + LL_HDR + 4, &pad);
++         ll_send(0, pkt, sizeof(pkt));
++      }
++   }
++   if (!ll.id)
++      ll_host_flush_frames();
++}
++
++static void ll_stats(void)
++{
++   if (++ll.st_frames < LL_STATS_FRAMES)
++      return;
++   ll_log("player %u: %u frames, %u shown twice, waited %u ms (longest %u ms), %u desyncs, players 0x%x, sync %u",
++         ll.id + 1, ll.st_frames, ll.st_skipped, ll.st_waited_us / 1000,
++         ll.st_max_wait_us / 1000, ll.st_desyncs, ll.id ? 0 : ll.players, ll.epoch);
++   ll.st_frames = ll.st_skipped = ll.st_desyncs = 0;
++   ll.st_waited_us = ll.st_max_wait_us = 0;
++}
++
++bool lume_link_frame_begin(void)
++{
++   uint64_t start, waited;
++
++   if (!ll.session)
++      return true;
++
++   if (ll.poll_receive)
++      ll.poll_receive();
++
++   if (!ll.id)
++   {
++      if (ll.want_sync && ll_host_sync())
++         ll.want_sync = false;
++      if (!ll.lockstep || ll.players == 1)
++      {
++         /* alone: the frames run free, on the local pads */
++         ll.lockstep = false;
++         return true;
++      }
++   }
++   else
++   {
++      if (!ll.synced_once && !ll.blob && ll_now_us() - ll.hello_us >= LL_HELLO_US)
++         ll_send_hello();   /* the host may have missed it */
++      if (ll.pending_apply && !ll_client_apply())
++         return true;
++      if (!ll.lockstep)
++         return true;      /* free until the host's machine is in */
++   }
++
++   ll_capture();
++
++   start = ll_now_us();
++   while (!ll_ready() && ll.session && ll.lockstep && ll_now_us() - start < LL_WAIT_US)
++   {
++      usleep(200);
++      if (ll.poll_receive)
++         ll.poll_receive();
++   }
++   waited = ll_now_us() - start;
++   ll.st_waited_us += (uint32_t)waited;
++   if (waited > ll.st_max_wait_us)
++      ll.st_max_wait_us = (uint32_t)waited;
++
++   if (!ll.session || !ll.lockstep)
++      return true;
++   if (!ll_ready())
++   {
++      uint64_t now = ll_now_us();
++      ll.st_skipped++;
++      if (!ll.stall_since_us)
++         ll.stall_since_us = now;
++      else if (!ll.id && now - ll.stall_since_us >= LL_STALL_US)
++      {
++         /* a player silent for seconds: go on without its pad */
++         struct ll_slot *s = ll_slot(ll.frame);
++         uint8_t missing = ll.players & ~s->got;
++         ll_log("players 0x%x silent for %u s: going on without them", missing,
++               (unsigned)(LL_STALL_US / 1000000));
++         ll.players &= ~missing;
++         ll.joined  &= ~missing;
++         ll.stall_since_us = 0;
++         ll_host_flush_frames();
++      }
++      ll_stats();
++      return false;
++   }
++   ll.stall_since_us = 0;
++   memcpy(ll.cur, ll.ring[ll.frame % LL_RING].pad, sizeof(ll.cur));
++   return true;
++}
++
++void lume_link_frame_end(void)
++{
++   const uint8_t *ram;
++   size_t ram_size, chunk;
++   uint32_t f;
++
++   if (ll.trace)
++   {
++      uint64_t h = 0;
++      if (ll.trace_state)
++      {
++         /* calloc: the state ends before retro_serialize_size() */
++         size_t ss = retro_serialize_size();
++         void *st = calloc(1, ss);
++         if (st && retro_serialize(st, ss))
++            h = xxh3_64(st, ss, 0);
++         free(st);
++      }
++      else
++      {
++         ram = (const uint8_t*)retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
++         ram_size = retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
++         if (ram)
++            h = xxh3_64(ram, ram_size, 0);
++      }
++      fprintf(ll.trace, "%c %u %u %016llx\n", ll.lockstep ? 'L' : 'F',
++            ll.lockstep ? ll.epoch : 0, ll.lockstep ? ll.frame : ll.trace_count++,
++            (unsigned long long)h);
++      fflush(ll.trace);
++   }
++
++   if (!ll.lockstep)
++      return;
++
++   /* 1/64 of RDRAM per frame: the whole of it every 64 frames */
++   f        = ll.frame;
++   ram      = (const uint8_t*)retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
++   ram_size = retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
++   chunk    = ram_size / LL_WINDOW;
++   if (ll.id && ram && ll.poke_frame >= 0 && (long)f == ll.poke_frame && ll.epoch == 1)
++   {
++      /* test only: one wrong byte, in the part of RDRAM hashed now */
++      ((uint8_t*)ram)[(f % LL_WINDOW) * chunk + 0x10] ^= 0x5A;
++      ll_log("test: one RDRAM byte changed on frame %u", f);
++   }
++   if (ram && chunk)
++      ll.hash_acc = xxh3_64(ram + (f % LL_WINDOW) * chunk, chunk, ll.hash_acc);
++   if (f % LL_WINDOW == LL_WINDOW - 1)
++   {
++      uint32_t k = f / LL_WINDOW;
++      if (!ll.id)
++      {
++         unsigned c;
++         ll.own_win[k % LL_WINDOWS].k   = k;
++         ll.own_win[k % LL_WINDOWS].h   = ll.hash_acc;
++         ll.own_win[k % LL_WINDOWS].set = true;
++         for (c = 1; c < 4; c++)
++            ll_host_check_window(c);
++      }
++      else
++      {
++         uint8_t pkt[LL_HDR + 12];
++         ll_header(pkt, LL_MSG_HASH);
++         put32(pkt + LL_HDR, k);
++         put64(pkt + LL_HDR + 4, ll.hash_acc);
++         ll_send(0, pkt, sizeof(pkt));
++      }
++      ll.hash_acc = 0;
++   }
++   ll.frame++;
++   ll_stats();
++}
+diff --git a/libretro/lume_link.h b/libretro/lume_link.h
+new file mode 100644
+index 0000000..813430c
+--- /dev/null
++++ b/libretro/lume_link.h
+@@ -0,0 +1,40 @@
++/* Lume link: input lockstep between consoles over the libretro netpacket
++ * interface (Lume Retro OS, lume-link).
++ *
++ * Every console runs the same N64, from the same state, with the same pads
++ * on every frame: the netpacket host (player 1) collects the pads of all the
++ * players for a frame and tells them to everyone, and each console runs that
++ * frame only once it knows them. A pad pressed on frame f counts on frame
++ * f + delay, which leaves the network a few frames to carry it. There are no
++ * savestates per frame and no rollback; the price is the delay and, when a
++ * pad comes late, a frame shown twice. */
++
++#ifndef LUME_LINK_H
++#define LUME_LINK_H
++
++#include <stdbool.h>
++#include <time.h>
++#include <libretro.h>
++
++/* retro_set_environment: offers the netpacket interface to the frontend. */
++void lume_link_set_environment(retro_environment_t cb);
++
++/* retro_set_input_state: the frontend's callback. Returns the one the core
++ * must read its pads through (the frame's agreed pads during a session). */
++retro_input_state_t lume_link_set_input_state(retro_input_state_t cb);
++void lume_link_set_input_poll(retro_input_poll_t cb);
++
++/* Start of retro_run: false when this frame must not run yet (its pads are
++ * not known), and the core shows the previous frame again. */
++bool lume_link_frame_begin(void);
++/* End of retro_run, after a frame that ran. */
++void lume_link_frame_end(void);
++
++/* True while a frontend load of a savestate would break the lockstep. */
++bool lume_link_refuses_state_load(void);
++
++/* The real-time clock of the cartridge during a session: the host's clock
++ * at the session start plus the emulated time since. */
++bool lume_link_rtc(time_t *t);
++
++#endif
+diff --git a/mupen64plus-core/src/backends/libretro_clock.c b/mupen64plus-core/src/backends/libretro_clock.c
+index fb17545..aa63cf0 100644
+--- a/mupen64plus-core/src/backends/libretro_clock.c
++++ b/mupen64plus-core/src/backends/libretro_clock.c
+@@ -12,9 +12,15 @@
+ 
+ #include <time.h>
+ 
++#include "../../../libretro/lume_link.h"
++
+ static time_t libretro_clock_get_time(void* clock)
+ {
++    time_t t;
+     (void)clock;
++    /* Lume link: every console of a session reads the same clock */
++    if (lume_link_rtc(&t))
++        return t;
+     return time(NULL);
+ }
+ 
+diff --git a/mupen64plus-rsp-hle/src/hle_plugin.c b/mupen64plus-rsp-hle/src/hle_plugin.c
+index 9d79ab6..657523a 100644
+--- a/mupen64plus-rsp-hle/src/hle_plugin.c
++++ b/mupen64plus-rsp-hle/src/hle_plugin.c
+@@ -22,6 +22,7 @@
+  * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+ 
+ #include <stdarg.h>
++#include <stddef.h>
+ #include <stdio.h>
+ #include <string.h>
+ 
+@@ -51,6 +52,18 @@ static void (*l_ProcessAlistList)(void) = NULL;
+ static void (*l_ProcessRdpList)(void) = NULL;
+ static void (*l_ShowCFB)(void) = NULL;
+ 
++/* Lume link (libretro/lume_link.c): the audio list state that lives from one
++ * task to the next (envelopes, gains, ADPCM tables, loop points) and that the
++ * savestate does not keep. Plain 8, 16 and 32-bit fields: the same bytes on
++ * armv7, aarch64 and x86_64. */
++size_t hle_lume_audio_state(unsigned char **data)
++{
++    size_t start = offsetof(struct hle_t, alist_buffer);
++    size_t end   = offsetof(struct hle_t, mp3_buffer) + sizeof(g_hle.mp3_buffer);
++    *data = (unsigned char*)&g_hle + start;
++    return end - start;
++}
++
+ #ifdef HAVE_LLE
+ /* LLE RSP fallback for tasks the HLE plugin does not recognize. The
+  * cxd4 interpreter is statically linked into the libretro core, so

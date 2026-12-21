@@ -47,11 +47,12 @@ others:
   build reads the profile and keeps the core id.
 
 * the patches of `aports/_lume_patches/<upstream>/*.patch` (LUME_PATCH_DIR), changes that only
-  the Lume builds of a core carry (the gpsp link cable over netpacket and the gambatte network
-  link cable, lume-link): copied next to the generated APKBUILD, added to its source= and
-  pinned by their sha512 like the tarball; abuild applies them in its default prepare(). The
-  upstream aport stays without them, and so do the Cyclone builds (another emulator). A core
-  in PATCH_MARKERS gets a check in package() that a text of its patches is in the library.
+  the Lume builds of a core carry (the gpsp link cable and the parallel-n64 input lockstep,
+  both over netpacket, and the gambatte network link cable, lume-link): copied next to the
+  generated APKBUILD, added to its source= and pinned by their sha512 like the tarball; abuild
+  applies them in its default prepare(). The upstream aport stays without them, and so do the
+  Cyclone builds (another emulator). A core in PATCH_MARKERS gets a check in package() that a
+  text of its patches is in the library.
 
 * an upstream aport that ships a file besides the core (prboom's factory `prboom.wad` in
   `/usr/share/lume/bios-seed/`, doom-core D4) declares `replaces=` with its builds; each
