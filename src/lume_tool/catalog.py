@@ -36,6 +36,13 @@ LIBRETRO_RUNNER = "retroarch"
 # pixels; "4:3" on the TV consoles, used to draw the save state pictures)
 OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect"}
 _ASPECT = re.compile(r"^([0-9]{1,3}):([0-9]{1,3})$")
+# Link modes of a core (lume-link D5): `link` in a core entry, a list of modes
+LINK_HOWS = {"input", "netpacket", "core_options"}
+LINK_SAME = {"core_version", "game"}
+LINK_FIELDS = {"id", "max", "how", "same"}
+LINK_OPTIONAL = {"systems", "retroarch"}
+_LINK_ID = re.compile(r"^[A-Za-z0-9._+-]{1,64}$")  # lume-core link.rs is_id
+_CFG_KEY = re.compile(r"^[a-z0-9_]+$")
 
 
 def _valid_aspect(value) -> bool:
@@ -150,8 +157,8 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
         errs.append("cores must be a non-empty object")
         cores = {}
     for name, c in cores.items():
-        if set(c) != {"package", "file"}:
-            errs.append(f"core {name}: fields must be package and file")
+        if set(c) - {"link"} != {"package", "file"}:
+            errs.append(f"core {name}: fields must be package, file and the optional link")
         elif c["file"] != f"{name}_libretro.so":
             errs.append(f"core {name}: file must be {name}_libretro.so")
     systems = cat.get("systems")
@@ -208,7 +215,70 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
             errs.append(f"{sid}: arcade system (romset) cannot have core_by_arch")
     if any(s.get("core") for s in systems if isinstance(s, dict)) and LIBRETRO_RUNNER not in runners:
         errs.append(f"runner {LIBRETRO_RUNNER} is missing (systems with core use it)")
+    for name, c in cores.items():
+        if isinstance(c, dict) and "link" in c:
+            users = {s["id"] for s in systems
+                     if isinstance(s, dict) and {"id", "core", "core_by_arch", "alt_cores"} <= set(s)
+                     and name in core_refs(s)}
+            errs += link_errors(name, c["link"], users)
     return errs
+
+
+def link_errors(core: str, modes, users: set[str]) -> list[str]:
+    """Errors of the `link` of one core (lume-link D5); `users` are the systems that cite it."""
+    if not isinstance(modes, list) or not modes:
+        return [f"core {core}: link must be a non-empty list of modes"]
+    errs, seen = [], set()
+    for m in modes:
+        if not isinstance(m, dict):
+            errs.append(f"core {core}: a link mode is an object")
+            continue
+        mid = m.get("id", "?")
+        where = f"core {core}: link mode {mid}"
+        if not LINK_FIELDS <= set(m) or not set(m) <= LINK_FIELDS | LINK_OPTIONAL:
+            errs.append(f"{where}: fields must be {sorted(LINK_FIELDS)} and the optional "
+                        f"{sorted(LINK_OPTIONAL)}")
+            continue
+        if not isinstance(mid, str) or not _LINK_ID.match(mid):
+            errs.append(f"{where}: id must be 1 to 64 of [A-Za-z0-9._+-]")
+        elif mid in seen:
+            errs.append(f"{where}: repeated id")
+        seen.add(mid)
+        if not isinstance(m["max"], int) or isinstance(m["max"], bool) or not 2 <= m["max"] <= 16:
+            errs.append(f"{where}: max must be an integer from 2 to 16")
+        if not isinstance(m["how"], str) or m["how"] not in LINK_HOWS:
+            errs.append(f"{where}: how must be one of {sorted(LINK_HOWS)}")
+        same = m["same"]
+        if (not isinstance(same, list) or not all(isinstance(x, str) for x in same)
+                or not set(same) <= LINK_SAME or len(set(same)) != len(same)):
+            errs.append(f"{where}: same must be a list of {sorted(LINK_SAME)}")
+        elif "core_version" not in same:
+            errs.append(f"{where}: same must have core_version (the core version is always the same)")
+        elif m["how"] == "input" and "game" not in same:
+            # input sync runs the same game on every console and only sends the buttons
+            errs.append(f"{where}: an input mode needs the same game")
+        systems = m.get("systems", sorted(users))
+        if (not isinstance(systems, list) or not systems
+                or not all(isinstance(x, str) for x in systems) or not set(systems) <= users):
+            errs.append(f"{where}: systems must be a non-empty list of systems of this core")
+        cfg = m.get("retroarch", {})
+        if not isinstance(cfg, dict) or not all(
+                isinstance(k, str) and _CFG_KEY.match(k) and isinstance(v, str)
+                and not set(v) & {'"', "\n", "\r"} for k, v in cfg.items()):
+            errs.append(f"{where}: retroarch must map [a-z0-9_]+ keys to text without quotes "
+                        "or line ends")
+    return errs
+
+
+def link_modes(cat: dict, system_id: str, core: str) -> list[dict]:
+    """The link modes of `core` for one system, the preferred first (empty: no link)."""
+    modes = cat["cores"].get(core, {}).get("link", [])
+    return [m for m in modes if system_id in m.get("systems", [system_id])]
+
+
+def retroarch_lines(mode: dict) -> list[str]:
+    """The RetroArch settings of a link mode, as lines of a .cfg."""
+    return [f'{k} = "{v}"' for k, v in mode.get("retroarch", {}).items()]
 
 
 def _validate_emulators(sid: str, emulators, runners: dict, cores: dict) -> list[str]:
