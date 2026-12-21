@@ -2,6 +2,28 @@
 
 Change `openspec/changes/lume-link` (2026-12-20). Em construção: por enquanto existem o proxy de desenvolvimento, a opção USB (sem a tela), os formatos da sessão e o programa `lume-link` (provado só no PC; ver "Contrato do `lume-link`").
 
+## Dois jeitos de ligar, um jeito de jogar (usuário, 2026-12-21)
+
+Por baixo há duas ligações diferentes; para quem joga o procedimento é um só.
+
+| | Cabo link (GB, GBC, GBA) | Netplay (os demais: NES, SNES, Mega Drive, PC Engine, PS1, arcade, N64...) |
+|---|---|---|
+| O que liga | o cabo link do próprio console emulado, como o cabo físico de antigamente (`gpsp` pelo netpacket, `gambatte` pelo cabo de rede do core) | os controles: cada console manda os botões do seu jogador (netplay do RetroArch; no N64, o *lockstep* do core) |
+| Jogo | cada console roda o **seu** jogo e o **seu** save; podem ser jogos diferentes que conversam (troca entre versões de uma família, GB com GBC) | o **mesmo** jogo nos dois; o segundo console mostra o jogo do primeiro, com o jogador 2 |
+| Quando liga | quando o jogo entra no modo de link dele (menu de link, sala de troca): o jogo decide | quando a partida começa: o jogo nem sabe que há outro console |
+| Save do segundo console | o dele, que muda com a troca | intocado (o jogo é o do primeiro) |
+| No catálogo | modo `netpacket` (GBA) ou `core_options` (GB, GBC) | modo `input` (o N64 é `netpacket`, com o mesmo jogo exigido) |
+
+**O procedimento de jogar é o mesmo nos dois:**
+
+1. Ligar os dois consoles pelo cabo USB-C para USB-C (o R36S alimenta o cabo; com dois R36S, o primeiro que procurar).
+2. Abrir o jogo e chamar o outro console: pelo menu do jogo no launcher ("Jogar com outro console", 5.2) ou, com o jogo aberto, pelo menu do Fn ("Chamar outro console", 5.3). No cabo link do GBA isso também acontece sozinho, quando o jogo entra no menu de link (5.5, 5.7); a linha do Fn força a procura na hora.
+3. O outro console recebe o convite e aceita (nas partidas automáticas do cabo link, sem tela).
+4. Os dois fazem a cópia do save, ligam o modo desempenho (5.7) e a partida começa; o que entra conecta sem reiniciar o jogo quando o RetroArch permite (5.8), senão reabre no mesmo ponto.
+5. Ao tirar o cabo ou fechar o jogo, cada um segue sozinho com o aviso.
+
+As telas e os textos não dizem "netplay" nem "cabo link": dizem só "jogar com outro console".
+
 ## Opção USB
 
 Chave `usb_ssh` em `ROMS/system/lume/settings.toml`. Quem obedece é o `usb-gadget`, na hora, sem reiniciar.
