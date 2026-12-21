@@ -95,6 +95,9 @@ menu do sistema da `device-fixes` já mesclado.
 | 18.1 | — | USUARIO | AG+PR | opus (a aprovar) | 3 | |
 | 18.2 | 18.1 | — | AG | opus (a aprovar) | 4 | |
 | 18.3 | 18.2, `distro-upgrade` 4.2 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
+| 20.1 | — | USUARIO | AG+PR | opus (a aprovar) | 3 | |
+| 20.2 | 20.1 | — | AG | opus (a aprovar) | 4 | |
+| 20.3 | 20.2 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -383,6 +386,14 @@ Hoje, depois de `idle_after` (120 s de fábrica, `power.conf`) sem nenhum botão
   - **Correção:** o aport `eudev` (3.2.15-r100), o mesmo lançamento e os mesmos arquivos do Alpine, só com o patch do pedido nº 304. As bibliotecas e os scripts continuam os do Alpine.
   - **Verificação:** 200 partidas do `udevd` corrigido no R36S sem queda; a imagem com o pacote `r100` nos dois consoles, e os boots seguintes sem `udev-settle failed`. Tirar o aport quando o Alpine corrigir.
   - **Feito (2026-12-19, build `20261219-150134`):** 200 partidas do `udevd` corrigido no R36S, nenhuma queda. Com o pacote `r100`, os boots 31 a 36 do R36S e 435 a 440 do GA36 subiram sem falha.
+
+## 20. Replicar o sistema no segundo cartão (pedido do usuário, 2026-12-21)
+
+O usuário: "quero que tenha opção de colocar o segundo cartão, e nas configurações do aparelho ele replicar o sistema no segundo cartão expandindo a partição de roms até o fim". Os dois consoles têm um segundo slot que o kernel já vê como `mmcblk1` (P-119). Todo cartão do Lume já dá boot nos dois consoles (área de boot com as duas cadeias, `src/lume_tool/bootarea.py`) e, com o `lume push` sem `--own-only`, leva os dois conjuntos de slots: a cópia vale para os dois aparelhos. Liga-se à P-119 (o segundo cartão como biblioteca de jogos) e à 15.11 (crescer a `ROMS`, `lume-exfatgrow`): a P-119 fica como está, e esta é outra função do mesmo slot.
+
+- [ ] 20.1 Protótipo, com a leitura de `docs/lume-launcher/README.md` antes: item em Configurações > Cartão (ou "Segundo cartão", aparecendo só com um cartão no slot 2) que mostra o tamanho do cartão e o aviso de que **tudo nele será apagado**; confirmação com "Replicar" em cima e Cancelar embaixo, com o foco; progresso por etapa (área de boot, BOOT, ROMS, conferência) com a barra de carregamento de sempre; resultado (✓ com o tamanho da `ROMS`, ou a falha com o motivo e "nada mudou no cartão do sistema"). A decidir com o usuário no protótipo: copiar só o sistema (BOOT e a pasta `system/` da `ROMS`, com a `ROMS` vazia e expandida) ou também os jogos, saves e estados. Verificação: aprovação do usuário tela a tela, com a régua a 640x480, nos três idiomas.
+- [ ] 20.2 Código: um serviço root (no molde do `lume-card`) que escreve no `mmcblk1` a área de boot dos dois consoles, a tabela de partições com a `ROMS` até o fim do cartão, a BOOT copiada da do sistema (os dois conjuntos de slots, o `VERSION`, a imagem do painel do GA36 no setor dela) e a `ROMS` em exFAT do tamanho todo; recusa um cartão menor que o necessário, o próprio cartão do sistema (pela assinatura e pelo `mmcblk0`) e um cartão montado; confere tudo lendo de volta; nunca toca no `mmcblk0`. O `find_disk` do initramfs (P-119, prefere o `mmcblk0`) garante que a cópia no slot 2 não é escolhida no boot com o cartão do sistema no slot 1. Verificação: testes com imagens de cartão em arquivo (loop) de tamanhos diferentes, recusas, falha no meio sem mexer no sistema, e o cartão copiado dando boot numa `vm` ou em teste de imagem; testes do `lume-ui` pela régua do protótipo aprovado.
+- [ ] 20.3 Prova com o usuário nos dois consoles: um cartão de teste no slot 2, a cópia pelo launcher, o cartão copiado no slot 1 de cada console dá boot, a `ROMS` ocupa o cartão todo, e o cartão original sem mudança. Verificação: resultado anotado aqui e no `docs/BRINGUP-*.md`.
 
 ## 4. Build e provas nos consoles
 
