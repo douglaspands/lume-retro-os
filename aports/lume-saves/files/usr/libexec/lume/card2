@@ -1,0 +1,351 @@
+#!/bin/sh
+# Install Lume on the card of slot 2 (launcher-adjustments 20.2, P-119; interface in
+# docs/LAUNCHER.md): the card of slot 2 is formatted and built fresh from the running system card,
+# with nothing of its games, saves or settings. Started by card-event (request build-card2) as
+# root, detached; one run at a time ($LUME_RUN/card2.pid).
+#
+# Steps (the long-task screen, task card2, 4 steps):
+#   1. boot area: sector 0 of card 2 zeroed first, then every sector before BOOT copied from the
+#      system card (the chains of both consoles and the GA36 panel boot image at sector 172032: the
+#      area is the same on every Lume card), then the partition table: the boot code and BOOT as
+#      the system card's (same start and size), ROMS from the next MiB to the end of the card
+#      (type 7), partitions 3 and 4 empty, and the disk signature still 0: until the end the card
+#      is no Lume card to the initramfs (find_disk looks for the signature);
+#   2. BOOT: mkfs.vfat -n BOOT, its hidden sectors set to its start, and the files of /boot (the
+#      running system, mounted read-only): every file but the *.new and *.old a push leaves
+#      (SLOTS.old stays, it is the boot fallback) and the slot files that neither SLOTS nor
+#      SLOTS.old of their console cites;
+#   3. ROMS: mkfs.exfat -L ROMS, empty (the first boot of the card makes the folders and seeds the
+#      factory settings, as on a card written with the image only);
+#   4. check, read back with the kernel buffers flushed: the boot area against the system card's,
+#      the partition table, every BOOT file against the sha256 of its source and the slot files
+#      against their SLOTS, fsck.exfat -n on ROMS; then the disk signature of the system card (the
+#      kernels look for PARTUUID=<signature>-01) written last and sector 0 read back.
+#
+# Refused, nothing written: no card in slot 2 (nocard), not an SD card (notsd: an eMMC would be an
+# mmcblk too), the system card itself (system: the disk of /boot or /storage), a mounted partition
+# of it (mounted), smaller than the system's boot area and BOOT plus 64 MiB of ROMS (small), /boot
+# not on partition 1 of the system card, mounted read-write (a push running) or without a valid
+# table (source). A failure while writing (write) or checking (verify) leaves card 2 with the
+# signature 0. The system card is only read: every write goes to $CARD2_DST.
+#
+# Status in $CARD_DIR/card2-status: running, ok <bytes of ROMS> or fail <code>. Events: card OK or
+# FAIL "card2: ...". The card stays in slot 2 a Lume card of both consoles: the initramfs prefers
+# mmcblk0 (P-119), so it is never booted while the system card is in slot 1.
+#
+# Environment for the tests: CARD_LIBDIR, CARD_DIR, CARD_MOUNTS, CARD2_SRC, CARD2_DST, CARD2_SYS,
+# CARD2_BOOT, CARD2_WORK, CARD2_PID, MKFS_VFAT, MKFS_EXFAT, FSCK_EXFAT, BLOCKDEV, CARD2_MOUNT,
+# CARD2_UMOUNT, CARD2_STOP_AFTER (a write failure right after that step), PROGRESS_DIR, LOGS_RAM.
+. "${CARD_LIBDIR:-/usr/libexec/lume}/lib.sh"
+. "${CARD_LIBDIR:-/usr/libexec/lume}/logs.sh"
+
+CARD_DIR=${CARD_DIR:-$LUME_RUN/card}
+SRC=${CARD2_SRC:-/dev/mmcblk0}
+DST=${CARD2_DST:-/dev/mmcblk1}
+SYSB=${CARD2_SYS:-/sys/class/block}
+BOOT=${CARD2_BOOT:-/boot}
+WORK=${CARD2_WORK:-$LUME_RUN/card2}
+PIDF=${CARD2_PID:-$LUME_RUN/card2.pid}
+MOUNTS=${CARD_MOUNTS:-/proc/mounts}
+MKFS_VFAT=${MKFS_VFAT:-mkfs.vfat}
+MKFS_EXFAT=${MKFS_EXFAT:-mkfs.exfat}
+FSCK_EXFAT=${FSCK_EXFAT:-fsck.exfat}
+BLOCKDEV=${BLOCKDEV:-blockdev}
+C2_MOUNT=${CARD2_MOUNT:-mount}
+C2_UMOUNT=${CARD2_UMOUNT:-umount}
+ALIGN=2048          # partitions on 1 MiB boundaries, as the initramfs and lume flash
+MIN_ROMS=131072     # 64 MiB, as the initramfs
+MBR_MAX=4294967295  # the last sector an MBR table can describe
+TASK=card2
+
+set_status() {
+	printf '%s\n' "$1" > "$CARD_DIR/.card2-status.tmp.$$" && mv -f "$CARD_DIR/.card2-status.tmp.$$" "$CARD_DIR/card2-status"
+}
+
+# fail <code> <reason>: the end of a run that did not build the card
+fail() {
+	[ -n "${BOOT_MOUNTED:-}" ] && $C2_UMOUNT "$WORK/boot" 2>/dev/null
+	# the status before the end of the task: the launcher reads it when the screen goes
+	set_status "fail $1"
+	progress_end "$TASK" fail
+	event card FAIL "card2: $2"
+	log "card2: $2"
+	rm -rf "$WORK" "$PIDF"
+	exit 0
+}
+
+# refused before any write: the status and the event only
+refuse() {
+	set_status "fail $1"
+	event card FAIL "card2: refused: $2"
+	rm -rf "$WORK" "$PIDF"
+	exit 0
+}
+
+stop_point() {  # the tests' failure in the middle
+	[ "${CARD2_STOP_AFTER:-}" = "$1" ] && fail write "test stop after step $1"
+	return 0
+}
+
+part_node() {
+	case "$1" in
+	*[0-9]) echo "${1}p$2" ;;
+	*) echo "$1$2" ;;
+	esac
+}
+
+# Sectors of a disk: its size in sysfs, or the size of an image file (the tests).
+sectors_of() {
+	if [ -b "$1" ]; then
+		cat "$SYSB/${1##*/}/size" 2>/dev/null
+	else
+		echo $(( $(wc -c < "$1") / 512 ))
+	fi
+}
+
+byte_at() { dd if="$1" bs=1 skip="$2" count=1 2>/dev/null | hexdump -v -e '/1 "%u"'; }
+le16() { set -- $(dd if="$1" bs=1 skip="$2" count=2 2>/dev/null | hexdump -v -e '/1 "%u "'); [ $# = 2 ] && echo $(( $1 + $2 * 256 )); }
+le32() { set -- $(dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | hexdump -v -e '/1 "%u "'); [ $# = 4 ] && echo $(( $1 + $2 * 256 + $3 * 65536 + $4 * 16777216 )); }
+le32_bytes() {
+	printf "\\$(printf %03o $(($1 & 255)))\\$(printf %03o $(($1 >> 8 & 255)))\\$(printf %03o $(($1 >> 16 & 255)))\\$(printf %03o $(($1 >> 24 & 255)))"
+}
+le32_put() { le32_bytes "$3" | dd of="$1" bs=1 seek="$2" count=4 conv=notrunc 2>/dev/null; }
+
+# copy_sectors <from> <to> <first> <count>: the same sectors of one disk to the other, in blocks
+# of 1 MiB where they are aligned
+copy_sectors() {
+	local f="$1" t="$2" s="$3" n="$4" head mid
+	head=$(( (ALIGN - s % ALIGN) % ALIGN ))
+	[ "$head" -gt "$n" ] && head=$n
+	if [ "$head" -gt 0 ]; then
+		dd if="$f" of="$t" bs=512 skip="$s" seek="$s" count="$head" conv=notrunc 2>/dev/null || return 1
+	fi
+	s=$((s + head)) n=$((n - head)) mid=$((n / ALIGN))
+	if [ "$mid" -gt 0 ]; then
+		dd if="$f" of="$t" bs=1048576 skip=$((s / ALIGN)) seek=$((s / ALIGN)) count="$mid" conv=notrunc 2>/dev/null || return 1
+	fi
+	s=$((s + mid * ALIGN)) n=$((n - mid * ALIGN))
+	if [ "$n" -gt 0 ]; then
+		dd if="$f" of="$t" bs=512 skip="$s" seek="$s" count="$n" conv=notrunc 2>/dev/null || return 1
+	fi
+}
+
+# read_sectors <disk> <first> <count>: the sectors on stdout, the same way
+read_sectors() {
+	local f="$1" s="$2" n="$3" head mid
+	head=$(( (ALIGN - s % ALIGN) % ALIGN ))
+	[ "$head" -gt "$n" ] && head=$n
+	[ "$head" -gt 0 ] && dd if="$f" bs=512 skip="$s" count="$head" 2>/dev/null
+	s=$((s + head)) n=$((n - head)) mid=$((n / ALIGN))
+	[ "$mid" -gt 0 ] && dd if="$f" bs=1048576 skip=$((s / ALIGN)) count="$mid" 2>/dev/null
+	s=$((s + mid * ALIGN)) n=$((n - mid * ALIGN))
+	[ "$n" -gt 0 ] && dd if="$f" bs=512 skip="$s" count="$n" 2>/dev/null
+	return 0
+}
+
+# on_part <n> <command...>: runs the command on partition n of card 2: its node, or (an image
+# file, the tests) a copy of its sectors written back afterwards
+on_part() {
+	local n="$1" s z tmp rc=0
+	shift
+	if [ -b "$DST" ]; then
+		"$@" "$(part_node "$DST" "$n")"
+		return
+	fi
+	if [ "$n" = 1 ]; then s=$P1S z=$P1N; else s=$P2S z=$P2N; fi
+	tmp="$WORK/part$n"
+	dd if="$DST" of="$tmp" bs=512 skip="$s" count="$z" 2>/dev/null || return 1
+	"$@" "$tmp" || rc=$?
+	dd if="$tmp" of="$DST" bs=512 seek="$s" conv=notrunc 2>/dev/null || rc=1
+	rm -f "$tmp"
+	return $rc
+}
+
+# The kernel reads the new table: the partitions of card 2 at their new places (5 s at most).
+reread() {
+	local i=0 p1 p2
+	[ -b "$DST" ] || return 0
+	$BLOCKDEV --rereadpt "$DST" || return 1
+	p1=$(part_node "$DST" 1) p2=$(part_node "$DST" 2)
+	while [ $i -lt 50 ]; do
+		if [ -b "$p1" ] && [ -b "$p2" ] && [ "$(cat "$SYSB/${p2##*/}/start" 2>/dev/null)" = "$P2S" ] &&
+			[ "$(cat "$SYSB/${p2##*/}/size" 2>/dev/null)" = "$P2N" ]; then
+			return 0
+		fi
+		sleep 0.1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+flush() { [ -b "$DST" ] && $BLOCKDEV --flushbufs "$DST" 2>/dev/null; return 0; }
+
+# cited <console> <slot/file>: the file is a slot of the console's SLOTS or SLOTS.old
+cited() {
+	local m
+	for m in "$BOOT/$1/SLOTS" "$BOOT/$1/SLOTS.old"; do
+		[ -f "$m" ] && awk -v p="$2" '$1 == "slot" && $3 == p { f = 1 } END { exit !f }' "$m" && return 0
+	done
+	return 1
+}
+
+# keep <path relative to /boot>: the file goes to card 2
+keep() {
+	case "$1" in
+	SLOTS.old | */SLOTS.old) return 0 ;;
+	*.new | *.old) return 1 ;;
+	*/slot/*) cited "${1%%/slot/*}" "slot/${1#*/slot/}" ;;
+	esac
+}
+
+# The files of BOOT for card 2, relative to /boot, one a line.
+boot_list() {
+	local f r
+	find "$BOOT" -type f | sort | while IFS= read -r f; do
+		r=${f#"$BOOT"/}
+		keep "$r" && printf '%s\n' "$r"
+	done > "$WORK/list"
+	[ -s "$WORK/list" ]
+}
+
+# make_boot <partition>: the file system, its hidden sectors, the files
+make_boot() {
+	local bk r d
+	$MKFS_VFAT -n BOOT "$1" > /dev/null 2>&1 || return 1
+	# hidden sectors = the start of the partition (offset 28), in the boot sector and its copy
+	le32_put "$1" 28 "$P1S" || return 1
+	bk=$(le16 "$1" 50)
+	if [ -n "$bk" ] && [ "$bk" -gt 0 ]; then
+		le32_put "$1" $((bk * 512 + 28)) "$P1S" || return 1
+	fi
+	$C2_MOUNT -t vfat -o rw,noatime "$1" "$WORK/boot" || return 1
+	BOOT_MOUNTED=1
+	while IFS= read -r r; do
+		case "$r" in */*) d=${r%/*}; mkdir -p "$WORK/boot/$d" || return 1 ;; esac
+		cp "$BOOT/$r" "$WORK/boot/$r" || return 1
+	done < "$WORK/list"
+	sync
+	$C2_UMOUNT "$WORK/boot" || return 1
+	BOOT_MOUNTED=
+}
+
+# check_boot <partition>: every file against its source, the slot files against their SLOTS
+check_boot() {
+	local m rc=0
+	$C2_MOUNT -t vfat -o ro "$1" "$WORK/boot" || return 1
+	BOOT_MOUNTED=1
+	(cd "$WORK/boot" && sha256sum -c "$WORK/sums") > /dev/null 2>&1 || rc=1
+	for m in "$WORK"/boot/*/SLOTS; do
+		[ -f "$m" ] || continue
+		awk '$1 == "slot" { print $4 "  " $3 }' "$m" > "$WORK/slot-sums"
+		(cd "${m%/SLOTS}" && sha256sum -c "$WORK/slot-sums") > /dev/null 2>&1 || rc=1
+	done
+	$C2_UMOUNT "$WORK/boot" || rc=1
+	BOOT_MOUNTED=
+	return $rc
+}
+
+fmt_roms() { $MKFS_EXFAT -L ROMS "$1" > /dev/null 2>&1; }
+check_roms() { $FSCK_EXFAT -n "$1" > /dev/null 2>&1; }
+
+### one run at a time
+pid=
+{ read -r pid < "$PIDF"; } 2>/dev/null
+if [ -n "$pid" ] && [ "$pid" != $$ ] && kill -0 "$pid" 2>/dev/null; then
+	event card FAIL "card2: busy, request dropped"
+	exit 0
+fi
+echo $$ > "$PIDF"
+set_status running
+rm -rf "$WORK"
+mkdir -p "$WORK/boot" || refuse other "no work folder"
+
+### the refusals: nothing written
+[ -e "$DST" ] || refuse nocard "no card in slot 2"
+DSTN=$(sectors_of "$DST")
+[ -n "$DSTN" ] && [ "$DSTN" -gt 0 ] 2>/dev/null || refuse nocard "no card in slot 2"
+TYPE=
+{ read -r TYPE < "$SYSB/${DST##*/}/device/type"; } 2>/dev/null
+[ -z "$TYPE" ] || [ "$TYPE" = SD ] || refuse notsd "slot 2 holds no SD card ($TYPE)"
+[ "$DST" != "$SRC" ] || refuse system "slot 2 is the system card"
+boot_dev= boot_opts= dst_mnt=
+while read -r dev mnt fs opts rest; do
+	[ "$mnt" = "$BOOT" ] && boot_dev=$dev boot_opts=$opts
+	case "$dev" in
+	"$DST" | "$DST"[0-9]* | "$DST"p[0-9]*)
+		case "$mnt" in
+		"$BOOT" | /storage) refuse system "slot 2 is the system card ($dev at $mnt)" ;;
+		esac
+		dst_mnt=$mnt
+		;;
+	esac
+done < "$MOUNTS"
+[ -z "$dst_mnt" ] || refuse mounted "card 2 is mounted at $dst_mnt"
+[ "$boot_dev" = "$(part_node "$SRC" 1)" ] || refuse source "/boot is not on the system card (${boot_dev:-not mounted})"
+case ",$boot_opts," in *,rw,*) refuse source "/boot is read-write (a push running)" ;; esac
+dd if="$SRC" of="$WORK/mbr" bs=512 count=1 2>/dev/null || refuse source "the system card cannot be read"
+[ "$(byte_at "$WORK/mbr" 510)$(byte_at "$WORK/mbr" 511)" = 85170 ] || refuse source "the system card has no partition table"
+P1S=$(le32 "$WORK/mbr" 454) P1N=$(le32 "$WORK/mbr" 458) P1T=$(byte_at "$WORK/mbr" 450)
+case "$P1T" in 11 | 12) ;; *) refuse source "partition 1 of the system card is not FAT32 (type $P1T)" ;; esac
+[ "${P1S:-0}" -ge "$ALIGN" ] && [ "${P1N:-0}" -gt 0 ] || refuse source "partition 1 of the system card at ${P1S:-?}+${P1N:-?}"
+P2S=$(( (P1S + P1N + ALIGN - 1) / ALIGN * ALIGN ))
+TOTAL=$DSTN
+[ "$TOTAL" -le "$MBR_MAX" ] || TOTAL=$MBR_MAX
+P2N=$((TOTAL - P2S))
+[ "$P2N" -ge "$MIN_ROMS" ] || refuse small "card 2 has $((DSTN / 2048)) MiB, it needs $(( (P2S + MIN_ROMS) / 2048 )) MiB"
+boot_list || refuse source "nothing to copy from $BOOT"
+
+event card OK "card2: started: $((DSTN / 2048)) MiB card, ROMS $((P2N / 2048)) MiB"
+
+### 1. the boot area and the partition table (signature 0 until the end)
+progress "$TASK" steps 1 4 ld_c1 ld_tcard2
+dd if=/dev/zero of="$DST" bs=512 count=1 conv=notrunc 2>/dev/null || fail write "sector 0 not written"
+copy_sectors "$SRC" "$DST" 1 $((P1S - 1)) || fail write "boot area not written"
+cp "$WORK/mbr" "$WORK/table"
+le32_put "$WORK/table" 440 0
+# partition 2: not active, CHS unused, type 7 (exFAT), LBA start and size
+{ printf '\000\376\377\377\007\376\377\377'; le32_bytes "$P2S"; le32_bytes "$P2N"; } |
+	dd of="$WORK/table" bs=1 seek=462 count=16 conv=notrunc 2>/dev/null
+dd if=/dev/zero of="$WORK/table" bs=1 seek=478 count=32 conv=notrunc 2>/dev/null
+dd if="$WORK/table" of="$DST" bs=512 count=1 conv=notrunc 2>/dev/null || fail write "partition table not written"
+sync
+reread || fail write "the new partitions did not appear"
+stop_point 1
+
+### 2. BOOT, with the files of the running system
+progress "$TASK" steps 2 4 ld_c2 ld_tcard2
+(cd "$BOOT" && while IFS= read -r r; do sha256sum "$r"; done < "$WORK/list") > "$WORK/sums" ||
+	fail write "the system files cannot be read"
+[ "$(grep -c '' "$WORK/sums")" = "$(grep -c '' "$WORK/list")" ] || fail write "the system files cannot be read"
+on_part 1 make_boot || fail write "BOOT not written"
+stop_point 2
+
+### 3. ROMS, empty, up to the end of the card
+progress "$TASK" steps 3 4 ld_c3 ld_tcard2
+on_part 2 fmt_roms || fail write "ROMS not formatted"
+sync
+stop_point 3
+
+### 4. read back, then the signature
+progress "$TASK" steps 4 4 ld_c4 ld_tcard2
+flush
+a=$(read_sectors "$SRC" 1 $((P1S - 1)) | sha256sum)
+b=$(read_sectors "$DST" 1 $((P1S - 1)) | sha256sum)
+[ "${a%% *}" = "${b%% *}" ] || fail verify "the boot area differs from the system card's"
+dd if="$DST" of="$WORK/back" bs=512 count=1 2>/dev/null
+cmp -s "$WORK/table" "$WORK/back" || fail verify "the partition table differs"
+on_part 1 check_boot || fail verify "BOOT files differ from the system's"
+on_part 2 check_roms || fail verify "ROMS check failed"
+dd if="$WORK/mbr" of="$WORK/table" bs=1 skip=440 seek=440 count=4 conv=notrunc 2>/dev/null
+dd if="$WORK/table" of="$DST" bs=512 count=1 conv=notrunc 2>/dev/null || fail write "disk signature not written"
+sync
+flush
+dd if="$DST" of="$WORK/back" bs=512 count=1 2>/dev/null
+cmp -s "$WORK/table" "$WORK/back" || fail verify "sector 0 differs after the signature"
+
+set_status "ok $((P2N * 512))"
+progress_end "$TASK" done
+event card OK "card2: built: BOOT $(grep -c '' "$WORK/list") files, ROMS $((P2N * 512)) bytes"
+log "card2: built"
+rm -rf "$WORK" "$PIDF"
+exit 0

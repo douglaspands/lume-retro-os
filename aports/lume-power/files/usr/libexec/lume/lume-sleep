@@ -697,6 +697,15 @@ sl_suspend() {
 		return 0
 		;;
 	esac
+	# card 2 being formatted and built (launcher-adjustments 20.2): no suspension in the middle
+	# of its writes; the launcher shows the task and the console stays on until it ends
+	t0=
+	read -r t0 <"$SL_RUN/card2.pid" 2>/dev/null
+	if [ -n "$t0" ] && kill -0 "$t0" 2>/dev/null; then
+		sl_kmsg "suspend request dropped: card 2 being written"
+		return 0
+	fi
+	t0=
 	if [ -r "$SL_AWAKE_FILE" ]; then
 		read -r t0 <"$SL_AWAKE_FILE"
 		sl_uptime

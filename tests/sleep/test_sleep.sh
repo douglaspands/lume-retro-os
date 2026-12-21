@@ -444,6 +444,13 @@ echo "suspending 4" >"$W/run/sleep.status"
 request suspend
 check "busy status: the request is dropped without running" \
 	'grep -q "suspend request dropped: busy (suspending 4)" "$W/kmsg" && [ ! -s "$T" ] && [ ! -e "$DIR/suspend" ]'
+# launcher-adjustments 20.2: card 2 being written (its worker alive) drops the request
+fresh
+echo $$ >"$W/run/card2.pid"
+request suspend
+check "card 2 being written: the request is dropped without running" \
+	'grep -q "suspend request dropped: card 2 being written" "$W/kmsg" && [ ! -s "$T" ] && [ ! -e "$DIR/suspend" ]'
+rm -f "$W/run/card2.pid"
 
 ### 8. the power button held during the client wait: no suspension, the power off runs next
 fresh

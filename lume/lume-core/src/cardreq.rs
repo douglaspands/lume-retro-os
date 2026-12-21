@@ -135,6 +135,36 @@ pub const LAST_EXPAND_RESULT: &str = "last-expand-result";
 pub const PLAN_REQUEST: &str = "plan-expand";
 pub const PLAN_ANSWER: &str = "expand-plan";
 
+/// "Install on card 2" (launcher-adjustments 20.2): the request that formats the card of slot 2
+/// and builds Lume on it (the service's worker `card2`), and its status in the request folder:
+/// `running`, `ok <bytes of the new ROMS>` or `fail <code>` ([`Status`]).
+pub const CARD2_REQUEST: &str = "build-card2";
+pub const CARD2_STATUS: &str = "card2-status";
+/// The disk of slot 2 on both consoles (the `mmc1` of their device trees, P-119).
+pub const SLOT2_DISK: &str = "mmcblk1";
+
+/// The card in slot 2 the panel offers to build, in bytes: the disk exists with a size, is an
+/// SD card (or says nothing of its type) and none of its partitions is mounted (a card the
+/// system runs from, or one in use, is never offered). `sys_block` is `/sys/class/block`,
+/// `mounts` the text of `/proc/mounts`.
+pub fn slot2_card(sys_block: &std::path::Path, mounts: &str) -> Option<u64> {
+    let dir = sys_block.join(SLOT2_DISK);
+    let sectors: u64 = fs::read_to_string(dir.join("size")).ok()?.trim().parse().ok()?;
+    if sectors == 0 {
+        return None;
+    }
+    if let Ok(t) = fs::read_to_string(dir.join("device/type")) {
+        if t.trim() != "SD" {
+            return None;
+        }
+    }
+    let node = format!("/dev/{SLOT2_DISK}");
+    let mounted = mounts.lines().filter_map(|l| l.split_whitespace().next()).any(|dev| {
+        dev.strip_prefix(&node).is_some_and(|rest| rest.is_empty() || rest.strip_prefix('p').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())))
+    });
+    (!mounted).then_some(sectors * 512)
+}
+
 /// How much the games partition can grow without moving data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Growth {
@@ -268,6 +298,40 @@ mod tests {
             assert_eq!(Growth::parse(no), Growth::None, "{no:?}");
         }
         assert_eq!((Growth::All(5).bytes(), Growth::Part(6).bytes(), Growth::None.bytes()), (5, 6, 0));
+    }
+
+    #[test]
+    fn slot2_card_only_a_free_sd_card() {
+        let d = std::env::temp_dir().join(format!("lume-slot2-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let disk = d.join(SLOT2_DISK);
+        // no card: no disk in sysfs
+        assert_eq!(slot2_card(&d, ""), None);
+        fs::create_dir_all(disk.join("device")).unwrap();
+        fs::write(disk.join("size"), "62333952\n").unwrap();
+        assert_eq!(slot2_card(&d, ""), Some(62333952 * 512), "no type file: offered");
+        fs::write(disk.join("device/type"), "SD\n").unwrap();
+        let sys = "/dev/mmcblk0p1 /boot vfat ro 0 0\n/dev/mmcblk0p2 /storage exfat rw 0 0\n";
+        assert_eq!(slot2_card(&d, sys), Some(62333952 * 512));
+        // a mounted partition of it, or the whole disk: never offered (the system may run from it)
+        assert_eq!(slot2_card(&d, &format!("{sys}/dev/mmcblk1p2 /media exfat rw 0 0\n")), None);
+        assert_eq!(slot2_card(&d, "/dev/mmcblk1p1 /boot vfat ro 0 0\n"), None);
+        assert_eq!(slot2_card(&d, "/dev/mmcblk1 /mnt vfat ro 0 0\n"), None);
+        // another disk with the same start of the name is not it
+        assert_eq!(slot2_card(&d, "/dev/mmcblk10p1 /mnt vfat ro 0 0\n"), Some(62333952 * 512));
+        fs::write(disk.join("device/type"), "MMC\n").unwrap();
+        assert_eq!(slot2_card(&d, sys), None, "an eMMC is no card");
+        fs::write(disk.join("device/type"), "SD\n").unwrap();
+        fs::write(disk.join("size"), "0\n").unwrap();
+        assert_eq!(slot2_card(&d, sys), None, "an empty slot reads size 0");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn card2_status_of_the_service() {
+        assert_eq!(Status::parse("ok 31876710400\n"), Some(Status::Ok(Some(31876710400))));
+        assert_eq!(Status::parse("fail write\n"), Some(Status::Fail("write".into())));
+        assert_eq!(Status::parse("running\n"), Some(Status::Running));
     }
 
     #[test]

@@ -68,6 +68,14 @@
      before it is mounted). sys = its result ('' none: cards optimized before it keep "Última verificação"; 'fixed'
      with sysBytes recovered, 'clean', 'fail'), on the line of the last check (the same boot as the optimization's) */
   CARD.sys = ''; CARD.sysBytes = '298 MB';
+  /* launcher-adjustments 20.1 (user, 2026-12-21): "Instalar no cartão 2". The card of slot 2 is formatted and built
+     fresh with Lume (boot area of both consoles, BOOT with both slot sets, an empty exFAT ROMS up to its end); nothing of
+     the system card's games, saves or settings is copied. size = the card in slot 2 ('' = none: no row); res = result
+     of the run of this boot ('' none, 'ok' with roms, 'fail' with why: small|mounted|system|nocard|write|verify|other).
+     Simulated: on the device the root service lume-card does it (card-event build-card2) with the long-task screen
+     (carregamento.html?tela=task&tarefa=card2). The card2* screens and ?cartao2=1 put a card in slot 2 (the other card
+     screens keep slot 2 empty, as approved); &motivo=<why> for card2-fail */
+  const CARD2 = { size: QS.get('cartao2') === '1' || /^card2/.test(QS.get('tela') || '') ? '31,9 GB' : '', res: '', roms: '29,7 GB', why: 'small' };
   /* launcher-adjustments 8.1 · "Modo avançado" (P-101): off from the factory; on = the full RetroArch menu during a game
      (lume_menu_lock off), from the next game. EXTRA = what else the mode unlocks, still to be decided with the user:
      each id is a placeholder line of the warning (i18n key 'advX_<id>'); edit this list to add, drop or reorder them.
@@ -143,7 +151,7 @@
         <div id="toast"></div><div id="launch"></div><div id="dim"></div>
       </div>
     </div></div>
-    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-sys|card-sys-ok|card-sys-fail|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
+    <div id="help">Teclado: ←→↑↓ navegam · Enter/Z = A · Esc/Backspace/X = B · PgUp/PgDn (ou L1/R1) = página · Y = opções do console · / ou Delete = X (buscar, na lista de jogos; apagar o slot, nos save states) · T = próximo tema · F1 = Fn (toque: menu do sistema; segurar: dica) · F2/F3 = Fn+Volume ▲▼ · F4 = Fn+Select (relato da falha de tela) · ?tela=sys|sys-grid|sys-sheet|sys-reboot|sys-power|hold|set|set-games|card|card-act|card-ok|card-fail|card-confirm|card-sys|card-sys-ok|card-sys-fail|card-nospare|card-exp|card-exp-confirm|card-exp-ok|card-exp-fail (&expande=parte|0)|card2|card2-confirm|card2-ok|card2-fail (&motivo=small|mounted|system|nocard|write|verify|other)|card2-full|sobre|sobre-lista (&pacote=N)|bri|bri-act|reset|edge|report · energia: tela=energia|energia-prot|energia-crit|energia-oc|energia-off · overclock do jogo: tela=jogo-oc|jogo-oc-glob|jogo-oc-on|jogo-oc-off|jogo-oc-psp|jogo-oc-psp-glob|jogo-oc-psp-on|jogo-oc-psp-off · relógio: &relogio=a|b|c|off · &hora=nunca|HH:MM · tela=clk-grid|clk-search|clock|clock-never|time|time-set|time-confirm · save states: tela=slots-lista|slots-lista-novo|slots-lista-auto|slots-lista-muitos|slots-lista-nenhum|slots-lista-apagar|slots-lista-apagar-auto · dica do Fn: &fn=centro|fim · &fnescopo=dock|todas · &fnalvo=dica|botao</div>`;
   const $ = (s, r) => (r || document).querySelector(s);
   const stage = $('#stage'), box = $('#box');
   const cssv = n => getComputedStyle(stage).getPropertyValue(n).trim();
@@ -444,10 +452,10 @@
     }
     if (m.kind === 'adv') return renderAdvConfirm(m);   // 8.1: vertical confirmation with the warning
     if (m.kind === 'link') { $('#o-menu .sheet').innerHTML = Lume.link.html(m, t, art); return; }   // lume-link 5.1 (src/link.js)
-    if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize' || m.kind === 'expand') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
-      const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize', ex = m.kind === 'expand';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3); 'expand' = Expandir até o fim do cartão (15.10)
-      m.opts = [{ k: 'yes', l: t(ex ? 'expandYes' : op ? 'optimizeYes' : st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
-      $('#o-menu .sheet').innerHTML = `<div class="sbody"><h2>${t(ex ? 'expand' : op ? 'trimNow' : st ? 'settime' : rs ? 'resetLearn' : 'power')}</h2><div class="sub">${st ? fmtDT(m.dt) : t(ex ? 'expandAsk' : op ? 'optimizeAsk' : rs ? 'resetAsk' : 'powerAsk')}</div>` +
+    if (m.kind === 'power' || m.kind === 'reset' || m.kind === 'settime' || m.kind === 'optimize' || m.kind === 'expand' || m.kind === 'card2') {   // regra de toda confirmação (2026-11-17): a afirmativa em cima, Cancelar embaixo e com o foco; D8: só cima/baixo movem o foco
+      const rs = m.kind === 'reset', st = m.kind === 'settime', op = m.kind === 'optimize', ex = m.kind === 'expand', c2 = m.kind === 'card2';   // 'reset' = Recomeçar o aprendizado (4.1, D12); 'settime' = Acertar a hora (3.1); 'optimize' = Otimizar agora (15.3); 'expand' = Expandir até o fim do cartão (15.10); 'card2' = Instalar no cartão 2 (20.1)
+      m.opts = [{ k: 'yes', l: t(c2 ? 'c2Yes' : ex ? 'expandYes' : op ? 'optimizeYes' : st ? 'apply' : rs ? 'yesNo' : 'yes') }, { k: 'no', l: t('no') }];
+      $('#o-menu .sheet').innerHTML = `<div class="sbody"><h2>${t(c2 ? 'c2Row' : ex ? 'expand' : op ? 'trimNow' : st ? 'settime' : rs ? 'resetLearn' : 'power')}</h2><div class="sub">${st ? fmtDT(m.dt) : c2 ? t('c2Ask').replace('{x}', CARD2.size) : t(ex ? 'expandAsk' : op ? 'optimizeAsk' : rs ? 'resetAsk' : 'powerAsk')}</div>` +
         m.opts.map((o, i) => `<div class="opt${i === m.i ? ' sel' : ''}"><span class="l">${o.l}</span></div>`).join('') + '</div>';
       return;
     }
@@ -513,6 +521,7 @@
       if (m.kind === 'reset') { closeMenu(); if (o.k === 'yes') resetLearning(); return; }
       if (m.kind === 'optimize') { closeMenu(); if (o.k === 'yes') shutdown('reboot'); return; }   // 15.3: the optimization runs at the next boot
       if (m.kind === 'expand') { closeMenu(); if (o.k === 'yes') { expandDone(); shutdown('reboot'); } return; }   // 15.10: the expansion runs at the next boot
+      if (m.kind === 'card2') { closeMenu(); if (o.k === 'yes') { card2Done(QS.get('motivo') || ''); renderSettings(); toast(t('ld_tcard2') + '… (carregamento.html?tela=task&tarefa=card2)'); } return; }   // 20.1: runs now, with the long-task screen
       if (m.kind === 'settime') { const dt = m.dt; closeMenu(); if (o.k === 'yes') applyTime(dt); return; }   // Cancelar returns to the fields, as they were
       if (m.kind === 'adv') { const to = m.to; closeMenu(); if (o.k === 'yes') setAdv(to); return; }   // 8.1: Cancelar keeps the mode as it was
       if (o.cyc) { cycleOpt(m, o.k, 1); renderMenu(); return; }
@@ -729,26 +738,41 @@
   }
   const bootTxt = n => (n === null ? t('never') : t('bootN') + ' ' + n);
   function cardPanel(i) {                            // i = focused action row inside the panel (-1: panel only previewed)
+    const acts = cardActs(), sel = id => (i >= 0 && acts[i] === id ? ' sel' : ''), onC2 = i >= 0 && acts[i] === 'card2';
     // the result of the last optimization (made at a boot): freed bytes, or the card without TRIM
     const res = { idle: '', ok: '✓ ' + CARD.bytes + ' ' + t('freed'), fail: t('trimFail') }[CARD.run] || '';
     // 15.12: the system partition, checked by the same optimization
     const sys = { fixed: '✓ ' + t('bootFixed').replace('{x}', CARD.sysBytes), clean: '✓ ' + t('bootClean'), fail: t('bootFail') }[CARD.sys] || '';
+    // 20.1: the note at the foot is the one of the focused action: card 2's replaces the expansion's
+    const c2Note = CARD2.res === 'ok' ? t('c2OkNote') : CARD2.res === 'fail' ? t('c2FailNote') : t('c2Note');
     return `<h3>${t('card')}</h3>
       <div class="row"><span class="muted">${t('free')}</span><span>${CARD.free}</span></div>
       <div class="row"><span class="muted">${t('lastTrim')}</span><span>${bootTxt(CARD.trim)}</span></div>` +
       (res ? `<div class="row"><span></span><span class="st${CARD.run === 'fail' ? ' bad' : ''}">${res}</span></div>` : '') + `
       ${sys ? `<div class="row"><span></span><span class="st${CARD.sys === 'fail' ? ' bad' : ''}">${sys}</span></div>`
         : `<div class="row"><span class="muted">${t('lastCheck')}</span><span>${bootTxt(CARD.check)}</span></div>`}
-      <div class="row act${i === 0 ? ' sel' : ''}"><span>${t('trimNow')}</span></div>` +
+      <div class="row act${sel('trim')}"><span>${t('trimNow')}</span></div>` +
       // 15.10: the result of the last expansion (made at a boot), then the unused space and the action
       (CARD.exp ? `<div class="row"><span class="muted">${t('lastExpand')}</span><span>${bootTxt(CARD.boot)}</span></div>` +
         `<div class="row"><span></span><span class="st${CARD.exp === 'fail' ? ' bad' : ''}">${CARD.exp === 'ok' ? '✓ ' + t('expOk').replace('{x}', CARD.expBytes) : t('expFail')}</span></div>` : '') +
       (CARD.spare ? `<div class="row"><span class="muted">${t('spare')}</span><span>${CARD.spare}</span></div>` +
-        (CARD.grow ? `<div class="row act${i === 1 ? ' sel' : ''}"><span>${t('expand')}</span></div>` +
-          `<p class="note">${CARD.grow === CARD.spare ? t('expNote') : t('expPartNote').replace('{x}', CARD.grow)}</p>`
-          : `<p class="note">${t('spareNote')}</p>`) : '');
+        (CARD.grow ? `<div class="row act${sel('expand')}"><span>${t('expand')}</span></div>` : '') : '') +
+      // 20.1: the card of slot 2, with its size; the result of this boot's run on a line of its own
+      (CARD2.size ? `<div class="row act${sel('card2')}"><span>${t('c2Row')}</span><span class="st">${CARD2.size}</span></div>` +
+        (CARD2.res ? `<div class="row"><span></span><span class="st${CARD2.res === 'fail' ? ' bad' : ''}">${CARD2.res === 'ok' ? '✓ ' + t('c2Ok').replace('{x}', CARD2.roms) : t('c2F_' + CARD2.why)}</span></div>` : '') : '') +
+      (onC2 ? `<p class="note">${c2Note}</p>`
+        : CARD.spare ? `<p class="note">${CARD.grow ? (CARD.grow === CARD.spare ? t('expNote') : t('expPartNote').replace('{x}', CARD.grow)) : t('spareNote')}</p>` : '');
   }
-  const cardActs = () => (CARD.spare && CARD.grow ? [0, 1] : [0]);   // 15.10: Otimizar agora, then Expandir
+  // the panel's actions, in order: Otimizar agora, Expandir (15.10), Instalar no cartão 2 (20.1)
+  const cardActs = () => ['trim'].concat(CARD.spare && CARD.grow ? ['expand'] : [], CARD2.size ? ['card2'] : []);
+  function card2Now() {
+    S.menu = { kind: 'card2', i: 1 }; renderMenu(); $('#o-menu').classList.add('on');
+  }
+  /* simulated: on the device the launcher creates /run/lume/card/build-card2; the service formats and builds card 2 with
+     the long-task screen of 4 steps (carregamento.html?tela=task&tarefa=card2) and leaves its result in card2-status */
+  function card2Done(why) {
+    if (why) { CARD2.res = 'fail'; CARD2.why = why; } else CARD2.res = 'ok';
+  }
   function expandNow() {
     S.menu = { kind: 'expand', i: 1 }; renderMenu(); $('#o-menu').classList.add('on');
   }
@@ -1037,7 +1061,7 @@
       else if (S.sub.k === 'energy' && (k === 'A' || k === 'L' || k === 'R')) { energyAdjust(S.sub.i, k === 'L' ? -1 : 1); S.sub.i = Math.min(S.sub.i, energyRows().length - 1); }
       else if (S.sub.k === 'lite' && (k === 'A' || k === 'L' || k === 'R')) { telaToggle(S.sub.i); if (S.sub.i === 0) return; }   // 15.6
       else if (S.sub.k === 'usbssh' && (k === 'A' || k === 'L' || k === 'R')) { LINK.ssh = !LINK.ssh; save('usbssh', LINK.ssh); }   // lume-link 5.1: at once, no confirmation
-      else if (k === 'A' && S.sub.k === 'card') { if (S.sub.i === 1) expandNow(); else trimNow(); return; }   // 15.3, 15.10: each action asks first
+      else if (k === 'A' && S.sub.k === 'card') { const a = cardActs()[S.sub.i]; if (a === 'expand') expandNow(); else if (a === 'card2') card2Now(); else trimNow(); return; }   // 15.3, 15.10, 20.1: each action asks first
       else if (k === 'A' && S.sub.k === 'bri') { askReset(); return; }
       else if (list && k === 'U') S.sub.i = (S.sub.i + list.length - 1) % list.length;
       else if (list && k === 'D') S.sub.i = (S.sub.i + 1) % list.length;
@@ -1190,6 +1214,12 @@
     else if (n === 'card-exp-confirm') { go('card', { i: 1 }); expandNow(); }
     else if (n === 'card-exp-ok') { expandDone(); go('card', { i: 0 }); }
     else if (n === 'card-exp-fail') { CARD.exp = 'fail'; go('card', { i: 1 }); }
+    // 20.1: Instalar no cartão 2 (a card in slot 2); card2-full = the fullest panel (expansion failed, offered again, run failed)
+    else if (n === 'card2') go('card', { i: cardActs().indexOf('card2') });
+    else if (n === 'card2-confirm') { go('card', { i: cardActs().indexOf('card2') }); card2Now(); }
+    else if (n === 'card2-ok') { card2Done(''); go('card', { i: cardActs().indexOf('card2') }); }
+    else if (n === 'card2-fail') { card2Done(QS.get('motivo') || 'small'); go('card', { i: cardActs().indexOf('card2') }); }
+    else if (n === 'card2-full') { CARD.exp = 'fail'; CARD.sys = 'fail'; card2Done(QS.get('motivo') || 'write'); go('card', { i: cardActs().indexOf('card2') }); }
     else if (n === 'set') go('lang');
     else if (n === 'set-games') go('gamesRow');
     else if (n === 'bri') go('bri');

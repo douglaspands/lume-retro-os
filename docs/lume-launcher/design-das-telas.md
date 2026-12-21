@@ -1302,6 +1302,37 @@ No painel do Cartão, com espaço sem uso depois da `ROMS`: "Sem uso no fim do c
 | Aprovação do usuário | **aprovado em 2026-12-19** |
 | :--- | :--- |
 
+## Instalar o Lume no cartão 2 (change `launcher-adjustments`, tarefa 20.1)
+
+Pedido do usuário (2026-12-21): em Configurações > Cartão, o cartão do slot 2 é **formatado e montado do zero com o Lume** (área de boot dos dois consoles, BOOT com os dois conjuntos de slots, `ROMS` em exFAT vazia até o fim do cartão), sem copiar jogos, saves nem configurações do cartão do sistema.
+
+- **Linha:** "Instalar no cartão 2" (en "Install on card 2", es "Instalar en la tarjeta 2"), com o tamanho do cartão à direita, por último no painel, depois de "Otimizar agora" e de "Expandir até o fim do cartão". Só aparece com um cartão no slot 2 que não esteja montado.
+- **Nota do pé:** com o foco na linha, a nota é a dela (a da expansão some): "Apaga tudo no cartão 2 e instala nele o Lume dos dois consoles, com a partição de jogos até o fim."; depois de dar certo, "O cartão 2 já dá boot no slot 1 dos dois consoles."; depois de uma falha, "Nada mudou no cartão do sistema."
+- **Confirmação:** título "Instalar no cartão 2", a linha "Tudo no cartão 2 (31,9 GB) será apagado. Ele recebe o Lume dos dois consoles e uma partição de jogos vazia até o fim.", "Formatar e instalar" em cima e Cancelar embaixo, com o foco.
+- **Progresso:** a tela de tarefa demorada de sempre (`carregamento.html?tela=task&tarefa=card2`), título "Instalando no cartão 2", barra por etapas em 4 etapas: "Gravando a área de boot", "Copiando o sistema", "Criando a partição de jogos", "Conferindo o cartão 2", e "Não desligue o aparelho.".
+- **Resultado:** numa linha própria embaixo da linha do cartão 2, só valor: "✓ 29,7 GB para os jogos" (o tamanho da `ROMS` nova), ou a falha em vermelho com o motivo: "Cartão 2 pequeno demais", "Cartão 2 em uso", "É o cartão do sistema", "Cartão 2 não encontrado", "Falha ao gravar no cartão 2", "A conferência falhou" ou "Não foi possível instalar".
+
+Telas: `?tela=card2`, `card2-confirm`, `card2-ok`, `card2-fail` (`&motivo=small|mounted|system|nocard|write|verify|other`) e `card2-full` (o painel mais cheio: a expansão falhou e é oferecida de novo, a partição do sistema não reparada e a falha do cartão 2). As outras telas do Cartão continuam sem cartão no slot 2, como foram aprovadas; `&cartao2=1` põe um cartão nelas.
+
+### Régua a 640x480 (2026-12-21)
+
+Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `cache/tmp/la-20/ruler.js`), arquivos locais, retângulos do DOM relativos ao `#stage`: 13 estados do `index.html` (`card2`, `card2-confirm`, `card2-ok`, `card2-full`, `card-exp&cartao2=1`, `card-sys-fail&cartao2=1` e `card2-fail` com os 7 motivos) e 4 pontos da tarefa `card2` do `carregamento.html`, × 4 temas × 3 idiomas = 204 telas: nenhum erro de script, nenhum texto cortado, nada fora dos 640 × 480 nem abaixo do painel. Os retângulos não mudam com o tema.
+
+| Elemento | Protótipo |
+| :--- | :--- |
+| Painel | 339,8 × 389 em (284,2; 44,1), o de sempre |
+| Linha do cartão 2 (só ele no slot 2, sem expansão) | y 269,4, 25,8 de altura (linhas a cada 25,8; as de ação a cada 28,2) |
+| Resultado | a linha seguinte, y 295,2 |
+| Nota | pt e es 3 linhas (57 px), en 3 linhas; depois do sucesso 2 linhas; depois da falha 1 linha |
+| Painel mais cheio (`card2-full`) | 12 linhas, a nota termina em y 398,9, dentro do painel (até 433,1) |
+| Confirmação | folha 576 de largura em x 32; pt e es 213,7 de altura em y 133,2 (a linha de texto em 2 linhas), en 240,7 em y 119,7 (3 linhas); opções de 42,2, "Formatar e instalar" em cima, Cancelar com o foco embaixo |
+| Tarefa (`carregamento.html`) | título em y 160,6 (pt 307,4 de largura, es 342,4), barra 384 × 12 em (128; 218,2), etapa e "2/4" em y 239,8 |
+
+**Na `lume-ui` (20.2, `lume/lume-ui/src/app.rs`, testes `card2_*` em `lume/lume-ui/tests/ui.rs`):** as linhas do painel são as da `lume-ui` (28,3 de passo, não 25,8), por isso o painel mais cheio do protótipo (12 linhas) não cabe com a nota: com o cartão 2 presente e as linhas passando do pé do painel, somem as duas linhas do resultado da otimização (a mesma regra que já valia para a expansão que falhou). A confirmação quebra a pergunta em até 3 linhas de 1,2 em a cada 1,4 (como o protótipo); a regra vale para todas as confirmações da camada do sistema, e a de "Otimizar agora", que antes era cortada numa linha só, também passou a quebrar. O teste confere, com a Roboto, os 3 idiomas sem corte e nada fora do painel nos estados mais cheios.
+
+| Aprovação do usuário | **aprovado em 2026-12-21, antes de as telas existirem:** "Pode aprovar o protótipo das telas" |
+| :--- | :--- |
+
 ## Chamar o outro console com o jogo aberto (change `lume-link`, tarefas 5.3 e 5.4)
 
 No menu do Fn (`jogo.html`), depois de Reiniciar e antes dos itens de save state: "Chamar outro console", com o modelo do outro à direita, num jogo de core com modo de ligação e com outro console em sessão; "Procurar outro console" sem sessão. As duas linhas valem para todo jogo de core com modo de ligação, cabo link ou netplay, com o mesmo fluxo e os mesmos textos (regra do usuário de 2026-12-21, "Dois jeitos de ligar, um jeito de jogar" em `docs/LUME-LINK.md`): a tela nunca diz como os consoles se ligam; o aviso do aceite diz "Jogando com outro console". As folhas ocupam o painel do próprio menu: título, uma linha em cinza embaixo do traço e as opções; a afirmativa em cima e o foco na negativa (na recusa, "Chamar de novo" sobre OK, foco em OK). Telas: `?tela=menu-call`, `menu-find`, `link-call-wait`, `link-call-refused`, `link-call-busy`, `link-call-nomode`, `link-call-full`, `link-call-copyfail`, `link-call-lost`, `n-link-call-ok`, `n-link-call-reopen`, `link-find`, `link-find-ga36`, `link-find-none`. Teclas: Enter na linha abre a folha; na espera, 1 aceita, 2 recusa, 3 ocupado; na procura, 1 acha, 2 ninguém. Na `revisao.html`, os dois grupos "lume-link 5.4".

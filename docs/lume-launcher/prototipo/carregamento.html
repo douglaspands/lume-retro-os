@@ -80,6 +80,7 @@
       <option value="index">Indexar as listas</option>
       <option value="push">push (atualização)</option>
       <option value="migrate">Migrações</option>
+      <option value="card2">Instalar no cartão 2</option>
     </select></label>
     <label id="wact">Ação <select id="act"><option value="off">Desligar</option><option value="reboot">Reiniciar</option></select></label>
     <label>Tema <select id="theme"></select></label>
@@ -133,7 +134,9 @@
       trim:    { title: 'ld_ttrim', bars: ['etapas', 'indet'], rec: 'indet', unit: 'ld_part', total: 3 },
       index:   { title: 'ld_tindex', bars: ['etapas', 'indet'], rec: 'etapas', unit: 'ld_folder', total: 18 },
       push:    { title: 'ld_tpush', bars: ['etapas', 'bytes', 'indet'], rec: 'bytes', steps: ['ld_pu1', 'ld_pu2', 'ld_pu3'], bytesLabel: 'ld_pu1', bytes: 432e6 },
-      migrate: { title: 'ld_tmigrate', bars: ['etapas', 'indet'], rec: 'etapas', unit: 'ld_step', total: 4 }
+      migrate: { title: 'ld_tmigrate', bars: ['etapas', 'indet'], rec: 'etapas', unit: 'ld_step', total: 4 },
+      /* launcher-adjustments 20.1: Lume built fresh on the card of slot 2 (the lume-card service, 4 steps) */
+      card2:   { title: 'ld_tcard2', bars: ['etapas', 'indet'], rec: 'etapas', steps: ['ld_c1', 'ld_c2', 'ld_c3', 'ld_c4'] }
     };
     const BAR_NAMES = { etapas: 'por etapas', bytes: 'por bytes', indet: 'indeterminada' };
 
@@ -347,7 +350,7 @@
       $('#wtask').style.display = st.screen === 'task' ? '' : 'none';
       $('#wact').style.display = st.screen === 'power' ? '' : 'none';
       $('#themedesc').textContent = `Telas de carregamento (launcher-adjustments 5.1). Barra: ${BAR_NAMES[b]}; recomendada para esta tela: ${BAR_NAMES[d.rec]}. ` +
-        'Parâmetros: ?tela=boot|load|exit|power|task&barra=etapas|bytes|indet&tarefa=fsck|trim|index|push|migrate&acao=off|reboot&tema&idioma&res&progresso=0..100&limpo' +
+        'Parâmetros: ?tela=boot|load|exit|power|task&barra=etapas|bytes|indet&tarefa=fsck|trim|index|push|migrate|card2&acao=off|reboot&tema&idioma&res&progresso=0..100&limpo' +
         (boot ? `. Splash (11.1): R2 = tecla R ou botão 7 do gamepad; &console&falha=etapa|shell&dica=nenhuma|discreta&fonte=8x16|12x22|16x32&fixo=0|1. ` +
           `Agora: ${st.phase === 'dock' ? 'launcher' : st.con ? 'console' : 'splash'}${st.fail ? ', falha ' + st.fail : ''}.` : '');
     }

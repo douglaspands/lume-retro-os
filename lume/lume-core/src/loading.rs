@@ -47,6 +47,12 @@ const TEXTS: &[(&str, &str, &str, &str)] = &[
     ("ld_pu1", "Receiving files", "Recebendo os arquivos", "Recibiendo los archivos"),
     ("ld_pu2", "Verifying files", "Conferindo os arquivos", "Comprobando los archivos"),
     ("ld_pu3", "Installing", "Instalando", "Instalando"),
+    // Lume built on the card of slot 2 (launcher-adjustments 20.1): the title and its 4 steps
+    ("ld_tcard2", "Installing on card 2", "Instalando no cartão 2", "Instalando en la tarjeta 2"),
+    ("ld_c1", "Writing the boot area", "Gravando a área de boot", "Escribiendo el área de arranque"),
+    ("ld_c2", "Copying the system", "Copiando o sistema", "Copiando el sistema"),
+    ("ld_c3", "Creating the games partition", "Criando a partição de jogos", "Creando la partición de juegos"),
+    ("ld_c4", "Verifying card 2", "Conferindo o cartão 2", "Comprobando la tarjeta 2"),
     ("ld_part", "Partition", "Partição", "Partición"),
     ("ld_folder", "Folder", "Pasta", "Carpeta"),
     ("ld_step", "Step", "Etapa", "Paso"),
@@ -83,12 +89,14 @@ pub fn task_title(task: &str) -> &'static str {
         "trim" => "ld_ttrim",
         "index" => "ld_tindex",
         "push" => "ld_tpush",
+        "card2" => "ld_tcard2",
         _ => "ld_tmigrate",
     }
 }
 
-/// The long tasks: their screen is drawn by the launcher while it runs (screen 5).
-pub const LONG_TASKS: [&str; 5] = ["fsck", "trim", "index", "push", "migrate"];
+/// The long tasks: their screen is drawn by the launcher while it runs (screen 5). `card2`:
+/// Lume built on the card of slot 2 (launcher-adjustments 20.2, the lume-card service).
+pub const LONG_TASKS: [&str; 6] = ["fsck", "trim", "index", "push", "migrate", "card2"];
 
 // ---- the lines under the bar ----
 

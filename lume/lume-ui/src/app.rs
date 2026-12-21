@@ -299,12 +299,51 @@ pub struct CardPanel {
     /// the last expansion: its boot and its result
     pub last_expand: Option<u64>,
     pub expanded: Option<lume_core::cardreq::Status>,
+    /// the card in slot 2 (launcher-adjustments 20.2), its bytes: "Install on card 2"
+    pub card2: Option<u64>,
+    /// the result of this boot's run on card 2: ok with the bytes of its ROMS, or fail
+    pub card2_done: Option<lume_core::cardreq::Status>,
+}
+
+/// The action lines of the Card panel, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardAction {
+    Optimize,
+    Expand,
+    /// install on card 2 (20.2)
+    Card2,
 }
 
 impl CardPanel {
     /// The panel offers "Expand to the end of the card".
     fn can_expand(&self) -> bool {
         self.spare.is_some() && self.growth.is_some_and(|g| g.bytes() >= SPARE_MIN)
+    }
+
+    /// The action lines: Optimize now, Expand (15.11), Install on card 2 (20.2).
+    pub fn actions(&self) -> Vec<CardAction> {
+        let mut a = vec![CardAction::Optimize];
+        if self.can_expand() {
+            a.push(CardAction::Expand);
+        }
+        if self.card2.is_some() {
+            a.push(CardAction::Card2);
+        }
+        a
+    }
+}
+
+/// The text of the reason of a failed run on card 2 (`fail <code>` of the service's worker
+/// `card2`, launcher-adjustments 20.2); the codes the player cannot act on share one text.
+fn card2_fail_key(code: &str) -> &'static str {
+    match code.split_whitespace().next().unwrap_or("") {
+        "small" => "card2_f_small",
+        "mounted" => "card2_f_mounted",
+        "system" => "card2_f_system",
+        "nocard" => "card2_f_nocard",
+        "write" => "card2_f_write",
+        "verify" => "card2_f_verify",
+        _ => "card2_f_other",
     }
 }
 
@@ -448,6 +487,9 @@ enum Cover {
     Console(usize),
     /// no column: the confirmation questions
     None,
+    /// no column, the subtitle on up to three lines: the confirmations of the system layer
+    /// (restart, power off, the Card panel's actions; launcher-adjustments 20.1)
+    Ask,
     /// no column and no subtitle, as wide as its content (16.2 to 20 em): the system menu
     Narrow,
 }
@@ -522,6 +564,9 @@ enum ConfirmKind {
     Optimize,
     /// "Expand to the end of the card" of the same panel (15.11), the same way
     Expand,
+    /// "Install on card 2" of the same panel (20.2): the request to lume-card, no restart; the
+    /// long-task screen follows its progress
+    Card2,
     /// "Set the time" (3.3): the request to the clock service; Cancel and B go back to the
     /// fields as they were
     SetTime,
@@ -1207,6 +1252,7 @@ impl<S: SystemAdapter> App<S> {
                         self.ending = None;
                         self.long_task = None;
                         self.updating = None;
+                        self.card_after_task();
                         redraw = true;
                     }
                     Some((_, false)) => redraw = true,
@@ -1216,6 +1262,7 @@ impl<S: SystemAdapter> App<S> {
                 if self.long_task.as_ref().is_some_and(|(_, p)| p.state == lume_core::progress::State::Run && p.pid != 0 && !self.proc_root.join(p.pid.to_string()).exists()) {
                     lume_core::log::line("lume-ui", "long task ended without its end: screen taken away");
                     self.long_task = None;
+                    self.card_after_task();
                     redraw = true;
                 }
                 redraw
@@ -1233,6 +1280,10 @@ impl<S: SystemAdapter> App<S> {
                 self.ending = if done { self.ending.or_else(|| Some(self.start_ending())) } else { None };
                 let changed = self.long_task != t;
                 self.long_task = t;
+                // a task that ended without done (failed) leaves at once
+                if changed && self.long_task.is_none() {
+                    self.card_after_task();
+                }
                 changed
             }
             Ev::Reload => {
@@ -1592,6 +1643,8 @@ impl<S: SystemAdapter> App<S> {
             growth: None,
             last_expand: self.read_marker(lume_core::cardreq::LAST_EXPAND),
             expanded: lume_core::cardreq::read_expand_result(&self.card_markers()),
+            card2: self.sys.card2(),
+            card2_done: self.read_card2_done(),
         };
         // only root reads the raw partition: the service says how much it can grow
         self.plan_asked = None;
@@ -1602,6 +1655,40 @@ impl<S: SystemAdapter> App<S> {
             }
         }
         self.card_info = Some(c);
+    }
+
+    /// "Format and install" confirmed (20.2): the request to lume-card. Its result of an earlier
+    /// run goes from the panel at once; the long-task screen (task `card2`) covers the launcher
+    /// while the service works, and the panel reads the new result when it ends.
+    fn request_card2(&mut self) {
+        let _ = std::fs::remove_file(self.card_run.join(lume_core::cardreq::CARD2_STATUS));
+        if let Some(ci) = &mut self.card_info {
+            ci.card2_done = None;
+        }
+        if let Err(e) = std::fs::create_dir_all(&self.card_run).and_then(|_| std::fs::write(self.card_run.join(lume_core::cardreq::CARD2_REQUEST), b"")) {
+            lume_core::log::line("lume-ui", &format!("build-card2 request not written: {e}"));
+            self.toast_key("card2_f_other");
+        }
+    }
+
+    /// A long task left the screen: the Card panel on screen reads card 2 again (the result of
+    /// the run that just ended, and the card itself).
+    fn card_after_task(&mut self) {
+        if !self.on_card_row() || self.card_info.is_none() {
+            return;
+        }
+        let card2 = self.sys.card2();
+        let done = self.read_card2_done();
+        if let Some(ci) = &mut self.card_info {
+            ci.card2 = card2;
+            ci.card2_done = done;
+        }
+    }
+
+    /// The end of this boot's run on card 2 (`card2-status` of the service; `running` is none).
+    fn read_card2_done(&self) -> Option<lume_core::cardreq::Status> {
+        let t = std::fs::read_to_string(self.card_run.join(lume_core::cardreq::CARD2_STATUS)).ok()?;
+        lume_core::cardreq::Status::parse(&t).filter(|s| *s != lume_core::cardreq::Status::Running)
     }
 
     /// The service's answer to the question of `read_card`: true when the panel changes. Without
@@ -1619,11 +1706,16 @@ impl<S: SystemAdapter> App<S> {
         true
     }
 
-    /// A on "Optimize now" (launcher-adjustments 15.4, option c of the user) or, on the second
-    /// line, "Expand to the end of the card" (15.11): the confirmation of the system menu, the
-    /// affirmative on top, Cancel below and focused.
+    /// A on "Optimize now" (launcher-adjustments 15.4, option c of the user), "Expand to the end
+    /// of the card" (15.11) or "Install on card 2" (20.2): the confirmation of the system menu,
+    /// the affirmative on top, Cancel below and focused.
     fn card_action(&mut self, line: usize) {
-        let kind = if line == 1 { ConfirmKind::Expand } else { ConfirmKind::Optimize };
+        let actions = self.card_info.as_ref().map(|c| c.actions()).unwrap_or_else(|| vec![CardAction::Optimize]);
+        let kind = match actions.get(line) {
+            Some(CardAction::Expand) => ConfirmKind::Expand,
+            Some(CardAction::Card2) => ConfirmKind::Card2,
+            _ => ConfirmKind::Optimize,
+        };
         self.system = Some(SystemMenu { focus: 0, confirm: Some(SysConfirm { kind, focus: 1 }) });
     }
 
@@ -1762,7 +1854,7 @@ impl<S: SystemAdapter> App<S> {
     /// (left and right do nothing, D8) and B goes back to the menu.
     fn system_input(&mut self, mut m: SystemMenu, a: Action) -> Option<SystemMenu> {
         if let Some(mut c) = m.confirm {
-            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::Expand | ConfirmKind::SetTime | ConfirmKind::Advanced);
+            let alone = matches!(c.kind, ConfirmKind::Optimize | ConfirmKind::Expand | ConfirmKind::Card2 | ConfirmKind::SetTime | ConfirmKind::Advanced);
             match a {
                 Action::Up => c.focus = 0,
                 Action::Down => c.focus = 1,
@@ -1796,6 +1888,7 @@ impl<S: SystemAdapter> App<S> {
                                     }
                                 }
                             }
+                            ConfirmKind::Card2 => self.request_card2(),
                             ConfirmKind::SetTime => self.request_time(),
                             ConfirmKind::Advanced => self.set_advanced(true),
                         }
@@ -2680,9 +2773,9 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Games => vec![PanelRow::Action, PanelRow::Toggle],
             // All packages: the list has its own keys (about_input)
             SetRow::About if self.about.as_ref().is_some_and(|i| !i.packages.is_empty()) => vec![PanelRow::Action],
-            // Optimize now, and Expand to the end of the card when ROMS can grow (15.11)
-            SetRow::Card if self.card_info.as_ref().is_some_and(|c| c.can_expand()) => vec![PanelRow::Action, PanelRow::Action],
-            SetRow::Card => vec![PanelRow::Action],
+            // Optimize now, Expand to the end of the card when ROMS can grow (15.11), Install on
+            // card 2 with a card in slot 2 (20.2)
+            SetRow::Card => vec![PanelRow::Action; self.card_info.as_ref().map_or(1, |c| c.actions().len())],
             // the fields: their own keys (time_input) while the panel has the focus
             SetRow::SetTime => vec![PanelRow::Action],
             // "PC access by cable" (lume-link 4.2)
@@ -3860,15 +3953,21 @@ impl<S: SystemAdapter> App<S> {
         // the narrow sheet (system menu): 16.2 em at least (259.6 px at 640, measured on the
         // prototype), more when a text needs it, 20 em at most; no subtitle, so the rows start
         // 2.1875 em under the title
-        let (sw, head) = if narrow {
+        let (sw, mut head) = if narrow {
             let widest = rows.iter().map(|r| c.text_width(&r.label, ef(1.25)) + 2 * ef(1.0).round() as i32).max().unwrap_or(0).max(c.text_width_bold(title, ef(1.75)));
             ((widest as f32 + 2.0 * pad).max(ef(16.225)).min(ef(20.0)), ef(2.1875))
         } else {
             ((w as f32 * 0.94).min(ef(36.0)), ef(4.4075))
         };
         let sx = (w as f32 - sw) / 2.0;
-        let body_h = head + rows.len() as f32 * row_h;
         let cover_w = ef(10.0);
+        // the confirmations (no cover): a subtitle wider than the sheet goes on more lines, three
+        // at most (the prototype's line of 1.4: "Install on card 2" says what it erases,
+        // launcher-adjustments 20.1); each line more moves the rows down
+        let text_w = sw - 2.0 * pad;
+        let sub_lines: Vec<String> = if !matches!(cover, Cover::Ask) || c.text_width(sub, ef(1.2)) <= text_w as i32 { vec![sub.to_string()] } else { wrap(c, sub, ef(1.2), text_w as i32).into_iter().take(3).collect() };
+        head += sub_lines.len().saturating_sub(1) as f32 * ef(1.2) * 1.4;
+        let body_h = head + rows.len() as f32 * row_h;
         let cpad = ef(0.4);
         // the cover's picture: a game's cover, or a console's logo of the card theme
         let mut console_color = false;
@@ -3881,7 +3980,7 @@ impl<S: SystemAdapter> App<S> {
                     (l.tex, l.size)
                 })
             }
-            Cover::None | Cover::Narrow => None,
+            Cover::None | Cover::Ask | Cover::Narrow => None,
         };
         // a game's cover sets its own height: fit to the column's width, at most 16 em
         let pic_h = match (cover, pic) {
@@ -3898,7 +3997,7 @@ impl<S: SystemAdapter> App<S> {
         let base = th.color("bg").under(th.color("overlay")).under(panel_bg);
         let fade = |col: Color, k: f32| base.under(Color { a: (k * 255.0).round() as u8, ..col });
         let mut bx = sx + pad;
-        if !matches!(cover, Cover::None | Cover::Narrow) {
+        if !matches!(cover, Cover::None | Cover::Ask | Cover::Narrow) {
             let cr =r_(sx + pad, sy + pad, cover_w, inner_h);
             c.fill(cr, th.em("radius_tile", w), th.color("tile_bg_opaque"));
             let (aw, ah) = (cover_w - 2.0 * cpad, inner_h - 2.0 * cpad);
@@ -3926,7 +4025,7 @@ impl<S: SystemAdapter> App<S> {
                     let s = match cover {
                         Cover::Game(r) => r.sys,
                         Cover::Console(s) => s,
-                        Cover::None | Cover::Narrow => unreachable!(),
+                        Cover::None | Cover::Ask | Cover::Narrow => unreachable!(),
                     };
                     let abbr = self.lib.systems[s].abbr.clone();
                     c.text_bold(&abbr, cx.round() as i32, (cy - ef(1.0) * 1.172).round() as i32, ef(2.0), th.color("fg"), Align::Center, aw as i32);
@@ -3939,10 +4038,13 @@ impl<S: SystemAdapter> App<S> {
         let by = sy + pad + (inner_h - body_h).max(0.0) / 2.0;
         c.text_bold(title, bx.round() as i32, by.round() as i32, ef(1.75), th.color("fg"), Align::Left, bw as i32);
         if !narrow {
-            c.text(sub, bx.round() as i32, (by + ef(2.1875)).round() as i32, ef(1.2), th.color("muted"), Align::Left, bw as i32);
+            for (i, l) in sub_lines.iter().enumerate() {
+                c.text(l, bx.round() as i32, (by + ef(2.1875) + i as f32 * ef(1.2) * 1.4).round() as i32, ef(1.2), th.color("muted"), Align::Left, bw as i32);
+            }
         }
         // more rows than room: the list scrolls to keep the focus in sight
-        let visible = (((inner_h - head) / row_h) as usize).max(1);
+        // (a hair over: a body that fits exactly must not lose its last row to rounding)
+        let visible = (((inner_h - head) / row_h + 0.01) as usize).max(1);
         let first = focus.saturating_sub(visible - 1);
         let (lpx, vpx) = (ef(1.25), ef(1.0625));
         for (i, row) in rows.iter().enumerate().skip(first).take(visible) {
@@ -4108,11 +4210,15 @@ impl<S: SystemAdapter> App<S> {
                     ConfirmKind::PowerOff => (self.tr("power_off"), self.tr("power_title"), self.tr("power_ask")),
                     ConfirmKind::Optimize => (self.tr("card_optimize_yes"), self.tr("card_trim_now"), self.tr("card_optimize_ask")),
                     ConfirmKind::Expand => (self.tr("card_expand_yes"), self.tr("card_expand"), self.tr("card_expand_ask")),
+                    ConfirmKind::Card2 => {
+                        let size = self.card_info.as_ref().and_then(|ci| ci.card2).map_or_else(String::new, |b| gb_text(b, &self.settings.language));
+                        (self.tr("card2_yes"), self.tr("card2_row"), self.tr("card2_ask").replace("{x}", &size))
+                    }
                     ConfirmKind::SetTime => (self.tr("time_apply"), self.tr("set_time"), self.time_edit.map(|t| t.text()).unwrap_or_default()),
                     ConfirmKind::Advanced => unreachable!("drawn by draw_advanced_confirm"),
                 };
                 let rows = [plain(action), plain(self.tr("cancel"))];
-                self.draw_sheet(c, w, h, Cover::None, &title, &ask, &rows, conf.focus);
+                self.draw_sheet(c, w, h, Cover::Ask, &title, &ask, &rows, conf.focus);
             }
             None => {
                 let rows: Vec<SheetRow> = SYS_ITEMS
@@ -4825,7 +4931,16 @@ impl<S: SystemAdapter> App<S> {
                 // label and the result do not fit one line at 640x480); it and the last check give
                 // their lines to the note when the last expansion failed and another one is offered
                 // (the fullest panel; the Spanish note takes five lines)
-                let crowded = ci.can_expand() && matches!(ci.expanded, Some(Status::Fail(_)));
+                // With a card in slot 2 (20.2) the same two lines go when the lines left and a note
+                // of three lines would pass the panel's bottom.
+                let n = |b: bool| b as usize;
+                // free space, last optimization, its result, the check, Optimize now, the expansion's
+                // two lines, the unused space and its action, card 2 and its result
+                let rest = 2 + n(matches!(ci.result, Some(Status::Ok(Some(_)) | Status::Fail(_)))) + 2 + 2 * n(ci.expanded.is_some())
+                    + ci.spare.map_or(0, |_| 1 + n(ci.can_expand()))
+                    + ci.card2.map_or(0, |_| 1 + n(ci.card2_done.is_some()));
+                let full = y + rest as f32 * pitch + 3.0 * (px * 1.3) > inner.bottom() as f32;
+                let crowded = (ci.can_expand() && matches!(ci.expanded, Some(Status::Fail(_)))) || (ci.card2.is_some() && full);
                 match &ci.result {
                     _ if crowded => {}
                     Some(Status::Ok(Some(b))) => {
@@ -4900,6 +5015,38 @@ impl<S: SystemAdapter> App<S> {
                         None if self.plan_asked.is_some() => None,
                         _ => Some(("card_spare_note", false)),
                     };
+                }
+                // install on card 2 (20.2), the last action: the card's size, and this boot's
+                // result on a line of its own; with the focus on it, its note is the panel's
+                if let Some(b) = ci.card2 {
+                    let i = ci.actions().len() - 1;
+                    line(self, c, y, &self.tr("card2_row"), Some(&gb_text(b, &lang)), pill(i, false), false, false);
+                    y += pitch;
+                    match &ci.card2_done {
+                        Some(Status::Ok(bytes)) => {
+                            let t = format!("✓ {}", self.tr("card2_ok").replace("{x}", &gb_text(bytes.unwrap_or(0), &lang)));
+                            line(self, c, y, "", Some(&t), false, false, true);
+                            y += pitch;
+                        }
+                        Some(Status::Fail(code)) => {
+                            let t = self.tr(card2_fail_key(code));
+                            let vw = c.text_width(&t, px);
+                            c.text(&t, inner.right() - pad_x, y.round() as i32 + pad_y, px, Color { r: 0xff, g: 0x8a, b: 0x80, a: 255 }, Align::Right, vw + 1);
+                            y += pitch;
+                        }
+                        _ => {}
+                    }
+                    if pf == Some(i) {
+                        note_x.clear();
+                        note = Some((
+                            match ci.card2_done {
+                                Some(Status::Ok(_)) => "card2_ok_note",
+                                Some(Status::Fail(_)) => "card2_fail_note",
+                                _ => "card2_note",
+                            },
+                            false,
+                        ));
+                    }
                 }
             }
             SetRow::SetTime => {
