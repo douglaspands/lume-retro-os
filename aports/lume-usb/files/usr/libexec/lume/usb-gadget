@@ -434,6 +434,39 @@ CH="" CH_END=0 CH_IF="" CH_STATUS="off" CH_VBUS="" CH_WAIT_S=$CONSOLE_HOST_WAIT 
 # CH_EXT=1: a USB device answered the probe, so it waits the whole CONSOLE_HOST_WAIT
 CH_PROBE=0 CH_QUIET=0 CH_EXT=0
 
+# Two R36S on one C-C cable (lume-link 5.6): never both the host, never both driving VBUS.
+# The first to probe powers the cable and is the centre; the other one reads VBUS on the
+# PMIC (rk817-charger online), refuses the host role and is a device as with a PC (its gadget
+# network and lume-link member). Whether the RK817 also reads this console's own boost as
+# online is not known (the driver's online is the PMIC plug-in interrupt, on the charger
+# input pin; docs/LUME-LINK.md, "Dois R36S no mesmo cabo"). It is learned: a host role that
+# kept VBUS on for VBUS_SETTLE seconds with the PMIC still reading 0 proves the own boost is
+# not seen (SELF_VBUS=0); from then on VBUS 1 while this console waits as host is the other
+# R36S, and this one leaves at once. Without that proof (SELF_VBUS empty) the two only share
+# the cable for one PROBE_WAIT, and the random part of the period keeps them apart after.
+# VBUS_OWN_OFF: when this console last turned its VBUS off; for VBUS_SETTLE seconds after it a
+# VBUS 1 may still be its own, so nothing is decided on it.
+VBUS_SETTLE=${VBUS_SETTLE:-1}
+SELF_VBUS="" CH_VBUS_AT=0 VBUS_OWN_OFF=-100000
+
+# at ch_off, with the own VBUS still on: the PMIC reading 0 after VBUS_SETTLE s of it
+self_vbus_learn() {
+	[ -z "$SELF_VBUS" ] || return 0
+	[ "$CH_VBUS" = enabled ] || return 0
+	uptime_cs
+	to_cs "$VBUS_SETTLE"
+	[ $((USB_UP - CH_VBUS_AT)) -ge "$USB_CS" ] || return 0
+	vbus_online
+	case "$USB_VBUS" in
+	*:0)
+		SELF_VBUS=0
+		say "console-host: the PMIC does not see this console's own VBUS ($USB_VBUS with it on): VBUS from another console is told apart"
+		event usb OK "console-host: own VBUS not seen by the PMIC ($USB_VBUS), another console's VBUS is told apart"
+		;;
+	esac
+	return 0
+}
+
 ch_say() {
 	[ "$CH_QUIET" = 1 ] || say "$1"
 }
@@ -503,16 +536,33 @@ ch_on() {  # [seconds to wait for a console, CONSOLE_HOST_WAIT]
 		ch_refuse "no USB role switch: this console cannot be the host of a USB-C cable"
 		return 0
 	fi
-	if ! port_free; then
-		ch_refuse "the port is in use (UDC ${USB_ST:-unknown}, VBUS ${USB_VBUS:-unknown}): never the host while a PC is on the cable"
+	port_free
+	case $? in
+	1)
+		ch_refuse "the port is in use (UDC ${USB_ST:-unknown}, VBUS ${USB_VBUS:-unknown}): never the host while a PC or another console powers the cable"
 		return 0
-	fi
+		;;
+	2)
+		ch_refuse "the VBUS of the last probe is still going down (VBUS ${USB_VBUS:-unknown})"
+		return 0
+		;;
+	esac
 	if id_low; then
 		ch_refuse "an OTG adapter is on the port: the port is already host"
 		return 0
 	fi
 	ch_say "console-host: on: the port is free (UDC not attached), switching to the host role"
 	[ "$NET_UP" = 1 ] && net_down "$USB_IF"
+	# two R36S on one C-C cable: the first to probe powers it. VBUS read once more right before
+	# the role is written (net_down above takes a while): someone else powering the cable
+	# means this console stays a device
+	vbus_online
+	case "$USB_VBUS" in
+	*:1)
+		ch_refuse "another host powers the cable (VBUS $USB_VBUS): this console stays a device"
+		return 0
+		;;
+	esac
 	if ! echo host > "$USB_ROLE_FILE" 2>/dev/null; then
 		ch_refuse "cannot write the role switch $USB_ROLE_FILE"
 		return 0
@@ -539,6 +589,7 @@ ch_on() {  # [seconds to wait for a console, CONSOLE_HOST_WAIT]
 		fi
 	fi
 	uptime_cs
+	CH_VBUS_AT=$USB_UP
 	to_cs "$CH_WAIT_S"
 	CH_END=$((USB_UP + USB_CS))
 	ch_status waiting
@@ -551,6 +602,7 @@ ch_off() {  # why
 		ch_status "off $1"
 		return 0
 	fi
+	self_vbus_learn
 	CH="" CH_IF=""
 	host_remove_all
 	USB_ROLE_WAIT=0
@@ -560,6 +612,8 @@ ch_off() {  # why
 		say "console-host: ERROR: cannot set the role switch back to device"
 	fi
 	ROLE_LAST=device
+	uptime_cs
+	VBUS_OWN_OFF=$USB_UP
 	ch_vbus_wait disabled
 	case $? in
 	0) ch_say "console-host: VBUS off ($VBUS_REGULATOR disabled)" ;;
@@ -593,6 +647,19 @@ ch_tick() {
 			event usb OK "console-host: another console on $CH_IF (this console $a, the other $b)"
 			return 0
 		done
+		# another R36S switched to host at the same moment (both read no VBUS before writing the
+		# role): told apart only where this console's own VBUS does not show on the PMIC
+		if [ "$SELF_VBUS" = 0 ]; then
+			vbus_online
+			case "$USB_VBUS" in
+			*:1)
+				say "auto link: another console powers the cable too ($USB_VBUS): this console leaves the host role"
+				event usb OK "console-host: another console powers the cable ($USB_VBUS), this one stays a device"
+				ch_off "another console powers the cable"
+				return 0
+				;;
+			esac
+		fi
 		uptime_cs
 		# a probe that a USB device answered: it gets the whole wait to show its network (the
 		# other console enumerates in well under a second, its network takes longer)
@@ -625,6 +692,8 @@ ch_tick() {
 # up. A USB device that answers gets the whole CONSOLE_HOST_WAIT to show its network; when it is
 # not a Lume console, no more probes until the game closes. The probe stops when the game closes
 # (a link it found goes off too) or a PC comes. One line per change of state, never per probe.
+# Two R36S on one cable (5.6): the period has a random part (probe_next), VBUS is read again
+# right before the host role, and VBUS from the other R36S stops the probing (port_free).
 # Cost: no process while the flag is absent (one failed open per round); while probing, VBUS
 # on ~1.5 s of every ~5-7 s and a few rounds of builtins (docs/LUME-LINK.md, "Ligação
 # automática").
@@ -649,13 +718,24 @@ usb_peer_seen() {
 # The port has no PC: the UDC is "not attached", or (R36S) the PMIC has seen no VBUS for
 # PORT_FREE_AFTER seconds. On the R36S the PHY has no VBUS sensing, so the UDC stays
 # "configured" after the PC's cable comes out (seen on the device, 2026-12-21); the RK817
-# reading follows the cable there. Without a PC there is no other VBUS source on the port.
+# reading follows the cable there. VBUS read 1 is never free, whatever the UDC says: a PC,
+# or another R36S that probed first and powers the cable (lume-link 5.6). Returns 0 free,
+# 1 in use, 2 not known yet (VBUS 1 within VBUS_SETTLE s of this console's own VBUS off).
 PORT_FREE_AFTER=${PORT_FREE_AFTER:-3}
 VBUS_ZERO_SINCE=""
 port_free() {
 	udc_read_state
-	[ "$USB_HAS_ST" = 1 ] && [ "$USB_ST" = "not attached" ] && return 0
 	vbus_online
+	case "$USB_VBUS" in
+	*:1)
+		VBUS_ZERO_SINCE=""
+		uptime_cs
+		to_cs "$VBUS_SETTLE"
+		[ $((USB_UP - VBUS_OWN_OFF)) -lt "$USB_CS" ] && return 2
+		return 1
+		;;
+	esac
+	[ "$USB_HAS_ST" = 1 ] && [ "$USB_ST" = "not attached" ] && return 0
 	case "$USB_VBUS" in
 	*:0)
 		uptime_cs
@@ -668,6 +748,34 @@ port_free() {
 	return 1
 }
 
+# The next probe in PROBE_EVERY s, give or take up to PROBE_JITTER s at random: two R36S that
+# probed together do not do it again. $RANDOM of the shell (busybox ash), or without it a
+# small generator seeded once from the console's own address (its serial) and the pid.
+PROBE_JITTER=${PROBE_JITTER:-2}
+PROBE_SEED=""
+probe_next() {
+	local base j r a
+	uptime_cs
+	to_cs "$PROBE_EVERY"
+	base=$USB_CS
+	to_cs "$PROBE_JITTER"
+	j=$USB_CS
+	if [ "$j" -gt 0 ]; then
+		r=${RANDOM:-}
+		if [ -z "$r" ]; then
+			if [ -z "$PROBE_SEED" ]; then
+				a=${CONSOLE_ADDR#10.55.}
+				PROBE_SEED=$(((${a%.*} * 256 + ${a#*.} + $$ * 65536 + USB_UP) % 2147483648))
+			fi
+			PROBE_SEED=$(((PROBE_SEED * 1103515245 + 12345) % 2147483648))
+			r=$((PROBE_SEED / 65536))
+		fi
+		base=$((base + r % (2 * j + 1) - j))
+		[ "$base" -ge 0 ] || base=0
+	fi
+	PROBE_NEXT=$((USB_UP + base))
+}
+
 probe_watch() {
 	local pid="" why=""
 	# the GA36 has no role switch: never
@@ -676,10 +784,14 @@ probe_watch() {
 	[ -n "$CH" ] && [ "$CH_PROBE" = 0 ] && return 0
 	if ! read -r pid 2>/dev/null <"$LINK_AUTO" || [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
 		why="the game closed"
-	elif [ -z "$CH" ] && ! port_free; then
-		why="a PC is on the cable (UDC $USB_ST, VBUS ${USB_VBUS:-unknown})"
-	elif [ -z "$CH" ] && id_low; then
-		why="an OTG adapter is on the port"
+	elif [ -z "$CH" ]; then
+		port_free
+		case $? in
+		1) why="a PC or another console powers the cable (UDC $USB_ST, VBUS ${USB_VBUS:-unknown})" ;;
+		# this console's own VBUS may still be going down: nothing decided this round
+		2) return 0 ;;
+		*) id_low && why="an OTG adapter is on the port" ;;
+		esac
 	fi
 	if [ -n "$why" ]; then
 		probe_stop "$why"
@@ -699,9 +811,7 @@ probe_watch() {
 	# refused (the port changed under it): quietly, the next one later
 	if [ -z "$CH" ]; then
 		CH_PROBE=0 CH_QUIET=0
-		uptime_cs
-		to_cs "$PROBE_EVERY"
-		PROBE_NEXT=$((USB_UP + USB_CS))
+		probe_next
 	fi
 	return 0
 }
@@ -718,9 +828,7 @@ probe_stop() {  # why
 # ch_off of a console-host the probe owned: the next probe in PROBE_EVERY seconds
 probe_after_off() {
 	[ "$CH_PROBE" = 1 ] || return 0
-	uptime_cs
-	to_cs "$PROBE_EVERY"
-	PROBE_NEXT=$((USB_UP + USB_CS))
+	probe_next
 	[ "$PROBE" = on ] || return 0
 	if [ "$CH_FOUND" = 1 ]; then
 		say "auto link: the link ended, probing again every $PROBE_EVERY s"

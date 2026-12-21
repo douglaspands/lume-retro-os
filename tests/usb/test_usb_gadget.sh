@@ -660,7 +660,7 @@ until_cs 300 '[ -p "$W/run/wake" ] && [ -s "$G/UDC" ]'
 echo configured > "$W/udc/ff300000.usb/state"
 sleep 0.5
 out=$($GADGET_SH console-host on); rc=$?
-check "console-host: refused while a PC has the gadget configured" '[ $rc = 1 ] && [ "$out" = "console-host: refused the port is in use (UDC configured, VBUS unknown): never the host while a PC is on the cable" ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+check "console-host: refused while a PC has the gadget configured" '[ $rc = 1 ] && [ "$out" = "console-host: refused the port is in use (UDC configured, VBUS unknown): never the host while a PC or another console powers the cable" ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
 check "console-host: the refusal is an event" 'grep -q " usb FAIL console-host: refused: the port is in use (UDC configured, VBUS unknown)" "$EV"'
 echo "not attached" > "$W/udc/ff300000.usb/state"
 # an OTG adapter: the port is already host
@@ -726,7 +726,8 @@ rm -rf "$W/net/usb1"
 ### PROBE_WAIT, every PROBE_EVERY) only while a game that links by itself is open (lume-run's
 ### flag with the game's pid) and the port is free; it keeps the host role only for a Lume console.
 AF="$W/link-auto"
-export LINK_AUTO="$AF" PROBE_EVERY=1 PROBE_WAIT=0.5 PROBE_POLL=0.1 USB_DEVICES="$W/usbbus"
+# PROBE_JITTER=0: a fixed period here; the random part has its own test (lume-link 5.6)
+export LINK_AUTO="$AF" PROBE_EVERY=1 PROBE_WAIT=0.5 PROBE_POLL=0.1 PROBE_JITTER=0 USB_DEVICES="$W/usbbus"
 mkdir -p "$W/usbbus/usb1"   # the root hub of the port: not a device that answered
 echo "not attached" > "$W/udc/ff300000.usb/state"
 # every change of VBUS (the regulator), in order
@@ -779,7 +780,7 @@ check "auto link: cdc_ncm loaded once for every probe" '[ "$(grep -c "^modprobe 
 # a PC comes: never VBUS with the UDC in use
 until_cs 300 '[ "$(cat $REG)" = disabled ] && [ "$(cat $RS)" = device ]'
 echo configured > "$W/udc/ff300000.usb/state"
-until_cs 300 'grep -q "auto link: stopped probing (a PC is on the cable (UDC configured" "$EV"'
+until_cs 300 'grep -q "auto link: stopped probing (a PC or another console powers the cable (UDC configured" "$EV"'
 n=$(vbus_on)
 sleep 2
 check "auto link: a PC on the cable stops the probes, VBUS stays off" '[ "$(vbus_on)" = $n ] && [ "$(cat $REG)" = disabled ] && [ "$(cat $RS)" = device ]'
@@ -839,6 +840,90 @@ until_cs 500 'grep -q "auto link: probing for another console" "$EV" 2>/dev/null
 check "auto link: the PC cable out (UDC still configured, no VBUS for 1 s): probing" 'grep -q "auto link: probing for another console" "$EV" && [ "$(vbus_on)" -gt $n ]'
 kill -TERM $RUN; wait $RUN
 check "auto link: TERM after that leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+
+### lume-link 5.6: two R36S on one C-C cable. The first to probe powers the cable and is the
+### centre; the other one reads VBUS on the PMIC, never writes the host role, and is a device.
+PW="$W/pw2/rk817-charger/online"
+# the random part of the period: every gap between two probes within PROBE_EVERY +- PROBE_JITTER
+# (1 +- 0.5 s here, plus the rounds of the loop), and not all the same
+vbusts() {
+	local c p=""
+	while :; do
+		read -r c < "$REG"
+		[ "$c" = "$p" ] || echo "$(now_cs) $c" >> "$W/vbusts.log"
+		p=$c
+		sleep 0.01
+	done
+}
+echo 0 > "$PW"
+echo "not attached" > "$W/udc/ff300000.usb/state"
+rm -f "$EV" "$W/vbusts.log"
+vbusts & VT=$!
+POWER_CLASS="$W/pw2" POLL=0.1 POLL_IDLE=0.1 PROBE_WAIT=0.2 PROBE_JITTER=0.5 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+sleep 9
+kill -TERM $RUN; wait $RUN
+kill $VT
+gaps=$(awk '$2 == "enabled" { if (off) print $1 - off; on = 1 } $2 == "disabled" && on { off = $1 }' "$W/vbusts.log" | tr '\n' ' ')
+ng=0 lo=100000 hi=0
+for g in $gaps; do ng=$((ng + 1)); [ $g -lt $lo ] && lo=$g; [ $g -gt $hi ] && hi=$g; done
+check "two R36S: the gap between probes is 1 s +- 0.5 s at random (gaps in cs: $gaps)" '[ $ng -ge 4 ] && [ $lo -ge 40 ] && [ $hi -le 200 ] && [ $((hi - lo)) -ge 15 ]'
+# the other R36S starts powering the cable while this one gets ready for a probe (the read of
+# VBUS right before the role is written): the probe is refused quietly, never the host role,
+# the probing stops and the gadget comes up as a device for the other R36S (its centre)
+cat > "$W/bin/ip-peer" <<EOF
+#!/bin/sh
+echo "ip \$*" >> "$LOG"
+if [ "\$*" = "addr flush dev usb0" ] && [ -e "$W/peer.arm" ]; then
+	rm -f "$W/peer.arm"
+	echo 1 > "$PW"
+fi
+EOF
+chmod +x "$W/bin/ip-peer"
+echo configured > "$W/udc/ff300000.usb/state"
+rm -f "$EV" "$L" "$W/peer.arm"; : > "$LOG"
+n=$(vbus_on)
+IP="$W/bin/ip-peer" POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 300 'grep -q " usb OK network: up on usb0" "$EV" 2>/dev/null'
+: > "$W/peer.arm"
+until_cs 500 'grep -q "auto link: stopped probing" "$EV"'
+check "two R36S: VBUS read 1 right before the role is written refuses the probe" '[ "$(chs)" = "refused another host powers the cable (VBUS rk817-charger:1): this console stays a device" ] && [ ! -e "$W/peer.arm" ]'
+check "two R36S: that refusal is quiet (no log line, no event)" '! grep -q "console-host: refused" $W/run.out && ! grep -q "usb FAIL console-host" "$EV"'
+check "two R36S: the other R36S powering the cable stops the probing" 'grep -q " usb OK auto link: stopped probing (a PC or another console powers the cable (UDC configured, VBUS rk817-charger:1))$" "$EV"'
+until_cs 300 '[ "$(grep -c " usb OK network: up on usb0" "$EV")" = 2 ]'
+check "two R36S: this console is a device for the other one (gadget network up again, lume-link member)" '[ "$(grep -c " usb OK network: up on usb0" "$EV")" = 2 ] && [ "$(grep -c "^start member" "$L")" = 2 ]'
+sleep 2
+check "two R36S: never the host role nor VBUS while the other one powers the cable" '[ "$(vbus_on)" = $n ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+kill -TERM $RUN; wait $RUN
+# both switched to host at the same moment (both read no VBUS): where the PMIC does not see the
+# own VBUS (learned on the first probe), VBUS 1 while waiting is the other R36S and this one
+# leaves the host role at once, long before the end of its probe
+echo 0 > "$PW"
+echo "not attached" > "$W/udc/ff300000.usb/state"
+rm -f "$EV"
+POWER_CLASS="$W/pw2" PORT_FREE_AFTER=1 PROBE_WAIT=3 VBUS_SETTLE=0.3 $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 800 'grep -q " usb OK console-host: own VBUS not seen by the PMIC (rk817-charger:0)" "$EV" 2>/dev/null'
+check "two R36S: a probe with VBUS on and the PMIC at 0 learns that the own VBUS is not seen" 'grep -q " usb OK console-host: own VBUS not seen by the PMIC (rk817-charger:0), another console.s VBUS is told apart$" "$EV"'
+until_cs 800 '[ "$(cat $RS)" = host ] && [ "$(chs)" = waiting ]'
+n=$(vbus_on)
+t0=$(now_cs)
+echo 1 > "$PW"
+until_cs 300 '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+dt=$(($(now_cs) - t0))
+# the status is written once the regulator has followed the role
+until_cs 100 '[ "$(chs)" != waiting ]'
+check "two R36S: the other R36S powering too: this one leaves the host role within a round (took ${dt} cs)" '[ $dt -le 80 ]'
+check "two R36S: leaving the host role for the other R36S is said and logged (status: $(chs))" '[ "$(chs)" = "off another console powers the cable" ] && grep -q " usb OK console-host: another console powers the cable (rk817-charger:1), this one stays a device$" "$EV"'
+until_cs 300 'grep -q "auto link: stopped probing (a PC or another console powers the cable" "$EV"'
+sleep 2
+check "two R36S: no probe while the other one powers the cable" '[ "$(vbus_on)" = $n ] && [ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
+echo 0 > "$PW"
+until_cs 500 '[ "$(grep -c "auto link: probing for another console" "$EV")" = 2 ]'
+check "two R36S: the other one gone (no VBUS for 1 s): probing again" '[ "$(grep -c "auto link: probing for another console" "$EV")" = 2 ]'
+kill -TERM $RUN; wait $RUN
+check "two R36S: TERM leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
 echo "not attached" > "$W/udc/ff300000.usb/state"
 kill $VW $GAME
 # the GA36: no role switch
@@ -856,7 +941,7 @@ check "auto link: the GA36 never probes (it cannot give VBUS)" '! grep -q "auto 
 kill -TERM $RUN; wait $RUN
 kill $GAME
 rm -f "$AF"
-unset LUME_LINK REGULATOR_CLASS MODPROBE CONSOLE_HOST_WAIT LINK_AUTO PROBE_EVERY PROBE_WAIT PROBE_POLL USB_DEVICES
+unset LUME_LINK REGULATOR_CLASS MODPROBE CONSOLE_HOST_WAIT LINK_AUTO PROBE_EVERY PROBE_WAIT PROBE_POLL PROBE_JITTER USB_DEVICES
 rm -rf "$W/udc/"*; mkdir -p "$W/udc/musb-hdrc.2.auto"
 
 # processes: none per round with everything still (cable in, network up, VBUS read). PIDs are
