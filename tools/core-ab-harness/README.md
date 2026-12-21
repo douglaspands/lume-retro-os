@@ -44,7 +44,12 @@ staterun <core.so> <rom> <pasta de sistema> load <entrada.state> <N> <K> [-o cha
   sob a QEMU) dão a mesma linha quando o estado passa de um para o outro. Um `load` não refaz o
   `save` bit a bit: o Genesis Plus GX recomeça o som depois de carregar (o hash do som e 3 bytes
   do estado mudam também no core sem patch), por isso se compara `load` com `load`.
-- Usado na 11.7 do `lume-link` (o estado do `genesis_plus_gx_lume` igual nos dois consoles).
+- O `load` passa o estado no tamanho do arquivo, como o RetroArch: um core que lê também um
+  formato antigo de outro tamanho o recebe, e um que não lê o recusa (`unserialize failed`).
+- Usado na 11.7 do `lume-link` (o estado do `genesis_plus_gx_lume` igual nos dois consoles) e na
+  11.9 (o do `snes9x2005_plus_lume`; ali o estado final e as imagens depois de carregar são
+  também os da gravação contínua, porque o patch mantém o evento da CPU pendente; o som não,
+  nem no core sem patch).
 
 ## `tmss_check.py`: prova do patch da BIOS do Mega Drive no `picodrive`
 

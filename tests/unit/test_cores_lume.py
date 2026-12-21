@@ -184,7 +184,7 @@ def test_lume_patches_go_to_the_lume_builds_only():
     # docs/tuning/picodrive-ab.md)
     folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
     assert folders == ["libretro-gambatte", "libretro-genesis-plus-gx", "libretro-gpsp",
-                       "libretro-parallel-n64", "libretro-picodrive"]
+                       "libretro-parallel-n64", "libretro-picodrive", "libretro-snes9x2005-plus"]
     for name in folders:
         patches = sorted(p.name for p in (cl.LUME_PATCH_DIR / name).iterdir())
         assert patches and all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in patches)
@@ -221,6 +221,41 @@ def test_lume_patches_go_to_the_lume_builds_only():
         assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-genesis-plus-gx").read_text()
+
+    # lume-link 11.9: the same for the SNES core (snes9x2005 plus), the adopted Lume build and
+    # the LTO one
+    snes = [v for v in cl.VARIANTS if v.upstream == "libretro-snes9x2005-plus"]
+    assert {v.package for v in snes} >= {"libretro-snes9x2005-plus-lume",
+                                         "libretro-snes9x2005-plus-lto-lume"}
+    for v in snes:
+        assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch",
+                                      "0002-apu-spc700-time-in-64-bit-arithmetic-on-every-build.patch"]
+        assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
+    assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-snes9x2005-plus").read_text()
+
+
+def test_snes9x2005_state_patch_text():
+    # lume-link 11.9: one save state layout on 32 and 64 bits, no pointer value in the state,
+    # the mark in the library, and the old 32-bit states still read on a 32-bit build
+    patch = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+             "0001-state-one-save-state-layout-on-32-and-64-bit.patch").read_text()
+    assert "+++ b/libretro.c" in patch
+    assert '#define LUME_STATE_MAGIC     "LUME-PTR64-STATE"' in patch
+    assert "__attribute__((used)) const char lume_state_magic" in patch
+    # the layout of a 64-bit build, pinned on every build
+    for size in ("sizeof(lume_w_cpu) == 128", "sizeof(lume_w_icpu) == 64",
+                 "sizeof(lume_w_sa1) == 65680"):
+        assert f"_Static_assert({size}" in patch
+    # the old size of the build is still read the upstream way
+    assert "size != lume_native_state_size()" in patch
+    # the pending CPU event is kept for a state of the new layout
+    assert "if (!lume_marked)\n+      S9xReschedule();" in patch
+    # the SPC700 time in 64-bit arithmetic on every build (a 32-bit `long` product wrapped)
+    apu = (cl.LUME_PATCH_DIR / "libretro-snes9x2005-plus" /
+           "0002-apu-spc700-time-in-64-bit-arithmetic-on-every-build.patch").read_text()
+    assert "+++ b/source/apu_blargg.c" in apu
+    assert "(int64_t) ratio_numerator * ((int64_t) cpucycles - reference_time)" in apu
+    assert "+#define S9X_APU_GET_CLOCK(cpucycles)\t\tlume_apu_clock(cpucycles)" in apu
 
 
 def test_patch_marker_is_checked_in_the_patched_builds():

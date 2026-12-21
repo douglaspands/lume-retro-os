@@ -6,7 +6,8 @@
  *
  * save: runs N frames, writes the state (retro_serialize, the whole buffer) to out.state,
  *       then runs K frames more.
- * load: loads the game, loads in.state (a state made at frame N) and runs K frames.
+ * load: loads the game, loads in.state (a state made at frame N, passed at the size of the
+ *       file, as RetroArch does) and runs K frames.
  * Both print "STATERUN video=<hash> audio=<hash> end=<hash of the state after the K frames>
  * quirks=<serialization quirks>", so a save on one build and a load on another give the
  * same line when the state carries over. The buttons follow the frame number (the same
@@ -230,10 +231,19 @@ int main(int argc, char **argv) {
     if (!f || fwrite(st, 1, size, f) != size) { perror(state_path); return 1; }
     fclose(f);
   } else {
+    /* the whole file, at its own size, as RetroArch passes a state file: a core that also
+       reads an older layout of another size gets it, and one that does not refuses it */
     FILE *f = fopen(state_path, "rb");
-    if (!f || fread(st, 1, size, f) != size) { fprintf(stderr, "%s: not a state of %zu bytes\n", state_path, size); return 1; }
+    if (!f) { perror(state_path); return 1; }
+    fseek(f, 0, SEEK_END); long len = ftell(f); fseek(f, 0, SEEK_SET);
+    unsigned char *in = calloc(1, len > 0 ? (size_t)len : 1);
+    if (len <= 0 || fread(in, 1, len, f) != (size_t)len) { fprintf(stderr, "%s: cannot read\n", state_path); return 1; }
     fclose(f);
-    if (!p_retro_unserialize(st, size)) { fprintf(stderr, "unserialize failed\n"); return 1; }
+    if (!p_retro_unserialize(in, (size_t)len)) {
+      fprintf(stderr, "unserialize failed (%ld bytes, the core makes %zu)\n", len, size);
+      return 1;
+    }
+    free(in);
   }
   hashing = 1;
   for (cur_frame = n; cur_frame < n + k; cur_frame++) p_retro_run();
