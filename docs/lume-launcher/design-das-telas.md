@@ -1302,4 +1302,25 @@ No painel do Cartão, com espaço sem uso depois da `ROMS`: "Sem uso no fim do c
 | Aprovação do usuário | **aprovado em 2026-12-19** |
 | :--- | :--- |
 
+## Chamar o outro console com o jogo aberto (change `lume-link`, tarefas 5.3 e 5.4)
+
+No menu do Fn (`jogo.html`), depois de Reiniciar e antes dos itens de save state: "Chamar outro console", com o modelo do outro à direita, num jogo de core com modo de ligação e com outro console em sessão; "Procurar outro console" num jogo de cabo (GBA, GB, GBC) sem sessão. As folhas ocupam o painel do próprio menu: título, uma linha em cinza embaixo do traço e as opções; a afirmativa em cima e o foco na negativa (na recusa, "Chamar de novo" sobre OK, foco em OK). Telas: `?tela=menu-call`, `menu-find`, `link-call-wait`, `link-call-refused`, `link-call-busy`, `link-call-nomode`, `link-call-full`, `link-call-copyfail`, `link-call-lost`, `n-link-call-ok`, `n-link-call-reopen`, `link-find`, `link-find-ga36`, `link-find-none`. Teclas: Enter na linha abre a folha; na espera, 1 aceita, 2 recusa, 3 ocupado; na procura, 1 acha, 2 ninguém. Na `revisao.html`, os dois grupos "lume-link 5.4".
+
+### Régua a 640x480 (2026-12-21)
+
+Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `cache/tmp/lume-link-ui2/ruler.js`), arquivos locais, retângulos do DOM relativos ao `#stage`, 14 telas × 3 temas × 3 idiomas = 126 telas: nenhum erro de script, nada fora dos 640 × 480, nenhum texto cortado nas folhas e nos menus. Os retângulos não mudam com o tema.
+
+| Elemento | Protótipo | `lume-menu` (`draw.rs`, `px::SUB_*`) |
+| :--- | :--- | :--- |
+| Menu com a linha da chamada (6 itens) | painel 382,7 × 323,3 em (128,7; 78,3); linhas a cada 41,2, a da chamada em y 228,9 com o modelo à direita | as linhas do menu de 7 itens da 12.1 (41,2 a cada linha) |
+| Painel das folhas | 440 de largura no mínimo (27,5 em), centrado; cresce com um título longo (es, "No se pudo copiar la partida guardada": 468,3) | 440 no mínimo (`SUB_PANEL_MIN_W`), cresce com o título até 608 |
+| Linha embaixo do título | 17 px, linhas de 22 px, 6 px acima e 8 px abaixo, x = 24 do painel; 1 ou 2 linhas em todas as telas | igual; até 3 linhas, a última com "…" |
+| Opções da folha | 47,2 de passo | 47,6 de passo, 46 de altura (as do menu de até 4 itens) |
+| Espera, 2 linhas de texto | painel 440 × 184,4 em y 147,8 | 440 × 191 (o título do aparelho tem 58 px; o do protótipo, 2,6 em) |
+
+**Corte encontrado (texto da 5.5, não desta tarefa):** o aviso "O jogo reabre no mesmo ponto" em en ("The game reopens at the same point") e es ("El juego se reabre en el mismo punto") passa dos 384 px do cartão de aviso e é cortado, no protótipo e no `lume-menu` (`note.rs`, `MAX_W`). Em pt cabe (374,3). Encurtar o texto mexe no teste da 5.5 (`linkrun.rs`), por isso ficou para o usuário decidir.
+
+| Aprovação do usuário | **pendente** (no console, na manhã de 2026-12-21) |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)
