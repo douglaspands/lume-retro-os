@@ -2408,7 +2408,10 @@ fn native_runner_has_no_aspect_or_shader() {
 
 #[test]
 fn console_default_then_game_exception() {
-    let c = card("options", 3, false);
+    let mut c = card("options", 3, false);
+    // the image offers one core per system outside the arcade (2026-12-21), and the card has
+    // no arcade game: the NES gets a second core here, only to exercise the choice
+    c.catalog.systems.iter_mut().find(|s| s.id == "nes").unwrap().alt_cores = vec!["nestopia".into()];
     let mut a = app(&c, FakeSystem::default());
     go_dock(&mut a, DockItem::System(0)); // nes: fceumm, nestopia
     press(&mut a, Action::A);

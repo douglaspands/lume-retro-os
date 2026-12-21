@@ -278,6 +278,26 @@ mod tests {
     }
 
     #[test]
+    fn core_that_left_the_image_falls_back_to_the_default() {
+        // one core per system outside the arcade (2026-12-21): a card file of the console or of
+        // a game that still names the old alternative (nestopia) resolves to the default core
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../aports/lume-games/files/usr/share/lume/systems.json");
+        let cat = Catalog::load(&path).unwrap();
+        let nes = cat.system("nes").unwrap();
+        let gone = Layer { emulator: Some(Emulator::libretro("nestopia")), ..Default::default() };
+        let e = Options::resolve_layers(nes, "armv7", &gone, &Layer::default());
+        assert_eq!((e.emulator, e.emulator_from), (Emulator::libretro("fceumm"), Source::Catalog));
+        let e = Options::resolve_layers(nes, "aarch64", &Layer::default(), &gone);
+        assert_eq!((e.emulator, e.emulator_from), (Emulator::libretro("fceumm"), Source::Catalog));
+        // the arcade still offers its alternatives
+        let neogeo = cat.system("neogeo").unwrap();
+        let alt = Layer { emulator: Some(Emulator::libretro("fbneo")), ..Default::default() };
+        let e = Options::resolve_layers(neogeo, "armv7", &alt, &Layer::default());
+        assert_eq!((e.emulator, e.emulator_from), (Emulator::libretro("fbneo"), Source::Console));
+    }
+
+    #[test]
     fn interrupted_write_keeps_old_games_file() {
         use std::os::unix::fs::PermissionsExt;
         let o = tmp("interrupted");
