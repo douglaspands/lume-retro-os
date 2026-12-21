@@ -175,10 +175,11 @@ def test_local_sources_are_copied_unchanged(v):
 
 
 def test_lume_patches_go_to_the_lume_builds_only():
-    # lume-link: the gpsp link cable over netpacket is in every Lume build of gpsp, never in
-    # the upstream aport (the baseline) nor in a Cyclone build
+    # lume-link: the gpsp link cable and the parallel-n64 input lockstep, both over
+    # netpacket, are in every Lume build of their core, never in the upstream aport (the
+    # baseline) nor in a Cyclone build
     folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
-    assert folders == ["libretro-gpsp"]
+    assert folders == ["libretro-gpsp", "libretro-parallel-n64"]
     for name in folders:
         patches = sorted(p.name for p in (cl.LUME_PATCH_DIR / name).iterdir())
         assert patches and all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in patches)
@@ -190,6 +191,10 @@ def test_lume_patches_go_to_the_lume_builds_only():
                    if v.cyclone or v.upstream not in folders)
     text = cl.target_path(gpsp[0]).read_text()
     assert "0001-serial-link-cable-multiplayer-mode-over-netpacket.patch" in text
+    n64 = [v for v in cl.VARIANTS if v.upstream == "libretro-parallel-n64"]
+    assert n64 and all(cl.lume_patches(v) == ["0001-lume-link-input-lockstep-over-netpacket.patch"]
+                       for v in n64)
+    assert "libretro-parallel-n64-lume" in {v.package for v in n64}
 
 
 def test_flags_per_architecture():
