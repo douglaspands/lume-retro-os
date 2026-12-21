@@ -42,6 +42,13 @@ pub enum Text {
     LinkGoesOn,
     LinkEnded,
     NotInMatch,
+    /// the automatic link of the direct cable (lume-link 5.5): linked with the other console
+    /// (its model in `app`) and the line under it on the console that hosts in place; on the one
+    /// that reopens, linking with the other and the line saying the game comes back where it was
+    LinkLinked,
+    LinkCableOn,
+    LinkLinking,
+    LinkReopens,
 }
 
 /// The display name of a runner for "<App> menu" and "<App> is not responding".
@@ -90,6 +97,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkGoesOn => "O jogo continua só aqui",
             LinkEnded => return format!("O {app} saiu do jogo"),
             NotInMatch => "Não vale na partida",
+            LinkLinked => return format!("Ligado ao {app}"),
+            LinkCableOn => "Cabo link conectado",
+            LinkLinking => return format!("Ligando ao {app}"),
+            LinkReopens => "O jogo reabre no mesmo ponto",
         },
         "es" => match t {
             BackToGame => "Volver al juego",
@@ -120,6 +131,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkGoesOn => "El juego sigue aquí",
             LinkEnded => return format!("La {app} salió del juego"),
             NotInMatch => "No vale en la partida",
+            LinkLinked => return format!("Conectada a la {app}"),
+            LinkCableOn => "Cable link conectado",
+            LinkLinking => return format!("Conectando a la {app}"),
+            LinkReopens => "El juego se reabre en el mismo punto",
         },
         _ => match t {
             BackToGame => "Back to game",
@@ -150,6 +165,10 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkGoesOn => "The game goes on here",
             LinkEnded => return format!("The {app} left the game"),
             NotInMatch => "Not in a match",
+            LinkLinked => return format!("Linked with the {app}"),
+            LinkCableOn => "Link cable connected",
+            LinkLinking => return format!("Linking with the {app}"),
+            LinkReopens => "The game reopens at the same point",
         },
     };
     s.into()
@@ -170,7 +189,7 @@ mod tests {
         let all = [BackToGame, Reset, AppMenu, EndGame, ForceClose, ConfirmReset, ConfirmEnd, No, Yes,
                    NotResponding, SaveState, LoadState, Screenshot, StatusBar, HintSelect, HintBack, Slot,
                    ChangeSlot, Empty, StateSaved, StateLoaded, NothingToLoad, CouldNotSave, CardError,
-                   LinkLost, LinkGoesOn, LinkEnded, NotInMatch];
+                   LinkLost, LinkGoesOn, LinkEnded, NotInMatch, LinkLinked, LinkCableOn, LinkLinking, LinkReopens];
         for lang in crate::settings::LANGUAGES {
             for t in all {
                 let s = text(lang, t, "RetroArch");
@@ -184,6 +203,11 @@ mod tests {
         assert_eq!(text("pt", LinkLost, "GA36"), "O GA36 desconectou");
         assert_eq!(text("es", LinkEnded, "GA36"), "La GA36 salió del juego");
         assert_eq!(text("en", NotInMatch, ""), "Not in a match");
+        // the automatic link of the direct cable (5.5)
+        assert_eq!(text("pt", LinkLinked, "GA36"), "Ligado ao GA36");
+        assert_eq!(text("es", LinkLinking, "R36S"), "Conectando a la R36S");
+        assert_eq!(text("en", LinkReopens, ""), "The game reopens at the same point");
+        assert_eq!(text("pt", LinkCableOn, ""), "Cabo link conectado");
         assert_eq!(app_name("retroarch"), "RetroArch");
         assert_eq!(app_name("sh"), "Sh");
     }

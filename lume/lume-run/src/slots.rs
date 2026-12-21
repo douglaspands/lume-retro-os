@@ -193,6 +193,12 @@ impl Slots {
         stamp(&self.file(slot))
     }
 
+    /// RetroArch's own slot as far as the commands sent so far go: where a SAVE_STATE sent now
+    /// writes (lume-link 5.5); None for an external emulator.
+    pub fn ra_slot(&self) -> Option<u32> {
+        matches!(self.naming, Naming::RetroArch(_)).then_some(self.ra)
+    }
+
     fn picture_if_any(&self, slot: u32) -> Option<PathBuf> {
         let p = self.picture(slot);
         p.is_file().then_some(p)
