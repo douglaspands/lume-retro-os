@@ -16,12 +16,64 @@
 //! `core=`, `path=`): each console opens its own game, which may differ from the other's.
 
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::path::Path;
 
 use crate::catalog::{Catalog, LinkMode, LinkRole};
-use crate::link::{LinkState, Phase, CENTER};
+use crate::link::{LinkState, Offer, Phase, CENTER};
 
 /// The key of the line in lume-run's launch file.
 pub const LAUNCH_KEY: &str = "link";
+
+/// The port the console that hosts a match serves it on (RetroArch's netplay, a core's cable
+/// server): the one lume-run also gives a game that may host later (tasks 5.3, 5.5).
+pub const MATCH_PORT: u16 = 55435;
+
+/// The GBA cartridge header's game code (4 letters at 0xAC); None for anything else (a packed
+/// ROM, a short file, other bytes).
+pub fn game_code(rom: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(rom).ok()?;
+    f.seek(SeekFrom::Start(0xAC)).ok()?;
+    let mut b = [0u8; 4];
+    f.read_exact(&mut b).ok()?;
+    b.iter().all(u8::is_ascii_alphanumeric).then(|| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// The version of a core as its .info says (`display_version`), made an id of the protocol
+/// (`[A-Za-z0-9._+-]`, up to 64); "unknown" without one. Both consoles carry the same image, so
+/// the same text means the same build of the core.
+pub fn core_version(info_dir: &Path, core: &str) -> String {
+    let text = std::fs::read_to_string(info_dir.join(format!("{core}_libretro.info"))).unwrap_or_default();
+    let v = text
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .find(|(k, _)| k.trim() == "display_version")
+        .map(|(_, v)| v.trim().trim_matches('"').to_string())
+        .unwrap_or_default();
+    let v: String = v.chars().map(|c| if c.is_ascii_alphanumeric() || "._+-".contains(c) { c } else { '-' }).take(64).collect();
+    if v.is_empty() { "unknown".into() } else { v }
+}
+
+/// What this console brings to a match with the game `rom` of `system` on `core`: the link modes
+/// of the catalog that `keep` keeps (the preferred first), the core's version, the ROM's code
+/// and the title for the other screens. None when no mode is left, or the offer is out of the
+/// format (an odd id): what the format refuses is never sent.
+pub fn offer_of(catalog: &Catalog, system: &str, core: &str, rom: &Path, info_dir: &Path, title: &str, keep: impl Fn(&LinkMode) -> bool) -> Option<Offer> {
+    let modes: Vec<crate::link::Mode> = catalog.link_modes(system, core).into_iter().filter(|m| m.max >= 2 && keep(m)).map(LinkMode::offer).collect();
+    if modes.is_empty() {
+        return None;
+    }
+    let title: String = title.chars().filter(|c| !c.is_control()).take(128).collect();
+    let offer = Offer {
+        system: system.into(),
+        core: core.into(),
+        core_version: core_version(info_dir, core),
+        modes,
+        game: game_code(rom).unwrap_or_else(|| "unknown".into()),
+        title: if title.trim().is_empty() { system.into() } else { title },
+    };
+    crate::link::Request::Invite { offer: offer.clone(), port: None }.encode().ok().map(|_| offer)
+}
 
 /// A game opened as part of a match.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +124,26 @@ impl MatchInput {
         let SocketAddr::V4(server) = start.server else { return None };
         let role = if state.me == CENTER { LinkRole::Center } else { LinkRole::Member };
         Some(MatchInput { role, server, system: system.into(), core: core.into(), mode: start.mode.clone(), game: game.into() })
+    }
+
+    /// The match this console hosts before its server is up (task 5.2): in the `starting`
+    /// phase, `play.start` with port 0 and this console the first player (the center, for an
+    /// invitation without a port). The game opens as the server on `port`, on the link address
+    /// `lume-link` gave; lume-run then says `serving`. None otherwise.
+    pub fn to_serve(state: &LinkState, system: &str, core: &str, game: &str, port: u16) -> Option<MatchInput> {
+        if state.phase != Phase::Starting || state.me != CENTER || port < 1024 {
+            return None;
+        }
+        let play = state.play.as_ref()?;
+        let start = play.start.as_ref()?;
+        if start.server.port() != 0 || start.players.first() != Some(&state.me) || play.offer.core != core {
+            return None;
+        }
+        let SocketAddr::V4(server) = start.server else { return None };
+        if server.ip().is_unspecified() {
+            return None;
+        }
+        Some(MatchInput { role: LinkRole::Center, server: SocketAddrV4::new(*server.ip(), port), system: system.into(), core: core.into(), mode: start.mode.clone(), game: game.into() })
     }
 
     /// The value of the launch file's `link=` line: `<role> <ip:port> <mode>`.
@@ -162,6 +234,53 @@ mod tests {
         assert!(MatchInput::from_state(&s, "gb", "gambatte_lume", "b.gb").is_none());
         assert!(MatchInput::from_state(&state(2, vec![1, 2], "10.55.8.214:56400"), "gb", "gambatte", "b.gb").is_none());
         assert!(MatchInput::from_state(&state(2, vec![1, 2], "[fe80::1]:56400"), "gb", "gambatte_lume", "b.gb").is_none());
+    }
+
+    #[test]
+    fn the_host_opens_its_server_before_the_match_starts() {
+        // starting, the center first among the players, the server at port 0 (task 5.2)
+        let mut s = state(1, vec![1, 2], "10.55.237.17:0");
+        s.phase = Phase::Starting;
+        let m = MatchInput::to_serve(&s, "gb", "gambatte_lume", "a.gb", MATCH_PORT).unwrap();
+        assert_eq!(m.launch_value(), "center 10.55.237.17:55435 cable");
+        // the member, a server already up, another core, another phase, a port of the system
+        let mut member = s.clone();
+        member.me = 2;
+        assert!(MatchInput::to_serve(&member, "gb", "gambatte_lume", "b.gb", MATCH_PORT).is_none());
+        assert!(MatchInput::to_serve(&{ let mut t = s.clone(); t.play.as_mut().unwrap().start.as_mut().unwrap().server = "10.55.237.17:55435".parse().unwrap(); t }, "gb", "gambatte_lume", "a.gb", MATCH_PORT).is_none());
+        assert!(MatchInput::to_serve(&s, "gb", "gambatte", "a.gb", MATCH_PORT).is_none());
+        assert!(MatchInput::to_serve(&state(1, vec![1, 2], "10.55.237.17:0"), "gb", "gambatte_lume", "a.gb", MATCH_PORT).is_none());
+        assert!(MatchInput::to_serve(&s, "gb", "gambatte_lume", "a.gb", 80).is_none());
+        // a member that hosts (an invitation with a port, 5.3) is not this case
+        let mut far = s.clone();
+        far.play.as_mut().unwrap().start.as_mut().unwrap().players = vec![2, 1];
+        assert!(MatchInput::to_serve(&far, "gb", "gambatte_lume", "a.gb", MATCH_PORT).is_none());
+    }
+
+    #[test]
+    fn the_offer_of_a_game_comes_from_the_catalog_and_the_rom() {
+        let d = std::env::temp_dir().join(format!("lume-linkmatch-offer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("pk_libretro.info"), "display_name = \"x\"\ndisplay_version = \"0.91 (abc)\"\n").unwrap();
+        let mut rom = vec![0u8; 0xC0];
+        rom[0xAC..0xB0].copy_from_slice(b"BPEE");
+        std::fs::write(d.join("a.gba"), &rom).unwrap();
+        std::fs::write(d.join("b.gba"), b"short").unwrap();
+        let cat = Catalog::parse(r#"{"schema":3,"systems":[],"cores":{"pk":{"package":"p","file":"pk_libretro.so","link":[
+            {"id":"wireless","max":4,"how":"netpacket","same":["core_version"]},{"id":"pads","max":2,"how":"input","same":["core_version","game"]}]}}}"#)
+        .unwrap();
+        let o = offer_of(&cat, "gba", "pk", &d.join("a.gba"), &d, "A \u{7}game", |_| true).unwrap();
+        assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("0.91--abc-", "BPEE", "A game"));
+        assert_eq!(o.modes.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["wireless", "pads"]);
+        // a filter keeps only some modes; no mode left, no offer
+        assert_eq!(offer_of(&cat, "gba", "pk", &d.join("a.gba"), &d, "A", |m| m.how == "input").unwrap().modes.len(), 1);
+        assert!(offer_of(&cat, "gba", "pk", &d.join("a.gba"), &d, "A", |m| m.how == "core_options").is_none());
+        assert!(offer_of(&cat, "gba", "other", &d.join("a.gba"), &d, "A", |_| true).is_none());
+        // no header, no .info: unknown; no title: the system's id
+        let o = offer_of(&cat, "gba", "pk", &d.join("b.gba"), &d.join("none"), " ", |_| true).unwrap();
+        assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("unknown", "unknown", "gba"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
