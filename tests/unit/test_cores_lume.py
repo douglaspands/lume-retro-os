@@ -118,9 +118,12 @@ def test_nothing_but_the_lume_changes_is_in_the_generated_aport(v):
         body = body.replace("".join(f"\n\t{n}" for n in names) + '\n\t"', '"', 1)
         body = re.sub(r"^[0-9a-f]{128}  (" + "|".join(map(re.escape, names)) + r")\n", "",
                       body, flags=re.M)
-    # (the blank lines before the checksums are the only thing the generator normalises)
-    assert re.sub(r"\n+sha512sums=", "\nsha512sums=", body) == \
-        re.sub(r"\n+sha512sums=", "\nsha512sums=", upstream)
+    # (the blank lines before the checksums are the only thing the generator normalises, and
+    # the space before the closing quote of source= when it adds files there: picodrive)
+    def norm(s):
+        s = re.sub(r"\n+sha512sums=", "\nsha512sums=", s)
+        return re.sub(r'(source="[^"]*?)\s*"', r'\1"', s, count=1, flags=re.S) if names else s
+    assert norm(body) == norm(upstream)
 
 
 @pytest.mark.parametrize("v", cl.VARIANTS, ids=ALL_IDS)
@@ -177,8 +180,9 @@ def test_local_sources_are_copied_unchanged(v):
 def test_lume_patches_go_to_the_lume_builds_only():
     # lume-link: the gpsp link cable over netpacket is in every Lume build of gpsp, never in
     # the upstream aport (the baseline) nor in a Cyclone build
+    # (and the optional TMSS boot ROM of picodrive, docs/tuning/picodrive-ab.md)
     folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
-    assert folders == ["libretro-gpsp"]
+    assert folders == ["libretro-gpsp", "libretro-picodrive"]
     for name in folders:
         patches = sorted(p.name for p in (cl.LUME_PATCH_DIR / name).iterdir())
         assert patches and all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in patches)
@@ -190,6 +194,12 @@ def test_lume_patches_go_to_the_lume_builds_only():
                    if v.cyclone or v.upstream not in folders)
     text = cl.target_path(gpsp[0]).read_text()
     assert "0001-serial-link-cable-multiplayer-mode-over-netpacket.patch" in text
+    pico = [v for v in cl.VARIANTS if v.upstream == "libretro-picodrive"]
+    assert {v.package for v in pico} >= {"libretro-picodrive-lume", "libretro-picodrive-lto-lume"}
+    for v in pico:
+        assert "0001-optional-mega-drive-tmss-boot-rom.patch" in cl.target_path(v).read_text()
+    # the upstream picodrive (the catalog's alternative core) stays without it
+    assert "tmss" not in cl.upstream_path("libretro-picodrive").read_text().lower()
 
 
 def test_flags_per_architecture():
