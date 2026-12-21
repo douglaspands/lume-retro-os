@@ -595,6 +595,9 @@ struct FakeRa {
     state: Arc<Mutex<&'static str>>,
     /// with `watching`: each command and what the watched file held when it arrived
     seen: Arc<Mutex<Vec<(String, String)>>>,
+    /// the answer to NETPLAY_CONNECT (patch 0024, "OK" or "ERROR <reason>"); None: silent, as
+    /// a RetroArch without the patch
+    connect: Arc<Mutex<Option<&'static str>>>,
 }
 
 impl FakeRa {
@@ -610,11 +613,16 @@ impl FakeRa {
         let got = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::new(Mutex::new(Vec::new()));
         let st = Arc::new(Mutex::new(state));
-        let (g, st2, seen2) = (got.clone(), st.clone(), seen.clone());
+        let connect = Arc::new(Mutex::new(None));
+        let (g, st2, seen2, connect2) = (got.clone(), st.clone(), seen.clone(), connect.clone());
         std::thread::spawn(move || {
             let mut buf = [0u8; 512];
             while let Ok((n, from)) = s.recv_from(&mut buf) {
                 let cmd = String::from_utf8_lossy(&buf[..n]).into_owned();
+                if let (Some(args), Some(answer)) = (cmd.strip_prefix("NETPLAY_CONNECT "), *connect2.lock().unwrap()) {
+                    let reply = if answer == "OK" { format!("NETPLAY_CONNECT OK {args}\n") } else { format!("NETPLAY_CONNECT {answer}\n") };
+                    let _ = s.send_to(reply.as_bytes(), from);
+                }
                 let mut state = st2.lock().unwrap();
                 if cmd == "PAUSE_TOGGLE" {
                     *state = match *state {
@@ -632,7 +640,12 @@ impl FakeRa {
                 g.lock().unwrap().push(cmd);
             }
         });
-        FakeRa { port, got, state: st, seen }
+        FakeRa { port, got, state: st, seen, connect }
+    }
+
+    /// Answers NETPLAY_CONNECT from now on ("OK" or "ERROR <reason>").
+    fn answer_connect(&self, answer: &'static str) {
+        *self.connect.lock().unwrap() = Some(answer);
     }
 
     /// What the watched file held when `cmd` first arrived.
@@ -2055,6 +2068,8 @@ fn the_member_saves_a_state_closes_and_reopens_as_a_member_from_it() {
     use lume_core::link::{Reason, Request};
     let e = setup("auto-member", false);
     let ra = FakeRa::new("PLAYING");
+    // RetroArch refuses the join in the running game (5.8): the reopen at once
+    ra.answer_connect("ERROR not-netpacket");
     let _listener = listen(&e.dir.join("input.sock"));
     let fe = link_frontend(&e);
     let prefix = auto_game(&e, &fe);
@@ -2075,9 +2090,14 @@ fn the_member_saves_a_state_closes_and_reopens_as_a_member_from_it() {
     auto_state(&e, 9, "starting", 2, 16777217, None);
     let r = wait_requests(&mut fifo, &mut acc, 2);
     assert_eq!(r[1], Request::Ready { invite: 16777217 });
-    // the match began: a state is saved, the notice, the game closes
+    // the match began: the join in the running game is refused; a state is saved, the notice,
+    // the game closes
     auto_state(&e, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
     ra.wait_for("SAVE_STATE");
+    let plain = ra.plain();
+    let join = plain.iter().position(|c| c == "NETPLAY_CONNECT 10.55.0.202 55435").expect("the join asked first");
+    assert!(join < plain.iter().position(|c| c == "SAVE_STATE").unwrap());
+    assert!(stderr(&e).contains("RetroArch refused the join (not-netpacket)"), "{}", stderr(&e));
     assert!(!st.exists(), "the user's state is set aside while the slot holds the reopen's");
     assert_eq!(fs::read(format!("{}.lume-keep", st.display())).unwrap(), b"mine");
     fs::write(&st, b"reopen").unwrap();
@@ -2116,6 +2136,45 @@ fn the_member_saves_a_state_closes_and_reopens_as_a_member_from_it() {
 }
 
 #[test]
+fn the_member_joins_in_the_running_game_without_a_reopen() {
+    use lume_core::link::{Reason, Request};
+    let e = setup("auto-member-join", false);
+    let ra = FakeRa::new("PLAYING");
+    ra.answer_connect("OK");
+    let _listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    let prefix = auto_game(&e, &fe);
+    let st = PathBuf::from(format!("{}.state", prefix.display()));
+    fs::write(&st, b"mine").unwrap();
+    fake_lume_menu(&e, "ok");
+    let cat = auto_catalog(&e);
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    auto_state(&e, 9, "starting", 2, 16777217, None);
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    wait_requests(&mut fifo, &mut acc, 2);
+    // the match began: RetroArch joins the center in the running game
+    auto_state(&e, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
+    ra.wait_for("NETPLAY_CONNECT");
+    let n = wait_notes(&e, 1);
+    assert_eq!(n[0], "note ok 5000 Linked with the R36S|Link cable connected|");
+    assert!(ra.plain().contains(&"NETPLAY_CONNECT 10.55.0.202 55435".to_string()));
+    // no state saved, no QUIT, the same game, the user's slot untouched, the launcher never came
+    std::thread::sleep(Duration::from_millis(1300));
+    assert!(alive(pid));
+    assert!(!ra.plain().iter().any(|c| c == "SAVE_STATE" || c == "QUIT"), "{:?}", ra.plain());
+    assert_eq!(fs::read(&st).unwrap(), b"mine");
+    assert_eq!(ra.plain().iter().filter(|c| c.starts_with("NETPLAY_CONNECT")).count(), 1, "one join per match");
+    // the player ends the game: the match ends for the other (as for the host), not busy
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    let r = requests(&mut fifo, &mut acc);
+    assert_eq!(r[r.len() - 2..], [Request::End { invite: 16777217, reason: Reason::Quit }, Request::Busy { on: false, auto: None }]);
+    assert!(stderr(&e).contains("link: automatic match 16777217: joined the R36S in the running game"), "{}", stderr(&e));
+}
+
+#[test]
 fn a_state_that_is_not_saved_leaves_the_member_alone_with_its_slot() {
     use lume_core::link::{Reason, Request};
     let e = setup("auto-member-fail", false);
@@ -2133,8 +2192,13 @@ fn a_state_that_is_not_saved_leaves_the_member_alone_with_its_slot() {
     let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string()), ("LUME_SAVE_WAIT_MS", "600")]);
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     wait_requests(&mut fifo, &mut acc, 2);
+    // RetroArch never answers the join (no patch 0024): the reopen after 3 s
     auto_state(&e, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
+    ra.wait_for("NETPLAY_CONNECT");
+    let asked = Instant::now();
     ra.wait_for("SAVE_STATE");
+    assert!(asked.elapsed() >= Duration::from_millis(2500), "the reopen waits for the answer");
+    assert!(stderr(&e).contains("RetroArch did not answer the join"), "{}", stderr(&e));
     // the card never gets the state: the slot as it was, the match ended, the game goes on
     let r = wait_requests(&mut fifo, &mut acc, 3);
     assert_eq!(r[2], Request::End { invite: 16777217, reason: Reason::StartFailed });

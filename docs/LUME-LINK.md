@@ -509,7 +509,7 @@ link=<papel> <ip:porta> <modo>        link=member 10.55.8.214:55435 pads
 **Pendente no aparelho e na integração:**
 
 - O widget do RetroArch como menu da partida foi escolhido sem tela: conferir no aparelho que ele aparece por cima do jogo correndo e some a 3 s sem renovação (9.4, "menu do Lume aberto por 30 s"). Desenhar o menu do `lume-menu` sobre um jogo correndo pede outro plano no `lume-menu`.
-- **D11 no netplay do RetroArch:** o host do netplay escuta em todas as interfaces (`init_tcp_socket` com `AI_PASSIVE` e sem endereço, `network/netplay/netplay_frontend.c`), e o build tem a descoberta na rede local. Com o Wi-Fi ligado, a porta da partida aceita conexão por ele: a prova 9.4 ("nenhuma porta aceita conexão pelo Wi-Fi") falha assim. Saída: um patch numerado do RetroArch que faça o host escutar só num endereço dado (por exemplo `LUME_NETPLAY_BIND`, passado pelo `lume-run` com o endereço do centro) e não responda à descoberta; não escrito nesta tarefa.
+- **D11 no netplay do RetroArch:** o host do netplay escuta em todas as interfaces (`init_tcp_socket` com `AI_PASSIVE` e sem endereço, `network/netplay/netplay_frontend.c`), e o build tem a descoberta na rede local. Com o Wi-Fi ligado, a porta da partida aceita conexão por ele: a prova 9.4 ("nenhuma porta aceita conexão pelo Wi-Fi") falha assim. Desde a 5.8: o patch 0025 do RetroArch faz o host com `LUME_NETPLAY_BIND=<endereço>` escutar só nesse endereço (sem cair para "todos" se não conseguir: o netplay não sobe e o log diz por quê) e não responder à descoberta; o `lume-run` passa a variável ao centro de uma partida aberta pelo launcher (`link=center <ip>:<porta>`, `linkrun::bind_address`). O host automático da 5.5 ainda escuta em todas: quando o jogo abre não há cabo nem endereço da ligação, e a variável só é lida ao abrir o RetroArch (ver "Entrar na partida com o jogo aberto (5.8)").
 - **Membro antes do host:** o `--connect` do RetroArch tenta uma vez; se o membro abrir antes do servidor do centro estar de pé, ele fica sozinho. O `lume-link` só manda o `start` com o servidor pronto (D4), mas o RetroArch do centro leva alguns segundos para abrir; a ordem (o membro abre depois do `ready` do centro, ou o `lume-run` refaz a conexão) fica para a 3.2 e a 5.2.
 - `fbneo_pgo_lume` (GA36) e `fbneo` (R36S) são o mesmo core para a partida, mas `MatchInput::from_state` exige o mesmo nome da oferta: a sessão (3.2) tem de tratar os dois como iguais, e o `lume-run` de cada lado abre o seu.
 - As opções de fábrica de um core ainda não aplicadas no cartão (`seed_defaults` do frontend) entram no arquivo do usuário só no início do RetroArch, depois de o `lume-run` montar o arquivo da sessão: na primeira partida depois de uma imagem nova, uma opção nova de fábrica pode faltar só nessa partida.
@@ -569,7 +569,7 @@ Pedido do usuário (2026-12-21): com um jogo de GBA aberto, ligar um cabo USB-C 
 2. O centro (R36S) hospeda: `start` com porta 0 na fase `starting`.
 3. Os dois `lume-run` copiam o save (6.2; uma falha manda `end` com `save_copy`) e mandam `ready`. O do R36S manda `NETPLAY_HOST_TOGGLE` ao RetroArch (uma vez por jogo: é uma alternância) e `serving` com a porta 55435. O `lume-link` manda o `start` e os dois passam a `match`.
 4. R36S: o jogo segue onde estava, já hospedando; aviso "Ligado ao GA36 / Cabo link conectado" (en: "Linked with the GA36 / Link cable connected"; es: "Conectada a la GA36 / Cable link conectado").
-5. GA36: o RetroArch não conecta com o jogo aberto, então o `lume-run` mostra "Ligando ao R36S / O jogo reabre no mesmo ponto" (en: "Linking with the R36S / The game reopens at the same point"; es: "Conectando a la R36S / El juego se reabre en el mismo punto"), grava um save state no slot atual do RetroArch, fecha o jogo e o abre de novo na hora, sem passar pelo launcher, com `link=member <ip do centro>:55435 <modo>` e `-e <slot>` (o RetroArch carrega o estado ao abrir). O estado do usuário daquele slot (e a imagem) fica de lado como `<arquivo>.lume-keep`, por renomeação no cartão, e volta assim que o jogo reaberto carregou (primeiro quadro, ou 20 s sem as telas de carregamento); se o console desligar no meio, volta no próximo jogo aberto sozinho. Estado que não grava em 15 s: o slot volta como estava, `end` com `start_failed`, aviso "Não foi possível gravar", e o jogo segue sozinho.
+5. GA36, desde a 5.8: o `lume-run` manda `NETPLAY_CONNECT <ip do centro> 55435` ao RetroArch, que entra na partida com o jogo aberto, sem reiniciar; aviso "Ligado ao R36S / Cabo link conectado" (ver "Entrar na partida com o jogo aberto (5.8)"). Só quando o RetroArch recusa ou não responde em 3 s vale o caminho da 5.5: o `lume-run` mostra "Ligando ao R36S / O jogo reabre no mesmo ponto" (en: "Linking with the R36S / The game reopens at the same point"; es: "Conectando a la R36S / El juego se reabre en el mismo punto"), grava um save state no slot atual do RetroArch, fecha o jogo e o abre de novo na hora, sem passar pelo launcher, com `link=member <ip do centro>:55435 <modo>` e `-e <slot>` (o RetroArch carrega o estado ao abrir). O estado do usuário daquele slot (e a imagem) fica de lado como `<arquivo>.lume-keep`, por renomeação no cartão, e volta assim que o jogo reaberto carregou (primeiro quadro, ou 20 s sem as telas de carregamento); se o console desligar no meio, volta no próximo jogo aberto sozinho. Estado que não grava em 15 s: o slot volta como estava, `end` com `start_failed`, aviso "Não foi possível gravar", e o jogo segue sozinho.
 6. Cabo tirado: cada um segue sozinho com o aviso da queda (6.1); o R36S volta a sondar enquanto o jogo dele estiver aberto, e o cabo de volta liga de novo (o GA36 reabre de novo, o R36S já hospeda e só manda `serving`).
 7. Um jogador fecha o jogo: o `end` com `quit` vai ao outro ("O R36S saiu do jogo"); `busy` desligado.
 
@@ -590,6 +590,44 @@ Pedido do usuário (2026-12-21): com um jogo de GBA aberto, ligar um cabo USB-C 
 9. No GA36 reaberto (cliente do netplay aberto com `-e`): conferir que o jogo está no ponto em que estava antes da ligação, e não no estado do R36S (o host `netpacket` não deveria mandar o estado dele: cada um roda o seu jogo).
 
 **Pontos abertos.** Um PC ligado durante os ~1,5 s de uma sondagem fica com duas fontes de VBUS nesse instante (o papel host não lê o estado do UDC); um pendrive USB-C ligado direto no R36S com o jogo aberto recebe VBUS em pulsos até as sondagens pararem (uma espera de 20 s); os textos dos avisos novos ainda não passaram pelo protótipo; o netplay cliente com `-e` no `gpsp` não foi visto no aparelho; o launcher (5.2) ainda não usa `play.auto` (não há tela de convite ainda).
+
+### Entrar na partida com o jogo aberto (5.8)
+
+Pedido do usuário (2026-12-21): na ligação automática, o jogo do membro não pode reiniciar. Código e testes de 2026-12-21, só no PC; a prova nos consoles está pendente.
+
+**O que o RetroArch 1.22.2 já fazia.** O menu dele ("conectar a uma sala", `action_ok_netplay_connect_room` em `menu/cbs/menu_cbs_ok.c`) entra numa partida sem recarregar o conteúdo quando o core usa a interface de pacotes: `RARCH_NETPLAY_CTL_ENABLE_CLIENT` e `CMD_EVENT_NETPLAY_INIT_DIRECT` com `"<ip>|<porta>"` sobre o jogo aberto. Para os outros cores ele sempre recarrega (`task_push_netplay_crc_scan` e `CMD_EVENT_NETPLAY_INIT_DIRECT_DEFERRED`). Faltava só um comando de rede que chegasse a esse caminho: o `--connect` vale só ao abrir.
+
+**Patch 0024 (`aports/retroarch/0024-netplay-connect-network-command.patch`).** Comando novo na interface de comandos de rede (porta 55355, só em 127.0.0.1 pelo patch 0009), na tabela de comandos com argumento (`action_map` de `command.h`):
+
+```text
+NETPLAY_CONNECT <ip> [<porta>]         sem porta: netplay_ip_port
+-> NETPLAY_CONNECT OK <ip> <porta>     cliente iniciado no jogo aberto
+-> NETPLAY_CONNECT ERROR <motivo>      usage | not-netpacket | busy | failed
+```
+
+- `not-netpacket`: o core não usa a interface de pacotes (core de sincronização de entrada, ou nenhum conteúdo). **Decisão:** o comando recusa esses cores. O RetroArch recarrega o conteúdo para um cliente deles (os ganchos do netplay e o estado do core começam juntos), e o cliente recebe o estado do host ao conectar de qualquer jeito; entrar sem recarregar mudaria o ponto em que o netplay começa a guardar estados, nunca provado. Para eles vale a reabertura.
+- `busy`: o netplay já está ligado (hospedando ou conectado); `failed`: a conexão não começou (endereço errado, nada escutando). `usage`: argumento malformado.
+- O `OK` sai quando o cliente começou o aperto de mão, não quando a partida já corre; uma queda depois disso é vista pelo `lume-link` como sempre.
+
+**Patch 0025 (`aports/retroarch/0025-netplay-host-bind-address.patch`).** `LUME_NETPLAY_BIND=<endereço numérico>`: o host escuta só nesse endereço (`AI_NUMERICHOST`, sem o `in6addr_any` do upstream e sem cair para "todos") e não responde à descoberta na rede local; vazia ou ausente, nada muda. Lida uma vez. Cliente e servidor de retransmissão não a leem.
+
+**No `lume-run`** (`linkrun.rs`, `main.rs`): no `match` de uma partida automática, o membro manda `linkrun::connect_command(servidor)` (`NETPLAY_CONNECT 10.55.237.17 55435`) e espera a resposta sem parar o laço (`linkrun::Join`, olhado a cada `CHECK_EVERY` e no fim do prazo):
+
+| Resposta | O que acontece |
+|---|---|
+| `OK` | o jogo segue, já na partida; aviso "Ligado ao R36S / Cabo link conectado"; a partida acompanhada como no host (aviso da queda, `end` com `quit` ao fechar o jogo) |
+| `ERROR <motivo>` | log `RetroArch refused the join (<motivo>)` e a reabertura da 5.5 (save state, fechar, reabrir com `-e`) |
+| nada em `CONNECT_WAIT` (3 s) | log `RetroArch did not answer the join` e a reabertura (um RetroArch sem o patch 0024 só registra um comando desconhecido) |
+
+Como no host automático, o jogo que entrou no lugar não ganha os atalhos fora da partida (D8) que a reabertura dava pela linha `link=`: o RetroArch dele abriu com as configurações de espera (`standby_keys`). O centro de uma partida aberta pelo launcher recebe `LUME_NETPLAY_BIND` com o endereço da ligação; o host automático, não (o jogo abre antes do cabo).
+
+**Prova de build (2026-12-21).** Os dois patches aplicam sobre 0001-0023 (`tests/unit/test_retroarch_patches.py`, que aplica todos sobre a fonte original) e `command.c`, `retroarch.c`, `input/input_driver.c` e `network/netplay/netplay_frontend.c` compilam sem aviso no contêiner `lume-builder:3.25-x86_64` (configure com networking e comandos). O build inteiro para em arquivos que pedem `linux-headers`, que o contêiner não tem; nada a ver com os patches.
+
+**Testes (2026-12-21, sem aparelho).** `linkrun`: o texto exato do comando, a leitura das respostas, `OK` entra, `ERROR busy` e o silêncio voltam à reabertura (esta só depois dos 3 s), o endereço do `bind` só para o centro de netplay. `tests/run.rs`: o membro entra no jogo aberto (sem `SAVE_STATE` nem `QUIT`, o mesmo processo, o slot do usuário intacto, um comando por partida, `end` ao fechar); o RetroArch recusa e o membro reabre como antes, com o `NETPLAY_CONNECT` antes do `SAVE_STATE`; o RetroArch calado e o membro reabre depois de ~3 s.
+
+**Prova nos consoles (pendente).** Com o pacote do RetroArch novo nos dois e o modo `netpacket` do `gpsp` (7.1): os passos 3 a 5 da 5.5, agora esperando que o GA36 **não** feche o jogo (`joined the R36S in the running game` no log do `lume-run`, nenhum `SAVE_STATE`), que a troca pelo cabo sem fio funcione, e que o jogo do GA36 continue no ponto dele (o host `netpacket` não manda estado). Religar o cabo: entra de novo sem reiniciar. Com o Wi-Fi ligado, numa partida aberta pelo launcher, a porta 55435 não aceita conexão pelo Wi-Fi (9.4).
+
+**Pontos abertos.** O `LUME_NETPLAY_BIND` do host automático (o endereço da ligação só existe depois do cabo; um caminho seria o `lume-run` passar o endereço fixo da ligação do console, derivado do número de série, ao abrir o jogo); o N64 com `netpacket` (12.6) usa o mesmo comando quando houver partida automática para ele; os atalhos fora da partida no jogo que entrou no lugar (o mesmo do host).
 
 ### Dois R36S no mesmo cabo (5.6)
 
