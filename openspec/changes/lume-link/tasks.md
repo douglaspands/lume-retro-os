@@ -45,8 +45,14 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 10.4 | 10.3 | GA36, R36S, USUARIO | PR | — | 6 |
 | 11.1 | 2.1 | — | AG | opus | 2 |
 | 11.2 | 11.1, 2.3 | GA36, R36S, USUARIO | PR | — | 2 |
+| 11.3 | 11.1 | — | AG | opus | 2 |
+| 11.4 | 11.1 | — | AG | opus | 2 |
+| 11.5 | 11.4 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 2 |
+| 11.6 | 11.3, 11.5, 2.3 | GA36, R36S, USUARIO | PR | — | 2 |
+| 11.7 | 11.3 | USUARIO | AG | opus | 3 |
+| 11.8 | 11.7 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO | PR | — | 4 |
 
-Modelos aprovados pelo usuário em 2026-12-20.
+Modelos aprovados pelo usuário em 2026-12-20. 11.3 e 11.4 rodaram em opus (subagente da 11.x); o modelo da 11.7 espera a aprovação do usuário, junto com a decisão dos save states antigos.
 
 **Acessórios (usuário, 2026-12-20):** há adaptador OTG, cabo USB-A para USB-C e hub USB com fonte.
 
@@ -64,12 +70,15 @@ Modelos aprovados pelo usuário em 2026-12-20.
  2.3 --> 2.4
  2.3 --> 2.5 (com 3.2) --> 9.1
  2.3, 11.1 --> 11.2
+ 11.1 --> 11.3 -----------------+--> 11.6
+ 11.1 --> 11.4 --> 11.5 --------+
+ 11.3 --> 11.7 --> 11.8
 ```
 
 **Ondas:**
 
 1. 1.1 e 1.5, na mesma janela, e 2.3 (o proxy, que não precisa do cabo entre os consoles). **Se nenhum arranjo de cabo formar a ligação, a change para aqui** e volta ao usuário.
-2. 1.2, 2.1, 2.2, 4.1, 11.1 (código), 5.1 (protótipo), 7.1 (build dos cores), 2.4 (primeira partida pelo PC) e 11.2 (netplay de NES, Master System, Mega Drive e SNES pelo PC).
+2. 1.2, 2.1, 2.2, 4.1, 11.1, 11.3 e 11.4 (código), 5.1 (protótipo), 7.1 e 11.5 (build dos cores), 2.4 (primeira partida pelo PC), 11.2 (netplay de NES, Master System, Mega Drive e SNES pelo PC) e 11.6 (netplay dos outros sistemas de dois controles pelo PC).
 3. 3.1, 3.2, 4.3, 6.1 (código) e 7.2 (A/B, sem o usuário).
 4. 3.3, 4.2, 5.2, 6.2, 7.3, 8.1 e 2.5 (a sessão nos dois consoles pelo PC).
 5. 9.1, depois as provas 1.3, 1.4, 9.2, 9.3 e 9.4.
@@ -78,7 +87,7 @@ Modelos aprovados pelo usuário em 2026-12-20.
 **Janelas de aparelho:**
 
 - **J1 (onda 1):** os dois consoles, um adaptador OTG, um cabo USB-A para USB-C e, se houver, um cabo USB-C para USB-C. O usuário só troca os cabos. Provas: 1.1 e 1.5.
-- **JP (onda 2):** os dois consoles no PC pelos cabos de sempre, sem adaptador, e o usuário jogando uma troca com saves de teste. Provas: 2.4 e 11.2.
+- **JP (onda 2):** os dois consoles no PC pelos cabos de sempre, sem adaptador, e o usuário jogando uma troca com saves de teste. Provas: 2.4, 11.2 e 11.6.
 - **J2 (onda 5):** os dois consoles com o build novo, o hub alimentado e o usuário jogando. Provas: 1.3, 1.4, 9.2, 9.3 e 9.4, com saves de teste.
 - **J3 (onda 6):** dois R36S e dois GA36, se o usuário conseguir. Prova: 9.5.
 
@@ -157,9 +166,15 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 - [x] 10.3 (2026-12-20: `lume pkg` dos dois consoles sem erro, com o patch aplicado, NEON e recompilador conferidos; o `.so` do pacote, levado à RAM pelo `link_match.py --core`, reconhece o cabo nos dois, passa pelos menus de 2 jogadores e roda a corrida com os dois karts andando, a 59,0 e 59,8 de 59,73 quadros/s. A imagem leva o pacote no próximo build, a 9.1. No caminho, o proxy deixou de quebrar quando um console fecha a conexão primeiro, e conta os bytes também numa conexão perdida) Patch do cabo link comum no `gpsp` (`aports/_lume_patches/libretro-gpsp/0001-*.patch`), só nos builds `_lume`, com o gerador `lume cores-lume` levando-o aos aports. Verificação: `test_cores_lume.py` passa, `lume pkg` dos dois consoles sem erro, e a corrida de 2 jogadores de novo com o pacote, pelo `link_match.py --core`.
 - [ ] 10.4 Os três jogos de cabo comum do usuário, com ele jogando nos dois consoles (o de corrida, o de aventura de quatro e os dois do herói rosa), e uma troca de um jogo de troca pelo cabo comum. Verificação: cada um chega à partida e joga 5 minutos sem queda, a velocidade fica em pelo menos 98% nos dois, e o resultado (sem nome de jogo) em `docs/LUME-LINK.md`.
 
-## 11. Multijogador por netplay (NES, Master System, Mega Drive, SNES)
+## 11. Multijogador por netplay (sistemas de dois controles)
 
-Pedido do usuário (2026-12-20): dois jogadores entre dois consoles nos sistemas de dois controles. Sem cabo link nesses sistemas, é o netplay de sincronização de entrada do RetroArch: o centro é o jogador 1, o membro o 2, com o mesmo jogo nos dois. Estudo e configurações em `docs/LUME-LINK.md`, seção "Multijogador por netplay".
+Pedido do usuário (2026-12-20): dois jogadores entre dois consoles nos sistemas de dois controles. Decisão do usuário (2026-12-21): só o core padrão de cada sistema leva o modo, mais as alternativas do arcade (há tabuleiros que só abrem num core); N64 e PSP têm estudo próprio, GB, GBC e GBA são cabo link. Sem cabo link nesses sistemas, é o netplay de sincronização de entrada do RetroArch: o centro é o jogador 1, o membro o 2, com o mesmo jogo nos dois. Estudo e configurações em `docs/LUME-LINK.md`, seção "Multijogador por netplay".
 
 - [x] 11.1 (2026-12-20, só código e testes de unidade, sem aparelho: `test_catalog.py`, `test_link_match.py` e os testes do catálogo no `lume-core`. É a parte de entrada da 2.2; o GBA e o GB continuam nela, na 7.3 e na 8.1. A 6.1 usa `LinkMode::retroarch_cfg()` para as opções da partida) Modo `pads` (`how = "input"`, 2 consoles, mesmo jogo e mesma versão do core) nos cores de NES, SNES, Master System e Mega Drive, com as configurações do RetroArch da partida, o validador do campo `link` dos cores e a leitura no `lume-core`; o `link_match.py` aplica as configurações do modo e confere o log do netplay. Verificação: modo de campo inválido recusado com o core e o modo na mensagem, core sem modo lido como antes, Game Gear sem modo no mesmo core, GBA sem mudança.
 - [ ] 11.2 Partida de dois jogadores em cada sistema, pelo proxy do PC com o build de hoje (as configurações vão pela sessão do `link_match.py`, sem imagem nova), R36S no centro e GA36 no membro, depois invertido em um sistema. Verificação: o `link_match.py` passa em cada um (conexão, dados nos dois sentidos, log sem "does not support" nem dessincronia); o usuário joga 5 minutos com cada console movendo só o seu jogador; velocidade de pelo menos 98% nos dois; as telas iguais no fim; o save do membro igual ao de antes. Os números (sem nome de jogo) em `docs/LUME-LINK.md`, com o atraso de entrada que ficou, e o ajuste de `netplay_input_latency_frames_*` no catálogo se a medida pedir.
+- [x] 11.3 (2026-12-21, só código e testes de unidade, sem aparelho: `test_catalog.py`, `test_link_match.py` e `two_pad_systems_link_by_input_sync` no `lume-core`) Modo `pads` no core padrão dos outros sistemas de dois controles: SG-1000 e Sega CD (`genesis_plus_gx_lume`), 32X (`picodrive_lume`), TurboGrafx-16 e -CD (`mednafen_pce_fast`), Atari 2600 (`stella_lume`), PlayStation (`pcsx_rearmed_lume`) e os tabuleiros de arcade no FinalBurn Neo (`fbneo`, `fbneo_pgo_lume`); valor `arch` em `same` (só consoles da mesma arquitetura, `LinkMode::same_arch()`) no Genesis Plus GX, que avisa estado dependente da plataforma (**vale também para o Master System e o Mega Drive da 11.1: o par GA36 e R36S da 11.2 é recusado nesses dois**), e no PicoDrive do 32X; atraso inicial de 2 quadros no PlayStation e no arcade; `--use-core` no `link_match.py`. Fora, com o porquê em `docs/LUME-LINK.md`: FB Alpha 2012 (`.info` "serialized") e MAME 2003-Plus ("basic"), recusados pelo netplay do RetroArch; Game Gear (um controle); Doom (o core tem um jogador). Verificação: cada sistema de dois controles com o modo no core padrão, salvo os tabuleiros do FB Alpha 2012, que o têm no FinalBurn Neo; nenhum modo em core sem netplay; atraso maior nos cores pesados; `arch` aceito pelo validador.
+- [x] 11.4 (2026-12-21, código; o build é a 11.5 e a prova a 11.6) Patch `aports/libretro-pcsx-rearmed/0002-netplay-dynarec-thread-off.patch`: numa sessão de netplay (`RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT` = `ROLLBACK_NETPLAY`) a thread de compilação do dynarec desliga até o fim da sessão, porque com ela os ciclos de um quadro dependem do tempo da thread e os consoles se afastam; `lume cores-lume` copiou o patch para os builds `_lume`. Verificação: o patch aplica no commit fixado depois do 0001, o arquivo compila (`gcc -fsyntax-only`, com e sem `NDRC_THREAD`), `test_cores_lume.py` passa.
+- [ ] 11.5 Build do `libretro-pcsx-rearmed-lume` (e do upstream) com o patch 0002 nas duas arquiteturas. Verificação: o pacote sai nas duas, e o log do core mostra "netplay: dynarec compile thread off" só numa partida de netplay (11.6).
+- [ ] 11.6 Partida de dois jogadores pelo proxy do PC, como a 11.2, em cada sistema da 11.3: TurboGrafx-16, TurboGrafx-CD, Atari 2600, PlayStation (com o build da 11.5) e arcade (`--use-core fbneo`, um jogo de CPS-1 ou CPS-2 e um de Neo Geo) no par GA36 e R36S; 32X, SG-1000 e Sega CD primeiro no par misto, esperando a recusa ou a dessincronia que o `arch` prevê, e no par da mesma arquitetura se houver (J3). Verificação: a da 11.2 em cada um; no PlayStation e no arcade, a velocidade do GA36 com o atraso de 2 quadros (subir para 3 se cair abaixo de 98%, descer para 1 se sobrar); no 32X, sem dessincronia em 5 minutos no par misto tira o `arch` do modo do `picodrive_lume`. Os números (sem nome de jogo) em `docs/LUME-LINK.md`.
+- [ ] 11.7 Decisão do usuário e patch: estado do `genesis_plus_gx_lume` igual nas duas arquiteturas (`aports/_lume_patches/libretro-genesis-plus-gx/`), com `Z80_Regs` e o `YM2612` gravados no formato de 64 bits (ponteiro num campo de 8 bytes, zerado na gravação e refeito na leitura, como o core já faz com `DT` e `setup_connection`), sem mudar nada no R36S; no GA36 os save states antigos dos sistemas Sega deixam de abrir, ou o patch traz um leitor do formato antigo (decisão do usuário: qual dos dois, ou nenhum). Com o patch, o core deixa de avisar `PLATFORM_DEPENDENT` e o modo perde o `arch`. Verificação: `_Static_assert` dos tamanhos no build das duas arquiteturas; um save state feito no R36S abre no GA36 e o contrário; os save states antigos do R36S abrem.
+- [ ] 11.8 Build e prova da 11.7: Master System, Mega Drive, SG-1000 e Sega CD no par GA36 e R36S, como a 11.2.
