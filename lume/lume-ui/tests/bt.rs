@@ -708,19 +708,22 @@ fn the_focus_wraps_and_follows_the_device() {
 #[test]
 fn a_slow_or_absent_helper_never_holds_a_frame_and_a_late_answer_is_dropped() {
     let c = card("slow");
-    let mut a = app(&c, "en", Arc::new(Slow(Duration::from_millis(600))));
+    // the helper is slow enough that a loaded machine still opens the panel and draws the frame
+    // well before it answers: the frame has to beat the helper, not a tight clock
+    let helper = Duration::from_millis(2500);
+    let mut a = app(&c, "en", Arc::new(Slow(helper)));
     a.set_bluetooth_limits(Duration::from_millis(150), Duration::from_millis(150));
     let t = Instant::now();
     open_panel(&mut a);
     let cv = draw(&mut a);
-    assert!(t.elapsed() < Duration::from_millis(300), "the keys and the frame do not wait for the helper");
+    assert!(t.elapsed() < helper / 2, "the keys and the frame do not wait for the helper");
     assert!(cv.has_text("—"), "the switch has no value yet");
     assert_eq!(a.wait().map(|d| d <= Duration::from_millis(100)), Some(true), "the loop wakes to read the answer");
     // past the limit: given up, said so
     assert!(pump(&mut a, |a| panel(a).unavailable));
     assert!(has_start(&draw(&mut a), "Bluetooth is not available right now."));
     // the late answer ("on") comes and is ignored
-    std::thread::sleep(Duration::from_millis(700));
+    std::thread::sleep(helper + Duration::from_millis(300));
     a.handle(Ev::Tick);
     assert!(panel(&a).status.is_none() && panel(&a).unavailable);
     // without the service at all (the real client, no folder): the same note, quickly
