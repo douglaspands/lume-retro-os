@@ -78,6 +78,8 @@ export const SHOTS = [
   { name: 'link-invite', page: 'index', q: 'tela=link-invite' },
   { name: 'link-pick', page: 'index', q: 'tela=link-pick' },
   { name: 'link-refused', page: 'index', q: 'tela=link-refused' },
+  { name: 'link-no-game', page: 'index', q: 'tela=link-sem-jogo' },
+  { name: 'link-no-bios', page: 'index', q: 'tela=link-sem-jogo-bios' },
   { name: 'link-copies', page: 'index', q: 'tela=link-copies' },
   { name: 'link-restore', page: 'index', q: 'tela=link-restore' },
   // over a game (the Lume menu of the Fn, the chords, the notices)

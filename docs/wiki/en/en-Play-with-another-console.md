@@ -5,7 +5,7 @@
 Two consoles with Lume, joined by a **USB-C to USB-C cable** on each one's OTG port, play together. For the player there is one way to do it, whatever the emulated console:
 
 - **Game Boy, Game Boy Color and Game Boy Advance**: the cable plays the part of the old link cable. Each console runs **its own** game and **its own** save; they can be different games that talk to each other (trades between versions of the same series, for example). The link starts when the game enters its link mode.
-- **The others (NES, Super Nintendo, Mega Drive, PC Engine, PlayStation, arcade, Nintendo 64...)**: both run the **same** game; each console is a player (the host is player 1). The second console's save does not change.
+- **The others (NES, Super Nintendo, Mega Drive, PC Engine, PlayStation, arcade, Nintendo 64...)**: both run the **same** game; each console is a player (the host is player 1). The second console's save does not change. Super Nintendo also works between a GA36 and an R36S.
 
 The screens only say "play with another console".
 
@@ -16,10 +16,16 @@ The screens only say "play with another console".
    - in the launcher, in the [game menu](en-Game-menu): **Play with another console** (it shows the other console's model on the right);
    - with the game open, in the [Fn menu](en-Fn-menu-during-a-game): **Call another console** (or **Look for another console**, if the other one has not been found on the cable yet).
 3. **The other console gets the invitation** and chooses **Accept**. If it has more than one game that links, it chooses which.
-4. **Both keep a copy of the save** and the match starts. During the match the consoles are in performance mode.
+4. **Both keep a copy of the save** and the match starts. Every match runs in **performance mode** on both consoles, and the mode goes back to your choice when it ends.
 5. **To finish**, close the game or unplug the cable: each one goes on alone, with a notice.
 
-On the Game Boy Advance, the link also starts **by itself**: with the game open on both, plugging the cable and entering the game's link mode is enough.
+## Game Boy, Game Boy Color and Game Boy Advance: the link is automatic
+
+On these systems nobody has to invite anyone: with the game open on both consoles and the cable plugged in, the match **starts by itself** when **both games enter the link menu** (the game's own link room). No screen shows up and the game does not restart; the "Linked" notice confirms it.
+
+- Some games ask for a link mode. Pick the multi-cartridge one (in some games the option is called **Multipak link**); the single-cartridge mode is in the next section.
+- If the link takes a while, the **Look for another console** line of the [Fn menu](en-Fn-menu-during-a-game) looks for the other console on the cable right away.
+- Systems other than the Game Boy use the invitation of the steps above.
 
 ## From the launcher
 
@@ -59,11 +65,28 @@ Once accepted, a notice confirms it and the game goes on (on some systems the ga
 
 ![Linked](images/en/ingame-link-on.png)
 
+## Joining without the game (Game Boy Advance, single cartridge)
+
+Some Game Boy Advance games have a **single-cartridge** mode: one console has the game and the other receives the program over the cable, like a GBA with no cartridge. Here the second console **does not need to have the game**.
+
+1. On the console that **has** the game: game menu, **Play with another console** (or **Call another console**, in the Fn menu).
+2. On the other console: **Accept** and, at the question, **Join without the game** (if it has other GBA games, the option is in the list, before Decline).
+3. On the console that has the game, once it opens, enter the game's single-cartridge mode and start the transfer.
+4. Wait: the game comes over the cable in about **2 minutes**, and then both play.
+
+![Join without the game?](images/en/link-no-game.png)
+
+- The console without the game needs the file **`gba_bios.bin`** in the `bios` folder of its card (only that one). Without the BIOS nothing opens: the notice **The GBA BIOS is missing** shows and the console that invited sees the refusal.
+- Both consoles stay in performance mode from the moment the game opens, because the transfer is long.
+- The console without the game keeps nothing on its card: the program it received goes away when the game closes.
+
+![The GBA BIOS is missing](images/en/link-no-bios.png)
+
 ## During the match
 
 - The Fn menu **does not pause** the game (the other player goes on) and has no Reset or Load state. Save state still works.
 - Load state and the RetroArch menu do not work in a match: the notice "Not in a match" shows.
-- If the other console leaves or the cable drops, a notice says so and the game goes on only on your console.
+- If the other console leaves or the cable drops, a notice says so and the game goes on only on your console, **at normal speed** (the match's performance mode ends with it).
 
 ![Menu in a match](images/en/ingame-link-menu.png)
 
@@ -78,6 +101,7 @@ Once accepted, a notice confirms it and the game goes on (on some systems the ga
 | **Card full** | free some space: the match does not open without the copy of the save |
 | **The … needs an update** | both consoles need the same version of Lume |
 | **The cable has no power** | move the USB adapter to the other console, or plug in a powered hub |
+| **The GBA BIOS is missing** | copy `gba_bios.bin` to the `bios` folder of the card of the console that joins without the game |
 
 ## What you need
 
