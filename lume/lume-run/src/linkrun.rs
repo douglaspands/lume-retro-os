@@ -30,8 +30,8 @@
 //!
 //! The automatic link of the direct cable (task 5.5): a RetroArch game whose core has a
 //! `netpacket` mode (GBA) is opened with the standby netplay settings, leaves the flag
-//! [`AUTO_FLAG`] for `usb-gadget` while the game waits for a link (since 5.7: while its core says
-//! the game is in its link menu, [`WANT_FLAG`], or its match goes on; [`AutoFlag`]), and tells
+//! `link-auto` for `usb-gadget` while the game waits for a link (since 5.7: while its core says
+//! the game is in its link menu, `link-want`, or its match goes on; [`AutoFlag`]), and tells
 //! every `lume-link` it sees that it links
 //! by itself (`busy` with its offer). When an automatic match forms, both copy the save and say
 //! `ready`; the host (the center, the R36S) hosts in the running game ([`ask_host`]) and says
@@ -54,7 +54,7 @@
 //!
 //! P-150, a console without the game ([`no_game_plan`]): the launch has no content (`path=`
 //! empty, nothing after `-L <core>`), in a mode where only the host has the game; this console
-//! connects as any member, its saves and states go to [`NO_GAME_DIR`] in RAM (removed with the
+//! connects as any member, its saves and states go to `single-pak` in RAM (removed with the
 //! game), and a missing BIOS of the mode opens nothing (`link-notice` for the launcher).
 //!
 //! The modules: this file is the plan of a match the launch file opens (its arguments, settings
@@ -190,7 +190,7 @@ pub fn plan(m: &MatchInput, mode: &LinkMode, content: &Path, dirs: &OptionsDirs)
         }
         let folder = options_folder(&dirs.info, &m.core).ok_or_else(|| format!("core {}: no core name in its .info", m.core))?;
         let user = user_options(&dirs.config, &folder, content);
-        let path = dirs.runtime.join("link-core-options.opt");
+        let path = lume_core::rundir::link_core_options(&dirs.runtime);
         set.push(("global_core_options".into(), "true".into()));
         set.push(("game_specific_options".into(), "false".into()));
         set.push(("core_options_path".into(), path.to_string_lossy().into_owned()));
@@ -301,17 +301,17 @@ pub fn end_request(invite: u32, reason: Reason) -> Request {
 
 // ---- P-150: a console without the game in a single-pak start ----
 
-/// The folder of this run's saves of a console without the game, in lume-run's runtime folder (in
-/// RAM): RetroArch names the save of a game-less core after the core, and the program the BIOS
-/// received has no cartridge to save to; whatever lands there goes with the game.
-pub const NO_GAME_DIR: &str = "single-pak";
+// The folder of this run's saves of a console without the game is `single-pak` in lume-run's
+// runtime folder (in RAM, lume_core::rundir::single_pak): RetroArch names the save of a game-less
+// core after the core, and the program the BIOS received has no cartridge to save to; whatever
+// lands there goes with the game.
 
 /// The start of the error of [`no_game_plan`] for a missing BIOS (the launcher's sheet).
 pub const NO_BIOS: &str = "no BIOS";
 
 /// The settings of a game-less start (P-150): a launch with no content (`path=` empty) in a mode
 /// where only the host has the game, this console a member. The saves and states of the run go to
-/// [`NO_GAME_DIR`], and RetroArch neither loads nor writes an automatic state. None for every
+/// `single-pak`, and RetroArch neither loads nor writes an automatic state. None for every
 /// other launch; an error when the start cannot work: the host without the game, or a BIOS file
 /// of the mode missing in `bios_dir` (the core would refuse: its free BIOS has no multiboot).
 pub fn no_game_plan(m: &MatchInput, mode: &LinkMode, path: &str, bios_dir: &Path, runtime: &Path) -> Result<Option<Vec<(String, String)>>, String> {
@@ -328,7 +328,7 @@ pub fn no_game_plan(m: &MatchInput, mode: &LinkMode, path: &str, bios_dir: &Path
     if !missing.is_empty() {
         return Err(format!("{NO_BIOS}: {} missing in {}", missing.join(", "), bios_dir.display()));
     }
-    let dir = runtime.join(NO_GAME_DIR).to_string_lossy().into_owned();
+    let dir = lume_core::rundir::single_pak(runtime).to_string_lossy().into_owned();
     Ok(Some(vec![
         ("savefile_directory".into(), dir.clone()),
         ("savestate_directory".into(), dir),
@@ -337,9 +337,9 @@ pub fn no_game_plan(m: &MatchInput, mode: &LinkMode, path: &str, bios_dir: &Path
     ]))
 }
 
-/// The folder of [`NO_GAME_DIR`] made empty for a run (a crash may have left an old one).
+/// The folder `single-pak` made empty for a run (a crash may have left an old one).
 pub fn fresh_no_game_dir(runtime: &Path) -> std::io::Result<PathBuf> {
-    let d = runtime.join(NO_GAME_DIR);
+    let d = lume_core::rundir::single_pak(runtime);
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d)?;
     Ok(d)
@@ -422,7 +422,7 @@ mod tests {
         assert!(e.contains("gba_bios.bin"), "{e}");
         std::fs::write(bios.join("gba_bios.bin"), [0u8; 16]).unwrap();
         let set = no_game_plan(&m, mode, "", &bios, &d.join("run")).unwrap().unwrap();
-        let ram = d.join("run").join(NO_GAME_DIR).display().to_string();
+        let ram = d.join("run").join("single-pak").display().to_string();
         assert_eq!(set, [("savefile_directory".to_string(), ram.clone()), ("savestate_directory".into(), ram), ("savestate_auto_save".into(), "false".into()), ("savestate_auto_load".into(), "false".into())]);
         // the netplay of the match: the client of the host, as any member
         let p = prepare(&m, &cat, Path::new(""), &dirs(&d)).unwrap();

@@ -272,7 +272,7 @@ struct ExternalStates {
 
 impl ExternalStates {
     fn new(runtime: &Path) -> ExternalStates {
-        ExternalStates { info: runtime.join("state-info"), slot: runtime.join("state-slot") }
+        ExternalStates { info: lume_core::rundir::state_info(runtime), slot: lume_core::rundir::state_slot(runtime) }
     }
 
     /// A runner whose save_state and load_state are both keys or pad buttons of the emulator
@@ -394,10 +394,10 @@ impl Run {
         // at suspend). The interface and the helpers get a cache in RAM (set before any thread
         // or child exists); each game gets the RAM copy of the card cache (shadercache.rs).
         let shader_cache = std::env::var_os("MESA_SHADER_CACHE_DIR").map(PathBuf::from).filter(|p| p.is_absolute()).map(|card| {
-            let ui_cache = runtime.join("mesa-ui");
+            let ui_cache = lume_core::rundir::mesa_ui(&runtime);
             let _ = std::fs::create_dir_all(&ui_cache);
             std::env::set_var("MESA_SHADER_CACHE_DIR", &ui_cache);
-            shadercache::ShaderCache::new(card, runtime.join("mesa"))
+            shadercache::ShaderCache::new(card, lume_core::rundir::mesa_games(&runtime))
         });
         Ok(Run {
             ui: env_path("LUME_UI", "/usr/bin/lume-ui"),
@@ -405,7 +405,7 @@ impl Run {
             cgroup_base: env_path("LUME_CGROUP", "/sys/fs/cgroup/lume"),
             input_sock: lume_core::paths::input_sock(),
             ra_port: std::env::var("LUME_RA_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(55355),
-            events: events::Events::new(&lume_core::paths::run()),
+            events: events::Events::new(&lume_core::events::logs_dir()),
             sig: proc::signal_fd()?,
             games: 0,
             helpers: Vec::new(),
@@ -422,7 +422,7 @@ impl Run {
 
     fn status(&self, s: &str) {
         // read by lume-logd for the frontend state (ui, game:<runner>)
-        let _ = std::fs::write(self.runtime.join("status"), format!("{s}\n"));
+        lume_core::rundir::write_status(&self.runtime, s);
     }
 
     fn signalled(&self) -> bool {
@@ -469,7 +469,7 @@ impl Run {
         power_game(l);
         // the core's "waits for a link" file of a game before this one (a crashed core) does not
         // count for this one (5.7)
-        let _ = std::fs::remove_file(self.runtime.join(linkrun::WANT_FLAG));
+        lume_core::signals::clear_want(&self.runtime);
         // nor the core's cable of a match before it (8.3)
         linkrun::remove_cable(&self.runtime);
         // launcher-adjustments 9.1: RetroArch's user_language follows the launcher language
@@ -585,7 +585,6 @@ impl Run {
         // a game that links by itself (5.5): lume-link told now; the flag usb-gadget probes the
         // cable by follows the game's link menu (5.7, link_rules_tick); any other game is busy
         // for the invitations (D15)
-        let flag = self.runtime.join(linkrun::AUTO_FLAG);
         if ov.auto.is_some() {
             self.auto_tick(&mut ov, l, child.pid);
         } else if !l.menu && self.link.is_none() {
@@ -601,7 +600,7 @@ impl Run {
             self.server(&mut ov, child.pid);
         }
         // the bar stays on from one game to the next (D6), in any runner: the system draws it
-        if !l.menu && hud::load_shown(&self.hud_file()) {
+        if !l.menu && lume_core::rundir::hud_shown(&self.runtime) {
             self.hud_show(&mut ov, child.pid, true);
         }
         let mut end = End::Normal;
@@ -757,7 +756,7 @@ impl Run {
                 next_tick = Instant::now() + TICK;
             }
         };
-        let _ = std::fs::remove_file(&flag);
+        lume_core::signals::clear_auto(&self.runtime);
         // the core's cable of an automatic match (8.3) goes with the game
         linkrun::remove_cable(&self.runtime);
         // a call or a search of the menu (5.3, 5.4) still going on ends with the game
@@ -881,7 +880,7 @@ impl Run {
                 // any runner: the system draws the bar (lume-menu --hud)
                 self.hide_hint(ov);
                 let on = ov.hud.is_none();
-                hud::save_shown(&self.hud_file(), on);
+                lume_core::rundir::set_hud_shown(&self.runtime, on);
                 self.hud_show(ov, pid, on);
             }
             Message::Action(a) => {
@@ -1164,9 +1163,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        let file = run.runtime.join("launch");
-        let parsed = std::fs::read_to_string(&file).map_err(|e| e.to_string()).and_then(|t| launch::parse(&t));
-        let _ = std::fs::remove_file(&file);
+        let parsed = lume_core::rundir::take_launch(&run.runtime).map_err(|e| e.to_string()).and_then(|t| launch::parse(&t));
         match parsed {
             Ok(mut l) => {
                 l.menu |= code == EXIT_MENU;
@@ -1198,7 +1195,7 @@ fn main() -> ExitCode {
                     let go_on = run.run_game(&l);
                     // the saves of a game-less start go with it (P-150)
                     if l.path.is_empty() && run.link.is_some() {
-                        let _ = std::fs::remove_dir_all(run.runtime.join(linkrun::NO_GAME_DIR));
+                        let _ = std::fs::remove_dir_all(lume_core::rundir::single_pak(&run.runtime));
                     }
                     // the core options file of the session goes with the game
                     run.link = None;

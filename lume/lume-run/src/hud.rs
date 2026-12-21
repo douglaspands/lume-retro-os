@@ -427,14 +427,8 @@ pub fn panfrost_profiling(root: &Path, on: bool) {
     }
 }
 
-/// The bar's state across games (`$XDG_RUNTIME_DIR/lume/hud`, D6): shown when the file says 1.
-pub fn load_shown(file: &Path) -> bool {
-    read(file).as_deref() == Some("1")
-}
-
-pub fn save_shown(file: &Path, shown: bool) {
-    let _ = fs::write(file, if shown { "1\n" } else { "0\n" });
-}
+// The bar's state across games (`$XDG_RUNTIME_DIR/lume/hud`, D6) is lume_core::rundir's
+// `hud_shown` and `set_hud_shown`.
 
 #[cfg(test)]
 mod tests {
@@ -718,12 +712,12 @@ mod tests {
     #[test]
     fn shown_state_and_profiling() {
         let d = tree("state");
-        let f = d.join("hud");
-        assert!(!load_shown(&f), "no file: hidden (the boot)");
-        save_shown(&f, true);
-        assert!(load_shown(&f));
-        save_shown(&f, false);
-        assert!(!load_shown(&f));
+        use lume_core::rundir::{hud_shown, set_hud_shown};
+        assert!(!hud_shown(&d), "no file: hidden (the boot)");
+        set_hud_shown(&d, true);
+        assert!(hud_shown(&d));
+        set_hud_shown(&d, false);
+        assert!(!hud_shown(&d));
         let p = d.join("sys/bus/platform/drivers/panfrost/ff400000.gpu");
         fs::create_dir_all(&p).unwrap();
         fs::write(p.join("profiling"), "0").unwrap();

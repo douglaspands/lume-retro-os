@@ -25,9 +25,9 @@ use lume_core::catalog::Catalog;
 use lume_core::link::{LinkState, Offer, Phase, Reason};
 use lume_core::linkmatch::{MatchInput, MATCH_PORT};
 
-/// The flag of a search asked from the menu, in lume-run's runtime folder (in RAM): the game's
-/// pid and an end of line. `usb-gadget` (root) reads it once per round and removes it.
-pub use lume_core::signals::SEARCH_FLAG;
+// The flag of a search asked from the menu, in lume-run's runtime folder (in RAM), is
+// lume_core::signals::SEARCH_FLAG: the game's pid and an end of line. `usb-gadget` (root) reads
+// it once per round and removes it.
 
 /// How long the search sheet waits for another console (console-host waits 20 s for one).
 pub const NO_CONSOLE_AFTER: Duration = Duration::from_secs(25);
@@ -268,12 +268,12 @@ pub fn sheet_of(reason: Option<Reason>) -> Sheet {
 
 /// The search asked from the menu: the flag for usb-gadget (overwritten by a new search).
 pub fn ask_search(runtime: &Path, pid: i32) -> std::io::Result<()> {
-    lume_core::signals::write_pid_flag(&runtime.join(SEARCH_FLAG), pid)
+    lume_core::signals::ask_search(runtime, pid)
 }
 
 /// The flag goes when the search ends here (usb-gadget removes it once read).
 pub fn end_search(runtime: &Path) {
-    let _ = std::fs::remove_file(runtime.join(SEARCH_FLAG));
+    lume_core::signals::end_search(runtime)
 }
 
 /// This console gives the cable VBUS (the R36S: a USB role switch); the GA36 does not (P-54).
@@ -286,6 +286,7 @@ pub fn has_role_switch() -> bool {
 mod tests {
     use super::*;
     use lume_core::link::{Console, Member, Mode, Play, Start};
+    use lume_core::signals::SEARCH_FLAG;
 
     fn game(in_place: bool) -> CallGame {
         CallGame { system: "gba".into(), core: "pk".into(), rom: "/r/a.gba".into(), path: "a.gba".into(), title: "A".into(), in_place, cable: true }

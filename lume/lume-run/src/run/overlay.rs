@@ -10,11 +10,6 @@ use crate::launch::Launch;
 use crate::{actions, draws_level_itself, env_path, game_title, hud, linkrun, log, menu, proc, slots, stamp, sysmenu, Overlay, Run, SERVER_RETRY};
 
 impl Run {
-    /// The bar's state across games (D6); in the runtime folder, which the boot empties.
-    pub(crate) fn hud_file(&self) -> PathBuf {
-        self.runtime.join("hud")
-    }
-
     pub(crate) fn ra(&self, cmd: &str) {
         actions::ra_send(self.ra_port, cmd);
     }

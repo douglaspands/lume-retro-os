@@ -65,7 +65,7 @@ impl Run {
                 return Err(format!("the saves folder of the run was not made: {e}"));
             }
             plan.set.extend(set);
-            log(&format!("link: no copy of the game here: the core opens with no content, its saves in {} (discarded)", self.runtime.join(linkrun::NO_GAME_DIR).display()));
+            log(&format!("link: no copy of the game here: the core opens with no content, its saves in {} (discarded)", lume_core::rundir::single_pak(&self.runtime).display()));
         }
         linkrun::apply(&mut l.argv, &plan);
         // D11 (RetroArch patch 0025): the center's netplay host listens on its link address only
@@ -228,15 +228,14 @@ impl Run {
     /// found goes on), and the performance mode while a match lasts (any mode, both roles).
     pub(crate) fn link_rules_tick(&self, ov: &mut Overlay, pid: libc::pid_t) {
         if ov.auto.is_some() {
-            let flag = self.runtime.join(linkrun::AUTO_FLAG);
             let hosting = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match());
-            match ov.auto_flag.step(linkrun::link_wanted(&self.runtime), hosting, flag.exists(), Instant::now()) {
-                Some(true) => match std::fs::write(&flag, format!("{pid}\n")) {
+            match ov.auto_flag.step(linkrun::link_wanted(&self.runtime), hosting, lume_core::signals::auto_set(&self.runtime), Instant::now()) {
+                Some(true) => match lume_core::signals::set_auto(&self.runtime, pid) {
                     Ok(()) => log("link: the game waits for a link: the cable may be probed"),
                     Err(e) => log(&format!("link: the flag of a game that links by itself was not written: {e}")),
                 },
                 Some(false) => {
-                    let _ = std::fs::remove_file(&flag);
+                    lume_core::signals::clear_auto(&self.runtime);
                     log("link: the game no longer waits for a link: no more probes");
                 }
                 None => {}
