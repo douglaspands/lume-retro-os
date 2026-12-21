@@ -26,6 +26,19 @@
 # session cut; the NCM network, the addresses and udhcpd stay. On unless the file says false
 # (see usb_ssh_load). run obeys a change of the file at once, building the gadget again.
 #
+# Link between consoles (lume-link D2, D3, D4): lume-link runs only while a cable network is
+# up, started and stopped here, never at boot. Device role: when the network of the gadget
+# comes up, lume-link starts as a member at the console's .1 and looks for the centre at the
+# .2; on a PC nothing answers and lume-link gives up by itself (30 s), and it is not started
+# again until the network comes up again. Host role: udev tells the run loop (usb-gadget
+# host-add <if>, through its FIFO) about each network interface of the cdc_ncm driver; only a
+# peer whose USB manufacturer is "Lume Retro OS" counts. The host console is the centre: it
+# takes the .2 of the other console's /30, computed from the USB serial number the other
+# console publishes (the same rule as net_addrs, so no DHCP client is needed), and lume-link
+# starts as the centre there. It stops when the interface goes away (host-remove). Every
+# other interface of that driver is left alone. NetworkManager manages neither (its
+# unmanaged-devices, and NM_UNMANAGED from the udev rule).
+#
 # Every message also goes to the kernel log (KMSG), so the logd trace keeps it; port,
 # network and login changes are usb events of events.log (logs.sh).
 #
@@ -37,7 +50,8 @@
 # /sys/class/extcon), POLL (seconds between two looks at the port while the UDC state
 # changes), POLL_IDLE (seconds between two looks with nothing changing), USB_LIBDIR (lib.sh and
 # logs.sh), LOGS_RAM, NET_CLASS (default /sys/class/net), POWER_CLASS (default /sys/class/power_supply), IP, UDHCPD, DROPBEAR, RC_SERVICE,
-# LUME_SETTINGS (lib.sh), PKILL, REPLUG (seconds the PC sees the cable out when the USB option changes).
+# LUME_SETTINGS (lib.sh), PKILL, REPLUG (seconds the PC sees the cable out when the USB option changes),
+# LUME_LINK (the lume-link program).
 BOARD_FILE=${BOARD_FILE:-/etc/lume/board}
 CONFIGFS=${CONFIGFS:-/sys/kernel/config}
 UDC_CLASS=${UDC_CLASS:-/sys/class/udc}
@@ -66,6 +80,7 @@ DROPBEAR=${DROPBEAR:-dropbear}
 RC_SERVICE=${RC_SERVICE:-rc-service}
 PKILL=${PKILL:-pkill}
 REPLUG=${REPLUG:-0.5}
+LUME_LINK=${LUME_LINK:-/usr/bin/lume-link}
 
 . "${USB_LIBDIR:-/usr/libexec/lume}/lib.sh"
 . "${USB_LIBDIR:-/usr/libexec/lume}/logs.sh"
@@ -79,11 +94,18 @@ REPLUG=${REPLUG:-0.5}
 CONSOLE_ADDR=10.55.0.1
 PC_ADDR=10.55.0.2
 net_addrs() {  # serial
+	addr_pair "$1"
+	CONSOLE_ADDR=$ADDR_ONE
+	PC_ADDR=$ADDR_TWO
+}
+# the .1 and .2 of the /30 of a serial number in ADDR_ONE and ADDR_TWO (also used in the host
+# role, with the serial number the other console publishes on the USB)
+addr_pair() {  # serial
 	local h n
 	h=$(printf '%s' "$1" | md5sum | cut -c1-4)
 	n=$((0x$h & 16383))
-	CONSOLE_ADDR=10.55.$((n >> 6)).$(((n & 63) * 4 + 1))
-	PC_ADDR=10.55.$((n >> 6)).$(((n & 63) * 4 + 2))
+	ADDR_ONE=10.55.$((n >> 6)).$(((n & 63) * 4 + 1))
+	ADDR_TWO=10.55.$((n >> 6)).$(((n & 63) * 4 + 2))
 }
 NETMASK=255.255.255.252
 
@@ -301,6 +323,255 @@ stop_pid() {  # name
 	rm -f "$USB_RUN/$1.pid"
 }
 
+# --- lume-link (lume-link D2) -------------------------------------------------------------
+# The only two places that know how lume-link is called: started in the background with its
+# role and addresses, one per cable interface (pid in link.<if>.pid, output in
+# link.<if>.log), stopped with SIGTERM. Without the program (not installed) nothing happens.
+link_start() {  # role own-address peer-address|"" interface
+	local pid=""
+	[ -x "$LUME_LINK" ] || return 0
+	read -r pid 2>/dev/null <"$USB_RUN/link.$4.pid"
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && return 0
+	if [ -n "$3" ]; then
+		"$LUME_LINK" --role "$1" --addr "$2" --peer "$3" > "$USB_RUN/link.$4.log" 2>&1 &
+	else
+		"$LUME_LINK" --role "$1" --addr "$2" > "$USB_RUN/link.$4.log" 2>&1 &
+	fi
+	echo $! > "$USB_RUN/link.$4.pid"
+	say "lume-link started as $1 on $4 ($2)"
+}
+
+link_stop() {  # interface
+	local pid=""
+	read -r pid 2>/dev/null <"$USB_RUN/link.$1.pid" || return 0
+	rm -f "$USB_RUN/link.$1.pid"
+	[ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null && say "lume-link stopped on $1"
+	return 0
+}
+
+# --- host role: another console on the port (lume-link D3) --------------------------------
+# A cable interface of the host role, kept as host.<if> in USB_RUN with "own peer" addresses.
+# The peer is a Lume console when the USB device of the interface says so: its manufacturer
+# string is the one build_gadget writes. Its serial number gives its /30, as net_addrs does on
+# that console: the peer is the .1, this console the .2.
+host_add() {  # interface
+	local n=$1 dev m="" s="" p=""
+	case $n in '' | *[!A-Za-z0-9_.-]*) return 0 ;; esac
+	[ -e "$USB_RUN/host.$n" ] && return 0
+	[ -e "$NET_CLASS/$n" ] || return 0
+	dev=$NET_CLASS/$n/device/..
+	read -r m 2>/dev/null <"$dev/manufacturer"
+	if [ "$m" != "$MANUFACTURER" ]; then
+		event usb OK "link: $n is not a Lume console (${m:-no manufacturer}), left alone"
+		return 0
+	fi
+	read -r s 2>/dev/null <"$dev/serial"
+	read -r p 2>/dev/null <"$dev/product"
+	s=$(printf '%s' "$s" | tr -cd '[:alnum:]')
+	addr_pair "${s:-0}"
+	mkdir -p "$USB_RUN"
+	echo "$ADDR_TWO $ADDR_ONE" > "$USB_RUN/host.$n"
+	$IP link set "$n" up 2>/dev/null
+	$IP addr replace "$ADDR_TWO/30" dev "$n"
+	event usb OK "link: host role, ${p:-a Lume console} on $n (this console $ADDR_TWO, the other $ADDR_ONE)"
+	link_start center "$ADDR_TWO" "" "$n"
+}
+
+host_remove() {  # interface
+	local n=$1
+	case $n in '' | *[!A-Za-z0-9_.-]*) return 0 ;; esac
+	[ -e "$USB_RUN/host.$n" ] || return 0
+	link_stop "$n"
+	$IP addr flush dev "$n" 2>/dev/null
+	rm -f "$USB_RUN/host.$n"
+	event usb OK "link: host role, the other console left $n"
+}
+
+# a console that was already on the port when the run loop started (its udev event came
+# before the FIFO existed): builtins only, a look at each network interface
+host_scan() {
+	local d m
+	for d in "$NET_CLASS"/*; do
+		m=""
+		read -r m 2>/dev/null <"$d/device/../manufacturer" || continue
+		[ "$m" = "$MANUFACTURER" ] && host_add "${d##*/}"
+	done
+	return 0
+}
+
+# every host-role link, when the run loop ends
+host_remove_all() {
+	local f
+	for f in "$USB_RUN"/host.*; do
+		[ -e "$f" ] && host_remove "${f##*/host.}"
+	done
+	return 0
+}
+
+# --- console-host: host role by request, for a USB-C to USB-C cable (lume-link) -----------
+# A C-C cable between two consoles changes no ID pin and carries no VBUS, so neither side
+# moves by itself. `usb-gadget console-host on` (the menu, or ssh) makes this console the
+# host: only with a role switch (R36S; the GA36 cannot give VBUS, P-54), only while the UDC
+# is "not attached" (never with a PC on the cable: two VBUS sources) and with no OTG adapter.
+# The role switch goes to host, which turns the VBUS regulator (VBUS_REGULATOR, otg_switch on
+# the R36S) on; cdc_ncm is loaded; the other console enumerates and host_add makes this one
+# the centre. Off again (role device, VBUS off, the gadget network back with a PC) on
+# `console-host off`, when no Lume console showed up within CONSOLE_HOST_WAIT seconds, when
+# it leaves, and when the service stops. The run loop does all of it; the command only asks
+# and waits for the answer in USB_RUN/console-host: "waiting", "on <if> <own> <other>",
+# "off <why>" or "refused <why>". While it is on, the ID pin does not drive the role.
+CONSOLE_HOST_WAIT=${CONSOLE_HOST_WAIT:-20}
+REGULATOR_CLASS=${REGULATOR_CLASS:-/sys/class/regulator}
+VBUS_REGULATOR=${VBUS_REGULATOR:-otg_switch}
+MODPROBE=${MODPROBE:-modprobe}
+CH="" CH_END=0 CH_IF="" CH_STATUS="off" CH_VBUS=""
+
+ch_status() {
+	CH_STATUS=$1
+	mkdir -p "$USB_RUN"
+	echo "$1" > "$USB_RUN/console-host"
+}
+
+ch_refuse() {  # why
+	say "console-host: refused: $1"
+	event usb FAIL "console-host: refused: $1"
+	ch_status "refused $1"
+}
+
+# state of the VBUS regulator in CH_VBUS (enabled, disabled), empty when there is none
+ch_vbus() {
+	local d n
+	CH_VBUS=""
+	for d in "$REGULATOR_CLASS"/*; do
+		n=""
+		read -r n 2>/dev/null <"$d/name" || continue
+		[ "$n" = "$VBUS_REGULATOR" ] || continue
+		read -r CH_VBUS 2>/dev/null <"$d/state"
+		return 0
+	done
+	return 0
+}
+
+# up to 2 s for the regulator to be enabled|disabled; 2 without a regulator to look at
+ch_vbus_wait() {  # enabled|disabled
+	local i=0
+	while [ $i -lt 20 ]; do
+		ch_vbus
+		[ -z "$CH_VBUS" ] && return 2
+		[ "$CH_VBUS" = "$1" ] && return 0
+		sleep 0.1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+ch_on() {
+	if [ -n "$CH" ]; then
+		ch_status "$CH_STATUS"
+		return 0
+	fi
+	USB_ROLE_WAIT=0
+	if ! role_find; then
+		ch_refuse "no USB role switch: this console cannot be the host of a USB-C cable"
+		return 0
+	fi
+	udc_read_state
+	if [ "$USB_HAS_ST" != 1 ]; then
+		ch_refuse "the state of the USB device controller cannot be read"
+		return 0
+	fi
+	if [ "$USB_ST" != "not attached" ]; then
+		ch_refuse "the port is in use (UDC $USB_ST): never the host while a PC is on the cable"
+		return 0
+	fi
+	if id_low; then
+		ch_refuse "an OTG adapter is on the port: the port is already host"
+		return 0
+	fi
+	say "console-host: on: the port is free (UDC not attached), switching to the host role"
+	[ "$NET_UP" = 1 ] && net_down "$USB_IF"
+	if ! echo host > "$USB_ROLE_FILE" 2>/dev/null; then
+		ch_refuse "cannot write the role switch $USB_ROLE_FILE"
+		return 0
+	fi
+	ROLE_LAST=host CH=wait
+	say "console-host: port role host"
+	ch_vbus_wait enabled
+	case $? in
+	0) say "console-host: VBUS on ($VBUS_REGULATOR enabled)" ;;
+	2) say "console-host: no regulator $VBUS_REGULATOR, VBUS not checked" ;;
+	*)
+		say "console-host: ERROR: $VBUS_REGULATOR is still ${CH_VBUS:-unknown} in the host role"
+		ch_off "VBUS did not come on"
+		return 0
+		;;
+	esac
+	if $MODPROBE cdc_ncm 2>/dev/null; then
+		say "console-host: cdc_ncm loaded"
+	else
+		say "console-host: modprobe cdc_ncm failed (built in, or udev loads it)"
+	fi
+	uptime_cs
+	to_cs "$CONSOLE_HOST_WAIT"
+	CH_END=$((USB_UP + USB_CS))
+	ch_status waiting
+	event usb OK "console-host: on, waiting $CONSOLE_HOST_WAIT s for another console"
+	ch_tick
+}
+
+ch_off() {  # why
+	if [ -z "$CH" ]; then
+		ch_status "off $1"
+		return 0
+	fi
+	CH="" CH_IF=""
+	host_remove_all
+	USB_ROLE_WAIT=0
+	if role_find && echo device > "$USB_ROLE_FILE" 2>/dev/null; then
+		say "console-host: port role device"
+	else
+		say "console-host: ERROR: cannot set the role switch back to device"
+	fi
+	ROLE_LAST=device
+	ch_vbus_wait disabled
+	case $? in
+	0) say "console-host: VBUS off ($VBUS_REGULATOR disabled)" ;;
+	2) ;;
+	*) say "console-host: ERROR: $VBUS_REGULATOR is still ${CH_VBUS:-unknown} in the device role" ;;
+	esac
+	ch_status "off $1"
+	event usb OK "console-host: off ($1), the port is a device again"
+	USB_ST_PREV="" USB_FAST=3
+}
+
+# Each round while console-host is on: waiting, a Lume console found (host_add made it the
+# centre) or the time is up; on, the other console still there (its interface, or the
+# host-remove of udev)
+ch_tick() {
+	local f a b
+	if [ "$CH" = wait ]; then
+		host_scan
+		for f in "$USB_RUN"/host.*; do
+			[ -e "$f" ] || continue
+			CH=on CH_IF=${f##*/host.}
+			read -r a b 2>/dev/null <"$f"
+			ch_status "on $CH_IF $a $b"
+			event usb OK "console-host: another console on $CH_IF (this console $a, the other $b)"
+			return 0
+		done
+		uptime_cs
+		if [ "$USB_UP" -ge "$CH_END" ]; then
+			ch_off "no Lume console within $CONSOLE_HOST_WAIT s"
+			return 0
+		fi
+		USB_FAST=1
+		return 0
+	fi
+	[ -e "$NET_CLASS/$CH_IF" ] || host_remove "$CH_IF"
+	[ -e "$USB_RUN/host.$CH_IF" ] || ch_off "the other console left"
+	return 0
+}
+
 NET_UP=0
 net_up() {  # interface
 	$IP addr replace "$CONSOLE_ADDR/30" dev "$1"
@@ -314,11 +585,14 @@ net_up() {  # interface
 	NET_UP=1
 	event usb OK "network: up on $1 (console $CONSOLE_ADDR, PC $PC_ADDR)"
 	[ "$USB_SSH" = 1 ] && ssh_start
+	# a member looking for the centre at the .2 (a PC does not answer: lume-link gives up)
+	link_start member "$CONSOLE_ADDR" "$PC_ADDR" "$1"
 	return 0
 }
 
 net_down() {  # interface
 	[ "$NET_UP" = 1 ] || return 0
+	link_stop "$1"
 	stop_pid dropbear
 	stop_pid udhcpd
 	rm -f "$USB_RUN/dropbear.fifo"
@@ -773,7 +1047,7 @@ USB_ST_PREV="" USB_FAST=3
 usb_tick() {
 	usb_ssh_watch
 	udc_read_state
-	role_watch
+	if [ -n "$CH" ]; then ch_tick; else role_watch; fi
 	[ "$USB_ST" = configured ] || gadget_watch
 	if [ "$USB_HAS_ST" = 1 ] && [ "$USB_ST" = "$USB_ST_PREV" ]; then
 		if [ "$USB_ST" != configured ]; then
@@ -794,6 +1068,8 @@ usb_tick() {
 }
 
 usb_quit() {
+	[ -n "$CH" ] && ch_off "the USB service stopped"
+	host_remove_all
 	cmd_stop
 	rm -f "$USB_FIFO" "$USB_RUN/run.pid"
 	exit 0
@@ -807,6 +1083,7 @@ cmd_run() {
 	mkdir -p "$USB_RUN"
 	echo $$ >"$USB_RUN/run.pid"
 	usb_open_fifo || say "ERROR: no wake FIFO in $USB_RUN, waiting with sleep"
+	host_scan
 	to_cs "$POLL"
 	fast_cs=$USB_CS
 	to_cs "$POLL_IDLE"
@@ -823,7 +1100,13 @@ cmd_run() {
 			usb_wait "$POLL_IDLE"
 			[ -n "$USB_MSG" ] || USB_ASKED=$((USB_ASKED + idle_cs))
 		fi
-		[ "$USB_MSG" = stop ] && usb_quit
+		case $USB_MSG in
+		stop) usb_quit ;;
+		"host-add "*) host_add "${USB_MSG#host-add }" ;;
+		"host-remove "*) host_remove "${USB_MSG#host-remove }" ;;
+		"console-host on") ch_on ;;
+		"console-host off") ch_off "turned off by request" ;;
+		esac
 		USB_ROUNDS=$((USB_ROUNDS + 1))
 		[ "$USB_ROUNDS" -ge 32 ] && usb_guard
 	done
@@ -846,9 +1129,53 @@ cmd_stop_request() {
 	cmd_stop
 }
 
+# host-add|host-remove <interface> (the udev rule of lume-link): handed to the run loop
+# through its FIFO, so udev waits for nothing and the loop owns every process it starts.
+# Without a run loop there is nothing to tell (it looks at the interfaces when it starts).
+cmd_host_request() {  # host-add|host-remove interface
+	local pid=""
+	case $2 in '' | *[!A-Za-z0-9_.-]*) echo "usage: $0 $1 <interface>" >&2; return 2 ;; esac
+	[ -r "$USB_RUN/run.pid" ] && read -r pid 2>/dev/null <"$USB_RUN/run.pid"
+	if [ -n "$pid" ] && [ -p "$USB_FIFO" ] && kill -0 "$pid" 2>/dev/null; then
+		{ printf '%s %s\n' "$1" "$2" >&4; } 4<>"$USB_FIFO"
+		return 0
+	fi
+	say "$1 $2: no run loop, nothing to do"
+	return 0
+}
+
+# console-host on|off: asks the run loop and prints its answer (see ch_on). Exit 0 when the
+# answer is the one asked for ("on ..." or "off ..."), 1 otherwise (refused, nobody came, no
+# run loop), 2 on a wrong argument.
+cmd_console_host() {  # on|off
+	local pid="" st="" i=0 lim
+	case $1 in on | off) ;; *) echo "usage: $0 console-host on|off" >&2; return 2 ;; esac
+	[ -r "$USB_RUN/run.pid" ] && read -r pid 2>/dev/null <"$USB_RUN/run.pid"
+	if [ -z "$pid" ] || [ ! -p "$USB_FIFO" ] || ! kill -0 "$pid" 2>/dev/null; then
+		say "console-host: no run loop (is the lume-usb service running?)"
+		return 1
+	fi
+	rm -f "$USB_RUN/console-host"
+	{ printf 'console-host %s\n' "$1" >&4; } 4<>"$USB_FIFO"
+	to_cs "$CONSOLE_HOST_WAIT"
+	lim=$((USB_CS / 10 + 50))
+	while [ $i -lt $lim ]; do
+		st=""
+		read -r st 2>/dev/null <"$USB_RUN/console-host"
+		case $st in "" | waiting) ;; *) break ;; esac
+		sleep 0.1
+		i=$((i + 1))
+	done
+	echo "console-host: ${st:-no answer}"
+	case $st in "$1" | "$1 "*) return 0 ;; esac
+	return 1
+}
+
 case "$1" in
 start) cmd_start ;;
 stop) cmd_stop_request ;;
 run) cmd_run ;;
-*) echo "usage: $0 start|stop|run" >&2; exit 2 ;;
+host-add | host-remove) cmd_host_request "$1" "$2" ;;
+console-host) cmd_console_host "$2" ;;
+*) echo "usage: $0 start|stop|run|host-add <if>|host-remove <if>|console-host on|off" >&2; exit 2 ;;
 esac

@@ -1,0 +1,7 @@
+# Another console on the OTG port, host role (lume-link D2, D3): each network interface of the
+# cdc_ncm driver is handed to the run loop of lume-usb, which starts lume-link as the centre
+# when the other end is a Lume console, and stops it when the interface goes away. LUME_LINK
+# stays in the udev database, so the remove event (no driver any more) still matches.
+# NetworkManager never manages it (also unmanaged-devices in its lume.conf).
+ACTION=="add", SUBSYSTEM=="net", DRIVERS=="cdc_ncm", ENV{LUME_LINK}="1", ENV{NM_UNMANAGED}="1", RUN+="/usr/libexec/lume/usb-gadget host-add %k"
+ACTION=="remove", SUBSYSTEM=="net", ENV{LUME_LINK}=="1", RUN+="/usr/libexec/lume/usb-gadget host-remove %k"
