@@ -1981,8 +1981,14 @@ fn auto_catalog(e: &Env) -> String {
     cat.display().to_string()
 }
 
+/// The pid of a lume-link that runs: a state file of a dead one is not read. The test's own; a
+/// new lume-link (the cable back in) is pid 1.
+fn own() -> u32 {
+    std::process::id()
+}
+
 /// lume-link's state with an automatic play: this console is `me`, the other one the other
-/// model; `start` the players and the server.
+/// model; `start` the players and the server; `pid` a living process ([`own`] or 1).
 fn auto_state(e: &Env, pid: u32, phase: &str, me: u8, invite: u32, start: Option<(&str, &str)>) {
     auto_state_of(e, ("gba", "pk", "wireless"), pid, phase, me, invite, start);
 }
@@ -2074,20 +2080,20 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     // the cable goes in: lume-link starts and is told of the game, with its offer
     let mut fifo = auto_fifo(&e);
     let mut acc = String::new();
-    auto_state(&e, 7, "session", 1, 0, None);
+    auto_state(&e, own(),"session", 1, 0, None);
     let r = wait_requests(&mut fifo, &mut acc, 1);
     match &r[0] {
         Request::Busy { on: true, auto: Some(o) } => assert_eq!((o.system.as_str(), o.core.as_str(), o.modes[0].id.as_str()), ("gba", "pk", "wireless")),
         other => panic!("{other:?}"),
     }
     // the match forms: the center hosts in place
-    auto_state(&e, 7, "starting", 1, 16777217, Some(("1,2", "10.55.0.202:0")));
+    auto_state(&e, own(),"starting", 1, 16777217, Some(("1,2", "10.55.0.202:0")));
     let r = wait_requests(&mut fifo, &mut acc, 3);
     assert_eq!(r[1..], [Request::Ready { invite: 16777217 }, Request::Serving { invite: 16777217, port: 55435 }]);
     ra.wait_for("NETPLAY_HOST_TOGGLE");
     let copies = e.dir.join("storage/saves/.link-copies/gba/a");
     assert_eq!(fs::read_dir(&copies).unwrap().count(), 1, "the save copied before the match (6.2)");
-    auto_state(&e, 7, "match", 1, 16777217, Some(("1,2", "10.55.0.202:55435")));
+    auto_state(&e, own(),"match", 1, 16777217, Some(("1,2", "10.55.0.202:55435")));
     let n = wait_notes(&e, 1);
     assert_eq!(n[0], "note ok 5000 Linked with the GA36|Link cable connected|");
     // 5.7: the match runs in the performance mode, switched in the running game
@@ -2100,12 +2106,12 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     assert!(alive(pid));
     wait_power(&mut pw, &mut power, "match off\n");
     // back in: a new lume-link is told again; RetroArch hosts already: no second toggle
-    auto_state(&e, 8, "session", 1, 0, None);
+    auto_state(&e, 1,"session", 1, 0, None);
     wait_requests(&mut fifo, &mut acc, 4);
-    auto_state(&e, 8, "starting", 1, 16777218, Some(("1,2", "10.55.0.202:0")));
+    auto_state(&e, 1,"starting", 1, 16777218, Some(("1,2", "10.55.0.202:0")));
     let r = wait_requests(&mut fifo, &mut acc, 6);
     assert_eq!(r[4..], [Request::Ready { invite: 16777218 }, Request::Serving { invite: 16777218, port: 55435 }]);
-    auto_state(&e, 8, "match", 1, 16777218, Some(("1,2", "10.55.0.202:55435")));
+    auto_state(&e, 1,"match", 1, 16777218, Some(("1,2", "10.55.0.202:55435")));
     wait_notes(&e, 3);
     assert_eq!(ra.plain().iter().filter(|c| *c == "NETPLAY_HOST_TOGGLE").count(), 1, "a toggle: never twice");
     // the player ends the game: the match ends for the other, the game is no longer busy
@@ -2151,18 +2157,18 @@ fn the_member_saves_a_state_closes_and_reopens_as_a_member_from_it() {
     let cat = auto_catalog(&e);
     let mut fifo = auto_fifo(&e);
     let mut acc = String::new();
-    auto_state(&e, 9, "session", 2, 0, None);
+    auto_state(&e, own(),"session", 2, 0, None);
     let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string()), ("LUME_RESTORE_WAIT_MS", "1500")]);
     let first = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let _ = fs::remove_file(e.dir.join("game"));
     wait_requests(&mut fifo, &mut acc, 1);
     // the center called and this console accepted: the save copied, ready
-    auto_state(&e, 9, "starting", 2, 16777217, None);
+    auto_state(&e, own(),"starting", 2, 16777217, None);
     let r = wait_requests(&mut fifo, &mut acc, 2);
     assert_eq!(r[1], Request::Ready { invite: 16777217 });
     // the match began: the join in the running game is refused; a state is saved, the notice,
     // the game closes
-    auto_state(&e, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
+    auto_state(&e, own(),"match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
     ra.wait_for("SAVE_STATE");
     let plain = ra.plain();
     let join = plain.iter().position(|c| c == "NETPLAY_CONNECT 10.55.0.202 55435").expect("the join asked first");
@@ -2220,12 +2226,12 @@ fn the_member_joins_in_the_running_game_without_a_reopen() {
     let cat = auto_catalog(&e);
     let mut fifo = auto_fifo(&e);
     let mut acc = String::new();
-    auto_state(&e, 9, "starting", 2, 16777217, None);
+    auto_state(&e, own(),"starting", 2, 16777217, None);
     let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     wait_requests(&mut fifo, &mut acc, 2);
     // the match began: RetroArch joins the center in the running game
-    auto_state(&e, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
+    auto_state(&e, own(),"match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
     ra.wait_for("NETPLAY_CONNECT");
     let n = wait_notes(&e, 1);
     assert_eq!(n[0], "note ok 5000 Linked with the R36S|Link cable connected|");
@@ -2258,12 +2264,12 @@ fn a_state_that_is_not_saved_leaves_the_member_alone_with_its_slot() {
     let cat = auto_catalog(&e);
     let mut fifo = auto_fifo(&e);
     let mut acc = String::new();
-    auto_state(&e, 9, "starting", 2, 16777217, None);
+    auto_state(&e, own(),"starting", 2, 16777217, None);
     let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string()), ("LUME_SAVE_WAIT_MS", "600")]);
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     wait_requests(&mut fifo, &mut acc, 2);
     // RetroArch never answers the join (no patch 0024): the reopen after 3 s
-    auto_state(&e, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
+    auto_state(&e, own(),"match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
     ra.wait_for("NETPLAY_CONNECT");
     let asked = Instant::now();
     ra.wait_for("SAVE_STATE");
@@ -2338,20 +2344,20 @@ fn the_gb_center_serves_the_cores_cable_in_the_running_game() {
     // the cable goes in: lume-link is told of the game, with its offer
     let mut fifo = auto_fifo(&e);
     let mut acc = String::new();
-    auto_state_of(&e, GB, 7, "session", 1, 0, None);
+    auto_state_of(&e, GB, own(),"session", 1, 0, None);
     let r = wait_requests(&mut fifo, &mut acc, 1);
     match &r[0] {
         Request::Busy { on: true, auto: Some(o) } => assert_eq!((o.system.as_str(), o.core.as_str(), o.modes[0].id.as_str()), GB),
         other => panic!("{other:?}"),
     }
     // the match forms: the core's server on the link address, set in the running game
-    auto_state_of(&e, GB, 7, "starting", 1, 16777217, Some(("1,2", "10.55.0.202:0")));
+    auto_state_of(&e, GB, own(),"starting", 1, 16777217, Some(("1,2", "10.55.0.202:0")));
     let r = wait_requests(&mut fifo, &mut acc, 3);
     assert_eq!(r[1..], [Request::Ready { invite: 16777217 }, Request::Serving { invite: 16777217, port: 56401 }]);
     let cable = e.dir.join("xdg/lume/link-cable");
     assert_eq!(fs::read_to_string(&cable).unwrap(), "server 10.55.0.202 56401\n");
     assert_eq!(fs::read_dir(e.dir.join("storage/saves/.link-copies/gb/a")).unwrap().count(), 1, "the save copied before the match (6.2)");
-    auto_state_of(&e, GB, 7, "match", 1, 16777217, Some(("1,2", "10.55.0.202:56401")));
+    auto_state_of(&e, GB, own(),"match", 1, 16777217, Some(("1,2", "10.55.0.202:56401")));
     let n = wait_notes(&e, 1);
     assert_eq!(n[0], "note ok 5000 Linked with the GA36|Link cable connected|");
     wait_power(&mut pw, &mut power, "match on\n");
@@ -2365,11 +2371,11 @@ fn the_gb_center_serves_the_cores_cable_in_the_running_game() {
     assert!(alive(pid));
     wait_power(&mut pw, &mut power, "match off\n");
     // back in, a second match; the player ends the game: the match ends, the cable goes
-    auto_state_of(&e, GB, 8, "session", 1, 0, None);
+    auto_state_of(&e, GB, 1,"session", 1, 0, None);
     wait_requests(&mut fifo, &mut acc, 4);
-    auto_state_of(&e, GB, 8, "starting", 1, 16777218, Some(("1,2", "10.55.0.202:0")));
+    auto_state_of(&e, GB, 1,"starting", 1, 16777218, Some(("1,2", "10.55.0.202:0")));
     wait_requests(&mut fifo, &mut acc, 6);
-    auto_state_of(&e, GB, 8, "match", 1, 16777218, Some(("1,2", "10.55.0.202:56401")));
+    auto_state_of(&e, GB, 1,"match", 1, 16777218, Some(("1,2", "10.55.0.202:56401")));
     wait_notes(&e, 3);
     assert!(cable.exists());
     fs::write(e.dir.join("exit"), "").unwrap();
@@ -2398,14 +2404,14 @@ fn the_gb_member_joins_the_cores_cable_without_a_reopen() {
     fs::write(&cable, "client 10.55.0.9 56401\n").unwrap();
     let mut fifo = auto_fifo(&e);
     let mut acc = String::new();
-    auto_state_of(&e, GB, 9, "starting", 2, 16777217, None);
+    auto_state_of(&e, GB, own(),"starting", 2, 16777217, None);
     let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let r = wait_requests(&mut fifo, &mut acc, 2);
     assert_eq!(r[1], Request::Ready { invite: 16777217 }, "the member only says ready");
     assert!(!cable.exists(), "no cable before the match begins");
     // the match began: the core's client of the center's server, in the running game
-    auto_state_of(&e, GB, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:56401")));
+    auto_state_of(&e, GB, own(),"match", 2, 16777217, Some(("1,2", "10.55.0.202:56401")));
     let n = wait_notes(&e, 1);
     assert_eq!(n[0], "note ok 5000 Linked with the R36S|Link cable connected|");
     assert_eq!(fs::read_to_string(&cable).unwrap(), "client 10.55.0.202 56401\n");
@@ -2416,7 +2422,7 @@ fn the_gb_member_joins_the_cores_cable_without_a_reopen() {
     assert_eq!(fs::read(&st).unwrap(), b"mine");
     assert_eq!(e.ui_runs(), 1);
     // the center ends the game: the notice, the cable goes, the game goes on
-    auto_state_of(&e, GB, 9, "session", 2, 0, None);
+    auto_state_of(&e, GB, own(),"session", 2, 0, None);
     let dir = e.dir.join("run/link");
     let text = fs::read_to_string(dir.join("state")).unwrap().replacen("\"phase\":\"session\"", "\"phase\":\"session\",\"reason\":\"quit\"", 1);
     fs::write(dir.join("state"), text).unwrap();
@@ -2468,7 +2474,7 @@ fn call_state(e: &Env, phase: &str, me: u8, play: CallPlay, reason: Option<&str>
     });
     let reason = reason.map_or(String::new(), |r| format!(",\"reason\":\"{r}\""));
     let text = format!(
-        "{{\"v\":1,\"phase\":\"{phase}\",\"pid\":7,\"me\":{me},\"session\":\"s1\",\"members\":[\
+        "{{\"v\":1,\"phase\":\"{phase}\",\"pid\":1,\"me\":{me},\"session\":\"s1\",\"members\":[\
          {{\"n\":1,\"name\":\"Lume R36S\",\"model\":\"r36s\",\"build\":\"1\"}},{{\"n\":2,\"name\":\"Lume GA36\",\"model\":\"ga36\",\"build\":\"1\"}}]{play}{reason}}}\n"
     );
     assert!(lume_core::link::LinkState::parse(&text).is_some(), "{text}");

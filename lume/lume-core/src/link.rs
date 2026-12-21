@@ -534,9 +534,11 @@ impl LinkState {
         serde_json::from_value::<LinkState>(value).ok().filter(LinkState::valid)
     }
 
-    /// None when no `lume-link` runs, or the file is not readable by this version.
+    /// None when no `lume-link` runs, or the file is not readable by this version. A file left
+    /// by a `lume-link` that died (a crash, a kill: it had no time to remove it) is not read:
+    /// its match is over, and whoever follows it must say so.
     pub fn read(path: &Path) -> Option<LinkState> {
-        std::fs::read_to_string(path).ok().and_then(|t| LinkState::parse(&t))
+        std::fs::read_to_string(path).ok().and_then(|t| LinkState::parse(&t)).filter(|s| running(s.pid))
     }
 
     /// Replaces the file, so a reader never sees half of it. A state that breaks the format is
@@ -547,6 +549,19 @@ impl LinkState {
         }
         crate::atomic::write(path, self.format().as_bytes())
     }
+}
+
+/// The process `pid` runs. One of another user counts (`lume-link` runs as root, its readers as
+/// the games user: EPERM); a zombie (dead, not yet reaped by who started it) does not.
+fn running(pid: u32) -> bool {
+    let Ok(p) = libc::pid_t::try_from(pid) else { return false };
+    if p <= 0 {
+        return false;
+    }
+    let exists = unsafe { libc::kill(p, 0) } == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+    // /proc may hide the processes of other users (hidepid): then kill alone tells
+    let zombie = std::fs::read_to_string(format!("/proc/{p}/stat")).is_ok_and(|s| s.rsplit(')').next().is_some_and(|r| r.trim_start().starts_with('Z')));
+    exists && !zombie
 }
 
 /// `$LUME_RUN/link/state` (default `/run/lume/link/state`).
@@ -1084,13 +1099,26 @@ mod tests {
         let d = crate::testdir::TestDir::new("lume-link");
         let p = d.join("link/state");
         assert!(LinkState::read(&p).is_none(), "no lume-link runs");
-        let s = in_session(Phase::Session);
+        let s = LinkState { pid: std::process::id(), ..in_session(Phase::Session) };
         s.write(&p).unwrap();
         assert_eq!(LinkState::read(&p), Some(s.clone()));
         // a refused state leaves the last one
         assert!(LinkState { members: Vec::new(), ..s.clone() }.write(&p).is_err());
-        assert_eq!(LinkState::read(&p), Some(s));
+        assert_eq!(LinkState::read(&p), Some(s.clone()));
         assert_eq!(std::fs::read_dir(d.join("link")).unwrap().count(), 1, "no temporary left");
+        // the file of a lume-link that died is not read: ended but not reaped (a zombie), gone
+        let mut dead = std::process::Command::new("/bin/true").spawn().unwrap();
+        LinkState { pid: dead.id(), ..s.clone() }.write(&p).unwrap();
+        let t = std::time::Instant::now();
+        while LinkState::read(&p).is_some() {
+            assert!(t.elapsed() < std::time::Duration::from_secs(10), "a zombie lume-link is read");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        dead.wait().unwrap();
+        assert!(LinkState::read(&p).is_none(), "a dead lume-link is read");
+        // another user's lume-link (root's: EPERM) runs; pid 1 always does
+        LinkState { pid: 1, ..s }.write(&p).unwrap();
+        assert!(LinkState::read(&p).is_some());
         let _ = std::fs::remove_dir_all(&d);
     }
 }
