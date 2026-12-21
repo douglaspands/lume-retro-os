@@ -87,6 +87,7 @@ O menu do Lume abre por cima, sem pausar: um lado parado derruba o outro. Carreg
 ### D9. Energia
 
 - **R36S host:** fornece 5 V como hoje. Com um GA36 na outra ponta, medir se ele puxa carga; se puxar, limitar a corrente de entrada no GA36 durante a ligação.
+- **R36S device de outro R36S (5.6):** o R36S que sondou primeiro alimenta o cabo; se o VBUS da porta OTG chegar ao carregador do outro, este carrega pela bateria do centro. O driver RK817 do kernel não deixa limitar a corrente de entrada pelo sysfs (só `charge_full` e `constant_charge_voltage_max` são graváveis; o limite de entrada fica fixo em 1,5 A no *plug-out*), então limitar pede um patch do driver: ponto aberto, decidido depois da prova com dois R36S (que mede se há carga).
 - **GA36 host com hub alimentado:** caminho conhecido, o plano base do par GA36 com GA36.
 - **GA36 host sem 5 V (estudo):** os dois consoles têm bateria, e os dados do USB 2.0 não dependem dos 5 V. O PHY do A33 já recebe o estado do VBUS por bits forçados pelo driver (`ISCR_FORCE_VBUS_*` em `phy-sun4i-usb.c`), então um patch pode declarar o VBUS válido quando não houver 5 V. **Hipótese não testada.** Se falhar, fica o hub.
 - **GA36 host sem energia:** o `lume-link` reconhece o estado e a tela orienta inverter o cabo ou ligar a fonte.
