@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 09:25:41 -0300
+Subject: [PATCH] serial: a link child is alive by time, not by transfer count
+
+The parent waited only for a child that answered within the last 16
+transfers. A game that makes a burst of transfers every frame (6 per
+frame, 360 per second) passes 16 transfers in under 3 frames, so a child
+that fell that far behind (a pause, a slow frame) was never waited for
+again: it kept its lag, its words read 0xFFFF and the game saw no
+partner. A child is now alive while it answered within the last second,
+and a child behind is waited for until it catches up (lume-link, Lume
+Retro OS).
+---
+ serial.c | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/serial.c b/serial.c
+index 7580508..7eb8f08 100644
+--- a/serial.c
++++ b/serial.c
+@@ -84,7 +84,7 @@ static u32 get_serial_mode(u16 siocnt, u16 rcnt) {
+ #define LINK_WAIT_US         50000   // The longest wait for the other side
+ #define LINK_TELL_CYCLES      4096   // The parent tells its clock this often
+ #define LINK_POLL_CYCLES      4096   // The network is polled this often
+-#define LINK_LIVE_SEQS          16   // A child that answered this recently
++#define LINK_LIVE_US       1000000   // A child that answered this recently (1 s)
+ #define LINK_STATS_FRAMES       60   // Statistics in the log this often (~1 s)
+ #define LINK_RING              256   // Parent: replies kept, by sequence
+ #define LINK_QUEUE              64   // Child: transfers waiting for their clock
+@@ -117,7 +117,7 @@ static struct {
+   u16 seq;                   // Sequence of the last transfer
+   u32 tell_cycles;           // Cycles since the clock was told
+   u16 last[4];               // Newest word of each child
+-  u16 live_seq[4];           // Last transfer each child answered
++  u64 live_us[4];            // When each child answered last
+   bool live[4];
+   struct { u16 seq; u8 got; u16 w[4]; u64 sent_us; } ring[LINK_RING];
+   u64 rtt_sum_us;            // Round trips of the replies (XFER sent -> REPLY in)
+@@ -232,7 +232,10 @@ static u32 link_missing_mask(void) {
+   for (i = 1; i <= 3; i++) {
+     if (!(link_peer_mask & (1 << i)) || !lnk.live[i])
+       continue;
+-    if ((u16)(lnk.seq - lnk.live_seq[i]) > LINK_LIVE_SEQS)
++    // Alive is a matter of time, not of transfers: a child behind by more
++    // transfers than a fixed count (a game with a burst every frame) is
++    // still waited for, and so catches up.
++    if (link_now_us() - lnk.live_us[i] > LINK_LIVE_US)
+       continue;
+     if (here && (lnk.ring[lnk.seq % LINK_RING].got & (1 << i)))
+       continue;
+@@ -436,7 +439,7 @@ void link_net_receive(const void* buf, size_t len, uint16_t client_id) {
+       u16 w = netorder32(pkt[2]) & 0xFFFF;
+       lnk.last[client_id] = w;
+       lnk.live[client_id] = true;
+-      lnk.live_seq[client_id] = seq;
++      lnk.live_us[client_id] = link_now_us();
+       if (lnk.ring[seq % LINK_RING].seq != seq) {
+         lnk.ring[seq % LINK_RING].seq = seq;
+         lnk.ring[seq % LINK_RING].got = 0;
+-- 
+2.56.1
+

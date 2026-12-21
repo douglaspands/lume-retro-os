@@ -1,0 +1,148 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 09:21:49 -0300
+Subject: [PATCH] serial: tell the system when the game wants the link cable
+
+While the game keeps the serial port in multiplayer mode, the file
+$XDG_RUNTIME_DIR/lume/link-want (/run/user/<uid>/lume/link-want without
+it) holds the pid of the process running the core; the system starts or
+offers the link only while it exists. The file is written when the game
+enters the mode, removed when the game stays out of it for about 3 s
+(180 frames) and when the game is unloaded or the core deinitialized.
+Checked once per frame, one file operation per change; the log tells both
+in the [gpSP] link: lines (lume-link, Lume Retro OS).
+---
+ libretro/libretro.c |  3 ++
+ serial.c            | 67 +++++++++++++++++++++++++++++++++++++++++++++
+ serial.h            |  2 ++
+ 3 files changed, 72 insertions(+)
+
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index 919d6c4..530f94f 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -682,6 +682,7 @@ void retro_init(void)
+ 
+ void retro_deinit(void)
+ {
++   link_want_clear();
+    perf_cb.perf_log();
+    memory_term();
+ 
+@@ -1188,6 +1189,7 @@ bool retro_load_game_special(unsigned game_type,
+ 
+ void retro_unload_game(void)
+ {
++   link_want_clear();
+    if (libretro_ff_enabled)
+       set_fastforward_override(false);
+ 
+@@ -1337,6 +1339,7 @@ void retro_run(void)
+      link_frame_update();
+      break;
+    };
++   link_want_frame();
+ 
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+       check_variables(false);
+diff --git a/serial.c b/serial.c
+index 953cdb1..7580508 100644
+--- a/serial.c
++++ b/serial.c
+@@ -18,6 +18,8 @@
+  */
+ 
+ #include "common.h"
++#include <stdio.h>
++#include <sys/stat.h>
+ 
+ int serial_mode = SERIAL_MODE_AUTO;
+ 
+@@ -548,6 +550,71 @@ void link_frame_update(void) {
+   lnk.waited_us = 0;
+ }
+ 
++// The cable wish, for the system (Lume Retro OS): while the game keeps the
++// serial port in a cable mode, the file $XDG_RUNTIME_DIR/lume/link-want
++// (/run/user/<uid>/lume without it) holds this process's pid; the system
++// offers or starts the link only while it exists. Written when the game
++// enters the mode, removed when it stays out of it for LINK_WANT_OFF_FRAMES
++// and when the game is unloaded. Checked once per frame, one file operation
++// per change.
++#define LINK_WANT_OFF_FRAMES   180   // ~3 s
++
++static struct {
++  bool on;                   // The file is there
++  u32 off_frames;            // Frames out of the cable modes while on
++} lwant;
++
++static void link_want_path(char *dir, size_t dlen, char *path, size_t plen) {
++  const char *xdg = getenv("XDG_RUNTIME_DIR");
++  if (xdg && *xdg)
++    snprintf(dir, dlen, "%s/lume", xdg);
++  else
++    snprintf(dir, dlen, "/run/user/%u/lume", (unsigned)getuid());
++  snprintf(path, plen, "%s/link-want", dir);
++}
++
++static void link_want_set(bool on) {
++  char dir[256], path[288], msg[352];
++  link_want_path(dir, sizeof(dir), path, sizeof(path));
++  if (on) {
++    FILE *f;
++    mkdir(dir, 0700);        // Usually there already
++    f = fopen(path, "w");
++    if (f) {
++      fprintf(f, "%d\n", (int)getpid());
++      fclose(f);
++      snprintf(msg, sizeof(msg), "link: the game wants the cable (siocnt %04x), wrote %s",
++               read_ioreg(REG_SIOCNT), path);
++    }
++    else
++      snprintf(msg, sizeof(msg), "link: the game wants the cable, cannot write %s", path);
++  }
++  else {
++    unlink(path);
++    snprintf(msg, sizeof(msg), "link: the game no longer wants the cable, removed %s", path);
++  }
++  link_log_msg(msg);
++  lwant.on = on;
++  lwant.off_frames = 0;
++}
++
++void link_want_frame(void) {
++  bool want = (serial_mode == SERIAL_MODE_AUTO || serial_mode == SERIAL_MODE_LINK) &&
++              link_multi();
++  if (want) {
++    lwant.off_frames = 0;
++    if (!lwant.on)
++      link_want_set(true);
++  }
++  else if (lwant.on && ++lwant.off_frames >= LINK_WANT_OFF_FRAMES)
++    link_want_set(false);
++}
++
++void link_want_clear(void) {
++  if (lwant.on)
++    link_want_set(false);
++}
++
+ cpu_alert_type write_rcnt(u16 value) {
+   u16 pval = read_ioreg(REG_RCNT);
+   write_ioreg(REG_RCNT, value);
+diff --git a/serial.h b/serial.h
+index 9ef40df..b2bb0ca 100644
+--- a/serial.h
++++ b/serial.h
+@@ -35,6 +35,8 @@ void link_peers_changed(void);
+ void link_frame_update(void);
+ void link_net_receive(const void* buf, size_t len, uint16_t client_id);
+ void link_send_written(void);
++void link_want_frame(void);    // Once per frame: the link-want file
++void link_want_clear(void);    // Game unloaded: remove it
+ 
+ // Netpacket helpers (libretro.c)
+ void netpacket_send(uint16_t client_id, const void *buf, size_t len);
+-- 
+2.56.1
+
