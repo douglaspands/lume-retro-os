@@ -2966,11 +2966,12 @@ impl<S: SystemAdapter> App<S> {
         }
     }
 
-    /// SSH over Wi-Fi on or off (D18), saved: lume-ssh-wifi (root) sees the file change within
-    /// a few seconds.
+    /// SSH over Wi-Fi on or off (D18), saved: lume-ssh-wifi (root) is woken at once by the
+    /// `wake` request (lume-integration 3.3; its loop sleeps a minute between looks).
     fn toggle_ssh(&mut self) {
         self.settings.ssh_wifi = !self.settings.ssh_wifi;
         self.save_settings();
+        wake_ssh_wifi();
     }
 
     /// SSH over Wi-Fi as the panel shows it (D18): None when off; else the command to type
@@ -2998,13 +2999,15 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// "Generate a new code": a fresh code on the card; the root service applies it as the
-    /// password within a few seconds, and the old one stops working.
+    /// password at once (woken by the `wake` request), and the old one stops working.
     fn new_ssh_code(&mut self) {
         let Some(code) = random_ssh_code() else { return };
         let path = self.ssh_code_path();
         if let Err(e) = lume_core::atomic::write(&path, format!("{code}\n").as_bytes()) {
             lume_core::log::line("lume-ui", &format!("ssh code not saved: {e}"));
+            return;
         }
+        wake_ssh_wifi();
     }
 
     /// Two focus levels (D14). On the list: ▲▼ change the item (wrapping), A or ▶ enter its
@@ -5291,6 +5294,16 @@ impl<S: SystemAdapter> App<S> {
             }
         }
         c.set_clip(None);
+    }
+}
+
+/// Wakes lume-ssh-wifi after the option or the code changed (one request, never waits). No
+/// service (a build without it) is nothing to report; only a full FIFO is logged.
+fn wake_ssh_wifi() {
+    use lume_core::contract::SendError;
+    match lume_core::wifi::wake_ssh() {
+        Ok(()) | Err(SendError::NotRunning) => {}
+        Err(e) => lume_core::log::line("lume-ui", &format!("ssh-wifi not woken: {e}")),
     }
 }
 

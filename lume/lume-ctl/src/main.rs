@@ -118,13 +118,6 @@ fn request(v: &View, args: &[String]) -> i32 {
             println!("{}: request sent; its outcome shows in `lume-ctl status {0}`, `lume-ctl watch {0}` and the events log", v.name);
             0
         }
-        Outcome::Answer(lines) => {
-            println!("{}: ok", v.name);
-            for l in lines {
-                println!("  {l}");
-            }
-            0
-        }
         Outcome::NotRunning => {
             eprintln!("{}: service not running", v.name);
             EXIT_NOT_RUNNING

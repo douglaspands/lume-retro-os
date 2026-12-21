@@ -63,10 +63,9 @@ pub enum Legacy {
 /// What came of a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// delivered; its outcome shows in the state or the events
+    /// delivered; its outcome shows in the state or the events (Bluetooth and Wi-Fi: the
+    /// answer of a request without an id is `reply 0` in the state)
     Sent,
-    /// the request folder services (Bluetooth, Wi-Fi) answer at once: the answer's lines
-    Answer(Vec<String>),
     NotRunning,
     /// the service refused it, or was too busy to take it
     Refused(String),
@@ -127,21 +126,21 @@ pub fn table() -> Vec<View> {
         },
         View {
             name: "bt",
-            about: "lume-btd: Bluetooth (answers at once)",
+            about: "lume-btd: Bluetooth (the answer of a request is in the state as `reply 0`)",
             dir: bluetooth::request_dir,
-            contract: Some(V1),
+            contract: Some(bluetooth::VERSIONS),
             legacy: Legacy::Folder,
-            requests: "status | on | off | paired | scan | cancel | reconnect | forget-all | save | pair-first headset|controller | pair|connect|disconnect|forget <mac>",
-            send: Some(send_bt),
+            requests: "status | on | off | paired | scan | cancel | reconnect | forget-all | save | pair-first kind=headset|controller | pair|connect|disconnect|forget mac=<mac>",
+            send: None,
         },
         View {
             name: "net",
-            about: "lume-netd: Wi-Fi (answers at once)",
+            about: "lume-netd: Wi-Fi (the answer of a request is in the state as `reply 0`)",
             dir: wifi::request_dir,
-            contract: Some(V1),
+            contract: Some(wifi::VERSIONS),
             legacy: Legacy::Folder,
-            requests: "status | on | off | scan | disconnect | saved | import | wps | wps-status | wps-cancel | forget-all | forget <ssid> (connect only from the launcher: a password on the command line shows in the process list)",
-            send: Some(send_net),
+            requests: "status | on | off | scan | disconnect | saved | import | wps | wps-status | wps-cancel | forget-all | forget ssid=<hex> (connect only from the launcher: a password on the command line shows in the process list)",
+            send: None,
         },
         View {
             name: "card",
@@ -402,62 +401,6 @@ fn send_link(args: &[String]) -> Outcome {
     }
 }
 
-const BT_VERBS: [bluetooth::Verb; 14] = {
-    use bluetooth::Verb::*;
-    [Status, On, Off, Paired, Scan, PairFirst, Pair, Cancel, Connect, Disconnect, Forget, ForgetAll, Reconnect, Save]
-};
-
-fn send_bt(args: &[String]) -> Outcome {
-    use bluetooth::{BtError, Kind, Request, Verb};
-    let Some(&verb) = BT_VERBS.iter().find(|v| v.name() == args[0]) else { return Outcome::Usage("not a bt request".into()) };
-    let mut req = Request::new(verb);
-    match (verb, &args[1..]) {
-        (_, []) => {}
-        (Verb::PairFirst, [kind]) => req.kind = Some(Kind::parse(kind)),
-        (_, [mac]) => req.mac = Some(mac.clone()),
-        _ => return Outcome::Usage("too many words".into()),
-    }
-    let client = bluetooth::Client::default();
-    let timeout = if matches!(verb, Verb::Connect | Verb::ForgetAll) { client.timeouts.slow } else { client.timeouts.quick };
-    match client.call(&req, timeout) {
-        Ok(bluetooth::Reply::Ok(lines)) => Outcome::Answer(lines),
-        Ok(bluetooth::Reply::Fail(why)) => Outcome::Refused(why),
-        Err(BtError::NoService) => Outcome::NotRunning,
-        Err(BtError::Invalid(m)) => Outcome::Usage(m),
-        Err(e) => Outcome::Refused(e.to_string()),
-    }
-}
-
-const NET_VERBS: [wifi::Verb; 12] = {
-    use wifi::Verb::*;
-    [Status, On, Off, Scan, Disconnect, Forget, Saved, Import, Wps, WpsStatus, WpsCancel, ForgetAll]
-};
-
-fn send_net(args: &[String]) -> Outcome {
-    use wifi::{Request, Verb, WifiError};
-    let Some(&verb) = NET_VERBS.iter().find(|v| v.name() == args[0]) else { return Outcome::Usage("not a net request".into()) };
-    let mut req = Request::new(verb);
-    match &args[1..] {
-        [] => {}
-        // a network name may have spaces: the rest of the words
-        rest => req.ssid = Some(rest.join(" ").into_bytes()),
-    }
-    let client = wifi::Client::default();
-    let t = client.timeouts;
-    let timeout = match verb {
-        Verb::Scan => t.scan,
-        Verb::Import => t.import,
-        _ => t.quick,
-    };
-    match client.call(&req, timeout) {
-        Ok(wifi::Reply::Ok(lines)) => Outcome::Answer(lines),
-        Ok(wifi::Reply::Fail(why)) => Outcome::Refused(why),
-        Err(WifiError::NoService) => Outcome::NotRunning,
-        Err(WifiError::Invalid(m)) => Outcome::Usage(m),
-        Err(e) => Outcome::Refused(e.to_string()),
-    }
-}
-
 fn send_card(args: &[String]) -> Outcome {
     if words(args).as_slice() != ["trim"] {
         return Outcome::Usage("not a card request".into());
@@ -502,7 +445,9 @@ mod tests {
         for v in &t {
             assert!(contract::is_key(v.name), "{}", v.name);
             assert!((v.dir)().ends_with(v.name), "{}: the folder is /run/lume/<name>", v.name);
+            // a request needs a way to go: the service's own, or its contract `cmd`
             assert_eq!(v.requests.is_empty(), v.send.is_none() && v.contract.is_none(), "{}", v.name);
+            assert!(v.send.is_some() || v.contract.is_some() || v.requests.is_empty(), "{}", v.name);
         }
     }
 

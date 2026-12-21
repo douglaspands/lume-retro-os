@@ -4,14 +4,21 @@
 //! The launcher runs as the user `game`. NetworkManager would take its orders, but the root
 //! layer is RAM: a network saved by `nmcli` and the radio state are gone after a reboot. The
 //! root service `lume-netd` keeps them on the card (`ROMS/system/network/`) and serves fixed
-//! verbs through the folder `$LUME_RUN/net` (default `/run/lume/net`, root:game 0770):
+//! verbs through the service folder `$LUME_RUN/net` (default `/run/lume/net`) of the contract
+//! of the service channels (docs/SERVICOS.md section 19, lume-integration 3.3):
 //!
-//! - request `req.<id>` (written as a hidden temporary, mode 0600, renamed into place): lines
-//!   `verb <verb>`, `ssid <hex>` (connect, forget), `psk <password>` (connect, optional);
-//! - answer `reply.<id>`: `ok` or `fail <reason>` on the first line, then data lines.
+//! - request: one line on the FIFO `cmd`, `<verb> <key>=<value>... id=<n> by=<n>`, with the
+//!   fields `ssid=<hex>` (connect, forget) and `psk=<hex of the password>` (connect,
+//!   optional); [`Request::render`], and [`crate::reqstate`] adds `id` and `by`;
+//! - answer: in the `state` file (`version 1`), the lines `reply <id> ok` or
+//!   `reply <id> fail <reason>` and `data <id> <line>` ([`crate::reqstate::Reply::of`]); the
+//!   state also holds the last known `radio`, `device`, `state`, `ssid` and `ip` and the word
+//!   of the WPS job.
 //!
-//! The password only travels inside the 0600 request file: never a process argument, never a
-//! log line. [`Secret`] wipes its bytes on drop and never prints them.
+//! The password only travels inside the request line, on the FIFO the helper reads (a FIFO
+//! root reads: nothing of it is ever on disk), as hex so a space at either end of it stays: never
+//! a process argument, never a log line, never in the state. [`Secret`] wipes its bytes on
+//! drop and never prints them.
 //!
 //! [`Wifi`] mirrors the prototype's `Lume.system.wifi` (status, setOn, saved, scan, connect,
 //! disconnect, forget). Every call blocks until the answer or its timeout (scan a few seconds,
@@ -31,7 +38,11 @@ use std::sync::{mpsc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::reqdir::{self, ReqDir, WaitError};
+use crate::contract::{SendError, Service};
+use crate::reqstate::{CallError, Caller};
+
+/// The versions of the `net/state` this build reads (the writer, `lume-netd`, writes the last).
+pub const VERSIONS: &[u32] = &[1];
 
 /// Longest SSID (IEEE 802.11): 32 bytes.
 pub const SSID_MAX: usize = 32;
@@ -150,8 +161,9 @@ impl Request {
         Request { verb, ssid: None, psk: None }
     }
 
-    /// The request file, checked the way the helper checks it (it refuses anything else).
-    /// A [`Secret`], since it may hold the password.
+    /// The request line (no `id` and no `by`), checked the way the helper checks it (it
+    /// refuses anything else): `<verb>` and its `key=value` fields. A [`Secret`], since it
+    /// may hold the password (as hex).
     pub fn render(&self) -> io::Result<Secret> {
         let bad = |m: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, m.to_string()));
         let needs_ssid = matches!(self.verb, Verb::Connect | Verb::Forget);
@@ -169,39 +181,19 @@ impl Request {
                 return bad("password of 8 to 63 printable characters or 64 hex digits");
             }
         }
-        let mut out = format!("verb {}\n", self.verb.name());
+        let mut out = self.verb.name().to_string();
         if let Some(s) = &self.ssid {
-            out.push_str(&format!("ssid {}\n", hex(s)));
+            out.push_str(&format!(" ssid={}", hex(s)));
         }
         if let Some(p) = &self.psk {
-            out.push_str("psk ");
-            out.push_str(p.expose());
-            out.push('\n');
+            out.push_str(" psk=");
+            out.push_str(&hex(p.expose().as_bytes()));
         }
         Ok(Secret(out))
     }
 }
 
-/// The helper's answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Reply {
-    /// `ok`, with the data lines after it.
-    Ok(Vec<String>),
-    /// `fail <reason>`.
-    Fail(String),
-}
-
-impl Reply {
-    pub fn parse(text: &str) -> Option<Reply> {
-        let mut lines = text.lines();
-        let first = lines.next()?.trim_end();
-        if first == "ok" {
-            return Some(Reply::Ok(lines.filter(|l| !l.is_empty()).map(str::to_string).collect()));
-        }
-        let reason = first.strip_prefix("fail ")?.trim();
-        (!reason.is_empty()).then(|| Reply::Fail(reason.to_string()))
-    }
-}
+pub use crate::reqstate::Reply;
 
 /// State of the Wi-Fi device (NetworkManager's word).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -664,9 +656,40 @@ where
 
 // ---- the client of lume-netd ---------------------------------------------------------------
 
-/// Request folder: `$LUME_RUN/net` (default `/run/lume/net`).
+/// Service folder (`state` and `cmd`): `$LUME_RUN/net` (default `/run/lume/net`).
 pub fn request_dir() -> PathBuf {
     crate::paths::NET.path()
+}
+
+impl From<CallError> for WifiError {
+    fn from(e: CallError) -> WifiError {
+        match e {
+            CallError::NotRunning => WifiError::NoService,
+            CallError::Timeout => WifiError::Timeout,
+            CallError::Busy => WifiError::Refused("busy".into()),
+            CallError::Invalid(what) => WifiError::Invalid(what.into()),
+            CallError::Unavailable(why) => WifiError::Refused(why),
+            CallError::Io(e) => WifiError::Io(e),
+        }
+    }
+}
+
+/// The service folder of `ssh-wifi` (`$LUME_RUN/ssh-wifi`): its `cmd` takes the `wake` request.
+pub fn ssh_dir() -> PathBuf {
+    crate::paths::SSH_WIFI.path()
+}
+
+/// Tells the root service `ssh-wifi` that its option or its code changed (the launcher just
+/// saved them): the one request it takes, `wake`. The service sleeps a minute between looks, so
+/// this is what makes the change take effect at once. Never waits; `NotRunning` when the
+/// service is not there (a build without SSH over Wi-Fi, the VM), which the caller may ignore.
+pub fn wake_ssh() -> std::result::Result<(), SendError> {
+    wake_ssh_in(ssh_dir())
+}
+
+/// [`wake_ssh`] for the service folder `dir` (the tests).
+pub fn wake_ssh_in(dir: PathBuf) -> std::result::Result<(), SendError> {
+    Service::at("ssh-wifi", dir, VERSIONS).send("wake")
 }
 
 /// How long each kind of call waits for its answer. The helper serves one request at a time,
@@ -693,41 +716,34 @@ impl Default for Timeouts {
 }
 
 /// The client of `lume-netd`.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Client {
-    pub dir: PathBuf,
     pub timeouts: Timeouts,
-    pub poll: Duration,
+    caller: Caller,
 }
 
 impl Default for Client {
     fn default() -> Client {
-        Client { dir: request_dir(), timeouts: Timeouts::default(), poll: Duration::from_millis(50) }
+        Client::new(request_dir())
     }
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Client {
+    /// The helper whose service folder is `dir`, the answer looked for every 50 ms.
     pub fn new(dir: PathBuf) -> Client {
-        Client { dir, ..Client::default() }
+        Client::with_poll(dir, Duration::from_millis(50))
+    }
+
+    pub fn with_poll(dir: PathBuf, poll: Duration) -> Client {
+        Client { timeouts: Timeouts::default(), caller: Caller::new("net", dir, VERSIONS, poll) }
     }
 
     /// One request and its answer, within `timeout`.
     pub fn call(&self, req: &Request, timeout: Duration) -> Result<Reply> {
         let body = req.render().map_err(|e| WifiError::Invalid(e.to_string()))?;
-        let rd = ReqDir { dir: &self.dir, poll: self.poll };
-        if !rd.present() {
-            return Err(WifiError::NoService);
-        }
-        let id = reqdir::next_id(&NEXT_ID);
-        rd.write_request(id, body.expose().as_bytes()).map_err(WifiError::Io)?;
-        drop(body);
-        match rd.wait_reply(id, timeout) {
-            Ok(text) => Reply::parse(&text).ok_or_else(|| WifiError::Refused("unreadable answer".into())),
-            Err(WaitError::Timeout) => Err(WifiError::Timeout),
-            Err(WaitError::Io(e)) => Err(WifiError::Io(e)),
-        }
+        Ok(self.caller.call(&NEXT_ID, body.expose(), timeout)?)
     }
 
     fn ok(&self, req: &Request, timeout: Duration) -> Result<Vec<String>> {
@@ -1098,8 +1114,9 @@ impl Wifi for Fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reqstate;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::OpenOptionsExt;
     use std::path::Path;
 
     fn tmpdir(name: &str) -> crate::testdir::TestDir {
@@ -1138,13 +1155,26 @@ mod tests {
         assert!(!format!("{r:?}").contains("cafe1234"));
     }
 
+    /// The request lines of the contract (docs/SERVICOS.md section 8): the same ones
+    /// tests/net/test_netd.sh feeds the helper, the two sides of the format. The password is
+    /// hex ("cafe1234"), so a space at either end of one travels whole.
     #[test]
-    fn requests_render_like_the_helper_reads_them() {
+    fn requests_are_the_lines_the_helper_reads() {
         let r = Request { verb: Verb::Connect, ssid: Some(b"Cafe_5G".to_vec()), psk: Some(Secret::new("cafe1234")) };
-        assert_eq!(r.render().unwrap().expose(), "verb connect\nssid 436166655f3547\npsk cafe1234\n");
-        assert_eq!(Request::new(Verb::Status).render().unwrap().expose(), "verb status\n");
+        assert_eq!(r.render().unwrap().expose(), "connect ssid=436166655f3547 psk=6361666531323334");
+        assert_eq!(Request::new(Verb::Status).render().unwrap().expose(), "status");
         let f = Request { verb: Verb::Forget, ssid: Some(b"x".to_vec()), psk: None };
-        assert_eq!(f.render().unwrap().expose(), "verb forget\nssid 78\n");
+        assert_eq!(f.render().unwrap().expose(), "forget ssid=78");
+        // a password with spaces at both ends, and the longest line, are lines of the contract
+        let long = Request { verb: Verb::Connect, ssid: Some(vec![b'x'; SSID_MAX]), psk: Some(Secret::new(format!(" {} ", "p".repeat(61)))) };
+        let line = long.render().unwrap();
+        assert!(line.expose().contains(" psk=20"), "{}", line.expose().len());
+        assert!(crate::contract::check_request(&format!("{} id=18446744073709551615 by=18446744073709551615", line.expose())).is_ok());
+        assert!(line.expose().len() + 50 < 512, "inside the 512 bytes the helper takes");
+        // the contract's own reader splits it
+        let rendered = r.render().unwrap();
+        let (verb, rest) = crate::contract::parse_request(rendered.expose()).unwrap();
+        assert_eq!((verb, rest), ("connect", "ssid=436166655f3547 psk=6361666531323334"));
     }
 
     #[test]
@@ -1163,14 +1193,34 @@ mod tests {
         }
     }
 
+    /// The state of the contract as `lume-netd` writes it in the example of
+    /// tests/net/test_netd.sh and docs/SERVICOS.md section 8: the last status, the WPS word and
+    /// the answers of three requests.
+    const STATE: &str = "version 1\npid 640\nradio on\ndevice wlan0\nstate connected\nssid 43617361\nip 192.168.0.42\nwps fail timeout\nreply 8 ok\ndata 8 net 80 1 1 43617361\ndata 8 net 55 0 0 4f70656e\nreply 9 fail auth\nreply 10 ok\ndata 10 saved 43617361\n";
+
     #[test]
-    fn replies_parse() {
-        assert_eq!(Reply::parse("ok\n"), Some(Reply::Ok(vec![])));
-        assert_eq!(Reply::parse("ok\nradio on\nstate connected\n"), Some(Reply::Ok(vec!["radio on".into(), "state connected".into()])));
-        assert_eq!(Reply::parse("fail auth\n"), Some(Reply::Fail("auth".into())));
-        for bad in ["", "fail", "fail \n", "OK", "done"] {
-            assert_eq!(Reply::parse(bad), None, "{bad:?}");
-        }
+    fn the_state_of_the_contract_is_read_as_the_helper_writes_it() {
+        let s = crate::contract::State::parse(STATE).unwrap();
+        assert_eq!(s.get("wps"), Some("fail timeout"));
+        let lines = |id| match Reply::of(&s, id) {
+            Some(Reply::Ok(l)) => l,
+            r => panic!("{r:?}"),
+        };
+        // the data lines of an answer are what the parsers of each verb read
+        let st = Status::parse(&[s.get("radio").map(|v| format!("radio {v}")).unwrap(), format!("device {}", s.get("device").unwrap()), format!("state {}", s.get("state").unwrap()), format!("ssid {}", s.get("ssid").unwrap()), format!("ip {}", s.get("ip").unwrap())]);
+        assert_eq!((st.radio_on, st.state, st.ssid.as_deref(), st.ip.as_deref()), (true, State::Connected, Some(&b"Casa"[..]), Some("192.168.0.42")));
+        let nets = merge_scan(&lines(8), &parse_saved(&lines(10)));
+        assert_eq!(nets.iter().map(Network::name).collect::<Vec<_>>(), ["Casa", "Open"]);
+        assert!(nets[0].in_use && nets[0].secure && nets[0].saved && !nets[1].secure);
+        assert_eq!(Reply::of(&s, 9), Some(Reply::Fail("auth".into())));
+        assert_eq!(ConnectResult::from_reason("auth"), Some(ConnectResult::Auth));
+        // the password is never a line of the state
+        assert!(!STATE.contains("psk"));
+        // an old reader: a state of another version is unavailable, not a misread
+        let d = tmpdir("state");
+        std::fs::write(d.join("state"), STATE.replace("version 1", "version 2")).unwrap();
+        let c = Client::with_poll(d.to_path_buf(), Duration::from_millis(5));
+        assert!(matches!(c.caller.state(), Err(crate::contract::Unavailable::Version(2))));
     }
 
     #[test]
@@ -1205,45 +1255,22 @@ mod tests {
         assert_eq!(parse_saved(&l(&["saved 43617361", "saved zz", "other"])), vec![b"Casa".to_vec()]);
     }
 
-    /// A stand-in for lume-netd in a thread: answers every request with `answer(body)`, and
-    /// keeps the request bodies and modes it saw.
-    fn serve(dir: PathBuf, n: usize, answer: fn(&str) -> String) -> thread::JoinHandle<Vec<(String, u32)>> {
-        thread::spawn(move || {
-            let mut seen = Vec::new();
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while seen.len() < n && Instant::now() < deadline {
-                for e in fs::read_dir(&dir).unwrap().flatten() {
-                    let name = e.file_name().to_string_lossy().into_owned();
-                    let Some(id) = name.strip_prefix("req.") else { continue };
-                    let body = fs::read_to_string(e.path()).unwrap();
-                    let mode = e.metadata().unwrap().permissions().mode() & 0o777;
-                    fs::remove_file(e.path()).unwrap();
-                    fs::write(dir.join(format!(".r{id}")), answer(&body)).unwrap();
-                    fs::rename(dir.join(format!(".r{id}")), dir.join(format!("reply.{id}"))).unwrap();
-                    seen.push((body, mode));
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-            seen
-        })
-    }
-
     fn client(dir: &Path) -> Client {
-        Client { dir: dir.to_path_buf(), timeouts: Timeouts::default(), poll: Duration::from_millis(5) }
+        Client::with_poll(dir.to_path_buf(), Duration::from_millis(5))
     }
 
     #[test]
     fn client_talks_to_the_helper() {
         let d = tmpdir("client");
-        let h = serve(d.clone(), 4, |body| {
-            if body.contains("verb status") {
-                "ok\nradio on\ndevice wlan0\nstate connected\nssid 43617361\nip 10.0.0.2\n".into()
-            } else if body.contains("psk wrong-pass") {
-                "fail auth\n".into()
-            } else if body.contains("verb connect") {
-                "ok\n".into()
+        let h = reqstate::fakesvc::serve("net", d.to_path_buf(), 4, |line| {
+            if line.starts_with("status ") {
+                Reply::Ok(vec!["radio on".into(), "device wlan0".into(), "state connected".into(), "ssid 43617361".into(), "ip 10.0.0.2".into()])
+            } else if line.contains(" psk=77726f6e672d70617373 ") {
+                Reply::Fail("auth".into())
+            } else if line.starts_with("connect ") {
+                Reply::Ok(vec![])
             } else {
-                "fail unknown verb\n".into()
+                Reply::Fail("unknown verb".into())
             }
         });
         let c = client(&d);
@@ -1253,12 +1280,13 @@ mod tests {
         assert_eq!(c.connect(b"Casa", Some(Secret::new("wrong-pass"))).unwrap(), ConnectResult::Auth);
         assert!(matches!(c.disconnect(), Err(WifiError::Refused(r)) if r == "unknown verb"));
         let seen = h.join().unwrap();
-        // every request was 0600 and the password only travelled in it
-        assert!(seen.iter().all(|(_, m)| *m == 0o600), "{seen:?}");
-        assert_eq!(seen[1].0, "verb connect\nssid 43617361\npsk right-pass\n");
-        // nothing left behind: requests taken, answers read and removed
-        assert_eq!(fs::read_dir(&d).unwrap().count(), 0);
-        let _ = fs::remove_dir_all(&d);
+        // the password travelled only in the request line, as hex, with the id and the time
+        assert!(seen[1].starts_with("connect ssid=43617361 psk=72696768742d70617373 id="), "{seen:?}");
+        assert!(seen[1].contains(" by="), "{seen:?}");
+        // and is in no state the helper wrote (the fake writes the answers the way the shell does)
+        let state = fs::read_to_string(d.join("state")).unwrap();
+        assert!(!state.contains("right-pass") && !state.contains("psk") && !state.contains("72696768742d70617373"), "{state}");
+        assert!(state.starts_with("version 1\npid "), "{state}");
     }
 
     #[test]
@@ -1266,15 +1294,39 @@ mod tests {
         let d = tmpdir("noanswer");
         let c = client(&d.join("missing"));
         assert!(matches!(c.status(), Err(WifiError::NoService)));
+        // a helper that never answers
+        let svc = crate::contract::Service::at("net", d.to_path_buf(), VERSIONS);
+        svc.write_state(&crate::contract::State::new(1)).unwrap();
+        reqstate::fakesvc::mkfifo(&svc.cmd_path());
+        let _held = fs::OpenOptions::new().read(true).write(true).open(svc.cmd_path()).unwrap();
         let mut c = client(&d);
         c.timeouts.quick = Duration::from_millis(60);
         assert!(matches!(c.status(), Err(WifiError::Timeout)));
-        // the request is withdrawn on the timeout
-        assert_eq!(fs::read_dir(&d).unwrap().count(), 0);
         // a call in a thread: the caller gets the answer through the channel
         let rx = in_thread(move || c.status().is_err());
         assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
-        let _ = fs::remove_dir_all(&d);
+        // a request the helper would refuse is not sent
+        let c = client(&d);
+        assert!(matches!(c.forget(&[b'a'; 40]), Err(WifiError::Invalid(_))));
+    }
+
+    #[test]
+    fn the_launcher_wakes_ssh_wifi_by_one_request_line() {
+        let d = tmpdir("wake");
+        let dir = d.join("ssh-wifi");
+        // no service: back at once, the folder is never made
+        let t = Instant::now();
+        assert!(matches!(wake_ssh_in(dir.clone()), Err(SendError::NotRunning)));
+        assert!(t.elapsed() < Duration::from_secs(1) && !dir.exists());
+        let svc = Service::at("ssh-wifi", dir.clone(), VERSIONS);
+        reqstate::fakesvc::mkfifo(&svc.cmd_path());
+        let mut fifo = fs::OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(svc.cmd_path()).unwrap();
+        wake_ssh_in(dir).unwrap();
+        let mut got = String::new();
+        std::io::Read::read_to_string(&mut fifo, &mut got).ok();
+        // the line tests/net/test_ssh_wifi.sh sends the service
+        assert_eq!(got, "wake\n");
+        assert_eq!(crate::contract::parse_request(got.trim_end()), Some(("wake", "")));
     }
 
     #[test]
@@ -1409,13 +1461,15 @@ mod tests {
     #[test]
     fn client_new_verbs() {
         let d = tmpdir("newverbs");
-        let h = serve(d.clone(), 6, |body| match body {
-            "verb import\n" => "ok\nadded 43617361\nbad password 612e747874\nconnected 43617361\n".into(),
-            "verb wps\n" => "ok\n".into(),
-            "verb wps-status\n" => "ok\nwps ok 43617361 1\n".into(),
-            "verb wps-cancel\n" => "ok\n".into(),
-            "verb forget-all\n" => "ok\nforgot 3\n".into(),
-            _ => "fail unknown verb\n".into(),
+        let h = reqstate::fakesvc::serve("net", d.to_path_buf(), 6, |line| {
+            let ok = |l: &[&str]| Reply::Ok(l.iter().map(|s| s.to_string()).collect());
+            match line.split(' ').next().unwrap_or_default() {
+                "import" => ok(&["added 43617361", "bad password 612e747874", "connected 43617361"]),
+                "wps" | "wps-cancel" => ok(&[]),
+                "wps-status" => ok(&["wps ok 43617361 1"]),
+                "forget-all" => ok(&["forgot 3"]),
+                _ => Reply::Fail("unknown verb".into()),
+            }
         });
         let c = client(&d);
         let r = c.import_card().unwrap();
@@ -1427,15 +1481,13 @@ mod tests {
         assert_eq!(c.forget_all().unwrap(), 3);
         assert!(c.saved().is_err());
         let seen = h.join().unwrap();
-        let bodies: Vec<_> = seen.iter().map(|(b, _)| b.as_str()).collect();
-        assert_eq!(bodies, ["verb import\n", "verb wps\n", "verb wps-status\n", "verb wps-cancel\n", "verb forget-all\n", "verb saved\n"]);
-        let _ = fs::remove_dir_all(&d);
+        let verbs: Vec<_> = seen.iter().map(|l| l.split(' ').next().unwrap()).collect();
+        assert_eq!(verbs, ["import", "wps", "wps-status", "wps-cancel", "forget-all", "saved"]);
 
         let d = tmpdir("wpsnodev");
-        let h = serve(d.clone(), 1, |_| "fail nodevice\n".into());
+        let h = reqstate::fakesvc::serve("net", d.to_path_buf(), 1, |_| Reply::Fail("nodevice".into()));
         assert_eq!(client(&d).wps_start().unwrap(), WpsState::Failed(WpsFail::NoDevice));
         h.join().unwrap();
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
