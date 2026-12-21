@@ -113,13 +113,21 @@ body.clean #tools, body.clean #themedesc, body.clean #help { display: none; }
 .tile img { position: absolute; inset: .4em; width: calc(100% - .8em); height: calc(100% - .8em); object-fit: contain; border-radius: 2px; }   /* absoluta: a capa nunca estica o quadrado */
 .tile.sel { outline: .2em solid var(--accent); outline-offset: .05em; transform: scale(1.03); z-index: 2; background: var(--tile-bg-sel); }
 .tile .fav { position: absolute; top: .15em; right: .3em; color: var(--accent); font-size: var(--fs-s); text-shadow: 0 1px 3px #000a; }
-#sgrid { grid-template-columns: repeat(var(--scols, 2), 1fr); }
+#sgrid { grid-template-columns: repeat(var(--scols, 3), 1fr); grid-template-rows: repeat(var(--srows, 2), 1fr); grid-auto-rows: 0; }   /* 21.1: fixed rows, one picture keeps its tile size */
 .none { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; place-items: center; color: var(--muted); font-size: var(--fs-m); text-align: center; }
 /* visualizador de captura em tela cheia */
 #o-view { position: absolute; inset: 0; background: #000; z-index: 30; display: none; }
 #o-view.on { display: block; }
 #o-view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #o-view .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: .6em 1em .4em; font-size: var(--fs-s); color: #fff; background: linear-gradient(transparent, #000d); display: flex; justify-content: space-between; gap: 1em; }
+/* launcher-adjustments 21.1 · Fotos: an unreadable picture's tile, the date and counter line, the full view's hints
+   (the caption sits above them), the delete confirmation above the full view */
+.tile .bad { position: absolute; inset: .4em; display: grid; place-items: center; border-radius: 2px; background: var(--icon-bg); color: var(--icon-fg); font-size: var(--fs-s); text-align: center; padding: .3em; }
+#scount { display: flex; justify-content: space-between; gap: 1em; padding: 0 1.2em 0 1em; font-size: var(--fs-s); line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* (both in --fs-s: 2em = the hints band of the screens, 2.394 stage em) */
+#o-view .cap.withh { bottom: 2em; background: linear-gradient(transparent, #000b); padding-bottom: .2em; text-shadow: 0 1px 3px #000; }
+#o-view .hints.vh { position: absolute; left: 0; right: 0; bottom: 0; height: 2em; padding: 0 .8em; background: #000b; color: #ddd; }
+#o-menu.top { z-index: 35; }
 #gcount { padding: 0 1em; text-align: right; font-size: var(--fs-s); line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; }
 #gtitle, #stitle { padding: .15em 1em; text-align: center; font-size: var(--fs-m); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #empty { flex: 1; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 1.5em; font-size: var(--fs-m); }
