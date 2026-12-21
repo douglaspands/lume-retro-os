@@ -26,6 +26,26 @@ runner <core.so> <rom> <quadros> <pasta de sistema> [opções]
 - A pasta de sistema é a do RetroArch (`system/`): ponha nela as BIOS que o teste pede
   (`bios_MD.bin`, `bios_CD_U.bin`...). BIOS e jogos nunca entram no repositório.
 
+## `staterun.c`: save state entre builds (32 e 64 bits)
+
+```
+gcc -O2 -Wall -o staterun tools/core-ab-harness/staterun.c \
+    -I<fonte de um core>/libretro-common/include -ldl
+staterun <core.so> <rom> <pasta de sistema> save <N> <K> <saida.state> [-o chave=valor] [-e fim.state]
+staterun <core.so> <rom> <pasta de sistema> load <entrada.state> <N> <K> [-o chave=valor] [-e fim.state]
+```
+
+- `save` roda N quadros, grava o estado (o buffer inteiro do `retro_serialize`) e roda mais K;
+  `load` abre o jogo, carrega um estado feito no quadro N e roda K quadros. Os botões seguem o
+  número do quadro (a sequência do `runner.c`), então os K quadros têm a mesma entrada nos dois.
+- Imprime `STATERUN video=… audio=… end=… quirks=…`: o hash das imagens e do som dos K quadros,
+  o do estado depois deles e os avisos de estado do core. Dois `load` do mesmo estado em builds
+  diferentes (um de 32 e um de 64 bits, cada um no contêiner `lume-builder` da sua arquitetura,
+  sob a QEMU) dão a mesma linha quando o estado passa de um para o outro. Um `load` não refaz o
+  `save` bit a bit: o Genesis Plus GX recomeça o som depois de carregar (o hash do som e 3 bytes
+  do estado mudam também no core sem patch), por isso se compara `load` com `load`.
+- Usado na 11.7 do `lume-link` (o estado do `genesis_plus_gx_lume` igual nos dois consoles).
+
 ## `tmss_check.py`: prova do patch da BIOS do Mega Drive no `picodrive`
 
 Compara o `picodrive` com o patch `aports/_lume_patches/libretro-picodrive/0001-*.patch`, o

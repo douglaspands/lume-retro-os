@@ -1,0 +1,488 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 11:54:25 -0300
+Subject: [PATCH] state: one save state layout on 32-bit and 64-bit builds
+
+The save state copied Z80_Regs, the YM2612 slots and channels and the
+Nuked OPLL state byte for byte, pointers included: 4 bytes on a 32-bit
+build, 8 (8-aligned) on a 64-bit one. The two builds wrote states of
+different layouts, and the core reported
+RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT, so RetroArch refused
+netplay between an ARM 32-bit and an ARM 64-bit console.
+
+Every such pointer now has an 8-byte, 8-aligned slot on every build
+(LUME_PTR_SLOT, core/lume_ptr_slot.h): the layout of a 64-bit build,
+which does not change. The save zeroes the slots, and the load keeps the
+pointers of the process (Z80 daisy chain and IRQ callback, OPLL patch
+ROM) or rebuilds them as before (YM2612 detune tables and connections),
+so the state has the same bytes on 32 and 64 bits. The layout is pinned
+by _Static_assert on both.
+
+A state written this way ends with the mark "LUME-PTR64-STATE" in the
+last 16 bytes of the STATE_SIZE buffer, past the data of every system.
+A 32-bit build that reads a state without the mark converts the old
+32-bit layout (Z80_Regs, YM2612, opll_t), so the save states made before
+keep loading; a 64-bit build reads every old state as it is. The core no
+longer reports the quirk (lume-link 11.7, Lume Retro OS).
+---
+ core/lume_ptr_slot.h |  33 +++++++++++
+ core/sound/opll.h    |  11 +++-
+ core/sound/sound.c   |  27 ++++++++-
+ core/sound/ym2612.c  | 138 ++++++++++++++++++++++++++++++++++++++++---
+ core/state.c         |  56 +++++++++++++++++-
+ core/z80/z80.h       |  21 ++++++-
+ libretro/libretro.c  |   4 +-
+ 7 files changed, 275 insertions(+), 15 deletions(-)
+ create mode 100644 core/lume_ptr_slot.h
+
+diff --git a/core/lume_ptr_slot.h b/core/lume_ptr_slot.h
+new file mode 100644
+index 0000000..b56bc09
+--- /dev/null
++++ b/core/lume_ptr_slot.h
+@@ -0,0 +1,33 @@
++/***************************************************************************************
++ *  Lume Retro OS: one save state layout on 32-bit and 64-bit builds
++ *
++ *  Z80_Regs, the YM2612 slots and channels and the Nuked OPLL state keep pointers, and
++ *  the save state copies these structures byte for byte. A pointer has 4 bytes on a
++ *  32-bit build and 8 (8-aligned) on a 64-bit one, so the two builds wrote states of
++ *  different layouts and the core had to report RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT
++ *  (no netplay between an ARM 32-bit and an ARM 64-bit console).
++ *
++ *  LUME_PTR_SLOT gives each of these pointers an 8-byte, 8-aligned slot on every build:
++ *  the layout of a 64-bit build, which stays as it was. The save zeroes the slots and the
++ *  load rebuilds the pointers (as the core already did for the YM2612 ones), so the state
++ *  has the same bytes on every build. A state of the old 32-bit layout (no LUME_STATE_MAGIC
++ *  at the end of the buffer, read by a 32-bit build) is converted on load.
++ ****************************************************************************************/
++
++#ifndef _LUME_PTR_SLOT_H_
++#define _LUME_PTR_SLOT_H_
++
++#include <stddef.h>
++#include <stdint.h>
++
++#define LUME_PTR_SLOT(decl, name) \
++  union { decl; uint64_t name##_slot; } __attribute__((aligned(8)))
++
++/* the last bytes of the state buffer of the layout above */
++#define LUME_STATE_MAGIC     "LUME-PTR64-STATE"
++#define LUME_STATE_MAGIC_LEN 16
++
++/* set by state_load while it reads a state of the old 32-bit layout */
++extern int lume_state_legacy32;
++
++#endif
+diff --git a/core/sound/opll.h b/core/sound/opll.h
+index 4b09908..4b64dc7 100644
+--- a/core/sound/opll.h
++++ b/core/sound/opll.h
+@@ -44,6 +44,7 @@
+ #define OPLL_H
+ 
+ #include <stdint.h>
++#include "lume_ptr_slot.h"
+ 
+ enum {
+     opll_type_ym2413 = 0x00,    /* Yamaha YM2413  */
+@@ -97,7 +98,8 @@ typedef struct {
+     uint32_t chip_type;
+     uint32_t cycles;
+     uint32_t slot;
+-    const opll_patch_t *patchrom;
++    /* Lume: 8-byte slot on every build (zeroed in the save state, kept on load) */
++    LUME_PTR_SLOT(const opll_patch_t *patchrom, patchrom);
+     /* IO */
+     uint8_t write_data;
+     uint8_t write_a;
+@@ -209,6 +211,13 @@ typedef struct {
+ 
+ } opll_t;
+ 
++/* Lume: opll_t as a 32-bit build laid it out before (old save states): the fields after
++   the 4-byte patchrom pointer start at offset 16 and keep their relative positions */
++#define LUME_OPLL_LEGACY32_REST 16
++#define LUME_OPLL_LEGACY32_SIZE \
++    ((LUME_OPLL_LEGACY32_REST + offsetof(opll_t, output_r) + sizeof(int16_t) \
++      - offsetof(opll_t, write_data) + 3) & ~(size_t)3)
++
+ void OPLL_Reset(opll_t *chip, uint32_t chip_type);
+ void OPLL_Clock(opll_t *chip, int32_t *buffer);
+ void OPLL_Write(opll_t *chip, uint32_t port, uint8_t data);
+diff --git a/core/sound/sound.c b/core/sound/sound.c
+index 40c2bbd..b791481 100644
+--- a/core/sound/sound.c
++++ b/core/sound/sound.c
+@@ -40,6 +40,14 @@
+ #include "shared.h"
+ #include "blip_buf.h"
+ 
++#ifdef HAVE_OPLL_CORE
++/* Lume: the layout of the save state, the same on every build (see lume_ptr_slot.h) */
++_Static_assert(offsetof(opll_t, patchrom_slot) == 16, "opll_t layout");
++_Static_assert(offsetof(opll_t, write_data) == 24, "opll_t layout");
++_Static_assert(sizeof(opll_t) == 392, "opll_t layout");
++_Static_assert(LUME_OPLL_LEGACY32_SIZE == 384, "opll_t legacy layout");
++#endif
++
+ int8 audio_hard_disable = 0;
+ 
+ /* YM2612 internal clock = input clock / 6 = (master clock / 7) / 6 */
+@@ -565,6 +573,8 @@ int sound_context_save(uint8 *state)
+     if (config.opll)
+     {
+       save_param(&opll, sizeof(opll));
++      /* Lume: no pointer value in the state (the same bytes on every build) */
++      memset(&state[bufferptr - sizeof(opll) + offsetof(opll_t, patchrom_slot)], 0, 8);
+       save_param(&opll_accm, sizeof(opll_accm));
+       save_param(&opll_sample, sizeof(opll_sample));
+       save_param(&opll_cycles, sizeof(opll_cycles));
+@@ -615,7 +625,22 @@ int sound_context_load(uint8 *state)
+     load_param(&config_opll, sizeof(config_opll));
+     if (config_opll)
+     {
+-      load_param(&opll, sizeof(opll));
++      /* Lume: the patch ROM pointer is the one of this process, never the saved one */
++      const opll_patch_t *patchrom = opll.patchrom;
++      if (lume_state_legacy32)
++      {
++        /* old 32-bit layout: a 4-byte pointer after the first three words; the fields
++           after it keep their relative positions */
++        memcpy(&opll, &state[bufferptr], offsetof(opll_t, slot) + sizeof(opll.slot));
++        memcpy(&opll.write_data, &state[bufferptr + LUME_OPLL_LEGACY32_REST],
++               LUME_OPLL_LEGACY32_SIZE - LUME_OPLL_LEGACY32_REST);
++        bufferptr += LUME_OPLL_LEGACY32_SIZE;
++      }
++      else
++      {
++        load_param(&opll, sizeof(opll));
++      }
++      opll.patchrom = patchrom;
+       load_param(&opll_accm, sizeof(opll_accm));
+       load_param(&opll_sample, sizeof(opll_sample));
+       load_param(&opll_cycles, sizeof(opll_cycles));
+diff --git a/core/sound/ym2612.c b/core/sound/ym2612.c
+index 3cba674..ad756de 100644
+--- a/core/sound/ym2612.c
++++ b/core/sound/ym2612.c
+@@ -496,7 +496,9 @@ static INT32 lfo_pm_table[128*8*32]; /* 128 combinations of 7 bits meaningful (o
+ /* struct describing a single operator (SLOT) */
+ typedef struct
+ {
+-  INT32   *DT;        /* detune          :dt_tab[DT]      */
++  /* Lume: the pointers of FM_SLOT and FM_CH have 8-byte slots on every build (see
++     lume_ptr_slot.h); the save state zeroes them and the load rebuilds them */
++  LUME_PTR_SLOT(INT32 *DT, DT); /* detune          :dt_tab[DT]      */
+   UINT8   KSR;        /* key scale rate  :3-KSR           */
+   UINT32  ar;         /* attack rate                      */
+   UINT32  d1r;        /* decay rate                       */
+@@ -543,12 +545,12 @@ typedef struct
+   UINT8   FB;           /* feedback shift */
+   INT32   op1_out[2];   /* op1 output for feedback */
+ 
+-  INT32   *connect1;    /* SLOT1 output pointer */
+-  INT32   *connect3;    /* SLOT3 output pointer */
+-  INT32   *connect2;    /* SLOT2 output pointer */
+-  INT32   *connect4;    /* SLOT4 output pointer */
++  LUME_PTR_SLOT(INT32 *connect1, connect1);       /* SLOT1 output pointer */
++  LUME_PTR_SLOT(INT32 *connect3, connect3);       /* SLOT3 output pointer */
++  LUME_PTR_SLOT(INT32 *connect2, connect2);       /* SLOT2 output pointer */
++  LUME_PTR_SLOT(INT32 *connect4, connect4);       /* SLOT4 output pointer */
+ 
+-  INT32   *mem_connect; /* where to put the delayed sample (MEM) */
++  LUME_PTR_SLOT(INT32 *mem_connect, mem_connect); /* where to put the delayed sample (MEM) */
+   INT32   mem_value;    /* delayed sample (MEM) value */
+ 
+   INT32   pms;          /* channel PMS */
+@@ -624,6 +626,87 @@ typedef struct
+ 
+ } YM2612;
+ 
++/* Lume: FM_SLOT, FM_CH and YM2612 as a 32-bit build laid them out before (old save
++   states): the same fields, with a 4-byte pointer */
++typedef struct
++{
++  UINT32  DT;
++  UINT8   KSR;
++  UINT32  ar;
++  UINT32  d1r;
++  UINT32  d2r;
++  UINT32  rr;
++  UINT8   ksr;
++  UINT32  mul;
++  UINT32  phase;
++  INT32   Incr;
++  UINT8   state;
++  UINT32  tl;
++  INT32   volume;
++  UINT32  sl;
++  UINT32  vol_out;
++  UINT8  eg_sh_ar;
++  UINT8  eg_sel_ar;
++  UINT8  eg_sh_d1r;
++  UINT8  eg_sel_d1r;
++  UINT8  eg_sh_d2r;
++  UINT8  eg_sel_d2r;
++  UINT8  eg_sh_rr;
++  UINT8  eg_sel_rr;
++  UINT8  ssg;
++  UINT8  ssgn;
++  UINT8  key;
++  UINT32  AMmask;
++} FM_SLOT_legacy32;
++
++typedef struct
++{
++  FM_SLOT_legacy32 SLOT[4];
++  UINT8   ALGO;
++  UINT8   FB;
++  INT32   op1_out[2];
++  UINT32  connect1;
++  UINT32  connect3;
++  UINT32  connect2;
++  UINT32  connect4;
++  UINT32  mem_connect;
++  INT32   mem_value;
++  INT32   pms;
++  UINT8   ams;
++  UINT32  fc;
++  UINT8   kcode;
++  UINT32  block_fnum;
++} FM_CH_legacy32;
++
++typedef struct
++{
++  FM_CH_legacy32 CH[6];
++  UINT8   dacen;
++  INT32   dacout;
++  FM_OPN  OPN;
++} YM2612_legacy32;
++
++/* the layout of the save state, the same on every build (the one of a 64-bit build) */
++_Static_assert(sizeof(FM_SLOT) == 80, "FM_SLOT layout");
++_Static_assert(sizeof(FM_CH) == 400, "FM_CH layout");
++_Static_assert(offsetof(FM_CH, connect1) == 336 && offsetof(FM_CH, mem_value) == 376, "FM_CH layout");
++_Static_assert(sizeof(YM2612) == 3576, "YM2612 layout");
++_Static_assert(offsetof(YM2612, OPN) == 2408, "YM2612 layout");
++/* the old 32-bit layout */
++_Static_assert(sizeof(FM_SLOT_legacy32) == 76, "FM_SLOT legacy layout");
++_Static_assert(sizeof(FM_CH_legacy32) == 360, "FM_CH legacy layout");
++_Static_assert(offsetof(FM_CH_legacy32, connect1) == 316 && offsetof(FM_CH_legacy32, mem_value) == 336,
++               "FM_CH legacy layout");
++_Static_assert(sizeof(YM2612_legacy32) == 3336, "YM2612 legacy layout");
++_Static_assert(offsetof(YM2612_legacy32, OPN) == 2168, "YM2612 legacy layout");
++/* the fields after the pointers keep their relative positions in both layouts */
++_Static_assert(offsetof(FM_SLOT, AMmask) - offsetof(FM_SLOT, KSR) ==
++               offsetof(FM_SLOT_legacy32, AMmask) - offsetof(FM_SLOT_legacy32, KSR), "FM_SLOT runs");
++_Static_assert(offsetof(FM_CH, block_fnum) - offsetof(FM_CH, mem_value) ==
++               offsetof(FM_CH_legacy32, block_fnum) - offsetof(FM_CH_legacy32, mem_value), "FM_CH runs");
++_Static_assert(offsetof(FM_CH, op1_out) - offsetof(FM_CH, ALGO) ==
++               offsetof(FM_CH_legacy32, op1_out) - offsetof(FM_CH_legacy32, ALGO), "FM_CH runs");
++
+ /* emulated chip */
+ static YM2612 ym2612;
+ 
+@@ -2222,7 +2305,33 @@ int YM2612LoadContext(unsigned char *state)
+   int bufferptr = 0;
+ 
+   /* restore YM2612 context */
+-  load_param(&ym2612, sizeof(ym2612));
++  if (lume_state_legacy32)
++  {
++    /* Lume: old 32-bit layout, converted field run by field run (the pointers are
++       rebuilt below) */
++    static YM2612_legacy32 old;
++    load_param(&old, sizeof(old));
++    for (c=0; c<6; c++)
++    {
++      FM_CH *dst = &ym2612.CH[c];
++      const FM_CH_legacy32 *src = &old.CH[c];
++      for (s=0; s<4; s++)
++      {
++        memcpy(&dst->SLOT[s].KSR, &src->SLOT[s].KSR,
++               sizeof(FM_SLOT_legacy32) - offsetof(FM_SLOT_legacy32, KSR));
++      }
++      memcpy(&dst->ALGO, &src->ALGO, offsetof(FM_CH_legacy32, connect1) - offsetof(FM_CH_legacy32, ALGO));
++      memcpy(&dst->mem_value, &src->mem_value,
++             sizeof(FM_CH_legacy32) - offsetof(FM_CH_legacy32, mem_value));
++    }
++    ym2612.dacen = old.dacen;
++    ym2612.dacout = old.dacout;
++    memcpy(&ym2612.OPN, &old.OPN, sizeof(FM_OPN));
++  }
++  else
++  {
++    load_param(&ym2612, sizeof(ym2612));
++  }
+ 
+   /* restore DT table address pointer for each channel slots */
+   for (c=0; c<6; c++)
+@@ -2255,6 +2364,21 @@ int YM2612SaveContext(unsigned char *state)
+   /* save YM2612 context */
+   save_param(&ym2612, sizeof(ym2612));
+ 
++  /* Lume: no pointer value in the state (the same bytes on every build) */
++  for (c=0; c<6; c++)
++  {
++    unsigned char *ch = &state[bufferptr - sizeof(ym2612) + offsetof(YM2612, CH) + c * sizeof(FM_CH)];
++    for (s=0; s<4; s++)
++    {
++      memset(ch + offsetof(FM_CH, SLOT) + s * sizeof(FM_SLOT) + offsetof(FM_SLOT, DT_slot), 0, 8);
++    }
++    memset(ch + offsetof(FM_CH, connect1_slot), 0, 8);
++    memset(ch + offsetof(FM_CH, connect2_slot), 0, 8);
++    memset(ch + offsetof(FM_CH, connect3_slot), 0, 8);
++    memset(ch + offsetof(FM_CH, connect4_slot), 0, 8);
++    memset(ch + offsetof(FM_CH, mem_connect_slot), 0, 8);
++  }
++
+   /* save DT table index for each channel slots */
+   for (c=0; c<6; c++)
+   {
+diff --git a/core/state.c b/core/state.c
+index f830763..a395c5a 100644
+--- a/core/state.c
++++ b/core/state.c
+@@ -41,7 +41,34 @@
+ int8 fast_savestates = false;
+ int8 reset_do_not_clear_buffers = false;
+ 
++/* Lume: the layout of the save state, the same on every build (see lume_ptr_slot.h) */
++int lume_state_legacy32 = 0;
++
++/* the mark, kept whole in the library (the package checks the patch was built) */
++__attribute__((used)) const char lume_state_magic[LUME_STATE_MAGIC_LEN + 1] = LUME_STATE_MAGIC;
++
++_Static_assert(sizeof(Z80_Regs) == 88, "Z80_Regs layout");
++_Static_assert(offsetof(Z80_Regs, daisy_slot) == 72, "Z80_Regs layout");
++_Static_assert(offsetof(Z80_Regs, irq_callback_slot) == 80, "Z80_Regs layout");
++_Static_assert(sizeof(Z80_Regs_legacy32) == 76, "Z80_Regs legacy layout");
++_Static_assert(offsetof(Z80_Regs, cycles) == offsetof(Z80_Regs_legacy32, cycles), "Z80_Regs runs");
++
++static int state_load_layout(unsigned char *state);
++
+ int state_load(unsigned char *state)
++{
++  int ret;
++
++  /* a state without the mark at the end of the buffer was written before the 64-bit
++     layout: the old layout of this build, which only differs on a 32-bit build */
++  lume_state_legacy32 = (sizeof(void *) == 4) &&
++    memcmp(&state[STATE_SIZE - LUME_STATE_MAGIC_LEN], lume_state_magic, LUME_STATE_MAGIC_LEN);
++  ret = state_load_layout(state);
++  lume_state_legacy32 = 0;
++  return ret;
++}
++
++static int state_load_layout(unsigned char *state)
+ {
+   int i, bufferptr = 0;
+ 
+@@ -159,8 +186,21 @@ int state_load(unsigned char *state)
+     load_param(&m68k.stopped, sizeof(m68k.stopped));
+   }
+ 
+-  /* Z80 */ 
+-  load_param(&Z80, sizeof(Z80_Regs));
++  /* Z80 */
++  {
++    /* Lume: the pointers are the ones of this process, never the saved ones */
++    const struct z80_irq_daisy_chain *daisy = Z80.daisy;
++    if (lume_state_legacy32)
++    {
++      memcpy(&Z80, &state[bufferptr], offsetof(Z80_Regs, cycles) + sizeof(Z80.cycles));
++      bufferptr += sizeof(Z80_Regs_legacy32);
++    }
++    else
++    {
++      load_param(&Z80, sizeof(Z80_Regs));
++    }
++    Z80.daisy = daisy;
++  }
+   Z80.irq_callback = z80_irq_callback;
+ 
+   /* Extra HW */
+@@ -258,8 +298,11 @@ int state_save(unsigned char *state)
+     save_param(&m68k.stopped, sizeof(m68k.stopped));
+   }
+ 
+-  /* Z80 */ 
++  /* Z80 */
+   save_param(&Z80, sizeof(Z80_Regs));
++  /* Lume: no pointer value in the state (the same bytes on every build) */
++  memset(&state[bufferptr - sizeof(Z80_Regs) + offsetof(Z80_Regs, daisy_slot)], 0, 8);
++  memset(&state[bufferptr - sizeof(Z80_Regs) + offsetof(Z80_Regs, irq_callback_slot)], 0, 8);
+ 
+   /* External HW */
+   if (system_hw == SYSTEM_MCD)
+@@ -283,6 +326,13 @@ int state_save(unsigned char *state)
+     bufferptr += sms_cart_context_save(&state[bufferptr]);
+   }
+ 
++  /* Lume: mark of the layout at the end of the buffer (STATE_SIZE bytes, the size the
++     frontend gives), past the data of every system */
++  if (bufferptr <= STATE_SIZE - LUME_STATE_MAGIC_LEN)
++  {
++    memcpy(&state[STATE_SIZE - LUME_STATE_MAGIC_LEN], lume_state_magic, LUME_STATE_MAGIC_LEN);
++  }
++
+   /* return total size */
+   return bufferptr;
+ }
+diff --git a/core/z80/z80.h b/core/z80/z80.h
+index 578277a..f0fcbde 100644
+--- a/core/z80/z80.h
++++ b/core/z80/z80.h
+@@ -2,6 +2,7 @@
+ #define Z80_H_
+ 
+ #include "osd_cpu.h"
++#include "lume_ptr_slot.h"
+ 
+ enum
+ {
+@@ -44,10 +45,26 @@ typedef struct
+   UINT8  irq_state;      /* irq line state */
+   UINT8  after_ei;       /* are we in the EI shadow? */
+   UINT32 cycles;         /* master clock cycles global counter */
+-  const struct z80_irq_daisy_chain *daisy;
+-  int    (*irq_callback)(int irqline);
++  /* Lume: 8-byte slots on every build (zeroed in the save state, kept on load) */
++  LUME_PTR_SLOT(const struct z80_irq_daisy_chain *daisy, daisy);
++  LUME_PTR_SLOT(int (*irq_callback)(int irqline), irq_callback);
+ }  Z80_Regs;
+ 
++/* Lume: Z80_Regs as a 32-bit build laid it out before (old save states) */
++typedef struct
++{
++  PAIR   pc,sp,af,bc,de,hl,ix,iy,wz;
++  PAIR   af2,bc2,de2,hl2;
++  UINT8  r,r2,iff1,iff2,halt,im,i;
++  UINT8  nmi_state;
++  UINT8  nmi_pending;
++  UINT8  irq_state;
++  UINT8  after_ei;
++  UINT32 cycles;
++  UINT32 daisy;
++  UINT32 irq_callback;
++}  Z80_Regs_legacy32;
++
+ 
+ extern Z80_Regs Z80;
+ extern UINT8 z80_last_fetch;
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index 798c6cc..47f5b62 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -3817,7 +3817,9 @@ void retro_init(void)
+ {
+    struct retro_log_callback log;
+    unsigned level                = 1;
+-   uint64_t serialization_quirks = RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT;
++   /* Lume: the save state has the same layout and bytes on 32-bit and 64-bit builds
++      (core/lume_ptr_slot.h), so it is no longer platform dependent */
++   uint64_t serialization_quirks = 0;
+ 
+    environ_cb(RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL, &level);
+ 

@@ -443,8 +443,9 @@ PADS = {
     # RetroArch's netplay: the boards link on FinalBurn Neo
     **{board: {"fbneo", "fbneo_pgo_lume"} for board in ARCADE_BOARDS},
 }
-# state platform-dependent (Genesis Plus GX) or another 68000/Z80 core per architecture (PicoDrive)
-SAME_ARCH = {"genesis_plus_gx_lume", "picodrive_lume"}
+# another 68000/Z80 core per architecture (PicoDrive). Genesis Plus GX left it with lume-link
+# 11.7: the patch of its _lume builds writes the same state on 32 and 64 bits
+SAME_ARCH = {"picodrive_lume"}
 # heavy on the GA36: a replayed frame costs more, so the latency starts at 2 frames
 HEAVY = {"pcsx_rearmed_lume", "fbneo", "fbneo_pgo_lume"}
 

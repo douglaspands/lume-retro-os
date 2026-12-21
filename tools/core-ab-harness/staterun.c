@@ -1,0 +1,256 @@
+/* staterun: minimal headless libretro frontend for save state checks between builds
+ * (for example a 32-bit and a 64-bit build of the same core, lume-link 11.7).
+ *
+ *   staterun <core.so> <rom> <sysdir> save <N> <K> <out.state> [-o key=value]... [-e end.state]
+ *   staterun <core.so> <rom> <sysdir> load <in.state> <N> <K> [-o key=value]... [-e end.state]
+ *
+ * save: runs N frames, writes the state (retro_serialize, the whole buffer) to out.state,
+ *       then runs K frames more.
+ * load: loads the game, loads in.state (a state made at frame N) and runs K frames.
+ * Both print "STATERUN video=<hash> audio=<hash> end=<hash of the state after the K frames>
+ * quirks=<serialization quirks>", so a save on one build and a load on another give the
+ * same line when the state carries over. The buttons follow the frame number (the same
+ * pattern as runner.c), so the K frames get the same input in both runs. -e writes the state
+ * after the K frames too.
+ * Build: gcc -O2 -Wall -o staterun staterun.c -I<core>/libretro-common/include -ldl
+ */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "libretro.h"
+
+#define MAXOPT 256
+static struct { char key[128]; char val[128]; int user; } opts[MAXOPT];
+static int nopt;
+static const char *sysdir;
+static enum retro_pixel_format pixfmt = RETRO_PIXEL_FORMAT_0RGB1555;
+static long cur_frame;
+static int hashing;
+static uint64_t hash_video = 1469598103934665603ULL, hash_audio = 1469598103934665603ULL;
+static unsigned long long quirks;
+
+static void hash_bytes(uint64_t *h, const void *p, size_t n) {
+  const unsigned char *b = p;
+  for (size_t i = 0; i < n; i++) { *h ^= b[i]; *h *= 1099511628211ULL; }
+}
+
+static void set_opt(const char *key, const char *val, int user) {
+  for (int i = 0; i < nopt; i++)
+    if (!strcmp(opts[i].key, key)) {
+      if (user || !opts[i].user) { snprintf(opts[i].val, sizeof opts[i].val, "%s", val); opts[i].user |= user; }
+      return;
+    }
+  if (nopt == MAXOPT) return;
+  snprintf(opts[nopt].key, sizeof opts[nopt].key, "%s", key);
+  snprintf(opts[nopt].val, sizeof opts[nopt].val, "%s", val);
+  opts[nopt].user = user;
+  nopt++;
+}
+
+static void RETRO_CALLCONV log_cb(enum retro_log_level level, const char *fmt, ...) {
+  if (level < RETRO_LOG_WARN) return;
+  va_list ap; va_start(ap, fmt);
+  fprintf(stderr, "[core] "); vfprintf(stderr, fmt, ap);
+  va_end(ap);
+}
+
+static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data) {
+  switch (cmd & ~RETRO_ENVIRONMENT_EXPERIMENTAL) {
+  case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+  case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+    *(const char **)data = sysdir; return true;
+  case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+    pixfmt = *(const enum retro_pixel_format *)data; return true;
+  case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+    ((struct retro_log_callback *)data)->log = log_cb; return true;
+  case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+    *(unsigned *)data = 2; return true;
+  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: {
+    const struct retro_core_options_v2 *o = data;
+    for (const struct retro_core_option_v2_definition *d = o->definitions; d && d->key; d++)
+      if (d->default_value) set_opt(d->key, d->default_value, 0);
+    return true;
+  }
+  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL: {
+    const struct retro_core_options_v2_intl *o = data;
+    for (const struct retro_core_option_v2_definition *d = o->us->definitions; d && d->key; d++)
+      if (d->default_value) set_opt(d->key, d->default_value, 0);
+    return true;
+  }
+  case RETRO_ENVIRONMENT_GET_VARIABLE: {
+    struct retro_variable *v = data;
+    for (int i = 0; i < nopt; i++)
+      if (!strcmp(opts[i].key, v->key)) { v->value = opts[i].val; return true; }
+    v->value = NULL; return false;
+  }
+  case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+    *(bool *)data = false; return true;
+  case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
+    quirks = *(uint64_t *)data; return true;
+  case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+  case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+  case RETRO_ENVIRONMENT_SET_GEOMETRY:
+  case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
+  case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+  case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
+  case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+  case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+  case RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO:
+  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+  case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+  case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+  case RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE:
+    return true;
+  case RETRO_ENVIRONMENT_GET_LANGUAGE:
+    *(unsigned *)data = RETRO_LANGUAGE_ENGLISH; return true;
+  default:
+    return false;
+  }
+}
+
+static void RETRO_CALLCONV video_cb(const void *data, unsigned w, unsigned h, size_t pitch) {
+  if (!hashing || !data) return;
+  for (unsigned y = 0; y < h; y++)
+    hash_bytes(&hash_video, (const unsigned char *)data + y * pitch,
+               w * (pixfmt == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2));
+}
+static void RETRO_CALLCONV audio_cb(int16_t l, int16_t r) {
+  int16_t s[2] = { l, r };
+  if (hashing) hash_bytes(&hash_audio, s, 4);
+}
+static size_t RETRO_CALLCONV audio_batch_cb(const int16_t *d, size_t frames) {
+  if (hashing) hash_bytes(&hash_audio, d, frames * 4);
+  return frames;
+}
+static void RETRO_CALLCONV input_poll_cb(void) {}
+
+/* the button pattern of runner.c: past the title screens, then move and act */
+static int16_t buttons(long f) {
+  int16_t m = 0;
+  if (f >= 200 && f % 300 < 6) m |= 1 << RETRO_DEVICE_ID_JOYPAD_START;
+  if (f >= 900) {
+    if ((f / 120) % 3 != 0) m |= 1 << RETRO_DEVICE_ID_JOYPAD_RIGHT;
+    else m |= 1 << RETRO_DEVICE_ID_JOYPAD_LEFT;
+    if (f % 45 < 8) m |= 1 << RETRO_DEVICE_ID_JOYPAD_B;
+    if (f % 90 >= 20 && f % 90 < 26) m |= 1 << RETRO_DEVICE_ID_JOYPAD_A;
+    if (f % 150 >= 60 && f % 150 < 64) m |= 1 << RETRO_DEVICE_ID_JOYPAD_Y;
+  }
+  return m;
+}
+static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
+  (void)index;
+  if (port != 0 || device != RETRO_DEVICE_JOYPAD) return 0;
+  int16_t m = buttons(cur_frame);
+  if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return m;
+  return (m >> id) & 1;
+}
+
+#define SYM(name) do { *(void **)&p_##name = dlsym(h, #name); if (!p_##name) { fprintf(stderr, "missing %s\n", #name); return 1; } } while (0)
+
+int main(int argc, char **argv) {
+  if (argc < 8) {
+    fprintf(stderr, "usage: staterun core.so rom sysdir save N K out.state | load in.state N K [-o k=v]...\n");
+    return 2;
+  }
+  const char *core = argv[1], *rom = argv[2], *mode = argv[4], *state_path;
+  long n, k;
+  sysdir = argv[3];
+  int saving = !strcmp(mode, "save");
+  if (saving) { n = atol(argv[5]); k = atol(argv[6]); state_path = argv[7]; }
+  else if (!strcmp(mode, "load")) { state_path = argv[5]; n = atol(argv[6]); k = atol(argv[7]); }
+  else return 2;
+  const char *end_path = NULL;
+  for (int i = 8; i < argc; i++) {
+    if (!strcmp(argv[i], "-o") && i + 1 < argc) {
+      char *kv = argv[++i], *eq = strchr(kv, '=');
+      if (!eq) return 2;
+      *eq = 0; set_opt(kv, eq + 1, 1);
+    } else if (!strcmp(argv[i], "-e") && i + 1 < argc) end_path = argv[++i];
+    else { fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
+  }
+
+  void *h = dlopen(core, RTLD_NOW | RTLD_LOCAL);
+  if (!h) { fprintf(stderr, "%s\n", dlerror()); return 1; }
+  void (*p_retro_set_environment)(retro_environment_t);
+  void (*p_retro_set_video_refresh)(retro_video_refresh_t);
+  void (*p_retro_set_audio_sample)(retro_audio_sample_t);
+  void (*p_retro_set_audio_sample_batch)(retro_audio_sample_batch_t);
+  void (*p_retro_set_input_poll)(retro_input_poll_t);
+  void (*p_retro_set_input_state)(retro_input_state_t);
+  void (*p_retro_init)(void);
+  bool (*p_retro_load_game)(const struct retro_game_info *);
+  void (*p_retro_get_system_info)(struct retro_system_info *);
+  void (*p_retro_run)(void);
+  size_t (*p_retro_serialize_size)(void);
+  bool (*p_retro_serialize)(void *, size_t);
+  bool (*p_retro_unserialize)(const void *, size_t);
+  void (*p_retro_unload_game)(void);
+  void (*p_retro_deinit)(void);
+  SYM(retro_set_environment); SYM(retro_set_video_refresh); SYM(retro_set_audio_sample);
+  SYM(retro_set_audio_sample_batch); SYM(retro_set_input_poll); SYM(retro_set_input_state);
+  SYM(retro_init); SYM(retro_load_game); SYM(retro_get_system_info);
+  SYM(retro_run); SYM(retro_serialize_size); SYM(retro_serialize); SYM(retro_unserialize);
+  SYM(retro_unload_game); SYM(retro_deinit);
+
+  p_retro_set_environment(env_cb);
+  p_retro_set_video_refresh(video_cb);
+  p_retro_set_audio_sample(audio_cb);
+  p_retro_set_audio_sample_batch(audio_batch_cb);
+  p_retro_set_input_poll(input_poll_cb);
+  p_retro_set_input_state(input_state_cb);
+  p_retro_init();
+
+  struct retro_system_info si; memset(&si, 0, sizeof si);
+  p_retro_get_system_info(&si);
+  struct retro_game_info gi; memset(&gi, 0, sizeof gi);
+  gi.path = rom;
+  if (!si.need_fullpath) {
+    FILE *f = fopen(rom, "rb");
+    if (!f) { perror(rom); return 1; }
+    fseek(f, 0, SEEK_END); long len = ftell(f); fseek(f, 0, SEEK_SET);
+    void *romdata = malloc(len);
+    if (fread(romdata, 1, len, f) != (size_t)len) return 1;
+    fclose(f);
+    gi.data = romdata; gi.size = len;
+  }
+  if (!p_retro_load_game(&gi)) { fprintf(stderr, "load failed\n"); return 1; }
+
+  size_t size = p_retro_serialize_size();
+  unsigned char *st = calloc(1, size);
+  if (saving) {
+    for (cur_frame = 0; cur_frame < n; cur_frame++) p_retro_run();
+    if (!p_retro_serialize(st, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
+    FILE *f = fopen(state_path, "wb");
+    if (!f || fwrite(st, 1, size, f) != size) { perror(state_path); return 1; }
+    fclose(f);
+  } else {
+    FILE *f = fopen(state_path, "rb");
+    if (!f || fread(st, 1, size, f) != size) { fprintf(stderr, "%s: not a state of %zu bytes\n", state_path, size); return 1; }
+    fclose(f);
+    if (!p_retro_unserialize(st, size)) { fprintf(stderr, "unserialize failed\n"); return 1; }
+  }
+  hashing = 1;
+  for (cur_frame = n; cur_frame < n + k; cur_frame++) p_retro_run();
+  hashing = 0;
+  memset(st, 0, size);
+  if (!p_retro_serialize(st, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
+  uint64_t hash_end = 1469598103934665603ULL;
+  hash_bytes(&hash_end, st, size);
+  if (end_path) {
+    FILE *f = fopen(end_path, "wb");
+    if (!f || fwrite(st, 1, size, f) != size) { perror(end_path); return 1; }
+    fclose(f);
+  }
+  printf("STATERUN video=%016llx audio=%016llx end=%016llx quirks=%llx\n",
+         (unsigned long long)hash_video, (unsigned long long)hash_audio,
+         (unsigned long long)hash_end, quirks);
+  p_retro_unload_game();
+  p_retro_deinit();
+  return 0;
+}

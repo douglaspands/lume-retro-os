@@ -2,6 +2,8 @@
 # Do not edit: change the upstream aport or the generator and generate again.
 # Lume Retro OS build of the core with the CPU flags of the console, next to the build
 # of the upstream (game-experience-tuning 11, P-114). Not in the catalog until 11.5.
+# Carries the patches only the Lume builds have, from aports/_lume_patches/libretro-genesis-plus-gx
+# (LUME_PATCH_DIR), pinned below.
 # The comments below are the ones of the upstream aport, which describes its own build.
 
 # Baseado em testing/libretro-genesis-plus-gx do Alpine edge (David Demelier).
@@ -14,7 +16,9 @@ url="https://github.com/libretro/Genesis-Plus-GX"
 arch="all"
 license="custom"
 makedepends="linux-headers libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/Genesis-Plus-GX/archive/$_commit.tar.gz"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/Genesis-Plus-GX/archive/$_commit.tar.gz
+	0001-state-one-save-state-layout-on-32-and-64-bit.patch
+	"
 builddir="$srcdir/Genesis-Plus-GX-$_commit"
 options="!check" # No tests
 
@@ -76,8 +80,12 @@ package() {
 		echo "$_attrs" | grep -q Tag_Advanced_SIMD_arch \
 			|| { error "no NEON in $_so: the CPU flags did not reach the compiler"; return 1; }
 	fi
+	# the Lume patches are in the library (aports/_lume_patches)
+	grep -qF "LUME-PTR64-STATE" "$_so" \
+		|| { error "the Lume patches are not in $_so"; return 1; }
 }
 
 sha512sums="
 9d5baa61fc2fc7759775a6f2d41681f10888f18d08766cf3b0417069e08619c94b2f72de6e1a8359f0afd22236464cee7475c039f665740912f01f4f12375a54  libretro-genesis-plus-gx-lume-b72b8c967adc50311dc3bb700c0818518bee74ef.tar.gz
+66283ed022eae808f8d0c938638765611a06a38c80e701583e1f22757cf8db074fd1f3767b6df87e972f1693bb8e44b13e64fc342c657588e228a2b60b9ec058  0001-state-one-save-state-layout-on-32-and-64-bit.patch
 "
