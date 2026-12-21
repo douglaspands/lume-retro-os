@@ -59,7 +59,8 @@ do SDL, por exemplo `lume-ui: video KMSDRM, renderer opengles2, 640x480`. Um ren
 
 O cabo link do GBA (core `gpsp_lume`, change `lume-link`) também escreve nele, em linhas
 `[gpSP] link: ...`: início e fim da sessão, jogador que entrou ou saiu, entrada e saída do
-modo multijogador, o pedido de cabo do jogo (`the game wants the cable ... wrote <arquivo>` e
+modo multijogador e do modo normal, o início sem cartucho (`no cartridge, the BIOS waits for a
+program over the cable`), o pedido de cabo do jogo (`the game wants the cable ... wrote <arquivo>` e
 `the game no longer wants the cable, removed <arquivo>`, o arquivo `link-want` que o `lume-run`
 lê) e, enquanto o cabo está em uso, uma linha por segundo com as transferências, as esperas, a
 ida e volta pela rede (no pai), as escritas tardias e os alinhamentos de quadro (no filho). O formato e o
