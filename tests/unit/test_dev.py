@@ -251,6 +251,8 @@ def test_wait_for_console_times_out_and_succeeds():
 def test_boot_log_command_reads_current_boot():
     cmd = dev.boot_log_command()
     assert "boot-n" in cmd and "boot/boot-$n.log" in cmd and "dmesg" in cmd
+    # the log of the card only: there is no copy of it in RAM (lume-integration 3.4)
+    assert "/run/lume/logs/boot/" not in cmd
     # boot OK completed is only in events.log, so the events of this boot follow the log
     assert "/storage/logs/events.log" in cmd and "$2 == n" in cmd
 
@@ -265,11 +267,11 @@ def test_boot_log_command_runs_in_busybox_sh(tmp_path):
         pytest.skip("no sh")
     # same command against a fake tree: the paths are rewritten under tmp_path
     run = tmp_path / "run/lume/logs"
-    (run / "boot").mkdir(parents=True)
+    run.mkdir(parents=True)
     (run / "boot-n").write_text("7\n")
-    (run / "boot/boot-7.log").write_text("== boot 7\n")
     logs = tmp_path / "storage/logs"
-    logs.mkdir(parents=True)
+    (logs / "boot").mkdir(parents=True)
+    (logs / "boot/boot-7.log").write_text("== boot 7\n")
     (logs / "events.log").write_text(
         "t1 6 boot OK completed: frontend in 30s from kernel\n"
         "t2 7 boot OK completed: frontend in 33s from kernel\n")

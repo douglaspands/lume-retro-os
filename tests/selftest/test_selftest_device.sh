@@ -13,7 +13,7 @@ export LUME_LIBDIR=$PWD/aports/lume-core/files/usr/libexec/lume SELFTEST_DEVICE_
 
 # One healthy console in $W; a scenario function may then break it
 fake_console() {  # board
-	rm -rf "$W/c"; mkdir -p "$W/c/run/logs/boot" "$W/c/logs/boot" "$W/c/logs/hw" \
+	rm -rf "$W/c"; mkdir -p "$W/c/run/logs" "$W/c/logs/boot" "$W/c/logs/hw" \
 		"$W/c/logs/metrics" "$W/c/logs/frontend" "$W/c/cg/lume"
 	echo "$1" > "$W/c/board"
 	echo "/dev/mmcblk0p3 /storage exfat rw,noatime 0 0" > "$W/c/mounts"
@@ -21,7 +21,7 @@ fake_console() {  # board
 	printf 'Filename Type Size Used Priority\n/dev/zram0 partition 32767 0 100\n' > "$W/c/swaps"
 	printf '  video     ok      sun4i-drm\n  audio     ok      rk817\n  battery   ok      80%%\n' > "$W/c/hwsummary"
 	echo 7 > "$W/c/run/logs/boot-n"
-	: > "$W/c/run/logs/boot/boot-7.log"
+	: > "$W/c/logs/boot/boot-7.log"   # the log of the boot is on the card only (there is no copy in RAM)
 	echo "1700000000 7 boot OK completed: 9s" > "$W/c/logs/events.log"
 	: > "$W/c/cg/lume/cgroup.kill"
 	echo "Jan  9 04:24:48 lumeretro user.notice lume-index: lume-index: scan systems=16 games=33 added=0 failed=0 ms=370" > "$W/c/messages"

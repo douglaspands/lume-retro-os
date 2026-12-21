@@ -87,7 +87,7 @@ device_checks() {  # board
 
 	# Diagnostic logs (D14): the boot log exists and the boot finished
 	boot_n=$(cat "$LUME_RUN/logs/boot-n" 2>/dev/null)
-	check bootlog-written '[ -n "$boot_n" ] && { [ -f "$LUME_RUN/logs/boot/boot-$boot_n.log" ] || [ -f "$LOGS/boot/boot-$boot_n.log" ]; }' "boot ${boot_n:-?}"
+	check bootlog-written '[ -n "$boot_n" ] && [ -f "$LOGS/boot/boot-$boot_n.log" ]' "boot ${boot_n:-?}"
 	check boot-completed '[ -n "$boot_n" ] && awk -v n="$boot_n" "\$2 == n && / boot OK completed/ {f=1} END {exit !f}" "$LOGS/events.log"' "$(awk -v n="$boot_n" '$2 == n && / boot / {l=$0} END {print l}' "$LOGS/events.log" 2>/dev/null)"
 	check logs-dirs '[ -d "$LOGS/boot" ] && [ -d "$LOGS/hw" ] && [ -d "$LOGS/metrics" ] && [ -d "$LOGS/frontend" ]' "$(ls -A "$LOGS" 2>/dev/null | tr '\n' ' ')"
 
