@@ -266,7 +266,7 @@ class Daemon:
         btaudio.chmod(0o755)
         # the levels of the outputs (task 7.2) and the active output the jack service writes
         self.levels = tmp / "audio"
-        self.output = tmp / "audio-output"
+        self.output = tmp / "audio-state"
         # a fake backlight (max 255 at 60%)
         self.backlight = tmp / "backlight"
         (self.backlight / "panel").mkdir(parents=True)
@@ -319,6 +319,12 @@ class Daemon:
     def level(self, output: str = "speaker"):
         p = self.levels / f"level-{output}"
         return p.read_text() if p.exists() else None
+
+    def set_output(self, word: str):
+        """The audio state the jack and btaudio services publish (docs/SERVICOS.md, section 4)
+        with `word` as the active output."""
+        wired = "headphones" if word == "headphones" else "speaker"
+        self.output.write_text(f"version 1\noutput {word}\nwired {wired}\n")
 
     def amixer_calls(self) -> list[str]:
         return self.amixer_log.read_text().splitlines() if self.amixer_log.exists() else []
@@ -696,7 +702,7 @@ def test_r36s_each_output_has_its_own_level(r36s):
     r36s.levels.mkdir()
     (r36s.levels / "level-speaker").write_text("70\n")
     (r36s.levels / "level-headphones").write_text("30\n")
-    r36s.output.write_text("headphones\n")
+    r36s.set_output("headphones")
     c = r36s.client()
     r36s.press("volume-keys", CODES["KEY_VOLUMEUP"])
     r36s.release("volume-keys", CODES["KEY_VOLUMEUP"])
@@ -704,7 +710,7 @@ def test_r36s_each_output_has_its_own_level(r36s):
     assert r36s.ra.recv(64) == b"LUME_LEVEL right 35 4db3ff"
     assert r36s.ctl_state("Master")[0] == 157      # headphones 35% = -27.5 dB under the ref 231 (13.4 headphones curve)
     assert r36s.level("headphones") == "35\n" and r36s.level("speaker") == "70\n"
-    r36s.output.write_text("speaker\n")
+    r36s.set_output("speaker")
     r36s.press("volume-keys", CODES["KEY_VOLUMEDOWN"])
     r36s.release("volume-keys", CODES["KEY_VOLUMEDOWN"])
     assert c.recv(16) == b"volume 65"
@@ -712,13 +718,58 @@ def test_r36s_each_output_has_its_own_level(r36s):
     assert r36s.ctl_state("Master")[0] == 180      # speaker 65% = -13 dB under the ref 215 (13.4 speaker curve)
     assert r36s.level("headphones") == "35\n" and r36s.level("speaker") == "65\n"
     # an unknown word in the output file is the speaker
-    r36s.output.write_text("hdmi\n")
+    r36s.set_output("hdmi")
     r36s.press("volume-keys", CODES["KEY_VOLUMEDOWN"])
     r36s.release("volume-keys", CODES["KEY_VOLUMEDOWN"])
     assert c.recv(16) == b"volume 60"
     assert r36s.level("speaker") == "60\n"
     # the R36S Master has no switch: never "on"/"off" on it
     assert not any("sset Master" in l and l.endswith((" on", " off")) for l in r36s.amixer_calls())
+    c.close()
+
+
+AUDIO_STATES = [
+    # the texts of lume-core's audio.rs tests (the writers' side is tests/audio/test_jack.sh and
+    # test_btaudio.sh): the active output the volume keys follow, the speaker for all the rest
+    ("version 1\noutput headphones\nwired headphones\n", "headphones"),
+    ("version 1\noutput speaker\nwired speaker\n", "speaker"),
+    ("version 1\nbluetooth AA:BB:CC:DD:EE:FF /org/bluealsa/hci0/dev_AA_BB_CC_DD_EE_FF/a2dpsrc/sink\n"
+     "output bluetooth\nwired headphones\n", "bluetooth"),
+    ("version 1\n", "speaker"),
+    # another version, a cut state, no version line, the old one-word file: the speaker
+    ("version 2\noutput headphones\n", "speaker"),
+    ("version 1\noutput headphones", "speaker"),
+    ("output headphones\n", "speaker"),
+    ("headphones\n", "speaker"),
+    ("version 1\n" + "x" * 400 + "\noutput headphones\n", "headphones"),
+    ("version 1\noutput " + "h" * 400 + "\n", "speaker"),
+]
+
+
+@pytest.mark.parametrize("text,want", AUDIO_STATES)
+def test_the_volume_keys_read_the_audio_state_as_audio_rs_does(r36s, text, want):
+    r36s.levels.mkdir()
+    (r36s.levels / "level-speaker").write_text("70\n")
+    (r36s.levels / "level-headphones").write_text("30\n")
+    r36s.output.write_text(text)
+    c = r36s.client()
+    r36s.press("volume-keys", CODES["KEY_VOLUMEUP"])
+    r36s.release("volume-keys", CODES["KEY_VOLUMEUP"])
+    c.recv(16)
+    assert r36s.level(want) == {"speaker": "75\n", "headphones": "35\n", "bluetooth": "75\n"}[want]
+    c.close()
+
+
+def test_without_the_audio_state_the_keys_move_the_speaker(r36s):
+    # the GA36 without a headset has no state: absent means the speaker
+    r36s.levels.mkdir()
+    (r36s.levels / "level-speaker").write_text("70\n")
+    assert not r36s.output.exists()
+    c = r36s.client()
+    r36s.press("volume-keys", CODES["KEY_VOLUMEUP"])
+    r36s.release("volume-keys", CODES["KEY_VOLUMEUP"])
+    assert c.recv(16) == b"volume 75"
+    assert r36s.level("speaker") == "75\n"
     c.close()
 
 
@@ -733,7 +784,7 @@ def test_r36s_volume_keys_go_to_the_bluetooth_headset(r36s):
     r36s.levels.mkdir()
     (r36s.levels / "level-speaker").write_text("70\n")
     (r36s.levels / "level-headphones").write_text("30\n")
-    r36s.output.write_text("bluetooth\n")
+    r36s.set_output("bluetooth")
     r36s.ctl("Master", 100, lim="0 - 255")
     c = r36s.client()
     r36s.press("volume-keys", CODES["KEY_VOLUMEUP"])
@@ -751,7 +802,7 @@ def test_r36s_volume_keys_go_to_the_bluetooth_headset(r36s):
     assert r36s.amixer_calls() == []
     assert r36s.ctl_state("Master")[0] == 100
     # the headset dropped: the wired output is back and the keys move it again
-    r36s.output.write_text("speaker\n")
+    r36s.set_output("speaker")
     r36s.press("volume-keys", CODES["KEY_VOLUMEDOWN"])
     r36s.release("volume-keys", CODES["KEY_VOLUMEDOWN"])
     assert c.recv(16) == b"volume 65"
@@ -763,7 +814,7 @@ def test_r36s_volume_keys_go_to_the_bluetooth_headset(r36s):
 def test_bluetooth_headset_mute_and_top_stay_on_the_grid(r36s):
     r36s.levels.mkdir()
     (r36s.levels / "level-bluetooth").write_text("5\n")
-    r36s.output.write_text("bluetooth\n")
+    r36s.set_output("bluetooth")
     c = r36s.client()
     _r36s_vol(r36s, "KEY_VOLUMEDOWN", c)
     _r36s_vol(r36s, "KEY_VOLUMEDOWN", c)    # already at 0%: stays
@@ -802,7 +853,7 @@ def test_r36s_speaker_amplifier_never_comes_on_with_the_headphones(r36s):
     c = r36s.client()
     r36s.levels.mkdir()
     (r36s.levels / "level-headphones").write_text("0\n")
-    r36s.output.write_text("headphones\n")
+    r36s.set_output("headphones")
     r36s.ctl("Master", 100, lim="0 - 255")
     r36s.ctl("Internal Speakers", 0, lim="0 - 1", sw="off")
     for key in ("KEY_VOLUMEUP", "KEY_VOLUMEUP", "KEY_VOLUMEDOWN"):
@@ -818,7 +869,7 @@ def test_r36s_unsaved_level_reads_back_on_the_curve_of_the_active_output(r36s, o
     # no level file: the Master (raw 172) is 58% on the speaker curve and 46% on the headphones
     # one, so a key up is 60% (raw 175 on ref 215) or 50% (raw 177 on ref 231), task 13.4
     c = r36s.client()
-    r36s.output.write_text(f"{output}\n")
+    r36s.set_output(output)
     r36s.ctl("Master", 172, lim="0 - 255")
     _r36s_vol(r36s, "KEY_VOLUMEUP", c)
     assert r36s.ctl_state("Master")[0] == raw

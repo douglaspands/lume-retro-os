@@ -113,7 +113,7 @@
  * described in OUT.persona.dev (name, ids, phys, keys and axes). LUME_INPUT_AMIXER replaces amixer,
  * LUME_INPUT_BACKLIGHT replaces /sys/class/backlight, LUME_SLEEP_DIR replaces the sleep
  * folder /run/lume/sleep, LUME_INPUT_LEVEL_DIR the level folder /storage/system/audio and
- * LUME_INPUT_AUDIO_OUTPUT the active output file /run/lume/audio/output and
+ * LUME_INPUT_AUDIO_OUTPUT the audio state /run/lume/audio/state (its key "output") and
  * LUME_INPUT_BTAUDIO the headset's level program /usr/libexec/lume/btaudio.
  */
 #define _GNU_SOURCE
@@ -1033,26 +1033,56 @@ static void mixer_set(const char *amixer, const char *card, const char *ctl, con
 		waitpid(pid, NULL, 0);
 }
 
-/* The active output: "headphones" when the jack service wrote it (R36S, device-fixes D10),
- * "bluetooth" while a Bluetooth headset is the output (the btaudio service, launcher-
- * adjustments 7.2), else "speaker" (the GA36 has one wired level: its jack switch is
- * mechanical). */
+/* The active output, the key "output" of the audio state /run/lume/audio/state (the contract
+ * of docs/SERVICOS.md, section 19; lume-core's audio.rs reads the same text): "headphones" when
+ * the jack service wrote it (R36S, device-fixes D10), "bluetooth" while a Bluetooth headset is
+ * the output (the btaudio service, launcher-adjustments 7.2), else "speaker": no state (the GA36
+ * has one wired level, its jack switch is mechanical, and has no state without a headset), a
+ * state of another version, or any other word. The state:
+ *   version 1
+ *   output headphones
+ *   wired headphones */
 static const char *audio_output(void)
 {
 	const char *path = getenv("LUME_INPUT_AUDIO_OUTPUT");
-	char buf[32] = "";
-	FILE *f = fopen(path ? path : "/run/lume/audio/output", "re");
-	const char *out;
+	char buf[256];
+	const char *out = "speaker";
+	int first = 1;
+	FILE *f = fopen(path ? path : "/run/lume/audio/state", "re");
 
-	if (f) {
-		if (!fgets(buf, sizeof(buf), f))
-			buf[0] = 0;
-		fclose(f);
+	if (!f)
+		return "speaker";
+	while (fgets(buf, sizeof(buf), f)) {
+		char *line;
+
+		/* a line longer than the buffer is none of ours: the rest of it is skipped */
+		if (!strchr(buf, '\n')) {
+			int c;
+
+			while ((c = fgetc(f)) != EOF && c != '\n')
+				;
+			if (first)
+				break;
+			continue;
+		}
+		line = trim(buf);
+		if (first) {
+			if (strcmp(line, "version 1"))
+				break;
+			first = 0;
+			continue;
+		}
+		if (strncmp(line, "output ", 7))
+			continue;
+		line = trim(line + 7);
+		if (!strcmp(line, "headphones"))
+			out = "headphones";
+		else if (!strcmp(line, "bluetooth"))
+			out = "bluetooth";
+		break;
 	}
-	out = trim(buf);
-	if (!strcmp(out, "headphones"))
-		return "headphones";
-	return !strcmp(out, "bluetooth") ? "bluetooth" : "speaker";
+	fclose(f);
+	return out;
 }
 
 /* The level of the Bluetooth headset (launcher-adjustments 7.2): "btaudio volume <pct>"

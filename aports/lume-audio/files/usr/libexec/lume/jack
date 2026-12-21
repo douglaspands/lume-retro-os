@@ -19,20 +19,25 @@
 # Every message also goes to the kernel log (KMSG), so the logd trace keeps it: the
 # service runs under supervise-daemon, whose stdout goes nowhere.
 #
-# The active output goes to OUTPUT_FILE ("speaker" or "headphones"), so the volume keys
-# (lume-input) and the launcher change the level of that output (task 7.2); not while a
-# Bluetooth headset is the output (see set_output).
+# The active output goes to the key output of the audio state, /run/lume/audio/state
+# ("speaker" or "headphones"; docs/SERVICOS.md, section 4), so the volume keys (lume-input) and
+# the launcher change the level of that output (task 7.2); not while a Bluetooth headset is the
+# output (see set_output). The state has more than one writer (btaudio writes its keys too): each
+# keeps its keys as parts in AUDIO_PARTS and state.sh publishes the whole state from them.
 #
 # Environment for the tests: BOARD_FILE, AMIXER, JACK_EVDEV (the event device to read),
 # INPUT_SYSFS (default /sys/class/input), KMSG (default /dev/kmsg), LEVEL_DIR (default
-# /storage/system/audio), OUTPUT_FILE (default /run/lume/audio/output), AUDIO_LIBDIR
-# (volume.sh, default this folder), EVENT_SIZE (bytes of one struct input_event).
+# /storage/system/audio), AUDIO_DIR (default /run/lume/audio), AUDIO_PARTS (default
+# /run/lume/audio-work), AUDIO_LIBDIR (volume.sh, default this folder), STATE_LIB (state.sh,
+# default next to volume.sh), EVENT_SIZE (bytes of one struct input_event).
 BOARD_FILE=${BOARD_FILE:-/etc/lume/board}
 AMIXER=${AMIXER:-amixer}
 INPUT_SYSFS=${INPUT_SYSFS:-/sys/class/input}
 KMSG=${KMSG:-/dev/kmsg}
-OUTPUT_FILE=${OUTPUT_FILE:-/run/lume/audio/output}
+AUDIO_DIR=${AUDIO_DIR:-/run/lume/audio}
+AUDIO_PARTS=${AUDIO_PARTS:-/run/lume/audio-work}
 . "${AUDIO_LIBDIR:-${0%/*}}/volume.sh"
+. "${STATE_LIB:-${AUDIO_LIBDIR:-${0%/*}}/state.sh}"
 CARD=rk817int
 JACK_NAME="rk817_int Headphones"
 
@@ -75,16 +80,14 @@ set_output_gain() {  # <raw> : the one place that writes the volume control
 	"$AMIXER" -c "$CARD" -q sset 'Master' "$1" >/dev/null 2>&1
 }
 
-# The active output for lume-input and the launcher, written by rename (never half a word).
-# The wired output always goes to OUTPUT_FILE-wired too; while a Bluetooth headset is the
-# output (the btaudio service wrote "bluetooth" next to it, launcher-adjustments 7.2) the
-# active output stays "bluetooth", and btaudio puts the wired one back when the headset goes.
+# The active output for lume-input and the launcher, in the audio state (whole, by rename: never
+# half a state). The wired output always goes to the key wired too; while a Bluetooth headset is
+# the output (btaudio has its key bluetooth, launcher-adjustments 7.2) the active output stays
+# "bluetooth", and btaudio puts the wired one back when the headset goes.
 set_output() {  # <speaker|headphones>
-	mkdir -p "${OUTPUT_FILE%/*}" 2>/dev/null
-	echo "$1" > "$OUTPUT_FILE-wired.tmp" 2>/dev/null &&
-		mv -f "$OUTPUT_FILE-wired.tmp" "$OUTPUT_FILE-wired" 2>/dev/null
-	[ -f "${OUTPUT_FILE%/*}/bluetooth" ] && return 0
-	echo "$1" > "$OUTPUT_FILE.tmp" 2>/dev/null && mv -f "$OUTPUT_FILE.tmp" "$OUTPUT_FILE" 2>/dev/null
+	state_part "$AUDIO_PARTS" wired "$1" 2>/dev/null
+	[ -f "$AUDIO_PARTS/bluetooth" ] || state_part "$AUDIO_PARTS" output "$1" 2>/dev/null
+	state_publish "$AUDIO_DIR/state" 1 "$AUDIO_PARTS" 2>/dev/null
 	return 0
 }
 
