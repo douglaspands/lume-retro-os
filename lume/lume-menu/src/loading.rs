@@ -231,22 +231,23 @@ mod tests {
     }
 
     fn screens() -> Vec<(Screen, Progress, &'static str)> {
-        let mut fsck = Progress::steps(2, 3, "ld_part").with_title("ld_tfsck");
-        fsck.label = Label::Unit("ld_part".into());
+        // the tasks that have a writer: trim (indeterminate) and card2 (by steps, and by bytes)
+        let mut counted = Progress::steps(2, 3, "ld_part").with_title("ld_tcard2");
+        counted.label = Label::Unit("ld_part".into());
         let mut trim = Progress::steps(0, 0, "ld_wait").with_title("ld_ttrim");
         trim.bar = Bar::Indet;
-        let mut push = Progress::steps(1, 3, "ld_pu1").with_title("ld_tpush");
-        push.bar = Bar::Bytes;
-        push.bytes = 216_000_000;
-        push.bytes_total = 432_000_000;
+        let mut bytes = Progress::steps(1, 3, "ld_c2").with_title("ld_tcard2");
+        bytes.bar = Bar::Bytes;
+        bytes.bytes = 216_000_000;
+        bytes.bytes_total = 432_000_000;
         vec![
             (Screen::Game { name: "Sample game".into(), system: "Sample console".into() }, Progress::steps(2, 3, "ld_l2"), "load"),
             (Screen::Game { name: "Sample game".into(), system: "Sample console".into() }, Progress::steps(2, 3, "ld_e2"), "exit"),
             (Screen::Power { reboot: false }, Progress::steps(2, 3, "ld_e2").with_title("off1"), "power"),
             (Screen::Power { reboot: true }, Progress::steps(3, 3, "ld_p3").with_title("reboot1"), "power"),
-            (Screen::Task { title: "ld_tfsck".into() }, fsck, "fsck"),
+            (Screen::Task { title: "ld_tcard2".into() }, counted, "card2"),
             (Screen::Task { title: "ld_ttrim".into() }, trim, "trim"),
-            (Screen::Task { title: "ld_tpush".into() }, push, "push"),
+            (Screen::Task { title: "ld_tcard2".into() }, bytes, "card2"),
             (Screen::Boot, Progress::steps(3, 4, "ld_b3"), "boot"),
         ]
     }

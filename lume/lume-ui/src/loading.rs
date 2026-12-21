@@ -341,19 +341,19 @@ mod tests {
     fn a_task_that_ends_done_is_shown_done_once_and_a_failed_one_goes() {
         let d = lume_core::testdir::TestDir::create("lume-ui-loading-done");
         let mut readers: Vec<(&'static str, Reader)> = loading::LONG_TASKS.iter().map(|t| (*t, Reader::new(&d, t))).collect();
-        let mut w = progress::Publisher::new(&d, "fsck").unwrap();
+        let mut w = progress::Publisher::new(&d, "card2").unwrap();
         w.step(1, 2, "ld_part").unwrap();
         let shown = task_to_show(&mut readers, None);
-        assert_eq!(shown.as_ref().map(|(t, p)| (t.as_str(), p.state)), Some(("fsck", State::Run)));
+        assert_eq!(shown.as_ref().map(|(t, p)| (t.as_str(), p.state)), Some(("card2", State::Run)));
         w.end(State::Done).unwrap();
         let done = task_to_show(&mut readers, shown.as_ref());
-        assert_eq!(done.as_ref().map(|(t, p)| (t.as_str(), p.state)), Some(("fsck", State::Done)), "the end, for its full bar");
+        assert_eq!(done.as_ref().map(|(t, p)| (t.as_str(), p.state)), Some(("card2", State::Done)), "the end, for its full bar");
         assert_eq!(task_to_show(&mut readers, done.as_ref()), None, "then nothing");
         // a file left done from before is never shown
         assert_eq!(task_to_show(&mut readers, None), None);
         // a failed task goes at once
-        let mut w = progress::Publisher::new(&d, "push").unwrap();
-        w.step(1, 3, "ld_pu1").unwrap();
+        let mut w = progress::Publisher::new(&d, "trim").unwrap();
+        w.step(1, 3, "ld_wait").unwrap();
         let shown = task_to_show(&mut readers, None);
         w.end(State::Fail).unwrap();
         assert_eq!(task_to_show(&mut readers, shown.as_ref()), None);

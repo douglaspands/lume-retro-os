@@ -22,36 +22,39 @@ check "no folder: success and nothing created" '[ $? = 0 ] && [ ! -e "$PROGRESS_
 
 mkdir -p "$PROGRESS_DIR"
 
-### a step: the frozen format, with the fake clock and our pid
-progress push steps 2 3 ld_pu2 ld_tpush
-want="v=1${NL}state=run${NL}bar=steps${NL}step=2${NL}total=3${NL}text=ld_pu2${NL}title=ld_tpush${NL}t=1234${NL}pid=$$"
-check "steps: the frozen format" '[ "$(cat "$PROGRESS_DIR/push")" = "$want" ]'
-check "steps: no temporary left" '[ "$(ls -A "$PROGRESS_DIR")" = push ]'
+### a step: the frozen format, with the fake clock and our pid. The same text, with pid 345, is read
+### by lume-core's progress.rs (progress::tests::the_text_the_shell_writes_is_read): v=1, key=value
+### lines, the title and the step as translation keys. The tasks are the ones that have writers
+### (lume-integration 3.4): the name of a task is only a file name to this function.
+progress card2 steps 2 4 ld_c2 ld_tcard2
+want="v=1${NL}state=run${NL}bar=steps${NL}step=2${NL}total=4${NL}text=ld_c2${NL}title=ld_tcard2${NL}t=1234${NL}pid=$$"
+check "steps: the frozen format" '[ "$(cat "$PROGRESS_DIR/card2")" = "$want" ]'
+check "steps: no temporary left" '[ "$(ls -A "$PROGRESS_DIR")" = card2 ]'
 
 ### bytes and a counted unit
 FAKE_UP=1300
-progress push bytes 1 3 ld_pu1 ld_tpush 270000000 540000000
-check "bytes: done and total" 'grep -qx "bar=bytes" "$PROGRESS_DIR/push" && grep -qx "bytes=270000000" "$PROGRESS_DIR/push" && grep -qx "bytes_total=540000000" "$PROGRESS_DIR/push" && grep -qx "t=1300" "$PROGRESS_DIR/push"'
+progress card2 bytes 1 3 ld_c1 ld_tcard2 270000000 540000000
+check "bytes: done and total" 'grep -qx "bar=bytes" "$PROGRESS_DIR/card2" && grep -qx "bytes=270000000" "$PROGRESS_DIR/card2" && grep -qx "bytes_total=540000000" "$PROGRESS_DIR/card2" && grep -qx "t=1300" "$PROGRESS_DIR/card2"'
 progress load steps 1 3 ld_l1
 check "without a title: no title line" '! grep -q "^title=" "$PROGRESS_DIR/load"'
-progress fsck steps 2 3 unit:ld_part ld_tfsck
-check "unit: unit= instead of text=" 'grep -qx "unit=ld_part" "$PROGRESS_DIR/fsck" && ! grep -q "^text=" "$PROGRESS_DIR/fsck"'
-check "no bytes: lines left out" '! grep -q "^bytes" "$PROGRESS_DIR/fsck"'
+progress trim steps 2 3 unit:ld_part ld_ttrim
+check "unit: unit= instead of text=" 'grep -qx "unit=ld_part" "$PROGRESS_DIR/trim" && ! grep -q "^text=" "$PROGRESS_DIR/trim"'
+check "no bytes: lines left out" '! grep -q "^bytes" "$PROGRESS_DIR/trim"'
 
 ### the end: the last write again with the state; another task's end does nothing
 FAKE_UP=1400
-progress_end fsck done
-check "end: done keeps the step and moves the clock" '[ "$(sed -n "2p;4p" "$PROGRESS_DIR/fsck" | tr "\n" " ")" = "state=done step=2 " ] && grep -qx "t=1400" "$PROGRESS_DIR/fsck"'
-progress fsck steps 3 3 unit:ld_part ld_tfsck
-progress_end push fail
-check "end: the end of a task not current is ignored" 'grep -qx "state=run" "$PROGRESS_DIR/push"'
-progress_end fsck fail
-check "end: fail" 'grep -qx "state=fail" "$PROGRESS_DIR/fsck"'
+progress_end trim done
+check "end: done keeps the step and moves the clock" '[ "$(sed -n "2p;4p" "$PROGRESS_DIR/trim" | tr "\n" " ")" = "state=done step=2 " ] && grep -qx "t=1400" "$PROGRESS_DIR/trim"'
+progress trim steps 3 3 unit:ld_part ld_ttrim
+progress_end card2 fail
+check "end: the end of a task not current is ignored" 'grep -qx "state=run" "$PROGRESS_DIR/card2"'
+progress_end trim fail
+check "end: fail" 'grep -qx "state=fail" "$PROGRESS_DIR/trim"'
 
 ### clear
-progress_clear fsck
-check "clear: the file is gone" '[ ! -e "$PROGRESS_DIR/fsck" ]'
-progress_clear fsck
+progress_clear trim
+check "clear: the file is gone" '[ ! -e "$PROGRESS_DIR/trim" ]'
+progress_clear trim
 check "clear: twice is harmless" '[ $? = 0 ]'
 
 ### a planted temporary (a link to another file) is never written through
