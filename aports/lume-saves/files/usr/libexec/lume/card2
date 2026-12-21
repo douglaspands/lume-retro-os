@@ -65,8 +65,9 @@ set_status() {
 # fail <code> <reason>: the end of a run that did not build the card
 fail() {
 	[ -n "${BOOT_MOUNTED:-}" ] && $C2_UMOUNT "$WORK/boot" 2>/dev/null
-	progress_end "$TASK" fail
+	# the status before the end of the task: the launcher reads it when the screen goes
 	set_status "fail $1"
+	progress_end "$TASK" fail
 	event card FAIL "card2: $2"
 	log "card2: $2"
 	rm -rf "$WORK" "$PIDF"
@@ -342,8 +343,8 @@ flush
 dd if="$DST" of="$WORK/back" bs=512 count=1 2>/dev/null
 cmp -s "$WORK/table" "$WORK/back" || fail verify "sector 0 differs after the signature"
 
-progress_end "$TASK" done
 set_status "ok $((P2N * 512))"
+progress_end "$TASK" done
 event card OK "card2: built: BOOT $(grep -c '' "$WORK/list") files, ROMS $((P2N * 512)) bytes"
 log "card2: built"
 rm -rf "$WORK" "$PIDF"

@@ -2245,6 +2245,206 @@ fn card_matches_the_prototype_ruler() {
     assert!(cv.has_text("Select") && !cv.has_text("Navigate") && cv.has_text("Back"));
 }
 
+/// The Card item with a card of 31.9 GB in slot 2 (launcher-adjustments 20.2), in `lang`, with
+/// `spare` bytes unused after ROMS and the service's folder present.
+fn open_card2(c: &Card, lang: &str, spare: Option<u64>) -> App<FakeSystem> {
+    let mut a = app(c, FakeSystem { free: Some(58_400_000_000), spare, card2: Some(31_900_000_000), ..Default::default() });
+    a.card_run = c.root.join("cardrun");
+    fs::create_dir_all(&a.card_run).unwrap();
+    a.settings.language = lang.into();
+    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    go_dock(&mut a, DockItem::Settings);
+    press(&mut a, Action::A);
+    while a.set_rows()[a.settings_focus] != SetRow::Card {
+        press(&mut a, Action::Down);
+    }
+    a
+}
+
+/// The panel's pill holds the line `text`.
+fn pill_on(a: &App<FakeSystem>, cv: &FakeCanvas, text: &str) -> bool {
+    let Some(pill) = cv.fills.iter().find(|(r, col)| *col == a.theme.color("sel_bg") && r.x > 280).map(|(r, _)| *r) else { return false };
+    cv.texts.iter().any(|(t, r)| t == text && r.y >= pill.y && r.bottom() <= pill.bottom())
+}
+
+#[test]
+fn card2_line_only_with_a_card_in_slot_2() {
+    // launcher-adjustments 20.1/20.2: the last line of the Card panel, with the card's size
+    let c = card("card2-line", 3, false);
+    let mut a = open_card(&c, Some(58_400_000_000));
+    assert!(!draw_texts(&mut a).has_text("Install on card 2"));
+    assert_eq!(a.panel_rows(SetRow::Card).len(), 1);
+    let mut a = open_card2(&c, "en", None);
+    assert_eq!(a.panel_rows(SetRow::Card).len(), 2, "Optimize now and Install on card 2");
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Install on card 2") && cv.has_text("31.9 GB"));
+    let y = |cv: &FakeCanvas, s: &str| cv.texts.iter().find(|(t, r)| t == s && r.x > 280).map(|(_, r)| r.y).unwrap_or_else(|| panic!("{s}"));
+    assert!(y(&cv, "Optimize now") < y(&cv, "Install on card 2"));
+    assert!(!all_texts(&cv).contains("Erases everything"), "its note only with the focus on it");
+    // the focus on it: its note at the foot, the hint to select it
+    press(&mut a, Action::A);
+    press(&mut a, Action::Down);
+    let cv = draw_texts(&mut a);
+    assert!(pill_on(&a, &cv, "Install on card 2"), "{}", all_texts(&cv));
+    assert!(all_texts(&cv).contains("Erases everything on card 2"), "{}", all_texts(&cv));
+    assert!(cv.has_text("Navigate") && cv.has_text("Select"));
+    // with the expansion offered too, it is the third action
+    let mut a = open_card2(&c, "en", Some(3_700_000_000));
+    answer_plan(&mut a, "all 3700000000\n");
+    assert_eq!(a.panel_rows(SetRow::Card).len(), 3);
+    press(&mut a, Action::A);
+    press(&mut a, Action::Down);
+    let cv = draw_texts(&mut a);
+    assert!(pill_on(&a, &cv, "Expand to the end of the card"));
+    press(&mut a, Action::Down);
+    let cv = draw_texts(&mut a);
+    assert!(pill_on(&a, &cv, "Install on card 2"));
+    assert!(all_texts(&cv).contains("Erases everything") && !all_texts(&cv).contains("The games start using this space"), "its note in the place of the expansion's");
+}
+
+#[test]
+fn card2_confirms_then_asks_the_service_without_a_restart() {
+    let c = card("card2-ask", 3, false);
+    let mut a = open_card2(&c, "en", None);
+    fs::write(a.card_run.join("card2-status"), "fail write\n").unwrap(); // an earlier run
+    press(&mut a, Action::A);
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Format and install") && cv.has_text("Cancel"));
+    assert!(all_texts(&cv).contains("Everything on card 2 (31.9 GB) will be erased."), "{}", all_texts(&cv));
+    // the affirmative on top, Cancel below with the focus
+    let y = |s: &str| cv.texts.iter().find(|(t, _)| t == s).map(|(_, r)| r.y).unwrap();
+    assert!(y("Format and install") < y("Cancel"));
+    assert!(pill_on(&a, &cv, "Cancel") || cv.fills.iter().any(|(r, col)| *col == a.theme.color("sel_bg") && r.y <= y("Cancel") && r.bottom() >= y("Cancel")));
+    // Cancel: back on the panel, nothing asked
+    press(&mut a, Action::A);
+    assert!(!a.card_run.join("build-card2").exists() && a.exit.is_none());
+    assert!(draw_texts(&mut a).has_text("Install on card 2"));
+    // B closes it as well
+    press(&mut a, Action::A);
+    press(&mut a, Action::B);
+    assert!(!a.card_run.join("build-card2").exists());
+    // Up, A: the request to lume-card; no restart, the old result goes
+    press(&mut a, Action::A);
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    assert!(a.card_run.join("build-card2").exists(), "the request");
+    assert!(!a.card_run.join("card2-status").exists(), "the earlier result is gone");
+    assert_eq!(a.exit, None);
+    assert!(!draw_texts(&mut a).has_text("Could not write to card 2"));
+}
+
+#[test]
+fn card2_runs_as_a_long_task_then_shows_its_result() {
+    let c = card("card2-run", 3, false);
+    let mut a = open_card2(&c, "en", None);
+    a.clock_cs = Some(1000);
+    press(&mut a, Action::A);
+    press(&mut a, Action::Down);
+    // the service's steps cover the launcher (the task card2 of lume-card)
+    let p = Progress::steps(2, 4, "ld_c2").with_title("ld_tcard2");
+    assert!(a.handle(Ev::LongTask(Some(("card2".into(), p)))));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Installing on card 2") && cv.has_text("Copying the system") && cv.has_text("2/4"), "{:?}", cv.texts);
+    assert!(!a.handle(Ev::Input(Action::B, false)), "no input while it runs");
+    // it failed: the screen goes at once, the panel reads the result
+    fs::write(a.card_run.join("card2-status"), "fail write\n").unwrap();
+    assert!(a.handle(Ev::LongTask(None)));
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("Could not write to card 2") && all_texts(&cv).contains("Nothing changed on the system card."), "{}", all_texts(&cv));
+    // done: the bar runs to full, then the panel with the size of the new ROMS
+    let p = Progress::steps(4, 4, "ld_c4").with_title("ld_tcard2");
+    a.handle(Ev::LongTask(Some(("card2".into(), p.clone()))));
+    fs::write(a.card_run.join("card2-status"), "ok 29700000000\n").unwrap();
+    let mut done = p.clone();
+    done.state = lume_core::progress::State::Done;
+    a.handle(Ev::LongTask(Some(("card2".into(), done))));
+    let mut n = 0;
+    while a.long_task.is_some() && n < 100 {
+        a.clock_cs = Some(1000 + n * 5);
+        draw_texts(&mut a);
+        std::thread::sleep(Duration::from_millis(10));
+        a.handle(Ev::Tick);
+        n += 1;
+    }
+    assert!(a.long_task.is_none(), "the screen went");
+    let cv = draw_texts(&mut a);
+    assert!(cv.has_text("29.7 GB for the games") && all_texts(&cv).contains("Card 2 now boots from slot 1 of both consoles."), "{}", all_texts(&cv));
+    // every reason of the service has its text; running is no result
+    for (status, want) in [
+        ("fail small\n", "Card 2 is too small"),
+        ("fail mounted\n", "Card 2 is in use"),
+        ("fail system\n", "That is the system card"),
+        ("fail nocard\n", "Card 2 not found"),
+        ("fail verify\n", "The check failed"),
+        ("fail notsd\n", "Could not install"),
+        ("fail source\n", "Could not install"),
+    ] {
+        fs::write(c.root.join("cardrun/card2-status"), status).unwrap();
+        let mut a = open_card2(&c, "en", None);
+        assert!(draw_texts(&mut a).has_text(want), "{status:?}");
+    }
+    fs::write(c.root.join("cardrun/card2-status"), "running\n").unwrap();
+    let mut a = open_card2(&c, "en", None);
+    let cv = draw_texts(&mut a);
+    assert!(!cv.texts.iter().any(|(t, r)| r.x > 280 && (t.contains("for the games") || t.contains("Could not"))));
+}
+
+#[test]
+fn card2_fits_the_panel_in_every_language() {
+    // the fullest panels: an optimization's result and the BOOT check, the unused space with the
+    // expansion offered (its last run good or failed), card 2 with a result; with the console's
+    // font, nothing clipped, nothing past the panel, the whole note of the focused card 2
+    if std::env::var_os("LUME_FONT").is_none() {
+        return;
+    }
+    let c = card("card2-fit", 3, false);
+    let m = c.root.join("storage/system/card");
+    fs::create_dir_all(&m).unwrap();
+    fs::write(m.join("last-trim"), "152\n").unwrap();
+    fs::write(m.join("last-check"), "152\n").unwrap();
+    fs::write(m.join("last-trim-result"), "ok 1288490188\n").unwrap();
+    fs::write(m.join("last-boot-check"), "fail errors left\n").unwrap();
+    fs::write(m.join("last-expand"), "160\n").unwrap();
+    for expanded in ["ok 3700000000\n", "fail the volume is dirty\n"] {
+        fs::write(m.join("last-expand-result"), expanded).unwrap();
+        for status in ["", "ok 29700000000\n", "fail write\n"] {
+            for lang in ["en", "pt", "es"] {
+                if status.is_empty() {
+                    let _ = fs::remove_file(c.root.join("cardrun/card2-status"));
+                } else {
+                    fs::create_dir_all(c.root.join("cardrun")).unwrap();
+                    fs::write(c.root.join("cardrun/card2-status"), status).unwrap();
+                }
+                let mut a = open_card2(&c, lang, Some(3_700_000_000));
+                answer_plan(&mut a, "all 3700000000\n");
+                press(&mut a, Action::A);
+                for _ in 0..2 {
+                    press(&mut a, Action::Down);
+                }
+                let what = format!("{lang} expansion {expanded:?} card2 {status:?}");
+                let cv = draw_texts(&mut a);
+                assert!(pill_on(&a, &cv, a.texts.get("card2_row")), "{what}");
+                assert!(cv.clipped.is_empty(), "{what}: {:?}", cv.clipped);
+                let panel = cv.fills.iter().find(|(r, col)| *col == a.theme.color("panel_bg") && r.w > 300).map(|(r, _)| *r).unwrap();
+                assert!(cv.texts.iter().filter(|(_, r)| r.x > 280 && r.y > panel.y && r.y < panel.bottom()).all(|(_, r)| r.right() <= panel.right() && r.bottom() <= panel.bottom()), "{what}");
+                let key = match status.split(' ').next().unwrap() {
+                    "ok" => "card2_ok_note",
+                    "fail" => "card2_fail_note",
+                    _ => "card2_note",
+                };
+                let all = cv.texts.iter().filter(|(_, r)| r.x > 280 && r.y < panel.bottom()).map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(" ");
+                assert!(all.contains(a.texts.get(key)), "{what}: the whole note in {all:?}");
+                // the confirmation fits too
+                press(&mut a, Action::A);
+                let cv = draw_texts(&mut a);
+                assert!(cv.clipped.is_empty() && cv.has_text(a.texts.get("card2_yes")), "{what} confirmation: {:?}", cv.clipped);
+            }
+        }
+    }
+}
+
 #[test]
 fn display_option_hides_the_battery_percent() {
     let c = card("display", 3, false);

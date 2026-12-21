@@ -43,6 +43,9 @@ pub trait SystemAdapter {
     /// Bytes of the card after the end of the games partition, unused by any partition
     /// (launcher-adjustments 15.4: shown with the way through the PC, never touched here)
     fn card_spare(&self) -> Option<u64>;
+    /// Bytes of the card in slot 2 that "Install on card 2" may format (launcher-adjustments
+    /// 20.2): an SD card none of whose partitions is mounted; None without one
+    fn card2(&self) -> Option<u64>;
     /// The brightness risk zone of the board (launcher-adjustments 2.4, P-95): None unless its
     /// lume-input profile declares `backlight_warn`.
     fn brightness_zone(&self) -> Option<BrightnessZone> {
@@ -631,6 +634,10 @@ impl SystemAdapter for RealSystem {
         spare_after(&self.sys.join("class/block"), &mounted_partition(&mounts, "/storage")?)
     }
 
+    fn card2(&self) -> Option<u64> {
+        lume_core::cardreq::slot2_card(&self.sys.join("class/block"), &std::fs::read_to_string("/proc/mounts").ok()?)
+    }
+
     fn network(&self) -> (bool, bool) {
         read_network(&self.sys)
     }
@@ -666,6 +673,8 @@ pub struct FakeSystem {
     pub pc: bool,
     pub free: Option<u64>,
     pub spare: Option<u64>,
+    /// the card in slot 2 (its bytes)
+    pub card2: Option<u64>,
     /// the brightness last saved with `save_brightness` (the dimming never saves)
     pub saved_bri: Option<u8>,
     /// the board's brightness risk zone (the GA36's: `brightness_zone(8, 10, None)`)
@@ -725,6 +734,9 @@ impl SystemAdapter for FakeSystem {
     }
     fn card_spare(&self) -> Option<u64> {
         self.spare
+    }
+    fn card2(&self) -> Option<u64> {
+        self.card2
     }
     fn brightness_zone(&self) -> Option<BrightnessZone> {
         self.zone
