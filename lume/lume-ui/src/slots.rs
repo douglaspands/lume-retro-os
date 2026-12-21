@@ -23,14 +23,18 @@ pub enum SlotRow {
     New(u32),
     /// a saved state: RetroArch's key ("0", "3", "auto") and the file date
     Saved { key: String, stamp: Option<Stamp> },
+    /// "Copies of the save" (lume-link 5.1, D7): the copies made before the matches, how
+    /// many; the last row, only when there is one
+    Copies(usize),
 }
 
 impl SlotRow {
-    /// RetroArch's key of the row's slot ("New slot": its free number).
+    /// RetroArch's key of the row's slot ("New slot": its free number; none for the copies).
     pub fn key(&self) -> String {
         match self {
             SlotRow::New(n) => n.to_string(),
             SlotRow::Saved { key, .. } => key.clone(),
+            SlotRow::Copies(_) => String::new(),
         }
     }
 }
@@ -51,6 +55,8 @@ pub enum Outcome {
     Start(Slot),
     /// Yes in the confirmation: delete this RetroArch slot ("0", "auto")
     Delete(String),
+    /// A on "Copies of the save": their list
+    Copies,
 }
 
 #[derive(Debug, Clone)]
@@ -110,11 +116,12 @@ impl SlotList {
         match a {
             Action::B => return Outcome::Back,
             Action::A => {
-                return Outcome::Start(match &self.rows[self.focus] {
-                    SlotRow::New(n) => Slot::Fresh(*n),
-                    SlotRow::Saved { key, .. } if key == "auto" => Slot::Auto,
-                    SlotRow::Saved { key, .. } => Slot::N(key.parse().unwrap_or(0)),
-                })
+                return match &self.rows[self.focus] {
+                    SlotRow::New(n) => Outcome::Start(Slot::Fresh(*n)),
+                    SlotRow::Saved { key, .. } if key == "auto" => Outcome::Start(Slot::Auto),
+                    SlotRow::Saved { key, .. } => Outcome::Start(Slot::N(key.parse().unwrap_or(0))),
+                    SlotRow::Copies(_) => Outcome::Copies,
+                }
             }
             // "New slot" has nothing to delete; the focus starts on No
             Action::X if matches!(self.rows[self.focus], SlotRow::Saved { .. }) => self.ask = Some(1),
@@ -240,6 +247,18 @@ mod tests {
         l.focus = 3;
         l.replace_rows(vec![SlotRow::New(1), saved("auto"), saved("0")]);
         assert_eq!(l.focus, 2, "the last one was deleted: the new last");
+    }
+
+    #[test]
+    fn the_copies_of_the_save_open_their_list_and_are_never_deleted_here() {
+        let mut rows = list(1).rows;
+        rows.push(SlotRow::Copies(3));
+        let mut l = SlotList::new(GameRef { sys: 0, i: 0 }, rows);
+        l.key(Action::Up);
+        assert_eq!(l.focused(), Some(&SlotRow::Copies(3)), "the last row");
+        l.key(Action::X);
+        assert_eq!(l.ask, None, "nothing to delete");
+        assert_eq!(l.key(Action::A), Outcome::Copies);
     }
 
     #[test]
