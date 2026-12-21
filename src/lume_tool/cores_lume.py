@@ -84,6 +84,8 @@ PATCH_MARKERS = {
     "libretro-gambatte": "[Gambatte] link: ",
     # the mark at the end of the save state of the one 32/64-bit layout (lume-link 11.7)
     "libretro-genesis-plus-gx": "LUME-PTR64-STATE",
+    # the same mark, in the SICPU of the one 32/64-bit save state layout (lume-link 11.9)
+    "libretro-snes9x2005-plus": "LUME-PTR64-STATE",
 }
 
 FLAGS = {

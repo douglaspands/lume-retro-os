@@ -1,0 +1,522 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Mon, 21 Dec 2026 17:31:43 -0300
+Subject: [PATCH] state: one save state layout on 32-bit and 64-bit builds
+
+The save state copied SCPUState, SICPU and SSA1 byte for byte. Their
+pointers and `long` fields have 4 bytes on a 32-bit build and 8 on a
+64-bit one, so an ARM 32-bit build wrote states of 531676 bytes and an
+ARM 64-bit one of 564544, and retro_unserialize refused the state of
+the other build (its size check): RetroArch netplay between the two
+failed with "Netplay savestate loading failed: Prepare for desync!".
+
+The state now has the layout of a 64-bit build on every build
+(lume_w_cpu, lume_w_icpu, lume_w_sa1: each pointer and `long` in an
+8-byte, 8-aligned field), pinned by _Static_assert, and on a 64-bit
+build checked field by field against the structures themselves. No
+pointer value is written: the load rebuilds PC, PCBase and the opcode
+tables as before, and CPU.WaitAddress and CPU.PCAtOpcodeStart (the idle
+loop pointers the CPU compares with PC) are written as the SNES address
+they point at and found again on load. Of the SA1, only the fields the
+load takes are written, and the bytes of the APU block the APU does not
+write are zeroed. The state has the same bytes on 32 and 64 bits.
+
+ICPU.UNUSED1 and ICPU.S9xOpcodes carry the mark "LUME-PTR64-STATE". A
+state with the mark keeps the CPU event it was waiting for on load:
+S9xReschedule moved on to the next event and skipped the pending one,
+so a loaded game drifted from the one that kept running (one HBlank
+less), which netplay sees as a desync. A 64-bit build reads its old
+states (same layout, no mark: the idle loop pointers are dropped, the
+load reschedules as before); a 32-bit build still reads a state of the
+old 32-bit size the upstream way (lume-link 11.9, Lume Retro OS).
+---
+ libretro.c | 420 +++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 405 insertions(+), 15 deletions(-)
+
+diff --git a/libretro.c b/libretro.c
+index f64b71c..33db253 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -822,7 +822,358 @@ void retro_reset(void)
+    S9xSoftReset();
+ }
+ 
+-size_t retro_serialize_size(void)
++/* Lume Retro OS: one save state layout on 32-bit and 64-bit builds (lume-link 11.9).
++ *
++ * The state copied SCPUState, SICPU and SSA1 byte for byte. Their pointers and `long`
++ * fields have 4 bytes on a 32-bit build and 8 on a 64-bit one, so a 32-bit and a 64-bit
++ * build wrote states of different sizes and each refused the state of the other
++ * (retro_unserialize checks the size): no netplay between an ARM 32-bit and an ARM
++ * 64-bit console.
++ *
++ * The state now has the layout of a 64-bit build on every build (the lume_w_* structures:
++ * every pointer and `long` in an 8-byte, 8-aligned field), which a 64-bit build keeps as it
++ * was. No pointer value goes into the state: the load rebuilds PC, PCBase and the opcode
++ * tables as before, and CPU.WaitAddress and CPU.PCAtOpcodeStart (the idle loop pointers the
++ * CPU compares with PC) are written as the SNES address they point at and found again on
++ * load, so the state has the same bytes on every build. Of the SA1, only the fields the load
++ * takes are written. ICPU.UNUSED1 and ICPU.S9xOpcodes carry the mark LUME_STATE_MAGIC; a
++ * state with it also keeps the pending CPU event on load (no S9xReschedule), so a loaded
++ * game goes on as the saved one did. A 64-bit build reads its old states (same layout, no
++ * mark: the idle loop pointers are dropped); a 32-bit build still reads a state of the old
++ * 32-bit size the upstream way. */
++#include <limits.h>
++
++#define LUME_STATE_MAGIC     "LUME-PTR64-STATE"
++#define LUME_STATE_MAGIC_LEN 16
++#define LUME_SNES_ADDR_VALID (1ull << 32)
++
++/* the mark, kept whole in the library (the package checks the patch was built) */
++__attribute__((used)) const char lume_state_magic[LUME_STATE_MAGIC_LEN + 1] = LUME_STATE_MAGIC;
++
++typedef uint64_t lume_u64 __attribute__((aligned(8)));
++typedef int64_t  lume_s64 __attribute__((aligned(8)));
++
++typedef struct
++{
++   uint32_t Flags;
++   bool     BranchSkip;
++   bool     NMIActive;
++   uint8_t  IRQActive;
++   bool     WaitingForInterrupt;
++   bool     InDMA;
++   uint8_t  WhichEvent;
++   lume_u64 PC;               /* 0 */
++   lume_u64 PCBase;           /* 0 */
++   lume_u64 PCAtOpcodeStart;  /* SNES address | LUME_SNES_ADDR_VALID, or 0 */
++   lume_u64 WaitAddress;      /* SNES address | LUME_SNES_ADDR_VALID, or 0 */
++   uint32_t WaitCounter;
++   lume_s64 Cycles;
++   lume_s64 NextEvent;
++   lume_s64 V_Counter;
++   lume_s64 MemSpeed;
++   lume_s64 MemSpeedx2;
++   lume_s64 FastROMSpeed;
++   uint32_t SaveStateVersion;
++   bool     SRAMModified;
++   uint32_t NMITriggerPoint;
++   bool     UNUSED2;
++   bool     TriedInterleavedMode2;
++   uint32_t NMICycleCount;
++   uint32_t IRQCycleCount;
++} lume_w_cpu;
++
++typedef struct __attribute__((aligned(8)))
++{
++   char       Magic[LUME_STATE_MAGIC_LEN]; /* UNUSED1 and S9xOpcodes */
++   SRegisters Registers;
++   uint8_t    _Carry;
++   uint8_t    _Zero;
++   uint8_t    _Negative;
++   uint8_t    _Overflow;
++   bool       CPUExecuting;
++   uint32_t   ShiftedPB;
++   uint32_t   ShiftedDB;
++   uint32_t   Frame;
++   uint32_t   UNUSED2;
++   uint32_t   UNUSED3;
++} lume_w_icpu;
++
++typedef struct
++{
++   lume_u64      S9xOpcodes;   /* 0 */
++   uint8_t       _Carry;
++   uint8_t       _Zero;
++   uint8_t       _Negative;
++   uint8_t       _Overflow;
++   bool          CPUExecuting;
++   uint32_t      ShiftedPB;
++   uint32_t      ShiftedDB;
++   uint32_t      Flags;
++   bool          Executing;
++   bool          NMIActive;
++   uint8_t       IRQActive;
++   bool          WaitingForInterrupt;
++   bool          Waiting;
++   lume_u64      PC;           /* 0, like every pointer of SSA1 */
++   lume_u64      PCBase;
++   lume_u64      BWRAM;
++   lume_u64      PCAtOpcodeStart;
++   lume_u64      WaitAddress;
++   uint32_t      WaitCounter;
++   lume_u64      WaitByteAddress1;
++   lume_u64      WaitByteAddress2;
++   lume_u64      Map      [MEMMAP_NUM_BLOCKS];
++   lume_u64      WriteMap [MEMMAP_NUM_BLOCKS];
++   int16_t       op1;
++   int16_t       op2;
++   int32_t       arithmetic_op;
++   lume_s64      sum;
++   bool          overflow;
++   uint8_t       VirtualBitmapFormat;
++   uint8_t       in_char_dma;
++   uint8_t       variable_bit_pos;
++   SSA1Registers Registers;
++} lume_w_sa1;
++
++/* the layout of the state, the same on every build */
++_Static_assert(sizeof(lume_w_cpu) == 128, "lume_w_cpu layout");
++_Static_assert(sizeof(lume_w_icpu) == 64, "lume_w_icpu layout");
++_Static_assert(sizeof(lume_w_sa1) == 65680, "lume_w_sa1 layout");
++_Static_assert(offsetof(lume_w_cpu, Cycles) == 56 && offsetof(lume_w_cpu, SaveStateVersion) == 104,
++               "lume_w_cpu layout");
++_Static_assert(offsetof(lume_w_icpu, Registers) == 16, "lume_w_icpu layout");
++_Static_assert(offsetof(lume_w_sa1, op1) == 65640 && offsetof(lume_w_sa1, Registers) == 65660,
++               "lume_w_sa1 layout");
++#if UINTPTR_MAX == UINT64_MAX && LONG_MAX == INT64_MAX
++/* on a 64-bit build it is the layout of the structures themselves (the old states) */
++#define LUME_SAME(T, W, f) _Static_assert(offsetof(T, f) == offsetof(W, f), #T "." #f)
++_Static_assert(sizeof(SCPUState) == sizeof(lume_w_cpu), "SCPUState");
++LUME_SAME(SCPUState, lume_w_cpu, WhichEvent);
++LUME_SAME(SCPUState, lume_w_cpu, PC);
++LUME_SAME(SCPUState, lume_w_cpu, PCAtOpcodeStart);
++LUME_SAME(SCPUState, lume_w_cpu, WaitAddress);
++LUME_SAME(SCPUState, lume_w_cpu, WaitCounter);
++LUME_SAME(SCPUState, lume_w_cpu, Cycles);
++LUME_SAME(SCPUState, lume_w_cpu, FastROMSpeed);
++LUME_SAME(SCPUState, lume_w_cpu, SaveStateVersion);
++LUME_SAME(SCPUState, lume_w_cpu, NMITriggerPoint);
++LUME_SAME(SCPUState, lume_w_cpu, TriedInterleavedMode2);
++LUME_SAME(SCPUState, lume_w_cpu, IRQCycleCount);
++_Static_assert(sizeof(SICPU) == sizeof(lume_w_icpu), "SICPU");
++LUME_SAME(SICPU, lume_w_icpu, Registers);
++LUME_SAME(SICPU, lume_w_icpu, CPUExecuting);
++LUME_SAME(SICPU, lume_w_icpu, ShiftedPB);
++LUME_SAME(SICPU, lume_w_icpu, UNUSED3);
++_Static_assert(sizeof(SSA1) == sizeof(lume_w_sa1), "SSA1");
++LUME_SAME(SSA1, lume_w_sa1, CPUExecuting);
++LUME_SAME(SSA1, lume_w_sa1, ShiftedPB);
++LUME_SAME(SSA1, lume_w_sa1, Flags);
++LUME_SAME(SSA1, lume_w_sa1, Waiting);
++LUME_SAME(SSA1, lume_w_sa1, PC);
++LUME_SAME(SSA1, lume_w_sa1, WaitCounter);
++LUME_SAME(SSA1, lume_w_sa1, WaitByteAddress1);
++LUME_SAME(SSA1, lume_w_sa1, Map);
++LUME_SAME(SSA1, lume_w_sa1, WriteMap);
++LUME_SAME(SSA1, lume_w_sa1, op1);
++LUME_SAME(SSA1, lume_w_sa1, arithmetic_op);
++LUME_SAME(SSA1, lume_w_sa1, sum);
++LUME_SAME(SSA1, lume_w_sa1, overflow);
++LUME_SAME(SSA1, lume_w_sa1, variable_bit_pos);
++LUME_SAME(SSA1, lume_w_sa1, Registers);
++#endif
++
++#define LUME_CP(dst, src, f) (dst).f = (src).f
++
++/* the PC pointer S9xSetPCBase makes for a SNES address, without changing the CPU */
++static uint8_t* lume_snes_to_pc(uint32_t address)
++{
++   uint8_t* pc = CPU.PC;
++   uint8_t* pcbase = CPU.PCBase;
++   long memspeed = CPU.MemSpeed;
++   long memspeedx2 = CPU.MemSpeedx2;
++   uint8_t* p;
++
++   S9xSetPCBase(address);
++   p = CPU.PC;
++   CPU.PC = pc;
++   CPU.PCBase = pcbase;
++   CPU.MemSpeed = memspeed;
++   CPU.MemSpeedx2 = memspeedx2;
++   return p;
++}
++
++/* a PC pointer as the SNES address it stands for: the bank of PC first, then every block */
++static uint64_t lume_pc_to_snes(const uint8_t* p)
++{
++   uintptr_t off;
++   uint32_t block;
++
++   if (!p)
++      return 0;
++   off = (uintptr_t) p - (uintptr_t) CPU.PCBase;
++   if (off <= 0xffff && lume_snes_to_pc(ICPU.ShiftedPB | (uint32_t) off) == p)
++      return LUME_SNES_ADDR_VALID | ICPU.ShiftedPB | (uint32_t) off;
++   for (block = 0; block < MEMMAP_NUM_BLOCKS; block++)
++   {
++      uint32_t address = block << MEMMAP_SHIFT;
++      off = (uintptr_t) p - (uintptr_t) (lume_snes_to_pc(address) - (address & 0xffff));
++      if (off >= (address & 0xffff) && off < (address & 0xffff) + MEMMAP_BLOCK_SIZE)
++         return LUME_SNES_ADDR_VALID | (address & 0xff0000) | (uint32_t) off;
++   }
++   return 0;
++}
++
++static uint8_t* lume_snes_addr_to_pc(uint64_t v)
++{
++   return (v & LUME_SNES_ADDR_VALID) ? lume_snes_to_pc((uint32_t) v & 0xffffff) : NULL;
++}
++
++static void lume_save_cpu(uint8_t* buffer)
++{
++   lume_w_cpu w;
++   memset(&w, 0, sizeof(w));
++   LUME_CP(w, CPU, Flags);
++   LUME_CP(w, CPU, BranchSkip);
++   LUME_CP(w, CPU, NMIActive);
++   LUME_CP(w, CPU, IRQActive);
++   LUME_CP(w, CPU, WaitingForInterrupt);
++   LUME_CP(w, CPU, InDMA);
++   LUME_CP(w, CPU, WhichEvent);
++   w.PCAtOpcodeStart = lume_pc_to_snes(CPU.PCAtOpcodeStart);
++   w.WaitAddress = lume_pc_to_snes(CPU.WaitAddress);
++   LUME_CP(w, CPU, WaitCounter);
++   LUME_CP(w, CPU, Cycles);
++   LUME_CP(w, CPU, NextEvent);
++   LUME_CP(w, CPU, V_Counter);
++   LUME_CP(w, CPU, MemSpeed);
++   LUME_CP(w, CPU, MemSpeedx2);
++   LUME_CP(w, CPU, FastROMSpeed);
++   LUME_CP(w, CPU, SaveStateVersion);
++   LUME_CP(w, CPU, SRAMModified);
++   LUME_CP(w, CPU, NMITriggerPoint);
++   LUME_CP(w, CPU, UNUSED2);
++   LUME_CP(w, CPU, TriedInterleavedMode2);
++   LUME_CP(w, CPU, NMICycleCount);
++   LUME_CP(w, CPU, IRQCycleCount);
++   memcpy(buffer, &w, sizeof(w));
++}
++
++/* the idle loop pointers are found again by lume_load_cpu_pointers, once the memory map of
++   the state is in place */
++static uint64_t lume_pc_at_opcode_start, lume_wait_address;
++
++/* `marked`: a state of this layout (else an old 64-bit state, whose pointers are dropped) */
++static void lume_load_cpu(const uint8_t* buffer, bool marked)
++{
++   lume_w_cpu w;
++   memcpy(&w, buffer, sizeof(w));
++   LUME_CP(CPU, w, Flags);
++   LUME_CP(CPU, w, BranchSkip);
++   LUME_CP(CPU, w, NMIActive);
++   LUME_CP(CPU, w, IRQActive);
++   LUME_CP(CPU, w, WaitingForInterrupt);
++   LUME_CP(CPU, w, InDMA);
++   LUME_CP(CPU, w, WhichEvent);
++   lume_pc_at_opcode_start = marked ? w.PCAtOpcodeStart : 0;
++   lume_wait_address = marked ? w.WaitAddress : 0;
++   LUME_CP(CPU, w, WaitCounter);
++   CPU.Cycles = (long) w.Cycles;
++   CPU.NextEvent = (long) w.NextEvent;
++   CPU.V_Counter = (long) w.V_Counter;
++   CPU.MemSpeed = (long) w.MemSpeed;
++   CPU.MemSpeedx2 = (long) w.MemSpeedx2;
++   CPU.FastROMSpeed = (long) w.FastROMSpeed;
++   LUME_CP(CPU, w, SaveStateVersion);
++   LUME_CP(CPU, w, SRAMModified);
++   LUME_CP(CPU, w, NMITriggerPoint);
++   LUME_CP(CPU, w, UNUSED2);
++   LUME_CP(CPU, w, TriedInterleavedMode2);
++   LUME_CP(CPU, w, NMICycleCount);
++   LUME_CP(CPU, w, IRQCycleCount);
++}
++
++static void lume_load_cpu_pointers(void)
++{
++   CPU.PCAtOpcodeStart = lume_snes_addr_to_pc(lume_pc_at_opcode_start);
++   CPU.WaitAddress = lume_snes_addr_to_pc(lume_wait_address);
++}
++
++static void lume_save_icpu(uint8_t* buffer)
++{
++   lume_w_icpu w;
++   memset(&w, 0, sizeof(w));
++   memcpy(w.Magic, lume_state_magic, LUME_STATE_MAGIC_LEN);
++   LUME_CP(w, ICPU, Registers);
++   LUME_CP(w, ICPU, _Carry);
++   LUME_CP(w, ICPU, _Zero);
++   LUME_CP(w, ICPU, _Negative);
++   LUME_CP(w, ICPU, _Overflow);
++   LUME_CP(w, ICPU, CPUExecuting);
++   LUME_CP(w, ICPU, ShiftedPB);
++   LUME_CP(w, ICPU, ShiftedDB);
++   LUME_CP(w, ICPU, Frame);
++   LUME_CP(w, ICPU, UNUSED2);
++   LUME_CP(w, ICPU, UNUSED3);
++   memcpy(buffer, &w, sizeof(w));
++}
++
++/* S9xOpcodes is set again by S9xFixCycles at the end of the load */
++static void lume_load_icpu(const uint8_t* buffer)
++{
++   lume_w_icpu w;
++   memcpy(&w, buffer, sizeof(w));
++   LUME_CP(ICPU, w, Registers);
++   LUME_CP(ICPU, w, _Carry);
++   LUME_CP(ICPU, w, _Zero);
++   LUME_CP(ICPU, w, _Negative);
++   LUME_CP(ICPU, w, _Overflow);
++   LUME_CP(ICPU, w, CPUExecuting);
++   LUME_CP(ICPU, w, ShiftedPB);
++   LUME_CP(ICPU, w, ShiftedDB);
++   LUME_CP(ICPU, w, Frame);
++   LUME_CP(ICPU, w, UNUSED2);
++   LUME_CP(ICPU, w, UNUSED3);
++}
++
++static lume_w_sa1 lume_sa1;
++
++/* only the fields retro_unserialize takes from the SA1 of the state: the others are made
++   again on load or kept from the process, and would only make two equal games differ */
++static void lume_save_sa1(uint8_t* buffer)
++{
++   lume_w_sa1* w = &lume_sa1;
++   memset(w, 0, sizeof(*w));
++   LUME_CP(*w, SA1, Flags);
++   LUME_CP(*w, SA1, NMIActive);
++   LUME_CP(*w, SA1, IRQActive);
++   LUME_CP(*w, SA1, WaitingForInterrupt);
++   LUME_CP(*w, SA1, op1);
++   LUME_CP(*w, SA1, op2);
++   LUME_CP(*w, SA1, arithmetic_op);
++   LUME_CP(*w, SA1, sum);
++   LUME_CP(*w, SA1, overflow);
++   LUME_CP(*w, SA1, Registers);
++   memcpy(buffer, w, sizeof(*w));
++}
++
++static void lume_load_sa1(const uint8_t* buffer, SSA1* sa1_state)
++{
++   lume_w_sa1* w = &lume_sa1;
++   memcpy(w, buffer, sizeof(*w));
++   LUME_CP(*sa1_state, *w, Flags);
++   LUME_CP(*sa1_state, *w, NMIActive);
++   LUME_CP(*sa1_state, *w, IRQActive);
++   LUME_CP(*sa1_state, *w, WaitingForInterrupt);
++   LUME_CP(*sa1_state, *w, op1);
++   LUME_CP(*sa1_state, *w, op2);
++   LUME_CP(*sa1_state, *w, arithmetic_op);
++   LUME_CP(*sa1_state, *w, sum);
++   LUME_CP(*sa1_state, *w, overflow);
++   LUME_CP(*sa1_state, *w, Registers);
++}
++
++/* the size of the upstream state, the size of an old state of this build */
++static size_t lume_native_state_size(void)
+ {
+    return sizeof(CPU) + sizeof(ICPU) + sizeof(PPU) + sizeof(DMA) +
+           0x10000 + 0x20000 + 0x20000 + 0x8000 +
+@@ -834,6 +1185,12 @@ size_t retro_serialize_size(void)
+           sizeof(SA1) + sizeof(s7r) + sizeof(rtc_f9);
+ }
+ 
++size_t retro_serialize_size(void)
++{
++   return lume_native_state_size() - sizeof(CPU) - sizeof(ICPU) - sizeof(SA1) +
++          sizeof(lume_w_cpu) + sizeof(lume_w_icpu) + sizeof(lume_w_sa1);
++}
++
+ bool retro_serialize(void* data, size_t size)
+ {
+    int32_t i;
+@@ -847,10 +1204,11 @@ bool retro_serialize(void* data, size_t size)
+ #endif
+    S9xUpdateRTC();
+    S9xSRTCPreSaveState();
+-   memcpy(buffer, &CPU, sizeof(CPU));
+-   buffer += sizeof(CPU);
+-   memcpy(buffer, &ICPU, sizeof(ICPU));
+-   buffer += sizeof(ICPU);
++   /* Lume: the CPU and the SA1 in the layout of every build, without pointers */
++   lume_save_cpu(buffer);
++   buffer += sizeof(lume_w_cpu);
++   lume_save_icpu(buffer);
++   buffer += sizeof(lume_w_icpu);
+    memcpy(buffer, &PPU, sizeof(PPU));
+    buffer += sizeof(PPU);
+    memcpy(buffer, &DMA, sizeof(DMA));
+@@ -873,6 +1231,8 @@ bool retro_serialize(void* data, size_t size)
+    memcpy(buffer, &SoundData, sizeof(SoundData));
+    buffer += sizeof(SoundData);
+ #else
++   /* Lume: the bytes of the block the APU does not write are zero, not the frontend's */
++   memset(buffer, 0, SPC_SAVE_STATE_BLOCK_SIZE);
+    S9xAPUSaveState(buffer);
+    buffer += SPC_SAVE_STATE_BLOCK_SIZE;
+ #endif
+@@ -880,8 +1240,8 @@ bool retro_serialize(void* data, size_t size)
+    SA1.Registers.PC = SA1.PC - SA1.PCBase;
+    S9xSA1PackStatus();
+ 
+-   memcpy(buffer, &SA1, sizeof(SA1));
+-   buffer += sizeof(SA1);
++   lume_save_sa1(buffer);
++   buffer += sizeof(lume_w_sa1);
+    memcpy(buffer, &s7r, sizeof(s7r));
+    buffer += sizeof(s7r);
+    memcpy(buffer, &rtc_f9, sizeof(rtc_f9));
+@@ -898,15 +1258,31 @@ bool retro_unserialize(const void* data, size_t size)
+ #endif
+    uint32_t sa1_old_flags = SA1.Flags;
+    SSA1 sa1_state;
++   /* Lume: the layout of every build, or an old state of this build (the upstream way;
++      a different size only on a 32-bit build) */
++   bool lume_layout = size == retro_serialize_size();
++   bool lume_marked;
+ 
+-   if (size != retro_serialize_size())
++   if (!lume_layout && size != lume_native_state_size())
+       return false;
++   lume_marked = lume_layout &&
++      !memcmp(buffer + sizeof(lume_w_cpu), lume_state_magic, LUME_STATE_MAGIC_LEN);
+ 
+    S9xReset();
+-   memcpy(&CPU, buffer, sizeof(CPU));
+-   buffer += sizeof(CPU);
+-   memcpy(&ICPU, buffer, sizeof(ICPU));
+-   buffer += sizeof(ICPU);
++   if (lume_layout)
++   {
++      lume_load_cpu(buffer, lume_marked);
++      buffer += sizeof(lume_w_cpu);
++      lume_load_icpu(buffer);
++      buffer += sizeof(lume_w_icpu);
++   }
++   else
++   {
++      memcpy(&CPU, buffer, sizeof(CPU));
++      buffer += sizeof(CPU);
++      memcpy(&ICPU, buffer, sizeof(ICPU));
++      buffer += sizeof(ICPU);
++   }
+    memcpy(&PPU, buffer, sizeof(PPU));
+    buffer += sizeof(PPU);
+    memcpy(&DMA, buffer, sizeof(DMA));
+@@ -939,8 +1315,16 @@ bool retro_unserialize(const void* data, size_t size)
+    buffer += SPC_SAVE_STATE_BLOCK_SIZE;
+ #endif
+ 
+-   memcpy(&sa1_state, buffer, sizeof(sa1_state));
+-   buffer += sizeof(sa1_state);
++   if (lume_layout)
++   {
++      lume_load_sa1(buffer, &sa1_state);
++      buffer += sizeof(lume_w_sa1);
++   }
++   else
++   {
++      memcpy(&sa1_state, buffer, sizeof(sa1_state));
++      buffer += sizeof(sa1_state);
++   }
+ 
+    /* SA1 state must be restored 'by hand' */
+    SA1.Flags               = sa1_state.Flags;
+@@ -972,10 +1356,16 @@ bool retro_unserialize(const void* data, size_t size)
+ #endif
+    ICPU.ShiftedPB = ICPU.Registers.PB << 16;
+    ICPU.ShiftedDB = ICPU.Registers.DB << 16;
++   if (lume_layout)
++      lume_load_cpu_pointers();
+    S9xSetPCBase(ICPU.ShiftedPB + ICPU.Registers.PC);
+    S9xUnpackStatus();
+    S9xFixCycles();
+-   S9xReschedule();
++   /* Lume: a state of this layout keeps the event the CPU was waiting for (WhichEvent,
++      NextEvent): S9xReschedule would skip it (it moves on from an event just handled), and
++      a loaded game would drift from the one that kept running (netplay) */
++   if (!lume_marked)
++      S9xReschedule();
+    return true;
+ }
+ 
