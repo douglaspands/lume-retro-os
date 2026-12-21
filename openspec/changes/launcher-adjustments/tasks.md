@@ -98,6 +98,9 @@ menu do sistema da `device-fixes` já mesclado.
 | 20.1 | — | USUARIO | AG+PR | opus (a aprovar) | 3 | |
 | 20.2 | 20.1 | — | AG | opus (a aprovar) | 4 | |
 | 20.3 | 20.2 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
+| 21.1 | — | USUARIO | AG+PR | opus (a aprovar) | 3 | |
+| 21.2 | 21.1 | — | AG | opus (a aprovar) | 4 | |
+| 21.3 | 21.2 | GA36, R36S, USUARIO | PR | — | 5 | J1, J2 |
 | 4.1 | 2.1, 2.2, 2.3, 3.3, 5.3, 6.3, 6.4, 6.5, 7.3, 7.5, 7.4, 8.2, 8.4, 9.1, 10.1, 11.2, 12.2, 12.3, 12.4, 12.5, 13.2, 14.2, 15.1, 15.2, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.11, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 3 | |
 | 4.2 | 4.1 | GA36, USUARIO | PR | — | 4 | J1 |
 | 4.3 | 4.2 | R36S, USUARIO | PR | — | 5 | J2 |
@@ -415,6 +418,14 @@ O usuário: "quero que tenha opção de colocar o segundo cartão, e nas configu
     - **Testes:** `tests/card/test_card2.sh` (45 verificações, cartões em arquivo de 100, 300 e 1000 MiB, sem loop: o cartão montado e conferido byte a byte, as 7 recusas, falha depois de cada etapa e na conferência sem mexer no cartão do sistema e sem a assinatura, o pedido pelo `card-event`); `tests/sleep/test_sleep.sh` (+1); `lume-core` 236 (`slot2_card`); `lume-ui` 85 + 20 + 16 + 146, sem e com a Roboto (`card2_*`, com o painel mais cheio e a confirmação sem corte nos 3 idiomas).
     - **Sem prova de boot:** o boot do cartão montado não foi testado (nem na `vm`, que não tem o slot 2 nem a área de boot dos consoles); o teste só confere que o initramfs aceita a `ROMS` dele (`decide_p2` = `check`). Fica para a 20.3, nos consoles.
 - [ ] 20.3 Prova com o usuário nos dois consoles: um cartão de teste no slot 2, a cópia pelo launcher, o cartão copiado no slot 1 de cada console dá boot, a `ROMS` ocupa o cartão todo, e o cartão original sem mudança. Verificação: resultado anotado aqui e no `docs/BRINGUP-*.md`.
+
+## 21. Fotos dos jogos no launcher (pedido do usuário, 2026-12-21)
+
+O usuário: "Ao dar prints das telas nos jogos, na lista de consoles, ter um menu para ver as imagens. adicione no launcher." As fotos do Fn+Y já vão para `ROMS/screenshots/` com data e hora no nome (`docs/LAUNCHER.md`); falta onde vê-las.
+
+- [ ] 21.1 Protótipo, com a leitura de `docs/lume-launcher/README.md` antes: uma entrada "Fotos" na lista de consoles (o Dock), que só aparece com ao menos uma foto; a grade das fotos, da mais nova para a mais velha, com a data e, se der para saber, o sistema e o jogo de cada uma (decidir com o usuário se o nome da foto passa a levar o sistema e o jogo, e como as antigas aparecem); a foto em tela cheia com ◀▶ para passar, e Apagar com a confirmação de sempre ("Apagar" em cima, Cancelar com o foco); sem fotos, a entrada some. Verificação: aprovação do usuário tela a tela, com a régua a 640x480, nos três idiomas e nos temas.
+- [ ] 21.2 Código no `lume-ui` pelo protótipo aprovado: a entrada no Dock, a grade com miniaturas geradas sob demanda e guardadas (sem custo no launcher parado e sem nada novo no boot), a tela cheia e o apagar; o `lume-index` (ou a leitura da pasta) avisa quando uma foto nova chega. Verificação: testes do `lume-ui` pela régua do protótipo, pasta vazia, uma foto, muitas fotos (rolagem), foto corrompida, apagar, os três idiomas.
+- [ ] 21.3 Prova com o usuário nos dois consoles: tirar fotos em dois jogos com o Fn+Y, ver na entrada "Fotos", passar, apagar uma. Verificação: anotada aqui e no `docs/BRINGUP-*.md`, sem nome de jogo.
 
 ## 4. Build e provas nos consoles
 
