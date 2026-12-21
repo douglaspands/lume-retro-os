@@ -5,9 +5,10 @@ estado, FIFOs, sockets, pastas de pedidos e sinais de jogo, em `/run/lume/` e em
 `/run/user/<uid>/lume/` (o uid do usuário `game` é 1000). Change `lume-integration`, tarefa 1.1.
 Levantado **do código** (não das docs) em 2026-12-21; o método, repetível, está no fim.
 
-Este documento é só o inventário. O contrato comum (`/run/lume/<serviço>/state` e `cmd`, versão,
-cliente no `lume-core`) entra pela tarefa 1.2 e as migrações pelo grupo 3; até lá cada canal está
-**como é hoje**. As tabelas dizem o que existe, não o que deveria existir.
+As seções 1 a 18 são o inventário. O contrato comum (`/run/lume/<serviço>/state` e `cmd`, versão,
+cliente no `lume-core`) está congelado na seção 19 (tarefa 1.2) e as migrações vêm pelo grupo 3; até
+lá cada canal está **como é hoje**. As tabelas dizem o que existe, não o que deveria existir. A seção
+20 traz as decisões propostas para os itens da seção 17, a confirmar pelo usuário.
 
 ## Como ler
 
@@ -46,8 +47,8 @@ cliente no `lume-core`) entra pela tarefa 1.2 e as migrações pelo grupo 3; at�
 | | **Total** | | **106** |
 
 A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
-`reply.<id>` ou `udhcpd.*`). As seções 16 a 18 ficam fora da conta: o que parece canal e não é, o que não
-tem cliente hoje e o que mora ao lado de `/run/lume/`.
+`reply.<id>` ou `udhcpd.*`). As seções 16 a 20 ficam fora da conta: o que parece canal e não é, o que não
+tem cliente hoje, o que mora ao lado de `/run/lume/`, o contrato e as decisões propostas.
 
 ---
 
@@ -339,7 +340,7 @@ Fora da conta do resumo. Constam aqui para o teste do inventário (2.1) não os 
   `/run/lume-index.pid`, `/run/lume-selftest.pid`, e `/run/frontend.pid` (a sessão; o `lume-sleep` manda `SIGUSR1`
   para esse pid no desligamento pelo botão). Quem lê é o próprio script do OpenRC, o `selftest` e o `lume-sleep`.
 
-## 17. Sem cliente hoje (a decidir pela sessão principal)
+## 17. Sem cliente hoje (decisões propostas na seção 20)
 
 Caminhos que o código ou a documentação declaram, mas em que um dos lados não existe no código (conferido
 por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
@@ -374,7 +375,8 @@ por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
 
 - **Porta de comandos do RetroArch**, UDP `127.0.0.1:55355` (`network_cmd_port`): `lume-run` (`QUIT`, `GET_STATUS`,
   `SAVE_STATE`, `NETPLAY_CONNECT`), `lume-input` (`LUME_LEVEL`) e `lume-power` (`SHOW_MSG`) mandam; o RetroArch responde.
-  É um canal, mas é de rede e não tem caminho; fica para a 1.2 decidir se entra.
+  É um canal, mas é de rede e não tem caminho; a proposta da 1.2 é deixá-lo como exceção documentada,
+  fora do contrato de arquivos (seção 20, item 10).
 - **`$XDG_RUNTIME_DIR` sem o `lume/`:** `/run/user/1000/retroarch-defaults.cfg`, `retroarch-launcher.cfg`,
   `retroarch-reserve.cfg`, `retroarch-run.cfg` (o frontend `retroarch` escreve e o RetroArch lê, em cada jogo),
   `/run/user/1000/mesa` (o cache de shaders do frontend de reserva) e `/run/user/1000/lume-port-glibc` (a marca de
@@ -382,6 +384,130 @@ por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
 - **`/run/lume-deqp/lib`:** os links da biblioteca do dEQP, do PC (`gpu_conformance.py`).
 - **Programas por linha de comando:** `btaudio volume <pct>` (chamado por `lume-input` e `lume-ui`), `lume-clock save`,
   `usb-gadget console-host on|off`, `lume-power set|auto|reload|status`.
+
+## 19. Contrato dos canais (congelado na tarefa 1.2)
+
+Decisões D1 e D2 do design da change `lume-integration`. Código e testes: `lume/lume-core/src/contract.rs`
+(`cargo test -p lume-core contract`). Vale para todo canal **criado ou migrado** a partir daqui; os canais
+das seções 1 a 15 continuam como estão até a tarefa de migração do grupo deles (3.1 a 3.4).
+
+### 19.1 Lugar
+
+Cada serviço é dono de uma pasta `/run/lume/<serviço>/` (`paths::service_dir`, move com `LUME_RUN`), com dois
+canais:
+
+| Caminho | Tipo | Quem escreve | Quem lê |
+|---|---|---|---|
+| `/run/lume/<serviço>/state` | arquivo, trocado inteiro (temporário oculto na mesma pasta e `mv`) | só o serviço | qualquer cliente, pelo `contract::Reader` (Rust) ou `read` (shell) |
+| `/run/lume/<serviço>/cmd` | FIFO criada pelo serviço (`fifo_open` do `lib.sh`) | qualquer cliente, pelo `Service::send` (Rust) ou `printf` com `O_NONBLOCK` | só o serviço |
+
+O resultado de um pedido aparece no `state` ou no `events.log`, **nunca** como resposta no `cmd`. Os
+sinais de jogo de `/run/user/<uid>/lume/` (seção 6) ficam onde estão (D3) e não seguem este lugar.
+
+### 19.2 O `state`: linhas `chave valor`
+
+```text
+version 1
+phase awake
+seq 3
+member 1 ga36
+member 2 r36s
+pid 812
+note
+```
+
+- **Primeira linha:** `version <n>` (decimal, sem sinal nem espaço sobrando). Nenhuma outra linha usa a
+  chave `version`.
+- **Demais linhas:** `chave valor`, separados por **um** espaço; o valor é o resto da linha (pode ter
+  espaços no meio, como `member 1 ga36`). Valor vazio = só a chave (`note`). É o que o `read -r chave valor`
+  do busybox separa, e o `State::parse` lê igual.
+- **Chave:** 1 a 64 caracteres de `[a-z0-9_.-]`. Uma chave pode repetir (uma lista, em ordem).
+- **Valor:** sem caractere de controle (nem tab, nem `\r`) e sem espaço no começo ou no fim (o `read` do
+  shell os comeria). Nunca o nome de um jogo nem um caminho de ROM.
+- **Toda linha termina em `\n`**, a última também. Um arquivo sem o `\n` final está cortado e não é lido.
+- **`pid <n>` (opcional, reservado):** o processo que escreve o estado. Com ele, um `state` deixado por um
+  serviço que morreu (sem tempo de apagar) conta como "não roda". Processo de outro usuário (root, `EPERM`)
+  conta como vivo; zumbi não.
+- **Inteiro e atômico:** o serviço grava um temporário oculto na mesma pasta e renomeia por cima
+  (`atomic::replace` no Rust, `run_write` no shell). Quem lê vê o estado antigo ou o novo, inteiro.
+- **Ao parar**, o serviço apaga o `state` (ou deixa o `pid`, que o leitor confere).
+
+Escrita em shell (`lib.sh`):
+
+```sh
+run_write "$dir/state" "version 1
+phase $phase
+seq $seq
+pid $$"
+```
+
+Leitura em shell:
+
+```sh
+while read -r key value; do
+	case $key in
+	version) [ "$value" = 1 ] || { event svc FAIL "state version $value unknown"; break; } ;;
+	phase) phase=$value ;;
+	esac
+done < "$dir/state"
+```
+
+### 19.3 O leitor e a versão
+
+- O leitor conhece uma lista de versões (`Service::versions`); o escritor grava uma delas (`write_state`
+  recusa outra) e nunca grava fora do formato (`State::format` recusa chave ou valor inválido, e o estado
+  antigo fica).
+- **Versão desconhecida:** `Unavailable::Version(n)`: o serviço é tratado como indisponível, sem pânico e sem
+  ler errado, e o leitor registra **uma vez** por versão (por `Reader`) a linha
+  `<serviço> state version <n> unknown (this side knows 1): service treated as unavailable`.
+- **Chave nova numa versão conhecida:** ignorada por quem não a usa (não muda a versão). Mudar o sentido ou
+  o nome de uma chave muda a versão, no escritor e em todo leitor no mesmo build (D6).
+- Outros motivos (nenhum registra, o chamador decide): `NotRunning` (sem arquivo, ou o `pid` morreu), `Cut`
+  (sem o `\n` final), `Malformed(<o quê>)` (a mensagem nunca repete o texto lido), `Io`.
+
+### 19.4 O `cmd`: um pedido por linha, sem esperar
+
+- Uma linha `verbo [argumentos]`: verbo de `[a-z0-9_.-]`, argumentos separados por espaço, sem caractere
+  de controle nem espaço no fim, até 4096 bytes com o `\n` (`PIPE_BUF`: duas escritas nunca se misturam).
+  O serviço separa com `contract::parse_request` (Rust) ou `read -r verb args` (shell).
+- Quem pede abre a FIFO com `O_NONBLOCK` e **nunca a cria** (`fifo::send_line`). Volta na hora com:
+  `NotRunning` ("service not running": sem FIFO ou sem leitor), `Busy` (FIFO cheia: o pedido se perde),
+  `Invalid` (fora do formato, ou um arquivo comum no lugar da FIFO, que nunca é escrito).
+- Sem resposta no canal: o resultado sai no `state` (ou no `events.log`).
+
+### 19.5 Exceções em JSON
+
+Ficam em JSON, congelados em `lume-core/src/link.rs` e em [`LUME-LINK.md`](LUME-LINK.md), porque já são JSON
+versionado, o `lume-link` é Rust dos dois lados e as mensagens cruzam consoles (D2):
+
+| Caminho | Formato | Versão | Diferença do contrato |
+|---|---|---|---|
+| `/run/lume/link/state` | um objeto JSON e `\n`: `{"v":1,"phase":"search","pid":345,"me":0}` | campo `v` (`STATE_VERSION` = 1) | JSON no lugar de `chave valor`; o `pid` é obrigatório; o resto (trocado inteiro, versão desconhecida = sem arquivo, `pid` morto = sem `lume-link`) é igual |
+| `/run/lume/link/cmd` | um objeto JSON por linha, até 4096 bytes: `{"v":1,"req":"ready","invite":7}` | campo `v` (`REQUEST_VERSION` = 1) | JSON no lugar de `verbo argumentos`; o envio é o mesmo (`O_NONBLOCK`, sem criar, sem resposta) |
+
+Nenhum canal novo usa JSON sem uma decisão própria.
+
+## 20. Decisões propostas para a seção 17 (proposta, a confirmar pelo usuário)
+
+Nada disto muda comportamento agora: são propostas para as tarefas 2.1 e 3.1 a 3.4, a confirmar pelo usuário
+antes da onda 2. "Entra" = ganha lugar no contrato (seção 19) e cliente no `lume-core`; "sai" = a migração do
+grupo remove o caminho e o código que o atende.
+
+| # | Item da seção 17 | Proposta | Tarefa |
+|---|---|---|---|
+| 1a | `/run/lume/card/status` | **entra:** vira a base do `card/state` (`version 1`, `trim running\|ok <bytes>\|fail <motivo>`), lido pelo `lume-ctl status` | 3.4 |
+| 1b | `/run/lume/card/trim` | **entra** como o verbo `trim` do `card/cmd` (o `lume-ctl card trim` o usa; hoje ninguém pede) | 3.4 |
+| 1c | `/run/lume/card/check-next-boot` | **sai:** o `lume-ui` já grava o marcador do cartão direto; somem o pedido, o `request_check` do `card-event` e o `cardreq::Verb::CheckNextBoot` | 3.4 |
+| 2 | `/run/lume/sleep/status` | **entra:** vira o `sleep/state` (`phase awake\|suspending\|suspended\|resuming\|poweroff`, `seq`, `mode`); o `usb-gadget` e o PC passam a ler ele, e o `sleep.status` privado fica só para a admissão interna | 3.2 |
+| 3 | `/run/lume/usb/console-host` | **sai**, com o comando `usb-gadget console-host on\|off`: o caminho real é o `link-search` | 3.1 |
+| 4 | `/run/lume/usb/address` | **entra** no `usb/state` (`address ...`, com `pid` do `usb-gadget`), e o gadget o apaga ao parar: o leitor deixa de ver endereço velho | 3.1 |
+| 5 | tarefas `fsck`, `index`, `push`, `migrate` de `progress/` | **saem** de `LONG_TASKS` as que não terão escritor (`fsck` roda no initramfs, sem `/run`; `push` e `migrate` nunca escreveram); `index` fica só se o `lume-index` passar a publicar (medir se a indexação demora a ponto de pedir tela) | 3.4 |
+| 6 | `/run/lume/audio/output` e `output-wired` no GA36 | **entram** no `audio/state` com a regra escrita: estado ausente = `speaker` (o comportamento de hoje) | 3.4 |
+| 7 | `/run/lume/logs/boot/boot-<n>.log` na RAM | **sai:** não é canal; `selftest-device`, `dev.py` e `push.py` leem só o caminho do cartão | 3.4 |
+| 8a | `/run/lume/ssh-wifi.wake` | **entra** como pedido (`wake`) que o launcher manda ao salvar o SSH por Wi-Fi, para o laço poder dormir mais que 5 s (CPU parada); se o usuário preferir, **sai** e o laço de 5 s fica | 3.3 |
+| 8b | `usb/link.<if>.log`, `usb/umtprd.log` | **fora do contrato:** são logs de diagnóstico sem leitor; passam para a seção 16 | 3.1 |
+| 9 | caminhos montados à mão (`INPUT_SOCK`, `OUTPUT_FILE`, `sleep::dir()`) | **entram** nos `paths::*` do `lume-core`; o teste do inventário passa a pegá-los | 2.1 |
+| 10 | porta de comandos do RetroArch, UDP `127.0.0.1:55355` (seção 18) | **exceção documentada, fora do contrato de arquivos:** é o protocolo do próprio RetroArch (`QUIT`, `GET_STATUS`, `SAVE_STATE`, `NETPLAY_CONNECT`, `SHOW_MSG`, `LUME_LEVEL`), sem caminho e sem versão nossa; entra no inventário como canal de rede, com quem manda cada comando, e o `lume-ctl` não o usa | 2.1 |
 
 ---
 
