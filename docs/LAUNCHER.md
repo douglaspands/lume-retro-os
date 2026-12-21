@@ -13,13 +13,13 @@ ao mesmo lugar. Durante o jogo, a interface sai da memória. Planejamento e deci
 | A | entra no item | abre o menu do jogo | escolhe |
 | B | — | limpa a busca; sem busca, volta ao Dock | fecha |
 | X | — | busca por nome (teclado na tela) | — |
-| Y | — | opções do console | — |
+| Y | — | opções do console (só nas listas de um console; não em Favoritos nem em Recentes) | — |
 | L1 / R1 | — | salta uma parte da lista (mais longe se repetir rápido) | — |
 | Fn (toque) | abre e fecha o [menu do sistema](#menu-do-sistema-pelo-fn) | idem | idem (por cima da folha aberta) |
 | **Fn+Start** | nada | nada | **encerra o jogo aberto e volta ao launcher** |
 | Volume + / − | volume do sistema, em qualquer tela e em qualquer jogo | | |
 | Fn + Volume + / − | brilho da tela, em passos de 5%, em qualquer tela e em qualquer jogo | | |
-| Energia (toque) | suspende o console; outro toque acorda (ver [Suspender](#suspender-e-desligar-pelo-botão-de-energia)) | | |
+| Energia (toque) | suspende o console; outro toque acorda (ver [Suspender](#suspender-e-desligar-pelo-botão-de-energia)); o menu do sistema não tem item de suspensão | | |
 | Energia (segurar 2 s) | desliga, como o item Desligar do menu do sistema | | |
 
 ### Atalhos dentro do jogo (o Fn é o botão do sistema)
@@ -211,7 +211,8 @@ Como funciona (para quem programa; `aports/lume-input/input.c`, regra em
 - **Segurar** o botão por 2 s desliga, pelo mesmo caminho do item Desligar (grava o pendente
   antes). Segurar por vários segundos continua desligando à força pelo hardware, como reserva.
 - **Sozinho, com o launcher parado** (launcher-adjustments 18): depois de 120 s sem botão a tela
-  escurece e, passados mais 5 min, o console suspende como no toque. Em Configurações → Energia,
+  escurece e, passados mais N min (o "Suspender depois de", 5 min de fábrica; ligado de fábrica), o
+  console suspende como no toque. Em Configurações → Energia,
   "Suspender sem uso" liga e desliga, e "Suspender depois de" escolhe 5, 10, 15 ou 30 min
   (`idle_suspend` e `idle_suspend_min` do `settings.toml`). Nunca suspende com um jogo aberto; com
   o cabo do PC ligado ou uma tarefa demorada na tela, olha de novo a cada minuto. O `events.log`
@@ -497,37 +498,81 @@ do Fn+Y aparece na leitura da volta.
 ## Menu do jogo
 
 - **Iniciar jogo**.
-- **Save states**: os slots do core que vai abrir o jogo, com a imagem do slot em foco ao lado
-  (o RetroArch grava `<estado>.png` com "Save State Thumbnails", ligado de fábrica). Slots
-  feitos com outro core aparecem como "N em outro core" e não abrem (um save state só funciona
-  no core que o gravou).
-- **Configurações**: **Emulador**, **Aspecto** e **Shader**, só para esse jogo. "Padrão" apaga
-  a escolha do jogo, e ele volta a seguir o console. Aspecto e Shader aparecem só nos cores do
-  RetroArch. Um jogo com opção própria ganha um ponto no canto da capa. B volta ao menu do jogo.
+- **Jogar com outro console** (com o nome do outro console à direita): logo depois de Iniciar
+  jogo, só quando há outro console na sessão do cabo USB e o jogo se liga a algum jogo dele
+  (change `lume-link`; ver [`LUME-LINK.md`](LUME-LINK.md)). Abre o convite; o jogo abre ligado
+  ao outro console.
+- **Save states**: a lista abre com **Novo slot** (o primeiro slot livre; "Começar aqui"), o
+  **Auto** (gravado ao sair) e os slots do core que vai abrir o jogo, cada um com a data, e a
+  imagem do slot em foco ao lado (o RetroArch grava `<estado>.png` com "Save State Thumbnails",
+  ligado de fábrica). **X** apaga o slot em foco, com a confirmação de sempre (Apagar em cima,
+  Cancelar embaixo); L1/R1 saltam uma página. No fim da lista, **Cópias do save** (quando há
+  cópias guardadas antes das partidas com outro console) volta o save a uma delas. A linha fica
+  apagada, com "sem save states", quando o jogo não tem nenhum; slots feitos com outro core
+  aparecem como "N em outro core" e não abrem (um save state só funciona no core que o gravou).
+- **Configurações**: só para esse jogo, **Emulador**, **Aspecto**, **Shader**, **Overclock** e
+  **Desempenho**. "Padrão" apaga a escolha do jogo, e ele volta a seguir o console (o valor que
+  o padrão dá aparece entre parênteses). Aspecto e Shader aparecem só nos cores do RetroArch;
+  Overclock só num console que tem um ponto de fábrica para liberar; Overclock e Desempenho
+  ciclam Padrão, Ligado e Desligado. Um jogo com opção própria ganha um ponto no canto da capa.
+  B volta ao menu do jogo.
 - **Incluir em favoritos** / **Remover dos favoritos**.
 
 As listas dos menus e das Configurações dão a volta: para baixo no último item vai ao primeiro.
 
-As **opções do console** (Y na grade) definem o padrão de todos os jogos daquele console, e
-"Limpar opções dos jogos" apaga as escolhas de cada jogo. A ordem é sempre: jogo, console,
-catálogo.
+As **opções do console** (Y na grade de um console) definem o padrão de todos os jogos daquele
+console (Emulador, Aspecto, Shader, Overclock e Desempenho, com as mesmas regras acima), e
+"Limpar opções dos jogos" (com o número de jogos que têm opção própria; apagada quando são
+zero) apaga as escolhas de cada jogo. A ordem é sempre: jogo, console, catálogo.
 
 ## Configurações
 
 A lista fica à esquerda; à direita, o painel do item em foco mostra o valor, a barra do nível
-ou o que o item faz. Idioma (vale também para o RetroArch e para as mensagens do sistema),
-Tema (Lume, o padrão; Lume Marcas, com a sigla de cada console na cor da marca e os logos que
-você puser em `ROMS/system/lume/themes/lume-marcas/icons/<sistema>.color.png`; e Material
-escuro e claro), Tela (mostrar ou não o percentual ao lado
-da bateria), Volume, Brilho, Sistema (modelo, CPU,
-memória, cartão, bateria e a memória do próprio launcher, lidos só enquanto o item está
-selecionado), Sobre (o sistema, o build, o console, o kernel, as versões das bibliotecas
-principais e da base dos ports; A ou ▶ abrem **Todos os pacotes**, com ▲▼, L1/R1 de 10 em 10 e B;
-tudo lido quando o item recebe o foco, nada no boot), e, por último, Games (**Atualizar listas**, **Menu completo** e, com ele ligado, **Abrir o
-RetroArch**); a lista dá a volta no último item. Wi-Fi e
-Bluetooth aparecem só com um adaptador USB conectado. **Desligar**, **Suspender** e **Reiniciar**
-não ficam aqui: moram no [menu do sistema](#menu-do-sistema-pelo-fn). Dentro de um jogo, Fn+B
-abre o menu do RetroArch, preso ao Menu rápido enquanto o Menu completo estiver desligado.
+ou o que o item faz. Os itens, nesta ordem:
+
+- **Wi-Fi** e **Bluetooth**: só aparecem com o adaptador USB conectado (a lista se ajusta quando
+  o adaptador entra ou sai, e o foco fica no mesmo item). O painel do Wi-Fi liga e desliga o
+  rádio e lista a rede conectada, as **Redes salvas** e as **Redes próximas** (A abre as ações
+  da rede: Conectar ou Desconectar, Esquecer; uma rede com senha pede o teclado da tela, ou um
+  teclado USB/Bluetooth); depois, **Procurar redes**, **Adicionar rede** (**Botão WPS do
+  roteador** ou **Arquivo no cartão**, um `.txt` com `rede` e `senha`), o
+  [SSH pela rede](#ssh-pela-rede-wi-fi) e **Esquecer todas as redes**. O painel do Bluetooth
+  liga e desliga o rádio e oferece **Parear fone**, **Parear controle**, os **Pareados**
+  (Conectar, Desconectar, Esquecer), **Procurar aparelhos** (15 s, com os **Encontrados**) e
+  **Esquecer todos os aparelhos** (ver "Fone Bluetooth" e "Pedidos de Wi-Fi" e "de Bluetooth",
+  abaixo).
+- **Idioma** (vale também para o RetroArch e para as mensagens do sistema).
+- **Tema** (Lume, o padrão; Lume Marcas, com a sigla de cada console na cor da marca e os logos
+  que você puser em `ROMS/system/lume/themes/lume-marcas/icons/<sistema>.color.png`; e Material
+  escuro e claro).
+- **Tela**: **Percentual da bateria** (mostrar ou não o número ao lado da bateria) e **Mostrar
+  relógio**; o relógio só aparece depois de a hora ser acertada.
+- **Acertar a hora**: os campos ano, mês, dia, hora e minuto (▲▼ mudam o valor, ◀▶ trocam de campo,
+  L1/R1 saltam); A pede a confirmação vertical ("Acertar" em cima, Cancelar embaixo e em foco) e
+  o pedido segue ao serviço da hora (ver "Pedido de acerto da hora").
+- **Volume** e **Brilho** (◀▶ mudam, em passos de 5%; com a barra do nível, e a zona de risco do
+  brilho em âmbar num console que a declara).
+- **Energia**: **Proteção da bateria** (liga e desliga o limite da carga), **Parar a carga em**
+  (80, 85 ou 90%; só com a proteção ligada e num console que sabe pausar a carga),
+  **Desligamento automático** (com a bateria crítica), **Overclock** (só num console com um
+  ponto de fábrica para liberar), **Modo desempenho** (processador sempre no máximo nos jogos),
+  **Suspender sem uso** e **Suspender depois de** (ver [Suspender](#suspender-e-desligar-pelo-botão-de-energia)).
+- **Sistema** (só mostra valores, lidos enquanto o item está selecionado: modelo, CPU,
+  temperatura, memória, a memória do próprio launcher, cartão e bateria).
+- **Sobre** (o sistema, o build, o console, o kernel, as versões das bibliotecas principais e da
+  base dos ports; A ou ▶ abrem **Todos os pacotes**, com ▲▼, L1/R1 de 10 em 10 e B; tudo lido
+  quando o item recebe o foco, nada no boot).
+- **Cartão** (abaixo).
+- **USB**: **Acesso do PC pelo cabo** liga e desliga o acesso do PC ao console pelo cabo USB (sem
+  confirmação, vale na hora), mostra o **Endereço** do console no cabo enquanto está ligado e
+  diz o que o cabo faz em cada estado; desligado, o cabo só serve para jogar com outro console
+  (ver [`LUME-LINK.md`](LUME-LINK.md), "Opção USB").
+- **Games**, o último (**Atualizar listas**, **Menu completo** e, com ele ligado, **Abrir o
+  RetroArch**).
+
+A lista dá a volta no último item. **Desligar** e **Reiniciar** não ficam aqui: moram no
+[menu do sistema](#menu-do-sistema-pelo-fn). Dentro de um jogo, Fn+B abre o menu do RetroArch,
+preso ao Menu rápido enquanto o Menu completo estiver desligado.
 
 **Cartão:** espaço livre, a última otimização e "Otimizar agora", "Expandir até o fim do cartão"
 quando sobra espaço depois da partição dos jogos e, com um cartão no slot 2, **Instalar no cartão 2**
@@ -558,16 +603,17 @@ aberta, se havia uma) se vieram do menu do sistema.
 Fora de um jogo, **tocar no Fn** abre o menu do sistema por cima de qualquer tela (Dock, grade,
 Configurações) ou folha (a do jogo aberta, por exemplo); outro toque no Fn ou B fecha, e a tela
 de baixo continua exatamente como estava (a grade no mesmo jogo, a folha aberta). Enquanto ele
-está aberto, os botões são só dele. Itens, nesta ordem, com o foco inicial em Configurações:
+está aberto, os botões são só dele. Itens, nesta ordem, com o foco inicial em Desligar (a
+lista dá a volta):
 
 | Item | O que faz |
 |---|---|
-| Configurações | abre as Configurações; B na lista volta à tela de origem |
-| Suspender | pede a suspensão sem confirmação (o mesmo pedido do toque no botão de energia); o toque no botão de energia acorda no mesmo lugar |
-| Reiniciar | confirmação (Reiniciar em cima, Cancelar embaixo e em foco); ao confirmar, o launcher sai com o código 66 e a sessão reinicia |
 | Desligar | confirmação (Desligar em cima, Cancelar embaixo e em foco); ao confirmar, o launcher sai com 0 e o console desliga |
+| Reiniciar | confirmação (Reiniciar em cima, Cancelar embaixo e em foco); ao confirmar, o launcher sai com o código 66 e a sessão reinicia |
+| Configurações | abre as Configurações; B na lista volta à tela de origem |
 
-Nas duas confirmações só ▲▼ mudam a escolha (◀▶ não fazem nada) e B volta ao menu. A tela do
+Não há item de suspensão: o toque no botão de energia suspende e acorda (ver
+[Suspender](#suspender-e-desligar-pelo-botão-de-energia)). Nas duas confirmações só ▲▼ mudam a escolha (◀▶ não fazem nada) e B volta ao menu. A tela do
 Dock mostra no rodapé a dica **Fn Menu**, depois de ◀▶ e A. O Fn tem três gestos no launcher
 (os mesmos do jogo, com tabela própria): **tocar** abre e fecha o menu do sistema; **segurar** (meio
 segundo) mostra a dica dos atalhos que valem (no launcher, só Fn+Volume: brilho, mais o toque do
