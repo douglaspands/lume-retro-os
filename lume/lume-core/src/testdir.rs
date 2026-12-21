@@ -53,6 +53,27 @@ impl Drop for TestDir {
     }
 }
 
+/// The root of the repository: the tests read the image's own files from it.
+pub fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The image's catalog in the repository (`/usr/share/lume/systems.json` of lume-games).
+pub fn repo_catalog() -> PathBuf {
+    repo().join("aports/lume-games/files/usr/share/lume/systems.json")
+}
+
+/// The image's runners in the repository (`/usr/share/lume/runners.d` of lume-games).
+pub fn repo_runners() -> PathBuf {
+    repo().join("aports/lume-games/files/usr/share/lume/runners.d")
+}
+
+/// The launcher's data in the repository (`/usr/share/lume` of lume-launcher-data: themes,
+/// texts, icons).
+pub fn repo_share() -> PathBuf {
+    repo().join("aports/lume-launcher-data/files/usr/share/lume")
+}
+
 /// Folder or file, whatever is there; folders a test made read-only get their mode back first.
 fn remove(p: &Path) {
     if std::fs::remove_dir_all(p).is_ok() {

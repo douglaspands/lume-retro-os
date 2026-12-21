@@ -435,7 +435,7 @@ mod tests {
     fn a_gba_call_from_the_menu_also_offers_the_single_pak_start() {
         // P-150: the console that calls from its running game hosts in place, so a console
         // without the game may join its single-pak start
-        let cat = Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
+        let cat = Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
         let g = CallGame::of(&cat, "gba", "gpsp_lume", Path::new("/r/a.gba"), "a.gba", "A").unwrap();
         let (o, port) = g.offer(&cat, Path::new("/none")).unwrap();
         assert_eq!(o.modes.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["cable", "single-pak"]);

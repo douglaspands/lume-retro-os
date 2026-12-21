@@ -476,9 +476,7 @@ mod tests {
     use super::*;
 
     fn image_catalog() -> Catalog {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../aports/lume-games/files/usr/share/lume/systems.json");
-        Catalog::load(&path).unwrap()
+        Catalog::load(&crate::testdir::repo_catalog()).unwrap()
     }
 
     fn image_runners() -> BTreeMap<String, Runner> {

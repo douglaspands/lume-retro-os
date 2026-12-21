@@ -305,7 +305,7 @@ mod tests {
     fn a_console_without_the_game_answers_with_the_single_pak_modes_only() {
         let d = crate::testdir::TestDir::create("lume-linkmatch-nogame");
         std::fs::write(d.join("gpsp_lume_libretro.info"), "display_version = \"0.91 (abc)\"\n").unwrap();
-        let cat = Catalog::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
+        let cat = Catalog::load(&crate::testdir::repo_catalog()).unwrap();
         let invite = Offer {
             system: "gba".into(),
             core: "gpsp_lume".into(),
@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn the_mode_comes_from_the_catalog() {
-        let cat = Catalog::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
+        let cat = Catalog::load(&crate::testdir::repo_catalog()).unwrap();
         let m = MatchInput::from_launch("center 10.55.8.213:56400 cable", "gbc", "gambatte_lume", "a.gbc").unwrap();
         assert_eq!(m.link_mode(&cat).map(|l| l.how.as_str()), Some("core_options"));
         let m = MatchInput::from_launch("center 10.55.8.213:55435 pads", "gbc", "gambatte_lume", "a.gbc").unwrap();

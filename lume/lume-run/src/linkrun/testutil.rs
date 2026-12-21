@@ -1,17 +1,11 @@
 //! What the tests of the linkrun modules share: the repository's catalog, a temporary folder
 //! and the states of `lume-link` they feed the watchers.
 
-use std::path::{Path, PathBuf};
-
 use lume_core::catalog::Catalog;
 use lume_core::link::{LinkState, Phase, Reason};
 
-pub fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
 pub fn catalog() -> Catalog {
-    Catalog::load(&repo().join("aports/lume-games/files/usr/share/lume/systems.json")).unwrap()
+    Catalog::load(&lume_core::testdir::repo_catalog()).unwrap()
 }
 
 pub fn tmp(name: &str) -> lume_core::testdir::TestDir {

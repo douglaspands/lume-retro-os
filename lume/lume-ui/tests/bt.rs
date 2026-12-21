@@ -3,24 +3,23 @@
 //! flows, and `Script` below (a backend frozen in one state) for the states of the ruler
 //! table of 2026-12-01 in `docs/lume-launcher/design-das-telas.md`.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use common::{draw, press};
 use lume_core::bluetooth::{Bluetooth, BtError, Device, Fake, Job, JobState, JobWhat, Kind, Reconnect, ReconnectState, Status};
 use lume_core::catalog::Catalog;
 use lume_core::runner::Runner;
 use lume_ui::app::bt::{Key, Phase, RowState, Search, Sheet};
-use lume_ui::app::{App, DockItem, Ev, Paths, SetRow};
+use lume_ui::app::{App, DockItem, Ev, SetRow};
 use lume_ui::canvas::{FakeCanvas, Rect};
 use lume_ui::input::Action;
 use lume_ui::system::FakeSystem;
-
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 struct Card {
     root: PathBuf,
@@ -36,34 +35,19 @@ fn card(name: &str) -> Card {
     let roms = root.join("storage/roms");
     fs::create_dir_all(roms.join("nes")).unwrap();
     fs::write(roms.join("nes/Game.nes"), "x").unwrap();
-    let catalog = Catalog::load(&repo().join("aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
-    let ctx = lume_index::Ctx { storage: root.join("storage"), catalog: catalog.clone(), tile: lume_index::DEFAULT_TILE };
-    for (_, r) in lume_index::update_all(&ctx, &[], false, |_, _, _| {}) {
-        r.unwrap();
-    }
-    let (runners, _) = lume_core::runner::load(&[repo().join("aports/lume-games/files/usr/share/lume/runners.d")], false);
+    let catalog = common::catalog();
+    common::index(&root, &catalog);
+    let runners = common::runners();
     Card { root, catalog, runners, _guard: guard }
 }
 
 /// The launcher with Bluetooth present, in `lang`, on `backend`.
 fn app(c: &Card, lang: &str, backend: Arc<dyn Bluetooth>) -> App<FakeSystem> {
-    let p = Paths {
-        storage: c.root.join("storage"),
-        share: repo().join("aports/lume-launcher-data/files/usr/share/lume"),
-        cores: "/usr/lib/libretro".into(),
-        runtime: c.root.join("run"),
-        ra_cfg: c.root.join("home/.config/retroarch/retroarch.cfg"),
-    };
-    fs::create_dir_all(&p.runtime).unwrap();
-    let mut a = App::new(p, c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem { bluetooth: true, batt: Some((82, false)), ..Default::default() });
+    let mut a = App::new(common::paths(&c.root), c.catalog.clone(), c.runners.clone(), "aarch64", FakeSystem { bluetooth: true, batt: Some((82, false)), ..Default::default() });
     a.settings.language = lang.into();
-    a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+    a.texts = common::texts(lang);
     a.set_bluetooth(backend, Duration::from_millis(2));
     a
-}
-
-fn press(a: &mut App<FakeSystem>, act: Action) {
-    a.handle(Ev::Input(act, false));
 }
 
 /// Ticks until `until` holds (5 s at most).
@@ -113,12 +97,6 @@ fn focus_on(a: &mut App<FakeSystem>, key: Key) {
         press(a, Action::Down);
     }
     panic!("{key:?} not in {:?}", panel(a).keys());
-}
-
-fn draw(a: &mut App<FakeSystem>) -> FakeCanvas {
-    let mut cv = FakeCanvas::new(640, 480);
-    a.draw(&mut cv);
-    cv
 }
 
 fn at(cv: &FakeCanvas, s: &str) -> Rect {

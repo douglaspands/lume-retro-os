@@ -5,6 +5,8 @@
 //! own cgroup v2 when the user may write there (a systemd user session delegates it), and
 //! are skipped otherwise.
 
+mod common;
+
 use std::fs;
 use std::net::UdpSocket;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -14,164 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const FAKE_UI: &str = r#"#!/bin/sh
-n=$(cat "$FAKE/n" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo "$n" > "$FAKE/n"
-f="$FAKE/step-$n"
-[ -f "$f" ] || exit 99
-code=$(head -n 1 "$f")
-case "$code" in 64|65) tail -n +2 "$f" > "$XDG_RUNTIME_DIR/lume/launch" ;; esac
-exit "$code"
-"#;
-
-struct Env {
-    dir: PathBuf,
-    cgroup: Option<PathBuf>,
-    /// removes `dir` after `Drop for Env` has stopped what runs in it
-    _guard: lume_core::testdir::TestDir,
-}
-
-fn setup(name: &str, cgroup: bool) -> Env {
-    let guard = lume_core::testdir::TestDir::new(&format!("lume-run-{name}"));
-    let dir = guard.to_path_buf();
-    fs::create_dir_all(dir.join("xdg/lume")).unwrap();
-    fs::create_dir_all(dir.join("run/logs")).unwrap();
-    let ui = dir.join("ui");
-    fs::write(&ui, FAKE_UI).unwrap();
-    fs::set_permissions(&ui, fs::Permissions::from_mode(0o755)).unwrap();
-    let cgroup = if cgroup { test_cgroup(name) } else { None };
-    Env { dir, cgroup, _guard: guard }
-}
-
-/// A child of our own cgroup v2, if we may create it and it has cgroup.kill.
-fn test_cgroup(name: &str) -> Option<PathBuf> {
-    let own = fs::read_to_string("/proc/self/cgroup").ok()?;
-    let rel = own.lines().find_map(|l| l.strip_prefix("0::"))?;
-    let base = Path::new("/sys/fs/cgroup").join(rel.trim_start_matches('/')).join(format!("lume-test-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir(&base);
-    fs::create_dir(&base).ok()?;
-    if !base.join("cgroup.kill").exists() {
-        let _ = fs::remove_dir(&base);
-        return None;
-    }
-    Some(base)
-}
-
-impl Env {
-    fn step(&self, n: u32, code: i32, launch: &str) {
-        fs::write(self.dir.join(format!("step-{n}")), format!("{code}\n{launch}")).unwrap();
-    }
-
-    fn spawn(&self, extra: &[(&str, String)]) -> Child {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_lume-run"));
-        c.env("FAKE", &self.dir)
-            .env("XDG_RUNTIME_DIR", self.dir.join("xdg"))
-            .env("LUME_UI", self.dir.join("ui"))
-            .env("LUME_INDEX", "/bin/true")
-            .env("LUME_RUN", self.dir.join("run"))
-            .env("LUME_INPUT_SOCK", self.dir.join("input.sock"))
-            .env("LUME_CGROUP", self.cgroup.clone().unwrap_or_else(|| self.dir.join("no-cgroup")))
-            .stdin(Stdio::null());
-        for (k, v) in extra {
-            c.env(k, v);
-        }
-        c.spawn().unwrap()
-    }
-
-    fn events(&self) -> String {
-        fs::read_to_string(self.dir.join("run/logs/events.pending")).unwrap_or_default()
-    }
-
-    fn ui_runs(&self) -> u32 {
-        fs::read_to_string(self.dir.join("n")).unwrap().trim().parse().unwrap()
-    }
-}
-
-impl Drop for Env {
-    fn drop(&mut self) {
-        if let Some(c) = &self.cgroup {
-            let _ = fs::write(c.join("cgroup.kill"), "1");
-            std::thread::sleep(Duration::from_millis(50));
-            if let Ok(entries) = fs::read_dir(c) {
-                for e in entries.flatten() {
-                    if e.path().is_dir() {
-                        let _ = fs::remove_dir(e.path());
-                    }
-                }
-            }
-            let _ = fs::remove_dir(c);
-        }
-    }
-}
-
-fn wait(child: &mut Child, limit: Duration) -> i32 {
-    let end = Instant::now() + limit;
-    loop {
-        if let Some(s) = child.try_wait().unwrap() {
-            return s.code().unwrap_or(-1);
-        }
-        if Instant::now() > end {
-            let _ = child.kill();
-            panic!("lume-run did not end in {limit:?}");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn launch(system: &str, quit: &str, timeout: u32, argv: &[&str]) -> String {
-    let mut s = format!("kind=game\nsystem={system}\nrunner=fake\ncore=fakecore\nquit={quit}\ntimeout={timeout}\npath=Secret Name.bin\n");
-    for a in argv {
-        s.push_str(&format!("arg={a}\n"));
-    }
-    s
-}
-
-fn alive(pid: i32) -> bool {
-    // a zombie waiting for its reaper is dead for us
-    match fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Ok(stat) => !stat.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'),
-        Err(_) => false,
-    }
-}
-
-fn read_pid(path: &Path, limit: Duration) -> i32 {
-    let end = Instant::now() + limit;
-    loop {
-        if let Some(p) = fs::read_to_string(path).ok().and_then(|t| t.trim().parse().ok()) {
-            return p;
-        }
-        assert!(Instant::now() < end, "no pid in {}", path.display());
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// A SOCK_SEQPACKET listener standing in for lume-input.
-fn listen(path: &Path) -> OwnedFd {
-    unsafe {
-        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_SEQPACKET, 0);
-        assert!(fd >= 0);
-        let mut addr: libc::sockaddr_un = std::mem::zeroed();
-        addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
-        for (i, b) in path.as_os_str().as_bytes().iter().enumerate() {
-            addr.sun_path[i] = *b as libc::c_char;
-        }
-        let len = std::mem::size_of::<libc::sa_family_t>() + path.as_os_str().len() + 1;
-        assert_eq!(libc::bind(fd, &addr as *const _ as *const libc::sockaddr, len as libc::socklen_t), 0);
-        assert_eq!(libc::listen(fd, 4), 0);
-        OwnedFd::from_raw_fd(fd)
-    }
-}
-
-fn accept_and_quit(listener: &OwnedFd) {
-    unsafe {
-        let c = libc::accept(listener.as_raw_fd(), std::ptr::null_mut(), std::ptr::null_mut());
-        assert!(c >= 0);
-        assert_eq!(libc::send(c, b"quit".as_ptr().cast(), 4, 0), 4);
-        // kept open: lume-run closes its side when the game ends
-        std::mem::forget(OwnedFd::from_raw_fd(c));
-    }
-}
+use common::*;
 
 #[test]
 fn ui_exit_0_ends_with_0() {
@@ -1669,10 +1514,6 @@ fn the_reserve_menu_of_retroarch_has_no_state_items() {
 }
 
 // ---- lume-link 6.1: a game linked to another console (D6, D8) ----
-
-fn repo_catalog() -> String {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json").display().to_string()
-}
 
 /// A fake RetroArch frontend: its pid in `game`, its arguments one per line in `args`, then it
 /// waits for `exit`.
