@@ -635,9 +635,7 @@ mod tests {
     /// another shape is left alone.
     #[test]
     fn the_power_screen_is_mirrored_into_the_fbdev_buffer() {
-        let d = std::env::temp_dir().join(format!("lume-menu-fbdev-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create("lume-menu-fbdev");
         let put = |f: &str, s: &str| std::fs::write(d.join(f), s).unwrap();
         // a 4x2 virtual buffer, stride 20 (4 bytes of padding a row), panned to row 1
         put("virtual_size", "4,3\n");

@@ -8,9 +8,8 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn card(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("lume-cli-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+fn card(name: &str) -> lume_core::testdir::TestDir {
+    let root = lume_core::testdir::TestDir::new(&format!("lume-cli-{name}"));
     fs::create_dir_all(root.join("storage/roms/nes")).unwrap();
     fs::create_dir_all(root.join("run/logs")).unwrap();
     fs::write(root.join("run/logs/boot-n"), "7\n").unwrap();

@@ -5,15 +5,29 @@ use std::path::{Path, PathBuf};
 
 use image::{ImageFormat, Rgb, RgbImage};
 use lume_core::catalog::Catalog;
+use lume_core::testdir::TestDir;
 use lume_index::gamelist::Gamelist;
 use lume_index::index::{Index, FLAG_FAVORITE, NO_THUMB};
 use lume_index::{update_all, Ctx, DEFAULT_TILE};
 
 const FIXTURE: &str = include_str!("fixtures/snes-gamelist.xml");
 
-fn card(name: &str) -> Ctx {
-    let root = std::env::temp_dir().join(format!("lume-scan-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+/// The context of the fixture card; its folder goes away with it.
+struct Card {
+    ctx: Ctx,
+    _guard: TestDir,
+}
+
+impl std::ops::Deref for Card {
+    type Target = Ctx;
+    fn deref(&self) -> &Ctx {
+        &self.ctx
+    }
+}
+
+fn card(name: &str) -> Card {
+    let guard = TestDir::new(&format!("lume-scan-{name}"));
+    let root = guard.to_path_buf();
     let snes = root.join("roms/snes");
     fs::create_dir_all(snes.join("images")).unwrap();
     fs::write(snes.join("gamelist.xml"), FIXTURE).unwrap();
@@ -29,7 +43,7 @@ fn card(name: &str) -> Ctx {
     fs::write(snes.join(".hidden.sfc"), b"x").unwrap();
     fs::write(snes.join("readme.txt"), b"x").unwrap();
     let catalog = Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
-    Ctx { storage: root, catalog, tile: DEFAULT_TILE }
+    Card { ctx: Ctx { storage: root, catalog, tile: DEFAULT_TILE }, _guard: guard }
 }
 
 fn snes_dir(ctx: &Ctx) -> PathBuf {
