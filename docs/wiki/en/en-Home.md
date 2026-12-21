@@ -13,6 +13,29 @@ Lume Retro OS is the system of the R36S and GA36 handheld consoles. It starts st
 
 The pictures in this manual come from the screen prototype, at 640x480, with sample games. On the console, details (numbers, names, theme colors) may differ a little.
 
+## What Lume is
+
+Lume Retro OS is a free operating system for inexpensive retro handheld consoles of the R36S family. It replaces the factory system on the card: it starts fast, shows your games by console, picks the best emulator for each system by itself and leaves the device ready to play, with no technical menus. Underneath it is a light Linux (stable Alpine) with RetroArch and emulators tuned for each console's processor.
+
+**What it brings:**
+
+- a list of consoles and games with covers, search, favorites and recents;
+- one emulator per system, chosen and tuned for your console (arcade keeps alternatives, because some boards only run on one of them);
+- save states, save copies, photos (Fn+Y) and the Fn menu during a game;
+- power management that cares for the battery, with a performance mode for heavy games (PSP and N64 come with it on);
+- playing with another console over a USB-C cable: the link cable of GB, GBC and GBA, and two-player matches on the other systems;
+- updates over the PC cable without taking the card out, and card maintenance on the console itself.
+
+**Compatible consoles:**
+
+| Console | Processor | Status |
+|---|---|---|
+| R36S "V5" | Rockchip RK3326 | compatible, tested on the device |
+| GA36 (GA36-MB V1.2 board, an R36S clone) | Allwinner A33 | compatible, tested on the device (both screen variants) |
+| Other R36S variants (other panels and RK3326 boards) | Rockchip RK3326 | being tested: the system ships the factory screen settings of those variants and picks the one that works by itself (see "Boot and choosing the screen", below) |
+
+The **same card** boots on any of them: you can move the card from one console to the other.
+
 ## For players
 
 1. [Getting started and buttons](en-Getting-started-and-buttons): power on and off, suspend, the buttons and the Fn shortcuts.

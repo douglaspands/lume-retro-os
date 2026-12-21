@@ -13,6 +13,29 @@ Lume Retro OS es el sistema de las consolas portátiles R36S y GA36. Arranca dir
 
 Las imágenes de este manual salen del prototipo de las pantallas, a 640x480, con juegos de ejemplo. En la consola, los detalles (números, nombres, colores del tema) pueden ser un poco distintos.
 
+## Qué es Lume
+
+Lume Retro OS es un sistema operativo libre para consolas portátiles retro baratas de la familia R36S. Reemplaza el sistema de fábrica de la tarjeta: arranca rápido, muestra tus juegos por consola, elige solo el mejor emulador para cada sistema y deja el aparato listo para jugar, sin menús técnicos. Por debajo es un Linux ligero (Alpine estable) con RetroArch y emuladores ajustados al procesador de cada consola.
+
+**Lo que trae:**
+
+- una lista de consolas y juegos con carátulas, búsqueda, favoritos y recientes;
+- un emulador por sistema, elegido y ajustado para tu consola (el arcade tiene alternativas, porque algunas placas solo funcionan en uno de ellos);
+- estados guardados, copias de la partida, fotos (Fn+Y) y el menú Fn durante el juego;
+- energía pensada para la batería, con modo rendimiento para los juegos pesados (PSP y N64 ya vienen con él);
+- jugar con otra consola por un cable USB-C: el cable link de GB, GBC y GBA, y partidas de dos jugadores en los demás sistemas;
+- actualización por el cable del PC sin sacar la tarjeta, y mantenimiento de la tarjeta en la propia consola.
+
+**Consolas compatibles:**
+
+| Consola | Procesador | Estado |
+|---|---|---|
+| R36S "V5" | Rockchip RK3326 | compatible, probada en el aparato |
+| GA36 (placa GA36-MB V1.2, clon de la R36S) | Allwinner A33 | compatible, probada en el aparato (las dos variantes de pantalla) |
+| Otras variantes de la R36S (otros paneles y placas con RK3326) | Rockchip RK3326 | en prueba: el sistema trae los ajustes de pantalla de fábrica de esas variantes y elige solo el que funciona (ver "Arranque y elección de la pantalla", abajo) |
+
+La **misma tarjeta** arranca en cualquiera de ellas: puedes pasar la tarjeta de una consola a la otra.
+
 ## Para quien juega
 
 1. [Primeros pasos y botones](es-Primeros-pasos-y-botones): encender, apagar, suspender, los botones y los atajos de Fn.

@@ -13,6 +13,29 @@ O Lume Retro OS é o sistema dos consoles portáteis R36S e GA36. Liga direto na
 
 As imagens deste manual saem do protótipo das telas, a 640x480, com jogos de exemplo. No console, os detalhes (números, nomes, cores do tema) podem ser um pouco diferentes.
 
+## O que é o Lume
+
+O Lume Retro OS é um sistema operacional livre para consoles portáteis de jogos retrô baratos, os da família do R36S. Ele substitui o sistema que vem de fábrica no cartão: liga rápido, mostra os seus jogos por console, escolhe sozinho o melhor emulador para cada sistema e deixa o aparelho pronto para jogar, sem menus técnicos. Por baixo é um Linux leve (Alpine estável) com o RetroArch e emuladores ajustados para o processador de cada console.
+
+**O que ele traz:**
+
+- uma lista de consoles e jogos com capas, busca, favoritos e recentes;
+- um emulador por sistema, escolhido e ajustado para o seu console (o arcade tem alternativas, porque algumas placas só abrem num deles);
+- save states, cópias do save, fotos (Fn+Y) e o menu do Fn durante o jogo;
+- energia pensada para a bateria, com modo desempenho para os jogos pesados (PSP e N64 já vêm nele);
+- jogar com outro console por um cabo USB-C: o cabo link do GB, GBC e GBA, e a partida em dupla dos outros sistemas;
+- atualização pelo cabo do PC, sem tirar o cartão, e manutenção do cartão pelo próprio console.
+
+**Consoles compatíveis:**
+
+| Console | Processador | Situação |
+|---|---|---|
+| R36S "V5" | Rockchip RK3326 | compatível, testado no aparelho |
+| GA36 (placa GA36-MB V1.2, clone do R36S) | Allwinner A33 | compatível, testado no aparelho (as duas variantes de tela) |
+| Outras variantes do R36S (outros painéis e placas com RK3326) | Rockchip RK3326 | em teste: o sistema traz as configurações de tela de fábrica dessas variantes e escolhe sozinho a que funciona (ver "Boot e escolha da tela", abaixo) |
+
+O **mesmo cartão** liga em qualquer um deles: dá para tirar o cartão de um console e pôr no outro.
+
 ## Para quem joga
 
 1. [Primeiros passos e botões](pt-Primeiros-passos-e-botoes): ligar, desligar, suspender, os botões e os atalhos do Fn.
