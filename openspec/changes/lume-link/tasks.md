@@ -28,6 +28,8 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 4.3 | 4.1 | — | AG | opus | 3 |
 | 5.1 | 1.1 | USUARIO | PR | — | 2 |
 | 5.2 | 2.1, 2.2, 5.1 | — | AG | opus | 4 |
+| 5.3 | 3.2, 6.1, 5.4 | — | AG | opus | 4 |
+| 5.4 | 5.1 | USUARIO | PR | — | 3 |
 | 6.1 | 2.1, 2.2 | — | AG | opus | 3 |
 | 6.2 | 2.1, 5.1 | — | AG | opus | 4 |
 | 7.1 | 1.1 | CPU, ARCH:armv7, ARCH:aarch64 | PR | — | 2 |
@@ -53,7 +55,7 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 11.7 | 11.3 | USUARIO | AG | opus | 3 |
 | 11.8 | 11.7 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO | PR | — | 4 |
 
-Modelos aprovados pelo usuário em 2026-12-20. 11.3 e 11.4 rodaram em opus (subagente da 11.x); o modelo da 11.7 espera a aprovação do usuário, junto com a decisão dos save states antigos.
+Modelos aprovados pelo usuário em 2026-12-20; de novo em 2026-12-21 para as ondas 3 e 4 ("pode seguir com as ondas": opus em todos, sonnet na 3.3), com a 5.3 e a 5.4 novas (pedido do usuário: chamar o outro console do menu de dentro do jogo). 11.3 e 11.4 rodaram em opus (subagente da 11.x); o modelo da 11.7 espera a aprovação do usuário, junto com a decisão dos save states antigos.
 
 **Acessórios (usuário, 2026-12-20):** há adaptador OTG, cabo USB-A para USB-C e hub USB com fonte.
 
@@ -82,7 +84,7 @@ Modelos aprovados pelo usuário em 2026-12-20. 11.3 e 11.4 rodaram em opus (suba
 1. 1.1 e 1.5, na mesma janela, e 2.3 (o proxy, que não precisa do cabo entre os consoles). **Se nenhum arranjo de cabo formar a ligação, a change para aqui** e volta ao usuário.
 2. 1.2, 2.1, 2.2, 4.1, 11.1, 11.3 e 11.4 (código), 5.1 (protótipo), 7.1 e 11.5 (build dos cores), 2.4 (primeira partida pelo PC), 11.2 (netplay de NES, Master System, Mega Drive e SNES pelo PC) e 11.6 (netplay dos outros sistemas de dois controles pelo PC).
 3. 3.1, 3.2, 4.3, 6.1 (código) e 7.2 (A/B, sem o usuário).
-4. 3.3, 4.2, 5.2, 6.2, 7.3, 8.1 e 2.5 (a sessão nos dois consoles pelo PC), e 8.2 (cabo do GB pelo PC, na janela JP).
+4. 3.3, 4.2, 5.2, 5.3, 6.2, 7.3, 8.1 e 2.5 (a sessão nos dois consoles pelo PC), e 8.2 (cabo do GB pelo PC, na janela JP).
 5. 9.1, depois as provas 1.3, 1.4, 9.2, 9.3 e 9.4.
 6. 9.5 (dois aparelhos iguais) e o estudo 10.1 e 10.2.
 
@@ -131,6 +133,8 @@ Nenhum nome de jogo, caminho de ROM ou resultado por jogo entra nos registros; c
 
 - [x] 5.1 (**Aprovada pelo usuário em 2026-12-20**, com o item das Configurações chamado "USB". Valem as escolhas do protótipo: o convite abre com o foco em Recusar, e as cópias do save ficam dentro de "Save states". Telas em `docs/lume-launcher/prototipo/` (`src/link.js`, `jogo.html`), `?tela=link-*` e `?tela=usbssh*`; textos nos três idiomas, vistas a 640x480 em português e espanhol. No protótipo o menu do jogo mostra todas as opções juntas; no launcher a linha entra depois de Iniciar, com as outras dentro de Configurações.) Protótipo, com a leitura de `docs/lume-launcher/README.md` antes: "Jogar com outro console" no menu do jogo, convite recebido, espera, erros, aviso de queda, item USB e restauração do save. Verificação: aprovação do usuário tela a tela, registrada aqui com a data.
 - [ ] 5.2 Menu do jogo e convite no `lume-ui`, lendo o estado do `lume-link`. Verificação: testes de tela contra o protótipo, com e sem outro console, jogo sem modo de ligação, convite aceito e recusado, nos três idiomas; parado, o launcher continua sem gastar CPU.
+- [ ] 5.4 (usuário, 2026-12-21: "durante o jogo, ao abrir o menu (desligar, reiniciar, etc...), ter a opção de chamar o filho para jogar") Protótipo da linha "Chamar outro console" no menu de dentro do jogo (`lume-menu`), com a espera, o aceite, a recusa e o erro, e o convite que o outro console recebe no launcher. Verificação: aprovação do usuário tela a tela, com a régua a 640x480, registrada aqui com a data.
+- [ ] 5.3 "Chamar outro console" no `lume-menu` com o jogo aberto: o console que chama passa a centro sem fechar o jogo (netplay: o RetroArch aberto passa a hospedar pela interface de comando, e o outro conecta e recebe o estado; GBA e GB/GBC: o cabo do core liga na hora), e o outro abre o jogo pelo convite. Antes da primeira chamada, a cópia do save (6.2). Se o RetroArch 1.22.2 não liga o modo host com o jogo aberto, o jogo reabre no mesmo ponto por um save state, com aviso. Verificação: testes do `lume-menu` e do `lume-run` para a chamada, recusa, tempo esgotado e jogo sem modo de ligação, nos três idiomas; a linha some sem cabo e sem modo.
 
 ## 6. Partida
 
