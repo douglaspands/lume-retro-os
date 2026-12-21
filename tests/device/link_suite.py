@@ -1,0 +1,423 @@
+"""Device suite: one link match per system with a link mode, nobody at the consoles (lume-link 9.7).
+
+Both consoles stay on the PC's cables. For every system whose core has a link mode in the catalog
+(`link` in systems.json), one match of `link_match.run_match` from a suite config: both consoles
+go to the launcher home first (any open game closed), each opens its game, plays the recorded
+buttons that reach the game's link menu (when the config gives them), and the match holds for the
+time of the system. Checks: both games run, connected on both, data both ways through the proxy,
+no desync or refused sync in the netplay or core link logs, a speed of at least `min_speed` of
+the nominal fps on both during the hold, the performance mode of a match (`match on`, task 5.7)
+on both, and with `cut` the proxy cuts by itself and both games go on alone. Every console
+setting and save is put back after each match (link_match does it whatever happens).
+
+    uv run python tests/device/link_suite.py run --config <suite.toml> [--only gba] [--only n64]
+        [--report FILE]
+    uv run python tests/device/link_suite.py record --config <suite.toml> --system gba --console r36s
+    uv run python tests/device/link_suite.py list --config <suite.toml>
+
+The config names games, so it lives on the PC outside git (cache/ or var/), never in the
+repository; the recordings go next to it. Its format:
+
+    center = "r36s"          # the console that hosts (default r36s)
+    hold = 60                # seconds of the match, after the recorded buttons
+    min_speed = 0.98         # share of the nominal fps both consoles keep
+    cut = true               # the proxy cuts the match at the end; both games go on alone
+    replay_delay = 3         # seconds between the game opening and its recorded buttons
+    skip = []                # check kinds not counted: run connect data desync speed match_on cut
+
+    [systems.gba]            # any of the keys above, for this system only; and use_core
+    [systems.gba.r36s]
+    game = "<text in the file name>"
+    replay = "gba-r36s.evrec"   # optional, relative to the config's folder
+    [systems.gba.ga36]
+    game = "<text in the file name>"
+
+`record` opens the system's game on one console with nobody else in the match, waits
+`replay_delay` s like a match does, records the buttons a person presses at the console up to the
+game's link menu (`lume dev record`), and stores them as <system>-<console>.evrec next to the
+config. The summary table (no game names) goes to the terminal and to --report (default
+cache/tmp/link-suite/report-<time>.txt, out of git); the exit code is 1 on any failure.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import time
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+CONSOLES = ("r36s", "ga36")
+ARCHES = ("armv7", "aarch64")
+KINDS = ("run", "connect", "data", "desync", "speed", "match_on", "cut")
+TOP_KEYS = {"center", "hold", "min_speed", "cut", "replay_delay", "skip", "systems"}
+SYSTEM_KEYS = (TOP_KEYS - {"center", "systems"}) | {"use_core"} | set(CONSOLES)
+CONSOLE_KEYS = {"game", "replay"}
+DEFAULTS = {"hold": 60.0, "min_speed": 0.98, "cut": True, "replay_delay": 3.0, "skip": []}
+REPORT_DIR = Path("cache/tmp/link-suite")
+
+
+class ConfigError(ValueError):
+    pass
+
+
+@dataclass
+class SystemPlan:
+    system: str
+    games: dict[str, str]                 # console -> text in the game's file name
+    replay: dict[str, Path] = field(default_factory=dict)  # console -> .evrec
+    hold: float = 60.0
+    min_speed: float = 0.98
+    cut: bool = True
+    replay_delay: float = 3.0
+    skip: tuple[str, ...] = ()
+    use_core: str | None = None
+
+
+@dataclass
+class Suite:
+    center: str
+    plans: dict[str, SystemPlan]
+    base: Path
+
+
+def _number(where: str, key: str, value, low: float, high: float | None = None) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigError(f"{where}: {key} must be a number")
+    if value < low or (high is not None and value > high):
+        raise ConfigError(f"{where}: {key} must be between {low} and {high}" if high is not None
+                          else f"{where}: {key} must be at least {low}")
+    return float(value)
+
+
+def _settings(where: str, table: dict, base: dict) -> dict:
+    """The defaults of `base` with the keys of `table` checked and put over them."""
+    out = dict(base)
+    if "hold" in table:
+        out["hold"] = _number(where, "hold", table["hold"], 1)
+    if "min_speed" in table:
+        out["min_speed"] = _number(where, "min_speed", table["min_speed"], 0, 1)
+    if "replay_delay" in table:
+        out["replay_delay"] = _number(where, "replay_delay", table["replay_delay"], 0)
+    if "cut" in table:
+        if not isinstance(table["cut"], bool):
+            raise ConfigError(f"{where}: cut must be true or false")
+        out["cut"] = table["cut"]
+    if "skip" in table:
+        skip = table["skip"]
+        if not isinstance(skip, list) or any(k not in KINDS for k in skip):
+            raise ConfigError(f"{where}: skip takes a list of {', '.join(KINDS)}")
+        out["skip"] = list(skip)
+    return out
+
+
+def parse_config(text: str, base: Path) -> Suite:
+    """The suite of a config's text; `base` is the config's folder (recordings are relative to it)."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"the config is not valid TOML: {e}") from None
+    if unknown := set(data) - TOP_KEYS:
+        raise ConfigError(f"unknown keys: {', '.join(sorted(unknown))}")
+    center = data.get("center", "r36s")
+    if center not in CONSOLES:
+        raise ConfigError(f"center must be one of {', '.join(CONSOLES)}")
+    top = _settings("config", data, DEFAULTS)
+    systems = data.get("systems", {})
+    if not isinstance(systems, dict) or not systems:
+        raise ConfigError("the config has no [systems.<id>] table")
+    plans = {}
+    for sid, table in systems.items():
+        where = f"systems.{sid}"
+        if not isinstance(table, dict):
+            raise ConfigError(f"{where} must be a table")
+        if unknown := set(table) - SYSTEM_KEYS:
+            raise ConfigError(f"{where}: unknown keys: {', '.join(sorted(unknown))}")
+        s = _settings(where, table, top)
+        games, replay = {}, {}
+        for console in CONSOLES:
+            ct = table.get(console)
+            if not isinstance(ct, dict):
+                raise ConfigError(f"{where}.{console}: missing (game = \"<text>\" for each console)")
+            if unknown := set(ct) - CONSOLE_KEYS:
+                raise ConfigError(f"{where}.{console}: unknown keys: {', '.join(sorted(unknown))}")
+            game = ct.get("game")
+            if not isinstance(game, str) or not game.strip():
+                raise ConfigError(f"{where}.{console}: game must be a text of the file name")
+            games[console] = game
+            if "replay" in ct:
+                if not isinstance(ct["replay"], str) or not ct["replay"]:
+                    raise ConfigError(f"{where}.{console}: replay must be a file name")
+                path = Path(ct["replay"])
+                replay[console] = path if path.is_absolute() else base / path
+        use_core = table.get("use_core")
+        if use_core is not None and not isinstance(use_core, str):
+            raise ConfigError(f"{where}: use_core must be a core id")
+        plans[sid] = SystemPlan(sid, games, replay, s["hold"], s["min_speed"], s["cut"],
+                                s["replay_delay"], tuple(s["skip"]), use_core)
+    return Suite(center, plans, base)
+
+
+def load_config(path: Path) -> Suite:
+    return parse_config(path.read_text(), path.resolve().parent)
+
+
+def link_core(cat: dict, system: dict) -> tuple[bool, str | None]:
+    """Whether a system links, and the core a match needs over the default one (None: the
+    default links on every arch). The arcade boards link on FinalBurn Neo, not on their default."""
+    from lume_tool import catalog
+
+    if system.get("core") is None:
+        return False, None
+    if all((c := catalog.default_core(system, a)) and catalog.link_modes(cat, system["id"], c)
+           for a in ARCHES):
+        return True, None
+    for core in [system["core"], *system["core_by_arch"].values(), *system["alt_cores"]]:
+        if catalog.link_modes(cat, system["id"], core):
+            return True, core
+    return False, None
+
+
+def link_systems(cat: dict) -> dict[str, str | None]:
+    """Every system with a link mode in the catalog -> the core to use (None: the default)."""
+    out = {}
+    for s in cat["systems"]:
+        links, core = link_core(cat, s)
+        if links:
+            out[s["id"]] = core
+    return out
+
+
+def select(systems: list[str], only: list[str] | None) -> list[str]:
+    """The systems to run: all of them, or the ones --only names (in the catalog's order)."""
+    if not only:
+        return list(systems)
+    if unknown := [s for s in only if s not in systems]:
+        raise ConfigError(f"no link mode in the catalog for: {', '.join(unknown)}")
+    return [s for s in systems if s in only]
+
+
+_GPSP = re.compile(r"round trip avg (\d+) us max (\d+) us")
+_GAMBATTE = re.compile(r"answer avg ([\d.]+) ms, max ([\d.]+) ms")
+
+
+def round_trip(lines: list[str]) -> str:
+    """The round trip of the core's link lines (gpsp `round trip avg N us max M us`, gambatte
+    `answer avg X ms, max Y ms`): the mean of the averages and the largest maximum, in ms."""
+    pairs = []
+    for s in lines:
+        if m := _GPSP.search(s):
+            pairs.append((int(m[1]) / 1000, int(m[2]) / 1000))
+        elif m := _GAMBATTE.search(s):
+            pairs.append((float(m[1]), float(m[2])))
+    pairs = [(a, b) for a, b in pairs if a > 0]
+    if not pairs:
+        return "-"
+    return f"{sum(a for a, _ in pairs) / len(pairs):.1f} ms (max {max(b for _, b in pairs):.1f})"
+
+
+@dataclass
+class Row:
+    system: str
+    kinds: dict[str, str]          # kind -> pass, FAIL, skip or -
+    fps: dict[str, str]            # role (center, member) -> "59.7/59.73"
+    rtt: dict[str, str]            # role -> round trip
+    ok: bool
+    note: str = ""
+
+
+def _fps(samples) -> str:
+    import link_match
+
+    fps, nominal = link_match.mean_speed(samples)
+    if fps is None:
+        return "-"
+    return f"{fps:.1f}/{nominal:.2f}" if nominal else f"{fps:.1f}/?"
+
+
+def row_of(system: str, outcome, skip: tuple[str, ...]) -> Row:
+    """The table row of one match: each check kind passed, failed, skipped or not checked."""
+    kinds = {}
+    for k in KINDS:
+        if k not in outcome.check.kinds:
+            kinds[k] = "-"
+        elif k in skip:
+            kinds[k] = "skip"
+        else:
+            kinds[k] = "pass" if outcome.check.kinds[k] else "FAIL"
+    other = outcome.check.kinds.get("other", True)
+    ok = other and all(v != "FAIL" for v in kinds.values()) and bool(outcome.check.results)
+    by_role = {role: name for name, role in outcome.roles.items()}
+    fps = {r: _fps(outcome.speeds.get(by_role.get(r, ""), [])) for r in ("center", "member")}
+    rtt = {r: round_trip(outcome.link_lines.get(by_role.get(r, ""), [])) for r in ("center", "member")}
+    return Row(system, kinds, fps, rtt, ok, "" if other else "a game did not close")
+
+
+def failed_row(system: str, why: str) -> Row:
+    return Row(system, {k: "-" for k in KINDS}, {"center": "-", "member": "-"},
+               {"center": "-", "member": "-"}, False, why)
+
+
+def missing_row(system: str) -> Row:
+    return Row(system, {k: "-" for k in KINDS}, {"center": "-", "member": "-"},
+               {"center": "-", "member": "-"}, True, "not in the config: not run")
+
+
+def render(rows: list[Row], center: str) -> str:
+    """The summary table (no game names)."""
+    member = next(c for c in CONSOLES if c != center)
+    head = (["system", *KINDS, "result", f"fps {center}", f"fps {member}",
+             f"rtt {center}", f"rtt {member}", "note"])
+    body = [[r.system, *(r.kinds[k] for k in KINDS),
+             ("pass" if r.ok else "FAIL") if not r.note.startswith("not in") else "not run",
+             r.fps["center"], r.fps["member"], r.rtt["center"], r.rtt["member"], r.note]
+            for r in rows]
+    widths = [max(len(str(x)) for x in col) for col in zip(head, *body)]
+    lines = ["  ".join(str(x).ljust(w) for x, w in zip(line, widths)).rstrip() for line in [head, *body]]
+    lines.insert(1, "  ".join("-" * w for w in widths))
+    ran = [r for r in rows if not r.note.startswith("not in")]
+    lines.append(f"{sum(r.ok for r in ran)} of {len(ran)} systems passed"
+                 + (f", {len(rows) - len(ran)} not in the config" if len(rows) > len(ran) else ""))
+    return "\n".join(lines) + "\n"
+
+
+def exit_code(rows: list[Row]) -> int:
+    return 0 if all(r.ok for r in rows) else 1
+
+
+def match_args(suite: Suite, plan: SystemPlan, use_core: str | None) -> argparse.Namespace:
+    """The options of link_match.run_match for one system of the suite."""
+    member = next(c for c in CONSOLES if c != suite.center)
+    return argparse.Namespace(
+        game=plan.games[suite.center], member_game=plan.games[member], center=suite.center,
+        system=plan.system, hold=plan.hold, cut=plan.cut, keep_open=False, shots=None,
+        record=None, core=None, use_core=plan.use_core or use_core, home=True,
+        replay=dict(plan.replay), replay_delay=plan.replay_delay, min_speed=plan.min_speed,
+        match_on=True, cut_by_proxy=True)
+
+
+def cmd_run(args) -> int:
+    import link_match
+    from lume_tool import catalog
+
+    suite = load_config(args.config)
+    linking = link_systems(catalog.load())
+    names = select(list(linking), args.only)
+    for plan in suite.plans.values():
+        if plan.system not in linking:
+            print(f"warning: {plan.system} of the config has no link mode in the catalog", flush=True)
+        for f in plan.replay.values():
+            if not f.is_file():
+                raise ConfigError(f"systems.{plan.system}: the recording {f.name} is not there")
+    rows = []
+    for sid in names:
+        plan = suite.plans.get(sid)
+        if plan is None:
+            print(f"\n== {sid}: not in the config, not run", flush=True)
+            rows.append(missing_row(sid))
+            continue
+        print(f"\n== {sid}", flush=True)
+        try:
+            outcome = link_match.run_match(match_args(suite, plan, linking[sid]))
+            rows.append(row_of(sid, outcome, plan.skip))
+        except SystemExit as e:  # link_match stops a match with a reason; the suite goes on
+            print(f"FAIL {sid}: {e}", flush=True)
+            rows.append(failed_row(sid, str(e)))
+        except KeyboardInterrupt:
+            rows.append(failed_row(sid, "stopped by Ctrl+C"))
+            break
+    table = render(rows, suite.center)
+    print("\n" + table, end="")
+    report = args.report or REPORT_DIR / f"report-{time.strftime('%Y%m%d-%H%M%S')}.txt"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(table)
+    print(f"report: {report}")
+    return exit_code(rows)
+
+
+def recording_name(system: str, console: str) -> str:
+    return f"{system}-{console}.evrec"
+
+
+def cmd_record(args) -> int:
+    import link_match
+    from lume_link_proxy import lume
+    from lume_tool import catalog
+    from lume_tool.dev import cmd_record as dev_record
+
+    suite = load_config(args.config)
+    plan = suite.plans.get(args.system)
+    if plan is None:
+        raise ConfigError(f"{args.system} is not in the config")
+    found = [c for c in lume.consoles() if c.model == args.console]
+    if not found:
+        raise SystemExit(f"the {args.console.upper()} is not on a cable")
+    use_core = plan.use_core or link_systems(catalog.load()).get(args.system)
+    c = link_match.Console(found[0].address, args.console.upper(), args.system,
+                           plan.games[args.console], use_core)
+    if reason := c.go_home():
+        raise SystemExit(f"{c.name}: {reason}")
+    target = suite.base / recording_name(args.system, args.console)
+    scratch = REPORT_DIR / "recordings"
+    prepared = False
+    try:
+        c.prepare("")
+        prepared = True
+        if not c.open():
+            raise SystemExit(f"{c.name}: the game did not open")
+        time.sleep(plan.replay_delay)
+        if not c.record():
+            raise SystemExit(f"{c.name}: the recorder did not start")
+        input(f"recording on the {c.name}: go to the game's link menu, then press Enter here ")
+        before = set(scratch.glob("*.evrec")) if scratch.is_dir() else set()
+        dev_record(c.host, args.console, True, recordings_dir=scratch)
+        new = sorted(set(scratch.glob("*.evrec")) - before)
+        if not new:
+            raise SystemExit("no recording came back")
+        new[-1].replace(target)
+        print(f"saved {target}")
+        print(f'in the config: [systems.{args.system}.{args.console}] replay = "{target.name}"')
+    finally:
+        if c.running():
+            c.close()
+            link_match.wait(lambda: not c.running(), 10)
+        if prepared:
+            c.restore()
+            print(f"  {c.name}: save and settings put back")
+    return 0
+
+
+def cmd_list(args) -> int:
+    from lume_tool import catalog
+
+    suite = load_config(args.config) if args.config else None
+    for sid, core in link_systems(catalog.load()).items():
+        where = "" if suite is None else ("in the config" if sid in suite.plans else "not in the config")
+        print(f"{sid:14} {('core ' + core) if core else 'default core':24} {where}".rstrip())
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    r = sub.add_parser("run", help="one match per system with a link mode")
+    r.add_argument("--config", type=Path, required=True)
+    r.add_argument("--only", action="append", metavar="SYSTEM", help="only this system (repeatable)")
+    r.add_argument("--report", type=Path, help="the summary table (default under cache/tmp/link-suite)")
+    rec = sub.add_parser("record", help="record the buttons to a game's link menu, a person at the console")
+    rec.add_argument("--config", type=Path, required=True)
+    rec.add_argument("--system", required=True)
+    rec.add_argument("--console", choices=CONSOLES, required=True)
+    ls = sub.add_parser("list", help="the systems with a link mode, and whether the config has them")
+    ls.add_argument("--config", type=Path)
+    args = ap.parse_args(argv)
+    try:
+        return {"run": cmd_run, "record": cmd_record, "list": cmd_list}[args.command](args)
+    except ConfigError as e:
+        print(f"link-suite: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
