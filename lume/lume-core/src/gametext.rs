@@ -49,6 +49,32 @@ pub enum Text {
     LinkCableOn,
     LinkLinking,
     LinkReopens,
+    /// calling the other console from the Lume menu of a running game (lume-link 5.3, 5.4):
+    /// the menu line, the line that looks for a console on the direct cable, and the sheets
+    /// (`...T` the title, `...X` the line under it; the other console's model in `app`)
+    CallOther,
+    FindOther,
+    Cancel,
+    Ok,
+    CallAgain,
+    CallWaitT,
+    CallWaitX,
+    CallRefusedT,
+    CallRefusedX,
+    CallBusyT,
+    CallBusyX,
+    CallNoModeT,
+    CallNoModeX,
+    CardFullT,
+    CardFullX,
+    CopyFailT,
+    CopyFailX,
+    CallLostX,
+    SearchT,
+    SearchX,
+    SearchNoPowerX,
+    NotFoundT,
+    NotFoundX,
 }
 
 /// The display name of a runner for "<App> menu" and "<App> is not responding".
@@ -101,6 +127,29 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkCableOn => "Cabo link conectado",
             LinkLinking => return format!("Ligando ao {app}"),
             LinkReopens => "O jogo reabre no mesmo ponto",
+            CallOther => "Chamar outro console",
+            FindOther => "Procurar outro console",
+            Cancel => "Cancelar",
+            Ok => "OK",
+            CallAgain => "Chamar de novo",
+            CallWaitT => "Convite enviado",
+            CallWaitX => return format!("Esperando o {app} aceitar. O jogo continua de onde parou."),
+            CallRefusedT => return format!("O {app} não aceitou"),
+            CallRefusedX => "O convite foi recusado ou ninguém respondeu.",
+            CallBusyT => return format!("O {app} está em outro jogo"),
+            CallBusyX => "Chame de novo quando o outro jogador voltar ao menu.",
+            CallNoModeT => "Estes jogos não se ligam",
+            CallNoModeX => return format!("O {app} não tem um jogo que se ligue a este."),
+            CardFullT => "Cartão cheio",
+            CardFullX => "Não há espaço para a cópia do save, e a partida não abre sem ela.",
+            CopyFailT => "Não foi possível copiar o save",
+            CopyFailX => "A partida não abre sem a cópia do save.",
+            CallLostX => "Confira o cabo e chame de novo.",
+            SearchT => "Procurando pelo cabo",
+            SearchX => "Ligue o cabo USB-C nos dois consoles. Leva até 20 segundos.",
+            SearchNoPowerX => "Este console não alimenta o cabo: no outro, abra o menu do jogo e procure também.",
+            NotFoundT => "Nenhum console no cabo",
+            NotFoundX => "Confira o cabo e se o outro console está ligado.",
         },
         "es" => match t {
             BackToGame => "Volver al juego",
@@ -135,6 +184,29 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkCableOn => "Cable link conectado",
             LinkLinking => return format!("Conectando a la {app}"),
             LinkReopens => "El juego se reabre en el mismo punto",
+            CallOther => "Llamar a otra consola",
+            FindOther => "Buscar otra consola",
+            Cancel => "Cancelar",
+            Ok => "OK",
+            CallAgain => "Llamar de nuevo",
+            CallWaitT => "Invitación enviada",
+            CallWaitX => return format!("Esperando que la {app} acepte. El juego sigue desde donde se detuvo."),
+            CallRefusedT => return format!("La {app} no aceptó"),
+            CallRefusedX => "La invitación fue rechazada o nadie respondió.",
+            CallBusyT => return format!("La {app} está en otro juego"),
+            CallBusyX => "Llama de nuevo cuando el otro jugador vuelva al menú.",
+            CallNoModeT => "Estos juegos no se conectan",
+            CallNoModeX => return format!("La {app} no tiene un juego que se conecte con este."),
+            CardFullT => "Tarjeta llena",
+            CardFullX => "No hay espacio para la copia de la partida guardada, y sin ella no se abre el juego.",
+            CopyFailT => "No se pudo copiar la partida guardada",
+            CopyFailX => "Sin la copia de la partida guardada no se abre el juego.",
+            CallLostX => "Revisa el cable y llama de nuevo.",
+            SearchT => "Buscando por el cable",
+            SearchX => "Conecta el cable USB-C en las dos consolas. Tarda hasta 20 segundos.",
+            SearchNoPowerX => "Esta consola no alimenta el cable: en la otra, abre el menú del juego y busca también.",
+            NotFoundT => "Ninguna consola en el cable",
+            NotFoundX => "Revisa el cable y que la otra consola esté encendida.",
         },
         _ => match t {
             BackToGame => "Back to game",
@@ -169,6 +241,29 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkCableOn => "Link cable connected",
             LinkLinking => return format!("Linking with the {app}"),
             LinkReopens => "The game reopens at the same point",
+            CallOther => "Call another console",
+            FindOther => "Look for another console",
+            Cancel => "Cancel",
+            Ok => "OK",
+            CallAgain => "Call again",
+            CallWaitT => "Invitation sent",
+            CallWaitX => return format!("Waiting for the {app} to accept. The game goes on from where it stopped."),
+            CallRefusedT => return format!("The {app} did not accept"),
+            CallRefusedX => "The invitation was declined or nobody answered.",
+            CallBusyT => return format!("The {app} is in another game"),
+            CallBusyX => "Call again when the other player is back in the menu.",
+            CallNoModeT => "These games do not link",
+            CallNoModeX => return format!("The {app} has no game that links with this one."),
+            CardFullT => "Card full",
+            CardFullX => "There is no room for the copy of the save, and the match does not open without it.",
+            CopyFailT => "The save could not be copied",
+            CopyFailX => "The match does not open without the copy of the save.",
+            CallLostX => "Check the cable and call again.",
+            SearchT => "Looking on the cable",
+            SearchX => "Plug the USB-C cable into both consoles. It takes up to 20 seconds.",
+            SearchNoPowerX => "This console does not power the cable: on the other one, open the game menu and look too.",
+            NotFoundT => "No console on the cable",
+            NotFoundX => "Check the cable and that the other console is on.",
         },
     };
     s.into()
@@ -189,7 +284,10 @@ mod tests {
         let all = [BackToGame, Reset, AppMenu, EndGame, ForceClose, ConfirmReset, ConfirmEnd, No, Yes,
                    NotResponding, SaveState, LoadState, Screenshot, StatusBar, HintSelect, HintBack, Slot,
                    ChangeSlot, Empty, StateSaved, StateLoaded, NothingToLoad, CouldNotSave, CardError,
-                   LinkLost, LinkGoesOn, LinkEnded, NotInMatch, LinkLinked, LinkCableOn, LinkLinking, LinkReopens];
+                   LinkLost, LinkGoesOn, LinkEnded, NotInMatch, LinkLinked, LinkCableOn, LinkLinking, LinkReopens,
+                   CallOther, FindOther, Cancel, Ok, CallAgain, CallWaitT, CallWaitX, CallRefusedT, CallRefusedX,
+                   CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CardFullT, CardFullX, CopyFailT, CopyFailX,
+                   CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX];
         for lang in crate::settings::LANGUAGES {
             for t in all {
                 let s = text(lang, t, "RetroArch");
@@ -208,6 +306,12 @@ mod tests {
         assert_eq!(text("es", LinkLinking, "R36S"), "Conectando a la R36S");
         assert_eq!(text("en", LinkReopens, ""), "The game reopens at the same point");
         assert_eq!(text("pt", LinkCableOn, ""), "Cabo link conectado");
+        // the call from the Lume menu (5.3, 5.4), the texts of the prototype's ?tela=link-call-*
+        assert_eq!(text("pt", CallOther, ""), "Chamar outro console");
+        assert_eq!(text("pt", CallRefusedT, "GA36"), "O GA36 não aceitou");
+        assert_eq!(text("es", CallBusyT, "GA36"), "La GA36 está en otro juego");
+        assert_eq!(text("en", CallWaitX, "R36S"), "Waiting for the R36S to accept. The game goes on from where it stopped.");
+        assert_eq!(text("en", FindOther, ""), "Look for another console");
         assert_eq!(app_name("retroarch"), "RetroArch");
         assert_eq!(app_name("sh"), "Sh");
     }
