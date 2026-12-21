@@ -139,6 +139,30 @@ pub fn game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, path:
     Request { system: system.into(), runner: runner.clone(), core, path: path.into(), states, argv, link: None }
 }
 
+/// P-150: a libretro core with no content, as a member of the match `link` (the GBA single-pak
+/// start: the BIOS gets the game over the link). The runner's argv without the content, the
+/// core's own aspect, slot 0; no path and no states (lume-run puts the saves of the run in RAM).
+pub fn no_game(dirs: &Dirs, catalog: &Catalog, runner: &Runner, system: &str, core: &str, link: String) -> Request {
+    let ctx = Context {
+        rom: String::new(),
+        core: core.into(),
+        core_path: catalog.core_path(&dirs.cores, core).to_string_lossy().into_owned(),
+        system: system.into(),
+        bios_dir: dirs.storage.join("bios").to_string_lossy().into_owned(),
+        saves_dir: dirs.storage.join("saves").to_string_lossy().into_owned(),
+        states_dir: dirs.storage.join("states").to_string_lossy().into_owned(),
+    };
+    // the {rom} argument is the only empty one
+    let mut argv: Vec<String> = runner.argv(&ctx).into_iter().filter(|a| !a.is_empty()).collect();
+    let aspect = aspect_index("core").unwrap_or(22);
+    let extra: Vec<String> = [format!("aspect_ratio_index={aspect}"), "auto_overrides_enable=false".into(), "auto_shaders_enable=false".into(), "state_slot=0".into()]
+        .into_iter()
+        .flat_map(|kv| ["--lume-set".to_string(), kv])
+        .collect();
+    argv.splice(1..1, extra);
+    Request { system: system.into(), runner: runner.clone(), core: core.into(), path: String::new(), states: String::new(), argv, link: Some(link) }
+}
+
 /// The RetroArch menu without a game (Settings > RetroArch, exit code 65).
 pub fn retroarch_menu(runner: &Runner) -> Request {
     Request {

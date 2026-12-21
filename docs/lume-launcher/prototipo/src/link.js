@@ -26,6 +26,13 @@
     old: { title: 'lkOldT', text: 'lkOldX', opts: [['lkOk', 'close']], i: 0, warn: true },
     power: { title: 'lkPowT', text: 'lkPowX', opts: [['lkOk', 'close']], i: 0, warn: true },
     restore: { title: 'lkRstT', text: 'lkRstX', opts: [['lkRstYes', 'restored'], ['no', 'copies']], i: 1 },
+    /* P-150 (2026-12-21, for the user's review): joining without the game, the GBA single-pak start. The invitation of a
+       game this console lacks: the note of the other console's single-pak menu, the focus on Recusar; with other games of
+       the system, "Entrar sem o jogo" after them in the list; the wait says what to do on the other console; no BIOS. */
+    'sem-jogo': { title: 'lkNoGameT', text: 'lkNoGameX', opts: [['lkNoGame', 'sem-jogo-espera'], ['lkRefuse', 'close']], i: 1 },
+    'sem-jogo-lista': { title: 'lkPickT', text: 'lkPickX', opts: [['lkGameOther', 'copying'], ['lkNoGame', 'sem-jogo'], ['lkRefuse', 'close']], i: 0 },
+    'sem-jogo-espera': { title: 'lkCopyT', text: 'lkNoGameX', wait: true, opts: [['lkCancel', 'close']], i: 0 },
+    'sem-jogo-bios': { title: 'lkNoBiosT', text: 'lkNoBiosX', opts: [['lkOk', 'close']], i: 0, warn: true },
   };
   const fill = (s, m) => esc(s).replace('{c}', '<b>' + esc(PEER.name) + '</b>').replace('{g}', '<b>' + esc(m.g.title) + '</b>')
     .replace(/\d{4}-\d\d-\d\d \d\d:\d\d/, d => `<span class="nb">${d}</span>`);
@@ -65,5 +72,6 @@
   }
 
   Lume.link = { PEER, html, key, open, panel,
-    DEMO: ['waiting', 'invite', 'pick', 'copying', 'refused', 'busy', 'nomode', 'nospace', 'old', 'power', 'copies', 'restore'] };
+    DEMO: ['waiting', 'invite', 'pick', 'copying', 'refused', 'busy', 'nomode', 'nospace', 'old', 'power', 'copies', 'restore',
+      'sem-jogo', 'sem-jogo-lista', 'sem-jogo-espera', 'sem-jogo-bios'] };
 })();

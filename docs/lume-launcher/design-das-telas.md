@@ -1386,4 +1386,25 @@ Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `ca
 | Aprovação do usuário | **pendente** (no console, na manhã de 2026-12-21) |
 | :--- | :--- |
 
+## Entrar sem o jogo (P-150, change `lume-link`, tarefa 10.6)
+
+Um convite de GBA chega e este console não tem o jogo: a folha do convite (`link.js`, a mesma das telas aprovadas da 5.1) passa a oferecer **"Entrar sem o jogo"**, que abre o core sem conteúdo e recebe o jogo do outro console pelo cabo (o modo de um cartucho só, *multiboot*). Sem nenhum jogo do core aqui, Aceitar leva direto à pergunta; com outros jogos de GBA, eles vêm primeiro na lista "Com qual jogo?" e "Entrar sem o jogo" fica antes de Recusar. A pergunta tem a afirmativa em cima e o foco em Recusar (regra de toda confirmação), e o texto diz o que fazer no outro console: "No {c}, abra {g} no modo de um cartucho só. O jogo vem pelo cabo em uns 2 minutos." (pelo convite não dá para saber se o jogo tem esse modo). A espera usa o mesmo texto, sem cópia de save (não há jogo aqui). Sem `gba_bios.bin` na pasta `bios` do cartão: aviso em vermelho e o convite é recusado; o mesmo aviso aparece quando o `lume-run` recusa a abertura (arquivo `link-notice`). Telas: `?tela=link-sem-jogo`, `link-sem-jogo-lista`, `link-sem-jogo-espera`, `link-sem-jogo-bios`; na `revisao.html`, o grupo "P-150". Implementado antes da aprovação, a pedido do usuário (2026-12-21).
+
+### Régua a 640x480 (2026-12-21)
+
+Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `cache/tmp/singlepak/ruler.js`), `index.html?res=640x480`, retângulos do DOM relativos ao `#stage`: 5 telas (as 4 novas e, para comparar, `link-invite`) × 4 temas × 3 idiomas = 60 telas: nenhum erro de script, nenhum texto cortado, nada fora dos 640 × 480. Os retângulos não mudam com o tema. O `check-i18n.js` passa (442 chaves).
+
+| Tela | Painel (x, y, l, a) | Texto | Linhas |
+| :--- | :--- | :--- | :--- |
+| `link-invite` (referência) | 96; 124,8; 448 × 230,4 | 2 linhas | Aceitar 256,5, Recusar 298,6 (foco), 42,2 cada |
+| `link-sem-jogo` | 96; 109,7; 448 × 260,7 | 3 linhas nos três idiomas | Entrar sem o jogo 271,6, Recusar 313,8 (foco) |
+| `link-sem-jogo-lista` | 96; 103,7; 448 × 272,6 (en 242,4: texto em 1 linha) | 2 linhas (en 1) | o jogo, Entrar sem o jogo, Recusar |
+| `link-sem-jogo-espera` | 96; 119,6; 448 × 240,9 | 3 linhas | os três pontos, Cancelar |
+| `link-sem-jogo-bios` | 96; 130,8; 448 × 218,5, título em vermelho | 3 linhas | Voltar |
+
+Na `lume-ui` as folhas seguem a régua aprovada da 5.1 (`draw_link_body`: 448 de largura em x 96, linhas de 39,2); o teste `the_sheets_without_the_game_in_the_three_languages_fit` confere a folha inteira dentro da tela, longe da barra de status e das dicas, e nenhum texto cortado nos três idiomas.
+
+| Aprovação do usuário | **pendente** |
+| :--- | :--- |
+
 Voltar: [Visão geral](visao-geral.md)

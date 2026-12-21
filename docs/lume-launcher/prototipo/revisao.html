@@ -34,6 +34,19 @@
   <main id="list"></main>
   <script>
     const ITEMS = [   // a screen 'jogo:<tela>' is one of jogo.html (over a game)
+      { approved: '', title: 'P-150 Entrar sem o jogo (GBA, modo de um cartucho só)', notes: [
+          'Implementado antes da aprovação, a pedido do usuário (2026-12-21): estas telas esperam a sua revisão.',
+          'Um convite de GBA chega e este console não tem o jogo: "Entrar sem o jogo" em cima, o foco em Recusar. O texto diz o que fazer no outro console: abrir o modo de um cartucho só do jogo.',
+          'Se este console tem outros jogos de GBA, eles vêm primeiro na lista e "Entrar sem o jogo" fica antes de Recusar.',
+          'Não dá para saber pelo convite se o jogo do outro tem esse modo: a nota avisa, e o envio leva uns 2 minutos.',
+          'Sem a BIOS do GBA no cartão (gba_bios.bin na pasta bios), o convite é recusado e o aviso diz o que falta.',
+          'Os dois consoles ficam no modo desempenho desde a abertura do jogo.',
+        ], screens: [
+          ['link-sem-jogo', 'O convite de um jogo que este console não tem'],
+          ['link-sem-jogo-lista', 'Com outros jogos de GBA: a escolha'],
+          ['link-sem-jogo-espera', 'Esperando o outro console'],
+          ['link-sem-jogo-bios', 'Sem a BIOS do GBA'],
+        ] },
       { approved: '', title: 'lume-link 5.4 Chamar o outro console com o jogo aberto', notes: [
           'No menu do Fn (Encerrar, Reiniciar...) entra "Chamar outro console" depois de Reiniciar, com o modelo do outro à direita: só num jogo que se liga a outro e com outro console no cabo.',
           'Vale para todo jogo que joga com outro console, com o mesmo jeito de chamar e os mesmos textos; a tela nunca diz como os consoles se ligam.',

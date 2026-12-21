@@ -467,8 +467,13 @@ def test_two_pad_systems_have_the_input_mode_on_their_cores():
     # the core of the Master System also runs the Game Gear, which has no second pad
     assert catalog.link_modes(CAT, "gamegear", "genesis_plus_gx_lume") == []
     # GBA: the link cable of the gpsp patch, over RetroArch's netpacket (lume-link 10.3, 5.5)
-    [gba] = catalog.link_modes(CAT, "gba", "gpsp_lume")
+    # and, after it, the single-pak start: only the host has the game (P-150)
+    gba, single = catalog.link_modes(CAT, "gba", "gpsp_lume")
     assert (gba["id"], gba["max"], gba["how"], gba["same"]) == ("cable", 4, "netpacket", ["core_version"])
+    assert not catalog.content_host(gba)
+    assert (single["id"], single["max"], single["how"], single["same"]) == (
+        "single-pak", 4, "netpacket", ["core_version"])
+    assert catalog.content_host(single) and single["bios"] == ["gba_bios.bin"]
     # N64: the input lockstep inside parallel_n64_lume over the netpacket, same game, up to 4 (12.6)
     [n64] = catalog.link_modes(CAT, "n64", "parallel_n64_lume")
     assert (n64["id"], n64["max"], n64["how"], n64["same"]) == (
@@ -535,7 +540,24 @@ def test_validator_checks_the_link_modes():
         ([{"id": "p", "max": 2, "how": "input", "same": ["core_version", "game"],
            "retroarch": {"netplay_check_frames": 'x"y'}}], "retroarch must"),
         ([{"id": "p", "max": 2, "how": "netpacket", "same": ["core_version"]}] * 2, "repeated id"),
+        # P-150: only the host has the game
+        ([{"id": "p", "max": 2, "how": "netpacket", "same": ["core_version"], "content": "some"}],
+         "content must be"),
+        ([{"id": "p", "max": 2, "how": "netpacket", "same": ["core_version"], "bios": ["a.bin"]}],
+         "only a content host mode has bios"),
+        ([{"id": "p", "max": 2, "how": "input", "same": ["core_version", "game"], "content": "host"}],
+         "is netpacket"),
+        ([{"id": "p", "max": 2, "how": "netpacket", "same": ["core_version", "game"],
+           "content": "host"}], "same game"),
+        ([{"id": "p", "max": 2, "how": "netpacket", "same": ["core_version"], "content": "host",
+           "bios": ["../a.bin"]}], "bios must be"),
+        ([{"id": "p", "max": 2, "how": "netpacket", "same": ["core_version"], "content": "host",
+           "bios": ["a.bin", "a.bin"]}], "bios must be"),
     ]
+    assert catalog.link_errors("c", [{"id": "p", "max": 4, "how": "netpacket", "same": ["core_version"],
+                                      "content": "host", "bios": ["gba_bios.bin"]}], {"nes"}) == []
+    assert catalog.link_errors("c", [{"id": "p", "max": 4, "how": "netpacket", "same": ["core_version"],
+                                      "content": "all"}], {"nes"}) == []
     for modes, why in cases:
         errs = catalog.link_errors("c", modes, {"nes"})
         assert any(e.startswith("core c:") and why in e for e in errs), (modes, errs)

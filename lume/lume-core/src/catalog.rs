@@ -75,6 +75,18 @@ pub struct LinkMode {
     /// with `{server_ip}` or `{server_ip_digit_N}` for the server's address (core_options_cfg)
     #[serde(default)]
     pub core_options: BTreeMap<String, BTreeMap<String, String>>,
+    /// who needs the game (P-150): `all` (absent: every console opens its own) or `host` (only
+    /// the console that hosts has it; the others open the core with no content and get the
+    /// program over the link: the GBA single-pak start)
+    #[serde(default = "content_all")]
+    pub content: String,
+    /// a `host` mode: the files of the BIOS folder a console without the game needs
+    #[serde(default)]
+    pub bios: Vec<String>,
+}
+
+fn content_all() -> String {
+    "all".into()
 }
 
 /// The role of a console in a match: the center runs the server, a member connects to it.
@@ -102,6 +114,17 @@ impl LinkMode {
     /// refuses the core between armv7 and aarch64, or the two would drift apart.
     pub fn same_arch(&self) -> bool {
         self.same.iter().any(|s| s == "arch")
+    }
+
+    /// Only the console that hosts has the game (`content = "host"`, P-150): the others open the
+    /// core with no content. An unknown value reads as `all`.
+    pub fn host_only(&self) -> bool {
+        self.content == "host"
+    }
+
+    /// The BIOS files of the mode missing in `bios_dir` (a console without the game needs them).
+    pub fn missing_bios(&self, bios_dir: &Path) -> Vec<String> {
+        self.bios.iter().filter(|f| !bios_dir.join(f).is_file()).cloned().collect()
     }
 
     /// The mode as an offer carries it (link.rs).
@@ -545,7 +568,7 @@ mod tests {
         // same core, a system without a second pad; a core only the card names; the arcade
         // default refused by RetroArch's netplay. GBA links by the gpsp cable (netpacket)
         assert!(cat.link_modes("gamegear", "genesis_plus_gx_lume").is_empty());
-        assert_eq!(cat.link_modes("gba", "gpsp_lume").len(), 1);
+        assert_eq!(cat.link_modes("gba", "gpsp_lume").len(), 2);
         // N64: the input lockstep of parallel_n64_lume over the netpacket, up to 4 consoles
         let n64 = cat.link_modes("n64", "parallel_n64_lume");
         assert_eq!(n64.len(), 1);
@@ -596,6 +619,30 @@ mod tests {
         assert_eq!(digits(&member), "010055008214");
         assert_eq!(center.lines().count(), 14);
         assert!(!center.contains('{') && !member.contains('{'));
+    }
+
+    #[test]
+    fn the_gba_single_pak_mode_needs_the_game_on_the_host_only() {
+        let cat = image_catalog();
+        let modes = cat.link_modes("gba", "gpsp_lume");
+        // the cable of every console's own game first, then the single-pak start (P-150)
+        assert_eq!(modes.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["cable", "single-pak"]);
+        assert!(!modes[0].host_only() && modes[0].bios.is_empty());
+        let m = modes[1];
+        assert!(m.host_only());
+        assert_eq!((m.how.as_str(), m.max, m.same.as_slice()), ("netpacket", 4, ["core_version".to_string()].as_slice()));
+        assert_eq!(m.bios, ["gba_bios.bin"]);
+        let d = crate::testdir::TestDir::create("lume-catalog-bios");
+        assert_eq!(m.missing_bios(&d), ["gba_bios.bin"]);
+        std::fs::write(d.join("gba_bios.bin"), [0u8; 16]).unwrap();
+        assert!(m.missing_bios(&d).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+        // no other mode of the image is a single-pak one
+        for (core, c) in &cat.cores {
+            for l in &c.link {
+                assert_eq!(l.host_only(), core == "gpsp_lume" && l.id == "single-pak", "{core} {}", l.id);
+            }
+        }
     }
 
     #[test]

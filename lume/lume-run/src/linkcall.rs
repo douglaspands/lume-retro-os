@@ -295,7 +295,7 @@ mod tests {
 
     fn st(phase: Phase, me: u8, play: TestPlay, reason: Option<Reason>) -> LinkState {
         let c = |m: &str| Console { name: format!("Lume {m}"), model: m.into(), build: "1".into(), arch: String::new() };
-        let offer = Offer { system: "gba".into(), core: "pk".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "A".into() };
+        let offer = Offer { system: "gba".into(), core: "pk".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "A".into(), no_game: false };
         LinkState {
             me,
             pid: 9,
@@ -429,6 +429,17 @@ mod tests {
         assert_eq!((o.modes.len(), o.modes[0].id.as_str(), port), (1, "wireless", Some(55435)));
         let g = CallGame::of(&cat, "gb", "gb", Path::new("/r/a.gb"), "a.gb", "A").unwrap();
         assert_eq!(g.offer(&cat, Path::new("/none")).unwrap().1, None);
+    }
+
+    #[test]
+    fn a_gba_call_from_the_menu_also_offers_the_single_pak_start() {
+        // P-150: the console that calls from its running game hosts in place, so a console
+        // without the game may join its single-pak start
+        let cat = Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aports/lume-games/files/usr/share/lume/systems.json")).unwrap();
+        let g = CallGame::of(&cat, "gba", "gpsp_lume", Path::new("/r/a.gba"), "a.gba", "A").unwrap();
+        let (o, port) = g.offer(&cat, Path::new("/none")).unwrap();
+        assert_eq!(o.modes.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["cable", "single-pak"]);
+        assert_eq!(port, Some(55435));
     }
 
     #[test]

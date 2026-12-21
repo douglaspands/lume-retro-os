@@ -48,7 +48,14 @@
 //! the member writes `client <center> <port>`; the file goes when the match or the game ends.
 //!
 //! Every match, of any mode, runs in the performance mode (task 5.7, [`MatchPower`]): `match on`
-//! to the power service when it begins in the running game, `match off` when it ends there.
+//! to the power service when it begins in the running game, `match off` when it ends there. A
+//! game the launch file opens as a match (the `link=` line) asks for it at its launch, before the
+//! match has begun: the single-pak start (P-150) spends ~2 min sending the program over the link.
+//!
+//! P-150, a console without the game ([`no_game_plan`]): the launch has no content (`path=`
+//! empty, nothing after `-L <core>`), in a mode where only the host has the game; this console
+//! connects as any member, its saves and states go to [`NO_GAME_DIR`] in RAM (removed with the
+//! game), and a missing BIOS of the mode opens nothing ([`NOTICE_FILE`] for the launcher).
 
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -856,6 +863,61 @@ impl MatchPower {
     }
 }
 
+// ---- P-150: a console without the game in a single-pak start ----
+
+/// The folder of this run's saves of a console without the game, in lume-run's runtime folder (in
+/// RAM): RetroArch names the save of a game-less core after the core, and the program the BIOS
+/// received has no cartridge to save to; whatever lands there goes with the game.
+pub const NO_GAME_DIR: &str = "single-pak";
+
+/// The file lume-run leaves for the launcher when it did not open a game it was asked to (one
+/// word and an end of line: `no_bios`); the launcher shows its sheet and removes the file.
+pub const NOTICE_FILE: &str = "link-notice";
+
+/// The start of the error of [`no_game_plan`] for a missing BIOS (the launcher's sheet).
+pub const NO_BIOS: &str = "no BIOS";
+
+/// The settings of a game-less start (P-150): a launch with no content (`path=` empty) in a mode
+/// where only the host has the game, this console a member. The saves and states of the run go to
+/// [`NO_GAME_DIR`], and RetroArch neither loads nor writes an automatic state. None for every
+/// other launch; an error when the start cannot work: the host without the game, or a BIOS file
+/// of the mode missing in `bios_dir` (the core would refuse: its free BIOS has no multiboot).
+pub fn no_game_plan(m: &MatchInput, mode: &LinkMode, path: &str, bios_dir: &Path, runtime: &Path) -> Result<Option<Vec<(String, String)>>, String> {
+    if !path.is_empty() {
+        return Ok(None);
+    }
+    if !mode.host_only() {
+        return Err(format!("link mode {} needs the game on every console", mode.id));
+    }
+    if m.role == LinkRole::Center {
+        return Err(format!("the host of a {} match needs the game", mode.id));
+    }
+    let missing = mode.missing_bios(bios_dir);
+    if !missing.is_empty() {
+        return Err(format!("{NO_BIOS}: {} missing in {}", missing.join(", "), bios_dir.display()));
+    }
+    let dir = runtime.join(NO_GAME_DIR).to_string_lossy().into_owned();
+    Ok(Some(vec![
+        ("savefile_directory".into(), dir.clone()),
+        ("savestate_directory".into(), dir),
+        ("savestate_auto_save".into(), "false".into()),
+        ("savestate_auto_load".into(), "false".into()),
+    ]))
+}
+
+/// The folder of [`NO_GAME_DIR`] made empty for a run (a crash may have left an old one).
+pub fn fresh_no_game_dir(runtime: &Path) -> std::io::Result<PathBuf> {
+    let d = runtime.join(NO_GAME_DIR);
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d)?;
+    Ok(d)
+}
+
+/// The launcher's sheet of a game-less start refused for the BIOS ([`NOTICE_FILE`]).
+pub fn write_notice(runtime: &Path, word: &str) -> std::io::Result<()> {
+    lume_core::atomic::write(&runtime.join(NOTICE_FILE), format!("{word}\n").as_bytes())
+}
+
 /// The match of a launch: its mode in the catalog and its plan. Errors leave the game alone.
 pub fn prepare(m: &MatchInput, catalog: &Catalog, content: &Path, dirs: &OptionsDirs) -> Result<Plan, String> {
     let mode = m.link_mode(catalog).ok_or_else(|| format!("core {} has no link mode {} for {}", m.core, m.mode, m.system))?;
@@ -915,6 +977,43 @@ mod tests {
             }
             assert!(p.options.is_none());
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_console_without_the_game_connects_with_its_saves_in_ram_and_needs_the_bios() {
+        // P-150: the GBA single-pak start, this console a member with no content
+        let d = tmp("nogame");
+        let cat = catalog();
+        let m = MatchInput::from_launch("member 10.55.8.214:55435 single-pak", "gba", "gpsp_lume", "").unwrap();
+        let mode = m.link_mode(&cat).unwrap();
+        let bios = d.join("bios");
+        std::fs::create_dir_all(&bios).unwrap();
+        // no BIOS: refused, with the file named
+        let e = no_game_plan(&m, mode, "", &bios, &d.join("run")).unwrap_err();
+        assert!(e.contains("gba_bios.bin"), "{e}");
+        std::fs::write(bios.join("gba_bios.bin"), [0u8; 16]).unwrap();
+        let set = no_game_plan(&m, mode, "", &bios, &d.join("run")).unwrap().unwrap();
+        let ram = d.join("run").join(NO_GAME_DIR).display().to_string();
+        assert_eq!(set, [("savefile_directory".to_string(), ram.clone()), ("savestate_directory".into(), ram), ("savestate_auto_save".into(), "false".into()), ("savestate_auto_load".into(), "false".into())]);
+        // the netplay of the match: the client of the host, as any member
+        let p = prepare(&m, &cat, Path::new(""), &dirs(&d)).unwrap();
+        assert_eq!(p.args, ["--connect", "10.55.8.214", "--port", "55435"]);
+        let mut argv: Vec<String> = ["/usr/libexec/lume/frontends/retroarch", "--lume-set", "state_slot=0", "-L", "/usr/lib/libretro/gpsp_lume_libretro.so"].map(String::from).into();
+        apply(&mut argv, &p);
+        assert_eq!(argv[argv.len() - 6..], ["--connect", "10.55.8.214", "--port", "55435", "-L", "/usr/lib/libretro/gpsp_lume_libretro.so"], "no content after the core");
+        // a launch with content is not this case; the host, or a mode needing the game, without it
+        assert_eq!(no_game_plan(&m, mode, "a.gba", &bios, &d), Ok(None));
+        let host = MatchInput::from_launch("center 10.55.237.17:55435 single-pak", "gba", "gpsp_lume", "").unwrap();
+        assert!(no_game_plan(&host, mode, "", &bios, &d).unwrap_err().contains("needs the game"));
+        let cable = MatchInput::from_launch("member 10.55.8.214:55435 cable", "gba", "gpsp_lume", "").unwrap();
+        assert!(no_game_plan(&cable, cable.link_mode(&cat).unwrap(), "", &bios, &d).unwrap_err().contains("every console"));
+        // the saves folder starts empty and the notice is one word
+        let dir = fresh_no_game_dir(&d.join("run")).unwrap();
+        std::fs::write(dir.join("old.srm"), b"x").unwrap();
+        assert_eq!(std::fs::read_dir(fresh_no_game_dir(&d.join("run")).unwrap()).unwrap().count(), 0);
+        write_notice(&d.join("run"), "no_bios").unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("run").join(NOTICE_FILE)).unwrap(), "no_bios\n");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1033,7 +1132,7 @@ mod tests {
     fn auto_state(phase: Phase, me: u8, players: Option<(&[u8], &str)>) -> LinkState {
         use lume_core::link::{Console, Member, Mode, Offer, Play, Start};
         let c = |m: &str| Console { name: format!("Lume {m}"), model: m.into(), build: "1".into(), arch: String::new() };
-        let offer = Offer { system: "gba".into(), core: "gpsp_lume".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "T".into() };
+        let offer = Offer { system: "gba".into(), core: "gpsp_lume".into(), core_version: "1".into(), modes: vec![Mode { id: "wireless".into(), max: 2 }], game: "ABCD".into(), title: "T".into(), no_game: false };
         let start = players.map(|(p, server)| Start { mode: "wireless".into(), players: p.to_vec(), server: server.parse().unwrap() });
         LinkState {
             me,
@@ -1171,7 +1270,7 @@ mod tests {
         assert_eq!(auto_way(&cat, "gb", "gambatte_lume"), Some(AutoWay::Cable { port: 56400 }));
         assert_eq!(auto_way(&cat, "gba", "gpsp_lume"), Some(AutoWay::Netplay));
         // a mode without a port option: the default port
-        let mode = LinkMode { id: "c".into(), max: 2, how: "core_options".into(), same: Vec::new(), systems: Vec::new(), retroarch: Default::default(), core_options: Default::default() };
+        let mode = LinkMode { id: "c".into(), max: 2, how: "core_options".into(), same: Vec::new(), systems: Vec::new(), retroarch: Default::default(), core_options: Default::default(), content: "all".into(), bios: Vec::new() };
         assert_eq!(cable_port(&mode), CABLE_PORT);
         // the line the core reads, written whole and taken away
         let server: std::net::SocketAddr = "10.55.237.17:56400".parse().unwrap();
@@ -1207,7 +1306,7 @@ mod tests {
     #[test]
     fn the_host_of_a_match_the_launcher_opened_says_where_it_serves() {
         use lume_core::link::{Mode, Offer, Play, Start};
-        let offer = Offer { system: "snes".into(), core: "c".into(), core_version: "1".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: "T".into() };
+        let offer = Offer { system: "snes".into(), core: "c".into(), core_version: "1".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: "T".into(), no_game: false };
         let starting = |server: &str, players: Vec<u8>| LinkState {
             play: Some(Play { invite: 9, from: 2, offer: offer.clone(), start: Some(Start { mode: "pads".into(), players, server: server.parse().unwrap() }), auto: false }),
             ..state(Phase::Starting, None)

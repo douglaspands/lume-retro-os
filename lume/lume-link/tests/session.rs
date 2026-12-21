@@ -23,11 +23,29 @@ fn offer(core_version: &str, game: &str, modes: &[(&str, u8)]) -> Offer {
         modes: modes.iter().map(|(id, max)| Mode { id: (*id).into(), max: *max }).collect(),
         game: game.into(),
         title: TITLE.into(),
+        no_game: false,
     }
 }
 
 fn gba() -> Offer {
     offer("1", "ABCD", &[("wireless", 4)])
+}
+
+/// The GBA modes of the image (P-150): the cable of every console's own game, then the
+/// single-pak start where only the host has the game.
+const GBA_CATALOG: &str = r#"{"schema":3,"systems":[],"cores":{"gpsp_lume":{"package":"p","file":"gpsp_lume_libretro.so","link":[
+    {"id":"cable","max":4,"how":"netpacket","same":["core_version"]},
+    {"id":"single-pak","max":4,"how":"netpacket","same":["core_version"],"content":"host","bios":["gba_bios.bin"]}]}}}"#;
+
+/// A game that links both ways.
+fn with_game() -> Offer {
+    offer("1", "ABCD", &[("cable", 4), ("single-pak", 4)])
+}
+
+/// The answer of a console with no copy of the game: the invitation's code and title, only the
+/// single-pak mode.
+fn no_game() -> Offer {
+    Offer { no_game: true, ..offer("1", "ABCD", &[("single-pak", 4)]) }
 }
 
 struct Lume {
@@ -48,7 +66,8 @@ impl Lume {
             .args(FAST)
             .args(["--model", who, "--build", "20261221-000000"])
             .env("LUME_RUN", &dir)
-            .env("LUME_CATALOG", dir.join("no-catalog.json"))
+            // none unless the test writes one (Lume::catalog): every mode asks for everything
+            .env("LUME_CATALOG", dir.join("catalog.json"))
             .env("LUME_ARCH", "aarch64")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -70,6 +89,11 @@ impl Lume {
         let mut a = vec!["member", "--center", "127.0.0.1", "--port", &p, "--search-ms", "3000"];
         a.extend(extra);
         Lume::start(test, who, &a)
+    }
+
+    /// The catalog of the GBA modes (read at the first answer to an invitation).
+    fn catalog(&self) {
+        std::fs::write(self.dir.join("catalog.json"), GBA_CATALOG).unwrap();
     }
 
     fn state_path(&self) -> PathBuf {
@@ -474,6 +498,103 @@ fn a_stopped_center_removes_its_files() {
     assert_eq!(c.exited(5), Some(0));
     assert!(!c.state_path().exists() && !c.dir.join("link/cmd").exists());
     assert!(c.log().contains("link OK stopped"));
+}
+
+// ---- P-150: a console without the game joins the single-pak start ----
+
+#[test]
+fn the_center_without_the_game_joins_the_members_single_pak_start_and_the_member_hosts() {
+    let (c, m) = pair("singlepak-member", &[]);
+    c.catalog();
+    m.catalog();
+    // the member invites from the launcher (no port): it has the game, the center has none
+    m.send(Request::Invite { offer: with_game(), port: None });
+    let invite = c.phase(Phase::Invite).play.unwrap().invite;
+    c.send(Request::Accept { invite, offer: no_game() });
+    // the center does not host: who has the game does
+    let s = c.phase(Phase::Starting);
+    assert!(s.play.unwrap().start.is_none(), "the center does not host a single-pak start it has no game for");
+    // the member learns it hosts: the mode, the players, port 0 until its server is up
+    let s = m.wait("the host's start", |s| s.phase == Phase::Starting && s.play.as_ref().is_some_and(|p| p.start.is_some()));
+    let start = s.play.unwrap().start.unwrap();
+    assert_eq!((start.mode.as_str(), start.players.as_slice(), start.server.port()), ("single-pak", &[2u8, 1][..], 0));
+    assert_eq!(start.server.ip().to_string(), "127.0.0.1", "the address the center reaches it at");
+    c.send(Request::Ready { invite });
+    m.send(Request::Ready { invite });
+    m.send(Request::Serving { invite, port: 55435 });
+    let s = c.phase(Phase::Match);
+    let start = s.play.unwrap().start.unwrap();
+    assert_eq!((start.players.as_slice(), start.server), (&[2u8, 1][..], "127.0.0.1:55435".parse().unwrap()));
+    let s = m.phase(Phase::Match);
+    assert_eq!(s.play.unwrap().start.unwrap().players[0], 2, "the console with the game hosts");
+    assert!(c.log().contains(&format!("link OK match {invite} started: single-pak, members 2,1, port 55435")), "{}", c.log());
+    assert!(m.log().contains(&format!("link OK invite {invite}: this console hosts the single-pak match for members 2,1")), "{}", m.log());
+}
+
+#[test]
+fn a_member_without_the_game_joins_the_centers_single_pak_start() {
+    let (c, m) = pair("singlepak-center", &[]);
+    c.catalog();
+    c.send(Request::Invite { offer: with_game(), port: None });
+    let invite = m.phase(Phase::Invite).play.unwrap().invite;
+    m.send(Request::Accept { invite, offer: no_game() });
+    let s = c.phase(Phase::Starting);
+    let start = s.play.unwrap().start.expect("the center has the game and hosts");
+    assert_eq!((start.mode.as_str(), start.players.as_slice()), ("single-pak", &[1u8, 2][..]));
+    c.send(Request::Ready { invite });
+    m.send(Request::Ready { invite });
+    c.send(Request::Serving { invite, port: 55435 });
+    let s = m.phase(Phase::Match);
+    assert_eq!(s.play.unwrap().start.unwrap().mode, "single-pak");
+    // a console with the game takes the cable, as before
+    m.send(Request::End { invite, reason: Reason::Quit });
+    c.wait("the end", |s| s.phase == Phase::Session && s.reason == Some(Reason::Quit));
+    c.send(Request::Invite { offer: with_game(), port: None });
+    let invite = m.wait("a new invitation", |s| s.phase == Phase::Invite && s.play.as_ref().is_some_and(|p| p.invite != invite)).play.unwrap().invite;
+    m.send(Request::Accept { invite, offer: with_game() });
+    let s = c.phase(Phase::Starting);
+    assert_eq!(s.play.unwrap().start.unwrap().mode, "cable");
+}
+
+#[test]
+fn without_the_catalog_a_console_without_the_game_has_no_mode() {
+    // a mode the center cannot read asks for every console to have the game
+    let (c, m) = pair("singlepak-nocat", &[]);
+    c.send(Request::Invite { offer: with_game(), port: None });
+    let invite = m.phase(Phase::Invite).play.unwrap().invite;
+    m.send(Request::Accept { invite, offer: no_game() });
+    c.wait("no mode", |s| s.phase == Phase::Session && s.reason == Some(Reason::NoMode));
+    m.wait("no mode there", |s| s.phase == Phase::Session && s.reason == Some(Reason::NoMode));
+}
+
+#[test]
+fn three_consoles_one_game_in_the_single_pak_start() {
+    // the center has the game; one member has none, the other has its own copy: all three in
+    // the single-pak start, the center hosts
+    let port = free_port();
+    let c = Lume::center("singlepak-three", port, &[]);
+    c.catalog();
+    let m2 = Lume::member("singlepak-three", "ga36", port, &[]);
+    m2.phase(Phase::Session);
+    let m3 = Lume::member("singlepak-three", "ga36b", port, &[]);
+    m3.phase(Phase::Session);
+    c.wait("three members", |s| s.members.len() == 3);
+    c.send(Request::Invite { offer: with_game(), port: None });
+    let invite = m2.phase(Phase::Invite).play.unwrap().invite;
+    m3.phase(Phase::Invite);
+    m2.send(Request::Accept { invite, offer: no_game() });
+    m3.send(Request::Accept { invite, offer: with_game() });
+    let s = c.phase(Phase::Starting);
+    let start = s.play.unwrap().start.unwrap();
+    assert_eq!((start.mode.as_str(), start.players.as_slice()), ("single-pak", &[1u8, 2, 3][..]));
+    for l in [&c, &m2, &m3] {
+        l.send(Request::Ready { invite });
+    }
+    c.send(Request::Serving { invite, port: 55435 });
+    for l in [&m2, &m3] {
+        let s = l.phase(Phase::Match);
+        assert_eq!(s.play.unwrap().start.unwrap().players, [1, 2, 3]);
+    }
 }
 
 /// CPU time of a process, in clock ticks (utime + stime of /proc/<pid>/stat).

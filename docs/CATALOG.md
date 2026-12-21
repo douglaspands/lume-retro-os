@@ -31,12 +31,15 @@ preferido primeiro. Sem o campo, o core não liga consoles. Cada `<modo>`:
 | `systems` | lista de sistemas, **opcional** | os sistemas do core que o modo atende; sem o campo, todos. O `genesis_plus_gx_lume` liga o Master System e o Mega Drive, não o Game Gear |
 | `retroarch` | objeto `{chave: "valor"}`, **opcional** | configurações do RetroArch só da partida (D6); chaves `[a-z0-9_]+`, valores sem aspas nem fim de linha |
 | `core_options` | `{"center": {chave: "valor"}, "member": {chave: "valor"}}`, **obrigatório no `core_options` e proibido nos outros** | opções do core só da partida, por papel: o centro roda o servidor, o membro conecta nele. Chaves e valores como em `retroarch`; um valor pode citar `{server_ip}` (o endereço IPv4 do servidor) ou `{server_ip_digit_1}` a `{server_ip_digit_12}` (um dígito do endereço escrito em quatro octetos de 3 dígitos, a forma do `gambatte`). Um modo `core_options` liga 2 consoles |
+| `content` | `all` ou `host`, **opcional** (padrão `all`) | quem precisa do jogo (P-150): `all` = cada console abre o seu jogo; `host` = só o console que hospeda tem o jogo, os outros abrem o core **sem conteúdo** e recebem o programa pela ligação (o modo de um cartucho só do GBA, *multiboot*). Um modo `host` é `netpacket` e não pede o mesmo `game`; `LinkMode::host_only()` no `lume-core`, `catalog.content_host()` no Python |
+| `bios` | lista de nomes de arquivo, **só num modo `host`** | os arquivos da pasta `bios` do cartão que o console sem o jogo precisa (o GBA: `gba_bios.bin`, porque a BIOS livre do `gpsp` não tem *multiboot*); sem eles o launcher avisa e o `lume-run` não abre o jogo (`LinkMode::missing_bios()`) |
 
 O validador recusa o modo que quebrar uma regra, com o core e o modo na mensagem. Os sistemas
 de dois controles têm o modo `pads` (`input`, 2 consoles) no core padrão (nos tabuleiros de
 arcade, no FinalBurn Neo, uma das alternativas), e o `gambatte_lume` (GB e GBC) tem o modo
 `cable` (`core_options`, 2 consoles). O `gpsp_lume` (GBA) tem o modo `cable` (`netpacket`, até 4
-consoles) e o `parallel_n64_lume` (N64) o modo `pads` (`netpacket`, até 4 consoles, `same` =
+consoles) e, depois dele, o `single-pak` (`netpacket`, até 4, `content = "host"`, `bios =
+["gba_bios.bin"]`: o outro console entra sem o jogo; `docs/LUME-LINK.md`, "Entrar sem o jogo") e o `parallel_n64_lume` (N64) o modo `pads` (`netpacket`, até 4 consoles, `same` =
 `core_version` e `game`: todos rodam o mesmo jogo; o *lockstep* de entrada está no próprio core, sem
 configuração do RetroArch além das da sessão, e o `tests/device/link_match.py --system n64` lê o
 log `[parallel-n64] link:` e falha com `desync` ou `refused`); a tabela por sistema, com o porquê das configurações e dos

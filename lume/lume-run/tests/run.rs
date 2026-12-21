@@ -2653,3 +2653,135 @@ fn a_game_without_a_link_mode_has_no_call_line() {
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }
+
+// ---- P-150: the GBA single-pak start, a console without the game ----
+
+/// lume-link's state of a GBA single-pak start: this console is `me`, the R36S (1) and the GA36
+/// (2) are in the session; the invitation 3 came from member 1.
+fn single_pak_state(e: &Env, phase: &str, me: u8, players: &str, server: &str) -> fs::File {
+    let dir = e.dir.join("run/link");
+    fs::create_dir_all(&dir).unwrap();
+    let text = format!(
+        "{{\"v\":1,\"phase\":\"{phase}\",\"pid\":1,\"me\":{me},\"session\":\"s1\",\"members\":[\
+         {{\"n\":1,\"name\":\"Lume R36S\",\"model\":\"r36s\",\"build\":\"1\"}},{{\"n\":2,\"name\":\"Lume GA36\",\"model\":\"ga36\",\"build\":\"1\"}}],\
+         \"play\":{{\"invite\":3,\"from\":1,\"system\":\"gba\",\"core\":\"gpsp_lume\",\"core_version\":\"1\",\
+         \"modes\":[{{\"id\":\"cable\",\"max\":4}},{{\"id\":\"single-pak\",\"max\":4}}],\"game\":\"G\",\"title\":\"T\",\
+         \"start\":{{\"mode\":\"single-pak\",\"players\":[{players}],\"server\":\"{server}\"}}}}}}\n"
+    );
+    assert!(lume_core::link::LinkState::parse(&text).is_some(), "{text}");
+    fs::write(dir.join("state.tmp"), text).unwrap();
+    fs::rename(dir.join("state.tmp"), dir.join("state")).unwrap();
+    let fifo = dir.join("cmd");
+    if !fifo.exists() {
+        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o660) }, 0);
+    }
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&fifo).unwrap()
+}
+
+/// The launch of the console without the game: no path, no content after the core.
+fn no_game_launch(fe: &str) -> String {
+    format!(
+        "kind=game\nsystem=gba\nrunner=retroarch\ncore=gpsp_lume\nquit=retroarch-cmd\ntimeout=1\npath=\nstates=\n\
+         {RA_ACTIONS}link=member 10.55.237.17:55435 single-pak\narg={fe}\narg=--lume-set\narg=state_slot=0\n\
+         arg=-L\narg=/usr/lib/libretro/gpsp_lume_libretro.so\n"
+    )
+}
+
+fn game_args(e: &Env) -> Vec<String> {
+    let args_file = e.dir.join("args");
+    let until = Instant::now() + Duration::from_secs(5);
+    while !args_file.exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    fs::read_to_string(&args_file).unwrap().lines().map(String::from).collect()
+}
+
+#[test]
+fn a_console_without_the_game_opens_the_core_alone_connects_and_runs_in_the_performance_mode() {
+    let e = setup("singlepak-member", false);
+    let ra = FakeRa::new("PLAYING");
+    let _listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    fs::create_dir_all(e.dir.join("storage/bios")).unwrap();
+    fs::write(e.dir.join("storage/bios/gba_bios.bin"), [0u8; 16]).unwrap();
+    e.step(1, 64, &no_game_launch(&fe));
+    e.step(2, 0, "");
+    let _fifo = single_pak_state(&e, "match", 2, "1,2", "10.55.237.17:55435");
+    fake_lume_menu(&e, "ok");
+    let (_pp, mut pw) = power_fifo(&e);
+    let mut power = String::new();
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &repo_catalog()), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let args = game_args(&e);
+    // the client of the host's match, the core and nothing after it
+    let at = args.iter().position(|a| a == "--connect").expect("netplay arguments");
+    assert_eq!(&args[at..], ["--connect", "10.55.237.17", "--port", "55435", "-L", "/usr/lib/libretro/gpsp_lume_libretro.so"]);
+    // its saves in RAM, no automatic state
+    let ram = e.dir.join("xdg/lume/single-pak");
+    for kv in [format!("savefile_directory={}", ram.display()), format!("savestate_directory={}", ram.display()), "savestate_auto_load=false".into(), "netplay_allow_pausing=false".into(), "input_load_state=nul".into()] {
+        assert!(args[..at].contains(&kv), "{kv}: {args:?}");
+    }
+    assert!(ram.is_dir());
+    // the user's rule (2026-12-21): the BIOS waiting for the program runs in the performance
+    // mode from the launch, not only once the game is up
+    wait_power(&mut pw, &mut power, "match on\n");
+    assert!(power.starts_with("game gba gpsp_lume"), "{power}");
+    fs::write(ram.join("gpSP.srm"), b"x").unwrap();
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    assert!(!ram.exists(), "the saves of the run are discarded");
+    assert!(stderr(&e).contains("link: no copy of the game here: the core opens with no content"), "{}", stderr(&e));
+}
+
+#[test]
+fn a_console_without_the_game_and_without_the_bios_opens_nothing_and_tells_the_launcher() {
+    use lume_core::link::{Reason, Request};
+    let e = setup("singlepak-nobios", false);
+    let ra = FakeRa::new("PLAYING");
+    let fe = link_frontend(&e);
+    fs::create_dir_all(e.dir.join("storage/bios")).unwrap();
+    e.step(1, 64, &no_game_launch(&fe));
+    // the launcher comes back; then it powers off
+    e.step(2, 0, "");
+    let mut fifo = single_pak_state(&e, "match", 2, "1,2", "10.55.237.17:55435");
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &repo_catalog())]);
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    assert!(!e.dir.join("game").exists(), "no game opened");
+    assert_eq!(e.ui_runs(), 2, "straight back to the launcher");
+    assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-notice")).unwrap(), "no_bios\n");
+    let mut acc = String::new();
+    assert_eq!(requests(&mut fifo, &mut acc), [Request::End { invite: 3, reason: Reason::StartFailed }]);
+    assert!(stderr(&e).contains("link: the game-less start does not open: no BIOS: gba_bios.bin missing in"), "{}", stderr(&e));
+}
+
+#[test]
+fn the_host_of_a_single_pak_start_serves_and_runs_in_the_performance_mode_from_its_launch() {
+    use lume_core::link::Request;
+    // the console with the game opens it as the server in the starting phase (port 0)
+    let e = setup("singlepak-host", false);
+    let ra = FakeRa::new("PLAYING");
+    let _listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    e.step(1, 64, &link_launch("gba", "gpsp_lume", "center 10.55.237.17:55435 single-pak", &fe));
+    e.step(2, 0, "");
+    let mut fifo = single_pak_state(&e, "starting", 1, "1,2", "10.55.237.17:0");
+    fake_lume_menu(&e, "ok");
+    let (_pp, mut pw) = power_fifo(&e);
+    let mut power = String::new();
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &repo_catalog()), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
+    read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let args = game_args(&e);
+    let at = args.iter().position(|a| a == "--host").expect("netplay host");
+    assert_eq!(&args[at..at + 3], ["--host", "--port", "55435"]);
+    assert_eq!(args.last().unwrap(), "/storage/roms/gba/Secret Name.x", "the host opens its game");
+    // performance from the launch, before the match has begun
+    wait_power(&mut pw, &mut power, "match on\n");
+    let mut acc = String::new();
+    // (after the busy of a GBA game, as for every linked GBA game)
+    let r = wait_requests(&mut fifo, &mut acc, 2);
+    assert!(r.contains(&Request::Serving { invite: 3, port: 55435 }), "{r:?}");
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
