@@ -42,7 +42,7 @@ Um cartão, duas camadas de hardware: cada console sobe o seu próprio sistema, 
 
 | Pacote | O que faz |
 |---|---|
-| `lume-launcher` | o launcher: a interface (`lume-ui`, em Rust e SDL3), as listas de jogos e o supervisor que abre cada jogo (`lume-run`) e desenha o menu do Fn (`lume-menu`) |
+| `lume-launcher` | o launcher: a interface (`lume-ui`, em Rust e SDL3), as listas de jogos e o supervisor que abre cada jogo (`lume-run`) e desenha o menu do Fn (`lume-menu`); e o `lume-ctl`, que mostra o estado dos serviços, segue os eventos e manda pedidos, só quando chamado |
 | `lume-launcher-data` | traduções, temas e o modelo de tema |
 | `lume-games` | o catálogo de jogos: os sistemas, os runners, as listas e o serviço do índice do launcher (`lume-index`) |
 | `lume-core` | os scripts e as configurações centrais: logs, sessão, serviço do frontend |
@@ -99,6 +99,7 @@ Todos aceitam `--host` (o endereço do console; `127.0.0.1:PORTA` para a vm) e a
 |---|---|
 | `lume dev wait` | espera o console responder pelo cabo |
 | `lume dev sh <comando>` | roda um comando no console como root |
+| `lume dev ctl <args>` | roda o `lume-ctl` do console: `status` (o estado de cada serviço, ou "not running"), `watch` (as mudanças e os eventos, na hora), `list` e `<serviço> <pedido>` (por exemplo `power reload`); detalhes em `docs/SERVICOS.md` |
 | `lume dev shot [arquivo]` | salva um PNG da tela; `--compare`/`--update` comparam com a referência |
 | `lume dev keys <sequência>` | aperta botões, por exemplo `a,down*3,fn+start` |
 | `lume dev log` | mostra o log do boot atual |
