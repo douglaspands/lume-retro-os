@@ -588,7 +588,10 @@ fn three_consoles_one_game_in_the_single_pak_start() {
     m3.send(Request::Accept { invite, offer: with_game() });
     let s = c.phase(Phase::Starting);
     let start = s.play.unwrap().start.unwrap();
-    assert_eq!((start.mode.as_str(), start.players.as_slice()), ("single-pak", &[1u8, 2, 3][..]));
+    // the host first; the others in the order their answers arrived
+    let mut rest = start.players[1..].to_vec();
+    rest.sort_unstable();
+    assert_eq!((start.mode.as_str(), start.players[0], rest.as_slice()), ("single-pak", 1u8, &[2u8, 3][..]));
     for l in [&c, &m2, &m3] {
         l.send(Request::Ready { invite });
     }
