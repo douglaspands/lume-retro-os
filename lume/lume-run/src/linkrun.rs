@@ -33,9 +33,11 @@
 //! [`AUTO_FLAG`] for `usb-gadget` while it runs, and tells every `lume-link` it sees that it links
 //! by itself (`busy` with its offer). When an automatic match forms, both copy the save and say
 //! `ready`; the host (the center, the R36S) hosts in the running game ([`ask_host`]) and says
-//! `serving`; the other one saves a state in RetroArch's current slot (the user's state of that
-//! slot set aside and put back after the load), closes the game and opens it again at once as a
-//! member of the match from that state ([`AutoLink`], [`with_entry_slot`]).
+//! `serving`; the other one joins in the running game with [`CONNECT_COMMAND`] (RetroArch patch
+//! 0024, task 5.8, [`Join`]). When RetroArch refuses or does not answer in [`CONNECT_WAIT`], it
+//! saves a state in RetroArch's current slot (the user's state of that slot set aside and put
+//! back after the load), closes the game and opens it again at once as a member of the match
+//! from that state ([`AutoLink`], [`with_entry_slot`]).
 
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -137,6 +139,97 @@ pub fn host_way(how: How) -> HostWay {
 #[allow(dead_code)]
 pub fn ask_host(port: u16) {
     crate::actions::ra_send(port, HOST_COMMAND);
+}
+
+/// RetroArch's network command (patch 0024, task 5.8) that joins a host as a client in the
+/// running game, for a core with the packet interface: `NETPLAY_CONNECT <ip> <port>`. Answered
+/// with `NETPLAY_CONNECT OK <ip> <port>` or `NETPLAY_CONNECT ERROR <reason>` (an `input` core is
+/// refused: RetroArch reloads its content for a client).
+pub const CONNECT_COMMAND: &str = "NETPLAY_CONNECT";
+
+/// How long the member waits for the answer to [`CONNECT_COMMAND`] before it reopens the game
+/// (a RetroArch without patch 0024 never answers: it logs an unknown command).
+pub const CONNECT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The text of [`CONNECT_COMMAND`] for the center's server.
+pub fn connect_command(server: std::net::SocketAddr) -> String {
+    format!("{CONNECT_COMMAND} {} {}", server.ip(), server.port())
+}
+
+/// What RetroArch said to [`CONNECT_COMMAND`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectReply {
+    Joined,
+    /// the reason RetroArch gave (usage, not-netpacket, busy, failed)
+    Refused(String),
+}
+
+/// One reply of RetroArch's network port; None for a reply to another command.
+pub fn parse_connect_reply(reply: &str) -> Option<ConnectReply> {
+    let rest = reply.trim_end().strip_prefix(CONNECT_COMMAND)?.strip_prefix(' ')?;
+    let mut w = rest.split_whitespace();
+    match w.next()? {
+        "OK" => Some(ConnectReply::Joined),
+        "ERROR" => Some(ConnectReply::Refused(w.next().unwrap_or("unknown").to_string())),
+        _ => None,
+    }
+}
+
+/// How a member's join in the running game ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JoinEnd {
+    /// RetroArch is a client of the match, in the running game
+    Joined,
+    /// refused or no answer in time: the game reopens as a member (the reason for the log)
+    Reopen(String),
+}
+
+/// A [`CONNECT_COMMAND`] sent, waiting for RetroArch's answer (task 5.8). Never blocks: the
+/// loop of lume-run looks at it as often as at a save of the slots.
+pub struct Join {
+    sock: std::net::UdpSocket,
+    until: std::time::Instant,
+}
+
+impl Join {
+    /// Sends the command to RetroArch on 127.0.0.1:`port`. An error when it could not go (the
+    /// caller reopens at once).
+    pub fn start(port: u16, server: std::net::SocketAddr, now: std::time::Instant, wait: std::time::Duration) -> std::io::Result<Join> {
+        let sock = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        sock.set_nonblocking(true)?;
+        sock.send_to(connect_command(server).as_bytes(), ("127.0.0.1", port))?;
+        Ok(Join { sock, until: now + wait })
+    }
+
+    /// The end of the join once known: the answer, or the time out; None while it waits.
+    pub fn check(&self, now: std::time::Instant) -> Option<JoinEnd> {
+        let mut buf = [0u8; 512];
+        while let Ok((n, _)) = self.sock.recv_from(&mut buf) {
+            match parse_connect_reply(&String::from_utf8_lossy(&buf[..n])) {
+                Some(ConnectReply::Joined) => return Some(JoinEnd::Joined),
+                Some(ConnectReply::Refused(why)) => return Some(JoinEnd::Reopen(format!("RetroArch refused the join ({why})"))),
+                None => {}
+            }
+        }
+        (now >= self.until).then(|| JoinEnd::Reopen("RetroArch did not answer the join".into()))
+    }
+
+    /// When the loop must look again at the latest.
+    pub fn until(&self) -> std::time::Instant {
+        self.until
+    }
+}
+
+/// The variable of patch 0025: a netplay host listens on this address only and answers no LAN
+/// discovery (D11).
+pub const BIND_ENV: &str = "LUME_NETPLAY_BIND";
+
+/// The address the center of a netplay match hosts on, when the launch says it (a match the
+/// launcher opened: `link=center <ip>:<port>`). None for a member, a `core_options` mode, or
+/// an unspecified address (0.0.0.0: every interface, as upstream).
+pub fn bind_address(m: &MatchInput, how: How) -> Option<Ipv4Addr> {
+    let ip = m.server_ip();
+    (m.role == LinkRole::Center && how.netplay() && !ip.is_unspecified()).then_some(ip)
 }
 
 /// The settings a game opened alone needs so it can become the center later without closing
@@ -348,9 +441,9 @@ pub enum AutoStep {
     Prepare { invite: u32, host: bool },
     /// the match began here, the host: the notice
     Linked { other: String },
-    /// the match began and this console connects to the other: save a state, close and reopen
-    /// the game as a member of the match
-    Reopen { invite: u32, server: std::net::SocketAddr, mode: String, other: String },
+    /// the match began and this console connects to the other: join in the running game
+    /// ([`Join`], task 5.8), else save a state, close and reopen the game as a member
+    Join { invite: u32, server: std::net::SocketAddr, mode: String, other: String },
     /// the match of the host ended (the other left, the cable went)
     Ended(LinkEvent),
 }
@@ -407,7 +500,7 @@ impl AutoLink {
                     self.watch = Some(w);
                     out.push(AutoStep::Linked { other });
                 } else {
-                    out.push(AutoStep::Reopen { invite: p.invite, server: start.server, mode: start.mode.clone(), other });
+                    out.push(AutoStep::Join { invite: p.invite, server: start.server, mode: start.mode.clone(), other });
                 }
             }
             _ => {}
@@ -415,7 +508,16 @@ impl AutoLink {
         out
     }
 
-    /// This console hosts an automatic match that goes on (its end goes to `lume-link`).
+    /// The member joined in the running game (task 5.8): it follows the match as the host does,
+    /// with the notice of its end and the end sent to `lume-link` when the game closes.
+    pub fn joined_here(&mut self, st: Option<&LinkState>) {
+        let mut w = Watch::default();
+        w.observe(st);
+        self.watch = Some(w);
+    }
+
+    /// This console is in an automatic match that goes on, hosting it or joined in the running
+    /// game (its end goes to `lume-link`).
     pub fn hosting_a_match(&self) -> bool {
         self.watch.is_some()
     }
@@ -820,8 +922,13 @@ mod tests {
         assert_eq!(a.observe(Some(&starting)), [AutoStep::Tell, AutoStep::Prepare { invite: 33554433, host: false }]);
         let m = auto_state(Phase::Match, 2, Some((&[1, 2], "10.55.0.202:55435")));
         let server: std::net::SocketAddr = "10.55.0.202:55435".parse().unwrap();
-        assert_eq!(a.observe(Some(&m)), [AutoStep::Reopen { invite: 33554433, server, mode: "wireless".into(), other: "R36S".into() }]);
-        assert!(a.observe(Some(&m)).is_empty(), "one reopen per match");
+        assert_eq!(a.observe(Some(&m)), [AutoStep::Join { invite: 33554433, server, mode: "wireless".into(), other: "R36S".into() }]);
+        assert!(a.observe(Some(&m)).is_empty(), "one join per match");
+        // joined in the running game: it follows the match as the host does
+        assert!(!a.hosting_a_match());
+        a.joined_here(Some(&m));
+        assert!(a.hosting_a_match());
+        assert_eq!(a.observe(None), [AutoStep::Ended(LinkEvent::Lost("R36S".into()))]);
         // the reopened game is in that match: it never reopens for it again
         assert_eq!(AutoLink::joined(Some(33554433)).observe(Some(&m)), [AutoStep::Tell]);
         assert_eq!(member_link(server, "wireless"), "member 10.55.0.202:55435 wireless");
@@ -965,6 +1072,69 @@ mod tests {
         let n = blocked_notice("pt", Action::LoadState, "RetroArch");
         assert_eq!(n.line(), "note fail 3000 Não vale na partida|Carregar estado|");
         assert_eq!(blocked_notice("en", Action::AppMenu, "RetroArch").sub, "RetroArch menu");
+    }
+
+    #[test]
+    fn the_member_joins_in_the_running_game_with_the_exact_command() {
+        let server: std::net::SocketAddr = "10.55.237.17:55435".parse().unwrap();
+        assert_eq!(connect_command(server), "NETPLAY_CONNECT 10.55.237.17 55435");
+        assert_eq!(parse_connect_reply("NETPLAY_CONNECT OK 10.55.237.17 55435\n"), Some(ConnectReply::Joined));
+        assert_eq!(parse_connect_reply("NETPLAY_CONNECT ERROR not-netpacket\n"), Some(ConnectReply::Refused("not-netpacket".into())));
+        assert_eq!(parse_connect_reply("GET_STATUS PLAYING gba,x,crc32=0"), None);
+        assert_eq!(parse_connect_reply("NETPLAY_CONNECTX OK"), None);
+        // RetroArch answers OK: joined, no reopen
+        let ra = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        ra.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        let now = std::time::Instant::now();
+        let j = Join::start(ra.local_addr().unwrap().port(), server, now, CONNECT_WAIT).unwrap();
+        let mut buf = [0u8; 128];
+        let (n, from) = ra.recv_from(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"NETPLAY_CONNECT 10.55.237.17 55435");
+        assert_eq!(j.check(now), None, "nothing yet");
+        // a reply to another command is not the answer
+        ra.send_to(b"GET_STATUS PLAYING gba,x,crc32=0,frames=1", from).unwrap();
+        ra.send_to(b"NETPLAY_CONNECT OK 10.55.237.17 55435\n", from).unwrap();
+        let end = (0..200).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            j.check(now)
+        });
+        assert_eq!(end, Some(JoinEnd::Joined));
+    }
+
+    #[test]
+    fn the_member_reopens_when_retroarch_refuses_or_is_silent() {
+        let server: std::net::SocketAddr = "10.55.237.17:55435".parse().unwrap();
+        let ra = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        ra.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        let now = std::time::Instant::now();
+        // refused (an input core, or the netplay already on)
+        let j = Join::start(ra.local_addr().unwrap().port(), server, now, CONNECT_WAIT).unwrap();
+        let mut buf = [0u8; 128];
+        let (_, from) = ra.recv_from(&mut buf).unwrap();
+        ra.send_to(b"NETPLAY_CONNECT ERROR busy\n", from).unwrap();
+        let end = (0..200).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            j.check(now)
+        });
+        assert_eq!(end, Some(JoinEnd::Reopen("RetroArch refused the join (busy)".into())));
+        // no answer (a RetroArch without patch 0024): the reopen after CONNECT_WAIT, not before
+        let j = Join::start(ra.local_addr().unwrap().port(), server, now, CONNECT_WAIT).unwrap();
+        assert_eq!(CONNECT_WAIT, std::time::Duration::from_secs(3));
+        assert_eq!(j.until(), now + CONNECT_WAIT);
+        assert_eq!(j.check(now + std::time::Duration::from_millis(2900)), None);
+        assert_eq!(j.check(now + CONNECT_WAIT), Some(JoinEnd::Reopen("RetroArch did not answer the join".into())));
+    }
+
+    #[test]
+    fn only_the_center_of_a_netplay_match_binds_its_address() {
+        let snes = |v: &str| MatchInput::from_launch(v, "snes", "c", "a.sfc").unwrap();
+        assert_eq!(BIND_ENV, "LUME_NETPLAY_BIND");
+        assert_eq!(bind_address(&snes("center 10.55.237.17:55435 pads"), How::Input), Some(Ipv4Addr::new(10, 55, 237, 17)));
+        assert_eq!(bind_address(&snes("center 10.55.237.17:55435 pads"), How::Netpacket), Some(Ipv4Addr::new(10, 55, 237, 17)));
+        assert_eq!(bind_address(&snes("member 10.55.237.17:55435 pads"), How::Input), None);
+        assert_eq!(bind_address(&snes("center 10.55.237.17:56400 cable"), How::CoreOptions), None);
+        // the launch line never carries 0.0.0.0 (refused by MatchInput), so no bind to "any"
+        assert!(MatchInput::from_launch("center 0.0.0.0:55435 pads", "snes", "c", "a.sfc").is_err());
     }
 
     #[test]
