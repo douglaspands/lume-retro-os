@@ -6,8 +6,9 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-fn logs_dir() -> PathBuf {
-    crate::paths::service_dir("logs")
+/// The logs folder (`$LUME_RUN/logs`).
+pub fn logs_dir() -> PathBuf {
+    crate::paths::LOGS.path()
 }
 
 /// Local time as `YYYY-MM-DDTHH:MM:SS`.

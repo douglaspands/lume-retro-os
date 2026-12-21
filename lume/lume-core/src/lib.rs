@@ -6,6 +6,7 @@
 
 pub mod about;
 pub mod atomic;
+pub mod audio;
 pub mod bluetooth;
 pub mod cardreq;
 pub mod catalog;
@@ -26,6 +27,7 @@ pub mod powerconf;
 pub mod powerstate;
 pub mod progress;
 pub mod reqdir;
+pub mod rundir;
 pub mod runner;
 pub mod savecopy;
 pub mod settings;
@@ -37,4 +39,5 @@ pub mod steptimes;
 pub mod testdir;
 pub mod text;
 pub mod time;
+pub mod usb;
 pub mod wifi;

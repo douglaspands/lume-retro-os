@@ -28,9 +28,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// The request folder (root:game, 1770): `$LUME_SLEEP_DIR`, default `/run/lume/sleep`.
+/// The request folder (root:game, 1770): `$LUME_SLEEP_DIR`, default `/run/lume/sleep`
+/// ([`crate::paths::sleep_dir`]).
 pub fn dir() -> PathBuf {
-    std::env::var_os("LUME_SLEEP_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume/sleep"))
+    crate::paths::sleep_dir()
 }
 
 /// How long lume-input waits for `suspend_ok <seq>` from every connected client.

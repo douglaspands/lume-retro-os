@@ -90,7 +90,7 @@ pub fn is_game_key(s: &str) -> bool {
 
 /// Path of the FIFO: `$LUME_RUN/power` (default `/run/lume/power`).
 pub fn fifo_path() -> PathBuf {
-    crate::paths::service_dir("power")
+    crate::paths::POWER.path()
 }
 
 /// Writes the message to `path` without blocking. Errors mean "not delivered" (no FIFO, no

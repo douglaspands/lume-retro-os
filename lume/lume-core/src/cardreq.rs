@@ -96,7 +96,7 @@ impl Status {
 
 /// Request folder: `$LUME_RUN/card` (default `/run/lume/card`).
 pub fn request_dir() -> PathBuf {
-    crate::paths::service_dir("card")
+    crate::paths::CARD.path()
 }
 
 pub fn status_path() -> PathBuf {
@@ -140,6 +140,32 @@ pub const PLAN_ANSWER: &str = "expand-plan";
 /// `running`, `ok <bytes of the new ROMS>` or `fail <code>` ([`Status`]).
 pub const CARD2_REQUEST: &str = "build-card2";
 pub const CARD2_STATUS: &str = "card2-status";
+
+/// Asks the service in the request folder `dir` how much the games partition can grow: the
+/// answer of an earlier question goes first, so [`read_plan`] only sees this one.
+pub fn ask_plan(dir: &std::path::Path) -> io::Result<()> {
+    let _ = fs::remove_file(dir.join(PLAN_ANSWER));
+    fs::write(dir.join(PLAN_REQUEST), b"")
+}
+
+/// The service's answer to [`ask_plan`] in `dir`; None while there is none.
+pub fn read_plan(dir: &std::path::Path) -> Option<Growth> {
+    fs::read_to_string(dir.join(PLAN_ANSWER)).ok().map(|t| Growth::parse(&t))
+}
+
+/// Asks the service in `dir` to build Lume on the card of slot 2: the status of an earlier run
+/// goes first, then the request (the folder made if needed).
+pub fn ask_card2(dir: &std::path::Path) -> io::Result<()> {
+    let _ = fs::remove_file(dir.join(CARD2_STATUS));
+    fs::create_dir_all(dir)?;
+    fs::write(dir.join(CARD2_REQUEST), b"")
+}
+
+/// The status of this boot's run on card 2 in `dir` (`running`, `ok <bytes>`, `fail <code>`);
+/// None without one or with a broken one.
+pub fn read_card2_status(dir: &std::path::Path) -> Option<Status> {
+    Status::parse(&fs::read_to_string(dir.join(CARD2_STATUS)).ok()?)
+}
 /// The disk of slot 2 on both consoles (the `mmc1` of their device trees, P-119).
 pub const SLOT2_DISK: &str = "mmcblk1";
 
@@ -324,6 +350,33 @@ mod tests {
         fs::write(disk.join("size"), "0\n").unwrap();
         assert_eq!(slot2_card(&d, sys), None, "an empty slot reads size 0");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn plan_and_card2_requests_in_the_folder() {
+        let d = crate::testdir::TestDir::create("lume-cardreq-dir");
+        // the plan: an old answer goes with the question
+        fs::write(d.join("expand-plan"), "all 5\n").unwrap();
+        ask_plan(&d).unwrap();
+        assert!(d.join("plan-expand").is_file());
+        assert_eq!(read_plan(&d), None);
+        fs::write(d.join("expand-plan"), "part 3758096384\n").unwrap();
+        assert_eq!(read_plan(&d), Some(Growth::Part(3758096384)));
+        fs::write(d.join("expand-plan"), "fail refused\n").unwrap();
+        assert_eq!(read_plan(&d), Some(Growth::None));
+        // card 2: the status of an earlier run goes with the request; the folder is made
+        let sub = d.join("card");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("card2-status"), "fail 3\n").unwrap();
+        ask_card2(&sub).unwrap();
+        assert!(sub.join("build-card2").is_file());
+        assert_eq!(read_card2_status(&sub), None);
+        ask_card2(&d.join("new")).unwrap();
+        assert!(d.join("new/build-card2").is_file());
+        for (text, s) in [("running\n", Status::Running), ("ok 63887458304\n", Status::Ok(Some(63887458304))), ("fail 7\n", Status::Fail("7".into()))] {
+            fs::write(sub.join("card2-status"), text).unwrap();
+            assert_eq!(read_card2_status(&sub), Some(s));
+        }
     }
 
     #[test]

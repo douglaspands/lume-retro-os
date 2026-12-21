@@ -55,8 +55,166 @@ pub fn info_dir() -> PathBuf {
 
 /// The socket of the input daemon (`$LUME_INPUT_SOCK`, default `/run/lume/input.sock`).
 pub fn input_sock() -> PathBuf {
-    env_or("LUME_INPUT_SOCK", "/run/lume/input.sock")
+    std::env::var_os("LUME_INPUT_SOCK").map(PathBuf::from).unwrap_or_else(|| INPUT_SOCK.path())
 }
+
+/// The request folder of `lume-sleep` (`$LUME_SLEEP_DIR`, default `/run/lume/sleep`).
+pub fn sleep_dir() -> PathBuf {
+    std::env::var_os("LUME_SLEEP_DIR").map(PathBuf::from).unwrap_or_else(|| SLEEP.path())
+}
+
+// ---- the channels (docs/SERVICOS.md) ----
+//
+// Every path of `/run/lume/` and `/run/user/<uid>/lume/` that the Rust side names is one of the
+// constants below; the clients in this crate build their paths from them and the programs use
+// the clients. tests/unit/test_service_inventory.py reads this list and checks it against the
+// inventory, so a name is written here once and nowhere else.
+
+/// Which RAM folder a channel lives in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Base {
+    /// the services' folder, [`run`] (`/run/lume`)
+    Run,
+    /// the launcher's runtime folder, [`runtime`] (`/run/user/<uid>/lume`)
+    Runtime,
+}
+
+/// A channel of the inventory: its folder and its name in it (a file, a FIFO, a socket or a
+/// folder; `/` inside the name for one in a service's folder).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Channel {
+    pub base: Base,
+    pub name: &'static str,
+}
+
+impl Channel {
+    pub const fn run(name: &'static str) -> Channel {
+        Channel { base: Base::Run, name }
+    }
+
+    pub const fn runtime(name: &'static str) -> Channel {
+        Channel { base: Base::Runtime, name }
+    }
+
+    /// The path now: under [`run`] or [`runtime`] (both moved by the environment).
+    pub fn path(&self) -> PathBuf {
+        match self.base {
+            Base::Run => run().join(self.name),
+            Base::Runtime => runtime().join(self.name),
+        }
+    }
+
+    /// The same channel under `base`, a folder the caller was given for its base (lume-run's
+    /// runtime folder, a test tree).
+    pub fn under(&self, base: &std::path::Path) -> PathBuf {
+        base.join(self.name)
+    }
+}
+
+/// The power FIFO of `lume-power` ([`crate::power`]).
+pub const POWER: Channel = Channel::run("power");
+/// The state of `lume-power` ([`crate::powerstate`]).
+pub const POWER_STATE: Channel = Channel::run("power.state");
+/// The request folder of `lume-sleep` ([`sleep_dir`], [`crate::sleep`]).
+pub const SLEEP: Channel = Channel::run("sleep");
+/// The socket of `lume-input` ([`input_sock`], [`crate::input`]).
+pub const INPUT_SOCK: Channel = Channel::run("input.sock");
+/// The sound output in use, of `jack` and `btaudio` ([`crate::audio`]).
+pub const AUDIO_OUTPUT: Channel = Channel::run("audio/output");
+/// The console's address on the USB cable, of `usb-gadget` ([`crate::usb`]).
+pub const USB_ADDRESS: Channel = Channel::run("usb/address");
+/// The state of `lume-link` ([`crate::link`]).
+pub const LINK_STATE: Channel = Channel::run("link/state");
+/// The request FIFO of `lume-link` ([`crate::link`]).
+pub const LINK_CMD: Channel = Channel::run("link/cmd");
+/// The request folder of `lume-btd` ([`crate::bluetooth`]).
+pub const BT: Channel = Channel::run("bt");
+/// The request folder of `lume-netd` ([`crate::wifi`]).
+pub const NET: Channel = Channel::run("net");
+/// The request folder of `lume-card` ([`crate::cardreq`]).
+pub const CARD: Channel = Channel::run("card");
+/// The request folder of `lume-clock` ([`crate::clock`]).
+pub const CLOCK: Channel = Channel::run("clock");
+/// The loading screens' tasks ([`crate::progress`]).
+pub const PROGRESS: Channel = Channel::run("progress");
+/// The RAM of the log collectors ([`crate::events`]).
+pub const LOGS: Channel = Channel::run("logs");
+/// The shader capture switch of `lume gpu` (lume-run's `gameenv`).
+pub const GPU_CAPTURE: Channel = Channel::run("gpu-capture");
+
+/// The game the launcher asks lume-run to open ([`crate::rundir`]).
+pub const LAUNCH: Channel = Channel::runtime("launch");
+/// Where the launcher was, to come back to it ([`crate::rundir`]).
+pub const UI_STATE: Channel = Channel::runtime("state");
+/// What lume-run runs now, for `lume-logd` ([`crate::rundir`]).
+pub const STATUS: Channel = Channel::runtime("status");
+/// The status bar on or off across games ([`crate::rundir`]).
+pub const HUD: Channel = Channel::runtime("hud");
+/// The name and console of the game being opened ([`crate::loading`]).
+pub const LOADING_GAME: Channel = Channel::runtime("loading-game");
+/// Its cover ([`crate::loading`]).
+pub const LOADING_COVER: Channel = Channel::runtime("loading-cover");
+/// The boot's step times were learned ([`crate::steptimes`]).
+pub const BOOT_STEPS_LEARNED: Channel = Channel::runtime("boot-steps-learned");
+/// Mesa's shader cache of the games, the RAM copy of the card folder.
+pub const MESA: Channel = Channel::runtime("mesa");
+/// Mesa's shader cache of the interface and the helpers.
+pub const MESA_UI: Channel = Channel::runtime("mesa-ui");
+/// A game that links by itself waits for a link ([`crate::signals`]).
+pub const LINK_AUTO: Channel = Channel::runtime("link-auto");
+/// The core says the game is in its link menu ([`crate::signals`]).
+pub const LINK_WANT: Channel = Channel::runtime("link-want");
+/// The core's own cable ([`crate::signals`]).
+pub const LINK_CABLE: Channel = Channel::runtime("link-cable");
+/// Look for another console on the direct cable ([`crate::signals`]).
+pub const LINK_SEARCH: Channel = Channel::runtime("link-search");
+/// A start lume-run refused, for the launcher ([`crate::signals`]).
+pub const LINK_NOTICE: Channel = Channel::runtime("link-notice");
+/// The core options of a match ([`crate::rundir`]).
+pub const LINK_CORE_OPTIONS: Channel = Channel::runtime("link-core-options.opt");
+/// The saves of a match without the game, discarded ([`crate::rundir`]).
+pub const SINGLE_PAK: Channel = Channel::runtime("single-pak");
+/// Where a standalone emulator says its save states are ([`crate::rundir`]).
+pub const STATE_INFO: Channel = Channel::runtime("state-info");
+/// The slot lume-run wants for a standalone emulator's next save or load ([`crate::rundir`]).
+pub const STATE_SLOT: Channel = Channel::runtime("state-slot");
+
+/// Every channel above.
+pub const CHANNELS: &[Channel] = &[
+    POWER,
+    POWER_STATE,
+    SLEEP,
+    INPUT_SOCK,
+    AUDIO_OUTPUT,
+    USB_ADDRESS,
+    LINK_STATE,
+    LINK_CMD,
+    BT,
+    NET,
+    CARD,
+    CLOCK,
+    PROGRESS,
+    LOGS,
+    GPU_CAPTURE,
+    LAUNCH,
+    UI_STATE,
+    STATUS,
+    HUD,
+    LOADING_GAME,
+    LOADING_COVER,
+    BOOT_STEPS_LEARNED,
+    MESA,
+    MESA_UI,
+    LINK_AUTO,
+    LINK_WANT,
+    LINK_CABLE,
+    LINK_SEARCH,
+    LINK_NOTICE,
+    LINK_CORE_OPTIONS,
+    SINGLE_PAK,
+    STATE_INFO,
+    STATE_SLOT,
+];
 
 /// RetroArch's user config, the one the frontend script gives it (`$HOME/.config/retroarch/
 /// retroarch.cfg`, /home/game without HOME); LUME_RA_CFG moves it for the tests.
@@ -90,5 +248,29 @@ pub fn arch() -> String {
     match std::env::consts::ARCH {
         "arm" => "armv7".into(),
         other => other.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn every_channel_is_named_once_and_lands_in_its_folder() {
+        let mut seen: Vec<(Base, &str)> = Vec::new();
+        for c in CHANNELS {
+            assert!(!seen.contains(&(c.base, c.name)), "{} twice", c.name);
+            seen.push((c.base, c.name));
+            assert!(!c.name.is_empty() && !c.name.starts_with('/') && !c.name.ends_with('/') && !c.name.contains(".."), "{}", c.name);
+            let base = match c.base {
+                Base::Run => run(),
+                Base::Runtime => runtime(),
+            };
+            assert_eq!(c.path(), base.join(c.name));
+            assert_eq!(c.under(Path::new("/x")), Path::new("/x").join(c.name));
+        }
+        assert_eq!(AUDIO_OUTPUT.under(Path::new("/run/lume")), Path::new("/run/lume/audio/output"));
+        assert_eq!(HUD.under(Path::new("/run/user/1000/lume")), Path::new("/run/user/1000/lume/hud"));
     }
 }

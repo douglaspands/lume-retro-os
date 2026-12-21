@@ -666,7 +666,7 @@ where
 
 /// Request folder: `$LUME_RUN/net` (default `/run/lume/net`).
 pub fn request_dir() -> PathBuf {
-    crate::paths::service_dir("net")
+    crate::paths::NET.path()
 }
 
 /// How long each kind of call waits for its answer. The helper serves one request at a time,

@@ -55,7 +55,7 @@ pub const VERSION: u32 = 1;
 
 /// `$LUME_RUN/progress` (`/run/lume/progress`).
 pub fn dir() -> PathBuf {
-    crate::paths::service_dir("progress")
+    crate::paths::PROGRESS.path()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
