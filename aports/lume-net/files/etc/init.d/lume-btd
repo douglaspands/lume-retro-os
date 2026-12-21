@@ -2,8 +2,9 @@
 # Bluetooth pairings on the card and the launcher's Bluetooth requests (launcher-adjustments
 # 7.4): puts the pairings saved on the card back into /var/lib/bluetooth before bluetoothd
 # starts (start_pre), then applies the power state of the card, reconnects the last headset
-# and the paired controllers, and serves the requests of lume-ui in /run/lume/bt/, waiting in
-# inotifyd (no loop, no CPU while idle). After the frontend, as bluetooth itself: nothing on
+# and the paired controllers, and serves the requests of lume-ui in /run/lume/bt/cmd, waiting
+# in a read on the FIFO (no loop, no CPU while idle); the answers are in /run/lume/bt/state
+# (docs/SERVICOS.md). After the frontend, as bluetooth itself: nothing on
 # the boot path. Enabled on the consoles only (rootfs/configure.sh). See /usr/libexec/lume/btd.
 
 description="Bluetooth pairings on the card and the launcher's Bluetooth requests"

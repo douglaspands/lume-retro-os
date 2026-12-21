@@ -8,30 +8,37 @@
 #   status on off scan connect disconnect forget saved
 #   import wps wps-status wps-cancel forget-all          (launcher-adjustments 6.4)
 #
-#   netd run                       the daemon: request folder root:game 0770, the guide of the
-#                                  card folder (LEIA-ME.txt, once), restore of the card
-#                                  (profiles, radio), pending requests, then inotifyd
-#                                  (blocked in the kernel: no loop, no CPU while idle)
+#   netd run                       the daemon: the service folder /run/lume/net (state and cmd,
+#                                  docs/SERVICOS.md section 19), the guide of the card folder
+#                                  (LEIA-ME.txt, once), restore of the card (profiles, radio),
+#                                  then the requests of cmd, one at a time (blocked in read on
+#                                  the FIFO: no loop, no CPU while idle)
 #   netd restore                   only the restore of the card
-#   netd <event> <dir> <file>      the inotifyd handler
 #
-# A request is the file "req.<id>" (id: 1 to 20 digits) in /run/lume/net/, written by the
-# launcher as a hidden temporary renamed into place, mode 0600, at most 512 bytes, lines
-# "<key> <value>":
+# A request is one line of /run/lume/net/cmd (a FIFO, root:game 0620; the launcher only writes
+# it, never creates it), at most 512 bytes: "<verb> <key>=<value>... id=<n> by=<n>":
 #
-#   verb <verb>        always
-#   ssid <hex>         connect, forget: the SSID bytes in hex (1 to 32 bytes)
-#   psk <password>     connect only, optional: 8 to 63 printable ASCII or 64 hex digits
+#   ssid=<hex>         connect, forget: the SSID bytes in hex (1 to 32 bytes)
+#   psk=<hex>          connect only, optional: the password bytes in hex, 8 to 63 printable
+#                      ASCII characters or 64 hex digits (hex on the wire so a space at either
+#                      end of a password travels whole)
+#   id=<n>             optional, 1 to 20 digits: the answer is kept under this number
+#   by=<n>             optional, the uptime second after which nobody waits for the answer: a
+#                      request taken later is dropped
 #
-# The handler moves it into a folder only root reaches (/run/lume/net-work, 0700) before
-# checking it: a regular file (no symlink), owned by game, the size, known keys only, each key
-# once. The answer is "reply.<id>": "ok" or "fail <reason>" on the first line, then data lines
-# (see the verbs below). The password never goes into a process argument nor a log: it is
-# read with the read builtin and written with printf (builtins, no process) into the keyfile
-# of NetworkManager (root 0600) and into the card copy; nmcli only ever gets the profile name.
+# The answer is in /run/lume/net/state (version 1), never on cmd: "reply <id> ok" or
+# "reply <id> fail <reason>", then "data <id> <line>" lines (svc.sh keeps the last answers).
+# The state also holds the last known "radio", "device", "state", "ssid" and "ip" (the last
+# status) and the word of the WPS job ("wps running", "wps ok", "wps fail <reason>"). The
+# password never goes into a process argument, a log nor the state: the line is split with
+# builtins, the hex is turned into text with printf (builtins, no process) and written into
+# the keyfile of NetworkManager (root 0600) and into the card copy; nmcli only ever gets the
+# profile name. The FIFO is read by root only, so unlike the old request files nothing of the
+# password is ever on disk on the way in.
 #
 # Saved networks on the card: ROMS/system/network/<hex>.wifi ("ssid <hex>" and the optional
-# "psk <password>", the same format as a request); the radio state: ROMS/system/network/radio
+# "psk <password>", unchanged by the move of the requests to the cmd FIFO: a card keeps working
+# across the update); the radio state: ROMS/system/network/radio
 # ("on" or "off"). The card is exFAT: anyone holding it reads the passwords, as on any
 # handheld that keeps Wi-Fi on the card. The restore builds every keyfile again from those
 # checked fields, never copying a file of the card into /etc.
@@ -57,19 +64,21 @@
 #
 # Events in the category "wifi" (docs/LOGS.md): never a password nor an SSID.
 #
-# Environment for the tests: NETD_LIBDIR, NMCLI, GDBUS, NETD_DIR, NETD_WORK, NETD_USER,
-# NETD_GROUP, NM_CONN, NETD_CARD, NETD_UUID, NETD_WAIT, NETD_NM_TRIES, NETD_WPS_TIME,
-# NETD_README; LUME_NETD_LIB=1 loads only the functions.
+# Environment for the tests: NETD_LIBDIR, NMCLI, GDBUS, NETD_DIR, NETD_WORK, NETD_GROUP,
+# NM_CONN, NETD_CARD, NETD_UUID, NETD_WAIT, NETD_NM_TRIES, NETD_WPS_TIME, NETD_README;
+# LUME_NETD_LIB=1 loads only the functions.
 NETD_LIBDIR=${NETD_LIBDIR:-/usr/libexec/lume}
 . "$NETD_LIBDIR/lib.sh"
 . "$NETD_LIBDIR/logs.sh"
-. "$NETD_LIBDIR/reqdir.sh"
+. "$NETD_LIBDIR/svc.sh"
 
 NMCLI=${NMCLI:-nmcli}
 NETD_DIR=${NETD_DIR:-$LUME_RUN/net}
 NETD_WORK=${NETD_WORK:-$LUME_RUN/net-work}
-NETD_USER=${NETD_USER:-game}
 NETD_GROUP=${NETD_GROUP:-game}
+# the state of the service (svc.sh): version 1, and its pieces in the order they are joined
+SVC_DIR=$NETD_DIR SVC_WORK=$NETD_WORK SVC_GROUP=$NETD_GROUP SVC_NAME=netd SVC_VERSION=1
+SVC_PIECES="radio base wps replies"
 NM_CONN=${NM_CONN:-/etc/NetworkManager/system-connections}
 NETD_CARD=${NETD_CARD:-/storage/system/network}
 NETD_UUID=${NETD_UUID:-/proc/sys/kernel/random/uuid}
@@ -113,8 +122,9 @@ valid_psk() {
 	return 0
 }
 
-# parse_fields <file>: F_VERB, F_SSID, F_PSK (F_HAS_PSK=1 when given); on a refusal REASON
-# holds why. Only builtins: the password never reaches a process.
+# parse_fields <file>: F_VERB, F_SSID, F_PSK (F_HAS_PSK=1 when given) of a saved network of the
+# card (<hex>.wifi: lines "ssid <hex>" and "psk <password>"); on a refusal REASON holds why.
+# Only builtins: the password never reaches a process.
 parse_fields() {
 	local line key val
 	F_VERB="" F_SSID="" F_PSK="" F_HAS_PSK=0 REASON=""
@@ -138,7 +148,28 @@ parse_fields() {
 	return 0
 }
 
-# check_fields: the fields fit the verb
+# parse_field <key> <value>: a "key=value" word of a request (svc_parse); sets F_SSID, or
+# F_PSK_HEX and F_HAS_PSK, or REASON and fails
+parse_field() {
+	case "$1" in
+	ssid) F_SSID=$2 ;;
+	psk) F_PSK_HEX=$2 F_HAS_PSK=1 ;;
+	*) REASON="unknown field"; return 1 ;;
+	esac
+}
+
+# psk_from_hex <hex>: F_PSK, the password the hex spells; fails when the hex is not 2 to 128 hex
+# digits in pairs, or the text is not a WPA-PSK password (builtins only)
+psk_from_hex() {
+	case "$1" in '' | *[!0-9a-fA-F]*) return 1 ;; esac
+	[ ${#1} -le 128 ] && [ $((${#1} % 2)) = 0 ] || return 1
+	hex_text "$1" || { TEXT=""; return 1; }
+	F_PSK=$TEXT
+	TEXT=""
+	valid_psk "$F_PSK"
+}
+
+# check_fields: the fields fit the verb; the password of a connect is decoded into F_PSK
 check_fields() {
 	case "$F_VERB" in
 	connect | forget)
@@ -149,13 +180,11 @@ check_fields() {
 	esac
 	if [ "$F_HAS_PSK" = 1 ]; then
 		[ "$F_VERB" = connect ] || { REASON="unexpected field"; return 1; }
-		valid_psk "$F_PSK" || { REASON="bad password"; return 1; }
+		psk_from_hex "$F_PSK_HEX" || { F_PSK="" F_PSK_HEX=""; REASON="bad password"; return 1; }
+		F_PSK_HEX=""
 	fi
 	return 0
 }
-
-# check_file <file>: a regular file of NETD_USER, not larger than NETD_MAX_BYTES
-check_file() { reqdir_check_file "$1" "$NETD_USER" "$NETD_MAX_BYTES"; }
 
 # ---- NetworkManager -----------------------------------------------------------------------
 
@@ -260,6 +289,23 @@ nm_reason() {
 put() { DATA="$DATA$1
 "; }
 
+# status_publish: the lines of the status in DATA are the last known state of the radio and of
+# the Wi-Fi device in the service state ("radio" apart: the radio verb keeps it too)
+status_publish() {
+	local line base=""
+	while IFS= read -r line; do
+		case "$line" in
+		radio\ *) svc_put radio "$line" ;;
+		?*) base="$base$line
+" ;;
+		esac
+	done <<EOF
+$DATA
+EOF
+	svc_piece base "${base%
+}"
+}
+
 verb_status() {
 	local radio line ip=""
 	radio=$("$NMCLI" radio wifi 2>/dev/null) || { REASON="networkmanager down"; return 1; }
@@ -267,6 +313,7 @@ verb_status() {
 	if ! wifi_dev; then
 		put "device -"
 		put "state unavailable"
+		status_publish
 		return 0
 	fi
 	put "device $DEV"
@@ -284,6 +331,7 @@ EOF
 		[ -n "$ip" ] && put "ip $ip"
 		;;
 	esac
+	status_publish
 	return 0
 }
 
@@ -293,6 +341,7 @@ verb_radio() {
 	mkdir -p "$NETD_CARD" && echo "$1" > "$NETD_CARD/radio.tmp" &&
 		mv -f "$NETD_CARD/radio.tmp" "$NETD_CARD/radio" && sync ||
 		event wifi FAIL "radio $1: state not saved on the card"
+	svc_piece radio "radio $1"
 	event wifi OK "radio $1"
 	return 0
 }
@@ -592,6 +641,12 @@ verb_import() {
 # or "fail <timeout|refused|cancelled|nodevice|error>"
 wps_state() {
 	printf '%s\n' "$1" > "$NETD_WORK/.wps.tmp" && mv -f "$NETD_WORK/.wps.tmp" "$NETD_WORK/wps.state"
+	# the word of the job in the service state (never the network: it is in wps-status only)
+	case "$1" in
+	running\ *) svc_piece wps "wps running" ;;
+	ok\ *) svc_piece wps "wps ok" ;;
+	*) svc_piece wps "wps $1" ;;
+	esac
 }
 
 wps_running() {
@@ -747,8 +802,12 @@ verb_wps() {
 	rm -f "$NETD_WORK/wps.cancel"
 	now=$(date +%s)
 	wps_state "running $((now + NETD_WPS_TIME))"
-	(wps_job "$DEV" "$((now + NETD_WPS_TIME))") </dev/null >/dev/null 2>&1 &
-	echo "$!" > "$NETD_WORK/wps.pid"
+	# the job is nobody's child (a subshell that ends at once starts it), so the daemon never
+	# collects a zombie, and it runs without the daemon's FIFO (fd 3)
+	(
+		(wps_job "$DEV" "$((now + NETD_WPS_TIME))") </dev/null >/dev/null 2>&1 3<&- &
+		echo "$!" > "$NETD_WORK/wps.pid"
+	)
 	event wifi OK "wps started"
 	return 0
 }
@@ -787,26 +846,33 @@ verb_wps_cancel() {
 
 # ---- requests ------------------------------------------------------------------------------
 
-# reply <id> <text>: written in the root folder, then moved into place (game cannot plant a
-# link where root writes)
-reply() { reqdir_reply "$NETD_DIR" "$NETD_WORK" "$NETD_GROUP" "$1" "$2"; }
-
-# req_handle <event> <dir> <file>: one inotifyd event
-req_handle() {
-	local name="$3" id work data
-	case "$1" in w | y) ;; *) return 0 ;; esac
-	# our answers, the launcher's temporaries
-	case "$name" in reply.* | .* | '') return 0 ;; esac
-	reqdir_take "$NETD_DIR" "$NETD_WORK" wifi "$name" || return 0
-	id=$RD_ID work=$RD_WORK
-	if ! check_file "$work" || ! parse_fields "$work" || ! check_fields; then
-		rm -rf "$work"
-		F_PSK=""
-		reply "$id" "fail $REASON"
+# req_serve <line>: one request of the cmd FIFO. Refused, late or run; the answer (when the
+# request has an id) goes to the state. The line may hold a password (as hex): it is never
+# logged, and what is decoded of it is wiped when the request is over.
+req_serve() {
+	local line=$1 rc ok=0
+	[ -n "$line" ] || return 0
+	F_VERB="" F_SSID="" F_PSK="" F_PSK_HEX="" F_HAS_PSK=0 REASON=""
+	svc_parse "$line" && ok=1
+	if [ ${#line} -gt "$NETD_MAX_BYTES" ]; then
+		REASON="too large" ok=0
+	elif [ "$ok" = 1 ]; then
+		F_VERB=$Q_VERB ok=0
+		check_fields && ok=1
+	fi
+	line=""
+	if [ "$ok" != 1 ]; then
+		F_PSK="" F_PSK_HEX=""
+		svc_reply "$Q_ID" "fail $REASON"
 		event wifi FAIL "request refused: $REASON"
 		return 0
 	fi
-	rm -f "$work"
+	# the launcher gave up on it: a request taken now would run after the screen left
+	if svc_late; then
+		F_PSK=""
+		svc_reply "$Q_ID" "fail expired"
+		return 0
+	fi
 	DATA="" REASON=""
 	case "$F_VERB" in
 	on | off) verb_radio "$F_VERB" ;;
@@ -815,12 +881,11 @@ req_handle() {
 	forget-all) verb_forget_all ;;
 	*) verb_"$F_VERB" ;;
 	esac
-	if [ $? = 0 ]; then
-		reply "$id" "ok${DATA:+
-${DATA%
-}}"
+	rc=$?
+	if [ "$rc" = 0 ]; then
+		svc_reply "$Q_ID" ok "$DATA"
 	else
-		reply "$id" "fail ${REASON:-error}"
+		svc_reply "$Q_ID" "fail ${REASON:-error}"
 		event wifi FAIL "$F_VERB: ${REASON:-error}"
 	fi
 	F_PSK="" DATA=""
@@ -879,13 +944,30 @@ readme_install() {
 	mkdir -p "$NETD_CARD" && cp "$NETD_README" "$NETD_CARD/LEIA-ME.txt" && sync
 }
 
-# req_run: the daemon (does not return)
+# req_run: the daemon (does not return). The service folder first, so a request made while
+# NetworkManager is still coming up waits in the FIFO; then the restore of the card, then the
+# requests, one at a time, in this shell. Each one runs without fd 3 (the FIFO), so nothing it
+# starts keeps the FIFO open after this daemon is gone.
 req_run() {
-	reqdir_init "$NETD_DIR" "$NETD_WORK" "$NETD_GROUP" netd
+	local line
+	svc_init "$NETD_DIR" "$NETD_WORK" "$NETD_GROUP" netd 1 "$SVC_PIECES" || {
+		log "netd: no request FIFO"
+		exit 1
+	}
 	readme_install
 	restore
-	reqdir_pending "$NETD_DIR" req_handle
-	exec inotifyd "$0" "$NETD_DIR:wy"
+	# the first status of the radio and the device, for the state
+	DATA="" REASON=""
+	verb_status
+	DATA=""
+	while :; do
+		if read -r line <&3; then
+			req_serve "$line" 3<&-
+			line=""
+		else
+			sleep 1
+		fi
+	done
 }
 
 [ -n "${LUME_NETD_LIB:-}" ] && return 0   # tests: only the functions
@@ -893,6 +975,6 @@ req_run() {
 case "${1:-}" in
 run) req_run ;;
 restore) restore ;;
-*) req_handle "$@" ;;
+*) echo "usage: netd run|restore" >&2; exit 2 ;;
 esac
 exit 0
