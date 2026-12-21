@@ -421,10 +421,18 @@ def test_every_converted_tree_keeps_the_supply_of_its_source():
     rows = [line.split("\t") for line in (VENDOR_DIR / "SOURCES.tsv").read_text().splitlines()
             if line.startswith("converted\t")]
     checked = 0
+    expected = 0
     for _, lid, collection, rel, _sha, _reason in rows:
         src = COLLECTIONS[collection] / rel
-        if not src.exists():
+        # a collection that is not on this machine is skipped as a whole: the public ones are
+        # clones in .cache/upstream, the factory one is a private copy of a card in out/
+        # (not in git, so a fresh checkout or a worktree has none); one that is there must
+        # have every file the rows name
+        if COLLECTIONS[collection].exists():
+            expected += 1
+        else:
             continue
+        assert src.exists(), f"{lid}: {src} is missing from a collection that is present"
         regs, domains = _source_supply(src.read_bytes())
         got_regs, got_domains = _dts_supply((VENDOR_DIR / f"{lid}.dts").read_text())
         mainline = set(vendor_dtb.RK817_REGULATORS)
@@ -436,8 +444,8 @@ def test_every_converted_tree_keeps_the_supply_of_its_source():
         assert got_domains == domains, lid
         checked += 1
     if not checked:
-        pytest.skip("vendor collections not in .cache/upstream")
-    assert checked == len(rows)
+        pytest.skip("no vendor collection on this machine (.cache/upstream clones, out/r36s-factory)")
+    assert checked == expected
 
 
 def test_committed_trees_have_a_source_line_each():
