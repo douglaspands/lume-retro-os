@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import signal
 import sys
 import time
 
@@ -22,12 +23,17 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
                    help=f"share of the data that waits {LOSS_PAUSE * 1000:.0f} ms more, as after a "
                         "lost packet")
     p.add_argument("--cut-after", type=float, default=0, metavar="S",
-                   help="cut each connection after S seconds")
+                   help="cut each connection after S seconds (SIGUSR1 cuts them all at once)")
 
 
 async def serve(plan: Plan, faults: Faults) -> None:
-    relay = Relay(plan.routes, faults, log=lambda s: print(f"{time.strftime('%H:%M:%S')} {s}", flush=True))
+    def log(s: str) -> None:
+        print(f"{time.strftime('%H:%M:%S')} {s}", flush=True)
+    relay = Relay(plan.routes, faults, log=log)
     await relay.start()
+    # SIGUSR1 cuts every open connection now (a test that ends its hold: link_match.py)
+    asyncio.get_running_loop().add_signal_handler(
+        signal.SIGUSR1, lambda: log(f"cut on request: {relay.cut_all()} connections"))
     for m in plan.members:
         print(f"member {m} finds the centre {plan.centre} at {m.pc_address}, "
               f"ports {', '.join(map(str, plan.ports))}")
