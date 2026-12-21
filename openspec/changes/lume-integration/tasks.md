@@ -10,7 +10,10 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 
 | Nó | Depende de | Recursos | Executor | Modelo | Onda |
 |---|---|---|---|---|---|
-| 1.1 | — | — | AG | sonnet | 1 |
+| 0.1 | — | — | AG | opus | 0 |
+| 0.2 | 0.1 | USUARIO | PR | — | 0 |
+| 0.3 | 0.2 | — | AG | opus | 0 |
+| 1.1 | 0.3 | — | AG | sonnet | 1 |
 | 1.2 | 1.1 | — | AG | opus | 1 |
 | 2.1 | 1.2 | — | AG | opus | 2 |
 | 2.2 | 1.2 | — | AG | opus | 2 |
@@ -21,12 +24,12 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 4.1 | 2.2, 3.1, 3.2, 3.3, 3.4 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 4 |
 | 4.2 | 4.1 | GA36, R36S, USUARIO | PR | — | 5 |
 
-Modelos aprovados pelo usuário em 2026-12-21, com a change ("aprovo a change e os modelos"); a execução espera um apply pedido por ele.
+Modelos aprovados pelo usuário em 2026-12-21, com a change ("aprovo a change e os modelos"). Apply pedido no mesmo dia, com duas decisões dele: (a) cada nó AG roda num subagente **novo, sem o contexto da conversa** (só o repositório, este `tasks.md` e o design), "para evitar alucinação"; (b) uma **onda 0 de organização do código** antes, porque a branch cresceu muito (0.1 e 0.3 em opus, aprovados com a onda); worktrees separadas, como manda a regra.
 
 **Trilhas e caminho crítico (`*`):**
 
 ```
-*1.1 --> *1.2 --+--> *2.1 --+--> *3.1 --+
+*0.1 --> *0.2 --> *0.3 --> *1.1 --> *1.2 --+--> *2.1 --+--> *3.1 --+
                 |           +--> 3.2 ---+
                 |           +--> 3.3 ---+--> *4.1 --> *4.2
                 |           +--> 3.4 ---+
@@ -35,6 +38,7 @@ Modelos aprovados pelo usuário em 2026-12-21, com a change ("aprovo a change e 
 
 **Ondas:**
 
+0. 0.1 (levantamento da organização), 0.2 (o usuário aprova a lista) e 0.3 (a reorganização, sem mudar comportamento).
 1. 1.1 (inventário) e 1.2 (contrato congelado).
 2. 2.1 (clientes no `lume-core` e teste do inventário) e 2.2 (`lume-ctl`).
 3. 3.1 a 3.4 (migração por grupo de serviços, em paralelo: cada grupo mexe em serviços diferentes).
@@ -42,6 +46,12 @@ Modelos aprovados pelo usuário em 2026-12-21, com a change ("aprovo a change e 
 5. 4.2 (olho do usuário no `lume-ctl` e o uso normal dos consoles).
 
 **Janelas de aparelho:** **J1 (onda 5):** os dois consoles no PC; o usuário usa o console normalmente (jogo, suspensão, Wi-Fi ou Bluetooth se houver, ligação entre consoles) e olha o `lume-ctl status` e o `watch`. Pode juntar as provas abertas da `lume-link`.
+
+## 0. Organização do código antes da integração
+
+- [ ] 0.1 Levantamento, só leitura: os arquivos e módulos grandes ou com responsabilidades misturadas que a `lume-link`, a `launcher-adjustments` e as changes da semana fizeram crescer (por exemplo `lume/lume-run/src/linkrun.rs` e `main.rs`, `lume/lume-ui/src/app.rs` e `app/*.rs`, `lume/lume-link/src/node.rs`, `aports/lume-usb/files/usr/libexec/lume/usb-gadget`, `tests/device/link_match.py`, `src/lume_tool/*.py` maiores), código duplicado entre eles (leitura de arquivos de estado, envio de pedidos, conversão de endereços, textos), testes repetidos e código morto. Para cada item: o problema, a proposta de divisão (módulos e nomes), o risco e o tamanho. Verificação: o relatório em `docs/ORGANIZACAO-2026-12.md` (português), com tamanhos medidos (`wc -l`) e cada proposta ligada a um arquivo real; nada de código mudado.
+- [ ] 0.2 O usuário revisa o relatório da 0.1 e escolhe o que entra (ou corta). Verificação: a decisão anotada aqui com a data.
+- [ ] 0.3 A reorganização escolhida na 0.2, sem mudar comportamento: divisão em módulos, código duplicado juntado (de preferência no `lume-core`, preparando a 2.1), código morto fora. Verificação: todas as suítes passam antes e depois sem mudar nenhum teste de comportamento (só caminhos de import), o build de pacotes dos dois consoles compila, e o diff não muda texto de tela nem formato de arquivo.
 
 ## 1. Inventário e contrato
 
