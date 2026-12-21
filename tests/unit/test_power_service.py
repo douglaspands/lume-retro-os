@@ -1279,10 +1279,15 @@ def test_ga36_conf_initial_values():
         ["overclock", "off"],
         ["overclock_system", "n64", "on"],
         ["overclock_system", "psp", "on"],
-        # the performance mode (overclock-and-factory-settings D9): off from the factory
+        # the performance mode (overclock-and-factory-settings D9): off from the factory, but
+        # always on for the N64 and the PSP (the user, 2026-12-21)
         ["performance", "off"],
+        ["performance_system", "n64", "on"],
+        ["performance_system", "psp", "on"],
     ]
     assert ["performance", "off"] in entries
+    assert ["performance_system", "n64", "on"] in entries
+    assert ["performance_system", "psp", "on"] in entries
     assert [e for e in entries if e[0].startswith("overclock")] == [
         ["overclock", "off"], ["overclock_system", "n64", "on"], ["overclock_system", "psp", "on"]]
 
@@ -1807,7 +1812,10 @@ def test_mode_off_cuts_a_profile_point_with_one_event_in_every_scenario(tmp_path
 
 
 def test_mode_on_reaches_the_factory_point_in_games_only(tmp_path, services):
-    s = services(tmp_path, conf=GA36_CONF.read_text(), card="overclock on\n")
+    # the factory performance mode of the PSP (the user, 2026-12-21) is turned off on the card,
+    # so this test sees the overclock alone
+    s = services(tmp_path, conf=GA36_CONF.read_text(),
+                 card="overclock on\nperformance_system psp off\n")
     oc_tables(s)
     prio_setup(s)
     args = fake_controller(s)
