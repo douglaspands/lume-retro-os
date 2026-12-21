@@ -34,7 +34,7 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 | 2 | Sono (`lume-sleep`) | `/run/lume/sleep/`, `sleep.*` | 12 |
 | 3 | Entrada (`lume-input`) | `/run/lume/input.sock` | 1 |
 | 4 | Áudio (`jack`, `btaudio`) | `/run/lume/audio/` | 4 |
-| 5 | Ligação entre consoles (`usb-gadget`, `lume-link`) | `/run/lume/usb/`, `/run/lume/link/` | 13 |
+| 5 | Ligação entre consoles (`usb-gadget`, `lume-link`) | `/run/lume/usb/`, `/run/lume/link/` | 11 |
 | 6 | Sinais de jogo (`lume-run`, os cores, `usb-gadget`) | `/run/user/1000/lume/link-*` e vizinhos | 8 |
 | 7 | Bluetooth (`lume-btd`) | `/run/lume/bt/` | 4 |
 | 8 | Wi-Fi (`lume-netd`, `ssh-wifi`) | `/run/lume/net/`, `ssh-wifi.*` | 7 |
@@ -45,7 +45,7 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 | 13 | Pasta de execução do launcher e do `lume-run` | `/run/user/1000/lume/` | 8 |
 | 14 | Saves e home dos ports | `/run/lume/*.dirty`, `/run/user/1000/lume/porthome.*` | 10 |
 | 15 | Ferramentas do PC e autoteste | `/run/lume/{retroarch-extra.cfg,bench,tuning,...}` | 13 |
-| | **Total** | | **109** |
+| | **Total** | | **107** |
 
 A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
 `reply.<id>` ou `udhcpd.*`). As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
@@ -134,23 +134,32 @@ Rust (`lume/lume-link`), iniciado e parado pelo `usb-gadget` (nada no boot). For
 
 ### 5.2 `/run/lume/usb/` (o `usb-gadget`)
 
+O canal público é o `state`, no contrato da seção 19 desde a tarefa 3.1 (decisões 3, 4 e 8b da seção 20). Cliente
+Rust: `lume-core` `usb.rs` (`usb::read`, `read_address`, `UsbState`), lido pelo `lume-ui`; escritor em shell:
+`usb_state` no `usb-gadget`. A linha de exemplo que os dois lados testam é o arquivo
+`lume/lume-core/samples/usb-state` (os testes do `usb.rs` e `tests/usb/test_usb_gadget.sh`).
+
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/lume/usb/address` | arquivo | `usb-gadget` (`cmd_start`) | `lume-ui` (item USB das Configurações, `usb_address()`, pelo `lume-core` `usb.rs`) | `10.55.8.213` (o `.1` do /30 do console) | não tem | depois do primeiro start do gadget; **nunca apagado** ao parar |
-| `/run/lume/usb/console-host` | arquivo | `usb-gadget` (`ch_status`) | `usb-gadget console-host on\|off` (a resposta do próprio comando); nenhum programa Rust | `waiting`, `on usb0 10.55.8.213 10.55.8.214`, `off <motivo>`, `refused <motivo>` | não tem | de um `console-host on` em diante (apagado antes de cada pedido) |
+| `/run/lume/usb/state` | arquivo do contrato (seção 19: temporário oculto e `mv`, `run_write`) | `usb-gadget` (`usb_state`: no start do gadget e a cada mudança do papel host do cabo C-C) | `lume-ui` (item USB das Configurações, `usb_address()`, pelo `lume-core` `usb.rs`) | `version 1`, `address 10.55.26.141` (o `.1` do /30 do console; só com o gadget montado), `host on usb1 10.55.0.202 10.55.0.201` (o papel host: `waiting`, `on <if> <próprio> <outro>`, `off <motivo>`, `refused <motivo>`; só depois do primeiro pedido, e uma sondagem que não achou ninguém não o muda), `pid 3401` (o laço `usb-gadget run`) | `version 1` (`usb::VERSIONS`, `USB_STATE_VERSION`) | do start do gadget até o serviço parar (`usb_quit`, `stop`), que o apaga; um `state` cujo `pid` morreu conta como serviço parado |
 | `/run/lume/usb/host.<if>` | arquivo | `usb-gadget` (`host_add`) | `usb-gadget` (`host_remove`, `ch_tick`: o outro console saiu?) | `10.55.8.214 10.55.8.213` = `<este console> <o outro>` | não tem | enquanto o outro console está na interface `<if>` (papel host) |
 | `/run/lume/usb/link.<if>.pid` | arquivo | `usb-gadget` (`link_start`) | `usb-gadget` (`link_stop`) | `3412` | não tem | enquanto o `lume-link` da interface roda |
-| `/run/lume/usb/link.<if>.log` | arquivo | `lume-link` (stdout e stderr, redirecionados pelo `usb-gadget`) | nenhum programa (só a depuração à mão) | linhas de log do `lume-link` | não tem | idem; reescrito a cada start |
-| `/run/lume/usb/wake` | FIFO `0600` | `usb-gadget stop`, `host-add <if>`, `host-remove <if>` (a regra do udev), `console-host on\|off` | `usb-gadget run` (`read -t`, aberta leitura e escrita) | `host-add usb0`, `host-remove usb0`, `console-host on`, `console-host off`, `stop` | não tem | do `run` até parar |
+| `/run/lume/usb/wake` | FIFO `0600` | `usb-gadget stop`, `host-add <if>`, `host-remove <if>` (a regra do udev) | `usb-gadget run` (`read -t`, aberta leitura e escrita) | `host-add usb0`, `host-remove usb0`, `stop` | não tem | do `run` até parar |
 | `/run/lume/usb/run.pid` | arquivo | `usb-gadget run` | `usb-gadget` (os comandos acima conferem se o laço vive) | `3401` | não tem | do `run` até parar |
 | `/run/lume/usb/settings.stamp` | arquivo vazio | `usb-gadget` (marca a hora do `settings.toml`) | `usb-gadget` (vê a mudança da opção USB sem processo) | vazio; só o horário de modificação vale | não tem | do primeiro start |
 | `/run/lume/usb/udhcpd.conf`, `udhcpd.leases`, `udhcpd.pid` | arquivos | `usb-gadget` (`write_udhcpd_conf`, `net_up`) | `udhcpd` (`.conf`, `.leases`); `usb-gadget` (`.pid`) | configuração do `udhcpd` (um endereço, sem rota e sem DNS) | não tem | com a rede do cabo de pé |
 | `/run/lume/usb/dropbear.pid`, `dropbear.fifo` | arquivo e FIFO | `usb-gadget` (`ssh_start`) | `usb-gadget` (`stop_pid`); `ssh_log` lê a FIFO (o stderr do `dropbear` vai ao log) | `3420` | não tem | enquanto o SSH do cabo roda (opção USB ligada) |
-| `/run/lume/usb/umtprd.pid`, `umtprd.fifo`, `umtprd.log` | arquivos e FIFO | `usb-gadget` (`cmd_start`) | `usb-gadget` (`gadget_watch`, `cmd_stop`); o log serve à depuração | `3430`; `umtprd.log` é o log do MTP | não tem | enquanto o MTP roda (opção USB ligada) |
+| `/run/lume/usb/umtprd.pid`, `umtprd.fifo` | arquivo e FIFO | `usb-gadget` (`cmd_start`) | `usb-gadget` (`gadget_watch`, `cmd_stop`) | `3430` | não tem | enquanto o MTP roda (opção USB ligada) |
 
-As seis últimas linhas da tabela 5.2 (de `wake` a `umtprd.*`) são estado interno do `usb-gadget`, sem leitor
-fora dele (a FIFO `wake` é a exceção: a regra do udev e o comando `usb-gadget` escrevem nela); estão aqui porque
-moram na mesma pasta que os canais públicos `address` e `host.<if>`.
+As linhas da tabela 5.2 depois do `state` são estado interno do `usb-gadget`, sem leitor fora dele (a FIFO `wake` é a
+exceção: a regra do udev e o comando `usb-gadget` escrevem nela); estão aqui porque moram na mesma pasta que o
+`state`. Os logs de diagnóstico `link.<if>.log` e `umtprd.log`, sem leitor, estão na seção 16 (decisão 8b).
+
+**Saíram na tarefa 3.1:** `/run/lume/usb/address` (virou a linha `address` do `state`, apagada quando o serviço
+para: o `lume-ui` deixou de mostrar o endereço de um gadget parado) e `/run/lume/usb/console-host` com o comando
+`usb-gadget console-host on|off` (nenhum programa os chamava; o papel host do cabo C-C vem da procura do menu do
+jogo, `link-search`, e da sondagem da ligação automática, `link-auto`, e o estado dele é a linha `host` do
+`state`). Os textos dos logs e dos eventos (`console-host: ...`) não mudaram.
 
 ## 6. Sinais de jogo: `/run/user/1000/lume/link-*`
 
@@ -160,16 +169,34 @@ Nomes e formatos em `lume-core` `signals.rs`; patches dos cores em `aports/_lume
 (duplicados em `aports/libretro-*-lume/`). Caminho: `$XDG_RUNTIME_DIR/lume` (`/run/user/<uid>/lume`
 sem a variável, como o core faz com `getuid()`).
 
+**Formato e versão (tarefa 3.1, D3):** ficam onde estão e fora do contrato de linhas `chave valor` da seção 19 (o core
+os lê com um `sscanf` ou um `read` de uma linha). Os cinco sinais `link-auto`, `link-want`, `link-cable`, `link-search` e
+`link-notice` estão na **versão 1, declarada e não escrita** (`signals::VERSION`): o arquivo não traz linha `version`, porque um core de um build anterior a tomaria pelo
+dado. Mudar um formato é um **nome de arquivo novo**; o nome antigo guarda o formato antigo para os cores do build de
+antes. Todo sinal é gravado inteiro (temporário e rename) pelo lado Rust, e um arquivo com o pid de um processo morto
+não vale. As linhas de exemplo que os dois lados testam estão em `lume/lume-core/samples/`: `link-flag` (os arquivos de
+pid: escritos pelo `signals.rs` e pelos cores com `"%d\n"`, lidos pelo `usb-gadget` com `read -r pid`;
+`tests/usb/test_usb_gadget.sh` escreve o `link-search` a partir dela) e `link-cable` (escrito pelo `signals.rs`, lido
+pelo patch do `gambatte` com `sscanf("%15s %63s %d")`; `tests/unit/test_link_signals.py` confere os patches e o
+`usb-gadget` contra as amostras).
+
 | Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
 |---|---|---|---|---|---|---|
-| `/run/user/1000/lume/link-auto` | arquivo (rename) | `lume-run` (`run/link.rs`, `main.rs`: `AutoFlag`, `write_pid_flag`) | `usb-gadget` (`LINK_AUTO`, `probe_watch`: só testa o cabo enquanto existir e o pid viver) | `4242` (o pid do `lume-run`) e fim de linha | não tem | enquanto o jogo que liga sozinho espera um link (ou a partida automática dura); removido ao sair |
-| `/run/user/1000/lume/link-want` | arquivo | o core: `gpsp` (patch 0002) e `gambatte` (patch 0002) | `lume-run` (`linkrun/auto.rs`, `read_pid_flag`); removido por `lume-run` ao fim do jogo (`main.rs`) | `3590` (o pid do processo do core) | não tem | enquanto o jogo usa a porta serial; o core o apaga ao largá-la por ~3 s e ao descarregar |
-| `/run/user/1000/lume/link-cable` | arquivo (rename) | `lume-run` (`signals::write_cable`, `run/link.rs`) | o core `gambatte` (patch 0002: lê ao ver `link-want` e a cada ~1 s enquanto o cabo vale) | `server 10.55.237.17 56400` ou `client 10.55.237.17 56400` | não tem | durante uma partida automática de um core com `core_options`; remover o arquivo tira o cabo |
-| `/run/user/1000/lume/link-search` | arquivo (rename) | `lume-run` (`linkcall.rs`, "Procurar outro console" do menu do jogo) | `usb-gadget` (`LINK_SEARCH`, `search_watch`: lê e apaga) | `4242` | não tem | do pedido até o `usb-gadget` apagar |
-| `/run/user/1000/lume/link-notice` | arquivo (rename) | `lume-run` (`signals::write_notice`) | `lume-ui` (`link_panel.rs`, `take_notice`: lê e apaga) | `no_bios` | não tem | até o launcher voltar e ler |
+| `/run/user/1000/lume/link-auto` | arquivo (rename) | `lume-run` (`run/link.rs`, `main.rs`: `AutoFlag`, `write_pid_flag`) | `usb-gadget` (`LINK_AUTO`, `probe_watch`: só testa o cabo enquanto existir e o pid viver) | `4242` (o pid do `lume-run`) e fim de linha | 1, declarada (sem linha no arquivo) | enquanto o jogo que liga sozinho espera um link (ou a partida automática dura); removido ao sair |
+| `/run/user/1000/lume/link-want` | arquivo | o core: `gpsp` (patch 0002) e `gambatte` (patch 0002) | `lume-run` (`linkrun/auto.rs`, `read_pid_flag`); removido por `lume-run` ao fim do jogo (`main.rs`) | `3590` (o pid do processo do core) e fim de linha | 1, declarada (sem linha no arquivo) | enquanto o jogo usa a porta serial; o core o apaga ao largá-la por ~3 s e ao descarregar |
+| `/run/user/1000/lume/link-cable` | arquivo (rename) | `lume-run` (`signals::write_cable`, `run/link.rs`) | o core `gambatte` (patch 0002: lê ao ver `link-want` e a cada ~1 s enquanto o cabo vale) | `server 10.55.237.17 56400` ou `client 10.55.237.17 56400` | 1, declarada (sem linha no arquivo) | durante uma partida automática de um core com `core_options`; remover o arquivo tira o cabo |
+| `/run/user/1000/lume/link-search` | arquivo (rename) | `lume-run` (`linkcall.rs`, "Procurar outro console" do menu do jogo) | `usb-gadget` (`LINK_SEARCH`, `search_watch`: lê e apaga; um pid morto ou que não é pid é apagado sem fazer nada) | `4242` e fim de linha | 1, declarada (sem linha no arquivo) | do pedido até o `usb-gadget` apagar |
+| `/run/user/1000/lume/link-notice` | arquivo (rename) | `lume-run` (`signals::write_notice`) | `lume-ui` (`link_panel.rs`, `take_notice`: lê e apaga) | `no_bios` e fim de linha | 1, declarada (sem linha no arquivo) | até o launcher voltar e ler |
 | `/run/user/1000/lume/link-core-options.opt` | arquivo | `lume-run` (`linkrun.rs`, `Plan.options`) | o RetroArch (a chave `core_options_path` da partida) | opções do core, `chave = "valor"` por linha | não tem | durante uma partida de um core com `core_options`, no modo cabo |
 | `/run/user/1000/lume/single-pak/` | pasta | `lume-run` (`fresh_no_game_dir`) | o RetroArch (`savefile_directory` e `savestate_directory` da partida sem jogo) | os saves do núcleo sem cartucho, descartados | não tem | numa partida sem o jogo (P-150); removida com o jogo |
 | `/run/user/1000/lume/state-info` e `state-slot` | arquivos | `state-info`: o PPSSPP (patch `0002-lume-state-slots`, variável `LUME_STATE_INFO`); `state-slot`: `lume-run` (`slots.rs`, `LUME_STATE_SLOT`) | `lume-run` (`slots.rs`, `announced`); o PPSSPP (`LumeReadStateSlot`) | `state-info`: `state=/storage/states/psp/G_{slot}.ppst`, `picture=...`, `slots=5`; `state-slot`: `1` | não tem | durante um jogo de um emulador standalone com atalhos próprios; `state-info` apagado antes de cada jogo |
+
+**A linha `match on|off` do `lume-power` (tarefa 3.1):** o `lume-run` a manda pela FIFO de energia (seção 1) quando
+uma partida começa e acaba no jogo aberto (`run/link.rs`, `power::Message::Match`). A amostra dos dois lados é
+`lume/lume-core/samples/power-match` (`match on`, `match off`): o lado do `lume-run` a confere em
+`linkrun/auto.rs` (`the_match_line_is_the_sample_of_both_sides`, que também a lê como um pedido de uma linha do contrato,
+seção 19.4, `verbo argumentos`), e o lado do serviço é `tests/unit/test_power_service.py` (`s.send("match on")`). O
+serviço de energia e a pasta dele são da tarefa 3.2.
 
 ## 7. Bluetooth: `lume-btd`
 
@@ -337,6 +364,8 @@ Fora da conta do resumo. Constam aqui para o teste do inventário (2.1) não os 
 - `/run/lume/bt-work/`, `/run/lume/net-work/`, `/run/lume/clock-work/`: pastas `0700` só do root, onde cada helper
   confere um pedido antes de agir (as seções 7, 8 e 10).
 - `/run/lume/usb/{wake,run.pid,settings.stamp,udhcpd.*,dropbear.*,umtprd.*}`: estado interno do `usb-gadget` (seção 5.2).
+- `/run/lume/usb/link.<if>.log` e `/run/lume/usb/umtprd.log`: logs de diagnóstico sem leitor (a saída do `lume-link` de
+  cada interface, reescrita a cada start, e a do `umtprd`), fora do contrato (seção 20, decisão 8b, tarefa 3.1).
 - `/run/lume/sleep.{seq,awake,usb,usb.pid}`: estado interno do `lume-sleep`; `usb-gadget` só confere `sleep.usb.pid`
   e lê `sleep.status`.
 - `/run/lume/powerctl.out`, `power.early`, `powersched.saved`, `power.default`: estado interno do `lume-power`.
@@ -359,9 +388,10 @@ por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
    usam o `sleep.status` privado (`usb-gadget`, PC). Pode sair da pasta que o `game` escreve, ou ser a base do
    `state` do contrato.
 3. **`/run/lume/usb/console-host`:** só a resposta do comando `usb-gadget console-host on|off`; nenhum programa o chama
-   no código (nem o launcher, nem o `lume-run`, nem o PC): o caminho usado de verdade é `link-search`.
+   no código (nem o launcher, nem o `lume-run`, nem o PC): o caminho usado de verdade é `link-search`. **Feito na
+   tarefa 3.1:** o arquivo e o comando saíram; o estado do papel host é a linha `host` do `usb/state` (seção 5.2).
 4. **`/run/lume/usb/address`:** nunca é apagado ao parar o gadget (o `lume-ui` lê um endereço velho se o serviço
-   parar).
+   parar). **Feito na tarefa 3.1:** virou a linha `address` do `usb/state`, com o `pid` do laço, apagado ao parar.
 5. **Tarefas `fsck`, `index`, `push`, `migrate` de `progress/`:** estão em `LONG_TASKS` (têm título e tela) e são lidas,
    mas nenhum código as escreve (só `trim`, `card2`, `power`, `load` e `exit` têm escritor). O boot e o `fsck` do
    initramfs não usam o arquivo (não há `/run` ainda).
@@ -371,7 +401,7 @@ por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
    antes do cartão, mas nada o escreve; o `bootlog` grava só em `ROMS/logs/boot/`.
 8. **`/run/lume/ssh-wifi.wake`:** a FIFO existe para o laço do `ssh-wifi watch` acordar na hora, mas nenhum programa
    escreve nela (o launcher só grava o `settings.toml`, que o laço relê a cada 5 s). O mesmo vale para
-   `usb/link.<if>.log` e `usb/umtprd.log` (logs sem leitor).
+   `usb/link.<if>.log` e `usb/umtprd.log` (logs sem leitor; **na tarefa 3.1** passaram para a seção 16).
 9. **Caminhos montados à mão, fora de `paths::*` do `lume-core`:** `lume-ui/src/input.rs` (`INPUT_SOCK`, aceita
    `LUME_INPUT_SOCK` pelo `main.rs`), `lume-ui/src/system.rs` (`OUTPUT_FILE`) e `lume-core/src/sleep.rs` (`dir()`, com
    `LUME_SLEEP_DIR` próprio, não `LUME_RUN`); `lume-core/src/power.rs`, `link.rs`, `powerstate.rs` e os demais usam
@@ -391,7 +421,7 @@ por `rg` em `lume/`, `aports/`, `src/` e `scripts/`):
   `port-run` lida por `game-end`).
 - **`/run/lume-deqp/lib`:** os links da biblioteca do dEQP, do PC (`gpu_conformance.py`).
 - **Programas por linha de comando:** `btaudio volume <pct>` (chamado por `lume-input` e `lume-ui`), `lume-clock save`,
-  `usb-gadget console-host on|off`, `lume-power set|auto|reload|status`.
+  `lume-power set|auto|reload|status` (o `usb-gadget console-host on|off` saiu na tarefa 3.1).
 
 ### 18.1 Canal de rede: a porta de comandos do RetroArch (exceção documentada)
 
@@ -522,13 +552,13 @@ grupo remove o caminho e o código que o atende.
 | 1b | `/run/lume/card/trim` | **entra** como o verbo `trim` do `card/cmd` (o `lume-ctl card trim` o usa; hoje ninguém pede) | 3.4 |
 | 1c | `/run/lume/card/check-next-boot` | **sai:** o `lume-ui` já grava o marcador do cartão direto; somem o pedido, o `request_check` do `card-event` e o `cardreq::Verb::CheckNextBoot` | 3.4 |
 | 2 | `/run/lume/sleep/status` | **entra:** vira o `sleep/state` (`phase awake\|suspending\|suspended\|resuming\|poweroff`, `seq`, `mode`); o `usb-gadget` e o PC passam a ler ele, e o `sleep.status` privado fica só para a admissão interna | 3.2 |
-| 3 | `/run/lume/usb/console-host` | **sai**, com o comando `usb-gadget console-host on\|off`: o caminho real é o `link-search` | 3.1 |
-| 4 | `/run/lume/usb/address` | **entra** no `usb/state` (`address ...`, com `pid` do `usb-gadget`), e o gadget o apaga ao parar: o leitor deixa de ver endereço velho | 3.1 |
+| 3 | `/run/lume/usb/console-host` | **sai**, com o comando `usb-gadget console-host on\|off`: o caminho real é o `link-search` (feito: o estado do papel host virou a linha `host` do `usb/state`) | 3.1 |
+| 4 | `/run/lume/usb/address` | **entra** no `usb/state` (`address ...`, com `pid` do `usb-gadget`), e o gadget o apaga ao parar: o leitor deixa de ver endereço velho (feito) | 3.1 |
 | 5 | tarefas `fsck`, `index`, `push`, `migrate` de `progress/` | **saem** de `LONG_TASKS` as que não terão escritor (`fsck` roda no initramfs, sem `/run`; `push` e `migrate` nunca escreveram); `index` fica só se o `lume-index` passar a publicar (medir se a indexação demora a ponto de pedir tela) | 3.4 |
 | 6 | `/run/lume/audio/output` e `output-wired` no GA36 | **entram** no `audio/state` com a regra escrita: estado ausente = `speaker` (o comportamento de hoje) | 3.4 |
 | 7 | `/run/lume/logs/boot/boot-<n>.log` na RAM | **sai:** não é canal; `selftest-device`, `dev.py` e `push.py` leem só o caminho do cartão | 3.4 |
 | 8a | `/run/lume/ssh-wifi.wake` | **entra** como pedido (`wake`) que o launcher manda ao salvar o SSH por Wi-Fi, para o laço poder dormir mais que 5 s (CPU parada); se o usuário preferir, **sai** e o laço de 5 s fica | 3.3 |
-| 8b | `usb/link.<if>.log`, `usb/umtprd.log` | **fora do contrato:** são logs de diagnóstico sem leitor; passam para a seção 16 | 3.1 |
+| 8b | `usb/link.<if>.log`, `usb/umtprd.log` | **fora do contrato:** são logs de diagnóstico sem leitor; passam para a seção 16 (feito) | 3.1 |
 | 9 | caminhos montados à mão (`INPUT_SOCK`, `OUTPUT_FILE`, `sleep::dir()`) | **entram** nos `paths::*` do `lume-core`; o teste do inventário passa a pegá-los | 2.1 |
 | 10 | porta de comandos do RetroArch, UDP `127.0.0.1:55355` (seção 18) | **exceção documentada, fora do contrato de arquivos:** é o protocolo do próprio RetroArch (`QUIT`, `GET_STATUS`, `SAVE_STATE`, `NETPLAY_CONNECT`, `SHOW_MSG`, `LUME_LEVEL`), sem caminho e sem versão nossa; entra no inventário como canal de rede, com quem manda cada comando, e o `lume-ctl` não o usa | 2.1 |
 
@@ -600,7 +630,7 @@ uma linha por serviço com a pasta (do cliente), as versões do contrato que est
 estado antes da migração e o jeito de mandar um pedido. Um serviço migrado (3.1 a 3.4) não precisa de código
 novo no `lume-ctl`: o `state` passa a ser lido pelo leitor do contrato e o pedido vai para o `cmd`; a migração
 só troca a versão da linha pela constante do cliente e tira o jeito antigo. Um canal com cliente novo (2.1:
-`usb/address`, `audio/output`, os sinais `link-*` de `/run/user/<uid>/lume/`) entra como mais uma linha.
+`usb/state` desde a 3.1, `audio/output`, os sinais `link-*` de `/run/user/<uid>/lume/`) entra como mais uma linha.
 
 **No PC:** `lume dev ctl <args>` roda o `lume-ctl` do console pelo cabo (o mesmo `--host` e `--console` dos outros
 `lume dev`), com a saída e o código de saída dele; o `watch` ganha um terminal no console, para o Ctrl-C do PC
