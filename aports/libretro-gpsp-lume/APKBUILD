@@ -25,6 +25,8 @@ license="GPL-2.0-only"
 makedepends="libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/gpsp/archive/$_commit.tar.gz
 	0001-serial-link-cable-multiplayer-mode-over-netpacket.patch
+	0002-serial-link-want-file-for-the-system.patch
+	0003-serial-link-child-alive-by-time.patch
 	"
 builddir="$srcdir/gpsp-$_commit"
 options="!check" # No tests
@@ -111,4 +113,6 @@ package() {
 sha512sums="
 31b2ad127b876a25db9b9ed5e633e5a244d6bc141ebbf2cdda1fe5a2443e3e1c591e0a01e71cce3ba7eb1ad569ff6e6974816c32db8cc89f5fd27ae0b0403105  libretro-gpsp-lume-b0d5d27ae51c23f514974ddffa5760f1e1d05d9b.tar.gz
 3820939b80e69e2c1c24e2907cc2f195fbd7fbab23f6705760b28c0bdfb891ecfb8e33e6cb00d6bd25b4318321103e36504b36fed6636c0f966d554384600d7c  0001-serial-link-cable-multiplayer-mode-over-netpacket.patch
+85067ca96686e66b46e76fad1745d3bdd0307e10d02dc710c84d7d8e2cde0371e040ec71d0877859a92a95456669150bf3ef5b48fda951d751d3d284c9f48e1f  0002-serial-link-want-file-for-the-system.patch
+399a3bd4ef729fbe164b0c90108441b7e73143d0dbae45c9bf98d83068ff21a345918acbea7953050a7ce641f39e9c97563e8838253e5f3dc2f1cd1880be87f9  0003-serial-link-child-alive-by-time.patch
 "

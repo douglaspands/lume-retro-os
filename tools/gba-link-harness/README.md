@@ -24,7 +24,17 @@ linkhost <core.so> <rom.gba> host|client <porta> <quadros> <roteiro> <pasta>
 ```
 
 - Rode o `host` e o `client` ao mesmo tempo, com a mesma porta.
-- `LINKHOST_FAST=1`: sem o ritmo de 60 Hz, o mais rápido possível.
+- `LINKHOST_FAST=1`: sem o ritmo de 60 Hz, o mais rápido possível. Sem ele, cada quadro espera
+  o próximo "vsync" de 60 Hz, e um quadro atrasado perde o vsync, como numa tela (sem recuperar
+  o atraso depois).
+- Condições de console, em microssegundos: `LINKHOST_LAT_US` (atraso de ida de cada pacote),
+  `LINKHOST_WORK_US` (tempo ocupado a mais por quadro), `LINKHOST_PHASE_US` (o ritmo começa
+  mais tarde, para os quadros dos dois ficarem fora de fase, como duas telas) e
+  `LINKHOST_STALL=<quadro>:<us>` (uma pausa só, depois daquele quadro, como um console que
+  engasga). No fim, o programa descarrega o jogo (`retro_unload_game`, `retro_deinit`) e mostra
+  a velocidade (`linkhost: N frames in S s (F fps)`).
+- Cada processo com o seu `XDG_RUNTIME_DIR` mostra o arquivo `lume/link-want` que o core escreve
+  quando o jogo liga o modo do cabo.
 - `LINKHOST_LOG=<arquivo>`: o stderr (o log do cabo, `[gpSP] link: ...`) vai para o arquivo.
 - A `<pasta>` é a pasta de sistema e de saves do core: ponha nela o `gba_bios.bin` original. A
   BIOS livre embutida no gpsp trava alguns jogos antes do título.

@@ -285,7 +285,7 @@ O `gpsp` do Lume (`gpsp_lume`) emula o cabo link comum do GBA, o modo multijogad
 | `REPLY` | filho, pai | sequência e a palavra do filho naquele instante |
 | `DONE` | pai, todos | sequência e as quatro palavras |
 
-O filho responde ao chegar no relógio do início, ou na hora se o jogo dele já escreveu a palavra desde a transferência anterior (os jogos escrevem uma vez por transferência). O pai espera as respostas (até 50 ms) e completa depois da duração; o filho completa no mesmo ciclo, com as mesmas palavras. Um filho que não responde não é esperado: a vaga dele vale `FFFF`.
+O filho responde ao chegar no relógio do início, ou na hora se o jogo dele já escreveu a palavra desde a transferência anterior (os jogos escrevem uma vez por transferência). O pai espera as respostas (até 50 ms) e completa depois da duração; o filho completa no mesmo ciclo, com as mesmas palavras. Um filho que não responde não é esperado: a vaga dele vale `FFFF`. "Responde" é medido em tempo (respondeu no último segundo, patch `0003`), não em transferências: até 2026-12-21 era "nas últimas 16 transferências", e um jogo com 6 por quadro passa de 16 em menos de 3 quadros; um filho que ficasse esse tanto para trás (uma pausa, um quadro lento) nunca mais era esperado, ficava para trás para sempre e o jogo do pai via o outro como desligado.
 
 **Por que assim:** dois desenhos anteriores falharam. Com o pai sem esperar e as respostas alinhadas a um quadro antes, o jogo de corrida ligava, mas jogos que trocam blocos de dados (16 palavras por quadro, cada uma dependendo da anterior) davam "erro de comunicação". Com o pai esperando, mas o filho livre no próprio ritmo, o filho chegava a ~34.000 ciclos fora do lugar quando o intervalo entre transferências mudava, e o handshake de um jogo de aventura de quatro nunca fechava. Seguindo o relógio, os dois casos fecham.
 
@@ -295,11 +295,28 @@ O filho responde ao chegar no relógio do início, ou na hora se o jogo dele já
 
 | Jogo (2 jogadores) | Resultado |
 |---|---|
-| corrida | reconhece o cabo, menus, personagens, pista e corrida, nos consoles e no PC |
+| corrida de karts | reconhece o cabo, menus, personagens, pista e corrida, nos consoles e no PC |
 | aventura cooperativa (rosa) | reconhece o cabo, troca os dados do arquivo e chega à fase, nos consoles (~14 quadros/s no trecho de 16 transferências por quadro) e no PC |
 | aventura de quatro | reconhece o cabo e chega à escolha da fase, no PC; nos consoles, ainda a provar com o core novo |
+| corrida futurista (2026-12-21) | no PC: reconhece o cabo, entrada dos dois, carros, pista e largada da corrida nos dois, também em condições de console (abaixo); nos consoles, não ligou no teste do usuário e espera a prova com os patches `0002` e `0003` (10.4) |
+
+**A corrida futurista (2026-12-21, no PC).** O jogo usa o modo multijogador de 16 bits, como os outros (SIOCNT `608b`: multijogador, 115200 bauds, com interrupção), no modo de vários cartuchos. Ele não para de transferir: **6 transferências por quadro (360 por segundo) nos menus e na corrida**, em rajadas de 6 a ~18.000 ciclos uma da outra, uma vez por quadro. Os outros jogos medidos no mesmo banco: corrida de karts ~9 por quadro nos menus e 1 na corrida, aventura de quatro 13 por quadro, aventura cooperativa 1 por quadro. O modo de um cartucho só do jogo é o *multiboot*: o outro GBA, sem cartucho, recebe o programa pela BIOS; o core sempre carrega o jogo nos dois, então esse modo não deve ligar (não testado no banco; tarefa 10.5). Nos consoles, o modo a escolher no jogo é o de vários cartuchos.
+
+Provas no banco de testes, com o core do PC (sem recompilador) e os três patches:
+
+| Condição | Resultado |
+|---|---|
+| rápido (sem ritmo), e a 60 Hz com vsync | os dois chegam à corrida, 360 de 360 palavras do filho a tempo por segundo, nenhuma espera esgotada |
+| "console": CPU mais lenta (+20 ns por ciclo, ~5,6 ms por quadro), 0,5 ms de ida pela rede, quadros fora de fase em 8 ms | os dois chegam à corrida, a **~46 de 60 quadros/s**: o pai espera ~0,85 s por segundo, ida e volta média ~2,4 ms e máxima ~18 ms (um quadro do filho que já tinha terminado) |
+| o mesmo, com uma pausa de 300 ms do filho no menu de ligação | 5 esperas esgotadas na pausa e a ligação volta sozinha |
+
+Sem o console no cabo não se sabe qual foi a falha no teste do usuário; o que o banco mostra: (1) o custo é a espera de uma ida e volta por transferência, e com 360 por segundo ele pesa mesmo na corrida, ao contrário do jogo de karts (1 por quadro na corrida); o log do frontend mostra quanto (`waited`, `round trip`); (2) o filho que ficava mais de 16 transferências para trás nunca mais era esperado (corrigido no `0003`; o banco mostrou esse estado com um filho 3 quadros atrás: 0 palavras a tempo, para sempre). Um alinhamento dos quadros do filho com os do pai (TIME no fim de cada quadro) foi medido e descartado: a mesma velocidade (46,1 quadros/s), só a espera passa do pai para o filho.
+
+**Pedido de cabo (`link-want`, patch `0002`, para a 5.7).** Enquanto o jogo deixa a porta serial no modo multijogador, o core grava o pid do processo (o RetroArch) e um fim de linha em `$XDG_RUNTIME_DIR/lume/link-want` (sem a variável, `/run/user/<uid>/lume/link-want`; a pasta é criada se faltar). O arquivo sai quando o jogo fica fora do modo por ~3 s (180 quadros) e ao descarregar o jogo ou desligar o core. A conferência é uma vez por quadro, no fim do quadro, e só há uma operação de arquivo por mudança; uma passagem pelo modo dentro de um quadro (o jogo de corrida futurista testa a porta assim ao ligar) não conta. Vale também sem partida. No log: `[gpSP] link: the game wants the cable (siocnt 200b), wrote <arquivo>` e `[gpSP] link: the game no longer wants the cable, removed <arquivo>`. O `lume-run` só liga a sondagem automática enquanto o arquivo existe com um pid vivo.
 
 **O log da ligação** (no log do frontend, `ROMS/logs/frontend/boot-<n>.log`, linhas `[gpSP] link: ...`): início e fim da sessão, quem entrou e saiu, entrada e saída do modo multijogador, e uma linha por segundo enquanto o cabo está em uso. No pai: transferências, palavras dos filhos a tempo, tempo esperando, **ida e volta média e máxima** (a velocidade da ligação) e esperas esgotadas. No filho: transferências, respostas antecipadas, **escritas tardias** (o jogo mudou a palavra depois de uma resposta antecipada: esse jogo quebra a regra de uma escrita por transferência e precisa de olhar), tempo esperando, esperas esgotadas, ressincronizações e se está seguindo o pai.
+
+**O banco de testes do PC** (`tools/gba-link-harness`, README lá) imita um console: atraso de rede (`LINKHOST_LAT_US`), tempo ocupado por quadro, quadros fora de fase, uma pausa, ritmo de 60 Hz com vsync, e mostra a velocidade e o `link-want` de cada lado.
 
 A saída B (dois GBAs em cada console) foi medida com o `mgba_splitscreen` no GA36: 54 a 56 de 59,73 quadros/s ainda nos menus, com um núcleo cheio. Ficou de fora.
 
