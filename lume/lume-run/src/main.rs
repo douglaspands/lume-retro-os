@@ -113,11 +113,26 @@ struct Relink {
     picture: PathBuf,
 }
 
+/// The join of a member of an automatic match in the running game (5.8): NETPLAY_CONNECT
+/// sent, waiting for RetroArch's answer; the reopen ([`Relink`]) when it refuses or is silent.
+struct Joining {
+    join: linkrun::Join,
+    invite: u32,
+    server: std::net::SocketAddr,
+    mode: String,
+    other: String,
+}
+
 /// How long the reopened game may take to load before the user's slot is put back anyway
 /// (without the loading screens there is no first frame to wait for); LUME_RESTORE_WAIT_MS
 /// for the tests
 fn restore_wait() -> Duration {
     std::env::var("LUME_RESTORE_WAIT_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(Duration::from_secs(20))
+}
+
+/// How long the probe flag outlives the core's "waits for a link" file (5.7); the tests shorten it.
+fn want_grace() -> Duration {
+    std::env::var("LUME_LINK_WANT_GRACE_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(linkrun::WANT_GRACE)
 }
 
 /// A game opened linked to another console (linkrun.rs).
@@ -197,10 +212,16 @@ struct Overlay {
     link_served: bool,
     /// a game that links by itself on the direct cable (5.5): lume-link followed every second
     auto: Option<linkrun::AutoLink>,
+    /// the join of a member of an automatic match in the running game, waiting for RetroArch
+    joining: Option<Joining>,
     /// the reopen as a member of an automatic match, saving its state
     relink: Option<Relink>,
     /// the reopened game: the user's slot to put back after the load, and the latest time
     restore: Option<(Instant, PathBuf, PathBuf)>,
+    /// the flag usb-gadget probes the cable by, only while the game waits for a link (5.7)
+    auto_flag: linkrun::AutoFlag,
+    /// the performance mode of a match told to the power service (5.7)
+    match_power: linkrun::MatchPower,
 }
 
 /// The slots of a game: RetroArch's save and load by network command, and a states prefix; or
@@ -431,6 +452,11 @@ impl Run {
             None => None,
         };
         linkrun::apply(&mut l.argv, &plan);
+        // D11 (RetroArch patch 0025): the center's netplay host listens on its link address only
+        if let Some(ip) = linkrun::bind_address(&m, plan.how) {
+            l.env.push((linkrun::BIND_ENV.to_string(), ip.to_string()));
+            log(&format!("link: the netplay host listens on {ip} only"));
+        }
         log(&format!("link: {} of a {} match ({:?}), server port {}", m.role.as_str(), m.mode, plan.how, m.port()));
         Some(LinkSession { input: m, how: plan.how, _options: options })
     }
@@ -528,12 +554,92 @@ impl Run {
                     let n = linkrun::event_notice(&ov.lang, &ev);
                     self.notice(ov, pid, &n);
                 }
-                linkrun::AutoStep::Reopen { invite, server, mode, other } => self.relink_start(ov, l, pid, invite, linkrun::member_link(server, &mode), &other),
+                linkrun::AutoStep::Join { invite, server, mode, other } => self.join_start(ov, l, pid, invite, server, mode, other),
             }
         }
     }
 
-    /// The member of an automatic match (5.5): RetroArch cannot connect with the game open, so a
+    /// The rules of the first cable test (5.7), every second of a game: the flag usb-gadget
+    /// probes the cable by only while the core says the game waits for a link (or the match it
+    /// found goes on), and the performance mode while a match lasts (any mode, both roles).
+    fn link_rules_tick(&self, ov: &mut Overlay, pid: libc::pid_t) {
+        if ov.auto.is_some() {
+            let flag = self.runtime.join(linkrun::AUTO_FLAG);
+            let hosting = ov.auto.as_ref().is_some_and(|a| a.hosting_a_match());
+            match ov.auto_flag.step(linkrun::link_wanted(&self.runtime), hosting, flag.exists(), Instant::now()) {
+                Some(true) => match std::fs::write(&flag, format!("{pid}\n")) {
+                    Ok(()) => log("link: the game waits for a link: the cable may be probed"),
+                    Err(e) => log(&format!("link: the flag of a game that links by itself was not written: {e}")),
+                },
+                Some(false) => {
+                    let _ = std::fs::remove_file(&flag);
+                    log("link: the game no longer waits for a link: no more probes");
+                }
+                None => {}
+            }
+        }
+        if let Some(on) = ov.match_power.step(linkrun::in_match(ov.link_watch.as_ref(), ov.auto.as_ref())) {
+            lume_core::power::notify(&lume_core::power::Message::Match(on));
+            log(&format!("link: match {}: performance mode {}", if on { "on" } else { "off" }, if on { "asked" } else { "back to the user's setting" }));
+        }
+        // the menu of a match (D8) also for a match begun in the running game (5.5 host, 5.8
+        // member): no Reset and no Load state while it lasts
+        let linked = self.in_a_match(ov);
+        ov.menu.set_linked(linked);
+    }
+
+    /// A match goes on in this game (D8): opened as one by the launch file, or an automatic
+    /// match begun in the running game (hosted in place, or joined in place: 5.8). RetroArch's
+    /// own hotkeys (MATCH_KEYS) are settings read at its start, which no network command
+    /// changes: an in-place match keeps the user's; Lume binds none of them to the pad, and its
+    /// own chords and menu follow this.
+    fn in_a_match(&self, ov: &Overlay) -> bool {
+        self.link.is_some() || ov.auto.as_ref().is_some_and(|a| a.hosting_a_match())
+    }
+
+    /// The member of an automatic match (5.8): RetroArch joins the center in the running game
+    /// (NETPLAY_CONNECT, patch 0024); the answer is awaited by [`Self::join_work`]. A command
+    /// that cannot go reopens at once.
+    #[allow(clippy::too_many_arguments)]
+    fn join_start(&self, ov: &mut Overlay, l: &Launch, pid: libc::pid_t, invite: u32, server: std::net::SocketAddr, mode: String, other: String) {
+        if ov.joining.is_some() || ov.relink.is_some() {
+            return;
+        }
+        match linkrun::Join::start(self.ra_port, server, Instant::now(), linkrun::CONNECT_WAIT) {
+            Ok(join) => {
+                log(&format!("link: automatic match {invite}: joining {server} in the running game"));
+                ov.joining = Some(Joining { join, invite, server, mode, other });
+            }
+            Err(e) => {
+                log(&format!("link: automatic match {invite}: the join was not sent ({e}): reopening"));
+                self.relink_start(ov, l, pid, invite, linkrun::member_link(server, &mode), &other);
+            }
+        }
+    }
+
+    /// The answer of RetroArch to the join: in the match (the notice of the host, the match
+    /// followed as the host does), or the reopen (refused, or no answer in CONNECT_WAIT).
+    fn join_work(&self, ov: &mut Overlay, l: &Launch, pid: libc::pid_t) {
+        let Some(end) = ov.joining.as_ref().and_then(|j| j.join.check(Instant::now())) else { return };
+        let j = ov.joining.take().expect("joining");
+        match end {
+            linkrun::JoinEnd::Joined => {
+                log(&format!("link: automatic match {}: joined the {} in the running game", j.invite, j.other));
+                let st = lume_core::link::LinkState::read(&lume_core::link::state_path());
+                if let Some(a) = ov.auto.as_mut() {
+                    a.joined_here(st.as_ref());
+                }
+                let n = linkrun::linked_notice(&ov.lang, &j.other);
+                self.notice(ov, pid, &n);
+            }
+            linkrun::JoinEnd::Reopen(why) => {
+                log(&format!("link: automatic match {}: {why}: reopening as a member", j.invite));
+                self.relink_start(ov, l, pid, j.invite, linkrun::member_link(j.server, &j.mode), &j.other);
+            }
+        }
+    }
+
+    /// The member of an automatic match (5.5) when the join in the running game fails (5.8): a
     /// state is saved in RetroArch's current slot (the user's state of that slot set aside),
     /// then the game closes and opens again as a member of the match, from that state.
     fn relink_start(&self, ov: &mut Overlay, l: &Launch, pid: libc::pid_t, invite: u32, link: String, other: &str) {
@@ -631,6 +737,9 @@ impl Run {
         let started = Instant::now();
         // power service: the scenario changes before the game's exec (non-blocking, never fails)
         power_game(l);
+        // the core's "waits for a link" file of a game before this one (a crashed core) does not
+        // count for this one (5.7)
+        let _ = std::fs::remove_file(self.runtime.join(linkrun::WANT_FLAG));
         // launcher-adjustments 9.1: RetroArch's user_language follows the launcher language
         // before each RetroArch run (game or menu), undoing a change made in its own menu
         if l.runner == "retroarch" {
@@ -729,20 +838,23 @@ impl Run {
                 let invite = self.link.as_ref().and_then(|_| lume_core::link::LinkState::read(&lume_core::link::state_path())).and_then(|s| s.play.map(|p| p.invite));
                 linkrun::AutoLink::joined(invite)
             }),
+            joining: None,
             relink: None,
             restore: self.resume_slot.take().map(|(st, pic)| (Instant::now() + restore_wait(), st, pic)),
+            auto_flag: linkrun::AutoFlag::new(want_grace()),
+            match_power: linkrun::MatchPower::default(),
         };
-        // a game that links by itself (5.5): the flag usb-gadget probes the cable by, and
-        // lume-link told now; any other game is busy for the invitations (D15)
+        // a game that links by itself (5.5): lume-link told now; the flag usb-gadget probes the
+        // cable by follows the game's link menu (5.7, link_rules_tick); any other game is busy
+        // for the invitations (D15)
         let flag = self.runtime.join(linkrun::AUTO_FLAG);
         if ov.auto.is_some() {
-            if let Err(e) = std::fs::write(&flag, format!("{}\n", child.pid)) {
-                log(&format!("link: the flag of a game that links by itself was not written: {e}"));
-            }
             self.auto_tick(&mut ov, l, child.pid);
         } else if !l.menu && self.link.is_none() {
             self.link_busy(true);
         }
+        // a game opened as a match: the performance mode from its start (5.7)
+        self.link_rules_tick(&mut ov, child.pid);
         // a match (D8): no Reset and no Load state in the menu
         ov.menu.set_linked(self.link.is_some());
         // lume-menu now, so its buffers are made as soon as the game has a screen, before the
@@ -798,6 +910,11 @@ impl Run {
                 let r = Instant::now() + slots::CHECK_EVERY;
                 wake = Some(wake.map_or(r, |w| w.min(r)));
             }
+            // the answer to the join in the running game (5.8), as often, and at its time out
+            if let Some(j) = ov.joining.as_ref() {
+                let r = (Instant::now() + slots::CHECK_EVERY).min(j.join.until());
+                wake = Some(wake.map_or(r, |w| w.min(r)));
+            }
             let wait = wake.map(|d| d.saturating_duration_since(Instant::now()));
             let r = proc::poll(&fds, wait);
             if r[0] {
@@ -845,6 +962,8 @@ impl Run {
             }
             if !quit && deadline.is_none() && quit_pending.is_none() {
                 self.slot_work(l, child.pid, input.as_ref().map(|i| i.as_raw_fd()), &mut ov);
+                // 5.8: RetroArch's answer to the join in the running game
+                self.join_work(&mut ov, l, child.pid);
                 // 5.5: the state of the reopen is on the card: the game closes to reopen
                 if self.relink_work(&mut ov, child.pid) {
                     end = End::Relink;
@@ -893,6 +1012,7 @@ impl Run {
                 self.tick(&mut ov, child.pid, input.as_ref().map(|i| i.as_raw_fd()));
                 if !quit && deadline.is_none() && quit_pending.is_none() {
                     self.auto_tick(&mut ov, l, child.pid);
+                    self.link_rules_tick(&mut ov, child.pid);
                 }
                 next_tick = Instant::now() + TICK;
             }
@@ -1385,7 +1505,7 @@ impl Run {
                 }
                 let name = a.as_str();
                 let has_slots = ov.slots.is_some();
-                if self.link.is_some() && linkrun::blocked(a) {
+                if self.in_a_match(ov) && linkrun::blocked(a) {
                     // D8: the game goes on as it was, the notice says why
                     log(&format!("action {name} does not count in a match"));
                     let n = linkrun::blocked_notice(&ov.lang, a, &lume_core::gametext::app_name(&l.runner));
@@ -1482,7 +1602,7 @@ impl Run {
                 // the time in the header (15.6): "Show clock" on and the time set by a real source
                 let settings = lume_core::settings::Settings::load(&lume_core::paths::card().join("settings.toml"));
                 ov.menu.set_clock((settings.show_clock && lume_core::clock::clock_was_set()).then(slots::clock_now));
-                if self.link.is_some() {
+                if self.in_a_match(ov) {
                     // a match (D8): one side stopped drops the other, so no pause and no
                     // SIGSTOP; lume-menu draws only over a stopped game (it takes the game's
                     // plane), so RetroArch's widget draws the menu in the running game. The

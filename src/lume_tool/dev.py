@@ -66,7 +66,8 @@ from pathlib import Path
 
 from lume_tool import clock, sshmux
 from lume_tool.push import (CONSOLE_ADDR, PushError, Remote, cable_host, console_refusal,
-                        identify_console)
+                        identify_console, ssh_failure_message, ssh_is_off, tcp_state,
+                        SSH_OFF_MESSAGE)
 
 HOLD_MS = 80
 GAP_MS = 120
@@ -128,7 +129,7 @@ def run_capture(host: str, cmd: str) -> str:
     if r.returncode != 0:
         err = r.stderr.decode(errors="replace").strip()
         if r.returncode == 255:
-            raise DevError(f"ssh to the console failed: {err or 'no answer'}")
+            raise DevError(ssh_failure_message(host, err))
         raise DevError(f"on the console, `{cmd}` failed ({r.returncode}): {err}")
     return r.stdout.decode(errors="replace")
 
@@ -312,13 +313,17 @@ def build_script(steps: list[Step], pads: Pads, machine: str,
 
 # --- commands --------------------------------------------------------------------------
 
-def cmd_wait(host: str, timeout: float) -> int:
+def cmd_wait(host: str, timeout: float, probe=tcp_state) -> int:
     print(f"waiting for {host} (up to {timeout:g}s)...", file=sys.stderr)
     Remote(host).drop_channel()       # the console is probably restarting: no old channel
     if wait_for_console(host, timeout):
         print("console answers")
         return 0
-    print(f"error: no answer from {host} after {timeout:g}s", file=sys.stderr)
+    # the console may be there with SSH off in its USB option (one TCP connect to port 22)
+    if ssh_is_off(host, "", probe):
+        print(f"error: {SSH_OFF_MESSAGE}", file=sys.stderr)
+    else:
+        print(f"error: no answer from {host} after {timeout:g}s", file=sys.stderr)
     return 1
 
 
@@ -394,7 +399,7 @@ def run_script(host: str, script: str, run=subprocess.run) -> str:
     if r.returncode != 0:
         err = r.stderr.decode(errors="replace").strip()
         if r.returncode == 255:
-            raise DevError(f"ssh to the console failed: {err or 'no answer'}")
+            raise DevError(ssh_failure_message(host, err))
         raise DevError(f"on the console, the script failed ({r.returncode}): {err}")
     return r.stdout.decode(errors="replace")
 
@@ -460,8 +465,7 @@ def cmd_check(host: str, console: str | None) -> int:
     out = r.stdout.decode(errors="replace")
     res = parse_selftest(out)
     if r.returncode == 255:
-        raise DevError(f"ssh to the console failed: "
-                       f"{r.stderr.decode(errors='replace').strip() or 'no answer'}")
+        raise DevError(ssh_failure_message(host, r.stderr.decode(errors="replace").strip()))
     if res.error:
         raise DevError(f"self-test refused: {res.error}")
     if not res.done:
@@ -633,8 +637,8 @@ def _ssh_send(host: str):
         r = subprocess.run(ssh_argv(host, cmd), input=data if data is not None else b"",
                            capture_output=True)
         if r.returncode == 255:
-            raise DevError(f"ssh to the console failed: "
-                           f"{r.stderr.decode(errors='replace').strip() or 'no answer'}")
+            raise DevError(ssh_failure_message(
+                host, r.stderr.decode(errors="replace").strip()))
         return r.returncode, (r.stdout + r.stderr).decode(errors="replace")
     return send
 

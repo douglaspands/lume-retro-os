@@ -595,6 +595,9 @@ struct FakeRa {
     state: Arc<Mutex<&'static str>>,
     /// with `watching`: each command and what the watched file held when it arrived
     seen: Arc<Mutex<Vec<(String, String)>>>,
+    /// the answer to NETPLAY_CONNECT (patch 0024, "OK" or "ERROR <reason>"); None: silent, as
+    /// a RetroArch without the patch
+    connect: Arc<Mutex<Option<&'static str>>>,
 }
 
 impl FakeRa {
@@ -610,11 +613,16 @@ impl FakeRa {
         let got = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::new(Mutex::new(Vec::new()));
         let st = Arc::new(Mutex::new(state));
-        let (g, st2, seen2) = (got.clone(), st.clone(), seen.clone());
+        let connect = Arc::new(Mutex::new(None));
+        let (g, st2, seen2, connect2) = (got.clone(), st.clone(), seen.clone(), connect.clone());
         std::thread::spawn(move || {
             let mut buf = [0u8; 512];
             while let Ok((n, from)) = s.recv_from(&mut buf) {
                 let cmd = String::from_utf8_lossy(&buf[..n]).into_owned();
+                if let (Some(args), Some(answer)) = (cmd.strip_prefix("NETPLAY_CONNECT "), *connect2.lock().unwrap()) {
+                    let reply = if answer == "OK" { format!("NETPLAY_CONNECT OK {args}\n") } else { format!("NETPLAY_CONNECT {answer}\n") };
+                    let _ = s.send_to(reply.as_bytes(), from);
+                }
                 let mut state = st2.lock().unwrap();
                 if cmd == "PAUSE_TOGGLE" {
                     *state = match *state {
@@ -632,7 +640,12 @@ impl FakeRa {
                 g.lock().unwrap().push(cmd);
             }
         });
-        FakeRa { port, got, state: st, seen }
+        FakeRa { port, got, state: st, seen, connect }
+    }
+
+    /// Answers NETPLAY_CONNECT from now on ("OK" or "ERROR <reason>").
+    fn answer_connect(&self, answer: &'static str) {
+        *self.connect.lock().unwrap() = Some(answer);
     }
 
     /// What the watched file held when `cmd` first arrived.
@@ -1884,16 +1897,37 @@ fn a_game_alone_during_a_session_gets_the_standby_netplay_settings_of_a_netpacke
     fs::write(e.dir.join("run/link/state"), "{\"v\":1,\"phase\":\"session\",\"pid\":1,\"me\":2,\"session\":\"s1\",\"members\":[\
         {\"n\":1,\"name\":\"Lume GA36\",\"model\":\"ga36\",\"build\":\"1\"},{\"n\":2,\"name\":\"Lume R36S\",\"model\":\"r36s\",\"build\":\"1\"}]}\n").unwrap();
     let (cat_s, cfg) = (cat.display().to_string(), e.dir.join("ra.cfg").display().to_string());
-    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat_s), ("LUME_RA_CFG", &cfg)]);
+    // a file a crashed core left before this game: it does not count
+    fs::create_dir_all(e.dir.join("xdg/lume")).unwrap();
+    let want = e.dir.join("xdg/lume/link-want");
+    fs::write(&want, format!("{}\n", std::process::id())).unwrap();
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat_s), ("LUME_RA_CFG", &cfg), ("LUME_LINK_WANT_GRACE_MS", "300")]);
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let args = fs::read_to_string(e.dir.join("args")).unwrap();
     for kv in ["netplay_public_announce=false", "netplay_nat_traversal=false", "netplay_ip_port=55435"] {
         assert!(args.contains(&format!("--lume-set\n{kv}\n")), "{kv}: {args}");
     }
     assert!(!args.contains("--host") && !args.contains("input_load_state"), "not a match: nothing else\n{args}");
-    // 5.5: the flag of a game that links by itself, for usb-gadget, while the game runs
+    // 5.7: the flag of a game that links by itself, for usb-gadget, only while the core says the
+    // game is in its link menu (link-want with a living pid)
     let flag = e.dir.join("xdg/lume/link-auto");
-    assert_eq!(fs::read_to_string(&flag).unwrap(), format!("{pid}\n"));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!want.exists() && !flag.exists(), "the game is not in its link menu: no probe");
+    fs::write(&want, format!("{}\n", std::process::id())).unwrap();
+    let until = |cond: &dyn Fn() -> bool, what: &str| {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !cond() {
+            assert!(Instant::now() < end, "{what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    until(&|| fs::read_to_string(&flag).ok() == Some(format!("{pid}\n")), "the flag with the game's pid");
+    // the game leaves its link menu: the flag goes after the grace, the game goes on
+    fs::remove_file(&want).unwrap();
+    until(&|| !flag.exists(), "the flag gone");
+    assert!(alive(pid));
+    fs::write(&want, format!("{}\n", std::process::id())).unwrap();
+    until(&|| flag.exists(), "the flag back with the link menu");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
     assert!(!flag.exists(), "gone with the game");
@@ -1915,7 +1949,13 @@ fn a_netpacket_game_gets_the_standby_settings_even_without_a_session() {
     read_pid(&e.dir.join("game"), Duration::from_secs(5));
     let args = fs::read_to_string(e.dir.join("args")).unwrap();
     assert!(args.contains("--lume-set\nnetplay_ip_port=55435\n"), "{args}");
-    assert!(e.dir.join("xdg/lume/link-auto").exists());
+    // the core says the game is in its link menu (5.7)
+    fs::write(e.dir.join("xdg/lume/link-want"), format!("{}\n", std::process::id())).unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while !e.dir.join("xdg/lume/link-auto").exists() {
+        assert!(Instant::now() < end, "no flag");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let _ = fs::remove_file(e.dir.join("game"));
     fs::write(e.dir.join("exit"), "").unwrap();
     read_pid(&e.dir.join("game"), Duration::from_secs(5));
@@ -2006,9 +2046,17 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     auto_game(&e, &fe);
     fake_lume_menu(&e, "ok");
     let cat = auto_catalog(&e);
+    let (_pp, mut pw) = power_fifo(&e);
+    let mut power = String::new();
     let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
-    assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-auto")).unwrap(), format!("{pid}\n"));
+    // the game enters its link menu (5.7): the flag for usb-gadget
+    fs::write(e.dir.join("xdg/lume/link-want"), format!("{}\n", std::process::id())).unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while fs::read_to_string(e.dir.join("xdg/lume/link-auto")).ok() != Some(format!("{pid}\n")) {
+        assert!(Instant::now() < end, "no flag");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     // the cable goes in: lume-link starts and is told of the game, with its offer
     let mut fifo = auto_fifo(&e);
     let mut acc = String::new();
@@ -2028,11 +2076,15 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     auto_state(&e, 7, "match", 1, 16777217, Some(("1,2", "10.55.0.202:55435")));
     let n = wait_notes(&e, 1);
     assert_eq!(n[0], "note ok 5000 Linked with the GA36|Link cable connected|");
+    // 5.7: the match runs in the performance mode, switched in the running game
+    wait_power(&mut pw, &mut power, "match on\n");
+    assert!(power.starts_with("game gba pk ") && !power.contains("end\n"), "{power}");
     // the cable goes: lume-link stops; the notice, the game goes on
     fs::remove_file(e.dir.join("run/link/state")).unwrap();
     let n = wait_notes(&e, 2);
     assert_eq!(n[1], "note fail 5000 The GA36 disconnected|The game goes on here|");
     assert!(alive(pid));
+    wait_power(&mut pw, &mut power, "match off\n");
     // back in: a new lume-link is told again; RetroArch hosts already: no second toggle
     auto_state(&e, 8, "session", 1, 0, None);
     wait_requests(&mut fifo, &mut acc, 4);
@@ -2048,6 +2100,23 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     let r = requests(&mut fifo, &mut acc);
     assert_eq!(r[6..], [Request::End { invite: 16777218, reason: Reason::Quit }, Request::Busy { on: false, auto: None }]);
     assert!(!e.dir.join("xdg/lume/link-auto").exists());
+    // the second match on, then the game's end clears it in the power service
+    drain(&mut pw, &mut power);
+    assert!(power.ends_with("match off\nmatch on\nend\n"), "{power}");
+}
+
+/// Waits until the power FIFO got `line` (everything read so far in `acc`).
+fn wait_power(r: &mut fs::File, acc: &mut String, line: &str) {
+    let end = Instant::now() + Duration::from_secs(5);
+    let before = acc.matches(line).count();
+    loop {
+        drain(r, acc);
+        if acc.matches(line).count() > before {
+            return;
+        }
+        assert!(Instant::now() < end, "no {line:?} in {acc:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]
@@ -2055,6 +2124,8 @@ fn the_member_saves_a_state_closes_and_reopens_as_a_member_from_it() {
     use lume_core::link::{Reason, Request};
     let e = setup("auto-member", false);
     let ra = FakeRa::new("PLAYING");
+    // RetroArch refuses the join in the running game (5.8): the reopen at once
+    ra.answer_connect("ERROR not-netpacket");
     let _listener = listen(&e.dir.join("input.sock"));
     let fe = link_frontend(&e);
     let prefix = auto_game(&e, &fe);
@@ -2075,9 +2146,14 @@ fn the_member_saves_a_state_closes_and_reopens_as_a_member_from_it() {
     auto_state(&e, 9, "starting", 2, 16777217, None);
     let r = wait_requests(&mut fifo, &mut acc, 2);
     assert_eq!(r[1], Request::Ready { invite: 16777217 });
-    // the match began: a state is saved, the notice, the game closes
+    // the match began: the join in the running game is refused; a state is saved, the notice,
+    // the game closes
     auto_state(&e, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
     ra.wait_for("SAVE_STATE");
+    let plain = ra.plain();
+    let join = plain.iter().position(|c| c == "NETPLAY_CONNECT 10.55.0.202 55435").expect("the join asked first");
+    assert!(join < plain.iter().position(|c| c == "SAVE_STATE").unwrap());
+    assert!(stderr(&e).contains("RetroArch refused the join (not-netpacket)"), "{}", stderr(&e));
     assert!(!st.exists(), "the user's state is set aside while the slot holds the reopen's");
     assert_eq!(fs::read(format!("{}.lume-keep", st.display())).unwrap(), b"mine");
     fs::write(&st, b"reopen").unwrap();
@@ -2116,6 +2192,45 @@ fn the_member_saves_a_state_closes_and_reopens_as_a_member_from_it() {
 }
 
 #[test]
+fn the_member_joins_in_the_running_game_without_a_reopen() {
+    use lume_core::link::{Reason, Request};
+    let e = setup("auto-member-join", false);
+    let ra = FakeRa::new("PLAYING");
+    ra.answer_connect("OK");
+    let _listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    let prefix = auto_game(&e, &fe);
+    let st = PathBuf::from(format!("{}.state", prefix.display()));
+    fs::write(&st, b"mine").unwrap();
+    fake_lume_menu(&e, "ok");
+    let cat = auto_catalog(&e);
+    let mut fifo = auto_fifo(&e);
+    let mut acc = String::new();
+    auto_state(&e, 9, "starting", 2, 16777217, None);
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string())]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    wait_requests(&mut fifo, &mut acc, 2);
+    // the match began: RetroArch joins the center in the running game
+    auto_state(&e, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
+    ra.wait_for("NETPLAY_CONNECT");
+    let n = wait_notes(&e, 1);
+    assert_eq!(n[0], "note ok 5000 Linked with the R36S|Link cable connected|");
+    assert!(ra.plain().contains(&"NETPLAY_CONNECT 10.55.0.202 55435".to_string()));
+    // no state saved, no QUIT, the same game, the user's slot untouched, the launcher never came
+    std::thread::sleep(Duration::from_millis(1300));
+    assert!(alive(pid));
+    assert!(!ra.plain().iter().any(|c| c == "SAVE_STATE" || c == "QUIT"), "{:?}", ra.plain());
+    assert_eq!(fs::read(&st).unwrap(), b"mine");
+    assert_eq!(ra.plain().iter().filter(|c| c.starts_with("NETPLAY_CONNECT")).count(), 1, "one join per match");
+    // the player ends the game: the match ends for the other (as for the host), not busy
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+    let r = requests(&mut fifo, &mut acc);
+    assert_eq!(r[r.len() - 2..], [Request::End { invite: 16777217, reason: Reason::Quit }, Request::Busy { on: false, auto: None }]);
+    assert!(stderr(&e).contains("link: automatic match 16777217: joined the R36S in the running game"), "{}", stderr(&e));
+}
+
+#[test]
 fn a_state_that_is_not_saved_leaves_the_member_alone_with_its_slot() {
     use lume_core::link::{Reason, Request};
     let e = setup("auto-member-fail", false);
@@ -2133,8 +2248,13 @@ fn a_state_that_is_not_saved_leaves_the_member_alone_with_its_slot() {
     let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat), ("LUME_RA_CFG", &e.dir.join("ra.cfg").display().to_string()), ("LUME_SAVE_WAIT_MS", "600")]);
     let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
     wait_requests(&mut fifo, &mut acc, 2);
+    // RetroArch never answers the join (no patch 0024): the reopen after 3 s
     auto_state(&e, 9, "match", 2, 16777217, Some(("1,2", "10.55.0.202:55435")));
+    ra.wait_for("NETPLAY_CONNECT");
+    let asked = Instant::now();
     ra.wait_for("SAVE_STATE");
+    assert!(asked.elapsed() >= Duration::from_millis(2500), "the reopen waits for the answer");
+    assert!(stderr(&e).contains("RetroArch did not answer the join"), "{}", stderr(&e));
     // the card never gets the state: the slot as it was, the match ended, the game goes on
     let r = wait_requests(&mut fifo, &mut acc, 3);
     assert_eq!(r[2], Request::End { invite: 16777217, reason: Reason::StartFailed });

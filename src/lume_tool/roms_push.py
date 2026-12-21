@@ -141,8 +141,9 @@ class SshLink:
     def run(self, script: str, data: bytes = b"") -> tuple[int, bytes]:
         r = subprocess.run([*self.base, script], input=data, capture_output=True)
         if r.returncode == 255:
-            raise RomsPushError("ssh to the console failed (is it on, with the cable on its "
-                                "OTG port?)")
+            from lume_tool.push import ssh_failure_message
+            raise RomsPushError(ssh_failure_message(
+                self.remote.host, r.stderr.decode(errors="replace").strip()))
         return r.returncode, r.stdout
 
     def copy_tar(self, src_root: Path, rels: list[str]) -> int:

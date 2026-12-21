@@ -1,0 +1,111 @@
+From: Lume Retro OS
+Subject: [PATCH] netplay: LUME_NETPLAY_BIND hosts on one address, without LAN discovery
+
+A netplay host listens on every interface (in6addr_any, or 0.0.0.0) and
+answers LAN discovery queries on UDP 55435 there: a console hosting a link
+cable match over the USB cable could also be reached from its Wi-Fi network
+(lume-link D11, "Partida no lume-run" in docs/LUME-LINK.md). So:
+
+  LUME_NETPLAY_BIND    a numeric address (lume-run sets the console's cable
+                       address): the host's TCP socket binds to it only, with
+                       no fallback to any address when it cannot (the netplay
+                       start fails and says why), and the host answers no LAN
+                       discovery query
+  unset or empty       upstream behaviour
+
+A client and a relay (MITM) host do not read it. The variable is read once.
+
+diff --git a/network/netplay/netplay_frontend.c b/network/netplay/netplay_frontend.c
+index 6e7042c..cbef99e 100644
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -6910,6 +6910,24 @@ static int init_tcp_connection(netplay_t *netplay, const struct addrinfo *addr,
+    return -1;
+ }
+
++/* Lume: LUME_NETPLAY_BIND=<numeric address> makes a host listen on that
++ * address only (lume-run sets the console's cable address) and answer no
++ * LAN discovery query. Unset or empty: upstream behaviour. Read once. */
++static const char *lume_netplay_bind(void)
++{
++   static bool read_once        = false;
++   static const char *bind_addr = NULL;
++
++   if (!read_once)
++   {
++      const char *env = getenv("LUME_NETPLAY_BIND");
++      read_once       = true;
++      if (!string_is_empty(env))
++         bind_addr    = env;
++   }
++   return bind_addr;
++}
++
+ static bool init_tcp_socket(netplay_t *netplay,
+       const char *server, const char *mitm, uint16_t port)
+ {
+@@ -6919,11 +6937,21 @@ static bool init_tcp_socket(netplay_t *netplay,
+    struct addrinfo hints = {0};
+    bool is_mitm          = !server && mitm;
+    int fd                = -1;
++   const char *bind_addr = (!server && !is_mitm) ? lume_netplay_bind() : NULL;
++   const char *lookup    = is_mitm ? mitm : (bind_addr ? bind_addr : server);
+
+    if (!network_init())
+       return false;
+
+-   if (!server)
++   if (bind_addr)
++   {
++      /* Lume: listen on this numeric address only, never on any */
++      hints.ai_flags  = AI_PASSIVE | AI_NUMERICHOST;
++      hints.ai_family = AF_UNSPEC;
++      RARCH_LOG("[Netplay] Hosting on %s only (LUME_NETPLAY_BIND).\n",
++            bind_addr);
++   }
++   else if (!server)
+    {
+       if (!is_mitm)
+       {
+@@ -6943,10 +6971,10 @@ static bool init_tcp_socket(netplay_t *netplay,
+    snprintf(port_buf, sizeof(port_buf), "%hu", (unsigned short)port);
+    hints.ai_flags |= AI_NUMERICSERV;
+
+-   if (getaddrinfo_retro(is_mitm ? mitm : server, port_buf,
++   if (getaddrinfo_retro(lookup, port_buf,
+       &hints, &addr))
+    {
+-      if (!server && !is_mitm)
++      if (!server && !is_mitm && !bind_addr)
+       {
+ #ifdef HAVE_INET6
+ try_ipv4:
+@@ -6961,8 +6989,7 @@ try_ipv4:
+       }
+       else
+       {
+-         RARCH_ERR("[Netplay] Failed to resolve host: %s\n",
+-            is_mitm ? mitm : server);
++         RARCH_ERR("[Netplay] Failed to resolve host: %s\n", lookup);
+          return false;
+       }
+    }
+@@ -6973,7 +7000,7 @@ try_ipv4:
+    /* If we're serving on IPv6, make sure we accept all connections, including
+     * IPv4 */
+ #ifdef HAVE_INET6
+-   if (!server && !is_mitm && addr->ai_family == AF_INET6)
++   if (!server && !is_mitm && !bind_addr && addr->ai_family == AF_INET6)
+    {
+       struct sockaddr_in6 *sin6 = (struct sockaddr_in6*)addr->ai_addr;
+
+@@ -8944,7 +8971,8 @@ static bool netplay_pre_frame(netplay_t *netplay)
+ /* Vita can't bind to our discovery port;
+    do not try to answer discovery queries there. */
+ #if defined(HAVE_NETPLAYDISCOVERY) && !defined(VITA)
+-      if (!netplay->mitm_handler)
++      /* Lume: a host bound to one address answers no discovery query */
++      if (!netplay->mitm_handler && !lume_netplay_bind())
+       {
+          net_driver_state_t *net_st = &networking_driver_st;
+

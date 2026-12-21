@@ -2120,6 +2120,70 @@ def test_performance_by_reload_counts_from_the_next_game(tmp_path, services):
     assert perf_clocks(s) == ("performance", "1200000", "1200000")
 
 
+# --- a multiplayer match runs in the performance mode (lume-link 5.7) ------------------------------
+
+def test_a_match_turns_the_mode_on_live_and_back_when_it_ends(tmp_path, services):
+    s, args = perf_service(tmp_path, services, "")
+    s.send(f"game gba gpsp_lume {KEY_A}")
+    s.wait_event("(performance global off)")
+    s.wait(lambda: lines_of(args) != [], "controller started")
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"
+    # the match begins in the running game: the mode at once, no new game message
+    s.send("match on")
+    s.wait_event("(performance match on)")
+    assert any("match: on" in e for e in s.events())
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    assert "match on" in s.state()
+    # a second `match on` changes nothing (the FIFO keeps the order: read before the off)
+    s.send("match on")
+    # the match ends, the game goes on: the user's setting again
+    s.send("match off")
+    s.wait_event("match: off")
+    assert sum("(performance match on)" in e for e in s.events()) == 1
+    assert sum("match: on" in e for e in s.events()) == 1
+    s.wait_event("(performance global off)", count=2)
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"
+    assert "match on" not in s.state()
+    assert not any("FAIL" in e for e in s.events()), s.events()
+
+
+def test_a_match_with_the_mode_already_on_changes_nothing(tmp_path, services):
+    s, _ = perf_service(tmp_path, services, "performance on\n")
+    s.send(f"game gba gpsp_lume {KEY_A}")
+    s.wait_event("(performance global on)")
+    s.clear_writes()
+    s.send("match on")
+    s.wait_event("match: on")
+    s.send("match off")
+    s.wait_event("match: off")
+    assert s.writes() == []                                       # no profile applied again
+    assert sum("profile: game -> game" in e for e in s.events()) == 1
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+
+
+def test_the_match_ends_with_the_game_and_survives_a_suspend(tmp_path, services):
+    s, _ = perf_service(tmp_path, services, "")
+    # told before any game: recorded only, and the next game starts without it
+    s.send("match on")
+    s.wait_event("match: on")
+    s.send(f"game gba gpsp_lume {KEY_A}")
+    s.wait_event("(performance global off)")
+    s.send("match on")
+    s.wait_event("(performance match on)")
+    s.send("suspend")
+    s.wait_event("profile: game -> suspend")
+    s.send("resume")
+    s.wait_event("profile: suspend -> game")
+    assert any("profile: suspend -> game" in e and "(performance match on)" in e for e in s.events())
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    # the game ends without `match off` (lume-run died): the next game is alone
+    s.send("end")
+    s.wait_event("profile: menu -> menu")
+    s.send(f"game gba gpsp_lume {KEY_A}")
+    s.wait_event("(performance global off)", count=2)
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"
+
+
 def test_r36s_gpu_ceiling_at_520_in_a_game_with_the_mode_never_as_a_floor(tmp_path, services):
     card = ("overclock on\nprofile floor gpu_min=520000000 gpu_max_oc=520000000\nclass gba floor\n"
             "profile auto controller=auto gpu_max_oc=520000000\nclass snes auto\n")
