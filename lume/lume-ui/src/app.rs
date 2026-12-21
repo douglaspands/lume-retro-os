@@ -173,6 +173,10 @@ pub enum SetRow {
     About,
     /// the card's maintenance: free space, last runs, Optimize now, Check on next boot (D5)
     Card,
+    /// "USB" (lume-link 4.2, prototype `?tela=usbssh*`): "PC access by cable" (`usb_ssh` in
+    /// `settings.toml`, obeyed by usb-gadget at once, no confirmation), the console's address on
+    /// the cable while it is on, and the note of what changes
+    Usb,
     /// the last item: Update lists, "Full menu" (the full RetroArch menu, `advanced_mode` in
     /// `settings.toml`; turning it on asks a vertical confirmation, turning it off does not) and,
     /// with it on, the RetroArch menu without a game (exit 65) (launcher-adjustments 8.2, 8.4)
@@ -726,6 +730,9 @@ pub struct App<S: SystemAdapter> {
     pub link: Option<lume_core::link::LinkState>,
     /// its FIFO of requests (`/run/lume/link/cmd`)
     pub link_cmd: PathBuf,
+    /// the console's address on the USB cable, written by usb-gadget (`/run/lume/usb/address`,
+    /// lume-link 4.2)
+    pub usb_address_file: PathBuf,
     /// the cores' .info files (the core's version in an offer)
     pub info_dir: PathBuf,
     /// the sheet of an invitation, over every screen but the system menu
@@ -875,6 +882,7 @@ impl<S: SystemAdapter> App<S> {
             wifi: wifi_panel::WifiUi::new(std::sync::Arc::new(lume_core::wifi::Client::default())),
             link: None,
             link_cmd: lume_core::link::cmd_path(),
+            usb_address_file: std::env::var_os("LUME_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/lume")).join("usb/address"),
             info_dir: std::env::var_os("LUME_INFO").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/usr/share/lume/libretro-info")),
             link_sheet: None,
             link_flow: None,
@@ -2455,7 +2463,7 @@ impl<S: SystemAdapter> App<S> {
         if self.sys.bluetooth_present() {
             v.push(SetRow::Bluetooth);
         }
-        v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::SetTime, SetRow::Volume, SetRow::Brightness, SetRow::Energy, SetRow::System, SetRow::About, SetRow::Card, SetRow::Games]);
+        v.extend([SetRow::Language, SetRow::Theme, SetRow::Display, SetRow::SetTime, SetRow::Volume, SetRow::Brightness, SetRow::Energy, SetRow::System, SetRow::About, SetRow::Card, SetRow::Usb, SetRow::Games]);
         v
     }
 
@@ -2664,6 +2672,8 @@ impl<S: SystemAdapter> App<S> {
             SetRow::Card => vec![PanelRow::Action],
             // the fields: their own keys (time_input) while the panel has the focus
             SetRow::SetTime => vec![PanelRow::Action],
+            // "PC access by cable" (lume-link 4.2)
+            SetRow::Usb => vec![PanelRow::Toggle],
             _ => Vec::new(),
         }
     }
@@ -2678,6 +2688,13 @@ impl<S: SystemAdapter> App<S> {
             }
             _ => 0,
         }
+    }
+
+    /// The console's address on the USB cable (lume-link 4.2), as usb-gadget computed it from the
+    /// serial number; None before the USB service started (or without a USB controller).
+    pub fn usb_address(&self) -> Option<String> {
+        let t = std::fs::read_to_string(&self.usb_address_file).ok()?;
+        t.trim().parse::<std::net::Ipv4Addr>().ok().map(|a| a.to_string())
     }
 
     /// Games > "Full menu" (8.4): turning the full RetroArch menu on asks the vertical
@@ -2761,6 +2778,13 @@ impl<S: SystemAdapter> App<S> {
             }
             SetRow::Wifi => self.toggle_ssh(),
             SetRow::Games => self.toggle_advanced(),
+            // lume-link 4.2: at once, no confirmation (approved prototype); usb-gadget follows the
+            // file within a round, rebuilding the gadget (the PC sees the cable go and come back)
+            SetRow::Usb => {
+                self.settings.usb_ssh = !self.settings.usb_ssh;
+                self.save_settings();
+                lume_core::log::line("lume-ui", &format!("usb option: PC access by cable {}", if self.settings.usb_ssh { "on" } else { "off" }));
+            }
             SetRow::Energy => self.energy_adjust(self.panel_focus.unwrap_or(0), dir),
             SetRow::Volume | SetRow::Brightness => {
                 let key = if row == SetRow::Volume { "volume" } else { "brightness" };
@@ -4510,6 +4534,7 @@ impl<S: SystemAdapter> App<S> {
             SetRow::System => (self.tr("system"), String::new()),
             SetRow::About => (self.tr("about"), String::new()),
             SetRow::Card => (self.tr("card"), String::new()),
+            SetRow::Usb => (self.tr("usb"), String::new()),
             SetRow::Games => (self.tr("games_item"), String::new()),
         }
     }
@@ -4881,6 +4906,19 @@ impl<S: SystemAdapter> App<S> {
                 }
                 y += ef(0.3);
                 note = Some((if editing { "time_note" } else { "time_open" }, false));
+            }
+            SetRow::Usb => {
+                // the approved prototype (5.1, `Lume.link.panel`): the switch, the address while it
+                // is on (label muted), the note of what the cable does now
+                let on = self.settings.usb_ssh;
+                line(self, c, y, &self.tr("usb_pc"), Some(&self.tr(if on { "on" } else { "off" })), pill(0, false), false, false);
+                y += pitch;
+                if on {
+                    let addr = self.usb_address().unwrap_or_else(|| "—".to_string());
+                    line(self, c, y, &self.tr("usb_addr"), Some(&addr), false, false, true);
+                    y += pitch;
+                }
+                note = Some((if on { "usb_on_note" } else { "usb_off_note" }, false));
             }
             SetRow::Games => {
                 // Update lists, the full RetroArch menu on or off and, with it on, the RetroArch

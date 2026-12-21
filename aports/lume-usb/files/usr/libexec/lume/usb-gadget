@@ -1066,6 +1066,8 @@ cmd_start() {
 	$MOUNTPOINT -q "$CONFIGFS" || $MOUNT -t configfs none "$CONFIGFS" || return 1
 	build_gadget "$product" "$serial"
 	mkdir -p "$FFS_DIR" "$USB_RUN"
+	# the console's address on the cable for the USB item of the Settings (lume-link 4.2)
+	echo "$CONSOLE_ADDR" > "$USB_RUN/address"
 	if [ "$USB_SSH" = 0 ]; then
 		# sessions of a server that a crashed run left behind
 		ssh_cut

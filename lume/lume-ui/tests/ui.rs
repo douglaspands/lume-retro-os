@@ -1610,7 +1610,8 @@ fn settings_lose_power_suspend_and_retroarch_and_wrap_at_games() {
     // RetroArch live in it (full_menu_* tests)
     let c = card("sys-setrows", 3, false);
     let a = app(&c, FakeSystem::default());
-    assert_eq!(&a.set_rows()[a.set_rows().len() - 2..], [SetRow::Card, SetRow::Games]);
+    // lume-link 4.2: USB after the Card
+    assert_eq!(&a.set_rows()[a.set_rows().len() - 3..], [SetRow::Card, SetRow::Usb, SetRow::Games]);
     let mut a = app(&c, FakeSystem { wifi: true, bluetooth: true, ..Default::default() });
     assert_eq!(&a.set_rows()[..2], [SetRow::Wifi, SetRow::Bluetooth]);
     go_dock(&mut a, DockItem::Settings);
@@ -1712,7 +1713,62 @@ fn card_item_sits_between_system_and_games() {
     let a = app(&c, FakeSystem::default());
     let rows = a.set_rows();
     let i = rows.iter().position(|r| *r == SetRow::Card).unwrap();
-    assert_eq!((rows[i - 2], rows[i - 1], rows[i + 1]), (SetRow::System, SetRow::About, SetRow::Games));
+    assert_eq!((rows[i - 2], rows[i - 1], rows[i + 1], rows[i + 2]), (SetRow::System, SetRow::About, SetRow::Usb, SetRow::Games));
+}
+
+fn all_texts(cv: &FakeCanvas) -> String {
+    cv.texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn usb_item_switches_pc_access_at_once_and_shows_the_address() {
+    // lume-link 4.2, the approved prototype ?tela=usbssh and usbssh-off (5.1, link.js `panel`)
+    for (lang, on_line, off_line, addr, on_note, off_note) in [
+        ("en", "PC access by cable", "Off", "Address", "A PC on the USB cable reaches", "The USB cable only serves to play with another console."),
+        ("pt", "Acesso do PC pelo cabo", "Desligado", "Endereço", "Um PC no cabo USB acessa", "O cabo USB só serve para jogar com outro console."),
+        ("es", "Acceso por cable", "Desactivado", "Dirección", "Un PC en el cable USB accede", "El cable USB solo sirve para jugar con otra consola."),
+    ] {
+        let c = card(&format!("usb-{lang}"), 3, false);
+        let mut a = app(&c, FakeSystem::default());
+        a.settings.language = lang.into();
+        a.texts = lume_ui::i18n::Texts::load(&repo().join("aports/lume-launcher-data/files/usr/share/lume/i18n"), lang);
+        a.usb_address_file = c.root.join("usb-address");
+        fs::write(&a.usb_address_file, "10.55.237.17\n").unwrap();
+        go_dock(&mut a, DockItem::Settings);
+        press(&mut a, Action::A);
+        while a.set_rows()[a.settings_focus] != SetRow::Usb {
+            press(&mut a, Action::Down);
+        }
+        // on by default: the switch, the address and the note of what a PC reaches
+        let cv = draw_texts(&mut a);
+        // the ruler at 640x480: the panel's texts start right of the list (17.76 em + 0.9 em of
+        // pad = 299.2 px) and every text stays on the screen
+        let pc = cv.texts.iter().find(|(t, _)| t == on_line).map(|(_, r)| *r).unwrap();
+        assert!(pc.x >= 299 && pc.x <= 320, "{lang}: the switch line at x {}", pc.x);
+        for (t, r) in &cv.texts {
+            assert!(r.x >= 0 && r.right() <= 640 && r.bottom() <= 480, "{lang}: {t:?} at {r:?}");
+        }
+        let t = all_texts(&cv);
+        assert!(t.contains("USB") && t.contains(on_line) && t.contains(addr) && t.contains("10.55.237.17") && t.contains(on_note), "{lang}: {t}");
+        assert_eq!(a.panel_rows(SetRow::Usb).len(), 1);
+        // into the panel, A switches it off at once (no confirmation), the file says so
+        press(&mut a, Action::Right);
+        press(&mut a, Action::A);
+        assert!(!a.settings.usb_ssh, "no confirmation: off at once");
+        let saved = fs::read_to_string(c.root.join("storage/system/lume/settings.toml")).unwrap();
+        assert!(saved.lines().any(|l| l == "usb_ssh = false"), "{saved}");
+        assert!(!lume_core::settings::Settings::load(&c.root.join("storage/system/lume/settings.toml")).usb_ssh, "read as usb-gadget reads it");
+        let t = all_texts(&draw_texts(&mut a));
+        assert!(t.contains(off_line) && t.contains(off_note) && !t.contains("10.55.237.17"), "{lang}: off hides the address: {t}");
+        // ◀▶ switch it back on
+        press(&mut a, Action::Left);
+        assert!(a.settings.usb_ssh);
+        let saved = fs::read_to_string(c.root.join("storage/system/lume/settings.toml")).unwrap();
+        assert!(!saved.contains("usb_ssh = false"), "{saved}");
+        // no address yet (the USB service has not started): a dash
+        fs::remove_file(&a.usb_address_file).unwrap();
+        assert!(all_texts(&draw_texts(&mut a)).contains("—"));
+    }
 }
 
 /// The versions of a console, with `n` packages and one of the longest names of the image.

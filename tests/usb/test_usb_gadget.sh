@@ -523,6 +523,7 @@ check "link device: no lume-link while the cable network is down" '[ ! -e "$L" ]
 echo 1 > "$W/net/usb0/carrier"
 until_cs 300 '[ -s "$L" ]'
 check "link device: lume-link as a member at the .1, the centre looked for at the .2" '[ "$(cat $L)" = "start member --center 10.55.26.142 --model ga36" ] && alive $(linkpid usb0)'
+check "usb item (4.2): the console's address on the cable for the Settings" '[ "$(cat $W/run/address)" = 10.55.26.141 ]'
 p=$(linkpid usb0)
 # the lease udhcpd gave the PC (one address, for a day) must not outlive the cable
 echo "lease of the PC" > "$W/run/udhcpd.leases"
@@ -786,7 +787,7 @@ check "link search (R36S): the flag is read once and removed, console-host on" '
 plug usb1 1-1
 $GADGET_SH host-add usb1
 until_cs 500 '[ -s "$L" ]'
-check "link search (R36S): another console found, lume-link the centre on the link" '[ "$(cat $L)" = "start center --listen 10.55.0.202 --model ga36" ] && [ "$(chs)" = "on usb1 10.55.0.202 10.55.0.201" ]'
+check "link search (R36S): another console found, lume-link the centre on the link" '[ "$(cat $L)" = "start center --listen 10.55.0.202 --search-ms 0 --model ga36" ] && [ "$(chs)" = "on usb1 10.55.0.202 10.55.0.201" ]'
 kill -TERM $RUN; wait $RUN
 check "link search (R36S): TERM leaves the device role and VBUS off" '[ "$(cat $RS)" = device ] && [ "$(cat $REG)" = disabled ]'
 kill $GAME

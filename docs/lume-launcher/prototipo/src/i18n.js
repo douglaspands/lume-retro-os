@@ -219,7 +219,7 @@
       wConnect: 'Conectar', wDisconnect: 'Desconectar', wForget: 'Olvidar', wForgetQ: 'Olvidar la red', wForgetAsk: 'Se borrará la contraseña guardada.', wForgot: 'Red olvidada',
       wWrong: 'Contraseña incorrecta', wWrongAsk: 'No se pudo conectar a', wRetry: 'Reintentar', wPass: 'Contraseña de', wMin: 'mín. 8',
       wType: 'Escribir', wDel: 'Borrar', wSavedTag: 'Red guardada', wOpenNet: 'abierta', wSecured: 'protegida',
-      usbssh: 'USB', lkPc: 'Acceso del PC por cable', lkAddr: 'Dirección',
+      usbssh: 'USB', lkPc: 'Acceso por cable', lkAddr: 'Dirección',
       lkOnNote: 'Un PC en el cable USB accede a los archivos y al sistema de esta consola.',
       lkOffNote: 'El cable USB solo sirve para jugar con otra consola. El PC no ve los archivos ni el sistema.',
       lkPlay: 'Jugar con otra consola',
