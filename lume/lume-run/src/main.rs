@@ -193,6 +193,8 @@ struct Overlay {
     link_end_sent: bool,
     /// the invitation of the match, as last seen in the state of lume-link
     link_invite: Option<u32>,
+    /// the host of a match the launcher opened said `serving` (task 5.2)
+    link_served: bool,
     /// a game that links by itself on the direct cable (5.5): lume-link followed every second
     auto: Option<linkrun::AutoLink>,
     /// the reopen as a member of an automatic match, saving its state
@@ -721,6 +723,7 @@ impl Run {
             link_watch: self.link.as_ref().map(|_| linkrun::Watch::default()),
             link_end_sent: false,
             link_invite: None,
+            link_served: false,
             // a game opened as a match is in that match already: no reopen for it
             auto: self.auto_offer.as_ref().map(|_| {
                 let invite = self.link.as_ref().and_then(|_| lume_core::link::LinkState::read(&lume_core::link::state_path())).and_then(|s| s.play.map(|p| p.invite));
@@ -1344,6 +1347,14 @@ impl Run {
         let st = ov.link_watch.as_ref().map(|_| lume_core::link::LinkState::read(&lume_core::link::state_path()));
         if let Some(p) = st.as_ref().and_then(|s| s.as_ref()).and_then(|s| s.play.as_ref()) {
             ov.link_invite = Some(p.invite);
+        }
+        // the host of a match the launcher opened (5.2): the game runs, its server is up
+        if let (false, Some(s), Some(Some(now))) = (ov.link_served, self.link.as_ref(), st.as_ref()) {
+            if let Some(r) = linkrun::serve_request(now, &s.input) {
+                ov.link_served = true;
+                let sent = linkrun::send(&linkrun::cmd_path(), &r);
+                log(&format!("link: serving on port {} told to lume-link{}", s.input.port(), if sent { "" } else { " (not delivered)" }));
+            }
         }
         if let (Some(st), Some(w)) = (st, ov.link_watch.as_mut()) {
             if let Some(ev) = w.observe(st.as_ref()) {
