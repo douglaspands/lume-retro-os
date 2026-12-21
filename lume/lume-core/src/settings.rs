@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn round_trip_and_fallbacks() {
-        let p = std::env::temp_dir().join(format!("lume-settings-{}.toml", std::process::id()));
+        let p = crate::testdir::TestDir::new("lume-settings-file.toml");
         let s = Settings { language: "es".into(), ..Default::default() };
         s.save(&p).unwrap();
         assert_eq!(Settings::load(&p), s);
@@ -267,11 +267,8 @@ mod tests {
         assert_eq!(Settings::load_or(&p, || "en"), Settings::default());
     }
 
-    fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-settings-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn tmp(name: &str) -> crate::testdir::TestDir {
+        crate::testdir::TestDir::create(&format!("lume-settings-{name}"))
     }
 
     /// The cases of tests/usb/usb_ssh_cases.txt, shared with the suite of usb-gadget: the

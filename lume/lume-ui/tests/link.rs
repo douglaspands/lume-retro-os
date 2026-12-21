@@ -28,12 +28,14 @@ struct Card {
     root: PathBuf,
     catalog: Catalog,
     runners: BTreeMap<String, Runner>,
+    /// removes `root` when the card goes out of scope
+    _guard: lume_core::testdir::TestDir,
 }
 
 /// A card with SNES games (they link: `pads` on snes9x2005_plus_lume) and a port (it does not).
 fn card(name: &str, snes_games: usize) -> Card {
-    let root = std::env::temp_dir().join(format!("lume-ui-link-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    let guard = lume_core::testdir::TestDir::new(&format!("lume-ui-link-{name}"));
+    let root = guard.to_path_buf();
     let roms = root.join("storage/roms");
     fs::create_dir_all(roms.join("snes")).unwrap();
     for i in 0..snes_games {
@@ -49,7 +51,7 @@ fn card(name: &str, snes_games: usize) -> Card {
     let (runners, _) = lume_core::runner::load(&[repo().join("aports/lume-games/files/usr/share/lume/runners.d")], false);
     fs::create_dir_all(root.join("info")).unwrap();
     fs::write(root.join("info/snes9x2005_plus_lume_libretro.info"), "display_version = \"1.36\"\n").unwrap();
-    Card { root, catalog, runners }
+    Card { root, catalog, runners, _guard: guard }
 }
 
 /// The launcher with its requests going to a FIFO of the card's folder, and the reader of it.

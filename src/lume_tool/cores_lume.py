@@ -82,6 +82,8 @@ LUME_PATCH_DIR = APORTS / "_lume_patches"
 # which the Makefile sets per platform)
 PATCH_MARKERS = {
     "libretro-gambatte": "[Gambatte] link: ",
+    # the mark at the end of the save state of the one 32/64-bit layout (lume-link 11.7)
+    "libretro-genesis-plus-gx": "LUME-PTR64-STATE",
 }
 
 FLAGS = {

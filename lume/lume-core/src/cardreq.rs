@@ -302,8 +302,7 @@ mod tests {
 
     #[test]
     fn slot2_card_only_a_free_sd_card() {
-        let d = std::env::temp_dir().join(format!("lume-slot2-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
+        let d = crate::testdir::TestDir::new("lume-slot2");
         let disk = d.join(SLOT2_DISK);
         // no card: no disk in sysfs
         assert_eq!(slot2_card(&d, ""), None);
@@ -371,9 +370,7 @@ mod tests {
     // in a single sequence.
     #[test]
     fn files_round_trip_and_missing_is_never() {
-        let d = std::env::temp_dir().join(format!("lume-cardreq-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
+        let d = crate::testdir::TestDir::create("lume-cardreq");
         std::env::set_var("LUME_RUN", d.join("run"));
         std::env::set_var("LUME_STORAGE", d.join("storage"));
 

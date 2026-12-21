@@ -183,8 +183,8 @@ def test_lume_patches_go_to_the_lume_builds_only():
     # aport (the baseline) nor in a Cyclone build (and the optional TMSS boot ROM of picodrive,
     # docs/tuning/picodrive-ab.md)
     folders = sorted(p.name for p in cl.LUME_PATCH_DIR.iterdir())
-    assert folders == ["libretro-gambatte", "libretro-gpsp", "libretro-parallel-n64",
-                       "libretro-picodrive"]
+    assert folders == ["libretro-gambatte", "libretro-genesis-plus-gx", "libretro-gpsp",
+                       "libretro-parallel-n64", "libretro-picodrive"]
     for name in folders:
         patches = sorted(p.name for p in (cl.LUME_PATCH_DIR / name).iterdir())
         assert patches and all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in patches)
@@ -211,6 +211,16 @@ def test_lume_patches_go_to_the_lume_builds_only():
             assert "0001-optional-mega-drive-tmss-boot-rom.patch" in cl.target_path(v).read_text()
     # the upstream picodrive stays without it
     assert "tmss" not in cl.upstream_path("libretro-picodrive").read_text().lower()
+
+    # lume-link 11.7: the save state of one layout on 32 and 64 bits, in every Lume build of
+    # Genesis Plus GX (the adopted one and the LTO one), checked in the library by its mark
+    gpgx = [v for v in cl.VARIANTS if v.upstream == "libretro-genesis-plus-gx"]
+    assert {v.package for v in gpgx} >= {"libretro-genesis-plus-gx-lume",
+                                         "libretro-genesis-plus-gx-lto-lume"}
+    for v in gpgx:
+        assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch"]
+        assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
+    assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-genesis-plus-gx").read_text()
 
 
 def test_patch_marker_is_checked_in_the_patched_builds():

@@ -843,9 +843,7 @@ mod tests {
 
     #[test]
     fn a_request_reaches_the_fifo_and_never_blocks() {
-        let d = std::env::temp_dir().join(format!("lume-link-req-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = crate::testdir::TestDir::create("lume-link-req");
         let p = d.join("cmd");
         // no lume-link: not created, not delivered
         assert!(send_to(&p, &Request::Busy { on: true, auto: None }).is_err());
@@ -1029,8 +1027,7 @@ mod tests {
 
     #[test]
     fn state_file_is_written_whole_and_read_back() {
-        let d = std::env::temp_dir().join(format!("lume-link-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d = crate::testdir::TestDir::new("lume-link");
         let p = d.join("link/state");
         assert!(LinkState::read(&p).is_none(), "no lume-link runs");
         let s = in_session(Phase::Session);

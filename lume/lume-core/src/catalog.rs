@@ -512,14 +512,15 @@ mod tests {
     #[test]
     fn two_pad_systems_link_by_input_sync() {
         let cat = image_catalog();
-        // (system, core, same CPU architecture only, minimum input latency in frames)
+        // (system, core, same CPU architecture only, minimum input latency in frames);
+        // genesis_plus_gx_lume writes the same state on 32 and 64 bits since lume-link 11.7
         for (system, core, same_arch, min) in [
             ("nes", "fceumm", false, "1"),
             ("snes", "snes9x2005_plus_lume", false, "1"),
-            ("mastersystem", "genesis_plus_gx_lume", true, "1"),
-            ("megadrive", "genesis_plus_gx_lume", true, "1"),
-            ("sg1000", "genesis_plus_gx_lume", true, "1"),
-            ("segacd", "genesis_plus_gx_lume", true, "1"),
+            ("mastersystem", "genesis_plus_gx_lume", false, "1"),
+            ("megadrive", "genesis_plus_gx_lume", false, "1"),
+            ("sg1000", "genesis_plus_gx_lume", false, "1"),
+            ("segacd", "genesis_plus_gx_lume", false, "1"),
             ("sega32x", "picodrive_lume", true, "1"),
             ("pcengine", "mednafen_pce_fast", false, "1"),
             ("pcenginecd", "mednafen_pce_fast", false, "1"),

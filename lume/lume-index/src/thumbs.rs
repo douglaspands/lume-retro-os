@@ -248,9 +248,8 @@ pub fn read_slot(bin: &[u8], slot: u32) -> Option<Slot<'_>> {
 mod tests {
     use super::*;
 
-    fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-thumbs-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+    fn dir(name: &str) -> lume_core::testdir::TestDir {
+        let d = lume_core::testdir::TestDir::new(&format!("lume-thumbs-{name}"));
         std::fs::create_dir_all(d.join("images")).unwrap();
         d
     }

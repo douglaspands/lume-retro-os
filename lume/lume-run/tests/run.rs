@@ -28,18 +28,20 @@ exit "$code"
 struct Env {
     dir: PathBuf,
     cgroup: Option<PathBuf>,
+    /// removes `dir` after `Drop for Env` has stopped what runs in it
+    _guard: lume_core::testdir::TestDir,
 }
 
 fn setup(name: &str, cgroup: bool) -> Env {
-    let dir = std::env::temp_dir().join(format!("lume-run-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let guard = lume_core::testdir::TestDir::new(&format!("lume-run-{name}"));
+    let dir = guard.to_path_buf();
     fs::create_dir_all(dir.join("xdg/lume")).unwrap();
     fs::create_dir_all(dir.join("run/logs")).unwrap();
     let ui = dir.join("ui");
     fs::write(&ui, FAKE_UI).unwrap();
     fs::set_permissions(&ui, fs::Permissions::from_mode(0o755)).unwrap();
     let cgroup = if cgroup { test_cgroup(name) } else { None };
-    Env { dir, cgroup }
+    Env { dir, cgroup, _guard: guard }
 }
 
 /// A child of our own cgroup v2, if we may create it and it has cgroup.kill.
@@ -770,6 +772,12 @@ fn chords_become_retroarch_commands() {
     std::thread::sleep(Duration::from_millis(200));
     let args = fs::read_to_string(e.dir.join("shot.args")).unwrap();
     assert!(args.starts_with(&format!("--shot {pid} ")) && args.contains("/screenshots/") && args.trim_end().ends_with(".png"), "{args}");
+    // the game, the time and the system in the name (launcher-adjustments 21.2): the launcher's
+    // Photos read them back
+    let name = args.trim_end().rsplit('/').next().unwrap();
+    let p = lume_core::shots::parse(name);
+    assert_eq!((p.game.as_deref(), p.system.as_deref()), (Some("Secret Name"), Some("snes")), "{name}");
+    assert!(p.when.is_some(), "{name}");
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
 }

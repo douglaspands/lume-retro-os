@@ -204,9 +204,7 @@ mod tests {
 
     /// The fake progress of 5.2: a real publisher and reader on a temporary folder.
     fn published(task: &str, p: Progress) -> Progress {
-        let d = std::env::temp_dir().join(format!("lume-menu-loading-{task}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create(&format!("lume-menu-loading-{task}"));
         let mut w = Publisher::with_clock(&d, task, Box::new(|| 1234)).unwrap();
         w.publish(p).unwrap();
         let mut r = Reader::new(&d, task);

@@ -232,9 +232,7 @@ mod tests {
             assert_eq!(text(&env, v), None, "{v}");
         }
         assert_eq!(text(&env, "SDL_X").as_deref(), Some("1"));
-        let dir = std::env::temp_dir().join(format!("lume-run-capture-none-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = lume_core::testdir::TestDir::create("lume-run-capture-none");
         assert!(capture(&dir.join("gpu-capture"), &[], &dir).is_empty());
         // only capture variables are ever added by with_capture
         let env = with_capture(env, &[("LD_PRELOAD".to_string(), "/x.so".to_string())]);
@@ -244,8 +242,7 @@ mod tests {
 
     #[test]
     fn the_bench_switch_turns_the_capture_on() {
-        let dir = std::env::temp_dir().join(format!("lume-run-capture-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = lume_core::testdir::TestDir::new("lume-run-capture");
         let cap = dir.join("cap");
         std::fs::create_dir_all(cap.join("gles")).unwrap();
         std::fs::create_dir_all(cap.join("vulkan")).unwrap();
@@ -296,8 +293,7 @@ mod tests {
 
     #[test]
     fn zone_follows_lume_logd_rules() {
-        let dir = std::env::temp_dir().join(format!("lume-run-gameenv-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = lume_core::testdir::TestDir::new("lume-run-gameenv");
         std::fs::create_dir_all(dir.join("zoneinfo/Test")).unwrap();
         std::fs::write(dir.join("zoneinfo/Test/Plus3"), "").unwrap();
         let (tzf, zi) = (dir.join("timezone"), dir.join("zoneinfo"));

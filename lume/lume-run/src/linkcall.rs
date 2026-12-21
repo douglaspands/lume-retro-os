@@ -433,8 +433,7 @@ mod tests {
 
     #[test]
     fn the_search_flag_holds_the_games_pid() {
-        let d = std::env::temp_dir().join(format!("lume-linkcall-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
+        let d = lume_core::testdir::TestDir::create("lume-linkcall");
         ask_search(&d, 4242).unwrap();
         assert_eq!(std::fs::read_to_string(d.join(SEARCH_FLAG)).unwrap(), "4242\n");
         end_search(&d);

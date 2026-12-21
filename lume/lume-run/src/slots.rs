@@ -417,11 +417,8 @@ impl SaveWait {
 mod tests {
     use super::*;
 
-    fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lume-slots-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+    fn dir(name: &str) -> lume_core::testdir::TestDir {
+        lume_core::testdir::TestDir::create(&format!("lume-slots-{name}"))
     }
 
     fn argv(a: &[&str]) -> Vec<String> {

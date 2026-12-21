@@ -34,7 +34,7 @@ os atalhos e **segurar + outro botão** faz o atalho. Um atalho nunca vira toque
 | Fn+B | menu do RetroArch (abre e fecha) |
 | Fn+R1 / Fn+L1 | grava / carrega o estado no slot atual (o slot com que o jogo abriu, o Slot 1 pela grade, ou o escolhido pelo Fn+◀▶ ou no menu do Lume), com um aviso na tela |
 | Fn+◀ / Fn+▶ | slot anterior / seguinte, com o aviso "◀ Slot N ▶" e a data do slot (ou "Vazio"); Fn+▲ e Fn+▼ ficam livres |
-| Fn+Y | foto do jogo em `ROMS/screenshots/`, com data e hora no nome, sem a barra nem os menus |
+| Fn+Y | foto do jogo em `ROMS/screenshots/`, com o jogo, a data, a hora e o sistema no nome, sem a barra nem os menus; aparece em [Fotos](#fotos), no Dock |
 | Fn+X | mostra e esconde a barra de status no topo (continua ligada no jogo seguinte) |
 | Fn+Start | encerra o jogo na hora, também com o menu aberto (saída de emergência) |
 
@@ -451,12 +451,48 @@ sozinho e os clientes recebem `resume <seq>`.
 
 ## Dock
 
-Favoritos (primeiro), os consoles que têm jogos, Recentes e Configurações (último). Um console
-sem jogos não aparece. Cada console é um tile com a sigla dele; os logos fazem parte do tema,
+Favoritos (primeiro), os consoles que têm jogos, Recentes, [Fotos](#fotos) (só com ao menos uma
+foto do Fn+Y) e Configurações (último). Um console sem jogos não aparece. Cada console é um tile com a sigla dele; os logos fazem parte do tema,
 na pasta `icons/` dele no cartão (`ROMS/system/lume/themes/<tema>/icons/<id>.png`). Um tema sem
 `icons/` usa os do tema de quem herda e, por último, os do tema padrão, então um tema copiado
 do modelo continua com os logos até trazer os próprios (a imagem não traz logo de fabricante;
 ver o [formato de tema](lume-launcher/formato-de-tema.md)).
+
+## Fotos
+
+As fotos do Fn+Y (change `launcher-adjustments`, 21.2; protótipo aprovado da 21.1, `?tela=fotos*`).
+O item "Fotos" (en "Screenshots", es "Capturas") fica no Dock entre Recentes e Configurações, com
+o número de fotos embaixo, e só existe com ao menos uma foto em `ROMS/screenshots/`; quando a
+última é apagada, ele some e o foco vai para Configurações.
+
+- **Grade:** a da grade de jogos, com 3 fotos por linha (as fotos são 4:3), da mais nova para a
+  mais velha. Embaixo, o jogo e o sistema da foto em foco e, na linha do contador, a data à
+  esquerda e "n / N" à direita. Direcional move, L1/R1 saltam uma página, A abre a foto, X apaga,
+  B volta ao Dock.
+- **Tela cheia:** a foto na tela toda, com o jogo e o sistema, a data e a posição numa faixa
+  escura embaixo. ◀▶ passam (dão a volta), X apaga, A ou B voltam à grade na última foto vista.
+- **Apagar:** a confirmação de sempre: "Apagar esta foto?", o jogo, a data e "A foto sai do
+  cartão.", com "Apagar" em cima e Cancelar embaixo e em foco. A foto e a miniatura dela saem do
+  cartão; a seguinte toma o lugar.
+- **Foto ilegível** (arquivo corrompido ou que não é imagem): aparece na grade com o aviso no
+  lugar da imagem, abre com "Não foi possível abrir esta imagem" e pode ser apagada.
+
+**Nome da foto (decisão de 2026-12-21, aprovada com o protótipo):** o `lume-run` grava
+`<jogo>-AAMMDD-HHMMSS.<sistema>.png` (hora local, o id do sistema do catálogo), e as Fotos leem o
+jogo e o sistema do próprio nome, sem arquivo ao lado: copiar ou apagar fotos no PC não deixa
+nada sobrando. As fotos de antes (`<jogo>-AAMMDD-HHMMSS.png`, do `lume-run` antigo e do próprio
+RetroArch) mostram o jogo e a data, sem o sistema; uma foto de outro nome (copiada de um PC)
+mostra só a data do arquivo. Formatos listados: PNG, JPEG e WebP.
+
+**Custo (para quem programa):** a pasta é lida por uma thread depois do primeiro quadro do
+launcher e de novo a cada mudança dela (inotify; sem a pasta, inotify na pasta de cima até ela
+ser criada): nada novo no boot e nada rodando com o launcher parado. A miniatura de cada foto é
+feita quando o quadro dela aparece pela primeira vez e fica no cartão, em
+`ROMS/system/lume/cache/shots/<foto>.thumb` (chave: tamanho e data da foto e o tamanho do
+quadro; uma foto ilegível fica marcada e não é lida de novo). Só os quadros na tela e a foto em
+tela cheia têm textura; sair das Fotos solta tudo. Ao entrar nas Fotos, as miniaturas de fotos
+que não existem mais saem do cartão. Como o launcher sai da memória durante o jogo, a foto nova
+do Fn+Y aparece na leitura da volta.
 
 ## Menu do jogo
 
@@ -1170,7 +1206,8 @@ por ninguém; saíram (um arquivo antigo com eles continua carregando, os campos
 | `ROMS/system/lume/systems/<id>.toml` | opções do console |
 | `ROMS/system/lume/games/<id>.toml` | opções de cada jogo (só o que difere) |
 | `ROMS/system/lume/states/<id>.toml` | core que gravou cada slot de save state |
-| `ROMS/system/lume/cache/` | índice e miniaturas (apagar é seguro: o próximo scan refaz) |
+| `ROMS/system/lume/cache/` | índice e miniaturas, também as das [Fotos](#fotos) em `cache/shots/` (apagar é seguro: o próximo scan, ou a próxima visita às Fotos, refaz) |
+| `ROMS/screenshots/` | as fotos do Fn+Y (ver [Fotos](#fotos)) |
 | `ROMS/system/lume/step-times` | quanto cada etapa das telas de carregamento costuma levar neste console, aprendido (ver "Protocolo do progresso"; apagar volta aos tempos de fábrica) |
 
 Apagar `ROMS/system/lume/` volta o launcher ao padrão de fábrica; jogos, saves e states

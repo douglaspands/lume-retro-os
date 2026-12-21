@@ -683,7 +683,7 @@ o menu do RetroArch" (A) e a nota "Ajustes do RetroArch para todos os jogos, sem
 Protótipo: `prototipo/index.html`. O tema `lume` do protótipo (`temas/lume.js`) agora espelha o `themes/lume/theme.toml` da imagem: herda do Material escuro (formas, tamanhos, posições), tem os tons azuis do Lume TV nos tokens gerais e a tabela `systems` com as cores por console da tarefa 1.4, copiada do `[systems.*]` (os nomes usam `-` onde o TOML usa `_`). Os dois arquivos precisam ficar iguais; nenhum valor é derivado.
 
 - **Desenho:** o tile do sistema usa `icon-bg` e a sigla `icon-fg`; em foco, `icon-sel-bg` e `icon-sel-fg` (o par invertido). A resolução é a do `lume-ui` (D6), uma chave por vez: `systems.<id>.<chave>` do tema e da cadeia `extends`, depois o token geral. No protótipo, `Lume.themes.systemTokens(tema, id)` devolve só as chaves do sistema, e o `buildDock` as põe no próprio item (as outras herdam do palco).
-- **Sem tabela** (só Favoritos, Arquivos, Capturas e Configurações; desde a tarefa 14.1 todos os sistemas do catálogo têm cores): os tokens gerais do tema, `icon_bg` `#1A252F` com `icon_fg` `#F2F5F7`; em foco `#4DB3FF` com `#0F171E`.
+- **Sem tabela** (só Favoritos, Arquivos, Fotos e Configurações; desde a tarefa 14.1 todos os sistemas do catálogo têm cores): os tokens gerais do tema, `icon_bg` `#1A252F` com `icon_fg` `#F2F5F7`; em foco `#4DB3FF` com `#0F171E`.
 - **Temas Material:** sem tabela; todos os itens com a cor geral, como antes (conferido: nenhum item recebe cor própria, um só conjunto de cores no Material escuro, `#2B2930`/`#E6E0E9`, foco `#4F378B`/`#EADDFF`).
 - **Sem logotipos:** o protótipo mostra a sigla do catálogo (`abbr` do `systems.json`); nenhum arquivo de logo entra no repositório. Com um `catalog.js` local que tenha logos, o `<img>` ainda usa o `logo-filter` do tema e não a cor do sistema (a máscara pintada com `icon_fg` é do `lume-ui`, D6).
 - **Validação no protótipo** (como D6): chave fora das quatro vira aviso no console e é ignorada; cor inválida vira erro e a chave cai para a herdada.
@@ -713,7 +713,7 @@ Contraste pela fórmula do WCAG 2.x, calculado no protótipo em 2026-11-30. "Fun
 | atari2600 (2600) | `#e41b23` / `#ffffff` | `#ffffff` / `#e41b23` | 4,69 | 3,86 | ícone do logo ATARI em atari-investisseurs.fr, site de investidores da Atari SA (raster amostrado; a folha de estilo do site usa `#e21c2b`); atari.com recusa leitura automática |
 | arcade (ARC) | `#4DB3FF` / `#0F171E` | `#F2F5F7` / `#0F171E` | 7,93 (foco 16,51) | 7,93 | paleta Lume (sem logo de fabricante): `accent` como tile, sigla no `bg`, foco no `fg` |
 | ports (PORTS) | `#AEB9C2` / `#0F171E` | `#F2F5F7` / `#0F171E` | 9,05 (foco 16,51) | 9,05 | paleta Lume (sem logo de fabricante): `muted` como tile, sigla no `bg`, foco no `fg` |
-| sem tabela (Favoritos, Arquivos, Capturas, Configurações) | `#1A252F` / `#F2F5F7` | `#4DB3FF` / `#0F171E` | 14,21 (foco 7,93) | 1,16 | tokens gerais do tema Lume |
+| sem tabela (Favoritos, Arquivos, Fotos, Configurações) | `#1A252F` / `#F2F5F7` | `#4DB3FF` / `#0F171E` | 14,21 (foco 7,93) | 1,16 | tokens gerais do tema Lume |
 
 Pontos para a revisão: o tile dos CPS (1,75), o do GBA (1,14) e o tile geral (1,16) quase somem contra o fundo, como os tiles gerais de hoje; o foco de quase todos os sistemas com tabela é **branco**, então o item em foco se distingue pelo tamanho (×1,8) e pela cor da sigla, não pela cor do tile. O tile do arcade fora de foco tem a mesma cor (`#4DB3FF`) do foco dos itens gerais; nes e gb, e pcengine e pcenginecd, ficam com o mesmo par, como os Sega e os CPS.
 
@@ -1331,6 +1331,38 @@ Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `ca
 **Na `lume-ui` (20.2, `lume/lume-ui/src/app.rs`, testes `card2_*` em `lume/lume-ui/tests/ui.rs`):** as linhas do painel são as da `lume-ui` (28,3 de passo, não 25,8), por isso o painel mais cheio do protótipo (12 linhas) não cabe com a nota: com o cartão 2 presente e as linhas passando do pé do painel, somem as duas linhas do resultado da otimização (a mesma regra que já valia para a expansão que falhou). A confirmação quebra a pergunta em até 3 linhas de 1,2 em a cada 1,4 (como o protótipo); a regra vale para todas as confirmações da camada do sistema, e a de "Otimizar agora", que antes era cortada numa linha só, também passou a quebrar. O teste confere, com a Roboto, os 3 idiomas sem corte e nada fora do painel nos estados mais cheios.
 
 | Aprovação do usuário | **aprovado em 2026-12-21, antes de as telas existirem:** "Pode aprovar o protótipo das telas" |
+| :--- | :--- |
+
+## Fotos: as imagens do Fn+Y (change `launcher-adjustments`, tarefas 21.1 e 21.2)
+
+Pedido do usuário (2026-12-21): "Ao dar prints das telas nos jogos, na lista de consoles, ter um menu para ver as imagens." O protótipo já tinha uma tela "Capturas" sempre no Dock e sem dados de demonstração; ela virou as Fotos.
+
+- **Item do Dock:** "Fotos" (en "Screenshots", es "Capturas"), com o ícone de imagem (moldura, sol e montanhas) e "9 fotos" / "1 foto" embaixo, entre Recentes e Configurações (no protótipo, depois de Arquivos). **Só existe com ao menos uma foto**; apagada a última, some, e o foco vai para Configurações.
+- **Grade:** a mesma grade de jogos, com **3 fotos por linha** (as fotos são 4:3; o protótipo tinha 2), 2 linhas a 640x480, da mais nova para a mais velha. Cabeçalho "Fotos", relógio e bateria; na faixa do nome, o jogo e o sistema da foto em foco ("Astro Legends · Super Nintendo"), ou só a data quando o nome da foto não diz nada; na linha do contador, a data à esquerda e "1 / 9" à direita. Dicas: X Apagar, B Voltar, A Ver.
+- **Tela cheia:** a foto na tela toda sobre preto; embaixo, numa faixa escura, o jogo e o sistema à esquerda e "21/12/2026 14:35 · 1 / 9" à direita, em branco, e as dicas ◀▶ Passar, X Apagar, B Voltar (texto claro sobre a faixa). ◀▶ dão a volta; A ou B voltam à grade na última foto vista.
+- **Apagar:** a confirmação de sempre, sobre a grade ou sobre a tela cheia: "Apagar esta foto?", a linha "Jogo · Sistema · data · A foto sai do cartão.", "Apagar" em cima e Cancelar embaixo, com o foco; só ▲▼ mudam a escolha, B é Cancelar. Depois, o aviso "Foto apagada" e a foto seguinte no lugar.
+- **Foto ilegível:** o quadro mostra "Foto ilegível" na caixa do tema (`icon_bg`), a tela cheia mostra "Não foi possível abrir esta imagem"; pode ser apagada.
+- **Nome das fotos (decidido com o protótipo):** as novas levam o sistema no nome, `<jogo>-AAMMDD-HHMMSS.<sistema>.png`, sem arquivo ao lado; as antigas (`<jogo>-AAMMDD-HHMMSS.png`, do `lume-run` de antes e do RetroArch) mostram o jogo e a data; outro nome, só a data do arquivo.
+
+Telas: `?tela=dock-fotos`, `dock-sem-fotos`, `fotos`, `fotos-ver`, `fotos-apagar`, `fotos-ver-apagar` e `fotos-fim`, com `&fotos=0|1|muitas|corrompida` (9 fotos de demonstração por padrão, desenhadas com blocos, sem arte de terceiros; com `corrompida` a segunda é ilegível e recebe o foco).
+
+### Régua a 640x480 (2026-12-21)
+
+Google Chrome headless pelo protocolo DevTools (script de apoio fora do git, `cache/tmp/la-21/ruler.js`), arquivos locais, retângulos do DOM relativos ao `#stage`: 11 estados (`dock-fotos`, `dock-fotos&fotos=1`, `dock-sem-fotos`, `fotos`, `fotos&fotos=1`, `fotos-fim&fotos=muitas`, `fotos&fotos=corrompida`, `fotos-ver`, `fotos-ver&fotos=corrompida`, `fotos-apagar`, `fotos-ver-apagar`) × 4 temas × 3 idiomas = 132 telas: nenhum erro de script, nenhum texto cortado, nada fora dos 640 × 480 (os ícones do Dock fora da borda ficam com opacidade 0, como sempre). Os retângulos não mudam com o tema. O `check-i18n.js` passa (437 chaves).
+
+| Elemento | Protótipo | `lume-ui` (21.2) |
+| :--- | :--- | :--- |
+| Título "Fotos" | no cabeçalho de sempre | 19,2 px em (16; 16), como a grade de jogos |
+| Quadros | 195,2 × 152,4, a cada 206,4 em x desde 16, linhas em y 56,4 e 220 | 195,2 × 155,9 nas mesmas colunas (a altura segue a grade de jogos da `lume-ui`, cuja faixa do nome tem 33,7 em vez dos 37,7 do protótipo) |
+| Quadro em foco | 201,1 × 157 em x 13,1 (3% maior, contorno de destaque) | 201,1 em x 13,1 |
+| Faixa do nome | y 378,8, 37,7 de altura | 385,0 a 418,7 (a da grade de jogos) |
+| Data e contador | linha y 416,5, 23 de altura; data em x 16, contador terminando em 620,8 | a mesma linha (418,7 a 441,7), data em x 16, contador terminando em 620,8 |
+| Tela cheia | foto 640 × 480; legenda y 399,3 a 441,6; dicas y 441,6 a 480 | foto 640 × 480; legenda na faixa sobre as dicas (dicas da faixa de 2,394 em) |
+| Confirmação | folha 576 × 213,7 em (32; 133,2), a linha em 2 linhas, "Apagar" em cima, Cancelar com o foco | a folha das confirmações do sistema (576 de largura em x 32, a linha quebrada em até 3), "Apagar" em cima, Cancelar com o foco |
+
+**Na `lume-ui` (21.2, `lume/lume-ui/src/app/shots_panel.rs`, testes em `lume/lume-ui/tests/shots.rs`):** pasta vazia e sem pasta (sem item), uma foto, muitas (rolagem, L1/R1, só os quadros na tela com textura), foto corrompida, apagar (pela grade e pela tela cheia, a última leva o item embora), nomes antigos e de outro tipo, o foco salvo no item, e os três idiomas sem corte, nas duas execuções (sem a fonte e com a Roboto).
+
+| Aprovação do usuário | **aprovado em 2026-12-21, antes de as telas existirem:** "Os dois, e já aprovo o protótipo" |
 | :--- | :--- |
 
 ## Chamar o outro console com o jogo aberto (change `lume-link`, tarefas 5.3 e 5.4)

@@ -256,8 +256,7 @@ mod tests {
 
     #[test]
     fn mapped_file_and_truncation() {
-        let dir = std::env::temp_dir().join(format!("lume-index-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = lume_core::testdir::TestDir::create("lume-index");
         let p = dir.join("snes.bin");
         let bytes = encode(&sample(), 1, 0);
         std::fs::write(&p, &bytes).unwrap();
@@ -273,8 +272,7 @@ mod tests {
 
     #[test]
     fn generation_counter() {
-        let p = std::env::temp_dir().join(format!("lume-gen-{}", std::process::id()));
-        let _ = std::fs::remove_file(&p);
+        let p = lume_core::testdir::TestDir::new("lume-gen");
         assert_eq!(read_gen(&p), 0);
         assert_eq!(bump_gen(&p).unwrap(), 1);
         assert_eq!(bump_gen(&p).unwrap(), 2);
