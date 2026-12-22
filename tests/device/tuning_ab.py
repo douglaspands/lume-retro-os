@@ -45,7 +45,7 @@ import sys
 import time
 from pathlib import Path
 
-from lume_tool import dev, dev_run, scripts, tuning
+from lume_tool import dev, dev_run, push, scripts, tuning
 from lume_tool.paths import _main_repo_root
 
 REPO = Path(__file__).resolve().parents[2]
@@ -432,7 +432,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise tuning.TuningError("--dry-run needs --console")
             console = args.console
         else:
-            host = args.host or dev.CONSOLE_ADDR
+            # the console's own cable address (one /30 per console since 2026-12-17), as
+            # `lume push` finds it; the old shared address only when no cable network is up
+            host = args.host or push.cable_host(args.console)
             console = dev.which_console(host, args.console)
         report = args.report_dir / f"{console}.md"
         text = report.read_text(encoding="utf-8") if report.exists() else ""
@@ -449,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
                            args.results, families)
         print(f"done in {(time.monotonic() - started) / 60:.0f} min; report: {report}")
         return rc
-    except (tuning.TuningError, dev.DevError) as e:
+    except (tuning.TuningError, dev.DevError, push.PushError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
