@@ -83,7 +83,8 @@ def test_status_fails_when_a_service_block_is_missing_or_garbage():
 def test_watch_head_parses_and_skips_changes_and_events():
     out = STATUS.replace("@@time 120.40 120.47\n", "") + (
         "[12:00:01] power: running\n  version 1\n  scenario idle\n"
-        "event 2026-12-21T12:00:02 7 usb OK otg: device\n")
+        "event 2026-12-21T12:00:02 7 usb OK otg: device\n"
+        "watching: power sleep link bt net card clock audio progress and the events (Ctrl-C ends)\n")
     r = rep()
     ic.check_watch(r, out, "")
     assert failed(r) == []
@@ -150,6 +151,21 @@ def test_idle_fails_on_cpu_forks_forbidden_new_process_and_a_game():
     assert set(failed(r)) == {"idle scenario", "idle cpu", "idle forks", "idle no forbidden process",
                               "idle no new process"}
     assert r.data["resident_new"] == ["inotifyd", "lume-ctl"]
+
+
+def test_a_renamed_resident_passes_when_the_count_does_not_grow():
+    # an inotifyd replaced by the shell that now reads its FIFO: a new name, the same count
+    a, b = idle_snaps()
+    for s in (a, b):
+        s.procs[810] = (1, "btd", "S", 0)
+    r = rep()
+    base = ["dropbear", "init", "inotifyd", "lume-power", "lume-run", "lume-ui"]
+    ic.check_idle(r, a, b, 30, 701, "menu", base, 3.0, 60, baseline_total=7)
+    assert failed(r) == []
+    assert r.data["resident_new"] == ["btd"] and r.data["resident_total"] == 7
+    r = rep()
+    ic.check_idle(r, a, b, 30, 701, "menu", base, 3.0, 60, baseline_total=6)
+    assert failed(r) == ["idle no new process"]
 
 
 def test_a_process_that_comes_and_goes_in_the_window_is_not_resident():

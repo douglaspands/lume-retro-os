@@ -176,8 +176,8 @@ def parse_blocks(text: str) -> tuple[dict, list[str]]:
             status = "unavailable" if m.group(2).startswith("unavailable") else m.group(2)
             blocks[cur] = {"status": status, "why": m.group(3) or "", "lines": []}
             continue
-        if raw.startswith("[") or raw.startswith("event "):
-            cur = None
+        if raw.startswith("[") or raw.startswith("event ") or raw.startswith("watching: "):
+            cur = None   # a change, an event, or the banner watch prints after the blocks
             continue
         bad.append(raw)
         cur = None
@@ -303,7 +303,7 @@ def idle_numbers(a: Snap, b: Snap, window: float, self_pid: int) -> dict:
 
 def check_idle(rep: ConsoleReport, a: Snap, b: Snap, window: float, self_pid: int,
                scenario: str | None, baseline: list[str] | None,
-               max_cpu: float, max_forks: float) -> None:
+               max_cpu: float, max_forks: float, baseline_total: int | None = None) -> None:
     rep.add("idle scenario", scenario in IDLE_SCENARIOS,
             f"power scenario {scenario or 'unknown'} (wanted the launcher: {'/'.join(IDLE_SCENARIOS)})")
     nums = idle_numbers(a, b, window, self_pid)
@@ -313,8 +313,10 @@ def check_idle(rep: ConsoleReport, a: Snap, b: Snap, window: float, self_pid: in
             f"top: {', '.join(nums['top'][:3]) or '-'}")
     rep.add("idle forks", nums["forks_per_min"] <= max_forks,
             f"{nums['forks_per_min']} processes started per minute (max {max_forks:g})")
-    names = sorted(set(resident(a, b, self_pid).values()))
+    every = sorted(resident(a, b, self_pid).values())
+    names = sorted(set(every))
     rep.data["resident"] = names
+    rep.data["resident_total"] = len(every)
     missing = [n for n in IDLE_REQUIRED if n not in names]
     rep.add("idle launcher running", not missing, "lume-run and lume-ui run" if not missing
             else f"not running: {', '.join(missing)}")
@@ -327,8 +329,15 @@ def check_idle(rep: ConsoleReport, a: Snap, b: Snap, window: float, self_pid: in
         new = sorted(set(names) - set(baseline))
         gone = sorted(set(baseline) - set(names))
         rep.data["resident_new"], rep.data["resident_gone"] = new, gone
-        rep.add("idle no new process", not new,
-                f"new: {', '.join(new) or 'none'}; gone (info): {', '.join(gone) or 'none'}")
+        detail = f"new: {', '.join(new) or 'none'}; gone (info): {', '.join(gone) or 'none'}"
+        if baseline_total is not None:
+            # a renamed process (a shell that now reads its FIFO instead of an inotifyd) is no
+            # new process: the count of resident processes is what must not grow
+            grew = len(every) - baseline_total
+            rep.add("idle no new process", grew <= 0,
+                    f"{len(every)} resident processes vs {baseline_total} before; {detail}")
+        else:
+            rep.add("idle no new process", not new, detail)
 
 
 # ---- 3. boot time --------------------------------------------------------------------------
@@ -453,8 +462,11 @@ def check_states(rep: ConsoleReport, rc: dict, files: dict, procs: dict) -> None
     rep.data["rc"] = rc
 
 
+LEGACY_POWER_STATE = "/run/lume/power.state"  # images before lume-integration 3.1
+
+
 def scenario_of(files: dict) -> str | None:
-    entry = files.get("/run/lume/power/state")
+    entry = files.get("/run/lume/power/state") or files.get(LEGACY_POWER_STATE)
     if not entry:
         return None
     for l in entry["text"].splitlines():
@@ -511,7 +523,7 @@ WATCH_SCRIPT = f"timeout -s INT {WATCH_SECONDS} lume-ctl watch; exit 0"
 
 def idle_script(window: float) -> str:
     rcs = " ".join(sorted({s.rc for s in SERVICES if s.rc}))
-    paths = " ".join(s.path for s in SERVICES)
+    paths = " ".join([s.path for s in SERVICES] + [LEGACY_POWER_STATE])
     return (
         "snap() { echo \"@@snap $1\"; "
         "while read -r l; do case $l in cpu*|processes*) echo \"$l\" ;; esac; done < /proc/stat; "
@@ -647,7 +659,8 @@ def check_console(console: str, host: str, args, run=ssh) -> ConsoleReport:
         rc, files, a, b, self_pid = got
         check_states(rep, rc, files, a.procs)
         check_idle(rep, a, b, args.window, self_pid, scenario_of(files),
-                   baseline.get("resident") if baseline else None, args.max_idle_cpu, args.max_forks_per_min)
+                   baseline.get("resident") if baseline else None, args.max_idle_cpu, args.max_forks_per_min,
+                   baseline.get("resident_total") if baseline else None)
 
     logs = read_logs(rep, run, mark, args.since)
     if logs:
@@ -673,6 +686,7 @@ def record_baseline(console: str, host: str, args, run=ssh) -> ConsoleReport:
         boots = parse_boots("\n".join(s.get("boots", [])))
         data = {"console": console, "boot_n": boot_n, "boot_s": boots.get(boot_n, {}).get("secs"),
                 "scenario": scenario_of(files), "resident": sorted(set(resident(a, b, self_pid).values())),
+                "resident_total": len(resident(a, b, self_pid)),
                 "idle": idle_numbers(a, b, args.window, self_pid), "recorded": time.strftime("%Y-%m-%dT%H:%M:%S")}
         rep.data = data
         ok = data["scenario"] in IDLE_SCENARIOS
