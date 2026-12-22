@@ -13,6 +13,13 @@
  * same line when the state carries over. The buttons follow the frame number (the same
  * pattern as runner.c), so the K frames get the same input in both runs. -e writes the state
  * after the K frames too.
+ *
+ *   staterun <core.so> <rom> <sysdir> bench <N> <K> [-o key=value]...
+ *
+ * bench: runs N frames, then K frames timing each retro_run, a retro_serialize after it (what
+ *       the netplay centre does every frame), a copy of the state and a retro_unserialize, and
+ *       prints "BENCH size=<bytes> run=<mean>/<p95> serialize=... copy=... unserialize=..." in
+ *       microseconds, on the console itself (lume-link 11.11: the cost of the centre).
  * Build: gcc -O2 -Wall -o staterun staterun.c -I<core>/libretro-common/include -ldl
  */
 #define _GNU_SOURCE
@@ -22,8 +29,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "libretro.h"
+
+static double now_us(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return t.tv_sec * 1e6 + t.tv_nsec / 1e3;
+}
+
+static int cmp_double(const void *a, const void *b) {
+  double x = *(const double *)a, y = *(const double *)b;
+  return (x > y) - (x < y);
+}
+
+/* "<mean>/<p95>" of k samples, in microseconds; sorts the samples */
+static void print_stat(const char *name, double *s, long k) {
+  double sum = 0;
+  for (long i = 0; i < k; i++) sum += s[i];
+  qsort(s, k, sizeof *s, cmp_double);
+  printf(" %s=%.0f/%.0f", name, sum / k, s[(long)(k * 0.95)]);
+}
 
 #define MAXOPT 256
 static struct { char key[128]; char val[128]; int user; } opts[MAXOPT];
@@ -155,19 +182,22 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
 #define SYM(name) do { *(void **)&p_##name = dlsym(h, #name); if (!p_##name) { fprintf(stderr, "missing %s\n", #name); return 1; } } while (0)
 
 int main(int argc, char **argv) {
-  if (argc < 8) {
-    fprintf(stderr, "usage: staterun core.so rom sysdir save N K out.state | load in.state N K [-o k=v]...\n");
+  int bench = argc >= 7 && !strcmp(argv[4], "bench");
+  if (argc < 8 && !bench) {
+    fprintf(stderr, "usage: staterun core.so rom sysdir save N K out.state | load in.state N K | bench N K [-o k=v]...\n");
     return 2;
   }
-  const char *core = argv[1], *rom = argv[2], *mode = argv[4], *state_path;
+  const char *core = argv[1], *rom = argv[2], *mode = argv[4], *state_path = NULL;
   long n, k;
   sysdir = argv[3];
   int saving = !strcmp(mode, "save");
-  if (saving) { n = atol(argv[5]); k = atol(argv[6]); state_path = argv[7]; }
+  int first_opt = 8;
+  if (bench) { n = atol(argv[5]); k = atol(argv[6]); first_opt = 7; if (k < 1) return 2; }
+  else if (saving) { n = atol(argv[5]); k = atol(argv[6]); state_path = argv[7]; }
   else if (!strcmp(mode, "load")) { state_path = argv[5]; n = atol(argv[6]); k = atol(argv[7]); }
   else return 2;
   const char *end_path = NULL;
-  for (int i = 8; i < argc; i++) {
+  for (int i = first_opt; i < argc; i++) {
     if (!strcmp(argv[i], "-o") && i + 1 < argc) {
       char *kv = argv[++i], *eq = strchr(kv, '=');
       if (!eq) return 2;
@@ -224,6 +254,33 @@ int main(int argc, char **argv) {
 
   size_t size = p_retro_serialize_size();
   unsigned char *st = calloc(1, size);
+  if (bench) {
+    unsigned char *copy = calloc(1, size);
+    double *t_run = calloc(k, sizeof *t_run), *t_ser = calloc(k, sizeof *t_ser);
+    double *t_copy = calloc(k, sizeof *t_copy), *t_unser = calloc(k, sizeof *t_unser);
+    for (cur_frame = 0; cur_frame < n; cur_frame++) p_retro_run();
+    for (long i = 0; i < k; i++, cur_frame++) {
+      double t0 = now_us();
+      p_retro_run();
+      double t1 = now_us();
+      if (!p_retro_serialize(st, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
+      double t2 = now_us();
+      memcpy(copy, st, size);
+      double t3 = now_us();
+      if (!p_retro_unserialize(copy, size)) { fprintf(stderr, "unserialize failed\n"); return 1; }
+      double t4 = now_us();
+      t_run[i] = t1 - t0; t_ser[i] = t2 - t1; t_copy[i] = t3 - t2; t_unser[i] = t4 - t3;
+    }
+    printf("BENCH size=%zu frames=%ld", size, k);
+    print_stat("run", t_run, k);
+    print_stat("serialize", t_ser, k);
+    print_stat("copy", t_copy, k);
+    print_stat("unserialize", t_unser, k);
+    printf("\n");
+    p_retro_unload_game();
+    p_retro_deinit();
+    return 0;
+  }
   if (saving) {
     for (cur_frame = 0; cur_frame < n; cur_frame++) p_retro_run();
     if (!p_retro_serialize(st, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
