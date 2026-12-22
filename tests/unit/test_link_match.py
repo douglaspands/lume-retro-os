@@ -88,6 +88,14 @@ def test_a_mode_with_no_single_port_is_refused():
         link_match.match_port(mode)
 
 
+def test_a_core_option_of_the_command_line_is_a_line_of_the_options_file():
+    lines = link_match.extra_option_lines(["parallel-n64-cpucore=cached_interpreter"])
+    assert lines == ['parallel-n64-cpucore = "cached_interpreter"']
+    assert "parallel_n64_lume" in link_match.OPTIONS_FOLDER
+    with pytest.raises(SystemExit, match="KEY=VALUE"):
+        link_match.extra_option_lines(["no-value"])
+
+
 def test_the_link_options_replace_the_same_keys():
     old = ('gambatte_gb_bootloader = "enabled"\n'
            'gambatte_gb_link_mode = "Not Connected"\n'

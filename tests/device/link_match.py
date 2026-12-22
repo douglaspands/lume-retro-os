@@ -79,7 +79,7 @@ EXTRA_KEYS = ('netplay_public_announce = "false"', 'netplay_nat_traversal = "fal
 # RetroArch's core options in RAM: <folder>/<folder>.opt per core, <folder>/<game>.opt per game
 OPTIONS = "/home/game/.config/retroarch/config"
 # the options folder of a core is the library_name it reports, which its _lume build keeps
-OPTIONS_FOLDER = {"gambatte_lume": "Gambatte"}
+OPTIONS_FOLDER = {"gambatte_lume": "Gambatte", "parallel_n64_lume": "ParaLLEl N64"}
 # cores whose own input lockstep runs over the netpacket (lume-link 12): the log of the session
 LOCKSTEP_CORES = {"parallel_n64_lume"}
 LOCKSTEP_TAG = "[parallel-n64] link: "
@@ -176,6 +176,18 @@ def options_text(old: str, lines: list[str]) -> str:
     keys = {line.split(" = ", 1)[0] for line in lines}
     kept = [line for line in old.splitlines() if line.split("=", 1)[0].strip() not in keys]
     return "\n".join(kept + lines) + "\n"
+
+
+def extra_option_lines(pairs: list[str]) -> list[str]:
+    """`--core-option KEY=VALUE` as lines of a core options file (key = "value"), the same on both
+    consoles (an A/B of an option inside a match, as the N64's cpucore in lume-link 12.4)."""
+    lines = []
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or not key.strip():
+            raise SystemExit(f"--core-option {pair!r}: expected KEY=VALUE")
+        lines.append(f'{key.strip()} = "{value.strip()}"')
+    return lines
 
 
 def swap_core_cmds(default: str, use: str) -> list[str]:
@@ -880,10 +892,14 @@ def run_match(args: argparse.Namespace) -> Outcome:
             c.prepare("" if cable else netplay_args(role == "center", server, c.name))
             c.mark_log()
             c.mark_events()
-            if cable:
+            # one write of the options file (the cable's and --core-option's), so restore() puts
+            # back the file as it was
+            lines = (catalog.core_option_lines(mode, role, server) if cable else []) \
+                + extra_option_lines(getattr(args, "core_option", []))
+            if lines:
                 if core not in OPTIONS_FOLDER:
                     raise SystemExit(f"the options folder of {core} is not known (OPTIONS_FOLDER)")
-                c.set_core_options(OPTIONS_FOLDER[core], catalog.core_option_lines(mode, role, server))
+                c.set_core_options(OPTIONS_FOLDER[core], lines)
             if args.core:
                 print(f"  {c.name}: core under test over {', '.join(c.mount_core(args.core))}")
         opened(center, "the centre opens the game")
@@ -1048,6 +1064,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="a core under test: DIR/<arch>/<name>_libretro.so in RAM over the console's")
     ap.add_argument("--use-core", metavar="ID",
                     help="play on this core of the system (in RAM over the default core)")
+    ap.add_argument("--core-option", action="append", default=[], metavar="KEY=VALUE",
+                    help="a core option on both consoles for this match only (repeatable)")
     check = run_match(ap.parse_args(argv)).check
     print(f"{len(check.results) - check.failed} passed, {check.failed} failed")
     return 1 if check.failed else 0
