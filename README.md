@@ -538,7 +538,8 @@ repositório, com o crédito no lugar:
   Alpine, e as mudanças no RetroArch e nos cores ficam em patches numerados.
 - **FB Alpha 2012** (Final Burn Alpha v0.2.97.29, de Dave e da equipe do FB Alpha): o core
   completo `fbalpha2012` (`libretro/fbalpha2012`) é o core padrão do Arcade, do CPS-1, do
-  CPS-2 e do Neo Geo.
+  CPS-2 e do Neo Geo, no build do Lume `fbalpha2012_lume` (com o patch do estado do QSound,
+  que deixa o estado igual em 32 e 64 bits e permite a partida entre dois consoles).
 - **MAME 2003-Plus** (da equipe do MAME e do mame2003-plus do libretro): o core
   `mame2003_plus` é a alternativa da pasta de arcade, oferecido também como
   `mame2003_plus_pgo_lume`, o mesmo fonte compilado pelo Lume com otimização guiada por perfil.

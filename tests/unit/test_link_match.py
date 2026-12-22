@@ -110,10 +110,12 @@ def test_the_other_two_pad_systems_add_their_settings():
     assert 'netplay_input_latency_frames_min = "2"' in link_match.mode_keys("psx", "armv7")
 
 
-def test_the_arcade_boards_play_on_finalburn_neo():
+def test_the_arcade_boards_play_on_their_default_fb_alpha_2012():
     for board in ("arcade", "cps1", "cps2", "neogeo"):
-        # the default FB Alpha 2012 has no mode: RetroArch refuses its netplay
-        assert link_match.mode_keys(board, "armv7") == link_match.EXTRA_KEYS
+        # the Lume build of FB Alpha 2012 (QSound state patch, lume-link) plays in a match, a
+        # light core with the latency of 1 frame; FinalBurn Neo still on --use-core, at 2
+        assert link_match.match_core(board, "armv7") == "fbalpha2012_lume"
+        assert 'netplay_input_latency_frames_min = "1"' in link_match.mode_keys(board, "armv7")
         keys = link_match.mode_keys(board, "aarch64", "fbneo")
         assert 'netplay_input_latency_frames_min = "2"' in keys
     assert link_match.match_core("cps3", "armv7") == "fbneo"

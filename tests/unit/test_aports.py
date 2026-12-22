@@ -82,8 +82,11 @@ def test_alternative_arcade_aport(name):
         assert name in local_aports(get_target(t))
     packages = (REPO_ROOT / "rootfs/packages.txt").read_text().split()
     # 10.5 (the user, 2026-11-20): mame2000 lost on every board but one and left the image;
-    # its aport stays to measure it again
-    assert (name in packages) is (name != "libretro-mame2000")
+    # its aport stays to measure it again. fbalpha2012 ships as its Lume build (the QSound state
+    # patch, lume-link, 2026-12-21), which replaces the upstream one in the image
+    assert (name in packages) is (name not in ("libretro-mame2000", "libretro-fbalpha2012"))
+    if name == "libretro-fbalpha2012":
+        assert "libretro-fbalpha2012-lume" in packages
 
 
 def test_mame2003_plus_drops_the_initial_exec_tls():

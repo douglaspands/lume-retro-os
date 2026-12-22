@@ -578,7 +578,7 @@ mod tests {
         // a core that left the image has no mode (a card file may still name it)
         assert!(cat.link_modes("megadrive", "picodrive").is_empty());
         assert!(cat.link_modes("nes", "nestopia").is_empty());
-        assert!(cat.link_modes("arcade", "fbalpha2012").is_empty());
+        assert!(!cat.link_modes("arcade", "fbalpha2012_lume").is_empty());
         assert!(cat.link_modes("arcade", "mame2003_plus").is_empty());
         assert!(cat.link_modes("doom", "prboom_lto_lume").is_empty());
     }

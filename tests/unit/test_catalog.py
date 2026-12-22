@@ -68,7 +68,7 @@ def test_systems_match_design_table():
         assert by_id[sid]["alt_cores"] == ["fbneo_pgo_lume", "fbneo"]
         assert by_id[sid]["romset"] == "FB Alpha v0.2.97.29"
         for arch in ("x86_64", "aarch64", "armv7"):
-            assert catalog.default_core(by_id[sid], arch) == "fbalpha2012"
+            assert catalog.default_core(by_id[sid], arch) == "fbalpha2012_lume"
         assert f"fbalpha2012_{sid}" not in CAT["cores"]
     assert by_id["neogeo"]["bios"][0]["files"] == ["neogeo.zip"]
     assert by_id["neogeo"]["bios"][0]["required"] is True
@@ -137,7 +137,7 @@ def test_systems_match_design_table():
     # fbneo (the only one that opens some boards) as alternatives; the same on both consoles of
     # the single card. mame2000 left the catalog
     for arch in ("x86_64", "aarch64", "armv7"):
-        assert catalog.default_core(by_id["arcade"], arch) == "fbalpha2012"
+        assert catalog.default_core(by_id["arcade"], arch) == "fbalpha2012_lume"
     # the PGO builds first (lume-gpu 5.8, the user, 2026-12-07 and 2026-12-12)
     assert by_id["arcade"]["alt_cores"] == ["mame2003_plus_pgo_lume", "mame2003_plus",
                                             "fbneo_pgo_lume", "fbneo"]
@@ -258,7 +258,7 @@ def test_emulators_derived_from_core_fields():
         {"runner": "retroarch", "core": "genesis_plus_gx_lume"}]
     # only the arcade keeps its alternatives (the user, 2026-12-21)
     assert catalog.emulators(by_id["neogeo"], "aarch64") == [
-        {"runner": "retroarch", "core": "fbalpha2012"},
+        {"runner": "retroarch", "core": "fbalpha2012_lume"},
         {"runner": "retroarch", "core": "fbneo_pgo_lume"},
         {"runner": "retroarch", "core": "fbneo"}]
     assert {s["id"] for s in CAT["systems"] if s["alt_cores"]} == {
@@ -439,9 +439,11 @@ PADS = {
     "pcenginecd": {"mednafen_pce_fast"},
     "atari2600": {"stella_lume"},
     "psx": {"pcsx_rearmed_lume"},
-    # FB Alpha 2012 ("serialized") and MAME 2003-Plus ("basic") are below the "deterministic" of
-    # RetroArch's netplay: the boards link on FinalBurn Neo
-    **{board: {"fbneo", "fbneo_pgo_lume"} for board in ARCADE_BOARDS},
+    # MAME 2003-Plus ("basic") is below the "deterministic" of RetroArch's netplay; FB Alpha 2012
+    # reaches it in its Lume build (the QSound state patch, lume-link), the default of the boards
+    # but CPS-3, which only FinalBurn Neo runs
+    **{board: {"fbneo", "fbneo_pgo_lume"} | ({"fbalpha2012_lume"} if board != "cps3" else set())
+       for board in ARCADE_BOARDS},
 }
 # another 68000/Z80 core per architecture (PicoDrive). Genesis Plus GX left it with lume-link
 # 11.7: the patch of its _lume builds writes the same state on 32 and 64 bits
@@ -490,11 +492,7 @@ def test_every_two_pad_system_links_on_its_default_core_but_the_fb_alpha_boards(
         for arch in ("armv7", "aarch64"):
             core = catalog.default_core(s, arch)
             modes = catalog.link_modes(CAT, s["id"], core)
-            if core == "fbalpha2012":
-                # the boards link on an alternative core, FinalBurn Neo
-                assert modes == [] and set(s["alt_cores"]) & PADS[s["id"]], s["id"]
-            else:
-                assert [m["id"] for m in modes] == ["pads"], (s["id"], arch, core)
+            assert [m["id"] for m in modes] == ["pads"], (s["id"], arch, core)
 
 
 def test_heavy_cores_start_with_more_input_latency():
@@ -563,10 +561,10 @@ def test_validator_checks_the_link_modes():
         assert any(e.startswith("core c:") and why in e for e in errs), (modes, errs)
     bad = copy.deepcopy(CAT)
     bad["cores"]["fceumm"]["link"][0]["systems"] = ["snes"]
-    bad["cores"]["fbalpha2012"]["extra"] = 1
+    bad["cores"]["fbalpha2012_lume"]["extra"] = 1
     errs = catalog.validate(bad)
     assert any(e.startswith("core fceumm: link mode pads: systems") for e in errs)
-    assert any(e.startswith("core fbalpha2012: fields") for e in errs)
+    assert any(e.startswith("core fbalpha2012_lume: fields") for e in errs)
 
 
 # lume-link 8.1: GB and GBC link by gambatte's own network cable

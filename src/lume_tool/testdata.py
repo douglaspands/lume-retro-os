@@ -36,7 +36,7 @@ NO_TEST_ROM = {"segacd", "sega32x", "cps1", "cps2", "cps3", "neogeo", "gamegear"
 # Arcade cores with no verified free romset: Gridlee is checked on fbneo only, so the full FB
 # Alpha 2012 and MAME 2003-Plus (game-experience-tuning 10.5) are only loaded with no content
 # (tests/cores/load_cores.sh); the PGO build of MAME 2003-Plus (lume-gpu 5.8) too
-NO_TEST_CORE = {"fbalpha2012", "mame2003_plus", "mame2003_plus_pgo_lume"}
+NO_TEST_CORE = {"fbalpha2012_lume", "mame2003_plus", "mame2003_plus_pgo_lume"}
 SIZE_MIB = 64
 
 

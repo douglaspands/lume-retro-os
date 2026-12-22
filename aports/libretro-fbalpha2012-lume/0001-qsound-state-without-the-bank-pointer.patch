@@ -1,0 +1,43 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] qsound: save state without the bank pointer, the same on 32 and 64 bit
+
+QscScan saves the whole QChan array, and each channel holds PlayBank, a raw
+pointer into the sample ROM. The pointer is rebuilt from nBank by MapBank when
+a state is loaded, so its saved value is never read back, but it differs
+between processes and between a 32-bit and a 64-bit build. RetroArch's netplay
+compares the serialized state of both sides every netplay_check_frames frames,
+so a CPS-2 game between the GA36 (armv7) and the R36S (aarch64) would be seen
+as out of sync on every check. Measured with the core-ab harness: the states of
+the two builds differ in exactly the 6 bytes of PlayBank of each of the 16
+channels and in nothing else.
+
+The pointer is now cleared in the saved copy and put back after the save; a
+load maps the bank as before. The layout and size of the state do not change,
+so states saved before still load. The text LUME-QSOUND-STATE marks the build
+(lume-link, fbalpha2012 in a match).
+
+--- a/src/burn/drv/capcom/qs_c.cpp
++++ b/src/burn/drv/capcom/qs_c.cpp
+@@ -131,7 +131,22 @@
+
++// lume-link: the mark of this patch in the library (checked by the package)
++extern const char LumeQsoundStateMark[];
++const char LumeQsoundStateMark[] __attribute__((used)) = "LUME-QSOUND-STATE";
++
+ INT32 QscScan(INT32 nAction)
+ {
++	// the bank pointer is not part of the state: MapBank rebuilds it from nBank
++	INT8* pSaved[16];
++	for (INT32 i = 0; i < 16; i++) {
++		pSaved[i] = QChan[i].PlayBank;
++		QChan[i].PlayBank = NULL;
++	}
++
+ 	SCAN_VAR(QChan);
+
++	for (INT32 i = 0; i < 16; i++) {
++		QChan[i].PlayBank = pSaved[i];
++	}
++
+ 	if (nAction & ACB_WRITE) {
+ 		// Update bank pointers with new banks, and recalc nAdvance

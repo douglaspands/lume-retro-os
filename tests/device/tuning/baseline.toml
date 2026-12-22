@@ -52,7 +52,7 @@ system = "gba"
 position = 1
 
 [[core]]
-core = "fbalpha2012"
+core = "fbalpha2012_lume"
 system = "cps1"
 position = 1
 

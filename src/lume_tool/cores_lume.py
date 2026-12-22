@@ -86,6 +86,17 @@ PATCH_MARKERS = {
     "libretro-genesis-plus-gx": "LUME-PTR64-STATE",
     # the same mark, in the SICPU of the one 32/64-bit save state layout (lume-link 11.9)
     "libretro-snes9x2005-plus": "LUME-PTR64-STATE",
+    # the QSound state without its bank pointer, the same on 32 and 64 bit (lume-link)
+    "libretro-fbalpha2012": "LUME-QSOUND-STATE",
+}
+
+# Lines of the info file a core's Lume patches make true, set in the info file of every Lume build
+# of that core (only a core with patches in aports/_lume_patches): `key = "value"` replaces the
+# line of libretro-core-info, and package() checks it.
+INFO_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
+    # the QSound state without its bank pointer (patch 0001) makes the state the same on 32 and
+    # 64 bit, so RetroArch's netplay may run the core in a match (lume-link)
+    "libretro-fbalpha2012": (("savestate_features", "deterministic"),),
 }
 
 FLAGS = {
@@ -291,6 +302,10 @@ ADOPTED = (
     # (aports/_lume_patches/libretro-gambatte), the one GB core of the image; even with the
     # upstream build on the GA36 (11.3, 2026-11-20: same clock, same frame rate)
     "libretro-gambatte-lume",
+    # Arcade, CPS-1, CPS-2 and Neo Geo (lume-link, the user, 2026-12-21): the build with the QSound
+    # state patch, whose info file says deterministic, so the system's own core plays in a match;
+    # even with the upstream build on the GA36 (11.3, 2026-11-20)
+    "libretro-fbalpha2012-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the
@@ -444,10 +459,10 @@ package() {
 	install -dm755 "$pkgdir"/usr/share/libretro/info
 	sed -e "s/^\(corename *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
 		-e "s/^\(display_name *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
-		"$_info" > "$_out"
+@INFO_SED@		"$_info" > "$_out"
 	grep -q "^corename *= *\".*(${_lume_label})\"" "$_out" \
 		|| { error "no corename in $_info"; return 1; }
-	# armv7: the flags reached the compiler (the FPU default of the distro is vfpv3-d16, no NEON)
+@INFO_CHECK@	# armv7: the flags reached the compiler (the FPU default of the distro is vfpv3-d16, no NEON)
 	if [ "$CARCH" = armv7 ]; then
 		_attrs=$(readelf -A "$_so") || return 1
 		echo "$_attrs" | grep -E 'Tag_(CPU_name|CPU_arch|FP_arch|Advanced_SIMD_arch)'
@@ -565,6 +580,7 @@ def _recompiler_block(r: Recompiler) -> str:
 def _wrapper(v: Variant, text: str) -> str:
     out = _WRAPPER
     rec = recompiler(v)
+    info = INFO_OVERRIDES.get(v.upstream, ()) if lume_patches(v) else ()
     what = ("CPU flags of the architecture and LTO, nothing else changed (no -Ofast)" if v.lto
             else "CPU flags of the architecture and the PGO profile, nothing else changed "
                  "(no -Ofast, no LTO)" if v.profile_arches
@@ -597,6 +613,10 @@ def _wrapper(v: Variant, text: str) -> str:
         ("@PATCH_CHECK@",
          _PATCH_CHECK.replace("@MARKER@", PATCH_MARKERS[v.upstream])
          if lume_patches(v) and v.upstream in PATCH_MARKERS else ""),
+        ("@INFO_SED@", "".join(f'\t\t-e \'s/^{k} *=.*/{k} = "{val}"/\' \\\n' for k, val in info)),
+        ("@INFO_CHECK@", "".join(
+            f'\tgrep -q \'^{k} = "{val}"$\' "$_out" \\\n'
+            f'\t\t|| {{ error "no {k} line in $_info"; return 1; }}\n' for k, val in info)),
     ):
         out = out.replace(key, value)
     return out

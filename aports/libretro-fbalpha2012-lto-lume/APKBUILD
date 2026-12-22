@@ -4,6 +4,8 @@
 # of the upstream (game-experience-tuning 11, P-114). Not in the catalog until 11.5.
 # LTO variant (lume-gpu 5.2): the same build with link-time optimisation, consoles
 # only, out of the image, measured against the _lume build without LTO.
+# Carries the patches only the Lume builds have, from aports/_lume_patches/libretro-fbalpha2012
+# (LUME_PATCH_DIR), pinned below.
 # The comments below are the ones of the upstream aport, which describes its own build.
 
 # Lume Retro OS local package (not in Alpine).
@@ -23,7 +25,9 @@ url="https://github.com/libretro/fbalpha2012"
 arch="armv7 aarch64"
 license="custom"
 makedepends="libretro-core-info binutils"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/fbalpha2012/archive/$_commit.tar.gz"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/fbalpha2012/archive/$_commit.tar.gz
+	0001-qsound-state-without-the-bank-pointer.patch
+	"
 builddir="$srcdir/fbalpha2012-$_commit/svn-current/trunk"
 options="!check" # No tests
 
@@ -89,9 +93,12 @@ package() {
 	install -dm755 "$pkgdir"/usr/share/libretro/info
 	sed -e "s/^\(corename *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
 		-e "s/^\(display_name *= *\"[^\"]*\)\"/\1 (${_lume_label})\"/" \
+		-e 's/^savestate_features *=.*/savestate_features = "deterministic"/' \
 		"$_info" > "$_out"
 	grep -q "^corename *= *\".*(${_lume_label})\"" "$_out" \
 		|| { error "no corename in $_info"; return 1; }
+	grep -q '^savestate_features = "deterministic"$' "$_out" \
+		|| { error "no savestate_features line in $_info"; return 1; }
 	# armv7: the flags reached the compiler (the FPU default of the distro is vfpv3-d16, no NEON)
 	if [ "$CARCH" = armv7 ]; then
 		_attrs=$(readelf -A "$_so") || return 1
@@ -99,8 +106,12 @@ package() {
 		echo "$_attrs" | grep -q Tag_Advanced_SIMD_arch \
 			|| { error "no NEON in $_so: the CPU flags did not reach the compiler"; return 1; }
 	fi
+	# the Lume patches are in the library (aports/_lume_patches)
+	grep -qF "LUME-QSOUND-STATE" "$_so" \
+		|| { error "the Lume patches are not in $_so"; return 1; }
 }
 
 sha512sums="
 7e8d4cb6c0ca8348ad4f3275a2494086d7c3ab0892b0c39101252ee7e891d63664e52fe4aea4af43a742f82f3ef70fb7e80b31fd7322c54d1eddd02fa94ec2af  libretro-fbalpha2012-lto-lume-0ce31536bef3162fe7e69ff5f555334ec4913cef.tar.gz
+e7fc74aa4de8e0ee6caec639664ac42cfffde04d869c8737d28675218715190bca090508bf3933bc2c8fcb8cdf38102fdce04138408c1ac37c8604d74b2ad8e3  0001-qsound-state-without-the-bank-pointer.patch
 "

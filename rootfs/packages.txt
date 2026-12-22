@@ -145,8 +145,8 @@ libretro-mednafen-pce-fast
 # Arcade, CPS-1, CPS-2 and Neo Geo (game-experience-tuning 10, the user, 2026-11-20): the full
 # FB Alpha 2012 is the default (as fast as the per-board cuts, which left the image, and faster
 # than fbneo on every measured board); MAME 2003-Plus is the arcade alternative (best on the
-# Konami and Irem M92 boards), fbneo the one that opens what the others do not
-libretro-fbalpha2012
+# Konami and Irem M92 boards), fbneo the one that opens what the others do not. FB Alpha 2012 is
+# its Lume build (below), the one that plays in a match.
 libretro-mame2003-plus
 
 # CPU-flag builds that won against the upstream build on the GA36 (game-experience-tuning 11.3,
@@ -166,6 +166,11 @@ libretro-pcsx-rearmed-lume
 # GB and GBC (lume-link 8.1): the build with the network link cable patch, the only GB core of
 # the image; as fast as the upstream build on the GA36 (11.3: same clock and frame rate)
 libretro-gambatte-lume
+# Arcade, CPS-1, CPS-2 and Neo Geo default (lume-link, the user, 2026-12-21): the build with the
+# QSound state patch (aports/_lume_patches/libretro-fbalpha2012), whose state is the same on 32
+# and 64 bit, so the system's own core and romsets play in a match; even with the upstream build
+# on the GA36 (11.3, 2026-11-20: CPS-1 and CPS-2 at full speed, clock -26 and +13 MHz)
+libretro-fbalpha2012-lume
 # fbneo with PGO (lume-gpu 5.8, the user, 2026-12-07): the profile of GA36 training runs takes the
 # two arcade games still under full speed from 73.7% to 78.9% and from 79.0% to 80.9%; offered
 # before fbneo wherever fbneo is (the upstream fbneo stays, the CPS-3 default); on the R36S it is
