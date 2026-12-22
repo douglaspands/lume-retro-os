@@ -6,6 +6,9 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 ### Playing together
 
+- 2026-12-22 · **Arcade, CPS-1, CPS-2 and Neo Geo** matches between a GA36 and an R36S, on the same emulator and the same game files as playing alone (one save state format on both consoles) **(being tested)**
+- 2026-12-22 · A game set to an emulator that cannot play a match (a faster one chosen for that game) plays the match on its system's emulator; playing alone keeps your choice **(being tested)**
+- 2026-12-22 · Sega CD, 32X and PlayStation matches are **paused**: the console that hosts them does not reach full speed yet, so they are not offered until that is fixed
 - 2026-12-21 · **Play with another console** over a USB-C to USB-C cable: invite from the game menu, or call the other console from the Fn menu with the game open; one way to play for every system **(being tested)**
 - 2026-12-21 · Game Boy Advance link cable that connects **by itself** when the game enters its link room, without restarting the game **(being tested)**
 - 2026-12-21 · Game Boy and Game Boy Color link cable that connects by itself too, when both games enter their link menu **(being tested)**
@@ -17,12 +20,11 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 - 2026-12-21 · Two R36S on the same cable find each other **(being tested)**
 - 2026-12-21 · Every match runs in performance mode, and the console tells when the other one needs an update or the cable has no power **(being tested)**
 - 2026-12-20 · Game Boy and Game Boy Color link cable between two consoles **(being tested)**
-- 2026-12-20 · Two-player games (NES, Super Nintendo, Master System, Mega Drive, PC Engine, PlayStation, arcade) between two consoles **(being tested)**
+- 2026-12-20 · Two-player games (NES, Super Nintendo, Master System, Mega Drive, PC Engine, arcade) between two consoles **(being tested)**
 - 2026-12-20 · A copy of the save is kept before every match (the last 5), and you can go back to one from Save states **(being tested)**
 - 2026-12-20 · Play through a PC: both consoles on the PC's USB cables, the PC relays the match
 - 2026-12-20 · **USB** in Settings: turn the PC's access over the cable on or off
-
-- 2026-12-21 · Master System, Mega Drive, SG-1000 and Sega CD matches between a GA36 and an R36S (one save state format on both) **(being tested)**
+- 2026-12-21 · Master System, Mega Drive and SG-1000 matches between a GA36 and an R36S (one save state format on both) **(being tested)**
 
 ### Tools for developers
 
@@ -37,7 +39,7 @@ What Lume Retro OS gained for the player, newest first. Dates are when the work 
 
 - 2026-12-21 · **Install on card 2**: format a card in slot 2 and install Lume for both consoles on it, with the games partition up to its end
 - 2026-12-21 · "Optimize now" also repairs the system partition of the card
-- 2026-12-21 · One emulator per system, chosen to run well on both consoles (arcade keeps its alternatives, Nintendo 64 has two)
+- 2026-12-21 · One emulator per system, chosen to run well on both consoles (arcade keeps its alternatives)
 - 2026-12-19 · New base: Alpine 3.25 and a newer Linux kernel, with the newest stable graphics drivers
 - 2026-12-19 · **About** in Settings: system version, kernel, libraries and the full package list
 - 2026-12-19 · **Suspend when idle**: the console sleeps by itself after a while in the launcher (never during a game)

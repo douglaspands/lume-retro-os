@@ -5,7 +5,7 @@
 Dois consoles com o Lume, ligados por um **cabo USB-C para USB-C** na porta OTG de cada um, jogam juntos. Para quem joga, o jeito é um só, qualquer que seja o console emulado:
 
 - **Game Boy, Game Boy Color e Game Boy Advance**: o cabo faz o papel do cabo link de antigamente. Cada console roda o **seu** jogo e o **seu** save; podem ser jogos diferentes que conversam (as trocas entre versões de uma mesma série, por exemplo). A ligação acontece quando o jogo entra no modo de link dele.
-- **Os outros (NES, Super Nintendo, Mega Drive, PC Engine, PlayStation, arcade, Nintendo 64...)**: os dois rodam o **mesmo** jogo; cada console é um jogador (quem hospeda é o jogador 1). O save do segundo console não muda. O Super Nintendo também funciona entre um GA36 e um R36S.
+- **Os outros (NES, Super Nintendo, Mega Drive, PC Engine, arcade, Nintendo 64...)**: os dois rodam o **mesmo** jogo; cada console é um jogador (quem hospeda é o jogador 1). O save do segundo console não muda. O Super Nintendo também funciona entre um GA36 e um R36S.
 
 As telas dizem só "jogar com outro console".
 
@@ -107,7 +107,8 @@ Alguns jogos de Game Boy Advance têm o modo de **um cartucho só**: um console 
 
 - Os dois consoles com a mesma versão do Lume.
 - Nos sistemas que não são Game Boy, o mesmo jogo nos dois, com o mesmo emulador.
-- O 32X, por enquanto, só entre dois consoles do mesmo modelo (dois GA36 ou dois R36S).
+- Sega CD, 32X e PlayStation estão com a partida **pausada**: o console que hospeda ainda não chega à velocidade cheia, então a opção não aparece nesses jogos.
+- Se você escolheu para um jogo um emulador que não faz partida, a partida usa o emulador do sistema; jogando sozinho, vale a sua escolha.
 
 Se o seu progresso estragar, volte o save pelas [cópias do save](pt-Save-states-e-copias-do-save).
 

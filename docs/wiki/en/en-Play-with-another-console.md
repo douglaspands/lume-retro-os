@@ -5,7 +5,7 @@
 Two consoles with Lume, joined by a **USB-C to USB-C cable** on each one's OTG port, play together. For the player there is one way to do it, whatever the emulated console:
 
 - **Game Boy, Game Boy Color and Game Boy Advance**: the cable plays the part of the old link cable. Each console runs **its own** game and **its own** save; they can be different games that talk to each other (trades between versions of the same series, for example). The link starts when the game enters its link mode.
-- **The others (NES, Super Nintendo, Mega Drive, PC Engine, PlayStation, arcade, Nintendo 64...)**: both run the **same** game; each console is a player (the host is player 1). The second console's save does not change. Super Nintendo also works between a GA36 and an R36S.
+- **The others (NES, Super Nintendo, Mega Drive, PC Engine, arcade, Nintendo 64...)**: both run the **same** game; each console is a player (the host is player 1). The second console's save does not change. Super Nintendo also works between a GA36 and an R36S.
 
 The screens only say "play with another console".
 
@@ -107,7 +107,8 @@ Some Game Boy Advance games have a **single-cartridge** mode: one console has th
 
 - Both consoles with the same version of Lume.
 - On systems other than the Game Boy, the same game on both, with the same emulator.
-- The 32X, for now, only between two consoles of the same model (two GA36 or two R36S).
+- Sega CD, 32X and PlayStation matches are **paused**: the console that hosts does not reach full speed yet, so the option does not show for those games.
+- If you set a game to an emulator that cannot play a match, the match uses the system's emulator; playing alone keeps your choice.
 
 If your progress gets spoiled, bring the save back from the [save copies](en-Save-states-and-save-copies).
 
