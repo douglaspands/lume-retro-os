@@ -1,0 +1,26 @@
+# link-perf: which fbneo build a match should use, per console. The GA36 (armv7) ships
+# fbneo_pgo_lume (+7% and +2% standalone, lume-gpu 5.8); the R36S (aarch64) has no PGO profile yet
+# and runs the upstream fbneo of the image, whose flags are the distro's. fbneo_lume is the same
+# source with the console's CPU flags and no profile (the control of pgo-fbneo.toml); it is a test
+# package copied to the card with its .info before the run. A core that is not installed is a
+# result ("not-installed"), so one plan serves both consoles: on the R36S the PGO variant ends at once
+# and fbneo_lume is the real question; on the GA36 the PGO variant is the image's core and fbneo_lume
+# the control.
+# Not repeated: fbneo_lto_lume and fbneo_cyclone_lume (lto-arcade.toml, cyclone-fbneo.toml: no
+# gain; Cyclone also breaks the save state between the two CPU families).
+# Prerequisite: the games open in fbneo by the card's per-game core choice (A is written as that
+# core for the run and put back).
+# Run: .venv/bin/python tests/device/tuning_ab.py link-perf-arcade-build --console r36s [--dry-run]
+description = "fbneo builds for a match: the image's core against fbneo_lume and fbneo_pgo_lume"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "fbneo"
+system = "arcade"
+positions = [1, 2]
+
+[[core.variant]]
+core = "fbneo_lume"
+
+[[core.variant]]
+core = "fbneo_pgo_lume"

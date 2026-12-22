@@ -1,0 +1,53 @@
+# link-perf: PlayStation in a match (the link suite, 2026-12-21: ~50 fps on the R36S and 58.8 on the
+# GA36 of 60, performance mode). The core is pcsx_rearmed_lume. A match differs from the standalone
+# runs of docs/tuning/ in two ways that this plan makes visible:
+#   * patch 0002 of the core turns the dynarec compile thread off while RetroArch says the session
+#     is netplay, so a standalone run (thread on, "auto") does not show the cost of a match: the
+#     first variant is the standalone equivalent of that;
+#   * RetroArch saves the state (4.25 MB) every frame and the SPU/GPU threads must be quiet at that
+#     point, so a thread that overlaps work in a standalone run may stall in a match.
+#
+# Already measured and refused, so NOT repeated (docs/tuning/ga36.md and r36s.md, threads-psx.toml,
+# video-thread-psx.toml, pacing-psx-ga36.toml): the SPU thread (pcsx_rearmed_spu_thread), RetroArch's
+# video thread off, vsync off / adaptive vsync / hard sync / frame delay auto, swapchain 2, audio
+# latency 96, lowest resampler, Mesa alt, the dmabuf and no-AFBC frame upload. alsathread and the
+# video thread are on in the image.
+#
+# Determinism: none of the options below enters the state that the two consoles compare
+# (reverb and interpolation change the audio samples, dithering the picture), but they must be equal
+# on both consoles; netplay does not synchronise core options. Reverb and interpolation off cost
+# sound quality: they are a "match only" idea at best (the catalog's core_options mechanism of the
+# GB cable mode could apply them for a match), never a default.
+# Run: .venv/bin/python tests/device/tuning_ab.py link-perf-psx --console r36s [--dry-run]
+#      [--only pcsx_rearmed_lume:drc-thread-off]   (the same on --console ga36)
+description = "PS1 in a match: dynarec thread off (as in a match), GPU thread, reverb, interpolation, dithering"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "pcsx_rearmed_lume"
+system = "psx"
+positions = [1, 2]
+
+[[core.variant]]
+name = "drc-thread-off"
+options = { pcsx_rearmed_drc_thread = "disabled" }
+
+[[core.variant]]
+name = "gpu-thread-off"
+options = { pcsx_rearmed_gpu_thread_rendering = "disabled" }
+
+[[core.variant]]
+name = "reverb-off"
+options = { pcsx_rearmed_spu_reverb = "disabled" }
+
+[[core.variant]]
+name = "spu-interp-off"
+options = { pcsx_rearmed_spu_interpolation = "off" }
+
+[[core.variant]]
+name = "dithering-off"
+options = { pcsx_rearmed_dithering = "disabled" }
+
+[[core.variant]]
+name = "lite-combo"
+options = { pcsx_rearmed_drc_thread = "disabled", pcsx_rearmed_spu_reverb = "disabled", pcsx_rearmed_spu_interpolation = "off", pcsx_rearmed_dithering = "disabled" }

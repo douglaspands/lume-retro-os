@@ -1,0 +1,40 @@
+# link-perf (the link suite, 2026-12-21: arcade ran at ~46 fps on the GA36 and ~51 on the R36S of 60
+# in a match, in performance mode). In a match every arcade board runs on fbneo (fbneo_pgo_lume on
+# the armv7 GA36, fbneo on the aarch64 R36S): the default fbalpha2012 and mame2003_plus are refused
+# by RetroArch's netplay. fbneo is the slow core (80% at 1200 MHz on the GA36, docs/tuning/ga36.md).
+#
+# Already measured and refused, so NOT repeated here (fbneo-options.toml, 2026-11-20): frameskip
+# Auto and Fixed 1, sample and FM interpolation off, sample rate 44100, CPU clock 80%; also LTO,
+# Cyclone (it breaks the save state between the two CPU families), mimalloc, alsathread, video
+# threaded off, swapchain 2, audio latency 96, lowest resampler. PGO and the 1200 MHz point
+# (D12) were accepted and are in the image.
+#
+# What is new: the 32-bit video output (fbneo-allow-depth-32, on by default: off falls back to
+# 16-bit output, half the frame memory to write and upload; whether it is cheaper on this core is
+# exactly what the run tells) and the audio-buffer-driven frameskip (Manual; only Auto and Fixed
+# were tried). A frameskip changes the picture only (the emulation runs every frame, the state is
+# the same), so it keeps the two consoles in step, but it is a picture trade: judge it by eye
+# before it could ever be a match option.
+#
+# Prerequisite: the games at these positions open in fbneo by the card's per-game core choice (an
+# option run refuses another core). Do not set any option that changes the emulation (CPU clock
+# adjust, region) without setting it on both consoles: netplay does not synchronise core options.
+# The build comparison (fbneo_lume, the plain flags for the aarch64 R36S) is in
+# link-perf-arcade-build.toml: a plan cannot mix core and option variants of one game.
+# Run: .venv/bin/python tests/device/tuning_ab.py link-perf-arcade --console ga36 [--dry-run]
+#      [--only fbneo:depth32-off]   (the same on --console r36s)
+description = "Match speed of the arcade boards on fbneo: pixel depth and manual frameskip"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "fbneo"
+system = "arcade"
+positions = [1, 2]
+
+[[core.variant]]
+name = "depth32-off"
+options = { fbneo-allow-depth-32 = "disabled" }
+
+[[core.variant]]
+name = "frameskip-manual-45"
+options = { fbneo-frameskip-type = "Manual", fbneo-frameskip-manual-threshold = "45" }
