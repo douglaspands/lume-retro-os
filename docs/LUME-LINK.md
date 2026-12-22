@@ -580,15 +580,17 @@ Valores lidos nas fontes, não medidos: o `savestate_features` do `.info` do `li
 |---|---|---|---|---|---|---|
 | NES | `fceumm` (o `nestopia` saiu da imagem em 2026-12-21: um core por sistema) | deterministic | nenhum | sim | 1 + 2 | modo `pads` (11.1) |
 | SNES | `snes9x2005_plus_lume` | deterministic | nenhum (mas o tamanho do estado muda entre 32 e 64 bits) | sim, com os patches 0001 e 0002 dos builds `_lume` (11.9; prova no aparelho pendente) | 1 + 2 | modo `pads` (11.1) |
-| Master System, Mega Drive, SG-1000, Sega CD | `genesis_plus_gx_lume` | deterministic | nenhum com o patch 0001 dos builds `_lume` (o upstream avisa `PLATFORM_DEPENDENT`) | sim, com o patch (11.7; prova no aparelho na 11.8) | 1 + 2 | modo `pads` |
-| 32X | `picodrive_lume` | deterministic | nenhum | a provar (`same` com `arch`) | 1 + 2 | modo `pads`; só entre consoles da mesma arquitetura até a prova da 11.6 |
+| Master System, Mega Drive, SG-1000, Sega CD | `genesis_plus_gx_lume` | deterministic | nenhum com o patch 0001 dos builds `_lume` (o upstream avisa `PLATFORM_DEPENDENT`) | sim, com o patch (11.7; prova no aparelho na 11.8) | 1 + 2 | modo `pads`; no Sega CD **pausado** (`paused`, 11.11: o centro fica abaixo da velocidade cheia) |
+| 32X | `picodrive_lume` | deterministic | nenhum | a provar (`same` com `arch`) | 1 + 2 | modo `pads` **pausado** (`paused`, 11.11: o centro a 48,6 de 50 fps) |
 | TurboGrafx-16 e -CD | `mednafen_pce_fast` | deterministic | nenhum | sim | 1 + 2 | modo `pads` |
 | Atari 2600 | `stella_lume` | deterministic | nenhum | sim | 1 + 2 | modo `pads` |
-| PlayStation | `pcsx_rearmed_lume` | deterministic | nenhum | sim | 2 + 2 | modo `pads`, com o patch 0002 do core |
-| Arcade, CPS-1, CPS-2, CPS-3, Neo Geo | `fbneo`, `fbneo_pgo_lume` | deterministic | `ENDIAN_DEPENDENT` (os dois são little-endian) | sim | 2 + 2 | modo `pads`; o jogo abre no FinalBurn Neo |
-| Arcade, CPS-1, CPS-2, Neo Geo | `fbalpha2012` (o padrão) | serialized | nenhum | — | — | **fora**: o RetroArch recusa |
+| PlayStation | `pcsx_rearmed_lume` | deterministic | nenhum | sim | 2 + 2 | modo `pads`, com o patch 0002 do core; **pausado** (`paused`, 11.11: o centro a ~50 fps e o GA36 sem memória como centro) |
+| Arcade, CPS-1, CPS-2, CPS-3, Neo Geo | `fbneo`, `fbneo_pgo_lume` | deterministic | `ENDIAN_DEPENDENT` (os dois são little-endian) | sim | 2 + 2 | modo `pads` (alternativa; o CPS-3 só nele) |
+| Arcade, CPS-1, CPS-2, Neo Geo | `fbalpha2012_lume` (o padrão) | deterministic (com os patches 0001–0007, 11.10) | nenhum | sim, estado igual byte a byte nos dois | 1 + 2 | modo `pads` (11.10) |
 | Arcade | `mame2003_plus`, `mame2003_plus_pgo_lume` | basic | nenhum | — | — | **fora**: o RetroArch recusa |
 | Game Gear | `genesis_plus_gx_lume` | — | — | — | — | **fora**: um controle só (o cabo Gear-to-Gear não é emulado pelo core) |
+
+**Escolha de core por jogo (11.10).** Quando o jogador escolheu para um jogo um core que não faz partida (por exemplo o `mame2003_plus` numa placa, mais rápido no GA36), a partida abre o jogo no core do sistema nos dois consoles; a escolha continua valendo para o jogo sozinho e o cartão não muda (`link_effective` no lume-ui).
 | Doom | `prboom_lto_lume` | basic | — | — | — | **fora**: o core tem um jogador; o multijogador do Doom é o jogo em rede dele mesmo, não dois controles |
 | GB, GBC, GBA | — | — | — | — | — | cabo link (seções acima, 7.x e 8.x) |
 | N64, PSP | — | — | — | — | — | outro estudo |

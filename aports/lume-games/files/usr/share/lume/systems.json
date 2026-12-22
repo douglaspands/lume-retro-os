@@ -340,10 +340,10 @@
       {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["snes"],
        "retroarch": {"netplay_input_latency_frames_min": "1", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
     "genesis_plus_gx_lume": {"package": "libretro-genesis-plus-gx-lume", "file": "genesis_plus_gx_lume_libretro.so", "link": [
-      {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["mastersystem", "megadrive", "sg1000", "segacd"],
+      {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["mastersystem", "megadrive", "sg1000", "segacd"], "paused": ["segacd"],
        "retroarch": {"netplay_input_latency_frames_min": "1", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
     "picodrive_lume": {"package": "libretro-picodrive-lume", "file": "picodrive_lume_libretro.so", "link": [
-      {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game", "arch"], "systems": ["sega32x"],
+      {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game", "arch"], "systems": ["sega32x"], "paused": ["sega32x"],
        "retroarch": {"netplay_input_latency_frames_min": "1", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
     "gambatte_lume": {"package": "libretro-gambatte-lume", "file": "gambatte_lume_libretro.so", "link": [
       {"id": "cable", "max": 2, "how": "core_options", "same": ["core_version"],
@@ -376,7 +376,7 @@
       {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["pcengine", "pcenginecd"],
        "retroarch": {"netplay_input_latency_frames_min": "1", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
     "pcsx_rearmed_lume": {"package": "libretro-pcsx-rearmed-lume", "file": "pcsx_rearmed_lume_libretro.so", "link": [
-      {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["psx"],
+      {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["psx"], "paused": ["psx"],
        "retroarch": {"netplay_input_latency_frames_min": "2", "netplay_input_latency_frames_range": "2", "netplay_check_frames": "600", "netplay_client_swap_input": "true", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
     "stella_lume": {"package": "libretro-stella-lume", "file": "stella_lume_libretro.so", "link": [
       {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["atari2600"],

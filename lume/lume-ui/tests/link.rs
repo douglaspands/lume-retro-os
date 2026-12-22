@@ -179,6 +179,32 @@ fn the_line_shows_only_with_another_console_and_a_game_that_links() {
 }
 
 #[test]
+fn a_game_on_a_core_without_a_match_plays_it_on_the_core_of_its_system() {
+    // the player picked another core for one game (faster alone, no match): the match opens it
+    // on the system's core, and the choice stays for the game alone (lume-link 11.10)
+    let mut c = card("fallback", 2);
+    c.catalog.systems.iter_mut().find(|s| s.id == "snes").unwrap().alt_cores = vec!["snes9x".into()];
+    let games = c.root.join("storage/system/lume/games");
+    fs::create_dir_all(&games).unwrap();
+    fs::write(games.join("snes.toml"), "[\"Game 0000.sfc\".emulator]\nrunner = \"retroarch\"\ncore = \"snes9x\"\n").unwrap();
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(1))));
+    open_game_menu(&mut a);
+    assert!(draw(&mut a).has_text("Play with another console"));
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    let sent = requests(&mut f);
+    let Request::Invite { offer: o, .. } = &sent[0] else { panic!("{sent:?}") };
+    assert_eq!(o.core, "snes9x2005_plus_lume");
+    let st = LinkState { play: Some(Play { invite: 0x0100_0001, from: 1, offer: offer("Game 0000"), start: start("10.55.237.17:0"), auto: false }), ..LinkState { phase: Phase::Starting, ..session(1) } };
+    a.handle(link(Some(st)));
+    let file = launch_file(&c);
+    assert!(file.lines().any(|l| l == "core=snes9x2005_plus_lume"), "{file}");
+    assert!(file.lines().any(|l| l == "link=center 10.55.237.17:55435 pads"), "{file}");
+    assert!(fs::read_to_string(games.join("snes.toml")).unwrap().contains("snes9x\""), "the game's choice stays");
+}
+
+#[test]
 fn the_idle_launcher_never_wakes_for_the_link() {
     let c = card("idle", 1);
     let (mut a, _f) = app(&c, "en");

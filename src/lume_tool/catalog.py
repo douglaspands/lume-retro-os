@@ -43,7 +43,9 @@ LINK_HOWS = {"input", "netpacket", "core_options"}
 # CPU architecture (a core whose state or timing differs between armv7 and aarch64)
 LINK_SAME = {"core_version", "game", "arch"}
 LINK_FIELDS = {"id", "max", "how", "same"}
-LINK_OPTIONAL = {"systems", "retroarch", "core_options", "content", "bios"}
+LINK_OPTIONAL = {"systems", "retroarch", "core_options", "content", "bios", "paused"}
+# `paused`: systems of the mode whose match is paused, kept in the catalog and offered nowhere (a
+# match that does not reach full speed yet, lume-link 11.11)
 # Who needs the game (lume-link P-150): `all` (the default: every console opens its own game) or
 # `host` (only the console that hosts has it; the others open the core with no content and get
 # the program over the link, the GBA single-pak start). A `host` mode is `netpacket` and never
@@ -278,6 +280,11 @@ def link_errors(core: str, modes, users: set[str]) -> list[str]:
         if (not isinstance(systems, list) or not systems
                 or not all(isinstance(x, str) for x in systems) or not set(systems) <= users):
             errs.append(f"{where}: systems must be a non-empty list of systems of this core")
+        paused = m.get("paused", [])
+        if (not isinstance(paused, list) or not all(isinstance(x, str) for x in paused)
+                or len(set(paused)) != len(paused)
+                or (isinstance(systems, list) and not set(paused) <= set(systems))):
+            errs.append(f"{where}: paused must be a list of systems of the mode")
         if not _cfg_ok(m.get("retroarch", {})):
             errs.append(f"{where}: retroarch must map [a-z0-9_]+ keys to text without quotes "
                         "or line ends")
@@ -338,9 +345,12 @@ def _core_options_errors(where: str, m: dict) -> list[str]:
 
 
 def link_modes(cat: dict, system_id: str, core: str) -> list[dict]:
-    """The link modes of `core` for one system, the preferred first (empty: no link)."""
+    """The link modes of `core` for one system, the preferred first (empty: no link). A paused
+    system has none: the consoles do not play it (measuring it again takes a build without
+    the pause)."""
     modes = cat["cores"].get(core, {}).get("link", [])
-    return [m for m in modes if system_id in m.get("systems", [system_id])]
+    return [m for m in modes if system_id in m.get("systems", [system_id])
+            and system_id not in m.get("paused", [])]
 
 
 def retroarch_lines(mode: dict) -> list[str]:

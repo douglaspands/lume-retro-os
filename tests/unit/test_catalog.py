@@ -448,6 +448,9 @@ PADS = {
 # another 68000/Z80 core per architecture (PicoDrive). Genesis Plus GX left it with lume-link
 # 11.7: the patch of its _lume builds writes the same state on 32 and 64 bits
 SAME_ARCH = {"picodrive_lume"}
+# the match is paused (lume-link 11.11, the user, 2026-12-22): the center stays below full speed,
+# and the GA36 runs out of memory as the PS1 center
+PAUSED = {"segacd", "sega32x", "psx"}
 # heavy on the GA36: a replayed frame costs more, so the latency starts at 2 frames
 HEAVY = {"pcsx_rearmed_lume", "fbneo", "fbneo_pgo_lume"}
 
@@ -457,7 +460,11 @@ def test_two_pad_systems_have_the_input_mode_on_their_cores():
         for arch in ("armv7", "aarch64"):
             for e in catalog.emulators(s, arch):
                 modes = catalog.link_modes(CAT, s["id"], e["core"]) if "core" in e else []
-                if e.get("core") in PADS.get(s["id"], ()):
+                if s["id"] in PAUSED and e.get("core") in PADS[s["id"]]:
+                    # kept in the catalog, offered nowhere
+                    raw = CAT["cores"][e["core"]]["link"]
+                    assert modes == [] and any(s["id"] in m.get("paused", []) for m in raw), s["id"]
+                elif e.get("core") in PADS.get(s["id"], ()):
                     assert [m["id"] for m in modes] == ["pads"], (s["id"], e["core"])
                     m = modes[0]
                     same = ["core_version", "game"] + (["arch"] if e["core"] in SAME_ARCH else [])
@@ -487,7 +494,7 @@ def test_two_pad_systems_have_the_input_mode_on_their_cores():
 
 def test_every_two_pad_system_links_on_its_default_core_but_the_fb_alpha_boards():
     for s in CAT["systems"]:
-        if s["id"] not in PADS:
+        if s["id"] not in PADS or s["id"] in PAUSED:
             continue
         for arch in ("armv7", "aarch64"):
             core = catalog.default_core(s, arch)
@@ -516,6 +523,18 @@ def test_input_mode_settings_for_a_weak_console():
     assert 'netplay_input_latency_frames_range = "2"' in lines
     # the console's own pad drives the player the host gives it
     assert 'netplay_client_swap_input = "true"' in lines
+
+
+def test_a_paused_system_keeps_its_mode_and_is_offered_nowhere():
+    mode = {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"],
+            "systems": ["nes", "snes"], "paused": ["snes"]}
+    assert catalog.link_errors("c", [mode], {"nes", "snes"}) == []
+    cat = {"cores": {"c": {"link": [mode]}}}
+    assert catalog.link_modes(cat, "nes", "c") == [mode]
+    assert catalog.link_modes(cat, "snes", "c") == []
+    for bad in (["gba"], "snes", ["snes", "snes"], [1]):
+        errs = catalog.link_errors("c", [{**mode, "paused": bad}], {"nes", "snes"})
+        assert any("paused must be" in e for e in errs), bad
 
 
 def test_validator_checks_the_link_modes():

@@ -83,6 +83,10 @@ pub struct LinkMode {
     /// a `host` mode: the files of the BIOS folder a console without the game needs
     #[serde(default)]
     pub bios: Vec<String>,
+    /// systems of the mode whose match is paused: kept in the catalog, offered nowhere (a
+    /// match that does not reach full speed yet, lume-link 11.11)
+    #[serde(default)]
+    pub paused: Vec<String>,
 }
 
 fn content_all() -> String {
@@ -107,7 +111,7 @@ impl LinkRole {
 
 impl LinkMode {
     pub fn serves(&self, system: &str) -> bool {
-        self.systems.is_empty() || self.systems.iter().any(|s| s == system)
+        !self.paused.iter().any(|s| s == system) && (self.systems.is_empty() || self.systems.iter().any(|s| s == system))
     }
 
     /// Only consoles of the same CPU architecture play together (`arch` in `same`): RetroArch
@@ -541,12 +545,9 @@ mod tests {
             ("mastersystem", "genesis_plus_gx_lume", false, "1"),
             ("megadrive", "genesis_plus_gx_lume", false, "1"),
             ("sg1000", "genesis_plus_gx_lume", false, "1"),
-            ("segacd", "genesis_plus_gx_lume", false, "1"),
-            ("sega32x", "picodrive_lume", true, "1"),
             ("pcengine", "mednafen_pce_fast", false, "1"),
             ("pcenginecd", "mednafen_pce_fast", false, "1"),
             ("atari2600", "stella_lume", false, "1"),
-            ("psx", "pcsx_rearmed_lume", false, "2"),
             ("arcade", "fbneo", false, "2"),
             ("cps3", "fbneo", false, "2"),
             ("neogeo", "fbneo_pgo_lume", false, "2"),
@@ -562,6 +563,11 @@ mod tests {
             assert!(cfg.contains("run_ahead_enabled = \"false\"\n"), "{cfg}");
             assert!(cfg.contains("netplay_input_latency_frames_range = \"2\"\n"), "{cfg}");
             assert!(cfg.contains(&format!("netplay_input_latency_frames_min = \"{min}\"\n")), "{cfg}");
+        }
+        // paused (lume-link 11.11): the mode stays in the catalog, no system offers it
+        for (system, core) in [("segacd", "genesis_plus_gx_lume"), ("sega32x", "picodrive_lume"), ("psx", "pcsx_rearmed_lume")] {
+            assert!(cat.link_modes(system, core).is_empty(), "{system}");
+            assert!(cat.cores[core].link.iter().any(|m| m.paused.iter().any(|s| s == system)), "{system}");
         }
         // same core, a system without a second pad; a core only the card names; the arcade
         // default refused by RetroArch's netplay. GBA links by the gpsp cable (netpacket)

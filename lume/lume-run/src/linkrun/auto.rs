@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(auto_way(&cat, "gb", "gambatte_lume"), Some(AutoWay::Cable { port: 56400 }));
         assert_eq!(auto_way(&cat, "gba", "gpsp_lume"), Some(AutoWay::Netplay));
         // a mode without a port option: the default port
-        let mode = LinkMode { id: "c".into(), max: 2, how: "core_options".into(), same: Vec::new(), systems: Vec::new(), retroarch: Default::default(), core_options: Default::default(), content: "all".into(), bios: Vec::new() };
+        let mode = LinkMode { id: "c".into(), max: 2, how: "core_options".into(), same: Vec::new(), systems: Vec::new(), retroarch: Default::default(), core_options: Default::default(), content: "all".into(), bios: Vec::new(), paused: Vec::new() };
         assert_eq!(cable_port(&mode), CABLE_PORT);
         // the line the core reads, written whole and taken away
         let server: std::net::SocketAddr = "10.55.237.17:56400".parse().unwrap();

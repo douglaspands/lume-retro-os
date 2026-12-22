@@ -2528,7 +2528,8 @@ impl<S: SystemAdapter> App<S> {
     /// its current save (no state loaded), with the `link=` line lume-run opens the match by.
     /// False when the launch file was not written.
     fn launch_linked(&mut self, g: GameRef, link: String) -> bool {
-        let eff = self.effective(g.sys, Some(g));
+        // the core of the match: the game's own when it links, else the system's
+        let eff = self.link_effective(g).unwrap_or_else(|| self.effective(g.sys, Some(g)));
         let Some(runner) = self.runner_of(&eff.emulator).cloned() else {
             lume_core::log::line("lume-ui", &format!("runner {} missing", eff.emulator.runner));
             return false;

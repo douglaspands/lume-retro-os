@@ -39,4 +39,5 @@ def test_versioned_table_is_sorted_and_clean():
 def test_the_pinned_sources_are_the_cores_of_the_image():
     packages = (at.REPO_ROOT / "rootfs/packages.txt").read_text().split()
     for package in at.LISTS:
-        assert package in packages
+        # the image may carry the Lume build of the same pinned source (fbalpha2012, lume-link)
+        assert package in packages or f"{package}-lume" in packages, package

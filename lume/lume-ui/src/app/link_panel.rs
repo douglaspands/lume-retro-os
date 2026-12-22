@@ -273,16 +273,34 @@ impl<S: SystemAdapter> App<S> {
             .unwrap_or_default()
     }
 
-    /// The core a game runs on, when it is a libretro core (only RetroArch plays a match).
-    fn link_core(&self, g: GameRef) -> Option<String> {
-        let eff = self.effective(g.sys, Some(g));
+    /// The libretro core of `eff` when it links the system `id` (only RetroArch plays a match).
+    fn linking_core(&self, id: &str, eff: &lume_core::options::Effective) -> Option<String> {
         let libretro = self.runner_of(&eff.emulator).is_some_and(|r| r.kind == lume_core::runner::Kind::Libretro);
-        eff.emulator.core.filter(|_| libretro)
+        eff.emulator.core.clone().filter(|c| libretro && !self.catalog.link_modes(id, c).is_empty())
+    }
+
+    /// What a game opens with in a match: its own choice when that core links, else the
+    /// system's (the player's core for one game is often a faster one without a match, like
+    /// mame2003_plus for some boards on the GA36; it stays for the game alone, lume-link 11.10).
+    /// None: neither links.
+    pub(super) fn link_effective(&self, g: GameRef) -> Option<lume_core::options::Effective> {
+        let id = &self.lib.systems[g.sys].id;
+        let own = self.effective(g.sys, Some(g));
+        if self.linking_core(id, &own).is_some() {
+            return Some(own);
+        }
+        let sys = self.effective(g.sys, None);
+        self.linking_core(id, &sys).map(|_| sys)
+    }
+
+    /// The core a game plays a match on (`link_effective`).
+    fn link_core(&self, g: GameRef) -> Option<String> {
+        self.link_effective(g).and_then(|e| e.emulator.core)
     }
 
     /// The game has a link mode in the catalog for its core.
     fn game_links(&self, g: GameRef) -> bool {
-        self.link_core(g).is_some_and(|core| !self.catalog.link_modes(&self.lib.systems[g.sys].id, &core).is_empty())
+        self.link_core(g).is_some()
     }
 
     /// "Play with another console" in the game menu: a game that links, and another console on
@@ -637,11 +655,16 @@ impl<S: SystemAdapter> App<S> {
             }
             let console = self.options.system(&s.id);
             let games = self.options.games(&s.id);
+            let system_core = {
+                let eff = lume_core::options::Options::resolve_layers(s, &self.arch, &console, &Default::default());
+                self.linking_core(&s.id, &eff)
+            };
             for g in self.lib.games_of(sys) {
                 let layer = games.get(self.lib.path(g)).cloned().unwrap_or_default();
                 let eff = lume_core::options::Options::resolve_layers(s, &self.arch, &console, &layer);
-                let libretro = self.runner_of(&eff.emulator).is_some_and(|r| r.kind == lume_core::runner::Kind::Libretro);
-                if libretro && eff.emulator.core.as_deref() == Some(offer.core.as_str()) {
+                // the game's own core when it links, else the system's (link_effective)
+                let core = self.linking_core(&s.id, &eff).or_else(|| system_core.clone());
+                if core.as_deref() == Some(offer.core.as_str()) {
                     out.push(g);
                 }
             }
