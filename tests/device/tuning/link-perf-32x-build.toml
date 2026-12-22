@@ -1,0 +1,17 @@
+# link-perf: the LTO build of picodrive against the plain _lume build on the 32X (the match of
+# 2026-12-21 read 49.2 of 50 fps). LTO was measured on the 32X (dynarec-cores.toml, 2026-12-07: 912
+# MHz at full speed) but never against picodrive_lume on the same game, so its worth is unknown. The
+# B core is a test package (`lume pkg <console> libretro-picodrive-lto-lume`) copied to the card with
+# its .info first; "not-installed" is a result otherwise. A 32X match is armv7 with armv7 until the
+# mixed-pair proof (docs/LUME-LINK.md), so the GA36 is the console that matters here.
+# Run: .venv/bin/python tests/device/tuning_ab.py link-perf-32x-build --console ga36 [--dry-run]
+description = "32X: picodrive_lume against picodrive_lto_lume"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "picodrive_lume"
+system = "sega32x"
+position = 1
+
+[[core.variant]]
+core = "picodrive_lto_lume"

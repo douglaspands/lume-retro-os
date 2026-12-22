@@ -1,0 +1,45 @@
+# link-perf: Sega 32X in a match (the link suite, 2026-12-21: 49.2 of 50 fps, 98.4%, just under the
+# 98% line of the suite and not yet measured in the performance-mode round). The core is
+# picodrive_lume with the SH-2 dynarec (use_sh2drc, lume-gpu 5.11: 38.7% -> full speed standalone).
+# The match mode of the 32X carries `arch` in `same`: both consoles must be the same CPU family
+# until the mixed-pair proof (docs/LUME-LINK.md).
+#
+# Already measured, so NOT repeated: the core itself against the upstream picodrive (sega-cores.toml
+# and dynarec-cores.toml), LTO of gpsp and picodrive (dynarec-cores.toml, 2026-12-07), the sound
+# quality options on Mega Drive games (picodrive-sound.toml: FM filter and native rate cost about
+# 1% and are quality options, not speed ones), alsathread, swapchain 2.
+#
+# What is new:
+#   * the output sound rate (the FM is computed AT the output rate in picodrive, so a lower rate is
+#     less work; 44100 is the default) - a quality trade, and it must be the same on both consoles;
+#   * the "good" renderer (default "accurate"): faster, but the study of docs/tuning/picodrive-ab.md
+#     says not to change it (mid-frame palette changes); keep it as a measurement of how much the
+#     renderer is worth, and judge the picture by eye before anything else;
+#   * frameskip auto (picture only).
+# The LTO build against the plain _lume build is in link-perf-32x-build.toml (a plan cannot mix core
+# and option variants of one game).
+# Run: .venv/bin/python tests/device/tuning_ab.py link-perf-32x --console ga36 [--dry-run]
+#      [--only picodrive_lume:sound-22050]
+description = "32X in a match: output sound rate, renderer, frameskip"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "picodrive_lume"
+system = "sega32x"
+position = 1
+
+[[core.variant]]
+name = "sound-22050"
+options = { picodrive_sound_rate = "22050" }
+
+[[core.variant]]
+name = "sound-32000"
+options = { picodrive_sound_rate = "32000" }
+
+[[core.variant]]
+name = "renderer-good"
+options = { picodrive_renderer = "good" }
+
+[[core.variant]]
+name = "frameskip-auto"
+options = { picodrive_frameskip = "auto" }

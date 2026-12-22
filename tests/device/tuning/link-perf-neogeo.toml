@@ -1,0 +1,32 @@
+# link-perf: Neo Geo in a match (the link suite, 2026-12-21: 58.8 of 59.18 fps, barely over the line;
+# the family was not measured again in the performance-mode round). Neo Geo in a match runs on
+# fbneo (fbneo_pgo_lume on the GA36): the system's default fbalpha2012 is refused by netplay.
+#
+# Standalone on the GA36 (docs/tuning/ga36.md, 2026-11-20, three games): fbneo 100.2% at 1008 MHz,
+# fbalpha2012 100.2% at 810 MHz; PGO and the LTO builds were trained and measured on arcade games
+# #1 to #3 only, never on Neo Geo. The question here is how much clock headroom each build leaves,
+# since a match adds a save state per frame on top. A is fbneo (the core a match uses, written as the
+# per-game core for the run and put back), B the builds below; fbalpha2012 is the reference that
+# cannot run a match. A core that is not installed is a result ("not-installed"): fbneo_pgo_lume
+# exists only for armv7, so on the R36S that variant ends at once.
+#
+# fbneo's own options are the ones of link-perf-arcade.toml (same core): run that plan on a Neo Geo
+# game by setting the card's per-game core to fbneo and a [[core]] with system = "neogeo".
+# Run: .venv/bin/python tests/device/tuning_ab.py link-perf-neogeo --console ga36 [--dry-run]
+#      [--only fbneo:fbneo_pgo_lume]
+description = "Neo Geo on fbneo against fbneo_pgo_lume and fbneo_lume, with fbalpha2012 as reference"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "fbneo"
+system = "neogeo"
+positions = [1, 2, 3]
+
+[[core.variant]]
+core = "fbneo_pgo_lume"
+
+[[core.variant]]
+core = "fbneo_lume"
+
+[[core.variant]]
+core = "fbalpha2012"

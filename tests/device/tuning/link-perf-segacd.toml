@@ -1,0 +1,37 @@
+# link-perf: Sega CD in a match (the link suite, 2026-12-21: ~56 of 59.92 fps; 53.9 before the
+# performance mode). The core is genesis_plus_gx_lume (the only core of the system; the PicoDrive
+# comparison for it lives in sega-cores.toml and in docs/tuning/picodrive-ab.md, and is held back by
+# netplay: its replays are not bit-exact, so it is NOT a candidate for a match).
+#
+# The Sega CD game has no standalone row in docs/tuning/ (the Mega Drive game of the same core runs at
+# full speed at 816 MHz on the GA36): the A runs of this plan are its first standalone baseline, to
+# read against the 6% missing in a match, where a ~1 MB save state per frame comes on top of the CD
+# work (if A is already below full speed standalone, the gap is not a match cost). The options are the
+# ones of the pinned commit (b72b8c96, libretro_core_options.h) that cut work or I/O; the sound chip
+# options (the MAME YM2612 is already the cheapest) and the Nuked cores (2.4x the CPU) are not
+# candidates.
+#   * cd-precache: reads the whole disc image into RAM once (the CHD decoder then runs at load, not
+#     every frame). It needs the image to fit: a 650 MB disc does NOT fit the GA36 (512 MB), so run
+#     it on the R36S only (--console r36s) and watch the free memory; "restart required" is handled
+#     by the run (each run opens the game afresh).
+#   * frameskip-auto: skips the picture of a frame when the audio buffer is low (picture only).
+# Disc format matters too (a compressed CHD costs decode time per frame; an uncompressed cue/bin
+# does not): compare the same disc in both formats by pointing a second game position at the other
+# format; not a plan option, so it is only noted in docs/referencia/link-perf-candidatos.md.
+# Run: .venv/bin/python tests/device/tuning_ab.py link-perf-segacd --console r36s [--dry-run]
+#      [--only genesis_plus_gx_lume:cd-precache]
+description = "Sega CD in a match: disc image cache in RAM, auto frameskip"
+consoles = ["ga36", "r36s"]
+
+[[core]]
+core = "genesis_plus_gx_lume"
+system = "segacd"
+position = 1
+
+[[core.variant]]
+name = "cd-precache"
+options = { genesis_plus_gx_cd_precache = "enabled" }
+
+[[core.variant]]
+name = "frameskip-auto"
+options = { genesis_plus_gx_frameskip = "auto" }

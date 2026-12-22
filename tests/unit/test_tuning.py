@@ -181,6 +181,26 @@ def test_sega_core_plans_are_valid():
             "picodrive_fm_filter", "picodrive_sound_rate", "picodrive_fmchip"}
 
 
+def test_link_perf_plans_are_valid():
+    # the match-speed plans (docs/referencia/link-perf-candidatos.md): every file loads, names no
+    # game, and covers a system the link suite runs in performance mode
+    expected = {"arcade": "arcade", "arcade-build": "arcade", "neogeo": "neogeo", "psx": "psx",
+                "segacd": "segacd", "32x": "sega32x", "32x-build": "sega32x"}
+    for family, system in expected.items():
+        path = REPO / f"tests/device/tuning/link-perf-{family}.toml"
+        plan = tuning.load_plan(path)
+        assert {c.system for c in plan.cores} == {system}, family
+        assert all(c.variants for c in plan.cores), family
+        assert not any(w in path.read_text(encoding="utf-8").lower()
+                       for w in (".zip", ".chd", ".cue", ".iso", ".7z")), family
+    # a match runs the arcade boards on fbneo, never on the default that netplay refuses
+    arcade = tuning.load_plan(REPO / "tests/device/tuning/link-perf-arcade.toml")
+    assert {c.core for c in arcade.cores} == {"fbneo"}
+    # the dry run needs no console
+    seqs = tuning.build_sequences(arcade, "ga36", tuning.baselines_in(""), False, None)
+    assert seqs and all(s.core.core == "fbneo" for s in seqs)
+
+
 def test_frame_upload_plans_are_valid():
     # lume-gpu 4.14 (D15): the frame upload A/B of 5.10, only through the frontend's bench switch;
     # noafbc (panfrost) only on the R36S, frame-dmabuf (RetroArch 0023) on both consoles
