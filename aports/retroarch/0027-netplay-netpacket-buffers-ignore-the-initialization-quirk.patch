@@ -1,0 +1,40 @@
+From: Lume Retro OS
+Subject: [PATCH] netplay: netpacket buffers ignore the initialization quirk
+
+A core that sets RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE (parallel_n64)
+makes netplay_init_buffers skip netplay_init_serialization, so the socket
+buffers of every connection get packet_buffer_size = 0 + 60 * 16 = 960
+bytes. netplay_pre_frame then calls netplay_try_init_serialization, which
+sizes the state for the netpacket interface (2 x 64 KB) but checks it with
+core_serialize_special at coremem_size, which is 0 in that mode: the core
+refuses a 0-byte state, the function returns before
+netplay_init_socket_buffers, and on the next frame state_size is set and
+it returns true at once. The buffers stay at 960 bytes for the session.
+
+A netpacket bigger than that never fits in the receive buffer:
+netplay_recv keeps a partial command, netplay_get_cmd resets to its start,
+and the connection stops reading (the TCP receive queue stays full, small
+packets before it went through). The parallel_n64 lockstep sends its sync
+state in 60 KB packets, so the member never got it (lume-link 12.4).
+
+A core on the netpacket interface sends its own packets and netplay never
+saves its state: the buffers do not depend on the core's state, so the
+quirk no longer delays them in that mode.
+
+diff --git a/network/netplay/netplay_frontend.c b/network/netplay/netplay_frontend.c
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -7247,7 +7247,12 @@ static bool netplay_init_buffers(netplay_t *netplay)
+    if (!netplay->buffer)
+       return false;
+
+-   if (!(netplay->quirks & NETPLAY_QUIRK_INITIALIZATION))
++   /* Lume: on the netpacket interface the buffers are sized for the
++    * core's packets, not its state, so the initialization quirk must not
++    * leave them at 960 bytes (netplay_try_init_serialization never sizes
++    * them in that mode). */
++   if (   !(netplay->quirks & NETPLAY_QUIRK_INITIALIZATION)
++       || netplay->modus == NETPLAY_MODUS_CORE_PACKET_INTERFACE)
+    {
+       if (!netplay_init_serialization(netplay))
+          return false;

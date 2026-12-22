@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=128
+pkgrel=129
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -57,6 +57,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0024-netplay-connect-network-command.patch
 	0025-netplay-host-bind-address.patch
 	0026-netplay-catch-up-ends-with-the-connection.patch
+	0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -151,6 +152,10 @@ options="!check" # No tests
 # connection ends is turned off in deinit_netplay; upstream only turns it off in a netplay
 # post-frame, so a client that lost its host ran the game alone at hundreds of fps (lume-link
 # 9.8). A fast-forward set by the user (FASTMOTION) is left alone.
+# 0027: on the netpacket interface the socket buffers no longer wait for a core's
+# MUST_INITIALIZE quirk (parallel_n64): upstream left them at 960 bytes for the session, so a
+# netpacket bigger than that (the N64 lockstep's 60 KB sync pieces) stopped the reading of the
+# connection for good (lume-link 12.4).
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -219,4 +224,5 @@ b62b68f8638ce8edce944e92df7ecf9f8c5ba5b5776e134442bb419b44e27880caff78f9c429d9f4
 75f2e2fef7eb30b1371807dab8e761dead758a7e914921022ea60fd4678020bafa03e99e1115f4480b8fcea2369432d648055123728c328bc91a56e331f8fbb8  0024-netplay-connect-network-command.patch
 9937ca2f38c8c9cb664378cb4f782776c64f251727fe0a2a07d0fb6365619a1e7ae482948ab2d5fb44fa5c9a3a992f94f49a46da4df90cd007103840fb3e1f34  0025-netplay-host-bind-address.patch
 22e8c886a7710bace50bfed0a12410fd6f6eb74417f63c881b7f11f665a62c0438567cb890197e937aeb94bea7d66dae1c1aff72be1c0830ea48d0d958da0aa1  0026-netplay-catch-up-ends-with-the-connection.patch
+1c386f153745915e926ccbb3df1669dc58b640af0d91758eb706fea04619aadd052035dc5815b97e7b829f0ac5bda4a811957ba32424223113db814b5c1ff68f  0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch
 "
