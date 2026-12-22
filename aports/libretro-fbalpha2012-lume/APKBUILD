@@ -29,6 +29,8 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/fbalpha2012/archiv
 	0003-z80-daisy-chain-and-irq-callback-out-of-the-state.patch
 	0004-ga20-k007232-save-the-chip-not-the-pointer.patch
 	0005-msm6295-bank-offsets-in-32-bits.patch
+	0006-m92-layers-out-of-the-ram-block-of-the-state.patch
+	0007-v25-state-around-the-decode-pointer.patch
 	"
 builddir="$srcdir/fbalpha2012-$_commit/svn-current/trunk"
 options="!check" # No tests
@@ -110,4 +112,6 @@ e7fc74aa4de8e0ee6caec639664ac42cfffde04d869c8737d28675218715190bca090508bf3933bc
 35b0055bf0d4c0e516d02afef1d55251a6af5e8533e988afef372b823df8932d86bb4fda4bba295f3fb8bb451dd7873a494fcef662e53926c5684153adae6fcd  0003-z80-daisy-chain-and-irq-callback-out-of-the-state.patch
 61ac4629805780abce4972ae43e6948c130cc66c17a7c3a42f94e7fcd6e5ef6a823a6844cffb15b5935d85ead53d282cfaed070bf8bb3def03ca2a3d2e9ff3ed  0004-ga20-k007232-save-the-chip-not-the-pointer.patch
 a38ec83cc70bc2cba4ba21c5472e204a86e855c4b02cee6aae743435d3edd66eef5e524f1d83e8bfe779c58d458c03bbf8a83ad4335ad479575ca432cfc19ae8  0005-msm6295-bank-offsets-in-32-bits.patch
+6075b753e069910a534ff505c327d4a8cb4e4ce20c1197085e615abb4873982b9eab959b46e71690146a8f318187e49f359be58b5b32b5c197ce03d9977b00a7  0006-m92-layers-out-of-the-ram-block-of-the-state.patch
+d23049ca2ac2a9e0f2b8b871640a67db70227b6f748a2b0d434b810f25c00db81dae3041f1cb2802a76993d1a96792914c663bc19ac2086c227083c97ed74065  0007-v25-state-around-the-decode-pointer.patch
 "

@@ -1,0 +1,49 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] v25: save the state around the decode pointer
+
+v25Scan saves sizeof(nec_state_t) bytes of the V25/V35 state; inside v25.cpp
+nec_state_t is v25_state_t, which holds the decode pointer (the opcode table of
+the encrypted V35, set at init). The state had another size on a 32-bit and a
+64-bit build (the pointer and its 8-byte alignment), so RetroArch's netplay on
+the GA36 (armv7) refused the state of the R36S (aarch64) for a game of the Irem
+M92 board, and a load wrote the other console's pointer.
+
+The state is now saved in two parts around the pointer: from the start up to
+icount, and from prefetch_size to stop_run. Both parts have the same layout on
+every build. States saved before do not load with this build.
+
+--- a/src/cpu/nec/v25.cpp
++++ b/src/cpu/nec/v25.cpp
+@@ -36,6 +36,7 @@
+ 
+ #include <stdlib.h>
+ #include <stdio.h>
++#include <stddef.h>
+ #include "driver.h"
+ #include "state.h"
+ #include "nec_intf.h"
+@@ -621,11 +622,21 @@
+ 		struct BurnArea ba;
+ 		char szText[] = "V25 #0";
+ 		szText[5] = '1' + cpu;
+-		
++
++		// lume-link: the state in two parts around the decode pointer (the opcode table, set at
++		// init): up to icount, and from prefetch_size to stop_run. The whole struct had another
++		// size on 32 and 64 bit (the pointer and its 8-byte alignment), and a load wrote the
++		// other console's pointer. Both parts have the same layout on every build.
+ 		memset(&ba, 0, sizeof(ba));
+-
+ 		ba.Data	  = (unsigned char*)nec_state;
+-		ba.nLen	  = sizeof(nec_state_t);
++		ba.nLen	  = offsetof(v25_state_t, icount) + sizeof(nec_state->icount);
++		ba.szName = szText;
++		BurnAcb(&ba);
++
++		memset(&ba, 0, sizeof(ba));
++		ba.Data	  = (unsigned char*)&nec_state->prefetch_size;
++		ba.nLen	  = offsetof(v25_state_t, stop_run) + sizeof(nec_state->stop_run)
++			- offsetof(v25_state_t, prefetch_size);
+ 		ba.szName = szText;
+ 		BurnAcb(&ba);
+ 	}

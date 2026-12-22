@@ -1,0 +1,59 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] m92: the layers out of the RAM block of the save state
+
+The Irem M92 driver allocates its three struct _m92_layer inside the block it
+saves whole as "All Ram", and each layer holds two pointers (scroll, vram): the
+block had another size on a 32-bit and a 64-bit build, so RetroArch's netplay
+on the GA36 (armv7) refused the state of the R36S (aarch64).
+
+The layers now sit after RamEnd, are cleared on reset with the RAM, and DrvScan
+saves their other fields one by one (enable, wide, enable_rowscroll, scrollx,
+scrolly); the pointers are set again on a load as before. States saved before
+do not load with this build.
+
+--- a/src/burn/drv/irem/d_m92.cpp
++++ b/src/burn/drv/irem/d_m92.cpp
+@@ -1514,6 +1514,9 @@
+ static INT32 DrvDoReset()
+ {
+ 	memset (RamStart, 0, RamEnd - RamStart);
++	for (INT32 i = 0; i < 3; i++) {
++		memset (m92_layers[i], 0, sizeof(struct _m92_layer)); // lume-link: out of the RAM block now
++	}
+ 
+ 	VezOpen(0);
+ 	VezReset();
+@@ -1621,11 +1624,14 @@
+ 	pf_control[2]	= Next; Next += 0x000008;
+ 	pf_control[3]	= Next; Next += 0x000008;
+ 
++	RamEnd		= Next;
++
++	// lume-link: the layers hold two pointers (scroll, vram), so they are kept out of the RAM
++	// block of the save state, whose size would differ on 32 and 64 bit; DrvScan saves their
++	// other fields one by one
+ 	m92_layers[0]	= (struct _m92_layer*)Next; Next += sizeof(struct _m92_layer);
+ 	m92_layers[1]	= (struct _m92_layer*)Next; Next += sizeof(struct _m92_layer);
+ 	m92_layers[2]	= (struct _m92_layer*)Next; Next += sizeof(struct _m92_layer);
+-
+-	RamEnd		= Next;
+ 
+ 	DrvPalette	= (UINT32 *) Next; Next += 0x0800 * sizeof(UINT32);
+ 
+@@ -2148,6 +2154,16 @@
+ 		ba.szName = "All Ram";
+ 		BurnAcb(&ba);
+ 
++		// lume-link: the fields of the layers without their pointers (MemIndex keeps the layers
++		// out of the RAM block); the pointers are set again below on a load
++		for (INT32 i = 0; i < 3; i++) {
++			SCAN_VAR(m92_layers[i]->enable);
++			SCAN_VAR(m92_layers[i]->wide);
++			SCAN_VAR(m92_layers[i]->enable_rowscroll);
++			SCAN_VAR(m92_layers[i]->scrollx);
++			SCAN_VAR(m92_layers[i]->scrolly);
++		}
++
+ 		if (nAction & ACB_WRITE) {
+ 			bRecalcPalette = 1;
+ 
