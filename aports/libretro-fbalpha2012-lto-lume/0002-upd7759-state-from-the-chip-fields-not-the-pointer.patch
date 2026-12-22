@@ -1,0 +1,61 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] upd7759: save the fields of the chip, not the bytes at its pointer
+
+UPD7759Scan passed &Chip to BurnAcb with the length of struct upd7759_chip.
+Chip is a static pointer, so the state got sizeof(struct upd7759_chip) bytes
+starting at the pointer variable: the pointer itself and the statics after it,
+not the chip. A load wrote those bytes back over Chip and its neighbours. The
+struct holds three pointers, so its size differs between a 32-bit and a 64-bit
+build: the state of a game with this chip (Sega System 16 and others) was 24
+bytes longer on aarch64, and RetroArch's netplay on the GA36 (armv7) refused the
+state of the R36S (aarch64) on every load ("Netplay savestate loading failed").
+
+The scan now saves the chip's fields one by one, without its pointers (rom,
+rombase, the drq callback) and its route (volume, output_dir), all set at init:
+the same bytes on 32 and 64 bit. States saved before do not load with this
+build (they held the wrong data anyway).
+
+--- a/src/burn/snd/upd7759.cpp
++++ b/src/burn/snd/upd7759.cpp
+@@ -549,12 +549,35 @@
+ 	
+ 	Chip = Chips[chip];
+ 
+-	sprintf(szName, "UPD7759 %d", chip);
+-	ba.Data		= &Chip;
+-	ba.nLen		= sizeof(struct upd7759_chip);
+-	ba.nAddress = 0;
+-	ba.szName	= szName;
+-	BurnAcb(&ba);
++	// lume-link: the fields of the chip one by one, without its pointers (rom, rombase, the drq
++	// callback) and its route (volume, output_dir), all set at init. The upstream scan saved
++	// sizeof(struct upd7759_chip) bytes from &Chip, the address of the pointer variable: the
++	// pointer and the statics after it, of another size on 32 and 64 bit, written back on a load.
++	(void)ba;
++	(void)szName;
++	SCAN_VAR(Chip->pos);
++	SCAN_VAR(Chip->step);
++	SCAN_VAR(Chip->fifo_in);
++	SCAN_VAR(Chip->reset);
++	SCAN_VAR(Chip->start);
++	SCAN_VAR(Chip->drq);
++	SCAN_VAR(Chip->state);
++	SCAN_VAR(Chip->clocks_left);
++	SCAN_VAR(Chip->nibbles_left);
++	SCAN_VAR(Chip->repeat_count);
++	SCAN_VAR(Chip->post_drq_state);
++	SCAN_VAR(Chip->post_drq_clocks);
++	SCAN_VAR(Chip->req_sample);
++	SCAN_VAR(Chip->last_sample);
++	SCAN_VAR(Chip->block_header);
++	SCAN_VAR(Chip->sample_rate);
++	SCAN_VAR(Chip->first_valid_header);
++	SCAN_VAR(Chip->offset);
++	SCAN_VAR(Chip->repeat_offset);
++	SCAN_VAR(Chip->adpcm_state);
++	SCAN_VAR(Chip->adpcm_data);
++	SCAN_VAR(Chip->sample);
++	SCAN_VAR(Chip->romoffset);
+ 	
+ 	return 0;
+ }

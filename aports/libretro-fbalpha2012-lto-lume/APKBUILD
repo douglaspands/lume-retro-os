@@ -27,6 +27,7 @@ license="custom"
 makedepends="libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/fbalpha2012/archive/$_commit.tar.gz
 	0001-qsound-state-without-the-bank-pointer.patch
+	0002-upd7759-state-from-the-chip-fields-not-the-pointer.patch
 	"
 builddir="$srcdir/fbalpha2012-$_commit/svn-current/trunk"
 options="!check" # No tests
@@ -114,4 +115,5 @@ package() {
 sha512sums="
 7e8d4cb6c0ca8348ad4f3275a2494086d7c3ab0892b0c39101252ee7e891d63664e52fe4aea4af43a742f82f3ef70fb7e80b31fd7322c54d1eddd02fa94ec2af  libretro-fbalpha2012-lto-lume-0ce31536bef3162fe7e69ff5f555334ec4913cef.tar.gz
 e7fc74aa4de8e0ee6caec639664ac42cfffde04d869c8737d28675218715190bca090508bf3933bc2c8fcb8cdf38102fdce04138408c1ac37c8604d74b2ad8e3  0001-qsound-state-without-the-bank-pointer.patch
+5671f3b8c7cd0796e4572d0da6e6bb871ecae06dcbc8cf69b60267a880fc106fb82c69c702bbf18220ffe3ff8fb6f50cdaaddf733f401b685255e7110d6aef0c  0002-upd7759-state-from-the-chip-fields-not-the-pointer.patch
 "
