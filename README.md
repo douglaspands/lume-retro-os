@@ -1,22 +1,147 @@
 # Lume Retro OS
 
-Distro mínima baseada em **Alpine Linux** com **RetroArch** para consoles portáteis. O build
-gera duas imagens:
+Sistema operacional livre e feito para jogar, para consoles portáteis retrô baratos da
+família do **R36S**. É uma distro mínima baseada em **Alpine Linux** (estável), com launcher e
+serviços próprios, escrita para que **um único cartão** sirva a vários aparelhos: hoje o
+**R36S "V5"** (Rockchip RK3326, aarch64) e o **GA36** (Allwinner A33, armv7, um clone do R36S),
+com outras variantes do R36S em teste. `lume` é o nome interno do orquestrador, dos pacotes e
+dos serviços.
 
-- **`console`**: um único cartão que inicia no GA36 e no R36S, sem regravar. Os dois
-  consoles usam a mesma `ROMS` (jogos, saves e configuração), e cada um sobe o próprio
-  sistema (camada de hardware);
-- **`vm`**: a VM de teste.
+O Lume Retro OS nasceu por dois motivos: **universalidade** (um sistema para as muitas variantes
+de hardware do R36S e de seus clones, com o mesmo cartão iniciando em todas) e **um sistema
+realmente otimizado para jogos**, em que qualquer criança consiga jogar. Foi criado por IA
+(Claude, da Anthropic) sob a supervisão do desenvolvedor do projeto.
+
+## Princípios
+
+- **Estável, leve e fixado.** A base é sempre o Alpine estável (hoje 3.25, nunca `edge`), e o
+  kernel Linux estável (hoje 7.3.9) acompanha o `linux-lts` do Alpine. Mesa, SDL, RetroArch e os
+  demais programas fixados também ficam numa versão estável. O upstream (kernel, U-Boot, aports,
+  RetroArch) fica **intocado e fixado por versão e sha256**: toda mudança entra como patch
+  numerado. Trocar de versão só vale com medição nos consoles.
+- **A experiência primeiro.** Nada entra se piorar o jogo no portátil. A imagem é medida no
+  aparelho, não só no PC, e uma opção gráfica nunca vale só pelo fps: a imagem também é conferida.
+- **Bateria primeiro, desempenho onde precisa.** O clock é o mais baixo que mantém uma boa
+  experiência; o *game governor* escolhe o perfil de energia por jogo, e o modo desempenho e o
+  overclock (clocks de fábrica) ficam desligados por padrão.
+- **Boot rápido.** O tempo de boot é prioridade: nada novo entra no caminho do boot se puder
+  rodar sob demanda.
+- **O console escolhe o emulador, o jogador escolhe o jogo.** Um emulador por sistema, o que
+  roda melhor nos dois consoles (o arcade mantém alternativas, porque algumas placas só abrem em
+  certos cores). Um core com patch ou flags de CPU do Lume leva o sufixo `_lume`.
+- **O RetroArch é só cola.** As funções ficam no sistema (launcher, serviços e `lume-menu`); o
+  RetroArch só roda o core.
+- **Autocontido e livre.** O build não depende de nenhum outro projeto de console (veja
+  [Agradecimentos](#agradecimentos)), e nenhuma ROM, BIOS ou jogo comercial faz parte do
+  repositório.
+- **Idiomas.** Código, scripts e logs são em inglês; a interface do usuário vem em en, pt e es; a
+  documentação (`docs/` e este arquivo) é em português.
+
+## Consoles e imagens
+
+O build gera duas imagens:
+
+- **`console`**: um único cartão que inicia no GA36 e no R36S, sem regravar. Os dois consoles
+  usam a mesma `ROMS` (jogos, saves e configuração), e cada um sobe o próprio sistema (camada de
+  hardware);
+- **`vm`**: a VM de teste (QEMU/KVM, x86_64), fora do ciclo normal de build: só é gerada
+  quando pedida. Não tem bateria nem escala de clock e serve para testar a interface e os
+  serviços sem o aparelho.
 
 | Camada | Imagem | Aparelho | SoC | Estado |
 |---|---|---|---|---|
 | `ga36` | `console` | GA36-MB V1.2 (clone do R36S) | Allwinner A33, armv7 | validado no aparelho ([guia](docs/BRINGUP-GA36.md)) |
-| `r36s` | `console` | R36S "V5" | Rockchip RK3326, aarch64 | em desenvolvimento (change `r36s-single-card`, [guia](docs/BRINGUP-R36S.md)) |
-| `vm` | `vm` | VM de teste (QEMU/KVM) | x86_64 | testada automaticamente a cada build |
+| `r36s` | `console` | R36S "V5" | Rockchip RK3326, aarch64 | validado no aparelho ([guia](docs/BRINGUP-R36S.md)) |
+| `vm` | `vm` | VM de teste | x86_64 | só quando pedida |
 
-O sistema sobe direto no menu do RetroArch (Ozone), sem login, com a raiz somente leitura
-(`SYSTEM` em squashfs) e uma partição de jogos `ROMS` em exFAT, criada pelo `lume flash` (ou
-no primeiro boot, se faltar) e legível em qualquer PC. `lume` é o nome interno do orquestrador, dos pacotes e dos serviços.
+O sistema sobe direto no **lume-launcher** (Dock de consoles, grade de jogos com capas e menu de
+cada jogo), sem login, com a raiz somente leitura (`SYSTEM` em squashfs) e uma partição de
+jogos `ROMS` em exFAT, criada pelo `lume flash` (ou no primeiro boot, se faltar) e legível em
+qualquer PC. O RetroArch continua instalado como provedor dos cores e como frontend de reserva
+([docs/FRONTEND.md](docs/FRONTEND.md)). Para outros clones do R36S (RK3326), a `BOOT` traz
+cerca de 170 device trees convertidos, com a escolha do hardware feita no boot (veja
+[Escolha do device tree](#escolha-do-device-tree)).
+
+## Sistemas e emuladores
+
+O catálogo (`/usr/share/lume/systems.json`, fonte em
+`aports/lume-games/files/usr/share/lume/systems.json`, descrito em
+[docs/CATALOG.md](docs/CATALOG.md)) é a fonte única dos sistemas. Cada sistema leva um emulador
+só, o padrão da imagem:
+
+| Sistemas | Emulador (core libretro, ou app) |
+|---|---|
+| NES | `fceumm` |
+| Super Nintendo | `snes9x2005_plus_lume` |
+| Master System, Game Gear, SG-1000, Mega Drive, Sega CD | `genesis_plus_gx_lume` |
+| Sega 32X | `picodrive_lume` |
+| Game Boy, Game Boy Color | `gambatte_lume` |
+| Game Boy Advance | `gpsp_lume` |
+| TurboGrafx-16 e TurboGrafx-CD | `mednafen_pce_fast` |
+| Atari 2600 | `stella_lume` |
+| Arcade, CPS-1, CPS-2, Neo Geo | `fbalpha2012_lume` (alternativas: `mame2003_plus`, `fbneo` e os builds com PGO) |
+| CPS-3 | `fbneo` |
+| PlayStation | `pcsx_rearmed_lume` |
+| Nintendo 64 | `parallel_n64_lume` |
+| PSP | PPSSPP standalone (Vulkan no R36S) |
+| Doom | `prboom_lto_lume` |
+| LÖVE e Ports | runners próprios (`love`, ports do PortMaster com a base glibc isolada) |
+
+Os cores `_lume` são os builds do projeto com flags de CPU por console (e, em alguns,
+patches), medidos contra o build original; os que não ganharam ficam como aport fora da imagem.
+O console escolhe o core; o jogador só escolhe o jogo, e uma escolha antiga de core que saiu da
+imagem cai no core padrão.
+
+## Arquitetura em resumo
+
+```
+ PC                                   console (GA36 ou R36S)
+ ──────────────────────               ───────────────────────────────────────────────
+ uv run lume build / flash / push --> BOOT (FAT32): kernel, DTBs, SYSTEM (squashfs, slots)
+ uv run lume dev, bench, gpu ...      initramfs próprio: monta ROMS, escolhe o device tree
+                                      OpenRC + serviços lume-* (energia, USB, rede, áudio...)
+                                      lume-session --> lume-ui (launcher, Rust + SDL3)
+                                                         lume-run abre o jogo (RetroArch + core)
+                                                         lume-menu: barra, atalhos Fn, fotos
+```
+
+- **Launcher e serviços em Rust** (workspace `lume/`): `lume-ui` (launcher, SDL3), `lume-run`
+  (supervisor e abertura de jogos), `lume-menu` (barra de status, menu do Fn e fotos, por cima do
+  jogo), `lume-index` (listas de jogos e capas), `lume-link` (jogar com outro console),
+  `lume-ctl` (estado e pedidos de todos os serviços) e `lume-core` (a biblioteca comum).
+- **Serviços de sistema** em shell e C (`aports/lume-*`): energia e *game governor*
+  (`lume-power`, `lume-powerctl`), diagnóstico (`lume-logd`), entrada (`lume-input`, um gamepad
+  virtual com os atalhos do Fn), USB (`lume-usb`: MTP, rede e SSH pelo cabo), rede e Bluetooth
+  (`lume-net`), áudio, saves, cartão e relógio.
+- **Canais padronizados.** Os componentes conversam por `/run/lume/<serviço>/{state,cmd}`, sem
+  barramento central nem processo novo sempre ligado; o inventário está em
+  [docs/SERVICOS.md](docs/SERVICOS.md) e o `lume-ctl status` mostra o estado de todos.
+- **Orquestrador no PC** (`src/lume_tool/`, comando `lume`): build em containers, imagem,
+  gravação do cartão, atualização pelo cabo (`push`), testes no aparelho (`dev`), benchmark,
+  trabalho de GPU, geração dos cores `_lume` e a VM.
+
+## Jogar com outro console
+
+Dois consoles Lume jogam juntos por um **cabo USB-C para USB-C** (o mesmo procedimento para
+quem joga, nos três pares: R36S com GA36, R36S com R36S e GA36 com GA36): pelo menu do jogo
+("Jogar com outro console") ou, com o jogo aberto, pelo menu do Fn. Por baixo há dois jeitos de
+ligar:
+
+- **Cabo link** dos portáteis (Game Boy, Game Boy Color e Game Boy Advance): cada console roda o
+  seu jogo e o seu save, como no cabo de antigamente; no Game Boy Advance, o outro console pode
+  até entrar sem o jogo (modo de um cartucho só, com a BIOS no cartão).
+- **Controles** dos demais sistemas de dois controles (NES, SNES, Master System, Mega Drive,
+  PC Engine, Atari 2600 e arcade, pelo netplay do RetroArch, e Nintendo 64, pelo *lockstep* do
+  core): o segundo console mostra o jogo do primeiro, com o jogador 2. No arcade, o core
+  `fbalpha2012_lume` leva um patch que deixa o estado igual em 32 e 64 bits, o que permite a
+  partida entre o GA36 e o R36S.
+- As partidas de **Sega CD, Sega 32X e PlayStation estão pausadas** por ora: o console do
+  centro fica abaixo da velocidade cheia.
+- O PC pode fazer de proxy no desenvolvimento (`uv run lume link-proxy`). O acesso do PC pelo
+  cabo (SSH e MTP) pode ser desligado em Configurações > USB, e o cabo fica só para jogar.
+
+O projeto ainda está **provando** a ligação nos aparelhos; detalhes em
+[docs/LUME-LINK.md](docs/LUME-LINK.md) e no manual em `docs/wiki/`.
 
 ## Requisitos
 
@@ -63,6 +188,13 @@ abuild (`abuild/`), as áreas de boot de fábrica (`vendor/`), a imagem descompr
 - R36S: `idbloader`, `uboot.img` e `trust.img` da Rockchip, nos primeiros 16 MiB do cartão
   original.
 
+**Imagem pronta × compilar do zero.** O repositório e o build não distribuem esses binários.
+A **imagem pronta** publicada nas releases, porém, os inclui (a área de boot, os primeiros
+128 MiB do cartão), copiados de firmwares de fábrica distribuídos publicamente. Eles são da
+Rockchip e da Allwinner e não fazem parte da GPL do Lume (ver [Licença](#licença)). Quem
+prefere não os receber de ninguém compila a imagem e extrai a área de boot do próprio cartão,
+como abaixo.
+
 Na primeira vez, faça uma cópia do cartão que veio com cada aparelho e aponte as variáveis
 para elas. O build extrai as áreas de boot para o cache (`.cache/vendor/`), confere
 o SHA256 e, daí em diante, não precisa mais das variáveis. A cópia do R36S pode ser a
@@ -76,29 +208,6 @@ LUME_GA36_FACTORY=ga36-boot-area.img LUME_R36S_FACTORY=r36s-card.img uv run lume
 
 Só os cartões de fábrica medidos são aceitos (o SHA256 de outro cartão é recusado com uma
 mensagem que explica o motivo).
-
-### Cache de versões anteriores
-
-Até esta versão, o cache ficava em `~/.cache/lume` (ou `$XDG_CACHE_HOME/lume`), que o
-build não usa mais. Para aproveitá-lo sem recompilar tudo, mova-o uma vez, com nenhum build
-rodando (`podman ps` vazio), a partir da raiz do projeto:
-
-```sh
-uv run lume clean                  # confira a lista
-uv run lume clean --yes            # remove as árvores kbuild/ de conjuntos de patches antigos
-stat -c %d ~/.cache/lume/ .        # o mesmo número: o mv só troca nomes, sem copiar dados
-mkdir .cache
-chattr +C .cache                    # só no Btrfs
-mv ~/.cache/lume/src .cache/       # repita para cada pasta de primeiro nível do cache antigo
-rmdir ~/.cache/lume                # falha se sobrar algo
-uv run lume build vm               # reaproveita fontes e ccache, sem baixar o kernel de novo
-lsattr -d .cache                    # mostra o atributo C (No-COW)
-```
-
-Se o `stat` mostrar números diferentes, o `mv` vira uma cópia completa: confira o espaço
-livre antes. Se o `~/.cache/lume` for um symlink, use o caminho real dele no `stat` e no
-`mv`, e no fim remova o symlink (`rm ~/.cache/lume`) e a pasta vazia de destino (`rmdir`).
-Para voltar atrás, mova as pastas de volta ou exporte `LUME_CACHE` com o caminho antigo.
 
 ## Gerar tudo do zero
 
@@ -149,15 +258,21 @@ use `uv run lume flash console /dev/sdX --update`.
 ## Uso rápido
 
 ```sh
+uv run lume build console         # gera o cartão único do GA36 e do R36S (as duas camadas, uma depois da outra)
+uv run lume build console --lang pt_BR   # idioma de fábrica do menu (padrão: en)
+uv run lume push                  # envia o build mais recente ao console pelo cabo USB (OTG)
+
+# builds parciais, para `lume push` (só o que mudou), de um console só:
+uv run lume build --console r36s retroarch   # um pacote de aports/ (e o que depende dele)
+uv run lume build --console ga36 kernel      # só o kernel, os módulos e os DTBs
+
+uv run lume pkg r36s retroarch    # recompila um pacote de aports/ para uma camada (ga36, r36s, vm)
+
+# a VM de teste, fora do ciclo normal: só quando pedida
 uv run lume build vm              # gera a imagem da VM
 uv run lume vm                    # roda a VM em janela (--headless: serial no terminal)
 uv run lume test-vm               # teste de aceitação completo da VM
-
-uv run lume build console         # gera o cartão único do GA36 e do R36S (as duas camadas, uma depois da outra)
-uv run lume build console --lang pt_BR   # idioma de fábrica do menu (padrão: en)
 uv run lume build --all           # vm, test-vm e depois console (só liberada se a vm passar)
-
-uv run lume pkg r36s retroarch    # recompila um pacote de aports/ para uma camada (ga36, r36s, vm)
 ```
 
 **Velocidade do build.** O build usa metade dos núcleos por padrão, sob `nice 19` e
@@ -173,7 +288,7 @@ uv run lume build console --clean    # roda todas as etapas
 ```
 
 Idiomas aceitos em `--lang`: `en` (padrão), `pt_BR`, `pt_PT`, `es`, `fr`, `de`, `it`.
-O usuário pode trocar o idioma no menu do RetroArch, e a escolha é guardada no cartão.
+O usuário pode trocar o idioma no próprio console, e a escolha é guardada no cartão.
 
 ## Versões das imagens
 
@@ -232,7 +347,7 @@ Ligue o console ao PC pela porta **OTG** (não a de carga), sem adaptador. O con
 como "Lume GA36" ou "Lume R36S" e oferece duas coisas:
 
 - **Arquivos (MTP):** a `ROMS` (jogos, BIOS, saves, `logs/`, `system/`) aparece no
-  gerenciador de arquivos do PC, com o RetroArch rodando. A `BOOT` não aparece.
+  gerenciador de arquivos do PC, com o sistema rodando. A `BOOT` não aparece.
 - **Rede USB e root:** cada console tem a sua rede no cabo, um /30 de `10.55.0.0/16` tirado
   do número de série dele, e vários consoles podem ficar no PC ao mesmo tempo. O PC recebe o
   `.2` por DHCP, sem rota nem DNS (a internet do PC não muda), e o console fica no `.1`
@@ -457,40 +572,53 @@ Ao mudar o conversor (`src/lume_tool/vendor_dtb.py`), rode `uv run lume dtb-impo
 inclua no commit a pasta `board/r36s/dts-vendor/` regenerada; o teste
 `tests/unit/test_vendor_dtb.py` acusa quando ela ficou desatualizada.
 
-### Números desta versão
-
-Medidos em 2026-11-11 (GA36: imagem `20261111-131212` e os boots anteriores no aparelho;
-VM: `test-vm` da mesma build, 69 de 69 checagens):
-
-| | GA36 | VM |
-|---|---|---|
-| Do kernel ao frontend | 19 a 22 s | 2,9 s |
-| `SYSTEM` (squashfs) | 270 MiB | 302 MiB |
-| `ROMS` num cartão de 4 GB | cerca de 1,6 GiB (o cartão menos 128 MiB do fabricante e 2 GiB da `BOOT`) | cerca de 2,7 GiB |
-
 ## Documentação
+
+Uso e manual:
+
+- [docs/wiki/](docs/wiki/Home.md): manual do usuário em português, inglês e espanhol (primeiros
+  passos e botões, menu do jogo, menu do Fn, jogar com outro console, Configurações,
+  atualização pelo cabo) e o [changelog](docs/wiki/Changelog.md)
+- [docs/LAUNCHER.md](docs/LAUNCHER.md): guia do lume-launcher (controles, Fn+Start, listas de
+  jogos e como adicionar um emulador pelo cartão); o projeto e os protótipos da interface estão em
+  [docs/lume-launcher/](docs/lume-launcher/README.md)
+- [docs/LUME-LINK.md](docs/LUME-LINK.md): jogar com outro console (cabo, protocolo da sessão,
+  modos por core, provas)
+
+Aparelhos e sistema:
 
 - [docs/BRINGUP-GA36.md](docs/BRINGUP-GA36.md): gravar, subir e conferir o GA36
 - [docs/BRINGUP-R36S.md](docs/BRINGUP-R36S.md): cadeia de boot de fábrica, cartão único e conferência do R36S
-- [docs/PENDENCIAS.md](docs/PENDENCIAS.md): o que falta, para decidir as próximas changes
-- [docs/VM.md](docs/VM.md): VM, atalhos de teclado e leitura do teste de aceitação
-- [docs/LOGS.md](docs/LOGS.md): logs de diagnóstico
 - [docs/CATALOG.md](docs/CATALOG.md): catálogo de sistemas e cores
 - [docs/FRONTEND.md](docs/FRONTEND.md): contrato da sessão, troca de frontend e idioma
-- [docs/LAUNCHER.md](docs/LAUNCHER.md): guia do lume-launcher (controles, Fn+Start, listas de
-  jogos e como adicionar um emulador pelo cartão)
+- [docs/SERVICOS.md](docs/SERVICOS.md): inventário dos canais entre os componentes e o `lume-ctl`
+- [docs/LOGS.md](docs/LOGS.md): logs de diagnóstico
+- [docs/BUILD.md](docs/BUILD.md): proteção de calor do build no PC
+- [docs/VM.md](docs/VM.md): VM, atalhos de teclado e leitura do teste de aceitação
+
+Medições e planejamento:
+
+- [docs/tuning/](docs/tuning/README.md), [docs/benchmark/](docs/benchmark/README.md) e
+  [docs/gpu/](docs/gpu/): ajuste dos cores por console, benchmark e trabalho de GPU
+- [docs/PENDENCIAS.md](docs/PENDENCIAS.md): o que falta e exige uma change própria, por tema
 - [docs/referencia/](docs/referencia/): medições do GA36 no projeto anterior
+- `openspec/`: as changes (proposta, design, specs e tarefas), as specs principais em
+  `openspec/specs/` e as changes concluídas em `openspec/changes/archive/`
 
 ## Estrutura
 
 ```
 board/<camada>/   DTS, extlinux.conf, configs do kernel e do U-Boot, serial, pacotes de hardware
-kernel/patches/   patches do kernel (bindings e os drivers do painel e do controle do GA36)
-aports/           pacotes Alpine locais (RetroArch, cores, Mesa da VM); mudanças em *.patch
+kernel/patches/   patches do kernel (bindings, painéis, GPU e drivers dos consoles)
+kernel/variants/  kernels de experimento (`lume build kernel --variant`)
+aports/           pacotes Alpine locais (RetroArch, cores `_lume`, Mesa, serviços lume-*); mudanças em *.patch
+lume/             workspace Rust: lume-ui, lume-run, lume-menu, lume-index, lume-link, lume-ctl, lume-core
 rootfs/           lista de pacotes, overlay e configuração do sistema
-initramfs/        init próprio (partição de jogos, SYSTEM, overlay)
-src/lume_tool/    orquestrador (build, imagem, versão, gravação, VM, testes)
-tests/            testes unitários, de integração e suítes em shell
+initramfs/        init próprio (partição de jogos, SYSTEM, overlay, escolha do device tree)
+src/lume_tool/    orquestrador (build, imagem, versão, gravação, push, VM, benchmark, testes)
+tests/            testes unitários, de integração, suítes em shell e provas no aparelho (tests/device)
+tools/            bancos de teste do PC (cabo link, N64, proxy de partida, comparação de cores)
+docs/             documentação e manual (docs/wiki)
 openspec/         planejamento (proposta, design, specs e tarefas)
 out/              artefatos do build: imagens, repositório de pacotes local (fora do git)
 .cache/           cache do build: fontes, árvores de build, ccache, chaves do abuild (fora do git)
@@ -498,6 +626,22 @@ out/              artefatos do build: imagens, repositório de pacotes local (fo
 
 Upstream (kernel, U-Boot, aports, RetroArch) fica intocado e fixado por versão e sha256;
 toda mudança entra como patch numerado.
+
+## Estado do projeto
+
+- **Entregue e provado nos dois consoles:** o cartão único para o GA36 e o R36S, o launcher
+  próprio com a interface traduzida (en, pt, es), os menus do Fn por cima do jogo (barra de
+  status, save states por slot, fotos), os perfis de energia e o *game governor*, a base Alpine
+  3.25 com o kernel 7.3.9, o SDL3, o Mesa do projeto (Vulkan no R36S), PSP e Nintendo 64, a
+  atualização pelo cabo USB (`lume push`), o acesso do PC pelo cabo (MTP e SSH), a escolha do
+  device tree por aparelho e um emulador por sistema.
+- **Em prova nos aparelhos:** jogar com outro console pelo cabo USB-C (`lume-link`), os canais
+  padronizados entre serviços e o `lume-ctl` (`lume-integration`), os ajustes do launcher
+  (`launcher-adjustments`) e o acompanhamento e a proteção de carga da bateria
+  (`battery-tracking`). Partidas de Sega CD, Sega 32X e PlayStation estão pausadas.
+- **Em aberto:** o que exige uma change própria está em [docs/PENDENCIAS.md](docs/PENDENCIAS.md),
+  como acelerar mais o boot, o brilho alto do painel do GA36, outras variantes de hardware do R36S
+  e a instalação de pacotes dentro do console.
 
 ## Agradecimentos
 
@@ -528,8 +672,9 @@ repositório, com o crédito no lugar:
 - **Cartão de fábrica do R36S** (um ArkOS para o "R36S V5"): a cadeia de boot do aparelho
   (`idbloader` e `trust.img` da Rockchip e o U-Boot da linha Hardkernel, que lê o
   `boot.ini`) e o device tree de fábrica, de onde vieram a sequência do painel e os valores
-  do PMIC. A cadeia é binário fechado e **não é distribuída**: o build a extrai da cópia do
-  cartão do próprio aparelho (`LUME_R36S_FACTORY`).
+  do PMIC. A cadeia é binário fechado e **não está no repositório**: o build a extrai da cópia
+  do cartão do próprio aparelho (`LUME_R36S_FACTORY`). A imagem pronta das releases a inclui
+  (ver [Licença](#licença)).
 - **Device trees mainline do Odroid Go2/Go3 (Hardkernel) e do GameForce Chi** (Chris
   Morgan): a estrutura do `board/r36s/dts/rk3326-r36s-v5.dts` (mesmo RK3326, analógicos
   sobre `io-channel-mux` e painel ST7703) segue a deles.
@@ -543,6 +688,11 @@ repositório, com o crédito no lugar:
 - **MAME 2003-Plus** (da equipe do MAME e do mame2003-plus do libretro): o core
   `mame2003_plus` é a alternativa da pasta de arcade, oferecido também como
   `mame2003_plus_pgo_lume`, o mesmo fonte compilado pelo Lume com otimização guiada por perfil.
+- **Os demais emuladores e bibliotecas da imagem**, cada um com a licença do seu projeto: os
+  cores libretro do catálogo (FCEUmm, Snes9x 2005 Plus, Genesis Plus GX, PicoDrive, Gambatte,
+  gpSP, Mednafen PCE Fast, Stella, PCSX ReARMed, ParaLLEl N64, PrBoom e o FBNeo), o
+  **PPSSPP** (PSP), o **LÖVE**, o **PortMaster** (os ports) e as bibliotecas **Mesa** e
+  **SDL**. Os builds `_lume` e os patches ficam em `aports/`, com o `APKBUILD` de cada um.
 
 ## Licença
 
@@ -564,8 +714,12 @@ versão 2, `GPL-2.0-only`); o texto está em [LICENSE](LICENSE).
   **não comercial** (proíbe a venda; o código-fonte precisa estar disponível); o texto vai em
   `/usr/share/licenses/libretro-mame2003-plus/`.
 - Os bootloaders dos fabricantes (boot0 e U-Boot da Allwinner no GA36; `idbloader`,
-  `uboot.img` e `trust.img` da Rockchip no R36S) são binários fechados e **não são
-  distribuídos**: cada um os extrai do cartão original do próprio aparelho
-  (`LUME_GA36_FACTORY` e `LUME_R36S_FACTORY`).
+  `uboot.img` e `trust.img` da Rockchip no R36S) são binários fechados e **não estão sob a
+  GPL do Lume**. O repositório e o build não os distribuem: o build os extrai do cartão
+  original do próprio aparelho (`LUME_GA36_FACTORY` e `LUME_R36S_FACTORY`). A **imagem pronta**
+  das releases, porém, inclui essa área de boot (os primeiros 128 MiB do cartão), copiada de
+  firmwares de fábrica distribuídos publicamente. Ela continua sob os direitos da Rockchip e da
+  Allwinner, sem licença do Lume, e fica fora da GPL-2.0 do restante da imagem. Quem não quiser
+  receber esses binários pode compilar a imagem do zero.
 - Nenhuma ROM, BIOS ou jogo comercial faz parte do repositório; as ROMs de teste da VM
   são geradas pelo build.
