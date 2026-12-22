@@ -1,0 +1,33 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] z80: the daisy chain and the irq callback out of the save state
+
+ZetScan saves the whole Z80_Regs of each CPU, and the struct ends with two
+pointers set by the driver at init: the daisy chain and the irq callback. Their
+values differ in every process (and between a 32-bit and a 64-bit build), so
+the state of a board whose driver sets them (the Konami boards with a Z80) is
+never the same on the GA36 (armv7) and the R36S (aarch64), and a load wrote the
+other console's function address into irq_callback, to be called on the next
+Z80 interrupt.
+
+They are now cleared in the saved copy and kept across a load. The size and the
+layout of the state do not change (both are aligned to 8 bytes on every build).
+
+--- a/src/cpu/z80_intf.cpp
++++ b/src/cpu/z80_intf.cpp
+@@ -625,7 +625,16 @@
+ 	for (INT32 i = 0; i < nCPUCount; i++) {
+ 		szText[5] = '1' + i;
+ 
++		// lume-link: the daisy chain and the irq callback are pointers set by the driver at init,
++		// another value in every process and of another size on 32 and 64 bit: not part of the
++		// state (cleared in the saved copy, kept across a load)
++		const struct z80_irq_daisy_chain *pDaisy = ZetCPUContext[i]->reg.daisy;
++		int (*pIrqCallback)(int) = ZetCPUContext[i]->reg.irq_callback;
++		ZetCPUContext[i]->reg.daisy = NULL;
++		ZetCPUContext[i]->reg.irq_callback = NULL;
+ 		ScanVar(&ZetCPUContext[i]->reg, sizeof(Z80_Regs), szText);
++		ZetCPUContext[i]->reg.daisy = pDaisy;
++		ZetCPUContext[i]->reg.irq_callback = pIrqCallback;
+ 		SCAN_VAR(Z80EA[i]);
+ 		SCAN_VAR(nZ80ICount[i]);
+ 		SCAN_VAR(nZetCyclesDone[i]);

@@ -1,0 +1,66 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] ga20, k007232: save the chip, not the bytes at the pointer to it
+
+iremga20_scan and K007232Scan passed the address of their static chip pointer
+(&chip, &Chip) to BurnAcb with the length of the chip's struct, the same defect
+as UPD7759Scan (patch 0002): the state got the pointer and the statics after it
+(nNumChips among them), of another size on 32 and 64 bit, and a load wrote them
+back. A game of the Irem M92 board had a state 36 bytes longer on aarch64, so
+RetroArch's netplay on the GA36 refused the state of the R36S.
+
+GA20: the registers and the channels (the rom pointer, its size, the frequency
+and the route are set at init). K007232: every chip's struct kdacApcm, which has
+no pointer (they are in struct kdacPointers). States saved before do not load
+with this build (they held the wrong data anyway).
+
+--- a/src/burn/snd/iremga20.cpp
++++ b/src/burn/snd/iremga20.cpp
+@@ -316,12 +316,14 @@
+ 		*pnMin = 0x029678;
+ 	}
+ 	
+-	sprintf(szName, "DAC #%d", device);
+-	ba.Data		= &chip;
+-	ba.nLen		= sizeof(_ga20_state);
+-	ba.nAddress	= 0;
+-	ba.szName	= szName;
+-	BurnAcb(&ba);
++	// lume-link: the registers and the channels of the chip; the upstream scan saved
++	// sizeof(_ga20_state) bytes from &chip, the address of the pointer variable (the pointer and
++	// the statics after it, nNumChips among them, written back on a load). The rom pointer, its
++	// size, the frequency and the route are set at init.
++	(void)ba;
++	(void)szName;
++	SCAN_VAR(chip->regs);
++	SCAN_VAR(chip->channel);
+ 	
+ 	return 0;
+ }
+--- a/src/burn/snd/k007232.cpp
++++ b/src/burn/snd/k007232.cpp
+@@ -325,12 +325,19 @@
+ 		*pnMin = 0x029693;
+ 	}
+ 
+-	sprintf(szName, "K007232 Chip # %d", 0);
+-	ba.Data		= &Chip;
+-	ba.nLen		= sizeof(struct kdacApcm);
+-	ba.nAddress = 0;
+-	ba.szName	= szName;
+-	BurnAcb(&ba);
++	// lume-link: the state of every chip (struct kdacApcm has no pointer; they are in struct
++	// kdacPointers, set at init). The upstream scan saved sizeof(struct kdacApcm) bytes from
++	// &Chip, the address of the pointer variable: the pointer and the statics after it, of
++	// another size on 32 and 64 bit, written back on a load.
++	for (INT32 i = 0; i <= nNumChips; i++) {
++		sprintf(szName, "K007232 Chip # %d", i);
++		memset(&ba, 0, sizeof(ba));
++		ba.Data		= &Chips[i];
++		ba.nLen		= sizeof(struct kdacApcm);
++		ba.nAddress = 0;
++		ba.szName	= szName;
++		BurnAcb(&ba);
++	}
+ 
+ 	return 0;
+ }

@@ -1,0 +1,40 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] msm6295: the bank pointers in the state as 32-bit offsets
+
+MSM6295Scan turned each of the 8 bank pointers of a chip into an offset from
+the ROM and saved it with SCAN_VAR of the pointer: 4 bytes on a 32-bit build, 8
+on a 64-bit one. The state of a CPS-1 game with this chip was 32 bytes longer
+on aarch64 than on armv7, so RetroArch's netplay on the GA36 refused the state
+of the R36S.
+
+The offsets are now saved as UINT32 (the sample ROM is far below 4 GiB): a save
+keeps the pointer, a load sets it from the offset. States saved before do not
+load with this build.
+
+--- a/src/burn/snd/msm6295.cpp
++++ b/src/burn/snd/msm6295.cpp
+@@ -85,14 +85,17 @@
+ 
+ 	SCAN_VAR(nMSM6295Status[nChip]);
+ 
++	// lume-link: the bank pointers as 32-bit offsets into the ROM; the upstream scan saved them
++	// as pointer-sized values (4 bytes on 32 bit, 8 on 64 bit), so the state had another size on
++	// each. A save keeps the pointer, a load sets it from the offset.
+ 	for (INT32 i = 0; i < 4; i++) {
+-		MSM6295SampleInfo[nChip][i] -= (uintptr_t)MSM6295ROM;
+-		SCAN_VAR(MSM6295SampleInfo[nChip][i]);
+-		MSM6295SampleInfo[nChip][i] += (uintptr_t)MSM6295ROM;
+-
+-		MSM6295SampleData[nChip][i] -= (uintptr_t)MSM6295ROM;
+-		SCAN_VAR(MSM6295SampleData[nChip][i]);
+-		MSM6295SampleData[nChip][i] += (uintptr_t)MSM6295ROM;
++		UINT32 nInfo = (UINT32)(MSM6295SampleInfo[nChip][i] - MSM6295ROM);
++		SCAN_VAR(nInfo);
++		MSM6295SampleInfo[nChip][i] = MSM6295ROM + nInfo;
++
++		UINT32 nData = (UINT32)(MSM6295SampleData[nChip][i] - MSM6295ROM);
++		SCAN_VAR(nData);
++		MSM6295SampleData[nChip][i] = MSM6295ROM + nData;
+ 	}
+ 
+ 	return 0;
