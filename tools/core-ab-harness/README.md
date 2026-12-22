@@ -51,6 +51,24 @@ staterun <core.so> <rom> <pasta de sistema> load <entrada.state> <N> <K> [-o cha
   também os da gravação contínua, porque o patch mantém o evento da CPU pendente; o som não,
   nem no core sem patch).
 
+## `state_scan.py`: o estado de cada jogo igual em 32 e 64 bits
+
+```
+.venv/bin/python -I tools/core-ab-harness/state_scan.py <pasta dos staterun> <core armv7 .so> \
+    <core aarch64 .so> <pasta de jogos> [<pasta de jogos> ...] [--frames N] [--timeout S]
+```
+
+- Roda cada jogo das pastas nos dois builds (o `staterun` de cada arquitetura no contêiner
+  `lume-builder:3.25-<arch>`, sob a QEMU), cada execução com uma pasta de sistema **vazia** (o core
+  grava a NVRAM do jogo nela, e a execução seguinte começaria dela: a imagem mudava de uma
+  execução para outra), estado no quadro N, e compara byte a byte.
+- Veredito por jogo, citado pela posição: `SAME`, `DIFF` (mesmo tamanho, um valor de ponteiro no
+  estado), `SIZE` (outro tamanho: um campo do tamanho de um ponteiro), `NOT OPENED` (o core recusa o
+  *romset*), `TIMEOUT`. Sai com 1 se algum jogo der `DIFF` ou `SIZE`.
+- Usado na 11.10 do `lume-link` (o `fbalpha2012_lume`, patches 0001 a 0007): a partida do netplay
+  entre o GA36 e o R36S precisa do estado igual. Os `.so` vêm dos pacotes de `out/repo`
+  (`tar -xzf` do `.apk`).
+
 ## `tmss_check.py`: prova do patch da BIOS do Mega Drive no `picodrive`
 
 Compara o `picodrive` com o patch `aports/_lume_patches/libretro-picodrive/0001-*.patch`, o
