@@ -657,7 +657,7 @@ A prova nos consoles (o par GA36 e R36S pela suíte 9.7 ou pelo `link_match.py`,
 | `netplay_nat_traversal` | `false` | o padrão pede ao roteador uma porta aberta |
 | `netplay_input_latency_frames_min` | `1` (`2` no PlayStation e no arcade) | atraso local mínimo, em quadros, para a entrada do outro chegar antes de ser preciso refazer quadros |
 | `netplay_input_latency_frames_range` | `2` | deixa o RetroArch subir o atraso até 3 quadros (50 ms; 4 quadros, 67 ms, no PlayStation e no arcade) quando refazer não cabe no quadro |
-| `netplay_check_frames` | `600` | a cada 600 quadros o host manda o CRC do estado; diferente, o cliente pede o estado inteiro |
+| `netplay_check_frames` | `600` | a cada 600 quadros o host manda o CRC do estado; diferente, o cliente pede o estado inteiro (cada comparação vai ao log desde o patch 0029, `[Netplay] Lume check: ...`; antes, nada era registrado) |
 | `netplay_client_swap_input` | `true` | o controle do cliente como o jogador dele, com os botões do jogador 1 |
 | `run_ahead_enabled` | `false` | ligado, o RetroArch tira os quadros do *run ahead* do atraso mínimo do netplay (conta sem sinal) |
 | `preemptive_frames_enable` | `false` | outro mecanismo de save state por quadro, que soma ao *rollback* |
