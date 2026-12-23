@@ -66,6 +66,9 @@ PW_BAT_SHUTDOWN=${PW_BAT_SHUTDOWN:-0}
 # battery-tracking 6.10) overrides it in pw_load
 PW_BAT_SHUTDOWN_IMG=$PW_BAT_SHUTDOWN
 PW_RA_PORT=${PW_RA_PORT:-55355}
+# what lume-run runs (`game:<runner>` with a game open): it shows its own low battery notice
+# over any runner then (lume-run lowbat.rs), and the RetroArch message is not sent twice
+PW_RUN_STATUS=${PW_RUN_STATUS:-/run/user/1000/lume/status}
 PW_POWEROFF=${PW_POWEROFF:-poweroff}
 PW_GROUP=${PW_GROUP:-game}
 PW_TRACE=${PW_TRACE:-}
@@ -1356,6 +1359,14 @@ pw_charger_online() {
 	return 1
 }
 
+# pw_lumerun_game: true when lume-run has a game open (its status file says `game:<runner>`)
+pw_lumerun_game() {
+	local s=
+	read -r s <"$PW_RUN_STATUS" 2>/dev/null
+	case $s in game:*) return 0 ;; esac
+	return 1
+}
+
 pw_show_msg() {
 	local m
 	case $(ui_lang) in
@@ -1649,8 +1660,9 @@ pw_battery() {
 	if [ "$cap" -le "$PW_WARN" ] && [ "$PW_WARNED" != 1 ]; then
 		PW_WARNED=1
 		pw_event OK "warning: battery $cap%"
-		# in the launcher lume-ui shows its own warning (D9)
-		[ "$PW_SCENARIO" != game ] || pw_show_msg "$cap"
+		# in the launcher lume-ui shows its own warning (D9); a game of lume-run shows lume-menu's
+		# notice (lume-run lowbat.rs); RetroArch's message only for a game outside lume-run
+		[ "$PW_SCENARIO" != game ] || pw_lumerun_game || pw_show_msg "$cap"
 	fi
 }
 

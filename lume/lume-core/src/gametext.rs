@@ -81,6 +81,10 @@ pub enum Text {
     /// the other console when its model is not known (lume-link gone before it said who it
     /// was): the word that fills `app` of the match notices ("The console disconnected")
     TheConsole,
+    /// the low battery notice over a game (the percent in `app`) and the line under it, the
+    /// words of the launcher's warning and of lume-power's message
+    LowBattery,
+    ConnectCharger,
 }
 
 /// The display name of a runner for "<App> menu" and "<App> is not responding".
@@ -158,6 +162,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NotFoundX => "Confira o cabo e se o outro console está ligado.",
             PlayingTogether => "Jogando com outro console",
             TheConsole => "console",
+            LowBattery => return format!("Bateria fraca {app}%"),
+            ConnectCharger => "Ligue o carregador",
         },
         "es" => match t {
             BackToGame => "Volver al juego",
@@ -217,6 +223,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NotFoundX => "Revisa el cable y que la otra consola esté encendida.",
             PlayingTogether => "Jugando con otra consola",
             TheConsole => "consola",
+            LowBattery => return format!("Batería baja {app}%"),
+            ConnectCharger => "Conecte el cargador",
         },
         _ => match t {
             BackToGame => "Back to game",
@@ -276,6 +284,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             NotFoundX => "Check the cable and that the other console is on.",
             PlayingTogether => "Playing with another console",
             TheConsole => "console",
+            LowBattery => return format!("Low battery {app}%"),
+            ConnectCharger => "Connect the charger",
         },
     };
     s.into()
@@ -299,7 +309,8 @@ mod tests {
                    LinkLost, LinkGoesOn, LinkEnded, NotInMatch, LinkLinked, LinkCableOn, LinkLinking, LinkReopens,
                    CallOther, FindOther, Cancel, Ok, CallAgain, CallWaitT, CallWaitX, CallRefusedT, CallRefusedX,
                    CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CardFullT, CardFullX, CopyFailT, CopyFailX,
-                   CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, PlayingTogether];
+                   CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, PlayingTogether,
+                   LowBattery, ConnectCharger];
         for lang in crate::settings::LANGUAGES {
             for t in all {
                 let s = text(lang, t, "RetroArch");
@@ -326,6 +337,10 @@ mod tests {
         assert_eq!(text("en", FindOther, ""), "Look for another console");
         assert_eq!(app_name("retroarch"), "RetroArch");
         assert_eq!(app_name("sh"), "Sh");
+        // the low battery notice: the words of the launcher's warning
+        assert_eq!(text("pt", LowBattery, "10"), "Bateria fraca 10%");
+        assert_eq!(text("es", LowBattery, "9"), "Batería baja 9%");
+        assert_eq!(text("en", ConnectCharger, ""), "Connect the charger");
     }
 
     #[test]

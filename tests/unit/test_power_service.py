@@ -144,6 +144,8 @@ class Service:
             "PW_TICK": str(tick),
             "PW_LIBDIR": str(lib),
             "PW_RA_PORT": str(ra_port),
+            # lume-run's status: no file, no game of lume-run (the RetroArch message goes)
+            "PW_RUN_STATUS": str(tmp / "lume-run-status"),
             "PW_POWEROFF": str(fake_poweroff),
             # the image ships the power off switched off (P-127); the tests cover it on
             "PW_BAT_SHUTDOWN": "1",
@@ -642,6 +644,24 @@ def test_battery_warning_in_the_launcher_sends_no_show_msg(tmp_path, services):
         s = services(tmp_path, conf=PROFILES, ra_port=ra.getsockname()[1]).start()
         s.set_battery(5)
         s.send("menu")
+        s.wait_event("warning: battery 5%")
+        with pytest.raises(socket.timeout):
+            ra.recvfrom(512)
+    finally:
+        ra.close()
+
+
+def test_a_game_of_lume_run_gets_no_show_msg(tmp_path, services):
+    # lume-run shows lume-menu's notice over any runner (lowbat.rs): RetroArch's message would
+    # be the same warning twice
+    ra = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    ra.bind(("127.0.0.1", 0))
+    ra.settimeout(1.5)
+    try:
+        (tmp_path / "lume-run-status").write_text("game:retroarch\n")
+        s = services(tmp_path, conf=PROFILES, ra_port=ra.getsockname()[1]).start()
+        s.set_battery(5)
+        s.send("game nes fceumm")
         s.wait_event("warning: battery 5%")
         with pytest.raises(socket.timeout):
             ra.recvfrom(512)

@@ -38,6 +38,7 @@ mod launch;
 mod linkcall;
 mod linkrun;
 mod loading;
+mod lowbat;
 mod menu;
 mod proc;
 mod run;
@@ -59,6 +60,8 @@ use proc::Exit;
 
 /// The tick of the bar, the menu and the hint (their widgets vanish after 3 s without one)
 const TICK: Duration = Duration::from_secs(1);
+/// The first look at the battery after a game starts: it has a screen and lume-menu by then.
+const LOWBAT_FIRST: Duration = Duration::from_secs(10);
 /// The longest an end asked during the load waits for the game's first frame (doom-core 4.6:
 /// the Doom core takes 5.7 s to its first frame on the GA36); then it is asked anyway.
 const QUIT_LOADING_WAIT: Duration = Duration::from_secs(20);
@@ -240,6 +243,8 @@ struct Overlay {
     call_copied: bool,
     call_match: bool,
     search: Option<Instant>,
+    /// the low battery notice over the game (lowbat.rs): the battery read every 30 s
+    lowbat: lowbat::LowBattery,
 }
 
 /// The mark of lume-link's state file (its time): any rewrite since a call is news for it.
@@ -581,6 +586,8 @@ impl Run {
             call_copied: false,
             call_match: false,
             search: None,
+            // its first look after the game has had time to open (lume-menu draws then)
+            lowbat: lowbat::LowBattery::new(std::path::Path::new("/"), &lume_core::powerstate::state_path(), Instant::now() + LOWBAT_FIRST),
         };
         // a game that links by itself (5.5): lume-link told now; the flag usb-gadget probes the
         // cable by follows the game's link menu (5.7, link_rules_tick); any other game is busy
@@ -643,6 +650,9 @@ impl Run {
             if let Some(q) = quit_pending {
                 wake = Some(wake.map_or(q, |w| w.min(q)));
             }
+            // the battery, every 30 s (the low battery notice)
+            let lb = ov.lowbat.wake();
+            wake = Some(wake.map_or(lb, |w| w.min(lb)));
             // the state of a reopen (5.5), looked at as often as a save of the slots
             if ov.relink.is_some() {
                 let r = Instant::now() + slots::CHECK_EVERY;
@@ -699,6 +709,12 @@ impl Run {
                 }
             }
             if !quit && deadline.is_none() && quit_pending.is_none() {
+                // the low battery notice, once per discharge, over the game that keeps running
+                if let Some(pct) = ov.lowbat.check(Instant::now()) {
+                    log(&format!("battery {pct}%: low battery notice"));
+                    let n = lowbat::notice(&ov.lang, pct);
+                    self.notice(&mut ov, child.pid, &n);
+                }
                 self.slot_work(l, child.pid, input.as_ref().map(|i| i.as_raw_fd()), &mut ov);
                 // 5.8: RetroArch's answer to the join in the running game
                 self.join_work(&mut ov, l, child.pid);

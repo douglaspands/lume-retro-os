@@ -687,7 +687,7 @@ nossa. Fica **fora do contrato de arquivos** (seção 19) e o `lume-ctl` não o 
 |---|---|---|
 | `lume-run` (`actions.rs`, `slots.rs`, `loading.rs`, `linkrun/netplay.rs`, `main.rs`) | `QUIT`, `GET_STATUS`, `PAUSE_TOGGLE`, `STATE_SLOT_PLUS`, `STATE_SLOT_MINUS`, `NETPLAY_HOST_TOGGLE`, `NETPLAY_CONNECT <ip> <porta>` (patch 0024) e os comandos `retroarch-cmd` das ações do runner (`runners.d/retroarch.toml`: `SAVE_STATE`, `LOAD_STATE`...) | `GET_STATUS` responde `GET_STATUS PLAYING ...`, `PAUSED ...` ou `CONTENTLESS`; `NETPLAY_CONNECT` responde (patch 0024); os demais não respondem |
 | `lume-input` (`input.c`) | `LUME_LEVEL <left\|right> <pct> <cor> [<zona> <risco>]` (patch 0011: o RetroArch desenha a linha de nível) | não tem |
-| `lume-power` (`pw_show_msg`) | `SHOW_MSG <texto>` | não tem |
+| `lume-power` (`pw_show_msg`) | `SHOW_MSG <texto>`, só num jogo aberto fora do `lume-run` (o arquivo `/run/user/1000/lume/status` sem `game:`): num jogo do `lume-run`, o próprio `lume-run` mostra o aviso de bateria fraca do `lume-menu` sobre qualquer runner (`lowbat.rs`, pedido do usuário de 2026-12-23) | não tem |
 | `lume-logd` (`logd.c` e o script `logd`), `selftest` | `GET_STATUS` (o estado do frontend nos logs, o autoteste) | como acima |
 
 ## 19. Contrato dos canais (congelado na tarefa 1.2)
