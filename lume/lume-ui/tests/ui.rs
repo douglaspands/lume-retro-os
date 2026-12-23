@@ -94,6 +94,18 @@ fn go_dock(a: &mut App<FakeSystem>, want: DockItem) {
     a.dock_focus = a.dock.iter().position(|d| *d == want).unwrap();
 }
 
+/// The place of a system in the console list, by its id: the list is alphabetical, so a test
+/// never counts on a position.
+fn sys(a: &App<FakeSystem>, id: &str) -> usize {
+    a.lib.system_index(id).unwrap_or_else(|| panic!("{id} is not on the console list"))
+}
+
+/// The Dock on the system `id`.
+fn go_system(a: &mut App<FakeSystem>, id: &str) {
+    let s = sys(a, id);
+    go_dock(a, DockItem::System(s));
+}
+
 /// The tile colors of the Dock (`icon_bg`, or `icon_sel_bg` for the focused one): the
 /// general one and every system's own (launcher-adjustments D6).
 fn tile_colors(a: &App<FakeSystem>, focused: bool) -> Vec<lume_ui::canvas::Color> {
@@ -112,7 +124,8 @@ fn dock_rotates_and_skips_empty_systems() {
     let c = card("dock", 3, false);
     let mut a = app(&c, FakeSystem::default());
     let names: Vec<String> = a.lib.systems.iter().map(|s| s.id.clone()).collect();
-    assert_eq!(names, ["nes", "snes", "ports"]); // psx and the others have no game
+    // alphabetical by name (NES, Ports, Super Nintendo); psx and the others have no game
+    assert_eq!(names, ["nes", "ports", "snes"]);
     assert_eq!(a.dock.first(), Some(&DockItem::Favorites));
     assert_eq!(a.dock.last(), Some(&DockItem::Settings));
     assert_eq!(a.dock[a.dock.len() - 2], DockItem::Recent);
@@ -121,6 +134,19 @@ fn dock_rotates_and_skips_empty_systems() {
     assert_eq!(a.dock[a.dock_focus], DockItem::Favorites);
     press(&mut a, Action::Left);
     assert_eq!(a.dock[a.dock_focus], DockItem::Settings);
+}
+
+#[test]
+fn console_list_is_alphabetical_with_the_case_ignored() {
+    use lume_ui::library::alphabetical;
+    use std::cmp::Ordering::Less;
+    let c = card("alpha", 3, false);
+    let a = app(&c, FakeSystem::default());
+    let names: Vec<&str> = a.lib.systems.iter().map(|s| s.name.as_str()).collect();
+    assert!(names.windows(2).all(|w| alphabetical(w[0], w[1]) != std::cmp::Ordering::Greater), "{names:?}");
+    // the case does not count: "atari" before "NES"
+    assert_eq!(alphabetical("atari", "NES"), Less);
+    assert_eq!(alphabetical("NES", "nintendo 64"), Less);
 }
 
 #[test]
@@ -200,7 +226,7 @@ fn grid_jump_filter_and_back() {
     let c = card("grid", 1000, false);
     let mut a = app(&c, FakeSystem::default());
     let mut canvas = FakeCanvas::new(640, 480);
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     a.draw(&mut canvas);
     assert_eq!(a.screen, Screen::Grid);
@@ -278,8 +304,8 @@ fn colored_card_logo_before_the_mask_and_nes_as_mask() {
     disc_png(&icons.join("snes.png"), 100, 100, [255, 255, 255]);
     disc_png(&icons.join("nes.png"), 200, 100, [255, 255, 255]);
     let mut a = app(&c, FakeSystem::default());
-    go_dock(&mut a, DockItem::System(1));
-    assert_eq!(a.lib.systems[1].id, "snes");
+    go_system(&mut a, "snes");
+    assert_eq!(a.lib.systems[sys(&a, "snes")].id, "snes");
     let mut canvas = FakeCanvas::new(640, 480);
     a.draw(&mut canvas);
     // the colored logo is a texture (recorded with no color), 2:1, inside 78% x 56% of the
@@ -322,8 +348,8 @@ fn lume_marcas_card_logo_replaces_the_acronym_and_others_keep_it() {
         assert_eq!(a.theme.system_color(sys, "icon_sel_bg"), lume.color("icon_sel_bg"), "{sys}");
     }
     assert_eq!(a.theme.system_color("nes", "icon_fg"), lume.system_color("nes", "icon_bg"));
-    go_dock(&mut a, DockItem::System(1));
-    assert_eq!(a.lib.systems[1].id, "snes");
+    go_system(&mut a, "snes");
+    assert_eq!(a.lib.systems[sys(&a, "snes")].id, "snes");
     let mut canvas = FakeCanvas::new(640, 480);
     a.draw(&mut canvas);
     let sel_tile = canvas.fills.iter().find(|(r, col)| *col == a.theme.color("icon_sel_bg") && r.w > 100).map(|(r, _)| *r).expect("focused tile");
@@ -367,7 +393,7 @@ fn footer_centered_and_counter_above_the_hints_on_the_right() {
     // own line between the focused name and the hints, right-aligned at x 620.8
     let c = card("footer", 12, false);
     let mut a = app(&c, FakeSystem { batt: Some((82, false)), ..Default::default() });
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     let mut canvas = FakeCanvas::new(640, 480);
     a.draw(&mut canvas);
@@ -481,13 +507,13 @@ fn battery_in_the_status_bar_of_every_screen() {
 fn grid_matches_the_prototype_ruler() {
     let c = card("ruler", 12, true);
     let mut a = app(&c, FakeSystem { batt: Some((82, false)), ..Default::default() });
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     press(&mut a, Action::Right);
     let mut canvas = FakeCanvas::new(640, 480);
     a.draw(&mut canvas);
     let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.0;
-    let title = a.lib.systems[1].name.clone();
+    let title = a.lib.systems[sys(&a, "snes")].name.clone();
     let t = canvas.texts.iter().find(|(s, _)| *s == title).unwrap().1;
     // the one header style since 2026-12-02 (was 28 px bold at 28, 11.2): 19.2 px on the
     // battery's line (y 16), from 1 em, the tiles' left edge
@@ -634,24 +660,31 @@ fn dock_colors_per_console_in_the_lume_theme() {
     assert_eq!(a.theme.id, "lume");
     let snes = a.lib.systems.iter().position(|s| s.id == "snes").unwrap();
     let md = a.lib.systems.iter().position(|s| s.id == "megadrive").expect("megadrive on the Dock");
-    // SNES focused, Mega Drive beside it
+    // each focused (the list is alphabetical: Mega Drive, NES, Ports, Super Nintendo)
     go_dock(&mut a, DockItem::System(snes));
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
     let (sel, bg, fg) = tile_of(&cv, "SNES");
     assert!(sel.w > 150, "focused {sel:?}");
     assert_eq!((bg, fg), (hex("#ffffff"), hex("#4f43ae")), "SNES focused");
-    let (r, bg, fg) = tile_of(&cv, "MD");
-    assert!(r.w < 150, "neighbor {r:?}");
-    assert_eq!((bg, fg), (hex("#117bbd"), hex("#ffffff")), "Mega Drive");
-    // Mega Drive focused, SNES beside it
     go_dock(&mut a, DockItem::System(md));
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
     let (sel, bg, fg) = tile_of(&cv, "MD");
     assert!(sel.w > 150, "focused {sel:?}");
     assert_eq!((bg, fg), (hex("#ffffff"), hex("#117bbd")), "Mega Drive focused");
-    let (_, bg, fg) = tile_of(&cv, "SNES");
+    // and beside the focus: Mega Drive beside NES, SNES beside Ports
+    go_system(&mut a, "nes");
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    let (r, bg, fg) = tile_of(&cv, "MD");
+    assert!(r.w < 150, "neighbor {r:?}");
+    assert_eq!((bg, fg), (hex("#117bbd"), hex("#ffffff")), "Mega Drive");
+    go_system(&mut a, "ports");
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    let (r, bg, fg) = tile_of(&cv, "SNES");
+    assert!(r.w < 150, "neighbor {r:?}");
     assert_eq!((bg, fg), (hex("#4f43ae"), hex("#ffffff")), "SNES");
     // the launcher's own items keep the general colors
     go_dock(&mut a, DockItem::Favorites);
@@ -675,7 +708,11 @@ fn dock_in_one_color_without_a_systems_table() {
     a.draw(&mut cv);
     let (_, bg, fg) = tile_of(&cv, "SNES");
     assert_eq!((bg, fg), (a.theme.color("icon_sel_bg"), a.theme.color("icon_sel_fg")));
-    for abbr in ["NES", "MD"] {
+    // the others beside a focus (alphabetical: Mega Drive, NES, Ports, Super Nintendo)
+    go_system(&mut a, "nes");
+    let mut cv = FakeCanvas::new(640, 480);
+    a.draw(&mut cv);
+    for abbr in ["MD", "PORTS"] {
         let (_, bg, fg) = tile_of(&cv, abbr);
         assert_eq!((bg, fg), (a.theme.color("icon_bg"), a.theme.color("icon_fg")), "{abbr}");
     }
@@ -1031,7 +1068,7 @@ fn settings_match_the_prototype_ruler() {
 fn search_bar_on_top_keyboard_below_and_the_list_between() {
     let c = card("tvsearch", 12, true);
     let mut a = app(&c, FakeSystem::default());
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     press(&mut a, Action::X);
     // type "1" (numbers row, first key): the list filters as the user types
@@ -1045,7 +1082,7 @@ fn search_bar_on_top_keyboard_below_and_the_list_between() {
     // the bar in the header band, with the text and the count; no title, no battery
     let typed = canvas.texts.iter().find(|(s, _)| s == "1").map(|(_, r)| *r).filter(|r| r.y < 53).expect("typed text in the bar");
     assert!(canvas.has_text(&format!("{n} games")) && typed.y < 53);
-    assert!(!canvas.has_text(&a.lib.systems[1].name));
+    assert!(!canvas.has_text(&a.lib.systems[sys(&a, "snes")].name));
     // the keyboard at the bottom, above the hints; the tiles between the bar and it
     let q = canvas.texts.iter().find(|(s, _)| s == "Q").unwrap().1;
     assert!(q.y > 240, "{q:?}");
@@ -1060,7 +1097,7 @@ fn search_bar_on_top_keyboard_below_and_the_list_between() {
     a.draw(&mut canvas);
     assert!(!canvas.has_text("Q") && !canvas.has_text(&format!("{n} games")));
     // the list name stays whole; the filter shows on the right of the header
-    assert!(canvas.has_text(&a.lib.systems[1].name) && canvas.has_text("“1”"));
+    assert!(canvas.has_text(&a.lib.systems[sys(&a, "snes")].name) && canvas.has_text("“1”"));
     assert_eq!(a.grid.as_ref().unwrap().items.len(), n);
 }
 
@@ -1197,7 +1234,7 @@ fn settings_panel_focus_matches_the_ruler() {
 fn game_menu_sheet_matches_the_prototype_ruler() {
     let c = card("sheet", 3, true);
     let mut a = app(&c, FakeSystem::default());
-    go_dock(&mut a, DockItem::System(1)); // snes, with covers
+    go_system(&mut a, "snes"); // snes, with covers
     press(&mut a, Action::A);
     press(&mut a, Action::A);
     let name = a.focused_name().unwrap();
@@ -1214,7 +1251,7 @@ fn game_menu_sheet_matches_the_prototype_ruler() {
     // (the grid under the sheet shows the same name above its hints)
     let title = cv.texts.iter().find(|(t, r)| *t == name && r.x > 200 && r.y < 300).map(|(_, r)| *r).unwrap();
     assert!(near(title.x, 220.8) && near(title.h, 28.0), "{title:?}");
-    let sub = text(&cv, &a.lib.systems[1].abbr);
+    let sub = text(&cv, &a.lib.systems[sys(&a, "snes")].abbr);
     assert!(near(sub.y, title.y as f32 + 35.0) && near(sub.h, 19.2), "{sub:?}");
     // the rows 39.2 tall from 70.5 under the title, the label 20 px at (16, 7.6)
     let pill = cv.fills.iter().find(|(r, col)| *col == a.theme.color("sel_bg") && r.x > 200 && r.w > 300).map(|(r, _)| *r).unwrap();
@@ -1231,7 +1268,7 @@ fn game_menu_sheet_matches_the_prototype_ruler() {
     press(&mut a, Action::A);
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(cv.has_text(&format!("{} · Settings", a.lib.systems[1].abbr)));
+    assert!(cv.has_text(&format!("{} · Settings", a.lib.systems[sys(&a, "snes")].abbr)));
     let focused = cv.texts.iter().filter(|(t, _)| t.starts_with("‹ Default (") && t.ends_with(") ›")).count();
     let others = cv.texts.iter().filter(|(t, _)| t.starts_with("Default (") && !t.contains('‹')).count();
     assert_eq!((focused, others), (1, 3), "{:?}", cv.texts);
@@ -1253,10 +1290,10 @@ fn game_menu_sheet_matches_the_prototype_ruler() {
     press(&mut a, Action::Y);
     let mut cv = FakeCanvas::new(640, 480);
     a.draw(&mut cv);
-    assert!(cv.has_text(&a.lib.systems[1].name) && cv.has_text("Console options"));
+    assert!(cv.has_text(&a.lib.systems[sys(&a, "snes")].name) && cv.has_text("Console options"));
     assert!(cv.has_text("1") && cv.has_text("Clear game options"));
     // the console column shows its abbreviation when the theme has no logo
-    assert!(cv.texts.iter().any(|(t, r)| *t == a.lib.systems[1].abbr && r.x < 220));
+    assert!(cv.texts.iter().any(|(t, r)| *t == a.lib.systems[sys(&a, "snes")].abbr && r.x < 220));
 }
 
 // ---- the system menu of the Fn button (device-fixes 9.11, D19) ----
@@ -1274,7 +1311,7 @@ fn panel(a: &App<FakeSystem>, cv: &FakeCanvas, min_w: i32) -> lume_ui::canvas::R
 fn system_menu_over_the_grid_and_back_on_the_same_game() {
     let c = card("sys-grid", 12, false);
     let mut a = app(&c, FakeSystem::default());
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     press(&mut a, Action::Right);
     press(&mut a, Action::Right);
@@ -1306,7 +1343,7 @@ fn system_menu_over_the_grid_and_back_on_the_same_game() {
 fn system_menu_over_an_open_sheet_keeps_it() {
     let c = card("sys-sheet", 3, true);
     let mut a = app(&c, FakeSystem::default());
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     press(&mut a, Action::A); // the game sheet
     assert!(a.overlay_open());
@@ -1554,7 +1591,7 @@ fn hold_hint_is_ignored_with_the_system_menu_open_and_goes_when_it_opens() {
 fn settings_from_the_menu_and_b_back_to_the_grid_and_to_a_sheet() {
     let c = card("sys-settings", 12, false);
     let mut a = app(&c, FakeSystem::default());
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     press(&mut a, Action::Right);
     press(&mut a, Action::Down);
@@ -2589,7 +2626,7 @@ fn grid_shows_covers_only_and_the_focused_name_above_the_hints() {
     let c = card("covers-grid", 12, true);
     let mut a = app(&c, FakeSystem::default());
     let mut canvas = FakeCanvas::new(640, 480);
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     press(&mut a, Action::Right);
     a.draw(&mut canvas);
@@ -2706,7 +2743,7 @@ fn go_back(a: &mut App<FakeSystem>) {
 fn launch_and_come_back_to_the_same_game() {
     let c = card("launch", 40, false);
     let mut a = app(&c, FakeSystem::default());
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     for _ in 0..9 {
         press(&mut a, Action::Down);
@@ -2731,7 +2768,7 @@ fn native_runner_has_no_aspect_or_shader() {
     let c = card("native", 3, false);
     let mut a = app(&c, FakeSystem::default());
     let mut canvas = FakeCanvas::new(640, 480);
-    go_dock(&mut a, DockItem::System(2)); // ports
+    go_system(&mut a, "ports"); // ports
     press(&mut a, Action::A);
     open_game_settings(&mut a);
     a.draw(&mut canvas);
@@ -3308,7 +3345,7 @@ fn volume_keys_show_a_bar_or_the_settings_percent() {
     assert!(full.fills.iter().any(|(r, col)| r.x == 635 && r.h == 480 && *col == a.theme.color("accent")));
     a.handle(Ev::Volume(35));
     // in a list: the bar stays in the right margin, clear of the tiles and their focus ring
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     for _ in 0..3 {
         press(&mut a, Action::Right); // the focus on the last column
@@ -3348,7 +3385,7 @@ fn cover_cache_stays_under_its_ceiling() {
     let c = card("covers", 220, true);
     let mut a = app(&c, FakeSystem::default());
     let mut canvas = FakeCanvas::new(640, 480);
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     let cap = a.theme.num("cache_bytes") as usize;
     for _ in 0..80 {
@@ -3504,7 +3541,7 @@ fn performance_mode_by_energy_console_and_game() {
     let _ = drain(&mut rd);
 
     // the console options: Emulator, Aspect, Shader, Overclock, Performance, Clear
-    go_dock(&mut a, DockItem::System(1)); // snes
+    go_system(&mut a, "snes"); // snes
     press(&mut a, Action::A);
     press(&mut a, Action::Y);
     for _ in 0..4 {
@@ -3664,7 +3701,7 @@ fn game_settings_overclock_row() {
     a.power_state = state.clone();
 
     // no published state, then a state without a point (the vm): the row is not there
-    go_dock(&mut a, DockItem::System(1)); // snes: a libretro core
+    go_system(&mut a, "snes"); // snes: a libretro core
     press(&mut a, Action::A);
     open_game_settings(&mut a);
     let mut cv = FakeCanvas::new(640, 480);
@@ -3735,7 +3772,7 @@ fn game_settings_overclock_row() {
 
     // a native runner (ports) has no Aspect or Shader and still has the row, after Emulator
     go_back(&mut a);
-    go_dock(&mut a, DockItem::System(2));
+    go_system(&mut a, "ports");
     press(&mut a, Action::A);
     open_game_settings(&mut a);
     press(&mut a, Action::Down);
@@ -3768,7 +3805,7 @@ fn console_overclock_row_follows_the_image_and_the_game_follows_it() {
     a.power_image = image;
     let saved = || fs::read_to_string(&conf).unwrap();
 
-    go_dock(&mut a, DockItem::System(1)); // snes: on in this image
+    go_system(&mut a, "snes"); // snes: on in this image
     press(&mut a, Action::A);
     press(&mut a, Action::Y);
     for _ in 0..3 {
@@ -3806,7 +3843,7 @@ fn console_overclock_row_follows_the_image_and_the_game_follows_it() {
     go_back(&mut a);
 
     // a console the image does not turn on: the global value
-    go_dock(&mut a, DockItem::System(2));
+    go_system(&mut a, "ports");
     press(&mut a, Action::A);
     press(&mut a, Action::Y);
     press(&mut a, Action::Down);
@@ -3827,7 +3864,7 @@ fn game_settings_overclock_row_in_three_languages() {
     .unwrap();
     let mut a = app(&c, FakeSystem::default());
     a.power_state = state;
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     open_game_settings(&mut a);
     for _ in 0..3 {
@@ -4187,7 +4224,7 @@ fn layouts_fit_three_resolutions() {
     for (w, h) in [(640, 480), (854, 480), (720, 720)] {
         let mut a = app(&c, FakeSystem::default());
         let mut canvas = FakeCanvas::new(w, h);
-        go_dock(&mut a, DockItem::System(1));
+        go_system(&mut a, "snes");
         press(&mut a, Action::A);
         a.draw(&mut canvas);
         let screen = lume_ui::canvas::Rect::new(0, 0, w, h);
@@ -4253,7 +4290,7 @@ fn clock_centered_on_every_screen_and_the_left_side_ends_before_it() {
     let batt = cv.texts.iter().find(|(t, _)| t == "82%").map(|(_, r)| *r).unwrap();
     assert!(centered(r) && r.y == batt.y && (r.h as f32 - 19.2).abs() <= 1.0, "dock {r:?} battery {batt:?}");
     // the game list: the list name where it always was, ending 1 em before the clock
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     let cv = draw_texts(&mut a);
     let r = clock_rect(&cv).expect("clock on the list");
@@ -4907,7 +4944,7 @@ fn a_long_task_ends_with_the_full_bar_for_one_frame() {
 fn opening_a_game_leaves_with_its_loading_screen_and_its_cover() {
     let c = card("loading-load", 12, true);
     let mut a = app(&c, FakeSystem::default());
-    go_dock(&mut a, DockItem::System(1));
+    go_system(&mut a, "snes");
     press(&mut a, Action::A);
     let name = a.focused_name().unwrap();
     press(&mut a, Action::A); // game menu
@@ -4916,7 +4953,7 @@ fn opening_a_game_leaves_with_its_loading_screen_and_its_cover() {
     let cv = draw_texts(&mut a);
     // design-das-telas.md: cover 268/88.7 104x136, name at 240.1 (28 px), console at 273.7,
     // bar at 321.7, step at 343.3
-    let system = a.lib.systems[1].name.clone();
+    let system = a.lib.systems[sys(&a, "snes")].name.clone();
     assert!(centred_at(&cv, &name, 243) && centred_at(&cv, &system, 274), "{:?}", cv.texts);
     assert_eq!(fill_at(&cv, Rect::new(268, 89, 104, 136)), Some(a.theme.color("tile_bg_opaque")));
     assert_eq!(cv.pictures.len(), 1, "the cover's texture");

@@ -52,6 +52,11 @@ pub struct GameRef {
     pub i: usize,
 }
 
+/// The order of the console list: the names compared with the case ignored.
+pub fn alphabetical(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase().cmp(&b.to_lowercase())
+}
+
 pub struct Library {
     pub systems: Vec<SysList>,
     pub gen: u64,
@@ -59,7 +64,8 @@ pub struct Library {
 }
 
 impl Library {
-    /// `card` is ROMS/system/lume; the systems keep the catalog order.
+    /// `card` is ROMS/system/lume; the systems in the alphabetical order of their names, case
+    /// ignored (the user's rule of 2026-12-23), the id breaking a tie.
     pub fn load(card: &Path, catalog: &Catalog) -> Library {
         let cache = card.join("cache");
         let gen = lume_index::index::read_gen(&cache.join("index/GEN"));
@@ -72,6 +78,7 @@ impl Library {
             let thumbs = Mapped::open(&cache.join(format!("thumbs/{}.bin", s.id)));
             systems.push(SysList { id: s.id.clone(), name: s.name.clone(), abbr: s.abbr.clone(), index, thumbs });
         }
+        systems.sort_by(|a, b| alphabetical(&a.name, &b.name).then_with(|| a.id.cmp(&b.id)));
         Library { systems, gen, cache }
     }
 
