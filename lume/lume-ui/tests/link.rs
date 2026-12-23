@@ -210,6 +210,38 @@ fn a_game_on_a_core_without_a_match_plays_it_on_the_core_of_its_system() {
 }
 
 #[test]
+fn a_love_game_invites_and_opens_as_the_host_of_its_own_network() {
+    // 13.2: LÖVE has no core; its runner's own link mode (`runner_links`, how = game) makes a
+    // match like the others, the runner's id standing for the core
+    let c = card("love", 0);
+    let love = c.root.join("storage/roms/love");
+    fs::create_dir_all(&love).unwrap();
+    fs::write(love.join("Link Pong.love"), b"PK").unwrap();
+    common::index(&c.root, &c.catalog);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(1))));
+    a.dock_focus = a.dock.iter().position(|d| *d == DockItem::System(a.lib.system_index("love").unwrap())).unwrap();
+    press(&mut a, Action::A);
+    press(&mut a, Action::A);
+    assert!(draw(&mut a).has_text("Play with another console"));
+    press(&mut a, Action::Down);
+    press(&mut a, Action::A);
+    let sent = requests(&mut f);
+    let Request::Invite { offer: o, port: None } = &sent[0] else { panic!("{sent:?}") };
+    assert_eq!((o.system.as_str(), o.core.as_str(), o.game.as_str(), o.title.as_str()), ("love", "love", "Link-Pong", "Link Pong"));
+    assert_eq!(o.modes, [Mode { id: "lan".into(), max: 4 }]);
+    let st = LinkState {
+        play: Some(Play { invite: 0x0100_0001, from: 1, offer: o.clone(), start: Some(Start { mode: "lan".into(), players: vec![1, 2], server: "10.55.237.17:0".parse().unwrap() }), auto: false }),
+        ..LinkState { phase: Phase::Starting, ..session(1) }
+    };
+    a.handle(link(Some(st)));
+    assert_eq!(a.exit, Some(Exit::Launch));
+    let file = launch_file(&c);
+    assert!(file.lines().any(|l| l == "runner=love") && file.lines().any(|l| l == "core="), "{file}");
+    assert!(file.lines().any(|l| l == "link=center 10.55.237.17:55435 lan"), "{file}");
+}
+
+#[test]
 fn the_idle_launcher_never_wakes_for_the_link() {
     let c = card("idle", 1);
     let (mut a, _f) = app(&c, "en");

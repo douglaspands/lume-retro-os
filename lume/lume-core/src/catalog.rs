@@ -208,12 +208,17 @@ struct RawCatalog {
     schema: u32,
     systems: Vec<RawSystem>,
     cores: BTreeMap<String, Core>,
+    #[serde(default)]
+    runner_links: BTreeMap<String, Vec<LinkMode>>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Catalog {
     pub systems: Vec<System>,
     pub cores: BTreeMap<String, Core>,
+    /// the link modes of native runners by runner id (lume-link 13.2, `how = "game"`: the game
+    /// plays over the network itself); in a match the runner id stands for the core
+    pub runner_links: BTreeMap<String, Vec<LinkMode>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -321,7 +326,7 @@ impl Catalog {
                 s
             })
             .collect();
-        Ok(Catalog { systems, cores: raw.cores })
+        Ok(Catalog { systems, cores: raw.cores, runner_links: raw.runner_links })
     }
 
     pub fn load(path: &Path) -> Result<Catalog, String> {
@@ -333,9 +338,26 @@ impl Catalog {
         self.systems.iter().find(|s| s.id == id)
     }
 
-    /// The link modes of `core` for `system`, the preferred first; empty = no link.
+    /// The link modes of `core` for `system`, the preferred first; empty = no link. `core` is the
+    /// link key: a libretro core, or the id of a native runner with `runner_links` (13.2).
     pub fn link_modes(&self, system: &str, core: &str) -> Vec<&LinkMode> {
-        self.cores.get(core).map_or_else(Vec::new, |c| c.link.iter().filter(|m| m.serves(system)).collect())
+        let modes = match self.cores.get(core) {
+            Some(c) => &c.link,
+            None => match self.runner_links.get(core) {
+                Some(m) => m,
+                None => return Vec::new(),
+            },
+        };
+        modes.iter().filter(|m| m.serves(system)).collect()
+    }
+
+    /// The key a match of `e` goes by (13.2): its core for a libretro emulator, the runner's id
+    /// for a native runner with link modes in `runner_links`; None for a native runner without.
+    pub fn link_key(&self, e: &Emulator) -> Option<String> {
+        match &e.core {
+            Some(c) => Some(c.clone()),
+            None => self.runner_links.contains_key(&e.runner).then(|| e.runner.clone()),
+        }
     }
 
     /// Path of a libretro core: the file of the catalog entry, or `<core>_libretro.so` for a
@@ -565,10 +587,22 @@ mod tests {
             assert!(cfg.contains(&format!("netplay_input_latency_frames_min = \"{min}\"\n")), "{cfg}");
         }
         // paused (lume-link 11.11): the mode stays in the catalog, no system offers it
-        for (system, core) in [("segacd", "genesis_plus_gx_lume"), ("sega32x", "picodrive_lume"), ("psx", "pcsx_rearmed_lume")] {
+        for (system, core) in [("segacd", "genesis_plus_gx_lume"), ("psx", "pcsx_rearmed_lume")] {
             assert!(cat.link_modes(system, core).is_empty(), "{system}");
             assert!(cat.cores[core].link.iter().any(|m| m.paused.iter().any(|s| s == system)), "{system}");
         }
+        // the 32X came back (11.12: picodrive's patch 0002 and its profile), the same architecture
+        let x32 = cat.link_modes("sega32x", "picodrive_lume");
+        assert_eq!(x32.len(), 1);
+        assert!(x32[0].same_arch());
+        // LÖVE (13.2): the runner's own mode, the game plays over the network itself
+        let love = cat.link_modes("love", "love");
+        assert_eq!(love.len(), 1);
+        assert_eq!((love[0].how.as_str(), love[0].max), ("game", 4));
+        let e = Emulator { runner: "love".into(), core: None };
+        assert_eq!(cat.link_key(&e).as_deref(), Some("love"));
+        assert_eq!(cat.link_key(&Emulator { runner: "sh".into(), core: None }), None);
+        assert_eq!(cat.link_key(&Emulator::libretro("fceumm")).as_deref(), Some("fceumm"));
         // same core, a system without a second pad; a core only the card names; the arcade
         // default refused by RetroArch's netplay. GBA links by the gpsp cable (netpacket)
         assert!(cat.link_modes("gamegear", "genesis_plus_gx_lume").is_empty());

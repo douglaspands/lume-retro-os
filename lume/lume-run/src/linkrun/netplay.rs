@@ -33,7 +33,7 @@ pub enum HostWay {
 pub fn host_way(how: How) -> HostWay {
     match how {
         How::Netpacket => HostWay::InPlace,
-        How::Input | How::CoreOptions => HostWay::Reopen,
+        How::Input | How::CoreOptions | How::Game => HostWay::Reopen,
     }
 }
 

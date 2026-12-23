@@ -280,10 +280,17 @@ impl<S: SystemAdapter> App<S> {
             .unwrap_or_default()
     }
 
-    /// The libretro core of `eff` when it links the system `id` (only RetroArch plays a match).
+    /// The link key of `eff` when it links the system `id`: its libretro core (RetroArch plays
+    /// the match), or the id of a native runner with its own link modes (13.2: the game plays
+    /// over the network itself, LÖVE).
     fn linking_core(&self, id: &str, eff: &lume_core::options::Effective) -> Option<String> {
-        let libretro = self.runner_of(&eff.emulator).is_some_and(|r| r.kind == lume_core::runner::Kind::Libretro);
-        eff.emulator.core.clone().filter(|c| libretro && !self.catalog.link_modes(id, c).is_empty())
+        let kind = self.runner_of(&eff.emulator).map(|r| r.kind);
+        let key = self.catalog.link_key(&eff.emulator)?;
+        let fits = match eff.emulator.core {
+            Some(_) => kind == Some(lume_core::runner::Kind::Libretro),
+            None => kind == Some(lume_core::runner::Kind::Native),
+        };
+        (fits && !self.catalog.link_modes(id, &key).is_empty()).then_some(key)
     }
 
     /// What a game opens with in a match: its own choice when that core links, else the
@@ -300,9 +307,10 @@ impl<S: SystemAdapter> App<S> {
         self.linking_core(id, &sys).map(|_| sys)
     }
 
-    /// The core a game plays a match on (`link_effective`).
+    /// The core (the link key: a native runner's id for LÖVE) a game plays a match on
+    /// (`link_effective`).
     fn link_core(&self, g: GameRef) -> Option<String> {
-        self.link_effective(g).and_then(|e| e.emulator.core)
+        self.link_effective(g).and_then(|e| self.catalog.link_key(&e.emulator))
     }
 
     /// The game has a link mode in the catalog for its core.

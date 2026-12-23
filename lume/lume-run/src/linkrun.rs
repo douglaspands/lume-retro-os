@@ -119,6 +119,9 @@ pub enum How {
     Netpacket,
     /// the core's own link, set by its options (GB and GBC, gambatte)
     CoreOptions,
+    /// a native runner's game plays over the network itself (13.2, LÖVE): Lume only tells it
+    /// the role and the server in its environment ([`game_env`])
+    Game,
 }
 
 impl How {
@@ -127,13 +130,26 @@ impl How {
             "input" => Some(How::Input),
             "netpacket" => Some(How::Netpacket),
             "core_options" => Some(How::CoreOptions),
+            "game" => Some(How::Game),
             _ => None,
         }
     }
 
     fn netplay(self) -> bool {
-        self != How::CoreOptions
+        matches!(self, How::Input | How::Netpacket)
     }
+}
+
+/// The variables a native runner's game of a match gets (13.2, the contract of
+/// docs/LUME-LINK.md "Partida de jogos LÖVE"): the role, the server (the center listens on its
+/// port, a member connects to it: the port of the match, the same as RetroArch's) and the name
+/// of this console.
+pub fn game_env(m: &MatchInput, name: &str) -> Vec<(String, String)> {
+    let mut env = vec![("LUME_LINK_ROLE".to_string(), m.role.as_str().to_string()), ("LUME_LINK_SERVER".to_string(), m.server.to_string())];
+    if !name.is_empty() {
+        env.push(("LUME_LINK_NAME".to_string(), name.to_string()));
+    }
+    env
 }
 
 /// The variable of patch 0025: a netplay host listens on this address only and answers no LAN
@@ -565,5 +581,22 @@ mod tests {
         assert_eq!(bind_address(&snes("center 10.55.237.17:56400 cable"), How::CoreOptions), None);
         // the launch line never carries 0.0.0.0 (refused by MatchInput), so no bind to "any"
         assert!(MatchInput::from_launch("center 0.0.0.0:55435 pads", "snes", "c", "a.sfc").is_err());
+        // a game that plays over the network itself binds nothing of RetroArch's
+        assert_eq!(bind_address(&snes("center 10.55.237.17:55435 lan"), How::Game), None);
+    }
+
+    #[test]
+    fn a_game_mode_tells_the_game_its_role_server_and_name() {
+        // 13.2: the runner's id is the key; the port is the match's, the same as RetroArch's
+        assert_eq!(How::parse("game"), Some(How::Game));
+        let love = |v: &str| MatchInput::from_launch(v, "love", "love", "linkpong.love").unwrap();
+        let env = game_env(&love("center 10.55.237.17:55435 lan"), "R36S");
+        assert_eq!(env, [
+            ("LUME_LINK_ROLE".to_string(), "center".to_string()),
+            ("LUME_LINK_SERVER".to_string(), "10.55.237.17:55435".to_string()),
+            ("LUME_LINK_NAME".to_string(), "R36S".to_string()),
+        ]);
+        let env = game_env(&love("member 10.55.8.214:55435 lan"), "");
+        assert_eq!(env, [("LUME_LINK_ROLE".to_string(), "member".to_string()), ("LUME_LINK_SERVER".to_string(), "10.55.8.214:55435".to_string())]);
     }
 }

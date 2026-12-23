@@ -39,6 +39,10 @@ OPTIONAL_SYSTEM_FIELDS = {"scan_depth", "screen_aspect"}
 _ASPECT = re.compile(r"^([0-9]{1,3}):([0-9]{1,3})$")
 # Link modes of a core (lume-link D5): `link` in a core entry, a list of modes
 LINK_HOWS = {"input", "netpacket", "core_options"}
+# Link modes of a native runner (lume-link 13.2): `runner_links` at the top of the catalog, by
+# runner id; `game` = the game itself plays over the network, Lume only tells it the role and the
+# address (LUME_LINK_ROLE, LUME_LINK_SERVER, LUME_LINK_NAME). The runner id stands for the core.
+RUNNER_LINK_HOWS = {"game"}
 # what must be equal on every console: the core version (always), the game (input sync) and the
 # CPU architecture (a core whose state or timing differs between armv7 and aarch64)
 LINK_SAME = {"core_version", "game", "arch"}
@@ -240,11 +244,31 @@ def validate(cat: dict, runners: dict[str, dict] | None = None) -> list[str]:
                      if isinstance(s, dict) and {"id", "core", "core_by_arch", "alt_cores"} <= set(s)
                      and name in core_refs(s)}
             errs += link_errors(name, c["link"], users)
+    errs += _runner_links_errors(cat.get("runner_links", {}), systems, runners, cores)
     return errs
 
 
-def link_errors(core: str, modes, users: set[str]) -> list[str]:
-    """Errors of the `link` of one core (lume-link D5); `users` are the systems that cite it."""
+def _runner_links_errors(links, systems: list, runners: dict, cores: dict) -> list[str]:
+    """`runner_links` (lume-link 13.2): the link modes of native runners, by runner id."""
+    if not isinstance(links, dict):
+        return ["runner_links must be an object"]
+    errs = []
+    for rid, modes in links.items():
+        r = runners.get(rid)
+        if r is None or r.get("kind") != "native":
+            errs.append(f"runner_links {rid}: not a native runner of the image")
+            continue
+        if rid in cores:
+            errs.append(f"runner_links {rid}: a core has the same id")
+        users = {s["id"] for s in systems if isinstance(s, dict)
+                 and any(isinstance(e, dict) and e.get("runner") == rid for e in s.get("emulators", []))}
+        errs += link_errors(f"runner {rid}", modes, users, RUNNER_LINK_HOWS)
+    return errs
+
+
+def link_errors(core: str, modes, users: set[str], hows: set[str] = LINK_HOWS) -> list[str]:
+    """Errors of the `link` of one core (lume-link D5); `users` are the systems that cite it,
+    `hows` the ways it may link (a native runner's: `game`)."""
     if not isinstance(modes, list) or not modes:
         return [f"core {core}: link must be a non-empty list of modes"]
     errs, seen = [], set()
@@ -265,8 +289,12 @@ def link_errors(core: str, modes, users: set[str]) -> list[str]:
         seen.add(mid)
         if not isinstance(m["max"], int) or isinstance(m["max"], bool) or not 2 <= m["max"] <= 16:
             errs.append(f"{where}: max must be an integer from 2 to 16")
-        if not isinstance(m["how"], str) or m["how"] not in LINK_HOWS:
-            errs.append(f"{where}: how must be one of {sorted(LINK_HOWS)}")
+        if not isinstance(m["how"], str) or m["how"] not in hows:
+            errs.append(f"{where}: how must be one of {sorted(hows)}")
+        elif m["how"] == "game" and set(m) & {"retroarch", "core_options", "content", "bios"}:
+            # the game does the network: no RetroArch settings, no core options, every console
+            # opens its own copy
+            errs.append(f"{where}: a game mode has no retroarch, core_options, content nor bios")
         same = m["same"]
         if (not isinstance(same, list) or not all(isinstance(x, str) for x in same)
                 or not set(same) <= LINK_SAME or len(set(same)) != len(same)):
@@ -348,7 +376,7 @@ def link_modes(cat: dict, system_id: str, core: str) -> list[dict]:
     """The link modes of `core` for one system, the preferred first (empty: no link). A paused
     system has none: the consoles do not play it (measuring it again takes a build without
     the pause)."""
-    modes = cat["cores"].get(core, {}).get("link", [])
+    modes = cat["cores"].get(core, {}).get("link", []) or cat.get("runner_links", {}).get(core, [])
     return [m for m in modes if system_id in m.get("systems", [system_id])
             and system_id not in m.get("paused", [])]
 

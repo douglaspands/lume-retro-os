@@ -39,6 +39,14 @@ pub fn game_code(rom: &Path) -> Option<String> {
     b.iter().all(u8::is_ascii_alphanumeric).then(|| String::from_utf8_lossy(&b).into_owned())
 }
 
+/// The code of a game with no header (13.2: a LÖVE game): the file name without its extension,
+/// made an id of the protocol (`[A-Za-z0-9._+-]`, up to 64). None without a name.
+pub fn file_code(rom: &Path) -> Option<String> {
+    let stem = rom.file_stem()?.to_string_lossy();
+    let v: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || "._+-".contains(c) { c } else { '-' }).take(64).collect();
+    (!v.is_empty()).then_some(v)
+}
+
 /// The version of a core as its .info says (`display_version`), made an id of the protocol
 /// (`[A-Za-z0-9._+-]`, up to 64); "unknown" without one. Both consoles carry the same image, so
 /// the same text means the same build of the core.
@@ -64,12 +72,14 @@ pub fn offer_of(catalog: &Catalog, system: &str, core: &str, rom: &Path, info_di
         return None;
     }
     let title: String = title.chars().filter(|c| !c.is_control()).take(128).collect();
+    // a native runner's game (13.2, a .love) has no header code: its file name stands for it
+    let game = if catalog.runner_links.contains_key(core) { file_code(rom) } else { game_code(rom) };
     let offer = Offer {
         system: system.into(),
         core: core.into(),
         core_version: core_version(info_dir, core),
         modes,
-        game: game_code(rom).unwrap_or_else(|| "unknown".into()),
+        game: game.unwrap_or_else(|| "unknown".into()),
         title: if title.trim().is_empty() { system.into() } else { title },
         no_game: false,
     };
@@ -348,6 +358,22 @@ mod tests {
         // no header, no .info: unknown; no title: the system's id
         let o = offer_of(&cat, "gba", "pk", &d.join("b.gba"), &d.join("none"), " ", |_| true).unwrap();
         assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("unknown", "unknown", "gba"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_native_runner_offers_its_game_by_the_file_name() {
+        // 13.2: a LÖVE game has no header; its file name is its code, so two games differ
+        let d = crate::testdir::TestDir::create("lume-linkmatch-love");
+        std::fs::write(d.join("Link Pong!.love"), b"PK").unwrap();
+        let cat = Catalog::parse(r#"{"schema":3,"systems":[],"cores":{},"runner_links":{"love":[
+            {"id":"lan","max":4,"how":"game","same":["core_version","game"]}]}}"#)
+        .unwrap();
+        let o = offer_of(&cat, "love", "love", &d.join("Link Pong!.love"), &d, "Link Pong", |_| true).unwrap();
+        assert_eq!((o.core.as_str(), o.game.as_str()), ("love", "Link-Pong-"));
+        assert_eq!(o.modes, [crate::link::Mode { id: "lan".into(), max: 4 }]);
+        assert_eq!(file_code(Path::new("/x/.love")), Some(".love".into()));
+        assert_eq!(file_code(Path::new("/")), None);
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -332,6 +332,10 @@
       "scan_depth": 0
     }
   ],
+  "runner_links": {
+    "love": [
+      {"id": "lan", "max": 4, "how": "game", "same": ["core_version", "game"]}]
+  },
   "cores": {
     "fceumm": {"package": "libretro-fceumm", "file": "fceumm_libretro.so", "link": [
       {"id": "pads", "max": 2, "how": "input", "same": ["core_version", "game"], "systems": ["nes"],

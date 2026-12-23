@@ -16,6 +16,11 @@ impl Run {
     pub(crate) fn link_session(&self, l: &mut Launch) -> Result<Option<LinkSession>, String> {
         let Some(value) = l.link.as_deref() else { return Ok(None) };
         let no_content = l.path.is_empty();
+        if !l.menu && l.runner != "retroarch" && !no_content {
+            // 13.2: a native runner's game that plays over the network itself (LÖVE)
+            let value = value.to_string();
+            return Ok(self.game_link_session(l, &value));
+        }
         if l.menu || l.runner != "retroarch" {
             log(&format!("link ignored: runner {} has no link", l.runner));
             return if no_content { Err(format!("runner {} has no link", l.runner)) } else { Ok(None) };
@@ -75,6 +80,35 @@ impl Run {
         }
         log(&format!("link: {} of a {} match ({:?}), server port {}", m.role.as_str(), m.mode, plan.how, m.port()));
         Ok(Some(LinkSession { input: m, how: plan.how, _options: options }))
+    }
+
+    /// 13.2: the match of a native runner with its own link mode (`how = "game"`, the catalog's
+    /// `runner_links`, LÖVE). The runner's id stands for the core; the game plays over the
+    /// network itself, and gets the role, the server and this console's name in its environment
+    /// ([`linkrun::game_env`]). Anything wrong opens the game alone, said in the log.
+    fn game_link_session(&self, l: &mut Launch, value: &str) -> Option<LinkSession> {
+        let alone = |why: &str| {
+            log(&format!("link: {why}: the game opens alone"));
+            None
+        };
+        let m = match lume_core::linkmatch::MatchInput::from_launch(value, &l.system, &l.runner, &l.path) {
+            Ok(m) => m,
+            Err(e) => return alone(&e),
+        };
+        let catalog = match lume_core::catalog::Catalog::load(&lume_core::paths::catalog()) {
+            Ok(c) => c,
+            Err(e) => return alone(&e),
+        };
+        match m.link_mode(&catalog) {
+            Some(mode) if mode.how == "game" => {}
+            Some(mode) => return alone(&format!("runner {} mode {} is not a game mode ({})", l.runner, mode.id, mode.how)),
+            None => return alone(&format!("runner {} has no link mode {}", l.runner, m.mode)),
+        }
+        let state = lume_core::link::LinkState::read(&lume_core::link::state_path());
+        let name = state.as_ref().and_then(|s| s.member(s.me)).map(|me| me.console.model.to_uppercase()).unwrap_or_default();
+        l.env.extend(linkrun::game_env(&m, &name));
+        log(&format!("link: {} of a {} match (the game's own network), server port {}", m.role.as_str(), m.mode, m.port()));
+        Some(LinkSession { input: m, how: linkrun::How::Game, _options: None })
     }
 
     /// A start without the game that cannot open (P-150): the match ends for the others, the

@@ -587,6 +587,33 @@ def test_validator_checks_the_link_modes():
     assert any(e.startswith("core fbalpha2012_lume: fields") for e in errs)
 
 
+def test_love_links_by_its_runner_and_the_game_plays_the_network():
+    # lume-link 13.2: a native runner's own link mode, the runner's id standing for the core
+    assert catalog.link_modes(CAT, "love", "love") == [
+        {"id": "lan", "max": 4, "how": "game", "same": ["core_version", "game"]}]
+    assert catalog.link_modes(CAT, "ports", "sh") == []
+    runners = catalog.load_runners()
+    cases = [
+        ({"retroarch": [{"id": "lan", "max": 2, "how": "game", "same": ["core_version"]}]},
+         "runner_links retroarch: not a native runner"),
+        ({"nope": [{"id": "lan", "max": 2, "how": "game", "same": ["core_version"]}]},
+         "runner_links nope: not a native runner"),
+        # a game mode is for a native runner only, and a core's ways are not for a runner
+        ({"love": [{"id": "lan", "max": 2, "how": "input", "same": ["core_version", "game"]}]},
+         "how must be one of ['game']"),
+        ({"love": [{"id": "lan", "max": 2, "how": "game", "same": ["core_version"],
+                    "retroarch": {"netplay_check_frames": "0"}}]}, "a game mode has no retroarch"),
+        ([], "runner_links must be an object"),
+    ]
+    for links, why in cases:
+        bad = copy.deepcopy(CAT)
+        bad["runner_links"] = links
+        errs = catalog.validate(bad, runners)
+        assert any(why in e for e in errs), (links, errs)
+    assert any("how must be one of" in e for e in catalog.link_errors(
+        "c", [{"id": "p", "max": 2, "how": "game", "same": ["core_version"]}], {"nes"}))
+
+
 # lume-link 8.1: GB and GBC link by gambatte's own network cable
 GB_LINK = {"center": {"gambatte_gb_link_mode": "Network Server",
                       "gambatte_gb_link_network_server_ip_1": "{server_ip_digit_1}"},
