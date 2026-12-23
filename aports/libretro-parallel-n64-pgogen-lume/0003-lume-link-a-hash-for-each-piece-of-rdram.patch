@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Wed, 23 Dec 2026 13:10:00 -0300
+Subject: [PATCH] lume link: a hash for each piece of RDRAM
+
+A window's hash says only that the two consoles differ somewhere in the
+8 MB of RDRAM. With two players on a GA36 and an R36S the windows differ
+far more often than in a game alone, and often enough in two windows in a
+row to resync every minute or so (lume-link 12.4, after patch 0002): the
+log has to say where. Each console now keeps the hash of each of the 64
+pieces of RDRAM it hashes in a window (the window's hash is chained over
+them), a client sends them with its window hash (512 bytes a second), and
+the host logs the pieces that differ as a 64-bit mask on every passing
+difference and desync line. Nothing else changes.
+---
+ libretro/lume_link.c | 39 +++++++++++++++++++++++++++++++++------
+ 1 file changed, 33 insertions(+), 6 deletions(-)
+
+diff --git a/libretro/lume_link.c b/libretro/lume_link.c
+index 687b496..fded087 100644
+--- a/libretro/lume_link.c
++++ b/libretro/lume_link.c
+@@ -115,8 +115,11 @@ static struct
+    bool want_sync;
+    uint64_t last_resync_us;
+    uint64_t stall_since_us;
+-   struct { uint32_t k; uint64_t h; bool set; } own_win[LL_WINDOWS];
+-   struct { uint32_t k; uint64_t h; bool set; } peer_win[4];
++   /* a window: its hash and the hash of each of its LL_WINDOW pieces of RDRAM, so a
++      difference names the pieces it is in (lume-link 12.4) */
++   struct { uint32_t k; uint64_t h; uint64_t c[LL_WINDOW]; bool set; } own_win[LL_WINDOWS];
++   struct { uint32_t k; uint64_t h; uint64_t c[LL_WINDOW]; bool set; } peer_win[4];
++   uint64_t piece_h[LL_WINDOW];   /* the pieces of the window being hashed */
+    /* per player: the window that differed last, waiting for the next one to
+       tell a passing difference from a desync */
+    struct { uint32_t k; bool set; } suspect[4];
+@@ -415,6 +418,7 @@ static void ll_start_epoch(void)
+ {
+    ll.frame    = 0;
+    ll.hash_acc = 0;
++   memset(ll.piece_h, 0, sizeof(ll.piece_h));
+    ll_reset_ring();
+    memset(ll.own_win, 0, sizeof(ll.own_win));
+    memset(ll.peer_win, 0, sizeof(ll.peer_win));
+@@ -566,6 +570,7 @@ static bool ll_client_apply(void)
+    /* the ring already holds the FRAMEs of this epoch that came with it */
+    ll.frame       = 0;
+    ll.hash_acc    = 0;
++   memset(ll.piece_h, 0, sizeof(ll.piece_h));
+    ll.captured_to = ll.delay;
+    memset(ll.cur, 0, sizeof(ll.cur));
+    ll.lockstep    = true;
+@@ -668,21 +673,29 @@ static void ll_host_check_window(unsigned cid)
+       if (ll.own_win[i].h != ll.peer_win[cid].h)
+       {
+          uint32_t k = ll.peer_win[cid].k;
++         /* the pieces of RDRAM that differ (bit j: bytes j/64 to (j+1)/64 of it) */
++         uint64_t pieces = 0;
++         unsigned j;
++         for (j = 0; j < LL_WINDOW; j++)
++            if (ll.own_win[i].c[j] != ll.peer_win[cid].c[j])
++               pieces |= (uint64_t)1 << j;
+          /* a desync only when the window before this one differed too */
+          if (ll.suspect[cid].set && ll.suspect[cid].k + 1 == k)
+          {
+             uint64_t now = ll_now_us();
+             ll.st_desyncs++;
+-            ll_log("desync: player %u differs in frames %u-%u of sync %u", cid + 1,
+-                  (k - 1) * LL_WINDOW, k * LL_WINDOW + LL_WINDOW - 1, ll.epoch);
++            ll_log("desync: player %u differs in frames %u-%u of sync %u, pieces %016llx", cid + 1,
++                  (k - 1) * LL_WINDOW, k * LL_WINDOW + LL_WINDOW - 1, ll.epoch,
++                  (unsigned long long)pieces);
+             if (now - ll.last_resync_us >= LL_RESYNC_US)
+                ll.want_sync = true;
+             ll.suspect[cid].set = false;
+          }
+          else
+          {
+-            ll_log("passing difference: player %u, frames %u-%u of sync %u (checked again in the next window)",
+-                  cid + 1, k * LL_WINDOW, k * LL_WINDOW + LL_WINDOW - 1, ll.epoch);
++            ll_log("passing difference: player %u, frames %u-%u of sync %u, pieces %016llx (checked again in the next window)",
++                  cid + 1, k * LL_WINDOW, k * LL_WINDOW + LL_WINDOW - 1, ll.epoch,
++                  (unsigned long long)pieces);
+             ll.suspect[cid].k   = k;
+             ll.suspect[cid].set = true;
+          }
+@@ -736,8 +749,12 @@ static void RETRO_CALLCONV ll_receive(const void *buf, size_t len, uint16_t clie
+       }
+       else if (type == LL_MSG_HASH && len >= LL_HDR + 12)
+       {
++         unsigned j;
+          ll.peer_win[client_id].k   = get32(p + LL_HDR);
+          ll.peer_win[client_id].h   = get64(p + LL_HDR + 4);
++         for (j = 0; j < LL_WINDOW; j++)
++            ll.peer_win[client_id].c[j] = len >= LL_HDR + 12 + 8 * LL_WINDOW
++                  ? get64(p + LL_HDR + 12 + 8 * j) : 0;
+          ll.peer_win[client_id].set = true;
+          ll_host_check_window(client_id);
+       }
+@@ -1024,7 +1041,12 @@ void lume_link_frame_end(void)
+       ll_log("test: one RDRAM byte changed on frame %u", f);
+    }
+    if (ram && chunk)
+-      ll.hash_acc = xxh3_64(ram + (f % LL_WINDOW) * chunk, chunk, ll.hash_acc);
++   {
++      /* the piece's own hash, and the window's chained over the pieces */
++      uint64_t hc = xxh3_64(ram + (f % LL_WINDOW) * chunk, chunk, 0);
++      ll.piece_h[f % LL_WINDOW] = hc;
++      ll.hash_acc = xxh3_64(&hc, sizeof(hc), ll.hash_acc);
++   }
+    if (f % LL_WINDOW == LL_WINDOW - 1)
+    {
+       uint32_t k = f / LL_WINDOW;
+@@ -1033,18 +1055,23 @@ void lume_link_frame_end(void)
+          unsigned c;
+          ll.own_win[k % LL_WINDOWS].k   = k;
+          ll.own_win[k % LL_WINDOWS].h   = ll.hash_acc;
++         memcpy(ll.own_win[k % LL_WINDOWS].c, ll.piece_h, sizeof(ll.piece_h));
+          ll.own_win[k % LL_WINDOWS].set = true;
+          for (c = 1; c < 4; c++)
+             ll_host_check_window(c);
+       }
+       else
+       {
+-         uint8_t pkt[LL_HDR + 12];
++         uint8_t pkt[LL_HDR + 12 + 8 * LL_WINDOW];
++         unsigned j;
+          ll_header(pkt, LL_MSG_HASH);
+          put32(pkt + LL_HDR, k);
+          put64(pkt + LL_HDR + 4, ll.hash_acc);
++         for (j = 0; j < LL_WINDOW; j++)
++            put64(pkt + LL_HDR + 12 + 8 * j, ll.piece_h[j]);
+          ll_send(0, pkt, sizeof(pkt));
+       }
++      memset(ll.piece_h, 0, sizeof(ll.piece_h));
+       ll.hash_acc = 0;
+    }
+    ll.frame++;
