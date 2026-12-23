@@ -279,6 +279,8 @@ def test_the_state_checks_of_a_member_are_counted():
     first = "[WARN] [Netplay] Lume check: desync at frame 600, the first one checked: no more checks."
     assert link_match.state_checks([same, same, "[Netplay] Lume stats: 251 frames"]) == (2, 0)
     assert link_match.state_checks([same, bad]) == (1, 1)
+    taken = "[INFO] [Netplay] Lume check: state of frame 1300 taken, 3 of 1036288 bytes were different (1 to 9)."
+    assert link_match.state_checks([same, bad, taken]) == (1, 1)
     assert link_match.state_checks([first]) == (0, 1)
     assert link_match.state_checks([]) == (0, 0)     # no patch 0029: nothing proved
     assert link_match.trouble([same, bad, first]) == [bad, first]

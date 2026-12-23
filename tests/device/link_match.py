@@ -248,7 +248,7 @@ def trouble(lines: list[str]) -> list[str]:
 def state_checks(lines: list[str]) -> tuple[int, int]:
     """The comparisons of the state in a member's netplay log: (the same, different). They are
     logged since the RetroArch patch 0029; before it a match out of step left no line at all."""
-    found = [s for s in lines if "Lume check: " in s]
+    found = [s for s in lines if "Lume check: same" in s or "Lume check: desync" in s]
     same = sum("same state" in s for s in found)
     return same, len(found) - same
 

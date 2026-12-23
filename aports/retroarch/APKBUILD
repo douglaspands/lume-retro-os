@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=131
+pkgrel=132
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -234,5 +234,5 @@ b62b68f8638ce8edce944e92df7ecf9f8c5ba5b5776e134442bb419b44e27880caff78f9c429d9f4
 22e8c886a7710bace50bfed0a12410fd6f6eb74417f63c881b7f11f665a62c0438567cb890197e937aeb94bea7d66dae1c1aff72be1c0830ea48d0d958da0aa1  0026-netplay-catch-up-ends-with-the-connection.patch
 1c386f153745915e926ccbb3df1669dc58b640af0d91758eb706fea04619aadd052035dc5815b97e7b829f0ac5bda4a811957ba32424223113db814b5c1ff68f  0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch
 e1ac2c8dda4f392e2064b9f3394bd9d4adf2d434ff99560bb0be9f17c401d84d96a9340083877bcfb92ef0f43faf1b96f9f5fc4da14012dfe770ddbdf55cc3df  0028-netplay-a-line-of-what-a-match-does.patch
-9fddb1e48c9baa71b9d37921272842ee8396e208e24c190cd608ac59a4ba4d949fa50ff0ba8570540ca9e4621c7ab9cb5f38b91d1e9948485ad72a9568914f87  0029-netplay-log-the-state-checks.patch
+30dd84e66b0bd20114d47c9daf013f9633b71b13e8c679a41514f381389fa5ba80a24dfc7381dd25282e5de2d7b163be8af45f0d70979461bf545ab04652c307  0029-netplay-log-the-state-checks.patch
 "
