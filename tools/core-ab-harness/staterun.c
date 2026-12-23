@@ -67,6 +67,21 @@ static void hash_bytes(uint64_t *h, const void *p, size_t n) {
   for (size_t i = 0; i < n; i++) { *h ^= b[i]; *h *= 1099511628211ULL; }
 }
 
+/* a faster hash for big buffers (a 16 MB state per frame on a Cortex-A7): 8 bytes at a time,
+   the tail byte by byte; not the same value as hash_bytes */
+static uint64_t hash_words(const void *p, size_t n) {
+  const unsigned char *b = p;
+  uint64_t h = 1469598103934665603ULL, w;
+  size_t i = 0;
+  for (; i + 8 <= n; i += 8) {
+    memcpy(&w, b + i, 8);
+    h = (h ^ w) * 1099511628211ULL;
+    h ^= h >> 29;
+  }
+  for (; i < n; i++) h = (h ^ b[i]) * 1099511628211ULL;
+  return h;
+}
+
 static void set_opt(const char *key, const char *val, int user) {
   for (int i = 0; i < nopt; i++)
     if (!strcmp(opts[i].key, key)) {
@@ -183,8 +198,10 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
 
 int main(int argc, char **argv) {
   int bench = argc >= 7 && !strcmp(argv[4], "bench");
-  if (argc < 8 && !bench) {
-    fprintf(stderr, "usage: staterun core.so rom sysdir save N K out.state | load in.state N K | bench N K [-o k=v]...\n");
+  int trace = argc >= 6 && !strcmp(argv[4], "trace");
+  if (argc < 8 && !bench && !trace) {
+    fprintf(stderr, "usage: staterun core.so rom sysdir save N K out.state | load in.state N K | bench N K"
+                    " | trace N [-l in.state] [-d F out.state]... [-q] [-o k=v]...\n");
     return 2;
   }
   const char *core = argv[1], *rom = argv[2], *mode = argv[4], *state_path = NULL;
@@ -192,7 +209,11 @@ int main(int argc, char **argv) {
   sysdir = argv[3];
   int saving = !strcmp(mode, "save");
   int first_opt = 8;
-  if (bench) { n = atol(argv[5]); k = atol(argv[6]); first_opt = 7; if (k < 1) return 2; }
+  const char *trace_load = NULL, *dump_path[4];
+  long dump_frame[4];
+  int ndump = 0, quiet = 0;
+  if (trace) { n = atol(argv[5]); k = 0; first_opt = 6; }
+  else if (bench) { n = atol(argv[5]); k = atol(argv[6]); first_opt = 7; if (k < 1) return 2; }
   else if (saving) { n = atol(argv[5]); k = atol(argv[6]); state_path = argv[7]; }
   else if (!strcmp(mode, "load")) { state_path = argv[5]; n = atol(argv[6]); k = atol(argv[7]); }
   else return 2;
@@ -203,6 +224,10 @@ int main(int argc, char **argv) {
       if (!eq) return 2;
       *eq = 0; set_opt(kv, eq + 1, 1);
     } else if (!strcmp(argv[i], "-e") && i + 1 < argc) end_path = argv[++i];
+    else if (trace && !strcmp(argv[i], "-l") && i + 1 < argc) trace_load = argv[++i];
+    else if (trace && !strcmp(argv[i], "-d") && i + 2 < argc && ndump < 4) {
+      dump_frame[ndump] = atol(argv[++i]); dump_path[ndump++] = argv[++i];
+    } else if (trace && !strcmp(argv[i], "-q")) quiet = 1;
     else { fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
   }
 
@@ -228,6 +253,9 @@ int main(int argc, char **argv) {
   SYM(retro_init); SYM(retro_load_game); SYM(retro_get_system_info);
   SYM(retro_run); SYM(retro_serialize_size); SYM(retro_serialize); SYM(retro_unserialize);
   SYM(retro_unload_game); SYM(retro_deinit);
+  void *(*p_retro_get_memory_data)(unsigned);
+  size_t (*p_retro_get_memory_size)(unsigned);
+  SYM(retro_get_memory_data); SYM(retro_get_memory_size);
 
   p_retro_set_environment(env_cb);
   p_retro_set_video_refresh(video_cb);
@@ -254,6 +282,49 @@ int main(int argc, char **argv) {
 
   size_t size = p_retro_serialize_size();
   unsigned char *st = calloc(1, size);
+  if (trace) {
+    /* "TRACE <frame> <hash of the system RAM after it, or of the whole state when the core does
+       not give its RAM>" per frame, from the boot or from -l;
+       -d F path (up to 4 times) writes the whole state after frame F (two builds that drift
+       apart: the first frame whose line differs, then the states around it, byte by byte);
+       -q skips the hash, to reach a far frame sooner */
+    if (trace_load) {
+      FILE *f = fopen(trace_load, "rb");
+      if (!f) { perror(trace_load); return 1; }
+      fseek(f, 0, SEEK_END); long len = ftell(f); fseek(f, 0, SEEK_SET);
+      unsigned char *in = calloc(1, len > 0 ? (size_t)len : 1);
+      if (len <= 0 || fread(in, 1, len, f) != (size_t)len) { fprintf(stderr, "%s: cannot read\n", trace_load); return 1; }
+      fclose(f);
+      if (!p_retro_unserialize(in, (size_t)len)) { fprintf(stderr, "unserialize failed\n"); return 1; }
+      free(in);
+    }
+    const unsigned char *ram = p_retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+    size_t ram_size = p_retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
+    for (cur_frame = 0; cur_frame < n; cur_frame++) {
+      p_retro_run();
+      if (!quiet) {
+        uint64_t hr;
+        if (ram && ram_size) hr = hash_words(ram, ram_size);
+        else {
+          /* a core that does not give its RAM (parallel_n64): the whole state */
+          if (!p_retro_serialize(st, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
+          hr = hash_words(st, size);
+        }
+        printf("TRACE %ld %016llx\n", cur_frame, (unsigned long long)hr);
+      }
+      for (int d = 0; d < ndump; d++) {
+        if (cur_frame != dump_frame[d]) continue;
+        if (!p_retro_serialize(st, size)) { fprintf(stderr, "serialize failed\n"); return 1; }
+        FILE *f = fopen(dump_path[d], "wb");
+        if (!f || fwrite(st, 1, size, f) != size) { perror(dump_path[d]); return 1; }
+        fclose(f);
+      }
+    }
+    fflush(stdout);
+    p_retro_unload_game();
+    p_retro_deinit();
+    return 0;
+  }
   if (bench) {
     unsigned char *copy = calloc(1, size);
     double *t_run = calloc(k, sizeof *t_run), *t_ser = calloc(k, sizeof *t_ser);
