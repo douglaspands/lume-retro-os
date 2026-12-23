@@ -110,7 +110,10 @@ def test_end_to_end_decisions_for_antigravity():
 
     # Deny (destructive, chaining, forbidden toolchain, secret path)
     assert run_hook(agy_payload("run_command", {"CommandLine": "rm -rf /"}))["decision"] == "deny"
-    assert run_hook(agy_payload("run_command", {"CommandLine": "git status && ls"}))["decision"] == "deny"
+    assert run_hook(agy_payload("run_command", {"CommandLine": "git status & ls"}))["decision"] == "deny"
+    # a chain is judged part by part (M-34)
+    assert run_hook(agy_payload("run_command", {"CommandLine": "git status && ls"}))["decision"] == "allow"
+    assert run_hook(agy_payload("run_command", {"CommandLine": "git status && git push"}))["decision"] == "force_ask"
     assert run_hook(agy_payload("run_command", {"CommandLine": "python3 script.py"}))["decision"] == "deny"
     assert run_hook(agy_payload("read_file", {"Path": f"{HOME}/.ssh/id_rsa"}))["decision"] == "deny"
 

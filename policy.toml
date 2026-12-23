@@ -145,7 +145,6 @@ safe_pipe_filters = [
 [commands.one_shot_recipes]
 ctx_status = ".venv/bin/ctx status"
 ctx_map = ".venv/bin/ctx map [subcaminhos...]"
-ctx_search = ".venv/bin/ctx search \"<q1>\" [\"<q2>\" ...] --lines 25"
 rg_context = "rg -n --heading -C 2 \"<padrao>\" [caminho]"
 fd_scoped = "fd --max-depth 3 --exclude archive \"<padrao>\" [caminho]"
 tree_compact = "tree -L 2 --dirsfirst -I \".venv|__pycache__|.git|.ctx|archive\""
@@ -154,9 +153,9 @@ git_log_compact = "git log --oneline --decorate -n 10"
 
 # Coaching de Eficiência: variantes ineficientes recebem `deny` instrutivo com a Receita One-Shot
 [commands.inefficient_variants]
-"grep -r" = "Use a Receita One-Shot: rg -n --heading -C 2 \"<padrao>\" [caminho] (ou .venv/bin/ctx search \"<termo>\" --lines 25)"
-"grep -R" = "Use a Receita One-Shot: rg -n --heading -C 2 \"<padrao>\" [caminho] (ou .venv/bin/ctx search \"<termo>\" --lines 25)"
-"grep --recursive" = "Use a Receita One-Shot: rg -n --heading -C 2 \"<padrao>\" [caminho] (ou .venv/bin/ctx search \"<termo>\" --lines 25)"
+"grep -r" = "Use a Receita One-Shot: rg -n --heading -C 2 \"<padrao>\" [caminho]"
+"grep -R" = "Use a Receita One-Shot: rg -n --heading -C 2 \"<padrao>\" [caminho]"
+"grep --recursive" = "Use a Receita One-Shot: rg -n --heading -C 2 \"<padrao>\" [caminho]"
 "find ." = "Use a Receita One-Shot: fd --max-depth 3 --exclude archive \"<padrao>\" [caminho] (ou .venv/bin/ctx map [subcaminhos...])"
 "ls -R" = "Use a Receita One-Shot: tree -L 2 --dirsfirst -I \".venv|__pycache__|.git|.ctx|archive\" (ou .venv/bin/ctx map)"
 tree_unbounded = "Sempre passe -L <nivel> no tree. Receita One-Shot: tree -L 2 --dirsfirst -I \".venv|__pycache__|.git|.ctx|archive\""

@@ -503,7 +503,7 @@ O texto abaixo é a proposta original.
   sem declaração prévia, e um `ctx upstream grep <projeto> <versão> <padrão>` (ou clone raso no
   cache, indexado) para quando o caminho não é conhecido.
 
-### M-28. Fatos nunca consultados e com fonte em caminho que se move — proposta (desenho no hub)
+### M-28. Fatos nunca consultados e com fonte em caminho que se move — em parte (fatos no `recall`, pela M-35); o resto é proposta (desenho no hub)
 
 - **Problema (2026-11-14):** o `evaluate` mostra 16 fatos registrados e **nenhuma consulta**. O
   agente não roda `ctx fact search` antes de redescobrir algo; o `recall` (transcripts, 6 de 6 com
@@ -621,7 +621,7 @@ O texto abaixo é a proposta original.
 - **Para o hub:** a divisão do comando e o aviso de repetição no gerador do `guardrail.py`; o
   `evaluate` contando `repeat` direto do evento, sem reconstruir pela sessão.
 
-### M-34. Encadeamento liberado quando cada parte já é permitida sozinha — proposta
+### M-34. Encadeamento liberado quando cada parte já é permitida sozinha — aplicada (2026-12-23, falta medir)
 
 - **Problema (avaliação de 2026-12-23):** `chaining` segue o bloqueio mais caro: 302 de 400 (≈ 75.500
   tokens estimados, eram 237 em 2026-11-23), e o total repetido na mesma sessão foi de 236 para 231.
@@ -642,9 +642,24 @@ O texto abaixo é a proposta original.
   posição.
 - **Depende do usuário:** "comandos atômicos" é decisão dele (`CLAUDE.md`, item 1). A mudança só entra
   com a aprovação e com o texto das instruções ajustado junto.
+- **Feito (2026-12-23, com a aprovação do usuário):** `split_chain` e `evaluate_chain` no
+  `scripts/guardrail.py`, e o item 1 das instruções reescrito. O que difere da proposta:
+  - depois de um `cd X`, as partes seguintes são avaliadas a partir de `X` **e** da pasta de antes: o
+    `cd` pode falhar ou ser pulado (`cd cache && rm -rf tmp` pergunta). `X` tem de ser literal;
+  - a divisão é conferida com o `tokenize` das regras; se as duas divergem, `deny`. Por isso um
+    operador entre aspas sozinho (`\;`, `';'`) numa linha encadeada continua recusado;
+  - também recusados: parte que muda o sentido das seguintes (`export`, `alias`, `source`, `set`,
+    `PATH=x ;`…);
+  - as regras destrutivas olham a linha inteira; as de segredos, cada parte, a partir de cada pasta.
+- **Furos antigos fechados no caminho:** `ls a#b ; sudo x` e `ls $'\'' ; sudo x ; ls 'a'` eram
+  **aprovados** pela whitelist do `ls`, porque o `shlex` tomava o `#` por comentário e lia mal o
+  `$'…'`. O gerador do hub tem o mesmo problema.
+- **Testes:** `tests/unit/test_guardrail_chain_parts.py` (novo) e os da M-33 e do Antigravity ajustados.
+- **Para levar ao agent-harness-hub:** o `scripts/guardrail.py` é gerado; um `ctx upgrade` sem isso
+  desfaz a mudança.
 - **Medir:** bloqueios de `chaining` por sessão, antes e depois, só na janela posterior à mudança.
 
-### M-35. Instruções só do que compensa — proposta
+### M-35. Instruções só do que compensa — aplicada (2026-12-23, falta medir)
 
 - **Problema (avaliação de 2026-12-23):** o bloco curto (M-15) baixou o custo fixo de 1.804 para 628
   tokens estimados por sessão, mas ainda descreve recursos que não se pagam: busca (23 usos contra
@@ -659,6 +674,16 @@ O texto abaixo é a proposta original.
     2026-11-13);
   - upstream: 60 downloads repetidos à mão ainda acontecem; M-16 e M-27 atacam a causa (projeto que
     precisa ser declarado antes).
+- **Feito (2026-12-23, com a aprovação do usuário):**
+  - bloco do `CLAUDE.md` e do `AGENTS.md` e as duas cópias da skill `workspace-ctx` sem `search`, `fact`
+    e `recipe`; o bloco ficou em ≈ 520 tokens estimados (chars/4). Mensagens do `policy.toml` sem o
+    `ctx search`;
+  - `ctx recall` mostra até 2 fatos que tenham ao menos dois termos da pergunta, com o aviso de fonte
+    mudada. Pergunta genérica ainda traz fato só aparentado;
+  - as mudanças no próprio `ctx` são **protótipo local** no `.venv`, guardadas em
+    [`ctx-0.5.0-local-m35.patch`](ctx-0.5.0-local-m35.patch) (gerador do bloco, modelo da skill e
+    `recall`): reinstalar o `ctx` as apaga até o hub recebê-las.
+- **Em aberto:** o `antigravity` em `[harnesses].enabled` (o usuário decide) e M-16/M-27, no hub.
 - **Medir:** tokens de instruções por sessão e saldo líquido na janela posterior à mudança.
 
 ## Avaliação de 2026-12-23
@@ -677,8 +702,8 @@ não mede o que as regras destrutivas e de segredos evitam: elas ficam. Por mode
 chamadas nas sessões com ctx (169 sessões, adoção de 32%), Sonnet 5.5 −5,5% (40 sessões, 12%); as
 sessões têm tamanhos diferentes e isso não serve de prova.
 
-Feito na sequência (pedido do usuário): `[file_tools]` em `off` (M-23). Registradas, sem aplicar:
-M-34 e M-35. Ordem sugerida: M-34 (maior custo), M-35, M-28, M-16/M-27. O próximo `evaluate` deve usar
+Feito na sequência (pedido do usuário): `[file_tools]` em `off` (M-23), M-34 e M-35.
+Seguintes, na ordem sugerida: o resto da M-28 e M-16/M-27. O próximo `evaluate` deve usar
 só a janela a partir de 2026-12-23.
 
 ## Avaliação de 2026-11-23

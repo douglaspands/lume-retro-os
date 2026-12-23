@@ -147,6 +147,9 @@ def tokenize(cmd: str) -> list[str] | None:
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
+        # `#` is text here: with shlex's default the rest of the line vanished from every rule, also
+        # after a mid-word `#` that the shell does not take as a comment (`ls a#b ; sudo x`, M-34)
+        lex.commenters = ""
         return list(lex)
     except ValueError:
         return None
@@ -169,7 +172,7 @@ def split_pipeline(tokens: list[str]) -> list[list[str]]:
 
 def has_chaining_operators(cmd: str) -> bool:
     """Verifica se há encadeamento não-atômico no shell (&&, ||, ;, &, subshells)."""
-    if "\n" in cmd or "\r" in cmd or "$(" in cmd or "`" in cmd:
+    if "\n" in cmd or "\r" in cmd or "$(" in cmd or "`" in cmd or has_dollar_quote(cmd):
         return True
 
     tokens = tokenize(HARMLESS_REDIRECT_RE.sub(" ", cmd))
@@ -177,6 +180,100 @@ def has_chaining_operators(cmd: str) -> bool:
         # Fallback conservador quando as aspas não fecham
         return bool(re.search(r"(?<!\\)(&&|\|\||;|(?<![>&])&(?![>&]))", cmd))
     return any(t in CHAIN_TOKENS for t in tokens)
+
+
+def has_dollar_quote(cmd: str) -> bool:
+    """An unquoted `$'…'` or `$"…"`: its escapes close the quote elsewhere than the tokenizer
+    thinks (`ls $'\\'' ; sudo x ; ls 'a'`), so the line cannot be read here."""
+    quote, i = "", 0
+    while i < len(cmd):
+        ch = cmd[i]
+        if ch == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "$" and cmd[i + 1 : i + 2] in ("'", '"'):
+            return True
+        i += 1
+    return False
+
+
+# M-34: a chain passes when every part passes by itself. A part that starts with one of these is
+# not a command to judge alone: shell syntax, or a builtin that changes what the next parts mean.
+CHAIN_OPERATORS = ("&&", "||", ";")
+CHAIN_REFUSED_HEADS = {
+    "!", "{", "}", "[[", "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case",
+    "esac", "select", "function", "coproc", "time",
+    ".", "source", "eval", "exec", "alias", "unalias", "export", "declare", "typeset", "local", "readonly",
+    "read", "readarray", "mapfile", "getopts", "let", "set", "unset", "shopt", "trap", "enable", "hash",
+    "builtin", "command", "pushd", "popd", "umask", "ulimit",
+}
+
+
+def split_chain(cmd: str) -> list[str] | None:
+    """The parts of `a && b || c ; d`, the operators outside quotes only; None when the line has
+    anything else (`&`, subshell, substitution, new line, loop, state for the next parts) or when
+    the split and the tokenizer disagree: in doubt the chain is refused."""
+    if has_dollar_quote(cmd):
+        return None
+    parts, ops = [""], []
+    quote, i = "", 0
+    while i < len(cmd):
+        ch, two = cmd[i], cmd[i : i + 2]
+        if ch == "\\" and quote != "'":
+            parts[-1] += two
+            i += 2
+            continue
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif two in ("&&", "||") or ch == ";":
+            op = two if two in ("&&", "||") else ";"
+            ops.append(op)
+            parts.append("")
+            i += len(op)
+            continue
+        elif ch in "()`\n\r":
+            return None
+        elif ch == "&" and cmd[i - 1 : i] not in (">", "<") and cmd[i + 1 : i + 2] != ">":
+            return None
+        parts[-1] += ch
+        i += 1
+    if quote:
+        return None
+    parts = [p.strip() for p in parts]
+    if ops and ops[-1] == ";" and not parts[-1]:
+        parts.pop()
+    if not ops or not parts or not all(parts):
+        return None
+    # the same split seen by the tokenizer the rules use
+    groups: list[list[str]] = [[]]
+    for t in tokenize(cmd) or []:
+        if t in CHAIN_OPERATORS:
+            groups.append([])
+        else:
+            groups[-1].append(t)
+    if not groups[-1]:
+        groups.pop()
+    if [tokenize(p) for p in parts] != groups:
+        return None
+    for g in groups:
+        if g[0] in CHAIN_REFUSED_HEADS or all(_ASSIGNMENT_RE.match(t) for t in g):
+            return None
+        if g[0] == "printf" and any(t.startswith("-v") for t in g[1:]):
+            return None
+        if g[0] == "cd" and not _is_literal_cd(g):
+            return None
+    return parts
+
+
+def _is_literal_cd(argv: list[str]) -> bool:
+    """`cd <folder>` whose folder is known before running it."""
+    return len(argv) == 2 and not argv[1].startswith("-") and not any(c in argv[1] for c in "$*?[{|<>")
 
 
 # --------------------------------------------------------------------------------------
@@ -772,10 +869,10 @@ def _prefix_match(text: str, prefix: str) -> bool:
 # Todo deny leva um id de regra no fim do motivo: `ctx evaluate` agrupa os bloqueios por ele (M-19).
 RULE_TAG_RE = re.compile(r"\[regra: ([\w:.-]+)\]")
 CHAINING_MESSAGE = (
-    "Encadeamento de comandos shell (&&, ||, ;, &, subshells) é proibido: cada comando precisa ser avaliado sozinho "
-    "pelo guardrail. Faça um comando por chamada Bash: os independentes em chamadas paralelas no mesmo turno, os "
-    "dependentes em turnos seguintes. Em vez de `cd X && cmd`, use caminho absoluto ou `git -C X`. Script para outra "
-    "máquina ou shell vai inteiro em aspas simples: ssh host 'a ; b', sh -c 'a && b'."
+    "O guardrail não consegue avaliar cada comando desta linha sozinho. `&&`, `||` e `;` entre comandos simples "
+    "passam; `&`, `$()`, crase, subshell, quebra de linha, laço, `export`/atribuição solta e operador entre aspas não. "
+    "Faça um comando por chamada Bash: os independentes em chamadas paralelas no mesmo turno, os dependentes em turnos "
+    "seguintes. Script para outra máquina ou shell vai inteiro em aspas simples: ssh host 'a ; b', sh -c 'a && b'."
 )
 
 
@@ -882,6 +979,37 @@ def rule_of(reason: str) -> str:
 
 
 
+def evaluate_chain(parts: list[str], policy: dict[str, Any], cwd: Path | None, harness: str) -> tuple[str, str]:
+    """Every part of a chain through every rule; the most restrictive decision is the chain's
+    (M-34). After a `cd X` the next parts are judged both from X and from where the shell was (the
+    `cd` may fail or be skipped), so a relative path passes only when it passes from both."""
+    folders: list[Path | None] = [cwd]
+    worst = ("allow", "Encadeamento aprovado: cada parte já é permitida sozinha.")
+    for n, part in enumerate(parts, 1):
+        tokens = tokenize(part) or []
+        if tokens[:1] == ["cd"]:
+            targets = [resolve_path(tokens[1], f) for f in folders]
+            results = [
+                ("allow", "") if is_within(t, WORKSPACE_ROOT)
+                else ("defer", f"`cd` para fora do workspace ('{tokens[1]}'); decisão delegada ao harness.")
+                for t in targets
+            ]
+            hit = next((h for t in targets if (h := matches_deny_path(t, tokens[1], policy))), None)
+            if hit:
+                return deny("secret-path", f"Acesso ao caminho sensível restrito '{hit}' é proibido.")
+            if any(is_within(t, btrfs_path(policy)) for t in targets):
+                results.append(("ask", f"Operação envolvendo {btrfs_path(policy)} (Btrfs No-COW) requer confirmação do usuário."))
+            folders += [t for t in targets if t not in folders]
+        else:
+            results = [evaluate_shell_command(part, policy, f, harness) for f in folders]
+        decision, why = max(results, key=lambda r: SEVERITY[r[0]])
+        if decision == "deny":
+            return decision, f"Parte {n} do encadeamento: {why}"
+        if SEVERITY[decision] > SEVERITY[worst[0]]:
+            worst = (decision, f"Parte {n} do encadeamento: {why}")
+    return worst
+
+
 def evaluate_shell_command(
     cmd: str, policy: dict[str, Any], cwd: Path | None = None, harness: str = "claude"
 ) -> tuple[str, str]:
@@ -918,6 +1046,9 @@ def evaluate_shell_command(
                 "Em aspas duplas, `$(…)` e crase rodam na máquina LOCAL antes do ssh/sh -c. Passe o script em aspas "
                 "simples (ex.: ssh host 'x=$(cmd) ; echo $x'), que ele vai inteiro para o outro shell.",
             )
+        parts = split_chain(cmd_clean)
+        if parts:
+            return evaluate_chain(parts, policy, cwd, harness)
         return deny("chaining", CHAINING_MESSAGE + chaining_suggestion(cmd_clean))
 
     raw_tokens = tokenize(cmd_clean)

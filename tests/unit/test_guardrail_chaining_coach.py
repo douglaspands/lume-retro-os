@@ -22,19 +22,23 @@ def reason(c):
     return why
 
 
+# since M-34 a chain of plain commands is judged part by part (test_guardrail_chain_parts.py); these
+# lines have something that keeps them denied, and the reason still shows the calls to make
+
+
 def test_and_chain_is_split_into_numbered_calls():
-    why = reason("git add a.txt && git commit -m 'x y'")
+    why = reason("git add a.txt && git commit -m 'x y' &")
     assert "1) `git add a.txt`" in why and "2) `git commit -m 'x y'`" in why
     assert why.endswith("[regra: chaining]")
 
 
 def test_cd_becomes_git_dash_c():
-    why = reason("cd out/wt && git status -s")
+    why = reason("cd out/wt && git status -s &")
     assert "`git -C out/wt status -s`" in why and "sem o `cd`" in why
 
 
 def test_or_and_background_are_explained():
-    assert "anterior falhar" in reason("ls a || ls b")
+    assert "anterior falhar" in reason("ls a || ls b &")
     assert "run_in_background" in reason("sleep 1 & ls")
 
 
