@@ -36,6 +36,7 @@ license="GPL-2.0-or-later"
 makedepends="mesa-dev linux-headers libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archive/$_commit.tar.gz
 	0001-lume-link-input-lockstep-over-netpacket.patch
+	0002-lume-link-a-desync-is-two-windows-in-a-row.patch
 	"
 builddir="$srcdir/parallel-n64-$_commit"
 options="!check" # no tests for the libretro target
@@ -125,4 +126,5 @@ package() {
 sha512sums="
 3f5966cf5e6f88bc147a35cbcbbb4f7684cd87e5d2f0f273bdff1d21388dc280e83a36905c559e2c2d7fdc4234c619085e14c52919f72de9235a1caeda959eea  libretro-parallel-n64-pgogen-lume-cb83dd0a2b4e18c8a0168e5b0f0b8094046cea3d.tar.gz
 4db0f4b77cc8ba83413f4eba40e79f9a25dc02196f97577e5a1f2daef6e1ce0389a47e2b4a218515deaa867811ff0bc915facf777cd57ce12e498313d9750ca5  0001-lume-link-input-lockstep-over-netpacket.patch
+4dde183a7a310ff4f0b236f966423c96a4566a5712e1807682c7b254f5ca18230a63c43892ec439b3f7449ca7d62274a4a178c86445c5fb59575e11bde20b1c9  0002-lume-link-a-desync-is-two-windows-in-a-row.patch
 "

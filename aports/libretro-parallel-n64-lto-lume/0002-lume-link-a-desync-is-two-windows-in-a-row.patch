@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Wed, 23 Dec 2026 12:00:00 -0300
+Subject: [PATCH] lume link: a desync is two windows in a row
+
+The armv7 and aarch64 recompilers take an interrupt a few instructions
+apart, and the armv7 one leaves the upper half of some 32-bit results
+not sign-extended. The N64 OS saves every register of a thread on a
+switch, so that save area in RDRAM differs between a GA36 and an R36S
+for a few frames, then is the same again: in a game alone from the boot,
+the whole state differs on frames 453-454, 479-488, 491-502 and 527-530
+and is identical byte for byte between them (lume-link 12.4). With one
+RDRAM hash window per 64 frames, the host read such a passing difference
+as a desync and sent the 2.3 MB state again every few seconds.
+
+A different window is now a desync only when the next window of the same
+player differs too; one alone is logged as a passing difference and
+checked again. A game that really drifts apart stays apart and is caught
+one window later (about a second).
+---
+ libretro/lume_link.c | 33 ++++++++++++++++++++++++++++-----
+ 1 file changed, 28 insertions(+), 5 deletions(-)
+
+diff --git a/libretro/lume_link.c b/libretro/lume_link.c
+index dc688d3..687b496 100644
+--- a/libretro/lume_link.c
++++ b/libretro/lume_link.c
+@@ -14,8 +14,13 @@
+  *   clients get them delay frames ahead. A console runs frame f only with the
+  *   FRAME pads of f; until they arrive the previous picture is shown again.
+  * - Every 64 frames each console hashes its RDRAM (1/64 of it per frame) and a
+- *   client sends its hash to the host (HASH). A different hash is a desync:
+- *   the host logs it and SYNCs again (at most once every 10 seconds).
++ *   client sends its hash to the host (HASH). A different hash is a desync only
++ *   when the next window of that player differs too: the host logs it and
++ *   SYNCs again (at most once every 10 seconds). One window alone is logged as
++ *   a passing difference: the armv7 and aarch64 recompilers take an interrupt
++ *   a few instructions apart, so the registers the N64 OS saves on a thread
++ *   switch differ for a few frames and then are the same again (lume-link 12.4),
++ *   while a game that drifts apart stays apart.
+  *
+  * Nothing here runs without a netpacket session: single player is unchanged.
+  * The emulation must be deterministic for this to hold: the same options on
+@@ -112,6 +117,9 @@ static struct
+    uint64_t stall_since_us;
+    struct { uint32_t k; uint64_t h; bool set; } own_win[LL_WINDOWS];
+    struct { uint32_t k; uint64_t h; bool set; } peer_win[4];
++   /* per player: the window that differed last, waiting for the next one to
++      tell a passing difference from a desync */
++   struct { uint32_t k; bool set; } suspect[4];
+
+    /* client */
+    uint8_t *blob;           /* the state, save memory and audio list state of a SYNC */
+@@ -410,6 +418,7 @@ static void ll_start_epoch(void)
+    ll_reset_ring();
+    memset(ll.own_win, 0, sizeof(ll.own_win));
+    memset(ll.peer_win, 0, sizeof(ll.peer_win));
++   memset(ll.suspect, 0, sizeof(ll.suspect));
+    ll.stall_since_us = 0;
+    ll.lockstep = true;
+ }
+@@ -658,14 +667,28 @@ static void ll_host_check_window(unsigned cid)
+          continue;
+       if (ll.own_win[i].h != ll.peer_win[cid].h)
+       {
+-         uint64_t now = ll_now_us();
+-         ll.st_desyncs++;
+-         ll_log("desync: player %u differs in frames %u-%u of sync %u", cid + 1,
+-               ll.peer_win[cid].k * LL_WINDOW, ll.peer_win[cid].k * LL_WINDOW + LL_WINDOW - 1,
+-               ll.epoch);
+-         if (now - ll.last_resync_us >= LL_RESYNC_US)
+-            ll.want_sync = true;
++         uint32_t k = ll.peer_win[cid].k;
++         /* a desync only when the window before this one differed too */
++         if (ll.suspect[cid].set && ll.suspect[cid].k + 1 == k)
++         {
++            uint64_t now = ll_now_us();
++            ll.st_desyncs++;
++            ll_log("desync: player %u differs in frames %u-%u of sync %u", cid + 1,
++                  (k - 1) * LL_WINDOW, k * LL_WINDOW + LL_WINDOW - 1, ll.epoch);
++            if (now - ll.last_resync_us >= LL_RESYNC_US)
++               ll.want_sync = true;
++            ll.suspect[cid].set = false;
++         }
++         else
++         {
++            ll_log("passing difference: player %u, frames %u-%u of sync %u (checked again in the next window)",
++                  cid + 1, k * LL_WINDOW, k * LL_WINDOW + LL_WINDOW - 1, ll.epoch);
++            ll.suspect[cid].k   = k;
++            ll.suspect[cid].set = true;
++         }
+       }
++      else
++         ll.suspect[cid].set = false;
+       ll.peer_win[cid].set = false;
+       return;
+    }
