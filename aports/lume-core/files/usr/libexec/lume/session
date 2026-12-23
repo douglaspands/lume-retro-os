@@ -282,10 +282,12 @@ fail_times=""
 
 [ -n "${SESSION_LIB:-}" ] && return 0   # tests: only the functions
 
-# the progress folder of the loading screens (launcher-adjustments 5.2) rides on the same
-# mkdir and chown: no new process before the frontend starts
-mkdir -p /run/user/1000 "$PROGRESS_DIR"
-chown game:game /run/user/1000 "$PROGRESS_DIR"
+# the progress folder of the loading screens (launcher-adjustments 5.2) and the launcher's
+# service folder (state and cmd, lume-integration 4.3) ride on the same mkdir and chown: no new
+# process before the frontend starts
+UI_DIR=$LUME_RUN/ui
+mkdir -p /run/user/1000 "$PROGRESS_DIR" "$UI_DIR"
+chown game:game /run/user/1000 "$PROGRESS_DIR" "$UI_DIR"
 chmod 700 /run/user/1000
 chown game:game "$TTY"
 chvt 1

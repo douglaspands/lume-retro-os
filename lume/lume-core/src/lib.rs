@@ -39,5 +39,6 @@ pub mod steptimes;
 pub mod testdir;
 pub mod text;
 pub mod time;
+pub mod ui;
 pub mod usb;
 pub mod wifi;

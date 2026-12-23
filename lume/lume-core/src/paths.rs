@@ -141,6 +141,8 @@ pub const CARD: Channel = Channel::run("card");
 pub const CLOCK: Channel = Channel::run("clock");
 /// The loading screens' tasks ([`crate::progress`]).
 pub const PROGRESS: Channel = Channel::run("progress");
+/// The launcher's service folder, `state` and `cmd` ([`crate::ui`]).
+pub const UI: Channel = Channel::run("ui");
 /// The RAM of the log collectors ([`crate::events`]).
 pub const LOGS: Channel = Channel::run("logs");
 /// The shader capture switch of `lume gpu` (lume-run's `gameenv`).
@@ -200,6 +202,7 @@ pub const CHANNELS: &[Channel] = &[
     CARD,
     CLOCK,
     PROGRESS,
+    UI,
     LOGS,
     GPU_CAPTURE,
     LAUNCH,

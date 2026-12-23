@@ -99,6 +99,7 @@ fn status_prints_one_block_per_service_in_well_under_a_second() {
              net: running\n  version 1\n  pid {me}\n  radio on\n  device wlan0\n  wps fail timeout\n  reply 7 fail auth\n\
              card: running\n  version 1\n  card2 ok 63887458304\n  pid {me}\n\
              clock: unavailable (unknown state version 9)\n\
+             ui: not running\n\
              audio: not running\n\
              progress: not running\n"
         )
@@ -327,7 +328,7 @@ fn watch_prints_a_change_and_an_event_within_a_second() {
     fs::create_dir(run.join("power")).unwrap();
     let mut child = Killed(command(&d, &["watch"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
     let rx = lines_of(&mut child.0);
-    expect(&rx, Duration::from_secs(5), "start", |l| l.starts_with("watching: power sleep link bt net card clock audio progress"));
+    expect(&rx, Duration::from_secs(5), "start", |l| l.starts_with("watching: power sleep link bt net card clock ui audio progress"));
     // a state replaced by its writer
     fs::write(run.join("power/.state.tmp"), "version 1\nconsole ga36\nscenario game\n").unwrap();
     fs::rename(run.join("power/.state.tmp"), run.join("power/state")).unwrap();

@@ -106,6 +106,60 @@ fn go_system(a: &mut App<FakeSystem>, id: &str) {
     go_dock(a, DockItem::System(s));
 }
 
+/// The list of `system` open on the game `file` (the file name in its folder): the same way the
+/// `focus` request of the launcher's `cmd` goes there.
+#[allow(dead_code)]
+fn go_game(a: &mut App<FakeSystem>, system: &str, file: &str) {
+    a.focus_game(system, file).unwrap_or_else(|e| panic!("{system}/{file}: {e}"));
+}
+
+#[test]
+fn a_console_and_a_game_are_reached_by_their_names() {
+    let c = card("goto", 20, false);
+    let mut a = app(&c, FakeSystem::default());
+    go_game(&mut a, "snes", "Game 0013.sfc");
+    assert_eq!(a.screen, Screen::Grid);
+    assert_eq!(a.focused_name().as_deref(), Some("Game 0013"));
+    go_game(&mut a, "nes", "Zelda.nes");
+    assert_eq!(a.focused_name().as_deref(), Some("Zelda"));
+    a.focus_system("ports").unwrap();
+    assert_eq!((a.screen, a.dock[a.dock_focus]), (Screen::Dock, DockItem::System(sys(&a, "ports"))));
+    assert_eq!(a.focus_system("psx"), Err("no such console on the list"), "a console with no game is not on the list");
+    assert_eq!(a.focus_game("snes", "Game 9999.sfc"), Err("no such game on the card"));
+}
+
+#[test]
+fn the_launcher_takes_requests_and_tells_their_outcome_in_its_state() {
+    let c = card("control", 20, false);
+    let mut a = app(&c, FakeSystem::default());
+    let st = a.control_state();
+    assert_eq!((st.get("screen"), st.get("requests"), st.get("last")), (Some("dock"), Some("0"), None));
+    assert!(a.handle(Ev::Control("focus snes Game 0007.sfc".into())));
+    let st = a.control_state();
+    assert_eq!(st.get("screen"), Some("grid"));
+    assert_eq!((st.get("game_system"), st.get("game_path")), (Some("snes"), Some("Game 0007.sfc")));
+    assert_eq!((st.get("requests"), st.get("last")), (Some("1"), Some("ok")));
+    // search on the list on the screen
+    assert!(a.handle(Ev::Control("search game 001".into())));
+    assert_eq!(a.grid.as_ref().unwrap().items.len(), 11, "Game 0001 and 0010 to 0019");
+    assert_eq!(a.control_state().get("filter"), Some("game 001"));
+    // refused: the outcome says why, nothing moves
+    assert!(!a.handle(Ev::Control("focus snes Nothing.sfc".into())));
+    assert_eq!(a.control_state().get("last"), Some("fail no such game on the card"));
+    assert!(!a.handle(Ev::Control("jump snes".into())));
+    assert_eq!(a.control_state().get("last"), Some("fail unknown request"));
+    // a dialog on the screen is never jumped over
+    a.focus_game("snes", "Game 0003.sfc").unwrap();
+    press(&mut a, Action::A);
+    assert!(a.overlay_open());
+    assert!(!a.handle(Ev::Control("focus nes".into())));
+    assert_eq!(a.control_state().get("last"), Some("fail a dialog is open"));
+    assert!(a.overlay_open());
+    assert_eq!(a.control_state().get("requests"), Some("5"));
+    // the state is one of the contract
+    assert!(a.control_state().format().is_ok());
+}
+
 /// The tile colors of the Dock (`icon_bg`, or `icon_sel_bg` for the focused one): the
 /// general one and every system's own (launcher-adjustments D6).
 fn tile_colors(a: &App<FakeSystem>, focused: bool) -> Vec<lume_ui::canvas::Color> {

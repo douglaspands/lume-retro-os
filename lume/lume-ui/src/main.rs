@@ -202,6 +202,24 @@ fn main() -> ExitCode {
         })
     });
 
+    // the launcher's service folder (lume-integration 4.3): the requests of its `cmd` (`focus`,
+    // `search`), read blocked in the kernel; no folder (a PC, the VM without lume-session): no
+    // thread, and the state is not written
+    let ui_dir = lume_core::ui::dir();
+    let ui_svc = ui_dir.is_dir().then(|| lume_core::ui::service_in(&ui_dir));
+    if ui_svc.is_some() {
+        let t = tx.clone();
+        let dir = ui_dir.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = lume_core::ui::serve(&dir, move |line| {
+                let _ = t.send(Ev::Control(line));
+            }) {
+                lume_core::log::line("lume-ui", &format!("ui cmd not served: {e}"));
+            }
+        });
+    }
+    let mut ui_written: Option<lume_core::contract::State> = None;
+
     const IDLE: Duration = Duration::from_secs(1);
     // the first screen is the menu scenario for the power service (D9)
     app.announce_menu();
@@ -255,6 +273,16 @@ fn main() -> ExitCode {
         if let Some(seq) = app.suspend_reply.take() {
             if !lume_ui::input::answer_suspend(&link, seq) {
                 log(&format!("suspend_ok {seq} not sent"));
+            }
+        }
+        // the launcher's state, rewritten only when the screen or the focus changed
+        if let Some(svc) = &ui_svc {
+            let now = app.control_state();
+            if ui_written.as_ref() != Some(&now) {
+                if let Err(e) = svc.write_state(&now) {
+                    lume_core::log::line("lume-ui", &format!("ui state not written: {e}"));
+                }
+                ui_written = Some(now);
             }
         }
         if let Some(exit) = app.exit {

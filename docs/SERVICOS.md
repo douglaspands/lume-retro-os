@@ -42,13 +42,13 @@ que mostra o estado de cada serviço, segue os eventos e manda pedidos.
 | 10 | Relógio (`lume-clock`) | `/run/lume/clock/{state,cmd}` | 2 |
 | 11 | Progresso das telas de carregamento | `/run/lume/progress/` | 1 |
 | 12 | Logs e diagnóstico (`lume-logd`, `logs.sh`) | `/run/lume/logs/`, `hwsummary`, `bootlog` | 8 |
-| 13 | Pasta de execução do launcher e do `lume-run` | `/run/user/1000/lume/` | 8 |
+| 13 | Pasta de execução do launcher e do `lume-run`; o launcher como serviço | `/run/user/1000/lume/`, `/run/lume/ui/{state,cmd}` | 10 |
 | 14 | Saves e home dos ports | `/run/lume/*.dirty`, `/run/user/1000/lume/porthome.*` | 10 |
 | 15 | Ferramentas do PC e autoteste | `/run/lume/{retroarch-extra.cfg,bench,tuning,...}` | 13 |
-| | **Total** | | **108** |
+| | **Total** | | **110** |
 
 A contagem é de linhas de tabela: uma linha pode juntar arquivos irmãos do mesmo formato (por exemplo
-`udhcpd.*` ou `umtprd.*`). (108 depois das tarefas 3.1 a 3.4.) As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
+`udhcpd.*` ou `umtprd.*`). (108 depois das tarefas 3.1 a 3.4; 110 com a pasta do launcher, tarefa 4.3.) As seções 16 a 21 ficam fora da conta: o que parece canal e não é, o que não
 tem cliente hoje, o que mora ao lado de `/run/lume/`, o contrato e as decisões propostas.
 
 ---
@@ -525,6 +525,33 @@ sem a variável). O `lume-logd` e o PC a leem. Os sinais da seção 6 também mo
 `link-*`, `single-pak/`, `state-info` e `state-slot` desta pasta estão na seção 6; `porthome.*`, `portsync.pid`,
 `watch.*` e `rescan.*`, na seção 14.
 
+### O launcher como serviço: `/run/lume/ui/`
+
+Pasta criada pela sessão (`session`: o mesmo `mkdir` e `chown game:game` da pasta de progresso, sem
+processo novo). Cliente Rust: `lume-core` `ui.rs` (`Request`, `serve`, `dir`); o lado do launcher em
+`lume-ui` `app/control.rs` (`focus_system`, `focus_game`, `control`, `control_state`). Serve para um teste
+(de aparelho ou de unidade) e para uma pessoa chegarem a um console ou a um jogo pelo nome, sem uma
+sequência de botões que muda a cada ajuste de tela (lume-integration 4.3). O launcher recusa um pedido com
+um diálogo, o menu do sistema, uma tarefa longa ou um jogo abrindo na tela, e com o console suspenso.
+
+```text
+version 1
+pid 812
+screen grid
+dock sys:snes
+list sys:snes
+filter
+game_system snes
+game_path Game 0003.sfc
+requests 2
+last ok
+```
+
+| Caminho | Tipo | Escreve | Lê | Formato e exemplo | Versão | Existe quando |
+|---|---|---|---|---|---|---|
+| `/run/lume/ui/state` | arquivo, trocado inteiro (`contract::Service::write_state`) | `lume-ui` (só quando a tela ou o foco mudam) | `lume-ctl status ui`, testes de aparelho | as linhas do exemplo acima: `screen` (`dock`, `grid`, `settings`), `dock`, `list`, `filter`, `game_system`, `game_path`, `requests` (pedidos lidos desde o início) e `last` (`ok` ou `fail <motivo>` do último) | `version 1`; outra versão = serviço indisponível (registrado uma vez) | enquanto o launcher roda (a pasta é da sessão; sem a pasta, nada é escrito) |
+| `/run/lume/ui/cmd` | FIFO `game:game` `0620`, criada pelo `lume-ui` | `lume-ctl ui focus snes`, `lume-ctl ui focus snes Game 0003.sfc`, `lume-ctl ui search mario` | `lume-ui` (`ui::serve`, `read` bloqueado numa thread) | uma linha: `focus <sistema>`, `focus <sistema> <arquivo>` (o resto da linha, com espaços) ou `search [<texto>]` | não tem | do início do launcher até a sessão acabar; sem resposta no canal (o resultado é o `state`) |
+
 ## 14. Saves e home dos ports
 
 Scripts do pacote `lume-saves` (`savesync`, `persist`, `port-home`, `port-sync`) e `watch_tree`/`watch_wake`
@@ -867,6 +894,7 @@ progress: not running
 | `net` | `/run/lume/net/` | o `state` do contrato (3.3): `radio`, `device`, `state`, `ssid`, `ip`, `wps` e as últimas respostas | `status`, `on`, `off`, `scan`, `disconnect`, `saved`, `import`, `wps`, `wps-status`, `wps-cancel`, `forget-all`, `forget ssid=<hex>`; o `connect` fica só no launcher (a senha na linha de comando apareceria no `ps`) |
 | `card` | `/run/lume/card/` | o `state` do contrato (`version 1`, `trim`, `plan`, `card2`, `pid`; tarefa 3.4) | `trim`, `plan-expand` (o `build-card2` formata o cartão do slot 2: só pelo launcher) |
 | `clock` | `/run/lume/clock/` | o `state` do contrato (`version 1`, `result <época> ok\|fail <motivo>`, `pid`; tarefa 3.4) | `set <época em segundos, UTC>` |
+| `ui` | `/run/lume/ui/` | o `state` do contrato (`version 1`, `pid`, `screen`, `dock`, `list`, `filter`, `game_system`, `game_path`, `requests`, `last`; tarefa 4.3) | `focus <sistema> [<arquivo>]`, `search [<texto>]` |
 | `audio` | `/run/lume/audio/` | o `state` do contrato (`version 1`, `output`, `wired`, `bluetooth`; tarefa 3.4); sem estado = "not running" (o GA36 sem fone) | nenhum |
 | `progress` | `/run/lume/progress/` | uma linha por tarefa (`load v=1 state=run ...`) | nenhum |
 

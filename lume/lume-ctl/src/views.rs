@@ -14,7 +14,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 
 use lume_core::contract::{self, SendError, Service, Unavailable};
-use lume_core::{audio, bluetooth, cardreq, clock, link, power, powerstate, progress, sleep, wifi};
+use lume_core::{audio, bluetooth, cardreq, clock, link, power, powerstate, progress, sleep, ui, wifi};
 
 /// What `status` shows of one service.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +158,15 @@ pub fn table() -> Vec<View> {
             contract: Some(clock::VERSIONS),
             legacy: Legacy::Folder,
             requests: "set <epoch seconds, UTC>",
+            send: None,
+        },
+        View {
+            name: "ui",
+            about: "lume-ui: the launcher's screen and focus (a test reaches a console or a game without buttons)",
+            dir: ui::dir,
+            contract: Some(ui::VERSIONS),
+            legacy: Legacy::StateOnly,
+            requests: "focus <system> [<file>] | search [<text>] (the outcome in the state: requests, last)",
             send: None,
         },
         View {

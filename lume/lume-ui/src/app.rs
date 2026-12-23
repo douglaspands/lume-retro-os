@@ -25,6 +25,7 @@ use crate::theme::{IconFile, Theme, Themes};
 
 /// The About item of the Settings and the package list (launcher-adjustments 17.3).
 mod about_panel;
+mod control;
 pub use about_panel::{PackageList, ROWS as PACKAGE_ROWS};
 /// The Bluetooth panel of the Settings (launcher-adjustments 7.3).
 #[path = "bt.rs"]
@@ -103,6 +104,8 @@ pub enum Ev {
     /// the pictures of Fn+Y as the folder holds them now, newest first (launcher-adjustments
     /// 21.2): read by the watcher thread after the first frame and on each change of the folder
     Shots(Vec<lume_core::shots::Shot>),
+    /// a request line read from the launcher's `cmd` (lume-integration 4.3, [`lume_core::ui`])
+    Control(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -650,6 +653,10 @@ pub struct App<S: SystemAdapter> {
     pub sys: S,
     pub screen: Screen,
     overlay: Option<Overlay>,
+    /// the requests read from the service folder's `cmd` since the start, and the outcome of the
+    /// last one (`ok`, `fail <why>`): keys of the launcher's state (lume-integration 4.3)
+    control_requests: u64,
+    control_last: String,
     /// the Fn system menu, over everything (D19)
     system: Option<SystemMenu>,
     /// the Fn hold hint (D19): the chords of the `fn_hold` table the launcher handles, as the
@@ -877,6 +884,8 @@ impl<S: SystemAdapter> App<S> {
             sys,
             screen: Screen::Dock,
             overlay: None,
+            control_requests: 0,
+            control_last: String::new(),
             system: None,
             hold_hint: None,
             settings_from: None,
@@ -1210,6 +1219,14 @@ impl<S: SystemAdapter> App<S> {
         if let Ev::Sleep(n) = ev {
             return self.on_sleep_notice(n, now);
         }
+        if let Ev::Control(line) = ev {
+            if self.sleeping {
+                self.control_requests += 1;
+                self.control_last = "fail the console is asleep".into();
+                return false;
+            }
+            return self.control(&line);
+        }
         if self.sleeping {
             return self.handle_asleep(ev);
         }
@@ -1476,6 +1493,8 @@ impl<S: SystemAdapter> App<S> {
                 }
                 true
             }
+            // taken before the match (a request while asleep is refused there)
+            Ev::Control(line) => self.control(&line),
         }
     }
 
