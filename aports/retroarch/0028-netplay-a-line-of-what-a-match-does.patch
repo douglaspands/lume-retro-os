@@ -1,0 +1,124 @@
+From: Lume Retro OS
+Subject: [PATCH] netplay: a line of what a match does every 5 seconds
+
+The input-sync netplay of a two-pad system gives no number of where the
+time of a match goes: the Sega CD centre runs at 95% of the speed though a
+frame and its state fit the frame time with room to spare (lume-link
+11.11), and a longer input latency did not help.
+
+Every 5 seconds of a match with players, one log line: the frames run, the
+rollbacks and the frames they replayed with their time, the frames stalled
+(for the input latency, by the server, for running fast), the input latency
+in frames and the average time of a frame. Only counters and a log line:
+nothing the match does changes.
+
+diff --git a/network/netplay/netplay_frontend.c b/network/netplay/netplay_frontend.c
+index f941149..0a01b66 100644
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -3904,6 +3904,10 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
+        netplay->replay_frame_count < netplay->run_frame_count)
+    {
+       retro_ctx_serialize_info_t serial_info;
++      /* Lume: the rollback, its frames and its time (netplay_lume_stats) */
++      retro_time_t lume_replay_start = cpu_features_get_time_usec();
++      netplay->lume_stats.rollbacks++;
++      netplay->lume_stats.replayed += netplay->run_frame_count - netplay->replay_frame_count;
+ 
+       /* Replay frames. */
+       netplay->is_replay = true;
+@@ -4010,6 +4014,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
+       }
+       netplay->is_replay            = false;
+       netplay->force_rewind         = false;
++      netplay->lume_stats.replay_us += cpu_features_get_time_usec() - lume_replay_start;
+    }
+ 
+    if (netplay->is_server)
+@@ -8948,6 +8953,42 @@ static void netplay_disconnect(netplay_t *netplay)
+  * Returns: true if the frontend is cleared to emulate the frame,
+  * false if we're stalled or paused
+  **/
++/* Lume: every LUME_STATS_US of a match with players, one log line of what it
++ * did (lume-link 11.11: where the time of a match goes): the frames run, the
++ * rollbacks and the frames they replayed with their time, the frames stalled
++ * for the input latency, by the server and for running fast, the input
++ * latency in frames and the average time of a frame. Nothing else changes. */
++#define LUME_STATS_US 5000000
++static void netplay_lume_stats(netplay_t *netplay)
++{
++   retro_time_t now = cpu_features_get_time_usec();
++   if (!netplay->lume_stats.since)
++   {
++      netplay->lume_stats.since = now;
++      return;
++   }
++   if (now - netplay->lume_stats.since < LUME_STATS_US)
++      return;
++   if (netplay->self_mode == NETPLAY_CONNECTION_PLAYING
++         && (!netplay->is_server || netplay->connected_players > 1))
++      RARCH_LOG("[Netplay] Lume stats: %u frames, %u rollbacks replaying %u frames in %u ms, stalled %u (latency %u, server %u, fast %u), input latency %d, frame %u us.\n",
++            netplay->lume_stats.frames, netplay->lume_stats.rollbacks,
++            netplay->lume_stats.replayed,
++            (unsigned)(netplay->lume_stats.replay_us / 1000),
++            netplay->lume_stats.stalled[NETPLAY_STALL_INPUT_LATENCY]
++            + netplay->lume_stats.stalled[NETPLAY_STALL_SERVER_REQUESTED]
++            + netplay->lume_stats.stalled[NETPLAY_STALL_RUNNING_FAST]
++            + netplay->lume_stats.stalled[NETPLAY_STALL_NONE]
++            + netplay->lume_stats.stalled[NETPLAY_STALL_SPECTATOR_WAIT],
++            netplay->lume_stats.stalled[NETPLAY_STALL_INPUT_LATENCY],
++            netplay->lume_stats.stalled[NETPLAY_STALL_SERVER_REQUESTED],
++            netplay->lume_stats.stalled[NETPLAY_STALL_RUNNING_FAST],
++            netplay->input_latency_frames,
++            (unsigned)netplay->frame_run_time_avg);
++   memset(&netplay->lume_stats, 0, sizeof(netplay->lume_stats));
++   netplay->lume_stats.since = now;
++}
++
+ static bool netplay_pre_frame(netplay_t *netplay)
+ {
+    /* FIXME: This is an ugly way to learn we're not paused anymore */
+@@ -9014,6 +9055,9 @@ static bool netplay_pre_frame(netplay_t *netplay)
+          && (!netplay->is_server || netplay->connected_players > 1)
+          && netplay->modus == NETPLAY_MODUS_INPUT_FRAME_SYNC)
+    {
++      /* Lume: a frame stalled, by reason (netplay_lume_stats) */
++      netplay->lume_stats.stalled[(unsigned)netplay->stall < 5 ? (unsigned)netplay->stall : 0]++;
++      netplay_lume_stats(netplay);
+       /* We may have received data even if we're stalled,
+        * so run post-frame sync. */
+       netplay_sync_input_post_frame(netplay, true);
+@@ -9040,6 +9084,9 @@ static void netplay_post_frame(netplay_t *netplay)
+    {
+       netplay_update_unread_ptr(netplay);
+       netplay_sync_input_post_frame(netplay, false);
++      /* Lume: one frame run (netplay_lume_stats) */
++      netplay->lume_stats.frames++;
++      netplay_lume_stats(netplay);
+    }
+ 
+    for (i = 0; i < netplay->connections_size; i++)
+diff --git a/network/netplay/netplay_private.h b/network/netplay/netplay_private.h
+index d321612..8757809 100644
+--- a/network/netplay/netplay_private.h
++++ b/network/netplay/netplay_private.h
+@@ -488,6 +488,19 @@ struct netplay
+    retro_time_t frame_run_time_sum;
+    retro_time_t frame_run_time_avg;
+ 
++   /* Lume: what a match does, logged every LUME_STATS_US (netplay_lume_stats):
++    * frames run, rollbacks and the frames they replayed with their time, and
++    * the frames stalled by reason (index: enum rarch_netplay_stall_reason) */
++   struct
++   {
++      retro_time_t since;
++      retro_time_t replay_us;
++      uint32_t frames;
++      uint32_t rollbacks;
++      uint32_t replayed;
++      uint32_t stalled[5];
++   } lume_stats;
++
+    /* When did we start falling behind? */
+    retro_time_t catch_up_time;
+    /* How long have we been stalled? */

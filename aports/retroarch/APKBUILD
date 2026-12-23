@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=129
+pkgrel=130
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -58,6 +58,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0025-netplay-host-bind-address.patch
 	0026-netplay-catch-up-ends-with-the-connection.patch
 	0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch
+	0028-netplay-a-line-of-what-a-match-does.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -156,6 +157,9 @@ options="!check" # No tests
 # MUST_INITIALIZE quirk (parallel_n64): upstream left them at 960 bytes for the session, so a
 # netpacket bigger than that (the N64 lockstep's 60 KB sync pieces) stopped the reading of the
 # connection for good (lume-link 12.4).
+# 0028: a match of the input-sync netplay logs one line every 5 s ("[Netplay] Lume stats: ..."):
+# frames run, rollbacks and the frames they replayed with their time, frames stalled by reason,
+# the input latency and the average frame time (lume-link 11.11, where a match spends its time).
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -225,4 +229,5 @@ b62b68f8638ce8edce944e92df7ecf9f8c5ba5b5776e134442bb419b44e27880caff78f9c429d9f4
 9937ca2f38c8c9cb664378cb4f782776c64f251727fe0a2a07d0fb6365619a1e7ae482948ab2d5fb44fa5c9a3a992f94f49a46da4df90cd007103840fb3e1f34  0025-netplay-host-bind-address.patch
 22e8c886a7710bace50bfed0a12410fd6f6eb74417f63c881b7f11f665a62c0438567cb890197e937aeb94bea7d66dae1c1aff72be1c0830ea48d0d958da0aa1  0026-netplay-catch-up-ends-with-the-connection.patch
 1c386f153745915e926ccbb3df1669dc58b640af0d91758eb706fea04619aadd052035dc5815b97e7b829f0ac5bda4a811957ba32424223113db814b5c1ff68f  0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch
+e1ac2c8dda4f392e2064b9f3394bd9d4adf2d434ff99560bb0be9f17c401d84d96a9340083877bcfb92ef0f43faf1b96f9f5fc4da14012dfe770ddbdf55cc3df  0028-netplay-a-line-of-what-a-match-does.patch
 "
