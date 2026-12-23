@@ -125,13 +125,13 @@ def test_the_link_options_replace_the_same_keys():
 
 
 def test_the_other_two_pad_systems_add_their_settings():
-    for system in ("sg1000", "pcengine", "pcenginecd", "atari2600"):
+    for system in ("sg1000", "pcengine", "pcenginecd", "atari2600", "sega32x"):
         for arch in ("armv7", "aarch64"):
             keys = link_match.mode_keys(system, arch)
             assert 'run_ahead_enabled = "false"' in keys, (system, arch)
             assert not any("'" in k or "%" in k or "\\" in k for k in keys)
     # paused (lume-link 11.11): no match mode, only the settings every match has
-    for system in ("segacd", "sega32x", "psx"):
+    for system in ("segacd", "psx"):
         assert not any("run_ahead" in k for k in link_match.mode_keys(system, "armv7")), system
 
 

@@ -212,6 +212,10 @@ def test_lume_patches_go_to_the_lume_builds_only():
     assert {v.package for v in pico} >= {"libretro-picodrive-lume", "libretro-picodrive-lto-lume"}
     for v in pico:
         if cl.lume_patches(v):
+            # lume-link 11.12: a load gives back the same FM timers and palette flag
+            assert cl.lume_patches(v) == [
+                "0001-optional-mega-drive-tmss-boot-rom.patch",
+                "0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch"]
             assert "0001-optional-mega-drive-tmss-boot-rom.patch" in cl.target_path(v).read_text()
     # the upstream picodrive stays without it
     assert "tmss" not in cl.upstream_path("libretro-picodrive").read_text().lower()
@@ -222,7 +226,9 @@ def test_lume_patches_go_to_the_lume_builds_only():
     assert {v.package for v in gpgx} >= {"libretro-genesis-plus-gx-lume",
                                          "libretro-genesis-plus-gx-lto-lume"}
     for v in gpgx:
-        assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch"]
+        # lume-link 11.11: a state load keeps the Sega CD unit in the version register
+        assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch",
+                                      "0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-genesis-plus-gx").read_text()
 
@@ -501,10 +507,11 @@ def test_recompilers_table():
         k: {a: " ".join(args) for a, args in d.items()} for k, d in RECOMPILER_ARGS.items()}
     assert {k: r.symbol for k, r in cl.RECOMPILERS.items()} == RECOMPILER_SYMBOLS
     # the _lume build and its LTO variant of each, its PGO training build when it has one (the
-    # profile must match the official build), and no other variant
+    # profile must match the official build), its PGO build when it has a profile, and no other
     assert sorted(REC_IDS) == sorted(
         f"{u}{s}-lume" for u in RECOMPILER_ARGS
-        for s in ("", "-lto") + (("-pgogen",) if u in cl.PGO_TRAIN else ()))
+        for s in ("", "-lto") + (("-pgogen",) if u in cl.PGO_TRAIN else ())
+        + (("-pgo",) if u in cl.PGO_PROFILES else ()))
     assert [v.package for v in cl.VARIANTS if cl.recompiler(v)] == REC_IDS
     # x86_64 keeps the upstream build (gpsp already has its x86 dynarec there)
     assert not [a for r in cl.RECOMPILERS.values() for a, _ in r.make_args if a == "x86_64"]
@@ -515,11 +522,14 @@ def test_recompilers_table():
 def test_recompiler_variables_reach_make_per_arch(tmp_path, v, carch):
     if v.lto and carch == "x86_64":
         pytest.skip("the LTO variant is built for the consoles only")
+    if v.pgo and carch not in v.profile_arches:
+        pytest.skip("the PGO build is made only for the architectures of its profile")
     if v.lto:
         run = _run_lto_build(tmp_path, cl.target_path(v), carch)
         assert run.returncode == 0, run.stderr
         args = dict(line.split("=", 1) for line in run.stdout.splitlines()[-3:])["ARGS"].split()
     else:
+        _fake_profiles(tmp_path, v)
         args = _run_build(tmp_path, cl.target_path(v), carch)[2]
     upstream = _run_build(tmp_path, cl.upstream_path(v.upstream), carch)[2]
     assert args == upstream + RECOMPILER_ARGS[v.upstream].get(carch, [])

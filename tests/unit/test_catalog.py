@@ -449,8 +449,9 @@ PADS = {
 # 11.7: the patch of its _lume builds writes the same state on 32 and 64 bits
 SAME_ARCH = {"picodrive_lume"}
 # the match is paused (lume-link 11.11, the user, 2026-12-22): the center stays below full speed,
-# and the GA36 runs out of memory as the PS1 center
-PAUSED = {"segacd", "sega32x", "psx"}
+# and the GA36 runs out of memory as the PS1 center. The 32X came back with picodrive's patch 0002
+# and its profile (11.12, 2026-12-23: 49.7 of 50 fps)
+PAUSED = {"segacd", "psx"}
 # heavy on the GA36: a replayed frame costs more, so the latency starts at 2 frames
 HEAVY = {"pcsx_rearmed_lume", "fbneo", "fbneo_pgo_lume"}
 

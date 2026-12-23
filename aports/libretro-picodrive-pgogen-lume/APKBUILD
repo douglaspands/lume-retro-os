@@ -31,6 +31,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/picodrive/archive/
 	$pkgname-cyclone-$_commit_cyclone.tar.gz::https://github.com/irixxxx/cyclone68000/archive/$_commit_cyclone.tar.gz
 	$pkgname-libpicofe-$_commit_libpicofe.tar.gz::https://github.com/irixxxx/libpicofe/archive/$_commit_libpicofe.tar.gz
 	0001-optional-mega-drive-tmss-boot-rom.patch
+	0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch
 	"
 builddir="$srcdir/picodrive-$_commit"
 options="!check" # No tests
@@ -151,4 +152,5 @@ sha512sums="
 8ef0a9064a6d3e1356e3c5a0b83f5de6250adee10c1b9100fc7ef96aac7aba89f20495d7918af24aa91bd4d7e79ebef81dbe2e0b33caa1218116a5460d147b0e  libretro-picodrive-pgogen-lume-cyclone-3ac7cf1bdeecb60e2414980e8dc72ff092f69769.tar.gz
 2c5d76429baf0052130e141ed4a539e055aed52bb19a57f02e7adbe8badddc2ca14450ec3eac5105620e043ab446d1f6b0eb9d0ed5802dc696d1cc5ff8c67f21  libretro-picodrive-pgogen-lume-libpicofe-9ed5822606dd7ff20a782a882e8fd611cb53ba88.tar.gz
 7463abc5e9e1f4ce9095d34686603225644329d3b18f4f4d2f8500c15760e00301f0d3007888c97833e8746ea91ca35170c398add899c1ad1790b0a0153d51c5  0001-optional-mega-drive-tmss-boot-rom.patch
+39f6524c5c2660258f1550722529708fb34ea45930285be524d7eea04f2f61e4cab8e143ff8c8ea17c80e76d72883c9cddb1bc94d31f8e19b2d2c78a96e45820  0002-state-a-load-gives-back-the-same-fm-timers-and-palette-flag.patch
 "

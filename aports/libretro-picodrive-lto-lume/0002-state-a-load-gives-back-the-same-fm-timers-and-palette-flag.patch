@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume <lume@localhost>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] state: a load gives back the same FM timers and palette flag
+
+A state saved right after a load differed from the one loaded in 3 bytes:
+the YM2612 timers go out as 16.16 ticks (CHUNK_FM_TIMERS) and come back as
+z80 cycles, rounded both ways, so timer A and the decay counter moved by a
+few cycles; and a load sets Pico.m.dirtyPal to 1, whatever the state said.
+In a RetroArch netplay match the member loads a state on every rollback, so
+the check of every 600 frames failed and the host sent its whole state again
+(lume-link 11.12: a 32X match at 48.8 of 50 fps, 50.0 with the check off).
+
+The timers also go out as they are, in cycles, in a new chunk 62
+(CHUNK_FM_TIMERS_EXACT) after CHUNK_FM_TIMERS, which a load reads after it;
+an older state without it loads as before, an older core skips the chunk.
+The state says dirtyPal = 1, the value a load sets.
+
+Lume patch: only the _lume builds of picodrive carry it
+(aports/_lume_patches/libretro-picodrive).
+---
+ pico/state.c | 40 +++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 39 insertions(+), 1 deletion(-)
+
+diff --git a/pico/state.c b/pico/state.c
+index 7418869..79280cb 100644
+--- a/pico/state.c
++++ b/pico/state.c
+@@ -139,6 +139,7 @@ typedef enum {
+   CHUNK_FM_TIMERS,
+   CHUNK_FMv3 = 60,
+   CHUNK_IOPORTSv2,
++  CHUNK_FM_TIMERS_EXACT, // 62 lume: the YM2612 timers in cycles, not rounded
+   //
+   CHUNK_DEFAULT_COUNT,
+   CHUNK_CARTHW_ = CHUNK_CARTHW,  // 64 (defined in PicoInt)
+@@ -191,6 +192,34 @@ static const char * const chunk_names[CHUNK_DEFAULT_COUNT] = {
+   "32X events",
+ };
+ 
++// lume: the YM2612 timers in z80 cycles as they are. CHUNK_FM_TIMERS keeps them in 16.16
++// ticks, rounded on the way out and back, so a save after a load was a few cycles off
++// (a netplay state check of every rollback failed). Loaded after CHUNK_FM_TIMERS.
++static int fm_timers_exact_pack(unsigned char *b)
++{
++  int v[4] = { Pico.t.timer_a_next_oflow, Pico.t.timer_b_next_oflow,
++               Pico.t.ym2612_busy, Pico.t.ym2612_decay };
++  int i, j;
++  for (i = 0; i < 4; i++)
++    for (j = 0; j < 4; j++)
++      b[i * 4 + j] = (unsigned char)((unsigned int)v[i] >> (8 * j));
++  return 16;
++}
++
++static void fm_timers_exact_unpack(const unsigned char *b, int len)
++{
++  int v[4], i;
++  if (len < 16)
++    return;
++  for (i = 0; i < 4; i++)
++    v[i] = (int)((unsigned int)b[i * 4] | (unsigned int)b[i * 4 + 1] << 8 |
++                 (unsigned int)b[i * 4 + 2] << 16 | (unsigned int)b[i * 4 + 3] << 24);
++  Pico.t.timer_a_next_oflow = v[0];
++  Pico.t.timer_b_next_oflow = v[1];
++  Pico.t.ym2612_busy = v[2];
++  Pico.t.ym2612_decay = v[3];
++}
++
+ static int write_chunk(unsigned char name, int len, void *data, void *file)
+ {
+   size_t bwritten = 0;
+@@ -268,6 +297,8 @@ static int state_save(void *file)
+       CHECKED_WRITE(CHUNK_FMv3, len, buf2);
+       len = ym2612_pack_timers(buf2, CHUNK_LIMIT_W);
+       CHECKED_WRITE(CHUNK_FM_TIMERS, len, buf2);
++      len = fm_timers_exact_pack(buf2);
++      CHECKED_WRITE(CHUNK_FM_TIMERS_EXACT, len, buf2);
+ #endif
+     }
+ 
+@@ -293,7 +324,13 @@ static int state_save(void *file)
+   CHECKED_WRITE_BUFF(CHUNK_VRAM,  PicoMem.vram);
+   CHECKED_WRITE_BUFF(CHUNK_CRAM,  PicoMem.cram);
+ 
+-  CHECKED_WRITE_BUFF(CHUNK_MISC,  Pico.m);
++  {
++    // lume: a load sets dirtyPal to 1 (the palette is drawn again), so the state says 1
++    // too: a save right after a load is the same as the one loaded
++    struct PicoMisc misc = Pico.m;
++    misc.dirtyPal = 1;
++    CHECKED_WRITE_BUFF(CHUNK_MISC, misc);
++  }
+   len = PicoVideoSave(buf2);
+   CHECKED_WRITE(CHUNK_VDP, len, buf2);
+   CHECKED_WRITE_BUFF(CHUNK_VIDEO, Pico.video);
+@@ -502,6 +539,7 @@ static int state_load(void *file)
+         ym2612_unpack_state_old();
+         break;
+       case CHUNK_FM_TIMERS: CHECKED_READ(len, buf); ym2612_unpack_timers(buf, len); break;
++      case CHUNK_FM_TIMERS_EXACT: CHECKED_READ(len, buf); fm_timers_exact_unpack(buf, len); break;
+       case CHUNK_FMv3:      CHECKED_READ(len, buf); YM2612PicoStateLoad3(buf, len); break;
+ 
+       case CHUNK_PICO_PCM:

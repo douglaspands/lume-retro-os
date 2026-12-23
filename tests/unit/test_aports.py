@@ -193,7 +193,8 @@ LUME_RECOMPILERS = {
 @pytest.mark.parametrize("name", LUME_CORE_APORTS)
 def test_lume_core_recompiler_per_arch(name):
     code = _lume_block_code(_apkbuild(name))
-    base = name.removesuffix("-lume").removesuffix("-lto").removesuffix("-pgogen").removesuffix("-cyclone")
+    base = (name.removesuffix("-lume").removesuffix("-lto").removesuffix("-pgogen").removesuffix("-pgo")
+            .removesuffix("-cyclone"))
     if base not in LUME_RECOMPILERS or name.endswith("-cyclone-lume"):
         assert "_lume_make" not in code and "the recompiler is off" not in code
         return

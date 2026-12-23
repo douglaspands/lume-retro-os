@@ -136,6 +136,12 @@ PGO_PROFILES: dict[str, tuple[str, ...]] = {
 # won on every console that ships the core, and keeping the core id keeps the options and the
 # per-game choices already on the cards.
 PGO_IN_LUME: dict[str, tuple[str, ...]] = {
+    # both consoles, 2026-12-23, each with its own profile: libretro-picodrive-pgogen-lume in two
+    # 3-minute 32X matches (two games; the game of the link suite out of the training). A/B on a
+    # third game (staterun bench, 1200 frames, twice each): the frame 3.8% faster on the R36S
+    # (16.36 -> 15.75 ms) and 3.6% on the GA36 (18.75 -> 18.07 ms); with patch 0002 the 32X
+    # match at 49.7 of 50 fps (lume-link 11.12)
+    "libretro-picodrive": ("armv7", "aarch64"),
     # both consoles, 2026-12-19, each with its own profile: libretro-parallel-n64-pgogen-lume on
     # N64 games #1 and #4 (60 s each); up to +6% on the GA36 and +5% on the R36S (the user,
     # 2026-12-19; psp-n64-portmaster 9)

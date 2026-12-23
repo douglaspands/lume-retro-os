@@ -118,6 +118,8 @@ class FakeConsole:
                     f"battery {self.battery} {self.status}\nbacklight 60 100\n")
         if cmd == dev_game.ready_command():
             return "ready\n"
+        if cmd.startswith("[ -p /run/lume/ui/cmd ]"):
+            return "none\n"         # an image without the launcher's service: the counted Dock
         if cmd.startswith("u=$(id -u game"):
             self.system = cmd.split('if [ "$id" = ')[1].split(" ]")[0]
             return "dock_index=2 dock_count=9 games=5 focus=0\n"
