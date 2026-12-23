@@ -22,6 +22,14 @@ def test_every_console_but_the_centre_is_a_member_on_its_own_address():
     assert make_plan("r36s", [GA36, R36S]).ports == (55435, 56400)
 
 
+def test_udp_ports_are_routes_of_their_own():
+    plan = make_plan("r36s", [GA36, R36S], [], [5047, 5047])
+    assert plan.ports == () and plan.udp_ports == (5047,)
+    assert plan.routes == (Route("10.55.8.214", 5047, "10.55.237.17", udp=True),)
+    with pytest.raises(PlanError, match="bad port 80"):
+        make_plan("r36s", [GA36, R36S], [], [80])
+
+
 def test_two_of_a_kind_are_told_by_the_address():
     assert make_plan("10.55.9.1", [GA36, GA36_B]).members == (GA36,)
     # a console that did not say its model can still host

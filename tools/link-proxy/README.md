@@ -12,13 +12,13 @@ Liga numa mesma partida os consoles plugados num PC, sem cabo entre eles. Um con
 uv run lume-link-proxy --center r36s
 ```
 
-Depende só do Python 3.11 ou mais novo, sem `sudo`. As opções (portas, atraso, perda e corte de propósito) estão em `--help`.
+Depende só do Python 3.11 ou mais novo, sem `sudo`. As opções (portas, atraso, perda e corte de propósito) estão em `--help`. Por padrão repassa as portas TCP do netplay do RetroArch e do cabo do Game Boy; `--udp N` repassa uma porta UDP (o ENet de um jogo LÖVE), cada origem num fluxo próprio, e `--udp` sozinho deixa de fora as portas TCP padrão.
 
 ## Partes
 
 | Módulo | O que faz | Não sabe de |
 |---|---|---|
-| `relay` | repassa TCP entre endereços, com falhas de propósito | consoles |
+| `relay` | repassa TCP e UDP entre endereços, com falhas de propósito | consoles |
 | `plan` | quem hospeda, quem entra e onde escutar | rede |
 | `lume` | acha os consoles do Lume Retro OS nos cabos USB | partidas |
 | `cli` | o comando | |

@@ -32,14 +32,20 @@ class Plan:
     centre: Console
     members: tuple[Console, ...]
     ports: tuple[int, ...]
+    udp_ports: tuple[int, ...] = ()
 
     @property
     def routes(self) -> tuple[Route, ...]:
-        return tuple(Route(m.pc_address, p, self.centre.address) for m in self.members for p in self.ports)
+        tcp = tuple(Route(m.pc_address, p, self.centre.address) for m in self.members for p in self.ports)
+        udp = tuple(Route(m.pc_address, p, self.centre.address, udp=True)
+                    for m in self.members for p in self.udp_ports)
+        return tcp + udp
 
 
-def make_plan(centre: str, consoles: Iterable[Console], ports: Iterable[int] = DEFAULT_PORTS) -> Plan:
-    """`centre` is the model or the address of one of `consoles`; all the others are members."""
+def make_plan(centre: str, consoles: Iterable[Console], ports: Iterable[int] = DEFAULT_PORTS,
+              udp_ports: Iterable[int] = ()) -> Plan:
+    """`centre` is the model or the address of one of `consoles`; all the others are members.
+    `ports` are relayed as TCP, `udp_ports` as UDP (a LÖVE game's ENet)."""
     consoles = tuple(consoles)
     listing = ", ".join(map(str, consoles))
     if len(consoles) < 2:
@@ -52,7 +58,8 @@ def make_plan(centre: str, consoles: Iterable[Console], ports: Iterable[int] = D
     if len(chosen) > 1:
         raise PlanError(f"{len(chosen)} consoles {centre!r}: {listing}; choose the centre by its address")
     ports = tuple(dict.fromkeys(ports))
-    for p in ports:
+    udp_ports = tuple(dict.fromkeys(udp_ports))
+    for p in ports + udp_ports:
         if not 1024 < p < 65536:
             raise PlanError(f"bad port {p}: use 1025 to 65535")
-    return Plan(chosen[0], tuple(c for c in consoles if c is not chosen[0]), ports)
+    return Plan(chosen[0], tuple(c for c in consoles if c is not chosen[0]), ports, udp_ports)
