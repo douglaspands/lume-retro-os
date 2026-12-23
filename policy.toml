@@ -182,8 +182,9 @@ ask_fallback = "deny"
 # Leitura/escrita de arquivos via shell (cat/head/tail/sed -n, sed -i, >, >>, heredoc, tee) -> ferramenta nativa do harness.
 # "off": só instruções (AGENTS.md/CLAUDE.md/GEMINI.md). "coach": o guardrail nega com a ferramenta certa na mensagem.
 # Meça antes e depois com `ctx metrics` (ver guia, seção "Ferramentas Nativas de Arquivo").
-# "coach" since 2026-11-13 (ctx evaluate: search adoption 1%; MELHORIAS.md M-23)
-mode = "coach"
+# "coach" from 2026-11-13 to 2026-12-23 (MELHORIAS.md M-23); "off" by the user's decision: 73 blocks
+# (~18250 estimated tokens) and the search adoption still 0% by ctx evaluate
+mode = "off"
 # Codex só recebe orientação de escrita (apply_patch): ele não tem ferramenta de leitura e lê via shell por design.
 harnesses = ["claude", "antigravity"]
 

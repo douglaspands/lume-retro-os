@@ -125,11 +125,16 @@ def test_end_to_end_decisions_for_antigravity():
 
 
 def test_file_tools_coaching_cites_antigravity_tools():
-    res_read = run_hook(agy_payload("run_command", {"CommandLine": "cat README.md"}))
-    assert res_read["decision"] == "deny"
-    assert "read_file" in res_read["reason"]
+    # the mode is given here: the project's own policy.toml has it "off" (MELHORIAS.md M-23)
+    coach = {"file_tools": {"mode": "coach", "harnesses": ["antigravity"]}}
+    decision, reason = guardrail.file_tools_decision("cat README.md", coach, "antigravity")
+    assert decision == "deny"
+    assert "read_file" in reason
 
-    res_write = run_hook(agy_payload("run_command", {"CommandLine": "sed -i 's/a/b/' README.md"}))
-    assert res_write["decision"] == "deny"
-    assert "edit_file" in res_write["reason"]
-    assert "write_file" in res_write["reason"]
+    decision, reason = guardrail.file_tools_decision("sed -i 's/a/b/' README.md", coach, "antigravity")
+    assert decision == "deny"
+    assert "edit_file" in reason
+    assert "write_file" in reason
+
+    off = {"file_tools": {"mode": "off", "harnesses": ["antigravity"]}}
+    assert guardrail.file_tools_decision("cat README.md", off, "antigravity") is None

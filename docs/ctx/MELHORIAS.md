@@ -427,7 +427,13 @@ O texto abaixo é a proposta original.
 - **Implementado:** a evidência de "busca e índice" mostra as duas medidas. Combina com o M-14, que
   limpa os desvios que o `ctx search` não substitui.
 
-### M-23. Coach das ferramentas de arquivo ligado — medição em andamento
+### M-23. Coach das ferramentas de arquivo — encerrada: `off` desde 2026-12-23
+
+- **Decisão (usuário, 2026-12-23):** voltar para `mode = "off"`, o critério escrito abaixo. Em 211
+  sessões, 73 bloqueios (`file-tools:read` 58, `file-tools:write` 15; ≈ 18.250 tokens estimados) e a
+  adoção da busca foi de 1% a 0% por chamada. As instruções continuam pedindo a ferramenta nativa.
+- **Para o hub:** o `evaluate` ainda recomendou ligar o `coach` com ele ligado há 40 dias; o
+  relatório tem de ler o `policy.toml` antes de recomendar.
 
 - **Problema:** com `[file_tools] mode = "off"`, só as instruções pedem a ferramenta nativa em vez
   de `cat`/`head`/`sed -n`. O `evaluate` de 2026-11-13 (23 sessões, provisório) recomendou o
@@ -614,6 +620,66 @@ O texto abaixo é a proposta original.
   de 236/237 para menos da metade) e a média de bloqueios por sessão.
 - **Para o hub:** a divisão do comando e o aviso de repetição no gerador do `guardrail.py`; o
   `evaluate` contando `repeat` direto do evento, sem reconstruir pela sessão.
+
+### M-34. Encadeamento liberado quando cada parte já é permitida sozinha — proposta
+
+- **Problema (avaliação de 2026-12-23):** `chaining` segue o bloqueio mais caro: 302 de 400 (≈ 75.500
+  tokens estimados, eram 237 em 2026-11-23), e o total repetido na mesma sessão foi de 236 para 231.
+  A divisão pronta do comando (M-33) não atingiu a meta de cair para menos da metade.
+- **Causa da regra:** cada comando precisa ser avaliado sozinho. Isso pode ser feito pelo guardrail,
+  sem devolver o trabalho ao agente.
+- **Mudança proposta (em `decide`, passo 2 do `scripts/guardrail.py`):**
+  - dividir o comando em `&&`, `||` e `;` fora de aspas e passar **cada parte** por todas as regras;
+  - o resultado é a decisão mais severa das partes: `deny` > `ask` > `defer` > `allow`. Assim
+    `git status && git diff` passa, e `ls ; sudo x` pergunta como `sudo x` sozinho;
+  - as regras destrutivas e de segredos continuam olhando também a linha inteira;
+  - continuam em `deny`: `&` solto (usar `run_in_background`), `$()`, crase, `<()`, subshell, laços e
+    qualquer linha que o divisor não saiba analisar. O conteúdo deles não é conhecido antes de rodar;
+  - `cd X && cmd`: as partes seguintes são avaliadas com `X` como pasta atual; `X` fora do workspace
+    segue a regra de caminhos de hoje.
+- **Risco:** um erro no divisor liberaria uma parte não avaliada. Por isso, dúvida é `deny`, e os
+  testes cobrem operador dentro de aspas, `\;`, heredoc, fim de linha e uma parte proibida em cada
+  posição.
+- **Depende do usuário:** "comandos atômicos" é decisão dele (`CLAUDE.md`, item 1). A mudança só entra
+  com a aprovação e com o texto das instruções ajustado junto.
+- **Medir:** bloqueios de `chaining` por sessão, antes e depois, só na janela posterior à mudança.
+
+### M-35. Instruções só do que compensa — proposta
+
+- **Problema (avaliação de 2026-12-23):** o bloco curto (M-15) baixou o custo fixo de 1.804 para 628
+  tokens estimados por sessão, mas ainda descreve recursos que não se pagam: busca (23 usos contra
+  15.001 `rg`/`grep`/`sed`, p95 de 3.242 ms), fatos (18 registrados, 0 consultas) e receitas
+  (5 execuções, 0 chamadas economizadas).
+- **Mudança proposta:**
+  - no bloco e na skill `workspace-ctx`, manter `recall`, `upstream get` e as regras do guardrail;
+    tirar a orientação de usar `ctx search`, `ctx fact` e `ctx recipe`. Os comandos continuam
+    existindo para quem os pedir; as receitas do console (M-29) ficam, por causa das permissões;
+  - os fatos passam a sair no `ctx recall` (M-28), o único dos dois que é consultado;
+  - `[harnesses].enabled`: tirar o `antigravity` se o usuário não o usa mais (pergunta aberta desde
+    2026-11-13);
+  - upstream: 60 downloads repetidos à mão ainda acontecem; M-16 e M-27 atacam a causa (projeto que
+    precisa ser declarado antes).
+- **Medir:** tokens de instruções por sessão e saldo líquido na janela posterior à mudança.
+
+## Avaliação de 2026-12-23
+
+`ctx evaluate` (211 sessões): **não compensa**. Saldo ≈ −186.758 tokens estimados (−885 por sessão;
+eram −1.919 em 2026-11-23); ganho ≈ 45.750 (183 chamadas) contra custo ≈ 232.508 (instruções 628 por
+sessão + bloqueios 100.000). Por recurso:
+- **compensam:** recall (59 de 59 consultas com resultado) e upstream em cache (90 chamadas, 36 do
+  cache; 60 downloads manuais repetidos);
+- **não compensam:** busca (23 `ctx search` contra 15.001 desvios, 14 de 211 sessões), fatos, receitas
+  e o coaching do guardrail (400 bloqueios; média por sessão de 1,7 para 2,1).
+
+Bloqueios por regra: `chaining` 302, `file-tools:read` 58, `coach:ls-R` 17, `file-tools:write` 15,
+`destructive:mkfs`, `secret-path` e `toolchain:python` 2 cada, `chaining:local-subst` 1. O relatório
+não mede o que as regras destrutivas e de segredos evitam: elas ficam. Por modelo: Opus 5.5 +408,4% de
+chamadas nas sessões com ctx (169 sessões, adoção de 32%), Sonnet 5.5 −5,5% (40 sessões, 12%); as
+sessões têm tamanhos diferentes e isso não serve de prova.
+
+Feito na sequência (pedido do usuário): `[file_tools]` em `off` (M-23). Registradas, sem aplicar:
+M-34 e M-35. Ordem sugerida: M-34 (maior custo), M-35, M-28, M-16/M-27. O próximo `evaluate` deve usar
+só a janela a partir de 2026-12-23.
 
 ## Avaliação de 2026-11-23
 
