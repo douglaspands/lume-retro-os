@@ -580,11 +580,11 @@ Valores lidos nas fontes, não medidos: o `savestate_features` do `.info` do `li
 |---|---|---|---|---|---|---|
 | NES | `fceumm` (o `nestopia` saiu da imagem em 2026-12-21: um core por sistema) | deterministic | nenhum | sim | 1 + 2 | modo `pads` (11.1) |
 | SNES | `snes9x2005_plus_lume` | deterministic | nenhum (mas o tamanho do estado muda entre 32 e 64 bits) | sim, com os patches 0001 e 0002 dos builds `_lume` (11.9; prova no aparelho pendente) | 1 + 2 | modo `pads` (11.1) |
-| Master System, Mega Drive, SG-1000, Sega CD | `genesis_plus_gx_lume` | deterministic | nenhum com o patch 0001 dos builds `_lume` (o upstream avisa `PLATFORM_DEPENDENT`) | sim, com o patch (11.7; prova no aparelho na 11.8) | 1 + 2 | modo `pads`; no Sega CD **pausado** (`paused`, 11.11: o centro fica abaixo da velocidade cheia) |
-| 32X | `picodrive_lume` | deterministic | nenhum | a provar (`same` com `arch`) | 1 + 2 | modo `pads` **pausado** (`paused`, 11.11: o centro a 48,6 de 50 fps) |
+| Master System, Mega Drive, SG-1000, Sega CD | `genesis_plus_gx_lume` | deterministic | nenhum com o patch 0001 dos builds `_lume` (o upstream avisa `PLATFORM_DEPENDENT`) | sim, com o patch (11.7; prova no aparelho na 11.8) | 1 + 2 | modo `pads`; no Sega CD **pausado** (`paused`, P-153: o centro fica abaixo da velocidade cheia) |
+| 32X | `picodrive_lume` | deterministic | nenhum | a provar (`same` com `arch`) | 1 + 2 | modo `pads`; voltou na 11.12 (49,2 de 50 fps) |
 | TurboGrafx-16 e -CD | `mednafen_pce_fast` | deterministic | nenhum | sim | 1 + 2 | modo `pads` |
 | Atari 2600 | `stella_lume` | deterministic | nenhum | sim | 1 + 2 | modo `pads` |
-| PlayStation | `pcsx_rearmed_lume` | deterministic | nenhum | sim | 2 + 2 | modo `pads`, com o patch 0002 do core; **pausado** (`paused`, 11.11: o centro a ~50 fps e o GA36 sem memória como centro) |
+| PlayStation | `pcsx_rearmed_lume` | deterministic | nenhum | sim | 2 + 2 | modo `pads`, com o patch 0002 do core; **pausado** (`paused`, P-153: o centro a ~50 fps e o GA36 sem memória como centro) |
 | Arcade, CPS-1, CPS-2, CPS-3, Neo Geo | `fbneo`, `fbneo_pgo_lume` | deterministic | `ENDIAN_DEPENDENT` (os dois são little-endian) | sim | 2 + 2 | modo `pads` (alternativa; o CPS-3 só nele) |
 | Arcade, CPS-1, CPS-2, Neo Geo | `fbalpha2012_lume` (o padrão) | deterministic (com os patches 0001–0007, 11.10) | nenhum | sim, estado igual byte a byte nos dois | 1 + 2 | modo `pads` (11.10) |
 | Arcade | `mame2003_plus`, `mame2003_plus_pgo_lume` | basic | nenhum | — | — | **fora**: o RetroArch recusa |
@@ -755,13 +755,13 @@ Numa rodada anterior, com o envio do estado preso 23 s porque o banco mandava ta
 
 **O que o PC não prova:** o recompilador do ARM e do ARM64 (o PC roda o interpretador), o Glide64 nas duas GPUs, a velocidade do GA36 e o atraso do cabo.
 
-### Prova nos consoles (a fazer, tarefas 12.3 a 12.7)
+### Prova nos consoles (tarefas 12.3 a 12.6)
 
 1. **12.3 Pacote** (CPU, `ARCH`): `lume pkg` do `libretro-parallel-n64-lume` nos dois consoles, e um jogo sozinho na mesma velocidade de antes.
 2. **12.4 Determinismo entre GA36 e R36S** (GA36, R36S, sem o usuário): o `.so` do pacote nos dois pelo `link_match.py --core`, a mesma partida de 2 jogadores com o recompilador por 10 minutos; o log sem `desync`, o tempo do `SYNC` e os quadros mostrados duas vezes. Se divergir, repetir com `parallel-n64-cpucore = cached_interpreter` nos dois (mais lento) para separar o recompilador do resto.
 3. **12.5 O usuário joga** (GA36, R36S, USUARIO): 5 minutos em cada sentido; a velocidade da dupla igual à do GA36 sozinho, que é o mais lento e dita o ritmo dos dois; o atraso de 2 quadros aceito.
 4. **12.6 Catálogo:** o modo `pads` com `how = "netpacket"` e até 4 consoles no `parallel_n64_lume`, e o `link_match.py` lendo o log do *lockstep*.
-5. **12.7 Três e quatro consoles** (J3).
+5. **Três e quatro consoles:** pendência P-152.
 
 ## Partida no `lume-run` (6.1)
 
