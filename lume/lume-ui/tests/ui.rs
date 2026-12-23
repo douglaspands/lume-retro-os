@@ -125,6 +125,11 @@ fn a_console_and_a_game_are_reached_by_their_names() {
     a.focus_system("ports").unwrap();
     assert_eq!((a.screen, a.dock[a.dock_focus]), (Screen::Dock, DockItem::System(sys(&a, "ports"))));
     assert_eq!(a.focus_system("psx"), Err("no such console on the list"), "a console with no game is not on the list");
+    // the Dock's own items
+    a.focus_system("favorites").unwrap();
+    assert_eq!(a.dock[a.dock_focus], DockItem::Favorites);
+    a.focus_system("settings").unwrap();
+    assert_eq!(a.dock[a.dock_focus], DockItem::Settings);
     assert_eq!(a.focus_game("snes", "Game 9999.sfc"), Err("no such game on the card"));
 }
 

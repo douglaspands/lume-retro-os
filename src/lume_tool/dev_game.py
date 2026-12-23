@@ -23,6 +23,11 @@ Navigation model, derived from lume/lume-ui/src/app.rs (see docs/BUILD.md):
   started from the wrong tile), read when it starts again, on tmpfs, so a fresh boot has none
   (Favorites).
 - `home`: B four times, then the Dock run to Favorites (tile 0).
+
+A launcher with its service folder (lume-integration 4.3, `/run/lume/ui/cmd`) is not counted at
+all: `focus <system>` puts its Dock on the system, whatever the order of the list (alphabetical
+since 2026-12-23), and only the grid moves are pressed. `focus favorites` is `home`. The Dock
+count above stays for an older image.
 """
 from __future__ import annotations
 
@@ -83,6 +88,45 @@ def info_command(system: str) -> str:
         f"settings) fi=$((n+2+p));; esac; "
         f"echo \"dock_index=$di dock_count=$((n+{FIXED_DOCK_TILES}+p)) games=$g focus=$fi\""
     )
+
+
+UI_DIR = "/run/lume/ui"
+UI_WAIT_TENTHS = 30         # the launcher reads its request within 3 s
+
+
+def ui_focus_command(target: str) -> str:
+    """Remote POSIX sh command: `focus <target>` to the launcher's service and its outcome,
+    one word line: `ok`, `fail <why>`, `timeout` (the launcher did not read it), or `none` (no
+    service: an older image)."""
+    if not SYSTEM_ID.fullmatch(target):
+        raise DevError(f"bad system id `{target}`")
+    st = f"{UI_DIR}/state"
+    return (
+        f"[ -p {UI_DIR}/cmd ] || {{ echo none; exit 0; }}; "
+        f"b=$(sed -n 's/^requests //p' {st} 2>/dev/null); "
+        f"lume-ctl ui focus {target} >/dev/null 2>&1 || {{ echo none; exit 0; }}; "
+        f"i=0; r=$b; while [ \"$r\" = \"$b\" ] && [ $i -lt {UI_WAIT_TENTHS} ]; do "
+        f"sleep 0.1; i=$((i+1)); r=$(sed -n 's/^requests //p' {st} 2>/dev/null); done; "
+        f"if [ \"$r\" = \"$b\" ]; then echo timeout; else sed -n 's/^last //p' {st}; fi"
+    )
+
+
+def ui_outcome(answer: str) -> bool:
+    """True when the launcher took the focus; False for an image without the service (the Dock
+    is counted then); an error when it refused or did not read the request."""
+    a = answer.strip()
+    if a == "ok":
+        return True
+    if a == "timeout" or a.startswith("fail"):
+        raise DevError(f"the launcher did not take the focus ({a})")
+    return False
+
+
+def grid_open_sequence(position: int) -> str:
+    """From the Dock already on the system: enter the grid, reach game `position`, Start."""
+    parts = [f"wait:{SETTLE_MS}", "a", f"wait:{GRID_MS}", *grid_moves(position)]
+    parts += ["a", f"wait:{SETTLE_MS}", "a"]
+    return ",".join(parts)
 
 
 def parse_info(text: str) -> tuple[int, int, int, int]:
@@ -183,7 +227,19 @@ class GameDriver:
             raise DevError(f"system {system} has no games in the launcher index")
         if position > games:
             raise DevError(f"position {position} is past the {games} games of {system}")
+        if self.ui_focus(system):
+            self.keys(grid_open_sequence(position))
+            return
         self.keys(open_sequence(focus % dock_count, dock_index, dock_count, position))
+
+    def ui_focus(self, target: str) -> bool:
+        """`focus <target>` through the launcher's service (False: an image without it). A
+        dialog on the screen is closed with B, as the counted way does, and asked once more."""
+        answer = self.run(ui_focus_command(target)).strip()
+        if answer.startswith("fail a dialog"):
+            self.keys(f"b*{BACK_PRESSES},wait:{SETTLE_MS}")
+            answer = self.run(ui_focus_command(target)).strip()
+        return ui_outcome(answer)
 
     def close(self) -> None:
         self.keys(CLOSE_SEQUENCE)
@@ -191,5 +247,7 @@ class GameDriver:
     def home(self) -> None:
         """Back to the Dock with the focus on Favorites (tile 0), from wherever it is."""
         self.wait_ready()
+        if self.ui_focus("favorites"):
+            return
         _, dock_count, _, focus = parse_info(self.run(info_command("none")))
         self.keys(home_sequence(focus % dock_count, dock_count))

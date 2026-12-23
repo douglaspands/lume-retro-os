@@ -1,5 +1,6 @@
 """Unit tests of open_game / close_game (virtual-gamepad D5): sequence building and the
 console query parsed from a fake index answer. No device, no ssh."""
+import os
 import subprocess
 
 import pytest
@@ -257,7 +258,8 @@ def test_open_builds_the_sequence_from_the_reported_focus():
     driver, asked, keys = make_driver("dock_index=4 dock_count=11 games=7 focus=0\n")
     driver.open("gba", 6)
     assert keys == [seq_of(0, 4, 11, 6)]
-    assert len(asked) == 1 and "gba" in asked[0]
+    # the index query, then the launcher's service (none here: the Dock is counted)
+    assert len(asked) == 2 and "gba" in asked[0] and "ui focus gba" in asked[1]
 
 
 def test_open_from_a_non_zero_focus():
@@ -309,7 +311,87 @@ def test_home_goes_to_favorites_from_any_focus(focus, expected):
     driver, asked, keys = make_driver(f"dock_index=0 dock_count=11 games=0 focus={focus}\n")
     driver.home()
     assert keys == [expected]
-    assert len(asked) == 1
+    assert len(asked) == 2 and "ui focus favorites" in asked[0]
+
+
+# --- lume-integration 4.3: the launcher's service puts the Dock on the system --------------
+
+class UiLauncher:
+    """A launcher with the `ui` service: answers the index query and the focus requests."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.keys, self.asked = [], []
+
+    def run(self, cmd):
+        if cmd == dev_game.ready_command():
+            return "ready\n"
+        self.asked.append(cmd)
+        if "ui focus" in cmd:
+            return self.answers.pop(0)
+        return "dock_index=4 dock_count=11 games=7 focus=2\n"
+
+
+def test_open_through_the_service_presses_only_the_grid_moves():
+    ui = UiLauncher(["ok\n"])
+    driver = dev_game.GameDriver(ui.run, ui.keys.append, sleep=lambda s: None, now=lambda: 0.0)
+    driver.open("n64", 6)
+    assert ui.keys == ["wait:300,a,wait:500,down*1,right*1,a,wait:300,a"]
+
+
+def test_a_dialog_is_closed_and_the_focus_asked_again():
+    ui = UiLauncher(["fail a dialog is open\n", "ok\n"])
+    driver = dev_game.GameDriver(ui.run, ui.keys.append, sleep=lambda s: None, now=lambda: 0.0)
+    driver.open("n64", 1)
+    assert ui.keys == ["b*4,wait:300", "wait:300,a,wait:500,a,wait:300,a"]
+
+
+@pytest.mark.parametrize("answer", ["fail no such console on the list\n", "timeout\n"])
+def test_a_refused_or_unread_focus_presses_nothing(answer):
+    ui = UiLauncher([answer])
+    driver = dev_game.GameDriver(ui.run, ui.keys.append, sleep=lambda s: None, now=lambda: 0.0)
+    with pytest.raises(dev.DevError, match="did not take the focus"):
+        driver.open("n64", 1)
+    assert ui.keys == []
+
+
+def test_home_through_the_service_presses_nothing():
+    ui = UiLauncher(["ok\n"])
+    driver = dev_game.GameDriver(ui.run, ui.keys.append, sleep=lambda s: None, now=lambda: 0.0)
+    driver.home()
+    assert ui.keys == [] and len(ui.asked) == 1
+
+
+def test_ui_focus_command_against_a_fake_service(tmp_path):
+    """The shell side: no FIFO is `none`; a launcher that reads the request answers its `last`;
+    one that never reads it is `timeout`."""
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    # a lume-ctl that plays the launcher: one more request, the outcome in the state
+    (bindir / "lume-ctl").write_text(
+        "#!/bin/sh\n"
+        f"[ -e {tmp_path}/deaf ] && exit 0\n"
+        f"printf 'version 1\\nrequests 1\\nlast ok\\n' > {ui}/state.new; mv {ui}/state.new {ui}/state\n")
+    (bindir / "lume-ctl").chmod(0o755)
+
+    def run():
+        cmd = dev_game.ui_focus_command("n64").replace(dev_game.UI_DIR, str(ui)).replace(
+            f"-lt {dev_game.UI_WAIT_TENTHS}", "-lt 3")
+        r = subprocess.run(["/bin/sh", "-c", f"PATH={bindir}:$PATH; {cmd}"], capture_output=True,
+                           text=True)
+        return r.stdout.strip()
+
+    assert run() == "none"
+    os.mkfifo(ui / "cmd")
+    (ui / "state").write_text("version 1\nrequests 0\n")
+    assert run() == "ok"
+    (tmp_path / "deaf").touch()
+    (ui / "state").write_text("version 1\nrequests 0\n")
+    assert run() == "timeout"
+    with pytest.raises(dev.DevError, match="bad system id"):
+        dev_game.ui_focus_command("n64; reboot")
 
 
 def test_home_is_a_valid_script_step():
@@ -336,6 +418,8 @@ class FakeConsole:
             return f"{len(self.lines)}\n"
         if cmd.startswith("u=$(id -u game"):
             return self.info
+        if "ui focus" in cmd:
+            return "none\n"     # an image without the launcher's service: the Dock is counted
         if "-v s=" in cmd:
             skip = int(cmd.split("-v s=")[1].split()[0])
             return "\n".join(self.lines[skip:] + [f"{dev_run.COUNT_MARK}{len(self.lines)}"])

@@ -3,7 +3,8 @@
 //! `state` and `cmd`. A test or a person reaches a console or a game without pressing buttons:
 //!
 //! ```text
-//! focus <system>              the Dock on that console
+//! focus <system>              the Dock on that console (or on `favorites`, `recent`,
+//!                             `settings`, the Dock's own items)
 //! focus <system> <file>       its list open on that game (the file name as on the card, spaces
 //!                             and all: the rest of the line)
 //! search <text>               the filter of the list on the screen (empty: no filter)

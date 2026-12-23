@@ -25,13 +25,19 @@ impl<S: SystemAdapter> App<S> {
         None
     }
 
-    /// The Dock on the console `id` (its id in the catalog): its own screen, no list open.
+    /// The Dock on the console `id` (its id in the catalog), or on one of its own items
+    /// (`favorites`, `recent`, `settings`): the Dock screen, no list open.
     pub fn focus_system(&mut self, id: &str) -> Result<(), &'static str> {
         if let Some(why) = self.control_busy() {
             return Err(why);
         }
-        let s = self.lib.system_index(id).ok_or("no such console on the list")?;
-        let i = self.dock.iter().position(|d| *d == DockItem::System(s)).ok_or("no such console on the list")?;
+        let item = match id {
+            "favorites" => DockItem::Favorites,
+            "recent" => DockItem::Recent,
+            "settings" => DockItem::Settings,
+            _ => DockItem::System(self.lib.system_index(id).ok_or("no such console on the list")?),
+        };
+        let i = self.dock.iter().position(|d| *d == item).ok_or("no such console on the list")?;
         self.grid = None;
         self.settings_row = None;
         self.screen = Screen::Dock;
