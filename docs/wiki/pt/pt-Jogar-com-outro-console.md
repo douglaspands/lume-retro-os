@@ -39,7 +39,7 @@ O outro console vê o convite por cima de qualquer tela, com o foco em **Recusar
 
 ![Convite recebido](images/pt/link-invite.png)
 
-Com mais de um jogo que se liga, ele escolhe:
+Se ele tem um jogo com o mesmo nome, **Aceitar** entra direto nele. Só quando não tem, escolhe entre os jogos que se ligam:
 
 ![Com qual jogo](images/pt/link-pick.png)
 

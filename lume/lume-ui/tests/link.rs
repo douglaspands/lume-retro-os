@@ -104,7 +104,12 @@ fn offer(title: &str) -> Offer {
 }
 
 fn with_play(me: u8, phase: Phase, invite: u32, from: u8, start: Option<Start>) -> LinkState {
-    LinkState { phase, play: Some(Play { invite, from, offer: offer("Game 0001"), start, auto: false }), ..session(me) }
+    with_title(me, phase, invite, from, start, "Game 0001")
+}
+
+/// An invitation for the game `title` of the other console.
+fn with_title(me: u8, phase: Phase, invite: u32, from: u8, start: Option<Start>, title: &str) -> LinkState {
+    LinkState { phase, play: Some(Play { invite, from, offer: offer(title), start, auto: false }), ..session(me) }
 }
 
 fn start(server: &str) -> Option<Start> {
@@ -440,21 +445,37 @@ fn an_invitation_received_opens_on_decline_and_declining_answers_once() {
 }
 
 #[test]
+fn accepting_takes_the_game_of_the_same_name_without_a_list() {
+    // the user's rule of 2026-12-23: a game of the same name is the one, no list
+    let c = card("samename", 3);
+    let (mut a, mut f) = app(&c, "en");
+    a.handle(link(Some(session(2))));
+    a.handle(link(Some(with_title(2, Phase::Invite, 0x0100_0009, 1, None, "game 0001 "))));
+    press(&mut a, Action::Up);
+    press(&mut a, Action::A);
+    let sent = requests(&mut f);
+    let [Request::Accept { invite: 0x0100_0009, offer: o }] = &sent[..] else { panic!("{sent:?}") };
+    assert_eq!(o.title, "Game 0001", "the case and the spaces at the ends do not count");
+    assert_eq!(a.link_step(), Some(LinkStep::Copying));
+    assert!(!draw(&mut a).has_text("With which game?"));
+}
+
+#[test]
 fn accepting_picks_a_game_copies_its_save_and_joins_the_match() {
     let c = card("accept", 3);
     let (mut a, mut f) = app(&c, "en");
     a.handle(link(Some(session(2))));
-    a.handle(link(Some(with_play(2, Phase::Invite, 0x0100_0008, 1, None))));
+    // no game here has the name of the invitation's: the list of the games that link
+    a.handle(link(Some(with_title(2, Phase::Invite, 0x0100_0008, 1, None, "Another Game"))));
     press(&mut a, Action::Up);
     press(&mut a, Action::A);
-    // the games that link with it: the one of the same name first, then Decline
+    // the games that link with it, then Decline
     assert_eq!(a.link_step(), Some(LinkStep::Pick));
     let cv = draw(&mut a);
     assert!(cv.has_text("With which game?"));
-    let (first, other, decline) = (text(&cv, "Game 0001"), text(&cv, "Game 0000"), text(&cv, "Decline"));
+    let (first, other, decline) = (text(&cv, "Game 0000"), text(&cv, "Game 0001"), text(&cv, "Decline"));
     assert!(first.y < other.y && other.y < decline.y && cv.has_text("Game 0002"), "{:?}", cv.texts);
-    press(&mut a, Action::Down); // Game 0000
-    press(&mut a, Action::A);
+    press(&mut a, Action::A); // Game 0000
     let sent = requests(&mut f);
     let [Request::Accept { invite: 0x0100_0008, offer: o }] = &sent[..] else { panic!("{sent:?}") };
     assert_eq!(o.title, "Game 0000");
@@ -663,9 +684,10 @@ fn every_link_sheet_in_the_three_languages() {
         }
         let (mut a, _f) = app(&c, lang);
         a.handle(link(Some(session(2))));
-        a.handle(link(Some(with_play(2, Phase::Invite, 1, 1, None))));
+        // a title no game here has: the list to pick from shows
+        a.handle(link(Some(with_title(2, Phase::Invite, 1, 1, None, "Elsewhere"))));
         let cv = draw(&mut a);
-        assert!(cv.has_text("R36S") && cv.has_text("Game 0001") && cv.has_text(a.texts.get("link_refuse")), "{lang}: {:?}", cv.texts);
+        assert!(cv.has_text("R36S") && cv.has_text("Elsewhere") && cv.has_text(a.texts.get("link_refuse")), "{lang}: {:?}", cv.texts);
         assert!(cv.clipped.is_empty(), "{lang}: {:?}", cv.clipped);
         press(&mut a, Action::Up);
         press(&mut a, Action::A);

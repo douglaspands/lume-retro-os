@@ -39,7 +39,7 @@ La otra consola ve la invitación encima de cualquier pantalla, con el foco en *
 
 ![Invitación recibida](images/es/link-invite.png)
 
-Con más de un juego que se conecta, elige:
+Si tiene un juego con el mismo nombre, **Aceptar** entra directo en él. Solo cuando no lo tiene, elige entre los juegos que se conectan:
 
 ![Con qué juego](images/es/link-pick.png)
 

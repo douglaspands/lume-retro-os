@@ -39,7 +39,7 @@ The other console sees the invitation over any screen, with the focus on **Decli
 
 ![Invitation received](images/en/link-invite.png)
 
-With more than one game that links, it chooses:
+If it has a game with the same name, **Accept** goes straight into it. Only when it has none, it chooses among the games that link:
 
 ![With which game](images/en/link-pick.png)
 

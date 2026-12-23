@@ -161,6 +161,13 @@ struct Seg {
 }
 
 /// `template` with `{c}`, `{g}` and `{d}` filled: the names bold, the date unbroken.
+/// A game of this console has the name of the invitation's game: the same words, case and the
+/// spaces at the ends ignored. Such a game is taken without a list (the user's rule of
+/// 2026-12-23).
+pub fn same_title(name: &str, title: &str) -> bool {
+    name.trim().to_lowercase() == title.trim().to_lowercase()
+}
+
 fn segments(template: &str, other: &str, game: &str, date: &str, names_bold: bool) -> Vec<Seg> {
     let mut out = Vec::new();
     let mut rest = template;
@@ -669,8 +676,35 @@ impl<S: SystemAdapter> App<S> {
                 }
             }
         }
-        out.sort_by_key(|g| self.lib.name(*g) != offer.title);
+        out.sort_by_key(|g| !same_title(self.lib.name(*g), &offer.title));
         out
+    }
+
+    /// The invitation accepted with the game `g` of this console: picked in the list, or the one
+    /// of the same name taken without it. The sheet goes on to the save copy.
+    fn link_take(&mut self, mut s: LinkSheet, g: GameRef) {
+        let invite = self.link_flow.as_ref().and_then(|f| f.invite);
+        match (invite, self.link_offer(g)) {
+            (Some(invite), Some(offer)) => {
+                self.link_send(&Request::Accept { invite, offer });
+                lume_core::log::line("lume-ui", &format!("link: invitation {invite} accepted"));
+                let key = self.game_key(g);
+                if let Some(f) = self.link_flow.as_mut() {
+                    f.game = Some(key);
+                }
+                s.step = LinkStep::Copying;
+                s.focus = 0;
+                s.picks.clear();
+                self.link_sheet = Some(s);
+                // a start already in the state (the answer came fast)
+                self.link_follow();
+            }
+            (Some(invite), None) => {
+                self.link_send(&Request::Refuse { invite });
+                self.link_flow = None;
+            }
+            (None, _) => {}
+        }
     }
 
     /// The lines of the sheet and what A does on each.
@@ -743,6 +777,11 @@ impl<S: SystemAdapter> App<S> {
                     if let Some(invite) = self.link_flow.take().and_then(|f| f.invite) {
                         self.link_send(&Request::Refuse { invite });
                     }
+                } else if let Some(g) = offer.as_ref().and_then(|o| picks.iter().copied().find(|g| same_title(self.lib.name(*g), &o.title))) {
+                    // a game of the same name: it is the one, no list to pick from (the user's
+                    // rule of 2026-12-23)
+                    lume_core::log::line("lume-ui", "link: a game of the same name: taken without a list");
+                    self.link_take(s, g);
                 } else {
                     s.step = LinkStep::Pick;
                     s.focus = 0;
@@ -760,28 +799,7 @@ impl<S: SystemAdapter> App<S> {
             Act::JoinNoGame => self.link_join_no_game(s),
             Act::Pick(i) => {
                 let g = s.picks[i];
-                let invite = self.link_flow.as_ref().and_then(|f| f.invite);
-                match (invite, self.link_offer(g)) {
-                    (Some(invite), Some(offer)) => {
-                        self.link_send(&Request::Accept { invite, offer });
-                        lume_core::log::line("lume-ui", &format!("link: invitation {invite} accepted"));
-                        let key = self.game_key(g);
-                        if let Some(f) = self.link_flow.as_mut() {
-                            f.game = Some(key);
-                        }
-                        s.step = LinkStep::Copying;
-                        s.focus = 0;
-                        s.picks.clear();
-                        self.link_sheet = Some(s);
-                        // a start already in the state (the answer came fast)
-                        self.link_follow();
-                    }
-                    (Some(invite), None) => {
-                        self.link_send(&Request::Refuse { invite });
-                        self.link_flow = None;
-                    }
-                    (None, _) => {}
-                }
+                self.link_take(s, g);
             }
             Act::Again => {
                 let g = s.game.as_ref().and_then(|(id, p)| self.lib.find(id, p));

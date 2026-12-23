@@ -79,12 +79,14 @@
       { approved: '2026-12-20', title: 'lume-link 1.Convidar o outro console', notes: [
           '"Jogar com outro console" só aparece com um console ligado pelo cabo e num jogo que se liga a outro.',
           'O outro jogador recebe o convite com o foco em Recusar, para um aperto sem querer não abrir nada.',
-          'Quem aceita escolhe com qual jogo: pode ser outra versão da mesma família.',
+          'Quem aceita e tem um jogo com o mesmo nome entra direto nele, sem lista (pedido do usuário em 2026-12-23).',
+          'Só sem um jogo de mesmo nome a lista aparece: pode ser outra versão da mesma família.',
         ], screens: [
           ['link-menu', 'Menu do jogo, com o outro console ligado'],
           ['link-waiting', 'Quem convidou: esperando a resposta'],
-          ['link-invite', 'O outro console: o convite chega'],
-          ['link-pick', 'O outro console: aceitou e escolhe o jogo'],
+          ['link-invite', 'O outro console: o convite chega (com o mesmo jogo: Aceitar vai direto à cópia)'],
+          ['link-invite-other', 'O outro console: o convite de um jogo que ele não tem com esse nome'],
+          ['link-pick', 'O outro console: aceitou e escolhe o jogo (só sem um de mesmo nome)'],
           ['link-copying', 'Nos dois: cópia do save antes de abrir'],
         ] },
       { approved: '2026-12-20', title: 'lume-link 2.Quando não dá para jogar', notes: [

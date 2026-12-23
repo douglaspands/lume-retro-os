@@ -16,7 +16,10 @@
      wait: a line with the moving dots; game: the game shown big on the left */
   const STEP = {
     waiting: { title: 'lkWaitT', text: 'lkWaitX', wait: true, opts: [['lkCancel', 'close']], i: 0 },
-    invite: { title: 'lkInvT', text: 'lkInvX', opts: [['lkAccept', 'pick'], ['lkRefuse', 'close']], i: 1 },
+    /* the user's rule of 2026-12-23: a game of this console with the invitation's name is taken at once (Accept goes
+       straight to the save copy); the list to pick from only when no game has that name (invite-other, pick) */
+    invite: { title: 'lkInvT', text: 'lkInvX', opts: [['lkAccept', 'copying'], ['lkRefuse', 'close']], i: 1 },
+    'invite-other': { title: 'lkInvT', text: 'lkInvX', opts: [['lkAccept', 'pick'], ['lkRefuse', 'close']], i: 1 },
     pick: { title: 'lkPickT', text: 'lkPickX', opts: [['lkGameSame', 'copying'], ['lkGameOther', 'copying'], ['lkRefuse', 'close']], i: 0 },
     copying: { title: 'lkCopyT', text: 'lkCopyX', wait: true, opts: [['lkCancel', 'close']], i: 0 },
     refused: { title: 'lkRefT', text: 'lkRefX', opts: [['lkAgain', 'waiting'], ['lkOk', 'close']], i: 1, warn: true },
@@ -72,6 +75,6 @@
   }
 
   Lume.link = { PEER, html, key, open, panel,
-    DEMO: ['waiting', 'invite', 'pick', 'copying', 'refused', 'busy', 'nomode', 'nospace', 'old', 'power', 'copies', 'restore',
+    DEMO: ['waiting', 'invite', 'invite-other', 'pick', 'copying', 'refused', 'busy', 'nomode', 'nospace', 'old', 'power', 'copies', 'restore',
       'sem-jogo', 'sem-jogo-lista', 'sem-jogo-espera', 'sem-jogo-bios'] };
 })();
