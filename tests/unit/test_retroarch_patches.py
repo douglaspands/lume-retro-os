@@ -33,7 +33,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0023-kms-frame-dmabuf.patch",
            "0024-netplay-connect-network-command.patch",
            "0025-netplay-host-bind-address.patch",
-           "0026-netplay-catch-up-ends-with-the-connection.patch"]
+           "0026-netplay-catch-up-ends-with-the-connection.patch",
+           "0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
