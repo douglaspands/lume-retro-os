@@ -39,6 +39,7 @@ source="$pkgname-$_commit.tar.gz::https://github.com/libretro/parallel-n64/archi
 	0002-lume-link-a-desync-is-two-windows-in-a-row.patch
 	0003-lume-link-a-hash-for-each-piece-of-rdram.patch
 	0004-lume-link-a-desync-is-a-piece-that-stays-apart.patch
+	0005-lume-link-one-piece-alone-takes-longer-to-be-a-desync.patch
 	"
 builddir="$srcdir/parallel-n64-$_commit"
 options="!check" # no tests for the libretro target
@@ -135,4 +136,5 @@ sha512sums="
 4dde183a7a310ff4f0b236f966423c96a4566a5712e1807682c7b254f5ca18230a63c43892ec439b3f7449ca7d62274a4a178c86445c5fb59575e11bde20b1c9  0002-lume-link-a-desync-is-two-windows-in-a-row.patch
 133ec3e206780586bbc7d314c538963f748492d04a3bd31c4e18c1d8b92802526641f17af7744f878df1baa7be7052b762466e5ce812ea15483cbfea74ca1cf7  0003-lume-link-a-hash-for-each-piece-of-rdram.patch
 48a061216c108725032ee9471b7ce4e955252f202e1b46f82baf1074d644bc80ce519336dd30450e4d1215075cfede9bcb968c9c9eb910440eac5c3ec937bfb2  0004-lume-link-a-desync-is-a-piece-that-stays-apart.patch
+722bfa96251a6d1a25b319b1b7ffbfd10b43dd2d1c651b3080e6315c6385f3bf8ef91c220fd3735fb8a80d15ec7fc12acb3dd2647e8604b58f6d900e9cc51b07  0005-lume-link-one-piece-alone-takes-longer-to-be-a-desync.patch
 "

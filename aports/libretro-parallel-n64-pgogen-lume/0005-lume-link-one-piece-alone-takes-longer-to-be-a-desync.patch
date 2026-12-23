@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Wed, 23 Dec 2026 15:00:00 -0300
+Subject: [PATCH] lume link: one piece alone takes longer to be a desync
+
+With patch 0004, 10 minutes of a match between a GA36 and an R36S had 3
+resyncs, each of them piece 10 alone (the thread switch save area) apart
+for 4 windows in a row: a thread that does not run for some seconds keeps
+the registers each recompiler saved for it until it runs again. No other
+piece of RDRAM differed in the whole match.
+
+A game that drifts apart spreads to more pieces. A desync is now two
+pieces or more that differ in 4 windows in a row, one piece alone that
+differs in 16 windows in a row (about 16 seconds), or 4 pieces that differ
+in one window.
+---
+ libretro/lume_link.c | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/libretro/lume_link.c b/libretro/lume_link.c
+index 9391c5f..f5e8aae 100644
+--- a/libretro/lume_link.c
++++ b/libretro/lume_link.c
+@@ -15,8 +15,11 @@
+  *   FRAME pads of f; until they arrive the previous picture is shown again.
+  * - Every 64 frames each console hashes its RDRAM (1/64 of it per frame) and a
+  *   client sends its hash and the hash of each of its 64 pieces to the host
+- *   (HASH). A desync is a piece that differs in LL_DESYNC_RUN windows in a row,
+- *   or LL_DESYNC_PIECES pieces that differ in one window: the host logs it and
++ *   (HASH). A desync is two pieces or more that differ in LL_DESYNC_RUN windows
++ *   in a row, one piece alone in LL_DESYNC_RUN_ONE windows in a row (the thread
++ *   switch save area of a thread that does not run for a while stays apart for
++ *   some seconds: 3 resyncs in 10 minutes with 4 windows for one piece), or
++ *   LL_DESYNC_PIECES pieces that differ in one window: the host logs it and
+  *   SYNCs again (at most once every 10 seconds). Anything less is logged as a
+  *   passing difference: the armv7 and aarch64 recompilers take an interrupt a
+  *   few instructions apart, so the registers the N64 OS saves on a thread
+@@ -73,7 +76,8 @@ size_t hle_lume_audio_state(unsigned char **data);
+ #define LL_CHUNK        60000    /* bytes of state per CHUNK (netpacket max 64 KB) */
+ #define LL_WINDOW       64       /* frames per RDRAM hash window */
+ #define LL_WINDOWS      16       /* hash windows kept by the host */
+-#define LL_DESYNC_RUN   4        /* a piece that differs in this many windows in a row */
++#define LL_DESYNC_RUN   4        /* two pieces or more that differ this many windows in a row */
++#define LL_DESYNC_RUN_ONE 16     /* or one piece alone that differs this many windows in a row */
+ #define LL_DESYNC_PIECES 4       /* or this many pieces that differ in one window */
+ #define LL_STATS_FRAMES 60       /* statistics in the log this often (~1 s) */
+ #define LL_PAD_BYTES    10
+@@ -682,7 +686,7 @@ static void ll_host_check_window(unsigned cid)
+             runs again */
+          bool next = ll.suspect[cid].set && ll.suspect[cid].k + 1 == k;
+          uint64_t pieces = 0;
+-         unsigned j, spread = 0, longest = 0;
++         unsigned j, spread = 0, longest = 0, long_runs = 0;
+          for (j = 0; j < LL_WINDOW; j++)
+          {
+             uint8_t *run = &ll.suspect[cid].run[j];
+@@ -693,13 +697,15 @@ static void ll_host_check_window(unsigned cid)
+                *run = next && *run < 255 ? *run + 1 : 1;
+                if (*run > longest)
+                   longest = *run;
++               if (*run >= LL_DESYNC_RUN)
++                  long_runs++;
+             }
+             else
+                *run = 0;
+          }
+          ll.suspect[cid].k   = k;
+          ll.suspect[cid].set = true;
+-         if (pieces && (longest >= LL_DESYNC_RUN || spread >= LL_DESYNC_PIECES))
++         if (pieces && (long_runs >= 2 || longest >= LL_DESYNC_RUN_ONE || spread >= LL_DESYNC_PIECES))
+          {
+             uint64_t now = ll_now_us();
+             ll.st_desyncs++;
