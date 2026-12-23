@@ -780,6 +780,7 @@ link=<papel> <ip:porta> <modo>        link=member 10.55.8.214:55435 pads
 | `input` (dois controles) | centro `--host --port P`; membro `--connect IP --port P` | atalhos fora + netplay + chave `retroarch` do modo |
 | `netpacket` (GBA, `gpsp`) | os mesmos | atalhos fora + netplay + chave `retroarch` do modo |
 | `core_options` (GB e GBC, `gambatte`) | nenhum (cabo do próprio core) | atalhos fora + arquivo de opções do core da sessão |
+| `game` (runner nativo: LÖVE, 13.2) | não usa o RetroArch | nenhuma; papel, servidor e nome no ambiente (ver "Partida de jogos LÖVE") |
 
 - **Opções do RetroArch:** vão como `--lume-set CHAVE=VALOR` antes de tudo no argv do script do frontend, que guarda os valores do usuário no cartão antes de abrir o RetroArch e os devolve quando ele fecha (ou no próximo início, depois de um `kill`). A `retroarch.cfg` do usuário fica byte a byte igual à de um jogo sozinho (`test_match_keys_leave_the_users_config_byte_identical`). Os argumentos do netplay vêm depois dos pares `--lume-*` do launcher.
 - **Atalhos fora (D8):** `input_load_state`, `input_reset`, `input_toggle_fast_forward` e `input_hold_fast_forward`, com os `_btn` e `_axis`, em `nul`. O Lume não liga nenhum deles ao controle; um teclado no console ligaria.
@@ -1002,7 +1003,24 @@ Pedido do usuário (2026-12-21): dois R36S num cabo C-C nunca podem dar VBUS os 
 
 No LÖVE não há netplay do RetroArch: a partida existe só se o próprio jogo tiver rede, e o Lume só diz ao jogo o papel e o endereço. O LÖVE 11.5 da imagem traz o `enet` (UDP) e o LuaSocket 3.0-rc1.
 
-**Contrato (13.2, a fazer no `lume-run`):** o jogo de uma partida recebe `LUME_LINK_ROLE` (`center` ou `member`), `LUME_LINK_SERVER` (`<ip>:<porta>`: o centro escuta na porta, o membro conecta no endereço) e `LUME_LINK_NAME`. Até lá, os testes escrevem as mesmas chaves num arquivo de `/tmp` (`role=`, `server=`, `name=`), que os jogos adaptados leem quando o ambiente não traz nada.
+**Contrato (13.2).** O jogo de uma partida aberta pelo convite do launcher recebe no ambiente:
+
+| Variável | Valor | O que o jogo faz |
+|---|---|---|
+| `LUME_LINK_ROLE` | `center` ou `member` | `center` hospeda, `member` entra |
+| `LUME_LINK_SERVER` | `<ip>:<porta>` | o centro escuta na porta, o membro conecta no endereço |
+| `LUME_LINK_NAME` | o modelo do console (`R36S`, `GA36`); pode faltar | o nome do jogador |
+
+- **Porta:** sempre a da partida, 55435, a mesma do netplay do RetroArch (escolha do usuário, 2026-12-23), em TCP ou UDP. O jogo usa a porta que recebe, não a própria de fábrica.
+- **Sem as variáveis**, o jogo foi aberto sozinho e não deve procurar ninguém.
+- **O membro pode abrir antes de o centro escutar** (o `serving` sai um segundo depois de o jogo do centro abrir): o jogo tenta conectar de novo até conseguir.
+- **Fim:** fechar o jogo encerra a partida nos dois lados (`end` com `quit`). Se a ligação cai, o Lume avisa na tela e o jogo segue: cabe a ele tratar a perda da própria conexão.
+
+**No sistema.** O catálogo declara os modos de um runner nativo em `runner_links` (`docs/CATALOG.md`); o `love` tem o modo `lan`, até 4 consoles, `same = ["core_version", "game"]`. O id do runner faz o papel do core na oferta, no convite e na linha `link=`; o código do jogo é o nome do arquivo sem a extensão (`linkmatch::file_code`), então os dois consoles precisam do mesmo jogo **com o mesmo nome de arquivo**. O launcher mostra "Jogar com outro console" em todo jogo LÖVE: ele não sabe quais têm rede, e um jogo sem ela só abre sozinho nos dois. Qualquer erro na linha `link=` abre o jogo sozinho, com o motivo no log do `lume-run`.
+
+**O controle num jogo LÖVE.** O primeiro joystick (`love.joystick.getJoysticks()[1]`) é o aparelho bruto, que o Lume segura e que não manda nada (no R36S, o `adc-joystick`; no GA36, um com o mesmo nome do controle). O controle do Lume vem depois. Use os eventos (`love.gamepadpressed`) ou percorra todos os que respondem `isGamepad()`, nunca só o primeiro (medido nos dois consoles em 2026-12-23).
+
+**Nos testes** (`link_love.py`) as mesmas chaves podem vir de um arquivo de `/tmp` (`role=`, `server=`, `name=`), que também liga o jogo automático (`auto=1`). O caminho do produto, sem esse arquivo, é o `link_love_invite.py`: sessão real do `lume-link` pelo proxy, convite e aceite pelos botões do launcher, o ambiente do jogo conferido e o fim da partida (`uv run python tests/device/link_love_invite.py --seconds 14 [--game zombies] [--member-invites]`).
 
 **Jogos do teste** (`uv run python tests/device/link_love.py --game <jogo>`, só durante o teste em `roms/love`, fora da imagem): cada jogo real vem do upstream num commit fixo (`tests/device/love/<jogo>/source.toml`, com sha256) e os patches do Lume (`patches/`), montados num `.love` na hora.
 

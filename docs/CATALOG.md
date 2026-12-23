@@ -33,7 +33,20 @@ preferido primeiro. Sem o campo, o core não liga consoles. Cada `<modo>`:
 | `core_options` | `{"center": {chave: "valor"}, "member": {chave: "valor"}}`, **obrigatório no `core_options` e proibido nos outros** | opções do core só da partida, por papel: o centro roda o servidor, o membro conecta nele. Chaves e valores como em `retroarch`; um valor pode citar `{server_ip}` (o endereço IPv4 do servidor) ou `{server_ip_digit_1}` a `{server_ip_digit_12}` (um dígito do endereço escrito em quatro octetos de 3 dígitos, a forma do `gambatte`). Um modo `core_options` liga 2 consoles |
 | `content` | `all` ou `host`, **opcional** (padrão `all`) | quem precisa do jogo (P-150): `all` = cada console abre o seu jogo; `host` = só o console que hospeda tem o jogo, os outros abrem o core **sem conteúdo** e recebem o programa pela ligação (o modo de um cartucho só do GBA, *multiboot*). Um modo `host` é `netpacket` e não pede o mesmo `game`; `LinkMode::host_only()` no `lume-core`, `catalog.content_host()` no Python |
 | `bios` | lista de nomes de arquivo, **só num modo `host`** | os arquivos da pasta `bios` do cartão que o console sem o jogo precisa (o GBA: `gba_bios.bin`, porque a BIOS livre do `gpsp` não tem *multiboot*); sem eles o launcher avisa e o `lume-run` não abre o jogo (`LinkMode::missing_bios()`) |
-| `paused` | lista de sistemas do modo | sistemas cuja partida está **pausada**: o modo fica no catálogo, mas nenhum console o oferece (`LinkMode::serves()`, `catalog.link_modes`). Hoje Sega CD, 32X e PlayStation, que ainda não chegam à velocidade cheia no centro da partida (lume-link 11.11) |
+| `paused` | lista de sistemas do modo | sistemas cuja partida está **pausada**: o modo fica no catálogo, mas nenhum console o oferece (`LinkMode::serves()`, `catalog.link_modes`). Hoje Sega CD e PlayStation, que ainda não chegam à velocidade cheia no centro da partida (lume-link 11.11; o 32X voltou na 11.12) |
+
+**Runner nativo (`runner_links`, lume-link 13.2).** Um emulador ou motor que não é core do RetroArch
+declara os modos no topo do catálogo, por id do runner:
+
+```json
+"runner_links": { "love": [ {"id": "lan", "max": 4, "how": "game", "same": ["core_version", "game"]} ] }
+```
+
+O runner tem de ser nativo e da imagem (`runners.d/`), sem um core de mesmo id. O único `how` é
+`game`: o próprio jogo faz a rede e o Lume só lhe diz o papel, o endereço e o nome
+(`docs/LUME-LINK.md`, "Partida de jogos LÖVE"); por isso o modo não aceita `retroarch`,
+`core_options`, `content` nem `bios`. Na partida, o id do runner faz o papel do core
+(`Catalog::link_key()` no `lume-core`). O campo é opcional: sem ele, nenhum runner nativo liga.
 
 O validador recusa o modo que quebrar uma regra, com o core e o modo na mensagem. Os sistemas
 de dois controles têm o modo `pads` (`input`, 2 consoles) no core padrão (nos tabuleiros de

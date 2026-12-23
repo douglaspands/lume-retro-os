@@ -149,11 +149,16 @@ end
 
 local function local_bits()
   if cfg.auto then return chase(my_paddle()) end
-  local bits = 0
-  local pad = love.joystick.getJoysticks()[1]
-  if love.keyboard.isDown("up") or (pad and pad:isGamepadDown("dpup")) then bits = bits + 1 end
-  if love.keyboard.isDown("down") or (pad and pad:isGamepadDown("dpdown")) then bits = bits + 2 end
-  return bits
+  local up, down = love.keyboard.isDown("up"), love.keyboard.isDown("down")
+  -- every gamepad: the first joystick of a console is the raw device, which Lume holds and which
+  -- says nothing; the Lume gamepad comes after it
+  for _, pad in ipairs(love.joystick.getJoysticks()) do
+    if pad:isGamepad() then
+      up = up or pad:isGamepadDown("dpup")
+      down = down or pad:isGamepadDown("dpdown")
+    end
+  end
+  return (up and 1 or 0) + (down and 2 or 0)
 end
 
 -- the connection -------------------------------------------------------------------------------
@@ -261,9 +266,9 @@ local function write_result(final)
   local played = stats.start and (love.timer.getTime() - stats.start) or 0
   local mean = played > 0 and stats.shown / played or 0
   f:write(string.format(
-    "role=%s peer=%s frames=%d played_s=%.1f fps=%.1f fps_last=%.1f wait_ms=%d hashes=%d desync=%d score=%d:%d done=%d\n",
+    "role=%s peer=%s frames=%d played_s=%.1f fps=%.1f fps_last=%.1f wait_ms=%d hashes=%d desync=%d score=%d:%d paddles=%d:%d done=%d\n",
     cfg.role or "alone", net.state, game.frame, played, mean, stats.fps, math.floor(stats.wait * 1000),
-    stats.hashes, stats.desync, game.sl, game.sr, final and 1 or 0))
+    stats.hashes, stats.desync, game.sl, game.sr, idiv(game.ly, S), idiv(game.ry, S), final and 1 or 0))
   f:close()
 end
 

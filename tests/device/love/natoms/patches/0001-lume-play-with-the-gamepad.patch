@@ -89,7 +89,7 @@ index 0000000..3655600
 +end
 +
 +function pad.update(dt)
-+    local js = love.joystick.getJoysticks()[1]
++    local js; for _, j in ipairs(love.joystick.getJoysticks()) do if j:isGamepad() then js = j end end -- the last: the first is the raw device
 +    if not js then return end
 +    local any = held.dpup or held.dpdown or held.dpleft or held.dpright
 +    if on_board() then

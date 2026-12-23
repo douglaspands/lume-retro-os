@@ -525,6 +525,17 @@ sem a variável). O `lume-logd` e o PC a leem. Os sinais da seção 6 também mo
 `link-*`, `single-pak/`, `state-info` e `state-slot` desta pasta estão na seção 6; `porthome.*`, `portsync.pid`,
 `watch.*` e `rescan.*`, na seção 14.
 
+**Partida de um runner nativo (LÖVE, `lume-link` 13.2).** Não há arquivo: quando o `launch` tem `link=` e o
+runner tem um modo `how = "game"` em `runner_links` do catálogo, o `lume-run` põe a partida no ambiente do jogo:
+
+| Variável | Escreve | Lê | Formato e exemplo | Existe quando |
+|---|---|---|---|---|
+| `LUME_LINK_ROLE` | `lume-run` (`linkrun::game_env`) | o jogo | `center` ou `member` | só no jogo aberto numa partida |
+| `LUME_LINK_SERVER` | idem | o jogo | `<ip>:<porta>`: `10.55.237.17:55435` | idem |
+| `LUME_LINK_NAME` | idem | o jogo | o modelo do console em maiúsculas: `R36S` | idem; ausente se o `state` do `lume-link` não diz o nome |
+
+O contrato para quem faz o jogo está em `docs/LUME-LINK.md`, "Partida de jogos LÖVE".
+
 ### O launcher como serviço: `/run/lume/ui/`
 
 Pasta criada pela sessão (`session`: o mesmo `mkdir` e `chown game:game` da pasta de progresso, sem

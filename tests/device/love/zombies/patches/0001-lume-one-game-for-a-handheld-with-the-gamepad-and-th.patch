@@ -143,8 +143,8 @@ index 0000000..86ecde9
 +
 +-- the controls ---------------------------------------------------------------------------------
 +
-+local function pad()
-+    return love.joystick.getJoysticks()[1]
++local function pad() -- the last gamepad: the first joystick is the raw device Lume holds
++    local js; for _, j in ipairs(love.joystick.getJoysticks()) do if j:isGamepad() then js = j end end; return js
 +end
 +
 +local function axis(js, name)
