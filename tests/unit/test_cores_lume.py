@@ -200,8 +200,12 @@ def test_lume_patches_go_to_the_lume_builds_only():
     assert not any(cl.lume_patches(v) for v in cl.VARIANTS
                    if v.cyclone or v.upstream not in folders)
     n64 = [v for v in cl.VARIANTS if v.upstream == "libretro-parallel-n64"]
-    assert n64 and all(cl.lume_patches(v) == ["0001-lume-link-input-lockstep-over-netpacket.patch"]
-                       for v in n64)
+    assert n64 and all(cl.lume_patches(v) == [
+        "0001-lume-link-input-lockstep-over-netpacket.patch",
+        "0002-lume-link-a-desync-is-two-windows-in-a-row.patch",
+        "0003-lume-link-a-hash-for-each-piece-of-rdram.patch",
+        "0004-lume-link-a-desync-is-a-piece-that-stays-apart.patch",
+        "0005-lume-link-one-piece-alone-takes-longer-to-be-a-desync.patch"] for v in n64)
     assert "libretro-parallel-n64-lume" in {v.package for v in n64}
 
     pico = [v for v in cl.VARIANTS if v.upstream == "libretro-picodrive"]
@@ -496,9 +500,11 @@ def test_recompilers_table():
     assert {k: dict(r.make_args) for k, r in cl.RECOMPILERS.items()} == {
         k: {a: " ".join(args) for a, args in d.items()} for k, d in RECOMPILER_ARGS.items()}
     assert {k: r.symbol for k, r in cl.RECOMPILERS.items()} == RECOMPILER_SYMBOLS
-    # the _lume build and its LTO variant of each, and no other variant
+    # the _lume build and its LTO variant of each, its PGO training build when it has one (the
+    # profile must match the official build), and no other variant
     assert sorted(REC_IDS) == sorted(
-        f"{u}{s}-lume" for u in RECOMPILER_ARGS for s in ("", "-lto"))
+        f"{u}{s}-lume" for u in RECOMPILER_ARGS
+        for s in ("", "-lto") + (("-pgogen",) if u in cl.PGO_TRAIN else ()))
     assert [v.package for v in cl.VARIANTS if cl.recompiler(v)] == REC_IDS
     # x86_64 keeps the upstream build (gpsp already has its x86 dynarec there)
     assert not [a for r in cl.RECOMPILERS.values() for a, _ in r.make_args if a == "x86_64"]

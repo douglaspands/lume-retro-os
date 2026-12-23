@@ -155,6 +155,9 @@ PGO_TRAIN = {
     "libretro-mame2003-plus": ("armv7",),
     # N64, limited by the CPU on both consoles: each one trains its own profile (2026-12-18)
     "libretro-parallel-n64": ("armv7", "aarch64"),
+    # 32X: picodrive alone uses the whole frame on both consoles, so a match cannot keep 50 fps
+    # (lume-link 11.11); the user asked for PGO on it (2026-12-23), each console its own profile
+    "libretro-picodrive": ("armv7", "aarch64"),
 }
 PGO_CARD_DIR = "/storage/.lume-test/pgo"
 
