@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume Retro OS
+Date: Wed, 23 Dec 2026 16:00:00 -0300
+Subject: [PATCH] state: a load keeps the Sega CD unit in the version register
+
+io_reset sets bit 5 of the version register (I/O 0x00: no expansion
+unit) only when the system is not a Sega CD; state_load set it for every
+Mega Drive system, so a Sega CD game came back from a state load as a
+Mega Drive without its CD unit: the version register read 0xA0 instead of
+0x80. The game goes on (the video is the same), but the state is not the
+one of a run that never loaded: one byte differs, and the sound after it.
+
+In a netplay match that breaks the check of the state every 600 frames:
+the member loads a state on each rollback, its state differs from the
+host's by that byte, the host sends its whole state (1 MB for the Sega CD,
+compressed) and the member loads it and replays about 60 frames, again and
+again. The host lost 5% of its speed there (lume-link 11.11: 57.0 of 59.92
+fps, 58.9 with the check off).
+
+state_load now sets the bit as io_reset does.
+---
+ core/state.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/core/state.c b/core/state.c
+index a395c5a..bff1a3f 100644
+--- a/core/state.c
++++ b/core/state.c
+@@ -134,7 +134,11 @@ static int state_load_layout(unsigned char *state)
+   load_param(io_reg, sizeof(io_reg));
+   if ((system_hw & SYSTEM_PBC) == SYSTEM_MD)
+   {
+-    io_reg[0] = region_code | 0x20 | (config.bios & 1);
++    /* Lume: the CD unit detection of io_reset (bit 5 clear with the CD unit): a Sega CD
++       state no longer comes back as a Mega Drive without its CD unit */
++    io_reg[0] = region_code | (config.bios & 1);
++    if (system_hw != SYSTEM_MCD)
++      io_reg[0] |= 0x20;
+   }
+   else
+   {

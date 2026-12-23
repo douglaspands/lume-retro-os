@@ -18,6 +18,7 @@ license="custom"
 makedepends="linux-headers libretro-core-info binutils"
 source="$pkgname-$_commit.tar.gz::https://github.com/libretro/Genesis-Plus-GX/archive/$_commit.tar.gz
 	0001-state-one-save-state-layout-on-32-and-64-bit.patch
+	0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch
 	"
 builddir="$srcdir/Genesis-Plus-GX-$_commit"
 options="!check" # No tests
@@ -88,4 +89,5 @@ package() {
 sha512sums="
 9d5baa61fc2fc7759775a6f2d41681f10888f18d08766cf3b0417069e08619c94b2f72de6e1a8359f0afd22236464cee7475c039f665740912f01f4f12375a54  libretro-genesis-plus-gx-lume-b72b8c967adc50311dc3bb700c0818518bee74ef.tar.gz
 66283ed022eae808f8d0c938638765611a06a38c80e701583e1f22757cf8db074fd1f3767b6df87e972f1693bb8e44b13e64fc342c657588e228a2b60b9ec058  0001-state-one-save-state-layout-on-32-and-64-bit.patch
+245b8fe25afd96319017fa767b256ceac3d1ea19a7fd6fc41c2ec82294093502239063346c3569ddec2be866a254cfb9ea1948b27824fc2d937476a644c16491  0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch
 "
