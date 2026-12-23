@@ -226,9 +226,11 @@ def test_lume_patches_go_to_the_lume_builds_only():
     assert {v.package for v in gpgx} >= {"libretro-genesis-plus-gx-lume",
                                          "libretro-genesis-plus-gx-lto-lume"}
     for v in gpgx:
-        # lume-link 11.11: a state load keeps the Sega CD unit in the version register
+        # lume-link 11.11: a state load keeps the Sega CD unit in the version register, and the
+        # state carries the timing of the sound buffers and of the 68000 bus refresh
         assert cl.lume_patches(v) == ["0001-state-one-save-state-layout-on-32-and-64-bit.patch",
-                                      "0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch"]
+                                      "0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch",
+                                      "0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-genesis-plus-gx").read_text()
 
