@@ -929,6 +929,11 @@ impl Run {
                 if !l.overlay && self.menu_bin().is_none() {
                     // no lume-menu (D14) and no widget to draw the menu with
                     log(&format!("fn_tap ignored: runner {} draws no overlay", l.runner));
+                } else if !l.overlay && self.in_a_match(ov) {
+                    // nobody would draw the menu, and it would take the buttons (lume-link 13.2)
+                    log(&format!("fn_tap: no menu in a match of runner {}", l.runner));
+                    let n = linkrun::no_menu_notice(&ov.lang);
+                    self.notice(ov, pid, &n);
                 } else {
                     for e in ov.menu.tap() {
                         self.menu_effect(e, l, pid, input, ov);

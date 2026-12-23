@@ -42,6 +42,9 @@ pub enum Text {
     LinkGoesOn,
     LinkEnded,
     NotInMatch,
+    /// Fn in a match of a game that draws no menu of its own (LÖVE): there is none, and how to end
+    NoMenuInMatch,
+    EndsWithStart,
     /// the automatic link of the direct cable (lume-link 5.5): linked with the other console
     /// (its model in `app`) and the line under it on the console that hosts in place; on the one
     /// that reopens, linking with the other and the line saying the game comes back where it was
@@ -133,6 +136,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkGoesOn => "O jogo continua só aqui",
             LinkEnded => return format!("O {app} saiu do jogo"),
             NotInMatch => "Não vale na partida",
+            NoMenuInMatch => "Sem menu na partida",
+            EndsWithStart => "Fn+Start encerra o jogo",
             LinkLinked => return format!("Ligado ao {app}"),
             LinkCableOn => "Cabo link conectado",
             LinkLinking => return format!("Ligando ao {app}"),
@@ -194,6 +199,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkGoesOn => "El juego sigue aquí",
             LinkEnded => return format!("La {app} salió del juego"),
             NotInMatch => "No vale en la partida",
+            NoMenuInMatch => "Sin menú en la partida",
+            EndsWithStart => "Fn+Start cierra el juego",
             LinkLinked => return format!("Conectada a la {app}"),
             LinkCableOn => "Cable link conectado",
             LinkLinking => return format!("Conectando a la {app}"),
@@ -255,6 +262,8 @@ pub fn text(lang: &str, t: Text, app: &str) -> String {
             LinkGoesOn => "The game goes on here",
             LinkEnded => return format!("The {app} left the game"),
             NotInMatch => "Not in a match",
+            NoMenuInMatch => "No menu in a match",
+            EndsWithStart => "Fn+Start ends the game",
             LinkLinked => return format!("Linked with the {app}"),
             LinkCableOn => "Link cable connected",
             LinkLinking => return format!("Linking with the {app}"),
@@ -306,7 +315,7 @@ mod tests {
         let all = [BackToGame, Reset, AppMenu, EndGame, ForceClose, ConfirmReset, ConfirmEnd, No, Yes,
                    NotResponding, SaveState, LoadState, Screenshot, StatusBar, HintSelect, HintBack, Slot,
                    ChangeSlot, Empty, StateSaved, StateLoaded, NothingToLoad, CouldNotSave, CardError,
-                   LinkLost, LinkGoesOn, LinkEnded, NotInMatch, LinkLinked, LinkCableOn, LinkLinking, LinkReopens,
+                   LinkLost, LinkGoesOn, LinkEnded, NotInMatch, NoMenuInMatch, EndsWithStart, LinkLinked, LinkCableOn, LinkLinking, LinkReopens,
                    CallOther, FindOther, Cancel, Ok, CallAgain, CallWaitT, CallWaitX, CallRefusedT, CallRefusedX,
                    CallBusyT, CallBusyX, CallNoModeT, CallNoModeX, CardFullT, CardFullX, CopyFailT, CopyFailX,
                    CallLostX, SearchT, SearchX, SearchNoPowerX, NotFoundT, NotFoundX, PlayingTogether,

@@ -60,6 +60,19 @@ pub fn blocked_notice(lang: &str, a: Action, app: &str) -> crate::slots::Notice 
     }
 }
 
+/// Fn in a match of a game with no menu of its own (LÖVE): the game may not stop, and lume-menu
+/// draws only over a stopped one, so no menu opens; the notice says how to end the game.
+pub fn no_menu_notice(lang: &str) -> crate::slots::Notice {
+    use lume_core::gametext::{text, Text};
+    crate::slots::Notice {
+        kind: crate::slots::Kind::Fail,
+        ms: crate::slots::FAIL_MS,
+        title: text(lang, Text::NoMenuInMatch, ""),
+        sub: text(lang, Text::EndsWithStart, ""),
+        pic: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

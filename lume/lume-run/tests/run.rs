@@ -1644,6 +1644,32 @@ fn a_match_runs_without_pause_load_state_or_reset_and_ends_for_the_other() {
 }
 
 #[test]
+fn a_fn_tap_in_a_match_of_a_love_game_keeps_the_buttons_and_says_so() {
+    // nothing draws a menu over a running LÖVE game: the tap took the buttons with no menu on
+    // the screen (seen on the R36S, 2026-12-23)
+    let e = setup("link-love-fn", false);
+    let ra = FakeRa::new("PLAYING");
+    let listener = listen(&e.dir.join("input.sock"));
+    let fe = link_frontend(&e);
+    e.step(1, 64, &format!("kind=game\nsystem=love\nrunner=love\nquit=sigterm\ntimeout=1\npath=Secret Name.love\n\
+                            link=member 10.55.8.214:55435 lan\narg={fe}\n"));
+    e.step(2, 0, "");
+    let _fifo = link_state(&e, "match");
+    fake_lume_menu(&e, "ok");
+    let cat = repo_catalog();
+    let mut run = spawn_logged_with(&e, ra.port, &[("LUME_CATALOG", &cat)]);
+    let pid = read_pid(&e.dir.join("game"), Duration::from_secs(5));
+    let d = Daemon::accept(&listener);
+    d.send("fn_tap");
+    assert_eq!(wait_notes(&e, 1)[0], "note fail 3000 No menu in a match|Fn+Start ends the game|");
+    assert!(d.received().is_empty(), "the buttons stay with the game");
+    assert_ne!(proc_state(pid), 'T', "the game runs");
+    assert!(ra.cmds().is_empty(), "no RetroArch to draw a menu: {:?}", ra.cmds());
+    fs::write(e.dir.join("exit"), "").unwrap();
+    assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
+}
+
+#[test]
 fn a_player_ending_the_match_tells_the_other_and_the_next_game_is_alone() {
     let e = setup("link-quit", false);
     let ra = FakeRa::new("PLAYING");
