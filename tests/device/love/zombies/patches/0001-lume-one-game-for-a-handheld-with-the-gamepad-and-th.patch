@@ -7,8 +7,8 @@ Subject: [PATCH 1/2] lume: one game for a handheld, with the gamepad and the
 ---
  game/conf.lua |   9 ++
  game/game.lua |  30 ++++--
- game/main.lua | 270 ++++++++++++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 299 insertions(+), 10 deletions(-)
+ game/main.lua | 274 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 303 insertions(+), 10 deletions(-)
  create mode 100644 game/conf.lua
  create mode 100644 game/main.lua
 
@@ -87,10 +87,10 @@ index 97623c0..7336c80 100644
          states = gameStates,
 diff --git a/game/main.lua b/game/main.lua
 new file mode 100644
-index 0000000..c3c7665
+index 0000000..86ecde9
 --- /dev/null
 +++ b/game/main.lua
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,274 @@
 +-- Lume (lume-link 13): the shooter on a handheld, as one game of 640x480.
 +--
 +-- The console that hosts a match runs the server too, in the same process, and its client joins
@@ -212,6 +212,10 @@ index 0000000..c3c7665
 +
 +local function handleMouseClick(self)
 +    if not Lume.controls.fire() then return end
++    -- a bullet flies at the aim of 8 frames ago (bullet.spawn): none before that aim exists
++    local back = self.angleIndex - 8
++    if back < 0 then back = self.anglesMax - 8 end
++    if self.angles[back] == nil then return end
 +    local now = love.timer.getTime()
 +    if not self.player.lastBFired or now - self.player.lastBFired > self.bulletFiringRate then
 +        self:spawnBullet()

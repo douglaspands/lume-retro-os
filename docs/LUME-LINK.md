@@ -997,3 +997,21 @@ Pedido do usuário (2026-12-21): dois R36S num cabo C-C nunca podem dar VBUS os 
 6. Fechar o jogo do centro: VBUS desligado, o outro volta a sondar e passa a centro se o jogo dele continuar aberto.
 
 **Testes (2026-12-21, sem aparelho).** `tests/usb/test_usb_gadget.sh`: os intervalos entre sondagens ficam em 1 ± 0,5 s (com as voltas do laço) e não são todos iguais; VBUS 1 aparecendo logo antes do papel host (durante a queda da rede do gadget) recusa a sondagem em silêncio, sem papel host nem VBUS; o VBUS do outro para a sondagem e o gadget volta a subir como device com o `lume-link` membro; com o próprio VBUS aprendido como invisível, o outro R36S ligando junto faz este sair do papel host numa volta e não sondar mais enquanto o VBUS do outro durar; o outro saindo, a sondagem volta.
+
+## Partida de jogos LÖVE (grupo 13)
+
+No LÖVE não há netplay do RetroArch: a partida existe só se o próprio jogo tiver rede, e o Lume só diz ao jogo o papel e o endereço. O LÖVE 11.5 da imagem traz o `enet` (UDP) e o LuaSocket 3.0-rc1.
+
+**Contrato (13.2, a fazer no `lume-run`):** o jogo de uma partida recebe `LUME_LINK_ROLE` (`center` ou `member`), `LUME_LINK_SERVER` (`<ip>:<porta>`: o centro escuta na porta, o membro conecta no endereço) e `LUME_LINK_NAME`. Até lá, os testes escrevem as mesmas chaves num arquivo de `/tmp` (`role=`, `server=`, `name=`), que os jogos adaptados leem quando o ambiente não traz nada.
+
+**Jogos do teste** (`uv run python tests/device/link_love.py --game <jogo>`, só durante o teste em `roms/love`, fora da imagem): cada jogo real vem do upstream num commit fixo (`tests/device/love/<jogo>/source.toml`, com sha256) e os patches do Lume (`patches/`), montados num `.love` na hora.
+
+| Jogo | Licença | Rede | Adaptação | Partida (2026-12-23, pelo proxy, R36S centro) |
+|---|---|---|---|---|
+| Link Pong (`linkpong`, nosso) | do projeto | TCP, *lockstep* das entradas, hash do estado por segundo | — | 60 s: os mesmos 3.600 quadros e o mesmo placar, nenhum hash diferente |
+| NAtoms (GreffMASTER, fork do KleleAtoms) | MIT | ENet/UDP 5047, cliente e servidor, por turnos | controle como cursor e tela escalada ao display; a partida pelo `LUME_LINK_*`, direto ao lobby; jogo automático do teste | uma partida inteira, 55 jogadas de cada lado, o mesmo vencedor e o mesmo tabuleiro |
+| Zumbis (`lua-top-down-multiplayer`, Prashant Gupta) | MIT (as imagens vêm no repositório sem licença própria) | ENet/UDP 22122, cliente e servidor em tempo real, 30 atualizações por segundo | um jogo de 640x480 com o servidor dentro do jogo do centro; anda pelo direcional, mira pelo analógico direito ou no zumbi mais perto, atira com A; jogo automático do teste | 120 s: 30,1 e 28,4 atualizações por segundo, maior intervalo ~90 ms, RTT 20 e 26 ms |
+
+**O que a partida de agilidade mostra.** Um jogo LÖVE em rede é, em geral, cliente-servidor sem previsão: cada console move o próprio jogador na hora e vê o outro com o atraso da rede (o RTT) mais o intervalo entre as atualizações do servidor (33 ms nesse jogo); os inimigos e os tiros vêm do servidor. Pelo proxy do PC o membro perdeu ~6% das atualizações (o ENet descarta as que chegam tarde), sem tranco visível. É o contrário do netplay do RetroArch, em que os dois consoles rodam o mesmo jogo quadro a quadro e esperam ou voltam no tempo.
+
+**Descartados na busca (13.3):** `vs` (sem licença), `aerohockey` (sem licença do código, 1366x768 e mouse), OpenAstro (teclado e mouse, em desenvolvimento).

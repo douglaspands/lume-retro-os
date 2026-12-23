@@ -113,10 +113,10 @@ index 0000000..ff33602
 +
 +return t
 diff --git a/game/main.lua b/game/main.lua
-index c3c7665..c9c0a0a 100644
+index 86ecde9..3b29ddc 100644
 --- a/game/main.lua
 +++ b/game/main.lua
-@@ -172,6 +172,10 @@ function love.load()
+@@ -176,6 +176,10 @@ function love.load()
      GameClient.player.name = m and m.name or 'Player_1'
      GameClient.player.id = 'id'
      GameClient.players['id'] = GameClient.player
