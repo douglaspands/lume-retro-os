@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 import time
 import tomllib
@@ -322,7 +323,46 @@ def match_args(suite: Suite, plan: SystemPlan, use_core: str | None) -> argparse
         match_on=True, cut_by_proxy=True, open_timeout=plan.open_timeout)
 
 
+PROGRAM = "/usr/bin/retroarch"
+PROGRAM_RAM = "/run/lume-test-retroarch"
+
+
+def mount_program(host: str, folder: Path) -> None:
+    """The RetroArch of folder/<arch>/ in RAM over the console's, for the whole suite."""
+    from lume_tool.dev import run_capture, ssh_argv
+
+    arch = run_capture(host, "uname -m").strip()
+    program = folder / ("aarch64" if arch == "aarch64" else "armv7") / "retroarch"
+    r = subprocess.run(ssh_argv(host, f"cat > {PROGRAM_RAM} && chmod 755 {PROGRAM_RAM} && "
+                                      f"mount --bind {PROGRAM_RAM} {PROGRAM}"),
+                       input=program.read_bytes(), capture_output=True)
+    if r.returncode:
+        raise SystemExit(f"{host}: {r.stderr.decode().strip()}")
+
+
+def unmount_program(host: str) -> None:
+    from lume_tool.dev import run_capture
+
+    run_capture(host, f"! grep -q ' {PROGRAM} ' /proc/mounts || umount {PROGRAM} ; rm -f {PROGRAM_RAM}")
+
+
 def cmd_run(args) -> int:
+    """The suite, with the RetroArch under test in RAM when there is one."""
+    if not args.retroarch_bin:
+        return run_suite(args)
+    from lume_link_proxy import lume
+
+    hosts = [e.address for e in lume.consoles()]
+    try:
+        for host in hosts:
+            mount_program(host, args.retroarch_bin)
+        return run_suite(args)
+    finally:
+        for host in hosts:
+            unmount_program(host)
+
+
+def run_suite(args) -> int:
     import link_match
     from lume_tool import catalog
 
@@ -429,6 +469,8 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run", help="one match per system with a link mode")
     r.add_argument("--config", type=Path, required=True)
     r.add_argument("--only", action="append", metavar="SYSTEM", help="only this system (repeatable)")
+    r.add_argument("--retroarch-bin", type=Path, metavar="DIR",
+                   help="test DIR/<arch>/retroarch (armv7, aarch64) from RAM instead of the installed one")
     r.add_argument("--report", type=Path, help="the summary table (default under cache/tmp/link-suite)")
     rec = sub.add_parser("record", help="record the buttons to a game's link menu, a person at the console")
     rec.add_argument("--config", type=Path, required=True)

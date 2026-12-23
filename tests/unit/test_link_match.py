@@ -271,3 +271,14 @@ def test_trouble_in_the_netplay_log():
                                "[Netplay] Netplay CRCs mismatch!", "[Netplay] Connected"]) == [
         "[Netplay] Netplay savestate loading failed: Prepare for desync!",
         "[Netplay] Netplay CRCs mismatch!"]
+
+
+def test_the_state_checks_of_a_member_are_counted():
+    same = "[INFO] [Netplay] Lume check: same state at frame 600."
+    bad = "[WARN] [Netplay] Lume check: desync at frame 1200, asking for the state."
+    first = "[WARN] [Netplay] Lume check: desync at frame 600, the first one checked: no more checks."
+    assert link_match.state_checks([same, same, "[Netplay] Lume stats: 251 frames"]) == (2, 0)
+    assert link_match.state_checks([same, bad]) == (1, 1)
+    assert link_match.state_checks([first]) == (0, 1)
+    assert link_match.state_checks([]) == (0, 0)     # no patch 0029: nothing proved
+    assert link_match.trouble([same, bad, first]) == [bad, first]

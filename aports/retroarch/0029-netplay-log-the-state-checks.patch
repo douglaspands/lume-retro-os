@@ -1,0 +1,60 @@
+From: Lume Retro OS
+Subject: [PATCH] netplay: log the state checks
+
+Every check_frames frames the server of an input-sync match sends the CRC
+of its state and the client compares its own. A different one makes the
+client ask for the whole state, and a first one that differs turns the
+checks off for the match; upstream logs neither, so a match out of step
+looked like a good one (lume-link 11.2, 11.6: the device suite read the
+log and found nothing).
+
+One line for each check: the same state, a desync and the state asked for,
+or a desync at the first check and no more checks. Only log lines: nothing
+the match does changes.
+
+diff --git a/network/netplay/netplay_frontend.c b/network/netplay/netplay_frontend.c
+index 0a01b66..cf25550 100644
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -3236,17 +3236,26 @@ static void netplay_handle_frame_hash(netplay_t *netplay,
+                they probably just don't work. */
+             if (!netplay->crc_validity_checked)
+             {
++               /* Lume: upstream says nothing here nor below */
++               RARCH_WARN("[Netplay] Lume check: desync at frame %u, the first one checked: no more checks.\n",
++                     (unsigned)delta->frame);
+                netplay->crcs_valid = false;
+                return;
+             }
+ 
++            RARCH_WARN("[Netplay] Lume check: desync at frame %u, asking for the state.\n",
++                  (unsigned)delta->frame);
+             if (netplay->check_frames)
+                netplay_cmd_request_savestate(netplay);
+             else
+                RARCH_WARN("[Netplay] Netplay CRCs mismatch!\n");
+          }
+          else
++         {
++            RARCH_LOG("[Netplay] Lume check: same state at frame %u.\n",
++                  (unsigned)delta->frame);
+             netplay->crc_validity_checked = true;
++         }
+       }
+    }
+ }
+@@ -5993,7 +6002,14 @@ static bool netplay_get_cmd(netplay_t *netplay,
+ 
+                /* Problem! */
+                if (buffer[1] != local_crc)
++               {
++                  RARCH_WARN("[Netplay] Lume check: desync at frame %u, asking for the state.\n",
++                        (unsigned)buffer[0]);
+                   netplay_cmd_request_savestate(netplay);
++               }
++               else
++                  RARCH_LOG("[Netplay] Lume check: same state at frame %u.\n",
++                        (unsigned)buffer[0]);
+             }
+             /* We'll have to check it when we catch up */
+             else

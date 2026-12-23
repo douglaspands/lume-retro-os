@@ -245,6 +245,14 @@ def trouble(lines: list[str]) -> list[str]:
         r"desync|mismatch|does not support|unsupported|failed to init|falha em inicializar", s, re.I)]
 
 
+def state_checks(lines: list[str]) -> tuple[int, int]:
+    """The comparisons of the state in a member's netplay log: (the same, different). They are
+    logged since the RetroArch patch 0029; before it a match out of step left no line at all."""
+    found = [s for s in lines if "Lume check: " in s]
+    same = sum("same state" in s for s in found)
+    return same, len(found) - same
+
+
 def match_kind(core: str | None, mode: dict | None) -> str:
     """How a match of this core links: `cable` (the core's own cable by its options: GB, GBC),
     `lockstep` (the core's input lockstep over the netpacket: N64) or `netplay` (RetroArch's)."""
@@ -1013,9 +1021,14 @@ def run_match(args: argparse.Namespace) -> Outcome:
                       kind="connect")
             else:
                 log = c.netplay_log()
-                print("\n".join("    " + s for s in log))
+                print("\n".join("    " + s for s in log if "Lume check: same" not in s))
                 check(f"{c.name}: netplay reports no unsupported core and no desync", not trouble(log),
                       kind="desync")
+                if c is member and (mode or {}).get("how") == "input":
+                    # silence proves nothing: the member must have compared the state and said so
+                    same, different = state_checks(log)
+                    check(f"{c.name}: the state was compared and is the same", same > 0 and not different,
+                          f"{same} the same, {different} different", kind="desync")
             if lockstep:
                 lock = c.lockstep_log()
                 print("\n".join("    " + s for s in lockstep_seconds(lock)[-6:]))
