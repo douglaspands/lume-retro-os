@@ -786,6 +786,11 @@ class Console:
         return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "play", "--console",
                                self.name.lower(), str(file)], capture_output=True).returncode == 0
 
+    def press(self, sequence: str) -> bool:
+        """Press a key sequence on this console (`lume dev keys`)."""
+        return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "keys", sequence],
+                              capture_output=True).returncode == 0
+
     def record(self) -> bool:
         return subprocess.run(["uv", "run", "lume", "dev", "--host", self.host, "record"],
                               capture_output=True).returncode == 0
@@ -853,6 +858,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
     """One match with the options of `main`; the suite (link_suite.py) adds, all optional:
     `home` (close any game and go to the launcher home first), `replay` (console name in lower
     case -> .evrec played `replay_delay` s after its game opens, to reach the link menu),
+    `keys` (the same, console name -> a key sequence of `lume dev keys`),
     `min_speed` (share of the nominal fps the match keeps during the hold: `match_speed`),
     `match_on` (`match on` sent to the power service of both once both games run, `match off`
     at the end whatever happens, and the mode seen in effect), `open_timeout` (seconds the open
@@ -867,6 +873,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
     if args.use_core:
         match_core(args.system, "armv7", args.use_core)  # a core of the system, before any console
     replay: dict[str, Path] = getattr(args, "replay", None) or {}
+    keys: dict[str, str] = getattr(args, "keys", None) or {}
     replay_delay = float(getattr(args, "replay_delay", 3))
     min_speed = getattr(args, "min_speed", None)
     want_match_on = bool(getattr(args, "match_on", False))
@@ -903,13 +910,13 @@ def run_match(args: argparse.Namespace) -> Outcome:
     powered: list[Console] = []       # the consoles told `match on`: `match off` at the end
 
     def start_replay(c: Console) -> None:
-        file = replay.get(c.name.lower())
-        if file is None:
+        file, sequence = replay.get(c.name.lower()), keys.get(c.name.lower())
+        if file is None and sequence is None:
             return
 
         def go() -> None:
             time.sleep(replay_delay)
-            played[c.name] = c.play(file)
+            played[c.name] = c.play(file) if file is not None else c.press(sequence)
         t = threading.Thread(target=go, daemon=True)
         t.start()
         players.append(t)
@@ -953,7 +960,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
         for t in players:
             t.join()
         for c in both:
-            if c.name.lower() in replay:
+            if c.name.lower() in replay or c.name.lower() in keys:
                 check(f"{c.name}: the buttons to the link menu played", played.get(c.name, False), kind="run")
         check("connected on both", wait(lambda: all(c.linked(port) for c in both), 20), kind="connect")
         if want_match_on:
@@ -1083,7 +1090,7 @@ def run_match(args: argparse.Namespace) -> Outcome:
     result.traffic = [(int(a), int(b)) for a, b in re.findall(r"(\d+) bytes to the centre, (\d+) back", out)]
     # the core's cable carries data only in the game's link room, where a person takes it, or
     # the recorded buttons do; a cut by SIGTERM leaves no traffic line, one by the proxy does
-    if (not args.cut or by_proxy) and (not cable or args.keep_open or replay):
+    if (not args.cut or by_proxy) and (not cable or args.keep_open or replay or keys):
         check("data went both ways", any(a > 0 and b > 0 for a, b in result.traffic), str(result.traffic),
               kind="data")
     return result

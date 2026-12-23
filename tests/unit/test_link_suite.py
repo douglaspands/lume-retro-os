@@ -541,3 +541,23 @@ def test_main_of_link_match_still_parses_its_options(monkeypatch):
     monkeypatch.setattr(link_match, "run_match", fake)
     assert link_match.main(["--game", "x", "--system", "gb", "--cut"]) == 0
     assert seen["system"] == "gb" and seen["cut"] and "home" not in seen
+
+
+KEYS = """
+[systems.gb.r36s]
+game = "a"
+keys = "down,start"
+[systems.gb.ga36]
+game = "a"
+"""
+
+
+def test_keys_reach_the_match_for_the_console_that_has_them():
+    suite = link_suite.parse_config(KEYS, BASE)
+    assert link_suite.match_args(suite, suite.plans["gb"], None).keys == {"r36s": "down,start"}
+
+
+@pytest.mark.parametrize("line", ['keys = ""', "keys = 3", 'keys = "a"\nreplay = "x.evrec"'])
+def test_bad_keys_are_refused(line):
+    with pytest.raises(link_suite.ConfigError):
+        link_suite.parse_config(KEYS.replace('keys = "down,start"', line), BASE)

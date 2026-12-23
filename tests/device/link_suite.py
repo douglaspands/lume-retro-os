@@ -33,6 +33,7 @@ repository; the recordings go next to it. Its format:
     [systems.gba.r36s]
     game = "<text in the file name>"
     replay = "gba-r36s.evrec"   # optional, relative to the config's folder
+    keys = "start,wait:2000,a"  # optional, instead of replay: a sequence of `lume dev keys`
     [systems.gba.ga36]
     game = "<text in the file name>"
 
@@ -57,7 +58,7 @@ ARCHES = ("armv7", "aarch64")
 KINDS = ("run", "connect", "data", "desync", "speed", "match_on", "cut")
 TOP_KEYS = {"center", "hold", "min_speed", "cut", "replay_delay", "open_timeout", "skip", "systems"}
 SYSTEM_KEYS = (TOP_KEYS - {"center", "systems"}) | {"use_core"} | set(CONSOLES)
-CONSOLE_KEYS = {"game", "replay"}
+CONSOLE_KEYS = {"game", "replay", "keys"}
 DEFAULTS = {"hold": 60.0, "min_speed": 0.98, "cut": True, "replay_delay": 3.0, "open_timeout": 60.0,
             "skip": []}
 REPORT_DIR = Path("cache/tmp/link-suite")
@@ -79,6 +80,7 @@ class SystemPlan:
     skip: tuple[str, ...] = ()
     use_core: str | None = None
     open_timeout: float = 60.0
+    keys: dict[str, str] = field(default_factory=dict)  # console -> key sequence
 
 
 @dataclass
@@ -143,7 +145,7 @@ def parse_config(text: str, base: Path) -> Suite:
         if unknown := set(table) - SYSTEM_KEYS:
             raise ConfigError(f"{where}: unknown keys: {', '.join(sorted(unknown))}")
         s = _settings(where, table, top)
-        games, replay = {}, {}
+        games, replay, keys = {}, {}, {}
         for console in CONSOLES:
             ct = table.get(console)
             if not isinstance(ct, dict):
@@ -159,11 +161,17 @@ def parse_config(text: str, base: Path) -> Suite:
                     raise ConfigError(f"{where}.{console}: replay must be a file name")
                 path = Path(ct["replay"])
                 replay[console] = path if path.is_absolute() else base / path
+            if "keys" in ct:
+                if "replay" in ct:
+                    raise ConfigError(f"{where}.{console}: replay or keys, not both")
+                if not isinstance(ct["keys"], str) or not ct["keys"].strip():
+                    raise ConfigError(f"{where}.{console}: keys must be a key sequence")
+                keys[console] = ct["keys"]
         use_core = table.get("use_core")
         if use_core is not None and not isinstance(use_core, str):
             raise ConfigError(f"{where}: use_core must be a core id")
         plans[sid] = SystemPlan(sid, games, replay, s["hold"], s["min_speed"], s["cut"],
-                                s["replay_delay"], tuple(s["skip"]), use_core, s["open_timeout"])
+                                s["replay_delay"], tuple(s["skip"]), use_core, s["open_timeout"], keys)
     return Suite(center, plans, base)
 
 
@@ -310,7 +318,7 @@ def match_args(suite: Suite, plan: SystemPlan, use_core: str | None) -> argparse
         game=plan.games[suite.center], member_game=plan.games[member], center=suite.center,
         system=plan.system, hold=plan.hold, cut=plan.cut, keep_open=False, shots=None,
         record=None, core=None, use_core=plan.use_core or use_core, home=True,
-        replay=dict(plan.replay), replay_delay=plan.replay_delay, min_speed=plan.min_speed,
+        replay=dict(plan.replay), keys=dict(plan.keys), replay_delay=plan.replay_delay, min_speed=plan.min_speed,
         match_on=True, cut_by_proxy=True, open_timeout=plan.open_timeout)
 
 
