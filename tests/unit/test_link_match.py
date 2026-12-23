@@ -88,6 +88,21 @@ def test_a_mode_with_no_single_port_is_refused():
         link_match.match_port(mode)
 
 
+def test_a_paused_system_is_played_only_on_request_and_its_settings_replaced(monkeypatch):
+    core, mode = link_match.link_mode("segacd", "aarch64")
+    assert mode is None, "paused in the catalog"
+    monkeypatch.setattr(link_match, "INCLUDE_PAUSED", True)
+    monkeypatch.setattr(link_match, "RETROARCH_OVERRIDES", {"netplay_input_latency_frames_min": "3"})
+    core, mode = link_match.link_mode("segacd", "aarch64")
+    assert mode is not None and mode["retroarch"]["netplay_input_latency_frames_min"] == "3"
+    assert mode["retroarch"]["netplay_check_frames"] == "600", "the other settings stay"
+    keys = link_match.mode_keys("segacd", "aarch64")
+    assert 'netplay_input_latency_frames_min = "3"' in keys
+    assert link_match.retroarch_overrides(["a_b=1"]) == {"a_b": "1"}
+    with pytest.raises(SystemExit, match="KEY=VALUE"):
+        link_match.retroarch_overrides(["bad key=1"])
+
+
 def test_a_core_option_of_the_command_line_is_a_line_of_the_options_file():
     lines = link_match.extra_option_lines(["parallel-n64-cpucore=cached_interpreter"])
     assert lines == ['parallel-n64-cpucore = "cached_interpreter"']

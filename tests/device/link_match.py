@@ -138,13 +138,52 @@ def match_core(system: str, arch: str, use: str | None = None) -> str | None:
     return use
 
 
+# A match outside the catalog's rules, for a measurement only (set by run_match from
+# --include-paused and --retroarch): a paused system played, and RetroArch settings of the mode
+# replaced (lume-link 11.11: the Sega CD with a longer input latency).
+INCLUDE_PAUSED = False
+RETROARCH_OVERRIDES: dict[str, str] = {}
+
+
+def unpaused(cat: dict) -> dict:
+    """The catalog with no system paused in any link mode."""
+    import copy
+
+    cat = copy.deepcopy(cat)
+    for core in cat["cores"].values():
+        for m in core.get("link", []):
+            m.pop("paused", None)
+    return cat
+
+
+def overridden(mode: dict | None) -> dict | None:
+    """The mode with RETROARCH_OVERRIDES over its RetroArch settings."""
+    if mode is None or not RETROARCH_OVERRIDES:
+        return mode
+    return {**mode, "retroarch": {**mode.get("retroarch", {}), **RETROARCH_OVERRIDES}}
+
+
 def link_mode(system: str, arch: str, use: str | None = None) -> tuple[str | None, dict | None]:
     """The core of the match on `arch` and its preferred link mode (None: none)."""
     from lume_tool import catalog
 
     core = match_core(system, arch, use)
-    modes = catalog.link_modes(catalog.load(), system, core) if core else []
-    return core, (modes[0] if modes else None)
+    cat = catalog.load()
+    if INCLUDE_PAUSED:
+        cat = unpaused(cat)
+    modes = catalog.link_modes(cat, system, core) if core else []
+    return core, overridden(modes[0] if modes else None)
+
+
+def retroarch_overrides(pairs: list[str]) -> dict[str, str]:
+    """`--retroarch KEY=VALUE` as a dict; a key of RetroArch's config only."""
+    out = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or not re.fullmatch(r"[a-z0-9_]+", key.strip()):
+            raise SystemExit(f"--retroarch {pair!r}: expected KEY=VALUE")
+        out[key.strip()] = value.strip()
+    return out
 
 
 def mode_keys(system: str, arch: str, use: str | None = None) -> tuple[str, ...]:
@@ -833,6 +872,9 @@ def run_match(args: argparse.Namespace) -> Outcome:
     want_match_on = bool(getattr(args, "match_on", False))
     by_proxy = bool(args.cut and getattr(args, "cut_by_proxy", False))
     open_timeout = float(getattr(args, "open_timeout", None) or OPEN_TIMEOUT)
+    global INCLUDE_PAUSED, RETROARCH_OVERRIDES
+    INCLUDE_PAUSED = bool(getattr(args, "include_paused", False))
+    RETROARCH_OVERRIDES = retroarch_overrides(getattr(args, "retroarch", None) or [])
 
     plan = make_plan(args.center, lume.consoles(), [PORT])
     if len(plan.members) != 1:
@@ -1066,6 +1108,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="play on this core of the system (in RAM over the default core)")
     ap.add_argument("--core-option", action="append", default=[], metavar="KEY=VALUE",
                     help="a core option on both consoles for this match only (repeatable)")
+    ap.add_argument("--include-paused", action="store_true",
+                    help="play a system whose match the catalog pauses (a measurement only)")
+    ap.add_argument("--retroarch", action="append", default=[], metavar="KEY=VALUE",
+                    help="a RetroArch setting of the link mode replaced for this match (repeatable)")
     check = run_match(ap.parse_args(argv)).check
     print(f"{len(check.results) - check.failed} passed, {check.failed} failed")
     return 1 if check.failed else 0
