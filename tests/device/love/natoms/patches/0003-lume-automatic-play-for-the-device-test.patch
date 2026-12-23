@@ -1,0 +1,202 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume <lume@localhost>
+Date: Wed, 23 Dec 2026 16:19:29 -0300
+Subject: [PATCH] lume: automatic play for the device test
+
+---
+ lume_test.lua                    | 108 +++++++++++++++++++++++++++++++
+ network/packets/clientpacket.lua |   1 +
+ state.lua                        |   3 +
+ states/game/gamestate.lua        |   3 +
+ states/menu/lobbystate.lua       |   3 +
+ 5 files changed, 118 insertions(+)
+ create mode 100644 lume_test.lua
+
+diff --git a/lume_test.lua b/lume_test.lua
+new file mode 100644
+index 0000000..ae432df
+--- /dev/null
++++ b/lume_test.lua
+@@ -0,0 +1,108 @@
++-- Lume device test (lume-link 13.4): with auto=1 in /tmp/lume-test-link.conf the console gets
++-- ready in the lobby once the other one is in, plays a random valid tile on its turn, and writes
++-- what happened to /tmp/lume-test-natoms.result every second (key=value on one line): both
++-- consoles must end with the same winner and the same board.
++
++local t = {}
++
++local RESULT = "/tmp/lume-test-natoms.result"
++local THINK = 0.4           -- seconds before a move, so the other console sees the turns go by
++
++local stats = {phase = "menu", players = 0, me = 0, moves = 0, turns = 0, winner = 0,
++               board = 0, done = false}
++local think, write_in, started, quit_at = 0, 0, nil, nil
++-- after the winner, the game stays open this long: the host's server must outlive the other
++-- console's last chain reaction, which a slower console draws later
++local LINGER = 8
++
++function t.on()
++    return _NALume ~= nil and _NALume.auto == "1"
++end
++
++local function board_hash(logic)
++    local h = 17
++    for x = 1, #logic.grid do
++        for y = 1, #logic.grid[1] do
++            local c = logic.grid[x][y]
++            h = (h * 31 + c.player * 64 + (c.atoms and #c.atoms or 0)) % 2147483647
++        end
++    end
++    return h
++end
++
++local function write(final)
++    local f = io.open(RESULT, "w")
++    if not f then return end
++    f:write(string.format("role=%s phase=%s players=%d me=%d moves=%d turns=%d winner=%d board=%d done=%d\n",
++        _NALume.role, stats.phase, stats.players, stats.me, stats.moves, stats.turns,
++        stats.winner, stats.board, final and 1 or 0))
++    f:close()
++end
++
++function t.update(dt)
++    if not started then started = love.timer.getTime() end
++    stats.phase = _CAState.getcurstate() or "?"
++    if net and net.players then stats.players = #net.players end
++    if quit_at then
++        if love.timer.getTime() >= quit_at then love.event.quit() end
++        return
++    end
++    write_in = write_in - dt
++    if write_in <= 0 then
++        write_in = 1
++        write(false)
++    end
++    local limit = tonumber(_NALume.seconds)
++    if not stats.done and limit and love.timer.getTime() - started > limit then
++        stats.done = true
++        write(true)
++        love.event.quit()
++    end
++end
++
++-- the lobby: ready once the other console is in (ready is the lobby's own READY button)
++function t.lobby(netmenu, ready)
++    if not netmenu.ready and net.players and #net.players >= 2 then ready() end
++end
++
++-- a turn: a random tile that is empty or ours, as a click would send it
++function t.game(dt, logic)
++    if stats.done then return end
++    stats.me = net.yourindex or 0
++    if logic.playerwon ~= 0 then
++        stats.winner = logic.playerwon
++        stats.board = board_hash(logic)
++        stats.done = true
++        write(true)
++        quit_at = love.timer.getTime() + LINGER
++        return
++    end
++    local mine = logic.curplayer == net.yourindex and not net.waiting and not net.disqualified
++    if not mine or logic.animplaying or #logic.atomstack > 0 then
++        think = THINK
++        return
++    end
++    think = think - dt
++    if think > 0 then return end
++    think = THINK
++    local gw, gh = #logic.grid, #logic.grid[1]
++    local start = love.math.random(0, gw * gh - 1)
++    for i = 0, gw * gh - 1 do
++        local n = (start + i) % (gw * gh)
++        local x, y = n % gw + 1, math.floor(n / gw) + 1
++        local p = logic.grid[x][y].player
++        if p == 0 or p == logic.curplayer then
++            net.clientpeer:send(gmpacket.encode("CLICKEDTILE", {x, y}))
++            net.waiting = true
++            stats.moves = stats.moves + 1
++            return
++        end
++    end
++end
++
++-- the server gave this console its turn
++function t.turn()
++    stats.turns = stats.turns + 1
++end
++
++return t
+diff --git a/network/packets/clientpacket.lua b/network/packets/clientpacket.lua
+index 2cd8c0f..6fc53a3 100644
+--- a/network/packets/clientpacket.lua
++++ b/network/packets/clientpacket.lua
+@@ -199,6 +199,7 @@ end
+ function cp.YOURMOVE(event,data)
+     -- data = nil
+     net.waiting = false
++    require("lume_test").turn() -- Lume: the device test counts the turns
+ end
+ 
+ function cp.LOBBY(event,data) -- returns player to the lobby after the game is over
+diff --git a/state.lua b/state.lua
+index 5740f13..0814b6b 100644
+--- a/state.lua
++++ b/state.lua
+@@ -12,6 +12,8 @@ local kbmode = require("kbmode") --Keyboard mode
+ 
+ local pad = require("lume_pad") --Lume: the gamepad as the mouse
+ 
++local lumetest = require("lume_test") --Lume: the device test
++
+ state.list = {} --List of states
+ 
+ function state.saveSettings()
+@@ -25,6 +27,7 @@ function state.update(dt)
+     end
+     if _CAKBMode then kbmode.update(dt) end
+     if _CAPadMode then pad.update(dt) end
++    if lumetest.on() then lumetest.update(dt) end
+     if curstatedata and curstatedata.update then
+         curstatedata.update(dt)
+     end
+diff --git a/states/game/gamestate.lua b/states/game/gamestate.lua
+index d21c76f..d2c015c 100644
+--- a/states/game/gamestate.lua
++++ b/states/game/gamestate.lua
+@@ -34,6 +34,8 @@ local gametut = require("states.game.gametut")
+ 
+ local gamepause = require("states.game.gamepause")
+ 
++local lumetest = require("lume_test") --Lume: the device test
++
+ local restarttime = 0.0 --In-game timer
+ 
+ local exiting = nil --If the exit button is clicked, it stores a mouse button
+@@ -124,6 +126,7 @@ function gamestate.update(dt)
+             net.ServerThinker(dt)
+         end
+ 	    net.ClientThinker(dt)
++        if lumetest.on() then lumetest.game(dt, gamelogic) end
+     end
+ end
+ 
+diff --git a/states/menu/lobbystate.lua b/states/menu/lobbystate.lua
+index 500620e..a1335cd 100644
+--- a/states/menu/lobbystate.lua
++++ b/states/menu/lobbystate.lua
+@@ -1,5 +1,7 @@
+ local lobbystate = {}
+ 
++local lumetest = require("lume_test") --Lume: the device test
++
+ local buttonpressed = nil --Button pressed number (or nil if none)
+ local buttonrepeat = nil --If the button is a repeating action, it's not nil
+ local buttontimer = 0.0 --Button repeat timer
+@@ -262,6 +264,7 @@ function lobbystate.update(dt)
+     end
+ 
+     net.ClientThinker(dt)
++    if lumetest.on() and _NAOnline then lumetest.lobby(netmenu, readyFunc) end
+ end
+ 
+ function lobbystate.draw()

@@ -56,6 +56,26 @@ def test_a_desync_a_short_match_a_slow_screen_or_another_score_fail():
     assert not checks[-1][1]
 
 
+def test_the_natoms_patches_apply_to_the_fixed_commit():
+    src = link_love.tomllib.loads((link_love.LOVE_DIR / "natoms" / "source.toml").read_text())
+    commit = src["url"].rsplit("/", 1)[-1].removesuffix(".tar.gz")
+    if not (link_love.DISTFILES / f"love-natoms-{commit}.tar.gz").exists():
+        import pytest
+        pytest.skip("the NAtoms archive is not in the build cache (the device test downloads it)")
+    names = zipfile.ZipFile(io.BytesIO(link_love.build(link_love.GAMES["natoms"]))).namelist()
+    assert {"main.lua", "conf.lua", "lume_pad.lua", "lume_test.lua", "LICENSE"} <= set(names)
+
+
+def test_natoms_passes_when_both_end_the_same_game():
+    end = {"players": "2", "moves": "9", "turns": "9", "winner": "1", "board": "77", "done": "1"}
+    checks = link_love.judge_natoms({"R36S": dict(end), "GA36": dict(end, moves="8", turns="8")})
+    assert all(ok for _, ok, _ in checks), checks
+    checks = link_love.judge_natoms({"R36S": dict(end), "GA36": dict(end, board="78")})
+    assert not checks[-1][1]
+    checks = link_love.judge_natoms({"R36S": dict(end), "GA36": dict(end, winner="0", done="1")})
+    assert not all(ok for _, ok, _ in checks)
+
+
 def test_a_match_without_a_point_fails():
     checks = link_love.judge({"R36S": done(score="0:0"), "GA36": done(score="0:0")}, 60)
     assert not checks[-1][1]

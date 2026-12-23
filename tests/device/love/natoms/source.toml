@@ -1,0 +1,9 @@
+# NAtoms (GreffMASTER, a network fork of KleleAtoms by Nightwolf-47), MIT license: the LÖVE
+# game of the lume-link 13.4 device test, at a fixed commit with the Lume patches of patches/.
+# Only the test copies it to the cards, for the run; it is not part of the image.
+name = "NAtoms"
+license = "MIT"
+url = "https://github.com/GreffMASTER/NAtoms/archive/0b7b563c80eb07d46f7cce47f4fbde7409bd17c6.tar.gz"
+sha256 = "c58809c11c11026ab24d21ffe81f0e2a0df3ca9f6e7c66df648ec14c2963e3cf"
+# the folder inside the archive
+root = "NAtoms-0b7b563c80eb07d46f7cce47f4fbde7409bd17c6"

@@ -1,0 +1,12 @@
+# lua-top-down-multiplayer (Prashant Gupta), MIT license: a co-op zombie shooter over ENet, the
+# game of the lume-link 13.5 device test (a match that needs quick hands), at a fixed commit with
+# the Lume patches of patches/. Only the test copies it to the cards, for the run; it is not part
+# of the image. The sprites come with the repository, with no license of their own stated.
+name = "Zombies (lua-top-down-multiplayer)"
+license = "MIT"
+url = "https://github.com/prashantgupta24/lua-top-down-multiplayer/archive/33c050da7c305ca7cdf718e542238e9d17641f01.tar.gz"
+sha256 = "28e80c66745070a2137be4e627126d8361ed60b9f8141cebb13cff20b59b490f"
+# the folder inside the archive, where the patches apply
+root = "lua-top-down-multiplayer-33c050da7c305ca7cdf718e542238e9d17641f01"
+# the folder that becomes the .love (main.lua at its top)
+game = "game"

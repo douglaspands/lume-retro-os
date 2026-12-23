@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume <lume@localhost>
+Date: Wed, 23 Dec 2026 16:23:34 -0300
+Subject: [PATCH 2/2] lume: automatic play for the device test
+
+---
+ game/lume_test.lua | 97 ++++++++++++++++++++++++++++++++++++++++++++++
+ game/main.lua      |  4 ++
+ 2 files changed, 101 insertions(+)
+ create mode 100644 game/lume_test.lua
+
+diff --git a/game/lume_test.lua b/game/lume_test.lua
+new file mode 100644
+index 0000000..ff33602
+--- /dev/null
++++ b/game/lume_test.lua
+@@ -0,0 +1,97 @@
++-- Lume device test (lume-link 13.5): with auto=1 in /tmp/lume-test-link.conf the console plays
++-- by itself (it walks in a circle, aims at the nearest zombie, fires all the time, begins and
++-- plays again) and writes what the network did to /tmp/lume-test-zombies.result every second,
++-- key=value on one line: the server's updates a second and the longest gap between two, the
++-- round trip time of ENet, how often the other player was seen moving, the games, the fps.
++
++local t = {}
++
++local RESULT = "/tmp/lume-test-zombies.result"
++
++local s = {updates = 0, gap_max = 0, last = nil, rtt_sum = 0, rtt_n = 0, rtt_max = 0,
++           other_moves = 0, other_last = {}, games = 0, kills = 0, fps_sum = 0, fps_n = 0,
++           start = nil, playing = 0, done = false}
++local write_in, start_in, clock = 0, 1, 0
++
++local function circle()
++    local a = clock * 1.2
++    return math.cos(a), math.sin(a)
++end
++
++local function on_update(data)
++    local now = love.timer.getTime()
++    if s.last then s.gap_max = math.max(s.gap_max, now - s.last) end
++    s.last = now
++    s.updates = s.updates + 1
++    if data.players then
++        for id, p in pairs(data.players) do
++            if id ~= GameClient.player.id then
++                local before = s.other_last[id]
++                if before and (before[1] ~= p.x or before[2] ~= p.y) then
++                    s.other_moves = s.other_moves + 1
++                end
++                s.other_last[id] = {p.x, p.y}
++            end
++        end
++    end
++end
++
++local function write(final)
++    local f = io.open(RESULT, "w")
++    if not f then return end
++    local played = s.start and (love.timer.getTime() - s.start) or 0
++    local score = GameClient.player and GameClient.player.score or 0
++    f:write(string.format(
++        "role=%s state=%s played_s=%.0f updates=%d updates_s=%.1f gap_max_ms=%.0f rtt_ms=%.0f rtt_max_ms=%.0f "
++        .. "other_moves=%d games=%d score=%d fps=%.1f done=%d\n",
++        Lume.match.role, tostring(GameClient.currentGameState), played, s.updates,
++        played > 0 and s.updates / played or 0, s.gap_max * 1000,
++        s.rtt_n > 0 and s.rtt_sum / s.rtt_n or 0, s.rtt_max, s.other_moves, s.games, score,
++        s.fps_n > 0 and s.fps_sum / s.fps_n or 0, final and 1 or 0))
++    f:close()
++end
++
++function t.init()
++    -- the controls of the test: a circle, the aim of the game, fire always
++    Lume.controls.move = circle
++    Lume.controls.fire = function() return true end
++    if GameClient.client then
++        GameClient.client:on("game_update_from_server", on_update)
++        GameClient.client:on("game_state", function(data)
++            if data.currentGameState == "GAME_END" then s.games = s.games + 1 end
++        end)
++    end
++end
++
++function t.update(dt)
++    if s.done then return end
++    clock = clock + dt
++    local c = GameClient
++    if c.client and c.client:isConnected() then
++        if not s.start then s.start = love.timer.getTime() end
++        local rtt = c.client:getRoundTripTime()
++        s.rtt_sum, s.rtt_n, s.rtt_max = s.rtt_sum + rtt, s.rtt_n + 1, math.max(s.rtt_max, rtt)
++    end
++    s.fps_sum, s.fps_n = s.fps_sum + love.timer.getFPS(), s.fps_n + 1
++    local st = c.currentGameState
++    if st == c.states.INIT or st == c.states.GAME_END then
++        start_in = start_in - dt
++        if start_in <= 0 then
++            start_in = 2
++            Lume.start()
++        end
++    end
++    write_in = write_in - dt
++    if write_in <= 0 then
++        write_in = 1
++        write(false)
++    end
++    local limit = tonumber(Lume.match.seconds)
++    if limit and s.start and love.timer.getTime() - s.start >= limit then
++        s.done = true
++        write(true)
++        love.event.quit()
++    end
++end
++
++return t
+diff --git a/game/main.lua b/game/main.lua
+index c3c7665..c9c0a0a 100644
+--- a/game/main.lua
++++ b/game/main.lua
+@@ -172,6 +172,10 @@ function love.load()
+     GameClient.player.name = m and m.name or 'Player_1'
+     GameClient.player.id = 'id'
+     GameClient.players['id'] = GameClient.player
++    if m and m.auto == "1" then -- the device test (lume_test.lua)
++        Lume.test = require "lume_test"
++        Lume.test.init()
++    end
+ end
+ 
+ function love.update(dt)

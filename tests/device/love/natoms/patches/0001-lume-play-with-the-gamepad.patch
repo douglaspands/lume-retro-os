@@ -1,0 +1,261 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume <lume@localhost>
+Date: Wed, 23 Dec 2026 16:18:26 -0300
+Subject: [PATCH 1/3] lume: play with the gamepad
+
+---
+ conf.lua     |   2 +-
+ lume_pad.lua | 114 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ main.lua     |   8 ++++
+ state.lua    |  38 +++++++++++++++++
+ 4 files changed, 161 insertions(+), 1 deletion(-)
+ create mode 100644 lume_pad.lua
+
+diff --git a/conf.lua b/conf.lua
+index 4491a96..655643e 100644
+--- a/conf.lua
++++ b/conf.lua
+@@ -6,7 +6,7 @@ function love.conf(t)
+     t.window.width = 640
+     t.window.height = 480
+     t.window.resizable = false
+-    t.modules.joystick = false
++    t.modules.joystick = true -- Lume: the gamepad of a handheld (lume_pad.lua)
+     t.modules.physics = false
+     t.window.usedpiscale = false
+     t.externalstorage = true
+diff --git a/lume_pad.lua b/lume_pad.lua
+new file mode 100644
+index 0000000..3655600
+--- /dev/null
++++ b/lume_pad.lua
+@@ -0,0 +1,114 @@
++-- Lume: the gamepad as the mouse, for a handheld with no mouse or keyboard.
++-- A cursor in game units (the screen is scaled by mobile.lua): the D-pad and the left stick
++-- move it, one tile at a time on the board and freely in the menus; A is the left button,
++-- X the right one; B goes back in the menus (in a game it would leave the match).
++
++local pad = {}
++
++local TILE = 44            -- gamelogic.cGRIDSIZE: one D-pad step on the board
++local BOARD_X, BOARD_Y = 10, 90
++local MENU_SPEED = 360     -- game units a second in the menus
++local FIRST_REPEAT, NEXT_REPEAT = 0.30, 0.09
++local DEADZONE = 0.3
++
++local x, y = 320, 240
++local held = { dpup = false, dpdown = false, dpleft = false, dpright = false }
++local repeat_in = 0
++local cursor = love.graphics.newImage("graphics/cacursor.png")
++
++local function on_board()
++    return _CAState.getcurstate() == "game"
++end
++
++local function clamp()
++    local w, h = _CAState.getWindowSize()
++    x = math.max(0, math.min(x, w - 1))
++    y = math.max(0, math.min(y, h - 1))
++end
++
++local function step()
++    local dx = (held.dpright and 1 or 0) - (held.dpleft and 1 or 0)
++    local dy = (held.dpdown and 1 or 0) - (held.dpup and 1 or 0)
++    x, y = x + dx * TILE, y + dy * TILE
++    clamp()
++end
++
++function pad.active()
++    return love.joystick.getJoystickCount() > 0
++end
++
++function pad.setPos(nx, ny)
++    x, y = nx, ny
++    clamp()
++end
++
++function pad.getPos()
++    return x, y
++end
++
++-- the cursor on the first tile of the board, or in the middle of a menu
++function pad.place(state)
++    if state == "game" then
++        pad.setPos(BOARD_X + TILE / 2, BOARD_Y + TILE / 2)
++    else
++        local w, h = _CAState.getWindowSize()
++        pad.setPos(w / 2, h / 2)
++    end
++end
++
++function pad.update(dt)
++    local js = love.joystick.getJoysticks()[1]
++    if not js then return end
++    local any = held.dpup or held.dpdown or held.dpleft or held.dpright
++    if on_board() then
++        if any then
++            repeat_in = repeat_in - dt
++            if repeat_in <= 0 then
++                step()
++                repeat_in = NEXT_REPEAT
++            end
++        end
++    else
++        local dx = (held.dpright and 1 or 0) - (held.dpleft and 1 or 0)
++        local dy = (held.dpdown and 1 or 0) - (held.dpup and 1 or 0)
++        x, y = x + dx * MENU_SPEED * dt, y + dy * MENU_SPEED * dt
++    end
++    local sx, sy = js:getGamepadAxis("leftx"), js:getGamepadAxis("lefty")
++    if math.abs(sx) > DEADZONE then x = x + sx * MENU_SPEED * dt end
++    if math.abs(sy) > DEADZONE then y = y + sy * MENU_SPEED * dt end
++    clamp()
++end
++
++-- true when the button was the pad's; click(x, y, button, down) reaches the current state
++function pad.pressed(button, click, key)
++    if held[button] ~= nil then
++        held[button] = true
++        if on_board() then
++            step()
++            repeat_in = FIRST_REPEAT
++        end
++        return true
++    end
++    if button == "a" then click(x, y, 1, true); return true end
++    if button == "x" then click(x, y, 2, true); return true end
++    if button == "b" and not on_board() then key("escape", true); return true end
++    return false
++end
++
++function pad.released(button, click, key)
++    if held[button] ~= nil then
++        held[button] = false
++        return true
++    end
++    if button == "a" then click(x, y, 1, false); return true end
++    if button == "x" then click(x, y, 2, false); return true end
++    if button == "b" and not on_board() then key("escape", false); return true end
++    return false
++end
++
++function pad.draw()
++    love.graphics.setColor(1, 1, 1, 1)
++    love.graphics.draw(cursor, x, y)
++end
++
++return pad
+diff --git a/main.lua b/main.lua
+index 83e638c..c198e57 100644
+--- a/main.lua
++++ b/main.lua
+@@ -199,6 +199,10 @@ function love.load(args)
+     _NAServerIP = nil --IP address and port of server
+     _NAPort = "5047" --Port number
+     _NAPlayerNick = "Player" --Player nickname
++    -- Lume: with a gamepad and no mouse, the gamepad moves a cursor and the screen is scaled to
++    -- the display as on a phone (mobile.lua); the game itself does not change
++    _CAPadMode = love.joystick.getJoystickCount() > 0
++    if _CAPadMode then _CAIsMobile = true end
+     loadSettings()
+     readArgs(args) --Read commandline parameters
+     checkSetValues() --Make sure the settings are within the acceptable range
+@@ -225,6 +229,10 @@ love.mousepressed = _CAState.mousepressed
+ 
+ love.mousereleased = _CAState.mousereleased
+ 
++love.gamepadpressed = _CAState.gamepadpressed
++
++love.gamepadreleased = _CAState.gamepadreleased
++
+ love.textinput = _CAState.textinput
+ 
+ love.focus = _CAState.focus
+diff --git a/state.lua b/state.lua
+index fe979ea..5740f13 100644
+--- a/state.lua
++++ b/state.lua
+@@ -10,6 +10,8 @@ local mobile = require("mobile") --Mobile mode
+ 
+ local kbmode = require("kbmode") --Keyboard mode
+ 
++local pad = require("lume_pad") --Lume: the gamepad as the mouse
++
+ state.list = {} --List of states
+ 
+ function state.saveSettings()
+@@ -22,6 +24,7 @@ function state.update(dt)
+         globalmsg[2] = globalmsg[2] - dt
+     end
+     if _CAKBMode then kbmode.update(dt) end
++    if _CAPadMode then pad.update(dt) end
+     if curstatedata and curstatedata.update then
+         curstatedata.update(dt)
+     end
+@@ -43,11 +46,39 @@ function state.draw()
+     if _CAKBMode then
+         kbmode.draw()
+     end
++    if _CAPadMode then
++        pad.draw()
++    end
+     if _CAIsMobile then
+         mobile.postdraw()
+     end
+ end
+ 
++-- Lume: a press of the gamepad, already in game units (no mobile.convertcoords)
++local function padclick(x, y, button, down)
++    if down and curstatedata and curstatedata.mousepressed then
++        curstatedata.mousepressed(x, y, button)
++    elseif not down and curstatedata and curstatedata.mousereleased then
++        curstatedata.mousereleased(x, y, button)
++    end
++end
++
++local function padkey(key, down)
++    if down and curstatedata and curstatedata.keypressed then
++        curstatedata.keypressed(key, key, false)
++    elseif not down and curstatedata and curstatedata.keyreleased then
++        curstatedata.keyreleased(key)
++    end
++end
++
++function state.gamepadpressed(joystick, button)
++    if _CAPadMode then pad.pressed(button, padclick, padkey) end
++end
++
++function state.gamepadreleased(joystick, button)
++    if _CAPadMode then pad.released(button, padclick, padkey) end
++end
++
+ function state.keypressed(key,scancode,isrepeat)
+     if _CAKBMode and kbmode.keypressed(key) then
+         --Nothing
+@@ -124,6 +155,11 @@ function state.change(name,argtab) --Change state
+             else
+                 newx,newy = curstatedata.init(laststate)
+             end
++            -- Lume: a menu says no size when the window is already 640x480, which a scaled
++            -- (mobile) screen always is: the menus are 640x480, not the size of the last board
++            if _CAIsMobile and not (newx and newy) then
++                mobile.setresolution(640,480)
++            end
+             if newx and newy then
+                 if _CAIsMobile then
+                     mobile.setresolution(newx,newy)
+@@ -133,6 +169,7 @@ function state.change(name,argtab) --Change state
+                 end
+             end
+         end
++        if _CAPadMode then pad.place(name) end
+     else
+         error("Invalid state \""..name.."\"!")
+     end
+@@ -144,6 +181,7 @@ function state.printmsg(str,time) --Print a message on the top-left corner for a
+ end
+ 
+ function state.getMousePos() --Get current mouse position (use this instead of love.mouse.getPosition()/getX()/getY())
++    if _CAPadMode then return pad.getPos() end
+     if _CAKBMode then return kbmode.getPos() end
+     local mx,my = love.mouse.getPosition()
+     if _CAIsMobile then

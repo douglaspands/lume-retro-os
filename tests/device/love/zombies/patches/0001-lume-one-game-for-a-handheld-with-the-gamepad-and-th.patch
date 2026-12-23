@@ -1,0 +1,363 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lume <lume@localhost>
+Date: Wed, 23 Dec 2026 16:23:07 -0300
+Subject: [PATCH 1/2] lume: one game for a handheld, with the gamepad and the
+ match the console opened
+
+---
+ game/conf.lua |   9 ++
+ game/game.lua |  30 ++++--
+ game/main.lua | 270 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 299 insertions(+), 10 deletions(-)
+ create mode 100644 game/conf.lua
+ create mode 100644 game/main.lua
+
+diff --git a/game/conf.lua b/game/conf.lua
+new file mode 100644
+index 0000000..005bd6e
+--- /dev/null
++++ b/game/conf.lua
+@@ -0,0 +1,9 @@
++-- Lume: the shooter as one game of 640x480 for a handheld (main.lua)
++function love.conf(t)
++    t.identity = "lume-zombies"
++    t.version = "11.5"
++    t.window.title = "Zombies"
++    t.window.width = 640
++    t.window.height = 480
++    t.window.vsync = 1
++end
+diff --git a/game/game.lua b/game/game.lua
+index 97623c0..7336c80 100644
+--- a/game/game.lua
++++ b/game/game.lua
+@@ -486,13 +486,18 @@ function GameClient:update(dt)
+ 
+ end
+ 
+-game.newClient = function (port)
+-
+-    local adClient = assert(socket.udp4())
+-    assert(adClient:setoption("reuseport", true))
+-    assert(adClient:setsockname("*", 11111))
+-    assert(adClient:setoption("ip-add-membership", {multiaddr = multicastAddress, interface = "*"}))
+-    adClient:settimeout(0)
++game.newClient = function (port, host)
++
++    -- Lume: a client told the server's address joins it at once and does not look for it on
++    -- the network (a console's cable has no multicast)
++    local adClient = nil
++    if not host then
++        adClient = assert(socket.udp4())
++        assert(adClient:setoption("reuseport", true))
++        assert(adClient:setsockname("*", 11111))
++        assert(adClient:setoption("ip-add-membership", {multiaddr = multicastAddress, interface = "*"}))
++        adClient:settimeout(0)
++    end
+ 
+     local gc = setmetatable({
+         client = nil,
+@@ -533,11 +538,16 @@ game.newClient = function (port)
+ 
+         states = gameStates,
+     }, {__index = GameClient})
+-    
++
++    if host then
++        gc.currentGameState = gameStates.INIT
++        gc:setupConnectionToServer(host)
++    end
+     return gc
+ end
+ 
+-game.newServer = function(ip, port)
++-- Lume: quiet = true, the server does not advertise itself (the consoles know its address)
++game.newServer = function(ip, port, quiet)
+ 
+     local adServer = assert(socket.udp4())
+     adServer:settimeout(0)
+@@ -571,7 +581,7 @@ game.newServer = function(ip, port)
+         updateTime=1/30,
+         -- updateTime=4,
+ 
+-        advertiseTime=2,
++        advertiseTime = quiet and math.huge or 2,
+         adServer = adServer,
+ 
+         states = gameStates,
+diff --git a/game/main.lua b/game/main.lua
+new file mode 100644
+index 0000000..c3c7665
+--- /dev/null
++++ b/game/main.lua
+@@ -0,0 +1,270 @@
++-- Lume (lume-link 13): the shooter on a handheld, as one game of 640x480.
++--
++-- The console that hosts a match runs the server too, in the same process, and its client joins
++-- it on 127.0.0.1; the other console joins the server's address. The match comes from the
++-- environment (LUME_LINK_ROLE=center|member, LUME_LINK_SERVER=<ip>:<port>, LUME_LINK_NAME) or,
++-- for the device test until the console gives it, from /tmp/lume-test-link.conf (role=, server=,
++-- name=). Without a match the game is the upstream's play alone.
++--
++-- The gamepad: the D-pad or the left stick moves, the right stick aims (without it, the aim
++-- goes to the nearest zombie), A or R1 fires, A or Start begins and plays again.
++
++local game = require "game"
++local zombie = require "zombie"
++local player = require "player"
++
++local DEFAULT_PORT = 22122
++local DEADZONE = 0.3
++
++Lume = {match = nil, server = nil, controls = nil}
++
++local function readMatch()
++    local m = {role = os.getenv("LUME_LINK_ROLE"), server = os.getenv("LUME_LINK_SERVER"),
++               name = os.getenv("LUME_LINK_NAME")}
++    local f = io.open("/tmp/lume-test-link.conf", "r")
++    if f then
++        for line in f:lines() do
++            local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
++            if k and m[k] == nil then m[k] = v end
++        end
++        f:close()
++    end
++    local host, port = (m.server or ""):match("^([%d%.]+):(%d+)$")
++    if not host or (m.role ~= "center" and m.role ~= "member") then return nil end
++    m.host, m.port = host, tonumber(port)
++    return m
++end
++
++-- the controls ---------------------------------------------------------------------------------
++
++local function pad()
++    return love.joystick.getJoysticks()[1]
++end
++
++local function axis(js, name)
++    local v = js and js:getGamepadAxis(name) or 0
++    if math.abs(v) < DEADZONE then return 0 end
++    return v
++end
++
++local controls = {}
++
++function controls.move()
++    local js = pad()
++    local dx, dy = axis(js, "leftx"), axis(js, "lefty")
++    if js then
++        if js:isGamepadDown("dpleft") then dx = -1 elseif js:isGamepadDown("dpright") then dx = 1 end
++        if js:isGamepadDown("dpup") then dy = -1 elseif js:isGamepadDown("dpdown") then dy = 1 end
++    end
++    if love.keyboard.isDown("a") then dx = -1 elseif love.keyboard.isDown("d") then dx = 1 end
++    if love.keyboard.isDown("w") then dy = -1 elseif love.keyboard.isDown("s") then dy = 1 end
++    return dx, dy
++end
++
++-- the aim: the right stick, else the nearest zombie, else where it was (nil)
++function controls.aim(client)
++    local js = pad()
++    local ax, ay = axis(js, "rightx"), axis(js, "righty")
++    if ax ~= 0 or ay ~= 0 then return math.atan2(ay, ax) end
++    if not js then
++        return math.atan2(love.mouse.getY() - client.player.y, love.mouse.getX() - client.player.x)
++    end
++    local best, angle = math.huge, nil
++    for _, z in ipairs(client.zombies) do
++        local d = (z.x - client.player.x) ^ 2 + (z.y - client.player.y) ^ 2
++        if d < best then
++            best, angle = d, math.atan2(z.y - client.player.y, z.x - client.player.x)
++        end
++    end
++    return angle
++end
++
++function controls.fire()
++    local js = pad()
++    if js and (js:isGamepadDown("a") or js:isGamepadDown("rightshoulder")) then return true end
++    return love.mouse.isDown(1)
++end
++
++Lume.controls = controls
++
++-- the client's input, on the instance (game.lua keeps its keyboard and mouse ones) -------------
++
++local function handlePlayerMovement(self, dt)
++    local c = self.playerCollider[self.player.id]
++    if not c then return end
++    local dx, dy = Lume.controls.move()
++    local w, h = love.graphics.getDimensions()
++    local px, py = c:getPosition()
++    if (dx > 0 and self.player.x < w) or (dx < 0 and self.player.x > 0) then
++        c:setX(px + dx * self.player.speed * dt)
++    end
++    if (dy > 0 and self.player.y < h) or (dy < 0 and self.player.y > 0) then
++        c:setY(py + dy * self.player.speed * dt)
++    end
++    if math.abs(dx) >= math.abs(dy) and dx ~= 0 then
++        self.player.direction = dx > 0 and "right" or "left"
++    elseif dy ~= 0 then
++        self.player.direction = dy > 0 and "down" or "up"
++    else
++        self.player.direction = "neutral"
++    end
++    self.player.x, self.player.y = c:getPosition()
++end
++
++local function playerMouseAngle(self)
++    local a = Lume.controls.aim(self)
++    if a then self.lumeAim = a end
++    return self.lumeAim or self.player.angle or 0
++end
++
++local function handleMouseClick(self)
++    if not Lume.controls.fire() then return end
++    local now = love.timer.getTime()
++    if not self.player.lastBFired or now - self.player.lastBFired > self.bulletFiringRate then
++        self:spawnBullet()
++        self.player.lastBFired = now
++    end
++end
++
++-- begin, or play again
++function Lume.start()
++    if GameClient.client then
++        GameClient.client:send("input", {timestamp = love.timer.getTime()})
++    elseif GameClient.currentGameState == GameClient.states.GAME_END then
++        GameClient:resetGame()
++        GameClient.currentGameState = GameClient.states.CLIENT_PLAY
++    end
++end
++
++-- LÖVE -----------------------------------------------------------------------------------------
++
++function love.load()
++    love.window.setTitle("Zombies")
++    Lume.match = readMatch()
++    local m = Lume.match
++    if m and m.role == "center" then
++        Lume.server = game.newServer("*", m.port, true)
++        GameClient = game.newClient(m.port, "127.0.0.1")
++    elseif m then
++        GameClient = game.newClient(m.port, m.host)
++    else
++        GameClient = game.newClient(DEFAULT_PORT)
++    end
++    GameClient.handlePlayerMovement = handlePlayerMovement
++    GameClient.playerMouseAngle = playerMouseAngle
++    GameClient.handleMouseClick = handleMouseClick
++
++    Sprites = {}
++    Sprites.background = love.graphics.newImage('client/sprites/background.png')
++    Sprites.bullet = love.graphics.newImage('client/sprites/bullet.png')
++    Sprites.player = love.graphics.newImage('client/sprites/player1.png')
++    Sprites.extra = love.graphics.newImage('client/sprites/ext.png')
++    Sprites.zombie = love.graphics.newImage('client/sprites/zombie.png')
++
++    Fonts = {}
++    Fonts.xs = love.graphics.newFont(12)
++    Fonts.s = love.graphics.newFont(16)
++    Fonts.m = love.graphics.newFont(20)
++    Fonts.l = love.graphics.newFont(24)
++
++    -- a local player for the play alone (the upstream's offline play)
++    player.reset(GameClient.player)
++    GameClient.player.name = m and m.name or 'Player_1'
++    GameClient.player.id = 'id'
++    GameClient.players['id'] = GameClient.player
++end
++
++function love.update(dt)
++    if Lume.server then Lume.server:update(dt) end
++    GameClient:update(dt)
++    if Lume.test then Lume.test.update(dt) end
++end
++
++local function text(s, font, y, align, x)
++    love.graphics.printf(s, font, x or 0, y, love.graphics.getWidth() - 2 * (x or 0), align or "center")
++end
++
++function love.draw()
++    local w, h = love.graphics.getDimensions()
++    love.graphics.setColor(1, 1, 1, 1)
++    local bg = Sprites.background
++    love.graphics.draw(bg, 0, 0, 0, w / bg:getWidth(), h / bg:getHeight())
++
++    local c = GameClient
++    if c.currentGameState ~= c.states.GAME_END then
++        for _, p in pairs(c.players) do
++            local sprite, angle, x, y = Sprites.extra, p.angle, p.x, p.y
++            if p.id == c.player.id then
++                sprite, angle, x, y = Sprites.player, c.player.angle, c.player.x, c.player.y
++            end
++            if x and y then
++                love.graphics.draw(sprite, x, y, angle, 1.5, 1.5, sprite:getWidth() / 2, sprite:getHeight() / 2)
++            end
++        end
++    end
++    for _, z in ipairs(c.zombies) do
++        love.graphics.draw(Sprites.zombie, z.x, z.y, zombie.playerAngle(z), 0.8, 0.8,
++            Sprites.zombie:getWidth() / 2, Sprites.zombie:getHeight() / 2)
++    end
++    for _, b in ipairs(c.bullets) do
++        love.graphics.draw(Sprites.bullet, b.x, b.y, nil, 0.4, 0.4, Sprites.bullet:getWidth() / 2,
++            Sprites.bullet:getHeight() / 2)
++    end
++
++    love.graphics.setColor(0, 0, 0, 1)
++    if c.client then
++        text(string.format("%s  RTT %d ms", c.player.name or "", c.client:getRoundTripTime()), Fonts.xs, 6, "left", 8)
++    end
++    local s = c.currentGameState
++    if s == c.states.CLIENT_PLAY and c.client then
++        text("Connecting...", Fonts.l, 40)
++    elseif s == c.states.INIT then
++        text("Press A to begin", Fonts.l, 40)
++    elseif s == c.states.WAITING then
++        text("Ready! Waiting for the other player", Fonts.m, 40)
++    elseif s == c.states.SERVER_DISCONNECT then
++        text("The other console left", Fonts.l, 40)
++    end
++    if c.player.score and (s == c.states.READY or s == c.states.CLIENT_PLAY) then
++        text("Score: " .. c.player.score, Fonts.m, h - 60)
++    end
++    if c.player.score and s == c.states.GAME_END then
++        text("Game over! Press A to play again", Fonts.l, 40)
++        local killed, y = 0, h - 160
++        for _, p in pairs(c.playersClientCopy) do
++            killed = killed + (p.score or 0)
++            local mark = p.id == c.player.id and " *" or ""
++            text(string.format("%s%s: %d zombies, %.0f%% accuracy", p.name, mark, p.score or 0, p.accuracy or 0),
++                Fonts.s, y, "left", 20)
++            y = y + 24
++        end
++        text("Zombies killed: " .. killed, Fonts.m, 90)
++    end
++end
++
++function love.gamepadpressed(js, button)
++    if button == "a" or button == "start" then
++        local s = GameClient.currentGameState
++        if s == GameClient.states.INIT or s == GameClient.states.GAME_END then Lume.start() end
++    end
++end
++
++function love.keypressed(key)
++    if key == "space" then
++        Lume.start()
++    elseif key == "escape" then
++        love.event.quit()
++    end
++end
++
++function love.quit()
++    if GameClient.client then
++        GameClient.client:disconnectNow()
++    end
++    if Lume.server then
++        Lume.server.currentGameState = Lume.server.states.SERVER_DISCONNECT
++        Lume.server:sendGameState()
++        Lume.server.enetServer.host:flush()
++        Lume.server:destroy()
++    end
++end
