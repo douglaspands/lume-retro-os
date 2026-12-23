@@ -109,6 +109,10 @@ pub fn serve(dir: &Path, mut on_line: impl FnMut(String)) -> std::io::Result<()>
             if unsafe { libc::mkfifo(c.as_ptr(), 0o620) } != 0 {
                 return Err(std::io::Error::last_os_error());
             }
+            // the launcher's umask (022 under the session) takes the group's write bit away:
+            // the mode is set again, so lume-ctl of the group can ask (lume-integration 4.3)
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o620))?;
         }
     }
     let fifo = std::fs::OpenOptions::new().read(true).write(true).open(&path)?;
@@ -139,6 +143,10 @@ mod tests {
         svc.send(&Request::FocusGame { system: "nes".into(), path: "A b.nes".into() }.line()).unwrap();
         let got: Vec<String> = (0..2).map(|_| rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap()).collect();
         assert_eq!(got, ["focus snes", "focus nes A b.nes"]);
+        // 0620 whatever the umask: the group (lume-ctl) can write
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(svc.cmd_path()).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o620);
     }
 
     #[test]
