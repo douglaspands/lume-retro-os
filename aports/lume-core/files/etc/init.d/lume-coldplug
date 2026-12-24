@@ -1,0 +1,17 @@
+#!/sbin/openrc-run
+# In place of eudev's udev-trigger: only the devices the launcher and a game use (fast-boot D7).
+# lume-coldplug-late tells udev about the rest after the launcher's first frame.
+
+description="Devices the launcher uses"
+
+depend() {
+	need udev
+	provide dev
+	before udev-settle
+}
+
+start() {
+	ebegin "Populating /dev with the devices the launcher uses"
+	/usr/libexec/lume/coldplug early
+	eend $?
+}

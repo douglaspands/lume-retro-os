@@ -13,7 +13,15 @@
 CLEAN_MARK=$LOGS_DIR/.clean
 COUNTER=$LOGS_DIR/.boot
 
+# The start is in two parts (fast-boot 4.3): the boot number, which every event and log file
+# needs, is ready before the frontend; the events of the start and the previous boot, with
+# their many processes (0.8 s on the R36S), are written in the background by `logd boot`.
 cmd_start() {
+	cmd_number
+	cmd_boot_events
+}
+
+cmd_number() {
 	local prev n
 	mkdir -p "$LOGS_RAM"
 	n=0
@@ -26,7 +34,17 @@ cmd_start() {
 		prev=$(tr -cd '0-9' < "$COUNTER" 2>/dev/null)
 		n=$(( ${prev:-0} + 1 ))
 		echo "$n" > "$COUNTER.tmp" && fsync "$COUNTER.tmp" 2>/dev/null && mv -f "$COUNTER.tmp" "$COUNTER"
+		echo "$prev" > "$LOGS_RAM/boot-prev"
 		echo "$n" > "$LOGS_RAM/boot-n"
+	else
+		echo 0 > "$LOGS_RAM/boot-n"
+	fi
+}
+
+cmd_boot_events() {
+	local prev=""
+	if logs_on_disk; then
+		{ read -r prev < "$LOGS_RAM/boot-prev"; } 2>/dev/null
 		# the suspension marks (game-experience-tuning D11): a card that changed while this
 		# console slept, or a card taken from a console that still sleeps
 		suspend_marks "$prev" "$(suspend_mark)"
@@ -48,7 +66,6 @@ cmd_start() {
 		fi
 		rm -f "$CLEAN_MARK"
 	else
-		echo 0 > "$LOGS_RAM/boot-n"
 		event logs FAIL "no ROMS: logs in RAM only for this boot"
 	fi
 	logs_conf
@@ -1181,10 +1198,12 @@ cmd_stop() {
 
 case "$1" in
 start) cmd_start ;;
+number) cmd_number ;;
+boot) cmd_boot_events; cmd_run ;;
 run) cmd_run ;;
 flush) logs_conf; logs_flush ;;
 snapshot) cmd_snapshot "$2" "$3" ;;
 kick) cmd_kick ;;
 stop) cmd_stop ;;
-*) echo "usage: $0 start|run|flush|snapshot <pid> <state>|kick|stop" >&2; exit 2 ;;
+*) echo "usage: $0 start|number|boot|run|flush|snapshot <pid> <state>|kick|stop" >&2; exit 2 ;;
 esac

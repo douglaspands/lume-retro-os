@@ -1,0 +1,52 @@
+#!/bin/sh
+# The devices that were there before udevd started, told to udev in two parts (fast-boot D7).
+# On the R36S the whole list is 3250 events, 2760 of them for buses, drivers and modules that no
+# rule reads, and each platform device looks for a kernel module: 2.5 s of the boot.
+#
+#   coldplug early   what the launcher and a game use: screen, sound, controls, card, consoles,
+#                    battery, and the power button of the RK8xx (its driver is a module)
+#   coldplug late    everything else, once the launcher's first frame is on the screen (or
+#                    after WAIT seconds). The early kinds are left out: a second "add" would
+#                    restore the sound card's levels again and give tty1 back to root
+#
+# The vm has its screen and disks in modules: there "early" is the whole list and "late" nothing.
+# The variables only change for the tests.
+UDEVADM=${UDEVADM:-udevadm}
+BOARD_FILE=${BOARD_FILE:-/etc/lume/board}
+FIRST_FRAME=${FIRST_FRAME:-/run/user/1000/lume/boot-first-frame}
+WAIT=${WAIT:-30}
+EARLY="block sound input drm graphics backlight tty mem misc power_supply rtc leds"
+
+board=""
+{ read -r board < "$BOARD_FILE"; } 2>/dev/null
+
+args=""
+case "$1" in
+early)
+	if [ "$board" = vm ]; then
+		"$UDEVADM" trigger --type=subsystems --action=add
+		"$UDEVADM" trigger --type=devices --action=add
+		exit
+	fi
+	for s in $EARLY; do args="$args --subsystem-match=$s"; done
+	"$UDEVADM" trigger --type=devices --action=add $args
+	rc=$?
+	"$UDEVADM" trigger --type=devices --action=add --subsystem-match=platform --sysname-match='*pwrkey*'
+	exit $rc
+	;;
+late)
+	[ "$board" = vm ] && exit 0
+	i=0
+	while [ ! -e "$FIRST_FRAME" ] && [ "$i" -lt "$WAIT" ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	for s in $EARLY; do args="$args --subsystem-nomatch=$s"; done
+	"$UDEVADM" trigger --type=subsystems --action=add
+	"$UDEVADM" trigger --type=devices --action=add $args
+	;;
+*)
+	echo "usage: $0 early|late" >&2
+	exit 2
+	;;
+esac

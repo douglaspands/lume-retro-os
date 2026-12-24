@@ -61,14 +61,15 @@ add() { rc-update add "$1" "$2" >/dev/null; }
 # /sys/fs/cgroup and the games end by process group only (seen in test-vm on 2026-11-14).
 # sysfs is listed too: its "after sysfs" only orders services of the same runlevel, and with
 # sysfs pulled in later cgroups found no /sys/fs/cgroup, did nothing and still said started.
-for s in sysfs devfs dmesg cgroups udev udev-trigger udev-settle; do add "$s" sysinit; done
+# lume-coldplug is udev-trigger with only the devices the launcher uses (fast-boot D7)
+for s in sysfs devfs dmesg cgroups udev lume-coldplug udev-settle; do add "$s" sysinit; done
 for s in modules sysctl hostname bootmisc syslog loopback lume-zram; do add "$s" boot; done
 # Power profile of each scenario (game-governor D2, D6): early in boot, with the `boot` profile
 add lume-power boot
 # Before the frontend: what a game uses (audio, input, saves). The USB network for push/dev
 # (lume-usb) starts next to it, and the hardware summary after it (fast-boot D5).
-for s in seatd alsa lume-mixer lume-persist lume-logd lume-usb lume-savesync lume-hostshare \
-	lume-input lume-hwsummary frontend lume-selftest; do
+for s in seatd alsa lume-mixer lume-persist lume-logd lume-usb lume-savesync \
+	lume-input lume-hwsummary frontend; do
 	add "$s" default
 done
 # After the frontend (build-speed D20, "after frontend" in their depend() or conf.d): the
@@ -79,14 +80,19 @@ done
 # (NetworkManager needs it). bluetooth only on the consoles, below (the vm kernel has no
 # Bluetooth, so bluetoothd would crash there).
 for s in lume-playlists lume-index lume-clock lume-sleep lume-card dbus networkmanager \
-	lume-ssh-wifi lume-netd; do
+	lume-ssh-wifi lume-netd lume-coldplug-late; do
 	add "$s" default
 done
 # Board services that live in the common overlay. lume-vmnet (virtual-gamepad 3.3): the vm's
-# local network of `lume vm --ssh` with root ssh for `lume dev`; never on a console.
+# local network of `lume vm --ssh` with root ssh for `lume dev`; never on a console, nor the
+# PC folder (lume-hostshare) and the self-test: both start before the frontend.
 case "$BOARD" in
 r36s) add lume-jack default ;;
-vm) add lume-vmnet default ;;
+vm)
+	add lume-vmnet default
+	add lume-hostshare default
+	add lume-selftest default
+	;;
 esac
 # Bluetooth by USB dongle (usb-device-access D10): the consoles' kernels have it
 case "$BOARD" in

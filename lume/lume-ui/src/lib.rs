@@ -14,6 +14,7 @@ pub mod lru;
 pub mod sdl;
 pub mod slots;
 pub mod state;
+pub mod startmarks;
 pub mod system;
 pub mod theme;
 pub mod volume;

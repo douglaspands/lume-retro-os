@@ -830,6 +830,18 @@ done
 starts=$(sed -n 's/^[^ ]* \([0-9]*\) boot OK started: \([a-z0-9]*\) .*/\1 \2/p' "$LOGS_DIR/events.log" | tr '\n' ' ')
 check "single card: three boots in one sequence, each with its console" '[ "$starts" = "1 ga36 2 r36s 3 ga36 " ]'
 check "single card: the counter is shared on ROMS" '[ "$(cat "$LOGS_DIR/.boot")" = 3 ]'
+### The start in two parts (fast-boot 4.3): the number at once, the events in the background
+rm -f "$LOGS_RAM"/*.pending "$LOGS_DIR"/events*.log
+echo 7 > "$LOGS_DIR/.boot"
+: > "$LOGS_DIR/.clean"
+cmd_number >/dev/null 2>&1
+check "start: the boot number is ready alone, with no event" \
+	'[ "$(cat "$LOGS_RAM/boot-n")" = 8 ] && [ "$(cat "$LOGS_DIR/.boot")" = 8 ] && [ ! -e "$LOGS_RAM/events.pending" ] && [ ! -e "$LOGS_DIR/events.log" ]'
+event frontend OK "started: lume"
+BOARD_FILE=$W/board cmd_boot_events >/dev/null 2>&1
+check "start: the second part has the previous boot, under the same number" \
+	'grep -q " 8 shutdown OK previous clean (boot 7)$" "$LOGS_DIR/events.log" && grep -q " 8 boot OK started: " "$LOGS_DIR/events.log" && [ ! -e "$LOGS_DIR/.clean" ]'
+check "start: an event written between the two parts is kept, with the number" 'grep -q " 8 frontend OK started: lume$" "$LOGS_DIR/events.log"'
 ### Card taken from a sleeping console (game-experience-tuning D11, task 9.3): the mark that
 ### lume-sleep leaves before the suspension, read by the next boot of each console
 rm -f "$LOGS_RAM"/*.pending "$LOGS_DIR"/events*.log "$LOGS_DIR"/.suspended-*

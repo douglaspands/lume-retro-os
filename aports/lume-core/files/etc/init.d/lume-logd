@@ -1,7 +1,8 @@
 #!/sbin/openrc-run
-# Logs de diagnóstico em ROMS/logs/ (D14): retrato do hardware, métricas, eventos.
-# Sobe antes dos serviços que registram eventos e para depois do frontend, para a
-# descarga final pegar o log dele e marcar o desligamento como limpo.
+# Diagnostic logs in ROMS/logs/ (D14): hardware snapshot, metrics, events.
+# Starts before the services that write events and stops after the frontend, so the last
+# flush takes its log and marks the shutdown as clean. Only the boot number is waited for;
+# the events of the start are written in the background (fast-boot 4.3).
 
 description="Diagnostic logs"
 pidfile=/run/lume-logd.pid
@@ -14,9 +15,9 @@ depend() {
 
 start() {
 	ebegin "Diagnostic logs in ROMS/logs"
-	/usr/libexec/lume/logd start
+	/usr/libexec/lume/logd number
 	start-stop-daemon --start --background --make-pidfile --pidfile "$pidfile" \
-		--exec /usr/libexec/lume/logd -- run
+		--exec /usr/libexec/lume/logd -- boot
 	eend $?
 }
 
