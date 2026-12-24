@@ -108,7 +108,7 @@ battery_guard() {
 	[ -z "$est" ] || emv=$((est / 1000))
 	t="$((BOOT_MIN_UV / 1000)) mV est"
 	[ "$BOOT_MIN_PCT" = 0 ] || t="$BOOT_MIN_PCT% or $t"
-	log "battery: ${cap:-?}% $mv mV est $emv mV $mode, below the boot minimum ($t); powering off"
+	warn "battery: ${cap:-?}% $mv mV est $emv mV $mode, below the boot minimum ($t); powering off"
 	${BAT_POWEROFF:-poweroff -f}
 	log "ERROR: battery: power off failed; booting on"
 	return 0

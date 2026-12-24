@@ -159,4 +159,6 @@ else
 	mount -o remount,ro "$BOOT_DIR"
 fi
 echo "$dst" > "$LUME_RUN/bootlog"
+# stdout is the serial (started by the inittab): only in the verbose mode; the syslog has it
+serial_verbose || exec > /dev/null
 log "boot log: $dst"

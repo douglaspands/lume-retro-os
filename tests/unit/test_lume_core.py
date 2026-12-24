@@ -258,6 +258,7 @@ EDITED_AFTER_MOVE = {
     # launcher-adjustments 2.4: the caution and warn tokens of the brightness risk zone
     "usr/share/lume/themes/material-dark/theme.toml",
     "usr/share/lume/themes/material-light/theme.toml",
+    "etc/conf.d/dmesg",  # fast-boot 2.3: OpenRC leaves the console level of the kernel alone
 }
 
 

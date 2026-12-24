@@ -54,10 +54,11 @@ def test_kernel_cmdline_and_boot_options():
     cmdline = re.search(r'^CONFIG_CMDLINE="(.*)"$', FRAGMENT, re.M).group(1)
     assert f"root=PARTUUID={disk}-01" in cmdline and "rootwait" in cmdline
     # the debug serial only (launcher-adjustments 11.2): the kernel writes nothing on the
-    # panel, the boot splash owns it; the serial keeps every line at the same level
+    # panel, the boot splash owns it; the serial only gets warnings and errors (fast-boot D4:
+    # the console prints the levels below loglevel, and 4 is a warning)
     assert f"console={tty},{baud}" in cmdline.split()
     assert not re.search(r"console=tty\d", cmdline)
-    assert "loglevel=6" in cmdline.split() and "quiet" not in cmdline
+    assert "loglevel=5" in cmdline.split() and "quiet" not in cmdline
     # the console of the splash: the approved 12x22 font, no cursor
     # 16.8 (the user, 2026-12-14): the small VGA 8x16 of before, not the 12x22 of 11.2
     assert "fbcon=font:VGA8x16" in cmdline.split() and "vt.global_cursor_default=0" in cmdline.split()

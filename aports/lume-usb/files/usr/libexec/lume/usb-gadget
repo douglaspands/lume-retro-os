@@ -119,9 +119,12 @@ MANUFACTURER="Lume Retro OS"
 GADGET=$CONFIGFS/usb_gadget/lume
 STORAGE=/storage
 
+# the priority decides what a quiet serial shows (fast-boot D4): errors yes, notices no
 say() {
+	local p=5
+	case "$1" in *ERROR:*) p=3 ;; esac
 	echo "usb: $1"
-	[ -w "$KMSG" ] && echo "lume-usb: $1" >> "$KMSG" 2>/dev/null
+	[ -w "$KMSG" ] && echo "<$p>lume-usb: $1" >> "$KMSG" 2>/dev/null
 	return 0
 }
 

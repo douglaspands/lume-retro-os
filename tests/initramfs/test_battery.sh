@@ -126,7 +126,7 @@ check "init: sources battery.sh after storage.sh (log)" '[ "$(line_of "^\. /lib/
 check "init: one call, on its own line" '[ "$(grep -c "battery_guard" "$INIT")" = 1 ] && grep -qx "battery_guard" "$INIT"'
 check "init: after /sys is mounted" '[ "$(line_of "^battery_guard$")" -gt "$(line_of "mount -t sysfs")" ]'
 check "init: before the disk search, setup_storage and every mount of the card" \
-	'[ "$(line_of "^battery_guard$")" -lt "$(line_of "find_disk()")" ] && [ "$(line_of "^battery_guard$")" -lt "$(line_of "setup_storage")" ] && [ "$(line_of "^battery_guard$")" -lt "$(line_of "mount_roms()")" ]'
+	'[ "$(line_of "^battery_guard$")" -lt "$(line_of "(find_disk ")" ] && [ "$(line_of "^battery_guard$")" -lt "$(line_of "setup_storage")" ] && [ "$(line_of "^battery_guard$")" -lt "$(line_of "mount_roms()")" ]'
 check "lib: no sleep, no mount, no wait, no write" '! grep -v "^[[:space:]]*#" ../../initramfs/lib/battery.sh | grep -Eq "sleep|mount|wait|udevadm|settle|> *\""'
 check "lib: emergency defaults in the image (voltage only, 3.30 V) and the 110 mOhm estimate" \
 	'grep -q "^BAT_GUARD=\${BAT_GUARD:-1}$" ../../initramfs/lib/battery.sh && grep -q "^BOOT_MIN_PCT=\${BOOT_MIN_PCT:-0}$" ../../initramfs/lib/battery.sh && grep -q "^BOOT_MIN_UV=\${BOOT_MIN_UV:-3300000}$" ../../initramfs/lib/battery.sh && grep -q "^BAT_IR_MOHM=110$" ../../initramfs/lib/battery.sh'
