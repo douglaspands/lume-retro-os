@@ -183,7 +183,8 @@ sem pergunta. O aprendido e o estado foram apagados depois, e o aparelho voltou 
 
 - **Sinais de vida, em ordem:** o logo do fabricante (U-Boot de fábrica), depois as
   mensagens do kernel no painel, o **LED azul** aceso (o kernel chegou ao `init`) e o menu
-  do RetroArch. *Tempo até o menu: a medir.*
+  do RetroArch. *Hoje é o launcher, 9,79 s depois do início do kernel (2026-12-24,
+  [LOGS.md](LOGS.md), "Tempos do boot").*
 - **Tela preta depois do logo:** o kernel não subiu ou o painel não acendeu. Se o LED
   azul acende, o kernel está rodando e o problema é o painel: os logs vão para a `ROMS`
   mesmo assim (`ROMS/logs/boot/`, pelo PC).

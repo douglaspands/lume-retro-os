@@ -585,6 +585,21 @@ Roteiros prontos em `tests/device/scripts/`: `open-close-<sistema>.toml` (nes, s
 gba, megadrive, psx; o primeiro jogo de cada um) e `launcher-screens.toml` (as telas de
 referência do `dev shot`). Ex.: `lume dev run open-close-gba`.
 
+### Testes do boot e das telas de carregamento
+
+Da change `fast-boot`; cada um roda num console no cabo, com `--host <endereço>` (`-h` mostra as
+opções). Nenhum mostra nome de jogo.
+
+| Script em `tests/device/` | O que confere |
+| :--- | :--- |
+| `boot_timing.py` | o tempo de cada etapa em vários boots e a comparação entre dois builds ([LOGS.md](LOGS.md), "Tempos do boot") |
+| `splash_time.py` | o tempo de abrir um jogo e de voltar ao launcher, com o cache de disco vazio, e o clock depois; `--compare a.json b.json` |
+| `lists_check.py` | as listas do launcher e do RetroArch, que são feitas depois do launcher: um jogo posto no cartão aparece no boot seguinte e some ao ser tirado |
+| `early_game.py` | um jogo aberto logo depois do boot: imagem, som, controle e saves. O cabo só responde de 3 a 5 s depois do launcher, então o primeiro segundo fica para um teste à mão |
+| `frontend_fails.py` | o launcher falhando 3 vezes: o PC continua entrando pelo cabo. Troca o launcher só na RAM e reinicia o console no fim |
+
+Uma otimização do boot só fica se a mediana de 5 boots melhorar mais que a variação entre eles.
+
 ## Jogos de teste no cartão: `lume dev roms push`
 
 Change `game-experience-tuning` (D10). O conjunto de teste padrão fica em `var/roms_test/`

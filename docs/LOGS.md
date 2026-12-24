@@ -286,6 +286,30 @@ consoles eles vêm do mesmo contador de 24 MHz e começam juntos. O monotônico 
 linha `clocksource: Switched to clocksource arch_sys_counter` (0,05 s no GA36 e 0,29 s no R36S), e
 só o que se perder ali os separa: a diferença é menor que esses valores e não cresce no boot.
 
+**Tempos de referência** (build normal `20261224-115124`, mediana de 5 boots, 2026-12-24). Metas da
+spec: 8 s no GA36 e 10 s no R36S até o primeiro quadro.
+
+| Etapa (s) | GA36 | R36S |
+| :--- | ---: | ---: |
+| `initramfs` | 1,28 | 2,17 |
+| `root` | 2,05 | 3,20 |
+| `roms` | 2,23 | 3,40 |
+| `services` | 2,31 | 3,54 |
+| `frontend` | 6,51 | 8,72 |
+| `first-frame` | 7,58 | 9,79 |
+
+**A ordem do boot** (`fast-boot` D5 e D7): antes do launcher roda só o que ele ou o primeiro jogo
+usa. Um serviço novo que o launcher não usa entra depois do `lume-first-frame`.
+
+| Quando | O que roda |
+| :--- | :--- |
+| Antes do launcher | `lume-coldplug` (só os dispositivos que o launcher usa) e, em segundo plano, a leitura antecipada das bibliotecas dele (`readahead`); `seatd`, `lume-input`, configuração persistida, saves e som |
+| Ao lado dele, sem segurá-lo | a rede USB (`lume-usb`): o PC entra por SSH mesmo com o launcher falhando |
+| Depois do primeiro quadro (`lume-first-frame`, espera de no máximo 15 s) | os outros dispositivos (`lume-coldplug-late`: dongles USB, decodificador de vídeo), rede, Bluetooth, listas do RetroArch, índice de jogos, resumo de hardware |
+
+Com um PC no cabo, um boot pode registrar `link FAIL search: no center at <endereço> in 30 s`: é o
+console procurando outro console Lume no cabo, e não uma falha.
+
 **Medir vários boots.** `tests/device/boot_timing.py` lê essa seção de vários boots de um console
 no cabo e mostra, por etapa e por build, a mediana, o menor e o maior do tempo desde o kernel e da
 duração da etapa:

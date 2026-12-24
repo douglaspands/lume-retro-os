@@ -338,7 +338,8 @@ recebe o uid (os dois são 1000).
 
 ### Medidas do lume-launcher (2026-11-14, build `20261114-143705`, boot 46)
 
-- **Boot:** `boot OK completed: frontend in 32.5s from kernel`, mais ~0,9 s até o `lume-ui`
+- **Boot** (medida antiga; em 2026-12-24 são 7,58 s até o launcher, [LOGS.md](LOGS.md), "Tempos do
+  boot"): `boot OK completed: frontend in 32.5s from kernel`, mais ~0,9 s até o `lume-ui`
   ter o renderer pronto. O kernel e o `initramfs` terminam em 3,2 s; o resto é o OpenRC
   (P-58).
 - **Fim do jogo até a grade:** 0,80–0,93 s em 3 rodadas (meta de 1 s), sempre no mesmo jogo

@@ -93,4 +93,4 @@ Fora desta change desde 2026-12-24: P-154.
 
 - [x] 7.1 (2026-12-24, build `20261224-115124`: GA36 7,58 s, R36S 9,79 s) Build completo dos dois consoles e comparação com a linha de base: 5 boots cada, etapa por etapa, com as metas da spec (GA36 8 s, R36S 10 s). Verificação: tabela final e evento de fim de boot.
 - [ ] 7.2 Prova do usuário (J3): ligar pelo botão, abrir um jogo logo, desligar e ligar de novo, com e sem o cabo. Verificação: nada falta no launcher nem no jogo.
-- [ ] 7.3 Documentação: `docs/LOGS.md`, `docs/BUILD.md`, os dois bring-ups e a P-58 em `docs/PENDENCIAS.md`. Verificação: revisão na sessão principal.
+- [x] 7.3 (2026-12-24, na sessão principal; a P-58 vai para as concluídas ao arquivar) Documentação: `docs/LOGS.md`, `docs/BUILD.md`, os dois bring-ups e a P-58 em `docs/PENDENCIAS.md`. Verificação: revisão na sessão principal.
