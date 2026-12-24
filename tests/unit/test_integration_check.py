@@ -212,6 +212,22 @@ def test_boot_time_over_the_noise_fails_and_a_missing_event_fails():
     assert failed(r) == ["boot time"]
 
 
+def test_boot_line_with_the_first_frame():
+    # fast-boot 1.1: the same line, longer; the boots before it still count
+    done = "2026-12-24T10:00:20 {} boot OK completed: frontend in 14.130005s from kernel{}\n"
+    boots = ic.parse_boots(BOOTS + done.format(44, ", first frame in 16.874312s")
+                           + done.format(45, ", no first frame") + done.format(46, ""))
+    assert boots[43] == {"console": "ga36", "secs": 34.4}
+    assert boots[44] == {"secs": 14.130005, "first_frame": 16.874312}
+    assert boots[45] == {"secs": 14.130005, "first_frame": None}
+    assert boots[46] == {"secs": 14.130005}
+    for n, bad in ((43, []), (44, []), (45, ["boot first frame"]), (46, [])):
+        r = rep()
+        ic.check_boot(r, boots, n, 34.4, "x", 3.0)
+        assert failed(r) == bad, n
+        assert r.data["boot_s"] == boots[n]["secs"]
+
+
 def test_previous_boot_arguments():
     assert ic.parse_previous(["33.1"], ["r36s"]) == {"r36s": 33.1}
     assert ic.parse_previous(["ga36=33", "r36s=29.5"], ["ga36", "r36s"]) == {"ga36": 33.0, "r36s": 29.5}
