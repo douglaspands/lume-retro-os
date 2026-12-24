@@ -94,7 +94,10 @@ check "serial: no color codes" '! grep -q "$E" "$D/ttyS1"'
 check "nothing on /dev/console with a serial" '[ ! -s "$W/stdout" ]'
 sed -i '/ERROR/d; /!!/d' "$W/openrc"
 runtee "$W/serial-tty"
-check "no failure: nothing in the kernel log" '[ ! -s "$D/kmsg" ]'
+check "no failure: only the services mark in the kernel log (fast-boot 1.1)" '[ "$(cat "$D/kmsg")" = "<5>lume: services starting (OpenRC)" ]'
+: > "$D/kmsg"
+RC_OPENRC=$W/openrc RC_DEV=$D RC_SERIAL_FILE=$W/serial-tty sh "$RCTEE" default
+check "the services mark: only at the first runlevel" '[ ! -s "$D/kmsg" ]'
 sed -i 's/^echo " \* Starting frontend/echo " * ERROR: lume-usb failed to start" >\&2\necho " * Starting frontend/' "$W/openrc"
 runtee "$W/no-serial"
 check "no serial: the output stays on /dev/console" '[ "$(grep -c "" "$W/stdout")" = 4 ] && [ ! -s "$D/tty1" ]'

@@ -1,15 +1,71 @@
 #!/bin/sh
-# Log deste boot (kernel + serviços + resumo de hardware) em ROMS/logs/boot/boot-<n>.log,
-# com o contador de boot comum a todos os logs (D14) e keep_boots do logs.conf.
-# Sem ROMS, vai para BOOT/logs/ (mantendo 10), gravável só durante a escrita.
-# Também registra os eventos de fim de boot: serviços com falha e tempo até o frontend.
-# Roda pelo inittab (::once:) depois do runlevel default, quando o rc.log está completo.
-. /usr/libexec/lume/lib.sh
-. /usr/libexec/lume/logs.sh
-FALLBACK_DIR=/boot/logs
+# Log of this boot (kernel, services and hardware summary) in ROMS/logs/boot/boot-<n>.log, with
+# the boot counter shared by every log (D14) and the keep_boots of logs.conf.
+# Without ROMS it goes to BOOT/logs/ (10 kept), writable only while it is written.
+# It also records the end of boot events: the services that failed and the time to the frontend
+# and to the launcher's first frame (fast-boot D1).
+# Run by the inittab (::once:) after the default runlevel, when rc.log is complete.
+#
+# The step times (section "== boot steps" of the log and the event `boot OK completed`) are a
+# format frozen in docs/LOGS.md, "Tempos do boot": tests/logs/test_bootlog.sh keeps it.
+# BOOTLOG_LIBDIR, FIRST_FRAME, RC_LOG, FALLBACK_DIR and BOOT_DIR only change for the tests.
+LIBEXEC=${BOOTLOG_LIBDIR:-/usr/libexec/lume}
+. "$LIBEXEC/lib.sh"
+. "$LIBEXEC/logs.sh"
+BOOT_DIR=${BOOT_DIR:-/boot}
+FALLBACK_DIR=${FALLBACK_DIR:-$BOOT_DIR/logs}
 FALLBACK_KEEP=10
+RC_LOG=${RC_LOG:-/var/log/rc.log}
+# written once a boot by lume-ui, right after its first frame is on the screen: seconds of
+# CLOCK_MONOTONIC, "16.874312" (lume-core steptimes.rs, mark_first_frame)
+FIRST_FRAME=${FIRST_FRAME:-/run/user/1000/lume/boot-first-frame}
+# how long the first frame is waited for, in seconds (the splash gives the launcher as long,
+# LAUNCHER_MAX_MS); nothing of the boot waits for this script
+FIRST_FRAME_WAIT=20
 
-write_log() {  # destino
+# wait_first_frame: FF = the time of the launcher's first frame, or "none" when it did not come
+# within FIRST_FRAME_WAIT or the session gave the frontend up
+wait_first_frame() {
+	local i=0
+	while :; do
+		FF=""
+		# a line without its end is still being written: read fails and it is read again
+		if [ -f "$FIRST_FRAME" ] && read -r FF < "$FIRST_FRAME"; then
+			case "$FF" in ''|*[!0-9.]*) ;; *) return 0 ;; esac
+		fi
+		FF=none
+		[ "$i" -lt "$FIRST_FRAME_WAIT" ] || return 0
+		# the third failure takes a few seconds: the kernel log is not read before that
+		if [ "$i" -ge 3 ] && dmesg | grep -q '\] lume: frontend stopped after '; then return 0; fi
+		sleep 1
+		i=$((i + 1))
+	done
+}
+
+# boot_steps <first frame>: "<step> <seconds from the kernel start>", one line per step, always
+# the six of them in this order; "-" for a step with no mark. The first line of each mark counts.
+boot_steps() {
+	dmesg | awk -v ff="$1" '
+		function mark(step,   s) {
+			if (step in at) return
+			s = $0
+			sub(/^\[ */, "", s)
+			sub(/\].*/, "", s)
+			at[step] = s
+		}
+		/^\[ *[0-9.]+\] Run \/init as init process/ { mark("initramfs") }
+		/^\[ *[0-9.]+\] lume: root: / { mark("root") }
+		/^\[ *[0-9.]+\] lume: ROMS mounted at / { mark("roms") }
+		/^\[ *[0-9.]+\] lume: services starting/ { mark("services") }
+		/^\[ *[0-9.]+\] lume: frontend started: / { mark("frontend") }
+		END {
+			if (ff != "") at["first-frame"] = ff
+			n = split("initramfs root roms services frontend first-frame", step, " ")
+			for (i = 1; i <= n; i++) print step[i], (step[i] in at) ? at[step[i]] : "-"
+		}'
+}
+
+write_log() {  # destination
 	{
 		echo "== Lume Retro OS: boot $(boot_n) ($(date '+%Y-%m-%d %H:%M:%S %Z'))"
 		# the single card boots on both consoles and their logs share ROMS/logs/
@@ -17,23 +73,37 @@ write_log() {  # destino
 		echo "== boot_id: $(cat /proc/sys/kernel/random/boot_id)"
 		echo "== cmdline: $(cat /proc/cmdline)"
 		echo
+		echo "== boot steps (seconds from the kernel start)"
+		boot_steps "$FF"
+		echo
 		echo "== kernel (dmesg)"
 		dmesg
 		echo
 		echo "== services (OpenRC)"
-		cat /var/log/rc.log 2>/dev/null
+		cat "$RC_LOG" 2>/dev/null
 		echo
 		echo "== hardware summary"
 		cat "$LUME_RUN/hwsummary" 2>/dev/null
 	} > "$1"
 }
 
-# Eventos de fim de boot
-sed -n 's/.*ERROR: \([^ ]*\) failed to start.*/\1/p' /var/log/rc.log 2>/dev/null | sort -u |
+# End of boot events
+sed -n 's/.*ERROR: \([^ ]*\) failed to start.*/\1/p' "$RC_LOG" 2>/dev/null | sort -u |
 	while read -r svc; do event service FAIL "$svc failed to start (see boot/boot-$(boot_n).log)"; done
-t=$(dmesg | sed -n 's/^\[ *\([0-9.]*\)\] lume: frontend started.*/\1/p' | head -n 1)
+started=$(dmesg | sed -n 's/^\[ *\([0-9.]*\)\] lume: frontend started: *\(.*\)/\1 \2/p' | head -n 1)
+t=${started%% *}
+# only the launcher ("lume") says when it drew: another frontend is not waited for, and its
+# event ends at the frontend, as before
+FF="" first=""
+if [ "${started#* }" = lume ]; then
+	wait_first_frame
+	case "$FF" in
+	none) first=", no first frame" ;;
+	*) first=", first frame in ${FF}s" ;;
+	esac
+fi
 if [ -n "$t" ]; then
-	event boot OK "completed: frontend in ${t}s from kernel"
+	event boot OK "completed: frontend in ${t}s from kernel$first"
 else
 	event boot FAIL "completed without frontend starting"
 fi
@@ -47,9 +117,9 @@ if logs_on_disk; then
 	rm -f "$tmp"
 	logs_flush
 else
-	# Sem ROMS: BOOT/logs/, com numeração própria
-	mountpoint -q /boot || exit 0
-	mount -o remount,rw /boot || { log "ERROR: failed to write boot log"; exit 1; }
+	# Without ROMS: BOOT/logs/, with its own numbers
+	mountpoint -q "$BOOT_DIR" || exit 0
+	mount -o remount,rw "$BOOT_DIR" || { log "ERROR: failed to write boot log"; exit 1; }
 	mkdir -p "$FALLBACK_DIR"
 	last=$(ls "$FALLBACK_DIR" 2>/dev/null | sed -n 's/^boot-\([0-9][0-9]*\)\.log$/\1/p' | sort -n | tail -n 1)
 	dst="$FALLBACK_DIR/boot-$(( ${last:-0} + 1 )).log"
@@ -58,7 +128,7 @@ else
 	set -- $(ls "$FALLBACK_DIR" | sed -n 's/^boot-\([0-9][0-9]*\)\.log$/\1/p' | sort -n)
 	while [ $# -gt $FALLBACK_KEEP ]; do rm -f "$FALLBACK_DIR/boot-$1.log"; shift; done
 	sync
-	mount -o remount,ro /boot
+	mount -o remount,ro "$BOOT_DIR"
 fi
 echo "$dst" > "$LUME_RUN/bootlog"
 log "boot log: $dst"

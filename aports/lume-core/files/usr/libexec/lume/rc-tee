@@ -53,6 +53,10 @@ rc_filter() {
 	}'
 }
 
+# The first runlevel: the mark of the services' start in the kernel log (fast-boot D1, read by
+# bootlog for the step times; docs/LOGS.md). The shell's own write, no process.
+[ "${1:-}" = sysinit ] && { echo "<5>lume: services starting (OpenRC)" > "$DEV/kmsg"; } 2>/dev/null
+
 if [ -n "$SERIAL" ] && { [ -c "$DEV/$SERIAL" ] || [ -n "${RC_DEV:-}" ]; }; then
 	"$OPENRC" "$@" 2>&1 | rc_filter > "$DEV/$SERIAL"
 else
