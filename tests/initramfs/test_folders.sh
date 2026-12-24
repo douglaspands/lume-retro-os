@@ -1,7 +1,7 @@
 #!/bin/busybox sh
 # Tests of make_folders of the initramfs: roms/ports/ comes ready for the games, with an
 # empty gamelist.xml and images/ (game-experience-tuning 18.1), never over what the user has.
-# Needs only busybox: busybox sh tests/initramfs/test_folders.sh
+# Needs busybox and jq (the builder container): busybox sh tests/initramfs/test_folders.sh
 set -u
 cd "$(dirname "$0")"
 . ../../initramfs/lib/storage.sh
@@ -53,6 +53,24 @@ check "no catalog: no roms/ports" '[ ! -e "$S/roms/ports" ] && [ -d "$S/saves" ]
 
 ### 6. Only ports gets it (the list is data, one place to extend)
 check "list: ports only" '[ "$GAMELIST_SYSTEMS" = ports ]'
+
+### 7. The system list of the build (fast-boot 2.1): read by the shell alone
+printf 'nes\nn64\nports\n' > "$W/ids"
+read_system_ids "$W/ids"
+check "ids: read in order" '[ "$SYSTEM_IDS" = " nes n64 ports" ]'
+printf 'nes\n\n../x\nA b\nsnes' > "$W/ids"
+read_system_ids "$W/ids"
+check "ids: blank and bad lines left out, last line without newline kept" '[ "$SYSTEM_IDS" = " nes snes" ]'
+: > "$W/ids"
+check "ids: an empty list fails" '! read_system_ids "$W/ids" && [ -z "$SYSTEM_IDS" ]'
+check "ids: a missing list fails" '! read_system_ids "$W/none" && [ -z "$SYSTEM_IDS" ]'
+# the package line that writes the list, run on the real catalog
+jq -r '.systems[].id' ../../aports/lume-games/files/usr/share/lume/systems.json > "$W/ids"
+read_system_ids "$W/ids"
+check "ids: every system of the catalog is taken" '[ "$(echo $SYSTEM_IDS | wc -w)" = "$(jq ".systems | length" ../../aports/lume-games/files/usr/share/lume/systems.json)" ]'
+check "ids: the package writes the list that way" 'grep -qF "jq -r '"'.systems[].id'"'" ../../aports/lume-games/APKBUILD'
+# what waits for the kernel random numbers must not come back to the init
+check "init: no jq" '! grep -v "^[[:space:]]*#" ../../initramfs/init | grep -qw jq'
 
 rm -rf "$W"
 echo "folders: $FAILS failure(s)"

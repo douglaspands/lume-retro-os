@@ -176,16 +176,12 @@ mount_root "$BOARD" /boot /slots /lower /rw /newroot /modules
 
 if [ -n "$ROMS_MOUNTED" ]; then
 	if mount --move /roms /newroot/storage; then
-		CATALOG=/newroot/usr/share/lume/systems.json
-		if [ -f "$CATALOG" ]; then
-			# absolute path: the initramfs PATH has no /usr/bin
-			IDS=$(chroot /newroot /usr/bin/jq -r '.systems[].id' /usr/share/lume/systems.json) \
-				|| log "ERROR: failed to read catalog"
-			make_folders /newroot/storage $IDS
-		else
-			log "ERROR: catalog $CATALOG missing"
-			make_folders /newroot/storage
-		fi
+		# the ids come from a text file of the build, never from jq here: libjq asks for random
+		# numbers, and the kernel has none ready this early (5 s on the GA36, fast-boot D2)
+		SYSTEM_IDS=""
+		read_system_ids /newroot/usr/share/lume/system-ids \
+			|| log "ERROR: no system list in the root; only the basic folders are made"
+		make_folders /newroot/storage $SYSTEM_IDS
 		README=/newroot/usr/share/lume/LEIA-ME.txt
 		if [ -f "$README" ] && ! cmp -s "$README" /newroot/storage/LEIA-ME.txt; then
 			cp "$README" /newroot/storage/LEIA-ME.txt
