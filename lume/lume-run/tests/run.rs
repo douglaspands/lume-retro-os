@@ -232,6 +232,12 @@ fn drain(r: &mut fs::File, acc: &mut String) {
     }
 }
 
+/// What the power service got but for the loading screens' lines (fast-boot D12), which
+/// `power_fifo_gets_game_before_the_game_runs_and_end_after_it_exits` checks.
+fn scenarios(got: &str) -> String {
+    got.split_inclusive('\n').filter(|l| !l.starts_with("loading ")).collect()
+}
+
 #[test]
 fn power_fifo_gets_game_before_the_game_runs_and_end_after_it_exits() {
     let e = setup("power", false);
@@ -246,12 +252,15 @@ fn power_fifo_gets_game_before_the_game_runs_and_end_after_it_exits() {
     drain(&mut r, &mut got);
     // the game is running: `game` is there, `end` is not; the per-game key (D18), never the name
     let line = format!("game snes fakecore {}\n", lume_core::power::game_key("/storage/roms/snes/Secret Name.bin"));
-    assert_eq!(got, line);
+    // the loading screen came up first: the top clock before anything of the game (fast-boot D12)
+    assert!(got.starts_with(&format!("loading on\n{line}")), "{got}");
+    assert_eq!(scenarios(&got), line);
     assert!(!got.contains("Secret"));
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
     drain(&mut r, &mut got);
-    assert_eq!(got, format!("{line}end\n"));
+    // no progress folder here, so no first frame to wait for: the clock went back at once
+    assert_eq!(got, format!("loading on\n{line}loading off\nend\n"));
 }
 
 #[test]
@@ -269,7 +278,7 @@ fn power_end_comes_after_a_forced_kill() {
     assert_eq!(wait(&mut run, Duration::from_secs(10)), 0);
     let mut got = String::new();
     drain(&mut r, &mut got);
-    assert_eq!(got, format!("game ports fakecore {}\nend\n", lume_core::power::game_key("ports/Secret Name.bin")));
+    assert_eq!(scenarios(&got), format!("game ports fakecore {}\nend\n", lume_core::power::game_key("ports/Secret Name.bin")));
     assert!(!alive(game_pid));
     unsafe { libc::kill(grand, libc::SIGKILL) };
 }
@@ -284,7 +293,7 @@ fn power_native_runner_uses_the_runner_as_core() {
     assert_eq!(wait(&mut e.spawn(&[]), Duration::from_secs(5)), 0);
     let mut got = String::new();
     drain(&mut r, &mut got);
-    assert_eq!(got, "game ports sh\nend\n");
+    assert_eq!(scenarios(&got), "game ports sh\nend\n");
 }
 
 /// A fake runner that writes its own environment to `$1`, then writes each following
@@ -1962,7 +1971,7 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     assert_eq!(n[0], "note ok 5000 Linked with the GA36|Link cable connected|");
     // 5.7: the match runs in the performance mode, switched in the running game
     wait_power(&mut pw, &mut power, "match on\n");
-    assert!(power.starts_with("game gba pk ") && !power.contains("end\n"), "{power}");
+    assert!(scenarios(&power).starts_with("game gba pk ") && !power.contains("end\n"), "{power}");
     // the cable goes: lume-link stops; the notice, the game goes on
     fs::remove_file(e.dir.join("run/link/state")).unwrap();
     let n = wait_notes(&e, 2);
@@ -1986,7 +1995,7 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     assert!(!e.dir.join("xdg/lume/link-auto").exists());
     // the second match on, then the game's end clears it in the power service
     drain(&mut pw, &mut power);
-    assert!(power.ends_with("match off\nmatch on\nend\n"), "{power}");
+    assert!(scenarios(&power).ends_with("match off\nmatch on\nend\n"), "{power}");
 }
 
 /// Waits until the power FIFO got `line` (everything read so far in `acc`).
@@ -2603,7 +2612,7 @@ fn a_console_without_the_game_opens_the_core_alone_connects_and_runs_in_the_perf
     // the user's rule (2026-12-21): the BIOS waiting for the program runs in the performance
     // mode from the launch, not only once the game is up
     wait_power(&mut pw, &mut power, "match on\n");
-    assert!(power.starts_with("game gba gpsp_lume"), "{power}");
+    assert!(scenarios(&power).starts_with("game gba gpsp_lume"), "{power}");
     fs::write(ram.join("gpSP.srm"), b"x").unwrap();
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);

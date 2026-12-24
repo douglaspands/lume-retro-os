@@ -325,6 +325,9 @@ fn main() -> ExitCode {
             }
         }
         if let Some(exit) = app.exit {
+            if matches!(exit, lume_ui::app::Exit::Launch) {
+                app.announce_loading();
+            }
             break exit;
         }
         if app.start_update {

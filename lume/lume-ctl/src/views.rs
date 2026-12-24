@@ -103,7 +103,7 @@ pub fn table() -> Vec<View> {
             dir: powerstate::dir,
             contract: Some(powerstate::VERSIONS),
             legacy: Legacy::File(powerstate::state_path),
-            requests: "menu | idle | end | reload | suspend | resume | match on|off | game <system> <core> [<key>]",
+            requests: "menu | idle | end | reload | suspend | resume | match on|off | loading on|off | game <system> <core> [<key>]",
             send: Some(send_power),
         },
         View {
