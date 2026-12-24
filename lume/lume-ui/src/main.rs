@@ -20,6 +20,8 @@ fn main() -> ExitCode {
     use lume_ui::system::RealSystem;
 
     let log = |m: &str| lume_core::log::line("lume-ui", m);
+    use lume_core::steptimes::monotonic_us;
+    let mut marks = lume_ui::startmarks::StartMarks::new(monotonic_us());
     let loaded = match lume_core::catalog::load_all("lume-ui", true) {
         Ok(l) => l,
         Err(e) => {
@@ -27,6 +29,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    marks.mark("catalog", monotonic_us());
     let paths = Paths {
         storage: lume_core::paths::storage(),
         share: lume_core::paths::share(),
@@ -37,11 +40,13 @@ fn main() -> ExitCode {
     let _ = std::fs::create_dir_all(&paths.runtime);
     let card = paths.storage.join("system/lume");
     let mut app = App::new(paths, loaded.catalog, loaded.runners, &lume_core::paths::arch(), RealSystem::new());
+    marks.mark("library", monotonic_us());
 
     let Some(font) = lume_ui::font::Font::bundled() else {
         log("no font in /usr/share/lume/fonts");
         return ExitCode::FAILURE;
     };
+    marks.mark("font", monotonic_us());
     // linear scaling (SDL2's SDL_RENDER_SCALE_QUALITY=1, removed in SDL3): set on each texture
     // by lume_ui::sdl, as the Dock's logos and symbols are masks drawn smaller than decoded
     // LUME_SCREENSHOT=out.png [LUME_KEYS=Right,A,...] [LUME_SIZE=640x480]: draws one frame in
@@ -70,6 +75,7 @@ fn main() -> ExitCode {
         }
     };
     let video = sdl.video().expect("SDL video");
+    marks.mark("sdl", monotonic_us());
     // without the display (KMSDRM busy right after a restart) SDL falls back to a driver that
     // shows nothing: fail, so the session starts the frontend again (seen on the GA36)
     // ("evdev" is SDL3's dummy driver with evdev input)
@@ -86,7 +92,18 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    marks.mark("window", monotonic_us());
+    // The screen before the launcher (the boot splash, the end of a game) leaves only with its
+    // bar full (launcher-adjustments 16.9): the exit task ends done and the splash is asked to
+    // finish. Asked here, before the renderer (Mesa, the longest step of the start), so the
+    // bar's last run goes on meanwhile and the first frame does not wait for it (fast-boot 5.2);
+    // the first frame still goes to the screen (where SDL's KMSDRM takes the CRTC) only after
+    // the answer, FINISH_WAIT at most.
+    // The boot's step 4 ends here, before that last run (16.7, 16.9).
+    let ready_us = monotonic_us();
+    let handover = lume_ui::loading::Handover::begin(&lume_core::progress::dir(), &lume_core::steptimes::path());
     let canvas = sdl3::render::create_renderer(window, None).expect("SDL renderer");
+    marks.mark("renderer", monotonic_us());
     // SDL2's present_vsync: SDL_RenderPresent waits for the vertical blank
     // SAFETY: the renderer is alive (owned by `canvas`)
     if !unsafe { sdl3::sys::render::SDL_SetRenderVSync(canvas.raw(), 1) } {
@@ -223,13 +240,9 @@ fn main() -> ExitCode {
     const IDLE: Duration = Duration::from_secs(1);
     // the first screen is the menu scenario for the power service (D9)
     app.announce_menu();
-    // The screen before the launcher (the boot splash, the end of a game) leaves only with its
-    // bar full (launcher-adjustments 16.9): the exit task ends done and the splash is asked to
-    // finish now; the first frame is drawn meanwhile and goes to the screen (where SDL's KMSDRM
-    // takes the CRTC) only once that screen showed its full bar, FINISH_WAIT at most.
-    // the boot's step 4 ends when the launcher is ready, before that last run (16.7, 16.9)
-    let ready_us = lume_core::steptimes::monotonic_us();
-    let handover = lume_ui::loading::Handover::begin(&lume_core::progress::dir(), &lume_core::steptimes::path());
+    marks.mark("ready", monotonic_us());
+    // asked for before the renderer was made (above): the first frame goes to the screen only
+    // once the screen before it showed its full bar
     c.before_next_present(move || {
         if let Some(m) = handover.wait() {
             lume_core::log::line("lume-ui", &m);
@@ -240,6 +253,7 @@ fn main() -> ExitCode {
     // (2026-11-17). One extra frame at start costs a few ms.
     app.draw(&mut c);
     let mut redraw = true;
+    marks.mark("frame", monotonic_us());
     let mut first_frame = true;
     let code = loop {
         if redraw && !app.sleeping {
@@ -253,6 +267,8 @@ fn main() -> ExitCode {
             // swap did. The moment goes to RAM for the boot log (fast-boot D1), in the thread
             // below: the loop is not held
             let shown_us = lume_core::steptimes::monotonic_us();
+            marks.mark("shown", shown_us);
+            log(&marks.line());
             // the boot's splash ends here: its step times are learned once a boot, in a thread,
             // after the launcher is on the screen (launcher-adjustments 16.7); step 4 counts
             // until the launcher was ready, without the bar's last run (16.9)
