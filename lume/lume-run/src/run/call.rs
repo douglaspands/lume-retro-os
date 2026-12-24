@@ -149,13 +149,13 @@ impl Run {
                 Step::HostInPlace { invite } => {
                     // the game runs again, then RetroArch hosts in it (a toggle: never twice)
                     self.close_overlays(l, pid, input, ov);
-                    if !ov.auto.as_ref().is_some_and(|a| a.hosting) {
-                        linkrun::ask_host(self.ra_port);
-                        if let Some(a) = ov.auto.as_mut() {
-                            a.hosting = true;
-                        }
+                    let server = st.as_ref().and_then(|s| s.play.as_ref()).and_then(|p| p.start.as_ref()).map(|s| s.server.ip()).filter(|ip| !ip.is_unspecified());
+                    if self.host_in_place(ov, server) {
+                        log(&format!("link: call: invitation {invite} accepted, hosting in place on port {}", linkrun::STANDBY_PORT));
+                    } else {
+                        log(&format!("link: call: invitation {invite}: no link address to host on: no match"));
+                        lume_core::link::send(&Request::End { invite, reason: lume_core::link::Reason::StartFailed });
                     }
-                    log(&format!("link: call: invitation {invite} accepted, hosting in place on port {}", linkrun::STANDBY_PORT));
                 }
                 Step::Ready { invite } => {
                     lume_core::link::send(&Request::Ready { invite });

@@ -117,7 +117,7 @@ pub struct AutoLink {
     prepared: Option<u32>,
     begun: Option<u32>,
     /// RetroArch hosts already (the toggle would turn it off)
-    pub hosting: bool,
+    pub hosting: Option<std::net::IpAddr>,
     /// the host's watch of its match
     watch: Option<Watch>,
 }

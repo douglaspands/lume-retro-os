@@ -1964,6 +1964,8 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     let r = wait_requests(&mut fifo, &mut acc, 3);
     assert_eq!(r[1..], [Request::Ready { invite: 16777217 }, Request::Serving { invite: 16777217, port: 55435 }]);
     ra.wait_for("NETPLAY_HOST_TOGGLE");
+    // D11: RetroArch listens on the link address only, read from the file it was given
+    assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-bind")).unwrap(), "10.55.0.202\n");
     let copies = e.dir.join("storage/saves/.link-copies/gba/a");
     assert_eq!(fs::read_dir(&copies).unwrap().count(), 1, "the save copied before the match (6.2)");
     auto_state(&e, own(),"match", 1, 16777217, Some(("1,2", "10.55.0.202:55435")));
@@ -1987,11 +1989,23 @@ fn the_center_copies_the_save_hosts_in_place_once_and_tells_the_match() {
     auto_state(&e, 1,"match", 1, 16777218, Some(("1,2", "10.55.0.202:55435")));
     wait_notes(&e, 3);
     assert_eq!(ra.plain().iter().filter(|c| *c == "NETPLAY_HOST_TOGGLE").count(), 1, "a toggle: never twice");
+    // the cable back with another console, another address: the old host ends, a new one starts
+    auto_state(&e, 1, "starting", 1, 16777219, Some(("1,2", "10.55.8.214:0")));
+    let r = wait_requests(&mut fifo, &mut acc, 8);
+    assert_eq!(r[6..], [Request::Ready { invite: 16777219 }, Request::Serving { invite: 16777219, port: 55435 }]);
+    assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-bind")).unwrap(), "10.55.8.214\n");
+    let end = Instant::now() + Duration::from_secs(3);
+    while ra.plain().iter().filter(|c| *c == "NETPLAY_HOST_TOGGLE").count() < 3 {
+        assert!(Instant::now() < end, "{:?}", ra.plain());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    auto_state(&e, 1, "match", 1, 16777219, Some(("1,2", "10.55.8.214:55435")));
+    wait_notes(&e, 4);
     // the player ends the game: the match ends for the other, the game is no longer busy
     fs::write(e.dir.join("exit"), "").unwrap();
     assert_eq!(wait(&mut run, Duration::from_secs(5)), 0);
     let r = requests(&mut fifo, &mut acc);
-    assert_eq!(r[6..], [Request::End { invite: 16777218, reason: Reason::Quit }, Request::Busy { on: false, auto: None }]);
+    assert_eq!(r[8..], [Request::End { invite: 16777219, reason: Reason::Quit }, Request::Busy { on: false, auto: None }]);
     assert!(!e.dir.join("xdg/lume/link-auto").exists());
     // the second match on, then the game's end clears it in the power service
     drain(&mut pw, &mut power);
@@ -2404,10 +2418,14 @@ fn a_gba_game_calls_the_other_console_and_hosts_in_place() {
     // the old session's reason is not this call's end
     std::thread::sleep(Duration::from_millis(1200));
     assert!(menu_lines(&e).last().unwrap().contains("Invitation sent"));
-    // lume-link shows it, then the R36S accepts: the menu closes, RetroArch hosts in the game
+    // lume-link shows it, then the R36S accepts: the menu closes, RetroArch hosts in the game,
+    // on this console's address of the cable (D11; the session says it only at the match)
+    fs::create_dir_all(e.dir.join("run/usb")).unwrap();
+    fs::write(e.dir.join("run/usb/state"), format!("version 1\naddress 10.55.8.213\npid {}\n", std::process::id())).unwrap();
     call_state(&e, "invite", 2, Some((33554433, 2, None)), None);
     call_state(&e, "starting", 2, Some((33554433, 2, None)), None);
     ra.wait_for("NETPLAY_HOST_TOGGLE");
+    assert_eq!(fs::read_to_string(e.dir.join("xdg/lume/link-bind")).unwrap(), "10.55.8.213\n");
     assert_eq!(menu_lines(&e).iter().filter(|l| *l == "menu -").count(), 1, "the menu closed: {:?}", menu_lines(&e));
     assert!(alive(pid) && proc_state(pid) != 'T', "the game runs");
     call_state(&e, "match", 2, Some((33554433, 2, Some(("2,1", "10.55.8.213:55435")))), None);

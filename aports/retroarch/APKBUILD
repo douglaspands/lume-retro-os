@@ -11,7 +11,7 @@
 # High pkgrel so the local repository wins over Alpine's package.
 pkgname=retroarch
 pkgver=1.22.2
-pkgrel=132
+pkgrel=133
 arch="all"
 url="https://retroarch.com"
 pkgdesc="Reference frontend for the libretro API (KMS/GLES, Lume Retro OS)"
@@ -60,6 +60,7 @@ source="$pkgname-$pkgver.tar.gz::https://github.com/libretro/retroarch/archive/v
 	0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch
 	0028-netplay-a-line-of-what-a-match-does.patch
 	0029-netplay-log-the-state-checks.patch
+	0030-netplay-bind-address-from-a-file.patch
 	"
 subpackages="$pkgname-doc"
 builddir="$srcdir/RetroArch-$pkgver"
@@ -164,6 +165,8 @@ options="!check" # No tests
 # 0029: each comparison of the state between the consoles of an input-sync match is logged
 # ("[Netplay] Lume check: ..."): the same, a desync and the state asked for, or the checks turned
 # off by a first one that differs; upstream says nothing of the last two (lume-link 11.2, 11.6).
+# 0030: LUME_NETPLAY_BIND=/<file> reads the address of 0025 from that file at each host start
+# (a game that hosts while it runs was opened before the cable, lume-link D11).
 #
 # Wi-Fi and Bluetooth (usb-device-access D9-D11): the menus use NetworkManager (nmcli, the
 # only Wi-Fi driver outside Lakka builds) and bluez (bluetoothctl, no D-Bus build needed).
@@ -235,4 +238,5 @@ b62b68f8638ce8edce944e92df7ecf9f8c5ba5b5776e134442bb419b44e27880caff78f9c429d9f4
 1c386f153745915e926ccbb3df1669dc58b640af0d91758eb706fea04619aadd052035dc5815b97e7b829f0ac5bda4a811957ba32424223113db814b5c1ff68f  0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch
 e1ac2c8dda4f392e2064b9f3394bd9d4adf2d434ff99560bb0be9f17c401d84d96a9340083877bcfb92ef0f43faf1b96f9f5fc4da14012dfe770ddbdf55cc3df  0028-netplay-a-line-of-what-a-match-does.patch
 30dd84e66b0bd20114d47c9daf013f9633b71b13e8c679a41514f381389fa5ba80a24dfc7381dd25282e5de2d7b163be8af45f0d70979461bf545ab04652c307  0029-netplay-log-the-state-checks.patch
+8bc28bc6537e43da1d238b360ce15dae1b385f30226fdda7f2c16fb69e95e62b194b76a61553cf119567efe07ce3ef441a96989b59de457d8ae07d61f32b365b  0030-netplay-bind-address-from-a-file.patch
 "

@@ -1,0 +1,77 @@
+From: Lume Retro OS
+Subject: [PATCH] netplay: LUME_NETPLAY_BIND may name a file with the address
+
+A game that hosts while it runs (NETPLAY_HOST_TOGGLE, the automatic link and
+the call from the Lume menu) was opened before the cable went in, so its
+environment cannot carry the address of the link and the host listened on
+every interface, the Wi-Fi included (lume-link D11).
+
+A value of LUME_NETPLAY_BIND that starts with '/' is a file: its first line is
+the address, read each time a host starts. lume-run writes it right before the
+command. Without a file or an address the host does not start and says why. An
+address in the variable itself works as in patch 0025.
+
+diff --git a/network/netplay/netplay_frontend.c b/network/netplay/netplay_frontend.c
+--- a/network/netplay/netplay_frontend.c
++++ b/network/netplay/netplay_frontend.c
+@@ -6959,7 +6959,10 @@
+ 
+ /* Lume: LUME_NETPLAY_BIND=<numeric address> makes a host listen on that
+  * address only (lume-run sets the console's cable address) and answer no
+- * LAN discovery query. Unset or empty: upstream behaviour. Read once. */
++ * LAN discovery query. Unset or empty: upstream behaviour. Read once.
++ * A value that starts with '/' is a file with the address in its first
++ * line, read each time a host starts: a game opened before the cable
++ * learns the address later. No address there: the host does not start. */
+ static const char *lume_netplay_bind(void)
+ {
+    static bool read_once        = false;
+@@ -6971,6 +6974,28 @@
+       read_once       = true;
+       if (!string_is_empty(env))
+          bind_addr    = env;
++   }
++   return bind_addr;
++}
++
++static const char *lume_netplay_bind_now(void)
++{
++   static char address[64];
++   const char *bind_addr = lume_netplay_bind();
++
++   if (bind_addr && *bind_addr == '/')
++   {
++      FILE *file = fopen(bind_addr, "r");
++
++      address[0] = '\0';
++      if (file)
++      {
++         if (!fgets(address, sizeof(address), file))
++            address[0] = '\0';
++         fclose(file);
++      }
++      address[strcspn(address, "\r\n")] = '\0';
++      return address;
+    }
+    return bind_addr;
+ }
+@@ -6984,11 +7009,18 @@
+    struct addrinfo hints = {0};
+    bool is_mitm          = !server && mitm;
+    int fd                = -1;
+-   const char *bind_addr = (!server && !is_mitm) ? lume_netplay_bind() : NULL;
++   const char *bind_addr = (!server && !is_mitm) ? lume_netplay_bind_now() : NULL;
+    const char *lookup    = is_mitm ? mitm : (bind_addr ? bind_addr : server);
+ 
+    if (!network_init())
+       return false;
++
++   if (bind_addr && !*bind_addr)
++   {
++      /* Lume: an empty name would resolve to the loopback or to any */
++      RARCH_ERR("[Netplay] No address to host on (LUME_NETPLAY_BIND).\n");
++      return false;
++   }
+ 
+    if (bind_addr)
+    {

@@ -137,7 +137,38 @@ impl Run {
         }
         let plan = linkrun::Plan { how: linkrun::How::Netpacket, set: linkrun::standby_keys(), args: Vec::new(), options: None };
         linkrun::apply(&mut l.argv, &plan);
+        // D11 (RetroArch patch 0030): the cable may come later, so the address goes in a file
+        // right before RetroArch hosts; none is left of another game
+        let _ = lume_core::rundir::write_link_bind(&self.runtime, None);
+        l.env.push((linkrun::BIND_ENV.to_string(), lume_core::rundir::link_bind(&self.runtime).display().to_string()));
         log("link: standby netplay settings for this run (the game links by itself)");
+    }
+
+    /// RetroArch hosts in the running game (`netpacket`, NETPLAY_HOST_TOGGLE), listening on the
+    /// link address only (D11): the one of the match when lume-link says it, else this console's
+    /// on the cable. A toggle: sent once while the address is the same; with another one (the
+    /// cable came back with another console) the old host ends first. False with no address.
+    pub(crate) fn host_in_place(&self, ov: &mut Overlay, server: Option<std::net::IpAddr>) -> bool {
+        let Some(ip) = server.or_else(|| lume_core::usb::read().ok().and_then(|s| s.link_address()).map(std::net::IpAddr::V4)) else {
+            return false;
+        };
+        let hosting = ov.auto.as_ref().and_then(|a| a.hosting);
+        if hosting == Some(ip) {
+            return true;
+        }
+        if let Err(e) = lume_core::rundir::write_link_bind(&self.runtime, Some(ip)) {
+            log(&format!("link: the address to host on was not written: {e}"));
+            return false;
+        }
+        if hosting.is_some() {
+            linkrun::ask_host(self.ra_port);
+        }
+        linkrun::ask_host(self.ra_port);
+        if let Some(a) = ov.auto.as_mut() {
+            a.hosting = Some(ip);
+        }
+        log(&format!("link: RetroArch hosts in the running game on {ip} only"));
+        true
     }
 
     /// The offer of a game that links by itself on the direct cable (5.5): a RetroArch game whose
@@ -227,11 +258,12 @@ impl Run {
                     if host {
                         // RetroArch hosts in the running game (netpacket, NETPLAY_HOST_TOGGLE);
                         // a toggle: never twice
-                        if let Some(a) = ov.auto.as_mut().filter(|a| !a.hosting) {
-                            linkrun::ask_host(self.ra_port);
-                            a.hosting = true;
-                            log(&format!("link: automatic match {invite}: hosting in place on port {}", linkrun::STANDBY_PORT));
+                        if !self.host_in_place(ov, server) {
+                            log(&format!("link: automatic match {invite}: no link address to host on: no match"));
+                            lume_core::link::send(&Request::End { invite, reason: Reason::StartFailed });
+                            continue;
                         }
+                        log(&format!("link: automatic match {invite}: hosting in place on port {}", linkrun::STANDBY_PORT));
                         lume_core::link::send(&Request::Serving { invite, port: linkrun::STANDBY_PORT });
                     }
                 }

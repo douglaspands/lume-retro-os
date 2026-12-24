@@ -55,6 +55,16 @@ impl UsbState {
         UsbState { address: s.get("address").and_then(|a| a.parse().ok()), host: s.get("host").map(str::to_string) }
     }
 
+    /// This console's address on the link to another console: its end of the host role's network
+    /// while that role is on, else its own as a device.
+    pub fn link_address(&self) -> Option<Ipv4Addr> {
+        let mut host = self.host.as_deref().unwrap_or("").split_whitespace();
+        match (host.next(), host.nth(1)) {
+            (Some("on"), Some(own)) => own.parse().ok(),
+            _ => self.address,
+        }
+    }
+
     /// The state as the shell writes it (the tests of both sides, and a fake service).
     pub fn to_state(&self, pid: u32) -> State {
         let mut s = State::new(VERSIONS[VERSIONS.len() - 1]);
@@ -118,6 +128,10 @@ mod tests {
         assert_eq!(u.to_state(4242).format().unwrap(), SAMPLE);
         // the lines the shell writes before console-host was ever on, and without a controller
         let plain = UsbState { host: None, ..u.clone() };
+        // the address of the link: the host role's own, else the device's
+        assert_eq!(u.link_address(), Some(Ipv4Addr::new(10, 55, 0, 202)));
+        assert_eq!(plain.link_address(), u.address);
+        assert_eq!(UsbState { host: Some("waiting".into()), ..u.clone() }.link_address(), u.address);
         assert_eq!(plain.to_state(7).format().unwrap(), "version 1\naddress 10.55.26.141\npid 7\n");
         assert_eq!(UsbState::default().to_state(7).format().unwrap(), "version 1\npid 7\n");
         // every status console-host writes is a value of the contract

@@ -9,6 +9,7 @@
 //! status                lume-run -> lume-logd "ui", "game:<runner>" or "off"
 //! hud                   lume-run -> lume-run  "1" (the bar shows) or "0"
 //! link-core-options.opt lume-run -> RetroArch the core options of a match
+//! link-bind             lume-run -> RetroArch the address a host in the running game listens on
 //! single-pak/           lume-run -> RetroArch the saves of a match without the game
 //! state-info            the emulator -> lume-run, state-slot lume-run -> the emulator
 //! mesa/, mesa-ui/       Mesa's shader caches of the games and of the interface
@@ -75,6 +76,24 @@ pub fn link_core_options(dir: &Path) -> PathBuf {
     paths::LINK_CORE_OPTIONS.under(dir)
 }
 
+/// The file RetroArch reads its listening address from when it starts hosting in the running
+/// game (`LUME_NETPLAY_BIND`, RetroArch patch 0030), in `dir`.
+pub fn link_bind(dir: &Path) -> PathBuf {
+    paths::LINK_BIND.under(dir)
+}
+
+/// Writes that address whole in `dir`; None takes the file away (no host may start).
+pub fn write_link_bind(dir: &Path, address: Option<std::net::IpAddr>) -> io::Result<()> {
+    let file = link_bind(dir);
+    match address {
+        Some(ip) => crate::atomic::write(&file, format!("{ip}\n").as_bytes()),
+        None => match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    }
+}
+
 /// The saves folder of a match without the game in `dir` (discarded with the game).
 pub fn single_pak(dir: &Path) -> PathBuf {
     paths::SINGLE_PAK.under(dir)
@@ -128,6 +147,12 @@ mod tests {
         assert!(hud_shown(&d));
         set_hud_shown(&d, false);
         assert!(!hud_shown(&d));
+        // link-bind: one address and an end of line, or no file
+        write_link_bind(&d, Some("10.55.8.214".parse().unwrap())).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("link-bind")).unwrap(), "10.55.8.214\n");
+        write_link_bind(&d, None).unwrap();
+        write_link_bind(&d, None).unwrap();
+        assert!(!link_bind(&d).exists());
         // the names the shell, RetroArch and the emulators see
         let names: Vec<PathBuf> = [link_core_options(&d), single_pak(&d), state_info(&d), state_slot(&d), mesa_games(&d), mesa_ui(&d)].to_vec();
         let names: Vec<String> = names.iter().map(|p| p.strip_prefix(&*d).unwrap().display().to_string()).collect();

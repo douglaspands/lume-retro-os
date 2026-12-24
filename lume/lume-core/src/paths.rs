@@ -174,6 +174,8 @@ pub const LINK_AUTO: Channel = Channel::runtime("link-auto");
 pub const LINK_WANT: Channel = Channel::runtime("link-want");
 /// The core's own cable ([`crate::signals`]).
 pub const LINK_CABLE: Channel = Channel::runtime("link-cable");
+/// The address a RetroArch that hosts while it runs listens on ([`crate::rundir`]).
+pub const LINK_BIND: Channel = Channel::runtime("link-bind");
 /// Look for another console on the direct cable ([`crate::signals`]).
 pub const LINK_SEARCH: Channel = Channel::runtime("link-search");
 /// A start lume-run refused, for the launcher ([`crate::signals`]).
@@ -220,6 +222,7 @@ pub const CHANNELS: &[Channel] = &[
     LINK_AUTO,
     LINK_WANT,
     LINK_CABLE,
+    LINK_BIND,
     LINK_SEARCH,
     LINK_NOTICE,
     LINK_CORE_OPTIONS,

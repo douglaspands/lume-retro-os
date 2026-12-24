@@ -36,7 +36,8 @@ PATCHES = ["0001-quit-shuts-down.patch", "0002-shut-down-asks-confirmation.patch
            "0026-netplay-catch-up-ends-with-the-connection.patch",
            "0027-netplay-netpacket-buffers-ignore-the-initialization-quirk.patch",
            "0028-netplay-a-line-of-what-a-match-does.patch",
-           "0029-netplay-log-the-state-checks.patch"]
+           "0029-netplay-log-the-state-checks.patch",
+           "0030-netplay-bind-address-from-a-file.patch"]
 
 
 def test_netplay_connect_joins_without_reload_only_for_netpacket_cores():
@@ -62,6 +63,15 @@ def test_netplay_bind_hosts_on_one_address_without_discovery():
     assert "+      if (!server && !is_mitm && !bind_addr)" in text   # no fallback to any
     assert "+   if (!server && !is_mitm && !bind_addr && addr->ai_family == AF_INET6)" in text
     assert "+      if (!netplay->mitm_handler && !lume_netplay_bind())" in text
+
+
+def test_netplay_bind_from_a_file_never_falls_back_to_any_address():
+    # 0030 (lume-link D11): the address of a host that starts in the running game
+    text = (APORT / "0030-netplay-bind-address-from-a-file.patch").read_text()
+    assert re.findall(r"^\+\+\+ b/(\S+)", text, re.M) == ["network/netplay/netplay_frontend.c"]
+    assert "+   if (bind_addr && *bind_addr == '/')" in text
+    empty = text.split("+   if (bind_addr && !*bind_addr)", 1)[1].split("+   }", 1)[0]
+    assert "+      return false;" in empty
 
 
 CATCH_UP = "0026-netplay-catch-up-ends-with-the-connection.patch"
