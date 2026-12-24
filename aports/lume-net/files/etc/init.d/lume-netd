@@ -14,7 +14,7 @@ pidfile=/run/lume-netd.pid
 
 depend() {
 	need localmount
-	after frontend networkmanager lume-persist
+	after frontend lume-first-frame networkmanager lume-persist
 }
 
 stop_post() {

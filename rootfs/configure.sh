@@ -72,7 +72,8 @@ for s in seatd alsa lume-mixer lume-persist lume-logd lume-usb lume-savesync \
 	lume-input lume-hwsummary frontend; do
 	add "$s" default
 done
-# After the frontend (build-speed D20, "after frontend" in their depend() or conf.d): the
+# After the frontend, and after the launcher's first frame (lume-first-frame, fast-boot 4.2)
+# but for the clock (build-speed D20, "after frontend" in their depend() or conf.d): the
 # game lists, the card maintenance requests (lume-card, device-fixes D4), suspend and power
 # off by the power button (lume-sleep, device-fixes D11), the clock restore (lume-clock,
 # device-fixes D15), Wi-Fi by USB dongle (usb-device-access D9) and the saved Wi-Fi networks
@@ -80,7 +81,7 @@ done
 # (NetworkManager needs it). bluetooth only on the consoles, below (the vm kernel has no
 # Bluetooth, so bluetoothd would crash there).
 for s in lume-playlists lume-index lume-clock lume-sleep lume-card dbus networkmanager \
-	lume-ssh-wifi lume-netd lume-coldplug-late; do
+	lume-ssh-wifi lume-netd lume-coldplug-late lume-first-frame; do
 	add "$s" default
 done
 # Board services that live in the common overlay. lume-vmnet (virtual-gamepad 3.3): the vm's

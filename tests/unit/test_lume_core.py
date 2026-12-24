@@ -25,6 +25,7 @@ CORE = {
     "usr/libexec/lume/logd", "usr/libexec/lume/logs.sh", "usr/libexec/lume/rc-tee",
     "usr/libexec/lume/session",
     "etc/init.d/lume-coldplug", "etc/init.d/lume-coldplug-late",   # fast-boot 4.2 (D7)
+    "etc/init.d/lume-first-frame",
     "usr/libexec/lume/coldplug",
     "usr/libexec/lume/svc.sh",                        # lume-integration 0.3 (reqdir.sh), 3.3
     "usr/libexec/lume/state.sh",                      # lume-integration 3.4
@@ -103,6 +104,7 @@ def _roots():
 
 # files created in a fragment after the move (they have no base commit entry)
 ADDED_AFTER_MOVE = {
+    "etc/init.d/lume-first-frame",   # fast-boot 4.2: the gate of what the launcher does not use
     "usr/libexec/lume/coldplug",   # fast-boot 4.2 (D7): the devices in two parts
     "etc/init.d/lume-coldplug",   # fast-boot 4.2 (D7): the devices in two parts
     "etc/init.d/lume-coldplug-late",   # fast-boot 4.2 (D7): the devices in two parts
@@ -235,6 +237,13 @@ def test_aports_and_overlay_together_are_the_overlay_before_the_move():
 
 # files edited on purpose after the move (only their mode is still held to the base commit)
 EDITED_AFTER_MOVE = {
+    "etc/conf.d/bluetooth",   # fast-boot 4.2: after the first frame
+    "etc/conf.d/networkmanager",   # fast-boot 4.2: after the first frame
+    "etc/init.d/lume-btd",   # fast-boot 4.2: after the first frame
+    "etc/init.d/lume-netd",   # fast-boot 4.2: after the first frame
+    "etc/init.d/lume-sleep",   # fast-boot 4.2: after the first frame
+    "etc/init.d/lume-card",   # fast-boot 4.2: after the first frame
+    "etc/init.d/lume-index",   # fast-boot 4.2: after the first frame
     "etc/init.d/lume-logd",   # fast-boot 4.3: the boot number first
     "etc/init.d/lume-hwsummary",   # fast-boot 4.2: the order of the boot
     "etc/init.d/lume-usb",   # fast-boot 4.2: the order of the boot

@@ -17,7 +17,7 @@ pidfile=/run/lume-index.pid
 
 depend() {
 	need localmount
-	after lume-persist frontend
+	after lume-persist frontend lume-first-frame
 }
 
 start() {
