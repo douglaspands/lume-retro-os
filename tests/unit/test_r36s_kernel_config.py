@@ -85,7 +85,8 @@ def test_kernel_cmdline_and_boot_options():
     # the debug serial only (launcher-adjustments 11.2): the boot splash owns the panel
     assert f"console={tty},{baud}" in cmdline.split()
     assert not re.search(r"console=tty\d", cmdline)
-    assert "loglevel=6" in cmdline.split() and "quiet" not in cmdline
+    # fast-boot D4: warnings (4) and errors on the serial, notices (5) only in the log
+    assert "loglevel=5" in cmdline.split() and "quiet" not in cmdline
     # 16.8 (the user, 2026-12-14): the small VGA 8x16 of before, not the 12x22 of 11.2
     assert "fbcon=font:VGA8x16" in cmdline.split() and "vt.global_cursor_default=0" in cmdline.split()
     for opt in ("CONFIG_FONTS", "CONFIG_FONT_SUN12x22", "CONFIG_FONT_8x16"):

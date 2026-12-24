@@ -26,8 +26,9 @@
  *     BOOT_MARKS of lume-core's progress.rs): nothing new on the boot path (P-58). Since
  *     task 16.5 each step is the phase its text names: the system until the root is mounted,
  *     the card until the initramfs hands ROMS over, the services until the frontend.
- *   - Every record of /dev/kmsg the console would have printed (level below loglevel=) is
- *     written to tty1 as dmesg prints it, as the kernel did before; OpenRC writes there
+ *   - Every record of /dev/kmsg below PANEL_LEVEL is written to tty1 as dmesg prints it, as the
+ *     kernel did before. loglevel= does not count here: it is the serial's, which only shows
+ *     warnings and errors unless BOOT/verbose asks for all (fast-boot D4). OpenRC writes there
  *     through rc-tee. tty1 therefore holds the same text as the old text boot, out of sight.
  *   - R2 (BTN_TR2, read by evdev at any moment, also held when the splash opens), a failure
  *     (a "lume: ERROR:" line, the emergency shell, the frontend given up), the device tree
@@ -50,7 +51,8 @@
  *     a failure): "none" at once.
  *
  * This program never writes to the kernel log: the boot log has the same lines with and
- * without the splash. Its own messages go to stderr (the serial console).
+ * without the splash. Its own messages go to stderr (the serial console): the errors always, the
+ * others once BOOT/verbose is seen (fast-boot D4), so nothing before the init mounts BOOT.
  *
  *   lume-splash [--root DIR]
  *
@@ -89,7 +91,8 @@
 
 #include "splash-assets.h"
 
-#define FB_WAIT_MS 3000		/* the panel's framebuffer, at most this long after the start */
+#define PANEL_LEVEL 6		/* the console of the panel: the kernel lines up to notice (5) */
+#define FB_WAIT_MS 3000	/* the panel's framebuffer, at most this long after the start */
 #define SCAN_MS 1000		/* new input devices (the GA36 gamepad comes over a UART) */
 #define LANG_MS 200		/* the language file, while the card is being mounted */
 #define LANG_WAIT_MS 3000	/* ... and how long the step text waits for it */
@@ -142,7 +145,6 @@ static int ninputs;
 static char seen[MAX_SEEN][24];
 static int nseen;
 
-static int con_level = 7;	/* CONFIG_CONSOLE_LOGLEVEL_DEFAULT */
 static enum { SPLASH, CONSOLE } mode = SPLASH;
 static int graphics;		/* tty1 put in KD_GRAPHICS by us */
 static int step = 1, failed, shell_seen, pinned;
@@ -164,7 +166,18 @@ static int ncrtc_start = -1;
 
 static long until(long deadline, long now);
 
-static void say(const char *fmt, ...)
+static const char *rp(const char *path)
+{
+	static char ring[4][PATH_MAX];
+	static int next;
+	char *out = ring[next++ % 4];
+
+	snprintf(out, PATH_MAX, "%s%s", opt_root, path);
+	return out;
+}
+
+/* an error: always on the serial */
+static void complain(const char *fmt, ...)
 {
 	char line[600];
 	va_list ap;
@@ -175,14 +188,21 @@ static void say(const char *fmt, ...)
 	fprintf(stderr, "lume-splash: %s\n", line);
 }
 
-static const char *rp(const char *path)
+/* what the splash does: only in the verbose mode. The file is remembered once seen: BOOT moves
+ * into the new root, out of sight, at the end of the initramfs */
+static void say(const char *fmt, ...)
 {
-	static char ring[4][PATH_MAX];
-	static int next;
-	char *out = ring[next++ % 4];
+	static int verbose;
+	char line[600];
+	va_list ap;
 
-	snprintf(out, PATH_MAX, "%s%s", opt_root, path);
-	return out;
+	if (!verbose && access(rp("/boot/verbose"), F_OK))
+		return;
+	verbose = 1;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof(line), fmt, ap);
+	va_end(ap);
+	fprintf(stderr, "lume-splash: %s\n", line);
 }
 
 static long now_ms(void)
@@ -242,7 +262,7 @@ static void tty_write(const char *s, size_t len)
 static void kd_mode(int m)
 {
 	if (tty_vt && ioctl(ttyfd, KDSETMODE, m) < 0)
-		say("tty1: KDSETMODE %s failed: %s", m == KD_TEXT ? "text" : "graphics", strerror(errno));
+		complain("tty1: KDSETMODE %s failed: %s", m == KD_TEXT ? "text" : "graphics", strerror(errno));
 	if (!tty_vt)
 		say("tty1: %s (not a vt)", m == KD_TEXT ? "text" : "graphics");
 }
@@ -258,7 +278,7 @@ static void font_8x16(void)
 	op.op = KD_FONT_OP_SET_DEFAULT;
 	op.data = (unsigned char *)name;
 	if (tty_vt && ioctl(ttyfd, KDFONTOP, &op) < 0)
-		say("tty1: font VGA8x16 failed: %s", strerror(errno));
+		complain("tty1: font VGA8x16 failed: %s", strerror(errno));
 	if (!tty_vt)
 		say("tty1: font VGA8x16 (not a vt)");
 }
@@ -276,10 +296,6 @@ static int read_cmdline(void)
 	for (tok = strtok_r(buf, " \t\n", &save); tok; tok = strtok_r(NULL, " \t\n", &save)) {
 		if (!strncmp(tok, "console=tty", 11) && tok[11] >= '0' && tok[11] <= '9')
 			panel = 1;
-		else if (!strncmp(tok, "loglevel=", 9))
-			con_level = atoi(tok + 9);
-		else if (!strcmp(tok, "quiet"))
-			con_level = 4;
 	}
 	return panel;
 }
@@ -449,7 +465,7 @@ static void sock_open(void)
 		return;
 	if (bind(sockfd, (struct sockaddr *)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + (size_t)n)) < 0 ||
 	    listen(sockfd, 4) < 0) {
-		say("no socket for the launcher: %s", strerror(errno));
+		complain("no socket for the launcher: %s", strerror(errno));
 		close(sockfd);
 		sockfd = -1;
 	}
@@ -685,20 +701,20 @@ static int fb_open(void)
 			var.blue = (struct fb_bitfield){ 0, 5, 0 };
 		}
 	} else if (ioctl(fd, FBIOGET_VSCREENINFO, &var) < 0 || ioctl(fd, FBIOGET_FSCREENINFO, &fix) < 0) {
-		say("fb0: cannot read the mode: %s", strerror(errno));
+		complain("fb0: cannot read the mode: %s", strerror(errno));
 		close(fd);
 		return -1;
 	}
 	if ((var.bits_per_pixel != 32 && var.bits_per_pixel != 16) || var.xres < SA_W || var.yres < SA_H ||
 	    (size_t)fix.line_length * (var.yoffset + var.yres) > fix.smem_len) {
-		say("fb0: %ux%u, %u bits: not a screen for the splash", var.xres, var.yres, var.bits_per_pixel);
+		complain("fb0: %ux%u, %u bits: not a screen for the splash", var.xres, var.yres, var.bits_per_pixel);
 		close(fd);
 		return -1;
 	}
 	mem = mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	close(fd);
 	if (mem == MAP_FAILED) {
-		say("fb0: mmap failed: %s", strerror(errno));
+		complain("fb0: mmap failed: %s", strerror(errno));
 		return -1;
 	}
 	fb.mem = (uint8_t *)mem + (size_t)var.yoffset * fix.line_length + (size_t)var.xoffset * (var.bits_per_pixel / 8);
@@ -731,6 +747,8 @@ static void fb_try(void)
 		say("drawn (%ux%u, %u bits, step %d) in %ld ms, %ld ms after the start", fb.w, fb.h, fb.bpp,
 		    step, now_ms() - t0, now_ms() - t_start);
 	} else if (r < 0 || now_ms() - t_start >= FB_WAIT_MS) {
+		if (r == 0)
+			complain("fb0: no framebuffer in %d ms", FB_WAIT_MS);
 		to_console(r < 0 ? "no usable framebuffer" : "no framebuffer", NULL);
 	}
 }
@@ -897,7 +915,7 @@ static void record(char *rec)
 	if (len < 0)
 		return;
 	err = !strncmp(msg, "lume: ERROR: ", 13);
-	if ((int)(prio & 7) < con_level) {
+	if ((prio & 7) < PANEL_LEVEL) {
 		char out[1200];
 		int k = err ? snprintf(out, sizeof(out), "\033[1;37;41m%s\033[K\033[0m\n", line)
 			    : snprintf(out, sizeof(out), "%s\n", line);
@@ -1179,7 +1197,7 @@ int main(int argc, char **argv)
 	/* /dev through a descriptor: the init moves it into the new root at switch_root */
 	devfd = open(rp("/dev"), O_PATH | O_DIRECTORY | O_CLOEXEC);
 	if (devfd < 0) {
-		say("no /dev: %s", strerror(errno));
+		complain("no /dev: %s", strerror(errno));
 		return 1;
 	}
 	ttyfd = openat(devfd, "tty1", O_WRONLY | O_NOCTTY | O_CLOEXEC | (opt_root[0] ? O_APPEND : 0));
@@ -1192,7 +1210,7 @@ int main(int argc, char **argv)
 	kmsgfd = openat(devfd, "kmsg", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 	if (kmsgfd < 0) {
 		/* no steps and no way to know when the launcher comes: the console at once */
-		say("no kernel log: %s", strerror(errno));
+		complain("no kernel log: %s", strerror(errno));
 		if (graphics)
 			kd_mode(KD_TEXT);
 		return 1;

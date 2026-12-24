@@ -588,15 +588,86 @@ printf '%s\n' "mount -t squashfs -o ro,loop $W/sb/SYSTEM $W/lower" \
 check "vm: BOOT/SYSTEM only" '[ $RC -eq 0 ] && same "$MLOG" "$W/want" && [ "$(cat "$W/rlog")" = "lume: root: SYSTEM (read-only) + 32 MiB RAM layer" ]'
 
 # long package lists are split in lines that fit a kernel log record
-mkdir -p "$W/pk"
+mkdir -p "$W/pk/ga36"
 {
-	echo "lume-slots 1"
+	printf '%s\n' "lume-slots 1" "build b1" "console ga36" "slot base slot/base-x x 1 -"
 	i=0
 	while [ $i -lt 60 ]; do echo "pkg base package-number-$i 1.0.$i-r0"; i=$((i + 1)); done
-} > "$W/pk/M"
+} > "$W/pk/ga36/M"
+_slots_log_lines "$W/pk" ga36/M | sed -n 's/^slot base packages: //p' > "$W/pk/lines"
 check "packages: wrapped under 420 characters" \
-	'[ "$(_slots_pkg_lines "$W/pk" M base | wc -l)" -gt 1 ] && [ "$(_slots_pkg_lines "$W/pk" M base | awk "length > 420" | wc -l)" -eq 0 ] && [ "$(_slots_pkg_lines "$W/pk" M base | tr " " "\n" | grep -c .)" -eq 60 ]'
+	'[ "$(wc -l < "$W/pk/lines")" -gt 1 ] && [ "$(awk "length > 420" "$W/pk/lines" | wc -l)" -eq 0 ] && [ "$(tr " " "\n" < "$W/pk/lines" | grep -c .)" -eq 60 ]'
+check "packages: counted" '_slots_log_lines "$W/pk" ga36/M | grep -qx "slot base: ga36/slot/base-x (packages: 60)"'
+# one awk for the whole manifest (fast-boot D4), however many slots it has
+mkcard
+: > "$W/awks"
+awk() { echo awk >> "$W/awks"; command awk "$@"; }
+slots_log "$W/sb" ga36/SLOTS 2>/dev/null
+check "slots_log: one awk" '[ "$(wc -l < "$W/awks")" = 1 ]'
+: > "$W/awks"
+slots_check "$W/sb" ga36 SLOTS
+check "slots_check: one awk" '[ $? = 0 ] && [ "$(wc -l < "$W/awks")" = 1 ]'
+awk() { return 127; }
+check "slots_check: an awk that does not run is no good manifest" \
+	'! slots_check "$W/sb" ga36 SLOTS > "$W/why" && [ "$(cat "$W/why")" = "could not be read" ]'
+unset -f awk
 unset -f mount umount uname rescue
+
+### 12. The serial (fast-boot D4): what the kernel copies to it by the priority of each line
+kshow() { sed -n "s/^<[0-$(($1 - 1))]>//p" "$W/kmsg"; }   # the lines a console of level $1 prints
+: > "$W/kmsg"; : > "$W/printk"
+KMSG=$W/kmsg PRINTK=$W/printk
+# every line, not only the last: a regular file stands for /dev/kmsg
+klog_src=$(sed -n '/^klog() {/,/^}/p' ../../initramfs/lib/storage.sh)
+eval "$(echo "$klog_src" | sed 's/ > "\$KMSG"/ >> "$KMSG"/')"
+mkdir -p "$W/bq" "$W/bv"; : > "$W/bv/verbose"
+LEVEL=$(sed -n 's/^CONFIG_CMDLINE=.* loglevel=\([0-9]\) .*/\1/p' ../../board/ga36/kernel.config)
+log "console: GA36" 2> "$W/serr"
+serial_mode "$W/bq"
+check "quiet: the level of the command line stays" '[ ! -s "$W/printk" ] && [ -z "$SERIAL_VERBOSE" ]'
+log "root: x" 2>> "$W/serr"
+warn "battery: low" 2>> "$W/serr"
+log "ERROR: failed to mount x" 2>> "$W/serr"
+check "quiet: only the warning and the error on the serial" \
+	'[ "$(kshow "$LEVEL" | tr "\n" "|")" = "lume: battery: low|lume: ERROR: failed to mount x|" ]'
+check "quiet: every line in the log and on the panel (below 6)" '[ "$(kshow 6 | wc -l)" = 4 ]'
+check "quiet: nothing by hand on /dev/console" '[ ! -s "$W/serr" ]'
+serial_rescue
+check "quiet: the emergency shell raises the level" '[ "$(cat "$W/printk")" = 6 ]'
+: > "$W/kmsg"; : > "$W/printk"
+serial_mode "$W/bv"
+check "verbose: every level on the serial" '[ "$(cat "$W/printk")" = 8 ] && [ "$SERIAL_VERBOSE" = 1 ]'
+log "root: x"; log "ERROR: y"
+check "verbose: the serial has every line of the log" '[ "$(kshow 8 | wc -l)" = 3 ]'
+serial_rescue
+check "verbose: the emergency shell does not lower the level" '[ "$(cat "$W/printk")" = 8 ]'
+KMSG=$W/none/kmsg
+check "no kernel log: the line on stderr" '[ "$(log "ERROR: z" 2>&1)" = "lume: ERROR: z" ]'
+check "init: the mode right after BOOT is mounted" \
+	'[ "$(line_of "^serial_mode /boot$")" -gt "$(line_of "^mount -t vfat")" ] && [ "$(line_of "^serial_mode /boot$")" -lt "$(line_of "^mount_roms()")" ]'
+check "init: rescue raises the level before its lines" \
+	'[ "$(line_of "^	serial_rescue$")" = "$(( $(line_of "^	log \"ERROR: \$\*\"$") - 1 ))" ]'
+# a root that does not mount, through the real rescue of the init, in both modes
+sed -n '/^rescue() {/,/^}/p' "$INIT" | sed 's/^\texec setsid.*/\texit 9/' > "$W/rescue.sh"
+KMSG=$W/kmsg
+for mode in bq bv; do
+	mkcard
+	rm "$W/sb/ga36/SLOTS" "$W/sb/ga36/SLOTS.old" "$W/sb/ga36/SYSTEM"
+	: > "$W/kmsg"; echo "$LEVEL" > "$W/printk"
+	(
+		SERIAL_VERBOSE=""
+		stty() { :; }
+		splash_shell() { :; }
+		. "$W/rescue.sh"
+		serial_mode "$W/$mode"
+		mount_root ga36 "$W/sb" "$W/s" "$W/lower" "$W/rw" "$W/root" "$W/mod"
+	) 2>/dev/null
+	RC=$?
+	check "$mode: no root: the emergency shell" '[ $RC = 9 ]'
+	check "$mode: no root: the reason and the shell on the serial" \
+		'kshow "$(cat "$W/printk")" | grep -q "^lume: ERROR: BOOT has no ga36/SYSTEM, the system of the GA36" && kshow "$(cat "$W/printk")" | grep -qx "lume: opening emergency shell on console"'
+	check "$mode: no root: the reason is an error, shown at any level" 'kshow "$LEVEL" | grep -q "^lume: ERROR: BOOT has no ga36/SYSTEM"'
+done
 
 rm -rf "$W"
 echo "failures: $FAILS"

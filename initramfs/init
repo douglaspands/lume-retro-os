@@ -41,6 +41,7 @@ for led in /sys/class/leds/*:status; do
 done
 
 rescue() {
+	serial_rescue
 	log "ERROR: $*"
 	log "opening emergency shell on console"
 	stty -F /dev/tty1 echo 2>/dev/null
@@ -80,6 +81,8 @@ log "boot disk at $DISK"
 ROMS_OK=$(setup_storage "$DISK")
 
 mount -t vfat -o ro,noatime "$BOOT" /boot || rescue "failed to mount BOOT"
+# Warnings and errors only on the serial, or every message with BOOT/verbose (lib/storage.sh)
+serial_mode /boot
 
 # ROMS before SYSTEM: the device tree selection keeps its state there; it moves to
 # /newroot/storage once the root is ready.

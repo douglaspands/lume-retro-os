@@ -121,16 +121,20 @@ static void lg(const char *fmt, ...)
 	va_start(ap, fmt);
 	vsnprintf(line, sizeof(line), fmt, ap);
 	va_end(ap);
-	fprintf(stderr, "lume-bootsel: %s\n", line);
 	if (kmsg >= 0) {
 		/* one write per record: the dprintf of musl is unbuffered and would send the
-		 * newline as an empty record of its own */
-		char rec[sizeof(line) + 16];
-		int len = snprintf(rec, sizeof(rec), "lume-bootsel: %s\n", line);
+		 * newline as an empty record of its own. The priority (error or notice) decides
+		 * what a quiet serial shows (fast-boot D4, log() of initramfs/lib/storage.sh) */
+		char rec[sizeof(line) + 24];
+		int len = snprintf(rec, sizeof(rec), "<%d>lume-bootsel: %s\n",
+				   strncmp(line, "ERROR", 5) ? 5 : 3, line);
 
 		if (len > 0 && write(kmsg, rec, (size_t)len) < 0)
 			close(kmsg), kmsg = -1;
 	}
+	/* stderr is the serial, where the kernel already copies the record: only without it */
+	if (kmsg < 0)
+		fprintf(stderr, "lume-bootsel: %s\n", line);
 	n = strlen(line);
 	if (loglen + n + 2 < sizeof(logbuf)) {
 		memcpy(logbuf + loglen, line, n);

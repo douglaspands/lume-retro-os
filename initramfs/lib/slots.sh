@@ -19,8 +19,8 @@
 # The sha256 of the slot files is not read at boot (the push checks it before the swap);
 # only their presence is.
 
-# Checks of the manifest text, run by awk. Prints nothing when the manifest is good, or
-# one line with the reason.
+# Checks of the manifest text, run by awk. Prints "good" and the file of every slot, one per
+# line, when the manifest is good, or one line with the reason.
 _SLOTS_AWK='
 function bad(m) { if (!err) print m; err = 1; exit }
 function hex64(s) { return length(s) == 64 && s !~ /[^0-9a-f]/ }
@@ -58,7 +58,7 @@ $1 == "slot" && NF == 6 && $0 == $1 " " $2 " " $3 " " $4 " " $5 " " $6 {
 			if (sha[ln] != ls) bad("line " NR ": slot " n " was built against another " ln " (incoherent set)")
 		}
 	}
-	sha[n] = $4; last = n; nslot++
+	sha[n] = $4; last = n; file[nslot++] = $3
 	next
 }
 $1 == "pkg" && NF == 4 && $0 == $1 " " $2 " " $3 " " $4 {
@@ -81,6 +81,8 @@ END {
 		n = i == 1 ? "base" : i == 2 ? "runtime" : i == 3 ? "lume" : "modules"
 		if (!(n in sha)) { print "has no " n " slot"; exit }
 	}
+	print "good"
+	for (i = 0; i < nslot; i++) print file[i]
 }'
 
 # Is <console>/$3 (SLOTS or SLOTS.old) of the BOOT mounted at $1, for console $2, usable?
@@ -98,11 +100,14 @@ slots_check() {
 		return 1
 	fi
 	why=$(awk -v console="$console" "$_SLOTS_AWK" "$m")
-	if [ -n "$why" ]; then
-		echo "$why"
+	case "$why" in
+	good*) ;;
+	*)
+		echo "${why:-could not be read}"
 		return 1
-	fi
-	for f in $(awk '$1 == "slot" { print $3 }' "$m"); do
+		;;
+	esac
+	for f in ${why#good}; do
 		if [ ! -f "$boot/$console/$f" ]; then
 			echo "cites a missing file $console/$f"
 			return 1
@@ -138,9 +143,7 @@ slots_pick() {
 #   cores    the core-* slots, by name (mounted after the frontend, not at boot)
 #   all      every slot, in manifest order (the default; glibc included, never mounted)
 slots_list() {
-	local dir
-	dir=$(dirname "$2")
-	awk -v dir="$dir" -v want="${3:-all}" '
+	awk -v dir="${2%/*}" -v want="${3:-all}" '
 		$1 != "slot" { next }
 		want == "overlay" && $2 != "base" && $2 != "runtime" && $2 != "lume" { next }
 		want == "modules" && $2 != "modules" { next }
@@ -193,35 +196,43 @@ slots_undo() {
 	SLOTS_MOUNTED=""
 }
 
-# Packages of slot $3 in manifest $2 (on the BOOT at $1) as "<package>-<version>" lines of
-# at most about 400 characters (a /dev/kmsg record holds about 1 KiB).
-_slots_pkg_lines() {
-	awk -v s="$3" '
-		$1 == "pkg" && $2 == s {
-			p = $3 "-" $4
-			if (line != "" && length(line) + length(p) > 400) { print line; line = "" }
-			line = line (line == "" ? "" : " ") p
+# The log lines of the mounted slots (base, runtime, lume, modules: the order of the manifest)
+# of manifest $2 (on the BOOT at $1): the set, then for each slot its file with the number of
+# packages and the packages as "<package>-<version>", in lines of at most about 400 characters
+# (a /dev/kmsg record holds about 1 KiB). One awk for the whole file (fast-boot D4).
+_slots_log_lines() {
+	awk -v man="$2" -v dir="${2%/*}" '
+		NR == 2 && $1 == "build" { build = $2 }
+		$1 == "slot" && ($2 == "base" || $2 == "runtime" || $2 == "lume" || $2 == "modules") {
+			name[++n] = $2; at[$2] = n; file[n] = $3; count[n] = 0
 		}
-		END { if (line != "") print line }' "$1/$2"
+		$1 == "pkg" && ($2 in at) {
+			i = at[$2]; p = $3 "-" $4; count[i]++
+			if (line[i] != "" && length(line[i]) + length(p) > 400) {
+				full[i] = full[i] "slot " $2 " packages: " line[i] "\n"
+				line[i] = ""
+			}
+			line[i] = line[i] (line[i] == "" ? "" : " ") p
+		}
+		END {
+			print "slots: " man " (build " build ")"
+			for (i = 1; i <= n; i++) {
+				print "slot " name[i] ": " dir "/" file[i] " (packages: " count[i] ")"
+				printf "%s", full[i]
+				if (line[i] != "") print "slot " name[i] " packages: " line[i]
+			}
+		}' "$1/$2"
 }
 
 # Log the slots of manifest $2 (on the BOOT at $1) and their package versions.
 slots_log() {
-	local name file sha n line
-	log "slots: $2 (build $(slots_build "$1" "$2"))"
-	while read -r name file sha; do
-		[ -n "$name" ] || continue
-		n=$(awk -v s="$name" '$1 == "pkg" && $2 == s { n++ } END { print n + 0 }' "$1/$2")
-		log "slot $name: $file (packages: $n)"
-		while read -r line; do
-			[ -n "$line" ] && log "slot $name packages: $line"
-		done <<EOF
-$(_slots_pkg_lines "$1" "$2" "$name")
-EOF
+	local line
+	while read -r line; do
+		[ -n "$line" ] && log "$line"
 	done <<EOF
-$(slots_list "$1" "$2" overlay)
-$(slots_list "$1" "$2" modules)
+$(_slots_log_lines "$1" "$2")
 EOF
+	return 0
 }
 
 # Try the slot set of manifest $2 (on the BOOT at $1): each overlay slot on $3/<name>, the

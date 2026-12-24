@@ -11,8 +11,43 @@ ALIGN=2048          # partitions aligned to 1 MiB
 MIN_ROMS=131072     # ROMS is only created with at least 64 MiB free
 : "${TMPDIR:=/tmp}"
 
-# Messages go to the screen (stderr) and to dmesg, which ends up in the boot log.
-log() { echo "lume: $*" >&2; [ -w /dev/kmsg ] && echo "lume: $*" > /dev/kmsg; return 0; }
+# Messages go to the kernel log, which ends up in the boot log and in the splash's console, and
+# the kernel copies to its own consoles (the serial; on the vm the panel too) the ones below its
+# console level (fast-boot D4). So the priority decides what a quiet serial shows, loglevel=5 of
+# board/<console>/kernel.config: ERROR lines are errors (3) and warn is a warning (4), always
+# shown; the rest is a notice (5), only shown in the verbose mode. Without a priority the kernel
+# would take them all as warnings. Not on stderr too: /dev/console is that same serial. Only
+# when the kernel log cannot be written does the line go to stderr. KMSG changes for the tests.
+KMSG=${KMSG:-/dev/kmsg}
+klog() {  # priority text
+	{ [ -w "$KMSG" ] && echo "<$1>lume: $2" > "$KMSG"; } 2>/dev/null || echo "lume: $2" >&2
+	return 0
+}
+log() {
+	case "$*" in
+	ERROR:*) klog 3 "$*" ;;
+	*) klog 5 "$*" ;;
+	esac
+}
+warn() { klog 4 "$*"; }
+
+# The console level of the kernel: messages below $1 reach the serial. A write to /proc, no
+# process; the other values of the file stay as they are. PRINTK changes for the tests.
+PRINTK=${PRINTK:-/proc/sys/kernel/printk}
+serial_level() { { echo "$1" > "$PRINTK"; } 2>/dev/null || dmesg -n "$1" 2>/dev/null; return 0; }
+
+# The verbose mode (fast-boot D4): a file named "verbose" at the root of the BOOT mounted at $1
+# makes the serial show every message of the log from here on. rc-tee and bootlog look for the
+# same file by themselves in the real root.
+SERIAL_VERBOSE=""
+serial_mode() {
+	[ -e "$1/verbose" ] || return 0
+	SERIAL_VERBOSE=1
+	serial_level 8
+	log "verbose mode: the serial shows every message (BOOT/verbose)"
+}
+# The emergency shell: notices and up on the serial, the same in both modes
+serial_rescue() { [ -n "$SERIAL_VERBOSE" ] || serial_level 6; }
 
 # Block node of partition N (mmcblk0 -> mmcblk0p2, vda -> vda2).
 part_node() {
@@ -178,7 +213,7 @@ check_roms() {
 	case $rc in
 	0) log "ROMS $why: checked: clean$flags" ;;
 	1) log "ROMS $why: checked: errors corrected$flags" ;;
-	*) log "ROMS $why: checked: uncorrected errors (code $rc)$flags"; echo "$out" | while read -r l; do log "  $l"; done ;;
+	*) warn "ROMS $why: checked: uncorrected errors (code $rc)$flags"; echo "$out" | while read -r l; do log "  $l"; done ;;
 	esac
 	return 0
 }
@@ -254,7 +289,7 @@ fsck_boot() {
 	out=$("$FSCKFAT" -a "$1" 2>&1) || rc=$?
 	if ! "$FSCKFAT" -n "$1" > /dev/null 2>&1; then
 		BOOT_RESULT="fail errors left"
-		log "ROMS requested: BOOT checked: uncorrected errors (code $rc)"
+		warn "ROMS requested: BOOT checked: uncorrected errors (code $rc)"
 		echo "$out" | tail -n 5 | while read -r l; do log "  $l"; done
 		return 1
 	fi

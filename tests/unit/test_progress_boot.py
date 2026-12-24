@@ -64,7 +64,9 @@ def test_fatal_markers_are_written_by_the_boot():
 def test_initramfs_log_writes_the_kernel_log():
     # the splash reads /dev/kmsg: the initramfs log must keep writing there
     storage = (ROOT / "initramfs/lib/storage.sh").read_text()
-    assert re.search(r'^log\(\) \{.*> /dev/kmsg', storage, re.M)
+    assert "KMSG=${KMSG:-/dev/kmsg}" in storage
+    assert re.search(r'^klog\(\) \{.*\n.*echo "<\$1>lume: \$2" > "\$KMSG"', storage, re.M)
+    assert re.search(r'^log\(\) \{\n\tcase "\$\*" in\n\tERROR:\*\) klog 3 "\$\*" ;;\n\t\*\) klog 5 "\$\*" ;;', storage, re.M)
 
 
 def test_no_progress_call_on_the_boot_path():

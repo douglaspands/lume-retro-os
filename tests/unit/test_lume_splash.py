@@ -29,7 +29,7 @@ APORT = REPO_ROOT / "aports/lume-bootsel"
 SOURCES = (APORT / "lume-splash.c", APORT / "splash-assets.h")
 BTN_TR2, EV_KEY = 0x139, 1
 BG, FG, MUTED, ACCENT = 0x14161A, 0xF0F0F0, 0x9AA0AA, 0x4CC2FF
-CMDLINE = ("root=PARTUUID=4c554d32-01 rootwait console=ttyS1,115200 loglevel=6 printk.devkmsg=on "
+CMDLINE = ("root=PARTUUID=4c554d32-01 rootwait console=ttyS1,115200 loglevel=5 printk.devkmsg=on "
            "fbcon=font:VGA8x16 vt.global_cursor_default=0\n")
 FBDEV_ID, LAUNCHER_ID = 41, 57
 
@@ -68,7 +68,7 @@ class Boot:
     """A fake boot: the root, the running splash and its messages."""
 
     def __init__(self, root, binary, cmdline=CMDLINE, mode=(640, 480, 32), fb=True, held=False,
-                 settings=None, version=None, step_times=None):
+                 settings=None, version=None, step_times=None, verbose=True):
         self.root, self.binary = root, binary
         self.w, self.h, self.bpp = mode
         (root / "proc").mkdir(parents=True)
@@ -91,8 +91,12 @@ class Boot:
         if step_times is not None:
             (root / "roms/system/lume").mkdir(parents=True, exist_ok=True)
             (root / "roms/system/lume/step-times").write_text(step_times)
+        # BOOT/verbose (fast-boot D4): without it the splash only says its errors, and the tests
+        # follow it by its messages
+        (root / "boot").mkdir()
+        if verbose:
+            (root / "boot/verbose").write_text("")
         if version is not None:
-            (root / "boot").mkdir()
             (root / "boot/VERSION").write_text(version)
         self.seq, self.usec, self.lines, self.proc = 0, 0, [], None
 
@@ -532,7 +536,9 @@ def test_the_boot_log_has_the_same_lines_with_and_without_the_splash(boot):
 
 
 def test_the_console_gets_what_the_kernel_console_printed(boot):
-    # loglevel=6: levels 0..5 reached the panel before, info (6) and debug (7) did not
+    # levels 0..5 reached the panel before the splash (loglevel=6), info (6) and debug (7) did
+    # not; the loglevel=5 of the quiet serial (fast-boot D4) does not take the notices from it
+    assert "loglevel=5" in CMDLINE
     b = boot().start().wait_for("drawn")
     b.kmsg("mmc0: new high speed SDXC card", level=6, facility=0)
     b.kmsg("Linux version 6.12", level=5, facility=0)
@@ -542,6 +548,46 @@ def test_the_console_gets_what_the_kernel_console_printed(boot):
     assert "Linux version 6.12" in tty and "lume: console: GA36" in tty
     assert "SDXC" not in tty
     assert re.search(r"^\[ *\d+\.\d{6}\] Linux version 6\.12$", tty, re.M), tty
+
+
+# --- the quiet serial (fast-boot D4) ---------------------------------------------------------
+
+def wait_tty(b, text, timeout=5.0):
+    end = time.monotonic() + timeout
+    while text not in b.tty():
+        assert time.monotonic() < end, (text, b.tty())
+        time.sleep(0.02)
+
+
+def test_a_failed_root_is_on_the_panel_without_the_verbose_mode(boot):
+    b = boot(verbose=False).start()
+    b.kmsg("lume: console: GA36", "lume: boot disk at /dev/mmcblk0", level=5)
+    b.kmsg("lume: ERROR: failed to mount ga36/SYSTEM", level=3)
+    b.kmsg("lume: opening emergency shell on console", level=5)
+    wait_tty(b, "opening emergency shell on console")
+    assert "\x1b[1;37;41m" in b.tty() and "lume: ERROR: failed to mount ga36/SYSTEM" in b.tty()
+    assert "lume: console: GA36" in b.tty(), "the notices too: the panel is not quiet"
+    time.sleep(0.3)
+    assert b.lines == [], "nothing of its own on the serial"
+
+
+def test_the_splash_errors_reach_a_quiet_serial(boot):
+    b = boot(mode=(480, 640, 32), verbose=False).start()
+    b.wait_for(r"not a screen for the splash$")
+    time.sleep(0.2)
+    assert len(b.lines) == 1
+
+
+def test_the_verbose_file_counts_once_boot_is_mounted(boot):
+    b = boot(verbose=False).start()
+    b.kmsg("lume: console: GA36", "lume: boot disk at /dev/mmcblk0", level=5)
+    wait_tty(b, "boot disk at")
+    assert b.lines == []
+    (b.root / "boot/verbose").write_text("")
+    b.kmsg("lume: root: ga36/SLOTS (lume, runtime, base; read-only)", level=5).wait_for(r"step 2$")
+    # BOOT moves into the new root: the splash still speaks
+    (b.root / "boot/verbose").unlink()
+    b.kmsg("lume: ROMS mounted at /storage", level=5).wait_for(r"step 3$")
 
 
 # --- the language of the step text ---------------------------------------------------------
