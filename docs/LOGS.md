@@ -289,14 +289,10 @@ só o que se perder ali os separa: a diferença é menor que esses valores e nã
 **Tempos de referência** (build normal `20261224-115124`, mediana de 5 boots, 2026-12-24). Metas da
 spec: 8 s no GA36 e 10 s no R36S até o primeiro quadro.
 
-| Etapa (s) | GA36 | R36S |
-| :--- | ---: | ---: |
-| `initramfs` | 1,28 | 2,17 |
-| `root` | 2,05 | 3,20 |
-| `roms` | 2,23 | 3,40 |
-| `services` | 2,31 | 3,54 |
-| `frontend` | 6,51 | 8,72 |
-| `first-frame` | 7,58 | 9,79 |
+| Console | `initramfs` | `root` | `roms` | `services` | `frontend` | `first-frame` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GA36 | 1,28 | 2,05 | 2,23 | 2,31 | 6,51 | 7,58 |
+| R36S | 2,17 | 3,20 | 3,40 | 3,54 | 8,72 | 9,79 |
 
 **A ordem do boot** (`fast-boot` D5 e D7): antes do launcher roda só o que ele ou o primeiro jogo
 usa. Um serviço novo que o launcher não usa entra depois do `lume-first-frame`.
