@@ -25,6 +25,12 @@ build() {
 package() {
 	mkdir -p "$pkgdir"
 	cp -a "$startdir"/files/. "$pkgdir"/
+	# the ids alone, one per line, for the initramfs (fast-boot D2: no jq at boot); jq comes
+	# with the builder image
+	local ids="$pkgdir/usr/share/lume/system-ids"
+	jq -r '.systems[].id' "$pkgdir/usr/share/lume/systems.json" > "$ids"
+	[ -s "$ids" ]
+	chmod 644 "$ids"
 	# a checkout may have any umask: pin the directories (the files keep the git modes)
 	find "$pkgdir" -type d -exec chmod 755 {} +
 	chown -R 0:0 "$pkgdir"

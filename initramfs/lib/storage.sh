@@ -514,10 +514,27 @@ EMPTY_GAMELIST='<?xml version="1.0"?>\n<gameList>\n</gameList>\n'
 
 # Folder structure of the games contract. Only recreates what is missing: on later boots
 # it only tests for existence and writes nothing (P-58).
+# Reads the ids of the catalog's systems, one per line, from the file $1 into SYSTEM_IDS
+# (lume-games writes it from systems.json when it is built). Only the shell: no process.
+# A line that is not an id is left out. Fails when there is no id to use.
+read_system_ids() {
+	local id
+	SYSTEM_IDS=""
+	[ -r "$1" ] || return 1
+	while read -r id || [ -n "$id" ]; do
+		case "$id" in
+		""|*[!a-z0-9]*) continue ;;
+		esac
+		SYSTEM_IDS="$SYSTEM_IDS $id"
+	done < "$1"
+	[ -n "$SYSTEM_IDS" ]
+}
+
 make_folders() {
 	local root="$1" s d; shift
-	for s in "$@"; do mkdir -p "$root/roms/$s"; done
-	for s in bios saves states screenshots system; do mkdir -p "$root/$s"; done
+	# a later boot finds them all: no mkdir process for a folder that is there
+	for s in "$@"; do [ -d "$root/roms/$s" ] || mkdir -p "$root/roms/$s"; done
+	for s in bios saves states screenshots system; do [ -d "$root/$s" ] || mkdir -p "$root/$s"; done
 	for s in $GAMELIST_SYSTEMS; do
 		d="$root/roms/$s"
 		[ -d "$d" ] || continue    # only systems of the catalog
