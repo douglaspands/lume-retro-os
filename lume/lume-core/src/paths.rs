@@ -162,6 +162,8 @@ pub const LOADING_GAME: Channel = Channel::runtime("loading-game");
 pub const LOADING_COVER: Channel = Channel::runtime("loading-cover");
 /// The boot's step times were learned ([`crate::steptimes`]).
 pub const BOOT_STEPS_LEARNED: Channel = Channel::runtime("boot-steps-learned");
+/// When the launcher's first frame of this boot was on the screen ([`crate::steptimes`]).
+pub const BOOT_FIRST_FRAME: Channel = Channel::runtime("boot-first-frame");
 /// Mesa's shader cache of the games, the RAM copy of the card folder.
 pub const MESA: Channel = Channel::runtime("mesa");
 /// Mesa's shader cache of the interface and the helpers.
@@ -212,6 +214,7 @@ pub const CHANNELS: &[Channel] = &[
     LOADING_GAME,
     LOADING_COVER,
     BOOT_STEPS_LEARNED,
+    BOOT_FIRST_FRAME,
     MESA,
     MESA_UI,
     LINK_AUTO,

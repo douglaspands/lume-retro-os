@@ -249,10 +249,15 @@ fn main() -> ExitCode {
         // launcher's picture replaces it (launcher-adjustments 5.3; the exit task already
         // ended done before the first frame, 16.9)
         if std::mem::take(&mut first_frame) {
+            // the picture was presented twice (above): it is on the screen, whatever the first
+            // swap did. The moment goes to RAM for the boot log (fast-boot D1), in the thread
+            // below: the loop is not held
+            let shown_us = lume_core::steptimes::monotonic_us();
             // the boot's splash ends here: its step times are learned once a boot, in a thread,
             // after the launcher is on the screen (launcher-adjustments 16.7); step 4 counts
             // until the launcher was ready, without the bar's last run (16.9)
             std::thread::spawn(move || {
+                lume_core::steptimes::mark_first_frame(shown_us);
                 if let Some(m) = lume_core::steptimes::learn_boot(ready_us) {
                     lume_core::log::line("lume-ui", &m);
                 }
