@@ -205,6 +205,9 @@ pub struct Fonts {
     /// glyphs rasterized once (a move of the focus redraws the same letters; rasterizing them
     /// again on the Cortex-A7 made the menu slow to answer, J2 on the GA36)
     cache: std::cell::RefCell<std::collections::HashMap<(usize, char, u32), (fontdue::Metrics, Vec<u8>)>>,
+    /// the folder of the whole faces and whether the bold one is used, while these may be the
+    /// small copies ([`Fonts::cover`])
+    whole: Option<(std::path::PathBuf, bool)>,
 }
 
 use std::rc::Rc;
@@ -223,6 +226,7 @@ pub struct PendingFonts {
     regular: std::thread::JoinHandle<Option<fontdue::Font>>,
     medium: std::thread::JoinHandle<Option<fontdue::Font>>,
     bold: Option<std::thread::JoinHandle<Option<fontdue::Font>>>,
+    whole: Option<(std::path::PathBuf, bool)>,
 }
 
 impl PendingFonts {
@@ -232,7 +236,7 @@ impl PendingFonts {
         let regular = Rc::new(self.regular.join().ok().flatten()?);
         let medium = self.medium.join().ok().flatten().map(Rc::new).unwrap_or_else(|| regular.clone());
         let bold = self.bold.and_then(|b| b.join().ok().flatten()).map(Rc::new).unwrap_or_else(|| medium.clone());
-        Some(Fonts::shared(regular, medium, bold))
+        Some(Fonts { whole: self.whole, ..Fonts::shared(regular, medium, bold) })
     }
 }
 
@@ -245,21 +249,41 @@ impl Fonts {
     /// Starts parsing the bundled faces, each in its own thread: fontdue builds every glyph of
     /// a face when it parses it (about 17 ms per Roboto face on the PC, several hundred on the
     /// Cortex-A7), the slow part of a start of lume-menu. `bold` false: the bold face is not
-    /// read (the loading screens of a game and of power never draw it).
+    /// read (the loading screens of a game and of power never draw it). The faces are the small
+    /// copies of `latin/` when the image has them (fast-boot 5.2): the whole ones held a loading
+    /// screen for 0.6 s on the R36S. A text with other letters needs [`Fonts::cover`] first.
     pub fn start(bold: bool) -> PendingFonts {
         Fonts::start_in(std::path::Path::new(FONT_DIR), bold)
     }
 
     /// [`Fonts::start`] from the folder `dir` (LUME_FONT* still win).
     pub fn start_in(dir: &std::path::Path, bold: bool) -> PendingFonts {
+        Fonts::start_faces(dir, bold, true)
+    }
+
+    fn start_faces(dir: &std::path::Path, bold: bool, small: bool) -> PendingFonts {
         let face = |env: &'static str, name: &str| {
-            let path = dir.join(name);
-            std::thread::spawn(move || load(env, path))
+            let (path, latin) = (dir.join(name), dir.join("latin").join(name));
+            std::thread::spawn(move || small.then(|| load(env, latin)).flatten().or_else(|| load(env, path)))
         };
         PendingFonts {
+            whole: small.then(|| (dir.to_path_buf(), bold)),
             regular: face("LUME_FONT", "Roboto-Regular.ttf"),
             medium: face("LUME_FONT_MEDIUM", "Roboto-Medium.ttf"),
             bold: bold.then(|| face("LUME_FONT_BOLD", "Roboto-Bold.ttf")),
+        }
+    }
+
+    /// Before drawing `text`: the whole faces take the place of the small ones if it has a
+    /// character they lack (a game's name in Greek or Cyrillic).
+    pub fn cover(&mut self, text: &str) {
+        let lacks = |c: char| !c.is_control() && triangle_of(c).is_none() && self.regular.lookup_glyph_index(c) == 0;
+        if self.whole.is_none() || !text.chars().any(lacks) {
+            return;
+        }
+        if let Some(f) = self.whole.take().and_then(|(dir, bold)| Fonts::start_faces(&dir, bold, false).finish()) {
+            // with an empty glyph cache too: its keys are the addresses of the old faces
+            *self = f;
         }
     }
 
@@ -268,7 +292,7 @@ impl Fonts {
     }
 
     pub fn shared(regular: Rc<fontdue::Font>, medium: Rc<fontdue::Font>, bold: Rc<fontdue::Font>) -> Fonts {
-        Fonts { regular, medium, bold, cache: Default::default() }
+        Fonts { regular, medium, bold, cache: Default::default(), whole: None }
     }
 
     /// A glyph of `font`, rasterized once per size.
@@ -578,6 +602,26 @@ mod tests {
         })
         // the fonts of the other tests (cache/tmp/fonts or LUME_TEST_FONTS)
         .or_else(crate::bar::tests::fonts)
+    }
+
+    /// With LUME_FONT_DIR, a folder as the image's (the whole faces and `latin/`): the fonts are
+    /// not in git.
+    #[test]
+    fn a_text_out_of_the_small_faces_brings_the_whole_ones() {
+        let Some(dir) = std::env::var_os("LUME_FONT_DIR") else { return };
+        let dir = std::path::Path::new(&dir);
+        let mut f = Fonts::start_in(dir, true).finish().unwrap();
+        let whole = Fonts::start_faces(dir, true, false).finish().unwrap();
+        let ours = "Pok\u{e9}mon: a\u{e7}\u{e3}o \u{25c0}\u{25b6}\u{2026}";
+        f.cover(ours);
+        f.cover("Fn+B\tMenu");
+        assert!(f.whole.is_some(), "our own letters brought the whole faces");
+        assert_eq!(text_width(&f.bold, ours, 24.0), text_width(&whole.bold, ours, 24.0));
+        assert_eq!(f.regular.lookup_glyph_index('\u{3a9}'), 0);
+        f.cover("\u{3a9}\u{3bc}\u{3ad}\u{3b3}\u{3b1}");
+        assert!(f.whole.is_none() && f.regular.lookup_glyph_index('\u{3a9}') != 0 && f.bold.lookup_glyph_index('\u{3a9}') != 0);
+        // nothing more to load for a letter that no face has
+        f.cover("\u{65e5}");
     }
 
     #[test]

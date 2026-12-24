@@ -321,6 +321,7 @@ impl<G: Gpu> Server<G> {
     pub fn handle(&mut self, line: &str, out: &mut dyn FnMut(&str)) {
         let line = line.trim_end_matches(['\n', '\r']);
         let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
+        self.fonts.cover(arg);
         match cmd {
             "menu" => self.menu(arg, out),
             "bar" => self.bar(arg),
