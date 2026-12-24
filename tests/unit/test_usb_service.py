@@ -17,11 +17,11 @@ def test_service_runs_the_gadget_under_supervision():
     assert 'command_args="run"' in INIT
 
 
-def test_service_order_after_mounts_and_logd_before_the_frontend():
+def test_service_order_after_mounts_and_logd_beside_the_frontend():
     deps = re.search(r"depend\(\) \{(.*?)\n\}", INIT, re.S).group(1)
     assert "need localmount" in deps
     assert "after lume-logd" in deps
-    assert "before frontend" in deps
+    assert "frontend" not in deps            # fast-boot D5: neither waits for the other
 
 
 def test_without_a_udc_the_service_starts_nothing():
