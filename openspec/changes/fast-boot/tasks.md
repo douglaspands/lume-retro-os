@@ -58,8 +58,9 @@ launcher   1.3 -> 5.1 -> 5.2 -> 5.3, 5.4, 5.5 -> 7.1 -> 7.3
 
 - [x] 2.1 Lista dos sistemas gerada no build e lida pelo `init` sem `jq` (D2); com o arquivo ausente, as pastas básicas são criadas e o log registra. Verificação: teste que compara a lista com o `systems.json` e os testes do `init`.
 - [x] 2.2 Semente do gerador com o `seedrng` (D3): o busybox do initramfs não tem o applet, mas a raiz do sistema tem o do OpenRC (`/usr/libexec/rc/sbin/seedrng`, visto em 2026-12-23): chamá-lo de lá e conferir se credita a semente num exFAT (mesclado em 2026-12-23; conferido nos dois consoles em 2026-12-24: `random seed: 256 bits credited, new one saved`, gravada no exFAT). Verificação: testes com pasta ausente, somente leitura e semente truncada.
-- [ ] 2.3 Serial quieta (D4): `loglevel` nos dois `kernel.config`, o arquivo `verbose` da `BOOT` no `init` e no `rc-tee`, e as listas de pacotes dos slots sem um `awk` por linha. Verificação: testes do `init` e do `rc-tee` nos dois modos; erro de montagem na tela e na serial.
+- [x] 2.3 (provada no R36S em 2026-12-24, `design.md`, Resultados) Serial quieta (D4): `loglevel` nos dois `kernel.config`, o arquivo `verbose` da `BOOT` no `init` e no `rc-tee`, e as listas de pacotes dos slots sem um `awk` por linha. Verificação: testes do `init` e do `rc-tee` nos dois modos; erro de montagem na tela e na serial.
 - [ ] 2.4 Build e prova nos dois consoles (J2), um passo por vez para confirmar a causa da parada: primeiro só a 2.1, depois as outras. Verificação: a parada antes da `ROMS` some do log; 5 boots por passo; log do cartão completo; modo `verbose`.
+  - **Feito em 2026-12-23 e 24:** a parada sumiu nos dois consoles, 5 boots por build, log completo e modo `verbose` (R36S). **Não feito:** os passos separados; a 2.1, a 2.2 e a 2.3 entraram juntas no `20261223-231621`, então a causa da parada (o `jq`) não foi isolada.
 
 
 ## 3. Kernel
@@ -73,7 +74,7 @@ Fora desta change desde 2026-12-24: P-154.
   - **R36S (2026-12-23, boot 83, build `20261223-231621`; `dmesg` e a hora dos arquivos do OpenRC, resolução de 1 s nos serviços):** do início dos serviços (3,62 s) ao `udevd` (6,04 s) passam 2,4 s; hipótese a medir: o OpenRC refaz o mapa de dependências a cada boot, porque `/run` começa vazio. `udev` até o fim do `udev-settle`: ~3 s. Nível `boot`: ~1 s. Nível `default` até o frontend: ~3 s (controle, mixer, `lume-persist`, `lume-jack`, `lume-logd`, `lume-audiotest`, `lume-hwsummary` e `lume-usb`, este o último, 0,03 s antes do frontend). Depois do frontend, `lume-playlists` roda por ~24 s junto com a abertura do launcher, com `networkmanager`, `bluetooth` e `lume-index` começando no mesmo segundo.
 - [x] 4.2 Ordem por necessidade (D5, D7): resumo de hardware depois do frontend, rede USB sem segurá-lo, espera só dos nós do launcher e módulos sem uso no boot depois. Verificação: teste da ordem dos `depend()`, `test_selftest_device.sh`.
 - [ ] 4.4 Prova nos dois consoles: 5 boots; jogo aberto no primeiro segundo do launcher com som, controle e save; SSH pelo cabo com o launcher falhando 3 vezes. Verificação: tabela e log.
-  - **Feito em 2026-12-24 (`design.md`, Resultados):** 5 boots por build nos dois; USB, listas; jogo aberto alguns segundos depois do launcher. **Falta:** o jogo no primeiro segundo (pela mão do usuário) e o launcher falhando 3 vezes.
+  - **Feito em 2026-12-24 (`design.md`, Resultados):** 5 boots por build nos dois; USB, listas; jogo aberto alguns segundos depois do launcher. Launcher falhando 3 vezes no R36S: o PC continua com SSH (`tests/device/frontend_fails.py`). **Falta:** o jogo no primeiro segundo, pela mão do usuário (com a 7.2).
 
 ## 5. Launcher
 

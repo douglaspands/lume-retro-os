@@ -126,6 +126,10 @@ A tela de carregamento aparece em ~0,15 s no R36S (antes ~0,6). Dos ~6,5 s que s
 
 **Logos em paralelo (D10):** R36S sem diferença além da variação; GA36 −0,09 s na etapa do launcher, com variação de 0,06. Ficam.
 
+**Launcher falhando 3 vezes (R36S, `115124`, `tests/device/frontend_fails.py`):** com um launcher que só falha, a sessão desiste e mostra o erro, o PC abre 20 de 20 conexões SSH, e volta a conectar 6,6 s depois de o serviço do USB recomeçar sem launcher. A falha foi provocada com o sistema já ligado, não desde o boot: a troca do programa fica na RAM e some ao reiniciar.
+
+**Modo `verbose` (R36S, `115124`, 1 boot):** nível da serial 8 em vez de 5, 4.765 bytes dos serviços na serial em vez de 107, primeiro quadro em 9,75 s (igual), log do cartão completo nos dois modos (463 e 462 linhas). Medido pelo contador do kernel, sem um cabo na UART.
+
 **Registro de um dado falso:** o `logd start` rodado à mão no R36S em 2026-12-23 gravou um evento de boot que não existiu e somou 1 ao contador de boots.
 
 ## Risks / Trade-offs
