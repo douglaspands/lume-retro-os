@@ -12,7 +12,7 @@ pidfile=/run/lume-sleep.pid
 
 depend() {
 	need localmount
-	after frontend lume-input lume-power
+	after frontend lume-first-frame lume-input lume-power
 }
 
 stop_post() {

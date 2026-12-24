@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+# The gate of what the launcher does not use (fast-boot 4.2): started when its first frame is
+# on the screen. Ten services starting next to it took the processor from it (the R36S,
+# 2026-12-24: reading the game lists went from 0.27 to 0.5 s, opening the video from 0.75 to
+# 1.0 s). At most WAIT seconds, so a launcher that never draws holds nothing back; another
+# frontend is not waited for. The USB cable (lume-usb, ssh) and the clock are not behind it.
+# FIRST_FRAME only changes for the tests.
+
+description="The launcher's first frame"
+FIRST_FRAME=${FIRST_FRAME:-/run/user/1000/lume/boot-first-frame}
+WAIT=${WAIT:-15}
+
+depend() {
+	after frontend
+}
+
+start() {
+	local FRONTEND=lume i=0
+	[ -r /etc/conf.d/frontend ] && . /etc/conf.d/frontend
+	[ "$FRONTEND" = lume ] || return 0
+	ebegin "Waiting for the launcher's first frame"
+	while [ ! -e "$FIRST_FRAME" ] && [ "$i" -lt $((WAIT * 5)) ]; do
+		sleep 0.2
+		i=$((i + 1))
+	done
+	eend 0
+}

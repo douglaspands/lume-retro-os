@@ -7,7 +7,7 @@ pidfile=/run/lume-coldplug-late.pid
 
 depend() {
 	need udev
-	after frontend
+	after frontend lume-first-frame
 }
 
 start() {

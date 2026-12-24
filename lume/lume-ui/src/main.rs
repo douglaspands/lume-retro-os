@@ -28,26 +28,30 @@ fn main() -> ExitCode {
     let regular = std::thread::spawn(lume_ui::font::Font::bundled);
     let medium = std::thread::spawn(lume_ui::font::Font::bundled_medium);
     let bold = std::thread::spawn(lume_ui::font::Font::bundled_bold);
-    let loaded = match lume_core::catalog::load_all("lume-ui", true) {
-        Ok(l) => l,
-        Err(e) => {
+    // The catalog, the settings and the game lists too, next to the opening of the video, which
+    // needs none of them
+    let load = std::thread::spawn(|| {
+        let loaded = lume_core::catalog::load_all("lume-ui", true)?;
+        let paths = Paths {
+            storage: lume_core::paths::storage(),
+            share: lume_core::paths::share(),
+            cores: lume_core::paths::cores_dir(),
+            runtime: lume_core::paths::runtime(),
+            ra_cfg: lume_core::paths::retroarch_cfg(),
+        };
+        let _ = std::fs::create_dir_all(&paths.runtime);
+        Ok::<_, String>(App::new(paths, loaded.catalog, loaded.runners, &lume_core::paths::arch(), RealSystem::new()))
+    });
+    let loaded = |load: std::thread::JoinHandle<Result<App<RealSystem>, String>>| match load.join() {
+        Ok(Ok(app)) => Some(app),
+        Ok(Err(e)) => {
             log(&format!("catalog not loaded: {e}"));
-            return ExitCode::FAILURE;
+            None
         }
+        // the panic is already in the log
+        Err(_) => None,
     };
-    marks.mark("catalog", monotonic_us());
-    let paths = Paths {
-        storage: lume_core::paths::storage(),
-        share: lume_core::paths::share(),
-        cores: lume_core::paths::cores_dir(),
-        runtime: lume_core::paths::runtime(),
-        ra_cfg: lume_core::paths::retroarch_cfg(),
-    };
-    let _ = std::fs::create_dir_all(&paths.runtime);
-    let card = paths.storage.join("system/lume");
-    let mut app = App::new(paths, loaded.catalog, loaded.runners, &lume_core::paths::arch(), RealSystem::new());
-    marks.mark("library", monotonic_us());
-
+    let card = lume_core::paths::storage().join("system/lume");
     // linear scaling (SDL2's SDL_RENDER_SCALE_QUALITY=1, removed in SDL3): set on each texture
     // by lume_ui::sdl, as the Dock's logos and symbols are masks drawn smaller than decoded
     // LUME_SCREENSHOT=out.png [LUME_KEYS=Right,A,...] [LUME_SIZE=640x480]: draws one frame in
@@ -57,10 +61,9 @@ fn main() -> ExitCode {
             log("no font in /usr/share/lume/fonts");
             return ExitCode::FAILURE;
         };
+        let Some(mut app) = loaded(load) else { return ExitCode::FAILURE };
         return screenshot(&mut app, font, std::path::Path::new(&out));
     }
-    // RetroArch's language follows the launcher's (9.1); not in a screenshot run on a PC
-    app.reconcile_language();
     // GLES first: on lima (GA36) the default "opengl" renderer only clears the screen, no
     // tiles and no text (seen with lume-shot, 2026-11-14). SDL3 only tries the renderers the
     // hint lists, so the list is GLES and then the others in SDL's own order, as SDL2 fell
@@ -118,6 +121,10 @@ fn main() -> ExitCode {
     log(&format!("video {}, renderer {}, {w}x{h}", sdl2_driver_name(video.current_video_driver()), canvas.renderer_name));
     sdl.mouse().show_cursor(false);
     let creator = canvas.texture_creator();
+    let Some(mut app) = loaded(load) else { return ExitCode::FAILURE };
+    // RetroArch's language follows the launcher's (9.1); not in a screenshot run on a PC
+    app.reconcile_language();
+    marks.mark("library", monotonic_us());
     let Some(font) = regular.join().ok().flatten() else {
         log("no font in /usr/share/lume/fonts");
         return ExitCode::FAILURE;

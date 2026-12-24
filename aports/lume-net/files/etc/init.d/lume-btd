@@ -15,7 +15,7 @@ pidfile=/run/lume-btd.pid
 
 depend() {
 	need localmount
-	after frontend lume-persist
+	after frontend lume-first-frame lume-persist
 	before bluetooth
 }
 

@@ -49,6 +49,27 @@ run vm late
 check "vm: late is nothing" '[ ! -e "$W/calls" ]'
 check "an unknown part is refused" '! run console wrong 2>/dev/null'
 
+### the gate of what the launcher does not use (lume-first-frame)
+cat > "$W/gate" <<'EOF'
+ebegin() { :; }
+eend() { return "$1"; }
+. aports/lume-core/files/etc/init.d/lume-first-frame
+start
+echo "$?" > "$OUT"
+EOF
+gate() { FIRST_FRAME=$W/shown WAIT=$1 OUT=$W/gate.out busybox sh "$W/gate"; }
+rm -f "$W/shown" "$W/gate.out"
+gate 20 &
+sleep 1
+check "gate: closed before the first frame" '[ ! -e "$W/gate.out" ]'
+echo 9.1 > "$W/shown"
+sleep 0.6
+check "gate: open right after it" '[ "$(cat "$W/gate.out")" = 0 ]'
+wait
+rm -f "$W/shown" "$W/gate.out"
+gate 1
+check "gate: opens by itself when the launcher never draws" '[ "$(cat "$W/gate.out")" = 0 ]'
+
 rm -rf "$W"
 echo "failures: $FAILS"
 [ "$FAILS" = 0 ]

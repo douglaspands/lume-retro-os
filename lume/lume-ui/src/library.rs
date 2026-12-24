@@ -16,6 +16,10 @@ pub struct Mapped {
     len: usize,
 }
 
+// SAFETY: a private read-only mapping with one owner, unmapped only when it is dropped: no thread
+// writes to it, so it may be made in one thread and used in another (fast-boot 5.2)
+unsafe impl Send for Mapped {}
+
 impl Mapped {
     pub fn open(path: &Path) -> Option<Mapped> {
         let f = std::fs::File::open(path).ok()?;

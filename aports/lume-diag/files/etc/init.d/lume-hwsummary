@@ -5,7 +5,7 @@
 description="Hardware summary"
 
 depend() {
-	after udev-settle alsa seatd lume-persist lume-savesync frontend
+	after udev-settle alsa seatd lume-persist lume-savesync frontend lume-first-frame
 }
 
 start() {

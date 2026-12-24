@@ -127,6 +127,20 @@ def test_services_no_game_uses_start_after_the_frontend():
         assert not reaches(EDGES, name, "frontend"), name
 
 
+def test_they_wait_for_the_first_frame_and_the_cable_and_the_clock_do_not():
+    # fast-boot 4.2: next to the launcher they took the processor from it
+    for name in LATE:
+        assert reaches(EDGES, "lume-first-frame", name), name
+    for name in ("frontend", "lume-usb", "lume-clock"):
+        assert not reaches(EDGES, "lume-first-frame", name), name
+
+
+def test_the_wait_for_the_first_frame_is_bounded():
+    gate = init_script("lume-first-frame").read_text()
+    assert "WAIT=${WAIT:-15}" in gate and '"$i" -lt $((WAIT * 5))' in gate
+    assert '[ "$FRONTEND" = lume ] || return 0' in gate
+
+
 def test_the_cable_and_the_frontend_do_not_wait_for_each_other():
     for name in BESIDE:
         assert not reaches(EDGES, name, "frontend"), name
@@ -190,7 +204,7 @@ def test_packaged_services_get_the_order_from_conf_d():
     # the init scripts of networkmanager-openrc and bluez-openrc stay untouched
     for name in ("networkmanager", "bluetooth"):
         assert not init_script(name), name
-        assert re.search(r'^rc_after="frontend"$', (REPO_ROOT / "aports/lume-net/files/etc/conf.d" / name).read_text(), re.M), name
+        assert re.search(r'^rc_after="frontend lume-first-frame"$', (REPO_ROOT / "aports/lume-net/files/etc/conf.d" / name).read_text(), re.M), name
 
 
 def test_bluetooth_pairings_are_restored_before_bluetoothd():
