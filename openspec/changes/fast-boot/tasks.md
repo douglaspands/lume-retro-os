@@ -1,0 +1,96 @@
+# Tasks
+
+## Grafo de execução
+
+Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
+
+**Recursos exclusivos:** `CPU` (um build pesado por vez, sob a proteção de calor), `ARCH:armv7` e `ARCH:aarch64` (um `lume pkg` por arquitetura), `GA36`, `R36S`, `USUARIO` (ação física ou olho humano), `MERGE` (um merge por vez). Sem nó `TREE`. Valem também para as outras changes ativas do branch: `lume-link`, `lume-integration`, `launcher-adjustments`, `r36s-gpu-wake` e `battery-tracking`.
+
+**Executores:** `AG` = subagente em `out/worktrees/<nó>` (código e teste de unidade); `PR` = sessão principal (merge, build, aparelho).
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | AG | opus | 1 |
+| 1.2 | 1.1 | — | AG | sonnet | 2 |
+| 1.3 | 1.2 | CPU, GA36, R36S, USUARIO | PR | — | 3 |
+| 1.4 | 1.3 | CPU, GA36, R36S, USUARIO | PR | — | 3 |
+| 2.1 | — | — | AG | opus | 1 |
+| 2.2 | 2.1 | — | AG | opus | 2 |
+| 2.3 | 2.1 | — | AG | opus | 2 |
+| 2.4 | 1.3, 2.1, 2.2, 2.3 | CPU, GA36, R36S, USUARIO, MERGE | PR | — | 4 |
+| 3.1 | 1.4 | — | AG | opus | 4 |
+| 3.2 | 1.4 | — | AG | opus | 4 |
+| 3.3 | 2.4, 3.1, 3.2 | CPU, GA36, R36S, USUARIO, MERGE | PR | — | 5 |
+| 4.1 | 1.3 | GA36, R36S | PR | — | 3 |
+| 4.2 | 4.1 | — | AG | opus | 4 |
+| 4.3 | 4.1 | — | AG | opus | 4 |
+| 4.4 | 2.4, 4.2, 4.3 | CPU, GA36, R36S, MERGE | PR | — | 5 |
+| 5.1 | 1.3 | GA36, R36S | PR | — | 3 |
+| 5.2 | 5.1 | — | AG | opus | 4 |
+| 5.3 | 4.4, 5.2 | CPU, GA36, R36S, MERGE | PR | — | 5 |
+| 6.1 | 1.3 | GA36, R36S | PR | — | 4 |
+| 7.1 | 3.3, 4.4, 5.3, 6.1 | CPU, GA36, R36S | PR | — | 6 |
+| 7.2 | 7.1 | GA36, R36S, USUARIO | PR | — | 6 |
+| 7.3 | 7.1 | — | AG | sonnet | 6 |
+
+**Modelos: propostos, aguardando aprovação do usuário.** opus: 1.1, 2.1, 2.2, 2.3, 3.1, 3.2, 4.2, 4.3, 5.2. sonnet: 1.2, 7.3.
+
+**Trilhas e caminho crítico (`*`):**
+
+```
+medida     1.1* -> 1.2* -> 1.3* -> 1.4* -> 3.1/3.2* -> 3.3* -> 7.1* -> 7.2*
+initramfs  2.1 -> 2.2, 2.3 -> 2.4 -> 3.3, 4.4
+serviços   1.3 -> 4.1 -> 4.2, 4.3 -> 4.4 -> 5.3
+launcher   1.3 -> 5.1 -> 5.2 -> 5.3 -> 7.1
+bootloader 1.3 -> 6.1 -> 7.1
+```
+
+**Ondas:** 1 = 1.1, 2.1. 2 = 1.2, 2.2, 2.3. 3 = 1.3, 1.4, 4.1, 5.1 (fila nos aparelhos). 4 = 2.4 e 6.1 nos aparelhos, com 3.1, 3.2, 4.2, 4.3 e 5.2 em paralelo. 5 = 3.3, 4.4, 5.3 (fila). 6 = 7.1, 7.2, 7.3.
+
+**Janelas de aparelho:**
+- **J1** (1.3, 1.4, 4.1, 5.1): os dois consoles no cabo; você liga cada um pelo botão 3 vezes e filma.
+- **J2** (2.4, 3.3): kernel e initramfs novos, um console por vez, com você por perto e o leitor de cartão à mão para o caso de um não subir.
+- **J3** (7.2): uso normal nos dois.
+
+## 1. Medir
+
+- [ ] 1.1 Marcas de etapa e evento de fim de boot (D1): congelar o formato das linhas (initramfs, raiz, `ROMS`, serviços, frontend, primeiro quadro), a do `lume-ui` depois do primeiro quadro e o evento do `bootlog`, mantendo o texto `frontend in <s>s from kernel`; "sem primeiro quadro" quando o launcher não desenha. Verificação: testes de unidade do formato, do `bootlog` e dos leitores (`push`, `dev`, `integration_check.py`).
+- [ ] 1.2 `tests/device/boot_timing.py`: reinicia o console N vezes, lê as etapas e escreve a tabela (mediana, menor e maior) e a comparação entre dois builds. Verificação: testes de unidade com logs de exemplo.
+- [ ] 1.3 Linha de base nos dois consoles (J1): build só com a 1.1, 5 boots cada; o tempo antes do kernel pelo contador de 24 MHz, conferido com o vídeo (D9). Verificação: tabela no `design.md`.
+- [ ] 1.4 Uma medição do kernel com `initcall_debug` em cada console (build `--experiment`) e a lista dos drivers mais lentos; refazer a conta da meta de 8 s. Verificação: lista no `design.md`; se a meta não couber, decisão do usuário.
+
+## 2. Initramfs
+
+- [ ] 2.1 Lista dos sistemas gerada no build e lida pelo `init` sem `jq` (D2); com o arquivo ausente, as pastas básicas são criadas e o log registra. Verificação: teste que compara a lista com o `systems.json` e os testes do `init`.
+- [ ] 2.2 Semente do gerador com o `seedrng` (D3): conferir se o applet existe no busybox estático e se credita a semente num exFAT; senão, registrar e ficar só com a 2.1. Verificação: testes com pasta ausente, somente leitura e semente truncada.
+- [ ] 2.3 Serial quieta (D4): `loglevel` nos dois `kernel.config`, o arquivo `verbose` da `BOOT` no `init` e no `rc-tee`, e as listas de pacotes dos slots sem um `awk` por linha. Verificação: testes do `init` e do `rc-tee` nos dois modos; erro de montagem na tela e na serial.
+- [ ] 2.4 Build e prova nos dois consoles (J2), um passo por vez para confirmar a causa da parada: primeiro só a 2.1, depois as outras. Verificação: a parada antes da `ROMS` some do log; 5 boots por passo; log do cartão completo; modo `verbose`.
+
+## 3. Kernel
+
+- [ ] 3.1 R36S: cortar plataformas e drivers sem uso (D8), com a lista do que fica tirada do DTS do console, dos DTBs importados e dos dongles USB. Verificação: teste que falha se um driver citado por um DTB da imagem não está no kernel; tamanho do `Image` antes e depois.
+- [ ] 3.2 GA36: cortar o que não tem uso e deixar o início do painel e os drivers lentos da 1.4 sem segurar os outros. Verificação: o mesmo teste e a lista da 1.4.
+- [ ] 3.3 Prova dos dois kernels (J2), um console por vez, build `--experiment`: tela, som, controle, cartão, USB, Wi-Fi e Bluetooth por dongle, suspensão. Verificação: 5 boots; sem erro novo no log; só então vira o `latest`.
+
+## 4. Serviços
+
+- [ ] 4.1 Medir do `switch_root` ao frontend (GA36 5,97 s, R36S 9,58 s): o tempo de cada serviço, do `udev-settle` e do trecho até o `udevd` começar, e quais nós o launcher usa. Verificação: tabela no `design.md` com o que cada serviço custa.
+- [ ] 4.2 Ordem por necessidade (D5, D7): resumo de hardware depois do frontend, rede USB sem segurá-lo, espera só dos nós do launcher e módulos sem uso no boot depois. Verificação: teste da ordem dos `depend()`, `test_selftest_device.sh`.
+- [ ] 4.3 Encurtar os scripts que ficam antes do launcher (menos processos por serviço) e a espera com prazo do `lume-run` pelos serviços do jogo (D6). Verificação: testes de cada script; teste do `lume-run` com um serviço atrasado e com um que não sobe.
+- [ ] 4.4 Prova nos dois consoles: 5 boots; jogo aberto no primeiro segundo do launcher com som, controle e save; SSH pelo cabo com o launcher falhando 3 vezes. Verificação: tabela e log.
+
+## 5. Launcher
+
+- [ ] 5.1 Medir o início do `lume-ui` por etapa (carga das bibliotecas, SDL e Mesa, fontes, biblioteca de jogos, texturas, barra do splash) nos dois consoles. Verificação: tabela no `design.md`.
+- [ ] 5.2 Encurtar as maiores etapas da 5.1: ler em paralelo com a abertura do vídeo o que não depende dele e deixar para depois do primeiro quadro o que ele não mostra. Verificação: testes do `lume-ui`; o primeiro quadro igual ao de hoje na captura.
+- [ ] 5.3 Prova nos dois consoles: 5 boots e a volta de um jogo ao launcher sem ficar mais lenta. Verificação: tabela.
+
+## 6. Antes do kernel
+
+- [ ] 6.1 Com o tempo da 1.3, estudar o que o bootloader de fábrica faz (esperas, leitura do kernel) e o que muda sem trocá-lo. Verificação: relatório curto com o ganho de cada opção; o que exigir outro bootloader vai para as pendências P-19, P-34 e P-43.
+
+## 7. Fechamento
+
+- [ ] 7.1 Build completo dos dois consoles e comparação com a linha de base: 5 boots cada, etapa por etapa, com a meta de 8 s. Verificação: tabela final e evento de fim de boot; se faltar, os próximos passos com o ganho estimado para o usuário decidir.
+- [ ] 7.2 Prova do usuário (J3): ligar pelo botão, abrir um jogo logo, desligar e ligar de novo, com e sem o cabo. Verificação: nada falta no launcher nem no jogo.
+- [ ] 7.3 Documentação: `docs/LOGS.md`, `docs/BUILD.md`, os dois bring-ups e a P-58 em `docs/PENDENCIAS.md`. Verificação: revisão na sessão principal.
