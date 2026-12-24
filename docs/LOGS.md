@@ -240,6 +240,24 @@ consoles eles vêm do mesmo contador de 24 MHz e começam juntos. O monotônico 
 linha `clocksource: Switched to clocksource arch_sys_counter` (0,05 s no GA36 e 0,29 s no R36S), e
 só o que se perder ali os separa: a diferença é menor que esses valores e não cresce no boot.
 
+**Medir vários boots.** `tests/device/boot_timing.py` lê essa seção de vários boots de um console
+no cabo e mostra, por etapa e por build, a mediana, o menor e o maior do tempo desde o kernel e da
+duração da etapa:
+
+```
+uv run python tests/device/boot_timing.py run --host <endereço> --boots 5 --out cache/tmp/boot/a.json
+uv run python tests/device/boot_timing.py read --host <endereço> --last 5 --out cache/tmp/boot/a.json
+uv run python tests/device/boot_timing.py compare cache/tmp/boot/a.json cache/tmp/boot/b.json
+```
+
+`run` reinicia o console com o mesmo reboot limpo do `lume push` e para na primeira vez que ele não
+volta; `read` usa os boots que já estão no cartão. Ficam fora das contas (e são listados) os boots
+com verificação do cartão, troca de DTB, etapa sem marca, `ERROR` do init, número de boot que pulou
+(no `run`) ou evento `FAIL`; `--allow-fail <categoria>` aceita uma categoria de `FAIL`. No
+`compare`, a diferença das medianas só conta quando é maior que a variação, que é o maior intervalo
+(máximo menos mínimo) das duas séries; com menos de 3 boots de um lado não há veredito. O arquivo
+guarda só tempos, número e `boot_id`, build, console e os nomes das marcas de exclusão.
+
 ## Energia: FIFO, perfis e `power.state` (game-governor)
 
 Protocolo congelado na change `game-governor` (nó 1.1). Código: `lume/lume-core/src/power.rs`
