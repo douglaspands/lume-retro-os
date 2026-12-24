@@ -719,6 +719,9 @@ pub struct App<S: SystemAdapter> {
     /// console logos of the card theme (masks and colored images), per system id, under the
     /// fixed ceiling [`ICON_CACHE_BYTES`] (least recently used freed first)
     logos: Lru<String, Logo>,
+    /// logos decoded before the first frame, by system id (`preload_logos`): each is taken by
+    /// the first draw that shows it
+    ready_logos: BTreeMap<String, LogoPixels>,
     /// systems whose logo is missing or unreadable in the current theme (not looked up again)
     no_logo: BTreeSet<String>,
     /// the picture of the save state slot on screen: its file and texture (one at a time)
@@ -919,6 +922,7 @@ impl<S: SystemAdapter> App<S> {
             free_list: Vec::new(),
             icons: BTreeMap::new(),
             logos: Lru::new(ICON_CACHE_BYTES),
+            ready_logos: BTreeMap::new(),
             no_logo: BTreeSet::new(),
             slot_pic: None,
             slot_thumbs: Vec::new(),
@@ -2772,6 +2776,7 @@ impl<S: SystemAdapter> App<S> {
         for logo in self.logos.drain() {
             self.free_list.push(logo.tex);
         }
+        self.ready_logos.clear();
         self.no_logo.clear();
     }
 
@@ -2787,18 +2792,10 @@ impl<S: SystemAdapter> App<S> {
         if self.no_logo.contains(id) {
             return None;
         }
-        let made = self.themes.icon_file(&self.theme.id, id).and_then(|f| {
-            let (w, h, tex, color) = match &f {
-                IconFile::Color(p) => {
-                    let (w, h, rgba) = icon_rgba(p, ICON_PX)?;
-                    (w, h, c.texture_rgba(w, h, &rgba)?, true)
-                }
-                IconFile::Mask(p) => {
-                    let (w, h, alpha) = icon_mask(p, ICON_PX)?;
-                    (w, h, c.texture_mask(w, h, &alpha)?, false)
-                }
-            };
-            Some(Logo { tex, size: Rect::new(0, 0, w as i32, h as i32), color })
+        let pixels = self.ready_logos.remove(id).or_else(|| self.themes.icon_file(&self.theme.id, id).and_then(|f| LogoPixels::read(&f)));
+        let made = pixels.and_then(|p| {
+            let tex = if p.color { c.texture_rgba(p.w, p.h, &p.data) } else { c.texture_mask(p.w, p.h, &p.data) }?;
+            Some(Logo { tex, size: Rect::new(0, 0, p.w as i32, p.h as i32), color: p.color })
         });
         match made {
             Some(l) => {
@@ -2820,6 +2817,46 @@ impl<S: SystemAdapter> App<S> {
             }
         }
         made
+    }
+
+    /// Decodes the logos the Dock shows first, a few at a time in parallel, before there is a
+    /// screen to draw on (fast-boot 5.2): one by one they were most of the first frame. One that
+    /// is missing here is decoded by the draw, as always.
+    pub fn preload_logos(&mut self) {
+        let n = self.dock.len() as i32;
+        let mut files: Vec<(String, IconFile)> = Vec::new();
+        for off in -DOCK_REACH..=DOCK_REACH {
+            if n == 0 {
+                break;
+            }
+            let DockItem::System(s) = self.dock[(self.dock_focus as i32 + off).rem_euclid(n) as usize] else { continue };
+            let id = &self.lib.systems[s].id;
+            if files.iter().any(|(i, _)| i == id) {
+                continue;
+            }
+            if let Some(f) = self.themes.icon_file(&self.theme.id, id) {
+                files.push((id.clone(), f));
+            }
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let work = || {
+            let mut out = Vec::new();
+            while let Some((id, f)) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                if let Some(p) = LogoPixels::read(f) {
+                    out.push((id.clone(), p));
+                }
+            }
+            out
+        };
+        let done: Vec<_> = std::thread::scope(|s| {
+            let others: Vec<_> = (1..LOGO_THREADS).map(|_| s.spawn(work)).collect();
+            let mut all = work();
+            for o in others {
+                all.extend(o.join().unwrap_or_default());
+            }
+            all
+        });
+        self.ready_logos.extend(done);
     }
 
     /// Bytes of the console logos in the cache (both kinds), never above ICON_CACHE_BYTES.
@@ -3519,7 +3556,7 @@ impl<S: SystemAdapter> App<S> {
         };
         let scale = |d: f32| low + (peak - low) * (-(d * d) / (2.0 * spread * spread)).exp();
         // items at offsets -k..k around the focus, wrapping (only the visible ones are drawn)
-        let reach = 4;
+        let reach = DOCK_REACH;
         let mut items = Vec::new();
         for off in -reach..=reach {
             if n < 2 * reach + 1 && (off < -(n / 2) || off > (n - 1) / 2) {
@@ -5370,6 +5407,31 @@ fn used_share(v: &str) -> Option<u32> {
     let used: f64 = a.trim().parse().ok()?;
     let total: f64 = b.split_whitespace().next()?.parse().ok()?;
     (total > 0.0).then(|| (used / total * 10000.0).round() as u32)
+}
+
+/// Dock items drawn on each side of the focused one.
+const DOCK_REACH: i32 = 4;
+
+/// Threads that decode the first logos: the fourth core opens the video meanwhile.
+const LOGO_THREADS: usize = 3;
+
+/// A console logo decoded and shrunk, not yet a texture: RGBA with its own colors, or a mask
+/// (one byte per pixel).
+struct LogoPixels {
+    w: u32,
+    h: u32,
+    data: Vec<u8>,
+    color: bool,
+}
+
+impl LogoPixels {
+    fn read(f: &IconFile) -> Option<LogoPixels> {
+        let ((w, h, data), color) = match f {
+            IconFile::Color(p) => (icon_rgba(p, ICON_PX)?, true),
+            IconFile::Mask(p) => (icon_mask(p, ICON_PX)?, false),
+        };
+        Some(LogoPixels { w, h, data, color })
+    }
 }
 
 /// Largest side of a decoded Dock icon (the focused tile is about 170 px at 640x480).

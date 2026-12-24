@@ -40,7 +40,9 @@ fn main() -> ExitCode {
             ra_cfg: lume_core::paths::retroarch_cfg(),
         };
         let _ = std::fs::create_dir_all(&paths.runtime);
-        Ok::<_, String>(App::new(paths, loaded.catalog, loaded.runners, &lume_core::paths::arch(), RealSystem::new()))
+        let mut app = App::new(paths, loaded.catalog, loaded.runners, &lume_core::paths::arch(), RealSystem::new());
+        app.preload_logos();
+        Ok::<_, String>(app)
     });
     let loaded = |load: std::thread::JoinHandle<Result<App<RealSystem>, String>>| match load.join() {
         Ok(Ok(app)) => Some(app),
