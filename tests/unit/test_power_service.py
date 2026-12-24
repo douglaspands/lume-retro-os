@@ -2162,8 +2162,9 @@ def test_overclock_game_wins_over_system_which_wins_over_global(tmp_path, servic
 GA36_GPU = "class/devfreq/1c40000.gpu"
 
 
-def perf_service(tmp_path, services, card):
+def perf_service(tmp_path, services, card, env=None):
     s = services(tmp_path, conf=GA36_CONF.read_text(), card=card)
+    s.env.update(env or {})
     oc_tables(s)
     prio_setup(s)
     args = fake_controller(s)
@@ -2294,6 +2295,45 @@ def test_a_match_turns_the_mode_on_live_and_back_when_it_ends(tmp_path, services
     assert s.sysfs(f"{CF}/scaling_governor") != "performance"
     assert "match on" not in s.state()
     assert not any("FAIL" in e for e in s.events()), s.events()
+
+
+def test_a_loading_screen_runs_at_the_top_clock_and_gives_it_back(tmp_path, services):
+    """fast-boot D12: from the launcher's choice to the game's first frame, and from the exit
+    screen to the launcher's."""
+    s, args = perf_service(tmp_path, services, "")
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+    s.send("loading on")
+    s.wait_event("profile: menu -> boot")
+    assert s.sysfs(f"{CF}/scaling_governor") == "performance"
+    s.send(f"game gba gpsp_lume {KEY_A}")
+    s.wait_event("(performance loading on)")
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    assert lines_of(args) == []                                   # the controller waits for the game
+    s.send("loading off")
+    s.wait_event("(performance global off)")
+    s.wait(lambda: lines_of(args) != [], "controller started")
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"
+    # the exit screen, the end and the launcher's first frame
+    s.send("loading on")
+    s.wait_event("(performance loading on)", count=2)
+    assert perf_clocks(s) == ("performance", "1200000", "1200000")
+    s.send("end")
+    s.wait_event("profile: menu -> boot", count=2)
+    assert s.sysfs(f"{CF}/scaling_governor") == "performance"
+    s.send("menu")
+    s.wait_event("profile: menu -> menu", count=2)
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"
+    assert not any("FAIL" in e for e in s.events()), s.events()
+
+
+def test_a_loading_screen_that_never_ends_gives_the_clock_back(tmp_path, services):
+    s, _ = perf_service(tmp_path, services, "", env={"PW_LOAD_MAX": "1"})
+    s.send("loading on")
+    s.send(f"game gba gpsp_lume {KEY_A}")
+    s.wait_event("(performance loading on)")
+    s.wait_event("(performance global off)")
+    assert s.sysfs(f"{CF}/scaling_governor") != "performance"
 
 
 def test_a_match_with_the_mode_already_on_changes_nothing(tmp_path, services):

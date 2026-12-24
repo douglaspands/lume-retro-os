@@ -352,6 +352,13 @@ O perfil `boot` (`governor=performance`, nunca os pontos de overclock; `fast-boo
 máximo 30 s (`PW_BOOT_MAX`): sem esse aviso o cenário `boot` volta ao padrão do kernel (evento
 `profile: boot -> default`), e o clock nunca fica preso no máximo.
 
+As telas de carregamento seguem a mesma regra (`fast-boot` D12, usuário, 2026-12-24): `loading on`
+vem do launcher ao escolher um jogo e do `lume-run` ao abrir e ao fechar o jogo; `loading off`, do
+`lume-run` no primeiro quadro do jogo. Num jogo vale o modo desempenho (evento
+`profile: game -> game (performance loading on)`), fora dele o perfil `boot` (`profile: menu -> boot`).
+O `menu` do launcher na tela encerra, e 30 s encerram sempre (`PW_LOAD_MAX`). O overclock só entra se já
+estiver ligado para aquele jogo.
+
 **Na imagem até a calibração (decisões do usuário, 2026-11-22, P-127 e P-129):** o
 desligamento por bateria crítica do `lume-power` fica desligado (`PW_BAT_SHUTDOWN=0`), porque sem
 a calibração do medidor e da estimativa em repouso ele não é confiável; vale o **aviso** de

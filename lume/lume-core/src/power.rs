@@ -4,7 +4,8 @@
 //!
 //! Protocol: one message per line, `menu`, `idle`, `game <system> <core> [<key>]`, `end`,
 //! `reload`, `suspend` or `resume` (the last two from `lume-sleep`), `match on|off` (lume-run,
-//! a multiplayer match in the running game: lume-link 5.7). `<key>` is [`game_key`] of the ROM (D18): a per-game profile without the name.
+//! a multiplayer match in the running game: lume-link 5.7), `loading on|off` (lume-ui and
+//! lume-run, while a loading screen is up: fast-boot D12). `<key>` is [`game_key`] of the ROM (D18): a per-game profile without the name.
 //! The writer opens the FIFO with `O_NONBLOCK` and never creates it: without the service (no
 //! reader, no FIFO, full pipe) the message is dropped and the caller goes on. A game or the
 //! launcher never waits for the power service. English only, and never a game name or path.
@@ -30,6 +31,9 @@ pub enum Message {
     /// A multiplayer match began (true) or ended (false) in the running game (lume-link 5.7):
     /// the performance mode for the match, switched at once, the user's setting after it.
     Match(bool),
+    /// A loading screen came up (true) or left (false): the top clock meanwhile (fast-boot D12).
+    /// The launcher's [`Message::Menu`] ends it too, and the service's own time limit.
+    Loading(bool),
 }
 
 impl Message {
@@ -54,6 +58,8 @@ impl Message {
             Message::Resume => "resume\n".to_string(),
             Message::Match(true) => "match on\n".to_string(),
             Message::Match(false) => "match off\n".to_string(),
+            Message::Loading(true) => "loading on\n".to_string(),
+            Message::Loading(false) => "loading off\n".to_string(),
         }
     }
 
@@ -73,6 +79,8 @@ impl Message {
             ("resume", []) => Message::Resume,
             ("match", ["on"]) => Message::Match(true),
             ("match", ["off"]) => Message::Match(false),
+            ("loading", ["on"]) => Message::Loading(true),
+            ("loading", ["off"]) => Message::Loading(false),
             ("game", [system, core]) if !system.is_empty() && !core.is_empty() => {
                 Message::Game { system: system.to_string(), core: core.to_string(), key: String::new() }
             }
@@ -187,6 +195,8 @@ mod tests {
             Message::Resume,
             Message::Match(true),
             Message::Match(false),
+            Message::Loading(true),
+            Message::Loading(false),
             Message::Game { system: "snes".into(), core: "snes9x".into(), key: String::new() },
             Message::Game { system: "snes".into(), core: "snes9x".into(), key },
         ];
@@ -196,7 +206,7 @@ mod tests {
             assert_eq!(Message::parse(&line), Some(m.clone()), "{line:?}");
         }
         // what the service would not take as asked is refused before the FIFO
-        for bad in ["", "bogus", "menu now", "match", "match maybe", "game snes", "game snes snes9x not-a-key", "game a b c d", "Menu", "menu ", "end\r"] {
+        for bad in ["", "bogus", "menu now", "match", "match maybe", "loading", "loading maybe", "game snes", "game snes snes9x not-a-key", "game a b c d", "Menu", "menu ", "end\r"] {
             assert_eq!(Message::parse(bad), None, "{bad:?}");
         }
         assert!(fifo_path().ends_with("power/cmd"));

@@ -37,6 +37,9 @@
 # - `match on|off` (lume-run, lume-link 5.7): a multiplayer match runs in the performance mode,
 #   switched at once inside the running game and back when the match ends (pw_match below).
 #
+# - `loading on|off` (lume-ui, lume-run; fast-boot D12): the top clock while a loading screen is
+#   up, from the launcher's choice to the game's first frame and from the exit screen to the
+#   launcher's (pw_loading below);
 # - starts the load controller lume-powerctl (D12) after a game profile with controller=load,
 #   stops it before the next profile and, when it ends by itself (crash, refusal, game over),
 #   applies the same profile without it (controller_start, controller_stop below);
@@ -60,6 +63,8 @@ PW_TICK=${PW_TICK:-60}
 # launcher that never draws (or another frontend, which says nothing) must not leave the clock
 # pinned; after it the boot scenario runs on the kernel default (fast-boot, the user, 2026-12-24)
 PW_BOOT_MAX=${PW_BOOT_MAX:-30}
+# the same limit for one loading screen of a game (`loading on`)
+PW_LOAD_MAX=${PW_LOAD_MAX:-30}
 # seconds to the second reading after a first critical one (pw_battery, priority_wait)
 PW_CRIT_TICK=${PW_CRIT_TICK:-10}
 # the low battery power off (P-122): 0 in the image until the gauge and the open-circuit
@@ -462,6 +467,12 @@ priority_wait() {
 	# voltage falls fast and a whole PW_TICK could let the PMIC cut first (P-122); a few
 	# seconds still filter a load spike
 	[ "$PW_CRITN" = 0 ] || [ "$PW_CRIT_TICK" -ge "$PW_WAIT" ] || PW_WAIT=$PW_CRIT_TICK
+	if [ "$PW_LOAD" = 1 ]; then
+		pw_uptime
+		rem=$(((PW_LOAD_END - PW_UP + 99) / 100))
+		[ "$rem" -ge 1 ] || rem=1
+		[ "$rem" -ge "$PW_WAIT" ] || PW_WAIT=$rem
+	fi
 	[ "$PW_PRIO_N" -gt 0 ] || return 0
 	pw_uptime
 	rem=$(((PW_PRIO_DUE - PW_UP + 99) / 100))
@@ -469,8 +480,13 @@ priority_wait() {
 	[ "$rem" -ge "$PW_WAIT" ] || PW_WAIT=$rem
 }
 
-# boot_tick: the boot profile ends by itself after PW_BOOT_MAX seconds
+# boot_tick: the boot profile ends by itself after PW_BOOT_MAX seconds, a loading screen's top
+# clock after PW_LOAD_MAX
 boot_tick() {
+	if [ "$PW_LOAD" = 1 ]; then
+		pw_uptime
+		[ "$PW_UP" -lt "$PW_LOAD_END" ] || pw_loading off
+	fi
 	[ "$PW_SCENARIO" = boot ] && [ "$PW_BOOT_OVER" = 0 ] || return 0
 	pw_uptime
 	[ "$PW_UP" -ge "$PW_BOOT_END" ] || return 0
@@ -1165,6 +1181,10 @@ pw_resolve() {
 		if [ "$PW_PERF_ON" = 0 ] && [ "$PW_MATCH" = 1 ]; then
 			PW_PERF_ON=1 PW_PERF_SRC="match on"
 		fi
+		# a loading screen is up (fast-boot D12): the mode until it leaves
+		if [ "$PW_PERF_ON" = 0 ] && [ "$PW_LOAD" = 1 ]; then
+			PW_PERF_ON=1 PW_PERF_SRC="loading on"
+		fi
 		p=game
 		# precedence (D18): game key, core, class, then the `game` profile
 		if [ -n "$PW_GAMEKEY" ] && pw_rec game "$PW_GAMEKEY"; then
@@ -1174,6 +1194,10 @@ pw_resolve() {
 		elif pw_rec class "$PW_SYSTEM"; then
 			p=$PW_F
 		fi
+	fi
+	# a loading screen outside a game (the launcher leaving or coming back): the boot's profile
+	if [ "$PW_LOAD" = 1 ] && [ "$PW_GAME" != 1 ] && pw_rec profile boot; then
+		p=boot
 	fi
 	if pw_rec profile "$p"; then
 		PW_NAME=$p
@@ -1261,6 +1285,9 @@ pw_message() {
 	match)
 		pw_match "$2"
 		;;
+	loading)
+		pw_loading "$2"
+		;;
 	menu | idle | game | end | manual | controller | reload)
 		# while suspended the scenario messages wait for `resume`, only `reload` and `manual`
 		# (profile files, measurement mode) take effect, on the suspend profile
@@ -1272,6 +1299,29 @@ pw_message() {
 		pw_message_run "$@"
 		;;
 	esac
+}
+
+# pw_loading on|off: a loading screen is up (fast-boot D12, the user, 2026-12-24: every splash at
+# the top clock). In a game it is the performance mode, as a match; outside it, the `boot`
+# profile. It goes through `game` and `end`, which come in the middle of a loading; `menu` and
+# `idle` (the launcher is on the screen) end it, and PW_LOAD_MAX seconds always do. A repeated
+# `on` starts the time again. Nothing in the manual mode, with the profiles disabled (the
+# resolve skips it) or while suspended.
+pw_loading() {  # on|off
+	local was=$PW_LOAD
+	case $1 in
+	on)
+		PW_LOAD=1
+		pw_uptime
+		PW_LOAD_END=$((PW_UP + PW_LOAD_MAX * 100))
+		;;
+	off) PW_LOAD=0 ;;
+	*) return 0 ;;
+	esac
+	[ "$was" != "$PW_LOAD" ] && [ "$PW_SCENARIO" != suspend ] || return 0
+	# a game already in the performance mode by its own lines or by a match: nothing changes
+	[ "$PW_SCENARIO" != game ] || [ "$PW_PERF_ON" = 0 ] || [ "$PW_PERF_SRC" = "loading on" ] || return 0
+	pw_switch 0
 }
 
 # pw_match on|off: a multiplayer match began or ended in the running game (lume-link 5.7, the
@@ -1311,7 +1361,8 @@ pw_message_run() {
 	case $1 in
 	menu | idle)
 		PW_MATCH=0
-		[ "$PW_SCENARIO" != "$1" ] || return 0
+		[ "$PW_SCENARIO" != "$1" ] || [ "$PW_LOAD" = 1 ] || return 0
+		PW_LOAD=0
 		PW_SCENARIO=$1 PW_SYSTEM= PW_CORE= PW_GAMEKEY=
 		pw_switch 0
 		;;
@@ -1730,7 +1781,7 @@ cmd_run() {
 	PW_NCPU=$(pp_cpu_count)
 	PW_SCENARIO=boot PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_REC= PW_CTL= PW_BAT= PW_WARNED=0 PW_CRITN=0 PW_CRITOFF=0 PW_DOWN=0
 	PW_OC=off PW_OC_ON=0 PW_OC_SRC= PW_CMAX= PW_PERF=off PW_PERF_ON=0 PW_PERF_SRC= PW_MATCH=0
-	PW_BOOT_OVER=0
+	PW_BOOT_OVER=0 PW_LOAD=0 PW_LOAD_END=0
 	pw_uptime
 	PW_BOOT_END=$((PW_UP + PW_BOOT_MAX * 100))
 	pw_defaults

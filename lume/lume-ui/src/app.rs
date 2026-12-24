@@ -1784,6 +1784,12 @@ impl<S: SystemAdapter> App<S> {
         let _ = lume_core::power::send_to(&self.power_fifo, &lume_core::power::Message::Menu);
     }
 
+    /// A game was chosen: the top clock already while the launcher leaves (fast-boot D12);
+    /// lume-run ends it at the game's first frame.
+    pub fn announce_loading(&self) {
+        let _ = lume_core::power::send_to(&self.power_fifo, &lume_core::power::Message::Loading(true));
+    }
+
     /// How long until the idle state starts: None when it is off or already on, zero when the
     /// time is up. The main loop uses it as the timeout of its event wait, so the timer costs
     /// one wake-up at its end, not one per frame (`wait` stays None on an idle screen).

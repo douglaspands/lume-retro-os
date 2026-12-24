@@ -360,6 +360,8 @@ fn power_game(l: &Launch) {
     }
     let core = if l.core.is_empty() { l.runner.clone() } else { l.core.clone() };
     let key = if l.path.is_empty() { String::new() } else { lume_core::power::game_key_of(&l.system, &l.path) };
+    // the loading screen is up: the top clock until the game's first frame (fast-boot D12)
+    lume_core::power::notify(&lume_core::power::Message::Loading(true));
     lume_core::power::notify(&lume_core::power::Message::Game { system: l.system.clone(), core, key });
 }
 
@@ -613,6 +615,8 @@ impl Run {
         let mut end = End::Normal;
         // the exit screen (lume-menu --loading exit) of this game, started once
         let mut exit_screen = false;
+        // the power service was told the loading screen left (fast-boot D12)
+        let mut loaded = false;
         let mut deadline: Option<Instant> = None;
         // an end asked while the game still loads (doom-core 4.6): RetroArch drops a QUIT that
         // comes before its first frame, so the end is asked at the first frame (or at this
@@ -621,6 +625,13 @@ impl Run {
         let mut session_stop = false;
         let mut next_tick = Instant::now() + TICK;
         let exit = loop {
+            // before the wait, which may be long: the first frame came, or nothing can tell it
+            if !loaded && deadline.is_none() && quit_pending.is_none() && load.as_ref().is_none_or(|w| w.finished()) {
+                loaded = true;
+                if !l.menu {
+                    lume_core::power::notify(&lume_core::power::Message::Loading(false));
+                }
+            }
             let mut fds = vec![child.pidfd.as_raw_fd(), self.sig.as_raw_fd()];
             if let Some(i) = &input {
                 fds.push(i.as_raw_fd());
@@ -880,6 +891,8 @@ impl Run {
         if std::mem::replace(started, true) {
             return;
         }
+        // the top clock from here to the launcher's first frame (fast-boot D12)
+        lume_core::power::notify(&lume_core::power::Message::Loading(true));
         let Some(bin) = self.menu_bin() else { return };
         let argv = [bin.to_string_lossy().into_owned(), "--loading".into(), "exit".into(), "--over".into(), pid.to_string()];
         match proc::spawn(&argv) {
