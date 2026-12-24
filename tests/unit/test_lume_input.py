@@ -1504,6 +1504,9 @@ def test_a_mute_client_ends_the_wait_at_the_deadline(ga36):
 def test_no_client_or_one_that_hangs_up_is_not_awaited(ga36):
     # the windows below stay under the daemon's 2 s wait (a client awaited by mistake would end
     # as "timeout" only after it) yet leave a loaded machine room; the "ok n/n" text is the proof
+    # the folder first, as at boot: a phase already there when the daemon finds it is not acted on
+    ga36.sleep.mkdir(exist_ok=True)
+    time.sleep(0.3)
     ga36.phase("suspend 1")
     assert _clients_file(ga36, 1, 1.6) == "suspend 1 ok 0/0\n"
     ga36.phase("resume 1")
