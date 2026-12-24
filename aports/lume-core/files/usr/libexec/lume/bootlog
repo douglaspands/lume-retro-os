@@ -65,6 +65,33 @@ boot_steps() {
 		}'
 }
 
+# The first random seed of this card (fast-boot 2.2, D3; the rest is in initramfs/lib/seed.sh,
+# with the same folder). The init uses the seed of the card and leaves a new one, but one made
+# before the kernel had random numbers does not count, so a card without a good seed gets it
+# here, once, with the launcher already on the screen. With one there: one file test.
+# seedrng never waits for random numbers. SEED_* only change for the tests.
+SEED_PROG=${SEED_PROG:-/usr/libexec/rc/sbin/seedrng}
+SEED_BLOCK=${SEED_BLOCK:-/sys/class/block}
+SEED_KMSG=${SEED_KMSG:-/dev/kmsg}
+save_first_seed() {
+	local dev mnt rest id="" dir line
+	while read -r dev mnt rest; do
+		[ "$mnt" = "$LOGS_MOUNT" ] && break
+	done < "${MOUNTS_FILE:-/proc/mounts}"
+	read -r id 2>/dev/null < "$SEED_BLOCK/${dev##*/}/../device/cid"
+	case "$id" in ""|*[!0-9a-fA-F]*) id=card ;; esac
+	dir=$LOGS_MOUNT/system/random/$id
+	[ -s "$dir/seed.credit" ] && return 0
+	line="random seed: first one of this card not saved"
+	if [ -x "$SEED_PROG" ]; then
+		mkdir -p "${dir%/*}" 2>/dev/null
+		timeout -s KILL 10 "$SEED_PROG" --seed-dir "$dir" >/dev/null 2>&1
+		[ -s "$dir/seed.credit" ] && line="random seed: first one of this card saved for the next boot"
+	fi
+	[ -w "$SEED_KMSG" ] && echo "<5>lume: $line" > "$SEED_KMSG"
+	return 0
+}
+
 write_log() {  # destination
 	{
 		echo "== Lume Retro OS: boot $(boot_n) ($(date '+%Y-%m-%d %H:%M:%S %Z'))"
@@ -108,6 +135,7 @@ else
 	event boot FAIL "completed without frontend starting"
 fi
 
+logs_on_disk && save_first_seed
 logs_conf
 tmp=$LUME_RUN/bootlog.tmp
 write_log "$tmp"
