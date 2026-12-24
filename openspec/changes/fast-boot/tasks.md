@@ -33,7 +33,7 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 7.2 | 7.1 | GA36, R36S, USUARIO | PR | — | 6 |
 | 7.3 | 7.1 | — | AG | sonnet | 6 |
 
-**Modelos: propostos, aguardando aprovação do usuário.** opus: 1.1, 2.1, 2.2, 2.3, 3.1, 3.2, 4.2, 4.3, 5.2. sonnet: 1.2, 7.3.
+**Modelos aprovados pelo usuário em 2026-12-23**, junto com a meta de 8 s e as três mudanças de comportamento (serial só com avisos e erros, resumo de hardware depois do launcher, rede USB sem segurar o launcher). opus: 1.1, 2.1, 2.2, 2.3, 3.1, 3.2, 4.2, 4.3, 5.2. sonnet: 1.2, 7.3.
 
 **Trilhas e caminho crítico (`*`):**
 
