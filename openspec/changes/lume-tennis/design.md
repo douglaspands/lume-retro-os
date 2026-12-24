@@ -57,6 +57,8 @@ Os números são o ponto de partida e ficam na tabela de ajustes no topo de `sim
 |---|---|
 | Quadra | meia largura 5,5 m, meio comprimento 11,9 m, saque a 6,4 m da rede, rede de 1,1 m |
 | Alcance | 1,6 m para cada lado, altura até 2,6 m |
+| Mirar com um golpe guardado | o direcional não afasta o jogador da bola para os lados |
+| Largura da rede | até 0,6 m além da linha lateral; mais para fora a bola passa ao lado |
 | Golpe no vazio | trava um novo golpe por 20 quadros; o jogador continua andando |
 | Voleio | permitido, menos na devolução do saque |
 | Segundo quique | ponto de quem bateu por último |
@@ -94,6 +96,8 @@ Uma linha `chave=valor` em `/tmp/lume-test-tennis.result`, a cada segundo, com a
 - `rtt_ms`, `rtt_max_ms`, `stall_max_ms` (a maior parada) e `lost_ms` (do último dado até o aviso);
 - `mark=<hash do quadro 1200>`: o robô decide só pelo estado, então este valor tem que ser o mesmo nos dois consoles **e em todos os cenários**.
 
+- `across=<centro>:<membro>`: a distância de cada jogador até o meio da quadra, em cm para a direita dele. Mostra, na partida pelo convite, que o botão chegou ao jogo dos dois.
+
 O robô também aceita jogar de novo. A configuração vem do ambiente ou de `/tmp/lume-test-link.conf`, como nos outros jogos de teste.
 
 ### D8. Cenários do teste
@@ -105,6 +109,8 @@ O robô também aceita jogar de novo. A configuração vem do ambiente ou de `/t
 | `delay` | `--delay 80` | `--seconds` | 0 diferença, mesmo `score`, `mark` igual ao do `good`. A velocidade é informada, não julgada: no *lockstep* conta o atraso de um sentido, e 80 ms passam dos 50 ms de atraso das entradas, então o jogo fica mais lento |
 | `loss` | `--loss 2` | `--seconds` | igual ao `delay` |
 | `cut` | `--cut-after 20` | os dois com `peer=lost` | 0 diferença até o corte e o jogo ainda aberto. Prova só o *reset*; o silêncio é provado em memória (2.2) e com o cabo (3.3) |
+
+Para um defeito que não chegou à ligação não passar por bom, `delay` exige também uma ida e volta de pelo menos 160 ms, e `loss` uma parada de pelo menos 100 ms. Os dois podem levar até 3 vezes `--seconds`. O mínimo é 40 s, porque o segundo robô só pontua aos 37 s; uma partida inteira entre robôs leva 200 s.
 
 O `mark` de referência é uma constante no teste, atualizada junto com a versão das regras, e conferida também no `luajit` do PC.
 

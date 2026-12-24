@@ -9,7 +9,8 @@ file in /tmp tells the game anything.
 
 Checks: both in session, the invitation shown on the other console, the match started, the
 environment of the game on each console, and with Link Pong both playing with no hash that
-differs and buttons that move the paddle; the game of the centre closed ends the match on both.
+differs and buttons that move the paddle (Lume Tennis: that move the player of each console, on
+both); the game of the centre closed ends the match on both.
 
 The test game is copied to roms/love for the run and removed at the end, as in link_love.py.
 
@@ -37,6 +38,9 @@ ENV_CMD = ("for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ 2>/dev/null | 
            "done | sort -u || true")
 SETTLE_MS = 600
 PADDLE_START = 208      # Link Pong's paddles in the middle: (480 - 64) / 2
+# Lume Tennis: cm to each player's own right, waiting for the first serve (centre, member)
+ACROSS_START = (120, 275)
+PLAY_KEYS = {"tennis": "right"}     # held on both consoles in the middle of the play; the others: down
 
 
 def parse_state(text: str) -> dict:
@@ -84,6 +88,27 @@ def judge_play(results: dict[str, dict[str, str]], seconds: int) -> list[tuple[s
         out.append((f"{name}: both paddles moved with the buttons",
                     len(paddles) == 2 and all(p > PADDLE_START for p in paddles),
                     f"paddles at {r.get('paddles', '?')}, from {PADDLE_START}"))
+    return out
+
+
+def judge_tennis_play(results: dict[str, dict[str, str]], seconds: int) -> list[tuple[str, bool, str]]:
+    """Lume Tennis while both still play. Nobody tosses the ball, so both players stay where Right,
+    held on each console, left them: each result shows the button of both consoles."""
+    out = []
+    for name, r in results.items():
+        out.append((f"{name}: playing with the other console", r.get("peer") == "playing",
+                    f"role {r.get('role', '?')}, peer {r.get('peer', 'no result')}, {r.get('frames', '?')} frames"))
+        hashes = int(r.get("hashes", "0"))
+        out.append((f"{name}: no desync, a check every second", r.get("desync") == "0" and hashes >= seconds - 3,
+                    f"{hashes} checks, {r.get('desync', '?')} differed"))
+        try:
+            across = [int(p) for p in r.get("across", "").split(":")]
+        except ValueError:
+            across = []
+        for i, who in enumerate(("centre", "member")):
+            out.append((f"{name}: the button of the {who} moved its player",
+                        len(across) == 2 and across[i] > ACROSS_START[i],
+                        f"{r.get('across', '?')} cm to the right, from {ACROSS_START[0]}:{ACROSS_START[1]}"))
     return out
 
 
@@ -194,14 +219,15 @@ def run(args: argparse.Namespace) -> int:
         for c in consoles:
             c.shot(args.shots, "start")
         for c in consoles:
-            c.keys("down", hold_ms=500)
+            c.keys(PLAY_KEYS.get(game.key, "down"), hold_ms=500)
         time.sleep(args.seconds / 2)
         results = {c.name: c.result() for c in consoles}
         for c in consoles:
             c.shot(args.shots, "match")
             print(f"  {c.name}: {' '.join(f'{k}={v}' for k, v in results[c.name].items())}")
-        if game.key == "linkpong":
-            for what, ok, detail in judge_play(results, args.seconds):
+        judges = {"linkpong": judge_play, "tennis": judge_tennis_play}
+        if game.key in judges:
+            for what, ok, detail in judges[game.key](results, args.seconds):
                 check(what, ok, detail)
 
         center.close()

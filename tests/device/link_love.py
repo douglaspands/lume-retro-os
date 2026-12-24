@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A LÖVE match between the two consoles (lume-link 13): Link Pong or NAtoms.
+"""A LÖVE match between the two consoles (lume-link 13): Link Pong, NAtoms and others.
 
 --game linkpong (13.1): Link Pong (tests/device/love/linkpong), our test game, sends only the
 buttons of each console over one TCP connection, in lockstep, and compares a hash of the game
@@ -17,6 +17,12 @@ ENet (UDP), at a fixed commit with the Lume patches (the gamepad, the match the 
 the automatic play of this test). Checks: both reach the board with two players, each one
 plays on its turns, the game ends with the same winner and the same board on both.
 
+--game tennis (lume-tennis): Lume Tennis (tests/device/love/tennis), our game in lockstep over TCP,
+two bots that decide from the state alone. --scenario chooses the fault made by the proxy: good
+(none), delay, loss or cut. The first three must reach the last frame with no difference, the same
+score, points of both and the hash of frame 1200 always the same (TENNIS_MARK); only good judges
+the speed. cut ends when both say the link is lost, with the game still open.
+
 The test packs the game, copies it to roms/love on both cards for the run, opens it on both
 from the launcher, with the match in a file of /tmp (until lume-run gives a LÖVE game the match,
 13.2), lets it play by itself through `lume link-proxy`, and reads each console's result. The
@@ -24,6 +30,7 @@ game file, the match file and the result go away at the end, and the index is re
 
     uv run python tests/device/link_love.py --game linkpong --center r36s --seconds 60
     uv run python tests/device/link_love.py --game natoms --center r36s --seconds 240
+    uv run python tests/device/link_love.py --game tennis --scenario delay --seconds 60
 """
 from __future__ import annotations
 
@@ -79,8 +86,32 @@ GAMES = {
     "tennis": Game("tennis", "lume-test-tennis.love", "/tmp/lume-test-link.conf",
                    "/tmp/lume-test-tennis.result", link_match.PORT, udp=False),
 }
-# packed and opened like the others, but nothing here can judge them yet (lume-tennis 2.2)
-NOT_JUDGED = {"tennis"}
+
+
+@dataclass(frozen=True)
+class Scenario:
+    faults: tuple[str, ...] = ()    # the options of `lume link-proxy`
+    slow: bool = False              # the lockstep runs slower: the speed is told, not judged
+    lost: bool = False              # the link never comes back: the match has no last frame
+
+
+DELAY_MS, LOSS_PERCENT, CUT_AFTER_S = 80, 2, 20
+SCENARIOS = {
+    "good": Scenario(),
+    "delay": Scenario(("--delay", str(DELAY_MS)), slow=True),
+    "loss": Scenario(("--loss", str(LOSS_PERCENT)), slow=True),
+    "cut": Scenario(("--cut-after", str(CUT_AFTER_S)), lost=True),
+}
+# the hash of frame 1200 between the two bots, for these rules: sim.RULES of the game and this mark
+# change together (tests/unit/test_love_tennis.py compares both with the game in luajit)
+TENNIS_RULES = 1
+TENNIS_MARK = "870746643"
+TENNIS_MARK_FRAME = 1200
+TENNIS_MIN_SECONDS = 40             # the second of the bots scores at frame 2240 (37 s)
+SLOW_FACTOR = 3                     # the most a slow scenario may take, in times its seconds of play
+CUT_PLAY_S = 3600                   # in cut the game has no end of its own before the link falls
+CUT_HOLD_S = 5                      # the game must still be open this long after both lost the link
+LOSS_STALL_MS = 100                 # a block held for 200 ms, less the 50 ms the inputs run ahead
 
 
 def zip_dir(src: Path) -> bytes:
@@ -234,6 +265,70 @@ def judge_zombies(results: dict[str, dict[str, str]],
     return out
 
 
+def judge_tennis(results: dict[str, dict[str, str]], scenario: str, seconds: int,
+                 refresh: dict[str, float | None] | None = None,
+                 still_open: dict[str, bool] | None = None) -> list[tuple[str, bool, str]]:
+    """Lume Tennis: the checks of one scenario. still_open (cut only): the game of each console is
+    running after the link fell."""
+    sc = SCENARIOS[scenario]
+    out = []
+
+    def num(r: dict[str, str], key: str) -> float:
+        try:
+            return float(r.get(key, "0"))
+        except ValueError:
+            return 0.0
+
+    want = ("lost",) if sc.lost else ("playing", "ended")
+    out.append(("both lost the link" if sc.lost else "both connected",
+                len(results) == 2 and all(r.get("peer") in want for r in results.values()),
+                ", ".join(f"{n} {r.get('peer', 'no result')}" for n, r in results.items())))
+    out.append(("one is the centre and the other the member",
+                sorted(r.get("role", "?") for r in results.values()) == ["center", "member"],
+                ", ".join(f"{n} {r.get('role', '?')}" for n, r in results.items())))
+    last = seconds * 60
+    for name, r in results.items():
+        frames, played = int(num(r, "frames")), num(r, "played_s")
+        logic = frames / played if played else 0.0
+        speed = (f"{logic:.1f} frames a second, waited {r.get('wait_ms', '?')} ms in {played:.1f} s, longest "
+                 f"stop {r.get('stall_max_ms', '?')} ms, RTT {r.get('rtt_ms', '?')} ms (most {r.get('rtt_max_ms', '?')} ms)")
+        if sc.lost:
+            out.append((f"{name}: the match was running when the link fell", frames >= 60 and r.get("done") == "0",
+                        f"frames {frames}, done {r.get('done', '?')}, told {r.get('lost_ms', '?')} ms after the last data"))
+            out.append((f"{name}: the game is still open", bool((still_open or {}).get(name)), ""))
+        else:
+            out.append((f"{name}: the match ended at frame {last}", r.get("done") == "1" and frames == last,
+                        f"frames {frames}, done {r.get('done', '?')}; {speed}"))
+        # one check for each second of the game, however long it took; no result is no check
+        hashes = int(num(r, "hashes"))
+        out.append((f"{name}: no desync, a check every second of the game",
+                    r.get("desync") == "0" and hashes >= max(1, frames // 60 - 1),
+                    f"{hashes} checks in {frames} frames, {r.get('desync', '?')} differed"))
+        if sc.lost:
+            continue
+        out.append((f"{name}: the state of frame {TENNIS_MARK_FRAME} is the one of every scenario",
+                    r.get("mark") == TENNIS_MARK, f"mark {r.get('mark', '?')}, expected {TENNIS_MARK}"))
+        if scenario == "good":
+            out.append((f"{name}: the game at full speed", logic >= MIN_LOGIC_FPS, speed))
+            hz = (refresh or {}).get(name) or 60.0
+            fps = num(r, "fps")
+            out.append((f"{name}: the screen at the panel's refresh", fps >= MIN_OF_REFRESH * hz,
+                        f"{fps:.1f} fps of {hz:.1f} Hz"))
+        # a fault that never reached the match would make these scenarios another `good`
+        if scenario == "delay":
+            out.append((f"{name}: the delay was in the link", num(r, "rtt_max_ms") >= 2 * DELAY_MS,
+                        f"RTT {r.get('rtt_max_ms', '?')} ms, at least {2 * DELAY_MS}"))
+        if scenario == "loss":
+            out.append((f"{name}: blocks were held in the link", num(r, "stall_max_ms") >= LOSS_STALL_MS,
+                        f"longest stop {r.get('stall_max_ms', '?')} ms, at least {LOSS_STALL_MS}"))
+    if not sc.lost:
+        scores = {r.get("score", "?") for r in results.values()}
+        parts = next(iter(scores)).split(":") if len(scores) == 1 else []
+        out.append(("both consoles have the same score, with points of both players",
+                    len(parts) == 2 and all(p.isdigit() and int(p) > 0 for p in parts), ", ".join(sorted(scores))))
+    return out
+
+
 class LoveConsole(link_match.Console):
     """A console of the match: the game copied to the card for the run, opened from the launcher."""
 
@@ -283,16 +378,24 @@ class LoveConsole(link_match.Console):
             self.refresh_index()
 
 
-def proxy_argv(center: str, game: Game) -> list[str]:
+def proxy_argv(center: str, game: Game, faults: tuple[str, ...] = ()) -> list[str]:
     flag = "--udp" if game.udp else "--port"
-    return [sys.executable, "-m", "lume_link_proxy.cli", "--center", center, flag, str(game.port)]
+    return [sys.executable, "-m", "lume_link_proxy.cli", "--center", center, flag, str(game.port), *faults]
+
+
+def finished(results: dict[str, dict[str, str]], scenario: Scenario) -> bool:
+    """Nothing more will come: both at the last frame, or, with the link cut, both lost."""
+    if scenario.lost:
+        return all(r.get("peer") == "lost" for r in results.values())
+    return all(r.get("done") == "1" for r in results.values())
 
 
 def run(args: argparse.Namespace) -> int:
     game = GAMES[args.game]
-    if game.key in NOT_JUDGED:
-        raise SystemExit(f"--game {game.key}: its scenarios and checks are not written yet "
-                         "(lume-tennis 2.2): nothing was done")
+    scenario = SCENARIOS[args.scenario or "good"]
+    play_s, limit_s = args.seconds, args.seconds * (SLOW_FACTOR if scenario.slow else 1)
+    if scenario.lost:
+        play_s, limit_s = CUT_PLAY_S, CUT_AFTER_S
 
     from lume_link_proxy import lume, make_plan
 
@@ -318,20 +421,25 @@ def run(args: argparse.Namespace) -> int:
             reason = c.go_home()
             if not check(f"{c.name}: on the launcher home", not reason, reason):
                 return 1
-        center.write_conf("center", f"{center.host}:{game.port}", args.seconds)
-        member.write_conf("member", f"{plan.members[0].pc_address}:{game.port}", args.seconds)
-        proxy = subprocess.Popen(proxy_argv(center.host, game), stdout=subprocess.PIPE,
+        center.write_conf("center", f"{center.host}:{game.port}", play_s)
+        member.write_conf("member", f"{plan.members[0].pc_address}:{game.port}", play_s)
+        proxy = subprocess.Popen(proxy_argv(center.host, game, scenario.faults), stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True)
         for c in consoles:
             if not check(f"{c.name}: the game opens", c.open(), c.last_error):
                 return 1
-        end = time.monotonic() + args.seconds + args.slack
+        end = time.monotonic() + limit_s + args.slack
         results: dict[str, dict[str, str]] = {}
         while time.monotonic() < end:
             results = {c.name: c.result() for c in consoles}
-            if all(r.get("done") == "1" for r in results.values()):
+            if finished(results, scenario):
                 break
             time.sleep(2)
+        still_open: dict[str, bool] = {}
+        if scenario.lost:
+            time.sleep(CUT_HOLD_S)
+            results = {c.name: c.result() for c in consoles}
+            still_open = {c.name: c.in_game() for c in consoles}
         for c in consoles:
             print(f"  {c.name}: {' '.join(f'{k}={v}' for k, v in results.get(c.name, {}).items())}")
         refresh = {c.name: refresh_hz(c.sh(MODE_CMD)) for c in consoles}
@@ -339,6 +447,8 @@ def run(args: argparse.Namespace) -> int:
             checks = judge_natoms(results)
         elif game.key == "zombies":
             checks = judge_zombies(results, refresh)
+        elif game.key == "tennis":
+            checks = judge_tennis(results, args.scenario or "good", args.seconds, refresh, still_open)
         else:
             checks = judge(results, args.seconds, refresh)
         for what, ok, detail in checks:
@@ -363,7 +473,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seconds", type=int, default=60,
                     help="seconds of play (Link Pong), or the most a game may take (NAtoms)")
     ap.add_argument("--slack", type=int, default=60, help="seconds more for opening and connecting")
-    return run(ap.parse_args(argv))
+    ap.add_argument("--scenario", choices=list(SCENARIOS),
+                    help="tennis only: the fault the proxy makes in the link (default good)")
+    args = ap.parse_args(argv)
+    if args.scenario and args.game != "tennis":
+        ap.error("--scenario is only for --game tennis")
+    if args.game == "tennis" and args.scenario != "cut" and args.seconds < TENNIS_MIN_SECONDS:
+        ap.error(f"--game tennis takes at least {TENNIS_MIN_SECONDS} seconds: before that not both players scored")
+    return run(args)
 
 
 if __name__ == "__main__":

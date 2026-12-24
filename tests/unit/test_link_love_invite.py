@@ -41,3 +41,30 @@ def test_play_fails_on_a_desync_or_a_lost_peer():
     assert not all(p for _, p, _ in inv.judge_play({"R36S": dict(ok, desync="1")}, 30))
     assert not all(p for _, p, _ in inv.judge_play({"R36S": dict(ok, peer="lost")}, 30))
     assert not all(p for _, p, _ in inv.judge_play({"R36S": {}}, 30))
+
+
+def test_tennis_needs_the_button_of_each_console_on_both():
+    ok = {"peer": "playing", "hashes": "30", "desync": "0", "across": "445:600"}
+
+    def failed(**bad):
+        checks = inv.judge_tennis_play({"R36S": dict(ok), "GA36": dict(ok, **bad)}, 30)
+        return [what for what, good, _ in checks if not good]
+
+    assert failed() == []
+    assert failed(across="120:600") == ["GA36: the button of the centre moved its player"]
+    assert failed(across="445:275") == ["GA36: the button of the member moved its player"]
+    assert len(failed(across="100:200")) == 2          # moved, but not to the side of the button
+    for across in ("", "445", "x:y", "445:600:1"):
+        assert len(failed(across=across)) == 2, across
+    assert failed(desync="1") == failed(hashes="20") == ["GA36: no desync, a check every second"]
+    for peer in ("lost", "waiting", "ended", "alone"):
+        assert failed(peer=peer) == ["GA36: playing with the other console"]
+    assert len([1 for _, good, _ in inv.judge_tennis_play({"R36S": {}}, 30) if not good]) == 4
+
+
+def test_the_key_of_each_game_is_one_the_consoles_know():
+    from lume_tool import dev
+
+    assert inv.PLAY_KEYS == {"tennis": "right"}
+    assert set(inv.PLAY_KEYS) <= set(inv.link_love.GAMES)
+    assert all("right" in codes for codes in dev.BOARD_CODES.values())

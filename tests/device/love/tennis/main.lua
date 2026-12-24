@@ -136,11 +136,13 @@ local function write_result()
   local s, g = match.stats, match.game
   local played = s.started and (finished_at or s.stopped or love.timer.getTime()) - s.started or 0
   local function ms(seconds) return math.floor(seconds * 1000 + 0.5) end
+  -- where each player is, in cm to his own right of the middle: the buttons seen by the invite test
+  local function across(who) return math.floor(g.p[who].x * sim.dir(who) * 100 / sim.U + 0.5) end
   f:write(string.format("role=%s peer=%s frames=%d played_s=%.2f fps=%.1f wait_ms=%d hashes=%d desync=%d "
-    .. "score=%d:%d games=%d:%d rtt_ms=%d rtt_max_ms=%d stall_max_ms=%d lost_ms=%d mark=%s done=%d\n",
+    .. "score=%d:%d games=%d:%d rtt_ms=%d rtt_max_ms=%d stall_max_ms=%d lost_ms=%d mark=%s across=%d:%d done=%d\n",
     cfg.role, match.state, g.frame, played, played > 0 and shown / played or 0, ms(s.wait), s.hashes, s.desync,
     g.total[1], g.total[2], g.games[1], g.games[2], ms(s.rtt), ms(s.rtt_max), ms(s.stall_max), ms(s.lost or 0),
-    s.mark or "-", done and 1 or 0))
+    s.mark or "-", across(1), across(2), done and 1 or 0))
   f:close()
 end
 
