@@ -93,7 +93,7 @@ def test_build_mode_enters_the_inputs(monkeypatch):
 
 def test_packaging_installs_only_what_it_needs(monkeypatch):
     s = packages._package_script("armv7", "lume-launcher", "c" * 40)
-    assert "apk add -q sdl3 font-roboto\n" in s
+    assert "apk add -q sdl3 font-roboto py3-fonttools\n" in s
     assert "abuild -F -d -P /repodest" in s and "abuild -F -r" not in s
     assert "ABUILD_LAST_COMMIT=" + "c" * 40 in s
     # the prebuilt makedepends of the APKBUILD are installed by the script
@@ -109,9 +109,9 @@ def test_packaging_installs_only_what_it_needs(monkeypatch):
 
 
 def test_aport_packages_prebuilt_binaries():
-    assert re.search(r'^\[ -z "\$\{LUME_PREBUILT:-\}" \] \|\| makedepends="font-roboto"$',
+    assert re.search(r'^\[ -z "\$\{LUME_PREBUILT:-\}" \] \|\| makedepends="font-roboto py3-fonttools"$',
                      APKBUILD, re.M)
-    assert re.search(r'^makedepends="cargo sdl3-dev font-roboto"$', APKBUILD, re.M)
+    assert re.search(r'^makedepends="cargo sdl3-dev font-roboto py3-fonttools"$', APKBUILD, re.M)
     # the launcher runs on the system SDL3 (sdl3-runtime 2.10), no longer on sdl2-compat
     assert re.search(r'^depends="sdl3 retroarch love"$', APKBUILD, re.M)
     assert not re.search(r'makedepends="[^"]*sdl2|^depends="[^"]*sdl2', APKBUILD, re.M)

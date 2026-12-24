@@ -6,7 +6,7 @@
 # $LUME_PREBUILT is the folder with its binaries: this APKBUILD only packages them.
 pkgname=lume-launcher
 pkgver=0.1.0
-pkgrel=35
+pkgrel=36
 pkgdesc="Game launcher of Lume Retro OS: interface, game lists and supervisor"
 url="https://example.invalid"
 arch="x86_64 armv7 aarch64"
@@ -14,9 +14,9 @@ license="GPL-2.0-only AND Apache-2.0"
 # lume-ui is an SDL3 program (the sdl3 crate, sdl3-runtime 2.10): it links the system
 # libSDL3.so.0 of sdl3, never an SDL2 nor sdl2-compat.
 depends="sdl3 retroarch love"
-makedepends="cargo sdl3-dev font-roboto"
+makedepends="cargo sdl3-dev font-roboto py3-fonttools"
 # prebuilt: only the fonts; the so: dependencies are traced against sdl3 (in depends)
-[ -z "${LUME_PREBUILT:-}" ] || makedepends="font-roboto"
+[ -z "${LUME_PREBUILT:-}" ] || makedepends="font-roboto py3-fonttools"
 options="!check" # cargo tests run on the host (cargo test --manifest-path lume/Cargo.toml)
 source=""
 builddir="$startdir/stage/lume"
@@ -53,6 +53,13 @@ package() {
 	# Roboto, the prototype's font (Apache-2.0), in its three weights: 400, 500 and 700
 	for f in Roboto-Regular Roboto-Medium Roboto-Bold; do
 		install -Dm644 /usr/share/fonts/roboto/$f.ttf "$pkgdir"/usr/share/lume/fonts/$f.ttf
+		# the small copy the launcher starts with (fast-boot 5.2): Latin and the signs of our
+		# texts, the same outlines and metrics; other letters come from the whole face
+		install -d "$pkgdir"/usr/share/lume/fonts/latin
+		pyftsubset /usr/share/fonts/roboto/$f.ttf --layout-features= --notdef-outline --no-hinting \
+			--unicodes="U+0020-007E,U+00A0-017F,U+2010-2015,U+2018-201E,U+2020-2022,U+2026,U+2030,U+2039,U+203A,U+20AC,U+2122" \
+			--output-file="$pkgdir"/usr/share/lume/fonts/latin/$f.ttf
+		chmod 644 "$pkgdir"/usr/share/lume/fonts/latin/$f.ttf
 	done
 	install -Dm644 "$startdir"/FONTS "$pkgdir"/usr/share/licenses/$pkgname/FONTS
 }

@@ -1,10 +1,14 @@
 //! Text with fontdue (lume-launcher D3): glyphs rasterized in Rust, no FreeType. The font is
 //! Roboto, the prototype's, from /usr/share/lume/fonts in three weights: regular (400),
 //! medium (500) and bold (700). LUME_FONT, LUME_FONT_MEDIUM and LUME_FONT_BOLD replace them
-//! (the tests, the screenshots on a PC). Glyphs are cached per size, and the backend keeps
+//! (the tests, the screenshots on a PC). The start reads the copies of `latin/`, with the
+//! letters of our languages only (fast-boot 5.2): fontdue prepares every glyph of a file, and
+//! the whole Roboto took 0.2 to 0.5 s of a core on the consoles. The first character out of
+//! them (a game's name in Greek or Cyrillic) brings the whole face. Glyphs are cached per size, and the backend keeps
 //! them in textures.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PATHS: &[&str] = &["/usr/share/lume/fonts/Roboto-Regular.ttf"];
 /// The medium face (counter, battery, the focused game's name).
@@ -17,24 +21,52 @@ pub struct Glyph {
     pub bitmap: Vec<u8>,
 }
 
+/// The folder of the small copies, next to the whole faces.
+const LATIN: &str = "latin";
+
 pub struct Font {
     font: fontdue::Font,
+    /// the whole face, while only its small copy is loaded
+    whole: Option<PathBuf>,
     cache: HashMap<(char, u32), Glyph>,
     advances: HashMap<(char, u32), f32>,
 }
 
+fn parse(path: &Path) -> Option<fontdue::Font> {
+    fontdue::Font::from_bytes(std::fs::read(path).ok()?, fontdue::FontSettings::default()).ok()
+}
+
 impl Font {
     pub fn load(path: &str) -> Option<Font> {
-        let bytes = std::fs::read(path).ok()?;
-        let font = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).ok()?;
-        Some(Font { font, cache: HashMap::new(), advances: HashMap::new() })
+        Some(Font { font: parse(Path::new(path))?, whole: None, cache: HashMap::new(), advances: HashMap::new() })
+    }
+
+    /// The small copy of the face `path` when there is one, else the face itself.
+    pub fn load_small(path: &str) -> Option<Font> {
+        let whole = Path::new(path);
+        let small = whole.parent()?.join(LATIN).join(whole.file_name()?);
+        match Font::load(&small.to_string_lossy()) {
+            Some(f) => Some(Font { whole: Some(whole.to_path_buf()), ..f }),
+            None => Font::load(path),
+        }
+    }
+
+    /// The whole face takes the place of its small copy at the first character that is not in
+    /// it. The glyphs already made stay: they are the same in both.
+    fn cover(&mut self, c: char) {
+        if self.whole.is_none() || c.is_control() || self.has(c) {
+            return;
+        }
+        if let Some(f) = self.whole.take().and_then(|p| parse(&p)) {
+            self.font = f;
+        }
     }
 
     fn face(env: &str, paths: &[&str]) -> Option<Font> {
         if let Some(p) = std::env::var_os(env) {
             return Font::load(&p.to_string_lossy());
         }
-        paths.iter().find_map(|p| Font::load(p))
+        paths.iter().find_map(|p| Font::load_small(p))
     }
 
     /// The regular face, or LUME_FONT; None when there is none (the fake backend then
@@ -62,6 +94,7 @@ impl Font {
         if let Some(a) = self.advances.get(&k) {
             return *a;
         }
+        self.cover(c);
         let a = self.font.metrics(c, px).advance_width;
         self.advances.insert(k, a);
         a
@@ -73,6 +106,9 @@ impl Font {
 
     pub fn glyph(&mut self, c: char, px: f32) -> &Glyph {
         let k = Font::key(c, px);
+        if !self.cache.contains_key(&k) {
+            self.cover(c);
+        }
         let font = &self.font;
         self.cache.entry(k).or_insert_with(|| {
             let (metrics, bitmap) = font.rasterize(c, px);
@@ -108,5 +144,41 @@ impl Font {
         }
         out.push('…');
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With LUME_FONT_DIR, a folder as the image's (the whole face and `latin/`): the fonts are
+    /// not in git.
+    #[test]
+    fn the_small_face_draws_the_same_and_gives_way_to_the_whole_one() {
+        let Some(dir) = std::env::var_os("LUME_FONT_DIR") else { return };
+        for n in ["Roboto-Regular.ttf", "Roboto-Medium.ttf", "Roboto-Bold.ttf"] {
+            let path = Path::new(&dir).join(n).to_string_lossy().into_owned();
+            let (mut whole, mut small) = (Font::load(&path).unwrap(), Font::load_small(&path).unwrap());
+            assert!(small.whole.is_some(), "{n}: no small copy");
+            let ours: String = (' '..='~').chain('\u{a0}'..='\u{17f}').chain("…–—‘’“”•".chars()).filter(|c| whole.has(*c)).collect();
+            for px in [16.0, 28.0] {
+                assert_eq!(small.width(&ours, px), whole.width(&ours, px));
+                assert_eq!(small.ascent(px), whole.ascent(px));
+                for c in ours.chars() {
+                    assert_eq!(small.glyph(c, px).bitmap, whole.glyph(c, px).bitmap, "{c:?}");
+                }
+            }
+            assert!(small.whole.is_some(), "{n}: our own letters brought the whole face");
+            for text in ["Ωμέγα", "Игра"] {
+                assert_eq!(small.width(text, 24.0), whole.width(text, 24.0));
+            }
+            assert_eq!(small.glyph('Ω', 24.0).bitmap, whole.glyph('Ω', 24.0).bitmap);
+            assert!(small.whole.is_none() && small.has('Я'));
+        }
+    }
+
+    #[test]
+    fn without_the_small_copy_the_whole_face_is_loaded() {
+        assert!(Font::load_small("/nonexistent/Roboto-Regular.ttf").is_none());
     }
 }
