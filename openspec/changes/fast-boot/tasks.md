@@ -30,6 +30,8 @@ Regras do projeto em `openspec/config.yaml` (`rules.tasks`, `operations.apply`).
 | 5.1 | 1.3 | GA36, R36S | PR | — | 3 |
 | 5.2 | 5.1 | — | AG | opus | 4 |
 | 5.3 | 4.4, 5.2 | CPU, GA36, R36S, MERGE | PR | — | 5 |
+| 5.4 | 5.2 | CPU, GA36, R36S, MERGE | PR | — | 5 |
+| 5.5 | 5.2 | CPU, GA36, R36S, MERGE | PR | — | 5 |
 | 6.1 | 1.3 | GA36, R36S | PR | — | 4 |
 | 7.1 | 3.3, 4.4, 5.3, 6.1 | CPU, GA36, R36S | PR | — | 6 |
 | 7.2 | 7.1 | GA36, R36S, USUARIO | PR | — | 6 |
@@ -64,7 +66,7 @@ bootloader 1.3 -> 6.1 -> 7.1
 ## 2. Initramfs
 
 - [x] 2.1 Lista dos sistemas gerada no build e lida pelo `init` sem `jq` (D2); com o arquivo ausente, as pastas básicas são criadas e o log registra. Verificação: teste que compara a lista com o `systems.json` e os testes do `init`.
-- [ ] 2.2 Semente do gerador com o `seedrng` (D3): o busybox do initramfs não tem o applet, mas a raiz do sistema tem o do OpenRC (`/usr/libexec/rc/sbin/seedrng`, visto em 2026-12-23): chamá-lo de lá e conferir se credita a semente num exFAT (código e testes mesclados em 2026-12-23; **falta só** conferir o crédito e o exFAT no console, junto com a 2.4). Verificação: testes com pasta ausente, somente leitura e semente truncada.
+- [x] 2.2 Semente do gerador com o `seedrng` (D3): o busybox do initramfs não tem o applet, mas a raiz do sistema tem o do OpenRC (`/usr/libexec/rc/sbin/seedrng`, visto em 2026-12-23): chamá-lo de lá e conferir se credita a semente num exFAT (mesclado em 2026-12-23; conferido nos dois consoles em 2026-12-24: `random seed: 256 bits credited, new one saved`, gravada no exFAT). Verificação: testes com pasta ausente, somente leitura e semente truncada.
 - [ ] 2.3 Serial quieta (D4): `loglevel` nos dois `kernel.config`, o arquivo `verbose` da `BOOT` no `init` e no `rc-tee`, e as listas de pacotes dos slots sem um `awk` por linha. Verificação: testes do `init` e do `rc-tee` nos dois modos; erro de montagem na tela e na serial.
 - [ ] 2.4 Build e prova nos dois consoles (J2), um passo por vez para confirmar a causa da parada: primeiro só a 2.1, depois as outras. Verificação: a parada antes da `ROMS` some do log; 5 boots por passo; log do cartão completo; modo `verbose`.
 
@@ -80,16 +82,21 @@ bootloader 1.3 -> 6.1 -> 7.1
 ## 4. Serviços
 
 - [ ] 4.1 Medir do `switch_root` ao frontend (GA36 5,97 s, R36S 9,58 s): o uso de cada núcleo por etapa (D11), o tempo de cada serviço, do `udev-settle` e do trecho até o `udevd` começar, e quais nós o launcher usa. Verificação: tabela no `design.md` com o que cada serviço custa.
+  - **Falta:** o uso de cada núcleo por etapa e o custo de cada serviço numa tabela; as 4.2 e 4.3 saíram da leitura abaixo.
   - **Primeira leitura no R36S (2026-12-23, boot 83, build `20261223-231621`; `dmesg` e a hora dos arquivos do OpenRC, resolução de 1 s nos serviços):** do início dos serviços (3,62 s) ao `udevd` (6,04 s) passam 2,4 s; hipótese a medir: o OpenRC refaz o mapa de dependências a cada boot, porque `/run` começa vazio. `udev` até o fim do `udev-settle`: ~3 s. Nível `boot`: ~1 s. Nível `default` até o frontend: ~3 s (controle, mixer, `lume-persist`, `lume-jack`, `lume-logd`, `lume-audiotest`, `lume-hwsummary` e `lume-usb`, este o último, 0,03 s antes do frontend). Depois do frontend, `lume-playlists` roda por ~24 s junto com a abertura do launcher, com `networkmanager`, `bluetooth` e `lume-index` começando no mesmo segundo.
-- [ ] 4.2 Ordem por necessidade (D5, D7): resumo de hardware depois do frontend, rede USB sem segurá-lo, espera só dos nós do launcher e módulos sem uso no boot depois. Verificação: teste da ordem dos `depend()`, `test_selftest_device.sh`.
+- [x] 4.2 Ordem por necessidade (D5, D7): resumo de hardware depois do frontend, rede USB sem segurá-lo, espera só dos nós do launcher e módulos sem uso no boot depois. Verificação: teste da ordem dos `depend()`, `test_selftest_device.sh`.
 - [ ] 4.3 Encurtar os scripts que ficam antes do launcher (menos processos por serviço) e a espera com prazo do `lume-run` pelos serviços do jogo (D6). Verificação: testes de cada script; teste do `lume-run` com um serviço atrasado e com um que não sobe.
 - [ ] 4.4 Prova nos dois consoles: 5 boots; jogo aberto no primeiro segundo do launcher com som, controle e save; SSH pelo cabo com o launcher falhando 3 vezes. Verificação: tabela e log.
+  - **Feito em 2026-12-24 (`design.md`, Resultados):** 5 boots por build nos dois; USB, listas; jogo aberto alguns segundos depois do launcher. **Falta:** o jogo no primeiro segundo (pela mão do usuário) e o launcher falhando 3 vezes.
 
 ## 5. Launcher
 
-- [ ] 5.1 Medir o início do `lume-ui` por etapa (carga das bibliotecas, SDL e Mesa, fontes, biblioteca de jogos, texturas, barra do splash) nos dois consoles. Verificação: tabela no `design.md`.
-- [ ] 5.2 Encurtar as maiores etapas da 5.1: ler em paralelo com a abertura do vídeo o que não depende dele e deixar para depois do primeiro quadro o que ele não mostra. Verificação: testes do `lume-ui`; o primeiro quadro igual ao de hoje na captura.
-- [ ] 5.3 Prova nos dois consoles: 5 boots e a volta de um jogo ao launcher sem ficar mais lenta. Verificação: tabela.
+- [x] 5.1 Medir o início do `lume-ui` por etapa (carga das bibliotecas, SDL e Mesa, fontes, biblioteca de jogos, texturas, barra do splash) nos dois consoles. Verificação: tabela no `design.md`.
+- [x] 5.2 Encurtar as maiores etapas da 5.1: ler em paralelo com a abertura do vídeo o que não depende dele e deixar para depois do primeiro quadro o que ele não mostra. Verificação: testes do `lume-ui`; o primeiro quadro igual ao de hoje na captura.
+- [x] 5.3 Prova nos dois consoles: 5 boots e a volta de um jogo ao launcher sem ficar mais lenta. Verificação: tabela.
+
+- [x] 5.4 Clock máximo nas telas de carregamento (D12, pedido do usuário): `loading on|off` no `lume-power`, chamado pelo `lume-run` e pelo launcher, com teto de 30 s. Verificação: testes de cada parte; `tests/device/splash_time.py` nos dois consoles e o clock de volta ao `schedutil` depois.
+- [x] 5.5 Fontes pequenas no launcher, nas telas de carregamento e no menu do jogo (D13). Verificação: desenho igual ao da fonte inteira; boot, abertura e volta medidos nos dois consoles.
 
 ## 6. Antes do kernel
 
