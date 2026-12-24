@@ -445,9 +445,10 @@ PADS = {
     **{board: {"fbneo", "fbneo_pgo_lume"} | ({"fbalpha2012_lume"} if board != "cps3" else set())
        for board in ARCADE_BOARDS},
 }
-# another 68000/Z80 core per architecture (PicoDrive). Genesis Plus GX left it with lume-link
-# 11.7: the patch of its _lume builds writes the same state on 32 and 64 bits
-SAME_ARCH = {"picodrive_lume"}
+# modes only between consoles of one architecture: none. Genesis Plus GX left with lume-link 11.7
+# (its _lume builds write the same state on 32 and 64 bits), PicoDrive with 11.6 (5 min between
+# the GA36 and the R36S in step, at most 26 bytes of the state apart; the user, 2026-12-23)
+SAME_ARCH = set()
 # the match is paused (lume-link 11.11, the user, 2026-12-22): the center stays below full speed,
 # and the GA36 runs out of memory as the PS1 center. The 32X came back with picodrive's patch 0002
 # and its profile (11.12, 2026-12-23: 49.7 of 50 fps)

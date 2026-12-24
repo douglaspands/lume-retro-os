@@ -591,10 +591,11 @@ mod tests {
             assert!(cat.link_modes(system, core).is_empty(), "{system}");
             assert!(cat.cores[core].link.iter().any(|m| m.paused.iter().any(|s| s == system)), "{system}");
         }
-        // the 32X came back (11.12: picodrive's patch 0002 and its profile), the same architecture
+        // the 32X came back (11.12: picodrive's patch 0002 and its profile), between any two
+        // consoles since 11.6 (2026-12-23)
         let x32 = cat.link_modes("sega32x", "picodrive_lume");
         assert_eq!(x32.len(), 1);
-        assert!(x32[0].same_arch());
+        assert!(!x32[0].same_arch());
         // LÖVE (13.2): the runner's own mode, the game plays over the network itself
         let love = cat.link_modes("love", "love");
         assert_eq!(love.len(), 1);
