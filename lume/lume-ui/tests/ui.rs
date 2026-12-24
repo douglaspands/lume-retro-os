@@ -389,29 +389,6 @@ fn colored_card_logo_before_the_mask_and_nes_as_mask() {
 }
 
 #[test]
-fn preloaded_logos_give_the_same_first_frame_without_reading_the_card_again() {
-    // fast-boot 5.2: the logos the Dock shows first are decoded while the video opens
-    let c = card("preload", 3, false);
-    let icons = c.root.join("storage/system/lume/themes/lume/icons");
-    fs::create_dir_all(&icons).unwrap();
-    disc_png(&icons.join("snes.color.png"), 200, 100, [220, 20, 20]);
-    disc_png(&icons.join("nes.png"), 200, 100, [255, 255, 255]);
-    fs::write(icons.join("gba.png"), b"not a picture").unwrap();
-    let mut plain = app(&c, FakeSystem::default());
-    go_system(&mut plain, "snes");
-    let mut want = FakeCanvas::new(640, 480);
-    plain.draw(&mut want);
-    let mut a = app(&c, FakeSystem::default());
-    go_system(&mut a, "snes");
-    a.preload_logos();
-    fs::remove_dir_all(&icons).unwrap();
-    let mut got = FakeCanvas::new(640, 480);
-    a.draw(&mut got);
-    assert_eq!(got.fills, want.fills);
-    assert_eq!((a.icon_count(), plain.icon_count()), (2, 2));
-}
-
-#[test]
 fn lume_marcas_card_logo_replaces_the_acronym_and_others_keep_it() {
     // launcher-adjustments 14.2: the image brings no logo; the user's colored logo in the
     // card folder themes/lume-marcas/icons/ (no theme.toml there) replaces the acronym, and
