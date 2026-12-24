@@ -1033,13 +1033,13 @@ No LÖVE não há netplay do RetroArch: a partida existe só se o próprio jogo 
 | Link Pong (`linkpong`, nosso) | do projeto | TCP, *lockstep* das entradas, hash do estado por segundo | — | 60 s: os mesmos 3.600 quadros e o mesmo placar, nenhum hash diferente |
 | NAtoms (GreffMASTER, fork do KleleAtoms) | MIT | ENet/UDP 5047, cliente e servidor, por turnos | controle como cursor e tela escalada ao display; a partida pelo `LUME_LINK_*`, direto ao lobby; jogo automático do teste | uma partida inteira, 55 jogadas de cada lado, o mesmo vencedor e o mesmo tabuleiro |
 | Zumbis (`lua-top-down-multiplayer`, Prashant Gupta) | MIT (as imagens vêm no repositório sem licença própria) | ENet/UDP 22122, cliente e servidor em tempo real, 30 atualizações por segundo | um jogo de 640x480 com o servidor dentro do jogo do centro; anda pelo direcional, mira pelo analógico direito ou no zumbi mais perto, atira com A; jogo automático do teste | 120 s: 30,1 e 28,4 atualizações por segundo, maior intervalo ~90 ms, RTT 20 e 26 ms |
-| Lume Tennis (`tennis`, nosso) | do projeto | TCP, *lockstep* das entradas, hash do estado por segundo | — | ainda não jogado nos consoles; os cenários do teste estão abaixo |
+| Lume Tennis (`tennis`, nosso) | do projeto | TCP, *lockstep* das entradas, hash do estado por segundo | — | 300 s: os mesmos 18.000 quadros e o mesmo placar, 300 conferências sem diferença; os cenários com defeito estão abaixo |
 
 **O que a partida de agilidade mostra.** Um jogo LÖVE em rede é, em geral, cliente-servidor sem previsão: cada console move o próprio jogador na hora e vê o outro com o atraso da rede (o RTT) mais o intervalo entre as atualizações do servidor (33 ms nesse jogo); os inimigos e os tiros vêm do servidor. Pelo proxy do PC o membro perdeu ~6% das atualizações (o ENet descarta as que chegam tarde), sem tranco visível. É o contrário do netplay do RetroArch, em que os dois consoles rodam o mesmo jogo quadro a quadro e esperam ou voltam no tempo.
 
-**Lume Tennis** (change `lume-tennis`, `tests/device/love/tennis/`). Tênis de 1 contra 1, só para dois consoles, com a câmera atrás do próprio jogador: A forte, B efeito, X lob, o direcional anda e mira, Select mostra a linha de medidas da ligação. As regras (`sim.lua`), o robô do teste (`bot.lua`) e a rede (`net.lua`) não usam o LÖVE e rodam no `luajit` do PC. Conferido só no PC (2026-12-24), por `tests/unit/test_love_tennis.py` (no `luajit`): as regras, partidas inteiras entre dois robôs, e duas partidas ligadas por um transporte em memória com atraso, blocos segurados, silêncio e corte, sem nenhum hash diferente. A tela, o controle e o socket real ainda não foram provados nos consoles.
+**Lume Tennis** (change `lume-tennis`, `tests/device/love/tennis/`). Tênis de 1 contra 1, só para dois consoles, com a câmera atrás do próprio jogador: A forte, B efeito, X lob, o direcional anda e mira, Select mostra a linha de medidas da ligação. As regras (`sim.lua`), o robô do teste (`bot.lua`) e a rede (`net.lua`) não usam o LÖVE e rodam no `luajit` do PC. Conferido só no PC (2026-12-24), por `tests/unit/test_love_tennis.py` (no `luajit`): as regras, partidas inteiras entre dois robôs, e duas partidas ligadas por um transporte em memória com atraso, blocos segurados, silêncio e corte, sem nenhum hash diferente. Nos dois consoles, pelo proxy do PC (2026-12-24): os quatro cenários abaixo, a partida pelo convite, a imagem conferida, Select nos dois e X no R36S (botões mandados pelo `lume dev keys`). Falta o usuário jogar pelo cabo direto.
 
-O teste nos dois consoles joga sozinho pelo proxy do PC. Cada cenário liga um defeito do `lume link-proxy` e tem o próprio julgamento. **Nenhum deles rodou nos consoles ainda**; os julgamentos foram conferidos só com resultados montados no PC.
+O teste nos dois consoles joga sozinho pelo proxy do PC. Cada cenário liga um defeito do `lume link-proxy` e tem o próprio julgamento. Todos passaram nos consoles em 2026-12-24, com as medidas da tabela seguinte.
 
 ```
 uv run python tests/device/link_love.py --game tennis --scenario good --center r36s --seconds 60
@@ -1055,6 +1055,18 @@ uv run python tests/device/link_love_invite.py --game tennis --center r36s --sec
 | `delay` | `--delay 80` | o mesmo, sem julgar a velocidade, que é só informada; a ida e volta medida prova que o atraso esteve na ligação (160 ms ou mais) |
 | `loss` | `--loss 2` | como o `delay`; a maior parada prova que houve blocos segurados (100 ms ou mais) |
 | `cut` | `--cut-after 20` | os dois gravam `peer=lost`, sem diferença até o corte, e o jogo continua aberto 5 s depois. Prova só a conexão encerrada; o silêncio do cabo tirado não passa por aqui |
+
+| Partida de 2026-12-24 | Quadros por segundo | Maior parada | Ida e volta (maior) | Diferenças |
+|---|---|---|---|---|
+| `good`, R36S centro, 60 s | 60,0 e 60,1 | 15 ms | 37 ms | 0 em 60 |
+| `good`, GA36 centro, 300 s | 60,0 nos dois | 91 ms | 112 ms | 0 em 300 |
+| `delay`, R36S centro | 42 nos dois | 73 ms | 201 ms | 0 em 60 |
+| `loss`, R36S centro | 47 nos dois | 327 ms | 236 ms | 0 em 60 |
+| `cut`, R36S centro | até o corte, 20 s | — | — | 0 em 19 |
+
+O `mark` foi 932084663 em todas as que passaram do quadro 1200.
+
+**No cartão:** `uv run python tests/device/love_card.py --host <ip> --host <ip>` põe `lume-tennis.love`, a capa e a ficha no `gamelist.xml` dos consoles. A ficha mantém o que o console gravou (vezes jogado, favorito), e as entradas mortas dos testes (`lume-test-*`) saem.
 
 - **`mark`** é o hash do quadro 1200. Os robôs decidem só pelo estado, então ele é o mesmo nos dois consoles e em todos os cenários. A referência (`TENNIS_MARK`, em `link_love.py`) muda junto com a versão das regras (`sim.RULES`), e o teste de unidade confere as duas com o jogo.
 - **Duração:** pelo menos 40 s, com folga sobre os 23 s em que o segundo robô pontua. Com 300 s entra uma partida até o fim (192 s de jogo).

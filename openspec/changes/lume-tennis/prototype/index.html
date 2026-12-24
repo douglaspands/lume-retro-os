@@ -22,7 +22,7 @@ const CAM = { y: -30, h: 13, f: 612, horizon: -40 };
 const BLUE = '#3f8cff', RED = '#ff5a4f';
 const SCENES = { serve: 'Saque', rally: 'Troca de bolas', point: 'Ponto', waiting: 'Esperando', lost: 'Conexão perdida' };
 const q = new URLSearchParams(location.search);
-let scene = SCENES[q.get('scene')] ? q.get('scene') : 'rally';
+let scene = SCENES[q.get('scene')] || q.get('scene') === 'cover' ? q.get('scene') : 'rally';
 const frozen = q.has('t') ? Number(q.get('t')) : null;
 
 function project(x, y, z) {
@@ -122,7 +122,24 @@ function world(t) {
   if (u < 0.6) { taker.x += (1 - ease(u / 0.6)) * 1.6 * (B[0] > 0 ? -1 : 1); taker.run = t * 14; }
   return { b, p: A[1] < 0 ? [hitter, taker] : [taker, hitter] };
 }
+// the cover of the game in the launcher (tests/device/love/card/tennis.png): ?scene=cover
+function cover(c) {
+  court(c);
+  c.canvas.style.borderRadius = 0;
+  player(c, { x: -2.6, y: 11.6, run: 1.2 }, RED, false, 0.5); net(c);
+  const from = { x: -2.2, y: 9.5 }, to = { x: 2.3, y: -8.5 };
+  for (let i = 0; i <= 12; i++) {
+    const u = i / 12, s = project(from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u, 1.4 + 9 * u * (1 - u));
+    c.beginPath(); c.arc(s.x, s.y, 2 + 11 * u, 0, 7);
+    c.fillStyle = i === 12 ? '#e6ff3d' : `rgba(230,255,61,${0.08 + 0.3 * u})`; c.fill();
+  }
+  c.save(); c.translate(320, 480); c.scale(1.5, 1.5); c.translate(-320, -480);
+  player(c, { x: -0.4, y: -13.6, run: 1.2 }, BLUE, true, 1); c.restore();
+  c.fillStyle = 'rgba(10,14,22,.86)'; c.fillRect(0, 0, 640, 104);
+  text(c, 'LUME TENNIS', 320, 46, 62); text(c, '2 CONSOLES', 320, 87, 19, '#e6ff3d');
+}
 function draw(c, me, t) {
+  if (scene === 'cover') return cover(c);
   let w = world(t);
   if (scene === 'serve') w = { b: { x: 1.9, y: -12.1, z: 3.1 }, p: [{ x: 1.2, y: -12.4, swing: 0.9 }, { x: -2.6, y: 12.2, swing: 0 }] };
   if (scene === 'point') w = { b: { x: 4.6, y: 13.5, z: 0.4 }, p: [{ x: -1.5, y: -11, swing: 0.4 }, { x: 1.2, y: 12.2, swing: 0.3 }] };

@@ -117,7 +117,7 @@ Para um defeito que não chegou à ligação não passar por bom, `delay` exige 
 O `mark` de referência é uma constante no teste, atualizada junto com a versão das regras, e conferida também no `luajit` do PC.
 
 ### D9. Onde o jogo fica
-O código em `tests/device/love/tennis/`, ao lado dos outros. Para jogar, `Lume Tennis.love` é copiado para `roms/love` dos dois cartões, com o mesmo nome nos dois, porque o nome do arquivo é o código do jogo na partida.
+O código em `tests/device/love/tennis/`, ao lado dos outros. Para jogar, `tests/device/love_card.py` põe `lume-tennis.love`, a capa e a ficha no `gamelist.xml` dos dois cartões (pedido do usuário, 2026-12-24). O nome do arquivo é o mesmo nos dois, porque ele é o código do jogo na partida. A capa sai da cena `cover` do protótipo.
 
 ### D10. Agentes sem o contexto da conversa
 Pedido do usuário: cada etapa de escrita ou revisão é de um agente novo, que recebe só os documentos desta change e os arquivos citados neles. O agente que escreve os testes parte da spec e das interfaces públicas, não da explicação de quem escreveu o jogo. O que os documentos não disserem é falha dos documentos, e se corrige neles.
