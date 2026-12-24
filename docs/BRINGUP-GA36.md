@@ -25,7 +25,9 @@ uv run lume eject /dev/sdX                     # ejetar depois de copiar jogos (
 - O primeiro boot só lê as marcas da `ROMS` (`roms OK clean: check skipped (flags 0x0000)` no
   `events.log`; com o volume sujo, `roms OK dirty: checked: ...`). Se ela não existir, é criada
   com o resto do cartão.
-- **Serial (opcional):** `ttyS1`, 115200 baud, a mesma velocidade do bootloader ao kernel.
+- **Serial (opcional):** `ttyS1`, 115200 baud, a mesma velocidade do bootloader ao kernel. Só
+  mostra avisos e erros; o arquivo `verbose` na raiz da `BOOT` faz mostrar tudo
+  ([LOGS.md](LOGS.md), "Serial de debug").
 
 ## 3. A partição `BOOT`
 
@@ -41,6 +43,7 @@ A mesma nos dois consoles (`docs/BRINGUP-R36S.md` tem a mesma tabela):
 | `dtbs/rk3326/` | DTB do R36S: `rk3326-r36s-v5.dtb` (`r36s-v5`, o padrão) |
 | `dtbs/rk3326/vendor/` | DTBs de clones do R36S convertidos no PC (`<lume,id>.dtb`, cerca de 170), lidos só quando nomeados (README, "Clones do R36S") |
 | `dtbs/force` | opcional, criado pelo usuário: o nome do DTB a usar (seção 3.1) |
+| `verbose` | opcional, criado pelo usuário, vazio: a serial mostra tudo, não só avisos e erros ([LOGS.md](LOGS.md)) |
 | `ga36/` | `SYSTEM`, `zImage` (o kernel com que a imagem de boot do setor 172032 é regravada na troca de DTB) e `modules` (os módulos do kernel, montados em `/lib/modules`) |
 | `r36s/` | `SYSTEM`, `Image` e `modules` |
 

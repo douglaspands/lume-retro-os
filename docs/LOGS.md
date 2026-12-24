@@ -84,6 +84,36 @@ para `BOOT/logs/frontend-error.log`.
   registra em `events.log` que o desligamento anterior foi abrupto.
 - No console serial de debug: `/usr/libexec/lume/logd flush` grava na hora.
 
+## Serial de debug: quieta por padrão, verbosa com `BOOT/verbose`
+
+A serial (GA36 `ttyS1` a 115200, R36S `ttyS2` a 1500000) é lenta, e quem escreve nela espera.
+Por isso, desde a change `fast-boot` (D4), ela só mostra **avisos e erros**. O log no cartão
+não muda: ele sai do buffer do kernel e do `rc.log`, que guardam todas as linhas.
+
+**Para ver tudo na serial**, crie um arquivo vazio chamado `verbose` (sem extensão) na raiz da
+partição `BOOT`, pelo PC ou no console:
+
+```
+mount -o remount,rw /boot ; touch /boot/verbose ; sync ; mount -o remount,ro /boot
+```
+
+Vale a partir do boot seguinte, nos dois consoles que usarem o cartão, e deixa o boot mais
+lento. Apagar o arquivo volta ao padrão. O `lume push` não mexe nele; o `lume flash` regrava a
+`BOOT` inteira e o apaga.
+
+| | Sem o arquivo | Com `BOOT/verbose` |
+|---|---|---|
+| Kernel e initramfs na serial | níveis 0 a 4 (`loglevel=5`: o kernel mostra o que fica abaixo do valor) | todos (nível 8), a partir da montagem da `BOOT` |
+| Serviços na serial (`rc-tee`) | só linhas de aviso, erro ou falha (`[ !! ]`) | todas |
+| Tela (R2 no splash, ou uma falha) | tudo até "notice" (5) e todos os serviços | igual |
+| Log no cartão | completo | completo, mais a linha `lume: verbose mode: ...` |
+| Shell de emergência e o motivo da falha | na tela e na serial | igual |
+
+As mensagens do kernel anteriores à montagem da `BOOT` ficam só no log, mesmo no modo verboso.
+As linhas `lume:` levam a prioridade no `/dev/kmsg`: `ERROR: ...` é erro (3), as de aviso são 4
+e as demais são "notice" (5). O texto no `dmesg` é o mesmo de antes. A `vm` não tem o modo
+quieto.
+
 ## Configuração: `ROMS/system/etc/logs.conf`
 
 Criado com os padrões no primeiro boot (comentários em inglês) e editável no PC:
@@ -131,7 +161,7 @@ Uma linha por evento:
 | `index` | fim de um scan das listas de jogos do launcher (`lume-index`): `scan systems=<n> games=<n> added=<n> failed=<n> ms=<n>` e a contagem por sistema com jogos (`nes=40 snes=12`), nunca um nome |
 | `audio` | o dispositivo de som parou de consumir e o jogo segue sem som (`FAIL`, linha `[ALSA] Playback stalled` do RetroArch, patch 0003); o som voltou (`OK`) |
 | `roms` | partição de jogos criada (`OK ROMS partition created`) e, em todo boot, o resultado das marcas do exFAT (`VolumeFlags`, deslocamento 106 do setor de boot; device-fixes D1, D3), com o valor delas: volume limpo, sem verificação (`OK clean: check skipped (flags 0x0000)`); volume sujo (corte de energia, travamento) ou com falha de mídia, verificado pelo `fsck.exfat -p` antes de montar (`OK dirty: checked: <resultado> (flags 0x0002 VolumeDirty)`, `0x0004 MediaFailure` ou as duas); pedido "Verificar no próximo boot" (`ROMS/system/card/check-next-boot`) consumido: desmonta, verifica, monta de novo, apaga o pedido e grava o boot em `ROMS/system/card/last-check` (`OK requested: checked: <resultado>`; num boot que já verificou o volume sujo, `OK requested: checked: by the dirty volume check of this boot`), e em seguida o TRIM da "otimização completa" (launcher-adjustments 15.4: `OK requested: trimmed: <bytes> bytes` ou `OK requested: trim failed: <motivo>`, com `last-trim` e `last-trim-result` gravados). O mesmo pedido confere antes a `BOOT` (launcher-adjustments 15.12, `fsck.fat -a` antes de montá-la, `last-boot-check` gravado): `OK requested: BOOT checked: clean`, `OK requested: BOOT checked: errors corrected, <bytes> bytes of lost clusters into FSCK files` seguido de `OK requested: BOOT recovered: <bytes> bytes` (os `FSCK*.REC` apagados), ou as falhas `OK requested: BOOT checked: uncorrected errors (code <n>)`, `OK requested: BOOT not checked: BOOT is in use` e `OK requested: BOOT recovered: nothing, ...`. `<resultado>` é `clean`, `errors corrected` ou `uncorrected errors (code <n>)`. Num boot que reinicia o kernel para trocar o DTB (kexec no R36S, reinício na imagem nova no GA36), as linhas do primeiro início voltam no segundo com o sufixo `(before kexec)` ou `(before reboot)`: são elas que dizem como o desligamento anterior deixou o cartão; a linha sem sufixo é do segundo início, que sempre acha o volume limpo. Marcas ilegíveis viram `boot FAIL ERROR: ROMS volume flags unreadable; checking the partition`, e a verificação roda |
-| `kernel` | mensagens de erro do kernel no boot (quantidade e as 3 primeiras) |
+| `kernel` | mensagens de erro do kernel no boot (quantidade e as 3 primeiras), sem as linhas `lume...:` do próprio projeto |
 | `temperature` | zona acima do limite passivo (`FAIL`); de volta 5 °C abaixo (`OK`) |
 | `battery` | abaixo de 10% (`FAIL`) |
 | `energy` | gasto de bateria de cada partida, no fim dela, pelo `logd` (`battery-tracking` D2), sem nome do jogo: `OK game: core=<core> duration=<s>s mah=<queda do contador de carga do medidor, vazio sem contador> mwh=<soma de tensão × corrente × intervalo das amostras> avg_ma=<corrente média> avg_mw=<potência média>`, e `charger` no fim quando o console esteve no carregador em alguma amostra (o número então não é só do jogo) |

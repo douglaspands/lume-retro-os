@@ -78,6 +78,7 @@ sistema: `BOOT/r36s/SYSTEM` no R36S, `BOOT/ga36/SYSTEM` no GA36.
 | `dtbs/rk3326/` | DTB do R36S: `rk3326-r36s-v5.dtb` (`r36s-v5`, o padrão) |
 | `dtbs/rk3326/vendor/` | DTBs de clones do R36S convertidos no PC (`<lume,id>.dtb`, cerca de 170), lidos só quando nomeados (seção 3.1) |
 | `dtbs/force` | opcional, criado pelo usuário: o nome do DTB a usar (seção 3.1) |
+| `verbose` | opcional, criado pelo usuário, vazio: a serial mostra tudo, não só avisos e erros ([LOGS.md](LOGS.md)) |
 | `ga36/` | `SYSTEM`, `zImage` (o kernel com que a imagem de boot do setor 172032 é regravada na troca de DTB) e `modules` (os módulos do kernel, montados em `/lib/modules`) |
 | `r36s/` | `SYSTEM`, `Image` e `modules` |
 
@@ -188,7 +189,8 @@ sem pergunta. O aprendido e o estado foram apagados depois, e o aparelho voltou 
   mesmo assim (`ROMS/logs/boot/`, pelo PC).
 - **Serial (opcional):** `ttyS2` (UART2, pinos m1), **1500000 baud**, a velocidade do
   bootloader de fábrica do início ao fim. Um adaptador USB-serial de 3,3 V encurta muito
-  o diagnóstico.
+  o diagnóstico. Só mostra avisos e erros; o arquivo `verbose` na raiz da `BOOT` faz mostrar
+  tudo ([LOGS.md](LOGS.md), "Serial de debug").
 
 **Tarefa 4.4, primeira subida (risco do BL31 de fábrica com o kernel mainline):**
 **medido em 2026-11-12:** o BL31 de fábrica funciona com o kernel mainline (PSCI v1.0, os
