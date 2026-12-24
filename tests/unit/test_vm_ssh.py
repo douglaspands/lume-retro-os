@@ -93,12 +93,11 @@ def test_main_push_passes_the_host(monkeypatch):
 
 def test_vmnet_is_enabled_on_the_vm_only():
     case = re.search(r'^case "\$BOARD" in\n(.*?)^esac', CONFIGURE, re.S | re.M).group(1)
-    assert "vm) add lume-vmnet default ;;" in case
+    vm = re.search(r"^vm\)(.*?);;", case, re.S | re.M).group(1)
+    assert "add lume-vmnet default" in vm
     # nowhere else: not in the common runlevel lists, not for ga36/r36s
-    assert CONFIGURE.count("lume-vmnet default") == 1
-    for line in CONFIGURE.splitlines():
-        if "lume-vmnet" in line and "add" in line:
-            assert line.strip().startswith("vm)"), line
+    code = [line for line in CONFIGURE.splitlines() if not line.lstrip().startswith("#")]
+    assert sum(line.count("lume-vmnet") for line in code) == 1
 
 
 def test_vmnet_is_not_a_console_service():

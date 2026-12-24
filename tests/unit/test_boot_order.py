@@ -25,12 +25,14 @@ PACKAGED = {
 
 # What no game uses: started after the frontend
 LATE = ("bluetooth", "networkmanager", "lume-playlists", "lume-index", "lume-card",
-        "lume-sleep", "lume-netd", "lume-btd", "lume-hwsummary")
+        "lume-sleep", "lume-netd", "lume-btd", "lume-hwsummary", "lume-coldplug-late")
 # The cable: no order with the frontend, neither waits for the other (fast-boot D5)
 BESIDE = ("lume-usb",)
 # What a game uses: started before the frontend
 EARLY = ("seatd", "alsa", "lume-mixer", "lume-jack", "lume-persist", "lume-logd",
-         "lume-savesync", "lume-hostshare", "lume-input")
+         "lume-savesync", "lume-input")
+# Only the vm has them: both start before the frontend
+VM_ONLY = ("lume-hostshare", "lume-selftest")
 
 
 def default_runlevel():
@@ -110,7 +112,7 @@ def test_openrc_runs_the_services_in_parallel():
 def test_every_service_of_the_default_runlevel_is_known():
     for name in NAMES:
         assert init_script(name) or name in PACKAGED, name
-    for name in LATE + EARLY + BESIDE + ("frontend", "dbus", "lume-ssh-wifi", "lume-selftest"):
+    for name in LATE + EARLY + BESIDE + ("frontend", "dbus", "lume-ssh-wifi") + VM_ONLY:
         assert name in NAMES, name
 
 
@@ -129,6 +131,23 @@ def test_the_cable_and_the_frontend_do_not_wait_for_each_other():
     for name in BESIDE:
         assert not reaches(EDGES, name, "frontend"), name
         assert not reaches(EDGES, "frontend", name), name
+
+
+def test_the_vm_services_are_in_no_console_runlevel():
+    vm = re.search(r"^vm\)\n(.*?);;", CONFIGURE, re.S | re.M).group(1)
+    for name in VM_ONLY:
+        assert f"add {name} default" in vm and CONFIGURE.count(f"add {name} ") == 1, name
+    for names in re.findall(r'^for s in ([^;]*); do', CONFIGURE, re.M):
+        assert not set(names.replace("\\\n", " ").split()) & set(VM_ONLY)
+
+
+def test_the_devices_of_the_launcher_are_told_before_the_settle():
+    # fast-boot D7: in place of udev-trigger, which would wait for every device and driver
+    sysinit = re.search(r'^for s in ([^;]*); do add "\$s" sysinit; done$', CONFIGURE, re.M).group(1).split()
+    assert "udev-trigger" not in sysinit
+    assert {"udev", "lume-coldplug", "udev-settle"} <= set(sysinit)
+    deps = deps_of("lume-coldplug")
+    assert "udev" in deps["need"] and "dev" in deps["provide"] and "udev-settle" in deps["before"]
 
 
 def test_the_audio_rate_test_is_in_no_runlevel():

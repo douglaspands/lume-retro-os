@@ -1,0 +1,25 @@
+#!/sbin/openrc-run
+# The devices lume-coldplug left out (USB dongles, video decoder, buses, drivers): in the
+# background, after the launcher's first frame (fast-boot D7). No service waits for it.
+
+description="The other devices, after the launcher"
+pidfile=/run/lume-coldplug-late.pid
+
+depend() {
+	need udev
+	after frontend
+}
+
+start() {
+	ebegin "The other devices, in the background after the launcher"
+	# without RC_SVCNAME: the child is not this service (as lume-index)
+	env -u RC_SVCNAME start-stop-daemon --start --background --make-pidfile \
+		--pidfile "$pidfile" --exec /usr/libexec/lume/coldplug -- late
+	eend $?
+}
+
+stop() {
+	start-stop-daemon --stop --quiet --pidfile "$pidfile" 2>/dev/null
+	rm -f "$pidfile"
+	return 0
+}
