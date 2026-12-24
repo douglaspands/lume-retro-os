@@ -45,7 +45,7 @@ lume_index_ok() {
 uid_of() { awk '/^Uid:/{print $2}' "/proc/$1/status" 2>/dev/null; }
 
 # Services of the default runlevel that the consoles run (rootfs/configure.sh); the VM-only
-# lume-hostshare and lume-selftest are not here, lume-audiotest is a bring-up tool.
+# lume-hostshare and lume-selftest are not here, lume-audiotest is a bring-up tool in no runlevel.
 # lume-index is not here either: it is a background scan that exits when done, which OpenRC
 # then shows as "crashed" (seen on the GA36, J1 2026-11-16); lume_index_ok checks it.
 device_services() {  # board

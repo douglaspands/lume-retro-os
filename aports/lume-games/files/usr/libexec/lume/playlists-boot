@@ -1,0 +1,32 @@
+#!/bin/sh
+# The boot run of lume-playlists (fast-boot 4.2), started in the background by its service.
+# Making the lists takes the processor and the card for many seconds, and only RetroArch reads
+# them: with the lume-launcher as the frontend it waits for the launcher's first frame (or for
+# WAIT seconds, when the launcher never draws) and runs at the lowest priority. With another
+# frontend, which may read the lists at once, it runs right away.
+#
+# DONE appears when the lists are made. The variables only change for the tests.
+FRONTEND_CONF=${FRONTEND_CONF:-/etc/conf.d/frontend}
+FIRST_FRAME=${FIRST_FRAME:-/run/user/1000/lume/boot-first-frame}
+PLAYLISTS=${PLAYLISTS:-/usr/bin/lume-playlists}
+LISTS_DIR=${LISTS_DIR:-/home/game/.config/retroarch/playlists}
+DONE=${DONE:-/run/lume/playlists.done}
+WAIT=${WAIT:-30}
+
+rm -f "$DONE"
+FRONTEND=lume
+[ -r "$FRONTEND_CONF" ] && . "$FRONTEND_CONF"
+if [ "$FRONTEND" = lume ]; then
+	i=0
+	while [ ! -e "$FIRST_FRAME" ] && [ "$i" -lt "$WAIT" ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	renice -n 19 -p $$ >/dev/null 2>&1
+	ionice -c 3 -p $$ >/dev/null 2>&1
+fi
+"$PLAYLISTS"
+rc=$?
+chown -R game:game "$LISTS_DIR" 2>/dev/null
+: > "$DONE"
+exit $rc

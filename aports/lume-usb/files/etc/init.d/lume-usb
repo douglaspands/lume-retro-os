@@ -11,10 +11,11 @@ respawn_delay=2
 respawn_max=5
 UDC_CLASS=${UDC_CLASS:-/sys/class/udc}
 
+# No order with the frontend (fast-boot D5): the launcher does not wait for the cable, and the
+# cable (push, dev, ssh) does not depend on the launcher.
 depend() {
 	need localmount
 	after lume-logd
-	before frontend
 }
 
 has_udc() {

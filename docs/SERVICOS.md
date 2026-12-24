@@ -503,6 +503,7 @@ em `ROMS/logs/`. Pasta `1775` do grupo `game`; `events.pending` é `0666` (compa
 | `/run/lume/logs/frontend.size`, `frontend.copy` | arquivos | `logs.sh` (`logs_flush`) | `logs.sh` | o tamanho já copiado do `frontend.log`; a cauda a copiar | não tem | durante a descarga |
 | `/run/lume/logs/{kmsg.fifo,tick.fifo,snapshot.tmp,audio.mark,fps.mark,hw.txt}` | FIFOs e arquivos internos do `logd` | `lume-logd` (script `logd` e `logd.c`) | `lume-logd` | estado interno da coleta (kmsg, intervalo, instantâneo, marcas de áudio e de fps, o resumo de hardware) | não tem | enquanto o coletor roda |
 | `/run/lume/hwsummary` | arquivo | `hwsummary` (OpenRC, no boot) | `hwinfo`, `bootlog`, `selftest`, o `motd` | `key value` por linha (o resumo do hardware) | não tem | do boot |
+| `/run/lume/playlists.done` | arquivo vazio | `playlists-boot` (serviço `lume-playlists`, em segundo plano depois do primeiro quadro do launcher) | `selftest` | existe quando as listas do RetroArch deste boot ficaram prontas | não tem | do fim das listas até o reboot |
 | `/run/lume/bootlog` (`bootlog.tmp`) | arquivo (rename) | `bootlog` (no fim do boot) | `selftest`, `selftest-device` | `/storage/logs/boot/boot-458.log` (o caminho do log do boot) | não tem | do boot |
 
 ## 13. Pasta de execução do launcher e do `lume-run`: `/run/user/1000/lume/`

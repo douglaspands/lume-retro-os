@@ -1208,4 +1208,4 @@ sobe (por isso inclui o tempo até ele). Só lê `/proc`, `/sys` e o debugfs. Se
   o driver ligado e o `compatible` do device tree; os *probes* adiados e os módulos.
 - `== device tree aliases`, `== GPIO and pins` (GPIOs em uso e pinos reservados por
   driver), `== clocks` (`clk_summary` inteiro), `== DMA` (canais e quem os usa),
-  `== interrupts` e o resumo de hardware mostrado antes do frontend.
+  `== interrupts` e o resumo de hardware, feito logo depois do frontend.

@@ -146,6 +146,7 @@ phase_first() {
 
 	# Hardware summary
 	local hw=$LUME_RUN/hwsummary
+	wait_for 30 '[ -f "$hw" ]'   # after the frontend (fast-boot D5)
 	check hwsummary '[ -f "$hw" ] && grep -q "video *ok" "$hw" && grep -q "gamepad *ok" "$hw" && grep -q "ROMS *ok" "$hw"' "$(tr -s ' ' < "$hw" 2>/dev/null | tr '\n' ';')"
 	check hwsummary-battery-absent 'grep -q "battery *absent" "$hw"'
 
@@ -193,7 +194,8 @@ phase_first() {
 
 	# Test games and playlists. lume-playlists starts after the frontend (build-speed D20):
 	# wait for its boot run, so it does not write the playlists at the same time as this one
-	wait_for 60 'rc-service lume-playlists status >/dev/null 2>&1'
+	# (in the background after the launcher's first frame, fast-boot 4.2)
+	wait_for 90 '[ -e "$LUME_RUN/playlists.done" ]'
 	cp -r "$T/roms/." /storage/roms/
 	/usr/bin/lume-playlists > /dev/null
 	local pl=/home/game/.config/retroarch/playlists

@@ -65,8 +65,8 @@ for s in sysfs devfs dmesg cgroups udev udev-trigger udev-settle; do add "$s" sy
 for s in modules sysctl hostname bootmisc syslog loopback lume-zram; do add "$s" boot; done
 # Power profile of each scenario (game-governor D2, D6): early in boot, with the `boot` profile
 add lume-power boot
-# Before the frontend: what a game or the cable uses (audio, input, saves, the USB network
-# for push/dev) and the hardware summary on the screen.
+# Before the frontend: what a game uses (audio, input, saves). The USB network for push/dev
+# (lume-usb) starts next to it, and the hardware summary after it (fast-boot D5).
 for s in seatd alsa lume-mixer lume-persist lume-logd lume-usb lume-savesync lume-hostshare \
 	lume-input lume-hwsummary frontend lume-selftest; do
 	add "$s" default
@@ -85,7 +85,7 @@ done
 # Board services that live in the common overlay. lume-vmnet (virtual-gamepad 3.3): the vm's
 # local network of `lume vm --ssh` with root ssh for `lume dev`; never on a console.
 case "$BOARD" in
-r36s) add lume-jack default; add lume-audiotest default ;;
+r36s) add lume-jack default ;;
 vm) add lume-vmnet default ;;
 esac
 # Bluetooth by USB dongle (usb-device-access D10): the consoles' kernels have it
@@ -110,3 +110,17 @@ for so in /usr/lib/libretro/*_libretro.so; do
 	info=/usr/share/libretro/info/${name%.so}.info
 	if [ -f "$info" ]; then cp "$info" /usr/share/lume/libretro-info/; fi
 done
+
+# The dependency map of OpenRC, made here (fast-boot 4.2): without one it reads every init script
+# on each boot (1.6 s on the R36S). OpenRC copies this folder to /run/openrc at the start and uses
+# the map unless an init script or a conf.d is newer: the times of the slots are all 0, and a
+# script changed on the console (lume push --hot) is newer, so the map is then made again. LAST:
+# nothing after this may change an init script, a conf.d or a runlevel.
+rm -f /run/openrc/deptree /run/openrc/depconfig
+/usr/libexec/rc/bin/rc-depend -u >/dev/null
+for s in frontend lume-persist udev localmount; do
+	grep -q "^depinfo_[0-9]*_service='$s'$" /run/openrc/deptree
+done
+mkdir -p /var/cache/rc
+cp /run/openrc/deptree /run/openrc/depconfig /var/cache/rc/
+rm -f /run/openrc/deptree /run/openrc/depconfig

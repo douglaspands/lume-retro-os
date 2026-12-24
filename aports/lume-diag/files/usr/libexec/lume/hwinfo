@@ -444,5 +444,8 @@ fi
 sec interrupts
 indent < /proc/interrupts
 
-sec "hardware summary (before frontend)"
+sec "hardware summary"
+# its service runs next to lume-logd, which takes this snapshot (fast-boot D5)
+i=0
+while [ ! -s "$LUME_RUN/hwsummary" ] && [ "$i" -lt "${HWSUMMARY_WAIT:-10}" ]; do sleep 1; i=$((i + 1)); done
 cat "$LUME_RUN/hwsummary" 2>/dev/null || echo "   absent"

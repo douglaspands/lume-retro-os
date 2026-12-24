@@ -1,11 +1,11 @@
 #!/sbin/openrc-run
-# Hardware summary (video, audio, gamepad, battery, ROMS) before the frontend.
+# Hardware summary (video, audio, gamepad, battery, ROMS) for the logs, after the frontend:
+# nobody waits for it (fast-boot D5).
 
 description="Hardware summary"
 
 depend() {
-	after udev-settle alsa seatd lume-persist lume-savesync
-	before frontend
+	after udev-settle alsa seatd lume-persist lume-savesync frontend
 }
 
 start() {
