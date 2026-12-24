@@ -60,8 +60,12 @@ Qualquer console da sessão MUST poder convidar. O outro MUST mostrar quem convi
 - **WHEN** um console convida e o outro escolhe um jogo compatível e aceita
 - **THEN** o jogo abre nos dois em até 15 segundos, já ligados
 
+#### Scenario: O mesmo jogo no outro console
+- **WHEN** o convidado aceita e tem o jogo do convite, pelo nome da lista ou do arquivo, sem contar região, pontuação e acentos
+- **THEN** a partida segue com esse jogo, sem perguntar qual
+
 #### Scenario: Convite recusado
-- **WHEN** o outro console recusa ou não responde em 60 segundos
+- **WHEN** o outro console recusa ou não responde em 5 minutos
 - **THEN** quem convidou vê o motivo e volta ao menu do jogo
 
 #### Scenario: Outro console com um jogo aberto

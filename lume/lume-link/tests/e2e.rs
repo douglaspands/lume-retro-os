@@ -817,7 +817,8 @@ fn a_single_pak_member_hosts_and_the_center_without_the_game_opens_the_core_alon
     // the performance mode from the launch on both (the BIOS waits for the program)
     a.wait_power("match on\n", 1);
     b.wait_power("match on\n", 1);
-    assert!(a.power.text().starts_with("game gba gpsp_lume"), "{}", a.power.text());
+    // after `loading on`, the top clock of the loading screen (fast-boot D12)
+    assert!(a.power.text().lines().any(|l| l.starts_with("game gba gpsp_lume")), "{}", a.power.text());
     a.no_title_in_logs();
     b.no_title_in_logs();
 }

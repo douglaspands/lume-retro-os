@@ -281,6 +281,25 @@ fn suspend_stops_drawing_answers_with_its_sequence_and_resume_redraws_once() {
 }
 
 #[test]
+fn the_grid_goes_round_at_its_ends_but_a_held_button_stops() {
+    let c = card("ends", 21, false);
+    let mut a = app(&c, FakeSystem::default());
+    go_system(&mut a, "snes");
+    press(&mut a, Action::A);
+    a.draw(&mut FakeCanvas::new(640, 480));
+    let focus = |a: &App<FakeSystem>| a.grid.as_ref().unwrap().focus;
+    let last = a.grid.as_ref().unwrap().items.len() - 1;
+    a.handle(Ev::Input(Action::Up, true));
+    assert_eq!(focus(&a), 0, "held: stops at the top");
+    press(&mut a, Action::Up);
+    assert_eq!(focus(&a), last);
+    a.handle(Ev::Input(Action::Down, true));
+    assert_eq!(focus(&a), last, "held: stops at the end");
+    press(&mut a, Action::Down);
+    assert_eq!(focus(&a), 0);
+}
+
+#[test]
 fn grid_jump_filter_and_back() {
     let c = card("grid", 1000, false);
     let mut a = app(&c, FakeSystem::default());

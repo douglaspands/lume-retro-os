@@ -1161,10 +1161,10 @@
       if (!n) return;
       if (k === 'L') S.g = Math.max(0, S.g - 1);
       else if (k === 'R') S.g = Math.min(n - 1, S.g + 1);
-      else if (k === 'U') S.g = Math.max(0, S.g - COLS);
+      else if (k === 'U') S.g = S.g < COLS ? n - 1 : S.g - COLS;               // no topo, vai ao fim da lista
       else if (k === 'PL') S.g = Math.max(0, S.g - jumpSize(n));               // salto de página: listas têm centenas de jogos
       else if (k === 'PR') S.g = Math.min(n - 1, S.g + jumpSize(n));
-      else if (k === 'D') S.g = (S.g + COLS < n) ? S.g + COLS : (Math.floor(S.g / COLS) < Math.floor((n - 1) / COLS) ? n - 1 : S.g);
+      else if (k === 'D') S.g = (S.g + COLS < n) ? S.g + COLS : (Math.floor(S.g / COLS) < Math.floor((n - 1) / COLS) ? n - 1 : 0);
       else if (k === 'A') return openMenu();
       else if (k === 'Y') return openConsoleMenu();                // opções do console inteiro (não de um jogo só)
       renderGames();

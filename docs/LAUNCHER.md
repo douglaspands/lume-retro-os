@@ -9,7 +9,7 @@ ao mesmo lugar. Durante o jogo, a interface sai da memória. Planejamento e deci
 
 | Botão | Dock | Grade de jogos | Menus |
 |---|---|---|---|
-| Direcional | gira o Dock (sem fim) | move o foco | sobe e desce; ‹ › muda o valor |
+| Direcional | gira o Dock (sem fim) | move o foco; ▲ na primeira linha vai ao último jogo e ▼ na última volta ao primeiro (segurado, para nas pontas) | sobe e desce; ‹ › muda o valor |
 | A | entra no item | abre o menu do jogo | escolhe |
 | B | — | limpa a busca; sem busca, volta ao Dock | fecha |
 | X | — | busca por nome (teclado na tela) | — |

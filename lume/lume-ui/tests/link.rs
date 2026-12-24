@@ -493,6 +493,54 @@ fn accepting_takes_the_game_of_the_same_name_without_a_list() {
 }
 
 #[test]
+fn accepting_finds_the_game_by_its_file_name_region_and_punctuation_apart() {
+    // a call from the running game carries the file's name, not the list's (lume-run)
+    let c = card("samefile", 3);
+    let roms = c.root.join("storage/roms/snes");
+    fs::write(roms.join("Example Quest, The - Part 2 (USA).sfc"), b"q").unwrap();
+    fs::write(roms.join("gamelist.xml"), "<gameList><game><path>./Game 0002.sfc</path><name>A Pretty Name</name></game></gameList>").unwrap();
+    common::index(&c.root, &c.catalog);
+    for (title, want) in [("Game 0002", "A Pretty Name"), ("A pretty name (Europe)", "A Pretty Name"), ("The Example Quest: Part 2", "Example Quest, The - Part 2 (USA)")] {
+        let (mut a, mut f) = app(&c, "en");
+        a.handle(link(Some(session(2))));
+        a.handle(link(Some(with_title(2, Phase::Invite, 0x0100_0009, 1, None, title))));
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        let sent = requests(&mut f);
+        let [Request::Accept { offer: o, .. }] = &sent[..] else { panic!("{title}: {sent:?}") };
+        assert_eq!(o.title, want, "{title}");
+        assert_eq!(a.link_step(), Some(LinkStep::Copying));
+    }
+}
+
+#[test]
+fn the_list_of_games_starts_with_the_closest_and_up_goes_to_its_end() {
+    let c = card("pickends", 30);
+    fs::write(c.root.join("storage/roms/snes/Zebra Quest.sfc"), b"z").unwrap();
+    common::index(&c.root, &c.catalog);
+    let picked = |keys: &[(Action, bool)]| {
+        let (mut a, mut f) = app(&c, "en");
+        a.handle(link(Some(session(2))));
+        a.handle(link(Some(with_title(2, Phase::Invite, 7, 1, None, "Zebra Racing"))));
+        press(&mut a, Action::Up);
+        press(&mut a, Action::A);
+        assert_eq!(a.link_step(), Some(LinkStep::Pick));
+        for (k, repeat) in keys {
+            a.handle(Ev::Input(*k, *repeat));
+        }
+        press(&mut a, Action::A);
+        match requests(&mut f).remove(0) {
+            Request::Accept { offer, .. } => offer.title,
+            r => format!("{r:?}"),
+        }
+    };
+    assert_eq!(picked(&[]), "Zebra Quest", "a word in common comes first");
+    assert_eq!(picked(&[(Action::Up, false)]), "Game 0029", "the last game, not Decline");
+    assert_eq!(picked(&[(Action::Up, true)]), "Zebra Quest", "a held button stops at the top");
+    assert!(picked(&[(Action::Up, false), (Action::Down, false), (Action::Down, true)]).starts_with("Refuse"), "Decline under the last");
+}
+
+#[test]
 fn accepting_picks_a_game_copies_its_save_and_joins_the_match() {
     let c = card("accept", 3);
     let (mut a, mut f) = app(&c, "en");

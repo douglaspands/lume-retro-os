@@ -43,6 +43,50 @@ pub fn matches(name: &str, query: &str) -> bool {
     fold(query).split_whitespace().all(|w| name.contains(w))
 }
 
+/// The words of a game's name that tell it from another: folded, without what is between
+/// brackets (region, revision), the punctuation, and "the" and "and" ("Legend, The" and "The
+/// Legend", "&" and "and"). A `+` stays, it names another game.
+fn title_words(name: &str) -> Vec<String> {
+    let folded = fold(name);
+    let mut depth = 0usize;
+    let bare: String = folded
+        .chars()
+        .map(|c| match c {
+            '(' | '[' => {
+                depth += 1;
+                ' '
+            }
+            ')' | ']' => {
+                depth = depth.saturating_sub(1);
+                ' '
+            }
+            // an apostrophe does not split a word
+            '\'' | '’' => '\'',
+            _ if depth > 0 => ' ',
+            c if c.is_alphanumeric() || c == '+' => c,
+            _ => ' ',
+        })
+        .filter(|c| *c != '\'')
+        .collect();
+    bare.split_whitespace().filter(|w| !matches!(*w, "the" | "and")).map(str::to_string).collect()
+}
+
+/// Two names of the same game: a file name ("Game, The - Part 2 (USA)") and the name of a list
+/// ("The Game: Part 2"). False when nothing is left to compare.
+pub fn same_game(a: &str, b: &str) -> bool {
+    let (a, b) = (title_words(a).concat(), title_words(b).concat());
+    !a.is_empty() && a == b
+}
+
+/// How many words of `title` (two letters or more) `name` has: the closest names of a list.
+pub fn shared_words(name: &str, title: &str) -> usize {
+    let name = title_words(name);
+    let mut words = title_words(title);
+    words.sort();
+    words.dedup();
+    words.iter().filter(|w| w.chars().count() > 1 && name.contains(w)).count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,5 +98,22 @@ mod tests {
         assert!(matches("Pokémon Edição", "POKEMON edicao"));
         assert!(!matches("Super Metroid", "super bros"));
         assert!(matches("anything", "  "));
+    }
+
+    #[test]
+    fn a_file_name_and_a_list_name_are_the_same_game() {
+        assert!(same_game("Example Quest, The - Part 2 (USA) [!]", "The Example Quest: Part 2"));
+        assert!(same_game("Pokémon FireRed Version", "Pokemon - Fire Red Version (Europe) (Rev 1)"));
+        assert!(same_game("Bob's Cup & Ball", "Bobs Cup and Ball"));
+        assert!(!same_game("Example 2", "Example 3"));
+        assert!(!same_game("Example", "Example 2"));
+        assert!(!same_game("Example +", "Example"));
+        assert!(!same_game("(USA)", "[!]"), "nothing to compare");
+    }
+
+    #[test]
+    fn shared_words_count_once_and_skip_single_letters() {
+        assert_eq!(shared_words("Example Quest 3 (USA)", "The Example Quest: Quest 2"), 2);
+        assert_eq!(shared_words("Other", "Example Quest"), 0);
     }
 }

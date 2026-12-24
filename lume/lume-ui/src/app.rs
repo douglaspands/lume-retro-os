@@ -1890,7 +1890,7 @@ impl<S: SystemAdapter> App<S> {
         }
         // an invitation's sheet, over any screen or sheet (lume-link 5.2)
         if self.link_sheet.is_some() {
-            self.link_input(a);
+            self.link_input(a, repeat);
             return;
         }
         if let Some(ov) = self.overlay.take() {
@@ -1899,7 +1899,7 @@ impl<S: SystemAdapter> App<S> {
         }
         match self.screen {
             Screen::Dock => self.dock_input(a),
-            Screen::Grid => self.grid_input(a, now),
+            Screen::Grid => self.grid_input(a, repeat, now),
             Screen::Settings => self.settings_input(a, repeat),
             Screen::Shots => self.shots_input(a),
         }
@@ -2049,7 +2049,9 @@ impl<S: SystemAdapter> App<S> {
         self.screen = Screen::Grid;
     }
 
-    fn grid_input(&mut self, a: Action, now: Instant) {
+    /// ▲ on the first row goes to the last game and ▼ on the last row to the first; a held
+    /// button stops at the ends.
+    fn grid_input(&mut self, a: Action, repeat: bool, now: Instant) {
         let cols = self.cols;
         let page = self.page();
         let Some(g) = self.grid.as_mut() else { return };
@@ -2086,14 +2088,17 @@ impl<S: SystemAdapter> App<S> {
         g.focus = match a {
             Action::Left => f.saturating_sub(1),
             Action::Right => (f + 1).min(n - 1),
-            Action::Up => f.saturating_sub(cols),
+            Action::Up if f < cols => if repeat { f } else { n - 1 },
+            Action::Up => f - cols,
             Action::Down => {
                 if f + cols < n {
                     f + cols
                 } else if f / cols < (n - 1) / cols {
                     n - 1
-                } else {
+                } else if repeat {
                     f
+                } else {
+                    0
                 }
             }
             Action::L1 => f.saturating_sub(self.jump.step(now, -1, n, page)),

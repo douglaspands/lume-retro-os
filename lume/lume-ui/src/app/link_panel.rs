@@ -160,14 +160,21 @@ struct Seg {
     nowrap: bool,
 }
 
-/// `template` with `{c}`, `{g}` and `{d}` filled: the names bold, the date unbroken.
-/// A game of this console has the name of the invitation's game: the same words, case and the
-/// spaces at the ends ignored. Such a game is taken without a list (the user's rule of
-/// 2026-12-23).
-pub fn same_title(name: &str, title: &str) -> bool {
-    name.trim().to_lowercase() == title.trim().to_lowercase()
+/// How well a game of this console (its name in the list, its file) is the game `title` of an
+/// invitation: 0 the same name or file name, 1 the same without region, punctuation and accents
+/// (`lume_core::text::same_game`); None another game. The title is the list's name when the
+/// other console invites from its launcher and the file's name when it calls from the running
+/// game (lume-run), so both count.
+fn title_rank(name: &str, path: &str, title: &str) -> Option<u8> {
+    let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let exact = |s: &str| s.trim().to_lowercase() == title.trim().to_lowercase();
+    if exact(name) || exact(&stem) {
+        return Some(0);
+    }
+    (lume_core::text::same_game(name, title) || lume_core::text::same_game(&stem, title)).then_some(1)
 }
 
+/// `template` with `{c}`, `{g}` and `{d}` filled: the names bold, the date unbroken.
 fn segments(template: &str, other: &str, game: &str, date: &str, names_bold: bool) -> Vec<Seg> {
     let mut out = Vec::new();
     let mut rest = template;
@@ -659,7 +666,7 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// The candidates of an invitation received: the games of this console on the core of the
-    /// offer whose systems share one of its modes; a game of the same name first.
+    /// offer whose systems share one of its modes; the names closest to the invitation's first.
     fn link_picks(&self, offer: &Offer) -> Vec<GameRef> {
         let mut out = Vec::new();
         for sys in 0..self.lib.systems.len() {
@@ -684,8 +691,23 @@ impl<S: SystemAdapter> App<S> {
                 }
             }
         }
-        out.sort_by_key(|g| !same_title(self.lib.name(*g), &offer.title));
+        out.sort_by_cached_key(|g| std::cmp::Reverse(lume_core::text::shared_words(self.lib.name(*g), &offer.title)));
         out
+    }
+
+    /// The game of the invitation among `picks`, taken without a list (the user's rule of
+    /// 2026-12-23): the best `title_rank`, on the same system before another of the same core.
+    /// Several as good (two regions of one game): the one with the header code of the
+    /// invitation, else the first.
+    fn link_same(&self, offer: &Offer, picks: &[GameRef]) -> Option<GameRef> {
+        let ranked: Vec<((u8, bool), GameRef)> = picks
+            .iter()
+            .filter_map(|g| title_rank(self.lib.name(*g), self.lib.path(*g), &offer.title).map(|r| ((r, self.lib.systems[g.sys].id != offer.system), *g)))
+            .collect();
+        let best = ranked.iter().map(|(r, _)| *r).min()?;
+        let same: Vec<GameRef> = ranked.into_iter().filter(|(r, _)| *r == best).map(|(_, g)| g).collect();
+        let code = |g: &GameRef| offer.game != "unknown" && self.link_offer(*g).is_some_and(|o| o.game == offer.game);
+        (same.len() > 1).then(|| same.iter().copied().find(code)).flatten().or_else(|| same.first().copied())
     }
 
     /// The invitation accepted with the game `g` of this console: picked in the list, or the one
@@ -735,12 +757,20 @@ impl<S: SystemAdapter> App<S> {
     }
 
     /// A button with the link sheet open: ▲▼ move (wrapping), A does the line's action, B is the
-    /// negative (Cancel, Decline) or closes a notice.
-    pub(super) fn link_input(&mut self, a: Action) {
+    /// negative (Cancel, Decline) or closes a notice. In the list of games ▲ on the first goes
+    /// to the last game (Decline is one below it), and a held button stops at the ends.
+    pub(super) fn link_input(&mut self, a: Action, repeat: bool) {
         let Some(mut s) = self.link_sheet.take() else { return };
         let lines = self.link_lines(&s);
         let n = lines.len().max(1);
         let act = match a {
+            Action::Up if s.step == LinkStep::Pick && s.focus == 0 => {
+                if !repeat {
+                    s.focus = s.picks.len().saturating_sub(1);
+                }
+                None
+            }
+            Action::Down if s.step == LinkStep::Pick && repeat && s.focus + 1 == n => None,
             Action::Up => {
                 s.focus = (s.focus + n - 1) % n;
                 None
@@ -785,7 +815,7 @@ impl<S: SystemAdapter> App<S> {
                     if let Some(invite) = self.link_flow.take().and_then(|f| f.invite) {
                         self.link_send(&Request::Refuse { invite });
                     }
-                } else if let Some(g) = offer.as_ref().and_then(|o| picks.iter().copied().find(|g| same_title(self.lib.name(*g), &o.title))) {
+                } else if let Some(g) = offer.as_ref().and_then(|o| self.link_same(o, &picks)) {
                     // a game of the same name: it is the one, no list to pick from (the user's
                     // rule of 2026-12-23)
                     lume_core::log::line("lume-ui", "link: a game of the same name: taken without a list");

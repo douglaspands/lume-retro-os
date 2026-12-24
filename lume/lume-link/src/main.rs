@@ -29,7 +29,7 @@ const USAGE: &str = "usage: lume-link center --listen <ip> [--listen <ip>]... [o
        lume-link member --center <ip> [options]
 options: --port <n> (55430)  --model <id>  --name <text>  --build <id>  --group <name> (game)
          --search-ms <n> (member 30000, center 60000; 0: no limit)  --retry-ms <n> (1000)
-         --answer-ms <n> (60000)  --start-ms <n> (30000)  --ping-ms <n> (1000)  --drop-ms <n> (4000)
+         --answer-ms <n> (300000)  --start-ms <n> (30000)  --ping-ms <n> (1000)  --drop-ms <n> (4000)
 environment: LUME_RUN (/run/lume), LUME_CATALOG, LUME_ARCH";
 
 struct Opts {
@@ -67,7 +67,9 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         timing: Timing {
             search: Duration::from_millis(search),
             retry: Duration::from_secs(1),
-            answer: Duration::from_secs(60),
+            // time to look for a game in a long list (the user, 2026-12-24); the one who
+            // invited can cancel at any moment
+            answer: Duration::from_secs(300),
             start: Duration::from_secs(30),
             ping: Duration::from_secs(1),
             drop: Duration::from_secs(4),
@@ -213,6 +215,7 @@ mod tests {
         let o = parse(&args("center --listen 10.55.8.214 --listen 10.55.237.18 --port 56000")).unwrap();
         assert_eq!((o.listen.len(), o.port), (2, 56000));
         assert_eq!(o.timing.search, Duration::from_secs(60));
+        assert_eq!(o.timing.answer, Duration::from_secs(300));
         assert_eq!(parse(&args("member --center 10.55.8.214")).unwrap().timing.search, Duration::from_secs(30));
     }
 
