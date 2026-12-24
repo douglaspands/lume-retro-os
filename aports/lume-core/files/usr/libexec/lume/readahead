@@ -1,0 +1,15 @@
+#!/bin/sh
+# The launcher's program and libraries read into memory while the services start (fast-boot D11).
+# Mesa alone is 20 MB, and the launcher waited for the card at its first use, with the other
+# cores idle. Started in the background by lume-coldplug, with the lowest priority: nothing
+# waits for it, a missing file is skipped, and what it reads is what the launcher maps anyway.
+#
+# LIB and BIN only change for the tests.
+LIB=${LIB:-/usr/lib}
+BIN=${BIN:-/usr/bin}
+
+for f in "$BIN"/lume-ui "$LIB"/libgallium-*.so "$LIB"/libSDL3.so.0 "$LIB"/gbm/dri_gbm.so \
+	"$LIB"/libEGL.so.1 "$LIB"/libgbm.so.1 "$LIB"/libGLESv2.so.2 "$LIB"/libstdc++.so.6; do
+	[ -r "$f" ] && cat "$f" >/dev/null
+done
+exit 0

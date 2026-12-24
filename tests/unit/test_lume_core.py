@@ -26,7 +26,7 @@ CORE = {
     "usr/libexec/lume/session",
     "etc/init.d/lume-coldplug", "etc/init.d/lume-coldplug-late",   # fast-boot 4.2 (D7)
     "etc/init.d/lume-first-frame",
-    "usr/libexec/lume/coldplug",
+    "usr/libexec/lume/coldplug", "usr/libexec/lume/readahead",
     "usr/libexec/lume/svc.sh",                        # lume-integration 0.3 (reqdir.sh), 3.3
     "usr/libexec/lume/state.sh",                      # lume-integration 3.4
 }
@@ -105,7 +105,7 @@ def _roots():
 # files created in a fragment after the move (they have no base commit entry)
 ADDED_AFTER_MOVE = {
     "etc/init.d/lume-first-frame",   # fast-boot 4.2: the gate of what the launcher does not use
-    "usr/libexec/lume/coldplug",   # fast-boot 4.2 (D7): the devices in two parts
+    "usr/libexec/lume/coldplug", "usr/libexec/lume/readahead",   # fast-boot 4.2 (D7): the devices in two parts
     "etc/init.d/lume-coldplug",   # fast-boot 4.2 (D7): the devices in two parts
     "etc/init.d/lume-coldplug-late",   # fast-boot 4.2 (D7): the devices in two parts
     "usr/libexec/lume/playlists-boot",   # fast-boot 4.2: the lists after the first frame

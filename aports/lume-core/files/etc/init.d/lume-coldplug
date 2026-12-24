@@ -12,6 +12,8 @@ depend() {
 
 start() {
 	ebegin "Populating /dev with the devices the launcher uses"
+	# nothing waits for it: the launcher finds its libraries in memory (D11)
+	nice -n 19 /usr/libexec/lume/readahead </dev/null >/dev/null 2>&1 &
 	/usr/libexec/lume/coldplug early
 	eend $?
 }
