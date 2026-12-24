@@ -347,6 +347,11 @@ subindo, o máximo primeiro), governor, parâmetros do governor, núcleos a mais
 ficam no padrão do kernel; no jogo, sempre com `scaling_min_freq` no `game_min`. A bateria (a
 fonte `power_supply` do tipo `Battery`) é lida a cada mensagem e a cada 60 s, sem processo novo.
 
+O perfil `boot` (`governor=performance`, nunca os pontos de overclock; `fast-boot`, usuário,
+2026-12-24) vale até o launcher avisar `menu`, logo depois do primeiro quadro na tela, e no
+máximo 30 s (`PW_BOOT_MAX`): sem esse aviso o cenário `boot` volta ao padrão do kernel (evento
+`profile: boot -> default`), e o clock nunca fica preso no máximo.
+
 **Na imagem até a calibração (decisões do usuário, 2026-11-22, P-127 e P-129):** o
 desligamento por bateria crítica do `lume-power` fica desligado (`PW_BAT_SHUTDOWN=0`), porque sem
 a calibração do medidor e da estimativa em repouso ele não é confiável; vale o **aviso** de
