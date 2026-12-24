@@ -221,6 +221,8 @@ struct Overlay {
     link_invite: Option<u32>,
     /// the host of a match the launcher opened said `serving` (task 5.2)
     link_served: bool,
+    /// since when that `serving` waits for the server of the match to listen
+    link_serve_since: Option<Instant>,
     /// a game that links by itself on the direct cable (5.5): lume-link followed every second
     auto: Option<linkrun::AutoLink>,
     /// the join of a member of an automatic match in the running game, waiting for RetroArch
@@ -572,6 +574,7 @@ impl Run {
             link_end_sent: false,
             link_invite: None,
             link_served: false,
+            link_serve_since: None,
             // a game opened as a match is in that match already: no reopen for it
             auto: self.auto_offer.as_ref().map(|_| {
                 let invite = self.link.as_ref().and_then(|_| lume_core::link::LinkState::read(&lume_core::link::state_path())).and_then(|s| s.play.map(|p| p.invite));

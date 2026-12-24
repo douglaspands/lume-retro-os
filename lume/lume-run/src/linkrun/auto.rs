@@ -91,6 +91,28 @@ pub fn serve_request(st: &LinkState, m: &lume_core::linkmatch::MatchInput) -> Op
     (start.server.port() == 0 && start.players.first() == Some(&st.me) && start.mode == m.mode).then_some(Request::Serving { invite: p.invite, port: m.port() })
 }
 
+/// How long `serving` waits for the server of the match to listen: a core loads in up to ~10 s
+/// from a cold card, and `lume-link` gives the start up after 30 s.
+pub const SERVE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// A server listens on `port` here: TCP (RetroArch, the cable of the GB core) or UDP (the LÖVE
+/// games), IPv4 or IPv6.
+pub fn port_listens(port: u16) -> bool {
+    [("tcp", "0A"), ("tcp6", "0A"), ("udp", "07"), ("udp6", "07")]
+        .iter()
+        .any(|(f, state)| std::fs::read_to_string(format!("/proc/net/{f}")).is_ok_and(|t| has_listener(&t, port, state)))
+}
+
+/// A `/proc/net/{tcp,udp}` table has a socket of `port` in `state` (0A listening, 07 the only
+/// state of an unconnected UDP one).
+fn has_listener(table: &str, port: u16, state: &str) -> bool {
+    let end = format!(":{port:04X}");
+    table.lines().skip(1).any(|l| {
+        let mut f = l.split_whitespace().skip(1);
+        f.next().is_some_and(|local| local.ends_with(&end)) && f.nth(1) == Some(state)
+    })
+}
+
 /// What the state of `lume-link` asks of a game that links by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AutoStep {
@@ -578,5 +600,20 @@ mod tests {
             assert_eq!(lume_core::contract::parse_request(&line), Some(("match", if on { "on" } else { "off" })));
         }
         assert_eq!(lines.next(), None);
+    }
+
+    #[test]
+    fn a_server_is_up_only_when_its_port_listens() {
+        let tcp = "  sl  local_address rem_address   st tx_queue rx_queue\n   0: 0100007F:D88B 00000000:0000 0A 00000000:00000000\n   1: 0100007F:D88C 0100007F:D88B 01 00000000:00000000\n";
+        assert!(has_listener(tcp, 55435, "0A"));
+        assert!(!has_listener(tcp, 55436, "0A"), "a connection is not a server");
+        assert!(!has_listener("", 55435, "0A"));
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        assert!(port_listens(port));
+        drop(l);
+        assert!(!port_listens(port));
+        let u = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        assert!(port_listens(u.local_addr().unwrap().port()));
     }
 }

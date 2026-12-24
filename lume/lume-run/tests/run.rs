@@ -2683,6 +2683,11 @@ fn the_host_of_a_single_pak_start_serves_and_runs_in_the_performance_mode_from_i
     wait_power(&mut pw, &mut power, "match on\n");
     let mut acc = String::new();
     // (after the busy of a GBA game, as for every linked GBA game)
+    assert_eq!(wait_requests(&mut fifo, &mut acc, 1).len(), 1);
+    // the core still loads: nobody listens yet, and the other console is not called
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(!stderr(&e).contains("link: serving"), "{}", stderr(&e));
+    let _server = std::net::TcpListener::bind("127.0.0.1:55435").unwrap();
     let r = wait_requests(&mut fifo, &mut acc, 2);
     assert!(r.contains(&Request::Serving { invite: 3, port: 55435 }), "{r:?}");
     fs::write(e.dir.join("exit"), "").unwrap();

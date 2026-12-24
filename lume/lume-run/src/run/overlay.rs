@@ -260,12 +260,18 @@ impl Run {
         if let Some(p) = st.as_ref().and_then(|s| s.as_ref()).and_then(|s| s.play.as_ref()) {
             ov.link_invite = Some(p.invite);
         }
-        // the host of a match the launcher opened (5.2): the game runs, its server is up
+        // the host of a match the launcher opened (5.2): `serving` once its server listens
+        // (the other console's RetroArch tries to connect only once), or after SERVE_WAIT
         if let (false, Some(s), Some(Some(now))) = (ov.link_served, self.link.as_ref(), st.as_ref()) {
             if let Some(r) = linkrun::serve_request(now, &s.input) {
-                ov.link_served = true;
-                let sent = lume_core::link::send(&r);
-                log(&format!("link: serving on port {} told to lume-link{}", s.input.port(), if sent { "" } else { " (not delivered)" }));
+                let since = *ov.link_serve_since.get_or_insert_with(Instant::now);
+                let up = linkrun::port_listens(s.input.port());
+                if up || since.elapsed() >= linkrun::SERVE_WAIT {
+                    ov.link_served = true;
+                    let sent = lume_core::link::send(&r);
+                    let how = if up { "" } else { ", not seen listening" };
+                    log(&format!("link: serving on port {}{how} told to lume-link{}", s.input.port(), if sent { "" } else { " (not delivered)" }));
+                }
             }
         }
         if let (Some(st), Some(w)) = (st, ov.link_watch.as_mut()) {
