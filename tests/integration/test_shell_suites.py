@@ -23,6 +23,7 @@ pytestmark = pytest.mark.skipif(shutil.which("podman") is None, reason="sem podm
     "tests/initramfs/test_splash.sh",    # launcher-adjustments 11.2
     "tests/playlists/test_playlists.sh",  # 6.2
     "tests/logs/test_logs.sh",            # 5.5
+    "tests/logs/test_bootlog.sh",         # fast-boot 1.1
     "tests/audio/test_mixer.sh",          # 9.8
     "tests/audio/test_jack.sh",           # r36s-single-card 6.6
     "tests/audio/test_audiotest.sh",      # r36s-single-card 4.6 (bring-up)

@@ -12,6 +12,7 @@ O usuário quer o boot o mais rápido possível (P-58, prioridade desde 2026-11-
 - **Launcher primeiro:** só o que o launcher e o primeiro jogo precisam fica antes dele. A rede USB sobe em paralelo, sem segurar o launcher, e o resumo de hardware passa para depois dele.
 - **Kernel menor e mais rápido**, principalmente no R36S, cujo kernel hoje traz drivers de 208 opções de plataforma e pesa 51 MB sem compressão.
 - **Início do launcher mais curto** até o primeiro quadro.
+- **Trabalho do boot em mais de um núcleo** (pedido do usuário, 2026-12-23): os dois consoles têm 4 núcleos, e várias etapas ainda formam uma fila num só.
 - **Estudo do tempo antes do kernel** (bootloader de fábrica), que nenhum log mostra hoje.
 
 Meta: launcher na tela em até **8 s** contados do kernel, nos dois consoles, e o menor tempo possível abaixo disso.

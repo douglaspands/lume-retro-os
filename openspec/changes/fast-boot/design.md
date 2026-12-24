@@ -35,7 +35,7 @@ Restrições: raiz imutável em slots com queda para `SLOTS.old`; bootloaders de
 ## Decisions
 
 ### D1. A medida é o primeiro quadro do launcher
-O `lume-ui` registra uma linha no log do kernel logo depois de apresentar o primeiro quadro, e o `bootlog` a transforma em evento. O campo atual (`frontend in <s>s from kernel`) continua com o mesmo texto, porque o `push`, o `integration_check.py` e o histórico o leem; o novo tempo entra depois dele, na mesma linha. *Alternativa:* só o início do frontend, como hoje; esconde os ~2 s do launcher.
+O `lume-ui` grava em RAM o instante logo depois de apresentar o primeiro quadro (o usuário `game` não escreve no log do kernel), e o `bootlog` o transforma em evento; o formato está em `docs/LOGS.md`, "Tempos do boot". O campo atual (`frontend in <s>s from kernel`) continua com o mesmo texto, porque o `push`, o `integration_check.py` e o histórico o leem; o novo tempo entra depois dele, na mesma linha. *Alternativa:* só o início do frontend, como hoje; esconde os ~2 s do launcher.
 
 ### D2. A lista de sistemas é gerada no build
 O build grava os ids do catálogo num arquivo de texto ao lado do `systems.json`, e o `init` o lê com o shell, sem `jq` nem chroot. Um teste compara os dois arquivos. *Alternativas:* trocar o `jq` por um que não peça números aleatórios (mais um pacote próprio); mover as pastas para depois do launcher (o índice precisa delas).
@@ -60,6 +60,19 @@ O R36S passa a ter só a plataforma Rockchip e os drivers do console e dos clone
 
 ### D9. O tempo antes do kernel
 Os dois processadores têm um contador de 24 MHz que o kernel lê desde o começo. Se o bootloader não o zera, o valor no início do kernel dá o tempo desde a energia. A 1.3 confere isso contra um vídeo do aparelho ligando. O que se pode mudar sem trocar o bootloader (tamanho do kernel, ordem dos arquivos na `BOOT`, esperas do `boot.ini`) entra no grupo 6.
+
+### D11. O boot em vários núcleos (pedido do usuário, 2026-12-23)
+Os 4 núcleos estão ligados desde ~0,01 s no GA36. O cartão não é o limite: no R36S, 19 minutos depois de ligar, ele tinha lido 45 MB no total, com 3,2 s de cartão ocupado, contra 15 a 16 s só até o frontend. O que é fila hoje e o que fazer:
+
+| Etapa | Hoje | Proposta | Tarefa |
+|---|---|---|---|
+| Descompressão do sistema (squashfs) | um bloco por vez em cada slot (`SQUASHFS_DECOMP_SINGLE` nos dois kernels), mesmo com vários serviços lendo | um descompressor por núcleo (`DECOMP_MULTI_PERCPU`); custa alguma RAM por núcleo e por slot, a medir no GA36 (512 MB) | 3.4 |
+| Drivers do kernel | um por vez; o painel do GA36 segura 0,54 s | os drivers lentos da 1.4 em paralelo (`driver_async_probe=` na linha de comando), nunca o cartão nem o que muda a numeração dos dispositivos | 3.4 |
+| Initramfs | um script em fila | montar a raiz e preparar a `ROMS` ao mesmo tempo quando a escolha do DTB já está feita; antes dela não, porque ela pode reiniciar o kernel | 2.5 |
+| Serviços | já em paralelo (`rc_parallel`), mas presos por dependências em cadeia | cortar as dependências que não são reais | 4.2 |
+| Launcher | carrega depois de todos os serviços, numa thread | ler as bibliotecas dele para a memória num processo de fundo desde que a raiz monta, e abrir o vídeo e ler os dados em threads separadas | 2.5, 5.2 |
+
+A 4.1 mede o uso de cada núcleo por etapa: onde os 4 estão ocupados, dividir mais não ajuda. Paralelismo que só troca a ordem da espera sai pela regra da D10. *Alternativa:* fixar tarefas em núcleos; o escalonador já as distribui, e fixar atrapalha quando uma termina antes.
 
 ### D10. Como se decide que uma mudança fica
 Cada passo é medido com 5 boots por build no mesmo cartão e console, e fica se a mediana melhora mais que a variação entre boots, sem falha nova no log. Um passo sem ganho medido é desfeito.
