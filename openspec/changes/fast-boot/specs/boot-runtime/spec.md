@@ -3,11 +3,11 @@
 ## ADDED Requirements
 
 ### Requirement: Tempo até o launcher
-Num boot normal, sem verificação do cartão, sem troca de device tree e sem primeiro uso, o GA36 e o R36S MUST mostrar o primeiro quadro do launcher em até 8 segundos contados do início do kernel, na mediana de 5 boots seguidos.
+Num boot normal, sem verificação do cartão, sem troca de device tree e sem primeiro uso, o primeiro quadro do launcher MUST aparecer em até 8 segundos no GA36 e em até 10 segundos no R36S, contados do início do kernel, na mediana de 5 boots seguidos.
 
 #### Scenario: Boot normal nos dois consoles
 - **WHEN** o console é reiniciado 5 vezes seguidas com o cartão limpo e a biblioteca de jogos já indexada
-- **THEN** a mediana do tempo registrado até o primeiro quadro do launcher é de no máximo 8 s
+- **THEN** a mediana do tempo registrado até o primeiro quadro do launcher é de no máximo 8 s no GA36 e 10 s no R36S
 
 #### Scenario: Launcher pronto para uso
 - **WHEN** o primeiro quadro do launcher aparece

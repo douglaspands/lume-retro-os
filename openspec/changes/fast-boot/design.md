@@ -34,6 +34,8 @@ Restrições: raiz imutável em slots com queda para `SLOTS.old`; bootloaders de
 
 ## Decisions
 
+**Escopo em 2026-12-24:** o usuário deu as otimizações por suficientes. A D8, a D9 e, na D11, tudo o que é kernel e initramfs ficam como desenho para a P-154; o resto está feito.
+
 ### D1. A medida é o primeiro quadro do launcher
 O `lume-ui` grava em RAM o instante logo depois de apresentar o primeiro quadro (o usuário `game` não escreve no log do kernel), e o `bootlog` o transforma em evento; o formato está em `docs/LOGS.md`, "Tempos do boot". O campo atual (`frontend in <s>s from kernel`) continua com o mesmo texto, porque o `push`, o `integration_check.py` e o histórico o leem; o novo tempo entra depois dele, na mesma linha. *Alternativa:* só o início do frontend, como hoje; esconde os ~2 s do launcher.
 
@@ -98,7 +100,7 @@ Primeiro quadro do launcher, em segundos do início do kernel, mediana de 5 boot
 | `20261224-023150` | fontes pequenas (D13), logos em paralelo | 10,31 | 7,94 |
 | `20261224-025302` | bibliotecas do launcher lidas em segundo plano desde o primeiro serviço (D11) | **9,89** | **7,53** |
 
-O GA36 cumpre a meta de 8 s (7,25 a 7,59 nos 5 boots). Ao R36S faltam 1,9 s: o kernel leva 2,16 s até o `/init` (1,27 no GA36), os serviços 5,20 s e o launcher 1,09 s.
+O GA36 cumpre a meta de 8 s (7,25 a 7,59 nos 5 boots). O R36S fica 1,9 s acima dela, aceito pelo usuário em 2026-12-24 (a spec passou a pedir 10 s no R36S): o kernel leva 2,16 s até o `/init` (1,27 no GA36), os serviços 5,20 s e o launcher 1,09 s.
 
 A leitura antecipada (`/usr/libexec/lume/readahead`, 26 MB, a Mesa quase toda) divide o cartão com os serviços: o frontend começa 0,2 a 0,3 s mais tarde e o launcher leva 0,6 a 0,7 s a menos. Ganho líquido de 0,43 s no R36S (variação 0,17) e 0,41 s no GA36 (variação 0,34). Ela fica nos serviços, e não no initramfs como a D11 previa: a 2.5 deve comparar com esta.
 
@@ -130,7 +132,6 @@ A tela de carregamento aparece em ~0,15 s no R36S (antes ~0,6). Dos ~6,5 s que s
 - [Sem o resumo e sem a serial, um defeito fica mais difícil de ver] → log completo no cartão, erros nos dois lugares e o arquivo `verbose`.
 - [Driver cortado que um clone usa] → lista tirada dos DTBs importados, com teste no build.
 - [Muitos reboots remotos] → o GA36 já ficou desligado uma vez depois de um reboot; as séries rodam com o usuário avisado.
-- [A meta de 8 s depende de estimativas] → a 1.4 refaz a conta com as medidas; se a meta mudar, o usuário decide.
 
 ## Migration Plan
 
