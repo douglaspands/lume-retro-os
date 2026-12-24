@@ -30,7 +30,7 @@ Restrições: raiz imutável em slots com queda para `SLOTS.old`; bootloaders de
 
 **Goals:** tirar esperas antes de otimizar trabalho; medir cada passo com vários boots; manter a recuperação (console na tela, `SLOTS.old`, SSH pelo cabo) igual ou melhor.
 
-**Non-Goals:** trocar o OpenRC ou o udev por outro sistema; mudar o desenho do splash; ganhar tempo retirando verificação do cartão marcado como sujo; clock fora do perfil `boot` atual.
+**Non-Goals:** trocar o OpenRC ou o udev por outro sistema; mudar o desenho do splash; ganhar tempo retirando verificação do cartão marcado como sujo. O clock, que estava fora do escopo, entrou por pedido do usuário (D12).
 
 ## Decisions
 
@@ -76,6 +76,49 @@ A 4.1 mede o uso de cada núcleo por etapa: onde os 4 estão ocupados, dividir m
 
 ### D10. Como se decide que uma mudança fica
 Cada passo é medido com 5 boots por build no mesmo cartão e console, e fica se a mediana melhora mais que a variação entre boots, sem falha nova no log. Um passo sem ganho medido é desfeito.
+
+### D12. Clock máximo em toda tela de carregamento (pedido do usuário, 2026-12-23 e 24)
+O boot roda no clock máximo até o primeiro quadro do launcher, e a abertura e a saída de um jogo também, com teto de 30 s em cada caso (`lume-power`, `loading on|off`). Depois disso valem os perfis de sempre: `menu` no launcher e o do jogo, com o `schedutil`. No boot do R36S o ganho foi de 0,13 s, igual à variação; ficou porque o usuário quer o clock máximo em todos os splashes. Na abertura de um jogo o ganho é claro (tabela abaixo).
+
+### D13. Fontes pequenas no começo
+O `fontdue` prepara todas as letras do arquivo ao abri-lo, e a Roboto inteira custava de 0,2 a 0,6 s de um núcleo no launcher, nas telas de carregamento e no menu do jogo. O pacote leva também cópias só com as letras latinas e os sinais dos nossos textos (`fonts/latin/`, 25 KB em vez de 400), com o mesmo desenho e as mesmas medidas (1.705 comparações por fonte, todas iguais). Um texto com outra letra, como o nome de um jogo em grego ou cirílico, carrega a fonte inteira na hora.
+
+## Resultados (2026-12-24, builds de experimento)
+
+Primeiro quadro do launcher, em segundos do início do kernel, mediana de 5 boots:
+
+| Build | O que entrou | R36S | GA36 |
+|---|---|---|---|
+| `20261223-231621` | initramfs sem o `jq`, semente, serial quieta | 16,89 | 12,21 |
+| `20261223-235014` | dependências dos serviços, mapa do OpenRC pronto | 15,07 | 10,95 |
+| `20261224-001254` | udev em duas partes (D7) | 12,37 | 10,19 |
+| `20261224-002023` | as três fontes em paralelo | 11,96 | — |
+| `20261224-003315` | listas em paralelo, o resto depois do primeiro quadro | 10,72 | — |
+| `20261224-004046` | clock máximo no boot (D12) | 10,59 | 8,18 |
+| `20261224-023150` | fontes pequenas (D13), logos em paralelo | **10,31** | **7,94** |
+
+O GA36 cumpre a meta de 8 s, com folga menor que a variação entre boots (7,71 a 8,00). Ao R36S faltam 2,3 s: o kernel leva 2,17 s até o `/init` (1,27 no GA36), os serviços 4,95 s e o launcher 1,84 s.
+
+Jogos, com o cache de disco limpo antes de cada abertura, mediana de 3 (ms; antes = `004046`, depois = `015707`, com as mesmas mudanças menos os logos):
+
+| Sistema | R36S abrir | R36S voltar | GA36 abrir | GA36 voltar |
+|---|---|---|---|---|
+| NES | 7230 → 6468 | 989 → 629 | 7013 → 6725 (na variação) | 803 → 607 |
+| Mega Drive | 7341 → 6537 | 1005 → 641 | 7218 → 6966 | 847 → 613 |
+| GBA | 8744 → 7825 (na variação) | 1057 → 657 | 8881 → 8465 (na variação) | 895 → 652 |
+| PSX | 10781 → 9778 | 1022 → 629 | 10620 → 10164 | 874 → 603 |
+| N64 | 8145 → 7977 (na variação) | 969 → 617 | — | — |
+| PSP | sem medida do primeiro quadro | 980 → 632 | — | — |
+
+A tela de carregamento aparece em ~0,15 s no R36S (antes ~0,6). Dos ~6,5 s que sobram, ~3 s passam antes de o RetroArch começar a carregar o core, com o cache vazio: não investigado.
+
+**Conferido nos dois consoles com o `023150`:** PC alcança o console por USB depois de todos os boots (100 pings sem perda, 20 de 20 conexões SSH, 32 MB com SHA256 igual em cada sentido); listas do launcher e do RetroArch atualizadas depois do primeiro quadro (`lists_check.py`, sem falha). Com o `015707`, jogo aberto alguns segundos depois do launcher com imagem, som, controle e pasta de saves (`early_game.py`, 2 boots em cada um). O teste pelo cabo não alcança o primeiro segundo: a rede USB só responde 3 a 5 s depois do launcher.
+
+**Launcher por etapa no boot (ms):** R36S com o `004046`: SDL ~240, janela ~890, renderizador ~260, primeiro quadro ~490; com fontes pequenas e logos em paralelo: 227, 735, 241 e 367. GA36 com o `015707`: 252, 419, 244 e 532.
+
+**Logos em paralelo (D10):** R36S sem diferença além da variação; GA36 −0,09 s na etapa do launcher, com variação de 0,06. Ficam.
+
+**Registro de um dado falso:** o `logd start` rodado à mão no R36S em 2026-12-23 gravou um evento de boot que não existiu e somou 1 ao contador de boots.
 
 ## Risks / Trade-offs
 
