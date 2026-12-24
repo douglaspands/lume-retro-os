@@ -241,7 +241,8 @@ def swap_core_cmds(default: str, use: str) -> list[str]:
 
 def trouble(lines: list[str]) -> list[str]:
     """The netplay log lines that tell a core without netplay or a match out of step."""
-    return [s for s in lines if re.search(
+    # the state checks are judged by their size (state_verdict), not by the word
+    return [s for s in lines if "Lume check: " not in s and re.search(
         r"desync|mismatch|does not support|unsupported|failed to init|falha em inicializar", s, re.I)]
 
 
@@ -251,6 +252,25 @@ def state_checks(lines: list[str]) -> tuple[int, int]:
     found = [s for s in lines if "Lume check: same" in s or "Lume check: desync" in s]
     same = sum("same state" in s for s in found)
     return same, len(found) - same
+
+
+# A core that does not store everything in its state (the sound's timing) differs in some bytes
+# after a load, on one machine too, and the member starts from a loaded state: 12 to 332 bytes on
+# the consoles, at most 0.1% of the state (2026-12-23). A game out of step is far over it.
+STATE_TOLERANCE = 0.001
+
+
+def state_verdict(lines: list[str]) -> tuple[bool, str]:
+    """The match stayed in step, and why: the state was compared, and each time the centre's
+    state came the member's own of that frame was the same but for a few bytes."""
+    same, different = state_checks(lines)
+    taken = [(int(m[1]), int(m[2])) for s in lines
+             if (m := re.search(r"Lume check: state of frame \d+ taken, (\d+) of (\d+) bytes", s))]
+    worst = max((n / size for n, size in taken if size), default=0.0)
+    most = max((n for n, _ in taken), default=0)
+    ok = same + different > 0 and (not different or bool(taken)) and worst <= STATE_TOLERANCE
+    return ok, (f"{same} the same, {different} different; at most {most} bytes ({worst:.3%}) in "
+                f"{len(taken)} states taken")
 
 
 def match_kind(core: str | None, mode: dict | None) -> str:
@@ -1026,9 +1046,8 @@ def run_match(args: argparse.Namespace) -> Outcome:
                       kind="desync")
                 if c is member and (mode or {}).get("how") == "input":
                     # silence proves nothing: the member must have compared the state and said so
-                    same, different = state_checks(log)
-                    check(f"{c.name}: the state was compared and is the same", same > 0 and not different,
-                          f"{same} the same, {different} different", kind="desync")
+                    ok, detail = state_verdict(log)
+                    check(f"{c.name}: the state was compared and stayed in step", ok, detail, kind="desync")
             if lockstep:
                 lock = c.lockstep_log()
                 print("\n".join("    " + s for s in lockstep_seconds(lock)[-6:]))

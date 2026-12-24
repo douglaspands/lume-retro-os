@@ -283,4 +283,17 @@ def test_the_state_checks_of_a_member_are_counted():
     assert link_match.state_checks([same, bad, taken]) == (1, 1)
     assert link_match.state_checks([first]) == (0, 1)
     assert link_match.state_checks([]) == (0, 0)     # no patch 0029: nothing proved
-    assert link_match.trouble([same, bad, first]) == [bad, first]
+    assert link_match.trouble([same, bad, first]) == []     # judged by state_verdict
+
+
+def test_a_few_bytes_are_in_step_and_thousands_are_not():
+    bad = "[WARN] [Netplay] Lume check: desync at frame 1200, asking for the state."
+    same = "[INFO] [Netplay] Lume check: same state at frame 600."
+
+    def taken(n):
+        return f"[INFO] [Netplay] Lume check: state of frame 1204 taken, {n} of 354032 bytes were different (1 to 9)."
+    assert link_match.state_verdict([same])[0]
+    assert link_match.state_verdict([bad, taken(332)])[0]
+    assert not link_match.state_verdict([same, bad, taken(332), taken(5000)])[0]
+    assert not link_match.state_verdict([bad])[0]       # different, and nobody knows by how much
+    assert not link_match.state_verdict([])[0]          # no patch 0029: nothing proved
