@@ -273,10 +273,11 @@ run_power 66
 check "reboot progress: the title is reboot1" \
 	'[ "$(calls)" = "progress 1 reboot1|progress 2 reboot1|persist flush|lume-clock save|sync|progress 3 reboot1|mountpoint -q $W/storage|rc-service lume-logd stop|sync|mount -o remount,ro $W/storage|sleep 0.3|reboot|" ]'
 check "session: the progress folder rides on the existing mkdir and chown" \
-	'grep -qx "mkdir -p /run/user/1000 \"\$PROGRESS_DIR\"" $S && grep -qx "chown game:game /run/user/1000 \"\$PROGRESS_DIR\"" $S'
+	'grep -qx "mkdir -p /run/user/1000 \"\$PROGRESS_DIR\" \"\$UI_DIR\"" $S && grep -qx "chown game:game /run/user/1000 \"\$PROGRESS_DIR\" \"\$UI_DIR\"" $S'
 # no new process before the frontend: the lines that run before the loop, frozen
+# (16 since lume-integration 4.3: UI_DIR=, an assignment, no process)
 check "session: the start before the loop has the same commands (no new fork on the boot path)" \
-	'[ "$(sed -n "/^\[ -n \"\${SESSION_LIB:-}\" \] && return 0/,/^while :; do/p" $S | grep -cv "^[[:space:]]*\(#\|$\)")" = 15 ]'
+	'[ "$(sed -n "/^\[ -n \"\${SESSION_LIB:-}\" \] && return 0/,/^while :; do/p" $S | grep -cv "^[[:space:]]*\(#\|$\)")" = 16 ]'
 
 rm -f "$W/bin/poweroff" "$W/bin/reboot" "$W/bin/lume-clock"
 check "session: the loop hands every end to frontend_ended, reboot called once" \
