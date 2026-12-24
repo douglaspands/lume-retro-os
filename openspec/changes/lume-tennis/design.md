@@ -81,7 +81,7 @@ Linhas de texto, como no Link Pong: `HELLO tennis <versão> <nome>`, `I <quadro>
 - **Antes do `HELLO` completo:** uma conexão fechada, ou sem resposta por 4 s, volta a `waiting`, limpa os dois *buffers* e tenta de novo a cada segundo. É o que o membro vê pelo proxy enquanto o centro não abriu.
 - **Depois do `HELLO`:** a perda (`lost`) é final. Não reconecta e o centro para de escutar. Aqui o Link Pong não serve de modelo: ele reconecta também de `lost`.
 - **Silêncio:** sem nenhum dado por **4 s**, a ligação é dada como perdida e o aviso já está na tela antes dos 5 s da spec. O `P` por segundo garante dados mesmo com o jogo parado.
-- **Botões:** um toque recebido por evento (`gamepadpressed`) fica guardado até entrar num quadro enviado, senão um toque durante uma parada se perde. O direcional é lido na hora.
+- **Botões:** um toque recebido por evento (`gamepadpressed`) fica guardado até entrar num quadro enviado, senão um toque durante uma parada se perde. Os toques de antes de a partida começar são descartados, para não lançarem o primeiro saque. O direcional é lido na hora.
 - **Jogar de novo:** dentro do *lockstep*, com A **novo**, depois de 60 quadros na tela final. Quem aceita primeiro vê "Esperando o outro jogador". O contador de quadros nunca volta a zero, porque as entradas em viagem são guardadas por ele. Quem perdeu saca primeiro na partida nova.
 - **Diferença de estado:** a linha de medidas abre sozinha nos dois consoles e a partida continua.
 
@@ -102,7 +102,7 @@ O robô também aceita jogar de novo. A configuração vem do ambiente ou de `/t
 | Cenário | Proxy | Termina | Passa quando |
 |---|---|---|---|
 | `good` | sem defeito | `--seconds` | 59,4 quadros por segundo, tela a 98% do painel, uma conferência por segundo, 0 diferença, mesmo `score`, os dois lados pontuam, mesmo `mark` |
-| `delay` | `--delay 40` | `--seconds` | 0 diferença, mesmo `score`, `mark` igual ao do `good`. A velocidade é informada, não julgada: 80 ms de ida e volta passam dos 50 ms de atraso das entradas e o jogo fica mais lento |
+| `delay` | `--delay 80` | `--seconds` | 0 diferença, mesmo `score`, `mark` igual ao do `good`. A velocidade é informada, não julgada: no *lockstep* conta o atraso de um sentido, e 80 ms passam dos 50 ms de atraso das entradas, então o jogo fica mais lento |
 | `loss` | `--loss 2` | `--seconds` | igual ao `delay` |
 | `cut` | `--cut-after 20` | os dois com `peer=lost` | 0 diferença até o corte e o jogo ainda aberto. Prova só o *reset*; o silêncio é provado em memória (2.2) e com o cabo (3.3) |
 

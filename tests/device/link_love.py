@@ -76,7 +76,11 @@ GAMES = {
                    "/tmp/lume-test-natoms.result", 5047, udp=True),
     "zombies": Game("zombies", "lume-test-zombies.love", "/tmp/lume-test-link.conf",
                     "/tmp/lume-test-zombies.result", 22122, udp=True),
+    "tennis": Game("tennis", "lume-test-tennis.love", "/tmp/lume-test-link.conf",
+                   "/tmp/lume-test-tennis.result", link_match.PORT, udp=False),
 }
+# packed and opened like the others, but nothing here can judge them yet (lume-tennis 2.2)
+NOT_JUDGED = {"tennis"}
 
 
 def zip_dir(src: Path) -> bytes:
@@ -285,9 +289,13 @@ def proxy_argv(center: str, game: Game) -> list[str]:
 
 
 def run(args: argparse.Namespace) -> int:
+    game = GAMES[args.game]
+    if game.key in NOT_JUDGED:
+        raise SystemExit(f"--game {game.key}: its scenarios and checks are not written yet "
+                         "(lume-tennis 2.2): nothing was done")
+
     from lume_link_proxy import lume, make_plan
 
-    game = GAMES[args.game]
     plan = make_plan(args.center, lume.consoles(), [game.port])
     if len(plan.members) != 1:
         raise SystemExit("this test takes two consoles")
