@@ -9,7 +9,7 @@ Motivação e escopo: `proposal.md`. O que existe hoje e limita o desenho:
 - **Rede:** no papel device cada console publica NCM e dá o endereço `.2` de um `/30` só dele, tirado do número de série, e fica com o `.1`. Dois consoles não colidem, e um host com vários deles ligados teria um `/30` por interface.
 - **Driver do lado host:** `cdc_ncm` é módulo no kernel do R36S e está desligado no do GA36.
 - **RetroArch 1.22.2:** no modo de pacotes do core (*netpacket*), o netplay só transporta os dados do core: cada lado roda o próprio jogo e usa o próprio save, e conteúdos diferentes dão só um aviso (`network/netplay/netplay_frontend.c`).
-- **`gpsp` fixado (2025-01):** só simula o adaptador sem fio. A versão nova acrescenta modos de cabo por família de jogo (`mul_poke`, `mul_aw1`, `mul_aw2`), que recriam o protocolo de cada família; não há cabo genérico.
+- **`gpsp` fixado (2025-01):** só simula o adaptador sem fio. A versão nova acrescenta modos de cabo por família de jogo (`mul_poke`, `mul_aw1`, `mul_aw2`), que recriam o protocolo de cada família; não há cabo genérico. *(Revisado em 2026-12-21: o `gpsp` novo foi descartado; o cabo do GBA é o patch do `gpsp_lume` no commit fixado, tarefas 10.3 a 10.6.)*
 - **`gambatte`:** tem o cabo link por TCP (`gambatte_gb_link_mode`), com o endereço do servidor nas opções do core.
 - **Atraso medido (2026-12-20):** 2,0 ms de ida e volta entre o PC e o R36S pela rede USB (200 pings, 1,8 a 2,4 ms), com o console carregado. Um quadro do GBA dura 16,7 ms. Entre dois consoles ainda não foi medido.
 
@@ -21,9 +21,12 @@ Motivação e escopo: `proposal.md`. O que existe hoje e limita o desenho:
 - Custo zero sem outro console ligado.
 
 **Non-Goals:**
-- Partida com três ou mais consoles provada nesta change.
+- Partida com três ou mais consoles provada nesta change (P-152).
+- Partida provada com dois consoles iguais, R36S com R36S e GA36 com GA36 (P-151); só o código e os testes no PC.
+- Partida de Sega CD e de PlayStation na velocidade cheia (P-153): o modo fica no catálogo com `paused`.
 - Ligação sem fio, e jogo entre um Lume e outro sistema.
-- Cabo link genérico do GBA implementado: só o estudo e a decisão.
+
+*(Revisado em 2026-12-23: o cabo link genérico do GBA, antes só estudo e decisão, entrou nesta change como implementação, tarefas 10.2 a 10.6.)*
 
 ## Decisions
 

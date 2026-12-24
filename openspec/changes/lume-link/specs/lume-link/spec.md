@@ -18,19 +18,19 @@ Com dois consoles Lume ligados pelo cabo, um no papel host e o outro no papel de
 - **THEN** nenhum console aparece como ligado, e o MTP e o SSH funcionam como antes
 
 ### Requirement: Pares de consoles
-A ligação MUST funcionar entre R36S e GA36, entre dois R36S e entre dois GA36. Num par com um GA36 no papel host, uma fonte externa de 5 V MAY ser exigida, e a documentação MUST dizer quando.
+A ligação MUST funcionar entre R36S e GA36, provada em aparelho. O código MUST tratar também dois R36S e dois GA36, com testes no PC; a prova com dois aparelhos iguais está fora desta change (P-151 em `docs/PENDENCIAS.md`). Num par com um GA36 no papel host, uma fonte externa de 5 V MAY ser exigida, e a documentação MUST dizer quando.
 
 #### Scenario: R36S com GA36
 - **WHEN** o R36S está no papel host e o GA36 no papel device
 - **THEN** a ligação se forma sem fonte externa
 
-#### Scenario: Dois R36S
-- **WHEN** um R36S está no papel host e outro no papel device
-- **THEN** a ligação se forma sem fonte externa
+#### Scenario: Dois R36S, no PC
+- **WHEN** um teste sem aparelho põe dois R36S no mesmo cabo
+- **THEN** só o que sondou primeiro alimenta o cabo e é o centro, e o outro vira device e membro, sem escrever o papel host
 
-#### Scenario: Dois GA36
-- **WHEN** um GA36 está no papel host, com a energia que a documentação pede, e outro no papel device
-- **THEN** a ligação se forma
+#### Scenario: Dois GA36, no PC
+- **WHEN** a documentação é lida para o par de dois GA36
+- **THEN** ela diz que o GA36 no papel host precisa da energia externa que o hub alimentado dá, e a falta dela cai no requisito de falta de energia
 
 ### Requirement: Falta de energia no papel host
 Quando um console que não fornece 5 V está no papel host e a ligação não se forma por falta de energia, a tela MUST dizer isso e orientar a inverter o cabo ou ligar a fonte.
