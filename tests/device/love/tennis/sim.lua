@@ -53,7 +53,7 @@ local TUNE = {
 }
 
 local U = 65536
-local sim = { RULES = 1, U = U, TUNE = TUNE,
+local sim = { RULES = 2, U = U, TUNE = TUNE,
               LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, A = 16, B = 32, X = 64,
               SERVE = 1, TOSS = 2, PLAY = 3, FAULT = 4, POINT = 5, OVER = 6 }
 
@@ -271,7 +271,7 @@ local function pressed(p, bits)
   return 0
 end
 
-local function walk(s, who, bits)
+local function walk(s, who, bits, stroke)
   local p, d = s.p[who], sim.dir(who)
   local dx, dy = held(bits, sim.LEFT, sim.RIGHT), held(bits, sim.DOWN, sim.UP)
   local serving = who == s.server and (s.phase == sim.SERVE or s.phase == sim.TOSS)
@@ -286,8 +286,11 @@ local function walk(s, who, bits)
     x = clamp(x, -m(TUNE.wall_x), m(TUNE.wall_x))
     y = clamp(y, -m(TUNE.back), -m(TUNE.front))
   end
-  -- with a stroke waiting for the ball the D-pad also aims: it never takes him away from the ball
-  if p.shot > 0 and s.hitter ~= who then
+  -- with a stroke waiting for the ball the D-pad aims: it never takes him away from the ball to
+  -- the side, and up and down only choose the depth (walking back he would outrun a slow ball)
+  local aiming = p.shot > 0 or stroke > 0 and p.lock == 0 and s.phase == sim.PLAY
+  if aiming and s.hitter ~= who then
+    y = p.y * d
     local meet = sim.meet(s, who, p.y) * d
     if math.abs(x - meet) > math.abs(p.x * d - meet) then x = p.x * d end
   end
@@ -374,7 +377,7 @@ function sim.step(s, bits1, bits2)
     local p = s.p[who]
     stroke[who] = pressed(p, bits[who])
     if p.swing > 0 then p.swing = p.swing - 1 end
-    walk(s, who, bits[who])
+    walk(s, who, bits[who], stroke[who])
   end
   if phase == sim.SERVE then
     hold_ball(s, 0)

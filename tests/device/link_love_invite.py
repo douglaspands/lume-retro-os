@@ -239,16 +239,13 @@ def run(args: argparse.Namespace) -> int:
         check(f"{member.name}: its game goes on", member.in_game())
         return 1 if failed else 0
     finally:
-        for c in consoles:
+        def close(c: InviteConsole) -> None:
             if c.in_game():
                 c.close()
-                link_match.wait(lambda c=c: not c.in_game(), 15)
+                link_match.wait(lambda: not c.in_game(), 15)
             c.stop_link()
             c.clean()
-        if proxy:
-            proxy.terminate()
-            out = proxy.communicate(timeout=10)[0]
-            print("\n".join("  proxy: " + s for s in out.splitlines() if s.strip()))
+        link_love.close_all(consoles, proxy, close)
 
 
 def main(argv: list[str] | None = None) -> int:

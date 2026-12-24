@@ -47,6 +47,7 @@ import time
 import tomllib
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -104,10 +105,10 @@ SCENARIOS = {
 }
 # the hash of frame 1200 between the two bots, for these rules: sim.RULES of the game and this mark
 # change together (tests/unit/test_love_tennis.py compares both with the game in luajit)
-TENNIS_RULES = 1
-TENNIS_MARK = "870746643"
+TENNIS_RULES = 2
+TENNIS_MARK = "932084663"
 TENNIS_MARK_FRAME = 1200
-TENNIS_MIN_SECONDS = 40             # the second of the bots scores at frame 2240 (37 s)
+TENNIS_MIN_SECONDS = 40             # the second of the bots scores at frame 1362 (23 s)
 SLOW_FACTOR = 3                     # the most a slow scenario may take, in times its seconds of play
 CUT_PLAY_S = 3600                   # in cut the game has no end of its own before the link falls
 CUT_HOLD_S = 5                      # the game must still be open this long after both lost the link
@@ -336,17 +337,23 @@ class LoveConsole(link_match.Console):
         self.host, self.name, self.game = host, name, game
         self.card_game = f"/roms/love/{game.card_name}"
         self.copied = False
-        self.put_game(data)
+        try:
+            self.put_game(data)
+        except BaseException:
+            # nobody has this console yet: what was copied goes away here
+            if self.copied:
+                self.sh(f"rm -f {self.card_game} && sync")
+            raise
         super().__init__(host, name, "love", game.card_name.removesuffix(".love"))
 
     def put_game(self, data: bytes) -> None:
         if self.sh(f"[ -e {self.card_game} ] && echo yes || true").strip():
             raise SystemExit(f"{self.name}: {self.card_game} is already there: nothing was done")
+        self.copied = True          # from here on there may be a file, whole or not
         r = subprocess.run(self._ssh(f"cat > {self.card_game} && chmod 644 {self.card_game} && sync"),
                            input=data, capture_output=True)
         if r.returncode:
             raise SystemExit(f"{self.name}: {r.stderr.decode().strip()}")
-        self.copied = True
         self.refresh_index()
 
     def refresh_index(self) -> None:
@@ -381,6 +388,20 @@ class LoveConsole(link_match.Console):
 def proxy_argv(center: str, game: Game, faults: tuple[str, ...] = ()) -> list[str]:
     flag = "--udp" if game.udp else "--port"
     return [sys.executable, "-m", "lume_link_proxy.cli", "--center", center, flag, str(game.port), *faults]
+
+
+def close_all(consoles: list, proxy: subprocess.Popen | None, close: Callable[[LoveConsole], None]) -> None:
+    """Leave both consoles as they were: one that fails (the cable out) stops neither the cleaning
+    of the other nor the end of the proxy."""
+    for c in consoles:
+        try:
+            close(c)
+        except (Exception, SystemExit) as e:
+            print(f"FAIL {c.name}: not cleaned, look for {c.card_game}: {e}", flush=True)
+    if proxy:
+        proxy.terminate()
+        out = proxy.communicate(timeout=10)[0]
+        print("\n".join("  proxy: " + s for s in out.splitlines() if s.strip()))
 
 
 def finished(results: dict[str, dict[str, str]], scenario: Scenario) -> bool:
@@ -437,9 +458,12 @@ def run(args: argparse.Namespace) -> int:
             time.sleep(2)
         still_open: dict[str, bool] = {}
         if scenario.lost:
+            before = {n: int(r.get("up", "0")) for n, r in results.items()}
             time.sleep(CUT_HOLD_S)
             results = {c.name: c.result() for c in consoles}
-            still_open = {c.name: c.in_game() for c in consoles}
+            # open and alive: the clock of the result line still runs
+            still_open = {c.name: c.in_game() and int(results[c.name].get("up", "0")) > before[c.name]
+                          for c in consoles}
         for c in consoles:
             print(f"  {c.name}: {' '.join(f'{k}={v}' for k, v in results.get(c.name, {}).items())}")
         refresh = {c.name: refresh_hz(c.sh(MODE_CMD)) for c in consoles}
@@ -455,15 +479,12 @@ def run(args: argparse.Namespace) -> int:
             check(what, ok, detail)
         return 1 if failed else 0
     finally:
-        for c in consoles:
+        def close(c: LoveConsole) -> None:
             if c.in_game():
                 c.close()
-                link_match.wait(lambda c=c: not c.running(), 15)
+                link_match.wait(lambda: not c.running(), 15)
             c.clean()
-        if proxy:
-            proxy.terminate()
-            out = proxy.communicate(timeout=10)[0]
-            print("\n".join("  proxy: " + s for s in out.splitlines() if s.strip()))
+        close_all(consoles, proxy, close)
 
 
 def main(argv: list[str] | None = None) -> int:

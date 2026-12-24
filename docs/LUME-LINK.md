@@ -1057,7 +1057,7 @@ uv run python tests/device/link_love_invite.py --game tennis --center r36s --sec
 | `cut` | `--cut-after 20` | os dois gravam `peer=lost`, sem diferença até o corte, e o jogo continua aberto 5 s depois. Prova só a conexão encerrada; o silêncio do cabo tirado não passa por aqui |
 
 - **`mark`** é o hash do quadro 1200. Os robôs decidem só pelo estado, então ele é o mesmo nos dois consoles e em todos os cenários. A referência (`TENNIS_MARK`, em `link_love.py`) muda junto com a versão das regras (`sim.RULES`), e o teste de unidade confere as duas com o jogo.
-- **Duração:** pelo menos 40 s, porque o segundo robô só pontua aos 37 s. Com 300 s entra uma partida até o fim (200 s de jogo).
+- **Duração:** pelo menos 40 s, com folga sobre os 23 s em que o segundo robô pontua. Com 300 s entra uma partida até o fim (192 s de jogo).
 - **Pelo convite**, ninguém joga sozinho: o teste segura Direita em cada console, e a chave `across=<centro>:<membro>` do resultado (cm à direita de cada jogador) tem que crescer para os dois jogadores nos dois consoles.
 
 **Descartados na busca (13.3):** `vs` (sem licença), `aerohockey` (sem licença do código, 1366x768 e mouse), OpenAstro (teclado e mouse, em desenvolvimento).

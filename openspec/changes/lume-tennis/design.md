@@ -57,7 +57,7 @@ Os números são o ponto de partida e ficam na tabela de ajustes no topo de `sim
 |---|---|
 | Quadra | meia largura 5,5 m, meio comprimento 11,9 m, saque a 6,4 m da rede, rede de 1,1 m |
 | Alcance | 1,6 m para cada lado, altura até 2,6 m |
-| Mirar com um golpe guardado | o direcional não afasta o jogador da bola para os lados |
+| Mirar com um golpe guardado | o direcional não afasta o jogador da bola para os lados, e para cima e para baixo só escolhe a profundidade: andando para trás ele fugiria de uma bola lenta |
 | Largura da rede | até 0,6 m além da linha lateral; mais para fora a bola passa ao lado |
 | Golpe no vazio | trava um novo golpe por 20 quadros; o jogador continua andando |
 | Voleio | permitido, menos na devolução do saque |
@@ -84,6 +84,7 @@ Linhas de texto, como no Link Pong: `HELLO tennis <versão> <nome>`, `I <quadro>
 - **Depois do `HELLO`:** a perda (`lost`) é final. Não reconecta e o centro para de escutar. Aqui o Link Pong não serve de modelo: ele reconecta também de `lost`.
 - **Silêncio:** sem nenhum dado por **4 s**, a ligação é dada como perdida e o aviso já está na tela antes dos 5 s da spec. O `P` por segundo garante dados mesmo com o jogo parado.
 - **Botões:** um toque recebido por evento (`gamepadpressed`) fica guardado até entrar num quadro enviado, senão um toque durante uma parada se perde. Os toques de antes de a partida começar são descartados, para não lançarem o primeiro saque. O direcional é lido na hora.
+- **Endereço:** o centro escuta só no endereço da partida, nunca em outra rede do console.
 - **Jogar de novo:** dentro do *lockstep*, com A **novo**, depois de 60 quadros na tela final. Quem aceita primeiro vê "Esperando o outro jogador". O contador de quadros nunca volta a zero, porque as entradas em viagem são guardadas por ele. Quem perdeu saca primeiro na partida nova.
 - **Diferença de estado:** a linha de medidas abre sozinha nos dois consoles e a partida continua.
 
@@ -96,6 +97,7 @@ Uma linha `chave=valor` em `/tmp/lume-test-tennis.result`, a cada segundo, com a
 - `rtt_ms`, `rtt_max_ms`, `stall_max_ms` (a maior parada) e `lost_ms` (do último dado até o aviso);
 - `mark=<hash do quadro 1200>`: o robô decide só pelo estado, então este valor tem que ser o mesmo nos dois consoles **e em todos os cenários**.
 
+- `up`: um relógio que só anda com o jogo vivo; no `cut` ele tem que avançar depois da perda;
 - `across=<centro>:<membro>`: a distância de cada jogador até o meio da quadra, em cm para a direita dele. Mostra, na partida pelo convite, que o botão chegou ao jogo dos dois.
 
 O robô também aceita jogar de novo. A configuração vem do ambiente ou de `/tmp/lume-test-link.conf`, como nos outros jogos de teste.
@@ -110,7 +112,7 @@ O robô também aceita jogar de novo. A configuração vem do ambiente ou de `/t
 | `loss` | `--loss 2` | `--seconds` | igual ao `delay` |
 | `cut` | `--cut-after 20` | os dois com `peer=lost` | 0 diferença até o corte e o jogo ainda aberto. Prova só o *reset*; o silêncio é provado em memória (2.2) e com o cabo (3.3) |
 
-Para um defeito que não chegou à ligação não passar por bom, `delay` exige também uma ida e volta de pelo menos 160 ms, e `loss` uma parada de pelo menos 100 ms. Os dois podem levar até 3 vezes `--seconds`. O mínimo é 40 s, porque o segundo robô só pontua aos 37 s; uma partida inteira entre robôs leva 200 s.
+Para um defeito que não chegou à ligação não passar por bom, `delay` exige também uma ida e volta de pelo menos 160 ms, e `loss` uma parada de pelo menos 100 ms. Os dois podem levar até 3 vezes `--seconds`. O mínimo é 40 s, com folga sobre os 23 s em que o segundo robô pontua; uma partida inteira entre robôs leva 192 s.
 
 O `mark` de referência é uma constante no teste, atualizada junto com a versão das regras, e conferida também no `luajit` do PC.
 

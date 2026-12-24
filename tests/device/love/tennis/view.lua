@@ -206,7 +206,7 @@ local function serve_hint(y)
   text(T.aim, x + 34, y + 18, size, "ffffff", nil, "left")
 end
 
-local function messages(ui, low)
+local function messages(ui, low, left)
   local s, me, other = ui.game, ui.me, ui.names[3 - ui.me]
   if s.phase == sim.SERVE or s.phase == sim.TOSS then
     if s.server == me then serve_hint(low) else
@@ -219,8 +219,9 @@ local function messages(ui, low)
   elseif s.phase == sim.POINT or s.phase == sim.OVER then
     local games = s.games[me] .. " – " .. s.games[3 - me]
     if s.phase == sim.OVER then
-      banner(s.winner == me and T.won_me or T.won:format(other),
-             games .. "    " .. (s.p[me].again == 1 and T.again_wait or T.again))
+      -- the offer to play again only when A already counts; who won stays when the other leaves
+      local offer = s.p[me].again == 1 and T.again_wait or s.timer > sim.TUNE.again_after and T.again or ""
+      banner(s.winner == me and T.won_me or T.won:format(other), games .. "    " .. (left and T.lost or offer))
     elseif s.game_won == 1 then
       banner(s.won == me and T.game_me or T.game:format(other), games)
     else
@@ -266,8 +267,9 @@ function view.draw(ui)
     text(T.net:format(n.rtt * 1000, n.wait * 1000, n.hashes, n.desync), 320, 460, 15,
          n.desync > 0 and "ff8a80" or "b9f5c4", 604)
   end
-  if ui.state == "lost" or ui.state == "ended" then return banner(T.lost, T.lost2) end
-  messages(ui, line and 404 or 436)
+  local left = ui.state == "lost" or ui.state == "ended"
+  if left and s.phase ~= sim.OVER then return banner(T.lost, T.lost2) end
+  messages(ui, line and 404 or 436, left)
 end
 
 return view

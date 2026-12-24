@@ -2,7 +2,8 @@
 -- tells (docs/LUME-LINK.md, "Partida de jogos LÖVE"), the gamepad, the sockets, the result file.
 --
 -- The match comes from the environment: LUME_LINK_ROLE, LUME_LINK_SERVER, LUME_LINK_NAME; or, for
--- the device test, from CONF_FILE (key=value lines: role, server, name, auto, seconds). auto=1
+-- the device test, from CONF_FILE (key=value lines: role, server, name, auto, seconds), which a
+-- real match ignores: a file left by a test that died must not play for the user. auto=1
 -- plays by itself (also TENNIS_AUTO), seconds=N quits after N seconds of play (TENNIS_SECONDS).
 -- The result goes to RESULT_FILE every second, key=value on one line.
 
@@ -23,6 +24,7 @@ local server
 local show = false
 local shown, write_at = 0, 0
 local finished_at, done
+local next_bind = 0
 
 local function log(msg) io.stderr:write("tennis: " .. msg .. "\n") end
 
@@ -30,7 +32,7 @@ local function read_config()
   cfg = { role = os.getenv("LUME_LINK_ROLE"), server = os.getenv("LUME_LINK_SERVER"),
           name = os.getenv("LUME_LINK_NAME"), auto = os.getenv("TENNIS_AUTO"),
           seconds = os.getenv("TENNIS_SECONDS") }
-  local f = io.open(CONF_FILE, "r")
+  local f = not cfg.role and io.open(CONF_FILE, "r")
   if f then
     for line in f:lines() do
       local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
@@ -70,8 +72,11 @@ end
 
 local function accept()
   if not server then
-    local err
-    server, err = socket.bind("*", tonumber(cfg.port))
+    local now, err = love.timer.getTime()
+    if now < next_bind then return nil end
+    next_bind = now + net.RETRY
+    -- only on the address of the match: never on another network of the console
+    server, err = socket.bind(cfg.host, tonumber(cfg.port))
     if not server then log("bind failed: " .. tostring(err)); return nil end
     server:settimeout(0)
     log("listening on port " .. cfg.port)
@@ -139,10 +144,10 @@ local function write_result()
   -- where each player is, in cm to his own right of the middle: the buttons seen by the invite test
   local function across(who) return math.floor(g.p[who].x * sim.dir(who) * 100 / sim.U + 0.5) end
   f:write(string.format("role=%s peer=%s frames=%d played_s=%.2f fps=%.1f wait_ms=%d hashes=%d desync=%d "
-    .. "score=%d:%d games=%d:%d rtt_ms=%d rtt_max_ms=%d stall_max_ms=%d lost_ms=%d mark=%s across=%d:%d done=%d\n",
+    .. "score=%d:%d games=%d:%d rtt_ms=%d rtt_max_ms=%d stall_max_ms=%d lost_ms=%d mark=%s across=%d:%d up=%d done=%d\n",
     cfg.role, match.state, g.frame, played, played > 0 and shown / played or 0, ms(s.wait), s.hashes, s.desync,
     g.total[1], g.total[2], g.games[1], g.games[2], ms(s.rtt), ms(s.rtt_max), ms(s.stall_max), ms(s.lost or 0),
-    s.mark or "-", across(1), across(2), done and 1 or 0))
+    s.mark or "-", across(1), across(2), math.floor(love.timer.getTime()), done and 1 or 0))
   f:close()
 end
 

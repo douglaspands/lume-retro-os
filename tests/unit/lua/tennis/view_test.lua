@@ -150,6 +150,19 @@ case("the notices follow the language, and other languages are in English", func
   has(draw(1, "waiting"), LANGS[3][2])
 end)
 
+case("the winner stays on the screen when the other leaves, and A is offered only when it counts", function()
+  view.language("en")
+  local s = sim.new()
+  s.phase, s.winner, s.games, s.timer = sim.OVER, 1, { 3, 0 }, sim.TUNE.again_after
+  has_not(draw(1, "playing", s), "Play again")
+  s.timer = s.timer + 1
+  has(draw(1, "playing", s), "Play again")
+  for _, state in ipairs({ "lost", "ended" }) do
+    local text = draw(1, state, s)
+    has(text, "You won!"); has(text, "The other console left"); has_not(text, "Play again")
+  end
+end)
+
 case("both screens tell the same winner", function()
   view.language("en")
   local s = sim.new()

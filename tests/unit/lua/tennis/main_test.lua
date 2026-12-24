@@ -10,7 +10,7 @@ local case, eq, ok = h.case, h.eq, h.ok
 
 local RESULT = "/tmp/lume-test-tennis.result"
 
-local function game(conf)
+local function game(conf, vars)
   local w = link.new()
   local g = { w = w, result = "", quit = false, sockets = 0, down = {}, ui = nil }
   local pad = { isGamepad = function() return true end, isGamepadDown = function(_, b) return g.down[b] or false end }
@@ -51,7 +51,7 @@ local function game(conf)
       return { lines = function() return conf:gmatch("[^\n]+") end, close = function() end }
     end
   end, stderr = { write = function() end } }, { __index = io })
-  local env = setmetatable({ io = files, os = { getenv = function() end } }, { __index = _G })
+  local env = setmetatable({ io = files, os = { getenv = function(k) return vars and vars[k] end } }, { __index = _G })
   view.draw = function(ui) g.ui = ui end
   setfenv(assert(loadfile(arg[1] .. "/main.lua")), env)()
   love.load()
@@ -66,6 +66,15 @@ case("opened without a match: it says so and looks for nobody", function()
   w:run(3, { g })
   eq(g.ui.state, "alone", "state"); eq(g.sockets, 0, "sockets")
   ok(g.result:find("peer=alone"), g.result)
+end)
+
+case("a real match ignores the file a dead test left", function()
+  local g, w = game("role=center\nserver=9.9.9.9:1\nauto=1\nseconds=1\n",
+                    { LUME_LINK_ROLE = "member", LUME_LINK_SERVER = "10.0.0.1:55435", LUME_LINK_NAME = "GA36" })
+  local c = w:console("center", { read = function() return 0 end })
+  w:run(5, { g, c })
+  eq(g.address, "10.0.0.1:55435", "address"); ok(not g.quit, "it quit")
+  eq(g.ui.game.phase, sim.SERVE, "somebody played")
 end)
 
 case("the automatic match writes the line the device test reads", function()

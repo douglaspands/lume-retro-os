@@ -506,6 +506,26 @@ case("a press up to 20 frames early hits the same ball as one in time", function
   end
 end)
 
+-- found by the review of 2.3: walking back while aiming short outran the ball
+case("a press up to 20 frames early meets every coming ball, whatever the D-pad aims", function()
+  for who = 1, 2 do
+    for _, served in ipairs({ A, B, X }) do
+      local y = served == X and 9 or nil     -- a lob serve dies before the baseline
+      local n = crossing(rally(who, y, served), who, y)
+      for aim = 0, 15 do
+        for early = 1, EARLY do
+          local s = rally(who, y, served)
+          for i = 1, n + 1 do
+            if i < n - early then place(s, who, 0, y) end
+            if s.hitter ~= who then press(s, who, (i >= n - early and aim or 0) + (i == n - early and A or 0)) end
+          end
+          eq(s.hitter, who, "hitter: serve " .. served .. ", D-pad " .. aim .. ", " .. early .. " frames early")
+        end
+      end
+    end
+  end
+end)
+
 case("a press 21 frames early, or after the ball, meets nothing", function()
   for who = 1, 2 do
     local s = answer(who, A, EARLY + 1)

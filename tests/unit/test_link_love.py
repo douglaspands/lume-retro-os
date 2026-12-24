@@ -218,6 +218,8 @@ class FakeConsole:
     """A console that gives the results of a list, one for each reading (the last one stays)."""
     script: dict[str, list[dict[str, str]]] = {}
     open_after = True
+    frozen = False
+    card_game = "/roms/love/x.love"
     last_error = ""
 
     def __init__(self, host, name, game, data):
@@ -237,7 +239,8 @@ class FakeConsole:
     def result(self):
         lines = self.script[self.name]
         self.reads += 1
-        return lines[min(self.reads, len(lines)) - 1]
+        line = lines[min(self.reads, len(lines)) - 1]
+        return {**line, "up": "9" if self.frozen else str(self.reads)}
 
 
 @pytest.fixture
@@ -291,6 +294,42 @@ def test_a_cut_run_fails_when_the_game_closed_or_the_link_never_fell(fake_run, m
     assert fake_run(["--game", "tennis", "--scenario", "cut"], {n: [r] for n, r in lost.items()})[0] == 1
     monkeypatch.setattr(FakeConsole, "open_after", True)
     assert fake_run(["--game", "tennis", "--scenario", "cut"], {n: [r] for n, r in playing.items()})[0] == 1
+
+
+def test_a_cut_run_fails_when_the_game_froze(fake_run, monkeypatch):
+    monkeypatch.setattr(FakeConsole, "frozen", True)
+    assert fake_run(["--game", "tennis", "--scenario", "cut"], {n: [r] for n, r in pair(**CUT).items()})[0] == 1
+
+
+def test_one_console_that_cannot_be_cleaned_does_not_stop_the_rest(capsys):
+    from types import SimpleNamespace
+
+    cleaned, ended = [], []
+
+    def close(c):
+        if c.name == "R36S":
+            raise SystemExit("the cable is out")
+        cleaned.append(c.name)
+
+    consoles = [SimpleNamespace(name=n, card_game="/roms/love/x.love") for n in ("R36S", "GA36")]
+    proxy = SimpleNamespace(terminate=lambda: ended.append(1), communicate=lambda timeout: ("", None))
+    link_love.close_all(consoles, proxy, close)
+    assert cleaned == ["GA36"] and ended == [1]
+    assert "FAIL R36S: not cleaned, look for /roms/love/x.love: the cable is out" in capsys.readouterr().out
+
+
+def test_a_game_the_index_never_lists_is_taken_from_the_card(monkeypatch):
+    sent = []
+    monkeypatch.setattr(link_love.LoveConsole, "sh", lambda self, cmd: sent.append(cmd) or "")
+    monkeypatch.setattr(link_love.LoveConsole, "_ssh", lambda self, cmd: ["true"])
+
+    def never(self):
+        raise SystemExit("the index did not list the test game")
+
+    monkeypatch.setattr(link_love.LoveConsole, "refresh_index", never)
+    with pytest.raises(SystemExit, match="did not list"):
+        link_love.LoveConsole("10.0.0.1", "R36S", link_love.GAMES["tennis"], b"PK")
+    assert sent[-1].startswith("rm -f /roms/love/lume-test-tennis.love")
 
 
 def test_a_run_without_a_scenario_is_the_good_one(fake_run):
