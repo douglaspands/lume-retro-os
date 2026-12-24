@@ -73,8 +73,9 @@ Fora desta change desde 2026-12-24: P-154.
 
   - **R36S (2026-12-23, boot 83, build `20261223-231621`; `dmesg` e a hora dos arquivos do OpenRC, resolução de 1 s nos serviços):** do início dos serviços (3,62 s) ao `udevd` (6,04 s) passam 2,4 s; hipótese a medir: o OpenRC refaz o mapa de dependências a cada boot, porque `/run` começa vazio. `udev` até o fim do `udev-settle`: ~3 s. Nível `boot`: ~1 s. Nível `default` até o frontend: ~3 s (controle, mixer, `lume-persist`, `lume-jack`, `lume-logd`, `lume-audiotest`, `lume-hwsummary` e `lume-usb`, este o último, 0,03 s antes do frontend). Depois do frontend, `lume-playlists` roda por ~24 s junto com a abertura do launcher, com `networkmanager`, `bluetooth` e `lume-index` começando no mesmo segundo.
 - [x] 4.2 Ordem por necessidade (D5, D7): resumo de hardware depois do frontend, rede USB sem segurá-lo, espera só dos nós do launcher e módulos sem uso no boot depois. Verificação: teste da ordem dos `depend()`, `test_selftest_device.sh`.
-- [ ] 4.4 Prova nos dois consoles: 5 boots; jogo aberto no primeiro segundo do launcher com som, controle e save; SSH pelo cabo com o launcher falhando 3 vezes. Verificação: tabela e log.
+- [x] 4.4 Prova nos dois consoles: 5 boots; jogo aberto no primeiro segundo do launcher com som, controle e save; SSH pelo cabo com o launcher falhando 3 vezes. Verificação: tabela e log.
   - **Feito em 2026-12-24 (`design.md`, Resultados):** 5 boots por build nos dois; USB, listas; jogo aberto alguns segundos depois do launcher. Launcher falhando 3 vezes no R36S: o PC continua com SSH (`tests/device/frontend_fails.py`). **Falta:** o jogo no primeiro segundo, pela mão do usuário (com a 7.2).
+  - **Fechada em 2026-12-24 com a 7.2,** pela palavra do usuário; o jogo aberto no primeiro segundo não foi medido à parte.
 
 ## 5. Launcher
 
@@ -92,5 +93,6 @@ Fora desta change desde 2026-12-24: P-154.
 ## 7. Fechamento
 
 - [x] 7.1 (2026-12-24, build `20261224-115124`: GA36 7,58 s, R36S 9,79 s) Build completo dos dois consoles e comparação com a linha de base: 5 boots cada, etapa por etapa, com as metas da spec (GA36 8 s, R36S 10 s). Verificação: tabela final e evento de fim de boot.
-- [ ] 7.2 Prova do usuário (J3): ligar pelo botão, abrir um jogo logo, desligar e ligar de novo, com e sem o cabo. Verificação: nada falta no launcher nem no jogo.
+- [x] 7.2 Prova do usuário (J3): ligar pelo botão, abrir um jogo logo, desligar e ligar de novo, com e sem o cabo. Verificação: nada falta no launcher nem no jogo.
+  - **2026-12-24, o usuário:** "o fast-boot esta testado e rapido, podemos concluir ele?". Os logs dos boots recentes nos dois consoles (build `20261224-144223`) não têm falha e ficam nas metas: primeiro quadro em 7,52 s no GA36 e 9,77 s no R36S.
 - [x] 7.3 (2026-12-24, na sessão principal; a P-58 vai para as concluídas ao arquivar) Documentação: `docs/LOGS.md`, `docs/BUILD.md`, os dois bring-ups e a P-58 em `docs/PENDENCIAS.md`. Verificação: revisão na sessão principal.
