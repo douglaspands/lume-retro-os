@@ -4,6 +4,7 @@ depend() of each init script of the repo (and the conf.d of the packaged ones), 
 does; the boot log order itself is proven on the consoles."""
 
 import re
+import subprocess
 
 from lume_tool.paths import REPO_ROOT
 
@@ -162,6 +163,19 @@ def test_the_devices_of_the_launcher_are_told_before_the_settle():
     assert {"udev", "lume-coldplug", "udev-settle"} <= set(sysinit)
     deps = deps_of("lume-coldplug")
     assert "udev" in deps["need"] and "dev" in deps["provide"] and "udev-settle" in deps["before"]
+
+
+def test_the_launcher_libraries_are_read_ahead_and_nothing_waits_for_it(tmp_path):
+    # fast-boot D11: 0.43 s less to the first frame on the R36S
+    start = init_script("lume-coldplug").read_text().split("start()")[1]
+    line = next(ln for ln in start.splitlines() if "readahead" in ln)
+    assert line.strip() == "nice -n 19 /usr/libexec/lume/readahead </dev/null >/dev/null 2>&1 &"
+    assert start.index("readahead") < start.index("coldplug early")
+    script = REPO_ROOT / "aports/lume-core/files/usr/libexec/lume/readahead"
+    (tmp_path / "libgallium-1.so").write_text("SECRET")
+    r = subprocess.run(["sh", str(script)], capture_output=True, text=True, timeout=20,
+                       env={"PATH": "/usr/bin:/bin", "LIB": str(tmp_path), "BIN": str(tmp_path / "missing")})
+    assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), "missing files are skipped, nothing is said"
 
 
 def test_the_audio_rate_test_is_in_no_runlevel():

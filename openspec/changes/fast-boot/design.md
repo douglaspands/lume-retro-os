@@ -95,9 +95,12 @@ Primeiro quadro do launcher, em segundos do início do kernel, mediana de 5 boot
 | `20261224-002023` | as três fontes em paralelo | 11,96 | — |
 | `20261224-003315` | listas em paralelo, o resto depois do primeiro quadro | 10,72 | — |
 | `20261224-004046` | clock máximo no boot (D12) | 10,59 | 8,18 |
-| `20261224-023150` | fontes pequenas (D13), logos em paralelo | **10,31** | **7,94** |
+| `20261224-023150` | fontes pequenas (D13), logos em paralelo | 10,31 | 7,94 |
+| `20261224-025302` | bibliotecas do launcher lidas em segundo plano desde o primeiro serviço (D11) | **9,89** | **7,53** |
 
-O GA36 cumpre a meta de 8 s, com folga menor que a variação entre boots (7,71 a 8,00). Ao R36S faltam 2,3 s: o kernel leva 2,17 s até o `/init` (1,27 no GA36), os serviços 4,95 s e o launcher 1,84 s.
+O GA36 cumpre a meta de 8 s (7,25 a 7,59 nos 5 boots). Ao R36S faltam 1,9 s: o kernel leva 2,16 s até o `/init` (1,27 no GA36), os serviços 5,20 s e o launcher 1,09 s.
+
+A leitura antecipada (`/usr/libexec/lume/readahead`, 26 MB, a Mesa quase toda) divide o cartão com os serviços: o frontend começa 0,2 a 0,3 s mais tarde e o launcher leva 0,6 a 0,7 s a menos. Ganho líquido de 0,43 s no R36S (variação 0,17) e 0,41 s no GA36 (variação 0,34). Ela fica nos serviços, e não no initramfs como a D11 previa: a 2.5 deve comparar com esta.
 
 Jogos, com o cache de disco limpo antes de cada abertura, mediana de 3 (ms; antes = `004046`, depois = `015707`, com as mesmas mudanças menos os logos):
 
@@ -112,9 +115,9 @@ Jogos, com o cache de disco limpo antes de cada abertura, mediana de 3 (ms; ante
 
 A tela de carregamento aparece em ~0,15 s no R36S (antes ~0,6). Dos ~6,5 s que sobram, ~3 s passam antes de o RetroArch começar a carregar o core, com o cache vazio: não investigado.
 
-**Conferido nos dois consoles com o `023150`:** PC alcança o console por USB depois de todos os boots (100 pings sem perda, 20 de 20 conexões SSH, 32 MB com SHA256 igual em cada sentido); listas do launcher e do RetroArch atualizadas depois do primeiro quadro (`lists_check.py`, sem falha). Com o `015707`, jogo aberto alguns segundos depois do launcher com imagem, som, controle e pasta de saves (`early_game.py`, 2 boots em cada um). O teste pelo cabo não alcança o primeiro segundo: a rede USB só responde 3 a 5 s depois do launcher.
+**Conferido nos dois consoles com o `023150` (USB e jogo de novo com o `025302`):** PC alcança o console por USB depois de todos os boots (100 pings sem perda, 20 de 20 conexões SSH, 32 MB com SHA256 igual em cada sentido); listas do launcher e do RetroArch atualizadas depois do primeiro quadro (`lists_check.py`, sem falha). Com o `015707`, jogo aberto alguns segundos depois do launcher com imagem, som, controle e pasta de saves (`early_game.py`, 2 boots em cada um). O teste pelo cabo não alcança o primeiro segundo: a rede USB só responde 3 a 5 s depois do launcher.
 
-**Launcher por etapa no boot (ms):** R36S com o `004046`: SDL ~240, janela ~890, renderizador ~260, primeiro quadro ~490; com fontes pequenas e logos em paralelo: 227, 735, 241 e 367. GA36 com o `015707`: 252, 419, 244 e 532.
+**Launcher por etapa no boot (ms):** R36S com o `004046`: SDL ~240, janela ~890, renderizador ~260, primeiro quadro ~490; com fontes pequenas e logos em paralelo: 227, 735, 241 e 367. GA36 com o `015707`: 252, 419, 244 e 532. Com a leitura antecipada (`025302`), o R36S: 155, 308, 199 e 305.
 
 **Logos em paralelo (D10):** R36S sem diferença além da variação; GA36 −0,09 s na etapa do launcher, com variação de 0,06. Ficam.
 
