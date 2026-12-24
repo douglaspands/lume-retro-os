@@ -56,6 +56,10 @@ PW_RUN=${PW_RUN:-/run/lume}
 PW_SHARE=${PW_SHARE:-/usr/share/lume/power}
 PW_CARD=${PW_CARD:-/storage/system/lume/power.conf}
 PW_TICK=${PW_TICK:-60}
+# seconds the `boot` profile holds at most: the launcher ends it with its first screen, and a
+# launcher that never draws (or another frontend, which says nothing) must not leave the clock
+# pinned; after it the boot scenario runs on the kernel default (fast-boot, the user, 2026-12-24)
+PW_BOOT_MAX=${PW_BOOT_MAX:-30}
 # seconds to the second reading after a first critical one (pw_battery, priority_wait)
 PW_CRIT_TICK=${PW_CRIT_TICK:-10}
 # the low battery power off (P-122): 0 in the image until the gauge and the open-circuit
@@ -448,6 +452,12 @@ priority_apply() {
 priority_wait() {
 	local rem
 	PW_WAIT=$PW_TICK
+	if [ "$PW_SCENARIO" = boot ] && [ "$PW_BOOT_OVER" = 0 ]; then
+		pw_uptime
+		rem=$(((PW_BOOT_END - PW_UP + 99) / 100))
+		[ "$rem" -ge 1 ] || rem=1
+		[ "$rem" -ge "$PW_WAIT" ] || PW_WAIT=$rem
+	fi
 	# a first critical battery reading: the second one in PW_CRIT_TICK s. Near the end the
 	# voltage falls fast and a whole PW_TICK could let the PMIC cut first (P-122); a few
 	# seconds still filter a load spike
@@ -457,6 +467,15 @@ priority_wait() {
 	rem=$(((PW_PRIO_DUE - PW_UP + 99) / 100))
 	[ "$rem" -ge 1 ] || rem=1
 	[ "$rem" -ge "$PW_WAIT" ] || PW_WAIT=$rem
+}
+
+# boot_tick: the boot profile ends by itself after PW_BOOT_MAX seconds
+boot_tick() {
+	[ "$PW_SCENARIO" = boot ] && [ "$PW_BOOT_OVER" = 0 ] || return 0
+	pw_uptime
+	[ "$PW_UP" -ge "$PW_BOOT_END" ] || return 0
+	PW_BOOT_OVER=1
+	pw_switch 0
 }
 
 # priority_tick: runs a pending application that is due; a game that already ended cancels it
@@ -1131,6 +1150,7 @@ pw_resolve() {
 	fi
 	[ "$PW_SCENARIO" != game ] || PW_GAME=1
 	[ "$PW_ENABLED" = 1 ] || return 0
+	[ "$PW_SCENARIO" != boot ] || [ "$PW_BOOT_OVER" = 0 ] || return 0
 	p=$PW_SCENARIO
 	if [ "$PW_GAME" = 1 ]; then
 		# the performance mode (D9): the game's line wins over the system's, which wins over
@@ -1710,6 +1730,9 @@ cmd_run() {
 	PW_NCPU=$(pp_cpu_count)
 	PW_SCENARIO=boot PW_SYSTEM= PW_CORE= PW_GAMEKEY= PW_REC= PW_CTL= PW_BAT= PW_WARNED=0 PW_CRITN=0 PW_CRITOFF=0 PW_DOWN=0
 	PW_OC=off PW_OC_ON=0 PW_OC_SRC= PW_CMAX= PW_PERF=off PW_PERF_ON=0 PW_PERF_SRC= PW_MATCH=0
+	PW_BOOT_OVER=0
+	pw_uptime
+	PW_BOOT_END=$((PW_UP + PW_BOOT_MAX * 100))
 	pw_defaults
 	pw_read "$PW_MANUAL_FILE"
 	PW_MANUAL=$PW_V
@@ -1739,6 +1762,7 @@ cmd_run() {
 			fi
 		fi
 		[ ! -e "$PW_EARLY" ] || [ ! -e "$LOGS_RAM/boot-n" ] || pw_events_flush
+		boot_tick
 		priority_tick
 		[ "$PW_BAT_READ" = 1 ] || pw_battery
 	done

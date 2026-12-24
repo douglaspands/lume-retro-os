@@ -288,6 +288,21 @@ battery warn=5 critical=3
 """
 
 
+def test_boot_profile_ends_by_itself_when_no_launcher_speaks(tmp_path, services):
+    """fast-boot: a launcher that never draws does not leave the clock pinned; a later menu
+    still gets its profile."""
+    s = services(tmp_path, conf=PROFILES)
+    s.env["PW_BOOT_MAX"] = "1"
+    s.start()
+    s.wait_event("profile: boot -> boot")
+    s.wait_event("profile: boot -> default")
+    assert "scenario boot" in s.state()
+    s.wait(lambda: "current -" in s.state(), "current -")
+    assert s.sysfs(f"{CF}/scaling_governor") == "schedutil"
+    s.send("menu")
+    s.wait_event("profile: menu -> menu")
+
+
 def test_boot_profile_at_start_and_d4_write_order(tmp_path, services):
     s = services(tmp_path, conf=PROFILES).start()
     assert s.writes() == [f"{CF}/scaling_governor performance"]
@@ -349,20 +364,21 @@ def test_cpu0_is_never_taken_offline(tmp_path, services):
     assert s.sysfs("devices/system/cpu/cpu0/online") == "1"
 
 
-def test_ga36_conf_boot_default_game_floor_and_slow_launcher_rate(tmp_path, services):
+def test_ga36_conf_boot_at_the_top_game_floor_and_slow_launcher_rate(tmp_path, services):
     s = services(tmp_path, conf=GA36_CONF.read_text())
     oc_tables(s)                             # the GA36 DTS with the factory 1344 MHz
     (s.sys / "devices/system/cpu/cpufreq/schedutil").mkdir(parents=True, exist_ok=True)
     fake_controller(s)                       # the GA36 game profiles run controller=auto
     s.start()
-    s.wait_event("profile: boot -> default")
-    # no boot profile: only the mainline ceiling (overclock-and-factory-settings 2.4)
-    assert s.writes() == [f"{CF}/scaling_max_freq 1200000"]
-    assert "current -" in s.state()
+    s.wait_event("profile: boot -> boot")
+    # the boot at the top clock, under the mainline ceiling (overclock-and-factory-settings 2.4)
+    assert s.writes() == [f"{CF}/scaling_max_freq 1200000", f"{CF}/scaling_governor performance"]
+    assert "current boot" in s.state()
+    s.clear_writes()
     s.send("game nes fceumm")
     s.wait_event("profile: game -> game")
-    assert s.writes() == [f"{CF}/scaling_max_freq 1200000",
-                          f"{CF}/scaling_min_freq 600000",
+    assert s.writes() == [f"{CF}/scaling_min_freq 600000",
+                          f"{CF}/scaling_governor schedutil",
                           "devices/system/cpu/cpufreq/schedutil/rate_limit_us 2000"]
     assert s.sysfs(f"{CF}/scaling_governor") == "schedutil"
     assert not any("FAIL" in e for e in s.events())
@@ -1381,8 +1397,8 @@ def test_ga36_conf_initial_values():
     assert ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"] in entries
     for sysid in ("n64", "psp", "nds"):
         assert ["class", sysid, "heavy"] in entries
-    # no boot profile: the kernel default
-    assert not any(e[0] == "profile" and e[1] == "boot" for e in entries)
+    # the boot at the top clock (fast-boot, the user, 2026-12-24), without the overclock points
+    assert ["profile", "boot", "governor=performance"] in entries
     for khz in ("600000", "1008000"):
         assert khz in A33_FREQS.split()
     # R36S (game-governor 7.4, D20): the launcher profiles with the GA36 rate limits; the
@@ -1392,6 +1408,7 @@ def test_ga36_conf_initial_values():
     assert [e for e in r36s if e] == [
         # battery-tracking 2.3 (the user, 2026-12-14): the measured gauge offset
         ["battery", "warn=20", "critical=13", "critical_mv=3250", "ir_mohm=110"],
+        ["profile", "boot", "governor=performance"],   # fast-boot, the user, 2026-12-24
         ["profile", "menu", "governor=schedutil", "rate_limit_us=100000"],
         ["profile", "idle", "governor=schedutil", "rate_limit_us=200000"],
         # the overclock mode: the factory 520 MHz GPU ceiling in games only
@@ -1897,12 +1914,12 @@ def test_the_mainline_ceiling_is_the_first_write_at_start(tmp_path, services):
     s.wait_event("profile: boot -> boot")
     assert s.writes() == [f"{CF}/scaling_max_freq 1200000", f"{CF}/scaling_governor performance"]
     assert s.sysfs(f"{CF}/scaling_max_freq") == "1200000"   # the mode on: boot is no game
-    # R36S: the GPU devfreq ceiling at 480 MHz, the CPU untouched (no CPU overclock point)
+    # R36S: the GPU devfreq ceiling at 480 MHz (no CPU overclock point), then the boot profile
     r = services(tmp_path / "r", conf=BATTERY_CONF, board="r36s")
     oc_tables(r, "r36s")
     r.start()
-    r.wait_event("profile: boot -> default")
-    assert r.writes() == [f"{R36S_GPU}/max_freq 480000000"]
+    r.wait_event("profile: boot -> boot")
+    assert r.writes() == [f"{R36S_GPU}/max_freq 480000000", f"{CF}/scaling_governor performance"]
     assert not any("min_freq" in w for w in r.writes())
     # a console whose table has no overclock point: nothing written
     n = services(tmp_path / "n", conf="profile game\n")

@@ -255,8 +255,6 @@ fn main() -> ExitCode {
     let mut ui_written: Option<lume_core::contract::State> = None;
 
     const IDLE: Duration = Duration::from_secs(1);
-    // the first screen is the menu scenario for the power service (D9)
-    app.announce_menu();
     marks.mark("ready", monotonic_us());
     // asked for before the renderer was made (above): the first frame goes to the screen only
     // once the screen before it showed its full bar
@@ -286,6 +284,9 @@ fn main() -> ExitCode {
             let shown_us = lume_core::steptimes::monotonic_us();
             marks.mark("shown", shown_us);
             log(&marks.line());
+            // the first screen is the menu scenario for the power service (D9): said now that it
+            // is up, as the boot scenario keeps the clock at the top (fast-boot)
+            app.announce_menu();
             // the boot's splash ends here: its step times are learned once a boot, in a thread,
             // after the launcher is on the screen (launcher-adjustments 16.7); step 4 counts
             // until the launcher was ready, without the bar's last run (16.9)
