@@ -287,6 +287,9 @@ note_new_dir() {
 }
 
 board() { cat "${BOARD_FILE:-/etc/lume/board}" 2>/dev/null; }
+# Does the debug serial show everything (BOOT/verbose, or the vm), or only warnings and errors
+# (fast-boot D4)? The same rule as rc-tee.
+serial_verbose() { [ -e "${BOOT_DIR:-/boot}/verbose" ] || [ "$(board)" = vm ]; }
 
 # Device tree in use (boot-dtb-select): chosen by lume-bootsel in the initramfs among the
 # DTBs of BOOT/dtbs/<soc>/. DT_ROOT is overridden by the tests.

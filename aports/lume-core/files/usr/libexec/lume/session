@@ -45,11 +45,17 @@ MAX_FAILS=3
 # frozen in docs/FRONTEND.md, same value as Exit::Restart (lume-ui) and EXIT_RESTART (lume-run)
 EXIT_RESTART=66
 
-# dmesg (log de boot) + serial de debug + syslog
-SERIAL=/dev/$(cat /etc/lume/serial-tty 2>/dev/null)
+# Kernel log (boot log) + syslog. The kernel itself copies the line to the debug serial when its
+# level is below the console's (fast-boot D4): the errors (3) and warnings (4) always, the rest
+# (5) only in the verbose mode (BOOT/verbose). KMSG only changes for the tests.
+KMSG=${KMSG:-/dev/kmsg}
 kmsg() {
-	echo "<5>lume: $*" > /dev/kmsg
-	[ -c "$SERIAL" ] && echo "lume: $*" > "$SERIAL"
+	local p=5
+	case "$*" in
+	ERROR:*|"frontend stopped after "*) p=3 ;;
+	"frontend terminated with error"*|"no cgroup v2 "*) p=4 ;;
+	esac
+	echo "<$p>lume: $*" > "$KMSG"
 	logger -t lume "$*" 2>/dev/null
 	return 0
 }
@@ -74,9 +80,9 @@ wait_frontend() {
 	child=""
 }
 
-# Cópia do log do frontend, legível no PC: ROMS/logs/frontend/boot-<n>.log (descarga
-# imediata dos logs); só sem ROMS vai para BOOT/logs/frontend-error.log.
-# Define LOG_PC com o caminho mostrado na tela.
+# Copy of the frontend log that a PC can read: ROMS/logs/frontend/boot-<n>.log (the logs are
+# flushed at once); only without ROMS it goes to BOOT/logs/frontend-error.log.
+# Sets LOG_PC to the path shown on the screen.
 keep_log() {
 	if logs_on_disk; then
 		logs_conf
@@ -92,8 +98,8 @@ keep_log() {
 	mount -o remount,ro /boot
 }
 
-# Tela de erro no idioma da interface (ui_lang). $1: missing (frontend não instalado)
-# ou o último código de saída.
+# Error screen in the language of the interface (ui_lang). $1: missing (frontend not installed)
+# or the last exit code.
 fail_screen() {
 	local why="$1"
 	case "$(ui_lang)" in
@@ -130,7 +136,7 @@ fail_screen() {
 	esac
 }
 
-give_up() {  # missing | <último código de saída>
+give_up() {  # missing | <last exit code>
 	local detail="last exit code: $1"
 	[ "$1" = missing ] && detail="not installed: $EXE"
 	event frontend FAIL "$FRONTEND stopped after $MAX_FAILS failures in ${WINDOW}s; $detail"

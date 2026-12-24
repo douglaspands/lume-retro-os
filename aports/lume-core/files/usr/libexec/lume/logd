@@ -54,7 +54,7 @@ cmd_start() {
 	logs_conf
 	event boot OK "started: $(board) kernel $(uname -r) boot_id=$(cat /proc/sys/kernel/random/boot_id)"
 
-	# ROMS (mensagens do initramfs no dmesg)
+	# ROMS (messages of the initramfs in dmesg)
 	dmesg | sed -n 's/.*lume: \(ROMS partition created.*\)/\1/p' | while read -r l; do event roms OK "$l"; done
 	# the check of ROMS (device-fixes D1, D3): "clean: check skipped (flags ...)",
 	# "dirty: checked: ..." or "requested: checked: ..."; "checked: ..." from an older initramfs
@@ -69,9 +69,10 @@ cmd_start() {
 			*) event boot FAIL "device tree $l" ;;
 			esac
 		done
-	# Erros do kernel neste boot (nível err ou pior): contagem e os 3 primeiros
+	# Kernel errors of this boot (level err or worse): how many and the first 3. Without the
+	# project's own lines, which are errors too (fast-boot D4) and have their events above
 	local errs
-	errs=$(dmesg -l err,crit,alert,emerg 2>/dev/null)
+	errs=$(dmesg -l err,crit,alert,emerg 2>/dev/null | sed '/^\[[^]]*\] lume[a-z-]*: /d')
 	if [ -n "$errs" ]; then
 		event kernel FAIL "$(echo "$errs" | wc -l) error message(s); first: $(echo "$errs" | head -n 3 | sed 's/^\[[^]]*\] *//' | tr '\n' '|')"
 	else
@@ -1176,7 +1177,7 @@ cmd_stop() {
 	return 0
 }
 
-[ -n "${LOGD_LIB:-}" ] && return 0   # testes: só as funções
+[ -n "${LOGD_LIB:-}" ] && return 0   # tests: only the functions
 
 case "$1" in
 start) cmd_start ;;

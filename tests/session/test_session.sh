@@ -60,6 +60,38 @@ check "session: delegates before the loop and moves the frontend subshell" 'grep
 check "session: the reason of a missing cgroup goes to the log" 'grep -q "no cgroup v2 for the games (\$(cat" $S'
 check "rc.conf: cgroup v2 only" 'grep -q "rc_cgroup_mode=\"unified\"" rootfs/configure.sh'
 
+### fast-boot D4: the session writes the kernel log only; the priority decides what the kernel
+### copies to the serial (loglevel=5: 3 and 4 always, 5 in the verbose mode)
+sed -n '/^kmsg() {/,/^}/p' $S > "$W/kmsg-fn.sh"
+klevel() {
+	(
+		KMSG=$W/kline
+		logger() { :; }
+		. "$W/kmsg-fn.sh"
+		: > "$KMSG"
+		kmsg "$1"
+		cat "$KMSG"
+	)
+}
+check "session: a normal line is a notice" '[ "$(klevel "frontend started: lume")" = "<5>lume: frontend started: lume" ]'
+check "session: an ERROR line is an error" '[ "$(klevel "ERROR: storage: x")" = "<3>lume: ERROR: storage: x" ]'
+check "session: the frontend given up is an error" '[ "$(klevel "frontend stopped after 3 failures in 60s (x)")" = "<3>lume: frontend stopped after 3 failures in 60s (x)" ]'
+check "session: a frontend that failed is a warning" 'klevel "frontend terminated with error (code 1): failure 1 of 3 in 60s" | grep -q "^<4>lume: "'
+check "session: nothing by hand on the serial" '! grep -Eq "SERIAL|serial-tty|ttyS" $S'
+(
+	mkdir -p "$W/vb"
+	BOOT_DIR=$W/vb BOARD_FILE=$W/vboard
+	echo ga36 > "$BOARD_FILE"
+	serial_verbose && exit 1
+	: > "$BOOT_DIR/verbose"
+	serial_verbose || exit 2
+	rm "$BOOT_DIR/verbose"
+	echo vm > "$BOARD_FILE"
+	serial_verbose || exit 3
+)
+VRC=$?
+check "serial_verbose: BOOT/verbose or the vm" '[ $VRC = 0 ]'
+
 ### device-fixes 5.2 (D2): the power off of the session leaves ROMS clean. The session is
 ### loaded with its functions only, with fake sync, mount, umount, mountpoint, poweroff,
 ### rc-service and persist that write each call to $CALLS

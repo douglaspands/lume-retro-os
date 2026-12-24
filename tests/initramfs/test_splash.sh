@@ -75,12 +75,30 @@ echo " * ERROR: lume-savesync failed to start" >&2
 echo " * Starting frontend ... [ ok ]"
 EOF
 chmod +x "$W/openrc"
+mkdir -p "$W/boot"
+echo ga36 > "$W/board"
+export RC_BOOT=$W/boot RC_BOARD_FILE=$W/board
 runtee() {
 	: > "$D/tty1"; : > "$D/kmsg"; : > "$D/ttyS1"; : > "$W/stdout"
 	RC_OPENRC=$W/openrc RC_DEV=$D RC_SERIAL_FILE=$1 sh "$RCTEE" sysinit > "$W/stdout"
 }
+# the quiet serial (fast-boot D4), the default: the failures only
 runtee "$W/serial-tty"
-check "serial: every line, in order, plain" '[ "$(cat "$D/ttyS1")" = "$("$W/openrc" sysinit 2>&1)" ]'
+cp "$D/tty1" "$W/tty1.quiet"; cp "$D/kmsg" "$W/kmsg.quiet"
+check "quiet: only the failures on the serial" \
+	'[ "$(tr "\n" "|" < "$D/ttyS1")" = " * Starting lume-savesync ... [ !! ]| * ERROR: lume-savesync failed to start|" ]'
+check "quiet: every line on tty1" '[ "$(grep -c "" "$D/tty1")" = 5 ]'
+echo vm > "$W/board"
+runtee "$W/serial-tty"
+check "the vm: every line on the serial" '[ "$(grep -c "" "$D/ttyS1")" = 5 ]'
+rm "$W/board"
+runtee "$W/serial-tty"
+check "no board file: quiet, no message of its own" '[ "$(grep -c "" "$D/ttyS1")" = 2 ]'
+echo ga36 > "$W/board"
+: > "$W/boot/verbose"
+runtee "$W/serial-tty"
+check "verbose: tty1 and the kernel log as in the quiet mode" 'cmp -s "$D/tty1" "$W/tty1.quiet" && cmp -s "$D/kmsg" "$W/kmsg.quiet"'
+check "verbose: every line on the serial, in order, plain" '[ "$(cat "$D/ttyS1")" = "$("$W/openrc" sysinit 2>&1)" ]'
 check "the runlevel reaches openrc" 'grep -q "(armv7l) \[sysinit\]" "$D/ttyS1"'
 check "tty1: every line" '[ "$(grep -c "" "$D/tty1")" = 5 ] && grep -q "Starting frontend" "$D/tty1"'
 check "tty1: the failure highlighted white on red" 'grep -q "$(printf "\033")\[1;37;41m \* ERROR: lume-savesync failed to start$(printf "\033")\[K" "$D/tty1"'

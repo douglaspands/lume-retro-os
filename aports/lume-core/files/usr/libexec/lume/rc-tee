@@ -13,15 +13,24 @@
 # as OpenRC draws them on a terminal (launcher-adjustments 16.8, the user's request of
 # 2026-12-14): the bullet green (yellow for a warning, red for an error), the brackets blue,
 # "ok" green and "!!" red. The serial copy stays plain.
-# RC_OPENRC, RC_DEV and RC_SERIAL_FILE only change for the tests.
+# The serial is slow and the services wait for it, so by default it only gets the warnings and
+# the failures (fast-boot D4); tty1 and rc.log always have every line. A file named "verbose" at
+# the root of BOOT brings every line to the serial: the init has already moved BOOT to /boot
+# here, and /proc is not mounted yet at sysinit, so the kernel's console level cannot tell. The
+# vm has no quiet mode.
+# RC_OPENRC, RC_DEV, RC_SERIAL_FILE, RC_BOOT and RC_BOARD_FILE only change for the tests.
 OPENRC=${RC_OPENRC:-/sbin/openrc}
+board=""
+{ read -r board < "${RC_BOARD_FILE:-/etc/lume/board}"; } 2>/dev/null
+ALL=""
+if [ "$board" = vm ] || [ -e "${RC_BOOT:-/boot}/verbose" ]; then ALL=1; fi
 DEV=${RC_DEV:-/dev}
 SERIAL=$(cat "${RC_SERIAL_FILE:-/etc/lume/serial-tty}" 2>/dev/null)
 TTY=$DEV/tty1
 [ -c "$TTY" ] || [ -n "${RC_DEV:-}" ] || TTY=""
 
-rc_filter() {
-	awk -v tty="$TTY" -v kmsg="$DEV/kmsg" '
+rc_filter() {  # $1: 1 = every line on stdout, "" = warnings and failures only
+	awk -v all="$1" -v tty="$TTY" -v kmsg="$DEV/kmsg" '
 	# the colors of OpenRC on a terminal (einfo, ewarn, eerror and eend)
 	function colored(s,   b) {
 		b = "\033[1;32m"
@@ -36,8 +45,10 @@ rc_filter() {
 		return s
 	}
 	{
-		print
-		fflush()
+		if (all || /WARNING|ERROR|[Ee]rror|[Ff]ailed|FAILED|\[ !! \]/) {
+			print
+			fflush()
+		}
 		failed = match($0, /ERROR: [^ ]+ failed to start/)
 		if (tty != "") {
 			if (failed)
@@ -58,9 +69,9 @@ rc_filter() {
 [ "${1:-}" = sysinit ] && { echo "<5>lume: services starting (OpenRC)" > "$DEV/kmsg"; } 2>/dev/null
 
 if [ -n "$SERIAL" ] && { [ -c "$DEV/$SERIAL" ] || [ -n "${RC_DEV:-}" ]; }; then
-	"$OPENRC" "$@" 2>&1 | rc_filter > "$DEV/$SERIAL"
+	"$OPENRC" "$@" 2>&1 | rc_filter "$ALL" > "$DEV/$SERIAL"
 else
 	# no serial: the output stays on /dev/console as before, the failures still reach the log
 	TTY=""
-	"$OPENRC" "$@" 2>&1 | rc_filter
+	"$OPENRC" "$@" 2>&1 | rc_filter 1
 fi

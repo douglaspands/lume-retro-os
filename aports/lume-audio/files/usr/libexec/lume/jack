@@ -51,9 +51,12 @@ fi
 
 [ "$(cat "$BOARD_FILE" 2>/dev/null)" = r36s ] || exit 0
 
+# the priority decides what a quiet serial shows (fast-boot D4): errors yes, notices no
 say() {
+	local p=5
+	case "$1" in *FAILED*|*"cannot open"*) p=3 ;; esac
 	echo "$1"
-	[ -w "$KMSG" ] && echo "lume-$1" > "$KMSG" 2>/dev/null
+	[ -w "$KMSG" ] && echo "<$p>lume-$1" > "$KMSG" 2>/dev/null
 	return 0
 }
 

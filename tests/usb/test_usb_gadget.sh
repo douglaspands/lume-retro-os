@@ -106,7 +106,7 @@ check "start: then the gadget is bound to the UDC" '[ "$(cat $G/UDC)" = musb-hdr
 check "start: logged in English" 'printf "%s\n" "$out" | grep -qx "usb: gadget \"Lume GA36\" bound to musb-hdrc.2.auto (MTP, NCM), serial 0x1a2b3c4d"'
 pid=$(cat "$W/run/umtprd.pid")
 check "start: umtprd keeps running" 'kill -0 "$pid" 2>/dev/null'
-check "start: umtprd output reaches the kernel log and umtprd.log" 'grep -qx "lume-usb: umtprd: \[uMTPrd - Info\] uMTP Responder" $W/kmsg && grep -q "uMTP Responder" $W/run/umtprd.log'
+check "start: umtprd output reaches the kernel log and umtprd.log" 'grep -qx "<5>lume-usb: umtprd: \[uMTPrd - Info\] uMTP Responder" $W/kmsg && grep -q "uMTP Responder" $W/run/umtprd.log'
 
 ### umtprd configuration (3.3): only ROMS, with the frontend user, FunctionFS endpoints
 C="$W/umtprd.conf"

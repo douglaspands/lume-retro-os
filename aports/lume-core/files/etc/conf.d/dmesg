@@ -1,3 +1,4 @@
-# Boot verboso: mantém no console as mensagens do kernel até "info" (como loglevel=6
-# no cmdline). O padrão do Alpine (1) esconderia tudo depois do sysinit.
-dmesg_level="6"
+# Empty: OpenRC's dmesg service leaves the kernel's console level as it is. The kernel command
+# line (loglevel=5: warnings and errors on the serial) and the initramfs (BOOT/verbose: every
+# message) choose it (fast-boot D4). Alpine's default (1) would hide the errors too.
+dmesg_level=""
