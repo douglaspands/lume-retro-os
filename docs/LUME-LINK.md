@@ -144,7 +144,7 @@ Escrito pelo `lume-link` e lido pelo launcher e pelo `lume-run`. É um objeto JS
 | `phase` | Significado | Campos garantidos |
 |---|---|---|
 | `search` | procurando outro console | |
-| `no_power` | papel host sem 5 V | |
+| `no_power` | papel host sem 5 V (`lume-link no-power`, iniciado pelo `usb-gadget`; sem sessão, sem porta e sem FIFO) | |
 | `version` | o outro console usa outra versão do protocolo | `other` |
 | `session` | em sessão, sem convite | `me`, `session`, `members` |
 | `invite` | um convite espera resposta | os da sessão e `play` |
@@ -830,6 +830,7 @@ Código em `lume/lume-ui/src/app/link_panel.rs`, telas do protótipo aprovado na
 - **Cópias do save:** a última linha de "Save states" (que passa a abrir com cópias mesmo sem estados), com a data da mais nova; A abre a lista (capa, data e hora, a mais nova em cima), A numa cópia pergunta "Voltar a esta cópia?" (afirmativa em cima, foco em Não) e `SaveSet::restore` troca o save, guardando o atual como cópia.
 - **Suspensão por falta de uso:** adiada (como com o PC no cabo) enquanto uma folha de convite está aberta ou a fase é `invite` ou `starting`.
 - **Escolhas sem tela no protótipo, para revisão:** B recusa o convite e cancela a espera (no protótipo B só fechava); a linha aparece também em `version` e `no_power`; a falha da cópia que não é cartão cheio ganhou título e texto próprios; o convidado que recebe `no_mode` vê "não se ligam" com o nome do jogo que ele escolheu.
+- **Cabo sem energia (`no_power`, 2026-12-24):** num console sem *role switch* (GA36), com o adaptador no lugar (pino ID baixo), o PMIC sem VBUS e nenhum aparelho USB visto por 5 s (`NOPOWER_AFTER`), o `usb-gadget` inicia `lume-link no-power`, que só escreve essa fase até ser encerrado; ela sai quando a energia ou um aparelho aparece, ou quando o adaptador sai. O R36S alimenta o cabo e nunca chega a ela. Provado só na suíte do PC.
 - **Orientação sozinha (3.3):** quando o estado entra em `version` ou `no_power`, a folha ("O GA36 precisa ser atualizado", "O cabo está sem energia") aparece sem a pessoa abrir o menu, sobre qualquer tela menos um convite em curso, uma vez por `lume-link` (pid) e fase; um cabo novo mostra de novo. Evento `link FAIL guidance: the other console speaks protocol <v>, this one 1: <quem> needs an update` ou `link FAIL guidance: this console is the host of the cable and gives it no power (no_power)` no `events.log`. **Falta quem escreva `no_power`:** o `lume-link` ainda não sabe que o papel host está sem 5 V (depende da 1.4 e do `usb-gadget`); a tela está pronta para quando ele souber.
 - **Pontos abertos:** o `serving` sai quando o jogo do centro roda há um segundo, não quando o RetroArch já escuta (o `--connect` do membro tenta uma vez; ver "Membro antes do host"); um `session` alheio que chegue entre o `invite` mandado e o primeiro estado dele seria lido como o fim desse convite; o código do cabeçalho só existe para o GBA, então os modos com `game` em `same` dos outros sistemas comparam `unknown` com `unknown`.
 
@@ -935,7 +936,7 @@ NETPLAY_CONNECT <ip> [<porta>]         sem porta: netplay_ip_port
 | `ERROR <motivo>` | log `RetroArch refused the join (<motivo>)` e a reabertura da 5.5 (save state, fechar, reabrir com `-e`) |
 | nada em `CONNECT_WAIT` (3 s) | log `RetroArch did not answer the join` e a reabertura (um RetroArch sem o patch 0024 só registra um comando desconhecido) |
 
-Como no host automático, o jogo que entrou no lugar não ganha os atalhos do próprio RetroArch fora da partida (`MATCH_KEYS`, D8) que a reabertura dava pela linha `link=`: o RetroArch dele abriu com as configurações de espera (`standby_keys`), e nenhum comando de rede muda uma configuração (só há `GET_CONFIG_PARAM`). Desde a 5.7 as regras D8 do lado do `lume-run` valem para ela (e para a do host): sem o atalho de Carregar estado nem o do menu do RetroArch, menu Lume sem Reset nem Carregar estado, sem pausa; o Lume não liga nenhum atalho do RetroArch aos botões, então sobra só um teclado ligado ao console. O centro de uma partida aberta pelo launcher recebe `LUME_NETPLAY_BIND` com o endereço da ligação; o host automático, não (o jogo abre antes do cabo).
+Como no host automático, o jogo que entrou no lugar não ganha os atalhos do próprio RetroArch fora da partida (`MATCH_KEYS`, D8) que a reabertura dava pela linha `link=`: o RetroArch dele abriu com as configurações de espera (`standby_keys`), e nenhum comando de rede muda uma configuração (só há `GET_CONFIG_PARAM`). Desde a 5.7 as regras D8 do lado do `lume-run` valem para ela (e para a do host): sem o atalho de Carregar estado nem o do menu do RetroArch, menu Lume sem Reset nem Carregar estado, sem pausa; o Lume não liga nenhum atalho do RetroArch aos botões, então sobra só um teclado ligado ao console. O centro de uma partida aberta pelo launcher recebe `LUME_NETPLAY_BIND` com o endereço da ligação; o jogo que hospeda depois de aberto (ligação automática e "Chamar outro console") recebe nela um arquivo (patch 0030, abaixo).
 
 **Prova de build (2026-12-21).** Os dois patches aplicam sobre 0001-0023 (`tests/unit/test_retroarch_patches.py`, que aplica todos sobre a fonte original) e `command.c`, `retroarch.c`, `input/input_driver.c` e `network/netplay/netplay_frontend.c` compilam sem aviso no contêiner `lume-builder:3.25-x86_64` (configure com networking e comandos). O build inteiro para em arquivos que pedem `linux-headers`, que o contêiner não tem; nada a ver com os patches.
 
@@ -943,7 +944,9 @@ Como no host automático, o jogo que entrou no lugar não ganha os atalhos do pr
 
 **Prova nos consoles (pendente).** Com o pacote do RetroArch novo nos dois e o pacote do `gpsp_lume` com o modo `netpacket` (10.3): os passos 3 a 5 da 5.5, agora esperando que o GA36 **não** feche o jogo (`joined the R36S in the running game` no log do `lume-run`, nenhum `SAVE_STATE`), que a troca pelo cabo sem fio funcione, e que o jogo do GA36 continue no ponto dele (o host `netpacket` não manda estado). Religar o cabo: entra de novo sem reiniciar. Com o Wi-Fi ligado, numa partida aberta pelo launcher, a porta 55435 não aceita conexão pelo Wi-Fi (9.4).
 
-**Pontos abertos.** O `LUME_NETPLAY_BIND` do host automático (o endereço da ligação só existe depois do cabo; um caminho seria o `lume-run` passar o endereço fixo da ligação do console, derivado do número de série, ao abrir o jogo); o N64 com `netpacket` (12.6) usa o mesmo comando quando houver partida automática para ele; os atalhos do próprio RetroArch (`MATCH_KEYS`) no jogo que entrou no lugar (o mesmo do host; um teclado só).
+**Patch 0030 (`aports/retroarch/0030-netplay-bind-address-from-a-file.patch`, 2026-12-24).** O jogo que se liga sozinho abre antes do cabo, então o endereço não cabe no ambiente, e o host escutava em todas as redes, também no Wi-Fi (contra o D11). Com `LUME_NETPLAY_BIND=/<arquivo>`, o RetroArch lê o endereço na primeira linha do arquivo cada vez que começa a hospedar. O `lume-run` grava `link-bind` logo antes do `NETPLAY_HOST_TOGGLE`: o endereço que o `lume-link` anuncia para a partida ou, quando ele ainda não anunciou, o deste console no cabo (`/run/lume/usb/state`). Sem endereço, o host não começa e a partida acaba com `start_failed`. Se o cabo volta com outro console e o endereço muda, o host antigo é encerrado e um novo começa.
+
+**Pontos abertos.** O N64 com `netpacket` (12.6) usa o mesmo comando quando houver partida automática para ele; os atalhos do próprio RetroArch (`MATCH_KEYS`) no jogo que entrou no lugar (o mesmo do host; um teclado só).
 
 ### Regras do primeiro teste com o cabo (5.7)
 
@@ -1033,3 +1036,14 @@ No LÖVE não há netplay do RetroArch: a partida existe só se o próprio jogo 
 **O que a partida de agilidade mostra.** Um jogo LÖVE em rede é, em geral, cliente-servidor sem previsão: cada console move o próprio jogador na hora e vê o outro com o atraso da rede (o RTT) mais o intervalo entre as atualizações do servidor (33 ms nesse jogo); os inimigos e os tiros vêm do servidor. Pelo proxy do PC o membro perdeu ~6% das atualizações (o ENet descarta as que chegam tarde), sem tranco visível. É o contrário do netplay do RetroArch, em que os dois consoles rodam o mesmo jogo quadro a quadro e esperam ou voltam no tempo.
 
 **Descartados na busca (13.3):** `vs` (sem licença), `aerohockey` (sem licença do código, 1366x768 e mouse), OpenAstro (teclado e mouse, em desenvolvimento).
+
+## GA36 como host sem 5 V (experimento, tarefa 1.4)
+
+A porta OTG do GA36 não fornece energia (P-54): com um adaptador, o MUSB para em `VBUS_ERROR in a_wait_vrise` e o outro console nunca aparece. Os dois consoles têm bateria e os dados do USB 2.0 não dependem dos 5 V, então o patch do kernel `0039-phy-sun4i-usb-optionally-host-without-Vbus.patch` deixa o PHY declarar o VBUS válido no papel host. **É uma hipótese: ainda não foi testada no aparelho.** O patch vem desligado e, sem ele ligado, nada muda no PC, no hub nem no boot.
+
+Prova, com o adaptador OTG no GA36 e o cabo USB-A para USB-C até o R36S:
+
+1. Com o GA36 no PC, ligar o experimento até o próximo boot: `lume dev --host 10.55.8.213 sh 'echo Y > /sys/module/phy_sun4i_usb/parameters/host_without_vbus'`.
+2. Tirar o cabo do PC e ligar o adaptador e o cabo ao R36S. O parâmetro vale a partir da próxima troca do cabo.
+3. Resultado positivo: o `events.log` do GA36 registra `link: host role, Lume R36S on usb<n>` e os dois entram em sessão. Negativo: nenhum `host_devs=1` e o log do kernel ainda mostra `VBUS_ERROR` ou nenhuma enumeração.
+4. Um reboot desliga o experimento. Com resultado positivo, provar de novo o PC, o hub e o boot com ele ligado, e o usuário decide se entra de fábrica; com negativo, o hub alimentado fica como exigência.

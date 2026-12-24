@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Douglas Panhota <douglaspands@gmail.com>
+Date: Thu, 24 Dec 2026 12:00:00 -0300
+Subject: [PATCH] phy: sun4i-usb: optionally host without Vbus
+
+The OTG port of the GA36 gives no 5 V. With an adapter the port enters
+host mode, and the MUSB stops with VBUS_ERROR in a_wait_vrise, so a second
+console on the cable is never enumerated although it has its own battery.
+
+Add the parameter host_without_vbus, off by default: with it, phy0 reports
+a valid Vbus while the ID pin is low. It is read at the next ID or Vbus
+change, so it can be tried on a running system by plugging the adapter
+again. Without it nothing changes.
+
+diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
+--- a/drivers/phy/allwinner/phy-sun4i-usb.c
++++ b/drivers/phy/allwinner/phy-sun4i-usb.c
+@@ -95,6 +95,16 @@
+  */
+ #define DEBOUNCE_TIME			msecs_to_jiffies(50)
+ #define POLL_TIME			msecs_to_jiffies(250)
++
++/*
++ * Both ends of a cable between two battery powered consoles have their own
++ * supply, and USB 2.0 data does not need the 5 V. The MUSB gives up in
++ * a_wait_vrise without a valid Vbus, so tell it that Vbus is there.
++ */
++static bool host_without_vbus;
++module_param(host_without_vbus, bool, 0644);
++MODULE_PARM_DESC(host_without_vbus,
++		 "Report a valid Vbus in host mode on phy0 when there is none (default: off)");
+ 
+ struct sun4i_usb_phy_cfg {
+ 	int hsic_index;
+@@ -594,6 +604,8 @@
+ 	phy = phy_get_drvdata(phy0);
+ 	id_det = sun4i_usb_phy0_get_id_det(data);
+ 	vbus_det = sun4i_usb_phy0_get_vbus_det(data);
++	if (!id_det && host_without_vbus)
++		vbus_det = 1;
+ 
+ 	mutex_lock(&phy0->mutex);
+ 
