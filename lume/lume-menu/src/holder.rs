@@ -371,7 +371,12 @@ pub fn run(kind: Kind, over: Option<i32>, reboot: bool) -> std::process::ExitCod
     // the launcher and the session wait for the bar themselves (exit, power)
     let mut h_ = Holder { buf, card, display, pgid, last_master: None, want_cover: kind == Kind::Load, cover: None };
     let card_ms = started.elapsed().as_millis();
-    let Some(fonts) = pending.finish() else { return fail("no font in /usr/share/lume/fonts") };
+    let Some(mut fonts) = pending.finish() else { return fail("no font in /usr/share/lume/fonts") };
+    // the only text here that is not one of ours
+    if let Screen::Game { name, system } = &screen {
+        fonts.cover(name);
+        fonts.cover(system);
+    }
     let fonts_ms = started.elapsed().as_millis();
     let dir = progress::dir();
     let mut reader = Reader::new(&dir, kind.task());
