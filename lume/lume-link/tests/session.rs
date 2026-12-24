@@ -706,3 +706,32 @@ fn a_pc_on_the_cable_is_not_a_console() {
     }
     assert_eq!(m.state().unwrap().phase, Phase::Search);
 }
+
+#[test]
+fn a_host_without_power_only_says_so_until_it_is_stopped() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("link-nopower");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("logs")).unwrap();
+    let start = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_lume-link"))
+            .args(args)
+            .env("LUME_RUN", &dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    assert_eq!(start(&["no-power", "--listen", "127.0.0.1"]).wait().unwrap().code(), Some(2));
+    let mut child = start(&["no-power", "--model", "ga36"]);
+    let state = dir.join("link/state");
+    let t = Instant::now();
+    while LinkState::read(&state).map(|s| s.phase) != Some(Phase::NoPower) {
+        assert!(t.elapsed() < Duration::from_secs(5), "no state");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!dir.join("link/cmd").exists(), "it takes no request");
+    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert!(!state.exists());
+}

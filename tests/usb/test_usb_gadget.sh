@@ -678,6 +678,42 @@ until_cs 200 'grep -q "^term" "$L"'
 check "link host: TERM of the service stops lume-link and clears the address" 'grep -qx "term center --listen 10.55.0.202 --search-ms 0 --model ga36" "$L" && ! alive $p && grep -qx "ip addr flush dev usb1" "$LOG" && [ ! -e "$W/run/host.usb1" ]'
 rm -rf "$W/net/usb1"
 
+# the GA36 as the host with no 5 V on the cable (3.3): said once after a while, taken back when
+# the power or a device comes
+rm -f "$EV" "$L"; : > "$LOG"
+echo 0 > "$W/power/axp20x-usb/online"
+printf 'USB=0\nUSB-HOST=1\n' > "$W/extcon/extcon0/state"
+mkdir -p "$W/nodev"
+echo N > "$W/hostnovbus"
+POWER_CLASS="$W/power" USB_DEVICES="$W/nodev" NOPOWER_AFTER=1 HOST_NO_VBUS="$W/hostnovbus" $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+until_cs 500 '[ -s "$L" ]'
+check "no power: lume-link says so for the launcher, with an event" '[ "$(cat $L)" = "start no-power --model ga36" ] && alive $(linkpid power) && grep -q " usb OK link: host role with no power on the cable (axp20x-usb:0)" "$EV"'
+sleep 1
+check "no power: said once" '[ "$(grep -c "^start" "$L")" = 1 ]'
+p=$(linkpid power)
+mkdir -p "$W/nodev/1-1"
+until_cs 400 'grep -q "^term" "$L"'
+check "no power: over when a device shows up (a powered hub)" 'grep -qx "term no-power --model ga36" "$L" && ! alive $p && grep -q " usb OK link: the host role without power is over$" "$EV"'
+rmdir "$W/nodev/1-1"
+echo Y > "$W/hostnovbus"
+rm -f "$L"
+sleep 2
+check "no power: quiet while the host role without 5 V is on trial" '[ ! -e "$L" ]'
+echo N > "$W/hostnovbus"
+until_cs 500 '[ -s "$L" ]'
+kill -TERM $RUN; wait $RUN
+until_cs 200 'grep -q "^term" "$L"'
+check "no power: TERM of the service stops lume-link" 'grep -qx "term no-power --model ga36" "$L"'
+printf 'USB=0\nUSB-HOST=0\n' > "$W/extcon/extcon0/state"
+rm -f "$L"
+POWER_CLASS="$W/power" USB_DEVICES="$W/nodev" NOPOWER_AFTER=1 HOST_NO_VBUS="$W/hostnovbus" $GADGET_SH run > "$W/run.out" 2>&1 &
+RUN=$!
+sleep 2.5
+check "no power: nothing with no adapter on the port" '[ ! -e "$L" ]'
+kill -TERM $RUN; wait $RUN
+echo 1 > "$W/power/axp20x-usb/online"
+
 # without the program (lume-link not installed): the network as before, nothing started
 rm -f "$L"; : > "$LOG"
 echo 1 > "$W/net/usb0/carrier"

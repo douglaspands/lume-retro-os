@@ -8,6 +8,9 @@
 //!   numbers the consoles that come.
 //! - `lume-link member --center <ip>`: the USB device. Opens no port: it looks for the center
 //!   for `--search-ms` (30 s) and stops if nobody answers.
+//! - `lume-link no-power`: this console is the host of the cable and the cable has no 5 V (a GA36
+//!   with an adapter and no powered hub). No session: only the `no_power` phase in the state,
+//!   for the launcher's sheet, until SIGTERM.
 //!
 //! State in `$LUME_RUN/link/state` (default `/run/lume/link/state`), requests in the FIFO
 //! `$LUME_RUN/link/cmd`, both removed at the end. Log lines on stderr and events of the `link`
@@ -27,6 +30,7 @@ use node::{Config, Node, Role, Timing};
 
 const USAGE: &str = "usage: lume-link center --listen <ip> [--listen <ip>]... [options]
        lume-link member --center <ip> [options]
+       lume-link no-power [--model <id>]
 options: --port <n> (55430)  --model <id>  --name <text>  --build <id>  --group <name> (game)
          --search-ms <n> (member 30000, center 60000; 0: no limit)  --retry-ms <n> (1000)
          --answer-ms <n> (300000)  --start-ms <n> (30000)  --ping-ms <n> (1000)  --drop-ms <n> (4000)
@@ -120,8 +124,40 @@ fn main() {
     std::process::exit(run());
 }
 
+/// The `no_power` phase in the state file until a signal: no port, no request, no session.
+fn no_power(args: &[String]) -> i32 {
+    match args {
+        [] => {}
+        [k, _] if k == "--model" => {}
+        _ => {
+            eprintln!("lume-link: no-power takes only --model\n{USAGE}");
+            return 2;
+        }
+    }
+    let (tx, rx) = mpsc::channel();
+    io::signals(tx);
+    let state = link::state_path();
+    if let Some(dir) = state.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = link::LinkState::new(link::Phase::NoPower).write(&state) {
+        eprintln!("lume-link: state not written: {e}");
+        return 1;
+    }
+    let what = "no power: this console is the host of the cable and the cable has no 5 V";
+    eprintln!("lume-link: {what}");
+    lume_core::events::append("link", false, what);
+    let _ = rx.recv();
+    let _ = std::fs::remove_file(&state);
+    lume_core::events::append("link", true, "stopped");
+    0
+}
+
 fn run() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("no-power") {
+        return no_power(&args[1..]);
+    }
     let o = match parse(&args) {
         Ok(o) => o,
         Err(e) => {

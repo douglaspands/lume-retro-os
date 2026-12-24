@@ -332,7 +332,7 @@ stop_pid() {  # name
 # The only two places that know how lume-link is called: started in the background with its
 # role and addresses, one per cable interface (pid in link.<if>.pid, output in
 # link.<if>.log), stopped with SIGTERM. Without the program (not installed) nothing happens.
-link_start() {  # role own-address peer-address|"" interface
+link_start() {  # role own-address peer-address|"" interface; no-power "" "" power
 	local pid="" model=""
 	[ -x "$LUME_LINK" ] || return 0
 	read -r pid 2>/dev/null <"$USB_RUN/link.$4.pid"
@@ -340,7 +340,9 @@ link_start() {  # role own-address peer-address|"" interface
 	read -r model 2>/dev/null <"$BOARD_FILE"
 	# the contract of lume-link 3.2 (docs/LUME-LINK.md): the centre listens on its own link
 	# address, the member looks for the centre at the other end
-	if [ "$1" = center ]; then
+	if [ "$1" = no-power ]; then
+		"$LUME_LINK" no-power --model "${model:-unknown}" > "$USB_RUN/link.$4.log" 2>&1 &
+	elif [ "$1" = center ]; then
 		# the centre listens as long as the cable interface lives (lume-link 5.7: it gave up after
 		# 60 s with the other console still enumerated, whose member had not started yet); it is
 		# stopped by host_remove when the interface goes
@@ -349,7 +351,7 @@ link_start() {  # role own-address peer-address|"" interface
 		"$LUME_LINK" member --center "$3" --model "${model:-unknown}" > "$USB_RUN/link.$4.log" 2>&1 &
 	fi
 	echo $! > "$USB_RUN/link.$4.pid"
-	say "lume-link started as $1 on $4 ($2)"
+	say "lume-link started as $1 on $4 (${2:-no address})"
 }
 
 link_stop() {  # interface
@@ -726,6 +728,46 @@ usb_peer_seen() {
 		[ -e "$d" ] && return 0
 	done
 	return 1
+}
+
+# The host role with no 5 V on the cable (lume-link D9, 3.3): a GA36 with an OTG adapter and no
+# powered hub. It cannot give VBUS (P-54), so nothing on the cable shows up and the launcher has
+# to say why. Only on a console without a role switch (the R36S powers the cable itself), with
+# the ID pin low, the PMIC reading no VBUS and no device enumerated for NOPOWER_AFTER seconds;
+# not while the host role without 5 V is on trial (HOST_NO_VBUS, kernel patch 0039). No process
+# per round: one read of the ID pin.
+NOPOWER_AFTER=${NOPOWER_AFTER:-5}
+HOST_NO_VBUS=${HOST_NO_VBUS:-/sys/module/phy_sun4i_usb/parameters/host_without_vbus}
+NOPOWER="" NOPOWER_SINCE=""
+nopower_now() {
+	local v=""
+	[ -z "$USB_ROLE_FILE" ] || return 1
+	id_low || return 1
+	vbus_online
+	case "$USB_VBUS" in *:0) ;; *) return 1 ;; esac
+	read -r v 2>/dev/null <"$HOST_NO_VBUS"
+	[ "$v" = Y ] && return 1
+	usb_peer_seen && return 1
+	return 0
+}
+
+nopower_watch() {
+	if ! nopower_now; then
+		NOPOWER_SINCE=""
+		[ -n "$NOPOWER" ] || return 0
+		NOPOWER=""
+		link_stop power
+		event usb OK "link: the host role without power is over"
+		return 0
+	fi
+	[ -z "$NOPOWER" ] || return 0
+	uptime_cs
+	[ -n "$NOPOWER_SINCE" ] || NOPOWER_SINCE=$USB_UP
+	to_cs "$NOPOWER_AFTER"
+	[ $((USB_UP - NOPOWER_SINCE)) -ge "$USB_CS" ] || return 0
+	NOPOWER=1
+	event usb OK "link: host role with no power on the cable ($USB_VBUS): a powered hub or the other console as the host"
+	link_start no-power "" "" power
 }
 
 # The port has no PC: the UDC is "not attached", or (R36S) the PMIC has seen no VBUS for
@@ -1452,6 +1494,7 @@ usb_tick() {
 	usb_ssh_watch
 	udc_read_state
 	if [ -n "$CH" ]; then ch_tick; else role_watch; fi
+	nopower_watch
 	probe_watch
 	search_watch
 	[ "$USB_ST" = configured ] || gadget_watch
@@ -1477,6 +1520,7 @@ usb_tick() {
 usb_quit() {
 	[ -n "$CH" ] && ch_off "the USB service stopped"
 	host_remove_all
+	[ -n "$NOPOWER" ] && link_stop power
 	cmd_stop
 	usb_state_remove
 	rm -f "$USB_FIFO" "$USB_RUN/run.pid"
