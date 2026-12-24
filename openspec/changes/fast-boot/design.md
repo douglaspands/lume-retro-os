@@ -99,6 +99,9 @@ Primeiro quadro do launcher, em segundos do início do kernel, mediana de 5 boot
 | `20261224-004046` | clock máximo no boot (D12) | 10,59 | 8,18 |
 | `20261224-023150` | fontes pequenas (D13), logos em paralelo | 10,31 | 7,94 |
 | `20261224-025302` | bibliotecas do launcher lidas em segundo plano desde o primeiro serviço (D11) | **9,89** | **7,53** |
+| `20261224-115124` | build normal, com tudo acima (o `latest`) | **9,79** (9,74 a 9,88) | **7,58** (7,42 a 7,61) |
+
+**Build normal nos dois (tarefa 7.1, 2026-12-24):** kernel e initramfs iguais aos do `025302`; a única diferença de pacote é o core de N64. 5 de 5 boots em cada um, PC alcança o console por USB (100 pings, 20 de 20 conexões, 32 MB com SHA256 igual em cada sentido), NES e N64 abrem e voltam ao launcher. O evento `link FAIL search: no center` de alguns boots é a procura de outro console Lume com o PC no cabo: esperado.
 
 O GA36 cumpre a meta de 8 s (7,25 a 7,59 nos 5 boots). O R36S fica 1,9 s acima dela, aceito pelo usuário em 2026-12-24 (a spec passou a pedir 10 s no R36S): o kernel leva 2,16 s até o `/init` (1,27 no GA36), os serviços 5,20 s e o launcher 1,09 s.
 
