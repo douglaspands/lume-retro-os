@@ -1,5 +1,5 @@
 #!/bin/sh
-# Hardware summary before frontend: video, audio, gamepad, battery and ROMS.
+# Hardware summary of the boot, after the frontend: video, audio, gamepad, battery and ROMS.
 # Each item outputs "ok" or "fail"; on VM battery appears as "absent" without failure.
 . /usr/libexec/lume/lib.sh
 OUT=$LUME_RUN/hwsummary

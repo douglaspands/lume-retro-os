@@ -25,10 +25,12 @@ PACKAGED = {
 
 # What no game uses: started after the frontend
 LATE = ("bluetooth", "networkmanager", "lume-playlists", "lume-index", "lume-card",
-        "lume-sleep", "lume-netd", "lume-btd")
-# What a game, the cable or the screen before the game uses: started before the frontend
+        "lume-sleep", "lume-netd", "lume-btd", "lume-hwsummary")
+# The cable: no order with the frontend, neither waits for the other (fast-boot D5)
+BESIDE = ("lume-usb",)
+# What a game uses: started before the frontend
 EARLY = ("seatd", "alsa", "lume-mixer", "lume-jack", "lume-persist", "lume-logd",
-         "lume-usb", "lume-savesync", "lume-hostshare", "lume-input", "lume-hwsummary")
+         "lume-savesync", "lume-hostshare", "lume-input")
 
 
 def default_runlevel():
@@ -108,7 +110,7 @@ def test_openrc_runs_the_services_in_parallel():
 def test_every_service_of_the_default_runlevel_is_known():
     for name in NAMES:
         assert init_script(name) or name in PACKAGED, name
-    for name in LATE + EARLY + ("frontend", "dbus", "lume-ssh-wifi", "lume-selftest"):
+    for name in LATE + EARLY + BESIDE + ("frontend", "dbus", "lume-ssh-wifi", "lume-selftest"):
         assert name in NAMES, name
 
 
@@ -123,7 +125,27 @@ def test_services_no_game_uses_start_after_the_frontend():
         assert not reaches(EDGES, name, "frontend"), name
 
 
-def test_what_a_game_or_the_cable_uses_starts_before_the_frontend():
+def test_the_cable_and_the_frontend_do_not_wait_for_each_other():
+    for name in BESIDE:
+        assert not reaches(EDGES, name, "frontend"), name
+        assert not reaches(EDGES, "frontend", name), name
+
+
+def test_the_audio_rate_test_is_in_no_runlevel():
+    assert "lume-audiotest" not in NAMES
+    assert not re.search(r"\badd lume-audiotest\b", CONFIGURE)
+
+
+def test_the_dependency_map_is_made_last_in_the_image():
+    # fast-boot 4.2: a change of a runlevel, an init script or a conf.d after the map would
+    # leave a stale one, which OpenRC trusts (every time in the slots is 0)
+    made = CONFIGURE.index("rc-depend -u")
+    assert "cp /run/openrc/deptree /run/openrc/depconfig /var/cache/rc/" in CONFIGURE[made:]
+    for word in ("add ", "rc-update", "/etc/init.d", "/etc/conf.d", "/etc/rc.conf"):
+        assert word not in re.sub(r"^#.*$", "", CONFIGURE[made:], flags=re.M), word
+
+
+def test_what_a_game_uses_starts_before_the_frontend():
     for name in EARLY:
         assert reaches(EDGES, name, "frontend"), name
         assert not reaches(EDGES, "frontend", name), name

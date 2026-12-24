@@ -1,9 +1,13 @@
 #!/sbin/openrc-run
 # RetroArch game playlists, generated from roms/ and the catalog on every boot.
 # After the frontend (build-speed D20): the lume-launcher does not read them; RetroArch, the
-# reserve frontend, reads a playlist file when its menu opens it.
+# reserve frontend, reads a playlist file when its menu opens it. The work runs in the
+# background once the launcher is on the screen (fast-boot 4.2, libexec/lume/playlists-boot),
+# so it neither competes with the launcher's start nor holds the end of the boot.
+# A one-shot job started without RC_SVCNAME, as in lume-index: the service stays "started".
 
 description="Game playlists"
+pidfile=/run/lume-playlists.pid
 
 depend() {
 	need localmount
@@ -11,10 +15,23 @@ depend() {
 }
 
 start() {
-	ebegin "Generating game playlists"
-	if mountpoint -q /storage; then
-		/usr/bin/lume-playlists
-		chown -R game:game /home/game/.config/retroarch/playlists
+	if ! mountpoint -q /storage; then
+		einfo "No games partition: no playlists"
+		return 0
 	fi
-	eend 0
+	ebegin "Game playlists, in the background after the launcher"
+	env -u RC_SVCNAME start-stop-daemon --start --background \
+		--make-pidfile --pidfile "$pidfile" \
+		--stdout-logger "logger -t lume-playlists" --stderr-logger "logger -t lume-playlists" \
+		--exec /usr/libexec/lume/playlists-boot
+	eend $?
+}
+
+stop() {
+	# a run still going is ended; one that already finished is not an error
+	if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+		env -u RC_SVCNAME start-stop-daemon --stop --quiet --pidfile "$pidfile"
+	fi
+	rm -f "$pidfile"
+	return 0
 }

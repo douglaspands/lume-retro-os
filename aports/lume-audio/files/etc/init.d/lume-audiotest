@@ -1,7 +1,9 @@
 #!/sbin/openrc-run
 # BRING-UP ONLY (r36s-single-card, task 4.6): measures the real audio playback rate before
 # the frontend opens the sound card. Does nothing unless ROMS/system/etc/audiotest exists.
-# Enabled only on the R36S (rootfs/configure.sh).
+# In no runlevel since fast-boot 4.2 (the sound of the R36S was fixed on 2026-11-15, and the
+# launcher waited for this service on every boot). By hand, with the flag file and the
+# frontend stopped: /usr/libexec/lume/audiotest
 
 description="Bring-up: measure the R36S audio playback rate (only with the audiotest flag)"
 

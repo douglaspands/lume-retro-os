@@ -101,6 +101,7 @@ def _roots():
 
 # files created in a fragment after the move (they have no base commit entry)
 ADDED_AFTER_MOVE = {
+    "usr/libexec/lume/playlists-boot",   # fast-boot 4.2: the lists after the first frame
     # lume-link 3.1: another console on the USB port starts lume-link as the centre (lume-usb)
     "etc/udev/rules.d/90-lume-usb-link.rules",
     "usr/libexec/lume/power-profiles.sh",  # game-governor 1.1: profile validator (lume-power)
@@ -229,6 +230,13 @@ def test_aports_and_overlay_together_are_the_overlay_before_the_move():
 
 # files edited on purpose after the move (only their mode is still held to the base commit)
 EDITED_AFTER_MOVE = {
+    "etc/init.d/lume-hwsummary",   # fast-boot 4.2: the order of the boot
+    "etc/init.d/lume-usb",   # fast-boot 4.2: the order of the boot
+    "etc/init.d/lume-audiotest",   # fast-boot 4.2: the order of the boot
+    "etc/init.d/frontend",   # fast-boot 4.2: the order of the boot
+    "etc/init.d/lume-playlists",   # fast-boot 4.2: the order of the boot
+    "usr/libexec/lume/hwsummary",   # fast-boot 4.2: the order of the boot
+    "usr/libexec/lume/selftest-device",   # fast-boot 4.2: the order of the boot
     # 2026-11-19, the user: same cores on both consoles; Game Gear and SG-1000 added
     "usr/share/lume/systems.json",
     "usr/libexec/lume/hwinfo",     # 8.2: the fragments section

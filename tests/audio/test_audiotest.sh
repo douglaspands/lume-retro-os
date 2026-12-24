@@ -49,7 +49,7 @@ out=$($AT)
 check "aplay error: reported with its error" 'printf "%s\n" "$out" | grep -q "^audiotest: S16_LE FAILED"'
 unset FAKE_RC
 
-check "service: enabled only on the R36S" 'grep -q "add lume-audiotest default" rootfs/configure.sh'
+check "service: in no runlevel, the boot does not wait for it (fast-boot 4.2)" '! grep -q "add lume-audiotest" rootfs/configure.sh'
 
 rm -rf "$W"
 echo "failures: $FAILS"

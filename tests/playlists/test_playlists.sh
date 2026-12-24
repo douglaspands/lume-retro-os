@@ -99,6 +99,33 @@ $GEN -c "$CAT" -r "$R" -o "$O" -a x86_64 >/dev/null
 check "gba empty: old playlist removed" '[ ! -e "$O/Game Boy Advance.lpl" ]'
 check "RetroArch history kept" '[ -e "$O/content_history.lpl" ]'
 
+### the boot run (fast-boot 4.2): after the launcher's first frame, or at once with RetroArch
+PB=aports/lume-games/files/usr/libexec/lume/playlists-boot
+printf '#!/bin/sh\necho made >> "%s/made"\n' "$W" > "$W/gen"
+chmod +x "$W/gen"
+echo 'FRONTEND="lume"' > "$W/fe-lume"
+echo 'FRONTEND="retroarch"' > "$W/fe-ra"
+bootrun() {  # frontend.conf wait
+	FRONTEND_CONF=$1 WAIT=$2 FIRST_FRAME=$W/ff PLAYLISTS=$W/gen LISTS_DIR=$W/none \
+		DONE=$W/done busybox sh "$PB"
+}
+rm -f "$W/ff" "$W/made"
+echo old > "$W/done"
+bootrun "$W/fe-lume" 20 &
+sleep 1.5
+check "boot run: nothing is made before the first frame" '[ ! -e "$W/made" ] && [ ! -e "$W/done" ]'
+echo 7.5 > "$W/ff"
+wait
+check "boot run: made once after the first frame, then done" '[ "$(cat "$W/made")" = made ] && [ -e "$W/done" ]'
+rm -f "$W/ff" "$W/made" "$W/done"
+bootrun "$W/fe-lume" 1
+check "boot run: a launcher that never draws does not stop the lists" '[ -e "$W/made" ] && [ -e "$W/done" ]'
+rm -f "$W/made" "$W/done"
+bootrun "$W/fe-ra" 60 &
+sleep 1
+check "boot run: with RetroArch as the frontend it does not wait" '[ -e "$W/made" ] && [ -e "$W/done" ]'
+wait
+
 rm -rf "$W"
 echo "failures: $FAILS"
 [ $FAILS -eq 0 ]
