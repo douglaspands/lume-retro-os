@@ -160,7 +160,7 @@ def main() -> None:
               f"pending {' '.join(w['pending']) or '-'}")
     print("ready now (all dependencies done):")
     for r in report["ready"]:
-        print(f"  {r['node']:<5} wave {r['wave']} {r['executor']:<6} {r['model'] or '-':<7}"
+        print(f"  {r['node']:<5} wave {r['wave'] or '-'} {r['executor'] or '-':<6} {r['model'] or '-':<7}"
               f" {r['title']}")
     print("device windows:")
     for w in report["windows"]:
