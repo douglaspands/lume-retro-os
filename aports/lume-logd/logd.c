@@ -1322,6 +1322,7 @@ static void trace_sample(void)
 	} else {
 		char p[64], f[20][24], pcm[256], tasks[4096] = "", tp[64];
 		long long ticks;
+		int stopped;
 		DIR *d;
 		struct dirent *e;
 
@@ -1358,8 +1359,11 @@ static void trace_sample(void)
 		trace("fe=%s pid=%d st=%s utime=%s stime=%s threads=%s dri_fds=%d gpu_mhz=%s vblank=%s pcm=%s tasks=%s",
 		      fe_state, (int)pid, f[0], f[11], f[12], f[17], dri_fds(pid), gpu, vb, pcm, tasks);
 		/* hung: same process, (almost) no CPU, the vblank counter not moving (after a kick
-		 * only the CPU counts) */
-		if (pid == prev_pid && prev_ticks >= 0 && ticks <= prev_ticks + 2 &&
+		 * only the CPU counts). A stopped process (T) is not: the Lume menu holds the game
+		 * with SIGSTOP for as long as it is open, also while a call to another console waits
+		 * (R36S, 2026-12-24: the caller's game was killed after 10 s) */
+		stopped = f[0][0] == 'T';
+		if (!stopped && pid == prev_pid && prev_ticks >= 0 && ticks <= prev_ticks + 2 &&
 		    (!*vb || !strcmp(vb, prev_vb) || pid == kicked_pid)) {
 			hang++;
 		} else {
@@ -1437,7 +1441,9 @@ static void trace_sample(void)
 				prev_pid = 0;
 			}
 		}
-		if (!strcmp(fe_state, "no_answer")) {
+		if (stopped) {
+			noans = 0;
+		} else if (!strcmp(fe_state, "no_answer")) {
 			noans++;
 			if (noans == NOANS_LIMIT)
 				event("frontend", "FAIL", "retroarch pid %d alive but no answer for %ds; see trace/boot-%s.log",

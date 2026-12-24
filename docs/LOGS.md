@@ -919,7 +919,8 @@ frontend mudou e a descarga em lote (`flush`).
   processo do RetroArch passa 2 amostras seguidas (10 s) **sem usar CPU** (no máximo 2
   ticks) e com o `vblank` parado (ou sem `vblank`, na VM). Quem só está carregando um jogo
   grande usa CPU e nunca é declarado travado, e um processo bloqueado com o `vblank`
-  subindo também não. Ao declarar, o `events.log` ganha `frontend FAIL retroarch pid <pid>
+  subindo também não, nem um processo parado de propósito (estado `T`: o menu do Lume segura o
+  jogo com `SIGSTOP` enquanto está aberto). Ao declarar, o `events.log` ganha `frontend FAIL retroarch pid <pid>
   hung: blocked with no CPU and no display vblank for 10s`, o instantâneo é gravado e
   descarregado no cartão, e só então o processo é morto (`kill -9`) para a sessão reiniciar o
   frontend no menu (`frontend OK recovery <n> of 3: killed the hung retroarch`). São no

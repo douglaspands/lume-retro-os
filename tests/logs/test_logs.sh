@@ -397,6 +397,18 @@ check "hang: the snapshot carries the display state" 'grep -q "=== snapshot of r
 wait "$FAKE" 2>/dev/null
 check "hang: the recovery killed the process and logged it" '! kill -0 $FAKE 2>/dev/null && grep -q "frontend OK recovery 1 of 2: killed the hung retroarch pid $FAKE" $LOGS_DIR/events.log'
 
+# a process stopped on purpose (the Lume menu, SIGSTOP) is not hung, however long it takes
+reset_hang
+"$W/bin/retroarch" &
+FAKE=$!
+sleep 1
+kill -STOP "$FAKE"
+trace_sample; trace_sample; trace_sample; trace_sample; trace_sample
+check "hang: a stopped process (the menu is open) is left alone" 'kill -0 $FAKE 2>/dev/null && ! grep -q "frontend FAIL" $LOGS_DIR/events.log 2>/dev/null'
+kill -CONT "$FAKE"
+kill -9 "$FAKE" 2>/dev/null
+wait "$FAKE" 2>/dev/null
+
 # the same detection with RECOVER_MAX=0 only logs: the process stays alive
 reset_hang
 RECOVER_MAX=0

@@ -771,8 +771,9 @@ trace_sample() {
 		trace "fe=$FE_STATE pid=$pid $line dri_fds=$dri gpu_mhz=$gpu vblank=$vb pcm=$PCM tasks=$th"
 		# Hung = same process, (almost) no CPU used since the last sample and the display
 		# vblank counter not moving. A frontend that is only loading a big game uses CPU.
-		# After a kick only the CPU counts (see KICKED_PID).
-		if [ "$pid" = "$PREV_PID" ] && [ -n "$PREV_TICKS" ] && [ "$ticks" -le $((PREV_TICKS + 2)) ] &&
+		# After a kick only the CPU counts (see KICKED_PID). A stopped process (T) is not
+		# hung: the Lume menu holds the game with SIGSTOP for as long as it is open.
+		if [ "$st" != T ] && [ "$pid" = "$PREV_PID" ] && [ -n "$PREV_TICKS" ] && [ "$ticks" -le $((PREV_TICKS + 2)) ] &&
 			{ [ -z "$vb" ] || [ "$vb" = "$PREV_VB" ] || [ "$pid" = "$KICKED_PID" ]; }; then
 			HANG=$((HANG + 1))
 		else
@@ -839,7 +840,9 @@ trace_sample() {
 				PREV_PID=""
 			fi
 		fi
-		if [ "$FE_STATE" = no_answer ]; then
+		if [ "$st" = T ]; then
+			NOANS=0
+		elif [ "$FE_STATE" = no_answer ]; then
 			NOANS=$((NOANS + 1))
 			if [ "$NOANS" -eq "$NOANS_LIMIT" ]; then
 				event frontend FAIL "retroarch pid $pid alive but no answer for $((NOANS * LOG_INTERVAL))s; see trace/boot-$(boot_n).log"

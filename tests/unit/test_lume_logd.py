@@ -473,6 +473,17 @@ def test_the_emulator_started_after_its_wrapper_is_found_in_the_next_sample(exe,
     assert f"pid={wrapper.pid} " in t[0] and f"pid={started['p'].pid} " in t[1], t
 
 
+def test_a_game_stopped_by_the_menu_is_never_hung(exe, world):
+    """the Lume menu holds the game with SIGSTOP; no vblank counter, as on the R36S"""
+    ra = world.spawn("retroarch")
+    ra.send_signal(signal.SIGSTOP)
+    world.fake_ra([(None, None)])
+    world.run(exe, 6, RECOVER_MAX=2, KICK_MAX=0)
+    assert ra.poll() is None
+    assert not any(e.startswith("frontend FAIL") for e in world.events()), world.events()
+    ra.send_signal(signal.SIGCONT)
+
+
 def test_hang_with_recovery_off_only_logs(exe, world):
     world.interrupts.write_text("171:       100          0 GIC-0 118 Level     1c0c000.lcd-controller\n")
     ra = world.spawn("retroarch")
