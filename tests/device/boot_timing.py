@@ -187,7 +187,7 @@ def wait_boot_log(remote, sleep, now) -> None:
     """bootlog leaves the path of the log in RAM once the file is whole on the card."""
     end = now() + LOG_TIMEOUT
     while True:
-        if remote.run(f"cat {RUN_DIR}/bootlog 2>/dev/null || true").strip():
+        if remote.run(f"cat /run/lume/bootlog 2>/dev/null || true").strip():
             return
         if now() >= end:
             raise SeriesError(f"no boot log {LOG_TIMEOUT:g}s after the boot completed")
