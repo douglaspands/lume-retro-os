@@ -139,6 +139,40 @@ echo 16.874312 > "$FIRST_FRAME"
 run_bootlog
 check "without ROMS: the log on BOOT has the steps" 'steps_of "$W/boot/logs/boot-1.log" | grep -qx "first-frame 16.874312"'
 
+### the first random seed of the card (fast-boot 2.2)
+export SEED_PROG=$W/seedrng SEED_BLOCK=$W/block SEED_KMSG=$W/kmsg LOGS_MOUNT=$W/storage
+SEEDS=$W/storage/system/random/ab12
+mkdir -p "$W/sys/mmcblk0/mmcblk0p2" "$W/sys/mmcblk0/device" "$W/block"
+echo ab12 > "$W/sys/mmcblk0/device/cid"
+ln -s ../sys/mmcblk0/mmcblk0p2 "$W/block/mmcblk0p2"
+seed_boot() {  # what seedrng leaves
+	printf '#!/bin/sh\necho run >> %s/seedruns\nmkdir "$2"\necho new > "$2/%s"\n' "$W" "$1" > "$SEED_PROG"
+	chmod +x "$SEED_PROG"
+	: > "$W/kmsg"; : > "$W/seedruns"
+	echo "/dev/mmcblk0p2 $W/storage exfat rw,noatime 0 0" > "$W/mounts"
+	echo 16.874312 > "$FIRST_FRAME"
+	run_bootlog
+}
+fresh
+seed_boot seed.credit
+check "no seed: saved once the launcher is up" \
+	'[ -s "$SEEDS/seed.credit" ] && [ "$(cat "$W/kmsg")" = "<5>lume: random seed: first one of this card saved for the next boot" ]'
+echo old > "$SEEDS/seed.credit"
+seed_boot seed.credit
+check "a good seed there: not touched, no line" \
+	'[ "$(cat "$SEEDS/seed.credit")" = old ] && [ ! -s "$W/seedruns" ] && [ ! -s "$W/kmsg" ]'
+fresh
+seed_boot seed.no-credit
+check "random numbers still not ready: said, and the log is written" \
+	'[ "$(cat "$W/kmsg")" = "<5>lume: random seed: first one of this card not saved" ] && [ -s "$LOG" ]'
+fresh
+rm -f "$SEED_PROG"
+: > "$W/kmsg"
+echo "/dev/mmcblk0p2 $W/storage exfat rw,noatime 0 0" > "$W/mounts"
+echo 16.874312 > "$FIRST_FRAME"
+run_bootlog
+check "no seedrng: said, and the log is written" 'grep -q "not saved$" "$W/kmsg" && [ -s "$LOG" ]'
+
 rm -rf "$W"
 echo "failures: $FAILS"
 [ "$FAILS" -eq 0 ]

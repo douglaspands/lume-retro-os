@@ -1261,6 +1261,7 @@ por ninguém; saíram (um arquivo antigo com eles continua carregando, os campos
 | `ROMS/system/display/brightness` | o brilho salvo (ver "Brilho salvo") |
 | `ROMS/system/network/` | as redes Wi-Fi salvas e o estado do rádio (ver "Pedidos de Wi-Fi") |
 | `ROMS/system/bluetooth/` | os pareamentos do Bluetooth, o estado ligado/desligado e o último fone (ver "Pedidos de Bluetooth") |
+| `ROMS/system/random/` | do sistema, não do launcher: a semente dos números aleatórios do kernel, trocada a cada boot (ver `docs/LOGS.md`, "Tempos do boot"; apagar é seguro) |
 | `ROMS/system/lume/themes/` | seus temas (`<id>/theme.toml`) e logos dos consoles (`<id>/icons/<sistema>.png`); o `LEIA-ME.txt` da pasta explica o formato |
 | `ROMS/system/lume/systems/<id>.toml` | opções do console |
 | `ROMS/system/lume/games/<id>.toml` | opções de cada jogo (só o que difere) |

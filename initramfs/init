@@ -23,6 +23,7 @@ stty -F /dev/tty1 -echo 2>/dev/null
 . /lib/brightness.sh
 . /lib/battery.sh
 . /lib/splash.sh
+. /lib/seed.sh
 
 # Battery boot guard (game-experience-tuning 14.2, P-122): discharging below the boot minimum,
 # power off now, before anything touches the card (lib/battery.sh)
@@ -176,6 +177,8 @@ mount_root "$BOARD" /boot /slots /lower /rw /newroot /modules
 
 if [ -n "$ROMS_MOUNTED" ]; then
 	if mount --move /roms /newroot/storage; then
+		# the random numbers' seed of the card, in the background (fast-boot D3, lib/seed.sh)
+		seed_start /newroot "$(part_node "$DISK" 2)"
 		# the ids come from a text file of the build, never from jq here: libjq asks for random
 		# numbers, and the kernel has none ready this early (5 s on the GA36, fast-boot D2)
 		SYSTEM_IDS=""

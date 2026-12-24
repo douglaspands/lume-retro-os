@@ -227,6 +227,22 @@ first-frame 16.874312
 `-` é etapa sem marca (sem `ROMS`, sem frontend, ou `first-frame` de outro frontend); `none`, só em
 `first-frame`, é o launcher que não desenhou.
 
+**Semente dos números aleatórios** (`fast-boot` 2.2). Com a `ROMS` montada, o initramfs deixa uma
+linha `lume: random seed: ...` no log do kernel, sem segurar o boot (pode sair depois de
+`services starting`), e nunca com `ERROR`:
+
+| Linha, depois de `lume: random seed: ` | Significado |
+| :--- | :--- |
+| `256 bits credited, new one saved` | o normal: o gerador do kernel ficou pronto com a semente do cartão, e a do próximo boot já está gravada. O `random: crng init done` sai logo antes, ou mais cedo se o kernel ficou pronto sozinho |
+| `none on this card, the new one does not count yet` | primeiro boot do cartão, cartão copiado, semente vazia ou perdida num corte de energia: o boot segue sem ela |
+| `<n> bits credited, the new one does not count yet` | semente truncada: menos de 256 bits não deixam o gerador pronto |
+| `failed (code <n>): <motivo>` | cartão só leitura ou pasta que não pode ser gravada; `<motivo>` é a mensagem do `seedrng` |
+| `not used: <motivo>` | sem o `seedrng` na raiz, ou parado depois de 10 s |
+| `first one of this card saved for the next boot` (ou `not saved`) | do `bootlog`, depois do primeiro quadro, só quando o cartão está sem uma semente que valha |
+
+A semente fica em `ROMS/system/random/<id do cartão>/` (`seed.credit`, 32 bytes). Apagar a pasta é
+seguro. Quem lê o cartão lê a semente, como já é com as senhas do Wi-Fi.
+
 **De onde vem o primeiro quadro.** O `lume-ui` roda como `game`, que não escreve no `/dev/kmsg`.
 Ele lê o `CLOCK_MONOTONIC` logo depois da segunda apresentação do primeiro quadro (a mesma imagem é
 apresentada duas vezes, porque no GA36 a primeira troca pode não aparecer) e uma thread grava o
