@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Lume Tennis: protótipo visual</title>
+<style>
+  body { margin: 0; padding: 16px; background: #15171c; color: #e8e8ec; font: 15px sans-serif; }
+  .row { display: flex; gap: 16px; }
+  canvas { background: #000; border-radius: 6px; max-width: 100%; }
+  figure { margin: 0; } figcaption { margin: 0 0 6px; }
+  nav { margin: 0 0 14px; } button { font: inherit; padding: 6px 12px; margin-right: 6px; }
+</style>
+<nav></nav>
+<div class="row">
+  <figure><figcaption>R36S</figcaption><canvas id="a" width="640" height="480"></canvas></figure>
+  <figure><figcaption>GA36</figcaption><canvas id="b" width="640" height="480"></canvas></figure>
+</div>
+<script>
+// Visual prototype only: the same world drawn twice, each time from behind its own player.
+// World: x across, y along (net at 0), z up, in metres. ?scene=<name>&t=<seconds> freezes a frame.
+const COURT = { hw: 5.5, hl: 11.9, service: 6.4, net: 1.1 };
+const CAM = { y: -30, h: 13, f: 612, horizon: -40 };
+const BLUE = '#3f8cff', RED = '#ff5a4f';
+const SCENES = { serve: 'Saque', rally: 'Troca de bolas', point: 'Ponto', waiting: 'Esperando', lost: 'Conexão perdida' };
+const q = new URLSearchParams(location.search);
+let scene = SCENES[q.get('scene')] ? q.get('scene') : 'rally';
+const frozen = q.has('t') ? Number(q.get('t')) : null;
+
+function project(x, y, z) {
+  const d = y - CAM.y, k = CAM.f / d;
+  return { x: 320 + x * k, y: CAM.horizon + (CAM.h - z) * k, k };
+}
+function poly(c, pts, fill) {
+  c.beginPath();
+  pts.forEach((p, i) => { const s = project(...p); i ? c.lineTo(s.x, s.y) : c.moveTo(s.x, s.y); });
+  c.closePath(); c.fillStyle = fill; c.fill();
+}
+const rect = (c, x0, y0, x1, y1, f) => poly(c, [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]], f);
+function court(c) {
+  c.fillStyle = '#1f6b4a'; c.fillRect(0, 0, 640, 480);
+  c.fillStyle = '#143a4a'; c.fillRect(0, 0, 640, 92);
+  c.fillStyle = '#1b4c60'; for (let i = 0; i < 40; i++) c.fillRect(i * 16 + 3, 66 + (i * 7) % 9, 10, 26);
+  const { hw, hl, service } = COURT, w = 0.13;
+  rect(c, -hw, -hl, hw, hl, '#2f7fb8');
+  const line = (x0, y0, x1, y1) => rect(c, x0, y0, x1, y1, '#f4f6f8');
+  line(-hw, -hl, -hw + w, hl); line(hw - w, -hl, hw, hl);
+  line(-hw, -hl, hw, -hl + w); line(-hw, hl - w * 2, hw, hl);
+  line(-hw, -service, hw, -service + w); line(-hw, service, hw, service + w * 1.6);
+  line(-w / 2, -service, w / 2, service);
+}
+function net(c) {
+  const e = COURT.hw + 0.6, h = COURT.net;
+  poly(c, [[-e, 0, 0], [e, 0, 0], [e, 0, h], [-e, 0, h]], 'rgba(12,18,26,.45)');
+  poly(c, [[-e, 0, h - 0.14], [e, 0, h - 0.14], [e, 0, h], [-e, 0, h]], '#ffffff');
+}
+function player(c, p, color, back, swing) {
+  const s = project(p.x, p.y, 0), u = s.k * 2.4 / 100;       // 100 units tall
+  c.save(); c.translate(s.x, s.y); c.scale(u, u);
+  const box = (x, y, w, h, r, f) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = f; c.fill(); };
+  const disc = (x, y, r, f) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = f; c.fill(); };
+  c.beginPath(); c.ellipse(0, 0, 30, 9, 0, 0, 7); c.fillStyle = 'rgba(0,0,0,.35)'; c.fill();
+  const step = Math.sin(p.run || 0) * 7;
+  box(-15, -30 + Math.max(0, step), 11, 30 - Math.max(0, step), 4, '#e9b48c');
+  box(4, -30 + Math.max(0, -step), 11, 30 - Math.max(0, -step), 4, '#e9b48c');
+  box(-18, -40, 36, 16, 5, '#ffffff');
+  box(-19, -70, 38, 36, 10, color);
+  const side = back ? 1 : -1;                                 // both are right-handed
+  c.save(); c.translate(side * 18, -62); c.rotate(side * (0.9 - swing * 2.6));
+  box(-4, 0, 9, 26, 4, '#e9b48c'); box(-1, 24, 4, 14, 1, '#333');
+  c.beginPath(); c.ellipse(1, 50, 11, 15, 0, 0, 7); c.fillStyle = 'rgba(255,255,255,.35)'; c.fill();
+  c.lineWidth = 3; c.strokeStyle = '#ffd34d'; c.stroke(); c.restore();
+  disc(0, -83, 16, back ? '#5b3a24' : '#e9b48c');
+  c.beginPath(); c.arc(0, -86, 17, Math.PI, 0); c.closePath(); c.fillStyle = color; c.fill();
+  if (back) box(-17, -88, 34, 4, 2, '#fff');
+  else { box(-19, -88, 38, 5, 2, '#fff'); disc(-6, -79, 2.4, '#222'); disc(6, -79, 2.4, '#222'); }
+  c.restore();
+}
+function ball(c, b) {
+  if (b.mark) {
+    const m = project(b.mark.x, b.mark.y, 0);
+    c.beginPath(); c.ellipse(m.x, m.y, m.k * 0.55, m.k * 0.24, 0, 0, 7);
+    c.lineWidth = 3; c.strokeStyle = '#ffe04a'; c.stroke();
+  }
+  const g = project(b.x, b.y, 0), s = project(b.x, b.y, b.z);
+  c.beginPath(); c.ellipse(g.x, g.y, g.k * 0.2, g.k * 0.08, 0, 0, 7); c.fillStyle = 'rgba(0,0,0,.4)'; c.fill();
+  c.beginPath(); c.arc(s.x, s.y, Math.max(4, s.k * 0.2), 0, 7); c.fillStyle = '#e6ff3d'; c.fill();
+  c.lineWidth = 1; c.strokeStyle = '#6b7a00'; c.stroke();
+}
+function text(c, s, x, y, size, color = '#fff', align = 'center') {
+  c.font = `bold ${size}px sans-serif`; c.textAlign = align; c.textBaseline = 'middle';
+  c.fillStyle = color; c.fillText(s, x, y);
+}
+function panel(c, x, y, w, h, f = 'rgba(10,14,22,.82)') { c.beginPath(); c.roundRect(x, y, w, h, 8); c.fillStyle = f; c.fill(); }
+function score(c, me, pts) {
+  panel(c, 12, 12, 176, 60);
+  const other = 1 - me, names = ['R36S', 'GA36'], col = [BLUE, RED];
+  [me, other].forEach((who, i) => {
+    const y = 28 + i * 28;
+    c.fillStyle = col[who]; c.fillRect(20, y - 8, 6, 16);
+    text(c, names[who], 34, y, 18, '#fff', 'left');
+    text(c, String([1, 0][who]), 118, y, 18, '#aeb6c4'); text(c, pts[who], 160, y, 20);
+  });
+}
+function netline(c) {
+  panel(c, 12, 446, 616, 26);
+  text(c, 'REDE  ida e volta 6 ms   espera 0 ms   conferências 42   diferenças 0', 320, 460, 15, '#b9f5c4');
+}
+function banner(c, a, b) {
+  panel(c, 120, 190, 400, 92); text(c, a, 320, 222, 30); text(c, b, 320, 258, 18, '#cfd6e2');
+}
+
+// a scripted rally: each stroke goes from one side to the other in 1.5 s, one bounce on the way
+const HITS = [[-2, -12], [3, 11.5], [-3.5, -12], [-2.5, 12], [2.5, -11.5], [1, 12]];
+function world(t) {
+  const n = HITS.length, T = 1.5, i = Math.floor(t / T) % n, u = (t % T) / T;
+  const A = HITS[i], B = HITS[(i + 1) % n], P = HITS[(i + 2) % n], bt = 0.72;
+  const mix = (a, b, v) => a + (b - a) * v, ease = v => v * v * (3 - 2 * v);
+  const z = u < bt ? 1.1 * (1 - u / bt) + 9.5 * (u / bt) * (1 - u / bt) : 4.4 * ((u - bt) / (1 - bt)) * (1.25 - (u - bt) / (1 - bt));
+  const b = { x: mix(A[0], B[0], u), y: mix(A[1], B[1], u), z, mark: u < bt ? { x: mix(A[0], B[0], bt), y: mix(A[1], B[1], bt) } : null };
+  const prev = HITS[(i + n - 1) % n];
+  const hitter = { x: mix(A[0], P[0], ease(u)) - 0.9 * Math.sign(-A[1]), y: mix(A[1], P[1], u), run: t * 14, swing: Math.max(0, 1 - u * 5) };
+  const taker = { x: mix(prev[0], B[0], 1) - 0.9 * Math.sign(-B[1]), y: B[1], run: 0, swing: u > 0.92 ? (u - 0.92) * 12 : 0 };
+  if (u < 0.6) { taker.x += (1 - ease(u / 0.6)) * 1.6 * (B[0] > 0 ? -1 : 1); taker.run = t * 14; }
+  return { b, p: A[1] < 0 ? [hitter, taker] : [taker, hitter] };
+}
+function draw(c, me, t) {
+  let w = world(t);
+  if (scene === 'serve') w = { b: { x: 1.9, y: -12.1, z: 3.1 }, p: [{ x: 1.2, y: -12.4, swing: 0.9 }, { x: -2.6, y: 12.2, swing: 0 }] };
+  if (scene === 'point') w = { b: { x: 4.6, y: 13.5, z: 0.4 }, p: [{ x: -1.5, y: -11, swing: 0.4 }, { x: 1.2, y: 12.2, swing: 0.3 }] };
+  const f = me ? -1 : 1, flip = o => o && { ...o, x: o.x * f, y: o.y * f };
+  const mine = flip(w.p[me]), theirs = flip(w.p[1 - me]), b = { ...flip(w.b), mark: flip(w.b.mark) };
+  court(c);
+  if (scene === 'waiting') { player(c, { x: 0, y: -12 }, me ? RED : BLUE, true, 0); net(c); banner(c, 'Esperando o outro console', 'A partida começa sozinha'); return; }
+  const col = [BLUE, RED];
+  if (b.y > 0) { player(c, theirs, col[1 - me], false, theirs.swing); ball(c, b); net(c); }
+  else { player(c, theirs, col[1 - me], false, theirs.swing); net(c); if (b.y > mine.y) ball(c, b); }
+  player(c, mine, col[me], true, mine.swing);
+  if (b.y <= mine.y) ball(c, b);
+  score(c, me, scene === 'point' ? ['40', '15'] : ['30', '15']);
+  if (scene === 'rally') netline(c);
+  if (scene === 'serve') {
+    if (me === 0) { panel(c, 130, 436, 380, 34); text(c, 'B Efeito    A Forte    X Lob    ◀▶ Mira', 320, 454, 18); }
+    else { panel(c, 230, 436, 180, 34); text(c, 'Saque do R36S', 320, 454, 18); }
+  }
+  if (scene === 'point') banner(c, me === 0 ? 'Ponto seu!' : 'Ponto do R36S', '40 – 15');
+  if (scene === 'lost') banner(c, 'O outro console saiu', 'Fn + Start volta para a lista de jogos');
+}
+const nav = document.querySelector('nav');
+for (const [k, v] of Object.entries(SCENES)) {
+  const b = document.createElement('button'); b.textContent = v; b.onclick = () => { scene = k; }; nav.append(b);
+}
+const A = document.getElementById('a').getContext('2d'), B = document.getElementById('b').getContext('2d');
+function frame(ms) {
+  const t = frozen ?? ms / 1000; draw(A, 0, t); draw(B, 1, t);
+  if (frozen === null) requestAnimationFrame(frame);
+}
+frame(0);
+if (frozen === null) requestAnimationFrame(frame);
+</script>
+</html>

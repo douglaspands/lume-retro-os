@@ -1,0 +1,47 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** `GA36`, `R36S`, `USUARIO`, `MERGE`. Esta change não usa `CPU`, `ARCH` nem `TREE`: não há build. Outras changes ativas no branch que dividem os consoles: `lume-link`, `launcher-adjustments`, `battery-tracking`, `lume-integration`, `r36s-gpu-wake`.
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | AG | opus | 1 |
+| 1.2 | 1.1 | USUARIO | PR | — | 1 |
+| 2.1 | 1.2 | — | AG | opus | 2 |
+| 2.2 | 2.1 | — | AG | opus | 3 |
+| 2.3 | 2.2 | — | AG | opus | 4 |
+| 2.4 | 2.3 | MERGE | PR | — | 4 |
+| 3.1 | 2.4 | GA36, R36S | PR | — | 5 |
+| 3.2 | 3.1 | GA36, R36S | PR | — | 5 |
+| 3.3 | 3.2 | GA36, R36S, USUARIO | PR | — | 6 |
+
+Modelos aprovados pelo usuário em 2026-12-24 (opus nos quatro nós AG). Cada nó AG é um agente novo, sem o contexto da conversa (D10), um por vez.
+
+```
+1.1 revisão ─ 1.2 visual ─ 2.1 jogo ─ 2.2 testes ─ 2.3 revisão ─ 2.4 merge ─ 3.1 boa ─ 3.2 defeitos ─ 3.3 usuário
+```
+
+O caminho crítico é a linha inteira: as etapas dependem uma da outra.
+
+**Ondas:** 1 documentos e visual; 2 jogo; 3 testes; 4 revisão e merge; 5 consoles sem o usuário; 6 usuário.
+
+**Janela de aparelho:** uma só (3.3), que pode juntar as provas do `lume-link` com o cabo direto.
+
+## 1. Documentos e visual
+
+- [x] 1.1 (2026-12-24, agente `opus` sem contexto: 14 achados e 5 menores, aceitos; os principais conferidos no código. Recusado: tirar o teste do convite, que ganhou um julgamento próprio. As telas que faltam no protótipo, final, versão e aberto sem partida, usam a mesma faixa de aviso das outras) Revisão da proposta, da spec e do design por um agente novo, contra o código que eles citam. Verificação: cada achado corrigido nos documentos ou recusado com o motivo; `openspec validate lume-tennis --strict` passa.
+- [x] 1.2 (2026-12-24: aprovado pelo usuário, sem ajustes) O usuário aprova o visual do protótipo (`prototype/index.html`). Verificação: a aprovação e os ajustes pedidos anotados aqui.
+
+## 2. Jogo e testes
+
+- [ ] 2.1 O jogo em `tests/device/love/tennis/` (D1 a D7), com a tabela de ajustes no topo de `sim.lua` a entrada do jogo em `GAMES` do `link_love.py` e a seção em `docs/LUME-LINK.md`. Verificação: no `luajit` do PC, dois robôs jogam uma partida inteira só com `sim.lua` e `bot.lua`, com pontos dos dois lados e um vencedor; o `.love` é montado por `link_love.build`.
+- [ ] 2.2 Testes escritos por outro agente a partir da spec: regras e placar, golpes, simetria da câmera e do direcional, repetição (as mesmas entradas dão o mesmo hash), duas partidas ligadas pelo transporte em memória (atraso, 1 s de silêncio, mais de 4 s de silêncio, fechamento antes e depois do `HELLO`, versão diferente, jogar de novo, toque durante uma parada), o `mark` de referência; os cenários em `link_love.py` (D8) e o tênis em `link_love_invite.py` (`peer=playing`, conferências, 0 diferença), com teste de unidade dos julgamentos. Verificação: os testes novos e os de `test_link_love.py` passam; cada defeito achado no jogo é corrigido com o teste que o mostrou.
+- [ ] 2.3 Revisão do código por um agente novo, com a spec na mão. Verificação: achados confirmados corrigidos com teste; os recusados com o motivo.
+- [ ] 2.4 Merge no branch ativo. Verificação: a suíte de unidade completa passa depois do merge.
+
+## 3. Consoles
+
+- [ ] 3.1 Cenário `good` nos dois consoles pelo proxy do PC, R36S como centro e depois GA36 como centro. Verificação: os nomes de X e Select no LÖVE conferidos nos dois; `link_love.py --game tennis --scenario good --seconds 60` passa nos dois sentidos, e uma vez com `--seconds 300`, que inclui uma partida até o fim; as medidas anotadas em `docs/LUME-LINK.md`.
+- [ ] 3.2 Cenários `delay`, `loss` e `cut` pelo proxy, e uma partida pelo convite do launcher (`link_love_invite.py`). Verificação: os quatro passam; as medidas anotadas.
+- [ ] 3.3 O usuário joga uma partida inteira pelo cabo direto, com `Lume Tennis.love` nos dois cartões. Verificação: uma partida de 3 games sem queda e sem diferença, o cabo tirado mostra o aviso em até 5 s, e os ajustes de velocidade e alcance pedidos por ele aplicados.
