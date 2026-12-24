@@ -22,6 +22,12 @@ fn main() -> ExitCode {
     let log = |m: &str| lume_core::log::line("lume-ui", m);
     use lume_core::steptimes::monotonic_us;
     let mut marks = lume_ui::startmarks::StartMarks::new(monotonic_us());
+    // The three faces of the text, each in its own thread from the first moment: preparing one
+    // takes 0.3 to 0.5 s of a core on the R36S, and nothing needs them before the canvas
+    // (fast-boot 5.2)
+    let regular = std::thread::spawn(lume_ui::font::Font::bundled);
+    let medium = std::thread::spawn(lume_ui::font::Font::bundled_medium);
+    let bold = std::thread::spawn(lume_ui::font::Font::bundled_bold);
     let loaded = match lume_core::catalog::load_all("lume-ui", true) {
         Ok(l) => l,
         Err(e) => {
@@ -42,16 +48,15 @@ fn main() -> ExitCode {
     let mut app = App::new(paths, loaded.catalog, loaded.runners, &lume_core::paths::arch(), RealSystem::new());
     marks.mark("library", monotonic_us());
 
-    let Some(font) = lume_ui::font::Font::bundled() else {
-        log("no font in /usr/share/lume/fonts");
-        return ExitCode::FAILURE;
-    };
-    marks.mark("font", monotonic_us());
     // linear scaling (SDL2's SDL_RENDER_SCALE_QUALITY=1, removed in SDL3): set on each texture
     // by lume_ui::sdl, as the Dock's logos and symbols are masks drawn smaller than decoded
     // LUME_SCREENSHOT=out.png [LUME_KEYS=Right,A,...] [LUME_SIZE=640x480]: draws one frame in
     // software after those buttons and saves it (documentation and visual checks; no screen)
     if let Some(out) = std::env::var_os("LUME_SCREENSHOT") {
+        let Some(font) = regular.join().ok().flatten() else {
+            log("no font in /usr/share/lume/fonts");
+            return ExitCode::FAILURE;
+        };
         return screenshot(&mut app, font, std::path::Path::new(&out));
     }
     // RetroArch's language follows the launcher's (9.1); not in a screenshot run on a PC
@@ -113,7 +118,12 @@ fn main() -> ExitCode {
     log(&format!("video {}, renderer {}, {w}x{h}", sdl2_driver_name(video.current_video_driver()), canvas.renderer_name));
     sdl.mouse().show_cursor(false);
     let creator = canvas.texture_creator();
-    let mut c = SdlCanvas::new(canvas, creator, font).with_faces(lume_ui::font::Font::bundled_medium(), lume_ui::font::Font::bundled_bold());
+    let Some(font) = regular.join().ok().flatten() else {
+        log("no font in /usr/share/lume/fonts");
+        return ExitCode::FAILURE;
+    };
+    let mut c = SdlCanvas::new(canvas, creator, font).with_faces(medium.join().ok().flatten(), bold.join().ok().flatten());
+    marks.mark("fonts", monotonic_us());
     let mut pump = sdl.event_pump().expect("SDL event pump");
     // The threads wake the loop through this channel, not SDL's queue: SDL_WaitEvent has no
     // real wait on KMSDRM and polls every millisecond (42% of a core on the GA36, 2026-11-14).
