@@ -52,14 +52,14 @@ launcher   1.3 -> 5.1 -> 5.2 -> 5.3, 5.4, 5.5 -> 7.1 -> 7.3
 
 - [x] 1.1 Marcas de etapa e evento de fim de boot (D1): congelar o formato das linhas (initramfs, raiz, `ROMS`, serviços, frontend, primeiro quadro), a do `lume-ui` depois do primeiro quadro e o evento do `bootlog`, mantendo o texto `frontend in <s>s from kernel`; "sem primeiro quadro" quando o launcher não desenha. Verificação: testes de unidade do formato, do `bootlog` e dos leitores (`push`, `dev`, `integration_check.py`).
 - [x] 1.2 `tests/device/boot_timing.py`: reinicia o console N vezes, lê as etapas e escreve a tabela (mediana, menor e maior) e a comparação entre dois builds. Verificação: testes de unidade com logs de exemplo.
-- [ ] 1.3 Linha de base nos dois consoles (J1): build só com a 1.1, 5 boots cada. O tempo antes do kernel (D9) foi para a P-154. Verificação: tabela no `design.md`.
+- [x] 1.3 (**encerrada sem o build só com a 1.1**, dispensado pelo usuário em 2026-12-24: a base é a tabela do Contexto no `design.md`, medida até o frontend, e o `20261223-231621`, o primeiro build com o primeiro quadro medido) Linha de base nos dois consoles (J1): build só com a 1.1, 5 boots cada. O tempo antes do kernel (D9) foi para a P-154. Verificação: tabela no `design.md`.
 
 ## 2. Initramfs
 
 - [x] 2.1 Lista dos sistemas gerada no build e lida pelo `init` sem `jq` (D2); com o arquivo ausente, as pastas básicas são criadas e o log registra. Verificação: teste que compara a lista com o `systems.json` e os testes do `init`.
 - [x] 2.2 Semente do gerador com o `seedrng` (D3): o busybox do initramfs não tem o applet, mas a raiz do sistema tem o do OpenRC (`/usr/libexec/rc/sbin/seedrng`, visto em 2026-12-23): chamá-lo de lá e conferir se credita a semente num exFAT (mesclado em 2026-12-23; conferido nos dois consoles em 2026-12-24: `random seed: 256 bits credited, new one saved`, gravada no exFAT). Verificação: testes com pasta ausente, somente leitura e semente truncada.
 - [x] 2.3 (provada no R36S em 2026-12-24, `design.md`, Resultados) Serial quieta (D4): `loglevel` nos dois `kernel.config`, o arquivo `verbose` da `BOOT` no `init` e no `rc-tee`, e as listas de pacotes dos slots sem um `awk` por linha. Verificação: testes do `init` e do `rc-tee` nos dois modos; erro de montagem na tela e na serial.
-- [ ] 2.4 Build e prova nos dois consoles (J2), um passo por vez para confirmar a causa da parada: primeiro só a 2.1, depois as outras. Verificação: a parada antes da `ROMS` some do log; 5 boots por passo; log do cartão completo; modo `verbose`.
+- [x] 2.4 (**encerrada sem os passos separados**, dispensados pelo usuário em 2026-12-24) Build e prova nos dois consoles (J2), um passo por vez para confirmar a causa da parada: primeiro só a 2.1, depois as outras. Verificação: a parada antes da `ROMS` some do log; 5 boots por passo; log do cartão completo; modo `verbose`.
   - **Feito em 2026-12-23 e 24:** a parada sumiu nos dois consoles, 5 boots por build, log completo e modo `verbose` (R36S). **Não feito:** os passos separados; a 2.1, a 2.2 e a 2.3 entraram juntas no `20261223-231621`, então a causa da parada (o `jq`) não foi isolada.
 
 
