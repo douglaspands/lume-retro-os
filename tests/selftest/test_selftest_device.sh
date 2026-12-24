@@ -79,6 +79,12 @@ check "no scan line and no scan running: lume-index-scan fails" '[ $RC = 1 ] && 
 fake_console ga36; echo "1700000000 7 boot FAIL timeout" > "$W/c/logs/events.log"; run_device
 check "boot not completed: boot-completed fails" '[ $RC = 1 ] && grep -q "^SELFTEST boot-completed FAIL" "$W/out"'
 
+### the event with the launcher's first frame (fast-boot 1.1) completes the boot as the old one
+for end in "" ", first frame in 16.874312s" ", no first frame"; do
+	fake_console ga36; echo "2026-12-24T10:00:20 7 boot OK completed: frontend in 14.130005s from kernel$end" > "$W/c/logs/events.log"; run_device
+	check "boot completed, event ending in \"${end:-from kernel}\"" '[ $RC = 0 ] && grep -q "^SELFTEST boot-completed PASS" "$W/out"'
+done
+
 ### a hardware item failed in the summary
 fake_console ga36; printf '  video     fail    no /dev/dri/card0\n' > "$W/c/hwsummary"; run_device
 check "hwsummary fail: hwsummary fails with the item" '[ $RC = 1 ] && grep -q "^SELFTEST hwsummary FAIL .*video fail" "$W/out"'

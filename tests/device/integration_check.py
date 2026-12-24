@@ -125,7 +125,10 @@ EVENTS_DIR = "/storage/logs"
 EVENTS_PENDING = "/run/lume/logs/events.pending"
 BOOT_N = "/run/lume/logs/boot-n"
 FRONTEND_LOG = "/var/log/frontend.log"
-BOOT_DONE_RE = re.compile(r"^(\S+) (\d+) boot OK completed: frontend in ([0-9.]+)s from kernel")
+# the end of the line came with fast-boot 1.1 (docs/LOGS.md, "Tempos do boot"): older logs and
+# another frontend stop at "from kernel"
+BOOT_DONE_RE = re.compile(r"^(\S+) (\d+) boot OK completed: frontend in ([0-9.]+)s from kernel"
+                          r"(?:, first frame in ([0-9.]+)s|(, no first frame))?")
 BOOT_START_RE = re.compile(r"^(\S+) (\d+) boot OK started: (\S+) ")
 
 
@@ -343,7 +346,8 @@ def check_idle(rep: ConsoleReport, a: Snap, b: Snap, window: float, self_pid: in
 # ---- 3. boot time --------------------------------------------------------------------------
 
 def parse_boots(text: str) -> dict[int, dict]:
-    """boot n -> {console, secs} from the `boot OK started/completed` lines (the last of each)."""
+    """boot n -> {console, secs, first_frame} from the `boot OK started/completed` lines (the last
+    of each). first_frame: seconds, None when the launcher never drew, absent when not said."""
     boots: dict[int, dict] = {}
     for line in text.splitlines():
         m = BOOT_START_RE.match(line)
@@ -352,7 +356,11 @@ def parse_boots(text: str) -> dict[int, dict]:
             continue
         m = BOOT_DONE_RE.match(line)
         if m:
-            boots.setdefault(int(m.group(2)), {})["secs"] = float(m.group(3))
+            boot = boots.setdefault(int(m.group(2)), {})
+            boot["secs"] = float(m.group(3))
+            boot.pop("first_frame", None)
+            if m.group(4) or m.group(5):
+                boot["first_frame"] = float(m.group(4)) if m.group(4) else None
     return boots
 
 
@@ -365,6 +373,11 @@ def check_boot(rep: ConsoleReport, boots: dict, boot_n: int, previous: float | N
     if secs is None:
         rep.add("boot time", False, f"no `boot OK completed` event for boot {boot_n}")
         return
+    if "first_frame" in cur:
+        first = rep.data["boot_first_frame_s"] = cur["first_frame"]
+        rep.add("boot first frame", first is not None,
+                f"{first} s (boot {boot_n})" if first is not None else
+                f"the launcher drew no frame in boot {boot_n}")
     if previous is None:
         earlier = [b["secs"] for n, b in sorted(boots.items())
                    if n < boot_n and b.get("console") == rep.console and "secs" in b][-5:]

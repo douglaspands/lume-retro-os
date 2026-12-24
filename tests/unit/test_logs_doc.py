@@ -108,6 +108,31 @@ def test_single_card_logs_documented():
     assert 'kv board "$(board)"' in (DIAG_LIBEXEC / "hwinfo").read_text() and "o campo `board`" in DOC
 
 
+def test_boot_step_marks_are_written_and_documented():
+    """fast-boot 1.1: each step of `== boot steps` has its line written by the boot and a row in
+    the doc; tests/logs/test_bootlog.sh runs the script itself."""
+    bootlog = (LIBEXEC / "bootlog").read_text()
+    section = DOC.split("## Tempos do boot", 1)[1].split("\n## ", 1)[0]
+    steps = re.search(r'split\("([a-z -]+)", step', bootlog).group(1).split()
+    assert steps == ["initramfs", "root", "roms", "services", "frontend", "first-frame"]
+    assert re.findall(r"^\| `([a-z-]+)` \|", section, re.M) == steps
+    for text in ("== boot steps (seconds from the kernel start)", ", no first frame"):
+        assert text in bootlog and text in section
+    assert "s from kernel, first frame in " in section
+    # the lines that mark a step, as their writers have them
+    init = (REPO_ROOT / "initramfs/init").read_text()
+    slots = (REPO_ROOT / "initramfs/lib/slots.sh").read_text()
+    assert slots.count('log "root: ') == 2 and "] lume: root: /".replace("]", r"\]") in bootlog
+    assert 'log "ROMS mounted at ' in init and r"\] lume: ROMS mounted at /" in bootlog
+    assert "lume: services starting (OpenRC)" in (LIBEXEC / "rc-tee").read_text()
+    assert r"\] lume: services starting/" in bootlog
+    assert 'kmsg "frontend started: $FRONTEND"' in (LIBEXEC / "session").read_text()
+    # the file the launcher leaves: the same name on both sides
+    paths = (REPO_ROOT / "lume/lume-core/src/paths.rs").read_text()
+    assert 'Channel::runtime("boot-first-frame")' in paths
+    assert "/run/user/1000/lume/boot-first-frame" in bootlog and "/run/user/1000/lume/boot-first-frame" in section
+
+
 def test_conf_defaults_documented():
     # lines of LOGS_CONF_DEFAULT (the last one closes the string with ')
     defaults = dict(re.findall(r"^([a-z_]+)=([0-9]+)'?$", LOGS_SH, re.M))

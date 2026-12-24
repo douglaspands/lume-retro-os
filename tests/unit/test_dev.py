@@ -274,9 +274,9 @@ def test_boot_log_command_runs_in_busybox_sh(tmp_path):
     (logs / "boot/boot-7.log").write_text("== boot 7\n")
     (logs / "events.log").write_text(
         "t1 6 boot OK completed: frontend in 30s from kernel\n"
-        "t2 7 boot OK completed: frontend in 33s from kernel\n")
+        "t2 7 boot OK completed: frontend in 33s from kernel, first frame in 35.5s\n")
     cmd = (dev.boot_log_command().replace("/run/", f"{tmp_path}/run/")
            .replace("/storage/", f"{tmp_path}/storage/"))
     out = subprocess.run([sh, "-c", cmd], capture_output=True, text=True).stdout
     assert out.startswith("== boot 7\n")
-    assert "frontend in 33s" in out and "frontend in 30s" not in out
+    assert "frontend in 33s from kernel, first frame in 35.5s\n" in out and "frontend in 30s" not in out

@@ -738,8 +738,11 @@ só reinicia e volta:
 Sucesso (código 0):
 
 ```
-ok: boot 47 completed with build 20261117-101500 (frontend in 33.1s from kernel); send 1m12s, boot 52s
+ok: boot 47 completed with build 20261117-101500 (frontend in 33.1s from kernel, first frame in 35.4s); send 1m12s, boot 52s
 ```
+
+`no first frame` no lugar do tempo diz que o launcher não desenhou nesse boot (`docs/LOGS.md`,
+"Tempos do boot"): o `push` termina com sucesso, mas vale olhar o `lume dev log`.
 
 O "send" é do início do envio até o reboot, o "boot" é do reboot até o `boot OK completed`.
 Cada falha (código 1) nomeia o último passo confirmado, por exemplo `the console did not come

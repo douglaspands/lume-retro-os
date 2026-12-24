@@ -124,7 +124,7 @@ Uma linha por evento:
 
 | Categoria | Quando |
 |---|---|
-| `boot` | boot iniciado (placa, kernel, `boot_id`); concluído com o tempo até o frontend; erros do initramfs |
+| `boot` | boot iniciado (placa, kernel, `boot_id`); concluído com o tempo até o frontend e até o primeiro quadro do launcher ("Tempos do boot"); erros do initramfs |
 | `service` | serviço do OpenRC que não iniciou (`FAIL`) |
 | `frontend` | iniciado; encerrado pelo usuário (`closed by user: shutting down`), pelo botão de energia segurado (`closed by the power button: shutting down`, device-fixes D11) ou pelo serviço; terminou com erro; parado após 3 falhas; vivo mas sem responder por 15 s (`FAIL`) e de volta a responder (`OK`); travado, sem CPU e sem vblank por 10 s (`FAIL`) e recuperado pelo `logd` (`OK`) |
 | `game` | com o lume-launcher (frontend padrão), gravadas pelo `lume-run`, sem nome nem caminho do jogo: início (`OK <sistema> <runner> <core> start`, ou `menu` para o menu do RetroArch sem jogo) e fim (`<sistema> <runner> <core> exit=<código ou sigN> end=<normal, quit-combo, killed ou session> secs=<duração>`; `OK` com saída 0 ou fim por Fn+Start, `FAIL` nos outros casos; `-` no lugar do core de um runner nativo). Com o RetroArch como frontend: aberto (core e conteúdo) e fechado (core, conteúdo e duração), pelo `logd`. Nos dois: lento, duas amostras seguidas abaixo de 95% do FPS nominal do core (`FAIL slow`); de volta à velocidade cheia (`OK full speed again`) |
@@ -169,7 +169,8 @@ Estas linhas e arquivos são contrato: mudar o formato quebra a verificação.
   depois dele; o boot novo precisa ter outro número (o relógio do console não é confiável).
 - `events.log`, a linha `<time> <n> boot OK completed: ...` do boot `<n>` (o segundo campo
   é o número do boot): o `push` espera por ela até 120 s e mostra o detalhe
-  (`frontend in <s>s from kernel`) no `ok: boot N completed with build X (...)`. O autoteste
+  (`frontend in <s>s from kernel`, e depois o primeiro quadro, ver "Tempos do boot") no
+  `ok: boot N completed with build X (...)`. O autoteste
   (`boot-completed`) e o `lume dev log` leem a mesma linha; o `dev log` imprime todas as
   linhas do boot atual do `events.log` depois do `boot-<n>.log`.
 - `/boot/VERSION` (linha `build: <carimbo>`): comparada com o build enviado.
@@ -177,6 +178,67 @@ Estas linhas e arquivos são contrato: mudar o formato quebra a verificação.
   autoteste confere que existe (`bootlog-written`).
 - `lume-index: scan ... failed=<n>` do syslog do boot: o autoteste (`lume-index-scan`) passa
   com `failed=0`, ou se o scan ainda roda.
+
+## Tempos do boot
+
+Formato congelado na change `fast-boot` (tarefa 1.1, D1); teste em `tests/logs/test_bootlog.sh`.
+Todos os tempos são segundos contados do início do kernel, com ponto decimal. Num boot que
+reinicia o kernel para trocar o device tree, contam do segundo início.
+
+**No `events.log`**, o evento de fim de boot tem uma destas formas:
+
+```
+<time> <n> boot OK completed: frontend in 14.130005s from kernel, first frame in 16.874312s
+<time> <n> boot OK completed: frontend in 14.130005s from kernel, no first frame
+<time> <n> boot OK completed: frontend in 14.130005s from kernel
+<time> <n> boot FAIL completed without frontend starting
+```
+
+- `no first frame`: o frontend é o launcher (`lume`) e ele não mostrou nenhum quadro em 20 s
+  contados do fim do runlevel, ou a sessão desistiu dele depois de 3 falhas. O resultado continua
+  `OK` porque o boot terminou e o `push` espera por essa linha; as falhas do frontend têm os seus
+  próprios eventos.
+- Sem nada depois de `from kernel`: outro frontend (o RetroArch, por exemplo), que não informa
+  quando desenha, ou um log de antes desta mudança. Não quer dizer falha. A VM usa o launcher e
+  segue as duas primeiras formas.
+
+**No `boot/boot-<n>.log`**, a seção `== boot steps`, antes do log do kernel, tem sempre as seis
+linhas, nesta ordem, `<etapa> <segundos>`:
+
+```
+== boot steps (seconds from the kernel start)
+initramfs 1.240001
+root 3.030002
+roms 8.160003
+services 8.900004
+frontend 14.130005
+first-frame 16.874312
+```
+
+| Etapa | Linha do log do kernel que a marca (vale a primeira) |
+| :--- | :--- |
+| `initramfs` | `Run /init as init process`, do próprio kernel |
+| `root` | `lume: root: ...`: raiz montada. Sai depois das listas de pacotes dos slots, que entram neste tempo; os módulos (`lume: modules: ...`) vêm logo a seguir |
+| `roms` | `lume: ROMS mounted at /storage`: a partição já no lugar final e as pastas dos sistemas criadas (a montagem em si é antes da raiz) |
+| `services` | `lume: services starting (OpenRC)`: escrita pelo `rc-tee` antes do runlevel `sysinit` |
+| `frontend` | `lume: frontend started: <nome>`, da sessão |
+| `first-frame` | nenhuma: vem de `/run/user/1000/lume/boot-first-frame` |
+
+`-` é etapa sem marca (sem `ROMS`, sem frontend, ou `first-frame` de outro frontend); `none`, só em
+`first-frame`, é o launcher que não desenhou.
+
+**De onde vem o primeiro quadro.** O `lume-ui` roda como `game`, que não escreve no `/dev/kmsg`.
+Ele lê o `CLOCK_MONOTONIC` logo depois da segunda apresentação do primeiro quadro (a mesma imagem é
+apresentada duas vezes, porque no GA36 a primeira troca pode não aparecer) e uma thread grava o
+valor na RAM. Só o primeiro início do launcher que desenha no boot grava; a volta de um jogo não
+muda nada. O `bootlog` roda depois do runlevel `default`, fora do caminho do launcher, e espera
+esse arquivo, olhando uma vez por segundo. Por isso o log e o evento de um boot em que o launcher
+não desenha chegam ao cartão até 20 s mais tarde.
+
+**Relógios.** O log do kernel usa o `sched_clock` e o arquivo usa o `CLOCK_MONOTONIC`. Nos dois
+consoles eles vêm do mesmo contador de 24 MHz e começam juntos. O monotônico conta por ticks até a
+linha `clocksource: Switched to clocksource arch_sys_counter` (0,05 s no GA36 e 0,29 s no R36S), e
+só o que se perder ali os separa: a diferença é menor que esses valores e não cresce no boot.
 
 ## Energia: FIFO, perfis e `power.state` (game-governor)
 

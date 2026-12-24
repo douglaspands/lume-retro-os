@@ -316,6 +316,30 @@ pub fn monotonic_us() -> u64 {
     ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1_000
 }
 
+/// Records in `file` (RAM) when the launcher's first frame of this boot was on the screen
+/// (`us`, [`monotonic_us`]), for the end of boot event and the boot log (fast-boot D1;
+/// aports/lume-core `bootlog`): one line, seconds as the kernel log prints them, `16.874312`.
+/// The launcher's user cannot write the kernel log itself. Only the first call of a boot
+/// writes: the launcher back from a game, or started again, finds the file and changes
+/// nothing. True when this call wrote it.
+pub fn mark_first_frame_at(file: &Path, us: u64) -> bool {
+    use std::io::Write;
+    if let Some(d) = file.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    // one write: the reader takes the line only with its end
+    let line = format!("{}.{:06}\n", us / 1_000_000, us % 1_000_000);
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(file) {
+        Ok(mut f) => f.write_all(line.as_bytes()).is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// [`mark_first_frame_at`] with the console's path, in the launcher's runtime folder.
+pub fn mark_first_frame(us: u64) -> bool {
+    mark_first_frame_at(&crate::paths::BOOT_FIRST_FRAME.path(), us)
+}
+
 /// Learns this boot's step times, once a boot (`marker`), into `file`: the launcher calls it
 /// after its first frame (`first_frame_us`, [`monotonic_us`]). `splash_kept` is
 /// [`splash_kept_screen`]. Returns the line to log, None when this boot was already tried.
@@ -507,6 +531,22 @@ mod tests {
         // without a card folder: nothing written
         let r = learn_boot_at(&kmsg, || true, &marker, &d.join("nocard/step-times"), 24_900_000).unwrap();
         assert!(r.starts_with("boot steps not learned: "), "{r}");
+    }
+
+    #[test]
+    fn the_first_frame_is_marked_once_a_boot() {
+        let d = tmpdir("first-frame");
+        let file = d.join("run/lume/boot-first-frame");
+        assert!(mark_first_frame_at(&file, 16_874_312));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "16.874312\n");
+        // the launcher back from a game
+        assert!(!mark_first_frame_at(&file, 99_000_000));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "16.874312\n");
+        let other = d.join("run/lume/other");
+        assert!(mark_first_frame_at(&other, 7_000_042));
+        assert_eq!(fs::read_to_string(&other).unwrap(), "7.000042\n", "six digits, as dmesg");
+        fs::write(d.join("file"), "").unwrap();
+        assert!(!mark_first_frame_at(&d.join("file/boot-first-frame"), 1), "no folder: nothing, no panic");
     }
 
     #[test]

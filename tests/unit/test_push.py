@@ -148,13 +148,15 @@ class FakeConsole:
             return True
         return self.back_after is not None and dt >= self.back_after
 
+    first_frame = ""      # the end of the event since fast-boot 1.1; "" is an older image
+
     def boot_status(self):
         if not self.answers():
             raise push.PushError("ssh to the console failed: no answer")
         dt = self.since_reboot()
         n = self.boot_n + (dt is not None)
         build = self.booted_build or self.boot["VERSION"].decode().removeprefix("build: ")
-        ok = (f"1970-01-01T00:00:43 {n} boot OK completed: frontend in 33.6s from kernel"
+        ok = (f"1970-01-01T00:00:43 {n} boot OK completed: frontend in 33.6s from kernel{self.first_frame}"
               if dt is not None and dt >= self.boot_ok_after else "")
         return f"{n}\n{build.strip()}\n{ok}\n"
 
@@ -704,6 +706,15 @@ def test_push_waits_for_the_new_boot_and_prints_ok_with_the_times(build, tmp_pat
     assert out[-1] == (f"ok: boot 44 completed with build {BUILD} (frontend in 33.6s from "
                        "kernel); send 2m30s, boot 50s")
     assert c.clock.sleeps < 60
+
+
+@pytest.mark.parametrize("end", [", first frame in 36.1s", ", no first frame"])
+def test_push_shows_the_first_frame_of_the_new_boot(build, tmp_path, end):
+    c = FakeConsole(board="r36s")
+    c.first_frame = end
+    rc, out = run_push(tmp_path, c, wait=True)
+    assert rc == 0
+    assert f"(frontend in 33.6s from kernel{end}); send " in out[-1]
 
 
 def test_push_reports_a_console_that_does_not_come_back(build, tmp_path):
