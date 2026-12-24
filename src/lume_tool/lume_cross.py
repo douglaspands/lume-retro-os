@@ -46,7 +46,7 @@ WORKSPACE_GUEST = "/aports/lume/lume-launcher/stage/lume"
 SYSROOT_PACKAGES = ("musl-dev", "gcc", "sdl3-dev")
 # what the packaging (abuild -d, in the arch container) needs: the fonts it installs and
 # sdl3, against which abuild traces the so: dependency of lume-ui
-PACKAGE_DEPS = ("sdl3", "font-roboto")
+PACKAGE_DEPS = ("sdl3", "font-roboto", "py3-fonttools")
 PACKAGE_DEPS_STEP = f"apk add -q {' '.join(PACKAGE_DEPS)}\n"
 
 

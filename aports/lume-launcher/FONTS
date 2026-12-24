@@ -6,3 +6,7 @@ Roboto-Regular.ttf, Roboto-Medium.ttf, Roboto-Bold.ttf
   https://www.apache.org/licenses/LICENSE-2.0
   Unmodified copies of the files of the Alpine package font-roboto. The launcher's prototype
   (docs/lume-launcher/prototipo) is drawn with Roboto, and the launcher follows it.
+
+latin/Roboto-Regular.ttf, latin/Roboto-Medium.ttf, latin/Roboto-Bold.ttf
+  The same files cut to the Latin letters and the signs of the launcher's texts by
+  pyftsubset (fonttools), without hinting and layout tables. Same license.
