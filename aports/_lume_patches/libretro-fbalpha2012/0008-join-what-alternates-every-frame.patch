@@ -1,0 +1,172 @@
+From: Lume <lume@localhost>
+Subject: [PATCH] libretro: join what is drawn on every other frame (Neo Geo, CPS-2)
+
+The shadows of the fighting games of the Neo Geo are solid black and drawn on every other frame:
+on the tube they were transparent, on an LCD they flicker. The same for large letters of the CPS-2,
+a checkerboard that changes places on every frame. Only a pixel that is back to what it was two
+frames ago is mixed with the frame before, so nothing else changes and what moves leaves almost no
+trail (game-integrity-effects 2.8). The option fbneo-alternate-frames, on by default.
+
+Not for the other boards: what alternates in the CPS-1 is a character that was hit or an item that
+is about to go, which must blink.
+
+--- a/src/burner/libretro/libretro.cpp
++++ b/src/burner/libretro/libretro.cpp
+@@ -118,6 +118,7 @@
+ #define AUDIO_SEGMENT_LENGTH 534 // <-- Hardcoded value that corresponds well to 32kHz audio.
+ 
+ static uint32_t *g_fba_frame;
++static bool lume_alternate_board; /* the CPS-1 blinks to show a hit, not a transparency */
+ static int16_t g_audio_buf[AUDIO_SEGMENT_LENGTH * 2];
+ 
+ #define JOY_NEG 0
+@@ -824,6 +825,8 @@
+    ForceFrameStep();
+ }
+ 
++#include "lume_alternate.h"
++
+ void retro_run()
+ {
+    int width, height;
+@@ -851,7 +854,14 @@
+          nBurnPitch = width * pitch_size;
+    }
+ 
+-   video_cb(g_fba_frame, width, height, nBurnPitch);
++   if (bLumeAlternate && lume_alternate_board && nBurnBpp == 2)
++      video_cb(lume_alternate_mix((const uint16_t*)g_fba_frame, (size_t)height * nBurnPitch / 2),
++            width, height, nBurnPitch);
++   else
++   {
++      lume_alternate_reset();
++      video_cb(g_fba_frame, width, height, nBurnPitch);
++   }
+    audio_batch_cb(g_audio_buf, nBurnSoundLen);
+ 
+    bool updated = false;
+@@ -1177,6 +1187,9 @@
+ 
+       driver_inited = true;
+ 
++      lume_alternate_board = is_neogeo_game ||
++            (BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) == HARDWARE_CAPCOM_CPS2;
++
+       BurnDrvGetFullSize(&width, &height);
+ 
+       g_fba_frame = (uint32_t*)malloc(width * height * sizeof(uint32_t));
+--- /dev/null
++++ b/src/burner/libretro/lume_alternate.h
+@@ -0,0 +1,65 @@
++#ifndef LUME_ALTERNATE_H
++#define LUME_ALTERNATE_H
++
++/* The shadows of the fighting games of the Neo Geo, and some large letters of the CPS-2, are drawn on
++ * every other frame: the board has no transparency, and the tube and the eye made one of that. A
++ * pixel that is back to what it was two frames ago shows half of the frame before; every other pixel
++ * is the one of this frame. So what moves leaves almost no trail, and what stands still is exact.
++ * Measured in docs/tuning/screen-effects.md. Neither the save state nor the game sees the effect. */
++
++#include <stddef.h>
++#include <stdint.h>
++
++#define LUME_ALTERNATE_PIXELS (512 * 512)
++#define LUME_ALTERNATE_HALF   0xF7DE /* RGB565 without the lowest bit of each colour */
++
++static uint16_t lume_alternate_last[2][LUME_ALTERNATE_PIXELS]; /* the two frames before, as drawn */
++static uint16_t lume_alternate_shown[LUME_ALTERNATE_PIXELS];
++static unsigned lume_alternate_older;     /* which of them is the older one */
++static size_t   lume_alternate_size;      /* pixels of the last frame, 0: none */
++static unsigned lume_alternate_frames;    /* how many of the two are of this picture */
++
++static void lume_alternate_reset(void)
++{
++   lume_alternate_size   = 0;
++   lume_alternate_frames = 0;
++}
++
++__attribute__((noinline, optimize("O3")))
++static void lume_alternate_line(uint16_t *__restrict__ shown, const uint16_t *__restrict__ now,
++      const uint16_t *__restrict__ last, uint16_t *__restrict__ older, size_t size)
++{
++   size_t n;
++
++   for (n = 0; n < size; n++)
++   {
++      const uint16_t c = now[n], b = last[n];
++      const uint16_t half = (uint16_t)((c & b) + (((c ^ b) & LUME_ALTERNATE_HALF) >> 1));
++
++      shown[n] = c == older[n] ? half : c;
++      older[n] = c;
++   }
++}
++
++/* Returns the picture to show, of the same size. RGB565, no gaps between the lines. */
++static const uint16_t *lume_alternate_mix(const uint16_t *now, size_t size)
++{
++   uint16_t *older = lume_alternate_last[lume_alternate_older];
++   const uint16_t *last = lume_alternate_last[!lume_alternate_older];
++   const uint16_t *shown;
++
++   if (!now || size > LUME_ALTERNATE_PIXELS)
++      return now;
++   if (size != lume_alternate_size)
++      lume_alternate_frames = 0;
++   lume_alternate_size = size;
++
++   lume_alternate_line(lume_alternate_shown, now, last, older, size);
++   lume_alternate_older = !lume_alternate_older;
++   shown = lume_alternate_frames < 2 ? now : lume_alternate_shown;
++   if (lume_alternate_frames < 2)
++      lume_alternate_frames++;
++   return shown;
++}
++
++#endif
+--- a/src/burner/libretro/retro_common.cpp
++++ b/src/burner/libretro/retro_common.cpp
+@@ -52,6 +52,7 @@
+ bool allow_neogeo_mode = true;
+ bool bVerticalMode = false;
+ bool bAllowDepth32 = false;
++bool bLumeAlternate = true;
+ UINT32 nFrameskip = 1;
+ INT32 g_audio_samplerate = 48000;
+ UINT8 *diag_input;
+@@ -75,6 +76,7 @@
+ static const struct retro_variable var_empty = { NULL, NULL };
+ static const struct retro_variable var_fbneo_allow_depth_32 = { "fbneo-allow-depth-32", "Use 32-bits color depth when available; disabled|enabled" };
+ static const struct retro_variable var_fbneo_vertical_mode = { "fbneo-vertical-mode", "Vertical mode; disabled|enabled" };
++static const struct retro_variable var_fbneo_alternate = { "fbneo-alternate-frames", "Join what is drawn on every other frame, a shadow for example (Neo Geo, CPS-2); enabled|disabled" };
+ static const struct retro_variable var_fbneo_frameskip = { "fbneo-frameskip", "Frameskip; 0|1|2|3|4|5" };
+ static const struct retro_variable var_fbneo_cpu_speed_adjust = { "fbneo-cpu-speed-adjust", "CPU overclock; 100|110|120|130|140|150|160|170|180|190|200" };
+ static const struct retro_variable var_fbneo_diagnostic_input = { "fbneo-diagnostic-input", "Diagnostic Input; None|Hold Start|Start + A + B|Hold Start + A + B|Start + L + R|Hold Start + L + R|Hold Select|Select + A + B|Hold Select + A + B|Select + L + R|Hold Select + L + R" };
+@@ -224,6 +226,7 @@
+ 	// Add the Global core options
+ 	vars_systems.push_back(&var_fbneo_allow_depth_32);
+ 	vars_systems.push_back(&var_fbneo_vertical_mode);
++	vars_systems.push_back(&var_fbneo_alternate);
+ 	vars_systems.push_back(&var_fbneo_frameskip);
+ 	vars_systems.push_back(&var_fbneo_cpu_speed_adjust);
+ 	vars_systems.push_back(&var_fbneo_hiscores);
+@@ -339,6 +342,10 @@
+ 			bAllowDepth32 = false;
+ 	}
+ 
++	var.key = var_fbneo_alternate.key;
++	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var))
++		bLumeAlternate = strcmp(var.value, "disabled") != 0;
++
+ 	var.key = var_fbneo_vertical_mode.key;
+ 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var))
+ 	{
+--- a/src/burner/libretro/retro_common.h
++++ b/src/burner/libretro/retro_common.h
+@@ -66,6 +66,7 @@
+ extern bool core_aspect_par;
+ extern bool bVerticalMode;
+ extern bool bAllowDepth32;
++extern bool bLumeAlternate;
+ extern UINT32 nFrameskip;
+ extern UINT8 NeoSystem;
+ extern INT32 g_audio_samplerate;

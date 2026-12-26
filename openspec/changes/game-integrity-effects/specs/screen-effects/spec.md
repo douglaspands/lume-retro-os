@@ -61,6 +61,34 @@ delas. Um ponto fora desse padrão MUST NOT mudar.
 - **WHEN** a tela mostra um texto
 - **THEN** as letras saem iguais às do core sem o efeito
 
+### Requirement: Objeto do Atari 2600 que se reveza com outros
+No Atari 2600, com o fósforo em `auto`, o sistema SHALL mostrar em todos os quadros o objeto que o jogo desenha
+em um de cada três ou quatro quadros no mesmo lugar, e SHALL manter piscando o que pisca mais devagar que isso.
+
+#### Scenario: Quatro objetos com um só desenho
+- **WHEN** o jogo desenha quatro objetos, um em cada quadro
+- **THEN** os quatro aparecem firmes na tela
+
+#### Scenario: Pisca devagar
+- **WHEN** um objeto fica oito quadros aceso e oito apagado
+- **THEN** ele continua a piscar e não reacende quando apaga
+
+### Requirement: O jogo do Mega Drive continua com a aparência dele
+O filtro do Mega Drive, do Sega CD e do 32X SHALL deixar lisos só os pontos alternados de cores próximas, e SHALL
+manter metade do desenho nas malhas e colunas de cor forte.
+
+#### Scenario: Água em colunas
+- **WHEN** a água é desenhada em colunas alternadas sobre o cenário
+- **THEN** o cenário aparece através dela, e as colunas continuam visíveis com metade do contraste
+
+### Requirement: Sombra alternada no Neo Geo e no CPS2
+Nos jogos de Neo Geo e CPS2, o sistema SHALL mostrar a meio tom o que o jogo desenha quadro sim, quadro não, e
+SHALL deixar igual todo o resto da imagem. Nas outras placas o efeito SHALL ficar desligado.
+
+#### Scenario: Sombra de um lutador
+- **WHEN** a sombra é desenhada quadro sim, quadro não
+- **THEN** ela aparece firme e transparente, sem piscar
+
 ### Requirement: Medição do NES e do Super Nintendo
 O projeto MUST medir quanto os jogos do NES alternam quadros e quantos do Super Nintendo usam o modo de 512
 colunas antes de ligar qualquer efeito neles. O relatório MUST ser agregado por sistema, sem nome de jogo,

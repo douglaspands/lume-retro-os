@@ -133,6 +133,12 @@ Direção: segurar só o ponto que pisca em ciclo de até quatro quadros, e deix
 sai cheio, não apagado, porque o jogo o alterna só por falta de objetos na linha. Se o ganho não aparecer
 sem rastro, a alternativa é só subir a mistura no `auto`, com a força escolhida pelo usuário nas imagens.
 
+**Regra final** (`0002-lume-hold-flicker.patch`): a cor que volta ao ponto depois de três ou quatro quadros,
+sobre um fundo que está lá no resto do tempo e já estava antes dela, aparece em todos os quadros, cheia. Duas
+cores que se revezam meio a meio continuam com a mistura, porque isso é transparência. O objeto que sai do
+lugar some em até um ciclo, e o que pisca devagar de propósito continua a piscar. Só vale com a opção em
+`auto`; ligado e desligado são os do upstream.
+
 ### D12. O efeito do jogo e a suavização não se misturam (usuário, 2026-12-26)
 "Cuidado para não misturar os filtros solicitados com o filtro de suavização." São duas coisas:
 
@@ -150,6 +156,11 @@ Uma cena de um jogo do Mega Drive com os dois casos mostrou o que falta no efeit
 mas os passos mais ralos, com um ponto diferente em cada quatro, ficam pontilhados, porque a D4 só reconhece A B A B.
 A suavização apenas os disfarça. A 2.6 trata desse padrão no filtro do jogo.
 
+**Continua com cara de Mega Drive** (usuário, 2026-12-26): "evite deixar muito diferente esses acertos, pois
+precisa continuar parecendo que é um jogo de megadrive". Por isso só as cores próximas, as do degradê, ficam
+lisas. Malha ou coluna de cor forte (sombra, asa, escudo, água, vidro) fica com **metade** do desenho: cada ponto
+vai até a metade do caminho para a média. A transparência aparece e a trama do jogo continua lá.
+
 ### D13. Mega Drive, Sega CD e 32X: água e vidro em colunas (usuário, 2026-12-26)
 O usuário lembrou de uma cachoeira e de um tubo de vidro que no console ficam listrados. Conferido no PC, com o
 filtro da D4 ligado: as listras continuam. São dois motivos. A D4 deixa de fora as colunas de contraste alto,
@@ -160,9 +171,25 @@ Regra nova, ao lado da D4: numa linha, o sinal da diferença entre pontos vizinh
 mais, e isso se repete nas mesmas colunas por mais linhas do que uma letra ou um medidor tem de altura (ponto de
 partida: 10 linhas). Nessa área, e só nela, cada ponto recebe metade dele e um quarto de cada vizinho.
 
+**Regra final** (`lume_columns`): colunas de 7 pontos ou mais por 10 linhas ou mais, e malhas que trocam a cada
+linha de 5 pontos ou mais por 4 linhas ou mais. A área achada cresce até 31 pontos para os lados enquanto o
+desenho continua, mais fraco. O ponto fica com metade do desenho (D12).
+
 **Não é imitar a TV** ("não quero um console retro simulando a tv, eu quero só que a experiência dos filtros
 seja atendida"): nada de borrão, linhas ou cor de tubo. Ponto fora dessas áreas sai igual, e grade, bambu,
 madeira e outros desenhos de colunas são casos de teste do que não pode mudar.
+
+### D14. Arcade: só o que se alterna a cada quadro, só no Neo Geo e no CPS2
+A 1.2 mostrou que o Neo Geo desenha a sombra dos lutadores quadro sim, quadro não em 61,4% dos quadros de jogo, e
+que o CPS2 faz o mesmo com letreiros em xadrez (24,9%). No CPS1 o que pisca é o aviso de golpe ou de item que vai
+sumir: tem de piscar, e fica fora. A mistura simples de dois quadros deixaria rastro em 14,8% dos pontos que se
+movem; a seletiva deixa em 1,7%:
+
+`ponto = ponto de dois quadros atrás é igual ao de agora ? média com o quadro anterior : o de agora`
+
+Fica no `fbalpha2012` (`0008-join-what-alternates-every-frame.patch`), que é o core dessas placas nos dois
+consoles, na opção `fbneo-alternate-frames`, ligada de fábrica. Trabalha numa cópia da imagem; o estado salvo não
+muda.
 
 ### D7. Partida a dois e save state
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer
@@ -189,6 +216,7 @@ apagar o que o usuário mudou. Para voltar atrás, a opção desligada devolve a
 | Decisão | Por quê | Onde mudar |
 |---|---|---|
 | Atari 2600: em auto, o core também percebe a alternância pela própria imagem, além da detecção do Stella (muda a D3) | a detecção do Stella só olha a posição dos jogadores e o fundo; nos testes ela perdeu o sprite que pisca no mesmo lugar, a forma que troca e o míssil que alterna, que são o caso da regra do projeto | patch do aport libretro-stella |
+| Arcade: a mistura seletiva entrou nesta change (2.8), ligada de fábrica | a 1.2 mediu o truque na maioria dos quadros de jogo do Neo Geo, e a regra do projeto pede o efeito ligado | opção `fbneo-alternate-frames` |
 | Mega Drive: a regra lê as linhas vizinhas e o contraste, não só o comprimento do trecho (muda a D4) | a medição mostrou letras com trechos de até 21 pontos | `lume_dither.h` |
 
 ## Open Questions
