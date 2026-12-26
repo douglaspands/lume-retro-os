@@ -139,6 +139,9 @@ O catálogo já lista as BIOS por sistema, mas sem dizer para quais arquivos. O 
 campo opcional `extensions`; sem ele, nada muda nos outros sistemas. O `lume-ui` confere antes de
 abrir e mostra uma folha com os arquivos e a pasta. A tela passa antes pelo protótipo, com a régua.
 
+Na 2.1 entrou também o campo opcional `set`: os itens do mesmo conjunto são todos necessários e basta um
+conjunto completo, o que exprime "qualquer geração completa". Sem nenhum, o aviso pede os do MSX2+.
+
 Num `.zip`, a extensão que vale é a do arquivo de dentro. Se lê-la custar tempo na abertura, o aviso
 fica para os arquivos soltos e o `LEIA-ME.txt` diz isso.
 
