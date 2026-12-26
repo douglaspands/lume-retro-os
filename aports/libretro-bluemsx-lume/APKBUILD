@@ -49,9 +49,11 @@
 # 0008-lume-tv-persistence.patch (msx-core 3.4, the user, 2026-12-26): the option
 # bluemsx_tv_persistence, on by default: each picture is half of the frame before it, as on a
 # tube TV. Not in the save state nor in the sound.
+# 0009-lume-steady-transparency.patch (game-integrity-effects 2.4): the value "steady" of that option,
+# not the default: what is shown for two frames and hidden for two becomes one steady colour too.
 pkgname=libretro-bluemsx-lume
 pkgver=0_git20261125
-pkgrel=3
+pkgrel=4
 _commit="75de53a3c851e1e951f09add6b59314cdf06b46b"
 pkgdesc="MSX, MSX2, MSX2+ and ColecoVision core for libretro (blueMSX) (Lume build)"
 url="https://github.com/libretro/blueMSX-libretro"
@@ -59,7 +61,7 @@ arch="all"
 license="GPL-2.0-or-later AND BSD-2-Clause"
 makedepends="libretro-core-info binutils"
 replaces="libretro-bluemsx libretro-bluemsx-lto-lume"
-source="$pkgname-$_commit.tar.gz::https://github.com/libretro/blueMSX-libretro/archive/$_commit.tar.gz 0001-lume-gamepad.patch 0002-lume-machine.patch 0003-lume-fmopl-tables.patch 0004-lume-picture.patch 0005-lume-left-stick.patch 0006-lume-same-state.patch 0007-lume-link-lockstep.patch 0008-lume-tv-persistence.patch machine-msx2p.ini machine-msx2.ini machine-msx.ini machine-coleco.ini"
+source="$pkgname-$_commit.tar.gz::https://github.com/libretro/blueMSX-libretro/archive/$_commit.tar.gz 0001-lume-gamepad.patch 0002-lume-machine.patch 0003-lume-fmopl-tables.patch 0004-lume-picture.patch 0005-lume-left-stick.patch 0006-lume-same-state.patch 0007-lume-link-lockstep.patch 0008-lume-tv-persistence.patch 0009-lume-steady-transparency.patch machine-msx2p.ini machine-msx2.ini machine-msx.ini machine-coleco.ini"
 builddir="$srcdir/blueMSX-libretro-$_commit"
 options="!check" # no upstream test suite for the core
 
@@ -188,6 +190,7 @@ cd3771ec4f142d912d5e035fd1d3521abd04d3d13983b0c44b6033e96b67ef2ff78c75078ee22ba8
 8b157530adc4ed87bf11708b31dc0bff84c0963321cee50fe1fdbeb48b4ee367f915bb8b0746f108bc908398c698ad16f941ae21e72fda7634393c58e46c99a3  0006-lume-same-state.patch
 e26c7a4a00e536d9a9c86641ebcf7681c8af0c84fdd48f7621b2b45275369e7e98e91dfe8cab8712937f853454b9f1ecb47ef2506830a68865e24f59da6bb8ec  0007-lume-link-lockstep.patch
 024865a9561804271a67c73408a34de4cc1fddfde8b4e1eb090c9f172f97625c81ed612d616bdd00e1e01653c9dba964928e640a9eabf4a46d688c44721a68d3  0008-lume-tv-persistence.patch
+dca27784de19dfee32096b61a47c22f0e80d4b29b2262fdb4ad348f121cde3519093b3334a063326ce0b0378df112fdc3f94429aff5e115f7f2bdbb6ecc27cdd  0009-lume-steady-transparency.patch
 cc4c922bea7d659f65cfc4f67eeb42e9945462789acfeba300f02a2b438c57e1856d26636aa145a4f35ea3b4ad2253620ffbd2ceabe6e4df87f2d3d848dd219e  machine-msx2p.ini
 9f3c24ac0f4edc7324cc7f014e7c184a5b7bdc27b0f1ab24497b5cad0fc247331a72e78659eecdbd2a578fa503ae9f62ade1636f4a314e6bc551134f96b348a5  machine-msx2.ini
 ede12b263aded6819cfc5c173f8d8ab84151efb470669ac35231d31a9fa0645f129b713b854b344a35e42d2bb3a8e8f36d71ff6a1d9de58c6a7261de1a9b5dc8  machine-msx.ini

@@ -1,0 +1,312 @@
+Lume: the value "steady" of wswan_lcd_ghosting: a sprite that is shown for two frames and hidden for
+two becomes one steady colour, which half of the frame before cannot do. Not the default
+(game-integrity-effects 2.4; lume_flicker.h is the same file in the four cores that have it)
+
+diff --git a/libretro.c b/libretro.c
+--- a/libretro.c
++++ b/libretro.c
+@@ -97,6 +97,8 @@
+ 
+ #define LUME_LCD_BYTES (FB_WIDTH * FB_HEIGHT * 4)
+ #include "lume_lcd.h"
++#define LUME_FLICKER_BYTES LUME_LCD_BYTES
++#include "lume_flicker.h"
+ 
+ #define RETRO_60HZ_FPS         ((4.0 * MEDNAFEN_CORE_TIMING_FPS) / 5.0)
+ #define RETRO_60HZ_CYCLE_INDEX 4
+@@ -1000,14 +1002,24 @@
+ #endif
+ }
+ 
++/* The picture shown is made of more than the last frame */
++static bool lcd_mixes(void)
++{
++   return lume_lcd_on || lume_flicker_on;
++}
++
+ /* Portrait frames are drawn rotated if the frontend cannot do it */
+ static const void *lcd_mix(const void *frame, size_t *pitch)
+ {
+    bool rotated = rotate_tall && !hw_rotate_enabled;
+    size_t row   = (rotated ? FB_HEIGHT : FB_WIDTH) * RETRO_PIX_BYTES;
+ 
+-   frame  = lume_lcd_mix(frame, row, rotated ? FB_WIDTH : FB_HEIGHT, *pitch,
+-         lume_lcd_mask(RETRO_PIX_DEPTH));
++   if (lume_flicker_on)
++      frame = lume_flicker_mix(frame, row, rotated ? FB_WIDTH : FB_HEIGHT, *pitch, row,
++            RETRO_PIX_DEPTH);
++   else
++      frame = lume_lcd_mix(frame, row, rotated ? FB_WIDTH : FB_HEIGHT, *pitch,
++            lume_lcd_mask(RETRO_PIX_DEPTH));
+    *pitch = row;
+    return frame;
+ }
+@@ -1295,9 +1307,14 @@
+    var.key   = "wswan_lcd_ghosting";
+    var.value = NULL;
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+-      lume_lcd_on = !strcmp(var.value, "enabled");
++   {
++      lume_lcd_on     = !strcmp(var.value, "enabled");
++      lume_flicker_on = !strcmp(var.value, "steady");
++   }
+    if (!lume_lcd_on)
+       lume_lcd_row = 0;
++   if (!lume_flicker_on)
++      lume_flicker_reset();
+ 
+    var.key = "wswan_60hz_mode";
+    var.value = NULL;
+@@ -1469,6 +1486,7 @@
+    }
+    frame_buf_index = 0;
+    lume_lcd_row    = 0;
++   lume_flicker_reset();
+ 
+ #if defined(_3DS)
+    frame_buf = (uint16_t*)linearMemAlign(frame_buf_size, 128);
+@@ -1702,7 +1720,7 @@
+     * reinitialised by SET_SYSTEM_AV_INFO below, nor this retro_run. Only
+     * with the link port attached can a frame take more than one. */
+    frame        = frame_acquire(&surface,
+-         !skip_frame && !update_audio && !update_video && !lume_lcd_on &&
++         !skip_frame && !update_audio && !update_video && !lcd_mixes() &&
+          (!Comm_LinkAttached() || wsAtFrameStart()), &pitch);
+    spec.surface = &surface;
+ 
+@@ -1717,7 +1735,7 @@
+       if (retro_60hz_counter == 0)
+       {
+          /* The slow screen shows it, mixed with the next one */
+-         void *hidden       = Emulate(&spec, !lume_lcd_on, update_sample_rate,
++         void *hidden       = Emulate(&spec, !lcd_mixes(), update_sample_rate,
+                frame, &pitch);
+          update_sample_rate = 0;
+          if (hidden)
+@@ -1747,7 +1765,7 @@
+       update_video = false;
+    }
+ 
+-   picture = (frame && lume_lcd_on) ? lcd_mix(frame, &pitch) : frame;
++   picture = (frame && lcd_mixes()) ? lcd_mix(frame, &pitch) : frame;
+ 
+    if (rotate_tall && !hw_rotate_enabled)
+       video_cb(picture, FB_HEIGHT, FB_WIDTH, pitch);
+diff --git a/libretro_core_options.h b/libretro_core_options.h
+--- a/libretro_core_options.h
++++ b/libretro_core_options.h
+@@ -433,12 +433,13 @@
+       "wswan_lcd_ghosting",
+       "LCD Ghosting",
+       NULL,
+-      "Mix each frame with the one before it, as the slow screen of the handheld did. Games that draw a sprite on every other frame to make it transparent look right and do not flicker.",
++      "Mix each frame with the one before it, as the slow screen of the handheld did. Games that draw a sprite on every other frame to make it transparent look right and do not flicker. 'Steady Transparency' also joins what is shown for two frames and hidden for two, which would still flicker; a character that blinks fast after a hit turns transparent too.",
+       NULL,
+       NULL,
+       {
+          { "enabled",  NULL },
+          { "disabled", NULL },
++         { "steady",   "Steady Transparency" },
+          { NULL, NULL },
+       },
+       "enabled",
+diff --git a/libretro_core_options_intl.h b/libretro_core_options_intl.h
+--- a/libretro_core_options_intl.h
++++ b/libretro_core_options_intl.h
+@@ -3281,12 +3281,13 @@
+       "wswan_lcd_ghosting",
+       "Persistencia de la pantalla LCD",
+       NULL,
+-      "Mezcla cada fotograma con el anterior, como hacía la pantalla lenta de la consola. Los juegos que dibujan un sprite cada dos fotogramas para que parezca transparente se ven bien y no parpadean.",
++      "Mezcla cada fotograma con el anterior, como hacía la pantalla lenta de la consola. Los juegos que dibujan un sprite cada dos fotogramas para que parezca transparente se ven bien y no parpadean. «Transparencia firme» también une lo que se ve dos fotogramas y desaparece otros dos, que aún parpadearía; un personaje que parpadea rápido al recibir un golpe también queda transparente.",
+       NULL,
+       NULL,
+       {
+          { "enabled",  NULL },
+          { "disabled", NULL },
++         { "steady",   "Transparencia firme" },
+          { NULL, NULL },
+       },
+       "enabled",
+@@ -7056,12 +7057,13 @@
+       "wswan_lcd_ghosting",
+       "Persistência da tela LCD",
+       NULL,
+-      "Mistura cada quadro com o anterior, como a tela lenta do portátil fazia. Jogos que desenham um sprite a cada dois quadros para ele parecer transparente ficam corretos e não piscam.",
++      "Mistura cada quadro com o anterior, como a tela lenta do portátil fazia. Jogos que desenham um sprite a cada dois quadros para ele parecer transparente ficam corretos e não piscam. \"Transparência firme\" também junta o que aparece por dois quadros e some por dois, que ainda piscaria; um personagem que pisca rápido ao ser atingido também fica transparente.",
+       NULL,
+       NULL,
+       {
+          { "enabled",  NULL },
+          { "disabled", NULL },
++         { "steady",   "Transparência firme" },
+          { NULL, NULL },
+       },
+       "enabled",
+diff --git a/lume_flicker.h b/lume_flicker.h
+--- /dev/null
++++ b/lume_flicker.h
+@@ -0,0 +1,163 @@
++#ifndef LUME_FLICKER_H
++#define LUME_FLICKER_H
++
++/* The transparency that a game fakes by showing a sprite some frames yes, some no. Half of
++ * the frame before joins one yes, one no (A B A B), but leaves two yes, two no (A A B B, a
++ * game that draws 30 pictures a second) going from one colour to the other. Here:
++ *
++ *  - a pixel that goes back and forth between two colours, LUME_FLICKER_TIMES changes in the
++ *    last LUME_FLICKER_WINDOW frames, the last one now or a frame ago, shows half of each,
++ *    the same on every frame;
++ *  - every other pixel shows half of the frame before, and is exact when it does not change.
++ *
++ * So what passes once over a pixel is not taken for a flicker, a colour that is new to the
++ * pixel starts the count again, and a slower blink (three frames yes, three no) stays as it
++ * was. Measured in docs/tuning/screen-effects.md.
++ *
++ * What is kept is what the core drew, never the mixed picture. The picture of the core is
++ * only read: neither the save state nor the game sees the effect. A row that does not change
++ * costs one comparison. The same file is in Beetle NeoPop, Beetle WonderSwan, Genesis Plus
++ * GX and blueMSX; each defines LUME_FLICKER_BYTES, the largest picture with its stride. */
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <string.h>
++
++#define LUME_FLICKER_TIMES  3 /* the code below counts up to this number */
++#define LUME_FLICKER_WINDOW 6
++#define LUME_FLICKER_ROWS   576
++
++/* 16 bytes at a time: NEON on the consoles, plain words where there is no such unit */
++typedef uint16_t __attribute__((vector_size(16))) lume_flicker_v;
++typedef uint32_t __attribute__((vector_size(16))) lume_flicker_v32;
++typedef uint16_t __attribute__((vector_size(16), aligned(2), may_alias)) lume_flicker_in;
++
++#define LUME_FLICKER_VECTORS (LUME_FLICKER_BYTES / 16)
++
++static bool lume_flicker_on = false;
++static lume_flicker_v lume_flicker_last[LUME_FLICKER_VECTORS];    /* the last frame, as drawn */
++static lume_flicker_v lume_flicker_other[LUME_FLICKER_VECTORS];   /* the colour before the last change */
++static lume_flicker_v lume_flicker_changes[LUME_FLICKER_VECTORS]; /* a bit a frame, now in bit 0 */
++static lume_flicker_v lume_flicker_shown[LUME_FLICKER_VECTORS];   /* the picture to show */
++static bool lume_flicker_busy[LUME_FLICKER_ROWS]; /* the row shown is not yet the last frame */
++static size_t lume_flicker_row    = 0; /* size of the last frame, 0: none */
++static unsigned lume_flicker_rows = 0;
++
++static void lume_flicker_reset(void)
++{
++   lume_flicker_row = 0;
++}
++
++/* Did the row change? 128 bytes at a time: the memcmp() of musl reads one byte after the other */
++static inline bool lume_flicker_differs(const lume_flicker_in *in, const lume_flicker_v *last,
++      unsigned vectors)
++{
++   unsigned x = 0;
++
++   while (x < vectors)
++   {
++      const unsigned end    = (vectors - x > 8) ? x + 8 : vectors;
++      lume_flicker_v differ = { 0 };
++      uint64_t any[2];
++
++      for (; x < end; x++)
++         differ |= (lume_flicker_v)in[x] ^ last[x];
++      memcpy(any, &differ, sizeof(any));
++      if (any[0] | any[1])
++         return true;
++   }
++   return false;
++}
++
++/* One row, already seen before. wide: pixels of 32 bits, whose two halves change together */
++static inline __attribute__((always_inline)) bool lume_flicker_line(const lume_flicker_in *in,
++      size_t at, lume_flicker_v *shown, unsigned vectors, lume_flicker_v half, const bool wide)
++{
++   lume_flicker_v busy = { 0 };
++   uint64_t any[2];
++   unsigned x;
++
++   for (x = 0; x < vectors; x++, at++)
++   {
++      const lume_flicker_v now = (lume_flicker_v)in[x];
++      const lume_flicker_v before = lume_flicker_last[at];
++      lume_flicker_v other = lume_flicker_other[at];
++      const lume_flicker_v changed = wide
++            ? (lume_flicker_v)((lume_flicker_v32)now != (lume_flicker_v32)before)
++            : (lume_flicker_v)(now != before);
++      const lume_flicker_v back = wide
++            ? (lume_flicker_v)((lume_flicker_v32)now == (lume_flicker_v32)other)
++            : (lume_flicker_v)(now == other);
++      lume_flicker_v changes, times, with;
++
++      /* one frame older; a new colour forgets the changes before it; then the one of now */
++      changes  = (lume_flicker_changes[at] << 1) & ((1 << LUME_FLICKER_WINDOW) - 1);
++      changes  = (changes & (back | ~changed)) - changed;
++      other    = (before & changed) | (other & ~changed);
++
++      /* three changes: something is left without the two lowest ones */
++      times    = changes & (changes - 1);
++      times   &= times - 1;
++      with     = (lume_flicker_v)(times != 0) & (lume_flicker_v)((changes & 3) != 0);
++      with     = (other & with) | (before & ~with);
++
++      shown[x] = (now & with) + (((now ^ with) & half) >> 1);
++      busy    |= changes;
++      lume_flicker_last[at]    = now;
++      lume_flicker_other[at]   = other;
++      lume_flicker_changes[at] = changes;
++   }
++   memcpy(any, &busy, sizeof(any));
++   return (any[0] | any[1]) != 0;
++}
++
++/* Takes the next frame, rows of row bytes at every pitch bytes, and returns the picture to
++ * show, with rows at every shown_pitch bytes (a multiple of 16). depth: 15, 16 or 24 bits of
++ * colour. A picture that does not fit comes back as it is. */
++static const void *lume_flicker_mix(const void *frame, size_t row, unsigned rows,
++      size_t pitch, size_t shown_pitch, int depth)
++{
++   const unsigned vectors  = (unsigned)((row + 15) / 16);
++   const lume_flicker_v32 color = (depth == 24)
++         ? (lume_flicker_v32){ 0x00FEFEFE, 0x00FEFEFE, 0x00FEFEFE, 0x00FEFEFE }
++         : (depth == 16)
++         ? (lume_flicker_v32){ 0xF7DEF7DE, 0xF7DEF7DE, 0xF7DEF7DE, 0xF7DEF7DE }
++         : (lume_flicker_v32){ 0x7BDE7BDE, 0x7BDE7BDE, 0x7BDE7BDE, 0x7BDE7BDE };
++   const lume_flicker_v half = (lume_flicker_v)color;
++   const bool first = row != lume_flicker_row || rows != lume_flicker_rows;
++   unsigned y;
++
++   if (!row || rows > LUME_FLICKER_ROWS || vectors * 16 > pitch || vectors * 16 > shown_pitch ||
++         rows * shown_pitch > LUME_FLICKER_BYTES)
++   {
++      lume_flicker_reset();
++      return frame;
++   }
++
++   for (y = 0; y < rows; y++)
++   {
++      const lume_flicker_in *in = (const lume_flicker_in*)((const uint8_t*)frame + y * pitch);
++      lume_flicker_v *shown     = lume_flicker_shown + y * (shown_pitch / 16);
++      const size_t at           = (size_t)y * vectors;
++
++      if (first)
++      {
++         memcpy(lume_flicker_last  + at, in, vectors * 16);
++         memcpy(lume_flicker_other + at, in, vectors * 16);
++         memset(lume_flicker_changes + at, 0, vectors * 16);
++         memcpy(shown, in, vectors * 16);
++         lume_flicker_busy[y] = false;
++      }
++      else if (lume_flicker_busy[y] || lume_flicker_differs(in, lume_flicker_last + at, vectors))
++         lume_flicker_busy[y] = (depth == 24)
++               ? lume_flicker_line(in, at, shown, vectors, half, true)
++               : lume_flicker_line(in, at, shown, vectors, half, false);
++   }
++
++   lume_flicker_row  = row;
++   lume_flicker_rows = rows;
++   return lume_flicker_shown;
++}
++
++#endif
