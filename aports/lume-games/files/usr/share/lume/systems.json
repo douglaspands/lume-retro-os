@@ -472,8 +472,18 @@
     "parallel_n64_lume": {"package": "libretro-parallel-n64-lume", "file": "parallel_n64_lume_libretro.so", "link": [
       {"id": "pads", "max": 4, "how": "netpacket", "same": ["core_version", "game"], "systems": ["n64"]}]},
     "prboom_lto_lume": {"package": "libretro-prboom-lto-lume", "file": "prboom_lto_lume_libretro.so"},
-    "bluemsx_lto_lume": {"package": "libretro-bluemsx-lto-lume", "file": "bluemsx_lto_lume_libretro.so"},
-    "mednafen_wswan_lume": {"package": "libretro-mednafen-wswan-lume", "file": "mednafen_wswan_lume_libretro.so"},
-    "mednafen_ngp_lto_lume": {"package": "libretro-mednafen-ngp-lto-lume", "file": "mednafen_ngp_lto_lume_libretro.so"}
+    "bluemsx_lto_lume": {"package": "libretro-bluemsx-lto-lume", "file": "bluemsx_lto_lume_libretro.so", "link": [
+      {"id": "pads", "max": 2, "how": "netpacket", "same": ["core_version", "game"], "systems": ["msx", "colecovision"], "paused": ["msx", "colecovision"],
+       "game_id": "content",
+       "bios_same": {
+        "msx": ["MSX2P.rom", "MSX2PEXT.rom", "MSX2PMUS.rom", "PANASONICDISK.rom", "KANJI.rom", "MSXKANJI.rom", "MOONSOUND.rom", "XBASIC2.rom", "MSX2.rom", "MSX2EXT.rom", "PHILIPSDISK.rom", "MSX.rom"],
+        "colecovision": ["coleco.rom"]},
+       "options_same": {"bluemsx_msxtype": "Auto", "bluemsx_cartmapper": "Auto", "bluemsx_nospritelimits": "OFF", "bluemsx_vdp_synctype": "Auto", "bluemsx_ym2413_enable": "enabled", "bluemsx_additional_cart": "disabled",
+        "bluemsx_sound_io_enable": "disabled", "bluemsx_sunriseide_enable": "disabled", "bluemsx_lume_pad": "both", "use_keyboard_for_coleco": "disabled", "patch_coleco_rom": "disabled"},
+       "retroarch": {"savestate_auto_save": "false", "run_ahead_enabled": "false", "preemptive_frames_enable": "false"}}]},
+    "mednafen_wswan_lume": {"package": "libretro-mednafen-wswan-lume", "file": "mednafen_wswan_lume_libretro.so", "link": [
+      {"id": "cable", "max": 2, "how": "netpacket", "same": ["core_version"], "systems": ["wonderswan"], "paused": ["wonderswan"]}]},
+    "mednafen_ngp_lto_lume": {"package": "libretro-mednafen-ngp-lto-lume", "file": "mednafen_ngp_lto_lume_libretro.so", "link": [
+      {"id": "cable", "max": 2, "how": "netpacket", "same": ["core_version"], "systems": ["ngp", "ngpc"], "paused": ["ngp", "ngpc"]}]}
   }
 }

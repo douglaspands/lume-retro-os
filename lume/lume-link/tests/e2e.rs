@@ -414,7 +414,8 @@ impl Console {
 
     /// The offer the launcher makes for its game (task 5.2).
     fn offer(&self, system: &str, core: &str, rom: &str) -> link::Offer {
-        linkmatch::offer_of(&catalog(), system, core, Path::new(&format!("/storage/roms/{system}/{rom}")), &self.root.join("info"), TITLE, |_| true).unwrap()
+        let dirs = lume_core::linkfit::Dirs { info: self.root.join("info"), bios: self.root.join("bios"), config: self.root.join("retroarch") };
+        linkmatch::offer_of(&catalog(), system, core, Path::new(&format!("/storage/roms/{system}/{rom}")), &dirs, TITLE, |_| true).unwrap()
     }
 
     // -- the game --

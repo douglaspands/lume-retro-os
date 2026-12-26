@@ -103,7 +103,7 @@ fn session(me: u8) -> LinkState {
 }
 
 fn offer(title: &str) -> Offer {
-    Offer { system: "snes".into(), core: "snes9x2005_plus_lume".into(), core_version: "1.36".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: title.into(), no_game: false }
+    Offer { system: "snes".into(), core: "snes9x2005_plus_lume".into(), core_version: "1.36".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: title.into(), no_game: false, bios: String::new(), options: String::new() }
 }
 
 fn with_play(me: u8, phase: Phase, invite: u32, from: u8, start: Option<Start>) -> LinkState {
@@ -921,7 +921,7 @@ fn the_link_sheets_match_the_prototype_ruler() {
 #[test]
 fn every_link_sheet_in_the_three_languages() {
     let c = card("langs", 2);
-    let cases: [(Reason, &str); 4] = [(Reason::Refused, "link_ref_t"), (Reason::Busy, "link_busy_t"), (Reason::NoMode, "link_no_t"), (Reason::SaveCopy, "link_ref_t")];
+    let cases: [(Reason, &str); 6] = [(Reason::Bios, "link_bios_t"), (Reason::Options, "link_opts_t"), (Reason::Refused, "link_ref_t"), (Reason::Busy, "link_busy_t"), (Reason::NoMode, "link_no_t"), (Reason::SaveCopy, "link_ref_t")];
     for lang in ["en", "pt", "es"] {
         for (reason, key) in cases {
             let (mut a, _f) = app(&c, lang);
@@ -985,6 +985,8 @@ fn gba_play(phase: Phase, invite: u32, start: Option<Start>) -> LinkState {
         game: "AKRT".into(),
         title: "Kart Race".into(),
         no_game: false,
+        bios: String::new(),
+        options: String::new(),
     };
     LinkState { phase, play: Some(Play { invite, from: 1, offer, start, auto: false }), ..session(2) }
 }

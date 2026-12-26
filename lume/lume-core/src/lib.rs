@@ -17,6 +17,7 @@ pub mod fifo;
 pub mod gametext;
 pub mod input;
 pub mod link;
+pub mod linkfit;
 pub mod linkmatch;
 pub mod loading;
 pub mod log;

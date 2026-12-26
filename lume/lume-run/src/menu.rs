@@ -263,7 +263,7 @@ impl Menu {
             Sheet::Refused => vec![(Text::CallAgain, Some(Effect::Call)), (Text::Ok, Some(Effect::Close))],
             Sheet::Invited => vec![(Text::Accept, Some(Effect::InviteAccept)), (Text::Decline, Some(Effect::InviteRefuse))],
             // the call ended without a match: read, the game goes on (user, 2026-12-24)
-            Sheet::Busy | Sheet::NoMode | Sheet::Lost => vec![(Text::Ok, Some(Effect::Close))],
+            Sheet::Busy | Sheet::NoMode | Sheet::OtherBios | Sheet::OtherOptions | Sheet::Lost => vec![(Text::Ok, Some(Effect::Close))],
             _ => vec![(Text::Ok, None)],
         }
     }
@@ -281,6 +281,8 @@ impl Menu {
             Sheet::Refused => (t(Text::CallRefusedT), t(Text::CallRefusedX)),
             Sheet::Busy => (t(Text::CallBusyT), t(Text::CallBusyX)),
             Sheet::NoMode => (t(Text::CallNoModeT), t(Text::CallNoModeX)),
+            Sheet::OtherBios => (t(Text::CallBiosT), t(Text::CallBiosX)),
+            Sheet::OtherOptions => (t(Text::CallOptionsT), t(Text::CallOptionsX)),
             Sheet::CardFull => (t(Text::CardFullT), t(Text::CardFullX)),
             Sheet::CopyFail => (t(Text::CopyFailT), t(Text::CopyFailX)),
             Sheet::Lost => (t(Text::LinkLost), t(Text::CallLostX)),
@@ -1025,7 +1027,7 @@ mod tests {
 
     #[test]
     fn the_sheets_of_the_call_in_three_languages() {
-        let all = [Sheet::Busy, Sheet::NoMode, Sheet::CardFull, Sheet::CopyFail, Sheet::Lost, Sheet::Search { power: true }, Sheet::Search { power: false }, Sheet::NotFound];
+        let all = [Sheet::Busy, Sheet::NoMode, Sheet::OtherBios, Sheet::OtherOptions, Sheet::CardFull, Sheet::CopyFail, Sheet::Lost, Sheet::Search { power: true }, Sheet::Search { power: false }, Sheet::NotFound];
         for lang in ["pt", "en", "es"] {
             for s in all {
                 let mut m = Menu::new(lang, "RetroArch", "Alpha", true);

@@ -76,7 +76,7 @@ impl Run {
                 }
             }
         }
-        let offer = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok().and_then(|c| g.offer(&c, &lume_core::paths::info_dir()));
+        let offer = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok().and_then(|c| g.offer(&c, &lume_core::linkfit::Dirs::console()));
         let Some((offer, port)) = offer else {
             log("link: call: no offer for this game (no link mode, or out of the format)");
             return self.call_sheet(ov, pid, Sheet::NoMode);

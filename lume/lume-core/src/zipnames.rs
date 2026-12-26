@@ -39,6 +39,20 @@ fn directory(tail: &[u8]) -> Option<(usize, usize)> {
 /// The files in the archive `path`, in the directory's order (folders left out), or `None` when
 /// they cannot be read.
 pub fn list(path: &Path) -> Option<Vec<String>> {
+    Some(entries(path)?.into_iter().map(|e| e.name).collect())
+}
+
+/// A file of the archive as its directory describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub name: String,
+    /// the CRC-32 and the size of the file unpacked
+    pub crc: u32,
+    pub size: u64,
+}
+
+/// [`list`], with what the directory says of each file.
+pub fn entries(path: &Path) -> Option<Vec<Entry>> {
     let mut f = File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     let mut tail = |n: usize| -> Option<Vec<u8>> {
@@ -68,7 +82,7 @@ pub fn list(path: &Path) -> Option<Vec<String>> {
         let name_end = i + ENTRY + u16_at(&dir, i + 28);
         let name = String::from_utf8_lossy(dir.get(i + ENTRY..name_end)?).into_owned();
         if !name.ends_with('/') {
-            out.push(name);
+            out.push(Entry { name, crc: u32_at(&dir, i + 16) as u32, size: u32_at(&dir, i + 24) as u64 });
         }
         i = name_end + u16_at(&dir, i + 30) + u16_at(&dir, i + 32);
     }

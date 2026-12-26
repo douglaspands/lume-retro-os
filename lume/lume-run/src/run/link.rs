@@ -180,7 +180,7 @@ impl Run {
         }
         let catalog = lume_core::catalog::Catalog::load(&lume_core::paths::catalog()).ok()?;
         let rom = PathBuf::from(l.argv.last().cloned().unwrap_or_default());
-        linkrun::auto_offer(&catalog, &l.system, &l.core, &rom, &lume_core::paths::info_dir(), &game_title(l))
+        linkrun::auto_offer(&catalog, &l.system, &l.core, &rom, &lume_core::linkfit::Dirs::console(), &game_title(l))
     }
 
     /// How the game of [`Self::auto_offer_of`] starts its automatic match (8.3).

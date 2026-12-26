@@ -38,7 +38,8 @@ def test_one_bluemsx_package_in_the_common_list():
 def test_msx_and_colecovision_run_on_the_build_of_the_image():
     cat = catalog.load()
     assert catalog.validate(cat) == []
-    assert cat["cores"]["bluemsx_lto_lume"] == {"package": IMAGE, "file": "bluemsx_lto_lume_libretro.so"}
+    core = {k: v for k, v in cat["cores"]["bluemsx_lto_lume"].items() if k != "link"}
+    assert core == {"package": IMAGE, "file": "bluemsx_lto_lume_libretro.so"}
     assert "bluemsx" not in cat["cores"] and "bluemsx_lume" not in cat["cores"]
     for ident in ("msx", "colecovision"):
         system = next(s for s in cat["systems"] if s["id"] == ident)

@@ -7,6 +7,7 @@ use std::path::Path;
 
 use lume_core::catalog::{Catalog, LinkMode, LinkRole};
 use lume_core::link::{LinkState, Phase, Reason, Request};
+use lume_core::linkfit::Dirs;
 
 #[cfg(doc)]
 use super::{ask_host, Join};
@@ -20,18 +21,19 @@ use super::{ask_host, Join};
 
 /// The ways of linking a running game can take without the launcher: RetroArch's netplay over
 /// packets (`netpacket`, 5.5) and, since 8.3, the core's own cable set in the running game
-/// (`core_options` of a core that reads the cable file, `link-cable`).
-fn links_by_itself(how: &str) -> bool {
-    how == "netpacket" || how == "core_options"
+/// (`core_options` of a core that reads the cable file, `link-cable`). A `netpacket` mode with
+/// RetroArch settings of its own (MSX, neogeo-pocket-core 4.4) needs the game opened for the match.
+pub fn links_by_itself(m: &LinkMode) -> bool {
+    m.in_running_game() || m.how == "core_options"
 }
 
 /// The offer of a game that links by itself: a core with a `netpacket` mode (GBA on `gpsp`) or a
 /// `core_options` mode (GB and GBC on `gambatte`, 8.3) for the system (the catalog decides). None
 /// for every other game. (The ROM's code and the core's version live in `lume_core::linkmatch`
 /// since task 5.2: the launcher makes offers too.)
-pub fn auto_offer(catalog: &Catalog, system: &str, core: &str, rom: &Path, info_dir: &Path, title: &str) -> Option<lume_core::link::Offer> {
+pub fn auto_offer(catalog: &Catalog, system: &str, core: &str, rom: &Path, dirs: &Dirs, title: &str) -> Option<lume_core::link::Offer> {
     // what the format refuses is never sent (an odd system or core id)
-    lume_core::linkmatch::offer_of(catalog, system, core, rom, info_dir, title, |m| links_by_itself(&m.how))
+    lume_core::linkmatch::offer_of(catalog, system, core, rom, dirs, title, links_by_itself)
 }
 
 /// How a game that links by itself starts its automatic match in the running game.
@@ -48,7 +50,7 @@ pub enum AutoWay {
 /// The way of the first mode of the core for the system that links by itself (the same mode
 /// [`auto_offer`] offers first). None for every other core.
 pub fn auto_way(catalog: &Catalog, system: &str, core: &str) -> Option<AutoWay> {
-    let m = catalog.link_modes(system, core).into_iter().find(|m| links_by_itself(&m.how))?;
+    let m = catalog.link_modes(system, core).into_iter().find(|m| links_by_itself(m))?;
     Some(if m.how == "netpacket" { AutoWay::Netplay } else { AutoWay::Cable { port: cable_port(m) } })
 }
 
@@ -349,6 +351,34 @@ mod tests {
     use lume_core::linkmatch::MatchInput;
     use lume_core::signals::{cable_line, CABLE_FILE, WANT_FLAG};
 
+    fn at(info: &Path) -> Dirs {
+        Dirs { info: info.into(), bios: info.join("bios"), config: info.join("retroarch") }
+    }
+
+    #[test]
+    fn the_two_new_cables_link_by_themselves_and_the_msx_match_does_not() {
+        // neogeo-pocket-core 4.4: as the GBA, once the pause goes
+        let d = tmp("new-cables");
+        let mut cat = catalog();
+        let offer = |cat: &Catalog, system: &str, core: &str| auto_offer(cat, system, core, &d.join("a.x"), &at(&d), "A");
+        let cables = [("ngp", "mednafen_ngp_lto_lume"), ("ngpc", "mednafen_ngp_lto_lume"), ("wonderswan", "mednafen_wswan_lume")];
+        for (system, core) in cables {
+            assert!(offer(&cat, system, core).is_none() && auto_way(&cat, system, core).is_none(), "{system} is paused");
+        }
+        lume_core::testdir::unpause(&mut cat);
+        for (system, core) in cables {
+            let o = offer(&cat, system, core).unwrap();
+            assert_eq!(o.modes, [lume_core::link::Mode { id: "cable".into(), max: 2 }], "{system}");
+            assert!(o.bios.is_empty() && o.options.is_empty());
+            assert_eq!(auto_way(&cat, system, core), Some(AutoWay::Netplay), "{system}");
+        }
+        for system in ["msx", "colecovision"] {
+            assert!(offer(&cat, system, "bluemsx_lto_lume").is_none() && auto_way(&cat, system, "bluemsx_lto_lume").is_none(), "{system}");
+        }
+        // the N64, a netpacket mode with no setting of its own, stays as it was
+        assert_eq!(auto_way(&cat, "n64", "parallel_n64_lume"), Some(AutoWay::Netplay));
+    }
+
     // ---- 5.5 ----
 
     #[test]
@@ -424,14 +454,14 @@ mod tests {
         let mut rom = vec![0u8; 0xC0];
         rom[0xAC..0xB0].copy_from_slice(b"BPEE");
         std::fs::write(d.join("a.gba"), &rom).unwrap();
-        let o = auto_offer(&cat, "gba", "pk", &d.join("a.gba"), &d, "A Game").unwrap();
+        let o = auto_offer(&cat, "gba", "pk", &d.join("a.gba"), &at(&d), "A Game").unwrap();
         assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("0.91--abc-", "BPEE", "A Game"));
         assert_eq!(o.modes, [lume_core::link::Mode { id: "wireless".into(), max: 4 }]);
         // a packed ROM, no .info: still an offer
-        let o = auto_offer(&cat, "gba", "pk", &d.join("a.zip"), &d.join("none"), "").unwrap();
+        let o = auto_offer(&cat, "gba", "pk", &d.join("a.zip"), &at(&d.join("none")), "").unwrap();
         assert_eq!((o.core_version.as_str(), o.game.as_str(), o.title.as_str()), ("unknown", "unknown", "gba"));
-        assert!(auto_offer(&cat, "snes", "pads", &d.join("a.gba"), &d, "x").is_none(), "input sync is not automatic");
-        assert!(auto_offer(&cat, "gba", "none", &d.join("a.gba"), &d, "x").is_none());
+        assert!(auto_offer(&cat, "snes", "pads", &d.join("a.gba"), &at(&d), "x").is_none(), "input sync is not automatic");
+        assert!(auto_offer(&cat, "gba", "none", &d.join("a.gba"), &at(&d), "x").is_none());
         assert_eq!(auto_way(&cat, "gba", "pk"), Some(AutoWay::Netplay));
         assert_eq!(auto_way(&cat, "snes", "pads"), None);
         let _ = std::fs::remove_dir_all(&d);
@@ -442,13 +472,13 @@ mod tests {
         // 8.3: the image's gambatte_lume, a `core_options` mode, links by itself on port 56400
         let cat = catalog();
         let d = tmp("gb-offer");
-        let o = auto_offer(&cat, "gbc", "gambatte_lume", &d.join("a.gbc"), &d, "A").expect("a GBC game links by itself");
+        let o = auto_offer(&cat, "gbc", "gambatte_lume", &d.join("a.gbc"), &at(&d), "A").expect("a GBC game links by itself");
         assert_eq!(o.modes, [lume_core::link::Mode { id: "cable".into(), max: 2 }]);
-        assert!(auto_offer(&cat, "gb", "gambatte_lume", &d.join("a.gb"), &d, "A").is_some());
+        assert!(auto_offer(&cat, "gb", "gambatte_lume", &d.join("a.gb"), &at(&d), "A").is_some());
         assert_eq!(auto_way(&cat, "gb", "gambatte_lume"), Some(AutoWay::Cable { port: 56400 }));
         assert_eq!(auto_way(&cat, "gba", "gpsp_lume"), Some(AutoWay::Netplay));
         // a mode without a port option: the default port
-        let mode = LinkMode { id: "c".into(), max: 2, how: "core_options".into(), same: Vec::new(), systems: Vec::new(), retroarch: Default::default(), core_options: Default::default(), content: "all".into(), bios: Vec::new(), paused: Vec::new() };
+        let mode = LinkMode { id: "c".into(), max: 2, how: "core_options".into(), same: Vec::new(), systems: Vec::new(), retroarch: Default::default(), core_options: Default::default(), content: "all".into(), bios: Vec::new(), paused: Vec::new(), game_id: String::new(), bios_same: Default::default(), options_same: Default::default() };
         assert_eq!(cable_port(&mode), CABLE_PORT);
         // the line the core reads, written whole and taken away
         let server: std::net::SocketAddr = "10.55.237.17:56400".parse().unwrap();
@@ -465,7 +495,7 @@ mod tests {
     #[test]
     fn the_host_of_a_match_the_launcher_opened_says_where_it_serves() {
         use lume_core::link::{Mode, Offer, Play, Start};
-        let offer = Offer { system: "snes".into(), core: "c".into(), core_version: "1".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: "T".into(), no_game: false };
+        let offer = Offer { system: "snes".into(), core: "c".into(), core_version: "1".into(), modes: vec![Mode { id: "pads".into(), max: 2 }], game: "unknown".into(), title: "T".into(), no_game: false, bios: String::new(), options: String::new() };
         let starting = |server: &str, players: Vec<u8>| LinkState {
             play: Some(Play { invite: 9, from: 2, offer: offer.clone(), start: Some(Start { mode: "pads".into(), players, server: server.parse().unwrap() }), auto: false }),
             ..state(Phase::Starting, None)

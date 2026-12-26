@@ -6,7 +6,9 @@
 //! takes players without a copy of the game (`no_game` in their offer); who invited hosts it, so
 //! it must have the game. Any other mode needs the game on every console.
 
+use lume_core::catalog::LinkMode;
 use lume_core::link::{Mode, Offer, Reason};
+use lume_core::linkmatch::UNKNOWN_GAME;
 
 /// One console of the match: its offer and its CPU architecture.
 pub struct Player<'a> {
@@ -21,6 +23,11 @@ pub struct Rule {
     pub same: Vec<String>,
     /// only the host has the game (`content = "host"`)
     pub host_only: bool,
+    /// the game is compared by its bytes: a game with no code is never the same
+    pub content: bool,
+    /// the prints of the BIOS files, and of the core options, must be told and equal
+    pub bios: bool,
+    pub options: bool,
 }
 
 /// What a mode of the catalog asks to be equal on every console, when the catalog does not
@@ -28,20 +35,33 @@ pub struct Rule {
 pub const SAME_UNKNOWN: [&str; 3] = ["core_version", "game", "arch"];
 
 impl Rule {
+    /// What `mode` asks in an invitation to a game of `system`.
+    pub fn of(mode: &LinkMode, system: &str) -> Rule {
+        Rule {
+            same: mode.same.clone(),
+            host_only: mode.host_only(),
+            content: mode.by_content(),
+            bios: mode.bios_same.contains_key(system),
+            options: !mode.options_same.is_empty(),
+        }
+    }
+
     /// A mode the catalog does not know: everything equal, every console with its game.
     pub fn unknown() -> Rule {
-        Rule { same: SAME_UNKNOWN.map(String::from).to_vec(), host_only: false }
+        Rule { same: SAME_UNKNOWN.map(String::from).to_vec(), host_only: false, content: false, bios: false, options: false }
     }
 }
 
 /// The mode of a match. `players[0]` is who invited; `rule(offer, mode)` is what the mode of
-/// the catalog asks. `Full` when a mode would do with fewer players.
+/// the catalog asks. `Full` when a mode would do with fewer players; `Bios` or `Options` when
+/// only that keeps the games from a mode.
 pub fn choose(players: &[Player], rule: impl Fn(&Offer, &str) -> Rule) -> Result<Mode, Reason> {
     let first = players.first().ok_or(Reason::NoMode)?.offer;
     if players.iter().any(|p| p.offer.core != first.core || p.offer.core_version != first.core_version) {
         return Err(Reason::CoreVersion);
     }
     let mut full = false;
+    let mut other = None;
     for mode in &first.modes {
         // the smallest max of the mode among the players
         let Some(max) = players.iter().try_fold(mode.max, |max, p| p.offer.modes.iter().find(|m| m.id == mode.id).map(|m| max.min(m.max))) else {
@@ -57,7 +77,18 @@ pub fn choose(players: &[Player], rule: impl Fn(&Offer, &str) -> Rule) -> Result
         if !rule.host_only && rule.same.iter().any(|s| s == "game") && !equal(players.iter().map(|p| p.offer.game.as_str()).collect()) {
             continue;
         }
+        if rule.content && first.game == UNKNOWN_GAME {
+            continue;
+        }
         if rule.same.iter().any(|s| s == "arch") && !equal(players.iter().map(|p| p.arch).collect()) {
+            continue;
+        }
+        if rule.bios && !equal(players.iter().map(|p| p.offer.bios.as_str()).collect()) {
+            other = other.or(Some(Reason::Bios));
+            continue;
+        }
+        if rule.options && !equal(players.iter().map(|p| p.offer.options.as_str()).collect()) {
+            other = other.or(Some(Reason::Options));
             continue;
         }
         if players.len() > usize::from(max) {
@@ -66,7 +97,7 @@ pub fn choose(players: &[Player], rule: impl Fn(&Offer, &str) -> Rule) -> Result
         }
         return Ok(Mode { id: mode.id.clone(), max });
     }
-    Err(if full { Reason::Full } else { Reason::NoMode })
+    Err(if full { Reason::Full } else { other.unwrap_or(Reason::NoMode) })
 }
 
 #[cfg(test)]
@@ -82,12 +113,14 @@ mod tests {
             game: game.into(),
             title: "T".into(),
             no_game: false,
+            bios: String::new(),
+            options: String::new(),
         }
     }
 
     fn same_of(table: &'static [(&'static str, &'static [&'static str])]) -> impl Fn(&Offer, &str) -> Rule {
         move |_, id| {
-            table.iter().find(|(m, _)| *m == id).map_or_else(Rule::unknown, |(m, s)| Rule { same: s.iter().map(|s| s.to_string()).collect(), host_only: *m == "single-pak" })
+            table.iter().find(|(m, _)| *m == id).map_or_else(Rule::unknown, |(m, s)| Rule { same: s.iter().map(|s| s.to_string()).collect(), host_only: *m == "single-pak", ..Rule::unknown() })
         }
     }
 
@@ -136,6 +169,49 @@ mod tests {
         let v = offer("1", "BBBB", &[("new", 2)]);
         assert_eq!(choose(&[p(&u, "armv7"), p(&v, "armv7")], same_of(GBA)), Err(Reason::NoMode));
         assert!(choose(&[p(&u, "armv7"), p(&u, "armv7")], same_of(GBA)).is_ok());
+    }
+
+    /// The rule of the image's catalog, with no mode paused.
+    fn image(offer: &Offer, id: &str) -> Rule {
+        let mut cat = lume_core::catalog::Catalog::load(&lume_core::testdir::repo_catalog()).unwrap();
+        lume_core::testdir::unpause(&mut cat);
+        cat.link_modes(&offer.system, &offer.core).into_iter().find(|m| m.id == id).map_or_else(Rule::unknown, |m| Rule::of(m, &offer.system))
+    }
+
+    #[test]
+    fn an_msx_match_needs_the_same_game_bios_and_options() {
+        let msx = Offer { system: "msx".into(), core: "bluemsx_lto_lume".into(), bios: "b1".into(), options: "o1".into(), ..offer("1", "cbf43926-9", &[("pads", 2)]) };
+        let pair = |a: &Offer, b: &Offer| choose(&[p(a, "armv7"), p(b, "aarch64")], image);
+        assert_eq!(pair(&msx, &msx), Ok(Mode { id: "pads".into(), max: 2 }));
+        let game = Offer { game: "00000000-9".into(), ..msx.clone() };
+        let bios = Offer { bios: "b2".into(), ..msx.clone() };
+        let options = Offer { options: "o2".into(), ..msx.clone() };
+        assert_eq!(pair(&msx, &game), Err(Reason::NoMode));
+        assert_eq!(pair(&msx, &bios), Err(Reason::Bios));
+        assert_eq!(pair(&msx, &options), Err(Reason::Options));
+        // the game first: another BIOS says nothing about another game
+        assert_eq!(pair(&msx, &Offer { game: "x".into(), ..bios.clone() }), Err(Reason::NoMode));
+        assert_eq!(pair(&msx, &Offer { core_version: "2".into(), ..bios }), Err(Reason::CoreVersion));
+        // what is not told is not the same, even on both
+        let silent = Offer { bios: String::new(), ..msx.clone() };
+        assert_eq!(pair(&silent, &silent), Err(Reason::Bios));
+        let unread = Offer { game: UNKNOWN_GAME.into(), ..msx.clone() };
+        assert_eq!(pair(&unread, &unread), Err(Reason::NoMode));
+        // ColecoVision, on the same core and with its own BIOS file
+        let col = Offer { system: "colecovision".into(), ..msx.clone() };
+        assert!(pair(&col, &col).is_ok());
+        assert_eq!(pair(&col, &Offer { bios: "b2".into(), ..col.clone() }), Err(Reason::Bios));
+    }
+
+    #[test]
+    fn a_neo_geo_pocket_links_with_a_color_one_and_any_game() {
+        let ngp = Offer { system: "ngp".into(), core: "mednafen_ngp_lto_lume".into(), ..offer("1", UNKNOWN_GAME, &[("cable", 2)]) };
+        let ngpc = Offer { system: "ngpc".into(), title: "Another".into(), ..ngp.clone() };
+        for (a, b) in [(&ngp, &ngpc), (&ngpc, &ngp), (&ngp, &ngp)] {
+            assert_eq!(choose(&[p(a, "armv7"), p(b, "aarch64")], image), Ok(Mode { id: "cable".into(), max: 2 }));
+        }
+        let old = Offer { core_version: "0".into(), ..ngpc };
+        assert_eq!(choose(&[p(&ngp, "x"), p(&old, "x")], image), Err(Reason::CoreVersion));
     }
 
     #[test]

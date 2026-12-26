@@ -83,6 +83,13 @@ pub struct Offer {
     /// so every frozen line stays.
     #[serde(default, skip_serializing_if = "is_false")]
     pub no_game: bool,
+    /// a mode that runs the whole machine in step (neogeo-pocket-core 4.4): the prints of the
+    /// BIOS files and of the core options that change it (linkfit.rs). Absent when no mode of the
+    /// offer asks, so every frozen line stays; with a mode that asks, absent is different.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bios: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub options: String,
 }
 
 /// Why an invitation or a match ended, or was refused.
@@ -103,6 +110,10 @@ pub enum Reason {
     CoreVersion,
     /// the games have no link mode in common
     NoMode,
+    /// the BIOS files the match needs equal differ (4.4; an older version reads `other`)
+    Bios,
+    /// the core options the match needs equal differ (4.4)
+    Options,
     /// the save could not be copied (D7)
     SaveCopy,
     /// the game did not open
@@ -265,6 +276,9 @@ impl Offer {
         }
         if !is_text(&self.title) {
             return Err("title");
+        }
+        if [&self.bios, &self.options].iter().any(|p| !p.is_empty() && !is_id(p)) {
+            return Err("print");
         }
         Ok(())
     }
@@ -712,6 +726,20 @@ mod tests {
             game: "ABCD".into(),
             title: "Example \"A\"\\é".into(),
             no_game: false,
+            bios: String::new(),
+            options: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_prints_added_by_4_4_keep_the_frozen_lines() {
+        let o = Offer { bios: "00ff".into(), options: "11ee".into(), ..offer() };
+        let m = Message::new(3, Body::Accept { invite: 7, offer: o.clone() });
+        let line = m.encode().unwrap();
+        assert!(line.trim_end().ends_with(r#","bios":"00ff","options":"11ee"}"#), "{line}");
+        assert_eq!(Message::decode(line.as_bytes()), Ok(m));
+        for bad in [Offer { bios: "a b".into(), ..offer() }, Offer { options: "x".repeat(65), ..offer() }] {
+            assert!(Message::new(3, Body::Accept { invite: 7, offer: bad }).encode().is_err());
         }
     }
 
@@ -773,6 +801,8 @@ mod tests {
             (Reason::Full, "full"),
             (Reason::CoreVersion, "core_version"),
             (Reason::NoMode, "no_mode"),
+            (Reason::Bios, "bios"),
+            (Reason::Options, "options"),
             (Reason::SaveCopy, "save_copy"),
             (Reason::StartFailed, "start_failed"),
             (Reason::Quit, "quit"),

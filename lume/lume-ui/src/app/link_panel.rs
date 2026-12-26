@@ -60,6 +60,9 @@ pub enum LinkStep {
     Refused,
     Busy,
     NoMode,
+    /// the BIOS files, or the core options, that this match needs equal differ (4.4)
+    OtherBios,
+    OtherOptions,
     /// the card has no room for the copy of the save
     NoSpace,
     /// the copy of the save failed for another reason
@@ -86,7 +89,7 @@ pub enum LinkStep {
 impl LinkStep {
     /// The errors: the title in the warning color.
     fn warn(self) -> bool {
-        matches!(self, LinkStep::Refused | LinkStep::Busy | LinkStep::NoMode | LinkStep::NoSpace | LinkStep::CopyFail | LinkStep::Old | LinkStep::Power | LinkStep::NoBios | LinkStep::NotFound | LinkStep::NoneHere)
+        matches!(self, LinkStep::Refused | LinkStep::Busy | LinkStep::NoMode | LinkStep::OtherBios | LinkStep::OtherOptions | LinkStep::NoSpace | LinkStep::CopyFail | LinkStep::Old | LinkStep::Power | LinkStep::NoBios | LinkStep::NotFound | LinkStep::NoneHere)
     }
 
     fn searching(self) -> bool {
@@ -107,6 +110,8 @@ impl LinkStep {
             LinkStep::Refused => ("link_ref_t", "link_ref_x"),
             LinkStep::Busy => ("link_busy_t", "link_busy_x"),
             LinkStep::NoMode => ("link_no_t", "link_no_x"),
+            LinkStep::OtherBios => ("link_bios_t", "link_bios_x"),
+            LinkStep::OtherOptions => ("link_opts_t", "link_opts_x"),
             LinkStep::NoSpace => ("link_full_t", "link_full_x"),
             LinkStep::CopyFail => ("link_copy_fail_t", "link_copy_fail_x"),
             LinkStep::Old => ("link_old_t", "link_old_x"),
@@ -407,7 +412,12 @@ impl<S: SystemAdapter> App<S> {
         let core = self.link_core(g)?;
         let id = &self.lib.systems[g.sys].id;
         let rom = self.dirs.rom(id, self.lib.path(g));
-        lume_core::linkmatch::offer_of(&self.catalog, id, &core, &rom, &self.info_dir, self.lib.name(g), |_| true)
+        let dirs = lume_core::linkfit::Dirs {
+            info: self.info_dir.clone(),
+            bios: self.dirs.storage.join("bios"),
+            config: self.ra_cfg.parent().map(std::path::Path::to_path_buf).unwrap_or_default(),
+        };
+        lume_core::linkmatch::offer_of(&self.catalog, id, &core, &rom, &dirs, self.lib.name(g), |_| true)
     }
 
     fn game_key(&self, g: GameRef) -> (String, String) {
@@ -709,6 +719,8 @@ impl<S: SystemAdapter> App<S> {
         }
         let step = match (f.mine, reason) {
             (_, Some(Reason::NoMode | Reason::CoreVersion)) => Some(LinkStep::NoMode),
+            (_, Some(Reason::Bios)) => Some(LinkStep::OtherBios),
+            (_, Some(Reason::Options)) => Some(LinkStep::OtherOptions),
             (true, Some(Reason::Busy | Reason::Full)) => Some(LinkStep::Busy),
             (true, Some(Reason::Cancelled)) => None,
             (true, _) => Some(LinkStep::Refused),
