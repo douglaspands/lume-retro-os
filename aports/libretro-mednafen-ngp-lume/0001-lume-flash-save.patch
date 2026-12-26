@@ -1,0 +1,360 @@
+diff --git a/libretro.c b/libretro.c
+index ef01e22..5f86057 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -608,6 +608,7 @@ void retro_run(void)
+    for (total = 0; total < spec.SoundBufSize; )
+       total += audio_batch_cb(sound_buf + total*2, spec.SoundBufSize - total);
+ 
++   flash_frame();
+ }
+ 
+ void retro_get_system_info(struct retro_system_info *info)
+diff --git a/mednafen/ngp/flash.c b/mednafen/ngp/flash.c
+index e7b398f..4150a86 100644
+--- a/mednafen/ngp/flash.c
++++ b/mednafen/ngp/flash.c
+@@ -58,6 +58,22 @@ typedef struct
+ static FlashFileBlockHeader	blocks[256];
+ static uint16_t block_count;
+ 
++/* Lume: the .flash is stored about 2 s (at 60.25 fps) after the last write to the cartridge,
++ * not only when the game is closed. */
++#define FLASH_SAVE_FRAMES	120
++
++static bool save_pending;		/* written since the last good save */
++static unsigned save_wait;		/* frames left until the save, 0 = none */
++static uint8_t *saved_data;	/* what the file holds, NULL = unknown */
++static uint32_t saved_length;
++
++static void set_saved(uint8_t *flashdata, uint32_t length)
++{
++   free(saved_data);
++   saved_data   = flashdata;
++   saved_length = length;
++}
++
+ void flash_optimise_blocks(void)
+ {
+    int i, j;
+@@ -88,15 +104,18 @@ void flash_optimise_blocks(void)
+    //blocks to be compared to the newly expanded block.
+    for (i = 0; i < block_count - 1; /**/)
+    {
+-      //Next block lies within (or borders) this one?
+-      if (blocks[i+1].start_address <=
+-            (blocks[i].start_address + blocks[i].data_length))
++      uint32_t end      = blocks[i].start_address + blocks[i].data_length;
++      uint32_t next_end = blocks[i+1].start_address + blocks[i+1].data_length;
++
++      if (next_end < end)
++         next_end = end;	//The next block may end inside this one
++
++      //Next block lies within (or borders) this one, and the length still fits its 16 bits?
++      if (blocks[i+1].start_address <= end &&
++            next_end - blocks[i].start_address <= 0xFFFF)
+       {
+          //Extend the first block
+-         blocks[i].data_length = 
+-            (uint16_t)((blocks[i+1].start_address + blocks[i+1].data_length) - 
+-                  blocks[i].start_address);
+-         //FIXME: std::max
++         blocks[i].data_length = (uint16_t)(next_end - blocks[i].start_address);
+ 
+          //Remove the next one.
+          for (j = i+2; j < block_count; j++)
+@@ -113,6 +132,32 @@ void flash_optimise_blocks(void)
+    }
+ }
+ 
++bool flash_valid(const uint8_t *flashdata, uint32_t length)
++{
++   FlashFileHeader header;
++   FlashFileBlockHeader block;
++   uint32_t at = sizeof(header);
++   uint16_t i;
++
++   if (length < sizeof(header))
++      return false;
++   memcpy(&header, flashdata, sizeof(header));
++   if (header.valid_flash_id != FLASH_VALID_ID || header.block_count > FLASH_MAX_BLOCKS)
++      return false;
++
++   for (i = 0; i < header.block_count; i++)
++   {
++      if (length - at < sizeof(block))
++         return false;
++      memcpy(&block, flashdata + at, sizeof(block));
++      at += sizeof(block);
++      if (length - at < block.data_length)
++         return false;
++      at += block.data_length;
++   }
++   return true;
++}
++
+ void do_flash_read(uint8_t *flashdata)
+ {
+    FlashFileHeader header;
+@@ -156,6 +201,9 @@ void flash_read(void)
+ 
+    //Initialise the internal flash configuration
+    block_count              = 0;
++   save_pending             = false;
++   save_wait                = 0;
++   set_saved(NULL, 0);
+ 
+    header.valid_flash_id    = 0;
+    header.block_count       = 0;
+@@ -171,11 +219,18 @@ void flash_read(void)
+ 
+    //Read the flash data
+    flashdata = (uint8_t*)malloc(header.total_file_length * sizeof(uint8_t));
+-   system_io_flash_read(flashdata, header.total_file_length);
++   if (!flashdata)
++      return;
++   if (!system_io_flash_read(flashdata, header.total_file_length) ||
++         !flash_valid(flashdata, header.total_file_length))
++   {
++      free(flashdata);
++      return;
++   }
+ 
+    do_flash_read(flashdata);
+ 
+-   free(flashdata);
++   set_saved(flashdata, header.total_file_length);
+ }
+ 
+ void flash_write(uint32_t start_address, uint16_t length)
+@@ -185,6 +240,9 @@ void flash_write(uint32_t start_address, uint16_t length)
+    //Now we need a new flash command before the next flash write will work!
+    memory_flash_command = false;
+ 
++   save_pending = true;
++   save_wait    = FLASH_SAVE_FRAMES;
++
+    for (i = 0; i < block_count; i++)
+    {
+       //Got this block with enough bytes to cover it
+@@ -212,6 +270,7 @@ uint8_t *make_flash_commit(int32_t *length)
+    int i;
+    FlashFileHeader header;
+    uint8_t *flashdata, *fileptr;
++   bool status = FlashStatusEnable;
+ 
+    /* No flash data? */
+    if (block_count == 0)
+@@ -238,6 +297,11 @@ uint8_t *make_flash_commit(int32_t *length)
+    memcpy(flashdata, &header, sizeof(FlashFileHeader));
+    fileptr = flashdata + sizeof(FlashFileHeader);
+ 
++   /* In the status mode the first read of the cartridge returns the status and ends the mode:
++    * read the data, and leave the mode as the game set it */
++   FlashStatusEnable = false;
++   RecacheFRM();
++
+    /* Copy blocks */
+    for (i = 0; i < block_count; i++)
+    {
+@@ -254,6 +318,9 @@ uint8_t *make_flash_commit(int32_t *length)
+       }
+    }
+ 
++   FlashStatusEnable = status;
++   RecacheFRM();
++
+    *length = header.total_file_length;
+    return flashdata;
+ }
+@@ -261,11 +328,40 @@ uint8_t *make_flash_commit(int32_t *length)
+ void flash_commit(void)
+ {
+    int32_t length = 0;
+-   uint8_t *flashdata = make_flash_commit(&length);
++   uint8_t *flashdata;
++
++   save_wait = 0;
++   if (!save_pending)
++      return;
+ 
++   flashdata = make_flash_commit(&length);
+    if (!flashdata)
+       return;
+ 
+-   system_io_flash_write(flashdata, length);
+-   free(flashdata);
++   if (saved_data && saved_length == (uint32_t)length && !memcmp(saved_data, flashdata, length))
++   {
++      save_pending = false;	/* the same content again */
++      free(flashdata);
++   }
++   else if (system_io_flash_write(flashdata, length))
++   {
++      save_pending = false;
++      set_saved(flashdata, length);
++   }
++   else
++      free(flashdata);	/* still pending: the next write or the unload tries again */
++}
++
++void flash_state_loaded(void)
++{
++   save_pending = true;
++   /* Rewind and run-ahead load a state per frame: do not put the save off each time */
++   if (!save_wait)
++      save_wait = FLASH_SAVE_FRAMES;
++}
++
++void flash_frame(void)
++{
++   if (save_wait && --save_wait == 0)
++      flash_commit();
+ }
+diff --git a/mednafen/ngp/flash.h b/mednafen/ngp/flash.h
+index 7873e10..7fef87e 100644
+--- a/mednafen/ngp/flash.h
++++ b/mednafen/ngp/flash.h
+@@ -16,6 +16,7 @@
+ #define __FLASH__
+ 
+ #include <stdint.h>
++#include <boolean.h>
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -36,6 +37,15 @@ int FLASH_StateAction(void *data, int load, int data_only);
+ 
+ void do_flash_read(uint8_t *flashdata);
+ 
++/* True if the blocks of a .flash (or of a save state) fit in its length */
++bool flash_valid(const uint8_t *flashdata, uint32_t length);
++
++/* A save state replaced the cartridge content */
++void flash_state_loaded(void);
++
++/* Once per emulated frame: stores the flash data when the game is done writing */
++void flash_frame(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/mednafen/ngp/system.c b/mednafen/ngp/system.c
+index 6ebfb2f..42b1410 100644
+--- a/mednafen/ngp/system.c
++++ b/mednafen/ngp/system.c
+@@ -1,6 +1,9 @@
++#include <fcntl.h>
+ #include <stdint.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <unistd.h>
+ #include "flash.h"
+ #include "system.h"
+ #include "rom.h"
+@@ -8,14 +11,18 @@
+ #include "../general.h"
+ #include "../state.h"
+ 
++#include <libretro.h>
+ #include <streams/file_stream.h>
+ 
++extern retro_log_printf_t log_cb;
++
+ bool system_comms_read(uint8_t* buffer) { return 0; }
+ bool system_comms_poll(uint8_t* buffer) { return 0; }
+ void system_comms_write(uint8_t data) { }
+ 
+ bool system_io_flash_read(uint8_t *s, uint32_t len)
+ {
++   bool ok;
+    char path_str[1024];
+    RFILE *flash_fp = NULL;
+ 
+@@ -26,27 +33,49 @@ bool system_io_flash_read(uint8_t *s, uint32_t len)
+    if (!flash_fp)
+       return 0;
+ 
+-   filestream_read(flash_fp, s, len);
++   ok = filestream_read(flash_fp, s, len) == len;
+    filestream_close(flash_fp);
+ 
+-   return 1;
++   return ok;
+ }
+ 
++/* Lume: the data goes to a temporary file, reaches the card and only then takes the name of the
++ * save: a full card or a power cut in the middle leaves the previous save. The libretro VFS has
++ * no fsync, so this is POSIX. */
+ bool system_io_flash_write(uint8_t *s, uint32_t len)
+ {
+-   char path_str[1024];
+-   RFILE *flash_fp = NULL;
++   char path_str[1024], tmp_str[1024];
++   char *slash;
++   FILE *fp;
++   int dir;
++   bool ok;
+ 
+    MDFN_MakeFName(MDFNMKF_SAV, path_str, sizeof(path_str), 0, "flash");
+-   flash_fp = filestream_open(path_str,
+-         RETRO_VFS_FILE_ACCESS_WRITE,
+-         RETRO_VFS_FILE_ACCESS_HINT_NONE);
++   MDFN_MakeFName(MDFNMKF_SAV, tmp_str, sizeof(tmp_str), 0, "flash.tmp");
+ 
+-   if (!flash_fp)
++   fp = fopen(tmp_str, "wb");
++   ok = fp && fwrite(s, 1, len, fp) == len && fflush(fp) == 0 && fsync(fileno(fp)) == 0;
++   if (fp && fclose(fp) != 0)
++      ok = false;
++   if (!ok || rename(tmp_str, path_str) != 0)
++   {
++      if (fp)
++         remove(tmp_str);
++      if (log_cb)
++         log_cb(RETRO_LOG_ERROR, "Cartridge save not written, the previous one stays: %s\n", path_str);
+       return 0;
++   }
+ 
+-   filestream_write(flash_fp, s, len);
+-   filestream_close(flash_fp);
++   /* The new name reaches the card too; if this fails the save is good anyway */
++   slash = strrchr(path_str, '/');
++   if (slash)
++      *slash = 0;
++   dir = open(slash ? path_str : ".", O_RDONLY | O_CLOEXEC);
++   if (dir >= 0)
++   {
++      fsync(dir);
++      close(dir);
++   }
+ 
+    return 1;
+ }
+@@ -84,7 +113,11 @@ int FLASH_StateAction(void *data, int load, int data_only)
+    }
+ 
+    if(load)
+-      flashdata = (uint8_t *)malloc(FlashLength);
++   {
++      /* Zeroed: a cut state leaves it untouched, and then it is not valid below */
++      if(FlashLength < 0 || !(flashdata = (uint8_t *)calloc(1, FlashLength)))
++         return 0;
++   }
+ 
+    (*FLSH_StateRegs).v = flashdata;
+    (*FLSH_StateRegs).size = FlashLength;
+@@ -95,10 +128,11 @@ int FLASH_StateAction(void *data, int load, int data_only)
+       return 0;
+    }
+ 
+-   if(load)
++   if(load && flash_valid(flashdata, FlashLength))
+    {
+       memcpy(ngpc_rom.data, ngpc_rom.orig_data, ngpc_rom.length);
+       do_flash_read(flashdata);
++      flash_state_loaded();
+    }
+ 
+    free(flashdata);

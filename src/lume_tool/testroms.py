@@ -113,6 +113,19 @@ def gba() -> bytes:
     return bytes(rom)
 
 
+def ngp() -> bytes:
+    """Neo Geo Pocket Color: a TLCS-900h loop that paints the background red and counts in RAM
+    (the cartridge of tests/ngp/load_test.c)."""
+    rom = bytearray(0x10000)
+    rom[0:28] = b" LICENSED BY SNK CORPORATION"
+    rom[0x1C:0x20] = (0x200040).to_bytes(4, "little")  # start address
+    rom[0x23] = 0x10  # colour
+    rom[0x24:0x30] = b"LUME TEST   "
+    code = bytes.fromhex("f118810080" "f1e083020f00" "c1004061" "68fa")
+    rom[0x40:0x40 + len(code)] = code
+    return bytes(rom)
+
+
 def psx_exe() -> bytes:
     """PS-X EXE: loads at $80010000 and stays in j . / nop."""
     code = struct.pack("<II", 0x08004000, 0x00000000)  # j 0x80010000; nop
@@ -135,6 +148,7 @@ ROMS = {
     "gb": ("Test Game Boy.gb", gb),
     "gbc": ("Test Game Boy Color.gbc", gbc),
     "gba": ("Test GBA.gba", gba),
+    "ngp": ("Test Neo Geo Pocket.ngc", ngp),
     "psx": ("Test PlayStation.exe", psx_exe),
 }
 

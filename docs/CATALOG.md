@@ -230,6 +230,29 @@ o usuário (tarefa 4.1).**
 
 O Select gira ao ser solto, para que um Fn+Select não gire a tela.
 
+- **Neo Geo Pocket** (`neogeo-pocket-core`; pedido do usuário, 2026-12-26): `ngp` ("Neo Geo
+  Pocket", `NGP`; `.ngp`, `.ngc`, `.ngpc`, `.npc`, `.zip`, `.7z`), um sistema só para o Neo Geo
+  Pocket e o Neo Geo Pocket Color, nos dois consoles, sem `screen_aspect` (é um portátil). Core
+  `mednafen_ngp_lume`, do aport local `libretro-mednafen-ngp` (`libretro/beetle-ngp-libretro`,
+  commit fixo); o build que fica na imagem sai do A/B da change. **Não precisa de BIOS** (o core a
+  emula). No Dock, a sigla `NGP`: o logo é marca registrada e não entra no repositório nem na
+  imagem. O aport, o patch do save do cartucho e os builds (tarefas 1.1 a 1.3) e a prova nos
+  consoles vêm depois do catálogo. O disco de teste
+  da `vm` leva um cartucho gerado pelo próprio projeto (`src/lume_tool/testroms.py`).
+
+**Botões do Neo Geo Pocket** (`neogeo-pocket-core` D9; mapa lido no `libretro.c` do core).
+
+| Botão | Neo Geo Pocket |
+|---|---|
+| Direção, analógico esquerdo | direcional, nas oito direções |
+| B (o de baixo) | A |
+| A (o da direita) | B |
+| Start | Option |
+| Os demais | sem função |
+
+O analógico esquerdo vale pela opção de fábrica do RetroArch (analógico como direcional). O idioma
+do aparelho emulado é o inglês; o japonês fica como opção por jogo (`ngp_language`).
+
 ## Emuladores do launcher
 
 A lista de emuladores de um sistema numa arquitetura (`lume_tool.catalog.emulators()`, e a mesma

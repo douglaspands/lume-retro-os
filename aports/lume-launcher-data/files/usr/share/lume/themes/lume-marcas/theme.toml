@@ -125,6 +125,15 @@ icon_fg = "#e60012"
 icon_sel_bg = "#4DB3FF"
 icon_sel_fg = "#b8000e"
 
+# brand: #052468 (the Lume theme's tile for ngp, source there)
+# derived: lightened from #052468 for 3:1 on the Lume tile
+# contrast: 3.02:1 on the tile, 6.31:1 on the focus
+[systems.ngp]
+icon_bg = "#1A252F"
+icon_fg = "#1e61f4"
+icon_sel_bg = "#4DB3FF"
+icon_sel_fg = "#052468"
+
 # brand: #ee3c20 (the Lume theme's tile for pcengine, source there)
 # derived: darkened from #ee3c20 for 3:1 on the Lume focus
 # contrast: 3.93:1 on the tile, 3.00:1 on the focus

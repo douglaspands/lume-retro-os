@@ -841,6 +841,29 @@ O core pede sempre 4 MB (`retro_serialize_size`) e usa pouco: 0,84 MB no ColecoV
 
 Os consoles de verdade; as BIOS originais; MoonSound, MSX-AUDIO e as outras expansões; fita; a controladora de disco do MSX2+; os mapeadores de cartucho além do Konami com SCC e do ColecoVision comum; os controles especiais (volante, trackball, mouse). A linha da imagem que estava pela metade na hora da carga pode sair errada num quadro solto: o desenho de cada modo de tela guarda a posição fora do estado, e nenhum programa consegue ver isso.
 
+## Cabo serial comum dos cores (Neo Geo Pocket e WonderSwan)
+
+`aports/_lume_shared/serial-link/lume_serial_link.{h,c}` (tarefa 4.1 da `neogeo-pocket-core`, D4) leva os bytes de uma porta serial emulada entre dois consoles pelo `netpacket`. O core continua com toda a emulação da porta; a peça cuida da fila nos dois sentidos, da sessão, da conferência de versão, da queda e do `link-want`. O cabeçalho é o contrato: diz quando chamar cada função.
+
+**Uma fonte, cópias iguais.** O patch de cada core cria os dois arquivos byte a byte iguais à fonte; o `tests/unit/test_serial_link.py` compara todo patch dos aports que os traga. Mudança só na fonte, depois nas cópias.
+
+**Não inclui o `libretro.h`.** O do Beetle NeoPop é antigo: nele o `SET_NETPACKET_INTERFACE` é a chamada 76, retirada do RetroArch, com outros parâmetros. A peça traz as definições do 1.22.2 (chamada 78), e o core não deve registrar a interface por conta própria.
+
+| Assunto | Regra |
+|---|---|
+| Fila | 1.024 bytes em cada sentido. Cheia, o byte **novo** é recusado e contado; o jogo nunca espera |
+| O outro parado (menu aberto) | no máximo 1.024 bytes a caminho: o outro lado diz quantos o core já leu. Sem isso o envio do RetroArch encheria o buffer e travaria o jogo (`netplay_send_flush` bloqueia sem limite de tempo) |
+| Versão | protocolo (`ngp-sio/1`) e versão do core iguais nos dois; diferente, os dois recusam, dizem no log e nenhum byte passa. O RetroArch só avisa |
+| Queda | o envio passa a perder os bytes, como num cabo solto; o que já chegou ainda pode ser lido; outro console pode entrar na mesma sessão |
+| Terceiro console | recusado, a não ser que o segundo esteja mudo há 3 s |
+| Tempo por byte | 64 bits no relógio de quem manda, mais 8 bits livres; a peça só carrega |
+| Em passo (opcional) | `lsl_grant`: "nada meu antes do tempo T"; `lsl_wait_grant` espera a promessa do outro, no máximo 50 ms por quadro somados, e depois não espera mais até ele voltar |
+| Save state | nada da peça entra; com sessão aberta o core recusa carregar um estado |
+
+**No log** (`[<core>] link: ...`): início e fim da sessão, quem entrou e saiu, cabo ligado ou recusado e, uma vez por segundo com o cabo em uso, bytes enviados, recebidos e recusados, esperas esgotadas e a ida e volta (que inclui a espera pelo quadro de cada lado).
+
+**Provado só no PC** (2026-12-26, `tools/serial-link-harness`): os testes do banco passaram em x86_64 com ASan e UBSan, e com o anfitrião em aarch64 e o convidado em armv7 pela QEMU. Nenhum core usa a peça ainda e nada rodou nos consoles.
+
 ## Partida no `lume-run` (6.1)
 
 **Entrada.** O `lume-run` abre um jogo como parte de uma partida quando o arquivo de lançamento tem a linha `link=`:

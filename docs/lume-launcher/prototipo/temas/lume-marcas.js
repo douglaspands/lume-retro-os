@@ -20,6 +20,7 @@
       gbc: t('#009494', '#006161'),
       gba: t('#694eff', '#13007c'),
       wonderswan: t('#e60012', '#b8000e'),   // wonderswan-core D7
+      ngp: t('#1e61f4', '#052468'),   // neogeo-pocket-core D9
       pcengine: pce, pcenginecd: pce,
       atari2600: t('#e41b23', '#b2151b'),
       arcade: t('#4DB3FF', '#0F171E'),

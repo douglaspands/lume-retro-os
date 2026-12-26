@@ -1,0 +1,63 @@
+# Tasks
+
+## Grafo de execução
+
+**Recursos exclusivos:** CPU (um build pesado por vez), ARCH:armv7, ARCH:aarch64, GA36, R36S, USUARIO,
+MERGE. Nenhum nó TREE.
+Outras changes ativas no branch, que dividem esses recursos: `neogeo-pocket-core`, `msx-core`,
+`wonderswan-core`, `lume-link`, `release-pipeline`, `lume-tennis`, `r36s-gpu-wake`, `lume-integration`,
+`launcher-adjustments` e `battery-tracking`.
+**Espera externa:** começa depois da 3.1 da `neogeo-pocket-core` (mesmos arquivos do catálogo).
+
+| Nó | Depende de | Recursos | Executor | Modelo | Onda |
+|---|---|---|---|---|---|
+| 1.1 | — | — | AG | sonnet | 1 |
+| 1.2 | — | — | AG | opus | 1 |
+| 2.1 | — | — | AG | sonnet | 1 |
+| 3.1 | 1.1, 1.2, 2.1 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 2 |
+| 3.2 | 3.1 | GA36, R36S | PR | — | 3 |
+| 3.3 | 3.2 | USUARIO | PR | — | 4 |
+| 4.1 | 3.3 | — | AG | opus | 5 |
+| 4.2 | 4.1 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 6 |
+| 4.3 | 4.2 | GA36, R36S | PR | — | 7 |
+| 4.4 | 4.3 | GA36, R36S, USUARIO | PR | — | 8 |
+
+Modelos: propostos, aguardando aprovação do usuário.
+
+```
+1.1 (TamaLIBretro) ────────┐
+1.2 (tamagotchi-libretro) ─┼─> 3.1 (build) ─> 3.2 (medir) ─> 3.3 (usuário escolhe) ─> 4.1 (progresso) ─> 4.2 ─> 4.3 ─> 4.4
+2.1 (catálogo) ────────────┘
+```
+
+Caminho crítico: 1.2 → 3.1 → 3.2 → 3.3 → 4.1 → 4.2 → 4.3 → 4.4.
+
+Ondas:
+- 1: 1.1, 1.2 e 2.1 em paralelo.
+- 2 a 8: 3.1, 3.2, 3.3, 4.1, 4.2, 4.3 e 4.4, um de cada vez.
+
+Janelas de aparelho:
+- **Sem o usuário, os dois consoles no cabo:** 3.2 e 4.3.
+- **Com o usuário:** 4.4. A 3.3 é só uma escolha, sem aparelho.
+
+## 1. Os dois candidatos
+
+- [ ] 1.1 Aport `aports/libretro-tamalibretro/`: commit e submódulos fixos com sha512, licença e só o core no pacote. Verificação: os testes de forma dos aports passam, o core compila num container no PC, abre uma ROM gerada pelo teste, e as flags de CPU chegam às linhas do compilador.
+- [ ] 1.2 Aport `aports/libretro-tamagotchi/` (D6): commit fixo, dependências do Rust baixadas antes e conferidas, sem rede no build. Ler o código que abre arquivos (ROM, `.zip`, saves e chaves) em busca de falha de memória. Verificação: o core compila no PC para as três arquiteturas, abre uma ROM clássica gerada pelo teste, um `.zip` cortado não derruba o core com o `-fsanitize=address`, e o relatório diz o que cada parte custa em tamanho.
+
+## 2. Catálogo e tema
+
+- [ ] 2.1 Sistema `tamagotchi` (D2, D5): `systems.json`, `LEIA-ME.txt`, `testdata.py`, cor nos temas `lume` e `lume-marcas`, no protótipo e em `docs/lume-launcher/design-das-telas.md`, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do catálogo, do `leiame` e de contraste passam (os que pedem o pacote do core passam na 3.1).
+
+## 3. Medição e escolha
+
+- [ ] 3.1 Merge e pacotes dos dois cores para os dois consoles, fora da imagem. Verificação: os dois abrem no `load_cores.sh` nas duas arquiteturas.
+- [ ] 3.2 Medir os dois cores no GA36 e no R36S: velocidade, clock, som, imagem, save ao fechar e volta, por modelo de aparelho disponível; no segundo core, também a procura da chave. Verificação: tabela em `docs/tuning/tamagotchi.md`, com cada modelo como aprovado, reprovado (com o motivo) ou não testado, em cada console.
+- [ ] 3.3 O usuário escolhe o core com a tabela na mão (D1). Verificação: a escolha e o motivo ficam no design, e o aport recusado sai do repositório.
+
+## 4. Entrega
+
+- [ ] 4.1 Progresso gravado sozinho e tempo parado com o jogo fechado (D3, D4) no core escolhido, com as opções de fábrica. Verificação: teste em C: o save sai em até um minuto e volta igual, um save estragado não impede de abrir nem é apagado, e uma falha no meio da gravação mantém o anterior.
+- [ ] 4.2 Core em `rootfs/packages.txt`, lista de modelos no `LEIA-ME.txt` e build dos dois consoles. Verificação: build sem erro e a suíte de unidade inteira passa.
+- [ ] 4.3 Prova automática nos dois consoles por um roteiro em `tests/device/`: abrir e fechar, `.zip`, botões, progresso depois de fechar e depois de um reinício sem fechar, e fotos do Dock nos quatro temas. Verificação: o roteiro termina sem falha no GA36 e no R36S.
+- [ ] 4.4 Prova com o usuário: cuidar do bichinho por um dia, com o console desligado no meio. Verificação: o usuário aprova nos dois consoles; `docs/CATALOG.md`, a P-24 e a spec conferidos.

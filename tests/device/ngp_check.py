@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Device check of the change neogeo-pocket-core, task 3.3: the Neo Geo Pocket on one console.
+
+Runs on whatever the card has: with no game it fails. The first --games games (0: all of them) open
+from the launcher in the core of the image, draw a picture, run near full speed and close; the state
+shortcuts save and load. A cartridge save written while a game is open is counted, not required: a
+game decides when it saves. The buttons are not proved here: a game moves by itself, so a picture
+that changes after a key tells nothing.
+
+No game is named: games are positions in the launcher's list, and only counts are printed. The
+pictures of --shots may show a game: they stay under cache/ and are for the eye only. What the
+check changes on the card (states, saves, game lists) it puts back in the end.
+
+    .venv/bin/python tests/device/ngp_check.py --console r36s [--games 4] [--shots cache/tmp/ngp-shots]
+"""
+from __future__ import annotations
+
+import argparse
+import shlex
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from msx_check import HOSTS, RUN_S, Check, speed_ok  # noqa: E402
+
+SYSTEM = "ngp"
+DARK = 12          # of 255: nothing on the screen, whatever the panel does to black
+
+
+def has_picture(png: Path) -> bool:
+    from PIL import Image
+
+    return Image.open(png).convert("L").getextrema()[1] > DARK
+
+
+def new_flash(before: set[str], after: set[str]) -> set[str]:
+    """Cartridge saves that appeared; the core's half-written copy (.flash.tmp) does not count."""
+    return {f for f in after - before if f.endswith(".flash")}
+
+
+class NgpCheck(Check):
+    systems = (SYSTEM,)
+
+    def open(self, system: str, position: int) -> bool:
+        self.log.mark_log()
+        self.driver.open(system, position)
+        return self.until(self.running, 30)
+
+    def picture(self, what: str) -> bool:
+        with tempfile.TemporaryDirectory(dir="cache/tmp") as tmp:
+            png = Path(tmp) / "shot.png"
+            self.dev.cmd_shot(self.host, png)
+            if self.shots:
+                self.shots.mkdir(parents=True, exist_ok=True)
+                (self.shots / f"{self.console}-{what}.png").write_bytes(png.read_bytes())
+            return has_picture(png)
+
+    def every_ngp_game(self, count: int, core: str) -> None:
+        total = len(self.games(SYSTEM))
+        n = min(count or total, total)
+        opened = right = fast = drawn = closed = saved = 0
+        for pos in range(1, n + 1):
+            before = self.written(SYSTEM)
+            if not self.open(SYSTEM, pos):
+                continue
+            opened += 1
+            right += self.core() == core
+            began = self.log.uptime()
+            time.sleep(RUN_S)
+            fps, nominal, _ = self.log.alone_speed(began)
+            fast += speed_ok(fps, nominal)
+            drawn += self.picture(str(pos))
+            saved += bool(new_flash(before, self.written(SYSTEM)))
+            closed += self.close()
+        self.result("every game opens", opened == n and n > 0, f"{opened} of {n}")
+        self.result(f"in {core}", right == n, f"{right} of {n}")
+        self.result("full speed", fast == n, f"{fast} of {n}")
+        self.result("a picture on the screen", drawn == n, f"{drawn} of {n}")
+        self.result("every game closes", closed == n, f"{closed} of {n}")
+        print(f"     cartridge saves written with the game open: {saved}")
+
+    def clean(self) -> None:
+        if self.running():
+            self.close()
+        self.lists_back()
+        for f in sorted(self.written(SYSTEM) - self.before[SYSTEM]):
+            self.sh(f"rm -f {shlex.quote(f)}")
+        self.sh("lume-index ; sync")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--console", choices=tuple(HOSTS), required=True)
+    ap.add_argument("--host")
+    ap.add_argument("--core", default="mednafen_ngp_lume")
+    ap.add_argument("--games", type=int, default=4, help="games to open (0: all of them)")
+    ap.add_argument("--shots", type=Path)
+    args = ap.parse_args(argv)
+    c = NgpCheck(args.console, args.host or HOSTS[args.console], args.shots)
+    if c.running():
+        raise SystemExit(f"{args.console}: a game is open: nothing was done")
+    try:
+        c.shortcuts(SYSTEM)
+        c.every_ngp_game(args.games, args.core)
+    finally:
+        c.clean()
+    print(f"{args.console}: {c.passed} passed, {c.failed} failed")
+    return 1 if c.failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

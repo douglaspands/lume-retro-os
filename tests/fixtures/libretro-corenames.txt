@@ -36,6 +36,8 @@ prboom = "PrBoom"
 bluemsx = "blueMSX"
 # WonderSwan (wonderswan-core); corename of mednafen_wswan_libretro.info of libretro-core-info
 mednafen_wswan = "Beetle WonderSwan"
+# Neo Geo Pocket (neogeo-pocket-core); corename of mednafen_ngp_libretro.info of libretro-core-info
+mednafen_ngp = "Beetle NeoPop"
 # The _lume builds (game-experience-tuning 11.1, lume_tool.cores_lume): the info file of the
 # upstream core with " (Lume)" added to the corename (" (Lume, Cyclone)" for the armv7 builds
 # with the Cyclone and DrZ80 assembly CPU cores); a test checks every line against the line of
@@ -68,6 +70,7 @@ mupen64plus_next_lume = "Mupen64Plus-Next (Lume)"
 prboom_lume = "PrBoom (Lume)"
 bluemsx_lume = "blueMSX (Lume)"
 mednafen_wswan_lume = "Beetle WonderSwan (Lume)"
+mednafen_ngp_lume = "Beetle NeoPop (Lume)"
 # The LTO variants of the _lume builds (lume-gpu 5.2): " (Lume, LTO)"; out of the image,
 # measured against the _lume build without LTO
 fceumm_lto_lume = "FCEUmm (Lume, LTO)"
@@ -98,3 +101,4 @@ mupen64plus_next_lto_lume = "Mupen64Plus-Next (Lume, LTO)"
 prboom_lto_lume = "PrBoom (Lume, LTO)"
 bluemsx_lto_lume = "blueMSX (Lume, LTO)"
 mednafen_wswan_lto_lume = "Beetle WonderSwan (Lume, LTO)"
+mednafen_ngp_lto_lume = "Beetle NeoPop (Lume, LTO)"

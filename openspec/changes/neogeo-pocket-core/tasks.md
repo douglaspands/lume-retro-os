@@ -57,13 +57,13 @@ Janelas de aparelho:
 
 ## 1. Core do Neo Geo Pocket
 
-- [ ] 1.1 Aport `aports/libretro-mednafen-ngp/` (D1): commit fixo com o sha512 do tarball, licença e só o core no pacote. Verificação: os testes de forma dos aports passam, o core compila num container no PC, abre um cartucho gerado pelo teste, e as flags de CPU chegam às linhas do compilador.
-- [ ] 1.2 Patch `0001-lume-flash-save.patch` (D3). Verificação: teste em C no molde de `tests/bluemsx/`: o save sai cerca de 2 segundos depois da escrita, sem escrita não há acesso ao arquivo, uma falha no meio mantém o save anterior, um save do upstream abre e um save state volta com o mesmo conteúdo do cartucho.
-- [ ] 1.3 Builds `_lume` e `_lto_lume` pelo `cores_lume.py`, `rootfs/packages.txt`, nomes dos cores nos testes e plano de A/B em `tests/device/tuning/`. Verificação: a suíte de unidade inteira passa e o gerador não acha nada desatualizado.
+- [x] 1.1 Aport `aports/libretro-mednafen-ngp/` (D1): commit fixo com o sha512 do tarball, licença e só o core no pacote. Verificação: os testes de forma dos aports passam, o core compila num container no PC, abre um cartucho gerado pelo teste, e as flags de CPU chegam às linhas do compilador.
+- [x] 1.2 Patch `0001-lume-flash-save.patch` (D3). Verificação: teste em C no molde de `tests/bluemsx/`: o save sai cerca de 2 segundos depois da escrita, sem escrita não há acesso ao arquivo, uma falha no meio mantém o save anterior, um save do upstream abre e um save state volta com o mesmo conteúdo do cartucho.
+- [x] 1.3 Builds `_lume` e `_lto_lume` pelo `cores_lume.py`, `rootfs/packages.txt`, nomes dos cores nos testes e plano de A/B em `tests/device/tuning/`. Verificação: a suíte de unidade inteira passa e o gerador não acha nada desatualizado.
 
 ## 2. Catálogo e tema
 
-- [ ] 2.1 Sistema `ngp` (D2, D9): `systems.json`, `LEIA-ME.txt`, `testdata.py` com jogos livres de fonte e licença anotadas, cor nos temas `lume` e `lume-marcas`, no protótipo e em `docs/lume-launcher/design-das-telas.md`, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do catálogo, do `leiame` e de contraste passam (os que pedem o pacote do core passam na 1.3).
+- [x] 2.1 Sistema `ngp` (D2, D9): `systems.json`, `LEIA-ME.txt`, `testdata.py` com jogos livres de fonte e licença anotadas, cor nos temas `lume` e `lume-marcas`, no protótipo e em `docs/lume-launcher/design-das-telas.md`, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do catálogo, do `leiame` e de contraste passam (os que pedem o pacote do core passam na 1.3).
 
 ## 3. Build e medição
 
@@ -73,7 +73,7 @@ Janelas de aparelho:
 
 ## 4. Cabo link: Neo Geo Pocket e WonderSwan
 
-- [ ] 4.1 Peça comum dos cabos (D4): fila de bytes sobre o `netpacket`, versão, queda e `link-want`, com a interface fixada num cabeçalho e um banco de testes no PC no molde de `tools/gb-link-harness`. Verificação: testes com dois processos: bytes na ordem nos dois sentidos, atraso e pausa simulados, queda no meio sem travar, versão diferente recusada, `link-want` escrito e apagado.
+- [x] 4.1 Peça comum dos cabos (D4): fila de bytes sobre o `netpacket`, versão, queda e `link-want`, com a interface fixada num cabeçalho e um banco de testes no PC no molde de `tools/gb-link-harness`. Verificação: testes com dois processos: bytes na ordem nos dois sentidos, atraso e pausa simulados, queda no meio sem travar, versão diferente recusada, `link-want` escrito e apagado.
 - [ ] 4.2 Cabo do Neo Geo Pocket (D5), patch `0002`. Verificação: dois cores no banco de testes com um cartucho gerado pelo teste trocam dados nos dois sentidos com 0, 2 e 10 ms de atraso; sem ligação, imagem, som e estado iguais aos de antes do patch.
 - [ ] 4.3 Cabo do WonderSwan (D6), patch `0002`: medir o modo livre e o em passo e escolher um, com o motivo no design. Verificação: o mesmo banco com cartuchos gerados, nas duas velocidades da porta; os testes do upstream e os da orientação seguem sem falha; os save states antigos abrem.
 - [ ] 4.4 Modos no catálogo (D8), todos `paused`: `systems.json`, oferta do convite com a BIOS e as opções no MSX, cópia dos saves antes da partida com o `.flash`, ligação automática pelo `link-want`, `docs/LUME-LINK.md`. Verificação: testes do `lume-core`, do `lume-run` e do `lume-link` passam, com casos de BIOS diferente e do save `.flash` copiado e restaurado.
