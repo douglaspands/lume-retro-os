@@ -349,8 +349,7 @@
       "alt_cores": [],
       "emulators": [],
       "bios": [
-        {"files": ["coleco.rom"],
-         "required": true,
+        {"files": ["coleco.rom"], "required": true, "extensions": ["col"],
          "note": "Obrigatória: coleco.rom vai em bios/. Sem ela os jogos não abrem."}
       ],
       "romset": null

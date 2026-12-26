@@ -136,14 +136,14 @@ def test_systems_match_design_table():
     assert CAT["cores"]["bluemsx_lume"] == {
         "package": "libretro-bluemsx-lume", "file": "bluemsx_lume_libretro.so"}
     # ColecoVision (msx-core): the same core; coleco.rom is required by every game (no free
-    # fallback), so its item is not limited to some game types
+    # fallback); its item names the only game type, so the launcher checks it before a launch
     col = by_id["colecovision"]
     assert (col["name"], col["abbr"], col["screen_aspect"]) == ("ColecoVision", "COL", "4:3")
     assert col["extensions"] == ["col", "zip", "7z"]
     assert col["core"] == "bluemsx_lume" and col["alt_cores"] == []
     assert col["romset"] is None and col["core_by_arch"] == {}
-    assert [(b["files"], b["required"], "extensions" in b) for b in col["bios"]] == [
-        (["coleco.rom"], True, False)]
+    assert [(b["files"], b["required"], b["extensions"]) for b in col["bios"]] == [
+        (["coleco.rom"], True, ["col"])]
     # GBA: one core only (lume-link, the user, 2026-12-21), the gpsp build with the ARM
     # recompiler on every target (lume-gpu 5.11) and the link cable patch
     for arch in ("x86_64", "aarch64", "armv7"):
