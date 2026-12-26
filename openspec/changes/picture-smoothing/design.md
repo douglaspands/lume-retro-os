@@ -73,8 +73,11 @@ Vale a mesma regra dos efeitos dos jogos: se o filtro custar quadros num console
 
 ## Migration Plan
 
-Um cartão sem a opção usa o padrão do catálogo. Para voltar, basta o build anterior: o campo desconhecido é
-ignorado, o que um teste confere.
+Um cartão sem a opção usa o padrão do catálogo. **Voltar ao build anterior não é de graça** (achado da
+2.1): os builds anteriores a este recusam o arquivo de opções inteiro quando ele tem um campo que não
+conhecem, e a gravação seguinte perde as outras escolhas daquele arquivo. Só acontece com quem mudou a
+linha Suavizar e depois voltou; antes de voltar, guardar uma cópia dos arquivos de opções. Deste build
+em diante, campo e valor desconhecidos são ignorados, o que um teste confere.
 
 ## Open Questions
 
