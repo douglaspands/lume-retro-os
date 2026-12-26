@@ -6,6 +6,9 @@
                                                the A B A B runs of that length, enlarged; only the
                                                ones of far colours, without or with the opposite
                                                phase above or below
+    report.py effects <out>                    measure_effects.sh: each system with the effect off and on
+    report.py ranking <out> <tsv>              the same by game, with its name: private
+    report.py top <out> <folder>               pictures of the 3 games of each system that flicker most
     report.py mix <alt1.ppm> <alt2.ppm> <png>  the two frames and half of each
     report.py pair <wide.ppm> <png>            512 columns and the average of each pair
     report.py fonts <text> <font.psf.gz>...    the A B A B runs of a text in fonts of 8 columns
@@ -26,6 +29,7 @@ from PIL import Image, ImageDraw
 
 KINDS = ("checker", "columns", "alone")
 CONTRASTS = ("low", "high")
+CYCLES = ("2", "3", "4", "broken")
 LENGTHS = (3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 18, 24, 32, 64)
 # A game "uses" a trick when it is on the screen in this part of the frames of play
 USES = (0.01, 0.05, 0.20)
@@ -44,6 +48,10 @@ def load(folder: Path, letter: str = "s") -> list[dict]:
                     into[key] = [a + b for a, b in zip(into.get(key, [0] * len(value)), value)]
                 else:
                     into[key] = into.get(key, 0) + value
+        for value, numbers in run.get("compare", {}).items():
+            into = game.setdefault("compare", {}).setdefault(value, {})
+            for key, number in numbers.items():
+                into[key] = into.get(key, 0) + number
         for key in ("probe_pseudo", "probe_mode56", "probe_interlace"):
             game[key] = game.get(key, 0) + run[key]
     return list(games.values())
@@ -118,6 +126,92 @@ def summary(folder: Path) -> list[str]:
     return out
 
 
+def effect_numbers(group: list[dict], value: str) -> dict[str, float]:
+    """What the effect does to the frames of play of these games."""
+    def total(key: str) -> int:
+        return sum(g["compare"][value][key] for g in group if value in g.get("compare", {}))
+    jumps = {c: total(f"flicker_{c}") for c in CYCLES}
+    left = {c: total(f"left_{c}") for c in CYCLES}
+    return {
+        "off": share(total("flicker_frames"), total("frames")),
+        "on": share(total("after_frames"), total("frames")),
+        "px": share(total("flicker_px"), total("frames")),
+        "left": share(sum(left.values()), sum(jumps.values())),
+        **{f"cycle_{c}": share(jumps[c], sum(jumps.values())) for c in CYCLES},
+        **{f"left_{c}": share(left[c], jumps[c]) for c in CYCLES},
+        "trail": share(total("trail_px"), total("calm_px")),
+        "late": share(total("late_px"), total("calm_px")),
+        "jump": share(total("trail_jump"), 765 * total("trail_px")),
+        "trail_frames": share(total("trail_frames"), total("calm_frames")),
+    }
+
+
+def compared_systems(out: Path) -> list[tuple[str, list[dict]]]:
+    return [(p.name, games) for p in sorted(out.iterdir()) if p.is_dir()
+            for games in [load(p)] if any("compare" in g for g in games)]
+
+
+def effects_table(out: Path) -> list[str]:
+    lines = ["| system | value | in play | flickers, off | flickers, on | flicker left | cycle 2/3/4/broken | left of each "
+             "| trail, pixels | later than one frame | frames with a trail of 5% |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for system, games in compared_systems(out):
+        play = share(sum(g["play"]["frames"] for g in games),
+                     sum(g[p]["frames"] for g in games for p in ("play", "other")))
+        for value in next(g["compare"] for g in games if "compare" in g):
+            n = effect_numbers(games, value)
+            lines.append(
+                f"| {system} | {value} | {play:.0%} | {n['off']:.1%} | {n['on']:.1%} | {n['left']:.1%} | "
+                f"{' / '.join(f'{n[f'cycle_{c}']:.0%}' for c in CYCLES)} | "
+                f"{' / '.join(f'{n[f'left_{c}']:.0%}' for c in CYCLES)} | {n['trail']:.1%} | {n['late']:.1%} | "
+                f"{n['trail_frames']:.0%} |")
+    return lines
+
+
+def by_flicker(out: Path) -> list[tuple[str, str, dict]]:
+    """(system, number, results), the ones that flicker in more frames first in each system."""
+    rows = []
+    for system, _ in compared_systems(out):
+        numbers = sorted({p.name.split("-")[0] for p in (out / system).glob("*-s*.json")})
+        rows += [(system, number, game) for number, game in sorted(
+            zip(numbers, load(out / system)), key=lambda row: -effect_numbers(
+                [row[1]], next(iter(row[1]["compare"])))["off"])]
+    return rows
+
+
+def ranking(out: Path, tsv: Path) -> None:
+    names = {tuple(line.split("\t")[:2]): line.split("\t")[2]
+             for line in (out / "names.tsv").read_text().splitlines()}
+    lines = ["system\tgame\tin play\tvalue\tflickers, off\tflickers, on\tpixels a frame\tflicker left\t"
+             "cycle 2\tcycle 3\tcycle 4\tbroken\ttrail, pixels\tlater than one frame\tframes with a trail of 5%"]
+    for system, number, game in by_flicker(out):
+        play = share(game["play"]["frames"], game["play"]["frames"] + game["other"]["frames"])
+        for value in game["compare"]:
+            n = effect_numbers([game], value)
+            lines.append("\t".join([
+                system, names[system.removesuffix("-60"), number], f"{play:.0%}", value, f"{n['off']:.2%}",
+                f"{n['on']:.2%}", f"{n['px']:.0f}", f"{n['left']:.1%}", *(f"{n[f'cycle_{c}']:.0%}" for c in CYCLES),
+                f"{n['trail']:.2%}", f"{n['late']:.2%}", f"{n['trail_frames']:.1%}"]))
+    tsv.write_text("\n".join(lines) + "\n")
+
+
+def top(out: Path, folder: Path, count: int = 3) -> None:
+    """One line a value of the option, off first: the two frames of the largest flicker."""
+    folder.mkdir(parents=True, exist_ok=True)
+    place: dict[str, int] = {}
+    for system, number, game in by_flicker(out):
+        place[system] = place.get(system, 0) + 1
+        found = [p for p in sorted((out / system).glob(f"{number}-s*-flick-disabled-1.ppm"))]
+        if place[system] > count or not found:
+            continue
+        start = str(found[0]).removesuffix("disabled-1.ppm")
+        rows = [np.concatenate([read_picture(Path(f"{start}{value}-{n}.ppm")) for n in (1, 2)], axis=1)
+                for value in ("disabled", *game["compare"])]
+        image = Image.fromarray(np.concatenate(rows))
+        image.resize((image.width * 2, image.height * 2), Image.Resampling.NEAREST).save(
+            folder / f"{system}-{place[system]}.png")
+
+
 def read_picture(path: Path) -> np.ndarray:
     return np.asarray(Image.open(path).convert("RGB"))
 
@@ -152,7 +246,7 @@ def side_by_side(pictures: list[np.ndarray], out: Path, scale: int = 2) -> None:
 
 
 def sheet(folder: Path, out: Path, columns: int = 12) -> None:
-    prefixes = sorted({p.name.rsplit("-", 1)[0] for p in folder.glob("*-s1-*.ppm")})
+    prefixes = sorted({p.name.rsplit("-", 1)[0] for p in folder.glob("*-s1-[op][0-9]*.ppm")})
     image = Image.new("RGB", (columns * 132, len(prefixes) * 104), "white")
     draw = ImageDraw.Draw(image)
     for row, prefix in enumerate(prefixes):
@@ -271,6 +365,12 @@ def main(argv: list[str]) -> int:
         sheet(first, Path(argv[2]))
     elif command == "runs":
         run_crops(first, Path(argv[2]), int(argv[3]), int(argv[4]), *argv[5:6])
+    elif command == "effects":
+        print("\n".join(effects_table(first)))
+    elif command == "ranking":
+        ranking(first, Path(argv[2]))
+    elif command == "top":
+        top(first, Path(argv[2]))
     elif command == "mix":
         a, b = read_picture(first), read_picture(Path(argv[2]))
         side_by_side([a, b, half(a, b)], Path(argv[3]))

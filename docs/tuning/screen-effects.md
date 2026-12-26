@@ -1,8 +1,8 @@
 # Efeitos de tela: o que os jogos usam
 
 Medição no PC da change `game-integrity-effects` (tarefa 1.1, D5). Ela responde a três perguntas:
-qual o comprimento mínimo do filtro do Mega Drive (2.3) e se a mistura vale a pena no NES e no Super
-Nintendo (4.1). Os números são agregados por sistema.
+qual o comprimento mínimo do filtro do Mega Drive (2.3), se a mistura vale a pena no NES e no Super
+Nintendo (4.1) e se o efeito dos sistemas que já o têm funciona. Os números são agregados por sistema.
 
 ## Resumo
 
@@ -11,6 +11,7 @@ Nintendo (4.1). Os números são agregados por sistema.
 | Mega Drive: comprimento mínimo do trecho A B A B | **7**, e só quando a linha de cima ou a de baixo tem a fase oposta **ou** quando as duas cores são próximas (diferença abaixo de 192). Só o comprimento não protege as letras |
 | NES: piscar quadro sim, quadro não | existe: 6,0% dos quadros de jogo, em metade da amostra. A mistura junta os dois quadros, com rastro quando a tela rola |
 | Super Nintendo: 512 colunas | **nenhum quadro de jogo**; só apareceu fora do jogo (abertura) em 10% da amostra. A medição não sustenta um filtro |
+| Portáteis e MSX: o efeito que já existe | tira todo o piscar de quadro sim, quadro não; **quase não muda** o de dois quadros sim, dois não, que domina no Neo Geo Pocket Color e no WonderSwan |
 
 ## Método
 
@@ -141,7 +142,69 @@ minutos; os jogos citados nos fóruns podem não estar nela.
 A alternância não serve de base para uma decisão: na revisão, um caso era piscar de verdade e o resto
 era quase todo tremor de tela, chão em perspectiva e rolagem.
 
-## Limites que valem para os três
+## Sistemas que já têm o efeito: desligado e ligado
+
+`tests/effects/measure_effects.sh` abre o mesmo core uma vez para cada valor da opção e dá a todos os
+mesmos botões; a imagem sem o efeito decide o que o jogador faz. Os jogos são candidatos escolhidos por
+serem os que mais devem exigir o efeito, então os números são de casos difíceis, não da média.
+
+**Piscar**, aqui, é mais largo que a alternância acima: o ponto se repete a cada 2, 3 ou 4 quadros, ou
+fica entre duas cores com um quadro faltando (os 75 quadros do WonderSwan mostrados a 60), sem ser
+movimento. **O que sobra** é quanto a cor ainda salta com o efeito ligado, contra o salto original.
+**Rastro** é a parte da tela que o efeito muda nos quadros em que nada pisca.
+
+| Sistema | opção | quadros de jogo que piscam | sobra, ciclo de 2 | sobra, ciclo de 4 | sobra, tudo | rastro | rastro além de 1 quadro |
+|---|---|---|---|---|---|---|---|
+| Game Gear | `blend` | 15,6% | **0%** | 92% | 42,9% | 8,5% | 0% |
+| Game Gear | `enabled` | 15,6% | 23% | 44% | 32,9% | 15,8% | 9,4% |
+| Neo Geo Pocket | ligada | 7,8% | (quase não há) | 93% | 92,5% | 2,1% | 0% |
+| Neo Geo Pocket Color | ligada | 33,6% | **0%** | 99% | 95,5% | 6,5% | 0% |
+| WonderSwan, 75 quadros | ligada | 13,7% | **0%** | 88% | 83,4% | 3,1% | 0% |
+| WonderSwan, 60 quadros | ligada | 7,3% (piso) | (não se aplica) | (não se aplica) | 46,6% | 4,6% | 0,1% |
+| MSX | ligada | 7,9% | **0%** | 68% | 31,1% | 5,4% | 0% |
+
+De que ciclo é o piscar, sem o efeito:
+
+| Sistema | 2 quadros | 3 quadros | 4 quadros | com quadro faltando |
+|---|---|---|---|---|
+| Game Gear | 37% | 2% | 40% | 21% |
+| Neo Geo Pocket | 0% | 0% | 99% | 1% |
+| Neo Geo Pocket Color | 3% | 0% | 96% | 1% |
+| WonderSwan, 75 quadros | 4% | 1% | 93% | 2% |
+| MSX | 33% | 8% | 22% | 37% |
+
+### O que isso mostra
+
+- **Quadro sim, quadro não: resolvido.** A mistura de meio a meio tira todo o piscar de ciclo 2, em
+  todos os sistemas, e o rastro dura um quadro só.
+- **Dois quadros sim, dois não: não resolvido.** É o caso de quase todo o piscar visto no Neo Geo Pocket
+  Color e no WonderSwan. O jogo desenha 30 imagens por segundo, e cada uma fica dois quadros na tela
+  (A A B B). Misturar só com o quadro anterior dá A, meio, B, meio: a cor ainda faz o caminho todo. Nas
+  imagens conferidas era piscar de verdade (explosões e personagens inteiros que somem por dois
+  quadros), não rolagem.
+- **Ciclo de 3 quadros:** sobra perto da metade (43% a 52%). É raro, fora o WonderSwan a 60.
+- **Game Gear, `blend` contra `enabled`:** `blend` apaga o ciclo 2 por completo, com metade do rastro.
+  `enabled` deixa 23% dele e o rastro passa de um quadro, mas reduz mais o ciclo 4 (sobra 44% contra
+  92%). A medição favorece o `blend`, que é o padrão atual, para sprite quadro sim, quadro não.
+- **WonderSwan a 60:** ao perder um quadro em cinco, o ciclo de 4 vira uma sequência irregular, que o
+  medidor reconhece só em parte (em geral como ciclo de 3). Por isso o 7,3% é um piso; o valor de 75
+  quadros é o que descreve os jogos.
+
+**Ideia, não medida:** para juntar A A B B é preciso olhar mais longe que um quadro. A média dos quatro
+últimos quadros zeraria os ciclos 2 e 4, com rastro de três quadros. Outra saída é misturar com o quadro
+`n-2` só nos pontos em que `f[n] = f[n-4]` e `f[n] ≠ f[n-2]`, o que pouparia o que se move. Não foi achada
+fonte que diga quanto a tela original juntava nesse ritmo: antes de mudar, é decisão do usuário.
+
+### O que ficou de fora
+
+- **ColecoVision:** nenhum candidato foi medido. O console não tem BIOS livre, e a medição só usa
+  arquivos livres.
+- **MSX:** todos os candidatos abriram com a C-BIOS.
+- **Game Gear:** 17% da amostra não chegou a jogo (parou nos menus) e não entra nos números.
+- A amostra do Neo Geo Pocket monocromático é mínima: o número dele só indica a direção.
+- Resto de rolagem ainda pode contar como piscar, sobretudo em jogo de poucas cores.
+
+## Limites que valem para todos
 
 - Amostra pequena por sistema, escolhida entre os jogos do conjunto de teste e não ao acaso: as
   porcentagens descrevem a amostra, não a biblioteca do console.

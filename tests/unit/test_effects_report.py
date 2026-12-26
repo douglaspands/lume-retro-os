@@ -96,6 +96,28 @@ def test_text_runs():
     assert [checker for _, checker in report.text_runs(glyphs, "MM")] == [True, True]
 
 
+def compared(flickers, left):
+    numbers = dict.fromkeys(
+        ("after_frames", "calm_px", "trail_px", "trail_jump", "late_px", "calm_frames", "trail_frames",
+         *(f"{what}_{c}" for what in ("flicker", "left") for c in report.CYCLES)), 0)
+    return {"on": {**numbers, "frames": 100, "flicker_frames": flickers, "flicker_px": 10 * flickers,
+                   "flicker_2": 100, "left_2": left}}
+
+
+def test_the_effect_by_system_and_the_private_ranking(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    write(out / "ngp", "001-s1.json", phase(100), compare=compared(10, 0))
+    write(out / "ngp", "002-s1.json", phase(100), compare=compared(30, 50))
+    (out / "names.tsv").write_text("ngp\t001\tFirst\nngp\t002\tSecond\n")
+    table = "\n".join(report.effects_table(out))
+    assert "| ngp | on | 100% | 20.0% | 0.0% | 25.0% |" in table
+    assert "First" not in table and "001" not in table
+    report.ranking(out, tmp_path / "ranking.tsv")
+    rows = (tmp_path / "ranking.tsv").read_text().splitlines()[1:]
+    assert [row.split("\t")[1] for row in rows] == ["Second", "First"]
+
+
 def test_a_checker_needs_the_whole_run():
     line = np.array([1, 2, 1, 2, 1, 2, 1])
     assert report.is_checker(np.array([line, 3 - line]), 0, 0, 7)

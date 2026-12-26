@@ -46,6 +46,38 @@ build_megadrive() {
 	megadrive_core=$src/genesis_plus_gx_libretro.so
 }
 
+build_gamegear() {
+	build_megadrive
+	gamegear_core=$megadrive_core
+}
+
+build_ngp() {
+	build_core libretro-mednafen-ngp-lume libretro-mednafen-ngp-lume beetle-ngp-libretro
+	ngp_core=$src/mednafen_ngp_libretro.so
+	ngpc_core=$ngp_core
+}
+
+build_wonderswan() {
+	build_core libretro-mednafen-wswan-lume libretro-mednafen-wswan-lume beetle-wswan-libretro
+	wonderswan_core=$src/mednafen_wswan_libretro.so
+}
+
+# The core and the system folder of the package: C-BIOS and our machines, no proprietary file. The
+# ColecoVision has no free BIOS, so its games do not start here.
+build_msx() {
+	build_core libretro-bluemsx-lume libretro-bluemsx-lume blueMSX-libretro PLATFORM_DEFINES="-O2 -w"
+	msx_core=$src/bluemsx_libretro.so
+	msx_system=$work/bios
+	mkdir -p "$msx_system/Machines/MSX" "$msx_system/Machines/MSX2" "$msx_system/Machines/MSX2+"
+	cp -r "$src/system/bluemsx/Databases" "$msx_system/"
+	for m in "MSX - C-BIOS" "MSX2 - C-BIOS" "MSX2+ - C-BIOS"; do
+		cp -r "$src/system/bluemsx/Machines/$m" "$msx_system/Machines/"
+	done
+	cp "$aport/machine-msx.ini" "$msx_system/Machines/MSX/config.ini"
+	cp "$aport/machine-msx2.ini" "$msx_system/Machines/MSX2/config.ini"
+	cp "$aport/machine-msx2p.ini" "$msx_system/Machines/MSX2+/config.ini"
+}
+
 build_host() {	# after build_snes, whose libretro.h it uses
 	gcc -std=gnu99 -O2 -g -Wall -Wextra -I"$libretro_h" -o "$work/effects_host" \
 		"$REPO/tests/effects/effects_host.c"

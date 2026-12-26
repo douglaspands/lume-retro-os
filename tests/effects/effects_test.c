@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #include "effects.h"
+#include "compare.h"
 
 #define W 320
 #define H 224
@@ -304,6 +305,99 @@ static void test_wide(void)
 	check(c.wide == 2 && c.frames == 3, "320 columns are not wide");
 }
 
+enum { MIX, FADE };
+
+static int skip;		/* one frame of so many is drawn and not shown */
+
+static uint32_t mix(uint32_t a, uint32_t b) { return (a & b) + ((a ^ b) >> 1 & 0x7f7f7f); }
+
+/* A box that is there `on` frames of every `cycle`, or walks (cycle 0), and the same pictures with
+ * the frame before mixed in, or with a slow fade to dark */
+static struct comparison compare_box(int cycle, int on, int kind)
+{
+	static struct effects raw, after;
+	static uint32_t before[MAX_PIXELS], drawn[MAX_PIXELS];
+	static uint8_t mask[MAX_PIXELS], mask_after[MAX_PIXELS];
+	struct comparison result;
+	int n, i, shown = 0;
+
+	memset(&raw, 0, sizeof(raw));
+	memset(&after, 0, sizeof(after));
+	memset(&result, 0, sizeof(result));
+	memset(mask, 0, sizeof(mask));
+	memset(mask_after, 0, sizeof(mask_after));
+	for (n = 0; shown < FRAMES; n++) {
+		unsigned flicker;
+
+		draw_scenery(0, 0);
+		if (!cycle || n % cycle < on)
+			box(cycle ? 100 : 20 + n * 2, 80, 16, 16, WHITE);
+		memcpy(drawn, frame, sizeof(drawn));
+		if (skip && n % skip == skip - 1) {
+			memcpy(before, drawn, sizeof(before));
+			continue;
+		}
+		shown++;
+		effects_add(&raw, drawn, W, H, false, &c);
+		for (i = 0; i < W * H && n; i++) {
+			int shift;
+
+			if (kind == MIX) {
+				frame[i] = mix(drawn[i], before[i]);
+				continue;
+			}
+			for (frame[i] = 0, shift = 0; shift < 24; shift += 8) {
+				uint32_t now = drawn[i] >> shift & 255, old = (before[i] >> shift & 255) * 4 / 5;
+
+				frame[i] |= (now > old ? now : old) << shift;
+			}
+		}
+		memcpy(before, kind == MIX ? drawn : frame, sizeof(before));
+		effects_add(&after, frame, W, H, false, &c);
+		flicker = effects_flicker(&raw, mask);
+		comparison_add(&result, &raw, mask, flicker, &after, effects_flicker(&after, mask_after));
+	}
+	return result;
+}
+
+static unsigned left(const struct comparison *r, int cycle)
+{
+	return r->flicker[cycle] ? 100 * r->left[cycle] / r->flicker[cycle] : 0;
+}
+
+static void test_compare(void)
+{
+	struct comparison r = compare_box(2, 1, MIX);
+
+	check(r.flicker_frames == FRAMES - 8 && r.flicker[CYCLE_2] && !r.left[CYCLE_2] && !r.after_frames,
+	      "one frame yes, one no: half of each frame leaves no flicker");
+	check(!r.flicker[CYCLE_3] && !r.flicker[CYCLE_4] && !r.flicker[CYCLE_BROKEN], "and it is a cycle of 2");
+	r = compare_box(3, 1, MIX);
+	printf("     cycle of 3: %u%% of the flicker is left\n", left(&r, CYCLE_3));
+	check(r.flicker[CYCLE_3] && !r.flicker[CYCLE_2] && left(&r, CYCLE_3) > 30 && left(&r, CYCLE_3) < 70 &&
+	      r.after_frames, "one frame of three: half of each frame leaves about half of it");
+	r = compare_box(4, 2, MIX);
+	printf("     cycle of 4: %u%% of the flicker is left\n", left(&r, CYCLE_4));
+	check(r.flicker[CYCLE_4] && !r.flicker[CYCLE_2] && left(&r, CYCLE_4) > 30, "two frames yes, two no: some is left");
+	r = compare_box(2, 1, FADE);
+	printf("     slow fade: %u%% of the flicker is left\n", left(&r, CYCLE_2));
+	check(left(&r, CYCLE_2) > 5 && left(&r, CYCLE_2) < 40 && r.after_frames, "a slow fade leaves a part of it");
+
+	skip = 5;
+	r = compare_box(2, 1, MIX);
+	printf("     %lu of %d frames flicker\n", (unsigned long)r.flicker_frames, FRAMES);
+	/* one frame later than the others when the ninth is the same as the eighth */
+	check(r.flicker[CYCLE_BROKEN] && !r.left[CYCLE_BROKEN] && !r.left[CYCLE_2] && r.flicker_frames >= FRAMES - 9,
+	      "one frame yes, one no with every fifth missing: seen, and half of each frame joins it");
+	skip = 0;
+	r = compare_box(0, 0, MIX);
+	check(!r.flicker_frames && r.calm_frames == FRAMES, "a box that walks does not flicker");
+	/* 2 columns that it leaves and 2 that it takes, 16 lines; the first frame has none before it */
+	check(r.trail_px == 64 * (FRAMES - 1) && !r.late_px, "and the mix changes only the edges that moved, for one frame");
+	r = compare_box(0, 0, FADE);
+	check(r.late_px > 0, "a slow fade stays for more than one frame");
+}
+
 /* A program that shows two plain backgrounds, red and blue, and stops */
 static void write_sfc(const char *folder, const char *name, unsigned char mode, unsigned char setini)
 {
@@ -374,6 +468,7 @@ int main(int argc, char **argv)
 	test_alternation();
 	test_runs();
 	test_wide();
+	test_compare();
 	if (argc > 1) {
 		write_sfc(argv[1], "wide.sfc", 5, 0);
 		write_sfc(argv[1], "pseudo.sfc", 1, 8);

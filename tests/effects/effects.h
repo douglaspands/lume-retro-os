@@ -21,7 +21,7 @@
 #define MAX_W 720
 #define MAX_H 576
 #define MAX_PIXELS (MAX_W * MAX_H)
-#define RING 7
+#define RING 9
 #define ALT_FRAMES 4		/* times in a row f[n]==f[n-2] && f[n]!=f[n-1]: 6 frames, A B A B A B */
 #define PAIR_FRAMES 8		/* the same for A A B B: 12 frames */
 #define ALT_SMALL 16		/* pixels: less than this is not a sprite */
@@ -64,30 +64,43 @@ static inline const uint32_t *effects_frame(const struct effects *e, unsigned ba
 	return e->ring[(e->at + RING - back) % RING];
 }
 
+/* Is the block of f0 around x,y in f1, dx,dy away? */
+static bool effects_block_at(const uint32_t *f0, const uint32_t *f1, int w, int h, int x, int y, int dx, int dy)
+{
+	int bx, by, seen = 0;
+
+	for (by = y - 2; by <= y + 2; by++) {
+		for (bx = x - 3; bx <= x + 3; bx++) {
+			int x1 = bx + dx, y1 = by + dy;
+
+			if (bx < 0 || by < 0 || bx >= w || by >= h || x1 < 0 || y1 < 0 || x1 >= w || y1 >= h)
+				continue;
+			seen++;
+			if (f0[by * w + bx] != f1[y1 * w + x1])
+				return false;
+		}
+	}
+	return seen >= 12;		/* what is left of the block in a corner */
+}
+
 /* Is the block around x,y in the picture `now` somewhere near, but not in the same place, in the
  * picture `step` frames before? */
 static bool effects_moved(const struct effects *e, unsigned now, unsigned step, int x, int y)
 {
+	static int last_dx[RING], last_dy[RING];	/* most of a picture moves together: try it first */
 	const uint32_t *f0 = effects_frame(e, now), *f1 = effects_frame(e, now + step);
-	int bx, by, dx, dy, w = e->w, h = e->h;
+	int dx, dy, w = e->w, h = e->h;
 
+	if ((last_dx[now] || last_dy[now]) &&
+	    effects_block_at(f0, f1, w, h, x, y, last_dx[now], last_dy[now]))
+		return true;
 	for (dy = -SHIFT; dy <= SHIFT; dy++) {
 		for (dx = -SHIFT; dx <= SHIFT; dx++) {
-			int seen = 0;
-			bool same = dx || dy;
-
-			for (by = y - 2; same && by <= y + 2; by++) {
-				for (bx = x - 3; same && bx <= x + 3; bx++) {
-					int x1 = bx + dx, y1 = by + dy;
-
-					if (bx < 0 || by < 0 || bx >= w || by >= h || x1 < 0 || y1 < 0 || x1 >= w || y1 >= h)
-						continue;
-					seen++;
-					same = f0[by * w + bx] == f1[y1 * w + x1];
-				}
-			}
-			if (same && seen >= 12)		/* what is left of the block in a corner */
+			if ((dx || dy) && effects_block_at(f0, f1, w, h, x, y, dx, dy)) {
+				last_dx[now] = dx;
+				last_dy[now] = dy;
 				return true;
+			}
 		}
 	}
 	return false;
