@@ -50,9 +50,11 @@ consoles iguais (P-151) e qualquer mudança no netplay do RetroArch.
 Escolha do usuário. Core sem lançamento, fixado num commit. O aport segue o do `libretro-mednafen-wswan`,
 e o `cores_lume.py` gera as variantes. O RACE só entra em discussão se o Beetle não chegar à velocidade cheia.
 
-### D2. Um sistema só, `ngp`
-O core reconhece o modelo pelo cartucho, como no WonderSwan. No launcher, "Neo Geo Pocket". O logo é marca
-registrada: fica só no cartão; sem ele, o Dock mostra a sigla `NGP`.
+### D2. Dois sistemas, `ngp` e `ngpc` (pedido do usuário, 2026-12-26)
+Uma lista para o Neo Geo Pocket e outra para o Neo Geo Pocket Color, como o Game Boy e o Game Boy Color. O core é o
+mesmo e reconhece o modelo pelo cartucho; quem define a lista é a pasta. O logo é marca registrada: fica só no
+cartão; sem ele, o Dock mostra a sigla `NGP` ou `NGPC`. A partida pelo cabo pode juntar os dois, como no aparelho.
+*Antes:* um sistema só, `ngp`, como no WonderSwan.
 
 ### D3. Save do cartucho gravado logo, patch `0001-lume-flash-save.patch`
 O core passa a gravar o `.flash` cerca de 2 segundos depois da última escrita no cartucho, e continua gravando
@@ -124,6 +126,12 @@ para o conjunto de exemplo entram com a fonte e a licença anotadas (P-113).
 - **[Patches no WonderSwan e no MSX, já provados]** → sem ligação, o caminho custa um teste por quadro, e as
   provas dos dois sistemas são repetidas na 6.2.
 - **[Pouco jogo tem modo para dois]** → esperado; o convite só faz sentido nos que têm.
+
+## Decisões tomadas sem o usuário
+
+| Decisão | Por quê | Onde mudar |
+|---|---|---|
+| Fica na imagem o build com LTO (`mednafen_ngp_lto_lume`) | os três empatam em velocidade e som; ele pede o menor clock (GA36: 1152 MHz contra 1200 dos outros dois; R36S: 1003 contra 1103) | `systems.json`, `rootfs/packages.txt`, `ADOPTED` em `cores_lume.py` |
 
 ## Migration Plan
 

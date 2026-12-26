@@ -14,6 +14,7 @@ da `msx-core` com a 4.1 dela concluída.
 |---|---|---|---|---|---|
 | 1.1 | — | — | AG | sonnet | 1 |
 | 2.1 | — | — | AG | sonnet | 1 |
+| 2.2 | 2.1 | — | PR | — | 5 |
 | 4.1 | — | — | AG | opus | 1 |
 | 5.1 | — | — | AG | opus | 1 |
 | 1.2 | 1.1 | — | AG | opus | 2 |
@@ -64,6 +65,7 @@ Janelas de aparelho:
 ## 2. Catálogo e tema
 
 - [x] 2.1 Sistema `ngp` (D2, D9): `systems.json`, `LEIA-ME.txt`, `testdata.py` com jogos livres de fonte e licença anotadas, cor nos temas `lume` e `lume-marcas`, no protótipo e em `docs/lume-launcher/design-das-telas.md`, `docs/CATALOG.md` com o mapa dos botões e nota na P-24. Verificação: testes do catálogo, do `leiame` e de contraste passam (os que pedem o pacote do core passam na 1.3).
+- [ ] 2.2 Separar o Neo Geo Pocket Color num sistema próprio, `ngpc` (D2, pedido do usuário em 2026-12-26): catálogo, cor nos temas e no protótipo, `LEIA-ME.txt`, documentação e roteiros de teste. Verificação: testes do catálogo, do `leiame`, das cores e da `lume-core` passam, e os dois sistemas aparecem no Dock dos dois consoles, cada um com a sua lista.
 
 ## 3. Build e medição
 

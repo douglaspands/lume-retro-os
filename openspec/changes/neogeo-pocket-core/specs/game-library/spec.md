@@ -3,15 +3,15 @@
 ## ADDED Requirements
 
 ### Requirement: Sistema Neo Geo Pocket no RetroArch
-A distro MUST ter o sistema Neo Geo Pocket, único para o Neo Geo Pocket e o Neo Geo Pocket Color, com a pasta `roms/ngp/` e as extensões `.ngp`, `.ngc`, `.ngpc`, `.npc`, `.zip` e `.7z`, nos dois consoles, com cor própria nos temas coloridos. Nenhum arquivo de BIOS MUST ser exigido. A imagem MUST ter um só build do core. A pasta MUST ser criada no boot, e o sistema MUST NOT aparecer no launcher sem nenhum jogo.
+A distro MUST ter dois sistemas, nos dois consoles, cada um com cor própria nos temas coloridos: Neo Geo Pocket, com a pasta `roms/ngp/` e as extensões `.ngp`, `.zip` e `.7z`, e Neo Geo Pocket Color, com a pasta `roms/ngpc/` e as extensões `.ngc`, `.ngpc`, `.npc`, `.zip` e `.7z`. Nenhum arquivo de BIOS MUST ser exigido. A imagem MUST ter um só build do core. As pastas MUST ser criadas no boot, e um sistema MUST NOT aparecer no launcher sem nenhum jogo.
 
 #### Scenario: Jogo zipado
-- **WHEN** o usuário põe um `.zip` com um jogo de Neo Geo Pocket ou de Neo Geo Pocket Color em `roms/ngp/`
-- **THEN** o jogo aparece no launcher no sistema Neo Geo Pocket e abre com imagem, som e controle, sem configuração
+- **WHEN** o usuário põe um `.zip` com um jogo em `roms/ngp/` ou em `roms/ngpc/`
+- **THEN** o jogo aparece no launcher no sistema daquela pasta e abre com imagem, som e controle, sem configuração
 
 #### Scenario: Cartão antigo ganha a pasta
 - **WHEN** um cartão gravado antes desta versão inicia com a versão nova
-- **THEN** `roms/ngp/` passa a existir vazia, o sistema não aparece no launcher e nada das outras pastas muda
+- **THEN** `roms/ngp/` e `roms/ngpc/` passam a existir, um sistema sem jogos não aparece no launcher e nada das outras pastas muda
 
 ### Requirement: Controle do Neo Geo Pocket pronto para jogar
 O direcional e o analógico esquerdo MUST mover nas oito direções, e os botões A, B e Option do aparelho MUST ter um botão no console, sem configuração.

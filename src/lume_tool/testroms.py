@@ -113,7 +113,7 @@ def gba() -> bytes:
     return bytes(rom)
 
 
-def ngp() -> bytes:
+def ngpc() -> bytes:
     """Neo Geo Pocket Color: a TLCS-900h loop that paints the background red and counts in RAM
     (the cartridge of tests/ngp/load_test.c)."""
     rom = bytearray(0x10000)
@@ -148,7 +148,7 @@ ROMS = {
     "gb": ("Test Game Boy.gb", gb),
     "gbc": ("Test Game Boy Color.gbc", gbc),
     "gba": ("Test GBA.gba", gba),
-    "ngp": ("Test Neo Geo Pocket.ngc", ngp),
+    "ngpc": ("Test Neo Geo Pocket Color.ngc", ngpc),
     "psx": ("Test PlayStation.exe", psx_exe),
 }
 

@@ -12,8 +12,8 @@ O core abre os dois modelos e não pede BIOS. Nenhum dos quatro sistemas faz par
 
 - Aport local `libretro-mednafen-ngp` (commit fixo do `libretro/beetle-ngp-libretro`, patches numerados) e os
   builds `_lume` e `_lto_lume`. O A/B escolhe **um** build, e só ele entra na imagem.
-- Sistema novo `ngp`, um só para os dois modelos: pasta `roms/ngp/`, extensões `ngp`, `ngc`, `ngpc`, `npc`,
-  `zip` e `7z`, nos dois consoles, com controle, saves, cor nos temas, `LEIA-ME.txt` e catálogo.
+- Dois sistemas novos, nos dois consoles, com controle, saves, cor nos temas, `LEIA-ME.txt` e catálogo: `ngp`
+  (Neo Geo Pocket; `ngp`, `zip` e `7z`) e `ngpc` (Neo Geo Pocket Color; `ngc`, `ngpc`, `npc`, `zip` e `7z`).
 - **Partida entre dois consoles pelo `lume-link`**, por sistema:
 
 | Sistema | Como | Cada console tem |

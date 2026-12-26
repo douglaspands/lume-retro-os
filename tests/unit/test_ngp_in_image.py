@@ -14,7 +14,7 @@ from lume_tool.targets import get_target
 UPSTREAM = "libretro-mednafen-ngp"
 BUILDS = (UPSTREAM, f"{UPSTREAM}-lume", f"{UPSTREAM}-lto-lume")
 IDS = ("mednafen_ngp", "mednafen_ngp_lume", "mednafen_ngp_lto_lume")
-IMAGE = BUILDS[1]
+IMAGE = BUILDS[2]
 
 
 def test_one_ngp_package_in_the_common_list():
@@ -28,8 +28,8 @@ def test_ngp_runs_on_the_build_of_the_image():
     assert catalog.validate(cat) == []
     core = IDS[BUILDS.index(IMAGE)]
     assert [i for i in IDS if i in cat["cores"]] == [core]
-    system = next(s for s in cat["systems"] if s["id"] == "ngp")
-    assert system["core"] == core and system["alt_cores"] == []
+    systems = [s for s in cat["systems"] if s["id"] in ("ngp", "ngpc")]
+    assert [(s["core"], s["alt_cores"]) for s in systems] == [(core, [])] * 2
 
 
 def test_the_consoles_build_the_three_with_the_same_patches():
@@ -46,7 +46,7 @@ def test_the_ab_plan_compares_the_three_builds():
     path = REPO_ROOT / "tests/device/tuning/ngp-cores.toml"
     plan = tuning.load_plan(path)
     assert set(plan.consoles) == {"ga36", "r36s"}
-    assert {c.system for c in plan.cores} == {"ngp"}
+    assert {c.system for c in plan.cores} == {"ngpc"}
     for c in plan.cores:
         assert {c.core, *(v.core for v in c.variants)} == set(IDS)
     assert not re.search(r"\.(zip|wsc?)\b", path.read_text().lower())

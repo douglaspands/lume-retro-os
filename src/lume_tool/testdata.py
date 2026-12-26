@@ -33,10 +33,10 @@ CORE_SYSTEM_OVERRIDE: dict[str, str] = {}
 # IWAD is ~28 MB; doom-core proves the prboom cores on the devices with Freedoom), nor the MSX
 # and ColecoVision (no generated cartridge yet; msx-core proves bluemsx on the devices),
 # nor the WonderSwan (no generated cartridge yet; wonderswan-core proves its core
-# on the devices).
+# on the devices). The original Neo Geo Pocket shares its core with the Color, which has one.
 NO_TEST_ROM = {"segacd", "sega32x", "cps1", "cps2", "cps3", "neogeo", "gamegear", "sg1000",
                "pcengine", "pcenginecd", "atari2600", "n64", "psp", "doom", "msx", "colecovision",
-               "wonderswan"}
+               "wonderswan", "ngp"}
 # Arcade cores with no verified free romset: Gridlee is checked on fbneo only, so the full FB
 # Alpha 2012 and MAME 2003-Plus (game-experience-tuning 10.5) are only loaded with no content
 # (tests/cores/load_cores.sh); the PGO build of MAME 2003-Plus (lume-gpu 5.8) too

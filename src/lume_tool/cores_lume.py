@@ -328,8 +328,9 @@ ADOPTED = (
     # WonderSwan (wonderswan-core D5): the only core of the system until the A/B of the three
     # builds (task 3.2) decides
     "libretro-mednafen-wswan-lume",
-    # Neo Geo Pocket (neogeo-pocket-core D9): the same, until its A/B (task 3.2)
-    "libretro-mednafen-ngp-lume",
+    # Neo Geo Pocket (neogeo-pocket-core 3.2): the three builds tie in speed; the LTO one asks for
+    # the lowest clock (GA36: 1152 MHz against 1200 of the other two, R36S: 1003 against 1103)
+    "libretro-mednafen-ngp-lto-lume",
 )
 
 # Adopted cores whose upstream build stays in the image too, as the alternative core of the

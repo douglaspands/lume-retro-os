@@ -231,11 +231,12 @@ o usuário (tarefa 4.1).**
 O Select gira ao ser solto, para que um Fn+Select não gire a tela.
 
 - **Neo Geo Pocket** (`neogeo-pocket-core`; pedido do usuário, 2026-12-26): `ngp` ("Neo Geo
-  Pocket", `NGP`; `.ngp`, `.ngc`, `.ngpc`, `.npc`, `.zip`, `.7z`), um sistema só para o Neo Geo
-  Pocket e o Neo Geo Pocket Color, nos dois consoles, sem `screen_aspect` (é um portátil). Core
-  `mednafen_ngp_lume`, do aport local `libretro-mednafen-ngp` (`libretro/beetle-ngp-libretro`,
-  commit fixo); o build que fica na imagem sai do A/B da change. **Não precisa de BIOS** (o core a
-  emula). No Dock, a sigla `NGP`: o logo é marca registrada e não entra no repositório nem na
+  Pocket", `NGP`; `.ngp`, `.zip`, `.7z`) e `ngpc` ("Neo Geo Pocket Color", `NGPC`; `.ngc`, `.ngpc`,
+  `.npc`, `.zip`, `.7z`), dois sistemas como o Game Boy e o Game Boy Color, nos dois consoles, sem
+  `screen_aspect` (são portáteis). Um `.zip` aparece na lista da pasta em que está. Os dois no core
+  `mednafen_ngp_lto_lume`, do aport local `libretro-mednafen-ngp` (`libretro/beetle-ngp-libretro`,
+  commit fixo); o build com LTO venceu o A/B nos dois consoles (menor clock, sem falha de som). **Não precisa de BIOS** (o core a
+  emula). No Dock, as siglas `NGP` e `NGPC`: o logo é marca registrada e não entra no repositório nem na
   imagem. O aport, o patch do save do cartucho e os builds (tarefas 1.1 a 1.3) e a prova nos
   consoles vêm depois do catálogo. O disco de teste
   da `vm` leva um cartucho gerado pelo próprio projeto (`src/lume_tool/testroms.py`).

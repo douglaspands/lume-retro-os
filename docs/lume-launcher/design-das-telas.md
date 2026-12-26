@@ -689,7 +689,7 @@ Protótipo: `prototipo/index.html`. O tema `lume` do protótipo (`temas/lume.js`
 - **Sem logotipos:** o protótipo mostra a sigla do catálogo (`abbr` do `systems.json`); nenhum arquivo de logo entra no repositório. Com um `catalog.js` local que tenha logos, o `<img>` ainda usa o `logo-filter` do tema e não a cor do sistema (a máscara pintada com `icon_fg` é do `lume-ui`, D6).
 - **Validação no protótipo** (como D6): chave fora das quatro vira aviso no console e é ignorada; cor inválida vira erro e a chave cai para a herdada.
 
-**Parâmetros da URL** (somados aos de cima; não são gravados): `&consoles=catalogo` mostra os sistemas do catálogo (28 desde a `neogeo-pocket-core` 2.1; falta o `doom`) da imagem (`lume-games` `systems.json`: id, nome e sigla, sem jogos reais) no lugar dos 4 de demonstração; `&dock=<id do sistema>` abre o Dock com o foco nele. Exemplos (servir a pasta `prototipo/` por HTTP):
+**Parâmetros da URL** (somados aos de cima; não são gravados): `&consoles=catalogo` mostra os sistemas do catálogo (29 desde a `neogeo-pocket-core` 2.2; falta o `doom`) da imagem (`lume-games` `systems.json`: id, nome e sigla, sem jogos reais) no lugar dos 4 de demonstração; `&dock=<id do sistema>` abre o Dock com o foco nele. Exemplos (servir a pasta `prototipo/` por HTTP):
 - Lume: `index.html?res=640x480&tema=lume&consoles=catalogo&dock=snes&idioma=pt-BR` (trocar `dock=` por `nes`, `megadrive`, `cps1`, `neogeo`, `psx`, `love`, `gba`).
 - Material escuro (comparação, uma cor só): `index.html?res=640x480&tema=material-escuro&consoles=catalogo&dock=snes&idioma=pt-BR`.
 - Idiomas: `&idioma=en` e `&idioma=es` (só o nome em foco, "24 juegos" e as dicas mudam; as siglas e as cores não). Outras telas: `&res=854x480` e `&res=720x720`.
@@ -712,6 +712,7 @@ Contraste pela fórmula do WCAG 2.x, calculado no protótipo em 2026-11-30. "Fun
 | gba (GBA) | `#13007c` / `#ffffff` | `#ffffff` / `#13007c` | 15,92 | 1,14 | logo GAME BOY ADVANCE em www.nintendo.co.jp/n08/ (`gba_hlogo.gif`, raster amostrado, anil) |
 | wonderswan (WS) | `#e60012` / `#ffffff` | `#ffffff` / `#e60012` | 4,80 | 3,76 | vermelho do logo da Bandai em www.bandai.co.jp (`images/renew/common/logo_bandai.png`, raster amostrado; `wonderswan-core` D7); nenhum arquivo oficial do logo WonderSwan com a cor foi lido; é o mesmo valor do vermelho Nintendo |
 | ngp (NGP) | `#052468` / `#ffffff` | `#ffffff` / `#052468` | 14,40 | 1,26 | azul-marinho da placa do logo NEOGEO POCKET COLOR SELECTION na página da SNK (snk-corp.co.jp/us/games/ngpcs, `img/common/ngpcs_sidelogo.png`, raster amostrado: a cor mais comum; `neogeo-pocket-core` D9); fora de foco o tile quase some contra o fundo, como o do GBA |
+| ngpc (NGPC) | `#0097e0` / `#ffffff` | `#ffffff` / `#0097e0` | 3,23 | 5,60 | azul da marca SNK no logo do Neo Geo Pocket Color do tema do cartão (arquivo vetorial; `neogeo-pocket-core` D2) |
 | pcengine (TG16), pcenginecd (TGCD) | `#ee3c20` / `#ffffff` | `#ffffff` / `#ee3c20` | 3,96 | 4,56 | logo PC Engine no site do PC Engine mini da Konami, dona atual da marca (www.konami.com/games/pcemini/, raster amostrado); o mesmo vermelho para o CD |
 | atari2600 (2600) | `#e41b23` / `#ffffff` | `#ffffff` / `#e41b23` | 4,69 | 3,86 | ícone do logo ATARI em atari-investisseurs.fr, site de investidores da Atari SA (raster amostrado; a folha de estilo do site usa `#e21c2b`); atari.com recusa leitura automática |
 | msx (MSX) | `#da0b17` / `#ffffff` | `#ffffff` / `#da0b17` | 5,20 | 3,48 | vermelho do logo colorido do MSX2 no tema do cartão (`msx-core` D9); nenhum arquivo oficial da marca com o valor foi lido |
@@ -775,6 +776,7 @@ Tema `lume-marcas` da imagem (en "Lume Brands", pt e es "Lume Marcas"; D12), ao 
 | gba (GBA) | `#13007c` | `#694eff` | 3,06 | `#13007c` | 6,98 | sigla clareada |
 | wonderswan (WS) | `#e60012` | `#e60012` | 3,24 | `#b8000e` | 3,02 | foco escurecido |
 | ngp (NGP) | `#052468` | `#1e61f4` | 3,02 | `#052468` | 6,31 | sigla clareada |
+| ngpc (NGPC) | `#0097e0` | `#0097e0` | 4,82 | `#00608e` | 3,01 | foco escurecido |
 | pcengine (TG16), pcenginecd (TGCD) | `#ee3c20` | `#ee3c20` | 3,93 | `#af230d` | 3,00 | foco escurecido |
 | atari2600 (2600) | `#e41b23` | `#e41b23` | 3,32 | `#b2151b` | 3,05 | foco escurecido |
 | cps1, cps2, cps3 | `#15359e` | `#3e65e5` | 3,11 | `#15359e` | 4,52 | sigla clareada |

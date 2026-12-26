@@ -883,17 +883,22 @@ mod tests {
     }
 
     #[test]
-    fn neo_geo_pocket_is_one_handheld_system_with_no_bios() {
+    fn neo_geo_pocket_and_color_are_two_handheld_systems_with_no_bios() {
         let cat = image_catalog();
-        let ngp = cat.system("ngp").unwrap();
+        let (ngp, ngpc) = (cat.system("ngp").unwrap(), cat.system("ngpc").unwrap());
         assert_eq!((ngp.name.as_str(), ngp.abbr.as_str()), ("Neo Geo Pocket", "NGP"));
-        assert_eq!(ngp.extensions, ["ngp", "ngc", "ngpc", "npc", "zip", "7z"]);
-        assert!(ngp.accepts("Game.ngp") && ngp.accepts("game.NGC") && ngp.accepts("game.zip"));
-        assert_eq!(ngp.screen_aspect(), None);
-        for arch in ["armv7", "aarch64"] {
-            assert_eq!(ngp.emulators(arch), vec![Emulator::libretro("mednafen_ngp_lume")]);
+        assert_eq!((ngpc.name.as_str(), ngpc.abbr.as_str()), ("Neo Geo Pocket Color", "NGPC"));
+        assert_eq!(ngp.extensions, ["ngp", "zip", "7z"]);
+        assert_eq!(ngpc.extensions, ["ngc", "ngpc", "npc", "zip", "7z"]);
+        assert!(ngp.accepts("Game.ngp") && !ngp.accepts("game.ngc") && ngp.accepts("game.zip"));
+        assert!(ngpc.accepts("game.NGC") && !ngpc.accepts("Game.ngp") && ngpc.accepts("game.zip"));
+        for s in [ngp, ngpc] {
+            assert_eq!(s.screen_aspect(), None);
+            for arch in ["armv7", "aarch64"] {
+                assert_eq!(s.emulators(arch), vec![Emulator::libretro("mednafen_ngp_lto_lume")]);
+            }
+            assert!(s.bios.is_empty() && s.folder_bios.is_empty());
         }
-        assert!(ngp.bios.is_empty() && ngp.folder_bios.is_empty());
     }
 
     #[test]

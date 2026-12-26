@@ -19,7 +19,7 @@ def test_every_core_has_package_in_common_list():
 def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
-                   "sega32x", "gb", "gbc", "gba", "wonderswan", "ngp",
+                   "sega32x", "gb", "gbc", "gba", "wonderswan", "ngp", "ngpc",
                    "pcengine", "pcenginecd", "atari2600",
                    "arcade", "cps1",
                    "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx",
@@ -154,15 +154,18 @@ def test_systems_match_design_table():
     assert ws["bios"] == [] and ws["romset"] is None and ws["core_by_arch"] == {}
     assert CAT["cores"]["mednafen_wswan_lume"] == {
         "package": "libretro-mednafen-wswan-lume", "file": "mednafen_wswan_lume_libretro.so"}
-    # Neo Geo Pocket (neogeo-pocket-core D1, D2): one system for both models, on the Beetle
+    # Neo Geo Pocket (neogeo-pocket-core D1, D2): a system for each model, both on the Beetle
     # NeoPop core, no BIOS (the core emulates it)
-    ngp = by_id["ngp"]
-    assert (ngp["name"], ngp["abbr"]) == ("Neo Geo Pocket", "NGP") and "screen_aspect" not in ngp
-    assert ngp["extensions"] == ["ngp", "ngc", "ngpc", "npc", "zip", "7z"]
-    assert ngp["core"] == "mednafen_ngp_lume" and ngp["alt_cores"] == []
-    assert ngp["bios"] == [] and ngp["romset"] is None and ngp["core_by_arch"] == {}
-    assert CAT["cores"]["mednafen_ngp_lume"] == {
-        "package": "libretro-mednafen-ngp-lume", "file": "mednafen_ngp_lume_libretro.so"}
+    ngp, ngpc = by_id["ngp"], by_id["ngpc"]
+    assert (ngp["name"], ngp["abbr"]) == ("Neo Geo Pocket", "NGP")
+    assert (ngpc["name"], ngpc["abbr"]) == ("Neo Geo Pocket Color", "NGPC")
+    assert ngp["extensions"] == ["ngp", "zip", "7z"]
+    assert ngpc["extensions"] == ["ngc", "ngpc", "npc", "zip", "7z"]
+    for s in (ngp, ngpc):
+        assert s["core"] == "mednafen_ngp_lto_lume" and s["alt_cores"] == [] and "screen_aspect" not in s
+        assert s["bios"] == [] and s["romset"] is None and s["core_by_arch"] == {}
+    assert CAT["cores"]["mednafen_ngp_lto_lume"] == {
+        "package": "libretro-mednafen-ngp-lto-lume", "file": "mednafen_ngp_lto_lume_libretro.so"}
     # GBA: one core only (lume-link, the user, 2026-12-21), the gpsp build with the ARM
     # recompiler on every target (lume-gpu 5.11) and the link cable patch
     for arch in ("x86_64", "aarch64", "armv7"):
@@ -243,7 +246,7 @@ def test_vm_core_tests_cover_what_has_a_free_rom():
 
     tests = testdata.core_tests(CAT)
     assert tests["fbneo"] == ("arcade", "roms/arcade/gridlee.zip")
-    assert tests["mednafen_ngp_lume"] == ("ngp", "roms/ngp/Test Neo Geo Pocket.ngc")
+    assert tests["mednafen_ngp_lto_lume"] == ("ngpc", "roms/ngpc/Test Neo Geo Pocket Color.ngc")
     assert "picodrive" not in tests    # the upstream picodrive left the image (2026-12-21)
     assert tests["genesis_plus_gx_lume"][0] in ("mastersystem", "megadrive")
     assert not any(core.startswith(("fbalpha2012", "mame")) for core in tests)
@@ -469,8 +472,8 @@ def test_new_folders_created_without_deleting(tmp_path):
     assert (tmp_path / "roms/colecovision").is_dir()
     # wonderswan-core: and the WonderSwan one
     assert (tmp_path / "roms/wonderswan").is_dir()
-    # neogeo-pocket-core: and the Neo Geo Pocket one
-    assert (tmp_path / "roms/ngp").is_dir()
+    # neogeo-pocket-core: and the Neo Geo Pocket ones
+    assert (tmp_path / "roms/ngp").is_dir() and (tmp_path / "roms/ngpc").is_dir()
     assert (old / "game.md").read_bytes() == b"x"
 
 
@@ -486,7 +489,7 @@ def test_scan_depth_only_on_ports_and_validated():
     assert any(e.startswith("nes:") and "scan_depth" in e for e in errs)
 
 
-HANDHELDS = {"gamegear", "gb", "gbc", "gba", "psp", "wonderswan", "ngp"}
+HANDHELDS = {"gamegear", "gb", "gbc", "gba", "psp", "wonderswan", "ngp", "ngpc"}
 ARCADE = {"arcade", "cps1", "cps2", "cps3", "neogeo"}
 
 

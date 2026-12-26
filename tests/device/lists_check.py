@@ -28,7 +28,7 @@ LISTS = "/home/game/.config/retroarch/playlists"
 CATALOG = "/usr/share/lume/systems.json"
 STATE = "/run/lume/ui/state"
 CANDIDATES = ("nes", "snes", "gb", "gbc", "gba", "megadrive", "mastersystem", "gamegear", "sg1000",
-              "atari7800", "lynx", "ngp", "wonderswan")
+              "atari7800", "lynx", "ngp", "ngpc", "wonderswan")
 WAIT = 120.0
 
 
