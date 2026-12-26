@@ -3,14 +3,14 @@
 ## MODIFIED Requirements
 
 ### Requirement: Menu do jogo
-A num jogo MUST abrir o menu do jogo com: Iniciar jogo, Save states, Configurações e Favoritos. Com outro console ligado e um jogo que tem modo de ligação, o menu MUST mostrar também "Jogar com outro console", logo depois de Iniciar jogo. Configurações MUST abrir Emulador, Aspecto, Shader, Overclock e Desempenho do jogo; Aspecto e Shader MUST aparecer só quando o emulador efetivo é um core do RetroArch; Overclock e Desempenho MUST aparecer com qualquer emulador, com Padrão, Ligado e Desligado, o Overclock só quando o console publica pontos de overclock. B nas Configurações MUST voltar ao menu do jogo.
+A num jogo MUST abrir o menu do jogo com: Iniciar jogo, Save states, Configurações e Favoritos. Num jogo que tem modo de ligação, com o serviço USB rodando, o menu MUST mostrar também "Jogar com outro console", logo depois de Iniciar jogo. Configurações MUST abrir Emulador, Aspecto, Shader, Overclock e Desempenho do jogo; Aspecto e Shader MUST aparecer só quando o emulador efetivo é um core do RetroArch; Overclock e Desempenho MUST aparecer com qualquer emulador, com Padrão, Ligado e Desligado, o Overclock só quando o console publica pontos de overclock. B nas Configurações MUST voltar ao menu do jogo.
 
 #### Scenario: Emulador standalone
 - **WHEN** o emulador efetivo de um jogo não é um core do RetroArch
 - **THEN** as Configurações do jogo não mostram Aspecto nem Shader, e mostram Overclock e Desempenho
 
 #### Scenario: Core fora do menu principal
-- **WHEN** o usuário abre o menu de um jogo sem outro console ligado
+- **WHEN** o usuário abre o menu de um jogo sem modo de ligação
 - **THEN** vê Iniciar jogo, Save states, Configurações e Favoritos, e o Emulador só aparece dentro de Configurações
 
 #### Scenario: Overclock do jogo
@@ -19,7 +19,11 @@ A num jogo MUST abrir o menu do jogo com: Iniciar jogo, Save states, Configuraç
 
 #### Scenario: Outro console ligado
 - **WHEN** há outro console ligado e o usuário abre o menu de um jogo com modo de ligação
-- **THEN** vê "Jogar com outro console" logo depois de Iniciar jogo
+- **THEN** vê "Jogar com outro console" logo depois de Iniciar jogo, com o nome do outro console
+
+#### Scenario: Nenhum console ligado
+- **WHEN** nenhum console está ligado e o usuário escolhe "Jogar com outro console"
+- **THEN** o console procura no cabo, com a opção de cancelar, e diz quando não acha ninguém
 
 #### Scenario: Jogo sem modo de ligação
 - **WHEN** há outro console ligado e o usuário abre o menu de um jogo sem modo de ligação

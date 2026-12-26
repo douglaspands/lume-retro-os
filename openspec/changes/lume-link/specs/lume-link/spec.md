@@ -69,8 +69,24 @@ Qualquer console da sessão MUST poder convidar. O outro MUST mostrar quem convi
 - **THEN** quem convidou vê o motivo e volta ao menu do jogo
 
 #### Scenario: Outro console com um jogo aberto
-- **WHEN** o console convidado está num jogo
-- **THEN** o jogo dele não é interrompido, e quem convidou vê que o outro está ocupado
+- **WHEN** o console convidado está num jogo, de qualquer emulador ou programa
+- **THEN** o jogo dele pausa e a tela pergunta se ele aceita jogar com quem convidou
+
+#### Scenario: Convite aceito com um jogo aberto
+- **WHEN** o convidado aceita no meio de um jogo e tem o jogo do convite
+- **THEN** o jogo dele fecha como pelo menu, e o jogo do convite abre já na partida, sem mais nenhum botão
+
+#### Scenario: Convite recusado com um jogo aberto
+- **WHEN** o convidado recusa no meio de um jogo
+- **THEN** o jogo dele continua de onde estava, e quem convidou vê que o convite não foi aceito e continua de onde parou
+
+#### Scenario: Convidar sem ligação formada
+- **WHEN** o jogador escolhe jogar com outro console, no menu do jogo do launcher ou no jogo aberto, e nenhum console está na sessão
+- **THEN** o sistema procura no cabo por até 25 segundos, e no launcher o convite sai sozinho quando o outro console responde
+
+#### Scenario: Convite aceito sem jogo compatível
+- **WHEN** o convidado aceita e não tem nenhum jogo que se ligue ao do convite
+- **THEN** a tela dele diz isso, e quem convidou vê que o convite não foi aceito
 
 ### Requirement: Compatibilidade conferida antes de abrir
 Antes de abrir a partida, o sistema MUST conferir que os consoles têm a mesma versão do core e um modo de ligação em comum para os jogos escolhidos. Jogos diferentes MUST ser aceitos quando o modo de ligação os permite.
