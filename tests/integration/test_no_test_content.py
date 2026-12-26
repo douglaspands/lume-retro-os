@@ -10,7 +10,7 @@ import tarfile
 
 import pytest
 
-from lume_tool import catalog, testroms
+from lume_tool import catalog, testdata, testroms
 from lume_tool.container import Container, ensure_builder
 from lume_tool.image import boot_start
 from lume_tool.paths import out_dir
@@ -18,7 +18,7 @@ from lume_tool.rootfs import target_out
 from lume_tool.targets import IMAGES, TARGETS
 
 ROM_EXTS = {e for s in catalog.load()["systems"] for e in s["extensions"]} | {"exe"}
-TEST_NAMES = {name for name, _ in testroms.ROMS.values()} | {"gridlee.zip"}
+TEST_NAMES = {name for name, _ in testroms.ROMS.values()} | {name for name, _, _ in testdata.DOWNLOADED_ROMS.values()}
 # SYSTEM of each hardware layer (ga36, r36s, vm) and each card image (console, vm)
 BUILT_LAYERS = [t for t in TARGETS.values() if (target_out(t) / "rootfs.tar").exists()]
 BUILT_IMAGES = [i for i in IMAGES.values() if (out_dir() / i.name / f"{i.name}.img").exists()]
