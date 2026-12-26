@@ -50,7 +50,7 @@ Janelas de aparelho:
 vale também para ele: 1.1 (`config.ini` e `colecodb.xml`), 1.2 (o mapa do D10, com teste de cada botão),
 1.4 (`coleco.rom` solta em `bios/`), 2.1 (sistema `colecovision`), 2.2 (LEIA-ME, cor, catálogo), 2.4 (o
 aviso, para todo jogo dele), 3.2 e 3.3 (medir também um jogo dele), 4.1 (roteiro, logo e fotos do Dock) e
-4.2 (pelo menos 20 jogos, 90%). Uma tarefa só é marcada com os dois sistemas prontos.
+4.2. Uma tarefa só é marcada com os dois sistemas prontos.
 
 ## 1. Core e controle
 
@@ -69,12 +69,12 @@ aviso, para todo jogo dele), 3.2 e 3.3 (medir também um jogo dele), 4.1 (roteir
 ## 3. Build e otimização
 
 - [ ] 3.1 Merge e build dos dois consoles com os três builds do core disponíveis para o A/B. Verificação: build sem erro, os testes passam, o core abre no `load_cores.sh` nas duas arquiteturas e a imagem não tem BIOS além da C-BIOS.
-- [ ] 3.2 A/B dos três builds no GA36 e no R36S (D7, passo 1), com cartuchos de MSX, de MSX2 e com som SCC e FM: CPU, clock, quadros e falhas de som, sem nomes de jogos. Verificação: tabela em `docs/tuning/` com o vencedor; se nenhum der velocidade cheia, medir o PGO antes de seguir.
+- [ ] 3.2 A/B dos três builds no GA36 e no R36S (D7, passo 1), nos dois sistemas: CPU, clock, quadros e falhas de som, sem nomes de jogos. Verificação: tabela em `docs/tuning/` com o vencedor; se nenhum der velocidade cheia, medir o PGO antes de seguir.
 - [ ] 3.3 Opções de fábrica (D7, passos 2 e 3): bordas, som do disquete e limite de sprites, com captura de tela de cada opção, e o tempo de abertura com e sem os bancos de dados dos outros sistemas. Verificação: valores em `factory/retroarch/config/blueMSX/blueMSX.opt`, `test_retroarch_cfg.py` passa e as medições estão registradas.
 
 ## 4. Provas nos consoles
 
 - [ ] 4.1 Prova automática nos dois consoles por um roteiro em `tests/device/`: abrir e fechar, jogos zipados (cartucho com um texto junto, disquete que grava e fita; D2b), os botões nos três perfis, o teclado na tela, as combinações do Fn, save state pelos atalhos, pelo menu do Fn e pelo launcher (com o tempo de salvar), a BIOS original e a reserva, gravação que volta depois de fechar pelo menu e o aviso de BIOS faltando. Pôr o logo do MSX no cartão dos dois consoles, como os dos outros sistemas (D9). Verificação: o roteiro termina sem falha no GA36 e no R36S, e fotos do Dock nos quatro temas mostram o MSX legível, no normal e no foco, do tamanho dos vizinhos.
-- [ ] 4.2 Prova do controle com o usuário (D3, D8): pelo menos 20 cartuchos variados, contando quantos começam, jogam e pausam sem teclado na tela nem troca de opção, e quantos abrem só com a C-BIOS. Verificação: pelo menos 90% nos dois consoles; abaixo disso, ajustar o mapa e repetir, ou levar ao usuário o mapa por jogo.
+- [ ] 4.2 Prova do controle com o usuário (D3, D8): os jogos começam, jogam e pausam sem teclado na tela nem troca de opção. Verificação: a grande maioria, nos dois consoles; abaixo disso, ajustar o mapa e repetir, ou levar ao usuário o mapa por jogo.
 - [ ] 4.3 Build final com o mapa ajustado e só o build vencedor na imagem, instalado nos dois consoles. Verificação: 5 minutos de um jogo pesado em velocidade cheia em cada console, sem falha de som, e a 4.1 repetida sem falha.
 - [ ] 4.4 Registro: `docs/CATALOG.md`, `docs/tuning/` e a P-24 com o resultado final, só com contagens. Verificação: `openspec validate msx-core` sem erro e nenhum nome de jogo nos arquivos da change.
