@@ -133,6 +133,37 @@ Direção: segurar só o ponto que pisca em ciclo de até quatro quadros, e deix
 sai cheio, não apagado, porque o jogo o alterna só por falta de objetos na linha. Se o ganho não aparecer
 sem rastro, a alternativa é só subir a mistura no `auto`, com a força escolhida pelo usuário nas imagens.
 
+### D12. O efeito do jogo e a suavização não se misturam (usuário, 2026-12-26)
+"Cuidado para não misturar os filtros solicitados com o filtro de suavização." São duas coisas:
+
+| | Efeito do jogo (esta change) | Suavização (`picture-smoothing`) |
+|---|---|---|
+| Para quê | entregar a transparência, a cor ou o degradê que o jogo desenhou | aliviar o serrilhado da ampliação |
+| Onde age | no core, na imagem do jogo, antes da ampliação | no RetroArch, ao ampliar para a tela |
+| De fábrica | ligado | desligado, salvo onde não custa nada |
+| Opção | do core | linha Suavizar do menu |
+
+Uma não serve de remendo para a outra: o efeito é provado com a suavização desligada, e a suavização não conta
+como efeito entregue.
+
+Uma cena de um jogo do Mega Drive com os dois casos mostrou o que falta no efeito: o xadrez do degradê sai liso,
+mas os passos mais ralos, com um ponto diferente em cada quatro, ficam pontilhados, porque a D4 só reconhece A B A B.
+A suavização apenas os disfarça. A 2.6 trata desse padrão no filtro do jogo.
+
+### D13. Mega Drive, Sega CD e 32X: água e vidro em colunas (usuário, 2026-12-26)
+O usuário lembrou de uma cachoeira e de um tubo de vidro que no console ficam listrados. Conferido no PC, com o
+filtro da D4 ligado: as listras continuam. São dois motivos. A D4 deixa de fora as colunas de contraste alto,
+para proteger letras e medidores; e uma coluna sim, outra não é o que está **atrás** da água, com cor que
+muda de ponto a ponto, então o trecho nunca é A B A B exato.
+
+Regra nova, ao lado da D4: numa linha, o sinal da diferença entre pontos vizinhos se alterna por 7 pontos ou
+mais, e isso se repete nas mesmas colunas por mais linhas do que uma letra ou um medidor tem de altura (ponto de
+partida: 10 linhas). Nessa área, e só nela, cada ponto recebe metade dele e um quarto de cada vizinho.
+
+**Não é imitar a TV** ("não quero um console retro simulando a tv, eu quero só que a experiência dos filtros
+seja atendida"): nada de borrão, linhas ou cor de tubo. Ponto fora dessas áreas sai igual, e grade, bambu,
+madeira e outros desenhos de colunas são casos de teste do que não pode mudar.
+
 ### D7. Partida a dois e save state
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer
 de imagem, que não entra no estado; o teste confere que o estado é igual com e sem o efeito.

@@ -19,10 +19,12 @@ não divide a janela com as provas dele.
 | 2.3 | 1.1, 2.1 | — | AG | opus | 2 |
 | 2.4 | 1.1 | — | AG | opus | 3 |
 | 2.5 | 2.2 | — | PR | — | 3 |
+| 2.6 | 2.3 | — | PR | — | 3 |
+| 2.7 | 2.6 | — | PR | — | 3 |
 | 3.1 | 2.1, 2.2, 2.3 | CPU, ARCH:armv7, ARCH:aarch64, MERGE | PR | — | 3 |
 | 3.2 | 3.1 | GA36, R36S | PR | — | 4 |
 | 4.1 | 1.1 | USUARIO | PR | — | 2 |
-| 3.3 | 2.4, 2.5, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 5 |
+| 3.3 | 2.4, 2.5, 2.6, 2.7, 3.2 | CPU, ARCH:armv7, ARCH:aarch64, GA36, R36S, MERGE | PR | — | 5 |
 | 4.2 | 3.2, 3.3 | GA36, R36S, USUARIO | PR | — | 6 |
 
 Modelos aprovados pelo usuário em 2026-12-26.
@@ -63,6 +65,8 @@ Janelas de aparelho:
 - [ ] 2.3 Mega Drive, Sega CD e 32X (D4): `lume_dither.h` igual no Genesis Plus GX e no PicoDrive, com opção ligada de fábrica e a regra fechada pela 1.1 (7 pontos ou mais, com fase oposta na linha vizinha ou cores próximas). Verificação: teste em C com xadrez, colunas, texto, degradê e borda de tela; ponto fora do padrão não muda; os dois arquivos são idênticos (teste de unidade); estado igual; perfil PGO do `picodrive_lume` conferido; custo por quadro medido no PC, com o pior caso (D8).
 - [ ] 2.4 Piscar de dois quadros sim, dois não (D9): Neo Geo Pocket e Color, WonderSwan, Game Gear e MSX, atrás de uma opção que não é a de fábrica. Verificação: teste em C com A A B B gerado sai firme, o que se move não ganha rastro novo, estado igual com e sem; o medidor mostra o que sobra e o rastro antes e depois; custo no PC; fotos para o usuário.
 - [ ] 2.5 Atari 2600: objeto que aparece em um de cada três ou quatro quadros (D11): segurar só o ponto que pisca em ciclo, no patch do Stella, com o fósforo em `auto`. Verificação: teste em C com cartucho gerado de quatro objetos alternados sai firme (menor brilho a pelo menos 85% do maior), o que se move não ganha rastro além do `auto` de hoje, `off` igual ao upstream, estado igual; custo medido no PC e velocidade cheia nos dois consoles; fotos para o usuário.
+- [ ] 2.6 Mega Drive, Sega CD e 32X: pontilhado ralo do degradê, um ponto em cada quatro (D12), no `lume_dither.h`. Verificação: teste em C com o degradê gerado de passos 1/4, 1/2 e 3/4 sai liso nos três; estrelas, letras, texturas e pontos soltos não mudam; os dois arquivos continuam idênticos; estado igual; custo por quadro medido no PC e velocidade cheia nos dois consoles; fotos para o usuário.
+- [ ] 2.7 Mega Drive, Sega CD e 32X: água e vidro desenhados em colunas (D13), no `lume_dither.h`. Verificação: teste em C com colunas sobre fundo liso e sobre fundo que muda sai sem listras; letras de até 9 linhas, medidores, grade e textura de madeira não mudam; fora das áreas a imagem é igual ponto a ponto; os dois arquivos idênticos; estado igual; custo por quadro no PC, com o pior caso, e velocidade cheia nos dois consoles; fotos para o usuário.
 
 ## 3. Build e prova
 
