@@ -200,6 +200,17 @@ Start no `#`; o proposto põe o começo no Start, a confirmar na 4.2:
 
 O significado do `*` e do `#` vem do conhecimento geral dos jogos, não de medição.
 
+## Decisões tomadas sem o usuário (noite de 2026-12-26)
+
+O usuário autorizou decidir ajustes e melhorias durante a noite, com cada decisão anotada aqui para ele
+conferir. Cada linha diz o que foi decidido, por quê e como desfazer.
+
+| Decisão | Por quê | Como desfazer |
+|---|---|---|
+| ColecoVision no âmbar da paleta do Lume | o logo é um arco-íris e não se achou cor oficial | `[systems.colecovision]` nos temas `lume` e `lume-marcas` |
+| 7, 8, 9 e 0 do ColecoVision no analógico direito; L3 e R3 nos botões 3 e 4 do Super Action | todos os números ao alcance | `0001-lume-gamepad.patch` |
+| MSX-AUDIO e Moonsound fora das máquinas | custo de CPU, e quase nenhum jogo usa | `machine-*.ini` do aport |
+
 ## Risks / Trade-offs
 
 - **[Teclado e joystick são jogadores diferentes em alguns jogos]** → no perfil combinado o controle
