@@ -1,0 +1,317 @@
+Two consoles that load the same save state must stay equal, on 32-bit and 64-bit ARM
+(neogeo-pocket-core 5.1; tests/bluemsx/equal_test.py). An older state still loads: what it does
+not have stays as it is, like before.
+
+Read or saved before anything set them, or outside their table:
+- the clock chip (RTC) looked up the days of a month that does not exist, when a program wrote
+  one; what it found, and so the date, depended on the build;
+- the colours and the pattern of the S1985, the registers of the FM chip and its filter;
+- the picture of SCREEN 8, 10 and 12 when the page changes inside a line: like SCREEN 5, 6 and 7
+  do, they now start from the page of the register, not from the one of the last line.
+
+Missing in the save state:
+- the mode and the memory of the clock chip, and the 16 bytes of the S1985;
+- the masks and the line that decide the collision of the sprites on the V9938 and the V9958;
+- the address, the filter and the feedback of the FM chip, and the key click.
+
+diff --git a/Src/IoDevice/MsxPPI.c b/Src/IoDevice/MsxPPI.c
+--- a/Src/IoDevice/MsxPPI.c
++++ b/Src/IoDevice/MsxPPI.c
+@@ -100,6 +100,7 @@
+     
+     i8255LoadState(ppi->i8255);
+     dacLoadState(ppi->dac, "ppiDac");
++    audioKeyClickLoadState(ppi->keyClick);
+ }
+ 
+ static void saveState(MsxPPI* ppi)
+@@ -114,6 +115,7 @@
+ 
+     i8255SaveState(ppi->i8255);
+     dacSaveState(ppi->dac, "ppiDac");
++    audioKeyClickSaveState(ppi->keyClick);
+ }
+ 
+ static void writeA(MsxPPI* ppi, UInt8 value)
+diff --git a/Src/IoDevice/RTC.c b/Src/IoDevice/RTC.c
+--- a/Src/IoDevice/RTC.c
++++ b/Src/IoDevice/RTC.c
+@@ -106,6 +106,11 @@
+     rtc->years    =         saveStateGet(state, "years",    0);
+     rtc->leapYear =         saveStateGet(state, "leapYear", 0);
+     rtc->latch    = (UInt8) saveStateGet(state, "latch",    0);
++    /* a state without these fields leaves them as they are */
++    rtc->modeReg  = (UInt8) saveStateGet(state, "modeReg",  rtc->modeReg);
++    rtc->testReg  = (UInt8) saveStateGet(state, "testReg",  rtc->testReg);
++    rtc->resetReg = (UInt8) saveStateGet(state, "resetReg", rtc->resetReg);
++    saveStateGetBuffer(state, "registers", rtc->registers, sizeof(rtc->registers));
+ 
+     saveStateClose(state);
+ }
+@@ -126,6 +131,10 @@
+     saveStateSet(state, "years",    rtc->years);
+     saveStateSet(state, "leapYear", rtc->leapYear);
+     saveStateSet(state, "latch",    rtc->latch);
++    saveStateSet(state, "modeReg",  rtc->modeReg);
++    saveStateSet(state, "testReg",  rtc->testReg);
++    saveStateSet(state, "resetReg", rtc->resetReg);
++    saveStateSetBuffer(state, "registers", rtc->registers, sizeof(rtc->registers));
+ 
+     saveStateClose(state);
+ }
+@@ -198,7 +207,9 @@
+     rtc->hours    %= 24;
+     rtc->dayWeek   = (rtc->dayWeek + carryDays) % 7;
+     
+-    while (rtc->days >= daysInMonth[rtc->leapYear][rtc->months]) {
++    /* a program can write a month that does not exist: never read outside the table */
++    while (rtc->months >= 0 && rtc->months < 12 &&
++           rtc->days >= daysInMonth[rtc->leapYear][rtc->months]) {
+         rtc->days -= daysInMonth[rtc->leapYear][rtc->months];
+         rtc->months++;
+     }
+diff --git a/Src/Memory/sramMapperS1985.c b/Src/Memory/sramMapperS1985.c
+--- a/Src/Memory/sramMapperS1985.c
++++ b/Src/Memory/sramMapperS1985.c
+@@ -57,6 +57,7 @@
+     saveStateSet(state, "color1",  rm->color1);
+     saveStateSet(state, "color2",  rm->color2);
+     saveStateSet(state, "pattern", rm->pattern);
++    saveStateSetBuffer(state, "sram", rm->sram, sizeof(rm->sram));
+     
+     saveStateClose(state);
+ }
+@@ -69,6 +70,7 @@
+     rm->color1  = (UInt8)saveStateGet(state, "color1",  0);
+     rm->color2  = (UInt8)saveStateGet(state, "color2",  0);
+     rm->pattern = (UInt8)saveStateGet(state, "pattern", 0);
++    saveStateGetBuffer(state, "sram", rm->sram, sizeof(rm->sram));
+ 
+     saveStateClose(state);
+ }
+@@ -172,6 +174,9 @@
+ 
+     memset(rm->sram, 0xff, 0x10);
+     rm->address = 0;
++    rm->color1  = 0;
++    rm->color2  = 0;
++    rm->pattern = 0;
+ 
+     sramLoad(sramCreateFilename("S1985.SRAM"), rm->sram, 0x10, NULL, 0);
+ 
+diff --git a/Src/SoundChips/KeyClick.c b/Src/SoundChips/KeyClick.c
+--- a/Src/SoundChips/KeyClick.c
++++ b/Src/SoundChips/KeyClick.c
+@@ -26,6 +26,7 @@
+ ******************************************************************************
+ */
+ #include "KeyClick.h"
++#include "SaveState.h"
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -64,6 +65,35 @@
+     free(keyClick);
+ }
+ 
++void audioKeyClickSaveState(AudioKeyClick* keyClick)
++{
++    SaveState* state = saveStateOpenForWrite("keyClick");
++
++    saveStateSet(state, "sampleVolume", keyClick->sampleVolume);
++    saveStateSet(state, "sampleVolumeSum", keyClick->sampleVolumeSum);
++    saveStateSet(state, "oldSampleVolume", keyClick->oldSampleVolume);
++    saveStateSet(state, "ctrlVolume", keyClick->ctrlVolume);
++    saveStateSet(state, "daVolume", keyClick->daVolume);
++    saveStateSet(state, "count", keyClick->count);
++
++    saveStateClose(state);
++}
++
++/* a state without this section leaves the sound as it is */
++void audioKeyClickLoadState(AudioKeyClick* keyClick)
++{
++    SaveState* state = saveStateOpenForRead("keyClick");
++
++    keyClick->sampleVolume = saveStateGet(state, "sampleVolume", keyClick->sampleVolume);
++    keyClick->sampleVolumeSum = saveStateGet(state, "sampleVolumeSum", keyClick->sampleVolumeSum);
++    keyClick->oldSampleVolume = saveStateGet(state, "oldSampleVolume", keyClick->oldSampleVolume);
++    keyClick->ctrlVolume = saveStateGet(state, "ctrlVolume", keyClick->ctrlVolume);
++    keyClick->daVolume = saveStateGet(state, "daVolume", keyClick->daVolume);
++    keyClick->count = saveStateGet(state, "count", keyClick->count);
++
++    saveStateClose(state);
++}
++
+ void audioKeyClick(AudioKeyClick* keyClick, UInt8 value)
+ {
+     mixerSync(keyClick->mixer);
+diff --git a/Src/SoundChips/KeyClick.h b/Src/SoundChips/KeyClick.h
+--- a/Src/SoundChips/KeyClick.h
++++ b/Src/SoundChips/KeyClick.h
+@@ -38,6 +38,9 @@
+ AudioKeyClick* audioKeyClickCreate(Mixer* mixer);
+ void audioKeyClickDestroy(AudioKeyClick* keyClick);
+ 
++void audioKeyClickSaveState(AudioKeyClick* keyClick);
++void audioKeyClickLoadState(AudioKeyClick* keyClick);
++
+ /* Register read/write methods */
+ void audioKeyClick(AudioKeyClick* keyClick, UInt8 value);
+ 
+diff --git a/Src/SoundChips/OpenMsxYM2413_2.cpp b/Src/SoundChips/OpenMsxYM2413_2.cpp
+--- a/Src/SoundChips/OpenMsxYM2413_2.cpp
++++ b/Src/SoundChips/OpenMsxYM2413_2.cpp
+@@ -19,6 +19,7 @@
+ #define assert(x)
+ 
+ #include <stdio.h>
++#include <string.h>
+ #include <math.h>
+ 
+ using std::string;
+@@ -572,6 +573,7 @@
+ 	for (int i = 0; i < 0x40; ++i) {
+ 		reg[i] = 0; // avoid UMR
+ 	}
++	memset(in, 0, sizeof(in));
+ 
+ 	for (int i = 0; i < 9; ++i) {
+ 		// TODO cleanup
+@@ -1248,6 +1250,7 @@
+     am_phase   = saveStateGet(state, "am_phase",      0);
+     lfo_am     = saveStateGet(state, "lfo_am",        0);
+     noise_seed = saveStateGet(state, "noise_seed",    0);
++    saveStateGetBuffer(state, "firIn", in, sizeof(in));
+ 
+     for (i = 0; i < sizeof(patches) / sizeof(patches[0]); i++) {
+         sprintf(tag, "AM%d", i);
+@@ -1299,6 +1302,9 @@
+         sprintf(tag, "mod.output0%d", i);
+         ch[i].mod.output[0] = saveStateGet(state, tag, 0);
+ 
++        sprintf(tag, "mod.feedback%d", i);
++        ch[i].mod.feedback = saveStateGet(state, tag, ch[i].mod.feedback);
++
+         sprintf(tag, "mod.output1%d", i);
+         ch[i].mod.output[1] = saveStateGet(state, tag, 0);
+ 
+@@ -1447,6 +1453,7 @@
+     saveStateSet(state, "am_phase",      am_phase);
+     saveStateSet(state, "lfo_am",        lfo_am);
+     saveStateSet(state, "noise_seed",    noise_seed);
++    saveStateSetBuffer(state, "firIn", in, sizeof(in));
+ 
+     for (i = 0; i < sizeof(patches) / sizeof(patches[0]); i++) {
+         sprintf(tag, "AM%d", i);
+@@ -1496,6 +1503,9 @@
+         sprintf(tag, "mod.output0%d", i);
+         saveStateSet(state, tag, ch[i].mod.output[0]);
+ 
++        sprintf(tag, "mod.feedback%d", i);
++        saveStateSet(state, tag, ch[i].mod.feedback);
++
+         sprintf(tag, "mod.output1%d", i);
+         saveStateSet(state, tag, ch[i].mod.output[1]);
+ 
+diff --git a/Src/SoundChips/YM2413.cpp b/Src/SoundChips/YM2413.cpp
+--- a/Src/SoundChips/YM2413.cpp
++++ b/Src/SoundChips/YM2413.cpp
+@@ -50,6 +50,7 @@
+              ym2413 = new OpenYM2413_2("ym2413", 100, 0);
+         }
+         memset(defaultBuffer, 0, sizeof(defaultBuffer));
++        memset(registers, 0, sizeof(registers));
+     }
+ 
+     ~YM_2413() {
+@@ -74,6 +75,7 @@
+     SaveState* state = saveStateOpenForWrite("msxmusic");
+ 
+     saveStateSetBuffer(state, "regs", ym2413->registers, 256);
++    saveStateSet(state, "address", ym2413->address);
+ 
+     saveStateClose(state);
+ 
+@@ -86,6 +88,7 @@
+     SaveState* state = saveStateOpenForRead("msxmusic");
+ 
+     saveStateGetBuffer(state, "regs", ym2413->registers, 256);
++    ym2413->address = (UInt8)saveStateGet(state, "address", ym2413->address);
+ 
+     saveStateClose(state);
+ 
+diff --git a/Src/VideoChips/Common.h b/Src/VideoChips/Common.h
+--- a/Src/VideoChips/Common.h
++++ b/Src/VideoChips/Common.h
+@@ -2405,6 +2405,7 @@
+         // Update vscroll if needed
+         if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
+             scroll = vdpHScroll(vdp) + X * 8;
++            page   = (vdp->chrTabBase / 0x8000) & 1;
+             jump   = jumpTable + hScroll512 * 2;
+             vscroll = vdpVScroll(vdp);
+             chrTabO = vdp->chrTabBase;
+@@ -2557,6 +2558,7 @@
+         if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
+             hscroll = vdpHScroll(vdp);
+             scroll = (hscroll & ~3) + X * 8;
++            page   = (vdp->chrTabBase / 0x8000) & 1;
+             jump   = jumpTable + hScroll512 * 2;
+             vscroll = vdpVScroll(vdp);
+             chrTabO  = vdp->chrTabBase;
+@@ -2737,6 +2739,7 @@
+         if (vscroll != vdpVScroll(vdp) || chrTabO != vdp->chrTabBase) {
+             hscroll = vdpHScroll(vdp);
+             scroll = (hscroll & ~3) + X * 8;
++            page   = (vdp->chrTabBase / 0x8000) & 1;
+             jump   = jumpTable + hScroll512 * 2;
+             vscroll = vdpVScroll(vdp);
+             chrTabO  = vdp->chrTabBase;
+diff --git a/Src/VideoChips/SpriteLine.h b/Src/VideoChips/SpriteLine.h
+--- a/Src/VideoChips/SpriteLine.h
++++ b/Src/VideoChips/SpriteLine.h
+@@ -59,6 +59,9 @@
+ static UInt8* lineBufs[2] = { nullSpritesLine(), nullSpritesLine() };
+ static UInt8* lineBuf = nullSpritesLine();
+ static int nonVisibleLine = -1;
++/* of the last frame and of this one: they decide the collisions, so the save state has them */
++static UInt8 ccColorMask;
++static UInt8 ccColorCheckMask;
+ 
+ 
+ UInt8* spritesLine(VDP* vdp, int line) {
+@@ -336,8 +339,6 @@
+     int   visibleCnt;
+     int   collision;
+     int   idx;
+-    static UInt8 ccColorMask;
+-    static UInt8 ccColorCheckMask;
+ 
+     idx = line;
+ 
+diff --git a/Src/VideoChips/VDP.c b/Src/VideoChips/VDP.c
+--- a/Src/VideoChips/VDP.c
++++ b/Src/VideoChips/VDP.c
+@@ -1681,6 +1681,10 @@
+ 
+     saveStateSetBuffer(state, "vram", vdp->vram, sizeof(vdp->vram));
+ 
++    saveStateSet(state, "nonVisibleLine",   nonVisibleLine);
++    saveStateSet(state, "ccColorMask",      ccColorMask);
++    saveStateSet(state, "ccColorCheckMask", ccColorCheckMask);
++
+     saveStateClose(state);
+ 
+     vdpCmdSaveState(vdp->cmdEngine);
+@@ -1774,6 +1778,10 @@
+ 
+     saveStateGetBuffer(state, "vram", vdp->vram, sizeof(vdp->vram));
+ 
++    nonVisibleLine   =        saveStateGet(state, "nonVisibleLine",   nonVisibleLine);
++    ccColorMask      = (UInt8)saveStateGet(state, "ccColorMask",      ccColorMask);
++    ccColorCheckMask = (UInt8)saveStateGet(state, "ccColorCheckMask", ccColorCheckMask);
++
+     saveStateClose(state);
+ 
+     vdpCmdLoadState(vdp->cmdEngine);
