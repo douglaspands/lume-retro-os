@@ -38,7 +38,7 @@
  *    brightness line also carries its risk zone (patch 0019, launcher-adjustments 2.4);
  *  - a client may send "tap KEY_<name>" (a press and, 50 ms later, a release on the virtual
  *    device, which declares those keys) and "capture on" / "capture off" (D11: the held keys
- *    are released, nothing is forwarded and the client gets "nav up|down|left|right|a|b";
+ *    are released, nothing is forwarded and the client gets "nav up|down|left|right|a|b|x";
  *    "capture off", the end of that client's connection or 2 s without a message from it
  *    end the capture). The Fn gestures and chords keep working during a capture;
  *  - the power button (device-fixes D11, task 8.2; the protocol is frozen in
@@ -81,7 +81,7 @@
  *   daemon -> client: quit | app_menu | save_state | load_state | screenshot | hud |
  *                     slot_prev | slot_next (Fn+Left/Right: the save state slot, 12.3) |
  *                     fn_tap | fn_hold <button>=<action>... | fn_release |
- *                     volume [<pct>] | brightness [<pct>] | nav up|down|left|right|a|b |
+ *                     volume [<pct>] | brightness [<pct>] | nav up|down|left|right|a|b|x |
  *                     power_tap | power_hold | suspend <seq> | resume <seq> |
  *                     gptk_replaced (only to the client whose mapping a newer one replaced) |
  *                     gptk_kill (only to the gptokeyb client: hotkey+start, kill=app) |
@@ -1602,6 +1602,7 @@ static const char *nav_word(int code)
 	case BTN_DPAD_RIGHT: case KEY_RIGHT: return "nav right";
 	case BTN_A: case KEY_X: return "nav a";
 	case BTN_B: case KEY_Z: case KEY_ESC: case KEY_BACKSPACE: return "nav b";
+	case BTN_X: case KEY_S: return "nav x";
 	}
 	return NULL;
 }

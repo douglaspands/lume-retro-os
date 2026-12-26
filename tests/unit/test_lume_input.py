@@ -578,17 +578,17 @@ def test_tap_from_a_client_presses_and_releases_a_key(r36s):
 
 def test_capture_turns_the_buttons_into_nav_and_releases_held_keys(r36s):
     c = r36s.client()
-    a, up, b = CODES["BTN_EAST"], CODES["BTN_DPAD_UP"], CODES["BTN_SOUTH"]
+    a, up, b, x = CODES["BTN_EAST"], CODES["BTN_DPAD_UP"], CODES["BTN_SOUTH"], CODES["BTN_NORTH"]
     r36s.press("gpio-keys", CODES["BTN_DPAD_RIGHT"])   # held in the game
     c.send(b"capture on")
     time.sleep(0.15)
     # the held key is released at once: nothing stays stuck in the game
     assert r36s.keys() == [(CODES["BTN_DPAD_RIGHT"], 1), (CODES["BTN_DPAD_RIGHT"], 0)]
-    for code in (up, a, b):
+    for code in (up, a, b, x):
         r36s.press("gpio-keys", code)
         r36s.release("gpio-keys", code)
     r36s.send("adc-joystick", (EV_ABS, 0, 180), SYN)   # the sticks do not reach the game
-    assert _recv_all(c) == [b"nav up", b"nav a", b"nav b"]
+    assert _recv_all(c) == [b"nav up", b"nav a", b"nav b", b"nav x"]
     # the Fn chords keep working: Fn+Start quits, a tap is still a tap
     r36s.press("gpio-keys", FN)
     r36s.press("gpio-keys", CODES["BTN_TRIGGER_HAPPY2"])
