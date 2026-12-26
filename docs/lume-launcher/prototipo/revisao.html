@@ -34,6 +34,20 @@
   <main id="list"></main>
   <script>
     const ITEMS = [   // a screen 'jogo:<tela>' is one of jogo.html (over a game)
+      { approved: '', title: 'msx-core 5.1 Controles do MSX, MSX2 e ColecoVision', notes: [
+          'No menu do Fn entra "Controles", só nesses três sistemas. Mostra a tecla de cada botão e troca com o jogo aberto, só naquele jogo.',
+          'A abre o teclado desenhado, já na tecla atual (a que tem um traço embaixo). As setas dão a volta nas bordas.',
+          'Botão trocado: um ponto e a tecla em destaque. X devolve só aquele botão; "Voltar ao padrão", no fim da lista, devolve todos.',
+          'Teclas do teclado do PC: setas, Enter (A), Esc (B) e X.',
+        ], screens: [
+          ['jogo:menu-keys&sistema=msx', 'A linha no menu do Fn'],
+          ['jogo:keys&sistema=msx&trocas=1', 'MSX: o começo da lista, com três botões trocados'],
+          ['jogo:keys&sistema=msx&trocas=1&foco=11', 'MSX: o fim da lista'],
+          ['jogo:keys-pick&sistema=msx', 'MSX: a escolha da tecla do X'],
+          ['jogo:keys&sistema=colecovision&trocas=1&foco=12', 'ColecoVision: a lista, no analógico direito'],
+          ['jogo:keys-pick&sistema=colecovision', 'ColecoVision: a escolha'],
+          ['jogo:keys-confirm&sistema=msx', 'A confirmação, com o foco em Não'],
+        ] },
       { approved: '', title: 'msx-core 2.3 Faltam arquivos do MSX', notes: [
           'Aparece no lugar do jogo quando ele é um disquete ou uma fita de MSX e a BIOS original não está no cartão. Cartucho nunca mostra.',
           'Lista só os arquivos que faltam e a pasta. OK (ou B) volta para o mesmo jogo.',
