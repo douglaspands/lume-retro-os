@@ -23,7 +23,8 @@ SEED = "usr/share/lume/bios-seed"
 MACHINES = {"MSX2+": "machine-msx2p.ini", "MSX2": "machine-msx2.ini", "MSX": "machine-msx.ini",
             "COL - ColecoVision": "machine-coleco.ini"}
 PATCHES = ["0001-lume-gamepad.patch", "0002-lume-machine.patch",
-           "0003-lume-fmopl-tables.patch", "0004-lume-picture.patch"]
+           "0003-lume-fmopl-tables.patch", "0004-lume-picture.patch",
+           "0005-lume-left-stick.patch"]
 
 CBIOS = {
     "MSX - C-BIOS": ["cbios_logo_msx1.rom", "cbios_main_msx1.rom"],

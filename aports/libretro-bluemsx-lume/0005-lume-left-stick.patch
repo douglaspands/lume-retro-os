@@ -1,0 +1,35 @@
+diff --git a/libretro.c b/libretro.c
+index df65613..65fa5fd 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -826,6 +826,19 @@ static void lume_coleco_input(int port, int16_t pad)
+    keypad[0] |= x > input_analog_deadzone;
+ }
+ 
++/* RetroArch stops turning the left stick into the d-pad once a core reads a stick, as the
++ * ColecoVision does for its keypad, so that is done here (half way, as RetroArch does) */
++static int16_t lume_left_stick(int port)
++{
++   int x = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
++   int y = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
++
++   return (x < -0x4000 ? 1 << RETRO_DEVICE_ID_JOYPAD_LEFT  : 0)
++        | (x >  0x4000 ? 1 << RETRO_DEVICE_ID_JOYPAD_RIGHT : 0)
++        | (y < -0x4000 ? 1 << RETRO_DEVICE_ID_JOYPAD_UP    : 0)
++        | (y >  0x4000 ? 1 << RETRO_DEVICE_ID_JOYPAD_DOWN  : 0);
++}
++
+ static void lume_describe(struct retro_input_descriptor *d, unsigned port, unsigned device,
+       unsigned index, unsigned id, const char *text)
+ {
+@@ -1758,6 +1771,10 @@ void retro_run(void)
+       }
+    }
+ 
++   if (is_coleco)
++      for (i = 0; i < MAX_PADS; i++)
++         joypad_bits[i] |= lume_left_stick(i);
++
+    /* OSK toggle via SELECT (only for machines with keyboard: MSX, SVI, SC-3000, SF-7000) */
+    if (!is_coleco && (!is_sega || is_sega_kb)) {
+       int sel = !!(joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_SELECT));

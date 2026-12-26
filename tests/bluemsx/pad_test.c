@@ -70,6 +70,7 @@ static const char *system_dir, *work_dir, *profile;
 static bool options_updated;
 static int16_t pads[2];			/* the RetroPad bitmask of each player */
 static int16_t stick_x[2], stick_y[2];	/* right stick */
+static int16_t left_x[2], left_y[2];
 static unsigned key_down;		/* a RETROK_* of the physical keyboard, or 0 */
 static struct retro_input_descriptor described[128];
 static unsigned described_count;
@@ -153,6 +154,8 @@ static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id
 		return id == RETRO_DEVICE_ID_JOYPAD_MASK ? pads[port] : (pads[port] >> id) & 1;
 	if (device == RETRO_DEVICE_ANALOG && index == RETRO_DEVICE_INDEX_ANALOG_RIGHT)
 		return id == RETRO_DEVICE_ID_ANALOG_X ? stick_x[port] : stick_y[port];
+	if (device == RETRO_DEVICE_ANALOG && index == RETRO_DEVICE_INDEX_ANALOG_LEFT)
+		return id == RETRO_DEVICE_ID_ANALOG_X ? left_x[port] : left_y[port];
 	return 0;
 }
 
@@ -605,6 +608,16 @@ static const struct { const char *name; int x, y; unsigned char keypad; } coleco
 	{ "stick at rest", 4000, -4000, NONE },
 };
 
+/* RetroArch gives the left stick to the core once the core reads the right one */
+static const struct { const char *name; int x, y; unsigned char stick; } coleco_left[] = {
+	{ "left stick up", 0, -32767, STICK(1) },
+	{ "left stick right", 32767, 0, STICK(2) },
+	{ "left stick down", 0, 32767, STICK(4) },
+	{ "left stick left", -32767, 0, STICK(8) },
+	{ "left stick up and right", 24000, -24000, STICK(3) },
+	{ "left stick at rest", 9000, -9000, NONE },
+};
+
 static void coleco_expect(int player, unsigned char keypad, unsigned char stick, const char *what,
 			  const char *name)
 {
@@ -671,6 +684,16 @@ static void test_coleco(void)
 				stick_x[player] = stick_y[player] = 0;
 				frames(3);
 				coleco_expect(player, NONE, NONE, "released", coleco_stick[n].name);
+			}
+			for (n = 0; n < sizeof(coleco_left) / sizeof(coleco_left[0]); n++) {
+				left_x[player] = coleco_left[n].x;
+				left_y[player] = coleco_left[n].y;
+				frames(3);
+				coleco_expect(player, NONE, coleco_left[n].stick, profiles[p],
+					      coleco_left[n].name);
+				left_x[player] = left_y[player] = 0;
+				frames(3);
+				coleco_expect(player, NONE, NONE, "released", coleco_left[n].name);
 			}
 		}
 	}
