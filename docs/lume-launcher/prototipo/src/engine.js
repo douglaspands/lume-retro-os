@@ -25,7 +25,9 @@
   const GOV = load('gov', {});                       // { idDoJogo: { core?, aspect?, shader? } }
   const CDEF = load('cdef', {});                     // { idDoConsole: { core?, aspect?, shader? } }
   const ASPECTS = ['core', '4:3'];
-  const SHADERS = ['none', 'scanlines', 'crt', 'lcd', 'sharp'];   // lista de exemplo: no app real vem dos shaders instalados no RetroArch
+  /* picture-smoothing 1.3: off, sharp (only the seam between two pixels), soft (bilinear); factory value by system (D5) */
+  const SMOOTH = ['off', 'sharp', 'soft'], SMOOTH_SYS = { cps1: 'sharp', cps2: 'sharp', snes: 'sharp', gba: 'sharp', wonderswan: 'sharp', doom: 'soft' };
+  const SHADERS = ['none', 'scanlines', 'crt', 'lcd'];   // lista de exemplo: no app real vem dos shaders instalados no RetroArch
   const urlTheme = new URLSearchParams(location.search).get('tema');
   const env = { theme: urlTheme || load('theme', 'material-escuro'), wifi: load('dwifi', true), bt: load('dbt', true), lite: load('lite', false), res: load('res', '640x480'), demo: load('demo', true), real: load('real', false), ppi: load('ppi', 96) };
   const S = { screen: 'dock', dock: 0, g: 0, top: 0, q: '', kb: null, jt: 0, jk: 0, s: 0, stop: 0, view: false, vlist: [], vi: 0, fp: [], fi: 0, ftop: 0, text: false, off: false, menu: null, si: 0, sub: null, wifiConn: 0, btConn: [], sys: null, stopSys: null, launching: false, th: null };
@@ -391,13 +393,13 @@
 
   /* ------------------------------------------------------------ Menu do jogo */
   const coresOfId = cid => data.consoleOf(cid).cores.map(data.coreName);
-  const valuesFor = (cid, key) => key === 'core' ? coresOfId(cid) : key === 'aspect' ? ASPECTS : key === 'oc' || key === 'perf' ? ['on', 'off'] : SHADERS;   // 'oc' (overclock-and-factory-settings 6.1, D7): per game only, cycles Default / On / Off
-  const sysDefault = (cid, key) => key === 'core' ? coresOfId(cid)[0] : key === 'aspect' ? 'core' : 'none';
-  const optLabel = (k, v) => k === 'core' ? v : k === 'aspect' ? (v === 'core' ? t('coreAspect') : '4:3') : t('sh_' + v);
+  const valuesFor = (cid, key) => key === 'core' ? coresOfId(cid) : key === 'aspect' ? ASPECTS : key === 'oc' || key === 'perf' ? ['on', 'off'] : key === 'smooth' ? SMOOTH : SHADERS;   // 'oc' (overclock-and-factory-settings 6.1, D7): per game only, cycles Default / On / Off
+  const sysDefault = (cid, key) => key === 'core' ? coresOfId(cid)[0] : key === 'aspect' ? 'core' : key === 'smooth' ? SMOOTH_SYS[cid] || 'off' : 'none';
+  const optLabel = (k, v) => k === 'core' ? v : k === 'aspect' ? (v === 'core' ? t('coreAspect') : '4:3') : k === 'smooth' ? t('sm_' + v) : t('sh_' + v);
   const hasOverride = g => !!GOV[g.id] && Object.keys(GOV[g.id]).length > 0;
   function eff(g) {                                    // valor efetivo de cada opção e de onde ele vem ('game' | 'console' | 'sys')
     const out = { src: {} };
-    ['core', 'aspect', 'shader'].forEach(k => {
+    ['core', 'aspect', 'smooth', 'shader'].forEach(k => {
       const vals = valuesFor(g.cid, k), go = (GOV[g.id] || {})[k], cd = (CDEF[g.cid] || {})[k];
       if (go && vals.includes(go)) { out[k] = go; out.src[k] = 'game'; }
       else if (cd && vals.includes(cd)) { out[k] = cd; out.src[k] = 'console'; }
@@ -473,7 +475,7 @@
       const row = k => ({ k, l: t(k === 'core' ? 'emu' : k), v: optLabel(k, o[k]), cyc: true, ovr: o.src[k] === 'console' });
       const cp = (CDEF[m.cid] || {}).perf;
       const perfRow = { k: 'perf', l: t('perfRow'), v: cp ? t(cp) : t('inherit') + ' (' + t(perfOf(null, '')) + ')', cyc: true, ovr: !!cp };   // 8.1
-      m.opts = [row('core'), row('aspect'), ...(data.isRetroarch(o.core) ? [row('shader')] : []), perfRow, { k: 'clear', l: t('clearGames'), v: String(n), dis: n === 0 }];
+      m.opts = [row('core'), row('aspect'), ...(data.isRetroarch(o.core) ? [row('smooth'), row('shader')] : []), perfRow, { k: 'clear', l: t('clearGames'), v: String(n), dis: n === 0 }];
       m.i = Math.min(m.i, m.opts.length - 1);
       const mark = c.logo ? `<img class="big clogo" alt="${esc(c.abbr)}" src="assets/logos/${lset}/${c.id}.svg">` : `<b>${esc(c.abbr)}</b>`;
       $('#o-menu .sheet').innerHTML = `<div class="cover">${mark}</div><div class="sbody"><h2>${esc(c.sub)}</h2><div class="sub">${t('consoleOpts')}</div>` + rowsHtml(m.opts, m.i) + '</div>';
@@ -492,10 +494,11 @@
               ...(LINK.on && (m.linkable || ['gba', 'gb', 'gbc'].includes(g.cid)) ? [{ k: 'link', l: t('lkPlay'), v: Lume.link.PEER.name }] : []),   // lume-link 5.1: only with a console on the cable and a game that links
               { k: 'state', l: t('state'), v: has ? '' : (other ? other + ' ' + t('otherCore') : t('nosave')), dis: !has },
               optRow('core'), optRow('aspect'),
-              ...(data.isRetroarch(o.core) ? [optRow('shader')] : []),             // shader só existe em core do RetroArch
+              ...(data.isRetroarch(o.core) ? [optRow('smooth'), optRow('shader')] : []),             // shader só existe em core do RetroArch
               ocRow(), perfGame(),
               { k: 'fav', l: favs.has(g.id) ? t('favDel') : t('favAdd'), v: favs.has(g.id) ? '★' : '☆' }];
     } else opts = savesOf(g, o.core).map(s => ({ k: 'slot:' + s.k, l: slotName(s.k), v: s.d, th: s.th }));
+    if (m.sub) opts = opts.filter(x => x.cyc);                             // the app keeps the game's options in a sheet of their own (Row::Settings)
     m.opts = opts; m.i = Math.min(m.i, opts.length - 1);
     // a capa do jogo fica em destaque à esquerda; as opções à direita
     $('#o-menu .sheet').innerHTML = `<div class="cover"><img class="big" alt="" src="${art(g)}"></div><div class="sbody"><h2>${esc(g.title)}</h2><div class="sub">${g.abbr}${m.slots ? ' · ' + o.core + (savesOf(g, o.core).some(s => s.demo) ? ' · demo' : '') : ''}</div>` + rowsHtml(opts, m.i) + '</div>';
@@ -1328,6 +1331,19 @@
         S.menu = { g, i: 0, slots: false };
       }
       renderMenu(); S.menu.i = S.menu.opts.findIndex(o => o.k === 'perf'); renderMenu(); $('#o-menu').classList.add('on');
+    }
+    /* picture-smoothing 1.3 (review only, not saved): suave-sis[-off|-soft] = the console options; suave-jogo[-off|-soft] = the
+       game's options, without a suffix following the console */
+    else if (/^suave-(sis|jogo)(-off|-sharp|-soft)?$/.test(n || '')) {
+      const m = /^suave-(sis|jogo)(-off|-sharp|-soft)?$/.exec(n), v = m[2] ? m[2].slice(1) : '', c = data.consoleOf('snes'), cid = c.id;
+      delete CDEF[cid];
+      if (m[1] === 'sis') { if (v) CDEF[cid] = { smooth: v }; S.menu = { kind: 'console', cid, i: 0 }; }
+      else {
+        const g = { id: 'sample:smooth', cid, abbr: c.abbr, title: t('ss_sample'), img: null, saves: [] };
+        delete GOV[g.id]; if (v) GOV[g.id] = { smooth: v };
+        S.menu = { g, i: 0, slots: false, sub: true };
+      }
+      renderMenu(); S.menu.i = S.menu.opts.findIndex(o => o.k === 'smooth'); renderMenu(); $('#o-menu').classList.add('on');
     }
     else if (n === 'tela') go('lite');                                // 15.6: the "Tela" panel previewed from the list
     else if (n === 'time') go('settime');                                  // "Acertar a hora", preview
