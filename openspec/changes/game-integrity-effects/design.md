@@ -113,6 +113,26 @@ sistema da imagem, dos outros efeitos que os jogos criavam contando com a tela d
 pontilhado, borda que a TV escondia, entrelaçamento, cor compensada para tela escura, proporção do ponto), com fonte
 e com o que o core já faz. O resto da imagem continua nítido. O NES e o Super Nintendo seguem como na D6.
 
+### D11. Atari 2600: objeto que aparece em um de cada quatro quadros (usuário, 2026-12-26)
+
+O usuário viu no console que os fantasmas de um jogo do Atari 2600 piscam tanto que é difícil enxergá-los.
+O cartucho está na tabela do Stella e o fósforo liga sozinho, mas não basta. Medida no PC, brilho dos
+pontos que se alternam a cada 3 ou 4 quadros, do menor ao maior, no trecho do quadro 400:
+
+| Fósforo | Menor | Maior |
+|---|---|---|
+| desligado | 57 | 196 |
+| `auto` (mistura da tabela) | 64 | 196 |
+| ligado, mistura 60 | 103 | 196 |
+| ligado, mistura 75 | 142 | 198 |
+| ligado, mistura 85 | 173 | 202 |
+| ligado, mistura 95 | 191 | 213 |
+
+A mistura forte segura o objeto, mas deixa rastro atrás do que se move e junta objetos sobrepostos.
+Direção: segurar só o ponto que pisca em ciclo de até quatro quadros, e deixar o resto nítido. O objeto
+sai cheio, não apagado, porque o jogo o alterna só por falta de objetos na linha. Se o ganho não aparecer
+sem rastro, a alternativa é só subir a mistura no `auto`, com a força escolhida pelo usuário nas imagens.
+
 ### D7. Partida a dois e save state
 O efeito trabalha numa cópia da imagem e nunca escreve na memória do jogo. No Game Gear o filtro lê o buffer
 de imagem, que não entra no estado; o teste confere que o estado é igual com e sem o efeito.
