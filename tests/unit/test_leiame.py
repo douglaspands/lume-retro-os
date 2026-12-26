@@ -115,6 +115,15 @@ def test_colecovision_in_leiame():
     assert "não há uma\n  BIOS livre" in col and "zipados" in col
 
 
+def test_wonderswan_in_leiame():
+    # wonderswan-core D2, D3: one folder for both models, no BIOS, Select turns the screen
+    text = leiame.render()
+    assert "WonderSwan\n  pasta:      roms/wonderswan/\n  extensões:  .ws, .wsc, .zip, .7z\n" in text
+    ws = _section(text, "wonderswan")
+    assert "WonderSwan Color" in ws and "Não precisa de BIOS" in ws
+    assert "o Select gira a tela" in ws and "BIOS (" not in ws
+
+
 def test_factory_reset_explained():
     assert "Apague esta pasta" in leiame.render()
 
