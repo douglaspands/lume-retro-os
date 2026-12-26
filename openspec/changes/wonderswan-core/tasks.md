@@ -42,7 +42,7 @@ Janelas de aparelho:
 ## 1. Core
 
 - [ ] 1.1 Aport `aports/libretro-mednafen-wswan/` (D1): commit fixo com o sha512 do tarball, licença e só o core no pacote. Verificação: os testes de forma dos aports passam, o core compila num container no PC, os testes do próprio upstream (`test/`) passam e as flags de CPU chegam às linhas do compilador.
-- [ ] 1.2 Patch `0001-lume-orientation.patch` (D3, D4): confirmar o byte da orientação na documentação e no código; valor `auto`, giro ao soltar o Select, segundo direcional no analógico direito, rotação no save state; decidir sobre os ícones de orientação e anotar. Verificação: teste em C com o core compilado no PC e cartuchos gerados pelo teste, no molde de `tests/bluemsx/`: abre deitado e em pé, cada botão nas duas orientações, Select e Fn nas duas ordens, estado que volta na orientação certa e estado do upstream que ainda abre.
+- [ ] 1.2 Patch `0001-lume-orientation.patch` (D3, D4): valor `auto` (rodapé do cartucho ao abrir, ícones de orientação durante o jogo), giro ao soltar o Select, segundo direcional no analógico direito, rotação no save state. Verificação: teste em C com o core compilado no PC e cartuchos gerados pelo teste, no molde de `tests/bluemsx/`: abre deitado e em pé, cada botão nas duas orientações, Select e Fn nas duas ordens, estado que volta na orientação certa e estado do upstream que ainda abre.
 - [ ] 1.3 Builds `_lume` e `_lto_lume` pelo `cores_lume.py`, `rootfs/packages.txt`, nomes dos cores nos testes e plano de A/B em `tests/device/tuning/`. Verificação: a suíte de unidade inteira passa e o gerador não acha nada desatualizado.
 
 ## 2. Catálogo e tema

@@ -42,12 +42,12 @@ Se o usuário preferir dois, muda só o catálogo e o tema.
 ### D3. Orientação automática, no patch `0001-lume-orientation.patch`
 A opção `wswan_rotate_display` ganha o valor `auto`, que vira o padrão:
 
-1. **Ao abrir**, vale a orientação do rodapé do cartucho. A documentação do WSdev diz que o bit 0 é a
-   orientação inicial (0 deitado, 1 em pé). Pelo código do core, o byte seria o `header[6]`; a página não
-   deixa a posição clara, então a 1.2 a confirma antes de escrever o patch.
-2. **Durante o jogo**, o aparelho tem ícones de orientação que o jogo acende, e o core já guarda esse
-   registro (`LCDIcons`). A 1.2 confere se segui-los ajuda os jogos que mudam de posição no meio. Se
-   houver dúvida, fica só o passo 1.
+1. **Ao abrir**, vale a orientação do rodapé do cartucho: o bit 0 do `header[6]` do core (0 deitado, 1 em
+   pé). Conferido em 2026-12-26 no código do emulador ares (`mia/medium/wonderswan.cpp`, `metadata[12] & 1`)
+   e no rodapé de 13 jogos livres, todos com a soma certa.
+2. **Durante o jogo**, valem os ícones de orientação que o jogo acende, como no modo automático do ares
+   (`PPU::updateOrientation`). O core já guarda esse registro (`LCDIcons`). Sem nenhum ícone aceso, fica a
+   orientação atual. A 1.2 confere no código os bits de cada ícone.
 3. **Select** gira à mão em `auto` e em `manual`, agora **ao soltar** e não ao apertar, como o teclado na
    tela do MSX. Depois de um giro à mão, o automático não desfaz a escolha até fechar o jogo.
 
@@ -91,10 +91,16 @@ cartão, nunca no repositório nem na imagem; sem ele, o Dock mostra a sigla `WS
 O roteiro abre os jogos pela posição na lista, sem saber quais são. Os documentos registram só se passou,
 sem nomes, contagens nem origem dos jogos. O teste do patch no PC usa cartuchos gerados pelo próprio teste.
 
+**Jogos livres** (achados em 2026-12-26, com a fonte e a licença anotadas no conjunto de exemplo, P-113): os dez
+do SwanSong Originals, o WonderBreakanoid e o Snail Maze+ (MIT) e o 144p Test Suite (GPLv3). Há jogos em cores,
+um em preto e branco e um cujo cartucho declara memória de save. **Todos declaram a orientação deitada**: não se
+achou jogo livre em pé, então essa parte é provada com um cartucho gerado pelo teste, que declara a vertical e
+acende os ícones.
+
 ## Risks / Trade-offs
 
 - **[O rodapé de um jogo declara a orientação errada]** → Select gira à mão, e a opção por jogo fixa.
-- **[Jogo que muda de orientação no meio]** → ícones do aparelho, se a 1.2 provar que ajudam; senão, Select.
+- **[Jogo que muda de orientação no meio]** → os ícones do aparelho; se falharem num jogo, Select.
 - **[Um quadro em cinco não aparece]** → limite do painel; a velocidade e o som não mudam.
 - **[Patch difícil de levar para um commit novo do upstream]** → patch pequeno, com teste próprio.
 
