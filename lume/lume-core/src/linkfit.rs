@@ -178,7 +178,8 @@ mod tests {
         put("1.dsk", b"one");
         put("2.dsk", b"two");
         let list = put("a.m3u", b"#EXTM3U\r\n1.dsk\r\n\r\n2.dsk\r\n");
-        assert!(list.is_some());
+        // the blueMSX core names the user's key map by the same code (tests/bluemsx/keys_code_test.c)
+        assert_eq!(list.as_deref(), Some("1184499f08b308a8"));
         assert_eq!(put("b.m3u", b"1.dsk\n2.dsk"), list);
         assert_ne!(put("c.m3u", b"2.dsk\n1.dsk"), list);
         assert_eq!(put("e.m3u", b"1.dsk\n"), put("1.dsk", b"one"));

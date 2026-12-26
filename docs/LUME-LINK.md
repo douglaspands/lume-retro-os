@@ -849,14 +849,14 @@ Os consoles de verdade; as BIOS originais; MoonSound, MSX-AUDIO e as outras expa
 
 ### O que viaja
 
-Protocolo `lume-msx-lockstep-1`. O RetroArch só avisa quando ele difere, então a versão vai também na primeira mensagem.
+Protocolo `lume-msx-lockstep-2` (o `-1` mandava os botões; um core com ele é recusado, com aviso, e cada um segue sozinho). O RetroArch só avisa quando ele difere, então a versão vai também na primeira mensagem.
 
 | Mensagem | De, para | Conteúdo |
 |---|---|---|
 | `HELLO` | convidado, host | hashes do jogo, da máquina com a BIOS e das opções; repetida a cada 3 s até a resposta |
 | `REFUSE` | host, convidado | o motivo da recusa |
 | `SYNC`, `CHUNK` | host, convidado | a máquina, com zlib no nível 1, em pedaços de até 60.000 bytes |
-| `INPUT` | os dois | os controles e as teclas de um quadro: 38 bytes |
+| `INPUT` | os dois | o que o jogador faz num quadro, **já pelo mapa de teclas do console dele**: linhas do joystick, teclado numérico do ColecoVision e teclas do MSX. 32 bytes |
 | `HASH` | convidado, host | o hash de cada janela de 32 quadros |
 | `END` | os dois | o fim e o motivo |
 
@@ -876,6 +876,7 @@ Protocolo `lume-msx-lockstep-1`. O RetroArch só avisa quando ele difere, então
 | Reset e troca de disco | os do host valem e mandam a máquina de novo; os do convidado são recusados |
 | Carregar estado, trapaças | recusados nos dois |
 | Opção mudada na partida | só vale depois do fim |
+| Mapas de teclas diferentes | cada jogador usa o do seu console, e a troca vale na hora, também na partida (`msx-core` 5.2). No MSX o convidado é o joystick da porta 2: os botões sem mapa seguem como antes (só direção, A e B), e um botão do mapa dele aciona a tecla, no teclado que os dois dividem, ou o botão do joystick **dele** |
 | Avanço rápido | cada quadro espera os botões do outro: não passa à frente |
 | Teclado na tela | ligado, em passo: aparece só em quem o abriu, e as teclas dos dois se somam. Muito jogo de MSX só começa pelo teclado |
 
@@ -901,13 +902,16 @@ Dois processos com o core, ligados por um `netpacket` falso com atraso e variaç
 | Cabo solto ou processo morto, de cada lado | o outro segue sem parar |
 | Um lado parado 7 s | o outro espera 5 s e segue; a partida volta sozinha |
 | Reset, estado, disco, opção e teclado na tela durante a partida | igual depois de cada um |
+| Mapas de teclas diferentes nos dois lados, 10.000 quadros: MSX, MSX2, MSX2+ e ColecoVision, x86_64; MSX2 e ColecoVision com host aarch64 e convidado armv7, e o contrário | tudo igual, e as teclas de cada mapa chegam aos dois |
+| Mapa trocado no meio da partida, com botões apertados; mapa só num lado; teclado na tela com mapas | igual |
+| O core de antes do mapa (protocolo 1), como host e como convidado | recusa nos dois, que seguem sozinhos |
 | Um byte da RAM trocado no convidado | visto e corrigido; repetido, a partida acaba depois de 3 correções |
 | Saves do convidado (relógio, cartucho, disco), também com o host morto no meio | os do momento da entrada |
 | Pacotes cortados, estragados e trocados, e 300 máquinas estragadas por caso, com ASan e UBSan | nenhum acesso fora da memória causado por eles |
 
 "Tudo igual" aceita até 5 quadros soltos de imagem com uma linha que estava pela metade quando a máquina foi mandada (o limite conhecido da 5.1); apareceu no máximo 1 nas provas de 10.000 quadros. O UBSan acusa um defeito antigo do core, também sem partida: a cor de alguns sprites é lida depois do fim da paleta, ainda dentro da própria estrutura; só afeta a imagem, e o teste o ignora.
 
-**Tamanhos:** a máquina tem 0,8 a 1,4 MB e foi com 14 a 43 KB (os cartuchos do teste são simples; um jogo de verdade ocupa mais). Do pedido ao primeiro quadro em passo: 9 a 47 ms na x86_64 e 55 a 128 ms com ARM na QEMU. Na partida, cada console manda 38 bytes por quadro, mais 24 a cada 32 quadros do lado do convidado: uns 2,3 KB por segundo.
+**Tamanhos:** a máquina tem 0,8 a 1,4 MB e foi com 14 a 43 KB (os cartuchos do teste são simples; um jogo de verdade ocupa mais). Do pedido ao primeiro quadro em passo: 9 a 47 ms na x86_64 e 55 a 128 ms com ARM na QEMU. Na partida, cada console manda 32 bytes por quadro, mais 24 a cada 32 quadros do lado do convidado: uns 2 KB por segundo.
 
 **Não coberto:** os consoles de verdade e a velocidade do GA36; as BIOS originais; fita; os mapeadores além dos do teste; trapaças e avanço rápido durante a partida, que só foram conferidos no código. Os valores de cada campo de uma máquina recebida (o número de um banco, por exemplo) não são conferidos um a um: o teste com máquinas estragadas não achou acesso fora da memória, mas não prova que não haja.
 
@@ -956,7 +960,7 @@ Código em `lume/lume-core/src/linkfit.rs` (os resumos) e `lume/lume-link/src/co
 
 **Provado só no PC** (2026-12-26, `tools/serial-link-harness`): os testes do banco passaram em x86_64 com ASan e UBSan, e com o anfitrião em aarch64 e o convidado em armv7 pela QEMU. O Neo Geo Pocket (4.2) e o WonderSwan (4.3) já a usam; nada rodou nos consoles.
 
-**No catálogo (4.4)** os dois têm o modo `cable`, para 2 consoles, ligado desde 2026-12-26 a pedido do usuário (a prova nos consoles é a 6.2). Só a versão do core tem de ser igual. O Neo Geo Pocket e o Color se ligam entre si. Os dois se ligam **sozinhos** pelo cabo direto quando o jogo entra no menu de ligação (`link-want`), como no GBA: hospedar e entrar acontecem no jogo aberto. Os nomes dos protocolos (`ngp-sio/1`, `ws-sio/1` e, no MSX, `lume-msx-lockstep-1`) ficam só nos cores: o convite compara a versão do core, que já os cobre.
+**No catálogo (4.4)** os dois têm o modo `cable`, para 2 consoles, ligado desde 2026-12-26 a pedido do usuário (a prova nos consoles é a 6.2). Só a versão do core tem de ser igual. O Neo Geo Pocket e o Color se ligam entre si. Os dois se ligam **sozinhos** pelo cabo direto quando o jogo entra no menu de ligação (`link-want`), como no GBA: hospedar e entrar acontecem no jogo aberto. Os nomes dos protocolos (`ngp-sio/1`, `ws-sio/1` e, no MSX, `lume-msx-lockstep-2`) ficam só nos cores: o convite compara a versão do core, que já os cobre.
 
 ### Neo Geo Pocket: a porta serial do `mednafen_ngp` (4.2)
 

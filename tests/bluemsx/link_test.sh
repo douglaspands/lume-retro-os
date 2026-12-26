@@ -3,6 +3,8 @@
 # image, with the repository at /repo, the tarball in TARBALL and a folder at /out;
 # tests/bluemsx/link_test.py calls it:
 #   link_test.sh build      /out/<arch>/link_test, static, with the flags of the lto_lume package
+#   link_test.sh old        /out/old/link_test, the same with the core before 0011-lume-key-map.patch,
+#                           which has the messages of version 1
 #   link_test.sh sanitize   /out/asan/link_test, with the address and undefined sanitizers
 # JOBS limits the compiler (4).
 set -eu
@@ -18,11 +20,14 @@ cp "$TARBALL" "$src/$name"
 (cd "$src" && grep "  $name\$" "$APORT/APKBUILD" | sha512sum -c - >/dev/null)
 tar -xzf "$src/$name" -C "$src" --strip-components=1
 for p in "$APORT"/*.patch; do
+	case "$1:${p##*/}" in
+	old:0011-*) break ;;
+	esac
 	patch -s -F0 -d "$src" -p1 < "$p"
 done
 
 case "$1" in
-build)
+build|old)
 	. /usr/share/abuild/default.conf
 	case "$arch" in
 	armv7) cpu="-marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" ;;
@@ -30,6 +35,7 @@ build)
 	*) cpu="" ;;
 	esac
 	here=$OUT/$arch
+	[ "$1" = build ] || here=$OUT/old
 	flags="$CFLAGS $cpu -flto=${JOBS:-4} -O2"
 	link="-static $cpu -flto=${JOBS:-4} -O2"
 	;;
@@ -41,7 +47,7 @@ sanitize)
 	link="-fsanitize=address,undefined"
 	;;
 *)
-	echo "usage: link_test.sh build|sanitize" >&2
+	echo "usage: link_test.sh build|old|sanitize" >&2
 	exit 2
 	;;
 esac

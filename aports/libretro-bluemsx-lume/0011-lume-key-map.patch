@@ -1,0 +1,1089 @@
+The key map of each game (msx-core D11, 5.2): what each button of the gamepad drives, on the MSX and the
+ColecoVision, by the bytes of the game. Button by button, the strongest first: the file of the user, read
+again when it changes; the table of the card; the table of the image; the default map. The files and their
+format are in lume_keys.h and docs/CATALOG.md. With none of them, nothing changes.
+
+In a match each console applies its own map before it sends: the keys and the joystick lines travel, not the
+buttons, so two maps cannot split the machines apart. The messages are others: protocol 2.
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -33,6 +33,7 @@ endif
+ 
+ SOURCES_C   := $(CORE_DIR)/libretro.c \
+ 	       $(CORE_DIR)/lume_link.c \
++	       $(CORE_DIR)/lume_keys.c \
+ 	       $(CORE_DIR)/Src/Libretro/Dialog.c \
+ 	       $(CORE_DIR)/Src/Libretro/Event.c \
+ 	       $(CORE_DIR)/Src/Libretro/File.c \
+--- a/Src/Media/Sha1.cpp
++++ b/Src/Media/Sha1.cpp
+@@ -207,3 +207,23 @@ const string& SHA1::hex_digest()
+ 	assert(!digest.empty());
+ 	return digest;
+ }
++
++// Lume: the digest of a whole file, for lume_keys.c
++extern "C" bool lume_sha1_file(const char* path, char digest[41])
++{
++	static UInt8 block[65536];
++	SHA1 sha1;
++	size_t n;
++	FILE* f = fopen(path, "rb");
++
++	if (!f) {
++		return false;
++	}
++	while ((n = fread(block, 1, sizeof(block), f)) > 0) {
++		sha1.update(block, (unsigned)n);
++	}
++	bool ok = !ferror(f);
++	fclose(f);
++	strcpy(digest, sha1.hex_digest().c_str());
++	return ok;
++}
+--- a/libretro.c
++++ b/libretro.c
+@@ -48,6 +48,7 @@
+ #include "libretro-vkbd.h"
+ #include "libretro-graph.h"
+ #include "lume_link.h"
++#include "lume_keys.h"
+ 
+ retro_log_printf_t log_cb;
+ static retro_video_refresh_t video_cb;
+@@ -816,50 +817,108 @@ static const struct
+ 
+ #define LUME_COUNT(a) (sizeof(a) / sizeof((a)[0]))
+ 
+-static void lume_msx_input(int16_t pad)
++/* "RetroPad Keyboard Map" of the upstream, for a match */
++static const struct { unsigned id; int key; } lume_mapper_pad[] = {
++   { RETRO_DEVICE_ID_JOYPAD_LEFT, EC_LEFT }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, EC_RIGHT },
++   { RETRO_DEVICE_ID_JOYPAD_UP,   EC_UP },   { RETRO_DEVICE_ID_JOYPAD_DOWN,  EC_DOWN },
++   { RETRO_DEVICE_ID_JOYPAD_A,    EC_RETURN }, { RETRO_DEVICE_ID_JOYPAD_B,   EC_SPACE },
++   { RETRO_DEVICE_ID_JOYPAD_X,    EC_CTRL }, { RETRO_DEVICE_ID_JOYPAD_Y,     EC_GRAPH },
++};
++
++/* The option of the player wins over the profile that a table has for the game. */
++static int lume_profile(void)
+ {
+-   unsigned n;
++   return lume_pad == LUME_PAD_BOTH && lume_keys_profile() > 0 ? lume_keys_profile() : lume_pad;
++}
++
++/* A pressed button: the key map of the game when it has the button, else the default. */
++static void lume_drive(struct lume_link_input *in, unsigned button, unsigned joy, unsigned key, unsigned keypad)
++{
++   const struct lume_key *set = lume_keys_of(button);
++
++   if (set)
++   {
++      joy    = set->joy;
++      key    = set->key;
++      keypad = set->keypad;
++   }
++   in->joy    |= joy;
++   in->keypad |= keypad;
++   if (key)
++      in->keys[key / 8] |= 1 << key % 8;
++}
++
++/* Player 2 is the guest of a match: the joystick of port 2, and the keys only of the map. */
++static void lume_msx_input(struct lume_link_input *in, unsigned player, int16_t pad)
++{
++   int profile = player ? LUME_PAD_JOYSTICK : lume_profile();
++   unsigned n, line;
+ 
+-   /* buttons 3 to 6 are the keys below */
+-   for (n = lume_pad == LUME_PAD_KEYBOARD ? EC_JOY1_UP : EC_JOY1_BUTTON3; n <= EC_JOY1_BUTTON6; n++)
+-      eventMap[n] = 0;
+-   /* added to the physical keyboard, which rewrites every key in each frame */
+    for (n = 0; n < LUME_COUNT(lume_msx_pad); n++)
+-      if (lume_msx_pad[n].key[lume_pad] != EC_NONE && (pad & (1 << lume_msx_pad[n].id)))
+-         eventMap[lume_msx_pad[n].key[lume_pad]] = 1;
++   {
++      if (!(pad & (1 << lume_msx_pad[n].id)))
++         continue;
++      for (line = 0; line < LUME_LINK_JOY_LINES && btn_map[EC_JOY1_UP + line] != lume_msx_pad[n].id; line++)
++         ;
++      lume_drive(in, lume_msx_pad[n].id,
++            line < LUME_LINK_JOY_LINES && profile != LUME_PAD_KEYBOARD ? 1 << line : 0,
++            player ? EC_NONE : lume_msx_pad[n].key[profile], 0);
++   }
+ }
+ 
+-static void lume_coleco_input(int port, int16_t pad)
++static void lume_joystick_lines(int port, const struct lume_link_input *in)
+ {
+-   int *keypad = &eventMap[EC_COLECO1_0 + port * (EC_COLECO2_0 - EC_COLECO1_0)];
+-   int x = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
+-   int y = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
++   unsigned n;
++
++   for (n = 0; n < LUME_LINK_JOY_LINES; n++)
++      eventMap[EC_JOY1_UP + port * (EC_JOY2_UP - EC_JOY1_UP) + n] = in->joy >> n & 1;
++}
++
++static void lume_coleco_input(struct lume_link_input *in, int port, int16_t pad)
++{
++   int x = lume_own_input_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
++   int y = lume_own_input_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
+    unsigned n, k;
+ 
+-   for (n = 0; n <= EC_COLECO1_HASH - EC_COLECO1_0; n++)
+-      keypad[n] = 0;
+    for (n = 0; n < LUME_COUNT(lume_coleco_pad); n++)
++   {
++      unsigned joy = 0, keypad = 0;
++
++      if (!(pad & (1 << lume_coleco_pad[n].id)))
++         continue;
+       for (k = 0; k < 2; k++)
+-         if (lume_coleco_pad[n].event[k] >= EC_COLECO1_0 && (pad & (1 << lume_coleco_pad[n].id)))
+-            keypad[lume_coleco_pad[n].event[k] - EC_COLECO1_0] = 1;
++      {
++         int event = lume_coleco_pad[n].event[k];
++
++         if (event >= EC_COLECO1_0)
++            keypad |= 1 << (event - EC_COLECO1_0);
++         else if (event)
++            joy |= 1 << (event - EC_JOY1_UP);
++      }
++      lume_drive(in, lume_coleco_pad[n].id, joy, 0, keypad);
++   }
+ 
+    /* one key at a time: two keys together read as a third one */
+    if (abs(x) >= abs(y))
+       y = 0;
+    else
+       x = 0;
+-   keypad[7] |= y < -input_analog_deadzone;
+-   keypad[8] |= y > input_analog_deadzone;
+-   keypad[9] |= x < -input_analog_deadzone;
+-   keypad[0] |= x > input_analog_deadzone;
++   if (y < -input_analog_deadzone)
++      lume_drive(in, LUME_RS_UP, 0, 0, 1 << 7);
++   if (y > input_analog_deadzone)
++      lume_drive(in, LUME_RS_DOWN, 0, 0, 1 << 8);
++   if (x < -input_analog_deadzone)
++      lume_drive(in, LUME_RS_LEFT, 0, 0, 1 << 9);
++   if (x > input_analog_deadzone)
++      lume_drive(in, LUME_RS_RIGHT, 0, 0, 1 << 0);
+ }
+ 
+ /* RetroArch stops turning the left stick into the d-pad once a core reads a stick, as the
+  * ColecoVision does for its keypad, so that is done here (half way, as RetroArch does) */
+ static int16_t lume_left_stick(int port)
+ {
+-   int x = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
+-   int y = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
++   int x = lume_own_input_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
++   int y = lume_own_input_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
+ 
+    return (x < -0x4000 ? 1 << RETRO_DEVICE_ID_JOYPAD_LEFT  : 0)
+         | (x >  0x4000 ? 1 << RETRO_DEVICE_ID_JOYPAD_RIGHT : 0)
+@@ -877,8 +936,30 @@ static void lume_describe(struct retro_input_descriptor *d, unsigned port, unsig
+    d->description = text;
+ }
+ 
++/* The text of a button: of the key map when it has the button (NULL: it does nothing). */
++static const char *lume_text(unsigned button, const char *text)
++{
++   const struct lume_key *set = lume_keys_of(button);
++
++   return set ? set->text : text;
++}
++
++/* The two ways of the right stick in one text, which the frontend keeps by its address. */
++static const char *lume_stick_text(char *text, size_t size, unsigned less, const char *less_text,
++      unsigned more, const char *more_text)
++{
++   less_text = lume_text(less, less_text);
++   more_text = lume_text(more, more_text);
++   if (less_text && more_text && !strncmp(less_text, "Keypad ", 7) && !strncmp(more_text, "Keypad ", 7))
++      more_text += 7;
++   snprintf(text, size, "%s(-)/%s(+)", less_text ? less_text : "None", more_text ? more_text : "None");
++   return less_text || more_text ? text : NULL;
++}
++
+ static void lume_input_descriptors(void)
+ {
++   static char stick[2][64];
++   const char *text;
+    struct retro_input_descriptor desc[MAX_PADS * (LUME_COUNT(lume_coleco_pad) + 2) + 1];
+    unsigned port, n, count = 0;
+ 
+@@ -890,15 +971,21 @@ static void lume_input_descriptors(void)
+       if (is_coleco)
+       {
+          for (n = 0; n < LUME_COUNT(lume_coleco_pad); n++)
+-            lume_describe(&desc[count++], port, RETRO_DEVICE_JOYPAD, 0, lume_coleco_pad[n].id, lume_coleco_pad[n].desc);
+-         lume_describe(&desc[count++], port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT,
+-               RETRO_DEVICE_ID_ANALOG_Y, "Keypad 7(-)/8(+)");
+-         lume_describe(&desc[count++], port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT,
+-               RETRO_DEVICE_ID_ANALOG_X, "Keypad 9(-)/0(+)");
++            if ((text = lume_text(lume_coleco_pad[n].id, lume_coleco_pad[n].desc)))
++               lume_describe(&desc[count++], port, RETRO_DEVICE_JOYPAD, 0, lume_coleco_pad[n].id, text);
++         if ((text = lume_stick_text(stick[0], sizeof(stick[0]), LUME_RS_UP, "Keypad 7", LUME_RS_DOWN, "Keypad 8")))
++            lume_describe(&desc[count++], port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT,
++                  RETRO_DEVICE_ID_ANALOG_Y, text);
++         if ((text = lume_stick_text(stick[1], sizeof(stick[1]), LUME_RS_LEFT, "Keypad 9", LUME_RS_RIGHT, "Keypad 0")))
++            lume_describe(&desc[count++], port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT,
++                  RETRO_DEVICE_ID_ANALOG_X, text);
+       }
+       else if (port == 0)
+          for (n = 0; n < LUME_COUNT(lume_msx_pad); n++)
+-            lume_describe(&desc[count++], port, RETRO_DEVICE_JOYPAD, 0, lume_msx_pad[n].id, lume_msx_pad[n].desc[lume_pad]);
++         {
++            if ((text = lume_text(lume_msx_pad[n].id, lume_msx_pad[n].desc[lume_profile()])))
++               lume_describe(&desc[count++], port, RETRO_DEVICE_JOYPAD, 0, lume_msx_pad[n].id, text);
++         }
+       else /* player 2: the joystick of port 2, the first six lines of the table */
+          for (n = 0; n < 6; n++)
+             lume_describe(&desc[count++], port, RETRO_DEVICE_JOYPAD, 0, lume_msx_pad[n].id, lume_msx_pad[n].desc[LUME_PAD_JOYSTICK]);
+@@ -1779,7 +1866,12 @@ bool retro_load_game(const struct retro_game_info *info)
+    boardSetMoonsoundEnable(properties->sound.chip.enableMoonsound);
+    boardSetVideoAutodetect(properties->video.detectActiveMonitor);
+ 
+-   init_input_descriptors(input_devices[0]); /* the system is known only now */
++   /* Lume: the system is known only now, and with it the keys that its files can have */
++   if (is_coleco || lume_is_msx())
++      lume_keys_open(info ? info->path : NULL, is_coleco);
++   else
++      lume_keys_close();
++   init_input_descriptors(input_devices[0]);
+ 
+    emulatorStart(NULL);
+    if (emulatorGetState() == EMU_STOPPED) /* Lume: a BIOS file of a wrong size, for example */
+@@ -1909,6 +2001,12 @@ void retro_run(void)
+    int i,j;
+    bool updated = false;
+    int16_t joypad_bits[MAX_PADS] = {0};
++   struct lume_link_input in;
++
++   /* Lume: the player changed the key map of this game; a match goes on with it, since each
++    * console applies its own before it sends */
++   if (lume_keys_poll())
++      init_input_descriptors(input_devices[0]);
+ 
+    /* Lume: in a match the options stay as they were when it began */
+    if (!lume_link_active() && environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+@@ -1941,7 +2039,7 @@ void retro_run(void)
+       }
+    }
+ 
+-   if (is_coleco)
++   if (is_coleco && !lume_link_active())
+       for (i = 0; i < MAX_PADS; i++)
+          joypad_bits[i] |= lume_left_stick(i);
+ 
+@@ -1991,28 +2089,17 @@ void retro_run(void)
+       /* ColecoVision Input Part */
+       for (i = 0; i < MAX_PADS; i++)
+       {
+-         switch (input_devices[i])
+-         {
+-            case RETRO_DEVICE_JOYPAD:
+-            {
+-               if (i == 0)
+-               {
+-                  for (j = EC_JOY1_UP; j <= (EC_JOY1_BUTTON2); j++)
+-                     eventMap[j] = joypad_bits[i] & (1 << btn_map[j]) ? 1 : 0;
+-               }
+-               else if (i == 1)
+-               {
+-                  for (j = EC_JOY2_UP; j <= (EC_JOY2_BUTTON2); j++)
+-                     eventMap[j] = joypad_bits[i] & (1 << btn_map[j]) ? 1 : 0;
+-               }
+-               break;
+-            }
+-         }
++         memset(&in, 0, sizeof(in));
++         if (lume_link_active())
++            in = *lume_link_player(i);
++         else
++            lume_coleco_input(&in, i, joypad_bits[i]);
++         if (input_devices[i] == RETRO_DEVICE_JOYPAD)
++            lume_joystick_lines(i, &in);
++         for (j = 0; j < LUME_LINK_KEYPAD_KEYS; j++)
++            eventMap[EC_COLECO1_0 + i * (EC_COLECO2_0 - EC_COLECO1_0) + j] = in.keypad >> j & 1;
+       }
+ 
+-      for (i = 0; i < MAX_PADS; i++)
+-         lume_coleco_input(i, joypad_bits[i]);
+-
+       if (use_keyboard_for_coleco)
+       {
+          eventMap[EC_COLECO1_0]    |= input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_0) ? 1 : 0;
+@@ -2076,10 +2163,28 @@ void retro_run(void)
+             eventMap[j] = input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, btn_map[j]) ? 1 : 0;
+       }
+ 
+-      if (input_devices[0] == RETRO_DEVICE_JOYPAD && lume_is_msx())
+-         lume_msx_input(joypad_bits[0]);
++      if (lume_link_active())
++      {
++         for (i = 0; i < MAX_PADS; i++)
++            if (input_devices[i] == RETRO_DEVICE_JOYPAD)
++               lume_joystick_lines(i, lume_link_player(i));
++      }
++      else if (input_devices[0] == RETRO_DEVICE_JOYPAD && lume_is_msx())
++      {
++         memset(&in, 0, sizeof(in));
++         lume_msx_input(&in, 0, joypad_bits[0]);
++         lume_joystick_lines(0, &in);
++         /* the upstream buttons 3 to 6 are keys here */
++         for (j = EC_JOY1_BUTTON3; j <= EC_JOY1_BUTTON6; j++)
++            eventMap[j] = 0;
++         /* added to the physical keyboard, which rewrites every key in each frame: no key of an
++          * earlier map stays down */
++         for (j = 1; j < EC_KEYBOARD_KEYCOUNT; j++)
++            if (in.keys[j / 8] >> j % 8 & 1)
++               eventMap[j] = 1;
++      }
+ 
+-      if (input_devices[0] == RETRO_DEVICE_MAPPER && !is_spectra){
++      if (input_devices[0] == RETRO_DEVICE_MAPPER && !is_spectra && !lume_link_active()){
+          eventMap[EC_LEFT]   = joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)  ? 1 : 0;
+          eventMap[EC_RIGHT]  = joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT) ? 1 : 0;
+          eventMap[EC_UP]     = joypad_bits[0] & (1 << RETRO_DEVICE_ID_JOYPAD_UP)    ? 1 : 0;
+@@ -2273,6 +2378,7 @@ void retro_unload_game(void)
+ {
+    lume_link_unload(); /* the saves below are of this console, not of the host of a match */
+    lume_game_hash = 0;
++   lume_keys_close();
+    unmountDiskOverlay(0);
+ 
+    /* Writes cartridge SRAM out, so games that save to it keep their saves */
+--- /dev/null
++++ b/lume_keys.c
+@@ -0,0 +1,482 @@
++/* Lume key map: the files. See lume_keys.h. */
++
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <strings.h>
++#include <sys/stat.h>
++#include <time.h>
++
++#include <zlib.h>
++
++#include "InputEvent.h"
++#include "libretro.h"
++#include "lume_keys.h"
++
++#define KEYS_DIR        "/storage/system/lume/keys"
++#define KEYS_CARD_TABLE KEYS_DIR "/table.txt"
++#define KEYS_TABLE      "/usr/share/lume/bluemsx-keys.txt"
++#define KEYS_USER_MAX   65536    /* a larger user file is not one of ours */
++#define KEYS_BAD_LINES  8        /* told one by one, for each file */
++#define KEYS_CHECK_MS   1000
++#define KEYS_SETTLE     3        /* checks that read again after a change: the clock of a card is coarse */
++
++#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
++
++static const struct lume_key msx_keys[] = {
++   { "none",       NULL },
++   { "joy1",       "Button 1",         LUME_JOY_BUTTON1 },
++   { "joy2",       "Button 2",         LUME_JOY_BUTTON2 },
++   { "joy1+space", "Button 1 + Space", LUME_JOY_BUTTON1, EC_SPACE },
++#define K(name, text, code) { name, "Key " text, 0, code }
++   K("f1", "F1", EC_F1), K("f2", "F2", EC_F2), K("f3", "F3", EC_F3), K("f4", "F4", EC_F4), K("f5", "F5", EC_F5),
++   K("0", "0", EC_0), K("1", "1", EC_1), K("2", "2", EC_2), K("3", "3", EC_3), K("4", "4", EC_4),
++   K("5", "5", EC_5), K("6", "6", EC_6), K("7", "7", EC_7), K("8", "8", EC_8), K("9", "9", EC_9),
++   K("a", "A", EC_A), K("b", "B", EC_B), K("c", "C", EC_C), K("d", "D", EC_D), K("e", "E", EC_E),
++   K("f", "F", EC_F), K("g", "G", EC_G), K("h", "H", EC_H), K("i", "I", EC_I), K("j", "J", EC_J),
++   K("k", "K", EC_K), K("l", "L", EC_L), K("m", "M", EC_M), K("n", "N", EC_N), K("o", "O", EC_O),
++   K("p", "P", EC_P), K("q", "Q", EC_Q), K("r", "R", EC_R), K("s", "S", EC_S), K("t", "T", EC_T),
++   K("u", "U", EC_U), K("v", "V", EC_V), K("w", "W", EC_W), K("x", "X", EC_X), K("y", "Y", EC_Y),
++   K("z", "Z", EC_Z),
++   K("up", "Up", EC_UP), K("down", "Down", EC_DOWN), K("left", "Left", EC_LEFT), K("right", "Right", EC_RIGHT),
++   K("space", "Space", EC_SPACE), K("enter", "Enter", EC_RETURN), K("esc", "Esc", EC_ESC),
++   K("tab", "Tab", EC_TAB), K("stop", "Stop", EC_STOP), K("select", "Select", EC_SELECT),
++   K("home", "Home", EC_CLS), K("ins", "Ins", EC_INS), K("del", "Del", EC_DEL), K("bs", "BS", EC_BKSPACE),
++   K("shift", "Shift", EC_LSHIFT), K("ctrl", "Ctrl", EC_CTRL), K("graph", "Graph", EC_GRAPH),
++   K("code", "Code", EC_CODE), K("caps", "Caps", EC_CAPS),
++   /* by their place on the international keyboard, as on the on-screen one */
++   K("minus", "-", EC_NEG), K("equals", "=", EC_CIRCFLX), K("backslash", "\\", EC_BKSLASH),
++   K("lbracket", "[", EC_AT), K("rbracket", "]", EC_LBRACK), K("semicolon", ";", EC_SEMICOL),
++   K("quote", "'", EC_COLON), K("backquote", "`", EC_RBRACK), K("comma", ",", EC_COMMA),
++   K("period", ".", EC_PERIOD), K("slash", "/", EC_DIV), K("accent", "Accent", EC_UNDSCRE),
++   K("num0", "Num 0", EC_NUM0), K("num1", "Num 1", EC_NUM1), K("num2", "Num 2", EC_NUM2),
++   K("num3", "Num 3", EC_NUM3), K("num4", "Num 4", EC_NUM4), K("num5", "Num 5", EC_NUM5),
++   K("num6", "Num 6", EC_NUM6), K("num7", "Num 7", EC_NUM7), K("num8", "Num 8", EC_NUM8),
++   K("num9", "Num 9", EC_NUM9), K("nummul", "Num *", EC_NUMMUL), K("numadd", "Num +", EC_NUMADD),
++   K("numdiv", "Num /", EC_NUMDIV), K("numsub", "Num -", EC_NUMSUB), K("numcomma", "Num ,", EC_NUMCOM),
++   K("numperiod", "Num .", EC_NUMPER),
++   K("torikeshi", "Torikeshi", EC_TORIKE), K("jikkou", "Jikkou", EC_JIKKOU),   /* Japanese keyboards */
++#undef K
++};
++
++static const struct lume_key coleco_keys[] = {
++   { "none", NULL },
++#define K(name, text, code) { name, "Keypad " text, 0, 0, 1 << (EC_COLECO1_##code - EC_COLECO1_0) }
++   K("0", "0", 0), K("1", "1", 1), K("2", "2", 2), K("3", "3", 3), K("4", "4", 4), K("5", "5", 5),
++   K("6", "6", 6), K("7", "7", 7), K("8", "8", 8), K("9", "9", 9), K("star", "*", STAR), K("hash", "#", HASH),
++#undef K
++   { "fire1", "Button 1", LUME_JOY_BUTTON1 },
++   { "fire2", "Button 2", LUME_JOY_BUTTON2 },
++   /* the console reads the two others of the Super Action Controller as two keys at once */
++   { "fire3", "Super Action Button 3", 0, 0, 1 << 0 | 1 << 1 },
++   { "fire4", "Super Action Button 4", 0, 0, 1 << 2 | 1 << 3 },
++};
++
++static const struct { const char *name; unsigned id; } buttons[] = {
++   { "a", RETRO_DEVICE_ID_JOYPAD_A },   { "b", RETRO_DEVICE_ID_JOYPAD_B },
++   { "x", RETRO_DEVICE_ID_JOYPAD_X },   { "y", RETRO_DEVICE_ID_JOYPAD_Y },
++   { "start", RETRO_DEVICE_ID_JOYPAD_START },
++   { "l1", RETRO_DEVICE_ID_JOYPAD_L },  { "r1", RETRO_DEVICE_ID_JOYPAD_R },
++   { "l2", RETRO_DEVICE_ID_JOYPAD_L2 }, { "r2", RETRO_DEVICE_ID_JOYPAD_R2 },
++   { "l3", RETRO_DEVICE_ID_JOYPAD_L3 }, { "r3", RETRO_DEVICE_ID_JOYPAD_R3 },
++   /* only the ColecoVision: Select opens the on-screen keyboard of the MSX */
++   { "select", RETRO_DEVICE_ID_JOYPAD_SELECT },
++   { "rs_up", LUME_RS_UP },     { "rs_down", LUME_RS_DOWN },
++   { "rs_left", LUME_RS_LEFT }, { "rs_right", LUME_RS_RIGHT },
++};
++#define MSX_BUTTONS 11
++
++/* the keys by button; NULL where the layer says nothing */
++struct layer { const struct lume_key *key[LUME_KEYS_BUTTONS]; int profile; };
++
++enum { USER, CARD, IMAGE, LAYERS };
++
++/* what tells that the user file changed */
++struct mark { bool there; time_t sec; long nsec; off_t size; ino_t inode; };
++
++static struct
++{
++   bool open, coleco;
++   struct layer layers[LAYERS];
++   char code[32];
++   char sha1[41];             /* empty: not known */
++   bool sha1_done;
++   char file[4096];           /* the content; empty for a list of many disks */
++   char user[4096];
++   struct mark mark;
++   int settle;
++   uint64_t checked;
++} keys;
++
++static void keys_log(const char *format, ...)
++{
++   char text[256];
++   va_list args;
++
++   va_start(args, format);
++   vsnprintf(text, sizeof(text), format, args);
++   va_end(args);
++   /* stderr, as the link does: the log of the frontend keeps it whatever its level */
++   fprintf(stderr, "[bluemsx] keys: %s\n", text);
++}
++
++static uint64_t now_ms(void)
++{
++   struct timespec ts;
++
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++
++/* ---- the code of the game: the rules of content_id() in lume-core ---- */
++
++static bool file_code(const char *path, char *code, size_t size)
++{
++   static uint8_t block[65536];
++   unsigned long long total = 0;
++   uLong crc = crc32(0, NULL, 0);
++   FILE *f = fopen(path, "rb");
++   size_t n;
++   bool ok;
++
++   if (!f)
++      return false;
++   while ((n = fread(block, 1, sizeof(block), f)) > 0)
++   {
++      crc    = crc32(crc, block, (uInt)n);
++      total += n;
++   }
++   ok = !ferror(f);
++   fclose(f);
++   snprintf(code, size, "%08lx-%llu", (unsigned long)crc, total);
++   return ok;
++}
++
++static char *trim(char *text)
++{
++   char *end;
++
++   text += strspn(text, " \t\r\n\v\f");
++   for (end = text + strlen(text); end > text && strchr(" \t\r\n\v\f", end[-1]); end--)
++      ;
++   *end = '\0';
++   return text;
++}
++
++/* The disks of a list, in order: one counts as itself, many as a sum of their codes. */
++static bool list_code(const char *path)
++{
++   char line[4096], disk[sizeof(keys.file) + sizeof(line)], code[32];
++   const char *slash = strrchr(path, '/');
++   int folder = slash ? (int)(slash - path) + 1 : 0;
++   uint64_t sum = 0xcbf29ce484222325ULL;
++   unsigned disks = 0;
++   const char *p;
++   bool ok = true;
++   FILE *f = fopen(path, "r");
++
++   if (!f)
++      return false;
++   while (ok && fgets(line, sizeof(line), f))
++   {
++      char *name = trim(line);
++
++      if (!*name || *name == '#')
++         continue;
++      snprintf(disk, sizeof(disk), "%.*s%s", *name == '/' ? 0 : folder, path, name);
++      ok = file_code(disk, code, sizeof(code));
++      for (p = disks++ ? "\n" : ""; *p; p++)
++         sum = (sum ^ (uint8_t)*p) * 0x100000001b3ULL;
++      for (p = code; *p; p++)
++         sum = (sum ^ (uint8_t)*p) * 0x100000001b3ULL;
++   }
++   fclose(f);
++   if (!ok || !disks)
++      return false;
++   if (disks == 1)
++   {
++      strcpy(keys.code, code);
++      snprintf(keys.file, sizeof(keys.file), "%s", disk);
++   }
++   else
++      snprintf(keys.code, sizeof(keys.code), "%016llx", (unsigned long long)sum);
++   return true;
++}
++
++static bool game_code(const char *path)
++{
++   const char *dot = strrchr(path, '.');
++
++   if (dot && !strcasecmp(dot, ".m3u"))
++      return list_code(path);
++   snprintf(keys.file, sizeof(keys.file), "%s", path);
++   return file_code(path, keys.code, sizeof(keys.code));
++}
++
++/* ---- a file of keys ---- */
++
++struct reader { FILE *f; const char *name; unsigned line, bad; bool quiet; };
++
++static void bad_line(struct reader *r, const char *why)
++{
++   if (r->quiet || ++r->bad > KEYS_BAD_LINES)
++      return;
++   keys_log("%s, line %u ignored: %s%s", r->name, r->line, why,
++         r->bad == KEYS_BAD_LINES ? " (the next ones are not told)" : "");
++}
++
++/* False at the end of the file. A line that is too long or has a zero is cut to nothing. */
++static bool read_line(struct reader *r, char *line, size_t size)
++{
++   size_t n = 0;
++   bool odd = false;
++   int c;
++
++   while ((c = getc(r->f)) != EOF && c != '\n')
++   {
++      if (!c || n + 1 >= size)
++         odd = true;
++      else
++         line[n++] = (char)c;
++   }
++   if (c == EOF && !n && !odd)
++      return false;
++   r->line++;
++   line[n] = '\0';
++   if (odd)
++   {
++      bad_line(r, "not a text line");
++      strcpy(line, "#");
++   }
++   return true;
++}
++
++/* line: "button = key", without the comment */
++static void set_key(struct reader *r, struct layer *layer, char *line, bool table)
++{
++   static const char *const profiles[] = { "both", "joystick", "keyboard" };
++   const struct lume_key *list = keys.coleco ? coleco_keys : msx_keys;
++   unsigned n, b, count = keys.coleco ? COUNT(coleco_keys) : COUNT(msx_keys);
++   char *value = strchr(line, '='), *name;
++
++   if (!value)
++   {
++      bad_line(r, "no \"button = key\"");
++      return;
++   }
++   *value++ = '\0';
++   name     = trim(line);
++   value    = trim(value);
++   if (table && !strcmp(name, "profile"))
++   {
++      for (n = 0; n < COUNT(profiles) && strcmp(profiles[n], value); n++)
++         ;
++      if (n < COUNT(profiles))
++         layer->profile = (int)n;
++      else
++         bad_line(r, "unknown profile");
++      return;
++   }
++   for (b = 0; b < COUNT(buttons) && strcmp(buttons[b].name, name); b++)
++      ;
++   if (b == COUNT(buttons) || (!keys.coleco && b >= MSX_BUTTONS))
++   {
++      bad_line(r, b < COUNT(buttons) ? "this button does not change on the MSX" : "unknown button");
++      return;
++   }
++   for (n = 0; n < count && strcmp(list[n].name, value); n++)
++      ;
++   if (n < count)
++      layer->key[buttons[b].id] = &list[n];
++   else
++      bad_line(r, "unknown key");
++}
++
++/* name: what is between the brackets */
++static bool is_this_game(const char *name)
++{
++   if (strncmp(name, "sha1:", 5))
++      return !strcmp(name, keys.code);
++   if (!keys.sha1_done)       /* only for a table that asks for it */
++   {
++      keys.sha1_done = true;
++      if (!keys.file[0] || !lume_sha1_file(keys.file, keys.sha1))
++         keys.sha1[0] = '\0';
++   }
++   return keys.sha1[0] && !strcmp(name + 5, keys.sha1);
++}
++
++static void clear_layer(struct layer *layer)
++{
++   memset(layer, 0, sizeof(*layer));
++   layer->profile = -1;
++}
++
++/* A file that is not there, or that cannot be read, leaves the layer empty. */
++static void read_keys(struct layer *layer, const char *path, const char *name, bool table, bool quiet)
++{
++   struct reader r = { NULL, name, 0, 0, quiet };
++   char text[512], *line;
++   bool ours = !table, row = false;   /* row: only section lines since the last one of another kind */
++   struct stat st;
++
++   clear_layer(layer);
++   if (stat(path, &st))
++      return;
++   if (S_ISREG(st.st_mode) && (table || st.st_size <= KEYS_USER_MAX))
++      r.f = fopen(path, "r");
++   if (!r.f)
++   {
++      if (!quiet)
++         keys_log("%s cannot be read: it counts as absent", name);
++      return;
++   }
++   while (read_line(&r, text, sizeof(text)))
++   {
++      char *comment = strchr(text, '#');
++      size_t length;
++
++      if (comment)
++         *comment = '\0';
++      line   = trim(text);
++      length = strlen(line);
++      if (!length)
++      {
++         if (!comment)
++            row = false;
++      }
++      else if (table && *line == '[')
++      {
++         if (!row)
++            ours = false;
++         row = true;
++         if (line[length - 1] != ']')
++         {
++            bad_line(&r, "a section without its end");
++            continue;
++         }
++         line[length - 1] = '\0';
++         if (is_this_game(line + 1))
++            ours = true;
++      }
++      else
++      {
++         row = false;
++         if (ours)
++            set_key(&r, layer, line, table);
++      }
++   }
++   if (ferror(r.f))
++   {
++      clear_layer(layer);
++      if (!quiet)
++         keys_log("%s cannot be read: it counts as absent", name);
++   }
++   fclose(r.f);
++}
++
++static unsigned set_keys(const struct layer *layer)
++{
++   unsigned n, count = 0;
++
++   for (n = 0; n < LUME_KEYS_BUTTONS; n++)
++      count += layer->key[n] != NULL;
++   return count;
++}
++
++/* True when the map of the user is another one. */
++static bool check_user(void)
++{
++   struct mark mark;
++   struct layer user;
++   struct stat st;
++   bool same;
++
++   memset(&mark, 0, sizeof(mark));
++   if (!stat(keys.user, &st))
++   {
++      mark.there = true;
++      mark.sec   = st.st_mtim.tv_sec;
++      mark.nsec  = st.st_mtim.tv_nsec;
++      mark.size  = st.st_size;
++      mark.inode = st.st_ino;
++   }
++   same = mark.there == keys.mark.there && mark.sec == keys.mark.sec && mark.nsec == keys.mark.nsec
++      && mark.size == keys.mark.size && mark.inode == keys.mark.inode;
++   if (same && !keys.settle)
++      return false;
++   keys.settle = same ? keys.settle - 1 : KEYS_SETTLE;
++   keys.mark   = mark;
++   read_keys(&user, keys.user, "user file", false, same);
++   if (!memcmp(&user, &keys.layers[USER], sizeof(user)))
++      return false;
++   memcpy(&keys.layers[USER], &user, sizeof(user));
++   keys_log("user file: %u buttons changed", set_keys(&user));
++   return true;
++}
++
++/* ---- for libretro.c ---- */
++
++static const char *path_of(const char *variable, const char *path)
++{
++   const char *other = getenv(variable);
++
++   return other && *other ? other : path;
++}
++
++void lume_keys_open(const char *content, bool coleco)
++{
++   unsigned n;
++
++   lume_keys_close();
++   keys.coleco = coleco;
++   if (!content || !game_code(content))
++      return;
++   snprintf(keys.user, sizeof(keys.user), "%s/%s.keys", path_of("LUME_KEYS_DIR", KEYS_DIR), keys.code);
++   read_keys(&keys.layers[IMAGE], path_of("LUME_KEYS_TABLE", KEYS_TABLE), "table of the image", true, false);
++   read_keys(&keys.layers[CARD], path_of("LUME_KEYS_CARD_TABLE", KEYS_CARD_TABLE), "table of the card", true, false);
++   for (n = CARD; n < LAYERS; n++)
++      if (set_keys(&keys.layers[n]) || keys.layers[n].profile >= 0)
++         keys_log("table of the %s: %u buttons changed", n == CARD ? "card" : "image", set_keys(&keys.layers[n]));
++   keys.open    = true;
++   keys.checked = now_ms();
++   check_user();
++}
++
++void lume_keys_close(void)
++{
++   unsigned n;
++
++   memset(&keys, 0, sizeof(keys));
++   for (n = 0; n < LAYERS; n++)
++      clear_layer(&keys.layers[n]);
++}
++
++bool lume_keys_poll(void)
++{
++   uint64_t now;
++
++   if (!keys.open)
++      return false;
++   now = now_ms();
++   if (now - keys.checked < KEYS_CHECK_MS)
++      return false;
++   keys.checked = now;
++   return check_user();
++}
++
++const struct lume_key *lume_keys_of(unsigned button)
++{
++   unsigned n;
++
++   for (n = 0; n < LAYERS; n++)
++      if (keys.layers[n].key[button])
++         return keys.layers[n].key[button];
++   return NULL;
++}
++
++int lume_keys_profile(void)
++{
++   return keys.layers[CARD].profile >= 0 ? keys.layers[CARD].profile : keys.layers[IMAGE].profile;
++}
+--- /dev/null
++++ b/lume_keys.h
+@@ -0,0 +1,52 @@
++/* Lume key map: what each button of the gamepad drives in one game (Lume Retro
++ * OS, msx-core D11). Layers, button by button, the strongest first:
++ *
++ *   1. the file of the user for this game   <LUME_KEYS_DIR>/<code>.keys
++ *   2. the table of the card                <LUME_KEYS_CARD_TABLE>
++ *   3. the table of the image               <LUME_KEYS_TABLE>
++ *   4. the default map of the system, in libretro.c
++ *
++ * <code> is the game by its bytes, the one lume-core gives (linkfit.rs):
++ * CRC-32 in 8 lower-case hex digits, "-", size in bytes.
++ *
++ * The user file has a "button = key" in each line; "#" starts a comment. A
++ * table has the same lines under "[<code>]" or "[sha1:<40 hex digits>]", and
++ * also "profile = both|joystick|keyboard". Section lines in a row share the
++ * lines after them; an empty line ends the row.
++ *
++ * The user file is read again when it changes; the tables only at the load. */
++#ifndef LUME_KEYS_H
++#define LUME_KEYS_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++/* RETRO_DEVICE_ID_JOYPAD_*, then the right stick of the ColecoVision */
++enum { LUME_RS_UP = 16, LUME_RS_DOWN, LUME_RS_LEFT, LUME_RS_RIGHT, LUME_KEYS_BUTTONS };
++
++#define LUME_JOY_BUTTON1 0x10
++#define LUME_JOY_BUTTON2 0x20
++
++/* What a button drives. */
++struct lume_key
++{
++   const char *name;     /* in the files */
++   const char *text;     /* for the frontend; NULL: nothing */
++   uint8_t joy;          /* lines of the joystick, in the order of EC_JOY1_* */
++   uint8_t key;          /* key of the MSX, EC_*; 0: none */
++   uint16_t keypad;      /* keys of the ColecoVision, in the order of EC_COLECO1_* */
++};
++
++void lume_keys_open(const char *content, bool coleco);
++void lume_keys_close(void);
++/* Once per frame; looks at the user file once per second. True: the map changed. */
++bool lume_keys_poll(void);
++/* NULL: the default of the system. */
++const struct lume_key *lume_keys_of(unsigned button);
++/* The profile of the tables: 0 both, 1 joystick, 2 keyboard; -1: none. */
++int lume_keys_profile(void);
++
++/* Src/Media/Sha1.cpp: false when the file cannot be read. */
++bool lume_sha1_file(const char *path, char digest[41]);
++
++#endif
+--- a/lume_link.c
++++ b/lume_link.c
+@@ -9,8 +9,8 @@
+  *   machine, sends it (SYNC and CHUNKs) and loads the very same bytes itself,
+  *   so both start from one machine, in any moment of the game. Frame 0 of this
+  *   epoch follows the load.
+- * - On frame f each console reads its own controls for frame f + delay and
+- *   sends them (INPUT). It runs frame f only with both inputs of f; until they
++ * - On frame f each console reads its own controls for frame f + delay, through
++ *   its own key map, and sends the keys and the joystick lines (INPUT). It runs frame f only with both inputs of f; until they
+  *   arrive it shows the last picture again.
+  * - Every LL_WINDOW frames the guest sends a HASH of its machine. A difference
+  *   makes the host SYNC again, at most LL_RESYNCS times; then the match ENDs.
+@@ -34,8 +34,8 @@
+ #include "lume_link.h"
+ 
+ #define LL_MAGIC     0x4C58534Du   /* "MSXL" */
+-#define LL_VERSION   1             /* of the messages and of the emulation: raise it when either changes */
+-#define LL_PROTOCOL  "lume-msx-lockstep-1"
++#define LL_VERSION   2             /* of the messages and of the emulation: raise it when either changes */
++#define LL_PROTOCOL  "lume-msx-lockstep-2"
+ #define LL_HDR       12            /* magic, type, version, 2 free bytes, epoch */
+ 
+ enum
+@@ -54,7 +54,7 @@ enum { LL_END_SILENT = 1, LL_END_DESYNC, LL_END_BAD_STATE };
+ #define LL_HELLO_LEN  (LL_HDR + 24)
+ #define LL_REFUSE_LEN (LL_HDR + 1)
+ #define LL_SYNC_LEN   (LL_HDR + 24 + 4 + 4 + 8 + 1)
+-#define LL_INPUT_LEN  (LL_HDR + 4 + 10 + LUME_LINK_KEY_BYTES)
++#define LL_INPUT_LEN  (LL_HDR + 4 + 4 + LUME_LINK_KEY_BYTES)
+ #define LL_HASH_LEN   (LL_HDR + 12)
+ #define LL_END_LEN    (LL_HDR + 1)
+ 
+@@ -526,7 +526,7 @@ static void receive_chunk(const uint8_t *p, size_t size)
+ 
+ static void receive_input(const uint8_t *p, size_t size)
+ {
+-   unsigned who = !ll.me, n;
++   unsigned who = !ll.me;
+    struct lume_link_input *in;
+    struct ll_slot *s;
+    uint32_t f;
+@@ -541,10 +541,9 @@ static void receive_input(const uint8_t *p, size_t size)
+       return;                      /* the first one counts, it may have run already */
+    in = &s->in[who];
+    p += LL_HDR + 4;
+-   in->bits = get16(p);
+-   for (n = 0; n < 4; n++)
+-      in->stick[n / 2][n % 2] = (int16_t)get16(p + 2 + 2 * n);
+-   memcpy(in->keys, p + 10, LUME_LINK_KEY_BYTES);
++   in->joy    = get16(p) & ((1 << LUME_LINK_JOY_LINES) - 1);
++   in->keypad = get16(p + 2) & ((1 << LUME_LINK_KEYPAD_KEYS) - 1);
++   memcpy(in->keys, p + 4, LUME_LINK_KEY_BYTES);
+    s->have[who] = true;
+ }
+ 
+@@ -696,20 +695,11 @@ static bool has_key(const struct lume_link_input *in, unsigned key)
+ 
+ static int16_t RETRO_CALLCONV ll_input_state(unsigned port, unsigned device, unsigned index, unsigned id)
+ {
+-   const struct lume_link_input *in;
+-
+    if (!ll.lockstep)
+       return fe.fe_input ? fe.fe_input(port, device, index, id) : 0;
+    if (device == RETRO_DEVICE_KEYBOARD)   /* there is one keyboard: both type on it */
+       return id < RETROK_LAST && lume_link_key(fe.key_of[id]);
+-   if (port > 1)
+-      return 0;
+-   in = &ll.cur[port];
+-   if (device == RETRO_DEVICE_JOYPAD)
+-      return id == RETRO_DEVICE_ID_JOYPAD_MASK ? (int16_t)in->bits : id < 16 ? in->bits >> id & 1 : 0;
+-   if (device == RETRO_DEVICE_ANALOG && index <= RETRO_DEVICE_INDEX_ANALOG_RIGHT && id <= 1)
+-      return in->stick[index][id];
+-   return 0;
++   return 0;                              /* the gamepads: lume_link_player() */
+ }
+ 
+ void lume_link_set_environment(retro_environment_t cb)
+@@ -740,6 +730,11 @@ bool lume_link_key(unsigned key)
+    return has_key(&ll.cur[0], key) || has_key(&ll.cur[1], key);
+ }
+ 
++const struct lume_link_input *lume_link_player(unsigned player)
++{
++   return &ll.cur[player];
++}
++
+ bool lume_link_guest_machine(void)
+ {
+    return own_machine != NULL;
+@@ -796,17 +791,15 @@ static void capture(void)
+       uint32_t f = ll.captured_to++;
+       struct ll_slot *s = slot(f);
+       struct lume_link_input *in = &s->in[ll.me];
+-      unsigned n;
+ 
+       memset(in, 0, sizeof(*in));
+-      lume_core_read_input(in);
++      lume_core_read_input(in, ll.me);
+       s->have[ll.me] = true;
+       header(p, LL_INPUT);
+       put32(p + LL_HDR, f);
+-      put16(q, in->bits);
+-      for (n = 0; n < 4; n++)
+-         put16(q + 2 + 2 * n, (uint16_t)in->stick[n / 2][n % 2]);
+-      memcpy(q + 10, in->keys, LUME_LINK_KEY_BYTES);
++      put16(q, in->joy);
++      put16(q + 2, in->keypad);
++      memcpy(q + 4, in->keys, LUME_LINK_KEY_BYTES);
+       send_to(ll.me ? 0 : ll.peer, p, sizeof(p));
+    }
+ }
+--- a/lume_link.h
++++ b/lume_link.h
+@@ -14,12 +14,14 @@
+ 
+ #define LUME_LINK_KEYS 94                              /* EC_KEYBOARD_KEYCOUNT */
+ #define LUME_LINK_KEY_BYTES ((LUME_LINK_KEYS + 7) / 8)
++#define LUME_LINK_JOY_LINES 6
++#define LUME_LINK_KEYPAD_KEYS 12
+ 
+-/* What one player does in one frame. */
++/* What one player does in one frame, after the key map of its own console. */
+ struct lume_link_input
+ {
+-   uint16_t bits;                        /* RETRO_DEVICE_ID_JOYPAD_* bits */
+-   int16_t stick[2][2];                  /* left and right; x and y */
++   uint16_t joy;                         /* the lines of its joystick, in the order of EC_JOY1_* */
++   uint16_t keypad;                      /* the keys of its ColecoVision controller, as EC_COLECO1_* */
+    uint8_t keys[LUME_LINK_KEY_BYTES];    /* the MSX keys, by their EC_* number */
+ };
+ 
+@@ -52,6 +54,8 @@ retro_input_poll_t lume_link_set_input_poll(retro_input_poll_t cb);
+ bool lume_link_active(void);
+ /* In a match: a key of the MSX (EC_* number), from either console. */
+ bool lume_link_key(unsigned key);
++/* In a match: what a player (0 or 1) does in this frame. */
++const struct lume_link_input *lume_link_player(unsigned player);
+ /* False: the inputs of the next frame are not here yet, show the last picture. */
+ bool lume_link_frame_begin(void);
+ void lume_link_frame_end(void);
+@@ -80,8 +84,9 @@ uint8_t *lume_core_pack(size_t *size);
+ /* False, with the machine as it was, when the block is not one of this game. */
+ bool lume_core_unpack(const uint8_t *data, size_t size);
+ void lume_core_forget_cheats(void);
+-/* This console's own gamepad and keyboard, through the on-screen keyboard. */
+-void lume_core_read_input(struct lume_link_input *in);
++/* This console's own gamepad and keyboard, through the on-screen keyboard and
++ * the key map; `player` tells the port of the machine that it drives. */
++void lume_core_read_input(struct lume_link_input *in, unsigned player);
+ int lume_core_key_index(unsigned retrok);
+ /* CPU registers, clock and 1/`parts` of the RAM and of the video memory. */
+ uint64_t lume_core_hash(uint32_t part, uint32_t parts);
+--- a/lume_link_core.c
++++ b/lume_link_core.c
+@@ -426,7 +426,7 @@ int lume_core_key_index(unsigned retrok)
+    return 0;
+ }
+ 
+-void lume_core_read_input(struct lume_link_input *in)
++void lume_core_read_input(struct lume_link_input *in, unsigned player)
+ {
+    int16_t pads[MAX_PADS] = {0};
+    int keys[EC_KEYBOARD_KEYCOUNT] = {0};
+@@ -434,10 +434,6 @@ void lume_core_read_input(struct lume_link_input *in)
+ 
+    for (n = 0; n <= RETRO_DEVICE_ID_JOYPAD_R3; n++)
+       pads[0] |= lume_own_input_cb(0, RETRO_DEVICE_JOYPAD, 0, n) ? (1 << n) : 0;
+-   for (n = 0; n < 4; n++)
+-      in->stick[n / 2][n % 2] = lume_own_input_cb(0, RETRO_DEVICE_ANALOG,
+-            n / 2 ? RETRO_DEVICE_INDEX_ANALOG_RIGHT : RETRO_DEVICE_INDEX_ANALOG_LEFT,
+-            n % 2 ? RETRO_DEVICE_ID_ANALOG_Y : RETRO_DEVICE_ID_ANALOG_X);
+ 
+    if (!is_coleco)
+    {
+@@ -456,7 +452,15 @@ void lume_core_read_input(struct lume_link_input *in)
+          if (btn_map[n] != RETROK_UNKNOWN)
+             keys[n] = lume_own_input_cb(0, RETRO_DEVICE_KEYBOARD, 0, btn_map[n]) ? 1 : 0;
+ 
+-   in->bits = (uint16_t)pads[0];
++   /* the map is applied here, before the sending: each console has its own */
++   if (is_coleco)
++      lume_coleco_input(in, 0, pads[0] | lume_left_stick(0));
++   else if (input_devices[player] == RETRO_DEVICE_JOYPAD)
++      lume_msx_input(in, player, pads[0]);
++   else if (!player && input_devices[0] == RETRO_DEVICE_MAPPER)
++      for (n = 0; n < (int)LUME_COUNT(lume_mapper_pad); n++)
++         if (pads[0] & (1 << lume_mapper_pad[n].id))
++            keys[lume_mapper_pad[n].key] = 1;
+    for (n = 1; n < EC_KEYBOARD_KEYCOUNT; n++)
+       if (keys[n])
+          in->keys[n / 8] |= 1 << n % 8;
