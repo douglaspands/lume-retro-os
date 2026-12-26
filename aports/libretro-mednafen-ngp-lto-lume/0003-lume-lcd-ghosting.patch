@@ -1,10 +1,10 @@
 Lume: ngp_lcd_ghosting, the slow screen of the handheld (each picture is half of the frame before it)
 
 diff --git a/libretro.c b/libretro.c
-index 5f86057..b50a956 100644
+index e8a34b9..1ffa3ee 100644
 --- a/libretro.c
 +++ b/libretro.c
-@@ -348,6 +348,9 @@ static bool update_video = false;
+@@ -354,6 +354,9 @@ static bool update_video = false;
  #define FB_HEIGHT 152
  #define FB_MAX_HEIGHT FB_HEIGHT
  
@@ -14,7 +14,7 @@ index 5f86057..b50a956 100644
  static void check_system_specs(void)
  {
     unsigned level = 0;
-@@ -392,6 +395,13 @@ static void check_variables(void)
+@@ -398,6 +401,13 @@ static void check_variables(void)
        else if (!strcmp(var.value, "english"))
           setting_ngp_language = 1;
     }
@@ -28,7 +28,7 @@ index 5f86057..b50a956 100644
  }
  
  void retro_init(void)
-@@ -501,6 +511,7 @@ bool retro_load_game(const struct retro_game_info *info)
+@@ -507,6 +517,7 @@ bool retro_load_game(const struct retro_game_info *info)
  
     ngpgfx_set_pixel_format(NGPGfx, RETRO_PIX_DEPTH);
     MDFNNGPC_SetSoundRate();
@@ -36,7 +36,7 @@ index 5f86057..b50a956 100644
  
     update_video = false;
  
-@@ -603,7 +614,10 @@ void retro_run(void)
+@@ -621,7 +632,10 @@ void retro_run(void)
     width  = spec.DisplayRect.w;
     height = spec.DisplayRect.h;
  

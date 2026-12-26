@@ -1,1 +1,2 @@
 genesis_plus_gx_bios = "enabled"
+genesis_plus_gx_lcd_filter = "blend"

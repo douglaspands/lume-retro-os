@@ -763,6 +763,159 @@ Numa rodada anterior, com o envio do estado preso 23 s porque o banco mandava ta
 4. **12.6 Catálogo:** o modo `pads` com `how = "netpacket"` e até 4 consoles no `parallel_n64_lume`, e o `link_match.py` lendo o log do *lockstep*.
 5. **Três e quatro consoles:** pendência P-152.
 
+## MSX e ColecoVision: a emulação é igual em 32 e 64 bits?
+
+Estudo de 2026-12-26 (tarefa 5.1 da change `neogeo-pocket-core`, D7). Pergunta: o `bluemsx`, com os patches do projeto e as flags de CPU de cada console, emula **exatamente igual** no GA36 (armv7, Cortex-A7) e no R36S (aarch64, Cortex-A35)? Só assim uma partida pode mandar o estado uma vez e depois só os botões.
+
+**Veredito: segue, com patch.** O core como estava **não** servia. Com o `0006-lume-same-state.patch` (pequeno, em `aports/libretro-bluemsx/`), as duas arquiteturas dão a mesma imagem, o mesmo som e o mesmo estado em todos os quadros, e o estado de uma continua na outra com a mesma máquina e o mesmo som (no máximo um quadro solto de imagem diferente, logo depois da carga). A prova é no PC, com a QEMU em modo usuário; nos consoles ela ainda não foi feita. O conteúdo do **disquete** não está no estado; a 5.2 o manda à parte (próxima seção).
+
+### Método
+
+`tests/bluemsx/equal_test.py` compila o core como o pacote `lto_lume` (as flags da distribuição, a CPU do console e LTO) nas imagens de build armv7, aarch64 e x86_64 (referência) e roda o mesmo programa de teste nas três:
+
+```sh
+.venv/bin/python tests/bluemsx/equal_test.py --tarball .cache/distfiles/libretro-bluemsx-<commit>.tar.gz
+```
+
+- **O programa** (`equal_test.c`) gera os próprios cartuchos e a própria BIOS, sem nenhum arquivo proprietário; os casos `cbios-*` usam a C-BIOS, que é livre. É um passeio ao acaso pelo hardware: VDP (registradores, VRAM, status, comandos, paleta, interrupções de linha e de quadro, sprites), PSG, SCC, FM, som de 1 bit, relógio, chip S1985, as duas portas de controle, teclado e a CPU; no ColecoVision, o SN76489 e os dois controles; no caso do disco, a controladora. Cada valor lido de volta entra na semente do sorteio: **um bit diferente muda tudo o que vem depois**.
+- **Botões** fixos por número de quadro, diferentes para os dois jogadores.
+- **`run`:** 3.000 quadros (os mesmos casos também com 13.000, porque o relógio da emulação tem 32 bits e dá a volta perto do quadro 12.000). A cada quadro, um hash da imagem e um do som; a cada 10, um do estado.
+- **`cross`:** o estado do quadro 1.500 de cada arquitetura é carregado em cada uma, num processo que jogava outra coisa havia 5, 700, 1.501 ou 1.900 quadros, e os 1.500 quadros seguintes são comparados com os de quem nunca parou.
+- **`checks`** (só x86_64): tirar o estado não muda nada; a memória alocada e as variáveis locais começam com lixo de valores diferentes; o jogo e a BIOS em outra pasta.
+
+### Resultado
+
+Quadros diferentes entre armv7 e aarch64 (a x86_64 deu o mesmo que a aarch64) e, na carga cruzada, contra quem nunca parou:
+
+| Máquina (caso) | Antes: 3.000 quadros | Com o patch: 3.000 e 13.000 quadros | Antes: carga cruzada | Com o patch: carga cruzada |
+|---|---|---|---|---|
+| MSX (`msx`) | igual | igual | 4 quadros de som | igual |
+| MSX, C-BIOS (`cbios-msx`) | igual | igual | 8 quadros de som | igual |
+| MSX2 (`msx2`) | **diverge no quadro 839**: imagem 2.151, som 2.162, estado 217 de 300 | igual | diverge de vez (medido só na x86_64, 200 quadros) | máquina e som iguais; 1 imagem |
+| MSX2, C-BIOS (`cbios-msx2`) | só o estado (300 de 300) | igual | diverge de vez | igual |
+| MSX2+ (`msx2+`) | igual | igual | diverge de vez | máquina e som iguais; 1 imagem |
+| MSX2+, C-BIOS (`cbios-msx2+`) | igual | igual | diverge de vez | máquina e som iguais; 1 imagem |
+| ColecoVision (`coleco`) | igual | igual | igual, ou 1 imagem | igual, ou 1 imagem |
+| MSX com disco (`msx-disk`) | igual | igual | diverge (discos diferentes) | igual, com o mesmo disco nos dois |
+
+As colunas "Antes" são de uma versão anterior do programa, que ainda não exercitava o S1985.
+
+A carga cruzada de 13.000 quadros (6.500 depois da carga, passando pela volta do relógio) foi feita entre armv7 e aarch64, nos dois sentidos, com `cbios-msx`, `msx2`, `msx2+` e `coleco`: nenhuma diferença, nem de imagem. Os `checks` passaram nos oito casos; com lixo na memória, o som e a máquina não mudam, e a imagem muda só no quadro 1 e em mais um quadro do MSX2 e do MSX2+, mostrados antes do primeiro desenho completo.
+
+"Antes" é o core sem o patch 0006. A carga cruzada falhava igual de qualquer arquitetura para qualquer uma, até na própria: não era diferença entre 32 e 64 bits, era o estado incompleto.
+
+### O que estava errado e o patch 0006
+
+| Causa | Efeito | Correção |
+|---|---|---|
+| `RTC.c`: um programa que grava um mês inexistente faz o core ler fora da tabela de dias do mês | a data, e tudo o que depende dela, muda com o build: **a única diferença de emulação entre 32 e 64 bits** | a busca para no fim da tabela |
+| `sramMapperS1985.c`: cores e padrão usados sem valor inicial (MSX2 da C-BIOS) | estado diferente a cada build | começam em 0 |
+| `Common.h`: SCREEN 8, 10 e 12 do MSX2+ não recalculam a página quando a base muda no meio da linha (as SCREEN 5, 6 e 7 recalculam) e leem antes da memória de vídeo | uma linha da imagem diferente em 3 de 3.000 quadros; nunca volta para o jogo | recalculam também |
+| modo e memória do relógio e os 16 bytes do S1985 fora do estado | o jogo diverge depois da carga se usa o relógio | entram no estado |
+| máscaras de colisão de sprites do V9938/V9958 (`SpriteLine.h`) fora do estado | uma colisão pode sair diferente logo depois da carga (visto na leitura do código, não num teste) | entram no estado |
+| endereço, filtro e realimentação do FM, e o clique do teclado (`KeyClick.c`) fora do estado | alguns quadros de som diferentes depois da carga | entram no estado |
+
+Os campos novos ficam ao lado dos antigos, e um estado antigo continua abrindo: o que ele não tem fica como está, como antes. Conferido com estados do core sem o patch nos dois cores: 200 quadros depois, a mesma máquina, menos quando o programa grava um mês inexistente. **Muda para quem joga sozinho:** carregar um estado também devolve a memória do relógio do MSX2 daquele momento (antes ficava a do cartão).
+
+### O que o código mostra
+
+- **Relógio do console:** só o `rtcCreate` lê a hora, ao abrir a máquina; depois o relógio anda pelo tempo emulado e está no estado. A seção `date.txt` do estado guarda a hora do dia, só como informação.
+- **Sorteio, ponto flutuante e threads:** nenhum no caminho da emulação.
+- **`long` e ponteiros:** o estado não tem ponteiros e os campos têm 32 bits. O `long` muda de tamanho só em chips que as máquinas do Lume não têm (MoonSound, VLM5030).
+- **Nomes de arquivo:** o caminho do jogo, do disco e das ROMs vai dentro do estado, e a carga não o usa. Depois do nome de cada seção sobram bytes sem valor.
+
+### Tamanho do estado
+
+O core pede sempre 4 MB (`retro_serialize_size`) e usa pouco: 0,84 MB no ColecoVision, 0,91 MB no MSX e 1,37 a 1,39 MB no MSX2 e no MSX2+. Desses, 614 KB são a última imagem. Com zlib no nível 1 ficou entre 24 e 60 KB no teste; um jogo de verdade, com a RAM cheia, ocupa mais.
+
+### O que a 5.2 precisa respeitar
+
+1. **Mandar só a parte usada** do estado, e o próprio host também carrega os bytes que mandou, como no N64: assim fica igual até o que está fora do estado.
+2. **O hash de dessincronia** não pode ser do estado inteiro: ficam de fora `date.txt`, `framebuffer`, os caminhos e os bytes depois do nome de cada seção. RAM, VRAM e registradores bastam. O `diskDensity` da controladora de disco nunca recebe valor no MSX e também fica fora.
+3. **Iguais nos dois lados, ou a partida não abre:** a máquina e os arquivos da BIOS, o jogo, e as opções `bluemsx_msxtype`, `_cartmapper`, `_nospritelimits`, `_vdp_synctype`, `_ym2413_enable`, `_additional_cart`, `_sound_io_enable`, `_sunriseide_enable` e `_lume_pad`.
+4. **Teclado na tela:** o estado dele fica fora do save state. Desligar na partida, ou mandar as teclas em passo.
+5. **Disquete:** o conteúdo do disco e o que o jogo gravou nele (`.sav`) ficam fora do estado. Só com os dois discos iguais byte a byte a partida continua igual.
+6. **Memória do relógio do convidado:** ao fechar, o core grava no cartão a que está em uso, que na partida é a do host. A cópia do save antes da partida tem de cobrir o `.cmos` e o `S1985.SRAM`.
+
+### Não coberto
+
+Os consoles de verdade; as BIOS originais; MoonSound, MSX-AUDIO e as outras expansões; fita; a controladora de disco do MSX2+; os mapeadores de cartucho além do Konami com SCC e do ColecoVision comum; os controles especiais (volante, trackball, mouse). A linha da imagem que estava pela metade na hora da carga pode sair errada num quadro solto: o desenho de cada modo de tela guarda a posição fora do estado, e nenhum programa consegue ver isso.
+
+## Partida de MSX e ColecoVision (5.2)
+
+`aports/libretro-bluemsx/0007-lume-link-lockstep.patch`: o desenho do N64 (acima) para dois consoles. Quem hospeda é o jogador 1 e manda a máquina uma vez, também no meio do jogo; depois só os controles viajam, 2 quadros adiantados. `lume_link.c` é a sessão, `lume_link_core.c` o que ela precisa do core. **Feito só no PC; nos consoles falta a prova (6.2) e o catálogo (4.4).**
+
+### O que viaja
+
+Protocolo `lume-msx-lockstep-1`. O RetroArch só avisa quando ele difere, então a versão vai também na primeira mensagem.
+
+| Mensagem | De, para | Conteúdo |
+|---|---|---|
+| `HELLO` | convidado, host | hashes do jogo, da máquina com a BIOS e das opções; repetida a cada 3 s até a resposta |
+| `REFUSE` | host, convidado | o motivo da recusa |
+| `SYNC`, `CHUNK` | host, convidado | a máquina, com zlib no nível 1, em pedaços de até 60.000 bytes |
+| `INPUT` | os dois | os controles e as teclas de um quadro: 38 bytes |
+| `HASH` | convidado, host | o hash de cada janela de 32 quadros |
+| `END` | os dois | o fim e o motivo |
+
+- **A máquina** é a parte usada do estado, sem a data, os caminhos dos arquivos e o conteúdo da BIOS, mais o que o estado não tem: a memória de save do cartucho, a fita e o que o jogo gravou no disquete. O host carrega os mesmos bytes que mandou.
+- **O relógio do MSX2** está no estado: na partida vale o do host.
+- **Pacote recebido não é confiável:** tamanho, índice e tamanho descompactado são conferidos antes do uso, e a máquina só entra se tiver as mesmas partes, com os mesmos tamanhos, da que está aberta. O patch também fecha a leitura além do fim de um estado estragado (`SaveState.c`).
+
+### Regras da partida
+
+| Situação | O que acontece |
+|---|---|
+| Jogo, BIOS, máquina, opção de emulação ou versão do core diferente | recusa nos dois, com aviso na tela e o motivo no log; cada um segue sozinho. Só hashes são comparados |
+| Disco rígido, ou sistema que não é MSX nem ColecoVision | recusa |
+| Dessincronia | o host manda a máquina de novo, até 3 vezes; na quarta a partida acaba |
+| Queda do cabo ou o outro fecha | o jogo segue sozinho, como no N64 |
+| O outro mudo (menu aberto) | espera até 5 s, repetindo a imagem; depois segue sozinho. Quando ele volta, o host manda a máquina de novo |
+| Reset e troca de disco | os do host valem e mandam a máquina de novo; os do convidado são recusados |
+| Carregar estado, trapaças | recusados nos dois |
+| Opção mudada na partida | só vale depois do fim |
+| Avanço rápido | cada quadro espera os botões do outro: não passa à frente |
+| Teclado na tela | ligado, em passo: aparece só em quem o abriu, e as teclas dos dois se somam. Muito jogo de MSX só começa pelo teclado |
+
+**Os saves do convidado são dele.** Antes de receber a máquina do host, o core guarda a do convidado e para de gravar arquivos. Ao fechar o jogo, ou num reset depois da partida, a máquina guardada volta e só então ele grava: fica no cartão o que havia no momento da entrada. Se o console cair no meio, nada foi gravado. O que não passa pelo core é o **estado automático do RetroArch ao sair**: ele teria a máquina do host e precisa ficar desligado na partida (4.4).
+
+**Sozinho** nada muda além de um teste por quadro e da recusa de um buffer de estado menor que 4 MB. Conferido contra o core sem o patch nas três arquiteturas, 3.000 quadros em cada um dos oito casos: mesma imagem, mesmo som e mesma máquina; na x86_64, a mesma velocidade (12.000 quadros em 3,1 s nos dois). O `equal_test.py` da 5.1 passou inteiro com o patch.
+
+### Prova no PC (2026-12-26)
+
+```sh
+.venv/bin/python tests/bluemsx/link_test.py --build --tarball .cache/distfiles/libretro-bluemsx-<commit>.tar.gz
+```
+
+Dois processos com o core, ligados por um `netpacket` falso com atraso e variação; cartuchos e BIOS gerados pelo teste, ou a C-BIOS. Imagem, som e máquina comparados a cada quadro (a máquina a cada 10).
+
+| Prova | Resultado |
+|---|---|
+| 10.000 quadros em passo, os oito casos da 5.1, x86_64 nos dois | tudo igual |
+| O mesmo, host aarch64 com convidado armv7, e o contrário: MSX, MSX2, MSX2+ (C-BIOS), ColecoVision e disco | tudo igual nos dois sentidos |
+| Atraso de 0, 2 e 10 ms, com variação de até metade | igual; a 60 quadros por segundo, nenhum quadro repetido |
+| Entrada no meio do jogo (quadro 1.500) | igual |
+| Jogo, BIOS, máquina, disco, versão ou uma de cinco opções diferente | recusa nos dois |
+| Cabo solto ou processo morto, de cada lado | o outro segue sem parar |
+| Um lado parado 7 s | o outro espera 5 s e segue; a partida volta sozinha |
+| Reset, estado, disco, opção e teclado na tela durante a partida | igual depois de cada um |
+| Um byte da RAM trocado no convidado | visto e corrigido; repetido, a partida acaba depois de 3 correções |
+| Saves do convidado (relógio, cartucho, disco), também com o host morto no meio | os do momento da entrada |
+| Pacotes cortados, estragados e trocados, e 300 máquinas estragadas por caso, com ASan e UBSan | nenhum acesso fora da memória causado por eles |
+
+"Tudo igual" aceita até 5 quadros soltos de imagem com uma linha que estava pela metade quando a máquina foi mandada (o limite conhecido da 5.1); apareceu no máximo 1 nas provas de 10.000 quadros. O UBSan acusa um defeito antigo do core, também sem partida: a cor de alguns sprites é lida depois do fim da paleta, ainda dentro da própria estrutura; só afeta a imagem, e o teste o ignora.
+
+**Tamanhos:** a máquina tem 0,8 a 1,4 MB e foi com 14 a 43 KB (os cartuchos do teste são simples; um jogo de verdade ocupa mais). Do pedido ao primeiro quadro em passo: 9 a 47 ms na x86_64 e 55 a 128 ms com ARM na QEMU. Na partida, cada console manda 38 bytes por quadro, mais 24 a cada 32 quadros do lado do convidado: uns 2,3 KB por segundo.
+
+**Não coberto:** os consoles de verdade e a velocidade do GA36; as BIOS originais; fita; os mapeadores além dos do teste; trapaças e avanço rápido durante a partida, que só foram conferidos no código. Os valores de cada campo de uma máquina recebida (o número de um banco, por exemplo) não são conferidos um a um: o teste com máquinas estragadas não achou acesso fora da memória, mas não prova que não haja.
+
+### O que a 4.4 precisa
+
+- **Catálogo:** no `bluemsx_lto_lume` (e em qualquer outra variante do core), modo `pads`, `max` 2, `how` `netpacket`, `same` com `core_version` e `game`, sistemas do MSX e do ColecoVision, `paused` até a 6.2. Nenhuma opção do core liga a partida: basta a sessão `netpacket`.
+- **RetroArch:** `savestate_auto_save` desligado na partida (o campo `retroarch` do modo), pelo motivo acima. `run_ahead_enabled` e `preemptive_frames_enable` também: os dois carregam estado, e o core recusa.
+- **BIOS e opções:** a oferta do convite pode avisar antes (D7), mas quem decide é o core. Uma recusa não fecha o jogo: sai o aviso na tela e a linha no log, e a sessão do RetroArch continua aberta até alguém a encerrar.
+- **Log** (`[bluemsx] link: ...`, na saída de erro): `session started as player N`, `player 2 joined`, `sync N: ...`, `match refused: <motivo>`, `desync: ...`, `match over on frame F of sync N: <motivo>; the game goes on alone`, `session ended (player N)` e, a cada 60 quadros, `player N: 60 frames, K shown twice, waited ... ms (longest ... ms), D desyncs, sync E`.
+
 ## Cabo serial comum dos cores (Neo Geo Pocket e WonderSwan)
 
 `aports/_lume_shared/serial-link/lume_serial_link.{h,c}` (tarefa 4.1 da `neogeo-pocket-core`, D4) leva os bytes de uma porta serial emulada entre dois consoles pelo `netpacket`. O core continua com toda a emulação da porta; a peça cuida da fila nos dois sentidos, da sessão, da conferência de versão, da queda e do `link-want`. O cabeçalho é o contrato: diz quando chamar cada função.
@@ -785,6 +938,39 @@ Numa rodada anterior, com o envio do estado preso 23 s porque o banco mandava ta
 **No log** (`[<core>] link: ...`): início e fim da sessão, quem entrou e saiu, cabo ligado ou recusado e, uma vez por segundo com o cabo em uso, bytes enviados, recebidos e recusados, esperas esgotadas e a ida e volta (que inclui a espera pelo quadro de cada lado).
 
 **Provado só no PC** (2026-12-26, `tools/serial-link-harness`): os testes do banco passaram em x86_64 com ASan e UBSan, e com o anfitrião em aarch64 e o convidado em armv7 pela QEMU. Nenhum core usa a peça ainda e nada rodou nos consoles.
+
+### Neo Geo Pocket: a porta serial do `mednafen_ngp` (4.2)
+
+Patch `aports/libretro-mednafen-ngp/0002-lume-link-cable.patch`; a porta está em `mednafen/ngp/serial.c`, protocolo `ngp-sio/1`.
+
+| Assunto | Como ficou |
+|---|---|
+| Ritmo | 19.200 baud com paridade (11 bits por byte, o que a BIOS deixa nos registradores 0x51 a 0x53): 29 bytes por quadro, nos dois sentidos. O core não emula outra velocidade |
+| Chamadas da BIOS | um buffer de envio e um de recebimento, de 256 bytes cada (o tamanho é escolha nossa). Envio cheio: `COM_BUF_FULL`; as chamadas de estado dizem quantos bytes há. `COMINIT` esvazia os dois |
+| Registrador 0x50, interrupções e micro DMA | a escrita sai pela mesma porta; cada byte recebido fica no registrador e gera **uma** interrupção de recepção; cada byte que saiu gera uma de envio |
+| RTS desligado | os bytes do outro esperam; depois de 60 quadros assim, são descartados, para não prender o outro console |
+| Sem o outro console | igual ao core sem o patch: o byte enviado é aceito e perdido, a interrupção de envio é imediata e nada chega |
+| `link-want` | o jogo **envia ou pede bytes** em pelo menos 8 quadros, sem 30 seguidos de pausa. Só iniciar a porta, mexer no RTS ou esvaziá-la uma vez não conta |
+| Save state | carregar é recusado com a sessão aberta, mesmo à espera do outro; o formato não mudou |
+| Quem se liga | os dois consoles com o mesmo protocolo e a mesma versão do core. O sistema do catálogo (`ngp` ou `ngpc`) e o jogo não entram na conferência: o cabo real une os dois modelos |
+
+**Limites.** A BIOS emulada não liga o nível das interrupções seriais no `COMINIT` (o core sem o patch também não): elas só chegam ao jogo que escreve no registrador 0x77. Um jogo que só espera a interrupção, sem enviar nem perguntar, não acende o `link-want`.
+
+**Provado só no PC**, em x86_64 (`tests/ngp/link_test.c`, pelo `run_tests.sh`): dois processos com um cartucho gerado pelo teste, nas quatro formas de usar a porta (BIOS byte a byte e em blocos, interrupções, micro DMA), com 0, 2 e 10 ms de atraso em cada sentido; pausa, RTS, queda dos dois lados, versão diferente e pacotes inválidos. Sem sessão, imagem, som e estado iguais aos do core só com o patch 0001 em 900 quadros. Nenhum jogo e nenhum console ainda.
+
+### WonderSwan (4.3)
+
+Patch `aports/libretro-mednafen-wswan/0002-lume-link-cable.patch`, protocolo `ws-sio/1`. O `comm.c` continua com a porta; os dois consoles correm **livres**, sem esperar um pelo outro (números e motivo no D6 do design da `neogeo-pocket-core`).
+
+- **Enviar:** o byte vai para a fila quando o jogo o escreve, com a velocidade no bit 0 das marcas; "pronto para enviar" volta depois de 3.200 ciclos (9.600) ou 800 (38.400). Com a fila cheia (o outro parado) a porta fica ocupada por até 1 s emulado; depois o jogo segue e os bytes se perdem, como num fio.
+- **Receber:** cada byte leva o tempo de um byte para entrar, contado de quando foi achado na fila ou do byte anterior, então uma rajada da rede não atropela o jogo. Byte por ler, *overrun* e interrupções são os de sempre. Com a porta desligada os bytes saem da fila no mesmo ritmo e se perdem.
+- **Rede:** o core envia e consulta a cada 40 linhas com a porta ligada, e envia antes de esperar a tela e o som.
+- **`link-want`:** porta ligada **e** em uso no quadro: o jogo leu ou escreveu a porta, ou espera uma interrupção dela. Porta só esquecida ligada não conta.
+- **Save state:** recusado com sessão aberta, mesmo antes de o outro chegar. O formato não muda, e os estados abrem nos dois sentidos entre o core com e sem o patch.
+- **SRAM:** um cartucho trava na batalha se quatro bytes da SRAM nunca foram escritos; o upstream os preenche com o cabo ligado, e aqui isso acontece a cada ligação, só se estiverem zerados.
+- **Chamada 109:** o core ainda a pede primeiro. O RetroArch 1.22.2 recusa, e só então a peça comum é usada.
+
+Provado só no PC (`tests/wswan/link_test.c`, pelo `run_tests.sh`): dois cores em dois processos com 0, 2 e 10 ms de ida, nas duas velocidades. Nada rodou nos consoles.
 
 ## Partida no `lume-run` (6.1)
 

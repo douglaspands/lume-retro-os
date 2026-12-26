@@ -233,6 +233,11 @@ def test_lume_patches_go_to_the_lume_builds_only():
                                       "0002-state-load-keeps-the-sega-cd-unit-in-the-version-register.patch",
                                       "0003-state-the-timing-of-the-sound-buffers-and-the-bus-refresh.patch"]
         assert 'grep -qF "LUME-PTR64-STATE" "$_so"' in cl.target_path(v).read_text()
+        # game-integrity-effects 2.1: the Game Gear screen is a patch of the upstream aport, so
+        # the Lume builds take it too, before their own
+        text = cl.target_path(v).read_text()
+        assert cl.local_sources(v) == ["0004-lume-game-gear-lcd.patch"]
+        assert text.index("\t0004-lume-game-gear-lcd.patch") < text.index("\t0001-state-")
     assert "LUME-PTR64-STATE" not in cl.upstream_path("libretro-genesis-plus-gx").read_text()
 
     # lume-link 11.9: the same for the SNES core (snes9x2005 plus), the adopted Lume build and

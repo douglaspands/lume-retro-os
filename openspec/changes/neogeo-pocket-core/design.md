@@ -86,6 +86,25 @@ O `comm.c` continua com a emulação da porta; muda só quem leva o byte. Dois m
 
 A 4.3 mede os dois no PC com atraso de cabo simulado, e o livre fica se os programas de teste passarem.
 
+**Escolhido: o livre** (4.3, 2026-12-26). Dois cores em dois processos, um quadro a cada 13,25 ms, atraso de ida;
+`MEASURE=1` no `tests/wswan/run_tests.sh` refaz a tabela. O em passo é o do upstream sem mudança, sobre a peça
+comum. "Respostas" são perguntas de um byte respondidas em 150 quadros.
+
+| Modo | Atraso | Quadros/s: 9.600 / 38.400 | Bytes certos: 9.600 / 38.400 | Respostas: 9.600 / 38.400 |
+|---|---|---|---|---|
+| Livre | 0, 1 e 2 ms | 75,5 / 75,5 | todos / todos | 149 / 149 |
+| Livre | 10 ms | 75,5 / 75,5 | todos / todos | 74 / 74 |
+| Em passo | 0 ms | 75,5 / 75,5 | todos / todos | 938 / 3.592 |
+| Em passo | 1 ms | 37,7 / 29,1 | todos / perde | 932 / 2.005 |
+| Em passo | 2 ms | 32,4 / 31,3 | perde / perde | 932 / 985 |
+| Em passo | 10 ms | 32,1 / 32,1 | perde / perde | 150 / 150 |
+
+Motivo: o em passo espera o cabo a cada 800 ciclos (0,26 ms), até 51 vezes por quadro; com 1 ms de ida a velocidade
+já cai à metade, e só não cai mais porque a espera tem limite (50 ms por quadro), que é quando ele perde bytes. O
+livre passou em todos os programas. O preço dele é a demora: cerca de uma resposta por quadro (13 ms; até 2 quadros
+de espera com 10 ms de ida), contra 0,5 a 2 ms no cabo de verdade. Um jogo que desista antes disso não liga; só a
+6.2 mostra se algum desiste.
+
 ### D7. MSX e ColecoVision: controles em passo, dentro do core
 O mesmo desenho do N64 (`docs/LUME-LINK.md`, "Multijogador no N64"): ao entrar, quem hospeda manda o estado
 uma vez; depois só os botões viajam, 2 quadros adiantados. Não há cópia do estado a cada quadro.
@@ -95,8 +114,9 @@ qualquer patch de partida. Se não for igual e a causa não tiver correção peq
 pendência. Na sessão, o relógio do MSX2 é o de quem hospeda. A BIOS e as opções de emulação têm de ser as
 mesmas: a oferta do convite leva essa informação, e a partida nem abre se for diferente.
 
-O teclado na tela do convidado também passa pelos botões em passo, ou fica desligado durante a partida; a 5.2
-decide e anota.
+O teclado na tela **fica ligado na partida, em passo** (decisão da 5.2): muito jogo de MSX só começa ou só
+escolhe o número de jogadores pelo teclado, e o console não tem outro. Cada console desenha e comanda o seu;
+só as teclas viajam, e as dos dois se somam, porque o MSX tem um teclado só.
 
 ### D8. Catálogo e início da partida
 | Core | Modo | `how` | Mesmo jogo |

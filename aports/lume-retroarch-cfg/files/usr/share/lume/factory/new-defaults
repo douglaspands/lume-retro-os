@@ -33,6 +33,11 @@ opt:Genesis Plus GX genesis_plus_gx_bios
 opt:PCSX-ReARMed pcsx_rearmed_bios
 opt:PCSX-ReARMed pcsx_rearmed_show_bios_bootlogo
 #
+# The slow screen of the Game Gear, half of the frame before (the games counted on it; the
+# Lume patch limits the option to the Game Gear, game-integrity-effects 2.1): it wins once
+# over the "disabled" RetroArch saved.
+opt:Genesis Plus GX genesis_plus_gx_lcd_filter
+#
 # Doom at twice the classic resolution (640x400, the full width of the 640x480 panel), the
 # pixel filling over the four cores and the WADs memory-mapped (the user, 2026-12-13: "the
 # best graphics and performance"; doom-core). 16-bit color stays: on the GA36 24-bit pinned

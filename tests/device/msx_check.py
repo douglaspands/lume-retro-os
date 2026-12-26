@@ -170,11 +170,11 @@ class Check:
 
     # --- the checks -----------------------------------------------------------------------
 
-    def every_game(self, system: str, count: int, core: str) -> None:
-        total = len(self.games(system))
-        n = min(count or total, total)
+    def every_game(self, system: str, count: int, core: str, only: set[str] | None = None) -> None:
+        positions = chosen(self.games(system), count, only)
+        n = len(positions)
         opened = right = fast = closed = 0
-        for pos in range(1, n + 1):
+        for pos in positions:
             if not self.open(system, pos):
                 self.shot(f"{system}-{pos}-not-open")
                 if self.running():
@@ -263,6 +263,17 @@ class Check:
         self.sh(f"rm -f {shlex.quote('/storage/roms/msx/' + CHECK_ZIP)} && lume-index ; sync")
 
 
+def chosen(games: list[str], count: int, only: set[str] | None) -> list[int]:
+    """The positions to open, from 1: the first `count` (0: all), or the games named in `only`."""
+    if only is None:
+        return list(range(1, min(count or len(games), len(games)) + 1))
+    return [n for n, game in enumerate(games, 1) if Path(game).stem in only]
+
+
+def names(path: Path | None) -> set[str] | None:
+    return {x.strip() for x in path.read_text(encoding="utf-8").splitlines() if x.strip()} if path else None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--console", choices=tuple(HOSTS), required=True)
@@ -270,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--core", default="bluemsx_lto_lume")
     ap.add_argument("--games", type=int, default=0, help="games of each system (0: all of them)")
     ap.add_argument("--shots", type=Path)
+    ap.add_argument("--only", type=Path, help="a private file with one game per line (its file name without the ending)")
     args = ap.parse_args(argv)
     c = Check(args.console, args.host or HOSTS[args.console], args.shots)
     if c.running():
@@ -277,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for system in ORIGINAL:
             c.shortcuts(system)
-            c.every_game(system, args.games, args.core)
+            c.every_game(system, args.games, args.core, names(args.only))
         c.fallback()
         c.missing()
         c.zipped_text()

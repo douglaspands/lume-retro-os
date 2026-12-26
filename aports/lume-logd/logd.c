@@ -457,24 +457,49 @@ static int comm_is(pid_t pid, const char *name)
 	return !strcmp(first_line(p, b, sizeof(b)), name);
 }
 
+/* when a process started, in clock ticks since the boot (field 22 of stat) */
+static unsigned long long start_ticks(pid_t pid)
+{
+	char p[512], b[1024], *s;
+	unsigned long long v = 0;
+
+	snprintf(p, sizeof(p), "%s/%d/stat", pid_scan_dir, (int)pid);
+	if (slurp(p, b, sizeof(b)) <= 0 || !(s = strrchr(b, ')')))
+		return 0;
+	/* after ")": the state, then 18 numbers, then the start time */
+	if (sscanf(s + 1, " %*c %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %llu",
+		   &v) != 1)
+		return 0;
+	return v;
+}
+
 static pid_t find_pid(const char *name)
 {
 	DIR *d = opendir(pid_scan_dir);
 	struct dirent *e;
 	pid_t best = 0;
+	unsigned long long best_start = 0;
 
 	if (!d)
 		return 0;
 	while ((e = readdir(d))) {
 		pid_t p;
+		unsigned long long start;
 
 		if (!isdigit((unsigned char)e->d_name[0]))
 			continue;
 		p = (pid_t)atoi(e->d_name);
-		/* the newest one, as busybox pidof lists it first: RetroArch runs under a wrapper
-		 * of the same name (the frontend script), and the emulator is the child */
-		if (comm_is(p, name) && p > best)
+		if (!comm_is(p, name))
+			continue;
+		/* the newest one: RetroArch runs under a wrapper of the same name (the frontend
+		 * script), and the emulator is the child. Newest by the start time, not by the
+		 * number: the numbers start again after 32768, and then the wrapper has the higher
+		 * one (R36S, 2026-12-26: a good game was killed as hung, the wrapper only waits) */
+		start = start_ticks(p);
+		if (!best || start > best_start || (start == best_start && p > best)) {
 			best = p;
+			best_start = start;
+		}
 	}
 	closedir(d);
 	return best;
