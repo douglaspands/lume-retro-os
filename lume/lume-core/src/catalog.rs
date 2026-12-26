@@ -815,6 +815,23 @@ mod tests {
     }
 
     #[test]
+    fn colecovision_runs_on_the_msx_core_and_takes_one_bios_for_every_game() {
+        let cat = image_catalog();
+        let col = cat.system("colecovision").unwrap();
+        assert_eq!((col.name.as_str(), col.abbr.as_str()), ("ColecoVision", "COL"));
+        assert_eq!(col.extensions, ["col", "zip", "7z"]);
+        assert_eq!(col.screen_aspect(), Some((4, 3)));
+        for arch in ["armv7", "aarch64"] {
+            assert_eq!(col.emulators(arch), cat.system("msx").unwrap().emulators(arch));
+        }
+        assert!(col.accepts("Game.col") && col.accepts("game.zip") && !col.accepts("coleco.rom"));
+        let [bios] = col.bios.as_slice() else { panic!("{:?}", col.bios) };
+        assert_eq!(bios.files, ["coleco.rom"]);
+        // required, with no limit to some game types: there is no free fallback
+        assert!(bios.required && bios.extensions.is_empty() && bios.set.is_none());
+    }
+
+    #[test]
     fn bios_without_extensions_is_not_checked_before_a_launch() {
         let cat = image_catalog();
         let none = [PathBuf::from("/nonexistent")];

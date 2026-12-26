@@ -339,6 +339,23 @@
       "romset": null
     },
     {
+      "id": "colecovision",
+      "screen_aspect": "4:3",
+      "name": "ColecoVision",
+      "abbr": "COL",
+      "extensions": ["col", "zip", "7z"],
+      "core": "bluemsx_lume",
+      "core_by_arch": {},
+      "alt_cores": [],
+      "emulators": [],
+      "bios": [
+        {"files": ["coleco.rom"],
+         "required": true,
+         "note": "Obrigatória: coleco.rom vai em bios/. Sem ela os jogos não abrem."}
+      ],
+      "romset": null
+    },
+    {
       "id": "love",
       "name": "LÖVE",
       "abbr": "LÖVE",

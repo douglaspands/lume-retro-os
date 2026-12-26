@@ -20,7 +20,8 @@ def test_systems_match_design_table():
     ids = [s["id"] for s in CAT["systems"]]
     assert ids == ["nes", "snes", "mastersystem", "gamegear", "sg1000", "megadrive", "segacd",
                    "sega32x", "gb", "gbc", "gba", "pcengine", "pcenginecd", "atari2600", "arcade", "cps1",
-                   "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx", "love", "ports"]
+                   "cps2", "cps3", "neogeo", "psx", "n64", "psp", "doom", "msx",
+                   "colecovision", "love", "ports"]
     by_id = {s["id"]: s for s in CAT["systems"]}
     # SNES (game-governor D15): snes9x2005_plus everywhere, no alternatives, no per-arch swap;
     # its CPU-flag build since game-experience-tuning 11.5 (the user, 2026-11-20)
@@ -134,6 +135,15 @@ def test_systems_match_design_table():
     assert msx["romset"] is None and msx["core_by_arch"] == {}
     assert CAT["cores"]["bluemsx_lume"] == {
         "package": "libretro-bluemsx-lume", "file": "bluemsx_lume_libretro.so"}
+    # ColecoVision (msx-core): the same core; coleco.rom is required by every game (no free
+    # fallback), so its item is not limited to some game types
+    col = by_id["colecovision"]
+    assert (col["name"], col["abbr"], col["screen_aspect"]) == ("ColecoVision", "COL", "4:3")
+    assert col["extensions"] == ["col", "zip", "7z"]
+    assert col["core"] == "bluemsx_lume" and col["alt_cores"] == []
+    assert col["romset"] is None and col["core_by_arch"] == {}
+    assert [(b["files"], b["required"], "extensions" in b) for b in col["bios"]] == [
+        (["coleco.rom"], True, False)]
     # GBA: one core only (lume-link, the user, 2026-12-21), the gpsp build with the ARM
     # recompiler on every target (lume-gpu 5.11) and the link cable patch
     for arch in ("x86_64", "aarch64", "armv7"):
@@ -434,8 +444,9 @@ def test_new_folders_created_without_deleting(tmp_path):
     assert (tmp_path / "roms/love").is_dir() and (tmp_path / "roms/ports").is_dir()
     # psp-n64-portmaster 2.4: the new systems get their folders the same way
     assert (tmp_path / "roms/n64").is_dir() and (tmp_path / "roms/psp").is_dir()
-    # doom-core: the Doom folder too; msx-core: the MSX one
+    # doom-core: the Doom folder too; msx-core: the MSX and ColecoVision ones
     assert (tmp_path / "roms/doom").is_dir() and (tmp_path / "roms/msx").is_dir()
+    assert (tmp_path / "roms/colecovision").is_dir()
     assert (old / "game.md").read_bytes() == b"x"
 
 
