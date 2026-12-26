@@ -1,8 +1,9 @@
-"""neogeo-pocket-core 1.1 (D1): the shape of the Beetle NeoPop aport.
+"""neogeo-pocket-core 1.1 and 1.2 (D1, D3): the shape of the Beetle NeoPop aport.
 
 The compiled core is tested by tests/ngp/run_tests.sh in the builder.
 """
 
+import hashlib
 import re
 import subprocess
 
@@ -15,6 +16,7 @@ from lume_tool.targets import get_target
 APORT = REPO_ROOT / "aports/libretro-mednafen-ngp"
 APKBUILD = (APORT / "APKBUILD").read_text()
 COMMIT = "a50d5ac288a81f2104ddf43195a4efdd15c72227"
+PATCHES = ["0001-lume-flash-save.patch"]
 CORE = "mednafen_ngp_libretro.so"
 
 
@@ -36,8 +38,12 @@ def test_aport_is_pinned_and_built_for_every_target():
 
 def test_the_source_is_pinned_by_its_checksum():
     sums = {n: h for h, n in re.findall(r"^([0-9a-f]{128})  (\S+)$", APKBUILD, re.M)}
-    assert list(sums) == [f"libretro-mednafen-ngp-{COMMIT}.tar.gz"]
-    assert sorted(p.name for p in APORT.iterdir()) == ["APKBUILD"]
+    assert list(sums) == [f"libretro-mednafen-ngp-{COMMIT}.tar.gz", *PATCHES]
+    assert sorted(p.name for p in APORT.iterdir()) == [*PATCHES, "APKBUILD"]
+    source = re.search(r'^source="(.*)"$', APKBUILD, re.M).group(1).split()
+    assert source[1:] == PATCHES
+    for name in PATCHES:
+        assert hashlib.sha512((APORT / name).read_bytes()).hexdigest() == sums[name]
 
 
 def test_the_version_is_the_pinned_commit():
